@@ -18,7 +18,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, stat
 import { delimiter, dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { AREA_SKIP, AREAS, CODE_GATED_JOBS, COMMANDS, GATES, HOOKS, MASTER_ONLY_JOBS, ROOT } from './gates.mjs';
+import { AREA_ONLY, AREA_SKIP, AREAS, CODE_GATED_JOBS, COMMANDS, GATES, HOOKS, MASTER_ONLY_JOBS, ROOT } from './gates.mjs';
 import { isPrivateTarget, parseLines, pushedPaths, scanRanges } from './push-guard.mjs';
 import { runHookGates } from './snapshot.mjs';
 
@@ -162,9 +162,10 @@ export function runGate(name, extra = [], env = process.env, { input } = {}) {
 
 // ---- changes ----
 
-// 바뀐 파일 목록 → { app, worker }(gates.mjs AREA_SKIP). 파일 하나라도 영역의 제외 목록 밖이면 그 영역은 true다.
+// 바뀐 파일 목록 → { app, worker, installer }. AREA_SKIP 영역은 파일 하나라도 제외 목록 밖이면, AREA_ONLY 영역은 파일 하나라도 켜는 목록 안이면 true다.
 // 목록이 없거나 비면(push·dispatch·기준 없음·git 오류) 모든 영역 true: master의 녹색 ci-ok는 그 커밋을 전부 빌드했다는 뜻이다.
-export const areaHit = (a, files) => files.find((f) => !AREA_SKIP[a].some((re) => re.test(f)));
+export const areaHit = (a, files) =>
+  AREA_ONLY[a] ? files.find((f) => AREA_ONLY[a].some((re) => re.test(f))) : files.find((f) => !AREA_SKIP[a].some((re) => re.test(f)));
 export function classify(files) {
   return Object.fromEntries(AREAS.map((a) => [a, !files?.length || areaHit(a, files) !== undefined]));
 }

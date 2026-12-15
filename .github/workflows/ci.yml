@@ -51,6 +51,7 @@ jobs:
     outputs:
       app: ${{ steps.classify.outputs.app }}
       worker: ${{ steps.classify.outputs.worker }}
+      installer: ${{ steps.classify.outputs.installer }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -827,7 +828,7 @@ jobs:
       - name: smoke-install
         run: node scripts/ci/run.mjs smoke-install
 
-  # 릴리스 번들(macOS·Windows, 릴리스 설정): 만들고 → 위생·크기 → 설치 스모크까지 한 작업에서 한다(push master·dispatch)
+  # 릴리스 번들(macOS, 릴리스 설정): 만들고 → 위생·크기 → 설치 스모크까지 한 작업에서 한다(push master·dispatch). Windows는 아래 bundle-windows
   bundle:
     name: bundle (${{ matrix.os }})
     needs: changes
@@ -835,7 +836,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     permissions:
@@ -890,11 +891,72 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  # Windows 릴리스 번들·NSIS 설치기 설치 스모크. macOS(bundle)와 달리 PR에서도 installer 영역(설치기 템플릿·번들 설정·아이콘·
+  # 번들·스모크 스크립트, gates.mjs AREA_ONLY)이 바뀌면 돈다: 설치기 변경을 머지 전에 빌드·설치해 본다(cicd.md 구현 중 변경 127).
+  # 체크·artifact 이름은 matrix 시절과 같다(bundle (windows-latest)·bundle-windows-latest).
+  bundle-windows:
+    name: bundle (windows-latest)
+    needs: changes
+    if: needs.changes.outputs.installer == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read # checkout
+    steps:
+      - name: disable autocrlf
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: rust toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target"
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          package_json_file: app/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+      - name: release-build
+        run: node scripts/ci/run.mjs release-build
+      - name: release-hygiene
+        if: ${{ !cancelled() }}
+        run: node scripts/ci/run.mjs release-hygiene
+      - name: size
+        if: ${{ !cancelled() }}
+        run: node scripts/ci/run.mjs size
+      # 설치기가 멈춰도 로그가 남도록 단계에도 시간 제한을 둔다(작업 취소는 로그를 잃는다).
+      # smoke.mjs의 명령별 시간 제한 합(installBudgetMs, macOS 릴리스 36분·Windows 27분)보다 커야 안쪽 제한이 먼저
+      # 걸린다(smoke.test.mjs, release.yml build도 같은 값)
+      - name: smoke-install
+        if: ${{ !cancelled() }}
+        timeout-minutes: 40
+        run: node scripts/ci/run.mjs smoke-install
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: bundle-windows-latest
+          path: target/ci/bundle/
+          retention-days: 1
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: ratchet-measurements-size-windows-latest
+          path: target/ci/measure/size.json
+          retention-days: 7
+          if-no-files-found: ignore
+
   # 필수 체크는 이 작업 하나다(ruleset). 작업 이름·matrix가 바뀌어도 보호 설정은 그대로다.
   # needs는 ci.yml의 다른 모든 작업이다(parity가 강제).
   ci-ok:
     name: ci-ok
-    needs: [changes, lint, scripts-windows, supply, rust, frontend, worker, tauri-clippy, tauri, coverage, bundle-linux, smoke-install-linux, bundle]
+    needs: [changes, lint, scripts-windows, supply, rust, frontend, worker, tauri-clippy, tauri, coverage, bundle-linux, bundle-windows, smoke-install-linux, bundle]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -902,7 +964,7 @@ jobs:
       contents: read # checkout
     steps:
       # 저장소 코드를 받기 전에 식만으로 판정한다. run.mjs(PR이 고칠 수 있는 코드)가 망가져도 이 단계가 막는다.
-      # push·dispatch는 skipped를 하나도 허용하지 않는다. pull_request는 macOS·Windows bundle(MASTER_ONLY_JOBS)의 skipped와,
+      # push·dispatch는 skipped를 하나도 허용하지 않는다. pull_request는 macOS bundle(MASTER_ONLY_JOBS)의 skipped와,
       # 그 작업의 영역 출력(CODE_GATED_JOBS)이 'false'일 때 무거운 작업의 skipped만 허용한다. 이 식은 parity가 글자 그대로 요구한다.
       - name: guard
         if: >-
@@ -914,6 +976,8 @@ jobs:
           && (needs.supply.result == 'skipped' || needs.rust.result == 'skipped' || needs.frontend.result == 'skipped' || needs.tauri-clippy.result == 'skipped' || needs.tauri.result == 'skipped' || needs.coverage.result == 'skipped' || needs.bundle-linux.result == 'skipped' || needs.smoke-install-linux.result == 'skipped'))
           || (needs.changes.outputs.worker != 'false'
           && (needs.worker.result == 'skipped'))
+          || (needs.changes.outputs.installer != 'false'
+          && (needs.bundle-windows.result == 'skipped'))
         run: exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

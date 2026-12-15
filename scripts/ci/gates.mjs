@@ -639,23 +639,36 @@ const LINT_ONLY = [...NON_CODE, /^scripts\/.+\.test\.mjs$/];
 export const AREA_SKIP = {
   // 데스크톱 앱(crates·app·xtask·번들·release-selftest). worker/에서는 release-selftest가 wrangler.jsonc를, Rust 테스트가 공유 벡터
   // (worker/test/vectors/, 예: loopback-vectors.json을 crates/shell이 include_str!로 읽는다)를 읽는다(scope.test.mjs (G))
-  app: [...LINT_ONLY, /^worker\/(?!wrangler\.jsonc$|test\/vectors\/)/, /^scripts\/ci\/worker-config\.mjs$/],
+  // app/src-tauri/windows/(NSIS 템플릿·훅)는 Windows 설치기 번들만 읽는다. 그 작업은 installer 영역이 켠다(아래 AREA_ONLY)
+  app: [...LINT_ONLY, /^worker\/(?!wrangler\.jsonc$|test\/vectors\/)/, /^scripts\/ci\/worker-config\.mjs$/, /^app\/src-tauri\/windows\//],
   // Worker(worker·worker-e2e). semver 벡터는 worker vitest가, packageManager·productName은 worker-config가 함께 읽는다
   worker: [...LINT_ONLY, /^fuzz\//, /^crates\//, /^testdata\//, /^\.cargo\//, /^(Cargo\.(toml|lock)|rust-toolchain\.toml|deny\.toml)$/,
     /^xtask\/(?!testdata\/semver-vectors\.json$)/, /^app\/(?!package\.json$|src-tauri\/tauri\.conf\.json$)/],
 };
-export const AREAS = Object.keys(AREA_SKIP);
+// 켜는 경로를 적는 영역(cicd.md 구현 중 변경 127). AREA_SKIP과 반대로 목록의 경로가 하나라도 바뀌어야 켜진다. PR에서만 의미가 있다:
+// push·dispatch(목록 없음)는 다른 영역처럼 늘 켠다. 이 영역의 작업은 PR에서 그 경로를 먼저 확인하려고 더 도는 것이라, 목록에 빠진
+// 경로가 있어도 검사가 지금보다 줄지 않는다(그 작업은 원래 master에서만 돌았고 master에서는 늘 돈다).
+//   installer: Windows 설치기(NSIS) 번들·설치 스모크(bundle-windows). 설치기 템플릿·훅, 번들 설정(공통·Windows·릴리스), 아이콘,
+//   산출물 표, 그 작업의 정의(ci.yml)와 진입·실행 스크립트(run·gates·release(release-build)·bundle·smoke). 작업 정의를 바꾸는 CI PR도
+//   Windows 번들을 한 번 돌려 본다(그러지 않으면 작업이 처음 도는 곳이 master다)
+export const AREA_ONLY = {
+  installer: [/^app\/src-tauri\/windows\//, /^app\/src-tauri\/tauri(\.windows)?\.conf\.json$/, /^app\/src-tauri\/icons\//,
+    /^release\/(tauri\.release|expected-artifacts)\.json$/, /^\.github\/workflows\/ci\.yml$/, /^scripts\/ci\/(run|gates|release|bundle|smoke)\.mjs$/],
+};
+// 건너뛰는 경로로 정하는 영역(오라클 scope.test.mjs가 읽기 그래프로 확인하는 쪽)
+export const SKIP_AREAS = Object.keys(AREA_SKIP);
+export const AREAS = [...SKIP_AREAS, ...Object.keys(AREA_ONLY)];
 
 // PR에서 그 영역이 바뀌지 않았으면 건너뛰는 작업(ci.yml 작업 id → 영역). ci-ok는 그 영역 출력이 'false'일 때만 이 작업의 skipped를
 // 허용한다. 영역 안의 키 순서가 그 영역 guard 절의 작업 순서다(절 순서는 AREAS, parity ciOkGuard).
 export const CODE_GATED_JOBS = {
   supply: 'app', rust: 'app', frontend: 'app', worker: 'worker', 'tauri-clippy': 'app',
-  tauri: 'app', coverage: 'app', 'bundle-linux': 'app', 'smoke-install-linux': 'app',
+  tauri: 'app', coverage: 'app', 'bundle-linux': 'app', 'smoke-install-linux': 'app', 'bundle-windows': 'installer',
 };
 
 // pull_request에서는 돌지 않는 작업(ci.yml 작업 id, `if: github.event_name != 'pull_request'`). push(master)·dispatch에서
 // 돈다. ci-ok는 pull_request에서만 이 작업들의 skipped를 허용한다. Linux 릴리스 번들·설치 스모크는 PR에서도 돈다(CODE_GATED_JOBS,
-// 리뷰 G6: 릴리스 빌드를 깨는 PR이 녹색으로 머지되지 않게). macOS·Windows는 push master에서만.
+// 리뷰 G6: 릴리스 빌드를 깨는 PR이 녹색으로 머지되지 않게). macOS는 push master에서만, Windows(bundle-windows)는 installer 영역 PR에서도 돈다.
 export const MASTER_ONLY_JOBS = ['bundle'];
 
 // D14 관찰 중인 작업(docs/design/cicd.md §1 D14, 구현 중 변경 36). 결정적이라고 설계했어도 러너 환경 요인은 실측으로만

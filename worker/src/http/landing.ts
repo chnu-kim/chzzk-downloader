@@ -1,5 +1,5 @@
 // 랜딩 `/`·내 기기·웹 로그아웃(docs/design/worker.md §8.2·§9.5, 구현 중 변경 38). 랜딩은 늘 200이다(내 기기를 함께 보인다).
-// R2 호출: 비로그인·형식 밖 쿠키 0회, 허용 사용자 2회 이하(latest.json은 isolate 캐시 60초, SHA256SUMS는 /releases와 같은 캐시).
+// R2 호출: 로그인과 상관없이 2회 이하(latest.json은 isolate 캐시 60초, SHA256SUMS는 /releases와 같은 캐시). 설치 파일 표는 비로그인에게도 보인다(구현 중 변경 113).
 import { entryContext } from "../core/entry";
 import { LATEST_KEY } from "../core/keys";
 import { type LandingRow, landingRows, type LatestView, parseLatestView } from "../core/landing";
@@ -45,7 +45,7 @@ async function latestView(ctx: Ctx): Promise<LatestView> {
 }
 
 /**
- * 설치 파일 표. 호출하는 쪽이 허용된 웹 세션을 확인한 뒤에만 부른다. R2가 던져도(바인딩 오류·일시 장애) 랜딩은 200이고
+ * 설치 파일 표(로그인과 상관없이). R2가 던져도(바인딩 오류·일시 장애) 랜딩은 200이고
  * 표만 "불러오지 못함"이다: 내 기기·로그아웃이 같은 화면에 있다(구현 중 변경 38 (가)). 던진 결과는 캐시하지 않는다
  */
 export async function loadDownloads(ctx: Ctx): Promise<Downloads> {
@@ -76,12 +76,13 @@ export async function landing(req: Request, ctx: Ctx): Promise<Response> {
   const f = readFlash(req, ctx.cookies);
   const headers = setCookieHeaders([r.ok ? null : r.clear, f.clear]);
   const base = { entry: entryContext(req.headers), flash: f.kind, ...(headers === undefined ? {} : { headers }) } as const;
-  if (!r.ok) return renderLanding(ctx.config, { ...base, nav: { kind: "anon" }, member: null });
+  if (!r.ok) return renderLanding(ctx.config, { ...base, nav: { kind: "anon" }, downloads: await loadDownloads(ctx), member: null });
   const [downloads, devices] = await Promise.all([loadDownloads(ctx), ctx.store.mySessions(r.s.channelId, ctx.now)]);
   return renderLanding(ctx.config, {
     ...base,
     nav: memberNav(r.s),
-    member: { csrf: r.s.csrf, currentSessionId: r.s.sessionId, downloads, devices },
+    downloads,
+    member: { csrf: r.s.csrf, currentSessionId: r.s.sessionId, devices },
   });
 }
 

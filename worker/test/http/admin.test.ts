@@ -594,8 +594,9 @@ describe("[빼기] 지연 0", () => {
     const rt = await viaExports(`${ORIGIN}/auth/refresh`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refreshToken: refresh }) });
     expect(rt.status).toBe(403);
     await rt.text();
+    // 설치 파일은 웹 세션과 상관없이 받는다(구현 중 변경 113): 쿠키는 보지 않고 누구에게나 주는 답이다
     const dl = await web.b.get(`/releases/${V2}/${DMG}`);
-    expect(dl.status).toBe(403);
+    expect(dl.status).toBe(200);
     await dl.arrayBuffer();
     const home = await web.b.get("/");
     expect(await home.text()).toContain('action="/auth/web/start"');

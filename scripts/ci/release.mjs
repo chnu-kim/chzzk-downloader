@@ -1543,6 +1543,7 @@ export const WORKER_CHECKS = [
   { id: 'neg-latest-anon', path: () => '/releases/latest.json', cred: 'none' },
   { id: 'neg-update-garbage', path: () => '/update/0.0.0', cred: 'garbage' },
   { id: 'neg-me-ci', path: () => '/api/me', cred: 'ci' },
+  { id: 'pub-sums-anon', path: (v) => `/releases/${v}/SHA256SUMS`, cred: 'none' },
 ];
 
 // 응답 하나의 판정(순수, release.test.mjs가 표로 본다). res: {status, body: Buffer} | {error: string}.
@@ -1583,6 +1584,9 @@ export function judgeCheck(id, res, ctx) {
     case 'neg-update-garbage':
     case 'neg-me-ci':
       return status === 401 ? 'pass' : 'fail';
+    case 'pub-sums-anon':
+      // 설치 파일은 자격 없이 받는다(worker.md 구현 중 변경 113): 이번 버전의 SHA256SUMS가 비지 않은 200
+      return status === 200 && res.body.length > 0 ? 'pass' : 'fail';
     default:
       throw new Error(`모르는 검사 ${id}`);
   }
@@ -1603,7 +1607,7 @@ export const WORKER_CHECK_DEFAULTS = { intervalMs: 30_000, deadlineMs: 300_000, 
 //   latest.json 읽기 3번(첫 가드·배포 직전·검사 실패 뒤) + 묶음 풀기 + secret list + deploy
 //   + health(마지막 요청이 기한 직전에 시작: deadline + 요청 상한)
 //   + 나머지 검사 WORKER_CHECKS개 × (attempts × 요청 상한 + 대기 base·(1+2+…+2^(attempts-2)))
-// 기본값: 3×90 + 60 + 120 + 300 + (300 + 10) + 7 × (4×10 + 14) = 1438초 ≈ 24분
+// 기본값: 3×90 + 60 + 120 + 300 + (300 + 10) + 8 × (4×10 + 14) = 1492초 ≈ 25분(검사 8은 worker.md 구현 중 변경 113의 pub-sums-anon)
 export function workerWorstCaseMs(t = WORKER_CHECK_DEFAULTS, l = WORKER_LIMITS) {
   const health = t.deadlineMs + l.requestMs;
   const perCheck = t.attempts * l.requestMs + t.retryBaseMs * (2 ** (t.attempts - 1) - 1);

@@ -24,7 +24,7 @@ import { update } from "./http/update";
 import { releases } from "./http/releases";
 import { AUTH_STORE_NAME, type AuthStore } from "./store/AuthStore";
 
-/** 자격 종류(§4): 없음 · F(흐름 쿠키) · A(앱 access) · R(본문 refresh) · A 또는 R · release(A·W·CI) · update(A·CI) · web_optional(W 선택) · web(W) · admin(W+admin) */
+/** 자격 종류(§4): 없음 · F(흐름 쿠키) · A(앱 access) · R(본문 refresh) · A 또는 R · release(A·CI·없음 = 설치 파일만, 구현 중 변경 113) · update(A·CI) · web_optional(W 선택) · web(W) · admin(W+admin) */
 export type Auth = "none" | "flow" | "app" | "refresh" | "app_or_refresh" | "release" | "update" | "web_optional" | "web" | "admin";
 export type Method = "GET" | "HEAD" | "POST";
 

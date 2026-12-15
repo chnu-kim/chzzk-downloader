@@ -22,6 +22,8 @@ export const DEPLOY_CONTRACT = [
   { id: "neg-latest-anon", path: "/releases/latest.json", cred: "none", status: 401, code: "invalid_token", deploy: true },
   { id: "neg-update-garbage", path: "/update/0.0.0", cred: "garbage", status: 401, code: "invalid_token", deploy: true },
   { id: "neg-me-ci", path: "/api/me", cred: "ci", status: 401, code: "invalid_token", deploy: true },
+  // 설치 파일은 자격 없이 받는다(worker.md 구현 중 변경 113): 이번 태그의 SHA256SUMS가 Authorization 없이 200이다
+  { id: "pub-sums-anon", path: "/releases/{version}/SHA256SUMS", cred: "none", status: 200, deploy: true },
   // 대조 행: 버전 문법은 자격보다 먼저(400, R2 0회), 토큰 없음은 401, latest보다 높은 current는 204
   { id: "x-update-bad-version", path: "/update/not-semver", cred: "ci", status: 400, code: "bad_version", deploy: false },
   { id: "x-update-bad-version-anon", path: "/update/not-semver", cred: "none", status: 400, code: "bad_version", deploy: false },

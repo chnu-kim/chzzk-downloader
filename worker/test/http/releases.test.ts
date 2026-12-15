@@ -1,4 +1,5 @@
-// GET·HEAD /releases/**(docs/design/worker.md §9.1·§9.2, 구현 중 변경 30·31): 보이는 키 표, 헤더, Range, 조건부, HEAD, 자격, 즉시성.
+// GET·HEAD /releases/**(docs/design/worker.md §9.1·§9.2, 구현 중 변경 30·31·113): 보이는 키 표, 헤더, Range, 조건부, HEAD, 자격, 즉시성.
+// Authorization이 없으면(쿠키가 있어도) anonymous다: 사용자에게 보이는 키는 받고, 안 보이는 키는 401 invalid_token(구현 중 변경 113).
 // 이 파일의 부서진 fixture 버전: 0.3.0(SHA256SUMS 해석 실패), 0.4.0(목록에만 있고 객체는 없음).
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { SUMS_CACHE } from "../../src/http/releases";
@@ -56,10 +57,20 @@ describe("보이는 키 표", () => {
     ["app", R(DEB), 200],
     ["app", R(`${APPIMAGE}.sig`), 200],
     ["web", R(DEB), 200],
+    ["none", R(DEB), 200],
+    ["none", R(`${APPIMAGE}.sig`), 200],
+    ["none", R("SHA256SUMS"), 200],
+    ["none", R("manifest.json"), 200],
+    ["none", R("previous"), 401, "invalid_token"],
+    ["none", "/releases/latest.json", 401, "invalid_token"],
+    ["none", R("unlisted.bin"), 401, "invalid_token"],
+    ["none", R("x.bin", "0.9.9"), 401, "invalid_token"],
+    ["none", "/releases/0.9.9/SHA256SUMS", 404, "not_found"],
+    ["none", R(LISTED4, "0.4.0"), 404, "not_found"],
     ["app", R("SHA256SUMS"), 200],
     ["app", R("manifest.json"), 200],
     ["app", R("previous"), 403, "forbidden"],
-    ["web", "/releases/latest.json", 403, "forbidden"],
+    ["web", "/releases/latest.json", 401, "invalid_token"],
     ["app", R("unlisted.bin"), 403, "forbidden"],
     ["ci", R("previous"), 200],
     ["ci", "/releases/latest.json", 200],
@@ -256,13 +267,15 @@ describe("자격 우선순위·형식", () => {
     expect(await res.json()).toEqual({ code: "invalid_token" });
   });
 
-  it("웹 쿠키 값을 Bearer에 넣으면 401, app access를 쿠키에 넣으면 401", async () => {
+  it("웹 쿠키 값을 Bearer에 넣으면 401, 쿠키(무엇이든)는 보지 않아 anonymous와 같다", async () => {
     const a = await get(R(DEB), "none", { Authorization: `Bearer ${creds.cookie.web}` });
     expect(a.status).toBe(401);
     await a.text();
     const b = await get(R(DEB), "none", { Cookie: `cdl_s=${creds.access.app}` });
-    expect(b.status).toBe(401);
-    await b.text();
+    expect(b.status).toBe(200);
+    await b.arrayBuffer();
+    const c = await get("/releases/latest.json", "none", { Cookie: `cdl_s=${creds.access.app}` });
+    expect([c.status, await c.json()]).toEqual([401, { code: "invalid_token" }]);
   });
 
   it.each([`Bearer ${CI}-x`, `Bearer ${CI.toUpperCase()}`, "Basic dXNlcjpwYXNz", "Bearer", "Token abc"])("틀린 Authorization %j는 401(404가 아니다)", async (value) => {
@@ -271,9 +284,10 @@ describe("자격 우선순위·형식", () => {
     await res.text();
   });
 
-  it("자격이 없으면 401, 폐기된 세션 401, 허용 해제 403", async () => {
+  it("자격이 없으면 설치 파일은 200, 폐기된 세션 401, 허용 해제 403(Bearer를 보냈으면 그 판정을 따른다)", async () => {
     const a = await get(R(DMG), "none");
-    expect([a.status, await a.json()]).toEqual([401, { code: "invalid_token" }]);
+    expect(a.status).toBe(200);
+    await a.arrayBuffer();
     const b = await get(R(DMG), "appRevoked");
     expect([b.status, await b.json()]).toEqual([401, { code: "session_revoked" }]);
     const c = await get(R(DMG), "appDisallowed");
@@ -304,16 +318,13 @@ describe("즉시성(§6.1): 폐기·허용 해제는 다음 요청에 곧바로 
     expect([res.status, await res.json()]).toEqual([403, { code: "not_allowed" }]);
   });
 
-  it("웹 세션 revoke 뒤에는 401", async () => {
-    const ok = await get(R(DMG), "web");
-    expect(ok.status).toBe(200);
-    await ok.arrayBuffer();
+  it("웹 세션 revoke 뒤에도 설치 파일은 받는다(쿠키를 보지 않는다, 구현 중 변경 113)", async () => {
     const c = await store().webCheck(await sha256Hex(creds.cookie.web), ADMINS, Date.now());
     if (!c.ok) throw new Error("webCheck");
     expect(await store().revoke(c.sessionId, "admin", A1, Date.now())).toBe(true);
     const res = await get(R(DMG), "web");
-    expect(res.status).toBe(401);
-    await res.text();
+    expect(res.status).toBe(200);
+    await res.arrayBuffer();
   });
 });
 

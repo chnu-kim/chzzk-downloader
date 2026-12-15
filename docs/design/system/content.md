@@ -707,7 +707,7 @@
 | `signedInAs` | {name} 채널로 로그인했어요. | **‘{name}’ 채널로 로그인했어요.** | §6.4 |
 | `landingTitle`·`siteTitle` | 다운로드 / VOD 클립 다운로더 — 비공식 VOD·클립 다운로더 | 삭제(h1은 `siteName`) / **VOD 클립 다운로더 — 치지직 영상을 받는 비공식 도구** | §4 |
 | `downloadsTitle` | 설치 파일 | 유지. 버튼 **{os}용 받기** | D42 |
-| `anonLead`·(신설) `loginForFiles`·`loginTwice` | 허가된 채널만 받을 수 있어요. | `anonLead` **치지직으로 로그인하면 쓸 수 있어요.**(허용목록 자동 허가로 바꿨다, allowlist-open.md §5.3) / `loginForFiles` **로그인하면 내 컴퓨터용 설치 파일이 보여요.** / `loginTwice` **이 페이지에서 로그인했어도 앱을 처음 열 때 한 번 더 로그인해요.** | §4, 검토 U-11 |
+| `anonLead`·(신설) `loginForFiles`·`loginTwice` | 허가된 채널만 받을 수 있어요. | `anonLead` **치지직으로 로그인하면 쓸 수 있어요.**(허용목록 자동 허가로 바꿨다, allowlist-open.md §5.3) / ~~`loginForFiles` 로그인하면 내 컴퓨터용 설치 파일이 보여요.~~(2026-12-16 지움: 설치 파일은 로그인 없이 보인다, `worker.md` 구현 중 변경 113) / `loginTwice` **이 페이지에서 로그인했어도 앱을 처음 열 때 한 번 더 로그인해요.** | §4, 검토 U-11 |
 | `artifact.dmg` | macOS (Apple Silicon) | **macOS(Apple Silicon)** | §6.5 |
 | `macDamaged` | …손상되어 열 수 없다는 경고가 나와도 휴지통으로 옮기지 마세요. … 아래 순서대로 해 주세요. | **처음 열 때 앱이 손상돼 열 수 없다는 경고가 나와도 휴지통으로 옮기지 마세요. Apple 공증을 받지 않은 앱이라 macOS가 막는 거예요. 앱이 문제라는 뜻이 아니에요. 아래 순서대로 해 주세요.** | §3.1-5, judgment C D55 |
 | `macMove`·`macTerminal`·`macReopen` | 1. … 2. … 3. … | `ol` 항목(번호 없음): **받은 .dmg를 열고 앱을 ‘응용 프로그램’ 폴더로 옮겨 주세요.** / **터미널을 열고 아래 명령을 붙여넣어 실행해 주세요.** / **응용 프로그램 폴더에서 앱을 다시 열어 주세요.** + `macXattrNote` **이 명령은 ‘인터넷에서 받은 파일’ 표시만 지워요. 이 명령 말고 다른 명령을 붙여넣으라고 하지 않아요. 그런 안내를 받았다면 사기예요.**(§11 xattr 안내와 같은 값) | §2 ol |

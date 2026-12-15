@@ -4,6 +4,7 @@
 
 ## 현재 위치
 
+- **설치 파일 공개 받기(2026-12-16, 사용자 결정, 브랜치 `feat/public-download`, worker.md 구현 중 변경 113·web.md §15-38)**: 랜딩에서 로그인하지 않아도 [{내 OS}용 받기]·설치 파일 표·파일 확인이 보이고 `/releases/:v/:file`은 `Authorization` 없이 받는다(DO 0회). `latest.json`·`previous`·`/update`는 그대로 인증 뒤이고, 자격 없이 안 보이는 키는 옛 계약대로 401. 웹 로그인 폼은 로그인 절의 테두리 버튼으로 옮겼고 `loginForFiles` 문구는 지웠다(사용자 결정). 남은 것: PR·Codex 리뷰, `design-worker` 기준선(랜딩 넷 바뀜, CI artifact `shots.mjs --accept --target worker`), 운영 배포(다음 릴리스 태그의 deploy-worker)
 - **Windows 설치·제거 화면(2026-12-16, 브랜치 `feat/win-installer-ui`, app.md 구현 중 변경 133)**: NSIS 기본 마법사(영문 4쪽)를 시안 C(위 어두운 면 + 앱 아이콘, 아래 [설치] 하나) 한 화면 흐름으로 바꿨다. 업데이트 창(`/P /UPDATE`)·조용한 설치(`/S`)는 그대로. 이 PC(Windows 11)에서 설치·위치 변경·다시 설치·실패·제거·`/S`·`/P /UPDATE`를 직접 확인했다. 함께: Windows CRLF 체크아웃에서 `versions` gate가 늘 실패하던 것 수정(`ci:`). 남은 것: Windows 10 실기기·125/150% 배율·키보드·화면 읽기 확인.
 - **v0.15.0 릴리스(2026-11-02)**: 태그 `cf7cdf2`(버전 PR #249), release 실행 41438392043 한 번에 전 단계 성공(gate·xtask·build 3 OS·smoke·stage·sign-publish·verify·prune·deploy-worker·report). master 실행 41437055212의 `ci-ok`·`e2e-native` 둘 녹색. 남은 것: 실기 확인(VoiceOver·NVDA 작업 행 이름·25% 낭독·상주 라이브 영역, macOS ⌘Z 되돌리기, platform.md §21 M26~M28).
 - **v0.15.0 버전 PR(2026-11-02, 브랜치 `release/v0.15.0`)**: v0.14.2 뒤 UX 감사 개선 넷(#245 포커스 복구·업데이트 실패 배너, #247 받기 막힘 사유·오류 자세히·브라우저 다시 열기 실패, #246 저장된 쿠키가 꺼져 있을 때 안내, #248 작업 행 이름·낭독·되돌리기 D70)을 담는다(`feat`가 있어 minor, `release.mjs next-version` 최소 0.15.0). 노트 `release/notes/0.15.0.md`. master 실행 41434466157(ca0da54)의 크기 키는 모두 3% 안이라(가장 큰 것 `size.bundle.darwin-dmg` +1.49%, `size.bundle.windows-msi` +1.45%) ratchet은 그대로다. 남은 것: 배포 뒤 실기 확인(VoiceOver·NVDA 낭독, macOS ⌘Z, platform.md §21 M26~M28).
@@ -166,7 +167,7 @@
 | 인증 | **전용 Cloudflare Worker**가 치지직 OAuth 코드→토큰 교환을 대행 (client secret은 Worker에만) | 구현 참고: 같은 OAuth를 이미 쓰는 비공개 웹 앱의 구현(`docs/research/chzzk-oauth.md` §8) |
 | 본인 영상 제한 | ~~**정책·명분 수준**. 클라이언트에서 로그인 채널 ID == VOD/클립 채널 ID 검사~~ → **로그인 채널 또는 맡긴 채널**(2026-10-16 사용자 결정 C1, 기능 ① 편집자 위임, 구현 전. 상세는 `docs/design/features/delegation.md`) | 우회 불가능할 필요는 없음. 맡은 채널의 생방송은 v1에서 닫는다(L-D1) |
 | 네이버 쿠키 | `NID_AUT`/`NID_SES` 기반 접근은 **고급 설정으로 유지** | 연령 제한·구독자 전용 VOD용. Open API 토큰으로는 재생 URL을 못 받음 |
-| 배포 | ~~repo private 유지~~ → **2026-10-05 공개 저장소로 전환**(`chnu-kim/chzzk-downloader`, 절차는 `docs/public-release.md`). 배포 자체는 본인·지인만(→ 2026-10-18 사용자 결정: 자동 허용 + 하루 신규 20명 상한, 위 "경쟁력 개선 착수" (나), 구현 전). Worker가 **로그인 랜딩 페이지 + 허용목록(채널 ID) + R2 다운로드 게이트** | 앱 사용도 같은 허용목록으로 제한. 업데이트 매니페스트·산출물도 인증 필요 |
+| 배포 | ~~repo private 유지~~ → **2026-10-05 공개 저장소로 전환**(`chnu-kim/chzzk-downloader`, 절차는 `docs/public-release.md`). 배포 자체는 본인·지인만(→ 2026-10-18 사용자 결정: 자동 허용 + 하루 신규 20명 상한, 위 "경쟁력 개선 착수" (나), 구현 전). Worker가 **로그인 랜딩 페이지 + 허용목록(채널 ID) + R2 다운로드 게이트** → **2026-12-16 사용자 결정: 설치 파일은 로그인 없이 받고 로그인은 앱에서만**(worker.md 구현 중 변경 113) | 앱 사용도 같은 허용목록으로 제한. 업데이트 매니페스트(`/update`·`latest.json`)는 인증 필요 |
 | 코드 서명 | **미서명 배포** (Apple Developer 계정 없음) | 랜딩 페이지에 Gatekeeper/SmartScreen 해제 안내. Tauri updater 서명 키는 별개로 필요 |
 | 진행 방식 | **자율 진행**, 단계별 stacked PR | 각 PR 후 Codex 리뷰를 원문 전달. 반영·머지는 사용자가 결정 |
 

@@ -94,16 +94,17 @@ const MATRIX: Readonly<Record<string, readonly MatrixCase[]>> = {
     { name: "최신", request: plain("/update/0.2.0"), expect: by(401, 204, 401, 403, 401, 401, 204, 401) },
     { name: "문법 오류", request: plain("/update/not-semver"), expect: all(400) },
   ],
+  // 구현 중 변경 113: Authorization이 없으면(none·웹 쿠키) 설치 파일은 받고, 사용자에게 안 보이는 키는 옛 "토큰 없음"처럼 401이다
   "GET /releases/**": [
-    { name: "DMG", request: plain(R(DMG)), expect: by(401, 200, 401, 403, 200, 200, 200, 401) },
-    { name: "latest.json", request: plain("/releases/latest.json"), expect: by(401, 403, 401, 403, 403, 403, 200, 401) },
-    { name: "previous", request: plain(R("previous")), expect: by(401, 403, 401, 403, 403, 403, 200, 401) },
-    { name: "없는 버전의 SHA256SUMS", request: plain("/releases/9.9.9/SHA256SUMS"), expect: by(401, 404, 401, 403, 404, 404, 404, 401) },
+    { name: "DMG", request: plain(R(DMG)), expect: by(200, 200, 401, 403, 200, 200, 200, 401) },
+    { name: "latest.json", request: plain("/releases/latest.json"), expect: by(401, 403, 401, 403, 401, 401, 200, 401) },
+    { name: "previous", request: plain(R("previous")), expect: by(401, 403, 401, 403, 401, 401, 200, 401) },
+    { name: "없는 버전의 SHA256SUMS", request: plain("/releases/9.9.9/SHA256SUMS"), expect: by(404, 404, 401, 403, 404, 404, 404, 401) },
     { name: "문법 오류", request: plain("/releases/0.2.0/a%2Fb"), expect: all(400) },
   ],
   "HEAD /releases/**": [
-    { name: "DMG", request: plain(R(DMG), "HEAD"), expect: by(401, 200, 401, 403, 200, 200, 200, 401) },
-    { name: "latest.json", request: plain("/releases/latest.json", "HEAD"), expect: by(401, 403, 401, 403, 403, 403, 200, 401) },
+    { name: "DMG", request: plain(R(DMG), "HEAD"), expect: by(200, 200, 401, 403, 200, 200, 200, 401) },
+    { name: "latest.json", request: plain("/releases/latest.json", "HEAD"), expect: by(401, 403, 401, 403, 401, 401, 200, 401) },
   ],
   // W6: 웹 화면. 세션이 없으면(앱·CI·쓰레기 Bearer 포함) 303 /, 관리 경로는 웹 세션이어도 관리자가 아니면 403
   "GET /": [{ name: "랜딩", request: plain("/"), expect: all(200) }],

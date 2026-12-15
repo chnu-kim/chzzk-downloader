@@ -59,7 +59,6 @@ export const COPY = {
   },
   // 연락처 링크 주소(landing.contactLink·/privacy가 쓴다)
   issuesUrl: "https://github.com/chnu-kim/chzzk-downloader/issues",
-  loginForFiles: "로그인하면 내 컴퓨터용 설치 파일이 보여요.",
   loginTwice: "이 페이지에서 로그인했어도 앱을 처음 열 때 한 번 더 로그인해요.",
   mobileBlock: "컴퓨터에서 받는 앱이에요. 휴대폰에는 설치할 수 없어요. 컴퓨터에서 이 주소를 열어 주세요.",
   macXattrNote: "이 명령은 ‘인터넷에서 받은 파일’ 표시만 지워요. 이 명령 말고 다른 명령을 붙여넣으라고 하지 않아요. 그런 안내를 받았다면 사기예요.",

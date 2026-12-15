@@ -70,6 +70,8 @@ export function createWorkerStub({ token, version, build }) {
         return cmpSemver(version, current) > 0 ? send(200, latest, { 'content-type': 'application/json' }) : send(204);
       }
       if (url.pathname === '/releases/latest.json') return authed ? send(200, latest, { 'content-type': 'application/json' }) : json(401, { code: 'invalid_token' });
+      // 설치 파일은 자격과 상관없이 받는다(worker.md 구현 중 변경 113)
+      if (url.pathname === `/releases/${version}/SHA256SUMS`) return send(200, `${'0'.repeat(64)}  stub.bin\n`, { 'content-type': 'text/plain; charset=utf-8' });
       if (url.pathname === '/admin') return send(303, '', { location: '/' });
       if (url.pathname === '/api/me') return json(401, { code: 'invalid_token' });
       return json(404, { code: 'not_found' });

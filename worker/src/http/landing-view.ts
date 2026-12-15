@@ -1,5 +1,6 @@
 // 랜딩 화면 렌더러(docs/design/system/web.md §5, 계약 §2.1·§2.7). 순수 함수: 모든 출력은 HTML 태그드 템플릿을 거친다.
-// DOM 순서는 §5.1 표 그대로다: 휴대폰 안내 → 히어로 → 고지 → CTA → 경고 예고 → 다른 운영체제 → 설치하기 → 파일 확인 → 로그인 → 막히면 → 내 기기 → 로그아웃.
+// DOM 순서는 §5.1 표 그대로다: 휴대폰 안내 → 히어로 → 고지 → CTA → 경고 예고 → 다른 운영체제 → 설치하기 → 파일 확인 → 로그인(비로그인은 웹 로그인 폼) → 막히면 → 내 기기 → 로그아웃.
+// 설치 파일은 로그인과 상관없이 보인다(worker.md 구현 중 변경 113): CTA는 늘 [{내 OS}용 받기]이고 웹 로그인은 로그인 절의 테두리 버튼이다.
 // 감지(entryContext)는 순서와 강조만 바꾼다. 행·절을 숨기지 않는다. 스크립트·인라인 스타일 0개(CSP): 동작은 폼과 링크뿐이다.
 // 이 모듈은 라우터·저장소·핸들러 파일을 값으로 가져오지 않는다(`landing.ts`는 타입으로만, 계약 §2.1).
 import type { Config } from "../config";
@@ -21,7 +22,6 @@ type Ok = Extract<Downloads, { kind: "ok" }>;
 export interface MemberModel {
   readonly csrf: string;
   readonly currentSessionId: string;
-  readonly downloads: Downloads;
   readonly devices: readonly MySessionView[];
 }
 
@@ -32,6 +32,8 @@ export interface LandingModel {
   readonly flash: FlashKind | null;
   /** Set-Cookie 등(덮지 않고 더한다) */
   readonly headers?: HeadersInit;
+  /** 설치 파일 표(로그인과 상관없이) */
+  readonly downloads: Downloads;
   /** null이면 비로그인 */
   readonly member: MemberModel | null;
 }
@@ -58,12 +60,6 @@ function mobileBlock(config: Config): SafeHtml {
 
 // ---- 4. CTA ----
 
-/** 비로그인: 로그인 전 고지 네 줄 → 처리방침 링크 → loginForFiles → 로그인 폼. 헤더 [로그인]이 이 블록(#start)으로 온다 */
-function anonCta(): SafeHtml {
-  const c = COPY.landing.consent;
-  return html`<div id="start" class="cta"><p>${c.collect}</p><p>${c.use}</p><p>${c.exclude}</p><p>${c.revoke}</p><p><a href="/privacy">${COPY.privacyTitle}</a></p><p>${COPY.loginForFiles}</p><form method="post" action="/auth/web/start"><button type="submit" class="btn btn-primary btn-lg">${COPY.loginWithChzzk}</button></form></div>`;
-}
-
 /** 감지한 OS의 큰 버튼 + meta 줄(+ macOS는 늘 Apple Silicon 한 줄). 주 산출물이 표에 없으면 null */
 function bigButton(d: Ok, os: Os): SafeHtml | null {
   const row = d.rows.find((r) => r.id === PRIMARY_ARTIFACT[os]);
@@ -87,7 +83,7 @@ function otherOsTable(d: Ok, os: Os | null): SafeHtml {
   return dataTable({ id: "files-caption", caption: COPY.filesCaption(d.version), head: [COPY.colOs, COPY.colFile, COPY.colMinVersion], rows });
 }
 
-/** 허가 사용자의 4~6번: 큰 버튼(감지했을 때) · 경고 예고 · 다른 운영체제 */
+/** 4~6번: 큰 버튼(감지했을 때) · 경고 예고 · 다른 운영체제 */
 function downloadsBlock(d: Downloads, os: Os | null): SafeHtml {
   const head = html`<h2 id="download">${COPY.downloadsTitle}</h2>`;
   switch (d.kind) {
@@ -106,8 +102,8 @@ function downloadsBlock(d: Downloads, os: Os | null): SafeHtml {
 // ---- 7. 설치하기 ----
 
 /** 명령에 넣는 파일 이름: 버전을 알면 실제 이름, 모르면 자리표시 */
-function fileFor(d: Downloads | null, id: LandingId): string {
-  if (d === null || d.kind !== "ok") return COPY.savedFile;
+function fileFor(d: Downloads, id: LandingId): string {
+  if (d.kind !== "ok") return COPY.savedFile;
   const row = d.rows.find((r) => r.id === id);
   if (row !== undefined) return row.file;
   const f = LANDING_FILES.find((x) => x.id === id);
@@ -122,14 +118,14 @@ function windowsSteps(): SafeHtml {
   return html`${notice({ tone: "warning", id: "win-sac", body: COPY.winSac })}<ol class="steps"><li>${COPY.winSmartScreen}</li></ol>`;
 }
 
-function linuxSteps(d: Downloads | null): SafeHtml {
+function linuxSteps(d: Downloads): SafeHtml {
   const chmod = `chmod +x ${fileFor(d, "appimage")}`;
   const apt = `sudo apt install ./${fileFor(d, "deb")}`;
   return html`<p>${COPY.linuxAppImage}</p><pre tabindex="0"><code class="selectable">${chmod}</code></pre><p>${COPY.linuxDeb}</p><pre tabindex="0"><code class="selectable">${apt}</code></pre>`;
 }
 
 /** 감지한 OS 절은 열고 나머지는 닫는다. 감지에 실패하면 셋 모두 연다 */
-function installSection(d: Downloads | null, os: Os | null): SafeHtml {
+function installSection(d: Downloads, os: Os | null): SafeHtml {
   const panels: Readonly<Record<Os, SafeHtml>> = { macos: macSteps(), windows: windowsSteps(), linux: linuxSteps(d) };
   const sections = OS_ORDER.map((k) => disclosure(OS_NAME[k], panels[k], { open: os === null || os === k }));
   return html`<h2 id="install">${COPY.installTitle}</h2>${sections}`;
@@ -143,6 +139,21 @@ function fileCheck(d: Ok): SafeHtml {
   );
   const table = dataTable({ id: "sums-caption", caption: COPY.filesCaption(d.version), head: [COPY.colFile, "SHA-256"], rows });
   return disclosure(COPY.fileCheck, html`<p>${COPY.fileCheckLead}</p>${table}`);
+}
+
+// ---- 9. 처음 열면 로그인해요 ----
+
+/**
+ * 비로그인이면 문단 뒤에 웹 로그인 블록(#start, 헤더 [로그인]이 여기로 온다): 로그인 전 고지 네 줄 → 처리방침 링크 → 테두리 버튼.
+ * 채움 버튼은 CTA의 [받기] 하나뿐이라 여기는 테두리다(web.md §5.1 (d))
+ */
+function loginSection(member: MemberModel | null): SafeHtml {
+  const c = COPY.landing.consent;
+  const start =
+    member === null
+      ? html`<div id="start" class="cta"><p>${c.collect}</p><p>${c.use}</p><p>${c.exclude}</p><p>${c.revoke}</p><p><a href="/privacy">${COPY.privacyTitle}</a></p><form method="post" action="/auth/web/start"><button type="submit" class="btn">${COPY.loginWithChzzk}</button></form></div>`
+      : "";
+  return html`<h2 id="login">${COPY.loginSectionTitle}</h2><p>${COPY.loginSectionBody} ${COPY.loginTwice}</p>${start}`;
 }
 
 // ---- 11. 내 기기 ----
@@ -171,11 +182,10 @@ function landingBody(config: Config, m: LandingModel): SafeHtml {
   const member = m.member;
   const lead = m.nav.kind === "member" ? COPY.signedInAs(m.nav.channelName) : COPY.anonLead;
   const phone = m.entry.kind === "phone" ? mobileBlock(config) : "";
-  const cta = member === null ? anonCta() : downloadsBlock(member.downloads, os);
-  const check = member !== null && member.downloads.kind === "ok" ? fileCheck(member.downloads) : "";
+  const check = m.downloads.kind === "ok" ? fileCheck(m.downloads) : "";
   // 12. 로그아웃은 테두리 버튼 하나(채움 버튼은 페이지에 하나뿐이다)
   const tail = member === null ? "" : html`${devicesSection(member)}<div class="actions">${postButton("/auth/web/logout", member.csrf, COPY.logout)}</div>`;
-  return html`${phone}<h1 class="hero">${COPY.siteName}</h1><p class="lead">${lead}</p>${notice({ tone: "info", id: "unofficial", body: COPY.notice.short })}${cta}${installSection(member?.downloads ?? null, os)}${check}<h2 id="login">${COPY.loginSectionTitle}</h2><p>${COPY.loginSectionBody} ${COPY.loginTwice}</p><h2 id="help">${COPY.helpSectionTitle}</h2><p><a href="/help">${COPY.helpTitle}</a></p><p>${COPY.reportHelp} ${COPY.landing.contact}</p><p><a href="${COPY.issuesUrl}" rel="noopener noreferrer">${COPY.landing.contactLink}</a></p>${tail}`;
+  return html`${phone}<h1 class="hero">${COPY.siteName}</h1><p class="lead">${lead}</p>${notice({ tone: "info", id: "unofficial", body: COPY.notice.short })}${downloadsBlock(m.downloads, os)}${installSection(m.downloads, os)}${check}${loginSection(member)}<h2 id="help">${COPY.helpSectionTitle}</h2><p><a href="/help">${COPY.helpTitle}</a></p><p>${COPY.reportHelp} ${COPY.landing.contact}</p><p><a href="${COPY.issuesUrl}" rel="noopener noreferrer">${COPY.landing.contactLink}</a></p>${tail}`;
 }
 
 /** GET /의 응답. 늘 200, 읽기 척도, 색인·OG를 켠다. 요청 헤더가 바꾸는 것은 감지 결과(순서·강조)뿐이다 */

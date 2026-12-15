@@ -10,6 +10,7 @@ import { artifactFile, landingRows } from "../src/core/landing";
 import { renderAdmin, renderDisallowConfirm, type AdminModel } from "../src/http/admin-view";
 import { asset } from "../src/http/assets";
 import { COPY } from "../src/http/copy";
+import type { Downloads } from "../src/http/landing";
 import { renderLanding, type MemberModel } from "../src/http/landing-view";
 import { donePage, loginConfirmPage, noticePage } from "../src/http/pages";
 import { renderDelegationDone, renderInvite, renderInviteConfirm, renderInviteOwn } from "../src/http/invite-view";
@@ -54,10 +55,12 @@ const sums = new Map(
   ["darwin-aarch64.dmg", "windows-x86_64-setup.exe", "windows-x86_64.msi", "linux-x86_64.AppImage", "linux-x86_64.deb"].map((n, i) => [artifactFile(VERSION, n), String(i + 1).repeat(64)]),
 );
 
+// 설치 파일 표는 로그인과 상관없이 보인다(worker.md 구현 중 변경 113)
+const downloads: Downloads = { kind: "ok", version: VERSION, pubDate: "2026-01-01", rows: landingRows(VERSION, sums) };
+
 const member: MemberModel = {
   csrf: CSRF,
   currentSessionId: "s".repeat(16),
-  downloads: { kind: "ok", version: VERSION, pubDate: "2026-01-01", rows: landingRows(VERSION, sums) },
   devices: [
     { id: "s".repeat(16), kind: "web", client: "Chrome 합성", createdAt: FIXED_NOW - 3_600_000, lastSeenAt: FIXED_NOW - 60_000 },
     { id: "t".repeat(16), kind: "app", client: "app/0.1.2 macos", createdAt: FIXED_NOW - 86_400_000, lastSeenAt: FIXED_NOW - 7_200_000 },
@@ -95,10 +98,10 @@ export interface PageDef {
 
 /** 갤러리가 도는 스물셋 페이지(계약 §5, 위임 일곱은 구현 중 변경 106) */
 export const PAGES: readonly PageDef[] = [
-  { name: "landing-anon", build: () => renderLanding(config, { entry: MAC, nav: ANON_NAV, flash: null, member: null }) },
-  { name: "landing-member-mac", build: () => renderLanding(config, { entry: MAC, nav: MEMBER_NAV, flash: null, member }) },
-  { name: "landing-member-unknown", build: () => renderLanding(config, { entry: UNKNOWN, nav: MEMBER_NAV, flash: null, member }) },
-  { name: "landing-phone", build: () => renderLanding(config, { entry: PHONE, nav: ANON_NAV, flash: null, member: null }) },
+  { name: "landing-anon", build: () => renderLanding(config, { entry: MAC, nav: ANON_NAV, flash: null, downloads, member: null }) },
+  { name: "landing-member-mac", build: () => renderLanding(config, { entry: MAC, nav: MEMBER_NAV, flash: null, downloads, member }) },
+  { name: "landing-member-unknown", build: () => renderLanding(config, { entry: UNKNOWN, nav: MEMBER_NAV, flash: null, downloads, member }) },
+  { name: "landing-phone", build: () => renderLanding(config, { entry: PHONE, nav: ANON_NAV, flash: null, downloads, member: null }) },
   { name: "admin", build: () => renderAdmin(config, adminModel) },
   {
     name: "admin-error",

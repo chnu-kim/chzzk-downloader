@@ -4,14 +4,14 @@
 //   1) Authorization 헤더가 있으면 그것만 본다(쿠키 무시): Bearer 모양 아님 → 401 invalid_token
 //      → CI 토큰과 상수 시간 비교(safeEqual: 두 값의 SHA-256을 timingSafeEqual) → 같으면 ci
 //      → cda_ 형식 아님 → 401 invalid_token → DO check → app | 401 invalid_token·session_revoked | 403 not_allowed
-//   2) 헤더가 없고 allowWeb이면 세션 쿠키: 형식(cdw_)이 맞을 때만 DO webCheck → web | 401·403
+//   2) 헤더가 없고 allowAnonymous면 anonymous(쿠키는 보지 않는다, DO 0회). 무엇을 줄지는 호출자(releases.ts)가 정한다
 //   3) 그 밖 401 invalid_token
-import { readCookie } from "../core/cookies";
+// 웹 세션 쿠키 자격은 없앴다: 설치 파일은 로그인 없이 받는다(구현 중 변경 113)
 import { bearer, isToken, safeEqual, sha256Hex } from "../core/token";
 import type { Ctx } from "../routes";
 import { errorJson } from "./respond";
 
-export type ReleaseCaller = "ci" | "app" | "web";
+export type ReleaseCaller = "ci" | "app" | "anonymous";
 export type ReleaseAuthResult = { readonly ok: true; readonly caller: ReleaseCaller } | { readonly ok: false; readonly response: Response };
 
 // 거절 코드는 /api/me와 같다: not_allowed만 403, 나머지는 401. 성공은 로그를 남기지 않는다
@@ -22,7 +22,7 @@ function reject(ctx: Ctx, code: string): ReleaseAuthResult {
 
 const ok = (caller: ReleaseCaller): ReleaseAuthResult => ({ ok: true, caller });
 
-export async function releaseAuth(req: Request, ctx: Ctx, allowWeb: boolean): Promise<ReleaseAuthResult> {
+export async function releaseAuth(req: Request, ctx: Ctx, allowAnonymous: boolean): Promise<ReleaseAuthResult> {
   const header = req.headers.get("Authorization");
   if (header !== null) {
     const value = bearer(header);
@@ -34,12 +34,5 @@ export async function releaseAuth(req: Request, ctx: Ctx, allowWeb: boolean): Pr
     const c = await ctx.store.check(await sha256Hex(value), ctx.config.adminChannelIds, ctx.now);
     return c.ok ? ok("app") : reject(ctx, c.code);
   }
-  if (allowWeb) {
-    const cookie = readCookie(req.headers.get("Cookie"), ctx.cookies.session);
-    if (isToken("web", cookie)) {
-      const c = await ctx.store.webCheck(await sha256Hex(cookie), ctx.config.adminChannelIds, ctx.now);
-      return c.ok ? ok("web") : reject(ctx, c.code);
-    }
-  }
-  return reject(ctx, "invalid_token");
+  return allowAnonymous ? ok("anonymous") : reject(ctx, "invalid_token");
 }

@@ -62,7 +62,7 @@ const sessionIdOf = async (cookie: string) => {
 };
 
 describe("비로그인", () => {
-  it("GET /: 200, 로그인 폼, 스타일시트 링크, 설치 파일 없음, 헤더", async () => {
+  it("GET /: 200, 로그인 폼, 스타일시트 링크, 설치 파일 링크(구현 중 변경 113), 헤더", async () => {
     const res = await new Browser().get("/");
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
@@ -73,7 +73,14 @@ describe("비로그인", () => {
     const t = await res.text();
     expect(t).toContain('action="/auth/web/start"');
     expect(t).toContain(`href="${assetPath("site.css")}"`);
-    for (const bad of ["<script", "style=", "/releases/"]) expect(t).not.toContain(bad);
+    for (const bad of ["<script", "style="]) expect(t).not.toContain(bad);
+    // 설치 파일 표는 로그인 없이 보이고, 링크는 쿠키 없이 열린다(웹 로그인 폼도 그대로 있다)
+    expect(t).toContain(`href="/releases/${V2}/${DMG}"`);
+    expect(t).toContain(COPY.fileCheck);
+    expect(t).not.toContain('id="devices"');
+    const dl = await new Browser().get(`/releases/${V2}/${DMG}`);
+    expect(dl.status).toBe(200);
+    await dl.arrayBuffer();
   });
 
   it("로그인 폼이 있는 응답: /privacy 링크와 consent 네 문장, 읽기 척도, 색인, OG 태그 전부", async () => {
@@ -82,7 +89,6 @@ describe("비로그인", () => {
     const t = await res.text();
     expect(t).toContain('<a href="/privacy">');
     for (const line of Object.values(COPY.landing.consent)) expect(t).toContain(line);
-    expect(t).toContain(COPY.loginForFiles);
     expect(t).toMatch(/<main [^>]*data-scale="reading"/);
     expect(t).toContain(`<meta property="og:image" content="${ORIGIN}${assetPath("og.png")}">`);
     for (const p of ["og:title", "og:type", "og:url", "og:description", "og:image:width", "og:image:height", "og:image:alt"]) expect(t).toContain(`<meta property="${p}"`);
@@ -355,8 +361,10 @@ describe("웹 로그아웃", () => {
     expect(out.status).toBe(303);
     expect(out.headers.get("Location")).toBe("/");
     expect(out.headers.getSetCookie()).toEqual([COOKIE_CLEAR]);
-    const dl = await viaExports(`${ORIGIN}/releases/${V2}/${DMG}`, { method: "GET", headers: { Cookie: `cdl_s=${cookie}` } });
-    expect([dl.status, await dl.json()]).toEqual([401, { code: "session_revoked" }]);
+    // 옛 쿠키로 다시 오면 비로그인 화면이고 쿠키를 지운다(설치 파일은 쿠키를 보지 않으므로 랜딩으로 확인한다, 구현 중 변경 113)
+    const home = await viaExports(`${ORIGIN}/`, { method: "GET", headers: { Cookie: `cdl_s=${cookie}` } });
+    expect(await home.text()).toContain('action="/auth/web/start"');
+    expect(home.headers.getSetCookie()).toEqual([COOKIE_CLEAR]);
   });
 });
 

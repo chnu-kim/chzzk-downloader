@@ -275,9 +275,11 @@ describe("그림(ADR-0040)", () => {
     expect(hero).toContain(`alt="${L.shotJobs.a11y}"`);
     expect(hero).toContain(`<figcaption>${L.shotJobs.body}</figcaption>`);
     expect(hero).not.toContain("loading=");
-    expect(hero).toContain(`<img src="${assetPath(SHOTS.jobs.light)}" width="${SHOTS.jobs.w}" height="${SHOTS.jobs.h}"`);
+    expect(hero).toContain(`<img src="${assetPath("shot-jobs-wide-light.webp")}" alt="${L.shotJobs.a11y}" width="960" height="700">`);
+    expect(hero).toContain(`<source media="(max-width: 599px)" srcset="${assetPath("shot-jobs-narrow-light.webp")}" width="400" height="500">`);
+    expect(SHOTS.jobs).toEqual({ name: "shot-jobs-wide", narrow: "shot-jobs-narrow" });
     // 기능 그림은 lazy, 캡션에 촬영 OS
-    expect(t).toContain(`alt="${L.shotRange.a11y}" loading="lazy">`);
+    expect(t).toContain(`alt="${L.shotRange.a11y}" width="680" height="560" loading="lazy">`);
     expect(t).toContain(`<figcaption>${L.shotRange.body}</figcaption>`);
   });
 
@@ -290,18 +292,20 @@ describe("그림(ADR-0040)", () => {
     }
   });
 
-  it("shotFigure: 휴대폰 판(다크 → 라이트) → 다크 → 라이트 img 순서, 같은 에셋이면 source를 생략", async () => {
-    const full = shotFigure({ light: "og.png", dark: "icon.svg", w: 10, h: 20, narrow: { light: "apple-touch-icon.png", dark: "favicon.ico", w: 6, h: 4 } }, "대체", "캡션");
-    const s = renderHtml(full);
+  it("shotFigure: 휴대폰 판(다크 → 라이트) → 다크 → 라이트 img 순서, 히어로가 아니면 lazy", async () => {
+    const s = renderHtml(shotFigure({ name: "shot-jobs-wide", narrow: "shot-jobs-narrow" }, "대체", "캡션"));
     inOrder(s, [
-      `<source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="${assetPath("favicon.ico")}" width="6" height="4">`,
-      `<source media="(max-width: 599px)" srcset="${assetPath("apple-touch-icon.png")}" width="6" height="4">`,
-      `<source media="(prefers-color-scheme: dark)" srcset="${assetPath("icon.svg")}">`,
-      `<img src="${assetPath("og.png")}" width="10" height="20" alt="대체" loading="lazy">`,
+      `<figure class="shot"><picture>`,
+      `<source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="${assetPath("shot-jobs-narrow-dark.webp")}" width="400" height="500">`,
+      `<source media="(max-width: 599px)" srcset="${assetPath("shot-jobs-narrow-light.webp")}" width="400" height="500">`,
+      `<source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-jobs-wide-dark.webp")}" width="960" height="700">`,
+      `<img src="${assetPath("shot-jobs-wide-light.webp")}" alt="대체" width="960" height="700" loading="lazy">`,
+      `</picture><figcaption>캡션</figcaption></figure>`,
     ]);
-    const same = renderHtml(shotFigure({ light: "og.png", dark: "og.png", w: 1, h: 1 }, "a", "b", { hero: true }));
-    expect(same).not.toContain("<source");
-    expect(same).not.toContain("loading=");
+    const one = renderHtml(shotFigure({ name: "shot-range" }, "a", "b", { hero: true }));
+    expect(one).not.toContain("max-width: 599px");
+    expect(one).not.toContain("loading=");
+    expect(one).toContain('<figure class="shot shot-hero">');
   });
 });
 

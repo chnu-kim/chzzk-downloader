@@ -10,13 +10,14 @@ import type { EntryContext } from "../core/entry";
 import { html, type SafeHtml } from "../core/html";
 import { artifactFile, detectedOs, LANDING_FILES, type LandingFile, type LandingId, MIN_OS, OS_NAME, PRIMARY_ARTIFACT } from "../core/landing";
 import type { Notice } from "../core/notice";
-import { type AssetName, assetPath } from "./assets";
+import { assetPath } from "./assets";
 import { COPY } from "./copy";
 import { DOCS } from "./docs.generated";
 import { formatDate } from "./format";
 import type { DownloadRow, Downloads, Release } from "./landing";
 import { htmlPage } from "./layout";
 import type { MdPage } from "./markup";
+import { type ShotName, shotPicture } from "./shot";
 import { dataTable, disclosure, field, linkButton, notice, rowHead } from "./ui";
 
 type Os = LandingFile["os"];
@@ -80,31 +81,23 @@ function mobileBlock(config: Config): SafeHtml {
 
 // ---- 그림(ADR-0040) ----
 
-/** 그림 한 벌: 라이트·다크 에셋과 원본 픽셀 크기. narrow는 599 이하에서 쓰는 잘라 낸 판(있을 때만) */
+/** 그림 한 벌: 앱 화면 그림 이름(shot.ts SHOT_SIZE)과, 599px 이하에서 쓰는 잘라 낸 판(있을 때만) */
 interface ShotSet {
-  readonly light: AssetName;
-  readonly dark: AssetName;
-  readonly w: number;
-  readonly h: number;
-  readonly narrow?: { readonly light: AssetName; readonly dark: AssetName; readonly w: number; readonly h: number };
+  readonly name: ShotName;
+  readonly narrow?: ShotName;
 }
 
-/** 그림 표. 에셋 이름과 픽셀 크기는 worker/assets와 ASSET_FILES가 정한다(spec-design §8.1) */
+/** 랜딩 그림 표(spec-design §8.1): 히어로는 다운로드 목록 넓은 판 + 휴대폰 판, 기능 그림은 구간 카드 */
 export const SHOTS: { readonly jobs: ShotSet; readonly range: ShotSet } = {
-  jobs: { light: "og.png", dark: "og.png", w: 1200, h: 630 },
-  range: { light: "og.png", dark: "og.png", w: 1200, h: 630 },
+  jobs: { name: "shot-jobs-wide", narrow: "shot-jobs-narrow" },
+  range: { name: "shot-range" },
 };
 
-/** figure > picture(휴대폰 판 → 다크 → 라이트 img) + 캡션. 히어로 그림만 그림자 틀과 즉시 읽기, 나머지는 lazy */
+/** figure > picture(shot.ts: 휴대폰 판 → 다크 → 라이트 img) + 캡션. 히어로 그림만 그림자 틀과 즉시 읽기, 나머지는 lazy */
 export function shotFigure(s: ShotSet, alt: string, caption: string, o: { hero?: boolean } = {}): SafeHtml {
-  const n = s.narrow;
-  const narrow =
-    n === undefined
-      ? ""
-      : html`<source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="${assetPath(n.dark)}" width="${n.w}" height="${n.h}"><source media="(max-width: 599px)" srcset="${assetPath(n.light)}" width="${n.w}" height="${n.h}">`;
-  const dark = s.dark === s.light ? "" : html`<source media="(prefers-color-scheme: dark)" srcset="${assetPath(s.dark)}">`;
-  const lazy = o.hero === true ? "" : html` loading="lazy"`;
-  return html`<figure class="shot${o.hero === true ? " shot-hero" : ""}"><picture>${narrow}${dark}<img src="${assetPath(s.light)}" width="${s.w}" height="${s.h}" alt="${alt}"${lazy}></picture><figcaption>${caption}</figcaption></figure>`;
+  const hero = o.hero === true;
+  const pic = shotPicture(s.name, s.narrow === undefined ? { alt, lazy: !hero } : { alt, lazy: !hero, narrow: s.narrow });
+  return html`<figure class="shot${hero ? " shot-hero" : ""}">${pic}<figcaption>${caption}</figcaption></figure>`;
 }
 
 // ---- 랜딩 1. 서비스 공지(S11) ----

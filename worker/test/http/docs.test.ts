@@ -275,3 +275,16 @@ describe("문서 본문의 사실은 코드 상수와 같다", () => {
     expect(docOf("editors")?.title).toBe(HELP.find((h) => h.id === "editors")?.title);
   });
 });
+
+describe("문서의 앱 화면 그림(spec-design §8.1, ADR-0040)", () => {
+  it("/docs/range는 구간 카드, /docs/settings는 설정 그림: 다크 source + 라이트 img, 비지 않은 alt, 캡션에 촬영 OS와 예시", async () => {
+    for (const [slug, shot, w, h] of [["range", "shot-range", 680, 560], ["settings", "shot-settings", 680, 520]] as const) {
+      const t = mainOf(await (await new Browser().get(`/docs/${slug}`)).text());
+      expect(count(t, /<figure class="shot">/g)).toBe(1);
+      const fig = /<figure class="shot">[\s\S]*?<\/figure>/.exec(t)?.[0] ?? "";
+      expect(fig).toMatch(new RegExp(`<source media="\\(prefers-color-scheme: dark\\)" srcset="/assets/${shot}-dark\\.[0-9a-f]+\\.webp" width="${w}" height="${h}">`));
+      expect(fig).toMatch(new RegExp(`<img src="/assets/${shot}-light\\.[0-9a-f]+\\.webp" alt="[^"]+" width="${w}" height="${h}" loading="lazy">`));
+      expect(fig).toContain("(Windows 화면). 그림 속 채널과 영상은 예시입니다.</figcaption>");
+    }
+  });
+});

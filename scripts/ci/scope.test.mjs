@@ -1,5 +1,5 @@
 // node --test scripts/ci/scope.test.mjs — PR 영역 스코프(gates.mjs AREA_SKIP)의 교차 의존 오라클(cicd.md 구현 중 변경 110).
-// AREA_SKIP은 "그 영역 작업이 읽지 않는 경로" 표다. 표가 거짓이면 그 영역의 PR이 필요한 검사를 건너뛴 채 녹색이 된다.
+// AREA_SKIP은 "그 영역 작업이 읽지 않는 경로" 표다(아래 (A)~(G)는 이 영역들만 본다. 켜는 경로로 정하는 AREA_ONLY는 끝의 (H)). 표가 거짓이면 그 영역의 PR이 필요한 검사를 건너뛴 채 녹색이 된다.
 // 그래서 표 밖의 사실(훅 표, 디렉터리를 훑는 도구, import·하위 프로세스 그래프, 문자열 경로)과 표를 대조한다. 이 파일은 scripts-test만 실행한다(LINT_ONLY).
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, posix } from 'node:path';
 import { test } from 'node:test';
 
-import { AREA_SKIP, AREAS, CODE_GATED_JOBS, GATES, HOOKS, OBSERVED_JOBS, ROOT } from './gates.mjs';
+import { AREA_ONLY, AREA_SKIP, AREAS, CODE_GATED_JOBS, GATES, HOOKS, OBSERVED_JOBS, ROOT, SKIP_AREAS } from './gates.mjs';
 import { parseJobs, runCommands } from './parity.mjs';
 import { classify } from './run.mjs';
 
@@ -39,7 +39,7 @@ test('(A) 훅 pre-push 표의 경로는 그 gate를 돌리는 영역을 켠다',
   for (const row of HOOKS['pre-push'].when) {
     const waived = (HOOK_WAIVERS[row.gate] ?? []).map(([re]) => re);
     const files = tracked.filter((f) => row.paths.some((re) => re.test(f)) && !waived.some((re) => re.test(f)));
-    for (const a of AREAS) {
+    for (const a of SKIP_AREAS) {
       if (!areaGates[a].has(row.gate)) continue;
       for (const f of files) assert.equal(classify([f])[a], true, `훅 ${row.gate} 행의 ${f}가 ${a} 영역을 켜지 않는다`);
     }
@@ -55,7 +55,7 @@ const cargoDirs = tracked.filter((f) => /(^|\/)Cargo\.toml$/.test(f)).map((f) =>
 
 test("(A') 디렉터리를 훑는 gate(WALKERS)를 실행하는 영역은 그 도구가 읽는 모든 추적 파일에 켜진다", () => {
   for (const [g, hit] of Object.entries(WALKERS)) {
-    const areas = AREAS.filter((a) => areaGates[a].has(g));
+    const areas = SKIP_AREAS.filter((a) => areaGates[a].has(g));
     assert.ok(areas.length > 0, `낡은 WALKERS: ${g}를 실행하는 영역 작업이 없다`);
     const files = tracked.filter(hit);
     assert.ok(files.some((f) => f.startsWith('fuzz/')), 'fuzz/ 패키지가 대상에 있어야 한다');
@@ -106,11 +106,11 @@ function entriesFor(a) {
   if (a === 'worker') for (const f of tracked) if (f.startsWith('worker/') && CODE_EXT.test(f)) e.add(f);
   return [...e].filter((f) => trackedSet.has(f));
 }
-const closures = Object.fromEntries(AREAS.map((a) => [a, closure(entriesFor(a), SPAWN_ENTRIES[a] ?? [])]));
+const closures = Object.fromEntries(SKIP_AREAS.map((a) => [a, closure(entriesFor(a), SPAWN_ENTRIES[a] ?? [])]));
 
 // (B) 영역 작업의 진입점이 닿는 모든 추적 파일은 그 영역을 켠다
 test('(B) 영역 작업의 import 닫힘은 그 영역을 켠다', () => {
-  for (const a of AREAS) {
+  for (const a of SKIP_AREAS) {
     for (const f of closures[a]) assert.equal(classify([f])[a], true, `${a} 영역 작업이 닿는 ${f}가 ${a}를 켜지 않는다`);
   }
 });
@@ -155,7 +155,7 @@ const literals = (text) => [...text.matchAll(STRING)].map((m) => m[1] ?? m[2] ??
 test('(C) 제외 목록 모양의 문자열 경로는 그 영역을 켜거나 READ_WAIVERS에 이유가 있다', () => {
   const used = new Set();
   const missing = [];
-  for (const a of AREAS) {
+  for (const a of SKIP_AREAS) {
     for (const f of closures[a]) {
       if (!f.endsWith('.mjs') || isTest(f)) continue;
       for (const lit of new Set(literals(read(f)))) {
@@ -183,14 +183,14 @@ const SPAWN_WAIVERS = {
   },
 };
 test('(F) 하위 프로세스로 띄우는 스크립트는 SPAWN_ENTRIES로 닫힘에 든다', () => {
-  for (const a of AREAS) {
+  for (const a of SKIP_AREAS) {
     for (const [from, to] of SPAWN_ENTRIES[a] ?? []) {
       assert.ok(closures[a].has(from), `낡은 간선: ${from}가 ${a} 닫힘에 없다`);
       assert.ok(literals(read(from)).includes(to), `낡은 간선: ${from}에 '${to}' 리터럴이 없다`);
     }
   }
   const missing = [];
-  for (const a of AREAS) {
+  for (const a of SKIP_AREAS) {
     for (const f of closures[a]) {
       if (!f.endsWith('.mjs') || isTest(f)) continue;
       for (const lit of new Set(literals(read(f)))) {
@@ -220,7 +220,7 @@ test('(D) 비테스트 파일은 *.test.mjs를 import하지 않고, scripts-test
 
 // (E) 제외 목록의 정규식 각각이 정말 그 영역 밖인지(실패 메시지가 어느 행인지 알려 준다)
 test('(E) 제외 목록의 각 정규식에 걸리는 파일이 그 영역의 닫힘에 없다', () => {
-  for (const a of AREAS) {
+  for (const a of SKIP_AREAS) {
     for (const re of AREA_SKIP[a]) {
       const hit = [...closures[a]].filter((f) => re.test(f));
       assert.deepEqual(hit, [], `${a} 제외 ${re}에 걸리는 파일을 ${a} 작업이 읽는다`);
@@ -275,4 +275,20 @@ test('(G) Rust 소스가 읽는 저장소 파일은 app 영역을 켠다(include
   assert.ok(reads.has('testdata/vod/video_info.json'), 'CARGO_MANIFEST_DIR 기준(크레이트 폴더)이 어긋났다');
   const missing = [...reads].filter(([t]) => !classify([t]).app).map(([t, from]) => `${from}가 읽는 ${t}가 app 영역을 켜지 않는다`);
   assert.deepEqual(missing, []);
+});
+
+// (H) 켜는 경로로 정하는 영역(AREA_ONLY, cicd.md 구현 중 변경 127). 그 작업은 원래 master에서만 돌던 것을 PR에서 더 돌리는 것이라
+// 읽기 그래프의 하한은 없다. 대신 목록이 죽지 않았는지(정규식마다 추적 파일이 있다)와, 그 작업이 다른 영역의 skip 덕에 PR에서 빠지는
+// 경로가 없는지(app이 건너뛰는 설치기 경로는 installer가 켠다)를 본다.
+test('(H) AREA_ONLY: 정규식마다 추적 파일이 있고, app이 건너뛰는 설치기 경로는 installer가 켠다', () => {
+  for (const [a, res] of Object.entries(AREA_ONLY)) {
+    assert.ok(!SKIP_AREAS.includes(a), a);
+    for (const re of res) assert.ok(tracked.some((f) => re.test(f)), `낡은 ${a} 경로: ${re}`);
+    assert.ok(Object.values(CODE_GATED_JOBS).includes(a), `${a} 영역에 작업이 없다`);
+  }
+  const nsis = tracked.filter((f) => f.startsWith('app/src-tauri/windows/'));
+  assert.ok(nsis.length >= 2, 'NSIS 템플릿·훅이 있어야 한다');
+  for (const f of nsis) assert.deepEqual(classify([f]), { app: false, worker: false, installer: true }, f);
+  // 설치기 번들 작업이 실행하는 gate(release-build·smoke-install)는 installer 작업에 있다
+  assert.ok(areaGates.installer.has('release-build') && areaGates.installer.has('smoke-install'));
 });

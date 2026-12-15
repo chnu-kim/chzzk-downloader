@@ -59,11 +59,16 @@
 !macroend
 
 ; 정적 컨트롤 하나(부모 아무나). 결과 HWND는 $R5. 글자색·바탕색 둘 다 준다
+; 크기는 끝 모서리를 따로 반올림해 뺀다(125% 등에서 위치·크기를 따로 내림하면 이웃 색 조각 사이에 1px 틈이 생긴다)
 !macro CUI_STATIC parent x y w h style fg bg text
   !insertmacro CUI_PX $R1 ${x}
   !insertmacro CUI_PX $R2 ${y}
-  !insertmacro CUI_PX $R3 ${w}
-  !insertmacro CUI_PX $R4 ${h}
+  IntOp $R3 ${x} + ${w}
+  !insertmacro CUI_PX $R3 $R3
+  IntOp $R3 $R3 - $R1
+  IntOp $R4 ${y} + ${h}
+  !insertmacro CUI_PX $R4 $R4
+  IntOp $R4 $R4 - $R2
   System::Call 'user32::CreateWindowEx(i 0, w "STATIC", w "${text}", i ${style}, i R1, i R2, i R3, i R4, p ${parent}, p 0, p 0, p 0)p.R5'
   SetCtlColors $R5 ${fg} ${bg}
 !macroend
@@ -128,6 +133,9 @@
     System::Call 'user32::SetWindowPos(p r0, p 0, i 0, i 0, i r3, i r4, i 0x14)'
     Call ${un}CUI.HideFrame
     SetCtlColors $HWNDPARENT "" FFFFFF
+    ; 배치는 화면을 만들 때의 배율로 한 번 계산한다. 배율이 다른 모니터로 옮기거나 배율이 바뀌어도 Windows가
+    ; 창·컨트롤 일부만 다시 키우지 않게 자동 조정을 끈다(Windows 10 1803+, 없으면 호출만 실패한다)
+    System::Call 'user32::SetDialogDpiChangeBehavior(p $HWNDPARENT, i 1, i 1)'
   FunctionEnd
 
   ; 창 DPI로 배율(%)을 구한다. 화면을 만들 때마다 부른다(다른 배율 모니터로 옮겼을 수 있다)
@@ -146,6 +154,11 @@
   ; 숨긴 [다음](1)은 기본 단추로 남아 Enter가 그대로 동작한다
   Function ${un}CUI.HideFrame
     Push $1
+    ; 안쪽 대화상자(페이지마다 새로 생긴다)도 DPI 자동 조정을 끈다(GUIInit 주석)
+    FindWindow $1 "#32770" "" $HWNDPARENT
+    ${If} $1 <> 0
+      System::Call 'user32::SetDialogDpiChangeBehavior(p r1, i 1, i 1)'
+    ${EndIf}
     StrCpy $1 0
     ${Do}
       System::Call 'user32::FindWindowEx(p $HWNDPARENT, p r1, w "Static", p 0)p.r1'

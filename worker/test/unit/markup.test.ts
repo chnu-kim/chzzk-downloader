@@ -63,6 +63,12 @@ describe("블록", () => {
     expect(r([{ t: "figure", name: "og.png", alt: "", caption: null, w: 1, h: 1 }])).toContain('alt="" width="1"');
   });
 
+  it("앱 화면 그림(라이트 판 이름): 다크 판 source를 붙인 picture, 지연 로딩, 캡션은 figcaption(ADR-0040)", () => {
+    expect(r([{ t: "figure", name: "shot-range-light.webp", alt: "구간 <카드>", caption: "캡션", w: 680, h: 560 }])).toBe(
+      `<figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-range-dark.webp")}" width="680" height="560"><img src="${assetPath("shot-range-light.webp")}" alt="구간 &lt;카드&gt;" width="680" height="560" loading="lazy"></picture><figcaption>캡션</figcaption></figure>`,
+    );
+  });
+
   it("콜아웃: 라이브 역할 없음, 종류는 숨긴 글자로도 전한다(첫 문단 앞), 주의는 callout-warning", () => {
     const info = r([{ t: "note", tone: "info", ps: [["첫"], ["둘"]] }]);
     expect(info).toMatch(/^<div class="notice notice-inline tone-info"><svg [^>]*>.*<\/svg><div class="notice-text"><p><span class="sr-only">/);

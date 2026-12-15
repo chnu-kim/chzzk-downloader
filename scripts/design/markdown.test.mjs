@@ -102,6 +102,11 @@ test('그림: 에셋 목록에 있어야 하고 대체 글 필수, 장식은 (�
   throws('# t\n\n![](shot-a.png)\n', /대체 글이 비었다/, opts);
   throws('# t\n\n![a](nope.png)\n', /에셋 목록에 없다/, opts);
   throws('# t\n\n![a](shot-a.svg)\n', /그림 줄 모양/, opts);
+  // 앱 화면 그림(ADR-0040): WebP 라이트 판 이름. 크기는 생성기가 넘긴 CSS 크기 그대로
+  const shots = { headings: true, figures: new Map([['shot-b-light.webp', { w: 680, h: 560 }]]) };
+  assert.deepEqual(blocks('![구간을 고른 카드](shot-b-light.webp "캡션")\n', shots), [{ t: 'figure', name: 'shot-b-light.webp', alt: '구간을 고른 카드', caption: '캡션', w: 680, h: 560 }]);
+  throws('# t\n\n![a](shot-b-dark.webp)\n', /에셋 목록에 없다/, shots);
+  throws('# t\n\n![a](shot-b.WEBP)\n', /그림 줄 모양/, shots);
 });
 
 test('콜아웃: 정보·주의, > 빈 줄이 문단을 나눈다', () => {

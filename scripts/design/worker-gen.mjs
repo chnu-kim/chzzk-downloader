@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Worker 생성 모듈의 생성기·검사기(docs/design/system/web.md §9·governance.md §12 (e), 계약 §2.2). 의존성 0.
 //   icons     app/src/lib/components/ui/icons.ts → worker/src/http/icons.generated.ts (Worker가 쓰는 여섯 개만)
-//   assets    worker/assets/{icon.svg,favicon.ico,apple-touch-icon.png,og.png} → worker/src/http/assets.generated.ts (base64 + 해시)
+//   assets    worker/assets/{icon.svg,favicon.ico,apple-touch-icon.png,og.png,shot-*-{light,dark}.webp} → worker/src/http/assets.generated.ts (base64 + 해시)
 //   licenses  licenses/{lucide,hlsjs}.txt → worker/src/http/licenses.generated.ts (절 순서 = PATHS.licenses 순서)
 //   help      help/*.md(+ help/ids.json) → worker/src/http/help.generated.ts
 //   docs      site/docs/*.md + site/docs/index.json → worker/src/http/docs.generated.ts (DOCS_NAV·DOCS)
@@ -10,7 +10,8 @@
 // 사용: node scripts/design/worker-gen.mjs --write|--check [icons assets licenses help docs legal …] [--root <dir>]   (대상이 없으면 전부)
 //   --write  생성물을 다시 쓴다. help는 help/ids.json에 새 id를 덧붙인다(지우지 않는다: 추가만).
 //   --check  원천에서 다시 만든 결과와 저장된 생성물이 바이트로 같은지 본다. 다시 래스터하지 않는다(PNG·ICO 바이트를 옮길 뿐).
-//            assets는 헤더를 읽어 크기도 본다: og 1200×630, apple-touch 180×180, ico는 16·32 층 둘. help는 ids.json 규칙도 본다.
+//            assets는 헤더를 읽어 크기도 본다: og 1200×630, apple-touch 180×180, ico는 16·32 층 둘, 그림 WebP는 CSS × 2와 합계 600 KiB.
+//            help는 ids.json 규칙도 본다.
 // 위반이 있으면 한 줄씩 stderr에 쓰고 1, 쓰기·원천 오류도 1, 사용법 오류는 2다.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -26,12 +27,31 @@ export const TARGETS = ['icons', 'assets', 'licenses', 'help', 'docs', 'legal'];
 /** Worker가 쓰는 아이콘(foundations §9.1 은유: 정보·휴대폰 안내·완료·오류·경고·접힘). icon.ts의 WorkerIconName이 이 키다 */
 export const WORKER_ICONS = ['info', 'monitor', 'circle-check', 'circle-x', 'triangle-alert', 'chevron-right'];
 
+/**
+ * 웹 페이지의 앱 화면 그림(ADR-0040, docs/design/system/web.md §10): 이름 → CSS 크기 [폭, 높이].
+ * 파일은 `<이름>-light.webp`·`<이름>-dark.webp` 두 벌이고 픽셀은 CSS 크기 × SHOT_SCALE다(worker/scripts/app-shots.mjs가 찍는다).
+ * worker/src/http/shot.ts SHOT_SIZE와 같은 표다(assets.test가 맞춘다)
+ */
+export const SHOTS = {
+  'shot-jobs-wide': [960, 700],
+  'shot-jobs-narrow': [400, 500],
+  'shot-range': [680, 560],
+  'shot-settings': [680, 520],
+};
+export const SHOT_SCALE = 2;
+export const SHOT_SCHEMES = ['light', 'dark'];
+/** 그림 합계 예산(바이트). 파일은 8개 이하(ADR-0040) */
+export const SHOT_BUDGET = 600 * 1024;
+export const SHOT_MAX_FILES = 8;
+const shotFiles = () => Object.keys(SHOTS).flatMap((n) => SHOT_SCHEMES.map((s) => `${n}-${s}.webp`));
+
 /** 체크인 에셋. 순서가 생성물의 키 순서다 */
 export const ASSET_FILES = [
   { name: 'icon.svg', type: 'image/svg+xml' },
   { name: 'favicon.ico', type: 'image/x-icon' },
   { name: 'apple-touch-icon.png', type: 'image/png' },
   { name: 'og.png', type: 'image/png' },
+  ...shotFiles().map((name) => ({ name, type: 'image/webp' })),
 ];
 
 export const PATHS = {
@@ -100,7 +120,7 @@ export function buildIcons(root) {
 function assetBytes(root, name) {
   const rel = `${PATHS.assetsDir}/${name}`;
   const p = join(root, rel);
-  if (!existsSync(p)) throw new GenError(`${rel}: 파일이 없다(worker/scripts/render-assets.mjs로 만들어 체크인한다)`);
+  if (!existsSync(p)) throw new GenError(`${rel}: 파일이 없다(${name.endsWith('.webp') ? 'worker/scripts/app-shots.mjs' : 'worker/scripts/render-assets.mjs'}로 만들어 체크인한다)`);
   const raw = readFileSync(p);
   return name.endsWith('.svg') ? Buffer.from(norm(raw.toString('utf8')), 'utf8') : raw;
 }
@@ -111,6 +131,29 @@ const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 export function pngSize(buf) {
   if (buf.length < 24 || !buf.subarray(0, 8).equals(PNG_SIG) || buf.toString('latin1', 12, 16) !== 'IHDR') return null;
   return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+}
+
+/**
+ * WebP 머리의 { width, height, lossless }. WebP가 아니면 null. 첫 청크만 본다:
+ * VP8(손실, 프레임 머리의 14비트 폭·높이) · VP8L(무손실, 14비트 폭-1·높이-1) · VP8X(확장, 24비트 캔버스 폭-1·높이-1)
+ */
+export function webpSize(buf) {
+  if (buf.length < 30 || buf.toString('latin1', 0, 4) !== 'RIFF' || buf.toString('latin1', 8, 12) !== 'WEBP') return null;
+  const chunk = buf.toString('latin1', 12, 16);
+  if (chunk === 'VP8 ') {
+    // 프레임 머리: 3바이트 태그 + 시작 코드 9d 01 2a + 폭·높이(하위 14비트)
+    if (buf[23] !== 0x9d || buf[24] !== 0x01 || buf[25] !== 0x2a) return null;
+    return { width: buf.readUInt16LE(26) & 0x3fff, height: buf.readUInt16LE(28) & 0x3fff, lossless: false };
+  }
+  if (chunk === 'VP8L') {
+    if (buf[20] !== 0x2f) return null;
+    const b = buf.readUInt32LE(21);
+    return { width: (b & 0x3fff) + 1, height: ((b >>> 14) & 0x3fff) + 1, lossless: true };
+  }
+  if (chunk === 'VP8X') {
+    return { width: buf.readUIntLE(24, 3) + 1, height: buf.readUIntLE(27, 3) + 1, lossless: null };
+  }
+  return null;
 }
 
 /** ICO 머리의 층 목록 [{ width, height, png }]. ICO가 아니면 null */
@@ -140,6 +183,19 @@ export function assetSizeErrors(bytesOf) {
   };
   want('og.png', 1200, 630);
   want('apple-touch-icon.png', 180, 180);
+  // 앱 화면 그림: WebP, 픽셀 = CSS × 2, 합계 예산(ADR-0040)
+  const shots = shotFiles();
+  if (shots.length > SHOT_MAX_FILES) errs.push(`그림 파일 ${shots.length}개 > ${SHOT_MAX_FILES}개(ADR-0040 예산)`);
+  let total = 0;
+  for (const name of shots) {
+    const b = bytesOf(name);
+    total += b.length;
+    const [cw, ch] = SHOTS[name.replace(/-(?:light|dark)\.webp$/, '')];
+    const s = webpSize(b);
+    if (s === null) errs.push(`${PATHS.assetsDir}/${name}: WebP가 아니다`);
+    else if (s.width !== cw * SHOT_SCALE || s.height !== ch * SHOT_SCALE) errs.push(`${PATHS.assetsDir}/${name}: 크기 ${s.width}×${s.height} ≠ ${cw * SHOT_SCALE}×${ch * SHOT_SCALE}(CSS ${cw}×${ch}의 ${SHOT_SCALE}배)`);
+  }
+  if (total > SHOT_BUDGET) errs.push(`그림 합계 ${total}바이트 > 예산 ${SHOT_BUDGET}바이트(600 KiB, ADR-0040)`);
   const layers = icoLayers(bytesOf('favicon.ico'));
   if (layers === null) errs.push(`${PATHS.assetsDir}/favicon.ico: ICO가 아니다`);
   else {
@@ -195,7 +251,10 @@ export function buildLicenses(root) {
 
 const S = JSON.stringify;
 
-/** 그림으로 쓸 수 있는 에셋(png, 사이트 아이콘·공유 그림 제외) → Map<이름, {w,h}> */
+/**
+ * 그림으로 쓸 수 있는 에셋 → Map<이름, {w,h}>(CSS 크기). png(사이트 아이콘·공유 그림 제외)는 PNG 머리 크기,
+ * 앱 화면 그림은 라이트 판 이름(`<이름>-light.webp`)만 쓴다: 렌더러가 다크 판을 source로 붙인다. 크기는 SHOTS의 CSS 크기다
+ */
 export function figureSizes(root) {
   const out = new Map();
   for (const f of ASSET_FILES) {
@@ -203,7 +262,10 @@ export function figureSizes(root) {
     const p = join(root, PATHS.assetsDir, f.name);
     if (!existsSync(p)) continue;
     const size = pngSize(readFileSync(p));
-    if (size) out.set(f.name, size);
+    if (size) out.set(f.name, { w: size.width, h: size.height });
+  }
+  for (const [n, [w, h]] of Object.entries(SHOTS)) {
+    if (SHOT_SCHEMES.every((s) => existsSync(join(root, PATHS.assetsDir, `${n}-${s}.webp`)))) out.set(`${n}-light.webp`, { w, h });
   }
   return out;
 }

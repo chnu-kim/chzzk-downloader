@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { PATHS, ROOT, TARGETS, WORKER_ICONS, assetSizeErrors, check, icoLayers, idsErrors, main, pngSize, readSite, write } from './worker-gen.mjs';
+import { PATHS, ROOT, SHOT_BUDGET, SHOT_SCALE, SHOTS, TARGETS, WORKER_ICONS, assetSizeErrors, check, figureSizes, icoLayers, idsErrors, main, pngSize, readSite, webpSize, write } from './worker-gen.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'worker-gen.mjs');
 const tmp = mkdtempSync(join(tmpdir(), 'worker-gen-'));
@@ -33,6 +33,30 @@ function png(w, h) {
   b.writeUInt32BE(h, 20);
   return b;
 }
+/** 머리만 맞는 WebP 조각(생성기는 첫 청크의 크기만 읽는다). kind: 'VP8X'(확장) | 'VP8 '(손실) | 'VP8L'(무손실), pad로 길이를 늘린다 */
+function webp(w, h, kind = 'VP8X', pad = 0) {
+  const b = Buffer.alloc(30 + pad);
+  b.write('RIFF', 0, 'latin1');
+  b.writeUInt32LE(b.length - 8, 4);
+  b.write('WEBP', 8, 'latin1');
+  b.write(kind, 12, 'latin1');
+  if (kind === 'VP8X') {
+    b.writeUIntLE(w - 1, 24, 3);
+    b.writeUIntLE(h - 1, 27, 3);
+  } else if (kind === 'VP8 ') {
+    b.set([0x9d, 0x01, 0x2a], 23);
+    b.writeUInt16LE(w, 26);
+    b.writeUInt16LE(h, 28);
+  } else {
+    b[20] = 0x2f;
+    b.writeUInt32LE(((w - 1) & 0x3fff) | (((h - 1) & 0x3fff) << 14), 21);
+  }
+  return b;
+}
+/** 그림 표의 모든 WebP(크기 맞음) */
+const SHOT_SEED = Object.fromEntries(
+  Object.entries(SHOTS).flatMap(([n, [w, h]]) => ['light', 'dark'].map((sch) => [`${n}-${sch}.webp`, webp(w * SHOT_SCALE, h * SHOT_SCALE)])),
+);
 function ico(sizes) {
   const layers = sizes.map((s) => png(s, s));
   const head = Buffer.alloc(6 + layers.length * 16);
@@ -71,6 +95,7 @@ function mk(files = {}, { gen = true } = {}) {
     [`${PATHS.assetsDir}/favicon.ico`]: ico([16, 32]),
     [`${PATHS.assetsDir}/apple-touch-icon.png`]: png(180, 180),
     [`${PATHS.assetsDir}/og.png`]: png(1200, 630),
+    ...Object.fromEntries(Object.entries(SHOT_SEED).map(([n, b]) => [`${PATHS.assetsDir}/${n}`, b])),
     'help/a-one.md': HELP_A,
     'help/b.md': HELP_B,
     'site/docs/one.md': DOC_ONE,
@@ -277,7 +302,7 @@ test('에셋 크기: og 1200×630, apple-touch 180×180, ico는 16·32 층', () 
   assert.deepEqual(pngSize(png(3, 4)), { width: 3, height: 4 });
   assert.equal(pngSize(Buffer.from('not png at all, definitely')), null);
   assert.deepEqual(icoLayers(ico([16, 32])).map((l) => [l.width, l.png?.width]), [[16, 16], [32, 32]]);
-  const bytes = (over) => (name) => over[name] ?? { 'og.png': png(1200, 630), 'apple-touch-icon.png': png(180, 180), 'favicon.ico': ico([16, 32]) }[name];
+  const bytes = (over) => (name) => over[name] ?? { 'og.png': png(1200, 630), 'apple-touch-icon.png': png(180, 180), 'favicon.ico': ico([16, 32]), ...SHOT_SEED }[name];
   assert.deepEqual(assetSizeErrors(bytes({})), []);
   assert.match(assetSizeErrors(bytes({ 'og.png': png(1200, 600) }))[0], /og\.png: 크기 1200×600 ≠ 1200×630/);
   assert.match(assetSizeErrors(bytes({ 'apple-touch-icon.png': png(181, 180) }))[0], /apple-touch-icon\.png: 크기/);
@@ -285,6 +310,43 @@ test('에셋 크기: og 1200×630, apple-touch 180×180, ico는 16·32 층', () 
   assert.match(assetSizeErrors(bytes({ 'favicon.ico': ico([16]) }))[0], /32×32 층이 없다/);
   assert.match(assetSizeErrors(bytes({ 'favicon.ico': Buffer.from('xx') }))[0], /ICO가 아니다/);
   assert.match(assetSizeErrors(bytes({ 'og.png': Buffer.from('xx') }))[0], /og\.png: PNG가 아니다/);
+});
+
+test('WebP 머리: VP8X·VP8·VP8L 세 모양의 크기를 읽고 그 밖은 null', () => {
+  assert.deepEqual(webpSize(webp(1920, 1400)), { width: 1920, height: 1400, lossless: null });
+  assert.deepEqual(webpSize(webp(1360, 1120, 'VP8 ')), { width: 1360, height: 1120, lossless: false });
+  assert.deepEqual(webpSize(webp(1200, 840, 'VP8L')), { width: 1200, height: 840, lossless: true });
+  assert.equal(webpSize(png(3, 4)), null);
+  assert.equal(webpSize(Buffer.from('RIFF\0\0\0\0WEBPXXXX0000000000000000000000')), null, '모르는 청크');
+  const bad = webp(10, 10, 'VP8 ');
+  bad[23] = 0;
+  assert.equal(webpSize(bad), null, 'VP8 시작 코드가 아니다');
+});
+
+test('그림 에셋: WebP이고 픽셀 = CSS × 2, 합계 600 KiB 이하', () => {
+  const bytes = (over) => (name) => over[name] ?? { 'og.png': png(1200, 630), 'apple-touch-icon.png': png(180, 180), 'favicon.ico': ico([16, 32]), ...SHOT_SEED }[name];
+  assert.deepEqual(assetSizeErrors(bytes({})), []);
+  assert.match(assetSizeErrors(bytes({ 'shot-range-dark.webp': webp(680, 560) }))[0], /shot-range-dark\.webp: 크기 680×560 ≠ 1360×1120\(CSS 680×560의 2배\)/);
+  assert.match(assetSizeErrors(bytes({ 'shot-jobs-wide-light.webp': png(1920, 1400) }))[0], /shot-jobs-wide-light\.webp: WebP가 아니다/);
+  // 합계 예산: 여덟 파일이 고르게 크면 넘는다(하나가 커도 합계로 잡는다)
+  const big = webp(1920, 1400, 'VP8X', SHOT_BUDGET);
+  assert.deepEqual(assetSizeErrors(bytes({ 'shot-jobs-wide-light.webp': big })), [`그림 합계 ${big.length + 7 * 30}바이트 > 예산 ${SHOT_BUDGET}바이트(600 KiB, ADR-0040)`]);
+  const justUnder = webp(1920, 1400, 'VP8X', SHOT_BUDGET - 8 * 30);
+  assert.deepEqual(assetSizeErrors(bytes({ 'shot-jobs-wide-light.webp': justUnder })), [], '합계가 예산과 같으면 통과');
+  assert.ok(Object.keys(SHOTS).length * 2 <= 8, 'ADR-0040: 그림 파일 8개 이하');
+});
+
+test('figureSizes: 앱 화면 그림은 라이트 판 이름 하나를 CSS 크기로(다크 판이 있어야), png는 머리 크기', () => {
+  const d = mk({ [`${PATHS.assetsDir}/shot-settings-dark.webp`]: null }, { gen: false });
+  const got = figureSizes(d);
+  assert.deepEqual(got.get('shot-range-light.webp'), { w: 680, h: 560 });
+  assert.equal(got.has('shot-range-dark.webp'), false, '다크 판은 그림 이름이 아니다');
+  assert.equal(got.has('shot-settings-light.webp'), false, '다크 판이 없으면 그림으로 못 쓴다');
+  assert.equal(got.has('og.png'), false, '공유 그림은 본문 그림이 아니다');
+  // 문서 원천에서 바로 쓸 수 있다
+  const doc = mk({ 'site/docs/two.md': `${DOC_TWO}\n![구간을 고른 카드](shot-range-light.webp "캡션")\n` }, { gen: false });
+  assert.equal(cli(doc, '--write', 'docs').status, 0);
+  assert.match(readFileSync(join(doc, PATHS.out.docs), 'utf8'), /"name":"shot-range-light\.webp","alt":"구간을 고른 카드","caption":"캡션","w":680,"h":560/);
 });
 
 test('에셋 크기가 틀리면 --check·--write 모두 1', () => {

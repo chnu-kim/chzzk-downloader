@@ -8,7 +8,7 @@
 //   GET /update/:v           v가 semver 아님(디코드 실패 포함) → 400 bad_version(자격보다 먼저) / Bearer 틀림·없음 → 401 invalid_token
 //                            / latest(version) > v → 200 + latest.json 본문 / 그 밖 → 204
 //   GET /releases/latest.json  Bearer 맞음 → 200 latest.json / 아니면 401 invalid_token
-//   GET /admin               303 Location: /(W6 동작. W5까지 진짜 Worker는 404, 둘 다 검사를 통과한다)
+//   GET /admin               303 Location: /me(W6 동작, 사이트 개편으로 / → /me(worker.md 구현 중 변경 114). W5까지 진짜 Worker는 404, 둘 다 검사를 통과한다)
 //   GET /api/me              401 invalid_token(CI 토큰은 앱 토큰 형식이 아니다)
 //   그 밖                     404 not_found
 // POST /__set {routes?, healthBuilds?} → 204. 앞 설정을 지우고 이 설정으로 바꾼다. routes의 "GET /path"는 기본 응답보다 먼저 적용된다:
@@ -72,7 +72,7 @@ export function createWorkerStub({ token, version, build }) {
       if (url.pathname === '/releases/latest.json') return authed ? send(200, latest, { 'content-type': 'application/json' }) : json(401, { code: 'invalid_token' });
       // 설치 파일은 자격과 상관없이 받는다(worker.md 구현 중 변경 113)
       if (url.pathname === `/releases/${version}/SHA256SUMS`) return send(200, `${'0'.repeat(64)}  stub.bin\n`, { 'content-type': 'text/plain; charset=utf-8' });
-      if (url.pathname === '/admin') return send(303, '', { location: '/' });
+      if (url.pathname === '/admin') return send(303, '', { location: '/me' });
       if (url.pathname === '/api/me') return json(401, { code: 'invalid_token' });
       return json(404, { code: 'not_found' });
     });

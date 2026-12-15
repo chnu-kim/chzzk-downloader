@@ -47,7 +47,7 @@ interface Sess {
 async function session(account: "a1" | "b2", browser = new Browser()): Promise<Sess> {
   const { browser: b, callback } = await webLoginHttp(fake, account, browser);
   expect(callback.status).toBe(303);
-  const csrf = csrfIn(await (await b.get("/")).text());
+  const csrf = csrfIn(await (await b.get("/me")).text());
   expect(csrf).not.toBeNull();
   return { b, cookie: b.jar.get("cdl_s") ?? "", csrf: csrf ?? "" };
 }
@@ -75,13 +75,13 @@ const idOfAccess = async (access: string) => {
 describe("관리자 판정", () => {
   it("쿠키 없음: GET /admin은 303 /", async () => {
     const res = await new Browser().get("/admin");
-    expect([res.status, res.headers.get("Location")]).toEqual([303, "/"]);
+    expect([res.status, res.headers.get("Location")]).toEqual([303, "/me"]);
     expect(res.headers.getSetCookie()).toEqual([]);
   });
 
   it("형식 밖 쿠키: 303 / + 쿠키 지움", async () => {
     const res = await new Browser().get("/admin", { Cookie: "cdl_s=garbage" });
-    expect([res.status, res.headers.get("Location")]).toEqual([303, "/"]);
+    expect([res.status, res.headers.get("Location")]).toEqual([303, "/me"]);
     expect(res.headers.getSetCookie()).toEqual([COOKIE_CLEAR]);
   });
 
@@ -134,8 +134,8 @@ describe("CSRF: Origin × csrf 9조합 × 3경로", () => {
   const ROUTES_UNDER_TEST = [
     { name: "관리 허용", user: "a1" as const, path: () => "/admin/allow", fields: { channelId: C3 } as Record<string, string>, pass: { status: 303, location: "/admin" } },
     // b2의 실제 앱 세션을 끊는다: 거절된 경우 그 앱 access가 그대로 살아 있는지 본다
-    { name: "내 기기 끊기", user: "b2" as const, path: () => "", fields: {} as Record<string, string>, pass: { status: 303, location: "/" } },
-    { name: "로그아웃", user: "b2" as const, path: () => "/auth/web/logout", fields: {} as Record<string, string>, pass: { status: 303, location: "/" } },
+    { name: "내 기기 끊기", user: "b2" as const, path: () => "", fields: {} as Record<string, string>, pass: { status: 303, location: "/me" } },
+    { name: "로그아웃", user: "b2" as const, path: () => "/auth/web/logout", fields: {} as Record<string, string>, pass: { status: 303, location: "/me" } },
   ];
 
   for (const r of ROUTES_UNDER_TEST) {
@@ -157,7 +157,7 @@ describe("CSRF: Origin × csrf 9조합 × 3경로", () => {
             // 거절된 요청은 아무것도 바꾸지 않는다
             if (r.user === "a1") expect(await hasAllowed(C3)).toBe(false);
             if (access !== null) expect((await appGet("/api/me", access)).status).toBe(200);
-            const home = await (await s.b.get("/")).text();
+            const home = await (await s.b.get("/me")).text();
             if (r.name === "로그아웃") expect(home).toContain('action="/auth/web/logout"');
           }
         });
@@ -271,7 +271,7 @@ describe("검사 순서", () => {
   it("맞는 Origin + form + 쿠키 없음 + csrf 없음: 303 / (no_session)", async () => {
     const spy = vi.spyOn(console, "log").mockImplementation(() => {});
     const res = await new Browser().post("/admin/allow", undefined, formBody({ channelId: C3 }));
-    expect([res.status, res.headers.get("Location")]).toEqual([303, "/"]);
+    expect([res.status, res.headers.get("Location")]).toEqual([303, "/me"]);
     expect(rejectedReasons(spy)).toEqual(["no_session"]);
   });
 
@@ -459,7 +459,7 @@ describe("차단 확인 페이지(예전의 허가 빼기, D54)", () => {
 
   it("adminPage와 같은 순서: 세션 없음 303 /, 형식 밖 쿠키는 지움, 관리자 아님 403, 부트스트랩 403", async () => {
     const none = await new Browser().get(confirmPath(B2));
-    expect([none.status, none.headers.get("Location")]).toEqual([303, "/"]);
+    expect([none.status, none.headers.get("Location")]).toEqual([303, "/me"]);
     const bad = await new Browser().get(confirmPath(B2), { Cookie: "cdl_s=garbage" });
     expect([bad.status, bad.headers.getSetCookie()]).toEqual([303, [COOKIE_CLEAR]]);
     const member = await session("b2");
@@ -473,7 +473,7 @@ describe("차단 확인 페이지(예전의 허가 빼기, D54)", () => {
 
   it("세션 없음·형식 밖 채널 ID여도 세션 검사가 먼저다(형식 밖 값은 로그인한 관리자에게만 404)", async () => {
     const res = await new Browser().get(confirmPath("zz"));
-    expect([res.status, res.headers.get("Location")]).toEqual([303, "/"]);
+    expect([res.status, res.headers.get("Location")]).toEqual([303, "/me"]);
   });
 
   it("최종 POST /admin/disallow는 Origin·csrf를 그대로 검사하고 성공하면 303", async () => {
@@ -518,9 +518,9 @@ describe("[허용] → 즉시 로그인 성공", () => {
 
     const again = await webLoginHttp(fake, "d4");
     expect(again.callback.status).toBe(303);
-    expect(again.callback.headers.get("Location")).toBe("/");
+    expect(again.callback.headers.get("Location")).toBe("/me");
     expect(again.callback.headers.getSetCookie().some((c) => c.startsWith("cdl_s=cdw_"))).toBe(true);
-    expect(await (await again.browser.get("/")).text()).toContain("‘합성기타D4’ 채널로 로그인했습니다.");
+    expect(await (await again.browser.get("/me")).text()).toContain("‘합성기타D4’ 채널로 로그인했습니다.");
 
     fake.state.account = "d4";
     const app = await appFlow({ fake });
@@ -598,7 +598,7 @@ describe("[빼기] 지연 0", () => {
     const dl = await web.b.get(`/releases/${V2}/${DMG}`);
     expect(dl.status).toBe(200);
     await dl.arrayBuffer();
-    const home = await web.b.get("/");
+    const home = await web.b.get("/me");
     expect(await home.text()).toContain('action="/auth/web/start"');
     expect(home.headers.getSetCookie()).toEqual([COOKIE_CLEAR]);
     const adm = await web.b.get("/admin");
@@ -631,7 +631,7 @@ describe("[끊기] 지연 0", () => {
     if (!c.ok) throw new Error("webCheck");
     const res = await post(admin, `/admin/sessions/${c.sessionId}/revoke`);
     expect(res.status).toBe(303);
-    const home = await web.b.get("/");
+    const home = await web.b.get("/me");
     expect(await home.text()).toContain('action="/auth/web/start"');
     expect(home.headers.getSetCookie()).toEqual([COOKIE_CLEAR]);
   });

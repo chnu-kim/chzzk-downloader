@@ -1,5 +1,6 @@
-// 랜딩 `/`·내 기기·웹 로그아웃(docs/design/worker.md §8.2·§9.5, 구현 중 변경 38). 랜딩은 늘 200이다(내 기기를 함께 보인다).
-// R2 호출: 로그인과 상관없이 2회 이하(latest.json은 isolate 캐시 60초, SHA256SUMS는 /releases와 같은 캐시). 설치 파일 표는 비로그인에게도 보인다(구현 중 변경 113).
+// 랜딩 `/`·설치 파일 `/download`·내 기기 `/me`·웹 로그아웃(docs/design/worker.md §8.2·§9.5, 구현 중 변경 38, ADR-0038·0043·0045).
+// 랜딩과 /download는 공개 페이지라 쿠키를 읽지 않는다(DO 0회, ADR-0041). /me만 웹 세션·flash를 읽는다(R2 0회).
+// R2 호출: 랜딩·/download는 2회 이하(latest.json은 isolate 캐시 60초, SHA256SUMS는 /releases와 같은 캐시).
 import { entryContext } from "../core/entry";
 import { LATEST_KEY } from "../core/keys";
 import { type LandingRow, landingRows, type LatestView, parseLatestView } from "../core/landing";
@@ -9,7 +10,8 @@ import { isId } from "../core/token";
 import type { Ctx } from "../routes";
 import { COPY } from "./copy";
 import { flashCookie, readFlash } from "./flash";
-import { renderLanding } from "./landing-view";
+import { renderDownload, renderLanding } from "./landing-view";
+import { renderMe } from "./me-view";
 import { noticePage } from "./pages";
 import { releaseBucket } from "./r2";
 import { loadSums } from "./releases";
@@ -45,8 +47,8 @@ async function latestView(ctx: Ctx): Promise<LatestView> {
 }
 
 /**
- * 설치 파일 표(로그인과 상관없이). R2가 던져도(바인딩 오류·일시 장애) 랜딩은 200이고
- * 표만 "불러오지 못함"이다: 내 기기·로그아웃이 같은 화면에 있다(구현 중 변경 38 (가)). 던진 결과는 캐시하지 않는다
+ * 설치 파일 표. R2가 던져도(바인딩 오류·일시 장애) 랜딩·/download는 200이고
+ * 표만 "불러오지 못함"이다(구현 중 변경 38 (가)). 던진 결과는 캐시하지 않는다
  */
 export async function loadDownloads(ctx: Ctx): Promise<Downloads> {
   try {
@@ -67,23 +69,28 @@ async function readDownloads(ctx: Ctx): Promise<Downloads> {
   return { kind: "ok", version: view.version, pubDate: view.pubDate, rows };
 }
 
-/**
- * GET /: 읽기 척도, 늘 200. 요청에서 읽을 것(진입 맥락·웹 세션·flash)과 R2·DO에서 읽을 것(설치 파일·내 기기)을 모아 renderLanding을 부를 뿐이다.
- * flash(303 뒤 알림)는 한 번 그리고 같은 응답에서 지운다. 쿼리(?openExternalBrowser=1 등)는 읽지 않는다: 본문이 같다
- */
+/** GET /: 띠 셸, 늘 200. 진입 맥락(UA)과 설치 파일만 읽는다. 쿠키·쿼리는 읽지 않는다(같은 주소는 누구에게나 같은 본문) */
 export async function landing(req: Request, ctx: Ctx): Promise<Response> {
+  return renderLanding(ctx.config, { entry: entryContext(req.headers), downloads: await loadDownloads(ctx) });
+}
+
+/** GET /download: 문서 셸, 늘 200. 랜딩과 같은 설치 파일 데이터(같은 캐시) */
+export async function download(req: Request, ctx: Ctx): Promise<Response> {
+  return renderDownload(ctx.config, { entry: entryContext(req.headers), downloads: await loadDownloads(ctx) });
+}
+
+/**
+ * GET /me: 늘 200. 웹 세션이 없으면 로그인 안내와 [치지직으로 로그인], 있으면 내 기기 표(DO 1회).
+ * flash(303 뒤 알림)는 한 번 그리고 같은 응답에서 지운다. 형식 밖·끝난 세션 쿠키도 여기서 지운다
+ */
+export async function mePage(req: Request, ctx: Ctx): Promise<Response> {
   const r = await readWebSession(req, ctx);
   const f = readFlash(req, ctx.cookies);
   const headers = setCookieHeaders([r.ok ? null : r.clear, f.clear]);
-  const base = { entry: entryContext(req.headers), flash: f.kind, ...(headers === undefined ? {} : { headers }) } as const;
-  if (!r.ok) return renderLanding(ctx.config, { ...base, nav: { kind: "anon" }, downloads: await loadDownloads(ctx), member: null });
-  const [downloads, devices] = await Promise.all([loadDownloads(ctx), ctx.store.mySessions(r.s.channelId, ctx.now)]);
-  return renderLanding(ctx.config, {
-    ...base,
-    nav: memberNav(r.s),
-    downloads,
-    member: { csrf: r.s.csrf, currentSessionId: r.s.sessionId, devices },
-  });
+  const base = { flash: f.kind, ...(headers === undefined ? {} : { headers }) } as const;
+  if (!r.ok) return renderMe(ctx.config, { ...base, nav: { kind: "anon" }, member: null });
+  const devices = await ctx.store.mySessions(r.s.channelId, ctx.now);
+  return renderMe(ctx.config, { ...base, nav: memberNav(r.s), member: { csrf: r.s.csrf, currentSessionId: r.s.sessionId, devices } });
 }
 
 /**
@@ -96,9 +103,9 @@ export async function meRevoke(req: Request, ctx: Ctx): Promise<Response> {
   const id = ctx.params.id;
   // 404는 형식이 틀린 경로 값에만 쓴다
   if (!isId(id)) return noticePage(ctx.config, 404, COPY.notFound.title, COPY.notFound.body, { nav: memberNav(g.s) });
-  // 이미 끊겼거나 없는 대상은 오류가 아니다(멱등): 처음 화면으로 보내고 "이미 처리됐어요"를 한 번 알린다
-  if (!(await ctx.store.revokeMine(g.s.channelId, id, ctx.now))) return seeOther("/", [flashCookie(ctx.cookies, "alreadyDone")]);
-  return seeOther("/", id === g.s.sessionId ? [clearCookie(ctx.cookies, "session")] : []);
+  // 이미 끊겼거나 없는 대상은 오류가 아니다(멱등): 내 기기로 보내고 "이미 처리되었습니다"를 한 번 알린다
+  if (!(await ctx.store.revokeMine(g.s.channelId, id, ctx.now))) return seeOther("/me", [flashCookie(ctx.cookies, "alreadyDone")]);
+  return seeOther("/me", id === g.s.sessionId ? [clearCookie(ctx.cookies, "session")] : []);
 }
 
 /** POST /auth/web/logout */
@@ -107,5 +114,6 @@ export async function webLogout(req: Request, ctx: Ctx): Promise<Response> {
   if (!g.ok) return g.response;
   await ctx.store.revoke(g.s.sessionId, "logout", g.s.channelId, ctx.now);
   ctx.log("auth.web.logout", { route: ctx.route });
-  return seeOther("/", [clearCookie(ctx.cookies, "session")]);
+  // 로그아웃 뒤에는 비로그인 내 기기(spec-ia S3 왕복)
+  return seeOther("/me", [clearCookie(ctx.cookies, "session")]);
 }

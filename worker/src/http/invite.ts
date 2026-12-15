@@ -44,7 +44,7 @@ export async function inviteGet(req: Request, ctx: Ctx): Promise<Response> {
     case "own":
       return renderInviteOwn(ctx.config, nav);
     case "already":
-      return seeOther("/", [flashCookie(ctx.cookies, "alreadyEditor")]);
+      return seeOther("/me", [flashCookie(ctx.cookies, "alreadyEditor")]);
     case "full":
       return noticePage(ctx.config, 409, COPY.invite.full.title, COPY.invite.full.body, { nav });
     case "open":
@@ -64,11 +64,11 @@ export async function inviteAccept(req: Request, ctx: Ctx): Promise<Response> {
   if (a.ok) return seeOther(doneLocation(a.ownerChannelId));
   switch (a.code) {
     case "already":
-      return seeOther("/", [flashCookie(ctx.cookies, "alreadyEditor")]);
+      return seeOther("/me", [flashCookie(ctx.cookies, "alreadyEditor")]);
     case "own":
-      return seeOther("/", [flashCookie(ctx.cookies, "inviteOwn")]);
+      return seeOther("/me", [flashCookie(ctx.cookies, "inviteOwn")]);
     case "full":
-      return seeOther("/", [flashCookie(ctx.cookies, "inviteFull")]);
+      return seeOther("/me", [flashCookie(ctx.cookies, "inviteFull")]);
     // 웹 세션 확인과 수락 사이에 허가가 빠진 경합도 열 수 없는 초대와 같이 낸다(콜백의 not_allowed → gone과 같은 규칙, 106 D-5)
     case "gone":
     case "not_allowed":
@@ -85,9 +85,9 @@ export async function delegationDone(req: Request, ctx: Ctx): Promise<Response> 
   const r = await readWebSession(req, ctx);
   if (!r.ok) return toHome(r.clear);
   const owner = ctx.params.owner ?? "";
-  if (!CHANNEL_ID.test(owner)) return seeOther("/");
+  if (!CHANNEL_ID.test(owner)) return seeOther("/me");
   const d = await ctx.store.recentDelegationFor(r.s.channelId, owner, ctx.config.adminChannelIds, ctx.now);
-  if (d === null) return seeOther("/");
+  if (d === null) return seeOther("/me");
   return renderDelegationDone(ctx.config, {
     ownerName: d.channelName,
     ownerChannelId: d.channelId,
@@ -109,5 +109,5 @@ export async function delegationLeave(req: Request, ctx: Ctx): Promise<Response>
   }
   // 앞은 편집자의 로그인 ID, 뒤는 주인의 판정용 ID다
   const r = await ctx.store.leaveDelegation(g.s.channelId, owner, ctx.now);
-  return seeOther("/", [flashCookie(ctx.cookies, r.ok ? "delegationLeft" : "alreadyDone")]);
+  return seeOther("/me", [flashCookie(ctx.cookies, r.ok ? "delegationLeft" : "alreadyDone")]);
 }

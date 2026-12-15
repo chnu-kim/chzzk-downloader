@@ -74,9 +74,9 @@ it("W6 화면·동작을 모두 돌려도 로그와 응답에 카나리가 새�
   // 쿠키 토큰은 로그아웃이 항아리에서 지우기 전에 읽어 둔다
   const cookies = [admin, member, leaving].map((b) => b.jar.get("cdl_s") ?? "");
   expect(cookies.every((c) => c.startsWith("cdw_"))).toBe(true);
-  const adminCsrf = csrfIn(await (await get(admin, "/")).text()) ?? "";
-  const memberCsrf = csrfIn(await (await get(member, "/")).text()) ?? "";
-  const leavingCsrf = csrfIn(await (await get(leaving, "/")).text()) ?? "";
+  const adminCsrf = csrfIn(await (await get(admin, "/me")).text()) ?? "";
+  const memberCsrf = csrfIn(await (await get(member, "/me")).text()) ?? "";
+  const leavingCsrf = csrfIn(await (await get(leaving, "/me")).text()) ?? "";
   const appA = await appLogin(store(), { channelId: B2, name: FAKE_ACCOUNTS.b2.channelName, now: Date.now() });
   const appB = await appLogin(store(), { channelId: B2, name: FAKE_ACCOUNTS.b2.channelName, now: Date.now() });
   await webLoginHttp(fake, "c3");
@@ -91,7 +91,7 @@ it("W6 화면·동작을 모두 돌려도 로그와 응답에 카나리가 새�
 
   // 화면
   await get(new Browser(), "/");
-  await get(member, "/");
+  await get(member, "/me");
   await get(admin, "/admin");
   await get(new Browser(), "/admin");
   await get(member, "/admin");
@@ -146,7 +146,7 @@ it("W6 화면·동작을 모두 돌려도 로그와 응답에 카나리가 새�
     const where = `${r.method} ${r.path} ${r.status}`;
     // csrf가 본문에 실리는 화면: GET /·GET /admin·허가 빼기 확인 페이지(200)와, 폼을 다시 그리는 POST /admin/allow의 400 오류 화면
     const page =
-      (r.method === "GET" && (r.path === "/" || r.path === "/admin" || /^\/admin\/[0-9a-f]{32}\/disallow$/.test(r.path)) && r.status === 200) ||
+      (r.method === "GET" && (r.path === "/me" || r.path === "/admin" || /^\/admin\/[0-9a-f]{32}\/disallow$/.test(r.path)) && r.status === 200) ||
       (r.method === "POST" && r.path === "/admin/allow" && r.status === 400);
     for (const c of csrfs) {
       expect([where, r.headers.includes(c)]).toEqual([where, false]);
@@ -156,7 +156,7 @@ it("W6 화면·동작을 모두 돌려도 로그와 응답에 카나리가 새�
       expect([where, r.text.includes(c), r.headers.includes(c)]).toEqual([where, false, false]);
     }
     // 리디렉션 위치는 쿼리 없는 두 곳뿐이고, 요청 주소에도 쿼리가 없다
-    if (r.location !== "") expect(["/", "/admin"]).toContain(r.location);
+    if (r.location !== "") expect(["/me", "/admin"]).toContain(r.location);
     expect(r.path.includes("?")).toBe(false);
   }
   // 둘러본 범위: 화면 5 + 성공 6 + 실패 10 + 로그아웃 1 + 준비 중 GET / 3
@@ -172,21 +172,21 @@ describe("flash 알림(web.md §6.3): 303 뒤 GET 한 번만", () => {
   it("이미 처리됨: 303 + 쿠키(종류 코드뿐) → 첫 GET /에 배너와 쿠키 지우기, 두 번째 GET /엔 없다", async () => {
     const member = (await webLoginHttp(fake, "b2")).browser;
     // 로그인 직후 알림을 비우고 시작한다
-    await member.get("/");
-    const csrf = csrfIn(await (await member.get("/")).text()) ?? "";
+    await member.get("/me");
+    const csrf = csrfIn(await (await member.get("/me")).text()) ?? "";
     const gone = "Q".repeat(22);
     const res = await member.post(`/me/sessions/${gone}/revoke`, undefined, formBody({ csrf }));
-    expect([res.status, res.headers.get("Location")]).toEqual([303, "/"]);
+    expect([res.status, res.headers.get("Location")]).toEqual([303, "/me"]);
     expect(res.headers.getSetCookie()).toEqual([FLASH_SET("alreadyDone")]);
     // 쿠키 값에 토큰·id가 없다: 종류 코드뿐
     expect(member.jar.get("cdl_flash")).toBe("alreadyDone");
-    const first = await member.get("/");
+    const first = await member.get("/me");
     const t = await first.text();
     expect(banner(t)).toBe(true);
     expect(t).toContain(`<p>${COPY.alreadyDone}</p>`);
     expect(first.headers.getSetCookie()).toEqual([FLASH_CLEAR]);
     expect(member.jar.has("cdl_flash")).toBe(false);
-    const second = await member.get("/");
+    const second = await member.get("/me");
     expect(banner(await second.text())).toBe(false);
     expect(second.headers.getSetCookie()).toEqual([]);
   });
@@ -194,25 +194,25 @@ describe("flash 알림(web.md §6.3): 303 뒤 GET 한 번만", () => {
   it("로그인 직후 첫 GET /에만 '로그인 완료' 배너", async () => {
     const { browser, callback } = await webLoginHttp(fake, "b2");
     expect(callback.headers.getSetCookie().filter((c) => c.startsWith("cdl_flash="))).toEqual([FLASH_SET("loggedIn")]);
-    const t = await (await browser.get("/")).text();
+    const t = await (await browser.get("/me")).text();
     expect(banner(t)).toBe(true);
     expect(t).toContain(`<p>${COPY.doneOk.title}</p>`);
-    expect(banner(await (await browser.get("/")).text())).toBe(false);
+    expect(banner(await (await browser.get("/me")).text())).toBe(false);
   });
 
   it("세션 없는 웹 POST: 303 / + 만료 알림(경고), 형식 밖 세션 쿠키는 함께 지운다. GET /admin의 세션 없음은 알림 없이 303 /", async () => {
     const b = new Browser();
     b.jar.set("cdl_s", "garbage");
     const res = await b.post("/auth/web/logout", undefined, formBody({ csrf: "C".repeat(43) }));
-    expect([res.status, res.headers.get("Location")]).toEqual([303, "/"]);
+    expect([res.status, res.headers.get("Location")]).toEqual([303, "/me"]);
     expect(res.headers.getSetCookie()).toEqual(["cdl_s=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax", FLASH_SET("sessionGone")]);
-    const t = await (await b.get("/")).text();
+    const t = await (await b.get("/me")).text();
     expect(t).toContain(`<p>${COPY.sessionGone}</p>`);
     expect(t).toContain("tone-warning");
-    expect(banner(await (await b.get("/")).text())).toBe(false);
+    expect(banner(await (await b.get("/me")).text())).toBe(false);
     // GET은 알림 없이 홈으로(쿠키도 없다)
     const get = await new Browser().get("/admin");
-    expect([get.status, get.headers.get("Location"), get.headers.getSetCookie()]).toEqual([303, "/", []]);
+    expect([get.status, get.headers.get("Location"), get.headers.getSetCookie()]).toEqual([303, "/me", []]);
   });
 
   it("GET /admin도 알림을 한 번 그리고 지운다. 모르는 값은 그리지 않고 지운다", async () => {
@@ -223,7 +223,7 @@ describe("flash 알림(web.md §6.3): 303 뒤 GET 한 번만", () => {
     expect(first.headers.getSetCookie()).toEqual([FLASH_CLEAR]);
     expect(banner(await (await admin.get("/admin")).text())).toBe(false);
     admin.jar.set("cdl_flash", "bogus");
-    const bogus = await admin.get("/");
+    const bogus = await admin.get("/me");
     expect(banner(await bogus.text())).toBe(false);
     expect(bogus.headers.getSetCookie()).toEqual([FLASH_CLEAR]);
   });

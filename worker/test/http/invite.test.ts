@@ -164,10 +164,10 @@ describe("IV4~IV7 GET의 나머지 갈래", () => {
     const before = await tables();
     const res = await c.get(`/invite/${second.token}`);
     expect(res.status).toBe(303);
-    expect(res.headers.get("Location")).toBe("/");
+    expect(res.headers.get("Location")).toBe("/me");
     expect(res.headers.getSetCookie().some((l) => l.startsWith("cdl_flash=alreadyEditor;"))).toBe(true);
     expect(await tables()).toBe(before);
-    expect(await (await c.get("/")).text()).toContain(COPY.alreadyEditor);
+    expect(await (await c.get("/me")).text()).toContain(COPY.alreadyEditor);
   });
 
   it("IV5 주인 쪽 상한: 409와 오류 접두 제목, 본문은 숫자가 없다", async () => {
@@ -293,10 +293,10 @@ describe("IV9~IV11 콜백", () => {
     const access = await ownerAccess();
     const seen = async (cb: Response, b: Browser, flash: string, text: string) => {
       expect(cb.status).toBe(303);
-      expect(cb.headers.get("Location")).toBe("/");
+      expect(cb.headers.get("Location")).toBe("/me");
       expect(cb.headers.getSetCookie().some((l) => l.startsWith(`cdl_flash=${flash};`))).toBe(true);
       expect(cb.headers.getSetCookie().some((l) => l.startsWith("cdl_s=cdw_"))).toBe(true);
-      expect(await (await b.get("/")).text()).toContain(text);
+      expect(await (await b.get("/me")).text()).toContain(text);
       expect(b.jar.has("cdl_flash")).toBe(false);
     };
     // 자기 초대
@@ -341,9 +341,9 @@ describe("IV9~IV11 콜백", () => {
     await fillEditors(10);
     const b = new Browser();
     const cb = await inviteLogin(b, t.token, "c3");
-    expect(cb.headers.get("Location")).toBe("/");
+    expect(cb.headers.get("Location")).toBe("/me");
     expect(cb.headers.getSetCookie().some((l) => l.startsWith("cdl_flash=inviteFull;"))).toBe(true);
-    expect(await (await b.get("/")).text()).toContain(COPY.inviteFull);
+    expect(await (await b.get("/me")).text()).toContain(COPY.inviteFull);
   });
 
   it("IV11 허가 없는 채널: 거부 페이지에 초대 줄, 관리 화면에 꼬리표, [허가] 뒤 위임이 완성된다", async () => {
@@ -398,10 +398,10 @@ describe("IV9~IV11 콜백", () => {
     expect((await b.post("/auth/claim/cancel", { Origin: "https://evil.example", "Sec-Fetch-Site": "cross-site" })).status).toBe(403);
     expect(JSON.parse(await tables())[0]).toHaveLength(1);
     const ok = await b.post("/auth/claim/cancel");
-    expect([ok.status, ok.headers.get("Location")]).toEqual([303, "/"]);
+    expect([ok.status, ok.headers.get("Location")]).toEqual([303, "/me"]);
     expect(ok.headers.getSetCookie().some((l) => l.startsWith("cdl_flash=inviteCancelled;"))).toBe(true);
     expect(b.jar.has("cdl_f")).toBe(false);
-    expect(await (await b.get("/")).text()).toContain(COPY.inviteCancelled);
+    expect(await (await b.get("/me")).text()).toContain(COPY.inviteCancelled);
     expect(JSON.parse(await tables())[0]).toEqual([]);
     // F 없이 다시: 이미 처리됨
     const again = await b.post("/auth/claim/cancel");
@@ -451,7 +451,7 @@ describe("IV12 POST /invite/:token/accept", () => {
     const t = await makeInvite(await ownerAccess());
     const none = await new Browser().post(`/invite/${t.token}/accept`, undefined, formBody({ csrf: "x" }));
     expect(none.status).toBe(303);
-    expect(none.headers.get("Location")).toBe("/");
+    expect(none.headers.get("Location")).toBe("/me");
     expect(none.headers.getSetCookie().some((l) => l.startsWith("cdl_flash=sessionGone;"))).toBe(true);
     const c = await editorSession();
     const csrf = await csrfOf(c, t.token);
@@ -479,9 +479,9 @@ describe("IV12 POST /invite/:token/accept", () => {
     const access = await ownerAccess();
     const own = await makeInvite(access);
     const { browser: b } = await webLoginHttp(fake, "b2");
-    const csrfB = csrfIn(await (await b.get("/")).text()) ?? "";
+    const csrfB = csrfIn(await (await b.get("/me")).text()) ?? "";
     const r1 = await b.post(`/invite/${own.token}/accept`, undefined, formBody({ csrf: csrfB }));
-    expect([r1.status, r1.headers.get("Location")]).toEqual([303, "/"]);
+    expect([r1.status, r1.headers.get("Location")]).toEqual([303, "/me"]);
     expect(r1.headers.getSetCookie().some((l) => l.startsWith("cdl_flash=inviteOwn;"))).toBe(true);
 
     const c = await editorSession();
@@ -496,7 +496,7 @@ describe("IV12 POST /invite/:token/accept", () => {
     const third = await makeInvite(access);
     await fillEditors(10);
     const r3 = await c.post(`/invite/${third.token}/accept`, undefined, formBody({ csrf: csrfC }));
-    expect([r3.status, r3.headers.get("Location")]).toEqual([303, "/"]);
+    expect([r3.status, r3.headers.get("Location")]).toEqual([303, "/me"]);
     expect(r3.headers.getSetCookie().some((l) => l.startsWith("cdl_flash=inviteFull;"))).toBe(true);
   });
 });
@@ -513,17 +513,17 @@ describe("IV13 GET /me/delegations/done/:owner", () => {
 
   it("세션 없음·그 주인과의 최근 위임 없음·형식 밖 주인·창이 지난 뒤는 303 /", async () => {
     const none = await new Browser().get(DONE_B2);
-    expect([none.status, none.headers.get("Location")]).toEqual([303, "/"]);
+    expect([none.status, none.headers.get("Location")]).toEqual([303, "/me"]);
     await allowedChannel(C3, A1);
     const { browser: c } = await webLoginHttp(fake, "c3");
-    expect((await c.get(DONE_B2)).headers.get("Location")).toBe("/");
+    expect((await c.get(DONE_B2)).headers.get("Location")).toBe("/me");
     const b = await accepted();
     expect((await b.get(DONE_B2)).status).toBe(200);
-    expect((await b.get(`/me/delegations/done/${A1}`)).headers.get("Location")).toBe("/");
-    expect((await b.get("/me/delegations/done/zz")).headers.get("Location")).toBe("/");
+    expect((await b.get(`/me/delegations/done/${A1}`)).headers.get("Location")).toBe("/me");
+    expect((await b.get("/me/delegations/done/zz")).headers.get("Location")).toBe("/me");
     expect((await b.get("/me/delegations/done")).status).toBe(404);
     advance(DONE_WINDOW_MS + 1);
-    expect((await b.get(DONE_B2)).headers.get("Location")).toBe("/");
+    expect((await b.get(DONE_B2)).headers.get("Location")).toBe("/me");
   });
 
   it("컴퓨터 설치 안내는 휴대폰·카카오톡 UA에서만 있고, 주인 ID가 실린 이 경로는 quiet다", async () => {
@@ -574,9 +574,9 @@ describe("IV14 POST /me/delegations/leave", () => {
     const me0 = (await (await new AppClient().me(access)).json()) as { editors: unknown[] };
     expect(me0.editors).toHaveLength(1);
     const ok = await b.post("/me/delegations/leave", undefined, formBody({ csrf, owner: B2 }));
-    expect([ok.status, ok.headers.get("Location")]).toEqual([303, "/"]);
+    expect([ok.status, ok.headers.get("Location")]).toEqual([303, "/me"]);
     expect(ok.headers.getSetCookie().some((l) => l.startsWith("cdl_flash=delegationLeft;"))).toBe(true);
-    expect(await (await b.get("/")).text()).toContain(COPY.delegationLeft);
+    expect(await (await b.get("/me")).text()).toContain(COPY.delegationLeft);
     const me1 = (await (await new AppClient().me(access)).json()) as { editors: unknown[] };
     expect(me1.editors).toEqual([]);
     const again = await b.post("/me/delegations/leave", undefined, formBody({ csrf, owner: B2 }));

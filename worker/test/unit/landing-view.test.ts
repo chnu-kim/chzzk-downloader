@@ -1,5 +1,5 @@
-// 랜딩 화면 렌더러(docs/design/system/web.md §5.1, 계약 §2.7). 순수 함수 renderLanding을 합성 UA·합성 릴리스로 직접 부른다.
-// §5.1 강제 (a)~(i)를 모두 단언한다. 헤더 nav·바닥글의 골격은 pages.test.ts가 본다.
+// 랜딩·설치 파일 렌더러(docs/design/system/web.md §5.1, 계약 §2.7, ADR-0038·0045). 순수 함수 renderLanding·renderDownload를 합성 UA·합성 릴리스로 직접 부른다.
+// §5.1 강제 (a)~(i)를 모두 단언한다. 랜딩은 공개 페이지라 로그인 여부가 모델에 없다(내 기기는 me-view.test.ts). 헤더 nav·바닥글의 골격은 pages.test.ts가 본다.
 import { describe, expect, it } from "vitest";
 import type { Config } from "../../src/config";
 import { type EntryContext, entryContext } from "../../src/core/entry";
@@ -7,11 +7,9 @@ import { MIN_OS } from "../../src/core/landing";
 import { assetPath } from "../../src/http/assets";
 import { COPY } from "../../src/http/copy";
 import type { Downloads } from "../../src/http/landing";
-import { type LandingModel, type MemberModel, renderLanding } from "../../src/http/landing-view";
-import type { MySessionView } from "../../src/store/types";
+import { type LandingModel, renderDownload, renderLanding } from "../../src/http/landing-view";
 
 const CONFIG = { authorizeUrl: "https://chzzk.example.invalid/authorize", publicOrigin: "https://worker.test" } as unknown as Config;
-const CSRF = "C".repeat(43);
 const hex = (n: string) => n.repeat(64).slice(0, 64);
 const V = "0.2.0";
 const FILES = {
@@ -23,7 +21,6 @@ const FILES = {
 } as const;
 const ROWS = (Object.keys(FILES) as (keyof typeof FILES)[]).map((id, i) => ({ id, file: FILES[id], sha256: hex(String(i + 1)) }));
 const OK: Downloads = { kind: "ok", version: V, pubDate: "2030-01-01", rows: ROWS };
-const dev = (id: string, o: Partial<MySessionView> = {}): MySessionView => ({ id, kind: "web", client: null, createdAt: Date.UTC(2030, 0, 1), lastSeenAt: Date.UTC(2030, 0, 1), ...o });
 
 // 합성 UA(실제 브라우저 문자열을 줄인 것)
 const UA = {
@@ -38,28 +35,9 @@ const UA = {
 type Ua = keyof typeof UA | null;
 const entryOf = (ua: Ua): EntryContext => entryContext({ get: (n) => (n === "User-Agent" && ua !== null ? UA[ua] : null) });
 
-const member = (o: Partial<MemberModel> = {}): MemberModel => ({
-  csrf: CSRF,
-  currentSessionId: "s1",
-  devices: [dev("s1"), dev("s2", { kind: "app", client: "app/0.2.0 macos" })],
-  ...o,
-});
-// 설치 파일 표는 로그인과 상관없이 모델 최상위에 있다(구현 중 변경 113)
-const anon = (ua: Ua = "mac", downloads: Downloads = OK): LandingModel => ({ entry: entryOf(ua), nav: { kind: "anon" }, flash: null, downloads, member: null });
-const authed = (
-  ua: Ua = "mac",
-  m: Partial<MemberModel> & { readonly downloads?: Downloads } = {},
-  o: { channelName?: string; isAdmin?: boolean } = {},
-): LandingModel => {
-  const { downloads = OK, ...rest } = m;
-  return {
-    entry: entryOf(ua),
-    nav: { kind: "member", channelName: o.channelName ?? "이름", isAdmin: o.isAdmin ?? false },
-    flash: null,
-    downloads,
-    member: member(rest),
-  };
-};
+const anon = (ua: Ua = "mac", downloads: Downloads = OK): LandingModel => ({ entry: entryOf(ua), downloads });
+// 예전 허가 사용자 모델 자리: 랜딩은 로그인과 무관하니 같은 모델이다(설치 파일 표만 바꿔 본다)
+const authed = (ua: Ua = "mac", m: { readonly downloads?: Downloads } = {}): LandingModel => anon(ua, m.downloads ?? OK);
 const render = async (m: LandingModel): Promise<string> => renderLanding(CONFIG, m).text();
 
 const mainOf = (t: string): string => /<main [^>]*>([\s\S]*)<\/main>/.exec(t)?.[1] ?? "";
@@ -102,18 +80,12 @@ describe("모양 공통", () => {
     }
   });
 
-  it("h1은 하나, siteName에 hero 클래스, 로그인 여부와 무관", async () => {
-    for (const m of [anon(), authed(), authed("windows", {}, { isAdmin: true })]) {
+  it("h1은 하나, siteName에 hero 클래스", async () => {
+    for (const m of [anon(), anon("windows"), anon("phone")]) {
       const t = await render(m);
       expect(count(t, /<h1[ >]/g)).toBe(1);
       expect(t).toContain(`<h1 class="hero">${COPY.siteName}</h1>`);
     }
-  });
-
-  it("flash와 Set-Cookie 헤더는 골격이 처리한다", async () => {
-    const res = renderLanding(CONFIG, { ...anon(), flash: "sessionGone", headers: { "Set-Cookie": "a=b" } });
-    expect(res.headers.get("Set-Cookie")).toBe("a=b");
-    expect(mainOf(await res.text())).toMatch(/^<div class="frame"><section aria-labelledby="flash-body">/);
   });
 
   it("페이지 안 id는 겹치지 않는다(알림·표 이름)", async () => {
@@ -125,13 +97,13 @@ describe("모양 공통", () => {
 });
 
 describe("§5.1 (a) 휴대폰: 1번이 로그인 폼보다 앞이고 모든 행이 있다", () => {
-  it("비로그인 phone: 안내 → 읽기 전용 주소 → 한 줄 → h1 → … → 로그인 폼", async () => {
+  it("phone: 안내 → 읽기 전용 주소 → 한 줄 → h1 → … → 내 기기 입구", async () => {
     const t = await render(anon("phone"));
     const body = mainOf(t);
     const iBlock = body.indexOf(COPY.mobileBlock);
     expect(iBlock).toBeGreaterThan(-1);
     expect(iBlock).toBeLessThan(body.indexOf("<h1"));
-    expect(iBlock).toBeLessThan(body.indexOf('action="/auth/web/start"'));
+    expect(iBlock).toBeLessThan(body.indexOf('<p id="start">'));
     // monitor 은유 하나, 제목 없음
     const notice = body.slice(0, body.indexOf("<h1"));
     expect(notice).toContain("tone-info");
@@ -141,13 +113,12 @@ describe("§5.1 (a) 휴대폰: 1번이 로그인 폼보다 앞이고 모든 행�
     expect(notice).toContain(`<label for="page-address">${COPY.pageAddress}</label>`);
     expect(notice).toMatch(/<input [^>]*id="page-address"[^>]*value="https:\/\/worker\.test\/"[^>]*readonly/);
     expect(notice).toContain(COPY.mobileHint);
-    // 아래 내용은 그대로 이어진다: 로그인 폼, 설치 절 셋, 로그인·막히면 절
-    expect(body).toContain('action="/auth/web/start"');
+    // 아래 내용은 그대로 이어진다: 설치 절 셋, 로그인·막히면 절
     for (const id of ['id="install"', 'id="login"', 'id="help"']) expect(body).toContain(id);
     for (const os of ["macOS", "Windows", "Linux"]) expect(t).toContain(`</svg>${os}</summary>`);
   });
 
-  it("허가 사용자 phone: 안내가 먼저고, 설치 파일 행은 모두 있다(큰 버튼 없이 표가 열림)", async () => {
+  it("phone: 설치 파일 행은 모두 있다(큰 버튼 없이 표가 열림)", async () => {
     const t = await render(authed("phone"));
     const body = mainOf(t);
     expect(body.indexOf(COPY.mobileBlock)).toBeLessThan(body.indexOf("<h1"));
@@ -252,23 +223,20 @@ describe("감지 성공: 큰 버튼과 meta 줄", () => {
 });
 
 describe("§5.1 (d) 채움 버튼", () => {
-  it("OS를 감지하면 로그인과 상관없이 받기 버튼 하나(구현 중 변경 113), 감지 실패면 0개", async () => {
-    for (const ua of ["mac", "windows", "linux"] as const) {
-      expect(count(await render(anon(ua)), /btn-primary/g), `anon ${ua}`).toBe(1);
-      expect(count(await render(authed(ua)), /btn-primary/g), `member ${ua}`).toBe(1);
-    }
+  it("OS를 감지하면 받기 버튼 하나(구현 중 변경 113), 감지 실패면 0개", async () => {
+    for (const ua of ["mac", "windows", "linux"] as const) expect(count(await render(anon(ua)), /btn-primary/g), `anon ${ua}`).toBe(1);
     for (const ua of ["phone", "unknown", "bot"] as const) expect(count(await render(anon(ua)), /btn-primary/g), `anon ${ua}`).toBe(0);
   });
 
-  it("비로그인의 웹 로그인 버튼은 테두리 버튼이다(채움 버튼은 받기 하나뿐)", async () => {
+  it("랜딩에는 웹 로그인 폼이 없다(내 기기 /me가 맡는다, ADR-0043)", async () => {
     for (const ua of ["mac", "unknown"] as const) {
       const t = await render(anon(ua));
-      expect(t).toContain(`<button type="submit" class="btn">${COPY.loginWithChzzk}</button>`);
-      expect(t).not.toMatch(/btn-primary[^"]*">[^<]*치지직으로 로그인/);
+      expect(t).not.toContain('action="/auth/web/start"');
+      expect(t).not.toContain(`>${COPY.loginWithChzzk}</button>`);
     }
   });
 
-  it("감지 실패·릴리스 없음·목록 실패인 허가 사용자는 0개(1개를 넘지 않는다)", async () => {
+  it("감지 실패·릴리스 없음·목록 실패는 0개(1개를 넘지 않는다)", async () => {
     expect(count(await render(authed("unknown")), /btn-primary/g)).toBe(0);
     expect(count(await render(authed("mac", { downloads: { kind: "none" } })), /btn-primary/g)).toBe(0);
     expect(count(await render(authed("mac", { downloads: { kind: "unavailable" } })), /btn-primary/g)).toBe(0);
@@ -300,11 +268,6 @@ describe("§5.1 (e) 고지", () => {
     expect(body.indexOf('<p class="lead">')).toBeLessThan(body.indexOf(COPY.notice.short));
   });
 
-  it("허가 사용자의 lead는 로그인한 채널 이름(이스케이프됨)", async () => {
-    const t = await render(authed("mac", {}, { channelName: "<b>x</b>" }));
-    expect(t).toContain("&lt;b&gt;x&lt;/b&gt;");
-    expect(t).not.toContain("<b>x");
-  });
 });
 
 describe("(f)(h)(i) 본문 규칙", () => {
@@ -331,37 +294,23 @@ describe("(f)(h)(i) 본문 규칙", () => {
   });
 });
 
-describe("비로그인 웹 로그인과 로그인 전 고지(§5.3)", () => {
-  it("로그인 절(h2#login 문단 뒤) #start 블록 안에서 네 줄 → 처리방침 링크 → 폼 순서", async () => {
+describe("로그인 절과 내 기기 입구(spec-ia S3)", () => {
+  it("h2#login 문단 뒤 #start 문단에 /me 링크가 있고 csrf·폼은 없다", async () => {
     const t = await render(anon("mac"));
-    const from = t.indexOf('<div id="start"');
+    const from = t.indexOf('<p id="start">');
     expect(from).toBeGreaterThan(t.indexOf(`${COPY.loginSectionBody} ${COPY.loginTwice}</p>`));
     expect(from).toBeLessThan(t.indexOf('<h2 id="help">'));
-    const start = t.slice(from, t.indexOf("</form>", from));
-    const c = COPY.landing.consent;
-    const order = [c.collect, c.use, c.exclude, c.revoke, 'href="/privacy"', 'action="/auth/web/start"'].map((s) => start.indexOf(s));
-    expect(order.every((i) => i > -1)).toBe(true);
-    expect([...order].sort((x, y) => x - y)).toEqual(order);
-    expect(start).toContain(`>${COPY.privacyTitle}</a>`);
-    expect(start).toContain(`>${COPY.loginWithChzzk}</button>`);
+    expect(t.slice(from)).toMatch(new RegExp(`^<p id="start">${COPY.meLead} <a href="/me">${COPY.devicesTitle}</a></p>`));
+    expect(t).not.toContain('name="csrf"');
+    expect(t).not.toContain("<form");
   });
 
-  it("로그인 폼에는 csrf 숨은 입력이 없다", async () => {
-    expect(await render(anon("mac"))).not.toContain('name="csrf"');
-  });
-
-  it("비로그인에서도 설치 파일 링크·경고 예고·파일 확인이 보인다(구현 중 변경 113)", async () => {
+  it("설치 파일 링크·경고 예고·파일 확인이 보인다(구현 중 변경 113)", async () => {
     const t = await render(anon("mac"));
     expect(t).toContain(`<h2 id="install">${COPY.installTitle}</h2>`);
     for (const f of Object.values(FILES)) expect(t).toContain(`href="/releases/${V}/${f}"`);
     expect(t).toContain(COPY.fileCheck);
     expect(t).toContain(COPY.warnPreview);
-  });
-
-  it("허가 사용자 화면에는 웹 로그인 블록이 없다", async () => {
-    const t = await render(authed("mac"));
-    expect(t).not.toContain('id="start"');
-    expect(t).not.toContain('action="/auth/web/start"');
   });
 });
 
@@ -450,13 +399,9 @@ describe("다른 운영체제 표와 파일 확인(§5.1 6·8번)", () => {
     const bad = await render(authed("mac", { downloads: { kind: "unavailable" } }));
     expect(bad).toContain(COPY.releaseUnavailable);
     expect(bad).toContain("tone-warning");
-    // 내 기기·로그아웃은 같은 화면에 남는다
-    expect(bad).toContain(COPY.devicesTitle);
-    expect(bad).toContain('action="/auth/web/logout"');
   });
 
-  it("경고 예고 줄은 설치 파일 목록이 있을 때만(로그인과 상관없이)", async () => {
-    expect(await render(authed("mac"))).toContain(COPY.warnPreview);
+  it("경고 예고 줄은 설치 파일 목록이 있을 때만", async () => {
     expect(await render(anon("mac"))).toContain(COPY.warnPreview);
     expect(await render(anon("mac", { kind: "none" }))).not.toContain(COPY.warnPreview);
   });
@@ -469,70 +414,44 @@ describe("로그인·막히면(9·10번)", () => {
     expect(t).toContain(`<h2 id="help">${COPY.helpSectionTitle}</h2><p><a href="/help">${COPY.helpTitle}</a></p><p>${COPY.reportHelp} ${COPY.landing.contact}</p><p><a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a></p>`);
   });
 
-  it("순서: 고지 → CTA → 설치하기 → 파일 확인 → 로그인 → 막히면 → 내 기기 → 로그아웃", async () => {
-    const body = mainOf(await render(authed("mac")));
-    const marks = [COPY.notice.short, "btn-primary", 'id="install"', `${COPY.fileCheck}</summary>`, 'id="login"', 'id="help"', 'id="devices"', 'action="/auth/web/logout"'].map((s) => body.indexOf(s));
-    expect(marks.every((i) => i > -1)).toBe(true);
-    expect([...marks].sort((x, y) => x - y)).toEqual(marks);
-  });
-
-  it("비로그인 순서: 고지 → 받기 → 설치하기 → 파일 확인 → 로그인 → 웹 로그인 폼 → 막히면", async () => {
+  it("순서: 고지 → 받기 → 설치하기 → 파일 확인 → 로그인 → 내 기기 입구 → 막히면", async () => {
     const body = mainOf(await render(anon("mac")));
-    const marks = [COPY.notice.short, "btn-primary", 'id="install"', `${COPY.fileCheck}</summary>`, 'id="login"', 'action="/auth/web/start"', 'id="help"'].map((s) => body.indexOf(s));
+    const marks = [COPY.notice.short, "btn-primary", 'id="install"', `${COPY.fileCheck}</summary>`, 'id="login"', 'id="start"', 'id="help"'].map((s) => body.indexOf(s));
     expect(marks.every((i) => i > -1)).toBe(true);
     expect([...marks].sort((x, y) => x - y)).toEqual(marks);
   });
 });
 
-describe("내 기기와 로그아웃(11·12번)", () => {
-  it("현재 세션 행에만 이 브라우저 표시, 행머리는 종류", async () => {
-    const t = await render(authed("mac"));
-    expect(t.split(COPY.thisBrowser)).toHaveLength(2);
-    expect(t).toContain(`<th scope="row">웹 · ${COPY.thisBrowser}</th>`);
-    expect(t).toContain('<th scope="row">앱</th>');
-  });
+describe("설치 파일 /download(ADR-0045)", () => {
+  const dl = async (m: LandingModel) => renderDownload(CONFIG, m).text();
 
-  it("표: caption에 tableTimeNote, 마지막 열 머리는 숨김 colAction, 시각은 D49 형식(.num), 끊기는 .btn", async () => {
-    const t = await render(authed("mac"));
-    const table = t.slice(t.indexOf('aria-labelledby="devices-caption"'));
-    expect(table).toContain(`<caption id="devices-caption">${COPY.devicesTitle}. ${COPY.tableTimeNote}</caption>`);
-    expect(table).toContain(`<th scope="col"><span class="sr-only">${COPY.colAction}</span></th>`);
-    expect(table).toContain('<td><span class="when num">2030. 1. 1.</span> <span class="when num">오전 9:00</span></td>');
-    expect(table).toContain('<button type="submit" class="btn">끊기</button>');
-    expect(table).toContain('action="/me/sessions/s1/revoke"');
-    expect(table).toContain('action="/me/sessions/s2/revoke"');
-    expect(table).not.toContain("KST");
-  });
-
-  it("csrf 숨은 입력은 기기 수 + 1(로그아웃)번, 글자 그대로의 모양", async () => {
-    const t = await render(authed("mac"));
-    expect(t.split(`<input type="hidden" name="csrf" value="${CSRF}">`)).toHaveLength(4);
-    expect(t).toContain('<div class="actions"><form method="post" action="/auth/web/logout">');
-    expect(t).toContain(`class="btn">${COPY.logout}</button>`);
-  });
-
-  it("기기 정보는 이스케이프된다", async () => {
-    const t = await render(authed("mac", { devices: [dev("s1", { client: "<script>c</script>" })] }));
-    expect(t).toContain("&lt;script&gt;c&lt;/script&gt;");
+  it("h1 설치 파일(하나), 문서 셸, 색인, og:url, 머리글 [설치]에 aria-current", async () => {
+    const res = renderDownload(CONFIG, anon("mac"));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("X-Robots-Tag")).toBeNull();
+    const t = await res.text();
+    expect(count(t, /<h1[ >]/g)).toBe(1);
+    expect(t).toContain(`<h1>${COPY.downloadsTitle}</h1>`);
+    expect(t).not.toContain('<h2 id="download">');
+    expect(t).toContain('<div class="frame doc-layout"><main id="main" class="doc-main" data-scale="reading">');
+    expect(t).toContain('<meta property="og:url" content="https://worker.test/download">');
+    expect(t).toContain(`<a href="/download" aria-current="page">${COPY.installNav}</a>`);
     noActive(t);
   });
 
-  it("기기가 없으면 안내 문구이고 표는 없다", async () => {
-    const t = await render(authed("mac", { devices: [] }));
-    expect(t).toContain(COPY.devicesEmpty);
-    expect(t).not.toContain('aria-labelledby="devices-caption"');
+  it("랜딩과 같은 부품: 큰 버튼 하나·다른 운영체제 표·설치 절·파일 확인", async () => {
+    const t = await dl(anon("mac"));
+    expect(count(t, /btn-primary/g)).toBe(1);
+    expect(t).toContain('aria-labelledby="files-caption"');
+    expect(t).toContain('<h2 id="install">');
+    expect(t).toContain(`<caption id="sums-caption">${COPY.filesCaption(V)}</caption>`);
+    for (const f of Object.values(FILES)) expect(t).toContain(`href="/releases/${V}/${f}"`);
   });
 
-  it("관리 링크는 머리글이 아니라 본문의 관리자 줄이 맡는다(ADR-0041·0043)", async () => {
-    const t = await render(authed("mac", {}, { isAdmin: true }));
-    expect(count(t, /href="\/admin"/g)).toBe(1);
-    expect(mainOf(t)).toContain(`<h2 id="admin">${COPY.adminLink}</h2><p><a href="/admin">${COPY.adminScreen}</a></p>`);
-    expect(await render(authed("mac"))).not.toContain('href="/admin"');
-  });
-
-  it("비로그인에는 내 기기·로그아웃이 없다", async () => {
-    const t = await render(anon("mac"));
-    expect(t).not.toContain('id="devices"');
-    expect(t).not.toContain("/auth/web/logout");
+  it("목록이 없거나 실패하면 안내만, 그래도 200", async () => {
+    expect(await dl(anon("mac", { kind: "none" }))).toContain(COPY.noRelease);
+    const bad = renderDownload(CONFIG, anon("mac", { kind: "unavailable" }));
+    expect(bad.status).toBe(200);
+    expect(await bad.text()).toContain(COPY.releaseUnavailable);
   });
 });

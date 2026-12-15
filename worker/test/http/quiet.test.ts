@@ -280,7 +280,7 @@ describe("웹: 콜백·내 기기·관리의 id 경로", () => {
     const b = new Browser(send);
     const cb = await b.get(await b.authorize(await b.post("/auth/web/start"), fake));
     expect(cb.status).toBe(303);
-    const csrf = cb.headers.get("Location") === "/" ? (csrfIn(await (await b.get("/")).text()) ?? "") : "";
+    const csrf = cb.headers.get("Location") === "/me" ? (csrfIn(await (await b.get("/me")).text()) ?? "") : "";
     return { b, csrf };
   }
   const sessionOf = async (b: Browser): Promise<string> => {

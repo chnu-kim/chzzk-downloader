@@ -18,7 +18,7 @@ export const DEPLOY_CONTRACT = [
   { id: "releases-latest-ci", path: "/releases/latest.json", cred: "ci", status: 200, body: "latest", deploy: true },
   // /admin은 W6부터 세션 없음 = 303 /(CI 토큰은 웹 경로에서 쓰레기 Bearer와 같다, 구현 중 변경 32 (다)).
   // release.mjs judgeCheck는 W6 전 Worker의 404도 통과로 보지만(2xx가 아니면 된다), 이 표는 지금 Worker의 답을 고정한다
-  { id: "neg-admin", path: "/admin", cred: "ci", status: 303, location: "/", deploy: true },
+  { id: "neg-admin", path: "/admin", cred: "ci", status: 303, location: "/me", deploy: true },
   { id: "neg-latest-anon", path: "/releases/latest.json", cred: "none", status: 401, code: "invalid_token", deploy: true },
   { id: "neg-update-garbage", path: "/update/0.0.0", cred: "garbage", status: 401, code: "invalid_token", deploy: true },
   { id: "neg-me-ci", path: "/api/me", cred: "ci", status: 401, code: "invalid_token", deploy: true },

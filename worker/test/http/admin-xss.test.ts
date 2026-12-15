@@ -71,7 +71,7 @@ it("관리 화면과 내 기기 화면은 HTML·bidi 문자를 이스케이프�
   const admin = (await webLoginHttp(fake, "a1")).browser;
   const member = (await webLoginHttp(fake, "b2")).browser;
   const adminPage = await (await admin.get("/admin")).text();
-  const memberPage = await (await member.get("/")).text();
+  const memberPage = await (await member.get("/me")).text();
 
   for (const page of [adminPage, memberPage]) {
     for (const bad of ["<script", "<img", "<b>"]) expect(page).not.toContain(bad);

@@ -37,7 +37,7 @@ describe("웹 승인·거부", () => {
     expect(start.headers.get("Referrer-Policy")).toBe("no-referrer");
     const cb = await browser.get(callbackUrl);
     expect(cb.status).toBe(303);
-    expect(cb.headers.get("Location")).toBe("/");
+    expect(cb.headers.get("Location")).toBe("/me");
     expect(cb.headers.get("Referrer-Policy")).toBe("no-referrer");
     const cookies = cb.headers.getSetCookie();
     expect(cookies).toHaveLength(3);
@@ -48,10 +48,10 @@ describe("웹 승인·거부", () => {
     // 항아리: 세션과 flash가 남는다
     expect([...browser.jar.keys()]).toEqual(["cdl_s", "cdl_flash"]);
     // 첫 GET /에만 알림 배너가 있고 flash는 같은 응답에서 지워진다
-    const first = await (await browser.get("/")).text();
+    const first = await (await browser.get("/me")).text();
     expect(first).toContain("notice-banner");
     expect([...browser.jar.keys()]).toEqual(["cdl_s"]);
-    expect(await (await browser.get("/")).text()).not.toContain("notice-banner");
+    expect(await (await browser.get("/me")).text()).not.toContain("notice-banner");
     const w = await store().webCheck(await sha256Hex(browser.jar.get("cdl_s") ?? ""), [A1], Date.now());
     expect(w).toMatchObject({ ok: true, channelId: FAKE_ACCOUNTS.a1.channelId, isAdmin: true });
   });
@@ -85,7 +85,7 @@ describe("웹 승인·거부", () => {
     const web = new Browser();
     const { callbackUrl } = await webStart(web);
     const cb = await web.get(callbackUrl);
-    expect(cb.headers.get("Location")).toBe("/");
+    expect(cb.headers.get("Location")).toBe("/me");
     expect(cb.headers.getSetCookie().some((c) => c.startsWith("cdl_s=cdw_"))).toBe(true);
   });
 

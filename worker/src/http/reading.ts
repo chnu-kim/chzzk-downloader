@@ -1,27 +1,47 @@
-// 읽기 페이지의 핸들러(docs/design/system/web.md §10, 계약 §2.4 끝). 자격은 없다(누구나 읽는다).
-// 헤더 nav만 세션을 보고 고른다: 로그인한 사람에게 [로그인] 길을 보이지 않으려는 것이다.
-// 쿠키 형식이 틀리면 DO를 부르지 않는다(readWebSession). 쿠키를 지우지는 않는다: 읽기 페이지는 상태를 바꾸지 않는다.
+// 공개 읽기 페이지의 핸들러(docs/design/system/web.md §10, 계약 §2.4 끝, ADR-0035·0039·0041·0044). 자격은 없다(누구나 읽는다).
+// 공개 페이지는 쿠키를 읽지 않는다: 머리글 nav는 로그인 여부와 무관한 공개 nav이고 DO를 부르지 않는다(ADR-0041).
 import type { Ctx } from "../routes";
-import type { Nav } from "./layout";
-import { renderHelp, renderLicenses, renderPrivacy } from "./reading-view";
-import { memberNav, readWebSession } from "./web-session";
-
-async function navOf(req: Request, ctx: Ctx): Promise<Nav> {
-  const r = await readWebSession(req, ctx);
-  return r.ok ? memberNav(r.s) : { kind: "anon" };
-}
+import { docOf, legalOf, renderDoc, renderDocsHome, renderLegal, renderNotFound } from "./docs-view";
+import { renderHelp, renderLicenses } from "./reading-view";
 
 /** GET /help */
-export async function help(req: Request, ctx: Ctx): Promise<Response> {
-  return renderHelp(ctx.config, await navOf(req, ctx));
-}
-
-/** GET /privacy */
-export async function privacy(req: Request, ctx: Ctx): Promise<Response> {
-  return renderPrivacy(ctx.config, await navOf(req, ctx));
+export function help(_req: Request, ctx: Ctx): Response {
+  return renderHelp(ctx.config);
 }
 
 /** GET /licenses */
-export async function licenses(req: Request, ctx: Ctx): Promise<Response> {
-  return renderLicenses(ctx.config, await navOf(req, ctx));
+export function licenses(_req: Request, ctx: Ctx): Response {
+  return renderLicenses(ctx.config);
+}
+
+/** 정책 문서는 생성 모듈에 늘 있다(worker-gen legal이 둘 다 요구한다). 없으면 배포 사고라 404로 둔다 */
+function legalPage(slug: "privacy" | "terms", ctx: Ctx): Response {
+  const page = legalOf(slug);
+  return page === undefined ? renderNotFound(ctx.config, `/${slug}`) : renderLegal(ctx.config, page);
+}
+
+/** GET /privacy */
+export function privacy(_req: Request, ctx: Ctx): Response {
+  return legalPage("privacy", ctx);
+}
+
+/** GET /terms */
+export function terms(_req: Request, ctx: Ctx): Response {
+  return legalPage("terms", ctx);
+}
+
+/** GET /docs */
+export function docsHome(_req: Request, ctx: Ctx): Response {
+  return renderDocsHome(ctx.config);
+}
+
+/** GET /docs/ → 301 /docs(정규 주소 하나) */
+export function docsSlash(): Response {
+  return new Response(null, { status: 301, headers: { Location: "/docs" } });
+}
+
+/** GET /docs/:slug. 모르는 slug는 HTML 404(값은 본문·로그에 다시 쓰지 않는다) */
+export function doc(_req: Request, ctx: Ctx): Response {
+  const page = docOf(ctx.params.slug ?? "");
+  return page === undefined ? renderNotFound(ctx.config, "/docs/") : renderDoc(ctx.config, page);
 }

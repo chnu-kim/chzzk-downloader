@@ -44,13 +44,13 @@ export async function readWebSession(req: Request, ctx: Ctx): Promise<WebSession
 export type DoneLocation = `/me/delegations/done/${string}`;
 export const doneLocation = (ownerChannelId: string): DoneLocation => `/me/delegations/done/${ownerChannelId}`;
 
-export function seeOther(location: "/" | "/admin" | DoneLocation, cookies: readonly string[] = []): Response {
+export function seeOther(location: "/" | "/me" | "/admin" | DoneLocation, cookies: readonly string[] = []): Response {
   const headers = new Headers({ Location: location });
   for (const c of cookies) headers.append("Set-Cookie", c);
   return new Response(null, { status: 303, headers });
 }
 
-export const toHome = (clear: string | null): Response => seeOther("/", clear === null ? [] : [clear]);
+export const toHome = (clear: string | null): Response => seeOther("/me", clear === null ? [] : [clear]);
 
 /** Set-Cookie 줄들(없는 칸은 건너뛴다) → 응답 헤더 초기값. 하나도 없으면 undefined. 같은 이름이 여럿이라 쌍 배열이다 */
 export function setCookieHeaders(lines: readonly (string | null)[]): HeadersInit | undefined {
@@ -83,8 +83,8 @@ export async function guardWebPost(req: Request, ctx: Ctx, opts: { readonly admi
   const r = await readWebSession(req, ctx);
   if (!r.ok) {
     ctx.log("web.post.rejected", { level: "warn", route: ctx.route, reason: "no_session" });
-    // 세션이 없으면 처음 화면으로 보내고 만료를 알린다(폼 값은 보존하지 않는다)
-    return { ok: false, response: seeOther("/", [...(r.clear === null ? [] : [r.clear]), flashCookie(ctx.cookies, "sessionGone")]) };
+    // 세션이 없으면 내 기기(비로그인)로 보내고 만료를 알린다(폼 값은 보존하지 않는다)
+    return { ok: false, response: seeOther("/me", [...(r.clear === null ? [] : [r.clear]), flashCookie(ctx.cookies, "sessionGone")]) };
   }
   if (opts.admin && !r.s.isAdmin) return reject(403, COPY.adminOnly.title, null, "not_admin", memberNav(r.s));
   const sent = form.getAll("csrf");

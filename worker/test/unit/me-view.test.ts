@@ -1,0 +1,117 @@
+// 내 기기 렌더러(ADR-0043, spec-ia S3). 순수 함수 renderMe를 합성 세션으로 직접 부른다(옛 랜딩 11·12번 절이 옮겨 왔다).
+import { describe, expect, it } from "vitest";
+import type { Config } from "../../src/config";
+import { COPY } from "../../src/http/copy";
+import { type MeModel, type MemberModel, renderMe } from "../../src/http/me-view";
+import type { MySessionView } from "../../src/store/types";
+
+const CONFIG = { authorizeUrl: "https://chzzk.example.invalid/authorize", publicOrigin: "https://worker.test" } as unknown as Config;
+const CSRF = "C".repeat(43);
+const dev = (id: string, o: Partial<MySessionView> = {}): MySessionView => ({ id, kind: "web", client: null, createdAt: Date.UTC(2030, 0, 1), lastSeenAt: Date.UTC(2030, 0, 1), ...o });
+const member = (o: Partial<MemberModel> = {}): MemberModel => ({ csrf: CSRF, currentSessionId: "s1", devices: [dev("s1"), dev("s2", { kind: "app", client: "app/0.2.0 macos" })], ...o });
+const anon: MeModel = { nav: { kind: "anon" }, flash: null, member: null };
+const authed = (m: Partial<MemberModel> = {}, o: { channelName?: string; isAdmin?: boolean } = {}): MeModel => ({
+  nav: { kind: "member", channelName: o.channelName ?? "이름", isAdmin: o.isAdmin ?? false },
+  flash: null,
+  member: member(m),
+});
+const render = async (m: MeModel): Promise<string> => renderMe(CONFIG, m).text();
+const mainOf = (t: string): string => /<main [^>]*>([\s\S]*)<\/main>/.exec(t)?.[1] ?? "";
+const count = (t: string, re: RegExp): number => (t.match(re) ?? []).length;
+
+describe("모양 공통", () => {
+  it("늘 200, UI 셸(앱 척도), noindex, OG 없음, h1 내 기기 하나, 머리글 [내 기기]에 aria-current", async () => {
+    for (const m of [anon, authed(), authed({}, { isAdmin: true })]) {
+      const res = renderMe(CONFIG, m);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("X-Robots-Tag")).toBe("noindex");
+      const t = await res.text();
+      expect(t).toContain('<main id="main" class="frame page-ui">');
+      expect(t).not.toContain("og:");
+      expect(count(t, /<h1[ >]/g)).toBe(1);
+      expect(t).toContain(`<h1>${COPY.devicesTitle}</h1>`);
+      expect(t).toContain(`<a href="/me" aria-current="page">${COPY.devicesTitle}</a>`);
+    }
+  });
+
+  it("flash와 Set-Cookie 헤더는 골격이 처리한다(main 첫 자식 배너)", async () => {
+    const res = renderMe(CONFIG, { ...anon, flash: "sessionGone", headers: { "Set-Cookie": "a=b" } });
+    expect(res.headers.get("Set-Cookie")).toBe("a=b");
+    expect(mainOf(await res.text())).toMatch(/^<section aria-labelledby="flash-body">/);
+  });
+});
+
+describe("비로그인", () => {
+  it("로그인 이유 → 고지 네 줄 → 처리방침 링크 → 폼(#start) → loginTwice, 채움 버튼은 로그인 하나", async () => {
+    const t = await render(anon);
+    const c = COPY.landing.consent;
+    const order = [COPY.meLead, c.collect, c.use, c.exclude, c.revoke, 'href="/privacy"', 'action="/auth/web/start"', COPY.loginTwice].map((s) => t.indexOf(s));
+    expect(order.every((i) => i > -1)).toBe(true);
+    expect([...order].sort((x, y) => x - y)).toEqual(order);
+    expect(t).toContain('<div id="start" class="cta">');
+    expect(t).toContain(`<button type="submit" class="btn btn-primary">${COPY.loginWithChzzk}</button>`);
+    expect(count(t, /btn-primary/g)).toBe(1);
+    expect(t).not.toContain('name="csrf"');
+    expect(t).not.toContain('id="devices"');
+    expect(t).not.toContain("/auth/web/logout");
+    expect(t).not.toContain("site-user");
+  });
+});
+
+describe("로그인: 내 기기와 로그아웃", () => {
+  it("요약 줄은 로그인한 채널 이름(이스케이프됨)", async () => {
+    const t = await render(authed({}, { channelName: "<b>x</b>" }));
+    expect(t).toContain(`<p class="lead">${COPY.signedInAs("&lt;b&gt;x&lt;/b&gt;")}</p>`.replace("&amp;", "&"));
+    expect(t).not.toContain("<b>x");
+  });
+
+  it("현재 세션 행에만 이 브라우저 표시, 행머리는 종류", async () => {
+    const t = await render(authed());
+    expect(t.split(COPY.thisBrowser)).toHaveLength(2);
+    expect(t).toContain(`<th scope="row">웹 · ${COPY.thisBrowser}</th>`);
+    expect(t).toContain('<th scope="row">앱</th>');
+  });
+
+  it("표: caption에 tableTimeNote, 마지막 열 머리는 숨김 colAction, 시각은 D49 형식(.num), 끊기는 .btn", async () => {
+    const t = await render(authed());
+    const table = t.slice(t.indexOf('aria-labelledby="devices-caption"'));
+    expect(table).toContain(`<caption id="devices-caption">${COPY.devicesListTitle}. ${COPY.tableTimeNote}</caption>`);
+    expect(table).toContain(`<th scope="col"><span class="sr-only">${COPY.colAction}</span></th>`);
+    expect(table).toContain('<td><span class="when num">2030. 1. 1.</span> <span class="when num">오전 9:00</span></td>');
+    expect(table).toContain('<button type="submit" class="btn">끊기</button>');
+    expect(table).toContain('action="/me/sessions/s1/revoke"');
+    expect(table).toContain('action="/me/sessions/s2/revoke"');
+    expect(table).not.toContain("KST");
+  });
+
+  it("csrf 숨은 입력은 기기 수 + 1(로그아웃)번, 로그아웃은 테두리 버튼, 채움 버튼 0개", async () => {
+    const t = await render(authed());
+    expect(t.split(`<input type="hidden" name="csrf" value="${CSRF}">`)).toHaveLength(4);
+    expect(t).toContain('<div class="actions"><form method="post" action="/auth/web/logout">');
+    expect(t).toContain(`class="btn">${COPY.logout}</button>`);
+    expect(t).not.toContain("btn-primary");
+  });
+
+  it("기기 정보는 이스케이프된다", async () => {
+    const t = await render(authed({ devices: [dev("s1", { client: "<script>c</script>" })] }));
+    expect(t).toContain("&lt;script&gt;c&lt;/script&gt;");
+    expect(t).not.toContain("<script");
+  });
+
+  it("기기가 없으면 안내 문구이고 표는 없다", async () => {
+    const t = await render(authed({ devices: [] }));
+    expect(t).toContain(COPY.devicesEmpty);
+    expect(t).not.toContain('aria-labelledby="devices-caption"');
+  });
+
+  it("관리 링크는 머리글이 아니라 본문의 관리자 줄이 맡는다(ADR-0041·0043)", async () => {
+    const t = await render(authed({}, { isAdmin: true }));
+    expect(count(t, /href="\/admin"/g)).toBe(1);
+    expect(mainOf(t)).toContain(`<h2 id="admin">${COPY.adminLink}</h2><p><a href="/admin">${COPY.adminScreen}</a></p>`);
+    expect(await render(authed())).not.toContain('href="/admin"');
+  });
+
+  it("로그인 폼은 없다", async () => {
+    expect(await render(authed())).not.toContain('action="/auth/web/start"');
+  });
+});

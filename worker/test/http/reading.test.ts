@@ -1,9 +1,11 @@
-// 읽기 페이지 `/help`·`/privacy`·`/licenses`(docs/design/system/web.md §10, 계약 §5): 읽기 척도·색인·자격 없음,
-// 도움말의 모든 id가 응답에 있다, 처리방침의 보관 기간 숫자 = 코드 상수, 라이선스 원문이 비어 있지 않다.
+// 읽기 페이지 `/help`·`/privacy`·`/terms`·`/licenses`(docs/design/system/web.md §10, 계약 §5, ADR-0035·0039): 읽기 척도·색인·자격 없음,
+// 도움말의 모든 id가 응답에 있다, 처리방침의 보관 기간 숫자 = 코드 상수(원천 site/legal/privacy.md의 {{상수}}), 라이선스 원문이 비어 있지 않다.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { escapeHtml } from "../../src/core/html";
 import { COPY } from "../../src/http/copy";
 import { HELP } from "../../src/http/help.generated";
+import { LEGAL } from "../../src/http/legal.generated";
+import { CONSTS } from "../../src/http/markup";
 import { LICENSES } from "../../src/http/licenses.generated";
 import { AUDIT_CAP, DENIED_CAP, DENIED_KEEP_MS } from "../../src/store/allowlist";
 import { FLOW_TTL_MS } from "../../src/store/flows";
@@ -32,8 +34,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const PAGES = ["/help", "/privacy", "/licenses"] as const;
-const TITLES: Readonly<Record<(typeof PAGES)[number], string>> = { "/help": COPY.helpTitle, "/privacy": COPY.privacyTitle, "/licenses": COPY.licensesTitle };
+const PAGES = ["/help", "/privacy", "/terms", "/licenses"] as const;
+const TITLES: Readonly<Record<(typeof PAGES)[number], string>> = { "/help": COPY.helpTitle, "/privacy": COPY.privacyTitle, "/terms": COPY.termsTitle, "/licenses": COPY.licensesTitle };
 const count = (t: string, re: RegExp): number => (t.match(re) ?? []).length;
 
 describe.each(PAGES)("%s", (path) => {
@@ -73,11 +75,12 @@ describe.each(PAGES)("%s", (path) => {
     expect(calls).toEqual([]);
   });
 
-  it("로그인한 사람의 헤더: 채널 이름이 보이고 [로그인]이 없다", async () => {
+  it("로그인한 사람도 같은 공개 머리글이다(쿠키를 읽지 않는다, ADR-0041)", async () => {
     const { browser } = await webLoginHttp(fake, "b2");
     const t = await (await browser.get(path)).text();
-    expect(t).toContain(`<span class="site-user">${FAKE_ACCOUNTS.b2.channelName}</span>`);
-    expect(t).not.toContain('<a href="/#start">');
+    expect(t).not.toContain(FAKE_ACCOUNTS.b2.channelName);
+    expect(t).not.toContain("site-user");
+    expect(t).toBe(await (await new Browser().get(path)).text());
   });
 
   it("GET 말고 다른 메서드는 405", async () => {
@@ -130,91 +133,81 @@ describe("/privacy", () => {
   const MIN = 60_000;
   const HOUR = 3_600_000;
   const DAY = 86_400_000;
+  const num = (n: number) => `<span class="num">${n}</span>`;
 
-  it("보관 기간 숫자 = 코드 상수", async () => {
-    const t = await (await new Browser().get("/privacy")).text();
-    const p = COPY.privacy.keep;
-    for (const line of [
-      p.web(WEB_TTL_MS / HOUR),
-      p.app(REFRESH_TTL_MS / DAY, SESSION_MAX_MS / DAY),
-      p.revoked(REVOKED_KEEP_MS / DAY),
-      p.allowed,
-      p.blocked,
-      p.denied(DENIED_KEEP_MS / DAY, DENIED_CAP),
-      p.audit(AUDIT_CAP),
-      p.flow(FLOW_TTL_MS / MIN),
-    ]) {
-      expect(t).toContain(`<li>${escapeHtml(line)}</li>`);
-    }
+  it("{{상수}} = 코드 상수(원천에서 나누어 계산한 값과 같다)", () => {
+    expect(CONSTS).toEqual({
+      WEB_SESSION_HOURS: WEB_TTL_MS / HOUR,
+      APP_IDLE_DAYS: REFRESH_TTL_MS / DAY,
+      APP_MAX_DAYS: SESSION_MAX_MS / DAY,
+      REVOKED_KEEP_DAYS: REVOKED_KEEP_MS / DAY,
+      DENIED_KEEP_DAYS: DENIED_KEEP_MS / DAY,
+      DENIED_CAP,
+      AUDIT_CAP,
+      FLOW_TTL_MINUTES: FLOW_TTL_MS / MIN,
+      DELEGATION_KEEP_DAYS: REVOKED_DELEGATION_KEEP_MS / DAY,
+      INVITE_CLAIM_DAYS: INVITE_CLAIMED_KEEP_MS / DAY,
+    });
   });
 
-  it("받는 정보 절이 처음 로그인하면 허가 목록에 저장한다고 적고, 보관 기간 절이 허가·차단 목록을 말한다(allowlist-open.md §5.3)", async () => {
+  it("보관 기간 줄의 숫자 = 코드 상수", async () => {
     const t = await (await new Browser().get("/privacy")).text();
-    expect(t).toContain(escapeHtml(COPY.privacy.collect.body));
-    expect(t).toContain("처음 로그인하면 채널 이름과 채널 ID를 사용 허가 목록에 저장합니다.");
+    for (const line of [
+      `<li>웹 로그인은 ${num(WEB_TTL_MS / HOUR)}시간 동안 유지됩니다.</li>`,
+      `<li>앱 로그인은 쓰지 않으면 ${num(REFRESH_TTL_MS / DAY)}일 뒤에, 계속 써도 ${num(SESSION_MAX_MS / DAY)}일 뒤에는 끝납니다.</li>`,
+      `<li>끊은 기기의 기록은 ${num(REVOKED_KEEP_MS / DAY)}일 동안 남습니다.</li>`,
+      `<li>거부된 시도는 마지막 시도 뒤 ${num(DENIED_KEEP_MS / DAY)}일 동안, 채널 ${num(DENIED_CAP)}개까지 남습니다.</li>`,
+      `<li>관리자가 허가를 바꾼 기록은 기간이 아니라 최근 ${num(AUDIT_CAP)}건까지 남습니다.</li>`,
+      `<li>로그인을 진행하는 중의 정보는 ${num(FLOW_TTL_MS / MIN)}분 안에 지워집니다.</li>`,
+    ]) {
+      expect(t).toContain(line);
+    }
     expect(t).toContain("허가가 빠질 때까지 남습니다.");
     expect(t).toContain("막는 동안 남습니다.");
+    expect(t).toContain("처음 로그인하면 채널 이름과 채널 ID를 사용 허가 목록에 저장합니다.");
   });
 
   it("상수는 모두 나누어떨어지는 값이다(소수점이 화면에 나오지 않는다)", () => {
-    for (const [ms, unit] of [
-      [WEB_TTL_MS, HOUR],
-      [REFRESH_TTL_MS, DAY],
-      [SESSION_MAX_MS, DAY],
-      [REVOKED_KEEP_MS, DAY],
-      [DENIED_KEEP_MS, DAY],
-      [FLOW_TTL_MS, MIN],
-    ] as const) {
-      expect(Number.isInteger(ms / unit)).toBe(true);
-    }
+    for (const v of Object.values(CONSTS)) expect(Number.isInteger(v)).toBe(true);
   });
 
-  it("편집자 절의 보관 일수 = 코드 상수이고 쓰는 곳 절과 받지 않는 정보 절 사이에 있다", async () => {
+  it("편집자 절: 청구 보관 일수와 위임 기록 보관 일수가 각각의 상수이고, 쓰는 곳과 받지 않는 정보 사이에 있다", async () => {
     const t = await (await new Browser().get("/privacy")).text();
-    expect(Number.isInteger(REVOKED_DELEGATION_KEEP_MS / DAY)).toBe(true);
-    expect(Number.isInteger(INVITE_CLAIMED_KEEP_MS / DAY)).toBe(true);
-    // 둘째 인자는 허가를 기다리는 청구의 보관 기간이다(지금은 같은 30일이라 인자를 바꿔 넣어도 통과하지 않게 함수 자체를 따로 본다)
-    expect(t).toContain(`<h2>${COPY.privacy.editors.title}</h2><p>${escapeHtml(COPY.privacy.editors.body(REVOKED_DELEGATION_KEEP_MS / DAY, INVITE_CLAIMED_KEEP_MS / DAY))}</p>`);
-    expect(COPY.privacy.editors.body(1, 2)).toContain("허가를 기다리는 동안");
-    expect(COPY.privacy.editors.body(1, 2)).toMatch(/최대 2일 보관합니다.*1일 뒤 지워지고/);
-    // 허가 행 없는 관리자로 맺은 관계는 관리자에서 빠져도 청소가 지우지 않는다(105 (마)): 처리방침이 그 예외와 지우는 길(연락처)을 말한다(106 (차) ⑥·⑦).
-    // 당사자가 끝낼 길이 없으므로(강등된 주인은 로그인 못 하고 편집자 목록은 활성 위임만 보인다) "그만둘 때까지"라고 약속하지 않는다
-    expect(COPY.privacy.editors.body(1, 2)).not.toContain("그만둘 때까지");
-    expect(COPY.privacy.editors.body(1, 2)).toContain("관리자 채널이 주인이나 편집자로 맺은 관계는 그 채널이 관리자에서 빠지고 사용 허가도 없으면 더는 쓰이지 않지만, 바로 지워지지는 않습니다. 지우려면 아래 연락처로 알려 주세요.");
-    expect(t.indexOf(`<h2>${COPY.privacy.use.title}</h2>`)).toBeLessThan(t.indexOf(`<h2>${COPY.privacy.editors.title}</h2>`));
-    expect(t.indexOf(`<h2>${COPY.privacy.editors.title}</h2>`)).toBeLessThan(t.indexOf(`<h2>${COPY.privacy.exclude.title}</h2>`));
+    expect(t).toContain(`최대 ${num(INVITE_CLAIMED_KEEP_MS / DAY)}일 보관합니다`);
+    expect(t).toContain(`그만두면 ${num(REVOKED_DELEGATION_KEEP_MS / DAY)}일 뒤 지워지고`);
+    // 원천이 두 상수를 바꿔 쓰지 않았다(지금은 같은 값이라 이름으로 본다)
+    const editors = LEGAL.find((p) => p.slug === "privacy")?.blocks.find((b, i, all) => all[i - 1]?.t === "h2" && (all[i - 1] as { id: string }).id === "editors");
+    expect(JSON.stringify(editors)).toMatch(/INVITE_CLAIM_DAYS.*DELEGATION_KEEP_DAYS/);
+    // 허가 행 없는 관리자로 맺은 관계의 예외와 지우는 길(연락처)을 말하고 "그만둘 때까지"라고 약속하지 않는다(106 (차) ⑥·⑦)
+    expect(t).toContain("바로 지워지지는 않습니다. 지우려면 아래 연락처로 알려 주세요.");
+    expect(t).not.toContain("그만둘 때까지");
+    expect(t.indexOf('<h2 id="use">')).toBeLessThan(t.indexOf('<h2 id="editors">'));
+    expect(t.indexOf('<h2 id="editors">')).toBeLessThan(t.indexOf('<h2 id="exclude">'));
   });
 
   it("운영 주체는 개인 개발자, 연락처는 mailto 하나다(저장소 주소 없음, ADR-0041)", async () => {
     const t = await (await new Browser().get("/privacy")).text();
-    expect(t).toContain(`<dt>${COPY.privacy.operatorLabel}</dt><dd>${COPY.privacy.operator}</dd>`);
-    expect(t).toContain(`<dt>${COPY.privacy.contact.label}</dt><dd><a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a></dd>`);
+    const main = /<main [^>]*>([\s\S]*)<\/main>/.exec(t)?.[1] ?? "";
+    expect(main).toContain("개인 개발자가 운영합니다.");
+    expect(main.match(/href="mailto:/g)).toHaveLength(1);
+    expect(main).toContain(`<a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a>`);
     expect(t).not.toContain("github.com");
   });
 
-  it("받는 것·받지 않는 것·해외 서버·끊는 길 절이 있다", async () => {
+  it("절 제목마다 영구 앵커 id, 시행일 줄, 이 페이지에서 목차", async () => {
     const t = await (await new Browser().get("/privacy")).text();
-    const p = COPY.privacy;
-    for (const h of [p.collect.title, p.use.title, p.editors.title, p.exclude.title, p.cookie.title, p.keep.title, p.abroad.title, p.cut.title, p.contact.title]) expect(t).toContain(`<h2>${h}</h2>`);
+    for (const id of ["collect", "use", "editors", "exclude", "cookie", "keep", "abroad", "cut", "contact"]) {
+      expect(count(t, new RegExp(`<h2 id="${id}">`, "g"))).toBe(1);
+      expect(t).toContain(`<li><a href="#${id}">`);
+    }
+    expect(t).toContain(`<p class="meta">${COPY.effectiveLabel} <span class="num">`);
   });
 });
 
-describe("/licenses", () => {
-  it("고지 원문이 비어 있지 않고 그대로 실린다", async () => {
-    const t = await (await new Browser().get("/licenses")).text();
-    expect(LICENSES.length).toBeGreaterThan(0);
-    for (const l of LICENSES) {
-      expect(l.text.length).toBeGreaterThan(100);
-      expect(t).toContain(`<h2>${escapeHtml(l.name)}</h2><pre class="license">${escapeHtml(l.text)}</pre>`);
-    }
-    expect(t).toContain("ISC License");
-  });
-
-  it("Lucide와 hls.js 두 절이 순서대로 나오고 hls.js는 Apache-2.0 원문이다", async () => {
-    const t = await (await new Browser().get("/licenses")).text();
-    expect(LICENSES.map((l) => l.name)).toEqual(["Lucide", "hls.js"]);
-    expect(t.indexOf("<h2>Lucide</h2>")).toBeGreaterThan(-1);
-    expect(t.indexOf("<h2>hls.js</h2>")).toBeGreaterThan(t.indexOf("<h2>Lucide</h2>"));
-    expect(t).toContain("Apache License, Version 2.0");
+describe("/terms", () => {
+  it("이용약관: 시행일 줄과 조항 앵커", async () => {
+    const t = await (await new Browser().get("/terms")).text();
+    expect(t).toContain(`<p class="meta">${COPY.effectiveLabel} <span class="num">`);
+    expect(t).toContain('<h2 id="article-1">');
   });
 });

@@ -108,6 +108,8 @@ const MATRIX: Readonly<Record<string, readonly MatrixCase[]>> = {
   ],
   // W6: 웹 화면. 세션이 없으면(앱·CI·쓰레기 Bearer 포함) 303 /, 관리 경로는 웹 세션이어도 관리자가 아니면 403
   "GET /": [{ name: "랜딩", request: plain("/"), expect: all(200) }],
+  "GET /download": [{ name: "설치 파일", request: plain("/download"), expect: all(200) }],
+  "GET /me": [{ name: "내 기기", request: plain("/me"), expect: all(200) }],
   "GET /assets/:file": [{ name: "스타일시트", request: plain(assetPath("site.css")), expect: all(200) }],
   "GET /favicon.ico": [{ name: "별칭", request: plain("/favicon.ico"), expect: all(200) }],
   "POST /auth/web/logout": [{ name: "로그아웃", request: webForm("/auth/web/logout"), expect: all(303) }],
@@ -156,6 +158,13 @@ const MATRIX: Readonly<Record<string, readonly MatrixCase[]>> = {
   "GET /help": [{ name: "도움말", request: plain("/help"), expect: all(200) }],
   "GET /privacy": [{ name: "개인정보 처리방침", request: plain("/privacy"), expect: all(200) }],
   "GET /licenses": [{ name: "오픈소스 라이선스", request: plain("/licenses"), expect: all(200) }],
+  "GET /terms": [{ name: "이용약관", request: plain("/terms"), expect: all(200) }],
+  "GET /docs": [{ name: "문서 첫 화면", request: plain("/docs"), expect: all(200) }],
+  "GET /docs/": [{ name: "끝 빗금", request: plain("/docs/"), expect: all(301) }],
+  "GET /docs/:slug": [
+    { name: "문서 장", request: plain("/docs/install"), expect: all(200) },
+    { name: "모르는 장", request: plain("/docs/nope"), expect: all(404) },
+  ],
   // 편집자 위임(구현 중 변경 106). T는 형식은 맞고 저장소에 없는 초대 토큰, D4는 관계가 없는 채널이다
   "GET /invite/:token": [{ name: "모르는 초대", request: plain(`/invite/${INVITE_UNKNOWN}`), expect: all(404) }],
   "POST /invite/:token/start": [{ name: "모르는 초대", request: form(`/invite/${INVITE_UNKNOWN}/start`), expect: all(404) }],
@@ -263,8 +272,12 @@ describe("실행", () => {
             expect([key, c.name, cred, res.headers.has("Content-Security-Policy")]).toEqual([key, c.name, cred, true]);
             expect([key, c.name, cred, /<script|<style|\sstyle=/i.test(text)]).toEqual([key, c.name, cred, false]);
           }
-          // 랜딩은 쿠키만 본다(구현 중 변경 38 (다)): 웹 세션이면 회원 화면(폼 토큰), 그 밖의 자격(앱 access·CI·쓰레기 Bearer)은 비로그인 화면
-          if (key === "GET /") {
+          // 공개 페이지는 쿠키를 읽지 않는다(ADR-0041): 자격과 무관하게 같은 본문이고 폼 토큰이 없다
+          if (["GET /", "GET /download", "GET /docs", "GET /docs/:slug", "GET /help", "GET /privacy", "GET /terms", "GET /licenses"].includes(key)) {
+            expect([key, cred, text.includes('name="csrf"'), text.includes("site-user")]).toEqual([key, cred, false, false]);
+          }
+          // 내 기기는 쿠키만 본다(구현 중 변경 38 (다)): 웹 세션이면 회원 화면(폼 토큰), 그 밖의 자격(앱 access·CI·쓰레기 Bearer)은 비로그인 화면
+          if (key === "GET /me") {
             const member = cred === "web" || cred === "webAdmin";
             expect([cred, text.includes('name="csrf"'), text.includes('action="/auth/web/start"')]).toEqual([cred, member, !member]);
           }

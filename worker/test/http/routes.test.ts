@@ -40,7 +40,7 @@ describe("matchPattern: /** 패턴(나머지 전부, 디코드하지 않는다)"
 });
 
 describe("경로 표", () => {
-  it("41쌍이 정확히 이 순서다", () => {
+  it("47쌍이 정확히 이 순서다", () => {
     expect(ROUTES.map((r) => `${r.method} ${r.pattern}`)).toEqual([
       "GET /health",
       "POST /auth/start",
@@ -58,6 +58,8 @@ describe("경로 표", () => {
       "GET /releases/**",
       "HEAD /releases/**",
       "GET /",
+      "GET /download",
+      "GET /me",
       "GET /assets/:file",
       "POST /auth/web/logout",
       "POST /me/sessions/:id/revoke",
@@ -74,6 +76,10 @@ describe("경로 표", () => {
       "GET /help",
       "GET /privacy",
       "GET /licenses",
+      "GET /terms",
+      "GET /docs",
+      "GET /docs/",
+      "GET /docs/:slug",
       "GET /invite/:token",
       "POST /invite/:token/start",
       "POST /invite/:token/accept",
@@ -98,7 +104,10 @@ describe("경로 표", () => {
     expect(auth("GET", "/update/:current")).toBe("update");
     expect(auth("GET", "/releases/**")).toBe("release");
     expect(auth("HEAD", "/releases/**")).toBe("release");
-    expect(auth("GET", "/")).toBe("web_optional");
+    // 공개 페이지는 쿠키를 읽지 않는다(ADR-0041). 내 기기만 웹 세션 선택
+    expect(auth("GET", "/")).toBe("none");
+    expect(auth("GET", "/me")).toBe("web_optional");
+    for (const p of ["/download", "/terms", "/docs", "/docs/", "/docs/:slug"]) expect(auth("GET", p)).toBe("none");
     expect(auth("GET", "/assets/:file")).toBe("none");
     expect(auth("GET", "/notice")).toBe("none");
     expect(auth("GET", "/favicon.ico")).toBe("none");

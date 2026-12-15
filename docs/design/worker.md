@@ -158,16 +158,18 @@ worker/
 | 경로 | 메서드 | 인증 | 요청 | 성공 | 오류 |
 |---|---|---|---|---|---|
 | `/health` | GET | 없음 | — | 200 `{"ok":true,"schema":<n>,"build":"<sha7>"}` | 503 `{"ok":false,"code":"config_error"}`(이름·값 없음. 배포 `--var`를 빠뜨리면 deploy-worker가 빨개진다) |
-| `/` | GET | W 선택 | — | 200 HTML. 비로그인: 소개 + [치지직으로 로그인] 폼. 허용: 최신 버전·OS별 다운로드 표(SHA256SUMS에서)·미서명 해제 안내·내 기기. 관리자: [관리] 링크 | — |
+| `/` | GET | ~~W 선택~~ 없음(114) | — | 200 HTML. ~~비로그인: 소개 + [치지직으로 로그인] 폼. 허용: 최신 버전·OS별 다운로드 표(SHA256SUMS에서)·미서명 해제 안내·내 기기. 관리자: [관리] 링크~~ → 공개 랜딩: 소개·설치 파일 표·설치 안내·내 기기 입구 링크(쿠키를 읽지 않는다, 114) | — |
+| `/download`·`/docs`·`/docs/:slug`·`/help`·`/privacy`·`/terms`·`/licenses` (114) | GET | 없음 | — | 200 HTML 공개 페이지(쿠키를 읽지 않는다, DO 0회). `/docs/`는 301 `/docs`, 모르는 slug는 HTML 404 | — |
+| `/me` (114) | GET | W 선택 | — | 200 HTML 내 기기(noindex). 비로그인: 로그인 이유·고지 네 줄·처리방침 링크·[치지직으로 로그인] 폼. 로그인: 기기 표·끊기·로그아웃, 관리자는 관리 화면 링크. flash는 여기서만 읽는다 | — |
 | `/assets/site.css` | GET | 없음 | — | 200 CSS(소스에 문자열, 해시 이름, 불변 캐시) | 404 |
 | `/auth/start` **(구현 중 변경 88로 바뀜: 루프백 리디렉션)** | POST | 없음 | JSON `{"pollVerifier":"<b64url SHA-256(pollSecret)>","client":"app/<버전> <os>"}` | 201 `{"loginId","loginUrl":"<PUBLIC_ORIGIN>/auth/login/<handle>","userCode":"K7QX-4MRA","expiresAt","pollIntervalMs":2000}` | 400 `bad_request`, 429 `rate_limited`(+`Retry-After`), 503 `busy`(상한) |
 | `/auth/login/:handle` **(구현 중 변경 88로 바뀜: 루프백 리디렉션)** | GET | 없음 | handle(128bit b64url) | 200 HTML 확인 페이지: 큰 글씨 코드, "VOD 클립 다운로더 앱에서 직접 시작한 로그인이 아니면 이 창을 닫으세요. 다른 사람이 보낸 링크라면 계속하지 마세요.", [계속] 폼 | 404 HTML(만료·모름 구분 없음) |
 | `/auth/login/:handle` | POST | 없음 + Origin = `PUBLIC_ORIGIN` | form 빈 본문 | 303 → `CHZZK_AUTHORIZE_URL?clientId&redirectUri&state`(state 새로 발급), `Set-Cookie: __Host-cdl_f`(10분) | 403 `bad_origin`, 404, 409 `already_used` |
 | `/auth/web/start` | POST | 없음 + Origin | form 빈 본문 | 303 → 치지직, `Set-Cookie: __Host-cdl_f` | 403, 429, 503 `busy` |
-| `/auth/callback` **(구현 중 변경 88로 바뀜: 루프백 리디렉션)** | GET | F | 쿼리 `code`, `state` | 303 → `/auth/done?r=<ok|denied|cancelled|failed>`. **F 쿠키는 남긴다**(done 페이지가 읽고 지운다). 웹 흐름 허용이면 `Set-Cookie: __Host-cdl_s` + 303 `/`(이때는 F 삭제) | 늘 303 `/auth/done?r=failed`(상세 사유는 로그 이벤트로만) |
+| `/auth/callback` **(구현 중 변경 88로 바뀜: 루프백 리디렉션)** | GET | F | 쿼리 `code`, `state` | 303 → `/auth/done?r=<ok|denied|cancelled|failed>`. **F 쿠키는 남긴다**(done 페이지가 읽고 지운다). 웹 흐름 허용이면 `Set-Cookie: __Host-cdl_s` + 303 ~~`/`~~ `/me`(114)(이때는 F 삭제) | 늘 303 `/auth/done?r=failed`(상세 사유는 로그 이벤트로만) |
 | `/auth/done` **(구현 중 변경 88로 바뀜: 루프백 리디렉션)** | GET | F 선택 | `r` | 200 HTML. F 쿠키가 있으면 `binder_hash`로 종결된 flow 행을 찾아(2분 안) 표시 내용을 채우고 **F 쿠키를 지운다**: ok "로그인했어요. 앱으로 돌아가세요"(앱 흐름은 확인 코드를 다시 보인다) / denied "허가 없는 채널이에요: {이름} · 채널 ID {id}" / cancelled / failed. 쿠키가 없거나 행이 없으면 `r`만으로 이름·ID 없는 일반 문구 | — |
 | `/auth/poll` **(구현 중 변경 88로 바뀜: 루프백 리디렉션)** — 비석 404 `app_outdated`, 수령은 `/auth/redeem` | POST | 없음(loginId + pollSecret) | JSON `{"loginId","pollSecret"}` | 200 `{"status":"pending"}` · `{"status":"ok", …토큰 묶음(§6.3)}`(1회, 행 삭제) · `{"status":"denied","channelName"}` · `{"status":"cancelled"}` · `{"status":"failed","code"}` | 404 `not_found`(모름·만료·verifier 불일치·이미 수령을 구분하지 않는다), 429 `too_soon`(1.5초 안, 쓰기 0) |
-| `/auth/web/logout` | POST | W + Origin + 폼 토큰 | form | 303 `/`, 쿠키 삭제, 세션 revoked | 403 |
+| `/auth/web/logout` | POST | W + Origin + 폼 토큰 | form | 303 ~~`/`~~ `/me`(114), 쿠키 삭제, 세션 revoked | 403 |
 
 ### 4.2 앱 세션
 
@@ -189,16 +191,16 @@ worker/
 
 | 경로 | 메서드 | 요청 | 성공 | 오류 |
 |---|---|---|---|---|
-| `/admin` | GET | — | 200 HTML: 관리자 목록(읽기 전용)·허용목록·거부된 시도·활성 세션·감사 50줄 | 403 HTML(관리자 아님), 비로그인은 303 `/` |
+| `/admin` | GET | — | 200 HTML: 관리자 목록(읽기 전용)·허용목록·거부된 시도·활성 세션·감사 50줄 | 403 HTML(관리자 아님), 비로그인은 303 ~~`/`~~ `/me`(114) |
 | `/admin/allow` | POST | `channelId`(`^[0-9a-f]{32}$`), `note`(≤64자) | 303 `/admin`(같은 채널의 거부 기록 삭제) | 400 `bad_channel_id`, 403 |
 | `/admin/disallow` | POST | `channelId` | 303, 그 채널 세션 전부 revoked('disallowed') | 400, 403, 409 `is_admin` |
 | `/admin/auto-allow` | POST | `csrf`, `cap`(0~100 정수, 구현 중 변경 109) | 303 `/admin` + flash `autoAllowSaved` | 400(`cap` 형식·범위, 오류 요약), 403, 415 |
 | `/admin/sessions/:id/revoke` | POST | — | 303 | 404, 403 |
 | `/admin/denied/:channelId/allow` | POST | — | 303(허용목록 추가 + 거부 행 삭제, 한 트랜잭션) | 404, 403 |
 | `/admin/denied/:channelId/dismiss` | POST | — | 303 | 404, 403 |
-| `/me/sessions/:id/revoke` | POST | W + Origin + 폼 토큰 | — | 303 `/`(자기 채널의 세션만, `revoked_why='user'`) | 404, 403 |
+| `/me/sessions/:id/revoke` | POST | W + Origin + 폼 토큰 | — | 303 ~~`/`~~ `/me`(114)(자기 채널의 세션만, `revoked_why='user'`) | 404, 403 |
 
-그 밖 경로는 404 `not_found`, 메서드가 다르면 405. `/auth/cancel`은 두지 않는다(앱이 폴링을 멈추면 10분 뒤 만료. 구현 중 변경 88로 바뀜: 폴링이 없고 앱이 수신기를 닫으면 흐름은 10분 뒤 만료).
+그 밖 경로는 404 `not_found`(→ 114: 표에 없는 GET 중 `/api/`·`/auth/`·`/update/`·`/releases/`·`/assets/`·`/me/`·`/admin/`·`/invite/`로 시작하지 않는 주소는 HTML 404), 메서드가 다르면 405. `/auth/cancel`은 두지 않는다(앱이 폴링을 멈추면 10분 뒤 만료. 구현 중 변경 88로 바뀜: 폴링이 없고 앱이 수신기를 닫으면 흐름은 10분 뒤 만료).
 
 ### 4.5 자격 × 경로 행렬 (테스트로 고정)
 
@@ -210,7 +212,9 @@ worker/
 | `/releases/latest.json` | 401 | 403 | ~~403~~ 401(113) | ~~403~~ 401(113) | 200 |
 | `/releases/:v/:file`(보이는 키) | ~~401~~ 200(113) | 200 | 200 | 200 | 200 |
 | `/api/me`, `/auth/refresh`, `/auth/logout` | 401 | 200 | 401 | 401 | **401** |
-| `/admin*`, `/me/*` | 303 `/` | 303 `/` | 403 | 200/303 | **303 `/`**(Bearer 무시, 쿠키만) |
+| `/admin*`, `/me/*` | 303 `/me`(114) | 303 `/me` | 403 | 200/303 | **303 `/me`**(Bearer 무시, 쿠키만) |
+| 공개 페이지 `/`·`/download`·`/docs*`·`/help`·`/privacy`·`/terms`·`/licenses`(114) | 200 | 200 | 200(같은 본문) | 200(같은 본문) | 200 |
+| `/me`(114) | 200 로그인 화면 | 200 로그인 화면 | 200 기기 | 200 기기 + 관리 링크 | 200 로그인 화면 |
 | `/auth/start`·`poll`·`login/:h`(구현 중 변경 88로 바뀜: `poll`은 비석 404, `/auth/redeem`이 더해진다) | 동작 | 동작 | 동작 | 동작 | 동작(자격과 무관) |
 
 CI 토큰은 `http/release-auth.ts`의 `releaseAuth()` 함수 하나에서만 읽고, 그 함수는 `http/releases.ts`·`http/update.ts`만 부른다. 비교는 제시된 토큰과 `CI_VERIFY_TOKEN` **둘을 SHA-256한 뒤 `timingSafeEqual`**(길이가 늘 같아 throw가 없다). 다른 경로에서 CI 토큰은 쓰레기 Bearer와 같다(별도 분기가 없으니 실수로 넓어지지 않는다). 소스 검사 테스트가 `CI_VERIFY_TOKEN` 문자열이 **`src/config.ts`·`src/http/release-auth.ts`** 두 파일 밖에 없음을 단언한다(§0 3행·§13 모두 이 두 파일이다).
@@ -1205,3 +1209,10 @@ W1 전에 한 묶음으로 물은 열린 질문(Q1~Q9)의 답이다. **확정**�
     - (바) **테스트**: `matrix.test.ts`(없음·W 열), `releases.test.ts`(anonymous 행·쿠키 무시·목록에만 있는 파일 404), `r2-calls.test.ts`(#28·#45·#46·#55~#59 R2 수, anonymous #63~#67), `landing.test.ts`·`landing-view.test.ts`(비로그인 표·테두리 로그인 버튼·순서), `admin.test.ts`(차단된 웹 세션도 설치 파일 200), worker-e2e E04(비로그인 주 표·쿠키 없이 받기·`latest.json` 401).
     - (사) **배포 뒤 검사 `pub-sums-anon`**(§9.4, 구현 중 변경 36 (아), Codex 리뷰): `deploy-contract.mjs`·`release.mjs WORKER_CHECKS`·`worker-stub.mjs`에 `GET /releases/{이번 버전}/SHA256SUMS`를 Authorization 없이 200(본문 있음)으로 더했다. 익명 경로가 401로 되돌아가도 `neg-latest-anon`은 통과하므로 양성 행이 필요했다. 검사가 8개가 되어 `workerWorstCaseMs`가 1438 → 1492초(deploy-worker `timeout-minutes` 35 안).
     - (아) **리뷰에서 받아들인 위험**(Codex 보안 리뷰): ① 검증 실패로 되돌린 버전이나 승격 전 버전의 파일도 `SHA256SUMS`에 있으면 직접 주소로 받아진다. 109 뒤로는 치지직 계정만 있으면 누구나 같은 파일을 받을 수 있었으므로 노출 범위는 거의 같고, 막으려면 익명 요청마다 `latest.json`을 읽어야 해 요청당 R2 2회 상한(구현 중 변경 11 (라))을 넘는다. 랜딩은 `latest.json`의 버전만 링크한다. ② `SUMS_CACHE`는 만료가 없어 prune 중 `SHA256SUMS`만 지워지고 파일 삭제가 실패하면 캐시한 isolate가 그 파일을 계속 준다(앱 자격에서도 같았다). ③ 같은 isolate의 동시 캐시 미스는 읽기를 합치지 않는다(요청당 2회 상한은 지킨다). 셋 다 지금은 고치지 않는다.
+114. **사이트 개편: 공개 페이지는 쿠키를 읽지 않고, 내 기기는 `/me`로 옮긴다(2026-12-16, 디자인 시스템 ADR-0034~0046, 브랜치 `feat/site-overhaul`).**
+    - (가) **경로**: `GET /download`(설치 파일, ADR-0045)·`GET /docs`·`GET /docs/:slug`(사용자 문서, ADR-0039, `/docs/`는 301 `/docs`)·`GET /terms`(이용약관, ADR-0035)·`GET /me`(내 기기, ADR-0043)를 더했다. slug 목록은 생성 모듈 `docs.generated.ts`가 원천이고 모르는 slug는 HTML 404다.
+    - (나) **공개 페이지는 쿠키를 읽지 않는다**: `/`·`/download`·`/docs*`·`/help`·`/privacy`·`/terms`·`/licenses`는 웹 세션·flash 쿠키를 보지 않아 DO 0회이고 누구에게나 같은 본문이다(머리글은 늘 공개 nav: 설치·문서·도움말·내 기기, ADR-0041). 랜딩 `/`의 자격은 W 선택 → 없음이고 R2는 그대로 2회 이하다(113 (라)). 로그인 상태·기기·flash는 `/me`만 읽는다(DO `mySessions` 2회, R2 0회).
+    - (다) **303 대상**: flash를 붙이는 모든 303(웹 로그인 성공, 초대 결과, 기기 끊기, 웹 로그아웃, 세션 만료 `sessionGone`, 관리 화면 비로그인, 초대 취소·그만두기)이 `/` 대신 `/me`로 간다(`seeOther` 타입이 `"/me"`를 받는다). 배포 뒤 검사 `neg-admin`의 기대 Location도 `/me`다(`worker/test/deploy-contract.mjs`).
+    - (라) **HTML 404(ADR-0044)**: Accept가 아니라 경로 접두로 가른다. 표에 없는 GET 중 `JSON_PREFIXES`(`/api/`·`/auth/`·`/update/`·`/releases/`·`/assets/`·`/me/`·`/admin/`·`/invite/`, 끝 `/`를 뗀 주소 자체 포함)로 시작하지 않으면 상태 셸 HTML 404(noindex, 갈 곳: 처음으로·설치 파일·도움말, `/docs` 아래면 문서 첫 화면이 맨 앞)이고 그 밖은 예전 JSON `not_found`다. 요청 주소는 본문에 다시 쓰지 않는다. POST 등 GET이 아닌 메서드는 늘 JSON이다.
+    - (마) **원천과 생성물**: 문서·정책 본문은 마크다운 원천 `site/docs/*.md`(+ 목록 `site/docs/index.json`)·`site/legal/{privacy,terms}.md`이고 도움말 `help/*.md`와 같은 부분집합(`scripts/design/markdown.mjs`)을 `worker-gen`이 `docs·legal·help.generated.ts`로 옮긴다. 렌더러는 `http/markup.ts`이고 모든 글자를 html 태그드 템플릿으로 이스케이프한다(raw 추가 없음). 처리방침의 기간 숫자는 `{{상수}}` 자리표시를 `markup.ts CONSTS`가 코드 상수로 채운다(옛 `COPY.privacy.*` 함수 값을 지웠다). `worker-config.mjs`의 `GENERATED_MODULES`에 두 모듈을 더했고 모양 검사(`checkGeneratedMarkdown`)는 줄마다 JSON을 읽어 블록·인라인 스키마와 링크 주소(사이트 안 경로·앵커·운영자 메일만)를 본다. worker gate의 help-check가 `--check help docs legal`로 넓어졌다.
+    - (바) **테스트**: `routes.test.ts`(전수 목록)·`matrix.test.ts`(공개 페이지·`/me` 행)·`r2-calls.test.ts`(#47·#58~#60 DO 0회, #68~#78 새 경로)·`health.test.ts`(JSON·HTML 404 목록)·`docs.test.ts`(새)·`reading.test.ts`(공개 머리글, 처리방침 숫자 = 상수, 약관)·`landing.test.ts`(공개 랜딩·`/download`·`/me`)·`landing-view.test.ts`·`me-view.test.ts`(새)·`markup.test.ts`(새)·`quiet.test.ts`·`web-hygiene.test.ts`, 스크립트 `markdown.test.mjs`(새)·`worker-gen.test.mjs`·`worker-config.test.mjs`, worker-e2e는 웹 로그인을 `/me`에서 시작하고 303 대상을 `/me`로 본다.

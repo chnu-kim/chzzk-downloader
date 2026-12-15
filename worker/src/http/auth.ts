@@ -242,20 +242,20 @@ async function settle(ctx: Ctx, k: Extract<ConsumeResult, { ok: true }>, code: s
  * 웹 로그인 성공 뒤 목적지. invite가 없으면 지금까지의 동작(알림 loggedIn), 모르는 값(배포 중 Worker·DO 판이 엇갈림)도 같다.
  * accepted는 그 수락이 맺은 위임의 주인을 주소에 싣는다(106 (차) ③). 주인이 없거나 형식 밖이면 모르는 모양으로 본다
  */
-function webDestination(invite: InviteOutcome | undefined, owner: string | undefined): { location: "/" | DoneLocation; flash: FlashKind | null } {
+function webDestination(invite: InviteOutcome | undefined, owner: string | undefined): { location: "/me" | DoneLocation; flash: FlashKind | null } {
   switch (invite) {
     case "accepted":
-      return typeof owner === "string" && CHANNEL_ID.test(owner) ? { location: doneLocation(owner), flash: null } : { location: "/", flash: "loggedIn" };
+      return typeof owner === "string" && CHANNEL_ID.test(owner) ? { location: doneLocation(owner), flash: null } : { location: "/me", flash: "loggedIn" };
     case "own":
-      return { location: "/", flash: "inviteOwn" };
+      return { location: "/me", flash: "inviteOwn" };
     case "full":
-      return { location: "/", flash: "inviteFull" };
+      return { location: "/me", flash: "inviteFull" };
     case "already":
-      return { location: "/", flash: "alreadyEditor" };
+      return { location: "/me", flash: "alreadyEditor" };
     case "gone":
-      return { location: "/", flash: "inviteGone" };
+      return { location: "/me", flash: "inviteGone" };
     default:
-      return { location: "/", flash: "loggedIn" };
+      return { location: "/me", flash: "loggedIn" };
   }
 }
 
@@ -322,7 +322,7 @@ export async function claimCancel(req: Request, ctx: Ctx): Promise<Response> {
   const header = req.headers.get("Cookie");
   const flowCookie = readCookie(header, ctx.cookies.flow);
   const ok = isToken("flow", flowCookie) && (await ctx.store.cancelClaim(await sha256Hex(flowCookie), ctx.now));
-  const headers: [string, string][] = [["Location", "/"]];
+  const headers: [string, string][] = [["Location", "/me"]];
   if (hasCookieName(header, ctx.cookies.flow)) headers.push(["Set-Cookie", clearCookie(ctx.cookies, "flow")]);
   headers.push(["Set-Cookie", flashCookie(ctx.cookies, ok ? "inviteCancelled" : "alreadyDone")]);
   return new Response(null, { status: 303, headers });

@@ -44,7 +44,7 @@ interface Sess {
 async function session(account: "a1" | "b2" | "d4"): Promise<Sess> {
   const { browser: b, callback } = await webLoginHttp(fake, account);
   expect(callback.status).toBe(303);
-  const csrf = csrfIn(await (await b.get("/")).text());
+  const csrf = csrfIn(await (await b.get("/me")).text());
   expect(csrf).not.toBeNull();
   return { b, csrf: csrf ?? "" };
 }
@@ -102,7 +102,7 @@ describe("POST /admin/auto-allow", () => {
 
   it("세션이 없으면 303 /, 부트스트랩이면 403", async () => {
     const none = await new Browser().post("/admin/auto-allow", undefined, formBody({ csrf: "A".repeat(43), cap: "1" }));
-    expect([none.status, none.headers.get("Location")]).toEqual([303, "/"]);
+    expect([none.status, none.headers.get("Location")]).toEqual([303, "/me"]);
   });
 });
 
@@ -113,7 +113,7 @@ describe("관리 화면", () => {
     const admin = await session("a1");
     // d4가 웹으로 로그인하면 자동 허가된다
     const d4 = await webLoginHttp(fake, "d4");
-    expect(d4.callback.headers.get("Location")).toBe("/");
+    expect(d4.callback.headers.get("Location")).toBe("/me");
     let t = await (await admin.b.get("/admin")).text();
     for (const h of ["관리자", "자동 허가", "허가한 채널", "거부된 시도", "차단한 채널", "활성 로그인", "감사 기록"]) expect(t).toContain(`<h2>${h}</h2>`);
     expect(t).toContain(`<p>${COPY.autoToday(1, 20)}</p>`);

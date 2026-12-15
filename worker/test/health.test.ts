@@ -104,11 +104,26 @@ describe("경로 표 뼈대", () => {
     expect(await res.json()).toEqual({ code: "config_error" });
   });
 
-  it("모르는 경로는 404 not_found", async () => {
-    const res = await exports.default.fetch(ORIGIN + "/nope?code=x");
-    expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({ code: "not_found" });
-    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+  it("모르는 API 경로는 404 not_found(JSON), 그 밖의 모르는 GET은 HTML 404(ADR-0044)", async () => {
+    for (const path of ["/api/nope?code=x", "/auth/nope", "/update", "/releases", "/assets/nope", "/me/nope", "/admin/x/y/z", "/invite"]) {
+      const res = await exports.default.fetch(ORIGIN + path);
+      expect([path, res.status]).toEqual([path, 404]);
+      expect([path, await res.json()]).toEqual([path, { code: "not_found" }]);
+      expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    }
+    for (const path of ["/nope?code=x", "/docs/nope/x", "/help/", "/download/x"]) {
+      const res = await exports.default.fetch(ORIGIN + path);
+      expect([path, res.status]).toEqual([path, 404]);
+      expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+      expect(res.headers.get("X-Robots-Tag")).toBe("noindex");
+      const t = await res.text();
+      // 요청 주소(쿼리 포함)는 본문에 다시 쓰지 않는다
+      expect(t).not.toContain("code=x");
+      expect(t).not.toContain("nope");
+    }
+    // POST는 표에 없으면 늘 JSON
+    const post = await exports.default.fetch(ORIGIN + "/nope", { method: "POST" });
+    expect([post.status, await post.json()]).toEqual([404, { code: "not_found" }]);
   });
 
   it("메서드가 다르면 405와 Allow", async () => {

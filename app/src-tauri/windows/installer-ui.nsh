@@ -102,12 +102,11 @@
     ${EndIf}
     System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 35, *i ${CUI_DARK_COLORREF}, i 4)'
 
+    Call ${un}CUI.UpdateScale
     System::Call 'user32::GetDpiForWindow(p $HWNDPARENT)i.r0'
     ${If} $0 < 96
       StrCpy $0 96
     ${EndIf}
-    IntOp $CUI_Scale $0 * 100
-    IntOp $CUI_Scale $CUI_Scale / 96
 
     ; 최대화 단추 없애기
     System::Call 'user32::GetWindowLong(p $HWNDPARENT, i -16)i.r1'
@@ -129,6 +128,18 @@
     System::Call 'user32::SetWindowPos(p r0, p 0, i 0, i 0, i r3, i r4, i 0x14)'
     Call ${un}CUI.HideFrame
     SetCtlColors $HWNDPARENT "" FFFFFF
+  FunctionEnd
+
+  ; 창 DPI로 배율(%)을 구한다. 화면을 만들 때마다 부른다(다른 배율 모니터로 옮겼을 수 있다)
+  Function ${un}CUI.UpdateScale
+    Push $0
+    System::Call 'user32::GetDpiForWindow(p $HWNDPARENT)i.r0'
+    ${If} $0 < 96
+      StrCpy $0 96
+    ${EndIf}
+    IntOp $CUI_Scale $0 * 100
+    IntOp $CUI_Scale $CUI_Scale / 96
+    Pop $0
   FunctionEnd
 
   ; MUI 머리·구분선·브랜딩·표준 단추를 숨긴다(페이지가 바뀔 때 MUI가 다시 보이게 하므로 페이지마다 부른다).
@@ -192,6 +203,7 @@
     ${OrIf} ${Silent}
       Return
     ${EndIf}
+    Call ${un}CUI.UpdateScale
     Call ${un}CUI.HideFrame
     FindWindow $0 "#32770" "" $HWNDPARENT
     !insertmacro CUI_PX $1 ${CUI_W}
@@ -255,7 +267,7 @@
     ; 이유 한 줄(기본 템플릿·NSIS 문구). 길면 줄바꿈된다
     GetDlgItem $1 $0 1006
     !insertmacro CUI_PX $2 40
-    !insertmacro CUI_PX $3 262
+    !insertmacro CUI_PX $3 258
     !insertmacro CUI_PX $4 420
     !insertmacro CUI_PX $5 34
     System::Call 'user32::SetWindowPos(p r1, p 0, i r2, i r3, i r4, i r5, i 0x54)'
@@ -266,10 +278,10 @@
     ; - 안쪽 대화상자가 창 전체를 덮고 위에 그리므로 아래 띠만큼 줄인다
     ; - z 순서 맨 아래에 두어 NSIS의 GetDlgItem(2)가 진짜 [취소]를 먼저 찾게 한다(아니면 글자를 "취소"로 덮는다)
     !insertmacro CUI_PX $2 ${CUI_W}
-    !insertmacro CUI_PX $3 284
+    !insertmacro CUI_PX $3 294
     System::Call 'user32::SetWindowPos(p r0, p 0, i 0, i 0, i r2, i r3, i 0x16)'
     !insertmacro CUI_PX $R1 356
-    !insertmacro CUI_PX $R2 296
+    !insertmacro CUI_PX $R2 300
     !insertmacro CUI_PX $R3 104
     !insertmacro CUI_PX $R4 36
     System::Call 'user32::CreateWindowEx(i 0, w "STATIC", w "$(cuiClose)", i ${CUI_SS_BUTTON}, i R1, i R2, i R3, i R4, p $HWNDPARENT, p 2, p 0, p 0)p.R5'
@@ -301,6 +313,7 @@
     ${OrIf} ${Silent}
       Abort
     ${EndIf}
+    Call CUI.UpdateScale
     nsDialogs::Create 1018
     Pop $0
     SetCtlColors $0 "" FFFFFF
@@ -425,7 +438,8 @@
       ${If} $2 = 0
         System::Call "$1->5(i 0x80058000, *p .r2)i.r3"
         ${If} $3 = 0
-          System::Call "*$2(&w${NSIS_MAX_STRLEN} .r3)"
+          ; &wN은 NUL에서 멈추지 않고 N글자를 읽어 할당 너머에 닿을 수 있다. lstrcpynW는 NUL에서 멈춘다
+          System::Call "kernel32::lstrcpynW(w .r3, p r2, i ${NSIS_MAX_STRLEN})"
           System::Call "ole32::CoTaskMemFree(p r2)"
         ${Else}
           StrCpy $3 "error"
@@ -453,6 +467,7 @@
     ${OrIf} ${Silent}
       Abort
     ${EndIf}
+    Call un.CUI.UpdateScale
     nsDialogs::Create 1018
     Pop $0
     SetCtlColors $0 "" FFFFFF

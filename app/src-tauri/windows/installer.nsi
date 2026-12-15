@@ -291,7 +291,10 @@ Function PageReinstall
   ; of this function because we need to populate some variables
   ; related to current installed version if detected and whether
   ; we are downgrading or not.
+  ; (installer-ui.nsh) 옛 MSI 설치본이 있으면(WixMode) 화면 설치도 묻지 않고 PageLeaveReinstall로 간다.
+  ; 그 경로는 고른 값과 상관없이 MSI를 먼저 제거하고, 이 라디오 화면은 표준 단추를 숨긴 새 화면에서 넘길 수 없다
   ${If} $PassiveMode = 1
+  ${OrIf} $WixMode = 1
     Call PageLeaveReinstall
   ${Else}
     nsDialogs::Create 1018

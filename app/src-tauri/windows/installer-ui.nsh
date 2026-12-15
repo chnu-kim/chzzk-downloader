@@ -424,7 +424,7 @@
     ShowWindow $1 ${SW_SHOW}
   FunctionEnd
 
-  ; $INSTDIR 드라이브에 고른 섹션 크기만큼 남았는지(MB). 남았거나 알 수 없으면(네트워크 경로 등) 1, 모자라면 0.
+  ; $INSTDIR 볼륨에 고른 섹션 크기만큼 남았는지. 남았거나 알 수 없으면(네트워크 경로 등) 1, 모자라면 0.
   ; 기본 템플릿의 폴더 페이지가 하던 검사를 대신한다(그 페이지는 건너뛴다, 이슈 #279)
   Function CUI.HasSpace
     Push $0
@@ -447,16 +447,34 @@
       ${EndIf}
       IntOp $0 $0 + 1
     ${Loop}
-    ; KB → MB(올림). KB 그대로면 2TB 넘는 드라이브에서 32비트 정수가 넘친다
-    IntOp $1 $1 + 1023
-    IntOp $1 $1 / 1024
     StrCpy $4 1
-    ${GetRoot} "$INSTDIR" $3
-    ClearErrors
-    ${DriveSpace} "$3\" "/D=F /S=M" $2
-    ${IfNot} ${Errors}
-    ${AndIf} $2 < $1
-      StrCpy $4 0
+    ; 드라이브 루트가 아니라 $INSTDIR에서 가장 가까운 이미 있는 폴더를 본다(폴더에 마운트한 볼륨, 기본 폴더 페이지와 같다)
+    StrCpy $3 "$INSTDIR"
+    ${Do}
+      ${If} ${FileExists} "$3\*.*"
+        ${Break}
+      ${EndIf}
+      ${GetParent} "$3" $2
+      ${If} $2 == ""
+      ${OrIf} $2 == $3
+        StrCpy $3 ""
+        ${Break}
+      ${EndIf}
+      StrCpy $3 $2
+    ${Loop}
+    ; 바이트 단위 64비트로 비교한다(MB 반올림·32비트 넘침 없음). 끝의 \는 UNC 경로에 필요하다.
+    ; 조회에 실패하면(값을 모름) 막지 않는다
+    ${If} $3 != ""
+      System::Call 'kernel32::GetDiskFreeSpaceExW(w "$3\", *l .r2, p 0, p 0)i.r0'
+      ${If} $0 <> 0
+        System::Int64Op $1 * 1024
+        Pop $1
+        System::Int64Op $2 < $1
+        Pop $0
+        ${If} $0 = 1
+          StrCpy $4 0
+        ${EndIf}
+      ${EndIf}
     ${EndIf}
     StrCpy $0 $4
     Pop $4
@@ -595,7 +613,17 @@
 
   Function un.CUI.FocusCancel
     ${NSD_KillTimer} un.CUI.FocusCancel
-    ${NSD_SetFocus} $CUI_CancelBtn
+    ; 타이머보다 먼저 키를 눌러 페이지 안 컨트롤로 옮겼으면 그 포커스를 빼앗지 않는다
+    Push $0
+    Push $1
+    System::Call 'user32::GetFocus()p.r0'
+    FindWindow $1 "#32770" "" $HWNDPARENT
+    System::Call 'user32::IsChild(p r1, p r0)i.r0'
+    ${If} $0 = 0
+      ${NSD_SetFocus} $CUI_CancelBtn
+    ${EndIf}
+    Pop $1
+    Pop $0
   FunctionEnd
 
   Function un.CUI.ConfirmLeave

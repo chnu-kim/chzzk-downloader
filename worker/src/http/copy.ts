@@ -144,6 +144,12 @@ export const COPY = {
   helpTitle: "도움말",
   privacyTitle: "개인정보 처리방침",
   licensesTitle: "오픈소스 라이선스",
+  // /licenses(spec-ia S10): 첫 문단, 항목마다 한 줄 요약의 이름 셋, 쓰는 곳(원천 licenses/의 절 이름 → 설명)
+  licensesIntro: "앱과 이 웹사이트에 포함된 오픈소스 구성 요소의 고지입니다. 라이선스 원문은 영어 그대로 싣습니다.",
+  licenseLabel: "라이선스",
+  versionLabel: "버전",
+  usedInLabel: "쓰는 곳",
+  licenseUse: { lucide: "앱과 웹사이트의 아이콘", hlsjs: "앱의 받기 전 미리보기" },
   // 도움말 첫 문단(웹이 앱보다 새로울 수 있다, web.md §10)과 절 차례의 이름
   helpIntro: "화면이 앱과 다르면 앱을 업데이트하세요.",
   helpToc: "차례",

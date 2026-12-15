@@ -18,10 +18,26 @@ export function renderHelp(config: Config): Response {
   return htmlPage(config, 200, COPY.helpTitle, body, { shell: "doc", nav: { kind: "anon" }, path: "/help", index: true, og: COPY.helpIntro });
 }
 
-/** GET /licenses: 고지 문서마다 h2 + 원문(앱 정보 화면과 같은 원천 licenses/) */
+/**
+ * /licenses 항목마다 한 줄 요약(spec-ia S10). 키는 원천 licenses/의 절 이름(worker-gen PATHS.licenses)이다.
+ * 라이선스 이름과 버전은 원문 머리에 있는 글자 그대로다: reading.test가 원문에 그 글자가 있는지 본다(원천을 올리면 여기도 고친다)
+ */
+export const LICENSE_FACTS: Readonly<Record<(typeof LICENSES)[number]["name"], { readonly id: string; readonly license: string; readonly version: string; readonly use: keyof typeof COPY.licenseUse }>> = {
+  Lucide: { id: "lucide", license: "ISC License", version: "1.48.0", use: "lucide" },
+  "hls.js": { id: "hlsjs", license: "Apache License, Version 2.0", version: "1.7.3", use: "hlsjs" },
+};
+
+/**
+ * GET /licenses: 첫 문단 → 목차(이름) → 항목마다 section(h2 이름 + 한 줄 요약 dl + 원문 pre lang=en).
+ * 원문은 고지 그대로다(원문 속 외부 주소도 글자 그대로 두고 링크로 만들지 않는다). pre는 줄을 접어 가로 스크롤이 없다
+ */
 export function renderLicenses(config: Config): Response {
-  const sections = LICENSES.map((l) => html`<h2>${l.name}</h2><pre class="license">${l.text}</pre>`);
-  const body = html`<h1>${COPY.licensesTitle}</h1>${sections}`;
-  // 요지 문장이 따로 없어 사이트 요지(ogDescription)를 쓴다
-  return htmlPage(config, 200, COPY.licensesTitle, body, { shell: "doc", nav: { kind: "anon" }, path: "/licenses", index: true, og: COPY.ogDescription });
+  const items = LICENSES.map((l) => ({ l, f: LICENSE_FACTS[l.name] }));
+  const toc = html`<nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p><ul>${items.map(({ l, f }) => html`<li><a href="#${f.id}">${l.name}</a></li>`)}</ul></nav>`;
+  const sections = items.map(
+    ({ l, f }) =>
+      html`<section aria-labelledby="${f.id}"><h2 id="${f.id}">${l.name}</h2><dl class="summary"><dt>${COPY.licenseLabel}</dt><dd lang="en">${f.license}</dd><dt>${COPY.versionLabel}</dt><dd><span class="num">${f.version}</span></dd><dt>${COPY.usedInLabel}</dt><dd>${COPY.licenseUse[f.use]}</dd></dl><pre class="license" lang="en">${l.text}</pre></section>`,
+  );
+  const body = html`<h1>${COPY.licensesTitle}</h1><p>${COPY.licensesIntro}</p>${toc}${sections}`;
+  return htmlPage(config, 200, COPY.licensesTitle, body, { shell: "doc", nav: { kind: "anon" }, path: "/licenses", index: true, og: COPY.licensesIntro });
 }

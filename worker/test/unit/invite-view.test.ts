@@ -29,8 +29,8 @@ const noActive = (t: string) => {
 };
 
 describe("renderInvite(비로그인)", () => {
-  it("제목·고지 네 줄·처리방침 링크·[치지직으로 로그인] 하나", async () => {
-    const res = renderInvite(CONFIG, { ownerName: "합성주인", token: TOKEN });
+  it("제목 → 본문 → 편집자가 되면(셋) → 유효 기간 → 고지 네 줄·처리방침 → [치지직으로 로그인](채움 lg) 하나 → 다른 계정 길 → 편집자 문서", async () => {
+    const res = renderInvite(CONFIG, { ownerName: "합성주인", token: TOKEN, entry: MAC });
     expect(res.status).toBe(200);
     expect(res.headers.get("X-Robots-Tag")).toBe("noindex");
     const t = await res.text();
@@ -38,7 +38,23 @@ describe("renderInvite(비로그인)", () => {
     expect(h1Of(t)).toBe(COPY.invite.title("합성주인"));
     expect(titleOf(t)).toBe(`${COPY.invite.title("합성주인")} · ${COPY.siteName}`);
     const m = mainOf(t);
-    const order = [COPY.invite.body, COPY.landing.consent.collect, COPY.invite.consent.use("합성주인"), COPY.landing.consent.exclude, COPY.invite.consent.revoke];
+    const sc = COPY.invite.scope;
+    const order = [
+      COPY.invite.body,
+      `<h2>${COPY.invite.scopeTitle}</h2>`,
+      sc.can,
+      sc.live,
+      sc.revoke,
+      COPY.invite.validity(7),
+      COPY.landing.consent.collect,
+      COPY.invite.consent.use("합성주인"),
+      COPY.landing.consent.exclude,
+      COPY.landing.consent.revoke,
+      'href="/privacy"',
+      `>${COPY.loginWithChzzk}</button>`,
+      COPY.invite.otherAccount,
+      'href="/docs/editors"',
+    ];
     let at = -1;
     for (const line of order) {
       const i = m.indexOf(line);
@@ -47,16 +63,26 @@ describe("renderInvite(비로그인)", () => {
     }
     expect(m).toContain(`href="/privacy"`);
     expect(count(m, /<form /g)).toBe(1);
-    expect(m).toContain(`<form method="post" action="/invite/${TOKEN}/start">`);
+    expect(m).toContain(`<form method="post" action="/invite/${TOKEN}/start"><button type="submit" class="btn btn-primary btn-lg">`);
     expect(primary(t)).toBe(1);
+    // 카카오톡 안이 아니면 기본 브라우저 안내가 없다
+    expect(m).not.toContain(COPY.inAppHint);
     expect(m).toContain(COPY.loginWithChzzk);
     // 헤더에 [로그인] 링크가 없다(이 버튼이 로그인이다)
     expect(t).not.toContain("/#start");
     expect(m).not.toContain('name="csrf"');
   });
 
+  it("카카오톡 안이면 로그인 전에 기본 브라우저 안내(정적 알림, 막지 않음)가 버튼 뒤에 있다", async () => {
+    const t = mainOf(await renderInvite(CONFIG, { ownerName: "합성주인", token: TOKEN, entry: KAKAO }).text());
+    expect(t).toContain(COPY.inAppHint);
+    expect(t.indexOf(COPY.inAppHint)).toBeGreaterThan(t.indexOf(`>${COPY.loginWithChzzk}</button>`));
+    expect(t).not.toContain('role="status"');
+    expect(count(t, /<form /g)).toBe(1);
+  });
+
   it("주인 이름은 이스케이프된다", async () => {
-    const t = await renderInvite(CONFIG, { ownerName: EVIL, token: TOKEN }).text();
+    const t = await renderInvite(CONFIG, { ownerName: EVIL, token: TOKEN, entry: MAC }).text();
     expect(t).not.toContain("<script>alert");
     expect(t).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
   });
@@ -65,14 +91,16 @@ describe("renderInvite(비로그인)", () => {
 describe("renderInviteConfirm(로그인한 확인)", () => {
   const render = (o: Partial<Parameters<typeof renderInviteConfirm>[1]> = {}) => renderInviteConfirm(CONFIG, { ownerName: "합성주인", me: "합성 편집자", csrf: CSRF, token: TOKEN, nav: NAV, ...o });
 
-  it("제목·요약·본문 둘·[편집자 되기] 하나·csrf·처음으로 링크", async () => {
+  it("제목·초대 내용 표(행 머리)·본문 둘·[편집자 되기](채움 lg) 하나 + [취소](처음으로, 테두리 lg)·csrf·편집자 문서", async () => {
     const res = render();
     expect(res.status).toBe(200);
     const t = await res.text();
     noActive(t);
     expect(h1Of(t)).toBe(COPY.invite.confirm.title("합성주인"));
     const m = mainOf(t);
-    expect(m).toContain(`<dt>${COPY.invite.confirm.owner}</dt><dd>합성주인</dd><dt>${COPY.myChannel}</dt><dd>합성 편집자</dd>`);
+    expect(m).toContain(
+      `<table><caption>${COPY.invite.confirm.caption}</caption><tbody><tr><th scope="row">${COPY.invite.confirm.owner}</th><td>합성주인</td></tr><tr><th scope="row">${COPY.myChannel}</th><td>합성 편집자</td></tr></tbody></table>`,
+    );
     expect(m).toContain(COPY.invite.confirm.body("합성주인"));
     expect(m).toContain(COPY.invite.confirm.body2("합성주인"));
     expect(count(m, /<form /g)).toBe(1);
@@ -80,7 +108,10 @@ describe("renderInviteConfirm(로그인한 확인)", () => {
     expect(m).toContain(`name="csrf" value="${CSRF}"`);
     expect(primary(t)).toBe(1);
     expect(m).toContain(COPY.invite.accept);
-    expect(m).toContain(`<a href="/">${COPY.home}</a>`);
+    expect(m).toContain(`<a class="btn btn-lg" href="/">${COPY.cancel}</a>`);
+    expect(m).toContain(`<a href="/docs/editors">${COPY.editorsDoc}</a>`);
+    // [취소]가 처음으로 가므로 링크 묶음에 [처음으로]를 겹치지 않는다
+    expect(m).not.toContain(`>${COPY.home}</a>`);
     expect(m).not.toContain('href="/privacy"');
     // 확인 제목은 ?로 끝난다(terms.json allow)
     expect(h1Of(t).endsWith("?")).toBe(true);
@@ -94,7 +125,7 @@ describe("renderInviteConfirm(로그인한 확인)", () => {
 });
 
 describe("renderInviteOwn", () => {
-  it("info 제목 + 한 줄 + 처음으로, 폼과 채움 버튼 없음", async () => {
+  it("info 제목 + 한 줄 + 편집자 문서·처음으로, 폼과 채움 버튼 없음", async () => {
     const t = await renderInviteOwn(CONFIG, NAV).text();
     noActive(t);
     expect(h1Of(t)).toBe(COPY.invite.own.title);
@@ -103,6 +134,7 @@ describe("renderInviteOwn", () => {
     expect(primary(t)).toBe(0);
     expect(t).toContain("status-muted");
     expect(titleOf(t)).not.toContain(COPY.errorTitlePrefix);
+    expect(mainOf(t)).toContain(`<li><a href="/docs/editors">${COPY.editorsDoc}</a></li><li><a href="/">${COPY.home}</a></li>`);
   });
 });
 
@@ -110,19 +142,19 @@ describe("renderDelegationDone", () => {
   const render = (entry: EntryContext, o: Partial<Parameters<typeof renderDelegationDone>[1]> = {}) =>
     renderDelegationDone(CONFIG, { ownerName: "합성주인", ownerChannelId: B2, me: "합성 편집자", csrf: CSRF, entry, nav: NAV, ...o });
 
-  it("제목·요약·안내 셋·[편집자 그만두기] 테두리 버튼 하나, 채움 버튼 없음", async () => {
+  it("제목·요약·본문·다음 할 일 ol 둘·다른 계정 길·[편집자 그만두기] 테두리 lg 하나·내 기기·편집자 문서, 채움 버튼 없음", async () => {
     const t = await render(MAC).text();
     noActive(t);
     expect(h1Of(t)).toBe(COPY.inviteDone.title("합성주인"));
     const m = mainOf(t);
     expect(m).toContain(`<dt>${COPY.myChannel}</dt><dd>합성 편집자</dd>`);
     expect(m).toContain(COPY.inviteDone.body("합성주인"));
-    expect(m).toContain(COPY.inviteDone.refresh);
+    expect(m).toContain(`<ol class="steps"><li>${COPY.inviteDone.open("합성주인")}</li><li>${COPY.inviteDone.refresh}</li></ol>`);
     expect(m).toContain(COPY.inviteDone.otherAccount);
     // 다른 계정 안내는 실제로 되는 절차여야 한다: 수락한 초대는 소비되므로 같은 주소를 다시 열라고 하지 않고,
     // 이 사이트의 웹 세션과 네이버 로그인을 둘 다 끝낸 뒤 새 초대 주소를 받으라고 한다
     expect(COPY.inviteDone.otherAccount).not.toContain("주소를 다시 열어");
-    expect(COPY.inviteDone.otherAccount).toContain("처음 화면과 네이버에서 로그아웃");
+    expect(COPY.inviteDone.otherAccount).toContain("‘내 기기’와 네이버에서 로그아웃");
     expect(COPY.inviteDone.otherAccount).toContain("새 초대 주소");
     expect(primary(t)).toBe(0);
     expect(count(m, /<form /g)).toBe(1);
@@ -130,7 +162,8 @@ describe("renderDelegationDone", () => {
     expect(m).toContain(`name="owner" value="${B2}"`);
     expect(m).toContain(`name="csrf" value="${CSRF}"`);
     expect(m).not.toContain("tone-danger");
-    expect(m).toContain(`<button type="submit" class="btn">${COPY.leaveDelegation}</button>`);
+    expect(m).toContain(`<button type="submit" class="btn btn-lg">${COPY.leaveDelegation}</button>`);
+    expect(m).toContain(`<li><a href="/me">${COPY.devicesTitle}</a></li><li><a href="/docs/editors">${COPY.editorsDoc}</a></li>`);
   });
 
   it("휴대폰·카카오톡 진입에서만 컴퓨터 설치 안내가 있다", async () => {

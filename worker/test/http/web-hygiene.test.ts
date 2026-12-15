@@ -273,9 +273,10 @@ describe("골격: 색인·OG·/auth/*의 헤더", () => {
 });
 
 describe("웹 POST 거절 페이지(web.md §6.2)", () => {
-  const mainLinks = (t: string) => (/<main [^>]*>([\s\S]*)<\/main>/.exec(t)?.[1] ?? "").match(/<a /g)?.length ?? 0;
+  // 상태 판의 다음 할 일 링크(ul.status-links) 주소들. 문의 메일 줄은 따로다
+  const nextLinks = (t: string) => [...(/<ul class="status-links">([\s\S]*?)<\/ul>/.exec(t)?.[1] ?? "").matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
 
-  it("관리 POST의 Origin 불일치: 오류 접두 제목, 원래 화면(/admin) 새로 열기 링크 하나, noindex", async () => {
+  it("관리 POST의 Origin 불일치: 오류 접두 제목, 다음 할 일은 원래 화면(/admin) 새로 열기 + 처음으로, noindex", async () => {
     const admin = (await webLoginHttp(fake, "a1")).browser;
     const csrf = csrfIn(await (await admin.get("/admin")).text()) ?? "";
     const res = await admin.post("/admin/allow", { Origin: "http://evil.example.test" }, formBody({ csrf, channelId: E5 }));
@@ -284,16 +285,16 @@ describe("웹 POST 거절 페이지(web.md §6.2)", () => {
     const t = await res.text();
     expect(t).toContain(`<title>${COPY.errorTitlePrefix}${COPY.badRequest.title} · ${COPY.siteName}</title>`);
     expect(t).toContain(`<a href="/admin">${COPY.reloadAdmin}</a>`);
-    expect(mainLinks(t)).toBe(1);
+    expect(nextLinks(t)).toEqual(["/admin", "/"]);
   });
 
-  it("세션이 있는 사람의 csrf 거절: 헤더에 채널 이름, 로그인 링크 없음", async () => {
+  it("세션이 있는 사람의 csrf 거절: 헤더에 채널 이름, 로그인 링크 없음, 다음 할 일은 내 기기 + 처음으로", async () => {
     const member = (await webLoginHttp(fake, "b2")).browser;
     const res = await member.post("/auth/web/logout", undefined, formBody({ csrf: "X".repeat(43) }));
     expect(res.status).toBe(403);
     const t = await res.text();
     expect(t).toContain(`<span class="site-user">${FAKE_ACCOUNTS.b2.channelName}</span>`);
     expect(t).not.toContain("/#start");
-    expect(mainLinks(t)).toBe(1);
+    expect(nextLinks(t)).toEqual(["/me", "/"]);
   });
 });

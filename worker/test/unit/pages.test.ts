@@ -8,7 +8,7 @@ import { assetPath } from "../../src/http/assets";
 import { COPY } from "../../src/http/copy";
 import type { FlashKind } from "../../src/http/flash";
 import { FOOTER, htmlPage, type Shell, THEME_COLOR } from "../../src/http/layout";
-import { donePage, loginConfirmPage, noticePage } from "../../src/http/pages";
+import { busyPage, consentBlock, donePage, loginConfirmPage, NEXT, noticePage, outdatedPage, rateLimitedPage, retryWait, serverErrorPage } from "../../src/http/pages";
 import { SITE_CSS } from "../../src/http/site-css.generated";
 import { csrfInput, dataTable, disclosure, errorSummary, field, linkButton, notice, postButton, rowHead } from "../../src/http/ui";
 import type { DoneView } from "../../src/store/types";
@@ -57,8 +57,8 @@ function expectSkeleton(t: string): void {
   expect(countOf(t, /<main id="main"/g)).toBe(1);
   // h1 정확히 하나
   expect(countOf(t, /<h1[ >]/g)).toBe(1);
-  // main의 첫 자식은 알림 배너(section)·오류 요약·위치 줄 nav 0개 이상 → h1(ADR-0037). 띠 셸의 띠·틀 div는 걷어 내고 본다
-  const inner = mainOf(t).replace(/^(?:<div class="(?:band[^"]*|frame[^"]*)">)+/, "");
+  // main의 첫 자식은 알림 배너(section)·오류 요약·위치 줄 nav 0개 이상 → h1(ADR-0037). 띠 셸의 띠·틀 div와 상태 판 div는 걷어 내고 본다
+  const inner = mainOf(t).replace(/^(?:<div class="(?:band[^"]*|frame[^"]*|status-card)">)+/, "");
   expect(/^<(section aria-labelledby|nav aria-label="현재 위치"|h1)/.test(inner)).toBe(true);
   // 헤더: 이름 링크 + 배지(마크 없음, ADR-0041)
   expect(t).toContain(`<a class="site-name" href="/">${COPY.siteName}</a><span class="badge">${COPY.pill}</span>`);
@@ -238,22 +238,29 @@ describe("htmlPage 골격", () => {
   });
 });
 
+/** 상태 판 안 다음 할 일 링크 목록(ul.status-links)의 [이름, 주소] */
+const statusLinks = (t: string): [string, string][] =>
+  [...(/<ul class="status-links">([\s\S]*?)<\/ul>/.exec(t)?.[1] ?? "").matchAll(/<a href="([^"]*)">([^<]*)<\/a>/g)].map((m) => [m[2] ?? "", m[1] ?? ""]);
+const MAIL = `<p class="status-contact">${COPY.contactMail} <a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a></p>`;
+const HOME_LINK: [string, string] = [COPY.home, "/"];
+
 describe("noticePage", () => {
-  it("h1은 상태별 제목, 본문은 다음에 할 일, main의 링크는 처음으로 하나, 4xx 제목에는 오류 접두", async () => {
-    const res = noticePage(CONFIG, 404, COPY.linkGone.title, COPY.linkGone.body);
+  it("상태 판: h1은 상태별 제목, 본문은 왜 → 다음 할 일, 링크는 상황별 + [처음으로], 끝은 문의 메일, 4xx 제목에는 오류 접두", async () => {
+    const res = noticePage(CONFIG, 404, COPY.linkGone.title, COPY.linkGone.body, { next: COPY.appRetry.body, links: [NEXT.appLogin] });
     expect(res.status).toBe(404);
     expect(res.headers.get("X-Robots-Tag")).toBe("noindex");
     const t = await res.text();
     expectSkeleton(t);
     expect(h1Text(t)).toBe("로그인 주소 만료");
-    expect(t).toContain("<p>앱으로 돌아가 다시 로그인하세요.</p>");
+    expect(t).toContain(`<p>${COPY.linkGone.body}</p><p>${COPY.appRetry.body}</p>`);
     expect(t).toContain("<title>오류: 로그인 주소 만료 · VOD 클립 다운로더</title>");
-    expect(countOf(mainOf(t), /<a /g)).toBe(1);
-    expect(mainOf(t)).toContain(`<a href="/">${COPY.home}</a>`);
-    expect(h1Text(t)).not.toBe("안내");
+    expect(statusLinks(t)).toEqual([[COPY.loginGuide, "/docs/start#login"], HOME_LINK]);
+    // 문의 메일 줄이 판의 마지막이다(WCAG 3.2.6)
+    expect(mainOf(t)).toContain(`${MAIL}</div>`);
+    expect(t.indexOf('<ul class="status-links">')).toBeLessThan(t.indexOf(MAIL));
   });
 
-  it("아이콘: 4xx는 triangle-alert(warning), 5xx는 circle-x(danger), 200인 옛 앱 안내도 triangle-alert", async () => {
+  it("아이콘: 4xx는 triangle-alert(warning), 5xx는 circle-x(danger), 200인 옛 앱 안내도 triangle-alert, icon info는 정보 표시", async () => {
     const TRIANGLE = "m21.73 18-8-14";
     const CIRCLE_X = "m15 9-6 6";
     const w = await noticePage(CONFIG, 403, "t", null).text();
@@ -263,53 +270,130 @@ describe("noticePage", () => {
     const d = await noticePage(CONFIG, 503, "t", null).text();
     expect(d).toContain('class="status status-danger"');
     expect(d).toContain(CIRCLE_X);
-    const old = await noticePage(CONFIG, 200, COPY.outdatedApp.title, COPY.outdatedApp.body).text();
+    const old = await outdatedPage(CONFIG).text();
     expect(old).toContain('class="status status-warning"');
     expect(old).toContain(TRIANGLE);
+    const info = await noticePage(CONFIG, 200, "t", null, { icon: "info" }).text();
+    expect(info).toContain('class="status status-muted"');
+    expect(info).not.toContain(TRIANGLE);
   });
 
-  it("본문이 없으면 문단을 만들지 않고, 200이면 오류 접두를 붙이지 않는다", async () => {
-    const adminOnly = await noticePage(CONFIG, 403, COPY.adminOnly.title, null).text();
-    expect(h1Text(adminOnly)).toBe("관리자 전용 페이지");
-    expect(mainOf(adminOnly).match(/<p>/g)).toHaveLength(1); // 링크 문단뿐
-    const outdated = await noticePage(CONFIG, 200, COPY.outdatedApp.title, COPY.outdatedApp.body).text();
-    expect(outdated).toContain("<title>앱 업데이트 필요 · VOD 클립 다운로더</title>");
+  it("본문이 없으면 문단을 만들지 않고(문의 줄뿐), 200이면 오류 접두를 붙이지 않는다", async () => {
+    const bare = await noticePage(CONFIG, 403, COPY.adminOnly.title, null).text();
+    expect(h1Text(bare)).toBe("관리자 전용 페이지");
+    expect(mainOf(bare).match(/<p[ >]/g)).toHaveLength(1);
+    const ok = await noticePage(CONFIG, 200, "안내", "본문.").text();
+    expect(ok).toContain("<title>안내 · VOD 클립 다운로더</title>");
   });
 
-  it("nav 기본은 auth(로그인 링크 없음), 링크 대상과 nav·headers 옵션을 바꿀 수 있다", async () => {
+  it("nav 기본은 auth(로그인 링크 없음), back은 링크 맨 앞, nav·headers 옵션을 바꿀 수 있다", async () => {
     const def = await noticePage(CONFIG, 403, "t", null).text();
     expect(def).not.toContain("/#start");
     expect(def).not.toContain('href="/admin"');
-    const back = await noticePage(CONFIG, 403, COPY.badRequest.title, COPY.badRequest.body, { back: { href: "/admin", label: COPY.reloadAdmin } }).text();
-    expect(mainOf(back)).toContain(`<a href="/admin">${COPY.reloadAdmin}</a>`);
-    expect(countOf(mainOf(back), /<a /g)).toBe(1);
+    expect(statusLinks(def)).toEqual([HOME_LINK]);
+    const back = await noticePage(CONFIG, 403, COPY.badRequest.title, COPY.badRequest.body, { back: NEXT.admin, links: [NEXT.help] }).text();
+    expect(statusLinks(back)).toEqual([[COPY.reloadAdmin, "/admin"], [COPY.helpTitle, "/help"], HOME_LINK]);
     const member = await noticePage(CONFIG, 403, "t", null, { nav: { kind: "member", channelName: "이름", isAdmin: true } }).text();
     // member nav는 공개 넷 + 채널 이름이다(관리 링크는 /me 본문이 맡는다, ADR-0041·0043)
     expect(member).toContain('<span class="site-user">이름</span>');
     expect(member).toContain('href="/me"');
-    const rl = noticePage(CONFIG, 429, "t", null, { headers: { "Retry-After": "30" } });
-    expect(rl.headers.get("Retry-After")).toBe("30");
+    const h = noticePage(CONFIG, 429, "t", null, { headers: { "Retry-After": "30" } });
+    expect(h.headers.get("Retry-After")).toBe("30");
+  });
+
+  it("NEXT 표: 앵커는 문서·도움말의 영구 id(spec-ia §4.2), 도움말 링크 이름은 생성 모듈의 절 제목이다", () => {
+    expect(NEXT.appLogin.href).toBe("/docs/start#login");
+    expect(NEXT.update.href).toBe("/docs/install#update");
+    expect(NEXT.editors.href).toBe("/docs/editors");
+    expect(NEXT.loginDenied.href).toBe("/help#login-denied");
+    expect(NEXT.loginBrowser.href).toBe("/help#login-browser");
+    for (const l of [NEXT.loginDenied, NEXT.loginBrowser]) expect(l.label.startsWith(`${COPY.helpTitle}: `)).toBe(true);
+    // 링크 이름은 서로 겹치지 않는다(같은 이름이 다른 곳으로 가지 않게, WCAG 2.4.4)
+    const labels = Object.values(NEXT).map((l) => l.label);
+    expect(new Set(labels).size).toBe(labels.length);
+  });
+});
+
+describe("오류·대기 페이지", () => {
+  it("retryWait: 1분 미만은 초(올림, 최소 1), 그 위는 분(올림)", () => {
+    expect(retryWait(0)).toBe("1초");
+    expect(retryWait(30)).toBe("30초");
+    expect(retryWait(59.2)).toBe("60초");
+    expect(retryWait(60)).toBe("1분");
+    expect(retryWait(61)).toBe("2분");
+    expect(retryWait(600)).toBe("10분");
+  });
+
+  it("rateLimitedPage: 429, 기다릴 시간을 숫자로, Retry-After 헤더, nav 옵션", async () => {
+    const res = rateLimitedPage(CONFIG, 90);
+    expect(res.status).toBe(429);
+    expect(res.headers.get("Retry-After")).toBe("90");
+    const t = await res.text();
+    expectSkeleton(t);
+    expect(h1Text(t)).toBe(COPY.rateLimited.title);
+    expect(t).toContain(`<p>${COPY.retryIn("2분")}</p>`);
+    const member = await rateLimitedPage(CONFIG, 5, { nav: { kind: "member", channelName: "이름", isAdmin: false } }).text();
+    expect(member).toContain('<span class="site-user">이름</span>');
+  });
+
+  it("busyPage: 503, 기다릴 시간을 모른다", async () => {
+    const res = busyPage(CONFIG);
+    expect(res.status).toBe(503);
+    expect(res.headers.get("Retry-After")).toBeNull();
+    expect(await res.text()).toContain(`<p>${COPY.retryLater.body}</p>`);
+  });
+
+  it("serverErrorPage: 500, 상태 코드 숫자 없음, [도움말] + [처음으로] + 문의 메일", async () => {
+    const res = serverErrorPage(CONFIG);
+    expect(res.status).toBe(500);
+    const t = await res.text();
+    expectSkeleton(t);
+    expect(h1Text(t)).toBe(COPY.serverError.title);
+    expect(t).toContain('class="status status-danger"');
+    expect(mainOf(t)).not.toContain("500");
+    expect(statusLinks(t)).toEqual([[COPY.helpTitle, "/help"], HOME_LINK]);
+    expect(t).toContain(MAIL);
+  });
+
+  it("outdatedPage(S13): 200, 채움 lg [설치 파일 받기] 하나(/download), [업데이트 방법] 링크", async () => {
+    const res = outdatedPage(CONFIG);
+    expect(res.status).toBe(200);
+    const t = await res.text();
+    expectSkeleton(t);
+    expect(t).toContain("<title>앱 업데이트 필요 · VOD 클립 다운로더</title>");
+    expect(t).toContain(`<a class="btn btn-primary btn-lg" href="/download">${COPY.getInstaller}</a>`);
+    expect(countOf(t, /btn-primary/g)).toBe(1);
+    expect(statusLinks(t)).toEqual([[COPY.updateGuide, "/docs/install#update"], HOME_LINK]);
   });
 });
 
 describe("donePage", () => {
-  it("실패: 웹 흐름은 webBody, 앱 흐름·흐름 모름은 body, 제목에 오류 접두(200이어도)", async () => {
+  it("실패: 웹 흐름은 webBody + [다시 로그인](테두리, /me) + [도움말], 앱 흐름·흐름 모름은 이유 → 앱으로 돌아가기 + 브라우저 도움말, 제목에 오류 접두(200이어도)", async () => {
     const web = await donePage(CONFIG, "failed", view({ kind: "web", status: "failed" }), null, DESKTOP).text();
     expectSkeleton(web);
     expect(h1Text(web)).toBe("로그인 실패");
-    expect(web).toContain("처음 화면에서 다시 로그인하세요.");
-    expect(web).not.toContain("앱으로 돌아가 다시 시도하세요.");
+    expect(web).toContain(`<p>${COPY.doneFailed.webBody}</p>`);
+    expect(web).toContain(`<a class="btn btn-lg" href="/me">${COPY.relogin}</a>`);
+    expect(web).not.toContain(COPY.appRetry.body);
+    expect(statusLinks(web)).toEqual([[COPY.helpTitle, "/help"], HOME_LINK]);
     expect(web).toContain("<title>오류: 로그인 실패 · VOD 클립 다운로더</title>");
     for (const v of [view({ kind: "app", status: "failed" }), null]) {
       const t = await donePage(CONFIG, "failed", v, null, DESKTOP).text();
-      expect(t).toContain("앱으로 돌아가 다시 시도하세요.");
-      expect(t).not.toContain("처음 화면에서 다시 로그인하세요.");
+      expect(t).toContain(`<p>${COPY.doneFailed.body}</p><p>${COPY.appRetry.body}</p>`);
+      expect(t).not.toContain(COPY.doneFailed.webBody);
+      expect(t).not.toContain(COPY.relogin);
+      expect(statusLinks(t)).toEqual([[NEXT.loginBrowser.label, "/help#login-browser"], HOME_LINK]);
     }
+    // 결과 페이지의 채움 버튼은 0개다
+    expect(countOf(web, /btn-primary/g)).toBe(0);
   });
 
-  it("인앱 보충 단락은 실패 × 카카오톡에만", async () => {
+  it("인앱 보충 알림은 실패 × 카카오톡에만, 라이브 영역이 아니다", async () => {
     const hint = (c: DoneView | null, r: "failed" | "denied" | "cancelled" | "ok", e: EntryContext) => donePage(CONFIG, r, c, null, e).text();
-    expect(await hint(view({ status: "failed" }), "failed", KAKAO)).toContain(COPY.inAppHint);
+    const k = await hint(view({ status: "failed" }), "failed", KAKAO);
+    expect(k).toContain(COPY.inAppHint);
+    expect(k).toContain("tone-info");
+    expect(k).not.toContain('role="status"');
     expect(await hint(null, "failed", KAKAO)).toContain(COPY.inAppHint);
     expect(await hint(view({ status: "failed" }), "failed", DESKTOP)).not.toContain(COPY.inAppHint);
     for (const r of ["denied", "cancelled", "ok"] as const) {
@@ -322,7 +406,7 @@ describe("donePage", () => {
     expect(h1Text(limit)).toBe(COPY.doneDenied.dailyLimit.title);
     expect(limit).toContain(COPY.doneDenied.dailyLimit.body);
     expect(limit).not.toContain(COPY.doneDenied.next);
-    expect(limit).toContain(`채널 ID: ${CH}`);
+    expect(limit).toContain(`<span class="mono num">${CH}</span>`);
     const blocked = await donePage(CONFIG, "denied", view({ denyReason: "blocked" }), null, DESKTOP).text();
     expect(h1Text(blocked)).toBe(COPY.doneDenied.blocked.title);
     expect(blocked).toContain(COPY.doneDenied.blocked.body);
@@ -340,52 +424,61 @@ describe("donePage", () => {
     }
   });
 
-  it("거부: 채널 이름·ID(콜론 대칭) → 본문 → 다음 행동. 흐름이 없으면 채널 줄이 없다", async () => {
+  it("거부: 요약 dl(채널·채널 ID) → 본문 → 다음 행동 → [도움말: 로그인이 거부될 때]. 흐름이 없으면 요약이 없다", async () => {
     const t = await donePage(CONFIG, "denied", view({}), null, DESKTOP).text();
     expectSkeleton(t);
     expect(h1Text(t)).toBe("로그인 거부");
-    expect(t).toContain(`채널: 합성채널 · 채널 ID: ${CH}`);
-    expect(t.indexOf("관리자에게 채널 이름을 알려 주세요.")).toBeGreaterThan(t.indexOf("채널 ID:"));
-    expect(t.indexOf("허가를 받은 뒤 다시 로그인하세요.")).toBeGreaterThan(t.indexOf("관리자에게 채널 이름을"));
+    expect(t).toContain(`<dl class="summary"><dt>${COPY.channelLabel}</dt><dd>합성채널</dd><dt>${COPY.channelIdLabel}</dt><dd><span class="mono num">${CH}</span></dd></dl>`);
+    expect(t.indexOf(COPY.doneDenied.body)).toBeGreaterThan(t.indexOf("</dl>"));
+    expect(t.indexOf(COPY.doneDenied.next)).toBeGreaterThan(t.indexOf(COPY.doneDenied.body));
     expect(t).toContain("status-danger");
+    expect(statusLinks(t)).toEqual([[NEXT.loginDenied.label, "/help#login-denied"], HOME_LINK]);
     const bare = await donePage(CONFIG, "denied", null, null, DESKTOP).text();
-    expect(bare).not.toContain("채널 ID");
-    expect(bare).toContain("허가를 받은 뒤 다시 로그인하세요.");
+    expect(bare).not.toContain('<dl class="summary">');
+    expect(bare).toContain(COPY.doneDenied.next);
     // 채널 이름은 이스케이프된다
     const xss = await donePage(CONFIG, "denied", view({ channelName: "<b>x</b>" }), null, DESKTOP).text();
     expect(xss).toContain("&lt;b&gt;x&lt;/b&gt;");
     expect(xss).not.toContain("<b>");
   });
 
-  it("거부 + 초대: 초대 줄은 채널 정보 바로 뒤(본문 앞)에 있고, 주인 이름이 없으면 줄이 없다", async () => {
+  it("거부 + 초대: 초대 줄·취소 안내는 요약 바로 뒤(본문 앞), [초대 취소]는 테두리 lg 폼, 주인 이름이 없으면 줄도 폼도 없다", async () => {
     const t = await donePage(CONFIG, "denied", view({ inviteOwnerName: "합성주인" }), null, DESKTOP).text();
     const line = COPY.doneDenied.invite("합성주인");
-    expect(t).toContain(`<p>${line}</p>`);
-    expect(t.indexOf(line)).toBeGreaterThan(t.indexOf("채널 ID:"));
-    expect(t.indexOf(line)).toBeLessThan(t.indexOf("관리자에게 채널 이름을 알려 주세요."));
-    expect(t.indexOf("관리자에게 채널 이름을 알려 주세요.")).toBeLessThan(t.indexOf("허가를 받은 뒤 다시 로그인하세요."));
-    // 허가 뒤에도 다시 로그인해야 하므로 "바로 받을 수 있어요"라고 약속하지 않는다
+    expect(t).toContain(`<p>${line}</p><p>${COPY.doneDenied.cancelHint}</p>`);
+    expect(t.indexOf(line)).toBeGreaterThan(t.indexOf("</dl>"));
+    expect(t.indexOf(line)).toBeLessThan(t.indexOf(COPY.doneDenied.body));
+    expect(t).toContain(`<form method="post" action="/auth/claim/cancel"><button type="submit" class="btn btn-lg">${COPY.cancelInvite}</button></form>`);
+    // 허가 뒤에도 다시 로그인해야 하므로 "바로 받을 수 있다"고 약속하지 않는다
     expect(line).not.toContain("바로");
-    expect(await donePage(CONFIG, "denied", view({}), null, DESKTOP).text()).not.toContain("초대는 기록해 뒀어요");
+    const none = await donePage(CONFIG, "denied", view({}), null, DESKTOP).text();
+    expect(none).not.toContain(COPY.doneDenied.cancelHint);
+    expect(none).not.toContain("/auth/claim/cancel");
     // 옛 DO의 응답(필드 없음)도 줄이 없다
     const old = { kind: "web", status: "denied", channelName: "x", channelId: CH } as unknown as DoneView;
-    expect(await donePage(CONFIG, "denied", old, null, DESKTOP).text()).not.toContain("초대는 기록해 뒀어요");
+    expect(await donePage(CONFIG, "denied", old, null, DESKTOP).text()).not.toContain(COPY.doneDenied.cancelHint);
     const xss = await donePage(CONFIG, "denied", view({ inviteOwnerName: "<i>x</i>" }), null, DESKTOP).text();
     expect(xss).toContain("&lt;i&gt;x&lt;/i&gt;");
   });
 
-  it("취소·성공: 제목이 상태를 말한다(성공은 본문 없음), 링크는 처음으로 하나, 로그인 링크 없음", async () => {
-    const c = await donePage(CONFIG, "cancelled", null, null, DESKTOP).text();
-    expectSkeleton(c);
-    expect(h1Text(c)).toBe("로그인 취소");
-    expect(c).toContain("로그인을 취소했습니다. 처음 화면에서 다시 로그인할 수 있습니다.");
-    expect(c).not.toContain("오류:");
+  it("취소: 웹은 webBody + [다시 로그인], 앱·모름은 앱으로 돌아가기 + [로그인 방법]. 성공: 본문 없음, [내 기기]. 오류 접두 없음", async () => {
+    const web = await donePage(CONFIG, "cancelled", view({ status: "cancelled" }), null, DESKTOP).text();
+    expectSkeleton(web);
+    expect(h1Text(web)).toBe("로그인 취소");
+    expect(web).toContain(`<p>${COPY.doneCancelled.webBody}</p>`);
+    expect(web).toContain(`href="/me">${COPY.relogin}</a>`);
+    expect(statusLinks(web)).toEqual([HOME_LINK]);
+    const app = await donePage(CONFIG, "cancelled", null, null, DESKTOP).text();
+    expect(app).toContain(`<p>${COPY.appRetry.body}</p>`);
+    expect(app).not.toContain(COPY.relogin);
+    expect(statusLinks(app)).toEqual([[COPY.loginGuide, "/docs/start#login"], HOME_LINK]);
     const ok = await donePage(CONFIG, "ok", null, null, DESKTOP).text();
     expectSkeleton(ok);
     expect(h1Text(ok)).toBe("로그인 완료");
-    expect(mainOf(ok).match(/<p>/g)).toHaveLength(1); // 링크 문단뿐
-    for (const t of [c, ok]) {
-      expect(countOf(mainOf(t), /<a /g)).toBe(1);
+    expect(mainOf(ok).match(/<p[ >]/g)).toHaveLength(1); // 문의 줄뿐
+    expect(statusLinks(ok)).toEqual([[COPY.devicesTitle, "/me"], HOME_LINK]);
+    for (const t of [web, app, ok]) {
+      expect(t).not.toContain("오류:");
       expect(t).not.toContain("/#start");
     }
   });
@@ -398,19 +491,39 @@ describe("donePage", () => {
 });
 
 describe("loginConfirmPage", () => {
-  it("h1 → 경고 알림 → [계속] 하나(채움 버튼), 코드 요소 없음, 루프백 CSP", async () => {
+  it("h1 → 순서 셋(ol) → 경고(라이브 영역 아님) → 고지 → [계속] 하나(채움 lg), action 없는 폼, 링크 묶음 없음, 루프백 CSP", async () => {
     const res = loginConfirmPage(CONFIG);
     expect(res.headers.get("Content-Security-Policy")).toContain("http://127.0.0.1:*");
     const t = await res.text();
     expectSkeleton(t);
     expect(h1Text(t)).toBe(COPY.loginTitle);
-    expect(countOf(t, /class="btn btn-primary"/g)).toBe(1);
+    const s = COPY.loginSteps;
+    expect(t).toContain(`<ol class="steps" aria-label="${s.a11y}"><li>${s.chzzk}</li><li>${s.signIn}</li><li>${s.back}</li></ol>`);
+    expect(countOf(t, /class="btn btn-primary btn-lg"/g)).toBe(1);
     expect(countOf(t, /<form/g)).toBe(1);
     expect(t).toContain('<form method="post">');
     expect(t).toContain("tone-warning");
     expect(t).toContain(COPY.loginWarning);
+    expect(t).not.toContain('role="alert"');
+    expect(t).not.toContain('role="status"');
+    // 고지 네 줄과 처리방침 링크는 버튼 앞이다
+    const button = t.indexOf('<button type="submit" class="btn btn-primary btn-lg">');
+    expect(t.indexOf(COPY.landing.consent.collect)).toBeLessThan(button);
+    expect(t.indexOf('href="/privacy"')).toBeLessThan(button);
+    expect(t).not.toContain('<ul class="status-links">');
+    expect(t).toContain(MAIL);
     expect(t).not.toContain('class="code"');
     expect(t).not.toContain("/#start");
+  });
+
+  it("consentBlock: 제목 + 네 줄 + 처리방침, use를 바꿀 수 있다", () => {
+    const d = renderHtml(consentBlock());
+    expect(d).toContain(`<h2>${COPY.consentTitle}</h2>`);
+    expect(countOf(d, /<li>/g)).toBe(4);
+    expect(d).toContain(COPY.landing.consent.use);
+    const u = renderHtml(consentBlock("다른 쓰임."));
+    expect(u).toContain("<li>다른 쓰임.</li>");
+    expect(u).not.toContain(COPY.landing.consent.use);
   });
 });
 
@@ -431,6 +544,10 @@ describe("ui 부품", () => {
     expect(t).toContain('value="&quot;&gt;&lt;b&gt;"');
     expect(t).toContain('class="btn tone-danger"');
     expect(t).not.toContain("<b>");
+    // lg·접근 이름(같은 [끊기]가 여럿일 때 행을 구별한다, WCAG 2.4.6). 이름은 이스케이프된다
+    const lg = r(postButton("/x", CSRF, "끊기", { lg: true, tone: "danger", a11y: "‘<앱>’ 끊기" }));
+    expect(lg).toContain('<button type="submit" class="btn btn-lg tone-danger" aria-label="‘&lt;앱&gt;’ 끊기">끊기</button>');
+    expect(r(postButton("/x", CSRF, "끊기"))).not.toContain("aria-label");
   });
 
   it("linkButton: a.btn", () => {
@@ -445,6 +562,11 @@ describe("ui 부품", () => {
     expect(a).toContain("<p>본문</p>");
     expect(r(notice({ tone: "danger", icon: "circle-x", body: "x" }))).toContain('role="alert"');
     expect(r(notice({ tone: "danger", icon: "circle-x", body: "x", role: "status" }))).toContain('role="status"');
+    // 처음부터 있는 정적 경고는 라이브 영역이 아니다(role none: 역할·aria-atomic 없음)
+    const none = r(notice({ tone: "warning", body: "x", role: "none" }));
+    expect(none).not.toContain("role=");
+    expect(none).not.toContain("aria-atomic");
+    expect(none).toContain('<div class="notice-text"><div id="notice-body">');
     const b = r(notice({ tone: "warning", icon: "triangle-alert", title: "제목", body: html`<p>a</p>`, banner: true, id: "n1" }));
     expect(b.startsWith('<section aria-labelledby="n1-title">')).toBe(true);
     expect(b).toContain('<p class="notice-title" id="n1-title">제목</p>');

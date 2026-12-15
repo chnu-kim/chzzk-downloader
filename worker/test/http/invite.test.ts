@@ -112,7 +112,7 @@ describe("IV1~IV3 GET /invite/:token 화면", () => {
     expect(res.headers.get("X-Robots-Tag")).toBe("noindex");
     const text = await res.text();
     expect(h1Of(text)).toBe(COPY.invite.title(NAME.b2));
-    for (const line of [COPY.landing.consent.collect, COPY.invite.consent.use(NAME.b2), COPY.landing.consent.exclude, COPY.invite.consent.revoke]) expect(text).toContain(line);
+    for (const line of [COPY.landing.consent.collect, COPY.invite.consent.use(NAME.b2), COPY.landing.consent.exclude, COPY.landing.consent.revoke, COPY.invite.scope.can]) expect(text).toContain(line);
     expect(text).toContain('href="/privacy"');
     expect(text.match(/<form /g)).toHaveLength(1);
     expect(text).toContain(`action="/invite/${t.token}/start"`);
@@ -133,7 +133,7 @@ describe("IV1~IV3 GET /invite/:token 화면", () => {
     expect(calls).toEqual(["invitePage"]);
     const text = await res.text();
     expect(h1Of(text)).toBe(COPY.invite.confirm.title(NAME.b2));
-    expect(text).toContain(`<dt>${COPY.invite.confirm.owner}</dt><dd>${NAME.b2}</dd><dt>${COPY.myChannel}</dt><dd>${ESC_C3}`);
+    expect(text).toContain(`<th scope="row">${COPY.invite.confirm.owner}</th><td>${NAME.b2}</td></tr><tr><th scope="row">${COPY.myChannel}</th><td>${ESC_C3}`);
     expect(text).not.toContain("<script>alert(1)");
     expect(text).toContain(`action="/invite/${t.token}/accept"`);
     expect(csrfIn(text)).not.toBeNull();
@@ -356,9 +356,9 @@ describe("IV9~IV11 콜백", () => {
     const line = COPY.doneDenied.invite(NAME.b2);
     expect(done).toContain(line);
     // 초대받은 사람이 먼저 읽는 것은 초대의 상태다: 채널 정보 → 초대 줄 → 본문 → 다음 행동
-    expect(done.indexOf(line)).toBeGreaterThan(done.indexOf("채널 ID:"));
-    expect(done.indexOf(line)).toBeLessThan(done.indexOf("관리자에게 채널 이름을 알려 주세요."));
-    expect(done.indexOf("관리자에게 채널 이름을 알려 주세요.")).toBeLessThan(done.indexOf(COPY.doneDenied.next));
+    expect(done.indexOf(line)).toBeGreaterThan(done.indexOf(`<dt>${COPY.channelIdLabel}</dt>`));
+    expect(done.indexOf(line)).toBeLessThan(done.indexOf(COPY.doneDenied.body));
+    expect(done.indexOf(COPY.doneDenied.body)).toBeLessThan(done.indexOf(COPY.doneDenied.next));
     const { browser: admin } = await webLoginHttp(fake, "a1");
     const adminPage = await (await admin.get("/admin")).text();
     expect(adminPage).toContain(COPY.invitedBy(NAME.b2));
@@ -744,12 +744,16 @@ describe("IV16 배포 호환(106 (차) ⑤)", () => {
     expect(text).not.toContain(t.token);
   });
 
-  it("GET /invite/:token: 옛 DO가 아닌 다른 DO 예외는 배포 창 안내로 덮지 않는다(500 internal, 응답 코드로 구분된다)", async () => {
+  it("GET /invite/:token: 옛 DO가 아닌 다른 DO 예외는 배포 창 안내로 덮지 않는다(500 서버 오류 페이지, 응답 코드로 구분된다)", async () => {
     const t = await makeInvite(await ownerAccess());
     for (const err of [new Error("SQLITE_ERROR: boom"), new TypeError("Cannot read properties of undefined (reading 'x')"), new TypeError('The RPC receiver does not implement the method "other".')]) {
       const broken = { idFromName: () => ({}), get: () => ({ invitePage: () => Promise.reject(err) }) };
       const res = await viaEnv({ AUTH: broken })(`${ORIGIN}/invite/${t.token}`, { method: "GET" });
-      expect([err.message, res.status, await res.json()]).toEqual([err.message, 500, { code: "internal" }]);
+      expect([err.message, res.status, res.headers.get("Content-Type")]).toEqual([err.message, 500, "text/html; charset=utf-8"]);
+      const text = await res.text();
+      expect(h1Of(text)).toBe(COPY.serverError.title);
+      expect(text).not.toContain(t.token);
+      expect(text).not.toContain(err.message);
     }
   });
 });

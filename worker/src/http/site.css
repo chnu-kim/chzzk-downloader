@@ -366,6 +366,10 @@ nav[data-scale="reading"] {
 .page-ui section > * + * {
   margin-top: var(--space-12);
 }
+/* UI 셸의 표지 있는 목록(차단하면 생기는 일 등): 앱 척도라 항목 사이를 조금 띄운다 */
+.page-ui ul:not([class]) > li + li {
+  margin-top: var(--space-4);
+}
 .page-ui section > h3 {
   margin-top: var(--space-24);
 }
@@ -792,8 +796,9 @@ td .actions {
   flex-wrap: nowrap;
   gap: var(--space-8);
 }
-/* 칸 안 폼의 "폼 안 요소 사이 간격"을 쓰지 않는다 */
-td form > * + * {
+/* 칸·버튼 줄 안 폼의 "폼 안 요소 사이 간격"을 쓰지 않는다(숨은 csrf 입력 뒤 버튼이 내려앉지 않게) */
+td form > * + *,
+.actions > form > * + * {
   margin-top: 0;
 }
 
@@ -815,7 +820,7 @@ main li > a:only-child,
 .crumbs a,
 main td a,
 main th a,
-.actions > a {
+.actions > a:not(.btn) {
   display: inline-flex;
   align-items: center;
   min-height: var(--hit-min);
@@ -980,6 +985,10 @@ ol.hangul {
   /* 큰 버튼은 전폭 */
   .btn-lg,
   .btn-xl {
+    width: 100%;
+  }
+  /* 버튼 줄 안의 폼(csrf를 품은 [차단]·[편집자 그만두기] 등)도 전폭이어야 그 안의 큰 버튼이 링크 버튼과 같은 폭이 된다 */
+  .actions > form:has(> .btn-lg, > .btn-xl) {
     width: 100%;
   }
   /* 걸침은 휴대폰에서 끈다 */

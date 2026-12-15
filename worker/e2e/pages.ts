@@ -16,7 +16,7 @@ import { DOCS } from "../src/http/docs.generated";
 import { LEGAL } from "../src/http/legal.generated";
 import { renderDownload, renderLanding } from "../src/http/landing-view";
 import { type MemberModel, renderMe } from "../src/http/me-view";
-import { donePage, loginConfirmPage, noticePage } from "../src/http/pages";
+import { donePage, loginConfirmPage, NEXT, noticePage, outdatedPage, rateLimitedPage, serverErrorPage } from "../src/http/pages";
 import { renderDelegationDone, renderInvite, renderInviteConfirm, renderInviteOwn } from "../src/http/invite-view";
 import { renderHelp, renderLicenses } from "../src/http/reading-view";
 import type { Ctx } from "../src/routes";
@@ -65,6 +65,7 @@ const downloads: Downloads = { kind: "ok", version: VERSION, pubDate: "2026-01-0
 const member: MemberModel = {
   csrf: CSRF,
   currentSessionId: "s".repeat(16),
+  expiresAt: FIXED_NOW + 12 * 3_600_000,
   devices: [
     { id: "s".repeat(16), kind: "web", client: "Chrome 합성", createdAt: FIXED_NOW - 3_600_000, lastSeenAt: FIXED_NOW - 60_000 },
     { id: "t".repeat(16), kind: "app", client: "app/0.1.2 macos", createdAt: FIXED_NOW - 86_400_000, lastSeenAt: FIXED_NOW - 7_200_000 },
@@ -85,8 +86,8 @@ const adminView: AdminView = {
     { channelId: B2, channelName: "합성채널", ownerChannelId: null, note: "합성 메모", addedBy: A1, addedAt: FIXED_NOW - 86_400_000 * 3, activeSessions: 2 },
   ],
   denied: [
-    { channelId: C3, channelName: "합성 거부 채널", firstAt: FIXED_NOW - 86_400_000, lastAt: FIXED_NOW - 3_600_000, attempts: 3, invitedBy: "합성채널" },
-    { channelId: D4, channelName: null, firstAt: FIXED_NOW - 7_200_000, lastAt: FIXED_NOW - 7_200_000, attempts: 1, invitedBy: null },
+    { channelId: C3, channelName: "합성 거부 채널", firstAt: FIXED_NOW - 86_400_000, lastAt: FIXED_NOW - 3_600_000, attempts: 3, invitedBy: "합성채널", blocked: false },
+    { channelId: D4, channelName: null, firstAt: FIXED_NOW - 7_200_000, lastAt: FIXED_NOW - 7_200_000, attempts: 1, invitedBy: null, blocked: false },
   ],
   sessions: [
     { id: "a".repeat(16), kind: "web", channelId: B2, channelName: "합성채널", client: "Chrome 합성", createdAt: FIXED_NOW - 7_200_000, lastSeenAt: FIXED_NOW - 60_000, recovered: 0 },
@@ -97,6 +98,10 @@ const adminView: AdminView = {
     { at: FIXED_NOW - 86_400_000, actor: A1, action: "revoke_session", target: B2 },
     { at: FIXED_NOW - 3_600_000, actor: A1, action: "dismiss", target: C3 },
   ],
+  autoAllow: { cap: 5, today: 1, capBy: A1, capAt: FIXED_NOW - 86_400_000 * 2 },
+  blocked: [{ channelId: ch("e5"), channelName: "합성 차단 채널", blockedBy: A1, blockedAt: FIXED_NOW - 86_400_000 * 5 }],
+  allowlistTotal: 2,
+  blockedTotal: 1,
 };
 const adminModel: AdminModel = { view: adminView, admins: [A1], csrf: CSRF, nav: MEMBER_NAV };
 
@@ -126,20 +131,24 @@ export const PAGES: readonly PageDef[] = [
   { name: "admin-confirm", build: () => renderDisallowConfirm(config, { channelId: B2, channelName: "합성채널", activeSessions: 2, csrf: CSRF, nav: MEMBER_NAV }) },
   { name: "done-denied", build: () => donePage(config, "denied", { kind: "web", status: "denied", channelName: "합성 거부 채널", channelId: C3, inviteOwnerName: null }, null, DESKTOP_WIN) },
   { name: "done-cancelled", build: () => donePage(config, "cancelled", { kind: "web", status: "cancelled", channelName: null, channelId: null, inviteOwnerName: null }, null, DESKTOP_WIN) },
+  { name: "done-ok", build: () => donePage(config, "ok", null, null, DESKTOP_WIN) },
+  { name: "done-failed-app", build: () => donePage(config, "failed", { kind: "app", status: "failed", channelName: null, channelId: null, inviteOwnerName: null }, null, DESKTOP_WIN) },
   { name: "done-failed-kakao", build: () => donePage(config, "failed", { kind: "web", status: "failed", channelName: null, channelId: null, inviteOwnerName: null }, null, KAKAO_PHONE) },
   {
     name: "done-denied-invite",
     build: () => donePage(config, "denied", { kind: "web", status: "denied", channelName: "합성 거부 채널", channelId: C3, inviteOwnerName: "합성채널" }, null, DESKTOP_WIN),
   },
   { name: "login-confirm", build: () => loginConfirmPage(config) },
-  { name: "outdated-app", build: () => noticePage(config, 200, COPY.outdatedApp.title, COPY.outdatedApp.body) },
-  { name: "error-404", build: () => noticePage(config, 404, COPY.linkGone.title, COPY.linkGone.body) },
+  { name: "outdated-app", build: () => outdatedPage(config) },
+  { name: "error-404", build: () => noticePage(config, 404, COPY.linkGone.title, COPY.linkGone.body, { next: COPY.appRetry.body, links: [NEXT.appLogin] }) },
+  { name: "rate-limited", build: () => rateLimitedPage(config, 90) },
+  { name: "error-500", build: () => serverErrorPage(config) },
   { name: "not-found", build: () => renderNotFound(config, "/docs/nope") },
-  { name: "invite-anon", build: () => renderInvite(config, { ownerName: "합성채널", token: INVITE_TOKEN }) },
+  { name: "invite-anon", build: () => renderInvite(config, { ownerName: "합성채널", token: INVITE_TOKEN, entry: KAKAO_PHONE }) },
   { name: "invite-confirm", build: () => renderInviteConfirm(config, { ownerName: "합성채널", me: "합성 편집자", csrf: CSRF, token: INVITE_TOKEN, nav: MEMBER_NAV }) },
   { name: "invite-own", build: () => renderInviteOwn(config, MEMBER_NAV) },
-  { name: "invite-gone", build: () => noticePage(config, 404, COPY.invite.gone.title, COPY.invite.gone.body) },
-  { name: "invite-full", build: () => noticePage(config, 409, COPY.invite.full.title, COPY.invite.full.body) },
+  { name: "invite-gone", build: () => noticePage(config, 404, COPY.invite.gone.title, COPY.invite.gone.body, { links: [NEXT.editors] }) },
+  { name: "invite-full", build: () => noticePage(config, 409, COPY.invite.full.title, COPY.invite.full.body, { links: [NEXT.editors] }) },
   { name: "delegation-done", build: () => renderDelegationDone(config, { ownerName: "합성채널", ownerChannelId: B2, me: "합성 편집자", csrf: CSRF, entry: MAC, nav: MEMBER_NAV }) },
   { name: "docs-home", build: () => renderDocsHome(config) },
   { name: "doc", build: () => renderDoc(config, pick(DOCS, (d) => d.slug === "install", "docs/install")) },

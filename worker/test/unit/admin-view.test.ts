@@ -153,7 +153,7 @@ describe("renderDisallowConfirm", () => {
   const m = { channelId: B2, channelName: "<b>허용</b>", activeSessions: 3, csrf: CSRF, nav: NAV };
   const render = () => renderDisallowConfirm(CONFIG, m);
 
-  it("200, 폼 1개, .tone-danger 1개, 채움 버튼 0개, 돌아가기는 a", async () => {
+  it("200, 폼 1개, .tone-danger 1개(lg), 채움 버튼 0개, [취소]는 테두리 lg 링크, DOM 순서는 설명 → [차단] → [취소]", async () => {
     const r = render();
     expect(r.status).toBe(200);
     expect(r.headers.get("X-Robots-Tag")).toBe("noindex");
@@ -163,25 +163,28 @@ describe("renderDisallowConfirm", () => {
     expect(count(main, /tone-danger/g)).toBe(1);
     expect(count(t, /btn-primary/g)).toBe(0);
     expect(main).toContain(
-      `<form method="post" action="/admin/disallow"><input type="hidden" name="csrf" value="${CSRF}"><input type="hidden" name="channelId" value="${B2}"><button type="submit" class="btn tone-danger">${COPY.audit.disallow}</button></form>`,
+      `<form method="post" action="/admin/disallow"><input type="hidden" name="csrf" value="${CSRF}"><input type="hidden" name="channelId" value="${B2}"><button type="submit" class="btn btn-lg tone-danger">${COPY.audit.disallow}</button></form>`,
     );
-    expect(main).toContain(`<a href="/admin">${COPY.confirmDisallow.back}</a>`);
+    expect(main).toContain(`<a class="btn btn-lg" href="/admin">${COPY.cancel}</a>`);
+    expect(main.indexOf(COPY.confirmDisallow.relogin)).toBeLessThan(main.indexOf('action="/admin/disallow"'));
+    expect(main.indexOf('action="/admin/disallow"')).toBeLessThan(main.indexOf(`>${COPY.cancel}</a>`));
   });
 
-  it("h1·dl·본문: 이름은 이스케이프, 채널 ID와 활성 세션 수, 본문은 confirmDisallow.body", async () => {
+  it("h1·대상 표(caption·열 머리 셋·행 머리 이름): 이름은 이스케이프, 채널 ID와 활성 로그인 수", async () => {
     const t = await render().text();
     expect(/<h1>([^<]*)<\/h1>/.exec(t)?.[1]).toBe(COPY.confirmDisallow.title);
-    expect(t).toContain('<dl class="summary">');
-    expect(t).toContain(`<dd><span class="mono num">${B2}</span></dd>`);
-    expect(t).toContain(`<dd><span class="num">3</span></dd>`);
-    expect(t).toContain("&lt;b&gt;허용&lt;/b&gt;");
+    expect(t).toContain(`<caption id="tbl-target">${COPY.confirmDisallow.caption}</caption>`);
+    expect(t).toContain(`<th scope="col">${COPY.colName}</th><th scope="col">${COPY.channelIdLabel}</th><th scope="col">${COPY.colActive}</th>`);
+    expect(t).toContain(`<th scope="row">&lt;b&gt;허용&lt;/b&gt;</th><td><span class="mono num">${B2}</span></td><td><span class="num">3</span></td>`);
     expect(t).not.toContain("<b>허용");
     noActive(t);
   });
 
-  it("본문 문구는 confirmDisallow.body(이름, 수)다, 이름이 없으면 ‘—’", async () => {
+  it("차단하면 생기는 일: h2 + 목록 넷(끊길 기기 수·맡김 정리·남는 기록·다시 로그인), 이름이 없으면 ‘—’", async () => {
+    const c = COPY.confirmDisallow;
     const t = await renderDisallowConfirm(CONFIG, { ...m, channelName: null }).text();
-    expect(t).toContain(COPY.confirmDisallow.body("—", 3));
+    expect(t).toContain(`<h2>${c.effectsTitle}</h2><ul><li>${c.sessions(3)}</li><li>${c.delegations}</li><li>${c.kept}</li><li>${c.relogin}</li></ul>`);
+    expect(t).toContain(`<th scope="row">—</th>`);
   });
 
   it("title에 오류 접두가 없다", async () => {
@@ -220,10 +223,34 @@ describe("관리 꼬리표 invitedBy", () => {
 describe("자동 허가 절·차단 표(allowlist-open.md §3.7)", () => {
   const render = (view: AdminView, o?: Parameters<typeof renderAdmin>[2]) => renderAdmin(CONFIG, { view, admins: [A1], csrf: CSRF, nav: NAV }, o).text();
 
-  it("절 순서: 관리자 · 자동 허가 · 허가한 채널 · 거부된 시도 · 차단한 채널 · 활성 로그인 · 감사 기록", async () => {
+  it("절 순서(할 일이 많은 순서, spec-ia §7.5): 거부된 시도 · 자동 허가 · 허가한 채널 · 차단한 채널 · 활성 로그인 · 감사 기록 · 관리자. 절마다 이름 붙은 section", async () => {
     const t = await render(EMPTY);
-    const heads = [...t.matchAll(/<h2>([^<]*)<\/h2>/g)].map((m) => m[1]);
-    expect(heads).toEqual(["관리자", COPY.autoTitle, COPY.allowTitle, COPY.deniedTitle, COPY.blockedTitle, COPY.colActive, COPY.auditTitle]);
+    const heads = [...t.matchAll(/<section aria-labelledby="([a-z]+)"><h2 id="\1">([^<]*)<\/h2>/g)].map((m) => [m[1], m[2]]);
+    expect(heads).toEqual([
+      ["denied", COPY.deniedTitle],
+      ["auto", COPY.autoTitle],
+      ["allowed", COPY.allowTitle],
+      ["blocked", COPY.blockedTitle],
+      ["sessions", COPY.colActive],
+      ["audit", COPY.auditTitle],
+      ["admins", COPY.adminsTitle],
+    ]);
+  });
+
+  it("이 페이지에서(목차 겸 요약): h1 바로 뒤, 절마다 이름 + 수 링크(#id), 수는 전체 수", async () => {
+    const denied = [{ channelId: C3, channelName: "거부", firstAt: 0, lastAt: 0, attempts: 1, invitedBy: null, blocked: false }];
+    const t = mainOf(await render({ ...EMPTY, denied, allowlistTotal: 250, autoAllow: { cap: 20, today: 3, capBy: null, capAt: null } }));
+    expect(t).toContain(`<h1>${COPY.adminLink}</h1><nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p>`);
+    const items = [...t.matchAll(/<li><a href="#([a-z]+)">([^<]*)<\/a><\/li>/g)].map((m) => [m[1], m[2]]);
+    expect(items).toEqual([
+      ["denied", COPY.countOf(COPY.deniedTitle, 1)],
+      ["auto", COPY.autoToday(3, 20)],
+      ["allowed", COPY.countOf(COPY.allowTitle, 250)],
+      ["blocked", COPY.countOf(COPY.blockedTitle, 0)],
+      ["sessions", COPY.countOf(COPY.colActive, 0)],
+      ["audit", COPY.auditTitle],
+      ["admins", COPY.adminsTitle],
+    ]);
   });
 
   it("자동 허가 절: 오늘 센 수, 날짜 안내, 숫자 입력(0~100), 끄는 법 도움말, 바꾼 관리자와 시각", async () => {
@@ -280,8 +307,11 @@ describe("자동 허가 절·차단 표(allowlist-open.md §3.7)", () => {
   it("옛 DO의 응답(새 필드 없음)이어도 던지지 않고 새 절만 그리지 않는다", async () => {
     const old = { allowlist: [], denied: [], sessions: [], audit: [] } as unknown as AdminView;
     const t = await render(old);
-    expect(t).not.toContain(`<h2>${COPY.autoTitle}</h2>`);
-    expect(t).not.toContain(`<h2>${COPY.blockedTitle}</h2>`);
-    expect(t).toContain(`<h2>${COPY.allowTitle}</h2>`);
+    expect(t).not.toContain('<h2 id="auto">');
+    expect(t).not.toContain('<h2 id="blocked">');
+    // 목차도 그 항목을 뺀다
+    expect(t).not.toContain('href="#auto"');
+    expect(t).not.toContain('href="#blocked"');
+    expect(t).toContain(`<h2 id="allowed">${COPY.allowTitle}</h2>`);
   });
 });

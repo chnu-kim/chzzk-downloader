@@ -48,8 +48,20 @@ export function kstDate(ms: number): string {
   return formatDate(kstWall(ms));
 }
 
-export function kindLabel(kind: "app" | "web"): string {
-  return kind === "app" ? COPY.kindApp : COPY.kindWeb;
+// 앱이 보내는 client "app/{버전} {os}"의 운영체제 낱말 → 사람이 읽는 이름(crates/shell auth base.rs). 모르는 낱말은 그대로 둔다
+const OS_NAMES: Readonly<Record<string, string>> = { macos: "macOS", windows: "Windows", linux: "Linux" };
+const APP_CLIENT = /^app\/([0-9A-Za-z.+-]{1,32}) ([a-z0-9_-]{1,32})$/;
+
+/**
+ * 사람이 읽는 기기 이름(spec-ia §7.3): 앱은 "앱 0.16.0 · Windows"(v 접두 없음), 웹 세션은 브라우저 정보를 받지 않아 "웹 브라우저".
+ * 모양이 다른 client(옛 앱·손으로 만든 값)는 종류 이름 + 원문이다. 값은 화면에서 이스케이프된다
+ */
+export function deviceLabel(kind: "app" | "web", client: string | null): string {
+  if (kind === "web") return COPY.webDevice;
+  const m = client === null ? null : APP_CLIENT.exec(client);
+  if (m === null) return client === null ? COPY.kindApp : `${COPY.kindApp} · ${client}`;
+  const [, version = "", os = ""] = m;
+  return COPY.appDevice(version.replace(/^v/, ""), OS_NAMES[os] ?? os);
 }
 
 export function auditLabel(a: AuditAction): string {

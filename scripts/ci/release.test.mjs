@@ -659,6 +659,11 @@ test('검사 판정: 상태·본문 표', () => {
     ['neg-me-ci', R(200, {}), 'fail'],
     ['neg-me-ci', R(303), 'fail'],
     ['neg-me-ci', { error: 'ETIMEDOUT' }, 'retry'],
+    ['pub-sums-anon', R(200, {}), 'pass'],
+    ['pub-sums-anon', R(200), 'fail'],
+    ['pub-sums-anon', R(401), 'fail'],
+    ['pub-sums-anon', R(404), 'fail'],
+    ['pub-sums-anon', R(503), 'retry'],
   ];
   for (const [id, res, want] of rows) assert.equal(judgeCheck(id, res, CTX), want, `${id} ${res.status ?? res.error}`);
   // build를 모르면(--build 없음) health는 build를 보지 않는다
@@ -730,6 +735,8 @@ const OK_TABLE = () => ({
   '/releases/latest.json': [{ status: 401 }],
   'ci /releases/latest.json': [{ status: 200, body: JSON.stringify({ version: '1.2.0' }) }],
   '/api/me': [{ status: 401 }],
+  // 설치 파일은 자격 없이 받는다(worker.md 구현 중 변경 113)
+  '/releases/1.2.0/SHA256SUMS': [{ status: 200, body: `${'0'.repeat(64)}  a.bin\n` }],
 });
 const runChecks = async (table, extra = {}) => {
   const f = fakeFetch(table);
@@ -751,7 +758,7 @@ test('runWorkerChecks: 정상은 0, 요청은 늘 redirect manual이고 인증�
   assert.ok(r.results.every((x) => x.outcome === 'pass'));
   for (const c of r.f.calls) assert.equal(c.init.redirect, 'manual', c.path);
   const anon = r.f.calls.filter((c) => !c.init.headers.authorization).map((c) => c.path).sort();
-  assert.deepEqual(anon, ['/health', '/releases/latest.json']);
+  assert.deepEqual(anon, ['/health', '/releases/1.2.0/SHA256SUMS', '/releases/latest.json']);
   const garbage = r.f.calls.filter((c) => c.init.headers.authorization === `Bearer ${GARBAGE_BEARER}`).map((c) => c.path);
   assert.deepEqual(garbage, ['/update/0.0.0']);
   for (const c of r.f.calls.filter((x) => x.init.headers.authorization && !garbage.includes(x.path))) assert.equal(c.init.headers.authorization, 'Bearer tok-secret');
@@ -767,7 +774,7 @@ test('runWorkerChecks: 판정 실패는 1(나머지 검사는 계속), 5xx·네�
   const r1 = await runChecks(bad);
   assert.equal(r1.code, 1);
   assert.deepEqual(r1.results.filter((x) => x.outcome === 'fail').map((x) => x.id), ['neg-admin']);
-  assert.equal(r1.results.length, 8);
+  assert.equal(r1.results.length, 1 + WORKER_CHECKS.length);
 
   const infra = OK_TABLE();
   infra['/update/1.2.0'] = [{ status: 503 }];
@@ -781,7 +788,7 @@ test('runWorkerChecks: 판정 실패는 1(나머지 검사는 계속), 5xx·네�
   net['/api/me'] = [{ error: 'ECONNRESET' }];
   const r3 = await runChecks(net);
   assert.equal(r3.code, 2);
-  assert.equal(r3.results.at(-1).cause, 'ECONNRESET');
+  assert.equal(r3.results.find((x) => x.id === 'neg-me-ci').cause, 'ECONNRESET');
   assert.ok(!r3.logs.join('\n').includes('example.test'), '오류 메시지(호스트 포함)를 찍지 않는다');
 
   const mixed = OK_TABLE();
@@ -1004,11 +1011,11 @@ test('release.yml: worker-bundle(시크릿·환경 없음)·deploy-worker(묶음
   assert.ok(tm * 60_000 > workerWorstCaseMs() + 5 * 60_000, `timeout-minutes ${tm} vs 최악 ${workerWorstCaseMs()}ms`);
 });
 
-test('workerWorstCaseMs: 상한 합(기본값 1438초)이고 요청·하위 프로세스 상한을 모두 센다', () => {
-  assert.equal(workerWorstCaseMs(), 1_438_000);
-  assert.equal(WORKER_CHECKS.length, 7);
+test('workerWorstCaseMs: 상한 합(기본값 1492초)이고 요청·하위 프로세스 상한을 모두 센다', () => {
+  assert.equal(workerWorstCaseMs(), 1_492_000);
+  assert.equal(WORKER_CHECKS.length, 8);
   // 한 상한을 늘리면 최악 시간도 그만큼 는다(빠뜨린 항이 없다)
-  for (const [k, n] of [['s3ReadMs', 3], ['extractMs', 1], ['secretListMs', 1], ['deployMs', 1], ['requestMs', 1 + 7 * WORKER_CHECK_DEFAULTS.attempts]]) {
+  for (const [k, n] of [['s3ReadMs', 3], ['extractMs', 1], ['secretListMs', 1], ['deployMs', 1], ['requestMs', 1 + 8 * WORKER_CHECK_DEFAULTS.attempts]]) {
     assert.equal(workerWorstCaseMs(WORKER_CHECK_DEFAULTS, { ...WORKER_LIMITS, [k]: WORKER_LIMITS[k] + 1 }) - workerWorstCaseMs(), n, k);
   }
   assert.equal(workerWorstCaseMs({ ...WORKER_CHECK_DEFAULTS, deadlineMs: WORKER_CHECK_DEFAULTS.deadlineMs + 1 }) - workerWorstCaseMs(), 1);

@@ -588,7 +588,10 @@ const scenarios = [
       isStatus(anon, 200, "비로그인 랜딩");
       // 설치 파일은 로그인 없이 보이고 쿠키 없이 받는다(구현 중 변경 113)
       const anonLinks = extractDownloadLinks(anon.html);
-      must(anonLinks.length > 0, "비로그인 랜딩에 다운로드 링크가 없다");
+      const anonWant = expectedArtifacts(TABLE, LATEST).filter((a) => a.kind !== "app-tar").length;
+      must(anonLinks.length === anonWant, `비로그인 다운로드 링크 ${anonLinks.length}개, 기대 ${anonWant}개`);
+      // extractDownloadLinks는 파일 확인 표(해시가 있는 행)를 읽는다: 같은 링크가 주 표(다른 운영체제)에도 있어야 한다
+      for (const l of anonLinks) must(anon.html.split(`href="${l.href}"`).length - 1 >= 2, `비로그인 주 표에 ${l.file} 링크가 없다`);
       const anonDl = await req("GET", anonLinks[0].href);
       isStatus(anonDl, 200, "쿠키 없이 받기");
       must((await sha256Hex(anonDl.bytes)) === anonLinks[0].sha256, "쿠키 없이 받은 파일이 표의 sha256과 다르다");

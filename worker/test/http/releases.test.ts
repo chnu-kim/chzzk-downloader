@@ -66,6 +66,7 @@ describe("보이는 키 표", () => {
     ["none", R("unlisted.bin"), 401, "invalid_token"],
     ["none", R("x.bin", "0.9.9"), 401, "invalid_token"],
     ["none", "/releases/0.9.9/SHA256SUMS", 404, "not_found"],
+    ["none", R(LISTED4, "0.4.0"), 404, "not_found"],
     ["app", R("SHA256SUMS"), 200],
     ["app", R("manifest.json"), 200],
     ["app", R("previous"), 403, "forbidden"],

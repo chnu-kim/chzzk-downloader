@@ -4,6 +4,7 @@
 
 ## 현재 위치
 
+- **v0.16.0 버전 PR(2026-12-16, 브랜치 `release/v0.16.0`)**: v0.15.0 뒤 사용자에게 보이는 변경은 #274(설치 파일 공개 받기, worker.md 구현 중 변경 113)와 #275(Windows 설치·제거 화면, app.md 구현 중 변경 133) 둘이다. `feat`이라 minor(`release.mjs next-version` 최소 0.16.0). 릴리스 노트 `release/notes/0.16.0.md` 두 줄(각각 사용자 확인, 설치기 줄은 설치기 세션이 전달). 태그 뒤 deploy-worker가 Worker를 재배포하고 배포 뒤 검사 `pub-sums-anon`이 처음 돈다
 - **설치 파일 공개 받기(2026-12-16, 사용자 결정, 브랜치 `feat/public-download`, worker.md 구현 중 변경 113·web.md §15-38)**: 랜딩에서 로그인하지 않아도 [{내 OS}용 받기]·설치 파일 표·파일 확인이 보이고 `/releases/:v/:file`은 `Authorization` 없이 받는다(DO 0회). `latest.json`·`previous`·`/update`는 그대로 인증 뒤이고, 자격 없이 안 보이는 키는 옛 계약대로 401. 웹 로그인 폼은 로그인 절의 테두리 버튼으로 옮겼고 `loginForFiles` 문구는 지웠다(사용자 결정). 남은 것: PR·Codex 리뷰, `design-worker` 기준선(랜딩 넷 바뀜, CI artifact `shots.mjs --accept --target worker`), 운영 배포(다음 릴리스 태그의 deploy-worker)
 - **Windows 설치·제거 화면(2026-12-16, 브랜치 `feat/win-installer-ui`, app.md 구현 중 변경 133)**: NSIS 기본 마법사(영문 4쪽)를 시안 C(위 어두운 면 + 앱 아이콘, 아래 [설치] 하나) 한 화면 흐름으로 바꿨다. 업데이트 창(`/P /UPDATE`)·조용한 설치(`/S`)는 그대로. 이 PC(Windows 11)에서 설치·위치 변경·다시 설치·실패·제거·`/S`·`/P /UPDATE`를 직접 확인했다. 함께: Windows CRLF 체크아웃에서 `versions` gate가 늘 실패하던 것 수정(`ci:`). 남은 것: Windows 10 실기기·125/150% 배율·키보드·화면 읽기 확인.
 - **v0.15.0 릴리스(2026-11-02)**: 태그 `cf7cdf2`(버전 PR #249), release 실행 41438392043 한 번에 전 단계 성공(gate·xtask·build 3 OS·smoke·stage·sign-publish·verify·prune·deploy-worker·report). master 실행 41437055212의 `ci-ok`·`e2e-native` 둘 녹색. 남은 것: 실기 확인(VoiceOver·NVDA 작업 행 이름·25% 낭독·상주 라이브 영역, macOS ⌘Z 되돌리기, platform.md §21 M26~M28).

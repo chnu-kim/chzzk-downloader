@@ -2572,8 +2572,10 @@ dl.summary {
   min-width: 0;
 }
 
-/* 대상 크기(WCAG 2.5.8): 목록·표·버튼 줄에서 혼자 놓인 링크는 --hit-min 이상이다. 문단 안 링크만 예외다 */
+/* 대상 크기(WCAG 2.5.8): 목록·표·버튼 줄에서 혼자 놓인 링크(문서 지도·위치 줄 포함)는 --hit-min 이상이다. 문단 안 링크만 예외다 */
 main li > a:only-child,
+.doc-links > li > a,
+.crumbs a,
 main td a,
 main th a,
 .actions > a {
@@ -2793,4 +2795,4 @@ ol.hangul {
   }
 }
 `;
-export const SITE_CSS_HASH = "5a7566b88d09fb7c";
+export const SITE_CSS_HASH = "903dd325995a900f";

@@ -110,7 +110,7 @@ for (const vp of VIEWPORTS) {
         test(p.name, async ({ page }) => {
           const csp = await open(page, p.build);
 
-          // 읽기 척도는 랜딩과 읽기 페이지에만 있다(나머지는 앱 척도)
+          // 읽기 척도는 UI 셸(내 기기·관리) 밖의 모든 페이지에 있다(ADR-0037)
           expect.soft(await page.locator('main[data-scale="reading"]').count(), "읽기 척도(main[data-scale])").toBe(READING_PAGES.has(p.name) ? 1 : 0);
           expect.soft(await page.locator("h1").count(), "h1 개수").toBe(1);
           expect.soft(await axeViolations(page), "axe 위반(WCAG 2.x A·AA)").toEqual([]);
@@ -165,7 +165,7 @@ test.describe("320 리플로우", () => {
   }
 });
 
-test("페이지 목록은 스물셋이고 이름이 겹치지 않는다", () => {
-  expect(PAGES.length).toBe(23);
-  expect(new Set(PAGES.map((p) => p.name)).size).toBe(23);
+test("페이지 목록은 스물아홉이고 이름이 겹치지 않는다", () => {
+  expect(PAGES.length).toBe(29);
+  expect(new Set(PAGES.map((p) => p.name)).size).toBe(29);
 });

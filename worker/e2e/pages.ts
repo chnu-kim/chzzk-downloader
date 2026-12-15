@@ -11,10 +11,14 @@ import { renderAdmin, renderDisallowConfirm, type AdminModel } from "../src/http
 import { asset } from "../src/http/assets";
 import { COPY } from "../src/http/copy";
 import type { Downloads } from "../src/http/landing";
-import { renderLanding, type MemberModel } from "../src/http/landing-view";
+import { renderDoc, renderDocsHome, renderLegal, renderNotFound } from "../src/http/docs-view";
+import { DOCS } from "../src/http/docs.generated";
+import { LEGAL } from "../src/http/legal.generated";
+import { renderDownload, renderLanding } from "../src/http/landing-view";
+import { type MemberModel, renderMe } from "../src/http/me-view";
 import { donePage, loginConfirmPage, noticePage } from "../src/http/pages";
 import { renderDelegationDone, renderInvite, renderInviteConfirm, renderInviteOwn } from "../src/http/invite-view";
-import { renderHelp, renderLicenses, renderPrivacy } from "../src/http/reading-view";
+import { renderHelp, renderLicenses } from "../src/http/reading-view";
 import type { Ctx } from "../src/routes";
 import type { AdminView } from "../src/store/types";
 
@@ -69,6 +73,11 @@ const member: MemberModel = {
 
 const MEMBER_NAV = { kind: "member", channelName: "합성채널", isAdmin: true } as const;
 const ANON_NAV = { kind: "anon" } as const;
+const pick = <T,>(xs: readonly T[], at: (x: T) => boolean, what: string): T => {
+  const x = xs.find(at);
+  if (x === undefined) throw new Error(`${what}가 생성 모듈에 없다`);
+  return x;
+};
 
 const adminView: AdminView = {
   allowlist: [
@@ -96,12 +105,14 @@ export interface PageDef {
   readonly build: () => Response | Promise<Response>;
 }
 
-/** 갤러리가 도는 스물셋 페이지(계약 §5, 위임 일곱은 구현 중 변경 106) */
+/** 갤러리가 도는 페이지(계약 §5, 위임 일곱은 구현 중 변경 106, 사이트 개편은 worker.md 구현 중 변경 114) */
 export const PAGES: readonly PageDef[] = [
-  { name: "landing-anon", build: () => renderLanding(config, { entry: MAC, nav: ANON_NAV, flash: null, downloads, member: null }) },
-  { name: "landing-member-mac", build: () => renderLanding(config, { entry: MAC, nav: MEMBER_NAV, flash: null, downloads, member }) },
-  { name: "landing-member-unknown", build: () => renderLanding(config, { entry: UNKNOWN, nav: MEMBER_NAV, flash: null, downloads, member }) },
-  { name: "landing-phone", build: () => renderLanding(config, { entry: PHONE, nav: ANON_NAV, flash: null, downloads, member: null }) },
+  { name: "landing-anon", build: () => renderLanding(config, { entry: MAC, downloads }) },
+  { name: "landing-unknown", build: () => renderLanding(config, { entry: UNKNOWN, downloads }) },
+  { name: "landing-phone", build: () => renderLanding(config, { entry: PHONE, downloads }) },
+  { name: "download", build: () => renderDownload(config, { entry: MAC, downloads }) },
+  { name: "me-anon", build: () => renderMe(config, { nav: ANON_NAV, flash: null, member: null }) },
+  { name: "me-member", build: () => renderMe(config, { nav: MEMBER_NAV, flash: null, member }) },
   { name: "admin", build: () => renderAdmin(config, adminModel) },
   {
     name: "admin-error",
@@ -123,19 +134,24 @@ export const PAGES: readonly PageDef[] = [
   { name: "login-confirm", build: () => loginConfirmPage(config) },
   { name: "outdated-app", build: () => noticePage(config, 200, COPY.outdatedApp.title, COPY.outdatedApp.body) },
   { name: "error-404", build: () => noticePage(config, 404, COPY.linkGone.title, COPY.linkGone.body) },
+  { name: "not-found", build: () => renderNotFound(config, "/docs/nope") },
   { name: "invite-anon", build: () => renderInvite(config, { ownerName: "합성채널", token: INVITE_TOKEN }) },
   { name: "invite-confirm", build: () => renderInviteConfirm(config, { ownerName: "합성채널", me: "합성 편집자", csrf: CSRF, token: INVITE_TOKEN, nav: MEMBER_NAV }) },
   { name: "invite-own", build: () => renderInviteOwn(config, MEMBER_NAV) },
   { name: "invite-gone", build: () => noticePage(config, 404, COPY.invite.gone.title, COPY.invite.gone.body) },
   { name: "invite-full", build: () => noticePage(config, 409, COPY.invite.full.title, COPY.invite.full.body) },
   { name: "delegation-done", build: () => renderDelegationDone(config, { ownerName: "합성채널", ownerChannelId: B2, me: "합성 편집자", csrf: CSRF, entry: MAC, nav: MEMBER_NAV }) },
-  { name: "help", build: () => renderHelp(config, ANON_NAV) },
-  { name: "privacy", build: () => renderPrivacy(config, ANON_NAV) },
-  { name: "licenses", build: () => renderLicenses(config, ANON_NAV) },
+  { name: "docs-home", build: () => renderDocsHome(config) },
+  { name: "doc", build: () => renderDoc(config, pick(DOCS, (d) => d.slug === "install", "docs/install")) },
+  { name: "help", build: () => renderHelp(config) },
+  { name: "privacy", build: () => renderLegal(config, pick(LEGAL, (l) => l.slug === "privacy", "legal/privacy")) },
+  { name: "terms", build: () => renderLegal(config, pick(LEGAL, (l) => l.slug === "terms", "legal/terms")) },
+  { name: "licenses", build: () => renderLicenses(config) },
 ];
 
-/** 읽기 척도(main[data-scale=reading])를 쓰는 페이지: 랜딩 넷과 읽기 페이지 셋(계약 §2.6) */
-export const READING_PAGES: ReadonlySet<string> = new Set(["landing-anon", "landing-member-mac", "landing-member-unknown", "landing-phone", "help", "privacy", "licenses"]);
+/** 앱 척도(UI 셸, ADR-0037)를 쓰는 페이지: 내 기기·관리. 나머지(띠·문서·상태 셸)는 main[data-scale=reading]이다(계약 §2.6) */
+const UI_PAGES: ReadonlySet<string> = new Set(["me-anon", "me-member", "admin", "admin-error", "admin-confirm"]);
+export const READING_PAGES: ReadonlySet<string> = new Set(PAGES.map((p) => p.name).filter((n) => !UI_PAGES.has(n)));
 
 /**
  * 가짜 출처를 연다. /assets/*는 실제 에셋 표(스타일시트·아이콘)에서 주고, 문서 요청은 res의 본문·헤더를 그대로 준다.

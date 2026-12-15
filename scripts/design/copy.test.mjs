@@ -16,6 +16,7 @@ import {
   parseDocKeys,
   parseGlossaryTable,
   parseNewCopyPairs,
+  mdLiteral,
   tokenize,
 } from './copy.mjs';
 
@@ -318,13 +319,65 @@ export function errorCopy(e) {
 // help/*.md
 // ---------------------------------------------------------------------------
 
-test('help/*.md: DC1·DC2·DC5가 적용되고 DC7(번호)은 적용되지 않는다', () => {
+test('help/*.md: 웹 deck(합쇼체) 규칙. DC1이 적용되고 해요체는 DC2, ~하세요는 통과, DC7(번호)은 적용되지 않는다', () => {
   const v = run({
-    'help/a.md': '# 도움말\n\n1. 링크를 열어 주세요.\n2. 확인하세요.\n\n```\n링크 코드 블록은 안 본다\n```\n',
+    'help/a.md': '# 도움말\n\n1. 링크를 열어 주세요.\n2. 확인해요.\n3. 확인하세요.\n\n```\n링크 코드 블록은 안 본다\n```\n',
   });
   assert.ok(v.some((x) => x.file === 'help/a.md' && x.rule === 'DC1' && x.line === 3));
   assert.ok(v.some((x) => x.file === 'help/a.md' && x.rule === 'DC2' && x.line === 4));
-  assert.ok(!v.some((x) => x.file === 'help/a.md' && (x.rule === 'DC7' || x.line > 5)));
+  assert.ok(!v.some((x) => x.file === 'help/a.md' && x.line === 5));
+  assert.ok(!v.some((x) => x.file === 'help/a.md' && (x.rule === 'DC7' || x.line > 6)));
+});
+
+// ---------------------------------------------------------------------------
+// 웹·앱 deck 분리(ADR-0034)
+// ---------------------------------------------------------------------------
+
+test('deck 분리: 웹 원천(copy.ts·site/)의 해요체는 DC2, 앱 원천(ko.ts)의 합쇼체 ~하세요는 DC2', () => {
+  const web = run({ 'worker/src/http/copy.ts': "export const COPY = { a: { body: '다시 로그인해 주세요. 끝났어요.' } } as const;\n" });
+  assert.ok(has(web, 'DC2'));
+  const webOk = run({ 'worker/src/http/copy.ts': "export const COPY = { a: { body: '다시 로그인하세요. 끝났습니다. 필요한 것만 받습니다.' } } as const;\n" });
+  assert.ok(!has(webOk, 'DC2'));
+  const site = run({ 'site/docs/x.md': '# 설치\n\n받으면 돼요.\n' });
+  assert.ok(site.some((x) => x.file === 'site/docs/x.md' && x.rule === 'DC2' && x.line === 3));
+  const app = run(ko("  'toast.done': '다시 시도하세요',"));
+  assert.ok(has(app, 'DC2'));
+  const appOk = run(ko("  'toast.done': '다시 시도해 주세요',"));
+  assert.ok(!has(appOk, 'DC2'));
+});
+
+test('웹 제목·라벨과 md 제목은 명사형: ‘다’·‘요’로 끝나면 DC5, ‘필요’·‘중요’는 통과', () => {
+  const v = run({ 'worker/src/http/copy.ts': "export const COPY = { gone: { title: '주소가 만료되었습니다' }, upd: { title: '업데이트 필요' }, x: { label: '정리했어요' } } as const;\n" });
+  assert.ok(has(v, 'DC5', '주소가 만료되었습니다'));
+  assert.ok(has(v, 'DC5', '정리했어요'));
+  assert.ok(!v.some((x) => x.text === '업데이트 필요'));
+  const md = run({ 'site/docs/x.md': '# 설치하기\n\n## 받는 방법이에요\n\n본문입니다.\n' });
+  assert.ok(md.some((x) => x.file === 'site/docs/x.md' && x.rule === 'DC5' && x.line === 3));
+  assert.ok(!md.some((x) => x.line === 1 || x.line === 5));
+});
+
+test('DC6 사실 상수: 비공식 고지는 deck마다 문체가 달라도 되지만 사실 낱말이 빠지면 잡는다', () => {
+  const app = ko("  'app.title': 'VOD 클립 다운로더',\n  'notice.unofficial': 'VOD 클립 다운로더는 네이버나 치지직과 관련 없는 비공식 도구예요. NAVER Corp.',");
+  const same = run({ ...app, 'worker/src/http/copy.ts': "export const COPY = { siteName: 'VOD 클립 다운로더', notice: { unofficial: 'VOD 클립 다운로더는 네이버나 치지직과 관련 없는 비공식 도구입니다. NAVER Corp.' } } as const;\n" });
+  assert.ok(!has(same, 'DC6'));
+  const missing = run({ ...app, 'worker/src/http/copy.ts': "export const COPY = { siteName: 'VOD 클립 다운로더', notice: { unofficial: 'VOD 클립 다운로더는 치지직과 관련 없는 도구입니다. NAVER Corp.' } } as const;\n" });
+  assert.ok(has(missing, 'DC6', 'NOTICE_UNOFFICIAL'));
+});
+
+test('법률 예외: site/legal/ 안의 ‘제3자 제공’은 통과, 그 밖의 웹 원천에서는 용어집 위반이다', () => {
+  const legal = run({ 'site/legal/privacy.md': '# 개인정보 처리방침\n\n제3자 제공은 하지 않습니다.\n' });
+  assert.ok(!legal.some((x) => x.file === 'site/legal/privacy.md'));
+  const doc = run({ 'site/docs/x.md': '# 계정\n\n제3자 제공은 하지 않습니다.\n' });
+  assert.ok(doc.some((x) => x.file === 'site/docs/x.md' && x.line === 3));
+});
+
+test('mdLiteral: 표지·링크 주소·이미지 이름을 떼고 글자만 남긴다', () => {
+  assert.deepEqual(mdLiteral('## 설치 방법 {#install}'), { v: '설치 방법', heading: true });
+  assert.deepEqual(mdLiteral('- [설치 파일](/download)을 받으세요.'), { v: '설치 파일을 받으세요.', heading: false });
+  assert.deepEqual(mdLiteral('![받기 목록 화면](jobs.png "받기 목록")'), { v: '받기 목록 화면 받기 목록', heading: false });
+  assert.deepEqual(mdLiteral('> [!주의] **덮어쓰지** 않습니다.'), { v: '덮어쓰지 않습니다.', heading: false });
+  assert.deepEqual(mdLiteral('| 이름 | 뜻 |'), { v: '이름 뜻', heading: false });
+  assert.deepEqual(mdLiteral('|---|---|'), { v: '', heading: false });
 });
 
 // ---------------------------------------------------------------------------

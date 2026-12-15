@@ -245,7 +245,7 @@ describe("문구", () => {
     const land = await (await new Browser().get("/")).text();
     expect(land).toContain(COPY.anonLead);
     expect(land).not.toContain("허가받은 채널만 쓸 수 있어요");
-    expect(land).toContain("로그인할 수 없으면 이유와 다음에 할 일을 앱이 알려 줘요.");
+    expect(land).toContain("로그인할 수 없으면 이유와 다음에 할 일을 앱이 알려 줍니다.");
     const help = await (await new Browser().get("/help")).text();
     expect(help).toContain('id="login-denied"');
     expect(help).toContain("로그인이 거부될 때");

@@ -738,7 +738,7 @@ const scenarios = [
       must(/^[A-Za-z0-9_-]{22}$/.test(handle), "미끼 loginUrl의 handle이 22자 b64url이 아니다");
       const page = await browserGet(new CookieJar(), new URL(d.loginUrl).pathname);
       isStatus(page, 200, "미끼 안내 페이지");
-      must(page.html.includes("앱을 업데이트해야 해요"), "안내 페이지에 업데이트 문구가 없다");
+      must(page.html.includes("앱 업데이트 필요"), "안내 페이지에 업데이트 문구가 없다");
       const poll = await jsonPost("/auth/poll", {});
       isStatus(poll, 404, "poll 비석");
       must(json(poll).code === "app_outdated", "poll 비석의 code가 app_outdated가 아니다");
@@ -838,7 +838,7 @@ const scenarios = [
       must(to.pathname === "/auth/done" && to.searchParams.get("r") === "denied", "거부 콜백이 /auth/done?r=denied로 보내지 않았다");
       const done = await browserGet(jar, `${to.pathname}${to.search}`);
       isStatus(done, 200, "거부 페이지");
-      must(done.html.includes("초대는 기록해 뒀어요.") && done.html.includes(`‘${FAKE_ACCOUNTS.b2.channelName}’`), "거부 페이지에 초대 줄이 없다");
+      must(done.html.includes("초대는 기록해 두었습니다.") && done.html.includes(`‘${FAKE_ACCOUNTS.b2.channelName}’`), "거부 페이지에 초대 줄이 없다");
       const me = await meOf(S.dlg.b2A);
       must(me.editors.length === 1 && me.editors[0].channelId === ID("c3") && me.editors[0].status === "pending", "주인의 editors에 기다리는 c3가 하나 없다");
       must(me.pendingInviteUntil === null, "청구된 초대인데 pendingInviteUntil이 null이 아니다");
@@ -998,7 +998,7 @@ const scenarios = [
       must(jarC.has("cdl_s") && !jarC.has("cdl_f") && !jarC.has("cdl_flash"), "수락 콜백의 쿠키가 세션 하나뿐이 아니다");
       const done = await browserGet(jarC, `/me/delegations/done/${ID("b2")}`);
       isStatus(done, 200, "완료 페이지");
-      for (const t of [FAKE_ACCOUNTS.b2.channelName, "편집자가 됐어요", 'action="/me/delegations/leave"', `name="owner" value="${ID("b2")}"`]) must(done.html.includes(t), `완료 페이지에 ${t}가 없다`);
+      for (const t of [FAKE_ACCOUNTS.b2.channelName, "편집자 등록 완료", 'action="/me/delegations/leave"', `name="owner" value="${ID("b2")}"`]) must(done.html.includes(t), `완료 페이지에 ${t}가 없다`);
       must(!done.html.includes("<script>alert(1)</script>"), "완료 페이지에 c3 이름이 이스케이프되지 않고 나왔다");
       must((await meOf(S.dlg.b2A)).editors.some((e) => e.channelId === ID("c3") && e.status === "active"), "수락 뒤 주인의 editors에 활성 c3가 없다");
 
@@ -1007,15 +1007,15 @@ const scenarios = [
       const out = await browserPost(jarC, done, "/me/delegations/leave", { csrf, owner: ID("b2") });
       isStatus(out, 303, "웹 그만두기");
       must(new URL(out.headers.get("location") ?? "", E2E_ORIGIN).pathname === "/", "웹 그만두기가 /로 보내지 않았다");
-      must((await browserGet(jarC, "/")).html.includes("편집자를 그만뒀어요."), "그만둔 뒤 랜딩에 알림이 없다");
+      must((await browserGet(jarC, "/")).html.includes("편집자를 그만두었습니다."), "그만둔 뒤 랜딩에 알림이 없다");
       isStatus(await browserPost(jarC, done, "/me/delegations/leave", { csrf, owner: ID("b2") }), 303, "웹 그만두기 다시");
-      must((await browserGet(jarC, "/")).html.includes("이미 처리됐어요."), "다시 그만둔 뒤 랜딩에 이미 처리됨 알림이 없다");
+      must((await browserGet(jarC, "/")).html.includes("이미 처리되었습니다."), "다시 그만둔 뒤 랜딩에 이미 처리됨 알림이 없다");
       must((await meOf(S.dlg.b2A)).editors.length === 0, "웹으로 그만둔 뒤에도 주인의 editors가 남았다");
 
       // 4. 같은 토큰 두 번
       const gone = await browserGet(jarC, t2.path);
       isStatus(gone, 404, "쓴 초대 주소");
-      must(gone.html.includes("초대 주소가 만료됐어요"), "쓴 초대 주소 페이지에 만료 안내가 없다");
+      must(gone.html.includes("초대 주소 만료"), "쓴 초대 주소 페이지에 만료 안내가 없다");
 
       // 5. 자기 초대
       const t3 = await makeInvite();
@@ -1027,7 +1027,7 @@ const scenarios = [
       isStatus(callbackB, 303, "b2 웹 콜백");
       const own = await browserGet(jarB, t3.path);
       isStatus(own, 200, "자기 초대 페이지");
-      must(own.html.includes("내 채널의 초대 주소예요"), "자기 초대 페이지에 안내가 없다");
+      must(own.html.includes("내 채널의 초대 주소"), "자기 초대 페이지에 안내가 없다");
 
       // 6. 이미 로그인한 확인 페이지 → [편집자 되기]
       const confirm = await browserGet(jarC, t3.path);
@@ -1106,7 +1106,7 @@ const scenarios = [
       isStatus(callback, 303, "차단된 d4의 웹 콜백");
       const done = await browserGet(wjar, "/auth/done?r=denied");
       isStatus(done, 200, "차단된 d4의 완료 페이지");
-      must(done.html.includes("사용이 막힌 채널이에요"), "완료 페이지에 차단 문구가 없다");
+      must(done.html.includes("사용이 막힌 채널"), "완료 페이지에 차단 문구가 없다");
       const adm = await browserGet(jar, "/admin");
       must(adm.html.includes('id="tbl-blocked"') && adm.html.includes(ID("d4")), "/admin 차단한 채널 표에 d4가 없다");
     },

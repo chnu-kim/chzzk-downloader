@@ -191,7 +191,7 @@ describe("flash 알림(web.md §6.3): 303 뒤 GET 한 번만", () => {
     expect(second.headers.getSetCookie()).toEqual([]);
   });
 
-  it("로그인 직후 첫 GET /에만 '로그인했어요' 배너", async () => {
+  it("로그인 직후 첫 GET /에만 '로그인 완료' 배너", async () => {
     const { browser, callback } = await webLoginHttp(fake, "b2");
     expect(callback.headers.getSetCookie().filter((c) => c.startsWith("cdl_flash="))).toEqual([FLASH_SET("loggedIn")]);
     const t = await (await browser.get("/")).text();
@@ -248,8 +248,8 @@ describe("골격: 색인·OG·/auth/*의 헤더", () => {
       expect([path, res.headers.get("X-Robots-Tag")]).toEqual([path, "noindex"]);
       const t = await res.text();
       expect([path, t.includes("og:")]).toEqual([path, false]);
-      // 읽기 척도는 랜딩(과 읽기 페이지)뿐이다
-      expect([path, t.includes("data-scale")]).toEqual([path, false]);
+      // 앱 척도(UI 셸)는 관리 화면뿐이다. 상태 셸(결과·옛 앱·만료)은 읽기 척도다(ADR-0037·0046)
+      expect([path, t.includes("data-scale")]).toEqual([path, path !== "/admin"]);
     }
   });
 
@@ -262,12 +262,13 @@ describe("골격: 색인·OG·/auth/*의 헤더", () => {
     ];
     for (const path of pages) {
       const t = await (await new Browser().get(path)).text();
-      expect([path, t.includes("/#start")]).toEqual([path, false]);
-      expect([path, t.includes('href="/help"')]).toEqual([path, true]);
+      // 흐름 화면의 머리글은 [도움말] 하나다(ADR-0041)
+      const nav = /<nav class="site-nav" [^>]*>([\s\S]*?)<\/nav>/.exec(t)?.[1] ?? "";
+      expect([path, nav]).toEqual([path, `<a href="/help">${COPY.helpTitle}</a>`]);
     }
-    expect(app.loginHtml.includes("/#start")).toBe(false);
-    // 비로그인 랜딩의 헤더에는 있다
-    expect((await (await new Browser().get("/")).text()).includes('href="/#start"')).toBe(true);
+    expect(app.loginHtml.includes('href="/me"')).toBe(false);
+    // 공개 랜딩의 머리글은 공개 nav 넷이다
+    expect((await (await new Browser().get("/")).text()).includes('<a href="/me">')).toBe(true);
   });
 });
 

@@ -43,7 +43,7 @@ describe("웹 승인·거부", () => {
     expect(cookies).toHaveLength(3);
     expect(cookies[0]).toMatch(/^cdl_s=cdw_[A-Za-z0-9_-]{43}; Max-Age=43200; Path=\/; HttpOnly; SameSite=Lax$/);
     expect(cookies[1]).toBe("cdl_f=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax");
-    // 다음 GET /가 한 번 "로그인했어요"를 보이게 하는 flash(값은 종류 코드뿐)
+    // 다음 GET /가 한 번 "로그인 완료"를 보이게 하는 flash(값은 종류 코드뿐)
     expect(cookies[2]).toBe("cdl_flash=loggedIn; Max-Age=60; Path=/; HttpOnly; SameSite=Lax");
     // 항아리: 세션과 flash가 남는다
     expect([...browser.jar.keys()]).toEqual(["cdl_s", "cdl_flash"]);
@@ -72,7 +72,7 @@ describe("웹 승인·거부", () => {
     expect(browser.jar.size).toBe(0);
     // 다시 열면 F가 없어 이름·ID 없는 일반 문구
     const again = await (await browser.get("/auth/done?r=denied")).text();
-    expect(h1Of(again)).toBe("이 채널은 사용 허가가 없어요");
+    expect(h1Of(again)).toBe("로그인 거부");
     expect(again).not.toContain("채널 ID");
   });
 

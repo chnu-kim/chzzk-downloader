@@ -113,7 +113,7 @@ describe("모양 공통", () => {
   it("flash와 Set-Cookie 헤더는 골격이 처리한다", async () => {
     const res = renderLanding(CONFIG, { ...anon(), flash: "sessionGone", headers: { "Set-Cookie": "a=b" } });
     expect(res.headers.get("Set-Cookie")).toBe("a=b");
-    expect(mainOf(await res.text())).toMatch(/^<section aria-labelledby="flash-body">/);
+    expect(mainOf(await res.text())).toMatch(/^<div class="frame"><section aria-labelledby="flash-body">/);
   });
 
   it("페이지 안 id는 겹치지 않는다(알림·표 이름)", async () => {
@@ -396,7 +396,7 @@ describe("설치하기(§5.1 7번)", () => {
     expect(linux).toContain("libfuse2t64");
     expect(linux).toContain(`chmod +x ${FILES.appimage}`);
     expect(linux).toContain(`sudo apt install ./${FILES.deb}`);
-    expect(linux).toContain("관리자 권한이 필요할 수 있어요");
+    expect(linux).toContain("관리자 권한이 필요할 수 있습니다");
   });
 
   it("버전을 모르면 명령에 자리표시 파일 이름이 들어간다", async () => {
@@ -466,7 +466,7 @@ describe("로그인·막히면(9·10번)", () => {
   it("h2#login 문단과 loginTwice, h2#help에 /help 링크·reportHelp·landing.contact", async () => {
     const t = await render(anon("mac"));
     expect(t).toContain(`<h2 id="login">${COPY.loginSectionTitle}</h2><p>${COPY.loginSectionBody} ${COPY.loginTwice}</p>`);
-    expect(t).toContain(`<h2 id="help">${COPY.helpSectionTitle}</h2><p><a href="/help">${COPY.helpTitle}</a></p><p>${COPY.reportHelp} ${COPY.landing.contact}</p><p><a href="${COPY.issuesUrl}" rel="noopener noreferrer">${COPY.landing.contactLink}</a></p>`);
+    expect(t).toContain(`<h2 id="help">${COPY.helpSectionTitle}</h2><p><a href="/help">${COPY.helpTitle}</a></p><p>${COPY.reportHelp} ${COPY.landing.contact}</p><p><a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a></p>`);
   });
 
   it("순서: 고지 → CTA → 설치하기 → 파일 확인 → 로그인 → 막히면 → 내 기기 → 로그아웃", async () => {
@@ -523,10 +523,10 @@ describe("내 기기와 로그아웃(11·12번)", () => {
     expect(t).not.toContain('aria-labelledby="devices-caption"');
   });
 
-  it("관리 링크는 본문이 아니라 헤더 nav가 맡는다", async () => {
+  it("관리 링크는 머리글이 아니라 본문의 관리자 줄이 맡는다(ADR-0041·0043)", async () => {
     const t = await render(authed("mac", {}, { isAdmin: true }));
     expect(count(t, /href="\/admin"/g)).toBe(1);
-    expect(mainOf(t)).not.toContain('href="/admin"');
+    expect(mainOf(t)).toContain(`<h2 id="admin">${COPY.adminLink}</h2><p><a href="/admin">${COPY.adminScreen}</a></p>`);
     expect(await render(authed("mac"))).not.toContain('href="/admin"');
   });
 

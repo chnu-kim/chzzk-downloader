@@ -214,7 +214,7 @@ export function renderAdmin(config: Config, m: AdminModel, o: AdminOpts = {}): R
   const summary = errors.length === 0 ? "" : errorSummary(errors);
   const body = html`${summary}<h1>${COPY.adminLink}</h1>${adminsSection(m.admins)}${autoSection(m.view.autoAllow, m.csrf, o)}${allowSection(m.view.allowlist, m.view.allowlistTotal, m.admins, m.csrf, o)}${deniedSection(m.view.denied, m.csrf)}${blockedSection(m.view.blocked, m.view.blockedTotal, m.csrf)}${sessionsSection(m.view.sessions, m.csrf)}${auditSection(m.view.audit)}`;
   return htmlPage(config, o.status ?? 200, COPY.adminLink, body, {
-    scale: "app",
+    shell: "ui",
     nav: m.nav,
     flash: errors.length === 0 ? (o.flash ?? null) : null,
     ...(o.headers === undefined ? {} : { headers: o.headers }),
@@ -229,5 +229,5 @@ export function renderDisallowConfirm(
   const name = dash(m.channelName);
   const button = postButton("/admin/disallow", m.csrf, COPY.audit.disallow, { tone: "danger", fields: { channelId: m.channelId } });
   const body = html`<h1>${COPY.confirmDisallow.title}</h1><dl class="summary"><dt>${COPY.colName}</dt><dd>${name}</dd><dt>${COPY.channelIdLabel}</dt><dd><span class="mono num">${m.channelId}</span></dd><dt>${COPY.colActive}</dt><dd><span class="num">${m.activeSessions}</span></dd></dl><p>${COPY.confirmDisallow.body(name, m.activeSessions)}</p><div class="actions">${button}<a href="/admin">${COPY.confirmDisallow.back}</a></div>`;
-  return htmlPage(config, 200, COPY.confirmDisallow.title, body, { scale: "app", nav: m.nav });
+  return htmlPage(config, 200, COPY.confirmDisallow.title, body, { shell: "ui", nav: m.nav });
 }

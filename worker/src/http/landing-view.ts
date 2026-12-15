@@ -184,17 +184,21 @@ function landingBody(config: Config, m: LandingModel): SafeHtml {
   const phone = m.entry.kind === "phone" ? mobileBlock(config) : "";
   const check = m.downloads.kind === "ok" ? fileCheck(m.downloads) : "";
   // 12. 로그아웃은 테두리 버튼 하나(채움 버튼은 페이지에 하나뿐이다)
-  const tail = member === null ? "" : html`${devicesSection(member)}<div class="actions">${postButton("/auth/web/logout", member.csrf, COPY.logout)}</div>`;
-  return html`${phone}<h1 class="hero">${COPY.siteName}</h1><p class="lead">${lead}</p>${notice({ tone: "info", id: "unofficial", body: COPY.notice.short })}${downloadsBlock(m.downloads, os)}${installSection(m.downloads, os)}${check}${loginSection(member)}<h2 id="help">${COPY.helpSectionTitle}</h2><p><a href="/help">${COPY.helpTitle}</a></p><p>${COPY.reportHelp} ${COPY.landing.contact}</p><p><a href="${COPY.issuesUrl}" rel="noopener noreferrer">${COPY.landing.contactLink}</a></p>${tail}`;
+  // 관리자에게만 관리 화면 입구(머리글에는 관리 링크가 없다, ADR-0041·0043)
+  const adminLine = m.nav.kind === "member" && m.nav.isAdmin ? html`<h2 id="admin">${COPY.adminLink}</h2><p><a href="/admin">${COPY.adminScreen}</a></p>` : "";
+  const tail = member === null ? "" : html`${devicesSection(member)}${adminLine}<div class="actions">${postButton("/auth/web/logout", member.csrf, COPY.logout)}</div>`;
+  return html`${phone}<h1 class="hero">${COPY.siteName}</h1><p class="lead">${lead}</p>${notice({ tone: "info", id: "unofficial", body: COPY.notice.short })}${downloadsBlock(m.downloads, os)}${installSection(m.downloads, os)}${check}${loginSection(member)}<h2 id="help">${COPY.helpSectionTitle}</h2><p><a href="/help">${COPY.helpTitle}</a></p><p>${COPY.reportHelp} ${COPY.landing.contact}</p><p><a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a></p>${tail}`;
 }
 
 /** GET /의 응답. 늘 200, 읽기 척도, 색인·OG를 켠다. 요청 헤더가 바꾸는 것은 감지 결과(순서·강조)뿐이다 */
 export function renderLanding(config: Config, m: LandingModel): Response {
-  return htmlPage(config, 200, COPY.siteTitle, landingBody(config, m), {
-    scale: "reading",
+  // 띠 셸(ADR-0037·0038). 띠 구성은 랜딩 개편이 채운다: 그 전까지 본문 전체를 띠 하나에 둔다
+  return htmlPage(config, 200, COPY.siteTitle, html`<div class="band"><div class="frame prose">${landingBody(config, m)}</div></div>`, {
+    shell: "band",
     nav: m.nav,
+    path: "/",
     index: true,
-    og: true,
+    og: COPY.ogDescription,
     flash: m.flash,
     ...(m.headers === undefined ? {} : { headers: m.headers }),
   });

@@ -48,7 +48,7 @@ describe("SITE_CSS", () => {
     for (const b of blocks) {
       // 블록 끝: 0열의 닫는 중괄호
       const body = b.slice(0, b.indexOf("\n}\n"));
-      const selectors = [...body.matchAll(/^ {2}([^\s{}][^{}]*)\{/gm)].flatMap((m) => m[1].split(",").map((x) => x.trim()));
+      const selectors = [...body.matchAll(/^ {2}([^\s{}][^{}]*)\{/gm)].flatMap((m) => (m[1] ?? "").split(",").map((x) => x.trim()));
       expect(selectors.length).toBeGreaterThan(0);
       for (const sel of selectors) expect(sel.startsWith(".doc-shell")).toBe(true);
     }

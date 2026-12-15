@@ -154,7 +154,7 @@ describe("허용된 사용자", () => {
     const res = await b.get("/");
     expect(res.status).toBe(200);
     const t = await res.text();
-    expect(t).toContain(`‘${FAKE_ACCOUNTS.b2.channelName}’ 채널로 로그인했어요.`);
+    expect(t).toContain(`‘${FAKE_ACCOUNTS.b2.channelName}’ 채널로 로그인했습니다.`);
     // 감지 전(UA 없음)이라 큰 버튼은 없고 표가 열려 있다
     expect(t).not.toContain("btn-lg");
     const sums = new TextDecoder().decode(seed.get(`releases/${V2}/SHA256SUMS`));
@@ -225,7 +225,7 @@ describe("릴리스 상태", () => {
     const res = await b.get("/");
     expect(res.status).toBe(200);
     const t = await res.text();
-    expect(t).toContain("아직 올라온 버전이 없어요.");
+    expect(t).toContain("아직 올라온 버전이 없습니다.");
     expect(t).toContain("내 기기");
   });
 
@@ -235,7 +235,7 @@ describe("릴리스 상태", () => {
     const res = await b.get("/");
     expect(res.status).toBe(200);
     const t = await res.text();
-    expect(t).toContain("설치 파일 목록을 불러오지 못했어요.");
+    expect(t).toContain("설치 파일 목록을 불러오지 못했습니다.");
     expect(t).toContain("내 기기");
     const events = spy.mock.calls.map((c) => JSON.parse(String(c[0])) as Record<string, unknown>);
     expect(events).toContainEqual({ event: "landing.release_unavailable", level: "warn", reason: "latest_invalid" });
@@ -245,7 +245,7 @@ describe("릴리스 상태", () => {
     const spy = vi.spyOn(console, "log").mockImplementation(() => {});
     const b = await webLogin("b2", viaDist({ hide: [`releases/${V2}/SHA256SUMS`] }));
     const t = await (await b.get("/")).text();
-    expect(t).toContain("설치 파일 목록을 불러오지 못했어요.");
+    expect(t).toContain("설치 파일 목록을 불러오지 못했습니다.");
     const events = spy.mock.calls.map((c) => JSON.parse(String(c[0])) as Record<string, unknown>);
     expect(events).toContainEqual(expect.objectContaining({ event: "landing.release_unavailable", reason: "sums" }));
   });
@@ -264,7 +264,7 @@ describe("R2가 던진다(구현 중 변경 38 (가))", () => {
       const res = await b.get("/");
       expect(res.status).toBe(200);
       const t = await res.text();
-      expect(t).toContain("설치 파일 목록을 불러오지 못했어요.");
+      expect(t).toContain("설치 파일 목록을 불러오지 못했습니다.");
       expect(t).toContain("내 기기");
       expect(t).toContain('action="/auth/web/logout"');
       expect(t).toContain('name="csrf"');
@@ -321,7 +321,7 @@ describe("내 기기", () => {
     const me = await viaExports(`${ORIGIN}/api/me`, { method: "GET", headers: { Authorization: `Bearer ${b2Access}` } });
     expect([me.status, await me.json()]).toEqual([401, { code: "session_revoked" }]);
 
-    // 이미 끊긴 세션도 오류가 아니다: 303 / + 이미 처리됐어요. 알림은 다음 GET에 한 번만 나온다
+    // 이미 끊긴 세션도 오류가 아니다: 303 / + 이미 처리되었습니다. 알림은 다음 GET에 한 번만 나온다
     const again = await web.post(`/me/sessions/${b2AppId}/revoke`, undefined, formBody({ csrf }));
     expect([again.status, again.headers.get("Location")]).toEqual([303, "/"]);
     expect(again.headers.getSetCookie()).toEqual(["cdl_flash=alreadyDone; Max-Age=60; Path=/; HttpOnly; SameSite=Lax"]);

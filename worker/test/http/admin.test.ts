@@ -90,7 +90,7 @@ describe("관리자 판정", () => {
     const res = await s.b.get("/admin");
     expect(res.status).toBe(403);
     expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
-    expect(h1Of(await res.text())).toBe("관리자만 볼 수 있어요");
+    expect(h1Of(await res.text())).toBe("관리자 전용 페이지");
   });
 
   it("a1(관리자): 200, 섹션 제목 일곱 개, 허용목록의 관리자 행에는 [빼기]가 없다", async () => {
@@ -114,7 +114,7 @@ describe("관리자 판정", () => {
     const b = new Browser(viaEnv({ ADMIN_CHANNEL_IDS: "" }));
     const get = await b.get("/admin");
     expect(get.status).toBe(403);
-    expect(h1Of(await get.text())).toBe("아직 관리자가 정해지지 않았어요");
+    expect(h1Of(await get.text())).toBe("관리자 미지정");
     const res = await b.post("/admin/allow", { Origin: "http://evil.example.test" }, formBody({ channelId: C3 }));
     expect(res.status).toBe(403);
     expect(rejectedReasons(spy)).toEqual(["bootstrap"]);
@@ -306,8 +306,8 @@ describe("동작", () => {
     expect((await s.b.post("/admin/allow", undefined, formBody({ csrf: s.csrf }))).status).toBe(400);
     const dup = await s.b.post("/admin/allow", undefined, `csrf=${s.csrf}&channelId=${C3}&channelId=${D4}`);
     expect(dup.status).toBe(400);
-    expect(await dup.text()).toContain("요청을 읽지 못했어요."); // 중복은 bad_body, 없음·형식 틀림은 bad_channel_id
-    expect(await (await s.b.post("/admin/allow", undefined, formBody({ csrf: s.csrf }))).text()).not.toContain("요청을 읽지 못했어요.");
+    expect(await dup.text()).toContain("요청을 읽지 못했습니다."); // 중복은 bad_body, 없음·형식 틀림은 bad_channel_id
+    expect(await (await s.b.post("/admin/allow", undefined, formBody({ csrf: s.csrf }))).text()).not.toContain("요청을 읽지 못했습니다.");
   });
 
   it("allow: 채널 ID 형식 오류는 400 + 관리 화면 다시 그리기(오류 요약·입력값 채움), 아무것도 쓰지 않는다", async () => {
@@ -356,7 +356,7 @@ describe("동작", () => {
     const s = await session("a1");
     const res = await post(s, "/admin/disallow", { channelId: A1 });
     expect(res.status).toBe(409);
-    expect(h1Of(await res.text())).toBe("관리자 채널은 차단할 수 없어요");
+    expect(h1Of(await res.text())).toBe("차단할 수 없는 관리자 채널");
     expect((await s.b.get("/admin")).status).toBe(200);
   });
 
@@ -465,10 +465,10 @@ describe("차단 확인 페이지(예전의 허가 빼기, D54)", () => {
     const member = await session("b2");
     const res = await member.b.get(confirmPath(B2));
     expect(res.status).toBe(403);
-    expect(h1Of(await res.text())).toBe("관리자만 볼 수 있어요");
+    expect(h1Of(await res.text())).toBe("관리자 전용 페이지");
     const boot = await new Browser(viaEnv({ ADMIN_CHANNEL_IDS: "" })).get(confirmPath(B2));
     expect(boot.status).toBe(403);
-    expect(h1Of(await boot.text())).toBe("아직 관리자가 정해지지 않았어요");
+    expect(h1Of(await boot.text())).toBe("관리자 미지정");
   });
 
   it("세션 없음·형식 밖 채널 ID여도 세션 검사가 먼저다(형식 밖 값은 로그인한 관리자에게만 404)", async () => {
@@ -520,7 +520,7 @@ describe("[허용] → 즉시 로그인 성공", () => {
     expect(again.callback.status).toBe(303);
     expect(again.callback.headers.get("Location")).toBe("/");
     expect(again.callback.headers.getSetCookie().some((c) => c.startsWith("cdl_s=cdw_"))).toBe(true);
-    expect(await (await again.browser.get("/")).text()).toContain("‘합성기타D4’ 채널로 로그인했어요.");
+    expect(await (await again.browser.get("/")).text()).toContain("‘합성기타D4’ 채널로 로그인했습니다.");
 
     fake.state.account = "d4";
     const app = await appFlow({ fake });
@@ -541,7 +541,7 @@ describe("관리 POST의 경계(구현 중 변경 38 (카))", () => {
     ] as const) {
       const res = await post(admin, path, fields);
       expect([path, res.status]).toEqual([path, 409]);
-      expect(await res.text()).toContain("관리자 채널은 허가 목록에 넣지 않아요");
+      expect(await res.text()).toContain("허가 목록에 넣지 않는 관리자 채널");
     }
     expect(await hasAllowed(A1)).toBe(false);
     expect(await auditOf()).toEqual(before);

@@ -17,20 +17,20 @@ import { csrfInput, postButton } from "./ui";
 export function renderInvite(config: Config, m: { ownerName: string; token: string }): Response {
   const owner = m.ownerName;
   const body = html`<h1>${COPY.invite.title(owner)}</h1><p>${COPY.invite.body}</p><p>${COPY.landing.consent.collect}</p><p>${COPY.invite.consent.use(owner)}</p><p>${COPY.landing.consent.exclude}</p><p>${COPY.invite.consent.revoke}</p><p><a href="/privacy">${COPY.privacyTitle}</a></p><div class="actions"><form method="post" action="/invite/${m.token}/start"><button type="submit" class="btn btn-primary">${COPY.loginWithChzzk}</button></form></div>`;
-  return htmlPage(config, 200, COPY.invite.title(owner), body, { scale: "app", nav: { kind: "auth" } });
+  return htmlPage(config, 200, COPY.invite.title(owner), body, { shell: "status", nav: { kind: "auth" } });
 }
 
 /** 이미 로그인한 브라우저의 확인: [편집자 되기] 한 번(다음 단계가 하나뿐이라 확인 한 번이 전부다) */
 export function renderInviteConfirm(config: Config, m: { ownerName: string; me: string; csrf: string; token: string; nav: Nav }): Response {
   const owner = m.ownerName;
   const body = html`<h1>${COPY.invite.confirm.title(owner)}</h1><dl class="summary"><dt>${COPY.invite.confirm.owner}</dt><dd>${owner}</dd><dt>${COPY.myChannel}</dt><dd>${m.me}</dd></dl><p>${COPY.invite.confirm.body(owner)}</p><p>${COPY.invite.confirm.body2(owner)}</p><div class="actions"><form method="post" action="/invite/${m.token}/accept">${csrfInput(m.csrf)}<button type="submit" class="btn btn-primary">${COPY.invite.accept}</button></form><a href="/">${COPY.home}</a></div>`;
-  return htmlPage(config, 200, COPY.invite.confirm.title(owner), body, { scale: "app", nav: m.nav });
+  return htmlPage(config, 200, COPY.invite.confirm.title(owner), body, { shell: "status", nav: m.nav });
 }
 
 /** 자기 초대: 상태 제목(info) + 한 줄. 채움 버튼 없음 */
 export function renderInviteOwn(config: Config, nav: Nav): Response {
   const body = html`${statusTitle("info", "muted", COPY.invite.own.title)}<p>${COPY.invite.own.body}</p><p><a href="/">${COPY.home}</a></p>`;
-  return htmlPage(config, 200, COPY.invite.own.title, body, { scale: "app", nav });
+  return htmlPage(config, 200, COPY.invite.own.title, body, { shell: "status", nav });
 }
 
 /**
@@ -45,5 +45,5 @@ export function renderDelegationDone(
   const desktop = m.entry.kind === "phone" || m.entry.inApp !== null ? html`<p>${COPY.inviteDone.desktop}</p>` : "";
   const leave = postButton("/me/delegations/leave", m.csrf, COPY.leaveDelegation, { fields: { owner: m.ownerChannelId } });
   const body = html`${statusTitle("circle-check", "muted", COPY.inviteDone.title(owner))}<dl class="summary"><dt>${COPY.myChannel}</dt><dd>${m.me}</dd></dl><p>${COPY.inviteDone.body(owner)}</p><p>${COPY.inviteDone.refresh}</p>${desktop}<p>${COPY.inviteDone.otherAccount}</p><div class="actions">${leave}<a href="/">${COPY.home}</a></div>`;
-  return htmlPage(config, 200, COPY.inviteDone.title(owner), body, { scale: "app", nav: m.nav });
+  return htmlPage(config, 200, COPY.inviteDone.title(owner), body, { shell: "status", nav: m.nav });
 }

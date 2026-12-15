@@ -38,7 +38,7 @@ export function noticePage(
   const bodyP = body === null ? "" : html`<p>${body}</p>`;
   const back = o.back ?? { href: "/", label: COPY.home };
   return htmlPage(config, status, title, html`${head}${bodyP}<p><a href="${back.href}">${back.label}</a></p>`, {
-    scale: "app",
+    shell: "status",
     nav: o.nav ?? { kind: "auth" },
     ...(o.headers === undefined ? {} : { headers: o.headers }),
   });
@@ -47,7 +47,7 @@ export function noticePage(
 /** 확인 페이지: 폼에 action 속성이 없어(현재 주소로 POST) handle이 본문에 나오지 않는다. [계속]이 이 페이지의 유일한 채움 버튼이다 */
 export function loginConfirmPage(config: Config): Response {
   const body = html`<h1>${COPY.loginTitle}</h1>${notice({ tone: "warning", body: COPY.loginWarning })}<div class="actions"><form method="post"><button type="submit" class="btn btn-primary">${COPY.loginContinue}</button></form></div>`;
-  return htmlPage(config, 200, COPY.loginTitle, body, { scale: "app", nav: { kind: "auth" }, loopbackFormAction: true });
+  return htmlPage(config, 200, COPY.loginTitle, body, { shell: "status", nav: { kind: "auth" }, loopbackFormAction: true });
 }
 
 /** 상태별 제목(h1·<title>)·아이콘·본문. 웹 흐름의 failed는 webBody, 앱 흐름이거나 흐름을 모르면 body를 쓴다 */
@@ -100,7 +100,7 @@ export function donePage(config: Config, r: DoneR, view: DoneView | null, clearF
   const { head, title, body } = doneParts(r, view, entry);
   const failed = (view?.status ?? r) === "failed";
   return htmlPage(config, 200, title, html`${head}${body}<p><a href="/">${COPY.home}</a></p>`, {
-    scale: "app",
+    shell: "status",
     nav: { kind: "auth" },
     // 실패는 200이어도 <title>에 오류 접두를 붙인다(web.md §6.1)
     error: failed,

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // design-copy gate(docs/design/system/governance.md §2.4, DC1~DC12).
-// 문구 원천(copy deck)인 app/src/lib/copy/ko.ts·errors.ts, worker/src/http/copy.ts와 help/*.md를 읽어
-// 용어집·어미·조사·구두점·키 규칙을 검사한다. 기계 원천은 design/copy/terms.json이고,
+// 문구 원천(copy deck)인 app/src/lib/copy/ko.ts·errors.ts, worker/src/http/copy.ts와 help/*.md·site/**/*.md를 읽어
+// 용어집·어미·조사·구두점·키 규칙을 검사한다. deck은 둘이다(ADR-0034): 앱 deck(ko.ts·errors.ts, 해요체)과
+// 웹 deck(copy.ts·help·site, 본문 합쇼체·요청만 ~하세요·제목 명사형). terms.json rules의 deck 값이 규칙을 한쪽에만 건다. 기계 원천은 design/copy/terms.json이고,
 // 사람 원천 content.md §4 용어집 표와 양방향 패리티를 본다(허용 목록 없이 통과해야 한다).
 // 의존성 0(Node 표준 모듈만). 위반 레코드는 계약 §1.3 모양 { rule, file, line, text, msg }.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -21,19 +22,25 @@ export const TERMS_PATH = 'design/copy/terms.json';
 const CONTENT_MD = 'docs/design/system/content.md';
 const DOC_FILES = ['docs/design/system/patterns.md', 'docs/design/system/web.md'];
 const HELP_DIR = 'help';
+/** 웹 문서 원천(ADR-0039). site/legal/ 아래는 법률 문서다(법정 용어 예외, terms.json legal) */
+const SITE_DIR = 'site';
+const LEGAL_PREFIX = 'site/legal/';
 
 const HANGUL = /[\u3131-\u318E\uAC00-\uD7A3]/;
-/** help/*.md에 적용하는 규칙(governance DC11: 도움말 원천은 DC1·DC2·DC5 대상) */
+/** 마크다운 원천(help·site 아래 .md)에 적용하는 규칙(governance DC11: 도움말 원천은 DC1·DC2·DC5 대상) */
 const HELP_RULES = new Set(['DC1', 'DC2', 'DC5']);
+/** deck 종류 → 문체(ADR-0034). 앱은 해요체, 웹은 합쇼체 */
+export const REGISTER = { ko: 'app', errors: 'app', worker: 'web', help: 'web', site: 'web' };
+/** 웹 고지 상수가 앱 값과 함께 담아야 하는 사실 낱말(DC6, ADR-0034). 앱 값에 있으면 웹 값에도 있어야 한다 */
+export const FACT_WORDS = ['VOD 클립 다운로더', '네이버', '치지직', 'NAVER Corp.', '비공식'];
 /** 키 접미로 쓰지 않는 말(content.md §2 키 이름, §15.1 `lead` 없음) */
 const BANNED_SUFFIXES = ['tip', 'why', 'danger', 'word', 'NoBytes', 'lead'];
 /** 앱과 Worker의 값이 바이트까지 같아야 하는 상수(governance DC6, content.md §2 두 deck 공통 상수) */
-const SHARED_CONSTANTS = [
+const SHARED_CONSTANTS = [['skipLink'], ['copyright'], ['app.title', 'siteName']];
+/** 같은 키가 두 deck에 있고 사실 낱말(FACT_WORDS)이 같아야 하는 고지 상수(문체는 deck마다 다르다, ADR-0034) */
+const FACT_CONSTANTS = [
   ['NOTICE_UNOFFICIAL', 'notice.unofficial'],
   ['NOTICE_SHORT', 'notice.short'],
-  ['skipLink'],
-  ['copyright'],
-  ['app.title', 'siteName'],
 ];
 
 // ---------------------------------------------------------------------------
@@ -627,6 +634,11 @@ export function loadTerms(root) {
       bad(`rules ${r.id} 정규식 오류: ${e.message}`);
     }
   }
+  if (t.legal !== undefined) {
+    if (!Array.isArray(t.legal)) bad('legal이 배열이 아니다');
+    for (const l of t.legal) if (typeof l.word !== 'string' || l.word === '' || typeof l.reason !== 'string' || l.reason.trim().length < 4) bad('legal 항목은 { word, reason(4자 이상) } 이어야 한다');
+  }
+  for (const r of t.rules) if (r.deck !== undefined && r.deck !== 'app' && r.deck !== 'web') bad(`rules ${r.id}의 deck은 app·web 중 하나다`);
   for (const a of t.allow) {
     if (typeof a.key !== 'string' || typeof a.word !== 'string' || typeof a.reason !== 'string' || a.reason.trim().length < 4) {
       bad('allow 항목은 { key, word, reason(4자 이상) } 이어야 한다');
@@ -673,7 +685,7 @@ export function glossaryParity(root, terms) {
 
 function compileRules(terms) {
   const rules = [];
-  for (const r of terms.rules) rules.push({ id: r.id, re: new RegExp(r.pattern, 'gu'), note: r.note ?? '' });
+  for (const r of terms.rules) rules.push({ id: r.id, re: new RegExp(r.pattern, 'gu'), note: r.note ?? '', deck: r.deck });
   if (terms.interjections.length) {
     const alt = terms.interjections.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
     // 문장 맨 앞의 감탄사만 본다("와"·"아"는 조사·접두와 겹치므로 단독으로 쓰인 자리만)
@@ -682,7 +694,7 @@ function compileRules(terms) {
   for (const g of terms.glossary) {
     for (const a of g.avoid) {
       const p = terms.patterns[a];
-      if (p) rules.push({ id: 'DC1', re: new RegExp(p, 'gu'), note: `용어집: ${g.concept} → ${a}` });
+      if (p) rules.push({ id: 'DC1', re: new RegExp(p, 'gu'), note: `용어집: ${g.concept} → ${a}`, glossary: true });
     }
   }
   return rules;
@@ -713,8 +725,10 @@ function literalViolations(deck, lit, ctx) {
   const val = lit.v;
   const hangul = HANGUL.test(val);
   const key = lit.entryKey;
+  const register = REGISTER[deck.kind];
   for (const r of ctx.rules) {
     if (deck.help && !HELP_RULES.has(r.id)) continue;
+    if (r.deck !== undefined && r.deck !== register) continue;
     if (!ruleApplies(r.id, deck, lit, hangul)) continue;
     if (r.id === 'DC5' && isShellCommand(val)) continue;
     if (r.id === 'DC9' && inPlatform(key)) continue;
@@ -722,9 +736,22 @@ function literalViolations(deck, lit, ctx) {
     const m = r.re.exec(val);
     if (!m) continue;
     if (allowed(ctx.terms, key, m[0], val)) continue;
+    // 웹 질문형 제목(확인 페이지)은 아래 "?" 규칙과 허용 키가 맡는다
+    if (r.deck === 'web' && key !== undefined && /\.title$/.test(key) && /[?？]\s*$/.test(val)) continue;
+    // 법률 원천(site/legal/)의 법정 용어 예외(terms.json legal, ADR-0034)
+    if (r.glossary && deck.legal && (ctx.terms.legal ?? []).some((l) => l.word.includes(m[0]) || m[0].includes(l.word))) continue;
     out.push({ rule: r.id, file: deck.rel, line: lit.line, text: val, msg: `${r.id} 금지: "${m[0]}"${r.note ? ` (${r.note})` : ''}` });
   }
   if (!hangul) return out;
+
+  // 웹 제목은 명사형(ADR-0034·0046): 제목 키(…title·…Title·label)와 마크다운 제목 줄이 ‘다’·‘요’로 끝나지 않는다
+  if (register === 'web') {
+    const last = key?.split('.').pop() ?? '';
+    const titleKey = key !== undefined && (last === 'title' || last === 'label' || /Title$/.test(last));
+    if ((titleKey || lit.heading) && /(?:다|(?<![필중주개])요)[.!]?\s*$/.test(val) && !allowed(ctx.terms, key, '다')) {
+      out.push({ rule: 'DC5', file: deck.rel, line: lit.line, text: val, msg: `DC5 웹 제목은 명사형이다(‘다’·‘요’로 끝나지 않는다)${key ? `: ${key}` : ''}` });
+    }
+  }
 
   // 키 역할(접미)에 기대는 DC5 규칙
   if (key !== undefined && !deck.help) {
@@ -864,24 +891,46 @@ function loadDecks(root) {
   return decks;
 }
 
-function helpDecks(root) {
+/**
+ * 마크다운 한 줄 → 검사할 글자. 문법 표지(제목·목록·인용·콜아웃·표 칸·캡션·메타 머리)와 링크 주소·그림 이름·앵커 id를 뗀다
+ * (문법은 scripts/design/worker-gen.mjs, ADR-0039). 반환 { v, heading }. 표 구분 줄·빈 줄은 v가 빈 글자다
+ */
+export function mdLiteral(raw) {
+  if (/^\s*\|?\s*:?-{3,}/.test(raw)) return { v: '', heading: false };
+  const heading = /^\s*#{1,6}\s/.test(raw);
+  const v = raw
+    .replace(/^\s*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s*(?:\[![^\]]*\]\s*)?|:\s+)/, '')
+    .replace(/^(?:요지|수정|시행|관련):\s*/, '')
+    .replace(/\s*\{#[a-z0-9-]+\}\s*$/, '')
+    .replace(/!\[([^\]]*)\]\(\S+?(?:\s+"([^"]*)")?\)/g, (_, alt, cap) => [alt, cap].filter(Boolean).join(' '))
+    .replace(/\[([^\]]*)\]\([^)\s]*\)/g, '$1')
+    .replace(/\s*\|\s*/g, ' ')
+    .replace(/[*_`]/g, '')
+    .trim();
+  return { v, heading };
+}
+
+/** help/*.md·site/**\/*.md 원천을 웹 deck으로 읽는다 */
+function mdDecks(root) {
   const decks = [];
-  const dir = join(root, HELP_DIR);
-  for (const p of walk(dir, (n) => n.endsWith('.md')).sort()) {
-    const rel = `${HELP_DIR}/${p.slice(dir.length + 1).split('\\').join('/')}`;
-    const literals = [];
-    const lines = readFileSync(p, 'utf8').replace(/\r\n/g, '\n').split('\n');
-    let fenced = false;
-    lines.forEach((raw, k) => {
-      if (/^\s*```/.test(raw)) {
-        fenced = !fenced;
-        return;
-      }
-      if (fenced) return;
-      const v = raw.replace(/^\s*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s*)/, '').replace(/[*_`]/g, '').trim();
-      if (v) literals.push({ t: 'str', v, line: k + 1 });
-    });
-    decks.push({ kind: 'help', rel, help: true, entries: [], literals });
+  for (const [kind, base] of [['help', HELP_DIR], ['site', SITE_DIR]]) {
+    const dir = join(root, base);
+    for (const p of walk(dir, (n) => n.endsWith('.md')).sort()) {
+      const rel = `${base}/${p.slice(dir.length + 1).split('\\').join('/')}`;
+      const literals = [];
+      const lines = readFileSync(p, 'utf8').replace(/\r\n/g, '\n').split('\n');
+      let fenced = false;
+      lines.forEach((raw, k) => {
+        if (/^\s*```/.test(raw)) {
+          fenced = !fenced;
+          return;
+        }
+        if (fenced) return;
+        const { v, heading } = mdLiteral(raw);
+        if (v) literals.push({ t: 'str', v, line: k + 1, heading });
+      });
+      decks.push({ kind, rel, help: true, legal: rel.startsWith(LEGAL_PREFIX), entries: [], literals });
+    }
   }
   return decks;
 }
@@ -889,7 +938,13 @@ function helpDecks(root) {
 function docViolations(root, decks) {
   const out = [];
   const deckKeys = new Map();
+  // 웹 deck 값의 원천은 copy.ts다(ADR-0034): content.md §15 값 대조는 앱 deck 키만, 웹 키는 있기만 하면 된다
+  const webKeys = new Set();
   for (const d of decks) {
+    if (REGISTER[d.kind] === 'web') {
+      for (const e of d.entries) if (!e.synthetic) webKeys.add(e.key);
+      continue;
+    }
     for (const e of d.entries) {
       if (e.synthetic) continue;
       if (!deckKeys.has(e.key)) deckKeys.set(e.key, []);
@@ -901,6 +956,7 @@ function docViolations(root, decks) {
   const { pairs, keys } = parseNewCopyPairs(md);
   for (const p of pairs) {
     const found = deckKeys.get(p.key);
+    if (!found && webKeys.has(p.key)) continue;
     if (!found) {
       out.push({ rule: 'DC10', file: CONTENT_MD, line: p.line, text: p.key, msg: `DC10 content.md §15의 키가 deck에 없다: ${p.key}` });
     } else if (!found.some((f) => f.value.replace(/\s+/g, ' ').trim() === p.value)) {
@@ -912,7 +968,7 @@ function docViolations(root, decks) {
     const doc = readText(root, rel);
     if (doc === null) continue;
     for (const { key, line } of parseDocKeys(doc, keys)) {
-      if (!deckKeys.has(key)) {
+      if (!deckKeys.has(key) && !webKeys.has(key)) {
         out.push({ rule: 'DC10', file: rel, line, text: key, msg: `DC10 ${rel}가 적은 키가 deck에 없다: ${key}` });
       }
     }
@@ -929,6 +985,19 @@ function sharedViolations(decks) {
     for (const e of deck.entries) if (names.includes(e.key) && deck.entries.filter((x) => x.key === e.key).length === 1) return e;
     return null;
   };
+  for (const names of FACT_CONSTANTS) {
+    const a = find(ko, names);
+    const b = find(wk, names);
+    if (a && !b) {
+      out.push({ rule: 'DC6', file: wk.rel, line: 0, text: names[0], msg: `DC6 앱 고지 상수 ${a.key}와 같은 키가 웹 deck에 없다` });
+      continue;
+    }
+    if (!a || !b) continue;
+    const missing = FACT_WORDS.filter((w) => a.value.includes(w) !== b.value.includes(w));
+    if (missing.length > 0) {
+      out.push({ rule: 'DC6', file: wk.rel, line: b.line, text: names[0], msg: `DC6 고지 상수의 사실 낱말이 앱 값과 다르다: ${b.key} (${missing.join('·')})` });
+    }
+  }
   for (const names of SHARED_CONSTANTS) {
     const a = find(ko, names);
     const b = find(wk, names);
@@ -986,7 +1055,7 @@ function sourceViolations(deck) {
 export function check(root = ROOT, { checkRefs = true } = {}) {
   const terms = loadTerms(root);
   const out = [...glossaryParity(root, terms)];
-  const decks = [...loadDecks(root), ...helpDecks(root)];
+  const decks = [...loadDecks(root), ...mdDecks(root)];
   const ctx = { terms, rules: compileRules(terms), root, checkRefs };
   for (const deck of decks) {
     for (const lit of deck.literals) out.push(...literalViolations(deck, lit, ctx));

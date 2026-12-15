@@ -48,16 +48,21 @@ describe.each(PAGES)("%s", (path) => {
     expect(count(t, /<h1[ >]/g)).toBe(1);
     expect(h1Of(t)).toBe(TITLES[path]);
     expect(t).toContain(`<title>${TITLES[path]} · ${COPY.siteName}</title>`);
-    // 읽기 페이지는 og를 두지 않는다(랜딩만)
-    expect(t).not.toContain('property="og:');
+    // 공개·색인 페이지는 OG가 있고 og:url은 이 경로다(ADR-0042)
+    expect(t).toContain(`<meta property="og:url" content="http://localhost:8787${path}">`);
+    expect(t).toContain(`<meta property="og:title" content="${TITLES[path]} · ${COPY.siteName}">`);
     expect(t).not.toContain("<script");
   });
 
-  it("비로그인 헤더: 도움말·로그인, 바닥글 링크 셋과 고지", async () => {
+  it("공개 머리글: 설치·문서·도움말·내 기기(이 페이지만 aria-current), 바닥글에 읽기 페이지 셋과 고지", async () => {
     const t = await (await new Browser().get(path)).text();
-    expect(t).toContain('<a href="/#start">');
+    expect(t).toContain('<a href="/download">');
+    expect(t).toContain('<a href="/me">');
     expect(t).not.toContain('href="/admin"');
-    for (const p of PAGES) expect(t).toContain(`<li><a href="${p}">${TITLES[p]}</a></li>`);
+    expect(t).not.toContain("/#start");
+    expect(count(t, /aria-current="page"/g)).toBe(path === "/help" ? 1 : 0);
+    const footer = /<footer[\s\S]*<\/footer>/.exec(t)?.[0] ?? "";
+    for (const p of PAGES) expect(footer).toContain(`href="${p}">${TITLES[p]}</a></li>`);
     expect(t).toContain(COPY.notice.unofficial);
   });
 
@@ -146,9 +151,9 @@ describe("/privacy", () => {
   it("받는 정보 절이 처음 로그인하면 허가 목록에 저장한다고 적고, 보관 기간 절이 허가·차단 목록을 말한다(allowlist-open.md §5.3)", async () => {
     const t = await (await new Browser().get("/privacy")).text();
     expect(t).toContain(escapeHtml(COPY.privacy.collect.body));
-    expect(t).toContain("처음 로그인하면 채널 이름과 채널 ID를 사용 허가 목록에 저장해요.");
-    expect(t).toContain("허가가 빠질 때까지 남아요.");
-    expect(t).toContain("막는 동안 남아요.");
+    expect(t).toContain("처음 로그인하면 채널 이름과 채널 ID를 사용 허가 목록에 저장합니다.");
+    expect(t).toContain("허가가 빠질 때까지 남습니다.");
+    expect(t).toContain("막는 동안 남습니다.");
   });
 
   it("상수는 모두 나누어떨어지는 값이다(소수점이 화면에 나오지 않는다)", () => {
@@ -171,19 +176,20 @@ describe("/privacy", () => {
     // 둘째 인자는 허가를 기다리는 청구의 보관 기간이다(지금은 같은 30일이라 인자를 바꿔 넣어도 통과하지 않게 함수 자체를 따로 본다)
     expect(t).toContain(`<h2>${COPY.privacy.editors.title}</h2><p>${escapeHtml(COPY.privacy.editors.body(REVOKED_DELEGATION_KEEP_MS / DAY, INVITE_CLAIMED_KEEP_MS / DAY))}</p>`);
     expect(COPY.privacy.editors.body(1, 2)).toContain("허가를 기다리는 동안");
-    expect(COPY.privacy.editors.body(1, 2)).toMatch(/최대 2일 보관해요.*1일 뒤 지워지고/);
+    expect(COPY.privacy.editors.body(1, 2)).toMatch(/최대 2일 보관합니다.*1일 뒤 지워지고/);
     // 허가 행 없는 관리자로 맺은 관계는 관리자에서 빠져도 청소가 지우지 않는다(105 (마)): 처리방침이 그 예외와 지우는 길(연락처)을 말한다(106 (차) ⑥·⑦).
     // 당사자가 끝낼 길이 없으므로(강등된 주인은 로그인 못 하고 편집자 목록은 활성 위임만 보인다) "그만둘 때까지"라고 약속하지 않는다
     expect(COPY.privacy.editors.body(1, 2)).not.toContain("그만둘 때까지");
-    expect(COPY.privacy.editors.body(1, 2)).toContain("관리자 채널이 주인이나 편집자로 맺은 관계는 그 채널이 관리자에서 빠지고 사용 허가도 없으면 더는 쓰이지 않지만, 바로 지워지지는 않아요. 지우려면 아래 연락처로 알려 주세요.");
+    expect(COPY.privacy.editors.body(1, 2)).toContain("관리자 채널이 주인이나 편집자로 맺은 관계는 그 채널이 관리자에서 빠지고 사용 허가도 없으면 더는 쓰이지 않지만, 바로 지워지지는 않습니다. 지우려면 아래 연락처로 알려 주세요.");
     expect(t.indexOf(`<h2>${COPY.privacy.use.title}</h2>`)).toBeLessThan(t.indexOf(`<h2>${COPY.privacy.editors.title}</h2>`));
     expect(t.indexOf(`<h2>${COPY.privacy.editors.title}</h2>`)).toBeLessThan(t.indexOf(`<h2>${COPY.privacy.exclude.title}</h2>`));
   });
 
-  it("관리자는 GitHub 계정 이름, 연락처는 GitHub 이슈 링크다", async () => {
+  it("운영 주체는 개인 개발자, 연락처는 mailto 하나다(저장소 주소 없음, ADR-0041)", async () => {
     const t = await (await new Browser().get("/privacy")).text();
-    expect(t).toContain(`<dt>${COPY.adminsTitle}</dt><dd>${COPY.privacy.operator}</dd>`);
-    expect(t).toContain(`<dt>${COPY.privacy.contact.label}</dt><dd><p>${COPY.landing.contact}</p><p><a href="${COPY.issuesUrl}" rel="noopener noreferrer">${COPY.landing.contactLink}</a></p></dd>`);
+    expect(t).toContain(`<dt>${COPY.privacy.operatorLabel}</dt><dd>${COPY.privacy.operator}</dd>`);
+    expect(t).toContain(`<dt>${COPY.privacy.contact.label}</dt><dd><a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a></dd>`);
+    expect(t).not.toContain("github.com");
   });
 
   it("받는 것·받지 않는 것·해외 서버·끊는 길 절이 있다", async () => {

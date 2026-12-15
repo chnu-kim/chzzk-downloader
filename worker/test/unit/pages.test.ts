@@ -7,7 +7,7 @@ import { html, renderHtml } from "../../src/core/html";
 import { assetPath } from "../../src/http/assets";
 import { COPY } from "../../src/http/copy";
 import type { FlashKind } from "../../src/http/flash";
-import { htmlPage, THEME_COLOR } from "../../src/http/layout";
+import { FOOTER, htmlPage, type Shell, THEME_COLOR } from "../../src/http/layout";
 import { donePage, loginConfirmPage, noticePage } from "../../src/http/pages";
 import { SITE_CSS } from "../../src/http/site-css.generated";
 import { csrfInput, dataTable, disclosure, errorSummary, field, linkButton, notice, postButton, rowHead } from "../../src/http/ui";
@@ -57,14 +57,20 @@ function expectSkeleton(t: string): void {
   expect(countOf(t, /<main id="main"/g)).toBe(1);
   // h1 정확히 하나
   expect(countOf(t, /<h1[ >]/g)).toBe(1);
-  // main의 첫 자식은 알림 배너(section) 또는 h1
-  expect(/^<(section aria-labelledby|h1)/.test(mainOf(t))).toBe(true);
-  // 헤더: 이름 링크 + 배지, 바닥글: 링크 셋 + 비공식 고지, 저작권 줄 없음
+  // main의 첫 자식은 알림 배너(section)·오류 요약·위치 줄 nav 0개 이상 → h1(ADR-0037). 띠 셸의 띠·틀 div는 걷어 내고 본다
+  const inner = mainOf(t).replace(/^(?:<div class="(?:band[^"]*|frame[^"]*)">)+/, "");
+  expect(/^<(section aria-labelledby|nav aria-label="현재 위치"|h1)/.test(inner)).toBe(true);
+  // 헤더: 이름 링크 + 배지(마크 없음, ADR-0041)
   expect(t).toContain(`<a class="site-name" href="/">${COPY.siteName}</a><span class="badge">${COPY.pill}</span>`);
+  // 바닥글: 사이트에 마크업 하나(바이트 동일), 링크 여덟 + 비공식 고지, mailto 하나, 저작권 줄·저장소 주소 없음
   const footer = /<footer[\s\S]*<\/footer>/.exec(t)?.[0] ?? "";
-  for (const href of ["/help", "/privacy", "/licenses"]) expect(footer).toContain(`href="${href}"`);
+  expect(footer).toBe(renderHtml(FOOTER));
+  for (const href of ["/download", "/docs", "/docs/faq", "/help", "/terms", "/privacy", "/licenses"]) expect(footer).toContain(`href="${href}"`);
+  expect(countOf(footer, /href="mailto:/g)).toBe(1);
   expect(footer).toContain(COPY.notice.unofficial);
+  expect(footer).toContain(COPY.operatorLine);
   expect(footer).not.toContain("©");
+  expect(t).not.toContain("github.com");
   // 금지: 스크립트·스타일·비활성·전환
   for (const bad of ["<script", "<style", "style=", " disabled", "transition"]) expect(t).not.toContain(bad);
   // 표가 있으면 모든 th에 scope, 모든 table에 caption, 가로 스크롤 영역에 tabindex·role
@@ -94,72 +100,106 @@ describe("THEME_COLOR", () => {
 
 describe("htmlPage 골격", () => {
   const page = (o: Parameters<typeof htmlPage>[4], status = 200, body = html`<h1>제목</h1><p>본문</p>`) => htmlPage(CONFIG, status, "제목", body, o);
+  const SHELLS: readonly Shell[] = ["band", "doc", "docs", "status", "ui"];
 
-  it("공통 단언: 앱 척도·읽기 척도·anon·auth·member", async () => {
-    for (const scale of ["app", "reading"] as const) {
+  it("공통 단언: 셸 다섯 × anon·auth·member", async () => {
+    for (const shell of SHELLS) {
       for (const nav of [{ kind: "anon" }, { kind: "auth" }, { kind: "member", channelName: "이름", isAdmin: true }] as const) {
-        expectSkeleton(await text(page({ scale, nav })));
+        expectSkeleton(await text(page({ shell, nav })));
       }
     }
   });
 
-  it("읽기 척도만 main에 data-scale, 헤더·main·바닥글의 .col에 .col-reading", async () => {
-    const reading = await text(page({ scale: "reading", nav: { kind: "auth" } }));
-    expect(reading).toContain('<main id="main" class="col col-reading page" data-scale="reading">');
-    expect(countOf(reading, /class="col col-reading"/g)).toBe(2); // 헤더·바닥글
-    const app = await text(page({ scale: "app", nav: { kind: "auth" } }));
-    expect(app).not.toContain("data-scale");
-    expect(app).not.toContain("col-reading");
+  it("셸: ui만 앱 척도, 나머지는 main에 data-scale. docs만 body.doc-shell과 문서 목록 nav(main 앞)", async () => {
+    const at = async (shell: Shell, docsNav?: string) => text(page({ shell, nav: { kind: "auth" }, ...(docsNav === undefined ? {} : { docsNav: html`<nav class="docs-nav" aria-label="문서 목록" data-scale="reading">${docsNav}</nav>` }) }));
+    expect(await at("band")).toContain('<main id="main" class="page-band" data-scale="reading">');
+    expect(await at("status")).toContain('<main id="main" class="frame page-status" data-scale="reading">');
+    expect(await at("doc")).toContain('<div class="frame doc-layout"><main id="main" class="doc-main" data-scale="reading">');
+    const ui = await at("ui");
+    expect(ui).toContain('<main id="main" class="frame page-ui">');
+    expect(ui).not.toContain("data-scale");
+    const docs = await at("docs", "목록");
+    expect(docs).toContain('<body class="web doc-shell">');
+    expect(docs).toContain(`<div class="frame doc-layout"><nav class="docs-nav" aria-label="문서 목록" data-scale="reading">목록</nav><main id="main"`);
+    for (const shell of ["band", "doc", "status", "ui"] as const) expect(await at(shell)).toContain('<body class="web">');
   });
 
   it("<title>: 꼬리는 앱 이름, 400 이상은 오류 접두, error 옵션이 기본을 바꾼다, 랜딩 제목은 꼬리가 없다", async () => {
-    expect(await text(page({ scale: "app", nav: { kind: "auth" } }))).toContain(`<title>제목 · ${COPY.siteName}</title>`);
-    expect(await text(page({ scale: "app", nav: { kind: "auth" } }, 404))).toContain(`<title>${COPY.errorTitlePrefix}제목 · ${COPY.siteName}</title>`);
-    expect(await text(page({ scale: "app", nav: { kind: "auth" }, error: true }))).toContain(`<title>${COPY.errorTitlePrefix}제목 · `);
-    expect(await text(page({ scale: "app", nav: { kind: "auth" }, error: false }, 400))).toContain(`<title>제목 · ${COPY.siteName}</title>`);
-    const landing = await text(htmlPage(CONFIG, 200, COPY.siteTitle, html`<h1>x</h1>`, { scale: "reading", nav: { kind: "anon" } }));
+    expect(await text(page({ shell: "ui", nav: { kind: "auth" } }))).toContain(`<title>제목 · ${COPY.siteName}</title>`);
+    expect(await text(page({ shell: "ui", nav: { kind: "auth" } }, 404))).toContain(`<title>${COPY.errorTitlePrefix}제목 · ${COPY.siteName}</title>`);
+    expect(await text(page({ shell: "ui", nav: { kind: "auth" }, error: true }))).toContain(`<title>${COPY.errorTitlePrefix}제목 · `);
+    expect(await text(page({ shell: "ui", nav: { kind: "auth" }, error: false }, 400))).toContain(`<title>제목 · ${COPY.siteName}</title>`);
+    const landing = await text(htmlPage(CONFIG, 200, COPY.siteTitle, html`<h1>x</h1>`, { shell: "band", nav: { kind: "anon" } }));
     expect(landing).toContain(`<title>${COPY.siteTitle}</title>`);
   });
 
-  it("nav: anon은 [도움말][로그인 /#start], auth는 [도움말]만, member는 관리자에게만 [관리]이고 채널 이름은 링크가 아니다", async () => {
-    const nav = async (n: Parameters<typeof page>[0]["nav"]) => /<nav [^>]*>([\s\S]*?)<\/nav>/.exec(await text(page({ scale: "app", nav: n })))?.[1] ?? "";
-    expect(await nav({ kind: "anon" })).toBe(`<a href="/help">${COPY.helpTitle}</a><a href="/#start">${COPY.loginLink}</a>`);
+  it("nav(ADR-0041): anon은 설치·문서·도움말·내 기기, auth는 [도움말]만, member는 넷 + 채널 이름(링크 아님, [관리] 없음)", async () => {
+    const nav = async (n: Parameters<typeof page>[0]["nav"], path?: string) =>
+      /<nav class="site-nav" [^>]*>([\s\S]*?)<\/nav>/.exec(await text(page({ shell: "ui", nav: n, ...(path === undefined ? {} : { path }) })))?.[1] ?? "";
+    const four = `<a href="/download">${COPY.installNav}</a><a href="/docs">${COPY.docsTitle}</a><a href="/help">${COPY.helpTitle}</a><a href="/me">${COPY.devicesTitle}</a>`;
+    expect(await nav({ kind: "anon" })).toBe(four);
     expect(await nav({ kind: "auth" })).toBe(`<a href="/help">${COPY.helpTitle}</a>`);
-    const admin = await nav({ kind: "member", channelName: "<이름>", isAdmin: true });
-    expect(admin).toBe(`<a href="/help">${COPY.helpTitle}</a><a href="/admin">${COPY.adminLink}</a><span class="site-user">&lt;이름&gt;</span>`);
-    const plain = await nav({ kind: "member", channelName: "이름", isAdmin: false });
-    expect(plain).not.toContain("/admin");
-    expect(plain).not.toContain("/#start");
-    expect(plain).toContain('<span class="site-user">이름</span>');
-    expect(await text(page({ scale: "app", nav: { kind: "auth" } }))).toContain('aria-label="사이트"');
+    expect(await nav({ kind: "member", channelName: "<이름>", isAdmin: true })).toBe(`${four}<span class="site-user">&lt;이름&gt;</span>`);
+    expect(await nav({ kind: "member", channelName: "이름", isAdmin: false })).not.toContain("/admin");
+    expect(await text(page({ shell: "ui", nav: { kind: "auth" } }))).toContain('aria-label="사이트"');
+  });
+
+  it("nav aria-current는 주소가 정확히 같을 때만(문서 장에서는 [문서]에 붙지 않는다)", async () => {
+    const nav = async (path: string) => /<nav class="site-nav" [^>]*>([\s\S]*?)<\/nav>/.exec(await text(page({ shell: "ui", nav: { kind: "anon" }, path })))?.[1] ?? "";
+    expect(await nav("/docs")).toContain(`<a href="/docs" aria-current="page">${COPY.docsTitle}</a>`);
+    expect(countOf(await nav("/docs"), /aria-current/g)).toBe(1);
+    expect(await nav("/docs/install")).not.toContain("aria-current");
+    expect(await nav("/me")).toContain(`<a href="/me" aria-current="page">`);
+    expect(await nav("/")).not.toContain("aria-current");
+  });
+
+  it("바닥글은 셸·nav·경로와 무관하게 바이트까지 같다", async () => {
+    const footers = new Set<string>();
+    for (const shell of SHELLS) {
+      for (const nav of [{ kind: "anon" }, { kind: "auth" }] as const) {
+        const t = await text(page({ shell, nav, path: "/docs" }));
+        footers.add(/<footer[\s\S]*<\/footer>/.exec(t)?.[0] ?? "");
+      }
+    }
+    expect(footers.size).toBe(1);
   });
 
   it("색인: index 옵션이 있을 때만 robots 헤더가 없다", async () => {
-    expect(page({ scale: "app", nav: { kind: "auth" } }).headers.get("X-Robots-Tag")).toBe("noindex");
-    expect(page({ scale: "reading", nav: { kind: "auth" }, index: false }).headers.get("X-Robots-Tag")).toBe("noindex");
-    expect(page({ scale: "reading", nav: { kind: "auth" }, index: true }).headers.get("X-Robots-Tag")).toBeNull();
+    expect(page({ shell: "ui", nav: { kind: "auth" } }).headers.get("X-Robots-Tag")).toBe("noindex");
+    expect(page({ shell: "doc", nav: { kind: "auth" }, index: false }).headers.get("X-Robots-Tag")).toBe("noindex");
+    expect(page({ shell: "doc", nav: { kind: "auth" }, index: true }).headers.get("X-Robots-Tag")).toBeNull();
   });
 
-  it("OG: og 옵션이 있을 때만 description·og:* (랜딩), 그 밖은 og: 0개", async () => {
-    const on = await text(page({ scale: "reading", nav: { kind: "anon" }, index: true, og: true }));
+  it("OG(ADR-0042): 색인 + 요지 + 경로가 있을 때만 description·og:*, og:title은 페이지 제목, og:url은 정규 경로. 그 밖은 0개", async () => {
+    const on = await text(page({ shell: "doc", nav: { kind: "anon" }, index: true, og: "요지 한 줄.", path: "/docs/install" }));
     for (const want of [
-      `<meta name="description" content="${COPY.ogDescription}">`,
-      `<meta property="og:title" content="${COPY.siteTitle}">`,
+      '<meta name="description" content="요지 한 줄.">',
+      `<meta property="og:title" content="제목 · ${COPY.siteName}">`,
       '<meta property="og:type" content="website">',
-      '<meta property="og:url" content="https://worker.test/">',
-      `<meta property="og:description" content="${COPY.ogDescription}">`,
+      '<meta property="og:url" content="https://worker.test/docs/install">',
+      '<meta property="og:description" content="요지 한 줄.">',
       `<meta property="og:image" content="https://worker.test${assetPath("og.png")}">`,
       '<meta property="og:image:width" content="1200">',
       '<meta property="og:image:height" content="630">',
       `<meta property="og:image:alt" content="${COPY.siteTitle}">`,
     ]) expect(on).toContain(want);
-    const off = await text(page({ scale: "reading", nav: { kind: "anon" }, index: true }));
-    expect(off).not.toContain("og:");
-    expect(off).not.toContain('name="description"');
+    const landing = await text(htmlPage(CONFIG, 200, COPY.siteTitle, html`<h1>x</h1>`, { shell: "band", nav: { kind: "anon" }, index: true, og: COPY.ogDescription, path: "/" }));
+    expect(landing).toContain(`<meta property="og:title" content="${COPY.siteTitle}">`);
+    expect(landing).toContain('<meta property="og:url" content="https://worker.test/">');
+    for (const off of [
+      page({ shell: "doc", nav: { kind: "anon" }, index: true, path: "/docs" }),
+      page({ shell: "doc", nav: { kind: "anon" }, og: "요지.", path: "/docs" }),
+      page({ shell: "doc", nav: { kind: "anon" }, index: true, og: "요지." }),
+      page({ shell: "status", nav: { kind: "anon" }, index: true, og: "요지.", path: "/x" }, 404),
+    ]) {
+      const t = await text(off);
+      expect(t).not.toContain("og:");
+      expect(t).not.toContain('name="description"');
+    }
   });
 
   it("headers 옵션은 덮지 않고 더한다(Set-Cookie 여럿)", () => {
-    const res = page({ scale: "app", nav: { kind: "auth" }, headers: [["Set-Cookie", "a=1"], ["Set-Cookie", "b=2"], ["X-Test", "1"]] });
+    const res = page({ shell: "ui", nav: { kind: "auth" }, headers: [["Set-Cookie", "a=1"], ["Set-Cookie", "b=2"], ["X-Test", "1"]] });
     expect(res.headers.getSetCookie()).toEqual(["a=1", "b=2"]);
     expect(res.headers.get("X-Test")).toBe("1");
     expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
@@ -167,8 +207,8 @@ describe("htmlPage 골격", () => {
   });
 
   it("loopbackFormAction은 CSP form-action에 루프백 출처를 더한다", () => {
-    expect(page({ scale: "app", nav: { kind: "auth" } }).headers.get("Content-Security-Policy")).not.toContain("127.0.0.1");
-    expect(page({ scale: "app", nav: { kind: "auth" }, loopbackFormAction: true }).headers.get("Content-Security-Policy")).toContain("http://127.0.0.1:*");
+    expect(page({ shell: "ui", nav: { kind: "auth" } }).headers.get("Content-Security-Policy")).not.toContain("127.0.0.1");
+    expect(page({ shell: "ui", nav: { kind: "auth" }, loopbackFormAction: true }).headers.get("Content-Security-Policy")).toContain("http://127.0.0.1:*");
   });
 
   it("flash: main의 첫 자식 배너 하나, 종류별 문구, 없으면 배너가 없다", async () => {
@@ -185,7 +225,7 @@ describe("htmlPage 골격", () => {
       autoAllowSaved: COPY.autoAllowSaved,
     };
     for (const kind of ["loggedIn", "alreadyDone", "sessionGone", "delegationLeft", "inviteOwn", "inviteFull", "inviteGone", "alreadyEditor", "inviteCancelled", "autoAllowSaved"] as const) {
-      const t = await text(page({ scale: "app", nav: { kind: "auth" }, flash: kind }));
+      const t = await text(page({ shell: "ui", nav: { kind: "auth" }, flash: kind }));
       expectSkeleton(t);
       const main = mainOf(t);
       expect(main.startsWith('<section aria-labelledby="flash-body"><div class="notice notice-banner')).toBe(true);
@@ -194,7 +234,7 @@ describe("htmlPage 골격", () => {
       // 배너 뒤에 h1
       expect(main.indexOf("<h1")).toBeGreaterThan(main.indexOf("</section>"));
     }
-    expect(await text(page({ scale: "app", nav: { kind: "auth" }, flash: null }))).not.toContain("notice");
+    expect(await text(page({ shell: "ui", nav: { kind: "auth" }, flash: null }))).not.toContain("notice-banner");
   });
 });
 
@@ -205,9 +245,9 @@ describe("noticePage", () => {
     expect(res.headers.get("X-Robots-Tag")).toBe("noindex");
     const t = await res.text();
     expectSkeleton(t);
-    expect(h1Text(t)).toBe("로그인 주소가 만료됐어요");
-    expect(t).toContain("<p>앱에서 다시 로그인해 주세요.</p>");
-    expect(t).toContain("<title>오류: 로그인 주소가 만료됐어요 · VOD 클립 다운로더</title>");
+    expect(h1Text(t)).toBe("로그인 주소 만료");
+    expect(t).toContain("<p>앱으로 돌아가 다시 로그인하세요.</p>");
+    expect(t).toContain("<title>오류: 로그인 주소 만료 · VOD 클립 다운로더</title>");
     expect(countOf(mainOf(t), /<a /g)).toBe(1);
     expect(mainOf(t)).toContain(`<a href="/">${COPY.home}</a>`);
     expect(h1Text(t)).not.toBe("안내");
@@ -230,10 +270,10 @@ describe("noticePage", () => {
 
   it("본문이 없으면 문단을 만들지 않고, 200이면 오류 접두를 붙이지 않는다", async () => {
     const adminOnly = await noticePage(CONFIG, 403, COPY.adminOnly.title, null).text();
-    expect(h1Text(adminOnly)).toBe("관리자만 볼 수 있어요");
+    expect(h1Text(adminOnly)).toBe("관리자 전용 페이지");
     expect(mainOf(adminOnly).match(/<p>/g)).toHaveLength(1); // 링크 문단뿐
     const outdated = await noticePage(CONFIG, 200, COPY.outdatedApp.title, COPY.outdatedApp.body).text();
-    expect(outdated).toContain("<title>앱을 업데이트해야 해요 · VOD 클립 다운로더</title>");
+    expect(outdated).toContain("<title>앱 업데이트 필요 · VOD 클립 다운로더</title>");
   });
 
   it("nav 기본은 auth(로그인 링크 없음), 링크 대상과 nav·headers 옵션을 바꿀 수 있다", async () => {
@@ -244,7 +284,9 @@ describe("noticePage", () => {
     expect(mainOf(back)).toContain(`<a href="/admin">${COPY.reloadAdmin}</a>`);
     expect(countOf(mainOf(back), /<a /g)).toBe(1);
     const member = await noticePage(CONFIG, 403, "t", null, { nav: { kind: "member", channelName: "이름", isAdmin: true } }).text();
-    expect(member).toContain('href="/admin"');
+    // member nav는 공개 넷 + 채널 이름이다(관리 링크는 /me 본문이 맡는다, ADR-0041·0043)
+    expect(member).toContain('<span class="site-user">이름</span>');
+    expect(member).toContain('href="/me"');
     const rl = noticePage(CONFIG, 429, "t", null, { headers: { "Retry-After": "30" } });
     expect(rl.headers.get("Retry-After")).toBe("30");
   });
@@ -254,14 +296,14 @@ describe("donePage", () => {
   it("실패: 웹 흐름은 webBody, 앱 흐름·흐름 모름은 body, 제목에 오류 접두(200이어도)", async () => {
     const web = await donePage(CONFIG, "failed", view({ kind: "web", status: "failed" }), null, DESKTOP).text();
     expectSkeleton(web);
-    expect(h1Text(web)).toBe("로그인하지 못했어요");
-    expect(web).toContain("처음 화면에서 다시 로그인해 주세요.");
-    expect(web).not.toContain("앱에서 다시 시도해 주세요.");
-    expect(web).toContain("<title>오류: 로그인하지 못했어요 · VOD 클립 다운로더</title>");
+    expect(h1Text(web)).toBe("로그인 실패");
+    expect(web).toContain("처음 화면에서 다시 로그인하세요.");
+    expect(web).not.toContain("앱으로 돌아가 다시 시도하세요.");
+    expect(web).toContain("<title>오류: 로그인 실패 · VOD 클립 다운로더</title>");
     for (const v of [view({ kind: "app", status: "failed" }), null]) {
       const t = await donePage(CONFIG, "failed", v, null, DESKTOP).text();
-      expect(t).toContain("앱에서 다시 시도해 주세요.");
-      expect(t).not.toContain("처음 화면에서 다시 로그인해 주세요.");
+      expect(t).toContain("앱으로 돌아가 다시 시도하세요.");
+      expect(t).not.toContain("처음 화면에서 다시 로그인하세요.");
     }
   });
 
@@ -301,14 +343,14 @@ describe("donePage", () => {
   it("거부: 채널 이름·ID(콜론 대칭) → 본문 → 다음 행동. 흐름이 없으면 채널 줄이 없다", async () => {
     const t = await donePage(CONFIG, "denied", view({}), null, DESKTOP).text();
     expectSkeleton(t);
-    expect(h1Text(t)).toBe("이 채널은 사용 허가가 없어요");
+    expect(h1Text(t)).toBe("로그인 거부");
     expect(t).toContain(`채널: 합성채널 · 채널 ID: ${CH}`);
     expect(t.indexOf("관리자에게 채널 이름을 알려 주세요.")).toBeGreaterThan(t.indexOf("채널 ID:"));
-    expect(t.indexOf("허가를 받은 뒤 다시 로그인해 주세요.")).toBeGreaterThan(t.indexOf("관리자에게 채널 이름을"));
+    expect(t.indexOf("허가를 받은 뒤 다시 로그인하세요.")).toBeGreaterThan(t.indexOf("관리자에게 채널 이름을"));
     expect(t).toContain("status-danger");
     const bare = await donePage(CONFIG, "denied", null, null, DESKTOP).text();
     expect(bare).not.toContain("채널 ID");
-    expect(bare).toContain("허가를 받은 뒤 다시 로그인해 주세요.");
+    expect(bare).toContain("허가를 받은 뒤 다시 로그인하세요.");
     // 채널 이름은 이스케이프된다
     const xss = await donePage(CONFIG, "denied", view({ channelName: "<b>x</b>" }), null, DESKTOP).text();
     expect(xss).toContain("&lt;b&gt;x&lt;/b&gt;");
@@ -321,7 +363,7 @@ describe("donePage", () => {
     expect(t).toContain(`<p>${line}</p>`);
     expect(t.indexOf(line)).toBeGreaterThan(t.indexOf("채널 ID:"));
     expect(t.indexOf(line)).toBeLessThan(t.indexOf("관리자에게 채널 이름을 알려 주세요."));
-    expect(t.indexOf("관리자에게 채널 이름을 알려 주세요.")).toBeLessThan(t.indexOf("허가를 받은 뒤 다시 로그인해 주세요."));
+    expect(t.indexOf("관리자에게 채널 이름을 알려 주세요.")).toBeLessThan(t.indexOf("허가를 받은 뒤 다시 로그인하세요."));
     // 허가 뒤에도 다시 로그인해야 하므로 "바로 받을 수 있어요"라고 약속하지 않는다
     expect(line).not.toContain("바로");
     expect(await donePage(CONFIG, "denied", view({}), null, DESKTOP).text()).not.toContain("초대는 기록해 뒀어요");
@@ -335,12 +377,12 @@ describe("donePage", () => {
   it("취소·성공: 제목이 상태를 말한다(성공은 본문 없음), 링크는 처음으로 하나, 로그인 링크 없음", async () => {
     const c = await donePage(CONFIG, "cancelled", null, null, DESKTOP).text();
     expectSkeleton(c);
-    expect(h1Text(c)).toBe("로그인을 취소했어요");
-    expect(c).toContain("처음 화면에서 다시 로그인할 수 있어요.");
+    expect(h1Text(c)).toBe("로그인 취소");
+    expect(c).toContain("로그인을 취소했습니다. 처음 화면에서 다시 로그인할 수 있습니다.");
     expect(c).not.toContain("오류:");
     const ok = await donePage(CONFIG, "ok", null, null, DESKTOP).text();
     expectSkeleton(ok);
-    expect(h1Text(ok)).toBe("로그인했어요");
+    expect(h1Text(ok)).toBe("로그인 완료");
     expect(mainOf(ok).match(/<p>/g)).toHaveLength(1); // 링크 문단뿐
     for (const t of [c, ok]) {
       expect(countOf(mainOf(t), /<a /g)).toBe(1);

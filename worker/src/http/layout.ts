@@ -1,6 +1,8 @@
-// 문서 골격(docs/design/system/web.md §3, 계약 §2.4). 모든 페이지가 한 골격을 쓴다: 순서가 규칙이다.
-// 머리(charset·viewport·color-scheme·theme-color 둘·제목·스타일시트·아이콘 셋[+ 랜딩만 description·og]) → skip link →
-// 헤더(이름·배지·nav) → main(flash 한 장 → 본문) → 바닥글(링크 셋·비공식 고지). 모든 값은 HTML 태그드 템플릿을 거친다.
+// 문서 골격(docs/design/system/web.md §3, 사이트 개편 ADR-0037·0041·0042, 계약 §2.4). 모든 페이지가 한 골격을 쓴다: 순서가 규칙이다.
+// 머리(charset·viewport·color-scheme·theme-color 둘·제목·스타일시트·아이콘 셋[+ 공개·색인 페이지만 description·og]) → skip link →
+// 머리글(이름·배지·nav) → [문서 목록 nav] → main(flash 한 장 → 본문) → 바닥글(운영 정보·묶음 셋·비공식 고지). 모든 값은 HTML 태그드 템플릿을 거친다.
+// 셸 넷(ADR-0037): band(띠 셸, 읽기 척도), doc(문서 셸 목록 없음)·docs(문서 셸 목록 있음, 1200 이상 3단), status(상태 셸, 읽기 척도), ui(UI 셸, 앱 척도).
+// 머리글·바닥글 마크업은 셸과 무관하게 같다(바닥글은 사이트에서 바이트까지 하나). 셸 폭 차이는 body 클래스(doc-shell)가 CSS로 낸다.
 // 이 모듈은 라우터·저장소·핸들러 파일을 값으로 가져오지 않는다(순수 렌더 함수가 Node에서도 돈다, 계약 §2.1).
 import type { Config } from "../config";
 import { LOOPBACK_HOST } from "../core/loopback";
@@ -10,20 +12,32 @@ import { COPY } from "./copy";
 import type { FlashKind } from "./flash";
 import { notice } from "./ui";
 
+/**
+ * 머리글 nav(ADR-0041). anon: 공개 nav 넷(설치·문서·도움말·내 기기, 세션과 무관). auth: 흐름 화면(로그인·초대)은 [도움말] 하나.
+ * member: 계정·관리 화면은 공개 nav 넷 + 오른쪽 끝 채널 이름 글자(링크 아님). isAdmin은 /me의 관리 링크가 쓴다(머리글에는 그리지 않는다)
+ */
 export type Nav =
   | { readonly kind: "anon" }
   | { readonly kind: "auth" }
   | { readonly kind: "member"; readonly channelName: string; readonly isAdmin: boolean };
 
+/** 셸 넷(ADR-0037). docs만 문서 목록 nav를 main 앞에 두고 1200 이상에서 틀이 1160이다 */
+export type Shell = "band" | "doc" | "docs" | "status" | "ui";
+
 export interface PageOpts {
-  /** reading이면 main에 data-scale="reading", 헤더·main·바닥글의 .col에 .col-reading */
-  readonly scale: "app" | "reading";
-  /** anon: [도움말] [로그인 → /#start], member: [도움말] [관리](관리자만) 채널 이름(링크 아님), auth(/auth/* 페이지): [도움말]만 */
+  readonly shell: Shell;
   readonly nav: Nav;
-  /** true(랜딩·읽기 페이지)만 색인한다. 아니면 X-Robots-Tag: noindex */
+  /**
+   * 이 페이지의 정규 경로(예 "/docs/install"). 머리글 nav의 aria-current는 주소가 정확히 같을 때만 붙고(ADR-0041),
+   * og:url은 공개 출처 + 이 경로다. 없으면 aria-current 없음, OG도 그리지 않는다
+   */
+  readonly path?: string;
+  /** true(공개 페이지)만 색인한다. 아니면 X-Robots-Tag: noindex */
   readonly index?: boolean;
-  /** 랜딩만: description·og:*(web.md §9.2) */
-  readonly og?: boolean;
+  /** 공유 미리보기 요지 한 줄(ADR-0042). index·path가 있는 공개 페이지에서만 description·og 다섯을 그린다 */
+  readonly og?: string;
+  /** shell "docs"의 문서 목록 nav(main 앞, docs-view가 만든다) */
+  readonly docsNav?: SafeHtml;
   /** main 첫 자식 알림(오류 요약과 함께 오지 않는다) */
   readonly flash?: FlashKind | null;
   /** 로그인 확인 페이지만: form-action에 루프백 출처를 더한다 */
@@ -54,18 +68,6 @@ export function htmlHeaders(config: Config, o: { loopbackFormAction?: boolean } 
   return h;
 }
 
-function navLinks(nav: Nav): SafeHtml {
-  const help = html`<a href="/help">${COPY.helpTitle}</a>`;
-  switch (nav.kind) {
-    case "anon":
-      return html`${help}<a href="/#start">${COPY.loginLink}</a>`;
-    case "auth":
-      return help;
-    case "member":
-      return html`${help}${nav.isAdmin ? html`<a href="/admin">${COPY.adminLink}</a>` : ""}<span class="site-user">${nav.channelName}</span>`;
-  }
-}
-
 /** 알림 종류 → 알림 모양. 값 → 키를 리터럴 표로 고른다(키를 조립하지 않는다) */
 function flashNotice(kind: FlashKind): SafeHtml {
   switch (kind) {
@@ -92,9 +94,43 @@ function flashNotice(kind: FlashKind): SafeHtml {
   }
 }
 
-function headExtras(config: Config): SafeHtml {
+/** 머리글 nav 링크 하나. 주소가 이 페이지의 정규 경로와 정확히 같을 때만 aria-current(ADR-0041) */
+function navLink(href: string, label: string, path: string | undefined): SafeHtml {
+  return html`<a href="${href}"${path === href ? html` aria-current="page"` : ""}>${label}</a>`;
+}
+
+function navLinks(nav: Nav, path: string | undefined): SafeHtml {
+  const help = navLink("/help", COPY.helpTitle, path);
+  if (nav.kind === "auth") return help;
+  const items = html`${navLink("/download", COPY.installNav, path)}${navLink("/docs", COPY.docsTitle, path)}${help}${navLink("/me", COPY.devicesTitle, path)}`;
+  return nav.kind === "member" ? html`${items}<span class="site-user">${nav.channelName}</span>` : items;
+}
+
+/**
+ * 바닥글(ADR-0041). 사이트 전체에 마크업 하나(셸·세션·경로와 무관, 테스트가 바이트로 대조한다).
+ * 첫 칸 운영 정보(이름·운영 줄) + 묶음 셋(제품·도움·정책, h2) + 비공식 고지. ‘©’ 줄과 저장소 주소는 없다. mailto는 하나다
+ */
+export const FOOTER: SafeHtml = html`<footer class="site-footer"><div class="frame"><nav class="footer-grid" aria-label="${COPY.footerNav}"><div><p class="footer-name">${COPY.siteName}</p><p>${COPY.operatorLine}</p></div><div><h2 class="footer-heading">${COPY.footerProductTitle}</h2><ul><li><a href="/download">${COPY.downloadsTitle}</a></li><li><a href="/docs">${COPY.docsTitle}</a></li><li><a href="/docs/faq">${COPY.faqTitle}</a></li></ul></div><div><h2 class="footer-heading">${COPY.footerHelpTitle}</h2><ul><li><a href="/help">${COPY.helpTitle}</a></li><li><a href="mailto:${COPY.contactEmail}">${COPY.contactMail} ${COPY.contactEmail}</a></li></ul></div><div><h2 class="footer-heading">${COPY.footerPolicyTitle}</h2><ul><li><a href="/terms">${COPY.termsTitle}</a></li><li><a class="footer-strong" href="/privacy">${COPY.privacyTitle}</a></li><li><a href="/licenses">${COPY.licensesTitle}</a></li></ul></div></nav><p class="footer-notice">${COPY.notice.unofficial}</p></div></footer>`;
+
+/** 공개·색인 페이지의 description·og 다섯(ADR-0042). og:title은 페이지 제목, og:url은 공개 출처 + 정규 경로 */
+function headExtras(config: Config, title: string, description: string, path: string): SafeHtml {
   const origin = config.publicOrigin;
-  return html`<meta name="description" content="${COPY.ogDescription}"><meta property="og:title" content="${COPY.siteTitle}"><meta property="og:type" content="website"><meta property="og:url" content="${origin}/"><meta property="og:description" content="${COPY.ogDescription}"><meta property="og:image" content="${origin + assetPath("og.png")}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="${COPY.siteTitle}">`;
+  return html`<meta name="description" content="${description}"><meta property="og:title" content="${title}"><meta property="og:type" content="website"><meta property="og:url" content="${origin}${path}"><meta property="og:description" content="${description}"><meta property="og:image" content="${origin + assetPath("og.png")}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="${COPY.siteTitle}">`;
+}
+
+/** 셸별 main(과 문서 셸의 틀). 읽기 척도는 ui 셸만 빼고 main에 붙는다(ADR-0037) */
+function mainOf(shell: Shell, flash: SafeHtml | "", body: SafeHtml, docsNav: SafeHtml | undefined): SafeHtml {
+  switch (shell) {
+    case "band":
+      return html`<main id="main" class="page-band" data-scale="reading">${flash === "" ? "" : html`<div class="frame">${flash}</div>`}${body}</main>`;
+    case "doc":
+    case "docs":
+      return html`<div class="frame doc-layout">${shell === "docs" && docsNav !== undefined ? docsNav : ""}<main id="main" class="doc-main" data-scale="reading">${flash}${body}</main></div>`;
+    case "status":
+      return html`<main id="main" class="frame page-status" data-scale="reading">${flash}${body}</main>`;
+    case "ui":
+      return html`<main id="main" class="frame page-ui">${flash}${body}</main>`;
+  }
 }
 
 export function htmlPage(config: Config, status: number, title: string, body: SafeHtml, o: PageOpts): Response {
@@ -107,10 +143,12 @@ export function htmlPage(config: Config, status: number, title: string, body: Sa
   }
   // 랜딩 제목(siteTitle)은 이미 앱 이름을 품고 있어 꼬리를 붙이지 않는다
   const tail = title === COPY.siteTitle ? title : `${title} · ${COPY.siteName}`;
-  const fullTitle = (o.error ?? status >= 400) ? `${COPY.errorTitlePrefix}${tail}` : tail;
-  const reading = o.scale === "reading";
-  const col = reading ? "col col-reading" : "col";
+  const isError = o.error ?? status >= 400;
+  const fullTitle = isError ? `${COPY.errorTitlePrefix}${tail}` : tail;
   const flash = o.flash === undefined || o.flash === null ? "" : flashNotice(o.flash);
-  const doc = html`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="theme-color" media="(prefers-color-scheme: light)" content="${THEME_COLOR.light}"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="${THEME_COLOR.dark}"><title>${fullTitle}</title><link rel="stylesheet" href="${assetPath("site.css")}"><link rel="icon" href="${assetPath("icon.svg")}" type="image/svg+xml"><link rel="icon" href="${assetPath("favicon.ico")}" sizes="32x32"><link rel="apple-touch-icon" href="${assetPath("apple-touch-icon.png")}">${o.og === true ? headExtras(config) : ""}</head><body class="web"><a class="skip" href="#main">${COPY.skipLink}</a><header class="site-header"><div class="${col}"><a class="site-name" href="/">${COPY.siteName}</a><span class="badge">${COPY.pill}</span><nav class="site-nav" aria-label="${COPY.siteNav}">${navLinks(o.nav)}</nav></div></header><main id="main" class="${col} page"${reading ? html` data-scale="reading"` : ""}>${flash}${body}</main><footer class="site-footer"><div class="${col}"><ul><li><a href="/help">${COPY.helpTitle}</a></li><li><a href="/privacy">${COPY.privacyTitle}</a></li><li><a href="/licenses">${COPY.licensesTitle}</a></li></ul><p>${COPY.notice.unofficial}</p></div></footer></body></html>`;
+  // OG: 공개·색인 페이지이고 요지와 경로가 있을 때만(quiet·noindex·오류는 0개)
+  const og = o.index === true && !isError && o.og !== undefined && o.path !== undefined ? headExtras(config, tail, o.og, o.path) : "";
+  const bodyClass = o.shell === "docs" ? "web doc-shell" : "web";
+  const doc = html`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="theme-color" media="(prefers-color-scheme: light)" content="${THEME_COLOR.light}"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="${THEME_COLOR.dark}"><title>${fullTitle}</title><link rel="stylesheet" href="${assetPath("site.css")}"><link rel="icon" href="${assetPath("icon.svg")}" type="image/svg+xml"><link rel="icon" href="${assetPath("favicon.ico")}" sizes="32x32"><link rel="apple-touch-icon" href="${assetPath("apple-touch-icon.png")}">${og}</head><body class="${bodyClass}"><a class="skip" href="#main">${COPY.skipLink}</a><header class="site-header"><div class="frame"><a class="site-name" href="/">${COPY.siteName}</a><span class="badge">${COPY.pill}</span><nav class="site-nav" aria-label="${COPY.siteNav}">${navLinks(o.nav, o.path)}</nav></div></header>${mainOf(o.shell, flash, body, o.docsNav)}${FOOTER}</body></html>`;
   return new Response(renderHtml(doc), { status, headers });
 }

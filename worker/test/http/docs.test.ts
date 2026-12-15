@@ -1,8 +1,12 @@
 // 사용자 문서 /docs·/docs/:slug와 HTML 404(ADR-0037·0039·0044, spec-ia S5·S12). 공개 페이지라 쿠키를 읽지 않고(DO 0회) R2도 부르지 않는다.
 import { describe, expect, it } from "vitest";
 import { COPY } from "../../src/http/copy";
-import { DOC_SLUGS, TOC_MIN_H2 } from "../../src/http/docs-view";
+import { MIN_OS } from "../../src/core/landing";
+import { anchorTitle, COMMON_PROBLEMS, DOC_SLUGS, docOf, FAQ_SLUG, TOC_MIN_H2 } from "../../src/http/docs-view";
 import { DOCS, DOCS_NAV } from "../../src/http/docs.generated";
+import { HELP } from "../../src/http/help.generated";
+import { type Block, inlineText } from "../../src/http/markup";
+import { DELEGATIONS_MAX, EDITORS_MAX, INVITE_TTL_MS } from "../../src/store/delegation";
 import { Browser, countingSend, h1Of, viaExports } from "./harness";
 
 const count = (t: string, re: RegExp): number => (t.match(re) ?? []).length;
@@ -99,5 +103,175 @@ describe("HTML 404(ADR-0044)", () => {
     const links = [...mainOf(t).matchAll(/<a href="([^"]+)">/g)].map((m) => m[1]);
     expect(links).toEqual(["/", "/download", "/help"]);
     expect(t).toContain(`<a href="/docs">${COPY.docsTitle}</a>`);
+  });
+});
+
+// ───────── 문서 본문(사이트 개편 문서 작업): 목록·이전/다음·목차·FAQ·사실 대조 ─────────
+
+const pageText = async (path: string): Promise<string> => (await new Browser().get(path)).text();
+const navOf = (t: string, cls: string): string => new RegExp(`<nav class="${cls}"[^>]*>([\\s\\S]*?)</nav>`).exec(t)?.[1] ?? "";
+const hrefsIn = (h: string): string[] => [...h.matchAll(/<a href="([^"]+)"/g)].map((m) => m[1] ?? "");
+const textOf = (xs: readonly Block[]): string => xs.map((b) => (b.t === "p" ? inlineText(b.c) : b.t === "table" ? b.rows.map((r) => r.map(inlineText).join(" ")).join(" ") : b.t === "pre" ? b.text : b.t === "h2" || b.t === "h3" ? b.text : "")).join("\n");
+
+/** 이전·다음이 따르는 순서(spec-ia §4.1): 문서 장 아홉, 도움말, 자주 묻는 질문. 정책 묶음은 빠진다 */
+const READING_ORDER = ["/docs/install", "/docs/start", "/docs/download", "/docs/range", "/docs/jobs", "/docs/editors", "/docs/cli", "/docs/settings", "/docs/account", "/help", "/docs/faq"];
+
+describe("문서 목록·이전/다음·이 페이지에서", () => {
+  it("목록 묶음은 다섯이고 이전·다음 순서는 spec-ia §4.1 그대로다(정책은 목록에만 있다)", () => {
+    expect(DOCS_NAV.map((g) => g.title)).toEqual(["시작하기", "사용법", "설정과 계정", "문제가 생겼을 때", "정책"]);
+    const order = DOCS_NAV.flatMap((g) => g.items.map((i) => i.href)).filter((h) => h.startsWith("/docs/") || h === "/help");
+    expect(order).toEqual(READING_ORDER);
+    expect(DOCS_NAV.at(-1)?.items.map((i) => i.href)).toEqual(["/terms", "/privacy", "/licenses"]);
+  });
+
+  for (const page of DOCS) {
+    const path = `/docs/${page.slug}`;
+    it(`${page.slug}: 목록 nav는 모든 항목을 순서대로, aria-current는 지금 장 하나`, async () => {
+      const t = await pageText(path);
+      const nav = navOf(t, "docs-nav");
+      expect(hrefsIn(nav)).toEqual(DOCS_NAV.flatMap((g) => g.items.map((i) => i.href)));
+      expect([...nav.matchAll(/aria-current="page"/g)].length).toBe(1);
+      expect(nav).toContain(`<a href="${path}" aria-current="page">`);
+    });
+
+    it(`${page.slug}: 이전·다음은 읽는 순서의 앞뒤 장이고 글자에 장 제목이 있다`, async () => {
+      const t = await pageText(path);
+      const pager = navOf(t, "pager");
+      const i = READING_ORDER.indexOf(path);
+      const prev = READING_ORDER[i - 1];
+      const next = READING_ORDER[i + 1];
+      expect(/<a href="([^"]+)" rel="prev">/.exec(pager)?.[1]).toBe(prev);
+      expect(/<a href="([^"]+)" rel="next">/.exec(pager)?.[1]).toBe(next);
+      const titleOf = (href: string): string => DOCS_NAV.flatMap((g) => g.items).find((x) => x.href === href)?.title ?? "?";
+      for (const href of [prev, next]) if (href !== undefined) expect(pager).toContain(`${titleOf(href)}</a>`);
+    });
+
+    it(`${page.slug}: 이 페이지에서는 본문 h2를 순서대로 가리키고, id는 페이지 안에서 하나씩이다`, async () => {
+      const t = await pageText(path);
+      const h2s = page.blocks.flatMap((b) => (b.t === "h2" ? [b] : []));
+      const toc = /<nav class="toc"[^>]*>([\s\S]*?)<\/nav>/.exec(t)?.[1] ?? "";
+      if (h2s.length >= TOC_MIN_H2) {
+        expect(hrefsIn(toc)).toEqual(h2s.map((h) => `#${h.id}`));
+        for (const h of h2s) expect(toc).toContain(`<a href="#${h.id}">${h.text}</a>`);
+      } else {
+        expect(toc).toBe("");
+      }
+      const ids = [...t.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
+      expect(ids.length).toBe(new Set(ids).size);
+      for (const href of hrefsIn(mainOf(t)).filter((h) => h.startsWith("#"))) expect(ids).toContain(href.slice(1));
+    });
+
+    it(`${page.slug}: 요지·수정일·관련 문서 2~4개가 있고, 1200 미만용 문서 목록 지름길이 위치 줄 안에 있다`, async () => {
+      expect(page.summary).not.toBeNull();
+      expect(page.updated).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(page.related.length).toBeGreaterThanOrEqual(2);
+      expect(page.related.length).toBeLessThanOrEqual(4);
+      const t = await pageText(path);
+      for (const r of page.related) expect(mainOf(t)).toContain(`<li><a href="/docs/${r}">${docOf(r)?.title ?? "?"}</a></li>`);
+      expect(navOf(t, "crumbs")).toContain(`<a class="crumbs-home" href="/docs">${COPY.docsNav}</a>`);
+    });
+
+    it(`${page.slug}: 본문의 사이트 안 링크는 모두 있는 장·절을 가리킨다`, async () => {
+      const t = await pageText(path);
+      for (const href of hrefsIn(mainOf(t))) {
+        if (href.startsWith("#") || href.startsWith("mailto:")) continue;
+        const [p, id] = href.split("#");
+        expect(["/", "/download", "/me", "/docs", "/help", "/privacy", "/terms", "/licenses", ...DOC_SLUGS.map((s) => `/docs/${s}`)], href).toContain(p);
+        if (id !== undefined) expect(anchorTitle(href), href).toBeDefined();
+      }
+      for (const href of hrefsIn(mainOf(t)).filter((h) => h.startsWith("mailto:"))) expect(href).toBe(`mailto:${COPY.contactEmail}`);
+    });
+  }
+});
+
+describe("/docs 첫 화면: 자주 찾는 문제와 문의", () => {
+  it("자주 찾는 문제 다섯은 모두 있는 절이고 글자는 원천 제목이다. 끝에 문의 메일", async () => {
+    expect(COMMON_PROBLEMS).toHaveLength(5);
+    const t = await pageText("/docs");
+    const main = mainOf(t);
+    expect(main).toContain(`<h2>${COPY.docsCommonTitle}</h2>`);
+    for (const href of COMMON_PROBLEMS) {
+      const title = anchorTitle(href);
+      expect(title, href).toBeDefined();
+      expect(main).toContain(`<li><a href="${href}">${title ?? ""}</a></li>`);
+    }
+    expect(main).toContain(`<p>${COPY.docsContact} <a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a></p>`);
+    expect(t).not.toContain("crumbs-home");
+  });
+
+  it("anchorTitle: 도움말 절·문서 절 제목, 없는 앵커·앵커 없는 주소는 undefined", () => {
+    expect(anchorTitle("/help#editors")).toBe(HELP.find((h) => h.id === "editors")?.title);
+    expect(anchorTitle("/docs/install#macos")).toBe("macOS에 설치하기");
+    expect(anchorTitle("/docs/faq#nope")).toBeUndefined();
+    expect(anchorTitle("/help#nope")).toBeUndefined();
+    expect(anchorTitle("/docs/nope#x")).toBeUndefined();
+    expect(anchorTitle("/help")).toBeUndefined();
+  });
+});
+
+/** FAQ 질문 id(spec-ia §5, 영구 앵커: 바깥에서 /docs/faq#id로 걸린다. 지우거나 바꾸지 않는다) */
+const FAQ_IDS = [
+  "what", "unofficial", "price", "operator",
+  "whose-videos", "other-channel", "kinds", "adult", "audio-only", "range",
+  "os", "mac-damaged", "win-protect", "verify", "update",
+  "login-info", "login-denied", "browser", "twice", "devices", "delete-data",
+  "stalled", "disk-full", "report",
+];
+
+describe("/docs/faq", () => {
+  const faq = docOf(FAQ_SLUG);
+
+  it("분류 다섯·질문 스물넷, 질문 id는 영구 목록 그대로", () => {
+    expect(faq).toBeDefined();
+    const blocks = faq?.blocks ?? [];
+    expect(blocks.filter((b) => b.t === "h2")).toHaveLength(5);
+    expect(blocks.flatMap((b) => (b.t === "h3" ? [b.id] : []))).toEqual(FAQ_IDS);
+  });
+
+  it("질문마다 div.faq-item 하나(질문 h3 + 답 1~3문장 + 자세히 링크 하나 이상), 접지 않는다", async () => {
+    const t = await pageText(`/docs/${FAQ_SLUG}`);
+    const items = [...mainOf(t).matchAll(/<div class="faq-item">([\s\S]*?)<\/div>/g)].map((m) => m[1] ?? "");
+    expect(items).toHaveLength(FAQ_IDS.length);
+    items.forEach((it, i) => {
+      expect(it.startsWith(`<h3 id="${FAQ_IDS[i] ?? ""}">`)).toBe(true);
+      expect(hrefsIn(it).length).toBeGreaterThanOrEqual(1);
+    });
+    // 답은 1~3문장 + 자세히 안내 한 문장(문장 끝 마침표 뒤 공백으로 가른다)
+    const blocks = faq?.blocks ?? [];
+    blocks.forEach((b, i) => {
+      if (b.t !== "h3") return;
+      const end = blocks.findIndex((x, j) => j > i && (x.t === "h2" || x.t === "h3"));
+      const ps = blocks.slice(i + 1, end < 0 ? undefined : end).flatMap((x) => (x.t === "p" ? [inlineText(x.c)] : []));
+      const n = ps.reduce((sum, p) => sum + p.split(/(?<=\.)\s+/).length, 0);
+      expect([b.id, n >= 2 && n <= 4]).toEqual([b.id, true]);
+    });
+    expect(t).not.toContain("<details");
+  });
+
+  it("머리 질문 목차는 모든 질문으로 간다(분류별 하위 목록)", () => {
+    const first = (faq?.blocks ?? []).find((b) => b.t === "ul");
+    const hrefs = first?.t === "ul" ? first.items.flatMap((it) => (it.sub?.items ?? []).flatMap((s) => s.flatMap((x) => (typeof x === "object" && "href" in x ? [x.href] : [])))) : [];
+    expect(hrefs).toEqual(FAQ_IDS.map((id) => `#${id}`));
+  });
+});
+
+describe("문서 본문의 사실은 코드 상수와 같다", () => {
+  it("설치: 최소 운영체제 표는 MIN_OS, macOS 명령은 랜딩과 같은 macXattr", () => {
+    const install = docOf("install")?.blocks ?? [];
+    const table = install.find((b) => b.t === "table");
+    const minCol = table?.t === "table" ? table.rows.map((r) => inlineText(r[1] ?? [])) : [];
+    expect(minCol).toEqual([MIN_OS.macos, MIN_OS.windows, MIN_OS.linux]);
+    expect(install.some((b) => b.t === "pre" && b.text === COPY.macXattr)).toBe(true);
+  });
+
+  it("편집자: 한도 표의 숫자는 EDITORS_MAX·DELEGATIONS_MAX·INVITE_TTL_MS", () => {
+    const text = textOf(docOf("editors")?.blocks ?? []);
+    expect(text).toContain(`${String(EDITORS_MAX)}명`);
+    expect(text).toContain(`${String(DELEGATIONS_MAX)}개`);
+    expect(text).toContain(`${String(INVITE_TTL_MS / 86_400_000)}일`);
+  });
+
+  it("도움말 editors 첫 제목은 앱 help.editors.title과 같은 글자이고 문서 장 제목도 같다", () => {
+    expect(docOf("editors")?.title).toBe(HELP.find((h) => h.id === "editors")?.title);
   });
 });

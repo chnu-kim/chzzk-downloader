@@ -989,7 +989,7 @@ test('checkGeneratedHelp: 머리·import·내보내기 줄과 JSON 항목 스키
 });
 
 test('checkGeneratedDocs·checkGeneratedLegal: 내보내기 순서·문서 메타·묶음 모양', () => {
-  const page = { slug: 'install', title: '설치', summary: '요지', updated: '2026-12-16', effective: null, related: ['/docs/start'], blocks: [{ t: 'h2', id: 'mac', text: 'macOS' }, { t: 'p', c: ['x'] }] };
+  const page = { slug: 'install', title: '설치', summary: '요지', updated: '2026-12-16', effective: null, related: ['start'], blocks: [{ t: 'h2', id: 'mac', text: 'macOS' }, { t: 'p', c: ['x'] }] };
   const group = { title: '시작하기', items: [{ href: '/docs/install', title: '설치', summary: '요지' }, { href: '/terms', title: '이용약관', summary: null }] };
   const docs = (g, pages) => ['// 생성물', 'import type { DocsGroup, MdPage } from "./markup";', 'export const DOCS_NAV: readonly DocsGroup[] = [', ...g.map((x) => `  ${JSON.stringify(x)},`), '];', 'export const DOCS: readonly MdPage[] = [', ...pages.map((x) => `  ${JSON.stringify(x)},`), '];', ''].join('\n');
   assert.deepEqual(checkGeneratedDocs(docs([group], [page])), []);
@@ -997,6 +997,7 @@ test('checkGeneratedDocs·checkGeneratedLegal: 내보내기 순서·문서 메�
   assert.ok(checkGeneratedDocs(docs([{ ...group, items: [{ href: 'https://x.invalid', title: 'x', summary: null }] }], [page])).length > 0, '묶음 외부 링크');
   assert.ok(checkGeneratedDocs(docs([group], [{ ...page, updated: '2026/12/16' }])).length > 0, '날짜 모양');
   assert.ok(checkGeneratedDocs(docs([group], [{ ...page, related: ['https://x.invalid'] }])).length > 0, '관련 외부');
+  assert.ok(checkGeneratedDocs(docs([group], [{ ...page, related: ['/docs/start'] }])).length > 0, '관련은 slug(경로 아님)');
   const { related: _r, ...noRelated } = page;
   assert.ok(checkGeneratedDocs(docs([group], [noRelated])).length > 0, '메타 키 빠짐');
   // 내보내기 순서가 바뀌면 실패

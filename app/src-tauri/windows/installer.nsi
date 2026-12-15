@@ -172,7 +172,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 ; Installer pages, must be ordered as they appear
 ; 1. Welcome Page
 ; (installer-ui.nsh) 시안 C 첫 화면. passive·silent에서는 건너뛴다
-Page custom CUI.Welcome
+Page custom CUI.Welcome CUI.WelcomeLeave
 
 ; 2. License Page (if defined)
 !if "${LICENSE}" != ""

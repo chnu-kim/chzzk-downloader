@@ -59,11 +59,16 @@
 !macroend
 
 ; 정적 컨트롤 하나(부모 아무나). 결과 HWND는 $R5. 글자색·바탕색 둘 다 준다
+; 크기는 끝 모서리를 따로 반올림해 뺀다(125% 등에서 위치·크기를 따로 내림하면 이웃 색 조각 사이에 1px 틈이 생긴다)
 !macro CUI_STATIC parent x y w h style fg bg text
   !insertmacro CUI_PX $R1 ${x}
   !insertmacro CUI_PX $R2 ${y}
-  !insertmacro CUI_PX $R3 ${w}
-  !insertmacro CUI_PX $R4 ${h}
+  IntOp $R3 ${x} + ${w}
+  !insertmacro CUI_PX $R3 $R3
+  IntOp $R3 $R3 - $R1
+  IntOp $R4 ${y} + ${h}
+  !insertmacro CUI_PX $R4 $R4
+  IntOp $R4 $R4 - $R2
   System::Call 'user32::CreateWindowEx(i 0, w "STATIC", w "${text}", i ${style}, i R1, i R2, i R3, i R4, p ${parent}, p 0, p 0, p 0)p.R5'
   SetCtlColors $R5 ${fg} ${bg}
 !macroend
@@ -128,6 +133,9 @@
     System::Call 'user32::SetWindowPos(p r0, p 0, i 0, i 0, i r3, i r4, i 0x14)'
     Call ${un}CUI.HideFrame
     SetCtlColors $HWNDPARENT "" FFFFFF
+    ; 배치는 화면을 만들 때의 배율로 한 번 계산한다. 배율이 다른 모니터로 옮기거나 배율이 바뀌어도 Windows가
+    ; 창·컨트롤 일부만 다시 키우지 않게 자동 조정을 끈다(Windows 10 1803+, 없으면 호출만 실패한다)
+    System::Call 'user32::SetDialogDpiChangeBehavior(p $HWNDPARENT, i 1, i 1)'
   FunctionEnd
 
   ; 창 DPI로 배율(%)을 구한다. 화면을 만들 때마다 부른다(다른 배율 모니터로 옮겼을 수 있다)
@@ -146,6 +154,11 @@
   ; 숨긴 [다음](1)은 기본 단추로 남아 Enter가 그대로 동작한다
   Function ${un}CUI.HideFrame
     Push $1
+    ; 안쪽 대화상자(페이지마다 새로 생긴다)도 DPI 자동 조정을 끈다(GUIInit 주석)
+    FindWindow $1 "#32770" "" $HWNDPARENT
+    ${If} $1 <> 0
+      System::Call 'user32::SetDialogDpiChangeBehavior(p r1, i 1, i 1)'
+    ${EndIf}
     StrCpy $1 0
     ${Do}
       System::Call 'user32::FindWindowEx(p $HWNDPARENT, p r1, w "Static", p 0)p.r1'
@@ -303,6 +316,7 @@
   Var CUI_Status
   Var CUI_LocLabel
   Var CUI_DeleteData
+  Var CUI_CancelBtn
 
   !insertmacro CUI_DEFINE_FOR ""
   !insertmacro CUI_DEFINE_FOR "un."
@@ -344,6 +358,10 @@
     SetCtlColors $R5 FFFFFF ${CUI_ACCENT}
     !insertmacro CUI_SETFONT $R5 16 600
     ${NSD_OnClick} $R5 CUI.Next
+    ; 큰 단추는 정적 컨트롤이라 포커스를 받지 못한다. 처음 포커스와 Enter는 숨긴 [다음](1)이 받으므로
+    ; 화면 읽기 프로그램이 읽는 그 단추 이름을 큰 단추 글자와 맞춘다
+    GetDlgItem $R6 $HWNDPARENT 1
+    SendMessage $R6 ${WM_SETTEXT} 0 "STR:$1"
     !insertmacro CUI_ROUND $R5 240 44 12
 
     ; 위치 바꾸기는 처음 설치에만 둔다. 이미 깔린 뒤 다른 곳에 깔면 옛 사본이 남는다
@@ -398,9 +416,96 @@
     ${Else}
       StrCpy $INSTDIR "$1\${PRODUCTNAME}"
     ${EndIf}
+    Call CUI.ShowLocation
+  FunctionEnd
+
+  ; 링크 아래 줄: 고른 위치, 공간이 모자라면 그 안내(빨간 글자). 공간이 있으면 1, 모자라면 0을 $0에 남긴다
+  Function CUI.ShowLocation
     nsDialogs::GetUserData $CUI_LocLabel
+    Pop $1
+    Call CUI.HasSpace
+    Pop $0
+    ${If} $0 = 1
+      SetCtlColors $1 5D5D5D FFFFFF
+      SendMessage $1 ${WM_SETTEXT} 0 "STR:$INSTDIR"
+    ${Else}
+      SetCtlColors $1 ${CUI_DANGER_INK} FFFFFF
+      SendMessage $1 ${WM_SETTEXT} 0 "STR:$(cuiNoSpace)"
+    ${EndIf}
+    ; 색을 바꾼 뒤 다시 그린다
+    ShowWindow $1 ${SW_HIDE}
+    ShowWindow $1 ${SW_SHOW}
+  FunctionEnd
+
+  ; $INSTDIR 볼륨에 고른 섹션 크기만큼 남았는지. 남았거나 알 수 없으면(네트워크 경로 등) 1, 모자라면 0.
+  ; 기본 템플릿의 폴더 페이지가 하던 검사를 대신한다(그 페이지는 건너뛴다, 이슈 #279)
+  Function CUI.HasSpace
+    Push $0
+    Push $1
+    Push $2
+    Push $3
+    Push $4
+    StrCpy $0 0
+    StrCpy $1 0
+    ${Do}
+      ClearErrors
+      SectionGetFlags $0 $2
+      ${If} ${Errors}
+        ${Break}
+      ${EndIf}
+      IntOp $2 $2 & 1 ; SF_SELECTED
+      ${If} $2 <> 0
+        SectionGetSize $0 $3
+        IntOp $1 $1 + $3
+      ${EndIf}
+      IntOp $0 $0 + 1
+    ${Loop}
+    StrCpy $4 1
+    ; 드라이브 루트가 아니라 $INSTDIR에서 가장 가까운 이미 있는 폴더를 본다(폴더에 마운트한 볼륨, 기본 폴더 페이지와 같다)
+    StrCpy $3 "$INSTDIR"
+    ${Do}
+      ${If} ${FileExists} "$3\*.*"
+        ${Break}
+      ${EndIf}
+      ${GetParent} "$3" $2
+      ${If} $2 == ""
+      ${OrIf} $2 == $3
+        StrCpy $3 ""
+        ${Break}
+      ${EndIf}
+      StrCpy $3 $2
+    ${Loop}
+    ; 바이트 단위 64비트로 비교한다(MB 반올림·32비트 넘침 없음). 끝의 \는 UNC 경로에 필요하다.
+    ; 조회에 실패하면(값을 모름) 막지 않는다
+    ${If} $3 != ""
+      System::Call 'kernel32::GetDiskFreeSpaceExW(w "$3\", *l .r2, p 0, p 0)i.r0'
+      ${If} $0 <> 0
+        System::Int64Op $1 * 1024
+        Pop $1
+        System::Int64Op $2 < $1
+        Pop $0
+        ${If} $0 = 1
+          StrCpy $4 0
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+    StrCpy $0 $4
+    Pop $4
+    Pop $3
     Pop $2
-    SendMessage $2 ${WM_SETTEXT} 0 "STR:$INSTDIR"
+    Pop $1
+    Exch $0
+  FunctionEnd
+
+  ; [설치](또는 Enter) 뒤: 위치를 고를 수 있는 처음 설치에서 공간이 모자라면 남는다
+  Function CUI.WelcomeLeave
+    ${If} $CUI_LocLabel == ""
+      Return
+    ${EndIf}
+    Call CUI.ShowLocation
+    ${If} $0 = 0
+      Abort
+    ${EndIf}
   FunctionEnd
 
   ; 폴더 고르기: Windows 10·11 탐색기와 같은 IFileOpenDialog(FOS_PICKFOLDERS). 만들지 못하면 옛 트리 창
@@ -492,31 +597,46 @@
     SetCtlColors $CUI_DeleteData ${CUI_INK} FFFFFF
     !insertmacro CUI_SETFONT $CUI_DeleteData 14 400
 
-    ; 파괴 동작은 왼쪽 빨간 글자, 안전한 [취소]는 오른쪽 채움(디자인 시스템 P3)
+    ; [제거]·[취소]는 Windows 기본 단추다(키보드로 닿고 화면 읽기 프로그램이 단추로 읽는다, 이슈 #279).
+    ; 파괴 동작은 왼쪽, 안전한 [취소]는 오른쪽 기본 단추(Enter)다(디자인 시스템 P3). 기본 단추는 글자색을 바꿀 수 없어
+    ; [제거]의 빨간 글자는 쓰지 않는다
     !insertmacro CUI_PX $R1 40
-    !insertmacro CUI_PX $R2 290
+    !insertmacro CUI_PX $R2 292
     !insertmacro CUI_PX $R3 104
-    !insertmacro CUI_PX $R4 36
-    ${NSD_CreateLabel} $R1 $R2 $R3 $R4 "$(cuiRemove)"
+    !insertmacro CUI_PX $R4 32
+    ${NSD_CreateButton} $R1 $R2 $R3 $R4 "$(cuiRemove)"
     Pop $R5
-    ${NSD_AddStyle} $R5 ${SS_CENTER}|${SS_NOTIFY}|0x200
-    SetCtlColors $R5 ${CUI_DANGER_INK} ${CUI_QUIET}
     !insertmacro CUI_SETFONT $R5 14 400
     ${NSD_OnClick} $R5 un.CUI.Next
-    !insertmacro CUI_ROUND $R5 104 36 8
 
     !insertmacro CUI_PX $R1 356
-    ${NSD_CreateLabel} $R1 $R2 $R3 $R4 "$(cuiCancel)"
+    ${NSD_CreateButton} $R1 $R2 $R3 $R4 "$(cuiCancel)"
     Pop $R5
-    ${NSD_AddStyle} $R5 ${SS_CENTER}|${SS_NOTIFY}|0x200
-    SetCtlColors $R5 FFFFFF ${CUI_ACCENT}
+    ${NSD_AddStyle} $R5 ${BS_DEFPUSHBUTTON}
     !insertmacro CUI_SETFONT $R5 14 400
     ${NSD_OnClick} $R5 un.CUI.Cancel
-    !insertmacro CUI_ROUND $R5 104 36 8
+    StrCpy $CUI_CancelBtn $R5
 
-    ; Enter가 제거로 가지 않게 기본 단추를 [취소](2)로 둔다
+    ; Enter가 제거로 가지 않게 기본 단추를 [취소](2)로 두고, 처음 포커스도 [취소]에 둔다.
+    ; NSIS가 페이지를 보인 뒤 포커스를 다시 옮기므로 보인 다음(타이머)에 준다
     SendMessage $HWNDPARENT ${DM_SETDEFID} 2 0
+    ${NSD_CreateTimer} un.CUI.FocusCancel 1
     nsDialogs::Show
+  FunctionEnd
+
+  Function un.CUI.FocusCancel
+    ${NSD_KillTimer} un.CUI.FocusCancel
+    ; 타이머보다 먼저 키를 눌러 페이지 안 컨트롤로 옮겼으면 그 포커스를 빼앗지 않는다
+    Push $0
+    Push $1
+    System::Call 'user32::GetFocus()p.r0'
+    FindWindow $1 "#32770" "" $HWNDPARENT
+    System::Call 'user32::IsChild(p r1, p r0)i.r0'
+    ${If} $0 = 0
+      ${NSD_SetFocus} $CUI_CancelBtn
+    ${EndIf}
+    Pop $1
+    Pop $0
   FunctionEnd
 
   Function un.CUI.ConfirmLeave
@@ -540,6 +660,7 @@
   LangString cuiReinstall ${LANG_KOREAN} "다시 설치"
   LangString cuiUpdate ${LANG_KOREAN} "업데이트"
   LangString cuiChangeLocation ${LANG_KOREAN} "설치 위치 바꾸기"
+  LangString cuiNoSpace ${LANG_KOREAN} "이 드라이브에 공간이 모자라요. 다른 위치를 고르세요"
   LangString cuiPickFolder ${LANG_KOREAN} "설치할 폴더를 고르세요"
   LangString cuiWorking ${LANG_KOREAN} "설치하는 중…"
   LangString cuiFailed ${LANG_KOREAN} "설치하지 못했어요"

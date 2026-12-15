@@ -1,17 +1,20 @@
 // 읽기 페이지 `/help`·`/privacy`·`/terms`·`/licenses`(docs/design/system/web.md §10, 계약 §5, ADR-0035·0039): 읽기 척도·색인·자격 없음,
-// 도움말의 모든 id가 응답에 있다, 처리방침의 보관 기간 숫자 = 코드 상수(원천 site/legal/privacy.md의 {{상수}}), 라이선스 원문이 비어 있지 않다.
+// 도움말의 모든 id가 응답에 있다, 정책 문서의 보관 기간·상한 숫자 = 코드 상수(원천 site/legal/*.md의 {{상수}}), 정책 머리 요약·조 목차·시행일 time,
+// 라이선스 항목마다 한 줄 요약(원문 머리와 대조)과 원문 pre.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { escapeHtml } from "../../src/core/html";
 import { COPY } from "../../src/http/copy";
 import { HELP } from "../../src/http/help.generated";
 import { LEGAL } from "../../src/http/legal.generated";
+import { FLASH_MAX_AGE, FLOW_MAX_AGE, SESSION_MAX_AGE } from "../../src/core/cookies";
 import { CONSTS } from "../../src/http/markup";
 import { LICENSES } from "../../src/http/licenses.generated";
-import { AUDIT_CAP, DENIED_CAP, DENIED_KEEP_MS } from "../../src/store/allowlist";
-import { FLOW_TTL_MS } from "../../src/store/flows";
-import { REFRESH_TTL_MS, SESSION_MAX_MS, WEB_TTL_MS } from "../../src/store/sessions";
-import { INVITE_CLAIMED_KEEP_MS, REVOKED_DELEGATION_KEEP_MS } from "../../src/store/delegation";
-import { REVOKED_KEEP_MS } from "../../src/store/sweep";
+import { LICENSE_FACTS } from "../../src/http/reading-view";
+import { AUDIT_CAP, DENIED_CAP, DENIED_KEEP_MS, NOTE_MAX } from "../../src/store/allowlist";
+import { FLOW_DONE_TTL_MS, FLOW_TTL_MS, START_WINDOW_MS } from "../../src/store/flows";
+import { ACCESS_TTL_MS, REFRESH_TTL_MS, SESSION_MAX_MS, WEB_TTL_MS } from "../../src/store/sessions";
+import { DELEGATIONS_MAX, EDITORS_MAX, INVITE_CLAIMED_KEEP_MS, INVITE_TTL_MS, REVOKED_DELEGATION_KEEP_MS } from "../../src/store/delegation";
+import { REVOKED_KEEP_MS, SWEEP_DELAY_MS, SWEEP_INTERVAL_MS } from "../../src/store/sweep";
 import { createFakeChzzk, FAKE_ACCOUNTS, type FakeChzzk } from "../fake-chzzk.mjs";
 import { installFakeChzzk, type FakeNet } from "../network";
 import { A1, B2 } from "../store/helpers";
@@ -134,6 +137,9 @@ describe("/privacy", () => {
   const HOUR = 3_600_000;
   const DAY = 86_400_000;
   const num = (n: number) => `<span class="num">${n}</span>`;
+  const page = async (p = "/privacy") => (await (await new Browser().get(p)).text()).replace(/^[\s\S]*<main [^>]*>|<\/main>[\s\S]*$/g, "");
+  // 표의 한 행(행 머리 글자 → 칸). 숫자는 상수에서 계산해 끼운다
+  const row = (head: string, ...cells: string[]) => `<tr><th scope="row">${head}</th>${cells.map((c) => `<td>${c}</td>`).join("")}</tr>`;
 
   it("{{상수}} = 코드 상수(원천에서 나누어 계산한 값과 같다)", () => {
     expect(CONSTS).toEqual({
@@ -147,67 +153,180 @@ describe("/privacy", () => {
       FLOW_TTL_MINUTES: FLOW_TTL_MS / MIN,
       DELEGATION_KEEP_DAYS: REVOKED_DELEGATION_KEEP_MS / DAY,
       INVITE_CLAIM_DAYS: INVITE_CLAIMED_KEEP_MS / DAY,
+      INVITE_DAYS: INVITE_TTL_MS / DAY,
+      APP_ACCESS_HOURS: ACCESS_TTL_MS / HOUR,
+      FLOW_DONE_MINUTES: FLOW_DONE_TTL_MS / MIN,
+      START_WINDOW_MINUTES: START_WINDOW_MS / MIN,
+      SWEEP_DELAY_MINUTES: SWEEP_DELAY_MS / MIN,
+      SWEEP_INTERVAL_HOURS: SWEEP_INTERVAL_MS / HOUR,
+      NOTE_MAX,
+      COOKIE_SESSION_HOURS: SESSION_MAX_AGE / 3600,
+      COOKIE_FLOW_MINUTES: FLOW_MAX_AGE / 60,
+      COOKIE_FLASH_SECONDS: FLASH_MAX_AGE,
+      EDITORS_MAX,
+      DELEGATIONS_MAX,
     });
-  });
-
-  it("보관 기간 줄의 숫자 = 코드 상수", async () => {
-    const t = await (await new Browser().get("/privacy")).text();
-    for (const line of [
-      `<li>웹 로그인은 ${num(WEB_TTL_MS / HOUR)}시간 동안 유지됩니다.</li>`,
-      `<li>앱 로그인은 쓰지 않으면 ${num(REFRESH_TTL_MS / DAY)}일 뒤에, 계속 써도 ${num(SESSION_MAX_MS / DAY)}일 뒤에는 끝납니다.</li>`,
-      `<li>끊은 기기의 기록은 ${num(REVOKED_KEEP_MS / DAY)}일 동안 남습니다.</li>`,
-      `<li>거부된 시도는 마지막 시도 뒤 ${num(DENIED_KEEP_MS / DAY)}일 동안, 채널 ${num(DENIED_CAP)}개까지 남습니다.</li>`,
-      `<li>관리자가 허가를 바꾼 기록은 기간이 아니라 최근 ${num(AUDIT_CAP)}건까지 남습니다.</li>`,
-      `<li>로그인을 진행하는 중의 정보는 ${num(FLOW_TTL_MS / MIN)}분 안에 지워집니다.</li>`,
-    ]) {
-      expect(t).toContain(line);
-    }
-    expect(t).toContain("허가가 빠질 때까지 남습니다.");
-    expect(t).toContain("막는 동안 남습니다.");
-    expect(t).toContain("처음 로그인하면 채널 이름과 채널 ID를 사용 허가 목록에 저장합니다.");
   });
 
   it("상수는 모두 나누어떨어지는 값이다(소수점이 화면에 나오지 않는다)", () => {
     for (const v of Object.values(CONSTS)) expect(Number.isInteger(v)).toBe(true);
   });
 
-  it("편집자 절: 청구 보관 일수와 위임 기록 보관 일수가 각각의 상수이고, 쓰는 곳과 받지 않는 정보 사이에 있다", async () => {
-    const t = await (await new Browser().get("/privacy")).text();
-    expect(t).toContain(`최대 ${num(INVITE_CLAIMED_KEEP_MS / DAY)}일 보관합니다`);
-    expect(t).toContain(`그만두면 ${num(REVOKED_DELEGATION_KEEP_MS / DAY)}일 뒤 지워지고`);
-    // 원천이 두 상수를 바꿔 쓰지 않았다(지금은 같은 값이라 이름으로 본다)
-    const editors = LEGAL.find((p) => p.slug === "privacy")?.blocks.find((b, i, all) => all[i - 1]?.t === "h2" && (all[i - 1] as { id: string }).id === "editors");
-    expect(JSON.stringify(editors)).toMatch(/INVITE_CLAIM_DAYS.*DELEGATION_KEEP_DAYS/);
-    // 허가 행 없는 관리자로 맺은 관계의 예외와 지우는 길(연락처)을 말하고 "그만둘 때까지"라고 약속하지 않는다(106 (차) ⑥·⑦)
-    expect(t).toContain("바로 지워지지는 않습니다. 지우려면 아래 연락처로 알려 주세요.");
-    expect(t).not.toContain("그만둘 때까지");
-    expect(t.indexOf('<h2 id="use">')).toBeLessThan(t.indexOf('<h2 id="editors">'));
-    expect(t.indexOf('<h2 id="editors">')).toBeLessThan(t.indexOf('<h2 id="exclude">'));
+  it("쿠키 유지 기간은 세션·흐름 보관 기간과 같다(처리방침이 두 숫자를 따로 말해도 어긋나지 않는다)", () => {
+    expect(SESSION_MAX_AGE * 1000).toBe(WEB_TTL_MS);
+    expect(FLOW_MAX_AGE * 1000).toBe(FLOW_TTL_MS);
   });
 
-  it("운영 주체는 개인 개발자, 연락처는 mailto 하나다(저장소 주소 없음, ADR-0041)", async () => {
-    const t = await (await new Browser().get("/privacy")).text();
-    const main = /<main [^>]*>([\s\S]*)<\/main>/.exec(t)?.[1] ?? "";
-    expect(main).toContain("개인 개발자가 운영합니다.");
-    expect(main.match(/href="mailto:/g)).toHaveLength(1);
-    expect(main).toContain(`<a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a>`);
-    expect(t).not.toContain("github.com");
-  });
-
-  it("절 제목마다 영구 앵커 id, 시행일 줄, 이 페이지에서 목차", async () => {
-    const t = await (await new Browser().get("/privacy")).text();
-    for (const id of ["collect", "use", "editors", "exclude", "cookie", "keep", "abroad", "cut", "contact"]) {
-      expect(count(t, new RegExp(`<h2 id="${id}">`, "g"))).toBe(1);
-      expect(t).toContain(`<li><a href="#${id}">`);
+  it("보유 기간 표: 기록마다 기간 숫자 = 코드 상수", async () => {
+    const t = await page();
+    expect(t).toContain("<caption id=\"privacy-table-3\">기록별 보유 기간</caption>");
+    for (const r of [
+      row("로그인 진행 정보", `로그인을 시작한 때부터 ${num(FLOW_TTL_MS / MIN)}분, 또는 로그인이 끝난 때부터 ${num(FLOW_DONE_TTL_MS / MIN)}분 가운데 늦은 때까지`),
+      row("웹사이트 로그인", `로그인한 때부터 ${num(WEB_TTL_MS / HOUR)}시간`),
+      row("앱 로그인", `접근 토큰 ${num(ACCESS_TTL_MS / HOUR)}시간, 갱신 토큰 ${num(REFRESH_TTL_MS / DAY)}일(쓸 때마다 다시 ${num(REFRESH_TTL_MS / DAY)}일), 한 번 로그인하면 길어도 ${num(SESSION_MAX_MS / DAY)}일`),
+      row("끊은 로그인(로그아웃, 기기 끊기, 관리자 처리, 허가 취소, 토큰 재사용 감지)", `끊은 때부터 ${num(REVOKED_KEEP_MS / DAY)}일`),
+      row("거부 기록", `마지막 시도 뒤 ${num(DENIED_KEEP_MS / DAY)}일. 최근 ${num(DENIED_CAP)}개 채널까지만 보관하고, 넘으면 오래된 것부터 삭제. 관리자가 허가하거나 정리하면 그때 삭제`),
+      row("관리 기록", `최근 ${num(AUDIT_CAP)}건. 넘으면 오래된 것부터 삭제`),
+      row("편집자 초대", `만든 때부터 ${num(INVITE_TTL_MS / DAY)}일. 아직 허가되지 않은 채널이 초대를 받으면 받은 때부터 ${num(INVITE_CLAIMED_KEEP_MS / DAY)}일. 초대를 받아 편집자가 되면 바로 삭제`),
+      row("맡긴 관계", `관계가 이어지는 동안. 관계를 끝내면 끝낸 때부터 ${num(REVOKED_DELEGATION_KEEP_MS / DAY)}일. 어느 한쪽의 허가가 없어지면 다음 자동 정리 때 삭제`),
+      row("로그인 요청 수 제한용 IP 해시값", `서버 메모리에만 두고 ${num(START_WINDOW_MS / MIN)}분 단위로 셈. 데이터베이스에 저장하지 않음`),
+    ]) {
+      expect(t).toContain(r);
     }
-    expect(t).toContain(`<p class="meta">${COPY.effectiveLabel} <span class="num">`);
+    // 기간을 정하지 않는 기록은 그 사실을 그대로 말한다(기간을 지어내지 않는다)
+    expect(t).toContain(row("허가 기록", "허가가 유지되는 동안. 관리자가 차단하거나 이용자의 삭제 요청을 처리하면 그때 삭제"));
+    expect(t).toContain(row("차단 기록", "관리자가 그 채널을 다시 허가해 차단을 풀 때까지(기간을 정하지 않음)"));
+    // 정리 작업 주기 = sweep 상수
+    expect(t).toContain(`기록이 새로 쓰이면 ${num(SWEEP_DELAY_MS / MIN)}분 뒤에 돌고, 그 뒤로는 지울 기록이 남아 있는 동안 ${num(SWEEP_INTERVAL_MS / HOUR)}시간 간격으로 돕니다.`);
+  });
+
+  it("쿠키 표: 이름 셋과 유지 기간 = 쿠키 Max-Age", async () => {
+    const t = await page();
+    expect(t).toContain(row("<code>__Host-cdl_s</code>", "웹사이트 로그인 유지", `${num(SESSION_MAX_AGE / 3600)}시간`, "무작위 토큰(서버는 해시값만 보관)"));
+    expect(t).toContain(row("<code>__Host-cdl_f</code>", "로그인 진행을 같은 브라우저로 묶어 위조 요청과 로그인 가로채기를 막음", `${num(FLOW_MAX_AGE / 60)}분`, "무작위 토큰"));
+    expect(t).toContain(row("<code>__Host-cdl_flash</code>", "한 번만 보여 주는 안내(예: 로그아웃 완료)의 종류", `${num(FLASH_MAX_AGE)}초`, "안내 종류 코드(개인을 식별하는 값이 아님)"));
+  });
+
+  it("사실 대조: 웹 로그인은 기기 정보를 기록하지 않고, 앱 기기 표시는 앱 버전과 운영체제, IP 원문은 저장하지 않는다", async () => {
+    const t = await page();
+    expect(t).toContain("앱 버전과 운영체제 이름");
+    expect(t).toContain("웹사이트 로그인에는 기록하지 않습니다.");
+    expect(t).toContain("IP 주소 원문은 저장하지 않습니다.");
+    expect(t).toContain(`관리자가 적은 메모(${num(NOTE_MAX)}자 이내)`);
+    // 옛 문구의 틀린 사실(웹이 브라우저 정보를 받는다, 사용자가 스스로 지울 수 있다)이 돌아오지 않는다
+    expect(t).not.toContain("앱 버전이나 브라우저 같은 기기 정보");
+    expect(t).not.toContain("스스로 지울 수 있습니다");
+    // 국외 이전: 받는 자·국가를 단정하지 않는 범위·항목·기간
+    expect(t).toContain(row("이전받는 자", "Cloudflare, Inc."));
+    expect(t).toContain("미국을 비롯해 Cloudflare 데이터센터가 있는 국가");
+  });
+
+  it("머리 요약 상자: main 안 section, 이름–값 dl, 요약은 본문을 대신하지 않는다는 문장", async () => {
+    const t = await page();
+    const box = /<section class="legal-summary" aria-labelledby="summary">([\s\S]*?)<\/section>/.exec(t)?.[1] ?? "";
+    expect(box).toContain('<h2 id="summary">한눈에 보기</h2>');
+    expect(box).toContain("<dl><dt>받는 정보</dt><dd>");
+    expect(box).toContain(`<dt>문의</dt><dd><a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a></dd>`);
+    expect(box).toContain(`웹 로그인은 ${num(WEB_TTL_MS / HOUR)}시간`);
+    expect(box).toContain("이 요약은 본문을 대신하지 않습니다.");
+    // 요약은 목차 앞, 목차는 첫 조 앞이다. 목차에 요약 절은 없다
+    expect(t.indexOf('class="legal-summary"')).toBeLessThan(t.indexOf('class="toc toc-legal"'));
+    expect(t.indexOf('class="toc toc-legal"')).toBeLessThan(t.indexOf('<h2 id="collect">'));
+    expect(t).not.toContain('<li><a href="#summary">');
+  });
+
+  it("조 제목: 제1조부터 제16조까지 차례로, 괄호 제목 없음, 영구 앵커와 목차", async () => {
+    const t = await page();
+    const h2s = [...t.matchAll(/<h2 id="([a-z0-9-]+)">([^<]*)<\/h2>/g)].map((m) => [m[1] ?? "", m[2] ?? ""] as const).filter(([id]) => id !== "summary");
+    expect(h2s.map(([id]) => id)).toEqual(["collect", "use", "keep", "destroy", "third-party", "entrust", "abroad", "cookie", "device", "rights", "children", "safety", "not-applicable", "contact", "remedy", "changes"]);
+    h2s.forEach(([id, text], i) => {
+      expect(text.startsWith(`제${i + 1}조 `)).toBe(true);
+      expect(text).not.toMatch(/제\d+조 \(/);
+      expect(t).toContain(`<li><a href="#${id}">${text}</a></li>`);
+    });
+  });
+
+  it("시행일은 time datetime이고 바뀐 점으로 가는 링크가 같은 줄에 있다", async () => {
+    const t = await page();
+    const privacy = LEGAL.find((p) => p.slug === "privacy");
+    expect(privacy?.effective).toBe("2026-12-17");
+    expect(t).toContain(`<p class="meta">${COPY.effectiveLabel} <time class="num" datetime="2026-12-17">2026. 12. 17.</time> · <a href="#history">바뀐 점</a></p>`);
+    expect(count(t, /<h3 id="history">/g)).toBe(1);
+  });
+
+  it("운영자는 개인 개발자, 연락처는 운영자 메일 하나뿐이다(저장소 주소 없음, ADR-0041)", async () => {
+    const t = await page();
+    expect(t).toContain("서비스는 개인 개발자가 운영합니다.");
+    const mails = [...t.matchAll(/href="mailto:([^"]+)"/g)].map((m) => m[1]);
+    expect(mails.length).toBeGreaterThan(0);
+    expect(new Set(mails)).toEqual(new Set([COPY.contactEmail]));
+    expect(await (await new Browser().get("/privacy")).text()).not.toContain("github.com");
+  });
+
+  it("게시 전 메모가 남지 않는다([확인 필요]·각주·초안 표지)", async () => {
+    for (const p of ["/privacy", "/terms"]) {
+      const t = await page(p);
+      expect(t).not.toContain("확인 필요");
+      expect(t).not.toContain("[^");
+      expect(t).not.toContain("초안");
+    }
   });
 });
 
 describe("/terms", () => {
-  it("이용약관: 시행일 줄과 조항 앵커", async () => {
+  it("이용약관: 시행일 time, 요약 상자, 제1조부터 제21조와 부칙, 목차", async () => {
     const t = await (await new Browser().get("/terms")).text();
-    expect(t).toContain(`<p class="meta">${COPY.effectiveLabel} <span class="num">`);
-    expect(t).toContain('<h2 id="article-1">');
+    expect(t).toContain(`<p class="meta">${COPY.effectiveLabel} <time class="num" datetime="2026-12-17">2026. 12. 17.</time></p>`);
+    expect(t).toContain('<section class="legal-summary" aria-labelledby="summary">');
+    for (let i = 1; i <= 21; i++) {
+      expect(count(t, new RegExp(`<h2 id="article-${i}">제${i}조 [^(<]`, "g"))).toBe(1);
+      expect(t).toContain(`<li><a href="#article-${i}">제${i}조 `);
+    }
+    expect(t).toContain('<h2 id="addenda">부칙</h2>');
+    expect(t).toContain("이 약관은 2026년 12월 17일부터 시행합니다.");
+  });
+
+  it("편집자 위임 상한과 초대 유효 기간 = 코드 상수", async () => {
+    const t = await (await new Browser().get("/terms")).text();
+    const num = (n: number) => `<span class="num">${n}</span>`;
+    expect(t).toContain(`편집자를 ${num(EDITORS_MAX)}명까지 둘 수 있고, 한 편집자는 ${num(DELEGATIONS_MAX)}개 채널까지 맡을 수 있습니다.`);
+    expect(t).toContain(`초대 주소는 만든 때부터 ${num(INVITE_TTL_MS / 86_400_000)}일 동안 유효하고 한 번만 쓸 수 있습니다.`);
+  });
+
+  it("책임 제한은 고의·중대한 과실을 빼고(약관규제법 제7조), 처리방침·라이선스 페이지로 링크한다", async () => {
+    const t = await (await new Browser().get("/terms")).text();
+    expect(t).toContain("다만 운영자에게 고의 또는 중대한 과실이 있는 경우는 그렇지 않습니다");
+    expect(t).toContain('<a href="/privacy">개인정보 처리방침</a>');
+    expect(t).toContain('<a href="/licenses">오픈소스 라이선스</a>');
+    expect(t).not.toContain("github.com");
+  });
+});
+
+describe("/licenses", () => {
+  it("첫 문단 → 목차 → 항목마다 section(h2 + 한 줄 요약 dl + 원문 pre lang=en)", async () => {
+    const t = await (await new Browser().get("/licenses")).text();
+    expect(t).toContain(`</h1><p>${COPY.licensesIntro}</p><nav class="toc" aria-labelledby="toc-title">`);
+    expect(LICENSES.length).toBeGreaterThan(0);
+    for (const l of LICENSES) {
+      const f = LICENSE_FACTS[l.name];
+      expect(t).toContain(`<li><a href="#${f.id}">${escapeHtml(l.name)}</a></li>`);
+      expect(t).toContain(`<section aria-labelledby="${f.id}"><h2 id="${f.id}">${escapeHtml(l.name)}</h2><dl class="summary">`);
+      expect(t).toContain(`<pre class="license" lang="en">${escapeHtml(l.text)}</pre></section>`);
+    }
+  });
+
+  it("한 줄 요약의 라이선스 이름과 버전은 원문 머리 글자와 같다(원천을 올리면 요약도 고친다)", () => {
+    expect(Object.keys(LICENSE_FACTS).sort()).toEqual(LICENSES.map((l) => l.name).sort());
+    for (const l of LICENSES) {
+      const f = LICENSE_FACTS[l.name];
+      expect(l.text.split("\n")[0]).toContain(f.version);
+      expect(l.text).toContain(f.license);
+    }
+  });
+
+  it("원문 속 외부 주소는 글자 그대로이고 링크가 아니다", async () => {
+    const t = await (await new Browser().get("/licenses")).text();
+    const main = /<main [^>]*>([\s\S]*)<\/main>/.exec(t)?.[1] ?? "";
+    expect(main).not.toMatch(/<a href="https?:/);
   });
 });

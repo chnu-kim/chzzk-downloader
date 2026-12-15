@@ -8,7 +8,7 @@ import { DOCS, DOCS_NAV } from "./docs.generated";
 import { formatDate } from "./format";
 import { htmlPage } from "./layout";
 import { LEGAL } from "./legal.generated";
-import { type Block, type MdPage, renderBlocks } from "./markup";
+import { type Block, type Inline, type MdPage, renderBlocks, renderInline } from "./markup";
 import { statusTitle } from "./pages";
 
 /** YYYY-MM-DD → 2026. 12. 16.(D49) */
@@ -94,14 +94,63 @@ export function renderDoc(config: Config, page: MdPage): Response {
   });
 }
 
-/** GET /privacy·/terms(문서 셸, 목록 없음): 제목 → 시행일(·수정일) → 목차 → 본문 */
+/** 정책 머리 요약 절의 id(원천의 `## 한눈에 보기 {#summary}`, spec-ia S8·S9). 본문의 일부라 main 안 section이다 */
+export const LEGAL_SUMMARY_ID = "summary";
+/** 정책의 ‘바뀐 점’ 절 id. 있으면 시행일 줄에서 이 절로 가는 링크를 단다 */
+export const LEGAL_HISTORY_ID = "history";
+
+/** ‘**이름**: 내용’ 항목만 있는 목록 → 이름–값 쌍(요약 상자의 dl). 하나라도 그 꼴이 아니면 null(보통 목록으로 그린다) */
+function namedPairs(b: Block): readonly { readonly name: string; readonly value: readonly Inline[] }[] | null {
+  if (b.t !== "ul") return null;
+  const out: { name: string; value: readonly Inline[] }[] = [];
+  for (const it of b.items) {
+    const [head, sep, ...rest] = it.c;
+    if (it.sub !== undefined || head === undefined || typeof head === "string" || !("b" in head) || typeof sep !== "string" || !sep.startsWith(": ")) return null;
+    const first = sep.slice(2);
+    out.push({ name: head.b, value: first === "" ? rest : [first, ...rest] });
+  }
+  return out;
+}
+
+/** 요약 절(첫 h2가 summary일 때): h2 + 블록을 section 상자로. 이름–값 목록은 dl, 나머지는 보통 블록 */
+function legalSummary(head: { readonly id: string; readonly text: string }, inner: readonly Block[], idBase: string): SafeHtml {
+  const parts = inner.map((b) => {
+    const pairs = namedPairs(b);
+    return pairs === null ? renderBlocks([b], idBase) : html`<dl>${pairs.map((x) => html`<dt>${x.name}</dt><dd>${renderInline(x.value)}</dd>`)}</dl>`;
+  });
+  return html`<section class="legal-summary" aria-labelledby="${head.id}"><h2 id="${head.id}">${head.text}</h2>${parts}</section>`;
+}
+
+/** 정책 목차: 조(h2)마다 한 줄. 요약 절은 목차 앞에 있으므로 넣지 않는다. 600 이상에서 두 단 */
+function legalToc(blocks: readonly Block[]): SafeHtml | "" {
+  const h2s = blocks.flatMap((b) => (b.t === "h2" ? [b] : []));
+  if (h2s.length < TOC_MIN_H2) return "";
+  return html`<nav class="toc toc-legal" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p><ul>${h2s.map((h) => html`<li><a href="#${h.id}">${h.text}</a></li>`)}</ul></nav>`;
+}
+
+/**
+ * GET /privacy·/terms(문서 셸, 목록 없음, spec-ia S8·S9): 제목 → 시행일(time)·바뀐 점 링크 → 머리 문단 → 요약 상자 → 목차 → 조.
+ * 머리 문단은 첫 h2 앞의 블록이고, 첫 h2가 summary면 다음 h2까지가 요약 상자다
+ */
 export function renderLegal(config: Config, page: MdPage): Response {
   const path = `/${page.slug}`;
+  const firstH2 = page.blocks.findIndex((b) => b.t === "h2");
+  const intro = firstH2 < 0 ? page.blocks : page.blocks.slice(0, firstH2);
+  let rest = firstH2 < 0 ? [] : page.blocks.slice(firstH2);
+  let summary: SafeHtml | "" = "";
+  const head = rest[0];
+  if (head !== undefined && head.t === "h2" && head.id === LEGAL_SUMMARY_ID) {
+    const next = rest.findIndex((b, i) => i > 0 && b.t === "h2");
+    summary = legalSummary(head, rest.slice(1, next < 0 ? rest.length : next), `${page.slug}-summary`);
+    rest = next < 0 ? [] : rest.slice(next);
+  }
+  const history = rest.find((b) => (b.t === "h2" || b.t === "h3") && b.id === LEGAL_HISTORY_ID);
   const dates = [
-    page.effective === null ? "" : html`${COPY.effectiveLabel} <span class="num">${dateText(page.effective)}</span>`,
-    page.updated === null ? "" : html` · ${COPY.updatedLabel} <span class="num">${dateText(page.updated)}</span>`,
+    page.effective === null ? "" : html`${COPY.effectiveLabel} <time class="num" datetime="${page.effective}">${dateText(page.effective)}</time>`,
+    page.updated === null ? "" : html` · ${COPY.updatedLabel} <time class="num" datetime="${page.updated}">${dateText(page.updated)}</time>`,
+    history === undefined || history.t !== "h2" && history.t !== "h3" ? "" : html` · <a href="#${history.id}">${history.text}</a>`,
   ];
-  const body = html`<h1>${page.title}</h1><p class="meta">${dates}</p>${toc(page.blocks)}${renderBlocks(page.blocks, page.slug)}`;
+  const body = html`<h1>${page.title}</h1><p class="meta">${dates}</p>${renderBlocks(intro, `${page.slug}-intro`)}${summary}${legalToc(rest)}${renderBlocks(rest, page.slug)}`;
   return htmlPage(config, 200, page.title, body, { shell: "doc", nav: { kind: "anon" }, path, index: true, ...(page.summary === null ? {} : { og: page.summary }) });
 }
 

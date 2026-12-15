@@ -847,6 +847,70 @@ pre.license {
   overflow-wrap: anywhere;
 }
 
+/* ---------- 정책 문서(/privacy·/terms, spec-ia S8·S9)와 라이선스(/licenses, S10) ---------- */
+
+/* 머리 요약 상자: 본문의 일부라 main 안 section이다. 이름–값은 넓은 화면에서 두 칸, 휴대폰에서 쌓는다 */
+.legal-summary {
+  padding: var(--space-20);
+  background: var(--surface);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-group);
+}
+.legal-summary > h2 {
+  margin-top: 0;
+}
+.legal-summary dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-8) var(--space-16);
+}
+.legal-summary dt {
+  font-weight: var(--weight-strong);
+}
+.legal-summary dd {
+  min-width: 0;
+}
+/* 정책 목차: 조가 많아 두 단으로 나눈다(휴대폰은 한 단) */
+.toc-legal ul {
+  column-count: 2;
+  column-gap: var(--space-24);
+}
+.toc-legal li {
+  break-inside: avoid;
+}
+/* 단 머리가 어긋나지 않게 항목 사이 여백 대신 링크 높이(--hit-min)로 띄운다 */
+.toc-legal li + li {
+  margin-top: 0;
+}
+@media (max-width: 599px) {
+  .legal-summary dl {
+    display: block;
+  }
+  .legal-summary dd + dt {
+    margin-top: var(--space-8);
+  }
+  .toc-legal ul {
+    column-count: 1;
+  }
+  /* 정책 표는 칸마다 문장이라, 한 줄로 두면 행 하나가 화면 몇 개 폭이 된다.
+     정책 페이지(요약 상자가 있는 main)만 칸 안에서 줄을 바꾸고, 칸 최소 폭을 두어 좁으면 표 전체가 가로로 스크롤한다 */
+  .doc-main:has(> .legal-summary) td,
+  .doc-main:has(> .legal-summary) th[scope="row"] {
+    white-space: normal;
+  }
+  .doc-main:has(> .legal-summary) td {
+    min-width: var(--docs-toc-w);
+  }
+  .doc-main:has(> .legal-summary) th[scope="row"] {
+    min-width: var(--label-w);
+  }
+}
+@media (forced-colors: active) {
+  .legal-summary {
+    border: 1px solid CanvasText;
+  }
+}
+
 /* 단계 목록(도움말·설치 안내의 번호 매긴 절차) */
 .steps {
   padding-inline-start: var(--space-20);

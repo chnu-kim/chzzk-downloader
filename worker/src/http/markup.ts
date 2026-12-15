@@ -4,11 +4,12 @@
 // 숫자 상수({{이름}})는 저장소 상수에서 계산한다: 처리방침의 보관 기간과 코드가 어긋나지 않는다(vitest가 화면 숫자 = 상수를 본다).
 // 이 모듈은 라우터·핸들러·DO 저장소 클래스를 값으로 가져오지 않는다(상수만, 계약 §2.1).
 import { html, type SafeHtml } from "../core/html";
-import { AUDIT_CAP, DENIED_CAP, DENIED_KEEP_MS } from "../store/allowlist";
-import { INVITE_CLAIMED_KEEP_MS, REVOKED_DELEGATION_KEEP_MS } from "../store/delegation";
-import { FLOW_TTL_MS } from "../store/flows";
-import { REFRESH_TTL_MS, SESSION_MAX_MS, WEB_TTL_MS } from "../store/sessions";
-import { REVOKED_KEEP_MS } from "../store/sweep";
+import { FLASH_MAX_AGE, FLOW_MAX_AGE, SESSION_MAX_AGE } from "../core/cookies";
+import { AUDIT_CAP, DENIED_CAP, DENIED_KEEP_MS, NOTE_MAX } from "../store/allowlist";
+import { DELEGATIONS_MAX, EDITORS_MAX, INVITE_CLAIMED_KEEP_MS, INVITE_TTL_MS, REVOKED_DELEGATION_KEEP_MS } from "../store/delegation";
+import { FLOW_DONE_TTL_MS, FLOW_TTL_MS, START_WINDOW_MS } from "../store/flows";
+import { ACCESS_TTL_MS, REFRESH_TTL_MS, SESSION_MAX_MS, WEB_TTL_MS } from "../store/sessions";
+import { REVOKED_KEEP_MS, SWEEP_DELAY_MS, SWEEP_INTERVAL_MS } from "../store/sweep";
 import { type AssetName, assetPath } from "./assets";
 import { COPY } from "./copy";
 import { icon } from "./icon";
@@ -29,7 +30,19 @@ export type ConstName =
   | "AUDIT_CAP"
   | "FLOW_TTL_MINUTES"
   | "DELEGATION_KEEP_DAYS"
-  | "INVITE_CLAIM_DAYS";
+  | "INVITE_CLAIM_DAYS"
+  | "INVITE_DAYS"
+  | "APP_ACCESS_HOURS"
+  | "FLOW_DONE_MINUTES"
+  | "START_WINDOW_MINUTES"
+  | "SWEEP_DELAY_MINUTES"
+  | "SWEEP_INTERVAL_HOURS"
+  | "NOTE_MAX"
+  | "COOKIE_SESSION_HOURS"
+  | "COOKIE_FLOW_MINUTES"
+  | "COOKIE_FLASH_SECONDS"
+  | "EDITORS_MAX"
+  | "DELEGATIONS_MAX";
 
 export const CONSTS: Readonly<Record<ConstName, number>> = {
   WEB_SESSION_HOURS: WEB_TTL_MS / HOUR_MS,
@@ -42,6 +55,19 @@ export const CONSTS: Readonly<Record<ConstName, number>> = {
   FLOW_TTL_MINUTES: FLOW_TTL_MS / MINUTE_MS,
   DELEGATION_KEEP_DAYS: REVOKED_DELEGATION_KEEP_MS / DAY_MS,
   INVITE_CLAIM_DAYS: INVITE_CLAIMED_KEEP_MS / DAY_MS,
+  INVITE_DAYS: INVITE_TTL_MS / DAY_MS,
+  APP_ACCESS_HOURS: ACCESS_TTL_MS / HOUR_MS,
+  FLOW_DONE_MINUTES: FLOW_DONE_TTL_MS / MINUTE_MS,
+  START_WINDOW_MINUTES: START_WINDOW_MS / MINUTE_MS,
+  SWEEP_DELAY_MINUTES: SWEEP_DELAY_MS / MINUTE_MS,
+  SWEEP_INTERVAL_HOURS: SWEEP_INTERVAL_MS / HOUR_MS,
+  NOTE_MAX,
+  // 쿠키 Max-Age는 초 단위다(core/cookies.ts)
+  COOKIE_SESSION_HOURS: SESSION_MAX_AGE / 3600,
+  COOKIE_FLOW_MINUTES: FLOW_MAX_AGE / 60,
+  COOKIE_FLASH_SECONDS: FLASH_MAX_AGE,
+  EDITORS_MAX,
+  DELEGATIONS_MAX,
 };
 
 /** 인라인: 글자 · 굵게 · 코드 · 링크(사이트 경로·#앵커·mailto, 생성기가 확인) · 상수 */

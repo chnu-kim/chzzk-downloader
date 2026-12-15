@@ -13,6 +13,7 @@ import { REVOKED_KEEP_MS, SWEEP_DELAY_MS, SWEEP_INTERVAL_MS } from "../store/swe
 import { type AssetName, assetPath } from "./assets";
 import { COPY } from "./copy";
 import { icon } from "./icon";
+import { shotOf, shotPicture } from "./shot";
 import { dataTable, rowHead } from "./ui";
 
 const MINUTE_MS = 60_000;
@@ -170,6 +171,9 @@ export function renderBlocks(blocks: readonly Block[], idBase: string): SafeHtml
       }
       case "figure": {
         const cap = b.caption === null ? "" : html`<figcaption>${b.caption}</figcaption>`;
+        // 앱 화면 그림(라이트 판 이름)은 다크 판을 source로 붙인 picture다(ADR-0040)
+        const shot = shotOf(b.name);
+        if (shot !== null) return html`<figure class="shot">${shotPicture(shot, { alt: b.alt, lazy: true })}${cap}</figure>`;
         return html`<figure class="shot"><img src="${assetPath(b.name)}" alt="${b.alt}" width="${String(b.w)}" height="${String(b.h)}" loading="lazy">${cap}</figure>`;
       }
       case "note": {

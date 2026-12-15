@@ -236,7 +236,7 @@ export const GENERATED_MD_EXPORTS = {
 // 링크 주소: 사이트 안 경로(//로 시작하지 않는다)·같은 페이지 앵커·운영자 메일만(ADR-0039·0041, 저장소·외부 주소 없음)
 const MD_HREF = /^(?:\/(?!\/)[a-z0-9/_.-]*(?:#[a-z0-9-]+)?|#[a-z0-9-]+|mailto:chanuuuu@naver\.com)$/;
 const MD_ID = /^[a-z0-9][a-z0-9-]*$/;
-const MD_ASSET = /^[a-z0-9][a-z0-9.-]*\.png$/;
+const MD_ASSET = /^[a-z0-9][a-z0-9.-]*\.(?:png|webp)$/;
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const keysAre = (o, req, opt = []) => Object.keys(o).every((k) => req.includes(k) || opt.includes(k)) && req.every((k) => k in o);
 const isStr = (v) => typeof v === 'string';

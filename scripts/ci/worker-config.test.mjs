@@ -959,6 +959,7 @@ test('checkGeneratedHelp: 머리·import·내보내기 줄과 JSON 항목 스키
     { t: 'note', tone: 'warning', ps: [['주의 ', { a: '메일', href: 'mailto:chanuuuu@naver.com' }]] },
     { t: 'table', caption: '표', head: ['a', 'b'], rows: [[['1'], ['2']]] },
     { t: 'figure', name: 'shot-main.png', alt: '', caption: null, w: 10, h: 20 },
+    { t: 'figure', name: 'shot-range-light.webp', alt: '카드', caption: '캡션', w: 680, h: 560 },
   ] };
   const mod = (items, head = 'export const HELP: readonly HelpTopic[] = [') => ['// 생성물', 'import type { HelpTopic } from "./markup";', head, ...items.map((x) => `  ${JSON.stringify(x)},`), '];', ''].join('\n');
   const ok = mod([topic]);
@@ -968,6 +969,7 @@ test('checkGeneratedHelp: 머리·import·내보내기 줄과 JSON 항목 스키
     ['id 모양', mod([{ ...topic, id: 'A_1' }])],
     ['빈 절', mod([{ ...topic, blocks: [] }])],
     ['모르는 블록', withBlock({ t: 'script', text: 'x' })],
+    ['그림 확장자', withBlock({ t: 'figure', name: 'shot.svg', alt: 'a', caption: null, w: 1, h: 1 })],
     ['모르는 키', withBlock({ t: 'p', c: ['x'], html: 'y' })],
     ['본문에 <', ok.replace('문단', '<b>문단')],
     ['JSON 이스케이프 우회', ok.replace('문단', '\\u003cb>')],

@@ -6,7 +6,11 @@ import { ASSETS } from "./assets.generated";
 import { errorJson } from "./respond";
 import { SITE_CSS, SITE_CSS_HASH } from "./site-css.generated";
 
-export type AssetName = "site.css" | "icon.svg" | "favicon.ico" | "apple-touch-icon.png" | "og.png";
+/** 앱 화면 그림(ADR-0040): 그림 이름마다 라이트·다크 WebP 두 벌. CSS 크기는 shot.ts SHOT_SIZE */
+export type ShotName = "shot-jobs-wide" | "shot-jobs-narrow" | "shot-range" | "shot-settings";
+export type ShotFile = `${ShotName}-${"light" | "dark"}.webp`;
+
+export type AssetName = "site.css" | "icon.svg" | "favicon.ico" | "apple-touch-icon.png" | "og.png" | ShotFile;
 
 interface Entry {
   readonly type: string;
@@ -37,12 +41,26 @@ function entry(name: AssetName, type: string, hash: string, body: Uint8Array): E
   return { type, body, file: `${stem}.${hash}.${ext}` };
 }
 
+/** 체크인 바이너리 에셋 하나(assets.generated.ts의 항목) */
+function bin(name: Exclude<AssetName, "site.css">): Entry {
+  const a = ASSETS[name];
+  return entry(name, a.type, a.hash, decode(a.b64));
+}
+
 const TABLE: Readonly<Record<AssetName, Entry>> = {
   "site.css": entry("site.css", "text/css; charset=utf-8", SITE_CSS_HASH, new TextEncoder().encode(SITE_CSS)),
-  "icon.svg": entry("icon.svg", ASSETS["icon.svg"].type, ASSETS["icon.svg"].hash, decode(ASSETS["icon.svg"].b64)),
-  "favicon.ico": entry("favicon.ico", ASSETS["favicon.ico"].type, ASSETS["favicon.ico"].hash, decode(ASSETS["favicon.ico"].b64)),
-  "apple-touch-icon.png": entry("apple-touch-icon.png", ASSETS["apple-touch-icon.png"].type, ASSETS["apple-touch-icon.png"].hash, decode(ASSETS["apple-touch-icon.png"].b64)),
-  "og.png": entry("og.png", ASSETS["og.png"].type, ASSETS["og.png"].hash, decode(ASSETS["og.png"].b64)),
+  "icon.svg": bin("icon.svg"),
+  "favicon.ico": bin("favicon.ico"),
+  "apple-touch-icon.png": bin("apple-touch-icon.png"),
+  "og.png": bin("og.png"),
+  "shot-jobs-wide-light.webp": bin("shot-jobs-wide-light.webp"),
+  "shot-jobs-wide-dark.webp": bin("shot-jobs-wide-dark.webp"),
+  "shot-jobs-narrow-light.webp": bin("shot-jobs-narrow-light.webp"),
+  "shot-jobs-narrow-dark.webp": bin("shot-jobs-narrow-dark.webp"),
+  "shot-range-light.webp": bin("shot-range-light.webp"),
+  "shot-range-dark.webp": bin("shot-range-dark.webp"),
+  "shot-settings-light.webp": bin("shot-settings-light.webp"),
+  "shot-settings-dark.webp": bin("shot-settings-dark.webp"),
 };
 
 /** 에셋의 공개 경로 `/assets/<줄기>.<해시>.<확장자>` */

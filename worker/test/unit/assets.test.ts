@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { sha256Hex } from "../../src/core/token";
 import { asset, assetPath, type AssetName, faviconAlias } from "../../src/http/assets";
 import { ASSETS } from "../../src/http/assets.generated";
+import { SHOT_SIZE, type ShotName } from "../../src/http/shot";
 import { SITE_CSS, SITE_CSS_HASH } from "../../src/http/site-css.generated";
 import type { Ctx } from "../../src/routes";
 
@@ -11,7 +12,9 @@ const ctxFor = (file: string): Ctx => ({ params: { file } }) as unknown as Ctx;
 const req = (path: string) => new Request(`https://worker.test${path}`);
 const fileOf = (name: AssetName) => assetPath(name).slice("/assets/".length);
 const hex16 = async (b: Uint8Array) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", b))].map((x) => x.toString(16).padStart(2, "0")).join("").slice(0, 16);
-const NAMES: readonly AssetName[] = ["site.css", "icon.svg", "favicon.ico", "apple-touch-icon.png", "og.png"];
+const SHOT_NAMES = Object.keys(SHOT_SIZE) as ShotName[];
+const SHOT_FILES = SHOT_NAMES.flatMap((n) => [`${n}-light.webp`, `${n}-dark.webp`] as const);
+const NAMES: readonly AssetName[] = ["site.css", "icon.svg", "favicon.ico", "apple-touch-icon.png", "og.png", ...SHOT_FILES];
 type BinaryName = Exclude<AssetName, "site.css">;
 
 describe("SITE_CSS", () => {
@@ -62,6 +65,11 @@ describe("assetPath", () => {
     expect(assetPath("favicon.ico")).toBe(`/assets/favicon.${ASSETS["favicon.ico"].hash}.ico`);
     expect(assetPath("apple-touch-icon.png")).toBe(`/assets/apple-touch-icon.${ASSETS["apple-touch-icon.png"].hash}.png`);
     expect(assetPath("og.png")).toBe(`/assets/og.${ASSETS["og.png"].hash}.png`);
+    expect(assetPath("shot-range-dark.webp")).toBe(`/assets/shot-range-dark.${ASSETS["shot-range-dark.webp"].hash}.webp`);
+  });
+
+  it("생성 모듈의 이름 = 표의 바이너리 이름(빠진 것도 남는 것도 없다)", () => {
+    expect(Object.keys(ASSETS).sort()).toEqual(NAMES.filter((n) => n !== "site.css").slice().sort());
   });
 });
 
@@ -69,7 +77,7 @@ describe("asset (GET /assets/:file)", () => {
   it.each(NAMES)("%s: 200, 올바른 Content-Type, 불변 캐시", (name) => {
     const res = asset(req(assetPath(name)), ctxFor(fileOf(name)));
     expect(res.status).toBe(200);
-    const want = name === "site.css" ? "text/css; charset=utf-8" : name === "icon.svg" ? "image/svg+xml" : name === "favicon.ico" ? "image/x-icon" : "image/png";
+    const want = name === "site.css" ? "text/css; charset=utf-8" : name === "icon.svg" ? "image/svg+xml" : name === "favicon.ico" ? "image/x-icon" : name.endsWith(".webp") ? "image/webp" : "image/png";
     expect(res.headers.get("Content-Type")).toBe(want);
     expect(res.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
   });
@@ -116,6 +124,40 @@ describe("바이너리 에셋 모양", () => {
     const sizes = Array.from({ length: count }, (_, i) => b[6 + i * 16] ?? 0);
     expect(sizes).toContain(16);
     expect(sizes).toContain(32);
+  });
+
+  /** WebP 첫 청크의 캔버스 크기(VP8 손실·VP8L 무손실·VP8X 확장) */
+  const webpSize = (b: Uint8Array): readonly [number, number] | null => {
+    const tag = (at: number) => String.fromCharCode(...b.slice(at, at + 4));
+    if (tag(0) !== "RIFF" || tag(8) !== "WEBP") return null;
+    const dv = new DataView(b.buffer, b.byteOffset);
+    const u24 = (at: number) => (b[at] ?? 0) | ((b[at + 1] ?? 0) << 8) | ((b[at + 2] ?? 0) << 16);
+    switch (tag(12)) {
+      case "VP8 ":
+        return [dv.getUint16(26, true) & 0x3fff, dv.getUint16(28, true) & 0x3fff];
+      case "VP8L": {
+        const v = dv.getUint32(21, true);
+        return [(v & 0x3fff) + 1, ((v >>> 14) & 0x3fff) + 1];
+      }
+      case "VP8X":
+        return [u24(24) + 1, u24(27) + 1];
+      default:
+        return null;
+    }
+  };
+
+  it.each(SHOT_FILES)("%s: WebP이고 픽셀 = CSS 크기 × 2(ADR-0040)", async (name) => {
+    const stem = name.replace(/-(?:light|dark)\.webp$/, "") as ShotName;
+    const { w, h } = SHOT_SIZE[stem];
+    expect(webpSize(await bytesOf(name))).toEqual([w * 2, h * 2]);
+  });
+
+  it("앱 화면 그림: 8파일 이하, 합계 600 KiB 이하, 그림마다 라이트·다크가 다른 바이트", async () => {
+    expect(SHOT_FILES.length).toBeLessThanOrEqual(8);
+    let total = 0;
+    for (const name of SHOT_FILES) total += (await bytesOf(name)).length;
+    expect(total).toBeLessThanOrEqual(600 * 1024);
+    for (const n of SHOT_NAMES) expect(ASSETS[`${n}-light.webp`].hash).not.toBe(ASSETS[`${n}-dark.webp`].hash);
   });
 
   it("icon.svg에는 스타일·스크립트·style 속성이 없다", async () => {

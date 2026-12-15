@@ -207,12 +207,12 @@ export function extractRowIds(html, { channelId, actionPrefix }) {
   return out;
 }
 
-/** 랜딩의 다운로드 표: [{ href, file, sha256 }] */
+/** /download 파일 확인 표(#checksums): 해시가 있는 행의 [{ href, file, sha256 }]. 해시 code에는 class가 붙을 수 있다 */
 export function extractDownloadLinks(html) {
   const out = [];
   for (const row of html.split("<tr>")) {
     const a = /<a href="(\/releases\/[^"/]+\/([^"]+))">/.exec(row);
-    const sum = /<code>([0-9a-f]{64})<\/code>/.exec(row);
+    const sum = /<code(?: class="[^"]*")?>([0-9a-f]{64})<\/code>/.exec(row);
     if (a && sum) out.push({ href: a[1], file: a[2], sha256: sum[1] });
   }
   return out;

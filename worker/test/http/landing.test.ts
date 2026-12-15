@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { sha256Hex } from "../../src/core/token";
 import { COPY } from "../../src/http/copy";
 import { LATEST_VIEW_CACHE } from "../../src/http/landing";
+import { NOTICE_CACHE } from "../../src/http/notice";
 import { SUMS_CACHE } from "../../src/http/releases";
 import { assetPath } from "../../src/http/assets";
 import { SITE_CSS } from "../../src/http/site-css.generated";
@@ -34,6 +35,7 @@ beforeEach(async () => {
   net = installFakeChzzk(fake);
   SUMS_CACHE.clear();
   LATEST_VIEW_CACHE.clear();
+  NOTICE_CACHE.clear();
   await resetStore();
   await allowedChannel(B2, A1);
 });
@@ -63,7 +65,7 @@ const sessionIdOf = async (cookie: string) => {
 
 describe("랜딩(공개, 쿠키를 읽지 않는다)", () => {
   it("GET /: 200, 스타일시트 링크, 설치 파일 링크, 내 기기 입구(#start), 웹 로그인 폼은 없다", async () => {
-    const res = await new Browser().get("/");
+    const res = await new Browser().get("/", { "User-Agent": UA_MAC });
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
     expect(res.headers.get("Content-Security-Policy")).toBe(CSP);
@@ -72,12 +74,14 @@ describe("랜딩(공개, 쿠키를 읽지 않는다)", () => {
     expect(res.headers.getSetCookie()).toEqual([]);
     const t = await res.text();
     expect(t).not.toContain('action="/auth/web/start"');
-    expect(t).toContain('<p id="start">');
-    expect(t).toContain('<a href="/me">');
+    expect(t).toContain('<h2 id="start">');
+    expect(t).toContain('href="/me"');
+    expect(t).toContain('href="/download"');
     expect(t).toContain(`href="${assetPath("site.css")}"`);
     for (const bad of ["<script", "style="]) expect(t).not.toContain(bad);
     expect(t).toContain(`href="/releases/${V2}/${DMG}"`);
-    expect(t).toContain(COPY.fileCheck);
+    // SHA-256 표는 /download의 파일 확인 절이 맡는다(ADR-0045)
+    expect(t).not.toMatch(/[0-9a-f]{64}/);
     expect(t).not.toContain('id="devices"');
     const dl = await new Browser().get(`/releases/${V2}/${DMG}`);
     expect(dl.status).toBe(200);
@@ -138,7 +142,7 @@ describe("랜딩(공개, 쿠키를 읽지 않는다)", () => {
 
   it("OS별 큰 버튼: mac은 dmg · Windows는 setup.exe, meta 줄은 D49 날짜와 최소 OS, 채움 버튼은 하나", async () => {
     const mac = await (await new Browser().get("/", { "User-Agent": UA_MAC })).text();
-    expect(mac).toContain(`<a class="btn btn-primary btn-lg" href="/releases/${V2}/${DMG}">${COPY.getFor("macOS")}</a>`);
+    expect(mac).toContain(`<a class="btn btn-primary btn-xl" href="/releases/${V2}/${DMG}">${COPY.getFor("macOS")}</a>`);
     expect(mac).toContain(`<p class="meta num">버전 ${V2} · 2030. 1. 1. · macOS 13.3 이상</p>`);
     expect(mac).toContain(COPY.appleSiliconOnly);
     expect(mac.match(/btn-primary/g)).toHaveLength(1);
@@ -147,12 +151,15 @@ describe("랜딩(공개, 쿠키를 읽지 않는다)", () => {
     expect(mac).toContain('<pre tabindex="0"><code class="selectable">xattr -dr com.apple.quarantine &quot;/Applications/VOD 클립 다운로더.app&quot;</code></pre>');
     expect(mac).not.toMatch(/\bv\d+\.\d+/);
     const win = await (await new Browser().get("/", { "User-Agent": UA_WIN })).text();
-    expect(win).toContain(`<a class="btn btn-primary btn-lg" href="/releases/${V2}/chzzk-downloader_${V2}_windows-x86_64-setup.exe">${COPY.getFor("Windows")}</a>`);
+    expect(win).toContain(`<a class="btn btn-primary btn-xl" href="/releases/${V2}/chzzk-downloader_${V2}_windows-x86_64-setup.exe">${COPY.getFor("Windows")}</a>`);
     expect(win).toContain("Windows 10 이상");
     expect(win).not.toContain(COPY.appleSiliconOnly);
     const phone = await (await new Browser().get("/", { "User-Agent": UA_PHONE })).text();
-    expect(phone).not.toContain("btn-lg");
-    expect(phone.match(/<a href="\/releases\/[^"]+">/g)?.length).toBeGreaterThanOrEqual(5);
+    // 휴대폰은 채움 버튼 없이 [설치 파일 보기]만(파일 행은 /download에 있다)
+    expect(phone).not.toContain("btn-primary");
+    expect(phone).toContain(`<a class="btn btn-lg" href="/download">${COPY.seeFiles}</a>`);
+    const phoneDl = await (await new Browser().get("/download", { "User-Agent": UA_PHONE })).text();
+    expect(phoneDl.match(/<a [^>]*href="\/releases\/[^"]+">/g)?.length).toBeGreaterThanOrEqual(5);
   });
 });
 
@@ -171,7 +178,7 @@ describe("설치 파일(/download, ADR-0045)", () => {
     for (const name of ["darwin-aarch64.dmg", "windows-x86_64-setup.exe", "windows-x86_64.msi", "linux-x86_64.AppImage", "linux-x86_64.deb"]) {
       const file = `chzzk-downloader_${V2}_${name}`;
       expect(t).toContain(`href="/releases/${V2}/${file}"`);
-      expect(t).toContain(`<code>${hexOf(file)}</code>`);
+      expect(t).toContain(`<code class="selectable">${hexOf(file)}</code>`);
     }
     expect(t).not.toContain(".app.tar.gz");
     expect(t).not.toContain(".sig");
@@ -274,32 +281,39 @@ describe("릴리스 상태", () => {
     expect(events).toContainEqual({ event: "landing.release_unavailable", level: "warn", reason: "latest_invalid" });
   });
 
-  it("SHA256SUMS 없음: 불러오지 못함", async () => {
+  it("SHA256SUMS 없음: 파일 확인 절만 경고, 받기 버튼·파일 행은 그대로(ADR-0045)", async () => {
     const spy = vi.spyOn(console, "log").mockImplementation(() => {});
-    const t = await (await viaDist({ hide: [`releases/${V2}/SHA256SUMS`] }).get("/download")).text();
-    expect(t).toContain(COPY.releaseUnavailable);
+    const t = await (await viaDist({ hide: [`releases/${V2}/SHA256SUMS`] }).get("/download", { "User-Agent": UA_MAC })).text();
+    expect(t).not.toContain(COPY.releaseUnavailable);
+    expect(t).toContain(COPY.sumsUnavailable);
+    expect(t).toContain(`href="/releases/${V2}/${DMG}"`);
+    expect(t.match(/btn-primary/g)).toHaveLength(1);
+    // 랜딩은 SHA256SUMS를 읽지 않으니 영향이 없다
+    expect(await (await viaDist({ hide: [`releases/${V2}/SHA256SUMS`] }).get("/", { "User-Agent": UA_MAC })).text()).toContain(`href="/releases/${V2}/${DMG}"`);
     const events = spy.mock.calls.map((c) => JSON.parse(String(c[0])) as Record<string, unknown>);
     expect(events).toContainEqual(expect.objectContaining({ event: "landing.release_unavailable", reason: "sums" }));
   });
 });
 
 describe("R2가 던진다(구현 중 변경 38 (가))", () => {
+  // 랜딩은 latest.json만, /download는 latest.json + SHA256SUMS를 읽는다
   const cases = [
-    ["latest.json", "releases/latest.json"],
-    ["SHA256SUMS", `releases/${V2}/SHA256SUMS`],
+    ["latest.json(랜딩)", "releases/latest.json", "/"],
+    ["latest.json(설치 파일)", "releases/latest.json", "/download"],
+    ["SHA256SUMS(설치 파일)", `releases/${V2}/SHA256SUMS`, "/download"],
   ] as const;
-  for (const [name, key] of cases) {
+  for (const [name, key, path] of cases) {
     it(`${name} get이 던져도 200: 불러오지 못함이고 다음 요청은 표를 보인다`, async () => {
       const spy = vi.spyOn(console, "log").mockImplementation(() => {});
       const c = countingDist({ throwOnGet: [key] });
-      const res = await new Browser(viaEnv({ DIST: c.dist })).get("/");
+      const res = await new Browser(viaEnv({ DIST: c.dist })).get(path, { "User-Agent": UA_MAC });
       expect(res.status).toBe(200);
       expect(await res.text()).toContain(COPY.releaseUnavailable);
       const events = spy.mock.calls.map((x) => JSON.parse(String(x[0])) as Record<string, unknown>);
       expect(events).toContainEqual({ event: "landing.release_unavailable", level: "warn", reason: "r2", errorName: "Error" });
       expect(events.some((e) => e.event === "http.internal")).toBe(false);
       // 던진 결과는 캐시하지 않는다: 같은 isolate의 다음 요청(정상 R2)은 표를 보인다
-      expect(await (await new Browser().get("/")).text()).toContain(DMG);
+      expect(await (await new Browser().get(path, { "User-Agent": UA_MAC })).text()).toContain(DMG);
     });
   }
 });

@@ -165,7 +165,7 @@ test.describe("320 리플로우", () => {
   }
 });
 
-test("페이지 목록은 스물아홉이고 이름이 겹치지 않는다", () => {
-  expect(PAGES.length).toBe(29);
-  expect(new Set(PAGES.map((p) => p.name)).size).toBe(29);
+test("페이지 목록은 서른이고 이름이 겹치지 않는다", () => {
+  expect(PAGES.length).toBe(30);
+  expect(new Set(PAGES.map((p) => p.name)).size).toBe(30);
 });

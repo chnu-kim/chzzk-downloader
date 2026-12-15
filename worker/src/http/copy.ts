@@ -45,7 +45,6 @@ export const COPY = {
   home: "처음으로",
   // csrf·Origin이 맞지 않은 관리 POST의 오류 페이지에서 원래 화면으로 가는 링크(web.md §6.2)
   reloadAdmin: "관리 화면 새로 열기",
-  anonLead: "치지직으로 로그인하면 쓸 수 있습니다.",
   // 단계 (e) 배선이 미리 넣은 키(content.md §15.3·§11 값 그대로). 참조는 각 묶음이 만든다(DC11은 그 뒤에 0이 된다)
   landing: {
     consent: {
@@ -56,7 +55,62 @@ export const COPY = {
     },
     // 연락 수단: 운영자 메일(사이트 개편 사용자 결정, ADR-0041). 사이트에는 저장소 주소를 쓰지 않는다
     contact: "문의는 메일로 보내 주세요. 메일에 쿠키나 비밀번호는 적지 마세요.",
+    // ---- 랜딩 구획(ADR-0038, spec-design S1). 사실은 u-privacy 사실표와 코드 상수에서 온다(수치·평가 없음) ----
+    hero: { body: "내 치지직 다시보기와 클립을 원하는 화질로 내 컴퓨터에 받습니다. 받다가 끊겨도 받은 곳부터 이어받습니다." },
+    // 히어로 아래 사실 줄(가로 목록). 무료 표기는 사용자 결정(2026-12-16)
+    facts: { signed: "업데이트 서명 확인", sums: "설치 파일 SHA-256 공개", noAds: "광고·분석 없음", free: "무료" },
+    // 히어로 그림(다운로드 목록)과 기능 그림(구간 카드)의 대체 글·캡션. 캡션은 촬영 OS를 밝히고 예시라는 사실은 첫 그림에만 적는다
+    shotJobs: {
+      a11y: "앱의 다운로드 목록 화면. 받는 중인 영상마다 화질, 진행 막대와 진행률, 일시정지·취소 버튼이 보입니다.",
+      body: "Windows 화면입니다. 그림 속 채널과 영상은 예시입니다.",
+    },
+    shotRange: {
+      a11y: "불러온 영상 카드 화면. 받을 구간의 시작·끝 시각과 길이, 화질별 예상 용량, 저장 폴더와 파일 이름이 보입니다.",
+      body: "Windows 화면입니다.",
+    },
+    featuresTitle: "주요 기능",
+    // 기능 블록 넷: 제목 + 두 문장. 각 블록 아래 링크는 그 문서 장의 제목(docLink)이다
+    features: {
+      download: { title: "다시보기·클립·생방송 받기", body: "빠른 다시보기와 다시보기, 클립을 원하는 화질로 받습니다. 방송 중인 생방송은 녹화해서 받습니다." },
+      range: { title: "구간만 받기와 미리보기", body: "빠른 다시보기에서 필요한 구간만 골라 받습니다. 받기 전에 미리보기로 영상을 확인할 수 있습니다." },
+      resume: { title: "끊겨도 이어받기", body: "인터넷이 끊기거나 앱을 닫아도 받은 부분은 남습니다. 다시 열면 그 자리부터 이어받습니다." },
+      editors: { title: "맡은 채널의 영상 받기", body: "채널 주인이 편집자로 초대하면 그 채널의 다시보기와 클립도 받을 수 있습니다." },
+    },
+    trustTitle: "개인정보와 보안",
+    trust: {
+      collect: { title: "받는 정보", body: "로그인하면 채널 ID와 채널 이름, 로그인한 시각을 기록합니다. 앱으로 로그인하면 앱 버전과 운영체제도 함께 기록합니다." },
+      exclude: { title: "받지 않는 정보", body: "네이버 비밀번호는 받지 않습니다. 연령 제한 영상에 쓰는 네이버 쿠키는 내 컴퓨터에만 저장하고 이 사이트로 보내지 않습니다." },
+      verify: { title: "설치 파일 확인", body: "설치 파일마다 SHA-256 값을 공개합니다. 앱 안 업데이트는 서명을 확인한 뒤에 설치합니다." },
+      unsigned: {
+        title: "코드 서명 인증서 없음",
+        body: "Windows와 macOS의 코드 서명 인증서가 없습니다. 그래서 처음 열 때 Windows는 ‘PC 보호’ 창을, macOS는 손상 경고를 띄울 수 있습니다.",
+      },
+    },
+    // 신뢰 절·설치 파일 페이지가 같이 쓰는 링크(/docs/install#verify)
+    verifyLink: "설치 파일 확인 방법",
+    // 시작 단계 셋(번호는 마크업이 붙인다)
+    steps: {
+      // 첫 단계 제목은 머리글 [설치](installNav)와 같은 값이라 키를 두지 않는다(DC11)
+      install: { body: "운영체제에 맞는 설치 파일을 받아 실행합니다." },
+      login: { title: "로그인", body: "앱에서 [치지직으로 로그인]을 누르면 브라우저가 열립니다. 로그인을 마치면 앱으로 돌아갑니다. 로그인할 수 없으면 이유와 다음에 할 일을 앱이 알려 줍니다." },
+      get: { title: "받기", body: "치지직 영상 주소를 붙여넣고 화질을 고른 뒤 [받기]를 누릅니다." },
+    },
+    osInstallTitle: "운영체제별 설치 방법",
+    devicesTitle: "내 기기 관리",
+    devices: { body: "웹에서 로그인하면 내 채널로 로그인한 앱과 브라우저를 보고 끊을 수 있습니다. 앱을 쓸 때는 앱에서 따로 로그인합니다." },
+    faqAll: "자주 묻는 질문 전체 보기",
+    helpDocs: { body: "설치부터 기능별 사용법까지 장별로 정리했습니다." },
+    helpTopics: { body: "앱이 알려 준 문제를 푸는 방법을 모았습니다. 앱의 [도움말] 버튼이 이곳으로 이어집니다." },
   },
+  // 랜딩·설치 파일 페이지의 링크 버튼과 링크 글자
+  seeFiles: "설치 파일 보기",
+  seeDocs: "문서 보기",
+  seeHelp: "도움말 보기",
+  // 히어로 주 버튼 옆: 감지한 OS 밖의 운영체제 이름을 ·로 이어 받는다
+  otherOsFiles: (names: string): string => `${names}용 파일`,
+  // 문서 장으로 가는 링크(링크 목적이 글자에 드러나게 장 제목을 넣는다, WCAG 2.4.4)
+  docLink: (title: string): string => `${title} 문서`,
+  installHow: (os: string): string => `${os} 설치 방법`,
   // 운영 정보(바닥글 첫 칸·상태 판 문의 줄·/privacy가 쓴다). 메일 주소는 글자 그대로 보이는 mailto 링크다
   contactEmail: "chanuuuu@naver.com",
   operatorLine: "개인 개발자가 운영합니다.",
@@ -147,17 +201,23 @@ export const COPY = {
   // 큰 버튼 아래 한 줄. 날짜는 D49 형식(2026. 10. 3.)이고 최소 버전은 호출하는 쪽이 이름까지 넘긴다
   metaLine: (v: string, d: string | null, minOs: string): string => (d === null ? `버전 ${v} · ${minOs} 이상` : `버전 ${v} · ${d} · ${minOs} 이상`),
   getFor: (os: string): string => `${os}용 받기`,
-  // 허용 사용자에게만: 첫 실행 경고를 미리 알린다(앱 문제가 아니라는 뜻까지)
-  warnPreview: "처음 열 때 경고가 나올 수 있습니다. 앱에 문제가 있다는 뜻은 아닙니다.",
-  otherOs: "다른 운영체제",
+  // 히어로: 첫 실행 경고를 미리 알린다(앱 문제가 아니라는 뜻까지). 뒤에 설치 문서 링크가 붙는다
+  warnPreview: "처음 열 때 운영체제가 경고 창을 띄울 수 있습니다. 앱에 문제가 있다는 뜻은 아닙니다.",
   filesCaption: (v: string): string => `설치 파일(버전 ${v})`,
-  colOs: "운영체제",
-  colMinVersion: "최소 버전",
-  fileCheck: "파일 확인(선택)",
+  // /download(ADR-0045): h1 아래 버전 줄, OS 카드 배지, 운영체제별 표·파일 확인·설치 방법 절
+  latestLine: (v: string, d: string | null): string => (d === null ? `최신 버전 ${v}` : `최신 버전 ${v} · ${d}`),
+  minOsLine: (minOs: string): string => `${minOs} 이상`,
+  thisComputer: "이 컴퓨터",
+  // 받기 버튼 글자에 파일 형식을 넣는다(WCAG 2.4.6). 형식 이름은 코드 상수다
+  getFile: (kind: string): string => `${kind} 받기`,
+  seeOsFiles: (os: string): string => `${os} 파일 보기`,
+  osFilesTitle: (os: string): string => `${os} 설치 파일`,
+  colFormat: "형식",
+  fileCheckTitle: "파일 확인",
   fileCheckLead: "받은 파일이 올바른지 확인하려면 아래 SHA-256 값과 비교하세요.",
-  installTitle: "설치하기",
-  loginSectionTitle: "처음 열 때 로그인",
-  loginSectionBody: "앱에서 [치지직으로 로그인]을 누르면 브라우저가 열립니다. 받는 것은 채널 이름과 채널 ID뿐이고 네이버 비밀번호는 받지 않습니다. 로그인할 수 없으면 이유와 다음에 할 일을 앱이 알려 줍니다.",
+  sumsUnavailable: "SHA-256 값을 불러오지 못했습니다. 받기는 그대로 할 수 있습니다. 잠시 뒤 다시 시도하세요.",
+  installHowTitle: "설치 방법",
+  installTitle: "설치와 시작",
   helpSectionTitle: "도움이 필요할 때",
   // content.md §11 "문제가 있을 때" 상수
   reportHelp: "앱에서 [문제 보고용 정보 복사]를 누른 뒤 메일로 보내 주세요. 복사한 내용에는 채널 이름이나 로그인 정보가 들어가지 않습니다. 쿠키나 비밀번호는 절대 묻지 않습니다.",

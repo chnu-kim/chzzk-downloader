@@ -7,10 +7,11 @@ import type { Page } from "@playwright/test";
 import { loadConfig, PROD_API_BASE, PROD_AUTHORIZE_URL, type Config } from "../src/config";
 import type { EntryContext } from "../src/core/entry";
 import { artifactFile, landingRows } from "../src/core/landing";
+import type { Notice } from "../src/core/notice";
 import { renderAdmin, renderDisallowConfirm, type AdminModel } from "../src/http/admin-view";
 import { asset } from "../src/http/assets";
 import { COPY } from "../src/http/copy";
-import type { Downloads } from "../src/http/landing";
+import type { Downloads, Release } from "../src/http/landing";
 import { renderDoc, renderDocsHome, renderLegal, renderNotFound } from "../src/http/docs-view";
 import { DOCS } from "../src/http/docs.generated";
 import { LEGAL } from "../src/http/legal.generated";
@@ -59,8 +60,11 @@ const sums = new Map(
   ["darwin-aarch64.dmg", "windows-x86_64-setup.exe", "windows-x86_64.msi", "linux-x86_64.AppImage", "linux-x86_64.deb"].map((n, i) => [artifactFile(VERSION, n), String(i + 1).repeat(64)]),
 );
 
-// 설치 파일 표는 로그인과 상관없이 보인다(worker.md 구현 중 변경 113)
+// 설치 파일 표는 로그인과 상관없이 보인다(worker.md 구현 중 변경 113). 랜딩은 latest.json 요약만 쓴다(web.md §15-40)
 const downloads: Downloads = { kind: "ok", version: VERSION, pubDate: "2026-01-01", rows: landingRows(VERSION, sums) };
+const release: Release = { kind: "ok", version: VERSION, pubDate: "2026-01-01" };
+/** 합성 서비스 공지(경고 수준). 시각은 고정 시계 기준 하루 뒤 */
+const warnNotice: Notice = { id: "synthetic-maint", level: "warn", kinds: [], text: "합성 점검 안내입니다. 점검 동안 로그인이 잠시 멈춥니다.", expiresAt: new Date(FIXED_NOW + 86_400_000).toISOString() };
 
 const member: MemberModel = {
   csrf: CSRF,
@@ -107,9 +111,10 @@ export interface PageDef {
 
 /** 갤러리가 도는 페이지(계약 §5, 위임 일곱은 구현 중 변경 106, 사이트 개편은 worker.md 구현 중 변경 114) */
 export const PAGES: readonly PageDef[] = [
-  { name: "landing-anon", build: () => renderLanding(config, { entry: MAC, downloads }) },
-  { name: "landing-unknown", build: () => renderLanding(config, { entry: UNKNOWN, downloads }) },
-  { name: "landing-phone", build: () => renderLanding(config, { entry: PHONE, downloads }) },
+  { name: "landing-anon", build: () => renderLanding(config, { entry: MAC, release, notice: null }) },
+  { name: "landing-unknown", build: () => renderLanding(config, { entry: UNKNOWN, release, notice: null }) },
+  { name: "landing-phone", build: () => renderLanding(config, { entry: PHONE, release, notice: null }) },
+  { name: "landing-notice", build: () => renderLanding(config, { entry: DESKTOP_WIN, release, notice: warnNotice }) },
   { name: "download", build: () => renderDownload(config, { entry: MAC, downloads }) },
   { name: "me-anon", build: () => renderMe(config, { nav: ANON_NAV, flash: null, member: null }) },
   { name: "me-member", build: () => renderMe(config, { nav: MEMBER_NAV, flash: null, member }) },

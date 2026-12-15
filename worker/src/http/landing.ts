@@ -1,9 +1,10 @@
 // 랜딩 `/`·설치 파일 `/download`·내 기기 `/me`·웹 로그아웃(docs/design/worker.md §8.2·§9.5, 구현 중 변경 38, ADR-0038·0043·0045).
 // 랜딩과 /download는 공개 페이지라 쿠키를 읽지 않는다(DO 0회, ADR-0041). /me만 웹 세션·flash를 읽는다(R2 0회).
-// R2 호출: 랜딩·/download는 2회 이하(latest.json은 isolate 캐시 60초, SHA256SUMS는 /releases와 같은 캐시).
+// R2 호출(요청당 2회 이하, ADR-0045): 랜딩 = latest.json + service/notice.json(공지 배너), /download = latest.json + SHA256SUMS.
+// latest.json은 isolate 캐시 60초, 공지는 /notice와 같은 캐시 60초, SHA256SUMS는 /releases와 같은 캐시다.
 import { entryContext } from "../core/entry";
 import { LATEST_KEY } from "../core/keys";
-import { type LandingRow, landingRows, type LatestView, parseLatestView } from "../core/landing";
+import { artifactFile, LANDING_FILES, type LandingId, landingRows, type LatestView, parseLatestView } from "../core/landing";
 import { clearCookie } from "../core/cookies";
 import { Lru } from "../core/lru";
 import { isId } from "../core/token";
@@ -12,6 +13,7 @@ import { COPY } from "./copy";
 import { flashCookie, readFlash } from "./flash";
 import { renderDownload, renderLanding } from "./landing-view";
 import { renderMe } from "./me-view";
+import { currentNotice } from "./notice";
 import { noticePage } from "./pages";
 import { releaseBucket } from "./r2";
 import { loadSums } from "./releases";
@@ -22,12 +24,26 @@ export const LATEST_VIEW_TTL_MS = 60_000;
 /** 랜딩 전용 latest.json 요약 캐시(isolate마다). /update와 공유하지 않는다: 그쪽은 롤백 직후에도 맞아야 한다 */
 export const LATEST_VIEW_CACHE = new Lru<"latest", { readonly at: number; readonly view: LatestView }>(1);
 
+/** 설치 파일 표의 한 행. sha256이 null이면 SHA256SUMS를 읽지 못한 것이다(받기 버튼은 그대로, ADR-0045) */
+export interface DownloadRow {
+  readonly id: LandingId;
+  readonly file: string;
+  readonly sha256: string | null;
+}
+
+/** /download의 설치 파일 데이터 */
 export type Downloads =
   | { readonly kind: "none" }
   | { readonly kind: "unavailable" }
-  | { readonly kind: "ok"; readonly version: string; readonly pubDate: string | null; readonly rows: readonly LandingRow[] };
+  | { readonly kind: "ok"; readonly version: string; readonly pubDate: string | null; readonly rows: readonly DownloadRow[] };
 
-const unavailable = (ctx: Ctx, reason: string, errorName?: string): Downloads => {
+/** 랜딩의 릴리스 요약(latest.json만 읽는다). 주 버튼의 파일 이름은 버전과 LANDING_FILES에서 계산한다 */
+export type Release =
+  | { readonly kind: "none" }
+  | { readonly kind: "unavailable" }
+  | { readonly kind: "ok"; readonly version: string; readonly pubDate: string | null };
+
+const unavailable = (ctx: Ctx, reason: string, errorName?: string): { readonly kind: "unavailable" } => {
   ctx.log("landing.release_unavailable", { level: "warn", reason, ...(errorName === undefined ? {} : { errorName }) });
   return { kind: "unavailable" };
 };
@@ -47,7 +63,7 @@ async function latestView(ctx: Ctx): Promise<LatestView> {
 }
 
 /**
- * 설치 파일 표. R2가 던져도(바인딩 오류·일시 장애) 랜딩·/download는 200이고
+ * 설치 파일 표. R2가 던져도(바인딩 오류·일시 장애) /download는 200이고
  * 표만 "불러오지 못함"이다(구현 중 변경 38 (가)). 던진 결과는 캐시하지 않는다
  */
 export async function loadDownloads(ctx: Ctx): Promise<Downloads> {
@@ -63,18 +79,40 @@ async function readDownloads(ctx: Ctx): Promise<Downloads> {
   if (view.kind === "none") return { kind: "none" };
   if (view.kind === "invalid") return unavailable(ctx, "latest_invalid");
   const sums = await loadSums(releaseBucket(ctx.env), view.version);
-  if (sums === null) return unavailable(ctx, "sums");
+  const base = { kind: "ok", version: view.version, pubDate: view.pubDate } as const;
+  if (sums === null) {
+    // SHA256SUMS만 실패: 받기 버튼은 그대로 두고 파일 확인 표 자리에 경고를 그린다(ADR-0045)
+    unavailable(ctx, "sums");
+    return { ...base, rows: LANDING_FILES.map((f) => ({ id: f.id, file: artifactFile(view.version, f.name), sha256: null })) };
+  }
   const rows = landingRows(view.version, sums);
   if (rows.length === 0) return unavailable(ctx, "no_rows");
-  return { kind: "ok", version: view.version, pubDate: view.pubDate, rows };
+  return { ...base, rows };
 }
 
-/** GET /: 띠 셸, 늘 200. 진입 맥락(UA)과 설치 파일만 읽는다. 쿠키·쿼리는 읽지 않는다(같은 주소는 누구에게나 같은 본문) */
+/** 랜딩의 릴리스 요약. R2가 던져도 랜딩은 200이고 히어로만 "불러오지 못함"이다. 던진 결과는 캐시하지 않는다 */
+export async function loadRelease(ctx: Ctx): Promise<Release> {
+  let view: LatestView;
+  try {
+    view = await latestView(ctx);
+  } catch (e) {
+    return unavailable(ctx, "r2", e instanceof Error ? e.name : "unknown");
+  }
+  if (view.kind === "none") return { kind: "none" };
+  if (view.kind === "invalid") return unavailable(ctx, "latest_invalid");
+  return { kind: "ok", version: view.version, pubDate: view.pubDate };
+}
+
+/**
+ * GET /: 띠 셸, 늘 200. 진입 맥락(UA)·릴리스 요약·서비스 공지만 읽는다. 쿠키·쿼리는 읽지 않는다(같은 주소는 누구에게나 같은 본문).
+ * 공지는 읽지 못하면 없는 것과 같다(fail-open, notice.ts)
+ */
 export async function landing(req: Request, ctx: Ctx): Promise<Response> {
-  return renderLanding(ctx.config, { entry: entryContext(req.headers), downloads: await loadDownloads(ctx) });
+  const [release, notice] = await Promise.all([loadRelease(ctx), currentNotice(ctx)]);
+  return renderLanding(ctx.config, { entry: entryContext(req.headers), release, notice });
 }
 
-/** GET /download: 문서 셸, 늘 200. 랜딩과 같은 설치 파일 데이터(같은 캐시) */
+/** GET /download: 띠 셸, 늘 200. latest.json(랜딩과 같은 캐시) + SHA256SUMS */
 export async function download(req: Request, ctx: Ctx): Promise<Response> {
   return renderDownload(ctx.config, { entry: entryContext(req.headers), downloads: await loadDownloads(ctx) });
 }

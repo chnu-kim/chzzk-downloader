@@ -26,7 +26,7 @@
 
 | 문서 | 내용 | 소유하는 결정 |
 |---|---|---|
-| `README.md`(이 문서) | 이름·원칙·우선순위·결정 표 D1~D70·열린 항목·변경 규칙 | 전부의 색인 |
+| `README.md`(이 문서) | 이름·원칙·우선순위·결정 표 D1~D71·열린 항목·변경 규칙 | 전부의 색인 |
 | `foundations.md` | 토큰 전부(이름·값). 색·대비·forced-colors, 글자·척도·글꼴 스택, 간격, 크기, 반경·선·면·그림자, 모션·z-index, 레이아웃, 아이콘, 테마, CSS 하한, 생성물 기대 모양 | D1 D3 D4 D5 D6 D8 D9 D11~D20 D22 D23 D24 D27 D31 D32 |
 | `components.md` | 컴포넌트 명세: API 어휘(`variant`·`tone`·`size`·`kind`·`state`), 상태(hover·pressed·disabled·focus), 치수 조합, forced-colors 행, 접근 이름 강제. Button·IconButton·TextField·SecretField·Select·Switch·RadioGroup·Disclosure·Menu·Dialog·ConfirmDialog·Notice·Toast·ErrorAlert·EmptyState·Surface·SettingsRow·FieldRow·PageContainer·Badge·ProgressBar·Spinner·Skeleton·Kbd·Icon·AppMark·DropOverlay·Toolbar | D21 D35 D37(해부) |
 | `patterns.md` | 화면 패턴: 홈(빈 상태 3단계·최근 영상·붙여넣기 힌트), 영상 카드, 작업 행과 상태 어휘, 설정, 로그인·거부, 대화상자 배치, 알림 위계와 상태 6종, 진행 표시, 완료 후 동작, 연결 대기, 공지. 문구 예시는 두지 않고 `content.md`의 키를 가리킨다 | D36 D37 D38 D39 D40 D41 D56 D57 |
@@ -89,7 +89,7 @@
 
 ---
 
-## 5. 결정 표 D1~D70
+## 5. 결정 표 D1~D71
 
 열은 최종 값 · 근거 · 강제 수단이다. 근거 끝의 `[잠정]`·`[취향]`은 §6에 확인 방법이 있다. 값의 상세는 "→ 문서 §절"이 가리키는 곳에 있다.
 
@@ -217,6 +217,7 @@
 | D68 생방송 녹화 마치기 확인 | **생방송에는 어느 경로에서도 일시정지가 없다**(셸 `pause` 거부, 끊긴 녹화는 상태 줄 "녹화 끊김", D1·D5 본문은 전부 생방송이면 "일시정지"를 말하지 않는다). 작업 행의 [녹화 마치기]는 **받은 바이트가 있을 때 대화상자 D8**을 연다: 왼쪽 [녹화 마치기](`neutral`, 받은 만큼 저장하므로 지우는 것이 없다), 오른쪽 [계속 받기](채움·Enter·첫 포커스), Esc = 닫기, "다시 묻지 않기" 없음. D36 정밀화: 빨간 글자(`danger`)는 **지우는** 동작(D2·D7)에만 둔다. 방송이 끝난 뒤 [이어받기]는 조회 없이 받은 부분까지 저장하고, `.part`가 없는 `NotLive` 실패와 영상 조각 없이 끊긴 녹화는 [다시 녹화]를 준다 | 사용자 지적(2026-11-01). 근거 E0(HIG 파괴적 동작)·E1(`manager.rs`·`app.rs` 시험)이라 `채택(잠정)`. D62 과업에서 [녹화 마치기]·[계속 받기]를 읽고 고르는지 본다. ADR-0031이 ADR-0025를 보충한다 | `frontend`(`jobs.test.ts`·`closeguard.test.ts`·`update.test.ts`), `rust`(`manager_live.rs`·`app_ownership.rs`), `e2e-web`(`live.spec.ts`), `design-copy`, `design-shots`(관찰) |
 | D69 업데이트 바뀐 점 | **새 버전 배너 B4 안 `Disclosure variant="inline"` "이번 버전에서 바뀐 점"(`update.notes.title`), 기본 접힘, 항목은 일반 텍스트 목록**(최대 `UPDATE_NOTES_MAX_LINES`줄, 줄당 `UPDATE_NOTES_LINE_MAX_GRAPHEMES`자소, 넘치면 버리고 `…`, 줄마다 `<bdi>`). notes가 없거나 정리 뒤 0줄이면 접는 줄 자체가 없다("바뀐 점이 없어요" 같은 빈 문구 없음). **HTML·마크다운은 해석하지도 지우지도 않는다**(latest.json은 서명되지 않는다): 셸이 줄로 먼저 나눈 뒤 줄마다 정리하고 프런트가 한 번 더 막는다. 받는 중·설치 중·실패 배너에는 없다. `Notice`의 `details` 슬롯은 동작 줄 뒤·`help` 앞의 자기 줄이고 라이브 영역 밖이다. D5·`ConfirmDialog`는 바꾸지 않는다 | 2026-11-01 채택(잠정: 자리·최소 항목 수는 사용자 확인 완료, 실기 확인 전), ADR-0032 | `frontend`·`design-lint`·`design-copy`·`rust`·`e2e-web`·`design-shots` |
 | D70 알림 낭독과 되돌리기 접근 | **앱의 토스트·배너는 시각용이고 낭독은 상주 라이브 영역이 한다**: Notice `toast`·`banner`에는 role이 없고(`inline`은 그대로, Worker는 그대로), 토스트는 보이게 될 때 한 번, 배너는 바뀔 때 한 번 LiveAnnouncer(polite + 오류용 assertive)로 읽는다. 문장에 동작 이름을 넣는다(‘되돌리기’ 버튼, Windows·Linux는 Ctrl+Z). **키보드(또는 보조 기술 클릭)로 지운 작업 목록 되돌리기 토스트는 닫을 때까지 남는다**(작업 지우기·[완료 항목 지우기]만, 지연 삭제는 닫힐 때 확정 그대로). 편집자 빼기는 권한 회수라 입력 방식과 무관하게 6초 + 정지 되돌리기다(회수가 밀리면 보안 상태가 사용자 인식과 어긋난다). D1 [닫기]는 남은 지연 삭제가 끝날 때까지(상한 `QUIT_FLUSH_MS`) 기다린 뒤 종료한다. **Mod+Z = 가장 최근에 올린 되돌리기 토스트 실행**(입력칸 안·대화상자·구간 편집 화면에서는 받지 않는다, RE15). 작업 행 이름은 ‘제목’: 상태(+ 25% 단위 퍼센트)이고 진행은 25% 단위로 읽는다(P-9). 작업 목록 roving은 포커스 모드 role이 없는 예외(platform §12.2) | 감사 C02·C15·K1·K7(2026-11-02), WCAG 2.2.1·2.1.1·4.1.3, MDN live regions("먼저 있어야"), D37이 인용한 WCAG 2.2.2. 보조 기술 실측 전이라 `채택(잠정)`. ADR-0033이 D37을 보완한다(뒤집지 않는다) | `frontend`(`toast.test.ts`·`stores/jobs.test.ts`·`shortcuts.test.ts`·`feedback.test.ts`), `e2e-web`(`announce.spec.ts`), `design-copy`, `design-lint`(DS1), 실기 platform §21 M26~M28 |
+| D71 Windows 설치기 hover·확인란 | **설치기(NSIS)만**: 직접 그린 단추의 포인터 올림 색은 휴지·누름 색의 sRGB 평균(새 토큰 없음). [설치]·[제거]로 적용되는 선택(바로 가기·앱 열기·앱 데이터 지우기)은 확인란(정사각 20, 반경 4, 켬 accent + 흰 체크, 고대비 표준 그리기). 스위치는 즉시 적용 설정에만 | Fluent Switch·Checkbox, MSIX·VS Code·Inno 마침 화면 관례, 사용자 결정. ADR-0034 | `nsis-plugin`, 설치기 하네스(app.md 135) |
 
 ---
 

@@ -646,8 +646,9 @@ const LINT_ONLY = [...NON_CODE, /^scripts\/.+\.test\.mjs$/];
 export const AREA_SKIP = {
   // 데스크톱 앱(crates·app·xtask·번들·release-selftest). worker/에서는 release-selftest가 wrangler.jsonc를, Rust 테스트가 공유 벡터
   // (worker/test/vectors/, 예: loopback-vectors.json을 crates/shell이 include_str!로 읽는다)를 읽는다(scope.test.mjs (G))
-  // app/src-tauri/windows/(NSIS 템플릿·훅)는 Windows 설치기 번들만 읽는다. 그 작업은 installer 영역이 켠다(아래 AREA_ONLY)
-  app: [...LINT_ONLY, /^worker\/(?!wrangler\.jsonc$|test\/vectors\/)/, /^scripts\/ci\/worker-config\.mjs$/, /^app\/src-tauri\/windows\//],
+  // app/src-tauri/windows/(NSIS 템플릿·훅)는 Windows 설치기 번들만 읽는다. 그 작업은 installer 영역이 켠다(아래 AREA_ONLY).
+  // 플러그인 소스 nsis-cui/는 tauri-clippy 작업의 nsis-plugin gate가 읽으므로 app 영역에 남긴다
+  app: [...LINT_ONLY, /^worker\/(?!wrangler\.jsonc$|test\/vectors\/)/, /^scripts\/ci\/worker-config\.mjs$/, /^app\/src-tauri\/windows\/(?!nsis-cui\/)/],
   // Worker(worker·worker-e2e). semver 벡터는 worker vitest가, packageManager·productName은 worker-config가 함께 읽는다
   worker: [...LINT_ONLY, /^fuzz\//, /^crates\//, /^testdata\//, /^\.cargo\//, /^(Cargo\.(toml|lock)|rust-toolchain\.toml|deny\.toml)$/,
     /^xtask\/(?!testdata\/semver-vectors\.json$)/, /^app\/(?!package\.json$|src-tauri\/tauri\.conf\.json$)/],
@@ -660,7 +661,7 @@ export const AREA_SKIP = {
 //   Windows 번들을 한 번 돌려 본다(그러지 않으면 작업이 처음 도는 곳이 master다)
 export const AREA_ONLY = {
   installer: [/^app\/src-tauri\/windows\//, /^app\/src-tauri\/tauri(\.windows)?\.conf\.json$/, /^app\/src-tauri\/icons\//,
-    /^release\/(tauri\.release|expected-artifacts)\.json$/, /^\.github\/workflows\/ci\.yml$/, /^scripts\/ci\/(run|gates|release|bundle|smoke)\.mjs$/],
+    /^release\/(tauri\.release|expected-artifacts)\.json$/, /^\.github\/workflows\/ci\.yml$/, /^scripts\/ci\/(run|gates|release|bundle|smoke|nsis-plugin)\.mjs$/],
 };
 // 건너뛰는 경로로 정하는 영역(오라클 scope.test.mjs가 읽기 그래프로 확인하는 쪽)
 export const SKIP_AREAS = Object.keys(AREA_SKIP);

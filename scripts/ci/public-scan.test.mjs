@@ -12,6 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { deflateSync } from 'node:zlib';
 
 import {
+  PUBLIC_UUID_ALLOWLIST,
   decode,
   DENYLIST_PATH,
   emailAllowed,
@@ -110,6 +111,17 @@ test('자리표시자와 가짜 ID는 통과한다', () => {
     'hdntl=exp=0~acl=*/kr/*~data=hdntl~hmac=tok1/x.m4v', // hex가 아닌 자리표시자
   ];
   for (const line of ok) assert.deepEqual(lineRules(line), [], line);
+});
+
+test('공개 Windows GUID 허용 목록: 목록에 있는 것만 지나간다', () => {
+  assert.ok(PUBLIC_UUID_ALLOWLIST.size > 0);
+  for (const g of PUBLIC_UUID_ALLOWLIST) {
+    assert.deepEqual(lineRules('!define X "{' + g.toUpperCase() + '}"'), [], g);
+    assert.deepEqual(lineRules('g "{' + g + '}"'), [], g);
+    // 한 글자만 달라도 걸린다
+    const other = g.slice(0, -1) + (g.endsWith('0') ? '1' : '0');
+    assert.deepEqual(lineRules('id="' + other + '"'), ['hex-id'], other);
+  }
 });
 
 test('표기를 바꿔도 규칙이 잡는다', () => {

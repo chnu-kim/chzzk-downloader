@@ -31,4 +31,6 @@ test('Cargo.lock의 minisign-verify는 정확히 하나여야 한다', () => {
   assert.equal(checkMinisignSingle(pkg('minisign-verify', '0.2.5') + pkg('minisign-verify', '0.3.0')).length, 1);
   assert.equal(checkMinisignSingle(pkg('a', '1.0.0')).length, 1);
   assert.equal(checkMinisignSingle(pkg('minisign-verify-extra', '0.2.5')).length, 1);
+  // Windows autocrlf 체크아웃
+  assert.deepEqual(checkMinisignSingle((pkg('a', '1.0.0') + pkg('minisign-verify', '0.2.5')).replace(/\n/g, '\r\n')), []);
 });

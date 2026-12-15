@@ -64,6 +64,17 @@ export const HEX_ID_ALLOWLIST = new Set([
   '000000000000000000000000000000000c04',
 ]);
 
+// 공개된 Windows 식별자(대시 UUID). 영상·채널 ID가 아니다. Windows 설치기 템플릿(app/src-tauri/windows/)이 쓴다.
+// 이 파일이 스스로 걸리지 않도록 묶음으로 적고 이어 붙인다. 소문자로 비교한다
+export const PUBLIC_UUID_ALLOWLIST = new Set(
+  [
+    ["F3017226", "FE2A", "4295", "8BDF", "00C3A9A7E4C5"], // WebView2 런타임 앱 GUID(tauri 기본 NSIS 템플릿)
+    ["DC1C5A9C", "E88A", "4DDE", "A5A1", "60F82A20AEF7"], // CLSID_FileOpenDialog
+    ["D57C7288", "D4AD", "4768", "BE02", "9D969532D960"], // IID_IFileOpenDialog
+    ["43826D1E", "E718", "42EE", "BC55", "A1E261C37BFE"], // IID_IShellItem
+  ].map((p) => p.join("-").toLowerCase()),
+);
+
 // 이 파일과 테스트가 스스로 걸리지 않도록 일부 패턴은 조각을 이어 만든다.
 const KEY_ENDPOINT = [new RegExp('aes' + '[-_]key', 'i'), new RegExp('encryption' + '/videos', 'i')];
 const AES_RESEARCH = new RegExp(['key' + 'UriTemplate', 'aes' + '128-cbc', 'DASH' + '-SEA'].join('|'), 'i');
@@ -145,7 +156,8 @@ function rulesOf(s, hits) {
   for (const m of s.matchAll(
     /(?<![0-9A-Za-z])([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4})-[0-9a-f]{12}(?![0-9A-Za-z])/gi,
   )) {
-    if (nonZeroHex(m[1])) hits.add('hex-id'); // 가짜 UUID는 앞 네 묶음이 0이다
+    // 가짜 UUID는 앞 네 묶음이 0이다. 공개 Windows GUID는 허용 목록에 있다
+    if (nonZeroHex(m[1]) && !PUBLIC_UUID_ALLOWLIST.has(m[0].toLowerCase())) hits.add('hex-id');
   }
   for (const m of s.matchAll(/V1([0-9a-f]{60,})/g)) {
     if (!/^0+[0-9a-f]{0,2}$/.test(m[1])) hits.add('hex-id'); // 가짜 inKey: 0으로 채우고 끝 두 글자만 다르다

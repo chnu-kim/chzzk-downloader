@@ -234,8 +234,9 @@ export const GATES = {
     steps: [
       { cmd: ['node', S('worker-config.mjs')] },
       // help-check(governance DX22): help/*.md → help.generated.ts가 원천과 같고 help/ids.json 규칙(모든 md가 ids에, ids는 md 또는 retired)을 지킨다.
+      // 사이트 문서·정책 원천(site/docs·site/legal → docs·legal.generated.ts, ADR-0039)도 같은 생성기가 함께 본다(문서 사이 링크·앵커 확인 포함).
       // 노드 스크립트뿐이라 설치보다 먼저 돈다
-      { cmd: ['node', DS('worker-gen.mjs'), '--check', 'help'] },
+      { cmd: ['node', DS('worker-gen.mjs'), '--check', 'help', 'docs', 'legal'] },
       { cmd: ['pnpm', 'install', '--frozen-lockfile'], cwd: 'worker', env: WRANGLER_ENV },
       // 배포용 wrangler(worker/deploy)의 따로인 lockfile도 PR에서 설치해 본다(릴리스 worker-bundle 작업과 같은 인자, cicd.md 구현 중 변경 96).
       // --ignore-scripts라 설치 스크립트는 돌지 않는다
@@ -582,7 +583,7 @@ export const HOOKS = {
       // 깨끗한 사본은 디자인 입력을 복사하지 않고 scripts/ci·ci/·release/를 스테이징한다). site.css는 Worker 생성물의 입력이다
       { gate: 'design-tokens', paths: DESIGN_TOKENS_FILES },
       { gate: 'design-lint', paths: [/^app\/src\//, /^worker\/src\/http\//, /^design\/ui\.css$/, /^scripts\/design\//] },
-      { gate: 'design-copy', paths: [/^app\/src\/lib\/copy\//, /^worker\/src\/http\/copy\.ts$/, /^design\/copy\//, /^docs\/design\/system\/(content|patterns|web)\.md$/, /^help\//, /^scripts\/design\//] },
+      { gate: 'design-copy', paths: [/^app\/src\/lib\/copy\//, /^worker\/src\/http\/copy\.ts$/, /^design\/copy\//, /^docs\/design\/system\/(content|patterns|web)\.md$/, /^help\//, /^site\//, /^scripts\/design\//] },
       { gate: 'design-icons', paths: [/^app\/src\/lib\/components\/ui\/icons\.ts$/, /^worker\/src\/http\/(icons\.generated|assets\.generated|licenses\.generated|pages)\.ts$/, /^worker\/assets\//, /^licenses\//, /^scripts\/design\//] },
     ],
   },
@@ -598,7 +599,7 @@ export const HOOKS = {
       // pre-commit에는 넣지 않는다(무겁다). release/ 표는 W5 계약 테스트가 읽는다(worker.md §13.2). semver 벡터는 worker vitest가
       // xtask와 함께 읽는다(worker.md 구현 중 변경 14 (다), cicd.md 구현 중 변경 87). tauri.conf.json productName은 랜딩 xattr 경로의 원천이다(worker-config checkLandingAppName)
       // tools.json(wrangler 버전)·app/package.json(packageManager)은 worker-config가 대조한다
-      { gate: 'worker', paths: [/^worker\//, /^help\//, /^scripts\/design\/worker-gen\.mjs$/, /^scripts\/ci\/worker-(config|deploy)\.mjs$/, /^release\/(latest\.schema|expected-artifacts)\.json$/, /^xtask\/testdata\/semver-vectors\.json$/, /^app\/src-tauri\/tauri\.conf\.json$/, /^app\/package\.json$/, /^scripts\/ci\/tools\.json$/] },
+      { gate: 'worker', paths: [/^worker\//, /^help\//, /^site\//, /^scripts\/design\/(worker-gen|markdown|gen-error)\.mjs$/, /^scripts\/ci\/worker-(config|deploy)\.mjs$/, /^release\/(latest\.schema|expected-artifacts)\.json$/, /^xtask\/testdata\/semver-vectors\.json$/, /^app\/src-tauri\/tauri\.conf\.json$/, /^app\/package\.json$/, /^scripts\/ci\/tools\.json$/] },
       // release.test.mjs가 worker/test/deploy-contract.mjs(배포 뒤 검사 계약 표)를 import한다
       // 스텁 테스트가 루프백 KAT(worker/test/vectors/)를 읽는다(cicd.md 111)
       // scripts/design/*.test.mjs는 토큰 원천(design/)·시스템 문서(spec-check·adr.test·pr-template.test)·근거 문서·PR 템플릿을 읽는다
@@ -639,7 +640,8 @@ const LINT_ONLY = [...NON_CODE, /^scripts\/.+\.test\.mjs$/];
 export const AREA_SKIP = {
   // 데스크톱 앱(crates·app·xtask·번들·release-selftest). worker/에서는 release-selftest가 wrangler.jsonc를, Rust 테스트가 공유 벡터
   // (worker/test/vectors/, 예: loopback-vectors.json을 crates/shell이 include_str!로 읽는다)를 읽는다(scope.test.mjs (G))
-  app: [...LINT_ONLY, /^worker\/(?!wrangler\.jsonc$|test\/vectors\/)/, /^scripts\/ci\/worker-config\.mjs$/],
+  // site/(웹 문서·정책 마크다운 원천, ADR-0039)는 Worker 생성기만 읽는다
+  app: [...LINT_ONLY, /^worker\/(?!wrangler\.jsonc$|test\/vectors\/)/, /^scripts\/ci\/worker-config\.mjs$/, /^site\//],
   // Worker(worker·worker-e2e). semver 벡터는 worker vitest가, packageManager·productName은 worker-config가 함께 읽는다
   worker: [...LINT_ONLY, /^fuzz\//, /^crates\//, /^testdata\//, /^\.cargo\//, /^(Cargo\.(toml|lock)|rust-toolchain\.toml|deny\.toml)$/,
     /^xtask\/(?!testdata\/semver-vectors\.json$)/, /^app\/(?!package\.json$|src-tauri\/tauri\.conf\.json$)/],

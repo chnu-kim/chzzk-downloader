@@ -1,0 +1,51 @@
+{
+  "groups": [
+    {
+      "title": "시작하기",
+      "items": [
+        "install",
+        "start"
+      ]
+    },
+    {
+      "title": "사용법",
+      "items": [
+        "download",
+        "range",
+        "jobs",
+        "editors",
+        "cli"
+      ]
+    },
+    {
+      "title": "설정과 계정",
+      "items": [
+        "settings",
+        "account"
+      ]
+    },
+    {
+      "title": "문제가 생겼을 때",
+      "items": [
+        {
+          "href": "/help",
+          "title": "도움말",
+          "summary": "설치·로그인·받기에서 막힐 때 할 일을 모았습니다."
+        },
+        "faq"
+      ]
+    },
+    {
+      "title": "정책",
+      "items": [
+        "/terms",
+        "/privacy",
+        {
+          "href": "/licenses",
+          "title": "오픈소스 라이선스",
+          "summary": "이 앱과 사이트가 쓰는 오픈소스의 고지입니다."
+        }
+      ]
+    }
+  ]
+}

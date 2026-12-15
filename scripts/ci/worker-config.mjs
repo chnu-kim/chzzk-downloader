@@ -156,13 +156,12 @@ export function checkGeneratedCss(text) {
   return errs;
 }
 
-// 디자인 생성기(scripts/design/worker-gen.mjs)가 쓰는 Worker 생성 모듈 셋(docs/design/system/governance.md §12 (e), 계약 §2.2). base64·라이선스 본문·
+// 디자인 생성기(scripts/design/worker-gen.mjs)가 쓰는 Worker 생성 모듈(docs/design/system/governance.md §12 (e), 계약 §2.2. 문서·법률은 ADR-0039). base64·라이선스 본문·
 // 도움말 글이 낱말 검사(list·put 등)에 우연히 걸리므로 소스 낱말 검사에서 빼고, 대신 모양을 줄 단위 문법으로 본다(checkGeneratedCss 선례).
 // icons.generated.ts는 소스 검사 안에 둔다(path 문자열뿐이다). 원천과 같은지는 worker-gen --check가 본다(여기서는 코드가 끼어들 자리가 없는지만).
 export const GENERATED_ASSETS_FILE = 'src/http/assets.generated.ts';
 export const GENERATED_LICENSES_FILE = 'src/http/licenses.generated.ts';
 export const GENERATED_HELP_FILE = 'src/http/help.generated.ts';
-export const GENERATED_MODULES = [GENERATED_CSS_FILE, GENERATED_ASSETS_FILE, GENERATED_LICENSES_FILE, GENERATED_HELP_FILE];
 
 // 생성 모듈 문자열에 들어가면 안 되는 것(CSP·템플릿 우회 길): 백틱·${·<script·<style·data:·<
 const GENERATED_BANNED = [
@@ -222,41 +221,155 @@ export function checkGeneratedLicenses(text) {
   return errs;
 }
 
-// help.generated.ts: 머리 주석 한 줄 + `export const HELP = [` + 절(`  { id: "<id>", title: S, blocks: [` … `  ] },`) + `] as const;`.
-// 블록 줄은 `    { t: "p"|"pre", text: S },` 또는 `    { t: "ol", items: [S, …] },`(S = JSON 문자열). 절·블록이 하나 이상
-export function checkGeneratedHelp(text) {
-  const file = GENERATED_HELP_FILE;
+// 마크다운 원천 생성 모듈 셋(help·docs·legal, scripts/design/markdown.mjs, ADR-0039): 머리 주석 한 줄 → `import type { … } from "./markup";` →
+// 내보내기마다 `export const NAME: readonly TYPE[] = [` + 항목 줄(`  <JSON 한 줄>,`) + `];`. 항목 줄은 JSON.parse로 읽고 블록·인라인 스키마를 본다.
+// 렌더러(markup.ts)는 모든 글자를 html 태그드 템플릿으로 이스케이프하므로, 여기서는 코드·마크업이 낄 자리와 링크가 사이트 밖으로 나가는 길만 막는다.
+export const GENERATED_DOCS_FILE = 'src/http/docs.generated.ts';
+export const GENERATED_LEGAL_FILE = 'src/http/legal.generated.ts';
+export const GENERATED_MODULES = [GENERATED_CSS_FILE, GENERATED_ASSETS_FILE, GENERATED_LICENSES_FILE, GENERATED_HELP_FILE, GENERATED_DOCS_FILE, GENERATED_LEGAL_FILE];
+// 파일 → 내보내기 [이름, 타입] 순서(이 순서 그대로 있어야 한다)
+export const GENERATED_MD_EXPORTS = {
+  [GENERATED_HELP_FILE]: [['HELP', 'HelpTopic']],
+  [GENERATED_DOCS_FILE]: [['DOCS_NAV', 'DocsGroup'], ['DOCS', 'MdPage']],
+  [GENERATED_LEGAL_FILE]: [['LEGAL', 'MdPage']],
+};
+// 링크 주소: 사이트 안 경로(//로 시작하지 않는다)·같은 페이지 앵커·운영자 메일만(ADR-0039·0041, 저장소·외부 주소 없음)
+const MD_HREF = /^(?:\/(?!\/)[a-z0-9/_.-]*(?:#[a-z0-9-]+)?|#[a-z0-9-]+|mailto:chanuuuu@naver\.com)$/;
+const MD_ID = /^[a-z0-9][a-z0-9-]*$/;
+const MD_ASSET = /^[a-z0-9][a-z0-9.-]*\.png$/;
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const keysAre = (o, req, opt = []) => Object.keys(o).every((k) => req.includes(k) || opt.includes(k)) && req.every((k) => k in o);
+const isStr = (v) => typeof v === 'string';
+
+function mdInlineErrors(v, at) {
+  if (!Array.isArray(v) || v.length === 0) return [`${at}: 인라인 목록이 아니다`];
+  const errs = [];
+  for (const x of v) {
+    if (isStr(x)) continue;
+    if (!isObj(x)) errs.push(`${at}: 인라인 항목 모양이 아니다`);
+    else if (keysAre(x, ['b']) || keysAre(x, ['code'])) {
+      if (!isStr(x.b ?? x.code)) errs.push(`${at}: 굵게·코드 값이 글자가 아니다`);
+    } else if (keysAre(x, ['k'])) {
+      if (!isStr(x.k) || !/^[A-Z][A-Z_]*$/.test(x.k)) errs.push(`${at}: 상수 이름 모양이 아니다`);
+    } else if (keysAre(x, ['a', 'href'])) {
+      if (!isStr(x.a) || !isStr(x.href) || !MD_HREF.test(x.href)) errs.push(`${at}: 링크 주소는 사이트 안 경로·앵커·운영자 메일만이다: ${String(x.href)}`);
+    } else errs.push(`${at}: 모르는 인라인 종류다`);
+  }
+  return errs;
+}
+
+function mdListErrors(o, at) {
+  if (!isObj(o) || !['ul', 'ol', 'ko'].includes(o.kind) || !Array.isArray(o.items) || o.items.length === 0 || !keysAre(o, ['kind', 'items'])) return [`${at}: 하위 목록 모양이 아니다`];
+  return o.items.flatMap((it) => mdInlineErrors(it, at));
+}
+
+function mdBlockErrors(blk, at) {
+  if (!isObj(blk)) return [`${at}: 블록이 객체가 아니다`];
+  switch (blk.t) {
+    case 'h2':
+    case 'h3':
+      return keysAre(blk, ['t', 'id', 'text']) && MD_ID.test(blk.id) && isStr(blk.text) ? [] : [`${at}: 제목 블록 모양이 아니다`];
+    case 'p':
+      return keysAre(blk, ['t', 'c']) ? mdInlineErrors(blk.c, at) : [`${at}: 문단 블록 모양이 아니다`];
+    case 'pre':
+      return keysAre(blk, ['t', 'text']) && isStr(blk.text) ? [] : [`${at}: 코드 블록 모양이 아니다`];
+    case 'ul':
+    case 'ol':
+      if (!keysAre(blk, ['t', 'items']) || !Array.isArray(blk.items) || blk.items.length === 0) return [`${at}: 목록 블록 모양이 아니다`];
+      return blk.items.flatMap((it) => (isObj(it) && keysAre(it, ['c'], ['sub']) ? [...mdInlineErrors(it.c, at), ...(it.sub === undefined ? [] : mdListErrors(it.sub, at))] : [`${at}: 목록 항목 모양이 아니다`]));
+    case 'table': {
+      const rowOk = (r) => Array.isArray(r) && r.length > 0 && r.every((c) => mdInlineErrors(c, at).length === 0);
+      return keysAre(blk, ['t', 'caption', 'head', 'rows']) && isStr(blk.caption) && Array.isArray(blk.head) && blk.head.every(isStr) && Array.isArray(blk.rows) && blk.rows.length > 0 && blk.rows.every(rowOk)
+        ? []
+        : [`${at}: 표 블록 모양이 아니다(caption·head·rows)`];
+    }
+    case 'figure':
+      return keysAre(blk, ['t', 'name', 'alt', 'caption', 'w', 'h']) && MD_ASSET.test(blk.name) && isStr(blk.alt) && (blk.caption === null || isStr(blk.caption)) && Number.isInteger(blk.w) && Number.isInteger(blk.h)
+        ? []
+        : [`${at}: 그림 블록 모양이 아니다(에셋 이름·alt·크기)`];
+    case 'note':
+      if (!keysAre(blk, ['t', 'tone', 'ps']) || !['info', 'warning'].includes(blk.tone) || !Array.isArray(blk.ps) || blk.ps.length === 0) return [`${at}: 콜아웃 블록 모양이 아니다`];
+      return blk.ps.flatMap((c) => mdInlineErrors(c, at));
+    default:
+      return [`${at}: 모르는 블록 종류다: ${String(blk.t)}`];
+  }
+}
+
+function mdPageErrors(v, type, at) {
+  if (!isObj(v)) return [`${at}: 항목이 객체가 아니다`];
+  if (type === 'DocsGroup') {
+    const item = (x) => isObj(x) && keysAre(x, ['href', 'title', 'summary']) && MD_HREF.test(x.href) && isStr(x.title) && (x.summary === null || isStr(x.summary));
+    return keysAre(v, ['title', 'items']) && isStr(v.title) && Array.isArray(v.items) && v.items.length > 0 && v.items.every(item) ? [] : [`${at}: 문서 묶음 모양이 아니다`];
+  }
+  const req = type === 'HelpTopic' ? ['id', 'title', 'blocks'] : ['slug', 'title', 'summary', 'updated', 'effective', 'related', 'blocks'];
+  const opt = [];
+  if (!keysAre(v, req, opt)) return [`${at}: ${type} 키 모양이 아니다`];
+  const id = v.id ?? v.slug;
+  const errs = [];
+  if (!isStr(id) || !MD_ID.test(id)) errs.push(`${at}: id·slug 모양이 아니다`);
+  if (!isStr(v.title)) errs.push(`${at}: 제목이 글자가 아니다`);
+  for (const k of ['summary', 'updated', 'effective']) if (k in v && v[k] !== null && !isStr(v[k])) errs.push(`${at}: ${k}가 글자나 null이 아니다`);
+  for (const k of ['updated', 'effective']) if (isStr(v[k]) && !/^\d{4}-\d{2}-\d{2}$/.test(v[k])) errs.push(`${at}: ${k}는 YYYY-MM-DD다`);
+  if ('related' in v && !(Array.isArray(v.related) && v.related.every((r) => isStr(r) && MD_HREF.test(r)))) errs.push(`${at}: 관련 문서는 사이트 안 경로 목록이다`);
+  if (!Array.isArray(v.blocks) || v.blocks.length === 0) errs.push(`${at}: 블록이 없다`);
+  else for (const blk of v.blocks) errs.push(...mdBlockErrors(blk, at));
+  return errs;
+}
+
+// 디코드한 글자에도 `<`·백틱·${가 없어야 한다(JSON의 \u003c 같은 우회)
+function mdStringsClean(v) {
+  if (isStr(v)) return !/[<`]|\$\{/.test(v);
+  if (Array.isArray(v)) return v.every(mdStringsClean);
+  if (isObj(v)) return Object.values(v).every(mdStringsClean);
+  return true;
+}
+
+export function checkGeneratedMarkdown(file, text) {
+  const exp = GENERATED_MD_EXPORTS[file];
   const errs = generatedCommon(file, text);
   const lines = text.split('\n');
   if (lines.at(-1) === '') lines.pop();
-  const bad = () => [...errs, `${file}: 생성물 모양이 아니다(머리 주석 한 줄 + export const HELP = [ { id, title, blocks } … ] as const; 만). node scripts/design/worker-gen.mjs --write help로 다시 만든다`];
-  if (lines.length < 3 || !HEADER_LINE.test(lines[0]) || lines[1] !== 'export const HELP = [' || lines.at(-1) !== '] as const;') return bad();
-  const open = new RegExp(String.raw`^ {2}\{ id: "([a-z0-9-]+)", title: ${JSON_STR}, blocks: \[$`);
-  const textBlock = new RegExp(String.raw`^ {4}\{ t: "(?:p|pre)", text: ${JSON_STR} \},$`);
-  const olBlock = new RegExp(String.raw`^ {4}\{ t: "ol", items: \[${JSON_STR}(?:, ${JSON_STR})*\] \},$`);
+  const types = [...new Set(exp.map(([, t]) => t))].sort();
+  const bad = (why) => [...errs, `${file}: 생성물 모양이 아니다(${why}). node scripts/design/worker-gen.mjs --write로 다시 만든다`];
+  if (lines.length < 4 || !HEADER_LINE.test(lines[0])) return bad('머리 주석 한 줄');
+  if (lines[1] !== `import type { ${types.join(', ')} } from "./markup";`) return bad('타입 import 한 줄');
+  let i = 2;
   const ids = new Set();
-  let inSection = false;
-  let blocks = 0;
-  let sections = 0;
-  for (const [i, l] of lines.slice(2, -1).entries()) {
-    const at = `${file}:${i + 3}`;
-    if (!inSection) {
-      const m = open.exec(l);
-      if (!m) return [...errs, `${at}: 절 시작 줄 모양이 아니다`];
-      if (ids.has(m[1])) errs.push(`${at}: id ${m[1]}이(가) 두 번 있다`);
-      ids.add(m[1]);
-      inSection = true;
-      blocks = 0;
-    } else if (l === '  ] },') {
-      if (blocks === 0) errs.push(`${at}: 블록이 없는 절이다`);
-      inSection = false;
-      sections++;
-    } else if (textBlock.test(l) || olBlock.test(l)) blocks++;
-    else return [...errs, `${at}: 블록 줄 모양이 아니다`];
+  for (const [name, type] of exp) {
+    if (lines[i] !== `export const ${name}: readonly ${type}[] = [`) return bad(`${name} 내보내기 시작 줄`);
+    i++;
+    let n = 0;
+    for (; i < lines.length && lines[i] !== '];'; i++) {
+      const at = `${file}:${i + 1}`;
+      const l = lines[i];
+      if (!l.startsWith('  ') || !l.endsWith(',')) return [...errs, `${at}: 항목 줄 모양이 아니다(두 칸 + JSON + 쉼표)`];
+      let v;
+      try {
+        v = JSON.parse(l.slice(2, -1));
+      } catch {
+        return [...errs, `${at}: 항목 줄이 JSON이 아니다`];
+      }
+      if (!mdStringsClean(v)) errs.push(`${at}: 글자에 < · 백틱 · \${가 있다`);
+      errs.push(...mdPageErrors(v, type, at));
+      const id = type === 'DocsGroup' ? null : (v?.id ?? v?.slug);
+      if (id !== null) {
+        if (ids.has(id)) errs.push(`${at}: id ${id}이(가) 두 번 있다`);
+        ids.add(id);
+      }
+      n++;
+    }
+    if (lines[i] !== '];') return bad(`${name} 끝 줄`);
+    if (n === 0) errs.push(`${file}: ${name}에 항목이 없다`);
+    i++;
   }
-  if (inSection || sections === 0) return bad();
+  if (i !== lines.length) return bad('내보내기 뒤에 줄이 더 있다');
   return errs;
 }
+
+// help.generated.ts(앱 HelpId 닫힌 집합의 글, help/ids.json과 같은지는 worker-gen --check가 본다)
+export const checkGeneratedHelp = (text) => checkGeneratedMarkdown(GENERATED_HELP_FILE, text);
+export const checkGeneratedDocs = (text) => checkGeneratedMarkdown(GENERATED_DOCS_FILE, text);
+export const checkGeneratedLegal = (text) => checkGeneratedMarkdown(GENERATED_LEGAL_FILE, text);
 export const TAURI_CONF = 'app/src-tauri/tauri.conf.json';
 // 실제 비밀값 파일을 직접 읽어도 되는 도구(사용자가 직접 돌리는 G-ID 확인 worker.md §15, code 묶임 실측 구현 중 변경 42)
 export const DEV_VARS_READERS = ['scripts/channel-id-check.mjs', 'scripts/code-binding-check.mjs'];
@@ -1012,8 +1125,8 @@ export function checkWorker(root) {
   else if (copyTs !== null) errs.push(...checkLandingAppName(copyTs, tauriConf));
   const gen = readRegular(join(w, GENERATED_CSS_FILE));
   if (gen !== null) errs.push(...checkGeneratedCss(gen).map((m) => `${WORKER_DIR}/${m}`));
-  // 생성 모듈 셋(assets·licenses·help): 있어야 하고 모양이 맞아야 한다(소스 낱말 검사에서는 뺀다)
-  for (const [rel, fn] of [[GENERATED_ASSETS_FILE, checkGeneratedAssets], [GENERATED_LICENSES_FILE, checkGeneratedLicenses], [GENERATED_HELP_FILE, checkGeneratedHelp]]) {
+  // 생성 모듈(assets·licenses·help·docs·legal): 있어야 하고 모양이 맞아야 한다(소스 낱말 검사에서는 뺀다)
+  for (const [rel, fn] of [[GENERATED_ASSETS_FILE, checkGeneratedAssets], [GENERATED_LICENSES_FILE, checkGeneratedLicenses], [GENERATED_HELP_FILE, checkGeneratedHelp], [GENERATED_DOCS_FILE, checkGeneratedDocs], [GENERATED_LEGAL_FILE, checkGeneratedLegal]]) {
     const g = need(rel);
     if (g !== null) errs.push(...fn(g).map((m) => `${WORKER_DIR}/${m}`));
   }

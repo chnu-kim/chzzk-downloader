@@ -2619,6 +2619,30 @@ pre.license {
   margin-top: var(--space-8);
 }
 
+/* 원천 마크다운의 하위 목록(ADR-0039): 세 칸 들여 쓴 항목. 가나다 표지는 ol.hangul(번호는 CSS가 매긴다) */
+li > ul,
+li > ol {
+  margin-top: var(--space-6);
+  padding-inline-start: var(--space-20);
+}
+ol.hangul {
+  list-style-type: hangul;
+}
+
+/* 문서 지도(/docs 묶음 목록)·404 갈 곳 목록: 표지 없는 세로 목록 */
+.doc-links,
+.status-links {
+  padding: 0;
+  list-style: none;
+}
+.doc-links > li + li,
+.status-links > li + li {
+  margin-top: var(--space-12);
+}
+.doc-links .meta {
+  margin-top: var(--space-4);
+}
+
 /* ---------- 문서 셸 1200 이상: 목록 보임, 목차 오른쪽 열(선택자는 모두 .doc-shell로 시작) ---------- */
 
 @media (min-width: 1200px) {
@@ -2769,4 +2793,4 @@ pre.license {
   }
 }
 `;
-export const SITE_CSS_HASH = "b5c93e175d874294";
+export const SITE_CSS_HASH = "5a7566b88d09fb7c";

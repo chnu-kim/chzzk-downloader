@@ -278,7 +278,7 @@ test('gate 표: worker(worker.md §13.2, cicd.md 85)', () => {
       // 불변식이 설치보다 먼저(allowBuilds를 넓힌 변경이 설치 스크립트를 돌리기 전에 멈춘다, cicd.md 86)
       ['node scripts/ci/worker-config.mjs', '.'],
       // help-check: 생성물 = 원천 + help/ids.json 규칙(노드뿐이라 설치보다 먼저, governance DX22)
-      ['node scripts/design/worker-gen.mjs --check help', '.'],
+      ['node scripts/design/worker-gen.mjs --check help docs legal', '.'],
       ['pnpm install --frozen-lockfile', 'worker'],
       // 배포용 wrangler의 따로인 lockfile(worker-bundle과 같은 인자)
       ['pnpm install --frozen-lockfile --ignore-scripts', 'worker/deploy'],
@@ -304,6 +304,10 @@ test('gate 표: worker(worker.md §13.2, cicd.md 85)', () => {
   assert.deepEqual(hookGates('pre-push', ['worker/src/config.ts']), ['worker']);
   // help/(도움말 원천)과 생성기도 worker gate(help-check)를 부른다
   assert.deepEqual(hookGates('pre-push', ['help/report.md']), ['worker']);
+  // 사이트 문서·정책 원천(site/, ADR-0039)과 그 해석기도 같다. design-copy가 문체를 본다
+  assert.deepEqual(hookGates('pre-push', ['site/docs/install.md']), ['worker']);
+  assert.deepEqual(hookGates('pre-push', ['scripts/design/markdown.mjs']).includes('worker'), true);
+  assert.ok(hookGates('pre-commit', ['site/legal/terms.md']).includes('design-copy'));
   assert.deepEqual(hookGates('pre-push', ['scripts/design/worker-gen.mjs']).includes('worker'), true);
   // selftest(w-dry)가 원본 wrangler.jsonc에서 배포 설정을 만들어 묶음과 맞춰 본다
   assert.deepEqual(hookGates('pre-push', ['worker/wrangler.jsonc']), ['release-selftest', 'worker']);

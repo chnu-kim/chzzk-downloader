@@ -1,10 +1,13 @@
 #!/usr/bin/env node
-// Worker 생성 모듈 넷의 생성기·검사기(docs/design/system/web.md §9·governance.md §12 (e), 계약 §2.2). 의존성 0.
+// Worker 생성 모듈의 생성기·검사기(docs/design/system/web.md §9·governance.md §12 (e), 계약 §2.2). 의존성 0.
 //   icons     app/src/lib/components/ui/icons.ts → worker/src/http/icons.generated.ts (Worker가 쓰는 여섯 개만)
 //   assets    worker/assets/{icon.svg,favicon.ico,apple-touch-icon.png,og.png} → worker/src/http/assets.generated.ts (base64 + 해시)
 //   licenses  licenses/{lucide,hlsjs}.txt → worker/src/http/licenses.generated.ts (절 순서 = PATHS.licenses 순서)
 //   help      help/*.md(+ help/ids.json) → worker/src/http/help.generated.ts
-// 사용: node scripts/design/worker-gen.mjs --write|--check [icons assets licenses help …] [--root <dir>]   (대상이 없으면 전부)
+//   docs      site/docs/*.md + site/docs/index.json → worker/src/http/docs.generated.ts (DOCS_NAV·DOCS)
+//   legal     site/legal/{privacy,terms}.md → worker/src/http/legal.generated.ts
+//   마크다운 셋은 scripts/design/markdown.mjs 부분집합 하나로 읽고 서로의 링크·앵커를 확인한다(ADR-0039)
+// 사용: node scripts/design/worker-gen.mjs --write|--check [icons assets licenses help docs legal …] [--root <dir>]   (대상이 없으면 전부)
 //   --write  생성물을 다시 쓴다. help는 help/ids.json에 새 id를 덧붙인다(지우지 않는다: 추가만).
 //   --check  원천에서 다시 만든 결과와 저장된 생성물이 바이트로 같은지 본다. 다시 래스터하지 않는다(PNG·ICO 바이트를 옮길 뿐).
 //            assets는 헤더를 읽어 크기도 본다: og 1200×630, apple-touch 180×180, ico는 16·32 층 둘. help는 ids.json 규칙도 본다.
@@ -13,10 +16,12 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { GenError } from './gen-error.mjs';
 import { parseIcons } from './icons.mjs';
+import { linkErrors, parseMarkdown } from './markdown.mjs';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-export const TARGETS = ['icons', 'assets', 'licenses', 'help'];
+export const TARGETS = ['icons', 'assets', 'licenses', 'help', 'docs', 'legal'];
 
 /** Worker가 쓰는 아이콘(foundations §9.1 은유: 정보·휴대폰 안내·완료·오류·경고·접힘). icon.ts의 WorkerIconName이 이 키다 */
 export const WORKER_ICONS = ['info', 'monitor', 'circle-check', 'circle-x', 'triangle-alert', 'chevron-right'];
@@ -39,11 +44,19 @@ export const PATHS = {
   ],
   helpDir: 'help',
   ids: 'help/ids.json',
+  /** 사용자 문서(ADR-0039): 장마다 md 하나 + 목록 묶음 index.json */
+  docsDir: 'site/docs',
+  docsIndex: 'site/docs/index.json',
+  /** 정책 문서(ADR-0035): 이 순서로 생성물에 들어간다 */
+  legalDir: 'site/legal',
+  legal: ['privacy', 'terms'],
   out: {
     icons: 'worker/src/http/icons.generated.ts',
     assets: 'worker/src/http/assets.generated.ts',
     licenses: 'worker/src/http/licenses.generated.ts',
     help: 'worker/src/http/help.generated.ts',
+    docs: 'worker/src/http/docs.generated.ts',
+    legal: 'worker/src/http/legal.generated.ts',
   },
 };
 
@@ -51,7 +64,7 @@ const ID_RE = /^[a-z0-9-]+$/;
 const HEADER = (target, source) => `// 생성물(node scripts/design/worker-gen.mjs --write ${target}). 손으로 고치지 않는다. 원천: ${source}\n`;
 
 /** 원천 오류. 메시지가 그대로 출력된다 */
-export class GenError extends Error {}
+export { GenError };
 
 const norm = (s) => s.replace(/\r\n/g, '\n');
 
@@ -174,91 +187,197 @@ export function buildLicenses(root) {
   return { file: PATHS.out.licenses, text: `${HEADER('licenses', sources)}export const LICENSES = [${entries.join(', ')}] as const;\n` };
 }
 
-// ───────────────────────── help ─────────────────────────
-
-/**
- * help/<id>.md 한 장 → { title, blocks }. 부분집합: 첫 줄 `# 제목`, 빈 줄로 나뉜 문단, `1. ` 목록(번호가 1부터 이어진다), 펜스 코드(```만).
- * 그 밖(둘째 제목·글머리·인용·표·인라인 코드·강조·링크·`<`)은 GenError다.
- */
-export function parseHelp(src, where = 'help') {
-  const fail = (line, msg) => {
-    throw new GenError(`${where}:${line}: ${msg}`);
-  };
-  if (src.includes('\r')) fail(1, '줄끝은 LF만');
-  if (!src.endsWith('\n')) fail(1, '파일이 줄바꿈으로 끝나지 않는다');
-  const lines = src.slice(0, -1).split('\n');
-  const head = /^# (\S.*)$/.exec(lines[0]);
-  if (!head) fail(1, '첫 줄은 `# 제목`이어야 한다');
-  const title = head[1];
-  if (lines[1] !== '') fail(2, '제목 다음 줄은 빈 줄이다');
-  const inline = (text, line) => {
-    if (/[<`]/.test(text)) fail(line, '인라인 코드·`<`는 부분집합 밖이다');
-    if (/\*\*|__|\]\(|!\[/.test(text)) fail(line, '강조·링크·이미지는 부분집합 밖이다');
-    if (/\s$/.test(text)) fail(line, '줄 끝 공백');
-    return text;
-  };
-  inline(title, 1);
-  const blocks = [];
-  let i = 2;
-  while (i < lines.length) {
-    const l = lines[i];
-    const no = i + 1;
-    if (l === '') {
-      i++;
-      continue;
-    }
-    if (l === '```') {
-      const body = [];
-      let j = i + 1;
-      while (j < lines.length && lines[j] !== '```') {
-        if (/[<`]/.test(lines[j])) fail(j + 1, '코드 안의 `<`·백틱은 부분집합 밖이다');
-        body.push(lines[j]);
-        j++;
-      }
-      if (j >= lines.length) fail(no, '닫는 ```가 없다');
-      if (body.length === 0) fail(no, '빈 코드 블록');
-      blocks.push({ t: 'pre', text: body.join('\n') });
-      i = j + 1;
-      continue;
-    }
-    if (/^\d+\. /.test(l)) {
-      const items = [];
-      let j = i;
-      while (j < lines.length && lines[j] !== '') {
-        const m = /^(\d+)\. (\S.*)$/.exec(lines[j]);
-        if (!m) fail(j + 1, '목록 안에는 `N. 항목` 줄만 둘 수 있다');
-        if (Number(m[1]) !== items.length + 1) fail(j + 1, `목록 번호는 1부터 차례로 이어져야 한다(${items.length + 1}번 자리에 ${m[1]})`);
-        items.push(inline(m[2], j + 1));
-        j++;
-      }
-      blocks.push({ t: 'ol', items });
-      i = j;
-      continue;
-    }
-    if (/^(#|>|\||[-*+] |---|===|\s)/.test(l) || l.startsWith('```')) fail(no, `부분집합 밖의 줄이다: ${l.slice(0, 20)}`);
-    const para = [];
-    let j = i;
-    while (j < lines.length && lines[j] !== '') {
-      if (/^(#|>|\||[-*+] |\d+\. |```|\s)/.test(lines[j])) fail(j + 1, `문단 안에 부분집합 밖의 줄이 섞였다: ${lines[j].slice(0, 20)}`);
-      para.push(inline(lines[j], j + 1));
-      j++;
-    }
-    blocks.push({ t: 'p', text: para.join(' ') });
-    i = j;
-  }
-  if (blocks.length === 0) fail(1, '본문이 없다');
-  return { title, blocks };
-}
+// ───────────────────────── 마크다운 원천(help·docs·legal) ─────────────────────────
+//
+// 세 원천 모두 markdown.mjs의 부분집합 하나로 읽는다(ADR-0039). 생성 모듈 모양:
+//   머리 주석 한 줄 → `import type { … } from "./markup";` → 배열 상수 하나 이상(`export const NAME: readonly TYPE[] = [` … `];`).
+//   배열 항목은 줄마다 JSON 객체 하나 + 쉼표다(worker-config가 줄마다 JSON으로 읽어 모양을 다시 본다).
 
 const S = JSON.stringify;
 
-function helpSource(root) {
-  const dir = join(root, PATHS.helpDir);
-  if (!existsSync(dir)) throw new GenError(`${PATHS.helpDir}/: 폴더가 없다`);
-  return readdirSync(dir)
+/** 그림으로 쓸 수 있는 에셋(png, 사이트 아이콘·공유 그림 제외) → Map<이름, {w,h}> */
+export function figureSizes(root) {
+  const out = new Map();
+  for (const f of ASSET_FILES) {
+    if (f.type !== 'image/png' || f.name === 'og.png' || f.name === 'apple-touch-icon.png') continue;
+    const p = join(root, PATHS.assetsDir, f.name);
+    if (!existsSync(p)) continue;
+    const size = pngSize(readFileSync(p));
+    if (size) out.set(f.name, size);
+  }
+  return out;
+}
+
+function mdNames(root, dir) {
+  const d = join(root, dir);
+  if (!existsSync(d)) throw new GenError(`${dir}/: 폴더가 없다`);
+  return readdirSync(d)
     .filter((n) => n.endsWith('.md'))
     .sort()
     .map((n) => n.slice(0, -3));
+}
+
+/** help/*.md 이름 목록(id) */
+function helpSource(root) {
+  return mdNames(root, PATHS.helpDir);
+}
+
+/** site/docs/index.json → { groups: [{ title, items: (slug | "/경로" | { href, title, summary }) [] }] } */
+function readDocsIndex(root) {
+  const rel = PATHS.docsIndex;
+  let j;
+  try {
+    j = JSON.parse(readText(root, rel));
+  } catch (e) {
+    throw new GenError(`${rel}: JSON 해석 실패: ${e.message}`);
+  }
+  const ok =
+    j !== null &&
+    typeof j === 'object' &&
+    Object.keys(j).join() === 'groups' &&
+    Array.isArray(j.groups) &&
+    j.groups.every(
+      (g) =>
+        g !== null &&
+        typeof g === 'object' &&
+        Object.keys(g).join() === 'title,items' &&
+        typeof g.title === 'string' &&
+        Array.isArray(g.items) &&
+        g.items.length > 0 &&
+        g.items.every(
+          (it) =>
+            typeof it === 'string' ||
+            (it !== null && typeof it === 'object' && Object.keys(it).join() === 'href,title,summary' && [it.href, it.title, it.summary].every((x) => typeof x === 'string')),
+        ),
+    );
+  if (!ok) throw new GenError(`${rel}: { "groups": [{ "title": 글, "items": [slug | "/경로" | { "href", "title", "summary" }] }] } 모양이 아니다`);
+  return j;
+}
+
+/** 대상별 메타 줄 규칙 */
+const META = {
+  help: {},
+  docs: { summary: 'required', updated: 'optional', related: 'optional' },
+  legal: { effective: 'required', updated: 'optional', summary: 'optional' },
+};
+
+/**
+ * 세 원천을 모두 읽어 사이트 경로·앵커 표를 만든다(링크 확인용). 원천 오류는 GenError.
+ * → { help: [{ id, …page }], docs: [{ slug, …page }], legal: [{ slug, …page }], paths, anchors }
+ */
+export function readSite(root) {
+  const figures = figureSizes(root);
+  const parse = (rel, kind) => parseMarkdown(readText(root, rel), rel, { headings: kind !== 'help', meta: META[kind], figures });
+  const help = helpSource(root).map((id) => ({ id, rel: `${PATHS.helpDir}/${id}.md`, ...parse(`${PATHS.helpDir}/${id}.md`, 'help') }));
+  const docs = existsSync(join(root, PATHS.docsDir)) ? mdNames(root, PATHS.docsDir).map((slug) => ({ slug, rel: `${PATHS.docsDir}/${slug}.md`, ...parse(`${PATHS.docsDir}/${slug}.md`, 'docs') })) : [];
+  const legal = PATHS.legal.filter((slug) => existsSync(join(root, PATHS.legalDir, `${slug}.md`))).map((slug) => ({ slug, rel: `${PATHS.legalDir}/${slug}.md`, ...parse(`${PATHS.legalDir}/${slug}.md`, 'legal') }));
+  for (const d of docs) if (!ID_RE.test(d.slug)) throw new GenError(`${d.rel}: 파일 이름(slug)이 ^[a-z0-9-]+$가 아니다`);
+  const paths = new Set(['/', '/download', '/me', '/docs', '/help', '/licenses', ...docs.map((d) => `/docs/${d.slug}`), ...legal.map((l) => `/${l.slug}`)]);
+  const anchors = new Map([
+    ['/help', new Set(help.map((h) => h.id))],
+    ...docs.map((d) => [`/docs/${d.slug}`, new Set(d.ids)]),
+    ...legal.map((l) => [`/${l.slug}`, new Set(l.ids)]),
+  ]);
+  const errs = [];
+  for (const h of help) errs.push(...linkErrors(h.rel, '/help', h.links, paths, anchors));
+  for (const d of docs) {
+    errs.push(...linkErrors(d.rel, `/docs/${d.slug}`, d.links, paths, anchors));
+    for (const r of d.related) if (!docs.some((x) => x.slug === r) || r === d.slug) errs.push(`${d.rel}: 관련:의 ${r}이(가) 다른 문서 slug가 아니다`);
+  }
+  for (const l of legal) errs.push(...linkErrors(l.rel, `/${l.slug}`, l.links, paths, anchors));
+  if (errs.length) throw new GenError(errs.join('\n'));
+  return { help, docs, legal, paths, anchors };
+}
+
+/** 생성 모듈 안에 들어갈 수 없는 글자 확인(worker-config 모양 검사와 같은 목록) */
+function assertClean(rel, value) {
+  const text = S(value);
+  const bad = [...bannedIn(text), ...(text.includes('<') ? ['<'] : [])];
+  if (bad.length) throw new GenError(`${rel}: 생성 모듈에 옮길 수 없는 글자가 있다: ${bad.join(', ')}`);
+}
+
+/** 쪽 하나 → 생성물 JSON(필드 순서 고정) */
+const pageJson = (slug, p) => ({ slug, title: p.title, summary: p.summary, updated: p.updated, effective: p.effective, related: p.related, blocks: p.blocks });
+
+function arrayModule(target, source, importLine, arrays) {
+  const parts = arrays.map(({ name, type, items }) => `export const ${name}: readonly ${type}[] = [\n${items.map((x) => `  ${S(x)},\n`).join('')}];\n`);
+  return `${HEADER(target, source)}${importLine}\n${parts.join('')}`;
+}
+
+export function buildHelp(root, { ids = readIds(root), mdIds = helpSource(root) } = {}) {
+  if (ids === null) throw new GenError(`${PATHS.ids}: 파일이 없다(--write help가 만든다)`);
+  const errs = idsErrors(ids, mdIds);
+  if (errs.length) throw new GenError(errs.join('\n'));
+  const site = readSite(root);
+  const items = ids.ids
+    .filter((id) => mdIds.includes(id))
+    .map((id) => {
+      const h = site.help.find((x) => x.id === id);
+      const v = { id, title: h.title, blocks: h.blocks };
+      assertClean(h.rel, v);
+      return v;
+    });
+  return { file: PATHS.out.help, text: arrayModule('help', `${PATHS.helpDir}/*.md`, 'import type { HelpTopic } from "./markup";', [{ name: 'HELP', type: 'HelpTopic', items }]) };
+}
+
+export function buildDocs(root) {
+  const site = readSite(root);
+  const index = readDocsIndex(root);
+  const seen = new Set();
+  const errs = [];
+  const order = [];
+  const nav = index.groups.map((g) => ({
+    title: g.title,
+    items: g.items.map((it) => {
+      if (typeof it === 'object') {
+        if (!site.paths.has(it.href)) errs.push(`${PATHS.docsIndex}: ${it.href}는 사이트 경로가 아니다`);
+        return { href: it.href, title: it.title, summary: it.summary };
+      }
+      if (it.startsWith('/')) {
+        const l = site.legal.find((x) => `/${x.slug}` === it);
+        if (!l) {
+          errs.push(`${PATHS.docsIndex}: ${it}는 정책 문서 경로가 아니다(다른 경로는 { href, title, summary }로 적는다)`);
+          return { href: it, title: '', summary: null };
+        }
+        return { href: it, title: l.title, summary: l.summary };
+      }
+      const d = site.docs.find((x) => x.slug === it);
+      if (!d) {
+        errs.push(`${PATHS.docsIndex}: ${it}.md가 ${PATHS.docsDir}/에 없다`);
+        return { href: `/docs/${it}`, title: '', summary: null };
+      }
+      if (seen.has(it)) errs.push(`${PATHS.docsIndex}: ${it}가 두 번 있다`);
+      seen.add(it);
+      order.push(d);
+      return { href: `/docs/${it}`, title: d.title, summary: d.summary };
+    }),
+  }));
+  for (const d of site.docs) if (!seen.has(d.slug)) errs.push(`${d.rel}: ${PATHS.docsIndex}의 어느 묶음에도 없다`);
+  if (errs.length) throw new GenError(errs.join('\n'));
+  // 문서 순서 = 목록 순서(이전·다음이 이 순서를 따른다)
+  const pages = order.map((d) => pageJson(d.slug, d));
+  for (const [k, p] of pages.entries()) assertClean(order[k].rel, p);
+  assertClean(PATHS.docsIndex, nav);
+  return {
+    file: PATHS.out.docs,
+    text: arrayModule('docs', `${PATHS.docsDir}/*.md ${PATHS.docsIndex}`, 'import type { DocsGroup, MdPage } from "./markup";', [
+      { name: 'DOCS_NAV', type: 'DocsGroup', items: nav },
+      { name: 'DOCS', type: 'MdPage', items: pages },
+    ]),
+  };
+}
+
+export function buildLegal(root) {
+  const site = readSite(root);
+  const missing = PATHS.legal.filter((slug) => !site.legal.some((l) => l.slug === slug));
+  if (missing.length) throw new GenError(missing.map((s) => `${PATHS.legalDir}/${s}.md: 없다`).join('\n'));
+  const pages = site.legal.map((l) => {
+    if (l.related.length) throw new GenError(`${l.rel}: 정책 문서에는 관련: 줄을 두지 않는다`);
+    const v = pageJson(l.slug, l);
+    assertClean(l.rel, v);
+    return v;
+  });
+  return { file: PATHS.out.legal, text: arrayModule('legal', `${PATHS.legalDir}/{${PATHS.legal.join(',')}}.md`, 'import type { MdPage } from "./markup";', [{ name: 'LEGAL', type: 'MdPage', items: pages }]) };
 }
 
 /** help/ids.json 읽기 → { ids, retired } 또는 null(없음). 모양이 틀리면 GenError */
@@ -297,28 +416,9 @@ export function idsErrors(ids, mdIds) {
   return errs;
 }
 
-export function buildHelp(root, { ids = readIds(root), mdIds = helpSource(root) } = {}) {
-  if (ids === null) throw new GenError(`${PATHS.ids}: 파일이 없다(--write help가 만든다)`);
-  const errs = idsErrors(ids, mdIds);
-  if (errs.length) throw new GenError(errs.join('\n'));
-  const sections = ids.ids
-    .filter((id) => mdIds.includes(id))
-    .map((id) => ({ id, ...parseHelp(readText(root, `${PATHS.helpDir}/${id}.md`), `${PATHS.helpDir}/${id}.md`) }));
-  for (const s of sections) {
-    const bad = bannedIn(JSON.stringify(s));
-    if (bad.length) throw new GenError(`${PATHS.helpDir}/${s.id}.md: 생성 모듈에 옮길 수 없는 글자가 있다: ${bad.join(', ')}`);
-  }
-  const block = (b) => {
-    if (b.t === 'ol') return `    { t: "ol", items: [${b.items.map(S).join(', ')}] },\n`;
-    return `    { t: ${S(b.t)}, text: ${S(b.text)} },\n`;
-  };
-  const body = sections.map((s) => `  { id: ${S(s.id)}, title: ${S(s.title)}, blocks: [\n${s.blocks.map(block).join('')}  ] },\n`).join('');
-  return { file: PATHS.out.help, text: `${HEADER('help', `${PATHS.helpDir}/*.md`)}export const HELP = [\n${body}] as const;\n` };
-}
-
 // ───────────────────────── 진입 ─────────────────────────
 
-const BUILDERS = { icons: buildIcons, assets: buildAssets, licenses: buildLicenses, help: buildHelp };
+const BUILDERS = { icons: buildIcons, assets: buildAssets, licenses: buildLicenses, help: buildHelp, docs: buildDocs, legal: buildLegal };
 
 /** ids.json에 없는 md id를 ids 끝에 덧붙인다(이미 있는 것은 건드리지 않는다). 없으면 새로 만든다 */
 function syncIds(root) {
@@ -403,7 +503,7 @@ export function main(argv = process.argv.slice(2)) {
 }
 
 function usage() {
-  console.error('사용법: worker-gen.mjs --write|--check [icons assets licenses help …] [--root <dir>]');
+  console.error('사용법: worker-gen.mjs --write|--check [icons assets licenses help docs legal …] [--root <dir>]');
   return 2;
 }
 

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { PATHS, ROOT, TARGETS, WORKER_ICONS, assetSizeErrors, check, icoLayers, idsErrors, main, parseHelp, pngSize, write } from './worker-gen.mjs';
+import { PATHS, ROOT, TARGETS, WORKER_ICONS, assetSizeErrors, check, icoLayers, idsErrors, main, pngSize, readSite, write } from './worker-gen.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'worker-gen.mjs');
 const tmp = mkdtempSync(join(tmpdir(), 'worker-gen-'));
@@ -50,8 +50,14 @@ function ico(sizes) {
   return Buffer.concat([head, ...layers]);
 }
 
-const HELP_A = '# 첫 도움말\n\n문단 하나예요. 둘째 줄도 같은 문단이에요.\n\n1. 하나\n2. 둘\n\n```\ncmd --flag "x"\n```\n';
+const HELP_A = '# 첫 도움말\n\n문단 하나입니다. 둘째 줄도 같은 문단입니다.\n\n1. 하나\n2. 둘\n\n```\ncmd --flag "x"\n```\n';
 const HELP_B = '# 둘째\n\n한 문단.\n';
+// 사용자 문서·정책 원천(ADR-0035·0039). 문서 사이 링크·앵커 확인을 함께 본다
+const DOC_ONE = '# 하나\n요지: 첫 문서입니다.\n수정: 2030-01-01\n관련: two\n\n## 절 {#sec}\n\n[둘째 절](/docs/two#other)과 [도움말](/help#a-one)을 보세요.\n';
+const DOC_TWO = '# 둘\n요지: 둘째 문서입니다.\n\n## 다른 절 {#other}\n\n문단.\n';
+const DOCS_INDEX = `${JSON.stringify({ groups: [{ title: '묶음', items: ['one', 'two', '/terms', { href: '/help', title: '도움말', summary: '요지' }] }] }, null, 2)}\n`;
+const PRIVACY = '# 처리방침\n시행: 2030-01-01\n\n## 보관 {#keep}\n\n웹 로그인은 {{WEB_SESSION_HOURS}}시간 유지됩니다. [메일](mailto:chanuuuu@naver.com)\n';
+const TERMS = '# 약관\n시행: 2030-01-01\n요지: 약관입니다.\n\n## 제1조(목적) {#article-1}\n\n문단.\n';
 
 let seq = 0;
 /** 최소 사본. files로 덮어쓰고 null이면 지운다. write: true면 생성물까지 쓴다 */
@@ -67,6 +73,11 @@ function mk(files = {}, { gen = true } = {}) {
     [`${PATHS.assetsDir}/og.png`]: png(1200, 630),
     'help/a-one.md': HELP_A,
     'help/b.md': HELP_B,
+    'site/docs/one.md': DOC_ONE,
+    'site/docs/two.md': DOC_TWO,
+    'site/docs/index.json': DOCS_INDEX,
+    'site/legal/privacy.md': PRIVACY,
+    'site/legal/terms.md': TERMS,
     ...files,
   };
   for (const [rel, body] of Object.entries(all)) {
@@ -91,7 +102,15 @@ test('깨끗한 씨앗: --check는 0, 생성물은 원천에서 나온다', () =
   assert.ok(!icons.includes("name: 'x'"), 'Worker가 쓰는 아이콘만 옮긴다');
   assert.match(readFileSync(join(d, PATHS.out.assets), 'utf8'), /"og\.png": \{ type: "image\/png", hash: "[0-9a-f]{16}", b64: "[A-Za-z0-9+/=]+" \}/);
   assert.match(readFileSync(join(d, PATHS.out.licenses), 'utf8'), /^\/\/ [^\n]*\nexport const LICENSES = \[\{ name: "Lucide", text: "Lucide icons[^\n]*\}, \{ name: "hls\.js", text: "hls\.js \(fake 8\.8\.8\)[^\n]*\}\] as const;\n$/);
-  assert.match(readFileSync(join(d, PATHS.out.help), 'utf8'), /\{ id: "a-one", title: "첫 도움말", blocks: \[/);
+  assert.match(readFileSync(join(d, PATHS.out.help), 'utf8'), /^ {2}\{"id":"a-one","title":"첫 도움말","blocks":\[/m);
+  const docs = readFileSync(join(d, PATHS.out.docs), 'utf8');
+  // 묶음: slug는 문서 제목·요지로, "/terms"는 정책 제목·요지로 채운다. 문서 순서 = 목록 순서
+  assert.match(docs, /\{"href":"\/docs\/one","title":"하나","summary":"첫 문서입니다."\},\{"href":"\/docs\/two",[^\n]*\{"href":"\/terms","title":"약관","summary":"약관입니다."\}/);
+  assert.deepEqual([...docs.matchAll(/^ {2}\{"slug":"([^"]+)"/gm)].map((m) => m[1]), ['one', 'two']);
+  assert.match(docs, /"related":\["two"\]/);
+  const legal = readFileSync(join(d, PATHS.out.legal), 'utf8');
+  assert.deepEqual([...legal.matchAll(/^ {2}\{"slug":"([^"]+)"/gm)].map((m) => m[1]), ['privacy', 'terms']);
+  assert.match(legal, /\{"k":"WEB_SESSION_HOURS"\}/);
 });
 
 test('--write는 멱등이다(두 번 써도 같은 바이트)', () => {
@@ -139,10 +158,16 @@ test('생성물이 없으면 1이고 --write가 만든다', () => {
 
 test('md가 부분집합 밖이면 1(--write도 실패)', () => {
   const bad = {
-    '둘째 제목': '# 제목\n\n## 소제목\n',
-    글머리: '# 제목\n\n- 항목\n',
-    '인라인 코드': '# 제목\n\n`x`를 쳐요.\n',
-    링크: '# 제목\n\n[a](b)를 봐요.\n',
+    '도움말의 절 제목': '# 제목\n\n## 소제목\n',
+    '목록 표지 섞기': '# 제목\n\n- 항목\n2. 둘\n',
+    '닫히지 않은 인라인 코드': '# 제목\n\n`x를 칩니다.\n',
+    '상대 링크': '# 제목\n\n[a](b)를 보세요.\n',
+    '외부 링크': '# 제목\n\n[a](https://example.invalid/)를 보세요.\n',
+    '없는 경로': '# 제목\n\n[a](/nope)를 보세요.\n',
+    '없는 앵커': '# 제목\n\n[a](/help#nope)를 보세요.\n',
+    '다른 메일': '# 제목\n\n[a](mailto:x@example.invalid)\n',
+    '모르는 상수': '# 제목\n\n{{NOPE}}일\n',
+    '대체 글 없는 그림': '# 제목\n\n![](x.png)\n',
     '꺾쇠': '# 제목\n\n<b>굵게</b>\n',
     '번호 건너뜀': '# 제목\n\n1. 하나\n3. 셋\n',
     '닫히지 않은 펜스': '# 제목\n\n```\ncmd\n',
@@ -187,7 +212,7 @@ test('--write는 새 md의 id를 ids 끝에 덧붙이고 기존 id·순서·reti
   assert.deepEqual(JSON.parse(readFileSync(join(d, PATHS.ids), 'utf8')), { ids: ['b', 'a-one', 'old', 'c-new'], retired: ['old'] });
   // 생성물 순서는 ids 순서이고 은퇴 id(md 없음)는 건너뛴다
   const gen = readFileSync(join(d, PATHS.out.help), 'utf8');
-  assert.deepEqual([...gen.matchAll(/\{ id: "([^"]+)"/g)].map((m) => m[1]), ['b', 'a-one', 'c-new']);
+  assert.deepEqual([...gen.matchAll(/^ {2}\{"id":"([^"]+)"/gm)].map((m) => m[1]), ['b', 'a-one', 'c-new']);
   assert.equal(cli(d, '--check', 'help').status, 0);
 });
 
@@ -209,21 +234,42 @@ test('ids.json 모양이 틀리면 1', () => {
 });
 
 // ── md 부분집합 ──
-test('parseHelp: 제목·문단(여러 줄은 공백으로)·목록·펜스', () => {
-  assert.deepEqual(parseHelp(HELP_A), {
-    title: '첫 도움말',
-    blocks: [
-      { t: 'p', text: '문단 하나예요. 둘째 줄도 같은 문단이에요.' },
-      { t: 'ol', items: ['하나', '둘'] },
-      { t: 'pre', text: 'cmd --flag "x"' },
-    ],
-  });
-  assert.deepEqual(parseHelp('# 제목\n\n첫 줄\n둘째 줄\n').blocks, [{ t: 'p', text: '첫 줄 둘째 줄' }]);
-  assert.deepEqual(parseHelp('# 제목\n\n```\n한 줄\n\n빈 줄 뒤\n```\n').blocks, [{ t: 'pre', text: '한 줄\n\n빈 줄 뒤' }]);
+test('저장소의 help·site 원천이 모두 부분집합 안이고 링크가 모두 닿는다', () => {
+  assert.deepEqual(check(ROOT, ['help', 'docs', 'legal']), []);
+  const site = readSite(ROOT);
+  // 앱 테스트가 글자 그대로 대조하는 제목(app errors.test)
+  assert.equal(site.help.find((h) => h.id === 'editors')?.title, '다른 채널의 영상 받기');
+  assert.ok(site.paths.has('/terms') && site.paths.has('/privacy') && site.paths.has('/docs/faq'));
 });
 
-test('parseHelp: 저장소의 help/*.md가 모두 부분집합 안이다', () => {
-  assert.equal(check(ROOT, ['help']).length, 0);
+// ── 문서·정책 원천 ──
+test('문서: 목록(index.json)과 폴더가 어긋나면 1', () => {
+  const cases = {
+    '목록에 없는 md': { 'site/docs/three.md': '# 셋\n요지: 셋.\n\n문단.\n' },
+    '목록의 slug에 md가 없다': { 'site/docs/two.md': null, 'site/docs/one.md': DOC_ONE.replace('관련: two\n', '').replace('[둘째 절](/docs/two#other)과 ', '') },
+    '목록에 두 번': { 'site/docs/index.json': DOCS_INDEX.replace('"two",', '"two",\n        "two",') },
+    '모르는 정책 경로': { 'site/docs/index.json': DOCS_INDEX.replace('"/terms"', '"/nope"') },
+    '목록 모양': { 'site/docs/index.json': '{"groups":[{"title":"x"}]}\n' },
+    '관련: 다른 문서가 아니다': { 'site/docs/one.md': DOC_ONE.replace('관련: two', '관련: one') },
+    '요지 없음': { 'site/docs/two.md': DOC_TWO.replace('요지: 둘째 문서입니다.\n', '') },
+    '문서 절에 앵커 없음': { 'site/docs/two.md': DOC_TWO.replace(' {#other}', '') },
+    '문서 사이 앵커 없음': { 'site/docs/one.md': DOC_ONE.replace('#other', '#nope') },
+  };
+  for (const [why, files] of Object.entries(cases)) {
+    const d = mk(files, { gen: false });
+    assert.equal(cli(d, '--write', 'docs').status, 1, why);
+  }
+});
+
+test('정책: 두 파일이 다 있어야 하고 시행: 줄이 필요하며 관련: 줄은 둘 수 없다', () => {
+  assert.equal(cli(mk({ 'site/legal/terms.md': null }, { gen: false }), '--write', 'legal').status, 1, '파일 없음');
+  assert.equal(cli(mk({ 'site/legal/terms.md': TERMS.replace('시행: 2030-01-01\n', '') }, { gen: false }), '--write', 'legal').status, 1, '시행 없음');
+  assert.equal(cli(mk({ 'site/legal/terms.md': TERMS.replace('요지: 약관입니다.\n', '관련: one\n') }, { gen: false }), '--write', 'legal').status, 1, '관련');
+  // 문서가 정책 앵커로 링크할 수 있다
+  const d = mk({ 'site/docs/two.md': `${DOC_TWO}\n[보관](/privacy#keep)\n` }, { gen: false });
+  assert.equal(cli(d, '--write').status, 0);
+  const bad = mk({ 'site/docs/two.md': `${DOC_TWO}\n[보관](/privacy#nope)\n` }, { gen: false });
+  assert.equal(cli(bad, '--write', 'docs').status, 1);
 });
 
 // ── 에셋 헤더 ──

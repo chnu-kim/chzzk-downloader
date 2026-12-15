@@ -1,0 +1,157 @@
+// 마크다운 원천(help/*.md·site/docs/*.md·site/legal/*.md)의 생성 데이터 타입과 렌더러(ADR-0039).
+// 원천 문법·검사는 scripts/design/markdown.mjs, 생성은 worker-gen(help·docs·legal)이 맡는다. 생성 모듈은 이 파일의 타입으로 선언돼
+// tsc가 블록 모양·상수 이름·그림 이름(AssetName)을 다시 본다. 모든 글자는 HTML 태그드 템플릿이 이스케이프한다(이스케이프 없는 삽입 없음).
+// 숫자 상수({{이름}})는 저장소 상수에서 계산한다: 처리방침의 보관 기간과 코드가 어긋나지 않는다(vitest가 화면 숫자 = 상수를 본다).
+// 이 모듈은 라우터·핸들러·DO 저장소 클래스를 값으로 가져오지 않는다(상수만, 계약 §2.1).
+import { html, type SafeHtml } from "../core/html";
+import { AUDIT_CAP, DENIED_CAP, DENIED_KEEP_MS } from "../store/allowlist";
+import { INVITE_CLAIMED_KEEP_MS, REVOKED_DELEGATION_KEEP_MS } from "../store/delegation";
+import { FLOW_TTL_MS } from "../store/flows";
+import { REFRESH_TTL_MS, SESSION_MAX_MS, WEB_TTL_MS } from "../store/sessions";
+import { REVOKED_KEEP_MS } from "../store/sweep";
+import { type AssetName, assetPath } from "./assets";
+import { COPY } from "./copy";
+import { icon } from "./icon";
+import { dataTable, rowHead } from "./ui";
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 3_600_000;
+const DAY_MS = 86_400_000;
+
+/** {{이름}} 상수. 이름 목록은 markdown.mjs CONST_NAMES와 같다(생성 모듈의 k가 이 유니온이라 tsc가 맞춘다) */
+export type ConstName =
+  | "WEB_SESSION_HOURS"
+  | "APP_IDLE_DAYS"
+  | "APP_MAX_DAYS"
+  | "REVOKED_KEEP_DAYS"
+  | "DENIED_KEEP_DAYS"
+  | "DENIED_CAP"
+  | "AUDIT_CAP"
+  | "FLOW_TTL_MINUTES"
+  | "DELEGATION_KEEP_DAYS"
+  | "INVITE_CLAIM_DAYS";
+
+export const CONSTS: Readonly<Record<ConstName, number>> = {
+  WEB_SESSION_HOURS: WEB_TTL_MS / HOUR_MS,
+  APP_IDLE_DAYS: REFRESH_TTL_MS / DAY_MS,
+  APP_MAX_DAYS: SESSION_MAX_MS / DAY_MS,
+  REVOKED_KEEP_DAYS: REVOKED_KEEP_MS / DAY_MS,
+  DENIED_KEEP_DAYS: DENIED_KEEP_MS / DAY_MS,
+  DENIED_CAP,
+  AUDIT_CAP,
+  FLOW_TTL_MINUTES: FLOW_TTL_MS / MINUTE_MS,
+  DELEGATION_KEEP_DAYS: REVOKED_DELEGATION_KEEP_MS / DAY_MS,
+  INVITE_CLAIM_DAYS: INVITE_CLAIMED_KEEP_MS / DAY_MS,
+};
+
+/** 인라인: 글자 · 굵게 · 코드 · 링크(사이트 경로·#앵커·mailto, 생성기가 확인) · 상수 */
+export type Inline =
+  | string
+  | { readonly b: string }
+  | { readonly code: string }
+  | { readonly a: string; readonly href: string }
+  | { readonly k: ConstName };
+
+export interface ListItem {
+  readonly c: readonly Inline[];
+  /** 하위 목록. ko는 ‘가. 나.’ 표지 목록이다 */
+  readonly sub?: { readonly kind: "ul" | "ol" | "ko"; readonly items: readonly (readonly Inline[])[] };
+}
+
+export type Block =
+  | { readonly t: "h2" | "h3"; readonly id: string; readonly text: string }
+  | { readonly t: "p"; readonly c: readonly Inline[] }
+  | { readonly t: "ul" | "ol"; readonly items: readonly ListItem[] }
+  | { readonly t: "pre"; readonly text: string }
+  | { readonly t: "table"; readonly caption: string; readonly head: readonly string[]; readonly rows: readonly (readonly (readonly Inline[])[])[] }
+  /** 그림: alt가 빈 글자면 장식 그림(원천의 ‘(장식)’), w·h는 원본 픽셀(배치가 흔들리지 않게) */
+  | { readonly t: "figure"; readonly name: AssetName; readonly alt: string; readonly caption: string | null; readonly w: number; readonly h: number }
+  | { readonly t: "note"; readonly tone: "info" | "warning"; readonly ps: readonly (readonly Inline[])[] };
+
+/** 문서·정책 한 장 */
+export interface MdPage {
+  readonly slug: string;
+  readonly title: string;
+  /** 요지 한 줄(문서는 늘 있다, OG description·목록 요지로도 쓴다) */
+  readonly summary: string | null;
+  /** YYYY-MM-DD */
+  readonly updated: string | null;
+  /** 정책 문서 시행일 YYYY-MM-DD */
+  readonly effective: string | null;
+  readonly related: readonly string[];
+  readonly blocks: readonly Block[];
+}
+
+/** /help 주제 하나(id는 앱 HelpId 닫힌 집합, 영구) */
+export interface HelpTopic {
+  readonly id: string;
+  readonly title: string;
+  readonly blocks: readonly Block[];
+}
+
+/** 문서 목록 묶음(site/docs/index.json 순서) */
+export interface DocsGroup {
+  readonly title: string;
+  readonly items: readonly { readonly href: string; readonly title: string; readonly summary: string | null }[];
+}
+
+export function renderInline(xs: readonly Inline[]): SafeHtml {
+  return html`${xs.map((x) => {
+    if (typeof x === "string") return x;
+    if ("b" in x) return html`<strong>${x.b}</strong>`;
+    if ("code" in x) return html`<code>${x.code}</code>`;
+    if ("a" in x) return html`<a href="${x.href}">${x.a}</a>`;
+    return html`<span class="num">${String(CONSTS[x.k])}</span>`;
+  })}`;
+}
+
+/** 상수를 글자로 푼 평문(요지·제목 비교용) */
+export function inlineText(xs: readonly Inline[]): string {
+  return xs.map((x) => (typeof x === "string" ? x : "b" in x ? x.b : "code" in x ? x.code : "a" in x ? x.a : String(CONSTS[x.k]))).join("");
+}
+
+function listItem(it: ListItem): SafeHtml {
+  if (it.sub === undefined) return html`<li>${renderInline(it.c)}</li>`;
+  const subs = it.sub.items.map((s) => html`<li>${renderInline(s)}</li>`);
+  const sub = it.sub.kind === "ul" ? html`<ul>${subs}</ul>` : html`<ol${it.sub.kind === "ko" ? html` class="hangul"` : ""}>${subs}</ol>`;
+  return html`<li>${renderInline(it.c)}${sub}</li>`;
+}
+
+/**
+ * 블록 목록 → HTML. idBase는 표 caption id(가로 스크롤 영역의 이름)의 접두다(페이지 안에서 겹치지 않게 장마다 다르게 준다).
+ * h2·h3의 id는 원천의 {#id} 그대로다(영구 앵커)
+ */
+export function renderBlocks(blocks: readonly Block[], idBase: string): SafeHtml {
+  let table = 0;
+  return html`${blocks.map((b) => {
+    switch (b.t) {
+      case "h2":
+        return html`<h2 id="${b.id}">${b.text}</h2>`;
+      case "h3":
+        return html`<h3 id="${b.id}">${b.text}</h3>`;
+      case "p":
+        return html`<p>${renderInline(b.c)}</p>`;
+      case "ul":
+        return html`<ul>${b.items.map(listItem)}</ul>`;
+      case "ol":
+        return html`<ol class="steps">${b.items.map(listItem)}</ol>`;
+      case "pre":
+        return html`<pre tabindex="0"><code class="selectable">${b.text}</code></pre>`;
+      case "table": {
+        table++;
+        const rows = b.rows.map((r) => html`<tr>${rowHead(renderInline(r[0] ?? []))}${r.slice(1).map((c) => html`<td>${renderInline(c)}</td>`)}</tr>`);
+        return dataTable({ id: `${idBase}-table-${table}`, caption: b.caption, head: b.head, rows });
+      }
+      case "figure": {
+        const cap = b.caption === null ? "" : html`<figcaption>${b.caption}</figcaption>`;
+        return html`<figure class="shot"><img src="${assetPath(b.name)}" alt="${b.alt}" width="${String(b.w)}" height="${String(b.h)}" loading="lazy">${cap}</figure>`;
+      }
+      case "note": {
+        // 정적 콜아웃이라 라이브 영역 역할을 두지 않는다. 종류는 색만이 아니라 숨긴 글자로도 전한다
+        const label = b.tone === "info" ? COPY.noteInfo : COPY.noteWarning;
+        const ps = b.ps.map((p, i) => html`<p>${i === 0 ? html`<span class="sr-only">${label}: </span>` : ""}${renderInline(p)}</p>`);
+        return html`<div class="notice notice-inline tone-${b.tone}${b.tone === "warning" ? " callout-warning" : ""}">${icon(b.tone === "info" ? "info" : "triangle-alert")}<div class="notice-text">${ps}</div></div>`;
+      }
+    }
+  })}`;
+}

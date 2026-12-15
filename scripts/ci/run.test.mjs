@@ -10,6 +10,8 @@ import { AREAS, CODE_GATED_JOBS, featureArgs, GATES, HOOK_ONLY, HOOKS, MASTER_ON
 import { gitOk } from './test-git.mjs';
 import { changedFiles, classify, decideCiOk, firstSemver, forceFail, hookGates, runGate } from './run.mjs';
 
+// 아래 표는 건너뛰는 경로로 정하는 영역(AREA_SKIP)만 본다. installer(AREA_ONLY)는 따로 표가 있다
+const skipPart = ({ app, worker }) => ({ app, worker });
 const T = { app: true, worker: true };
 const F = { app: false, worker: false };
 const WORKER_ONLY = { app: false, worker: true };
@@ -42,6 +44,36 @@ test('classify: 영역 표(AREA_SKIP)', () => {
     [null, T],
     [[], T],
   ];
+  for (const [files, want] of table) assert.deepEqual(skipPart(classify(files)), want, String(files));
+});
+
+test('classify: installer 영역(AREA_ONLY)은 켜는 경로가 바뀔 때만 켜지고, 설치기 템플릿만 바꾸면 app을 켜지 않는다', () => {
+  const ON = { app: false, worker: false, installer: true };
+  const table = [
+    [['app/src-tauri/windows/installer.nsi'], ON],
+    [['app/src-tauri/windows/installer-ui.nsh', 'docs/design/app.md', 'docs/ROADMAP.md'], ON],
+    // 번들 설정·아이콘은 앱 빌드도 읽는다: 둘 다 켠다
+    [['app/src-tauri/tauri.conf.json'], { app: true, worker: true, installer: true }],
+    [['app/src-tauri/icons/icon.ico'], { app: true, worker: false, installer: true }],
+    [['release/tauri.release.json'], { app: true, worker: true, installer: true }],
+    [['scripts/ci/smoke.mjs'], { app: true, worker: true, installer: true }],
+    [['scripts/ci/bundle.mjs'], { app: true, worker: true, installer: true }],
+    // 작업 정의·진입 스크립트를 바꾸는 CI PR도 Windows 번들을 돌려 본다
+    [['.github/workflows/ci.yml'], { app: true, worker: true, installer: true }],
+    [['scripts/ci/gates.mjs'], { app: true, worker: true, installer: true }],
+    [['app/src-tauri/tauri.windows.conf.json'], { app: true, worker: false, installer: true }],
+    [['release/expected-artifacts.json'], { app: true, worker: true, installer: true }],
+    [['scripts/ci/worker-config.mjs'], { app: false, worker: true, installer: false }],
+    // 설치기와 무관한 변경은 installer를 켜지 않는다(Windows 번들은 master에서 돈다)
+    [['app/src/App.svelte'], { app: true, worker: false, installer: false }],
+    [['crates/core/src/lib.rs', 'app/src-tauri/src/lib.rs'], { app: true, worker: false, installer: false }],
+    [['worker/src/index.ts'], { app: false, worker: true, installer: false }],
+    [['scripts/ci/smoke.test.mjs', 'docs/x.md'], { app: false, worker: false, installer: false }],
+    [['something-new'], { app: true, worker: true, installer: false }],
+    // 목록 없음(push·dispatch·기준 없음)은 전부 켠다
+    [null, { app: true, worker: true, installer: true }],
+    [[], { app: true, worker: true, installer: true }],
+  ];
   for (const [files, want] of table) assert.deepEqual(classify(files), want, String(files));
 });
 
@@ -65,7 +97,7 @@ test('changedFiles: --no-renames라 이름 바꾸기도 옛 경로와 새 경로
     const head = gitOk(dir, ['rev-parse', 'HEAD']);
     const { files } = changedFiles({ CHANGES_BASE: base, CHANGES_HEAD: head }, dir);
     assert.deepEqual([...files].sort(), ['crates/a.rs', 'worker/a.rs']);
-    assert.deepEqual(classify(files), T);
+    assert.deepEqual(skipPart(classify(files)), T);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

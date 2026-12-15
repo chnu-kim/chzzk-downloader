@@ -28,6 +28,8 @@ nam = "nam"
 seeked = "seeked"
 
 [default]
+# Win32 상수 TME_LEAVE(TrackMouseEvent 플래그, 설치기 플러그인 app/src-tauri/windows/nsis-cui)
+extend-ignore-identifiers-re = ["^TME_[A-Z]+$"]
 # 생성된 CSS 해시(SITE_CSS_HASH): 16진수 열이 우연히 낱말처럼 읽힌다. CSS가 바뀔 때마다 값이 달라진다
 extend-ignore-re = ['SITE_CSS_HASH = "[0-9a-f]{16}"']
 

@@ -74,6 +74,8 @@ ${StrLoc}
 !define UNINSTALLERSIGNCOMMAND "{{uninstaller_sign_cmd}}"
 !define ESTIMATEDSIZE "{{estimated_size}}"
 !define STARTMENUFOLDER "{{start_menu_folder}}"
+; (installer-ui.nsh) 실행 여부를 보고 닫을 exe 이름(주 바이너리 + 외부 바이너리, 감사 S9)
+!define CUI_EXES "${MAINBINARYNAME}.exe{{#each binaries}}|{{this}}{{/each}}"
 
 Var PassiveMode
 Var UpdateMode
@@ -171,8 +173,8 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 
 ; Installer pages, must be ordered as they appear
 ; 1. Welcome Page
-; (installer-ui.nsh) 시안 C 첫 화면. passive·silent에서는 건너뛴다
-Page custom CUI.Welcome CUI.WelcomeLeave
+; (installer-ui.nsh) 첫 화면(설치 폴더·바로 가기·앱 열기). passive·silent·[다시 시도]에서는 건너뛴다
+Page custom CUI.Start CUI.StartLeave
 
 ; 2. License Page (if defined)
 !if "${LICENSE}" != ""
@@ -221,17 +223,17 @@ Function FindWixInstall
 FunctionEnd
 
 Function PageReinstall
+  ; (installer-ui.nsh) 화면 설치는 이 페이지를 쓰지 않는다: 덮어 설치는 첫 화면 단추(다시 설치·업데이트·
+  ; 낮은 버전으로 설치)가, 옛 MSI 제거는 Section Install의 msi 단계가 맡는다(우리 화면에서 동의를 받음)
+  ${If} $PassiveMode <> 1
+    Abort
+  ${EndIf}
+
   ; Uninstall previous WiX installation if exists.
   Call FindWixInstall
   ${If} $R6 != ""
     StrCpy $WixMode 1
     Goto compare_version
-  ${EndIf}
-
-  ; (installer-ui.nsh) 화면 설치는 묻지 않고 그 자리에 덮어 설치한다(업데이터의 /UPDATE와 같은 길).
-  ; 이미 깔려 있다는 것은 첫 화면 단추 글자(다시 설치·업데이트)로 알린다
-  ${If} $PassiveMode <> 1
-    Abort
   ${EndIf}
 
   ; Check if there is an existing installation, if not, abort the reinstall page
@@ -408,7 +410,8 @@ Function PageLeaveReinstall
       ${EndIf}
 
       ; Other errors? show generic error message and return to select un/reinstall page
-      MessageBox MB_ICONEXCLAMATION "$(unableToUninstall)"
+      ; (installer-ui.nsh) passive에서만 오는 길이라 MessageBox 대신 실패 결과 화면으로 보낸다
+      !insertmacro CUI_FAIL "unknown" "uninstall exit $0"
       Abort
     ${EndIf}
 
@@ -424,7 +427,7 @@ Function PageLeaveReinstall
 FunctionEnd
 
 ; 5. Choose install directory page
-; (installer-ui.nsh) 위치는 첫 화면의 [설치 위치 바꾸기]로 고른다
+; (installer-ui.nsh) 위치는 첫 화면의 [변경…]으로 고른다
 !define MUI_PAGE_CUSTOMFUNCTION_PRE Skip
 !insertmacro MUI_PAGE_DIRECTORY
 
@@ -439,26 +442,14 @@ Var AppStartMenuFolder
 !insertmacro MUI_PAGE_STARTMENU Application $AppStartMenuFolder
 
 ; 7. Installation page
-; (installer-ui.nsh) 진행 화면을 첫 화면과 같은 면으로 다시 그린다(passive·silent에서는 그대로)
+; (installer-ui.nsh) 진행 화면(passive는 작은 업데이트 창). 단계·막대는 플러그인이 그린다
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW CUI.InstShow
-!define MUI_PAGE_CUSTOMFUNCTION_LEAVE CUI.InstLeave
 !insertmacro MUI_PAGE_INSTFILES
 
 ; 8. Finish page
-;
-; Don't auto jump to finish page after installation page,
-; because the installation page has useful info that can be used debug any issues with the installer.
-!define MUI_FINISHPAGE_NOAUTOCLOSE
-; Use show readme button in the finish page as a button create a desktop shortcut
-!define MUI_FINISHPAGE_SHOWREADME
-!define MUI_FINISHPAGE_SHOWREADME_TEXT "$(createDesktop)"
-!define MUI_FINISHPAGE_SHOWREADME_FUNCTION CreateOrUpdateDesktopShortcut
-; Show run app after installation.
-!define MUI_FINISHPAGE_RUN
-!define MUI_FINISHPAGE_RUN_FUNCTION RunMainBinary
-; (installer-ui.nsh) 완료 페이지 없이 바탕 화면 바로 가기를 만들고 앱을 연다(예전 완료 화면의 기본값)
-!define MUI_PAGE_CUSTOMFUNCTION_PRE CUI.SkipFinish
-!insertmacro MUI_PAGE_FINISH
+; (installer-ui.nsh) MUI 완료 페이지 대신 결과 페이지: 성공 + 앱 열기 켬이면 화면 없이 앱을 열고 닫고,
+; 아니면 완료·실패·MSI 거절 화면. 바탕 화면 바로 가기는 첫 화면 스위치로 Section Install에서 만든다
+Page custom CUI.Result CUI.ResultLeave
 
 Function RunMainBinary
   nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
@@ -466,15 +457,17 @@ FunctionEnd
 
 ; Uninstaller Pages
 ; 1. Confirm uninstall page
-; (installer-ui.nsh) 시안 C 제거 확인. "앱 데이터 지우기" 체크는 같은 변수로 Section Uninstall에 간다
+; (installer-ui.nsh) 제거 확인(지우는 것·남는 것·앱 데이터 스위치). 스위치 값은 같은 변수로 Section Uninstall에 간다
 Var DeleteAppDataCheckboxState
 UninstPage custom un.CUI.Confirm un.CUI.ConfirmLeave
 
 ; 2. Uninstalling Page
-; (installer-ui.nsh)
+; (installer-ui.nsh) 제거 진행 화면
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.CUI.InstShow
-!define MUI_PAGE_CUSTOMFUNCTION_LEAVE un.CUI.InstLeave
 !insertmacro MUI_UNPAGE_INSTFILES
+
+; 3. (installer-ui.nsh) 제거 결과(완료·실패)
+UninstPage custom un.CUI.Result un.CUI.ResultLeave
 
 ;Languages
 ; PageReinstall reads the misspelled `choowHowToInstall` as a fallback, and makensis warns
@@ -567,131 +560,273 @@ Function .onInit
           System::call 'kernel32::SetConsoleTextAttribute(i r0, i 0x0004)' ; set red color
           FileWrite $0 "$(silentDowngrades)"
         ${EndIf}
-      ${Else}
-        MessageBox MB_ICONSTOP "$(silentDowngrades)"
       ${EndIf}
+      ; (installer-ui.nsh) passive MessageBox를 없앴다: 종료 코드로만 알린다
+      SetErrorLevel 1603
       Abort
     ${EndIf}
   ${EndIf}
   !endif
+
+  ; (installer-ui.nsh) 모드 판정·첫 화면 기본값
+  Call CUI.OnInit
 FunctionEnd
 
+; (installer-ui.nsh) 섹션은 Abort하지 않는다: 실패는 $CUI_Err에 남기고 결과 페이지가 그린다.
+; 받기는 NSISdl 대신 cui::Download(WinHTTP, 시스템 프록시, 30초 무응답이면 끊음, [취소]) + 서명 확인
 Section WebView2
-  ; Check if Webview2 is already installed and skip this section
-  ${If} ${RunningX64}
-    ReadRegStr $4 HKLM "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\${WEBVIEW2APPGUID}" "pv"
-  ${Else}
-    ReadRegStr $4 HKLM "SOFTWARE\Microsoft\EdgeUpdate\Clients\${WEBVIEW2APPGUID}" "pv"
-  ${EndIf}
-  ${If} $4 == ""
-    ReadRegStr $4 HKCU "SOFTWARE\Microsoft\EdgeUpdate\Clients\${WEBVIEW2APPGUID}" "pv"
+  SetDetailsPrint none
+  ${If} $CUI_Err != ""
+  ${OrIf} $CUI_NeedWv2 <> 1
+    Goto webview2_done
   ${EndIf}
 
-  ${If} $4 == ""
-    ; Webview2 installation
-    ;
-    ; Skip if updating
-    ${If} $UpdateMode <> 1
-      !if "${INSTALLWEBVIEW2MODE}" == "downloadBootstrapper"
-        Delete "$TEMP\MicrosoftEdgeWebview2Setup.exe"
-        DetailPrint "$(webview2Downloading)"
-        NSISdl::download "https://go.microsoft.com/fwlink/p/?LinkId=2124703" "$TEMP\MicrosoftEdgeWebview2Setup.exe"
-        Pop $0
-        ${If} $0 == "success"
-          DetailPrint "$(webview2DownloadSuccess)"
-        ${Else}
-          DetailPrint "$(webview2DownloadError)"
-          Abort "$(webview2AbortError)"
-        ${EndIf}
-        StrCpy $6 "$TEMP\MicrosoftEdgeWebview2Setup.exe"
-        Goto install_webview2
-      !endif
-
-      !if "${INSTALLWEBVIEW2MODE}" == "embedBootstrapper"
-        Delete "$TEMP\MicrosoftEdgeWebview2Setup.exe"
-        File "/oname=$TEMP\MicrosoftEdgeWebview2Setup.exe" "${WEBVIEW2BOOTSTRAPPERPATH}"
-        DetailPrint "$(installingWebview2)"
-        StrCpy $6 "$TEMP\MicrosoftEdgeWebview2Setup.exe"
-        Goto install_webview2
-      !endif
-
-      !if "${INSTALLWEBVIEW2MODE}" == "offlineInstaller"
-        Delete "$TEMP\MicrosoftEdgeWebView2RuntimeInstaller.exe"
-        File "/oname=$TEMP\MicrosoftEdgeWebView2RuntimeInstaller.exe" "${WEBVIEW2INSTALLERPATH}"
-        DetailPrint "$(installingWebview2)"
-        StrCpy $6 "$TEMP\MicrosoftEdgeWebView2RuntimeInstaller.exe"
-        Goto install_webview2
-      !endif
-
-      Goto webview2_done
-
-      install_webview2:
-        DetailPrint "$(installingWebview2)"
-        ; $6 holds the path to the webview2 installer
-        ExecWait "$6 ${WEBVIEW2INSTALLERARGS} /install" $1
-        ${If} $1 = 0
-          DetailPrint "$(webview2InstallSuccess)"
-        ${Else}
-          DetailPrint "$(webview2InstallError)"
-          Abort "$(webview2AbortError)"
-        ${EndIf}
-      webview2_done:
-    ${EndIf}
-  ${Else}
-    !if "${MINIMUMWEBVIEW2VERSION}" != ""
-      ${VersionCompare} "${MINIMUMWEBVIEW2VERSION}" "$4" $R0
-      ${If} $R0 = 1
-        update_webview:
-          DetailPrint "$(installingWebview2)"
-          ${If} ${RunningX64}
-            ReadRegStr $R1 HKLM "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate" "path"
-          ${Else}
-            ReadRegStr $R1 HKLM "SOFTWARE\Microsoft\EdgeUpdate" "path"
-          ${EndIf}
-          ${If} $R1 == ""
-            ReadRegStr $R1 HKCU "SOFTWARE\Microsoft\EdgeUpdate" "path"
-          ${EndIf}
-          ${If} $R1 != ""
-            ; Chromium updater docs: https://source.chromium.org/chromium/chromium/src/+/main:docs/updater/user_manual.md
-            ; Modified from "HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Microsoft EdgeWebView\ModifyPath"
-            ExecWait `"$R1" /install appguid=${WEBVIEW2APPGUID}&needsadmin=true` $1
-            ${If} $1 = 0
-              DetailPrint "$(webview2InstallSuccess)"
-            ${Else}
-              MessageBox MB_ICONEXCLAMATION|MB_ABORTRETRYIGNORE "$(webview2InstallError)" IDIGNORE ignore IDRETRY update_webview
-              Quit
-              ignore:
-            ${EndIf}
-          ${EndIf}
+  !if "${INSTALLWEBVIEW2MODE}" == "downloadBootstrapper"
+    StrCpy $6 "$TEMP\MicrosoftEdgeWebview2Setup.exe"
+    Delete "$6"
+    !insertmacro CUI_STAGE wv2-get
+    StrCpy $7 "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
+    !ifdef CUI_TEST
+      cui::Opt "$CUI_Sim" "wv2url"
+      Pop $0
+      ${If} $0 != ""
+        StrCpy $7 "$0"
       ${EndIf}
     !endif
-  ${EndIf}
+    ${If} $CUI_Plain = 1
+      NSISdl::download "$7" "$6"
+      Pop $0
+      ${If} $0 == "cancel"
+        StrCpy $CUI_Err "cancel"
+      ${ElseIf} $0 != "success"
+        !insertmacro CUI_FAIL "webview2-download-failed" "$0"
+      ${EndIf}
+    ${Else}
+      cui::Set cancelable 1
+      cui::Download "$7" "$6"
+      Pop $0
+      ${If} $0 == "cancel"
+        StrCpy $CUI_Err "cancel"
+      ${ElseIf} $0 != "ok"
+        !insertmacro CUI_FAIL "webview2-download-failed" "$0"
+      ${Else}
+        cui::VerifyMs "$6"
+        Pop $0
+        ${If} $0 != "ok"
+          !insertmacro CUI_FAIL "webview2-untrusted" "$0"
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+    ${If} $CUI_Err != ""
+      Delete "$6"
+      Goto webview2_done
+    ${EndIf}
+  !endif
+
+  !if "${INSTALLWEBVIEW2MODE}" == "embedBootstrapper"
+    StrCpy $6 "$TEMP\MicrosoftEdgeWebview2Setup.exe"
+    Delete "$6"
+    File "/oname=$6" "${WEBVIEW2BOOTSTRAPPERPATH}"
+  !endif
+
+  !if "${INSTALLWEBVIEW2MODE}" == "offlineInstaller"
+    StrCpy $6 "$TEMP\MicrosoftEdgeWebView2RuntimeInstaller.exe"
+    Delete "$6"
+    File "/oname=$6" "${WEBVIEW2INSTALLERPATH}"
+  !endif
+
+  !if "${INSTALLWEBVIEW2MODE}" == "downloadBootstrapper"
+    !define CUI_WV2_RUN
+  !else if "${INSTALLWEBVIEW2MODE}" == "embedBootstrapper"
+    !define CUI_WV2_RUN
+  !else if "${INSTALLWEBVIEW2MODE}" == "offlineInstaller"
+    !define CUI_WV2_RUN
+  !endif
+  !ifdef CUI_WV2_RUN
+    ; $6 holds the path to the webview2 installer. 끝을 모르는 단계라 막대를 멈추고 경과 분을 보인다
+    !insertmacro CUI_STAGE wv2-install
+    StrCpy $1 0
+    !ifdef CUI_TEST
+      cui::Opt "$CUI_Sim" "wv2url"
+      Pop $0
+      ${If} $0 != ""
+        ; 시험: 부트스트래퍼를 실행하지 않고 설치 시간만 흉내 낸다
+        cui::Opt "$CUI_Sim" "wv2wait"
+        Pop $0
+        ${If} $0 == ""
+          StrCpy $0 3000
+        ${EndIf}
+        Sleep $0
+        Goto webview2_ran
+      ${EndIf}
+    !endif
+    ClearErrors
+    ExecWait "$6 ${WEBVIEW2INSTALLERARGS} /install" $1
+    ${If} ${Errors}
+      StrCpy $1 -1
+    ${EndIf}
+    webview2_ran:
+    ${If} $1 <> 0
+      !insertmacro CUI_FAIL "webview2-install-failed" "bootstrapper exit $1"
+    ${EndIf}
+  !endif
+
+  webview2_done:
+  ; (installer-ui.nsh) 최소 버전 갱신 경로는 MINIMUMWEBVIEW2VERSION이 빈 값이라 쓰지 않는다.
+  ; 템플릿의 MB_ABORTRETRYIGNORE 상자는 지웠다(spec §5.8-6). 값을 쓰게 되면 $CUI_Err로 옮긴다
+  !if "${MINIMUMWEBVIEW2VERSION}" != ""
+    !error "MINIMUMWEBVIEW2VERSION: installer-ui.nsh 경로가 아직 없다"
+  !endif
 SectionEnd
 
+
 Section Install
+  SetDetailsPrint none
+  ; (installer-ui.nsh) 앞 단계가 실패·취소면 아무것도 바꾸지 않는다
+  ${If} $CUI_Err != ""
+    Goto install_end
+  ${EndIf}
+
+  ; (installer-ui.nsh) 이번에 폴더를 새로 만드는지 기록(되돌릴 때 비어 있으면 지운다)
+  ${If} $CUI_Plain <> 1
+    cui::PrepareDir "$INSTDIR"
+    Pop $0
+  ${EndIf}
   SetOutPath $INSTDIR
 
   !ifmacrodef NSIS_HOOK_PREINSTALL
     !insertmacro NSIS_HOOK_PREINSTALL
   !endif
 
-  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  ; (installer-ui.nsh) CheckIfAppIsRunning(MessageBox) 대신 앱 닫기 단계(Restart Manager, 비강제 → 강제)
+  Call CUI.CloseApp
+
+  ; (installer-ui.nsh) 옛 MSI 설치본 제거: 화면 설치에서는 첫 화면 알림이 동의를 받았으므로 /passive
+  ${If} $CUI_Err == ""
+  ${AndIf} $WixMode = 1
+  ${AndIf} $PassiveMode <> 1
+  ${AndIfNot} ${Silent}
+    !insertmacro CUI_STAGE msi
+    StrCpy $0 ""
+    !ifdef CUI_TEST
+      cui::Opt "$CUI_Sim" "msi"
+      Pop $0
+      ${If} $0 == "1"
+        StrCpy $0 0
+      ${EndIf}
+    !endif
+    ${If} $0 == ""
+      ReadRegStr $R1 HKLM "$CUI_WixKey" "UninstallString"
+      ClearErrors
+      ExecWait '$R1 /passive /norestart' $0
+      ${If} ${Errors}
+        StrCpy $0 -1
+      ${EndIf}
+    ${EndIf}
+    ${If} $0 = 1602
+      StrCpy $CUI_Err "msi-declined"
+    ${ElseIf} $0 = 1618
+      !insertmacro CUI_FAIL "msi-busy" "msiexec exit 1618"
+    ${ElseIf} $0 <> 0
+    ${AndIf} $0 <> 3010
+      !insertmacro CUI_FAIL "msi-uninstall-failed" "msiexec exit $0"
+    ${EndIf}
+  ${EndIf}
+
+  ; (installer-ui.nsh) 진행 시작 때 공간·쓰기 권한을 다시 잰다(아무것도 바꾸기 전, R4 여유 16MB)
+  ${If} $CUI_Err == ""
+  ${AndIf} $CUI_Plain <> 1
+    IntOp $0 ${ESTIMATEDSIZE} + 16384
+    IntOp $0 $0 * 1024
+    cui::SpaceOk "$INSTDIR" "$0"
+    Pop $0
+    ${If} $0 == "0"
+      !insertmacro CUI_FAIL "disk-full" "free space below need"
+    ${EndIf}
+    cui::CanWrite "$INSTDIR"
+    Pop $0
+    ${If} $0 == "0"
+      !insertmacro CUI_FAIL "no-write-permission" "folder not writable"
+    ${EndIf}
+  ${EndIf}
+  !ifdef CUI_TEST
+    cui::Opt "$CUI_Sim" "fail"
+    Pop $0
+    ${If} $0 != ""
+    ${AndIf} $CUI_Err == ""
+      ; 시험: 파일을 하나 쓴 뒤 실패한 것처럼(되돌리기까지 실제로 돈다)
+      StrCpy $CUI_Sim "$CUI_Sim,failafter:$0"
+    ${EndIf}
+  !endif
+
+  ; (installer-ui.nsh) 파일 교체: 옛 파일을 비켜 두고(.cui-old) 새 파일을 쓴다. 실패하면 우리가 쓴 것만 되돌린다
+  ${If} $CUI_Err == ""
+    !insertmacro CUI_STAGE copy
+    ${If} $CUI_Plain <> 1
+      IntOp $0 ${ESTIMATEDSIZE} * 1024
+      StrCpy $1 ""
+      cui::Watch "$INSTDIR\${MAINBINARYNAME}.exe{{#each binaries}}|$INSTDIR\\{{this}}{{/each}}" "$0"
+    ${EndIf}
+  ${EndIf}
+  SetOverwrite try
 
   ; Copy main executable
-  File "${MAINBINARYSRCPATH}"
+  !insertmacro CUI_REPLACE "$INSTDIR\${MAINBINARYNAME}.exe"
+  ${If} $CUI_Err == ""
+    File "${MAINBINARYSRCPATH}"
+    !insertmacro CUI_FILE_CHECK
+  ${EndIf}
+  !ifdef CUI_TEST
+    cui::Opt "$CUI_Sim" "failafter"
+    Pop $0
+    ${If} $0 != ""
+      !insertmacro CUI_FAIL "$0" "simulated"
+    ${EndIf}
+  !endif
 
   ; Copy resources
   {{#each resources_dirs}}
     CreateDirectory "$INSTDIR\\{{this}}"
   {{/each}}
   {{#each resources}}
-    File /a "/oname={{this.[1]}}" "{{no-escape @key}}"
+    !insertmacro CUI_REPLACE "$INSTDIR\\{{this.[1]}}"
+    ${If} $CUI_Err == ""
+      File /a "/oname={{this.[1]}}" "{{no-escape @key}}"
+      !insertmacro CUI_FILE_CHECK
+    ${EndIf}
   {{/each}}
 
   ; Copy external binaries
   {{#each binaries}}
-    File /a "/oname={{this}}" "{{no-escape @key}}"
+    !insertmacro CUI_REPLACE "$INSTDIR\\{{this}}"
+    ${If} $CUI_Err == ""
+      File /a "/oname={{this}}" "{{no-escape @key}}"
+      !insertmacro CUI_FILE_CHECK
+    ${EndIf}
   {{/each}}
+
+  ; Create uninstaller
+  ; (installer-ui.nsh) 제거기도 같은 교체 규칙. 아래 레지스트리·바로 가기는 파일이 모두 성공한 뒤에만 쓴다
+  !insertmacro CUI_REPLACE "$INSTDIR\uninstall.exe"
+  ${If} $CUI_Err == ""
+    WriteUninstaller "$INSTDIR\uninstall.exe"
+    !insertmacro CUI_FILE_CHECK
+  ${EndIf}
+  SetOverwrite on
+  ${If} $CUI_Plain <> 1
+    cui::Watch "" 0
+  ${EndIf}
+
+  ${If} $CUI_Err != ""
+    ${If} $CUI_Plain <> 1
+      cui::Restore
+      Pop $CUI_Rb
+    ${EndIf}
+    Goto install_end
+  ${EndIf}
+  ${If} $CUI_Plain <> 1
+    cui::Commit
+  ${EndIf}
 
   ; Create file associations
   {{#each file_associations as |association| ~}}
@@ -707,9 +842,6 @@ Section Install
     WriteRegStr SHCTX "Software\Classes\\{{protocol}}\DefaultIcon" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0"
     WriteRegStr SHCTX "Software\Classes\\{{protocol}}\shell\open\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
   {{/each}}
-
-  ; Create uninstaller
-  WriteUninstaller "$INSTDIR\uninstall.exe"
 
   ; Save $INSTDIR in registry for future installations
   WriteRegStr SHCTX "${MANUPRODUCTKEY}" "" $INSTDIR
@@ -752,23 +884,47 @@ Section Install
   !endif
 
   ; Create start menu shortcut
+  !insertmacro CUI_STAGE shortcut
   !insertmacro MUI_STARTMENU_WRITE_BEGIN Application
     Call CreateOrUpdateStartMenuShortcut
   !insertmacro MUI_STARTMENU_WRITE_END
 
-  ; (installer-ui.nsh) 완료 페이지가 없으므로 화면 설치도 바탕 화면 바로 가기를 만든다
-  ; (/UPDATE·/NS면 CreateOrUpdateDesktopShortcut이 스스로 건너뛴다)
-  Call CreateOrUpdateDesktopShortcut
+  ; (installer-ui.nsh) 바탕 화면 바로 가기: 화면 설치는 첫 화면 스위치가 켜져 있을 때만 만든다(끄면 있는 것도 그대로 둔다).
+  ; passive·silent는 예전과 같다(/UPDATE·/NS면 CreateOrUpdateDesktopShortcut이 스스로 건너뛴다)
+  ${If} $CUI_Shortcut = 1
+  ${OrIf} $PassiveMode = 1
+  ${OrIf} ${Silent}
+    Call CreateOrUpdateDesktopShortcut
+  ${EndIf}
 
+  !insertmacro CUI_STAGE finish
   !ifmacrodef NSIS_HOOK_POSTINSTALL
     !insertmacro NSIS_HOOK_POSTINSTALL
   !endif
+  ${If} $CUI_Plain <> 1
+    cui::Complete
+  ${EndIf}
+  !ifdef CUI_TEST
+    cui::Opt "$CUI_Sim" "slow"
+    Pop $0
+    ${If} $0 != ""
+      Sleep 1500
+    ${EndIf}
+  !endif
 
-  ; (installer-ui.nsh) 화면 설치도 끝나면 창을 닫는다(완료 페이지 없음)
+  install_end:
+  ; (installer-ui.nsh) 진행이 끝나면 결과 페이지로 바로 넘어간다
   SetAutoClose true
 SectionEnd
 
 Function .onInstSuccess
+  ; (installer-ui.nsh) 섹션은 Abort하지 않으므로 실패도 여기로 온다. silent는 콘솔·종료 코드만 남긴다
+  ${If} $CUI_Err != ""
+    ${If} ${Silent}
+      Call CUI.SilentFail
+    ${EndIf}
+    Return
+  ${EndIf}
   ; Check for `/R` flag only in silent and passive installers because
   ; GUI installer has a toggle for the user to (re)start the app
   ${If} $PassiveMode = 1
@@ -778,10 +934,8 @@ Function .onInstSuccess
       ${GetOptions} $CMDLINE "/ARGS" $R0
       nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" "$R0"
     ${EndIf}
-  ${Else}
-    ; (installer-ui.nsh) 화면 설치는 끝나면 앱을 연다(예전 완료 화면의 기본값)
-    Call RunMainBinary
   ${EndIf}
+  ; (installer-ui.nsh) 화면 설치의 앱 열기는 결과 페이지가 맡는다(첫 화면 스위치)
 FunctionEnd
 
 Function un.onInit
@@ -802,29 +956,48 @@ Function un.onInit
   ${IfNot} ${Errors}
     StrCpy $UpdateMode 1
   ${EndIf}
+
+  ; (installer-ui.nsh)
+  Call un.CUI.OnInit
 FunctionEnd
 
 Section Uninstall
+  SetDetailsPrint none
 
   !ifmacrodef NSIS_HOOK_PREUNINSTALL
     !insertmacro NSIS_HOOK_PREUNINSTALL
   !endif
 
-  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  ; (installer-ui.nsh) CheckIfAppIsRunning(MessageBox) 대신 앱 닫기 단계
+  Call un.CUI.CloseApp
+  ${If} $CUI_Err != ""
+    Goto uninstall_end
+  ${EndIf}
 
   ; Delete the app directory and its content from disk
-  ; Copy main executable
-  Delete "$INSTDIR\${MAINBINARYNAME}.exe"
+  ; (installer-ui.nsh) 지운 뒤에도 남으면(다른 프로그램이 잡고 있음) file-locked로 멈추고 레지스트리는 그대로 둔다
+  !insertmacro CUI_STAGE un-files
+  !insertmacro CUI_UNDEL "$INSTDIR\${MAINBINARYNAME}.exe"
 
   ; Delete resources
   {{#each resources}}
-    Delete "$INSTDIR\\{{this.[1]}}"
+    !insertmacro CUI_UNDEL "$INSTDIR\\{{this.[1]}}"
   {{/each}}
 
   ; Delete external binaries
   {{#each binaries}}
-    Delete "$INSTDIR\\{{this}}"
+    !insertmacro CUI_UNDEL "$INSTDIR\\{{this}}"
   {{/each}}
+  !ifdef CUI_TEST
+    cui::Opt "$CUI_Sim" "fail"
+    Pop $0
+    ${If} $0 != ""
+      !insertmacro CUI_FAIL "$0" "simulated"
+    ${EndIf}
+  !endif
+  ${If} $CUI_Err != ""
+    Goto uninstall_end
+  ${EndIf}
 
   ; Delete app associations
   {{#each file_associations as |association| ~}}
@@ -844,6 +1017,8 @@ Section Uninstall
 
   ; Delete uninstaller
   Delete "$INSTDIR\uninstall.exe"
+  ; (installer-ui.nsh) 지난 설치가 지우지 못하고 남긴 교체 사본
+  Delete "$INSTDIR\*.cui-old"
 
   {{#each resources_ancestors}}
   RMDir /REBOOTOK "$INSTDIR\\{{this}}"
@@ -851,6 +1026,7 @@ Section Uninstall
   RMDir "$INSTDIR"
 
   ; Remove shortcuts if not updating
+  !insertmacro CUI_STAGE un-shortcut
   ${If} $UpdateMode <> 1
     !insertmacro DeleteAppUserModelId
 
@@ -910,15 +1086,21 @@ Section Uninstall
     DeleteRegKey /ifempty HKCU "${MANUKEY}"
 
     SetShellVarContext current
+    !insertmacro CUI_STAGE un-data
     RmDir /r "$APPDATA\${BUNDLEID}"
     RmDir /r "$LOCALAPPDATA\${BUNDLEID}"
   ${EndIf}
 
+  !insertmacro CUI_STAGE finish
   !ifmacrodef NSIS_HOOK_POSTUNINSTALL
     !insertmacro NSIS_HOOK_POSTUNINSTALL
   !endif
+  ${If} $CUI_Plain <> 1
+    cui::Complete
+  ${EndIf}
 
-  ; (installer-ui.nsh) 화면 제거도 끝나면 창을 닫는다
+  uninstall_end:
+  ; (installer-ui.nsh) 진행이 끝나면 결과 페이지로 바로 넘어간다
   SetAutoClose true
 SectionEnd
 

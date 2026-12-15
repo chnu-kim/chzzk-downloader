@@ -1,6 +1,9 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "build": {
-    "features": ["console-cli"]
+    "features": [
+      "console-cli"
+    ],
+    "beforeBundleCommand": "node ../scripts/ci/nsis-plugin.mjs build"
   }
 }

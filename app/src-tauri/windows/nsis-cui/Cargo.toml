@@ -1,0 +1,61 @@
+# 설치기 화면 플러그인 cui.dll(NSIS x86 유니코드). 설계: docs/design/app.md 구현 중 변경(설치기 v2).
+# 저장소 루트 워크스페이스와 따로다(fuzz/처럼 자기 Cargo.lock). 빌드는 scripts/ci/nsis-plugin.mjs.
+[package]
+name = "nsis-cui"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+license = "Zlib"
+publish = false
+
+[lib]
+name = "cui"
+crate-type = ["cdylib", "rlib"]
+path = "src/lib.rs"
+
+[dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Globalization",
+  "Win32_Graphics_Dwm",
+  "Win32_Graphics_Gdi",
+  "Win32_Graphics_GdiPlus",
+  "Win32_Networking_WinHttp",
+  "Win32_Security",
+  "Win32_Security_Cryptography",
+  "Win32_Security_Cryptography_Catalog",
+  "Win32_Security_Cryptography_Sip",
+  "Win32_Security_WinTrust",
+  "Win32_System_IO",
+  "Win32_System_SystemServices",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Com",
+  "Win32_System_Console",
+  "Win32_System_DataExchange",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Memory",
+  "Win32_System_Ole",
+  "Win32_System_Registry",
+  "Win32_System_RestartManager",
+  "Win32_System_SystemInformation",
+  "Win32_System_Threading",
+  "Win32_System_Variant",
+  "Win32_UI_Accessibility",
+  "Win32_UI_Controls",
+  "Win32_UI_HiDpi",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_Common",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+# 패닉은 경계(catch_unwind)에서 잡아 "error:panic"으로 돌려준다(설치기가 멈추지 않게)
+panic = "unwind"
+opt-level = "s"
+lto = true
+codegen-units = 1
+debug = false
+strip = true
+
+[workspace]

@@ -283,6 +283,13 @@ export const GATES = {
       { cmd: ['cargo', 'clippy', '-p', 'chzzk-app', ...featureArgs(['e2e']), ...CLIPPY] },
     ],
   },
+  // 설치기 플러그인 cui.dll(app/src-tauri/windows/nsis-cui). 번들 때는 tauri.windows.conf.json beforeBundleCommand가
+  // 같은 스크립트로 빌드만 한다. Windows가 아니면 스크립트가 건너뛴다
+  'nsis-plugin': {
+    desc: '설치기 플러그인 cui.dll: fmt·clippy -D warnings·i686 단위 테스트·빌드·재현성(같은 소스 두 번 빌드 해시 비교)',
+    needs: ['cargo'],
+    steps: [{ cmd: ['node', S('nsis-plugin.mjs'), 'check'] }],
+  },
   tauri: {
     desc: 'chzzk-app test(보통·--features e2e의 e2e::). clippy는 tauri-clippy, debug 빌드는 tauri-build',
     needs: ['cargo', 'pnpm'],

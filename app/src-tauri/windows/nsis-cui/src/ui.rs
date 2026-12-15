@@ -1,0 +1,4139 @@
+//! 설치기 화면: 주 창을 덮는 면 창(CuiSurface) 하나가 모든 상태를 그린다.
+//!
+//! - 면(상자·알림·패널·구분선·아이콘)은 면 창이 한 번에 그린다(더블 버퍼). 자식 컨트롤은 면 창의 자식이라
+//!   형제끼리 겹치지 않고(결정 2의 그리기 순서 위험이 없다), 자기 자리의 면을 먼저 칠한 뒤 자기를 그린다.
+//! - 글자는 SS_OWNERDRAW STATIC(화면 읽기가 글자를 읽는다), 단추·스위치는 진짜 BUTTON + NM_CUSTOMDRAW,
+//!   진행 막대는 진짜 msctls_progress32를 subclass해 칠한다(UIA RangeValue 유지).
+//! - 고대비면 단추·스위치·막대를 표준 그리기(CDRF_DODEFAULT)로 둔다.
+
+use crate::fmt;
+use crate::gfx::{self, Canvas};
+use crate::nsis::wide;
+use crate::sys::{self, AppState};
+use crate::theme::{self, Mode, Palette, Rgb};
+use core::ffi::c_void;
+use core::ptr::{null, null_mut};
+use std::cell::UnsafeCell;
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
+use std::time::Instant;
+use windows_sys::Win32::Foundation::*;
+use windows_sys::Win32::Graphics::Dwm::{DwmFlush, DwmSetWindowAttribute};
+use windows_sys::Win32::Graphics::Gdi::*;
+use windows_sys::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+};
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::SystemServices::{SS_NOPREFIX, SS_OWNERDRAW};
+use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+use windows_sys::Win32::System::Variant::{VARIANT, VT_I4};
+use windows_sys::Win32::UI::Accessibility::*;
+use windows_sys::Win32::UI::Controls::*;
+use windows_sys::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
+use windows_sys::Win32::UI::Shell::{
+    DefSubclassProc, SetWindowSubclass, TBPF_ERROR, TBPF_NOPROGRESS, TBPF_NORMAL, TBPFLAG,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::*;
+use windows_sys::core::GUID;
+
+// ---------------------------------------------------------------- 상수
+
+pub const W: f32 = 520.0;
+pub const H: f32 = 356.0;
+pub const PW: f32 = 400.0;
+pub const PH: f32 = 72.0;
+const FY: f32 = 308.0;
+const CT: f32 = 80.0;
+const ID_BASE: u16 = 0x7100;
+const WM_APP_SYNC: u32 = WM_APP + 0x31;
+const WM_APP_PROGRESS: u32 = WM_APP + 0x32;
+const WM_APP_REVEAL: u32 = WM_APP + 0x33;
+const WM_APP_REPAINT: u32 = WM_APP + 0x34;
+static REPAINT_PENDING: AtomicBool = AtomicBool::new(false);
+
+/// Ui를 빌린 동안 그리기 요청이 오면(동기 그리기) 빌림이 풀린 뒤 다시 그린다
+fn defer_repaint() {
+    if !REPAINT_PENDING.swap(true, Ordering::SeqCst) {
+        let s = SURFACE.load(Ordering::SeqCst) as HWND;
+        if !s.is_null() {
+            unsafe { PostMessageW(s, WM_APP_REPAINT, 0, 0) };
+        }
+    }
+}
+const TIMER_ANIM: usize = 0xC01;
+const TIMER_RECHECK: usize = 0xC02;
+const TIMER_COPIED: usize = 0xC03;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    Install,
+    Uninstall,
+    Passive,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct R {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+const fn r(x: f32, y: f32, w: f32, h: f32) -> R {
+    R { x, y, w, h }
+}
+impl R {
+    fn inflate(&self, d: f32) -> R {
+        R {
+            x: self.x - d,
+            y: self.y - d,
+            w: self.w + 2.0 * d,
+            h: self.h + 2.0 * d,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Font {
+    Name,
+    Q15,
+    Body,
+    Bold,
+    Small,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tc {
+    Fg,
+    Muted,
+    Disabled,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Style {
+    Primary,
+    Outline,
+    Danger,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NKind {
+    Danger,
+    Warning,
+    Info,
+    Done,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FaceKind {
+    Box,
+    Notice(NKind),
+    Panel,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Ic {
+    App,
+    Notice(NKind),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum K {
+    Text {
+        font: Font,
+        color: Tc,
+        right: bool,
+        path: bool,
+        wrap: bool,
+        lh: f32,
+        bold_first: bool,
+    },
+    Button {
+        style: Style,
+        blocked: bool,
+    },
+    Expander {
+        open: bool,
+    },
+    Switch {
+        on: bool,
+        blocked: bool,
+        sw: R,
+        help: Option<String>,
+    },
+    Progress,
+    Face(FaceKind),
+    Sep,
+    Icon(Ic),
+}
+
+#[derive(Clone, Debug)]
+pub struct El {
+    pub key: String,
+    pub kind: K,
+    pub r: R,
+    pub text: String,
+    pub name: Option<String>,
+    pub desc: Option<String>,
+    pub live: u8,
+    pub tab: bool,
+}
+
+impl El {
+    fn is_child(&self) -> bool {
+        matches!(
+            self.kind,
+            K::Text { .. } | K::Button { .. } | K::Expander { .. } | K::Switch { .. } | K::Progress
+        )
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Screen {
+    None,
+    First,
+    Progress,
+    Done,
+    LaunchFailed,
+    Failed,
+    Declined,
+    UnConfirm,
+    UnDone,
+}
+
+struct Ctl {
+    key: String,
+    hwnd: HWND,
+    id: u16,
+    class: &'static str,
+    hot: bool,
+    // 면색 보간(M4)
+    face_from: Rgb,
+    face_to: Rgb,
+    face_t0: Option<Instant>,
+    // 스위치 손잡이(M3): 0=끔 1=켬
+    knob_from: f32,
+    knob_to: f32,
+    knob_t0: Option<Instant>,
+    // 꺾쇠(M6)
+    chev_from: f32,
+    chev_to: f32,
+    chev_t0: Option<Instant>,
+}
+
+struct Fonts {
+    name: HFONT,
+    q15: HFONT,
+    body: HFONT,
+    bold: HFONT,
+    small: HFONT,
+}
+
+impl Fonts {
+    fn get(&self, f: Font) -> HFONT {
+        match f {
+            Font::Name => self.name,
+            Font::Q15 => self.q15,
+            Font::Body => self.body,
+            Font::Bold => self.bold,
+            Font::Small => self.small,
+        }
+    }
+    fn free(&self) {
+        unsafe {
+            for f in [self.name, self.q15, self.body, self.bold, self.small] {
+                if !f.is_null() {
+                    DeleteObject(f);
+                }
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct Prog {
+    plan: Vec<(String, f64, f64)>,
+    stage: String,
+    status: String,
+    target: f64,
+    shown: f64,
+    from: f64,
+    t0: Option<Instant>,
+    complete: bool,
+    cancel: bool,
+    wv2_since: Option<Instant>,
+    last_pct: u32,
+    announced: u32,
+    wv2_min: u64,
+}
+
+/// 진행 공유 상태(설치 스레드 → GUI 스레드)
+#[derive(Default)]
+pub struct Shared {
+    pub plan: Vec<(String, f64)>,
+    pub stage: String,
+    pub frac: f64,
+    pub done_bytes: u64,
+    pub total_bytes: Option<u64>,
+    pub complete: bool,
+    pub cancel: bool,
+    pub dirty: bool,
+}
+
+pub static SHARED: Mutex<Shared> = Mutex::new(Shared {
+    plan: Vec::new(),
+    stage: String::new(),
+    frac: 0.0,
+    done_bytes: 0,
+    total_bytes: None,
+    complete: false,
+    cancel: false,
+    dirty: false,
+});
+
+pub static SURFACE: AtomicIsize = AtomicIsize::new(0);
+pub static MAIN: AtomicIsize = AtomicIsize::new(0);
+static PASS: AtomicBool = AtomicBool::new(false);
+static KB: AtomicBool = AtomicBool::new(false);
+static HOOK: AtomicIsize = AtomicIsize::new(0);
+static GUI_THREAD: AtomicU32 = AtomicU32::new(0);
+
+pub struct Ui {
+    pub kind: Kind,
+    pub main: HWND,
+    pub surface: HWND,
+    pub s: HashMap<String, String>,
+    pub v: HashMap<String, String>,
+    pal: Palette,
+    dpi: u32,
+    anim: bool,
+    win11: bool,
+    fonts: Fonts,
+    pub screen: Screen,
+    els: Vec<El>,
+    ctls: Vec<Ctl>,
+    ids: HashMap<String, u16>,
+    next_id: u16,
+    // 첫 화면
+    pub instdir: String,
+    pub free: Option<u64>,
+    pub writable: bool,
+    pub app: AppState,
+    pub shortcut: bool,
+    pub launch: bool,
+    pub data: bool,
+    pub details: bool,
+    copied: bool,
+    pub action: String,
+    prog: Prog,
+    fade_t0: Option<Instant>,
+    revealed: bool,
+    icons: HashMap<i32, HICON>,
+    focus_key: Option<String>,
+    shown_notice: Option<String>,
+    notice_t0: Option<Instant>,
+    notice_from: f32,
+    notice_to: f32,
+    taskbar: *mut c_void,
+    acc: *mut c_void,
+    placed: bool,
+}
+
+struct Cell(UnsafeCell<Option<Ui>>, AtomicBool);
+unsafe impl Sync for Cell {}
+static UI: Cell = Cell(UnsafeCell::new(None), AtomicBool::new(false));
+
+/// GUI 스레드에서만, 다시 들어오지 않을 때만 Ui를 빌린다
+pub fn with<T>(f: impl FnOnce(&mut Ui) -> T) -> Option<T> {
+    if unsafe { GetCurrentThreadId() } != GUI_THREAD.load(Ordering::SeqCst) {
+        return None;
+    }
+    if UI.1.swap(true, Ordering::SeqCst) {
+        return None;
+    }
+    // 패닉으로 풀려도 빌림 표시를 되돌린다
+    struct Release;
+    impl Drop for Release {
+        fn drop(&mut self) {
+            UI.1.store(false, Ordering::SeqCst);
+        }
+    }
+    let _release = Release;
+    unsafe { (*UI.0.get()).as_mut().map(f) }
+}
+
+fn sc(dpi: u32) -> f32 {
+    dpi.max(96) as f32 / 96.0
+}
+fn px(v: f32, s: f32) -> i32 {
+    (v * s).round() as i32
+}
+fn prect(r: &R, s: f32) -> RECT {
+    RECT {
+        left: px(r.x, s),
+        top: px(r.y, s),
+        right: px(r.x + r.w, s),
+        bottom: px(r.y + r.h, s),
+    }
+}
+
+fn lo(v: usize) -> u16 {
+    (v & 0xFFFF) as u16
+}
+fn hi(v: usize) -> u16 {
+    ((v >> 16) & 0xFFFF) as u16
+}
+
+/// 시험 때만: CUI_LOG 환경 변수가 있으면 한 줄 남긴다
+pub fn dbg(msg: &str) {
+    if let Ok(path) = std::env::var("CUI_LOG") {
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+        {
+            let _ = writeln!(f, "{msg}");
+        }
+    }
+}
+
+// ---------------------------------------------------------------- 만들기
+
+/// 주 창에 면 창을 붙이고 창 틀을 정한다
+pub fn init(main: HWND, kind: Kind, strings: HashMap<String, String>) -> Result<(), String> {
+    dbg(&format!("init {kind:?} strings={}", strings.len()));
+    unsafe {
+        GUI_THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
+        // 시험 때만: CUI_LOG 환경 변수가 있으면 패닉을 그 파일에 남긴다(릴리스 동작에는 영향 없음)
+        if let Ok(path) = std::env::var("CUI_LOG") {
+            std::panic::set_hook(Box::new(move |info| {
+                use std::io::Write;
+                if let Ok(mut f) = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&path)
+                {
+                    let _ = writeln!(f, "{info}");
+                }
+            }));
+        }
+        CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32);
+        gfx::startup();
+        let icc = INITCOMMONCONTROLSEX {
+            dwSize: core::mem::size_of::<INITCOMMONCONTROLSEX>() as u32,
+            dwICC: ICC_PROGRESS_CLASS | ICC_STANDARD_CLASSES,
+        };
+        InitCommonControlsEx(&icc);
+        let hinst = module();
+        let cls = wide("CuiSurface");
+        let wc = WNDCLASSEXW {
+            cbSize: core::mem::size_of::<WNDCLASSEXW>() as u32,
+            style: 0,
+            lpfnWndProc: Some(surface_proc),
+            cbClsExtra: 0,
+            cbWndExtra: 0,
+            hInstance: hinst,
+            hIcon: null_mut(),
+            hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+            hbrBackground: null_mut(),
+            lpszMenuName: null(),
+            lpszClassName: cls.as_ptr(),
+            hIconSm: null_mut(),
+        };
+        RegisterClassExW(&wc);
+        let surface = CreateWindowExW(
+            WS_EX_CONTROLPARENT | WS_EX_NOPARENTNOTIFY,
+            cls.as_ptr(),
+            null(),
+            WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN,
+            0,
+            0,
+            10,
+            10,
+            main,
+            null_mut(),
+            hinst,
+            null(),
+        );
+        if surface.is_null() {
+            return Err(format!("surface {}", GetLastError()));
+        }
+        SURFACE.store(surface as isize, Ordering::SeqCst);
+        MAIN.store(main as isize, Ordering::SeqCst);
+        let win11 = theme::build() >= 22000;
+        let face_text = if gfx::has_face("Segoe UI Variable Text") {
+            "Segoe UI Variable Text"
+        } else {
+            "Segoe UI"
+        };
+        let _ = face_text;
+        let mut ui = Ui {
+            kind,
+            main,
+            surface,
+            s: strings,
+            v: HashMap::new(),
+            pal: theme::current(),
+            dpi: GetDpiForWindow(main).max(96),
+            anim: theme::animations_on(),
+            win11,
+            fonts: Fonts {
+                name: null_mut(),
+                q15: null_mut(),
+                body: null_mut(),
+                bold: null_mut(),
+                small: null_mut(),
+            },
+            screen: Screen::None,
+            els: Vec::new(),
+            ctls: Vec::new(),
+            ids: HashMap::new(),
+            next_id: ID_BASE,
+            instdir: String::new(),
+            free: None,
+            writable: true,
+            app: AppState::None,
+            shortcut: true,
+            launch: true,
+            data: false,
+            details: false,
+            copied: false,
+            action: String::new(),
+            prog: Prog::default(),
+            fade_t0: None,
+            revealed: kind == Kind::Passive,
+            icons: HashMap::new(),
+            focus_key: None,
+            shown_notice: None,
+            notice_t0: None,
+            notice_from: 0.0,
+            notice_to: 0.0,
+            taskbar: null_mut(),
+            acc: null_mut(),
+            placed: false,
+        };
+        ui.make_fonts();
+        // 창 틀
+        let mut style = GetWindowLongW(main, GWL_STYLE) as u32;
+        style &= !(WS_MAXIMIZEBOX | WS_MINIMIZEBOX | WS_THICKFRAME);
+        let mut ex = GetWindowLongW(main, GWL_EXSTYLE) as u32;
+        if kind == Kind::Passive {
+            style &= !WS_SYSMENU;
+            ex |= WS_EX_NOACTIVATE | WS_EX_APPWINDOW;
+        } else {
+            ex |= WS_EX_LAYERED;
+        }
+        SetWindowLongW(main, GWL_STYLE, style as i32);
+        SetWindowLongW(main, GWL_EXSTYLE, ex as i32);
+        if kind != Kind::Passive {
+            SetLayeredWindowAttributes(main, 0, 0, LWA_ALPHA);
+        }
+        // 대화상자 자동 배율과 겹치지 않게(Windows 10 1803+)
+        set_dialog_dpi_behavior(main);
+        SetWindowSubclass(main, Some(main_proc), 1, 0);
+        let hook = SetWindowsHookExW(
+            WH_GETMESSAGE,
+            Some(msg_hook),
+            null_mut(),
+            GetCurrentThreadId(),
+        );
+        HOOK.store(hook as isize, Ordering::SeqCst);
+        ui.apply_dwm();
+        ui.taskbar = make_taskbar();
+        ui.acc = make_acc();
+        *UI.0.get() = Some(ui);
+        with(|ui| ui.fit_window(true));
+    }
+    Ok(())
+}
+
+fn module() -> HINSTANCE {
+    unsafe {
+        let mut h: HMODULE = null_mut();
+        windows_sys::Win32::System::LibraryLoader::GetModuleHandleExW(
+            windows_sys::Win32::System::LibraryLoader::GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
+                | windows_sys::Win32::System::LibraryLoader::GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            module as *const u16,
+            &mut h,
+        );
+        if h.is_null() {
+            GetModuleHandleW(null())
+        } else {
+            h
+        }
+    }
+}
+
+pub fn this_module() -> HMODULE {
+    module()
+}
+
+fn set_dialog_dpi_behavior(h: HWND) {
+    unsafe {
+        let u = wide("user32.dll");
+        let m = GetModuleHandleW(u.as_ptr());
+        if m.is_null() {
+            return;
+        }
+        let f = windows_sys::Win32::System::LibraryLoader::GetProcAddress(
+            m,
+            c"SetDialogDpiChangeBehavior".as_ptr() as *const u8,
+        );
+        if let Some(f) = f {
+            let f: unsafe extern "system" fn(HWND, u32, u32) -> i32 = core::mem::transmute(f);
+            f(h, 1, 1);
+        }
+    }
+}
+
+// 공개 Windows 인터페이스 ID(SDK 헤더 값). windows-sys는 인터페이스 IID를 싣지 않는다
+const IID_ITASKBARLIST3: GUID = GUID::from_u128(0xea1afb91_9e28_4b86_90e9_9e9f8a5eefaf);
+const IID_IACCPROPSERVICES: GUID = GUID::from_u128(0x6e26e776_04f0_495d_80e4_3330352e3169);
+
+unsafe fn vfn<F: Copy>(obj: *mut c_void, idx: usize) -> F {
+    unsafe {
+        let vt = *(obj as *const *const *const c_void);
+        let f = *vt.add(idx);
+        core::mem::transmute_copy::<*const c_void, F>(&f)
+    }
+}
+
+fn make_taskbar() -> *mut c_void {
+    unsafe {
+        let mut p: *mut c_void = null_mut();
+        let clsid = windows_sys::Win32::UI::Shell::TaskbarList;
+        if CoCreateInstance(
+            &clsid,
+            null_mut(),
+            CLSCTX_INPROC_SERVER,
+            &IID_ITASKBARLIST3,
+            &mut p,
+        ) != 0
+            || p.is_null()
+        {
+            return null_mut();
+        }
+        let init: unsafe extern "system" fn(*mut c_void) -> i32 = vfn(p, 3);
+        if init(p) != 0 {
+            return null_mut();
+        }
+        p
+    }
+}
+
+fn make_acc() -> *mut c_void {
+    unsafe {
+        let mut p: *mut c_void = null_mut();
+        if CoCreateInstance(
+            &CLSID_AccPropServices,
+            null_mut(),
+            CLSCTX_INPROC_SERVER,
+            &IID_IACCPROPSERVICES,
+            &mut p,
+        ) != 0
+        {
+            return null_mut();
+        }
+        p
+    }
+}
+
+impl Ui {
+    fn str(&self, k: &str) -> String {
+        self.s.get(k).cloned().unwrap_or_else(|| k.to_string())
+    }
+    fn val(&self, k: &str) -> String {
+        self.v.get(k).cloned().unwrap_or_default()
+    }
+    fn s_(&self) -> f32 {
+        sc(self.dpi)
+    }
+    fn hc(&self) -> bool {
+        self.pal.mode == Mode::Contrast
+    }
+
+    fn make_fonts(&mut self) {
+        self.fonts.free();
+        let s = self.s_();
+        let t = theme::text_scale() as f32 / 100.0;
+        let (text, small) = if gfx::has_face("Segoe UI Variable Text") {
+            ("Segoe UI Variable Text", "Segoe UI Variable Small")
+        } else {
+            ("Segoe UI", "Segoe UI")
+        };
+        // 텍스트 크기(접근성)는 글자에만 곱한다. 배치 높이는 고정 칸이라 225%에서 잘릴 수 있다(impl-notes)
+        let t = t.min(1.0);
+        let f =
+            |face: &str, size: f32, w: i32| gfx::make_font(face, (size * s * t).round() as i32, w);
+        self.fonts = Fonts {
+            name: f(text, 17.0, 600),
+            q15: f(text, 15.0, 600),
+            body: f(text, 13.0, 400),
+            bold: f(text, 13.0, 600),
+            small: f(small, 12.0, 400),
+        };
+    }
+
+    fn apply_dwm(&self) {
+        unsafe {
+            let build = theme::build();
+            let hc = self.hc();
+            if !hc && build >= 19041 {
+                let dark: i32 = (self.pal.mode == Mode::Dark) as i32;
+                DwmSetWindowAttribute(self.main, 20, &dark as *const _ as *const c_void, 4);
+            }
+            if !hc && build >= 22000 {
+                let cap = theme::to_colorref(self.pal.bg);
+                let txt = theme::to_colorref(self.pal.fg);
+                DwmSetWindowAttribute(self.main, 35, &cap as *const _ as *const c_void, 4);
+                DwmSetWindowAttribute(self.main, 36, &txt as *const _ as *const c_void, 4);
+            } else if build >= 22000 {
+                // 고대비: 기본 캡션으로 되돌린다(DWMWA_COLOR_DEFAULT)
+                let def: u32 = 0xFFFFFFFF;
+                DwmSetWindowAttribute(self.main, 35, &def as *const _ as *const c_void, 4);
+                DwmSetWindowAttribute(self.main, 36, &def as *const _ as *const c_void, 4);
+                let dark: i32 = 0;
+                DwmSetWindowAttribute(self.main, 20, &dark as *const _ as *const c_void, 4);
+            }
+        }
+    }
+
+    fn client(&self) -> (f32, f32) {
+        if self.kind == Kind::Passive && self.screen != Screen::Failed {
+            (PW, PH)
+        } else {
+            (W, H)
+        }
+    }
+
+    /// 창 크기(클라이언트 DIP → 바깥 px), 처음이면 커서 모니터 작업 영역 가운데
+    fn fit_window(&mut self, center: bool) {
+        unsafe {
+            let s = self.s_();
+            let (cw, ch) = self.client();
+            let mut rc = RECT {
+                left: 0,
+                top: 0,
+                right: px(cw, s),
+                bottom: px(ch, s),
+            };
+            let style = GetWindowLongW(self.main, GWL_STYLE) as u32;
+            let ex = GetWindowLongW(self.main, GWL_EXSTYLE) as u32;
+            AdjustWindowRectExForDpi(&mut rc, style, 0, ex, self.dpi);
+            let (ow, oh) = (rc.right - rc.left, rc.bottom - rc.top);
+            if center || !self.placed {
+                let mut pt = POINT { x: 0, y: 0 };
+                GetCursorPos(&mut pt);
+                let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+                let mut mi: MONITORINFO = core::mem::zeroed();
+                mi.cbSize = core::mem::size_of::<MONITORINFO>() as u32;
+                GetMonitorInfoW(mon, &mut mi);
+                let wa = mi.rcWork;
+                let x = wa.left + ((wa.right - wa.left) - ow) / 2;
+                let y = (wa.top + ((wa.bottom - wa.top) - oh) / 2).max(wa.top);
+                SetWindowPos(
+                    self.main,
+                    null_mut(),
+                    x,
+                    y,
+                    ow,
+                    oh,
+                    SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                );
+                self.placed = true;
+            } else {
+                SetWindowPos(
+                    self.main,
+                    null_mut(),
+                    0,
+                    0,
+                    ow,
+                    oh,
+                    SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE | SWP_FRAMECHANGED,
+                );
+            }
+            let mut cr = gfx::null_rect();
+            GetClientRect(self.main, &mut cr);
+            SetWindowPos(
+                self.surface,
+                HWND_TOP,
+                0,
+                0,
+                cr.right,
+                cr.bottom,
+                SWP_NOACTIVATE,
+            );
+        }
+    }
+
+    /// NSIS 컨트롤(머리·표준 단추·안쪽 대화상자)을 숨긴다. 면 창만 보인다
+    fn hide_nsis(&self) {
+        unsafe {
+            let mut c = GetWindow(self.main, GW_CHILD);
+            while !c.is_null() {
+                if c != self.surface {
+                    ShowWindow(c, SW_HIDE);
+                }
+                c = GetWindow(c, GW_HWNDNEXT);
+            }
+            SetWindowPos(
+                self.surface,
+                HWND_TOP,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
+        }
+    }
+
+    // ------------------------------------------------------------ 화면 조립
+
+    fn measure(&self, font: Font, s: &str) -> f32 {
+        unsafe {
+            let dc = GetDC(self.surface);
+            let w = gfx::text_width(dc, self.fonts.get(font), s);
+            ReleaseDC(self.surface, dc);
+            w as f32 / self.s_()
+        }
+    }
+
+    fn btn_w(&self, label: &str) -> f32 {
+        (self.measure(Font::Body, label).ceil() + 24.0).max(64.0)
+    }
+
+    fn text(&self, key: &str, rr: R, text: &str, font: Font, color: Tc) -> El {
+        let lh = rr.h;
+        El {
+            key: key.into(),
+            kind: K::Text {
+                font,
+                color,
+                right: false,
+                path: false,
+                wrap: false,
+                lh,
+                bold_first: false,
+            },
+            r: rr,
+            text: text.into(),
+            name: None,
+            desc: None,
+            live: 0,
+            tab: false,
+        }
+    }
+
+    fn header(&self, out: &mut Vec<El>) {
+        let name = self.val("product");
+        if self.kind == Kind::Passive && self.screen == Screen::Progress {
+            out.push(El {
+                key: "p.icon".into(),
+                kind: K::Icon(Ic::App),
+                r: r(20.0, 20.0, 32.0, 32.0),
+                text: String::new(),
+                name: None,
+                desc: None,
+                live: 0,
+                tab: false,
+            });
+            return;
+        }
+        out.push(El {
+            key: "hdr.icon".into(),
+            kind: K::Icon(Ic::App),
+            r: r(20.0, 20.0, 48.0, 48.0),
+            text: String::new(),
+            name: None,
+            desc: None,
+            live: 0,
+            tab: false,
+        });
+        out.push(self.text(
+            "hdr.name",
+            r(84.0, 24.0, 416.0, 22.0),
+            &name,
+            Font::Name,
+            Tc::Fg,
+        ));
+        let ver = fmt::fill(
+            &self.str("cuiVersion"),
+            &[("version", &self.val("version"))],
+        );
+        out.push(self.text(
+            "hdr.ver",
+            r(84.0, 48.0, 416.0, 16.0),
+            &ver,
+            Font::Small,
+            Tc::Muted,
+        ));
+    }
+
+    /// 알림 한 장. lines[0]이 제목이면 bold. 돌려주는 값은 높이
+    // 그리기 원시 연산은 GDI+ 인자(위치·크기·반경·색 등)를 그대로 받는다
+    #[allow(clippy::too_many_arguments)]
+    fn notice(
+        &self,
+        out: &mut Vec<El>,
+        key: &str,
+        kind: NKind,
+        lines: &[String],
+        titled: bool,
+        y: f32,
+        live: u8,
+    ) -> f32 {
+        let s = self.s_();
+        let width_px = (428.0 * s) as i32;
+        let mut all: Vec<String> = Vec::new();
+        let mut first_bold = false;
+        for (i, l) in lines.iter().enumerate() {
+            let font = if titled && i == 0 {
+                Font::Bold
+            } else {
+                Font::Body
+            };
+            let fh = self.fonts.get(font);
+            let dc = unsafe { GetDC(self.surface) };
+            let mut m = |t: &str| gfx::text_width(dc, fh, t);
+            let wrapped = fmt::wrap_keep_all(l, width_px, &mut m);
+            unsafe { ReleaseDC(self.surface, dc) };
+            if titled && i == 0 {
+                first_bold = true;
+            }
+            all.extend(wrapped);
+        }
+        let h = 16.0 + 20.0 * all.len() as f32;
+        out.push(El {
+            key: format!("{key}.face"),
+            kind: K::Face(FaceKind::Notice(kind)),
+            r: r(20.0, y, 480.0, h),
+            text: String::new(),
+            name: None,
+            desc: None,
+            live: 0,
+            tab: false,
+        });
+        out.push(El {
+            key: format!("{key}.icon"),
+            kind: K::Icon(Ic::Notice(kind)),
+            r: r(32.0, y + 8.0, 20.0, 20.0),
+            text: String::new(),
+            name: None,
+            desc: None,
+            live: 0,
+            tab: false,
+        });
+        out.push(El {
+            key: format!("{key}.text"),
+            kind: K::Text {
+                font: Font::Body,
+                color: Tc::Fg,
+                right: false,
+                path: false,
+                wrap: false,
+                lh: 20.0,
+                bold_first: first_bold,
+            },
+            r: r(60.0, y + 8.0, 428.0, 20.0 * all.len() as f32),
+            text: all.join("\n"),
+            name: None,
+            desc: None,
+            live,
+            tab: false,
+        });
+        h
+    }
+
+    // 그리기 원시 연산은 GDI+ 인자(위치·크기·반경·색 등)를 그대로 받는다
+    #[allow(clippy::too_many_arguments)]
+    fn button(
+        &self,
+        key: &str,
+        label: &str,
+        style: Style,
+        blocked: bool,
+        x: f32,
+        y: f32,
+        w: f32,
+    ) -> El {
+        El {
+            key: key.into(),
+            kind: K::Button { style, blocked },
+            r: r(x, y, w, 28.0),
+            text: label.into(),
+            name: None,
+            desc: None,
+            live: 0,
+            tab: true,
+        }
+    }
+
+    /// 단추 줄: 왼쪽 무리(x 20부터), 오른쪽 무리(오른쪽 끝 500에서 왼쪽으로), 상태 글
+    fn footer(
+        &self,
+        out: &mut Vec<El>,
+        left: &[(&str, String, Style, bool)],
+        right: &[(&str, String, Style, bool)],
+        status: Option<String>,
+    ) {
+        let mut x = 20.0;
+        for (k, l, st, b) in left {
+            let w = if *k == "ftr.copy" {
+                self.btn_w(&self.str("action.copyReport"))
+                    .max(self.btn_w(&self.str("action.copied")))
+            } else {
+                self.btn_w(l)
+            };
+            out.push(self.button(k, l, *st, *b, x, FY, w));
+            x += w + 8.0;
+        }
+        let ws: Vec<f32> = right.iter().map(|(_, l, _, _)| self.btn_w(l)).collect();
+        let total: f32 = ws.iter().sum::<f32>() + 8.0 * (ws.len().saturating_sub(1)) as f32;
+        let mut rx = 500.0 - total;
+        let first_x = rx;
+        let mut btns = Vec::new();
+        for (i, (k, l, st, b)) in right.iter().enumerate() {
+            btns.push(self.button(k, l, *st, *b, rx, FY, ws[i]));
+            rx += ws[i] + 8.0;
+        }
+        if let Some(st) = status {
+            let w = first_x - 12.0 - 20.0;
+            out.push(self.text(
+                "ftr.status",
+                r(20.0, FY + 6.0, w, 16.0),
+                &st,
+                Font::Body,
+                Tc::Muted,
+            ));
+        }
+        out.extend(btns);
+    }
+
+    fn need(&self) -> u64 {
+        self.val("need").parse().unwrap_or(0)
+    }
+
+    fn fixed(&self) -> bool {
+        self.val("mode") != "first"
+    }
+
+    fn exes(&self) -> Vec<String> {
+        self.val("exes")
+            .split('|')
+            .filter(|e| !e.is_empty())
+            .map(|e| format!("{}\\{}", self.instdir.trim_end_matches('\\'), e))
+            .collect()
+    }
+
+    pub fn recheck(&mut self) -> bool {
+        let free = sys::free_space(&self.instdir);
+        let free = match self.v.get("sim.free") {
+            Some(f) if !f.is_empty() => f.parse().ok(),
+            _ => free,
+        };
+        let writable = if self.v.get("sim.nowrite").is_some_and(|v| v == "1") {
+            false
+        } else {
+            sys::can_write(&self.instdir)
+        };
+        let app = sys::app_state(&self.exes());
+        let changed = free.map(|f| f >= self.need()) != self.free.map(|f| f >= self.need())
+            || free.map(|f| fmt::file_size(f, 1024)) != self.free.map(|f| fmt::file_size(f, 1024))
+            || writable != self.writable
+            || (app != AppState::None) != (self.app != AppState::None);
+        self.free = free;
+        self.writable = writable;
+        self.app = app;
+        changed
+    }
+
+    fn no_space(&self) -> bool {
+        self.free.is_some_and(|f| f < self.need())
+    }
+
+    /// 첫 화면(01~10)
+    fn build_first(&self, out: &mut Vec<El>) {
+        let mode = self.val("mode");
+        let running = self.app != AppState::None;
+        let msi = self.val("msi") == "1";
+        let fixed = self.fixed();
+        let (notice, nkind, nlines): (&str, NKind, Vec<String>) = if self.no_space() {
+            (
+                "nospace",
+                NKind::Danger,
+                vec![self.str(if fixed {
+                    "cuiNoticeNoSpaceFixed"
+                } else {
+                    "cuiNoticeNoSpace"
+                })],
+            )
+        } else if !self.writable {
+            ("nowrite", NKind::Danger, vec![self.str("cuiNoticeNoWrite")])
+        } else if mode == "downgrade" && running {
+            (
+                "downrun",
+                NKind::Warning,
+                vec![
+                    self.str("cuiNoticeDowngrade"),
+                    self.str("cuiNoticePauseLine"),
+                ],
+            )
+        } else if mode == "downgrade" {
+            ("down", NKind::Warning, vec![self.str("cuiNoticeDowngrade")])
+        } else if running {
+            (
+                "running",
+                NKind::Warning,
+                vec![self.str("cuiNoticeRunning")],
+            )
+        } else if msi {
+            ("msi", NKind::Info, vec![self.str("cuiNoticeMsi")])
+        } else {
+            ("", NKind::Info, vec![])
+        };
+        let mut y = CT;
+        if !notice.is_empty() {
+            let live = if nkind == NKind::Danger { 2 } else { 1 };
+            let h = self.notice(out, "notice", nkind, &nlines, false, y, live);
+            y += h + 8.0;
+        }
+        let blocked = self.no_space() || !self.writable;
+        // 설정 상자
+        let bx = 20.0;
+        out.push(El {
+            key: "box".into(),
+            kind: K::Face(FaceKind::Box),
+            r: r(bx, y, 480.0, 146.0),
+            text: String::new(),
+            name: None,
+            desc: None,
+            live: 0,
+            tab: false,
+        });
+        let inner_y = y + 1.0;
+        let inner_x = bx + 1.0;
+        let is_default = self.instdir.eq_ignore_ascii_case(&self.val("defdir"));
+        let path_w = if fixed || is_default { 360.0 } else { 270.0 };
+        out.push(self.text(
+            "box.folder.label",
+            r(inner_x + 16.0, inner_y + 9.0, 300.0, 16.0),
+            &self.str("cuiFolderLabel"),
+            Font::Body,
+            Tc::Fg,
+        ));
+        let mut path = self.text(
+            "box.folder.path",
+            r(inner_x + 16.0, inner_y + 29.0, path_w, 16.0),
+            &self.instdir,
+            Font::Small,
+            Tc::Muted,
+        );
+        if let K::Text { path: p, .. } = &mut path.kind {
+            *p = true;
+        }
+        out.push(path);
+        let need = fmt::file_size(self.need(), 1024);
+        let free = self
+            .free
+            .map(|f| fmt::file_size(f, 1024))
+            .unwrap_or_else(|| "-".into());
+        let space = fmt::fill(
+            &self.str("cuiSpaceLine"),
+            &[("need", &need), ("free", &free)],
+        );
+        out.push(self.text(
+            "box.folder.space",
+            r(inner_x + 16.0, inner_y + 47.0, path_w, 16.0),
+            &space,
+            Font::Small,
+            Tc::Muted,
+        ));
+        let right_edge = inner_x + 478.0 - 13.0;
+        let mut btns_box = Vec::new();
+        if fixed {
+            let l = self.str("cuiInstalledHere");
+            let w = self.measure(Font::Small, &l).ceil();
+            let mut t = self.text(
+                "box.folder.fixed",
+                r(right_edge - w, inner_y + 28.0, w, 16.0),
+                &l,
+                Font::Small,
+                Tc::Muted,
+            );
+            if let K::Text { right, .. } = &mut t.kind {
+                *right = true;
+            }
+            out.push(t);
+        } else {
+            let cl = self.str("folder.change");
+            let cw = self.btn_w(&cl);
+            let cx = right_edge - cw;
+            if !is_default {
+                let dl = self.str("cuiDefaultFolder");
+                let dw = self.btn_w(&dl);
+                btns_box.push(self.button(
+                    "box.folder.default",
+                    &dl,
+                    Style::Outline,
+                    false,
+                    cx - 8.0 - dw,
+                    inner_y + 22.0,
+                    dw,
+                ));
+            }
+            let mut b = self.button(
+                "box.folder.change",
+                &cl,
+                Style::Outline,
+                false,
+                cx,
+                inner_y + 22.0,
+                cw,
+            );
+            b.name = Some(self.str("cuiChangeName"));
+            b.desc = Some(format!("{} {}", self.instdir, space));
+            btns_box.push(b);
+        }
+        out.extend(btns_box);
+        out.push(El {
+            key: "box.sep1".into(),
+            kind: K::Sep,
+            r: r(inner_x, inner_y + 71.0, 478.0, 1.0),
+            text: String::new(),
+            name: None,
+            desc: None,
+            live: 0,
+            tab: false,
+        });
+        let noshortcut = self.val("noshortcut") == "1";
+        out.push(El {
+            key: "box.shortcut".into(),
+            kind: K::Switch {
+                on: self.shortcut && !noshortcut,
+                blocked: noshortcut,
+                sw: r(inner_x + 413.0, inner_y + 78.0, 54.0, 24.0),
+                help: None,
+            },
+            r: r(inner_x, inner_y + 72.0, 478.0, 36.0),
+            text: self.str("cuiShortcutSwitch"),
+            name: None,
+            desc: None,
+            live: 0,
+            tab: true,
+        });
+        out.push(El {
+            key: "box.sep2".into(),
+            kind: K::Sep,
+            r: r(inner_x, inner_y + 108.0, 478.0, 1.0),
+            text: String::new(),
+            name: None,
+            desc: None,
+            live: 0,
+            tab: false,
+        });
+        out.push(El {
+            key: "box.launch".into(),
+            kind: K::Switch {
+                on: self.launch,
+                blocked: false,
+                sw: r(inner_x + 413.0, inner_y + 115.0, 54.0, 24.0),
+                help: None,
+            },
+            r: r(inner_x, inner_y + 109.0, 478.0, 36.0),
+            text: self.str("cuiLaunchSwitch"),
+            name: None,
+            desc: None,
+            live: 0,
+            tab: true,
+        });
+        // 단추 줄
+        let old = self.val("old");
+        let ver = self.val("version");
+        let status = match mode.as_str() {
+            "reinstall" | "downgrade" => Some(fmt::fill(
+                &self.str("cuiInstalledVersion"),
+                &[("old", &old)],
+            )),
+            "update" => Some(fmt::fill(
+                &self.str("cuiUpdateVersions"),
+                &[("old", &old), ("version", &ver)],
+            )),
+            _ => None,
+        };
+        let block_reason = if blocked {
+            nlines.first().cloned()
+        } else {
+            None
+        };
+        let mut right: Vec<(&str, String, Style, bool)> = Vec::new();
+        if mode == "downgrade" {
+            let l = self.str(if running {
+                "cuiCloseDowngrade"
+            } else {
+                "cuiDowngrade"
+            });
+            right.push(("ftr.secondary", l, Style::Outline, blocked));
+            right.push(("ftr.primary", self.str("cuiKeep"), Style::Primary, false));
+        } else {
+            let key = match (mode.as_str(), running) {
+                ("reinstall", false) => "cuiReinstall",
+                ("reinstall", true) => "cuiCloseReinstall",
+                ("update", false) => "cuiUpdate",
+                ("update", true) => "cuiCloseUpdate",
+                (_, true) => "cuiCloseInstall",
+                _ => "cuiInstall",
+            };
+            right.push(("ftr.primary", self.str(key), Style::Primary, blocked));
+        }
+        let start = out.len();
+        self.footer(out, &[], &right, status);
+        if let Some(reason) = block_reason {
+            for e in out[start..].iter_mut() {
+                if matches!(e.kind, K::Button { blocked: true, .. }) {
+                    e.desc = Some(reason.clone());
+                }
+            }
+        }
+    }
+
+    fn build_progress(&self, out: &mut Vec<El>) {
+        if self.kind == Kind::Passive {
+            out.push(self.text(
+                "p.status",
+                r(64.0, 21.0, 316.0, 16.0),
+                &self.str("update.installing"),
+                Font::Body,
+                Tc::Fg,
+            ));
+            let mut bar = El {
+                key: "p.bar".into(),
+                kind: K::Progress,
+                r: r(64.0, 45.0, 316.0, 6.0),
+                text: String::new(),
+                name: Some(self.str("cuiProgressNameInstall")),
+                desc: None,
+                live: 0,
+                tab: false,
+            };
+            if self.hc() {
+                bar.r = r(64.0, 44.0, 316.0, 8.0);
+            }
+            out.push(bar);
+            return;
+        }
+        out.push(El {
+            key: "prog".into(),
+            kind: K::Face(FaceKind::Box),
+            r: r(20.0, CT, 480.0, 94.0),
+            text: String::new(),
+            name: None,
+            desc: None,
+            live: 0,
+            tab: false,
+        });
+        let name = if self.kind == Kind::Uninstall {
+            "cuiProgressNameUninstall"
+        } else {
+            "cuiProgressNameInstall"
+        };
+        let mut bar = El {
+            key: "prog.bar".into(),
+            kind: K::Progress,
+            r: r(38.0, 103.0, 398.0, 6.0),
+            text: String::new(),
+            name: Some(self.str(name)),
+            desc: None,
+            live: 0,
+            tab: false,
+        };
+        if self.hc() {
+            bar.r = r(38.0, 102.0, 398.0, 8.0);
+        }
+        out.push(bar);
+        let pct = format!(
+            "{}%",
+            fmt::shown_percent(self.prog.shown, self.prog.complete)
+        );
+        let mut p = self.text(
+            "prog.pct",
+            r(444.0, 98.0, 40.0, 16.0),
+            &pct,
+            Font::Body,
+            Tc::Fg,
+        );
+        if let K::Text { right, .. } = &mut p.kind {
+            *right = true;
+        }
+        out.push(p);
+        let mut st = self.text(
+            "prog.status",
+            r(38.0, 122.0, 446.0, 16.0),
+            &self.prog.status,
+            Font::Body,
+            Tc::Fg,
+        );
+        st.live = 1;
+        out.push(st);
+        let detail = fmt::fill(&self.str("cuiProgressFolder"), &[("path", &self.instdir)]);
+        let mut d = self.text(
+            "prog.detail",
+            r(38.0, 142.0, 446.0, 16.0),
+            &detail,
+            Font::Small,
+            Tc::Muted,
+        );
+        if let K::Text { path, .. } = &mut d.kind {
+            *path = true;
+        }
+        out.push(d);
+        if self.prog.cancel {
+            self.footer(
+                out,
+                &[],
+                &[("ftr.cancel", self.str("cuiCancel"), Style::Outline, false)],
+                None,
+            );
+        }
+    }
+
+    fn build_done(&self, out: &mut Vec<El>) {
+        let un = self.kind == Kind::Uninstall;
+        let title = if un {
+            self.str("cuiUnDone")
+        } else if self.val("mode") == "update" {
+            self.str("cuiDoneUpdate")
+        } else {
+            self.str("cuiDoneInstall")
+        };
+        let body = match self.screen {
+            Screen::LaunchFailed => self.str("cuiLaunchFailed"),
+            Screen::UnDone => self.str(if self.data {
+                "cuiUnDoneData"
+            } else {
+                "cuiUnDoneKept"
+            }),
+            _ => self.str(if self.val("desktop") == "1" {
+                "cuiDoneWhereBoth"
+            } else {
+                "cuiDoneWhereStart"
+            }),
+        };
+        self.notice(out, "notice", NKind::Done, &[title, body], true, CT, 1);
+        match self.screen {
+            Screen::Done => self.footer(
+                out,
+                &[],
+                &[
+                    (
+                        "ftr.secondary",
+                        self.str("common.close"),
+                        Style::Outline,
+                        false,
+                    ),
+                    ("ftr.primary", self.str("cuiOpenApp"), Style::Primary, false),
+                ],
+                None,
+            ),
+            _ => self.footer(
+                out,
+                &[],
+                &[(
+                    "ftr.primary",
+                    self.str("common.close"),
+                    Style::Primary,
+                    false,
+                )],
+                None,
+            ),
+        }
+    }
+
+    fn build_declined(&self, out: &mut Vec<El>) {
+        self.notice(
+            out,
+            "notice",
+            NKind::Info,
+            &[self.str("cuiNotInstalled"), self.str("cuiMsiDeclinedBody")],
+            true,
+            CT,
+            1,
+        );
+        self.footer(
+            out,
+            &[],
+            &[
+                (
+                    "ftr.secondary",
+                    self.str("action.retry"),
+                    Style::Outline,
+                    false,
+                ),
+                (
+                    "ftr.primary",
+                    self.str("common.close"),
+                    Style::Primary,
+                    false,
+                ),
+            ],
+            None,
+        );
+    }
+
+    pub fn failure(&self) -> Failure {
+        failure_for(&FailInput {
+            code: self.val("err"),
+            kind: self.kind,
+            fixed: self.fixed(),
+            update: self.val("mode") == "update" || self.kind == Kind::Passive,
+            rollback: self.val("rb"),
+            win11: self.win11,
+        })
+    }
+
+    fn build_failed(&self, out: &mut Vec<El>) {
+        let f = self.failure();
+        let mut lines = vec![self.str(f.title), self.str(f.cause), self.str(f.todo)];
+        if let Some(st) = f.state {
+            lines.push(self.str(st));
+        }
+        let h = self.notice(out, "fail", NKind::Danger, &lines, true, CT, 2);
+        let y = CT + h + 8.0;
+        let dl = self.str("common.details");
+        let dw = (6.0 + 16.0 + 4.0 + self.measure(Font::Body, &dl).ceil() + 6.0).max(24.0);
+        out.push(El {
+            key: "fail.details".into(),
+            kind: K::Expander { open: self.details },
+            r: r(20.0, y, dw, 24.0),
+            text: dl,
+            name: None,
+            desc: None,
+            live: 0,
+            tab: true,
+        });
+        if self.details {
+            out.push(El {
+                key: "fail.panel".into(),
+                kind: K::Face(FaceKind::Panel),
+                r: r(20.0, y + 28.0, 480.0, 48.0),
+                text: String::new(),
+                name: None,
+                desc: None,
+                live: 0,
+                tab: false,
+            });
+            let stage = self.stage_name();
+            let l1 = fmt::fill(
+                &self.str("cuiDetailCode"),
+                &[("code", &f.code), ("stage", &stage)],
+            );
+            let l2 = fmt::fill(
+                &self.str("cuiDetailBuild"),
+                &[
+                    ("version", &self.val("version")),
+                    ("build", &theme::build().to_string()),
+                ],
+            );
+            let mut t = self.text(
+                "fail.panel.text",
+                r(32.0, y + 36.0, 456.0, 32.0),
+                &format!("{l1}\n{l2}"),
+                Font::Small,
+                Tc::Fg,
+            );
+            if let K::Text { lh, .. } = &mut t.kind {
+                *lh = 16.0;
+            }
+            t.live = 1;
+            out.push(t);
+        }
+        let copy_label = if self.copied {
+            self.str("action.copied")
+        } else {
+            self.str("action.copyReport")
+        };
+        let mut right = Vec::new();
+        match f.buttons {
+            Buttons::Close => right.push((
+                "ftr.primary",
+                self.str("common.close"),
+                Style::Primary,
+                false,
+            )),
+            Buttons::Retry => {
+                right.push((
+                    "ftr.secondary",
+                    self.str("common.close"),
+                    Style::Outline,
+                    false,
+                ));
+                right.push((
+                    "ftr.primary",
+                    self.str("action.retry"),
+                    Style::Primary,
+                    false,
+                ));
+            }
+            Buttons::Open => {
+                right.push((
+                    "ftr.secondary",
+                    self.str("common.close"),
+                    Style::Outline,
+                    false,
+                ));
+                right.push(("ftr.primary", self.str("cuiOpenApp"), Style::Primary, false));
+            }
+        }
+        self.footer(
+            out,
+            &[("ftr.copy", copy_label, Style::Outline, false)],
+            &right,
+            None,
+        );
+    }
+
+    fn stage_name(&self) -> String {
+        let id = self.val("stage");
+        let key = match id.as_str() {
+            "close-app" => "cuiStageNameCloseApp",
+            "msi" => "cuiStageNameMsi",
+            "wv2-get" => "cuiStageNameWv2Get",
+            "wv2-install" => "cuiStageNameWv2Install",
+            "copy" => "cuiStageNameCopy",
+            "shortcut" => "cuiStageNameShortcut",
+            "un-files" | "un-shortcut" => "cuiStageNameUnFiles",
+            "un-data" => "cuiStageNameUnData",
+            _ => "cuiStageNameFinish",
+        };
+        self.str(key)
+    }
+
+    fn build_unconfirm(&self, out: &mut Vec<El>) {
+        out.push(self.text(
+            "un.q",
+            r(20.0, CT, 480.0, 20.0),
+            &self.str("cuiUnQuestion"),
+            Font::Q15,
+            Tc::Fg,
+        ));
+        let (bx, by) = (20.0, 112.0);
+        out.push(El {
+            key: "box".into(),
+            kind: K::Face(FaceKind::Box),
+            r: r(bx, by, 480.0, 144.0),
+            text: String::new(),
+            name: None,
+            desc: None,
+            live: 0,
+            tab: false,
+        });
+        let (inner_x, inner_y) = (bx + 1.0, by + 1.0);
+        let right_edge = inner_x + 478.0 - 13.0;
+        let removes = self.str(if self.data {
+            "cuiUnRemovesValueData"
+        } else {
+            "cuiUnRemovesValue"
+        });
+        let keeps = self.str(if self.data {
+            "cuiUnKeepsValueData"
+        } else {
+            "cuiUnKeepsValue"
+        });
+        out.push(self.text(
+            "box.removes.label",
+            r(inner_x + 16.0, inner_y + 11.0, 120.0, 16.0),
+            &self.str("cuiUnRemoves"),
+            Font::Body,
+            Tc::Fg,
+        ));
+        let mut v = self.text(
+            "box.removes.value",
+            r(
+                inner_x + 140.0,
+                inner_y + 11.0,
+                right_edge - inner_x - 140.0,
+                16.0,
+            ),
+            &removes,
+            Font::Body,
+            Tc::Muted,
+        );
+        if let K::Text { right, .. } = &mut v.kind {
+            *right = true;
+        }
+        out.push(v);
+        out.push(El {
+            key: "box.sep1".into(),
+            kind: K::Sep,
+            r: r(inner_x, inner_y + 37.0, 478.0, 1.0),
+            text: String::new(),
+            name: None,
+            desc: None,
+            live: 0,
+            tab: false,
+        });
+        out.push(self.text(
+            "box.keeps.label",
+            r(inner_x + 16.0, inner_y + 48.0, 120.0, 16.0),
+            &self.str("cuiUnKeeps"),
+            Font::Body,
+            Tc::Fg,
+        ));
+        let mut v = self.text(
+            "box.keeps.value",
+            r(
+                inner_x + 140.0,
+                inner_y + 48.0,
+                right_edge - inner_x - 140.0,
+                16.0,
+            ),
+            &keeps,
+            Font::Body,
+            Tc::Muted,
+        );
+        if let K::Text { right, .. } = &mut v.kind {
+            *right = true;
+        }
+        out.push(v);
+        out.push(El {
+            key: "box.sep2".into(),
+            kind: K::Sep,
+            r: r(inner_x, inner_y + 74.0, 478.0, 1.0),
+            text: String::new(),
+            name: None,
+            desc: None,
+            live: 0,
+            tab: false,
+        });
+        let mut help = self.str("cuiUnDataHelp");
+        if self.data {
+            help.push_str(&self.str("cuiUnDataHelpOn"));
+        }
+        out.push(El {
+            key: "box.data".into(),
+            kind: K::Switch {
+                on: self.data,
+                blocked: false,
+                sw: r(inner_x + 413.0, inner_y + 97.0, 54.0, 24.0),
+                help: Some(help.clone()),
+            },
+            r: r(inner_x, inner_y + 75.0, 478.0, 67.0),
+            text: self.str("cuiUnDataSwitch"),
+            name: None,
+            desc: Some(help),
+            live: 0,
+            tab: true,
+        });
+        let danger = self.str(if self.data {
+            "cuiUnRemoveData"
+        } else {
+            "cuiUnRemove"
+        });
+        self.footer(
+            out,
+            &[("ftr.danger", danger, Style::Danger, false)],
+            &[("ftr.primary", self.str("cuiKeep"), Style::Primary, false)],
+            None,
+        );
+    }
+
+    fn build(&self) -> Vec<El> {
+        let mut out = Vec::new();
+        self.header(&mut out);
+        match self.screen {
+            Screen::None => {}
+            Screen::First => self.build_first(&mut out),
+            Screen::Progress => self.build_progress(&mut out),
+            Screen::Done | Screen::LaunchFailed | Screen::UnDone => self.build_done(&mut out),
+            Screen::Failed => self.build_failed(&mut out),
+            Screen::Declined => self.build_declined(&mut out),
+            Screen::UnConfirm => self.build_unconfirm(&mut out),
+        }
+        out
+    }
+
+    // ------------------------------------------------------------ 자식 컨트롤 맞추기
+
+    fn id_for(&mut self, key: &str) -> u16 {
+        if let Some(&i) = self.ids.get(key) {
+            return i;
+        }
+        let i = self.next_id;
+        self.next_id += 1;
+        self.ids.insert(key.to_string(), i);
+        i
+    }
+
+    fn child_rect(&self, e: &El) -> RECT {
+        let s = self.s_();
+        let rr = match e.kind {
+            K::Button { .. } | K::Expander { .. } if !self.hc() => e.r.inflate(4.0),
+            _ => e.r,
+        };
+        prect(&rr, s)
+    }
+
+    /// 화면을 다시 조립하고 자식 컨트롤을 키로 맞춘다(같은 키는 HWND를 다시 쓴다: 포커스 유지)
+    pub fn rebuild(&mut self) {
+        let els = self.build();
+        unsafe {
+            SendMessageW(self.surface, WM_SETREDRAW, 0, 0);
+        }
+        // 지울 것
+        let keep: Vec<String> = els
+            .iter()
+            .filter(|e| e.is_child())
+            .map(|e| e.key.clone())
+            .collect();
+        let mut i = 0;
+        while i < self.ctls.len() {
+            let want = els.iter().find(|e| e.key == self.ctls[i].key);
+            let class_ok = want.is_some_and(|e| class_of(&e.kind) == self.ctls[i].class);
+            if !keep.contains(&self.ctls[i].key) || !class_ok {
+                let c = self.ctls.remove(i);
+                unsafe { DestroyWindow(c.hwnd) };
+            } else {
+                i += 1;
+            }
+        }
+        let mut prev: HWND = HWND_TOP;
+        let font = self.fonts.body;
+        for e in els.iter().filter(|e| e.is_child()) {
+            let rc = self.child_rect(e);
+            let id = self.id_for(&e.key);
+            let existing = self.ctls.iter().position(|c| c.key == e.key);
+            let hwnd = match existing {
+                Some(inner_x) => {
+                    let h = self.ctls[inner_x].hwnd;
+                    unsafe {
+                        let cur = get_text(h);
+                        if cur != e.text {
+                            let w = wide(&e.text);
+                            SetWindowTextW(h, w.as_ptr());
+                        }
+                        SetWindowPos(
+                            h,
+                            prev,
+                            rc.left,
+                            rc.top,
+                            rc.right - rc.left,
+                            rc.bottom - rc.top,
+                            SWP_NOACTIVATE,
+                        );
+                    }
+                    h
+                }
+                None => {
+                    let h = self.create_child(e, id, &rc);
+                    unsafe {
+                        SetWindowPos(
+                            h,
+                            prev,
+                            0,
+                            0,
+                            0,
+                            0,
+                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                        );
+                    }
+                    self.ctls.push(Ctl {
+                        key: e.key.clone(),
+                        hwnd: h,
+                        id,
+                        class: class_of(&e.kind),
+                        hot: false,
+                        face_from: 0,
+                        face_to: 0,
+                        face_t0: None,
+                        knob_from: if matches!(e.kind, K::Switch { on: true, .. }) {
+                            1.0
+                        } else {
+                            0.0
+                        },
+                        knob_to: if matches!(e.kind, K::Switch { on: true, .. }) {
+                            1.0
+                        } else {
+                            0.0
+                        },
+                        knob_t0: None,
+                        chev_from: if matches!(e.kind, K::Expander { open: true }) {
+                            1.0
+                        } else {
+                            0.0
+                        },
+                        chev_to: if matches!(e.kind, K::Expander { open: true }) {
+                            1.0
+                        } else {
+                            0.0
+                        },
+                        chev_t0: None,
+                    });
+                    h
+                }
+            };
+            unsafe {
+                SendMessageW(hwnd, WM_SETFONT, font as usize, 0);
+                // 탭 정지
+                let mut st = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+                if e.tab {
+                    st |= WS_TABSTOP
+                } else {
+                    st &= !WS_TABSTOP
+                }
+                SetWindowLongW(hwnd, GWL_STYLE, st as i32);
+                if let K::Switch { on, .. } = e.kind {
+                    SendMessageW(hwnd, BM_SETCHECK, if on { 1 } else { 0 }, 0);
+                }
+            }
+            self.annotate(hwnd, e);
+            prev = hwnd;
+        }
+        // 애니메이션 목표(스위치·꺾쇠)
+        let now = Instant::now();
+        let anim = self.anim;
+        for e in &els {
+            if let Some(c) = self.ctls.iter_mut().find(|c| c.key == e.key) {
+                match e.kind {
+                    K::Switch { on, .. } => {
+                        let to = if on { 1.0 } else { 0.0 };
+                        if (c.knob_to - to).abs() > 0.01 {
+                            c.knob_from = c.knob_to;
+                            c.knob_to = to;
+                            c.knob_t0 = if anim { Some(now) } else { None };
+                            if !anim {
+                                c.knob_from = to;
+                            }
+                        }
+                    }
+                    K::Expander { open } => {
+                        let to = if open { 1.0 } else { 0.0 };
+                        if (c.chev_to - to).abs() > 0.01 {
+                            c.chev_from = c.chev_to;
+                            c.chev_to = to;
+                            c.chev_t0 = if anim { Some(now) } else { None };
+                            if !anim {
+                                c.chev_from = to;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        self.els = els;
+        unsafe {
+            SendMessageW(self.surface, WM_SETREDRAW, 1, 0);
+            RedrawWindow(
+                self.surface,
+                null(),
+                null_mut(),
+                RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME,
+            );
+        }
+        self.kick_timer();
+    }
+
+    fn create_child(&self, e: &El, id: u16, rc: &RECT) -> HWND {
+        let (cls, style): (&str, u32) = match e.kind {
+            K::Text { .. } => ("STATIC", SS_OWNERDRAW | SS_NOPREFIX),
+            K::Button { .. } | K::Expander { .. } => ("BUTTON", BS_PUSHBUTTON as u32),
+            K::Switch { .. } => ("BUTTON", BS_CHECKBOX as u32),
+            K::Progress => ("msctls_progress32", 0x01 /* PBS_SMOOTH */),
+            _ => ("STATIC", 0),
+        };
+        let wc = wide(cls);
+        let wt = wide(&e.text);
+        let h = unsafe {
+            CreateWindowExW(
+                0,
+                wc.as_ptr(),
+                wt.as_ptr(),
+                WS_CHILD | WS_VISIBLE | style,
+                rc.left,
+                rc.top,
+                rc.right - rc.left,
+                rc.bottom - rc.top,
+                self.surface,
+                id as usize as HMENU,
+                module(),
+                null(),
+            )
+        };
+        unsafe {
+            match e.kind {
+                K::Button { .. } | K::Expander { .. } | K::Switch { .. } => {
+                    SetWindowSubclass(h, Some(button_proc), 2, 0);
+                }
+                K::Progress => {
+                    SendMessageW(h, PBM_SETRANGE32, 0, 100);
+                    SetWindowSubclass(h, Some(progress_proc), 3, 0);
+                }
+                _ => {}
+            }
+        }
+        h
+    }
+
+    /// 화면 읽기 이름·설명·LiveSetting(Dynamic Annotation)
+    fn annotate(&self, h: HWND, e: &El) {
+        if self.acc.is_null() {
+            return;
+        }
+        unsafe {
+            // IAccPropServices::SetHwndPropStr(6+1=7), SetHwndProp(6)
+            let set_str: unsafe extern "system" fn(
+                *mut c_void,
+                HWND,
+                u32,
+                u32,
+                GUID,
+                *const u16,
+            ) -> i32 = vfn(self.acc, 7);
+            let set_prop: unsafe extern "system" fn(
+                *mut c_void,
+                HWND,
+                u32,
+                u32,
+                GUID,
+                VARIANT,
+            ) -> i32 = vfn(self.acc, 6);
+            let objid_client = OBJID_CLIENT as u32;
+            if let Some(n) = &e.name {
+                let w = wide(n);
+                set_str(
+                    self.acc,
+                    h,
+                    objid_client,
+                    CHILDID_SELF,
+                    PROPID_ACC_NAME,
+                    w.as_ptr(),
+                );
+            }
+            if let Some(d) = &e.desc {
+                let w = wide(d);
+                set_str(
+                    self.acc,
+                    h,
+                    objid_client,
+                    CHILDID_SELF,
+                    PROPID_ACC_DESCRIPTION,
+                    w.as_ptr(),
+                );
+            }
+            if e.live > 0 {
+                let mut v: VARIANT = core::mem::zeroed();
+                v.Anonymous.Anonymous.vt = VT_I4;
+                // LiveSetting: Polite 1, Assertive 2
+                v.Anonymous.Anonymous.Anonymous.lVal = e.live as i32;
+                set_prop(
+                    self.acc,
+                    h,
+                    objid_client,
+                    CHILDID_SELF,
+                    LiveSetting_Property_GUID,
+                    v,
+                );
+            }
+        }
+    }
+
+    fn announce_key(&self, key: &str) {
+        if let Some(c) = self.ctls.iter().find(|c| c.key == key) {
+            unsafe {
+                NotifyWinEvent(
+                    EVENT_OBJECT_LIVEREGIONCHANGED,
+                    c.hwnd,
+                    OBJID_CLIENT,
+                    CHILDID_SELF as i32,
+                )
+            };
+        }
+    }
+
+    fn hwnd_of(&self, key: &str) -> Option<HWND> {
+        self.ctls.iter().find(|c| c.key == key).map(|c| c.hwnd)
+    }
+
+    fn el_of(&self, h: HWND) -> Option<(usize, &El)> {
+        let key = &self.ctls.iter().find(|c| c.hwnd == h)?.key;
+        self.els.iter().enumerate().find(|(_, e)| &e.key == key)
+    }
+
+    pub fn focus(&mut self, key: &str) {
+        self.focus_key = Some(key.to_string());
+        if let Some(h) = self.hwnd_of(key) {
+            unsafe {
+                SetFocus(h);
+                SendMessageW(self.main, DM_SETDEFID, 0, 0);
+            }
+        }
+    }
+
+    fn initial_focus(&self) -> Option<&'static str> {
+        match self.screen {
+            Screen::First => {
+                let blocked = self.no_space() || !self.writable;
+                if self.val("mode") == "downgrade" {
+                    Some("ftr.primary")
+                } else if blocked && !self.fixed() {
+                    Some("box.folder.change")
+                } else {
+                    Some("ftr.primary")
+                }
+            }
+            Screen::Progress => {
+                if self.prog.cancel {
+                    Some("ftr.cancel")
+                } else {
+                    None
+                }
+            }
+            Screen::UnConfirm
+            | Screen::Done
+            | Screen::LaunchFailed
+            | Screen::Failed
+            | Screen::Declined
+            | Screen::UnDone => Some("ftr.primary"),
+            Screen::None => None,
+        }
+    }
+
+    // ------------------------------------------------------------ 그리기
+
+    fn face_color(&self, k: FaceKind) -> Rgb {
+        let p = &self.pal;
+        match k {
+            FaceKind::Box => p.surface,
+            FaceKind::Panel => p.surface2,
+            FaceKind::Notice(NKind::Danger) => p.danger_soft,
+            FaceKind::Notice(NKind::Warning) => p.warn_soft,
+            FaceKind::Notice(_) => p.surface2,
+        }
+    }
+
+    fn app_icon(&mut self, size: i32) -> HICON {
+        if let Some(&h) = self.icons.get(&size) {
+            return h;
+        }
+        // 설치 파일(또는 제거기) 자신의 아이콘 자원(NSIS 103)에서 크기에 맞는 층을 고른다
+        let path = self.val("icon");
+        let h = unsafe {
+            if path.is_empty() {
+                LoadImageW(
+                    GetModuleHandleW(null()),
+                    103usize as *const u16,
+                    IMAGE_ICON,
+                    size,
+                    size,
+                    0,
+                ) as HICON
+            } else {
+                let w = wide(&path);
+                LoadImageW(
+                    null_mut(),
+                    w.as_ptr(),
+                    IMAGE_ICON,
+                    size,
+                    size,
+                    LR_LOADFROMFILE,
+                ) as HICON
+            }
+        };
+        self.icons.insert(size, h);
+        h
+    }
+
+    /// 면(배경·상자·알림·구분선·아이콘)을 (ox, oy)를 원점으로 그린다
+    fn paint_scene(&mut self, hdc: HDC, ox: i32, oy: i32, w: i32, h: i32) {
+        let s = self.s_();
+        let p = self.pal;
+        gfx::solid(
+            hdc,
+            &RECT {
+                left: 0,
+                top: 0,
+                right: w,
+                bottom: h,
+            },
+            p.bg,
+        );
+        let hc = self.hc();
+        let lw = (s.round()).max(1.0);
+        let els = self.els.clone();
+        let cv = Canvas::new(hdc);
+        let off = |rr: &R| -> (f32, f32, f32, f32) {
+            let rc = prect(rr, s);
+            (
+                (rc.left - ox) as f32,
+                (rc.top - oy) as f32,
+                (rc.right - rc.left) as f32,
+                (rc.bottom - rc.top) as f32,
+            )
+        };
+        let notice_alpha = self.notice_alpha();
+        for e in &els {
+            match e.kind {
+                K::Face(k) => {
+                    let (x, y, fw, fh) = off(&e.r);
+                    let rad = match k {
+                        FaceKind::Box => 10.0,
+                        _ => 6.0,
+                    } * s;
+                    let rad = rad.round();
+                    if hc {
+                        cv.fill_round(x, y, fw, fh, 0.0, p.surface, 255);
+                        let bw = if matches!(k, FaceKind::Notice(_)) {
+                            2.0 * lw
+                        } else {
+                            lw
+                        };
+                        cv.stroke_round(x, y, fw, fh, 0.0, bw, p.fg);
+                    } else {
+                        let mut col = self.face_color(k);
+                        if matches!(k, FaceKind::Notice(_)) && e.key == "notice.face" {
+                            col = theme::mix(p.bg, col, notice_alpha);
+                        }
+                        cv.fill_round(x, y, fw, fh, rad, col, 255);
+                        if k == FaceKind::Box {
+                            cv.stroke_round(x, y, fw, fh, rad, 1.0, p.separator);
+                        }
+                    }
+                }
+                K::Sep => {
+                    let rc = prect(&e.r, s);
+                    let line = RECT {
+                        left: rc.left - ox,
+                        top: rc.top - oy,
+                        right: rc.right - ox,
+                        bottom: rc.top - oy + 1,
+                    };
+                    gfx::solid(hdc, &line, p.separator);
+                }
+                K::Icon(Ic::App) => {
+                    let size = px(e.r.w, s);
+                    let icon = self.app_icon(size);
+                    let rc = prect(&e.r, s);
+                    if !icon.is_null() {
+                        unsafe {
+                            DrawIconEx(
+                                hdc,
+                                rc.left - ox,
+                                rc.top - oy,
+                                icon,
+                                size,
+                                size,
+                                0,
+                                null_mut(),
+                                DI_NORMAL,
+                            )
+                        };
+                    }
+                }
+                K::Icon(Ic::Notice(nk)) => {
+                    if hc {
+                        continue;
+                    }
+                    let (x, y, fw, _) = off(&e.r);
+                    let (ops, col) = match nk {
+                        NKind::Danger => (gfx::ICON_X, p.danger_ink),
+                        NKind::Warning => (gfx::ICON_WARN, p.warn_ink),
+                        NKind::Info => (gfx::ICON_INFO, p.muted),
+                        NKind::Done => (gfx::ICON_CHECK, p.muted),
+                    };
+                    let col = if e.key == "notice.icon" {
+                        theme::mix(self.face_bg_for_notice(nk), col, notice_alpha)
+                    } else {
+                        col
+                    };
+                    cv.icon(ops, x, y, fw, 1.5 * s, col, 0.0);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn face_bg_for_notice(&self, nk: NKind) -> Rgb {
+        self.face_color(FaceKind::Notice(nk))
+    }
+
+    fn notice_alpha(&self) -> f32 {
+        match self.notice_t0 {
+            Some(t0) => {
+                let t = (t0.elapsed().as_secs_f32() / 0.2).min(1.0);
+                self.notice_from + (self.notice_to - self.notice_from) * theme::ease(t)
+            }
+            None => 1.0,
+        }
+    }
+
+    /// 자식 사각형(면 창 좌표, px)에 그 자리의 면을 칠한 메모리 DC를 만든다
+    fn with_backbuffer(
+        &mut self,
+        hdc: HDC,
+        w: i32,
+        h: i32,
+        ox: i32,
+        oy: i32,
+        draw: impl FnOnce(&mut Self, HDC),
+    ) {
+        unsafe {
+            let mdc = CreateCompatibleDC(hdc);
+            let bmp = CreateCompatibleBitmap(hdc, w.max(1), h.max(1));
+            let old = SelectObject(mdc, bmp);
+            self.paint_scene(mdc, ox, oy, w, h);
+            draw(self, mdc);
+            BitBlt(hdc, 0, 0, w, h, mdc, 0, 0, SRCCOPY);
+            SelectObject(mdc, old);
+            DeleteObject(bmp);
+            DeleteDC(mdc);
+        }
+    }
+
+    fn child_origin(&self, h: HWND) -> (i32, i32, i32, i32) {
+        unsafe {
+            let mut rc = gfx::null_rect();
+            GetWindowRect(h, &mut rc);
+            let mut pt = POINT {
+                x: rc.left,
+                y: rc.top,
+            };
+            ScreenToClient(self.surface, &mut pt);
+            (pt.x, pt.y, rc.right - rc.left, rc.bottom - rc.top)
+        }
+    }
+
+    fn text_color(&self, c: Tc) -> Rgb {
+        match c {
+            Tc::Fg => self.pal.fg,
+            Tc::Muted => self.pal.muted,
+            Tc::Disabled => self.pal.disabled,
+        }
+    }
+
+    fn draw_static(&mut self, dis: &DRAWITEMSTRUCT) {
+        let Some((_, e)) = self.el_of(dis.hwndItem) else {
+            return;
+        };
+        let e = e.clone();
+        let (ox, oy, w, h) = self.child_origin(dis.hwndItem);
+        let s = self.s_();
+        self.with_backbuffer(dis.hDC, w, h, ox, oy, |ui, dc| {
+            let K::Text {
+                font,
+                color,
+                right,
+                path,
+                wrap,
+                lh,
+                bold_first,
+            } = e.kind
+            else {
+                return;
+            };
+            let col = ui.text_color(color);
+            let lhp = lh * s;
+            let lines: Vec<String> = if wrap {
+                let f = ui.fonts.get(font);
+                let mut m = |t: &str| gfx::text_width(dc, f, t);
+                fmt::wrap_keep_all(&e.text, w, &mut m)
+            } else {
+                e.text.split('\n').map(|x| x.to_string()).collect()
+            };
+            for (i, l) in lines.iter().enumerate() {
+                let f = if bold_first && i == 0 {
+                    Font::Bold
+                } else {
+                    font
+                };
+                let fh = ui.fonts.get(f);
+                let th = gfx::font_height(dc, fh) as f32;
+                let top = (i as f32 * lhp + (lhp - th) / 2.0).round() as i32;
+                let rc = RECT {
+                    left: 0,
+                    top,
+                    right: w,
+                    bottom: top + th.ceil() as i32 + 2,
+                };
+                let mut flags = DT_LEFT;
+                if right {
+                    flags = DT_RIGHT;
+                }
+                flags |= if path {
+                    DT_PATH_ELLIPSIS
+                } else {
+                    DT_END_ELLIPSIS
+                };
+                gfx::draw_line(dc, fh, l, &rc, col, flags);
+            }
+        });
+    }
+
+    fn face_anim(&mut self, h: HWND, target: Rgb) -> Rgb {
+        let anim = self.anim;
+        let Some(c) = self.ctls.iter_mut().find(|c| c.hwnd == h) else {
+            return target;
+        };
+        if c.face_t0.is_none() && c.face_to == 0 && c.face_from == 0 {
+            c.face_from = target;
+            c.face_to = target;
+            return target;
+        }
+        let now = Instant::now();
+        let cur = match c.face_t0 {
+            Some(t0) => {
+                let t = (now.duration_since(t0).as_secs_f32() / 0.1).min(1.0);
+                theme::mix(c.face_from, c.face_to, t)
+            }
+            None => c.face_to,
+        };
+        if target != c.face_to {
+            c.face_from = cur;
+            c.face_to = target;
+            c.face_t0 = if anim { Some(now) } else { None };
+            if !anim {
+                return target;
+            }
+            return cur;
+        }
+        if let Some(t0) = c.face_t0
+            && now.duration_since(t0).as_secs_f32() >= 0.1
+        {
+            c.face_t0 = None;
+            return c.face_to;
+        }
+        cur
+    }
+
+    fn anim_pos(from: f32, to: f32, t0: Option<Instant>, dur: f32) -> f32 {
+        match t0 {
+            Some(t0) => {
+                let t = (t0.elapsed().as_secs_f32() / dur).min(1.0);
+                from + (to - from) * theme::ease(t)
+            }
+            None => to,
+        }
+    }
+
+    fn focus_visible(&self, h: HWND) -> bool {
+        unsafe { GetFocus() == h && KB.load(Ordering::SeqCst) }
+    }
+
+    /// NM_CUSTOMDRAW(단추·스위치·펼침)
+    fn custom_draw(&mut self, cd: &NMCUSTOMDRAW) -> isize {
+        if cd.dwDrawStage != CDDS_PREPAINT {
+            return CDRF_DODEFAULT as isize;
+        }
+        if self.hc() {
+            return CDRF_DODEFAULT as isize;
+        }
+        let h = cd.hdr.hwndFrom;
+        let Some((_, e)) = self.el_of(h) else {
+            return CDRF_DODEFAULT as isize;
+        };
+        let e = e.clone();
+        let (ox, oy, w, hgt) = self.child_origin(h);
+        let s = self.s_();
+        let hot = self
+            .ctls
+            .iter()
+            .find(|c| c.hwnd == h)
+            .is_some_and(|c| c.hot);
+        let pressed = (cd.uItemState & CDIS_SELECTED) != 0
+            || unsafe { (SendMessageW(h, BM_GETSTATE, 0, 0) as u32 & BST_PUSHED) != 0 };
+        let focus = self.focus_visible(h);
+        let p = self.pal;
+        let face_rect = |rr: &R| -> (f32, f32, f32, f32) {
+            let rc = prect(rr, s);
+            (
+                (rc.left - ox) as f32,
+                (rc.top - oy) as f32,
+                (rc.right - rc.left) as f32,
+                (rc.bottom - rc.top) as f32,
+            )
+        };
+        match e.kind.clone() {
+            K::Button { style, blocked } => {
+                let (fx, fy, fw, fh) = face_rect(&e.r);
+                let (rest, hov, prs, txt, border) = if blocked {
+                    (
+                        p.surface2,
+                        p.surface2,
+                        p.surface2,
+                        p.disabled,
+                        Some(p.disabled),
+                    )
+                } else {
+                    match style {
+                        Style::Primary => (
+                            p.accent,
+                            p.accent_hover,
+                            p.accent_pressed,
+                            p.on_accent,
+                            None,
+                        ),
+                        Style::Outline => {
+                            (p.surface, p.sec_hover, p.surface2, p.fg, Some(p.border))
+                        }
+                        Style::Danger => (
+                            p.surface,
+                            p.danger_hover,
+                            p.danger_soft,
+                            p.danger_ink,
+                            Some(p.border),
+                        ),
+                    }
+                };
+                let target = if pressed && !blocked {
+                    prs
+                } else if hot && !blocked {
+                    hov
+                } else {
+                    rest
+                };
+                let col = self.face_anim(h, target);
+                let rad = (6.0 * s).round();
+                let mw = (1.0f32).max(s.round());
+                let label = get_text(h);
+                let font = self.fonts.body;
+                self.with_backbuffer(cd.hdc, w, hgt, ox, oy, |_, dc| {
+                    let cv = Canvas::new(dc);
+                    cv.fill_round(fx, fy, fw, fh, rad, col, 255);
+                    if let Some(b) = border {
+                        cv.stroke_round(
+                            fx,
+                            fy,
+                            fw,
+                            fh,
+                            rad,
+                            if blocked { 1.0 } else { mw.min(1.0) },
+                            b,
+                        );
+                    }
+                    if focus {
+                        let g = (2.0 * s).round();
+                        let rw = (2.0 * s).round();
+                        cv.stroke_round(
+                            fx - g - rw,
+                            fy - g - rw,
+                            fw + 2.0 * (g + rw),
+                            fh + 2.0 * (g + rw),
+                            rad + 3.0 * s,
+                            rw,
+                            p.focus,
+                        );
+                    }
+                    drop(cv);
+                    let rc = RECT {
+                        left: fx as i32,
+                        top: fy as i32,
+                        right: (fx + fw) as i32,
+                        bottom: (fy + fh) as i32,
+                    };
+                    gfx::draw_line(dc, font, &label, &rc, txt, DT_CENTER | DT_VCENTER);
+                });
+            }
+            K::Expander { .. } => {
+                let (fx, fy, fw, fh) = face_rect(&e.r);
+                let target = if pressed {
+                    p.pressed
+                } else if hot {
+                    p.surface2
+                } else {
+                    p.bg
+                };
+                let col = self.face_anim(h, target);
+                let rad = (6.0 * s).round();
+                let chev = self
+                    .ctls
+                    .iter()
+                    .find(|c| c.hwnd == h)
+                    .map(|c| Self::anim_pos(c.chev_from, c.chev_to, c.chev_t0, 0.1))
+                    .unwrap_or(0.0);
+                let font = self.fonts.body;
+                let label = get_text(h);
+                self.with_backbuffer(cd.hdc, w, hgt, ox, oy, |_, dc| {
+                    let cv = Canvas::new(dc);
+                    if col != p.bg {
+                        cv.fill_round(fx, fy, fw, fh, rad, col, 255);
+                    }
+                    if focus {
+                        let g = (2.0 * s).round();
+                        let rw = (2.0 * s).round();
+                        cv.stroke_round(
+                            fx - g - rw,
+                            fy - g - rw,
+                            fw + 2.0 * (g + rw),
+                            fh + 2.0 * (g + rw),
+                            rad + 3.0 * s,
+                            rw,
+                            p.focus,
+                        );
+                    }
+                    let isz = 16.0 * s;
+                    cv.icon(
+                        gfx::ICON_CHEVRON,
+                        fx + 6.0 * s,
+                        fy + (fh - isz) / 2.0,
+                        isz,
+                        1.5 * s,
+                        p.fg,
+                        90.0 * chev,
+                    );
+                    drop(cv);
+                    let rc = RECT {
+                        left: (fx + 26.0 * s) as i32,
+                        top: fy as i32,
+                        right: (fx + fw) as i32,
+                        bottom: (fy + fh) as i32,
+                    };
+                    gfx::draw_line(dc, font, &label, &rc, p.fg, DT_LEFT | DT_VCENTER);
+                });
+            }
+            K::Switch {
+                on,
+                blocked,
+                sw,
+                help,
+            } => {
+                let (sx, sy, swd, shd) = face_rect(&sw);
+                let kpos = self
+                    .ctls
+                    .iter()
+                    .find(|c| c.hwnd == h)
+                    .map(|c| Self::anim_pos(c.knob_from, c.knob_to, c.knob_t0, 0.1))
+                    .unwrap_or(if on { 1.0 } else { 0.0 });
+                let on_vis = kpos >= 0.5;
+                let target = if blocked {
+                    p.surface2
+                } else if on_vis {
+                    if pressed {
+                        p.accent_pressed
+                    } else if hot {
+                        p.accent_hover
+                    } else {
+                        p.accent
+                    }
+                } else if hot || pressed {
+                    p.sw_off_hover
+                } else {
+                    p.border
+                };
+                let col = self.face_anim(h, target);
+                let font = self.fonts.body;
+                let small = self.fonts.small;
+                let label = get_text(h);
+                let lab_r = R {
+                    x: e.r.x + 16.0,
+                    y: e.r.y + if help.is_some() { 8.0 } else { 10.0 },
+                    w: 380.0,
+                    h: 16.0,
+                };
+                let (lx, ly, lw_, lh_) = face_rect(&lab_r);
+                let knob_col = if blocked { p.disabled } else { p.knob };
+                self.with_backbuffer(cd.hdc, w, hgt, ox, oy, |_, dc| {
+                    let cv = Canvas::new(dc);
+                    cv.fill_round(sx, sy, swd, shd, shd / 2.0, col, 255);
+                    let kd = 20.0 * s;
+                    let kw = if pressed && !blocked { 24.0 * s } else { kd };
+                    let pad = 2.0 * s;
+                    let x0 = sx + pad;
+                    let x1 = sx + swd - pad - kw;
+                    let kx = x0 + (x1 - x0) * kpos;
+                    cv.fill_round(kx, sy + pad, kw, kd, kd / 2.0, knob_col, 255);
+                    if focus {
+                        let g = (2.0 * s).round();
+                        let rw = (2.0 * s).round();
+                        cv.stroke_round(
+                            sx - g - rw,
+                            sy - g - rw,
+                            swd + 2.0 * (g + rw),
+                            shd + 2.0 * (g + rw),
+                            17.0 * s,
+                            rw,
+                            p.focus,
+                        );
+                    }
+                    drop(cv);
+                    let rc = RECT {
+                        left: lx as i32,
+                        top: ly as i32 - 2,
+                        right: (lx + lw_) as i32,
+                        bottom: (ly + lh_) as i32 + 2,
+                    };
+                    gfx::draw_line(
+                        dc,
+                        font,
+                        &label,
+                        &rc,
+                        if blocked { p.disabled } else { p.fg },
+                        DT_LEFT | DT_VCENTER,
+                    );
+                    if let Some(hp) = &help {
+                        let hr = R {
+                            x: e.r.x + 16.0,
+                            y: e.r.y + 28.0,
+                            w: 380.0,
+                            h: 32.0,
+                        };
+                        let (hx, hy, hw, _) = face_rect(&hr);
+                        let mut m = |t: &str| gfx::text_width(dc, small, t);
+                        let lines = fmt::wrap_keep_all(hp, hw as i32, &mut m);
+                        let th = gfx::font_height(dc, small) as f32;
+                        let lhp = 16.0 * s;
+                        for (i, l) in lines.iter().enumerate() {
+                            let top = (hy + i as f32 * lhp + (lhp - th) / 2.0).round() as i32;
+                            let rc = RECT {
+                                left: hx as i32,
+                                top,
+                                right: (hx + hw) as i32,
+                                bottom: top + th.ceil() as i32 + 2,
+                            };
+                            gfx::draw_line(dc, small, l, &rc, p.muted, DT_LEFT);
+                        }
+                    }
+                });
+            }
+            _ => return CDRF_DODEFAULT as isize,
+        }
+        CDRF_SKIPDEFAULT as isize
+    }
+
+    fn paint_progress(&mut self, h: HWND) {
+        unsafe {
+            let mut ps: PAINTSTRUCT = core::mem::zeroed();
+            let hdc = BeginPaint(h, &mut ps);
+            let (ox, oy, w, hh) = self.child_origin(h);
+            let v = self.prog.shown.clamp(0.0, 100.0) as f32;
+            let p = self.pal;
+            self.with_backbuffer(hdc, w, hh, ox, oy, |_, dc| {
+                let cv = Canvas::new(dc);
+                let (fw, fh) = (w as f32, hh as f32);
+                cv.fill_round(0.0, 0.0, fw, fh, fh / 2.0, p.track, 255);
+                let fill = fw * v / 100.0;
+                if fill > 0.0 {
+                    cv.fill_round(0.0, 0.0, fill.max(fh), fh, fh / 2.0, p.accent, 255);
+                }
+            });
+            EndPaint(h, &ps);
+        }
+    }
+
+    // ------------------------------------------------------------ 동작
+
+    pub fn show(&mut self, screen: Screen) {
+        self.screen = screen;
+        let caption = match (self.kind, self.val("mode").as_str()) {
+            (Kind::Uninstall, _) => "cuiCaptionUninstall",
+            (Kind::Passive, _) | (_, "update") => "cuiCaptionUpdate",
+            _ => "cuiCaptionInstall",
+        };
+        let cap = fmt::fill(&self.str(caption), &[("product", &self.val("product"))]);
+        unsafe {
+            let w = wide(&cap);
+            SetWindowTextW(self.main, w.as_ptr());
+        }
+        if screen == Screen::First {
+            if self.instdir.is_empty() {
+                self.instdir = self.val("instdir");
+            }
+            self.recheck();
+            self.shown_notice = Some(self.notice_id());
+            unsafe { SetTimer(self.surface, TIMER_RECHECK, 2000, None) };
+        } else {
+            unsafe { KillTimer(self.surface, TIMER_RECHECK) };
+        }
+        if self.kind == Kind::Passive && screen == Screen::Failed {
+            self.passive_fail();
+        }
+        self.set_close_enabled(!(screen == Screen::Progress && !self.prog.cancel));
+        self.rebuild();
+        self.hide_nsis();
+        match screen {
+            Screen::Failed => {
+                self.announce_key("fail.text");
+                unsafe {
+                    NotifyWinEvent(
+                        EVENT_SYSTEM_ALERT,
+                        self.main,
+                        OBJID_CLIENT,
+                        CHILDID_SELF as i32,
+                    )
+                };
+                self.taskbar_state(TBPF_ERROR);
+            }
+            Screen::Done | Screen::UnDone | Screen::LaunchFailed | Screen::Declined => {
+                self.announce_key("notice.text");
+                self.taskbar_state(TBPF_NOPROGRESS);
+            }
+            Screen::First if self.shown_notice.as_deref().is_some_and(|n| !n.is_empty()) => {
+                self.announce_key("notice.text");
+            }
+            _ => {}
+        }
+        unsafe { PostMessageW(self.surface, WM_APP_SYNC, 0, 0) };
+        if !self.revealed {
+            unsafe { PostMessageW(self.surface, WM_APP_REVEAL, 0, 0) };
+        }
+    }
+
+    fn notice_id(&self) -> String {
+        let mut v = Vec::new();
+        self.build_first(&mut v);
+        v.iter()
+            .find(|e| e.key == "notice.text")
+            .map(|e| e.text.clone())
+            .unwrap_or_default()
+    }
+
+    fn set_close_enabled(&self, on: bool) {
+        unsafe {
+            let m = GetSystemMenu(self.main, 0);
+            if !m.is_null() {
+                EnableMenuItem(
+                    m,
+                    SC_CLOSE,
+                    MF_BYCOMMAND | if on { MF_ENABLED } else { MF_GRAYED },
+                );
+            }
+        }
+    }
+
+    fn passive_fail(&mut self) {
+        unsafe {
+            let mut style = GetWindowLongW(self.main, GWL_STYLE) as u32;
+            style |= WS_SYSMENU;
+            let mut ex = GetWindowLongW(self.main, GWL_EXSTYLE) as u32;
+            ex &= !WS_EX_NOACTIVATE;
+            SetWindowLongW(self.main, GWL_STYLE, style as i32);
+            SetWindowLongW(self.main, GWL_EXSTYLE, ex as i32);
+            self.fit_window(true);
+            let fi = FLASHWINFO {
+                cbSize: core::mem::size_of::<FLASHWINFO>() as u32,
+                hwnd: self.main,
+                dwFlags: FLASHW_TRAY | FLASHW_TIMERNOFG,
+                uCount: 0,
+                dwTimeout: 0,
+            };
+            FlashWindowEx(&fi);
+        }
+    }
+
+    fn taskbar_state(&self, st: TBPFLAG) {
+        if self.taskbar.is_null() {
+            return;
+        }
+        unsafe {
+            let f: unsafe extern "system" fn(*mut c_void, HWND, TBPFLAG) -> i32 =
+                vfn(self.taskbar, 10);
+            f(self.taskbar, self.main, st);
+        }
+    }
+
+    fn taskbar_value(&self, v: u64) {
+        if self.taskbar.is_null() {
+            return;
+        }
+        unsafe {
+            let f: unsafe extern "system" fn(*mut c_void, HWND, u64, u64) -> i32 =
+                vfn(self.taskbar, 9);
+            f(self.taskbar, self.main, v, 100);
+        }
+    }
+
+    /// 진입: 단추 누름(Space·Enter·마우스)
+    fn on_click(&mut self, id: u16) {
+        let Some(c) = self.ctls.iter().find(|c| c.id == id) else {
+            return;
+        };
+        let key = c.key.clone();
+        let el = self.els.iter().find(|e| e.key == key).cloned();
+        if let Some(El {
+            kind: K::Button { blocked: true, .. },
+            ..
+        }) = el
+        {
+            return;
+        }
+        match key.as_str() {
+            "box.folder.change" => self.pick(),
+            "box.folder.default" => {
+                self.instdir = self.val("defdir");
+                self.after_folder();
+            }
+            "box.shortcut" => {
+                if self.val("noshortcut") != "1" {
+                    self.shortcut = !self.shortcut;
+                    self.rebuild();
+                }
+            }
+            "box.launch" => {
+                self.launch = !self.launch;
+                self.rebuild();
+            }
+            "box.data" => {
+                self.data = !self.data;
+                self.rebuild();
+            }
+            "fail.details" => {
+                self.details = !self.details;
+                self.rebuild();
+                if self.details {
+                    self.announce_key("fail.panel.text");
+                }
+            }
+            "ftr.copy" => {
+                let report = self.report();
+                if sys::copy_text(self.main, &report) {
+                    self.copied = true;
+                    self.rebuild();
+                    self.announce_key("ftr.copy");
+                    unsafe { SetTimer(self.surface, TIMER_COPIED, 2000, None) };
+                }
+            }
+            "ftr.cancel" => {
+                sys::CANCEL.store(true, Ordering::SeqCst);
+                SHARED.lock().unwrap().cancel = true;
+            }
+            "ftr.primary" | "ftr.secondary" | "ftr.danger" => self.act(&key),
+            _ => {}
+        }
+    }
+
+    fn act(&mut self, key: &str) {
+        let action = match (self.screen, key) {
+            (Screen::First, "ftr.primary") if self.val("mode") == "downgrade" => "cancel",
+            (Screen::First, _) => {
+                // 누르는 순간 앱 실행 여부를 다시 잰다. 화면 단추 이름과 다르면 진행하지 않는다
+                let was = self.app != AppState::None;
+                self.app = sys::app_state(&self.exes());
+                let now = self.app != AppState::None;
+                if now && !was {
+                    self.rebuild();
+                    self.announce_key("notice.text");
+                    return;
+                }
+                "install"
+            }
+            (Screen::UnConfirm, "ftr.danger") => "uninstall",
+            (Screen::UnConfirm, _) => "cancel",
+            (Screen::Done, "ftr.primary") => "launch",
+            (Screen::Failed, "ftr.primary") => match self.failure().buttons {
+                Buttons::Close => "close",
+                Buttons::Retry => "retry",
+                Buttons::Open => "launch",
+            },
+            (Screen::Declined, "ftr.secondary") => "retry",
+            _ => "close",
+        };
+        self.leave(action);
+    }
+
+    /// NSIS의 페이지 leave로 넘긴다([다음] = IDOK)
+    fn leave(&mut self, action: &str) {
+        self.action = action.to_string();
+        unsafe { KillTimer(self.surface, TIMER_RECHECK) };
+        let main = self.main;
+        unsafe {
+            PASS.store(true, Ordering::SeqCst);
+            let next = GetDlgItem(main, 1);
+            EnableWindow(next, 1);
+            PostMessageW(main, WM_COMMAND, 1, next as isize);
+        }
+    }
+
+    /// Enter(포커스가 단추가 아닐 때) = 화면의 기본 단추
+    fn on_enter(&mut self) {
+        let key = match self.screen {
+            Screen::Progress => return,
+            _ => "ftr.primary",
+        };
+        if let Some(c) = self.ctls.iter().find(|c| c.key == key) {
+            let id = c.id;
+            self.on_click(id);
+        }
+    }
+
+    /// Esc·Alt+F4·캡션 닫기
+    fn on_escape(&mut self) {
+        match self.screen {
+            Screen::First | Screen::UnConfirm => self.leave("cancel"),
+            Screen::Progress => {
+                if self.prog.cancel {
+                    sys::CANCEL.store(true, Ordering::SeqCst);
+                    SHARED.lock().unwrap().cancel = true;
+                }
+            }
+            Screen::None => {}
+            _ => self.leave("close"),
+        }
+    }
+
+    fn pick(&mut self) {
+        let title = self.str("cuiPickFolder");
+        let start = std::env::var("USERPROFILE").unwrap_or_default();
+        let main = self.main;
+        // 폴더 창은 모달이라 그동안 메시지가 돈다. Ui를 빌린 채로 열지 않는다
+        let product = self.val("product");
+        PENDING_PICK
+            .lock()
+            .unwrap()
+            .replace((title, start, product, main as isize));
+        unsafe { PostMessageW(self.surface, WM_APP + 0x40, 0, 0) };
+    }
+
+    fn after_folder(&mut self) {
+        self.recheck();
+        self.rebuild();
+        let n = self.notice_id();
+        if self.shown_notice.as_deref() != Some(n.as_str()) {
+            self.shown_notice = Some(n);
+            self.announce_key("notice.text");
+        }
+    }
+
+    pub fn report(&self) -> String {
+        let f = self.failure();
+        let task = match (self.kind, self.val("mode").as_str()) {
+            (Kind::Uninstall, _) => "제거",
+            (Kind::Passive, _) => "앱 안 업데이트",
+            (_, "update") => "업데이트",
+            _ => "설치",
+        };
+        let old = self.val("old");
+        let old = if old.is_empty() {
+            "없음".to_string()
+        } else {
+            old
+        };
+        let theme_name = match self.pal.mode {
+            Mode::Dark => "다크",
+            _ => "라이트",
+        };
+        let hc = if self.hc() { "켬" } else { "끔" };
+        let build = theme::build();
+        let major = if build >= 22000 { 11 } else { 10 };
+        let lines = [
+            fmt::fill(
+                &self.str("cuiReportTitle"),
+                &[("product", &self.val("product"))],
+            ),
+            fmt::fill(&self.str("cuiReportTask"), &[("task", task)]),
+            format!("오류 코드: {}", f.code),
+            format!("단계: {}", self.stage_name()),
+            format!("설치 파일: {}", self.val("version")),
+            fmt::fill(&self.str("cuiReportInstalled"), &[("old", &old)]),
+            format!("Windows: {major} {build}.{} x64", theme::ubr()),
+            fmt::fill(
+                &self.str("cuiReportEnv"),
+                &[
+                    ("scale", &(self.dpi * 100 / 96).to_string()),
+                    ("theme", theme_name),
+                    ("hc", hc),
+                    ("text", &theme::text_scale().to_string()),
+                ],
+            ),
+            fmt::fill(&self.str("cuiReportDetail"), &[("raw", &self.val("raw"))]),
+        ];
+        let profile = std::env::var("USERPROFILE").unwrap_or_default();
+        fmt::mask_profile(&lines.join("\r\n"), &profile)
+    }
+
+    // ------------------------------------------------------------ 진행
+
+    fn pull_progress(&mut self) {
+        let (plan, stage, frac, done, total, complete, cancel) = {
+            let mut sh = SHARED.lock().unwrap();
+            sh.dirty = false;
+            (
+                sh.plan.clone(),
+                sh.stage.clone(),
+                sh.frac,
+                sh.done_bytes,
+                sh.total_bytes,
+                sh.complete,
+                sh.cancel,
+            )
+        };
+        let refs: Vec<(&str, f64)> = plan.iter().map(|(a, b)| (a.as_str(), *b)).collect();
+        self.prog.plan = fmt::normalize(&refs);
+        let mut need_rebuild = false;
+        let cancel_now = stage == "wv2-get" && !cancel;
+        if cancel_now != self.prog.cancel {
+            self.prog.cancel = cancel_now;
+            self.set_close_enabled(cancel_now);
+            need_rebuild = true;
+        }
+        let (a, b) = self
+            .prog
+            .plan
+            .iter()
+            .find(|p| p.0 == stage)
+            .map(|p| (p.1, p.2))
+            .unwrap_or((self.prog.target, self.prog.target));
+        let target = if complete {
+            100.0
+        } else {
+            (a + (b - a) * frac.clamp(0.0, 1.0)).min(99.9)
+        };
+        if target > self.prog.target {
+            self.prog.from = self.prog.shown;
+            self.prog.target = target;
+            self.prog.t0 = if self.anim {
+                Some(Instant::now())
+            } else {
+                None
+            };
+            if !self.anim {
+                self.prog.shown = target;
+            }
+        }
+        self.prog.complete = complete;
+        let status = self.stage_status(&stage, done, total);
+        if stage != self.prog.stage {
+            self.prog.stage = stage.clone();
+            self.prog.wv2_since = if stage == "wv2-install" {
+                Some(Instant::now())
+            } else {
+                None
+            };
+            self.prog.wv2_min = 0;
+            self.prog.status = status.clone();
+            need_rebuild = true;
+            self.set_status(&status, true);
+        } else if status != self.prog.status {
+            self.prog.status = status.clone();
+            self.set_status(&status, false);
+        }
+        if need_rebuild && self.screen == Screen::Progress {
+            self.rebuild();
+            if self.prog.cancel {
+                self.focus("ftr.cancel");
+            }
+        }
+        self.taskbar_state(TBPF_NORMAL);
+        self.kick_timer();
+    }
+
+    fn stage_status(&self, stage: &str, done: u64, total: Option<u64>) -> String {
+        let key = match stage {
+            "close-app" => "cuiStepCloseApp",
+            "msi" => "cuiStepRemoveOld",
+            "wv2-get" => {
+                let (a, b) = fmt::progress_size(done, total, 1024);
+                return fmt::fill(
+                    &self.str("cuiStepWv2GetSize"),
+                    &[("done", &a), ("total", &b.unwrap_or_else(|| "-".into()))],
+                );
+            }
+            "wv2-install" => {
+                if self.prog.wv2_min > 0 {
+                    return fmt::fill(
+                        &self.str("cuiStepWv2InstallElapsed"),
+                        &[("min", &self.prog.wv2_min.to_string())],
+                    );
+                }
+                "cuiStepWv2Install"
+            }
+            "copy" => "cuiStepCopy",
+            "shortcut" => "cuiStepShortcut",
+            "un-files" => "cuiUnStepFiles",
+            "un-shortcut" => "cuiUnStepShortcut",
+            "un-data" => "cuiUnStepData",
+            "close-app-un" => "cuiStepCloseApp",
+            _ => "cuiStepFinish",
+        };
+        self.str(key)
+    }
+
+    fn set_status(&self, text: &str, announce: bool) {
+        if let Some(h) = self.hwnd_of("prog.status") {
+            unsafe {
+                let w = wide(text);
+                SetWindowTextW(h, w.as_ptr());
+                InvalidateRect(h, null(), 0);
+            }
+            if announce {
+                self.announce_key("prog.status");
+            }
+        }
+    }
+
+    fn kick_timer(&self) {
+        unsafe { SetTimer(self.surface, TIMER_ANIM, 16, None) };
+    }
+
+    /// 16ms 틱: 보간·움직임. 할 일이 없으면 타이머를 끈다
+    fn tick(&mut self) {
+        let mut busy = false;
+        let now = Instant::now();
+        // M1 첫 등장
+        if let Some(t0) = self.fade_t0 {
+            let t = (now.duration_since(t0).as_secs_f32() / 0.2).min(1.0);
+            let a = (theme::ease(t) * 255.0).round() as u8;
+            unsafe { SetLayeredWindowAttributes(self.main, 0, a, LWA_ALPHA) };
+            if t >= 1.0 {
+                self.fade_t0 = None;
+            } else {
+                busy = true;
+            }
+        }
+        // M5 진행 막대
+        if self.screen == Screen::Progress {
+            if let Some(t0) = self.prog.t0 {
+                let t = (now.duration_since(t0).as_secs_f64() / 0.25).min(1.0);
+                self.prog.shown = self.prog.from + (self.prog.target - self.prog.from) * t;
+                if t >= 1.0 {
+                    self.prog.t0 = None;
+                } else {
+                    busy = true;
+                }
+            }
+            let pct = fmt::shown_percent(
+                self.prog.shown,
+                self.prog.complete && self.prog.t0.is_none(),
+            );
+            if let Some(h) = self.hwnd_of("prog.bar").or_else(|| self.hwnd_of("p.bar")) {
+                unsafe {
+                    SendMessageW(h, PBM_SETPOS, pct as usize, 0);
+                    InvalidateRect(h, null(), 0);
+                }
+            }
+            if pct != self.prog.last_pct {
+                self.prog.last_pct = pct;
+                if let Some(h) = self.hwnd_of("prog.pct") {
+                    unsafe {
+                        let w = wide(&format!("{pct}%"));
+                        SetWindowTextW(h, w.as_ptr());
+                        InvalidateRect(h, null(), 0);
+                    }
+                }
+                self.taskbar_value(pct as u64);
+                for m in [25u32, 50, 75] {
+                    if pct >= m && self.prog.announced < m {
+                        self.prog.announced = m;
+                        let a =
+                            fmt::fill(&self.str("cuiA11yProgress"), &[("percent", &m.to_string())]);
+                        if let Some(h) = self.hwnd_of("prog.pct")
+                            && !self.acc.is_null()
+                        {
+                            unsafe {
+                                let set_str: unsafe extern "system" fn(
+                                    *mut c_void,
+                                    HWND,
+                                    u32,
+                                    u32,
+                                    GUID,
+                                    *const u16,
+                                )
+                                    -> i32 = vfn(self.acc, 7);
+                                let w = wide(&a);
+                                set_str(
+                                    self.acc,
+                                    h,
+                                    OBJID_CLIENT as u32,
+                                    CHILDID_SELF,
+                                    PROPID_ACC_NAME,
+                                    w.as_ptr(),
+                                );
+                                let set_prop: unsafe extern "system" fn(
+                                    *mut c_void,
+                                    HWND,
+                                    u32,
+                                    u32,
+                                    GUID,
+                                    VARIANT,
+                                )
+                                    -> i32 = vfn(self.acc, 6);
+                                let mut v: VARIANT = core::mem::zeroed();
+                                v.Anonymous.Anonymous.vt = VT_I4;
+                                v.Anonymous.Anonymous.Anonymous.lVal = 1;
+                                set_prop(
+                                    self.acc,
+                                    h,
+                                    OBJID_CLIENT as u32,
+                                    CHILDID_SELF,
+                                    LiveSetting_Property_GUID,
+                                    v,
+                                );
+                                NotifyWinEvent(
+                                    EVENT_OBJECT_LIVEREGIONCHANGED,
+                                    h,
+                                    OBJID_CLIENT,
+                                    CHILDID_SELF as i32,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(t0) = self.prog.wv2_since {
+                let secs = now.duration_since(t0).as_secs();
+                if secs >= 10 {
+                    let min = secs / 60 + 1;
+                    if min != self.prog.wv2_min {
+                        self.prog.wv2_min = min;
+                        let st = self.stage_status("wv2-install", 0, None);
+                        self.prog.status = st.clone();
+                        self.set_status(&st, false);
+                    }
+                }
+                busy = true;
+            }
+        }
+        // M3·M4·M6
+        let mut redraw = Vec::new();
+        for c in &mut self.ctls {
+            let mut active = false;
+            if let Some(t0) = c.face_t0 {
+                if now.duration_since(t0).as_secs_f32() < 0.12 {
+                    active = true;
+                } else {
+                    c.face_t0 = None;
+                    c.face_from = c.face_to;
+                    active = true;
+                }
+            }
+            if let Some(t0) = c.knob_t0 {
+                if now.duration_since(t0).as_secs_f32() < 0.12 {
+                    active = true;
+                } else {
+                    c.knob_t0 = None;
+                    c.knob_from = c.knob_to;
+                    active = true;
+                }
+            }
+            if let Some(t0) = c.chev_t0 {
+                if now.duration_since(t0).as_secs_f32() < 0.12 {
+                    active = true;
+                } else {
+                    c.chev_t0 = None;
+                    c.chev_from = c.chev_to;
+                    active = true;
+                }
+            }
+            if active {
+                redraw.push(c.hwnd);
+                busy = true;
+            }
+        }
+        for h in redraw {
+            unsafe { InvalidateRect(h, null(), 0) };
+        }
+        // M2 알림
+        if let Some(t0) = self.notice_t0 {
+            if now.duration_since(t0).as_secs_f32() >= 0.2 {
+                self.notice_t0 = None;
+            }
+            unsafe {
+                RedrawWindow(
+                    self.surface,
+                    null(),
+                    null_mut(),
+                    RDW_INVALIDATE | RDW_ALLCHILDREN,
+                )
+            };
+            busy = true;
+        }
+        if !busy {
+            unsafe { KillTimer(self.surface, TIMER_ANIM) };
+        }
+    }
+
+    fn on_recheck(&mut self) {
+        if self.screen != Screen::First {
+            return;
+        }
+        if self.recheck() {
+            let before = self.shown_notice.clone().unwrap_or_default();
+            self.rebuild();
+            let n = self.notice_id();
+            if n != before {
+                // M2: 알림 면을 바탕에서 알림 색으로(사라질 때는 바로)
+                if self.anim && !n.is_empty() {
+                    self.notice_from = 0.0;
+                    self.notice_to = 1.0;
+                    self.notice_t0 = Some(Instant::now());
+                    self.kick_timer();
+                }
+                self.shown_notice = Some(n);
+                self.announce_key("notice.text");
+            }
+        }
+    }
+
+    fn on_settings(&mut self) {
+        self.pal = theme::current();
+        self.anim = theme::animations_on();
+        self.apply_dwm();
+        self.make_fonts();
+        self.rebuild();
+        unsafe {
+            RedrawWindow(
+                self.main,
+                null(),
+                null_mut(),
+                RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN,
+            )
+        };
+    }
+
+    fn on_dpi(&mut self, dpi: u32, suggested: &RECT) {
+        self.dpi = dpi.max(96);
+        self.make_fonts();
+        for (_, h) in self.icons.drain() {
+            unsafe { DestroyIcon(h) };
+        }
+        unsafe {
+            let s = self.s_();
+            let (cw, ch) = self.client();
+            let mut rc = RECT {
+                left: 0,
+                top: 0,
+                right: px(cw, s),
+                bottom: px(ch, s),
+            };
+            let style = GetWindowLongW(self.main, GWL_STYLE) as u32;
+            let ex = GetWindowLongW(self.main, GWL_EXSTYLE) as u32;
+            AdjustWindowRectExForDpi(&mut rc, style, 0, ex, self.dpi);
+            SetWindowPos(
+                self.main,
+                null_mut(),
+                suggested.left,
+                suggested.top,
+                rc.right - rc.left,
+                rc.bottom - rc.top,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+            let mut cr = gfx::null_rect();
+            GetClientRect(self.main, &mut cr);
+            SetWindowPos(
+                self.surface,
+                HWND_TOP,
+                0,
+                0,
+                cr.right,
+                cr.bottom,
+                SWP_NOACTIVATE,
+            );
+        }
+        self.rebuild();
+    }
+
+    fn outer_size_for(&self, dpi: u32) -> SIZE {
+        let s = sc(dpi);
+        let (cw, ch) = self.client();
+        let mut rc = RECT {
+            left: 0,
+            top: 0,
+            right: px(cw, s),
+            bottom: px(ch, s),
+        };
+        unsafe {
+            let style = GetWindowLongW(self.main, GWL_STYLE) as u32;
+            let ex = GetWindowLongW(self.main, GWL_EXSTYLE) as u32;
+            AdjustWindowRectExForDpi(&mut rc, style, 0, ex, dpi);
+        }
+        SIZE {
+            cx: rc.right - rc.left,
+            cy: rc.bottom - rc.top,
+        }
+    }
+
+    pub fn close_fade(&mut self) {
+        unsafe {
+            KillTimer(self.surface, TIMER_ANIM);
+            KillTimer(self.surface, TIMER_RECHECK);
+            if self.kind != Kind::Passive {
+                SetLayeredWindowAttributes(self.main, 0, 0, LWA_ALPHA);
+                DwmFlush();
+            }
+            self.taskbar_state(TBPF_NOPROGRESS);
+        }
+    }
+}
+
+fn class_of(k: &K) -> &'static str {
+    match k {
+        K::Text { .. } => "STATIC",
+        K::Button { .. } | K::Expander { .. } => "BUTTON",
+        K::Switch { .. } => "CHECK",
+        K::Progress => "PROGRESS",
+        _ => "",
+    }
+}
+
+fn get_text(h: HWND) -> String {
+    unsafe {
+        let n = GetWindowTextLengthW(h);
+        let mut buf = vec![0u16; (n + 1) as usize];
+        let got = GetWindowTextW(h, buf.as_mut_ptr(), n + 1);
+        String::from_utf16_lossy(&buf[..got as usize])
+    }
+}
+
+static PENDING_PICK: Mutex<Option<(String, String, String, isize)>> = Mutex::new(None);
+
+// ---------------------------------------------------------------- 실패 표(spec §6)
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Buttons {
+    Close,
+    Retry,
+    Open,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Failure {
+    pub code: String,
+    pub title: &'static str,
+    pub cause: &'static str,
+    pub todo: &'static str,
+    pub state: Option<&'static str>,
+    pub buttons: Buttons,
+    pub exit: i32,
+}
+
+pub struct FailInput {
+    pub code: String,
+    pub kind: Kind,
+    pub fixed: bool,
+    pub update: bool,
+    /// "none"(아무것도 바꾸기 전) | "ok"(되돌림 성공) | "partial"(되돌리지 못함)
+    pub rollback: String,
+    pub win11: bool,
+}
+
+pub fn failure_for(i: &FailInput) -> Failure {
+    let base = i.code.trim_end_matches("-partial").to_string();
+    let partial = i.rollback == "partial" || i.code.ends_with("-partial");
+    let code = if partial && !i.code.ends_with("-partial") && i.kind != Kind::Uninstall {
+        format!("{base}-partial")
+    } else {
+        i.code.clone()
+    };
+    let title = match i.kind {
+        Kind::Uninstall => "cuiUnFailed",
+        Kind::Passive => "cuiFailUpdate",
+        _ if i.update => "cuiFailUpdate",
+        _ => "cuiFailInstall",
+    };
+    let first = !i.fixed;
+    // 되돌림 결과에 따른 "지금 상태"
+    let kept = |nothing_first: bool| -> Option<&'static str> {
+        if partial {
+            None
+        } else if first {
+            Some(if nothing_first || i.rollback == "none" {
+                "cuiStateNothing"
+            } else {
+                "cuiStateRolledBack"
+            })
+        } else {
+            Some("common.keepUsing")
+        }
+    };
+    if i.kind == Kind::Uninstall {
+        let (cause, todo, state) = match base.as_str() {
+            "app-close-failed" => ("cuiCauseAppClose", "cuiDoCloseApp", Some("cuiStateAppKept")),
+            "app-elevated" => (
+                "cuiCauseAppElevated",
+                "cuiDoCloseApp",
+                Some("cuiStateAppKept"),
+            ),
+            "file-locked" => (
+                "cuiCauseLocked",
+                "cuiDoCloseOther",
+                Some(if partial {
+                    "cuiStatePartial"
+                } else {
+                    "cuiStateAppKept"
+                }),
+            ),
+            _ => (
+                "cuiCauseUnknown",
+                "cuiDoReport",
+                if partial {
+                    Some("cuiStatePartial")
+                } else {
+                    None
+                },
+            ),
+        };
+        let exit = match base.as_str() {
+            "app-elevated" => 5,
+            "file-locked" => 32,
+            _ => 1603,
+        };
+        return Failure {
+            code: base,
+            title,
+            cause,
+            todo,
+            state,
+            buttons: Buttons::Retry,
+            exit,
+        };
+    }
+    let passive = i.kind == Kind::Passive;
+    let (cause, mut todo, mut state, mut buttons, exit) = match base.as_str() {
+        "disk-full" => (
+            "cuiCauseDiskFull",
+            if passive {
+                "cuiDoDiskFullPassive"
+            } else if first {
+                "cuiDoDiskFull"
+            } else {
+                "cuiDoDiskFullFixed"
+            },
+            kept(false),
+            if passive {
+                Buttons::Open
+            } else {
+                Buttons::Close
+            },
+            112,
+        ),
+        "no-write-permission" => (
+            "cuiCauseNoWrite",
+            if first && !passive {
+                "cuiDoNoWrite"
+            } else {
+                "cuiDoNoWriteFixed"
+            },
+            kept(false),
+            if passive {
+                Buttons::Open
+            } else {
+                Buttons::Close
+            },
+            5,
+        ),
+        "file-locked" => (
+            "cuiCauseLocked",
+            "cuiDoLater",
+            kept(false),
+            Buttons::Retry,
+            32,
+        ),
+        "app-close-failed" => (
+            "cuiCauseAppClose",
+            "cuiDoCloseApp",
+            kept(true),
+            Buttons::Retry,
+            1603,
+        ),
+        "app-elevated" => (
+            "cuiCauseAppElevated",
+            "cuiDoCloseApp",
+            kept(true),
+            Buttons::Retry,
+            5,
+        ),
+        "webview2-download-failed" => (
+            "cuiCauseWv2Get",
+            "cuiDoCheckInternet",
+            Some("cuiStateNothing"),
+            Buttons::Retry,
+            1603,
+        ),
+        "webview2-untrusted" => (
+            "cuiCauseWv2Untrusted",
+            "cuiDoCheckInternet",
+            Some("cuiStateNothing"),
+            Buttons::Retry,
+            1603,
+        ),
+        "webview2-install-failed" => (
+            "cuiCauseWv2Install",
+            "cuiDoReport",
+            Some("cuiStateNothing"),
+            Buttons::Retry,
+            1603,
+        ),
+        "msi-uninstall-failed" => (
+            "cuiCauseMsi",
+            if i.win11 {
+                "cuiDoMsiWin11"
+            } else {
+                "cuiDoMsiWin10"
+            },
+            Some("cuiStateNothing"),
+            Buttons::Close,
+            1603,
+        ),
+        "msi-busy" => (
+            "cuiCauseMsiBusy",
+            "cuiDoMsiBusy",
+            Some("cuiStateNothing"),
+            Buttons::Retry,
+            1618,
+        ),
+        _ => (
+            "cuiCauseUnknown",
+            "cuiDoReport",
+            if i.rollback == "ok" {
+                kept(false)
+            } else {
+                None
+            },
+            Buttons::Retry,
+            1603,
+        ),
+    };
+    if passive && matches!(base.as_str(), "app-close-failed" | "app-elevated") {
+        state = Some("common.keepUsing");
+    }
+    if partial {
+        state = None;
+        if passive {
+            todo = "cuiDoReinstall";
+            buttons = Buttons::Retry;
+        }
+    }
+    Failure {
+        code,
+        title,
+        cause,
+        todo,
+        state,
+        buttons,
+        exit,
+    }
+}
+
+// ---------------------------------------------------------------- 창 프로시저
+
+unsafe extern "system" fn surface_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    unsafe {
+        match msg {
+            WM_ERASEBKGND => return 1,
+            WM_PAINT => {
+                let mut ps: PAINTSTRUCT = core::mem::zeroed();
+                let hdc = BeginPaint(h, &mut ps);
+                let mut cr = gfx::null_rect();
+                GetClientRect(h, &mut cr);
+                let done = with(|ui| {
+                    ui.with_backbuffer(hdc, cr.right, cr.bottom, 0, 0, |_, _| {});
+                });
+                if done.is_none() {
+                    gfx::solid(hdc, &cr, theme::LIGHT.bg);
+                    defer_repaint();
+                }
+                EndPaint(h, &ps);
+                return 0;
+            }
+            WM_DRAWITEM => {
+                let dis = &*(lp as *const DRAWITEMSTRUCT);
+                if with(|ui| ui.draw_static(dis)).is_some() {
+                    return 1;
+                }
+                defer_repaint();
+            }
+            WM_NOTIFY => {
+                let hdr = &*(lp as *const NMHDR);
+                if hdr.code == NM_CUSTOMDRAW {
+                    let cd = &*(lp as *const NMCUSTOMDRAW);
+                    if let Some(r) = with(|ui| ui.custom_draw(cd)) {
+                        return r;
+                    }
+                    defer_repaint();
+                }
+            }
+            WM_COMMAND => {
+                let id = lo(wp);
+                let code = hi(wp) as u32;
+                if code == BN_CLICKED && id >= ID_BASE {
+                    with(|ui| ui.on_click(id));
+                    return 0;
+                }
+            }
+            WM_CTLCOLORSTATIC | WM_CTLCOLORBTN => {
+                // 고대비 표준 그리기용 바탕·글자색
+                let hdc = wp as HDC;
+                let pal = with(|ui| ui.pal).unwrap_or(theme::LIGHT);
+                SetTextColor(hdc, theme::to_colorref(pal.fg));
+                SetBkColor(hdc, theme::to_colorref(pal.surface));
+                return GetSysColorBrush(COLOR_WINDOW) as isize;
+            }
+            WM_TIMER => {
+                match wp {
+                    TIMER_ANIM => {
+                        with(|ui| ui.tick());
+                    }
+                    TIMER_RECHECK => {
+                        with(|ui| ui.on_recheck());
+                    }
+                    TIMER_COPIED => {
+                        KillTimer(h, TIMER_COPIED);
+                        with(|ui| {
+                            ui.copied = false;
+                            ui.rebuild();
+                        });
+                    }
+                    _ => {}
+                }
+                return 0;
+            }
+            WM_APP_SYNC => {
+                with(|ui| {
+                    ui.hide_nsis();
+                    if let Some(k) = ui.initial_focus() {
+                        ui.focus(k);
+                    } else {
+                        SetFocus(ui.surface);
+                    }
+                });
+                return 0;
+            }
+            WM_APP_REVEAL => {
+                // M1: 투명한 채로 모두 그린 뒤(빌림 없이 동기 그리기) 페이드
+                let main = with(|ui| if ui.revealed { None } else { Some(ui.main) }).flatten();
+                if let Some(main) = main {
+                    RedrawWindow(
+                        main,
+                        null(),
+                        null_mut(),
+                        RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN | RDW_FRAME,
+                    );
+                    DwmFlush();
+                    with(|ui| {
+                        ui.revealed = true;
+                        if ui.anim {
+                            ui.fade_t0 = Some(Instant::now());
+                            ui.kick_timer();
+                        } else {
+                            SetLayeredWindowAttributes(ui.main, 0, 255, LWA_ALPHA);
+                        }
+                    });
+                }
+                return 0;
+            }
+            WM_APP_REPAINT => {
+                REPAINT_PENDING.store(false, Ordering::SeqCst);
+                RedrawWindow(h, null(), null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN);
+                return 0;
+            }
+            WM_APP_PROGRESS => {
+                with(|ui| ui.pull_progress());
+                return 0;
+            }
+            m if m == WM_APP + 0x40 => {
+                let pending = PENDING_PICK.lock().unwrap().take();
+                if let Some((title, start, product, main)) = pending
+                    && let Some(dir) = sys::pick_folder(main as HWND, &title, &start)
+                {
+                    let last = dir
+                        .trim_end_matches('\\')
+                        .rsplit('\\')
+                        .next()
+                        .unwrap_or("")
+                        .to_string();
+                    let full = if last.eq_ignore_ascii_case(&product) {
+                        dir.trim_end_matches('\\').to_string()
+                    } else {
+                        format!("{}\\{}", dir.trim_end_matches('\\'), product)
+                    };
+                    with(|ui| {
+                        ui.instdir = full;
+                        ui.after_folder();
+                    });
+                }
+                return 0;
+            }
+            _ => {}
+        }
+        DefWindowProcW(h, msg, wp, lp)
+    }
+}
+
+unsafe extern "system" fn button_proc(
+    h: HWND,
+    msg: u32,
+    wp: WPARAM,
+    lp: LPARAM,
+    _id: usize,
+    _ref: usize,
+) -> LRESULT {
+    unsafe {
+        match msg {
+            WM_MOUSEMOVE => {
+                let changed = with(|ui| {
+                    let c = ui.ctls.iter_mut().find(|c| c.hwnd == h)?;
+                    if !c.hot {
+                        c.hot = true;
+                        Some(())
+                    } else {
+                        None
+                    }
+                })
+                .flatten()
+                .is_some();
+                if changed {
+                    let mut track = TRACKMOUSEEVENT {
+                        cbSize: core::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                        dwFlags: TME_LEAVE,
+                        hwndTrack: h,
+                        dwHoverTime: 0,
+                    };
+                    TrackMouseEvent(&mut track);
+                    InvalidateRect(h, null(), 0);
+                    with(|ui| ui.kick_timer());
+                }
+            }
+            WM_MOUSELEAVE => {
+                with(|ui| {
+                    if let Some(c) = ui.ctls.iter_mut().find(|c| c.hwnd == h) {
+                        c.hot = false;
+                    }
+                    ui.kick_timer();
+                });
+                InvalidateRect(h, null(), 0);
+            }
+            WM_SETFOCUS | WM_KILLFOCUS => {
+                InvalidateRect(h, null(), 0);
+            }
+            WM_ERASEBKGND => return 1,
+            _ => {}
+        }
+        DefSubclassProc(h, msg, wp, lp)
+    }
+}
+
+unsafe extern "system" fn progress_proc(
+    h: HWND,
+    msg: u32,
+    wp: WPARAM,
+    lp: LPARAM,
+    _id: usize,
+    _ref: usize,
+) -> LRESULT {
+    unsafe {
+        let hc = with(|ui| ui.hc()).unwrap_or(false);
+        if !hc {
+            match msg {
+                WM_PAINT => {
+                    if with(|ui| ui.paint_progress(h)).is_some() {
+                        return 0;
+                    }
+                }
+                WM_ERASEBKGND => return 1,
+                _ => {}
+            }
+        }
+        DefSubclassProc(h, msg, wp, lp)
+    }
+}
+
+unsafe extern "system" fn main_proc(
+    h: HWND,
+    msg: u32,
+    wp: WPARAM,
+    lp: LPARAM,
+    _id: usize,
+    _ref: usize,
+) -> LRESULT {
+    unsafe {
+        let active = with(|ui| ui.screen != Screen::None).unwrap_or(false);
+        match msg {
+            WM_COMMAND if active => {
+                let id = lo(wp);
+                if PASS.load(Ordering::SeqCst) && id == 1 {
+                    PASS.store(false, Ordering::SeqCst);
+                    return DefSubclassProc(h, msg, wp, lp);
+                }
+                if id >= ID_BASE {
+                    // Enter로 포커스된 단추를 누른 경우(IsDialogMessage는 주 창으로 보낸다)
+                    with(|ui| ui.on_click(id));
+                    return 0;
+                }
+                if id == 1 && hi(wp) == 0 {
+                    with(|ui| ui.on_enter());
+                    return 0;
+                }
+                if id == 2 {
+                    with(|ui| ui.on_escape());
+                    return 0;
+                }
+            }
+            WM_SYSCOMMAND if active && (wp & 0xFFF0) == SC_CLOSE as usize => {
+                with(|ui| ui.on_escape());
+                return 0;
+            }
+            WM_CLOSE if active => {
+                with(|ui| ui.on_escape());
+                return 0;
+            }
+            WM_SETTINGCHANGE | WM_SYSCOLORCHANGE | WM_THEMECHANGED => {
+                let r = DefSubclassProc(h, msg, wp, lp);
+                with(|ui| ui.on_settings());
+                return r;
+            }
+            WM_DPICHANGED => {
+                let rc = &*(lp as *const RECT);
+                with(|ui| ui.on_dpi(lo(wp) as u32, rc));
+                return 0;
+            }
+            WM_GETDPISCALEDSIZE => {
+                if let Some(sz) = with(|ui| ui.outer_size_for(wp as u32)) {
+                    *(lp as *mut SIZE) = sz;
+                    return 1;
+                }
+            }
+            WM_WINDOWPOSCHANGING => {
+                let passive = with(|ui| ui.kind == Kind::Passive && ui.screen != Screen::Failed)
+                    .unwrap_or(false);
+                if passive {
+                    let wpos = &mut *(lp as *mut WINDOWPOS);
+                    wpos.flags |= SWP_NOACTIVATE;
+                }
+            }
+            WM_MOUSEACTIVATE => {
+                let passive = with(|ui| ui.kind == Kind::Passive && ui.screen != Screen::Failed)
+                    .unwrap_or(false);
+                if passive {
+                    return MA_NOACTIVATE as isize;
+                }
+            }
+            _ => {}
+        }
+        DefSubclassProc(h, msg, wp, lp)
+    }
+}
+
+/// 입력 방식 기억: 키보드면 포커스 링, 마우스를 누르면 숨긴다(spec §9.2)
+unsafe extern "system" fn msg_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    unsafe {
+        if code >= 0 && wp == PM_REMOVE as usize {
+            let m = &*(lp as *const MSG);
+            let before = KB.load(Ordering::SeqCst);
+            match m.message {
+                WM_KEYDOWN | WM_SYSKEYDOWN => {
+                    let vk = m.wParam as u16;
+                    if matches!(
+                        vk,
+                        VK_TAB | VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN | VK_SPACE | VK_RETURN
+                    ) {
+                        KB.store(true, Ordering::SeqCst);
+                    }
+                }
+                WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN => {
+                    KB.store(false, Ordering::SeqCst)
+                }
+                _ => {}
+            }
+            if before != KB.load(Ordering::SeqCst) {
+                let f = GetFocus();
+                if !f.is_null() {
+                    InvalidateRect(f, null(), 0);
+                }
+            }
+        }
+        CallNextHookEx(HOOK.load(Ordering::SeqCst) as HHOOK, code, wp, lp)
+    }
+}
+
+/// 설치 스레드 → GUI 스레드: 진행을 다시 읽게 한다
+pub fn post_progress() {
+    let s = SURFACE.load(Ordering::SeqCst) as HWND;
+    if !s.is_null() {
+        unsafe { PostMessageW(s, WM_APP_PROGRESS, 0, 0) };
+    }
+}
+
+pub fn unhook() {
+    let hk = HOOK.swap(0, Ordering::SeqCst);
+    if hk != 0 {
+        unsafe { UnhookWindowsHookEx(hk as HHOOK) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fi(code: &str, kind: Kind, fixed: bool, rb: &str) -> Failure {
+        failure_for(&FailInput {
+            code: code.into(),
+            kind,
+            fixed,
+            update: fixed,
+            rollback: rb.into(),
+            win11: true,
+        })
+    }
+
+    #[test]
+    fn useless_retry_causes_have_close() {
+        assert_eq!(
+            fi("disk-full", Kind::Install, false, "ok").buttons,
+            Buttons::Close
+        );
+        assert_eq!(
+            fi("no-write-permission", Kind::Install, false, "none").buttons,
+            Buttons::Close
+        );
+        assert_eq!(
+            fi("msi-uninstall-failed", Kind::Install, false, "none").buttons,
+            Buttons::Close
+        );
+        assert_eq!(
+            fi("file-locked", Kind::Install, false, "ok").buttons,
+            Buttons::Retry
+        );
+    }
+
+    #[test]
+    fn state_line_only_when_true() {
+        assert_eq!(
+            fi("file-locked", Kind::Install, false, "ok").state,
+            Some("cuiStateRolledBack")
+        );
+        assert_eq!(
+            fi("file-locked", Kind::Install, true, "ok").state,
+            Some("common.keepUsing")
+        );
+        let p = fi("file-locked", Kind::Install, false, "partial");
+        assert_eq!(p.state, None);
+        assert_eq!(p.code, "file-locked-partial");
+        assert_eq!(
+            fi("disk-full", Kind::Install, false, "none").state,
+            Some("cuiStateNothing")
+        );
+    }
+
+    #[test]
+    fn passive_table() {
+        let f = fi("disk-full", Kind::Passive, true, "none");
+        assert_eq!(f.buttons, Buttons::Open);
+        assert_eq!(f.todo, "cuiDoDiskFullPassive");
+        assert_eq!(f.title, "cuiFailUpdate");
+        let f = fi("app-close-failed", Kind::Passive, true, "none");
+        assert_eq!(f.buttons, Buttons::Retry);
+        assert_eq!(f.state, Some("common.keepUsing"));
+        let f = fi("unknown", Kind::Passive, true, "partial");
+        assert_eq!(f.todo, "cuiDoReinstall");
+        assert_eq!(f.state, None);
+    }
+
+    #[test]
+    fn exit_codes() {
+        assert_eq!(fi("disk-full", Kind::Install, false, "ok").exit, 112);
+        assert_eq!(
+            fi("no-write-permission", Kind::Install, false, "ok").exit,
+            5
+        );
+        assert_eq!(fi("file-locked", Kind::Install, false, "ok").exit, 32);
+        assert_eq!(fi("msi-busy", Kind::Install, false, "none").exit, 1618);
+        assert_eq!(fi("unknown", Kind::Install, false, "ok").exit, 1603);
+    }
+
+    #[test]
+    fn uninstall_table() {
+        let f = fi("file-locked", Kind::Uninstall, true, "partial");
+        assert_eq!(f.state, Some("cuiStatePartial"));
+        assert_eq!(f.todo, "cuiDoCloseOther");
+        assert_eq!(f.title, "cuiUnFailed");
+    }
+}

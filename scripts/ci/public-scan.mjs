@@ -64,6 +64,16 @@ export const HEX_ID_ALLOWLIST = new Set([
   '000000000000000000000000000000000c04',
 ]);
 
+// Microsoft가 공개한 고정 GUID(소문자, 대시 형식). 사용자·영상과 무관한 OS 인터페이스 ID라 공개해도 된다.
+// Windows 설치기(app/src-tauri/windows/)가 폴더 고르기 대화상자를 COM으로 부르고 Tauri NSIS 템플릿이 WebView2를 찾는다.
+// 값을 더할 때는 출처(Windows SDK 헤더 이름)를 주석에 함께 적는다.
+export const PUBLIC_GUID_ALLOWLIST = new Set([
+  'dc1c5a9c-e88a-4dde-a5a1-60f82a20aef7', // CLSID_FileOpenDialog (ShObjIdl_core.h)
+  'd57c7288-d4ad-4768-be02-9d969532d960', // IID_IFileOpenDialog (ShObjIdl_core.h)
+  '43826d1e-e718-42ee-bc55-a1e261c37bfe', // IID_IShellItem (ShObjIdl_core.h)
+  'f3017226-fe2a-4295-8bdf-00c3a9a7e4c5', // WebView2 런타임 EdgeUpdate 클라이언트 ID(Tauri NSIS 템플릿 WEBVIEW2APPGUID)
+]);
+
 // 이 파일과 테스트가 스스로 걸리지 않도록 일부 패턴은 조각을 이어 만든다.
 const KEY_ENDPOINT = [new RegExp('aes' + '[-_]key', 'i'), new RegExp('encryption' + '/videos', 'i')];
 const AES_RESEARCH = new RegExp(['key' + 'UriTemplate', 'aes' + '128-cbc', 'DASH' + '-SEA'].join('|'), 'i');
@@ -143,9 +153,9 @@ function rulesOf(s, hits) {
     if (!HEX_ID_ALLOWLIST.has(m[1].toLowerCase())) hits.add('hex-id');
   }
   for (const m of s.matchAll(
-    /(?<![0-9A-Za-z])([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4})-[0-9a-f]{12}(?![0-9A-Za-z])/gi,
+    /(?<![0-9A-Za-z])(([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4})-[0-9a-f]{12})(?![0-9A-Za-z])/gi,
   )) {
-    if (nonZeroHex(m[1])) hits.add('hex-id'); // 가짜 UUID는 앞 네 묶음이 0이다
+    if (nonZeroHex(m[2]) && !PUBLIC_GUID_ALLOWLIST.has(m[1].toLowerCase())) hits.add('hex-id'); // 가짜 UUID는 앞 네 묶음이 0이다
   }
   for (const m of s.matchAll(/V1([0-9a-f]{60,})/g)) {
     if (!/^0+[0-9a-f]{0,2}$/.test(m[1])) hits.add('hex-id'); // 가짜 inKey: 0으로 채우고 끝 두 글자만 다르다

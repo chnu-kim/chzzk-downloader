@@ -21,6 +21,7 @@ import {
   lineRules,
   loadDenylist,
   parseRange,
+  PUBLIC_GUID_ALLOWLIST,
   PRIVATE_COMMITS_PATH,
   pngParts,
   scanBuffer,
@@ -110,6 +111,15 @@ test('자리표시자와 가짜 ID는 통과한다', () => {
     'hdntl=exp=0~acl=*/kr/*~data=hdntl~hmac=tok1/x.m4v', // hex가 아닌 자리표시자
   ];
   for (const line of ok) assert.deepEqual(lineRules(line), [], line);
+});
+
+test('공개 Windows GUID는 정확히 그 값만 통과한다(대소문자 무관, 한 글자만 달라도 잡는다)', () => {
+  for (const g of PUBLIC_GUID_ALLOWLIST) {
+    assert.deepEqual(lineRules('g "{' + g.toUpperCase() + '}"'), [], g);
+    assert.deepEqual(lineRules('id=' + g), [], g);
+    const near = g.slice(0, -1) + (g.endsWith('0') ? '1' : '0');
+    assert.ok(lineRules('g "{' + near + '}"').includes('hex-id'), near);
+  }
 });
 
 test('표기를 바꿔도 규칙이 잡는다', () => {

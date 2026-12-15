@@ -11,13 +11,13 @@ import { CHANNEL_ID } from "../store/allowlist";
 import { COPY } from "./copy";
 import { flashCookie } from "./flash";
 import { renderDelegationDone, renderInvite, renderInviteConfirm, renderInviteOwn } from "./invite-view";
-import { noticePage } from "./pages";
+import { NEXT, noticePage } from "./pages";
 import { oneField } from "./request";
 import { doneLocation, guardWebPost, memberNav, readWebSession, seeOther, toHome, webSessionOf } from "./web-session";
 import type { Nav } from "./layout";
 
 /** 없음·만료·사용됨·형식 밖을 가르지 않는 하나의 404(delegation.md §11) */
-const gonePage = (ctx: Ctx, nav: Nav): Response => noticePage(ctx.config, 404, COPY.invite.gone.title, COPY.invite.gone.body, { nav });
+const gonePage = (ctx: Ctx, nav: Nav): Response => noticePage(ctx.config, 404, COPY.invite.gone.title, COPY.invite.gone.body, { nav, links: [NEXT.editors] });
 
 /** workerd가 없는 RPC 메서드를 부를 때 던지는 모양: TypeError이고 메시지가 RPC와 따옴표 친 메서드 이름을 품는다 */
 const missingRpc = (e: unknown, method: string): boolean => e instanceof TypeError && e.message.includes("RPC") && e.message.includes(`"${method}"`);
@@ -34,7 +34,7 @@ export async function inviteGet(req: Request, ctx: Ctx): Promise<Response> {
     if (missingRpc(e, "invitePage")) return null;
     throw e;
   });
-  if (p === null) return noticePage(ctx.config, 503, COPY.invite.unavailable.title, COPY.retryLater.body);
+  if (p === null) return noticePage(ctx.config, 503, COPY.invite.unavailable.title, COPY.retryLater.body, { links: [NEXT.editors] });
   // 읽기 페이지는 상태를 바꾸지 않는다: 형식 밖·끝난 세션 쿠키도 지우지 않는다(106 D-12)
   const s = p.web !== null && p.web.ok ? webSessionOf(p.web) : null;
   const nav: Nav = s === null ? { kind: "auth" } : memberNav(s);
@@ -46,10 +46,10 @@ export async function inviteGet(req: Request, ctx: Ctx): Promise<Response> {
     case "already":
       return seeOther("/me", [flashCookie(ctx.cookies, "alreadyEditor")]);
     case "full":
-      return noticePage(ctx.config, 409, COPY.invite.full.title, COPY.invite.full.body, { nav });
+      return noticePage(ctx.config, 409, COPY.invite.full.title, COPY.invite.full.body, { nav, links: [NEXT.editors] });
     case "open":
       return s === null
-        ? renderInvite(ctx.config, { ownerName: v.ownerName, token })
+        ? renderInvite(ctx.config, { ownerName: v.ownerName, token, entry: entryContext(req.headers) })
         : renderInviteConfirm(ctx.config, { ownerName: v.ownerName, me: s.channelName, csrf: s.csrf, token, nav });
   }
 }

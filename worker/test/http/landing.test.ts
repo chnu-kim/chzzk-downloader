@@ -202,7 +202,7 @@ describe("내 기기(/me, ADR-0043)", () => {
     expect(at(COPY.meLead)).toBeLessThan(at(c.collect));
     expect(at(c.revoke)).toBeLessThan(at('<a href="/privacy">'));
     expect(at('<a href="/privacy">')).toBeLessThan(at('action="/auth/web/start"'));
-    expect(t).toContain(`<button type="submit" class="btn btn-primary">${COPY.loginWithChzzk}</button>`);
+    expect(t).toContain(`<button type="submit" class="btn btn-primary btn-lg">${COPY.loginWithChzzk}</button>`);
     expect(t).not.toContain('name="csrf"');
   });
 

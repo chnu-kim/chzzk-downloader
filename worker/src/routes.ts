@@ -17,6 +17,7 @@ import { delegationsLeave, editorsInvite, editorsRemove } from "./http/editors";
 import { delegationDone, delegationLeave, inviteAccept, inviteGet } from "./http/invite";
 import { health } from "./http/health";
 import { renderNotFound } from "./http/docs-view";
+import { serverErrorPage } from "./http/pages";
 import { download, landing, mePage, meRevoke, webLogout } from "./http/landing";
 import { notice } from "./http/notice";
 import { doc, docsHome, docsSlash, help, licenses, privacy, terms } from "./http/reading";
@@ -144,6 +145,42 @@ export function matchPattern(pattern: string, pathname: string): Record<string, 
 /** 표에 없는 GET이 JSON not_found로 남는 접두(앱·도구가 읽는 API와 폼 경로, 끝 '/'를 뗀 주소 자체도). 그 밖의 GET은 HTML 404다(ADR-0044, Accept로 가르지 않는다) */
 export const JSON_PREFIXES: readonly string[] = ["/api/", "/auth/", "/update/", "/releases/", "/assets/", "/me/", "/admin/", "/invite/"];
 
+/**
+ * 사람이 브라우저로 여는 화면 경로(GET 페이지와 웹 폼 POST). 핸들러가 던지면 JSON internal 대신 HTML 서버 오류 페이지다(spec-ia §7.6 5xx 공통).
+ * 앱·도구가 읽는 경로(JSON·바이너리·리디렉션만 내는 콜백)는 넣지 않는다: 계속 JSON internal이다. 키는 "메서드 패턴"이고 모두 ROUTES에 있어야 한다(routes.test)
+ */
+export const PAGE_ROUTES: ReadonlySet<string> = new Set([
+  "GET /auth/login/:handle",
+  "POST /auth/login/:handle",
+  "POST /auth/web/start",
+  "GET /auth/done",
+  "POST /auth/claim/cancel",
+  "GET /",
+  "GET /download",
+  "GET /me",
+  "POST /auth/web/logout",
+  "POST /me/sessions/:id/revoke",
+  "GET /admin",
+  "POST /admin/allow",
+  "POST /admin/disallow",
+  "POST /admin/auto-allow",
+  "POST /admin/sessions/:id/revoke",
+  "POST /admin/denied/:channelId/allow",
+  "POST /admin/denied/:channelId/dismiss",
+  "GET /admin/:channelId/disallow",
+  "GET /help",
+  "GET /privacy",
+  "GET /licenses",
+  "GET /terms",
+  "GET /docs",
+  "GET /docs/:slug",
+  "GET /invite/:token",
+  "POST /invite/:token/start",
+  "POST /invite/:token/accept",
+  "GET /me/delegations/done/:owner",
+  "POST /me/delegations/leave",
+]);
+
 /** 표에 없는 경로의 응답 모양 */
 export const notFoundKind = (method: string, pathname: string): "page" | "json" =>
   method === "GET" && !JSON_PREFIXES.some((p) => pathname.startsWith(p) || pathname === p.slice(0, -1)) ? "page" : "json";
@@ -208,7 +245,8 @@ async function route(req: Request, env: Env, now: number, say: Logger): Promise<
   } catch (e) {
     // 메시지에는 URL이 들어 있을 수 있어 이름만 남긴다(§14)
     say("http.internal", { level: "error", route: r.pattern, method: r.method, errorName: e instanceof Error ? e.name : "unknown" });
-    return errorJson(500, "internal");
+    // 화면 경로는 사람이 읽는 서버 오류 페이지(상태 코드는 같은 500), 그 밖은 JSON
+    return PAGE_ROUTES.has(`${r.method} ${r.pattern}`) ? serverErrorPage(config) : errorJson(500, "internal");
   }
 }
 

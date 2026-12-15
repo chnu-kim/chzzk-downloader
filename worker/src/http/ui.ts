@@ -12,17 +12,18 @@ export function csrfInput(csrf: string): SafeHtml {
 
 /**
  * 한 번 누르는 POST 버튼(폼 하나). 여러 개는 호출하는 쪽이 `.actions`로 감싼다. 위험 표시(tone)는 되돌릴 수 없는 최종 단계에만 쓴다(§7.2).
- * fields는 숨은 입력이다
+ * fields는 숨은 입력이다. lg는 독립 버튼 높이(--control-h-lg, ADR-0046), a11y는 같은 이름 버튼이 여럿일 때 행 이름을 담은 이름이다(보이는 글자를 품는다, WCAG 2.5.3)
  */
 export function postButton(
   action: string,
   csrf: string,
   label: string,
-  o: { tone?: "danger"; primary?: boolean; fields?: Readonly<Record<string, string>> } = {},
+  o: { tone?: "danger"; primary?: boolean; lg?: boolean; a11y?: string; fields?: Readonly<Record<string, string>> } = {},
 ): SafeHtml {
   const hidden = Object.entries(o.fields ?? {}).map(([k, v]) => html`<input type="hidden" name="${k}" value="${v}">`);
-  const cls = `btn${o.primary === true ? " btn-primary" : ""}${o.tone === "danger" ? " tone-danger" : ""}`;
-  return html`<form method="post" action="${action}">${csrfInput(csrf)}${hidden}<button type="submit" class="${cls}">${label}</button></form>`;
+  const cls = `btn${o.primary === true ? " btn-primary" : ""}${o.lg === true ? " btn-lg" : ""}${o.tone === "danger" ? " tone-danger" : ""}`;
+  const name = o.a11y === undefined ? "" : html` aria-label="${o.a11y}"`;
+  return html`<form method="post" action="${action}">${csrfInput(csrf)}${hidden}<button type="submit" class="${cls}"${name}>${label}</button></form>`;
 }
 
 /** 버튼 모양 링크 `a.btn` */
@@ -36,6 +37,7 @@ const TONE_ICON = { info: "info", warning: "triangle-alert", danger: "circle-x" 
 
 /**
  * 알림(Notice). 라이브 영역 역할은 글자 요소(.notice-text)에 둔다(앱 Notice와 같다). 기본 역할: 위험은 alert, 그 밖은 status.
+ * role "none"은 페이지를 열 때부터 있는 정적 안내다(로그인 확인의 경고, spec-ia §8.2: 진입 때 끼어드는 라이브 영역을 만들지 않는다).
  * banner는 이름 붙은 영역(section) 안에 놓이고 main의 첫 자식이다(제목이 없으면 본문이 이름이다)
  */
 export function notice(o: {
@@ -45,14 +47,15 @@ export function notice(o: {
   title?: string;
   body: HtmlValue;
   banner?: boolean;
-  role?: "status" | "alert";
+  role?: "status" | "alert" | "none";
   id?: string;
 }): SafeHtml {
   const base = o.id ?? "notice";
   const role = o.role ?? (o.tone === "danger" ? "alert" : "status");
+  const live = role === "none" ? "" : html` role="${role}" aria-atomic="true"`;
   const body = typeof o.body === "string" ? html`<p>${o.body}</p>` : o.body;
   const title = o.title === undefined ? "" : html`<p class="notice-title" id="${base}-title">${o.title}</p>`;
-  const box = html`<div class="notice ${o.banner === true ? "notice-banner" : "notice-inline"} tone-${o.tone}">${icon(o.icon ?? TONE_ICON[o.tone])}<div class="notice-text" role="${role}" aria-atomic="true">${title}<div id="${base}-body">${body}</div></div></div>`;
+  const box = html`<div class="notice ${o.banner === true ? "notice-banner" : "notice-inline"} tone-${o.tone}">${icon(o.icon ?? TONE_ICON[o.tone])}<div class="notice-text"${live}>${title}<div id="${base}-body">${body}</div></div></div>`;
   if (o.banner !== true) return box;
   return html`<section aria-labelledby="${base}-${o.title === undefined ? "body" : "title"}">${box}</section>`;
 }

@@ -8,7 +8,7 @@ import type { MySessionView } from "../../src/store/types";
 const CONFIG = { authorizeUrl: "https://chzzk.example.invalid/authorize", publicOrigin: "https://worker.test" } as unknown as Config;
 const CSRF = "C".repeat(43);
 const dev = (id: string, o: Partial<MySessionView> = {}): MySessionView => ({ id, kind: "web", client: null, createdAt: Date.UTC(2030, 0, 1), lastSeenAt: Date.UTC(2030, 0, 1), ...o });
-const member = (o: Partial<MemberModel> = {}): MemberModel => ({ csrf: CSRF, currentSessionId: "s1", devices: [dev("s1"), dev("s2", { kind: "app", client: "app/0.2.0 macos" })], ...o });
+const member = (o: Partial<MemberModel> = {}): MemberModel => ({ csrf: CSRF, currentSessionId: "s1", expiresAt: Date.UTC(2030, 0, 1, 12), devices: [dev("s1"), dev("s2", { kind: "app", client: "app/0.2.0 macos" })], ...o });
 const anon: MeModel = { nav: { kind: "anon" }, flash: null, member: null };
 const authed = (m: Partial<MemberModel> = {}, o: { channelName?: string; isAdmin?: boolean } = {}): MeModel => ({
   nav: { kind: "member", channelName: o.channelName ?? "이름", isAdmin: o.isAdmin ?? false },
@@ -42,14 +42,14 @@ describe("모양 공통", () => {
 });
 
 describe("비로그인", () => {
-  it("로그인 이유 → 고지 네 줄 → 처리방침 링크 → 폼(#start) → loginTwice, 채움 버튼은 로그인 하나", async () => {
+  it("로그인 이유 → 고지 제목·네 줄 → 처리방침 링크 → 폼(#start) → loginTwice, 채움 버튼은 로그인 하나(lg)", async () => {
     const t = await render(anon);
     const c = COPY.landing.consent;
-    const order = [COPY.meLead, c.collect, c.use, c.exclude, c.revoke, 'href="/privacy"', 'action="/auth/web/start"', COPY.loginTwice].map((s) => t.indexOf(s));
+    const order = [COPY.meLead, COPY.consentTitle, c.collect, c.use, c.exclude, c.revoke, 'href="/privacy"', 'action="/auth/web/start"', COPY.loginTwice].map((s) => t.indexOf(s));
     expect(order.every((i) => i > -1)).toBe(true);
     expect([...order].sort((x, y) => x - y)).toEqual(order);
     expect(t).toContain('<div id="start" class="cta">');
-    expect(t).toContain(`<button type="submit" class="btn btn-primary">${COPY.loginWithChzzk}</button>`);
+    expect(t).toContain(`<button type="submit" class="btn btn-primary btn-lg">${COPY.loginWithChzzk}</button>`);
     expect(count(t, /btn-primary/g)).toBe(1);
     expect(t).not.toContain('name="csrf"');
     expect(t).not.toContain('id="devices"');
@@ -65,11 +65,24 @@ describe("로그인: 내 기기와 로그아웃", () => {
     expect(t).not.toContain("<b>x");
   });
 
-  it("현재 세션 행에만 이 브라우저 표시, 행머리는 종류", async () => {
+  it("요약 줄 둘째: 이 브라우저의 로그인이 끝나는 시각(한국 시간)", async () => {
     const t = await render(authed());
-    expect(t.split(COPY.thisBrowser)).toHaveLength(2);
-    expect(t).toContain(`<th scope="row">웹 · ${COPY.thisBrowser}</th>`);
-    expect(t).toContain('<th scope="row">앱</th>');
+    expect(t).toContain(`<p class="meta">${COPY.webSessionEnds("2030. 1. 1. 오후 9:00")}</p>`);
+  });
+
+  it("현재 세션 행에만 이 브라우저 글자 배지, 행머리는 사람이 읽는 기기 이름(spec-ia §7.3)", async () => {
+    const t = await render(authed());
+    const table = t.slice(t.indexOf('aria-labelledby="devices-caption"'));
+    expect(table.split(`<span class="badge">${COPY.thisBrowser}</span>`)).toHaveLength(2);
+    expect(t).toContain(`<th scope="row">${COPY.webDevice} <span class="badge">${COPY.thisBrowser}</span></th>`);
+    expect(t).toContain(`<th scope="row">${COPY.appDevice("0.2.0", "macOS")}</th>`);
+  });
+
+  it("끊으면 생기는 일(보존 일수는 REVOKED_KEEP_MS)이 표 앞에 있다", async () => {
+    const t = await render(authed());
+    const effect = t.indexOf(COPY.revokeEffect(30));
+    expect(effect).toBeGreaterThan(t.indexOf(COPY.devicesLead));
+    expect(effect).toBeLessThan(t.indexOf('aria-labelledby="devices-caption"'));
   });
 
   it("표: caption에 tableTimeNote, 마지막 열 머리는 숨김 colAction, 시각은 D49 형식(.num), 끊기는 .btn", async () => {
@@ -78,7 +91,9 @@ describe("로그인: 내 기기와 로그아웃", () => {
     expect(table).toContain(`<caption id="devices-caption">${COPY.devicesListTitle}. ${COPY.tableTimeNote}</caption>`);
     expect(table).toContain(`<th scope="col"><span class="sr-only">${COPY.colAction}</span></th>`);
     expect(table).toContain('<td><span class="when num">2030. 1. 1.</span> <span class="when num">오전 9:00</span></td>');
-    expect(table).toContain('<button type="submit" class="btn">끊기</button>');
+    // 같은 [끊기]가 행마다 있으므로 접근 이름이 행의 기기 이름을 품는다(WCAG 2.4.6)
+    expect(table).toContain(`<button type="submit" class="btn" aria-label="${COPY.revokeA11y(COPY.webDevice)}">${COPY.revoke}</button>`);
+    expect(table).toContain(`aria-label="${COPY.revokeA11y(COPY.appDevice("0.2.0", "macOS"))}"`);
     expect(table).toContain('action="/me/sessions/s1/revoke"');
     expect(table).toContain('action="/me/sessions/s2/revoke"');
     expect(table).not.toContain("KST");
@@ -88,12 +103,12 @@ describe("로그인: 내 기기와 로그아웃", () => {
     const t = await render(authed());
     expect(t.split(`<input type="hidden" name="csrf" value="${CSRF}">`)).toHaveLength(4);
     expect(t).toContain('<div class="actions"><form method="post" action="/auth/web/logout">');
-    expect(t).toContain(`class="btn">${COPY.logout}</button>`);
+    expect(t).toContain(`class="btn btn-lg">${COPY.logout}</button>`);
     expect(t).not.toContain("btn-primary");
   });
 
   it("기기 정보는 이스케이프된다", async () => {
-    const t = await render(authed({ devices: [dev("s1", { client: "<script>c</script>" })] }));
+    const t = await render(authed({ devices: [dev("s1", { kind: "app", client: "<script>c</script>" })] }));
     expect(t).toContain("&lt;script&gt;c&lt;/script&gt;");
     expect(t).not.toContain("<script");
   });
@@ -107,7 +122,7 @@ describe("로그인: 내 기기와 로그아웃", () => {
   it("관리 링크는 머리글이 아니라 본문의 관리자 줄이 맡는다(ADR-0041·0043)", async () => {
     const t = await render(authed({}, { isAdmin: true }));
     expect(count(t, /href="\/admin"/g)).toBe(1);
-    expect(mainOf(t)).toContain(`<h2 id="admin">${COPY.adminLink}</h2><p><a href="/admin">${COPY.adminScreen}</a></p>`);
+    expect(mainOf(t)).toContain(`<h2 id="admin">${COPY.adminLink}</h2><ul class="status-links"><li><a href="/admin">${COPY.adminScreen}</a></li></ul>`);
     expect(await render(authed())).not.toContain('href="/admin"');
   });
 

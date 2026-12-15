@@ -14,7 +14,7 @@ import { flashCookie, readFlash } from "./flash";
 import { renderDownload, renderLanding } from "./landing-view";
 import { renderMe } from "./me-view";
 import { currentNotice } from "./notice";
-import { noticePage } from "./pages";
+import { NEXT, noticePage } from "./pages";
 import { releaseBucket } from "./r2";
 import { loadSums } from "./releases";
 import { guardWebPost, memberNav, readWebSession, seeOther, setCookieHeaders } from "./web-session";
@@ -128,7 +128,7 @@ export async function mePage(req: Request, ctx: Ctx): Promise<Response> {
   const base = { flash: f.kind, ...(headers === undefined ? {} : { headers }) } as const;
   if (!r.ok) return renderMe(ctx.config, { ...base, nav: { kind: "anon" }, member: null });
   const devices = await ctx.store.mySessions(r.s.channelId, ctx.now);
-  return renderMe(ctx.config, { ...base, nav: memberNav(r.s), member: { csrf: r.s.csrf, currentSessionId: r.s.sessionId, devices } });
+  return renderMe(ctx.config, { ...base, nav: memberNav(r.s), member: { csrf: r.s.csrf, currentSessionId: r.s.sessionId, expiresAt: r.s.expiresAt, devices } });
 }
 
 /**
@@ -140,7 +140,7 @@ export async function meRevoke(req: Request, ctx: Ctx): Promise<Response> {
   if (!g.ok) return g.response;
   const id = ctx.params.id;
   // 404는 형식이 틀린 경로 값에만 쓴다
-  if (!isId(id)) return noticePage(ctx.config, 404, COPY.notFound.title, COPY.notFound.body, { nav: memberNav(g.s) });
+  if (!isId(id)) return noticePage(ctx.config, 404, COPY.notFound.title, COPY.notFound.body, { nav: memberNav(g.s), links: [NEXT.me] });
   // 이미 끊겼거나 없는 대상은 오류가 아니다(멱등): 내 기기로 보내고 "이미 처리되었습니다"를 한 번 알린다
   if (!(await ctx.store.revokeMine(g.s.channelId, id, ctx.now))) return seeOther("/me", [flashCookie(ctx.cookies, "alreadyDone")]);
   return seeOther("/me", id === g.s.sessionId ? [clearCookie(ctx.cookies, "session")] : []);

@@ -100,7 +100,7 @@ describe("관리자 판정", () => {
     const res = await s.b.get("/admin");
     expect(res.status).toBe(200);
     const t = await res.text();
-    for (const h of ["관리자", "자동 허가", "허가한 채널", "거부된 시도", "차단한 채널", "활성 로그인", "감사 기록"]) expect(t).toContain(`<h2>${h}</h2>`);
+    for (const h of ["관리자", "자동 허가", "허가한 채널", "거부된 시도", "차단한 채널", "활성 로그인", "감사 기록"]) expect(t).toContain(`>${h}</h2>`);
     expect(t).toContain(`<span class="mono">${A1}</span>`);
     expect(t).toContain('<span class="muted">관리자</span>');
     // [허가 빼기…]는 확인 페이지로 가는 링크이고(D54) 관리자 채널 행에는 없다. 최종 폼은 목록 화면에 없다
@@ -416,12 +416,13 @@ describe("차단 확인 페이지(예전의 허가 빼기, D54)", () => {
     expect((main.match(/<form /g) ?? []).length).toBe(1);
     expect((main.match(/tone-danger/g) ?? []).length).toBe(1);
     expect(t).not.toContain("btn-primary");
-    expect(main).toContain(`<a href="/admin">${COPY.confirmDisallow.back}</a>`);
+    expect(main).toContain(`<a class="btn btn-lg" href="/admin">${COPY.cancel}</a>`);
     expect(main).toContain(`name="channelId" value="${B2}"`);
     expect(csrfIn(t)).toBe(s.csrf);
     // 본문: 허가한 채널의 이름과 활성 로그인 수
     const row = (await adminSnapshot()).allowlist.find((r) => r.channelId === B2);
-    expect(t).toContain(COPY.confirmDisallow.body(row?.channelName ?? "—", row?.activeSessions ?? 0));
+    expect(t).toContain(`<th scope="row">${row?.channelName ?? "—"}</th>`);
+    expect(t).toContain(COPY.confirmDisallow.sessions(row?.activeSessions ?? 0));
     // 두 번 열어도, 그 사이에도 DO의 상태·감사 기록은 같다
     await s.b.get(confirmPath(B2));
     expect(JSON.stringify(await adminSnapshot())).toBe(before);
@@ -434,7 +435,8 @@ describe("차단 확인 페이지(예전의 허가 빼기, D54)", () => {
     const row = (await adminSnapshot()).allowlist.find((r) => r.channelId === B2);
     expect(row?.activeSessions).toBeGreaterThan(0);
     const t = await (await admin.b.get(confirmPath(B2))).text();
-    expect(t).toContain(COPY.confirmDisallow.body(row?.channelName ?? "—", row?.activeSessions ?? 0));
+    expect(t).toContain(`<th scope="row">${row?.channelName ?? "—"}</th>`);
+    expect(t).toContain(COPY.confirmDisallow.sessions(row?.activeSessions ?? 0));
   });
 
   it("허가에도 차단에도 없는 채널은 200(미리 막는다), 이미 차단되고 허가가 없으면 멱등 303 /admin + alreadyDone(allowlist-open.md §3.7)", async () => {

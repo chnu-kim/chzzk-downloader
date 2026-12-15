@@ -10,23 +10,44 @@ export const COPY = {
   // 랜딩 <title>·OG 제목. htmlPage가 이 값이면 " · 앱 이름" 꼬리를 붙이지 않는다
   siteTitle: "VOD 클립 다운로더 — 치지직 영상을 받는 비공식 도구",
   errorTitlePrefix: "오류: ",
-  loginTitle: "VOD 클립 다운로더 로그인",
+  // 앱 로그인 확인(S12, ADR-0046): 제목 → 단계 셋 → 경고 → 로그인 전 고지 → [계속]
+  loginTitle: "앱 로그인",
+  loginSteps: {
+    a11y: "로그인 순서",
+    chzzk: "[계속]을 누르면 치지직 로그인 화면으로 이동합니다.",
+    signIn: "치지직 계정으로 로그인합니다.",
+    back: "로그인이 끝나면 앱으로 돌아갑니다. 이 브라우저 창은 닫아도 됩니다.",
+  },
   loginWarning: "VOD 클립 다운로더 앱에서 직접 시작한 로그인이 아니면 이 창을 닫으세요. 다른 사람이 보낸 주소라면 계속하지 마세요. 로그인 뒤 주소창에 나오는 주소는 다른 사람에게 보내지 마세요.",
   loginContinue: "계속",
-  // 안내·오류 페이지: 제목이 무슨 일인지, 본문이 다음에 할 일을 말한다(web.md §6.2). 같은 본문은 키 하나를 같이 쓴다
-  linkGone: { title: "로그인 주소 만료", body: "앱으로 돌아가 다시 로그인하세요." },
-  linkUsed: { title: "이미 쓴 로그인 주소" },
-  badRequest: { title: "요청 확인 불가", body: "페이지를 새로 연 뒤 다시 시도하세요." },
+  // 안내·오류 페이지(S19, ADR-0046): 제목이 무슨 일인지, 본문이 왜와 다음에 할 일을 말한다. 같은 본문은 키 하나를 같이 쓴다
+  // 앱 흐름의 공통 다음 할 일(만료·이미 씀·취소·실패): 앱으로 돌아가 다시 시작한다
+  appRetry: { body: "앱으로 돌아가 [치지직으로 로그인]을 다시 누르세요." },
+  linkGone: { title: "로그인 주소 만료", body: "로그인 주소는 잠시 동안만 쓸 수 있고, 이 주소는 쓸 수 있는 시간이 지났습니다." },
+  linkUsed: { title: "이미 쓴 로그인 주소", body: "로그인 주소는 한 번만 쓸 수 있습니다." },
+  badRequest: { title: "요청 확인 불가", body: "다른 탭에서 로그아웃했거나 페이지를 오래 열어 두면 요청을 확인할 수 없습니다. 페이지를 새로 연 뒤 다시 시도하세요." },
   rateLimited: { title: "요청이 너무 많음" },
   busy: { title: "로그인 요청이 많음" },
   retryLater: { body: "잠시 뒤 다시 시도하세요." },
+  // 기다릴 시간을 알 때(Retry-After). wait는 retryWait가 만든 "N초"·"N분"이다
+  retryIn: (wait: string): string => `${wait} 뒤 다시 시도하세요.`,
+  retryWait: (n: number, minutes: boolean): string => (minutes ? `${n}분` : `${n}초`),
   badFormat: { title: "요청 형식 오류" },
-  adminOnly: { title: "관리자 전용 페이지" },
-  outdatedApp: { title: "앱 업데이트 필요", body: "이 사이트 첫 화면에서 새 버전을 받아 설치하세요." },
+  adminOnly: { title: "관리자 전용 페이지", body: "이 페이지는 관리자 채널로 로그인했을 때만 열립니다." },
+  outdatedApp: { title: "앱 업데이트 필요", body: "설치된 앱이 오래되어 지금의 로그인 방식을 쓸 수 없습니다. 새 버전을 받아 설치한 뒤 다시 로그인하세요." },
+  // 처리하지 못한 서버 오류(5xx 공통). 상태 코드 숫자는 쓰지 않는다
+  serverError: { title: "서버 오류", body: "요청을 처리하지 못했습니다. 잠시 뒤 다시 시도하고, 계속되면 아래 메일로 알려 주세요." },
+  // 상태 판의 다음 할 일 링크(spec-ia §7.6). 대상은 pages.ts NEXT 표가 정한다
+  loginGuide: "로그인 방법",
+  updateGuide: "업데이트 방법",
+  editorsDoc: "편집자 문서",
+  getInstaller: "설치 파일 받기",
+  relogin: "다시 로그인",
+  cancel: "취소",
   doneOk: { title: "로그인 완료" },
   doneDenied: {
     title: "로그인 거부",
-    body: "이 채널은 사용 허가가 없습니다. 관리자에게 채널 이름을 알려 주세요. 다른 계정으로 로그인하려면 네이버에서 먼저 로그아웃하세요.",
+    body: "이 채널은 사용 허가가 없습니다. 허가가 필요하면 아래 메일로 채널 이름을 알려 주세요. 다른 계정으로 로그인하려면 네이버에서 먼저 로그아웃하세요.",
     next: "허가를 받은 뒤 다시 로그인하세요.",
     // 거부 이유가 있을 때의 제목·본문(allowlist-open.md §5.3). 이유가 없을 때(부트스트랩·상한 0)는 위의 값을 쓴다
     dailyLimit: { title: "오늘의 새 채널 한도 도달", body: "새로 쓰는 채널은 하루에 받는 수가 정해져 있습니다. 한국 시간 자정이 지난 뒤 다시 로그인하세요." },
@@ -35,9 +56,9 @@ export const COPY = {
     // 초대 줄 아래 [초대 취소]의 안내(106 (차) ②). 잘못된 계정으로 들어온 사람이 스스로 끊는 길이다
     cancelHint: "다른 채널로 로그인했다면 초대를 취소하세요.",
   },
-  doneCancelled: { title: "로그인 취소", body: "로그인을 취소했습니다. 처음 화면에서 다시 로그인할 수 있습니다." },
-  // body = 앱 흐름(또는 흐름을 모를 때), webBody = 웹 흐름
-  doneFailed: { title: "로그인 실패", body: "앱으로 돌아가 다시 시도하세요.", webBody: "처음 화면에서 다시 로그인하세요." },
+  // 앱 흐름(또는 흐름을 모를 때)은 appRetry.body가 첫 문장이다(ADR-0046). webBody = 웹 흐름, 아래 [다시 로그인]으로 이어진다
+  doneCancelled: { title: "로그인 취소", webBody: "치지직 로그인 화면에서 로그인을 취소했습니다." },
+  doneFailed: { title: "로그인 실패", body: "로그인을 마치지 못했습니다.", webBody: "로그인을 마치지 못했습니다. [다시 로그인]을 눌러 처음부터 다시 하세요." },
   // 웹 흐름의 실패 × 카카오톡 인앱에서만 덧붙이는 한 단락(막지 않고 실패 뒤에만 보충한다, web.md §6.1)
   inAppHint: "카카오톡 안에서 연 화면에서는 로그인이 끊길 수 있습니다. 기본 브라우저에서 이 주소를 다시 여세요.",
   channelLabel: "채널",
@@ -46,9 +67,12 @@ export const COPY = {
   // csrf·Origin이 맞지 않은 관리 POST의 오류 페이지에서 원래 화면으로 가는 링크(web.md §6.2)
   reloadAdmin: "관리 화면 새로 열기",
   // 단계 (e) 배선이 미리 넣은 키(content.md §15.3·§11 값 그대로). 참조는 각 묶음이 만든다(DC11은 그 뒤에 0이 된다)
+  // 로그인 전 고지 네 줄의 제목(로그인 폼이 있는 응답: 내 기기·앱 로그인 확인·초대, spec-ia §1.2)
+  consentTitle: "개인정보 안내",
   landing: {
     consent: {
-      collect: "로그인하면 채널 이름과 채널 ID만 받습니다.",
+      // ‘만’으로 단정하지 않는다: 앱 로그인은 앱 버전과 운영체제 이름도 저장한다(처리방침 1-2, u-privacy §10)
+      collect: "로그인하면 치지직에서 채널 이름과 채널 ID를 받습니다. 앱으로 로그인하면 앱 버전과 운영체제 이름도 저장합니다.",
       use: "허가 확인과 ‘내 기기’ 표시, 편집자 목록에만 씁니다.",
       exclude: "네이버 비밀번호는 받지 않습니다.",
       revoke: "로그인한 기기는 ‘내 기기’에서 끊을 수 있습니다.",
@@ -163,29 +187,43 @@ export const COPY = {
   invite: {
     title: (owner: string): string => `‘${owner}’ 채널의 편집자 초대`,
     body: "치지직으로 로그인하면 이 채널의 편집자가 되고, 앱에서 이 채널의 영상과 클립을 받을 수 있습니다. 받은 영상은 내 컴퓨터에만 저장됩니다.",
-    consent: {
-      use: (owner: string): string => `허가 확인과 ‘내 기기’ 표시, ‘${owner}’ 채널의 편집자 목록에만 씁니다.`,
+    // 편집자가 되면 할 수 있는 것과 없는 것(spec-ia S15, help/editors 사실). 제목은 a11y가 아니라 보이는 h2다
+    scopeTitle: "편집자가 되면",
+    scope: {
+      can: "이 채널의 다시보기와 클립을 앱에서 받을 수 있습니다.",
+      live: "이 채널의 생방송은 녹화할 수 없습니다.",
       revoke: "편집자는 언제든 그만둘 수 있고, 채널 주인도 언제든 뺄 수 있습니다.",
     },
+    // 초대 주소의 유효 기간(INVITE_TTL_MS에서 일수를 계산한다)
+    validity: (days: number): string => `초대 주소는 만든 때부터 ${days}일 동안 한 번만 쓸 수 있습니다.`,
+    consent: {
+      use: (owner: string): string => `허가 확인과 ‘내 기기’ 표시, ‘${owner}’ 채널의 편집자 목록에만 씁니다.`,
+    },
+    // 로그인 전에 미리 알리는 다른 계정 길(spec-ia §7.4)
+    otherAccount: "다른 치지직 계정으로 받아야 하면 네이버에서 먼저 로그아웃한 뒤 로그인하세요.",
     confirm: {
       title: (owner: string): string => `‘${owner}’ 채널의 편집자가 될까요?`,
       owner: "맡기는 채널",
+      // 확인 표의 caption
+      caption: "초대 내용",
       body: (owner: string): string => `편집자가 되면 앱에서 ‘${owner}’ 채널의 영상과 클립을 받을 수 있습니다.`,
       body2: (owner: string): string => `내 채널 이름이 ‘${owner}’ 채널의 편집자 목록에 보입니다. 언제든 그만둘 수 있습니다.`,
     },
     accept: "편집자 되기",
-    own: { title: "내 채널의 초대 주소", body: "이 주소는 편집자에게 보내세요." },
-    gone: { title: "초대 주소 만료", body: "채널 주인에게 새 초대 주소를 받으세요." },
-    full: { title: "더 맡을 수 없음", body: "채널 주인이나 관리자에게 알려 주세요." },
+    own: { title: "내 채널의 초대 주소", body: "이 주소는 편집자에게 보내세요. 내 채널의 초대 주소로는 편집자가 될 수 없습니다." },
+    gone: { title: "초대 주소 만료", body: "초대 주소는 한 번만, 정해진 기간 안에만 쓸 수 있습니다. 채널 주인에게 새 초대 주소를 받으세요." },
+    full: { title: "더 맡을 수 없음", body: "이 채널의 편집자 수나 내가 맡은 채널 수가 한도에 닿았습니다. 채널 주인이나 관리자에게 알려 주세요." },
     // 배포 중 잠깐(새 Worker가 옛 저장소를 만남). 본문은 COPY.retryLater.body
     unavailable: { title: "초대 주소 열 수 없음" },
   },
   inviteDone: {
     title: (owner: string): string => `‘${owner}’ 채널 편집자 등록 완료`,
-    body: (owner: string): string => `이제 앱에서 ‘${owner}’ 채널의 영상 주소를 붙여넣으면 받을 수 있습니다.`,
+    body: (owner: string): string => `이제 앱에서 ‘${owner}’ 채널의 영상과 클립을 받을 수 있습니다.`,
+    // 다음 할 일 두 단계(ol, spec-ia §7.4)
+    open: (owner: string): string => `컴퓨터에서 앱을 열고 ‘${owner}’ 채널의 영상 주소를 붙여넣으세요.`,
     refresh: "앱이 이미 열려 있다면 영상 카드의 [다시 불러오기]를 누르세요.",
-    desktop: "앱은 컴퓨터에 설치합니다.",
-    otherAccount: "다른 계정으로 하려 했다면 아래에서 그만둔 뒤 처음 화면과 네이버에서 로그아웃하고, 채널 주인에게 새 초대 주소를 받으세요.",
+    desktop: "앱은 컴퓨터에 설치합니다. 휴대폰에서 이 화면을 열었다면 컴퓨터의 앱에서 위 순서대로 하세요.",
+    otherAccount: "다른 계정으로 하려 했다면 아래에서 그만둔 뒤 ‘내 기기’와 네이버에서 로그아웃하고, 채널 주인에게 새 초대 주소를 받으세요.",
   },
   // flash 알림(종류 코드 → 문구, layout.ts flashNotice)
   delegationLeft: "편집자를 그만두었습니다. 받던 영상은 끝까지 받습니다.",
@@ -200,6 +238,8 @@ export const COPY = {
   errorSummary: "확인할 항목",
   loginWithChzzk: "치지직으로 로그인",
   signedInAs: (name: string): string => `‘${name}’ 채널로 로그인했습니다.`,
+  // 웹 세션이 끝나는 시각(webCheck expiresAt, 한국 시간)
+  webSessionEnds: (at: string): string => `이 브라우저의 로그인은 ${at}에 끝납니다.`,
   adminLink: "관리",
   // /me의 관리자 전용 줄(ADR-0043): h2는 adminLink, 링크는 관리 화면
   adminScreen: "관리 화면",
@@ -258,15 +298,20 @@ export const COPY = {
   winSmartScreen: "Windows의 ‘PC 보호’ 창이 뜨면 ‘추가 정보’를 누른 뒤 ‘실행’을 누르세요.",
   devicesTitle: "내 기기",
   devicesLead: "이 채널로 로그인한 앱과 브라우저입니다. 모르는 기기가 있으면 끊으세요.",
+  // 끊으면 생기는 일(spec-ia §7.3). 끊은 기록의 보관 일수는 REVOKED_KEEP_MS에서 계산한다
+  revokeEffect: (days: number): string => `끊은 기기는 다시 로그인해야 쓸 수 있고, 끊은 기록은 ${days}일 뒤 지워집니다. ‘이 브라우저’ 행을 끊으면 로그아웃과 같습니다.`,
   devicesEmpty: "로그인한 기기가 없습니다.",
   // 시각은 한국 시간이다. 열 제목에는 시간대를 쓰지 않고 표 caption에 한 번 적는다
   tableTimeNote: "시각은 한국 시간입니다.",
-  colKind: "종류",
-  colClient: "기기 정보",
+  colDevice: "기기",
+  // 사람이 읽는 기기 이름(spec-ia §7.3): 앱은 버전과 운영체제(v 접두 없음), 웹 세션은 브라우저 정보를 받지 않는다
+  appDevice: (version: string, os: string): string => `앱 ${version} · ${os}`,
+  webDevice: "웹 브라우저",
+  // 같은 이름 버튼이 여럿이라 보조 기술에는 행 이름을 붙여 읽힌다(화면에서는 숨김)
+  revokeA11y: (device: string): string => `‘${device}’ 끊기`,
   colCreated: "로그인한 시각",
   colLastSeen: "마지막 확인",
   kindApp: "앱",
-  kindWeb: "웹",
   thisBrowser: "이 브라우저",
   revoke: "끊기",
   logout: "로그아웃",
@@ -283,8 +328,13 @@ export const COPY = {
   // 차단 확인 페이지(예전의 허가 빼기, D54, web.md §7.3). 최종 버튼 라벨은 audit.disallow를 같이 쓴다
   confirmDisallow: {
     title: "이 채널을 차단할까요?",
-    body: (name: string, n: number): string => `‘${name}’ 채널을 차단하면 로그인한 앱과 브라우저 ${n}개가 다음에 서버에 연결할 때 끊깁니다. 차단한 채널은 자동으로 허가되지 않습니다. 다시 허가해도 끊긴 기기는 새로 로그인해야 합니다.`,
-    back: "허가한 채널 목록으로",
+    // 대상 표의 caption과 차단하면 생기는 일 목록(spec-ia S18). 목록 제목은 보이는 문단이다
+    caption: "차단할 채널",
+    effectsTitle: "차단하면 생기는 일",
+    sessions: (n: number): string => `이 채널로 로그인한 앱과 브라우저 ${n}개가 다음에 서버에 연결할 때 끊깁니다.`,
+    delegations: "이 채널이 맡긴 편집자, 이 채널이 맡은 채널, 이 채널의 초대 주소가 모두 지워집니다.",
+    kept: "차단한 채널 목록에 이름과 채널 ID가 남고, 다시 허가할 때까지 자동으로 허가되지 않습니다.",
+    relogin: "다시 허가해도 끊긴 기기는 새로 로그인해야 합니다.",
   },
   // 자동 허가 절(allowlist-open.md §3.7). 날짜는 한국 시간 자정에 바뀐다
   autoTitle: "자동 허가",
@@ -330,7 +380,7 @@ export const COPY = {
     refresh_recovered: "로그인 복구",
     dismiss: "거부 기록 지우기",
   },
-  bootstrapAdmin: { title: "관리자 미지정" },
+  bootstrapAdmin: { title: "관리자 미지정", body: "서버 설정에 관리자 채널이 없어 관리 화면을 열 수 없습니다." },
   badBody: "요청을 읽지 못했습니다.",
   badChannelId: "채널 ID는 영문 소문자와 숫자 32자리입니다.",
   isAdmin: { title: "차단할 수 없는 관리자 채널" },
@@ -350,6 +400,8 @@ export const COPY = {
   docsNav: "문서 목록",
   crumbsNav: "현재 위치",
   tocTitle: "이 페이지에서",
+  // 관리 화면 목차의 항목: 절 이름 + 수(spec-ia §7.5 “거부 대기 3” 꼴로 문맥을 담는다)
+  countOf: (name: string, n: number): string => `${name} ${n}`,
   pagerNav: "이전·다음 문서",
   prevLabel: "이전",
   nextLabel: "다음",

@@ -115,7 +115,7 @@ describe("관리 화면", () => {
     const d4 = await webLoginHttp(fake, "d4");
     expect(d4.callback.headers.get("Location")).toBe("/me");
     let t = await (await admin.b.get("/admin")).text();
-    for (const h of ["관리자", "자동 허가", "허가한 채널", "거부된 시도", "차단한 채널", "활성 로그인", "감사 기록"]) expect(t).toContain(`<h2>${h}</h2>`);
+    for (const h of ["관리자", "자동 허가", "허가한 채널", "거부된 시도", "차단한 채널", "활성 로그인", "감사 기록"]) expect(t).toContain(`>${h}</h2>`);
     expect(t).toContain(`<p>${COPY.autoToday(1, 20)}</p>`);
     expect(t).toContain(`${COPY.colAddedBy} ${COPY.autoTitle}`);
     expect(t).toContain(`href="/admin/${D4}/disallow"`);
@@ -163,7 +163,8 @@ describe("차단 확인 페이지", () => {
     expect(page.status).toBe(200);
     const t = await page.text();
     expect(h1Of(t)).toBe(COPY.confirmDisallow.title);
-    expect(t).toContain(COPY.confirmDisallow.body("합성기타D4", 0));
+    expect(t).toContain(`<th scope="row">합성기타D4</th>`);
+    expect(t).toContain(COPY.confirmDisallow.sessions(0));
     const cleared = await store().disallowTarget(D4, Date.now());
     expect(cleared).toMatchObject({ allowed: false, blocked: false });
     expect((await post(admin, "/admin/disallow", { channelId: D4 })).status).toBe(303);

@@ -7,7 +7,7 @@ import { html, type SafeHtml } from "../core/html";
 import type { AdminView } from "../store/types";
 import { COPY } from "./copy";
 import type { FlashKind } from "./flash";
-import { auditLabel, kindLabel, kst } from "./format";
+import { auditLabel, deviceLabel, kst } from "./format";
 import { htmlPage, type Nav } from "./layout";
 import { csrfInput, dataTable, errorSummary, field, linkButton, postButton, rowHead, when } from "./ui";
 
@@ -46,12 +46,18 @@ export interface AdminOpts {
 
 const dash = (v: string | null): string => v ?? "—";
 
+/** 절 앵커(목차·요약 링크의 대상). 한 번 정한 id는 바꾸지 않는다(처리 결과 링크가 가리킨다) */
+type SectionId = "denied" | "auto" | "allowed" | "blocked" | "sessions" | "audit" | "admins";
+
+/** 이름 붙은 절의 여는 태그와 h2. 닫는 태그는 호출하는 쪽이 붙인다 */
+const sectionOpen = (id: SectionId, title: string): SafeHtml => html`<section aria-labelledby="${id}"><h2 id="${id}">${title}</h2>`;
+
 /** 첫 열 둘째 줄: 채널 ID(보조 정보, 고정폭 숫자) */
 const idLine = (id: string): SafeHtml => html`<br><span class="meta"><span class="mono num">${id}</span></span>`;
 
 function adminsSection(admins: readonly string[]): SafeHtml {
   const rows = admins.map((id) => html`<tr>${rowHead(html`<span class="mono">${id}</span>`)}</tr>`);
-  return html`<section><h2>${COPY.adminsTitle}</h2>${dataTable({ id: "tbl-admins", caption: COPY.adminsNote, head: [COPY.channelIdLabel], rows })}</section>`;
+  return html`${sectionOpen("admins", COPY.adminsTitle)}${dataTable({ id: "tbl-admins", caption: COPY.adminsNote, head: [COPY.channelIdLabel], rows })}</section>`;
 }
 
 function allowRow(a: Allow, admins: readonly string[]): SafeHtml {
@@ -108,7 +114,7 @@ function allowSection(rows: readonly Allow[], total: number, admins: readonly st
           actions: true,
           rows: rows.map((a) => allowRow(a, admins)),
         });
-  return html`<section><h2>${COPY.allowTitle}</h2>${totalLine(total, rows.length)}${table}<h3>${COPY.addTitle}</h3>${addForm(csrf, o)}</section>`;
+  return html`${sectionOpen("allowed", COPY.allowTitle)}${totalLine(total, rows.length)}${table}<h3>${COPY.addTitle}</h3>${addForm(csrf, o)}</section>`;
 }
 
 function deniedRow(d: Denied, csrf: string): SafeHtml {
@@ -132,7 +138,7 @@ function deniedSection(rows: readonly Denied[], csrf: string): SafeHtml {
           actions: true,
           rows: rows.map((d) => deniedRow(d, csrf)),
         });
-  return html`<section><h2>${COPY.deniedTitle}</h2>${table}</section>`;
+  return html`${sectionOpen("denied", COPY.deniedTitle)}${table}</section>`;
 }
 
 /** 자동 허가 절(allowlist-open.md §3.7): 오늘 센 수, 날짜 안내, 하루 상한 폼, 마지막으로 바꾼 관리자 */
@@ -152,7 +158,7 @@ function autoSection(auto: AdminView["autoAllow"] | undefined, csrf: string, o: 
     ...(error === undefined ? {} : { error }),
   });
   const by = auto.capBy === null || auto.capAt === null ? "" : html`<p class="meta">${COPY.autoCapBy(auto.capBy, kst(auto.capAt))}</p>`;
-  return html`<section><h2>${COPY.autoTitle}</h2><p>${COPY.autoToday(auto.today, auto.cap)}</p><p class="meta">${COPY.autoDayNote}</p><form method="post" action="/admin/auto-allow">${csrfInput(csrf)}${cap}<div class="actions"><button type="submit" class="btn">${COPY.save}</button></div></form>${by}</section>`;
+  return html`${sectionOpen("auto", COPY.autoTitle)}<p>${COPY.autoToday(auto.today, auto.cap)}</p><p class="meta">${COPY.autoDayNote}</p><form method="post" action="/admin/auto-allow">${csrfInput(csrf)}${cap}<div class="actions"><button type="submit" class="btn">${COPY.save}</button></div></form>${by}</section>`;
 }
 
 function blockedRow(b: Blocked, csrf: string): SafeHtml {
@@ -172,11 +178,11 @@ function blockedSection(rows: readonly Blocked[] | undefined, total: number, csr
           actions: true,
           rows: rows.map((b) => blockedRow(b, csrf)),
         });
-  return html`<section><h2>${COPY.blockedTitle}</h2>${totalLine(total, rows.length)}${table}</section>`;
+  return html`${sectionOpen("blocked", COPY.blockedTitle)}${totalLine(total, rows.length)}${table}</section>`;
 }
 
 function sessionRow(s: Session, csrf: string): SafeHtml {
-  return html`<tr>${rowHead(html`${dash(s.channelName)}${idLine(s.channelId)}`)}<td>${kindLabel(s.kind)}</td><td>${dash(s.client)}</td><td>${when(s.createdAt)}</td><td>${when(s.lastSeenAt)}</td><td>${s.recovered > 0 ? html`<span class="num">${s.recovered}</span>` : ""}</td><td><div class="actions">${postButton(`/admin/sessions/${s.id}/revoke`, csrf, COPY.revoke)}</div></td></tr>`;
+  return html`<tr>${rowHead(html`${dash(s.channelName)}${idLine(s.channelId)}`)}<td>${deviceLabel(s.kind, s.client)}</td><td>${when(s.createdAt)}</td><td>${when(s.lastSeenAt)}</td><td>${s.recovered > 0 ? html`<span class="num">${s.recovered}</span>` : ""}</td><td><div class="actions">${postButton(`/admin/sessions/${s.id}/revoke`, csrf, COPY.revoke)}</div></td></tr>`;
 }
 
 function sessionsSection(rows: readonly Session[], csrf: string): SafeHtml {
@@ -186,11 +192,11 @@ function sessionsSection(rows: readonly Session[], csrf: string): SafeHtml {
       : dataTable({
           id: "tbl-sessions",
           caption: COPY.tableTimeNote,
-          head: [COPY.channelLabel, COPY.colKind, COPY.colClient, COPY.colCreated, COPY.colLastSeen, COPY.colRecovered],
+          head: [COPY.channelLabel, COPY.colDevice, COPY.colCreated, COPY.colLastSeen, COPY.colRecovered],
           actions: true,
           rows: rows.map((s) => sessionRow(s, csrf)),
         });
-  return html`<section><h2>${COPY.colActive}</h2>${table}</section>`;
+  return html`${sectionOpen("sessions", COPY.colActive)}${table}</section>`;
 }
 
 function auditRow(a: Audit): SafeHtml {
@@ -202,17 +208,39 @@ function auditSection(rows: readonly Audit[]): SafeHtml {
     rows.length === 0
       ? html`<p>${COPY.auditEmpty}</p>`
       : dataTable({ id: "tbl-audit", caption: COPY.tableTimeNote, head: [COPY.colAt, COPY.colActor, COPY.colAction, COPY.colTarget], rows: rows.map(auditRow) });
-  return html`<section><h2>${COPY.auditTitle}</h2>${table}</section>`;
+  return html`${sectionOpen("audit", COPY.auditTitle)}${table}</section>`;
+}
+
+/** 전체 수(옛 DO의 응답에 없으면 보인 행 수) */
+const totalOf = (total: unknown, shown: number): number => (typeof total === "number" ? total : shown);
+
+/**
+ * 이 페이지에서(목차 겸 요약, spec-ia §7.5): 절 이름 + 수를 그 절로 가는 링크로. 숫자에 문맥이 붙는다(“거부된 시도 3”).
+ * 자동 허가는 오늘 센 수 / 상한, 감사 기록·관리자는 이름만. 옛 DO의 응답(새 절 없음)이면 그 항목을 뺀다
+ */
+function pageToc(m: AdminModel): SafeHtml {
+  const v = m.view;
+  const items: [SectionId, string][] = [
+    ["denied", COPY.countOf(COPY.deniedTitle, v.denied.length)],
+    ...(v.autoAllow === undefined ? [] : [["auto", COPY.autoToday(v.autoAllow.today, v.autoAllow.cap)] as [SectionId, string]]),
+    ["allowed", COPY.countOf(COPY.allowTitle, totalOf(v.allowlistTotal, v.allowlist.length))],
+    ...(v.blocked === undefined ? [] : [["blocked", COPY.countOf(COPY.blockedTitle, totalOf(v.blockedTotal, v.blocked.length))] as [SectionId, string]]),
+    ["sessions", COPY.countOf(COPY.colActive, v.sessions.length)],
+    ["audit", COPY.auditTitle],
+    ["admins", COPY.adminsTitle],
+  ];
+  return html`<nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p><ul>${items.map(([id, label]) => html`<li><a href="#${id}">${label}</a></li>`)}</ul></nav>`;
 }
 
 /**
  * 관리 화면. 400이면 오류 요약이 main의 첫 자식이고(flash는 그리지 않는다) 입력값을 채워 둔다.
- * 절 일곱: 관리자 · 자동 허가 · 허가한 채널 · 거부된 시도 · 차단한 채널 · 활성 로그인 · 감사 기록
+ * h1 → 이 페이지에서(목차 겸 요약) → 절 일곱을 할 일이 많은 순서로(spec-ia §7.5):
+ * 거부된 시도 · 자동 허가 · 허가한 채널(추가 폼) · 차단한 채널 · 활성 로그인 · 감사 기록 · 관리자
  */
 export function renderAdmin(config: Config, m: AdminModel, o: AdminOpts = {}): Response {
   const errors = o.errors ?? [];
   const summary = errors.length === 0 ? "" : errorSummary(errors);
-  const body = html`${summary}<h1>${COPY.adminLink}</h1>${adminsSection(m.admins)}${autoSection(m.view.autoAllow, m.csrf, o)}${allowSection(m.view.allowlist, m.view.allowlistTotal, m.admins, m.csrf, o)}${deniedSection(m.view.denied, m.csrf)}${blockedSection(m.view.blocked, m.view.blockedTotal, m.csrf)}${sessionsSection(m.view.sessions, m.csrf)}${auditSection(m.view.audit)}`;
+  const body = html`${summary}<h1>${COPY.adminLink}</h1>${pageToc(m)}${deniedSection(m.view.denied, m.csrf)}${autoSection(m.view.autoAllow, m.csrf, o)}${allowSection(m.view.allowlist, m.view.allowlistTotal, m.admins, m.csrf, o)}${blockedSection(m.view.blocked, m.view.blockedTotal, m.csrf)}${sessionsSection(m.view.sessions, m.csrf)}${auditSection(m.view.audit)}${adminsSection(m.admins)}`;
   return htmlPage(config, o.status ?? 200, COPY.adminLink, body, {
     shell: "ui",
     nav: m.nav,
@@ -221,13 +249,24 @@ export function renderAdmin(config: Config, m: AdminModel, o: AdminOpts = {}): R
   });
 }
 
-/** 차단 확인 페이지(예전의 허가 빼기, D54, web.md §7.3). 채움 버튼 없음, 폼은 최종 버튼의 것 하나, 돌아가기는 링크다 */
+/**
+ * 차단 확인 페이지(예전의 허가 빼기, D54, web.md §7.3, spec-ia S18): 질문 제목 → 대상 표(이름·채널 ID·활성 로그인) → 차단하면 생기는 일 목록 →
+ * [차단](위험 lg, 유일한 위험 버튼) → [취소](테두리 lg 링크, 관리 화면). DOM 순서는 설명 → 차단 → 취소다. 채움 버튼 없음, 폼은 최종 버튼의 것 하나
+ */
 export function renderDisallowConfirm(
   config: Config,
   m: { readonly channelId: string; readonly channelName: string | null; readonly activeSessions: number; readonly csrf: string; readonly nav: Nav },
 ): Response {
   const name = dash(m.channelName);
-  const button = postButton("/admin/disallow", m.csrf, COPY.audit.disallow, { tone: "danger", fields: { channelId: m.channelId } });
-  const body = html`<h1>${COPY.confirmDisallow.title}</h1><dl class="summary"><dt>${COPY.colName}</dt><dd>${name}</dd><dt>${COPY.channelIdLabel}</dt><dd><span class="mono num">${m.channelId}</span></dd><dt>${COPY.colActive}</dt><dd><span class="num">${m.activeSessions}</span></dd></dl><p>${COPY.confirmDisallow.body(name, m.activeSessions)}</p><div class="actions">${button}<a href="/admin">${COPY.confirmDisallow.back}</a></div>`;
+  const c = COPY.confirmDisallow;
+  const button = postButton("/admin/disallow", m.csrf, COPY.audit.disallow, { tone: "danger", lg: true, fields: { channelId: m.channelId } });
+  const target = dataTable({
+    id: "tbl-target",
+    caption: c.caption,
+    head: [COPY.colName, COPY.channelIdLabel, COPY.colActive],
+    rows: [html`<tr>${rowHead(name)}<td><span class="mono num">${m.channelId}</span></td><td><span class="num">${m.activeSessions}</span></td></tr>`],
+  });
+  const effects = html`<h2>${c.effectsTitle}</h2><ul><li>${c.sessions(m.activeSessions)}</li><li>${c.delegations}</li><li>${c.kept}</li><li>${c.relogin}</li></ul>`;
+  const body = html`<h1>${c.title}</h1>${target}${effects}<div class="actions">${button}${linkButton("/admin", COPY.cancel, { lg: true })}</div>`;
   return htmlPage(config, 200, COPY.confirmDisallow.title, body, { shell: "ui", nav: m.nav });
 }

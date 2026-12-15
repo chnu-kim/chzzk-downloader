@@ -9,24 +9,24 @@ import { CHANNEL_ID } from "../store/allowlist";
 import { ALLOW_CHANNEL_FIELD, AUTO_CAP_FIELD, renderAdmin, renderDisallowConfirm } from "./admin-view";
 import { COPY } from "./copy";
 import { flashCookie, readFlash } from "./flash";
-import { noticePage } from "./pages";
+import { NEXT, noticePage } from "./pages";
 import { oneField } from "./request";
 import { guardWebPost, memberNav, readWebSession, seeOther, setCookieHeaders, toHome } from "./web-session";
 
 const notFound = (ctx: Ctx): Response => {
   ctx.log("admin.rejected", { route: ctx.route, reason: "not_found" });
   // /auth/*가 아닌 곳의 404: 세션을 읽지 않았으니 비로그인 nav([로그인] 포함)로 낸다(web.md §15-9)
-  return noticePage(ctx.config, 404, COPY.notFound.title, COPY.notFound.body, { nav: { kind: "anon" } });
+  return noticePage(ctx.config, 404, COPY.notFound.title, COPY.notFound.body, { nav: { kind: "anon" }, back: NEXT.admin });
 };
 
 const badBody = (ctx: Ctx): Response => {
   ctx.log("admin.rejected", { route: ctx.route, reason: "bad_body" });
-  return noticePage(ctx.config, 400, COPY.badFormat.title, COPY.badBody);
+  return noticePage(ctx.config, 400, COPY.badFormat.title, COPY.badBody, { back: NEXT.admin });
 };
 
 const badChannel = (ctx: Ctx): Response => {
   ctx.log("admin.rejected", { route: ctx.route, reason: "bad_channel_id" });
-  return noticePage(ctx.config, 400, COPY.badFormat.title, COPY.badChannelId);
+  return noticePage(ctx.config, 400, COPY.badFormat.title, COPY.badChannelId, { back: NEXT.admin });
 };
 
 // 이미 처리된 대상: 오류가 아니라 관리 화면으로 보내고 "이미 처리됐어요"를 한 번 알린다
@@ -35,25 +35,25 @@ const alreadyDone = (ctx: Ctx): Response => seeOther("/admin", [flashCookie(ctx.
 // 관리자 채널은 secret(ADMIN_CHANNEL_IDS)에서만 정한다(§8.1): 허용목록 행을 만들면 secret에서 빼도 허용이 남고 화면에서 지울 길도 없다
 const adminChannel = (ctx: Ctx): Response => {
   ctx.log("admin.rejected", { route: ctx.route, reason: "is_admin" });
-  return noticePage(ctx.config, 409, COPY.adminNoAllow.title, COPY.adminNoAllow.body);
+  return noticePage(ctx.config, 409, COPY.adminNoAllow.title, COPY.adminNoAllow.body, { back: NEXT.admin });
 };
 
 const isAdminRow = (ctx: Ctx, nav: ReturnType<typeof memberNav>): Response => {
   ctx.log("admin.rejected", { route: ctx.route, reason: "is_admin" });
-  return noticePage(ctx.config, 409, COPY.isAdmin.title, null, { nav, back: { href: "/admin", label: COPY.reloadAdmin } });
+  return noticePage(ctx.config, 409, COPY.isAdmin.title, COPY.adminNoAllow.body, { nav, back: NEXT.admin });
 };
 
 /** GET /admin: 부트스트랩 403 → 세션 없음 303 / → 관리자 아님 403 → 200 */
 export async function adminPage(req: Request, ctx: Ctx): Promise<Response> {
   if (ctx.config.adminChannelIds.length === 0) {
     ctx.log("web.page.rejected", { level: "warn", route: ctx.route, reason: "bootstrap" });
-    return noticePage(ctx.config, 403, COPY.bootstrapAdmin.title, null);
+    return noticePage(ctx.config, 403, COPY.bootstrapAdmin.title, COPY.bootstrapAdmin.body);
   }
   const r = await readWebSession(req, ctx);
   if (!r.ok) return toHome(r.clear);
   if (!r.s.isAdmin) {
     ctx.log("web.page.rejected", { level: "warn", route: ctx.route, reason: "not_admin" });
-    return noticePage(ctx.config, 403, COPY.adminOnly.title, null, { nav: memberNav(r.s) });
+    return noticePage(ctx.config, 403, COPY.adminOnly.title, COPY.adminOnly.body, { nav: memberNav(r.s), links: [NEXT.me] });
   }
   const view = await ctx.store.adminView(ctx.now, ctx.config.adminChannelIds);
   // flash(303 뒤 알림)는 한 번 그리고 같은 응답에서 지운다
@@ -71,13 +71,13 @@ export async function adminPage(req: Request, ctx: Ctx): Promise<Response> {
 export async function adminDisallowConfirm(req: Request, ctx: Ctx): Promise<Response> {
   if (ctx.config.adminChannelIds.length === 0) {
     ctx.log("web.page.rejected", { level: "warn", route: ctx.route, reason: "bootstrap" });
-    return noticePage(ctx.config, 403, COPY.bootstrapAdmin.title, null);
+    return noticePage(ctx.config, 403, COPY.bootstrapAdmin.title, COPY.bootstrapAdmin.body);
   }
   const r = await readWebSession(req, ctx);
   if (!r.ok) return toHome(r.clear);
   if (!r.s.isAdmin) {
     ctx.log("web.page.rejected", { level: "warn", route: ctx.route, reason: "not_admin" });
-    return noticePage(ctx.config, 403, COPY.adminOnly.title, null, { nav: memberNav(r.s) });
+    return noticePage(ctx.config, 403, COPY.adminOnly.title, COPY.adminOnly.body, { nav: memberNav(r.s), links: [NEXT.me] });
   }
   const id = ctx.params.channelId ?? "";
   if (!CHANNEL_ID.test(id)) return notFound(ctx);

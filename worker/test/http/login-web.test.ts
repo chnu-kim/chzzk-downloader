@@ -1,6 +1,7 @@
 // 웹 로그인 흐름(docs/design/worker.md §7.2, W4 수락 기준)과 운영 모드 쿠키.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sha256Hex } from "../../src/core/token";
+import { COPY } from "../../src/http/copy";
 import { createFakeChzzk, FAKE_ACCOUNTS, type FakeChzzk } from "../fake-chzzk.mjs";
 import { installFakeChzzk, type FakeNet } from "../network";
 import { A1 } from "../store/helpers";
@@ -66,7 +67,7 @@ describe("웹 승인·거부", () => {
     expect([...browser.jar.keys()]).toEqual(["cdl_f"]);
     const done = await browser.get("/auth/done?r=denied");
     const text = await done.text();
-    expect(text).toContain(`채널 ID: ${FAKE_ACCOUNTS.c3.channelId}`);
+    expect(text).toContain(`<dt>${COPY.channelIdLabel}</dt><dd><span class="mono num">${FAKE_ACCOUNTS.c3.channelId}</span></dd>`);
     expect(text).toContain("&lt;script&gt;");
     expect(done.headers.getSetCookie().some((c) => c.startsWith("cdl_f=; Max-Age=0"))).toBe(true);
     expect(browser.jar.size).toBe(0);

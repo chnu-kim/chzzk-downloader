@@ -2,7 +2,7 @@
 // 날짜·시각 골든은 앱과 같은 파일(design/format/date.json·datetime.json)을 읽는다: 앱 TS(format.test.ts)와 Rust도 같은 표를 본다.
 import { describe, expect, it } from "vitest";
 import { COPY } from "../../src/http/copy";
-import { auditLabel, formatDate, formatDateTime, KST_OFFSET_MS, kindLabel, kst, kstDate, kstWall, type Wall } from "../../src/http/format";
+import { auditLabel, formatDate, formatDateTime, KST_OFFSET_MS, deviceLabel, kst, kstDate, kstWall, type Wall } from "../../src/http/format";
 import type { AuditAction } from "../../src/store/types";
 
 interface Golden {
@@ -78,8 +78,14 @@ describe("라벨", () => {
     for (const a of all) expect(auditLabel(a)).toBe(COPY.audit[a]);
   });
 
-  it("세션 종류", () => {
-    expect(kindLabel("app")).toBe("앱");
-    expect(kindLabel("web")).toBe("웹");
+  it("기기 이름(spec-ia §7.3): 앱은 버전과 운영체제(v 접두 없음), 웹은 브라우저 정보를 받지 않는다, 모양이 다르면 종류 + 원문", () => {
+    expect(deviceLabel("app", "app/0.16.0 windows")).toBe("앱 0.16.0 · Windows");
+    expect(deviceLabel("app", "app/0.1.2 macos")).toBe("앱 0.1.2 · macOS");
+    expect(deviceLabel("app", "app/v0.3.0 linux")).toBe("앱 0.3.0 · Linux");
+    expect(deviceLabel("app", "app/1.0.0 freebsd")).toBe("앱 1.0.0 · freebsd");
+    expect(deviceLabel("web", null)).toBe("웹 브라우저");
+    expect(deviceLabel("web", "app/0.1.0 macos")).toBe("웹 브라우저");
+    expect(deviceLabel("app", null)).toBe("앱");
+    expect(deviceLabel("app", "옛 앱")).toBe("앱 · 옛 앱");
   });
 });

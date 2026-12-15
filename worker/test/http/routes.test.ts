@@ -2,7 +2,7 @@
 import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { CALLBACK_PATH } from "../../src/config";
-import { matchPattern, ROUTES } from "../../src/routes";
+import { matchPattern, PAGE_ROUTES, ROUTES } from "../../src/routes";
 import { OUTDATED_HANDLE } from "../../src/http/auth";
 import { countingSend, ORIGIN } from "./harness";
 
@@ -115,6 +115,34 @@ describe("경로 표", () => {
     expect(auth("POST", "/auth/web/logout")).toBe("web");
     expect(auth("POST", "/me/sessions/:id/revoke")).toBe("web");
     for (const r of ROUTES.filter((x) => x.pattern.startsWith("/admin"))) expect([r.method, r.pattern, r.auth]).toEqual([r.method, r.pattern, "admin"]);
+  });
+
+  it("PAGE_ROUTES(예외 → HTML 서버 오류 페이지): 모두 표에 있고, 앱·도구가 읽는 경로(JSON·바이너리·콜백 리디렉션)는 없다", () => {
+    const all = new Set(ROUTES.map((r) => `${r.method} ${r.pattern}`));
+    for (const k of PAGE_ROUTES) expect([k, all.has(k)]).toEqual([k, true]);
+    const machine = [
+      "GET /health",
+      "POST /auth/start",
+      `GET ${CALLBACK_PATH}`,
+      "POST /auth/redeem",
+      "POST /auth/poll",
+      "POST /auth/refresh",
+      "POST /auth/logout",
+      "GET /api/me",
+      "GET /update/:current",
+      "GET /releases/**",
+      "HEAD /releases/**",
+      "GET /assets/:file",
+      "GET /notice",
+      "GET /favicon.ico",
+      "POST /api/editors/invite",
+      "POST /api/editors/remove",
+      "POST /api/delegations/leave",
+    ];
+    for (const k of machine) expect([k, PAGE_ROUTES.has(k)]).toEqual([k, false]);
+    // 나머지는 모두 화면 경로다(새 경로를 더하면 어느 쪽인지 정해야 한다). /docs/는 /docs로 보내는 리디렉션뿐이다
+    const rest = [...all].filter((k) => !machine.includes(k) && k !== "GET /docs/");
+    expect(rest.filter((k) => !PAGE_ROUTES.has(k))).toEqual([]);
   });
 });
 

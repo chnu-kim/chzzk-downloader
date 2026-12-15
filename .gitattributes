@@ -1,3 +1,8 @@
+# 모든 텍스트 파일은 어느 OS에서 체크아웃해도 LF다. 검사기·테스트가 워크플로 YAML·wrangler.jsonc·tauri.conf.json·생성물을
+# LF 전제로 읽어, core.autocrlf=true인 Windows 클론에서 scripts-test·worker-config·version-check가 줄끝만으로 실패했다
+# (CI Linux는 늘 LF라 같다). 저장소 안의 텍스트는 이미 모두 LF다. 아래 -text 규칙이 이 줄보다 뒤라 우선한다.
+* text=auto eol=lf
+
 # 테스트 fixture는 바이트 그대로 둔다(줄끝 변환 금지).
 # Windows의 core.autocrlf=true 클론에서도 crc32·바이트 비교 golden이 깨지지 않게 한다.
 testdata/** -text

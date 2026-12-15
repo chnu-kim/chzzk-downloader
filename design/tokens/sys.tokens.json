@@ -120,6 +120,19 @@
           }
         }
       },
+      "frame-edge": {
+        "$type": "color",
+        "$value": "{ref.black.a10}",
+        "$description": "웹 그림(앱 화면) 틀 경계. 장식 경계 (Worker 전용, ADR-0036)",
+        "$extensions": {
+          "io.github.chnu-kim.chzzk": {
+            "dark": "{ref.gray.400}",
+            "overrides": {
+              "contrast": "{sys.color.fg}"
+            }
+          }
+        }
+      },
       "accent": {
         "$type": "color",
         "$value": "{ref.blue.54}",

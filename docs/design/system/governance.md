@@ -113,12 +113,12 @@ W3C Design Tokens Community Group Format Module **2025.10**(https://www.designto
 | DT3 | 미사용 토큰 0: 생성물의 모든 `--x`가 소스 어디선가 `var(--x)`로 쓰임(ref 토큰은 sys 별칭으로 쓰이면 사용으로 센다. `--text-hero`는 Worker 생성물에만 있으므로 Worker 소스에서 찾는다. 앱 생성물 끝의 `/* legacy */` 별칭 블록은 단계 (c)까지 검사에서 뺀다, foundations §12-18) | 1 | brief §6.2-3, foundations §4 "미사용 토큰 0개 원칙" |
 | DT4 | 단위: 모든 `dimension`이 `px`, `rem`·`em` 0개, `html { font-size: 16px }`가 `app/src/app.css`·Worker `site.css`에 있음(DL5의 예외로 등록) | 1 | D4, `A-VIS-01`, ADR-0002 |
 | DT5 | 글자: 모든 `--text-*` ≥ 12, 모든 `--leading-*` 정수 px, `--weight-*`는 400·600 둘뿐 | 1 | foundations §3.2·§3.4 |
-| DT6 | 값 집합: `--space-*`는 {2,4,6,8,12,16,20,24,32,40}, `--radius-*`는 {4,6,10,12,999}, `--control-h*`·`--row-h`·`--toolbar-h`·`--hit-min`은 foundations §5.1 표(마우스·coarse 둘 다) | 1 | foundations §4·§5.1·§6.1 |
+| DT6 | 값 집합: `--space-*`는 {2,4,6,8,12,16,20,24,32,40,48,64,96}(48·64·96은 웹 전용, ADR-0036), `--radius-*`는 {4,6,10,12,999}, `--control-h*`·`--row-h`·`--toolbar-h`·`--hit-min`은 foundations §5.1 표(마우스·coarse 둘 다) | 1 | foundations §4·§5.1·§6.1 |
 | DT7 | 이름: 속성 자리가 foundations §1 표의 허용 값이고 `$type`과 대응하며, 값 이름 토큰은 이름 = 값(`--space-8` = 8px), ref는 `gray` ×1000 / 유채색 ×100 규칙, 전체 이름 집합이 §13과 같다(legacy 블록 제외) | 1 | foundations §1 규칙 1~3 |
 | DT8 | 대비: `contrast.tokens.json`의 쌍 전부를 WCAG 2.x 상대 휘도로 다시 계산(라이트·다크), 알파 색은 바탕과 합성한 뒤 계산. 쌍 수가 줄면 ADR 번호가 PR 본문에 있어야 한다(→ 사람, `R2`) | 하나라도 미달 1 | foundations §2.4(92쌍 PASS). 계산 함수는 기존 `tokens.test.ts`의 `luminance`·`contrast`를 옮긴다 |
 | DT9 | C1: 모든 색 토큰을 HSL로 바꿔 H 140~170°이면서 S ≥ 70%인 색 0개(경계 포함), `gray-*`는 S = 0 | 1 | foundations §2.1·§2.6(C1) |
 | DT10 | 다크: `@media (prefers-color-scheme: dark) :root:where(:not([data-theme="light"]))` 블록과 `:root:where([data-theme="dark"])` 블록의 선언이 같음, 라이트 색 토큰 중 다크에 없는 것은 `--on-accent`·`--focus`(값이 같다)뿐, 다크 `--bg`·`--surface`·`--raised`·`--surface-2`·`--surface-pressed`의 OKLCH L ≥ 0.24(순흑 없음) | 1 | foundations §10, D9. 기존 `tokens.test.ts` "다크 두 블록은 같은 값이다" 승계 |
-| DT11 | 블록 값: reduce 블록이 `--motion-base`·`--motion-slow`·`--progress-tween`을 1ms로, `--motion-fast`·`--motion-spin`은 건드리지 않음. coarse 블록 값 = §5.1 터치 열. contrast 블록이 `--fg-muted`·`--separator`·`--border-strong`을 `var(--fg)`로. text-scale 블록이 foundations §3.2 유도 규칙과 같음 | 1 | foundations §7.1·§5.1·§2.5·§3.2 |
+| DT11 | 블록 값: reduce 블록이 `--motion-base`·`--motion-slow`·`--progress-tween`을 1ms로, `--motion-fast`·`--motion-spin`은 건드리지 않음. coarse 블록 값 = §5.1 터치 열. contrast 블록이 `--fg-muted`·`--separator`·`--border-strong`·`--frame-edge`(ADR-0036)를 `var(--fg)`로. text-scale 블록이 foundations §3.2 유도 규칙과 같음 | 1 | foundations §7.1·§5.1·§2.5·§3.2 |
 | DT12 | 글꼴: `--font-sans`가 `system-ui`로 시작, 생성물·`app.css`·Worker CSS에 `@font-face`·`url(`·`@import` 0개 | 1 | 사용자 결정 2, foundations §3.1. 기존 "번들 글꼴 없음" 승계 |
 | DT13 | 층: `--z-*` 각각이 소스에서 **정확히 한 컴포넌트 파일**에서만 쓰임(`--z-sticky`는 입력줄) | 1 | foundations §7.2 "층마다 주인 하나" |
 | DT14 | 문서 패리티: foundations §13 사전 = 생성물 사전 | 어긋난 이름 출력, 1 | §1.3 |

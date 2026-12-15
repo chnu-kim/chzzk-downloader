@@ -38,10 +38,20 @@ describe("SITE_CSS", () => {
     expect(site).toContain("body.web .disclosure > summary .icon");
   });
 
-  it("분기점은 599px 하나뿐이다(웹 전용 절)", () => {
+  it("분기점은 599px 하나 + 문서 셸 1200 하나다(웹 전용 절, ADR-0037)", () => {
     const site = SITE_CSS.slice(SITE_CSS.indexOf("/* [site] "));
     const queries = [...site.matchAll(/@media\s*\(([^)]*width[^)]*)\)/g)].map((m) => m[1]);
-    expect(new Set(queries)).toEqual(new Set(["max-width: 599px"]));
+    expect(new Set(queries)).toEqual(new Set(["max-width: 599px", "min-width: 1200px"]));
+    // 1200 블록의 선택자는 모두 .doc-shell로 시작한다: 나머지 사이트는 600 분기 하나 그대로다
+    const blocks = site.split("@media (min-width: 1200px) {").slice(1);
+    expect(blocks.length).toBeGreaterThan(0);
+    for (const b of blocks) {
+      // 블록 끝: 0열의 닫는 중괄호
+      const body = b.slice(0, b.indexOf("\n}\n"));
+      const selectors = [...body.matchAll(/^ {2}([^\s{}][^{}]*)\{/gm)].flatMap((m) => m[1].split(",").map((x) => x.trim()));
+      expect(selectors.length).toBeGreaterThan(0);
+      for (const sel of selectors) expect(sel.startsWith(".doc-shell")).toBe(true);
+    }
   });
 });
 

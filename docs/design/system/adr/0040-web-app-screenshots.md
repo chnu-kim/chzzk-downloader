@@ -19,7 +19,7 @@
 결정자: 사용자. 최고 등급: E1 / 결정 영향: 중간 / 판정: 채택(잠정).
 ## 결과
 - 문서: README D51 덧붙임, foundations.md §6.3(그림자 범위), web.md §10 이미지 규칙.
-- 코드: `scripts/design/worker-gen.mjs` `ASSET_FILES`, `worker/src/http/assets.ts`(`AssetName`·`TABLE`), 문서 원천의 그림 등록표(`FIGURES`), `assets.test`(파일 수·합계 예산·형식).
+- 코드: `scripts/design/worker-gen.mjs`의 에셋 파일 표, `worker/src/http/assets.ts`(`AssetName`·`TABLE`), 문서 원천의 그림 등록표(`FIGURES`), `assets.test`(파일 수·합계 예산·형식).
 - 그림이 실제로 들어가기 전까지 등록표는 비어 있고, 원천의 `![…]`는 등록표에 없는 이름이면 생성기가 실패한다.
 ### 재검증 조건
 - 앱 화면이 크게 바뀌는 릴리스(새 화면·문구)마다 그림을 다시 찍는다. 묶음 크기 ratchet이 600 KiB를 넘기면 그림 수를 줄인다.

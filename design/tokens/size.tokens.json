@@ -54,6 +54,14 @@
         }
       }
     },
+    "control-h-xl": {
+      "$type": "dimension",
+      "$value": {
+        "value": 48,
+        "unit": "px"
+      },
+      "$description": "랜딩 히어로 주 버튼 하나 (Worker 전용, ADR-0036)"
+    },
     "row-h": {
       "$type": "dimension",
       "$value": {
@@ -79,6 +87,14 @@
         "unit": "px"
       },
       "$description": "앱 툴바"
+    },
+    "site-header-h": {
+      "$type": "dimension",
+      "$value": {
+        "value": 56,
+        "unit": "px"
+      },
+      "$description": "웹 머리글 최소 높이 (Worker 전용, ADR-0036)"
     },
     "hit-min": {
       "$type": "dimension",

@@ -17,11 +17,11 @@
 
 | 자리 | 허용 값 | DTCG `$type` | 예 |
 |---|---|---|---|
-| 속성 | `bg` `surface` `raised` `track` `fg` `separator` `border` `accent` `danger` `warning` `on` `focus` `scrim` `range` | `color` | `--fg` |
+| 속성 | `bg` `surface` `raised` `track` `fg` `separator` `border` `accent` `danger` `warning` `on` `focus` `scrim` `range` `frame` | `color` | `--fg` |
 | 속성 | `shadow` | `shadow` | `--shadow-menu` |
 | 속성 | `font` | `fontFamily` | `--font-sans` |
 | 속성 | `weight` | `fontWeight` | `--weight-strong` |
-| 속성 | `text` `leading` `space` `edge` `gap` `radius` `control` `row` `toolbar` `hit` `icon` `switch` `radio` `progress` `badge` `content` `reading` `dialog` `label` `pct` `watch` `timeline` | `dimension` | `--space-8`, `--label-w` |
+| 속성 | `text` `leading` `space` `edge` `gap` `radius` `control` `row` `toolbar` `hit` `icon` `switch` `radio` `progress` `badge` `content` `reading` `dialog` `label` `pct` `watch` `timeline` `section` `wide` `doc` `docs` `feature` `card` `site` | `dimension` | `--space-8`, `--label-w` |
 | 속성 | `motion` `progress-tween` | `duration` | `--motion-fast` |
 | 속성 | `ease` | `cubicBezier` | `--ease-out` |
 | 속성 | `z` | `number` | `--z-menu` |
@@ -381,13 +381,15 @@ macOS 텍스트 스타일 표를 그대로 가져왔다(`E-APPLE-02`: 17/22, 15/
 
 | 역할 | 값 | 근거 |
 |---|---|---|
-| caption | 13/18 | TDS 13/19.5 → 정수 [잠정] |
-| body | **15/22** | TDS 15/22.5 → 정수(confirmed). 문단 행간도 22 |
+| caption | 13/20 | ADR-0036(13/18에서). 법률 표 각주·배지 [잠정] 확인: D62 첫 시험 |
+| body | **16/28**(폭 600 미만 16/26) | ADR-0036(15/22에서). 문단 행간도 같다 |
 | title(h3) | 17/24 | TDS 17/25.5 → 정수 [잠정] |
-| display(h2) | 22/28 | macOS 22/26 → 4 격자 28 [잠정] |
-| hero(h1) | 28/36 | judgment §2.3-6 "h1 28" [잠정]. 폭 600 미만에서는 22/28 |
+| display(문서 h2) | 24/32(폭 600 미만 20/28) | ADR-0036(22/28에서) [잠정] 확인: D62 첫 시험 |
+| hero(랜딩 h1) | 48/56(폭 600 미만 32/40) | ADR-0036(28/36에서) [잠정] 확인: D62 첫 시험 |
 | `--control-h-lg` | 36 | 랜딩 CTA. 44는 쓰지 않는다(judgment §2.5) |
-| `--reading-max` | 680px | 읽기 열 폭 **[취향]**(A, ADR-0009). 15px 한글 약 45자. 읽기 페이지의 사이트 헤더 안쪽 폭도 이 값이다 |
+| `--reading-max` | 680px | 읽기 열 폭 **[취향]**(A, ADR-0009). 16px 한글 약 42자. 확인: D62 첫 시험 |
+
+웹 전용 글자 토큰(ADR-0036, `:root`에 정의되고 앱은 쓰지 않는다. 폭 600 미만 값은 읽기 척도 안에서만): `--text-section` 32/40(24/32, 띠 h2·문서·상태·UI 셸 h1), `--text-sub` 20/28(17/24, 랜딩 h3·문서 h3), `--text-lead` 20/32(17/28, 리드·요지), `--text-small` 14/22(메타·표·머리글·바닥글·문서 목록). 머리글·바닥글은 읽기 척도 밖이지만 `--text-small`을 직접 쓴다.
 
 확인: 첫 시험 D62에서 소영 과업(랜딩 → 설치)을 1280 화면과 휴대폰 폭에서 보고, Windows·Linux 실기 스크린샷을 `R1`로 남긴다.
 
@@ -430,8 +432,11 @@ macOS 텍스트 스타일 표를 그대로 가져왔다(`E-APPLE-02`: 17/22, 15/
 | `--space-24` | 24px | 섹션 사이 |
 | `--space-32` | 32px | 열 하단 여백, 빈 상태 상하 |
 | `--space-40` | 40px | Worker 절 사이, 히어로 위 |
+| `--space-48` | 48px | 웹: 절 제목↔내용, 기능 격자 행 간격(ADR-0036, Worker 전용) |
+| `--space-64` | 64px | 웹: 히어로 위 여백, 휴대폰 절 간격(Worker 전용) |
+| `--space-96` | 96px | 웹: 데스크톱 절 간격(Worker 전용) |
 
-허용 값은 이 열 개뿐이다. 48·64는 쓸 자리가 없어 두지 않는다(미사용 토큰 0개 원칙). 광학 보정 토큰은 없다. 아이콘 글리프 보정은 에셋 안에서 하고(§9), 열·행 **끝자리**의 유령·아이콘 버튼은 자기 가로 패딩만큼 바깥 여백을 음수로 둬 글자·아이콘 상자 가장자리를 정렬선에 맞춘다(`components.md` §2.1·§2.2, `calc(0px - var(--space-6))`). 강제: `design-tokens` DT6(값 집합 고정) + `design-lint` DL2(컴포넌트의 px 리터럴 금지. 예외: `0`·`0px`, `1px`·`2px` 선 굵기, `50%`·`100%`).
+허용 값은 이 열세 개뿐이다. 48·64·96은 웹(Worker) 띠 셸에서만 쓴다(ADR-0036. 앱 생성물에도 이름이 생기지만 앱 소스는 쓰지 않는다). 웹 별칭 `--section-gap`은 `--space-96`(폭 600 미만 읽기 척도에서 `--space-64`)이다. 광학 보정 토큰은 없다. 아이콘 글리프 보정은 에셋 안에서 하고(§9), 열·행 **끝자리**의 유령·아이콘 버튼은 자기 가로 패딩만큼 바깥 여백을 음수로 둬 글자·아이콘 상자 가장자리를 정렬선에 맞춘다(`components.md` §2.1·§2.2, `calc(0px - var(--space-6))`). 강제: `design-tokens` DT6(값 집합 고정) + `design-lint` DL2(컴포넌트의 px 리터럴 금지. 예외: `0`·`0px`, `1px`·`2px` 선 굵기, `50%`·`100%`).
 
 **`calc()` 정책**(`design-lint` DL2): 피연산자가 전부 토큰·`0px`·`100%`·정수 계수인 `calc()`만 허용한다. 숫자 리터럴 피연산자(`calc(100% - 20px)`)는 금지다. 쓰는 곳: 스위치 손잡이 이동 `calc(var(--switch-w) - var(--switch-h))`, 대화상자 `max-width: calc(100% - 2 * var(--edge))`·`max-height`, 토스트 폭, 스크롤 영역 `scroll-padding`, 끝자리 보정 음수 여백.
 
@@ -476,6 +481,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 | `--pct-w` | 40px | 작업 행 퍼센트 칸 폭 **[취향]**(A, ADR-0009). "100%" 네 글자 tabular 13px이 글꼴마다 달라 토큰으로 고정한다 |
 | `--timeline-label-w` / `--timeline-lane-h` / `--timeline-lane-sm-h` | 64px / 48px / 32px | 구간 편집 타임라인의 이름 칸 폭, 영상 트랙·소리 트랙 높이 **[잠정]**(D67). 이름 칸은 좁은 레이아웃에서 접힌다(트랙 이름은 장식) |
 | `--timeline-handle-w` / `--timeline-band-w` | 12px / 2px | 손잡이의 보이는 폭(누름 폭은 `--hit-min`), 구간 띠 두께 **[잠정]**(D67). 대비 증가에서는 띠가 ×1.5(3px)로 굵어진다(`--range-dim`의 α는 그대로) |
+| `--control-h-xl` / `--site-header-h` | 48px / 56px | 웹 전용(ADR-0036): 랜딩 히어로 주 버튼 하나, 웹 머리글 최소 높이 |
 | `--watch-max-h` | 360px | 카드 안 미리보기 화면의 최대 높이 **[잠정]**(D64). 폭은 카드 열을 채우고 16:9이며 이 높이에서 멈춘다(넘치는 폭은 검은 여백이 아니라 `--surface-2` 바탕). 실측(M-PV-1)으로 조인다 |
 
 컴포넌트 전용 치수도 여기 토큰(`--label-w`·`--pct-w`·`--watch-max-h`·`--timeline-*`)이다. 그 밖의 치수는 위 토큰의 조합이고 산술은 §4의 `calc()` 정책 안에서만 한다(comp 층을 비운다는 원칙).
@@ -575,7 +581,8 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 | 분기점 | **600px 하나**: 미만이면 좁은 레이아웃(Worker 휴대폰 폭, Windows 텍스트 225%) **[잠정]**. 미디어 쿼리에 변수를 못 쓰므로 토큰이 아니라 생성기 상수 `BREAKPOINT_NARROW`(§14)이고 폭 쿼리는 허용 파일(앱 `tokens.css`·`layout.css`, Worker `site.css`·생성물)에만 쓴다. 앱의 `x-large` 글자는 뷰포트를 바꾸지 않으므로 좁은 레이아웃 규칙은 `layout.css`에 `@media (max-width: 599px)` 블록과 `:root[data-text-scale="x-large"]` 접두 블록 **두 번** 쓰고 둘의 선언이 같아야 한다 | `A-FEAT-R1`(840 분기가 6곳) 해소. 확인: Windows 텍스트 크기 225%(CSS 약 320×231)에서 1.4.10 리플로우 검사 | `design-lint` DL13(허용 파일, 두 블록 동일), `design-gallery`(320 폭·x-large) |
 | 최소 창 | 720×520(변경 없음) | tauri.conf.json | `tauri` |
 | 520 높이 | 주소 입력줄은 툴바 아래 첫 요소. 카드 바닥 버튼 줄은 `position: sticky; bottom: 0`이라 카드가 길어도 늘 보인다(토큰 그대로 카드가 다 들어가는 조합은 제목 1줄·화질 3행뿐이다, `patterns.md` §15) | `A-FEAT-R1`·`R2` | `design-gallery` 720×520(최악 조합 고정 데이터에서 [받기] 뷰포트 안) |
-| Worker 읽기 열 `--reading-max` | 680px [취향] | §3.3 | — |
+| Worker 읽기 열 `--reading-max` | 680px [취향] | §3.3 확인: D62 첫 시험 | — |
+| Worker 셸 폭(ADR-0037) | `--wide-max` 960(띠·상태·UI 셸 틀), `--doc-shell-max` 1160(문서 셸, 목록 있음 1200 이상), 열 `--docs-nav-w` 208·`--docs-toc-w` 192, 격자 최소 칸 `--feature-min` 400·`--card-min` 240. 둘째 폭 쿼리 `min-width: 1200px`는 `.doc-shell` 선택자 안에서만 | ADR-0036, ADR-0037 | `assets.test`(분기점 단언) |
 
 ---
 
@@ -738,6 +745,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
   --raised: var(--ref-white);       --track: var(--ref-gray-930);
   --fg: var(--ref-gray-220);        --fg-muted: var(--ref-gray-480);  --fg-disabled: var(--ref-gray-700);
   --separator: var(--ref-black-a10); --border-strong: var(--ref-gray-600);
+  --frame-edge: var(--ref-black-a10);
   --accent: var(--ref-blue-54);     --accent-pressed: var(--ref-blue-48); --accent-ink: var(--ref-blue-50);
   --accent-soft: var(--ref-blue-95); --on-accent: var(--ref-white);
   --danger: var(--ref-red-53);      --danger-ink: var(--ref-red-52);  --danger-soft: var(--ref-red-95);
@@ -757,25 +765,30 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
   --text-title: 15px;   --leading-title: 20px;
   --text-display: 17px; --leading-display: 22px;
   --leading-read: 20px;
+  --text-section: 32px; --leading-section: 40px; --text-sub: 20px; --leading-sub: 28px;
+  --text-lead: 20px; --leading-lead: 32px; --text-small: 14px; --leading-small: 22px;
   --weight-regular: 400; --weight-strong: 600;
 
   /* 간격 */
   --space-2: 2px; --space-4: 4px; --space-6: 6px; --space-8: 8px; --space-12: 12px;
   --space-16: 16px; --space-20: 20px; --space-24: 24px; --space-32: 32px; --space-40: 40px;
+  --space-48: 48px; --space-64: 64px; --space-96: 96px;
   --edge: var(--space-20); --gap-sibling: var(--space-8); --gap-label: var(--space-6);
+  --section-gap: var(--space-96);
 
   /* 반경 */
   --radius-badge: 4px; --radius-control: 6px; --radius-group: 10px; --radius-overlay: 12px; --radius-pill: 999px;
 
   /* 크기 */
-  --control-h-sm: 24px; --control-h: 28px; --control-h-lg: 36px; --row-h: 36px; --toolbar-h: 44px; --hit-min: 24px;
+  --control-h-sm: 24px; --control-h: 28px; --control-h-lg: 36px; --control-h-xl: 48px; --row-h: 36px; --toolbar-h: 44px; --site-header-h: 56px; --hit-min: 24px;
   --icon-sm: 16px; --icon-md: 20px; --icon-stroke: 1.5px;
   --switch-w: 54px; --switch-h: 24px; --switch-knob: 20px; --radio-size: 16px;
   --progress-h: 6px; --badge-h: 18px; --label-w: 80px; --pct-w: 40px; --watch-max-h: 360px;
   --timeline-label-w: 64px; --timeline-lane-h: 48px; --timeline-lane-sm-h: 32px; --timeline-handle-w: 12px; --timeline-band-w: 2px;
 
   /* 레이아웃 */
-  --content-max: 800px; --reading-max: 680px; --dialog-w: 440px;
+  --content-max: 800px; --reading-max: 680px; --wide-max: 960px; --doc-shell-max: 1160px;
+  --docs-nav-w: 208px; --docs-toc-w: 192px; --feature-min: 400px; --card-min: 240px; --dialog-w: 440px;
 
   /* 모션 */
   --motion-fast: 100ms; --motion-base: 200ms; --motion-slow: 300ms; --motion-spin: 800ms;
@@ -795,6 +808,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
   --raised: var(--ref-gray-320);    --track: var(--ref-gray-240);
   --fg: var(--ref-gray-930);        --fg-muted: var(--ref-gray-720);  --fg-disabled: var(--ref-gray-540);
   --separator: var(--ref-white-a10); --border-strong: var(--ref-gray-620);
+  --frame-edge: var(--ref-gray-400);
   --accent: var(--ref-blue-57);     --accent-pressed: var(--ref-blue-50); --accent-ink: var(--ref-blue-74);
   --accent-soft: var(--ref-blue-33);
   --danger: var(--ref-red-56);      --danger-ink: var(--ref-red-75);  --danger-soft: var(--ref-red-33);
@@ -813,15 +827,19 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 
 /* Worker 읽기 척도(Worker 생성물에만). main에 붙는다 */
 [data-scale="reading"] {
-  --text-caption: 13px; --leading-caption: 18px;
-  --text-body: 15px;    --leading-body: 22px;
+  --text-caption: 13px; --leading-caption: 20px;
+  --text-body: 16px;    --leading-body: 28px;
   --text-title: 17px;   --leading-title: 24px;
-  --text-display: 22px; --leading-display: 28px;
-  --text-hero: 28px;    --leading-hero: 36px;
+  --text-display: 24px; --leading-display: 32px;
+  --text-hero: 48px;    --leading-hero: 56px;
   --leading-read: 22px;
 }
 @media (max-width: 599px) {
-  [data-scale="reading"] { --text-hero: 22px; --leading-hero: 28px; }
+  [data-scale="reading"] {
+    --leading-body: 26px; --text-display: 20px; --leading-display: 28px; --text-hero: 32px; --leading-hero: 40px;
+    --text-section: 24px; --leading-section: 32px; --text-sub: 17px; --leading-sub: 24px;
+    --text-lead: 17px; --leading-lead: 28px; --section-gap: var(--space-64);
+  }
 }
 
 /* 앱 글자 크기 설정(앱 생성물에만). §3.2 유도 규칙으로 생성 */
@@ -836,7 +854,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 
 /* 대비 증가. 다크 블록 뒤라 다크에서도 이긴다 */
 @media (prefers-contrast: more) {
-  :root:where(*) { --fg-muted: var(--fg); --separator: var(--fg); --border-strong: var(--fg); }
+  :root:where(*) { --fg-muted: var(--fg); --separator: var(--fg); --border-strong: var(--fg); --frame-edge: var(--fg); }
 }
 
 /* 터치(2-in-1). any-pointer만 본다 */
@@ -850,7 +868,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 }
 ```
 
-`--ref-black-a8: rgba(0, 0, 0, 0.08)`은 그림자 전용 ref이고 위 ref 알파 줄에 함께 생성된다(그림자 토큰이 리터럴 대신 ref를 참조하므로 `--ref-white-a8`도 쓰인다). `--text-hero`·`--leading-hero`는 reading 블록에서만 정의된다(앱에서는 미정의 토큰이므로 앱 컴포넌트가 쓰면 `design-tokens`가 막는다). 생성기는 reading 블록을 Worker 생성물에만, `data-text-scale` 블록을 앱 생성물에만 포함한다. 그 둘을 뺀 나머지는 두 생성물에서 바이트까지 같다. 단계 (a)의 `/* legacy */` 별칭 블록은 앱 생성물 끝에만 있고 검사에서 뺀다(§12-18).
+`--ref-black-a8: rgba(0, 0, 0, 0.08)`은 그림자 전용 ref이고 위 ref 알파 줄에 함께 생성된다(그림자 토큰이 리터럴 대신 ref를 참조하므로 `--ref-white-a8`도 쓰인다). 웹 전용 토큰(ADR-0036: `--text-section`·`--text-sub`·`--text-lead`·`--text-small`과 짝 행간, `--space-48`·`--space-64`·`--space-96`·`--section-gap`, 셸 폭 여섯, `--control-h-xl`·`--site-header-h`·`--frame-edge`)은 두 생성물의 `:root`에 함께 생기지만 미사용 판정(DT3)은 Worker 소스만 센다(`check-tokens.mjs`의 Worker 전용 이름 목록). `--text-hero`·`--leading-hero`는 reading 블록에서만 정의된다(앱에서는 미정의 토큰이므로 앱 컴포넌트가 쓰면 `design-tokens`가 막는다). 생성기는 reading 블록을 Worker 생성물에만, `data-text-scale` 블록을 앱 생성물에만 포함한다. 그 둘을 뺀 나머지는 두 생성물에서 바이트까지 같다. 단계 (a)의 `/* legacy */` 별칭 블록은 앱 생성물 끝에만 있고 검사에서 뺀다(§12-18).
 
 ---
 

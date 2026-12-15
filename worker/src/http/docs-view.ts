@@ -6,6 +6,7 @@ import { html, type SafeHtml } from "../core/html";
 import { COPY } from "./copy";
 import { DOCS, DOCS_NAV } from "./docs.generated";
 import { formatDate } from "./format";
+import { HELP } from "./help.generated";
 import { htmlPage } from "./layout";
 import { LEGAL } from "./legal.generated";
 import { type Block, type MdPage, renderBlocks } from "./markup";
@@ -42,10 +43,14 @@ function docsNav(current: string): SafeHtml {
   return html`<nav class="docs-nav" aria-label="${COPY.docsNav}" data-scale="reading">${groups}</nav>`;
 }
 
+/**
+ * 위치 줄. 끝의 문서 목록 지름길(.crumbs-home)은 문서 목록 nav가 숨는 1200 미만에서만 보인다(spec-design S5).
+ * 숨김은 CSS display라 보이지 않을 때는 보조 기술에도 읽히지 않는다
+ */
 function crumbs(path: string, title: string): SafeHtml {
   const group = DOCS_NAV.find((g) => g.items.some((it) => it.href === path));
   const mid = group === undefined ? "" : html`<li>${group.title}<span class="crumb-sep" aria-hidden="true">›</span></li>`;
-  return html`<nav class="crumbs" aria-label="${COPY.crumbsNav}"><ol><li><a href="/docs">${COPY.docsTitle}</a><span class="crumb-sep" aria-hidden="true">›</span></li>${mid}<li><span aria-current="page">${title}</span></li></ol></nav>`;
+  return html`<nav class="crumbs" aria-label="${COPY.crumbsNav}"><ol><li><a href="/docs">${COPY.docsTitle}</a><span class="crumb-sep" aria-hidden="true">›</span></li>${mid}<li><span aria-current="page">${title}</span></li></ol><a class="crumbs-home" href="/docs">${COPY.docsNav}</a></nav>`;
 }
 
 function pager(path: string): SafeHtml | "" {
@@ -67,13 +72,56 @@ function related(page: MdPage): SafeHtml | "" {
   return items.length === 0 ? "" : html`<h2 id="related-docs">${COPY.relatedTitle}</h2><ul>${items}</ul>`;
 }
 
-/** GET /docs: 문서 전체 지도(묶음마다 장 제목 링크 + 요지 한 줄) */
+/** 사이트 안 주소(/help#id·/docs/slug#id)의 제목: 도움말 절 제목이나 문서 장의 h2·h3 글자. 없으면 undefined */
+export function anchorTitle(href: string): string | undefined {
+  const [path, id] = href.split("#");
+  if (id === undefined) return undefined;
+  if (path === "/help") return HELP.find((h) => h.id === id)?.title;
+  const page = path?.startsWith("/docs/") ? docOf(path.slice("/docs/".length)) : undefined;
+  for (const b of page?.blocks ?? []) if ((b.t === "h2" || b.t === "h3") && b.id === id) return b.text;
+  return undefined;
+}
+
+/**
+ * 문서 첫 화면의 자주 찾는 문제(spec-ia S4): 막힌 사람이 가장 많이 찾는 도움말 절·FAQ 질문 다섯.
+ * 글자는 원천 제목을 그대로 읽는다(제목이 바뀌어도 어긋나지 않는다). 주소가 사라지면 docs.test가 잡는다
+ */
+export const COMMON_PROBLEMS: readonly string[] = ["/help#install-mac", "/help#install-windows", "/help#login-denied", "/docs/faq#stalled", "/help#disk-full"];
+
+/** 자주 묻는 질문 장의 slug */
+export const FAQ_SLUG = "faq";
+
+/**
+ * FAQ 본문(spec-ia S6·spec-design 7.13): 질문(h3)마다 그 답 블록까지 div.faq-item으로 묶어 질문 사이에 윗선을 긋는다.
+ * 분류 h2와 머리 문단·질문 목차는 묶지 않는다. 접지 않는다(<details> 없음: 제목 탐색·앵커·찾기가 그대로 된다).
+ * 묶음마다 renderBlocks를 따로 부르므로 표 id 접두를 묶음 번호로 나눈다
+ */
+function faqBody(page: MdPage): SafeHtml {
+  const runs: { item: boolean; blocks: Block[] }[] = [];
+  for (const b of page.blocks) {
+    const last = runs.at(-1);
+    if (b.t === "h3") runs.push({ item: true, blocks: [b] });
+    else if (b.t === "h2" || last === undefined) runs.push({ item: false, blocks: [b] });
+    else last.blocks.push(b);
+  }
+  return html`${runs.map((r, i) => {
+    const inner = renderBlocks(r.blocks, `${page.slug}-${String(i)}`);
+    return r.item ? html`<div class="faq-item">${inner}</div>` : inner;
+  })}`;
+}
+
+/** GET /docs: 문서 전체 지도(묶음마다 장 제목 링크 + 요지 한 줄) → 자주 찾는 문제 → 문의 한 줄 */
 export function renderDocsHome(config: Config): Response {
   const groups = DOCS_NAV.map(
     (g) =>
       html`<h2>${g.title}</h2><ul class="doc-links">${g.items.map((it) => html`<li><a href="${it.href}">${it.title}</a>${it.summary === null ? "" : html`<p class="meta">${it.summary}</p>`}</li>`)}</ul>`,
   );
-  const body = html`<h1>${COPY.docsTitle}</h1><p class="lead">${COPY.docsIntro}</p>${groups}`;
+  const common = COMMON_PROBLEMS.flatMap((href) => {
+    const title = anchorTitle(href);
+    return title === undefined ? [] : [html`<li><a href="${href}">${title}</a></li>`];
+  });
+  const contact = html`<p>${COPY.docsContact} <a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a></p>`;
+  const body = html`<h1>${COPY.docsTitle}</h1><p class="lead">${COPY.docsIntro}</p>${groups}<h2>${COPY.docsCommonTitle}</h2><ul class="doc-links">${common}</ul>${contact}`;
   return htmlPage(config, 200, COPY.docsTitle, body, { shell: "doc", nav: { kind: "anon" }, path: "/docs", index: true, og: COPY.docsIntro });
 }
 
@@ -83,7 +131,8 @@ export function renderDoc(config: Config, page: MdPage): Response {
   const updated = page.updated === null ? "" : html`<p class="meta">${COPY.updatedLabel} <span class="num">${dateText(page.updated)}</span></p>`;
   const lead = page.summary === null ? "" : html`<p class="lead">${page.summary}</p>`;
   // 순서: 위치 줄 › h1 › 요지 › 이 페이지에서 › 본문 › 관련 문서 › 이전·다음 › 마지막 수정일(spec-design 문서 골격)
-  const body = html`${crumbs(path, page.title)}<h1>${page.title}</h1>${lead}${toc(page.blocks)}${renderBlocks(page.blocks, page.slug)}${related(page)}${pager(path)}${updated}`;
+  const main = page.slug === FAQ_SLUG ? faqBody(page) : renderBlocks(page.blocks, page.slug);
+  const body = html`${crumbs(path, page.title)}<h1>${page.title}</h1>${lead}${toc(page.blocks)}${main}${related(page)}${pager(path)}${updated}`;
   return htmlPage(config, 200, page.title, body, {
     shell: "docs",
     nav: { kind: "anon" },

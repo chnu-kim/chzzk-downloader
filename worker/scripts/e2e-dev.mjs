@@ -586,6 +586,13 @@ const scenarios = [
       const jar = S.jarA;
       const anon = await browserGet(jar, "/");
       isStatus(anon, 200, "비로그인 랜딩");
+      // 설치 파일은 로그인 없이 보이고 쿠키 없이 받는다(구현 중 변경 113)
+      const anonLinks = extractDownloadLinks(anon.html);
+      must(anonLinks.length > 0, "비로그인 랜딩에 다운로드 링크가 없다");
+      const anonDl = await req("GET", anonLinks[0].href);
+      isStatus(anonDl, 200, "쿠키 없이 받기");
+      must((await sha256Hex(anonDl.bytes)) === anonLinks[0].sha256, "쿠키 없이 받은 파일이 표의 sha256과 다르다");
+      isStatus(await req("GET", "/releases/latest.json"), 401, "자격 없이 latest.json");
       const start = await browserPost(jar, anon, "/auth/web/start", {}, { ip: IP_ADMIN });
       must(jar.has("cdl_f"), "웹 start가 흐름 쿠키를 주지 않았다");
       const cb = await authorizeToCallback(start);
@@ -615,7 +622,8 @@ const scenarios = [
       const dl = await req("GET", links[0].href, { jar });
       isStatus(dl, 200, "웹 쿠키로 받기");
       must(dl.bytes.length === 1024 && (await sha256Hex(dl.bytes)) === sums.get(links[0].file), "웹 쿠키로 받은 파일이 씨앗과 다르다");
-      isStatus(await req("GET", "/releases/latest.json", { jar }), 403, "웹 쿠키로 latest.json");
+      // 쿠키는 보지 않는다: 자격 없는 요청과 같은 401
+      isStatus(await req("GET", "/releases/latest.json", { jar }), 401, "웹 쿠키로 latest.json");
     },
   ],
   [

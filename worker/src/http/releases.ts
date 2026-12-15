@@ -1,6 +1,8 @@
-// GET·HEAD /releases/**(docs/design/worker.md §9.1·§9.2, 구현 중 변경 30·31). 판정 순서: 문법(400 bad_key) → 자격(releaseAuth)
-// → 사용자 가시성(403 forbidden) → R2. 3xx 응답은 304뿐이다: R2 바이트를 직접 스트리밍하고 다른 주소로 보내지 않는다.
-// Worker 요청 하나의 R2 호출은 2회 이하(구현 중 변경 11 (라)): A·W = SHA256SUMS(캐시 미스일 때) + 파일, CI = 파일 1회.
+// GET·HEAD /releases/**(docs/design/worker.md §9.1·§9.2, 구현 중 변경 30·31·113). 판정 순서: 문법(400 bad_key) → 자격(releaseAuth)
+// → 사용자 가시성(앱 403 forbidden, Authorization 없는 anonymous는 401 invalid_token: 자격이 있으면 볼 수도 있다는 뜻이고
+// 옛 계약 "토큰 없음 = 401"을 그대로 둔다) → R2. 3xx 응답은 304뿐이다: R2 바이트를 직접 스트리밍하고 다른 주소로 보내지 않는다.
+// Worker 요청 하나의 R2 호출은 2회 이하(구현 중 변경 11 (라)): A·anonymous = SHA256SUMS(캐시 미스일 때) + 파일, CI = 파일 1회.
+// anonymous는 DO를 부르지 않는다(구현 중 변경 113).
 import { ifNoneMatchHit } from "../core/conditional";
 import { LATEST_KEY, parseReleasePath, parseSha256SumsBytes, releaseContentType, releaseDisposition, sumsKey, userVisibility } from "../core/keys";
 import { Lru } from "../core/lru";
@@ -109,17 +111,20 @@ async function serve(req: Request, ctx: Ctx): Promise<Response> {
   const bucket = releaseBucket(ctx.env);
   const file = path.kind === "latest" ? "latest.json" : path.file;
   if (who.caller !== "ci") {
-    const vis = path.kind === "latest" ? "never" : userVisibility(path.file);
-    if (vis === "never") {
-      ctx.log("release.forbidden_key", { route: ctx.route, reason: "ci_only" });
+    const hidden = (reason: string): Response => {
+      // anonymous는 옛 "토큰 없음"과 같은 줄·같은 답이다(release-auth.ts의 거절 로그와 같은 모양)
+      if (who.caller === "anonymous") {
+        ctx.log("release.auth.rejected", { route: ctx.route, reason: "invalid_token" });
+        return errorJson(401, "invalid_token");
+      }
+      ctx.log("release.forbidden_key", { route: ctx.route, reason });
       return errorJson(403, "forbidden");
-    }
+    };
+    const vis = path.kind === "latest" ? "never" : userVisibility(path.file);
+    if (vis === "never") return hidden("ci_only");
     if (vis === "sums" && path.kind === "file") {
       const sums = await loadSums(bucket, path.version);
-      if (sums?.has(path.file) !== true) {
-        ctx.log("release.forbidden_key", { route: ctx.route, reason: "not_listed" });
-        return errorJson(403, "forbidden");
-      }
+      if (sums?.has(path.file) !== true) return hidden("not_listed");
     }
   }
   const key = path.kind === "latest" ? LATEST_KEY : path.key;

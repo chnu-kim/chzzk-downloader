@@ -41,17 +41,25 @@ const entryOf = (ua: Ua): EntryContext => entryContext({ get: (n) => (n === "Use
 const member = (o: Partial<MemberModel> = {}): MemberModel => ({
   csrf: CSRF,
   currentSessionId: "s1",
-  downloads: OK,
   devices: [dev("s1"), dev("s2", { kind: "app", client: "app/0.2.0 macos" })],
   ...o,
 });
-const anon = (ua: Ua = "mac"): LandingModel => ({ entry: entryOf(ua), nav: { kind: "anon" }, flash: null, member: null });
-const authed = (ua: Ua = "mac", m: Partial<MemberModel> = {}, o: { channelName?: string; isAdmin?: boolean } = {}): LandingModel => ({
-  entry: entryOf(ua),
-  nav: { kind: "member", channelName: o.channelName ?? "이름", isAdmin: o.isAdmin ?? false },
-  flash: null,
-  member: member(m),
-});
+// 설치 파일 표는 로그인과 상관없이 모델 최상위에 있다(구현 중 변경 113)
+const anon = (ua: Ua = "mac", downloads: Downloads = OK): LandingModel => ({ entry: entryOf(ua), nav: { kind: "anon" }, flash: null, downloads, member: null });
+const authed = (
+  ua: Ua = "mac",
+  m: Partial<MemberModel> & { readonly downloads?: Downloads } = {},
+  o: { channelName?: string; isAdmin?: boolean } = {},
+): LandingModel => {
+  const { downloads = OK, ...rest } = m;
+  return {
+    entry: entryOf(ua),
+    nav: { kind: "member", channelName: o.channelName ?? "이름", isAdmin: o.isAdmin ?? false },
+    flash: null,
+    downloads,
+    member: member(rest),
+  };
+};
 const render = async (m: LandingModel): Promise<string> => renderLanding(CONFIG, m).text();
 
 const mainOf = (t: string): string => /<main [^>]*>([\s\S]*)<\/main>/.exec(t)?.[1] ?? "";
@@ -244,11 +252,20 @@ describe("감지 성공: 큰 버튼과 meta 줄", () => {
 });
 
 describe("§5.1 (d) 채움 버튼", () => {
-  it("비로그인은 로그인 버튼 하나, 감지한 허가 사용자는 받기 버튼 하나", async () => {
-    for (const ua of ["mac", "windows", "linux", "phone", "unknown", "bot"] as const) {
+  it("OS를 감지하면 로그인과 상관없이 받기 버튼 하나(구현 중 변경 113), 감지 실패면 0개", async () => {
+    for (const ua of ["mac", "windows", "linux"] as const) {
       expect(count(await render(anon(ua)), /btn-primary/g), `anon ${ua}`).toBe(1);
+      expect(count(await render(authed(ua)), /btn-primary/g), `member ${ua}`).toBe(1);
     }
-    for (const ua of ["mac", "windows", "linux"] as const) expect(count(await render(authed(ua)), /btn-primary/g), `member ${ua}`).toBe(1);
+    for (const ua of ["phone", "unknown", "bot"] as const) expect(count(await render(anon(ua)), /btn-primary/g), `anon ${ua}`).toBe(0);
+  });
+
+  it("비로그인의 웹 로그인 버튼은 테두리 버튼이다(채움 버튼은 받기 하나뿐)", async () => {
+    for (const ua of ["mac", "unknown"] as const) {
+      const t = await render(anon(ua));
+      expect(t).toContain(`<button type="submit" class="btn">${COPY.loginWithChzzk}</button>`);
+      expect(t).not.toMatch(/btn-primary[^"]*">[^<]*치지직으로 로그인/);
+    }
   });
 
   it("감지 실패·릴리스 없음·목록 실패인 허가 사용자는 0개(1개를 넘지 않는다)", async () => {
@@ -314,13 +331,15 @@ describe("(f)(h)(i) 본문 규칙", () => {
   });
 });
 
-describe("비로그인 CTA와 로그인 전 고지(§5.3)", () => {
-  it("네 줄 → 처리방침 링크 → loginForFiles → 폼 순서이고 #start 블록 안에 있다", async () => {
+describe("비로그인 웹 로그인과 로그인 전 고지(§5.3)", () => {
+  it("로그인 절(h2#login 문단 뒤) #start 블록 안에서 네 줄 → 처리방침 링크 → 폼 순서", async () => {
     const t = await render(anon("mac"));
     const from = t.indexOf('<div id="start"');
+    expect(from).toBeGreaterThan(t.indexOf(`${COPY.loginSectionBody} ${COPY.loginTwice}</p>`));
+    expect(from).toBeLessThan(t.indexOf('<h2 id="help">'));
     const start = t.slice(from, t.indexOf("</form>", from));
     const c = COPY.landing.consent;
-    const order = [c.collect, c.use, c.exclude, c.revoke, 'href="/privacy"', COPY.loginForFiles, 'action="/auth/web/start"'].map((s) => start.indexOf(s));
+    const order = [c.collect, c.use, c.exclude, c.revoke, 'href="/privacy"', 'action="/auth/web/start"'].map((s) => start.indexOf(s));
     expect(order.every((i) => i > -1)).toBe(true);
     expect([...order].sort((x, y) => x - y)).toEqual(order);
     expect(start).toContain(`>${COPY.privacyTitle}</a>`);
@@ -331,12 +350,18 @@ describe("비로그인 CTA와 로그인 전 고지(§5.3)", () => {
     expect(await render(anon("mac"))).not.toContain('name="csrf"');
   });
 
-  it("비로그인에서도 설치 안내는 보이고 설치 파일 링크·SHA-256은 없다", async () => {
+  it("비로그인에서도 설치 파일 링크·경고 예고·파일 확인이 보인다(구현 중 변경 113)", async () => {
     const t = await render(anon("mac"));
     expect(t).toContain(`<h2 id="install">${COPY.installTitle}</h2>`);
-    expect(t).not.toContain("/releases/");
-    expect(t).not.toContain(COPY.fileCheck);
-    expect(t).not.toContain(COPY.warnPreview);
+    for (const f of Object.values(FILES)) expect(t).toContain(`href="/releases/${V}/${f}"`);
+    expect(t).toContain(COPY.fileCheck);
+    expect(t).toContain(COPY.warnPreview);
+  });
+
+  it("허가 사용자 화면에는 웹 로그인 블록이 없다", async () => {
+    const t = await render(authed("mac"));
+    expect(t).not.toContain('id="start"');
+    expect(t).not.toContain('action="/auth/web/start"');
   });
 });
 
@@ -375,7 +400,7 @@ describe("설치하기(§5.1 7번)", () => {
   });
 
   it("버전을 모르면 명령에 자리표시 파일 이름이 들어간다", async () => {
-    const t = await render(anon("linux"));
+    const t = await render(anon("linux", { kind: "none" }));
     expect(t).toContain(`chmod +x ${COPY.savedFile}`);
     expect(t).toContain(`apt install ./${COPY.savedFile}`);
   });
@@ -430,9 +455,10 @@ describe("다른 운영체제 표와 파일 확인(§5.1 6·8번)", () => {
     expect(bad).toContain('action="/auth/web/logout"');
   });
 
-  it("경고 예고 줄은 허가 사용자에게만", async () => {
+  it("경고 예고 줄은 설치 파일 목록이 있을 때만(로그인과 상관없이)", async () => {
     expect(await render(authed("mac"))).toContain(COPY.warnPreview);
-    expect(await render(anon("mac"))).not.toContain(COPY.warnPreview);
+    expect(await render(anon("mac"))).toContain(COPY.warnPreview);
+    expect(await render(anon("mac", { kind: "none" }))).not.toContain(COPY.warnPreview);
   });
 });
 
@@ -446,6 +472,13 @@ describe("로그인·막히면(9·10번)", () => {
   it("순서: 고지 → CTA → 설치하기 → 파일 확인 → 로그인 → 막히면 → 내 기기 → 로그아웃", async () => {
     const body = mainOf(await render(authed("mac")));
     const marks = [COPY.notice.short, "btn-primary", 'id="install"', `${COPY.fileCheck}</summary>`, 'id="login"', 'id="help"', 'id="devices"', 'action="/auth/web/logout"'].map((s) => body.indexOf(s));
+    expect(marks.every((i) => i > -1)).toBe(true);
+    expect([...marks].sort((x, y) => x - y)).toEqual(marks);
+  });
+
+  it("비로그인 순서: 고지 → 받기 → 설치하기 → 파일 확인 → 로그인 → 웹 로그인 폼 → 막히면", async () => {
+    const body = mainOf(await render(anon("mac")));
+    const marks = [COPY.notice.short, "btn-primary", 'id="install"', `${COPY.fileCheck}</summary>`, 'id="login"', 'action="/auth/web/start"', 'id="help"'].map((s) => body.indexOf(s));
     expect(marks.every((i) => i > -1)).toBe(true);
     expect([...marks].sort((x, y) => x - y)).toEqual(marks);
   });

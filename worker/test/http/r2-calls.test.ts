@@ -100,9 +100,11 @@ const ROWS: readonly Row[] = [
   { n: 23, cred: "app", path: R(LISTED5, "0.5.0"), headers: { Range: "bytes=0-9" }, cache: "miss", status: 404, get: 2, head: 0 },
   { n: 24, cred: "web", path: R(DEB), headers: { Range: "bytes=0-0" }, cache: "miss", status: 206, get: 2, head: 0 },
   { n: 25, cred: "web", path: R(DEB), headers: { Range: "bytes=5000-" }, cache: "miss", status: 416, get: 2, head: 0 },
-  { n: 26, cred: "web", path: R(DEB), cache: "miss", status: 200, get: 2, head: 0 },
+  // 웹 쿠키는 보지 않는다(구현 중 변경 113): Authorization 없는 요청과 같고 DO 0회
+  { n: 26, cred: "web", path: R(DEB), cache: "miss", status: 200, get: 2, head: 0, rpc: 0 },
   { n: 27, cred: "app", path: R(DMG), headers: { Range: "bytes=0-9" }, cache: "miss", opts: { throwOnRange: true }, status: 416, get: 2, head: 0 },
-  { n: 28, cred: "none", path: R(DMG), status: 401, get: 0, head: 0 },
+  // Authorization 없음 = anonymous(구현 중 변경 113): 설치 파일은 받고 DO는 0회. 나머지 anonymous 행은 #63~
+  { n: 28, cred: "none", path: R(DMG), cache: "miss", status: 200, get: 2, head: 0, rpc: 0 },
   { n: 29, cred: "garbage", path: R(DMG), status: 401, get: 0, head: 0 },
   { n: 30, cred: "appRevoked", path: R(DMG), status: 401, get: 0, head: 0 },
   { n: 31, cred: "appDisallowed", path: R(DMG), status: 403, get: 0, head: 0 },
@@ -121,9 +123,9 @@ const ROWS: readonly Row[] = [
   { n: 43, cred: "app", method: "HEAD", path: R(DMG), headers: INM, cache: "miss", status: 304, get: 1, head: 1 },
   // R2가 10039를 던지는 range 경로는 조건부(INM)를 보지 못하고 416이다(releases.ts getObject 주석)
   { n: 44, cred: "app", path: R(DMG), headers: { ...INM, Range: "bytes=5000-" }, cache: "miss", opts: { throwOnRange: true }, status: 416, get: 2, head: 0 },
-  // 랜딩 `/`(구현 중 변경 38 (가)): 비로그인·형식 밖 쿠키는 R2 0회, 허용 세션은 latest.json(60초 캐시) + SHA256SUMS(/releases와 같은 캐시) 2회 이하
-  { n: 45, cred: "none", path: "/", status: 200, get: 0, head: 0, rpc: 0 },
-  { n: 46, cred: "garbage", path: "/", status: 200, get: 0, head: 0, rpc: 0 },
+  // 랜딩 `/`(구현 중 변경 38 (가)·113): 로그인과 상관없이 latest.json(60초 캐시) + SHA256SUMS(/releases와 같은 캐시) 2회 이하. 비로그인은 DO 0회
+  { n: 45, cred: "none", path: "/", cache: "miss", status: 200, get: 2, head: 0, rpc: 0 },
+  { n: 46, cred: "garbage", path: "/", cache: "miss", status: 200, get: 2, head: 0, rpc: 0 },
   { n: 47, cred: "web", path: "/", cache: "miss", status: 200, get: 2, head: 0, rpc: 2 },
   { n: 48, cred: "web", path: "/", cache: "hit", status: 200, get: 0, head: 0 },
   { n: 49, cred: "web", path: "/", cache: "latestOnly", status: 200, get: 1, head: 0 },
@@ -133,16 +135,22 @@ const ROWS: readonly Row[] = [
   { n: 53, cred: "web", path: "/", cache: "miss", opts: { override: { [LATEST.slice(1)]: new TextEncoder().encode("{") } }, status: 200, get: 1, head: 0 },
   { n: 54, cred: "webAdmin", path: "/", cache: "miss", opts: { override: { [LATEST.slice(1)]: new Uint8Array(65_537).fill(0x20) } }, status: 200, get: 1, head: 0 },
   // 랜딩은 쿠키만 본다(구현 중 변경 38 (다)): 앱 access·CI 토큰은 비로그인과 같다. 형식 밖 쿠키는 DO도 0회, 형식이 맞으면 webCheck 1회
-  { n: 55, cred: "app", path: "/", cache: "miss", status: 200, get: 0, head: 0, rpc: 0 },
-  { n: 56, cred: "ci", path: "/", cache: "miss", status: 200, get: 0, head: 0, rpc: 0 },
-  { n: 57, cred: "cookieGarbage", path: "/", cache: "miss", status: 200, get: 0, head: 0, rpc: 0 },
-  { n: 58, cred: "cookieUnknown", path: "/", cache: "miss", status: 200, get: 0, head: 0, rpc: 1 },
-  { n: 59, cred: "cookieRevoked", path: "/", cache: "miss", status: 200, get: 0, head: 0, rpc: 1 },
+  { n: 55, cred: "app", path: "/", cache: "miss", status: 200, get: 2, head: 0, rpc: 0 },
+  { n: 56, cred: "ci", path: "/", cache: "miss", status: 200, get: 2, head: 0, rpc: 0 },
+  { n: 57, cred: "cookieGarbage", path: "/", cache: "miss", status: 200, get: 2, head: 0, rpc: 0 },
+  { n: 58, cred: "cookieUnknown", path: "/", cache: "miss", status: 200, get: 2, head: 0, rpc: 1 },
+  { n: 59, cred: "cookieRevoked", path: "/", cache: "miss", status: 200, get: 2, head: 0, rpc: 1 },
   // R2가 던져도 랜딩은 200(구현 중 변경 38 (가)): latest.json get 1회에서 멈춘다
   { n: 60, cred: "web", path: "/", cache: "miss", opts: { throwOnGet: [LATEST.slice(1)] }, status: 200, get: 1, head: 0, rpc: 2 },
   // /api/me는 store me RPC 하나(구현 중 변경 105 (바)): 위임 읽기를 더해도 DO 호출 수가 늘지 않는다. R2는 만지지 않는다
   { n: 61, cred: "app", path: "/api/me", status: 200, get: 0, head: 0, rpc: 1 },
   { n: 62, cred: "garbage", path: "/api/me", status: 401, get: 0, head: 0, rpc: 0 },
+  // anonymous(구현 중 변경 113): Range·HEAD도 DO 0회, 안 보이는 키는 옛 "토큰 없음"과 같은 401(목록 밖 파일은 SUMS 1회)
+  { n: 63, cred: "none", path: R(DMG), headers: { Range: "bytes=0-9" }, cache: "hit", status: 206, get: 1, head: 0, rpc: 0 },
+  { n: 64, cred: "none", method: "HEAD", path: R(DMG), cache: "miss", status: 200, get: 1, head: 1, rpc: 0 },
+  { n: 65, cred: "none", path: LATEST, status: 401, get: 0, head: 0, rpc: 0 },
+  { n: 66, cred: "none", path: R("previous"), status: 401, get: 0, head: 0, rpc: 0 },
+  { n: 67, cred: "none", path: R("unlisted.bin"), cache: "miss", status: 401, get: 1, head: 0, rpc: 0 },
 ];
 
 function authHeaders(cred: Row["cred"]): Record<string, string> {
@@ -190,8 +198,8 @@ it("etag를 읽었다", () => {
   expect(etag).toMatch(/^"[0-9a-f]+"$/);
 });
 
-it("표는 62행이고 번호가 1부터 이어진다", () => {
-  expect(ROWS.map((r) => r.n)).toEqual(Array.from({ length: 62 }, (_, i) => i + 1));
+it("표는 67행이고 번호가 1부터 이어진다", () => {
+  expect(ROWS.map((r) => r.n)).toEqual(Array.from({ length: 67 }, (_, i) => i + 1));
 });
 
 it.each(ROWS.map((r) => [`#${r.n} ${r.cred} ${r.method ?? "GET"} ${r.path} ${JSON.stringify(r.headers ?? {})} ${r.cache ?? ""}`, r] as const))("%s", async (_name, row) => {

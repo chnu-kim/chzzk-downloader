@@ -32,10 +32,10 @@ export function compareVersions(sources, tag) {
   return { ok: problems.length === 0, problems };
 }
 
-// Cargo.lock 문자열 → minisign-verify 버전 목록. xtask verify-sig는 updater(tauri-plugin-updater)와 같은 검증기여야 하므로
+// Cargo.lock 문자열 → minisign-verify 버전 목록. Windows 체크아웃(autocrlf)의 CRLF도 읽는다. xtask verify-sig는 updater(tauri-plugin-updater)와 같은 검증기여야 하므로
 // 잠금 파일에 정확히 한 버전만 있어야 한다(xtask/src/sig.rs, cicd.md 구현 중 변경 65). 하나라도 없거나 둘 이상이면 문제를 돌려준다.
 export function checkMinisignSingle(lockText) {
-  const versions = [...lockText.matchAll(/^\[\[package\]\]\nname = "minisign-verify"\nversion = "([^"]+)"/gm)].map((m) => m[1]);
+  const versions = [...lockText.matchAll(/^\[\[package\]\]\r?\nname = "minisign-verify"\r?\nversion = "([^"]+)"/gm)].map((m) => m[1]);
   if (versions.length === 1) return [];
   return [`Cargo.lock의 minisign-verify가 정확히 하나여야 한다 (${versions.length}개: ${versions.join(', ') || '없음'})`];
 }

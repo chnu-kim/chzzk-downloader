@@ -175,8 +175,11 @@ export const COPY = {
   usedInLabel: "쓰는 곳",
   licenseUse: { lucide: "앱과 웹사이트의 아이콘", hlsjs: "앱의 받기 전 미리보기" },
   // 도움말 첫 문단(웹이 앱보다 새로울 수 있다, web.md §10)과 절 차례의 이름
-  helpIntro: "화면이 앱과 다르면 앱을 업데이트하세요.",
+  helpIntro: "설치·로그인·받기에서 막혔을 때 할 일을 증상별로 모았습니다. 화면이 앱과 다르면 앱을 업데이트하세요.",
   helpToc: "차례",
+  // /help 차례 묶음 이름(spec-ia S7 증상 묶음 다섯, 순서와 소속은 reading-view.ts HELP_GROUPS). report는 마지막 묶음이자 절 끝 링크의 앞말이다
+  // 로그인·받기 묶음 이름은 랜딩 단계 제목(landing.steps.login·get.title)과 같은 값이라 키를 두지 않는다(DC11, reading-view HELP_GROUP_LABELS)
+  helpGroups: { install: "설치와 업데이트", more: "다른 채널·명령줄", report: "그래도 안 되면" },
   // flash 알림·오류 요약(web.md §6.3)
   sessionGone: "로그인이 만료되었습니다. 다시 로그인한 뒤 같은 동작을 하세요.",
   alreadyDone: "이미 처리되었습니다.",

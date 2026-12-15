@@ -53,7 +53,7 @@ function crumbs(path: string, title: string): SafeHtml {
   return html`<nav class="crumbs" aria-label="${COPY.crumbsNav}"><ol><li><a href="/docs">${COPY.docsTitle}</a><span class="crumb-sep" aria-hidden="true">›</span></li>${mid}<li><span aria-current="page">${title}</span></li></ol><a class="crumbs-home" href="/docs">${COPY.docsNav}</a></nav>`;
 }
 
-function pager(path: string): SafeHtml | "" {
+export function pager(path: string): SafeHtml | "" {
   const i = PAGER_ORDER.findIndex((p) => p.href === path);
   if (i < 0) return "";
   const prev = PAGER_ORDER[i - 1];

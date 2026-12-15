@@ -2460,6 +2460,32 @@ ol.grid-card {
   margin-top: var(--space-8);
 }
 
+/* 도움말(/help, spec-design S7): 차례는 묶음 이름 + 절 링크를 카드 격자로 놓는다(상자 680 안에서 두 열, 휴대폰 한 열).
+   절 첫 문단(증상)은 굵게, 앵커로 도착한 h2는 화면 맨 위에서 조금 띄운다 */
+.help-toc-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-min)), 1fr));
+  gap: var(--space-16) var(--space-24);
+  margin-top: var(--space-12);
+}
+.toc-group {
+  color: var(--fg);
+  font-weight: var(--weight-strong);
+}
+.help-toc .toc-group + ul {
+  margin-top: var(--space-4);
+}
+.help-topic > h2 {
+  scroll-margin-top: var(--space-24);
+}
+.help-topic > h2 + p {
+  font-weight: var(--weight-strong);
+}
+/* 본문 속 인라인 코드(파일 이름·명령)는 캡션 크기가 아니라 작은 글자 크기로 읽힌다 */
+.help-topic :not(pre) > code {
+  font-size: var(--text-small);
+}
+
 /* 이전·다음: 칸 전체가 링크 */
 .pager {
   margin-top: var(--space-48);
@@ -2945,4 +2971,4 @@ ol.hangul {
   }
 }
 `;
-export const SITE_CSS_HASH = "44ac49a34b1e3ef3";
+export const SITE_CSS_HASH = "0da2c1e634c2cad2";

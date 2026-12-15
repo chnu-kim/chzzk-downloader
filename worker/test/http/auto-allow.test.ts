@@ -241,9 +241,9 @@ describe("앱 흐름과 완료 페이지의 거부 이유", () => {
 });
 
 describe("문구", () => {
-  it("랜딩 anonLead·로그인 절, 처리방침, 도움말 login-denied", async () => {
+  it("랜딩 설치와 시작의 로그인 단계, 처리방침, 도움말 login-denied", async () => {
     const land = await (await new Browser().get("/")).text();
-    expect(land).toContain(COPY.anonLead);
+    expect(land).toContain(COPY.landing.steps.login.body);
     expect(land).not.toContain("허가받은 채널만 쓸 수 있어요");
     expect(land).toContain("로그인할 수 없으면 이유와 다음에 할 일을 앱이 알려 줍니다.");
     const help = await (await new Browser().get("/help")).text();

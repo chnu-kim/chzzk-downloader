@@ -586,12 +586,17 @@ const scenarios = [
       const jar = S.jarA;
       const anon = await browserGet(jar, "/");
       isStatus(anon, 200, "비로그인 랜딩");
+      // 랜딩은 설치 파일 페이지로 잇고 SHA-256 표는 /download가 맡는다(web.md §15-40)
+      must(anon.html.includes('href="/download"'), "랜딩에 설치 파일 링크가 없다");
+      must(!/[0-9a-f]{64}/.test(anon.html), "랜딩에 SHA-256 값이 있다");
       // 설치 파일은 로그인 없이 보이고 쿠키 없이 받는다(구현 중 변경 113)
-      const anonLinks = extractDownloadLinks(anon.html);
+      const anonFiles = await browserGet(jar, "/download");
+      isStatus(anonFiles, 200, "비로그인 설치 파일");
+      const anonLinks = extractDownloadLinks(anonFiles.html);
       const anonWant = expectedArtifacts(TABLE, LATEST).filter((a) => a.kind !== "app-tar").length;
       must(anonLinks.length === anonWant, `비로그인 다운로드 링크 ${anonLinks.length}개, 기대 ${anonWant}개`);
-      // extractDownloadLinks는 파일 확인 표(해시가 있는 행)를 읽는다: 같은 링크가 주 표(다른 운영체제)에도 있어야 한다
-      for (const l of anonLinks) must(anon.html.split(`href="${l.href}"`).length - 1 >= 2, `비로그인 주 표에 ${l.file} 링크가 없다`);
+      // extractDownloadLinks는 파일 확인 표(해시가 있는 행)를 읽는다: 같은 링크가 운영체제별 표에도 있어야 한다
+      for (const l of anonLinks) must(anonFiles.html.split(`href="${l.href}"`).length - 1 >= 2, `비로그인 운영체제 표에 ${l.file} 링크가 없다`);
       const anonDl = await req("GET", anonLinks[0].href);
       isStatus(anonDl, 200, "쿠키 없이 받기");
       must((await sha256Hex(anonDl.bytes)) === anonLinks[0].sha256, "쿠키 없이 받은 파일이 표의 sha256과 다르다");
@@ -618,11 +623,11 @@ const scenarios = [
       const csp = home.res.headers.get("content-security-policy") ?? "";
       must(csp.includes(`form-action 'self' ${FAKE_ORIGIN}`), "CSP form-action에 가짜 치지직 출처가 없다");
       must(home.html.includes('href="/admin"'), "관리자 내 기기에 /admin 링크가 없다");
-      // 설치 파일 표는 랜딩·/download에 있고 쿠키를 보지 않는다(로그인해도 같은 표)
+      // 설치 파일 표는 /download에 있고 쿠키를 보지 않는다(로그인해도 같은 표)
       const landing = await browserGet(jar, "/download");
       isStatus(landing, 200, "로그인한 브라우저의 설치 파일");
       const links = extractDownloadLinks(landing.html);
-      // 랜딩은 사람이 받는 설치 파일만 보인다: updater 전용 산출물(app-tar)은 표에 없다
+      // 설치 파일 페이지는 사람이 받는 설치 파일만 보인다: updater 전용 산출물(app-tar)은 표에 없다
       const wantLinks = expectedArtifacts(TABLE, LATEST).filter((a) => a.kind !== "app-tar").length;
       must(links.length === wantLinks, `다운로드 링크 ${links.length}개, 기대 ${wantLinks}개(출처: release/expected-artifacts.json의 ${LATEST} 산출물 중 app-tar 제외)`);
       for (const l of links) {

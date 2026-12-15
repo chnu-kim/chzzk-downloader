@@ -210,6 +210,9 @@ describe("HTML 추출", () => {
       { href: "/releases/0.2.0/a.dmg", file: "a.dmg", sha256: sum },
       { href: "/releases/0.2.0/b.deb", file: "b.deb", sha256: sum },
     ]);
+    // /download의 파일 확인 표 모양(행머리 링크 + 선택 가능한 해시 code)
+    const check = `<tr><th scope="row"><a href="/releases/0.2.0/c.msi"><code>c.msi</code></a></th><td><code class="selectable">${sum}</code></td></tr>`;
+    expect(extractDownloadLinks(`<table>${check}</table>`)).toEqual([{ href: "/releases/0.2.0/c.msi", file: "c.msi", sha256: sum }]);
   });
 });
 

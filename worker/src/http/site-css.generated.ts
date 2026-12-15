@@ -2298,6 +2298,80 @@ ol.grid-card {
   border: 2px solid var(--border-strong);
 }
 
+/* 랜딩 히어로 리듬(spec-design §6.2): 머리글 아래 64, h1 → 요지 16, 고지 → 버튼 32, 버튼 → 버전 줄 12, 메타 줄끼리 8.
+   글 열은 680이다(그림만 960) */
+.band.hero {
+  padding-top: var(--space-64);
+}
+.hero > .frame > * {
+  max-width: var(--reading-max);
+}
+.hero > .frame > h1 + .lead {
+  margin-top: var(--space-16);
+}
+.hero > .frame > .hero-actions {
+  margin-top: var(--space-32);
+}
+.hero > .frame > .hero-actions + .meta {
+  margin-top: var(--space-12);
+}
+.hero > .frame > .meta + .meta,
+.hero > .frame > .meta + .facts,
+.hero > .frame > .facts + .meta {
+  margin-top: var(--space-8);
+}
+/* 주 버튼 옆 다른 운영체제 링크: 문단 밖이라 대상 크기를 맞춘다(WCAG 2.5.8) */
+.hero-actions > a:not(.btn) {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--hit-min);
+}
+/* 사실 줄: 항목 뒤 세로 구분선(글자 표지를 넣지 않는다). 줄이 바뀌어도 새 줄 머리에 선이 서지 않게 끝 쪽에 둔다 */
+.facts > li:not(:last-child) {
+  padding-inline-end: var(--space-16);
+  border-inline-end: 1px solid var(--separator);
+}
+/* 걸친 그림 다음 절 제목, 기능 격자 다음 그림 */
+.after-straddle > .frame > .shot-hero + h2 {
+  margin-top: var(--space-64);
+}
+.grid-feature + .shot {
+  margin-top: var(--space-48);
+}
+/* 운영체제별 설치 방법: 소제목과 접힘 셋 */
+.band > .frame > .os-install-title {
+  margin-top: var(--space-48);
+}
+.band > .frame > .os-install-title + .os-install {
+  margin-top: var(--space-16);
+}
+.os-install > * + * {
+  margin-top: var(--space-8);
+}
+/* 도움 카드: 테두리 없는 칸, 제목 17 */
+.help-cards > li > * + * {
+  margin-top: var(--space-8);
+}
+.help-cards h3 {
+  font-size: var(--text-title);
+  line-height: var(--leading-title);
+}
+/* 설치 파일 페이지: 운영체제 절 사이 */
+.os-files + .os-files {
+  margin-top: var(--space-64);
+}
+.os-files > * + * {
+  margin-top: var(--space-12);
+}
+.os-files > h2 {
+  font-size: var(--text-display);
+  line-height: var(--leading-display);
+}
+.os-card .badge {
+  margin-inline-start: var(--space-8);
+  vertical-align: middle;
+}
+
 /* 큰 버튼: 랜딩 히어로 하나(48) */
 .btn.btn-xl {
   min-height: var(--control-h-xl);
@@ -2745,6 +2819,9 @@ ol.hangul {
   .btn-xl {
     width: 100%;
   }
+  .band.hero {
+    padding-top: var(--space-40);
+  }
   /* 걸침은 휴대폰에서 끈다 */
   .hero-straddle {
     padding-bottom: var(--section-gap);
@@ -2795,4 +2872,4 @@ ol.hangul {
   }
 }
 `;
-export const SITE_CSS_HASH = "903dd325995a900f";
+export const SITE_CSS_HASH = "c75b0475ec537650";

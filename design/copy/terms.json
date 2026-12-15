@@ -1048,6 +1048,16 @@
       "key": "range.chipToEnd",
       "word": "~",
       "reason": "끝을 모르는 시각 범위 기호다. DC9의 ~는 macOS 홈 경로 표기용이라 겹친다(content.md §6.5 범위 행, range.md §5.4)"
+    },
+    {
+      "key": "landing.trust.unsigned.title",
+      "word": "코드 서명 인증서",
+      "reason": "‘코드 서명 인증서’는 운영체제 배포 서명(Authenticode·Apple Developer ID)의 고유 용어다. 앱 로그인의 ‘인증’이나 오류 ‘코드’가 아니다(사이트 개편 spec-design S1 신뢰 절, web.md §15-40)"
+    },
+    {
+      "key": "landing.trust.unsigned.body",
+      "word": "코드 서명 인증서",
+      "reason": "‘코드 서명 인증서’는 운영체제 배포 서명(Authenticode·Apple Developer ID)의 고유 용어다. 앱 로그인의 ‘인증’이나 오류 ‘코드’가 아니다(사이트 개편 spec-design S1 신뢰 절, web.md §15-40)"
     }
   ],
   "legal": [

@@ -124,9 +124,14 @@ export!(Init, |c| {
         Ok(()) => {
             let vals = PENDING_VAL.lock().unwrap().clone().unwrap_or_default();
             ui::with(|u| {
+                // Init 전에 Set한 값도 Set과 같은 규칙으로 상태에 옮긴다(앱 열기·바로 가기 끔이 사라지던 결함)
                 for (k, v) in vals {
-                    if k == "instdir" {
-                        u.instdir = v.clone();
+                    match k.as_str() {
+                        "instdir" => u.instdir = v.clone(),
+                        "shortcut" => u.shortcut = v == "1",
+                        "launch" => u.launch = v == "1",
+                        "data" => u.data = v == "1",
+                        _ => {}
                     }
                     u.v.insert(k, v);
                 }
@@ -250,6 +255,7 @@ export!(Download, |c| {
         }
     });
     ui::post_progress();
+    ui::dbg(&format!("download -> {r}"));
     c.push(&r);
 });
 
@@ -441,7 +447,8 @@ pub fn opt(list: &str, key: &str) -> String {
     for part in list.split(',') {
         let (k, v) = part.split_once(':').unwrap_or((part, "1"));
         if k.trim() == key {
-            return v.trim().to_string();
+            // 명령 줄 GetOptions가 값의 "/"에서 끊으므로 시험 주소는 "/" 대신 "~"로 적는다(wv2url:http:~~127.0.0.1:8080~x)
+            return v.trim().replace('~', "/");
         }
     }
     String::new()
@@ -457,6 +464,10 @@ mod tests {
         );
         assert_eq!(super::opt("fail:file-locked,slow", "slow"), "1");
         assert_eq!(super::opt("slow", "fail"), "");
+        assert_eq!(
+            super::opt("wv2url:http:~~127.0.0.1:9~x", "wv2url"),
+            "http://127.0.0.1:9/x"
+        );
     }
 }
 

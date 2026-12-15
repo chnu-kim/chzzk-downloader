@@ -602,7 +602,6 @@ Section WebView2
         !insertmacro CUI_FAIL "webview2-download-failed" "$0"
       ${EndIf}
     ${Else}
-      cui::Set cancelable 1
       cui::Download "$7" "$6"
       Pop $0
       ${If} $0 == "cancel"
@@ -612,6 +611,14 @@ Section WebView2
       ${Else}
         cui::VerifyMs "$6"
         Pop $0
+        !ifdef CUI_TEST
+          ; 시험: 가짜 부트스트래퍼의 서명 확인을 건너뛴다(/CUISIM=wv2trust)
+          cui::Opt "$CUI_Sim" "wv2trust"
+          Pop $R8
+          ${If} $R8 != ""
+            StrCpy $0 "ok"
+          ${EndIf}
+        !endif
         ${If} $0 != "ok"
           !insertmacro CUI_FAIL "webview2-untrusted" "$0"
         ${EndIf}
@@ -777,6 +784,12 @@ Section Install
     !insertmacro CUI_FILE_CHECK
   ${EndIf}
   !ifdef CUI_TEST
+    ; 시험: 파일 복사 도중에 멈춘다(/CUISIM=holdcopy:<ms>)
+    cui::Opt "$CUI_Sim" "holdcopy"
+    Pop $0
+    ${If} $0 != ""
+      Sleep $0
+    ${EndIf}
     cui::Opt "$CUI_Sim" "failafter"
     Pop $0
     ${If} $0 != ""

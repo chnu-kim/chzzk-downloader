@@ -47,7 +47,6 @@ Var CUI_Shortcut  ; 바탕 화면 바로 가기 스위치
 Var CUI_Launch    ; 설치가 끝나면 앱 열기 스위치
 Var CUI_NeedWv2   ; WebView2를 받아야 하는지
 Var CUI_WixKey    ; 옛 MSI 설치본의 Uninstall 키
-Var CUI_Created   ; 바탕 화면 바로 가기가 있는지(완료 문구)
 Var CUI_Removed   ; 제거에서 이미 지운 파일이 있는지
 Var CUI_Exit      ; 종료 코드
 
@@ -76,6 +75,14 @@ Var CUI_Exit      ; 종료 코드
   ${If} $CUI_Plain <> 1
     cui::Stage "${id}"
   ${EndIf}
+  !ifdef CUI_TEST
+    ; 시험: 단계마다 멈춰 진행 화면을 찍을 수 있게(/CUISIM=slow:<ms>)
+    cui::Opt "$CUI_Sim" "slow"
+    Pop $R8
+    ${If} $R8 != ""
+      Sleep $R8
+    ${EndIf}
+  !endif
 !macroend
 
 ; 파일 하나를 쓰기 전: 옛 파일을 .cui-old로 비켜 둔다(실패하면 file-locked, 아직 바뀐 것 없음)
@@ -411,8 +418,9 @@ Var CUI_Exit      ; 종료 코드
     !insertmacro CUI_STR cuiReportDetail cuiReportDetail
   FunctionEnd
 
-  ; 파일 쓰기 실패의 원인 가르기
-  Function ${un}CUI.FileError
+  ; 파일 쓰기 실패의 원인 가르기(설치기만 쓴다: 제거기 이름으로 만들면 makensis 경고 6010)
+  !if "${un}" == ""
+  Function CUI.FileError
     cui::SpaceOk "$INSTDIR" 16777216
     Pop $0
     cui::CanWrite "$INSTDIR"
@@ -425,6 +433,7 @@ Var CUI_Exit      ; 종료 코드
       !insertmacro CUI_FAIL "file-locked" "write failed"
     ${EndIf}
   FunctionEnd
+  !endif
 
   ; 앱 닫기 단계(실행 중일 때만). passive는 앱이 스스로 끝나기를 10초 기다린 뒤 닫는다
   Function ${un}CUI.CloseApp
@@ -546,6 +555,21 @@ Var CUI_Exit      ; 종료 코드
       ${EndIf}
     ${EndIf}
     !ifdef CUI_TEST
+      ; 시험: 설치된 버전을 흉내 낸다(/CUISIM=old:<버전>, 화면만. 낮은 버전 화면을 찍을 때)
+      cui::Opt "$CUI_Sim" "old"
+      Pop $0
+      ${If} $0 != ""
+        StrCpy $CUI_Old $0
+        nsis_tauri_utils::SemverCompare "${VERSION}" $CUI_Old
+        Pop $0
+        ${If} $0 = 0
+          StrCpy $CUI_Mode "reinstall"
+        ${ElseIf} $0 = 1
+          StrCpy $CUI_Mode "update"
+        ${Else}
+          StrCpy $CUI_Mode "downgrade"
+        ${EndIf}
+      ${EndIf}
       cui::Opt "$CUI_Sim" "msi"
       Pop $0
       ${If} $0 != ""

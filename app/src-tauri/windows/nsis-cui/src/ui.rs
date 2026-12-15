@@ -2,9 +2,9 @@
 //!
 //! - 면(상자·알림·패널·구분선·아이콘)은 면 창이 한 번에 그린다(더블 버퍼). 자식 컨트롤은 면 창의 자식이라
 //!   형제끼리 겹치지 않고(결정 2의 그리기 순서 위험이 없다), 자기 자리의 면을 먼저 칠한 뒤 자기를 그린다.
-//! - 글자는 SS_OWNERDRAW STATIC(화면 읽기가 글자를 읽는다), 단추·스위치는 진짜 BUTTON + NM_CUSTOMDRAW,
+//! - 글자는 SS_OWNERDRAW STATIC(화면 읽기가 글자를 읽는다), 단추·확인란는 진짜 BUTTON + NM_CUSTOMDRAW,
 //!   진행 막대는 진짜 msctls_progress32를 subclass해 칠한다(UIA RangeValue 유지).
-//! - 고대비면 단추·스위치·막대를 표준 그리기(CDRF_DODEFAULT)로 둔다.
+//! - 고대비면 단추·확인란·막대를 표준 그리기(CDRF_DODEFAULT)로 둔다.
 
 use crate::fmt;
 use crate::gfx::{self, Canvas};
@@ -156,7 +156,7 @@ pub enum K {
     Expander {
         open: bool,
     },
-    Switch {
+    Check {
         on: bool,
         blocked: bool,
         sw: R,
@@ -184,7 +184,7 @@ impl El {
     fn is_child(&self) -> bool {
         matches!(
             self.kind,
-            K::Text { .. } | K::Button { .. } | K::Expander { .. } | K::Switch { .. } | K::Progress
+            K::Text { .. } | K::Button { .. } | K::Expander { .. } | K::Check { .. } | K::Progress
         )
     }
 }
@@ -212,7 +212,7 @@ struct Ctl {
     face_from: Rgb,
     face_to: Rgb,
     face_t0: Option<Instant>,
-    // 스위치 손잡이(M3): 0=끔 1=켬
+    // 확인란 체크 진행(M3): 0=끔 1=켬
     knob_from: f32,
     knob_to: f32,
     knob_t0: Option<Instant>,
@@ -1211,10 +1211,10 @@ impl Ui {
         let noshortcut = self.val("noshortcut") == "1";
         out.push(El {
             key: "box.shortcut".into(),
-            kind: K::Switch {
+            kind: K::Check {
                 on: self.shortcut && !noshortcut,
                 blocked: noshortcut,
-                sw: r(inner_x + 413.0, inner_y + 78.0, 54.0, 24.0),
+                sw: r(inner_x + 16.0, inner_y + 80.0, 20.0, 20.0),
                 help: None,
             },
             r: r(inner_x, inner_y + 72.0, 478.0, 36.0),
@@ -1236,10 +1236,10 @@ impl Ui {
         });
         out.push(El {
             key: "box.launch".into(),
-            kind: K::Switch {
+            kind: K::Check {
                 on: self.launch,
                 blocked: false,
-                sw: r(inner_x + 413.0, inner_y + 115.0, 54.0, 24.0),
+                sw: r(inner_x + 16.0, inner_y + 117.0, 20.0, 20.0),
                 help: None,
             },
             r: r(inner_x, inner_y + 109.0, 478.0, 36.0),
@@ -1713,10 +1713,10 @@ impl Ui {
         }
         out.push(El {
             key: "box.data".into(),
-            kind: K::Switch {
+            kind: K::Check {
                 on: self.data,
                 blocked: false,
-                sw: r(inner_x + 413.0, inner_y + 97.0, 54.0, 24.0),
+                sw: r(inner_x + 16.0, inner_y + 81.0, 20.0, 20.0),
                 help: Some(help.clone()),
             },
             r: r(inner_x, inner_y + 75.0, 478.0, 67.0),
@@ -1847,12 +1847,12 @@ impl Ui {
                         face_from: 0,
                         face_to: 0,
                         face_t0: None,
-                        knob_from: if matches!(e.kind, K::Switch { on: true, .. }) {
+                        knob_from: if matches!(e.kind, K::Check { on: true, .. }) {
                             1.0
                         } else {
                             0.0
                         },
-                        knob_to: if matches!(e.kind, K::Switch { on: true, .. }) {
+                        knob_to: if matches!(e.kind, K::Check { on: true, .. }) {
                             1.0
                         } else {
                             0.0
@@ -1883,20 +1883,20 @@ impl Ui {
                     st &= !WS_TABSTOP
                 }
                 SetWindowLongW(hwnd, GWL_STYLE, st as i32);
-                if let K::Switch { on, .. } = e.kind {
+                if let K::Check { on, .. } = e.kind {
                     SendMessageW(hwnd, BM_SETCHECK, if on { 1 } else { 0 }, 0);
                 }
             }
             self.annotate(hwnd, e);
             prev = hwnd;
         }
-        // 애니메이션 목표(스위치·꺾쇠)
+        // 애니메이션 목표(확인란·꺾쇠)
         let now = Instant::now();
         let anim = self.anim;
         for e in &els {
             if let Some(c) = self.ctls.iter_mut().find(|c| c.key == e.key) {
                 match e.kind {
-                    K::Switch { on, .. } => {
+                    K::Check { on, .. } => {
                         let to = if on { 1.0 } else { 0.0 };
                         if (c.knob_to - to).abs() > 0.01 {
                             c.knob_from = c.knob_to;
@@ -1939,7 +1939,7 @@ impl Ui {
         let (cls, style): (&str, u32) = match e.kind {
             K::Text { .. } => ("STATIC", SS_OWNERDRAW | SS_NOPREFIX),
             K::Button { .. } | K::Expander { .. } => ("BUTTON", BS_PUSHBUTTON as u32),
-            K::Switch { .. } => ("BUTTON", BS_CHECKBOX as u32),
+            K::Check { .. } => ("BUTTON", BS_CHECKBOX as u32),
             K::Progress => ("msctls_progress32", 0x01 /* PBS_SMOOTH */),
             _ => ("STATIC", 0),
         };
@@ -1963,7 +1963,7 @@ impl Ui {
         };
         unsafe {
             match e.kind {
-                K::Button { .. } | K::Expander { .. } | K::Switch { .. } => {
+                K::Button { .. } | K::Expander { .. } | K::Check { .. } => {
                     SetWindowSubclass(h, Some(button_proc), 2, 0);
                 }
                 K::Progress => {
@@ -2420,7 +2420,7 @@ impl Ui {
         unsafe { GetFocus() == h && KB.load(Ordering::SeqCst) }
     }
 
-    /// NM_CUSTOMDRAW(단추·스위치·펼침)
+    /// NM_CUSTOMDRAW(단추·확인란·펼침)
     fn custom_draw(&mut self, cd: &NMCUSTOMDRAW) -> isize {
         if cd.dwDrawStage != CDDS_PREPAINT {
             return CDRF_DODEFAULT as isize;
@@ -2591,7 +2591,7 @@ impl Ui {
                     gfx::draw_line(dc, font, &label, &rc, p.fg, DT_LEFT | DT_VCENTER);
                 });
             }
-            K::Switch {
+            K::Check {
                 on,
                 blocked,
                 sw,
@@ -2620,28 +2620,55 @@ impl Ui {
                 } else {
                     p.border
                 };
+                // 끔 → 켬은 면색 보간 하나로(테두리색 → accent). 체크 표시는 켬 쪽 절반에서 나타난다
                 let col = self.face_anim(h, target);
                 let font = self.fonts.body;
                 let small = self.fonts.small;
                 let label = get_text(h);
                 let lab_r = R {
-                    x: e.r.x + 16.0,
+                    x: e.r.x + 48.0,
                     y: e.r.y + if help.is_some() { 8.0 } else { 10.0 },
-                    w: 380.0,
+                    w: 414.0,
                     h: 16.0,
                 };
                 let (lx, ly, lw_, lh_) = face_rect(&lab_r);
                 let knob_col = if blocked { p.disabled } else { p.knob };
                 self.with_backbuffer(cd.hdc, w, hgt, ox, oy, |_, dc| {
                     let cv = Canvas::new(dc);
-                    cv.fill_round(sx, sy, swd, shd, shd / 2.0, col, 255);
-                    let kd = 20.0 * s;
-                    let kw = if pressed && !blocked { 24.0 * s } else { kd };
-                    let pad = 2.0 * s;
-                    let x0 = sx + pad;
-                    let x1 = sx + swd - pad - kw;
-                    let kx = x0 + (x1 - x0) * kpos;
-                    cv.fill_round(kx, sy + pad, kw, kd, kd / 2.0, knob_col, 255);
+                    // 확인란(결정 23): 정사각 반경 4. 켬 = 면색 채움 + 흰 체크, 끔 = 면 + 1px 테두리
+                    let rad = 4.0 * s;
+                    if on_vis || blocked {
+                        cv.fill_round(sx, sy, swd, shd, rad, col, 255);
+                    } else {
+                        cv.fill_round(sx, sy, swd, shd, rad, p.surface, 255);
+                        let lw = s.max(1.0).round();
+                        cv.stroke_round(
+                            sx + lw / 2.0,
+                            sy + lw / 2.0,
+                            swd - lw,
+                            shd - lw,
+                            rad,
+                            lw,
+                            col,
+                        );
+                    }
+                    if on_vis {
+                        let a = ((kpos - 0.5) * 2.0).clamp(0.0, 1.0);
+                        let ck = if a >= 1.0 {
+                            knob_col
+                        } else {
+                            theme::mix(col, knob_col, a)
+                        };
+                        cv.icon(
+                            gfx::ICON_TICK,
+                            sx + 2.0 * s,
+                            sy + 2.0 * s,
+                            swd - 4.0 * s,
+                            1.75 * s,
+                            ck,
+                            0.0,
+                        );
+                    }
                     if focus {
                         let g = (2.0 * s).round();
                         let rw = (2.0 * s).round();
@@ -2650,7 +2677,7 @@ impl Ui {
                             sy - g - rw,
                             swd + 2.0 * (g + rw),
                             shd + 2.0 * (g + rw),
-                            17.0 * s,
+                            rad + g + rw,
                             rw,
                             p.focus,
                         );
@@ -2672,9 +2699,9 @@ impl Ui {
                     );
                     if let Some(hp) = &help {
                         let hr = R {
-                            x: e.r.x + 16.0,
+                            x: e.r.x + 48.0,
                             y: e.r.y + 28.0,
-                            w: 380.0,
+                            w: 414.0,
                             h: 32.0,
                         };
                         let (hx, hy, hw, _) = face_rect(&hr);
@@ -3147,15 +3174,49 @@ impl Ui {
         self.str(key)
     }
 
-    fn set_status(&self, text: &str, announce: bool) {
-        if let Some(h) = self.hwnd_of("prog.status") {
-            unsafe {
-                let w = wide(text);
-                SetWindowTextW(h, w.as_ptr());
-                InvalidateRect(h, null(), 0);
-            }
-            if announce {
-                self.announce_key("prog.status");
+    /// 글자 컨트롤 하나의 글을 바꾼다. 그리기(draw_static)는 El 글을 쓰므로 둘 다 바꾼다
+    fn set_text(&mut self, key: &str, text: &str) -> bool {
+        if let Some(e) = self.els.iter_mut().find(|e| e.key == key) {
+            e.text = text.to_string();
+        }
+        let Some(h) = self.hwnd_of(key) else {
+            return false;
+        };
+        unsafe {
+            let w = wide(text);
+            SetWindowTextW(h, w.as_ptr());
+            InvalidateRect(h, null(), 0);
+        }
+        true
+    }
+
+    fn set_status(&mut self, text: &str, announce: bool) {
+        if self.set_text("prog.status", text) && announce {
+            self.announce_key("prog.status");
+        }
+    }
+
+    /// 첫 등장이 끝나면 WS_EX_LAYERED를 뗀다: 겹창이면 DWM이 캡션 단추(닫기)를 그리지 않는다
+    fn end_layered(&self) {
+        unsafe {
+            let ex = GetWindowLongW(self.main, GWL_EXSTYLE) as u32;
+            if ex & WS_EX_LAYERED != 0 {
+                SetWindowLongW(self.main, GWL_EXSTYLE, (ex & !WS_EX_LAYERED) as i32);
+                SetWindowPos(
+                    self.main,
+                    null_mut(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                );
+                RedrawWindow(
+                    self.main,
+                    null(),
+                    null_mut(),
+                    RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN,
+                );
             }
         }
     }
@@ -3175,6 +3236,7 @@ impl Ui {
             unsafe { SetLayeredWindowAttributes(self.main, 0, a, LWA_ALPHA) };
             if t >= 1.0 {
                 self.fade_t0 = None;
+                self.end_layered();
             } else {
                 busy = true;
             }
@@ -3202,13 +3264,7 @@ impl Ui {
             }
             if pct != self.prog.last_pct {
                 self.prog.last_pct = pct;
-                if let Some(h) = self.hwnd_of("prog.pct") {
-                    unsafe {
-                        let w = wide(&format!("{pct}%"));
-                        SetWindowTextW(h, w.as_ptr());
-                        InvalidateRect(h, null(), 0);
-                    }
-                }
+                self.set_text("prog.pct", &format!("{pct}%"));
                 self.taskbar_value(pct as u64);
                 for m in [25u32, 50, 75] {
                     if pct >= m && self.prog.announced < m {
@@ -3446,6 +3502,9 @@ impl Ui {
             KillTimer(self.surface, TIMER_ANIM);
             KillTimer(self.surface, TIMER_RECHECK);
             if self.kind != Kind::Passive {
+                // 첫 등장 뒤 겹창을 뗐으므로 숨기기 전에 다시 붙인다
+                let ex = GetWindowLongW(self.main, GWL_EXSTYLE) as u32;
+                SetWindowLongW(self.main, GWL_EXSTYLE, (ex | WS_EX_LAYERED) as i32);
                 SetLayeredWindowAttributes(self.main, 0, 0, LWA_ALPHA);
                 DwmFlush();
             }
@@ -3458,7 +3517,7 @@ fn class_of(k: &K) -> &'static str {
     match k {
         K::Text { .. } => "STATIC",
         K::Button { .. } | K::Expander { .. } => "BUTTON",
-        K::Switch { .. } => "CHECK",
+        K::Check { .. } => "CHECK",
         K::Progress => "PROGRESS",
         _ => "",
     }
@@ -3804,7 +3863,7 @@ unsafe extern "system" fn surface_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                             ui.fade_t0 = Some(Instant::now());
                             ui.kick_timer();
                         } else {
-                            SetLayeredWindowAttributes(ui.main, 0, 255, LWA_ALPHA);
+                            ui.end_layered();
                         }
                     });
                 }

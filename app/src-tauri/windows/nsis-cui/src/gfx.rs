@@ -1,4 +1,4 @@
-//! GDI+ 안티앨리어싱 도형(면·테두리·스위치·선 아이콘)과 GDI 글자
+//! GDI+ 안티앨리어싱 도형(면·테두리·확인란·선 아이콘)과 GDI 글자
 
 use crate::theme::Rgb;
 use core::ptr::{null, null_mut};
@@ -253,6 +253,8 @@ pub const ICON_CHECK: &[Op] = &[
     Op::Circle(12.0, 12.0, 10.0),
     Op::Poly(&[(9.0, 12.0), (11.0, 14.0), (15.0, 10.0)]),
 ];
+// 확인란 체크(원 없이, 16 상자 안 Fluent 체크 비율)
+pub const ICON_TICK: &[Op] = &[Op::Poly(&[(5.0, 12.5), (10.0, 17.0), (19.0, 7.5)])];
 pub const ICON_CHEVRON: &[Op] = &[Op::Poly(&[(9.0, 18.0), (15.0, 12.0), (9.0, 6.0)])];
 
 pub fn solid(hdc: HDC, r: &RECT, c: Rgb) {

@@ -648,10 +648,12 @@ export const AREA_SKIP = {
 // 켜는 경로를 적는 영역(cicd.md 구현 중 변경 127). AREA_SKIP과 반대로 목록의 경로가 하나라도 바뀌어야 켜진다. PR에서만 의미가 있다:
 // push·dispatch(목록 없음)는 다른 영역처럼 늘 켠다. 이 영역의 작업은 PR에서 그 경로를 먼저 확인하려고 더 도는 것이라, 목록에 빠진
 // 경로가 있어도 검사가 지금보다 줄지 않는다(그 작업은 원래 master에서만 돌았고 master에서는 늘 돈다).
-//   installer: Windows 설치기(NSIS) 번들·설치 스모크(bundle-windows). 설치기 템플릿·훅, 번들 설정, 아이콘, 번들·설치 스모크 스크립트
+//   installer: Windows 설치기(NSIS) 번들·설치 스모크(bundle-windows). 설치기 템플릿·훅, 번들 설정(공통·Windows·릴리스), 아이콘,
+//   산출물 표, 그 작업의 정의(ci.yml)와 진입·실행 스크립트(run·gates·release(release-build)·bundle·smoke). 작업 정의를 바꾸는 CI PR도
+//   Windows 번들을 한 번 돌려 본다(그러지 않으면 작업이 처음 도는 곳이 master다)
 export const AREA_ONLY = {
-  installer: [/^app\/src-tauri\/windows\//, /^app\/src-tauri\/tauri\.conf\.json$/, /^app\/src-tauri\/icons\//, /^release\/tauri\.release\.json$/,
-    /^scripts\/ci\/(bundle|smoke)\.mjs$/],
+  installer: [/^app\/src-tauri\/windows\//, /^app\/src-tauri\/tauri(\.windows)?\.conf\.json$/, /^app\/src-tauri\/icons\//,
+    /^release\/(tauri\.release|expected-artifacts)\.json$/, /^\.github\/workflows\/ci\.yml$/, /^scripts\/ci\/(run|gates|release|bundle|smoke)\.mjs$/],
 };
 // 건너뛰는 경로로 정하는 영역(오라클 scope.test.mjs가 읽기 그래프로 확인하는 쪽)
 export const SKIP_AREAS = Object.keys(AREA_SKIP);

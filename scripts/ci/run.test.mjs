@@ -58,6 +58,12 @@ test('classify: installer 영역(AREA_ONLY)은 켜는 경로가 바뀔 때만 �
     [['release/tauri.release.json'], { app: true, worker: true, installer: true }],
     [['scripts/ci/smoke.mjs'], { app: true, worker: true, installer: true }],
     [['scripts/ci/bundle.mjs'], { app: true, worker: true, installer: true }],
+    // 작업 정의·진입 스크립트를 바꾸는 CI PR도 Windows 번들을 돌려 본다
+    [['.github/workflows/ci.yml'], { app: true, worker: true, installer: true }],
+    [['scripts/ci/gates.mjs'], { app: true, worker: true, installer: true }],
+    [['app/src-tauri/tauri.windows.conf.json'], { app: true, worker: false, installer: true }],
+    [['release/expected-artifacts.json'], { app: true, worker: true, installer: true }],
+    [['scripts/ci/worker-config.mjs'], { app: false, worker: true, installer: false }],
     // 설치기와 무관한 변경은 installer를 켜지 않는다(Windows 번들은 master에서 돈다)
     [['app/src/App.svelte'], { app: true, worker: false, installer: false }],
     [['crates/core/src/lib.rs', 'app/src-tauri/src/lib.rs'], { app: true, worker: false, installer: false }],

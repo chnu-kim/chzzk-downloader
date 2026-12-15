@@ -289,6 +289,14 @@ test('(H) AREA_ONLY: 정규식마다 추적 파일이 있고, app이 건너뛰�
   const nsis = tracked.filter((f) => f.startsWith('app/src-tauri/windows/'));
   assert.ok(nsis.length >= 2, 'NSIS 템플릿·훅이 있어야 한다');
   for (const f of nsis) assert.deepEqual(classify([f]), { app: false, worker: false, installer: true }, f);
-  // 설치기 번들 작업이 실행하는 gate(release-build·smoke-install)는 installer 작업에 있다
-  assert.ok(areaGates.installer.has('release-build') && areaGates.installer.has('smoke-install'));
+  // Windows 번들 작업이 읽는 설정·표와 자기 정의·실행 스크립트는 installer를 켠다(목록에서 빠지면 그 변경이 PR에서 Windows 번들 없이 녹색이 된다)
+  for (const f of ['app/src-tauri/tauri.conf.json', 'app/src-tauri/tauri.windows.conf.json', 'release/tauri.release.json',
+    'release/expected-artifacts.json', '.github/workflows/ci.yml', 'scripts/ci/run.mjs', 'scripts/ci/gates.mjs',
+    'scripts/ci/release.mjs', 'scripts/ci/bundle.mjs', 'scripts/ci/smoke.mjs']) {
+    assert.ok(trackedSet.has(f), `없는 파일: ${f}`);
+    assert.equal(classify([f]).installer, true, f);
+  }
+  // Windows 번들 작업은 macOS bundle과 같은 gate를 같은 순서로 돈다(size·release-hygiene가 한쪽에서만 빠지지 않게)
+  assert.deepEqual(jobGates('bundle-windows'), jobGates('bundle'));
+  assert.ok(areaGates.installer.has('release-build') && areaGates.installer.has('smoke-install') && areaGates.installer.has('size'));
 });

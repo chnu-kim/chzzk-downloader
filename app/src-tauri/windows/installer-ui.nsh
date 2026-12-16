@@ -936,6 +936,28 @@ Var CUI_Exit      ; 종료 코드
       Exec '"$EXEPATH"$1 /CUIRETRY /CUISC=$CUI_Shortcut /CUILA=$CUI_Launch /D=$INSTDIR'
       Call CUI.Quit
     ${ElseIf} $0 == "close"
+      ; 업데이트 창(passive /R)이 실패한 뒤 닫으면, 업데이트 때문에 닫았던 지금 버전을 다시 연다(/R·/ARGS 계약.
+      ; 화면의 '지금 버전은 계속 쓸 수 있어요'와 맞춘다). 일부만 바뀌었거나 앱을 닫지 못한 경우(아직 열려 있음)는 열지 않는다
+      ${If} $PassiveMode = 1
+      ${AndIf} $CUI_Err != ""
+      ${AndIf} $CUI_Rb != "partial"
+      ${AndIf} $CUI_Err != "app-close-failed"
+      ${AndIf} $CUI_Err != "app-elevated"
+      ; 공간·권한 실패는 화면에 [앱 열기]가 따로 있어 [닫기]는 닫기만 한다
+      ${AndIf} $CUI_Err != "disk-full"
+      ${AndIf} $CUI_Err != "no-write-permission"
+      ${AndIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+        ${GetOptions} $CMDLINE "/R" $2
+        ${IfNot} ${Errors}
+          ${GetOptions} $CMDLINE "/ARGS" $2
+          Push "cui:none"
+          nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" "$2"
+          Pop $1
+          ${If} $1 != "cui:none"
+            Pop $1
+          ${EndIf}
+        ${EndIf}
+      ${EndIf}
       Call CUI.Quit
     ${Else}
       Abort

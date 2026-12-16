@@ -974,12 +974,8 @@ impl Ui {
         live: u8,
     ) -> f32 {
         let s = self.s_();
-        // 고대비는 선 아이콘을 그리지 않으므로(spec §13) 아이콘 자리를 비우지 않고 글자를 상자 안쪽 12에서 시작한다
-        let (tx, tw) = if self.hc() {
-            (32.0, 456.0)
-        } else {
-            (60.0, 428.0)
-        };
+        // 고대비도 선 아이콘을 창 글자 색으로 그린다(경고·오류·정보를 모양으로 가른다, Win10 실기 #23). 글자 자리는 라이트·다크와 같다
+        let (tx, tw) = (60.0, 428.0);
         let width_px = (tw * s) as i32;
         let mut all: Vec<String> = Vec::new();
         let mut first_bold = false;
@@ -2519,9 +2515,6 @@ impl Ui {
                     }
                 }
                 K::Icon(Ic::Notice(nk)) => {
-                    if hc {
-                        continue;
-                    }
                     let (x, y, fw, _) = off(&e.r);
                     let (ops, col) = match nk {
                         NKind::Danger => (gfx::ICON_X, p.danger_ink),
@@ -2529,7 +2522,10 @@ impl Ui {
                         NKind::Info => (gfx::ICON_INFO, p.muted),
                         NKind::Done => (gfx::ICON_CHECK, p.muted),
                     };
-                    let col = if e.key == "notice.icon" {
+                    // 고대비: 시스템 창 글자 색 하나(색이 아니라 모양으로 가른다, 대비 테마 지침의 시스템 색)
+                    let col = if hc {
+                        p.fg
+                    } else if e.key == "notice.icon" {
                         theme::mix(self.face_bg_for_notice(nk), col, notice_alpha)
                     } else {
                         col

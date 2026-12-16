@@ -2773,9 +2773,17 @@ impl Ui {
         {
             return self.custom_draw_hc_check(cd, &e, on, blocked, &sw, help.is_some());
         }
-        let (blocked, expander) = match e.kind {
-            K::Button { blocked: true, .. } => (true, false),
-            K::Expander { .. } => (false, true),
+        // accent: Enter가 누르는 주 단추(Style::Primary, 막히지 않음). 표준 그리기는 DM_SETDEFID·BS_DEFPUSHBUTTON을 쓰지
+        // 않아 주 단추를 보조·위험 단추와 같은 1px 테두리로 그렸다(v6 리뷰 hc/footer/primary-button). WinUI 고대비
+        // AccentButton 리소스대로 쉼 = Highlight 면 + HighlightText 글자, 가리킴·눌림 = 뒤집은 색(HighlightText 면 +
+        // Highlight 글자·테두리)으로 그린다
+        let (blocked, expander, accent) = match e.kind {
+            K::Button { blocked: true, .. } => (true, false, false),
+            K::Button {
+                style: Style::Primary,
+                blocked: false,
+            } => (false, false, true),
+            K::Expander { .. } => (false, true, false),
             _ => return CDRF_DODEFAULT as isize,
         };
         let (ox, oy, w, hgt) = self.child_origin(h);
@@ -2788,11 +2796,27 @@ impl Ui {
             (rc.bottom - rc.top) as f32,
         );
         let sys = |i: u32| theme::from_colorref(unsafe { GetSysColor(i as _) });
-        let face = sys(COLOR_BTNFACE as u32);
-        let ink = if blocked {
-            sys(COLOR_GRAYTEXT as u32)
+        let hot = self
+            .ctls
+            .iter()
+            .find(|c| c.hwnd == h)
+            .is_some_and(|c| c.hot);
+        let pressed = (cd.uItemState & CDIS_SELECTED) != 0
+            || unsafe { (SendMessageW(h, BM_GETSTATE, 0, 0) as u32 & BST_PUSHED) != 0 };
+        let (face, ink, edge) = if accent {
+            let hl = sys(COLOR_HIGHLIGHT as u32);
+            let hlt = sys(COLOR_HIGHLIGHTTEXT as u32);
+            if hot || pressed {
+                (hlt, hl, hl)
+            } else {
+                (hl, hlt, hl)
+            }
+        } else if blocked {
+            let g = sys(COLOR_GRAYTEXT as u32);
+            (sys(COLOR_BTNFACE as u32), g, g)
         } else {
-            sys(COLOR_BTNTEXT as u32)
+            let t = sys(COLOR_BTNTEXT as u32);
+            (sys(COLOR_BTNFACE as u32), t, t)
         };
         let lw = s.round().max(1.0);
         let focus = self.focus_visible(h);
@@ -2808,7 +2832,7 @@ impl Ui {
             let cv = Canvas::new(dc);
             cv.fill_round(fx, fy, fw, fh, 0.0, face, 255);
             // 반 픽셀 보정은 stroke_round가 한다(호출부에서 또 더하면 1px 선이 두 픽셀로 흐려진다)
-            cv.stroke_round(fx, fy, fw, fh, 0.0, lw, ink);
+            cv.stroke_round(fx, fy, fw, fh, 0.0, lw, edge);
             if expander {
                 let isz = 16.0 * s;
                 cv.icon(

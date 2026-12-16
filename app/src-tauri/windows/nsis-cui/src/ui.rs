@@ -537,10 +537,11 @@ pub fn init(main: HWND, kind: Kind, strings: HashMap<String, String>) -> Result<
             placed: false,
             tscale: 1.0,
         };
-        // 포커스 링의 처음 상태: 시스템 "항상 포커스 표시"와 창의 UI 상태(키보드로 연 창은 링을 보인다, spec §9.2)
+        // 포커스 링의 처음 상태(결정 15·D36: 키보드로 왔을 때만): 시스템 "항상 포커스 표시"가 켜져 있으면 늘 그리고,
+        // 아니면 이 창에서 키 입력(msg_hook)이 처음 들어올 때까지 그리지 않는다. 창을 만들 때의 WM_QUERYUISTATE는
+        // 이 창이 아니라 PC의 마지막 입력(다른 창에서 친 키)을 반영해, 마우스로 연 창에도 링이 그려졌다(v1-52438309 리뷰)
         CUES.store(theme::keyboard_cues(), Ordering::SeqCst);
-        let uis = SendMessageW(main, WM_QUERYUISTATE, 0, 0) as u32;
-        KB.store(uis & UISF_HIDEFOCUS == 0, Ordering::SeqCst);
+        KB.store(false, Ordering::SeqCst);
         ui.tscale = ui.calc_tscale();
         ui.make_fonts();
         // 창 틀
@@ -4476,7 +4477,14 @@ unsafe extern "system" fn msg_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT
                     let vk = m.wParam as u16;
                     if matches!(
                         vk,
-                        VK_TAB | VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN | VK_SPACE | VK_RETURN
+                        VK_TAB
+                            | VK_LEFT
+                            | VK_RIGHT
+                            | VK_UP
+                            | VK_DOWN
+                            | VK_SPACE
+                            | VK_RETURN
+                            | VK_MENU
                     ) {
                         KB.store(true, Ordering::SeqCst);
                     }

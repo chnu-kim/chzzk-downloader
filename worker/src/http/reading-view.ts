@@ -81,7 +81,7 @@ export function renderHelp(config: Config): Response {
  */
 export const LICENSE_FACTS: Readonly<Record<(typeof LICENSES)[number]["name"], { readonly id: string; readonly license: string; readonly version: string; readonly use: Exclude<keyof typeof COPY.licenseUse, "app"> }>> = {
   Lucide: { id: "lucide", license: "ISC License", version: "1.48.0", use: "lucide" },
-  "hls.js": { id: "hlsjs", license: "Apache License, Version 2.0", version: "1.7.4", use: "hlsjs" },
+  "hls.js": { id: "hlsjs", license: "Apache License, Version 2.0", version: "1.7.5", use: "hlsjs" },
 };
 
 /**

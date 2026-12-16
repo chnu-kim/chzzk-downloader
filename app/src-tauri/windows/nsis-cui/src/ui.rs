@@ -366,6 +366,9 @@ pub struct Ui {
 struct Cell(UnsafeCell<Option<Ui>>, AtomicBool);
 unsafe impl Sync for Cell {}
 static UI: Cell = Cell(UnsafeCell::new(None), AtomicBool::new(false));
+/// Ui가 빌려져 있어 다시 넣은 클릭 수(연속). 상한을 넘으면 버린다(모달 루프 안에서 헛돌지 않게)
+static CLICK_REQUEUE: AtomicU32 = AtomicU32::new(0);
+const CLICK_REQUEUE_MAX: u32 = 200;
 
 /// GUI 스레드에서만, 다시 들어오지 않을 때만 Ui를 빌린다
 pub fn with<T>(f: impl FnOnce(&mut Ui) -> T) -> Option<T> {
@@ -3384,6 +3387,7 @@ impl Ui {
                 let was = self.app != AppState::None;
                 self.app = sys::app_state(&self.exes());
                 let now = self.app != AppState::None;
+                dbg(&format!("act first was={was} now={now}"));
                 if now && !was {
                     self.rebuild();
                     self.announce_key("notice.text");
@@ -3395,6 +3399,10 @@ impl Ui {
                 // 누르는 순간 앱 실행 여부를 다시 잰다(결정 31). 화면이 실행 중이 아니었는데 켜져 있으면 진행하지 않고 알린다
                 let was = self.app != AppState::None;
                 self.app = sys::app_state(&self.exes());
+                dbg(&format!(
+                    "act unconfirm was={was} now={}",
+                    self.app != AppState::None
+                ));
                 if self.app != AppState::None && !was {
                     self.shown_notice = Some(self.notice_id());
                     self.rebuild();
@@ -3418,6 +3426,7 @@ impl Ui {
 
     /// NSIS의 페이지 leave로 넘긴다([다음] = IDOK)
     fn leave(&mut self, action: &str) {
+        dbg(&format!("leave {action} t={}ms", log_ms()));
         self.action = action.to_string();
         unsafe { KillTimer(self.surface, TIMER_RECHECK) };
         let main = self.main;
@@ -4320,7 +4329,20 @@ unsafe extern "system" fn surface_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 let id = lo(wp);
                 let code = hi(wp) as u32;
                 if code == BN_CLICKED && id >= ID_BASE {
-                    with(|ui| ui.on_click(id));
+                    dbg(&format!("click id={id} t={}ms", log_ms()));
+                    if with(|ui| ui.on_click(id)).is_some() {
+                        CLICK_REQUEUE.store(0, Ordering::SeqCst);
+                    } else if UI.1.load(Ordering::SeqCst)
+                        && CLICK_REQUEUE.fetch_add(1, Ordering::SeqCst) < CLICK_REQUEUE_MAX
+                    {
+                        // Ui가 빌려진 동안(다른 처리기 안에서 메시지가 펌프됨) 온 클릭을 버리지 않고 큐 뒤로 다시 넣는다.
+                        // 누른 [제거]·[설치]가 말없이 사라지면 안 된다(v4 리뷰 un-confirm/remove). 횟수 상한은 모달 루프 안 헛돎 방지
+                        dbg(&format!("click id={id} requeue(ui busy)"));
+                        PostMessageW(h, WM_COMMAND, wp, lp);
+                    } else {
+                        dbg(&format!("click id={id} dropped"));
+                        CLICK_REQUEUE.store(0, Ordering::SeqCst);
+                    }
                     return 0;
                 }
             }

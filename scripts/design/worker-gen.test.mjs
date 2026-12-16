@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { APP_ICON, APP_NOTICE, PATHS, appLicenseText, iconParityErrors, ROOT, SHOT_BUDGET, SHOT_SCALE, SHOTS, TARGETS, WORKER_ICONS, assetSizeErrors, check, figureSizes, icoLayers, idsErrors, main, pngSize, readSite, webpSize, write } from './worker-gen.mjs';
+import { withPackageVersion, APP_ICON, APP_NOTICE, PATHS, appLicenseText, iconParityErrors, ROOT, SHOT_BUDGET, SHOT_SCALE, SHOTS, TARGETS, WORKER_ICONS, assetSizeErrors, check, figureSizes, icoLayers, idsErrors, main, pngSize, readSite, webpSize, write } from './worker-gen.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'worker-gen.mjs');
 const tmp = mkdtempSync(join(tmpdir(), 'worker-gen-'));
@@ -460,4 +460,23 @@ test('iconParityErrors: 웹 마크가 앱 아이콘 원본과 다르면 위반, 
 
 test('iconParityErrors: 이 저장소의 웹 마크는 앱 아이콘(또는 병합 전 D5 판 예외)과 맞다', () => {
   assert.deepEqual(iconParityErrors(ROOT), []);
+});
+
+test('withPackageVersion: 고지 첫 줄의 버전을 app/package.json dependencies 값으로 바꾼다(licenses-hlsjs-version-stale)', () => {
+  const root = join(tmp, 'pkgver');
+  mkdirSync(join(root, 'app'), { recursive: true });
+  const text = 'hls.js (hls.js 1.7.3)\nApache\n';
+  // app/package.json이 없는 루트(부분 체크아웃)는 그대로 둔다
+  assert.equal(withPackageVersion(text, 'hls.js', 'hls.js', root, 'licenses/hlsjs.txt'), text);
+  writeFileSync(join(root, 'app/package.json'), JSON.stringify({ dependencies: { 'hls.js': '1.7.4' } }));
+  assert.equal(withPackageVersion(text, 'hls.js', 'hls.js', root, 'licenses/hlsjs.txt'), 'hls.js (hls.js 1.7.4)\nApache\n');
+  assert.throws(() => withPackageVersion('다른 머리\n', 'hls.js', 'hls.js', root, 'x.txt'), /첫 줄/);
+  writeFileSync(join(root, 'app/package.json'), JSON.stringify({ dependencies: { 'hls.js': '^1.7.4' } }));
+  assert.throws(() => withPackageVersion(text, 'hls.js', 'hls.js', root, 'x.txt'), /정확한 버전/);
+});
+
+test('withPackageVersion: 이 저장소의 생성 고지는 app/package.json의 hls.js 버전과 같다', () => {
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'app/package.json'), 'utf8')).dependencies['hls.js'];
+  const gen = readFileSync(join(ROOT, 'worker/src/http/licenses.generated.ts'), 'utf8');
+  assert.ok(gen.includes(`hls.js (hls.js ${pkg})`), pkg);
 });

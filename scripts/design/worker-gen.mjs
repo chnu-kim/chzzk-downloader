@@ -65,12 +65,15 @@ export const PATHS = {
   /** /licenses에 나오는 고지 절. 순서가 곧 화면 순서다 */
   licenses: [
     { name: 'Lucide', file: 'licenses/lucide.txt', id: 'lucide' },
-    { name: 'hls.js', file: 'licenses/hlsjs.txt', id: 'hlsjs' },
+    // 머리 줄의 버전은 앱이 실제로 싣는 버전(app/package.json dependencies)으로 적는다(사이트 개편 3회차 licenses-hlsjs-version-stale)
+    { name: 'hls.js', file: 'licenses/hlsjs.txt', id: 'hlsjs', pkg: 'hls.js' },
   ],
   /** /licenses의 절 앵커(문서 링크 검사용). 앱 라이선스 절은 app, 나머지는 위 id(reading-view LICENSE_FACTS와 같다, reading.test) */
   licenseAnchors: ['app', 'lucide', 'hlsjs'],
   /** 앱 자체의 라이선스 원문(약관 제13조가 가리킨다) */
   appLicense: 'LICENSE.md',
+  /** 앱 프런트 의존성 버전의 원천(고지 머리 줄의 버전) */
+  appPackage: 'app/package.json',
   helpDir: 'help',
   ids: 'help/ids.json',
   /** 사용자 문서(ADR-0039): 장마다 md 하나 + 목록 묶음 index.json */
@@ -285,12 +288,27 @@ export function appLicenseText(text) {
     .replace(/\*{2}([^*\n]+)\*{2}/g, '$1');
 }
 
+/**
+ * 고지 머리 줄 ‘이름 (패키지 버전)’의 버전을 앱이 싣는 버전으로 바꾼다. 앱 package.json이 없는 루트(생성기 테스트의 합성 루트)는 원천 그대로다.
+ * 머리 줄 모양이 틀리거나 의존성에 없으면 실패한다(버전이 어긋난 채 생성되지 않게)
+ */
+export function withPackageVersion(text, name, pkg, root, file) {
+  const pj = join(root, PATHS.appPackage);
+  if (!existsSync(pj)) return text;
+  const version = JSON.parse(readFileSync(pj, 'utf8')).dependencies?.[pkg];
+  if (typeof version !== 'string' || !/^\d+\.\d+\.\d+$/.test(version)) throw new GenError(`${PATHS.appPackage}: dependencies의 ${pkg}가 정확한 버전이 아니다`);
+  const head = new RegExp(`^${name.replace(/[.]/g, '\\.')} \\(${pkg.replace(/[.]/g, '\\.')} \\d+\\.\\d+\\.\\d+\\)\n`);
+  if (!head.test(text)) throw new GenError(`${file}: 첫 줄이 ‘${name} (${pkg} 버전)’ 모양이 아니다`);
+  return text.replace(head, `${name} (${pkg} ${version})\n`);
+}
+
 export function buildLicenses(root) {
   const app = appLicenseText(readText(root, PATHS.appLicense));
   const appBad = [...bannedIn(app), ...(app.includes('<') ? ['<'] : []), ...(/github/i.test(app) ? ['github'] : [])];
   if (appBad.length) throw new GenError(`${PATHS.appLicense}: 생성 모듈에 옮길 수 없는 글자가 있다: ${appBad.join(', ')}`);
-  const entries = PATHS.licenses.map(({ name, file }) => {
-    const text = licenseText(readText(root, file));
+  const entries = PATHS.licenses.map(({ name, file, pkg }) => {
+    let text = licenseText(readText(root, file));
+    if (pkg !== undefined) text = withPackageVersion(text, name, pkg, root, file);
     const bad = [...bannedIn(text), ...(text.includes('<') ? ['<'] : [])];
     if (bad.length) throw new GenError(`${file}: 생성 모듈에 옮길 수 없는 글자가 있다: ${bad.join(', ')}`);
     return `{ name: ${JSON.stringify(name)}, text: ${JSON.stringify(text)} }`;

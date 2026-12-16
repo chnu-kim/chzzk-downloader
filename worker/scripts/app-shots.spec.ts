@@ -21,8 +21,11 @@ interface Shot {
   scene: Screen;
   viewport: { width: number; height: number };
   clip: { x: number; y: number; width: number; height: number };
-  /** 그림 안에 통째로 들어와야 하는 요소(선택자, 앞에서부터 n개). 앱 배치가 바뀌어 잘림이 어긋나면 촬영이 실패한다 */
-  inside: { selector: string; count: number }[];
+  /**
+   * 그림 안에 들어와야 하는 요소(선택자, 앞에서부터 n개). 앱 배치가 바뀌어 잘림이 어긋나면 촬영이 실패한다.
+   * axis 'y'는 세로로만 통째로 들어오면 된다(휴대폰 판: 720 창의 왼쪽 300만 잘라 내므로 가로는 잘린다)
+   */
+  inside: { selector: string; count: number; axis?: 'y' }[];
   /** 그림 안에 있어야 하는 글자(대체 글과 그림이 어긋나지 않게: 대표 상태 행이 실제로 찍혔는지 본다) */
   texts?: string[];
 }
@@ -44,32 +47,51 @@ const TITLES = {
   d: '목요 토크 방송 다시보기',
   e: '오늘의 명장면 클립',
 } as const;
-/** 잘림(휴대폰 판, 300 폭). 앱 배치에서 잰 값이다(APP_SHOTS_MEASURE=1로 다시 잰다: 요소 상자와 전체 화면 PNG) */
-const CLIP_RANGE_Y = 112;
-const CLIP_RANGE_H = 722;
-const CLIP_SETTINGS_H = 488;
+/**
+ * 창 폭. 앱 창의 최소 폭이 720이라(app/src-tauri/tauri.conf.json minWidth) 모든 그림을 720 이상 창에서 찍는다.
+ * 휴대폰 판은 다시 배치한 화면이 아니라 이 창의 일부를 그대로 잘라 낸 판이다(phone-figures-nonexistent-layout)
+ */
+const APP_MIN_W = 720;
+/** 휴대폰 판 잘림. 720 창의 왼쪽 틀(20)부터 300 폭. 앱 배치에서 잰 값이다(APP_SHOTS_MEASURE=1로 다시 잰다: 요소 상자와 전체 화면 PNG) */
+const NARROW_X = 20;
+/** 다운로드 목록: 주소 칸 위(44)부터 완료 행 끝(521) 아래까지 */
+const CLIP_JOBS = { y: 44, h: 490 };
+/** 구간 카드: 카드 위(120)부터 ‘저장될 이름’ 줄 아래(496)까지. 구간 줄·화질 목록·저장 폴더·파일 이름 칸의 왼쪽 */
+const CLIP_RANGE = { y: 112, h: 384 };
+/** 설정: 제목부터 받기 묶음의 넷째 행(영상 하나의 최대 속도) 아래 경계선(366)까지. 행 가운데에서 자르지 않는다 */
+const CLIP_SETTINGS_NARROW_H = 367;
+/** 설정 넓은 판: 받기 묶음의 일곱째 행(받은 영상에 제목과 표지 넣기) 아래 경계선(514)까지 */
+const CLIP_SETTINGS_H = 515;
 const BASE_AT = 1_767_222_000;
+/** 남은 시간 = 남은 크기 ÷ 속도(shot-sample-eta-mismatch: 합성 값끼리 계산이 맞게) */
+const withEta = (p: ReturnType<typeof prog>): ReturnType<typeof prog> => {
+  const total = p.totalBytes ?? p.totalBytesEstimate;
+  return total === null || p.speedBps === null ? p : { ...p, etaSecs: Math.round((total - p.bytes) / p.speedBps) };
+};
 /** 넓은 판: 받는 중 둘(진행 막대·속도·남은 시간) → 대기 하나 → 완료 하나. 마지막 카드가 그림 안에서 끝난다(카드 머리만 보이다 잘리지 않게) */
 const HERO_WIDE: Screen = {
   id: '웹 히어로(넓은 판)',
   slug: 'web-hero-wide',
   scenario: () => ({
     jobs: [
-      job(1, { title: TITLES.a, channelName: CHANNEL, status: 'running', progress: prog() }),
-      job(2, { title: TITLES.b, channelName: CHANNEL, status: 'running', playbackKind: 'liveRewindHls', progress: hlsProg() }),
+      job(1, { title: TITLES.a, channelName: CHANNEL, status: 'running', progress: withEta(prog()) }),
+      job(2, { title: TITLES.b, channelName: CHANNEL, status: 'running', playbackKind: 'liveRewindHls', progress: withEta(hlsProg()) }),
       job(3, { title: TITLES.c, channelName: CHANNEL, status: 'queued' }),
       job(5, { title: TITLES.e, channelName: CHANNEL, kind: 'clip', qualityLabel: '720p', status: 'completed', finalBytes: 52_428_800, finishedAt: BASE_AT + 5 }),
     ],
   }),
   ready: (p) => p.getByRole('article', { name: jobRowName(TITLES.a) }),
 };
-/** 휴대폰 판: 머리줄 아래 두 행이 받는 중 하나 + 완료 하나가 되게 대기 행을 두지 않는다 */
+/**
+ * 휴대폰 판: 머리줄 아래 두 행이 받는 중 하나 + 완료 하나가 되게 대기 행을 두지 않는다.
+ * 속도는 한 자리(9.8MB/s): 진행 줄(받는 중 · 크기 · 속도 · 남은 시간)이 잘림 오른쪽 끝(320) 안에서 끝난다
+ */
 const HERO_NARROW: Screen = {
   id: '웹 히어로(휴대폰 판)',
   slug: 'web-hero-narrow',
   scenario: () => ({
     jobs: [
-      job(1, { title: TITLES.a, channelName: CHANNEL, status: 'running', progress: prog() }),
+      job(1, { title: TITLES.a, channelName: CHANNEL, status: 'running', progress: withEta(prog({ speedBps: 10_276_044 })) }),
       job(4, { title: TITLES.d, channelName: CHANNEL, status: 'completed', finalBytes: 3_221_225_472, finishedAt: BASE_AT + 4 }),
       job(5, { title: TITLES.e, channelName: CHANNEL, kind: 'clip', qualityLabel: '720p', status: 'completed', finalBytes: 52_428_800, finishedAt: BASE_AT + 5 }),
     ],
@@ -92,17 +114,17 @@ const SETTINGS: Screen = bySlug('settings-windows');
 export const SHOTS: Shot[] = [
   // 랜딩 히어로(600 이상): 앱 기본 창 크기 그대로
   { name: 'shot-jobs-wide', scene: HERO_WIDE, viewport: { width: 960, height: 700 }, clip: { x: 0, y: 0, width: 960, height: 700 }, inside: [{ selector: 'form.urlbar', count: 1 }, { selector: 'article', count: 4 }], texts: [TITLES.a, TITLES.b, TITLES.e] },
-  // 랜딩 히어로(599 이하): 300 폭으로 열어 머리줄부터 다운로드 목록의 받는 중 하나 + 완료 둘까지.
+  // 랜딩 히어로(599 이하): 720 창(앱 최소 폭)의 왼쪽 300을 잘라 주소 칸부터 받는 중 하나 + 완료 둘까지.
   // 휴대폰 본문 폭 280(320px 화면)에 그려도 앱 보조 글자가 11px 이상이다(400 폭 판은 8px대, 사이트 개편 2회차 K3)
-  { name: 'shot-jobs-narrow', scene: HERO_NARROW, viewport: { width: 300, height: 900 }, clip: { x: 0, y: 0, width: 300, height: 560 }, inside: [{ selector: 'form.urlbar', count: 1 }, { selector: '.list h2', count: 1 }, { selector: 'article', count: 3 }], texts: [TITLES.a, TITLES.d, TITLES.e] },
-  // 랜딩 기능·/docs/range: 구간과 화질을 고른 카드(창 680 폭, 머리줄부터 카드 끝까지)
-  { name: 'shot-range', scene: RANGE, viewport: { width: 680, height: 900 }, clip: { x: 0, y: 0, width: 680, height: 560 }, inside: [{ selector: '.video-card', count: 1 }] },
-  // 휴대폰 판(K3): 같은 장면을 300 폭으로 열어 카드의 구간 줄·화질 목록 부분만(앱 글자를 원래 크기로)
-  { name: 'shot-range-narrow', scene: RANGE, viewport: { width: 300, height: 1200 }, clip: { x: 0, y: CLIP_RANGE_Y, width: 300, height: CLIP_RANGE_H }, inside: [{ selector: '.video-card', count: 1 }] },
-  // /docs/settings: 설정 목록 위쪽(창 680 폭)
-  { name: 'shot-settings', scene: SETTINGS, viewport: { width: 680, height: 900 }, clip: { x: 0, y: 0, width: 680, height: 520 }, inside: [{ selector: 'h1', count: 1 }, { selector: 'section.surface', count: 1 }] },
-  // 휴대폰 판(K3): 설정 제목과 첫 묶음 위쪽
-  { name: 'shot-settings-narrow', scene: SETTINGS, viewport: { width: 300, height: 1200 }, clip: { x: 0, y: 0, width: 300, height: CLIP_SETTINGS_H }, inside: [{ selector: 'h1', count: 1 }] },
+  { name: 'shot-jobs-narrow', scene: HERO_NARROW, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: NARROW_X, y: CLIP_JOBS.y, width: 300, height: CLIP_JOBS.h }, inside: [{ selector: 'form.urlbar', count: 1, axis: 'y' }, { selector: '.list h2', count: 1 }, { selector: 'article', count: 3, axis: 'y' }], texts: [TITLES.a, TITLES.d, TITLES.e] },
+  // 랜딩 기능·/docs/range: 구간과 화질을 고른 카드(창 720 폭, 머리줄부터 카드 끝까지)
+  { name: 'shot-range', scene: RANGE, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: 0, y: 0, width: APP_MIN_W, height: 560 }, inside: [{ selector: '.video-card', count: 1 }] },
+  // 휴대폰 판(K3): 같은 720 창의 왼쪽 300을 잘라 카드의 구간 줄·화질 목록 부분만(앱 글자를 원래 크기로)
+  { name: 'shot-range-narrow', scene: RANGE, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: NARROW_X, y: CLIP_RANGE.y, width: 300, height: CLIP_RANGE.h }, inside: [] },
+  // /docs/settings: 설정 목록 위쪽(창 720 폭)
+  { name: 'shot-settings', scene: SETTINGS, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: 0, y: 0, width: APP_MIN_W, height: CLIP_SETTINGS_H }, inside: [{ selector: 'h1', count: 1 }, { selector: 'section.surface', count: 1 }] },
+  // 휴대폰 판(K3): 같은 720 창의 왼쪽 300을 잘라 설정 제목과 받기 묶음의 속도 행까지
+  { name: 'shot-settings-narrow', scene: SETTINGS, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: NARROW_X, y: 0, width: 300, height: CLIP_SETTINGS_NARROW_H }, inside: [{ selector: 'h1', count: 1 }] },
 ];
 
 /** WebP 품질(0~1). 글자 가장자리가 번지지 않는 값 중 예산(합계 600 KiB) 안에 드는 값 */
@@ -150,12 +172,13 @@ for (const shot of SHOTS) {
         return;
       }
       // 잘림 안에 통째로 있어야 하는 요소
-      for (const { selector, count } of shot.inside) {
+      for (const { selector, count, axis } of shot.inside) {
         const boxes = await page.locator(selector).evaluateAll((els, n) => els.slice(0, n).map((e) => e.getBoundingClientRect().toJSON() as DOMRect), count);
         expect(boxes.length, `${selector} ${count}개`).toBe(count);
         for (const b of boxes) {
           const c = shot.clip;
-          expect(b.left >= c.x && b.right <= c.x + c.width && b.top >= c.y && b.bottom <= c.y + c.height, `${selector}이(가) 잘림 안에 있다: ${JSON.stringify(b)}`).toBe(true);
+          const inX = axis === 'y' || (b.left >= c.x && b.right <= c.x + c.width);
+          expect(inX && b.top >= c.y && b.bottom <= c.y + c.height, `${selector}이(가) 잘림 안에 있다: ${JSON.stringify(b)}`).toBe(true);
         }
       }
       // 그림 속 글자 검사: 실제 치지직 주소가 아닌 합성 번호만, 업데이트 줄 없음

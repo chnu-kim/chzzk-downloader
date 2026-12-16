@@ -142,6 +142,8 @@ function allowSection(rows: readonly Allow[], total: number, admins: readonly st
           ...timed(COPY.allowTitle),
           // 채널 ID는 이름 아래 둘째 줄. 허가 방식은 자동 허가 또는 허가한 관리자(ID 둘째 줄)
           head: [COPY.colName, COPY.colNote, COPY.colAllowedHow, COPY.colAddedAt, COPY.colActive],
+          // 수 열(활성 로그인 수)은 오른쪽 정렬·같은 폭 숫자(admin-allowed-table-wrapping)
+          numCols: [3],
           actions: true,
           rows: rows.map((a) => allowRow(a, admins, names)),
         });
@@ -171,6 +173,7 @@ function deniedSection(rows: readonly Denied[], csrf: string): SafeHtml {
           id: "tbl-denied",
           ...timed(COPY.deniedTitle),
           head: [COPY.colName, COPY.colAttempts, COPY.colFirstAt, COPY.colLastAt],
+          numCols: [0],
           actions: true,
           rows: rows.map((d) => deniedRow(d, csrf)),
         });
@@ -247,6 +250,7 @@ function sessionsSection(rows: readonly Session[], csrf: string): SafeHtml {
           id: "tbl-sessions",
           ...timed(COPY.colActive),
           head: [COPY.channelLabel, COPY.colDevice, COPY.colCreated, COPY.colLastSeen, ...(recovered ? [COPY.colRecovered] : [])],
+          numCols: recovered ? [3] : [],
           actions: true,
           rows: rows.map((s) => sessionRow(s, csrf, recovered)),
         });

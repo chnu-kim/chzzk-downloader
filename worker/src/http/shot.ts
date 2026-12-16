@@ -9,16 +9,17 @@ export type { ShotName, WideShotName };
 /** 그림 이름 → CSS 크기(scripts/design/worker-gen.mjs SHOTS와 같은 표, assets.test가 맞춘다) */
 export const SHOT_SIZE: Readonly<Record<ShotName, { readonly w: number; readonly h: number }>> = {
   "shot-jobs-wide": { w: 960, h: 700 },
-  "shot-jobs-narrow": { w: 300, h: 560 },
-  "shot-range": { w: 680, h: 560 },
-  "shot-range-narrow": { w: 300, h: 722 },
-  "shot-settings": { w: 680, h: 520 },
-  "shot-settings-narrow": { w: 300, h: 488 },
+  "shot-jobs-narrow": { w: 300, h: 490 },
+  "shot-range": { w: 720, h: 560 },
+  "shot-range-narrow": { w: 300, h: 384 },
+  "shot-settings": { w: 720, h: 515 },
+  "shot-settings-narrow": { w: 300, h: 367 },
 };
 
 /**
- * 넓은 판 → 휴대폰 판(사이트 개편 K3). 모든 앱 화면 그림은 599px 이하에서 300 폭으로 다시 찍은 판으로 바뀐다:
- * 680·960 판을 휴대폰 본문 폭(약 280~350)으로 줄이면 그림 속 글자가 5~7px이 되어 읽을 수 없다. 400 폭 판도 320px 화면(본문 280)에서는
+ * 넓은 판 → 휴대폰 판(사이트 개편 K3). 모든 앱 화면 그림은 599px 이하에서 300 폭 판으로 바뀐다. 휴대폰 판은 앱 최소 폭(720) 창의
+ * 왼쪽 300을 그대로 잘라 낸 그림이다(앱에 없는 배치를 찍지 않는다, 3회차):
+ * 720·960 판을 휴대폰 본문 폭(약 280~350)으로 줄이면 그림 속 글자가 5~7px이 되어 읽을 수 없다. 400 폭 판도 320px 화면(본문 280)에서는
  * 앱 보조 글자(12)가 8px대로 줄었다(2회차). 300 폭이면 320px에서 0.93배(보조 글자 11px 이상), 그보다 넓은 화면에서는 원래 크기 그대로다
  * (img 폭 특성이 300이라 키우지 않는다). 휴대폰 판은 같은 대체 글이 맞는 범위만 담는다
  */

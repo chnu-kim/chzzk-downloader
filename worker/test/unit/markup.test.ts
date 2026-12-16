@@ -154,8 +154,8 @@ describe("블록", () => {
   });
 
   it("앱 화면 그림(라이트 판 이름): 휴대폰 판(다크 → 라이트) → 다크 source를 붙인 picture, 지연 로딩, 캡션은 figcaption(ADR-0040, K3)", () => {
-    expect(r([{ t: "figure", name: "shot-range-light.webp", alt: "구간 <카드>", caption: "캡션", w: 680, h: 560 }])).toBe(
-      `<figure class="shot"><picture><source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="${assetPath("shot-range-narrow-dark.webp")}" width="300" height="722"><source media="(max-width: 599px)" srcset="${assetPath("shot-range-narrow-light.webp")}" width="300" height="722"><source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-range-dark.webp")}" width="680" height="560"><img src="${assetPath("shot-range-light.webp")}" alt="구간 &lt;카드&gt;" width="680" height="560" loading="lazy"></picture><figcaption>캡션</figcaption></figure>`,
+    expect(r([{ t: "figure", name: "shot-range-light.webp", alt: "구간 <카드>", caption: "캡션", w: 720, h: 560 }])).toBe(
+      `<figure class="shot"><picture><source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="${assetPath("shot-range-narrow-dark.webp")}" width="300" height="384"><source media="(max-width: 599px)" srcset="${assetPath("shot-range-narrow-light.webp")}" width="300" height="384"><source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-range-dark.webp")}" width="720" height="560"><img src="${assetPath("shot-range-light.webp")}" alt="구간 &lt;카드&gt;" width="720" height="560" loading="lazy"></picture><figcaption>캡션</figcaption></figure>`,
     );
   });
 

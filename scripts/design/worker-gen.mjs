@@ -36,11 +36,11 @@ export const WORKER_ICONS = ['info', 'monitor', 'circle-check', 'circle-x', 'tri
  */
 export const SHOTS = {
   'shot-jobs-wide': [960, 700],
-  'shot-jobs-narrow': [300, 560],
-  'shot-range': [680, 560],
-  'shot-range-narrow': [300, 722],
-  'shot-settings': [680, 520],
-  'shot-settings-narrow': [300, 488],
+  'shot-jobs-narrow': [300, 490],
+  'shot-range': [720, 560],
+  'shot-range-narrow': [300, 384],
+  'shot-settings': [720, 515],
+  'shot-settings-narrow': [300, 367],
 };
 export const SHOT_SCALE = 2;
 export const SHOT_SCHEMES = ['light', 'dark'];

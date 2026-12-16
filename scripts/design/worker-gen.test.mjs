@@ -328,7 +328,7 @@ test('WebP 머리: VP8X·VP8·VP8L 세 모양의 크기를 읽고 그 밖은 nul
 test('그림 에셋: WebP이고 픽셀 = CSS × 2, 합계 720 KiB 이하', () => {
   const bytes = (over) => (name) => over[name] ?? { 'og.png': png(1200, 630), 'apple-touch-icon.png': png(180, 180), 'favicon.ico': ico([16, 32]), ...SHOT_SEED }[name];
   assert.deepEqual(assetSizeErrors(bytes({})), []);
-  assert.match(assetSizeErrors(bytes({ 'shot-range-dark.webp': webp(680, 560) }))[0], /shot-range-dark\.webp: 크기 680×560 ≠ 1360×1120\(CSS 680×560의 2배\)/);
+  assert.match(assetSizeErrors(bytes({ 'shot-range-dark.webp': webp(680, 560) }))[0], /shot-range-dark\.webp: 크기 680×560 ≠ 1440×1120\(CSS 720×560의 2배\)/);
   assert.match(assetSizeErrors(bytes({ 'shot-jobs-wide-light.webp': png(1920, 1400) }))[0], /shot-jobs-wide-light\.webp: WebP가 아니다/);
   // 합계 예산: 파일이 고르게 크면 넘는다(하나가 커도 합계로 잡는다)
   const n = Object.keys(SHOTS).length * 2;
@@ -343,14 +343,14 @@ test('그림 에셋: WebP이고 픽셀 = CSS × 2, 합계 720 KiB 이하', () =>
 test('figureSizes: 앱 화면 그림은 라이트 판 이름 하나를 CSS 크기로(다크 판이 있어야), png는 머리 크기', () => {
   const d = mk({ [`${PATHS.assetsDir}/shot-settings-dark.webp`]: null }, { gen: false });
   const got = figureSizes(d);
-  assert.deepEqual(got.get('shot-range-light.webp'), { w: 680, h: 560 });
+  assert.deepEqual(got.get('shot-range-light.webp'), { w: 720, h: 560 });
   assert.equal(got.has('shot-range-dark.webp'), false, '다크 판은 그림 이름이 아니다');
   assert.equal(got.has('shot-settings-light.webp'), false, '다크 판이 없으면 그림으로 못 쓴다');
   assert.equal(got.has('og.png'), false, '공유 그림은 본문 그림이 아니다');
   // 문서 원천에서 바로 쓸 수 있다
   const doc = mk({ 'site/docs/two.md': `${DOC_TWO}\n![구간을 고른 카드](shot-range-light.webp "캡션")\n` }, { gen: false });
   assert.equal(cli(doc, '--write', 'docs').status, 0);
-  assert.match(readFileSync(join(doc, PATHS.out.docs), 'utf8'), /"name":"shot-range-light\.webp","alt":"구간을 고른 카드","caption":"캡션","w":680,"h":560/);
+  assert.match(readFileSync(join(doc, PATHS.out.docs), 'utf8'), /"name":"shot-range-light\.webp","alt":"구간을 고른 카드","caption":"캡션","w":720,"h":560/);
 });
 
 test('에셋 크기가 틀리면 --check·--write 모두 1', () => {

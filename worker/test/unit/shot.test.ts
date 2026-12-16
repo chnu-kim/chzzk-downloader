@@ -11,7 +11,7 @@ describe("shotPicture", () => {
   it("본문 그림: 휴대폰 다크·라이트 source(자기 크기) + 다크 source + 라이트 img, 지연 로딩(K3: 모든 그림에 휴대폰 판)", () => {
     const t = renderHtml(shotPicture("shot-settings", { alt: "설정 <목록>", lazy: true }));
     expect(t).toBe(
-      `<picture><source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="${assetPath("shot-settings-narrow-dark.webp")}" width="300" height="488"><source media="(max-width: 599px)" srcset="${assetPath("shot-settings-narrow-light.webp")}" width="300" height="488"><source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-settings-dark.webp")}" width="680" height="520"><img src="${assetPath("shot-settings-light.webp")}" alt="설정 &lt;목록&gt;" width="680" height="520" loading="lazy"></picture>`,
+      `<picture><source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="${assetPath("shot-settings-narrow-dark.webp")}" width="300" height="367"><source media="(max-width: 599px)" srcset="${assetPath("shot-settings-narrow-light.webp")}" width="300" height="367"><source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-settings-dark.webp")}" width="720" height="515"><img src="${assetPath("shot-settings-light.webp")}" alt="설정 &lt;목록&gt;" width="720" height="515" loading="lazy"></picture>`,
     );
   });
 
@@ -25,8 +25,8 @@ describe("shotPicture", () => {
   it("히어로: 휴대폰 다크 → 휴대폰 라이트 → 다크 → 라이트 img 순서, 휴대폰 source는 자기 크기, 지연 로딩 없음·먼저 받기(fetchpriority, LCP)", () => {
     const t = renderHtml(shotPicture("shot-jobs-wide", { alt: "다운로드 목록", lazy: false }));
     expect(tags(t)).toEqual([
-      `<source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="${assetPath("shot-jobs-narrow-dark.webp")}" width="300" height="560">`,
-      `<source media="(max-width: 599px)" srcset="${assetPath("shot-jobs-narrow-light.webp")}" width="300" height="560">`,
+      `<source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="${assetPath("shot-jobs-narrow-dark.webp")}" width="300" height="490">`,
+      `<source media="(max-width: 599px)" srcset="${assetPath("shot-jobs-narrow-light.webp")}" width="300" height="490">`,
       `<source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-jobs-wide-dark.webp")}" width="960" height="700">`,
       `<img src="${assetPath("shot-jobs-wide-light.webp")}" alt="다운로드 목록" width="960" height="700" fetchpriority="high">`,
     ]);
@@ -34,7 +34,7 @@ describe("shotPicture", () => {
   });
 
   it("장식 그림이면 빈 alt(속성은 남는다)", () => {
-    expect(renderHtml(shotPicture("shot-range", { alt: "", lazy: true }))).toContain('alt="" width="680"');
+    expect(renderHtml(shotPicture("shot-range", { alt: "", lazy: true }))).toContain('alt="" width="720"');
   });
 
   it("주소는 모두 해시 에셋 주소다(CSP img-src 'self', JS·url() 없음)", () => {

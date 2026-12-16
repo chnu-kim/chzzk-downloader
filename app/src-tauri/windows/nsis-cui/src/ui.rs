@@ -3699,7 +3699,7 @@ impl Ui {
                     &self.str("cuiA11yProgress"),
                     &[("percent", &pct.to_string())],
                 );
-                if let Some(h) = self.hwnd_of("prog.pct")
+                if let Some(h) = self.hwnd_of(key)
                     && !self.acc.is_null()
                 {
                     unsafe {

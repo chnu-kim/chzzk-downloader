@@ -2835,6 +2835,13 @@ impl Ui {
             ex &= !WS_EX_NOACTIVATE;
             SetWindowLongW(self.main, GWL_STYLE, style as i32);
             SetWindowLongW(self.main, GWL_EXSTYLE, ex as i32);
+            // 시스템 메뉴를 되살리면 캡션 아이콘도 보여야 한다(passive 창은 아이콘 없이 시작했다)
+            let sm = windows_sys::Win32::UI::HiDpi::GetSystemMetricsForDpi(SM_CXSMICON, self.dpi);
+            let big = windows_sys::Win32::UI::HiDpi::GetSystemMetricsForDpi(SM_CXICON, self.dpi);
+            let hs = self.app_icon(sm);
+            let hb = self.app_icon(big);
+            SendMessageW(self.main, WM_SETICON, ICON_SMALL as usize, hs as isize);
+            SendMessageW(self.main, WM_SETICON, ICON_BIG as usize, hb as isize);
             self.fit_window(true);
             let fi = FLASHWINFO {
                 cbSize: core::mem::size_of::<FLASHWINFO>() as u32,

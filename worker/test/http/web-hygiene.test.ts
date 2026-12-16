@@ -162,7 +162,8 @@ it("W6 화면·동작을 모두 돌려도 로그와 응답에 카나리가 새�
   // 둘러본 범위: 화면 5 + 성공 6 + 실패 10 + 로그아웃 1 + 준비 중 GET / 3
   expect(seen.filter((r) => r.status === 303).length).toBeGreaterThanOrEqual(8);
   for (const status of [200, 303, 400, 403, 404, 409, 415]) expect([status, seen.some((r) => r.status === status)]).toEqual([status, true]);
-});
+  // 모든 흐름을 한 테스트에서 차례로 돈다(요청 수십 개). 기본 5초는 부하가 걸린 로컬에서 넘친다(실측 5.3초)
+}, 30_000);
 
 describe("flash 알림(web.md §6.3): 303 뒤 GET 한 번만", () => {
   const FLASH_CLEAR = "cdl_flash=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax";

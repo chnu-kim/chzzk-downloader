@@ -46,7 +46,7 @@ describe("renderAdmin", () => {
   it("[허가 빼기…]는 확인 페이지로 가는 링크 버튼이고 관리자 채널 행에는 없다", async () => {
     const t = await render();
     // 행마다 같은 글자인 버튼은 접근 이름에 그 행의 채널을 붙인다(admin-table-labels-and-actions). 이름이 없으면 채널 ID
-    expect(t).toContain(`<a class="btn" href="/admin/${B2}/disallow" aria-label="${COPY.disallow}: ‘${B2}’">${COPY.disallow}</a>`);
+    expect(t).toContain(`<a class="btn" href="/admin/${B2}/disallow" aria-label="차단: ‘${B2}’">${COPY.disallow}</a>`);
     expect(t).not.toContain(`/admin/${A1}/disallow`);
     // 최종 POST 폼은 확인 페이지에만 있다
     expect(t).not.toContain('action="/admin/disallow"');

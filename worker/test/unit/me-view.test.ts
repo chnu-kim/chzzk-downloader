@@ -45,7 +45,7 @@ describe("비로그인", () => {
   it("로그인 이유 → 고지 제목·다섯 줄·약관 문장 → 폼(#start) → 처리방침 링크 → loginTwice, 채움 버튼은 로그인 하나(lg)", async () => {
     const t = await render(anon);
     const c = COPY.landing.consent;
-    const order = [COPY.meLead, COPY.consentTitle, c.collect, c.use, c.exclude, c.revoke, 'href="/terms"', 'action="/auth/web/start"', '<p class="meta"><a href="/privacy">', COPY.loginTwice].map((s) => t.indexOf(s));
+    const order = [COPY.meLead, COPY.consentTitle, c.collect, c.use, c.exclude, c.revokeHere, 'href="/terms"', 'action="/auth/web/start"', '<p class="meta"><a href="/privacy">', COPY.loginTwice].map((s) => t.indexOf(s));
     expect(order.every((i) => i > -1)).toBe(true);
     expect([...order].sort((x, y) => x - y)).toEqual(order);
     expect(t).toContain('<div id="start" class="cta">');

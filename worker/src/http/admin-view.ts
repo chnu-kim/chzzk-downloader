@@ -69,7 +69,8 @@ const idLine = (id: string): SafeHtml => html`<br><span class="meta"><span class
 const timed = (title: string): { caption: string; captionHidden: true; note: string } => ({ caption: title, captionHidden: true, note: COPY.tableTimeNote });
 
 /** 행 이름을 품은 버튼 이름(같은 글자 버튼이 여럿이라 버튼 목록에서 구별되게, 보이는 글자를 앞에 둔다 WCAG 2.5.3) */
-const rowA11y = (label: string, name: string | null, id: string): string => `${label}: ‘${name ?? id}’`;
+// 버튼 이름의 말줄임표(‘차단…’)는 접근 가능한 이름에서 뺀다: 문장부호를 읽는 설정에서 ‘줄임표 콜론’으로 들린다(4회차)
+const rowA11y = (label: string, name: string | null, id: string): string => `${label.replace(/…$/, "")}: ‘${name ?? id}’`;
 
 /** 채널 칸: 이름(모르면 그 이유) 한 줄 + 채널 ID 둘째 줄. 관리자·관리 기록·허가 표가 한 형식이다(사이트 개편 3회차) */
 const channelCell = (id: string, name: string | null | undefined): SafeHtml => html`${nameOr(name ?? null)}${idLine(id)}`;
@@ -362,10 +363,10 @@ export function renderDisallowConfirm(
   const erase = m.erase === true;
   const title = erase ? c.eraseTitle : c.title;
   // 대상 요약은 이름–값 목록(휴대폰에서 열 머리가 잘리지 않는다, K7). 이름을 모르면(아직 로그인 전) 그 이유를 적는다
-  const target = html`<h2 id="target">${c.caption}</h2><dl class="summary"><dt>${COPY.colName}</dt><dd>${m.channelName ?? COPY.nameUnknown}</dd><dt>${COPY.channelIdLabel}</dt><dd><span class="mono num">${m.channelId}</span></dd><dt>${COPY.colActive}</dt><dd><span class="num">${m.activeSessions}</span></dd></dl>`;
+  const target = html`<h2 id="target">${erase ? c.eraseCaption : c.caption}</h2><dl class="summary"><dt>${COPY.colName}</dt><dd>${m.channelName ?? COPY.nameUnknown}</dd><dt>${COPY.channelIdLabel}</dt><dd><span class="mono num">${m.channelId}</span></dd><dt>${COPY.colActive}</dt><dd><span class="num">${m.activeSessions}</span></dd></dl>`;
   const sessions = m.activeSessions === 0 ? c.noSessions : c.sessions(m.activeSessions);
   // 끊길 기기가 없으면 ‘다시 로그인해야 한다’ 줄도 없다(앞 줄과 어긋난다)
-  const effects = html`<h2>${c.effectsTitle}</h2><ul><li>${sessions}</li><li>${c.delegations}</li><li>${erase ? c.eraseKept : c.kept}</li>${m.activeSessions === 0 ? "" : html`<li>${c.relogin}</li>`}</ul>`;
+  const effects = html`<h2>${erase ? c.eraseEffectsTitle : c.effectsTitle}</h2><ul><li>${sessions}</li><li>${c.delegations}</li><li>${erase ? c.eraseKept : c.kept}</li>${erase ? html`<li>${c.eraseNames}</li>` : ""}${m.activeSessions === 0 ? "" : html`<li>${c.relogin}</li>`}</ul>`;
   const cancel = linkButton("/admin", COPY.cancel, { lg: true });
   if (!erase) {
     const button = postButton("/admin/disallow", m.csrf, COPY.audit.disallow, { tone: "danger", lg: true, fields: { channelId: m.channelId } });
@@ -387,7 +388,7 @@ export function renderDisallowConfirm(
     ...(error === undefined ? {} : { error }),
   });
   // 위험 버튼과 확인 값 칸이 한 폼이다(값 없이 누를 수 없다: required). 폼 하나에 버튼 하나
-  const form = html`<form method="post" action="/admin/disallow">${csrfInput(m.csrf)}<input type="hidden" name="channelId" value="${m.channelId}"><input type="hidden" name="erase" value="1">${code}<div class="actions"><button type="submit" class="btn btn-lg tone-danger">${COPY.audit.disallow}</button>${cancel}</div></form>`;
+  const form = html`<form method="post" action="/admin/disallow">${csrfInput(m.csrf)}<input type="hidden" name="channelId" value="${m.channelId}"><input type="hidden" name="erase" value="1">${code}<div class="actions"><button type="submit" class="btn btn-lg tone-danger">${c.eraseSubmit}</button>${cancel}</div></form>`;
   const summary = error === undefined ? "" : errorSummary([{ fieldId: ERASE_CODE_FIELD, message: error }]);
   const body = html`${summary}<h1>${title}</h1>${target}${effects}${form}`;
   return htmlPage(config, error === undefined ? 200 : 400, title, body, { shell: "ui", nav: m.nav, path: `/admin/${m.channelId}/disallow` });

@@ -150,11 +150,11 @@ export function termsEffective(): string {
 }
 
 /** 로그인 전 고지 네 줄(받는 정보·쓰는 곳·받지 않는 정보·끊는 길) + 처리방침 링크. 내 기기·초대·앱 로그인 확인이 같이 쓴다 */
-export function consentBlock(use: string = COPY.landing.consent.use): SafeHtml {
+export function consentBlock(use: string = COPY.landing.consent.use, revoke: string = COPY.landing.consent.revoke): SafeHtml {
   const c = COPY.landing.consent;
   // 로그인 직전에 약관 동의와 두 문서를 함께 보인다(이용약관 제3조 ②, 처리방침 제3조·제7조). 약관 시행일을 적어 약관이 바뀌면 다음 로그인 화면이 알린다(제4조 ③)
   // 동의 문장 바로 아래가 주 버튼이다(사이트 개편 3회차: 문서 링크 묶음이 문장과 버튼 사이에 끼어 버튼이 묻혔다). 약관은 문장 안 링크, 처리방침은 버튼 아래 보조 줄(consentAfter)
-  return html`<h2>${COPY.consentTitle}</h2><ul><li>${c.collect}</li><li>${use}</li><li>${c.keep}</li><li>${c.exclude}</li><li>${c.revoke}</li></ul><p>${linkWords(c.terms(termsEffective()), [[COPY.termsTitle, "/terms"]])}</p>`;
+  return html`<h2>${COPY.consentTitle}</h2><ul><li>${c.collect}</li><li>${use}</li><li>${c.keep}</li><li>${c.exclude}</li><li>${revoke}</li></ul><p>${linkWords(c.terms(termsEffective()), [[COPY.termsTitle, "/terms"]])}</p>`;
 }
 
 /** 동의 블록의 버튼 아래 보조 줄: 처리방침 링크(동의 문장의 약관 링크와 짝) */

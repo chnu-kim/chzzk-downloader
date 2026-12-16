@@ -222,6 +222,11 @@ describe("내 기기(/me, ADR-0043)", () => {
     const cookie = b.jar.get("cdl_s") ?? "";
     const out = await b.post("/auth/web/logout", undefined, formBody({ csrf: csrfIn(await (await b.get("/me")).text()) ?? "" }));
     expect(out.status).toBe(303);
+    // 로그아웃 결과를 한 번 알린다(4회차 action-feedback-missing)
+    expect(out.headers.getSetCookie()).toEqual([COOKIE_CLEAR, "cdl_flash=loggedOut; Max-Age=60; Path=/; HttpOnly; SameSite=Lax"]);
+    const after = await (await b.get("/me")).text();
+    expect(after).toContain(COPY.loggedOut);
+    expect(after).toContain('role="status"');
     const old = await new Browser().get("/me", { Cookie: `cdl_s=${cookie}` });
     expect(await old.text()).toContain('action="/auth/web/start"');
     expect(old.headers.getSetCookie()).toEqual([COOKIE_CLEAR]);
@@ -417,7 +422,8 @@ describe("내 기기", () => {
     const mine = await web.post(`/me/sessions/${b2AppId}/revoke`, undefined, formBody({ csrf }));
     expect(mine.status).toBe(303);
     expect(mine.headers.get("Location")).toBe("/me");
-    expect(mine.headers.getSetCookie()).toEqual([]);
+    expect(mine.headers.getSetCookie()).toEqual(["cdl_flash=sessionRevoked; Max-Age=60; Path=/; HttpOnly; SameSite=Lax"]);
+    expect(await (await web.get("/me")).text()).toContain(COPY.sessionRevoked);
     const me = await viaExports(`${ORIGIN}/api/me`, { method: "GET", headers: { Authorization: `Bearer ${b2Access}` } });
     expect([me.status, await me.json()]).toEqual([401, { code: "session_revoked" }]);
 
@@ -434,8 +440,10 @@ describe("내 기기", () => {
     // 지금 브라우저의 세션 끊기: 쿠키도 지운다
     const self = await web.post(`/me/sessions/${b2Web}/revoke`, undefined, formBody({ csrf }));
     expect(self.status).toBe(303);
-    expect(self.headers.getSetCookie()).toEqual([COOKIE_CLEAR]);
-    expect(await (await web.get("/me")).text()).toContain('action="/auth/web/start"');
+    expect(self.headers.getSetCookie()).toEqual([COOKIE_CLEAR, "cdl_flash=selfRevoked; Max-Age=60; Path=/; HttpOnly; SameSite=Lax"]);
+    const selfPage = await (await web.get("/me")).text();
+    expect(selfPage).toContain('action="/auth/web/start"');
+    expect(selfPage).toContain(COPY.selfRevoked);
   });
 
   it("허용목록의 owner가 다른 채널이어도 로그인 채널의 세션을 본다", async () => {
@@ -460,7 +468,7 @@ describe("웹 로그아웃", () => {
     const out = await b.post("/auth/web/logout", undefined, formBody({ csrf }));
     expect(out.status).toBe(303);
     expect(out.headers.get("Location")).toBe("/me");
-    expect(out.headers.getSetCookie()).toEqual([COOKIE_CLEAR]);
+    expect(out.headers.getSetCookie()).toEqual([COOKIE_CLEAR, "cdl_flash=loggedOut; Max-Age=60; Path=/; HttpOnly; SameSite=Lax"]);
     // 옛 쿠키로 내 기기에 오면 비로그인 화면이고 쿠키를 지운다
     const home = await viaExports(`${ORIGIN}/me`, { method: "GET", headers: { Cookie: `cdl_s=${cookie}` } });
     expect(await home.text()).toContain('action="/auth/web/start"');

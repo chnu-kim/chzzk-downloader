@@ -3,9 +3,32 @@
 // 속성은 공통(HttpOnly; SameSite=Lax; Path=/)에 Max-Age=60이고 https면 __Host-cdl_flash + Secure, http(루프백 dev)면 cdl_flash다.
 import { type CookieSpec, clearCookie, hasCookieName, readCookie, setCookie } from "../core/cookies";
 
-export type FlashKind = "loggedIn" | "alreadyDone" | "sessionGone" | "delegationLeft" | "inviteOwn" | "inviteFull" | "inviteGone" | "alreadyEditor" | "inviteCancelled" | "autoAllowSaved";
+// 상태를 바꾸는 POST는 모두 결과를 한 번 알린다(사이트 개편 4회차 action-feedback-missing): 내 기기의 끊기·로그아웃, 관리 화면의
+// 허가·차단·삭제 요청 처리·로그인 끊기·거부 기록 허가와 지우기. 값에 대상(로그인 번호·채널 이름)은 싣지 않는다(종류 코드뿐, 계약 §2.4)
+export const FLASH_KINDS = [
+  "loggedIn",
+  "alreadyDone",
+  "sessionGone",
+  "delegationLeft",
+  "inviteOwn",
+  "inviteFull",
+  "inviteGone",
+  "alreadyEditor",
+  "inviteCancelled",
+  "autoAllowSaved",
+  "sessionRevoked",
+  "selfRevoked",
+  "loggedOut",
+  "channelAllowed",
+  "channelDisallowed",
+  "eraseDone",
+  "deniedAllowed",
+  "deniedCleared",
+] as const;
 
-const KINDS: readonly FlashKind[] = ["loggedIn", "alreadyDone", "sessionGone", "delegationLeft", "inviteOwn", "inviteFull", "inviteGone", "alreadyEditor", "inviteCancelled", "autoAllowSaved"];
+export type FlashKind = (typeof FLASH_KINDS)[number];
+
+const KINDS: readonly FlashKind[] = FLASH_KINDS;
 
 const isFlashKind = (v: string): v is FlashKind => (KINDS as readonly string[]).includes(v);
 

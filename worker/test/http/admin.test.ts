@@ -37,6 +37,8 @@ afterEach(() => {
 
 const COOKIE_CLEAR = "cdl_s=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax";
 const ALREADY_DONE = "cdl_flash=alreadyDone; Max-Age=60; Path=/; HttpOnly; SameSite=Lax";
+const flashOf = (kind: string): string => `cdl_flash=${kind}; Max-Age=60; Path=/; HttpOnly; SameSite=Lax`;
+const DISALLOWED = flashOf("channelDisallowed");
 
 interface Sess {
   readonly b: Browser;
@@ -381,7 +383,8 @@ describe("동작", () => {
     expect(web.callback.headers.get("Location")).toBe("/auth/done?r=denied");
     expect((await adminSnapshot()).denied.map((d) => d.channelId)).toEqual([C3]);
     const res = await post(admin, `/admin/denied/${C3}/dismiss`);
-    expect([res.status, res.headers.get("Location")]).toEqual([303, "/admin"]);
+    expect([res.status, res.headers.get("Location"), res.headers.getSetCookie()]).toEqual([303, "/admin", [flashOf("deniedCleared")]]);
+    expect(await (await admin.b.get("/admin")).text()).toContain(COPY.deniedCleared);
     expect((await adminSnapshot()).denied).toEqual([]);
     const again = await post(admin, `/admin/denied/${C3}/dismiss`);
     expect([again.status, again.headers.get("Location")]).toEqual([303, "/admin"]);
@@ -517,6 +520,14 @@ describe("차단 확인 페이지(예전의 허가 빼기, D54)", () => {
     expect(erasePage).toContain('<input type="hidden" name="erase" value="1">');
     expect(erasePage).toContain('name="code"');
     expect(erasePage).toContain(COPY.confirmDisallow.eraseCodeHelp);
+    // 삭제 요청 처리판은 대상 제목·결과 목록 제목·최종 버튼이 그 동작의 이름이고 이름을 지우는 줄이 있다(4회차)
+    const D = COPY.confirmDisallow;
+    expect(erasePage).toContain(`<h2 id="target">${D.eraseCaption}</h2>`);
+    expect(erasePage).toContain(`<h2>${D.eraseEffectsTitle}</h2>`);
+    expect(erasePage).toContain(`<li>${D.eraseNames}</li>`);
+    expect(erasePage).toContain(`<button type="submit" class="btn btn-lg tone-danger">${D.eraseSubmit}</button>`);
+    expect(erasePage).not.toContain(`<h2 id="target">${D.caption}</h2>`);
+    expect(plain).toContain(`<h2 id="target">${D.caption}</h2>`);
     expect(erasePage).not.toContain("?erase=1");
     // 보통 차단 → 이름이 남는다 → 삭제 요청 처리판은 이미 차단된 채널도 연다 → 이름이 지워진다
     expect((await post(s, "/admin/disallow", { channelId: B2 })).status).toBe(303);
@@ -536,7 +547,7 @@ describe("차단 확인 페이지(예전의 허가 빼기, D54)", () => {
     const code = (await store().meView(B2, ADMINS, Date.now())).eraseCode?.code ?? "";
     expect(code).toMatch(/^[0-9A-Z]{8}$/);
     const done = await post(s, "/admin/disallow", { channelId: B2, erase: "1", code });
-    expect([done.status, done.headers.get("Location")]).toEqual([303, "/admin"]);
+    expect([done.status, done.headers.get("Location"), done.headers.getSetCookie()]).toEqual([303, "/admin", [flashOf("eraseDone")]]);
     expect((await adminSnapshot()).blocked.find((b) => b.channelId === B2)).toMatchObject({ channelId: B2, channelName: null });
     // 다른 값은 보통 차단이다(이미 차단 → alreadyDone)
     const other = await post(s, "/admin/disallow", { channelId: B2, erase: "yes" });
@@ -564,7 +575,7 @@ describe("[허용] → 즉시 로그인 성공", () => {
     expect(page).toContain("합성기타D4");
 
     const res = await post(admin, `/admin/denied/${D4}/allow`);
-    expect([res.status, res.headers.get("Location")]).toEqual([303, "/admin"]);
+    expect([res.status, res.headers.get("Location"), res.headers.getSetCookie()]).toEqual([303, "/admin", [flashOf("deniedAllowed")]]);
 
     const again = await webLoginHttp(fake, "d4");
     expect(again.callback.status).toBe(303);
@@ -603,7 +614,7 @@ describe("관리 POST의 경계(구현 중 변경 38 (카))", () => {
   it("허용목록에 없는 채널 [차단]은 차단 행을 쓰고 감사에 남기며, 이미 차단됐으면 멱등 303 + alreadyDone이고 감사 행이 늘지 않는다(allowlist-open.md §3.3)", async () => {
     const admin = await session("a1");
     const res = await post(admin, "/admin/disallow", { channelId: C3 });
-    expect([res.status, res.headers.get("Location"), res.headers.getSetCookie()]).toEqual([303, "/admin", []]);
+    expect([res.status, res.headers.get("Location"), res.headers.getSetCookie()]).toEqual([303, "/admin", [DISALLOWED]]);
     expect((await auditOf()).filter(([action, target]) => action === "disallow" && target === C3)).toHaveLength(1);
     const before = await auditOf();
     const again = await post(admin, "/admin/disallow", { channelId: C3 });
@@ -614,7 +625,9 @@ describe("관리 POST의 경계(구현 중 변경 38 (카))", () => {
   it("이미 허용된 채널을 메모 없이 다시 [추가]해도 메모가 남는다(메모를 주면 바뀐다)", async () => {
     const admin = await session("a1");
     const noteOf = async () => (await adminSnapshot()).allowlist.find((r) => r.channelId === C3)?.note;
-    expect((await post(admin, "/admin/allow", { channelId: C3, note: "친구" })).status).toBe(303);
+    const first = await post(admin, "/admin/allow", { channelId: C3, note: "친구" });
+    expect([first.status, first.headers.getSetCookie()]).toEqual([303, [flashOf("channelAllowed")]]);
+    expect(await (await admin.b.get("/admin")).text()).toContain(COPY.channelAllowed);
     expect(await noteOf()).toBe("친구");
     expect((await post(admin, "/admin/allow", { channelId: C3 })).status).toBe(303);
     expect(await noteOf()).toBe("친구");
@@ -667,6 +680,7 @@ describe("[끊기] 지연 0", () => {
     expect(page).toContain(`action="/admin/sessions/${id}/revoke"`);
     const res = await post(admin, `/admin/sessions/${id}/revoke`);
     expect([res.status, res.headers.get("Location")]).toEqual([303, "/admin"]);
+    expect(res.headers.getSetCookie()).toEqual([flashOf("sessionRevoked")]);
     const me = await appGet("/api/me", access);
     expect([me.status, await me.json()]).toEqual([401, { code: "session_revoked" }]);
     const dl = await appGet(`/releases/${V2}/${DMG}`, access);

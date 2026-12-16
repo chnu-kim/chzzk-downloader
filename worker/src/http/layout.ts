@@ -75,6 +75,22 @@ export function htmlHeaders(config: Config, o: { loopbackFormAction?: boolean } 
 /** 알림 종류 → 알림 모양. 값 → 키를 리터럴 표로 고른다(키를 조립하지 않는다) */
 function flashNotice(kind: FlashKind): SafeHtml {
   switch (kind) {
+    case "sessionRevoked":
+      return notice({ tone: "info", body: COPY.sessionRevoked, banner: true, id: "flash", role: "status" });
+    case "selfRevoked":
+      return notice({ tone: "info", body: COPY.selfRevoked, banner: true, id: "flash", role: "status" });
+    case "loggedOut":
+      return notice({ tone: "info", body: COPY.loggedOut, banner: true, id: "flash", role: "status" });
+    case "channelAllowed":
+      return notice({ tone: "info", body: COPY.channelAllowed, banner: true, id: "flash", role: "status" });
+    case "channelDisallowed":
+      return notice({ tone: "info", body: COPY.channelDisallowed, banner: true, id: "flash", role: "status" });
+    case "eraseDone":
+      return notice({ tone: "info", body: COPY.eraseDone, banner: true, id: "flash", role: "status" });
+    case "deniedAllowed":
+      return notice({ tone: "info", body: COPY.deniedAllowed, banner: true, id: "flash", role: "status" });
+    case "deniedCleared":
+      return notice({ tone: "info", body: COPY.deniedCleared, banner: true, id: "flash", role: "status" });
     case "loggedIn":
       return notice({ tone: "info", icon: "circle-check", body: COPY.doneOk.title, banner: true, id: "flash", role: "status" });
     case "alreadyDone":

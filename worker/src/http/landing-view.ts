@@ -44,7 +44,7 @@ export interface DownloadModel {
 const OS_ORDER: readonly Os[] = ["macos", "windows", "linux"];
 
 /** 받기 버튼 글자에 넣는 파일 종류(코드 상수). 약어는 대문자, AppImage만 고유 표기다(사이트 개편 3회차: 한 표기 규칙) */
-const FILE_KIND: Readonly<Record<LandingId, string>> = { dmg: "DMG", setup: "EXE", msi: "MSI", appimage: "AppImage", deb: "DEB" };
+const FILE_KIND: Readonly<Record<LandingId, string>> = { dmg: "DMG", setup: "EXE", msi: "MSI", appimage: "AppImage", deb: "deb" };
 
 /** 설치 파일 링크(R2 호출): 검색 로봇이 따라가지 않게 nofollow(robots.txt Disallow와 함께, ADR-0042 3회차) */
 const RELEASE_REL = "nofollow";
@@ -321,11 +321,11 @@ function osFiles(d: Ok, os: Os): SafeHtml | "" {
 function fileCheck(d: Ok): SafeHtml {
   const known = d.rows.filter((r): r is DownloadRow & { readonly sha256: string } => r.sha256 !== null);
   const how = html`<p><a href="${INSTALL_DOC}#verify">${COPY.landing.verifyLink}</a></p>`;
-  if (known.length === 0) return html`<h2 id="checksums">${COPY.fileCheckTitle}</h2>${notice({ tone: "warning", id: "sums-unavailable", body: COPY.sumsUnavailable })}${how}`;
+  if (known.length === 0) return html`<h2 id="checksums">${COPY.landing.trust.verify.title}</h2>${notice({ tone: "warning", id: "sums-unavailable", body: COPY.sumsUnavailable })}${how}`;
   // 파일 이름은 링크가 아닌 코드 글자다(밑줄이 밑줄 문자를 가리지 않는다. 받기 버튼은 위 표에 있다)
   const rows: TableRow[] = known.map((r) => ({ head: html`<code>${fileName(r.file)}</code>`, cells: [html`<code class="selectable sha">${r.sha256}</code>`] }));
   const table = dataTable({ id: "sums-caption", caption: COPY.filesCaption(d.version), head: [COPY.colFile, "SHA-256"], rows });
-  return html`<h2 id="checksums">${COPY.fileCheckTitle}</h2><p class="prose">${COPY.fileCheckLead}</p>${table}${how}`;
+  return html`<h2 id="checksums">${COPY.landing.trust.verify.title}</h2><p class="prose">${COPY.fileCheckLead}</p>${table}${how}`;
 }
 
 /**

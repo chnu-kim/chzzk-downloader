@@ -7,7 +7,7 @@ import { html, renderHtml } from "../../src/core/html";
 import { assetPath } from "../../src/http/assets";
 import { COPY } from "../../src/http/copy";
 import { LEGAL } from "../../src/http/legal.generated";
-import type { FlashKind } from "../../src/http/flash";
+import { FLASH_KINDS, type FlashKind } from "../../src/http/flash";
 import { DOCS_SECTION_PAGES, FOOTER, htmlPage, type Shell, THEME_COLOR } from "../../src/http/layout";
 import { busyPage, consentAfter, consentBlock, donePage, loginConfirmPage, NEXT, noticePage, outdatedPage, rateLimitedPage, retryWait, serverErrorPage, termsEffective } from "../../src/http/pages";
 import { SITE_CSS } from "../../src/http/site-css.generated";
@@ -232,8 +232,16 @@ describe("htmlPage 골격", () => {
       alreadyEditor: COPY.alreadyEditor,
       inviteCancelled: COPY.inviteCancelled,
       autoAllowSaved: COPY.autoAllowSaved,
+      sessionRevoked: COPY.sessionRevoked,
+      selfRevoked: COPY.selfRevoked,
+      loggedOut: COPY.loggedOut,
+      channelAllowed: COPY.channelAllowed,
+      channelDisallowed: COPY.channelDisallowed,
+      eraseDone: COPY.eraseDone,
+      deniedAllowed: COPY.deniedAllowed,
+      deniedCleared: COPY.deniedCleared,
     };
-    for (const kind of ["loggedIn", "alreadyDone", "sessionGone", "delegationLeft", "inviteOwn", "inviteFull", "inviteGone", "alreadyEditor", "inviteCancelled", "autoAllowSaved"] as const) {
+    for (const kind of FLASH_KINDS) {
       const t = await text(page({ shell: "ui", nav: { kind: "auth" }, flash: kind }));
       expectSkeleton(t);
       const main = mainOf(t);

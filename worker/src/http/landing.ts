@@ -153,7 +153,8 @@ export async function meRevoke(req: Request, ctx: Ctx): Promise<Response> {
   if (!isId(id)) return noticePage(ctx.config, 404, COPY.notFound.title, COPY.notFound.body, { nav: memberNav(g.s), links: [NEXT.me] });
   // 이미 끊겼거나 없는 대상은 오류가 아니다(멱등): 내 기기로 보내고 "이미 처리되었습니다"를 한 번 알린다
   if (!(await ctx.store.revokeMine(g.s.channelId, id, ctx.now))) return seeOther("/me", [flashCookie(ctx.cookies, "alreadyDone")]);
-  return seeOther("/me", id === g.s.sessionId ? [clearCookie(ctx.cookies, "session")] : []);
+  // 결과를 한 번 알린다(4회차): 지금 브라우저면 쿠키를 지우고 ‘이 브라우저의 로그인을 끊었습니다’, 다른 기기면 ‘로그인 하나를 끊었습니다’
+  return seeOther("/me", id === g.s.sessionId ? [clearCookie(ctx.cookies, "session"), flashCookie(ctx.cookies, "selfRevoked")] : [flashCookie(ctx.cookies, "sessionRevoked")]);
 }
 
 /** POST /auth/web/logout */
@@ -163,5 +164,5 @@ export async function webLogout(req: Request, ctx: Ctx): Promise<Response> {
   await ctx.store.revoke(g.s.sessionId, "logout", g.s.channelId, ctx.now);
   ctx.log("auth.web.logout", { route: ctx.route });
   // 로그아웃 뒤에는 비로그인 내 기기(spec-ia S3 왕복)
-  return seeOther("/me", [clearCookie(ctx.cookies, "session")]);
+  return seeOther("/me", [clearCookie(ctx.cookies, "session"), flashCookie(ctx.cookies, "loggedOut")]);
 }

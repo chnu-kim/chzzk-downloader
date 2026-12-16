@@ -117,7 +117,7 @@ export async function adminAllow(req: Request, ctx: Ctx): Promise<Response> {
   const r = await ctx.store.allow(channelId, notes[0] ?? "", g.s.channelId, ctx.now, ctx.config.adminChannelIds);
   if (!r.ok) return badChannel(ctx);
   ctx.log("admin.allow", { route: ctx.route });
-  return seeOther("/admin");
+  return seeOther("/admin", [flashCookie(ctx.cookies, "channelAllowed")]);
 }
 
 /** POST /admin/disallow (확인 페이지의 최종 버튼) */
@@ -142,7 +142,7 @@ export async function adminDisallow(req: Request, ctx: Ctx): Promise<Response> {
   }
   if (r.ok) {
     ctx.log("admin.disallow", { route: ctx.route });
-    return seeOther("/admin");
+    return seeOther("/admin", [flashCookie(ctx.cookies, erase ? "eraseDone" : "channelDisallowed")]);
   }
   if (r.code === "is_admin") return isAdminRow(ctx, memberNav(g.s));
   // 허가 행이 없고 이미 차단된 채널: 아무것도 쓰지 않았다(감사 없음). 오류가 아니다
@@ -182,7 +182,7 @@ export async function adminRevokeSession(req: Request, ctx: Ctx): Promise<Respon
   if (!isId(id)) return notFound(ctx);
   // 성공 이벤트(admin.revoke_session)는 revoke RPC가 남긴다. 이미 끊긴 세션은 오류가 아니다
   if (!(await ctx.store.revoke(id, "admin", g.s.channelId, ctx.now))) return alreadyDone(ctx);
-  return seeOther("/admin");
+  return seeOther("/admin", [flashCookie(ctx.cookies, "sessionRevoked")]);
 }
 
 /** POST /admin/denied/:channelId/allow */
@@ -194,7 +194,7 @@ export async function adminDeniedAllow(req: Request, ctx: Ctx): Promise<Response
   if (ctx.config.adminChannelIds.includes(id)) return adminChannel(ctx);
   // 성공 이벤트(admin.denied_allow)는 allowDenied RPC가 남긴다. 거부 기록이 이미 없으면 오류가 아니다
   if (!(await ctx.store.allowDenied(id, g.s.channelId, ctx.now, ctx.config.adminChannelIds))) return alreadyDone(ctx);
-  return seeOther("/admin");
+  return seeOther("/admin", [flashCookie(ctx.cookies, "deniedAllowed")]);
 }
 
 /** POST /admin/denied/:channelId/dismiss */
@@ -205,5 +205,5 @@ export async function adminDeniedDismiss(req: Request, ctx: Ctx): Promise<Respon
   if (!CHANNEL_ID.test(id)) return notFound(ctx);
   // 성공 이벤트(admin.denied_dismiss)는 dismissDenied RPC가 남긴다
   if (!(await ctx.store.dismissDenied(id, g.s.channelId, ctx.now))) return alreadyDone(ctx);
-  return seeOther("/admin");
+  return seeOther("/admin", [flashCookie(ctx.cookies, "deniedCleared")]);
 }

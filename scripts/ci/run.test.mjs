@@ -270,8 +270,10 @@ test('hookGates: 바뀐 경로로 조건부 gate를 고른다', () => {
   assert.deepEqual(hookGates('pre-commit', ['docs/x.md']), ['typos']);
   assert.deepEqual(hookGates('pre-commit', ['crates/core/src/lib.rs']), ['fmt', 'typos']);
   assert.deepEqual(hookGates('pre-commit', ['.github/workflows/ci.yml']), ['typos', 'workflows', 'parity']);
-  // app/package.json은 버전 원천이고, 런타임 의존성이 오픈소스 고지 대상과 맞는지(third-party --check, design-icons)도 본다(사이트 개편 4회차)
-  assert.deepEqual(hookGates('pre-commit', ['app/package.json']), ['typos', 'versions', 'design-icons']);
+  // app/package.json은 버전 원천이고, 런타임 의존성이 오픈소스 고지 대상과 맞는지(third-party --check, design-icons)는 pre-push가 본다(사이트 개편 4회차).
+  // pre-commit에 두면 selftest의 깨끗한 사본(가짜 Cargo.lock·app/package.json을 스테이징한다)에서 디자인 입력 없이 design-icons가 돈다
+  assert.deepEqual(hookGates('pre-commit', ['app/package.json']), ['typos', 'versions']);
+  assert.deepEqual(hookGates('pre-commit', ['Cargo.lock']).includes('design-icons'), false);
   assert.deepEqual(hookGates('pre-commit', ['crates/core/Cargo.toml']), ['typos', 'versions']);
   assert.deepEqual(hookGates('pre-commit', ['testdata/hls/a.m3u8']), ['typos', 'fixtures']);
   assert.deepEqual(hookGates('pre-commit', []), []);
@@ -282,7 +284,7 @@ test('hookGates: 바뀐 경로로 조건부 gate를 고른다', () => {
   // run.mjs는 release.mjs의 import 그래프에 있다(release-selftest도 돈다)
   assert.deepEqual(hookGates('pre-push', ['scripts/ci/run.mjs']), ['release-selftest', 'scripts-test']);
   assert.deepEqual(hookGates('pre-push', ['scripts/ci/issue.mjs']), ['scripts-test']);
-  assert.deepEqual(hookGates('pre-push', ['Cargo.lock']), ['rust', 'release-selftest', 'deny', 'fuzz-lock']);
+  assert.deepEqual(hookGates('pre-push', ['Cargo.lock']), ['rust', 'release-selftest', 'deny', 'fuzz-lock', 'design-icons']);
   assert.deepEqual(hookGates('pre-push', ['xtask/src/s3.rs']), ['rust', 'release-selftest']);
   assert.deepEqual(hookGates('pre-push', ['scripts/ci/release.mjs']), ['release-selftest', 'scripts-test']);
   assert.deepEqual(hookGates('pre-commit', ['release/updater.pub']), ['typos', 'pubkey']);
@@ -348,7 +350,8 @@ test('gate 표: worker(worker.md §13.2, cicd.md 85)', () => {
   assert.deepEqual(hookGates('pre-push', ['scripts/ci/worker-config.mjs']), ['worker', 'scripts-test']);
   assert.deepEqual(hookGates('pre-push', ['scripts/ci/worker-deploy.mjs']), ['release-selftest', 'worker', 'scripts-test']);
   assert.deepEqual(hookGates('pre-push', ['scripts/ci/worker-config.test.mjs']), ['scripts-test']);
-  assert.deepEqual(hookGates('pre-push', ['app/package.json']), ['frontend', 'worker']);
+  assert.deepEqual(hookGates('pre-push', ['app/package.json']), ['frontend', 'worker', 'design-icons']);
+  assert.deepEqual(hookGates('pre-push', ['app/pnpm-lock.yaml']), ['frontend', 'design-icons']);
   assert.ok(hookGates('pre-push', ['release/expected-artifacts.json']).includes('worker'));
   assert.ok(hookGates('pre-push', ['release/latest.schema.json']).includes('worker'));
   assert.equal(hookGates('pre-push', ['release/updater.pub']).includes('worker'), false);

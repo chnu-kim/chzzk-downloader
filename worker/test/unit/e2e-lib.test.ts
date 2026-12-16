@@ -220,6 +220,10 @@ describe("HTML 추출", () => {
     const os = `<tr role="row"><th scope="row" role="rowheader">설치 프로그램</th><td role="cell"><a class="btn btn-sm" href="/releases/0.2.0/d.exe">받기</a></td></tr>`;
     const sums = `<tr role="row"><th scope="row" role="rowheader"><code>d.exe</code></th><td role="cell" data-label="SHA-256"><code class="selectable sha">${sum}</code></td></tr>`;
     expect(extractDownloadLinks(`<table>${os}</table><table>${sums}</table>`)).toEqual([{ href: "/releases/0.2.0/d.exe", file: "d.exe", sha256: sum }]);
+    // 파일 이름 code에 줄바꿈 자리 <wbr>가 끼어 있어도(landing-view fileName) 원래 이름으로 링크를 찾는다
+    const wbr = `<tr role="row"><th scope="row" role="rowheader"><code>e_<wbr>0.2.0_<wbr>x64-setup.exe</code></th><td role="cell"><code class="selectable sha">${sum}</code></td></tr>`;
+    const wbrOs = `<tr role="row"><th scope="row" role="rowheader">설치 프로그램</th><td role="cell"><code>e_<wbr>0.2.0_<wbr>x64-setup.exe</code></td><td role="cell"><a class="btn btn-sm" href="/releases/0.2.0/e_0.2.0_x64-setup.exe" rel="nofollow">받기</a></td></tr>`;
+    expect(extractDownloadLinks(`<table>${wbrOs}</table><table>${wbr}</table>`)).toEqual([{ href: "/releases/0.2.0/e_0.2.0_x64-setup.exe", file: "e_0.2.0_x64-setup.exe", sha256: sum }]);
     // 받기 링크가 없는 파일은 내지 않는다
     expect(extractDownloadLinks(`<table>${sums}</table>`)).toEqual([]);
   });

@@ -581,10 +581,12 @@ export const HOOKS = {
       { gate: 'parity', paths: HOOK_FILES },
       // 디자인 gate 넷(governance.md §2.1 훅 열). 노드 스크립트뿐이라 pre-commit에 둔다. scripts/ci/**는 넣지 않는다(selftest의
       // 깨끗한 사본은 디자인 입력을 복사하지 않고 scripts/ci·ci/·release/를 스테이징한다). site.css는 Worker 생성물의 입력이다
+      // design-icons의 third-party --check 입력(Cargo.lock·app/pnpm-lock.yaml·app/package.json)은 pre-push에 둔다: 깨끗한 사본이 가짜
+      // Cargo.lock·app/package.json을 스테이징하므로 여기 두면 디자인 입력 없는 사본에서 design-icons가 돈다
       { gate: 'design-tokens', paths: DESIGN_TOKENS_FILES },
       { gate: 'design-lint', paths: [/^app\/src\//, /^worker\/src\/http\//, /^design\/ui\.css$/, /^scripts\/design\//] },
       { gate: 'design-copy', paths: [/^app\/src\/lib\/copy\//, /^worker\/src\/http\/copy\.ts$/, /^design\/copy\//, /^docs\/design\/system\/(content|patterns|web)\.md$/, /^help\//, /^site\//, /^scripts\/design\//] },
-      { gate: 'design-icons', paths: [/^app\/src\/lib\/components\/ui\/icons\.ts$/, /^worker\/src\/http\/(icons\.generated|assets\.generated|licenses\.generated|third-party\.generated|pages)\.ts$/, /^worker\/assets\//, /^licenses\//, /^scripts\/design\//, /^Cargo\.lock$/, /^app\/pnpm-lock\.yaml$/, /^app\/package\.json$/] },
+      { gate: 'design-icons', paths: [/^app\/src\/lib\/components\/ui\/icons\.ts$/, /^worker\/src\/http\/(icons\.generated|assets\.generated|licenses\.generated|third-party\.generated|pages)\.ts$/, /^worker\/assets\//, /^licenses\//, /^scripts\/design\//] },
     ],
   },
   'commit-msg': { always: ['scan-msg'], when: [] },
@@ -607,6 +609,8 @@ export const HOOKS = {
       { gate: 'deny', paths: [/^Cargo\.lock$/, /^deny\.toml$/, /(^|\/)Cargo\.toml$/] },
       // 코어 API 변경이 fuzz target을 깨뜨린다(crates/core)
       { gate: 'fuzz-lock', paths: [/^Cargo\.lock$/, /(^|\/)Cargo\.toml$/, /^fuzz\//, /^crates\/core\//] },
+      // 앱 오픈소스 고지 지문(third-party --check)이 lock·런타임 의존성과 맞는지(사이트 개편 4회차). 나머지 design-icons 입력은 pre-commit이 본다
+      { gate: 'design-icons', paths: [/^Cargo\.lock$/, /^app\/pnpm-lock\.yaml$/, /^app\/package\.json$/] },
     ],
   },
 };

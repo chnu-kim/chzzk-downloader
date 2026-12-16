@@ -195,14 +195,19 @@ Var CUI_Exit      ; 종료 코드
   LangString cuiCloseReinstall ${LANG_KOREAN} "앱을 닫고 다시 설치"
   LangString cuiCloseUpdate ${LANG_KOREAN} "앱을 닫고 업데이트"
   LangString cuiCloseDowngrade ${LANG_KOREAN} "앱을 닫고 낮은 버전으로 설치"
+  LangString cuiCloseUnRemove ${LANG_KOREAN} "앱을 닫고 제거"
+  LangString cuiCloseUnRemoveData ${LANG_KOREAN} "앱을 닫고 데이터까지 제거"
   LangString cuiInstalledVersion ${LANG_KOREAN} "설치된 버전 {old}"
   LangString cuiUpdateVersions ${LANG_KOREAN} "설치된 버전 {old} · 새 버전 {version}"
   LangString cuiNoticeNoSpace ${LANG_KOREAN} "저장 공간이 부족해요. 공간을 비우거나 다른 폴더를 골라 주세요."
   LangString cuiNoticeNoSpaceFixed ${LANG_KOREAN} "저장 공간이 부족해요. 공간을 비운 뒤 다시 설치해 주세요."
   LangString cuiNoticeNoWrite ${LANG_KOREAN} "이 폴더에는 설치할 수 없어요. 다른 폴더를 골라 주세요."
-  LangString cuiNoticeRunning ${LANG_KOREAN} "앱이 열려 있어요. 앱을 닫으면 받는 중인 영상은 일시정지돼요."
+  ; 앱 실행 중 알림(결정 12). 설치기가 앱을 닫으면(Restart Manager → tao WM_ENDSESSION 종료) 받던 작업은 다음 시작 때
+  ; interrupted로 돌아오고 앱은 "일시정지됨"으로 보인다(app/src/lib/jobs.ts, 용어집 '앱이 꺼져서 멈춘 상태'). 생방송은 "녹화 끊김"
+  LangString cuiNoticeRunning ${LANG_KOREAN} "앱이 열려 있어요."
   LangString cuiNoticeDowngrade ${LANG_KOREAN} "설치된 버전보다 낮은 버전이에요."
-  LangString cuiNoticePauseLine ${LANG_KOREAN} "앱을 닫으면 받는 중인 영상은 일시정지돼요."
+  LangString cuiNoticePauseLine ${LANG_KOREAN} "앱을 닫으면 받는 중인 영상은 일시정지되고 녹화는 끊겨요."
+  LangString cuiUnNoticeRunning ${LANG_KOREAN} "앱이 열려 있어요. 받는 중인 영상은 일시정지되고 녹화는 끊겨요."
   LangString cuiNoticeMsi ${LANG_KOREAN} "예전 방식으로 설치된 앱을 먼저 지워요."
   LangString cuiStepCloseApp ${LANG_KOREAN} "앱 닫는 중"
   LangString cuiStepRemoveOld ${LANG_KOREAN} "예전 앱 지우는 중"
@@ -299,7 +304,7 @@ Var CUI_Exit      ; 종료 코드
   LangString cuiCopied ${LANG_KOREAN} "복사했어요"
   LangString cuiRetry ${LANG_KOREAN} "다시 시도"
   LangString cuiConsoleFailed ${LANG_KOREAN} "설치하지 못했어요. 오류 코드: {code}"
-  ; 제거기 콘솔 한 줄: cuiUnFailed + cuiConsoleFailed의 형식(사용자 확인 전, impl-notes 15)
+  ; 제거기 콘솔 한 줄: cuiUnFailed + cuiConsoleFailed의 형식(copy.md 확정, 2026-12-16 위임)
   LangString cuiConsoleUnFailed ${LANG_KOREAN} "제거하지 못했어요. 오류 코드: {code}"
   LangString cuiReportTitle ${LANG_KOREAN} "{product} 설치 문제 보고"
   LangString cuiReportTask ${LANG_KOREAN} "작업: {task}"
@@ -313,8 +318,8 @@ Var CUI_Exit      ; 종료 코드
   LangString addOrReinstall ${LANG_KOREAN} "다시 설치"
   LangString alreadyInstalled ${LANG_KOREAN} "이미 설치돼 있어요"
   LangString alreadyInstalledLong ${LANG_KOREAN} "이미 설치된 버전: ${VERSION}"
-  LangString appRunning ${LANG_KOREAN} "앱이 열려 있어요. 앱을 닫으면 받는 중인 영상은 일시정지돼요."
-  LangString appRunningOkKill ${LANG_KOREAN} "앱이 열려 있어요. 앱을 닫으면 받는 중인 영상은 일시정지돼요."
+  LangString appRunning ${LANG_KOREAN} "앱이 열려 있어요. 앱을 닫으면 받는 중인 영상은 일시정지되고 녹화는 끊겨요."
+  LangString appRunningOkKill ${LANG_KOREAN} "앱이 열려 있어요. 앱을 닫으면 받는 중인 영상은 일시정지되고 녹화는 끊겨요."
   LangString chooseMaintenanceOption ${LANG_KOREAN} "다시 설치"
   LangString chooseHowToInstall ${LANG_KOREAN} "설치 폴더"
   LangString createDesktop ${LANG_KOREAN} "바탕 화면에 바로 가기 만들기"
@@ -373,6 +378,9 @@ Var CUI_Exit      ; 종료 코드
     !insertmacro CUI_STR cuiNoticeNoSpaceFixed cuiNoticeNoSpaceFixed
     !insertmacro CUI_STR cuiNoticeNoWrite cuiNoticeNoWrite
     !insertmacro CUI_STR cuiNoticeRunning cuiNoticeRunning
+    !insertmacro CUI_STR cuiUnNoticeRunning cuiUnNoticeRunning
+    !insertmacro CUI_STR cuiCloseUnRemove cuiCloseUnRemove
+    !insertmacro CUI_STR cuiCloseUnRemoveData cuiCloseUnRemoveData
     !insertmacro CUI_STR cuiNoticeDowngrade cuiNoticeDowngrade
     !insertmacro CUI_STR cuiNoticePauseLine cuiNoticePauseLine
     !insertmacro CUI_STR cuiNoticeMsi cuiNoticeMsi

@@ -1182,7 +1182,8 @@ impl Ui {
             (
                 "running",
                 NKind::Warning,
-                vec![self.str("cuiNoticeRunning")],
+                // 두 줄: "앱이 열려 있어요." + 닫으면 받는 중인 영상·녹화가 어떻게 되는지(낮은 버전 + 실행 중과 같은 둘째 줄)
+                vec![self.str("cuiNoticeRunning"), self.str("cuiNoticePauseLine")],
             )
         } else if msi {
             ("msi", NKind::Info, vec![self.str("cuiNoticeMsi")])
@@ -1719,7 +1720,23 @@ impl Ui {
             Font::Q15,
             Tc::Fg,
         ));
-        let (bx, by) = (20.0, 112.0);
+        // 앱 실행 중(결정 12·31을 제거에도): 설치 쪽처럼 질문 아래 경고 한 줄 + 위험 단추 이름에 '앱을 닫고'.
+        // 문구는 한 줄 폭(428)에 들어가게 썼다(질문 20 + 알림 36 + 상자 144가 단추 줄 308 위에 들어가야 한다)
+        let running = self.app != AppState::None;
+        let mut by = 112.0;
+        if running {
+            let h = self.notice(
+                out,
+                "notice",
+                NKind::Warning,
+                &[self.str("cuiUnNoticeRunning")],
+                false,
+                CT + 28.0,
+                1,
+            );
+            by = CT + 28.0 + h + 8.0;
+        }
+        let bx = 20.0;
         // 데이터 행 높이는 도움말 줄 수에 맞춘다(한 줄이면 아래가 비었다, r2 light-22): 라벨 y+8 · 도움말 y+28 · 아래 7
         let (help, help_lines) = self.data_help();
         let row_h = 35.0 + 16.0 * help_lines as f32;
@@ -1852,10 +1869,11 @@ impl Ui {
                 tab: false,
             });
         }
-        let danger = self.str(if self.data {
-            "cuiUnRemoveData"
-        } else {
-            "cuiUnRemove"
+        let danger = self.str(match (self.data, running) {
+            (true, true) => "cuiCloseUnRemoveData",
+            (true, false) => "cuiUnRemoveData",
+            (false, true) => "cuiCloseUnRemove",
+            (false, false) => "cuiUnRemove",
         });
         self.footer(
             out,
@@ -3175,6 +3193,13 @@ impl Ui {
             self.recheck();
             self.shown_notice = Some(self.notice_id());
             unsafe { SetTimer(self.surface, TIMER_RECHECK, 2000, None) };
+        } else if screen == Screen::UnConfirm {
+            if self.instdir.is_empty() {
+                self.instdir = self.val("instdir");
+            }
+            self.app = sys::app_state(&self.exes());
+            self.shown_notice = Some(self.notice_id());
+            unsafe { SetTimer(self.surface, TIMER_RECHECK, 2000, None) };
         } else {
             unsafe { KillTimer(self.surface, TIMER_RECHECK) };
         }
@@ -3195,7 +3220,9 @@ impl Ui {
                 self.announce_key("notice.text");
                 self.taskbar_state(TBPF_NOPROGRESS);
             }
-            Screen::First if self.shown_notice.as_deref().is_some_and(|n| !n.is_empty()) => {
+            Screen::First | Screen::UnConfirm
+                if self.shown_notice.as_deref().is_some_and(|n| !n.is_empty()) =>
+            {
                 self.announce_key("notice.text");
             }
             _ => {}
@@ -3208,7 +3235,11 @@ impl Ui {
 
     fn notice_id(&self) -> String {
         let mut v = Vec::new();
-        self.build_first(&mut v);
+        if self.screen == Screen::UnConfirm {
+            self.build_unconfirm(&mut v);
+        } else {
+            self.build_first(&mut v);
+        }
         v.iter()
             .find(|e| e.key == "notice.text")
             .map(|e| e.text.clone())
@@ -3357,7 +3388,18 @@ impl Ui {
                 }
                 "install"
             }
-            (Screen::UnConfirm, "ftr.danger") => "uninstall",
+            (Screen::UnConfirm, "ftr.danger") => {
+                // 누르는 순간 앱 실행 여부를 다시 잰다(결정 31). 화면이 실행 중이 아니었는데 켜져 있으면 진행하지 않고 알린다
+                let was = self.app != AppState::None;
+                self.app = sys::app_state(&self.exes());
+                if self.app != AppState::None && !was {
+                    self.shown_notice = Some(self.notice_id());
+                    self.rebuild();
+                    self.announce_key("notice.text");
+                    return;
+                }
+                "uninstall"
+            }
             (Screen::UnConfirm, _) => "cancel",
             (Screen::Done, "ftr.primary") => "launch",
             (Screen::Failed, "ftr.primary") => match self.failure().buttons {
@@ -3825,10 +3867,17 @@ impl Ui {
     }
 
     fn on_recheck(&mut self) {
-        if self.screen != Screen::First {
-            return;
-        }
-        if self.recheck() {
+        let changed = match self.screen {
+            Screen::First => self.recheck(),
+            Screen::UnConfirm => {
+                let app = sys::app_state(&self.exes());
+                let changed = (app != AppState::None) != (self.app != AppState::None);
+                self.app = app;
+                changed
+            }
+            _ => return,
+        };
+        if changed {
             let before = self.shown_notice.clone().unwrap_or_default();
             self.rebuild();
             let n = self.notice_id();

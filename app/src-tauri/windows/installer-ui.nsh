@@ -98,6 +98,15 @@ Var CUI_Exit      ; 종료 코드
     ${If} $R8 != ""
       Sleep $R8
     ${EndIf}
+    ; 시험: NSIS가 단계 중에 표준 [< 뒤로](3)를 다시 보이는 것을 흉내 낸다(/CUISIM=showback:1).
+    ; Win10 실기 '마무리하는 중'에서 드러났다(win10/w09-prog1). 면 창이 숨긴 채로 붙잡는지 본다
+    cui::Opt "$CUI_Sim" "showback"
+    Pop $R8
+    ${If} $R8 != ""
+      GetDlgItem $R8 $HWNDPARENT 3
+      ShowWindow $R8 5
+      EnableWindow $R8 0
+    ${EndIf}
   !endif
 !macroend
 

@@ -34,8 +34,8 @@ use windows_sys::Win32::UI::Controls::*;
 use windows_sys::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::Shell::{
-    DefSubclassProc, SetWindowSubclass, TBPF_ERROR, TBPF_INDETERMINATE, TBPF_NOPROGRESS,
-    TBPF_NORMAL, TBPFLAG,
+    DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass, TBPF_ERROR, TBPF_INDETERMINATE,
+    TBPF_NOPROGRESS, TBPF_NORMAL, TBPFLAG,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::core::GUID;
@@ -56,6 +56,12 @@ const WM_APP_SYNC: u32 = WM_APP + 0x31;
 const WM_APP_PROGRESS: u32 = WM_APP + 0x32;
 const WM_APP_REVEAL: u32 = WM_APP + 0x33;
 const WM_APP_REPAINT: u32 = WM_APP + 0x34;
+const WM_APP_HIDE_NSIS: u32 = WM_APP + 0x35;
+/// NSIS 표준 단추 붙잡기(nsis_btn_guard)의 SetWindowSubclass id
+const SUBCLASS_NSIS_BTN: usize = 0xC5;
+/// hide_nsis가 한 번 불린 뒤(면 창이 화면을 맡은 뒤)에만 표준 단추를 붙잡는다.
+/// Ui 빌림(with)과 무관하게 읽으려고 따로 둔다(빌린 동안 NSIS가 단추를 보여도 막는다)
+static NSIS_GUARD: AtomicBool = AtomicBool::new(false);
 static REPAINT_PENDING: AtomicBool = AtomicBool::new(false);
 
 /// Ui를 빌린 동안 그리기 요청이 오면(동기 그리기) 빌림이 풀린 뒤 다시 그린다
@@ -840,9 +846,19 @@ impl Ui {
         }
     }
 
-    /// NSIS 컨트롤(머리·표준 단추·안쪽 대화상자)을 숨긴다. 면 창만 보인다
+    /// NSIS 컨트롤(머리·표준 단추·안쪽 대화상자)을 숨긴다. 면 창만 보인다.
+    /// 표준 단추(1 다음·2 취소·3 뒤로)는 NSIS가 페이지·섹션 단계에서 다시 ShowWindow하므로
+    /// (Win10 실기 '마무리하는 중'에 [< 뒤로]가 드러남, win10/w09-prog1) 숨긴 채로 붙잡아 둔다(`nsis_btn_guard`)
     fn hide_nsis(&self) {
+        NSIS_GUARD.store(true, Ordering::SeqCst);
         unsafe {
+            for id in [1, 2, 3] {
+                let b = GetDlgItem(self.main, id);
+                if !b.is_null() {
+                    // 같은 proc·id로 다시 부르면 덮어쓸 뿐이라 여러 번 불러도 된다
+                    SetWindowSubclass(b, Some(nsis_btn_guard), SUBCLASS_NSIS_BTN, 0);
+                }
+            }
             let mut c = GetWindow(self.main, GW_CHILD);
             while !c.is_null() {
                 if c != self.surface {
@@ -4288,6 +4304,10 @@ unsafe extern "system" fn surface_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 }
                 return 0;
             }
+            WM_APP_HIDE_NSIS => {
+                with(|ui| ui.hide_nsis());
+                return 0;
+            }
             WM_APP_SYNC => {
                 with(|ui| {
                     ui.hide_nsis();
@@ -4446,6 +4466,40 @@ unsafe extern "system" fn progress_proc(
                 WM_ERASEBKGND => return 1,
                 _ => {}
             }
+        }
+        DefSubclassProc(h, msg, wp, lp)
+    }
+}
+
+/// NSIS 표준 단추(1·2·3)가 다시 보이지 않게 한다. NSIS가 ShowWindow·SetWindowPos로 보이게 하려 하면
+/// 보이기 표시(SWP_SHOWWINDOW)를 지운다. 그래도 보이게 되면(WM_SHOWWINDOW TRUE) 면 창에 숨기기를 다시 부탁한다.
+/// 면 창이 없는 대체 경로에서는 걸리지 않는다(hide_nsis에서만 건다)
+unsafe extern "system" fn nsis_btn_guard(
+    h: HWND,
+    msg: u32,
+    wp: WPARAM,
+    lp: LPARAM,
+    _id: usize,
+    _ref: usize,
+) -> LRESULT {
+    unsafe {
+        if NSIS_GUARD.load(Ordering::SeqCst) {
+            match msg {
+                WM_WINDOWPOSCHANGING if lp != 0 => {
+                    let wpos = &mut *(lp as *mut WINDOWPOS);
+                    wpos.flags &= !SWP_SHOWWINDOW;
+                }
+                WM_SHOWWINDOW if wp != 0 => {
+                    let s = SURFACE.load(Ordering::SeqCst) as HWND;
+                    if !s.is_null() {
+                        PostMessageW(s, WM_APP_HIDE_NSIS, 0, 0);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if msg == WM_NCDESTROY {
+            RemoveWindowSubclass(h, Some(nsis_btn_guard), SUBCLASS_NSIS_BTN);
         }
         DefSubclassProc(h, msg, wp, lp)
     }

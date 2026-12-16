@@ -1017,7 +1017,8 @@ impl Ui {
             },
             r: r(tx, y + 8.0, tw, 20.0 * all.len() as f32),
             text: all.join("\n"),
-            name: None,
+            // 접근성 이름은 원문 줄(배율·글자 크기에 따라 문장 중간에서 끊기지 않게). 줄바꿈은 그리기에만 쓴다
+            name: Some(lines.join("\n")),
             desc: None,
             live,
             tab: false,
@@ -2177,9 +2178,14 @@ impl Ui {
                     w.as_ptr(),
                 );
             }
-            if let K::Expander { open } = e.kind {
-                self.set_expander_state(h, open);
+            // 글자는 owner-draw STATIC이라 MSAA 역할이 그래픽(40)으로 나온다 → 정적 글자(41, WCAG 4.1.2)
+            if matches!(e.kind, K::Text { .. }) {
+                let mut v: VARIANT = core::mem::zeroed();
+                v.Anonymous.Anonymous.vt = VT_I4;
+                v.Anonymous.Anonymous.Anonymous.lVal = ROLE_SYSTEM_STATICTEXT as i32;
+                set_prop(self.acc, h, objid_client, CHILDID_SELF, PROPID_ACC_ROLE, v);
             }
+            self.apply_state(h, e);
             if e.live > 0 {
                 let mut v: VARIANT = core::mem::zeroed();
                 v.Anonymous.Anonymous.vt = VT_I4;
@@ -2197,18 +2203,66 @@ impl Ui {
         }
     }
 
-    /// [자세히]의 펼침/접힘을 화면 읽기에 알린다(spec §10, APG Disclosure). Dynamic Annotation의 상태는
-    /// 기본 상태를 덮어쓰므로 포커스 가능·포커스도 함께 넣고, 포커스가 바뀔 때 다시 쓴다(button_proc)
-    fn set_expander_state(&self, h: HWND, open: bool) {
-        if self.acc.is_null() {
-            return;
-        }
-        // STATE_SYSTEM_EXPANDED 0x200 · COLLAPSED 0x400 · FOCUSABLE 0x100000 · FOCUSED 0x4
-        let mut st: i32 = if open { 0x200 } else { 0x400 };
+    /// 덮어쓸 접근성 상태. 없으면 컨트롤 기본 상태를 쓴다
+    /// - [자세히]: 펼침/접힘(spec §10, APG Disclosure)
+    /// - 막힌 단추·확인란: 사용할 수 없음(포커스는 받는다, APG aria-disabled. WCAG 4.1.2 상태)
+    /// - Enter가 누르는 주 단추(ftr.primary): 기본 단추(DM_SETDEFID를 쓰지 않으므로 직접 싣는다)
+    ///
+    /// Dynamic Annotation의 상태는 기본 상태를 통째로 덮으므로 포커스 가능·포커스도 함께 넣고,
+    /// 포커스가 바뀔 때 다시 쓴다(button_proc)
+    fn acc_state(&self, h: HWND, e: &El) -> Option<i32> {
+        // STATE_SYSTEM_UNAVAILABLE 0x1 · FOCUSED 0x4 · CHECKED 0x10 · DEFAULT 0x100 · EXPANDED 0x200
+        // · COLLAPSED 0x400 · FOCUSABLE 0x100000
+        let mut st: i32 = match e.kind {
+            K::Expander { open } => {
+                if open {
+                    0x200
+                } else {
+                    0x400
+                }
+            }
+            K::Button { blocked: true, .. } => 0x1,
+            K::Check {
+                blocked: true, on, ..
+            } => 0x1 | if on { 0x10 } else { 0 },
+            K::Button { .. } if e.key == "ftr.primary" => 0x100,
+            _ => return None,
+        };
         st |= 0x0010_0000;
         if unsafe { GetFocus() } == h {
             st |= 0x4;
         }
+        Some(st)
+    }
+
+    /// acc_state를 싣거나(있으면) 지운다(앞 화면에서 실은 상태가 남지 않게)
+    fn apply_state(&self, h: HWND, e: &El) {
+        if self.acc.is_null() {
+            return;
+        }
+        let Some(st) = self.acc_state(h, e) else {
+            unsafe {
+                // IAccPropServices::ClearHwndProps(6+3=9)
+                let clear: unsafe extern "system" fn(
+                    *mut c_void,
+                    HWND,
+                    u32,
+                    u32,
+                    *const GUID,
+                    i32,
+                ) -> i32 = vfn(self.acc, 9);
+                let props = [PROPID_ACC_STATE];
+                clear(
+                    self.acc,
+                    h,
+                    OBJID_CLIENT as u32,
+                    CHILDID_SELF,
+                    props.as_ptr(),
+                    1,
+                );
+            }
+            return;
+        };
         unsafe {
             let set_prop: unsafe extern "system" fn(
                 *mut c_void,
@@ -3227,6 +3281,10 @@ impl Ui {
             ..
         }) = el
         {
+            // 막힌 까닭(첫 화면 알림)을 다시 알린다. 상태는 acc_state가 '사용할 수 없음'으로 싣는다
+            if self.screen == Screen::First {
+                self.announce_key("notice.text");
+            }
             return;
         }
         match key.as_str() {
@@ -4333,12 +4391,11 @@ unsafe extern "system" fn button_proc(
             WM_SETFOCUS | WM_KILLFOCUS => {
                 InvalidateRect(h, null(), 0);
                 let r = DefSubclassProc(h, msg, wp, lp);
-                // [자세히]: 덮어쓴 접근성 상태에 포커스 여부를 다시 넣는다
+                // 덮어쓴 접근성 상태([자세히]·막힌 단추·주 단추)에 포커스 여부를 다시 넣는다
                 with(|ui| {
-                    if let Some((_, e)) = ui.el_of(h)
-                        && let K::Expander { open } = e.kind
-                    {
-                        ui.set_expander_state(h, open);
+                    if let Some((_, e)) = ui.el_of(h) {
+                        let e = e.clone();
+                        ui.apply_state(h, &e);
                     }
                 });
                 return r;

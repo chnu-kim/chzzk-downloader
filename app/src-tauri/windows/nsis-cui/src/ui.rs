@@ -1643,6 +1643,31 @@ impl Ui {
         if let Some(st) = f.state {
             lines.push(self.str(st));
         }
+        if f.stopped {
+            // 사용자가 멈춘 결과: 옛 MSI 제거 거절(`build_declined`)과 같은 회색 Info 알림. 보고할 문제가 아니라
+            // [자세히]·[문제 보고용 정보 복사]를 두지 않는다
+            self.notice(out, "fail", NKind::Info, &lines, true, CT, 1);
+            self.footer(
+                out,
+                &[],
+                &[
+                    (
+                        "ftr.secondary",
+                        self.str("action.retry"),
+                        Style::Outline,
+                        false,
+                    ),
+                    (
+                        "ftr.primary",
+                        self.str("common.close"),
+                        Style::Primary,
+                        false,
+                    ),
+                ],
+                None,
+            );
+            return;
+        }
         let h = self.notice(out, "fail", NKind::Danger, &lines, true, CT, 2);
         let y = CT + h + 8.0;
         let dl = self.str("common.details");
@@ -1700,7 +1725,7 @@ impl Ui {
         };
         let mut right = Vec::new();
         match f.buttons {
-            Buttons::Close => right.push((
+            Buttons::Close | Buttons::CloseRetry => right.push((
                 "ftr.primary",
                 self.str("common.close"),
                 Style::Primary,
@@ -3592,10 +3617,13 @@ impl Ui {
             (Screen::UnConfirm, _) => "cancel",
             (Screen::Done, "ftr.primary") => "launch",
             (Screen::Failed, "ftr.primary") => match self.failure().buttons {
-                Buttons::Close => "close",
+                Buttons::Close | Buttons::CloseRetry => "close",
                 Buttons::Retry => "retry",
                 Buttons::Open => "launch",
             },
+            (Screen::Failed, "ftr.secondary") if self.failure().buttons == Buttons::CloseRetry => {
+                "retry"
+            }
             (Screen::Declined, "ftr.secondary") => "retry",
             _ => "close",
         };
@@ -4250,6 +4278,8 @@ pub enum Buttons {
     Close,
     Retry,
     Open,
+    /// 사용자가 멈춘 결과(실패 아님): [닫기]가 주 단추, [다시 시도]는 보조(옛 MSI 제거 거절 화면과 같은 배치)
+    CloseRetry,
 }
 
 #[derive(Debug, PartialEq)]
@@ -4261,6 +4291,9 @@ pub struct Failure {
     pub state: Option<&'static str>,
     pub buttons: Buttons,
     pub exit: i32,
+    /// 사용자가 멈춘 결과(실패 아님). 회색 Info 알림·'…하지 않았어요' 제목, [자세히]·[문제 보고용 정보 복사] 없음.
+    /// 옛 MSI 제거 거절(`build_declined`)과 같은 규칙이다(copy.md `cuiNotInstalled`: 사용자가 멈춘 결과에는 '못했어요'를 쓰지 않는다)
+    pub stopped: bool,
 }
 
 pub struct FailInput {
@@ -4276,8 +4309,7 @@ pub struct FailInput {
 }
 
 /// [다시 시도]와 맞는 할 일 문장(모두 '다시 시도해 주세요'로 끝난다)
-const RETRY_TODOS: [&str; 6] = [
-    "cuiDoLater",
+const RETRY_TODOS: [&str; 5] = [
     "cuiDoCloseApp",
     "cuiDoCloseOther",
     "cuiDoCheckInternet",
@@ -4366,6 +4398,7 @@ pub fn failure_for(i: &FailInput) -> Failure {
             state,
             buttons: Buttons::Retry,
             exit,
+            stopped: false,
         };
     }
     let passive = i.kind == Kind::Passive;
@@ -4449,12 +4482,18 @@ pub fn failure_for(i: &FailInput) -> Failure {
             Buttons::Retry,
             1603,
         ),
-        // [중지](결정 35): 사용자가 멈췄다. 종료 코드는 MSI의 '사용자가 취소함'과 같은 1602
+        // [중지](결정 35): 사용자가 멈췄다. 종료 코드는 MSI의 '사용자가 취소함'과 같은 1602. 실패가 아니라 사용자가
+        // 멈춘 결과라 옛 MSI 제거 거절과 같은 중립 화면이다(아래 `stopped`). 할 일 대신 왜 WebView2가 있어야 하는지
+        // 사실만 말한다(installer.nsi: WebView2 단계가 끝나야 앱 파일 쓰기로 넘어간다)
         "webview2-install-stopped" => (
             "cuiCauseWv2Stopped",
-            "cuiDoLater",
+            if i.update || passive {
+                "cuiWv2StoppedBodyUpdate"
+            } else {
+                "cuiWv2StoppedBody"
+            },
             wv2_state,
-            Buttons::Retry,
+            Buttons::CloseRetry,
             1602,
         ),
         // 시간 상한(30분, installer.nsi): 부트스트래퍼는 도는 동안 런타임을 내려받는다
@@ -4509,14 +4548,20 @@ pub fn failure_for(i: &FailInput) -> Failure {
             }
         }
     }
+    let stopped = base == "webview2-install-stopped";
     Failure {
         code,
-        title,
+        title: match (stopped, title) {
+            (true, "cuiFailUpdate") => "cuiNotUpdated",
+            (true, _) => "cuiNotInstalled",
+            (false, t) => t,
+        },
         cause,
         todo,
         state,
         buttons,
         exit,
+        stopped,
     }
 }
 
@@ -5196,11 +5241,26 @@ mod tests {
 
     #[test]
     fn webview2_stop_is_user_cancel_with_retry() {
-        // [중지](결정 35): 단추는 [다시 시도], 종료 코드는 사용자 취소 1602. 시간 상한은 일반 실패 1603
+        // [중지](결정 35): 사용자가 멈춘 결과라 옛 MSI 제거 거절과 같은 중립 화면이다. 제목은 '…하지 않았어요',
+        // [닫기]가 주 단추·[다시 시도]가 보조, 할 일은 '잠시 뒤'가 아니다. 종료 코드는 사용자 취소 1602.
+        // 시간 상한은 일반 실패 1603
         let f = fi("webview2-install-stopped", Kind::Install, false, "none");
-        assert_eq!(f.buttons, Buttons::Retry);
+        assert!(f.stopped);
+        assert_eq!(f.title, "cuiNotInstalled");
+        assert_eq!(f.buttons, Buttons::CloseRetry);
         assert_eq!(f.cause, "cuiCauseWv2Stopped");
+        assert_eq!(f.todo, "cuiWv2StoppedBody");
         assert_eq!(f.exit, 1602);
+        let f = fi("webview2-install-stopped", Kind::Install, true, "none");
+        assert_eq!(f.title, "cuiNotUpdated");
+        assert_eq!(f.todo, "cuiWv2StoppedBodyUpdate");
+        for c in [
+            "webview2-install-failed",
+            "webview2-install-timeout",
+            "unknown",
+        ] {
+            assert!(!fi(c, Kind::Install, false, "none").stopped, "{c}");
+        }
         let f = fi("webview2-install-timeout", Kind::Install, false, "none");
         assert_eq!(f.cause, "cuiCauseWv2Timeout");
         assert_eq!(f.todo, "cuiDoCheckInternet");

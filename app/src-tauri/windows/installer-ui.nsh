@@ -275,6 +275,9 @@ Var CUI_Exit      ; 종료 코드
   LangString cuiFailUpdate ${LANG_KOREAN} "업데이트하지 못했어요"
   LangString cuiNotInstalled ${LANG_KOREAN} "설치하지 않았어요"
   LangString cuiMsiDeclinedBody ${LANG_KOREAN} "예전 방식으로 설치된 앱을 지워야 설치할 수 있어요."
+  LangString cuiNotUpdated ${LANG_KOREAN} "업데이트하지 않았어요"
+  LangString cuiWv2StoppedBody ${LANG_KOREAN} "WebView2를 설치해야 앱을 설치할 수 있어요."
+  LangString cuiWv2StoppedBodyUpdate ${LANG_KOREAN} "WebView2를 설치해야 업데이트할 수 있어요."
   LangString cuiCauseDiskFull ${LANG_KOREAN} "이 드라이브의 저장 공간이 부족해요."
   LangString cuiCauseNoWrite ${LANG_KOREAN} "이 폴더에는 설치할 수 없어요."
   LangString cuiCauseLocked ${LANG_KOREAN} "다른 프로그램이 앱 파일을 쓰고 있어요."
@@ -293,7 +296,6 @@ Var CUI_Exit      ; 종료 코드
   LangString cuiDoDiskFullPassive ${LANG_KOREAN} "공간을 비운 뒤 앱에서 다시 업데이트해 주세요."
   LangString cuiDoNoWriteReinstall ${LANG_KOREAN} "다른 폴더를 골라 다시 설치해 주세요."
   LangString cuiDoNoWriteFixed ${LANG_KOREAN} "문제 보고용 정보를 복사해 관리자에게 보내 주세요."
-  LangString cuiDoLater ${LANG_KOREAN} "잠시 뒤 다시 시도해 주세요."
   LangString cuiDoCloseApp ${LANG_KOREAN} "앱을 직접 닫은 뒤 다시 시도해 주세요."
   LangString cuiDoCloseOther ${LANG_KOREAN} "앱 파일을 쓰는 프로그램을 닫은 뒤 다시 시도해 주세요."
   LangString cuiDoCheckInternet ${LANG_KOREAN} "인터넷 연결을 확인한 뒤 다시 시도해 주세요."
@@ -470,6 +472,9 @@ Var CUI_Exit      ; 종료 코드
     !insertmacro CUI_STR cuiFailUpdate cuiFailUpdate
     !insertmacro CUI_STR cuiNotInstalled cuiNotInstalled
     !insertmacro CUI_STR cuiMsiDeclinedBody cuiMsiDeclinedBody
+    !insertmacro CUI_STR cuiNotUpdated cuiNotUpdated
+    !insertmacro CUI_STR cuiWv2StoppedBody cuiWv2StoppedBody
+    !insertmacro CUI_STR cuiWv2StoppedBodyUpdate cuiWv2StoppedBodyUpdate
     !insertmacro CUI_STR cuiCauseDiskFull cuiCauseDiskFull
     !insertmacro CUI_STR cuiCauseNoWrite cuiCauseNoWrite
     !insertmacro CUI_STR cuiCauseLocked cuiCauseLocked
@@ -487,7 +492,6 @@ Var CUI_Exit      ; 종료 코드
     !insertmacro CUI_STR cuiDoDiskFullPassive cuiDoDiskFullPassive
     !insertmacro CUI_STR cuiDoNoWriteReinstall cuiDoNoWriteReinstall
     !insertmacro CUI_STR cuiDoNoWriteFixed cuiDoNoWriteFixed
-    !insertmacro CUI_STR cuiDoLater cuiDoLater
     !insertmacro CUI_STR cuiDoCloseApp cuiDoCloseApp
     !insertmacro CUI_STR cuiDoCloseOther cuiDoCloseOther
     !insertmacro CUI_STR cuiDoCheckInternet cuiDoCheckInternet

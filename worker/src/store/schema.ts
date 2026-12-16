@@ -75,7 +75,16 @@ INSERT OR IGNORE INTO blocked (channel_id, channel_name, blocked_by, blocked_at)
     AND a.action = 'disallow' AND a.target NOT IN (SELECT channel_id FROM allowlist)
 `;
 
-export const MIGRATIONS: readonly string[] = [V1, V2, V3, V4];
+// 삭제 요청 처리의 표시(사이트 개편 5회차: 관리 기록·차단 표의 삭제 요청 표시): 더하기만 한다.
+// audit.erase: 차단(disallow) 행이 삭제 요청 처리였는가(1). 관리 기록이 ‘차단’과 ‘삭제 요청 처리’·‘내 정보 지우기’를 가른다(감사 동작 CHECK는 V1에 있어 바꾸지 않는다).
+// blocked.erased: 그 차단 행의 이름을 삭제 요청으로 지웠는가(1). 관리 화면이 ‘이름 지움’과 ‘아직 로그인한 적 없음’을 가른다.
+// V4로 되돌린 동안의 차단·삭제는 두 열을 0으로 둔다(옛 표시로 보일 뿐 판정에는 쓰지 않는다)
+const V5 = `
+ALTER TABLE audit ADD COLUMN erase INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE blocked ADD COLUMN erased INTEGER NOT NULL DEFAULT 0
+`;
+
+export const MIGRATIONS: readonly string[] = [V1, V2, V3, V4, V5];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
 export type MigrateResult = { readonly from: number; readonly to: number; readonly ahead: boolean };

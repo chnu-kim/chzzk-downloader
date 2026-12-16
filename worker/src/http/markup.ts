@@ -152,7 +152,18 @@ export interface DocsGroup {
  * 낱말 잇기(U+2060)를 둔다(한국어 조판의 줄 머리 금지): 가운뎃점 앞뒤(‘처음·마지막’이 줄 머리에 ‘·’를 두고 갈라지지 않게),
  * 닫는 따옴표와 뒤에 붙은 조사 사이(‘도움말 보기’가 줄 머리에 ‘가’ 하나를 남기지 않게, 4회차)
  */
-export const keepJoins = (s: string): string => s.replaceAll("·", "\u2060·\u2060").replace(/’(?=[가-힣])/g, "’\u2060");
+// 단추 이름([…])과 뒤 조사 사이도 잇는다: 좁은 화면에서 조사만 다음 줄 머리로 가지 않는다(사이트 개편 5회차 korean-particle-line-head)
+export const keepJoins = (s: string): string => s.replaceAll("·", "\u2060·\u2060").replace(/([’\]])(?=[가-힣])/g, "$1\u2060");
+
+/** 기호 키의 읽을 이름(화면에는 기호, 보조 기술에는 이름). 기호가 없는 키(Ctrl·I 등)는 글자 그대로 읽힌다 */
+const KBD_NAMES: Readonly<Record<string, string>> = {
+  "←": "왼쪽 화살표",
+  "→": "오른쪽 화살표",
+  "↑": "위쪽 화살표",
+  "↓": "아래쪽 화살표",
+  "⌘": "Command",
+  "⌘↩": "Command+Return",
+};
 
 /**
  * 목차 항목 글자: 마지막 두 낱말 사이를 줄바꿈 없는 공백(U+00A0)으로 잇는다. 좁은 목차 칸에서 끝 한두 음절만 다음 줄로
@@ -169,7 +180,10 @@ export function renderInline(xs: readonly Inline[]): SafeHtml {
     if (typeof x === "string") return keepJoins(x);
     if ("b" in x) return html`<strong>${x.b}</strong>`;
     if ("code" in x) return html`<code>${x.code}</code>`;
-    if ("kbd" in x) return html`<kbd class="kbd">${x.kbd}</kbd>`;
+    if ("kbd" in x) {
+      const name = KBD_NAMES[x.kbd];
+      return name === undefined ? html`<kbd class="kbd">${x.kbd}</kbd>` : html`<kbd class="kbd"><span aria-hidden="true">${x.kbd}</span><span class="sr-only">${name}</span></kbd>`;
+    }
     // 사이트 밖 주소(허용 목록, markdown.mjs EXTERNAL)는 출처를 넘기지 않는다
     if ("a" in x) return x.href.startsWith("https://") ? html`<a href="${x.href}" rel="noopener noreferrer">${x.a}</a>` : html`<a href="${x.href}">${x.a}</a>`;
     return html`<span class="num">${String(CONSTS[x.k])}</span>`;

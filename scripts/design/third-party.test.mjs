@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { checkGeneratedThirdParty } from '../ci/worker-config.mjs';
-import { chooseLicenses, fingerprint, FRONTEND, group, labelOf, lockClosure, OUT, pnpmVersions, render, splitNotice } from './third-party.mjs';
+import { chooseLicenses, fingerprint, FRONTEND, group, labelOf, lockClosure, OUT, pnpmVersions, render, splitNotice, unlink } from './third-party.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -17,6 +17,12 @@ test('chooseLicenses: OR는 MIT 먼저(그다음 Apache-2.0), 옛 / 표기도 OR
   assert.deepEqual(chooseLicenses('Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT'), ['MIT']);
   assert.deepEqual(chooseLicenses('MPL-2.0'), ['MPL-2.0']);
   assert.deepEqual(chooseLicenses('(MIT OR Apache-2.0) AND Unicode-3.0'), ['MIT', 'Apache-2.0', 'Unicode-3.0']);
+});
+
+test('저작권 줄의 마크다운 링크는 이름(주소) 글자로 푼다(licenses-raw-metadata)', () => {
+  assert.equal(unlink('Copyright (c) 2016 [Example Contributors](https://example.com/c)'), 'Copyright (c) 2016 Example Contributors(https://example.com/c)');
+  assert.deepEqual(splitNotice('MIT\n\nCopyright (c) 2016 [A](https://a.example/x)\n').copyright, ['Copyright (c) 2016 A(https://a.example/x)']);
+  assert.equal(unlink('Copyright (c) 2020 [yyyy]'), 'Copyright (c) 2020 [yyyy]');
 });
 
 test('splitNotice: 저작권 줄은 따로, 자리표시 줄([yyyy])은 본문, 본문이 공백만 다르면 같은 열쇠', () => {

@@ -60,10 +60,14 @@ export function chooseLicenses(expr) {
 /** 저작권 줄인가(자리표시 줄은 본문으로 둔다) */
 const isCopyright = (l) => /^\s*(copyright\b|\(c\)|©)/i.test(l) && !/\[yyyy\]|<year>|\{yyyy\}|\[year\]/i.test(l);
 
+/** [글](주소) → 글(주소) */
+export const unlink = (l) => l.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '$1($2)');
+
 /** 고지 글 → 저작권 줄 + 본문(원래 모양) + 묶음 열쇠(공백을 뺀 본문) */
 export function splitNotice(text) {
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
-  const copyright = lines.filter(isCopyright).map((l) => l.trim());
+  // 저작권 줄의 마크다운 링크는 ‘이름(주소)’ 글자로 푼다(고지 글자는 그대로, 표기만 사람이 읽는 모양으로)
+  const copyright = lines.filter(isCopyright).map((l) => unlink(l.trim()));
   const body = lines.filter((l) => !isCopyright(l)).join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\n+|\n+$/g, '');
   return { copyright, body, key: body.replace(/\s+/g, ' ').trim() };
 }
@@ -142,7 +146,8 @@ function cargoPackages() {
   return [...all.values()];
 }
 
-const noticeFiles = (dir) => (existsSync(dir) ? readdirSync(dir).filter((f) => /^(licen[sc]e|copying|notice)/i.test(f) && statSync(join(dir, f)).isFile()).sort() : []);
+// SPDX 문서(LICENSE.spdx 등)는 라이선스 글이 아니라 기계용 메타데이터다(사이트 개편 5회차 licenses-raw-metadata): 고지에 싣지 않는다
+const noticeFiles = (dir) => (existsSync(dir) ? readdirSync(dir).filter((f) => /^(licen[sc]e|copying|notice)/i.test(f) && !/\.spdx$/i.test(f) && statSync(join(dir, f)).isFile()).sort() : []);
 
 /** 패키지 하나의 고지 글 목록(파일에서) */
 function filesFor(dir, expr) {

@@ -8,13 +8,13 @@ import { DOCS } from "../../src/http/docs.generated";
 import { HELP } from "../../src/http/help.generated";
 import { LEGAL } from "../../src/http/legal.generated";
 import { html } from "../../src/core/html";
-import { type Block, CONSTS, inlineText, linkWords, renderBlocks, renderInline, sameTitle } from "../../src/http/markup";
+import { type Block, CONSTS, inlineText, keepJoins, linkWords, renderBlocks, renderInline, sameTitle } from "../../src/http/markup";
 import { dataTable } from "../../src/http/ui";
 
 const r = (blocks: readonly Block[]): string => renderHtml(renderBlocks(blocks, "pg"));
 
 /** 원천 문법의 사이트 밖 주소 허용 목록(scripts/design/markdown.mjs EXTERNAL과 같은 표. 생성기가 원천에서 먼저 막고, 여기서는 생성물을 다시 본다) */
-const EXTERNAL = ["https://www.kopico.go.kr/", "https://privacy.kisa.or.kr/", "https://www.spo.go.kr/", "https://ecrm.police.go.kr/", "https://www.cloudflare.com/privacypolicy/", "https://www.cloudflare.com/gdpr/subprocessors/"];
+const EXTERNAL = ["https://www.kopico.go.kr/", "https://privacy.kisa.or.kr/", "https://www.spo.go.kr/", "https://ecrm.police.go.kr/", "https://www.cloudflare.com/privacypolicy/", "https://www.cloudflare.com/gdpr/subprocessors/", "https://policy.naver.com/policy/privacy.html"];
 
 describe("인라인", () => {
   it("글자·굵게·코드·링크·상수, 모든 글자는 이스케이프된다", () => {
@@ -193,5 +193,23 @@ describe("생성 모듈 전체", () => {
 
   it("앱 테스트가 대조하는 editors 제목은 그대로다", () => {
     expect(HELP.find((h) => h.id === "editors")?.title).toBe("다른 채널의 영상 받기");
+  });
+});
+
+describe("사이트 개편 5회차: 조사 묶음·기호 키", () => {
+  it("단추 이름([…])과 뒤 조사 사이를 잇는다(조사만 다음 줄 머리로 가지 않는다)", () => {
+    expect(keepJoins("[구간 편집…]을 누르세요.")).toBe("[구간 편집…]⁠을 누르세요.");
+    // 뒤가 한글이 아니면 그대로다
+    expect(keepJoins("[저장] 뒤")).toBe("[저장] 뒤");
+  });
+
+  it("기호 키는 화면에 기호, 보조 기술에 이름이다. 글자 키는 그대로다", () => {
+    expect(renderHtml(renderInline([{ kbd: "←" }]))).toBe('<kbd class="kbd"><span aria-hidden="true">←</span><span class="sr-only">왼쪽 화살표</span></kbd>');
+    expect(renderHtml(renderInline([{ kbd: "⌘↩" }]))).toBe('<kbd class="kbd"><span aria-hidden="true">⌘↩</span><span class="sr-only">Command+Return</span></kbd>');
+    expect(renderHtml(renderInline([{ kbd: "Ctrl" }]))).toBe('<kbd class="kbd">Ctrl</kbd>');
+  });
+
+  it("문서의 키 표기는 macOS 기호(⌘)로 통일한다: ‘Command’ 글자 키가 없다(platform.md §20)", () => {
+    for (const d of DOCS) expect(JSON.stringify(d.blocks), d.slug).not.toMatch(/"kbd":"Command/);
   });
 });

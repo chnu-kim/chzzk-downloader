@@ -203,7 +203,7 @@ function autoSection(auto: AdminView["autoAllow"] | undefined, csrf: string, o: 
 
 function blockedRow(b: Blocked, csrf: string, names: ReadonlyMap<string, string>): TableRow {
   return {
-    head: html`${nameOr(b.channelName)}${idLine(b.channelId)}`,
+    head: html`${b.erased === true ? COPY.nameErased : nameOr(b.channelName)}${idLine(b.channelId)}`,
     cells: [channelCell(b.blockedBy, names.get(b.blockedBy)), when(b.blockedAt)],
     action: html`<div class="actions">${postButton("/admin/allow", csrf, COPY.allow, { fields: { channelId: b.channelId }, a11y: rowA11y(COPY.allow, b.channelName, b.channelId) })}</div>`,
   };
@@ -262,6 +262,8 @@ function namesOf(v: AdminView): ReadonlyMap<string, string> {
   const note = (id: string, name: string | null) => {
     if (name !== null && name !== "" && !m.has(id)) m.set(id, name);
   };
+  // 삭제 요청으로 이름을 지운 채널은 그 사실을 이름 자리에 쓴다(‘아직 로그인한 적 없음’이 아니다, 사이트 개편 5회차)
+  for (const b of v.blocked ?? []) if (b.erased === true) m.set(b.channelId, COPY.nameErased);
   for (const a of v.allowlist) note(a.channelId, a.channelName);
   for (const b of v.blocked ?? []) note(b.channelId, b.channelName);
   for (const d of v.denied) note(d.channelId, d.channelName);
@@ -281,7 +283,9 @@ function who(id: string | null, names: ReadonlyMap<string, string>): SafeHtml | 
 }
 
 function auditRow(a: Audit, names: ReadonlyMap<string, string>): TableRow {
-  return { head: when(a.at), cells: [who(a.actor, names), auditLabel(a.action), who(a.target, names)] };
+  // 삭제 요청 처리는 차단과 따로 보인다: 이용자 본인이 지웠으면 ‘내 정보 지우기’, 관리자가 처리했으면 ‘삭제 요청 처리’(처리방침 제3조 관리 기록의 종류)
+  const label = a.action === "disallow" && a.erase === true ? (a.actor === a.target ? COPY.meDelete.title : COPY.confirmDisallow.eraseSubmit) : auditLabel(a.action);
+  return { head: when(a.at), cells: [who(a.actor, names), label, who(a.target, names)] };
 }
 
 function auditSection(rows: readonly Audit[], names: ReadonlyMap<string, string>): SafeHtml {
@@ -364,7 +368,7 @@ export function renderDisallowConfirm(
   const target = html`<h2 id="target">${erase ? c.eraseCaption : c.caption}</h2><dl class="summary"><dt>${COPY.colName}</dt><dd>${m.channelName ?? COPY.nameUnknown}</dd><dt>${COPY.channelIdLabel}</dt><dd><span class="mono num">${m.channelId}</span></dd><dt>${COPY.colActive}</dt><dd><span class="num">${m.activeSessions}</span></dd></dl>`;
   const sessions = m.activeSessions === 0 ? c.noSessions : c.sessions(m.activeSessions);
   // 끊길 기기가 없으면 ‘다시 로그인해야 한다’ 줄도 없다(앞 줄과 어긋난다)
-  const effects = html`<h2>${erase ? c.eraseEffectsTitle : c.effectsTitle}</h2><ul><li>${sessions}</li><li>${c.delegations}</li><li>${erase ? c.eraseKept : c.kept}</li>${erase ? html`<li>${c.eraseNames}</li>` : ""}${m.activeSessions === 0 ? "" : html`<li>${c.relogin}</li>`}</ul>`;
+  const effects = html`<h2>${erase ? c.eraseEffectsTitle : c.effectsTitle}</h2><ul><li>${sessions}</li><li>${c.delegations}</li>${erase ? html`<li>${c.eraseNames}</li>` : ""}<li>${erase ? c.eraseKept : c.kept}</li>${m.activeSessions === 0 ? "" : html`<li>${c.relogin}</li>`}</ul>`;
   const cancel = linkButton("/admin", COPY.cancel, { lg: true });
   if (!erase) {
     const button = postButton("/admin/disallow", m.csrf, COPY.audit.disallow, { tone: "danger", lg: true, fields: { channelId: m.channelId } });

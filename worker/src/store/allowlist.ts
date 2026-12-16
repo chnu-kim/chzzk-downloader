@@ -60,8 +60,9 @@ export function recordDenied(db: Db, channelId: string, name: string, now: numbe
   }
 }
 
-export function audit(db: Db, action: AuditAction, actor: string, target: string | null, now: number): void {
-  db.run("INSERT INTO audit (at, actor, action, target) VALUES (?, ?, ?, ?)", now, actor, action, target);
+/** 관리 기록 한 행. erase는 차단(disallow)이 삭제 요청 처리였는지다(V5) */
+export function audit(db: Db, action: AuditAction, actor: string, target: string | null, now: number, erase = false): void {
+  db.run("INSERT INTO audit (at, actor, action, target, erase) VALUES (?, ?, ?, ?, ?)", now, actor, action, target, erase ? 1 : 0);
 }
 
 /** 허용(upsert). 새 행의 이름은 거부 기록, 없으면 차단 행의 것이다(둘 다 이 함수 끝에서 지우므로 먼저 읽는다). 빈 메모는 있던 메모를 그대로 둔다(관리 화면 [추가]를 메모 없이 다시 눌러도 지워지지 않는다, worker.md 구현 중 변경 38 (카)) */
@@ -127,13 +128,14 @@ export function disallow(db: Db, channelId: string, by: string, admins: readonly
   db.run("DELETE FROM delegation WHERE owner_login_channel_id = ? OR editor_channel_id = ?", channelId, channelId);
   db.run("DELETE FROM invite WHERE owner_login_channel_id = ? OR claimed_channel_id = ?", channelId, channelId);
   db.run(
-    "INSERT INTO blocked (channel_id, channel_name, blocked_by, blocked_at) VALUES (?, ?, ?, ?) ON CONFLICT(channel_id) DO UPDATE SET channel_name = excluded.channel_name, blocked_by = excluded.blocked_by, blocked_at = excluded.blocked_at",
+    "INSERT INTO blocked (channel_id, channel_name, blocked_by, blocked_at, erased) VALUES (?, ?, ?, ?, ?) ON CONFLICT(channel_id) DO UPDATE SET channel_name = excluded.channel_name, blocked_by = excluded.blocked_by, blocked_at = excluded.blocked_at, erased = excluded.erased",
     channelId,
     name,
     by,
     now,
+    erase ? 1 : 0,
   );
-  audit(db, "disallow", by, channelId, now);
+  audit(db, "disallow", by, channelId, now, erase);
   return { ok: true };
 }
 
@@ -242,9 +244,9 @@ export function dismissDenied(db: Db, channelId: string, by: string, now: number
 
 type AllowRow = { channel_id: string; channel_name: string | null; owner_channel_id: string | null; note: string | null; added_by: string; added_at: number; active_sessions: number };
 type DeniedRow = { channel_id: string; channel_name: string | null; first_at: number; last_at: number; attempts: number; blocked: number };
-type BlockedRow = { channel_id: string; channel_name: string | null; blocked_by: string; blocked_at: number };
+type BlockedRow = { channel_id: string; channel_name: string | null; blocked_by: string; blocked_at: number; erased: number };
 type SessionRow = { id: string; kind: "app" | "web"; channel_id: string; channel_name: string | null; client: string | null; created_at: number; last_seen_at: number; recovered: number };
-type AuditRow = { at: number; actor: string; action: AuditAction; target: string | null };
+type AuditRow = { at: number; actor: string; action: AuditAction; target: string | null; erase: number };
 
 export function adminView(db: Db, now: number): AdminView {
   const allowlist = db.all<AllowRow>(
@@ -252,7 +254,7 @@ export function adminView(db: Db, now: number): AdminView {
     now,
   );
   const allowlistTotal = db.first<{ n: number }>("SELECT count(*) AS n FROM allowlist")?.n ?? 0;
-  const blocked = db.all<BlockedRow>(`SELECT channel_id, channel_name, blocked_by, blocked_at FROM blocked ORDER BY blocked_at DESC, channel_id LIMIT ${ADMIN_LIST_MAX}`);
+  const blocked = db.all<BlockedRow>(`SELECT channel_id, channel_name, blocked_by, blocked_at, erased FROM blocked ORDER BY blocked_at DESC, channel_id LIMIT ${ADMIN_LIST_MAX}`);
   const blockedTotal = db.first<{ n: number }>("SELECT count(*) AS n FROM blocked")?.n ?? 0;
   const denied = db.all<DeniedRow>(
     // 보관 기간이 지난 행은 청소가 지우기 전에도 보이지 않는다(처리방침 제3조 ‘기간이 지난 기록은 화면에서 바로 빠진다’)
@@ -263,7 +265,7 @@ export function adminView(db: Db, now: number): AdminView {
     "SELECT id, kind, channel_id, channel_name, client, created_at, last_seen_at, recovered FROM session WHERE status = 'active' AND expires_at > ? ORDER BY created_at DESC, id LIMIT 200",
     now,
   );
-  const log = db.all<AuditRow>("SELECT at, actor, action, target FROM audit WHERE at > ? ORDER BY id DESC LIMIT 50", now - AUDIT_KEEP_MS);
+  const log = db.all<AuditRow>("SELECT at, actor, action, target, erase FROM audit WHERE at > ? ORDER BY id DESC LIMIT 50", now - AUDIT_KEEP_MS);
   return {
     allowlist: allowlist.map((r) => ({
       channelId: r.channel_id,
@@ -275,7 +277,7 @@ export function adminView(db: Db, now: number): AdminView {
       activeSessions: r.active_sessions,
     })),
     denied: denied.map((r) => ({ channelId: r.channel_id, channelName: r.channel_name, firstAt: r.first_at, lastAt: r.last_at, attempts: r.attempts, invitedBy: null, blocked: r.blocked === 1 })),
-    blocked: blocked.map((r) => ({ channelId: r.channel_id, channelName: r.channel_name, blockedBy: r.blocked_by, blockedAt: r.blocked_at })),
+    blocked: blocked.map((r) => ({ channelId: r.channel_id, channelName: r.channel_name, blockedBy: r.blocked_by, blockedAt: r.blocked_at, erased: r.erased === 1 })),
     allowlistTotal,
     blockedTotal,
     autoAllow: autoAllowState(db, now),
@@ -289,6 +291,6 @@ export function adminView(db: Db, now: number): AdminView {
       lastSeenAt: r.last_seen_at,
       recovered: r.recovered,
     })),
-    audit: log,
+    audit: log.map((r) => ({ at: r.at, actor: r.actor, action: r.action, target: r.target, erase: r.erase === 1 })),
   };
 }

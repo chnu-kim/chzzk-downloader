@@ -113,6 +113,15 @@ export function appLicenseBlocks(text: string): readonly { readonly kind: "notic
 /** 앱에 들어간 그 밖의 오픈소스 절의 id(목차·약관 링크가 가리킨다) */
 export const THIRD_PARTY_ID = "third-party";
 
+/**
+ * 앱 라이선스 첫 줄(Required Notice): 영어 머리(‘Required Notice: Copyright 연도’)만 lang=en으로 감싸고 운영자 표기는 한국어로 읽힌다
+ * (사이트 개편 5회차 licenses-lang-mixed). 모양이 다르면 줄 전체를 한국어 문단으로 둔다
+ */
+function noticeLine(text: string): SafeHtml {
+  const m = /^(Required Notice: Copyright \d{4}) (.+)$/.exec(text);
+  return m === null ? html`<p lang="ko">${text}</p>` : html`<p lang="ko"><span lang="en">${m[1]}</span> ${m[2]}</p>`;
+}
+
 /** 앱에 들어간 그 밖의 오픈소스: 묶음마다 접힘(요약 = 라이선스 · 첫 패키지 외 n개), 안에 패키지 목록(이름·버전·저작권 줄)과 원문 */
 function thirdPartySection(): SafeHtml {
   const total = THIRD_PARTY.reduce((s, g) => s + g.packages.length, 0);
@@ -132,12 +141,12 @@ export function renderLicenses(config: Config): Response {
   const toc = html`<nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p><ul><li><a href="#app">${COPY.appLicenseTitle}</a></li>${items.map(({ l, f }) => html`<li><a href="#${f.id}">${l.name}</a></li>`)}<li><a href="#${THIRD_PARTY_ID}">${COPY.thirdPartyTitle}</a></li></ul></nav>`;
   // 앱 자체의 라이선스가 맨 앞이다(약관 제13조가 #app으로 가리킨다). 버전 줄은 없다(앱 버전은 릴리스마다 다르고 조건은 같다)
   const prose = appLicenseBlocks(APP_LICENSE).map((b) =>
-    b.kind === "notice" ? html`<p lang="ko">${b.text}</p>` : b.kind === "h3" ? html`<h3 lang="en">${b.text}</h3>` : b.kind === "h4" ? html`<h4 lang="en">${b.text}</h4>` : html`<p>${b.text}</p>`,
+    b.kind === "notice" ? noticeLine(b.text) : b.kind === "h3" ? html`<h3 lang="en">${b.text}</h3>` : b.kind === "h4" ? html`<h4 lang="en">${b.text}</h4>` : html`<p>${b.text}</p>`,
   );
   const app = html`<section><h2 id="app">${COPY.appLicenseTitle}</h2><dl class="summary"><dt>${COPY.licenseLabel}</dt><dd lang="en">${COPY.appLicenseName}</dd><dt>${COPY.usedInLabel}</dt><dd>${COPY.licenseUse.app}</dd></dl><p class="meta">${COPY.appLicenseNoticeNote}</p><div class="license-text" lang="en">${prose}</div>${tocBack()}</section>`;
   const sections = items.map(
     ({ l, f }) =>
-      html`<section><h2 id="${f.id}">${l.name}</h2><dl class="summary"><dt>${COPY.licenseLabel}</dt><dd lang="en">${f.license}</dd><dt>${COPY.versionLabel}</dt><dd><span class="num">${f.version}</span></dd><dt>${COPY.usedInLabel}</dt><dd>${COPY.licenseUse[f.use]}</dd></dl>${disclosure(COPY.licenseOriginal, html`<pre class="license" lang="en">${l.text}</pre>`)}${tocBack()}</section>`,
+      html`<section><h2 id="${f.id}">${l.name}</h2><dl class="summary"><dt>${COPY.licenseLabel}</dt><dd lang="en">${f.license}</dd><dt>${COPY.versionLabel}</dt><dd><span class="num">${f.version}</span></dd><dt>${COPY.usedInLabel}</dt><dd>${COPY.licenseUse[f.use]}</dd></dl>${disclosure(COPY.licenseOriginal(l.name), html`<pre class="license" lang="en">${l.text}</pre>`)}${tocBack()}</section>`,
   );
   const body = html`${crumbs("/licenses", COPY.licensesTitle)}<h1>${COPY.licensesTitle}</h1><p>${COPY.licensesIntro}</p>${toc}${app}${sections}${thirdPartySection()}`;
   return htmlPage(config, 200, COPY.licensesTitle, body, { shell: "docs", nav: { kind: "anon" }, path: "/licenses", index: true, og: COPY.licensesIntro, docsNav: docsNav("/licenses") });

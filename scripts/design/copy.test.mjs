@@ -19,6 +19,7 @@ import {
   mdLiteral,
   quotedForeignName,
   tokenize,
+  linkParticleIssues,
 } from './copy.mjs';
 
 const REAL_TERMS = readFileSync(join(ROOT, 'design/copy/terms.json'), 'utf8');
@@ -535,4 +536,15 @@ test('DC11: 앱 deck 키는 app/src-tauri/src의 .rs 파일이 참조해도 쓰�
   assert.ok(none.some((x) => x.rule === 'DC11' && /notify\.stalled/.test(x.msg)));
   const withRs = check(mkRoot({ ...files, 'app/src-tauri/src/notify_copy.rs': 'let k = "notify.stalled";\n' }), { checkRefs: true });
   assert.ok(!withRs.some((x) => x.rule === 'DC11' && /notify\.stalled/.test(x.msg)));
+});
+
+test('DC13 링크 글자 끝 받침과 뒤 조사(faq-particle-and-link-name-errors)', () => {
+  assert.equal(linkParticleIssues('[영상 종류별 특징](/docs/download#kinds)를 보세요.').length, 1);
+  assert.equal(linkParticleIssues('[설치 파일 확인](/docs/install#verify)를 보세요.').length, 1);
+  assert.deepEqual(linkParticleIssues('[영상 종류별 특징](/docs/download#kinds)을 보세요.'), []);
+  assert.deepEqual(linkParticleIssues('[편집자 맡기기](/docs/editors)를 보세요.'), []);
+  // ㄹ 받침 뒤 ‘로’는 맞고, 영문 끝은 보지 않는다
+  assert.deepEqual(linkParticleIssues('[문의 메일](mailto:x)로 보내세요.'), []);
+  assert.deepEqual(linkParticleIssues('[FAQ](/docs/faq)를 보세요.'), []);
+  assert.equal(linkParticleIssues('[내 기기](/me)은').length, 1);
 });

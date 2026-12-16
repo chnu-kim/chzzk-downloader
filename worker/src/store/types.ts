@@ -182,11 +182,13 @@ export type AdminView = {
     readonly lastSeenAt: number;
     readonly recovered: number;
   }[];
-  readonly audit: readonly { readonly at: number; readonly actor: string; readonly action: AuditAction; readonly target: string | null }[];
+  /** erase: 차단이 삭제 요청 처리였다(V5). 옛 DO의 응답에는 없다 */
+  readonly audit: readonly { readonly at: number; readonly actor: string; readonly action: AuditAction; readonly target: string | null; readonly erase?: boolean }[];
   /** 자동 허가 설정과 오늘 센 수(allowlist-open.md §3.4). 옛 DO의 응답에는 없다 */
   readonly autoAllow: { readonly cap: number; readonly today: number; readonly capBy: string | null; readonly capAt: number | null };
   /** 차단한 채널(최근 BLOCKED_LIST_MAX행, §3.3) */
-  readonly blocked: readonly { readonly channelId: string; readonly channelName: string | null; readonly blockedBy: string; readonly blockedAt: number }[];
+  /** erased: 이름을 삭제 요청으로 지운 행(V5). 옛 DO의 응답에는 없다 */
+  readonly blocked: readonly { readonly channelId: string; readonly channelName: string | null; readonly blockedBy: string; readonly blockedAt: number; readonly erased?: boolean }[];
   /** 허가·차단 표의 전체 행 수(표에는 최근 ADMIN_LIST_MAX행만 싣는다, §4.7) */
   readonly allowlistTotal: number;
   readonly blockedTotal: number;

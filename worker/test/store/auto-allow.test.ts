@@ -403,7 +403,7 @@ describe("상한 설정과 관리 화면", () => {
     expect(v.allowlist[0]?.addedBy).toBe("auto");
     expect(v.blocked).toHaveLength(ADMIN_LIST_MAX);
     expect(v.blockedTotal).toBe(ADMIN_LIST_MAX + 1);
-    expect(v.blocked[0]).toEqual({ channelId: chan(0x4000 + ADMIN_LIST_MAX + 1), channelName: `차단${ADMIN_LIST_MAX + 1}`, blockedBy: A1, blockedAt: ADMIN_LIST_MAX + 1 });
+    expect(v.blocked[0]).toEqual({ channelId: chan(0x4000 + ADMIN_LIST_MAX + 1), channelName: `차단${ADMIN_LIST_MAX + 1}`, blockedBy: A1, blockedAt: ADMIN_LIST_MAX + 1, erased: false });
     expect(v.autoAllow).toEqual({ cap: 7, today: 1, capBy: A1, capAt: T0 });
   });
 

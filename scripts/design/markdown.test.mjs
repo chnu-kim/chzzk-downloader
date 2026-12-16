@@ -79,6 +79,8 @@ test('키 칩 [[키]]: 영문·숫자·+·-·공백만, 다른 글자는 오류'
   assert.deepEqual(blocks('[[Ctrl+Enter]]를 누르세요.\n'), [{ t: 'p', c: [{ kbd: 'Ctrl+Enter' }, '를 누르세요.'] }]);
   assert.deepEqual(blocks('[[-]] [[Command+Return]]\n'), [{ t: 'p', c: [{ kbd: '-' }, ' ', { kbd: 'Command+Return' }] }]);
   assert.throws(() => blocks('[[한글]]\n'));
+  // macOS 수식 기호·화살표(platform.md §20 표기)
+  assert.deepEqual(blocks('[[⌘↩]] [[←]]\n'), [{ t: 'p', c: [{ kbd: '⌘↩' }, ' ', { kbd: '←' }] }]);
 });
 
 test('목록 항목 안 코드 블록: 세 칸 들여 쓴 ``` 블록은 바로 앞 항목의 pre', () => {

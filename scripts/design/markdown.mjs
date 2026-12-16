@@ -58,6 +58,8 @@ export const EXTERNAL = [
   'https://ecrm.police.go.kr/',
   'https://www.cloudflare.com/privacypolicy/',
   'https://www.cloudflare.com/gdpr/subprocessors/',
+  // 네이버 개인정보 처리방침(처리방침 머리말·제5조, 사이트 개편 5회차 privacy-naver-policy-unlinked)
+  'https://policy.naver.com/policy/privacy.html',
 ];
 /** 원천에 쓸 수 있는 메일 주소(문의 한 곳) */
 export const MAILTO = ['chanuuuu@naver.com'];
@@ -119,9 +121,10 @@ export function parseMarkdown(src, where, opts = {}) {
         continue;
       }
       if (rest.startsWith('![')) fail(line, '그림은 한 줄짜리 문단으로만 쓴다');
-      // [[키]]: 키보드 키(kbd). 키 이름은 영문·숫자·+·공백만(예 Ctrl+Enter, Command+Return, Space, I)
+      // [[키]]: 키보드 키(kbd). 키 이름은 영문·숫자·+·공백과 macOS 수식 기호·화살표만(예 Ctrl+Enter, ⌘↩, Space, I, ←).
+      // 기호 키는 화면 낭독기가 읽을 이름을 markup.ts KBD_NAMES가 붙인다(platform.md §20 표기, 사이트 개편 5회차 key-notation-mixed)
       if (rest.startsWith('[[')) {
-        const m = /^\[\[([A-Za-z0-9+ -]+)\]\]/.exec(rest);
+        const m = /^\[\[([A-Za-z0-9+ ⌘⌥⇧⌃↩←→↑↓-]+)\]\]/.exec(rest);
         if (!m || m[1] !== m[1].trim()) fail(line, '키 모양이 아니다: [[Ctrl+Enter]]처럼 영문·숫자·+만');
         flush();
         out.push({ kbd: m[1] });

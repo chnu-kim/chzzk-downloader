@@ -330,6 +330,31 @@ describe("자동 허가 절·차단 표(allowlist-open.md §3.7)", () => {
     expect(t).toContain('action="/admin/allow"');
   });
 
+  it("삭제 요청 처리(사이트 개편 5회차): 이름을 지운 차단 행과 그 채널은 ‘이름 지움’, 관리 기록은 ‘삭제 요청 처리’(관리자)·‘내 정보 지우기’(본인)이고 보통 차단은 ‘차단’", async () => {
+    const t = await render({
+      ...EMPTY,
+      blocked: [
+        { channelId: C3, channelName: null, blockedBy: C3, blockedAt: 0, erased: true },
+        { channelId: B2, channelName: null, blockedBy: A1, blockedAt: 0, erased: false },
+      ],
+      blockedTotal: 2,
+      audit: [
+        { at: 2, actor: C3, action: "disallow", target: C3, erase: true },
+        { at: 1, actor: A1, action: "disallow", target: B2, erase: true },
+        { at: 0, actor: A1, action: "disallow", target: B2 },
+      ],
+    });
+    const blocked = /<table[^>]*aria-labelledby="tbl-blocked"[\s\S]*?<\/table>/.exec(t)?.[0] ?? "";
+    expect(blocked).toContain(`${COPY.nameErased}<br>`);
+    // 이름을 모르는 보통 차단 행(관리자가 ID로 먼저 허가했던 채널)은 지금 문구 그대로
+    expect(blocked).toContain(`${COPY.nameUnknown}<br>`);
+    const audit = /<table[^>]*aria-labelledby="tbl-audit"[\s\S]*?<\/table>/.exec(t)?.[0] ?? "";
+    const labels = [...audit.matchAll(/<td role="cell" data-label="[^"]*">([^<]*)<\/td>/g)].map((m) => m[1]);
+    expect(labels).toEqual([COPY.meDelete.title, COPY.confirmDisallow.eraseSubmit, COPY.audit.disallow]);
+    // 지운 채널의 이름 자리도 ‘이름 지움’이다(‘아직 로그인한 적 없음’이 아니다)
+    expect(audit).toContain(`${COPY.nameErased}<br>`);
+  });
+
   it("옛 DO의 응답(새 필드 없음)이어도 던지지 않고 새 절만 그리지 않는다", async () => {
     const old = { allowlist: [], denied: [], sessions: [], audit: [] } as unknown as AdminView;
     const t = await render(old);

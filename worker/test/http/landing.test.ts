@@ -427,7 +427,11 @@ describe("내 기기", () => {
     expect([bad.status, bad.headers.get("Location")]).toEqual([303, "/me/erase"]);
     expect(bad.headers.getSetCookie()).toEqual(["cdl_flash=eraseRetry; Max-Age=60; Path=/; HttpOnly; SameSite=Lax"]);
     expect((await viaExports(`${ORIGIN}/api/me`, { method: "GET", headers: { Authorization: `Bearer ${b2Access}` } })).status).toBe(200);
-    expect(await (await web.get("/me/erase")).text()).toContain(COPY.eraseRetry);
+    const retry = await (await web.get("/me/erase")).text();
+    expect(retry).toContain(COPY.eraseRetry);
+    // 다시 온 판은 실패한 요청의 판이다: <title>에 오류 접두(error-title-missing-on-erase-retry)
+    expect(retry).toContain(`<title>${COPY.errorTitlePrefix}${COPY.meErase.title} · `);
+    expect(page).not.toContain(COPY.errorTitlePrefix);
     // 맞는 확인 값: 이 브라우저의 쿠키를 지우고 알림, 앱은 바로 403(not_allowed), 다시 로그인해도 허가되지 않는다(차단 기록)
     const ok = await web.post("/me/erase", undefined, formBody({ csrf, code }));
     expect([ok.status, ok.headers.get("Location")]).toEqual([303, "/me"]);
@@ -440,8 +444,9 @@ describe("내 기기", () => {
     const view = await store().adminView(Date.now(), ADMINS);
     // 차단 기록에는 채널 이름을 남기지 않는다
     expect(view.blocked.find((r) => r.channelId === B2)).toMatchObject({ channelName: null, blockedBy: B2 });
-    // 처리한 쪽은 이용자 본인의 채널 ID다(관리 기록)
-    expect(view.audit.some((a) => a.action === "disallow" && a.target === B2 && a.actor === B2)).toBe(true);
+    // 처리한 쪽은 이용자 본인의 채널 ID이고 삭제 요청 처리로 표시된다(관리 기록, V5)
+    expect(view.audit.some((a) => a.action === "disallow" && a.target === B2 && a.actor === B2 && a.erase === true)).toBe(true);
+    expect(view.blocked.find((r) => r.channelId === B2)?.erased).toBe(true);
   });
 
   it("관리자 채널은 확인 판을 열 수 없고(내 기기로), 내 기기 절에 버튼 대신 안내가 있다", async () => {
@@ -451,6 +456,9 @@ describe("내 기기", () => {
     const me = await (await web.get("/me")).text();
     expect(me).toContain(COPY.meDelete.adminNote);
     expect(me).not.toContain('href="/me/erase"');
+    // 할 수 없는 동작의 결과 설명·확인 값·메일 요청을 보이지 않는다(me-admin-erase-mail-offered·me-admin-erase-section-contradiction)
+    const section = /<section aria-labelledby="erase">[\s\S]*?<\/section>/.exec(me)?.[0] ?? "";
+    expect(section).toBe(`<section aria-labelledby="erase"><h2 id="erase">${COPY.meDelete.title}</h2><p>${COPY.meDelete.adminNote}</p></section>`);
   });
 
   it("웹 세션 없이 확인 판을 열면 내 기기로 보낸다", async () => {

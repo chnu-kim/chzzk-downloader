@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// design-copy gate(docs/design/system/governance.md §2.4, DC1~DC12).
+// design-copy gate(docs/design/system/governance.md §2.4, DC1~DC13).
 // 문구 원천(copy deck)인 app/src/lib/copy/ko.ts·errors.ts, worker/src/http/copy.ts와 help/*.md·site/**/*.md를 읽어
 // 용어집·어미·조사·구두점·키 규칙을 검사한다. deck은 둘이다(ADR-0034): 앱 deck(ko.ts·errors.ts, 해요체)과
 // 웹 deck(copy.ts·help·site, 본문 합쇼체·요청만 ~하세요·제목 명사형). terms.json rules의 deck 값이 규칙을 한쪽에만 건다. 기계 원천은 design/copy/terms.json이고,
@@ -974,6 +974,45 @@ function mdDecks(root) {
   return decks;
 }
 
+/**
+ * 링크 글자 끝 받침 ↔ 바로 뒤 조사(DC13, 사이트 개편 5회차 faq-particle-and-link-name-errors).
+ * 마크다운 원천의 `[글](주소)` 바로 뒤가 을/를·은/는·이/가·와/과·으로/로이면 글 끝 음절의 받침과 맞는지 본다.
+ * 끝 글자가 한글이 아니면(영문·숫자·기호) 읽는 법을 알 수 없어 보지 않는다. ㄹ 받침 뒤 ‘로’는 맞다
+ */
+export function linkParticleIssues(line) {
+  const out = [];
+  for (const m of line.matchAll(/\[([^\]]+)\]\([^)\s]*\)(으로|을|를|은|는|이|가|와|과|로)/g)) {
+    const text = m[1] ?? '';
+    const p = m[2] ?? '';
+    const last = text.at(-1) ?? '';
+    const code = last.codePointAt(0) ?? 0;
+    if (code < 0xac00 || code > 0xd7a3) continue;
+    const jong = (code - 0xac00) % 28;
+    const has = jong !== 0;
+    const rieul = jong === 8;
+    const want = { 을: has, 를: !has, 은: has, 는: !has, 이: has, 가: !has, 과: has, 와: !has, 으로: has && !rieul, 로: !has || rieul }[p];
+    if (want === false) out.push({ text: `[${text}](…)${p}`, msg: `DC13 링크 글자 ‘${last}’ 뒤 조사 ‘${p}’가 받침과 맞지 않는다` });
+  }
+  return out;
+}
+
+function linkParticleViolations(root) {
+  const out = [];
+  for (const base of [HELP_DIR, SITE_DIR]) {
+    const dir = join(root, base);
+    for (const p of walk(dir, (n) => n.endsWith('.md')).sort()) {
+      const rel = `${base}/${p.slice(dir.length + 1).split('\\').join('/')}`;
+      readFileSync(p, 'utf8')
+        .replace(/\r\n/g, '\n')
+        .split('\n')
+        .forEach((raw, k) => {
+          for (const x of linkParticleIssues(raw)) out.push({ rule: 'DC13', file: rel, line: k + 1, text: x.text, msg: x.msg });
+        });
+    }
+  }
+  return out;
+}
+
 function docViolations(root, decks) {
   const out = [];
   const deckKeys = new Map();
@@ -1108,6 +1147,7 @@ export function check(root = ROOT, { checkRefs = true } = {}) {
   }
   out.push(...sharedViolations(decks));
   out.push(...docViolations(root, decks));
+  out.push(...linkParticleViolations(root));
   // 같은 (규칙, 파일, 줄, 글자)는 하나로 합친다
   const seen = new Set();
   const uniq = [];

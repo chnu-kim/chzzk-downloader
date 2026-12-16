@@ -8,6 +8,7 @@
 import type { Config } from "../config";
 import { html, type SafeHtml } from "../core/html";
 import { REVOKED_KEEP_MS } from "../store/sweep";
+import { CONSTS } from "./markup";
 import { HELP } from "./help.generated";
 import type { DelegatedChannel, EraseCode, MySessionView } from "../store/types";
 import { COPY } from "./copy";
@@ -121,12 +122,14 @@ function accessLine(m: MemberModel): SafeHtml | "" {
 function deleteSection(m: MemberModel, channelName: string, isAdmin: boolean): SafeHtml {
   const d = COPY.meDelete;
   const md = COPY.mailDraft;
-  // 주 동작: 이 화면에서 바로 지우기(확인 판으로, 사이트 개편 4회차). 관리자 채널은 지울 수 없다(차단 대상이 아니다)
-  const direct = isAdmin ? html`<p>${d.adminNote}</p>` : html`<p>${d.body}</p><p class="actions">${linkButton("/me/erase", d.title, { lg: true })}</p>`;
+  // 관리자 채널은 이 화면에서도 메일로도 지울 수 없다(차단 대상이 아니다): 그 사실 한 줄만 두고 결과 설명·확인 값·메일 버튼을 보이지 않는다(사이트 개편 5회차)
+  if (isAdmin) return html`<section aria-labelledby="erase"><h2 id="erase">${d.title}</h2><p>${d.adminNote}</p></section>`;
+  // 주 동작: 이 화면에서 바로 지우기(확인 판으로, 사이트 개편 4회차)
+  const direct = html`<p>${d.body}</p><p class="actions">${linkButton("/me/erase", d.title, { lg: true })}</p>`;
   const code = m.eraseCode === null ? html`<p>${d.unavailable}</p>` : eraseCodeSummary(m.eraseCode);
   // 다른 길: 채널 이름과 확인 값을 채운 메일(확인 값이 없으면 채널 이름만). 메일 앱이 없을 때의 주소 줄이 함께 간다
   const href = mailDraftHref(md.eraseSubject, [[md.channelName, channelName], [d.codeLabel, m.eraseCode?.code ?? null]]);
-  return html`<section aria-labelledby="erase"><h2 id="erase">${d.title}</h2><p>${d.effect}</p>${direct}<p>${d.mailBody}</p>${code}${mailDraftAction(md.eraseButton, href)}</section>`;
+  return html`<section aria-labelledby="erase"><h2 id="erase">${d.title}</h2><p>${d.effect(CONSTS.REVOKED_KEEP_DAYS, CONSTS.AUDIT_KEEP_DAYS)}</p>${direct}<p>${d.mailBody}</p>${code}${mailDraftAction(md.eraseButton, href)}</section>`;
 }
 
 /**
@@ -137,10 +140,11 @@ export function renderEraseConfirm(
   m: { readonly nav: Nav; readonly csrf: string; readonly code: string; readonly activeSessions: number; readonly flash: FlashKind | null; readonly headers?: HeadersInit },
 ): Response {
   const c = COPY.meErase;
-  const effects = html`<h2>${c.effectsTitle}</h2><ul><li>${c.sessions(m.activeSessions)}</li><li>${c.delegations}</li><li>${c.kept}</li><li>${c.again}</li></ul>`;
+  const effects = html`<h2>${c.effectsTitle}</h2><ul><li>${c.sessions(m.activeSessions)}</li><li>${c.delegations}</li><li>${COPY.confirmDisallow.eraseNames}</li><li>${c.kept(CONSTS.REVOKED_KEEP_DAYS, CONSTS.AUDIT_KEEP_DAYS)}</li><li>${c.again}</li></ul>`;
   const button = postButton("/me/erase", m.csrf, COPY.meDelete.title, { tone: "danger", lg: true, fields: { code: m.code } });
   const body = html`<h1>${c.title}</h1>${effects}<div class="actions">${button}${linkButton("/me", COPY.cancel, { lg: true })}</div>`;
-  return htmlPage(config, 200, c.title, body, { shell: "ui", nav: m.nav, path: "/me/erase", flash: m.flash, ...(m.headers === undefined ? {} : { headers: m.headers }) });
+  // 다시 온 판(eraseRetry)은 요청이 실패한 판이다: <title>에 오류 접두를 붙인다(관리 화면 오류 판과 같은 규칙, 사이트 개편 5회차)
+  return htmlPage(config, 200, c.title, body, { shell: "ui", nav: m.nav, path: "/me/erase", flash: m.flash, error: m.flash === "eraseRetry", ...(m.headers === undefined ? {} : { headers: m.headers }) });
 }
 
 function memberBody(nav: Nav, m: MemberModel): SafeHtml {

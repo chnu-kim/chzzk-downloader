@@ -344,3 +344,19 @@ describe("목차로 돌아가기(mobile-long-pages-no-toc-return, 4회차)", () 
 });
 
 });
+
+describe("같은 절차는 한 문안이다(사이트 개편 5회차 install-procedure-wording-drift)", () => {
+  it("문서 설치 장의 Windows 단계는 도움말 ‘Windows에서 PC 보호 창이 뜰 때’의 단계 글자를 그대로 쓴다", () => {
+    const items = (bs: readonly Block[]): string[] => bs.flatMap((b) => (b.t === "ol" ? b.items.map((i) => inlineText(i.c)) : []));
+    const help = HELP.find((h) => h.id === "install-windows");
+    const doc = DOCS.find((d) => d.slug === "install");
+    expect(help).toBeDefined();
+    expect(doc).toBeDefined();
+    const steps = items(help?.blocks ?? []);
+    expect(steps.length).toBeGreaterThan(0);
+    const docSteps = items(doc?.blocks ?? []);
+    for (const s of steps) expect(docSteps).toContain(s);
+    // ‘설치 창’ 같은 다른 이름을 쓰지 않는다
+    expect(docSteps.join("\n")).not.toContain("설치 창");
+  });
+});

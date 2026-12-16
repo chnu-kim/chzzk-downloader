@@ -9,7 +9,7 @@ import { HELP } from "../../src/http/help.generated";
 import { LEGAL } from "../../src/http/legal.generated";
 import { FLASH_MAX_AGE, FLOW_MAX_AGE, SESSION_MAX_AGE } from "../../src/core/cookies";
 import { ERASE_CODE_PERIOD_MS } from "../../src/core/erase-code";
-import { CONSTS, keepJoins } from "../../src/http/markup";
+import { CONSTS, inlineText, keepJoins } from "../../src/http/markup";
 import { APP_LICENSE, LICENSES } from "../../src/http/licenses.generated";
 import { HELP_GROUPS, HELP_GROUP_LABELS, HELP_REPORT_ID, LICENSE_FACTS, THIRD_PARTY_ID, helpGroups } from "../../src/http/reading-view";
 import { THIRD_PARTY } from "../../src/http/third-party.generated";
@@ -281,12 +281,22 @@ describe("/privacy", () => {
     });
   });
 
-  it("삭제 요청 뒤 남는 차단 기록은 약관·처리방침·문서 둘·내 기기가 같은 문장이다(채널 이름은 남기지 않는다, terms-deletion-record-keeps-name)", () => {
-    const keeps = "다시 자동으로 허가되지 않도록 차단 기록(채널 ID, 처리 시각, 처리한 쪽의 채널 ID)만 남기고 채널 이름은 남기지 않습니다.";
+  it("삭제 요청 뒤 남는 것은 약관·처리방침·문서 둘·내 기기·확인 판이 같은 사실이다: 이름은 남지 않고 채널 ID는 차단·끊긴 로그인·관리 기록에 남는다(사이트 개편 5회차 erase-only-block-record-claim)", () => {
     const text = (blocks: readonly unknown[] | undefined): string => JSON.stringify(blocks ?? []);
-    for (const slug of ["terms", "privacy"]) expect(text(LEGAL.find((l) => l.slug === slug)?.blocks), slug).toContain(keeps);
-    for (const slug of ["account", "faq"]) expect(text(DOCS.find((d) => d.slug === slug)?.blocks), slug).toContain(keeps);
-    expect(COPY.meDelete.effect).toContain(keeps);
+    const r = CONSTS.REVOKED_KEEP_DAYS;
+    const a = CONSTS.AUDIT_KEEP_DAYS;
+    // 내 기기·확인 판·계정 문서는 기간까지 같은 문장이다
+    const kept = `채널 ID는 다시 자동으로 허가되지 않도록 차단 기록에 남고(차단을 풀 때까지), 끊긴 로그인 기록에 ${r}일, 관리 기록에 ${a}일 남은 뒤 지워집니다.`;
+    expect(COPY.meDelete.effect(r, a)).toContain(kept);
+    expect(COPY.meErase.kept(r, a)).toBe(kept);
+    const account = DOCS.find((d) => d.slug === "account")?.blocks.flatMap((b) => (b.t === "note" ? b.ps.map(inlineText) : [])).join(" ") ?? "";
+    expect(account).toContain(kept);
+    expect(text(DOCS.find((d) => d.slug === "faq")?.blocks)).toContain("채널 ID는 차단 기록과 기간이 정해진 끊긴 로그인 기록·관리 기록에 남습니다.");
+    expect(text(LEGAL.find((l) => l.slug === "terms")?.blocks)).toContain("채널 ID는 다시 자동으로 허가되지 않도록 차단 기록에 남고(차단을 풀 때까지), 끊긴 로그인 기록과 관리 기록에는 처리방침 제3조의 기간 동안 남은 뒤 지워집니다.");
+    expect(text(LEGAL.find((l) => l.slug === "privacy")?.blocks)).toContain("차단 기록(채널 ID, 처리 시각, 처리한 쪽의 채널 ID)을 남기고 채널 이름은 남기지 않습니다.");
+    // ‘차단 기록만 남긴다’는 옛 문장이 어디에도 없다
+    for (const l of LEGAL) expect(text(l.blocks)).not.toContain("처리한 쪽의 채널 ID)만 남");
+    for (const d of DOCS) expect(text(d.blocks)).not.toContain("처리한 쪽의 채널 ID)만 남");
     // 옛 문장(이름을 남긴다·채널 ID만 남긴다)이 어디에도 없다
     for (const l of LEGAL) expect(text(l.blocks)).not.toContain("차단 기록(채널 ID·채널 이름, 처리 시각)");
     for (const d of DOCS) expect(text(d.blocks)).not.toContain("채널 ID만 남");
@@ -323,7 +333,7 @@ describe("/privacy", () => {
     // 자동 허가 기준(하루 허가 수의 기본값) = 코드 상수(privacy-automated-decision-criteria)
     expect(t).toContain(`기본 ${num(AUTO_ALLOW_DEFAULT_CAP)}개 채널`);
     // 정리 작업 주기 = sweep 상수
-    expect(t).toContain(`기록이 새로 쓰이면 ${num(SWEEP_DELAY_MS / MIN)}분 뒤에 돌고, 그 뒤로는 짧게 남는 기록(${["로그인 진행 정보", "로그인 기록", "거부 기록", "초대", "끝낸 맡긴 관계"].join("\u2060·\u2060")})이 남아 있는 동안 ${num(SWEEP_INTERVAL_MS / HOUR)}시간 간격으로 돕니다. 관리 기록처럼 오래 남는 기록만 남으면 가장 먼저 기간이 끝나는 때에 맞춰 돕니다.`);
+    expect(t).toContain(`기록이 새로 쓰이면 ${num(SWEEP_DELAY_MS / MIN)}분 뒤에 돌고, 그 뒤로는 짧게 남는 기록(${["로그인 진행 정보", "로그인 기록", "거부 기록", "초대", "끝낸 맡긴 관계"].join("\u2060·\u2060")})이 남아 있는 동안 ${num(SWEEP_INTERVAL_MS / HOUR)}시간 간격으로 실행됩니다. 관리 기록처럼 오래 남는 기록만 남으면 가장 먼저 기간이 끝나는 때에 맞춰 실행됩니다.`);
   });
 
   it("쿠키 표: 이름 셋과 유지 기간 = 쿠키 Max-Age", async () => {
@@ -423,7 +433,9 @@ describe("/terms", () => {
       expect(t).toContain(`<li><a href="#article-${i}">제${i}조 `);
     }
     expect(t).toContain('<h2 id="addenda">부칙</h2>');
-    expect(t).toContain("이 약관은 2026년 12월 17일부터 시행합니다.");
+    // 날짜는 D49 형식이다(사이트 개편 5회차 legal-date-format-mixed)
+    expect(t).toContain("이 약관은 2026. 12. 17.부터 시행합니다.");
+    expect(t).not.toMatch(/\d{4}년 \d{1,2}월 \d{1,2}일/);
   });
 
   it("편집자 위임 상한과 초대 유효 기간 = 코드 상수", async () => {
@@ -471,7 +483,8 @@ describe("/licenses", () => {
     expect(t).toContain(`<section><h2 id="app">${COPY.appLicenseTitle}</h2>`);
     expect(t).toContain(`<li><a href="#app">${COPY.appLicenseTitle}</a></li>`);
     // 원문은 산문으로 그린다: 영어 본문(lang=en), 라이선스 이름은 h3, 그 아래 조항 제목은 h4(licenses-heading-levels), 첫 줄 고지(운영자 표기)만 한국어
-    expect(t).toContain('<div class="license-text" lang="en"><p lang="ko">Required Notice:');
+    // 첫 줄의 영어 머리만 lang=en이고 운영자 표기는 한국어로 읽힌다(licenses-lang-mixed)
+    expect(t).toMatch(/<div class="license-text" lang="en"><p lang="ko"><span lang="en">Required Notice: Copyright \d{4}<\/span> /);
     expect(t).toContain('<h3 lang="en">PolyForm Strict License 1.0.0</h3>');
     expect(t).toContain('<h4 lang="en">Acceptance</h4>');
     expect(t.match(/<div class="license-text"[\s\S]*?<\/div>/)?.[0].match(/<h3 /g)).toHaveLength(1);

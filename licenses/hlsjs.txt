@@ -1,4 +1,4 @@
-hls.js (hls.js 1.7.3)
+hls.js (hls.js 1.7.5)
 https://github.com/video-dev/hls.js
 Used in: 받기 전 미리보기 재생(hls.js/light, 동적 불러오기)
 

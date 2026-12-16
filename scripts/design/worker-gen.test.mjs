@@ -408,7 +408,8 @@ test('licenses 원천이 하나라도 없으면 1(없는 파일을 건너뛰지 
 test('실제 licenses/: Lucide와 hls.js 두 절이 순서대로 있고 hls.js 고지는 Apache-2.0 원문과 버전을 담는다', () => {
   assert.deepEqual(PATHS.licenses.map((l) => l.name), ['Lucide', 'hls.js']);
   const hls = readFileSync(join(ROOT, 'licenses/hlsjs.txt'), 'utf8');
-  assert.match(hls, /^hls\.js \(hls\.js 1\.7\.3\)\n/);
+  // 버전 값은 app/package.json과 맞는지 withPackageVersion 테스트가 본다. 여기서는 첫 줄 모양만
+  assert.match(hls, /^hls\.js \(hls\.js \d+\.\d+\.\d+\)\n/);
   assert.match(hls, /Licensed under the Apache License, Version 2\.0/);
   assert.match(hls, /Copyright \(c\) 2017 Dailymotion/);
   assert.match(hls, /Copyright \(c\) 2013-2015 Brightcove/);

@@ -153,6 +153,29 @@ pub fn mask_profile(text: &str, profile: &str) -> String {
     out
 }
 
+/// 가운데 줄임: 폭에 맞지 않으면 가운데를 "…"로 바꾼다. 끝(마지막 폴더 이름)을 앞보다 두 배 남긴다.
+/// DT_PATH_ELLIPSIS는 마지막 \ 뒤를 줄이지 않아 긴 폴더 이름의 끝 글자가 칸 밖에서 잘렸다(r2 light-12)
+pub fn middle_ellipsis(text: &str, width: i32, measure: &mut dyn FnMut(&str) -> i32) -> String {
+    if measure(text) <= width {
+        return text.to_string();
+    }
+    let cs: Vec<char> = text.chars().collect();
+    let n = cs.len();
+    for keep in (1..n).rev() {
+        let head = keep / 3;
+        let tail = keep - head;
+        let cand: String = cs[..head]
+            .iter()
+            .chain(core::iter::once(&'…'))
+            .chain(cs[n - tail..].iter())
+            .collect();
+        if measure(&cand) <= width {
+            return cand;
+        }
+    }
+    "…".to_string()
+}
+
 /// 한국어 줄바꿈: 공백에서만 끊는다(CSS keep-all). measure는 글자 폭(px)
 pub fn wrap_keep_all(text: &str, width: i32, measure: &mut dyn FnMut(&str) -> i32) -> Vec<String> {
     let mut lines = Vec::new();
@@ -198,6 +221,19 @@ pub fn elapsed(secs: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn middle_ellipsis_fits_and_keeps_tail() {
+        // 글자 하나 = 1px로 잰다
+        let mut m = |t: &str| t.chars().count() as i32;
+        assert_eq!(super::middle_ellipsis("C:\\a\\b", 20, &mut m), "C:\\a\\b");
+        let long = "설치 폴더: C:\\Users\\someone\\AppData\\Local\\very-long-folder-name-10";
+        let out = super::middle_ellipsis(long, 30, &mut m);
+        assert!(out.chars().count() <= 30, "{out}");
+        assert!(out.contains('…'));
+        assert!(out.ends_with("name-10"), "{out}");
+        assert!(out.starts_with("설치 폴더"), "{out}");
+    }
+
     use super::*;
 
     fn golden(name: &str) -> String {

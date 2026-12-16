@@ -50,17 +50,33 @@ Var CUI_WixKey    ; 옛 MSI 설치본의 Uninstall 키
 Var CUI_Removed   ; 제거에서 이미 지운 파일이 있는지
 Var CUI_Exit      ; 종료 코드
 
-; 플러그인 호출이 실제로 됐는지(백신이 %TEMP% DLL을 막는 경우 등) 확인하며 부른다
+; 플러그인 호출이 실제로 됐는지(백신이 %TEMP% DLL을 막는 경우 등) 확인하며 부른다.
+; NSIS는 인자를 Push한 뒤 DLL을 부르므로 불러오기에 실패하면 인자 "1048576"이 스택에 그대로 남고 오류 플래그가 선다.
+; 성공하면 플러그인이 인자를 꺼내고 "1.00MB"를 넣는다. 어느 쪽이든 스택에는 두 값이 있어 둘 다 꺼낸다
 !macro CUI_PROBE
+  ClearErrors
   Push "cui:none"
-  cui::Size 0
+  cui::Size 1048576
   Pop $0
-  ${If} $0 == "cui:none"
+  Pop $1
+  ${If} ${Errors}
+  ${OrIf} $0 == "1048576"
+  ${OrIf} $1 != "cui:none"
     StrCpy $CUI_Plain 1
   ${Else}
-    Pop $0
     StrCpy $CUI_Plain 0
   ${EndIf}
+!macroend
+
+; 시험: 플러그인이 없는 대체 경로를 흉내 낸다(/CUISIM=plain, 탐지 뒤에 덮는다)
+!macro CUI_SIM_PLAIN
+  !ifdef CUI_TEST
+    cui::Opt "$CUI_Sim" "plain"
+    Pop $0
+    ${If} $0 != ""
+      StrCpy $CUI_Plain 1
+    ${EndIf}
+  !endif
 !macroend
 
 !macro CUI_FAIL code raw
@@ -86,6 +102,8 @@ Var CUI_Exit      ; 종료 코드
 !macroend
 
 ; 파일 하나를 쓰기 전: 옛 파일을 .cui-old로 비켜 둔다(실패하면 file-locked, 아직 바뀐 것 없음)
+; 대체 경로(플러그인 없음)는 비켜 두기 없이 쓰기 열기로 잠김만 잰다: SetOverwrite try가 잠긴 파일을 조용히
+; 건너뛰어 일부 파일만 바뀌는 것을 막는다(이 경우 아무것도 쓰기 전에 file-locked로 멈춘다)
 !macro CUI_REPLACE target
   ${If} $CUI_Err == ""
   ${AndIf} $CUI_Plain <> 1
@@ -93,6 +111,15 @@ Var CUI_Exit      ; 종료 코드
     Pop $R9
     ${If} $R9 != "ok"
       !insertmacro CUI_FAIL "file-locked" "$R9"
+    ${EndIf}
+  ${ElseIf} $CUI_Err == ""
+  ${AndIf} ${FileExists} "${target}"
+    ClearErrors
+    FileOpen $R9 "${target}" a
+    ${If} ${Errors}
+      !insertmacro CUI_FAIL "file-locked" "open ${target}"
+    ${Else}
+      FileClose $R9
     ${EndIf}
   ${EndIf}
   ClearErrors
@@ -249,6 +276,8 @@ Var CUI_Exit      ; 종료 코드
   LangString cuiCopied ${LANG_KOREAN} "복사했어요"
   LangString cuiRetry ${LANG_KOREAN} "다시 시도"
   LangString cuiConsoleFailed ${LANG_KOREAN} "설치하지 못했어요. 오류 코드: {code}"
+  ; 제거기 콘솔 한 줄: cuiUnFailed + cuiConsoleFailed의 형식(사용자 확인 전, impl-notes 15)
+  LangString cuiConsoleUnFailed ${LANG_KOREAN} "제거하지 못했어요. 오류 코드: {code}"
   LangString cuiReportTitle ${LANG_KOREAN} "{product} 설치 문제 보고"
   LangString cuiReportTask ${LANG_KOREAN} "작업: {task}"
   LangString cuiReportInstalled ${LANG_KOREAN} "설치된 버전: {old}"
@@ -424,6 +453,11 @@ Var CUI_Exit      ; 종료 코드
   ; 파일 쓰기 실패의 원인 가르기(설치기만 쓴다: 제거기 이름으로 만들면 makensis 경고 6010)
   !if "${un}" == ""
   Function CUI.FileError
+    ${If} $CUI_Plain = 1
+      ; 대체 경로: 플러그인 없이는 원인을 가를 수 없다
+      !insertmacro CUI_FAIL "unknown" "write failed"
+      Return
+    ${EndIf}
     cui::SpaceOk "$INSTDIR" 16777216
     Pop $0
     cui::CanWrite "$INSTDIR"
@@ -497,7 +531,12 @@ Var CUI_Exit      ; 종료 코드
     StrCpy $1 "1603"
     StrCpy $2 "$CUI_Err"
     ${If} $CUI_Plain <> 1
-      cui::FailExit "$CUI_Err" "${un}install" "1" "$CUI_Rb"
+      ; 플러그인 kind: install | uninstall(제거 실패를 설치 실패로 보고하지 않게)
+      !if "${un}" == ""
+        cui::FailExit "$CUI_Err" "install" "1" "$CUI_Rb"
+      !else
+        cui::FailExit "$CUI_Err" "uninstall" "1" "$CUI_Rb"
+      !endif
       Pop $2
       Pop $1
     ${EndIf}
@@ -505,7 +544,11 @@ Var CUI_Exit      ; 종료 코드
       StrCpy $1 "1602"
     ${EndIf}
     ${If} $CUI_Plain <> 1
-      cui::ConsoleFail "$(cuiConsoleFailed)" "$2"
+      !if "${un}" == ""
+        cui::ConsoleFail "$(cuiConsoleFailed)" "$2"
+      !else
+        cui::ConsoleFail "$(cuiConsoleUnFailed)" "$2"
+      !endif
     ${EndIf}
     SetErrorLevel $1
   FunctionEnd
@@ -529,6 +572,7 @@ Var CUI_Exit      ; 종료 코드
         StrCpy $CUI_Sim ""
       ${EndIf}
     !endif
+    !insertmacro CUI_SIM_PLAIN
     StrCpy $CUI_Retry 0
     ${GetOptions} $CMDLINE "/CUIRETRY" $0
     ${IfNot} ${Errors}
@@ -537,7 +581,10 @@ Var CUI_Exit      ; 종료 코드
 
     Call FindWixInstall
     StrCpy $CUI_WixKey $R6
+    ; 옛 MSI 이전(WixMode)은 화면 설치에서만 한다. silent는 템플릿처럼 WixMode를 세우지 않아 /NS·/UPDATE를
+    ; 지키고 MSI를 건드리지 않는다(passive는 PageReinstall이 따로 세운다)
     ${If} $R6 != ""
+    ${AndIfNot} ${Silent}
       StrCpy $WixMode 1
       ReadRegStr $CUI_Old HKLM "$R6" "DisplayVersion"
       StrCpy $CUI_Mode "first"
@@ -758,6 +805,7 @@ Var CUI_Exit      ; 종료 코드
     ${If} $CUI_Plain = 1
       ${If} $CUI_Err == ""
         ${If} $PassiveMode <> 1
+        ${AndIf} $CUI_Launch = 1
           Call RunMainBinary
         ${EndIf}
         Abort
@@ -864,6 +912,11 @@ Var CUI_Exit      ; 종료 코드
         ${IfNot} ${Errors}
           StrCpy $1 "$1 /R"
         ${EndIf}
+        ; 앱을 다시 열 때의 인자(결정 21 계약 /ARGS). 값은 따옴표로 감싸 넘긴다
+        ${GetOptions} $CMDLINE "/ARGS" $2
+        ${IfNot} ${Errors}
+          StrCpy $1 '$1 /ARGS "$2"'
+        ${EndIf}
       ${EndIf}
       ${If} $NoShortcutMode = 1
         StrCpy $1 "$1 /NS"
@@ -892,6 +945,7 @@ Var CUI_Exit      ; 종료 코드
         StrCpy $CUI_Sim ""
       ${EndIf}
     !endif
+    !insertmacro CUI_SIM_PLAIN
     ${GetOptions} $CMDLINE "/CUIRETRY" $0
     ${IfNot} ${Errors}
       StrCpy $CUI_Retry 1

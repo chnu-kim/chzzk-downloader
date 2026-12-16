@@ -399,13 +399,17 @@ Function PageLeaveReinstall
     ${If} $0 <> 0
     ${OrIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
       ; User cancelled wix uninstaller? return to select un/reinstall page
+      ; (installer-ui.nsh) 이 함수는 passive에서만 온다(되돌아갈 선택 화면이 없다). 실패를 남기지 않고 Abort하면
+      ; 페이지만 건너뛰고 설치가 이어져 두 설치본이 남았다: 실패로 남겨 섹션이 아무것도 쓰지 않게 한다
       ${If} $WixMode = 1
       ${AndIf} $0 = 1602
+        !insertmacro CUI_FAIL "msi-uninstall-failed" "msi uninstall exit 1602"
         Abort
       ${EndIf}
 
       ; User cancelled NSIS uninstaller? return to select un/reinstall page
       ${If} $0 = 1
+        !insertmacro CUI_FAIL "unknown" "uninstall exit 1"
         Abort
       ${EndIf}
 

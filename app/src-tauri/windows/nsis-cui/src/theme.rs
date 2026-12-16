@@ -11,7 +11,7 @@ use windows_sys::Win32::System::Registry::{
 };
 use windows_sys::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    SPI_GETCLIENTAREAANIMATION, SPI_GETHIGHCONTRAST, SystemParametersInfoW,
+    SPI_GETCLIENTAREAANIMATION, SPI_GETHIGHCONTRAST, SPI_GETKEYBOARDCUES, SystemParametersInfoW,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -125,7 +125,7 @@ pub fn contrast() -> Palette {
     let text = sys(COLOR_WINDOWTEXT);
     let gray = sys(COLOR_GRAYTEXT);
     let hl = sys(COLOR_HIGHLIGHT);
-    let _hlt = sys(COLOR_HIGHLIGHTTEXT);
+    let hlt = sys(COLOR_HIGHLIGHTTEXT);
     let _bf = sys(COLOR_BTNFACE);
     let _bt = sys(COLOR_BTNTEXT);
     Palette {
@@ -142,7 +142,8 @@ pub fn contrast() -> Palette {
         accent: hl,
         accent_hover: hl,
         accent_pressed: hl,
-        on_accent: win,
+        // 강조 면(COLOR_HIGHLIGHT) 위 글자는 짝인 COLOR_HIGHLIGHTTEXT(사용자 지정 테마에서도 대비가 짝으로 보장된다)
+        on_accent: hlt,
         sec_hover: win,
         danger_hover: win,
         danger_ink: text,
@@ -237,6 +238,17 @@ pub fn current() -> Palette {
     } else {
         LIGHT
     }
+}
+
+/// 시스템 설정 "항상 포커스 표시"(키보드 탐색 표시, SPI_GETKEYBOARDCUES). 켜져 있으면 포커스 링을 늘 그린다(spec §9.2)
+pub fn keyboard_cues() -> bool {
+    let mut on: i32 = 0;
+    unsafe {
+        if SystemParametersInfoW(SPI_GETKEYBOARDCUES, 0, &mut on as *mut _ as *mut _, 0) == 0 {
+            return false;
+        }
+    }
+    on != 0
 }
 
 pub fn animations_on() -> bool {

@@ -265,8 +265,17 @@ pub fn solid(hdc: HDC, r: &RECT, c: Rgb) {
     }
 }
 
+/// 화면에 그릴 UTF-16. 가운뎃점 U+00B7은 라틴 글꼴의 x높이 가운데에 놓여 한글 사이에서는 아래로 처져
+/// 마침표처럼 보였다(r2 light-22 "설정·다운로드"). 그릴 때만 한글 가운데 높이에 오는 U+22C5로 바꾼다.
+/// 컨트롤 글자(화면 읽기가 읽는 값)는 원문 그대로다
+pub fn shaped(s: &str) -> Vec<u16> {
+    s.encode_utf16()
+        .map(|c| if c == 0x00B7 { 0x22C5 } else { c })
+        .collect()
+}
+
 pub fn text_width(hdc: HDC, font: HFONT, s: &str) -> i32 {
-    let w: Vec<u16> = s.encode_utf16().collect();
+    let w: Vec<u16> = shaped(s);
     unsafe {
         let old = SelectObject(hdc, font);
         let mut sz = windows_sys::Win32::Foundation::SIZE { cx: 0, cy: 0 };
@@ -288,10 +297,10 @@ pub fn font_height(hdc: HDC, font: HFONT) -> i32 {
 
 /// 한 줄 글자. flags는 DT_* (DT_SINGLELINE은 늘 더함)
 pub fn draw_line(hdc: HDC, font: HFONT, s: &str, r: &RECT, c: Rgb, flags: u32) {
-    let mut w: Vec<u16> = s.encode_utf16().collect();
+    let mut w: Vec<u16> = shaped(s);
+    let n = w.len() as i32;
     // DT_PATH_ELLIPSIS·DT_MODIFYSTRING 없이 쓰므로 여유 버퍼만 둔다
     w.extend_from_slice(&[0, 0, 0, 0, 0]);
-    let n = s.encode_utf16().count() as i32;
     unsafe {
         let old = SelectObject(hdc, font);
         SetBkMode(hdc, TRANSPARENT as _);

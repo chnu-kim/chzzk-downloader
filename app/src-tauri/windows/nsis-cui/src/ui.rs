@@ -48,6 +48,9 @@ pub const PW: f32 = 400.0;
 pub const PH: f32 = 72.0;
 const FY: f32 = 308.0;
 const CT: f32 = 80.0;
+/// 앱 아이콘 판은 그림 칸 안쪽 64/1024에서 시작한다(icons/icon-source.svg). 판 왼쪽 끝을 상자 왼쪽 끝(20)에
+/// 맞추려고 아이콘 칸을 그만큼 왼쪽으로 옮긴다(r2: 판 x=26·상자 x=23으로 3px 어긋남)
+const ICON_INSET: f32 = 64.0 / 1024.0;
 const ID_BASE: u16 = 0x7100;
 const WM_APP_SYNC: u32 = WM_APP + 0x31;
 const WM_APP_PROGRESS: u32 = WM_APP + 0x32;
@@ -306,6 +309,8 @@ static PASS: AtomicBool = AtomicBool::new(false);
 /// 주 창 WM_SETTEXT에서 이 값으로 바꿔 쓴다(r2 실측: 제거 확인 화면 제목 끝에 공백이 붙었다)
 static CAPTION: Mutex<Vec<u16>> = Mutex::new(Vec::new());
 static KB: AtomicBool = AtomicBool::new(false);
+/// 시스템 "항상 포커스 표시"(SPI_GETKEYBOARDCUES). 켜져 있으면 입력 방식과 상관없이 링을 그린다(spec §9.2)
+static CUES: AtomicBool = AtomicBool::new(false);
 static HOOK: AtomicIsize = AtomicIsize::new(0);
 static GUI_THREAD: AtomicU32 = AtomicU32::new(0);
 
@@ -348,6 +353,8 @@ pub struct Ui {
     taskbar: *mut c_void,
     acc: *mut c_void,
     placed: bool,
+    /// 텍스트 크기(접근성 TextScaleFactor)를 배치 전체에 곱하는 값. 작업 영역에 들어가는 만큼만(1.0 이상)
+    tscale: f32,
 }
 
 struct Cell(UnsafeCell<Option<Ui>>, AtomicBool);
@@ -528,7 +535,13 @@ pub fn init(main: HWND, kind: Kind, strings: HashMap<String, String>) -> Result<
             taskbar: null_mut(),
             acc: null_mut(),
             placed: false,
+            tscale: 1.0,
         };
+        // 포커스 링의 처음 상태: 시스템 "항상 포커스 표시"와 창의 UI 상태(키보드로 연 창은 링을 보인다, spec §9.2)
+        CUES.store(theme::keyboard_cues(), Ordering::SeqCst);
+        let uis = SendMessageW(main, WM_QUERYUISTATE, 0, 0) as u32;
+        KB.store(uis & UISF_HIDEFOCUS == 0, Ordering::SeqCst);
+        ui.tscale = ui.calc_tscale();
         ui.make_fonts();
         // 창 틀
         let mut style = GetWindowLongW(main, GWL_STYLE) as u32;
@@ -663,7 +676,43 @@ impl Ui {
         self.v.get(k).cloned().unwrap_or_default()
     }
     fn s_(&self) -> f32 {
-        sc(self.dpi)
+        sc(self.dpi) * self.tscale
+    }
+
+    /// 텍스트 크기(100~225%)를 글자와 배치에 함께 곱한다(spec §12.3: 글자가 커져도 잘리지 않게 칸도 같이).
+    /// 창이 작업 영역을 넘으면 넘지 않는 만큼까지만 곱한다(1.0 아래로는 내리지 않는다, 구현 중 변경 impl-notes 15)
+    fn calc_tscale(&self) -> f32 {
+        let t = theme::text_scale() as f32 / 100.0;
+        if t <= 1.0 {
+            return 1.0;
+        }
+        unsafe {
+            let mon = if self.placed {
+                MonitorFromWindow(self.main, MONITOR_DEFAULTTONEAREST)
+            } else {
+                let mut pt = POINT { x: 0, y: 0 };
+                GetCursorPos(&mut pt);
+                MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST)
+            };
+            let mut mi: MONITORINFO = core::mem::zeroed();
+            mi.cbSize = core::mem::size_of::<MONITORINFO>() as u32;
+            GetMonitorInfoW(mon, &mut mi);
+            let wa = mi.rcWork;
+            let mut fr = RECT {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            };
+            let style = GetWindowLongW(self.main, GWL_STYLE) as u32;
+            let ex = GetWindowLongW(self.main, GWL_EXSTYLE) as u32;
+            AdjustWindowRectExForDpi(&mut fr, style, 0, ex, self.dpi);
+            let s0 = sc(self.dpi);
+            // 설치·제거 창(큰 쪽)을 기준으로 정해 passive 실패로 창이 커져도 배율이 바뀌지 않게 한다
+            let fit_h = ((wa.bottom - wa.top) - (fr.bottom - fr.top)) as f32 / (H * s0);
+            let fit_w = ((wa.right - wa.left) - (fr.right - fr.left)) as f32 / (W * s0);
+            t.min(fit_h).min(fit_w).max(1.0)
+        }
     }
     fn hc(&self) -> bool {
         self.pal.mode == Mode::Contrast
@@ -671,17 +720,15 @@ impl Ui {
 
     fn make_fonts(&mut self) {
         self.fonts.free();
+        // 텍스트 크기는 s_()에 들어 있다(배치와 함께 곱한다)
         let s = self.s_();
-        let t = theme::text_scale() as f32 / 100.0;
         let (text, small) = if gfx::has_face("Segoe UI Variable Text") {
             ("Segoe UI Variable Text", "Segoe UI Variable Small")
         } else {
             ("Segoe UI", "Segoe UI")
         };
-        // 텍스트 크기(접근성)는 글자에만 곱한다. 배치 높이는 고정 칸이라 225%에서 잘릴 수 있다(impl-notes)
-        let t = t.min(1.0);
         let f = |face: &str, size: f32, w: i32| {
-            let px = (size * s * t).round() as i32;
+            let px = (size * s).round() as i32;
             let face = if face != "Segoe UI" && !gfx::hangul_ok(face, px) {
                 "Segoe UI"
             } else {
@@ -708,7 +755,9 @@ impl Ui {
             }
             if !hc && build >= 22000 {
                 let cap = theme::to_colorref(self.pal.bg);
-                let txt = theme::to_colorref(self.pal.fg);
+                // 캡션 글자색은 OS 기본(DWMWA_COLOR_DEFAULT)에 둔다: 고정색을 주면 비활성 창에서도 제목이 진하게 남아
+                // 흐려진 [×]만 비활성처럼 보였다(r2: 결과 화면 [×]가 흐림 = 실제로는 비활성 창). 라이트·다크 글자는 OS가 고른다
+                let txt: u32 = 0xFFFFFFFF;
                 DwmSetWindowAttribute(self.main, 35, &cap as *const _ as *const c_void, 4);
                 DwmSetWindowAttribute(self.main, 36, &txt as *const _ as *const c_void, 4);
             } else if build >= 22000 {
@@ -867,7 +916,7 @@ impl Ui {
         out.push(El {
             key: "hdr.icon".into(),
             kind: K::Icon(Ic::App),
-            r: r(20.0, 20.0, 48.0, 48.0),
+            r: r(20.0 - ICON_INSET * 48.0, 20.0, 48.0, 48.0),
             text: String::new(),
             name: None,
             desc: None,
@@ -908,7 +957,13 @@ impl Ui {
         live: u8,
     ) -> f32 {
         let s = self.s_();
-        let width_px = (428.0 * s) as i32;
+        // 고대비는 선 아이콘을 그리지 않으므로(spec §13) 아이콘 자리를 비우지 않고 글자를 상자 안쪽 12에서 시작한다
+        let (tx, tw) = if self.hc() {
+            (32.0, 456.0)
+        } else {
+            (60.0, 428.0)
+        };
+        let width_px = (tw * s) as i32;
         let mut all: Vec<String> = Vec::new();
         let mut first_bold = false;
         for (i, l) in lines.iter().enumerate() {
@@ -959,7 +1014,7 @@ impl Ui {
                 lh: 20.0,
                 bold_first: first_bold,
             },
-            r: r(60.0, y + 8.0, 428.0, 20.0 * all.len() as f32),
+            r: r(tx, y + 8.0, tw, 20.0 * all.len() as f32),
             text: all.join("\n"),
             name: None,
             desc: None,
@@ -1647,10 +1702,13 @@ impl Ui {
             Tc::Fg,
         ));
         let (bx, by) = (20.0, 112.0);
+        // 데이터 행 높이는 도움말 줄 수에 맞춘다(한 줄이면 아래가 비었다, r2 light-22): 라벨 y+8 · 도움말 y+28 · 아래 7
+        let (help, help_lines) = self.data_help();
+        let row_h = 35.0 + 16.0 * help_lines as f32;
         out.push(El {
             key: "box".into(),
             kind: K::Face(FaceKind::Box),
-            r: r(bx, by, 480.0, 144.0),
+            r: r(bx, by, 480.0, 77.0 + row_h),
             text: String::new(),
             name: None,
             desc: None,
@@ -1735,10 +1793,6 @@ impl Ui {
             live: 0,
             tab: false,
         });
-        let mut help = self.str("cuiUnDataHelp");
-        if self.data {
-            help.push_str(&self.str("cuiUnDataHelpOn"));
-        }
         out.push(El {
             key: "box.data".into(),
             kind: K::Check {
@@ -1747,10 +1801,10 @@ impl Ui {
                 sw: r(inner_x + 16.0, inner_y + 81.0, 20.0, 20.0),
                 help: Some(help.clone()),
             },
-            r: r(inner_x, inner_y + 75.0, 478.0, 67.0),
+            r: r(inner_x, inner_y + 75.0, 478.0, row_h),
             text: self.str("cuiUnDataSwitch"),
             name: None,
-            desc: Some(help.clone()),
+            desc: Some(help.replace('\n', " ")),
             live: 0,
             tab: true,
         });
@@ -1767,7 +1821,12 @@ impl Ui {
                     lh: 16.0,
                     bold_first: false,
                 },
-                r: r(inner_x + 36.0, inner_y + 103.0, 380.0, 32.0),
+                r: r(
+                    inner_x + 36.0,
+                    inner_y + 103.0,
+                    380.0,
+                    16.0 * help_lines as f32,
+                ),
                 text: help,
                 name: None,
                 desc: None,
@@ -1786,6 +1845,31 @@ impl Ui {
             &[("ftr.primary", self.str("cuiKeep"), Style::Primary, false)],
             None,
         );
+    }
+
+    /// 데이터 지우기 도움말과 줄 수(폭 380, 작은 글꼴). 켜면 붙는 "되돌릴 수 없어요."는 한 덩어리로 둔다:
+    /// 앞 줄 끝에 다 들어가지 않으면 통째로 다음 줄로(150%에서 "되돌릴 / 수 없어요."로 갈렸다, r2 dark-23)
+    fn data_help(&self) -> (String, usize) {
+        let base = self.str("cuiUnDataHelp");
+        let width = (380.0 * self.s_()) as i32;
+        let fh = self.fonts.small;
+        let dc = unsafe { GetDC(self.surface) };
+        let mut m = |t: &str| gfx::text_width(dc, fh, t);
+        let mut help = base.clone();
+        if self.data {
+            let on = self.str("cuiUnDataHelpOn");
+            let lines = fmt::wrap_keep_all(&base, width, &mut m);
+            let last = lines.last().cloned().unwrap_or_default();
+            if m(&format!("{last}{on}")) <= width {
+                help.push_str(&on);
+            } else {
+                help.push('\n');
+                help.push_str(on.trim_start());
+            }
+        }
+        let n = fmt::wrap_keep_all(&help, width, &mut m).len().max(1);
+        unsafe { ReleaseDC(self.surface, dc) };
+        (help, n)
     }
 
     fn build(&self) -> Vec<El> {
@@ -2092,6 +2176,9 @@ impl Ui {
                     w.as_ptr(),
                 );
             }
+            if let K::Expander { open } = e.kind {
+                self.set_expander_state(h, open);
+            }
             if e.live > 0 {
                 let mut v: VARIANT = core::mem::zeroed();
                 v.Anonymous.Anonymous.vt = VT_I4;
@@ -2106,6 +2193,47 @@ impl Ui {
                     v,
                 );
             }
+        }
+    }
+
+    /// [자세히]의 펼침/접힘을 화면 읽기에 알린다(spec §10, APG Disclosure). Dynamic Annotation의 상태는
+    /// 기본 상태를 덮어쓰므로 포커스 가능·포커스도 함께 넣고, 포커스가 바뀔 때 다시 쓴다(button_proc)
+    fn set_expander_state(&self, h: HWND, open: bool) {
+        if self.acc.is_null() {
+            return;
+        }
+        // STATE_SYSTEM_EXPANDED 0x200 · COLLAPSED 0x400 · FOCUSABLE 0x100000 · FOCUSED 0x4
+        let mut st: i32 = if open { 0x200 } else { 0x400 };
+        st |= 0x0010_0000;
+        if unsafe { GetFocus() } == h {
+            st |= 0x4;
+        }
+        unsafe {
+            let set_prop: unsafe extern "system" fn(
+                *mut c_void,
+                HWND,
+                u32,
+                u32,
+                GUID,
+                VARIANT,
+            ) -> i32 = vfn(self.acc, 6);
+            let mut v: VARIANT = core::mem::zeroed();
+            v.Anonymous.Anonymous.vt = VT_I4;
+            v.Anonymous.Anonymous.Anonymous.lVal = st;
+            set_prop(
+                self.acc,
+                h,
+                OBJID_CLIENT as u32,
+                CHILDID_SELF,
+                PROPID_ACC_STATE,
+                v,
+            );
+            NotifyWinEvent(
+                EVENT_OBJECT_STATECHANGE,
+                h,
+                OBJID_CLIENT,
+                CHILDID_SELF as i32,
+            );
         }
     }
 
@@ -2430,11 +2558,14 @@ impl Ui {
                 if right {
                     flags = DT_RIGHT;
                 }
-                flags |= if path {
-                    DT_PATH_ELLIPSIS
-                } else {
-                    DT_END_ELLIPSIS
-                };
+                if path {
+                    // 경로: 가운데를 줄여 칸 안에 다 들어가게(끝 글자가 칸 밖에서 잘리지 않게)
+                    let mut m = |t: &str| gfx::text_width(dc, fh, t);
+                    let fit = fmt::middle_ellipsis(l, w, &mut m);
+                    gfx::draw_line(dc, fh, &fit, &rc, col, flags);
+                    continue;
+                }
+                flags |= DT_END_ELLIPSIS;
                 gfx::draw_line(dc, fh, l, &rc, col, flags);
             }
         });
@@ -2487,7 +2618,95 @@ impl Ui {
     }
 
     fn focus_visible(&self, h: HWND) -> bool {
-        unsafe { GetFocus() == h && KB.load(Ordering::SeqCst) }
+        unsafe { GetFocus() == h && (KB.load(Ordering::SeqCst) || CUES.load(Ordering::SeqCst)) }
+    }
+
+    /// 고대비 custom draw. 보통 단추·확인란은 표준 그리기(CDRF_DODEFAULT)지만 둘은 직접 그린다(시스템 색만):
+    /// - 막힌 주 단추: 플러그인 안의 막힘이라(포커스·Tab 유지, spec §10) 표준 그리기로는 활성 단추와 같아 보였다.
+    ///   COLOR_GRAYTEXT 글자·테두리(spec §13 "비활성만 COLOR_GRAYTEXT")
+    /// - [자세히]: 표준 단추에는 꺾쇠가 없어 펼침/접힘을 볼 수 없었다. 꺾쇠를 COLOR_BTNTEXT로 그린다
+    fn custom_draw_hc(&mut self, cd: &NMCUSTOMDRAW) -> isize {
+        let h = cd.hdr.hwndFrom;
+        let Some((_, e)) = self.el_of(h) else {
+            return CDRF_DODEFAULT as isize;
+        };
+        let e = e.clone();
+        let (blocked, expander) = match e.kind {
+            K::Button { blocked: true, .. } => (true, false),
+            K::Expander { .. } => (false, true),
+            _ => return CDRF_DODEFAULT as isize,
+        };
+        let (ox, oy, w, hgt) = self.child_origin(h);
+        let s = self.s_();
+        let rc = prect(&e.r, s);
+        let (fx, fy, fw, fh) = (
+            (rc.left - ox) as f32,
+            (rc.top - oy) as f32,
+            (rc.right - rc.left) as f32,
+            (rc.bottom - rc.top) as f32,
+        );
+        let sys = |i: u32| theme::from_colorref(unsafe { GetSysColor(i as _) });
+        let face = sys(COLOR_BTNFACE as u32);
+        let ink = if blocked {
+            sys(COLOR_GRAYTEXT as u32)
+        } else {
+            sys(COLOR_BTNTEXT as u32)
+        };
+        let lw = s.round().max(1.0);
+        let focus = self.focus_visible(h);
+        let font = self.fonts.body;
+        let label = get_text(h);
+        let chev = self
+            .ctls
+            .iter()
+            .find(|c| c.hwnd == h)
+            .map(|c| Self::anim_pos(c.chev_from, c.chev_to, c.chev_t0, 0.1))
+            .unwrap_or(0.0);
+        self.with_backbuffer(cd.hdc, w, hgt, ox, oy, |_, dc| {
+            let cv = Canvas::new(dc);
+            cv.fill_round(fx, fy, fw, fh, 0.0, face, 255);
+            cv.stroke_round(fx + lw / 2.0, fy + lw / 2.0, fw - lw, fh - lw, 0.0, lw, ink);
+            if expander {
+                let isz = 16.0 * s;
+                cv.icon(
+                    gfx::ICON_CHEVRON,
+                    fx + 6.0 * s,
+                    fy + (fh - isz) / 2.0,
+                    isz,
+                    1.5 * s,
+                    ink,
+                    90.0 * chev,
+                );
+            }
+            drop(cv);
+            let trc = RECT {
+                left: if expander {
+                    (fx + 26.0 * s) as i32
+                } else {
+                    fx as i32
+                },
+                top: fy as i32,
+                right: (fx + fw) as i32,
+                bottom: (fy + fh) as i32,
+            };
+            let flags = if expander {
+                DT_LEFT | DT_VCENTER
+            } else {
+                DT_CENTER | DT_VCENTER
+            };
+            gfx::draw_line(dc, font, &label, &trc, ink, flags);
+            if focus {
+                let d = (3.0 * lw) as i32;
+                let fr = RECT {
+                    left: fx as i32 + d,
+                    top: fy as i32 + d,
+                    right: (fx + fw) as i32 - d,
+                    bottom: (fy + fh) as i32 - d,
+                };
+                unsafe { DrawFocusRect(dc, &fr) };
+            }
+        });
+        CDRF_SKIPDEFAULT as isize
     }
 
     /// NM_CUSTOMDRAW(단추·확인란·펼침)
@@ -2496,7 +2715,7 @@ impl Ui {
             return CDRF_DODEFAULT as isize;
         }
         if self.hc() {
-            return CDRF_DODEFAULT as isize;
+            return self.custom_draw_hc(cd);
         }
         let h = cd.hdr.hwndFrom;
         let Some((_, e)) = self.el_of(h) else {
@@ -2814,6 +3033,14 @@ impl Ui {
             };
             let p = self.pal;
             let hc = self.hc();
+            let shown_pct = self.prog.interp.percent();
+            // 트랙(--track)은 상자(--surface) 위를 전제로 한 색이라 다크 창 바탕(--bg) 위에서는 바탕과 같다.
+            // passive 창은 막대가 바탕 위에 놓이므로 그때만 --surface로 칠한다(채움 대비 3.1, 라이트는 그대로)
+            let track = if self.kind == Kind::Passive && p.mode == Mode::Dark {
+                p.surface
+            } else {
+                p.track
+            };
             self.with_backbuffer(hdc, w, hh, ox, oy, |_, dc| {
                 let cv = Canvas::new(dc);
                 let (fw, fh) = (w as f32, hh as f32);
@@ -2836,7 +3063,7 @@ impl Ui {
                     }
                     return;
                 }
-                cv.fill_round(0.0, 0.0, fw, fh, fh / 2.0, p.track, 255);
+                cv.fill_round(0.0, 0.0, fw, fh, fh / 2.0, track, 255);
                 if let Some(el) = sweep {
                     if let Some((l, r)) = progress::sweep(el, fw as f64) {
                         let seg = ((r - l) as f32).max(fh);
@@ -2845,8 +3072,9 @@ impl Ui {
                     }
                     return;
                 }
+                // 퍼센트 칸이 0%인 동안은 채움을 그리지 않는다(최소 폭 점이 0%와 어긋났다, r2 light-11)
                 let fill = fw * v / 100.0;
-                if fill > 0.0 {
+                if fill > 0.0 && shown_pct >= 1 {
                     cv.fill_round(0.0, 0.0, fill.max(fh), fh, fh / 2.0, p.accent, 255);
                 }
             });
@@ -2932,6 +3160,8 @@ impl Ui {
                     MF_BYCOMMAND | if on { MF_ENABLED } else { MF_GRAYED },
                 );
             }
+            // 캡션 [×]는 비클라이언트 영역을 다시 그려야 바뀐 상태로 보인다(r2: 결과 화면에서 흐린 채 남음)
+            RedrawWindow(self.main, null(), null_mut(), RDW_FRAME | RDW_INVALIDATE);
         }
     }
 
@@ -3381,60 +3611,67 @@ impl Ui {
                 };
                 self.set_text(key, &format!("{pct}%"));
                 self.taskbar_value(pct as u64);
-                for m in [25u32, 50, 75] {
-                    if pct >= m && self.prog.announced < m {
-                        self.prog.announced = m;
-                        let a =
-                            fmt::fill(&self.str("cuiA11yProgress"), &[("percent", &m.to_string())]);
-                        if let Some(h) = self.hwnd_of("prog.pct")
-                            && !self.acc.is_null()
-                        {
-                            unsafe {
-                                let set_str: unsafe extern "system" fn(
-                                    *mut c_void,
-                                    HWND,
-                                    u32,
-                                    u32,
-                                    GUID,
-                                    *const u16,
-                                )
-                                    -> i32 = vfn(self.acc, 7);
-                                let w = wide(&a);
-                                set_str(
-                                    self.acc,
-                                    h,
-                                    OBJID_CLIENT as u32,
-                                    CHILDID_SELF,
-                                    PROPID_ACC_NAME,
-                                    w.as_ptr(),
-                                );
-                                let set_prop: unsafe extern "system" fn(
-                                    *mut c_void,
-                                    HWND,
-                                    u32,
-                                    u32,
-                                    GUID,
-                                    VARIANT,
-                                )
-                                    -> i32 = vfn(self.acc, 6);
-                                let mut v: VARIANT = core::mem::zeroed();
-                                v.Anonymous.Anonymous.vt = VT_I4;
-                                v.Anonymous.Anonymous.Anonymous.lVal = 1;
-                                set_prop(
-                                    self.acc,
-                                    h,
-                                    OBJID_CLIENT as u32,
-                                    CHILDID_SELF,
-                                    LiveSetting_Property_GUID,
-                                    v,
-                                );
-                                NotifyWinEvent(
-                                    EVENT_OBJECT_LIVEREGIONCHANGED,
-                                    h,
-                                    OBJID_CLIENT,
-                                    CHILDID_SELF as i32,
-                                );
-                            }
+                // 낭독 이름은 늘 보이는 값과 같은 수를 한글 단위로 푼 문장이다(content §7, r2: 알림 뒤 이름이
+                // 25%에 머물러 보이는 값과 달랐다). 알림(LiveRegionChanged)은 25·50·75%를 처음 넘을 때만
+                let crossed = [25u32, 50, 75]
+                    .into_iter()
+                    .filter(|&m| pct >= m && self.prog.announced < m)
+                    .max();
+                if let Some(m) = crossed {
+                    self.prog.announced = m;
+                }
+                let a = fmt::fill(
+                    &self.str("cuiA11yProgress"),
+                    &[("percent", &pct.to_string())],
+                );
+                if let Some(h) = self.hwnd_of("prog.pct")
+                    && !self.acc.is_null()
+                {
+                    unsafe {
+                        let set_str: unsafe extern "system" fn(
+                            *mut c_void,
+                            HWND,
+                            u32,
+                            u32,
+                            GUID,
+                            *const u16,
+                        ) -> i32 = vfn(self.acc, 7);
+                        let w = wide(&a);
+                        set_str(
+                            self.acc,
+                            h,
+                            OBJID_CLIENT as u32,
+                            CHILDID_SELF,
+                            PROPID_ACC_NAME,
+                            w.as_ptr(),
+                        );
+                        if crossed.is_some() {
+                            let set_prop: unsafe extern "system" fn(
+                                *mut c_void,
+                                HWND,
+                                u32,
+                                u32,
+                                GUID,
+                                VARIANT,
+                            )
+                                -> i32 = vfn(self.acc, 6);
+                            let mut v: VARIANT = core::mem::zeroed();
+                            v.Anonymous.Anonymous.vt = VT_I4;
+                            v.Anonymous.Anonymous.Anonymous.lVal = 1;
+                            set_prop(
+                                self.acc,
+                                h,
+                                OBJID_CLIENT as u32,
+                                CHILDID_SELF,
+                                LiveSetting_Property_GUID,
+                                v,
+                            );
+                            NotifyWinEvent(
+                                EVENT_OBJECT_LIVEREGIONCHANGED,
+                                h,
+                                OBJID_CLIENT,
+                                CHILDID_SELF as i32,
+                            );
                         }
                     }
                 }
@@ -3549,8 +3786,19 @@ impl Ui {
             self.kick_timer();
         }
         self.anim = anim;
+        CUES.store(theme::keyboard_cues(), Ordering::SeqCst);
         self.apply_dwm();
+        // 텍스트 크기가 바뀌었으면 창 크기도 다시 맞춘다
+        let ts = self.calc_tscale();
+        let resized = (ts - self.tscale).abs() > 0.001;
+        self.tscale = ts;
         self.make_fonts();
+        if resized {
+            for (_, h) in self.icons.drain() {
+                unsafe { DestroyIcon(h) };
+            }
+            self.fit_window(false);
+        }
         self.rebuild();
         unsafe {
             RedrawWindow(
@@ -3564,6 +3812,7 @@ impl Ui {
 
     fn on_dpi(&mut self, dpi: u32, suggested: &RECT) {
         self.dpi = dpi.max(96);
+        self.tscale = self.calc_tscale();
         self.make_fonts();
         for (_, h) in self.icons.drain() {
             unsafe { DestroyIcon(h) };
@@ -3605,7 +3854,7 @@ impl Ui {
     }
 
     fn outer_size_for(&self, dpi: u32) -> SIZE {
-        let s = sc(dpi);
+        let s = sc(dpi) * self.tscale;
         let (cw, ch) = self.client();
         let mut rc = RECT {
             left: 0,
@@ -3796,9 +4045,10 @@ pub fn failure_for(i: &FailInput) -> Failure {
             },
             5,
         ),
+        // 원인(다른 프로그램이 앱 파일을 씀)을 알므로 제거와 같은 할 일을 준다(r2: 설치만 '잠시 뒤'였다)
         "file-locked" => (
             "cuiCauseLocked",
-            "cuiDoLater",
+            "cuiDoCloseOther",
             kept(false),
             Buttons::Retry,
             32,
@@ -3965,6 +4215,8 @@ unsafe extern "system" fn surface_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             WM_APP_SYNC => {
                 with(|ui| {
                     ui.hide_nsis();
+                    // NSIS가 페이지를 바꾸며 시스템 메뉴의 닫기를 다시 정할 수 있어 화면이 뜬 뒤 한 번 더 맞춘다
+                    ui.set_close_enabled(!(ui.screen == Screen::Progress && !ui.prog.cancel));
                     if let Some(k) = ui.initial_focus() {
                         ui.focus(k);
                     } else {
@@ -4079,6 +4331,16 @@ unsafe extern "system" fn button_proc(
             }
             WM_SETFOCUS | WM_KILLFOCUS => {
                 InvalidateRect(h, null(), 0);
+                let r = DefSubclassProc(h, msg, wp, lp);
+                // [자세히]: 덮어쓴 접근성 상태에 포커스 여부를 다시 넣는다
+                with(|ui| {
+                    if let Some((_, e)) = ui.el_of(h)
+                        && let K::Expander { open } = e.kind
+                    {
+                        ui.set_expander_state(h, open);
+                    }
+                });
+                return r;
             }
             WM_ERASEBKGND => return 1,
             _ => {}
@@ -4326,6 +4588,11 @@ mod tests {
             5
         );
         assert_eq!(fi("file-locked", Kind::Install, false, "ok").exit, 32);
+        // 같은 원인은 설치·제거가 같은 할 일
+        assert_eq!(
+            fi("file-locked", Kind::Install, false, "ok").todo,
+            fi("file-locked", Kind::Uninstall, true, "none").todo
+        );
         assert_eq!(fi("msi-busy", Kind::Install, false, "none").exit, 1618);
         assert_eq!(fi("unknown", Kind::Install, false, "ok").exit, 1603);
     }

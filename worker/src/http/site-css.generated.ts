@@ -2094,7 +2094,7 @@ ol.hangul {
   }
   .page-ui table.stack td .actions-split > :first-child:not(:only-child) {
     grid-column: 1 / -1;
-    margin-bottom: var(--space-8);
+    margin-bottom: var(--space-16);
   }
   .page-ui table.stack td .actions-split > :only-child {
     grid-column: 1 / -1;
@@ -2311,7 +2311,7 @@ ol.hangul {
   }
   table.stack td .actions-split > :first-child:not(:only-child) {
     grid-column: 1 / -1;
-    margin-bottom: var(--space-8);
+    margin-bottom: var(--space-16);
   }
   table.stack td .actions-split > :only-child {
     grid-column: 1 / -1;
@@ -2471,4 +2471,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "08c9382b5eb9b35f";
+export const SITE_CSS_HASH = "bf7b10e4b5a0f2a0";

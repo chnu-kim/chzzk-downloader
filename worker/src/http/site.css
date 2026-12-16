@@ -1529,8 +1529,8 @@ ol.hangul {
     font-size: var(--text-body);
     line-height: var(--leading-body);
   }
-  /* 카드로 쌓은 거부 기록 행: 주 동작 [허가]만 카드 폭, [차단…]·[지우기]는 8 띄운 아래 줄 두 칸(5회차 admin-mobile-denied-actions-stacked).
-     [차단…]은 확인 판으로 가는 링크라 위험 톤을 쓰지 않는다(D54: 위험 톤은 되돌릴 수 없는 최종 버튼에만) */
+  /* 카드로 쌓은 거부 기록 행: 주 동작 [허가]만 카드 폭, [차단…]·[지우기]는 24 띄운(두 칸 사이 8의 세 배) 아래 줄 두 칸이라 주 동작과 다른 묶음으로 읽힌다
+     (5·6회차 admin-mobile-denied-actions-stacked). [차단…]은 확인 판으로 가는 링크라 위험 톤을 쓰지 않는다(D54: 위험 톤은 되돌릴 수 없는 최종 버튼에만) */
   .page-ui table.stack td .actions-split {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1538,7 +1538,7 @@ ol.hangul {
   }
   .page-ui table.stack td .actions-split > :first-child:not(:only-child) {
     grid-column: 1 / -1;
-    margin-bottom: var(--space-8);
+    margin-bottom: var(--space-16);
   }
   .page-ui table.stack td .actions-split > :only-child {
     grid-column: 1 / -1;
@@ -1771,8 +1771,8 @@ ol.hangul {
   table.stack td.cell-action form {
     width: 100%;
   }
-  /* 카드로 쌓은 거부 기록 행: 주 동작 [허가]만 카드 폭, [차단…]·[지우기]는 8 띄운 아래 줄 두 칸(5회차 admin-mobile-denied-actions-stacked).
-     [차단…]은 확인 판으로 가는 링크라 위험 톤을 쓰지 않는다(D54: 위험 톤은 되돌릴 수 없는 최종 버튼에만) */
+  /* 카드로 쌓은 거부 기록 행: 주 동작 [허가]만 카드 폭, [차단…]·[지우기]는 24 띄운(두 칸 사이 8의 세 배) 아래 줄 두 칸이라 주 동작과 다른 묶음으로 읽힌다
+     (5·6회차 admin-mobile-denied-actions-stacked). [차단…]은 확인 판으로 가는 링크라 위험 톤을 쓰지 않는다(D54: 위험 톤은 되돌릴 수 없는 최종 버튼에만) */
   table.stack td .actions-split {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1780,7 +1780,7 @@ ol.hangul {
   }
   table.stack td .actions-split > :first-child:not(:only-child) {
     grid-column: 1 / -1;
-    margin-bottom: var(--space-8);
+    margin-bottom: var(--space-16);
   }
   table.stack td .actions-split > :only-child {
     grid-column: 1 / -1;

@@ -140,7 +140,8 @@ export const SQL_FILE = 'src/store/db.ts';
 // (src/core/html.ts의 1 = 함수 선언). 주석·문자열의 낱말도 센다: 사용처 변화가 늘 이 표의 diff로 리뷰에 보인다
 export const RAW_ALLOWLIST = { 'src/core/html.ts': 1 };
 // 랜딩 macOS 안내의 xattr 경로는 앱 이름(tauri.conf.json productName)과 같아야 한다(worker.md 구현 중 변경 45)
-export const LANDING_COPY_FILE = 'src/http/copy.ts';
+// macOS 격리 표시를 지우는 명령의 원천(저장소 루트 기준). 랜딩은 도움말 원천을 그대로 그리고 설치 문서도 같은 명령을 싣는다(사이트 개편 3회차)
+export const LANDING_APP_NAME_FILES = ['help/install-mac.md', 'site/docs/install.md'];
 // 디자인 토큰 생성기(scripts/design/tokens.mjs)가 쓰는 Worker 스타일시트 모듈(docs/design/system/governance.md §1.3). 내용은 CSS
 // 문자열 상수 둘뿐이라 소스 낱말 검사(html·list·self·delete 등은 CSS 속성·선택자에 정당하게 나온다)에서 빼고, 대신 모양을
 // checkGeneratedCss가 글자 그대로 본다: 머리 주석 한 줄 + SITE_CSS 백틱 문자열(백틱·백슬래시·$·<·@import·url( 없음) + 16 hex 해시.
@@ -1045,8 +1046,8 @@ function readRegular(p) {
 
 // ---- 진입 ----
 
-// copy.ts 원문과 tauri.conf.json 원문 → 오류 목록. macXattr는 한 줄 `macXattr: '…',`(작은·큰따옴표)이어야 찾는다
-export function checkLandingAppName(copyTs, tauriConfText) {
+// 원천 마크다운 원문과 tauri.conf.json 원문 → 오류 목록. 명령 줄(xattr -dr com.apple.quarantine …)이 하나 이상 있어야 하고 모두 productName 경로여야 한다
+export function checkLandingAppName(sourceText, tauriConfText, file = LANDING_APP_NAME_FILES[0]) {
   let name;
   try {
     name = JSON.parse(tauriConfText)?.productName;
@@ -1056,10 +1057,10 @@ export function checkLandingAppName(copyTs, tauriConfText) {
   if (typeof name !== 'string' || !name) return [`${TAURI_CONF}: productName이 없다`];
   // ! 는 대화형 zsh·bash의 큰따옴표 안에서도 history expansion이라 붙여 넣은 명령이 깨진다
   if (/["`$\\!]/.test(name)) return [`${TAURI_CONF}: productName에 셸 큰따옴표 안에서 뜻이 바뀌는 글자(" \` $ \\ !)가 있다`];
-  const m = /^\s*macXattr:\s*(['"])(.*?)\1,\s*$/m.exec(copyTs);
-  if (!m) return [`${WORKER_DIR}/${LANDING_COPY_FILE}: macXattr: '…', 한 줄을 찾지 못했다`];
+  const lines = sourceText.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith('xattr -dr com.apple.quarantine'));
+  if (lines.length === 0) return [`${file}: xattr -dr com.apple.quarantine 명령 줄을 찾지 못했다`];
   const want = `xattr -dr com.apple.quarantine "/Applications/${name}.app"`;
-  return m[2] === want ? [] : [`${WORKER_DIR}/${LANDING_COPY_FILE}: macXattr ${JSON.stringify(m[2])} ≠ ${JSON.stringify(want)}(${TAURI_CONF} productName)`];
+  return lines.filter((l) => l !== want).map((l) => `${file}: xattr 명령 ${JSON.stringify(l)} ≠ ${JSON.stringify(want)}(${TAURI_CONF} productName)`);
 }
 
 export function checkWorker(root) {
@@ -1128,10 +1129,14 @@ export function checkWorker(root) {
   if (ex !== null && keys) add(EXAMPLE_FILE, checkDevVarsExample(ex, keys));
   const vc = need('vitest.config.ts');
   if (vc !== null) add('vitest.config.ts', checkVitestConfig(vc));
-  const copyTs = need(LANDING_COPY_FILE);
   const tauriConf = readRegular(join(root, TAURI_CONF));
   if (tauriConf === null) errs.push(`${TAURI_CONF}: 없다(랜딩 xattr 경로의 앱 이름 원천)`);
-  else if (copyTs !== null) errs.push(...checkLandingAppName(copyTs, tauriConf));
+  else
+    for (const file of LANDING_APP_NAME_FILES) {
+      const text = readRegular(join(root, file));
+      if (text === null) errs.push(`${file}: 없다(macOS 설치 명령의 원천)`);
+      else errs.push(...checkLandingAppName(text, tauriConf, file));
+    }
   const gen = readRegular(join(w, GENERATED_CSS_FILE));
   if (gen !== null) errs.push(...checkGeneratedCss(gen).map((m) => `${WORKER_DIR}/${m}`));
   // 생성 모듈(assets·licenses·help·docs·legal): 있어야 하고 모양이 맞아야 한다(소스 낱말 검사에서는 뺀다)

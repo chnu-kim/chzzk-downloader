@@ -50,8 +50,10 @@ describe("renderInvite(비로그인)", () => {
       COPY.invite.consent.use("합성주인"),
       COPY.landing.consent.exclude,
       COPY.landing.consent.revoke,
-      'href="/privacy"',
+      'href="/terms"',
+      // 주 버튼은 동의 문장 바로 아래, 처리방침은 버튼 아래 보조 줄이다(app-login-primary-buried)
       `>${COPY.loginWithChzzk}</button>`,
+      '<p class="meta"><a href="/privacy">',
       COPY.invite.otherAccount,
       'href="/docs/editors"',
     ];

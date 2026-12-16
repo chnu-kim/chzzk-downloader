@@ -5,11 +5,12 @@
 import type { Config } from "../config";
 import { html } from "../core/html";
 import { COPY } from "./copy";
-import { crumbs, docsNav, pager } from "./docs-view";
+import { crumbs, docsNav, pager, tocBack } from "./docs-view";
 import { HELP } from "./help.generated";
 import { htmlPage } from "./layout";
 import { APP_LICENSE, LICENSES } from "./licenses.generated";
 import { type HelpTopic, renderBlocks } from "./markup";
+import { disclosure } from "./ui";
 
 /**
  * /help 차례 묶음(spec-ia S7·spec-design S7: 증상 묶음 다섯). 배열 순서가 차례와 절의 화면 순서다.
@@ -56,17 +57,19 @@ export function renderHelp(config: Config): Response {
   const groups = helpGroups();
   const report = HELP.find((t) => t.id === HELP_REPORT_ID);
   const still = report === undefined ? null : `${COPY.helpGroups.report}: ${report.title}`;
-  const toc = html`<nav class="toc help-toc" aria-labelledby="help-toc-title"><p class="toc-title" id="help-toc-title">${COPY.tocTitle}</p><div class="help-toc-groups">${groups.map(
+  const toc = html`<nav class="toc help-toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p><div class="help-toc-groups">${groups.map(
     (g) =>
       html`<div><p class="toc-group" id="toc-${g.key}">${HELP_GROUP_LABELS[g.key]}</p><ul aria-labelledby="toc-${g.key}">${g.topics.map((t) => html`<li><a href="#${t.id}">${t.title}</a></li>`)}</ul></div>`,
   )}</div></nav>`;
   const sections = groups.flatMap((g) =>
     g.topics.map((t) => {
       const more = still === null || t.id === HELP_REPORT_ID ? "" : html`<p class="help-more"><a href="#${HELP_REPORT_ID}">${still}</a></p>`;
-      return html`<section class="help-topic" aria-labelledby="${t.id}"><h2 id="${t.id}">${t.title}</h2>${renderBlocks(t.blocks, t.id)}${more}</section>`;
+      // 이름 없는 section(영역 랜드마크가 아니다): 랜드마크는 /me·/admin처럼 독립 작업 단위에만 둔다(사이트 개편 3회차, web.md 랜드마크)
+      return html`<section class="help-topic"><h2 id="${t.id}">${t.title}</h2>${renderBlocks(t.blocks, t.id)}${more}${tocBack()}</section>`;
     }),
   );
-  const body = html`${crumbs("/help", COPY.helpTitle)}<h1>${COPY.helpTitle}</h1><p class="lead">${COPY.helpIntro}</p>${toc}${sections}${pager("/help")}`;
+  // 위치 줄이 없다: 머리글의 ‘도움말’이 현재 위치다(위치 줄 첫 칸 ‘문서’인 페이지만 머리글 ‘문서’가 현재, 사이트 개편 3회차)
+  const body = html`<h1>${COPY.helpTitle}</h1><p class="lead">${COPY.helpIntro}</p>${toc}${sections}${pager("/help")}`;
   return htmlPage(config, 200, COPY.helpTitle, body, { shell: "docs", nav: { kind: "anon" }, path: "/help", index: true, og: COPY.helpIntro, docsNav: docsNav("/help") });
 }
 
@@ -76,25 +79,40 @@ export function renderHelp(config: Config): Response {
  */
 export const LICENSE_FACTS: Readonly<Record<(typeof LICENSES)[number]["name"], { readonly id: string; readonly license: string; readonly version: string; readonly use: Exclude<keyof typeof COPY.licenseUse, "app"> }>> = {
   Lucide: { id: "lucide", license: "ISC License", version: "1.48.0", use: "lucide" },
-  "hls.js": { id: "hlsjs", license: "Apache License, Version 2.0", version: "1.7.3", use: "hlsjs" },
+  "hls.js": { id: "hlsjs", license: "Apache License, Version 2.0", version: "1.7.4", use: "hlsjs" },
 };
 
 /**
- * GET /licenses: 첫 문단 → 목차(이름) → 항목마다 section(h2 이름 + 한 줄 요약 dl + 원문 pre lang=en).
- * 원문은 고지 그대로다(원문 속 외부 주소도 글자 그대로 두고 링크로 만들지 않는다). pre는 줄을 접어 가로 스크롤이 없다
+ * 앱 라이선스 원문(평문) → 산문 블록(사이트 개편 3회차: 고정폭 회색 상자 하나가 페이지 대부분을 차지했다). 빈 줄로 문단을 나누고,
+ * 마침표·쌍점으로 끝나지 않는 짧은 한 줄 문단은 절 제목(h3, 영어)이다. 첫 줄(Required Notice, 운영자 표기)만 한국어라 lang="ko"다
+ */
+export function appLicenseBlocks(text: string): readonly { readonly kind: "notice" | "h3" | "p"; readonly text: string }[] {
+  return text
+    .split(/\n\s*\n/)
+    .map((b) => b.trim().replace(/\s*\n\s*/g, " ").replace(/ {2,}/g, " "))
+    .filter((b) => b !== "")
+    .map((b, i) => {
+      if (i === 0 && b.startsWith("Required Notice:")) return { kind: "notice" as const, text: b };
+      const heading = b.length < 60 && !/[.:;]$/.test(b) && !b.startsWith("https://");
+      return { kind: heading ? ("h3" as const) : ("p" as const), text: b };
+    });
+}
+
+/**
+ * GET /licenses: 첫 문단 → 목차(이름) → 앱 라이선스(요약 dl + 산문 원문, 절 제목 h3 lang=en) → 오픈소스 항목마다 이름 h2 + 요약 dl + 접힌 고지 원문(pre).
+ * 원문은 고지 그대로다(원문 속 외부 주소도 글자 그대로 두고 링크로 만들지 않는다). 절은 이름 없는 section이다(영역 랜드마크를 늘리지 않는다)
  */
 export function renderLicenses(config: Config): Response {
   const items = LICENSES.map((l) => ({ l, f: LICENSE_FACTS[l.name] }));
-  const toc = html`<nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p><ul><li><a href="#app">${COPY.siteName}</a></li>${items.map(({ l, f }) => html`<li><a href="#${f.id}">${l.name}</a></li>`)}</ul></nav>`;
+  const toc = html`<nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p><ul><li><a href="#app">${COPY.appLicenseTitle}</a></li>${items.map(({ l, f }) => html`<li><a href="#${f.id}">${l.name}</a></li>`)}</ul></nav>`;
   // 앱 자체의 라이선스가 맨 앞이다(약관 제13조가 #app으로 가리킨다). 버전 줄은 없다(앱 버전은 릴리스마다 다르고 조건은 같다)
-  // 원문의 첫 줄(Required Notice)은 운영자 표기가 한국어라 그 줄만 lang="ko"다(3.1.2)
-  const nl = APP_LICENSE.indexOf("\n");
-  const notice = nl < 0 ? APP_LICENSE : APP_LICENSE.slice(0, nl);
-  const rest = nl < 0 ? "" : APP_LICENSE.slice(nl);
-  const app = html`<section aria-labelledby="app"><h2 id="app">${COPY.siteName}</h2><dl class="summary"><dt>${COPY.licenseLabel}</dt><dd lang="en">${COPY.appLicenseName}</dd><dt>${COPY.usedInLabel}</dt><dd>${COPY.licenseUse.app}</dd></dl><pre class="license" lang="en"><span lang="ko">${notice}</span>${rest}</pre></section>`;
+  const prose = appLicenseBlocks(APP_LICENSE).map((b) =>
+    b.kind === "notice" ? html`<p lang="ko">${b.text}</p>` : b.kind === "h3" ? html`<h3 lang="en">${b.text}</h3>` : html`<p>${b.text}</p>`,
+  );
+  const app = html`<section><h2 id="app">${COPY.appLicenseTitle}</h2><dl class="summary"><dt>${COPY.licenseLabel}</dt><dd lang="en">${COPY.appLicenseName}</dd><dt>${COPY.usedInLabel}</dt><dd>${COPY.licenseUse.app}</dd></dl><p class="meta">${COPY.appLicenseNoticeNote}</p><div class="license-text" lang="en">${prose}</div></section>`;
   const sections = items.map(
     ({ l, f }) =>
-      html`<section aria-labelledby="${f.id}"><h2 id="${f.id}">${l.name}</h2><dl class="summary"><dt>${COPY.licenseLabel}</dt><dd lang="en">${f.license}</dd><dt>${COPY.versionLabel}</dt><dd><span class="num">${f.version}</span></dd><dt>${COPY.usedInLabel}</dt><dd>${COPY.licenseUse[f.use]}</dd></dl><pre class="license" lang="en">${l.text}</pre></section>`,
+      html`<section><h2 id="${f.id}">${l.name}</h2><dl class="summary"><dt>${COPY.licenseLabel}</dt><dd lang="en">${f.license}</dd><dt>${COPY.versionLabel}</dt><dd><span class="num">${f.version}</span></dd><dt>${COPY.usedInLabel}</dt><dd>${COPY.licenseUse[f.use]}</dd></dl>${disclosure(COPY.licenseOriginal, html`<pre class="license" lang="en">${l.text}</pre>`)}</section>`,
   );
   const body = html`${crumbs("/licenses", COPY.licensesTitle)}<h1>${COPY.licensesTitle}</h1><p>${COPY.licensesIntro}</p>${toc}${app}${sections}`;
   return htmlPage(config, 200, COPY.licensesTitle, body, { shell: "docs", nav: { kind: "anon" }, path: "/licenses", index: true, og: COPY.licensesIntro, docsNav: docsNav("/licenses") });

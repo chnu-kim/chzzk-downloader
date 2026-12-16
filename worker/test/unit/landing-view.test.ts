@@ -10,8 +10,8 @@ import { assetPath } from "../../src/http/assets";
 import { COPY } from "../../src/http/copy";
 import { DOCS } from "../../src/http/docs.generated";
 import type { Downloads, Release } from "../../src/http/landing";
-import { type DownloadModel, FAQ_PICKS, faqExcerpt, type LandingModel, renderDownload, renderLanding, SHOTS, shotFigure } from "../../src/http/landing-view";
-import type { MdPage } from "../../src/http/markup";
+import { type DownloadModel, FAQ_PICKS, faqExcerpt, helpInstallBlocks, type LandingModel, renderDownload, renderLanding, SHOTS, shotFigure } from "../../src/http/landing-view";
+import { type MdPage, renderBlocks } from "../../src/http/markup";
 
 const CONFIG = { authorizeUrl: "https://chzzk.example.invalid/authorize", publicOrigin: "https://worker.test" } as unknown as Config;
 const hex = (n: string) => n.repeat(64).slice(0, 64);
@@ -199,7 +199,8 @@ describe("휴대폰 안내와 서비스 공지", () => {
 });
 
 describe("히어로: 주 버튼·버전 줄·사실 줄·고지", () => {
-  const big = (t: string) => /<a class="btn btn-primary btn-xl" href="([^"]+)">([^<]*)<\/a><a href="\/download">([^<]*)<\/a>/.exec(t);
+  // 설치 파일 링크는 rel=nofollow다(크롤러가 릴리스 파일을 받아 R2 호출을 쓰지 않게, robots-allows-release-crawl)
+  const big = (t: string) => /<a class="btn btn-primary btn-xl" href="([^"]+)" rel="nofollow">([^<]*)<\/a><a href="\/download">([^<]*)<\/a>/.exec(t);
 
   it("mac은 dmg, Windows는 setup.exe, Linux는 AppImage. 옆 링크는 나머지 OS 이름", async () => {
     const cases = [
@@ -255,12 +256,15 @@ describe("히어로: 주 버튼·버전 줄·사실 줄·고지", () => {
     }
   });
 
-  it("사실 줄 넷과 경고 예고 줄(+ 설치 문서 링크가 있으면)", async () => {
+  it("사실 줄 넷과 경고 예고 줄: 받은 다음 할 일로 같은 페이지의 설치 방법을 가리킨다(감지한 OS면 그 접힘, hero-no-post-download-guide)", async () => {
     const t = await render(land("unknown", { kind: "none" }));
     const f = COPY.landing.facts;
     expect(t).toContain(`<ul class="facts"><li>${f.signed}</li><li>${f.sums}</li><li>${f.noAds}</li><li>${f.free}</li></ul>`);
-    const install = DOCS.find((d) => d.slug === "install");
-    expect(t).toContain(`<p class="meta">${COPY.warnPreview}${install === undefined ? "" : ` <a href="/docs/install">${COPY.docLink(install.title)}</a>`}</p>`);
+    expect(t).toContain(`<p class="meta">${COPY.warnPreview} <a href="#install">${COPY.installTitle}</a></p>`);
+    const mac = await render(land("mac"));
+    expect(mac).toContain(`<p class="meta">${COPY.warnPreview} <a href="#install-macos">${COPY.installHow("macOS")}</a></p>`);
+    // 그 앵커는 열린 접힘 자신이다
+    expect(mac).toContain('<details class="disclosure" id="install-macos" open>');
   });
 
   it("SHA-256 표와 다른 운영체제 표는 랜딩에 없다(/download가 맡는다)", async () => {
@@ -347,7 +351,10 @@ describe("주요 기능·개인정보와 보안", () => {
     expect(T.collect.body).toContain("앱 버전");
     expect(T.collect.body).toContain("운영체제");
     expect(T.collect.body).not.toMatch(/만 |뿐/);
-    expect(trust).toContain(`<li><a href="/privacy">${COPY.privacyTitle}</a></li><li><a href="/docs/install#verify">${COPY.landing.verifyLink}</a></li>`);
+    // 링크는 관련 카드 안 바닥 줄이다(격자 밖 외톨이 링크 줄이 없다, security-links-orphan)
+    expect(trust).toContain(`<h3>${T.collect.title}</h3><p>${T.collect.body}</p><p class="card-link"><a href="/privacy">${COPY.privacyTitle}</a></p>`);
+    expect(trust).toContain(`<h3>${T.verify.title}</h3><p>${T.verify.body}</p><p class="card-link"><a href="/docs/install#verify">${COPY.landing.verifyLink}</a></p>`);
+    expect(trust).not.toContain("doc-links");
   });
 });
 
@@ -370,22 +377,24 @@ describe("설치와 시작", () => {
     for (const ua of ["unknown", "phone", "bot"] as const) expect(await open(ua)).toEqual([]);
   });
 
-  it("macOS: macDamaged → ol(macMove · macTerminal + xattr 코드 + macXattrNote · macReopen) → 설치 방법 링크. 문서·도움말과 같은 세 단계(mac-install-steps-inconsistent)", async () => {
+  it("macOS: 도움말 원천(install-mac)을 그대로 그리고(끝의 도움말 링크 문단만 뺀다) → 설치 방법 링크. 경고가 단계 앞(help-install-warning-order)", async () => {
     const t = await render(land("mac"));
     const mac = t.slice(t.indexOf("</svg>macOS</summary>"), t.indexOf("</svg>Windows</summary>"));
-    inOrder(mac, [
-      COPY.macDamaged,
-      `<ol class="steps"><li>${COPY.macMove}</li><li>${COPY.macTerminal}<pre><code class="selectable">xattr -dr com.apple.quarantine &quot;/Applications/VOD 클립 다운로더.app&quot;</code></pre><p>${COPY.macXattrNote}</p></li><li>${COPY.macReopen}</li></ol>`,
-      `<p><a href="/docs/install#macos">${COPY.installHow("macOS")}</a></p>`,
-    ]);
+    const blocks = helpInstallBlocks("install-mac");
+    expect(blocks.length).toBeGreaterThan(0);
+    expect(blocks.at(-1)?.t).toBe("ol");
+    inOrder(mac, [renderHtml(renderBlocks(blocks, "mac-steps")), `<p><a href="/docs/install#macos">${COPY.installHow("macOS")}</a></p>`]);
+    inOrder(mac, ["tone-warning", '<ol class="steps">', `<pre><code class="selectable">xattr -dr com.apple.quarantine &quot;/Applications/VOD 클립 다운로더.app&quot;</code></pre></li>`]);
     expect(mac).not.toContain("단추");
+    expect(mac).not.toContain('href="/help');
   });
 
-  it("Windows: winSac 경고 Notice가 단계 앞이다", async () => {
+  it("Windows: 경고 Notice가 단계 앞이다(도움말 원천 install-windows)", async () => {
     const t = await render(land("windows"));
     const win = t.slice(t.indexOf("</svg>Windows</summary>"), t.indexOf("</svg>Linux</summary>"));
-    const iSac = win.indexOf(COPY.winSac);
-    expect(win.slice(0, iSac)).toContain("tone-warning");
+    const iSac = win.indexOf("tone-warning");
+    expect(iSac).toBeGreaterThan(-1);
+    expect(win).toContain(renderHtml(renderBlocks(helpInstallBlocks("install-windows"), "win-steps")));
     // 단계 목록은 도움말 install-windows의 목록을 그대로 읽는다(세 단계, 원천 하나)
     const ol = win.indexOf("<ol");
     expect(iSac).toBeLessThan(ol);
@@ -395,7 +404,9 @@ describe("설치와 시작", () => {
 
   it("Linux: 버전을 알면 실제 파일 이름, 모르면 자리표시", async () => {
     const linux = (await render(land("linux"))).split("</svg>Linux</summary>")[1] ?? "";
-    expect(linux).toContain(`chmod +x ${FILES.appimage}`);
+    // 문서와 같은 세 줄 명령(home-linux-steps-incomplete)
+    expect(linux).toContain(`sudo apt install libfuse2\nchmod +x ${FILES.appimage}\n./${FILES.appimage}</code></pre>`);
+    expect(linux).toContain(`<p>${COPY.linuxAppImage}</p>`);
     expect(linux).toContain(`sudo apt install ./${FILES.deb}`);
     const none = await render(land("linux", { kind: "none" }));
     expect(none).toContain(`chmod +x ${COPY.savedFile}`);
@@ -436,7 +447,7 @@ describe("내 기기 관리·자주 묻는 질문·도움", () => {
     };
     expect(renderHtml(faqExcerpt(page))).toBe(
       // 질문은 다른 카드 격자와 같은 글자 제목, 답으로 가는 링크는 카드 바닥 하나(보조 기술에는 질문이 붙는다)
-      `<ul class="grid-feature faq-excerpt"><li class="feature"><h3>받을 수 있는 영상의 범위</h3><p class="card-link"><a href="/docs/faq#whose-videos">${COPY.landing.faqMore}<span class="sr-only">: 받을 수 있는 영상의 범위</span></a></p></li><li class="feature"><h3>이용 요금</h3><p class="card-link"><a href="/docs/faq#price">${COPY.landing.faqMore}<span class="sr-only">: 이용 요금</span></a></p></li></ul><p><a href="/docs/faq">${COPY.landing.faqAll}</a></p>`,
+      `<ul class="grid-feature help-cards faq-excerpt"><li class="feature"><h3>받을 수 있는 영상의 범위</h3><p class="card-link"><a href="/docs/faq#whose-videos">${COPY.landing.faqMore}<span class="sr-only">: 받을 수 있는 영상의 범위</span></a></p></li><li class="feature"><h3>이용 요금</h3><p class="card-link"><a href="/docs/faq#price">${COPY.landing.faqMore}<span class="sr-only">: 이용 요금</span></a></p></li></ul><p><a href="/docs/faq">${COPY.landing.faqAll}</a></p>`,
     );
     // 질문 바로 다음 문단이 답이면 그 첫 문단을 붙인다(질문 + 한 줄 답, sparse-link-sections)
     const withAnswer: MdPage = { ...page, blocks: [{ t: "h3", id: "price", text: "이용 요금" }, { t: "p", c: ["무료입니다."] }] };
@@ -459,7 +470,8 @@ describe("내 기기 관리·자주 묻는 질문·도움", () => {
       `<h3>${COPY.docsTitle}</h3><p>${COPY.landing.helpDocs.body}</p><p class="card-link"><a href="/docs">${COPY.seeDocs}</a></p>`,
       `<h3>${COPY.helpTitle}</h3><p>${COPY.landing.helpTopics.body}</p><p class="card-link"><a href="/help">${COPY.seeHelp}</a></p>`,
       `<h3 id="start">${COPY.landing.devicesTitle}</h3>`,
-      `<h3>${COPY.contactMail}</h3><p>${COPY.landing.contact}</p><p>${COPY.reportHelp}</p><p class="card-link"><a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a></p>`,
+      // 문의 메일 카드는 한 문단(보고 정보 복사 안내 + 경고 한 번, home-mail-card-duplicate)
+      `<h3>${COPY.contactMail}</h3><p>${COPY.landing.contact}</p><p class="card-link"><a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a></p>`,
     ]);
     expect(help).not.toContain(`href="/download">${COPY.seeFiles}</a></div>`);
     expect(help).not.toContain("btn-primary");
@@ -499,7 +511,9 @@ describe("설치 파일 /download(ADR-0045)", () => {
       // 배지는 낭독에서 괄호로 갈린다(‘Windows 이 컴퓨터’로 이어 읽히지 않게)
       expect(card).toContain(`<span class="badge"><span class="sr-only">(</span>${COPY.thisComputer}<span class="sr-only">)</span></span>`);
       const file = FILES[id];
-      expect(card).toMatch(new RegExp(`<a class="btn btn-primary btn-lg" href="/releases/${V}/${file.replace(/\./g, "\\.")}">[^<]+ 받기</a>`));
+      expect(card).toContain(`<a class="btn btn-primary btn-lg" href="/releases/${V}/${file}" rel="nofollow">${COPY.getFor({ macos: "macOS", windows: "Windows", linux: "Linux" }[os])}</a>`);
+      // 모든 카드(감지한 카드 포함)에 그 OS 파일 표로 가는 링크(download-windows-card-no-files-link)
+      for (const k of ["macos", "windows", "linux"]) expect(count(t, new RegExp(`<p class="card-link"><a href="#${k}">`, "g"))).toBe(1);
     }
   });
 
@@ -517,24 +531,25 @@ describe("설치 파일 /download(ADR-0045)", () => {
     }
   });
 
-  it("운영체제 절: h2 ‘{OS} 설치 파일’(카드 제목과 다르다), 표(숨긴 caption·th scope·행머리·같은 열 폭), 파일 이름은 _·-·. 뒤에서만 끊긴다, 받기는 작은 테두리 버튼, 경고 예고는 Windows·macOS만", async () => {
+  it("운영체제 절: 띠 h2 ‘운영체제별 설치 파일’ 아래 h3 ‘{OS} 설치 파일’(download-h2-two-sizes), 표(숨긴 caption·th scope·행머리·같은 열 폭), 파일 이름은 _·-·. 뒤에서만 끊긴다, 받기는 작은 테두리 버튼, 경고 예고는 Windows·macOS만", async () => {
     const t = await dl(dlm("mac"));
-    inOrder(t, ['<h2 id="macos">', '<h2 id="windows">', '<h2 id="linux">']);
-    const win = t.slice(t.indexOf('<h2 id="windows">'), t.indexOf('<h2 id="linux">'));
-    expect(win).toContain(`<h2 id="windows">${COPY.osFilesTitle("Windows")}</h2>`);
+    inOrder(t, [`<h2 id="files">${COPY.osFilesSection}</h2>`, '<h3 id="macos">', '<h3 id="windows">', '<h3 id="linux">', '<h2 id="checksums">']);
+    const win = t.slice(t.indexOf('<h3 id="windows">'), t.indexOf('<h3 id="linux">'));
+    expect(win).toContain(`<h3 id="windows">${COPY.osFilesTitle("Windows")}</h3>`);
     expect(win).toContain(`<caption id="files-windows"><span class="sr-only">${COPY.osFilesTitle("Windows")}</span></caption>`);
     expect(win).toContain(COPY.warnPreview);
-    const linux = t.slice(t.indexOf('<h2 id="linux">'), t.indexOf('<h2 id="checksums">'));
+    const linux = t.slice(t.indexOf('<h3 id="linux">'), t.indexOf('<h2 id="checksums">'));
     expect(linux).not.toContain(COPY.warnPreview);
     expect(linux).toContain(`<a href="/docs/install#linux">${COPY.installHow("Linux")}</a>`);
     expect(win).toContain('<table class="stack files" role="table" aria-labelledby="files-windows">');
-    expect(win).toContain(`<th scope="col" role="columnheader">${COPY.colFormat}</th><th scope="col" role="columnheader">${COPY.colFile}</th>`);
+    expect(win).toContain(`<th scope="col" role="columnheader">${COPY.colKind}</th><th scope="col" role="columnheader">${COPY.colFile}</th>`);
     expect(win).toContain(
-      `<tr role="row"><th scope="row" role="rowheader">${COPY.artifact.setup}</th><td role="cell" data-label="${COPY.colFile}"><code>${wbr(FILES.setup)}</code></td><td role="cell" class="cell-action"><a class="btn btn-sm" href="/releases/${V}/${FILES.setup}">${COPY.getFile("setup.exe")}</a></td></tr>`,
+      `<tr role="row"><th scope="row" role="rowheader">${COPY.artifact.setup}</th><td role="cell" data-label="${COPY.colFile}"><code>${wbr(FILES.setup)}</code></td><td role="cell" class="cell-action"><a class="btn btn-sm" href="/releases/${V}/${FILES.setup}" rel="nofollow">${COPY.getFile("EXE")}</a></td></tr>`,
     );
-    expect(win).toContain(`<a class="btn btn-sm" href="/releases/${V}/${FILES.msi}">${COPY.getFile("msi")}</a>`);
+    // 표 버튼은 대문자 파일 종류 하나의 표기다(download-button-and-column-labels)
+    expect(win).toContain(`<a class="btn btn-sm" href="/releases/${V}/${FILES.msi}" rel="nofollow">${COPY.getFile("MSI")}</a>`);
     // macOS 절은 Apple Silicon 한 줄을 늘 보인다
-    expect(t.slice(t.indexOf('<h2 id="macos">'), t.indexOf('<h2 id="windows">'))).toContain(COPY.appleSiliconOnly);
+    expect(t.slice(t.indexOf('<h3 id="macos">'), t.indexOf('<h3 id="windows">'))).toContain(COPY.appleSiliconOnly);
   });
 
   it("파일 확인(#checksums): SHA-256 표는 행마다 파일 이름(링크가 아닌 code, 밑줄이 _를 덮지 않게)과 해시, 확인 방법 링크", async () => {
@@ -562,13 +577,15 @@ describe("설치 파일 /download(ADR-0045)", () => {
     for (const f of Object.values(FILES)) expect(t).toContain(`href="/releases/${V}/${f}"`);
   });
 
-  it("설치한 뒤: 자기 띠(파일 확인 띠 밖), 처음 열기 → 로그인 → 받기 번호 목록 + 처음 쓰기 문서. 설치 방법 링크는 운영체제 절마다 하나뿐이다", async () => {
+  it("설치한 뒤: 자기 띠(파일 확인 띠 밖), 처음 열기 → 로그인 → 받기 번호 목록 + 처음 쓰기 문서. 1단계는 경고 창이 있는 두 OS의 설치 방법을 링크 이름으로 가리킨다", async () => {
     const t = await dl(dlm("mac"));
     const after = t.slice(t.indexOf('<h2 id="install">'), t.indexOf("</main>"));
     expect(t).toContain(`<div class="band band-surface"><div class="frame"><h2 id="install">${COPY.afterInstallTitle}</h2>`);
     inOrder(after, [COPY.afterInstallOpen.title, COPY.landing.steps.login.title, COPY.landing.steps.get.title, '<a href="/docs/start">']);
     expect(count(after, /<li>/g)).toBe(3);
-    for (const os of ["macos", "windows", "linux"]) expect(count(t, new RegExp(`href="/docs/install#${os}"`, "g"))).toBe(1);
+    expect(after).toContain(`${COPY.afterInstallOpen.body} <a href="/docs/install#macos">${COPY.installHow("macOS")}</a> · <a href="/docs/install#windows">${COPY.installHow("Windows")}</a></li>`);
+    expect(COPY.afterInstall).not.toContain(COPY.afterInstallOpen.title);
+    for (const [os, n] of [["macos", 2], ["windows", 2], ["linux", 1]] as const) expect(count(t, new RegExp(`href="/docs/install#${os}"`, "g"))).toBe(n);
   });
 
   it("휴대폰: 안내가 h1 앞이고 행은 모두 있다", async () => {

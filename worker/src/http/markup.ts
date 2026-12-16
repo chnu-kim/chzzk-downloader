@@ -158,16 +158,42 @@ function listItem(it: ListItem): SafeHtml {
   return html`<li>${renderInline(it.c)}${sub}</li>`;
 }
 
+/** 글 속 낱말을 링크로 바꾼다(낱말마다 처음 한 번). 글자는 원천 그대로다(링크 이름 = 목적지 제목) */
+export function linkWords(text: string, links: readonly (readonly [string, string])[]): SafeHtml {
+  const parts: (string | SafeHtml)[] = [];
+  let rest = text;
+  for (const [word, href] of links) {
+    const i = rest.indexOf(word);
+    if (i < 0) continue;
+    parts.push(rest.slice(0, i), html`<a href="${href}">${word}</a>`);
+    rest = rest.slice(i + word.length);
+  }
+  parts.push(rest);
+  return html`${parts}`;
+}
+
+/** 제목과 표 이름이 같은 말인지: 제목의 낱말(조 번호 뺌)이 모두 표 이름에 있다(‘처리하는 항목’ ⊂ ‘처리하는 개인정보 항목’) */
+export function sameTitle(heading: string, caption: string): boolean {
+  const words = (s: string): string[] => s.replace(/^제\d+조\s*/, "").split(/[\s·]+/).filter((w) => w !== "");
+  const h = words(heading);
+  const c = caption.replace(/\s+/g, "");
+  return h.length > 0 && h.every((w) => c.includes(w));
+}
+
 /**
  * 블록 목록 → HTML. idBase는 표 caption id(가로 스크롤 영역의 이름)의 접두다(페이지 안에서 겹치지 않게 장마다 다르게 준다).
- * h2·h3의 id는 원천의 {#id} 그대로다(영구 앵커)
+ * h2·h3의 id는 원천의 {#id} 그대로다(영구 앵커). sectionEnd를 주면 h2 절이 끝날 때마다(다음 h2 앞과 맨 끝) 그것을 넣는다(차례로 돌아가기)
  */
-export function renderBlocks(blocks: readonly Block[], idBase: string): SafeHtml {
+export function renderBlocks(blocks: readonly Block[], idBase: string, sectionEnd?: SafeHtml): SafeHtml {
   let table = 0;
-  return html`${blocks.map((b) => {
+  let inSection = false;
+  const body = blocks.map((b, i) => {
     switch (b.t) {
-      case "h2":
-        return html`<h2 id="${b.id}">${b.text}</h2>`;
+      case "h2": {
+        const end = inSection && sectionEnd !== undefined ? sectionEnd : "";
+        inSection = true;
+        return html`${end}<h2 id="${b.id}">${b.text}</h2>`;
+      }
       case "h3":
         return html`<h3 id="${b.id}">${b.text}</h3>`;
       case "p":
@@ -181,7 +207,11 @@ export function renderBlocks(blocks: readonly Block[], idBase: string): SafeHtml
       case "table": {
         table++;
         const rows = b.rows.map((r) => ({ head: renderInline(r[0] ?? []), cells: r.slice(1).map((c) => renderInline(c)) }));
-        return dataTable({ id: `${idBase}-table-${table}`, caption: b.caption, head: b.head, rows });
+        // 바로 앞 제목과 같은(한쪽이 다른 쪽을 품는) 표 이름은 보조 기술에만 둔다(제목이 두 번 보이지 않게). 행 머리 + 값 하나의 두 열 표는
+        // 휴대폰 카드에서 값 앞 열 머리 글자를 생략한다(‘내용’ 같은 이름표가 소음이 되지 않게, 사이트 개편 3회차)
+        const prev = blocks[i - 1];
+        const hidden = (prev?.t === "h2" || prev?.t === "h3") && sameTitle(prev.text, b.caption);
+        return dataTable({ id: `${idBase}-table-${table}`, caption: b.caption, head: b.head, rows, ...(hidden ? { captionHidden: true } : {}), ...(b.head.length === 2 ? { bare: true } : {}) });
       }
       case "figure": {
         const cap = b.caption === null ? "" : html`<figcaption>${b.caption}</figcaption>`;
@@ -197,5 +227,6 @@ export function renderBlocks(blocks: readonly Block[], idBase: string): SafeHtml
         return html`<div class="notice notice-inline tone-${b.tone}${b.tone === "warning" ? " callout-warning" : ""}">${icon(b.tone === "info" ? "info" : "triangle-alert")}<div class="notice-text">${ps}</div></div>`;
       }
     }
-  })}`;
+  });
+  return html`${body}${inSection && sectionEnd !== undefined ? sectionEnd : ""}`;
 }

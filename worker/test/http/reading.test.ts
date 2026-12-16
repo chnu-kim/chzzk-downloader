@@ -71,9 +71,15 @@ describe.each(PAGES)("%s", (path) => {
     expect(count(header, /aria-current="page"/g)).toBe(path === "/help" ? 1 : 0);
     const docsNavHtml = /<nav class="docs-nav"[\s\S]*?<\/nav>/.exec(t)?.[0] ?? "";
     expect(docsNavHtml).toContain(`<a href="${path}" aria-current="page">`);
-    // 위치 줄(crumbs)의 마지막 칸도 이 페이지다(문서 장과 같은 길 찾기, legal-no-crumbs)
-    expect(navOfCrumbs(t)).toContain('aria-current="page"');
-    expect(count(t, /aria-current="page"/g)).toBe(path === "/help" ? 3 : 2);
+    // 위치 줄(crumbs)의 마지막 칸도 이 페이지다(문서 장과 같은 길 찾기, legal-no-crumbs). /help는 머리글 [도움말]이 현재 위치라 위치 줄을 두지 않는다
+    if (path === "/help") expect(navOfCrumbs(t)).toBe("");
+    else expect(navOfCrumbs(t)).toContain('aria-current="page"');
+    expect(count(t, /aria-current="page"/g)).toBe(2);
+    // 정책 페이지는 위치 줄 첫 칸이 [문서]이므로 머리글 [문서]도 현재 구역이다(docs-header-current-missing)
+    if (path !== "/help") {
+      expect(header).toContain('<a href="/docs" aria-current="true">');
+      expect(navOfCrumbs(t)).toContain('<a href="/docs">');
+    }
     const footer = /<footer[\s\S]*<\/footer>/.exec(t)?.[0] ?? "";
     for (const p of PAGES) expect(footer).toContain(`href="${p}">${TITLES[p]}</a></li>`);
     expect(t).toContain(COPY.notice.unofficial);
@@ -105,11 +111,11 @@ const navOfCrumbs = (t: string): string => /<nav class="crumbs"[\s\S]*?<\/nav>/.
 
 describe("/help", () => {
   const helpText = async (): Promise<string> => (await new Browser().get("/help")).text();
-  const sectionOf = (t: string, id: string): string => new RegExp(`<section class="help-topic" aria-labelledby="${id}">([\\s\\S]*?)</section>`).exec(t)?.[1] ?? "";
+  const sectionOf = (t: string, id: string): string => new RegExp(`<section class="help-topic"><h2 id="${id}">([\\s\\S]*?)</section>`).exec(t)?.[1] ?? "";
 
   it("h1 다음은 요지(helpIntro) 한 문단이고, 차례는 묶음 이름 + 절 링크다(묶음 순서 = HELP_GROUPS)", async () => {
     const t = await helpText();
-    expect(t).toContain(`</h1><p class="lead">${escapeHtml(COPY.helpIntro)}</p><nav class="toc help-toc" aria-labelledby="help-toc-title"><p class="toc-title" id="help-toc-title">${COPY.tocTitle}</p>`);
+    expect(t).toContain(`</h1><p class="lead">${escapeHtml(COPY.helpIntro)}</p><nav class="toc help-toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p>`);
     const toc = /<nav class="toc help-toc"[\s\S]*?<\/nav>/.exec(t)?.[0] ?? "";
     const names = [...toc.matchAll(/<p class="toc-group" id="toc-([a-z]+)">([^<]+)<\/p><ul aria-labelledby="toc-\1">/g)].map((m) => [m[1], m[2]]);
     expect(names).toEqual(HELP_GROUPS.map((g) => [g.key, HELP_GROUP_LABELS[g.key]]));
@@ -132,15 +138,16 @@ describe("/help", () => {
     expect(HELP.length).toBeGreaterThan(0);
     for (const a of HELP) {
       expect(count(t, new RegExp(`<h2 id="${a.id}">`, "g"))).toBe(1);
-      expect(t).toContain(`<section class="help-topic" aria-labelledby="${a.id}"><h2 id="${a.id}">${escapeHtml(a.title)}</h2>`);
+      // 절은 이름 없는 section이다: region 랜드마크는 /me·/admin 같은 독립 작업 단위에만 쓴다(help-region-landmark-overload)
+      expect(t).toContain(`<section class="help-topic"><h2 id="${a.id}">${escapeHtml(a.title)}</h2>`);
     }
-    const order = [...t.matchAll(/<section class="help-topic" aria-labelledby="([a-z0-9-]+)">/g)].map((m) => m[1]);
+    const order = [...t.matchAll(/<section class="help-topic"><h2 id="([a-z0-9-]+)">/g)].map((m) => m[1]);
     expect(order).toEqual(HELP_GROUPS.flatMap((g) => g.ids));
     expect(order.at(-1)).toBe(HELP_REPORT_ID);
     expect(t).not.toContain("<details");
     // id는 절 h2, 차례 이름(help-toc-title·toc-묶음), 표 caption(<id>-table-N)에만 있다(본문 안내에 id가 새지 않는다)
     const main = /<main [^>]*>([\s\S]*)<\/main>/.exec(t)?.[1] ?? "";
-    const allowed = new Set([...HELP.map((a) => a.id), "help-toc-title", ...HELP_GROUPS.map((g) => `toc-${g.key}`)]);
+    const allowed = new Set([...HELP.map((a) => a.id), "toc-title", ...HELP_GROUPS.map((g) => `toc-${g.key}`)]);
     for (const m of main.matchAll(/<(\w+)[^>]* id="([^"]+)"/g)) {
       const id = m[2] ?? "";
       if (/^[a-z0-9-]+-table-\d+$/.test(id)) continue;
@@ -155,11 +162,12 @@ describe("/help", () => {
     const link = `<p class="help-more"><a href="#${HELP_REPORT_ID}">${escapeHtml(`${COPY.helpGroups.report}: ${report?.title ?? ""}`)}</a></p>`;
     for (const a of HELP) {
       const body = sectionOf(t, a.id);
+      // 절 끝: (문제 보고 링크) → 차례로 돌아가기(휴대폰에서 긴 페이지를 되짚는 길, mobile-long-pages-no-toc-return)
+      const back = `<p class="toc-back"><a href="#toc-title">${COPY.tocBack}</a></p>`;
+      expect(body.endsWith(back), a.id).toBe(true);
       if (a.id === HELP_REPORT_ID) expect(body).not.toContain('class="help-more"');
-      else expect(body.endsWith(link), a.id).toBe(true);
+      else expect(body.endsWith(link + back), a.id).toBe(true);
     }
-    // 옛 원천의 공통 끝 문단은 남지 않는다
-    expect(t).not.toContain(escapeHtml(COPY.reportHelp));
   });
 
   it("문제 보고 절: 메일 주소가 글자 그대로 보이는 mailto 링크, 자주 묻는 질문·문서로 가는 길, 쿠키·비밀번호 경고", async () => {
@@ -178,11 +186,10 @@ describe("/help", () => {
     expect(HELP.find((a) => a.id === "editors")?.title).toBe("다른 채널의 영상 받기");
   });
 
-  it("macOS 절의 명령은 랜딩과 같은 글자다(COPY.macXattr = tauri.conf.json productName, spec-ia §3.3-4)", async () => {
+  it("macOS 절의 명령은 설치 문서와 같은 글자다(앱 이름 = tauri.conf.json productName, worker-config checkLandingAppName)", async () => {
     const body = sectionOf(await helpText(), "install-mac");
     // 명령은 2단계 항목 안의 코드 블록이다(mac-command-after-last-step). 넘치지 않게 줄을 접으므로 탭 정지가 없다(needless-tab-stops)
-    expect(body).toContain(`<pre><code class="selectable">${escapeHtml(COPY.macXattr)}</code></pre></li>`);
-    expect(body).toContain(escapeHtml(COPY.macXattrNote));
+    expect(body).toContain(`<pre><code class="selectable">${escapeHtml('xattr -dr com.apple.quarantine "/Applications/VOD 클립 다운로더.app"')}</code></pre></li>`);
   });
 
   it("끝에 문서 순서의 이전·다음이 있다(/help는 문서 목록의 한 칸이다)", async () => {
@@ -404,15 +411,16 @@ describe("/terms", () => {
 });
 
 describe("/licenses", () => {
-  it("첫 문단 → 목차 → 항목마다 section(h2 + 한 줄 요약 dl + 원문 pre lang=en)", async () => {
+  it("첫 문단 → 목차 → 항목마다 이름 없는 section(h2 + 한 줄 요약 dl + 접힌 고지 원문 pre lang=en)", async () => {
     const t = await (await new Browser().get("/licenses")).text();
     expect(t).toContain(`</h1><p>${COPY.licensesIntro}</p><nav class="toc" aria-labelledby="toc-title">`);
     expect(LICENSES.length).toBeGreaterThan(0);
     for (const l of LICENSES) {
       const f = LICENSE_FACTS[l.name];
       expect(t).toContain(`<li><a href="#${f.id}">${escapeHtml(l.name)}</a></li>`);
-      expect(t).toContain(`<section aria-labelledby="${f.id}"><h2 id="${f.id}">${escapeHtml(l.name)}</h2><dl class="summary">`);
-      expect(t).toContain(`<pre class="license" lang="en">${escapeHtml(l.text)}</pre></section>`);
+      expect(t).toContain(`<section><h2 id="${f.id}">${escapeHtml(l.name)}</h2><dl class="summary">`);
+      // 고지 원문은 접힘 안에 둔다(긴 회색 상자가 페이지를 차지하지 않게, licenses-raw-markdown)
+      expect(t).toContain(`<pre class="license" lang="en">${escapeHtml(l.text)}</pre></div></details></section>`);
     }
   });
 
@@ -427,7 +435,13 @@ describe("/licenses", () => {
 
   it("앱 자체의 라이선스가 맨 앞 절(#app)이고 저장소 주소·경로가 없다(K6)", async () => {
     const t = await (await new Browser().get("/licenses")).text();
-    expect(t).toContain(`<section aria-labelledby="app"><h2 id="app">${COPY.siteName}</h2>`);
+    // 이름은 ‘앱 라이선스’다(머리글 사이트 이름과 같은 링크 이름을 피한다, docs-same-name-links)
+    expect(t).toContain(`<section><h2 id="app">${COPY.appLicenseTitle}</h2>`);
+    expect(t).toContain(`<li><a href="#app">${COPY.appLicenseTitle}</a></li>`);
+    // 원문은 산문으로 그린다: 영어 본문(lang=en), 절 제목은 h3, 첫 줄 고지(운영자 표기)만 한국어
+    expect(t).toContain('<div class="license-text" lang="en"><p lang="ko">Required Notice:');
+    expect(t).toContain('<h3 lang="en">Acceptance</h3>');
+    expect(t).toContain(`<p class="meta">${COPY.appLicenseNoticeNote}</p>`);
     expect(t.indexOf('id="app"')).toBeLessThan(t.indexOf('id="lucide"'));
     expect(APP_LICENSE).toContain("PolyForm Strict License 1.0.0");
     expect(t).not.toMatch(/Used in:|app\/src\/|github\.com\/chnu-kim/);

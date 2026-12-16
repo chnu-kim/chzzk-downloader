@@ -9,7 +9,7 @@ import { formatDate } from "./format";
 import { HELP } from "./help.generated";
 import { htmlPage } from "./layout";
 import { LEGAL } from "./legal.generated";
-import { type Block, type Inline, type MdPage, renderBlocks, renderInline } from "./markup";
+import { type Block, type Inline, linkWords, type MdPage, renderBlocks, renderInline } from "./markup";
 import { type StatusLink, statusCard } from "./pages";
 
 /** YYYY-MM-DD → 2026. 12. 16.(D49) */
@@ -65,7 +65,7 @@ export function pager(path: string): SafeHtml | "" {
   const next = PAGER_ORDER[i + 1];
   if (prev === undefined && next === undefined) return "";
   const link = (p: { href: string; title: string }, label: string, rel: string) =>
-    html`<a href="${p.href}" rel="${rel}"><span class="pager-label">${label}</span>${p.title}</a>`;
+    html`<a href="${p.href}" rel="${rel}"><span class="pager-label">${label}</span><span class="pager-title">${p.title}</span></a>`;
   return html`<nav class="pager" aria-label="${COPY.pagerNav}">${prev === undefined ? "" : link(prev, COPY.prevLabel, "prev")}${next === undefined ? "" : link(next, COPY.nextLabel, "next")}</nav>`;
 }
 
@@ -94,6 +94,16 @@ export function anchorTitle(href: string): string | undefined {
  */
 export const COMMON_PROBLEMS: readonly string[] = ["/help#install-mac", "/help#install-windows", "/help#login-denied", "/docs/faq#stalled", "/help#disk-full"];
 
+/** FAQ 차례: 묶음 이름(목록 이름 글자) + 질문 링크 목록을 칸 격자로(도움말 차례 help-toc-groups와 같은 모양) */
+function faqTocOf(b: Extract<Block, { t: "ol" | "ul" }>): SafeHtml {
+  const groups = b.items.map((it, i) => {
+    const id = `faq-toc-${String(i)}`;
+    const links = (it.sub?.items ?? []).map((s) => html`<li>${renderInline(s)}</li>`);
+    return html`<div><p class="toc-group" id="${id}">${renderInline(it.c)}</p><ul aria-labelledby="${id}">${links}</ul></div>`;
+  });
+  return html`<nav class="toc help-toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p><div class="help-toc-groups">${groups}</div></nav>`;
+}
+
 /** 자주 묻는 질문 장의 slug */
 export const FAQ_SLUG = "faq";
 
@@ -104,30 +114,44 @@ export const FAQ_SLUG = "faq";
  */
 function faqBody(page: MdPage): SafeHtml {
   const runs: { item: boolean; blocks: Block[] }[] = [];
+  let tocDone = false;
+  let faqToc: SafeHtml | "" = "";
   for (const b of page.blocks) {
+    // 첫 h2 앞의 묶음 목록(‘- 앱 소개’ 아래 질문 링크)은 차례 상자로 그린다(사이트 개편 3회차: 맨 목록이 본문처럼 보였다)
+    if (!tocDone && b.t === "ul" && b.items.every((it) => it.sub !== undefined)) {
+      tocDone = true;
+      runs.push({ item: false, blocks: [] });
+      faqToc = faqTocOf(b);
+      continue;
+    }
     const last = runs.at(-1);
     if (b.t === "h3") runs.push({ item: true, blocks: [b] });
     else if (b.t === "h2" || last === undefined) runs.push({ item: false, blocks: [b] });
     else last.blocks.push(b);
   }
   return html`${runs.map((r, i) => {
+    if (r.blocks.length === 0) return faqToc;
     const inner = renderBlocks(r.blocks, `${page.slug}-${String(i)}`);
     return r.item ? html`<div class="faq-item">${inner}</div>` : inner;
   })}`;
 }
 
-/** GET /docs: 문서 전체 지도(묶음마다 장 제목 링크 + 요지 한 줄) → 자주 찾는 문제 → 문의 한 줄 */
+/**
+ * GET /docs: 문서 전체 지도. 묶음마다 장 카드(제목 링크 + 요지, 왼쪽 목록과 역할을 나눈다) → 자주 찾는 문제 → 문의 한 줄.
+ * 요지 문장의 ‘도움말’·‘자주 묻는 질문’은 그 페이지 링크다(사이트 개편 3회차)
+ */
 export function renderDocsHome(config: Config): Response {
   const groups = DOCS_NAV.map(
     (g) =>
-      html`<h2>${g.title}</h2><ul class="doc-links">${g.items.map((it) => html`<li><a href="${it.href}">${it.title}</a>${it.summary === null ? "" : html`<p class="meta">${it.summary}</p>`}</li>`)}</ul>`,
+      html`<h2>${g.title}</h2><ul class="grid-card doc-cards">${g.items.map((it) => html`<li class="feature"><h3><a href="${it.href}">${it.title}</a></h3>${it.summary === null ? "" : html`<p>${it.summary}</p>`}</li>`)}</ul>`,
   );
   const common = COMMON_PROBLEMS.flatMap((href) => {
     const title = anchorTitle(href);
     return title === undefined ? [] : [html`<li><a href="${href}">${title}</a></li>`];
   });
   const contact = html`<p>${COPY.docsContact} <a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a></p>`;
-  const body = html`<h1>${COPY.docsTitle}</h1><p class="lead">${COPY.docsIntro}</p>${groups}<h2>${COPY.docsCommonTitle}</h2><ul class="doc-links">${common}</ul>${contact}`;
+  const intro = linkWords(COPY.docsIntro, [[COPY.helpTitle, "/help"], [COPY.faqTitle, "/docs/faq"]]);
+  const body = html`<h1>${COPY.docsTitle}</h1><p class="lead">${intro}</p>${groups}<h2>${COPY.docsCommonTitle}</h2><ul class="doc-links">${common}</ul>${contact}`;
   return htmlPage(config, 200, COPY.docsTitle, body, { shell: "docs", nav: { kind: "anon" }, path: "/docs", index: true, og: COPY.docsIntro, docsNav: docsNav("/docs") });
 }
 
@@ -177,6 +201,15 @@ function legalSummary(head: { readonly id: string; readonly text: string }, inne
   return html`<section class="legal-summary" aria-labelledby="${head.id}"><h2 id="${head.id}">${head.text}</h2>${parts}</section>`;
 }
 
+/** 차례로 돌아가기 링크(긴 문서의 절 끝, 1200 미만에서만 보인다: 그 위에서는 목차가 오른쪽에 붙어 있다) */
+export const tocBack = (): SafeHtml => html`<p class="toc-back"><a href="#toc-title">${COPY.tocBack}</a></p>`;
+
+/** 블록을 h2마다 끊어 그리고 둘째 h2부터 그 앞에 차례로 돌아가기를 둔다(마지막 절 뒤에도 하나). 목차가 없는 짧은 문서는 그대로 */
+function withTocBack(blocks: readonly Block[], idBase: string): SafeHtml {
+  const h2s = blocks.filter((b) => b.t === "h2").length;
+  return h2s < TOC_MIN_H2 ? renderBlocks(blocks, idBase) : renderBlocks(blocks, idBase, tocBack());
+}
+
 /** 정책 목차: 조(h2)마다 한 줄. 요약 절은 목차 앞에 있으므로 넣지 않는다. 600 이상에서 두 단 */
 function legalToc(blocks: readonly Block[]): SafeHtml | "" {
   const h2s = blocks.flatMap((b) => (b.t === "h2" ? [b] : []));
@@ -206,7 +239,7 @@ export function renderLegal(config: Config, page: MdPage): Response {
     page.updated === null ? "" : html` · ${COPY.updatedLabel} <time class="num" datetime="${page.updated}">${dateText(page.updated)}</time>`,
     history === undefined || history.t !== "h2" && history.t !== "h3" ? "" : html` · <a href="#${history.id}">${history.text}</a>`,
   ];
-  const body = html`${crumbs(path, page.title)}<h1>${page.title}</h1><p class="meta">${dates}</p>${renderBlocks(intro, `${page.slug}-intro`)}${summary}${legalToc(rest)}${renderBlocks(rest, page.slug)}`;
+  const body = html`${crumbs(path, page.title)}<h1>${page.title}</h1><p class="meta">${dates}</p>${renderBlocks(intro, `${page.slug}-intro`)}${summary}${legalToc(rest)}${withTocBack(rest, page.slug)}`;
   return htmlPage(config, 200, page.title, body, { shell: "docs", nav: { kind: "anon" }, path, index: true, docsNav: docsNav(path), ...(page.summary === null ? {} : { og: page.summary }) });
 }
 

@@ -8,8 +8,8 @@ import { assetPath } from "../../src/http/assets";
 import { COPY } from "../../src/http/copy";
 import { LEGAL } from "../../src/http/legal.generated";
 import type { FlashKind } from "../../src/http/flash";
-import { FOOTER, htmlPage, type Shell, THEME_COLOR } from "../../src/http/layout";
-import { busyPage, consentBlock, donePage, loginConfirmPage, NEXT, noticePage, outdatedPage, rateLimitedPage, retryWait, serverErrorPage, termsEffective } from "../../src/http/pages";
+import { DOCS_SECTION_PAGES, FOOTER, htmlPage, type Shell, THEME_COLOR } from "../../src/http/layout";
+import { busyPage, consentAfter, consentBlock, donePage, loginConfirmPage, NEXT, noticePage, outdatedPage, rateLimitedPage, retryWait, serverErrorPage, termsEffective } from "../../src/http/pages";
 import { SITE_CSS } from "../../src/http/site-css.generated";
 import { csrfInput, dataTable, disclosure, errorSummary, field, linkButton, notice, postButton } from "../../src/http/ui";
 import type { DoneView } from "../../src/store/types";
@@ -152,8 +152,12 @@ describe("htmlPage 골격", () => {
     expect(countOf(await nav("/docs"), /aria-current/g)).toBe(1);
     expect(await nav("/docs/install")).toContain(`<a href="/docs" aria-current="true">${COPY.docsTitle}</a>`);
     expect(countOf(await nav("/docs/install"), /aria-current/g)).toBe(1);
-    // 정책·라이선스 쪽은 머리글의 어느 절도 아니다
-    for (const path of ["/privacy", "/terms", "/licenses"]) expect(await nav(path)).not.toContain("aria-current");
+    // 정책·라이선스는 위치 줄 첫 칸이 [문서]라 머리글 [문서]가 현재 절이다(docs-header-current-missing, 원천 DOCS_SECTION_PAGES)
+    for (const path of DOCS_SECTION_PAGES) {
+      expect(await nav(path)).toContain(`<a href="/docs" aria-current="true">${COPY.docsTitle}</a>`);
+      expect(countOf(await nav(path), /aria-current/g)).toBe(1);
+    }
+    expect(await nav("/help")).toContain(`<a href="/help" aria-current="page">`);
     expect(await nav("/me")).toContain(`<a href="/me" aria-current="page">`);
     expect(await nav("/")).not.toContain("aria-current");
   });
@@ -447,7 +451,8 @@ describe("donePage", () => {
     const iso = LEGAL.find((l) => l.slug === "terms")?.effective ?? "";
     const [y, m, d] = iso.split("-").map(Number);
     expect(termsEffective()).toBe(`${y}. ${m}. ${d}.`);
-    expect(renderHtml(consentBlock())).toContain(COPY.landing.consent.terms(termsEffective()));
+    // 문장 속 ‘이용약관’이 약관 링크다(버튼과 문장 사이에 링크 묶음을 두지 않는다)
+    expect(renderHtml(consentBlock())).toContain(COPY.landing.consent.terms(termsEffective()).replace(COPY.termsTitle, `<a href="/terms">${COPY.termsTitle}</a>`));
   });
 
   it("거부: 요약 dl(채널·채널 ID) → 본문 → 다음 행동 → [도움말: 로그인이 거부될 때]. 흐름이 없으면 요약이 없다", async () => {
@@ -522,7 +527,7 @@ describe("donePage", () => {
 });
 
 describe("loginConfirmPage", () => {
-  it("h1 → 순서 셋(ol) → 경고(라이브 영역 아님) → 고지(약관·처리방침 링크) → [계속] 하나(채움 lg), action 없는 폼, 고지 밖 링크 묶음 없음, 루프백 CSP", async () => {
+  it("h1 → 순서 셋(ol) → 경고(라이브 영역 아님) → 고지(약관 문장 링크) → [계속] 하나(채움 lg) → 처리방침 보조 줄, action 없는 폼, 링크 묶음 없음, 루프백 CSP", async () => {
     const res = loginConfirmPage(CONFIG);
     expect(res.headers.get("Content-Security-Policy")).toContain("http://127.0.0.1:*");
     const t = await res.text();
@@ -537,24 +542,27 @@ describe("loginConfirmPage", () => {
     expect(t).toContain(COPY.loginWarning);
     expect(t).not.toContain('role="alert"');
     expect(t).not.toContain('role="status"');
-    // 고지 네 줄과 처리방침 링크는 버튼 앞이다
+    // 고지와 약관 문장은 버튼 앞, 처리방침은 버튼 바로 아래 보조 줄이다(app-login-primary-buried: 동의 문장 바로 아래가 주 버튼)
     const button = t.indexOf('<button type="submit" class="btn btn-primary btn-lg">');
     expect(t.indexOf(COPY.landing.consent.collect)).toBeLessThan(button);
-    expect(t.indexOf('href="/privacy"')).toBeLessThan(button);
     expect(t.indexOf('href="/terms"')).toBeLessThan(button);
-    // 링크 묶음은 고지 안의 두 문서뿐이다(처음으로 등 다른 길로 새지 않는다)
-    expect(countOf(t, /<ul class="status-links">/g)).toBe(1);
+    expect(t.indexOf('href="/privacy"')).toBeGreaterThan(button);
+    expect(t).toContain('</button></form></div><p class="meta"><a href="/privacy">');
+    // 처음으로 등 다른 길로 새는 링크 묶음이 없다
+    expect(countOf(t, /<ul class="status-links">/g)).toBe(0);
     expect(t).not.toContain(`>${COPY.home}</a>`);
     expect(t).toContain(MAIL);
     expect(t).not.toContain('class="code"');
     expect(t).not.toContain("/#start");
   });
 
-  it("consentBlock: 제목 + 다섯 줄(수집·쓰임·보관·제외·철회) + 약관 동의 문장 + 이용약관·처리방침 링크, use를 바꿀 수 있다(consent-without-terms)", () => {
+  it("consentBlock: 제목 + 다섯 줄(수집·쓰임·보관·제외·철회) + 약관 동의 문장(속 약관 링크)으로 끝나고, 처리방침은 consentAfter, use를 바꿀 수 있다(consent-without-terms)", () => {
     const d = renderHtml(consentBlock());
     expect(d).toContain(`<h2>${COPY.consentTitle}</h2>`);
     const c = COPY.landing.consent;
-    expect(d).toContain(`<ul><li>${c.collect}</li><li>${c.use}</li><li>${c.keep}</li><li>${c.exclude}</li><li>${c.revoke}</li></ul><p>${c.terms(termsEffective())}</p><ul class="status-links"><li><a href="/terms">${COPY.termsTitle}</a></li><li><a href="/privacy">${COPY.privacyTitle}</a></li></ul>`);
+    const terms = c.terms(termsEffective()).replace(COPY.termsTitle, `<a href="/terms">${COPY.termsTitle}</a>`);
+    expect(d.endsWith(`<ul><li>${c.collect}</li><li>${c.use}</li><li>${c.keep}</li><li>${c.exclude}</li><li>${c.revoke}</li></ul><p>${terms}</p>`)).toBe(true);
+    expect(renderHtml(consentAfter())).toBe(`<p class="meta"><a href="/privacy">${COPY.privacyTitle}</a></p>`);
     expect(d).toContain(COPY.landing.consent.use);
     const u = renderHtml(consentBlock("다른 쓰임."));
     expect(u).toContain("<li>다른 쓰임.</li>");

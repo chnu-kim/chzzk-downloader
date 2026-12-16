@@ -10,6 +10,7 @@ import { COPY } from "./copy";
 import { formatDate, kst } from "./format";
 import { HELP } from "./help.generated";
 import { LEGAL } from "./legal.generated";
+import { linkWords } from "./markup";
 import { icon, type WorkerIconName } from "./icon";
 import { htmlPage, type Nav } from "./layout";
 import { linkButton, notice } from "./ui";
@@ -152,8 +153,12 @@ export function termsEffective(): string {
 export function consentBlock(use: string = COPY.landing.consent.use): SafeHtml {
   const c = COPY.landing.consent;
   // 로그인 직전에 약관 동의와 두 문서를 함께 보인다(이용약관 제3조 ②, 처리방침 제3조·제7조). 약관 시행일을 적어 약관이 바뀌면 다음 로그인 화면이 알린다(제4조 ③)
-  return html`<h2>${COPY.consentTitle}</h2><ul><li>${c.collect}</li><li>${use}</li><li>${c.keep}</li><li>${c.exclude}</li><li>${c.revoke}</li></ul><p>${c.terms(termsEffective())}</p><ul class="status-links"><li><a href="/terms">${COPY.termsTitle}</a></li><li><a href="/privacy">${COPY.privacyTitle}</a></li></ul>`;
+  // 동의 문장 바로 아래가 주 버튼이다(사이트 개편 3회차: 문서 링크 묶음이 문장과 버튼 사이에 끼어 버튼이 묻혔다). 약관은 문장 안 링크, 처리방침은 버튼 아래 보조 줄(consentAfter)
+  return html`<h2>${COPY.consentTitle}</h2><ul><li>${c.collect}</li><li>${use}</li><li>${c.keep}</li><li>${c.exclude}</li><li>${c.revoke}</li></ul><p>${linkWords(c.terms(termsEffective()), [[COPY.termsTitle, "/terms"]])}</p>`;
 }
+
+/** 동의 블록의 버튼 아래 보조 줄: 처리방침 링크(동의 문장의 약관 링크와 짝) */
+export const consentAfter = (): SafeHtml => html`<p class="meta"><a href="/privacy">${COPY.privacyTitle}</a></p>`;
 
 /**
  * 앱 로그인 확인(S12): 제목 → 무슨 일이 이어지는지 단계 셋 → 경고(정적, 라이브 영역 아님) → 고지 → [계속].
@@ -165,7 +170,7 @@ export function loginConfirmPage(config: Config): Response {
   // 흐름 화면은 다른 곳으로 새는 링크를 두지 않는다(머리글도 도움말 하나, spec-ia §2.1): 링크 묶음 없이 문의 줄만
   const body = html`<ol class="steps" aria-label="${s.a11y}"><li>${s.chzzk}</li><li>${s.signIn}</li><li>${s.back}</li></ol>${notice({ tone: "warning", body: COPY.loginWarning, role: "none" })}${consentBlock()}`;
   const actions = html`<form method="post"><button type="submit" class="btn btn-primary btn-lg">${COPY.loginContinue}</button></form>`;
-  return htmlPage(config, 200, COPY.loginTitle, statusCard({ head, body, actions, home: false }), {
+  return htmlPage(config, 200, COPY.loginTitle, statusCard({ head, body, actions, after: consentAfter(), home: false }), {
     shell: "status",
     nav: { kind: "auth" },
     loopbackFormAction: true,

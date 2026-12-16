@@ -93,8 +93,8 @@ export const COPY = {
       // 로그인할 때마다 지금 약관의 시행일을 보인다(약관이 바뀌면 다음 로그인 화면이 새 시행일로 알린다, 약관 제4조 ③)
       terms: (effective: string): string => `로그인하면 이용약관(${effective} 시행)에 동의한 것으로 봅니다.`,
     },
-    // 연락 수단: 운영자 메일(사이트 개편 사용자 결정, ADR-0041). 사이트에는 저장소 주소를 쓰지 않는다
-    contact: "문의는 메일로 보내세요. 메일에 쿠키나 비밀번호는 적지 마세요.",
+    // 문의 메일 카드 한 문단(사이트 개편 3회차): 문제 보고용 정보 안내 + 쿠키·비밀번호 경고 한 번. 사이트에는 저장소 주소를 쓰지 않는다(ADR-0041)
+    contact: "앱에서 생긴 문제라면 [문제 보고용 정보 복사]를 누른 뒤 메일에 붙여넣으세요. 복사한 내용에는 채널 이름이나 로그인 정보가 들어가지 않습니다. 메일에 쿠키나 비밀번호는 적지 마세요.",
     // ---- 랜딩 구획(ADR-0038, spec-design S1). 사실은 u-privacy 사실표와 코드 상수에서 온다(수치·평가 없음) ----
     hero: { body: "내 치지직 다시보기와 클립을 원하는 화질로 내 컴퓨터에 받습니다. 받다가 끊겨도 받은 곳부터 이어받습니다." },
     // 히어로 아래 사실 줄(가로 목록). 무료 표기는 사용자 결정(2026-12-16)
@@ -138,8 +138,8 @@ export const COPY = {
     devicesTitle: "내 기기 관리",
     devices: { body: "웹에서 로그인하면 내 채널로 로그인한 앱과 브라우저를 보고 끊을 수 있습니다. 앱을 쓸 때는 앱에서 따로 로그인합니다." },
     faqAll: "자주 묻는 질문 전체 보기",
-    // FAQ 발췌 카드 바닥의 링크(뒤에 보조 기술에만 질문이 붙는다)
-    faqMore: "답 전체 보기",
+    // FAQ 발췌 카드 바닥의 링크(뒤에 보조 기술에만 질문이 붙는다). 홈의 답은 첫 문단이라 ‘전체’라고 하지 않고 목적지를 말한다
+    faqMore: "자주 묻는 질문에서 보기",
     helpDocs: { body: "설치부터 기능별 사용법까지 장별로 정리했습니다." },
     // 앱 오류 안내의 링크 글자는 ‘도움말 보기: 주제’다(앱 ko.ts help.link.label)
     helpTopics: { body: "앱이 알려 준 문제를 푸는 방법을 모았습니다. 앱 오류 안내의 ‘도움말 보기’가 이곳으로 이어집니다." },
@@ -158,8 +158,6 @@ export const COPY = {
   operatorLine: "개인 개발자가 운영합니다.",
   loginTwice: "이 페이지에서 로그인했어도 앱을 처음 열 때 한 번 더 로그인합니다.",
   mobileBlock: "컴퓨터에서 쓰는 앱입니다. 휴대폰에는 설치할 수 없습니다. 컴퓨터에서 이 주소를 여세요.",
-  macXattrNote: "이 명령은 ‘인터넷에서 받은 파일’ 표시만 지웁니다. 이 명령 말고 다른 명령을 붙여넣으라고 안내하지 않습니다. 그런 안내를 받았다면 사기입니다.",
-  winSac: "스마트 앱 컨트롤이 켜져 있으면 설치할 수 없습니다. Windows 버전에 따라 한 번 끄면 Windows를 새로 설치해야 다시 켤 수 있으니, 끄기 전에 이 점을 확인하세요.",
   // 골격(헤더 배지·skip link·바닥글 고지, web.md §3). 고지 둘은 앱 ko.ts notice.*와 같은 키·같은 사실 낱말이다(DC6, ADR-0034)
   pill: "비공식 도구",
   skipLink: "본문으로 건너가기",
@@ -176,7 +174,7 @@ export const COPY = {
   termsTitle: "이용약관",
   contactMail: "문의 메일",
   notice: {
-    unofficial: "VOD 클립 다운로더는 네이버나 치지직과 관련 없는 비공식 도구입니다. 치지직과 NAVER는 NAVER Corp.의 상표일 수 있습니다. 이 앱은 로그인한 채널과 맡은 채널의 영상과 클립만 받도록 만들었습니다.",
+    unofficial: "VOD 클립 다운로더는 네이버나 치지직이 만들거나 보증하지 않은 비공식 도구입니다. 치지직과 NAVER는 NAVER Corp.의 상표입니다. 이 앱은 로그인한 채널과 맡은 채널의 영상과 클립만 받도록 만들었습니다.",
     short: "비공식 도구입니다. 네이버·치지직과 제휴하거나 보증받지 않았습니다.",
   },
   // 랜딩 OG·description(content.md §11). 로그인 여부·채널·버전과 무관한 고정 문구
@@ -189,8 +187,13 @@ export const COPY = {
   // 앱 자체의 사용 조건(PolyForm Strict)은 오픈소스가 아니라 페이지 이름은 ‘라이선스’다(사이트 개편 2회차)
   licensesTitle: "라이선스",
   // /licenses(spec-ia S10): 첫 문단, 항목마다 한 줄 요약의 이름 셋, 쓰는 곳(원천 licenses/의 절 이름 → 설명)
-  licensesIntro: "이 앱의 사용 조건(라이선스 원문)과, 앱과 이 웹사이트에 들어간 아이콘과 미리보기 기능의 오픈소스 고지입니다. 라이선스 원문은 영어 그대로 싣습니다.",
-  // 앱 자체의 라이선스 절(약관 제13조가 /licenses#app으로 가리킨다). 절 제목은 앱 이름(siteName)이다
+  licensesIntro: "이 앱의 사용 조건(라이선스 원문)입니다. 앱과 웹사이트에 들어간 오픈소스(아이콘, 미리보기 기능)의 고지도 함께 싣습니다.",
+  // 앱 자체의 라이선스 절(약관 제13조가 /licenses#app으로 가리킨다). 절 제목은 머리글 사이트 이름과 겹치지 않는 ‘앱 라이선스’다(사이트 개편 3회차)
+  appLicenseTitle: "앱 라이선스",
+  // 원문 첫 줄(Required Notice)은 저장소 주소 대신 운영자 표기로 싣는다(사이트에 저장소 주소를 쓰지 않는다, ADR-0041)
+  appLicenseNoticeNote: "원문은 영어 그대로 싣고, 첫 줄의 저작권 고지만 한국어로 바꿔 실었습니다.",
+  // 오픈소스 항목의 고지 원문(접힘 요약 줄)
+  licenseOriginal: "고지 원문",
   appLicenseName: "PolyForm Strict License 1.0.0",
   licenseLabel: "적용 라이선스",
   versionLabel: "버전",
@@ -247,7 +250,7 @@ export const COPY = {
     unavailable: { title: "초대 주소 열 수 없음" },
   },
   inviteDone: {
-    title: (owner: string): string => `‘${owner}’ 채널 편집자 등록 완료`,
+    title: (owner: string): string => `‘${owner}’ 채널의 편집자 등록 완료`,
     body: (owner: string): string => `이제 앱에서 ‘${owner}’ 채널의 영상과 클립을 받을 수 있습니다.`,
     // 다음 할 일 세 단계(ol, spec-ia §7.4). 첫 단계는 앱이 없는 사람의 설치(링크는 설치 파일 페이지)
     install: "앱이 없으면 설치 파일을 받아 설치하세요.",
@@ -285,29 +288,30 @@ export const COPY = {
   latestLine: (v: string, d: string | null): string => (d === null ? `최신 버전 ${v}` : `최신 버전 ${v} · ${d}`),
   minOsLine: (minOs: string): string => `${minOs} 이상`,
   thisComputer: "이 컴퓨터",
-  // 받기 버튼 글자에 파일 형식을 넣는다(WCAG 2.4.6). 형식 이름은 코드 상수다
+  // 받기 버튼 글자에 파일 종류를 넣는다(WCAG 2.4.6). 종류 이름은 코드 상수다(DMG·EXE·MSI·AppImage·DEB)
   getFile: (kind: string): string => `${kind} 받기`,
   seeOsFiles: (os: string): string => `${os} 파일 보기`,
   osFilesTitle: (os: string): string => `${os} 설치 파일`,
-  colFormat: "형식",
+  colKind: "파일 종류",
+  // /download 운영체제 절 셋을 묶는 h2(사이트 개편 3회차)
+  osFilesSection: "운영체제별 설치 파일",
   fileCheckTitle: "파일 확인",
   fileCheckLead: "받은 파일이 올바른지 확인하려면 아래 SHA-256 값과 비교하세요.",
   sumsUnavailable: "SHA-256 값을 불러오지 못했습니다. 받기는 그대로 할 수 있습니다. 잠시 뒤 다시 시도하세요.",
   // /download 끝 절(자기 띠): 설치한 뒤 할 일. 첫 실행 경고는 운영체제 절마다 있으므로 되풀이하지 않고, 첫 실행 → 로그인 → 첫 받기 순서만 둔다
   afterInstallTitle: "설치한 뒤",
-  afterInstall: "설치한 앱을 열고 아래 순서대로 시작합니다.",
-  afterInstallOpen: { title: "처음 열기", body: "설치한 앱을 엽니다. 운영체제가 경고 창을 띄우면 위 운영체제 절의 설치 방법을 따르세요." },
+  afterInstall: "앱을 처음 쓸 때는 아래 순서를 따르세요.",
+  // 뒤에 ‘macOS 설치 방법 · Windows 설치 방법’ 링크가 붙는다
+  afterInstallOpen: { title: "처음 열기", body: "설치한 앱을 엽니다. 운영체제가 경고 창을 띄우면 운영체제별 설치 방법을 따르세요." },
   // /download 카드 묶음의 제목(화면에는 숨기고 제목 목록에서 카드 h3과 파일 절 h2를 가른다)
   osCardsTitle: "운영체제 고르기",
   installTitle: "설치와 시작",
   helpSectionTitle: "도움이 필요할 때",
-  // content.md §11 "문제가 있을 때" 상수
-  reportHelp: "앱에서 [문제 보고용 정보 복사]를 누른 뒤 메일로 보내세요. 복사한 내용에는 채널 이름이나 로그인 정보가 들어가지 않습니다. 쿠키나 비밀번호는 절대 묻지 않습니다.",
   // 휴대폰 블록(web.md §5.1 1번): 읽기 전용 칸의 라벨과 한 줄 안내
   pageAddress: "이 페이지 주소",
   mobileHint: "이 주소를 카카오톡 ‘나와의 채팅’에 붙여넣어 컴퓨터에서 열 수도 있습니다.",
-  // Linux 설치 단계(AppImage는 실행 권한, deb는 apt)
-  linuxAppImage: "AppImage는 libfuse2(Ubuntu 24.04는 libfuse2t64)를 설치한 뒤 아래 명령으로 실행 권한을 주고 여세요.",
+  // Linux 설치 단계: 설치 문서(#appimage·#deb)와 같은 문장(사이트 개편 3회차). AppImage 명령은 libfuse2 설치 · 실행 권한 · 실행 세 줄
+  linuxAppImage: "AppImage는 libfuse2가 있어야 열립니다. Ubuntu 22.04에서는 아래 첫 줄로 설치하고, Ubuntu 24.04에서는 libfuse2 대신 libfuse2t64를 설치하세요. 그다음 실행 권한을 주고 여세요.",
   linuxDeb: "deb는 아래 명령으로 설치합니다. 관리자 권한이 필요할 수 있습니다.",
   // 버전을 아직 모를 때(비로그인·목록 없음) 명령에 넣는 자리표시
   savedFile: "파일_이름",
@@ -322,15 +326,6 @@ export const COPY = {
     deb: "Linux deb(Debian·Ubuntu)",
   },
   appleSiliconOnly: "macOS는 Apple Silicon(M1 이후) Mac만 지원합니다.",
-  // macOS: 공증하지 않은 앱이라 처음 열 때 손상됐다는 경고가 나온다(W9 실기기 확인). 설정의 열기 버튼·우클릭 열기로는 풀리지 않아
-  // 응용 프로그램으로 옮긴 뒤 격리 표시를 지우는 길만 안내한다. 앱 이름은 tauri.conf.json productName(worker-config.mjs checkLandingAppName)
-  macDamaged: "처음 열 때 앱이 손상되어 열 수 없다는 경고가 나와도 휴지통으로 옮기지 마세요. Apple 공증을 받지 않은 앱이라 macOS가 막는 것입니다. 앱에 문제가 있다는 뜻은 아닙니다. 아래 순서대로 하세요.",
-  // 단계 세 개는 ol 항목이다(번호는 마크업이 붙인다)
-  macMove: "받은 .dmg를 열고 앱을 ‘응용 프로그램’ 폴더로 옮기세요.",
-  macTerminal: "터미널을 열고 아래 명령을 붙여넣어 실행하세요.",
-  macXattr: 'xattr -dr com.apple.quarantine "/Applications/VOD 클립 다운로더.app"',
-  // 마지막 단계: 격리 표시를 지운 뒤 다시 연다(문서·도움말 install-mac과 같은 네 단계, web.md §14-1 해소)
-  macReopen: "‘응용 프로그램’ 폴더에서 앱을 다시 여세요.",
   devicesTitle: "내 기기",
   // 웹 로그인은 브라우저 정보를 받지 않아(처리방침 제1조) 기기 이름이 모두 ‘웹 브라우저’다: 판단할 수 있는 근거(시각)로 말한다
   devicesLead: "이 채널로 로그인한 앱과 브라우저입니다. 기억나지 않는 로그인 시각이 있으면 그 행을 끊으세요.",
@@ -470,6 +465,8 @@ export const COPY = {
   docsNav: "문서 목록",
   crumbsNav: "현재 위치",
   tocTitle: "이 페이지에서",
+  // 긴 문서(도움말·정책)의 절 끝 링크. 1200 미만에서만 보인다(그 위에서는 목차가 오른쪽에 붙어 있다, 사이트 개편 3회차)
+  tocBack: "목차 보기",
   pagerNav: "이전·다음 문서",
   prevLabel: "이전",
   nextLabel: "다음",

@@ -129,7 +129,9 @@ export interface TableRow {
  * 표 의미가 그 일을 한다). 쌓을 때 표 의미가 사라지는 브라우저가 있어 role을 명시한다(table·rowgroup·row·columnheader·rowheader·cell).
  * 감싼 .scroll은 600 이상에서 칸이 모자랄 때만 가로로 스크롤하는 안전판이다(탭 정지·랜드마크를 만들지 않는다: 스크롤하는 영역은 브라우저가 초점을 준다).
  * actions면 마지막 열 머리를 colAction(화면에서는 숨김)으로 덧붙인다(빈 th를 두지 않는다). kind는 표 모양 클래스(files: 설치 파일 표의 고정 열 폭).
- * captionHidden: 표 이름이 바로 위 절 제목과 같을 때 이름은 보조 기술에만 둔다(제목이 두 번 보이지 않게). note는 caption 안의 보이는 보조 문장(시간대 등)
+ * captionHidden: 표 이름이 바로 위 절 제목과 같을 때 이름은 보조 기술에만 둔다(제목이 두 번 보이지 않게). note는 caption 안의 보이는 보조 문장(시간대 등).
+ * numCols: 수 열(데이터 칸 번호, 0부터)의 머리와 칸을 오른쪽 정렬·같은 폭 숫자로(class num). bare: 휴대폰 카드에서 칸 앞 열 머리 글자를 생략한다
+ * (행 머리 + 값 하나뿐인 2열 표의 ‘내용’ 같은 이름표가 소음이 되지 않게, 사이트 개편 3회차)
  */
 export function dataTable(o: {
   id: string;
@@ -140,11 +142,17 @@ export function dataTable(o: {
   kind?: "files";
   captionHidden?: boolean;
   note?: string;
+  numCols?: readonly number[];
+  bare?: boolean;
 }): SafeHtml {
-  const heads = o.head.map((h) => html`<th scope="col" role="columnheader">${h}</th>`);
+  const num = (i: number): boolean => o.numCols?.includes(i) === true;
+  const heads = o.head.map((h, i) => (i > 0 && num(i - 1) ? html`<th scope="col" role="columnheader" class="num">${h}</th>` : html`<th scope="col" role="columnheader">${h}</th>`));
   const last = o.actions === true ? html`<th scope="col" role="columnheader" class="cell-action"><span class="sr-only">${COPY.colAction}</span></th>` : "";
   const rows = o.rows.map((r) => {
-    const cells = r.cells.map((c, i) => html`<td role="cell" data-label="${o.head[i + 1] ?? ""}">${c}</td>`);
+    const cells = r.cells.map((c, i) => {
+      const label = o.bare === true ? "" : (o.head[i + 1] ?? "");
+      return num(i) ? html`<td role="cell" class="num" data-label="${label}">${c}</td>` : html`<td role="cell" data-label="${label}">${c}</td>`;
+    });
     const action = o.actions === true ? html`<td role="cell" class="cell-action">${r.action ?? ""}</td>` : "";
     return html`<tr role="row"><th scope="row" role="rowheader">${r.head}</th>${cells}${action}</tr>`;
   });
@@ -158,9 +166,13 @@ function captionOf(o: { caption: string; captionHidden?: boolean; note?: string 
   return html`${name}${o.note === undefined ? "" : html`<span class="caption-note">${o.note}</span>`}`;
 }
 
-/** 접힘(details). 앵커 id는 이 안에 두지 않는다(닫힌 details 안의 앵커 이동은 확인되지 않았다) */
-export function disclosure(summary: string, body: HtmlValue, o: { open?: boolean } = {}): SafeHtml {
-  return html`<details class="disclosure"${o.open === true ? html` open` : ""}><summary>${icon("chevron-right")}${summary}</summary><div class="disclosure-panel">${body}</div></details>`;
+/**
+ * 접힘(details). 앵커 id는 이 안에 두지 않는다(닫힌 details 안의 앵커 이동은 확인되지 않았다).
+ * id는 details 자신에게 단다: 링크가 접힘 머리(요약 줄)로 간다(랜딩의 감지한 운영체제 설치 방법, 사이트 개편 3회차)
+ */
+export function disclosure(summary: string, body: HtmlValue, o: { open?: boolean; id?: string } = {}): SafeHtml {
+  const id = o.id === undefined ? "" : html` id="${o.id}"`;
+  return html`<details class="disclosure"${id}${o.open === true ? html` open` : ""}><summary>${icon("chevron-right")}${summary}</summary><div class="disclosure-panel">${body}</div></details>`;
 }
 
 /** 표 칸의 시각: 날짜와 시각이 각각 줄바꿈 없는 한 덩어리고, 칸이 좁을 때만 둘 사이에서 줄이 바뀐다(web.md §15-35) */

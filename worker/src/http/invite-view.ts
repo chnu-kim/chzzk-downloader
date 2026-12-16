@@ -8,7 +8,7 @@ import { html } from "../core/html";
 import { INVITE_TTL_MS } from "../store/delegation";
 import { COPY } from "./copy";
 import { htmlPage, type Nav } from "./layout";
-import { consentBlock, NEXT, statusCard, statusTitle } from "./pages";
+import { consentAfter, consentBlock, NEXT, statusCard, statusTitle } from "./pages";
 import { csrfInput, linkButton, notice, postButton } from "./ui";
 
 const DAY_MS = 86_400_000;
@@ -25,7 +25,7 @@ export function renderInvite(config: Config, m: { ownerName: string; token: stri
   const body = html`<p>${COPY.invite.body}</p><h2>${COPY.invite.scopeTitle}</h2><ul><li>${sc.can}</li><li>${sc.live}</li><li>${sc.revoke}</li></ul><p>${COPY.invite.validity(Math.round(INVITE_TTL_MS / DAY_MS))}</p>${consentBlock(COPY.invite.consent.use(owner))}`;
   const actions = html`<form method="post" action="/invite/${m.token}/start"><button type="submit" class="btn btn-primary btn-lg">${COPY.loginWithChzzk}</button></form>`;
   // 버튼 뒤: 다른 계정 길 한 줄 → (카카오톡 안이면) 기본 브라우저 안내(spec-design S15 순서)
-  const after = html`<p>${COPY.invite.otherAccount}</p>${inApp}`;
+  const after = html`${consentAfter()}<p>${COPY.invite.otherAccount}</p>${inApp}`;
   // 초대받은 사람은 아직 앱이 없을 수 있다: 설치 파일을 첫 링크로 둔다
   const card = statusCard({ head: html`<h1>${COPY.invite.title(owner)}</h1>`, body, actions, after, links: [NEXT.install, NEXT.editors] });
   return htmlPage(config, 200, COPY.invite.title(owner), card, { shell: "status", nav: { kind: "anon" } });

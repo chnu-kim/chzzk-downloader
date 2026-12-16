@@ -7,7 +7,9 @@ import { COPY } from "../../src/http/copy";
 import { DOCS } from "../../src/http/docs.generated";
 import { HELP } from "../../src/http/help.generated";
 import { LEGAL } from "../../src/http/legal.generated";
-import { type Block, CONSTS, inlineText, renderBlocks, renderInline } from "../../src/http/markup";
+import { html } from "../../src/core/html";
+import { type Block, CONSTS, inlineText, linkWords, renderBlocks, renderInline, sameTitle } from "../../src/http/markup";
+import { dataTable } from "../../src/http/ui";
 
 const r = (blocks: readonly Block[]): string => renderHtml(renderBlocks(blocks, "pg"));
 
@@ -29,6 +31,61 @@ describe("인라인", () => {
       expect(Number.isInteger(v)).toBe(true);
       expect(v).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("사이트 개편 3회차 부품", () => {
+  it("sameTitle: 조 번호를 뺀 제목 낱말이 모두 표 이름에 있으면 같은 이름이다(표 이름을 보조 기술에만 둔다, table-caption-duplicates-heading)", () => {
+    expect(sameTitle("처리하는 항목", "처리하는 개인정보 항목")).toBe(true);
+    expect(sameTitle("제6조 개인정보 처리의 위탁", "수탁자와 위탁 업무")).toBe(false);
+    expect(sameTitle("종료 코드", "종료 코드")).toBe(true);
+    expect(sameTitle("", "아무 이름")).toBe(false);
+  });
+
+  it("renderBlocks: 앞 제목과 같은 이름의 표는 caption을 sr-only로 두고, 2열 표는 카드 이름표를 비운다", () => {
+    const t = r([
+      { t: "h3", id: "items", text: "처리하는 항목" },
+      { t: "table", caption: "처리하는 개인정보 항목", head: ["항목", "담긴 정보", "구분"], rows: [[["a"], ["b"], ["c"]]] },
+    ]);
+    expect(t).toContain('<caption id="pg-table-1"><span class="sr-only">처리하는 개인정보 항목</span></caption>');
+    expect(t).toContain('<td role="cell" data-label="담긴 정보">b</td>');
+  });
+
+  it("renderBlocks sectionEnd: 둘째 h2부터 그 앞에, 그리고 맨 끝에 한 번씩 넣는다(첫 h2 앞에는 없다), 표 번호는 이어진다", () => {
+    const end = html`<p class="toc-back">x</p>`;
+    const t = renderHtml(
+      renderBlocks(
+        [
+          { t: "p", c: ["앞"] },
+          { t: "h2", id: "a", text: "A" },
+          { t: "table", caption: "표 하나", head: ["k", "v"], rows: [[["1"], ["2"]]] },
+          { t: "h2", id: "b", text: "B" },
+          { t: "table", caption: "표 둘", head: ["k", "v"], rows: [[["1"], ["2"]]] },
+        ],
+        "pg",
+        end,
+      ),
+    );
+    expect(t.match(/toc-back/g)).toHaveLength(2);
+    expect(t).toMatch(/^<p>앞<\/p><h2 id="a">/);
+    expect(t).toContain('</div><p class="toc-back">x</p><h2 id="b">');
+    expect(t.endsWith('</div><p class="toc-back">x</p>')).toBe(true);
+    expect(t).toContain('id="pg-table-2"');
+    expect(renderHtml(renderBlocks([{ t: "p", c: ["h2 없음"] }], "pg", end))).toBe("<p>h2 없음</p>");
+  });
+
+  it("linkWords: 글 속 낱말을 차례대로 한 번씩 링크로 바꾸고, 없는 낱말은 건너뛰며 나머지 글자는 이스케이프한다", () => {
+    expect(renderHtml(linkWords("도움말과 자주 묻는 질문 <끝>", [["도움말", "/help"], ["없는 말", "/x"], ["자주 묻는 질문", "/docs/faq"]]))).toBe(
+      '<a href="/help">도움말</a>과 <a href="/docs/faq">자주 묻는 질문</a> &lt;끝&gt;',
+    );
+  });
+
+  it("dataTable numCols: 수 열의 머리와 칸에 class num, bare: 칸 이름표를 비운다", () => {
+    const t = renderHtml(dataTable({ id: "t", caption: "표", head: ["채널", "수", "메모"], rows: [{ head: "a", cells: ["3", "m"] }], numCols: [0] }));
+    expect(t).toContain('<th scope="col" role="columnheader" class="num">수</th><th scope="col" role="columnheader">메모</th>');
+    expect(t).toContain('<td role="cell" class="num" data-label="수">3</td><td role="cell" data-label="메모">m</td>');
+    const b = renderHtml(dataTable({ id: "t", caption: "표", head: ["항목", "내용"], rows: [{ head: "a", cells: ["b"] }], bare: true }));
+    expect(b).toContain('<td role="cell" data-label="">b</td>');
   });
 });
 
@@ -64,7 +121,8 @@ describe("블록", () => {
     // 휴대폰에서는 카드로 쌓으므로(K7) 탭 정지 스크롤 영역이 아니다. display를 바꿔도 표 의미가 남게 role을 단다
     expect(t).toContain('<div class="scroll"><table class="stack" role="table" aria-labelledby="pg-table-1"><caption id="pg-table-1">첫 표</caption>');
     expect(t).toContain('<th scope="col" role="columnheader">키</th><th scope="col" role="columnheader">뜻</th>');
-    expect(t).toContain('<tr role="row"><th scope="row" role="rowheader">a</th><td role="cell" data-label="뜻"><code>b</code></td></tr>');
+    // 2열 표(행 머리 + 값 하나)는 카드로 쌓을 때 값 칸의 열 이름표가 군더더기라 비운다(privacy-mobile-kv-label-noise)
+    expect(t).toContain('<tr role="row"><th scope="row" role="rowheader">a</th><td role="cell" data-label=""><code>b</code></td></tr>');
     expect(t).not.toContain("tabindex");
     expect(t).toContain('<caption id="pg-table-2">둘째 표</caption>');
   });

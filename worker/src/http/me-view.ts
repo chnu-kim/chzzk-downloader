@@ -14,7 +14,7 @@ import { COPY } from "./copy";
 import type { FlashKind } from "./flash";
 import { deviceLabel, kst } from "./format";
 import { htmlPage, type Nav } from "./layout";
-import { consentBlock, eraseCodeSummary } from "./pages";
+import { consentAfter, consentBlock, eraseCodeSummary } from "./pages";
 import { dataTable, postButton, type TableRow, when } from "./ui";
 
 const DAY_MS = 86_400_000;
@@ -104,7 +104,7 @@ function editorsSection(m: MemberModel): SafeHtml {
 
 /** 비로그인: 로그인 이유 → 고지 네 줄 + 처리방침 링크 → 폼(#start) → 앱 로그인과 따로라는 사실 */
 function signInBlock(): SafeHtml {
-  return html`<p>${COPY.meLead}</p><div id="start" class="cta">${consentBlock()}<form method="post" action="/auth/web/start"><button type="submit" class="btn btn-primary btn-lg">${COPY.loginWithChzzk}</button></form></div><p class="muted">${COPY.loginTwice}</p>`;
+  return html`<p>${COPY.meLead}</p><div id="start" class="cta">${consentBlock()}<form method="post" action="/auth/web/start"><button type="submit" class="btn btn-primary btn-lg">${COPY.loginWithChzzk}</button></form>${consentAfter()}</div><p class="muted">${COPY.loginTwice}</p>`;
 }
 
 /** 사용 허가 상태 한 줄. 허가가 없으면 그 이유를 푸는 도움말로 잇는다 */

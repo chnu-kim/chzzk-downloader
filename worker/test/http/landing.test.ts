@@ -1,9 +1,12 @@
 // 랜딩 `/`·설치 파일 `/download`·내 기기 `/me`·웹 로그아웃·스타일시트(docs/design/worker.md §8.2·§9.5, 구현 중 변경 38, W6 수락 기준, ADR-0041·0043·0045).
 import { env, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderHtml } from "../../src/core/html";
 import { sha256Hex } from "../../src/core/token";
 import { COPY } from "../../src/http/copy";
 import { LATEST_VIEW_CACHE } from "../../src/http/landing";
+import { helpInstallBlocks } from "../../src/http/landing-view";
+import { renderBlocks } from "../../src/http/markup";
 import { NOTICE_CACHE } from "../../src/http/notice";
 import { SUMS_CACHE } from "../../src/http/releases";
 import { assetPath } from "../../src/http/assets";
@@ -145,16 +148,17 @@ describe("랜딩(공개, 쿠키를 읽지 않는다)", () => {
 
   it("OS별 큰 버튼: mac은 dmg · Windows는 setup.exe, meta 줄은 D49 날짜와 최소 OS, 채움 버튼은 하나", async () => {
     const mac = await (await new Browser().get("/", { "User-Agent": UA_MAC })).text();
-    expect(mac).toContain(`<a class="btn btn-primary btn-xl" href="/releases/${V2}/${DMG}">${COPY.getFor("macOS")}</a>`);
+    expect(mac).toContain(`<a class="btn btn-primary btn-xl" href="/releases/${V2}/${DMG}" rel="nofollow">${COPY.getFor("macOS")}</a>`);
     expect(mac).toContain(`<p class="meta num">버전 ${V2} · 2030. 1. 1. · macOS 13.3 이상</p>`);
     expect(mac).toContain(COPY.appleSiliconOnly);
     expect(mac.match(/btn-primary/g)).toHaveLength(1);
-    // 명령은 터미널 단계 항목 안에 있고(mac-command-after-last-step), 단계는 문서·도움말과 같은 셋이다(mac-install-steps-inconsistent)
-    // 큰따옴표는 이스케이프돼 나간다(core/html.ts escapeHtml)
-    expect(mac).toContain(`<li>${COPY.macMove}</li><li>${COPY.macTerminal}<pre><code class="selectable">xattr -dr com.apple.quarantine &quot;/Applications/VOD 클립 다운로더.app&quot;</code></pre><p>${COPY.macXattrNote}</p></li><li>${COPY.macReopen}</li>`);
+    // 설치 단계는 도움말 원천(help/install-mac.md)을 그대로 그린다: 홈·도움말 문구가 글자까지 같다(install-procedure-wording-drift).
+    // 명령은 터미널 단계 항목 안에 있고, 큰따옴표는 이스케이프돼 나간다(core/html.ts escapeHtml)
+    expect(mac).toContain(renderHtml(renderBlocks(helpInstallBlocks("install-mac"), "mac-steps")));
+    expect(mac).toContain(`<pre><code class="selectable">xattr -dr com.apple.quarantine &quot;/Applications/VOD 클립 다운로더.app&quot;</code></pre></li>`);
     expect(mac).not.toMatch(/\bv\d+\.\d+/);
     const win = await (await new Browser().get("/", { "User-Agent": UA_WIN })).text();
-    expect(win).toContain(`<a class="btn btn-primary btn-xl" href="/releases/${V2}/chzzk-downloader_${V2}_windows-x86_64-setup.exe">${COPY.getFor("Windows")}</a>`);
+    expect(win).toContain(`<a class="btn btn-primary btn-xl" href="/releases/${V2}/chzzk-downloader_${V2}_windows-x86_64-setup.exe" rel="nofollow">${COPY.getFor("Windows")}</a>`);
     expect(win).toContain("Windows 10 이상");
     expect(win).not.toContain(COPY.appleSiliconOnly);
     const phone = await (await new Browser().get("/", { "User-Agent": UA_PHONE })).text();
@@ -162,7 +166,7 @@ describe("랜딩(공개, 쿠키를 읽지 않는다)", () => {
     expect(phone).not.toContain("btn-primary");
     expect(phone).toContain(`<a class="btn btn-lg" href="/download">${COPY.seeFiles}</a>`);
     const phoneDl = await (await new Browser().get("/download", { "User-Agent": UA_PHONE })).text();
-    expect(phoneDl.match(/<a [^>]*href="\/releases\/[^"]+">/g)?.length).toBeGreaterThanOrEqual(5);
+    expect(phoneDl.match(/<a [^>]*href="\/releases\/[^"]+"[^>]*>/g)?.length).toBeGreaterThanOrEqual(5);
   });
 });
 
@@ -193,7 +197,7 @@ describe("설치 파일(/download, ADR-0045)", () => {
 });
 
 describe("내 기기(/me, ADR-0043)", () => {
-  it("비로그인: 200, noindex, 로그인 이유 → 고지 네 줄 → 처리방침 링크 → [치지직으로 로그인](채움)", async () => {
+  it("비로그인: 200, noindex, 로그인 이유 → 고지 다섯 줄·약관 문장 → [치지직으로 로그인](채움) → 처리방침 링크(app-login-primary-buried)", async () => {
     const res = await new Browser().get("/me");
     expect(res.status).toBe(200);
     expect(res.headers.get("X-Robots-Tag")).toBe("noindex");
@@ -203,8 +207,8 @@ describe("내 기기(/me, ADR-0043)", () => {
     const c = COPY.landing.consent;
     expect(at(COPY.meLead)).toBeGreaterThan(-1);
     expect(at(COPY.meLead)).toBeLessThan(at(c.collect));
-    expect(at(c.revoke)).toBeLessThan(at('<a href="/privacy">'));
-    expect(at('<a href="/privacy">')).toBeLessThan(at('action="/auth/web/start"'));
+    expect(at(c.revoke)).toBeLessThan(at('action="/auth/web/start"'));
+    expect(at('action="/auth/web/start"')).toBeLessThan(at('<p class="meta"><a href="/privacy">'));
     expect(t).toContain(`<button type="submit" class="btn btn-primary btn-lg">${COPY.loginWithChzzk}</button>`);
     expect(t).not.toContain('name="csrf"');
   });

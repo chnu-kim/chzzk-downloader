@@ -98,10 +98,16 @@ function flashNotice(kind: FlashKind): SafeHtml {
   }
 }
 
-/** 경로가 속한 머리글 구역: 문서 장(/docs/…)은 문서, 관리 화면(/admin…)은 내 기기 아래다. 구역이 없으면 null */
+/** 위치 줄 첫 칸이 ‘문서’인 문서 셸 페이지 가운데 /docs 밖의 주소(정책·라이선스). /help는 머리글 자기 항목이 있어 위치 줄을 두지 않는다 */
+export const DOCS_SECTION_PAGES: readonly string[] = ["/privacy", "/terms", "/licenses"];
+
+/**
+ * 경로가 속한 머리글 구역: 문서 장(/docs/…)과 정책·라이선스는 문서(위치 줄 첫 칸 ‘문서’와 같은 규칙, 사이트 개편 3회차),
+ * 관리 화면(/admin…)은 내 기기 아래다. 구역이 없으면 null
+ */
 export function sectionOf(path: string | undefined): string | null {
   if (path === undefined) return null;
-  if (path.startsWith("/docs/")) return "/docs";
+  if (path.startsWith("/docs/") || DOCS_SECTION_PAGES.includes(path)) return "/docs";
   if (path === "/admin" || path.startsWith("/admin/")) return "/me";
   return null;
 }

@@ -196,7 +196,7 @@ function autoSection(auto: AdminView["autoAllow"] | undefined, csrf: string, o: 
   });
   const by = auto.capBy === null || auto.capAt === null ? "" : html`<p class="meta">${COPY.autoCapBy(names.get(auto.capBy) ?? auto.capBy, kst(auto.capAt))}</p>`;
   // 수치(본문, 굵게) 한 줄과 자정 안내(보조 글자) 한 줄을 나눈다: 한 문장처럼 이어 보이지 않게
-  return html`${sectionOpen("auto", COPY.autoTitle)}<p class="stat">${COPY.autoToday(auto.today, auto.cap)}</p><p class="meta">${COPY.autoDayNote}</p><form method="post" action="/admin/auto-allow">${csrfInput(csrf)}${cap}<div class="actions"><button type="submit" class="btn">${COPY.save}</button></div></form>${by}</section>`;
+  return html`${sectionOpen("auto", COPY.autoTitle)}<p class="stat">${COPY.autoToday(auto.today, auto.cap)}</p><p class="meta">${COPY.autoDayNote}</p><form class="form-inline" method="post" action="/admin/auto-allow">${csrfInput(csrf)}${cap}<div class="actions"><button type="submit" class="btn">${COPY.save}</button></div></form>${by}</section>`;
 }
 
 function blockedRow(b: Blocked, csrf: string, names: ReadonlyMap<string, string>): TableRow {

@@ -23,6 +23,7 @@ import {
   checkDist,
   checkHtmlSources,
   checkLandingAppName,
+  LANDING_APP_NAME_FILES,
   checkPackage,
   checkRawAllowlist,
   checkSources,
@@ -96,6 +97,10 @@ function copy(files = {}) {
   cpSync(join(ROOT, 'app/package.json'), join(d, 'app/package.json'));
   mkdirSync(join(d, 'app/src-tauri'), { recursive: true });
   cpSync(join(ROOT, 'app/src-tauri/tauri.conf.json'), join(d, 'app/src-tauri/tauri.conf.json'));
+  for (const file of LANDING_APP_NAME_FILES) {
+    mkdirSync(dirname(join(d, file)), { recursive: true });
+    cpSync(join(ROOT, file), join(d, file));
+  }
   for (const [rel, text] of Object.entries(files)) {
     const p = join(d, rel);
     if (text === null) rmSync(p, { force: true });
@@ -253,25 +258,26 @@ test('씨앗: pnpm-workspace.yaml allowBuilds', () => {
   assert.deepEqual(checkWorker(copy({ 'worker/pnpm-workspace.yaml': ws + 'dangerouslyAllowAllBuilds: true\n' })).length > 0, true);
 });
 
-test('씨앗: 랜딩 xattr 경로는 tauri.conf.json productName과 같다(없으면 실패)', () => {
+test('씨앗: macOS 설치 명령(도움말·설치 문서 원천)의 xattr 경로는 tauri.conf.json productName과 같다(없으면 실패)', () => {
   const confText = readFileSync(join(ROOT, 'app/src-tauri/tauri.conf.json'), 'utf8');
   const conf = JSON.parse(confText);
-  const copyTs = readFileSync(join(W, 'src/http/copy.ts'), 'utf8');
-  assert.deepEqual(checkLandingAppName(copyTs, confText), []);
-  // 앱 이름이 바뀌면 걸린다(gate 진입점으로)
+  const help = readFileSync(join(ROOT, 'help/install-mac.md'), 'utf8');
+  for (const file of LANDING_APP_NAME_FILES) assert.deepEqual(checkLandingAppName(readFileSync(join(ROOT, file), 'utf8'), confText, file), [], file);
+  // 앱 이름이 바뀌면 원천마다 걸린다(gate 진입점으로)
   const renamed = checkWorker(copy({ 'app/src-tauri/tauri.conf.json': JSON.stringify({ ...conf, productName: '다른 이름' }) }));
-  assert.equal(renamed.length, 1, renamed.join('\n'));
-  assert.match(renamed[0], /macXattr/);
-  // copy.ts 경로가 틀리면 걸린다
-  const wrong = checkWorker(copy({ 'worker/src/http/copy.ts': copyTs.replace('/Applications/', '/Applications/X') }));
+  assert.equal(renamed.length, LANDING_APP_NAME_FILES.length, renamed.join('\n'));
+  for (const file of LANDING_APP_NAME_FILES) assert.ok(renamed.some((e) => e.startsWith(file) && e.includes('xattr')), file);
+  // 원천 경로가 틀리면 걸린다
+  const wrong = checkWorker(copy({ 'help/install-mac.md': help.replace('/Applications/', '/Applications/X') }));
   assert.equal(wrong.length, 1, wrong.join('\n'));
-  // tauri.conf.json이 없으면 조용히 통과하지 않는다
+  // tauri.conf.json·원천이 없으면 조용히 통과하지 않는다
   assert.match(checkWorker(copy({ 'app/src-tauri/tauri.conf.json': null })).join('\n'), /tauri\.conf\.json: 없다/);
+  assert.match(checkWorker(copy({ 'site/docs/install.md': null })).join('\n'), /site\/docs\/install\.md: 없다/);
   // 모양: 줄이 없음, JSON 깨짐, productName 없음, 셸 특수 글자
-  assert.match(checkLandingAppName(copyTs.replace(/^\s*macXattr:.*$/m, ''), confText).join(''), /찾지 못했다/);
-  assert.match(checkLandingAppName(copyTs, '{').join(''), /JSON 해석 실패/);
-  assert.match(checkLandingAppName(copyTs, '{}').join(''), /productName이 없다/);
-  for (const bad of ['a"b', 'a$b', 'a`b', 'a\\b', 'a!b']) assert.equal(checkLandingAppName(copyTs, JSON.stringify({ productName: bad })).length, 1, bad);
+  assert.match(checkLandingAppName(help.replace(/^.*xattr -dr.*$/m, ''), confText).join(''), /찾지 못했다/);
+  assert.match(checkLandingAppName(help, '{').join(''), /JSON 해석 실패/);
+  assert.match(checkLandingAppName(help, '{}').join(''), /productName이 없다/);
+  for (const bad of ['a"b', 'a$b', 'a`b', 'a\\b', 'a!b']) assert.equal(checkLandingAppName(help, JSON.stringify({ productName: bad })).length, 1, bad);
 });
 
 test('씨앗: .dev.vars.example', () => {

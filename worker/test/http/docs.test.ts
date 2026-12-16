@@ -8,6 +8,8 @@ import { HELP } from "../../src/http/help.generated";
 import { type Block, inlineText } from "../../src/http/markup";
 import { DELEGATIONS_MAX, EDITORS_MAX, INVITE_TTL_MS } from "../../src/store/delegation";
 import { Browser, countingSend, h1Of, viaExports } from "./harness";
+// macOS 설치 명령(도움말 install-mac·설치 문서가 같은 글자, worker-config checkLandingAppName이 tauri.conf.json productName과 대조한다)
+const MAC_XATTR = 'xattr -dr com.apple.quarantine "/Applications/VOD 클립 다운로더.app"';
 
 const count = (t: string, re: RegExp): number => (t.match(re) ?? []).length;
 const mainOf = (t: string): string => /<main [^>]*>([\s\S]*)<\/main>/.exec(t)?.[1] ?? "";
@@ -148,7 +150,7 @@ describe("문서 목록·이전/다음·이 페이지에서", () => {
       expect(/<a href="([^"]+)" rel="prev">/.exec(pager)?.[1]).toBe(prev);
       expect(/<a href="([^"]+)" rel="next">/.exec(pager)?.[1]).toBe(next);
       const titleOf = (href: string): string => DOCS_NAV.flatMap((g) => g.items).find((x) => x.href === href)?.title ?? "?";
-      for (const href of [prev, next]) if (href !== undefined) expect(pager).toContain(`${titleOf(href)}</a>`);
+      for (const href of [prev, next]) if (href !== undefined) expect(pager).toContain(`<span class="pager-title">${titleOf(href)}</span></a>`);
     });
 
     it(`${page.slug}: 이 페이지에서는 본문 h2를 순서대로 가리키고, id는 페이지 안에서 하나씩이다`, async () => {
@@ -263,13 +265,13 @@ describe("/docs/faq", () => {
 });
 
 describe("문서 본문의 사실은 코드 상수와 같다", () => {
-  it("설치: 최소 운영체제 표는 MIN_OS, macOS 명령은 랜딩과 같은 macXattr", () => {
+  it("설치: 최소 운영체제 표는 MIN_OS, macOS 명령은 도움말·랜딩과 같은 글자(앱 이름은 worker-config checkLandingAppName)", () => {
     const install = docOf("install")?.blocks ?? [];
     const table = install.find((b) => b.t === "table");
     const minCol = table?.t === "table" ? table.rows.map((r) => inlineText(r[1] ?? [])) : [];
     expect(minCol).toEqual([MIN_OS.macos, MIN_OS.windows, MIN_OS.linux]);
     // 명령은 3단계 항목 안의 코드 블록이다(mac-command-after-last-step)
-    expect(install.some((b) => b.t === "ol" && b.items.some((it) => it.pre === COPY.macXattr))).toBe(true);
+    expect(install.some((b) => b.t === "ol" && b.items.some((it) => it.pre === MAC_XATTR))).toBe(true);
   });
 
   it("편집자: 한도 표의 숫자는 EDITORS_MAX·DELEGATIONS_MAX·INVITE_TTL_MS", () => {

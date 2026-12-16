@@ -41,10 +41,20 @@ describe("SITE_CSS", () => {
     expect(site).toContain("body.web .disclosure > summary .icon");
   });
 
-  it("분기점은 599px 하나 + 문서 셸 안의 960·1200 둘이다(웹 전용 절, ADR-0037 갱신)", () => {
+  it("분기점은 599px 하나 + 문서 셸 안의 960·1200 둘 + 틀 여백 768~1199 + UI 셸 표 600~879다(웹 전용 절, ADR-0037 갱신, 사이트 개편 3회차)", () => {
     const site = SITE_CSS.slice(SITE_CSS.indexOf("/* [site] "));
-    const queries = [...site.matchAll(/@media\s*\(([^)]*width[^)]*)\)/g)].map((m) => m[1]);
-    expect(new Set(queries)).toEqual(new Set(["max-width: 599px", "min-width: 960px", "min-width: 1200px"]));
+    const queries = [...site.matchAll(/@media\s*(\([^{]*width[^{]*\))\s*\{/g)].map((m) => m[1]);
+    expect(new Set(queries)).toEqual(
+      new Set(["(max-width: 599px)", "(min-width: 960px)", "(min-width: 1200px)", "(min-width: 768px) and (max-width: 1199px)", "(min-width: 600px) and (max-width: 879px)"]),
+    );
+    // 구간 블록 둘은 맡은 것만 바꾼다: 768~1199는 틀 안쪽 여백(.frame·.skip), 600~879는 UI 셸 표(.page-ui)
+    const blockOf = (q: string): string => {
+      const b = site.split(`@media ${q} {`)[1] ?? "";
+      return b.slice(0, b.indexOf("\n}\n")).replace(/\/\*[\s\S]*?\*\//g, "");
+    };
+    const selsOf = (q: string): string[] => [...blockOf(q).matchAll(/^ {2}([^\s{}][^{}]*)\{/gm)].flatMap((m) => (m[1] ?? "").split(",").map((x) => x.trim()));
+    expect(new Set(selsOf("(min-width: 768px) and (max-width: 1199px)"))).toEqual(new Set([".frame", ".skip:focus"]));
+    for (const sel of selsOf("(min-width: 600px) and (max-width: 879px)")) expect([sel, sel.startsWith(".page-ui ")]).toEqual([sel, true]);
     // 960·1200 블록의 선택자는 모두 .doc-shell로 시작한다: 나머지 사이트는 600 분기 하나 그대로이고, 머리글·바닥글 틀은 어느 셸에서도 같은 폭이다(frame-width-jump)
     for (const q of ["960px", "1200px"]) {
       const blocks = site.split(`@media (min-width: ${q}) {`).slice(1);

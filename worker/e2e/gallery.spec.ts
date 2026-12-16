@@ -55,7 +55,10 @@ async function axeViolations(page: Page): Promise<string[]> {
   });
 }
 
-/** 대화형 요소의 상자가 --hit-min보다 작은 것. 본문 문단 안 링크는 WCAG 2.5.8 예외라 뺀다 */
+/**
+ * 대화형 요소의 상자가 --hit-min보다 작은 것. 문장 안 링크는 WCAG 2.5.8 inline 예외라 뺀다: 문단 안 링크, 그리고 목록 항목·정의 칸에서
+ * 링크 밖 글자와 한 문장을 이루는 링크(문서·정책 원천의 "[제7조](#abroad)를 보세요" 꼴). 혼자 놓인 목록 링크는 그대로 잰다(site.css가 키운다)
+ */
 async function smallTargets(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const min = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--hit-min"));
@@ -63,6 +66,10 @@ async function smallTargets(page: Page): Promise<string[]> {
     const small: string[] = [];
     for (const el of document.querySelectorAll('a[href], button, summary, input:not([type="hidden"]), [tabindex="0"]')) {
       if (el.tagName === "A" && el.closest("p")) continue;
+      const box = el.tagName === "A" ? el.closest("li, dd") : null;
+      // 항목 자신의 글자(하위 목록 제외)가 링크 글자보다 길면 문장 안 링크다
+      const own = box === null ? "" : [...box.childNodes].filter((n) => !(n instanceof Element && (n.tagName === "UL" || n.tagName === "OL"))).map((n) => n.textContent ?? "").join("");
+      if (box !== null && own.replace(/\s+/g, "").length > (el.textContent ?? "").replace(/\s+/g, "").length) continue;
       const r = el.getBoundingClientRect();
       if (r.width === 0 && r.height === 0) continue; // 닫힌 details 안 등
       if (r.width < min - 0.5 || r.height < min - 0.5) {

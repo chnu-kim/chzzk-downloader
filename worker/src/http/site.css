@@ -261,10 +261,12 @@ a.site-name {
   padding-top: var(--space-48);
   padding-bottom: var(--space-40);
 }
+/* 960 틀(안쪽 920)에서 네 칸(spec-design §7.2): 240 칸 넷에 열 간격을 더하면 920을 넘어 셋째 줄로 떨어지므로 칸 최소를 200으로 둔다.
+   휴대폰(안쪽 350)은 한 칸이다 */
 .footer-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-min)), 1fr));
-  gap: var(--space-24) var(--space-40);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--card-min) - var(--space-40))), 1fr));
+  gap: var(--space-24);
 }
 .footer-grid > * > * + * {
   margin-top: var(--space-4);
@@ -718,8 +720,9 @@ ol.grid-card {
 .help-topic > h2 + p {
   font-weight: var(--weight-strong);
 }
-/* 본문 속 인라인 코드(파일 이름·명령)는 캡션 크기가 아니라 작은 글자 크기로 읽힌다 */
-.help-topic :not(pre) > code {
+/* 문서 셸(문서·도움말·정책) 본문 속 인라인 코드(파일 이름·명령·시각)는 캡션 크기가 아니라 작은 글자 크기로 읽힌다.
+   표 칸의 코드(파일·SHA-256 값)는 그대로 캡션 크기다 */
+.doc-main :is(p, li, dd) > code {
   font-size: var(--text-small);
 }
 
@@ -914,8 +917,9 @@ dl.summary {
   min-width: 0;
 }
 
-/* 대상 크기(WCAG 2.5.8): 목록·표·버튼 줄에서 혼자 놓인 링크(문서 지도·위치 줄 포함)는 --hit-min 이상이다. 문단 안 링크만 예외다 */
+/* 대상 크기(WCAG 2.5.8): 목록·정의 칸·표·버튼 줄에서 혼자 놓인 링크(문서 지도·위치 줄·정책 요약의 연락처 포함)는 --hit-min 이상이다. 문단 안 링크만 예외다 */
 main li > a:only-child,
+main dd > a:only-child,
 .doc-links > li > a,
 .crumbs a,
 main td a,
@@ -1135,6 +1139,10 @@ ol.hangul {
   .site-nav {
     margin-inline-start: 0;
     width: 100%;
+  }
+  /* 두 줄이 되면 min-height가 남지 않아 이름이 머리글 위 끝에 붙는다: 위에만 숨 쉴 자리를 둔다 */
+  .site-header > .frame {
+    padding-top: var(--space-8);
   }
   /* 표는 쌓지 않고 가로로 스크롤한다 */
   th,

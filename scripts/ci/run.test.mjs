@@ -270,7 +270,8 @@ test('hookGates: 바뀐 경로로 조건부 gate를 고른다', () => {
   assert.deepEqual(hookGates('pre-commit', ['docs/x.md']), ['typos']);
   assert.deepEqual(hookGates('pre-commit', ['crates/core/src/lib.rs']), ['fmt', 'typos']);
   assert.deepEqual(hookGates('pre-commit', ['.github/workflows/ci.yml']), ['typos', 'workflows', 'parity']);
-  assert.deepEqual(hookGates('pre-commit', ['app/package.json']), ['typos', 'versions']);
+  // app/package.json은 버전 원천이고, 런타임 의존성이 오픈소스 고지 대상과 맞는지(third-party --check, design-icons)도 본다(사이트 개편 4회차)
+  assert.deepEqual(hookGates('pre-commit', ['app/package.json']), ['typos', 'versions', 'design-icons']);
   assert.deepEqual(hookGates('pre-commit', ['crates/core/Cargo.toml']), ['typos', 'versions']);
   assert.deepEqual(hookGates('pre-commit', ['testdata/hls/a.m3u8']), ['typos', 'fixtures']);
   assert.deepEqual(hookGates('pre-commit', []), []);

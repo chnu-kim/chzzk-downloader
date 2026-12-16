@@ -649,6 +649,8 @@ fn setup<R: Runtime>(
     let auth_arc = state.auth.clone();
     // 미리보기 주소 base·앱 출처(ACAO)는 OS·dev 여부로 정한다(PV1·PV11)
     watch_protocol::configure(&state, app.config().build.dev_url.as_ref());
+    // 진단 정보의 웹뷰 버전(DC-F3.5): 시작 때 한 번 묻는다. 못 얻으면 None(보고에는 unknown)
+    state.set_webview_version(tauri::webview_version().ok().as_deref());
     app.manage(state);
     let io = if isolated { isolated_auth_io() } else { None }
         .unwrap_or_else(|| Arc::new(auth_io::PluginAuthIo(app.handle().clone())));

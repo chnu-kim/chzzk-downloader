@@ -14,6 +14,19 @@ export type AppInfo = { version: string, coreVersion: string, configDir: string,
  */
 platform: Os, 
 /**
+ * OS 버전(진단 정보, DC-F3.5). Windows `10.0.26100`·macOS `15.1.0`·Linux `ubuntu 22.04` 꼴,
+ * ASCII 인쇄 문자·64자. 얻지 못하면 null
+ */
+osVersion: string | null, 
+/**
+ * CPU 구조(`std::env::consts::ARCH`, 같은 정제)
+ */
+arch: string, 
+/**
+ * 웹뷰 엔진 버전(Tauri `webview_version()`, 시작 때 한 번 넣는다, 같은 정제). 얻지 못하면 null
+ */
+webviewVersion: string | null, 
+/**
  * 저장된 글자 크기. `get_settings`는 로그인 뒤에만 부를 수 있어 로그인 화면도 따르도록 여기에도 싣는다
  */
 textScale: TextScale, 

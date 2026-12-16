@@ -237,6 +237,9 @@ export const INFO: AppInfo = {
   features: { auth: false },
   legacyCandidate: null,
   platform: 'linux',
+  osVersion: 'ubuntu 22.04',
+  arch: 'x86_64',
+  webviewVersion: '2.44.0',
   textScale: 'default',
   theme: 'system',
 };

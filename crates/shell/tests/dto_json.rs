@@ -867,12 +867,19 @@ fn app_info_json_carries_platform_and_appearance() {
         default_download_folder: "f".into(),
         features: Features { auth: true },
         platform,
+        os_version: Some("10.0.26100".into()),
+        arch: "x86_64".into(),
+        webview_version: None,
         text_scale,
         theme,
         legacy_candidate: None,
     };
     let v = to_json(&info(OsDto::Macos, TextScale::XLarge, Theme::Dark));
     assert_eq!(v["platform"], "macos");
+    // 진단 정보 필드(DC-F3.5): camelCase, 모르면 null
+    assert_eq!(v["osVersion"], "10.0.26100");
+    assert_eq!(v["arch"], "x86_64");
+    assert_eq!(v["webviewVersion"], serde_json::Value::Null);
     assert_eq!(v["textScale"], "x-large");
     assert_eq!(v["theme"], "dark");
     let v = to_json(&info(OsDto::Windows, TextScale::Large, Theme::Light));

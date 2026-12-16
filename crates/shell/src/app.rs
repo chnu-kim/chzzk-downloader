@@ -5,8 +5,8 @@
 //! 돌려줄지는 여기서 정해 webkit 없이 검사한다.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use chzzk_core::chat::SubtitleFormat;
 use chzzk_core::{
@@ -32,6 +32,7 @@ use crate::jobs::JobStore;
 use crate::manager::{DownloadManager, ManagerConfig};
 use crate::ownership::{OwnershipGate, SignedInChannel};
 use crate::services::{self, AppPaths, PROGRESS_INTERVAL, SettingsService};
+use crate::system_info;
 use crate::update::{InstallHost, UpdateSource, Updates, auto_check_due};
 use crate::watch::{RecheckFn, WatchService};
 
@@ -114,6 +115,8 @@ pub struct App {
     auto_resume_delegated_pending: AtomicBool,
     /// 로그인 폴링 태스크를 띄울 런타임
     runtime: Handle,
+    /// 웹뷰 버전(앱 셸이 시작 때 한 번 넣는다, DC-F3.5). 안 넣었거나 얻지 못했으면 `None`
+    webview_version: OnceLock<Option<String>>,
 }
 
 impl std::fmt::Debug for App {
@@ -262,6 +265,7 @@ impl App {
             auto_resume_pending: AtomicBool::new(defer),
             auto_resume_delegated_pending: AtomicBool::new(defer),
             runtime,
+            webview_version: OnceLock::new(),
         })
     }
 
@@ -280,9 +284,20 @@ impl App {
             },
             legacy_candidate: self.settings.legacy_candidate(),
             platform: chzzk_core::Platform::current().into(),
+            os_version: system_info::os_version(),
+            arch: system_info::arch(),
+            webview_version: self.webview_version.get().cloned().flatten(),
             text_scale,
             theme,
         }
+    }
+
+    /// 웹뷰 버전을 넣는다(앱 셸이 Tauri `webview_version()` 결과로 시작 때 한 번). 정제(ASCII 인쇄 문자·64자)를 거치고,
+    /// 두 번째부터는 무시한다(값은 프로세스 동안 바뀌지 않는다).
+    pub fn set_webview_version(&self, raw: Option<&str>) {
+        let _ = self
+            .webview_version
+            .set(raw.and_then(system_info::sanitize));
     }
 
     /// `open_web_page`가 열 주소: 로그인 서버(Worker) 출처 아래 고정 경로(system/patterns.md §13·§14.4).

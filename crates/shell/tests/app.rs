@@ -126,6 +126,39 @@ async fn info_carries_platform_and_appearance() {
     );
 }
 
+/// 진단 정보 필드(DC-F3.5): OS 버전·CPU 구조는 셸이 채우고, 웹뷰 버전은 앱 셸이 한 번 넣은 값(정제)을 싣는다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn info_carries_os_arch_and_injected_webview_version() {
+    let t = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    let app = open(t.path(), &server);
+    let info = app.info("1.0.0");
+    assert_eq!(info.arch, std::env::consts::ARCH);
+    assert_eq!(info.os_version, chzzk_shell::system_info::os_version());
+    assert!(info.os_version.is_some(), "세 OS 모두 OS 버전을 얻는다");
+    // 넣기 전에는 모른다
+    assert_eq!(info.webview_version, None);
+
+    // 정제를 거쳐 들어가고, 두 번째부터는 무시한다
+    app.set_webview_version(Some(" 131.0.2903.70 웹뷰\n"));
+    app.set_webview_version(Some("999"));
+    assert_eq!(
+        app.info("1.0.0").webview_version.as_deref(),
+        Some("131.0.2903.70")
+    );
+
+    // 얻지 못한 값(None)·정제 뒤 빈 값은 None
+    let t2 = TempDir::new().unwrap();
+    let other = open(t2.path(), &server);
+    other.set_webview_version(Some("웹뷰"));
+    assert_eq!(other.info("1.0.0").webview_version, None);
+    let long = "7".repeat(80);
+    let t3 = TempDir::new().unwrap();
+    let third = open(t3.path(), &server);
+    third.set_webview_version(Some(&long));
+    assert_eq!(third.info("1.0.0").webview_version.unwrap().len(), 64);
+}
+
 /// `open_web_page`가 열 주소: 로그인 서버가 없으면 `invalidInput`, 있으면 출처 아래 고정 경로.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn web_page_url_needs_a_worker_base() {

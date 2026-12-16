@@ -245,6 +245,13 @@ async fn signed_out_blocks_app_commands() {
     let app = open_auth(t.path(), &api, &worker);
     assert!(app.info("0").features.auth);
     assert_eq!(app.auth_status().state, AuthState::SignedOut);
+    // 로그아웃 상태의 app_info에도 진단 정보 필드가 실린다(DC-F3.6, AC-F3-10)
+    app.set_webview_version(Some("1.2.3"));
+    let info = app.info("0");
+    assert_eq!(info.arch, std::env::consts::ARCH);
+    assert_eq!(info.os_version, chzzk_shell::system_info::os_version());
+    assert_eq!(info.webview_version.as_deref(), Some("1.2.3"));
+    assert!(app.gate_command("app_info").is_ok());
     for c in [
         "resolve",
         "enqueue",

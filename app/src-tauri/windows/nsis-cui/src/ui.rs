@@ -2000,6 +2000,10 @@ impl Ui {
             K::Text { .. } => ("STATIC", SS_OWNERDRAW | SS_NOPREFIX),
             K::Button { .. } | K::Expander { .. } => ("BUTTON", BS_PUSHBUTTON as u32),
             K::Check { .. } => ("BUTTON", BS_CHECKBOX as u32),
+            // 끝을 모르는 단계 + 움직임 켬은 처음부터 마키 막대로 만든다(결정 29)
+            K::Progress if self.anim && self.prog_indeterminate() => {
+                ("msctls_progress32", 0x01 /* PBS_SMOOTH */ | PBS_MARQUEE)
+            }
             K::Progress => ("msctls_progress32", 0x01 /* PBS_SMOOTH */),
             _ => ("STATIC", 0),
         };
@@ -2031,13 +2035,7 @@ impl Ui {
                     SetWindowSubclass(h, Some(progress_proc), 3, 0);
                     // 끝을 모르는 단계 + 움직임 켬: 진짜 마키 막대로 바꾼다(UIA가 값 없는 막대로 본다).
                     // 고대비는 표준 그리기라 컨트롤 자신의 마키 움직임을 켠다. 움직임 끔이면 정지 막대 그대로
-                    if self.anim && self.prog_indeterminate() {
-                        let st = GetWindowLongW(h, GWL_STYLE) as u32;
-                        SetWindowLongW(h, GWL_STYLE, (st | PBS_MARQUEE) as i32);
-                        if self.hc() {
-                            SendMessageW(h, PBM_SETMARQUEE, 1, 30);
-                        }
-                    } else {
+                    if !(self.anim && self.prog_indeterminate()) {
                         let pos = self.prog.interp.percent();
                         SendMessageW(h, PBM_SETPOS, pos as usize, 0);
                     }
@@ -2815,9 +2813,29 @@ impl Ui {
                 _ => None,
             };
             let p = self.pal;
+            let hc = self.hc();
             self.with_backbuffer(hdc, w, hh, ox, oy, |_, dc| {
                 let cv = Canvas::new(dc);
                 let (fw, fh) = (w as f32, hh as f32);
+                if hc {
+                    // 고대비: 표준 막대처럼 각진 1px 테두리(창 글자 색) 안에 강조 색 조각
+                    cv.fill_round(0.0, 0.0, fw, fh, 0.0, p.border, 255);
+                    cv.fill_round(1.0, 1.0, fw - 2.0, fh - 2.0, 0.0, p.track, 255);
+                    if let Some((l, r)) =
+                        sweep.and_then(|el| progress::sweep(el, (fw - 2.0) as f64))
+                    {
+                        cv.fill_round(
+                            1.0 + l as f32,
+                            1.0,
+                            (r - l) as f32,
+                            fh - 2.0,
+                            0.0,
+                            p.accent,
+                            255,
+                        );
+                    }
+                    return;
+                }
                 cv.fill_round(0.0, 0.0, fw, fh, fh / 2.0, p.track, 255);
                 if let Some(el) = sweep {
                     if let Some((l, r)) = progress::sweep(el, fw as f64) {
@@ -3346,7 +3364,10 @@ impl Ui {
             let ind = self.prog_indeterminate();
             if let Some(h) = self.hwnd_of("prog.bar").or_else(|| self.hwnd_of("p.bar")) {
                 unsafe {
-                    SendMessageW(h, PBM_SETPOS, pct as usize, 0);
+                    // 마키 막대에 위치를 주면 표준 그리기(고대비)가 채움으로 돌아간다
+                    if !(ind && self.anim) {
+                        SendMessageW(h, PBM_SETPOS, pct as usize, 0);
+                    }
                     InvalidateRect(h, null(), 0);
                 }
             }
@@ -4075,8 +4096,10 @@ unsafe extern "system" fn progress_proc(
     _ref: usize,
 ) -> LRESULT {
     unsafe {
-        let hc = with(|ui| ui.hc()).unwrap_or(false);
-        if !hc {
+        // 고대비는 표준 그리기. 단 끝을 모르는 단계 + 움직임 켬은 시스템 색으로 직접 그린다
+        // (표준 마키는 이 PC에서 그려지지 않았다: progress-r2b 캡처)
+        let own = with(|ui| !ui.hc() || (ui.anim && ui.prog_indeterminate())).unwrap_or(false);
+        if own {
             match msg {
                 WM_PAINT => {
                     if with(|ui| ui.paint_progress(h)).is_some() {

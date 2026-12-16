@@ -1123,6 +1123,14 @@ impl Ui {
         self.val("mode") != "first"
     }
 
+    /// passive 창의 상태 줄이 앱의 `update.installing`("설치하고 다시 시작하는 중", 결정 8)을 쓸 수 있는지.
+    /// 업데이트(설치된 버전 < 이 버전)이고 /R(끝나면 앱을 다시 연다, installer.nsi `.onInstSuccess`)일 때만 참이다.
+    /// `/P`만 준 처음 설치·같은 버전·/R 없는 업데이트는 설치 창과 같은 단계 문구(`stage_status`)를 쓴다(spec 250행:
+    /// /P = passive, /UPDATE가 있으면 업데이트 모드. v6 리뷰 passive/first-install/caption-status-title)
+    fn passive_update_line(&self) -> bool {
+        self.kind == Kind::Passive && self.val("mode") == "update" && self.val("restart") == "1"
+    }
+
     fn exes(&self) -> Vec<String> {
         self.val("exes")
             .split('|')
@@ -1451,10 +1459,15 @@ impl Ui {
     // details는 막대 아래). 퍼센트 칸은 막대 오른쪽에 막대와 같은 가운데 높이
     fn build_progress(&self, out: &mut Vec<El>) {
         if self.kind == Kind::Passive {
+            let status = if self.passive_update_line() {
+                self.str("update.installing")
+            } else {
+                self.prog.status.clone()
+            };
             out.push(self.text(
                 "p.status",
                 r(64.0, 21.0, 316.0, 16.0),
-                &self.str("update.installing"),
+                &status,
                 Font::Body,
                 Tc::Fg,
             ));
@@ -1630,7 +1643,8 @@ impl Ui {
             code: self.val("err"),
             kind: self.kind,
             fixed: self.fixed(),
-            update: self.val("mode") == "update" || self.kind == Kind::Passive,
+            // passive 창도 mode로 고른다(/P만 준 처음 설치·같은 버전은 업데이트가 아니다)
+            update: self.val("mode") == "update",
             rollback: self.val("rb"),
             win11: self.win11,
             wv2_done: self.val("wv2") == "1",
@@ -3386,7 +3400,8 @@ impl Ui {
         self.screen = screen;
         let caption = match (self.kind, self.val("mode").as_str()) {
             (Kind::Uninstall, _) => "cuiCaptionUninstall",
-            (Kind::Passive, _) | (_, "update") => "cuiCaptionUpdate",
+            // passive 창도 설치 창과 같이 mode로 고른다(/P만 준 처음 설치는 '설치')
+            (_, "update") => "cuiCaptionUpdate",
             _ => "cuiCaptionInstall",
         };
         let cap = fmt::fill(&self.str(caption), &[("product", &self.val("product"))]);
@@ -3699,7 +3714,7 @@ impl Ui {
         // 보고 글의 글자는 모두 LangString이다(design-copy가 본다, v5 리뷰 failed/report/task-and-title)
         let task = self.str(match (self.kind, self.val("mode").as_str()) {
             (Kind::Uninstall, _) => "cuiReportTaskUninstall",
-            (Kind::Passive, _) => "cuiReportTaskPassive",
+            (Kind::Passive, "update") => "cuiReportTaskPassive",
             (_, "update") => "cuiReportTaskUpdate",
             _ => "cuiReportTaskInstall",
         });
@@ -3885,6 +3900,13 @@ impl Ui {
     }
 
     fn set_status(&mut self, text: &str, announce: bool) {
+        if self.kind == Kind::Passive {
+            // passive 창은 포커스를 뺏지 않는 조용한 창이라 단계 글을 알리지 않는다(퍼센트 알림만, 결정 8)
+            if !self.passive_update_line() {
+                self.set_text("p.status", text);
+            }
+            return;
+        }
         if self.set_text("prog.status", text) && announce {
             self.announce_key("prog.status");
         }
@@ -3973,7 +3995,7 @@ impl Ui {
                 // 무엇을 했는지를 동사로 말한다(앱 a11y.progress "{percent}퍼센트 받았어요."와 같은 꼴)
                 let pkey = match (self.kind, self.val("mode").as_str()) {
                     (Kind::Uninstall, _) => "cuiA11yProgressUninstall",
-                    (Kind::Passive, _) | (_, "update") => "cuiA11yProgressUpdate",
+                    (_, "update") => "cuiA11yProgressUpdate",
                     _ => "cuiA11yProgress",
                 };
                 let a = fmt::fill(&self.str(pkey), &[("percent", &pct.to_string())]);
@@ -4327,7 +4349,6 @@ pub fn failure_for(i: &FailInput) -> Failure {
     };
     let title = match i.kind {
         Kind::Uninstall => "cuiUnFailed",
-        Kind::Passive => "cuiFailUpdate",
         _ if i.update => "cuiFailUpdate",
         _ => "cuiFailInstall",
     };
@@ -4402,18 +4423,22 @@ pub fn failure_for(i: &FailInput) -> Failure {
         };
     }
     let passive = i.kind == Kind::Passive;
+    // passive 창이라도 설치된 앱이 있을 때만 [앱 열기]를 줄 수 있고, 업데이트일 때만 '앱에서 다시 업데이트'가 참이다
+    // (/P만 준 처음 설치는 설치 창과 같은 할 일·단추, spec 250행. v6 리뷰 passive/first-install/caption-status-title)
+    let passive_app = passive && i.fixed;
+    let passive_update = passive && i.update;
     let (cause, mut todo, mut state, mut buttons, exit) = match base.as_str() {
         "disk-full" => (
             "cuiCauseDiskFull",
             // 처음 설치도 [닫기]뿐이라 이 화면에서 폴더를 고를 수 없다(결정 3 '원인과 단추가 모순되지 않게').
             // 그래서 '다른 폴더를 골라' 대신 다시 설치하라는 문장을 쓴다(다시 열면 첫 화면에서 폴더를 고를 수 있다)
-            if passive {
+            if passive_update {
                 "cuiDoDiskFullPassive"
             } else {
                 "cuiDoDiskFullFixed"
             },
             kept(false),
-            if passive {
+            if passive_app {
                 Buttons::Open
             } else {
                 Buttons::Close
@@ -4423,13 +4448,13 @@ pub fn failure_for(i: &FailInput) -> Failure {
         "no-write-permission" => (
             "cuiCauseNoWrite",
             // disk-full과 같은 까닭: [닫기]뿐이라 이 화면에서 폴더를 고를 수 없다(결정 3). 다시 설치하면서 고르라고 쓴다
-            if first && !passive {
+            if first {
                 "cuiDoNoWriteReinstall"
             } else {
                 "cuiDoNoWriteFixed"
             },
             kept(false),
-            if passive {
+            if passive_app {
                 Buttons::Open
             } else {
                 Buttons::Close
@@ -4534,7 +4559,7 @@ pub fn failure_for(i: &FailInput) -> Failure {
             1603,
         ),
     };
-    if passive && matches!(base.as_str(), "app-close-failed" | "app-elevated") {
+    if passive_app && matches!(base.as_str(), "app-close-failed" | "app-elevated") {
         state = Some("common.keepUsing");
     }
     if partial {
@@ -5175,6 +5200,35 @@ mod tests {
         let f = fi("disk-full", Kind::Passive, true, "partial");
         assert_eq!(f.buttons, Buttons::Retry);
         assert_eq!(f.todo, "cuiDoReport");
+    }
+
+    /// `/P`만 준 처음 설치(spec 250행): 설치된 앱이 없으니 업데이트 제목·[앱 열기]·'앱에서 다시 업데이트'를 쓰지 않는다
+    #[test]
+    fn passive_first_install_is_not_update() {
+        let pf = |code: &str| {
+            failure_for(&FailInput {
+                code: code.into(),
+                kind: Kind::Passive,
+                fixed: false,
+                update: false,
+                rollback: "ok".into(),
+                win11: true,
+                wv2_done: false,
+            })
+        };
+        for code in ["disk-full", "no-write-permission", "file-locked", "unknown"] {
+            let f = pf(code);
+            assert_eq!(f.title, "cuiFailInstall", "{code}");
+            assert_ne!(f.buttons, Buttons::Open, "{code}");
+            assert_ne!(f.todo, "cuiDoDiskFullPassive", "{code}");
+        }
+        assert_eq!(pf("disk-full").todo, "cuiDoDiskFullFixed");
+        assert_eq!(pf("no-write-permission").todo, "cuiDoNoWriteReinstall");
+        // 업데이트 passive는 그대로 [앱 열기]·'앱에서 다시 업데이트'
+        let f = fi("disk-full", Kind::Passive, true, "none");
+        assert_eq!(f.title, "cuiFailUpdate");
+        assert_eq!(f.buttons, Buttons::Open);
+        assert_eq!(f.todo, "cuiDoDiskFullPassive");
     }
 
     #[test]

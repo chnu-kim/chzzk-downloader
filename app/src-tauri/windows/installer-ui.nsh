@@ -772,6 +772,11 @@ Var CUI_Exit      ; 종료 코드
     cui::Set noshortcut "$NoShortcutMode"
     cui::Set shortcut "$CUI_Shortcut"
     cui::Set launch "$CUI_Launch"
+    ; /R(끝나면 앱을 다시 연다, .onInstSuccess): passive 상태 줄 '설치하고 다시 시작하는 중'은 업데이트 + /R일 때만 참이다
+    ${GetOptions} $CMDLINE "/R" $0
+    ${IfNot} ${Errors}
+      cui::Set restart 1
+    ${EndIf}
     !ifdef CUI_TEST
       cui::Opt "$CUI_Sim" "space"
       Pop $0

@@ -531,6 +531,20 @@ fn every_command_is_wired() {
 }
 
 #[test]
+fn pick_folder_injects_the_calling_window_before_its_arguments() {
+    // F5-M0(DC-F5.6): pick_folder는 부른 창(`Window`)을 주입받아 폴더 창의 부모로 둔다. 실제 창을 열지 않으려고
+    // 잘못된 `initial`만 보낸다. 인자는 선언 순서(app → window → initial)로 풀리므로, 오류가 `initial`을
+    // 말하면 창 주입은 통과한 것이다. 이름·capabilities·AuthGate는 그대로라 main 창에서 거부되지 않는다.
+    let f = fixture();
+    for bad in [json!({ "initial": 1 }), json!({ "initial": ["/x"] })] {
+        let e = invoke(&f.main, "pick_folder", bad).unwrap_err().to_string();
+        assert!(!e.contains("not allowed"), "{e}");
+        assert!(!e.contains("window"), "{e}");
+        assert!(e.contains("initial"), "{e}");
+    }
+}
+
+#[test]
 fn open_app_folder_takes_camel_case_kind() {
     // 실제 폴더 창을 열지 않으려고 거부되는 값만 보낸다. 받는 값(`config`·`logs`·`downloads`)과 경로는
     // 셸 `App::folder_target` 테스트(crates/shell/tests/app.rs)가 본다.

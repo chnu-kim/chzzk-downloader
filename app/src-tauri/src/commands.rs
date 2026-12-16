@@ -19,7 +19,7 @@ use chzzk_shell::dto::{
 use chzzk_shell::manager::QUIT_TIMEOUT;
 use chzzk_shell::{App, AppError, JobId};
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager, Runtime, State};
+use tauri::{AppHandle, Manager, Runtime, State, Window};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
@@ -76,13 +76,17 @@ pub async fn import_legacy(
 }
 
 /// 폴더 선택 창. JS에 dialog 권한을 주지 않으려고 Rust에서 연다(§11).
+///
+/// 부른 창을 부모로 둔다(app.md 구현 중 변경 135, DC-F5.6): Windows는 창이 떠 있는 동안 앱 창 입력을 막고,
+/// macOS는 그 창에 붙은 시트로, Linux는 앱 창 입력을 막는다. 부모 핸들을 얻지 못하면 플러그인이 부모 없이 연다.
 #[tauri::command]
 pub async fn pick_folder<R: Runtime>(
     app: AppHandle<R>,
+    window: Window<R>,
     initial: Option<String>,
 ) -> Res<Option<String>> {
     let picked = tauri::async_runtime::spawn_blocking(move || {
-        let mut d = app.dialog().file();
+        let mut d = app.dialog().file().set_parent(&window);
         if let Some(dir) = initial.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
             d = d.set_directory(dir);
         }

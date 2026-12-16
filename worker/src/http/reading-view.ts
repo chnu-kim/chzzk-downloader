@@ -5,10 +5,10 @@
 import type { Config } from "../config";
 import { html } from "../core/html";
 import { COPY } from "./copy";
-import { pager } from "./docs-view";
+import { docsNav, pager } from "./docs-view";
 import { HELP } from "./help.generated";
 import { htmlPage } from "./layout";
-import { LICENSES } from "./licenses.generated";
+import { APP_LICENSE, LICENSES } from "./licenses.generated";
 import { type HelpTopic, renderBlocks } from "./markup";
 
 /**
@@ -67,14 +67,14 @@ export function renderHelp(config: Config): Response {
     }),
   );
   const body = html`<h1>${COPY.helpTitle}</h1><p class="lead">${COPY.helpIntro}</p>${toc}${sections}${pager("/help")}`;
-  return htmlPage(config, 200, COPY.helpTitle, body, { shell: "doc", nav: { kind: "anon" }, path: "/help", index: true, og: COPY.helpIntro });
+  return htmlPage(config, 200, COPY.helpTitle, body, { shell: "docs", nav: { kind: "anon" }, path: "/help", index: true, og: COPY.helpIntro, docsNav: docsNav("/help") });
 }
 
 /**
  * /licenses 항목마다 한 줄 요약(spec-ia S10). 키는 원천 licenses/의 절 이름(worker-gen PATHS.licenses)이다.
  * 라이선스 이름과 버전은 원문 머리에 있는 글자 그대로다: reading.test가 원문에 그 글자가 있는지 본다(원천을 올리면 여기도 고친다)
  */
-export const LICENSE_FACTS: Readonly<Record<(typeof LICENSES)[number]["name"], { readonly id: string; readonly license: string; readonly version: string; readonly use: keyof typeof COPY.licenseUse }>> = {
+export const LICENSE_FACTS: Readonly<Record<(typeof LICENSES)[number]["name"], { readonly id: string; readonly license: string; readonly version: string; readonly use: Exclude<keyof typeof COPY.licenseUse, "app"> }>> = {
   Lucide: { id: "lucide", license: "ISC License", version: "1.48.0", use: "lucide" },
   "hls.js": { id: "hlsjs", license: "Apache License, Version 2.0", version: "1.7.3", use: "hlsjs" },
 };
@@ -85,11 +85,13 @@ export const LICENSE_FACTS: Readonly<Record<(typeof LICENSES)[number]["name"], {
  */
 export function renderLicenses(config: Config): Response {
   const items = LICENSES.map((l) => ({ l, f: LICENSE_FACTS[l.name] }));
-  const toc = html`<nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p><ul>${items.map(({ l, f }) => html`<li><a href="#${f.id}">${l.name}</a></li>`)}</ul></nav>`;
+  const toc = html`<nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p><ul><li><a href="#app">${COPY.siteName}</a></li>${items.map(({ l, f }) => html`<li><a href="#${f.id}">${l.name}</a></li>`)}</ul></nav>`;
+  // 앱 자체의 라이선스가 맨 앞이다(약관 제13조가 #app으로 가리킨다). 버전 줄은 없다(앱 버전은 릴리스마다 다르고 조건은 같다)
+  const app = html`<section aria-labelledby="app"><h2 id="app">${COPY.siteName}</h2><dl class="summary"><dt>${COPY.licenseLabel}</dt><dd lang="en">${COPY.appLicenseName}</dd><dt>${COPY.usedInLabel}</dt><dd>${COPY.licenseUse.app}</dd></dl><pre class="license" lang="en">${APP_LICENSE}</pre></section>`;
   const sections = items.map(
     ({ l, f }) =>
       html`<section aria-labelledby="${f.id}"><h2 id="${f.id}">${l.name}</h2><dl class="summary"><dt>${COPY.licenseLabel}</dt><dd lang="en">${f.license}</dd><dt>${COPY.versionLabel}</dt><dd><span class="num">${f.version}</span></dd><dt>${COPY.usedInLabel}</dt><dd>${COPY.licenseUse[f.use]}</dd></dl><pre class="license" lang="en">${l.text}</pre></section>`,
   );
-  const body = html`<h1>${COPY.licensesTitle}</h1><p>${COPY.licensesIntro}</p>${toc}${sections}`;
-  return htmlPage(config, 200, COPY.licensesTitle, body, { shell: "doc", nav: { kind: "anon" }, path: "/licenses", index: true, og: COPY.licensesIntro });
+  const body = html`<h1>${COPY.licensesTitle}</h1><p>${COPY.licensesIntro}</p>${toc}${app}${sections}`;
+  return htmlPage(config, 200, COPY.licensesTitle, body, { shell: "docs", nav: { kind: "anon" }, path: "/licenses", index: true, og: COPY.licensesIntro, docsNav: docsNav("/licenses") });
 }

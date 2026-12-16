@@ -8,7 +8,7 @@ import type { MySessionView } from "../../src/store/types";
 const CONFIG = { authorizeUrl: "https://chzzk.example.invalid/authorize", publicOrigin: "https://worker.test" } as unknown as Config;
 const CSRF = "C".repeat(43);
 const dev = (id: string, o: Partial<MySessionView> = {}): MySessionView => ({ id, kind: "web", client: null, createdAt: Date.UTC(2030, 0, 1), lastSeenAt: Date.UTC(2030, 0, 1), ...o });
-const member = (o: Partial<MemberModel> = {}): MemberModel => ({ csrf: CSRF, currentSessionId: "s1", expiresAt: Date.UTC(2030, 0, 1, 12), devices: [dev("s1"), dev("s2", { kind: "app", client: "app/0.2.0 macos" })], ...o });
+const member = (o: Partial<MemberModel> = {}): MemberModel => ({ csrf: CSRF, currentSessionId: "s1", expiresAt: Date.UTC(2030, 0, 1, 12), devices: [dev("s1"), dev("s2", { kind: "app", client: "app/0.2.0 macos" })], delegated: null, editors: null, ...o });
 const anon: MeModel = { nav: { kind: "anon" }, flash: null, member: null };
 const authed = (m: Partial<MemberModel> = {}, o: { channelName?: string; isAdmin?: boolean } = {}): MeModel => ({
   nav: { kind: "member", channelName: o.channelName ?? "이름", isAdmin: o.isAdmin ?? false },
@@ -20,13 +20,13 @@ const mainOf = (t: string): string => /<main [^>]*>([\s\S]*)<\/main>/.exec(t)?.[
 const count = (t: string, re: RegExp): number => (t.match(re) ?? []).length;
 
 describe("모양 공통", () => {
-  it("늘 200, UI 셸(앱 척도), noindex, OG 없음, h1 내 기기 하나, 머리글 [내 기기]에 aria-current", async () => {
+  it("늘 200, UI 셸(웹 읽기 척도, ui-shell-scale), noindex, OG 없음, h1 내 기기 하나, 머리글 [내 기기]에 aria-current", async () => {
     for (const m of [anon, authed(), authed({}, { isAdmin: true })]) {
       const res = renderMe(CONFIG, m);
       expect(res.status).toBe(200);
       expect(res.headers.get("X-Robots-Tag")).toBe("noindex");
       const t = await res.text();
-      expect(t).toContain('<main id="main" class="frame page-ui">');
+      expect(t).toContain('<main id="main" class="frame page-ui" data-scale="reading">');
       expect(t).not.toContain("og:");
       expect(count(t, /<h1[ >]/g)).toBe(1);
       expect(t).toContain(`<h1>${COPY.devicesTitle}</h1>`);
@@ -74,8 +74,8 @@ describe("로그인: 내 기기와 로그아웃", () => {
     const t = await render(authed());
     const table = t.slice(t.indexOf('aria-labelledby="devices-caption"'));
     expect(table.split(`<span class="badge">${COPY.thisBrowser}</span>`)).toHaveLength(2);
-    expect(t).toContain(`<th scope="row">${COPY.webDevice} <span class="badge">${COPY.thisBrowser}</span></th>`);
-    expect(t).toContain(`<th scope="row">${COPY.appDevice("0.2.0", "macOS")}</th>`);
+    expect(t).toContain(`<th scope="row" role="rowheader">${COPY.webDevice} <span class="badge">${COPY.thisBrowser}</span></th>`);
+    expect(t).toContain(`<th scope="row" role="rowheader">${COPY.appDevice("0.2.0", "macOS")}</th>`);
   });
 
   it("끊으면 생기는 일(보존 일수는 REVOKED_KEEP_MS)이 표 앞에 있다", async () => {
@@ -89,11 +89,11 @@ describe("로그인: 내 기기와 로그아웃", () => {
     const t = await render(authed());
     const table = t.slice(t.indexOf('aria-labelledby="devices-caption"'));
     expect(table).toContain(`<caption id="devices-caption">${COPY.devicesListTitle}. ${COPY.tableTimeNote}</caption>`);
-    expect(table).toContain(`<th scope="col"><span class="sr-only">${COPY.colAction}</span></th>`);
-    expect(table).toContain('<td><span class="when num">2030. 1. 1.</span> <span class="when num">오전 9:00</span></td>');
-    // 같은 [끊기]가 행마다 있으므로 접근 이름이 행의 기기 이름을 품는다(WCAG 2.4.6)
-    expect(table).toContain(`<button type="submit" class="btn" aria-label="${COPY.revokeA11y(COPY.webDevice)}">${COPY.revoke}</button>`);
-    expect(table).toContain(`aria-label="${COPY.revokeA11y(COPY.appDevice("0.2.0", "macOS"))}"`);
+    expect(table).toContain(`<th scope="col" role="columnheader" class="cell-action"><span class="sr-only">${COPY.colAction}</span></th>`);
+    expect(table).toContain(`<td role="cell" data-label="${COPY.colCreated}"><span class="when num">2030. 1. 1.</span> <span class="when num">오전 9:00</span></td>`);
+    // 같은 [끊기]가 행마다 있으므로 접근 이름이 행의 기기 이름과 로그인한 시각을 품는다(WCAG 2.4.6, 같은 기기 이름이 여럿이어도 구별된다)
+    expect(table).toContain(`<button type="submit" class="btn" aria-label="${COPY.revokeA11y(`${COPY.webDevice}(${COPY.thisBrowser})`, "2030. 1. 1. 오전 9:00")}">${COPY.revoke}</button>`);
+    expect(table).toContain(`aria-label="${COPY.revokeA11y(COPY.appDevice("0.2.0", "macOS"), "2030. 1. 1. 오전 9:00")}"`);
     expect(table).toContain('action="/me/sessions/s1/revoke"');
     expect(table).toContain('action="/me/sessions/s2/revoke"');
     expect(table).not.toContain("KST");
@@ -128,5 +128,36 @@ describe("로그인: 내 기기와 로그아웃", () => {
 
   it("로그인 폼은 없다", async () => {
     expect(await render(authed())).not.toContain('action="/auth/web/start"');
+  });
+
+  it("머리글 로그인한 채널: 링크가 아닌 문단, 보조 기술에는 앞말", async () => {
+    const t = await render(authed({}, { channelName: "<b>x</b>" }));
+    expect(t).toContain(`<p class="site-user"><span class="sr-only">${COPY.signedInLabel}</span>&lt;b&gt;x&lt;/b&gt;</p>`);
+  });
+});
+
+describe("로그인: 편집자 절(me-no-delegation-view)", () => {
+  const E = COPY.meEditors;
+  it("모르면(null, 옛 DO) 절을 그리지 않는다", async () => {
+    expect(await render(authed())).not.toContain('id="editors"');
+  });
+
+  it("맡은 채널이 없으면 안내 문장, 내 채널 편집자 수와 관리 위치(앱), 편집자 문서", async () => {
+    const t = await render(authed({ delegated: [], editors: 0 }));
+    const sec = t.slice(t.indexOf('<section aria-labelledby="editors">'));
+    expect(sec).toContain(`<h2 id="editors">${E.title}</h2><h3>${E.delegatedTitle}</h3><p>${E.noneDelegated}</p><h3>${E.mineTitle}</h3><p>${E.mine(0)}</p><p><a href="/docs/editors">${COPY.editorsDoc}</a></p>`);
+  });
+
+  it("맡은 채널마다 이름(없으면 채널 ID)·맡은 날·[편집자 그만두기](접근 이름에 채널), 이름은 이스케이프", async () => {
+    const owner = "b2".padStart(32, "0");
+    const other = "c3".padStart(32, "0");
+    const t = await render(authed({ delegated: [{ channelId: owner, channelName: "<i>주인</i>", since: Date.UTC(2030, 0, 1) }, { channelId: other, channelName: "", since: Date.UTC(2030, 0, 2) }], editors: 2 }));
+    expect(t).toContain(`<span class="delegated-name">&lt;i&gt;주인&lt;/i&gt;</span> <span class="meta">${E.since("2030. 1. 1. 오전 9:00")}</span>`);
+    expect(t).toContain(`<span class="delegated-name">${other}</span>`);
+    expect(t).toContain(`<input type="hidden" name="owner" value="${owner}">`);
+    expect(t).toContain(`aria-label="${E.leaveA11y("&lt;i&gt;주인&lt;/i&gt;")}">${COPY.leaveDelegation}</button>`);
+    expect(t).toContain(`aria-label="${E.leaveA11y(other)}"`);
+    expect(t).toContain(E.mine(2));
+    expect(t).not.toContain("<i>주인");
   });
 });

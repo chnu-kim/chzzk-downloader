@@ -44,7 +44,8 @@ export const COPY = {
   getInstaller: "설치 파일 받기",
   relogin: "다시 로그인",
   cancel: "취소",
-  doneOk: { title: "로그인 완료" },
+  // 앱 흐름(또는 흐름을 모를 때)의 완료: 앱으로 돌아가라는 다음 할 일. 웹 흐름은 /me로 바로 가므로 이 판을 거의 보지 않는다
+  doneOk: { title: "로그인 완료", body: "앱으로 돌아가세요. 앱이 로그인을 확인하고 다음 화면으로 넘어갑니다. 이 브라우저 창은 닫아도 됩니다.", webBody: "이 브라우저로 로그인했습니다." },
   doneDenied: {
     title: "로그인 거부",
     body: "이 채널은 사용 허가가 없습니다. 허가가 필요하면 아래 메일로 채널 이름을 알려 주세요. 다른 계정으로 로그인하려면 네이버에서 먼저 로그아웃하세요.",
@@ -57,7 +58,8 @@ export const COPY = {
     cancelHint: "다른 채널로 로그인했다면 초대를 취소하세요.",
   },
   // 앱 흐름(또는 흐름을 모를 때)은 appRetry.body가 첫 문장이다(ADR-0046). webBody = 웹 흐름, 아래 [다시 로그인]으로 이어진다
-  doneCancelled: { title: "로그인 취소", webBody: "치지직 로그인 화면에서 로그인을 취소했습니다." },
+  // 무슨 일이 있었는지(취소함)가 두 흐름 모두의 첫 문장이다
+  doneCancelled: { title: "로그인 취소", body: "치지직 로그인 화면에서 로그인을 취소했습니다." },
   doneFailed: { title: "로그인 실패", body: "로그인을 마치지 못했습니다.", webBody: "로그인을 마치지 못했습니다. [다시 로그인]을 눌러 처음부터 다시 하세요." },
   // 웹 흐름의 실패 × 카카오톡 인앱에서만 덧붙이는 한 단락(막지 않고 실패 뒤에만 보충한다, web.md §6.1)
   inAppHint: "카카오톡 안에서 연 화면에서는 로그인이 끊길 수 있습니다. 기본 브라우저에서 이 주소를 다시 여세요.",
@@ -73,9 +75,13 @@ export const COPY = {
     consent: {
       // ‘만’으로 단정하지 않는다: 앱 로그인은 앱 버전과 운영체제 이름도 저장한다(처리방침 1-2, u-privacy §10)
       collect: "로그인하면 치지직에서 채널 이름과 채널 ID를 받습니다. 앱으로 로그인하면 앱 버전과 운영체제 이름도 저장합니다.",
-      use: "허가 확인과 ‘내 기기’ 표시, 편집자 목록에만 씁니다.",
+      // 처리방침 ‘쓰는 곳’과 같은 범위(처리방침 요약·제2조). ‘에만’으로 처리방침보다 좁게 닫지 않는다
+      use: "로그인과 사용 허가 확인, ‘내 기기’ 표시와 끊기, 편집자 기능, 앱 업데이트 확인, 남용 방지에 씁니다.",
       exclude: "네이버 비밀번호는 받지 않습니다.",
       revoke: "로그인한 기기는 ‘내 기기’에서 끊을 수 있습니다.",
+      // 보관 기간과 국외 처리(처리방침 제3조·제7조), 약관 동의(이용약관 제3조 ②). 아래에 두 문서 링크가 붙는다
+      keep: "채널 ID와 채널 이름이 담긴 허가 기록은 허가가 이어지는 동안 남습니다. 서버는 국외(Cloudflare)에서 처리합니다.",
+      terms: "로그인하면 이용약관에 동의한 것으로 봅니다.",
     },
     // 연락 수단: 운영자 메일(사이트 개편 사용자 결정, ADR-0041). 사이트에는 저장소 주소를 쓰지 않는다
     contact: "문의는 메일로 보내 주세요. 메일에 쿠키나 비밀번호는 적지 마세요.",
@@ -85,7 +91,7 @@ export const COPY = {
     facts: { signed: "업데이트 서명 확인", sums: "설치 파일 SHA-256 공개", noAds: "광고·분석 없음", free: "무료" },
     // 히어로 그림(다운로드 목록)과 기능 그림(구간 카드)의 대체 글·캡션. 캡션은 촬영 OS를 밝히고 예시라는 사실은 첫 그림에만 적는다
     shotJobs: {
-      a11y: "앱의 다운로드 목록 화면. 받는 중인 영상마다 화질, 진행 막대와 진행률이 보입니다.",
+      a11y: "앱의 다운로드 목록 화면. 받는 중인 영상은 진행 막대와 진행률, 속도, 남은 시간을, 받기를 마친 영상은 완료 표시와 파일 크기를 보여 줍니다.",
       body: "Windows 화면입니다. 그림 속 채널과 영상은 예시입니다.",
     },
     shotRange: {
@@ -114,8 +120,7 @@ export const COPY = {
     verifyLink: "설치 파일 확인 방법",
     // 시작 단계 셋(번호는 마크업이 붙인다)
     steps: {
-      // 첫 단계 제목은 머리글 [설치](installNav)와 같은 값이라 키를 두지 않는다(DC11)
-      install: { body: "운영체제에 맞는 설치 파일을 받아 실행합니다." },
+      install: { title: "설치", body: "운영체제에 맞는 설치 파일을 받아 실행합니다." },
       login: { title: "로그인", body: "앱에서 [치지직으로 로그인]을 누르면 브라우저가 열립니다. 로그인을 마치면 앱으로 돌아갑니다. 로그인할 수 없으면 이유와 다음에 할 일을 앱이 알려 줍니다." },
       get: { title: "받기", body: "치지직 영상 주소를 붙여넣고 화질을 고른 뒤 [받기]를 누릅니다." },
     },
@@ -124,14 +129,15 @@ export const COPY = {
     devices: { body: "웹에서 로그인하면 내 채널로 로그인한 앱과 브라우저를 보고 끊을 수 있습니다. 앱을 쓸 때는 앱에서 따로 로그인합니다." },
     faqAll: "자주 묻는 질문 전체 보기",
     helpDocs: { body: "설치부터 기능별 사용법까지 장별로 정리했습니다." },
-    helpTopics: { body: "앱이 알려 준 문제를 푸는 방법을 모았습니다. 앱의 [도움말] 버튼이 이곳으로 이어집니다." },
+    // 앱 오류 안내의 링크 글자는 ‘도움말 보기: 주제’다(앱 ko.ts help.link.label)
+    helpTopics: { body: "앱이 알려 준 문제를 푸는 방법을 모았습니다. 앱 오류 안내의 ‘도움말 보기’가 이곳으로 이어집니다." },
   },
   // 랜딩·설치 파일 페이지의 링크 버튼과 링크 글자
   seeFiles: "설치 파일 보기",
   seeDocs: "문서 보기",
   seeHelp: "도움말 보기",
   // 히어로 주 버튼 옆: 감지한 OS 밖의 운영체제 이름을 ·로 이어 받는다
-  otherOsFiles: (names: string): string => `${names}용 파일`,
+  otherOsFiles: (names: string): string => `${names}용 설치 파일`,
   // 문서 장으로 가는 링크(링크 목적이 글자에 드러나게 장 제목을 넣는다, WCAG 2.4.4)
   docLink: (title: string): string => `${title} 문서`,
   installHow: (os: string): string => `${os} 설치 방법`,
@@ -147,8 +153,7 @@ export const COPY = {
   skipLink: "본문으로 건너가기",
   // 헤더 nav의 이름(보조 기술이 읽는다)
   siteNav: "사이트",
-  // 머리글 nav 항목(ADR-0041): 설치·문서·도움말(helpTitle)·내 기기(devicesTitle). 같은 값의 키는 하나만 둔다(DC11)
-  installNav: "설치",
+  // 머리글 nav 항목(ADR-0041): 설치 파일(downloadsTitle, 페이지 제목·바닥글과 같은 이름)·문서·도움말(helpTitle)·내 기기(devicesTitle). 같은 값의 키는 하나만 둔다(DC11)
   docsTitle: "문서",
   // 바닥글(ADR-0041): nav 이름, 묶음 제목 셋, 링크(설치 파일 downloadsTitle·문서 docsTitle·도움말·처리방침·라이선스는 위 키를 같이 쓴다)
   footerNav: "바닥글",
@@ -164,16 +169,20 @@ export const COPY = {
   },
   // 랜딩 OG·description(content.md §11). 로그인 여부·채널·버전과 무관한 고정 문구
   ogDescription: "내 치지직 다시보기와 클립을 내 컴퓨터에 받습니다. 네이버·치지직과 무관한 비공식 도구입니다.",
+  // /download의 description·og(랜딩과 다른 요지, 색인 페이지끼리 겹치지 않는다)
+  downloadOg: "VOD 클립 다운로더의 Windows·macOS·Linux 설치 파일과 SHA-256 확인 값입니다.",
   // 헤더 nav·바닥글·읽기 페이지 제목이 같이 쓴다(같은 값의 키는 하나, content.md §19-14)
   helpTitle: "도움말",
   privacyTitle: "개인정보 처리방침",
   licensesTitle: "오픈소스 라이선스",
   // /licenses(spec-ia S10): 첫 문단, 항목마다 한 줄 요약의 이름 셋, 쓰는 곳(원천 licenses/의 절 이름 → 설명)
-  licensesIntro: "앱과 이 웹사이트에 포함된 오픈소스 구성 요소의 고지입니다. 라이선스 원문은 영어 그대로 싣습니다.",
+  licensesIntro: "이 앱의 사용 조건(라이선스 원문)과, 앱과 이 웹사이트에 들어간 아이콘과 미리보기 기능의 오픈소스 고지입니다. 라이선스 원문은 영어 그대로 싣습니다.",
+  // 앱 자체의 라이선스 절(약관 제13조가 /licenses#app으로 가리킨다). 절 제목은 앱 이름(siteName)이다
+  appLicenseName: "PolyForm Strict License 1.0.0",
   licenseLabel: "라이선스",
   versionLabel: "버전",
   usedInLabel: "쓰는 곳",
-  licenseUse: { lucide: "앱과 웹사이트의 아이콘", hlsjs: "앱의 받기 전 미리보기" },
+  licenseUse: { app: "이 앱 프로그램 자체의 사용 조건(이용약관 제13조)", lucide: "앱과 웹사이트의 아이콘", hlsjs: "앱의 받기 전 미리보기" },
   // 도움말 첫 문단(웹이 앱보다 새로울 수 있다, web.md §10)과 절 차례의 이름
   helpIntro: "설치·로그인·받기에서 막혔을 때 할 일을 증상별로 모았습니다. 화면이 앱과 다르면 앱을 업데이트하세요.",
   helpToc: "차례",
@@ -189,7 +198,8 @@ export const COPY = {
   cancelInvite: "초대 취소",
   invite: {
     title: (owner: string): string => `‘${owner}’ 채널의 편집자 초대`,
-    body: "치지직으로 로그인하면 이 채널의 편집자가 되고, 앱에서 이 채널의 영상과 클립을 받을 수 있습니다. 받은 영상은 내 컴퓨터에만 저장됩니다.",
+    // 로그인만으로 편집자가 되지 않는다: 확인 화면의 [편집자 되기]가 수락이다
+    body: "치지직으로 로그인한 뒤 확인 화면에서 [편집자 되기]를 누르면 이 채널의 편집자가 됩니다. 그 뒤 앱에서 이 채널의 영상과 클립을 받을 수 있고, 받은 영상은 내 컴퓨터에만 저장됩니다.",
     // 편집자가 되면 할 수 있는 것과 없는 것(spec-ia S15, help/editors 사실). 제목은 a11y가 아니라 보이는 h2다
     scopeTitle: "편집자가 되면",
     scope: {
@@ -200,21 +210,25 @@ export const COPY = {
     // 초대 주소의 유효 기간(INVITE_TTL_MS에서 일수를 계산한다)
     validity: (days: number): string => `초대 주소는 만든 때부터 ${days}일 동안 한 번만 쓸 수 있습니다.`,
     consent: {
-      use: (owner: string): string => `허가 확인과 ‘내 기기’ 표시, ‘${owner}’ 채널의 편집자 목록에만 씁니다.`,
+      use: (owner: string): string => `로그인과 사용 허가 확인, ‘내 기기’ 표시와 끊기, ‘${owner}’ 채널의 편집자 기능, 앱 업데이트 확인, 남용 방지에 씁니다.`,
     },
     // 로그인 전에 미리 알리는 다른 계정 길(spec-ia §7.4)
-    otherAccount: "다른 치지직 계정으로 받아야 하면 네이버에서 먼저 로그아웃한 뒤 로그인하세요.",
+    otherAccount: "다른 치지직 계정으로 편집자가 되려면 네이버에서 먼저 로그아웃한 뒤 로그인하세요.",
     confirm: {
       title: (owner: string): string => `‘${owner}’ 채널의 편집자가 될까요?`,
       owner: "맡기는 채널",
-      // 확인 표의 caption
-      caption: "초대 내용",
       body: (owner: string): string => `편집자가 되면 앱에서 ‘${owner}’ 채널의 영상과 클립을 받을 수 있습니다.`,
       body2: (owner: string): string => `내 채널 이름이 ‘${owner}’ 채널의 편집자 목록에 보입니다. 언제든 그만둘 수 있습니다.`,
     },
     accept: "편집자 되기",
     own: { title: "내 채널의 초대 주소", body: "이 주소는 편집자에게 보내세요. 내 채널의 초대 주소로는 편집자가 될 수 없습니다." },
-    gone: { title: "초대 주소 만료", body: "초대 주소는 한 번만, 정해진 기간 안에만 쓸 수 있습니다. 채널 주인에게 새 초대 주소를 받으세요." },
+    // 없음·만료·사용됨·형식 밖을 서버가 가르지 않는다(delegation.md §11: 주소를 더듬어 보는 사람에게 알리지 않는다). 그래서 본문이 경우를 모두 말하고,
+    // 쓴 초대 행은 수락 때 지워져 서버도 이미 쓴 주소인지 모른다. 이 주소로 이미 편집자가 된 사람은 ‘내 기기’에서 확인하게 한다
+    gone: {
+      title: "쓸 수 없는 초대 주소",
+      body: "이미 쓴 주소이거나, 기간이 지났거나, 잘못된 주소입니다. 초대 주소는 한 번만, 정해진 기간 안에만 쓸 수 있습니다.",
+      next: "이 주소로 이미 편집자가 되었다면 ‘내 기기’에서 맡은 채널을 확인하세요. 아니면 채널 주인에게 새 초대 주소를 받으세요.",
+    },
     full: { title: "더 맡을 수 없음", body: "이 채널의 편집자 수나 내가 맡은 채널 수가 한도에 닿았습니다. 채널 주인이나 관리자에게 알려 주세요." },
     // 배포 중 잠깐(새 Worker가 옛 저장소를 만남). 본문은 COPY.retryLater.body
     unavailable: { title: "초대 주소 열 수 없음" },
@@ -222,7 +236,8 @@ export const COPY = {
   inviteDone: {
     title: (owner: string): string => `‘${owner}’ 채널 편집자 등록 완료`,
     body: (owner: string): string => `이제 앱에서 ‘${owner}’ 채널의 영상과 클립을 받을 수 있습니다.`,
-    // 다음 할 일 두 단계(ol, spec-ia §7.4)
+    // 다음 할 일 세 단계(ol, spec-ia §7.4). 첫 단계는 앱이 없는 사람의 설치(링크는 설치 파일 페이지)
+    install: "앱이 없으면 설치 파일을 받아 설치하세요.",
     open: (owner: string): string => `컴퓨터에서 앱을 열고 ‘${owner}’ 채널의 영상 주소를 붙여넣으세요.`,
     refresh: "앱이 이미 열려 있다면 영상 카드의 [다시 불러오기]를 누르세요.",
     desktop: "앱은 컴퓨터에 설치합니다. 휴대폰에서 이 화면을 열었다면 컴퓨터의 앱에서 위 순서대로 하세요.",
@@ -265,7 +280,9 @@ export const COPY = {
   fileCheckTitle: "파일 확인",
   fileCheckLead: "받은 파일이 올바른지 확인하려면 아래 SHA-256 값과 비교하세요.",
   sumsUnavailable: "SHA-256 값을 불러오지 못했습니다. 받기는 그대로 할 수 있습니다. 잠시 뒤 다시 시도하세요.",
-  installHowTitle: "설치 방법",
+  // /download 끝 절: 설치한 뒤 할 일(운영체제별 설치 방법 · 처음 쓰기 문서)
+  afterInstallTitle: "설치한 뒤",
+  afterInstall: "앱을 처음 열 때 운영체제가 경고 창을 띄우면 운영체제별 설치 방법을 따르세요. 앱이 열리면 치지직으로 로그인하세요.",
   installTitle: "설치와 시작",
   helpSectionTitle: "도움이 필요할 때",
   // content.md §11 "문제가 있을 때" 상수
@@ -296,8 +313,8 @@ export const COPY = {
   macMove: "받은 .dmg를 열고 앱을 ‘응용 프로그램’ 폴더로 옮기세요.",
   macTerminal: "터미널을 열고 아래 명령을 붙여넣어 실행하세요.",
   macXattr: 'xattr -dr com.apple.quarantine "/Applications/VOD 클립 다운로더.app"',
-  // [잠정] 실기 전까지 조건문이다: 단추가 없으면 다음 단계로(web.md §5.2, §14-1)
-  macOpenAnyway: "처음 열 때 경고가 나오면 시스템 설정 › 개인정보 보호 및 보안에서 ‘그래도 열기’를 누르세요. 그 단추가 없으면 다음 단계로 넘어가세요.",
+  // 마지막 단계: 격리 표시를 지운 뒤 다시 연다(문서·도움말 install-mac과 같은 네 단계, web.md §14-1 해소)
+  macReopen: "‘응용 프로그램’ 폴더에서 앱을 다시 여세요.",
   winSmartScreen: "Windows의 ‘PC 보호’ 창이 뜨면 ‘추가 정보’를 누른 뒤 ‘실행’을 누르세요.",
   devicesTitle: "내 기기",
   devicesLead: "이 채널로 로그인한 앱과 브라우저입니다. 모르는 기기가 있으면 끊으세요.",
@@ -311,7 +328,8 @@ export const COPY = {
   appDevice: (version: string, os: string): string => `앱 ${version} · ${os}`,
   webDevice: "웹 브라우저",
   // 같은 이름 버튼이 여럿이라 보조 기술에는 행 이름을 붙여 읽힌다(화면에서는 숨김)
-  revokeA11y: (device: string): string => `‘${device}’ 끊기`,
+  // 보이는 글자(끊기)로 시작하고 기기 이름과 로그인한 시각을 붙인다(같은 기기 이름이 여럿이어도 구별된다)
+  revokeA11y: (device: string, at: string): string => `끊기: ‘${device}’, ${at} 로그인`,
   colCreated: "로그인한 시각",
   colLastSeen: "마지막 확인",
   kindApp: "앱",
@@ -320,12 +338,15 @@ export const COPY = {
   logout: "로그아웃",
   adminsTitle: "관리자",
   adminsNote: "관리자는 서버 설정에서만 바꿀 수 있습니다.",
+  // 차단 확인의 이름 칸: 이름을 모를 때(아직 로그인한 적 없는 채널) 그 이유를 적는다
+  nameUnknown: "이름 없음(아직 로그인한 적 없음)",
   allowTitle: "허가한 채널",
   allowEmpty: "허가한 채널이 없습니다.",
   colName: "이름",
   colNote: "메모",
-  colAddedBy: "추가한 관리자",
-  colAddedAt: "추가한 시각",
+  // 처리방침 제1조의 이름과 같다: 허가 방식(자동 허가 / 허가한 관리자), 허가한 시각
+  colAllowedHow: "허가 방식",
+  colAddedAt: "허가한 시각",
   colActive: "활성 로그인",
   disallow: "차단…",
   // 차단 확인 페이지(예전의 허가 빼기, D54, web.md §7.3). 최종 버튼 라벨은 audit.disallow를 같이 쓴다
@@ -335,6 +356,8 @@ export const COPY = {
     caption: "차단할 채널",
     effectsTitle: "차단하면 생기는 일",
     sessions: (n: number): string => `이 채널로 로그인한 앱과 브라우저 ${n}개가 다음에 서버에 연결할 때 끊깁니다.`,
+    // 끊길 기기가 없을 때(n = 0)
+    noSessions: "지금 이 채널로 로그인한 기기는 없습니다.",
     delegations: "이 채널이 맡긴 편집자, 이 채널이 맡은 채널, 이 채널의 초대 주소가 모두 지워집니다.",
     kept: "차단한 채널 목록에 이름과 채널 ID가 남고, 다시 허가할 때까지 자동으로 허가되지 않습니다.",
     relogin: "다시 허가해도 끊긴 기기는 새로 로그인해야 합니다.",
@@ -342,6 +365,8 @@ export const COPY = {
   // 자동 허가 절(allowlist-open.md §3.7). 날짜는 한국 시간 자정에 바뀐다
   autoTitle: "자동 허가",
   autoToday: (n: number, cap: number): string => `오늘 자동 허가 ${n} / ${cap}`,
+  // 관리 화면 목차의 수 배지(자동 허가 절)
+  autoCount: (n: number, cap: number): string => `${n}/${cap}`,
   autoDayNote: "날짜는 한국 시간 자정에 바뀝니다.",
   autoCapLabel: (max: number): string => `하루 상한(최대 ${max})`,
   autoOff: "0이면 자동 허가를 끄고 관리자만 허가합니다.",
@@ -356,9 +381,10 @@ export const COPY = {
   colBlockedBy: "차단한 관리자",
   colBlockedAt: "차단한 시각",
   blockedTag: "차단함",
-  addTitle: "채널 ID로 추가",
+  addTitle: "채널 ID로 허가",
+  // 채널 ID 입력 형식(입력 칸 아래 도움말과 서버 오류가 같은 사실을 말한다)
+  channelIdHelp: "채널 주소(chzzk.naver.com/…) 끝의 영문 소문자와 숫자 32자리입니다.",
   noteLabel: "메모(선택, 64자까지)",
-  add: "추가",
   deniedTitle: "거부된 시도",
   deniedEmpty: "거부된 시도가 없습니다.",
   colAttempts: "횟수",
@@ -367,11 +393,13 @@ export const COPY = {
   allow: ALLOW_LABEL,
   dismiss: "지우기",
   sessionsEmpty: "활성 로그인이 없습니다.",
-  colRecovered: "복구",
+  // 갱신 토큰 응답을 잃은 앱의 로그인을 되살린 횟수(감사 기록 refresh_recovered와 같은 사건)
+  colRecovered: "로그인 복구 횟수",
   auditTitle: "감사 기록",
   auditEmpty: "기록이 없습니다.",
   colAt: "시각",
-  colActor: "한 사람",
+  // 처리방침 제1조 관리 기록의 이름과 같다
+  colActor: "처리한 쪽",
   // 감사 기록의 동작 열, 그리고 버튼 열 머리(빈 <th>를 두지 않는다, web.md §8. .sr-only로 숨긴다)
   colAction: "동작",
   colTarget: "대상",
@@ -399,12 +427,12 @@ export const COPY = {
   // 콜아웃 종류(숨긴 글자, 색만으로 전하지 않는다)
   noteInfo: "정보",
   noteWarning: "주의",
+  // 오류 톤 안내의 숨긴 앞말(색과 아이콘만으로 전하지 않는다)
+  noteDanger: "오류",
   // 문서 셸 부품(ADR-0037·0039): 문서 목록 nav·위치 줄·이 페이지 목차·이전/다음·수정일·시행일
   docsNav: "문서 목록",
   crumbsNav: "현재 위치",
   tocTitle: "이 페이지에서",
-  // 관리 화면 목차의 항목: 절 이름 + 수(spec-ia §7.5 “거부 대기 3” 꼴로 문맥을 담는다)
-  countOf: (name: string, n: number): string => `${name} ${n}`,
   pagerNav: "이전·다음 문서",
   prevLabel: "이전",
   nextLabel: "다음",
@@ -414,4 +442,17 @@ export const COPY = {
   // 내 기기(/me, ADR-0043). 비로그인은 로그인 이유 한 문단 + 고지 네 줄 + [치지직으로 로그인], 로그인은 기기 표·관리자 줄·로그아웃
   meLead: "이 페이지에서 로그인하면 이 채널로 로그인한 앱과 브라우저를 보고 끊을 수 있습니다. 앱을 쓰는 데 필요한 로그인과는 따로입니다.",
   devicesListTitle: "로그인한 기기",
+  // /me 편집자 절(spec-ia S3 4번). 편집자 초대·빼기는 앱 설정 › 계정에서 한다(docs/editors)
+  meEditors: {
+    title: "편집자",
+    delegatedTitle: "내가 맡은 채널",
+    noneDelegated: "맡은 채널이 없습니다. 채널 주인에게 초대 주소를 받으면 그 채널의 영상을 받을 수 있습니다.",
+    since: (at: string): string => `${at}부터`,
+    leaveA11y: (owner: string): string => `편집자 그만두기: ‘${owner}’`,
+    mineTitle: "내 채널의 편집자",
+    mine: (n: number): string =>
+      n === 0 ? "내 채널을 맡은 편집자가 없습니다. 편집자 초대와 빼기는 앱의 설정 › 계정에서 합니다." : `내 채널을 맡은 편집자는 ${n}명입니다. 편집자 초대와 빼기는 앱의 설정 › 계정에서 합니다.`,
+  },
+  // 머리글의 로그인한 채널(화면에서는 이름만, 보조 기술에는 앞말이 붙는다)
+  signedInLabel: "로그인한 채널: ",
 } as const;

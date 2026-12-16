@@ -17,6 +17,9 @@ const count = (t: string, re: RegExp): number => (t.match(re) ?? []).length;
 const mainOf = (t: string): string => /<main [^>]*>([\s\S]*)<\/main>/.exec(t)?.[1] ?? "";
 const titleOf = (t: string): string => /<title>([^<]*)<\/title>/.exec(t)?.[1] ?? "";
 
+/** 머리글의 사이트 표지 img(에셋)를 뗀 본문. 사용자 값 이스케이프 검사가 이 img를 잡지 않게 */
+const withoutMark = (t: string): string => t.replace(/<img class="site-mark" [^>]*>/, "");
+
 const noActive = (t: string) => {
   expect(t).not.toContain("<script");
   expect(t).not.toContain("<style");
@@ -42,7 +45,8 @@ describe("renderAdmin", () => {
 
   it("[허가 빼기…]는 확인 페이지로 가는 링크 버튼이고 관리자 채널 행에는 없다", async () => {
     const t = await render();
-    expect(t).toContain(`<a class="btn" href="/admin/${B2}/disallow">${COPY.disallow}</a>`);
+    // 행마다 같은 글자인 버튼은 접근 이름에 그 행의 채널을 붙인다(admin-table-labels-and-actions). 이름이 없으면 채널 ID
+    expect(t).toContain(`<a class="btn" href="/admin/${B2}/disallow" aria-label="${COPY.disallow}: ‘${B2}’">${COPY.disallow}</a>`);
     expect(t).not.toContain(`/admin/${A1}/disallow`);
     // 최종 POST 폼은 확인 페이지에만 있다
     expect(t).not.toContain('action="/admin/disallow"');
@@ -50,35 +54,42 @@ describe("renderAdmin", () => {
     expect(t).not.toContain("tone-danger");
   });
 
-  it("표 다섯: caption·th scope·가로 스크롤 영역·동작 열 머리(.sr-only)", async () => {
+  it("표 다섯: caption·th scope·가로 스크롤 영역(탭 정지 없음)·동작 열 머리(.sr-only)·휴대폰 카드용 data-label", async () => {
     const t = await render();
-    expect(count(t, /<table>/g)).toBe(5);
+    expect(count(t, /<table class="stack" role="table" aria-labelledby="tbl-[a-z]+">/g)).toBe(5);
     expect(count(t, /<caption id="tbl-[a-z]+">/g)).toBe(5);
     expect(count(t, /<th>/g)).toBe(0);
-    expect(count(t, /<div class="scroll" tabindex="0" role="region" aria-labelledby="tbl-[a-z]+">/g)).toBe(5);
+    expect(count(t, /<div class="scroll">/g)).toBe(5);
+    expect(t).not.toContain("tabindex");
     // 동작 열이 있는 표 셋(허가·거부·세션)
-    expect(count(t, new RegExp(`<th scope="col"><span class="sr-only">${COPY.colAction}</span></th>`, "g"))).toBe(3);
+    expect(count(t, new RegExp(`<th scope="col" role="columnheader" class="cell-action"><span class="sr-only">${COPY.colAction}</span></th>`, "g"))).toBe(3);
+    // 데이터 칸은 열 머리를 data-label로 단다(599 이하에서 카드로 쌓을 때 앞에 보인다, K7)
+    expect(t).toContain(`<td role="cell" data-label="${COPY.colNote}">`);
     // 시각이 있는 표 넷은 caption이 tableTimeNote
-    expect(count(t, new RegExp(`>${COPY.tableTimeNote}</caption>`, "g"))).toBe(4);
+    // caption은 절 이름 + 시간대 안내(표 목록에서 표마다 이름이 다르게 들린다)
+    for (const title of [COPY.allowTitle, COPY.deniedTitle, COPY.colActive]) expect(t).toContain(`>${title}. ${COPY.tableTimeNote}</caption>`);
+    expect(count(t, new RegExp(`\\. ${COPY.tableTimeNote}</caption>`, "g"))).toBe(4);
     // 보조 정보(채널 ID)는 첫 열 둘째 줄이고 e2e 계약대로 >id<로 감싼다
     expect(t).toContain(`<br><span class="meta"><span class="mono num">${B2}</span></span>`);
   });
 
-  it("허가 채널 표는 5열이다(이름·메모·시각·활성·동작)", async () => {
+  it("허가 채널 표는 6열이다(이름·메모·허가 방식·시각·활성·동작)", async () => {
     const t = await render();
-    const allow = /<table><caption id="tbl-allow">[\s\S]*?<\/thead>/.exec(t)?.[0] ?? "";
-    expect(count(allow, /<th scope="col">/g)).toBe(5);
+    const allow = /<caption id="tbl-allow">[\s\S]*?<\/thead>/.exec(t)?.[0] ?? "";
+    // 이름·메모·허가 방식·허가한 시각·활성 로그인·동작(admin-column-labels)
+    expect(count(allow, /<th scope="col"/g)).toBe(6);
+    for (const h of [COPY.colAllowedHow, COPY.colAddedAt]) expect(allow).toContain(`>${h}</th>`);
   });
 
-  it("버튼 의미: 채움 버튼은 [추가] 하나, 위험 표시 없음, 끊기·지우기·허가는 보조 버튼", async () => {
+  it("버튼 의미: 채움 버튼은 채널 ID 폼의 [허가] 하나, 위험 표시 없음, 끊기·지우기·허가는 보조 버튼", async () => {
     const t = await render();
     expect(count(t, /btn-primary/g)).toBe(1);
-    // 상한 [저장]은 채움 버튼이 아니다(페이지의 유일한 채움 버튼은 [추가])
+    // 상한 [저장]은 채움 버튼이 아니다(페이지의 유일한 채움 버튼은 채널 ID 폼의 [허가])
     expect(t).toContain(`<button type="submit" class="btn">${COPY.save}</button>`);
-    expect(t).toContain(`<button type="submit" class="btn btn-primary">${COPY.add}</button>`);
-    expect(t).toContain(`<button type="submit" class="btn">${COPY.revoke}</button>`);
-    expect(t).toContain(`<button type="submit" class="btn">${COPY.dismiss}</button>`);
-    expect(t).toContain(`<button type="submit" class="btn">${COPY.allow}</button>`);
+    expect(t).toContain(`<button type="submit" class="btn btn-primary">${COPY.allow}</button>`);
+    expect(t).toContain(`<button type="submit" class="btn" aria-label="${COPY.revoke}: ‘허용’ · 앱 · &lt;x&gt;">${COPY.revoke}</button>`);
+    expect(t).toContain(`<button type="submit" class="btn" aria-label="${COPY.dismiss}: ‘&lt;i&gt;거부&lt;/i&gt;’">${COPY.dismiss}</button>`);
+    expect(t).toContain(`<button type="submit" class="btn" aria-label="${COPY.allow}: ‘&lt;i&gt;거부&lt;/i&gt;’">${COPY.allow}</button>`);
     expect(t).toContain(`action="/admin/denied/${C3}/allow"`);
     expect(t).toContain(`action="/admin/denied/${C3}/dismiss"`);
     expect(t).toContain('action="/admin/sessions/sid/revoke"');
@@ -98,7 +109,7 @@ describe("renderAdmin", () => {
     const t = await render();
     expect(t).toContain("&lt;img src=x onerror=1&gt;");
     expect(t).toContain("&lt;i&gt;거부&lt;/i&gt;");
-    expect(t).not.toContain("<img");
+    expect(withoutMark(t)).not.toContain("<img");
     expect(t).not.toContain("<i>");
     noActive(t);
   });
@@ -106,7 +117,7 @@ describe("renderAdmin", () => {
   it("빈 화면은 빈 문구 넷, 표는 관리자 표 하나", async () => {
     const t = await renderAdmin(CONFIG, { ...model, view: EMPTY }).text();
     for (const m of [COPY.allowEmpty, COPY.deniedEmpty, COPY.sessionsEmpty, COPY.auditEmpty]) expect(t).toContain(m);
-    expect(count(t, /<table>/g)).toBe(1);
+    expect(count(t, /<table /g)).toBe(1);
     expect(t).toContain('action="/admin/allow"');
   });
 
@@ -139,7 +150,9 @@ describe("renderAdmin", () => {
     it("필드: aria-invalid·aria-describedby·옆 문구, 입력값은 이스케이프해 채운다", async () => {
       const t = await renderAdmin(CONFIG, model, o).text();
       expect(t).toContain('aria-invalid="true"');
-      expect(t).toContain('aria-describedby="allow-channel-id-error"');
+      // 형식 안내(form-help)와 오류 문구를 함께 가리킨다(admin-channel-id-format)
+      expect(t).toContain('aria-describedby="allow-channel-id-help allow-channel-id-error"');
+      expect(t).toContain(`<p class="form-help" id="allow-channel-id-help">${COPY.channelIdHelp}</p>`);
       expect(t).toContain(`<div class="notice-text">${COPY.badChannelId}</div>`);
       expect(t).toContain('value="&quot;&gt;&lt;b&gt;x&lt;/b&gt;"');
       expect(t).toContain('value="&lt;i&gt;메모&lt;/i&gt;"');
@@ -170,12 +183,10 @@ describe("renderDisallowConfirm", () => {
     expect(main.indexOf('action="/admin/disallow"')).toBeLessThan(main.indexOf(`>${COPY.cancel}</a>`));
   });
 
-  it("h1·대상 표(caption·열 머리 셋·행 머리 이름): 이름은 이스케이프, 채널 ID와 활성 로그인 수", async () => {
+  it("h1·대상(h2 + 요약 dl: 이름·채널 ID·활성 로그인): 이름은 이스케이프, 채널 ID와 활성 로그인 수", async () => {
     const t = await render().text();
     expect(/<h1>([^<]*)<\/h1>/.exec(t)?.[1]).toBe(COPY.confirmDisallow.title);
-    expect(t).toContain(`<caption id="tbl-target">${COPY.confirmDisallow.caption}</caption>`);
-    expect(t).toContain(`<th scope="col">${COPY.colName}</th><th scope="col">${COPY.channelIdLabel}</th><th scope="col">${COPY.colActive}</th>`);
-    expect(t).toContain(`<th scope="row">&lt;b&gt;허용&lt;/b&gt;</th><td><span class="mono num">${B2}</span></td><td><span class="num">3</span></td>`);
+    expect(t).toContain(`<h2 id="target">${COPY.confirmDisallow.caption}</h2><dl class="summary"><dt>${COPY.colName}</dt><dd>&lt;b&gt;허용&lt;/b&gt;</dd><dt>${COPY.channelIdLabel}</dt><dd><span class="mono num">${B2}</span></dd><dt>${COPY.colActive}</dt><dd><span class="num">3</span></dd></dl>`);
     expect(t).not.toContain("<b>허용");
     noActive(t);
   });
@@ -184,7 +195,16 @@ describe("renderDisallowConfirm", () => {
     const c = COPY.confirmDisallow;
     const t = await renderDisallowConfirm(CONFIG, { ...m, channelName: null }).text();
     expect(t).toContain(`<h2>${c.effectsTitle}</h2><ul><li>${c.sessions(3)}</li><li>${c.delegations}</li><li>${c.kept}</li><li>${c.relogin}</li></ul>`);
-    expect(t).toContain(`<th scope="row">—</th>`);
+    expect(t).toContain(`<dt>${COPY.colName}</dt><dd>${COPY.nameUnknown}</dd>`);
+  });
+
+  it("활성 로그인이 0이면 끊길 기기가 없다고 말한다(admin-zero-count-sentence)", async () => {
+    const c = COPY.confirmDisallow;
+    const zero = await renderDisallowConfirm(CONFIG, { ...m, activeSessions: 0 }).text();
+    expect(zero).toContain(`<li>${c.noSessions}</li>`);
+    expect(zero).not.toContain(c.sessions(0));
+    const one = await renderDisallowConfirm(CONFIG, { ...m, activeSessions: 1 }).text();
+    expect(one).toContain(`<li>${c.sessions(1)}</li>`);
   });
 
   it("title에 오류 접두가 없다", async () => {
@@ -203,7 +223,9 @@ describe("관리 꼬리표 invitedBy", () => {
     const t = await render(row("합성주인"));
     expect(t).toContain(`<br><span class="meta">${COPY.invitedBy("합성주인")}</span>`);
     expect(t).toContain(`action="/admin/denied/${C3}/allow"`);
-    expect(count(t, /class="badge/g)).toBe(1);
+    // 꼬리표는 배지가 아니라 글자다(거부 절 안에 배지가 없다. 목차의 수 배지는 절 밖이다)
+    const denied = /<section aria-labelledby="denied">[\s\S]*?<\/section>/.exec(t)?.[0] ?? "";
+    expect(count(denied, /class="badge/g)).toBe(0);
   });
 
   it("null이거나 필드가 없으면(옛 DO) 꼬리표가 없다", async () => {
@@ -241,22 +263,23 @@ describe("자동 허가 절·차단 표(allowlist-open.md §3.7)", () => {
     const denied = [{ channelId: C3, channelName: "거부", firstAt: 0, lastAt: 0, attempts: 1, invitedBy: null, blocked: false }];
     const t = mainOf(await render({ ...EMPTY, denied, allowlistTotal: 250, autoAllow: { cap: 20, today: 3, capBy: null, capAt: null } }));
     expect(t).toContain(`<h1>${COPY.adminLink}</h1><nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p>`);
-    const items = [...t.matchAll(/<li><a href="#([a-z]+)">([^<]*)<\/a><\/li>/g)].map((m) => [m[1], m[2]]);
+    // 수는 링크 글자 밖 배지다(admin-me-type-scale-mixed): 링크 이름은 절 이름 그대로
+    const items = [...t.matchAll(/<li><a href="#([a-z]+)">([^<]*)<\/a>(?: <span class="badge num">([^<]*)<\/span>)?<\/li>/g)].map((m) => [m[1], m[2], m[3] ?? null]);
     expect(items).toEqual([
-      ["denied", COPY.countOf(COPY.deniedTitle, 1)],
-      ["auto", COPY.autoToday(3, 20)],
-      ["allowed", COPY.countOf(COPY.allowTitle, 250)],
-      ["blocked", COPY.countOf(COPY.blockedTitle, 0)],
-      ["sessions", COPY.countOf(COPY.colActive, 0)],
-      ["audit", COPY.auditTitle],
-      ["admins", COPY.adminsTitle],
+      ["denied", COPY.deniedTitle, "1"],
+      ["auto", COPY.autoTitle, COPY.autoCount(3, 20)],
+      ["allowed", COPY.allowTitle, "250"],
+      ["blocked", COPY.blockedTitle, "0"],
+      ["sessions", COPY.colActive, "0"],
+      ["audit", COPY.auditTitle, null],
+      ["admins", COPY.adminsTitle, null],
     ]);
   });
 
   it("자동 허가 절: 오늘 센 수, 날짜 안내, 숫자 입력(0~100), 끄는 법 도움말, 바꾼 관리자와 시각", async () => {
     const auto = { cap: 20, today: 3, capBy: A1, capAt: Date.UTC(2030, 0, 1, 15, 0, 0) };
     const t = await render({ ...EMPTY, autoAllow: auto });
-    expect(t).toContain(`<p>${COPY.autoToday(3, 20)}</p>`);
+    expect(t).toContain(`<p>${COPY.autoToday(3, 20)} <span class="meta">${COPY.autoDayNote}</span></p>`);
     expect(t).toContain(COPY.autoDayNote);
     expect(t).toContain('action="/admin/auto-allow"');
     expect(t).toContain('type="number" id="auto-allow-cap" name="cap"');
@@ -278,7 +301,7 @@ describe("자동 허가 절·차단 표(allowlist-open.md §3.7)", () => {
   it("허가 행: 'auto'는 자동 허가로 보이고 버튼은 [차단…], 200행을 넘으면 전체 수를 적는다", async () => {
     const row = { channelId: B2, channelName: "새", ownerChannelId: null, note: null, addedBy: "auto", addedAt: 0, activeSessions: 0 };
     const t = await render({ ...EMPTY, allowlist: [row], allowlistTotal: 250 });
-    expect(t).toContain(`${COPY.colAddedBy} ${COPY.autoTitle}`);
+    expect(t).toContain(`data-label="${COPY.colAllowedHow}">${COPY.autoTitle}</td>`);
     expect(t).toContain(`>${COPY.disallow}</a>`);
     expect(t).toContain(COPY.listTotal(250, 200));
     expect(await render({ ...EMPTY, allowlist: [row], allowlistTotal: 1 })).not.toContain("중 최근");

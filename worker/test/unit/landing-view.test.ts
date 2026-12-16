@@ -101,31 +101,31 @@ describe("랜딩 모양 공통", () => {
     }
   });
 
-  it("구획 순서(ADR-0038): 휴대폰 안내 → 공지 → h1 → 요지 → 고지 → 주 버튼 → 사실 줄 → 경고 예고 → 히어로 그림 → 기능 → 보안 → 설치 → 내 기기 → 질문 → 도움 → 마무리", async () => {
+  it("구획 순서(ADR-0038 갱신): 공지 띠 → 휴대폰 안내 → h1 → 요지 → 주 버튼 → 사실 줄 → 경고 예고 → 고지 한 줄 → 히어로 그림 → 기능 → 보안 → 설치 → 질문 → 도움(내 기기 #start 포함) → 마무리", async () => {
     const body = mainOf(await render(land("phone", REL, NOTICE("info"))));
     inOrder(body, [
-      COPY.mobileBlock,
       "합성 공지 문장입니다.",
+      COPY.mobileBlock,
       "<h1",
       COPY.landing.hero.body,
-      COPY.notice.short,
       COPY.seeFiles,
       COPY.landing.facts.signed,
       COPY.warnPreview,
+      `<p class="meta">${COPY.notice.short}</p>`,
       'class="shot shot-hero"',
       '<h2 id="features">',
       '<h2 id="trust">',
       '<h2 id="install">',
-      '<h2 id="start">',
       '<h2 id="faq">',
       '<h2 id="help">',
+      '<h3 id="start">',
       `href="/download">${COPY.seeFiles}</a></div></div></div>`,
     ]);
   });
 
-  it("띠는 --bg와 --surface를 번갈아 쓴다(일곱 띠, 히어로 다음이 걸친 그림 띠)", async () => {
+  it("띠는 --bg와 --surface를 번갈아 쓴다(여섯 띠, 히어로 다음이 걸친 그림 띠. 내 기기 띠는 도움 카드로 합쳤다, sparse-link-sections)", async () => {
     const bands = [...mainOf(await render(land())).matchAll(/<div class="(band[^"]*)">/g)].map((x) => x[1]);
-    expect(bands).toEqual(["band hero hero-straddle", "band band-surface after-straddle", "band", "band band-surface", "band", "band band-surface", "band"]);
+    expect(bands).toEqual(["band hero hero-straddle", "band band-surface after-straddle", "band", "band band-surface", "band", "band band-surface"]);
   });
 
   it("같은 입력은 같은 본문이고, 카카오톡 안 휴대폰도 같은 본문이다", async () => {
@@ -167,17 +167,20 @@ describe("휴대폰 안내와 서비스 공지", () => {
     for (const ua of ["mac", "windows", "linux", "unknown", "bot"] as const) expect(await render(land(ua))).not.toContain(COPY.mobileBlock);
   });
 
-  it("공지: 없으면 그리지 않고, 있으면 h1 앞·휴대폰 안내 뒤에 수준별 톤으로", async () => {
+  it("공지: 없으면 그리지 않고, 있으면 히어로 위 띠(main 첫 자식)에 수준별 톤으로. 페이지와 함께 그리는 고정 문구라 라이브 영역이 아니다", async () => {
     expect(await render(land("mac"))).not.toContain('id="service-notice-body"');
-    const tones = { info: ["tone-info", "status"], warn: ["tone-warning", "status"], block: ["tone-danger", "alert"] } as const;
+    const tones = { info: "tone-info", warn: "tone-warning", block: "tone-danger" } as const;
     for (const level of ["info", "warn", "block"] as const) {
       const body = mainOf(await render(land("phone", REL, NOTICE(level))));
+      expect(body.startsWith('<div class="notice-band"><div class="frame"><section aria-labelledby="service-notice-body">')).toBe(true);
       const i = body.indexOf("합성 공지 문장입니다.");
-      expect(i).toBeGreaterThan(body.indexOf(COPY.mobileHint));
+      expect(i).toBeLessThan(body.indexOf(COPY.mobileHint));
       expect(i).toBeLessThan(body.indexOf("<h1"));
       const box = body.slice(body.lastIndexOf('<div class="notice ', i), i);
-      expect(box).toContain(tones[level][0]);
-      expect(box).toContain(`role="${tones[level][1]}"`);
+      expect(box).toContain(tones[level]);
+      expect(box).not.toContain("role=");
+      // 경고·오류는 색과 아이콘만으로 전하지 않는다(warning-notice-no-text-cue)
+      if (level !== "info") expect(box).toContain(`<span class="sr-only">${level === "warn" ? COPY.noteWarning : COPY.noteDanger}: </span>`);
     }
   });
 
@@ -238,16 +241,13 @@ describe("히어로: 주 버튼·버전 줄·사실 줄·고지", () => {
     expect(bad).toContain(`<a class="btn btn-lg" href="/download">${COPY.seeFiles}</a>`);
   });
 
-  it("h1 → 요지 → 고지(notice.short가 h1 뒤 첫 Notice) → 주 버튼", async () => {
+  it("h1 → 요지 → 주 버튼, 비공식 고지는 상자가 아니라 히어로 끝의 메타 한 줄(hero-duplicate-notices)", async () => {
     for (const m of [land("mac"), land("phone", REL, NOTICE("warn")), land("unknown", { kind: "unavailable" })]) {
       const body = mainOf(await render(m));
       const afterH1 = body.slice(body.indexOf("</h1>"));
       expect(afterH1.startsWith(`</h1><p class="lead">${COPY.landing.hero.body}</p>`)).toBe(true);
-      const first = afterH1.indexOf('class="notice ');
-      const next = afterH1.indexOf('class="notice ', first + 1);
-      const i = afterH1.indexOf(COPY.notice.short);
-      expect(i).toBeGreaterThan(first);
-      expect(next === -1 || i < next).toBe(true);
+      expect(afterH1).toContain(`<p class="meta">${COPY.notice.short}</p></div></div>`);
+      expect(count(body, new RegExp(COPY.notice.short.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"))).toBe(1);
     }
   });
 
@@ -277,14 +277,19 @@ describe("그림(ADR-0040)", () => {
     expect(hero).not.toContain("loading=");
     expect(hero).toContain(`<img src="${assetPath("shot-jobs-wide-light.webp")}" alt="${L.shotJobs.a11y}" width="960" height="700">`);
     expect(hero).toContain(`<source media="(max-width: 599px)" srcset="${assetPath("shot-jobs-narrow-light.webp")}" width="400" height="500">`);
-    expect(SHOTS.jobs).toEqual({ name: "shot-jobs-wide", narrow: "shot-jobs-narrow" });
+    expect(SHOTS.jobs).toBe("shot-jobs-wide");
+    expect(SHOTS.range).toBe("shot-range");
+    // 구간 그림도 휴대폰 판이 있다(K3)
+    expect(t).toContain(`<source media="(max-width: 599px)" srcset="${assetPath("shot-range-narrow-light.webp")}" width="400" height="656">`);
     // 기능 그림은 lazy, 캡션에 촬영 OS
     expect(t).toContain(`alt="${L.shotRange.a11y}" width="680" height="560" loading="lazy">`);
     expect(t).toContain(`<figcaption>${L.shotRange.body}</figcaption>`);
   });
 
-  it("모든 img에 width·height·비지 않은 alt가 있다", async () => {
-    const imgs = (await render(land("phone"))).match(/<img [^>]*>/g) ?? [];
+  it("모든 img에 width·height·비지 않은 alt가 있다(머리글 표지는 꾸밈이라 alt가 빈 글자)", async () => {
+    const all = (await render(land("phone"))).match(/<img [^>]*>/g) ?? [];
+    expect(all.filter((x) => x.includes('class="site-mark"'))).toEqual([expect.stringContaining('alt=""')]);
+    const imgs = all.filter((x) => !x.includes('class="site-mark"'));
     expect(imgs.length).toBe(2);
     for (const img of imgs) {
       expect(img).toMatch(/ width="\d+" height="\d+"/);
@@ -293,7 +298,7 @@ describe("그림(ADR-0040)", () => {
   });
 
   it("shotFigure: 휴대폰 판(다크 → 라이트) → 다크 → 라이트 img 순서, 히어로가 아니면 lazy", async () => {
-    const s = renderHtml(shotFigure({ name: "shot-jobs-wide", narrow: "shot-jobs-narrow" }, "대체", "캡션"));
+    const s = renderHtml(shotFigure("shot-jobs-wide", "대체", "캡션"));
     inOrder(s, [
       `<figure class="shot"><picture>`,
       `<source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="${assetPath("shot-jobs-narrow-dark.webp")}" width="400" height="500">`,
@@ -302,8 +307,9 @@ describe("그림(ADR-0040)", () => {
       `<img src="${assetPath("shot-jobs-wide-light.webp")}" alt="대체" width="960" height="700" loading="lazy">`,
       `</picture><figcaption>캡션</figcaption></figure>`,
     ]);
-    const one = renderHtml(shotFigure({ name: "shot-range" }, "a", "b", { hero: true }));
-    expect(one).not.toContain("max-width: 599px");
+    // 넓은 그림은 모두 휴대폰 판이 있다(K3): 구간 그림도 같은 순서
+    const one = renderHtml(shotFigure("shot-range", "a", "b", { hero: true }));
+    expect(one).toContain(`<source media="(max-width: 599px)" srcset="${assetPath("shot-range-narrow-light.webp")}" width="400" height="656">`);
     expect(one).not.toContain("loading=");
     expect(one).toContain('<figure class="shot shot-hero">');
   });
@@ -344,7 +350,7 @@ describe("설치와 시작", () => {
     const t = await render(land());
     const S = COPY.landing.steps;
     const steps = t.slice(t.indexOf('<ol class="grid-card start-steps">'), t.indexOf("</ol>", t.indexOf("start-steps")));
-    [{ title: COPY.installNav, body: S.install.body }, S.login, S.get].forEach((s, i) => expect(steps).toContain(`<li><span class="step-no" aria-hidden="true">${i + 1}</span><h3>${s.title}</h3><p>${s.body}</p>`));
+    [S.install, S.login, S.get].forEach((s, i) => expect(steps).toContain(`<li><span class="step-no" aria-hidden="true">${i + 1}</span><h3>${s.title}</h3><p>${s.body}</p>`));
   });
 
   it("운영체제 접힘 셋: 감지한 OS만 열리고, 감지 실패면 모두 닫힌다", async () => {
@@ -358,17 +364,15 @@ describe("설치와 시작", () => {
     for (const ua of ["unknown", "phone", "bot"] as const) expect(await open(ua)).toEqual([]);
   });
 
-  it("macOS: macDamaged → ol(macMove · macOpenAnyway · macTerminal) → xattr 코드 → macXattrNote → 설치 방법 링크", async () => {
+  it("macOS: macDamaged → ol(macMove · macTerminal + xattr 코드 + macXattrNote · macReopen) → 설치 방법 링크. 문서·도움말과 같은 세 단계(mac-install-steps-inconsistent)", async () => {
     const t = await render(land("mac"));
     const mac = t.slice(t.indexOf("</svg>macOS</summary>"), t.indexOf("</svg>Windows</summary>"));
     inOrder(mac, [
       COPY.macDamaged,
-      `<ol class="steps"><li>${COPY.macMove}</li><li>${COPY.macOpenAnyway}</li><li>${COPY.macTerminal}</li></ol>`,
-      '<pre tabindex="0"><code class="selectable">xattr -dr com.apple.quarantine &quot;/Applications/VOD 클립 다운로더.app&quot;</code></pre>',
-      `<p>${COPY.macXattrNote}</p>`,
+      `<ol class="steps"><li>${COPY.macMove}</li><li>${COPY.macTerminal}<pre><code class="selectable">xattr -dr com.apple.quarantine &quot;/Applications/VOD 클립 다운로더.app&quot;</code></pre><p>${COPY.macXattrNote}</p></li><li>${COPY.macReopen}</li></ol>`,
       `<p><a href="/docs/install#macos">${COPY.installHow("macOS")}</a></p>`,
     ]);
-    expect(COPY.macOpenAnyway).toContain("그 단추가 없으면");
+    expect(mac).not.toContain("단추");
   });
 
   it("Windows: winSac 경고 Notice가 단계 앞이다", async () => {
@@ -396,9 +400,9 @@ describe("설치와 시작", () => {
 });
 
 describe("내 기기 관리·자주 묻는 질문·도움", () => {
-  it("#start: 문단 + [내 기기] 테두리 링크 버튼(/me)", async () => {
+  it("#start: 도움 카드 하나(제목 h3#start + 문장 + 바닥의 [내 기기] 링크)", async () => {
     const t = await render(land());
-    expect(t).toContain(`<h2 id="start">${COPY.landing.devicesTitle}</h2><p class="prose">${COPY.landing.devices.body}</p><div class="actions"><a class="btn btn-lg" href="/me">${COPY.devicesTitle}</a></div>`);
+    expect(t).toContain(`<li class="feature"><h3 id="start">${COPY.landing.devicesTitle}</h3><p>${COPY.landing.devices.body}</p><p class="card-link"><a href="/me">${COPY.devicesTitle}</a></p></li>`);
   });
 
   it("질문 발췌는 /docs/faq의 질문 제목 링크이고 끝에 전체 보기", async () => {
@@ -422,8 +426,11 @@ describe("내 기기 관리·자주 묻는 질문·도움", () => {
       ],
     };
     expect(renderHtml(faqExcerpt(page))).toBe(
-      `<ul class="doc-links"><li><a href="/docs/faq#whose-videos">받을 수 있는 영상의 범위</a></li><li><a href="/docs/faq#price">이용 요금</a></li></ul><p><a href="/docs/faq">${COPY.landing.faqAll}</a></p>`,
+      `<ul class="grid-feature faq-excerpt"><li class="feature"><h3><a href="/docs/faq#whose-videos">받을 수 있는 영상의 범위</a></h3></li><li class="feature"><h3><a href="/docs/faq#price">이용 요금</a></h3></li></ul><p><a href="/docs/faq">${COPY.landing.faqAll}</a></p>`,
     );
+    // 질문 바로 다음 문단이 답이면 그 첫 문단을 붙인다(질문 + 한 줄 답, sparse-link-sections)
+    const withAnswer: MdPage = { ...page, blocks: [{ t: "h3", id: "price", text: "이용 요금" }, { t: "p", c: ["무료입니다."] }] };
+    expect(renderHtml(faqExcerpt(withAnswer))).toContain(`<h3><a href="/docs/faq#price">이용 요금</a></h3><p>무료입니다.</p></li>`);
     expect(renderHtml(faqExcerpt(undefined))).toBe(`<p><a href="/docs/faq">${COPY.landing.faqAll}</a></p>`);
   });
 
@@ -433,13 +440,14 @@ describe("내 기기 관리·자주 묻는 질문·도움", () => {
     if (ids.size > 0) for (const id of FAQ_PICKS) expect(ids.has(id), id).toBe(true);
   });
 
-  it("도움 칸 셋(문서·도움말·문의 메일) + 문제 보고 문단 + 마무리 [설치 파일 보기] 테두리", async () => {
+  it("도움 카드 넷(문서·도움말·내 기기·문의 메일, 링크는 카드 바닥 줄) + 문제 보고 문단 + 마무리 [설치 파일 보기] 테두리", async () => {
     const t = await render(land("mac"));
     const help = t.slice(t.indexOf('<h2 id="help">'), t.indexOf("</main>"));
     inOrder(help, [
-      `<h3>${COPY.docsTitle}</h3><p>${COPY.landing.helpDocs.body}</p><p><a href="/docs">${COPY.seeDocs}</a></p>`,
-      `<h3>${COPY.helpTitle}</h3><p>${COPY.landing.helpTopics.body}</p><p><a href="/help">${COPY.seeHelp}</a></p>`,
-      `<h3>${COPY.contactMail}</h3><p>${COPY.landing.contact}</p><p><a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a></p>`,
+      `<h3>${COPY.docsTitle}</h3><p>${COPY.landing.helpDocs.body}</p><p class="card-link"><a href="/docs">${COPY.seeDocs}</a></p>`,
+      `<h3>${COPY.helpTitle}</h3><p>${COPY.landing.helpTopics.body}</p><p class="card-link"><a href="/help">${COPY.seeHelp}</a></p>`,
+      `<h3 id="start">${COPY.landing.devicesTitle}</h3>`,
+      `<h3>${COPY.contactMail}</h3><p>${COPY.landing.contact}</p><p class="card-link"><a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a></p>`,
       `<p class="prose">${COPY.reportHelp}</p>`,
       `<div class="actions"><a class="btn btn-lg" href="/download">${COPY.seeFiles}</a></div>`,
     ]);
@@ -448,7 +456,7 @@ describe("내 기기 관리·자주 묻는 질문·도움", () => {
 });
 
 describe("설치 파일 /download(ADR-0045)", () => {
-  it("띠 셸, h1 하나, 최신 버전 줄, 색인·og:url, 머리글 [설치]에 aria-current", async () => {
+  it("띠 셸, h1 하나, 최신 버전 줄, 색인·og:url·전용 요지, 머리글 [설치 파일]에 aria-current", async () => {
     const res = renderDownload(CONFIG, dlm("mac"));
     expect(res.status).toBe(200);
     expect(res.headers.get("X-Robots-Tag")).toBeNull();
@@ -457,7 +465,10 @@ describe("설치 파일 /download(ADR-0045)", () => {
     expect(count(t, /<h1[ >]/g)).toBe(1);
     expect(t).toContain(`<h1>${COPY.downloadsTitle}</h1><p class="meta num">${COPY.latestLine(V, "2030. 1. 1.")}</p>`);
     expect(t).toContain('<meta property="og:url" content="https://worker.test/download">');
-    expect(t).toContain(`<a href="/download" aria-current="page">${COPY.installNav}</a>`);
+    expect(t).toContain(`<a href="/download" aria-current="page">${COPY.downloadsTitle}</a>`);
+    // 랜딩과 다른 요지(download-duplicate-description)
+    expect(t).toContain(`<meta name="description" content="${COPY.downloadOg}">`);
+    expect(COPY.downloadOg).not.toBe(COPY.ogDescription);
     noActive(t);
   });
 
@@ -493,29 +504,31 @@ describe("설치 파일 /download(ADR-0045)", () => {
     }
   });
 
-  it("운영체제 절: h2 앵커, 표(caption·th scope·행머리), 받기는 테두리 버튼이고 글자에 파일 형식", async () => {
+  it("운영체제 절: h2 앵커, 표(caption·th scope·행머리·같은 열 폭), 받기는 표 척도의 작은 테두리 버튼이고 글자에 파일 형식", async () => {
     const t = await dl(dlm("mac"));
     inOrder(t, ['<h2 id="macos">', '<h2 id="windows">', '<h2 id="linux">']);
     const win = t.slice(t.indexOf('<h2 id="windows">'), t.indexOf('<h2 id="linux">'));
     expect(win).toContain(`<caption id="files-windows">${COPY.osFilesTitle("Windows")}</caption>`);
-    expect(win).toContain(`<th scope="col">${COPY.colFormat}</th><th scope="col">${COPY.colFile}</th>`);
+    expect(win).toContain('<table class="stack files" role="table" aria-labelledby="files-windows">');
+    expect(win).toContain(`<th scope="col" role="columnheader">${COPY.colFormat}</th><th scope="col" role="columnheader">${COPY.colFile}</th>`);
     expect(win).toContain(
-      `<tr><th scope="row">${COPY.artifact.setup}</th><td><code>${FILES.setup}</code></td><td><a class="btn" href="/releases/${V}/${FILES.setup}">${COPY.getFile("setup.exe")}</a></td></tr>`,
+      `<tr role="row"><th scope="row" role="rowheader">${COPY.artifact.setup}</th><td role="cell" data-label="${COPY.colFile}"><code>${FILES.setup}</code></td><td role="cell" class="cell-action"><a class="btn btn-sm" href="/releases/${V}/${FILES.setup}">${COPY.getFile("setup.exe")}</a></td></tr>`,
     );
-    expect(win).toContain(`<a class="btn" href="/releases/${V}/${FILES.msi}">${COPY.getFile("msi")}</a>`);
+    expect(win).toContain(`<a class="btn btn-sm" href="/releases/${V}/${FILES.msi}">${COPY.getFile("msi")}</a>`);
     // macOS 절은 Apple Silicon 한 줄을 늘 보인다
     expect(t.slice(t.indexOf('<h2 id="macos">'), t.indexOf('<h2 id="windows">'))).toContain(COPY.appleSiliconOnly);
   });
 
-  it("파일 확인(#checksums): SHA-256 표는 행마다 링크와 해시(worker-e2e 계약), 확인 방법 링크", async () => {
+  it("파일 확인(#checksums): SHA-256 표는 행마다 파일 이름(링크가 아닌 code, 밑줄이 _를 덮지 않게)과 해시, 확인 방법 링크", async () => {
     const t = await dl(dlm("mac"));
     const check = t.slice(t.indexOf('<h2 id="checksums">'));
     expect(check).toContain(`<caption id="sums-caption">${COPY.filesCaption(V)}</caption>`);
-    const rows = check.split("<tr>").filter((r) => r.includes('<a href="/releases/'));
+    const rows = check.split(/<tr[ >]/).filter((r) => /[0-9a-f]{64}/.test(r));
     expect(rows).toHaveLength(5);
     for (const r of rows) {
-      expect(r).toMatch(/<a href="\/releases\/0\.2\.0\/[^"]+">/);
-      expect(r).toMatch(/<code class="selectable">[0-9a-f]{64}<\/code>/);
+      expect(r.slice(0, r.indexOf("</tr>"))).not.toContain("<a ");
+      expect(r).toMatch(/<th scope="row" role="rowheader"><code>chzzk-downloader_0\.2\.0_[^<]+<\/code><\/th>/);
+      expect(r).toMatch(/<code class="selectable sha">[0-9a-f]{64}<\/code>/);
     }
     expect(check).toContain(`<a href="/docs/install#verify">${COPY.landing.verifyLink}</a>`);
     // 주 표(운영체제 절)에는 해시가 없다

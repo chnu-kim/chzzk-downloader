@@ -417,3 +417,42 @@ test('CRLF 원문도 LF로 다룬다', () => {
     cleanup(dir);
   }
 });
+
+// 사이트 개편 css-unused-components: Worker ui 절은 앱 전용 컴포넌트 규칙을 뺀다
+test('pruneCss: 모든 선택자가 뺄 클래스를 품은 규칙만 빼고, @media 안도 같고, 빈 묶음은 빼고, @keyframes·섞인 목록은 둔다', async () => {
+  const { pruneCss } = await import('./tokens.mjs');
+  const css = [
+    '/* 머리 */',
+    '.btn { a: 1; }',
+    '.menu, .menu-item { b: 2; }',
+    '.btn, .menu { c: 3; }',
+    '.menus { d: 4; }',
+    '@keyframes spin { to { e: 5; } }',
+    '@media (x) {',
+    '  .menu { f: 6; }',
+    '}',
+    '@media (y) {',
+    '  .menu { g: 7; }',
+    '  .btn { h: 8; }',
+    '}',
+    '',
+  ].join('\n');
+  const out = pruneCss(css, ['menu', 'menu-item']);
+  assert.ok(out.includes('.btn { a: 1; }'));
+  assert.ok(!out.includes('b: 2'), '모두 뺄 클래스인 목록');
+  assert.ok(out.includes('.btn, .menu { c: 3; }'), '섞인 목록은 둔다');
+  assert.ok(out.includes('.menus { d: 4; }'), '이름이 더 긴 클래스는 다른 클래스다');
+  assert.ok(out.includes('@keyframes spin { to { e: 5; } }'));
+  assert.ok(!out.includes('@media (x)'), '비게 된 @media는 뺀다');
+  assert.ok(out.includes('@media (y) {') && out.includes('.btn { h: 8; }') && !out.includes('g: 7'));
+  assert.equal((out.match(/\{/g) ?? []).length, (out.match(/\}/g) ?? []).length);
+});
+
+test('실제 Worker CSS: 뺀 클래스가 화면 코드에 없고 크기 상한 안이다', async () => {
+  const { unusedClassErrors, SITE_CSS_BUDGET, siteCssOf, ROOT: R } = await import('./tokens.mjs');
+  const { readFileSync: rf } = await import('node:fs');
+  const { join: j } = await import('node:path');
+  assert.deepEqual(unusedClassErrors(R), []);
+  const css = siteCssOf(rf(j(R, 'worker/src/http/site-css.generated.ts'), 'utf8'));
+  assert.ok(css !== null && css.length <= SITE_CSS_BUDGET, `${css?.length}`);
+});

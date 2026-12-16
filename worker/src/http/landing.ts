@@ -127,8 +127,13 @@ export async function mePage(req: Request, ctx: Ctx): Promise<Response> {
   const headers = setCookieHeaders([r.ok ? null : r.clear, f.clear]);
   const base = { flash: f.kind, ...(headers === undefined ? {} : { headers }) } as const;
   if (!r.ok) return renderMe(ctx.config, { ...base, nav: { kind: "anon" }, member: null });
-  const devices = await ctx.store.mySessions(r.s.channelId, ctx.now);
-  return renderMe(ctx.config, { ...base, nav: memberNav(r.s), member: { csrf: r.s.csrf, currentSessionId: r.s.sessionId, expiresAt: r.s.expiresAt, devices } });
+  // 배포 창에서 새 Worker가 meView가 없는 옛 DO를 만나면 기기 표만 그린다(편집자 절 없음)
+  const v = await ctx.store.meView(r.s.channelId, ctx.config.adminChannelIds, ctx.now).catch(async (e: unknown) => {
+    if (!(e instanceof TypeError && e.message.includes("RPC") && e.message.includes('"meView"'))) throw e;
+    return { sessions: await ctx.store.mySessions(r.s.channelId, ctx.now), delegated: null, editors: null };
+  });
+  const member = { csrf: r.s.csrf, currentSessionId: r.s.sessionId, expiresAt: r.s.expiresAt, devices: v.sessions, delegated: v.delegated, editors: v.editors };
+  return renderMe(ctx.config, { ...base, nav: memberNav(r.s), member });
 }
 
 /**

@@ -193,6 +193,8 @@ export type AdminView = {
 export type DelegatedChannel = { readonly channelId: string; readonly channelName: string; readonly since: number };
 export type EditorView = { readonly channelId: string; readonly channelName: string; readonly since: number; readonly status: "active" | "pending" };
 export type EditorsView = { readonly editors: readonly EditorView[]; readonly pendingInviteUntil: number | null };
+/** /me 화면 한 번의 RPC: 내 기기 + 맡은 채널 + 내 편집자 수(사이트 개편 /me 편집자 절, worker.md 구현 중 변경 사이트 개편 ②) */
+export type MePageView = { readonly sessions: readonly MySessionView[]; readonly delegated: readonly DelegatedChannel[]; readonly editors: number };
 export type CreateInviteResult =
   | { readonly ok: true; readonly token: string; readonly expiresAt: number }
   | { readonly ok: false; readonly code: "limit" | "not_allowed" | "bad_request" };

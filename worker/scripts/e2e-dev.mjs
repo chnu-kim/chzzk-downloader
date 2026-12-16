@@ -595,8 +595,8 @@ const scenarios = [
       const anonLinks = extractDownloadLinks(anonFiles.html);
       const anonWant = expectedArtifacts(TABLE, LATEST).filter((a) => a.kind !== "app-tar").length;
       must(anonLinks.length === anonWant, `비로그인 다운로드 링크 ${anonLinks.length}개, 기대 ${anonWant}개`);
-      // extractDownloadLinks는 파일 확인 표(해시가 있는 행)를 읽는다: 같은 링크가 운영체제별 표에도 있어야 한다
-      for (const l of anonLinks) must(anonFiles.html.split(`href="${l.href}"`).length - 1 >= 2, `비로그인 운영체제 표에 ${l.file} 링크가 없다`);
+      // extractDownloadLinks는 파일 확인 표(해시가 있는 행)의 파일 이름으로 운영체제별 표의 받기 링크를 찾는다: 그 링크가 있어야 한다
+      for (const l of anonLinks) must(anonFiles.html.split(`href="${l.href}"`).length - 1 >= 1, `비로그인 운영체제 표에 ${l.file} 링크가 없다`);
       const anonDl = await req("GET", anonLinks[0].href);
       isStatus(anonDl, 200, "쿠키 없이 받기");
       must((await sha256Hex(anonDl.bytes)) === anonLinks[0].sha256, "쿠키 없이 받은 파일이 표의 sha256과 다르다");
@@ -1028,7 +1028,7 @@ const scenarios = [
       // 4. 같은 토큰 두 번
       const gone = await browserGet(jarC, t2.path);
       isStatus(gone, 404, "쓴 초대 주소");
-      must(gone.html.includes("초대 주소 만료"), "쓴 초대 주소 페이지에 만료 안내가 없다");
+      must(gone.html.includes("쓸 수 없는 초대 주소"), "쓴 초대 주소 페이지에 만료 안내가 없다");
 
       // 5. 자기 초대
       const t3 = await makeInvite();

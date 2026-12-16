@@ -133,7 +133,7 @@ describe("IV1~IV3 GET /invite/:token 화면", () => {
     expect(calls).toEqual(["invitePage"]);
     const text = await res.text();
     expect(h1Of(text)).toBe(COPY.invite.confirm.title(NAME.b2));
-    expect(text).toContain(`<th scope="row">${COPY.invite.confirm.owner}</th><td>${NAME.b2}</td></tr><tr><th scope="row">${COPY.myChannel}</th><td>${ESC_C3}`);
+    expect(text).toContain(`<dl class="summary"><dt>${COPY.invite.confirm.owner}</dt><dd>${NAME.b2}</dd><dt>${COPY.myChannel}</dt><dd>${ESC_C3}`);
     expect(text).not.toContain("<script>alert(1)");
     expect(text).toContain(`action="/invite/${t.token}/accept"`);
     expect(csrfIn(text)).not.toBeNull();

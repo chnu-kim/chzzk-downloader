@@ -10,7 +10,7 @@ import { HELP } from "./help.generated";
 import { htmlPage } from "./layout";
 import { LEGAL } from "./legal.generated";
 import { type Block, type Inline, type MdPage, renderBlocks, renderInline } from "./markup";
-import { statusTitle } from "./pages";
+import { type StatusLink, statusCard } from "./pages";
 
 /** YYYY-MM-DD → 2026. 12. 16.(D49) */
 function dateText(iso: string): string {
@@ -35,10 +35,15 @@ function toc(blocks: readonly Block[]): SafeHtml | "" {
   return html`<nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p><ul>${h2s.map((h) => html`<li><a href="#${h.id}">${h.text}</a></li>`)}</ul></nav>`;
 }
 
-/** 문서 목록 nav(문서 셸 왼쪽, 1200 이상에서만 보인다). 지금 장만 aria-current */
-function docsNav(current: string): SafeHtml {
+/**
+ * 문서 목록 nav(문서 셸 왼쪽, 960 이상에서 보인다). 지금 장만 aria-current. 묶음 이름은 제목(h2)이 아니라 목록 이름 글자다:
+ * main의 h1보다 앞에 h2가 서지 않는다(제목 개요가 h1부터 시작한다, 도움말 차례 help-toc-groups와 같은 방식).
+ * 문서 장·도움말·정책·라이선스·문서 첫 화면이 모두 이 셸을 쓴다(목록 안 어느 항목을 눌러도 틀이 같다)
+ */
+export function docsNav(current: string): SafeHtml {
   const groups = DOCS_NAV.map(
-    (g) => html`<h2>${g.title}</h2><ul>${g.items.map((it) => html`<li><a href="${it.href}"${it.href === current ? html` aria-current="page"` : ""}>${it.title}</a></li>`)}</ul>`,
+    (g, i) =>
+      html`<p class="docs-nav-group" id="docs-nav-${String(i)}">${g.title}</p><ul aria-labelledby="docs-nav-${String(i)}">${g.items.map((it) => html`<li><a href="${it.href}"${it.href === current ? html` aria-current="page"` : ""}>${it.title}</a></li>`)}</ul>`,
   );
   return html`<nav class="docs-nav" aria-label="${COPY.docsNav}" data-scale="reading">${groups}</nav>`;
 }
@@ -122,7 +127,7 @@ export function renderDocsHome(config: Config): Response {
   });
   const contact = html`<p>${COPY.docsContact} <a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a></p>`;
   const body = html`<h1>${COPY.docsTitle}</h1><p class="lead">${COPY.docsIntro}</p>${groups}<h2>${COPY.docsCommonTitle}</h2><ul class="doc-links">${common}</ul>${contact}`;
-  return htmlPage(config, 200, COPY.docsTitle, body, { shell: "doc", nav: { kind: "anon" }, path: "/docs", index: true, og: COPY.docsIntro });
+  return htmlPage(config, 200, COPY.docsTitle, body, { shell: "docs", nav: { kind: "anon" }, path: "/docs", index: true, og: COPY.docsIntro, docsNav: docsNav("/docs") });
 }
 
 /** GET /docs/:slug(문서 셸, 목록 있음). 모르는 slug는 부르는 쪽이 404로 보낸다 */
@@ -132,7 +137,8 @@ export function renderDoc(config: Config, page: MdPage): Response {
   const lead = page.summary === null ? "" : html`<p class="lead">${page.summary}</p>`;
   // 순서: 위치 줄 › h1 › 요지 › 이 페이지에서 › 본문 › 관련 문서 › 이전·다음 › 마지막 수정일(spec-design 문서 골격)
   const main = page.slug === FAQ_SLUG ? faqBody(page) : renderBlocks(page.blocks, page.slug);
-  const body = html`${crumbs(path, page.title)}<h1>${page.title}</h1>${lead}${toc(page.blocks)}${main}${related(page)}${pager(path)}${updated}`;
+  // FAQ는 본문 머리의 질문 목록이 차례다: 같은 차례를 오른쪽 목차로 한 번 더 두지 않는다
+  const body = html`${crumbs(path, page.title)}<h1>${page.title}</h1>${lead}${page.slug === FAQ_SLUG ? "" : toc(page.blocks)}${main}${related(page)}${pager(path)}${updated}`;
   return htmlPage(config, 200, page.title, body, {
     shell: "docs",
     nav: { kind: "anon" },
@@ -200,20 +206,21 @@ export function renderLegal(config: Config, page: MdPage): Response {
     history === undefined || history.t !== "h2" && history.t !== "h3" ? "" : html` · <a href="#${history.id}">${history.text}</a>`,
   ];
   const body = html`<h1>${page.title}</h1><p class="meta">${dates}</p>${renderBlocks(intro, `${page.slug}-intro`)}${summary}${legalToc(rest)}${renderBlocks(rest, page.slug)}`;
-  return htmlPage(config, 200, page.title, body, { shell: "doc", nav: { kind: "anon" }, path, index: true, ...(page.summary === null ? {} : { og: page.summary }) });
+  return htmlPage(config, 200, page.title, body, { shell: "docs", nav: { kind: "anon" }, path, index: true, docsNav: docsNav(path), ...(page.summary === null ? {} : { og: page.summary }) });
 }
 
 /**
- * HTML 404(ADR-0044): 상태 셸, 공개 nav. 갈 곳은 처음으로·설치 파일·도움말이고 /docs 아래 주소면 문서 첫 화면이 맨 앞이다.
+ * HTML 404(ADR-0044·0046): 상태 셸, 공개 nav. 다른 상태 페이지와 같은 판(statusCard: 제목 → 본문 → 갈 곳 → 문의 메일)이고 제목 아이콘은 없다(ADR-0046 표).
+ * 갈 곳은 처음으로·설치 파일·도움말이고 /docs 아래 주소면 문서 첫 화면이 맨 앞이다.
  * 요청 주소는 본문에 다시 쓰지 않는다(토큰이 실린 주소가 화면·로그에 남지 않게)
  */
 export function renderNotFound(config: Config, pathname: string): Response {
-  const links: readonly (readonly [string, string])[] = [
-    ...(pathname === "/docs" || pathname.startsWith("/docs/") ? ([["/docs", COPY.docsHome]] as const) : []),
-    ["/", COPY.home],
-    ["/download", COPY.downloadsTitle],
-    ["/help", COPY.helpTitle],
+  const links: readonly StatusLink[] = [
+    ...(pathname === "/docs" || pathname.startsWith("/docs/") ? [{ href: "/docs", label: COPY.docsHome }] : []),
+    { href: "/download", label: COPY.downloadsTitle },
+    { href: "/help", label: COPY.helpTitle },
   ];
-  const body = html`${statusTitle("triangle-alert", "warning", COPY.pageNotFound.title)}<p>${COPY.pageNotFound.body}</p><ul class="status-links">${links.map(([href, label]) => html`<li><a href="${href}">${label}</a></li>`)}</ul>`;
+  // [처음으로]는 statusCard가 끝에 붙인다
+  const body = statusCard({ head: html`<h1>${COPY.pageNotFound.title}</h1>`, body: html`<p>${COPY.pageNotFound.body}</p>`, links });
   return htmlPage(config, 404, COPY.pageNotFound.title, body, { shell: "status", nav: { kind: "anon" } });
 }

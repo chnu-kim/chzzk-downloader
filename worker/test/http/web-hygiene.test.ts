@@ -249,8 +249,8 @@ describe("골격: 색인·OG·/auth/*의 헤더", () => {
       expect([path, res.headers.get("X-Robots-Tag")]).toEqual([path, "noindex"]);
       const t = await res.text();
       expect([path, t.includes("og:")]).toEqual([path, false]);
-      // 앱 척도(UI 셸)는 관리 화면뿐이다. 상태 셸(결과·옛 앱·만료)은 읽기 척도다(ADR-0037·0046)
-      expect([path, t.includes("data-scale")]).toEqual([path, path !== "/admin"]);
+      // 모든 셸이 읽기 척도다: UI 셸(관리·내 기기)도 본문 16·표 14·캡션 13의 한 척도로 맞췄다(admin-me-type-scale-mixed, ADR-0037 갱신)
+      expect([path, t.includes('data-scale="reading"')]).toEqual([path, true]);
     }
   });
 
@@ -294,7 +294,7 @@ describe("웹 POST 거절 페이지(web.md §6.2)", () => {
     const res = await member.post("/auth/web/logout", undefined, formBody({ csrf: "X".repeat(43) }));
     expect(res.status).toBe(403);
     const t = await res.text();
-    expect(t).toContain(`<span class="site-user">${FAKE_ACCOUNTS.b2.channelName}</span>`);
+    expect(t).toContain(`<p class="site-user"><span class="sr-only">${COPY.signedInLabel}</span>${FAKE_ACCOUNTS.b2.channelName}</p>`);
     expect(t).not.toContain("/#start");
     expect(nextLinks(t)).toEqual(["/me", "/"]);
   });

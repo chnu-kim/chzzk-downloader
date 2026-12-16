@@ -9,7 +9,7 @@ import { INVITE_TTL_MS } from "../store/delegation";
 import { COPY } from "./copy";
 import { htmlPage, type Nav } from "./layout";
 import { consentBlock, NEXT, statusCard, statusTitle } from "./pages";
-import { csrfInput, linkButton, notice, postButton, rowHead } from "./ui";
+import { csrfInput, linkButton, notice, postButton } from "./ui";
 
 const DAY_MS = 86_400_000;
 
@@ -26,7 +26,8 @@ export function renderInvite(config: Config, m: { ownerName: string; token: stri
   const actions = html`<form method="post" action="/invite/${m.token}/start"><button type="submit" class="btn btn-primary btn-lg">${COPY.loginWithChzzk}</button></form>`;
   // 버튼 뒤: 다른 계정 길 한 줄 → (카카오톡 안이면) 기본 브라우저 안내(spec-design S15 순서)
   const after = html`<p>${COPY.invite.otherAccount}</p>${inApp}`;
-  const card = statusCard({ head: html`<h1>${COPY.invite.title(owner)}</h1>`, body, actions, after, links: [NEXT.editors] });
+  // 초대받은 사람은 아직 앱이 없을 수 있다: 설치 파일을 첫 링크로 둔다
+  const card = statusCard({ head: html`<h1>${COPY.invite.title(owner)}</h1>`, body, actions, after, links: [NEXT.install, NEXT.editors] });
   return htmlPage(config, 200, COPY.invite.title(owner), card, { shell: "status", nav: { kind: "auth" } });
 }
 
@@ -34,7 +35,8 @@ export function renderInvite(config: Config, m: { ownerName: string; token: stri
 export function renderInviteConfirm(config: Config, m: { ownerName: string; me: string; csrf: string; token: string; nav: Nav }): Response {
   const owner = m.ownerName;
   const c = COPY.invite.confirm;
-  const table = html`<table><caption>${c.caption}</caption><tbody><tr>${rowHead(c.owner)}<td>${owner}</td></tr><tr>${rowHead(COPY.myChannel)}<td>${m.me}</td></tr></tbody></table>`;
+  // 이름–값 두 쌍은 표 대신 요약 목록(휴대폰에서 칸이 잘리지 않는다, K7)
+  const table = html`<dl class="summary"><dt>${c.owner}</dt><dd>${owner}</dd><dt>${COPY.myChannel}</dt><dd>${m.me}</dd></dl>`;
   const body = html`${table}<p>${c.body(owner)}</p><p>${c.body2(owner)}</p>`;
   const actions = html`<form method="post" action="/invite/${m.token}/accept">${csrfInput(m.csrf)}<button type="submit" class="btn btn-primary btn-lg">${COPY.invite.accept}</button></form>${linkButton("/", COPY.cancel, { lg: true })}`;
   return htmlPage(config, 200, c.title(owner), statusCard({ head: html`<h1>${c.title(owner)}</h1>`, body, actions, links: [NEXT.editors], home: false }), {
@@ -50,8 +52,8 @@ export function renderInviteOwn(config: Config, nav: Nav): Response {
 }
 
 /**
- * 편집자 완료(S16): 결과 → 다음 할 일 ol 둘(앱 열기 → [다시 불러오기]) → (휴대폰·카카오톡) 컴퓨터에서 하라는 줄 → 다른 계정 길 →
- * [편집자 그만두기](테두리 lg: 되돌릴 수 있으므로 위험 표시 없음, D54) → 내 기기 · 편집자 문서
+ * 편집자 완료(S16): 결과 → 다음 할 일 ol 셋(앱이 없으면 설치 → 앱 열기 → [다시 불러오기]) → (휴대폰·카카오톡) 컴퓨터에서 하라는 줄 → 내 기기 · 편집자 문서
+ * → 다른 계정 길과 [편집자 그만두기](테두리, 보조 영역: 되돌리기 동작이 다음 할 일보다 먼저 눈에 띄지 않게 판 아래쪽에 둔다, D54)
  */
 export function renderDelegationDone(
   config: Config,
@@ -60,13 +62,15 @@ export function renderDelegationDone(
   const owner = m.ownerName;
   const d = COPY.inviteDone;
   const desktop = m.entry.kind === "phone" || m.entry.inApp !== null ? html`<p>${d.desktop}</p>` : "";
-  const leave = postButton("/me/delegations/leave", m.csrf, COPY.leaveDelegation, { lg: true, fields: { owner: m.ownerChannelId } });
-  const body = html`<dl class="summary"><dt>${COPY.myChannel}</dt><dd>${m.me}</dd></dl><p>${d.body(owner)}</p><ol class="steps"><li>${d.open(owner)}</li><li>${d.refresh}</li></ol>${desktop}<p>${d.otherAccount}</p>`;
+  const leave = postButton("/me/delegations/leave", m.csrf, COPY.leaveDelegation, { fields: { owner: m.ownerChannelId } });
+  const install = html`<li>${d.install} <a href="/download">${COPY.getInstaller}</a></li>`;
+  const body = html`<dl class="summary"><dt>${COPY.myChannel}</dt><dd>${m.me}</dd></dl><p>${d.body(owner)}</p><ol class="steps">${install}<li>${d.open(owner)}</li><li>${d.refresh}</li></ol>${desktop}`;
+  const after = html`<div class="status-aside"><p>${d.otherAccount}</p><div class="actions">${leave}</div></div>`;
   return htmlPage(
     config,
     200,
     d.title(owner),
-    statusCard({ head: statusTitle("circle-check", "muted", d.title(owner)), body, actions: leave, links: [NEXT.me, NEXT.editors] }),
+    statusCard({ head: statusTitle("circle-check", "muted", d.title(owner)), body, links: [NEXT.me, NEXT.editors], tail: after }),
     { shell: "status", nav: m.nav },
   );
 }

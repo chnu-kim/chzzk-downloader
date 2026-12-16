@@ -13,7 +13,7 @@ const count = (t: string, re: RegExp): number => (t.match(re) ?? []).length;
 const mainOf = (t: string): string => /<main [^>]*>([\s\S]*)<\/main>/.exec(t)?.[1] ?? "";
 
 describe("/docs", () => {
-  it("200, 색인, 문서 셸(목록 없음), h1 문서, 묶음마다 h2와 모든 항목 링크, OG", async () => {
+  it("200, 색인, 문서 셸(목록 있음: 문서·도움말·정책이 한 셸), h1 문서, 묶음마다 h2와 모든 항목 링크, OG", async () => {
     const res = await new Browser().get("/docs");
     expect(res.status).toBe(200);
     expect(res.headers.get("X-Robots-Tag")).toBeNull();
@@ -21,7 +21,8 @@ describe("/docs", () => {
     const t = await res.text();
     expect(h1Of(t)).toBe(COPY.docsTitle);
     expect(t).toContain('<main id="main" class="doc-main" data-scale="reading">');
-    expect(t).not.toContain("docs-nav");
+    expect(t).toContain('<body class="web doc-shell">');
+    expect(t).toContain('<nav class="docs-nav"');
     for (const g of DOCS_NAV) {
       expect(mainOf(t)).toContain(`<h2>${g.title}</h2>`);
       for (const it of g.items) expect(mainOf(t)).toContain(`<a href="${it.href}">`);
@@ -67,7 +68,8 @@ describe("/docs/:slug", () => {
         expect(t).toContain(`<meta name="description" content="${page.summary}">`);
       }
       const h2s = page.blocks.filter((b) => b.t === "h2").length;
-      expect(main.includes('class="toc"')).toBe(h2s >= TOC_MIN_H2);
+      // FAQ는 본문 머리의 질문 목록이 차례라 오른쪽 목차를 두지 않는다(faq-help-duplication)
+      expect(main.includes('class="toc"')).toBe(page.slug !== FAQ_SLUG && h2s >= TOC_MIN_H2);
     });
   }
 
@@ -93,7 +95,7 @@ describe("/docs/:slug", () => {
 });
 
 describe("HTML 404(ADR-0044)", () => {
-  it("상태 셸, h1은 찾을 수 없음, 공개 nav, 갈 곳은 처음으로·설치 파일·도움말, noindex·OG 없음", async () => {
+  it("상태 셸(다른 상태 페이지와 같은 판, 아이콘 없음, ADR-0046), h1은 찾을 수 없음, 공개 nav, 갈 곳은 설치 파일·도움말·처음으로 + 문의 메일, noindex·OG 없음", async () => {
     const res = await new Browser().get("/nope");
     expect(res.status).toBe(404);
     expect(res.headers.get("X-Robots-Tag")).toBe("noindex");
@@ -101,7 +103,10 @@ describe("HTML 404(ADR-0044)", () => {
     expect(h1Of(t)).toContain(COPY.pageNotFound.title);
     expect(t).not.toContain("og:");
     const links = [...mainOf(t).matchAll(/<a href="([^"]+)">/g)].map((m) => m[1]);
-    expect(links).toEqual(["/", "/download", "/help"]);
+    expect(links).toEqual(["/download", "/help", "/", "mailto:chanuuuu@naver.com"]);
+    expect(mainOf(t)).toContain('class="status-card"');
+    expect(mainOf(t)).not.toContain('class="status ');
+    expect(mainOf(t)).not.toContain("<svg");
     expect(t).toContain(`<a href="/docs">${COPY.docsTitle}</a>`);
   });
 });
@@ -150,7 +155,7 @@ describe("문서 목록·이전/다음·이 페이지에서", () => {
       const t = await pageText(path);
       const h2s = page.blocks.flatMap((b) => (b.t === "h2" ? [b] : []));
       const toc = /<nav class="toc"[^>]*>([\s\S]*?)<\/nav>/.exec(t)?.[1] ?? "";
-      if (h2s.length >= TOC_MIN_H2) {
+      if (h2s.length >= TOC_MIN_H2 && page.slug !== FAQ_SLUG) {
         expect(hrefsIn(toc)).toEqual(h2s.map((h) => `#${h.id}`));
         for (const h of h2s) expect(toc).toContain(`<a href="#${h.id}">${h.text}</a>`);
       } else {
@@ -261,7 +266,8 @@ describe("문서 본문의 사실은 코드 상수와 같다", () => {
     const table = install.find((b) => b.t === "table");
     const minCol = table?.t === "table" ? table.rows.map((r) => inlineText(r[1] ?? [])) : [];
     expect(minCol).toEqual([MIN_OS.macos, MIN_OS.windows, MIN_OS.linux]);
-    expect(install.some((b) => b.t === "pre" && b.text === COPY.macXattr)).toBe(true);
+    // 명령은 3단계 항목 안의 코드 블록이다(mac-command-after-last-step)
+    expect(install.some((b) => b.t === "ol" && b.items.some((it) => it.pre === COPY.macXattr))).toBe(true);
   });
 
   it("편집자: 한도 표의 숫자는 EDITORS_MAX·DELEGATIONS_MAX·INVITE_TTL_MS", () => {

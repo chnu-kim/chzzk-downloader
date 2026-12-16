@@ -117,7 +117,7 @@ for (const vp of VIEWPORTS) {
         test(p.name, async ({ page }) => {
           const csp = await open(page, p.build);
 
-          // 읽기 척도는 UI 셸(내 기기·관리) 밖의 모든 페이지에 있다(ADR-0037)
+          // 읽기 척도는 셸 다섯 모든 페이지에 있다(ADR-0037, UI 셸 포함)
           expect.soft(await page.locator('main[data-scale="reading"]').count(), "읽기 척도(main[data-scale])").toBe(READING_PAGES.has(p.name) ? 1 : 0);
           expect.soft(await page.locator("h1").count(), "h1 개수").toBe(1);
           expect.soft(await axeViolations(page), "axe 위반(WCAG 2.x A·AA)").toEqual([]);
@@ -143,7 +143,8 @@ for (const vp of VIEWPORTS) {
 
           // 랜딩의 비공식 고지는 첫 화면(뷰포트) 안에 있어야 한다
           if (p.name.startsWith("landing-")) {
-            const box = await page.locator(".notice", { hasText: COPY.notice.short }).first().boundingBox();
+            // 비공식 고지는 상자가 아니라 히어로 끝의 메타 한 줄이다(hero-duplicate-notices)
+            const box = await page.locator(".hero p.meta", { hasText: COPY.notice.short }).first().boundingBox({ timeout: 5000 });
             expect.soft(box, "랜딩 고지 알림이 있다").not.toBeNull();
             if (box !== null) {
               expect.soft(box.y, "고지 위쪽").toBeGreaterThanOrEqual(0);

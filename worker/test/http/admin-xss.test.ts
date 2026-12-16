@@ -73,7 +73,9 @@ it("관리 화면과 내 기기 화면은 HTML·bidi 문자를 이스케이프�
   const adminPage = await (await admin.get("/admin")).text();
   const memberPage = await (await member.get("/me")).text();
 
-  for (const page of [adminPage, memberPage]) {
+  for (const raw of [adminPage, memberPage]) {
+    // 머리글의 사이트 표지(img.site-mark, 에셋 주소)만 빼고 본다
+    const page = raw.replace(/<img class="site-mark" src="\/assets\/icon\.[0-9a-f]{16}\.svg" alt="" width="24" height="24">/, "");
     for (const bad of ["<script", "<img", "<b>"]) expect(page).not.toContain(bad);
     for (const ch of BIDI) expect(page).not.toContain(ch);
   }

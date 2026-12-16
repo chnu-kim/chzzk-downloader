@@ -59,7 +59,7 @@ describe("POST /admin/auto-allow", () => {
     expect([res.status, res.headers.get("Location"), res.headers.getSetCookie()]).toEqual([303, "/admin", [FLASH]]);
     const t = await (await admin.b.get("/admin")).text();
     expect(t).toContain(COPY.autoAllowSaved);
-    expect(t).toContain(`<p>${COPY.autoToday(0, 7)}</p>`);
+    expect(t).toContain(`<p>${COPY.autoToday(0, 7)} <span class="meta">${COPY.autoDayNote}</span></p>`);
     expect(t).toContain('id="auto-allow-cap"');
     expect(t).toContain('value="7"');
     expect(t).toContain('min="0" max="100"');
@@ -116,8 +116,8 @@ describe("관리 화면", () => {
     expect(d4.callback.headers.get("Location")).toBe("/me");
     let t = await (await admin.b.get("/admin")).text();
     for (const h of ["관리자", "자동 허가", "허가한 채널", "거부된 시도", "차단한 채널", "활성 로그인", "감사 기록"]) expect(t).toContain(`>${h}</h2>`);
-    expect(t).toContain(`<p>${COPY.autoToday(1, 20)}</p>`);
-    expect(t).toContain(`${COPY.colAddedBy} ${COPY.autoTitle}`);
+    expect(t).toContain(`<p>${COPY.autoToday(1, 20)} <span class="meta">${COPY.autoDayNote}</span></p>`);
+    expect(t).toContain(`data-label="${COPY.colAllowedHow}">${COPY.autoTitle}</td>`);
     expect(t).toContain(`href="/admin/${D4}/disallow"`);
     expect(t).toContain(COPY.blockedEmpty);
     // 차단: 확인 페이지 → POST → 차단한 채널 표로 간다
@@ -149,7 +149,7 @@ describe("관리 화면", () => {
     });
     const t = await (await admin.b.get("/admin")).text();
     expect(t).toContain(COPY.listTotal(202, 200));
-    expect(t).toContain(`${COPY.colAddedBy} ${COPY.autoTitle}`);
+    expect(t).toContain(`data-label="${COPY.colAllowedHow}">${COPY.autoTitle}</td>`);
   });
 });
 
@@ -163,8 +163,8 @@ describe("차단 확인 페이지", () => {
     expect(page.status).toBe(200);
     const t = await page.text();
     expect(h1Of(t)).toBe(COPY.confirmDisallow.title);
-    expect(t).toContain(`<th scope="row">합성기타D4</th>`);
-    expect(t).toContain(COPY.confirmDisallow.sessions(0));
+    expect(t).toContain(`<dt>${COPY.colName}</dt><dd>합성기타D4</dd>`);
+    expect(t).toContain(COPY.confirmDisallow.noSessions);
     const cleared = await store().disallowTarget(D4, Date.now());
     expect(cleared).toMatchObject({ allowed: false, blocked: false });
     expect((await post(admin, "/admin/disallow", { channelId: D4 })).status).toBe(303);

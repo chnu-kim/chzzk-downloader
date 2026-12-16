@@ -11,7 +11,7 @@ import { ipBucket } from "../core/ip";
 import { isLoopbackPort, loopbackState } from "../core/loopback";
 import { log } from "../core/log";
 import { isHexHash, isId, isSecret, newId, newSecret, newToken, sha256Hex, type TokenKind } from "../core/token";
-import { CHANNEL_ID, adminView, allow, allowDenied, audit, clip, disallow, disallowTarget, dismissDenied, setAutoAllowCap } from "./allowlist";
+import { CHANNEL_ID, admission, adminView, allow, allowDenied, audit, clip, disallow, disallowTarget, dismissDenied, setAutoAllowCap } from "./allowlist";
 import { Db } from "./db";
 import { acceptInvite, completeClaimed, createInvite, delegationsOf, editorsOf, inviteOpen, invitedBy, inviteView, leaveDelegation, recentDelegationFor, removeEditor, tracedClaims } from "./delegation";
 import {
@@ -54,6 +54,7 @@ import type {
   LoginLogHint,
   LoginOutcome,
   LoginPageView,
+  MePageView,
   MeResult,
   Minted,
   MySessionView,
@@ -316,6 +317,17 @@ export class AuthStore extends DurableObject<Env> {
   async mySessions(channelId: string, now: number): Promise<MySessionView[]> {
     if (!CHANNEL_ID.test(channelId)) return [];
     return this.write(now, () => mySessions(this.db, channelId, now));
+  }
+
+  /** GET /me: 내 기기 + 맡은 채널(로그인 ID로) + 내 편집자 수(판정용 ID로)를 한 트랜잭션에. 웹 세션 확인과 합쳐 요청당 DO 2회는 그대로다 */
+  async meView(channelId: string, admins: readonly string[], now: number): Promise<MePageView> {
+    const adm = adminsOf(admins);
+    if (!CHANNEL_ID.test(channelId) || adm === null) return { sessions: [], delegated: [], editors: 0 };
+    return this.write(now, () => ({
+      sessions: mySessions(this.db, channelId, now),
+      delegated: delegationsOf(this.db, channelId, adm),
+      editors: editorsOf(this.db, admission(this.db, channelId, adm).ownerChannelId, adm, now).editors.length,
+    }));
   }
 
   // ---- 관리 ----

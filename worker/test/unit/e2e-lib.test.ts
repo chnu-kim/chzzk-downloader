@@ -200,6 +200,9 @@ describe("HTML 추출", () => {
   it("extractRowIds: 채널 id가 든 행의 revoke 액션만", () => {
     expect(extractRowIds(SESSIONS, { channelId: "c3".padStart(32, "0"), actionPrefix: "/admin/sessions/" })).toEqual(["sid_1-A"]);
     expect(extractRowIds(SESSIONS, { channelId: "d4".padStart(32, "0"), actionPrefix: "/admin/sessions/" })).toEqual([]);
+    // 속성이 붙은 행(<tr role="row">)도 행마다 가른다
+    const withRole = SESSIONS.replaceAll("<tr>", '<tr role="row">');
+    expect(extractRowIds(withRole, { channelId: "c3".padStart(32, "0"), actionPrefix: "/admin/sessions/" })).toEqual(["sid_1-A"]);
   });
 
   it("extractDownloadLinks: 링크와 같은 행의 sha256", () => {
@@ -213,6 +216,12 @@ describe("HTML 추출", () => {
     // /download의 파일 확인 표 모양(행머리 링크 + 선택 가능한 해시 code)
     const check = `<tr><th scope="row"><a href="/releases/0.2.0/c.msi"><code>c.msi</code></a></th><td><code class="selectable">${sum}</code></td></tr>`;
     expect(extractDownloadLinks(`<table>${check}</table>`)).toEqual([{ href: "/releases/0.2.0/c.msi", file: "c.msi", sha256: sum }]);
+    // 지금 모양: 파일 확인 표는 링크 없이 파일 이름 code(밑줄이 _를 덮지 않게), 링크는 위 운영체제별 표의 받기 버튼
+    const os = `<tr role="row"><th scope="row" role="rowheader">설치 프로그램</th><td role="cell"><a class="btn btn-sm" href="/releases/0.2.0/d.exe">받기</a></td></tr>`;
+    const sums = `<tr role="row"><th scope="row" role="rowheader"><code>d.exe</code></th><td role="cell" data-label="SHA-256"><code class="selectable sha">${sum}</code></td></tr>`;
+    expect(extractDownloadLinks(`<table>${os}</table><table>${sums}</table>`)).toEqual([{ href: "/releases/0.2.0/d.exe", file: "d.exe", sha256: sum }]);
+    // 받기 링크가 없는 파일은 내지 않는다
+    expect(extractDownloadLinks(`<table>${sums}</table>`)).toEqual([]);
   });
 });
 

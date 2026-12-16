@@ -91,7 +91,7 @@ describe("renderInvite(비로그인)", () => {
 describe("renderInviteConfirm(로그인한 확인)", () => {
   const render = (o: Partial<Parameters<typeof renderInviteConfirm>[1]> = {}) => renderInviteConfirm(CONFIG, { ownerName: "합성주인", me: "합성 편집자", csrf: CSRF, token: TOKEN, nav: NAV, ...o });
 
-  it("제목·초대 내용 표(행 머리)·본문 둘·[편집자 되기](채움 lg) 하나 + [취소](처음으로, 테두리 lg)·csrf·편집자 문서", async () => {
+  it("제목·초대 내용 요약 dl(맡기는 채널·내 채널)·본문 둘·[편집자 되기](채움 lg) 하나 + [취소](처음으로, 테두리 lg)·csrf·편집자 문서", async () => {
     const res = render();
     expect(res.status).toBe(200);
     const t = await res.text();
@@ -99,7 +99,7 @@ describe("renderInviteConfirm(로그인한 확인)", () => {
     expect(h1Of(t)).toBe(COPY.invite.confirm.title("합성주인"));
     const m = mainOf(t);
     expect(m).toContain(
-      `<table><caption>${COPY.invite.confirm.caption}</caption><tbody><tr><th scope="row">${COPY.invite.confirm.owner}</th><td>합성주인</td></tr><tr><th scope="row">${COPY.myChannel}</th><td>합성 편집자</td></tr></tbody></table>`,
+      `<dl class="summary"><dt>${COPY.invite.confirm.owner}</dt><dd>합성주인</dd><dt>${COPY.myChannel}</dt><dd>합성 편집자</dd></dl>`,
     );
     expect(m).toContain(COPY.invite.confirm.body("합성주인"));
     expect(m).toContain(COPY.invite.confirm.body2("합성주인"));
@@ -142,14 +142,15 @@ describe("renderDelegationDone", () => {
   const render = (entry: EntryContext, o: Partial<Parameters<typeof renderDelegationDone>[1]> = {}) =>
     renderDelegationDone(CONFIG, { ownerName: "합성주인", ownerChannelId: B2, me: "합성 편집자", csrf: CSRF, entry, nav: NAV, ...o });
 
-  it("제목·요약·본문·다음 할 일 ol 둘·다른 계정 길·[편집자 그만두기] 테두리 lg 하나·내 기기·편집자 문서, 채움 버튼 없음", async () => {
+  it("제목·요약·본문·다음 할 일 ol 셋(설치 파일 받기부터)·다른 계정 길과 [편집자 그만두기]는 링크 뒤 덧붙임 칸·내 기기·편집자 문서, 채움 버튼 없음", async () => {
     const t = await render(MAC).text();
     noActive(t);
     expect(h1Of(t)).toBe(COPY.inviteDone.title("합성주인"));
     const m = mainOf(t);
     expect(m).toContain(`<dt>${COPY.myChannel}</dt><dd>합성 편집자</dd>`);
     expect(m).toContain(COPY.inviteDone.body("합성주인"));
-    expect(m).toContain(`<ol class="steps"><li>${COPY.inviteDone.open("합성주인")}</li><li>${COPY.inviteDone.refresh}</li></ol>`);
+    // 앱을 아직 설치하지 않은 편집자도 따라 할 수 있게 첫 단계가 설치 파일이다(invite-done-no-install-path)
+    expect(m).toContain(`<ol class="steps"><li>${COPY.inviteDone.install} <a href="/download">${COPY.getInstaller}</a></li><li>${COPY.inviteDone.open("합성주인")}</li><li>${COPY.inviteDone.refresh}</li></ol>`);
     expect(m).toContain(COPY.inviteDone.otherAccount);
     // 다른 계정 안내는 실제로 되는 절차여야 한다: 수락한 초대는 소비되므로 같은 주소를 다시 열라고 하지 않고,
     // 이 사이트의 웹 세션과 네이버 로그인을 둘 다 끝낸 뒤 새 초대 주소를 받으라고 한다
@@ -162,7 +163,10 @@ describe("renderDelegationDone", () => {
     expect(m).toContain(`name="owner" value="${B2}"`);
     expect(m).toContain(`name="csrf" value="${CSRF}"`);
     expect(m).not.toContain("tone-danger");
-    expect(m).toContain(`<button type="submit" class="btn btn-lg">${COPY.leaveDelegation}</button>`);
+    // 되돌리는 동작은 다음 할 일보다 약하게: 링크 묶음 뒤 덧붙임 칸의 보통 크기 테두리 버튼(invite-done-leave-prominence)
+    expect(m).toContain(`<div class="status-aside"><p>${COPY.inviteDone.otherAccount}</p><div class="actions"><form method="post" action="/me/delegations/leave">`);
+    expect(m).toContain(`<button type="submit" class="btn">${COPY.leaveDelegation}</button>`);
+    expect(m.indexOf("status-aside")).toBeGreaterThan(m.indexOf(`href="/docs/editors"`));
     expect(m).toContain(`<li><a href="/me">${COPY.devicesTitle}</a></li><li><a href="/docs/editors">${COPY.editorsDoc}</a></li>`);
   });
 

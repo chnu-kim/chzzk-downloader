@@ -1,8 +1,8 @@
 // 문서 골격(docs/design/system/web.md §3, 사이트 개편 ADR-0037·0041·0042, 계약 §2.4). 모든 페이지가 한 골격을 쓴다: 순서가 규칙이다.
 // 머리(charset·viewport·color-scheme·theme-color 둘·제목·스타일시트·아이콘 셋[+ 공개·색인 페이지만 description·og]) → skip link →
 // 머리글(이름·배지·nav) → [문서 목록 nav] → main(flash 한 장 → 본문) → 바닥글(운영 정보·묶음 셋·비공식 고지). 모든 값은 HTML 태그드 템플릿을 거친다.
-// 셸 넷(ADR-0037): band(띠 셸, 읽기 척도), doc(문서 셸 목록 없음)·docs(문서 셸 목록 있음, 1200 이상 3단), status(상태 셸, 읽기 척도), ui(UI 셸, 앱 척도).
-// 머리글·바닥글 마크업은 셸과 무관하게 같다(바닥글은 사이트에서 바이트까지 하나). 셸 폭 차이는 body 클래스(doc-shell)가 CSS로 낸다.
+// 셸 다섯(ADR-0037): band(띠 셸, 읽기 척도), doc(문서 셸 목록 없음)·docs(문서 셸 목록 있음, 960 이상 2단·1200 이상 3단), status(상태 셸, 읽기 척도), ui(UI 셸, 읽기 척도: 사이트 개편 1회차부터).
+// 머리글·바닥글 마크업과 틀 폭은 셸과 무관하게 같다(바닥글은 사이트에서 바이트까지 하나). 넓은 문서 틀은 main(.doc-layout)만 쓴다.
 // 이 모듈은 라우터·저장소·핸들러 파일을 값으로 가져오지 않는다(순수 렌더 함수가 Node에서도 돈다, 계약 §2.1).
 import type { Config } from "../config";
 import { LOOPBACK_HOST } from "../core/loopback";
@@ -21,15 +21,15 @@ export type Nav =
   | { readonly kind: "auth" }
   | { readonly kind: "member"; readonly channelName: string; readonly isAdmin: boolean };
 
-/** 셸 넷(ADR-0037). docs만 문서 목록 nav를 main 앞에 두고 1200 이상에서 틀이 1160이다 */
+/** 셸 다섯(ADR-0037). docs만 문서 목록 nav를 main 앞에 두고 960 이상에서 그 틀(.doc-layout)이 1160까지 넓어진다 */
 export type Shell = "band" | "doc" | "docs" | "status" | "ui";
 
 export interface PageOpts {
   readonly shell: Shell;
   readonly nav: Nav;
   /**
-   * 이 페이지의 정규 경로(예 "/docs/install"). 머리글 nav의 aria-current는 주소가 정확히 같을 때만 붙고(ADR-0041),
-   * og:url은 공개 출처 + 이 경로다. 없으면 aria-current 없음, OG도 그리지 않는다
+   * 이 페이지의 정규 경로(예 "/docs/install"). 머리글 nav의 aria-current는 주소가 같으면 page, 그 구역 아래면 true다(ADR-0041 사이트 개편),
+   * og:url·canonical은 공개 출처 + 이 경로다. 없으면 aria-current 없음, OG도 그리지 않는다
    */
   readonly path?: string;
   /** true(공개 페이지)만 색인한다. 아니면 X-Robots-Tag: noindex */
@@ -72,38 +72,51 @@ export function htmlHeaders(config: Config, o: { loopbackFormAction?: boolean } 
 function flashNotice(kind: FlashKind): SafeHtml {
   switch (kind) {
     case "loggedIn":
-      return notice({ tone: "info", icon: "circle-check", body: COPY.doneOk.title, banner: true, id: "flash" });
+      return notice({ tone: "info", icon: "circle-check", body: COPY.doneOk.title, banner: true, id: "flash", role: "status" });
     case "alreadyDone":
-      return notice({ tone: "warning", body: COPY.alreadyDone, banner: true, id: "flash" });
+      return notice({ tone: "warning", body: COPY.alreadyDone, banner: true, id: "flash", role: "status" });
     case "sessionGone":
-      return notice({ tone: "warning", body: COPY.sessionGone, banner: true, id: "flash" });
+      return notice({ tone: "warning", body: COPY.sessionGone, banner: true, id: "flash", role: "status" });
     case "delegationLeft":
-      return notice({ tone: "info", body: COPY.delegationLeft, banner: true, id: "flash" });
+      return notice({ tone: "info", body: COPY.delegationLeft, banner: true, id: "flash", role: "status" });
     case "inviteOwn":
-      return notice({ tone: "info", body: COPY.inviteOwn, banner: true, id: "flash" });
+      return notice({ tone: "info", body: COPY.inviteOwn, banner: true, id: "flash", role: "status" });
     case "inviteFull":
-      return notice({ tone: "warning", body: COPY.inviteFull, banner: true, id: "flash" });
+      return notice({ tone: "warning", body: COPY.inviteFull, banner: true, id: "flash", role: "status" });
     case "inviteGone":
-      return notice({ tone: "warning", body: COPY.inviteGone, banner: true, id: "flash" });
+      return notice({ tone: "warning", body: COPY.inviteGone, banner: true, id: "flash", role: "status" });
     case "alreadyEditor":
-      return notice({ tone: "info", body: COPY.alreadyEditor, banner: true, id: "flash" });
+      return notice({ tone: "info", body: COPY.alreadyEditor, banner: true, id: "flash", role: "status" });
     case "inviteCancelled":
-      return notice({ tone: "info", body: COPY.inviteCancelled, banner: true, id: "flash" });
+      return notice({ tone: "info", body: COPY.inviteCancelled, banner: true, id: "flash", role: "status" });
     case "autoAllowSaved":
-      return notice({ tone: "info", body: COPY.autoAllowSaved, banner: true, id: "flash" });
+      return notice({ tone: "info", body: COPY.autoAllowSaved, banner: true, id: "flash", role: "status" });
   }
 }
 
-/** 머리글 nav 링크 하나. 주소가 이 페이지의 정규 경로와 정확히 같을 때만 aria-current(ADR-0041) */
+/** 경로가 속한 머리글 구역: 문서 장(/docs/…)은 문서, 관리 화면(/admin…)은 내 기기 아래다. 구역이 없으면 null */
+export function sectionOf(path: string | undefined): string | null {
+  if (path === undefined) return null;
+  if (path.startsWith("/docs/")) return "/docs";
+  if (path === "/admin" || path.startsWith("/admin/")) return "/me";
+  return null;
+}
+
+/** 머리글 nav 링크 하나. 그 페이지면 aria-current="page", 그 구역 아래 페이지면 aria-current="true"(같은 밑줄, ADR-0041 사이트 개편) */
 function navLink(href: string, label: string, path: string | undefined): SafeHtml {
-  return html`<a href="${href}"${path === href ? html` aria-current="page"` : ""}>${label}</a>`;
+  const current = path === href ? html` aria-current="page"` : sectionOf(path) === href ? html` aria-current="true"` : "";
+  return html`<a href="${href}"${current}>${label}</a>`;
 }
 
 function navLinks(nav: Nav, path: string | undefined): SafeHtml {
   const help = navLink("/help", COPY.helpTitle, path);
   if (nav.kind === "auth") return help;
-  const items = html`${navLink("/download", COPY.installNav, path)}${navLink("/docs", COPY.docsTitle, path)}${help}${navLink("/me", COPY.devicesTitle, path)}`;
-  return nav.kind === "member" ? html`${items}<span class="site-user">${nav.channelName}</span>` : items;
+  return html`${navLink("/download", COPY.downloadsTitle, path)}${navLink("/docs", COPY.docsTitle, path)}${help}${navLink("/me", COPY.devicesTitle, path)}`;
+}
+
+/** 로그인한 채널 이름: nav 밖 머리글 끝의 글자(링크 아님). 보조 기술에는 앞말이 붙고, 휴대폰에서는 숨긴다(/me 본문 요약 줄이 같은 정보다) */
+function siteUser(nav: Nav): SafeHtml | "" {
+  return nav.kind === "member" ? html`<p class="site-user"><span class="sr-only">${COPY.signedInLabel}</span>${nav.channelName}</p>` : "";
 }
 
 /**
@@ -112,10 +125,10 @@ function navLinks(nav: Nav, path: string | undefined): SafeHtml {
  */
 export const FOOTER: SafeHtml = html`<footer class="site-footer"><div class="frame"><nav class="footer-grid" aria-label="${COPY.footerNav}"><div><p class="footer-name">${COPY.siteName}</p><p>${COPY.operatorLine}</p></div><div><h2 class="footer-heading">${COPY.footerProductTitle}</h2><ul><li><a href="/download">${COPY.downloadsTitle}</a></li><li><a href="/docs">${COPY.docsTitle}</a></li><li><a href="/docs/faq">${COPY.faqTitle}</a></li></ul></div><div><h2 class="footer-heading">${COPY.footerHelpTitle}</h2><ul><li><a href="/help">${COPY.helpTitle}</a></li><li><a href="mailto:${COPY.contactEmail}">${COPY.contactMail} ${COPY.contactEmail}</a></li></ul></div><div><h2 class="footer-heading">${COPY.footerPolicyTitle}</h2><ul><li><a href="/terms">${COPY.termsTitle}</a></li><li><a class="footer-strong" href="/privacy">${COPY.privacyTitle}</a></li><li><a href="/licenses">${COPY.licensesTitle}</a></li></ul></div></nav><p class="footer-notice">${COPY.notice.unofficial}</p></div></footer>`;
 
-/** 공개·색인 페이지의 description·og 다섯(ADR-0042). og:title은 페이지 제목, og:url은 공개 출처 + 정규 경로 */
+/** 공개·색인 페이지의 canonical·description·og 다섯(ADR-0042). og:title은 페이지 제목, og:url·canonical은 공개 출처 + 정규 경로(쿼리 변형을 하나로 모은다) */
 function headExtras(config: Config, title: string, description: string, path: string): SafeHtml {
   const origin = config.publicOrigin;
-  return html`<meta name="description" content="${description}"><meta property="og:title" content="${title}"><meta property="og:type" content="website"><meta property="og:url" content="${origin}${path}"><meta property="og:description" content="${description}"><meta property="og:image" content="${origin + assetPath("og.png")}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="${COPY.siteTitle}">`;
+  return html`<link rel="canonical" href="${origin}${path}"><meta name="description" content="${description}"><meta property="og:title" content="${title}"><meta property="og:type" content="website"><meta property="og:url" content="${origin}${path}"><meta property="og:description" content="${description}"><meta property="og:image" content="${origin + assetPath("og.png")}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="${COPY.siteTitle}">`;
 }
 
 /** 셸별 main(과 문서 셸의 틀). 읽기 척도는 ui 셸만 빼고 main에 붙는다(ADR-0037) */
@@ -129,7 +142,7 @@ function mainOf(shell: Shell, flash: SafeHtml | "", body: SafeHtml, docsNav: Saf
     case "status":
       return html`<main id="main" class="frame page-status" data-scale="reading">${flash}${body}</main>`;
     case "ui":
-      return html`<main id="main" class="frame page-ui">${flash}${body}</main>`;
+      return html`<main id="main" class="frame page-ui" data-scale="reading">${flash}${body}</main>`;
   }
 }
 
@@ -149,6 +162,6 @@ export function htmlPage(config: Config, status: number, title: string, body: Sa
   // OG: 공개·색인 페이지이고 요지와 경로가 있을 때만(quiet·noindex·오류는 0개)
   const og = o.index === true && !isError && o.og !== undefined && o.path !== undefined ? headExtras(config, tail, o.og, o.path) : "";
   const bodyClass = o.shell === "docs" ? "web doc-shell" : "web";
-  const doc = html`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="theme-color" media="(prefers-color-scheme: light)" content="${THEME_COLOR.light}"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="${THEME_COLOR.dark}"><title>${fullTitle}</title><link rel="stylesheet" href="${assetPath("site.css")}"><link rel="icon" href="${assetPath("icon.svg")}" type="image/svg+xml"><link rel="icon" href="${assetPath("favicon.ico")}" sizes="32x32"><link rel="apple-touch-icon" href="${assetPath("apple-touch-icon.png")}">${og}</head><body class="${bodyClass}"><a class="skip" href="#main">${COPY.skipLink}</a><header class="site-header"><div class="frame"><a class="site-name" href="/">${COPY.siteName}</a><span class="badge">${COPY.pill}</span><nav class="site-nav" aria-label="${COPY.siteNav}">${navLinks(o.nav, o.path)}</nav></div></header>${mainOf(o.shell, flash, body, o.docsNav)}${FOOTER}</body></html>`;
+  const doc = html`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="theme-color" media="(prefers-color-scheme: light)" content="${THEME_COLOR.light}"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="${THEME_COLOR.dark}"><title>${fullTitle}</title><link rel="stylesheet" href="${assetPath("site.css")}"><link rel="icon" href="${assetPath("icon.svg")}" type="image/svg+xml"><link rel="icon" href="${assetPath("favicon.ico")}" sizes="32x32"><link rel="apple-touch-icon" href="${assetPath("apple-touch-icon.png")}">${og}</head><body class="${bodyClass}"><a class="skip" href="#main">${COPY.skipLink}</a><header class="site-header"><div class="frame"><a class="site-name" href="/"><img class="site-mark" src="${assetPath("icon.svg")}" alt="" width="24" height="24">${COPY.siteName}</a><span class="badge">${COPY.pill}</span><nav class="site-nav" aria-label="${COPY.siteNav}">${navLinks(o.nav, o.path)}</nav>${siteUser(o.nav)}</div></header>${mainOf(o.shell, flash, body, o.docsNav)}${FOOTER}</body></html>`;
   return new Response(renderHtml(doc), { status, headers });
 }

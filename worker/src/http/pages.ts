@@ -44,7 +44,9 @@ export const NEXT = {
   admin: { href: "/admin", label: COPY.reloadAdmin },
   help: { href: "/help", label: COPY.helpTitle },
   loginDenied: helpLink("login-denied"),
-  loginBrowser: helpLink("login-browser"),
+  // 로그인을 마치지 못했을 때: 브라우저는 이미 열려 있으므로 브라우저 도움말이 아니라 문제 보고 절이다
+  report: helpLink("report"),
+  install: { href: "/download", label: COPY.getInstaller },
 } as const satisfies Record<string, StatusLink>;
 
 const HOME: StatusLink = { href: "/", label: COPY.home };
@@ -59,13 +61,14 @@ export const CONTACT_LINE: SafeHtml = html`<p class="status-contact">${COPY.cont
 
 /**
  * 상태 판(ADR-0046). links는 상황별 다음 할 일(0~2개)이고 [처음으로]가 늘 끝에 붙는다(home: false면 빼고 links만).
- * actions는 독립 버튼 묶음(폼·버튼 모양 링크)이고, after는 버튼 바로 뒤에 읽혀야 하는 문단이다(초대의 다른 계정 길)
+ * actions는 독립 버튼 묶음(폼·버튼 모양 링크)이고, after는 버튼 바로 뒤에 읽혀야 하는 문단이다(초대의 다른 계정 길).
+ * tail은 링크 뒤·문의 줄 앞의 보조 영역이다(편집자 완료의 되돌리기처럼 다음 할 일보다 뒤에 와야 하는 동작)
  */
-export function statusCard(o: { head: SafeHtml; body: SafeHtml; actions?: SafeHtml; after?: SafeHtml; links?: readonly StatusLink[]; home?: boolean }): SafeHtml {
+export function statusCard(o: { head: SafeHtml; body: SafeHtml; actions?: SafeHtml; after?: SafeHtml; links?: readonly StatusLink[]; home?: boolean; tail?: SafeHtml }): SafeHtml {
   const links = [...(o.links ?? []), ...(o.home === false ? [] : [HOME])];
   const actions = o.actions === undefined ? "" : html`<div class="actions">${o.actions}</div>`;
   const nav = links.length === 0 ? "" : html`<ul class="status-links">${links.map((l) => html`<li><a href="${l.href}">${l.label}</a></li>`)}</ul>`;
-  return html`<div class="status-card">${o.head}${o.body}${actions}${o.after ?? ""}${nav}${CONTACT_LINE}</div>`;
+  return html`<div class="status-card">${o.head}${o.body}${actions}${o.after ?? ""}${nav}${o.tail ?? ""}${CONTACT_LINE}</div>`;
 }
 
 export interface NoticeOpts {
@@ -138,7 +141,8 @@ export function outdatedPage(config: Config): Response {
 /** 로그인 전 고지 네 줄(받는 정보·쓰는 곳·받지 않는 정보·끊는 길) + 처리방침 링크. 내 기기·초대·앱 로그인 확인이 같이 쓴다 */
 export function consentBlock(use: string = COPY.landing.consent.use): SafeHtml {
   const c = COPY.landing.consent;
-  return html`<h2>${COPY.consentTitle}</h2><ul><li>${c.collect}</li><li>${use}</li><li>${c.exclude}</li><li>${c.revoke}</li></ul><p><a href="/privacy">${COPY.privacyTitle}</a></p>`;
+  // 로그인 직전에 약관 동의와 두 문서를 함께 보인다(이용약관 제3조 ②, 처리방침 제3조·제7조)
+  return html`<h2>${COPY.consentTitle}</h2><ul><li>${c.collect}</li><li>${use}</li><li>${c.keep}</li><li>${c.exclude}</li><li>${c.revoke}</li></ul><p>${c.terms}</p><ul class="status-links"><li><a href="/terms">${COPY.termsTitle}</a></li><li><a href="/privacy">${COPY.privacyTitle}</a></li></ul>`;
 }
 
 /**
@@ -175,8 +179,13 @@ function doneParts(r: DoneR, view: DoneView | null, entry: EntryContext): DonePa
   const status = view?.status ?? r;
   const web = view?.kind === "web";
   switch (status) {
-    case "ok":
-      return { title: COPY.doneOk.title, head: statusTitle("circle-check", "muted", COPY.doneOk.title), body: html``, links: [NEXT.me] };
+    case "ok": {
+      // 앱 흐름은 앱으로 돌아가라는 다음 할 일만(웹 로그인은 따로라 내 기기로 보내지 않는다). 웹 흐름은 내 기기
+      const head = statusTitle("circle-check", "muted", COPY.doneOk.title);
+      return web
+        ? { title: COPY.doneOk.title, head, body: html`<p>${COPY.doneOk.webBody}</p>`, links: [NEXT.me] }
+        : { title: COPY.doneOk.title, head, body: html`<p>${COPY.doneOk.body}</p>`, links: [] };
+    }
     case "denied": {
       // 본인에게 비밀이 아닌 채널 정보(worker.md §8.3): 요약 dl(채널 · 채널 ID)
       const who = view?.channelId
@@ -204,15 +213,20 @@ function doneParts(r: DoneR, view: DoneView | null, entry: EntryContext): DonePa
     case "cancelled":
       // 앱 흐름은 ‘앱으로 돌아가 …’가 첫 문장이다(ADR-0046). 웹 흐름은 [다시 로그인]
       return web
-        ? { title: COPY.doneCancelled.title, head: statusTitle("info", "muted", COPY.doneCancelled.title), body: html`<p>${COPY.doneCancelled.webBody}</p>`, actions: RELOGIN, links: [] }
-        : { title: COPY.doneCancelled.title, head: statusTitle("info", "muted", COPY.doneCancelled.title), body: html`<p>${COPY.appRetry.body}</p>`, links: [NEXT.appLogin] };
+        ? { title: COPY.doneCancelled.title, head: statusTitle("info", "muted", COPY.doneCancelled.title), body: html`<p>${COPY.doneCancelled.body}</p>`, actions: RELOGIN, links: [] }
+        : {
+            title: COPY.doneCancelled.title,
+            head: statusTitle("info", "muted", COPY.doneCancelled.title),
+            body: html`<p>${COPY.doneCancelled.body}</p><p>${COPY.appRetry.body}</p>`,
+            links: [NEXT.appLogin],
+          };
     case "failed": {
       // 본문은 이유 → 다음 행동 순서다(ADR-0046). 인앱 보충 Notice는 실패 뒤에만, 카카오톡 안일 때만(막지 않는다)
       const hint = entry.inApp === "kakao" ? notice({ tone: "info", body: COPY.inAppHint, role: "none" }) : html``;
       const head = statusTitle("circle-x", "danger", COPY.doneFailed.title);
       return web
         ? { title: COPY.doneFailed.title, head, body: html`<p>${COPY.doneFailed.webBody}</p>${hint}`, actions: RELOGIN, links: [NEXT.help] }
-        : { title: COPY.doneFailed.title, head, body: html`<p>${COPY.doneFailed.body}</p><p>${COPY.appRetry.body}</p>${hint}`, links: [NEXT.loginBrowser] };
+        : { title: COPY.doneFailed.title, head, body: html`<p>${COPY.doneFailed.body}</p><p>${COPY.appRetry.body}</p>${hint}`, links: [NEXT.appLogin, NEXT.report] };
     }
   }
 }

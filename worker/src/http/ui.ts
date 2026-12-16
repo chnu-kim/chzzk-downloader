@@ -26,10 +26,11 @@ export function postButton(
   return html`<form method="post" action="${action}">${csrfInput(csrf)}${hidden}<button type="submit" class="${cls}"${name}>${label}</button></form>`;
 }
 
-/** 버튼 모양 링크 `a.btn` */
-export function linkButton(href: string, label: string, o: { primary?: boolean; lg?: boolean } = {}): SafeHtml {
+/** 버튼 모양 링크 `a.btn`. a11y는 보이는 글자로 시작하는 접근 이름(같은 글자 버튼이 여럿일 때 행 이름을 붙인다) */
+export function linkButton(href: string, label: string, o: { primary?: boolean; lg?: boolean; a11y?: string } = {}): SafeHtml {
   const cls = `btn${o.primary === true ? " btn-primary" : ""}${o.lg === true ? " btn-lg" : ""}`;
-  return html`<a class="${cls}" href="${href}">${label}</a>`;
+  const name = o.a11y === undefined ? "" : html` aria-label="${o.a11y}"`;
+  return html`<a class="${cls}" href="${href}"${name}>${label}</a>`;
 }
 
 // 톤 → 아이콘 은유(foundations §9.1). 같은 아이콘을 다른 뜻에 쓰지 않는다(DI4)
@@ -51,11 +52,14 @@ export function notice(o: {
   id?: string;
 }): SafeHtml {
   const base = o.id ?? "notice";
-  const role = o.role ?? (o.tone === "danger" ? "alert" : "status");
+  // 페이지와 함께 그려지는 고정 안내는 라이브 영역이 아니다(기본 none). 303 뒤 결과 알림(flash)처럼 실제로 알리는 쪽만 status·alert를 준다
+  const role = o.role ?? "none";
   const live = role === "none" ? "" : html` role="${role}" aria-atomic="true"`;
+  // 경고·오류는 색과 아이콘(aria-hidden)만으로 전하지 않는다: 숨긴 앞말(문서 콜아웃과 같은 방식)
+  const cue = o.tone === "info" ? "" : html`<span class="sr-only">${o.tone === "warning" ? COPY.noteWarning : COPY.noteDanger}: </span>`;
   const body = typeof o.body === "string" ? html`<p>${o.body}</p>` : o.body;
   const title = o.title === undefined ? "" : html`<p class="notice-title" id="${base}-title">${o.title}</p>`;
-  const box = html`<div class="notice ${o.banner === true ? "notice-banner" : "notice-inline"} tone-${o.tone}">${icon(o.icon ?? TONE_ICON[o.tone])}<div class="notice-text"${live}>${title}<div id="${base}-body">${body}</div></div></div>`;
+  const box = html`<div class="notice ${o.banner === true ? "notice-banner" : "notice-inline"} tone-${o.tone}">${icon(o.icon ?? TONE_ICON[o.tone])}<div class="notice-text"${live}>${cue}${title}<div id="${base}-body">${body}</div></div></div>`;
   if (o.banner !== true) return box;
   return html`<section aria-labelledby="${base}-${o.title === undefined ? "body" : "title"}">${box}</section>`;
 }
@@ -105,19 +109,31 @@ export function errorSummary(errors: readonly { readonly fieldId: string; readon
   return notice({ tone: "danger", title: COPY.errorSummary, body: html`<ul>${items}</ul>`, banner: true, id: "error-summary" });
 }
 
-/**
- * 표: 가로 스크롤 영역(키보드로 스크롤할 수 있게 tabindex·role·이름)과 caption·th scope. 행(`<tr>`)은 호출하는 쪽이 만든다.
- * actions면 마지막 열 머리를 colAction(화면에서는 숨김)으로 덧붙인다(빈 th를 두지 않는다)
- */
-export function dataTable(o: { id: string; caption: string; head: readonly string[]; actions?: boolean; rows: readonly SafeHtml[] }): SafeHtml {
-  const heads = o.head.map((h) => html`<th scope="col">${h}</th>`);
-  const last = o.actions === true ? html`<th scope="col"><span class="sr-only">${COPY.colAction}</span></th>` : "";
-  return html`<div class="scroll" tabindex="0" role="region" aria-labelledby="${o.id}"><table><caption id="${o.id}">${o.caption}</caption><thead><tr>${heads}${last}</tr></thead><tbody>${o.rows}</tbody></table></div>`;
+/** 표 한 행: 행 머리(th scope=row) + 데이터 칸 + (actions 표면) 동작 칸 */
+export interface TableRow {
+  readonly head: HtmlValue;
+  readonly cells: readonly HtmlValue[];
+  /** 동작 칸(버튼·링크 버튼). actions 표에서만 */
+  readonly action?: HtmlValue;
 }
 
-/** 행머리 셀 */
-export function rowHead(v: HtmlValue): SafeHtml {
-  return html`<th scope="row">${v}</th>`;
+/**
+ * 표(web.md §8, 사이트 개편 K7): caption·th scope. 599px 이하에서는 행마다 카드로 쌓는다(가로 스크롤 없이 모든 열이 보인다):
+ * 행 머리가 카드 제목이고, 데이터 칸마다 그 열 머리를 data-label로 붙여 CSS가 칸 앞에 보이는 글자로 그린다(보조 기술에는 읽히지 않는다:
+ * 표 의미가 그 일을 한다). 쌓을 때 표 의미가 사라지는 브라우저가 있어 role을 명시한다(table·rowgroup·row·columnheader·rowheader·cell).
+ * 감싼 .scroll은 600 이상에서 칸이 모자랄 때만 가로로 스크롤하는 안전판이다(탭 정지·랜드마크를 만들지 않는다: 스크롤하는 영역은 브라우저가 초점을 준다).
+ * actions면 마지막 열 머리를 colAction(화면에서는 숨김)으로 덧붙인다(빈 th를 두지 않는다). kind는 표 모양 클래스(files: 설치 파일 표의 고정 열 폭)
+ */
+export function dataTable(o: { id: string; caption: string; head: readonly string[]; actions?: boolean; rows: readonly TableRow[]; kind?: "files" }): SafeHtml {
+  const heads = o.head.map((h) => html`<th scope="col" role="columnheader">${h}</th>`);
+  const last = o.actions === true ? html`<th scope="col" role="columnheader" class="cell-action"><span class="sr-only">${COPY.colAction}</span></th>` : "";
+  const rows = o.rows.map((r) => {
+    const cells = r.cells.map((c, i) => html`<td role="cell" data-label="${o.head[i + 1] ?? ""}">${c}</td>`);
+    const action = o.actions === true ? html`<td role="cell" class="cell-action">${r.action ?? ""}</td>` : "";
+    return html`<tr role="row"><th scope="row" role="rowheader">${r.head}</th>${cells}${action}</tr>`;
+  });
+  const cls = o.kind === undefined ? "stack" : `stack ${o.kind}`;
+  return html`<div class="scroll"><table class="${cls}" role="table" aria-labelledby="${o.id}"><caption id="${o.id}">${o.caption}</caption><thead role="rowgroup"><tr role="row">${heads}${last}</tr></thead><tbody role="rowgroup">${rows}</tbody></table></div>`;
 }
 
 /** 접힘(details). 앵커 id는 이 안에 두지 않는다(닫힌 details 안의 앵커 이동은 확인되지 않았다) */

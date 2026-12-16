@@ -74,6 +74,9 @@ const member: MemberModel = {
     { id: "s".repeat(16), kind: "web", client: "Chrome 합성", createdAt: FIXED_NOW - 3_600_000, lastSeenAt: FIXED_NOW - 60_000 },
     { id: "t".repeat(16), kind: "app", client: "app/0.1.2 macos", createdAt: FIXED_NOW - 86_400_000, lastSeenAt: FIXED_NOW - 7_200_000 },
   ],
+  // 편집자 절(me-no-delegation-view): 맡은 채널 하나, 내 채널의 편집자 한 명
+  delegated: [{ channelId: "c3".padStart(32, "0"), channelName: "합성 주인 채널", since: FIXED_NOW - 86_400_000 * 2 }],
+  editors: 1,
 };
 
 const MEMBER_NAV = { kind: "member", channelName: "합성채널", isAdmin: true } as const;
@@ -134,14 +137,14 @@ export const PAGES: readonly PageDef[] = [
       }),
   },
   { name: "admin-confirm", build: () => renderDisallowConfirm(config, { channelId: B2, channelName: "합성채널", activeSessions: 2, csrf: CSRF, nav: MEMBER_NAV }) },
-  { name: "done-denied", build: () => donePage(config, "denied", { kind: "web", status: "denied", channelName: "합성 거부 채널", channelId: C3, inviteOwnerName: null }, null, DESKTOP_WIN) },
-  { name: "done-cancelled", build: () => donePage(config, "cancelled", { kind: "web", status: "cancelled", channelName: null, channelId: null, inviteOwnerName: null }, null, DESKTOP_WIN) },
+  { name: "done-denied", build: () => donePage(config, "denied", { kind: "web", status: "denied", channelName: "합성 거부 채널", channelId: C3, inviteOwnerName: null, denyReason: null }, null, DESKTOP_WIN) },
+  { name: "done-cancelled", build: () => donePage(config, "cancelled", { kind: "web", status: "cancelled", channelName: null, channelId: null, inviteOwnerName: null, denyReason: null }, null, DESKTOP_WIN) },
   { name: "done-ok", build: () => donePage(config, "ok", null, null, DESKTOP_WIN) },
-  { name: "done-failed-app", build: () => donePage(config, "failed", { kind: "app", status: "failed", channelName: null, channelId: null, inviteOwnerName: null }, null, DESKTOP_WIN) },
-  { name: "done-failed-kakao", build: () => donePage(config, "failed", { kind: "web", status: "failed", channelName: null, channelId: null, inviteOwnerName: null }, null, KAKAO_PHONE) },
+  { name: "done-failed-app", build: () => donePage(config, "failed", { kind: "app", status: "failed", channelName: null, channelId: null, inviteOwnerName: null, denyReason: null }, null, DESKTOP_WIN) },
+  { name: "done-failed-kakao", build: () => donePage(config, "failed", { kind: "web", status: "failed", channelName: null, channelId: null, inviteOwnerName: null, denyReason: null }, null, KAKAO_PHONE) },
   {
     name: "done-denied-invite",
-    build: () => donePage(config, "denied", { kind: "web", status: "denied", channelName: "합성 거부 채널", channelId: C3, inviteOwnerName: "합성채널" }, null, DESKTOP_WIN),
+    build: () => donePage(config, "denied", { kind: "web", status: "denied", channelName: "합성 거부 채널", channelId: C3, inviteOwnerName: "합성채널", denyReason: null }, null, DESKTOP_WIN),
   },
   { name: "login-confirm", build: () => loginConfirmPage(config) },
   { name: "outdated-app", build: () => outdatedPage(config) },
@@ -163,9 +166,8 @@ export const PAGES: readonly PageDef[] = [
   { name: "licenses", build: () => renderLicenses(config) },
 ];
 
-/** 앱 척도(UI 셸, ADR-0037)를 쓰는 페이지: 내 기기·관리. 나머지(띠·문서·상태 셸)는 main[data-scale=reading]이다(계약 §2.6) */
-const UI_PAGES: ReadonlySet<string> = new Set(["me-anon", "me-member", "admin", "admin-error", "admin-confirm"]);
-export const READING_PAGES: ReadonlySet<string> = new Set(PAGES.map((p) => p.name).filter((n) => !UI_PAGES.has(n)));
+/** 읽기 척도(main[data-scale=reading])를 쓰는 페이지: 셸 다섯 모두다(UI 셸도 읽기 척도, ADR-0037 사이트 개편 1회차) */
+export const READING_PAGES: ReadonlySet<string> = new Set(PAGES.map((p) => p.name));
 
 /**
  * 가짜 출처를 연다. /assets/*는 실제 에셋 표(스타일시트·아이콘)에서 주고, 문서 요청은 res의 본문·헤더를 그대로 준다.

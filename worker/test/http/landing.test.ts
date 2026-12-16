@@ -74,7 +74,7 @@ describe("랜딩(공개, 쿠키를 읽지 않는다)", () => {
     expect(res.headers.getSetCookie()).toEqual([]);
     const t = await res.text();
     expect(t).not.toContain('action="/auth/web/start"');
-    expect(t).toContain('<h2 id="start">');
+    expect(t).toContain(`<h3 id="start">${COPY.landing.devicesTitle}</h3>`);
     expect(t).toContain('href="/me"');
     expect(t).toContain('href="/download"');
     expect(t).toContain(`href="${assetPath("site.css")}"`);
@@ -146,9 +146,9 @@ describe("랜딩(공개, 쿠키를 읽지 않는다)", () => {
     expect(mac).toContain(`<p class="meta num">버전 ${V2} · 2030. 1. 1. · macOS 13.3 이상</p>`);
     expect(mac).toContain(COPY.appleSiliconOnly);
     expect(mac.match(/btn-primary/g)).toHaveLength(1);
-    expect(mac).toContain(`<li>${COPY.macMove}</li><li>${COPY.macOpenAnyway}</li><li>${COPY.macTerminal}</li>`);
+    // 명령은 터미널 단계 항목 안에 있고(mac-command-after-last-step), 단계는 문서·도움말과 같은 셋이다(mac-install-steps-inconsistent)
     // 큰따옴표는 이스케이프돼 나간다(core/html.ts escapeHtml)
-    expect(mac).toContain('<pre tabindex="0"><code class="selectable">xattr -dr com.apple.quarantine &quot;/Applications/VOD 클립 다운로더.app&quot;</code></pre>');
+    expect(mac).toContain(`<li>${COPY.macMove}</li><li>${COPY.macTerminal}<pre><code class="selectable">xattr -dr com.apple.quarantine &quot;/Applications/VOD 클립 다운로더.app&quot;</code></pre><p>${COPY.macXattrNote}</p></li><li>${COPY.macReopen}</li>`);
     expect(mac).not.toMatch(/\bv\d+\.\d+/);
     const win = await (await new Browser().get("/", { "User-Agent": UA_WIN })).text();
     expect(win).toContain(`<a class="btn btn-primary btn-xl" href="/releases/${V2}/chzzk-downloader_${V2}_windows-x86_64-setup.exe">${COPY.getFor("Windows")}</a>`);
@@ -178,14 +178,14 @@ describe("설치 파일(/download, ADR-0045)", () => {
     for (const name of ["darwin-aarch64.dmg", "windows-x86_64-setup.exe", "windows-x86_64.msi", "linux-x86_64.AppImage", "linux-x86_64.deb"]) {
       const file = `chzzk-downloader_${V2}_${name}`;
       expect(t).toContain(`href="/releases/${V2}/${file}"`);
-      expect(t).toContain(`<code class="selectable">${hexOf(file)}</code>`);
+      expect(t).toContain(`<code class="selectable sha">${hexOf(file)}</code>`);
     }
     expect(t).not.toContain(".app.tar.gz");
     expect(t).not.toContain(".sig");
     expect(t).not.toContain('action="/auth/web/start"');
     expect(t).not.toContain('id="devices"');
     // 머리글 [설치]가 이 페이지다
-    expect(t).toContain(`<a href="/download" aria-current="page">${COPY.installNav}</a>`);
+    expect(t).toContain(`<a href="/download" aria-current="page">${COPY.downloadsTitle}</a>`);
   });
 });
 
@@ -234,7 +234,7 @@ describe("내 기기(/me, ADR-0043)", () => {
     expect(t).not.toContain("/releases/");
     // 로그인 상태의 채움 버튼은 0개
     expect(t).not.toContain("btn-primary");
-    expect(t).toContain(`<span class="site-user">${FAKE_ACCOUNTS.b2.channelName}</span>`);
+    expect(t).toContain(`<p class="site-user"><span class="sr-only">${COPY.signedInLabel}</span>${FAKE_ACCOUNTS.b2.channelName}</p>`);
     for (const bad of ["<script", "style="]) expect(t).not.toContain(bad);
   });
 

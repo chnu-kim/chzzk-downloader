@@ -17,7 +17,8 @@ import { doneLocation, guardWebPost, memberNav, readWebSession, seeOther, toHome
 import type { Nav } from "./layout";
 
 /** 없음·만료·사용됨·형식 밖을 가르지 않는 하나의 404(delegation.md §11) */
-const gonePage = (ctx: Ctx, nav: Nav): Response => noticePage(ctx.config, 404, COPY.invite.gone.title, COPY.invite.gone.body, { nav, links: [NEXT.editors] });
+const gonePage = (ctx: Ctx, nav: Nav): Response =>
+  noticePage(ctx.config, 404, COPY.invite.gone.title, COPY.invite.gone.body, { nav, next: COPY.invite.gone.next, links: [NEXT.me, NEXT.editors] });
 
 /** workerd가 없는 RPC 메서드를 부를 때 던지는 모양: TypeError이고 메시지가 RPC와 따옴표 친 메서드 이름을 품는다 */
 const missingRpc = (e: unknown, method: string): boolean => e instanceof TypeError && e.message.includes("RPC") && e.message.includes(`"${method}"`);

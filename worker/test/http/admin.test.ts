@@ -323,7 +323,7 @@ describe("동작", () => {
     expect(main).toContain(`<a href="#allow-channel-id">${COPY.badChannelId}</a>`);
     expect(t).toContain('id="allow-channel-id" name="channelId" value="ABC&lt;b&gt;"');
     expect(t).toContain('aria-invalid="true"');
-    expect(t).toContain('aria-describedby="allow-channel-id-error"');
+    expect(t).toContain('aria-describedby="allow-channel-id-help allow-channel-id-error"');
     expect(t).toContain('value="친구&lt;i&gt;"');
     expect(t).not.toContain("ABC<b>");
     expect(h1Of(t)).toBe(COPY.adminLink);
@@ -421,8 +421,10 @@ describe("차단 확인 페이지(예전의 허가 빼기, D54)", () => {
     expect(csrfIn(t)).toBe(s.csrf);
     // 본문: 허가한 채널의 이름과 활성 로그인 수
     const row = (await adminSnapshot()).allowlist.find((r) => r.channelId === B2);
-    expect(t).toContain(`<th scope="row">${row?.channelName ?? "—"}</th>`);
-    expect(t).toContain(COPY.confirmDisallow.sessions(row?.activeSessions ?? 0));
+    expect(t).toContain(`<dt>${COPY.colName}</dt><dd>${row?.channelName ?? COPY.nameUnknown}</dd>`);
+    const n = row?.activeSessions ?? 0;
+    // 0이면 "0개가 끊깁니다" 대신 끊길 기기가 없다고 말한다(admin-zero-count-sentence)
+    expect(t).toContain(n === 0 ? COPY.confirmDisallow.noSessions : COPY.confirmDisallow.sessions(n));
     // 두 번 열어도, 그 사이에도 DO의 상태·감사 기록은 같다
     await s.b.get(confirmPath(B2));
     expect(JSON.stringify(await adminSnapshot())).toBe(before);
@@ -435,8 +437,10 @@ describe("차단 확인 페이지(예전의 허가 빼기, D54)", () => {
     const row = (await adminSnapshot()).allowlist.find((r) => r.channelId === B2);
     expect(row?.activeSessions).toBeGreaterThan(0);
     const t = await (await admin.b.get(confirmPath(B2))).text();
-    expect(t).toContain(`<th scope="row">${row?.channelName ?? "—"}</th>`);
-    expect(t).toContain(COPY.confirmDisallow.sessions(row?.activeSessions ?? 0));
+    expect(t).toContain(`<dt>${COPY.colName}</dt><dd>${row?.channelName ?? COPY.nameUnknown}</dd>`);
+    const n = row?.activeSessions ?? 0;
+    // 0이면 "0개가 끊깁니다" 대신 끊길 기기가 없다고 말한다(admin-zero-count-sentence)
+    expect(t).toContain(n === 0 ? COPY.confirmDisallow.noSessions : COPY.confirmDisallow.sessions(n));
   });
 
   it("허가에도 차단에도 없는 채널은 200(미리 막는다), 이미 차단되고 허가가 없으면 멱등 303 /admin + alreadyDone(allowlist-open.md §3.7)", async () => {

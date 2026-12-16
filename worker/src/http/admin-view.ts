@@ -9,7 +9,7 @@ import { COPY } from "./copy";
 import type { FlashKind } from "./flash";
 import { auditLabel, deviceLabel, kst } from "./format";
 import { htmlPage, type Nav } from "./layout";
-import { csrfInput, dataTable, errorSummary, field, linkButton, postButton, rowHead, when } from "./ui";
+import { csrfInput, dataTable, errorSummary, field, linkButton, postButton, type TableRow, when } from "./ui";
 
 type Allow = AdminView["allowlist"][number];
 type Denied = AdminView["denied"][number];
@@ -55,20 +55,29 @@ const sectionOpen = (id: SectionId, title: string): SafeHtml => html`<section ar
 /** 첫 열 둘째 줄: 채널 ID(보조 정보, 고정폭 숫자) */
 const idLine = (id: string): SafeHtml => html`<br><span class="meta"><span class="mono num">${id}</span></span>`;
 
+/** 표 caption: 절 이름 + 시간대 안내(표 목록에서 표마다 이름이 다르게 들린다) */
+const timedCaption = (title: string): string => `${title}. ${COPY.tableTimeNote}`;
+
+/** 행 이름을 품은 버튼 이름(같은 글자 버튼이 여럿이라 버튼 목록에서 구별되게, 보이는 글자를 앞에 둔다 WCAG 2.5.3) */
+const rowA11y = (label: string, name: string | null, id: string): string => `${label}: ‘${name ?? id}’`;
+
 function adminsSection(admins: readonly string[]): SafeHtml {
-  const rows = admins.map((id) => html`<tr>${rowHead(html`<span class="mono">${id}</span>`)}</tr>`);
-  return html`${sectionOpen("admins", COPY.adminsTitle)}${dataTable({ id: "tbl-admins", caption: COPY.adminsNote, head: [COPY.channelIdLabel], rows })}</section>`;
+  const rows: TableRow[] = admins.map((id) => ({ head: html`<span class="mono">${id}</span>`, cells: [] }));
+  return html`${sectionOpen("admins", COPY.adminsTitle)}<p>${COPY.adminsNote}</p>${dataTable({ id: "tbl-admins", caption: COPY.adminsTitle, head: [COPY.channelIdLabel], rows })}</section>`;
 }
 
-function allowRow(a: Allow, admins: readonly string[]): SafeHtml {
+function allowRow(a: Allow, admins: readonly string[]): TableRow {
   // 관리자 채널은 서버 설정에서만 바꾼다: 글자만 둔다. 그 밖은 확인 페이지로 가는 링크 버튼(D54)
-  const last = admins.includes(a.channelId)
+  const action = admins.includes(a.channelId)
     ? html`<span class="muted">${COPY.adminsTitle}</span>`
-    : html`<div class="actions">${linkButton(`/admin/${a.channelId}/disallow`, COPY.disallow)}</div>`;
-  const note = a.note === null || a.note === "" ? "" : html`${a.note}<br>`;
+    : html`<div class="actions">${linkButton(`/admin/${a.channelId}/disallow`, COPY.disallow, { a11y: rowA11y(COPY.disallow, a.channelName, a.channelId) })}</div>`;
   // 자동 허가 행의 추가한 사람은 관리자 ID가 아니라 'auto'다(채널 ID 정규식과 겹치지 않는다, allowlist-open.md §3.7)
-  const by = a.addedBy === "auto" ? html`${COPY.autoTitle}` : html`<span class="mono num">${a.addedBy}</span>`;
-  return html`<tr>${rowHead(html`${dash(a.channelName)}${idLine(a.channelId)}`)}<td>${note}<span class="meta">${COPY.colAddedBy} ${by}</span></td><td>${when(a.addedAt)}</td><td><span class="num">${a.activeSessions}</span></td><td>${last}</td></tr>`;
+  const how = a.addedBy === "auto" ? html`${COPY.autoTitle}` : html`${COPY.adminsTitle}${idLine(a.addedBy)}`;
+  return {
+    head: html`${dash(a.channelName)}${idLine(a.channelId)}`,
+    cells: [a.note === null || a.note === "" ? "—" : a.note, how, when(a.addedAt), html`<span class="num">${a.activeSessions}</span>`],
+    action,
+  };
 }
 
 /** 추가 폼. 페이지의 유일한 채움 버튼이다 */
@@ -78,6 +87,7 @@ function addForm(csrf: string, o: AdminOpts): SafeHtml {
     id: ALLOW_CHANNEL_FIELD,
     name: "channelId",
     label: COPY.channelIdLabel,
+    help: COPY.channelIdHelp,
     mono: true,
     required: true,
     maxlength: 32,
@@ -94,7 +104,7 @@ function addForm(csrf: string, o: AdminOpts): SafeHtml {
     autocomplete: "off",
     ...(o.values === undefined ? {} : { value: o.values.note }),
   });
-  return html`<form method="post" action="/admin/allow">${csrfInput(csrf)}${channel}${note}<div class="actions"><button type="submit" class="btn btn-primary">${COPY.add}</button></div></form>`;
+  return html`<form method="post" action="/admin/allow">${csrfInput(csrf)}${channel}${note}<div class="actions"><button type="submit" class="btn btn-primary">${COPY.allow}</button></div></form>`;
 }
 
 /** 표가 최근 행만 보일 때 위에 적는 한 줄. 옛 DO의 응답(전체 수 없음)이면 적지 않는다 */
@@ -108,23 +118,28 @@ function allowSection(rows: readonly Allow[], total: number, admins: readonly st
       ? html`<p>${COPY.allowEmpty}</p>`
       : dataTable({
           id: "tbl-allow",
-          caption: COPY.tableTimeNote,
-          // 7열을 5열로: 채널 ID는 이름 아래, 메모·추가한 관리자는 한 칸의 둘째 줄로 내린다 [잠정]
-          head: [COPY.colName, COPY.colNote, COPY.colAddedAt, COPY.colActive],
+          caption: timedCaption(COPY.allowTitle),
+          // 채널 ID는 이름 아래 둘째 줄. 허가 방식은 자동 허가 또는 허가한 관리자(ID 둘째 줄)
+          head: [COPY.colName, COPY.colNote, COPY.colAllowedHow, COPY.colAddedAt, COPY.colActive],
           actions: true,
           rows: rows.map((a) => allowRow(a, admins)),
         });
   return html`${sectionOpen("allowed", COPY.allowTitle)}${totalLine(total, rows.length)}${table}<h3>${COPY.addTitle}</h3>${addForm(csrf, o)}</section>`;
 }
 
-function deniedRow(d: Denied, csrf: string): SafeHtml {
+function deniedRow(d: Denied, csrf: string): TableRow {
   // 유효한 초대로 들어온 시도의 꼬리표(Badge가 아니라 .meta 글자). typeof가 옛 DO(필드 없음)의 응답을 받는다
   const tag = typeof d.invitedBy === "string" ? html`<br><span class="meta">${COPY.invitedBy(d.invitedBy)}</span>` : "";
   // 차단된 채널의 꼬리표. 옛 DO의 응답(필드 없음)에는 없다. 이미 차단된 행에는 [차단…]을 두지 않는다
   const blocked = d.blocked === true;
   const blockTag = blocked ? html`<br><span class="meta">${COPY.blockedTag}</span>` : "";
-  const block = blocked ? "" : linkButton(`/admin/${d.channelId}/disallow`, COPY.disallow);
-  return html`<tr>${rowHead(html`${dash(d.channelName)}${idLine(d.channelId)}${tag}${blockTag}`)}<td><span class="num">${d.attempts}</span></td><td>${when(d.firstAt)}</td><td>${when(d.lastAt)}</td><td><div class="actions">${postButton(`/admin/denied/${d.channelId}/allow`, csrf, COPY.allow)}${block}${postButton(`/admin/denied/${d.channelId}/dismiss`, csrf, COPY.dismiss)}</div></td></tr>`;
+  const a11y = (label: string) => rowA11y(label, d.channelName, d.channelId);
+  const block = blocked ? "" : linkButton(`/admin/${d.channelId}/disallow`, COPY.disallow, { a11y: a11y(COPY.disallow) });
+  return {
+    head: html`${dash(d.channelName)}${idLine(d.channelId)}${tag}${blockTag}`,
+    cells: [html`<span class="num">${d.attempts}</span>`, when(d.firstAt), when(d.lastAt)],
+    action: html`<div class="actions">${postButton(`/admin/denied/${d.channelId}/allow`, csrf, COPY.allow, { a11y: a11y(COPY.allow) })}${block}${postButton(`/admin/denied/${d.channelId}/dismiss`, csrf, COPY.dismiss, { a11y: a11y(COPY.dismiss) })}</div>`,
+  };
 }
 
 function deniedSection(rows: readonly Denied[], csrf: string): SafeHtml {
@@ -133,7 +148,7 @@ function deniedSection(rows: readonly Denied[], csrf: string): SafeHtml {
       ? html`<p>${COPY.deniedEmpty}</p>`
       : dataTable({
           id: "tbl-denied",
-          caption: COPY.tableTimeNote,
+          caption: timedCaption(COPY.deniedTitle),
           head: [COPY.colName, COPY.colAttempts, COPY.colFirstAt, COPY.colLastAt],
           actions: true,
           rows: rows.map((d) => deniedRow(d, csrf)),
@@ -158,11 +173,15 @@ function autoSection(auto: AdminView["autoAllow"] | undefined, csrf: string, o: 
     ...(error === undefined ? {} : { error }),
   });
   const by = auto.capBy === null || auto.capAt === null ? "" : html`<p class="meta">${COPY.autoCapBy(auto.capBy, kst(auto.capAt))}</p>`;
-  return html`${sectionOpen("auto", COPY.autoTitle)}<p>${COPY.autoToday(auto.today, auto.cap)}</p><p class="meta">${COPY.autoDayNote}</p><form method="post" action="/admin/auto-allow">${csrfInput(csrf)}${cap}<div class="actions"><button type="submit" class="btn">${COPY.save}</button></div></form>${by}</section>`;
+  return html`${sectionOpen("auto", COPY.autoTitle)}<p>${COPY.autoToday(auto.today, auto.cap)} <span class="meta">${COPY.autoDayNote}</span></p><form method="post" action="/admin/auto-allow">${csrfInput(csrf)}${cap}<div class="actions"><button type="submit" class="btn">${COPY.save}</button></div></form>${by}</section>`;
 }
 
-function blockedRow(b: Blocked, csrf: string): SafeHtml {
-  return html`<tr>${rowHead(html`${dash(b.channelName)}${idLine(b.channelId)}`)}<td><span class="mono num">${b.blockedBy}</span></td><td>${when(b.blockedAt)}</td><td><div class="actions">${postButton("/admin/allow", csrf, COPY.allow, { fields: { channelId: b.channelId } })}</div></td></tr>`;
+function blockedRow(b: Blocked, csrf: string): TableRow {
+  return {
+    head: html`${dash(b.channelName)}${idLine(b.channelId)}`,
+    cells: [html`<span class="mono num">${b.blockedBy}</span>`, when(b.blockedAt)],
+    action: html`<div class="actions">${postButton("/admin/allow", csrf, COPY.allow, { fields: { channelId: b.channelId }, a11y: rowA11y(COPY.allow, b.channelName, b.channelId) })}</div>`,
+  };
 }
 
 function blockedSection(rows: readonly Blocked[] | undefined, total: number, csrf: string): SafeHtml {
@@ -173,7 +192,7 @@ function blockedSection(rows: readonly Blocked[] | undefined, total: number, csr
       ? html`<p>${COPY.blockedEmpty}</p>`
       : dataTable({
           id: "tbl-blocked",
-          caption: COPY.tableTimeNote,
+          caption: timedCaption(COPY.blockedTitle),
           head: [COPY.colName, COPY.colBlockedBy, COPY.colBlockedAt],
           actions: true,
           rows: rows.map((b) => blockedRow(b, csrf)),
@@ -181,33 +200,61 @@ function blockedSection(rows: readonly Blocked[] | undefined, total: number, csr
   return html`${sectionOpen("blocked", COPY.blockedTitle)}${totalLine(total, rows.length)}${table}</section>`;
 }
 
-function sessionRow(s: Session, csrf: string): SafeHtml {
-  return html`<tr>${rowHead(html`${dash(s.channelName)}${idLine(s.channelId)}`)}<td>${deviceLabel(s.kind, s.client)}</td><td>${when(s.createdAt)}</td><td>${when(s.lastSeenAt)}</td><td>${s.recovered > 0 ? html`<span class="num">${s.recovered}</span>` : ""}</td><td><div class="actions">${postButton(`/admin/sessions/${s.id}/revoke`, csrf, COPY.revoke)}</div></td></tr>`;
+/** 로그인 복구 횟수 열은 복구된 세션이 하나라도 있을 때만 그린다(모두 0이면 빈 열이 끊기 버튼 열의 머리처럼 읽힌다) */
+function sessionRow(s: Session, csrf: string, recovered: boolean): TableRow {
+  const device = deviceLabel(s.kind, s.client);
+  return {
+    head: html`${dash(s.channelName)}${idLine(s.channelId)}`,
+    cells: [device, when(s.createdAt), when(s.lastSeenAt), ...(recovered ? [html`<span class="num">${s.recovered}</span>`] : [])],
+    action: html`<div class="actions">${postButton(`/admin/sessions/${s.id}/revoke`, csrf, COPY.revoke, { a11y: `${COPY.revoke}: ‘${s.channelName ?? s.channelId}’ · ${device}` })}</div>`,
+  };
 }
 
 function sessionsSection(rows: readonly Session[], csrf: string): SafeHtml {
+  const recovered = rows.some((s) => s.recovered > 0);
   const table =
     rows.length === 0
       ? html`<p>${COPY.sessionsEmpty}</p>`
       : dataTable({
           id: "tbl-sessions",
-          caption: COPY.tableTimeNote,
-          head: [COPY.channelLabel, COPY.colDevice, COPY.colCreated, COPY.colLastSeen, COPY.colRecovered],
+          caption: timedCaption(COPY.colActive),
+          head: [COPY.channelLabel, COPY.colDevice, COPY.colCreated, COPY.colLastSeen, ...(recovered ? [COPY.colRecovered] : [])],
           actions: true,
-          rows: rows.map((s) => sessionRow(s, csrf)),
+          rows: rows.map((s) => sessionRow(s, csrf, recovered)),
         });
   return html`${sectionOpen("sessions", COPY.colActive)}${table}</section>`;
 }
 
-function auditRow(a: Audit): SafeHtml {
-  return html`<tr>${rowHead(when(a.at))}<td><span class="mono">${a.actor}</span></td><td>${auditLabel(a.action)}</td><td><span class="mono">${a.target ?? ""}</span></td></tr>`;
+/** 감사 기록의 채널 ID → 이름(이 화면에 실린 허가·차단·거부·활성 로그인 행에서 안다). 모르면 ID만 */
+function namesOf(v: AdminView): ReadonlyMap<string, string> {
+  const m = new Map<string, string>();
+  const note = (id: string, name: string | null) => {
+    if (name !== null && name !== "" && !m.has(id)) m.set(id, name);
+  };
+  for (const a of v.allowlist) note(a.channelId, a.channelName);
+  for (const b of v.blocked ?? []) note(b.channelId, b.channelName);
+  for (const d of v.denied) note(d.channelId, d.channelName);
+  for (const s of v.sessions) note(s.channelId, s.channelName);
+  return m;
 }
 
-function auditSection(rows: readonly Audit[]): SafeHtml {
+/** 감사 기록 칸의 주체·대상: 이름(알면) 한 줄 + ID 둘째 줄. 자동 처리(auto)는 글자 그대로 */
+function who(id: string | null, names: ReadonlyMap<string, string>): SafeHtml | string {
+  if (id === null || id === "") return "—";
+  if (id === "auto") return COPY.autoTitle;
+  const name = names.get(id);
+  return name === undefined ? html`<span class="mono">${id}</span>` : html`${name}${idLine(id)}`;
+}
+
+function auditRow(a: Audit, names: ReadonlyMap<string, string>): TableRow {
+  return { head: when(a.at), cells: [who(a.actor, names), auditLabel(a.action), who(a.target, names)] };
+}
+
+function auditSection(rows: readonly Audit[], names: ReadonlyMap<string, string>): SafeHtml {
   const table =
     rows.length === 0
       ? html`<p>${COPY.auditEmpty}</p>`
-      : dataTable({ id: "tbl-audit", caption: COPY.tableTimeNote, head: [COPY.colAt, COPY.colActor, COPY.colAction, COPY.colTarget], rows: rows.map(auditRow) });
+      : dataTable({ id: "tbl-audit", caption: timedCaption(COPY.auditTitle), head: [COPY.colAt, COPY.colActor, COPY.colAction, COPY.colTarget], rows: rows.map((a) => auditRow(a, names)) });
   return html`${sectionOpen("audit", COPY.auditTitle)}${table}</section>`;
 }
 
@@ -220,16 +267,17 @@ const totalOf = (total: unknown, shown: number): number => (typeof total === "nu
  */
 function pageToc(m: AdminModel): SafeHtml {
   const v = m.view;
-  const items: [SectionId, string][] = [
-    ["denied", COPY.countOf(COPY.deniedTitle, v.denied.length)],
-    ...(v.autoAllow === undefined ? [] : [["auto", COPY.autoToday(v.autoAllow.today, v.autoAllow.cap)] as [SectionId, string]]),
-    ["allowed", COPY.countOf(COPY.allowTitle, totalOf(v.allowlistTotal, v.allowlist.length))],
-    ...(v.blocked === undefined ? [] : [["blocked", COPY.countOf(COPY.blockedTitle, totalOf(v.blockedTotal, v.blocked.length))] as [SectionId, string]]),
-    ["sessions", COPY.countOf(COPY.colActive, v.sessions.length)],
-    ["audit", COPY.auditTitle],
-    ["admins", COPY.adminsTitle],
+  // [절, 이름, 수(링크 글자 밖 숫자 배지, 없으면 null)]
+  const items: [SectionId, string, string | null][] = [
+    ["denied", COPY.deniedTitle, String(v.denied.length)],
+    ...(v.autoAllow === undefined ? [] : [["auto", COPY.autoTitle, COPY.autoCount(v.autoAllow.today, v.autoAllow.cap)] as [SectionId, string, string]]),
+    ["allowed", COPY.allowTitle, String(totalOf(v.allowlistTotal, v.allowlist.length))],
+    ...(v.blocked === undefined ? [] : [["blocked", COPY.blockedTitle, String(totalOf(v.blockedTotal, v.blocked.length))] as [SectionId, string, string]]),
+    ["sessions", COPY.colActive, String(v.sessions.length)],
+    ["audit", COPY.auditTitle, null],
+    ["admins", COPY.adminsTitle, null],
   ];
-  return html`<nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p><ul>${items.map(([id, label]) => html`<li><a href="#${id}">${label}</a></li>`)}</ul></nav>`;
+  return html`<nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p><ul>${items.map(([id, label, n]) => html`<li><a href="#${id}">${label}</a>${n === null ? "" : html` <span class="badge num">${n}</span>`}</li>`)}</ul></nav>`;
 }
 
 /**
@@ -240,10 +288,12 @@ function pageToc(m: AdminModel): SafeHtml {
 export function renderAdmin(config: Config, m: AdminModel, o: AdminOpts = {}): Response {
   const errors = o.errors ?? [];
   const summary = errors.length === 0 ? "" : errorSummary(errors);
-  const body = html`${summary}<h1>${COPY.adminLink}</h1>${pageToc(m)}${deniedSection(m.view.denied, m.csrf)}${autoSection(m.view.autoAllow, m.csrf, o)}${allowSection(m.view.allowlist, m.view.allowlistTotal, m.admins, m.csrf, o)}${blockedSection(m.view.blocked, m.view.blockedTotal, m.csrf)}${sessionsSection(m.view.sessions, m.csrf)}${auditSection(m.view.audit)}${adminsSection(m.admins)}`;
+  const body = html`${summary}<h1>${COPY.adminLink}</h1>${pageToc(m)}${deniedSection(m.view.denied, m.csrf)}${autoSection(m.view.autoAllow, m.csrf, o)}${allowSection(m.view.allowlist, m.view.allowlistTotal, m.admins, m.csrf, o)}${blockedSection(m.view.blocked, m.view.blockedTotal, m.csrf)}${sessionsSection(m.view.sessions, m.csrf)}${auditSection(m.view.audit, namesOf(m.view))}${adminsSection(m.admins)}`;
   return htmlPage(config, o.status ?? 200, COPY.adminLink, body, {
     shell: "ui",
     nav: m.nav,
+    // 머리글 ‘내 기기’ 구역 표시(aria-current="true")
+    path: "/admin",
     flash: errors.length === 0 ? (o.flash ?? null) : null,
     ...(o.headers === undefined ? {} : { headers: o.headers }),
   });
@@ -257,16 +307,12 @@ export function renderDisallowConfirm(
   config: Config,
   m: { readonly channelId: string; readonly channelName: string | null; readonly activeSessions: number; readonly csrf: string; readonly nav: Nav },
 ): Response {
-  const name = dash(m.channelName);
   const c = COPY.confirmDisallow;
   const button = postButton("/admin/disallow", m.csrf, COPY.audit.disallow, { tone: "danger", lg: true, fields: { channelId: m.channelId } });
-  const target = dataTable({
-    id: "tbl-target",
-    caption: c.caption,
-    head: [COPY.colName, COPY.channelIdLabel, COPY.colActive],
-    rows: [html`<tr>${rowHead(name)}<td><span class="mono num">${m.channelId}</span></td><td><span class="num">${m.activeSessions}</span></td></tr>`],
-  });
-  const effects = html`<h2>${c.effectsTitle}</h2><ul><li>${c.sessions(m.activeSessions)}</li><li>${c.delegations}</li><li>${c.kept}</li><li>${c.relogin}</li></ul>`;
+  // 대상 요약은 이름–값 목록(휴대폰에서 열 머리가 잘리지 않는다, K7). 이름을 모르면(아직 로그인 전) 그 이유를 적는다
+  const target = html`<h2 id="target">${c.caption}</h2><dl class="summary"><dt>${COPY.colName}</dt><dd>${m.channelName ?? COPY.nameUnknown}</dd><dt>${COPY.channelIdLabel}</dt><dd><span class="mono num">${m.channelId}</span></dd><dt>${COPY.colActive}</dt><dd><span class="num">${m.activeSessions}</span></dd></dl>`;
+  const sessions = m.activeSessions === 0 ? c.noSessions : c.sessions(m.activeSessions);
+  const effects = html`<h2>${c.effectsTitle}</h2><ul><li>${sessions}</li><li>${c.delegations}</li><li>${c.kept}</li><li>${c.relogin}</li></ul>`;
   const body = html`<h1>${c.title}</h1>${target}${effects}<div class="actions">${button}${linkButton("/admin", COPY.cancel, { lg: true })}</div>`;
-  return htmlPage(config, 200, COPY.confirmDisallow.title, body, { shell: "ui", nav: m.nav });
+  return htmlPage(config, 200, COPY.confirmDisallow.title, body, { shell: "ui", nav: m.nav, path: `/admin/${m.channelId}/disallow` });
 }

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { PATHS, ROOT, SHOT_BUDGET, SHOT_SCALE, SHOTS, TARGETS, WORKER_ICONS, assetSizeErrors, check, figureSizes, icoLayers, idsErrors, main, pngSize, readSite, webpSize, write } from './worker-gen.mjs';
+import { APP_NOTICE, PATHS, ROOT, SHOT_BUDGET, SHOT_SCALE, SHOTS, TARGETS, WORKER_ICONS, assetSizeErrors, check, figureSizes, icoLayers, idsErrors, main, pngSize, readSite, webpSize, write } from './worker-gen.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'worker-gen.mjs');
 const tmp = mkdtempSync(join(tmpdir(), 'worker-gen-'));
@@ -22,6 +22,7 @@ ${WORKER_ICONS.map((n) => `  '${n}': { set: 'lucide', name: '${n}', version: '9.
 const LICENSE = 'Lucide icons (fake 9.9.9)\n\nISC License\n\nPermission to use, copy, modify, and/or distribute this software.\n';
 const LICENSE_HLS = 'hls.js (fake 8.8.8)\n\nApache License, Version 2.0\n\nLicensed under the Apache License, Version 2.0 (the "License").\n';
 const [LUCIDE_SRC, HLS_SRC] = PATHS.licenses.map((l) => l.file);
+const APP_LICENSE_MD = 'Required Notice: Copyright 2026 someone (https://example.invalid/repo)\n\n# PolyForm Strict License 1.0.0\n\n<https://polyformproject.org/licenses/strict/1.0.0>\n\nterms\n';
 
 /** 머리만 맞는 PNG 조각(생성기는 IHDR 크기만 읽는다) */
 function png(w, h) {
@@ -91,6 +92,7 @@ function mk(files = {}, { gen = true } = {}) {
     [PATHS.appIcons]: ICONS_TS,
     [LUCIDE_SRC]: LICENSE,
     [HLS_SRC]: LICENSE_HLS,
+    [PATHS.appLicense]: APP_LICENSE_MD,
     [`${PATHS.assetsDir}/icon.svg`]: '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>\n',
     [`${PATHS.assetsDir}/favicon.ico`]: ico([16, 32]),
     [`${PATHS.assetsDir}/apple-touch-icon.png`]: png(180, 180),
@@ -126,7 +128,7 @@ test('깨끗한 씨앗: --check는 0, 생성물은 원천에서 나온다', () =
   for (const n of WORKER_ICONS) assert.ok(icons.includes(`name: '${n}'`), n);
   assert.ok(!icons.includes("name: 'x'"), 'Worker가 쓰는 아이콘만 옮긴다');
   assert.match(readFileSync(join(d, PATHS.out.assets), 'utf8'), /"og\.png": \{ type: "image\/png", hash: "[0-9a-f]{16}", b64: "[A-Za-z0-9+/=]+" \}/);
-  assert.match(readFileSync(join(d, PATHS.out.licenses), 'utf8'), /^\/\/ [^\n]*\nexport const LICENSES = \[\{ name: "Lucide", text: "Lucide icons[^\n]*\}, \{ name: "hls\.js", text: "hls\.js \(fake 8\.8\.8\)[^\n]*\}\] as const;\n$/);
+  assert.match(readFileSync(join(d, PATHS.out.licenses), 'utf8'), /^\/\/ [^\n]*\nexport const LICENSES = \[\{ name: "Lucide", text: "Lucide icons[^\n]*\}, \{ name: "hls\.js", text: "hls\.js \(fake 8\.8\.8\)[^\n]*\}\] as const;\nexport const APP_LICENSE = "Required Notice: Copyright 2026 VOD 클립 다운로더 운영자\(개인 개발자\)\\n\\n# PolyForm Strict License 1\.0\.0\\n\\nhttps:\/\/polyformproject\.org\/licenses\/strict\/1\.0\.0\\n\\nterms\\n";\n$/);
   assert.match(readFileSync(join(d, PATHS.out.help), 'utf8'), /^ {2}\{"id":"a-one","title":"첫 도움말","blocks":\[/m);
   const docs = readFileSync(join(d, PATHS.out.docs), 'utf8');
   // 묶음: slug는 문서 제목·요지로, "/terms"는 정책 제목·요지로 채운다. 문서 순서 = 목록 순서
@@ -323,17 +325,19 @@ test('WebP 머리: VP8X·VP8·VP8L 세 모양의 크기를 읽고 그 밖은 nul
   assert.equal(webpSize(bad), null, 'VP8 시작 코드가 아니다');
 });
 
-test('그림 에셋: WebP이고 픽셀 = CSS × 2, 합계 600 KiB 이하', () => {
+test('그림 에셋: WebP이고 픽셀 = CSS × 2, 합계 720 KiB 이하', () => {
   const bytes = (over) => (name) => over[name] ?? { 'og.png': png(1200, 630), 'apple-touch-icon.png': png(180, 180), 'favicon.ico': ico([16, 32]), ...SHOT_SEED }[name];
   assert.deepEqual(assetSizeErrors(bytes({})), []);
   assert.match(assetSizeErrors(bytes({ 'shot-range-dark.webp': webp(680, 560) }))[0], /shot-range-dark\.webp: 크기 680×560 ≠ 1360×1120\(CSS 680×560의 2배\)/);
   assert.match(assetSizeErrors(bytes({ 'shot-jobs-wide-light.webp': png(1920, 1400) }))[0], /shot-jobs-wide-light\.webp: WebP가 아니다/);
-  // 합계 예산: 여덟 파일이 고르게 크면 넘는다(하나가 커도 합계로 잡는다)
+  // 합계 예산: 파일이 고르게 크면 넘는다(하나가 커도 합계로 잡는다)
+  const n = Object.keys(SHOTS).length * 2;
   const big = webp(1920, 1400, 'VP8X', SHOT_BUDGET);
-  assert.deepEqual(assetSizeErrors(bytes({ 'shot-jobs-wide-light.webp': big })), [`그림 합계 ${big.length + 7 * 30}바이트 > 예산 ${SHOT_BUDGET}바이트(600 KiB, ADR-0040)`]);
-  const justUnder = webp(1920, 1400, 'VP8X', SHOT_BUDGET - 8 * 30);
+  assert.deepEqual(assetSizeErrors(bytes({ 'shot-jobs-wide-light.webp': big })), [`그림 합계 ${big.length + (n - 1) * 30}바이트 > 예산 ${SHOT_BUDGET}바이트(720 KiB, ADR-0040)`]);
+  const justUnder = webp(1920, 1400, 'VP8X', SHOT_BUDGET - n * 30);
   assert.deepEqual(assetSizeErrors(bytes({ 'shot-jobs-wide-light.webp': justUnder })), [], '합계가 예산과 같으면 통과');
-  assert.ok(Object.keys(SHOTS).length * 2 <= 8, 'ADR-0040: 그림 파일 8개 이하');
+  assert.ok(n <= 12, 'ADR-0040: 그림 파일 12개 이하');
+  assert.ok(Object.keys(SHOTS).filter((k) => !k.endsWith('-narrow')).every((k) => Object.hasOwn(SHOTS, k === 'shot-jobs-wide' ? 'shot-jobs-narrow' : `${k}-narrow`)), '넓은 판마다 휴대폰 판(K3)');
 });
 
 test('figureSizes: 앱 화면 그림은 라이트 판 이름 하나를 CSS 크기로(다크 판이 있어야), png는 머리 크기', () => {
@@ -369,6 +373,25 @@ test('licenses 원천에 생성 모듈로 옮길 수 없는 글자(<, 백틱)가
       const d = mk({ [src]: `${src === HLS_SRC ? LICENSE_HLS : LICENSE}${bad}\n` }, { gen: false });
       assert.equal(cli(d, '--write', 'licenses').status, 1, `${src} ${bad}`);
     }
+  }
+});
+
+test('licenses: Used in 줄(저장소 경로)은 옮기지 않고, 앱 라이선스의 저장소 주소는 운영자 표기로 바뀐다', () => {
+  const d = mk({ [LUCIDE_SRC]: LICENSE.replace('\n\n', '\nUsed in: app/src/lib/x.ts\n\n') });
+  const out = readFileSync(join(d, PATHS.out.licenses), 'utf8');
+  assert.ok(!out.includes('Used in'), 'Used in 줄이 남았다');
+  assert.ok(!out.includes('app/src/'), '저장소 경로가 남았다');
+  assert.ok(!out.includes('example.invalid'), '원래 Required Notice 주소가 남았다');
+  assert.ok(out.includes(APP_NOTICE));
+  // 실제 원천도 같다: 생성물에 저장소 주소·경로가 없다
+  const real = readFileSync(join(ROOT, PATHS.out.licenses), 'utf8');
+  assert.ok(!/Used in:|app\/src\/|github\.com\/chnu-kim/.test(real), '실제 생성물에 저장소 경로·주소가 있다');
+});
+
+test('앱 라이선스 원천이 PolyForm 원문이 아니거나 Required Notice로 시작하지 않으면 1', () => {
+  for (const bad of ['# Something else\n', 'Required Notice: x\n\n# MIT\n']) {
+    const d = mk({ [PATHS.appLicense]: bad }, { gen: false });
+    assert.equal(cli(d, '--write', 'licenses').status, 1, bad);
   }
 });
 

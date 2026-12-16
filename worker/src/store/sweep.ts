@@ -1,6 +1,6 @@
 // 멱등 청소(docs/design/worker.md 구현 중 변경 22). 만료된 행만 지운다: 두 번 부르면 둘째는 아무것도 지우지 않는다.
 // 정확성은 청소에 기대지 않는다(모든 조회가 만료를 스스로 거른다). 외래 키가 강제되므로 refresh를 session보다 먼저 지운다.
-import { AUDIT_CAP, DENIED_CAP_SQL, DENIED_KEEP_MS } from "./allowlist";
+import { AUDIT_CAP, AUDIT_KEEP_MS, DENIED_CAP_SQL, DENIED_KEEP_MS } from "./allowlist";
 import type { Db } from "./db";
 import { CLAIM_TRACED, REVOKED_DELEGATION_KEEP_MS } from "./delegation";
 
@@ -21,6 +21,7 @@ export function sweep(db: Db, now: number): { readonly deleted: number; readonly
   deleted += db.run("DELETE FROM denied WHERE last_at <= ?", now - DENIED_KEEP_MS);
   deleted += db.run(DENIED_CAP_SQL);
   deleted += db.run(`DELETE FROM audit WHERE id IN (SELECT id FROM audit ORDER BY id DESC LIMIT -1 OFFSET ${AUDIT_CAP})`);
+  deleted += db.run("DELETE FROM audit WHERE at <= ?", now - AUDIT_KEEP_MS);
   deleted += db.run("DELETE FROM invite WHERE expires_at <= ?", now);
   deleted += db.run("DELETE FROM delegation WHERE revoked_at IS NOT NULL AND revoked_at <= ?", now - REVOKED_DELEGATION_KEEP_MS);
   // 허가 시각이나 주인의 판정용 ID가 어긋난 행(허가 행 없는 관리자로 맺은 NULL 행은 admins를 모르므로 읽는 쪽 판정에 맡긴다, 구현 중 변경 105 (라)(마)).

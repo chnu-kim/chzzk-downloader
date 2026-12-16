@@ -41,19 +41,22 @@ describe("SITE_CSS", () => {
     expect(site).toContain("body.web .disclosure > summary .icon");
   });
 
-  it("분기점은 599px 하나 + 문서 셸 1200 하나다(웹 전용 절, ADR-0037)", () => {
+  it("분기점은 599px 하나 + 문서 셸 안의 960·1200 둘이다(웹 전용 절, ADR-0037 갱신)", () => {
     const site = SITE_CSS.slice(SITE_CSS.indexOf("/* [site] "));
     const queries = [...site.matchAll(/@media\s*\(([^)]*width[^)]*)\)/g)].map((m) => m[1]);
-    expect(new Set(queries)).toEqual(new Set(["max-width: 599px", "min-width: 1200px"]));
-    // 1200 블록의 선택자는 모두 .doc-shell로 시작한다: 나머지 사이트는 600 분기 하나 그대로다
-    const blocks = site.split("@media (min-width: 1200px) {").slice(1);
-    expect(blocks.length).toBeGreaterThan(0);
-    for (const b of blocks) {
-      // 블록 끝: 0열의 닫는 중괄호
-      const body = b.slice(0, b.indexOf("\n}\n"));
-      const selectors = [...body.matchAll(/^ {2}([^\s{}][^{}]*)\{/gm)].flatMap((m) => (m[1] ?? "").split(",").map((x) => x.trim()));
-      expect(selectors.length).toBeGreaterThan(0);
-      for (const sel of selectors) expect(sel.startsWith(".doc-shell")).toBe(true);
+    expect(new Set(queries)).toEqual(new Set(["max-width: 599px", "min-width: 960px", "min-width: 1200px"]));
+    // 960·1200 블록의 선택자는 모두 .doc-shell로 시작한다: 나머지 사이트는 600 분기 하나 그대로이고, 머리글·바닥글 틀은 어느 셸에서도 같은 폭이다(frame-width-jump)
+    for (const q of ["960px", "1200px"]) {
+      const blocks = site.split(`@media (min-width: ${q}) {`).slice(1);
+      expect([q, blocks.length > 0]).toEqual([q, true]);
+      for (const b of blocks) {
+        // 블록 끝: 0열의 닫는 중괄호
+        const body = b.slice(0, b.indexOf("\n}\n")).replace(/\/\*[\s\S]*?\*\//g, "");
+        const selectors = [...body.matchAll(/^ {2}([^\s{}][^{}]*)\{/gm)].flatMap((m) => (m[1] ?? "").split(",").map((x) => x.trim()));
+        expect(selectors.length).toBeGreaterThan(0);
+        for (const sel of selectors) expect([q, sel, sel.startsWith(".doc-shell")]).toEqual([q, sel, true]);
+        for (const sel of selectors) expect([q, sel, /site-(header|footer)/.test(sel)]).toEqual([q, sel, false]);
+      }
     }
   });
 });
@@ -152,11 +155,11 @@ describe("바이너리 에셋 모양", () => {
     expect(webpSize(await bytesOf(name))).toEqual([w * 2, h * 2]);
   });
 
-  it("앱 화면 그림: 8파일 이하, 합계 600 KiB 이하, 그림마다 라이트·다크가 다른 바이트", async () => {
-    expect(SHOT_FILES.length).toBeLessThanOrEqual(8);
+  it("앱 화면 그림: 12파일 이하, 합계 720 KiB 이하(모든 그림에 휴대폰 판, ADR-0040 갱신), 그림마다 라이트·다크가 다른 바이트", async () => {
+    expect(SHOT_FILES.length).toBeLessThanOrEqual(12);
     let total = 0;
     for (const name of SHOT_FILES) total += (await bytesOf(name)).length;
-    expect(total).toBeLessThanOrEqual(600 * 1024);
+    expect(total).toBeLessThanOrEqual(720 * 1024);
     for (const n of SHOT_NAMES) expect(ASSETS[`${n}-light.webp`].hash).not.toBe(ASSETS[`${n}-dark.webp`].hash);
   });
 

@@ -211,7 +211,8 @@ function di2(root, v, version) {
   const gen = readText(root, PATHS.workerLicenses);
   if (gen !== null) {
     // 절이 여럿이다(Lucide, hls.js …). 이 규칙은 Lucide 절만 고지 파일과 비교한다(다른 절은 worker-gen --check가 본다)
-    const m = /^\/\/ [^\n]*\nexport const LICENSES = \[(.*)\] as const;\n$/.exec(gen);
+    // 뒤에 앱 사용 조건 원문 한 줄(APP_LICENSE)이 붙을 수 있다(사이트 개편: /licenses#app)
+    const m = /^\/\/ [^\n]*\nexport const LICENSES = \[(.*)\] as const;\n(?:export const APP_LICENSE = "(?:[^"\\\n]|\\.)*";\n)?$/.exec(gen);
     const first = m ? /^\{ name: "Lucide", text: ("(?:[^"\\\n]|\\.)*") \}(?:, \{ name: "[^"\n]*", text: "(?:[^"\\\n]|\\.)*" \})*$/.exec(m[1]) : null;
     let body = null;
     try {
@@ -219,7 +220,8 @@ function di2(root, v, version) {
     } catch {
       body = null;
     }
-    if (body !== text) {
+    // 사이트에는 저장소 경로를 싣지 않으므로 생성 모듈은 고지 파일에서 "Used in:" 줄만 뺀 글이다(K6, worker-gen licenseText와 같은 변환)
+    if (body !== text.replace(/^Used in:.*\n/gm, '')) {
       v.push({ rule: 'DI2', file: PATHS.workerLicenses, line: 0, text: 'licenses.generated.ts', msg: 'DI2 Worker 라이선스 생성 모듈이 licenses/lucide.txt와 다르다(node scripts/design/worker-gen.mjs --write licenses)' });
     }
   }

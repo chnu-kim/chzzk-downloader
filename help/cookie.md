@@ -6,7 +6,7 @@
 
 1. 브라우저에서 chzzk.naver.com에 로그인하세요.
 2. 개발자 도구를 여세요. Windows와 Linux는 F12, macOS는 ⌥⌘I입니다.
-3. ‘Application’ 탭의 ‘쿠키’에서 https://chzzk.naver.com 항목을 여세요.
+3. ‘애플리케이션(Application)’ › ‘쿠키’에서 https://chzzk.naver.com 항목을 여세요.
 4. `NID_AUT`와 `NID_SES`의 값을 각각 복사하세요.
 5. 앱의 설정에서 ‘고급’을 펼친 뒤 네이버 로그인 정보의 `NID_AUT` 칸과 `NID_SES` 칸에 각각 붙여넣고 [저장]을 누르세요.
 

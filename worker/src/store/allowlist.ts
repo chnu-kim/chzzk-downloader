@@ -14,6 +14,8 @@ export const DENIED_CAP = 200;
 export const DENIED_REFRESH_MS = 3_600_000;
 export const DENIED_KEEP_MS = 30 * 86_400_000;
 export const AUDIT_CAP = 500;
+/** 관리 기록의 시간 상한(사이트 개편: 건수만으로는 활동이 적을 때 몇 년이고 남는다, 처리방침 제3조). 건수 상한과 함께 쓴다 */
+export const AUDIT_KEEP_MS = 365 * 86_400_000;
 export { ADMIN_LIST_MAX, AUTO_ALLOW_CAP_MAX, AUTO_ALLOW_DEFAULT_CAP };
 /** 한국 시간(UTC+9, 서머타임 없음)으로 하루를 가른다(§2.2 A1) */
 const KST_OFFSET_MS = 9 * 3_600_000;

@@ -15,7 +15,7 @@ chzzk-app login
 chzzk-app download https://chzzk.naver.com/video/1234567
 ```
 
-받는 중에 Ctrl+C를 한 번 누르면 받던 파일을 남기고 일시정지합니다. 같은 명령을 다시 실행하면 이어받습니다.
+받는 중에 [[Ctrl+C]]를 한 번 누르면 받던 파일을 남기고 일시정지합니다. 같은 명령을 다시 실행하면 이어받습니다.
 
 : 종료 코드
 | 코드 | 뜻 |
@@ -26,6 +26,6 @@ chzzk-app download https://chzzk.naver.com/video/1234567
 | 3 | 로그인 필요 |
 | 4 | 받을 수 없는 영상 |
 | 5 | 앱이 열려 있음 |
-| 130 | Ctrl+C로 일시정지 |
+| 130 | [[Ctrl+C]]로 일시정지 |
 
 명령과 옵션 전체, 명령 경로 등록, PowerShell에서 한글이 깨질 때의 설정은 [명령줄로 받기](/docs/cli) 문서에 있습니다.

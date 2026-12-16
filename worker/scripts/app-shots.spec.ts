@@ -9,28 +9,96 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { LOADER_DELAY_MS } from '../../app/e2e/copy';
 import { expect, test } from '../../app/e2e/fixtures';
 import { SCREENS, scenarioFor, type Env, type Screen } from '../../app/e2e/screens-data';
+import { resolved } from '../../app/src/test/fixtures';
+import { hlsProg, job, prog } from '../../app/src/test/jobFixtures';
+import { jobRowName } from '../../app/src/test/jobRow';
 
 /** 그림 표. clip은 CSS 픽셀이다. 크기는 spec §8.1 표이고 worker-gen.mjs SHOT_SIZES와 같아야 한다 */
 interface Shot {
   name: string;
-  /** app/e2e/screens-data.ts SCREENS의 slug */
-  slug: string;
+  /** 찍을 장면(app/e2e/screens-data.ts SCREENS 장면 또는 아래 웹 그림 전용 장면) */
+  scene: Screen;
   viewport: { width: number; height: number };
   clip: { x: number; y: number; width: number; height: number };
   /** 그림 안에 통째로 들어와야 하는 요소(선택자, 앞에서부터 n개). 앱 배치가 바뀌어 잘림이 어긋나면 촬영이 실패한다 */
   inside: { selector: string; count: number }[];
+  /** 그림 안에 있어야 하는 글자(대체 글과 그림이 어긋나지 않게: 대표 상태 행이 실제로 찍혔는지 본다) */
+  texts?: string[];
 }
+
+const bySlug = (slug: string) => {
+  const s = SCREENS.find((x) => x.slug === slug);
+  if (!s) throw new Error(`screens-data.ts에 ${slug} 장면이 없다`);
+  return s;
+};
+
+// ---- 웹 그림 전용 장면(사이트 개편 K5): 첫 방문자가 보는 그림은 문제 상태가 아니라 대표 상태(받는 중·완료·대기)다 ----
+// 합성 제목·채널(실제 방송 아님). 받다 만 작업(중단·실패)이 없어 ‘이어받기’ 띠도 나오지 않는다
+const TITLES = {
+  a: '금요 저녁 방송 - 신작 게임 첫 플레이 (1부)',
+  b: '주말 합동 방송 다시보기',
+  c: '새벽 노래 방송 하이라이트',
+  d: '목요 토크 방송 다시보기',
+  e: '오늘의 명장면 클립',
+} as const;
+/** 잘림(휴대폰 판). 앱 배치에서 잰 값이다(전체 화면 PNG로 다시 잴 수 있다) */
+const CLIP_RANGE_Y = 112;
+const CLIP_RANGE_H = 656;
+const CLIP_SETTINGS_H = 488;
+const BASE_AT = 1_767_222_000;
+/** 넓은 판: 받는 중 둘(진행 막대·속도·남은 시간) → 대기 하나 → 완료 둘 */
+const HERO_WIDE: Screen = {
+  id: '웹 히어로(넓은 판)',
+  slug: 'web-hero-wide',
+  scenario: () => ({
+    jobs: [
+      job(1, { title: TITLES.a, channelName: '합성 채널', status: 'running', progress: prog() }),
+      job(2, { title: TITLES.b, channelName: '합성 채널', status: 'running', playbackKind: 'liveRewindHls', progress: hlsProg() }),
+      job(3, { title: TITLES.c, channelName: '합성 채널', status: 'queued' }),
+      job(4, { title: TITLES.d, channelName: '합성 채널', status: 'completed', finalBytes: 3_221_225_472, finishedAt: BASE_AT + 4 }),
+      job(5, { title: TITLES.e, channelName: '합성 채널', kind: 'clip', qualityLabel: '720p', status: 'completed', finalBytes: 52_428_800, finishedAt: BASE_AT + 5 }),
+    ],
+  }),
+  ready: (p) => p.getByRole('article', { name: jobRowName(TITLES.a) }),
+};
+/** 휴대폰 판: 머리줄 아래 두 행이 받는 중 하나 + 완료 하나가 되게 대기 행을 두지 않는다 */
+const HERO_NARROW: Screen = {
+  id: '웹 히어로(휴대폰 판)',
+  slug: 'web-hero-narrow',
+  scenario: () => ({
+    jobs: [
+      job(1, { title: TITLES.a, channelName: '합성 채널', status: 'running', progress: prog() }),
+      job(4, { title: TITLES.d, channelName: '합성 채널', status: 'completed', finalBytes: 3_221_225_472, finishedAt: BASE_AT + 4 }),
+      job(5, { title: TITLES.e, channelName: '합성 채널', kind: 'clip', qualityLabel: '720p', status: 'completed', finalBytes: 52_428_800, finishedAt: BASE_AT + 5 }),
+    ],
+  }),
+  ready: (p) => p.getByRole('article', { name: jobRowName(TITLES.a) }),
+};
+/** 구간 카드: app 장면 card-range의 동작 그대로, 파일 이름 머리 날짜를 방송일(2026. 10. 3.)과 맞춘 영상 정보로 */
+const RANGE_BASE = bySlug('card-range');
+const RANGE_R = resolved({ suggestedFileName: '[261003] 채널이름 - 금요 노가리 방송' });
+const RANGE: Screen = {
+  ...RANGE_BASE,
+  slug: 'web-range',
+  scenario: () => ({ resolve: { [RANGE_R.url]: RANGE_R } }),
+  ready: (p) => p.getByText(/\(0\.10\.00~2\.30\.00\)/).first(),
+};
+const SETTINGS: Screen = bySlug('settings-windows');
 
 export const SHOTS: Shot[] = [
   // 랜딩 히어로(600 이상): 앱 기본 창 크기 그대로
-  { name: 'shot-jobs-wide', slug: 'jobs-all', viewport: { width: 960, height: 700 }, clip: { x: 0, y: 0, width: 960, height: 700 }, inside: [{ selector: 'form.urlbar', count: 1 }, { selector: 'article', count: 2 }] },
-  // 랜딩 히어로(599 이하): 같은 화면을 400 폭으로 열어 머리줄부터 다운로드 목록 행 둘까지(아래 끝 = 둘째 행 경계).
+  { name: 'shot-jobs-wide', scene: HERO_WIDE, viewport: { width: 960, height: 700 }, clip: { x: 0, y: 0, width: 960, height: 700 }, inside: [{ selector: 'form.urlbar', count: 1 }, { selector: 'article', count: 4 }], texts: [TITLES.a, TITLES.b, TITLES.d] },
+  // 랜딩 히어로(599 이하): 400 폭으로 열어 머리줄부터 다운로드 목록 행 둘까지(받는 중 하나 + 완료 하나).
   // 휴대폰 본문 폭(약 320~390)에 그려도 앱 글자가 11px 안팎으로 읽힌다(600 폭 판이면 7~8px, spec §8.1에서 바꾼 값, web.md §15-44)
-  { name: 'shot-jobs-narrow', slug: 'jobs-all', viewport: { width: 400, height: 900 }, clip: { x: 0, y: 0, width: 400, height: 500 }, inside: [{ selector: 'form.urlbar', count: 1 }, { selector: '.list h2', count: 1 }, { selector: 'article', count: 2 }] },
+  { name: 'shot-jobs-narrow', scene: HERO_NARROW, viewport: { width: 400, height: 900 }, clip: { x: 0, y: 0, width: 400, height: 500 }, inside: [{ selector: 'form.urlbar', count: 1 }, { selector: '.list h2', count: 1 }, { selector: 'article', count: 2 }], texts: [TITLES.a, TITLES.d] },
   // 랜딩 기능·/docs/range: 구간과 화질을 고른 카드(창 680 폭, 머리줄부터 카드 끝까지)
-  { name: 'shot-range', slug: 'card-range', viewport: { width: 680, height: 900 }, clip: { x: 0, y: 0, width: 680, height: 560 }, inside: [{ selector: '.video-card', count: 1 }] },
+  { name: 'shot-range', scene: RANGE, viewport: { width: 680, height: 900 }, clip: { x: 0, y: 0, width: 680, height: 560 }, inside: [{ selector: '.video-card', count: 1 }] },
+  // 휴대폰 판(K3): 같은 장면을 400 폭으로 열어 카드의 구간 줄·화질 목록 부분만(앱 글자를 원래 크기로)
+  { name: 'shot-range-narrow', scene: RANGE, viewport: { width: 400, height: 1200 }, clip: { x: 0, y: CLIP_RANGE_Y, width: 400, height: CLIP_RANGE_H }, inside: [{ selector: '.video-card', count: 1 }] },
   // /docs/settings: 설정 목록 위쪽(창 680 폭)
-  { name: 'shot-settings', slug: 'settings-windows', viewport: { width: 680, height: 900 }, clip: { x: 0, y: 0, width: 680, height: 520 }, inside: [{ selector: 'h1', count: 1 }, { selector: 'section.surface', count: 1 }] },
+  { name: 'shot-settings', scene: SETTINGS, viewport: { width: 680, height: 900 }, clip: { x: 0, y: 0, width: 680, height: 520 }, inside: [{ selector: 'h1', count: 1 }, { selector: 'section.surface', count: 1 }] },
+  // 휴대폰 판(K3): 설정 제목과 첫 묶음 위쪽
+  { name: 'shot-settings-narrow', scene: SETTINGS, viewport: { width: 400, height: 1200 }, clip: { x: 0, y: 0, width: 400, height: CLIP_SETTINGS_H }, inside: [{ selector: 'h1', count: 1 }] },
 ];
 
 /** WebP 품질(0~1). 글자 가장자리가 번지지 않는 값 중 예산(합계 600 KiB) 안에 드는 값 */
@@ -40,11 +108,6 @@ const NOW = Math.floor(T0.getTime() / 1000);
 const ASSETS = new URL('../assets/', import.meta.url);
 const PNG_DIR = new URL('../../target/app-shots/png/', import.meta.url);
 const SYNTHETIC_FOLDER = 'D:\\동영상';
-const bySlug = (slug: string) => {
-  const s = SCREENS.find((x) => x.slug === slug);
-  if (!s) throw new Error(`screens-data.ts에 ${slug} 장면이 없다`);
-  return s;
-};
 
 test.beforeEach(async ({ page }) => {
   await page.clock.install({ time: T0 });
@@ -58,7 +121,7 @@ for (const shot of SHOTS) {
       const { page } = app;
       await page.setViewportSize(shot.viewport);
       await page.emulateMedia({ colorScheme: scheme, forcedColors: 'none', reducedMotion: 'reduce' });
-      const screen: Screen = { ...bySlug(shot.slug), os: 'windows' };
+      const screen: Screen = { ...shot.scene, os: 'windows' };
       const env: Env = { name: '웹 그림', vp: shot.viewport, scheme, os: 'windows', tick: (ms) => page.clock.runFor(ms) };
       await page.clock.pauseAt(new Date(T0.getTime() + 1000));
       const base = scenarioFor(screen, env, NOW);
@@ -82,11 +145,14 @@ for (const shot of SHOTS) {
       }
       // 그림 속 글자 검사: 실제 치지직 주소가 아닌 합성 번호만, 업데이트 줄 없음
       const text = await page.evaluate(() => document.body.innerText);
+      for (const t of shot.texts ?? []) expect(text, `그림 글자 ${t}`).toContain(t);
       expect(text).not.toContain('9.9.9');
       expect(text).not.toContain('/e2e/');
 
-      const png = await page.screenshot({ type: 'png', clip: shot.clip, animations: 'disabled', caret: 'hide' });
       mkdirSync(PNG_DIR, { recursive: true });
+      // 잘림을 정할 때 보는 전체 화면(체크인하지 않는다)
+      writeFileSync(new URL(`${shot.name}-${scheme}-full.png`, PNG_DIR), await page.screenshot({ type: 'png', fullPage: true, animations: 'disabled', caret: 'hide' }));
+      const png = await page.screenshot({ type: 'png', clip: shot.clip, animations: 'disabled', caret: 'hide' });
       writeFileSync(new URL(`${shot.name}-${scheme}.png`, PNG_DIR), png);
 
       // WebP 인코딩은 빈 페이지의 캔버스에서 한다(앱 페이지의 CSP·오류 감시와 떨어뜨린다)

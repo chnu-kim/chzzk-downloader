@@ -5,7 +5,7 @@
 // 이 모듈은 라우터·핸들러·DO 저장소 클래스를 값으로 가져오지 않는다(상수만, 계약 §2.1).
 import { html, type SafeHtml } from "../core/html";
 import { FLASH_MAX_AGE, FLOW_MAX_AGE, SESSION_MAX_AGE } from "../core/cookies";
-import { AUDIT_CAP, DENIED_CAP, DENIED_KEEP_MS, NOTE_MAX } from "../store/allowlist";
+import { AUDIT_CAP, AUDIT_KEEP_MS, AUTO_ALLOW_DEFAULT_CAP, DENIED_CAP, DENIED_KEEP_MS, NOTE_MAX } from "../store/allowlist";
 import { DELEGATIONS_MAX, EDITORS_MAX, INVITE_CLAIMED_KEEP_MS, INVITE_TTL_MS, REVOKED_DELEGATION_KEEP_MS } from "../store/delegation";
 import { FLOW_DONE_TTL_MS, FLOW_TTL_MS, START_WINDOW_MS } from "../store/flows";
 import { ACCESS_TTL_MS, REFRESH_TTL_MS, SESSION_MAX_MS, WEB_TTL_MS } from "../store/sessions";
@@ -14,7 +14,7 @@ import { type AssetName, assetPath } from "./assets";
 import { COPY } from "./copy";
 import { icon } from "./icon";
 import { shotOf, shotPicture } from "./shot";
-import { dataTable, rowHead } from "./ui";
+import { dataTable } from "./ui";
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
@@ -29,6 +29,8 @@ export type ConstName =
   | "DENIED_KEEP_DAYS"
   | "DENIED_CAP"
   | "AUDIT_CAP"
+  | "AUDIT_KEEP_DAYS"
+  | "AUTO_ALLOW_DEFAULT"
   | "FLOW_TTL_MINUTES"
   | "DELEGATION_KEEP_DAYS"
   | "INVITE_CLAIM_DAYS"
@@ -53,6 +55,8 @@ export const CONSTS: Readonly<Record<ConstName, number>> = {
   DENIED_KEEP_DAYS: DENIED_KEEP_MS / DAY_MS,
   DENIED_CAP,
   AUDIT_CAP,
+  AUDIT_KEEP_DAYS: AUDIT_KEEP_MS / DAY_MS,
+  AUTO_ALLOW_DEFAULT: AUTO_ALLOW_DEFAULT_CAP,
   FLOW_TTL_MINUTES: FLOW_TTL_MS / MINUTE_MS,
   DELEGATION_KEEP_DAYS: REVOKED_DELEGATION_KEEP_MS / DAY_MS,
   INVITE_CLAIM_DAYS: INVITE_CLAIMED_KEEP_MS / DAY_MS,
@@ -76,6 +80,8 @@ export type Inline =
   | string
   | { readonly b: string }
   | { readonly code: string }
+  /** 키보드 키(원천의 [[Ctrl+Enter]]) */
+  | { readonly kbd: string }
   | { readonly a: string; readonly href: string }
   | { readonly k: ConstName };
 
@@ -83,6 +89,8 @@ export interface ListItem {
   readonly c: readonly Inline[];
   /** 하위 목록. ko는 ‘가. 나.’ 표지 목록이다 */
   readonly sub?: { readonly kind: "ul" | "ol" | "ko"; readonly items: readonly (readonly Inline[])[] };
+  /** 항목 안 코드 블록(원천의 세 칸 들여 쓴 ```). 그 단계에서 실행할 명령 */
+  readonly pre?: string;
 }
 
 export type Block =
@@ -122,22 +130,28 @@ export interface DocsGroup {
   readonly items: readonly { readonly href: string; readonly title: string; readonly summary: string | null }[];
 }
 
+/** 가운뎃점 앞뒤에 낱말 잇기(U+2060)를 둔다: ‘처음·마지막’이 줄 머리에 ‘·’를 두고 갈라지지 않는다(한국어 조판의 줄 머리 금지) */
+const keepMiddot = (s: string): string => s.replaceAll("·", "\u2060·\u2060");
+
 export function renderInline(xs: readonly Inline[]): SafeHtml {
   return html`${xs.map((x) => {
-    if (typeof x === "string") return x;
+    if (typeof x === "string") return keepMiddot(x);
     if ("b" in x) return html`<strong>${x.b}</strong>`;
     if ("code" in x) return html`<code>${x.code}</code>`;
-    if ("a" in x) return html`<a href="${x.href}">${x.a}</a>`;
+    if ("kbd" in x) return html`<kbd class="kbd">${x.kbd}</kbd>`;
+    // 사이트 밖 주소(허용 목록, markdown.mjs EXTERNAL)는 출처를 넘기지 않는다
+    if ("a" in x) return x.href.startsWith("https://") ? html`<a href="${x.href}" rel="noopener noreferrer">${x.a}</a>` : html`<a href="${x.href}">${x.a}</a>`;
     return html`<span class="num">${String(CONSTS[x.k])}</span>`;
   })}`;
 }
 
 /** 상수를 글자로 푼 평문(요지·제목 비교용) */
 export function inlineText(xs: readonly Inline[]): string {
-  return xs.map((x) => (typeof x === "string" ? x : "b" in x ? x.b : "code" in x ? x.code : "a" in x ? x.a : String(CONSTS[x.k]))).join("");
+  return xs.map((x) => (typeof x === "string" ? x : "b" in x ? x.b : "code" in x ? x.code : "kbd" in x ? x.kbd : "a" in x ? x.a : String(CONSTS[x.k]))).join("");
 }
 
 function listItem(it: ListItem): SafeHtml {
+  if (it.pre !== undefined) return html`<li>${renderInline(it.c)}<pre><code class="selectable">${it.pre}</code></pre></li>`;
   if (it.sub === undefined) return html`<li>${renderInline(it.c)}</li>`;
   const subs = it.sub.items.map((s) => html`<li>${renderInline(s)}</li>`);
   const sub = it.sub.kind === "ul" ? html`<ul>${subs}</ul>` : html`<ol${it.sub.kind === "ko" ? html` class="hangul"` : ""}>${subs}</ol>`;
@@ -163,10 +177,10 @@ export function renderBlocks(blocks: readonly Block[], idBase: string): SafeHtml
       case "ol":
         return html`<ol class="steps">${b.items.map(listItem)}</ol>`;
       case "pre":
-        return html`<pre tabindex="0"><code class="selectable">${b.text}</code></pre>`;
+        return html`<pre><code class="selectable">${b.text}</code></pre>`;
       case "table": {
         table++;
-        const rows = b.rows.map((r) => html`<tr>${rowHead(renderInline(r[0] ?? []))}${r.slice(1).map((c) => html`<td>${renderInline(c)}</td>`)}</tr>`);
+        const rows = b.rows.map((r) => ({ head: renderInline(r[0] ?? []), cells: r.slice(1).map((c) => renderInline(c)) }));
         return dataTable({ id: `${idBase}-table-${table}`, caption: b.caption, head: b.head, rows });
       }
       case "figure": {

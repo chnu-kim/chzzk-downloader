@@ -932,10 +932,11 @@ test('checkGeneratedAssets: 항목 줄 문법과 hash(바이트의 SHA-256 앞 1
 });
 
 test('checkGeneratedLicenses: 한 줄 LICENSES 상수와 JSON 문자열만', () => {
-  const ok = '// 생성물\nexport const LICENSES = [{ name: "Lucide", text: "ISC License\\nCopyright" }] as const;\n';
+  const APP = 'export const APP_LICENSE = "PolyForm\\nStrict";\n';
+  const ok = '// 생성물\nexport const LICENSES = [{ name: "Lucide", text: "ISC License\\nCopyright" }] as const;\n' + APP;
   assert.deepEqual(checkGeneratedLicenses(ok), []);
   // 여러 절(Lucide + hls.js): 이름에 점이 있어도 된다
-  const two = '// 생성물\nexport const LICENSES = [{ name: "Lucide", text: "ISC" }, { name: "hls.js", text: "Apache\\nLicense" }] as const;\n';
+  const two = '// 생성물\nexport const LICENSES = [{ name: "Lucide", text: "ISC" }, { name: "hls.js", text: "Apache\\nLicense" }] as const;\n' + APP;
   assert.deepEqual(checkGeneratedLicenses(two), []);
   assert.ok(checkGeneratedLicenses(two.replace('}, {', '}, { name: "x", text: "<b>" }, {')).length > 0, '절 사이에 끼운 <');
   assert.ok(checkGeneratedLicenses(two.replace(' }, { name: "hls.js"', ' },{ name: "hls.js"')).length > 0, '구분자 모양');
@@ -946,6 +947,8 @@ test('checkGeneratedLicenses: 한 줄 LICENSES 상수와 JSON 문자열만', () 
     ['data:', ok.replace('ISC', 'data:text')],
     ['머리 주석 없음', ok.slice(ok.indexOf('\n') + 1)],
     ['줄이 더 있음', ok + 'x();\n'],
+    ['APP_LICENSE 없음', ok.replace(APP, '')],
+    ['APP_LICENSE에 <', ok.replace('PolyForm', '<b>')],
   ];
   for (const [why, text] of bad) assert.ok(checkGeneratedLicenses(text).length > 0, why);
   assert.equal(GENERATED_LICENSES_FILE, 'src/http/licenses.generated.ts');

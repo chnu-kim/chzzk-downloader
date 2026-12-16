@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { GenError } from './gen-error.mjs';
-import { CONST_NAMES, DECORATIVE_ALT, linkErrors, parseMarkdown } from './markdown.mjs';
+import { CONST_NAMES, DECORATIVE_ALT, EXTERNAL, linkErrors, parseMarkdown } from './markdown.mjs';
 
 const DOC = { headings: true, meta: { summary: 'required', updated: 'optional', related: 'optional' } };
 const parse = (src, opts = DOC) => parseMarkdown(src, 'x.md', opts);
@@ -53,7 +53,8 @@ test('문단은 줄을 공백으로 잇고, 인라인은 굵게·코드·링크�
 
 test('인라인 오류: 외부·상대 링크, 다른 메일, 모르는 상수, 닫히지 않은 표시', () => {
   for (const [src, re] of [
-    ['[a](https://example.invalid/)', /사이트 안 경로/],
+    ['[a](https://example.invalid/)', /허용 목록\(EXTERNAL\)/],
+    ['[a](http://www.kopico.go.kr/)', /사이트 안 경로/],
     ['[a](//example.invalid/)', /사이트 안 경로/],
     ['[a](docs/x)', /사이트 안 경로/],
     ['[a](mailto:x@example.invalid)', /mailto는/],
@@ -64,6 +65,25 @@ test('인라인 오류: 외부·상대 링크, 다른 메일, 모르는 상수, 
     ['[**a**](/help)', /맨 글자/],
   ]) throws(`# t\n\n${src}\n`, re);
   assert.ok(CONST_NAMES.includes('WEB_SESSION_HOURS'));
+});
+
+test('사이트 밖 주소: 허용 목록(공공기관·Cloudflare 처리방침)의 https 주소만, 저장소 주소는 목록에 없다', () => {
+  assert.deepEqual(blocks('[기관](https://www.kopico.go.kr/)\n'), [{ t: 'p', c: [{ a: '기관', href: 'https://www.kopico.go.kr/' }] }]);
+  for (const x of EXTERNAL) {
+    assert.ok(x.startsWith('https://'), x);
+    assert.ok(!/github|gitlab|codeberg/i.test(x), x);
+  }
+});
+
+test('키 칩 [[키]]: 영문·숫자·+·-·공백만, 다른 글자는 오류', () => {
+  assert.deepEqual(blocks('[[Ctrl+Enter]]를 누르세요.\n'), [{ t: 'p', c: [{ kbd: 'Ctrl+Enter' }, '를 누르세요.'] }]);
+  assert.deepEqual(blocks('[[-]] [[Command+Return]]\n'), [{ t: 'p', c: [{ kbd: '-' }, ' ', { kbd: 'Command+Return' }] }]);
+  assert.throws(() => blocks('[[한글]]\n'));
+});
+
+test('목록 항목 안 코드 블록: 세 칸 들여 쓴 ``` 블록은 바로 앞 항목의 pre', () => {
+  const b = blocks('1. 터미널에서 실행하세요.\n   ```\n   xattr -dr x\n   ```\n2. 다시 여세요.\n');
+  assert.deepEqual(b, [{ t: 'ol', items: [{ c: ['터미널에서 실행하세요.'], pre: 'xattr -dr x' }, { c: ['다시 여세요.'] }] }]);
 });
 
 test('목록: 순서·비순서, 번호는 1부터, 세 칸 들여 쓴 하위 목록(ul·ol·가나다)', () => {

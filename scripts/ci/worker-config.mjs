@@ -212,12 +212,13 @@ export function checkGeneratedAssets(text) {
 }
 
 // licenses.generated.ts: 머리 주석 한 줄 + 한 줄 `export const LICENSES = [{ name: "Lucide", text: "<JSON 문자열>" }, { name: "hls.js", text: … }] as const;`(절 하나 이상)
+// + 한 줄 `export const APP_LICENSE = "<JSON 문자열>";`(앱 자체의 라이선스 원문, 사이트 개편)
 export function checkGeneratedLicenses(text) {
   const file = GENERATED_LICENSES_FILE;
   const errs = generatedCommon(file, text);
   const entry = String.raw`\{ name: "[A-Za-z][A-Za-z. ]*", text: ${JSON_STR} \}`;
-  const shape = new RegExp(String.raw`^// [^\n]*\nexport const LICENSES = \[${entry}(?:, ${entry})*\] as const;\n$`);
-  if (!shape.test(text)) errs.push(`${file}: 생성물 모양이 아니다(머리 주석 한 줄 + export const LICENSES = [{ name, text: JSON 문자열 }] as const; 만). node scripts/design/worker-gen.mjs --write licenses로 다시 만든다`);
+  const shape = new RegExp(String.raw`^// [^\n]*\nexport const LICENSES = \[${entry}(?:, ${entry})*\] as const;\nexport const APP_LICENSE = ${JSON_STR};\n$`);
+  if (!shape.test(text)) errs.push(`${file}: 생성물 모양이 아니다(머리 주석 한 줄 + export const LICENSES = [{ name, text: JSON 문자열 }] as const; + export const APP_LICENSE = JSON 문자열; 만). node scripts/design/worker-gen.mjs --write licenses로 다시 만든다`);
   return errs;
 }
 
@@ -235,6 +236,8 @@ export const GENERATED_MD_EXPORTS = {
 };
 // 링크 주소: 사이트 안 경로(//로 시작하지 않는다)·같은 페이지 앵커·운영자 메일만(ADR-0039·0041, 저장소·외부 주소 없음)
 const MD_HREF = /^(?:\/(?!\/)[a-z0-9/_.-]*(?:#[a-z0-9-]+)?|#[a-z0-9-]+|mailto:chanuuuu@naver\.com)$/;
+// 바깥 주소: 처리방침의 침해 구제 기관과 국외 이전 수탁자 정책만(원천 검사기 scripts/design/markdown.mjs EXTERNAL과 같은 목록, 저장소 주소 없음)
+const MD_EXTERNAL = ['https://www.kopico.go.kr/', 'https://privacy.kisa.or.kr/', 'https://www.spo.go.kr/', 'https://ecrm.police.go.kr/', 'https://www.cloudflare.com/privacypolicy/'];
 const MD_ID = /^[a-z0-9][a-z0-9-]*$/;
 const MD_ASSET = /^[a-z0-9][a-z0-9.-]*\.(?:png|webp)$/;
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -247,12 +250,12 @@ function mdInlineErrors(v, at) {
   for (const x of v) {
     if (isStr(x)) continue;
     if (!isObj(x)) errs.push(`${at}: 인라인 항목 모양이 아니다`);
-    else if (keysAre(x, ['b']) || keysAre(x, ['code'])) {
-      if (!isStr(x.b ?? x.code)) errs.push(`${at}: 굵게·코드 값이 글자가 아니다`);
+    else if (keysAre(x, ['b']) || keysAre(x, ['code']) || keysAre(x, ['kbd'])) {
+      if (!isStr(x.b ?? x.code ?? x.kbd)) errs.push(`${at}: 굵게·코드·키 값이 글자가 아니다`);
     } else if (keysAre(x, ['k'])) {
       if (!isStr(x.k) || !/^[A-Z][A-Z_]*$/.test(x.k)) errs.push(`${at}: 상수 이름 모양이 아니다`);
     } else if (keysAre(x, ['a', 'href'])) {
-      if (!isStr(x.a) || !isStr(x.href) || !MD_HREF.test(x.href)) errs.push(`${at}: 링크 주소는 사이트 안 경로·앵커·운영자 메일만이다: ${String(x.href)}`);
+      if (!isStr(x.a) || !isStr(x.href) || !(MD_HREF.test(x.href) || MD_EXTERNAL.some((e) => x.href.startsWith(e)))) errs.push(`${at}: 링크 주소는 사이트 안 경로·앵커·운영자 메일·허용된 바깥 주소만이다: ${String(x.href)}`);
     } else errs.push(`${at}: 모르는 인라인 종류다`);
   }
   return errs;
@@ -276,7 +279,11 @@ function mdBlockErrors(blk, at) {
     case 'ul':
     case 'ol':
       if (!keysAre(blk, ['t', 'items']) || !Array.isArray(blk.items) || blk.items.length === 0) return [`${at}: 목록 블록 모양이 아니다`];
-      return blk.items.flatMap((it) => (isObj(it) && keysAre(it, ['c'], ['sub']) ? [...mdInlineErrors(it.c, at), ...(it.sub === undefined ? [] : mdListErrors(it.sub, at))] : [`${at}: 목록 항목 모양이 아니다`]));
+      return blk.items.flatMap((it) =>
+        isObj(it) && keysAre(it, ['c'], ['sub', 'pre']) && (it.pre === undefined || isStr(it.pre))
+          ? [...mdInlineErrors(it.c, at), ...(it.sub === undefined ? [] : mdListErrors(it.sub, at))]
+          : [`${at}: 목록 항목 모양이 아니다`],
+      );
     case 'table': {
       const rowOk = (r) => Array.isArray(r) && r.length > 0 && r.every((c) => mdInlineErrors(c, at).length === 0);
       return keysAre(blk, ['t', 'caption', 'head', 'rows']) && isStr(blk.caption) && Array.isArray(blk.head) && blk.head.every(isStr) && Array.isArray(blk.rows) && blk.rows.length > 0 && blk.rows.every(rowOk)

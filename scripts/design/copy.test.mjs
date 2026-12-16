@@ -17,6 +17,7 @@ import {
   parseGlossaryTable,
   parseNewCopyPairs,
   mdLiteral,
+  quotedForeignName,
   tokenize,
 } from './copy.mjs';
 
@@ -389,6 +390,43 @@ test('terms.json allow: 키와 말이 맞는 위반만 건너뛴다', () => {
   const v = run(seed);
   assert.ok(!has(v, 'DC3', '{paste}로 붙여넣으면 바로 불러와요'));
   assert.ok(has(v, 'DC3', '{paste}로 붙여넣어요'));
+});
+
+test('문서 원천의 앱 버튼 인용: 말줄임 라벨([변경…])은 통과, 앱에 말줄임 판만 있는데 떼면 DC5, 말줄임 없는 판도 있으면 통과', () => {
+  const app = ko("  'folder.change': '변경…',\n  'account.logout': '로그아웃…',\n  'dialog.logout.confirm': '로그아웃',");
+  const v = run({ ...app, 'help/a.md': '# 도움말\n\n1. [변경…]을 누르세요.\n2. [변경]을 누르세요.\n3. 확인 창에서 [로그아웃]을 누르세요.\n4. 끝에 … 붙이기.\n' });
+  const at = (line) => v.filter((x) => x.file === 'help/a.md' && x.line === line).map((x) => x.rule);
+  assert.deepEqual(at(3), []);
+  assert.deepEqual(at(4), ['DC5']);
+  assert.ok(v.some((x) => x.line === 4 && x.msg.includes('[변경…]')));
+  assert.deepEqual(at(5), []);
+  // 인용 밖의 말줄임은 여전히 DC5다
+  assert.deepEqual(at(6), ['DC5']);
+});
+
+test('문서 원천이 다른 프로그램 화면 이름을 ‘한국어(영문)’으로 인용하면 앱 허용 항목과 같은 글자일 때만 용어집을 건너뛴다', () => {
+  assert.equal(quotedForeignName('‘애플리케이션(Application)’ › ‘쿠키’', 1, 6), '‘애플리케이션(Application)’');
+  assert.equal(quotedForeignName('애플리케이션을 여세요', 0, 6), null);
+  assert.equal(quotedForeignName('‘애플리케이션’ 탭', 1, 6), null);
+  const app = ko("  'settings.cookie.howto.step3': '‘애플리케이션(Application)’ › ‘쿠키’에서 항목을 열어 주세요',");
+  const v = run({ ...app, 'help/c.md': '# 쿠키\n\n1. ‘애플리케이션(Application)’ › ‘쿠키’에서 항목을 여세요.\n2. 애플리케이션을 여세요.\n3. ‘애플리케이션(App)’ 탭을 여세요.\n' });
+  const at = (line) => v.filter((x) => x.file === 'help/c.md' && x.line === line).map((x) => x.rule);
+  assert.deepEqual(at(3), []);
+  assert.deepEqual(at(4), ['DC1']);
+  // 앱 글자와 다른 인용은 건너뛰지 않는다
+  assert.deepEqual(at(5), ['DC1']);
+});
+
+test('문서가 ‘이름’ 페이지·화면으로 부르는 이름은 웹·앱 deck 글자이거나 다른 프로그램 창 이름이어야 한다', () => {
+  const files = {
+    'worker/src/http/copy.ts': 'export const COPY = {\n  loginTitle: "앱 로그인",\n} as const;\n',
+    'help/p.md': '# 도움말\n\n1. ‘앱 로그인’ 페이지가 열리면 [계속]을 누르세요.\n2. ‘로그인 확인’ 페이지가 열리면 누르세요.\n3. ‘PC 보호’ 창이 나오면 닫으세요.\n',
+  };
+  const v = run(files);
+  const at = (line) => v.filter((x) => x.file === 'help/p.md' && x.line === line).map((x) => x.rule);
+  assert.deepEqual(at(3), []);
+  assert.deepEqual(at(4), ['DC5']);
+  assert.deepEqual(at(5), []);
 });
 
 // ---------------------------------------------------------------------------

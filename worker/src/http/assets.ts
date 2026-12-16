@@ -6,8 +6,11 @@ import { ASSETS } from "./assets.generated";
 import { errorJson } from "./respond";
 import { SITE_CSS, SITE_CSS_HASH } from "./site-css.generated";
 
-/** 앱 화면 그림(ADR-0040): 그림 이름마다 라이트·다크 WebP 두 벌. CSS 크기는 shot.ts SHOT_SIZE */
-export type ShotName = "shot-jobs-wide" | "shot-jobs-narrow" | "shot-range" | "shot-settings";
+/** 앱 화면 그림(ADR-0040): 그림 이름마다 라이트·다크 WebP 두 벌. CSS 크기는 shot.ts SHOT_SIZE.
+ * 넓은 판마다 599px 이하에서 쓰는 휴대폰 판(잘라 낸 그림)이 하나씩 있다(사이트 개편 K3, shot.ts NARROW_OF) */
+export type WideShotName = "shot-jobs-wide" | "shot-range" | "shot-settings";
+export type NarrowShotName = "shot-jobs-narrow" | "shot-range-narrow" | "shot-settings-narrow";
+export type ShotName = WideShotName | NarrowShotName;
 export type ShotFile = `${ShotName}-${"light" | "dark"}.webp`;
 
 export type AssetName = "site.css" | "icon.svg" | "favicon.ico" | "apple-touch-icon.png" | "og.png" | ShotFile;
@@ -59,8 +62,12 @@ const TABLE: Readonly<Record<AssetName, Entry>> = {
   "shot-jobs-narrow-dark.webp": bin("shot-jobs-narrow-dark.webp"),
   "shot-range-light.webp": bin("shot-range-light.webp"),
   "shot-range-dark.webp": bin("shot-range-dark.webp"),
+  "shot-range-narrow-light.webp": bin("shot-range-narrow-light.webp"),
+  "shot-range-narrow-dark.webp": bin("shot-range-narrow-dark.webp"),
   "shot-settings-light.webp": bin("shot-settings-light.webp"),
   "shot-settings-dark.webp": bin("shot-settings-dark.webp"),
+  "shot-settings-narrow-light.webp": bin("shot-settings-narrow-light.webp"),
+  "shot-settings-narrow-dark.webp": bin("shot-settings-narrow-dark.webp"),
 };
 
 /** 에셋의 공개 경로 `/assets/<줄기>.<해시>.<확장자>` */

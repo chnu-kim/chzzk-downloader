@@ -3,6 +3,7 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { newSecret } from "../../src/core/token";
 import type { Db } from "../../src/store/db";
+import { AUDIT_KEEP_MS } from "../../src/store/allowlist";
 import { sweep } from "../../src/store/sweep";
 import { DAY, PORT, T0, dumpAll, closedStub, freshStub } from "./helpers";
 
@@ -177,6 +178,16 @@ describe("sweep", () => {
       expect(r.deleted).toBeGreaterThan(0);
       expect(r.remaining).toBe(true);
       expectSwept(inst.db);
+    });
+  });
+
+  it("관리 기록은 건수 상한과 함께 시간 상한(AUDIT_KEEP_MS)이 지난 행을 지운다", async () => {
+    const stub = await closedStub();
+    await runInDurableObject(stub, (inst) => {
+      inst.db.run("INSERT INTO audit (id, at, actor, action, target) VALUES (1, ?, 'x', 'allow', NULL)", NOW - AUDIT_KEEP_MS);
+      inst.db.run("INSERT INTO audit (id, at, actor, action, target) VALUES (2, ?, 'x', 'allow', NULL)", NOW - AUDIT_KEEP_MS + 1);
+      sweep(inst.db, NOW);
+      expect(inst.db.all<{ id: number }>("SELECT id FROM audit ORDER BY id").map((r) => r.id)).toEqual([2]);
     });
   });
 

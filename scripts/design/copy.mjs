@@ -719,6 +719,19 @@ function allowed(terms, key, word, val = '') {
   return terms.allow.some((a) => a.key === key && (a.word === '' || word.includes(a.word) || a.word.includes(word)));
 }
 
+/** 문서가 ‘ ’로 부르는 다른 프로그램의 창 이름(웹·앱 deck에 없다): Windows SmartScreen 경고 창 */
+export const FOREIGN_SCREENS = ['PC 보호'];
+
+/** val의 [at, at+len) 글자를 품은 ‘…(영문)’ 꼴 인용(다른 프로그램의 화면 이름)이면 따옴표까지의 인용 글자, 아니면 null */
+export function quotedForeignName(val, at, len) {
+  for (const q of val.matchAll(/‘([^’]+)’/g)) {
+    const start = q.index + 1;
+    const end = start + q[1].length;
+    if (at >= start && at + len <= end && /\([A-Za-z][A-Za-z ]*\)$/.test(q[1])) return q[0];
+  }
+  return null;
+}
+
 /** 키 없는 리터럴과 키 있는 리터럴 모두에 적용하는 글자 규칙 */
 function literalViolations(deck, lit, ctx) {
   const out = [];
@@ -736,6 +749,12 @@ function literalViolations(deck, lit, ctx) {
     const m = r.re.exec(val);
     if (!m) continue;
     if (allowed(ctx.terms, key, m[0], val)) continue;
+    // 문서 원천이 다른 프로그램의 화면 이름을 ‘ ’로 인용하고 원문 영어를 괄호로 붙인 곳(예: 개발자 도구의 ‘애플리케이션(Application)’)은 용어집 대상이 아니다.
+    // 그 글자가 앱 deck의 허용 항목에도 그대로 있어야 한다(앱 안내와 같은 글자일 때만, cookie-howto-tab-name)
+    if (r.glossary && deck.help) {
+      const quote = quotedForeignName(val, m.index, m[0].length);
+      if (quote !== null && ctx.terms.allow.some((a) => a.word === m[0] && (ctx.appEntries?.get(a.key) ?? '').includes(quote))) continue;
+    }
     // 웹 질문형 제목(확인 페이지)은 아래 "?" 규칙과 허용 키가 맡는다
     if (r.deck === 'web' && key !== undefined && /\.title$/.test(key) && /[?？]\s*$/.test(val)) continue;
     // 법률 원천(site/legal/)의 법정 용어 예외(terms.json legal, ADR-0034)
@@ -775,9 +794,29 @@ function literalViolations(deck, lit, ctx) {
       out.push({ rule: 'DC5', file: deck.rel, line: lit.line, text: val, msg: `DC5 "?"는 dialog.*.title에만 쓴다${key ? `: ${key}` : ''}` });
     }
   }
-  if (val.includes('…')) {
+  // 문서 원천의 버튼 인용: 앱에 말줄임 붙은 라벨만 있는데 말줄임을 떼고 인용하면 앱 글자와 다르다(content.md §5.2, app-label-ellipsis-dropped)
+  if (deck.help && ctx.appValues !== undefined) {
+    for (const b of val.matchAll(/\[([^\]\[]+)\]/g)) {
+      const label = b[1];
+      if (!label.endsWith('…') && ctx.appValues.has(`${label}…`) && !ctx.appValues.has(label)) {
+        out.push({ rule: 'DC5', file: deck.rel, line: lit.line, text: val, msg: `DC5 앱 버튼은 말줄임까지 앱 글자 그대로 인용한다: [${label}] → [${label}…]` });
+      }
+    }
+  }
+  // 문서가 ‘이름’ 페이지·화면·창으로 부르는 이름은 웹·앱 deck의 실제 글자이거나 다른 프로그램의 창 이름(FOREIGN_SCREENS)이다
+  if (deck.help && ctx.webValues !== undefined) {
+    for (const q of val.matchAll(/‘([^’]+)’ ?(?:페이지|화면|창)/g)) {
+      const name = q[1];
+      if (!ctx.webValues.has(name) && !ctx.appValues.has(name) && !FOREIGN_SCREENS.includes(name)) {
+        out.push({ rule: 'DC5', file: deck.rel, line: lit.line, text: val, msg: `DC5 문서가 부르는 페이지·화면 이름이 웹·앱 글자와 다르다: ‘${name}’` });
+      }
+    }
+  }
+  // 다른 창을 여는 버튼 라벨을 [ ]로 인용한 말줄임([변경…])은 라벨의 일부다
+  const bare = deck.help ? val.replace(/\[([^\]\[]+)…\]/g, (all, label) => (ctx.terms.opensWindow.includes(label) ? `[${label}]` : all)) : val;
+  if (bare.includes('…')) {
     const base = val.replace(/…$/, '').trim();
-    const urlExample = /[/.]…|…\//.test(val);
+    const urlExample = /[/.]…|…\//.test(bare);
     const urlKey = key !== undefined && key.split('.')[0] === 'url';
     const ok = urlExample || urlKey || (val.endsWith('…') && ctx.terms.opensWindow.includes(base));
     if (!ok && !allowed(ctx.terms, key, '…')) {
@@ -1056,7 +1095,12 @@ export function check(root = ROOT, { checkRefs = true } = {}) {
   const terms = loadTerms(root);
   const out = [...glossaryParity(root, terms)];
   const decks = [...loadDecks(root), ...mdDecks(root)];
-  const ctx = { terms, rules: compileRules(terms), root, checkRefs };
+  // 앱 deck(ko.ts) 값 전체: 문서 원천이 인용하는 [버튼 라벨]을 앱 글자와 대조한다(app-label-ellipsis-dropped)
+  const appEntries = new Map(decks.filter((d) => d.kind === 'ko').flatMap((d) => d.entries.map((e) => [e.key, e.value])));
+  const appValues = new Set(appEntries.values());
+  // 웹 deck(copy.ts) 값: 문서가 ‘…’ 페이지·화면으로 부르는 이름이 실제 웹 제목과 같은지 본다(docs-start-login-page-title)
+  const webValues = new Set(decks.filter((d) => d.kind === 'worker').flatMap((d) => d.entries.map((e) => e.value)));
+  const ctx = { terms, rules: compileRules(terms), root, checkRefs, appValues, appEntries, webValues };
   for (const deck of decks) {
     for (const lit of deck.literals) out.push(...literalViolations(deck, lit, ctx));
     if (deck.kind === 'ko' || deck.kind === 'worker') out.push(...keyViolations(deck, ctx));

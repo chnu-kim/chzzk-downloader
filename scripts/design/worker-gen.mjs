@@ -2,7 +2,9 @@
 // Worker 생성 모듈의 생성기·검사기(docs/design/system/web.md §9·governance.md §12 (e), 계약 §2.2). 의존성 0.
 //   icons     app/src/lib/components/ui/icons.ts → worker/src/http/icons.generated.ts (Worker가 쓰는 여섯 개만)
 //   assets    worker/assets/{icon.svg,favicon.ico,apple-touch-icon.png,og.png,shot-*-{light,dark}.webp} → worker/src/http/assets.generated.ts (base64 + 해시)
-//   licenses  licenses/{lucide,hlsjs}.txt → worker/src/http/licenses.generated.ts (절 순서 = PATHS.licenses 순서)
+//   licenses  licenses/{lucide,hlsjs}.txt + LICENSE.md → worker/src/http/licenses.generated.ts (절 순서 = PATHS.licenses 순서).
+//             고지 머리의 'Used in:' 줄(저장소 경로)은 옮기지 않는다(사이트에 저장소 경로를 내지 않는다, 사이트 개편 K6).
+//             LICENSE.md(앱 자체의 PolyForm Strict 원문)는 APP_LICENSE로 옮긴다: Required Notice 줄의 저장소 주소는 운영자 표기로 바꾸고 <주소>의 꺾쇠를 뗀다
 //   help      help/*.md(+ help/ids.json) → worker/src/http/help.generated.ts
 //   docs      site/docs/*.md + site/docs/index.json → worker/src/http/docs.generated.ts (DOCS_NAV·DOCS)
 //   legal     site/legal/{privacy,terms}.md → worker/src/http/legal.generated.ts
@@ -10,7 +12,7 @@
 // 사용: node scripts/design/worker-gen.mjs --write|--check [icons assets licenses help docs legal …] [--root <dir>]   (대상이 없으면 전부)
 //   --write  생성물을 다시 쓴다. help는 help/ids.json에 새 id를 덧붙인다(지우지 않는다: 추가만).
 //   --check  원천에서 다시 만든 결과와 저장된 생성물이 바이트로 같은지 본다. 다시 래스터하지 않는다(PNG·ICO 바이트를 옮길 뿐).
-//            assets는 헤더를 읽어 크기도 본다: og 1200×630, apple-touch 180×180, ico는 16·32 층 둘, 그림 WebP는 CSS × 2와 합계 600 KiB.
+//            assets는 헤더를 읽어 크기도 본다: og 1200×630, apple-touch 180×180, ico는 16·32 층 둘, 그림 WebP는 CSS × 2와 합계 720 KiB.
 //            help는 ids.json 규칙도 본다.
 // 위반이 있으면 한 줄씩 stderr에 쓰고 1, 쓰기·원천 오류도 1, 사용법 오류는 2다.
 import { createHash } from 'node:crypto';
@@ -36,13 +38,16 @@ export const SHOTS = {
   'shot-jobs-wide': [960, 700],
   'shot-jobs-narrow': [400, 500],
   'shot-range': [680, 560],
+  'shot-range-narrow': [400, 656],
   'shot-settings': [680, 520],
+  'shot-settings-narrow': [400, 488],
 };
 export const SHOT_SCALE = 2;
 export const SHOT_SCHEMES = ['light', 'dark'];
-/** 그림 합계 예산(바이트). 파일은 8개 이하(ADR-0040) */
-export const SHOT_BUDGET = 600 * 1024;
-export const SHOT_MAX_FILES = 8;
+/** 그림 합계 예산(바이트). 파일은 12개 이하(ADR-0040, 넓은 판 셋 × 휴대폰 판 × 라이트·다크. 사이트 개편 K3에서 8 → 12, 600 → 720 KiB).
+ * 한 페이지가 받는 것은 그 화면 폭·테마의 한 벌뿐이다: 합계는 Worker 묶음 크기 상한이다 */
+export const SHOT_BUDGET = 720 * 1024;
+export const SHOT_MAX_FILES = 12;
 const shotFiles = () => Object.keys(SHOTS).flatMap((n) => SHOT_SCHEMES.map((s) => `${n}-${s}.webp`));
 
 /** 체크인 에셋. 순서가 생성물의 키 순서다 */
@@ -59,9 +64,13 @@ export const PATHS = {
   assetsDir: 'worker/assets',
   /** /licenses에 나오는 고지 절. 순서가 곧 화면 순서다 */
   licenses: [
-    { name: 'Lucide', file: 'licenses/lucide.txt' },
-    { name: 'hls.js', file: 'licenses/hlsjs.txt' },
+    { name: 'Lucide', file: 'licenses/lucide.txt', id: 'lucide' },
+    { name: 'hls.js', file: 'licenses/hlsjs.txt', id: 'hlsjs' },
   ],
+  /** /licenses의 절 앵커(문서 링크 검사용). 앱 라이선스 절은 app, 나머지는 위 id(reading-view LICENSE_FACTS와 같다, reading.test) */
+  licenseAnchors: ['app', 'lucide', 'hlsjs'],
+  /** 앱 자체의 라이선스 원문(약관 제13조가 가리킨다) */
+  appLicense: 'LICENSE.md',
   helpDir: 'help',
   ids: 'help/ids.json',
   /** 사용자 문서(ADR-0039): 장마다 md 하나 + 목록 묶음 index.json */
@@ -195,7 +204,7 @@ export function assetSizeErrors(bytesOf) {
     if (s === null) errs.push(`${PATHS.assetsDir}/${name}: WebP가 아니다`);
     else if (s.width !== cw * SHOT_SCALE || s.height !== ch * SHOT_SCALE) errs.push(`${PATHS.assetsDir}/${name}: 크기 ${s.width}×${s.height} ≠ ${cw * SHOT_SCALE}×${ch * SHOT_SCALE}(CSS ${cw}×${ch}의 ${SHOT_SCALE}배)`);
   }
-  if (total > SHOT_BUDGET) errs.push(`그림 합계 ${total}바이트 > 예산 ${SHOT_BUDGET}바이트(600 KiB, ADR-0040)`);
+  if (total > SHOT_BUDGET) errs.push(`그림 합계 ${total}바이트 > 예산 ${SHOT_BUDGET}바이트(720 KiB, ADR-0040)`);
   const layers = icoLayers(bytesOf('favicon.ico'));
   if (layers === null) errs.push(`${PATHS.assetsDir}/favicon.ico: ICO가 아니다`);
   else {
@@ -232,15 +241,37 @@ function bannedIn(text) {
   return MODULE_BANNED.filter(([re]) => re.test(text)).map(([, n]) => n);
 }
 
+/** 앱 라이선스의 Required Notice: 저장소 주소 대신 운영자 표기(사이트에 저장소 주소를 내지 않는다). 라이선스를 준 사람은 자기 라이선스에 묶이지 않는다 */
+export const APP_NOTICE = 'Required Notice: Copyright 2026 VOD 클립 다운로더 운영자(개인 개발자)';
+
+/** 고지 원문에서 사이트에 옮기지 않는 줄: 'Used in:'(저장소 경로·내부 설명) */
+export function licenseText(text) {
+  return text.replace(/^Used in:.*\n/gm, '');
+}
+
+/** LICENSE.md → 사이트용 원문: 첫 줄 Required Notice를 운영자 표기로, <https://…>의 꺾쇠를 뗀다 */
+export function appLicenseText(text) {
+  const lines = text.split('\n');
+  if (!/^Required Notice: /.test(lines[0] ?? '')) throw new GenError(`${PATHS.appLicense}: 첫 줄이 Required Notice가 아니다`);
+  if (!/^# PolyForm Strict License 1\.0\.0$/m.test(text)) throw new GenError(`${PATHS.appLicense}: PolyForm Strict License 1.0.0 원문이 아니다`);
+  return [APP_NOTICE, ...lines.slice(1)].join('\n').replace(/<(https:\/\/[^>\s]+)>/g, '$1');
+}
+
 export function buildLicenses(root) {
+  const app = appLicenseText(readText(root, PATHS.appLicense));
+  const appBad = [...bannedIn(app), ...(app.includes('<') ? ['<'] : []), ...(/github/i.test(app) ? ['github'] : [])];
+  if (appBad.length) throw new GenError(`${PATHS.appLicense}: 생성 모듈에 옮길 수 없는 글자가 있다: ${appBad.join(', ')}`);
   const entries = PATHS.licenses.map(({ name, file }) => {
-    const text = readText(root, file);
+    const text = licenseText(readText(root, file));
     const bad = [...bannedIn(text), ...(text.includes('<') ? ['<'] : [])];
     if (bad.length) throw new GenError(`${file}: 생성 모듈에 옮길 수 없는 글자가 있다: ${bad.join(', ')}`);
     return `{ name: ${JSON.stringify(name)}, text: ${JSON.stringify(text)} }`;
   });
-  const sources = PATHS.licenses.map((l) => l.file).join(' ');
-  return { file: PATHS.out.licenses, text: `${HEADER('licenses', sources)}export const LICENSES = [${entries.join(', ')}] as const;\n` };
+  const sources = [...PATHS.licenses.map((l) => l.file), PATHS.appLicense].join(' ');
+  return {
+    file: PATHS.out.licenses,
+    text: `${HEADER('licenses', sources)}export const LICENSES = [${entries.join(', ')}] as const;\nexport const APP_LICENSE = ${JSON.stringify(app)};\n`,
+  };
 }
 
 // ───────────────────────── 마크다운 원천(help·docs·legal) ─────────────────────────
@@ -253,7 +284,8 @@ const S = JSON.stringify;
 
 /**
  * 그림으로 쓸 수 있는 에셋 → Map<이름, {w,h}>(CSS 크기). png(사이트 아이콘·공유 그림 제외)는 PNG 머리 크기,
- * 앱 화면 그림은 라이트 판 이름(`<이름>-light.webp`)만 쓴다: 렌더러가 다크 판을 source로 붙인다. 크기는 SHOTS의 CSS 크기다
+ * 앱 화면 그림은 라이트 판 이름(`<이름>-light.webp`)만 쓴다: 렌더러가 다크 판과 휴대폰 판을 source로 붙인다. 크기는 SHOTS의 CSS 크기다.
+ * 휴대폰 판(`-narrow`)은 원천에서 이름으로 쓰지 않는다(넓은 판에 딸려 나온다, shot.ts NARROW_OF)
  */
 export function figureSizes(root) {
   const out = new Map();
@@ -265,6 +297,7 @@ export function figureSizes(root) {
     if (size) out.set(f.name, { w: size.width, h: size.height });
   }
   for (const [n, [w, h]] of Object.entries(SHOTS)) {
+    if (n.endsWith('-narrow')) continue;
     if (SHOT_SCHEMES.every((s) => existsSync(join(root, PATHS.assetsDir, `${n}-${s}.webp`)))) out.set(`${n}-light.webp`, { w, h });
   }
   return out;
@@ -337,6 +370,7 @@ export function readSite(root) {
   const paths = new Set(['/', '/download', '/me', '/docs', '/help', '/licenses', ...docs.map((d) => `/docs/${d.slug}`), ...legal.map((l) => `/${l.slug}`)]);
   const anchors = new Map([
     ['/help', new Set(help.map((h) => h.id))],
+    ['/licenses', new Set(PATHS.licenseAnchors)],
     ...docs.map((d) => [`/docs/${d.slug}`, new Set(d.ids)]),
     ...legal.map((l) => [`/${l.slug}`, new Set(l.ids)]),
   ]);

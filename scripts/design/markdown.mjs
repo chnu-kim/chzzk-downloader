@@ -6,13 +6,14 @@
 //   ## 절 제목 {#id}               h2(대상에 따라 허용), id는 ^[a-z0-9-]+$이고 페이지 안에서 하나
 //   ### 작은 제목 {#id}            h3
 //   문단                           빈 줄로 나뉜 줄들(이어 붙인다)
-//   - 항목 / 1. 항목               목록(번호는 1부터 차례로). 세 칸 들여 쓴 `- `·`N. `·`가. ` 줄은 바로 위 항목의 하위 목록
+//   - 항목 / 1. 항목               목록(번호는 1부터 차례로). 세 칸 들여 쓴 `- `·`N. `·`가. ` 줄은 바로 위 항목의 하위 목록,
+//                                 세 칸 들여 쓴 ``` 블록은 바로 위 항목 안의 코드 블록
 //   : 표 캡션                      바로 다음 줄부터 표(| 머리 | … |, |---|, 본문 줄). 캡션 없는 표는 오류. 본문 첫 칸은 행 머리
 //   ![대체 글](이름.png "캡션")    한 줄짜리 문단이면 그림. 대체 글은 비울 수 없고 장식 그림만 `(장식)`으로 적는다(alt="").
 //                                 앱 화면 그림은 라이트 판 이름(`shot-range-light.webp`)으로 적는다: 렌더러가 다크 판을 붙인다(ADR-0040)
 //   > [!정보] / > [!주의]          콜아웃. 이어지는 `> ` 줄이 본문이고 `>` 빈 줄이 문단을 나눈다
 //   ```                            코드 블록(언어 표시 없음)
-//   인라인: **굵게**, `코드`, [글](/경로#id)·[글](#id)·[글](mailto:주소), {{상수}}
+//   인라인: **굵게**, `코드`, [[키]](키보드 키, 예 [[Ctrl+Enter]] → kbd), [글](/경로#id)·[글](#id)·[글](mailto:주소)·[글](https://허용 주소), {{상수}}
 import { GenError } from './gen-error.mjs';
 
 export const ID_RE = /^[a-z0-9-]+$/;
@@ -26,6 +27,8 @@ export const CONST_NAMES = [
   'DENIED_KEEP_DAYS',
   'DENIED_CAP',
   'AUDIT_CAP',
+  'AUDIT_KEEP_DAYS',
+  'AUTO_ALLOW_DEFAULT',
   'FLOW_TTL_MINUTES',
   'DELEGATION_KEEP_DAYS',
   'INVITE_CLAIM_DAYS',
@@ -41,6 +44,17 @@ export const CONST_NAMES = [
   'COOKIE_FLASH_SECONDS',
   'EDITORS_MAX',
   'DELEGATIONS_MAX',
+];
+/**
+ * 원천에 쓸 수 있는 사이트 밖 주소(https, 출처 + 경로 앞부분). 처리방침이 안내하는 침해 구제 기관 누리집과 국외 이전 수탁자(Cloudflare)의
+ * 개인정보 처리방침만이다. 저장소·코드 호스팅 주소는 넣지 않는다(사이트에 저장소 주소를 쓰지 않는다)
+ */
+export const EXTERNAL = [
+  'https://www.kopico.go.kr/',
+  'https://privacy.kisa.or.kr/',
+  'https://www.spo.go.kr/',
+  'https://ecrm.police.go.kr/',
+  'https://www.cloudflare.com/privacypolicy/',
 ];
 /** 원천에 쓸 수 있는 메일 주소(문의 한 곳) */
 export const MAILTO = ['chanuuuu@naver.com'];
@@ -102,6 +116,15 @@ export function parseMarkdown(src, where, opts = {}) {
         continue;
       }
       if (rest.startsWith('![')) fail(line, '그림은 한 줄짜리 문단으로만 쓴다');
+      // [[키]]: 키보드 키(kbd). 키 이름은 영문·숫자·+·공백만(예 Ctrl+Enter, Command+Return, Space, I)
+      if (rest.startsWith('[[')) {
+        const m = /^\[\[([A-Za-z0-9+ -]+)\]\]/.exec(rest);
+        if (!m || m[1] !== m[1].trim()) fail(line, '키 모양이 아니다: [[Ctrl+Enter]]처럼 영문·숫자·+만');
+        flush();
+        out.push({ kbd: m[1] });
+        i += m[0].length;
+        continue;
+      }
       // [글](주소)만 링크다. 그 밖의 대괄호는 글자다(앱 버튼 이름 [받기] 등)
       const link = rest.startsWith('[') ? /^\[([^\]]+)\]\(([^)\s]*)\)/.exec(rest) : null;
       if (link) {
@@ -141,7 +164,11 @@ export function parseMarkdown(src, where, opts = {}) {
       if (!ID_RE.test(href.slice(1))) fail(line, `앵커 모양이 아니다: ${href}`);
       return;
     }
-    if (!/^\/[a-z0-9/-]*(?:#[a-z0-9-]+)?$/.test(href) || href.includes('//')) fail(line, `링크는 사이트 안 경로(/…)·#앵커·mailto만: ${href}`);
+    if (href.startsWith('https://')) {
+      if (!EXTERNAL.some((x) => href === x || href.startsWith(x))) fail(line, `사이트 밖 주소는 허용 목록(EXTERNAL)만: ${href}`);
+      return;
+    }
+    if (!/^\/[a-z0-9/-]*(?:#[a-z0-9-]+)?$/.test(href) || href.includes('//')) fail(line, `링크는 사이트 안 경로(/…)·#앵커·mailto·허용된 https만: ${href}`);
   };
   const plainText = (text, line) => {
     if (/[`*{}]|\]\(/.test(text)) fail(line, '제목·캡션·표 머리에는 맨 글자만 쓴다');
@@ -236,8 +263,26 @@ export function parseMarkdown(src, where, opts = {}) {
           j++;
           continue;
         }
+        // 세 칸 들여 쓴 코드 블록: 바로 위 항목의 끝에 붙는다(그 단계에서 실행할 명령이 단계 안에 있게)
+        if (lines[j] === '   ```') {
+          const body = [];
+          let k = j + 1;
+          while (k < lines.length && lines[k] !== '   ```') {
+            if (!lines[k].startsWith('   ') || lines[k].length === 3) fail(k + 1, '목록 안 코드 블록 줄은 세 칸 들여 쓰고 비우지 않는다');
+            if (lines[k].includes('`')) fail(k + 1, '코드 블록 안에 백틱을 쓸 수 없다');
+            body.push(lines[k].slice(3));
+            k++;
+          }
+          if (k >= lines.length) fail(j + 1, '닫는 ```가 없다');
+          if (body.length === 0) fail(j + 1, '빈 코드 블록');
+          const last = items.at(-1);
+          if (last.pre !== undefined || last.sub !== undefined) fail(j + 1, '항목 하나에 코드 블록은 하나이고 하위 목록과 함께 쓰지 않는다');
+          last.pre = body.join('\n');
+          j = k + 1;
+          continue;
+        }
         const s = SUB_RE.exec(lines[j]);
-        if (!s) fail(j + 1, '목록 안에는 항목 줄과 세 칸 들여 쓴 하위 항목 줄만 둔다');
+        if (!s) fail(j + 1, '목록 안에는 항목 줄과 세 칸 들여 쓴 하위 항목 줄·코드 블록만 둔다');
         const kind = s[1] !== undefined ? 'ul' : s[2] !== undefined ? 'ol' : 'ko';
         const last = items.at(-1);
         if (last.sub === undefined) last.sub = { kind, items: [] };
@@ -334,7 +379,7 @@ export function parseMarkdown(src, where, opts = {}) {
 export function linkErrors(where, self, links, paths, anchors) {
   const errs = [];
   for (const { href, line } of links) {
-    if (href.startsWith('mailto:')) continue;
+    if (href.startsWith('mailto:') || href.startsWith('https://')) continue;
     const [path, id] = href.startsWith('#') ? [self, href.slice(1)] : href.split('#');
     if (!paths.has(path)) {
       errs.push(`${where}:${line}: 사이트에 없는 경로다: ${path}`);

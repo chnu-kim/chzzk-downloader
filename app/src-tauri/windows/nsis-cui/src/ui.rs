@@ -295,6 +295,9 @@ pub static SHARED: Mutex<Shared> = Mutex::new(Shared {
 pub static SURFACE: AtomicIsize = AtomicIsize::new(0);
 pub static MAIN: AtomicIsize = AtomicIsize::new(0);
 static PASS: AtomicBool = AtomicBool::new(false);
+/// 창 제목(널 끝 UTF-16). NSIS가 페이지를 바꿀 때 제목에 부제(한국어 언어 파일은 공백)를 붙여 다시 쓰므로
+/// 주 창 WM_SETTEXT에서 이 값으로 바꿔 쓴다(r2 실측: 제거 확인 화면 제목 끝에 공백이 붙었다)
+static CAPTION: Mutex<Vec<u16>> = Mutex::new(Vec::new());
 static KB: AtomicBool = AtomicBool::new(false);
 static HOOK: AtomicIsize = AtomicIsize::new(0);
 static GUI_THREAD: AtomicU32 = AtomicU32::new(0);
@@ -2797,8 +2800,9 @@ impl Ui {
             _ => "cuiCaptionInstall",
         };
         let cap = fmt::fill(&self.str(caption), &[("product", &self.val("product"))]);
+        let w = wide(&cap);
+        *CAPTION.lock().unwrap() = w.clone();
         unsafe {
-            let w = wide(&cap);
             SetWindowTextW(self.main, w.as_ptr());
         }
         if screen == Screen::First {
@@ -4041,6 +4045,19 @@ unsafe extern "system" fn main_proc(
     _ref: usize,
 ) -> LRESULT {
     unsafe {
+        if msg == WM_SETTEXT && lp != 0 {
+            let cap = CAPTION.lock().unwrap().clone();
+            if cap.len() > 1 {
+                let p = lp as *const u16;
+                let mut n = 0;
+                while *p.add(n) != 0 {
+                    n += 1;
+                }
+                if std::slice::from_raw_parts(p, n) != &cap[..cap.len() - 1] {
+                    return DefSubclassProc(h, msg, wp, cap.as_ptr() as LPARAM);
+                }
+            }
+        }
         let active = with(|ui| ui.screen != Screen::None).unwrap_or(false);
         match msg {
             WM_COMMAND if active => {

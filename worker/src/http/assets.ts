@@ -1,6 +1,7 @@
 // 에셋 표(docs/design/system/web.md §4 "에셋 표", 계약 §2.4). GET /assets/:file은 이 표를 조회한다.
 // 표 = 스타일시트(site-css.generated.ts) + 체크인된 바이너리 에셋(assets.generated.ts의 base64). 주소에 내용 해시가 들어가 불변 캐시다.
-// 디코드(atob)는 모듈을 적재할 때 한 번이다. 표 밖 이름은 404 JSON(no-store)이다.
+// 디코드(atob)는 그 에셋이 처음 요청될 때 한 번이고 isolate 안에 남긴다: 그림을 내지 않는 요청(앱 API·/update)의 콜드 스타트에
+// 그림 열두 장의 디코드를 싣지 않는다(asset-eager-decode-cold-start). 주소(해시)는 디코드 없이 정해진다. 표 밖 이름은 404 JSON(no-store)이다.
 import type { Ctx } from "../routes";
 import { ASSETS } from "./assets.generated";
 import { errorJson } from "./respond";
@@ -17,7 +18,8 @@ export type AssetName = "site.css" | "icon.svg" | "favicon.ico" | "apple-touch-i
 
 interface Entry {
   readonly type: string;
-  readonly body: Uint8Array;
+  /** 본문(처음 부를 때 만들고 그 뒤로는 같은 바이트) */
+  readonly body: () => Uint8Array;
   /** `<이름>.<해시>.<확장자>` */
   readonly file: string;
 }
@@ -39,19 +41,25 @@ function decode(b64: string): Uint8Array {
   return out;
 }
 
-function entry(name: AssetName, type: string, hash: string, body: Uint8Array): Entry {
+/** 처음 부를 때 한 번 만들고 기억하는 본문 */
+function lazy(make: () => Uint8Array): () => Uint8Array {
+  let memo: Uint8Array | null = null;
+  return () => (memo ??= make());
+}
+
+function entry(name: AssetName, type: string, hash: string, body: () => Uint8Array): Entry {
   const [stem, ext] = split(name);
-  return { type, body, file: `${stem}.${hash}.${ext}` };
+  return { type, body: lazy(body), file: `${stem}.${hash}.${ext}` };
 }
 
 /** 체크인 바이너리 에셋 하나(assets.generated.ts의 항목) */
 function bin(name: Exclude<AssetName, "site.css">): Entry {
   const a = ASSETS[name];
-  return entry(name, a.type, a.hash, decode(a.b64));
+  return entry(name, a.type, a.hash, () => decode(a.b64));
 }
 
 const TABLE: Readonly<Record<AssetName, Entry>> = {
-  "site.css": entry("site.css", "text/css; charset=utf-8", SITE_CSS_HASH, new TextEncoder().encode(SITE_CSS)),
+  "site.css": entry("site.css", "text/css; charset=utf-8", SITE_CSS_HASH, () => new TextEncoder().encode(SITE_CSS)),
   "icon.svg": bin("icon.svg"),
   "favicon.ico": bin("favicon.ico"),
   "apple-touch-icon.png": bin("apple-touch-icon.png"),
@@ -77,7 +85,7 @@ export function assetPath(name: AssetName): string {
 
 function serve(e: Entry, cacheControl: string): Response {
   // 응답마다 본문을 새로 만든다(모듈 값을 여러 응답이 같이 읽는다)
-  return new Response(e.body.slice(), { status: 200, headers: { "Content-Type": e.type, "Cache-Control": cacheControl } });
+  return new Response(e.body().slice(), { status: 200, headers: { "Content-Type": e.type, "Cache-Control": cacheControl } });
 }
 
 /** GET /assets/:file. 해시가 맞는 표의 이름만 200이다 */

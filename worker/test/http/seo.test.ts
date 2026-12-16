@@ -2,7 +2,9 @@
 import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { STATIC_PAGE_CACHE } from "../../src/http/reading";
-import { indexedPaths } from "../../src/http/sitemap";
+import { DOCS } from "../../src/http/docs.generated";
+import { LEGAL } from "../../src/http/legal.generated";
+import { indexedPaths, lastModOf } from "../../src/http/sitemap";
 import { ORIGIN } from "./harness";
 
 const get = (path: string, init: RequestInit = {}) => exports.default.fetch(ORIGIN + path, { redirect: "manual", ...init });
@@ -21,6 +23,22 @@ describe("sitemap.xml·robots.txt", () => {
       expect([loc, page.status, page.headers.get("X-Robots-Tag")]).toEqual([loc, 200, null]);
       expect([loc, t.includes(`<link rel="canonical" href="${loc}">`)]).toEqual([loc, true]);
     }
+  });
+
+  it("문서·정책 주소에는 원천 날짜의 lastmod(YYYY-MM-DD, 정책은 시행일·수정일 가운데 늦은 날)가 있고, 날짜 원천이 없는 페이지에는 없다", async () => {
+    const xml = await (await get("/sitemap.xml")).text();
+    const urls = [...xml.matchAll(/<url><loc>([^<]+)<\/loc>(?:<lastmod>([^<]+)<\/lastmod>)?<\/url>/g)].map((m) => [m[1]!.slice(ORIGIN.length), m[2] ?? null] as const);
+    expect(urls.map(([p]) => p)).toEqual(indexedPaths());
+    for (const [path, mod] of urls) {
+      expect([path, mod]).toEqual([path, lastModOf(path)]);
+      if (mod !== null) expect(mod).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    }
+    for (const p of ["/", "/download", "/help", "/licenses", "/docs"]) expect(lastModOf(p)).toBeNull();
+    const docs = DOCS.filter((d) => d.updated !== null);
+    expect(docs.length).toBeGreaterThan(0);
+    for (const d of docs) expect(lastModOf(`/docs/${d.slug}`)).toBe(d.updated);
+    const terms = LEGAL.find((l) => l.slug === "terms")!;
+    expect(lastModOf("/terms")).toBe([terms.effective, terms.updated].filter((x) => x !== null).sort().at(-1));
   });
 
   it("robots.txt는 막는 규칙 없이 지도 주소 한 줄이다", async () => {

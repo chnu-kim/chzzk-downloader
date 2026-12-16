@@ -582,7 +582,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 | 최소 창 | 720×520(변경 없음) | tauri.conf.json | `tauri` |
 | 520 높이 | 주소 입력줄은 툴바 아래 첫 요소. 카드 바닥 버튼 줄은 `position: sticky; bottom: 0`이라 카드가 길어도 늘 보인다(토큰 그대로 카드가 다 들어가는 조합은 제목 1줄·화질 3행뿐이다, `patterns.md` §15) | `A-FEAT-R1`·`R2` | `design-gallery` 720×520(최악 조합 고정 데이터에서 [받기] 뷰포트 안) |
 | Worker 읽기 열 `--reading-max` | 680px [취향] | §3.3 확인: D62 첫 시험 | — |
-| Worker 셸 폭(ADR-0037) | `--wide-max` 960(띠·상태·UI 셸 틀), `--doc-shell-max` 1160(문서 셸, 목록 있음 1200 이상), 열 `--docs-nav-w` 208·`--docs-toc-w` 192, 격자 최소 칸 `--feature-min` 400·`--card-min` 240. 둘째 폭 쿼리 `min-width: 1200px`는 `.doc-shell` 선택자 안에서만 | ADR-0036, ADR-0037 | `assets.test`(분기점 단언) |
+| Worker 셸 폭(ADR-0037) | 틀(`.frame`)은 모든 셸에서 `--doc-shell-max` 1160 하나(사이트 개편 2회차, 옛 `--wide-max` 960은 지웠다), 문서 셸의 목록은 1200 이상, 열 `--docs-nav-w` 208·`--docs-toc-w` 192, 격자 최소 칸 `--feature-min` 400·`--card-min` 240. 둘째 폭 쿼리 `min-width: 1200px`는 `.doc-shell` 선택자 안에서만 | ADR-0036, ADR-0037 | `assets.test`(분기점 단언) |
 
 ---
 
@@ -787,7 +787,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
   --timeline-label-w: 64px; --timeline-lane-h: 48px; --timeline-lane-sm-h: 32px; --timeline-handle-w: 12px; --timeline-band-w: 2px;
 
   /* 레이아웃 */
-  --content-max: 800px; --reading-max: 680px; --wide-max: 960px; --doc-shell-max: 1160px;
+  --content-max: 800px; --reading-max: 680px; --doc-shell-max: 1160px;
   --docs-nav-w: 208px; --docs-toc-w: 192px; --feature-min: 400px; --card-min: 240px; --dialog-w: 440px;
 
   /* 모션 */

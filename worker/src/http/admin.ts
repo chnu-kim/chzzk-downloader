@@ -82,9 +82,11 @@ export async function adminDisallowConfirm(req: Request, ctx: Ctx): Promise<Resp
   const id = ctx.params.channelId ?? "";
   if (!CHANNEL_ID.test(id)) return notFound(ctx);
   if (ctx.config.adminChannelIds.includes(id)) return isAdminRow(ctx, memberNav(r.s));
+  // ?erase=1: 이용자의 삭제 요청 처리판(채널 이름을 남기지 않는 차단). 이미 차단된 채널도 이름을 지우러 연다
+  const erase = new URL(req.url).searchParams.get("erase") === "1";
   const t = await ctx.store.disallowTarget(id, ctx.now);
-  if (t === null || (!t.allowed && t.blocked)) return alreadyDone(ctx);
-  return renderDisallowConfirm(ctx.config, { channelId: id, channelName: t.channelName, activeSessions: t.activeSessions, csrf: r.s.csrf, nav: memberNav(r.s) });
+  if (t === null || (!erase && !t.allowed && t.blocked)) return alreadyDone(ctx);
+  return renderDisallowConfirm(ctx.config, { channelId: id, channelName: t.channelName, activeSessions: t.activeSessions, csrf: r.s.csrf, nav: memberNav(r.s), erase });
 }
 
 /** POST /admin/allow. 채널 ID 형식이 틀리면 400 + 관리 화면 다시 그리기(오류 요약·입력값 채움, web.md §6.3) */
@@ -126,7 +128,9 @@ export async function adminDisallow(req: Request, ctx: Ctx): Promise<Response> {
   if (g.form.getAll("channelId").length > 1) return badBody(ctx);
   const channelId = oneField(g.form, "channelId");
   if (channelId === null || !CHANNEL_ID.test(channelId)) return badChannel(ctx);
-  const r = await ctx.store.disallow(channelId, g.s.channelId, ctx.config.adminChannelIds, ctx.now);
+  // 삭제 요청 처리판의 버튼만 erase=1을 싣는다(그 밖의 값은 보통 차단)
+  const erase = oneField(g.form, "erase") === "1";
+  const r = await ctx.store.disallow(channelId, g.s.channelId, ctx.config.adminChannelIds, ctx.now, erase);
   if (r.ok) {
     ctx.log("admin.disallow", { route: ctx.route });
     return seeOther("/admin");

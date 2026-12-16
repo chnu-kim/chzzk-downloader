@@ -100,7 +100,7 @@ describe("관리자 판정", () => {
     const res = await s.b.get("/admin");
     expect(res.status).toBe(200);
     const t = await res.text();
-    for (const h of ["관리자", "자동 허가", "허가한 채널", "거부된 시도", "차단한 채널", "활성 로그인", "감사 기록"]) expect(t).toContain(`>${h}</h2>`);
+    for (const h of ["관리자", "자동 허가", "허가한 채널", "거부된 시도", "차단한 채널", "활성 로그인", "관리 기록"]) expect(t).toContain(`>${h}</h2>`);
     expect(t).toContain(`<span class="mono">${A1}</span>`);
     expect(t).toContain('<span class="muted">관리자</span>');
     // [허가 빼기…]는 확인 페이지로 가는 링크이고(D54) 관리자 채널 행에는 없다. 최종 폼은 목록 화면에 없다
@@ -497,6 +497,33 @@ describe("차단 확인 페이지(예전의 허가 빼기, D54)", () => {
     // 이미 뺐다: 같은 최종 POST를 다시 보내면 멱등 303 + alreadyDone
     const again = await s.b.post("/admin/disallow", undefined, formBody({ csrf, channelId: B2 }));
     expect([again.status, again.headers.get("Location"), again.headers.getSetCookie()]).toEqual([303, "/admin", [ALREADY_DONE]]);
+  });
+
+  it("삭제 요청 처리판(?erase=1): 제목·이름 안 남김 문장·erase 숨은 칸, 보통 확인에는 그 판으로 가는 링크. 이미 차단된 채널도 열리고 POST erase=1이 이름을 지운다", async () => {
+    const s = await session("a1");
+    await session("b2");
+    const plain = await (await s.b.get(confirmPath(B2))).text();
+    expect(plain).toContain(`href="/admin/${B2}/disallow?erase=1">${COPY.confirmDisallow.eraseLink}</a>`);
+    expect(plain).not.toContain('name="erase"');
+    expect(plain).toContain(COPY.confirmDisallow.kept);
+    const erasePage = await (await s.b.get(`${confirmPath(B2)}?erase=1`)).text();
+    expect(h1Of(erasePage)).toBe(COPY.confirmDisallow.eraseTitle);
+    expect(erasePage).toContain(COPY.confirmDisallow.eraseKept);
+    expect(erasePage).not.toContain(COPY.confirmDisallow.kept);
+    expect(erasePage).toContain('<input type="hidden" name="erase" value="1">');
+    expect(erasePage).not.toContain("?erase=1");
+    // 보통 차단 → 이름이 남는다 → 삭제 요청 처리판은 이미 차단된 채널도 연다 → 이름이 지워진다
+    expect((await post(s, "/admin/disallow", { channelId: B2 })).status).toBe(303);
+    expect((await adminSnapshot()).blocked.find((b) => b.channelId === B2)?.channelName).not.toBeNull();
+    expect((await s.b.get(confirmPath(B2))).status).toBe(303);
+    const again = await s.b.get(`${confirmPath(B2)}?erase=1`);
+    expect(again.status).toBe(200);
+    const done = await post(s, "/admin/disallow", { channelId: B2, erase: "1" });
+    expect([done.status, done.headers.get("Location")]).toEqual([303, "/admin"]);
+    expect((await adminSnapshot()).blocked.find((b) => b.channelId === B2)).toMatchObject({ channelId: B2, channelName: null });
+    // 다른 값은 보통 차단이다(이미 차단 → alreadyDone)
+    const other = await post(s, "/admin/disallow", { channelId: B2, erase: "yes" });
+    expect([other.status, other.headers.getSetCookie()]).toEqual([303, [ALREADY_DONE]]);
   });
 
   it(".tone-danger는 확인 페이지 응답에만 있다(관리 화면·안내 페이지에는 없다)", async () => {

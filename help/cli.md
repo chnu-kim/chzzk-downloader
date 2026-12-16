@@ -1,10 +1,10 @@
-# 명령줄로 받기
+# 명령줄에서 막혔을 때
 
 창을 열지 않고 터미널에서 영상을 받으려면 명령줄을 쓰세요.
 
 명령줄은 앱과 같은 로그인과 같은 설정을 쓰고, 내 채널과 맡은 채널의 영상만 받습니다. 앱이 열려 있으면 실행되지 않으니 앱을 닫은 뒤 쓰세요. 앱에서 이미 로그인했다면 다시 로그인하지 않아도 됩니다.
 
-- Windows: 설치 폴더의 `chzzk-cli.exe`를 쓰세요. `chzzk-app.exe`가 아닙니다. 보통 `%LOCALAPPDATA%\VOD 클립 다운로더` 폴더에 있습니다.
+- Windows: 설치 폴더의 `chzzk-cli.exe`를 쓰세요. `chzzk-app.exe`가 아닙니다. 설치 프로그램(.exe)으로 설치했으면 보통 `%LOCALAPPDATA%\VOD 클립 다운로더`, MSI로 설치했으면 보통 `C:\Program Files\VOD 클립 다운로더` 폴더에 있습니다.
 - macOS: 앱을 한 번 연 뒤 `/Applications/VOD 클립 다운로더.app/Contents/MacOS/chzzk-app`을 쓰세요.
 - Linux: 설치한 `chzzk-app`이나 AppImage 파일을 그대로 쓰세요.
 

@@ -11,6 +11,16 @@ export function indexedPaths(): readonly string[] {
 
 const CACHE = "public, max-age=3600";
 
+/** 경로마다 원천의 날짜(YYYY-MM-DD). 문서는 수정일, 정책은 시행일과 수정일 가운데 늦은 날. 원천에 날짜가 없는 페이지(/·/download·/help·/licenses)는 null */
+export function lastModOf(path: string): string | null {
+  const doc = path.startsWith("/docs/") ? DOCS.find((d) => `/docs/${d.slug}` === path) : undefined;
+  if (doc !== undefined) return doc.updated;
+  const legal = LEGAL.find((l) => `/${l.slug}` === path);
+  if (legal === undefined) return null;
+  const dates = [legal.effective, legal.updated].filter((d): d is string => d !== null).sort();
+  return dates.at(-1) ?? null;
+}
+
 /** XML 글자 이스케이프(경로는 생성기가 [a-z0-9-]로 묶지만 출처는 설정 값이다) */
 function xmlEscape(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -19,7 +29,11 @@ function xmlEscape(s: string): string {
 /** GET /sitemap.xml */
 export function sitemap(_req: Request, ctx: Ctx): Response {
   const urls = indexedPaths()
-    .map((p) => `<url><loc>${xmlEscape(ctx.config.publicOrigin + p)}</loc></url>`)
+    .map((p) => {
+      // 갱신 신호: 원천에 날짜가 있는 장만 lastmod를 단다(날짜를 지어내지 않는다)
+      const mod = lastModOf(p);
+      return `<url><loc>${xmlEscape(ctx.config.publicOrigin + p)}</loc>${mod === null ? "" : `<lastmod>${mod}</lastmod>`}</url>`;
+    })
     .join("");
   const body = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>\n`;
   return new Response(body, { status: 200, headers: { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": CACHE } });

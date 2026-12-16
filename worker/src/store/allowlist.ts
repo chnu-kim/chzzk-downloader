@@ -97,15 +97,21 @@ export function allowDenied(db: Db, channelId: string, by: string, now: number):
  * 차단(예전의 "허가 빼기", allowlist-open.md §3.3): 허가 행이 있으면 지우고, 행 유무와 무관하게 그 채널의 세션 전부 revoked(disallowed) + 위임·초대 삭제,
  * 그리고 blocked 행을 쓴다(자동 허가만 막는다). 허가 행이 없어도 차단 행만 쓴다(B3). 관리자는 행이 있어도 409(is_admin)이고 아무것도 쓰지 않는다.
  * 허가 행도 차단 행도 없는 쪽이 아니라 "이미 차단된 채널(허가 없음)"이 not_found이고 아무것도 쓰지 않는다(일어나지 않은 차단을 감사에 남기지 않는다).
- * 세션 폐기는 허가 행이 없어도 한다(관리자 목록에서 빠진 옛 관리자는 행 없이 세션이 있고, 차단 뒤 다시 허가하면 옛 세션이 살아나므로)
+ * 세션 폐기는 허가 행이 없어도 한다(관리자 목록에서 빠진 옛 관리자는 행 없이 세션이 있고, 차단 뒤 다시 허가하면 옛 세션이 살아나므로).
+ * erase(이용자의 삭제 요청 처리, 처리방침 제10조): 차단 행에 채널 이름을 남기지 않고(채널 ID·시각만), 거부 기록과 끊긴 로그인 기록의 이름도 지운다.
+ * 이미 차단된 채널도 이름을 지우러 다시 처리할 수 있다(not_found가 아니다)
  */
-export function disallow(db: Db, channelId: string, by: string, admins: readonly string[], now: number): DisallowResult {
+export function disallow(db: Db, channelId: string, by: string, admins: readonly string[], now: number, erase = false): DisallowResult {
   if (!CHANNEL_ID.test(channelId)) return { ok: false, code: "bad_channel_id" };
   if (admins.includes(channelId)) return { ok: false, code: "is_admin" };
   const row = db.first<{ channel_name: string | null }>("SELECT channel_name FROM allowlist WHERE channel_id = ?", channelId);
-  if (row === null && db.first("SELECT 1 AS x FROM blocked WHERE channel_id = ?", channelId) !== null) return { ok: false, code: "not_found" };
-  // 이름은 지운 허가 행의 것, 없으면 거부 기록의 것
-  const name = row !== null ? row.channel_name : (db.first<{ channel_name: string | null }>("SELECT channel_name FROM denied WHERE channel_id = ?", channelId)?.channel_name ?? null);
+  if (!erase && row === null && db.first("SELECT 1 AS x FROM blocked WHERE channel_id = ?", channelId) !== null) return { ok: false, code: "not_found" };
+  // 이름은 지운 허가 행의 것, 없으면 거부 기록의 것. 삭제 요청 처리면 남기지 않는다
+  const name = erase ? null : row !== null ? row.channel_name : (db.first<{ channel_name: string | null }>("SELECT channel_name FROM denied WHERE channel_id = ?", channelId)?.channel_name ?? null);
+  if (erase) {
+    db.run("DELETE FROM denied WHERE channel_id = ?", channelId);
+    db.run("UPDATE session SET channel_name = NULL WHERE channel_id = ?", channelId);
+  }
   if (row !== null) db.run("DELETE FROM allowlist WHERE channel_id = ?", channelId);
   // 세션·위임·초대는 허가 행의 유무와 관계없이 지운다: 관리자 목록에서 빠진 옛 관리자처럼 행 없이 세션이 있는 채널이 있고,
   // 남겨 두면 차단 뒤 다시 허가될 때 옛 토큰이 살아난다(sessions.ts 판정이 다시 생긴 행을 본다)
@@ -242,13 +248,15 @@ export function adminView(db: Db, now: number): AdminView {
   const blocked = db.all<BlockedRow>(`SELECT channel_id, channel_name, blocked_by, blocked_at FROM blocked ORDER BY blocked_at DESC, channel_id LIMIT ${ADMIN_LIST_MAX}`);
   const blockedTotal = db.first<{ n: number }>("SELECT count(*) AS n FROM blocked")?.n ?? 0;
   const denied = db.all<DeniedRow>(
-    "SELECT d.channel_id, d.channel_name, d.first_at, d.last_at, d.attempts, EXISTS (SELECT 1 FROM blocked b WHERE b.channel_id = d.channel_id) AS blocked FROM denied d ORDER BY d.last_at DESC, d.channel_id LIMIT 200",
+    // 보관 기간이 지난 행은 청소가 지우기 전에도 보이지 않는다(처리방침 제3조 ‘기간이 지난 기록은 화면에서 바로 빠진다’)
+    "SELECT d.channel_id, d.channel_name, d.first_at, d.last_at, d.attempts, EXISTS (SELECT 1 FROM blocked b WHERE b.channel_id = d.channel_id) AS blocked FROM denied d WHERE d.last_at > ? ORDER BY d.last_at DESC, d.channel_id LIMIT 200",
+    now - DENIED_KEEP_MS,
   );
   const sessions = db.all<SessionRow>(
     "SELECT id, kind, channel_id, channel_name, client, created_at, last_seen_at, recovered FROM session WHERE status = 'active' AND expires_at > ? ORDER BY created_at DESC, id LIMIT 200",
     now,
   );
-  const log = db.all<AuditRow>("SELECT at, actor, action, target FROM audit ORDER BY id DESC LIMIT 50");
+  const log = db.all<AuditRow>("SELECT at, actor, action, target FROM audit WHERE at > ? ORDER BY id DESC LIMIT 50", now - AUDIT_KEEP_MS);
   return {
     allowlist: allowlist.map((r) => ({
       channelId: r.channel_id,

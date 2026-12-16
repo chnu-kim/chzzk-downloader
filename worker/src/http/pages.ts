@@ -7,7 +7,9 @@ import type { EntryContext } from "../core/entry";
 import { html, type SafeHtml } from "../core/html";
 import type { DoneView } from "../store/types";
 import { COPY } from "./copy";
+import { formatDate } from "./format";
 import { HELP } from "./help.generated";
+import { LEGAL } from "./legal.generated";
 import { icon, type WorkerIconName } from "./icon";
 import { htmlPage, type Nav } from "./layout";
 import { linkButton, notice } from "./ui";
@@ -138,11 +140,19 @@ export function outdatedPage(config: Config): Response {
   });
 }
 
+/** 지금 이용약관의 시행일(D49 형식). 원천 site/legal/terms.md의 ‘시행:’ 줄이다 */
+export function termsEffective(): string {
+  const iso = LEGAL.find((d) => d.slug === "terms")?.effective ?? null;
+  const m = iso === null ? null : /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (m === null) throw new Error("이용약관 시행일이 없다");
+  return formatDate({ y: Number(m[1]), mo: Number(m[2]), d: Number(m[3]), h: 0, mi: 0 });
+}
+
 /** 로그인 전 고지 네 줄(받는 정보·쓰는 곳·받지 않는 정보·끊는 길) + 처리방침 링크. 내 기기·초대·앱 로그인 확인이 같이 쓴다 */
 export function consentBlock(use: string = COPY.landing.consent.use): SafeHtml {
   const c = COPY.landing.consent;
-  // 로그인 직전에 약관 동의와 두 문서를 함께 보인다(이용약관 제3조 ②, 처리방침 제3조·제7조)
-  return html`<h2>${COPY.consentTitle}</h2><ul><li>${c.collect}</li><li>${use}</li><li>${c.keep}</li><li>${c.exclude}</li><li>${c.revoke}</li></ul><p>${c.terms}</p><ul class="status-links"><li><a href="/terms">${COPY.termsTitle}</a></li><li><a href="/privacy">${COPY.privacyTitle}</a></li></ul>`;
+  // 로그인 직전에 약관 동의와 두 문서를 함께 보인다(이용약관 제3조 ②, 처리방침 제3조·제7조). 약관 시행일을 적어 약관이 바뀌면 다음 로그인 화면이 알린다(제4조 ③)
+  return html`<h2>${COPY.consentTitle}</h2><ul><li>${c.collect}</li><li>${use}</li><li>${c.keep}</li><li>${c.exclude}</li><li>${c.revoke}</li></ul><p>${c.terms(termsEffective())}</p><ul class="status-links"><li><a href="/terms">${COPY.termsTitle}</a></li><li><a href="/privacy">${COPY.privacyTitle}</a></li></ul>`;
 }
 
 /**
@@ -201,7 +211,9 @@ function doneParts(r: DoneR, view: DoneView | null, entry: EntryContext): DonePa
       const reason = view?.denyReason ?? null;
       const d = reason === "daily_limit" ? COPY.doneDenied.dailyLimit : reason === "blocked" ? COPY.doneDenied.blocked : null;
       const title = d?.title ?? COPY.doneDenied.title;
-      const text = d === null ? html`<p>${COPY.doneDenied.body}</p><p>${COPY.doneDenied.next}</p>` : html`<p>${d.body}</p>`;
+      // 자동화된 결정 고지(처리방침 #automated): 어느 거부든 자동으로 정해졌다는 사실과 다시 검토받는 길
+      const auto = html`<p>${COPY.doneDenied.auto} <a href="/privacy#automated">${COPY.privacyTitle}: ${COPY.doneDenied.autoLink}</a></p>`;
+      const text = d === null ? html`<p>${COPY.doneDenied.body}</p><p>${COPY.doneDenied.next}</p>${auto}` : html`<p>${d.body}</p>${auto}`;
       return {
         title,
         head: statusTitle("circle-x", "danger", title),

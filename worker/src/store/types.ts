@@ -194,7 +194,8 @@ export type DelegatedChannel = { readonly channelId: string; readonly channelNam
 export type EditorView = { readonly channelId: string; readonly channelName: string; readonly since: number; readonly status: "active" | "pending" };
 export type EditorsView = { readonly editors: readonly EditorView[]; readonly pendingInviteUntil: number | null };
 /** /me 화면 한 번의 RPC: 내 기기 + 맡은 채널 + 내 편집자 수(사이트 개편 /me 편집자 절, worker.md 구현 중 변경 사이트 개편 ②) */
-export type MePageView = { readonly sessions: readonly MySessionView[]; readonly delegated: readonly DelegatedChannel[]; readonly editors: number };
+/** allowed: 이 채널이 앱을 쓸 수 있는지(허가 행 또는 관리자, admission). 옛 DO의 응답에는 없다(null) */
+export type MePageView = { readonly sessions: readonly MySessionView[]; readonly delegated: readonly DelegatedChannel[] | null; readonly editors: number | null; readonly allowed: boolean | null };
 export type CreateInviteResult =
   | { readonly ok: true; readonly token: string; readonly expiresAt: number }
   | { readonly ok: false; readonly code: "limit" | "not_allowed" | "bad_request" };

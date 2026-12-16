@@ -166,14 +166,16 @@ describe("문서 목록·이전/다음·이 페이지에서", () => {
       for (const href of hrefsIn(mainOf(t)).filter((h) => h.startsWith("#"))) expect(ids).toContain(href.slice(1));
     });
 
-    it(`${page.slug}: 요지·수정일·관련 문서 2~4개가 있고, 1200 미만용 문서 목록 지름길이 위치 줄 안에 있다`, async () => {
+    it(`${page.slug}: 요지·수정일·관련 문서 2~4개가 있고, 위치 줄의 첫 칸이 문서 목록으로 가는 유일한 지름길이다`, async () => {
       expect(page.summary).not.toBeNull();
       expect(page.updated).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(page.related.length).toBeGreaterThanOrEqual(2);
       expect(page.related.length).toBeLessThanOrEqual(4);
       const t = await pageText(path);
       for (const r of page.related) expect(mainOf(t)).toContain(`<li><a href="/docs/${r}">${docOf(r)?.title ?? "?"}</a></li>`);
-      expect(navOf(t, "crumbs")).toContain(`<a class="crumbs-home" href="/docs">${COPY.docsNav}</a>`);
+      // 같은 곳(/docs)으로 가는 링크가 위치 줄에 둘이 아니다(사이트 개편 2회차: crumbs-home을 거뒀다)
+      expect(navOf(t, "crumbs")).toContain(`<li><a href="/docs">${COPY.docsTitle}</a>`);
+      expect(count(navOf(t, "crumbs"), /href="\/docs"/g)).toBe(1);
     });
 
     it(`${page.slug}: 본문의 사이트 안 링크는 모두 있는 장·절을 가리킨다`, async () => {
@@ -277,8 +279,8 @@ describe("문서 본문의 사실은 코드 상수와 같다", () => {
     expect(text).toContain(`${String(INVITE_TTL_MS / 86_400_000)}일`);
   });
 
-  it("도움말 editors 첫 제목은 앱 help.editors.title과 같은 글자이고 문서 장 제목도 같다", () => {
-    expect(docOf("editors")?.title).toBe(HELP.find((h) => h.id === "editors")?.title);
+  it("도움말 editors·cli 절 이름은 문서 장 제목과 다르다(/help 한 화면에서 같은 이름 링크가 서로 다른 곳으로 가지 않게, 2.4.4)", () => {
+    for (const id of ["editors", "cli"]) expect(docOf(id)?.title).not.toBe(HELP.find((h) => h.id === id)?.title);
   });
 });
 

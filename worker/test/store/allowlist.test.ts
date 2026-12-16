@@ -1,8 +1,10 @@
 // 허용목록·거부 기록·관리 화면(worker.md 구현 중 변경 20·22).
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { recordDenied } from "../../src/store/allowlist";
+import { AUDIT_KEEP_MS, DENIED_KEEP_MS, recordDenied } from "../../src/store/allowlist";
 import { A1, ADMINS, B2, C3, D4, T0, appLogin, begin, closedStub, freshStub, meter, query, sha, webLogin } from "./helpers";
+
+const DAY_MS = 86_400_000;
 
 const deny = async (stub: ReturnType<typeof freshStub>, channelId: string, name: string, now: number) => {
   const b = await begin(stub, { now });
@@ -189,5 +191,58 @@ describe("관리 화면·내 세션", () => {
     expect((await stub.webCheck(await sha(web.cookieToken), ADMINS, T0 + 5)).ok).toBe(true);
     expect(await stub.mySessions("x", T0)).toEqual([]);
     expect((await stub.mySessions(B2, T0 + 5)).map((s) => s.kind)).toEqual(["web"]);
+  });
+});
+
+describe("삭제 요청 처리(erase)·보관 기간 필터·meView(사이트 개편 2회차)", () => {
+  it("L10 erase 차단: 허가·위임을 지우고 로그인을 끊는 것은 보통 차단과 같고, 차단 행·거부 기록·끊긴 로그인에 채널 이름을 남기지 않는다", async () => {
+    const stub = await closedStub();
+    await stub.allow(B2, "", A1, T0);
+    await appLogin(stub, { channelId: B2, name: "지울 채널" });
+    await query(stub, "INSERT INTO denied (channel_id, channel_name, first_at, last_at, attempts) VALUES (?, '지울 채널', ?, ?, 1)", B2, T0, T0);
+    expect(await stub.disallow(B2, A1, ADMINS, T0 + 1, true)).toEqual({ ok: true });
+    expect(await query(stub, "SELECT count(*) AS n FROM allowlist WHERE channel_id = ?", B2)).toEqual([{ n: 0 }]);
+    expect(await query(stub, "SELECT channel_id, channel_name, blocked_by FROM blocked")).toEqual([{ channel_id: B2, channel_name: null, blocked_by: A1 }]);
+    expect(await query(stub, "SELECT count(*) AS n FROM denied WHERE channel_id = ?", B2)).toEqual([{ n: 0 }]);
+    expect(await query(stub, "SELECT status, channel_name FROM session WHERE channel_id = ?", B2)).toEqual([{ status: "revoked", channel_name: null }]);
+    expect(await query(stub, "SELECT actor, target FROM audit WHERE action = 'disallow'")).toEqual([{ actor: A1, target: B2 }]);
+  });
+
+  it("L11 이미 이름과 함께 차단된 채널도 erase로 다시 처리해 이름을 지운다(보통 차단은 not_found)", async () => {
+    const stub = await closedStub();
+    await stub.allow(B2, "", A1, T0);
+    await appLogin(stub, { channelId: B2, name: "지울 채널" });
+    expect(await stub.disallow(B2, A1, ADMINS, T0 + 1)).toEqual({ ok: true });
+    expect(await query(stub, "SELECT channel_name FROM blocked")).toEqual([{ channel_name: "지울 채널" }]);
+    expect(await stub.disallow(B2, A1, ADMINS, T0 + 2)).toEqual({ ok: false, code: "not_found" });
+    expect(await stub.disallow(B2, A1, ADMINS, T0 + 3, true)).toEqual({ ok: true });
+    expect(await query(stub, "SELECT channel_name, blocked_at FROM blocked")).toEqual([{ channel_name: null, blocked_at: T0 + 3 }]);
+    expect(await query(stub, "SELECT channel_name FROM session WHERE channel_id = ?", B2)).toEqual([{ channel_name: null }]);
+    // erase도 관리자·형식 검사는 같다
+    expect(await stub.disallow(A1, A1, ADMINS, T0 + 4, true)).toEqual({ ok: false, code: "is_admin" });
+    expect(await stub.disallow("xyz", A1, ADMINS, T0 + 4, true)).toEqual({ ok: false, code: "bad_channel_id" });
+  });
+
+  it("L12 adminView는 보관 기간이 지난 거부 기록·관리 기록을 청소 전에도 보이지 않는다(처리방침 제3조)", async () => {
+    const stub = await closedStub();
+    const now = T0 + 400 * DAY_MS;
+    await query(stub, "INSERT INTO denied (channel_id, channel_name, first_at, last_at, attempts) VALUES (?, 'old', ?, ?, 1)", C3, now - DENIED_KEEP_MS, now - DENIED_KEEP_MS);
+    await query(stub, "INSERT INTO denied (channel_id, channel_name, first_at, last_at, attempts) VALUES (?, 'new', ?, ?, 1)", D4, now - DENIED_KEEP_MS + 1, now - DENIED_KEEP_MS + 1);
+    await query(stub, "INSERT INTO audit (at, actor, action, target) VALUES (?, 'x', 'allow', 'old')", now - AUDIT_KEEP_MS);
+    await query(stub, "INSERT INTO audit (at, actor, action, target) VALUES (?, 'x', 'allow', 'new')", now - AUDIT_KEEP_MS + 1);
+    const v = await stub.adminView(now);
+    expect(v.denied.map((d) => d.channelId)).toEqual([D4]);
+    expect(v.audit.map((a) => a.target)).toEqual(["new"]);
+  });
+
+  it("L13 meView.allowed: 허가 행·관리자는 true, 허가가 없는 채널·형식 밖은 false", async () => {
+    const stub = await closedStub();
+    await stub.allow(B2, "", A1, T0);
+    expect((await stub.meView(B2, ADMINS, T0)).allowed).toBe(true);
+    expect((await stub.meView(A1, ADMINS, T0)).allowed).toBe(true);
+    expect((await stub.meView(C3, ADMINS, T0)).allowed).toBe(false);
+    expect(await stub.meView("xyz", ADMINS, T0)).toEqual({ sessions: [], delegated: [], editors: 0, allowed: false });
+    expect(await stub.disallow(B2, A1, ADMINS, T0 + 1)).toEqual({ ok: true });
+    expect((await stub.meView(B2, ADMINS, T0 + 2)).allowed).toBe(false);
   });
 });

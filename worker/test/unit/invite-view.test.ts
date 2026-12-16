@@ -113,8 +113,9 @@ describe("renderInviteConfirm(로그인한 확인)", () => {
     // [취소]가 처음으로 가므로 링크 묶음에 [처음으로]를 겹치지 않는다
     expect(m).not.toContain(`>${COPY.home}</a>`);
     expect(m).not.toContain('href="/privacy"');
-    // 확인 제목은 ?로 끝난다(terms.json allow)
-    expect(h1Of(t).endsWith("?")).toBe(true);
+    // 확인 제목은 명사형이다(합쇼체 웹 deck에서 해요체 의문형을 쓰지 않는다, confirm-title-haeyo)
+    expect(h1Of(t)).toBe(COPY.invite.confirm.title("합성주인"));
+    expect(h1Of(t).endsWith("?")).toBe(false);
   });
 
   it("두 이름은 이스케이프된다", async () => {

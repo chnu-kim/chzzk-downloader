@@ -71,7 +71,9 @@ describe.each(PAGES)("%s", (path) => {
     expect(count(header, /aria-current="page"/g)).toBe(path === "/help" ? 1 : 0);
     const docsNavHtml = /<nav class="docs-nav"[\s\S]*?<\/nav>/.exec(t)?.[0] ?? "";
     expect(docsNavHtml).toContain(`<a href="${path}" aria-current="page">`);
-    expect(count(t, /aria-current="page"/g)).toBe(path === "/help" ? 2 : 1);
+    // 위치 줄(crumbs)의 마지막 칸도 이 페이지다(문서 장과 같은 길 찾기, legal-no-crumbs)
+    expect(navOfCrumbs(t)).toContain('aria-current="page"');
+    expect(count(t, /aria-current="page"/g)).toBe(path === "/help" ? 3 : 2);
     const footer = /<footer[\s\S]*<\/footer>/.exec(t)?.[0] ?? "";
     for (const p of PAGES) expect(footer).toContain(`href="${p}">${TITLES[p]}</a></li>`);
     expect(t).toContain(COPY.notice.unofficial);
@@ -98,13 +100,16 @@ describe.each(PAGES)("%s", (path) => {
   });
 });
 
+/** 위치 줄 nav */
+const navOfCrumbs = (t: string): string => /<nav class="crumbs"[\s\S]*?<\/nav>/.exec(t)?.[0] ?? "";
+
 describe("/help", () => {
   const helpText = async (): Promise<string> => (await new Browser().get("/help")).text();
   const sectionOf = (t: string, id: string): string => new RegExp(`<section class="help-topic" aria-labelledby="${id}">([\\s\\S]*?)</section>`).exec(t)?.[1] ?? "";
 
   it("h1 다음은 요지(helpIntro) 한 문단이고, 차례는 묶음 이름 + 절 링크다(묶음 순서 = HELP_GROUPS)", async () => {
     const t = await helpText();
-    expect(t).toContain(`</h1><p class="lead">${escapeHtml(COPY.helpIntro)}</p><nav class="toc help-toc" aria-labelledby="help-toc-title"><p class="toc-title" id="help-toc-title">${COPY.helpToc}</p>`);
+    expect(t).toContain(`</h1><p class="lead">${escapeHtml(COPY.helpIntro)}</p><nav class="toc help-toc" aria-labelledby="help-toc-title"><p class="toc-title" id="help-toc-title">${COPY.tocTitle}</p>`);
     const toc = /<nav class="toc help-toc"[\s\S]*?<\/nav>/.exec(t)?.[0] ?? "";
     const names = [...toc.matchAll(/<p class="toc-group" id="toc-([a-z]+)">([^<]+)<\/p><ul aria-labelledby="toc-\1">/g)].map((m) => [m[1], m[2]]);
     expect(names).toEqual(HELP_GROUPS.map((g) => [g.key, HELP_GROUP_LABELS[g.key]]));
@@ -273,7 +278,7 @@ describe("/privacy", () => {
     for (const r of [
       row("로그인 진행 정보", `로그인을 시작한 때부터 ${num(FLOW_TTL_MS / MIN)}분, 또는 로그인이 끝난 때부터 ${num(FLOW_DONE_TTL_MS / MIN)}분 가운데 늦은 때까지`),
       row("웹사이트 로그인", `로그인한 때부터 ${num(WEB_TTL_MS / HOUR)}시간`),
-      row("앱 로그인", `접근 토큰 ${num(ACCESS_TTL_MS / HOUR)}시간, 갱신 토큰 ${num(REFRESH_TTL_MS / DAY)}일(쓸 때마다 다시 ${num(REFRESH_TTL_MS / DAY)}일), 한 번 로그인하면 길어도 ${num(SESSION_MAX_MS / DAY)}일`),
+      row("앱 로그인", `로그인 토큰 ${num(ACCESS_TTL_MS / HOUR)}시간, 갱신 토큰 ${num(REFRESH_TTL_MS / DAY)}일(쓸 때마다 다시 ${num(REFRESH_TTL_MS / DAY)}일), 한 번 로그인하면 길어도 ${num(SESSION_MAX_MS / DAY)}일`),
       row("끊은 로그인(로그아웃, 기기 끊기, 관리자 처리, 허가 취소, 토큰 재사용 감지)", `끊은 때부터 ${num(REVOKED_KEEP_MS / DAY)}일`),
       row("거부 기록", `마지막 시도 뒤 ${num(DENIED_KEEP_MS / DAY)}일. 최근 ${num(DENIED_CAP)}개 채널까지만 보관하고, 넘으면 오래된 것부터 삭제. 관리자가 허가하거나 정리하면 그때 삭제`),
       row("관리 기록", `처리한 때부터 ${num(AUDIT_KEEP_MS / DAY)}일. 그 전이라도 최근 ${num(AUDIT_CAP)}건을 넘으면 오래된 것부터 삭제`),
@@ -285,11 +290,11 @@ describe("/privacy", () => {
     }
     // 기간을 정하지 않는 기록은 그 사실을 그대로 말한다(기간을 지어내지 않는다)
     expect(t).toContain(row("허가 기록", "허가가 유지되는 동안. 관리자가 차단하거나 이용자의 삭제 요청을 처리하면 그때 삭제"));
-    expect(t).toContain(row("차단 기록", "관리자가 그 채널을 다시 허가해 차단을 풀 때까지. 차단한 채널이 다시 자동으로 허가되는 것을 막는 데 필요해 기간을 미리 정하지 않으며(법 제15조 제1항 제6호), 서비스를 끝내면 삭제"));
+    expect(t).toContain(row("차단 기록", "관리자가 그 채널을 다시 허가해 차단을 풀 때까지. 차단한 채널이 다시 자동으로 허가되는 것을 막는 데 필요해 기간을 미리 정하지 않으며(법 제15조 제1항 제6호), 서비스를 끝내면 삭제. 삭제 요청으로 만든 차단 기록에는 채널 이름이 없음"));
     // 자동 허가 기준(하루 허가 수의 기본값) = 코드 상수(privacy-automated-decision-criteria)
     expect(t).toContain(`기본 ${num(AUTO_ALLOW_DEFAULT_CAP)}개 채널`);
     // 정리 작업 주기 = sweep 상수
-    expect(t).toContain(`기록이 새로 쓰이면 ${num(SWEEP_DELAY_MS / MIN)}분 뒤에 돌고, 그 뒤로는 지울 기록이 남아 있는 동안 ${num(SWEEP_INTERVAL_MS / HOUR)}시간 간격으로 돕니다.`);
+    expect(t).toContain(`기록이 새로 쓰이면 ${num(SWEEP_DELAY_MS / MIN)}분 뒤에 돌고, 그 뒤로는 짧게 남는 기록(${["로그인 진행 정보", "로그인 기록", "거부 기록", "초대", "끝낸 맡긴 관계"].join("\u2060·\u2060")})이 남아 있는 동안 ${num(SWEEP_INTERVAL_MS / HOUR)}시간 간격으로 돕니다. 관리 기록처럼 오래 남는 기록만 남으면 가장 먼저 기간이 끝나는 때에 맞춰 돕니다.`);
   });
 
   it("쿠키 표: 이름 셋과 유지 기간 = 쿠키 Max-Age", async () => {
@@ -393,7 +398,7 @@ describe("/terms", () => {
     const t = await (await new Browser().get("/terms")).text();
     expect(t).toContain("다만 운영자에게 고의 또는 중대한 과실이 있는 경우는 그렇지 않습니다");
     expect(t).toContain('<a href="/privacy">개인정보 처리방침</a>');
-    expect(t).toContain('<a href="/licenses">오픈소스 라이선스</a>');
+    expect(t).toContain(`<a href="/licenses">${COPY.licensesTitle}</a>`);
     expect(t).not.toContain("github.com");
   });
 });

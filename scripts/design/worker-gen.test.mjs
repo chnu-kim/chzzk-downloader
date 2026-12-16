@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { APP_NOTICE, PATHS, ROOT, SHOT_BUDGET, SHOT_SCALE, SHOTS, TARGETS, WORKER_ICONS, assetSizeErrors, check, figureSizes, icoLayers, idsErrors, main, pngSize, readSite, webpSize, write } from './worker-gen.mjs';
+import { APP_NOTICE, PATHS, appLicenseText, ROOT, SHOT_BUDGET, SHOT_SCALE, SHOTS, TARGETS, WORKER_ICONS, assetSizeErrors, check, figureSizes, icoLayers, idsErrors, main, pngSize, readSite, webpSize, write } from './worker-gen.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'worker-gen.mjs');
 const tmp = mkdtempSync(join(tmpdir(), 'worker-gen-'));
@@ -128,7 +128,7 @@ test('깨끗한 씨앗: --check는 0, 생성물은 원천에서 나온다', () =
   for (const n of WORKER_ICONS) assert.ok(icons.includes(`name: '${n}'`), n);
   assert.ok(!icons.includes("name: 'x'"), 'Worker가 쓰는 아이콘만 옮긴다');
   assert.match(readFileSync(join(d, PATHS.out.assets), 'utf8'), /"og\.png": \{ type: "image\/png", hash: "[0-9a-f]{16}", b64: "[A-Za-z0-9+/=]+" \}/);
-  assert.match(readFileSync(join(d, PATHS.out.licenses), 'utf8'), /^\/\/ [^\n]*\nexport const LICENSES = \[\{ name: "Lucide", text: "Lucide icons[^\n]*\}, \{ name: "hls\.js", text: "hls\.js \(fake 8\.8\.8\)[^\n]*\}\] as const;\nexport const APP_LICENSE = "Required Notice: Copyright 2026 VOD 클립 다운로더 운영자\(개인 개발자\)\\n\\n# PolyForm Strict License 1\.0\.0\\n\\nhttps:\/\/polyformproject\.org\/licenses\/strict\/1\.0\.0\\n\\nterms\\n";\n$/);
+  assert.match(readFileSync(join(d, PATHS.out.licenses), 'utf8'), /^\/\/ [^\n]*\nexport const LICENSES = \[\{ name: "Lucide", text: "Lucide icons[^\n]*\}, \{ name: "hls\.js", text: "hls\.js \(fake 8\.8\.8\)[^\n]*\}\] as const;\nexport const APP_LICENSE = "Required Notice: Copyright 2026 VOD 클립 다운로더 운영자\(개인 개발자\)\\n\\nPolyForm Strict License 1\.0\.0\\n\\nhttps:\/\/polyformproject\.org\/licenses\/strict\/1\.0\.0\\n\\nterms\\n";\n$/);
   assert.match(readFileSync(join(d, PATHS.out.help), 'utf8'), /^ {2}\{"id":"a-one","title":"첫 도움말","blocks":\[/m);
   const docs = readFileSync(join(d, PATHS.out.docs), 'utf8');
   // 묶음: slug는 문서 제목·요지로, "/terms"는 정책 제목·요지로 채운다. 문서 순서 = 목록 순서
@@ -429,4 +429,17 @@ test('사용법 오류는 2', () => {
 
 test('저장소: 생성물이 원천과 같다(--check 전부)', () => {
   assert.deepEqual(check(ROOT), []);
+});
+
+test('appLicenseText: 첫 줄은 운영자 표기, 제목 #·강조 ***·**·<주소> 꺾쇠만 걷고 원문 글자는 그대로다', () => {
+  const src = 'Required Notice: 원래 표기\n\n# PolyForm Strict License 1.0.0\n\n<https://polyformproject.org/licenses/strict/1.0.0>\n\n## Acceptance\n\nIn order to get ***any*** license, you must **agree** to them.\n';
+  const out = appLicenseText(src);
+  assert.equal(out.split('\n')[0], APP_NOTICE);
+  assert.match(out, /^PolyForm Strict License 1\.0\.0$/m);
+  assert.match(out, /^Acceptance$/m);
+  assert.match(out, /^https:\/\/polyformproject\.org\/licenses\/strict\/1\.0\.0$/m);
+  assert.match(out, /In order to get any license, you must agree to them\./);
+  assert.doesNotMatch(out, /[#*<>]/);
+  assert.throws(() => appLicenseText('# 다른 첫 줄\n'), /Required Notice/);
+  assert.throws(() => appLicenseText('Required Notice: x\n# MIT License\n'), /PolyForm/);
 });

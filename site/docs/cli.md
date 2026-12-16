@@ -13,7 +13,7 @@
 : 운영체제별 실행 파일
 | 운영체제 | 실행 파일 |
 |---|---|
-| Windows | 설치 폴더의 `chzzk-cli.exe`. 보통 `%LOCALAPPDATA%\VOD 클립 다운로더`에 있습니다. |
+| Windows | 설치 폴더의 `chzzk-cli.exe`. 설치 프로그램(.exe)으로 설치했으면 보통 `%LOCALAPPDATA%\VOD 클립 다운로더`, MSI로 설치했으면 보통 `C:\Program Files\VOD 클립 다운로더`에 있습니다. |
 | macOS | `/Applications/VOD 클립 다운로더.app/Contents/MacOS/chzzk-app` |
 | Linux | 설치한 `chzzk-app` 또는 AppImage 파일 |
 
@@ -51,8 +51,8 @@ chzzk-app login
 |---|---|
 | `download 주소` | 영상을 받습니다. 주소를 여럿 주면 차례로 받습니다. |
 | `info 주소` | 제목·채널·종류·화질 목록과 받을 수 있는지를 보여 줍니다. 받지는 않습니다. |
-| `status` | 로그인 상태와 앱 버전을 보여 줍니다 |
-| `login` | 브라우저를 열어 로그인합니다 |
+| `status` | 로그인 상태와 앱 버전을 보여 줍니다. |
+| `login` | 브라우저를 열어 로그인합니다. |
 | `help` | 사용법을 보여 줍니다. `help download`처럼 명령 하나만 볼 수도 있습니다. |
 
 ```
@@ -107,4 +107,4 @@ chzzk-app download https://chzzk.naver.com/video/1234567 --audio --out 다른폴
 
 명령줄에서 받는 중에는 앱을 열 수 없습니다. 받기가 끝난 뒤 여세요.
 
-문제가 생기면 앱을 열어 설정 › 정보의 [문제 보고용 정보 복사]를 누른 뒤 [문의 메일](mailto:chanuuuu@naver.com)로 보내 주세요.
+문제가 생기면 앱을 열어 설정 › 정보의 [문제 보고용 정보 복사]를 누른 뒤 [문의 메일](mailto:chanuuuu@naver.com)로 보내세요.

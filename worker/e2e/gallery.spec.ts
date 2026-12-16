@@ -130,6 +130,23 @@ for (const vp of VIEWPORTS) {
             const { visited, missing } = await focusRingMissing(page);
             expect.soft(visited, "Tab으로 도달한 요소 수").toBeGreaterThan(3);
             expect.soft(missing, "forced-colors에서 포커스 링(outline-style)이 없는 요소").toEqual([]);
+            // 모든 아이콘이 시스템 글자색이다(경고·회색이 고대비 테마에 남지 않는다, K8). 링크·버튼 안의 아이콘은 그 글자색(LinkText·ButtonText)을 따른다
+            const offColor = await page.evaluate(() => {
+              const sys = (c: string) => {
+                const probe = document.createElement("span");
+                probe.style.color = c;
+                document.body.append(probe);
+                const v = getComputedStyle(probe).color;
+                probe.remove();
+                return v;
+              };
+              const ok = new Set(["CanvasText", "LinkText", "ButtonText", "HighlightText", "GrayText"].map(sys));
+              return [...document.querySelectorAll("svg.icon")].flatMap((el) => {
+                const c = getComputedStyle(el).color;
+                return ok.has(c) ? [] : [`${el.parentElement?.className ?? "?"} ${c}`];
+              });
+            });
+            expect.soft(offColor, "forced-colors에서 시스템 색이 아닌 아이콘").toEqual([]);
           }
 
           if (mode.colorScheme === "dark" && mode.contrast === "more") {
@@ -173,7 +190,7 @@ test.describe("320 리플로우", () => {
   }
 });
 
-test("페이지 목록은 서른넷이고 이름이 겹치지 않는다", () => {
-  expect(PAGES.length).toBe(34);
-  expect(new Set(PAGES.map((p) => p.name)).size).toBe(34);
+test("페이지 목록은 서른다섯이고 이름이 겹치지 않는다", () => {
+  expect(PAGES.length).toBe(35);
+  expect(new Set(PAGES.map((p) => p.name)).size).toBe(35);
 });

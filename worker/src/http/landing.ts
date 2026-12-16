@@ -16,6 +16,7 @@ import { renderMe } from "./me-view";
 import { currentNotice } from "./notice";
 import { NEXT, noticePage } from "./pages";
 import { releaseBucket } from "./r2";
+import { missingRpc } from "./rpc";
 import { loadSums } from "./releases";
 import { guardWebPost, memberNav, readWebSession, seeOther, setCookieHeaders } from "./web-session";
 import { LATEST_MAX } from "./update";
@@ -118,7 +119,7 @@ export async function download(req: Request, ctx: Ctx): Promise<Response> {
 }
 
 /**
- * GET /me: 늘 200. 웹 세션이 없으면 로그인 안내와 [치지직으로 로그인], 있으면 내 기기 표(DO 1회).
+ * GET /me: 늘 200. 웹 세션이 없으면 로그인 안내와 [치지직으로 로그인], 있으면 내 기기 표(DO 2회: 웹 세션 확인 webCheck + meView).
  * flash(303 뒤 알림)는 한 번 그리고 같은 응답에서 지운다. 형식 밖·끝난 세션 쿠키도 여기서 지운다
  */
 export async function mePage(req: Request, ctx: Ctx): Promise<Response> {
@@ -127,12 +128,14 @@ export async function mePage(req: Request, ctx: Ctx): Promise<Response> {
   const headers = setCookieHeaders([r.ok ? null : r.clear, f.clear]);
   const base = { flash: f.kind, ...(headers === undefined ? {} : { headers }) } as const;
   if (!r.ok) return renderMe(ctx.config, { ...base, nav: { kind: "anon" }, member: null });
-  // 배포 창에서 새 Worker가 meView가 없는 옛 DO를 만나면 기기 표만 그린다(편집자 절 없음)
+  // 배포 창에서 새 Worker가 meView가 없는 옛 DO를 만나면 기기 표만 그린다(편집자 절·허가 상태 없음). 다른 DO 예외는 그대로 던진다(500)
   const v = await ctx.store.meView(r.s.channelId, ctx.config.adminChannelIds, ctx.now).catch(async (e: unknown) => {
-    if (!(e instanceof TypeError && e.message.includes("RPC") && e.message.includes('"meView"'))) throw e;
-    return { sessions: await ctx.store.mySessions(r.s.channelId, ctx.now), delegated: null, editors: null };
+    if (!missingRpc(e, "meView")) throw e;
+    return { sessions: await ctx.store.mySessions(r.s.channelId, ctx.now), delegated: null, editors: null, allowed: null };
   });
-  const member = { csrf: r.s.csrf, currentSessionId: r.s.sessionId, expiresAt: r.s.expiresAt, devices: v.sessions, delegated: v.delegated, editors: v.editors };
+  // 옛 DO(허가 상태 필드 없음)의 응답은 null로 받는다
+  const allowed = typeof v.allowed === "boolean" ? v.allowed : null;
+  const member = { csrf: r.s.csrf, currentSessionId: r.s.sessionId, expiresAt: r.s.expiresAt, devices: v.sessions, delegated: v.delegated, editors: v.editors, allowed };
   return renderMe(ctx.config, { ...base, nav: memberNav(r.s), member });
 }
 

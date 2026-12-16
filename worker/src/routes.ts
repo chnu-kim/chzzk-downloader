@@ -192,7 +192,8 @@ export const notFoundKind = (method: string, pathname: string): "page" | "json" 
   (method === "GET" || method === "HEAD") && !JSON_PREFIXES.some((p) => pathname.startsWith(p) || pathname === p.slice(0, -1)) ? "page" : "json";
 
 /**
- * HEAD를 GET 핸들러로 답하는 경로(본문만 버린다): 상태를 바꾸지 않는 GET 화면·읽기 경로와 에셋·검색 엔진 파일.
+ * HEAD를 GET 핸들러로 답하는 경로(본문과 Set-Cookie를 버린다, handle): GET 화면·읽기 경로와 에셋·검색 엔진 파일.
+ * 세션을 읽는 화면(/me·/admin·초대)도 GET과 같은 DO 호출을 하지만 쿠키를 바꾸지 않으므로 다음 GET이 보는 상태는 같다.
  * 로그인 흐름(/auth/*: 콜백은 code를 쓰고, 로그인·완료 페이지는 흐름을 읽는다)과 앱·도구 API는 넣지 않는다(405 그대로)
  */
 export const HEAD_AS_GET: ReadonlySet<string> = new Set([
@@ -314,6 +315,11 @@ export async function handle(req: Request, env: Env): Promise<Response> {
     res = errorJson(500, "internal");
   }
   const out = withCommonHeaders(res);
-  // HEAD는 본문 없이 같은 상태·헤더다(Content-Length는 런타임이 GET과 같게 두지 않을 수 있다: 본문 길이 헤더가 있으면 그대로 둔다)
-  return req.method === "HEAD" ? new Response(null, { status: out.status, statusText: out.statusText, headers: out.headers }) : out;
+  if (req.method !== "HEAD") return out;
+  // HEAD는 본문 없이 같은 상태·헤더다(Content-Length는 런타임이 GET과 같게 두지 않을 수 있다: 본문 길이 헤더가 있으면 그대로 둔다).
+  // 다만 Set-Cookie는 버린다: GET 핸들러가 한 번짜리 알림(flash)을 지우거나 새로 심고 끝난 세션 쿠키를 지우는데, 본문을 보지 않는 HEAD가
+  // 그 알림을 먹으면 다음 GET에서 보이지 않는다(head-as-get-side-effects). 쿠키를 쓰는 HEAD 경로(/releases/**)는 없다
+  const headers = new Headers(out.headers);
+  headers.delete("Set-Cookie");
+  return new Response(null, { status: out.status, statusText: out.statusText, headers });
 }

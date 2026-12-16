@@ -1,6 +1,6 @@
 // 에셋 표(스타일시트 + 바이너리 에셋)와 /favicon.ico 별칭(docs/design/system/web.md §4, 계약 §2.4).
 // 스타일시트 문자열·해시 검사(옛 site-css.test.ts)를 이 파일이 이어받는다.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { sha256Hex } from "../../src/core/token";
 import { asset, assetPath, type AssetName, faviconAlias } from "../../src/http/assets";
 import { ASSETS } from "../../src/http/assets.generated";
@@ -178,5 +178,26 @@ describe("faviconAlias (GET /favicon.ico)", () => {
     const a = new Uint8Array(await res.arrayBuffer());
     const b = new Uint8Array(await asset(req(assetPath("favicon.ico")), ctxFor(fileOf("favicon.ico"))).arrayBuffer());
     expect(a).toEqual(b);
+  });
+});
+
+describe("지연 디코드(asset-eager-decode-cold-start)", () => {
+  it("모듈을 적재해도 바이너리 에셋을 디코드하지 않고, 처음 요청된 에셋만 한 번 디코드해 기억한다", async () => {
+    vi.resetModules();
+    const spy = vi.spyOn(globalThis, "atob");
+    try {
+      const m = await import("../../src/http/assets");
+      // 주소(해시)는 디코드 없이 정해진다
+      expect(m.assetPath("og.png")).toMatch(/^\/assets\/og\.[0-9a-f]{16}\.png$/);
+      expect(spy).not.toHaveBeenCalled();
+      const file = m.assetPath("icon.svg").slice("/assets/".length);
+      const first = await m.asset(req(`/assets/${file}`), ctxFor(file)).arrayBuffer();
+      expect(spy).toHaveBeenCalledTimes(1);
+      const again = await m.asset(req(`/assets/${file}`), ctxFor(file)).arrayBuffer();
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(new Uint8Array(again)).toEqual(new Uint8Array(first));
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

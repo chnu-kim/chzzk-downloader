@@ -16,14 +16,6 @@
       },
       "$description": "Worker 읽기 열 폭"
     },
-    "wide-max": {
-      "$type": "dimension",
-      "$value": {
-        "value": 960,
-        "unit": "px"
-      },
-      "$description": "띠·상태·UI 셸 틀 폭 = 앱 캡처 CSS 폭 (Worker 전용, ADR-0036)"
-    },
     "doc-shell-max": {
       "$type": "dimension",
       "$value": {

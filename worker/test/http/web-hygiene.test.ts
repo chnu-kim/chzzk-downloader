@@ -294,7 +294,7 @@ describe("웹 POST 거절 페이지(web.md §6.2)", () => {
     const res = await member.post("/auth/web/logout", undefined, formBody({ csrf: "X".repeat(43) }));
     expect(res.status).toBe(403);
     const t = await res.text();
-    expect(t).toContain(`<p class="site-user"><span class="sr-only">${COPY.signedInLabel}</span>${FAKE_ACCOUNTS.b2.channelName}</p>`);
+    expect(t).toContain(`<p class="site-user" title="${FAKE_ACCOUNTS.b2.channelName}"><span class="sr-only">${COPY.signedInLabel}</span>${FAKE_ACCOUNTS.b2.channelName}</p>`);
     expect(t).not.toContain("/#start");
     expect(nextLinks(t)).toEqual(["/me", "/"]);
   });

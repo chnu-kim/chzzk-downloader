@@ -49,13 +49,13 @@ export function docsNav(current: string): SafeHtml {
 }
 
 /**
- * 위치 줄. 끝의 문서 목록 지름길(.crumbs-home)은 문서 목록 nav가 숨는 1200 미만에서만 보인다(spec-design S5).
- * 숨김은 CSS display라 보이지 않을 때는 보조 기술에도 읽히지 않는다
+ * 위치 줄(문서 › 묶음 › 지금 페이지). 문서 셸의 모든 페이지(문서 장·도움말·정책·라이선스)가 h1 앞에 같은 모양으로 둔다(사이트 개편 2회차).
+ * 첫 칸 ‘문서’가 문서 목록으로 가는 길이다(따로 있던 ‘문서 목록’ 지름길은 같은 곳으로 가는 링크가 한 줄에 둘이라 거뒀다)
  */
-function crumbs(path: string, title: string): SafeHtml {
+export function crumbs(path: string, title: string): SafeHtml {
   const group = DOCS_NAV.find((g) => g.items.some((it) => it.href === path));
   const mid = group === undefined ? "" : html`<li>${group.title}<span class="crumb-sep" aria-hidden="true">›</span></li>`;
-  return html`<nav class="crumbs" aria-label="${COPY.crumbsNav}"><ol><li><a href="/docs">${COPY.docsTitle}</a><span class="crumb-sep" aria-hidden="true">›</span></li>${mid}<li><span aria-current="page">${title}</span></li></ol><a class="crumbs-home" href="/docs">${COPY.docsNav}</a></nav>`;
+  return html`<nav class="crumbs" aria-label="${COPY.crumbsNav}"><ol><li><a href="/docs">${COPY.docsTitle}</a><span class="crumb-sep" aria-hidden="true">›</span></li>${mid}<li><span aria-current="page">${title}</span></li></ol></nav>`;
 }
 
 export function pager(path: string): SafeHtml | "" {
@@ -82,7 +82,8 @@ export function anchorTitle(href: string): string | undefined {
   const [path, id] = href.split("#");
   if (id === undefined) return undefined;
   if (path === "/help") return HELP.find((h) => h.id === id)?.title;
-  const page = path?.startsWith("/docs/") ? docOf(path.slice("/docs/".length)) : undefined;
+  // 문서 장과 정책(/privacy·/terms)의 절. 문서가 정책의 조로 바로 가는 링크도 확인한다
+  const page = path?.startsWith("/docs/") ? docOf(path.slice("/docs/".length)) : path === undefined ? undefined : legalOf(path.slice(1));
   for (const b of page?.blocks ?? []) if ((b.t === "h2" || b.t === "h3") && b.id === id) return b.text;
   return undefined;
 }
@@ -205,7 +206,7 @@ export function renderLegal(config: Config, page: MdPage): Response {
     page.updated === null ? "" : html` · ${COPY.updatedLabel} <time class="num" datetime="${page.updated}">${dateText(page.updated)}</time>`,
     history === undefined || history.t !== "h2" && history.t !== "h3" ? "" : html` · <a href="#${history.id}">${history.text}</a>`,
   ];
-  const body = html`<h1>${page.title}</h1><p class="meta">${dates}</p>${renderBlocks(intro, `${page.slug}-intro`)}${summary}${legalToc(rest)}${renderBlocks(rest, page.slug)}`;
+  const body = html`${crumbs(path, page.title)}<h1>${page.title}</h1><p class="meta">${dates}</p>${renderBlocks(intro, `${page.slug}-intro`)}${summary}${legalToc(rest)}${renderBlocks(rest, page.slug)}`;
   return htmlPage(config, 200, page.title, body, { shell: "docs", nav: { kind: "anon" }, path, index: true, docsNav: docsNav(path), ...(page.summary === null ? {} : { og: page.summary }) });
 }
 

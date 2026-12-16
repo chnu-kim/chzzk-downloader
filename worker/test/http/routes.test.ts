@@ -161,6 +161,17 @@ describe("HEAD(RFC 9110 §9.3.2, ADR-0044 갱신)", () => {
     expect((await head.arrayBuffer()).byteLength).toBe(0);
   });
 
+  it("HEAD는 Set-Cookie를 내지 않는다: GET이 끝난 세션 쿠키를 지우는 /me·/admin, flash가 실린 /me도 쿠키를 그대로 둔다(head-as-get-side-effects)", async () => {
+    for (const path of ["/me", "/admin", `/admin/${"0".repeat(30)}b2/disallow`]) {
+      const cookie = "cdl_s=garbage; cdl_f=alreadyDone";
+      const get = await exports.default.fetch(ORIGIN + path, { headers: { Cookie: cookie }, redirect: "manual" });
+      await get.arrayBuffer();
+      expect([path, get.headers.getSetCookie().length > 0]).toEqual([path, true]);
+      const head = await exports.default.fetch(ORIGIN + path, { method: "HEAD", headers: { Cookie: cookie }, redirect: "manual" });
+      expect([path, head.status, head.headers.getSetCookie()]).toEqual([path, get.status, []]);
+    }
+  });
+
   it("표에 없는 경로의 HEAD는 GET처럼 HTML 404(본문 없음)", async () => {
     const res = await exports.default.fetch(ORIGIN + "/nope", { method: "HEAD", redirect: "manual" });
     expect(res.status).toBe(404);

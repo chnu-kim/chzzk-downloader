@@ -12,7 +12,7 @@ import { type Block, CONSTS, inlineText, renderBlocks, renderInline } from "../.
 const r = (blocks: readonly Block[]): string => renderHtml(renderBlocks(blocks, "pg"));
 
 /** 원천 문법의 사이트 밖 주소 허용 목록(scripts/design/markdown.mjs EXTERNAL과 같은 표. 생성기가 원천에서 먼저 막고, 여기서는 생성물을 다시 본다) */
-const EXTERNAL = ["https://www.kopico.go.kr/", "https://privacy.kisa.or.kr/", "https://www.spo.go.kr/", "https://ecrm.police.go.kr/", "https://www.cloudflare.com/privacypolicy/"];
+const EXTERNAL = ["https://www.kopico.go.kr/", "https://privacy.kisa.or.kr/", "https://www.spo.go.kr/", "https://ecrm.police.go.kr/", "https://www.cloudflare.com/privacypolicy/", "https://www.cloudflare.com/gdpr/subprocessors/"];
 
 describe("인라인", () => {
   it("글자·굵게·코드·링크·상수, 모든 글자는 이스케이프된다", () => {
@@ -78,7 +78,7 @@ describe("블록", () => {
 
   it("앱 화면 그림(라이트 판 이름): 휴대폰 판(다크 → 라이트) → 다크 source를 붙인 picture, 지연 로딩, 캡션은 figcaption(ADR-0040, K3)", () => {
     expect(r([{ t: "figure", name: "shot-range-light.webp", alt: "구간 <카드>", caption: "캡션", w: 680, h: 560 }])).toBe(
-      `<figure class="shot"><picture><source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="${assetPath("shot-range-narrow-dark.webp")}" width="400" height="656"><source media="(max-width: 599px)" srcset="${assetPath("shot-range-narrow-light.webp")}" width="400" height="656"><source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-range-dark.webp")}" width="680" height="560"><img src="${assetPath("shot-range-light.webp")}" alt="구간 &lt;카드&gt;" width="680" height="560" loading="lazy"></picture><figcaption>캡션</figcaption></figure>`,
+      `<figure class="shot"><picture><source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="${assetPath("shot-range-narrow-dark.webp")}" width="300" height="722"><source media="(max-width: 599px)" srcset="${assetPath("shot-range-narrow-light.webp")}" width="300" height="722"><source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-range-dark.webp")}" width="680" height="560"><img src="${assetPath("shot-range-light.webp")}" alt="구간 &lt;카드&gt;" width="680" height="560" loading="lazy"></picture><figcaption>캡션</figcaption></figure>`,
     );
   });
 

@@ -65,12 +65,11 @@ describe("renderAdmin", () => {
     expect(count(t, new RegExp(`<th scope="col" role="columnheader" class="cell-action"><span class="sr-only">${COPY.colAction}</span></th>`, "g"))).toBe(3);
     // 데이터 칸은 열 머리를 data-label로 단다(599 이하에서 카드로 쌓을 때 앞에 보인다, K7)
     expect(t).toContain(`<td role="cell" data-label="${COPY.colNote}">`);
-    // 시각이 있는 표 넷은 caption이 tableTimeNote
-    // caption은 절 이름 + 시간대 안내(표 목록에서 표마다 이름이 다르게 들린다)
-    for (const title of [COPY.allowTitle, COPY.deniedTitle, COPY.colActive]) expect(t).toContain(`>${title}. ${COPY.tableTimeNote}</caption>`);
-    expect(count(t, new RegExp(`\\. ${COPY.tableTimeNote}</caption>`, "g"))).toBe(4);
-    // 보조 정보(채널 ID)는 첫 열 둘째 줄이고 e2e 계약대로 >id<로 감싼다
-    expect(t).toContain(`<br><span class="meta"><span class="mono num">${B2}</span></span>`);
+    // 시각이 있는 표 넷은 caption = 숨긴 절 이름(바로 위 h2와 같아 화면에 두 번 보이지 않게) + 보이는 시간대 안내
+    for (const title of [COPY.allowTitle, COPY.deniedTitle, COPY.colActive]) expect(t).toContain(`><span class="sr-only">${title}. </span><span class="caption-note">${COPY.tableTimeNote}</span></caption>`);
+    expect(count(t, new RegExp(`<span class="caption-note">${COPY.tableTimeNote}</span></caption>`, "g"))).toBe(4);
+    // 보조 정보(채널 ID)는 첫 열 둘째 줄이고 e2e 계약대로 >id<로 감싼다(넓은 화면에서 한 줄: id-line)
+    expect(t).toContain(`<br><span class="meta"><span class="mono num id-line">${B2}</span></span>`);
   });
 
   it("허가 채널 표는 6열이다(이름·메모·허가 방식·시각·활성·동작)", async () => {
@@ -87,7 +86,8 @@ describe("renderAdmin", () => {
     // 상한 [저장]은 채움 버튼이 아니다(페이지의 유일한 채움 버튼은 채널 ID 폼의 [허가])
     expect(t).toContain(`<button type="submit" class="btn">${COPY.save}</button>`);
     expect(t).toContain(`<button type="submit" class="btn btn-primary">${COPY.allow}</button>`);
-    expect(t).toContain(`<button type="submit" class="btn" aria-label="${COPY.revoke}: ‘허용’ · 앱 · &lt;x&gt;">${COPY.revoke}</button>`);
+    // 끊기 이름: 채널 · 기기 · 세션 앞 6자(같은 채널·기기·분의 로그인도 갈린다)
+    expect(t).toContain(`<button type="submit" class="btn" aria-label="${COPY.revoke}: ‘허용’ · 앱 · &lt;x&gt; · sid">${COPY.revoke}</button>`);
     expect(t).toContain(`<button type="submit" class="btn" aria-label="${COPY.dismiss}: ‘&lt;i&gt;거부&lt;/i&gt;’">${COPY.dismiss}</button>`);
     expect(t).toContain(`<button type="submit" class="btn" aria-label="${COPY.allow}: ‘&lt;i&gt;거부&lt;/i&gt;’">${COPY.allow}</button>`);
     expect(t).toContain(`action="/admin/denied/${C3}/allow"`);
@@ -123,7 +123,7 @@ describe("renderAdmin", () => {
 
   it("flash는 main의 첫 자식이고, 오류 요약과는 함께 오지 않는다", async () => {
     const t = await renderAdmin(CONFIG, model, { flash: "alreadyDone" }).text();
-    expect(mainOf(t).startsWith('<section aria-labelledby="flash-body">')).toBe(true);
+    expect(mainOf(t).startsWith(`<section aria-label="${COPY.flashRegion}">`)).toBe(true);
     expect(t).toContain(COPY.alreadyDone);
     const e = await render({ status: 400, flash: "alreadyDone", errors: [{ fieldId: "allow-channel-id", message: COPY.badChannelId }] });
     expect(e).not.toContain(COPY.alreadyDone);
@@ -238,7 +238,7 @@ describe("관리 꼬리표 invitedBy", () => {
     const t = await render(row("<b>x</b>"));
     expect(t).toContain("&lt;b&gt;x&lt;/b&gt;");
     expect(t).not.toContain("<b>x");
-    expect(await render(row(""))).toContain("초대 받음 · ‘’");
+    expect(await render(row(""))).toContain("초대받음 · ‘’");
   });
 });
 
@@ -279,7 +279,10 @@ describe("자동 허가 절·차단 표(allowlist-open.md §3.7)", () => {
   it("자동 허가 절: 오늘 센 수, 날짜 안내, 숫자 입력(0~100), 끄는 법 도움말, 바꾼 관리자와 시각", async () => {
     const auto = { cap: 20, today: 3, capBy: A1, capAt: Date.UTC(2030, 0, 1, 15, 0, 0) };
     const t = await render({ ...EMPTY, autoAllow: auto });
-    expect(t).toContain(`<p>${COPY.autoToday(3, 20)} <span class="meta">${COPY.autoDayNote}</span></p>`);
+    // 수치 한 줄(굵게)과 자정 안내 한 줄(보조)을 나눈다. 숫자 칸은 좁은 폭(field-num)이고 형식 안내를 title로 준다
+    expect(t).toContain(`<p class="stat">${COPY.autoToday(3, 20)}</p><p class="meta">${COPY.autoDayNote}</p>`);
+    expect(t).toContain('class="field field-num"');
+    expect(t).toContain(`title="${COPY.badCap(100)}"`);
     expect(t).toContain(COPY.autoDayNote);
     expect(t).toContain('action="/admin/auto-allow"');
     expect(t).toContain('type="number" id="auto-allow-cap" name="cap"');

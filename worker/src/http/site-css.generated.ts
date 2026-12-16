@@ -141,7 +141,6 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   --timeline-band-w: 2px;
   --content-max: 800px;
   --reading-max: 680px;
-  --wide-max: 960px;
   --doc-shell-max: 1160px;
   --docs-nav-w: 208px;
   --docs-toc-w: 192px;
@@ -319,10 +318,6 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
 .icon path {
   stroke-width: var(--icon-stroke);
 }
-.icon-md {
-  width: var(--icon-md);
-  height: var(--icon-md);
-}
 
 .mark {
   width: var(--icon-md);
@@ -359,11 +354,6 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   white-space: nowrap;
   transition: background-color var(--motion-fast) var(--ease-out);
 }
-.btn-label {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-8);
-}
 .btn-sm {
   min-height: var(--control-h-sm);
   padding: 0 var(--space-8);
@@ -383,33 +373,13 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   border-color: var(--accent);
   color: var(--on-accent);
 }
-.btn.btn-ghost {
-  padding: 0 var(--space-6);
-  background: transparent;
-  border-color: transparent;
-}
-.btn-ghost .icon {
-  color: var(--fg-muted);
-}
-.btn-ghost.edge-end {
-  margin-inline-end: calc(0px - var(--space-6));
-}
-.btn-ghost.edge-start {
-  margin-inline-start: calc(0px - var(--space-6));
-}
 /* 문장 속 링크: 색만으로 구별하지 않게 밑줄을 더한다(WCAG 1.4.1) */
-.btn.btn-inline {
-  text-decoration: underline;
-}
 
 /* 토글 단추(aria-pressed, components.md §2.1): 켜짐은 중립 눌림 면 + 1px 테두리. 면 차이(약 1.24:1)만으로는 상태가 안 보여
    색이 아닌 둘째 단서로 테두리를 더한다(RE20, D67). 파란 면은 쓰지 않는다. 꺼짐 유령 단추는 테두리가 없다 */
 .btn[aria-pressed="true"] {
   background: var(--surface-2);
   border-color: var(--border-strong);
-  color: var(--fg);
-}
-.btn-ghost[aria-pressed="true"] .icon {
   color: var(--fg);
 }
 
@@ -447,18 +417,9 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   border-color: var(--surface-2);
   color: var(--fg-disabled);
 }
-.btn.btn-ghost[disabled],
-.btn.btn-ghost[aria-disabled="true"] {
-  background: transparent;
-  border-color: transparent;
-  color: var(--fg-disabled);
-}
 
 /* 불러오는 중: 폭을 유지한 채 글자만 투명하게 하고 가운데에 스피너를 둔다.
    visibility: hidden은 접근성 트리에서 이름을 지우므로 쓰지 않는다 */
-.btn[aria-busy="true"] .btn-label {
-  opacity: 0;
-}
 .btn[aria-busy="true"][aria-disabled="true"] {
   background: var(--surface);
   border-color: var(--border-strong);
@@ -468,11 +429,6 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   background: var(--accent);
   border-color: var(--accent);
   color: var(--on-accent);
-}
-.btn.btn-ghost[aria-busy="true"][aria-disabled="true"] {
-  background: transparent;
-  border-color: transparent;
-  color: var(--fg-muted);
 }
 
 /* ---------- 아이콘 버튼 ---------- */
@@ -515,104 +471,6 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
 }
 
 /* 상자가 테두리와 면을 갖고 안의 입력칸은 테두리가 없다. 포커스 링은 상자에 그린다 */
-.field-wrap {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  min-height: var(--control-h);
-  padding-inline-end: var(--space-2);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-}
-.field-wrap > input {
-  flex: 1 1 auto;
-  align-self: stretch;
-  min-width: 0;
-  padding: 0 0 0 var(--space-8);
-  border: 0;
-  background: transparent;
-  color: var(--fg);
-  font-family: var(--font-mono);
-  font-size: var(--text-body);
-  line-height: var(--leading-body);
-  font-weight: var(--weight-regular);
-}
-.field-wrap > input::placeholder {
-  color: var(--fg-muted);
-  opacity: 1;
-}
-.field-wrap > input:focus-visible {
-  outline-color: transparent;
-}
-.field-wrap:has(input:focus-visible) {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
-.field-wrap:has(input[aria-invalid="true"]) {
-  border-color: var(--danger-ink);
-}
-.field-wrap:has(input[readonly]) {
-  background: var(--surface-2);
-  border-color: var(--border-strong);
-}
-.field-wrap:has(input:disabled) {
-  background: var(--surface-2);
-  border-color: var(--separator);
-}
-.field-wrap > input:disabled {
-  color: var(--fg-disabled);
-}
-.field-wrap > input:disabled::placeholder {
-  color: var(--fg-disabled);
-}
-
-.select-wrap {
-  position: relative;
-  display: inline-flex;
-  min-width: 0;
-  max-width: 100%;
-}
-.select {
-  appearance: none;
-  -webkit-appearance: none;
-  min-width: var(--hit-min);
-  max-width: 100%;
-  text-overflow: ellipsis;
-  min-height: var(--control-h);
-  padding: 0 var(--space-32) 0 var(--space-8);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  color: var(--fg);
-  font-family: var(--font-sans);
-  font-size: var(--text-body);
-  line-height: var(--leading-body);
-  font-weight: var(--weight-regular);
-}
-.select-wrap > .icon {
-  position: absolute;
-  right: var(--space-8);
-  top: 0;
-  bottom: 0;
-  margin: auto 0;
-  color: var(--fg-muted);
-  pointer-events: none;
-}
-.select:not([disabled]):active {
-  background: var(--surface-2);
-}
-.select[aria-invalid="true"] {
-  border-color: var(--danger-ink);
-}
-.select[disabled] {
-  background: var(--surface-2);
-  border-color: var(--separator);
-  color: var(--fg-disabled);
-}
-.select-wrap:has(.select[disabled]) > .icon {
-  color: var(--fg-disabled);
-}
 
 /* ---------- 스위치 ---------- */
 
@@ -667,58 +525,7 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
 .disclosure-panel {
   padding: 0 var(--space-12) var(--space-12);
 }
-.disclosure-inline {
-  background: transparent;
-  border: 0;
-}
-.disclosure-inline > summary {
-  display: inline-flex;
-  min-height: var(--control-h-sm);
-  padding: 0;
-  border-radius: var(--radius-control);
-  font-weight: var(--weight-regular);
-}
-.disclosure-inline > summary:active {
-  background: transparent;
-  color: var(--fg-muted);
-}
-.disclosure-inline > .disclosure-panel {
-  margin-top: var(--gap-label);
-  padding: 0;
-}
 /* group: 목록 그룹 머리(caption 600 muted, 상자 없음). 머리 줄이 토글이고 삼각형은 왼쪽. 패널은 호출부의 그룹 상자다 */
-.disclosure-group > .disclosure-head {
-  margin: 0;
-  font-size: var(--text-caption);
-  line-height: var(--leading-caption);
-  font-weight: var(--weight-strong);
-  font-variant-numeric: tabular-nums;
-  color: var(--fg-muted);
-}
-.disclosure-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-4);
-  min-height: var(--control-h-sm);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-}
-.disclosure-toggle .icon {
-  transition: transform var(--motion-fast) var(--ease-out);
-}
-.disclosure-toggle[aria-expanded="true"] .icon {
-  transform: rotate(90deg);
-}
-.disclosure-toggle:active {
-  color: var(--fg);
-}
-.disclosure-group-panel {
-  margin-top: var(--gap-label);
-}
 
 /* ---------- 메뉴 ---------- */
 
@@ -766,40 +573,12 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
 }
 /* 동작 버튼이 있으면 본문 열이 약 12글자보다 좁아지기 전에 버튼이 아래 줄로 간다(components.md §2.12 "좁으면 아래 줄").
    글자 크기를 따라 커지고, 아이콘과 한 줄에 남도록 열 폭에서 아이콘·gap을 뺀 값을 넘지 않는다 */
-.notice:has(> .notice-actions) > .notice-text {
-  min-width: min(calc(100% - var(--icon-md) - var(--space-8)), calc(12 * var(--text-body)));
-}
 .notice-title {
   font-weight: var(--weight-strong);
 }
-.notice-actions {
-  display: flex;
-  flex: 0 1 auto;
-  flex-wrap: wrap;
-  min-width: 0;
-  max-width: 100%;
-  align-items: center;
-  gap: var(--gap-sibling);
-  margin-inline-start: auto;
-}
 /* 오류 L2 도움말 링크(patterns.md §10.1): 동작 버튼 줄과 분리된 자기 줄. 본문 열(아이콘 + gap 뒤)에 맞춘다 */
-.notice-help {
-  flex: 1 0 100%;
-  min-width: 0;
-  padding-inline-start: calc(var(--icon-md) + var(--space-8));
-}
 /* 접는 보충 줄(Notice details, D69): help 줄과 같이 본문 열(아이콘 + gap 뒤)에 맞춘 자기 줄. 라이브 영역 밖 */
-.notice-details {
-  flex: 1 0 100%;
-  min-width: 0;
-  padding-inline-start: calc(var(--icon-md) + var(--space-8));
-}
 /* 링크 글자가 길어(주제 이름) 좁은 창·큰 글자에서 줄을 바꾼다(가로 스크롤 0) */
-.notice-help > .btn {
-  max-width: 100%;
-  white-space: normal;
-  text-align: start;
-}
 :where(.notice).tone-warning {
   background: var(--warning-soft);
 }
@@ -849,18 +628,6 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
 .empty > .btn {
   margin-top: var(--space-16);
 }
-.empty-panel,
-.empty-page {
-  padding: var(--space-32) var(--edge);
-}
-.empty-inline {
-  padding: var(--space-6) 0;
-  text-align: start;
-}
-.empty-inline > p {
-  margin: 0;
-  line-height: var(--leading-body);
-}
 .empty > .steps {
   display: flex;
   flex-wrap: wrap;
@@ -900,54 +667,11 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   margin: 0 auto;
   padding: var(--space-16) var(--edge) var(--space-32);
 }
-.col-reading {
-  max-width: var(--reading-max);
-}
 .toolbar > .col,
 .toaster > .col,
 .site-header > .col {
   padding-top: 0;
   padding-bottom: 0;
-}
-
-.surface {
-  background: var(--surface);
-  border: 1px solid var(--separator);
-  border-radius: var(--radius-group);
-}
-.surface-group > .row + .row {
-  border-top: 1px solid var(--separator);
-}
-.card-header {
-  display: flex;
-  align-items: center;
-  gap: var(--gap-sibling);
-  min-height: calc(var(--control-h-sm) + 2 * var(--space-8));
-  padding: var(--space-8) var(--space-8) var(--space-8) var(--space-16);
-  border-bottom: 1px solid var(--separator);
-}
-.card-header > h2 {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-size: var(--text-body);
-  line-height: var(--leading-body);
-  font-weight: var(--weight-strong);
-}
-.card-body {
-  padding: var(--space-16);
-}
-.card-footer {
-  position: sticky;
-  bottom: 0;
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--gap-sibling);
-  padding: var(--space-12) var(--space-16);
-  border-top: 1px solid var(--separator);
-  border-bottom-left-radius: var(--radius-group);
-  border-bottom-right-radius: var(--radius-group);
-  background: var(--surface);
 }
 
 .row {
@@ -958,45 +682,8 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   min-height: var(--row-h);
   padding: var(--space-6) var(--space-12);
 }
-.row-main {
-  display: flex;
-  flex: 1 1 50%;
-  flex-direction: column;
-  gap: var(--space-4);
-  min-width: 0;
-}
-.row-label {
-  color: var(--fg);
-}
-.row-help {
-  color: var(--fg-muted);
-  font-size: var(--text-caption);
-  line-height: var(--leading-caption);
-}
-.row-value {
-  min-width: 0;
-  color: var(--fg-muted);
-}
-.row-control {
-  display: flex;
-  flex: 0 1 auto;
-  flex-wrap: wrap;
-  min-width: 0;
-  max-width: 100%;
-  align-items: center;
-  gap: var(--gap-sibling);
-  margin-inline-start: auto;
-}
 
 /* 쌓은 행(components.md §2.17): 긴 값을 치는 입력칸은 라벨·도움말 아래 전체 폭에 두고 버튼이 그 아래로 이어진다 */
-.row-stack > .row-control {
-  flex: 1 1 100%;
-  margin-inline-start: 0;
-}
-.app-name {
-  color: var(--fg);
-  font-weight: var(--weight-strong);
-}
 
 /* ---------- 표시: 배지 · 키 힌트 · 진행 막대 · 자리표시 ---------- */
 
@@ -1057,14 +744,6 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
     color: CanvasText;
   }
   /* 테두리가 생기면 상자가 보이므로 끝자리 보정을 접는다(상자 가장자리가 열 안쪽 x에 닿는다) */
-  .btn-ghost.edge-end,
-  .icon-btn.edge-end {
-    margin-inline-end: 0;
-  }
-  .btn-ghost.edge-start,
-  .icon-btn.edge-start {
-    margin-inline-start: 0;
-  }
   /* 토글 켜짐: Highlight 면 + HighlightText(2px Highlight 윤곽은 포커스 outline과 구별되지 않는다) */
   .btn[aria-pressed="true"] {
     background: Highlight;
@@ -1115,9 +794,9 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
 /* [site] worker/src/http/site.css */
 /* Worker 웹 전용 CSS(docs/design/system/web.md, 사이트 개편 ADR-0036·0037·0040·0041·0046). 토큰(생성물)과 design/ui.css 뒤에 이어 붙는다.
    값은 전부 var() 토큰이고, 앱 app.css가 가진 전역 규칙(리셋·글자 유틸·sr-only)을 웹에 다시 정의한다.
-   셸 다섯(ADR-0037): 띠 셸(.page-band, 틀 960), 문서 셸(body.doc-shell은 목록 있음: .doc-layout이 960 이상에서 1160까지 / 목록 없으면 960),
-   상태 셸(.page-status, 960 안 680 판), UI 셸(.page-ui, 960 틀 안 800 열, 읽기 척도). 머리글·바닥글의 안쪽 틀(.frame)은
-   모든 셸에서 960 하나다(페이지를 옮겨도 사이트 이름과 메뉴가 움직이지 않는다).
+   셸 다섯(ADR-0037): 띠 셸(.page-band), 문서 셸(body.doc-shell: 960 이상 목록 열, 1200 이상 목차 열), 상태 셸(.page-status, 틀 가운데 680 판),
+   UI 셸(.page-ui, 800 열, 읽기 척도). 틀(.frame)은 머리글·바닥글·모든 셸에서 1160 하나다(사이트 개편 2회차): 페이지를 옮겨도 사이트 이름과
+   메뉴가 움직이지 않고, 문서 셸의 목록 왼쪽 끝 = 사이트 이름 왼쪽 끝, 목차 오른쪽 끝 = 메뉴 오른쪽 끝이 한 세로선에 선다.
    분기점은 600 미만(599px) 하나 + 문서 셸 안의 960 이상·1200 이상 둘이다. 960·1200 블록의 선택자는 모두 .doc-shell로 시작한다(assets.test).
    전환은 없다: ui.css의 transition은 아래 "전환 없음" 규칙이 웹에서 끈다. */
 
@@ -1205,7 +884,6 @@ h3 {
   font-weight: var(--weight-strong);
 }
 /* 랜딩 h1 하나: 48/56(읽기 척도 블록이 600 미만에서 32/40) */
-.hero-title,
 h1.hero {
   font-size: var(--text-hero);
   line-height: var(--leading-hero);
@@ -1303,9 +981,10 @@ code {
   left: var(--edge);
 }
 
-/* 틀: 페이지 셸 폭(960). 머리글·바닥글도 모든 셸에서 이 폭이다. 목록 있는 문서 셸의 .doc-layout만 960 이상에서 1160(아래 .doc-shell 블록) */
+/* 틀: 사이트 틀 폭(1160) 하나. 머리글·바닥글·띠·문서·상태·UI 셸이 모두 같은 틀이라 세로 기준선이 어긋나지 않는다.
+   글 열(680)·UI 열(800)은 틀 안에서 각 셸이 줄인다 */
 .frame {
-  max-width: var(--wide-max);
+  max-width: var(--doc-shell-max);
   margin-inline: auto;
   padding-inline: var(--edge);
 }
@@ -1370,13 +1049,20 @@ a.site-name {
   font-weight: var(--weight-strong);
   border-bottom: 2px solid var(--fg);
 }
-/* 로그인한 채널 이름: nav 밖 머리글 끝, 한 줄로 줄임 */
+/* 로그인한 채널 이름: nav 바로 앞(마크업 순서), 메뉴와 세로 구분선으로 나뉜 고정 최대 폭 영역. 메뉴는 늘 틀 오른쪽 끝에 붙어
+   로그인 여부·이름 길이와 무관하게 항목 위치가 같다. 긴 이름은 줄이고 전체 이름은 title로 준다 */
 .site-user {
   max-width: calc(var(--space-96) * 2);
+  margin-inline-start: auto;
+  padding-inline-end: var(--space-16);
+  border-inline-end: 1px solid var(--separator);
   overflow: hidden;
   color: var(--fg-muted);
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+.site-user + .site-nav {
+  margin-inline-start: 0;
 }
 
 .site-footer {
@@ -1390,11 +1076,10 @@ a.site-name {
   padding-top: var(--space-48);
   padding-bottom: var(--space-40);
 }
-/* 960 틀(안쪽 920)에서 네 칸(spec-design §7.2): 240 칸 넷에 열 간격을 더하면 920을 넘어 셋째 줄로 떨어지므로 칸 최소를 200으로 둔다.
-   휴대폰(안쪽 350)은 한 칸이다 */
+/* 네 칸(spec-design §7.2): 칸 최소 200, 칸 수만큼 틀을 채운다(auto-fit: 빈 칸 트랙을 남기지 않는다). 휴대폰(안쪽 280~350)은 한 칸이다 */
 .footer-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--card-min) - var(--space-40))), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--card-min) - var(--space-40))), 1fr));
   gap: var(--space-24);
 }
 .footer-grid > * > * + * {
@@ -1504,14 +1189,70 @@ nav[data-scale="reading"] {
 .page-ui section > h3 {
   margin-top: var(--space-24);
 }
+/* 관리 화면 목차: 상자를 내용 폭으로(링크 몇 개에 800 폭 빈 면이 생기지 않게) */
+.page-ui > .toc {
+  width: fit-content;
+  min-width: var(--docs-toc-w);
+}
+/* 수치 한 줄(값 강조) 다음 보조 문단 */
+.page-ui .stat {
+  font-weight: var(--weight-strong);
+}
+.page-ui .stat + .meta {
+  margin-top: var(--space-4);
+}
+/* 계정 영역(/me 머리): 로그인한 채널·끝나는 시각과 [로그아웃]을 한 묶음으로. 넓으면 오른쪽에 버튼, 좁으면 아래 */
+.account-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12) var(--space-24);
+  padding-bottom: var(--space-24);
+  border-bottom: 1px solid var(--separator);
+}
+.account-bar > div > * + * {
+  margin-top: var(--space-4);
+}
+/* 표 caption의 보이는 보조 문장(시간대 안내). 표 이름이 절 제목과 같으면 이름은 숨기고 이 문장만 보인다 */
+.caption-note {
+  color: var(--fg-muted);
+  font-weight: var(--weight-regular);
+}
+/* 숫자 입력(하루 상한 0~100): 값 길이에 맞는 좁은 폭 */
+.field.field-num {
+  width: auto;
+  max-width: calc(var(--space-96) + var(--space-24));
+}
+/* 관리 표의 메모 칸: 짧은 메모가 낱말 중간에서 두 줄로 갈리지 않게 최소 폭 */
+.cell-note {
+  display: inline-block;
+  min-width: calc(var(--space-96) + var(--space-16));
+}
+/* 관리 표의 32자 ID: 한 줄(중간에서 끊겨 대조할 때 오독하지 않게). 휴대폰 카드에서는 화면 폭에 맞춰 줄을 바꾼다(아래 599 절) */
+td .id-line,
+th .id-line {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+/* 이름을 모르는 관리자 ID: 한 줄로 줄이고 전체 값은 title로 */
+.id-clip {
+  display: inline-block;
+  max-width: calc(var(--space-96) + var(--space-48));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
 
-/* 상태 셸: 960 틀 안 680 판 하나(ADR-0046) */
+/* 상태 셸: 틀 가운데 680 판 하나(ADR-0046). 판이 틀 왼쪽에 붙어 오른쪽이 비지 않게 가운데에 둔다(사이트 개편 2회차) */
 .page-status {
   padding-top: var(--space-48);
   padding-bottom: var(--space-64);
 }
 .page-status > * {
   max-width: var(--reading-max);
+  margin-inline: auto;
 }
 .page-status > * + * {
   margin-top: var(--space-16);
@@ -1583,11 +1324,16 @@ nav[data-scale="reading"] {
   align-items: center;
   gap: var(--space-12) var(--space-24);
 }
+/* 사실 줄: 항목 앞 세로 구분선(항목 사이 16 가운데). 목록 상자를 왼쪽으로 16 내밀고 같은 만큼 안쪽 여백을 줘 글자 기준선은 그대로 두고,
+   내민 띠를 잘라(clip-path) 줄 머리 항목의 선만 숨긴다: 줄이 몇 번 바뀌어도 선이 줄 끝에 매달리거나 줄 머리에 서지 않는다 */
 .facts {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-4) var(--space-16);
-  padding: 0;
+  margin-inline-start: calc(-1 * var(--space-16));
+  clip-path: inset(0 0 0 var(--space-16));
+  padding-block: 0;
+  padding-inline: var(--space-16) 0;
   list-style: none;
   color: var(--fg-muted);
   font-size: var(--text-small);
@@ -1618,8 +1364,12 @@ nav[data-scale="reading"] {
 .shot {
   max-width: var(--reading-max);
 }
+/* 히어로 그림은 틀 전체 폭이다(1160 틀 안쪽 1120, 파일 1920 폭이라 1.7배 밀도). 기능 절 그림(680)은 틀 가운데 */
 .shot-hero {
-  max-width: var(--wide-max);
+  max-width: none;
+}
+.band .shot:not(.shot-hero) {
+  margin-inline: auto;
 }
 .shot-hero img {
   border-radius: var(--radius-overlay);
@@ -1638,9 +1388,10 @@ nav[data-scale="reading"] {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--feature-min)), 1fr));
   gap: var(--space-48) var(--space-40);
 }
+/* 카드 격자는 칸 수만큼 틀을 채운다(auto-fit: 세 칸이면 셋으로 나눈다. 빈 트랙을 남기지 않는다) */
 .grid-card {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-min)), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--card-min)), 1fr));
   gap: var(--space-16);
 }
 ul.grid-feature,
@@ -1659,8 +1410,19 @@ ol.grid-card {
 }
 /* 시작 단계: 숫자는 마크업(span aria-hidden), 목록 번호는 ol이 읽는다 */
 .start-steps > li {
+  display: flex;
+  flex-direction: column;
   padding-top: var(--space-16);
   border-top: 1px solid var(--separator);
+}
+/* 단계 카드의 링크 묶음은 칸 바닥에 붙는다(본문 줄 수가 달라도 세 칸의 링크가 같은 높이, 도움 카드와 같은 규칙) */
+.start-steps > li > .card-links {
+  margin-top: auto;
+  padding-top: var(--space-8);
+}
+.card-links {
+  padding: 0;
+  list-style: none;
 }
 .start-steps > li > * + * {
   margin-top: var(--space-8);
@@ -1682,7 +1444,7 @@ ol.grid-card {
 .os-card > * + * {
   margin-top: var(--space-8);
 }
-.os-card h2 {
+.os-card h3 {
   font-size: var(--text-title);
   line-height: var(--leading-title);
 }
@@ -1718,10 +1480,19 @@ ol.grid-card {
   align-items: center;
   min-height: var(--hit-min);
 }
-/* 사실 줄: 항목 뒤 세로 구분선(글자 표지를 넣지 않는다). 줄이 바뀌어도 새 줄 머리에 선이 서지 않게 끝 쪽에 둔다 */
-.facts > li:not(:last-child) {
-  padding-inline-end: var(--space-16);
-  border-inline-end: 1px solid var(--separator);
+.facts > li {
+  position: relative;
+}
+.facts > li::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(-1 * var(--space-8));
+  border-inline-start: 1px solid var(--separator);
+}
+/* 히어로 메타 줄: 문서 링크 글자는 한 덩어리(‘문서’ 두 글자만 다음 줄로 넘지 않게) */
+.hero .meta a {
+  white-space: nowrap;
 }
 /* 걸친 그림 다음 절 제목, 기능 격자 다음 그림 */
 .after-straddle > .frame > .shot-hero + h2 {
@@ -1740,6 +1511,10 @@ ol.grid-card {
 .os-install > * + * {
   margin-top: var(--space-8);
 }
+/* 펼침 안: 상자·목록·명령·링크 사이를 본문 문단 간격으로 */
+.os-install .disclosure-panel > * + * {
+  margin-top: var(--space-12);
+}
 /* 도움 카드·FAQ 발췌: 윗선 칸(.feature), 제목 17. 도움 카드의 링크 줄은 칸 바닥에 붙어 열끼리 같은 높이에 선다 */
 .help-cards > li {
   display: flex;
@@ -1753,14 +1528,6 @@ ol.grid-card {
 .help-cards h3 {
   font-size: var(--text-title);
   line-height: var(--leading-title);
-}
-/* 가로 링크 줄(설치한 뒤의 운영체제별 설치 방법 · 처음 쓰기) */
-.link-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--space-24);
-  padding: 0;
-  list-style: none;
 }
 /* 설치 파일 페이지: 운영체제 절 사이 */
 .os-files + .os-files {
@@ -1788,7 +1555,7 @@ ol.grid-card {
 
 /* ---------- 문서 셸(ADR-0037) ---------- */
 
-/* 1200 미만: 틀 960 안 한 열(목록 숨김). main은 본문 680 + 목차 열 */
+/* 960 미만: 틀 안 한 열(목록 숨김, 위치 줄 첫 칸 ‘문서’가 문서 목록으로 간다). 1200 미만은 목차가 요지 아래 상자 */
 .doc-layout {
   padding-top: var(--space-32);
   padding-bottom: var(--space-64);
@@ -1858,6 +1625,7 @@ ol.grid-card {
   padding: 0;
   list-style: none;
 }
+/* 목차 항목: 사이 8. 모든 목차(문서·도움말·정책·관리)가 같은 규칙이다 */
 .toc li + li {
   margin-top: var(--space-8);
 }
@@ -2184,9 +1952,15 @@ pre.license {
 .toc-legal li {
   break-inside: avoid;
 }
-/* 단 머리가 어긋나지 않게 항목 사이 여백 대신 링크 높이(--hit-min)로 띄운다 */
+/* 두 단에서 단 머리가 어긋나지 않게 항목 사이 여백 대신 항목 위아래 4씩(합 8, 다른 목차의 항목 사이와 같다) */
+.toc-legal li {
+  padding-block: var(--space-4);
+}
 .toc-legal li + li {
   margin-top: 0;
+}
+.toc-legal ul {
+  margin-top: var(--space-4);
 }
 @media (max-width: 599px) {
   .legal-summary dl {
@@ -2259,13 +2033,9 @@ ol.hangul {
     display: grid;
     grid-template-columns: var(--docs-nav-w) minmax(0, 1fr);
     gap: var(--space-40);
-    max-width: var(--doc-shell-max);
   }
   .doc-shell .docs-nav {
     display: block;
-  }
-  .doc-shell .crumbs-home {
-    display: none;
   }
 }
 
@@ -2349,6 +2119,32 @@ ol.hangul {
   /* 머리글의 채널 이름은 휴대폰에서 숨긴다(/me 본문 요약 줄이 같은 정보다. 메뉴 줄에 끼어 메뉴 항목처럼 보이지 않게) */
   .site-user {
     display: none;
+  }
+  /* 메뉴 넷이 320px(안쪽 280)에서도 한 줄에 들어간다: 항목 좌우 여백 8, 항목 사이 0. 대상 크기는 그대로 44 이상이다 */
+  .site-nav {
+    gap: 0;
+  }
+  .site-nav a {
+    padding-inline: var(--space-8);
+  }
+  .site-nav a:first-child {
+    margin-inline-start: calc(-1 * var(--space-8));
+  }
+  td .id-line,
+  th .id-line {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  /* UI 셸(내 기기·관리)의 버튼은 휴대폰에서 모두 화면 폭이다(표 카드의 동작과 폼 제출 버튼이 같은 폭 규칙) */
+  .page-ui .actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .page-ui .actions > .btn,
+  .page-ui .actions > form,
+  .page-ui .actions > form > .btn {
+    width: 100%;
+    justify-content: center;
   }
   /* 표(.stack)는 행마다 카드로 쌓는다(K7): 행 머리가 카드 제목, 칸마다 열 머리 글자(data-label)가 앞에 선다, 동작은 카드 안 마지막 줄.
      표 의미는 role이 지키고, 열 머리 행은 숨긴 채 읽힌다. 가로 스크롤 없이 모든 칸이 보인다(1.4.10) */
@@ -2492,9 +2288,20 @@ ol.hangul {
   .status-muted > .icon {
     color: CanvasText;
   }
+  /* 알림 상자·펼침 표지 아이콘도 시스템 색(경고라는 뜻은 숨긴 앞말 ‘주의:’와 글자가 전한다). 사이트의 모든 svg.icon이 이 둘과 위 상태 제목 안에 있다 */
+  .notice > .icon,
+  .disclosure > summary .icon {
+    color: CanvasText;
+  }
+  .site-user {
+    border-inline-end-color: CanvasText;
+  }
+  .account-bar {
+    border-bottom-color: CanvasText;
+  }
   kbd.kbd {
     border-color: CanvasText;
   }
 }
 `;
-export const SITE_CSS_HASH = "3e6dda5e8129ecfa";
+export const SITE_CSS_HASH = "982f7f235801def7";

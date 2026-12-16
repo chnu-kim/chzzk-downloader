@@ -28,7 +28,7 @@ export function renderInvite(config: Config, m: { ownerName: string; token: stri
   const after = html`<p>${COPY.invite.otherAccount}</p>${inApp}`;
   // 초대받은 사람은 아직 앱이 없을 수 있다: 설치 파일을 첫 링크로 둔다
   const card = statusCard({ head: html`<h1>${COPY.invite.title(owner)}</h1>`, body, actions, after, links: [NEXT.install, NEXT.editors] });
-  return htmlPage(config, 200, COPY.invite.title(owner), card, { shell: "status", nav: { kind: "auth" } });
+  return htmlPage(config, 200, COPY.invite.title(owner), card, { shell: "status", nav: { kind: "anon" } });
 }
 
 /** 이미 로그인한 브라우저의 확인: 초대 내용 표(맡기는 채널 / 내 채널) → [편집자 되기] 한 번 + [취소](처음으로) */

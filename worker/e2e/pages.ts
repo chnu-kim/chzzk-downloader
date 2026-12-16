@@ -77,6 +77,7 @@ const member: MemberModel = {
   // 편집자 절(me-no-delegation-view): 맡은 채널 하나, 내 채널의 편집자 한 명
   delegated: [{ channelId: "c3".padStart(32, "0"), channelName: "합성 주인 채널", since: FIXED_NOW - 86_400_000 * 2 }],
   editors: 1,
+  allowed: true,
 };
 
 const MEMBER_NAV = { kind: "member", channelName: "합성채널", isAdmin: true } as const;
@@ -137,6 +138,8 @@ export const PAGES: readonly PageDef[] = [
       }),
   },
   { name: "admin-confirm", build: () => renderDisallowConfirm(config, { channelId: B2, channelName: "합성채널", activeSessions: 2, csrf: CSRF, nav: MEMBER_NAV }) },
+  // 삭제 요청 처리판(채널 이름을 남기지 않는 차단, 사이트 개편 2회차)
+  { name: "admin-confirm-erase", build: () => renderDisallowConfirm(config, { channelId: B2, channelName: "합성채널", activeSessions: 0, csrf: CSRF, nav: MEMBER_NAV, erase: true }) },
   { name: "done-denied", build: () => donePage(config, "denied", { kind: "web", status: "denied", channelName: "합성 거부 채널", channelId: C3, inviteOwnerName: null, denyReason: null }, null, DESKTOP_WIN) },
   { name: "done-cancelled", build: () => donePage(config, "cancelled", { kind: "web", status: "cancelled", channelName: null, channelId: null, inviteOwnerName: null, denyReason: null }, null, DESKTOP_WIN) },
   { name: "done-ok", build: () => donePage(config, "ok", null, null, DESKTOP_WIN) },

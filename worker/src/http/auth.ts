@@ -157,7 +157,7 @@ export async function webStart(req: Request, ctx: Ctx): Promise<Response> {
  */
 export async function inviteStart(req: Request, ctx: Ctx): Promise<Response> {
   if (!sameOriginPost(req, ctx.config.publicOrigin)) return noticePage(ctx.config, 403, COPY.badRequest.title, COPY.badRequest.body, { links: [NEXT.help] });
-  const gone = () => noticePage(ctx.config, 404, COPY.invite.gone.title, COPY.invite.gone.body, { next: COPY.invite.gone.next, links: [NEXT.me, NEXT.editors] });
+  const gone = () => noticePage(ctx.config, 404, COPY.invite.gone.title, COPY.invite.gone.body, { nav: { kind: "anon" }, next: COPY.invite.gone.next, links: [NEXT.me, NEXT.editors] });
   const token = ctx.params.token ?? "";
   if (!isToken("invite", token)) return gone();
   const r = await ctx.store.startWebInvite(await sha256Hex(token), req.headers.get("CF-Connecting-IP"), ctx.config.startRate10m, ctx.config.adminChannelIds, ctx.now);

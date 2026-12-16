@@ -33,4 +33,7 @@ describe("강제 색상", () => {
   it("상태 아이콘은 시스템 글자색이다(K8)", () => {
     expect(f).toMatch(/\.status > \.icon,[^{]*\{\s*color: CanvasText;/);
   });
+  it("알림 상자·펼침 표지 아이콘도 시스템 글자색이다(K8 2회차: 경고 갈색·회색이 남았다)", () => {
+    expect(f).toMatch(/\.notice > \.icon,\s*\.disclosure > summary \.icon \{\s*color: CanvasText;/);
+  });
 });

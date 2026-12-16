@@ -1,5 +1,5 @@
 // 랜딩 `/`·설치 파일 `/download`·내 기기 `/me`·웹 로그아웃·스타일시트(docs/design/worker.md §8.2·§9.5, 구현 중 변경 38, W6 수락 기준, ADR-0041·0043·0045).
-import { runInDurableObject } from "cloudflare:test";
+import { env, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sha256Hex } from "../../src/core/token";
 import { COPY } from "../../src/http/copy";
@@ -227,15 +227,62 @@ describe("내 기기(/me, ADR-0043)", () => {
     const t = await res.text();
     expect(t).toContain(`‘${FAKE_ACCOUNTS.b2.channelName}’ 채널로 로그인했습니다.`);
     expect(t).toContain(`<h1>${COPY.devicesTitle}</h1>`);
-    expect(t).toContain(`<caption id="devices-caption">${COPY.devicesListTitle}. ${COPY.tableTimeNote}</caption>`);
+    expect(t).toContain(`<caption id="devices-caption"><span class="sr-only">${COPY.devicesListTitle}. </span><span class="caption-note">${COPY.tableTimeNote}</span></caption>`);
     expect(t).not.toContain("KST");
     expect(t).toContain('action="/auth/web/logout"');
     expect(t).not.toContain('href="/admin"');
     expect(t).not.toContain("/releases/");
     // 로그인 상태의 채움 버튼은 0개
     expect(t).not.toContain("btn-primary");
-    expect(t).toContain(`<p class="site-user"><span class="sr-only">${COPY.signedInLabel}</span>${FAKE_ACCOUNTS.b2.channelName}</p>`);
+    expect(t).toContain(`<p class="site-user" title="${FAKE_ACCOUNTS.b2.channelName}"><span class="sr-only">${COPY.signedInLabel}</span>${FAKE_ACCOUNTS.b2.channelName}</p>`);
     for (const bad of ["<script", "style="]) expect(t).not.toContain(bad);
+  });
+
+  it("b2: 허가 상태 줄(쓸 수 있음)과 도움말 링크, 삭제 요청 확인 값 = 이 브라우저 로그인 앞 6자", async () => {
+    const b = await webLogin("b2");
+    const t = await (await b.get("/me")).text();
+    expect(t).toContain(COPY.meAccess.allowed);
+    expect(t).not.toContain(COPY.meAccess.notAllowed);
+    const sid = await sessionIdOf(b.jar.get("cdl_s") ?? "");
+    expect(t).toContain(`<code class="selectable">${sid.slice(0, 6)}</code>`);
+  });
+
+  // 배포 창에서 새 Worker가 meView 없는 옛 DO를 만나면: 기기 표만(편집자 절·허가 줄 없음). 그 밖의 DO 예외는 500 오류 페이지
+  const wrapAuth = (meView: () => Promise<never>) => ({
+    idFromName: (n: string) => env.AUTH.idFromName(n),
+    get: (id: DurableObjectId) => {
+      const real = env.AUTH.get(id) as unknown as Record<string | symbol, unknown>;
+      return new Proxy(real, {
+        get: (t, k) => {
+          if (k === "meView") return meView;
+          // RPC 스텁의 메서드는 bind도 원격 호출이 되므로 스텁에서 바로 부른다
+          return (...a: unknown[]) => (t[k] as (...x: unknown[]) => unknown)(...a);
+        },
+      });
+    },
+  });
+
+  it("/me가 meView RPC 없는 옛 DO를 만나면 200 기기 표만 그린다(편집자 절·허가 상태 줄 없음)", async () => {
+    const b = await webLogin("b2");
+    const cookie = b.jar.get("cdl_s") ?? "";
+    const old = wrapAuth(() => Promise.reject(new TypeError('The RPC receiver does not implement the method "meView".')));
+    const res = await new Browser(viaEnv({ AUTH: old })).get("/me", { Cookie: `cdl_s=${cookie}` });
+    expect(res.status).toBe(200);
+    const t = await res.text();
+    expect(t).toContain('<caption id="devices-caption">');
+    expect(t).not.toContain(COPY.meAccess.allowed);
+    expect(t).not.toContain(`<h2 id="editors">`);
+  });
+
+  it("/me: 옛 DO가 아닌 다른 DO 예외는 덮지 않는다(500 서버 오류 페이지)", async () => {
+    const b = await webLogin("b2");
+    const cookie = b.jar.get("cdl_s") ?? "";
+    for (const err of [new Error("SQLITE_ERROR: boom"), new TypeError('The RPC receiver does not implement the method "other".')]) {
+      const res = await new Browser(viaEnv({ AUTH: wrapAuth(() => Promise.reject(err)) })).get("/me", { Cookie: `cdl_s=${cookie}` });
+      expect([err.message, res.status]).toEqual([err.message, 500]);
+      const t = await res.text();
+      expect(t).not.toContain(err.message);
+    }
   });
 
   it("a1(관리자): 본문의 관리자 줄에 관리 화면 링크 하나", async () => {

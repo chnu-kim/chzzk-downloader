@@ -118,10 +118,12 @@ export class AuthStore extends DurableObject<Env> {
     return out;
   }
 
-  // setAlarm은 기존 알람을 덮어쓴다(실측, 구현 중 변경 17): 예약이 없을 때만 하나 둔다
+  // setAlarm은 기존 알람을 덮어쓴다(실측, 구현 중 변경 17): 예약이 없거나, 관리 기록 만료에 맞춘 먼 알람(1시간 간격보다 먼 것)일 때만 둔다
   private async ensureAlarm(now: number): Promise<void> {
-    if (this.alarmAt !== null) return;
-    const at = Math.max(now, Date.now()) + SWEEP_DELAY_MS;
+    const base = Math.max(now, Date.now());
+    // 1시간 간격 안의 예약은 그대로 둔다(예전 동작). 그보다 먼 예약만 15분 뒤로 당긴다
+    if (this.alarmAt !== null && this.alarmAt <= base + SWEEP_INTERVAL_MS) return;
+    const at = base + SWEEP_DELAY_MS;
     await this.ctx.storage.setAlarm(at);
     this.alarmAt = at;
   }
@@ -131,8 +133,9 @@ export class AuthStore extends DurableObject<Env> {
     this.alarmAt = null;
     const now = Date.now();
     const r = this.ctx.storage.transactionSync(() => sweep(this.db, now));
-    if (r.remaining) {
-      const at = now + SWEEP_INTERVAL_MS;
+    // 짧게 사는 기록이 남으면 1시간 뒤, 아니면 가장 오래된 관리 기록의 보관 기간이 끝나는 때(1시간보다 이르지 않게)
+    const at = r.remaining ? now + SWEEP_INTERVAL_MS : r.nextAt === null ? null : Math.max(r.nextAt, now + SWEEP_INTERVAL_MS);
+    if (at !== null) {
       await this.ctx.storage.setAlarm(at);
       this.alarmAt = at;
     }
@@ -319,15 +322,19 @@ export class AuthStore extends DurableObject<Env> {
     return this.write(now, () => mySessions(this.db, channelId, now));
   }
 
-  /** GET /me: 내 기기 + 맡은 채널(로그인 ID로) + 내 편집자 수(판정용 ID로)를 한 트랜잭션에. 웹 세션 확인과 합쳐 요청당 DO 2회는 그대로다 */
+  /** GET /me: 내 기기 + 맡은 채널(로그인 ID로) + 내 편집자 수(판정용 ID로) + 사용 허가 상태를 한 트랜잭션에. 웹 세션 확인과 합쳐 요청당 DO 2회는 그대로다 */
   async meView(channelId: string, admins: readonly string[], now: number): Promise<MePageView> {
     const adm = adminsOf(admins);
-    if (!CHANNEL_ID.test(channelId) || adm === null) return { sessions: [], delegated: [], editors: 0 };
-    return this.write(now, () => ({
-      sessions: mySessions(this.db, channelId, now),
-      delegated: delegationsOf(this.db, channelId, adm),
-      editors: editorsOf(this.db, admission(this.db, channelId, adm).ownerChannelId, adm, now).editors.length,
-    }));
+    if (!CHANNEL_ID.test(channelId) || adm === null) return { sessions: [], delegated: [], editors: 0, allowed: false };
+    return this.write(now, () => {
+      const a = admission(this.db, channelId, adm);
+      return {
+        sessions: mySessions(this.db, channelId, now),
+        delegated: delegationsOf(this.db, channelId, adm),
+        editors: editorsOf(this.db, a.ownerChannelId, adm, now).editors.length,
+        allowed: a.allowed,
+      };
+    });
   }
 
   // ---- 관리 ----
@@ -367,8 +374,9 @@ export class AuthStore extends DurableObject<Env> {
     return changed;
   }
 
-  async disallow(channelId: string, by: string, admins: readonly string[], now: number): Promise<DisallowResult> {
-    return this.write(now, () => disallow(this.db, channelId, by, admins, now));
+  /** erase: 이용자의 삭제 요청 처리(채널 이름을 남기지 않는다). 옛 Worker는 넷째 인자까지만 넘긴다(false) */
+  async disallow(channelId: string, by: string, admins: readonly string[], now: number, erase?: boolean): Promise<DisallowResult> {
+    return this.write(now, () => disallow(this.db, channelId, by, admins, now, erase === true));
   }
 
   /** 하루 상한 저장(allowlist-open.md §3.4). 성공 이벤트는 Worker 핸들러가 남긴다(URL에 값이 없는 경로) */

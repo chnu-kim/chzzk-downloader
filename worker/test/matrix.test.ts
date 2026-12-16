@@ -157,7 +157,7 @@ const MATRIX: Readonly<Record<string, readonly MatrixCase[]>> = {
   // 읽기 페이지: 자격과 상관없이 200(세션이 있으면 헤더 nav만 달라진다)
   "GET /help": [{ name: "도움말", request: plain("/help"), expect: all(200) }],
   "GET /privacy": [{ name: "개인정보 처리방침", request: plain("/privacy"), expect: all(200) }],
-  "GET /licenses": [{ name: "오픈소스 라이선스", request: plain("/licenses"), expect: all(200) }],
+  "GET /licenses": [{ name: "라이선스", request: plain("/licenses"), expect: all(200) }],
   "GET /terms": [{ name: "이용약관", request: plain("/terms"), expect: all(200) }],
   "GET /docs": [{ name: "문서 첫 화면", request: plain("/docs"), expect: all(200) }],
   "GET /docs/": [{ name: "끝 빗금", request: plain("/docs/"), expect: all(301) }],

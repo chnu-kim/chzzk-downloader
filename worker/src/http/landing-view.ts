@@ -1,9 +1,11 @@
 // 랜딩(/)·설치 파일(/download) 렌더러(docs/design/system/web.md §5, ADR-0038·0040·0045, spec-design S1·S2). 순수 함수: 모든 출력은 HTML 태그드 템플릿을 거친다.
 // 랜딩 DOM 순서(ADR-0038): 휴대폰 안내 → 서비스 공지 → 히어로(h1·요지·비공식 고지·주 버튼·버전 줄·사실 줄·경고 예고) → 걸친 그림 →
-// 주요 기능 → 개인정보와 보안 → 설치와 시작(단계 셋 + 운영체제 접힘 셋) → 내 기기 관리(#start) → 자주 묻는 질문 → 도움이 필요할 때 → 마무리.
+// 주요 기능 → 개인정보와 보안 → 설치와 시작(단계 셋 + 운영체제 접힘 셋) → 자주 묻는 질문 → 도움이 필요할 때(내 기기 관리 #start 포함).
+// 마무리 [설치 파일 보기] 버튼은 거뒀다(도움 절의 동작처럼 읽혔다. 설치 길은 머리글·히어로·설치와 시작 1단계에 있다, 사이트 개편 2회차).
 // 공개 페이지라 로그인 여부와 무관하다(쿠키를 읽지 않는다, ADR-0041). 내 기기·웹 로그인은 /me(me-view.ts)가 맡는다.
 // 채움 버튼은 응답당 하나 이하다: 랜딩은 감지한 OS의 [{OS}용 받기], /download는 감지한 OS 카드의 받기 하나. 감지에 실패하면 0개다.
-// 감지(entryContext)는 강조와 열림만 바꾼다. 행·절을 숨기거나 순서를 바꾸지 않는다(같은 주소 같은 구조, WCAG 3.2.3).
+// 감지(entryContext)는 강조와 열림, /download 카드 셋의 순서(감지한 OS가 맨 앞, ADR-0045 사이트 개편 2회차)만 바꾼다. 행·절을 숨기지 않는다.
+// 카드 순서는 서버가 DOM 자체를 바꾼다(CSS order는 낭독·초점 순서와 화면 순서를 어긋나게 한다, WCAG 1.3.2·2.4.3).
 // 스크립트·인라인 스타일 0개(CSP). 이 모듈은 라우터·저장소·핸들러 파일을 값으로 가져오지 않는다(`landing.ts`는 타입으로만, 계약 §2.1).
 import type { Config } from "../config";
 import type { EntryContext } from "../core/entry";
@@ -16,7 +18,8 @@ import { DOCS } from "./docs.generated";
 import { formatDate } from "./format";
 import type { DownloadRow, Downloads, Release } from "./landing";
 import { htmlPage } from "./layout";
-import { type MdPage, renderInline } from "./markup";
+import { HELP } from "./help.generated";
+import { type MdPage, renderBlocks, renderInline } from "./markup";
 import { shotPicture, type WideShotName } from "./shot";
 import { dataTable, disclosure, field, linkButton, notice, type TableRow } from "./ui";
 
@@ -37,7 +40,7 @@ export interface DownloadModel {
   readonly downloads: Downloads;
 }
 
-/** 운영체제 순서는 고정이다(감지한 OS를 앞으로 옮기지 않는다) */
+/** 운영체제 기본 순서. 랜딩 접힘·/download 파일 절은 이 순서 그대로, /download 카드만 감지한 OS를 앞으로 옮긴다(cardOrder) */
 const OS_ORDER: readonly Os[] = ["macos", "windows", "linux"];
 
 /** 받기 버튼 글자에 넣는 파일 형식(산출물 이름의 끝, 코드 상수) */
@@ -55,6 +58,15 @@ function dateOf(iso: string | null): string | null {
 }
 
 const releaseHref = (version: string, file: string): string => `/releases/${version}/${file}`;
+
+/** 파일 이름의 끊는 자리: ‘_’·‘-’·‘.’ 뒤에만 줄을 바꿀 수 있다(글자 중간에서 끊겨 확장자가 갈라지지 않게) */
+function fileName(name: string): SafeHtml {
+  const parts = name.split(/(?<=[_.-])/);
+  return html`${parts.map((p, i) => (i === 0 ? html`${p}` : html`<wbr>${p}`))}`;
+}
+
+/** /download 카드 순서: 감지한 OS가 맨 앞, 나머지는 기본 순서 */
+const cardOrder = (os: Os | null): readonly Os[] => (os === null ? OS_ORDER : [os, ...OS_ORDER.filter((k) => k !== os)]);
 
 const osOfId = (id: LandingId): Os => LANDING_FILES.find((f) => f.id === id)?.os ?? "linux";
 
@@ -101,7 +113,7 @@ function serviceNotice(n: Notice | null): SafeHtml | "" {
   if (n === null) return "";
   const tone = n.level === "block" ? "danger" : n.level === "warn" ? "warning" : "info";
   // 운영 공지는 히어로 위 전체 폭 띠(머리글 바로 아래)로 그려 상시 고지·경고와 성격을 가른다
-  return notice({ tone, id: "service-notice", body: n.text, banner: true });
+  return notice({ tone, id: "service-notice", body: n.text, banner: true, region: COPY.noticeRegion });
 }
 
 // ---- 랜딩 2. 히어로 ----
@@ -133,6 +145,7 @@ function factsLine(): SafeHtml {
 function heroBand(config: Config, m: LandingModel, os: Os | null): SafeHtml {
   const phone = m.entry.kind === "phone" ? mobileBlock(config) : "";
   const install = docTitle("install");
+  // 링크 글자는 한 덩어리로 줄을 바꾼다(‘문서’ 한 단어만 다음 줄로 떨어지지 않게, CSS .hero .meta a)
   const warn = html`<p class="meta">${COPY.warnPreview}${install === null ? "" : html` <a href="${INSTALL_DOC}">${COPY.docLink(install)}</a>`}</p>`;
   // 히어로 안 상자는 휴대폰 안내 하나뿐이다. 운영 공지는 히어로 위 띠, 비공식 고지는 머리글 배지·바닥글과 함께 버튼 아래 메타 줄 하나다
   const svc = serviceNotice(m.notice);
@@ -178,8 +191,10 @@ function macSteps(): SafeHtml {
   return html`<p>${COPY.macDamaged}</p><ol class="steps"><li>${COPY.macMove}</li><li>${COPY.macTerminal}<pre><code class="selectable">${COPY.macXattr}</code></pre><p>${COPY.macXattrNote}</p></li><li>${COPY.macReopen}</li></ol>${installMore("macos")}`;
 }
 
+/** Windows: 도움말(install-windows)의 단계 목록을 그대로 읽는다(원천 하나, 두 화면의 단계 구성이 같다) */
 function windowsSteps(): SafeHtml {
-  return html`${notice({ tone: "warning", id: "win-sac", body: COPY.winSac })}<ol class="steps"><li>${COPY.winSmartScreen}</li></ol>${installMore("windows")}`;
+  const ol = HELP.find((t) => t.id === "install-windows")?.blocks.find((b) => b.t === "ol");
+  return html`${notice({ tone: "warning", id: "win-sac", body: COPY.winSac })}${ol === undefined ? "" : renderBlocks([ol], "win-steps")}${installMore("windows")}`;
 }
 
 function linuxSteps(r: Release): SafeHtml {
@@ -188,14 +203,17 @@ function linuxSteps(r: Release): SafeHtml {
   return html`<p>${COPY.linuxAppImage}</p><pre><code class="selectable">${chmod}</code></pre><p>${COPY.linuxDeb}</p><pre><code class="selectable">${apt}</code></pre>${installMore("linux")}`;
 }
 
-function stepItem(n: number, s: { readonly title: string; readonly body: string }, slug: string): SafeHtml {
-  return html`<li><span class="step-no" aria-hidden="true">${String(n)}</span><h3>${s.title}</h3><p>${s.body}</p>${docLinkP(slug)}</li>`;
+/** 단계 카드: 번호 → 제목 → 본문 → 링크 목록(카드 바닥에 붙어 세 카드의 링크 높이가 같다). 1단계는 설치 파일 페이지가 주 링크다 */
+function stepItem(n: number, s: { readonly title: string; readonly body: string }, slug: string, first?: SafeHtml): SafeHtml {
+  const title = docTitle(slug);
+  const doc = title === null ? "" : html`<li><a href="/docs/${slug}">${COPY.docLink(title)}</a></li>`;
+  return html`<li><span class="step-no" aria-hidden="true">${String(n)}</span><h3>${s.title}</h3><p>${s.body}</p><ul class="card-links">${first === undefined ? "" : html`<li>${first}</li>`}${doc}</ul></li>`;
 }
 
 /** 단계 셋 + 운영체제 접힘 셋(감지한 OS만 서버에서 연다, spec-design §7.16) */
 function installBand(r: Release, os: Os | null): SafeHtml {
   const S = COPY.landing.steps;
-  const steps = html`<ol class="grid-card start-steps">${stepItem(1, S.install, "install")}${stepItem(2, S.login, "start")}${stepItem(3, S.get, "download")}</ol>`;
+  const steps = html`<ol class="grid-card start-steps">${stepItem(1, S.install, "install", html`<a href="/download">${COPY.seeFiles}</a>`)}${stepItem(2, S.login, "start")}${stepItem(3, S.get, "download")}</ol>`;
   const panels: Readonly<Record<Os, SafeHtml>> = { macos: macSteps(), windows: windowsSteps(), linux: linuxSteps(r) };
   const sections = OS_ORDER.map((k) => disclosure(OS_NAME[k], panels[k], { open: os === k }));
   return html`<div class="band band-surface"><div class="frame"><h2 id="install">${COPY.installTitle}</h2>${steps}<h3 class="os-install-title">${COPY.landing.osInstallTitle}</h3><div class="os-install">${sections}</div></div></div>`;
@@ -204,11 +222,12 @@ function installBand(r: Release, os: Os | null): SafeHtml {
 // ---- 랜딩 6. 자주 묻는 질문(발췌: 질문 제목 링크 + 답의 첫 문단, 답의 원천은 /docs/faq 하나) ----
 
 /** 랜딩에 발췌하는 질문 id(spec-ia §5 #5·#11·#16·#3·#6). /docs/faq의 질문 제목 {#id}와 같다 */
-export const FAQ_PICKS: readonly string[] = ["whose-videos", "os", "login-info", "price", "other-channel"];
+export const FAQ_PICKS: readonly string[] = ["whose-videos", "os", "login-info", "price", "other-channel", "update"];
 
 /**
- * FAQ 장에서 FAQ_PICKS 순서대로 질문 제목과 그 바로 다음 문단(답의 첫 문단)을 찾아 두 열 목록을 만든다.
- * 질문 제목은 그 답으로 가는 링크다. 없는 id는 건너뛴다(장이 비어 있으면 전체 보기 링크만)
+ * FAQ 장에서 FAQ_PICKS 순서대로 질문 제목과 그 바로 다음 문단(답의 첫 문단)을 찾아 두 열 목록을 만든다(짝수 개라 두 열이 같이 끝난다).
+ * 질문 제목은 다른 카드 격자와 같은 글자 제목이고, 답으로 가는 링크는 카드 바닥의 ‘답 전체 보기’ 하나다(보조 기술에는 질문이 뒤에 붙는다).
+ * 없는 id는 건너뛴다(장이 비어 있으면 전체 보기 링크만)
  */
 export function faqExcerpt(page: MdPage | undefined): SafeHtml {
   const blocks = page?.blocks ?? [];
@@ -218,7 +237,7 @@ export function faqExcerpt(page: MdPage | undefined): SafeHtml {
     if (h === undefined || (h.t !== "h2" && h.t !== "h3")) return [];
     const next = blocks[at + 1];
     const answer = next?.t === "p" ? html`<p>${renderInline(next.c)}</p>` : "";
-    return [html`<li class="feature"><h3><a href="/docs/faq#${id}">${h.text}</a></h3>${answer}</li>`];
+    return [html`<li class="feature"><h3>${h.text}</h3>${answer}<p class="card-link"><a href="/docs/faq#${id}">${COPY.landing.faqMore}<span class="sr-only">: ${h.text}</span></a></p></li>`];
   });
   return html`${items.length === 0 ? "" : html`<ul class="grid-feature faq-excerpt">${items}</ul>`}<p><a href="/docs/faq">${COPY.landing.faqAll}</a></p>`;
 }
@@ -227,13 +246,15 @@ function faqBand(): SafeHtml {
   return html`<div class="band"><div class="frame"><h2 id="faq">${COPY.faqTitle}</h2>${faqExcerpt(DOCS.find((d) => d.slug === "faq"))}</div></div>`;
 }
 
-// ---- 랜딩 7. 도움이 필요할 때(문서·도움말·내 기기·문의 넷) + 마무리 ----
+// ---- 랜딩 7. 도움이 필요할 때(문서·도움말·내 기기·문의 넷) ----
 
 function helpBand(): SafeHtml {
   // 카드 넷은 두 열 격자다. 링크 줄은 카드 바닥에 붙어 열끼리 높이가 맞는다(본문 길이와 무관). 내 기기 카드의 제목 id start는 예전 nav 주소 /#start가 갈 곳이다
-  const card = (title: string, body: string, link: SafeHtml, id = "") => html`<li class="feature"><h3${id === "" ? "" : html` id="${id}"`}>${title}</h3><p>${body}</p><p class="card-link">${link}</p></li>`;
-  const cards = html`<ul class="grid-feature help-cards">${card(COPY.docsTitle, COPY.landing.helpDocs.body, html`<a href="/docs">${COPY.seeDocs}</a>`)}${card(COPY.helpTitle, COPY.landing.helpTopics.body, html`<a href="/help">${COPY.seeHelp}</a>`)}${card(COPY.landing.devicesTitle, COPY.landing.devices.body, html`<a href="/me">${COPY.devicesTitle}</a>`, "start")}${card(COPY.contactMail, COPY.landing.contact, html`<a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a>`)}</ul>`;
-  return html`<div class="band band-surface"><div class="frame"><h2 id="help">${COPY.helpSectionTitle}</h2>${cards}<p class="prose">${COPY.reportHelp}</p><div class="actions">${linkButton("/download", COPY.seeFiles, { lg: true })}</div></div></div>`;
+  // 문제 보고 안내는 문의 메일 카드의 둘째 문단이다(메일로 보내는 일이라 그 카드에 속한다)
+  const card = (title: string, body: SafeHtml | string, link: SafeHtml, id = "") => html`<li class="feature"><h3${id === "" ? "" : html` id="${id}"`}>${title}</h3>${body}<p class="card-link">${link}</p></li>`;
+  const p = (t: string): SafeHtml => html`<p>${t}</p>`;
+  const cards = html`<ul class="grid-feature help-cards">${card(COPY.docsTitle, p(COPY.landing.helpDocs.body), html`<a href="/docs">${COPY.seeDocs}</a>`)}${card(COPY.helpTitle, p(COPY.landing.helpTopics.body), html`<a href="/help">${COPY.seeHelp}</a>`)}${card(COPY.landing.devicesTitle, p(COPY.landing.devices.body), html`<a href="/me">${COPY.devicesTitle}</a>`, "start")}${card(COPY.contactMail, html`<p>${COPY.landing.contact}</p><p>${COPY.reportHelp}</p>`, html`<a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a>`)}</ul>`;
+  return html`<div class="band band-surface"><div class="frame"><h2 id="help">${COPY.helpSectionTitle}</h2>${cards}</div></div>`;
 }
 
 /** GET /의 응답. 늘 200, 띠 셸, 색인·OG를 켠다. 요청 헤더가 바꾸는 것은 감지 결과(강조·열림)뿐이다 */
@@ -245,32 +266,37 @@ export function renderLanding(config: Config, m: LandingModel): Response {
 
 // ---- /download(S2) ----
 
-/** OS 카드 하나. 감지한 OS 카드만 2px 테두리 + ‘이 컴퓨터’ 배지(글자) + 채움 받기 버튼, 나머지는 그 OS 절로 가는 링크 */
+/**
+ * OS 카드 하나. 감지한 OS 카드만 2px 테두리 + ‘이 컴퓨터’ 배지(글자) + 채움 받기 버튼, 나머지는 그 OS 절로 가는 링크.
+ * 카드 제목은 카드 묶음 제목(h2) 아래 h3이다(파일 절 h2 ‘{OS} 설치 파일’과 제목 목록에서 겹치지 않는다). 배지는 낭독에서 괄호로 갈린다
+ */
 function osCard(d: Ok, os: Os, current: boolean): SafeHtml {
   const name = OS_NAME[os];
-  const badge = current ? html` <span class="badge">${COPY.thisComputer}</span>` : "";
+  const badge = current ? html` <span class="badge"><span class="sr-only">(</span>${COPY.thisComputer}<span class="sr-only">)</span></span>` : "";
   const silicon = os === "macos" ? html`<p class="meta">${COPY.appleSiliconOnly}</p>` : "";
   const row = d.rows.find((r) => r.id === PRIMARY_ARTIFACT[os]);
   const action =
     current && row !== undefined
       ? html`<div class="actions">${linkButton(releaseHref(d.version, row.file), COPY.getFile(FILE_KIND[row.id]), { primary: true, lg: true })}</div>`
       : html`<p><a href="#${os}">${COPY.seeOsFiles(name)}</a></p>`;
-  return html`<li class="os-card${current ? " os-card-current" : ""}"><h2 id="card-${os}">${name}${badge}</h2><p class="meta">${COPY.minOsLine(MIN_OS[os])}</p>${silicon}${action}</li>`;
+  return html`<li class="os-card${current ? " os-card-current" : ""}"><h3 id="card-${os}">${name}${badge}</h3><p class="meta">${COPY.minOsLine(MIN_OS[os])}</p>${silicon}${action}</li>`;
 }
 
 /**
- * 운영체제 절: h2(앵커) + 표(형식·파일·받기 작은 테두리 버튼, 세 표가 같은 열 폭: kind files) → 첫 실행 경고 예고 + 그 운영체제 설치 방법.
- * 받은 뒤 할 일이 표 바로 뒤에 있다(설치 방법 띠를 따로 두지 않는다)
+ * 운영체제 절: h2 ‘{OS} 설치 파일’(앵커) + 표(형식·파일·받기 작은 테두리 버튼, 세 표가 같은 열 폭: kind files, 표 이름은 h2와 같아 보조 기술에만)
+ * → 그 운영체제 설치 방법 링크. 첫 실행 경고 예고는 경고 창이 있는 Windows·macOS 절에만 둔다(Linux에는 경고 창이 없다)
  */
 function osFiles(d: Ok, os: Os): SafeHtml | "" {
   const rows: TableRow[] = d.rows
     .filter((r) => osOfId(r.id) === os)
-    .map((r) => ({ head: COPY.artifact[r.id], cells: [html`<code>${r.file}</code>`], action: html`<a class="btn btn-sm" href="${releaseHref(d.version, r.file)}">${COPY.getFile(FILE_KIND[r.id])}</a>` }));
+    .map((r) => ({ head: COPY.artifact[r.id], cells: [html`<code>${fileName(r.file)}</code>`], action: html`<a class="btn btn-sm" href="${releaseHref(d.version, r.file)}">${COPY.getFile(FILE_KIND[r.id])}</a>` }));
   if (rows.length === 0) return "";
-  const table = dataTable({ id: `files-${os}`, caption: COPY.osFilesTitle(OS_NAME[os]), head: [COPY.colFormat, COPY.colFile], actions: true, rows, kind: "files" });
+  const title = COPY.osFilesTitle(OS_NAME[os]);
+  const table = dataTable({ id: `files-${os}`, caption: title, captionHidden: true, head: [COPY.colFormat, COPY.colFile], actions: true, rows, kind: "files" });
   const silicon = os === "macos" ? html`<p>${COPY.appleSiliconOnly}</p>` : "";
-  const next = html`<p>${COPY.warnPreview} <a href="${osAnchor(os)}">${COPY.installHow(OS_NAME[os])}</a></p>`;
-  return html`<div class="os-files"><h2 id="${os}">${OS_NAME[os]}</h2><p class="meta">${COPY.minOsLine(MIN_OS[os])}</p>${silicon}${table}${next}</div>`;
+  const how = html`<a href="${osAnchor(os)}">${COPY.installHow(OS_NAME[os])}</a>`;
+  const next = os === "linux" ? html`<p>${how}</p>` : html`<p>${COPY.warnPreview} ${how}</p>`;
+  return html`<div class="os-files"><h2 id="${os}">${title}</h2><p class="meta">${COPY.minOsLine(MIN_OS[os])}</p>${silicon}${table}${next}</div>`;
 }
 
 /** 파일 확인(#checksums): SHA-256 표. SHA256SUMS를 읽지 못했으면 표 자리에 경고(받기 버튼은 위에 그대로) */
@@ -279,16 +305,20 @@ function fileCheck(d: Ok): SafeHtml {
   const how = html`<p><a href="${INSTALL_DOC}#verify">${COPY.landing.verifyLink}</a></p>`;
   if (known.length === 0) return html`<h2 id="checksums">${COPY.fileCheckTitle}</h2>${notice({ tone: "warning", id: "sums-unavailable", body: COPY.sumsUnavailable })}${how}`;
   // 파일 이름은 링크가 아닌 코드 글자다(밑줄이 밑줄 문자를 가리지 않는다. 받기 버튼은 위 표에 있다)
-  const rows: TableRow[] = known.map((r) => ({ head: html`<code>${r.file}</code>`, cells: [html`<code class="selectable sha">${r.sha256}</code>`] }));
+  const rows: TableRow[] = known.map((r) => ({ head: html`<code>${fileName(r.file)}</code>`, cells: [html`<code class="selectable sha">${r.sha256}</code>`] }));
   const table = dataTable({ id: "sums-caption", caption: COPY.filesCaption(d.version), head: [COPY.colFile, "SHA-256"], rows });
   return html`<h2 id="checksums">${COPY.fileCheckTitle}</h2><p class="prose">${COPY.fileCheckLead}</p>${table}${how}`;
 }
 
-/** 설치한 뒤(#install: 예전 설치 방법 띠의 앵커): 운영체제별 설치 방법 한 줄 + 처음 쓰기 문서 */
+/**
+ * 설치한 뒤(#install: 예전 설치 방법 띠의 앵커, 자기 띠): 처음 열기 → 로그인 → 받기 번호 목록 + 처음 쓰기 문서.
+ * 운영체제별 설치 방법 링크는 위 파일 절마다 있어 되풀이하지 않는다. 로그인·받기 문장은 랜딩 시작 단계와 같은 키다
+ */
 function afterInstall(): SafeHtml {
-  const how = OS_ORDER.map((os) => html`<li><a href="${osAnchor(os)}">${COPY.installHow(OS_NAME[os])}</a></li>`);
+  const S = COPY.landing.steps;
   const start = docTitle("start");
-  return html`<h2 id="install">${COPY.afterInstallTitle}</h2><p class="prose">${COPY.afterInstall}</p><ul class="link-row">${how}${start === null ? "" : html`<li><a href="/docs/start">${COPY.docLink(start)}</a></li>`}</ul>`;
+  const steps = [COPY.afterInstallOpen, S.login, S.get].map((s) => html`<li><strong>${s.title}</strong>: ${s.body}</li>`);
+  return html`<div class="band band-surface"><div class="frame"><h2 id="install">${COPY.afterInstallTitle}</h2><p class="prose">${COPY.afterInstall}</p><ol class="steps prose">${steps}</ol>${start === null ? "" : html`<p><a href="/docs/start">${COPY.docLink(start)}</a></p>`}</div></div>`;
 }
 
 /**
@@ -305,13 +335,13 @@ export function renderDownload(config: Config, m: DownloadModel): Response {
       d.kind === "none"
         ? html`<p>${COPY.noRelease}</p><div class="actions">${linkButton("/docs", COPY.seeDocs, { lg: true })}</div>`
         : notice({ tone: "warning", id: "release-unavailable", body: COPY.releaseUnavailable });
-    body = html`<div class="band"><div class="frame">${phone}${h1}${state}</div></div><div class="band band-surface"><div class="frame">${afterInstall()}</div></div>`;
+    body = html`<div class="band"><div class="frame">${phone}${h1}${state}</div></div>${afterInstall()}`;
   } else {
-    const cards = html`<ul class="grid-card os-cards">${OS_ORDER.map((k) => osCard(d, k, os === k))}</ul>`;
+    const cards = html`<h2 id="os" class="sr-only">${COPY.osCardsTitle}</h2><ul class="grid-card os-cards">${cardOrder(os).map((k) => osCard(d, k, os === k))}</ul>`;
     const top = html`<div class="band"><div class="frame">${phone}${h1}<p class="meta num">${COPY.latestLine(d.version, dateOf(d.pubDate))}</p>${cards}</div></div>`;
     const files = html`<div class="band band-surface"><div class="frame">${OS_ORDER.map((k) => osFiles(d, k))}</div></div>`;
-    const check = html`<div class="band"><div class="frame">${fileCheck(d)}${afterInstall()}</div></div>`;
-    body = html`${top}${files}${check}`;
+    const check = html`<div class="band"><div class="frame">${fileCheck(d)}</div></div>`;
+    body = html`${top}${files}${check}${afterInstall()}`;
   }
   return htmlPage(config, 200, COPY.downloadsTitle, body, { shell: "band", nav: { kind: "anon" }, path: "/download", index: true, og: COPY.downloadOg });
 }

@@ -287,3 +287,68 @@ describe("sweep", () => {
     });
   });
 });
+
+// 관리 기록만 남은 DO(사이트 개편 2회차: 365일이 지난 관리 기록이 새 쓰기를 기다리며 남지 않게)
+describe("관리 기록 만료 알람", () => {
+  const audit = (db: Db, id: number, at: number) => db.run("INSERT INTO audit (id, at, actor, action, target) VALUES (?, ?, 'x', 'allow', NULL)", id, at);
+
+  it("sweep.nextAt = 가장 오래된 관리 기록의 at + AUDIT_KEEP_MS, 관리 기록이 없으면 null", async () => {
+    const stub = await closedStub();
+    await runInDurableObject(stub, (inst) => {
+      expect(sweep(inst.db, NOW)).toEqual({ deleted: 0, remaining: false, nextAt: null });
+      audit(inst.db, 1, NOW - 10 * DAY);
+      audit(inst.db, 2, NOW - DAY);
+      expect(sweep(inst.db, NOW)).toEqual({ deleted: 0, remaining: false, nextAt: NOW - 10 * DAY + AUDIT_KEEP_MS });
+    });
+  });
+
+  it("짧게 남는 기록이 없고 관리 기록만 있으면 그 만료 시각에 알람을 둔다(1시간보다 이르지 않게), 그때 지우고 다음 만료로 옮긴다", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    const stub = await closedStub();
+    const first = NOW - AUDIT_KEEP_MS + 10 * DAY;
+    await runInDurableObject(stub, async (inst, state) => {
+      audit(inst.db, 1, first);
+      audit(inst.db, 2, first + 5 * DAY);
+      await state.storage.setAlarm(NOW);
+    });
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    expect(await runInDurableObject(stub, (_i, state) => state.storage.getAlarm())).toBe(first + AUDIT_KEEP_MS);
+    // 만료 시각이 되면 첫 행을 지우고 둘째 행의 만료로 옮긴다
+    vi.setSystemTime(first + AUDIT_KEEP_MS);
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    await runInDurableObject(stub, async (inst, state) => {
+      expect(inst.db.all<{ id: number }>("SELECT id FROM audit").map((r) => r.id)).toEqual([2]);
+      expect(await state.storage.getAlarm()).toBe(first + 5 * DAY + AUDIT_KEEP_MS);
+    });
+    // 30분 뒤 끝나는 행이어도 알람은 1시간보다 이르지 않다(알람이 연달아 돌지 않게)
+    const later = first + AUDIT_KEEP_MS + 60_000;
+    vi.setSystemTime(later);
+    await runInDurableObject(stub, (inst) => inst.db.run("UPDATE audit SET at = ? WHERE id = 2", later - AUDIT_KEEP_MS + 30 * 60_000));
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    expect(await runInDurableObject(stub, (_i, state) => state.storage.getAlarm())).toBe(later + 3_600_000);
+    // 다 지나면 관리 기록이 없어 알람을 두지 않는다
+    vi.setSystemTime(later + 3_600_000);
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    await runInDurableObject(stub, async (inst, state) => {
+      expect(inst.db.first<{ n: number }>("SELECT count(*) AS n FROM audit")?.n).toBe(0);
+      expect(await state.storage.getAlarm()).toBeNull();
+    });
+  });
+
+  it("먼 만료 알람이 있을 때 새 쓰기는 15분 뒤 청소로 당기고, 1시간 안의 알람은 그대로 둔다", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    const stub = await closedStub();
+    await runInDurableObject(stub, (inst) => audit(inst.db, 1, NOW - DAY));
+    // 관리 기록만 남은 상태의 알람(364일 뒤)
+    await runInDurableObject(stub, async (_inst, state) => state.storage.setAlarm(NOW));
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    expect(await runInDurableObject(stub, (_i, state) => state.storage.getAlarm())).toBe(NOW - DAY + AUDIT_KEEP_MS);
+    const start = (now: number) => stub.startApp({ port: PORT, verifier: newSecret(), client: "c", ip: "203.0.113.1", limit: 6 }, now);
+    expect((await start(NOW)).ok).toBe(true);
+    expect(await runInDurableObject(stub, (_i, state) => state.storage.getAlarm())).toBe(NOW + 15 * 60_000);
+    expect((await start(NOW + 60_000)).ok).toBe(true);
+    expect(await runInDurableObject(stub, (_i, state) => state.storage.getAlarm())).toBe(NOW + 15 * 60_000);
+  });
+});

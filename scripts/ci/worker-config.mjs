@@ -237,7 +237,7 @@ export const GENERATED_MD_EXPORTS = {
 // 링크 주소: 사이트 안 경로(//로 시작하지 않는다)·같은 페이지 앵커·운영자 메일만(ADR-0039·0041, 저장소·외부 주소 없음)
 const MD_HREF = /^(?:\/(?!\/)[a-z0-9/_.-]*(?:#[a-z0-9-]+)?|#[a-z0-9-]+|mailto:chanuuuu@naver\.com)$/;
 // 바깥 주소: 처리방침의 침해 구제 기관과 국외 이전 수탁자 정책만(원천 검사기 scripts/design/markdown.mjs EXTERNAL과 같은 목록, 저장소 주소 없음)
-const MD_EXTERNAL = ['https://www.kopico.go.kr/', 'https://privacy.kisa.or.kr/', 'https://www.spo.go.kr/', 'https://ecrm.police.go.kr/', 'https://www.cloudflare.com/privacypolicy/'];
+const MD_EXTERNAL = ['https://www.kopico.go.kr/', 'https://privacy.kisa.or.kr/', 'https://www.spo.go.kr/', 'https://ecrm.police.go.kr/', 'https://www.cloudflare.com/privacypolicy/', 'https://www.cloudflare.com/gdpr/subprocessors/'];
 const MD_ID = /^[a-z0-9][a-z0-9-]*$/;
 const MD_ASSET = /^[a-z0-9][a-z0-9.-]*\.(?:png|webp)$/;
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -913,7 +913,8 @@ export const R2_ALLOWLIST = { 'src/http/r2.ts': 1 };
 export const RELEASE_FILES = ['src/http/r2.ts', 'src/http/release-auth.ts', 'src/http/releases.ts', 'src/http/update.ts'];
 // 낱말 delete 수(주석·문자열 포함)는 이 표와 같다(목록 밖 0, RAW_ALLOWLIST와 같은 방식). Map.delete만 있는 파일이다(cicd.md 95).
 // flows.ts는 pollGate가 없어지며 5 → 3이다(worker.md 구현 중 변경 89 (카))
-export const DELETE_ALLOWLIST = { 'src/core/lru.ts': 3, 'src/store/flows.ts': 3 };
+// routes.ts는 HEAD 응답에서 Set-Cookie를 지우는 Headers.delete 하나다(사이트 개편 2회차 head-as-get-side-effects)
+export const DELETE_ALLOWLIST = { 'src/core/lru.ts': 3, 'src/store/flows.ts': 3, 'src/routes.ts': 1 };
 const word = (w) => new RegExp(String.raw`(?<![\w$])${w}(?![\w$])`, 'g');
 // 낱말 수라 .list?.(·["list"](·{ list } =·typeof v?.list·주석도 센다(cicd.md 95, 93의 fetch와 같은 방식)
 const R2_WRITE_LIST_WORD = word('(?:put|list|createMultipartUpload|resumeMultipartUpload)');

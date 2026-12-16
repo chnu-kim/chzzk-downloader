@@ -36,11 +36,11 @@ export const WORKER_ICONS = ['info', 'monitor', 'circle-check', 'circle-x', 'tri
  */
 export const SHOTS = {
   'shot-jobs-wide': [960, 700],
-  'shot-jobs-narrow': [400, 500],
+  'shot-jobs-narrow': [300, 560],
   'shot-range': [680, 560],
-  'shot-range-narrow': [400, 656],
+  'shot-range-narrow': [300, 722],
   'shot-settings': [680, 520],
-  'shot-settings-narrow': [400, 488],
+  'shot-settings-narrow': [300, 488],
 };
 export const SHOT_SCALE = 2;
 export const SHOT_SCHEMES = ['light', 'dark'];
@@ -249,12 +249,20 @@ export function licenseText(text) {
   return text.replace(/^Used in:.*\n/gm, '');
 }
 
-/** LICENSE.md → 사이트용 원문: 첫 줄 Required Notice를 운영자 표기로, <https://…>의 꺾쇠를 뗀다 */
+/**
+ * LICENSE.md → 사이트용 원문(평문): 첫 줄 Required Notice를 운영자 표기로, <https://…>의 꺾쇠를 떼고,
+ * 마크다운 기호만 걷는다(제목 줄의 #·##, 강조 ***·**). 원문 글자는 바꾸지 않는다(사이트 개편 2회차: 화면에 기호가 그대로 보였다)
+ */
 export function appLicenseText(text) {
   const lines = text.split('\n');
   if (!/^Required Notice: /.test(lines[0] ?? '')) throw new GenError(`${PATHS.appLicense}: 첫 줄이 Required Notice가 아니다`);
   if (!/^# PolyForm Strict License 1\.0\.0$/m.test(text)) throw new GenError(`${PATHS.appLicense}: PolyForm Strict License 1.0.0 원문이 아니다`);
-  return [APP_NOTICE, ...lines.slice(1)].join('\n').replace(/<(https:\/\/[^>\s]+)>/g, '$1');
+  return [APP_NOTICE, ...lines.slice(1)]
+    .join('\n')
+    .replace(/<(https:\/\/[^>\s]+)>/g, '$1')
+    .replace(/^#{1,6} +/gm, '')
+    .replace(/\*{3}([^*\n]+)\*{3}/g, '$1')
+    .replace(/\*{2}([^*\n]+)\*{2}/g, '$1');
 }
 
 export function buildLicenses(root) {

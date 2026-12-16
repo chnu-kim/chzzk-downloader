@@ -47,7 +47,7 @@ export const CONST_NAMES = [
 ];
 /**
  * 원천에 쓸 수 있는 사이트 밖 주소(https, 출처 + 경로 앞부분). 처리방침이 안내하는 침해 구제 기관 누리집과 국외 이전 수탁자(Cloudflare)의
- * 개인정보 처리방침만이다. 저장소·코드 호스팅 주소는 넣지 않는다(사이트에 저장소 주소를 쓰지 않는다)
+ * 개인정보 처리방침과 하위 처리자 목록(재위탁 확인, 처리방침 제6조)만이다. 저장소·코드 호스팅 주소는 넣지 않는다(사이트에 저장소 주소를 쓰지 않는다)
  */
 export const EXTERNAL = [
   'https://www.kopico.go.kr/',
@@ -55,6 +55,7 @@ export const EXTERNAL = [
   'https://www.spo.go.kr/',
   'https://ecrm.police.go.kr/',
   'https://www.cloudflare.com/privacypolicy/',
+  'https://www.cloudflare.com/gdpr/subprocessors/',
 ];
 /** 원천에 쓸 수 있는 메일 주소(문의 한 곳) */
 export const MAILTO = ['chanuuuu@naver.com'];

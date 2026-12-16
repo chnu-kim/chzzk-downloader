@@ -1,12 +1,14 @@
 // 내 기기(/me) 렌더러(ADR-0043, spec-ia S3·§7.3). 순수 함수: 모든 출력은 HTML 태그드 템플릿을 거친다.
 // 비로그인: h1 → 로그인 이유 한 문단 → 로그인 전 고지 네 줄(ul) + 처리방침 링크 → [치지직으로 로그인](이 페이지의 유일한 채움 버튼, lg) → loginTwice.
-// 로그인: h1 → 요약 줄(로그인한 채널 · 이 브라우저의 로그인이 끝나는 시각) → 로그인한 기기(끊으면 생기는 일 → 표) → 편집자(맡은 채널·내 편집자 수, spec-ia S3 4번)
-//        → (관리자만) 관리 화면 입구 → [로그아웃](테두리 lg).
+// 로그인: h1 → 계정 영역(로그인한 채널 · 끝나는 시각 · 사용 허가 상태 | [로그아웃]) → 로그인한 기기(끊으면 생기는 일 → 표)
+//        → 편집자(허가된 채널만: 맡은 채널 표·내 편집자 수, spec-ia S3 4번) → (관리자만) 관리 화면 입구 → 내 정보 지우기(확인 코드).
+//        [로그아웃]은 계정 전체 동작이라 마지막 절 아래가 아니라 머리의 계정 영역에 둔다(사이트 개편 2회차).
 // 웹 로그인 성공·끊기·로그아웃·초대 결과의 303은 모두 여기로 온다(flash 한 번). UI 셸, noindex.
 // 이 모듈은 라우터·저장소·핸들러 파일을 값으로 가져오지 않는다(계약 §2.1. 상수 모듈의 숫자만 읽는다).
 import type { Config } from "../config";
 import { html, type SafeHtml } from "../core/html";
 import { REVOKED_KEEP_MS } from "../store/sweep";
+import { HELP } from "./help.generated";
 import type { DelegatedChannel, MySessionView } from "../store/types";
 import { COPY } from "./copy";
 import type { FlashKind } from "./flash";
@@ -28,7 +30,12 @@ export interface MemberModel {
   readonly delegated: readonly DelegatedChannel[] | null;
   /** 내 채널의 편집자 수(기다리는 초대 포함). null이면 모른다 */
   readonly editors: number | null;
+  /** 이 채널이 앱을 쓸 수 있는지(허가 행 또는 관리자). null이면 옛 DO라 모른다: 상태 줄을 그리지 않는다 */
+  readonly allowed: boolean | null;
 }
+
+/** 내 정보 지우기 확인 코드: 이 브라우저 웹 세션 ID의 앞 6자(관리 화면 활성 로그인 표의 세션 표시·관리 기록의 끊기 대상과 같은 값) */
+export const deleteCode = (sessionId: string): string => sessionId.slice(0, 6);
 
 export interface MeModel {
   /** anon(비로그인) 또는 member */
@@ -59,7 +66,9 @@ function devicesSection(m: MemberModel): SafeHtml {
   if (m.devices.length === 0) return html`<section aria-labelledby="devices">${lead}<p>${COPY.devicesEmpty}</p></section>`;
   const table = dataTable({
     id: "devices-caption",
-    caption: `${COPY.devicesListTitle}. ${COPY.tableTimeNote}`,
+    caption: COPY.devicesListTitle,
+    captionHidden: true,
+    note: COPY.tableTimeNote,
     head: [COPY.colDevice, COPY.colCreated, COPY.colLastSeen],
     actions: true,
     rows: m.devices.map((s) => deviceRow(s, m)),
@@ -72,21 +81,45 @@ function devicesSection(m: MemberModel): SafeHtml {
  * 편집자를 맡기고 빼는 일은 앱에서 한다(웹은 보기와 그만두기만). 옛 DO라 모르면 절을 그리지 않는다
  */
 function editorsSection(m: MemberModel): SafeHtml {
-  if (m.delegated === null || m.editors === null) return html``;
+  // 허가 없는 채널에는 앱 기능(편집자)을 안내하지 않는다(맡을 수도 맡길 수도 없다)
+  if (m.delegated === null || m.editors === null || m.allowed === false) return html``;
   const c = COPY.meEditors;
+  // 맡은 채널은 로그인한 기기와 같은 표 모양(행 머리 채널 · 편집자가 된 시각 · [편집자 그만두기]). 휴대폰에서는 카드로 쌓인다
   const mine =
     m.delegated.length === 0
       ? html`<p>${c.noneDelegated}</p>`
-      : html`<ul class="delegated">${m.delegated.map(
-          (d) =>
-            html`<li><span class="delegated-name">${d.channelName === "" ? d.channelId : d.channelName}</span> <span class="meta">${c.since(kst(d.since))}</span>${postButton("/me/delegations/leave", m.csrf, COPY.leaveDelegation, { fields: { owner: d.channelId }, a11y: c.leaveA11y(d.channelName === "" ? d.channelId : d.channelName) })}</li>`,
-        )}</ul>`;
+      : dataTable({
+          id: "delegated-caption",
+          caption: c.delegatedTitle,
+          captionHidden: true,
+          note: COPY.tableTimeNote,
+          head: [COPY.channelLabel, c.colSince],
+          actions: true,
+          rows: m.delegated.map((d) => {
+            const name = d.channelName === "" ? d.channelId : d.channelName;
+            return { head: name, cells: [when(d.since)], action: postButton("/me/delegations/leave", m.csrf, COPY.leaveDelegation, { fields: { owner: d.channelId }, a11y: c.leaveA11y(name) }) };
+          }),
+        });
   return html`<section aria-labelledby="editors"><h2 id="editors">${c.title}</h2><h3>${c.delegatedTitle}</h3>${mine}<h3>${c.mineTitle}</h3><p>${c.mine(m.editors)}</p><p><a href="/docs/editors">${COPY.editorsDoc}</a></p></section>`;
 }
 
 /** 비로그인: 로그인 이유 → 고지 네 줄 + 처리방침 링크 → 폼(#start) → 앱 로그인과 따로라는 사실 */
 function signInBlock(): SafeHtml {
   return html`<p>${COPY.meLead}</p><div id="start" class="cta">${consentBlock()}<form method="post" action="/auth/web/start"><button type="submit" class="btn btn-primary btn-lg">${COPY.loginWithChzzk}</button></form></div><p class="muted">${COPY.loginTwice}</p>`;
+}
+
+/** 사용 허가 상태 한 줄. 허가가 없으면 그 이유를 푸는 도움말로 잇는다 */
+function accessLine(m: MemberModel): SafeHtml | "" {
+  if (m.allowed === null) return "";
+  if (m.allowed) return html`<p>${COPY.meAccess.allowed}</p>`;
+  const t = HELP.find((h) => h.id === "login-denied")?.title;
+  return html`<p>${COPY.meAccess.notAllowed}${t === undefined ? "" : html` <a href="/help#login-denied">${COPY.helpTitle}: ${t}</a>`}</p>`;
+}
+
+/** 내 정보 지우기(처리방침 제10조): 요청 방법 + 확인 코드 + 지우면 생기는 일 */
+function deleteSection(m: MemberModel): SafeHtml {
+  const d = COPY.meDelete;
+  return html`<section aria-labelledby="erase"><h2 id="erase">${d.title}</h2><p>${d.body}</p><dl class="summary"><dt>${d.codeLabel}</dt><dd><code class="selectable">${deleteCode(m.currentSessionId)}</code></dd></dl><p>${d.effect}</p><p><a href="mailto:${COPY.contactEmail}">${COPY.contactMail} ${COPY.contactEmail}</a></p></section>`;
 }
 
 function memberBody(nav: Nav, m: MemberModel): SafeHtml {
@@ -96,8 +129,9 @@ function memberBody(nav: Nav, m: MemberModel): SafeHtml {
     nav.kind === "member" && nav.isAdmin
       ? html`<section aria-labelledby="admin"><h2 id="admin">${COPY.adminLink}</h2><ul class="status-links"><li><a href="/admin">${COPY.adminScreen}</a></li></ul></section>`
       : "";
-  // 로그아웃은 테두리 버튼 하나(로그인 상태의 채움 버튼은 0개)
-  return html`<p class="lead">${COPY.signedInAs(name)}</p><p class="meta">${COPY.webSessionEnds(kst(m.expiresAt))}</p>${devicesSection(m)}${editorsSection(m)}${admin}<div class="actions">${postButton("/auth/web/logout", m.csrf, COPY.logout, { lg: true })}</div>`;
+  // 로그아웃은 테두리 버튼 하나(로그인 상태의 채움 버튼은 0개). 계정 영역 안, 채널 이름 줄 옆이다
+  const account = html`<div class="account-bar"><div><p class="lead">${COPY.signedInAs(name)}</p><p class="meta">${COPY.webSessionEnds(kst(m.expiresAt))}</p>${accessLine(m)}</div><div class="actions">${postButton("/auth/web/logout", m.csrf, COPY.logout, { lg: true })}</div></div>`;
+  return html`${account}${devicesSection(m)}${editorsSection(m)}${admin}${deleteSection(m)}`;
 }
 
 /** GET /me의 응답. 늘 200, UI 셸, noindex */

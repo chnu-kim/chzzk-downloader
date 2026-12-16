@@ -8,7 +8,7 @@ import type { MySessionView } from "../../src/store/types";
 const CONFIG = { authorizeUrl: "https://chzzk.example.invalid/authorize", publicOrigin: "https://worker.test" } as unknown as Config;
 const CSRF = "C".repeat(43);
 const dev = (id: string, o: Partial<MySessionView> = {}): MySessionView => ({ id, kind: "web", client: null, createdAt: Date.UTC(2030, 0, 1), lastSeenAt: Date.UTC(2030, 0, 1), ...o });
-const member = (o: Partial<MemberModel> = {}): MemberModel => ({ csrf: CSRF, currentSessionId: "s1", expiresAt: Date.UTC(2030, 0, 1, 12), devices: [dev("s1"), dev("s2", { kind: "app", client: "app/0.2.0 macos" })], delegated: null, editors: null, ...o });
+const member = (o: Partial<MemberModel> = {}): MemberModel => ({ csrf: CSRF, currentSessionId: "s1", expiresAt: Date.UTC(2030, 0, 1, 12), devices: [dev("s1"), dev("s2", { kind: "app", client: "app/0.2.0 macos" })], delegated: null, editors: null, allowed: true, ...o });
 const anon: MeModel = { nav: { kind: "anon" }, flash: null, member: null };
 const authed = (m: Partial<MemberModel> = {}, o: { channelName?: string; isAdmin?: boolean } = {}): MeModel => ({
   nav: { kind: "member", channelName: o.channelName ?? "이름", isAdmin: o.isAdmin ?? false },
@@ -37,7 +37,7 @@ describe("모양 공통", () => {
   it("flash와 Set-Cookie 헤더는 골격이 처리한다(main 첫 자식 배너)", async () => {
     const res = renderMe(CONFIG, { ...anon, flash: "sessionGone", headers: { "Set-Cookie": "a=b" } });
     expect(res.headers.get("Set-Cookie")).toBe("a=b");
-    expect(mainOf(await res.text())).toMatch(/^<section aria-labelledby="flash-body">/);
+    expect(mainOf(await res.text())).toMatch(new RegExp(`^<section aria-label="${COPY.flashRegion}">`));
   });
 });
 
@@ -88,7 +88,7 @@ describe("로그인: 내 기기와 로그아웃", () => {
   it("표: caption에 tableTimeNote, 마지막 열 머리는 숨김 colAction, 시각은 D49 형식(.num), 끊기는 .btn", async () => {
     const t = await render(authed());
     const table = t.slice(t.indexOf('aria-labelledby="devices-caption"'));
-    expect(table).toContain(`<caption id="devices-caption">${COPY.devicesListTitle}. ${COPY.tableTimeNote}</caption>`);
+    expect(table).toContain(`<caption id="devices-caption"><span class="sr-only">${COPY.devicesListTitle}. </span><span class="caption-note">${COPY.tableTimeNote}</span></caption>`);
     expect(table).toContain(`<th scope="col" role="columnheader" class="cell-action"><span class="sr-only">${COPY.colAction}</span></th>`);
     expect(table).toContain(`<td role="cell" data-label="${COPY.colCreated}"><span class="when num">2030. 1. 1.</span> <span class="when num">오전 9:00</span></td>`);
     // 같은 [끊기]가 행마다 있으므로 접근 이름이 행의 기기 이름과 로그인한 시각을 품는다(WCAG 2.4.6, 같은 기기 이름이 여럿이어도 구별된다)
@@ -132,7 +132,7 @@ describe("로그인: 내 기기와 로그아웃", () => {
 
   it("머리글 로그인한 채널: 링크가 아닌 문단, 보조 기술에는 앞말", async () => {
     const t = await render(authed({}, { channelName: "<b>x</b>" }));
-    expect(t).toContain(`<p class="site-user"><span class="sr-only">${COPY.signedInLabel}</span>&lt;b&gt;x&lt;/b&gt;</p>`);
+    expect(t).toContain(`<p class="site-user" title="&lt;b&gt;x&lt;/b&gt;"><span class="sr-only">${COPY.signedInLabel}</span>&lt;b&gt;x&lt;/b&gt;</p>`);
   });
 });
 
@@ -152,8 +152,10 @@ describe("로그인: 편집자 절(me-no-delegation-view)", () => {
     const owner = "b2".padStart(32, "0");
     const other = "c3".padStart(32, "0");
     const t = await render(authed({ delegated: [{ channelId: owner, channelName: "<i>주인</i>", since: Date.UTC(2030, 0, 1) }, { channelId: other, channelName: "", since: Date.UTC(2030, 0, 2) }], editors: 2 }));
-    expect(t).toContain(`<span class="delegated-name">&lt;i&gt;주인&lt;/i&gt;</span> <span class="meta">${E.since("2030. 1. 1. 오전 9:00")}</span>`);
-    expect(t).toContain(`<span class="delegated-name">${other}</span>`);
+    // 맡은 채널은 로그인한 기기와 같은 표(행 머리 이름 · 편집자가 된 시각 · 동작)
+    expect(t).toContain(`<th scope="row" role="rowheader">&lt;i&gt;주인&lt;/i&gt;</th>`);
+    expect(t).toContain(`<th scope="row" role="rowheader">${other}</th>`);
+    expect(t).toContain(`<span class="sr-only">${E.delegatedTitle}. </span><span class="caption-note">${COPY.tableTimeNote}</span>`);
     expect(t).toContain(`<input type="hidden" name="owner" value="${owner}">`);
     expect(t).toContain(`aria-label="${E.leaveA11y("&lt;i&gt;주인&lt;/i&gt;")}">${COPY.leaveDelegation}</button>`);
     expect(t).toContain(`aria-label="${E.leaveA11y(other)}"`);

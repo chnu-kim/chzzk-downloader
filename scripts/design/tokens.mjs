@@ -409,6 +409,12 @@ export const WORKER_UI_DROP = [
   'notice-toast', 'toaster', 'progress', 'skeleton', 'skeleton-half', 'skeleton-line', 'skeleton-title', 'skeleton-control', 'skeleton-row',
   'drop-overlay', 'drop-label', 'editor-controls', 'editor-cluster', 'editor-now', 'editor-total',
   'toolbar', 'toolbar-end', 'toolbar-title', 'fieldrow', 'fieldrow-actions', 'fieldrow-label', 'fieldrow-value', 'fieldrow-help',
+  // 사이트 개편 2회차(css-unused-components): 웹 마크업에 한 번도 나오지 않는 나머지 앱 컴포넌트
+  'icon-md', 'btn-label', 'btn-ghost', 'btn-inline', 'edge-start', 'edge-end', 'field-wrap', 'select-wrap', 'select',
+  'disclosure-inline', 'disclosure-group', 'disclosure-head', 'disclosure-toggle', 'disclosure-group-panel',
+  'notice-actions', 'notice-help', 'notice-details', 'empty-panel', 'empty-page', 'empty-inline', 'col-reading',
+  'surface', 'surface-group', 'card-header', 'card-body', 'card-footer',
+  'row-main', 'row-label', 'row-help', 'row-value', 'row-control', 'row-stack', 'app-name',
 ];
 
 /** Worker 사이트 CSS 크기 상한(바이트, 렌더 차단 리소스). 늘리려면 이유를 커밋에 적는다 */

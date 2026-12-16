@@ -2905,6 +2905,9 @@ impl Ui {
                 blocked: false,
             } => (false, false, true),
             K::Expander { .. } => (false, true, false),
+            // 보조·위험 단추도 직접 그린다. 표준 푸시 단추는 기본 단추 테두리 자리를 비우느라 1px 안쪽(26px)에 그려
+            // 직접 그린 주 단추(28px)와 같은 줄에서 위아래 끝이 1px씩 어긋났다(v7 리뷰 hc/footer/secondary-button)
+            K::Button { .. } => (false, false, false),
             _ => return CDRF_DODEFAULT as isize,
         };
         let (ox, oy, w, hgt) = self.child_origin(h);
@@ -2936,8 +2939,18 @@ impl Ui {
             let g = sys(COLOR_GRAYTEXT as u32);
             (sys(COLOR_BTNFACE as u32), g, g)
         } else {
-            let t = sys(COLOR_BTNTEXT as u32);
-            (sys(COLOR_BTNFACE as u32), t, t)
+            // WinUI 고대비 Button 리소스: 쉼 = ButtonFace 면 + ButtonText 글자·테두리, 가리킴 = Highlight 면 +
+            // HighlightText 글자, 눌림 = HighlightText 면 + Highlight 글자·테두리(결정 15·34 가리킴 상태)
+            let hl = sys(COLOR_HIGHLIGHT as u32);
+            let hlt = sys(COLOR_HIGHLIGHTTEXT as u32);
+            if pressed {
+                (hlt, hl, hl)
+            } else if hot {
+                (hl, hlt, hl)
+            } else {
+                let t = sys(COLOR_BTNTEXT as u32);
+                (sys(COLOR_BTNFACE as u32), t, t)
+            }
         };
         let lw = s.round().max(1.0);
         let focus = self.focus_visible(h);
@@ -3069,6 +3082,22 @@ impl Ui {
                 st |= DFCS_HOT;
             }
             unsafe { DrawFrameControl(dc, &mut gr, DFC_BUTTON, st) };
+            if !blocked && (hot || pressed) {
+                // 고전 그리기의 DFCS_HOT은 꺼진 상자에서 눈에 띄게 바뀌지 않는다(v7 리뷰 hover/checkbox/unchecked).
+                // WinUI 고대비 CheckBox PointerOver처럼 상자 테두리를 Highlight 색으로 둘러 가리킴을 보인다(결정 15·34)
+                let lw = s.round().max(1.0);
+                let hl = theme::from_colorref(unsafe { GetSysColor(COLOR_HIGHLIGHT as _) });
+                let cv = Canvas::new(dc);
+                cv.stroke_round(
+                    gr.left as f32 - lw,
+                    gr.top as f32 - lw,
+                    (gr.right - gr.left) as f32 + 2.0 * lw,
+                    (gr.bottom - gr.top) as f32 + 2.0 * lw,
+                    0.0,
+                    lw,
+                    hl,
+                );
+            }
             gfx::draw_line(dc, font, &label, &lab, ink, DT_LEFT | DT_VCENTER);
             if focus {
                 let tw = gfx::text_width(dc, font, &label);
@@ -3176,8 +3205,7 @@ impl Ui {
                         );
                     }
                     if focus {
-                        let g = (2.0 * s).round();
-                        let rw = (2.0 * s).round();
+                        let (g, rw) = focus_ring(s);
                         cv.stroke_round(
                             fx - g - rw,
                             fy - g - rw,
@@ -3223,8 +3251,7 @@ impl Ui {
                         cv.fill_round(fx, fy, fw, fh, rad, col, 255);
                     }
                     if focus {
-                        let g = (2.0 * s).round();
-                        let rw = (2.0 * s).round();
+                        let (g, rw) = focus_ring(s);
                         cv.stroke_round(
                             fx - g - rw,
                             fy - g - rw,
@@ -3332,8 +3359,7 @@ impl Ui {
                     if focus {
                         // 포커스 링은 상자와 라벨을 함께 감싼다(WinUI CheckBox 포커스 표시는 컨트롤 전체, 결정 27의 누름
                         // 영역이 행이다. 예전에는 상자 20만 감싸 켜진 상자와 같은 파랑이라 잘 갈리지 않았다, v6 리뷰)
-                        let g = (2.0 * s).round();
-                        let rw = (2.0 * s).round();
+                        let (g, rw) = focus_ring(s);
                         let right = (lx + tw + g + rw).min(w as f32 - 1.0);
                         cv.stroke_round(
                             sx - g - rw,
@@ -4513,6 +4539,15 @@ static PENDING_PICK: Mutex<Option<(String, String, String, isize)>> = Mutex::new
 
 // ---------------------------------------------------------------- 실패 표(spec §6)
 
+/// 포커스 링 (간격, 굵기) 물리 픽셀. 굵기는 2 DIP 이상(결정 27 목표 AAA 2.4.13: ceil(2×배율)), 링 바깥 끝(간격 + 굵기)은
+/// 단추 자식 창 여백 4 DIP(`child_rect` inflate) 안에 들어가야 잘리지 않는다. 예전 round(2s)·round(2s)는 125%(6 > 5px)·
+/// 175%(8 > 7px)에서 바깥 1px이 잘려 링이 1.6·1.71 DIP로 보였다(v7 리뷰 focus/ring/width-at-125-175)
+pub fn focus_ring(s: f32) -> (f32, f32) {
+    let rw = (2.0 * s).ceil();
+    let g = ((4.0 * s).floor() - rw).max(1.0);
+    (g, rw)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Buttons {
     Close,
@@ -5447,6 +5482,17 @@ mod tests {
         assert_eq!(f.title, "cuiFailUpdate");
         assert_eq!(f.buttons, Buttons::Open);
         assert_eq!(f.todo, "cuiDoDiskFullPassive");
+    }
+
+    /// 포커스 링 굵기 ≥ ceil(2×배율)이고 간격 + 굵기가 단추 여백 4 DIP 안(잘리지 않음)
+    #[test]
+    fn focus_ring_fits_margin() {
+        for s in [1.0f32, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 3.0] {
+            let (g, rw) = focus_ring(s);
+            assert!(rw >= (2.0 * s).ceil(), "{s}");
+            assert!(g >= 1.0, "{s}");
+            assert!(g + rw <= (4.0 * s).floor(), "{s}: {g}+{rw}");
+        }
     }
 
     #[test]

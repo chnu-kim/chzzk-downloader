@@ -178,7 +178,7 @@ export const COPY = {
     short: "비공식 도구입니다. 네이버·치지직과 제휴하거나 보증받지 않았습니다.",
   },
   // 랜딩 OG·description(content.md §11). 로그인 여부·채널·버전과 무관한 고정 문구
-  ogDescription: "내 치지직 다시보기와 클립을 내 컴퓨터에 받습니다. 네이버·치지직과 무관한 비공식 도구입니다.",
+  ogDescription: "내 치지직 다시보기와 클립을 내 컴퓨터에 받습니다. 네이버·치지직이 만들거나 보증하지 않은 비공식 도구입니다.",
   // /download의 description·og(랜딩과 다른 요지, 색인 페이지끼리 겹치지 않는다)
   downloadOg: "VOD 클립 다운로더의 Windows·macOS·Linux 설치 파일과 SHA-256 확인 값입니다.",
   // 헤더 nav·바닥글·읽기 페이지 제목이 같이 쓴다(같은 값의 키는 하나, content.md §19-14)
@@ -187,7 +187,14 @@ export const COPY = {
   // 앱 자체의 사용 조건(PolyForm Strict)은 오픈소스가 아니라 페이지 이름은 ‘라이선스’다(사이트 개편 2회차)
   licensesTitle: "라이선스",
   // /licenses(spec-ia S10): 첫 문단, 항목마다 한 줄 요약의 이름 셋, 쓰는 곳(원천 licenses/의 절 이름 → 설명)
-  licensesIntro: "이 앱의 사용 조건(라이선스 원문)입니다. 앱과 웹사이트에 들어간 오픈소스(아이콘, 미리보기 기능)의 고지도 함께 싣습니다.",
+  licensesIntro: "이 앱의 사용 조건(라이선스 원문)과, 앱과 웹사이트에 들어간 오픈소스의 고지를 모두 싣습니다.",
+  // 앱에 함께 묶여 배포되는 그 밖의 오픈소스(scripts/design/third-party.mjs 생성물, 사이트 개편 3회차 terms-oss-notice-incomplete)
+  thirdPartyTitle: "앱에 들어간 그 밖의 오픈소스",
+  thirdPartyIntro: (n: number): string => `앱 프로그램에 함께 묶여 배포되는 오픈소스 패키지 ${n}개의 고지입니다. 라이선스 원문이 같은 패키지끼리 묶었고, 패키지마다 저작권 표시를 적었습니다.`,
+  thirdPartySynthNote: "‘표준 원문’ 표시는 패키지에 라이선스 파일이 없어, 그 패키지가 밝힌 라이선스의 표준 원문을 실었다는 뜻입니다.",
+  thirdPartySynth: "표준 원문",
+  thirdPartyOther: "그 밖의 고지",
+  thirdPartySummary: (label: string, first: string, n: number): string => (n === 1 ? `${label} · ${first}` : `${label} · ${first} 외 ${n - 1}개`),
   // 앱 자체의 라이선스 절(약관 제13조가 /licenses#app으로 가리킨다). 절 제목은 머리글 사이트 이름과 겹치지 않는 ‘앱 라이선스’다(사이트 개편 3회차)
   appLicenseTitle: "앱 라이선스",
   // 원문 첫 줄(Required Notice)은 저장소 주소 대신 운영자 표기로 싣는다(사이트에 저장소 주소를 쓰지 않는다, ADR-0041)

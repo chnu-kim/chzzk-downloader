@@ -163,6 +163,8 @@ export function checkGeneratedCss(text) {
 export const GENERATED_ASSETS_FILE = 'src/http/assets.generated.ts';
 export const GENERATED_LICENSES_FILE = 'src/http/licenses.generated.ts';
 export const GENERATED_HELP_FILE = 'src/http/help.generated.ts';
+// 앱에 들어간 그 밖의 오픈소스 고지(scripts/design/third-party.mjs 생성물). 라이선스 원문이라 낱말 검사에서 빼고 줄 모양만 본다
+export const GENERATED_THIRD_PARTY_FILE = 'src/http/third-party.generated.ts';
 
 // 생성 모듈 문자열에 들어가면 안 되는 것(CSP·템플릿 우회 길): 백틱·${·<script·<style·data:·<
 const GENERATED_BANNED = [
@@ -228,7 +230,44 @@ export function checkGeneratedLicenses(text) {
 // 렌더러(markup.ts)는 모든 글자를 html 태그드 템플릿으로 이스케이프하므로, 여기서는 코드·마크업이 낄 자리와 링크가 사이트 밖으로 나가는 길만 막는다.
 export const GENERATED_DOCS_FILE = 'src/http/docs.generated.ts';
 export const GENERATED_LEGAL_FILE = 'src/http/legal.generated.ts';
-export const GENERATED_MODULES = [GENERATED_CSS_FILE, GENERATED_ASSETS_FILE, GENERATED_LICENSES_FILE, GENERATED_HELP_FILE, GENERATED_DOCS_FILE, GENERATED_LEGAL_FILE];
+export const GENERATED_MODULES = [GENERATED_CSS_FILE, GENERATED_ASSETS_FILE, GENERATED_LICENSES_FILE, GENERATED_HELP_FILE, GENERATED_DOCS_FILE, GENERATED_LEGAL_FILE, GENERATED_THIRD_PARTY_FILE];
+
+// third-party.generated.ts: 머리 주석 한 줄 → `import type { ThirdPartyGroup } from "./markup";` → `export const THIRD_PARTY_SOURCE = "<64 hex>";`
+// → `export const THIRD_PARTY: readonly ThirdPartyGroup[] = [` + 항목 줄(`  <JSON 한 줄>,`) + `];`. 항목은 JSON.parse로 읽어 키·형을 본다
+export function checkGeneratedThirdParty(text) {
+  const file = GENERATED_THIRD_PARTY_FILE;
+  const errs = generatedCommon(file, text);
+  const lines = text.split('\n');
+  if (lines.at(-1) === '') lines.pop();
+  if (
+    lines.length < 6 ||
+    !HEADER_LINE.test(lines[0]) ||
+    lines[1] !== 'import type { ThirdPartyGroup } from "./markup";' ||
+    !/^export const THIRD_PARTY_SOURCE = "[0-9a-f]{64}";$/.test(lines[2]) ||
+    lines[3] !== 'export const THIRD_PARTY: readonly ThirdPartyGroup[] = [' ||
+    lines.at(-1) !== '];'
+  ) {
+    return [...errs, `${file}: 생성물 모양이 아니다(머리 주석 + import type + THIRD_PARTY_SOURCE + THIRD_PARTY 배열만). node scripts/design/third-party.mjs --write로 다시 만든다`];
+  }
+  const str = (v) => typeof v === 'string';
+  const strs = (v) => Array.isArray(v) && v.every(str);
+  for (const [i, l] of lines.slice(4, -1).entries()) {
+    const at = `${file}:${i + 5}`;
+    let g;
+    try {
+      if (!l.startsWith('  {') || !l.endsWith('},')) throw new Error('줄 모양');
+      g = JSON.parse(l.slice(2, -1));
+    } catch {
+      errs.push(`${at}: 항목 줄이 JSON 한 줄이 아니다`);
+      continue;
+    }
+    const keys = Object.keys(g).join(',');
+    const pkgOk = Array.isArray(g.packages) && g.packages.length > 0 && g.packages.every((p) => Object.keys(p).join(',') === 'name,version,copyright,synthesized' && str(p.name) && str(p.version) && strs(p.copyright) && typeof p.synthesized === 'boolean');
+    if (keys !== 'label,licenses,body,packages' || !(g.label === null || str(g.label)) || !strs(g.licenses) || !str(g.body) || g.body === '' || !pkgOk) errs.push(`${at}: 항목 키·형이 다르다(label·licenses·body·packages[name·version·copyright·synthesized])`);
+  }
+  if (lines.length === 5) errs.push(`${file}: 항목이 없다`);
+  return errs;
+}
 // 파일 → 내보내기 [이름, 타입] 순서(이 순서 그대로 있어야 한다)
 export const GENERATED_MD_EXPORTS = {
   [GENERATED_HELP_FILE]: [['HELP', 'HelpTopic']],
@@ -1139,8 +1178,8 @@ export function checkWorker(root) {
     }
   const gen = readRegular(join(w, GENERATED_CSS_FILE));
   if (gen !== null) errs.push(...checkGeneratedCss(gen).map((m) => `${WORKER_DIR}/${m}`));
-  // 생성 모듈(assets·licenses·help·docs·legal): 있어야 하고 모양이 맞아야 한다(소스 낱말 검사에서는 뺀다)
-  for (const [rel, fn] of [[GENERATED_ASSETS_FILE, checkGeneratedAssets], [GENERATED_LICENSES_FILE, checkGeneratedLicenses], [GENERATED_HELP_FILE, checkGeneratedHelp], [GENERATED_DOCS_FILE, checkGeneratedDocs], [GENERATED_LEGAL_FILE, checkGeneratedLegal]]) {
+  // 생성 모듈(assets·licenses·help·docs·legal·third-party): 있어야 하고 모양이 맞아야 한다(소스 낱말 검사에서는 뺀다)
+  for (const [rel, fn] of [[GENERATED_ASSETS_FILE, checkGeneratedAssets], [GENERATED_LICENSES_FILE, checkGeneratedLicenses], [GENERATED_HELP_FILE, checkGeneratedHelp], [GENERATED_DOCS_FILE, checkGeneratedDocs], [GENERATED_LEGAL_FILE, checkGeneratedLegal], [GENERATED_THIRD_PARTY_FILE, checkGeneratedThirdParty]]) {
     const g = need(rel);
     if (g !== null) errs.push(...fn(g).map((m) => `${WORKER_DIR}/${m}`));
   }

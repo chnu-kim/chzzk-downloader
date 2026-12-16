@@ -142,8 +142,8 @@ export const GATES = {
     steps: [{ cmd: ['node', DS('copy.mjs')] }],
   },
   'design-icons': {
-    desc: '아이콘 정적 검사 DI1~DI7(Lucide 메타·고지 파일·path 속성·은유 유일성·크기·글꼴 아이콘 문자열·IconButton 허용 목록) + Worker 생성 모듈(icons·assets·licenses)이 원천과 바이트로 같고 에셋 크기가 맞는지(worker-gen --check)',
-    steps: [{ cmd: ['node', DS('icons.mjs')] }, { cmd: ['node', DS('worker-gen.mjs'), '--check', 'icons', 'assets', 'licenses'] }],
+    desc: '아이콘 정적 검사 DI1~DI7(Lucide 메타·고지 파일·path 속성·은유 유일성·크기·글꼴 아이콘 문자열·IconButton 허용 목록) + Worker 생성 모듈(icons·assets·licenses)이 원천과 바이트로 같고 에셋 크기가 맞는지(worker-gen --check) + 앱 오픈소스 고지가 Cargo.lock·app/pnpm-lock.yaml과 맞는지(third-party --check)',
+    steps: [{ cmd: ['node', DS('icons.mjs')] }, { cmd: ['node', DS('worker-gen.mjs'), '--check', 'icons', 'assets', 'licenses'] }, { cmd: ['node', DS('third-party.mjs'), '--check'] }],
   },
   fmt: {
     desc: 'cargo fmt --check',
@@ -584,7 +584,7 @@ export const HOOKS = {
       { gate: 'design-tokens', paths: DESIGN_TOKENS_FILES },
       { gate: 'design-lint', paths: [/^app\/src\//, /^worker\/src\/http\//, /^design\/ui\.css$/, /^scripts\/design\//] },
       { gate: 'design-copy', paths: [/^app\/src\/lib\/copy\//, /^worker\/src\/http\/copy\.ts$/, /^design\/copy\//, /^docs\/design\/system\/(content|patterns|web)\.md$/, /^help\//, /^site\//, /^scripts\/design\//] },
-      { gate: 'design-icons', paths: [/^app\/src\/lib\/components\/ui\/icons\.ts$/, /^worker\/src\/http\/(icons\.generated|assets\.generated|licenses\.generated|pages)\.ts$/, /^worker\/assets\//, /^licenses\//, /^scripts\/design\//] },
+      { gate: 'design-icons', paths: [/^app\/src\/lib\/components\/ui\/icons\.ts$/, /^worker\/src\/http\/(icons\.generated|assets\.generated|licenses\.generated|third-party\.generated|pages)\.ts$/, /^worker\/assets\//, /^licenses\//, /^scripts\/design\//, /^Cargo\.lock$/, /^app\/pnpm-lock\.yaml$/] },
     ],
   },
   'commit-msg': { always: ['scan-msg'], when: [] },

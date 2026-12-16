@@ -11,7 +11,8 @@ import { FLASH_MAX_AGE, FLOW_MAX_AGE, SESSION_MAX_AGE } from "../../src/core/coo
 import { ERASE_CODE_PERIOD_MS } from "../../src/core/erase-code";
 import { CONSTS } from "../../src/http/markup";
 import { APP_LICENSE, LICENSES } from "../../src/http/licenses.generated";
-import { HELP_GROUPS, HELP_GROUP_LABELS, HELP_REPORT_ID, LICENSE_FACTS, helpGroups } from "../../src/http/reading-view";
+import { HELP_GROUPS, HELP_GROUP_LABELS, HELP_REPORT_ID, LICENSE_FACTS, THIRD_PARTY_ID, helpGroups } from "../../src/http/reading-view";
+import { THIRD_PARTY } from "../../src/http/third-party.generated";
 import { AUDIT_CAP, AUDIT_KEEP_MS, AUTO_ALLOW_DEFAULT_CAP, DENIED_CAP, DENIED_KEEP_MS, NOTE_MAX } from "../../src/store/allowlist";
 import { FLOW_DONE_TTL_MS, FLOW_TTL_MS, START_WINDOW_MS } from "../../src/store/flows";
 import { ACCESS_TTL_MS, REFRESH_TTL_MS, SESSION_MAX_MS, WEB_TTL_MS } from "../../src/store/sessions";
@@ -462,6 +463,28 @@ describe("/licenses", () => {
     expect(APP_LICENSE).toContain("PolyForm Strict License 1.0.0");
     expect(t).not.toMatch(/Used in:|app\/src\/|github\.com\/chnu-kim/);
     expect([...t.matchAll(/ id="(app|lucide|hlsjs)"/g)].map((m) => m[1])).toEqual(["app", ...Object.values(LICENSE_FACTS).map((f) => f.id)]);
+  });
+
+  it("앱에 들어간 그 밖의 오픈소스: 목차 마지막 항목, 묶음마다 접힘(라이선스 · 첫 패키지 외 n개), 패키지 이름·버전·저작권 줄과 원문(terms-oss-notice-incomplete)", async () => {
+    const t = await (await new Browser().get("/licenses")).text();
+    const total = THIRD_PARTY.reduce((s, g) => s + g.packages.length, 0);
+    expect(total).toBeGreaterThan(100);
+    expect(t).toContain(`<li><a href="#${THIRD_PARTY_ID}">${COPY.thirdPartyTitle}</a></li></ul></nav>`);
+    expect(t).toContain(`<h2 id="${THIRD_PARTY_ID}">${COPY.thirdPartyTitle}</h2><p>${COPY.thirdPartyIntro(total)}</p>`);
+    expect(t.indexOf('id="hlsjs"')).toBeLessThan(t.indexOf(`id="${THIRD_PARTY_ID}"`));
+    const sec = t.slice(t.indexOf(`id="${THIRD_PARTY_ID}"`));
+    expect((sec.match(/<details class="disclosure">/g) ?? []).length).toBe(THIRD_PARTY.length);
+    const g0 = THIRD_PARTY[0]!;
+    expect(sec).toContain(escapeHtml(COPY.thirdPartySummary(g0.label ?? COPY.thirdPartyOther, g0.packages[0]!.name, g0.packages.length)));
+    // 앱의 핵심 의존성과 화면 런타임이 목록에 있다
+    const names = new Set(THIRD_PARTY.flatMap((g) => g.packages.map((p) => p.name)));
+    for (const n of ["tauri", "tokio", "reqwest", "serde", "svelte", "@tauri-apps/api"]) expect(names.has(n), n).toBe(true);
+    // 따로 절이 있는 Lucide·hls.js와 작업 공간 크레이트는 여기 없다
+    for (const n of ["hls.js", "lucide", "chzzk-core", "chzzk-shell", "chzzk-app"]) expect(names.has(n), n).toBe(false);
+    // 저작권 줄은 패키지 행에, 원문은 pre에(이스케이프되어)
+    const withCopy = THIRD_PARTY.flatMap((g) => g.packages).find((p) => p.copyright.length > 0)!;
+    expect(sec).toContain(`<span class="meta" lang="en">${escapeHtml(withCopy.copyright[0]!)}</span>`);
+    expect(sec).toContain(`<pre class="license" lang="en">${escapeHtml(g0.body)}</pre>`);
   });
 
   it("원문 속 외부 주소는 글자 그대로이고 링크가 아니다", async () => {

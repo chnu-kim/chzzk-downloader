@@ -21,6 +21,18 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 
+/** 앱에 들어간 그 밖의 오픈소스 고지 한 묶음(scripts/design/third-party.mjs 생성물, 라이선스 원문이 같은 패키지끼리) */
+export interface ThirdPartyGroup {
+  /** 원문에서 알아본 라이선스 이름(MIT·Apache-2.0 등). 설명문·합친 고지면 null */
+  readonly label: string | null;
+  /** 묶음 안 패키지들이 밝힌 SPDX 식 */
+  readonly licenses: readonly string[];
+  /** 저작권 줄을 뺀 원문 */
+  readonly body: string;
+  /** 패키지마다 이름·버전·저작권 줄. synthesized는 패키지에 라이선스 파일이 없어 표준 원문을 실었다는 표시 */
+  readonly packages: readonly { readonly name: string; readonly version: string; readonly copyright: readonly string[]; readonly synthesized: boolean }[];
+}
+
 /** {{이름}} 상수. 이름 목록은 markdown.mjs CONST_NAMES와 같다(생성 모듈의 k가 이 유니온이라 tsc가 맞춘다) */
 export type ConstName =
   | "WEB_SESSION_HOURS"

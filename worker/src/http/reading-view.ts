@@ -3,12 +3,13 @@
 // 도움말 블록은 문서·정책과 같은 마크다운 부분집합이다(markup.ts, ADR-0039). /privacy·/terms는 docs-view.ts가 그린다.
 // 이 모듈은 라우터·핸들러·DO 저장소 클래스를 값으로 가져오지 않는다(design-worker가 Node에서 부른다, 계약 §2.1).
 import type { Config } from "../config";
-import { html } from "../core/html";
+import { html, type SafeHtml } from "../core/html";
 import { COPY } from "./copy";
 import { crumbs, docsNav, pager, tocBack } from "./docs-view";
 import { HELP } from "./help.generated";
 import { htmlPage } from "./layout";
 import { APP_LICENSE, LICENSES } from "./licenses.generated";
+import { THIRD_PARTY } from "./third-party.generated";
 import { type HelpTopic, renderBlocks } from "./markup";
 import { disclosure } from "./ui";
 
@@ -99,12 +100,30 @@ export function appLicenseBlocks(text: string): readonly { readonly kind: "notic
 }
 
 /**
- * GET /licenses: 첫 문단 → 목차(이름) → 앱 라이선스(요약 dl + 산문 원문, 절 제목 h3 lang=en) → 오픈소스 항목마다 이름 h2 + 요약 dl + 접힌 고지 원문(pre).
+ * GET /licenses: 첫 문단 → 목차(이름) → 앱 라이선스(요약 dl + 산문 원문, 절 제목 h3 lang=en) → 오픈소스 항목마다 이름 h2 + 요약 dl + 접힌 고지 원문(pre)
+ * → 앱에 들어간 그 밖의 오픈소스(묶음마다 접힘: 패키지·버전·저작권 줄 목록 + 원문).
  * 원문은 고지 그대로다(원문 속 외부 주소도 글자 그대로 두고 링크로 만들지 않는다). 절은 이름 없는 section이다(영역 랜드마크를 늘리지 않는다)
  */
+/** 앱에 들어간 그 밖의 오픈소스 절의 id(목차·약관 링크가 가리킨다) */
+export const THIRD_PARTY_ID = "third-party";
+
+/** 앱에 들어간 그 밖의 오픈소스: 묶음마다 접힘(요약 = 라이선스 · 첫 패키지 외 n개), 안에 패키지 목록(이름·버전·저작권 줄)과 원문 */
+function thirdPartySection(): SafeHtml {
+  const total = THIRD_PARTY.reduce((s, g) => s + g.packages.length, 0);
+  const groups = THIRD_PARTY.map((g) => {
+    const first = g.packages[0]?.name ?? "";
+    const pkgs = g.packages.map(
+      (p) =>
+        html`<li><span lang="en">${p.name}</span> <span class="num">${p.version}</span>${p.synthesized ? html` <span class="meta">(${COPY.thirdPartySynth})</span>` : ""}${p.copyright.map((c) => html`<br><span class="meta" lang="en">${c}</span>`)}</li>`,
+    );
+    return disclosure(COPY.thirdPartySummary(g.label ?? COPY.thirdPartyOther, first, g.packages.length), html`<ul class="tp-pkgs">${pkgs}</ul><pre class="license" lang="en">${g.body}</pre>`);
+  });
+  return html`<section><h2 id="${THIRD_PARTY_ID}">${COPY.thirdPartyTitle}</h2><p>${COPY.thirdPartyIntro(total)}</p><p class="meta">${COPY.thirdPartySynthNote}</p>${groups}</section>`;
+}
+
 export function renderLicenses(config: Config): Response {
   const items = LICENSES.map((l) => ({ l, f: LICENSE_FACTS[l.name] }));
-  const toc = html`<nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p><ul><li><a href="#app">${COPY.appLicenseTitle}</a></li>${items.map(({ l, f }) => html`<li><a href="#${f.id}">${l.name}</a></li>`)}</ul></nav>`;
+  const toc = html`<nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p><ul><li><a href="#app">${COPY.appLicenseTitle}</a></li>${items.map(({ l, f }) => html`<li><a href="#${f.id}">${l.name}</a></li>`)}<li><a href="#${THIRD_PARTY_ID}">${COPY.thirdPartyTitle}</a></li></ul></nav>`;
   // 앱 자체의 라이선스가 맨 앞이다(약관 제13조가 #app으로 가리킨다). 버전 줄은 없다(앱 버전은 릴리스마다 다르고 조건은 같다)
   const prose = appLicenseBlocks(APP_LICENSE).map((b) =>
     b.kind === "notice" ? html`<p lang="ko">${b.text}</p>` : b.kind === "h3" ? html`<h3 lang="en">${b.text}</h3>` : html`<p>${b.text}</p>`,
@@ -114,6 +133,6 @@ export function renderLicenses(config: Config): Response {
     ({ l, f }) =>
       html`<section><h2 id="${f.id}">${l.name}</h2><dl class="summary"><dt>${COPY.licenseLabel}</dt><dd lang="en">${f.license}</dd><dt>${COPY.versionLabel}</dt><dd><span class="num">${f.version}</span></dd><dt>${COPY.usedInLabel}</dt><dd>${COPY.licenseUse[f.use]}</dd></dl>${disclosure(COPY.licenseOriginal, html`<pre class="license" lang="en">${l.text}</pre>`)}</section>`,
   );
-  const body = html`${crumbs("/licenses", COPY.licensesTitle)}<h1>${COPY.licensesTitle}</h1><p>${COPY.licensesIntro}</p>${toc}${app}${sections}`;
+  const body = html`${crumbs("/licenses", COPY.licensesTitle)}<h1>${COPY.licensesTitle}</h1><p>${COPY.licensesIntro}</p>${toc}${app}${sections}${thirdPartySection()}`;
   return htmlPage(config, 200, COPY.licensesTitle, body, { shell: "docs", nav: { kind: "anon" }, path: "/licenses", index: true, og: COPY.licensesIntro, docsNav: docsNav("/licenses") });
 }

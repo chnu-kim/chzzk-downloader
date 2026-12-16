@@ -57,6 +57,7 @@ import {
   checkGeneratedHelp,
   checkGeneratedLegal,
   checkGeneratedLicenses,
+  checkGeneratedThirdParty,
   GENERATED_ASSETS_FILE,
   GENERATED_CSS_FILE,
   GENERATED_DOCS_FILE,
@@ -64,6 +65,7 @@ import {
   GENERATED_LEGAL_FILE,
   GENERATED_MODULES,
   GENERATED_LICENSES_FILE,
+  GENERATED_THIRD_PARTY_FILE,
 } from './worker-config.mjs';
 
 const W = join(ROOT, 'worker');
@@ -958,6 +960,30 @@ test('checkGeneratedLicenses: 한 줄 LICENSES 상수와 JSON 문자열만', () 
   ];
   for (const [why, text] of bad) assert.ok(checkGeneratedLicenses(text).length > 0, why);
   assert.equal(GENERATED_LICENSES_FILE, 'src/http/licenses.generated.ts');
+});
+
+test('checkGeneratedThirdParty: 머리 넷 + JSON 항목 줄(label·licenses·body·packages)만, 저장소 생성물도 통과', () => {
+  const item = { label: 'MIT', licenses: ['MIT'], body: 'Permission is hereby granted', packages: [{ name: 'a', version: '1.0.0', copyright: ['Copyright (c) A'], synthesized: false }] };
+  const head = '// 생성물\nimport type { ThirdPartyGroup } from "./markup";\nexport const THIRD_PARTY_SOURCE = "' + 'a'.repeat(64) + '";\nexport const THIRD_PARTY: readonly ThirdPartyGroup[] = [\n';
+  const ok = head + '  ' + JSON.stringify(item) + ',\n];\n';
+  assert.deepEqual(checkGeneratedThirdParty(ok), []);
+  assert.deepEqual(checkGeneratedThirdParty(head + '  ' + JSON.stringify({ ...item, label: null }) + ',\n];\n'), [], 'label null');
+  const bad = [
+    ['본문에 <', ok.replace('Permission', '<b>')],
+    ['템플릿', ok.replace('Permission', '${x}')],
+    ['JSON 아님', ok.replace('{"label"', '{label')],
+    ['키가 더 있음', head + '  ' + JSON.stringify({ ...item, x: 1 }) + ',\n];\n'],
+    ['패키지 형', head + '  ' + JSON.stringify({ ...item, packages: [{ name: 'a', version: 1, copyright: [], synthesized: false }] }) + ',\n];\n'],
+    ['빈 패키지', head + '  ' + JSON.stringify({ ...item, packages: [] }) + ',\n];\n'],
+    ['지문 모양', ok.replace('a'.repeat(64), 'xyz')],
+    ['항목 없음', head + '];\n'],
+    ['줄이 더 있음', ok + 'x();\n'],
+    ['코드 끼움', ok.replace('];', '];\nfetch(1);')],
+  ];
+  for (const [why, text] of bad) assert.ok(checkGeneratedThirdParty(text).length > 0, why);
+  assert.equal(GENERATED_THIRD_PARTY_FILE, 'src/http/third-party.generated.ts');
+  assert.ok(GENERATED_MODULES.includes(GENERATED_THIRD_PARTY_FILE), '낱말 검사에서 빠지는 생성 모듈');
+  assert.deepEqual(checkGeneratedThirdParty(read(GENERATED_THIRD_PARTY_FILE)), []);
 });
 
 test('checkGeneratedHelp: 머리·import·내보내기 줄과 JSON 항목 스키마', () => {

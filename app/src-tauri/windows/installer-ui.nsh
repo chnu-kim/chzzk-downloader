@@ -208,6 +208,8 @@ Var CUI_Exit      ; 종료 코드
   LangString cuiNoticeDowngrade ${LANG_KOREAN} "설치된 버전보다 낮은 버전이에요."
   LangString cuiNoticePauseLine ${LANG_KOREAN} "앱을 닫으면 받는 중인 영상은 일시정지되고 녹화는 끊겨요."
   LangString cuiUnNoticeRunning ${LANG_KOREAN} "앱이 열려 있어요. 받는 중인 영상은 일시정지되고 녹화는 끊겨요."
+  ; 데이터 지우기 켬: 다운로드 목록(jobs.json, APPDATA 아래 번들 ID 폴더)까지 지워 일시정지로 남는 작업이 없다. 받다 만 파일은 다운로드 폴더에 남는다
+  LangString cuiUnNoticeRunningData ${LANG_KOREAN} "앱이 열려 있어요. 받는 중인 영상과 녹화는 끊겨요."
   LangString cuiNoticeMsi ${LANG_KOREAN} "예전 방식으로 설치된 앱을 먼저 지워요."
   LangString cuiStepCloseApp ${LANG_KOREAN} "앱 닫는 중"
   LangString cuiStepRemoveOld ${LANG_KOREAN} "예전 앱 지우는 중"
@@ -379,6 +381,7 @@ Var CUI_Exit      ; 종료 코드
     !insertmacro CUI_STR cuiNoticeNoWrite cuiNoticeNoWrite
     !insertmacro CUI_STR cuiNoticeRunning cuiNoticeRunning
     !insertmacro CUI_STR cuiUnNoticeRunning cuiUnNoticeRunning
+    !insertmacro CUI_STR cuiUnNoticeRunningData cuiUnNoticeRunningData
     !insertmacro CUI_STR cuiCloseUnRemove cuiCloseUnRemove
     !insertmacro CUI_STR cuiCloseUnRemoveData cuiCloseUnRemoveData
     !insertmacro CUI_STR cuiNoticeDowngrade cuiNoticeDowngrade

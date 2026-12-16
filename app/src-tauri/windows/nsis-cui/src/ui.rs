@@ -1725,7 +1725,12 @@ impl Ui {
                 out,
                 "notice",
                 NKind::Warning,
-                &[self.str("cuiUnNoticeRunning")],
+                // 데이터 지우기를 켜면 다운로드 목록(jobs.json)도 지워져 '일시정지'(다음에 이어받는 상태)로 남지 않는다
+                &[self.str(if self.data {
+                    "cuiUnNoticeRunningData"
+                } else {
+                    "cuiUnNoticeRunning"
+                })],
                 false,
                 CT + 28.0,
                 1,

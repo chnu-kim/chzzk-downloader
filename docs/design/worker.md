@@ -1245,3 +1245,12 @@ W1 전에 한 묶음으로 물은 열린 질문(Q1~Q9)의 답이다. **확정**�
     - (마) **사람용 접두**: `/me/`·`/admin/`·`/invite/` 아래 표에 없는 GET은 HTML 404(초대는 만료 판), 화면 폼의 POST 경로를 GET으로 열면 HTML 405(ADR-0044 3회차).
     - (바) **오픈소스 고지**: /licenses가 `third-party.generated.ts`(`scripts/design/third-party.mjs`)를 그린다. 생성 모듈이라 소스 낱말 검사에서 빼고 `worker-config checkGeneratedThirdParty`가 줄 모양(JSON 항목)을 본다. 의존성이 바뀌면 `--check`(lock 지문, design-icons gate)가 실패하고 `--write`로 다시 만든다.
     - (사) **남은 사용자 결정**(118 (아)에서 이번에 닫은 것: 앱 바이너리 전체 오픈소스 고지, 이전 판 처리방침 요청 길(제14조 메일)). 그대로 남은 것: 개인정보 보호책임자 실명, 국외 이전 실제 저장 지역(DO `locationHint`·`jurisdiction` 결정), 관리자 채널이 운영자 본인뿐인지, 관리 화면 열람 기록 보관(audit CHECK 때문에 표를 다시 만드는 이전이 필요), 비영리 조건과 대상 이용자의 관계. 앱 정보 화면·앱 LICENSE.md 문구는 다음 앱 릴리스 과제다(앱 코드는 이 회차에 바꾸지 않았다).
+120. **사이트 개편 4회차 수정: 내 정보 직접 지우기·결과 알림·HEAD 상태 줄·sitemap·CSS(2026-12-16, 브랜치 `feat/site-overhaul`, web.md §15-49).**
+    - (가) **내 정보 직접 지우기**: `GET /me/erase`(확인 판, 웹 세션만. 없으면 `/me`, 관리자 채널도 `/me`)·`POST /me/erase`(csrf·Origin은 `guardWebPost`). 처리는 `store.disallow(채널, 채널, admins, now, erase=true, code)`: 관리자의 삭제 요청 처리와 같은 저장소 동작이고 처리한 쪽(차단 기록 `blockedBy`·관리 기록 actor)이 이용자 본인 채널 ID다. 확인 값은 확인 판의 숨은 칸으로 싣는다(119 (가)의 기간이 바뀌면 맞지 않아 아무것도 쓰지 않고 `/me/erase` + flash `eraseRetry`). 성공은 세션 쿠키를 지우고 `/me` + flash `selfErased`, `is_admin`·그 밖은 `/me` + `alreadyDone`. 처리방침 제10조·약관 제16조 ②·계정 문서·FAQ가 같은 사실을 적는다. 강제: `test/http/landing.test.ts` ‘내 정보 지우기’, `test/matrix.test.ts`, `test/http/routes.test.ts`(51쌍).
+    - (나) **결과 알림**: flash 종류에 끊기·로그아웃·관리 동작·내 정보 지우기 결과를 더한다(`FLASH_KINDS`, 쿠키는 종류 코드만).
+    - (다) **로그인 번호**: `shortSessionId`(세션 앞 6자)를 `http/format.ts`로 옮겨 내 기기 행과 관리 화면이 함께 쓴다.
+    - (라) **HEAD**: `new Response(null, { status, headers })`로 상태 줄이 GET과 같다(`200 OK`). 117의 HEAD 규칙은 그대로다.
+    - (마) **sitemap**: 정책 페이지 `lastmod`는 원천의 `updated`만(시행일은 쓰지 않는다). 지금 정책 원천에는 `updated`가 없어 lastmod가 없다.
+    - (바) **고지 목록 검사**: `third-party.mjs --check`가 `app/package.json` 런타임 의존성이 고지 대상이나 licenses 절(`SEPARATE`)에 없으면 실패한다(design-icons 훅 경로에 `app/package.json`).
+    - (아) **관리 기록 건수 상한**: `AUDIT_CAP`(500)은 사람의 허가 결정(`AUDIT_DECISIONS` = allow·disallow·dismiss) 밖의 행(로그인 끊기·`refresh_recovered`·`reuse_detected`)에만 건다. 허가 결정 행은 `AUDIT_KEEP_MS`(365일) 동안 모두 남는다(처리방침 제3조 표). 강제: `test/store/alarm.test.ts`.
+    - (사) **남은 사용자 결정**(119 (사)에 더한다): 관리 화면 열람 기록(audit CHECK 때문에 표 이전 필요)·관리자 2단계 인증(Cloudflare Access 등), 허가 기록의 미사용 만료 기간, 네이버 메일 위탁 근거(문의 메일 수신), 비영리 조건과 대상 이용자, 실제 배포일에 맞춘 시행일. 모든 다른 기기 한꺼번에 끊기는 정하지 않았다.

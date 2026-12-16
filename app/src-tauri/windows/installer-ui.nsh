@@ -133,10 +133,22 @@ Var CUI_Exit      ; 종료 코드
 !macroend
 
 ; 제거기에서 파일 하나 지우기. 지운 뒤에도 남아 있으면 잠김
+; 방금 쓴 실행 파일을 백신 검사·셸 아이콘 읽기가 잠깐 잡거나(공유 위반), 공유 삭제로 연 핸들 때문에 '삭제 대기'로
+; 잠시 남을 수 있다. 그래서 200ms 간격으로 최대 25번(약 5초) 다시 지워 보고, 그래도 남을 때만 file-locked로 멈춘다
+; (v1-52438309 리뷰: /S 설치 직후 /S 제거가 간헐로 32. 결정 21 smokeNsis 계약)
 !macro CUI_UNDEL target
   ${If} $CUI_Err == ""
     ${If} ${FileExists} "${target}"
       Delete "${target}"
+      StrCpy $R9 0
+      ${DoWhile} ${FileExists} "${target}"
+        ${If} $R9 >= 25
+          ${ExitDo}
+        ${EndIf}
+        Sleep 200
+        Delete "${target}"
+        IntOp $R9 $R9 + 1
+      ${Loop}
       ${If} ${FileExists} "${target}"
         !insertmacro CUI_FAIL "file-locked" "delete ${target}"
       ${Else}

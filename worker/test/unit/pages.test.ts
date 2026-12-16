@@ -9,7 +9,7 @@ import { COPY } from "../../src/http/copy";
 import { LEGAL } from "../../src/http/legal.generated";
 import { FLASH_KINDS, type FlashKind } from "../../src/http/flash";
 import { DOCS_SECTION_PAGES, FOOTER, htmlPage, type Shell, THEME_COLOR } from "../../src/http/layout";
-import { busyPage, consentAfter, consentBlock, donePage, loginConfirmPage, NEXT, noticePage, outdatedPage, rateLimitedPage, retryWait, serverErrorPage, termsEffective } from "../../src/http/pages";
+import { busyPage, consentAfter, consentBlock, donePage, loginConfirmPage, mailDraftHref, NEXT, noticePage, outdatedPage, rateLimitedPage, retryWait, serverErrorPage, termsEffective } from "../../src/http/pages";
 import { SITE_CSS } from "../../src/http/site-css.generated";
 import { csrfInput, dataTable, disclosure, errorSummary, field, linkButton, notice, postButton } from "../../src/http/ui";
 import type { DoneView } from "../../src/store/types";
@@ -446,15 +446,34 @@ describe("donePage", () => {
     }
   });
 
-  it("거부 판마다 자동화된 결정 고지 한 줄 + 처리방침 #automated 링크, 다시 검토를 요청할 메일 주소가 페이지에 있다(개인정보 보호법 제37조의2)", async () => {
+  it("거부 판마다 자동화된 결정 고지 한 줄 + 처리방침 #automated 링크, 다시 검토를 요청할 메일(채운 메일 버튼)이 할 일 바로 아래에 있다(개인정보 보호법 제37조의2)", async () => {
     for (const reason of [null, "daily_limit", "blocked"] as const) {
       const t = await donePage(CONFIG, "denied", view({ denyReason: reason }), null, DESKTOP).text();
       const main = mainOf(t);
       expect(main).toContain(`<p class="meta">${COPY.doneDenied.auto} <a href="/privacy#automated">${COPY.privacyTitle}: ${COPY.doneDenied.autoLink}</a></p>`);
-      expect(main.indexOf(`mailto:${COPY.contactEmail}`), String(reason)).toBeGreaterThan(main.indexOf(COPY.doneDenied.auto));
+      // 주 동작: 할 일 목록 → 채운 허가 요청 메일 → 자동 결정 고지 → 아래 [도움말] 링크(erase-denied-mail-not-prefilled, 4회차)
+      const draft = main.indexOf(`mailto:${COPY.contactEmail}?subject=${encodeURIComponent(COPY.mailDraft.accessSubject)}`);
+      expect(draft, String(reason)).toBeGreaterThan(main.indexOf(COPY.doneDenied.todoTitle));
+      expect(draft, String(reason)).toBeLessThan(main.indexOf(COPY.doneDenied.auto));
     }
     // 처리방침에 그 절이 있다
     expect(LEGAL.find((l) => l.slug === "privacy")?.blocks.some((b) => b.t === "h3" && b.id === "automated")).toBe(true);
+  });
+
+  it("채운 메일 주소: 제목과 ‘이름: 값’ 줄(CRLF)을 퍼센트 인코딩하고, 값이 없는 줄은 뺀다(RFC 6068)", () => {
+    const href = mailDraftHref("제목 A&B", [["채널 이름", "합성 채널"], ["채널 ID", null], ["확인 값", "AB12CD34"]]);
+    const u = new URL(href);
+    expect(u.protocol).toBe("mailto:");
+    expect(u.pathname).toBe(COPY.contactEmail);
+    expect(u.searchParams.get("subject")).toBe("제목 A&B");
+    expect(u.searchParams.get("body")).toBe("채널 이름: 합성 채널\r\n확인 값: AB12CD34\r\n");
+    expect(href).not.toContain("+");
+  });
+
+  it("거부 판의 지우기 메일은 채널 이름·채널 ID·확인 값을 채운다", async () => {
+    const t = await donePage(CONFIG, "denied", view({ eraseCode: { code: "AB12CD34", validUntil: Date.UTC(2030, 0, 2) } }), null, DESKTOP).text();
+    const href = mailDraftHref(COPY.mailDraft.eraseSubject, [[COPY.mailDraft.channelName, "합성채널"], [COPY.channelIdLabel, CH], [COPY.meDelete.codeLabel, "AB12CD34"]]);
+    expect(t).toContain(`<a class="btn btn-lg" href="${href.replaceAll("&", "&amp;")}">${COPY.mailDraft.eraseButton}</a>`);
   });
 
   it("consentBlock의 약관 동의 문장은 지금 약관 시행일(원천 terms.md)을 적는다", () => {

@@ -12,9 +12,9 @@ import { HELP } from "./help.generated";
 import type { DelegatedChannel, EraseCode, MySessionView } from "../store/types";
 import { COPY } from "./copy";
 import type { FlashKind } from "./flash";
-import { deviceLabel, kst } from "./format";
+import { deviceLabel, kst, shortSessionId } from "./format";
 import { htmlPage, type Nav } from "./layout";
-import { consentAfter, consentBlock, eraseCodeSummary } from "./pages";
+import { consentAfter, consentBlock, eraseCodeSummary, mailDraftAction, mailDraftHref } from "./pages";
 import { dataTable, postButton, type TableRow, when } from "./ui";
 
 const DAY_MS = 86_400_000;
@@ -49,15 +49,17 @@ export interface MeModel {
 
 /**
  * 기기 행 하나: 행 머리는 사람이 읽는 기기 이름(+ 지금 이 브라우저면 글자 배지, 색만으로 가르지 않는다).
- * 끊기 버튼의 이름은 행 이름과 로그인한 시각을 품는다(같은 기기 이름이 여럿이어도 구별되고, 이 브라우저 행은 그렇다고 말한다)
+ * 기기 칸 둘째 줄에 관리 화면과 같은 로그인 번호(세션 앞 6자)를 보인다: 같은 분에 연 브라우저 로그인도 눈으로 가를 수 있다(4회차).
+ * 끊기 버튼의 이름은 행 이름과 로그인 번호를 품는다(이름이 겹치지 않고, 이 브라우저 행은 그렇다고 말한다)
  */
 function deviceRow(s: MySessionView, m: MemberModel): TableRow {
   const name = deviceLabel(s.kind, s.client);
   const current = s.id === m.currentSessionId;
   const mine = current ? html` <span class="badge">${COPY.thisBrowser}</span>` : "";
-  const a11y = COPY.revokeA11y(current ? `${name}(${COPY.thisBrowser})` : name, kst(s.createdAt));
+  const sid = shortSessionId(s.id);
+  const a11y = COPY.revokeA11y(current ? `${name}(${COPY.thisBrowser})` : name, sid);
   const revoke = postButton(`/me/sessions/${s.id}/revoke`, m.csrf, COPY.revoke, { a11y });
-  return { head: html`${name}${mine}`, cells: [when(s.createdAt), when(s.lastSeenAt)], action: revoke };
+  return { head: html`${name}${mine}<br><span class="meta">${COPY.sessionNoLabel} <span class="mono">${sid}</span></span>`, cells: [when(s.createdAt), when(s.lastSeenAt)], action: revoke };
 }
 
 function devicesSection(m: MemberModel): SafeHtml {
@@ -116,10 +118,13 @@ function accessLine(m: MemberModel): SafeHtml | "" {
 }
 
 /** 내 정보 지우기(처리방침 제10조): 요청 방법 + 확인 값(웹 로그인과 무관, 기한 표시) + 지우면 생기는 일 */
-function deleteSection(m: MemberModel): SafeHtml {
+function deleteSection(m: MemberModel, channelName: string): SafeHtml {
   const d = COPY.meDelete;
+  const md = COPY.mailDraft;
   const code = m.eraseCode === null ? html`<p>${d.unavailable}</p>` : eraseCodeSummary(m.eraseCode);
-  return html`<section aria-labelledby="erase"><h2 id="erase">${d.title}</h2><p>${d.body}</p>${code}<p>${d.effect}</p><p><a href="mailto:${COPY.contactEmail}">${COPY.contactMail} ${COPY.contactEmail}</a></p></section>`;
+  // 주 동작: 채널 이름과 확인 값을 채운 메일(확인 값이 없으면 채널 이름만). 메일 앱이 없을 때의 주소 줄이 함께 간다
+  const href = mailDraftHref(md.eraseSubject, [[md.channelName, channelName], [d.codeLabel, m.eraseCode?.code ?? null]]);
+  return html`<section aria-labelledby="erase"><h2 id="erase">${d.title}</h2><p>${d.body}</p>${code}<p>${d.effect}</p>${mailDraftAction(md.eraseButton, href)}</section>`;
 }
 
 function memberBody(nav: Nav, m: MemberModel): SafeHtml {
@@ -131,7 +136,7 @@ function memberBody(nav: Nav, m: MemberModel): SafeHtml {
       : "";
   // 로그아웃은 테두리 버튼 하나(로그인 상태의 채움 버튼은 0개). 계정 영역 안, 채널 이름 줄 옆이다
   const account = html`<div class="account-bar"><div><p class="lead">${COPY.signedInAs(name)}</p><p class="meta">${COPY.webSessionEnds(kst(m.expiresAt))}</p>${accessLine(m)}</div><div class="actions">${postButton("/auth/web/logout", m.csrf, COPY.logout, { lg: true })}</div></div>`;
-  return html`${account}${devicesSection(m)}${editorsSection(m)}${admin}${deleteSection(m)}`;
+  return html`${account}${devicesSection(m)}${editorsSection(m)}${admin}${deleteSection(m, name)}`;
 }
 
 /** GET /me의 응답. 늘 200, UI 셸, noindex */

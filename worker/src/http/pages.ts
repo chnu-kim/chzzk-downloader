@@ -177,6 +177,19 @@ export function loginConfirmPage(config: Config): Response {
   });
 }
 
+/**
+ * 제목과 본문(‘이름: 값’ 줄)을 채운 문의 메일 주소(RFC 6068). 값이 null인 줄은 뺀다. 줄바꿈은 CRLF(%0D%0A)
+ */
+export function mailDraftHref(subject: string, lines: readonly (readonly [string, string | null])[]): string {
+  const body = lines.flatMap(([k, v]) => (v === null || v === "" ? [] : [`${k}: ${v}`])).join("\r\n");
+  return `mailto:${COPY.contactEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(`${body}\r\n`)}`;
+}
+
+/** 채운 메일 버튼(테두리 lg) + 메일 앱이 없을 때 쓸 주소 한 줄. 그 절의 주 동작이다 */
+export function mailDraftAction(label: string, href: string): SafeHtml {
+  return html`<p class="actions">${linkButton(href, label, { lg: true })}</p><p class="meta">${COPY.mailDraft.fallback} <a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a></p>`;
+}
+
 /** 삭제 요청 확인 값 요약(값 · 쓸 수 있는 기한, 처리방침 제10조). 내 기기와 로그인 거부 판이 같이 쓴다 */
 export function eraseCodeSummary(e: EraseCode): SafeHtml {
   const d = COPY.meDelete;
@@ -225,12 +238,20 @@ function doneParts(r: DoneR, view: DoneView | null, entry: EntryContext): DonePa
       const d = reason === "daily_limit" ? dd.dailyLimit : reason === "blocked" ? dd.blocked : null;
       const title = d?.title ?? dd.title;
       const todo = html`<h2>${dd.todoTitle}</h2><ul>${reason === "daily_limit" ? html`<li>${dd.dailyLimit.wait}</li>` : ""}<li>${dd.mail}</li><li>${dd.otherAccount}</li></ul>`;
+      // 할 일 바로 아래 주 동작: 채널 이름·ID를 채운 허가 요청 메일(카드 아래 문의 줄보다 앞, 4회차)
+      const md = COPY.mailDraft;
+      const name = view?.channelName ?? null;
+      const id = view?.channelId ?? null;
+      const accessMail = mailDraftAction(md.accessButton, mailDraftHref(md.accessSubject, [[md.channelName, name], [COPY.channelIdLabel, id]]));
       // 자동화된 결정 고지(처리방침 #automated): 링크 글자는 목적지 절의 제목이다
       const auto = html`<p class="meta">${dd.auto} <a href="/privacy#automated">${COPY.privacyTitle}: ${dd.autoLink}</a></p>`;
       // 로그인이 거부된 채널은 ‘내 기기’를 열 수 없다: 삭제를 요청할 때 쓸 확인 값을 이 판에서 보인다. 옛 DO의 응답에는 없다
       const code = view?.eraseCode;
-      const erase = code === undefined || code === null ? html`` : html`<h2>${COPY.meDelete.title}</h2><p>${dd.erase}</p>${eraseCodeSummary(code)}`;
-      const text = html`<p>${d?.body ?? dd.body}</p>${todo}${auto}${erase}`;
+      const erase =
+        code === undefined || code === null
+          ? html``
+          : html`<h2>${COPY.meDelete.title}</h2><p>${dd.erase}</p>${eraseCodeSummary(code)}${mailDraftAction(md.eraseButton, mailDraftHref(md.eraseSubject, [[md.channelName, name], [COPY.channelIdLabel, id], [COPY.meDelete.codeLabel, code.code]]))}`;
+      const text = html`<p>${d?.body ?? dd.body}</p>${todo}${accessMail}${auto}${erase}`;
       return {
         title,
         head: statusTitle("circle-x", "danger", title),

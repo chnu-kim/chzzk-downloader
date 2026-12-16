@@ -56,6 +56,9 @@ const APP_CLIENT = /^app\/([0-9A-Za-z.+-]{1,32}) ([a-z0-9_-]{1,32})$/;
  * 사람이 읽는 기기 이름(spec-ia §7.3): 앱은 "앱 0.16.0 · Windows"(v 접두 없음), 웹 세션은 브라우저 정보를 받지 않아 "웹 브라우저".
  * 모양이 다른 client(옛 앱·손으로 만든 값)는 종류 이름 + 원문이다. 값은 화면에서 이스케이프된다
  */
+/** 세션 표시용 짧은 ID(로그인 번호): 관리 기록의 로그인 끊기 대상과 같은 앞 6자. 삭제 요청 확인 값과는 무관하다(사이트 개편 3회차). /me와 관리 화면이 함께 쓴다(4회차) */
+export const shortSessionId = (id: string): string => id.slice(0, 6);
+
 export function deviceLabel(kind: "app" | "web", client: string | null): string {
   if (kind === "web") return COPY.webDevice;
   const m = client === null ? null : APP_CLIENT.exec(client);

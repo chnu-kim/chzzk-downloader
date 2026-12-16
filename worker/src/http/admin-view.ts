@@ -7,7 +7,7 @@ import { html, type SafeHtml } from "../core/html";
 import type { AdminView } from "../store/types";
 import { COPY } from "./copy";
 import type { FlashKind } from "./flash";
-import { auditLabel, deviceLabel, kst } from "./format";
+import { auditLabel, deviceLabel, kst, shortSessionId } from "./format";
 import { htmlPage, type Nav } from "./layout";
 import { csrfInput, dataTable, errorSummary, field, linkButton, postButton, type TableRow, when } from "./ui";
 
@@ -53,8 +53,6 @@ const nameOr = (v: string | null): string => (v === null || v === "" ? COPY.name
 /** 빈 칸: 화면은 ‘—’, 보조 기술에는 ‘없음’ */
 const emptyCell = (): SafeHtml => html`<span aria-hidden="true">—</span><span class="sr-only">${COPY.none}</span>`;
 
-/** 세션 표시용 짧은 ID(로그인 번호): 관리 기록의 로그인 끊기 대상과 같은 앞 6자. 삭제 요청 확인 값과는 무관하다(사이트 개편 3회차) */
-export const shortSessionId = (id: string): string => id.slice(0, 6);
 
 /** 절 앵커(목차·요약 링크의 대상). 한 번 정한 id는 바꾸지 않는다(처리 결과 링크가 가리킨다) */
 type SectionId = "denied" | "auto" | "allowed" | "blocked" | "sessions" | "audit" | "admins";

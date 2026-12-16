@@ -74,8 +74,6 @@ const sessionIdOf = async (cookie: string) => {
 function sameNameLinks(t: string): string[] {
   const m = new Map<string, Set<string>>();
   for (const x of t.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)) {
-    // 넓은 판 링크의 다크 판은 라이트 판과 같은 그림이고 CSS가 한쪽만 보인다(5회차)
-    if ((x[1] ?? "").includes("shot-full-dark")) continue;
     const href = /href="([^"]*)"/.exec(x[1] ?? "")?.[1] ?? "";
     const name = (/aria-label="([^"]*)"/.exec(x[1] ?? "")?.[1] ?? (x[2] ?? "").replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
     m.set(name, (m.get(name) ?? new Set()).add(href));

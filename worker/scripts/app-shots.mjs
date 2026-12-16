@@ -50,4 +50,4 @@ for (const f of readdirSync(ASSETS).filter((n) => n.startsWith('shot-') && n.end
   total += n;
   console.log(`  ${f}  ${(n / 1024).toFixed(1)} KiB`);
 }
-console.log(`app-shots: 그림 합계 ${(total / 1024).toFixed(1)} KiB(예산 600 KiB)`);
+console.log(`app-shots: 그림 합계 ${(total / 1024).toFixed(1)} KiB(예산 800 KiB)`);

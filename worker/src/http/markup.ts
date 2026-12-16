@@ -296,7 +296,7 @@ export function renderBlocks(blocks: readonly Block[], idBase: string, opts: { r
       }
       case "figure": {
         const cap = b.caption === null ? "" : html`<figcaption>${b.caption}</figcaption>`;
-        // 앱 화면 그림(라이트 판 이름)은 다크 판을 source로 붙인 picture다(ADR-0040). 캡션 끝에 넓은 판 링크가 붙는다
+        // 앱 화면 그림(라이트 판 이름)은 다크 판을 source로 붙인 picture를 스크롤 틀에 담는다(ADR-0040, shot.ts)
         const shot = shotOf(b.name);
         if (shot !== null) return shotFigure(shot, { alt: b.alt, caption: b.caption ?? "" });
         return html`<figure class="shot"><img src="${assetPath(b.name)}" alt="${b.alt}" width="${String(b.w)}" height="${String(b.h)}" loading="lazy">${cap}</figure>`;

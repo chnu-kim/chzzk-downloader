@@ -677,28 +677,37 @@ th .id-line {
   margin-top: var(--space-8);
 }
 
-/* 그림 틀: 1px --frame-edge, 히어로 하나만 그림자 */
-.shot-wide img {
+/* 그림 틀(shot.ts): 1px --frame-edge, 히어로 하나만 그림자. 틀(.shot-scroll)이 테두리·반경·그림자를 그리고 그 안에서 가로로 스크롤한다.
+   그림은 원래 크기(img width 특성 = 고른 source의 width) 아래로 줄지 않고 틀이 넓으면 틀 폭까지 늘어난다(min-width: 100%).
+   그래서 그림 속 앱 글자(12px 이상)가 어느 폭에서도 12px 아래로 내려가지 않는다(사이트 개편 6회차 desktop-figure-text-too-small·phone-figure-crop-*) */
+/* 그림 폭은 본문 열(680)이 아니라 앱 본문 열 폭(800)까지: 704 그림이 띠 셸(랜딩)에서도 1배 아래로 줄지 않는다 */
+.shot {
+  max-width: var(--content-max);
+  container-type: inline-size;
+}
+.shot-scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
   border: 1px solid var(--frame-edge);
   border-radius: var(--radius-group);
 }
-.shot {
-  max-width: var(--reading-max);
+.shot-scroll picture {
+  display: block;
 }
-/* 히어로 그림은 틀 전체 폭이다(1160 틀 안쪽 1120, 파일 1920 폭이라 1.7배 밀도). img 폭 특성(960)에서 멈추지 않고 틀을 채워
-   공지 띠·머리글 메뉴 끝과 같은 오른쪽 기준선에 닿는다(4회차 hero-figure-width-mismatch). 기능 절 그림(680)도 본문과 같은 왼쪽 기준선이다 */
+.shot-scroll img {
+  display: block;
+  max-width: none;
+  min-width: 100%;
+  height: auto;
+}
+/* 히어로 그림은 틀 전체 폭이다(1160 틀 안쪽 1120). 1200 이상은 앱 기본 창(960) 판, 그보다 좁으면 720 창 판(shot.ts HERO_WIDE_OF)이라
+   공지 띠·머리글 메뉴 끝과 같은 오른쪽 기준선에 닿는다(4회차 hero-figure-width-mismatch) */
 .shot-hero {
   max-width: none;
 }
-.shot-hero .shot-wide img {
-  width: 100%;
+.shot-hero .shot-scroll {
   border-radius: var(--radius-overlay);
   box-shadow: var(--shadow-dialog);
-}
-/* 넓은 판·휴대폰 판(shot.ts): 폭마다 하나만 보인다(숨긴 쪽은 접근성 트리에서도 빠져 대체 글이 하나만 읽힌다) */
-.shot-narrow,
-.shot-full {
-  display: none;
 }
 .shot figcaption {
   margin-top: var(--space-12);
@@ -706,7 +715,17 @@ th .id-line {
   font-size: var(--text-small);
   line-height: var(--leading-small);
 }
-/* 문서 그림: 본문 열(680)보다 넓은 800까지(그림 속 앱 글자가 원래 크기 이상, 5회차). 절(section) 안의 그림도 같다 */
+/* 캡션 끝 안내(‘옆으로 밀면…’): 그림 틀이 앱 최소 창 그림(704)보다 좁아 스크롤할 때만 보인다 */
+.shot-hint {
+  display: none;
+}
+@container (max-width: 703px) {
+  .shot-hint {
+    display: block;
+    margin-top: var(--space-4);
+  }
+}
+/* 문서 그림: 본문 열(680)보다 넓은 800까지(그림이 1배보다 크게, 5회차). 절(section) 안의 그림도 같다 */
 .doc-main > section {
   max-width: none;
 }
@@ -716,20 +735,15 @@ th .id-line {
 .doc-main figure.shot {
   max-width: var(--content-max);
 }
-.doc-main figure.shot .shot-wide img {
-  width: 100%;
-}
-/* 홈 기능 그림(구간 카드): 960 이상에서 그림 800 + 오른쪽 캡션 열. 틀 오른쪽 440이 비지 않고 그림이 원래 크기 이상이다(5회차 half-width-content-void) */
-@media (min-width: 960px) {
+/* 홈 기능 그림(구간 카드): 1200 이상에서 그림 800 + 오른쪽 캡션 열. 틀 오른쪽 440이 비지 않고 그림이 원래 크기 이상이다(5회차 half-width-content-void).
+   1199 이하는 그림 아래 캡션이다: 960 근처에서 두 열로 두면 그림 열이 704보다 좁아져 스크롤했다(6회차) */
+@media (min-width: 1200px) {
   .page-band .grid-feature + .shot {
     display: grid;
     grid-template-columns: minmax(0, var(--content-max)) minmax(calc(var(--space-96) * 2), 1fr);
     column-gap: var(--space-40);
     align-items: end;
     max-width: none;
-  }
-  .page-band .grid-feature + .shot .shot-wide img {
-    width: 100%;
   }
   .page-band .grid-feature + .shot > figcaption {
     margin-top: 0;
@@ -1637,28 +1651,6 @@ ol.hangul {
 /* ---------- 휴대폰(600 미만) ---------- */
 
 @media (max-width: 599px) {
-  /* 앱 화면 그림 휴대폰 판(4회차): 본문 폭을 채우고, 카드 안에서 잘린 오른쪽 끝을 흐리게 지워 잘린 그림임을 보인다.
-     틀 테두리는 picture가 그려 흐림 위에서도 끊기지 않는다. 아래 링크가 넓은 판 파일을 연다 */
-  .shot-wide {
-    display: none;
-  }
-  .shot-narrow {
-    display: block;
-    overflow: hidden;
-    border: 1px solid var(--frame-edge);
-    border-radius: var(--radius-group);
-  }
-  .shot-narrow img {
-    width: 100%;
-    mask-image: linear-gradient(to right, var(--fg) calc(100% - var(--space-48)), transparent);
-  }
-  /* 넓은 판 링크는 캡션 끝 한 줄. 보던 색 판(라이트·다크) 하나만 보인다 */
-  .shot-full-light {
-    display: flex;
-    align-items: center;
-    min-height: var(--hit-min);
-    margin-top: var(--space-4);
-  }
   /* UI 셸의 입력 칸과 버튼은 휴대폰에서 36(표 동작·큰 버튼과 같은 높이 하나, 5회차 mobile-thin-full-width-buttons) */
   .page-ui .field,
   .page-ui .btn {
@@ -1829,18 +1821,6 @@ ol.hangul {
   }
 }
 
-@media (max-width: 599px) and (prefers-color-scheme: dark) {
-  .shot-full-light {
-    display: none;
-  }
-  .shot-full-dark {
-    display: flex;
-    align-items: center;
-    min-height: var(--hit-min);
-    margin-top: var(--space-4);
-  }
-}
-
 /* ---------- 관리 화면 1200 이상: 목차를 오른쪽 열에(문서 셸과 같은 규칙, 5회차 content-left-edge-varies) ---------- */
 @media (min-width: 1200px) {
   .page-ui:has(> .toc) {
@@ -1877,8 +1857,7 @@ ol.hangul {
   .os-card,
   .toc,
   .pager a:not(.btn),
-  .shot-wide img,
-  .shot-narrow {
+  .shot-scroll {
     border: 1px solid CanvasText;
   }
   .os-card-current {

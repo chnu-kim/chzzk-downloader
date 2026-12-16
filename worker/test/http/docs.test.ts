@@ -300,14 +300,17 @@ describe("문서 본문의 사실은 코드 상수와 같다", () => {
 });
 
 describe("문서의 앱 화면 그림(spec-design §8.1, ADR-0040)", () => {
-  it("/docs/range·download는 구간 카드, /docs/settings는 설정 그림, /docs/jobs는 다운로드 목록: 다크 source + 라이트 img, 비지 않은 alt, 캡션에 촬영 OS와 예시(5회차 docs-missing-figures)", async () => {
-    for (const [slug, shot, w, h] of [["range", "shot-range", 720, 560], ["download", "shot-range", 720, 560], ["settings", "shot-settings", 720, 516], ["jobs", "shot-jobs-wide", 960, 700]] as const) {
+  it("/docs/range·download는 구간 카드, /docs/settings는 설정 그림, /docs/jobs는 다운로드 목록, /docs/start는 로그인 화면, /docs/account는 계정 메뉴: 스크롤 틀 + 다크 source + 라이트 img, 비지 않은 alt, 캡션에 촬영 OS(5·6회차 docs-missing-figures)", async () => {
+    for (const [slug, shot, w, h, example] of [["range", "shot-range", 704, 560, "채널과 영상"], ["download", "shot-range", 704, 560, "채널과 영상"], ["settings", "shot-settings", 704, 516, "채널과 영상"], ["jobs", "shot-jobs", 704, 678, "채널과 영상"], ["start", "shot-login", 704, 412, null], ["account", "shot-account", 704, 120, "채널"]] as const) {
       const t = mainOf(await (await new Browser().get(`/docs/${slug}`)).text());
       expect(count(t, /<figure class="shot">/g)).toBe(1);
       const fig = /<figure class="shot">[\s\S]*?<\/figure>/.exec(t)?.[0] ?? "";
       expect(fig).toMatch(new RegExp(`<source media="\\(prefers-color-scheme: dark\\)" srcset="/assets/${shot}-dark\\.[0-9a-f]+\\.webp" width="${w}" height="${h}">`));
       expect(fig).toMatch(new RegExp(`<img src="/assets/${shot}-light\\.[0-9a-f]+\\.webp" alt="[^"]+" width="${w}" height="${h}" loading="lazy">`));
-      expect(fig).toContain('(Windows 화면). 그림 속 채널과 영상은 예시입니다.<a class="shot-full shot-full-light"');
+      expect(fig).toContain(`<div class="shot-scroll" tabindex="0" role="region" aria-labelledby="cap-${shot}">`);
+      expect(fig).toContain(`(Windows 화면).${example === null ? "" : ` 그림 속 ${example}은 예시입니다.`}<span class="shot-hint">`);
+      // 캡션 id는 페이지에서 하나(틀의 이름)
+      expect(count(t, new RegExp(` id="cap-${shot}"`, "g"))).toBe(1);
     }
   });
 
@@ -316,8 +319,6 @@ describe("문서의 앱 화면 그림(spec-design §8.1, ADR-0040)", () => {
 function sameNameLinks(t: string): string[] {
   const m = new Map<string, Set<string>>();
   for (const x of t.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)) {
-    // 넓은 판 링크의 다크 판은 라이트 판과 같은 그림이고 CSS가 한쪽만 보인다(5회차)
-    if ((x[1] ?? "").includes("shot-full-dark")) continue;
     const href = /href="([^"]*)"/.exec(x[1] ?? "")?.[1] ?? "";
     const name = (/aria-label="([^"]*)"/.exec(x[1] ?? "")?.[1] ?? (x[2] ?? "").replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
     m.set(name, (m.get(name) ?? new Set()).add(href));

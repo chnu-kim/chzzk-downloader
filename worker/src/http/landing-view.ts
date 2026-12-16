@@ -22,7 +22,7 @@ import { HELP } from "./help.generated";
 import { legalChangeNotice, pendingLegal } from "./legal-change";
 import { icon } from "./icon";
 import { type Block, inlineText, keepJoins, type MdPage, renderBlocks } from "./markup";
-import { shotFigure as figureOf, type WideShotName } from "./shot";
+import { type FigureShotName, shotFigure as figureOf } from "./shot";
 import { dataTable, disclosure, field, linkButton, notice, type TableRow } from "./ui";
 
 type Os = LandingFile["os"];
@@ -103,14 +103,14 @@ function mobileBlock(config: Config): SafeHtml {
 
 // ---- 그림(ADR-0040) ----
 
-/** 랜딩 그림 표(spec-design §8.1): 히어로는 다운로드 목록, 기능 그림은 구간 카드. 휴대폰 판은 shot.ts NARROW_OF가 붙인다 */
-export const SHOTS: { readonly jobs: WideShotName; readonly range: WideShotName } = {
-  jobs: "shot-jobs-wide",
+/** 랜딩 그림 표(spec-design §8.1): 히어로는 다운로드 목록, 기능 그림은 구간 카드. 히어로의 1200 이상 넓은 판은 shot.ts HERO_WIDE_OF가 붙인다 */
+export const SHOTS: { readonly jobs: FigureShotName; readonly range: FigureShotName } = {
+  jobs: "shot-jobs",
   range: "shot-range",
 };
 
-/** figure > picture(shot.ts: 휴대폰 판 → 다크 → 라이트 img) + 캡션. 히어로 그림만 그림자 틀과 즉시 읽기, 나머지는 lazy */
-export function shotFigure(name: WideShotName, alt: string, caption: string, o: { hero?: boolean } = {}): SafeHtml {
+/** figure > 스크롤 틀 > picture(shot.ts: (히어로 넓은 판 →) 다크 → 라이트 img) + 캡션. 히어로 그림만 그림자 틀과 즉시 읽기, 나머지는 lazy */
+export function shotFigure(name: FigureShotName, alt: string, caption: string, o: { hero?: boolean } = {}): SafeHtml {
   return figureOf(name, { alt, caption, hero: o.hero === true });
 }
 

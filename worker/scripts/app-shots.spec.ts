@@ -23,11 +23,8 @@ interface Shot {
   scene: Screen;
   viewport: { width: number; height: number };
   clip: { x: number; y: number; width: number; height: number };
-  /**
-   * 그림 안에 들어와야 하는 요소(선택자, 앞에서부터 n개). 앱 배치가 바뀌어 잘림이 어긋나면 촬영이 실패한다.
-   * axis 'y'는 세로로만 통째로 들어오면 된다(휴대폰 판: 720 창의 왼쪽 300만 잘라 내므로 가로는 잘린다)
-   */
-  inside: { selector: string; count: number; axis?: 'y' }[];
+  /** 그림 안에 통째로 들어와야 하는 요소(선택자, 앞에서부터 n개). 앱 배치가 바뀌어 잘림이 어긋나면 촬영이 실패한다 */
+  inside: { selector: string; count: number }[];
   /** 그림 안에 있어야 하는 글자(대체 글과 그림이 어긋나지 않게: 대표 상태 행이 실제로 찍혔는지 본다) */
   texts?: string[];
 }
@@ -50,25 +47,29 @@ const TITLES = {
   e: '오늘의 명장면 클립',
 } as const;
 /**
- * 창 폭. 앱 창의 최소 폭이 720이라(app/src-tauri/tauri.conf.json minWidth) 모든 그림을 720 이상 창에서 찍는다.
- * 휴대폰 판은 다시 배치한 화면이 아니라 이 창의 일부를 그대로 잘라 낸 판이다(phone-figures-nonexistent-layout)
+ * 창 폭. 앱 창의 최소 폭이 720이라(app/src-tauri/tauri.conf.json minWidth) 히어로 넓은 판을 뺀 모든 그림을 720 창에서 찍는다.
+ * 휴대폰·좁은 화면도 같은 그림을 원래 크기 그대로 보이고 웹이 가로로 밀어 보게 한다(site.css .shot-scroll, 사이트 개편 6회차).
+ * 예전 휴대폰 판(창 왼쪽 300만 잘라 낸 판)은 본문이 가리키는 오른쪽 단추와 글자를 잘라 내서 지웠다(phone-figure-crop-*)
  */
 const APP_MIN_W = 720;
 /**
- * 휴대폰 판 잘림. 720 창의 왼쪽 여백 안(12, 카드 왼쪽 테두리 20이 보이게)부터 300 폭. 앱 배치에서 잰 값이다(APP_SHOTS_MEASURE=1로
- * 다시 잰다: 요소 상자와 전체 화면 PNG). 오른쪽은 카드 안에서 잘리므로 웹이 오른쪽 끝을 흐리게 지우고(site.css .shot-narrow) 휴대폰 판
- * 대체 글은 보이는 것만 말한다(copy.ts shotNarrowAlt). 잘린 판 아래 ‘전체 그림 크게 보기’가 넓은 판으로 간다(4회차)
+ * 720 창 그림의 가로 잘림: 창 가장자리 여백(20) 중 바깥 8을 뺀 x 8부터 704 폭. 카드·머리줄은 모두 이 안에 통째로 든다(inside 검사).
+ * 704인 까닭: 1024 노트북 폭의 문서 본문 열이 712라 그림을 줄이지 않고 원래 크기(1배) 이상으로 보인다(desktop-figure-text-too-small)
  */
-const NARROW_X = 12;
-const NARROW_W = 300;
-/** 다운로드 목록: 주소 칸 위(44)부터 넓은 판과 같은 넷째 행(완료) 끝(670) 아래 8까지. 넓은 판과 같은 장면·같은 행 수다(4회차) */
-const CLIP_JOBS = { y: 44, h: 634 };
-/** 구간 카드: 카드 위(120)부터 ‘저장될 이름’ 줄 아래, 카드 바닥 줄 경계(500)까지. 구간 줄·화질 목록·저장 폴더·파일 이름 칸의 왼쪽 */
-const CLIP_RANGE = { y: 112, h: 388 };
-/** 설정: 제목부터 받기 묶음의 넷째 행(영상 하나의 최대 속도) 아래 경계선(366) 다음 한 줄까지(짝수: 배율 2.5에서 정수 픽셀). 행 가운데에서 자르지 않는다 */
-const CLIP_SETTINGS_NARROW_H = 368;
+const APP_X = 8;
+const APP_W = 704;
+/** 다운로드 목록(720 창): 머리줄부터 넷째 행(완료) 카드 바닥(670) 아래 8까지 */
+const CLIP_JOBS_H = 678;
+/** 구간 카드(720 창): 머리줄부터 카드 바닥(554) 아래 6까지 */
+const CLIP_RANGE_H = 560;
 /** 설정 넓은 판: 받기 묶음의 일곱째 행(받은 영상에 제목과 표지 넣기) 아래 경계선(514) 다음 한 줄까지(짝수) */
 const CLIP_SETTINGS_H = 516;
+/** 로그인 화면(720 창): 머리줄부터 로그인 패널 바닥(404) 아래 8까지 */
+const CLIP_LOGIN_H = 412;
+/** 계정 메뉴(720 창): 머리줄, 펼친 계정 메뉴([로그아웃…], 바닥 84)와 주소 칸 아래 안내 줄(바닥 112) 아래 8까지 */
+const CLIP_ACCOUNT_H = 120;
+/** 그림 속 앱 글자의 최소 크기(CSS px). 웹이 그림을 원래 크기 이상으로만 그리므로 화면에서도 이 크기 아래로 내려가지 않는다 */
+const MIN_TEXT_PX = 12;
 /** 기기 배율(파일 픽셀 = CSS 크기 × 2.5, app-shots.config.mjs·worker-gen SHOT_SCALE과 같다) */
 const SCALE = 2.5;
 /**
@@ -118,25 +119,37 @@ const RANGE: Screen = {
   ready: (p) => p.getByText(/\(0\.10\.00~2\.30\.00\)/).first(),
 };
 const SETTINGS: Screen = bySlug('settings-windows');
+/** 처음 쓰기 문서의 로그인 화면(로그인하지 않은 앱의 첫 화면) */
+const LOGIN: Screen = { ...bySlug('login-idle'), slug: 'web-login' };
+/** 계정과 기기 문서: 다운로드 목록 화면에서 머리줄의 계정 메뉴(예시 채널 ▾)를 펼친 모습. 로그인 상태는 설정 장면과 같다 */
+const ACCOUNT: Screen = {
+  ...HERO_WIDE,
+  id: '웹 계정 메뉴',
+  slug: 'web-account',
+  scenario: (env, now) => ({ ...HERO_WIDE.scenario(env, now), auth: SETTINGS.scenario(env, now).auth }),
+  drive: async (app) => {
+    await app.page.getByRole('button', { name: CHANNEL }).click();
+  },
+  ready: (p) => p.getByRole('menuitem', { name: '로그아웃…' }),
+};
 
 export const SHOTS: Shot[] = [
-  // 랜딩 히어로(600 이상): 앱 기본 창 크기 그대로
+  // 랜딩 히어로(1200 이상): 앱 기본 창 크기 그대로
   { name: 'shot-jobs-wide', scene: HERO_WIDE, viewport: { width: 960, height: 700 }, clip: { x: 0, y: 0, width: 960, height: 700 }, inside: [{ selector: 'form.urlbar', count: 1 }, { selector: 'article', count: 4 }], texts: [TITLES.a, TITLES.b, TITLES.e] },
-  // 랜딩 히어로(599 이하): 넓은 판과 같은 장면을 720 창(앱 최소 폭)에서 열어 왼쪽 300을 잘라 주소 칸부터 넷째 행까지.
-  // 휴대폰 본문 폭 280(320px 화면)에 그려도 앱 보조 글자가 11px 이상이다(400 폭 판은 8px대, 사이트 개편 2회차 K3)
-  { name: 'shot-jobs-narrow', scene: HERO_WIDE, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: NARROW_X, y: CLIP_JOBS.y, width: NARROW_W, height: CLIP_JOBS.h }, inside: [{ selector: 'form.urlbar', count: 1, axis: 'y' }, { selector: '.list h2', count: 1 }, { selector: 'article', count: 4, axis: 'y' }], texts: [TITLES.a, TITLES.b, TITLES.c, TITLES.e] },
-  // 랜딩 기능·/docs/range: 구간과 화질을 고른 카드(창 720 폭, 머리줄부터 카드 끝까지)
-  { name: 'shot-range', scene: RANGE, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: 0, y: 0, width: APP_MIN_W, height: 560 }, inside: [{ selector: '.video-card', count: 1 }] },
-  // 휴대폰 판(K3): 같은 720 창의 왼쪽 300을 잘라 카드의 구간 줄·화질 목록 부분만(앱 글자를 원래 크기로)
-  { name: 'shot-range-narrow', scene: RANGE, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: NARROW_X, y: CLIP_RANGE.y, width: NARROW_W, height: CLIP_RANGE.h }, inside: [] },
-  // /docs/settings: 설정 목록 위쪽(창 720 폭)
-  { name: 'shot-settings', scene: SETTINGS, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: 0, y: 0, width: APP_MIN_W, height: CLIP_SETTINGS_H }, inside: [{ selector: 'h1', count: 1 }, { selector: 'section.surface', count: 1 }] },
-  // 휴대폰 판(K3): 같은 720 창의 왼쪽 300을 잘라 설정 제목과 받기 묶음의 속도 행까지
-  { name: 'shot-settings-narrow', scene: SETTINGS, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: NARROW_X, y: 0, width: NARROW_W, height: CLIP_SETTINGS_NARROW_H }, inside: [{ selector: 'h1', count: 1 }] },
+  // 다운로드 목록(720 창): 히어로 1199 이하·/docs/jobs. 넓은 판과 같은 장면·같은 행이다
+  { name: 'shot-jobs', scene: HERO_WIDE, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X, y: 0, width: APP_W, height: CLIP_JOBS_H }, inside: [{ selector: 'form.urlbar', count: 1 }, { selector: 'article', count: 4 }], texts: [TITLES.a, TITLES.b, TITLES.c, TITLES.e] },
+  // 랜딩 기능·/docs/range·/docs/download: 구간과 화질을 고른 카드(머리줄부터 카드 끝까지)
+  { name: 'shot-range', scene: RANGE, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X, y: 0, width: APP_W, height: CLIP_RANGE_H }, inside: [{ selector: '.video-card', count: 1 }] },
+  // /docs/settings: 설정 목록 위쪽
+  { name: 'shot-settings', scene: SETTINGS, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X, y: 0, width: APP_W, height: CLIP_SETTINGS_H }, inside: [{ selector: 'h1', count: 1 }, { selector: 'section.surface', count: 1 }] },
+  // /docs/start: 로그인 화면
+  { name: 'shot-login', scene: LOGIN, viewport: { width: APP_MIN_W, height: 600 }, clip: { x: APP_X, y: 0, width: APP_W, height: CLIP_LOGIN_H }, inside: [{ selector: 'h1, h2', count: 1 }, { selector: 'main button', count: 1 }], texts: ['치지직으로 로그인'] },
+  // /docs/account: 계정 메뉴를 펼친 머리줄
+  { name: 'shot-account', scene: ACCOUNT, viewport: { width: APP_MIN_W, height: 600 }, clip: { x: APP_X, y: 0, width: APP_W, height: CLIP_ACCOUNT_H }, inside: [{ selector: '[role="menu"]', count: 1 }], texts: [CHANNEL, '로그아웃…'] },
 ];
 
-/** WebP 품질(0~1). 글자 가장자리가 번지지 않는 값 중 예산(합계 600 KiB) 안에 드는 값 */
-const QUALITY = 0.9;
+/** WebP 품질(0~1). 글자 가장자리가 번지지 않는 값 중 예산(합계 800 KiB) 안에 드는 값(6회차 그림 여섯에서 0.9 → 0.88) */
+const QUALITY = 0.88;
 const T0 = new Date('2026-10-04T22:30:00+09:00');
 const NOW = Math.floor(T0.getTime() / 1000);
 const ASSETS = new URL('../assets/', import.meta.url);
@@ -172,7 +185,7 @@ for (const shot of SHOTS) {
       expect(await page.evaluate(() => devicePixelRatio), '기기 배율 2.5').toBe(SCALE);
       // 잘림 값 재기(APP_SHOTS_MEASURE=1): 요소 상자를 찍고 전체 화면만 남긴다(그림 파일은 쓰지 않는다)
       if (process.env.APP_SHOTS_MEASURE === '1') {
-        const sel = ['form.urlbar', '.list h2', 'article', '.video-card', 'h1', 'section.surface'];
+        const sel = ['form.urlbar', '.list h2', 'article', '.video-card', 'h1', 'h2', 'main button', 'section.surface', '[role="menu"]', 'header'];
         const rects = await page.evaluate((ss) => ss.map((q) => [q, [...document.querySelectorAll(q)].slice(0, 4).map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]; })]), sel);
         console.log(`measure ${shot.name}-${scheme} ${JSON.stringify(rects)}`);
         mkdirSync(PNG_DIR, { recursive: true });
@@ -180,15 +193,38 @@ for (const shot of SHOTS) {
         return;
       }
       // 잘림 안에 통째로 있어야 하는 요소
-      for (const { selector, count, axis } of shot.inside) {
+      for (const { selector, count } of shot.inside) {
         const boxes = await page.locator(selector).evaluateAll((els, n) => els.slice(0, n).map((e) => e.getBoundingClientRect().toJSON() as DOMRect), count);
         expect(boxes.length, `${selector} ${count}개`).toBe(count);
         for (const b of boxes) {
           const c = shot.clip;
-          const inX = axis === 'y' || (b.left >= c.x && b.right <= c.x + c.width);
+          const inX = b.left >= c.x && b.right <= c.x + c.width;
           expect(inX && b.top >= c.y && b.bottom <= c.y + c.height, `${selector}이(가) 잘림 안에 있다: ${JSON.stringify(b)}`).toBe(true);
         }
       }
+      // 그림 속 가장 작은 글자(desktop-figure-text-too-small): 잘림 안에 보이는 글자 조각의 글자 크기 중 최솟값이 MIN_TEXT_PX 이상
+      const minText = await page.evaluate((c) => {
+        let min = Infinity;
+        let where = '';
+        const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n !== null; n = walk.nextNode()) {
+          if ((n.textContent ?? '').trim() === '' || n.parentElement === null) continue;
+          const cs = getComputedStyle(n.parentElement);
+          if (cs.visibility === 'hidden' || n.parentElement.closest('.sr-only, [aria-hidden="true"]') !== null) continue;
+          const range = document.createRange();
+          range.selectNodeContents(n);
+          const seen = [...range.getClientRects()].some((r) => r.width > 0 && r.height > 0 && r.right > c.x && r.left < c.x + c.width && r.bottom > c.y && r.top < c.y + c.height);
+          if (!seen) continue;
+          const px = parseFloat(cs.fontSize);
+          if (px < min) {
+            min = px;
+            where = (n.textContent ?? '').trim().slice(0, 20);
+          }
+        }
+        return { min, where };
+      }, shot.clip);
+      console.log(`${shot.name}-${scheme}: 가장 작은 글자 ${minText.min}px("${minText.where}")`);
+      expect(minText.min, `그림 속 가장 작은 글자("${minText.where}")`).toBeGreaterThanOrEqual(MIN_TEXT_PX);
       // 그림 속 글자 검사: 실제 치지직 주소가 아닌 합성 번호만, 업데이트 줄 없음
       const text = await page.evaluate(() => document.body.innerText);
       for (const t of shot.texts ?? []) expect(text, `그림 글자 ${t}`).toContain(t);

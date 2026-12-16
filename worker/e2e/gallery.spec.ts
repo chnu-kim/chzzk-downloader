@@ -6,7 +6,9 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { expect, test, type Page } from "@playwright/test";
 import { COPY } from "../src/http/copy";
-import { ORIGIN, PAGES, READING_PAGES, serve } from "./pages";
+import { renderDoc } from "../src/http/docs-view";
+import { DOCS } from "../src/http/docs.generated";
+import { config, ORIGIN, PAGES, READING_PAGES, serve } from "./pages";
 
 const require = createRequire(import.meta.url);
 const AXE_SOURCE = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
@@ -221,6 +223,47 @@ for (const width of [1024, 900]) {
       test(p.name, async ({ page }) => {
         await open(page, p.build);
         expect(await scrollBoxesOverflowing(page), "안에서 넘치는 표 스크롤 상자").toEqual([]);
+      });
+    }
+  });
+}
+
+/**
+ * 앱 화면 그림이 원래 크기(1배) 아래로 줄지 않는지(사이트 개편 6회차 desktop-figure-text-too-small·phone-figure-crop-*). 그림 속 앱 글자는
+ * 12px 이상이라(worker/scripts/app-shots.spec.ts MIN_TEXT_PX) 1배 이상이면 화면에서도 12px 이상이다. 1배 폭은 고른 source(없으면 img)의 width다.
+ * 틀보다 넓어 스크롤하는 그림은 캡션 끝 ‘옆으로 밀면…’ 안내가 보이고, 문서 전체는 가로로 넘치지 않는다
+ */
+const figureScale = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll(".shot-scroll")].map((box) => {
+      const img = box.querySelector("img") as HTMLImageElement;
+      const src = [...box.querySelectorAll("source")].find((x) => matchMedia(x.media).matches);
+      const base = Number((src ?? img).getAttribute("width"));
+      const shown = img.getBoundingClientRect().width;
+      const scrolls = box.scrollWidth > box.clientWidth + 0.5;
+      const hint = box.parentElement?.querySelector(".shot-hint");
+      return { name: img.getAttribute("src")?.split("/").pop() ?? "", base, shown, scrolls, hint: hint !== null && hint !== undefined && hint.getClientRects().length > 0 };
+    }),
+  );
+const FIGURE_PAGES = [
+  ...PAGES.filter((p) => p.name === "landing-anon" || p.name === "landing-phone"),
+  ...DOCS.filter((d) => d.blocks.some((b) => b.t === "figure")).map((d) => ({ name: `docs-${d.slug}`, build: () => renderDoc(config, d) })),
+];
+for (const width of [1280, 1024, 960, 390, 320]) {
+  test.describe(`${width} 앱 화면 그림 1배`, () => {
+    test.use({ viewport: { width, height: 800 } });
+    for (const p of FIGURE_PAGES) {
+      test(p.name, async ({ page }) => {
+        await open(page, p.build);
+        const figs = await figureScale(page);
+        expect(figs.length, "그림이 있다").toBeGreaterThan(0);
+        for (const f of figs) {
+          expect.soft(f.shown, `${f.name} 그린 폭 ≥ 1배 폭 ${f.base}`).toBeGreaterThanOrEqual(f.base - 0.5);
+          expect.soft(f.hint, `${f.name} 스크롤(${f.scrolls})과 안내 보임이 같다`).toBe(f.scrolls);
+        }
+        const { scroll, client } = await overflowX(page);
+        expect.soft(scroll, "문서 가로 스크롤 없음").toBeLessThanOrEqual(client);
+        expect(await axeViolations(page), "axe 위반").toEqual([]);
       });
     }
   });

@@ -36,17 +36,18 @@ export const WORKER_ICONS = ['info', 'monitor', 'circle-check', 'circle-x', 'tri
  */
 export const SHOTS = {
   'shot-jobs-wide': [960, 700],
-  'shot-jobs-narrow': [300, 634],
-  'shot-range': [720, 560],
-  'shot-range-narrow': [300, 388],
-  'shot-settings': [720, 516],
-  'shot-settings-narrow': [300, 368],
+  'shot-jobs': [704, 678],
+  'shot-range': [704, 560],
+  'shot-settings': [704, 516],
+  'shot-login': [704, 412],
+  'shot-account': [704, 120],
 };
 /** 파일 픽셀 = CSS × 2.5(사이트 개편 5회차: 히어로 1120·그림 800 폭을 DPR 2 화면에서 늘리지 않는다). CSS 크기는 모두 짝수다 */
 export const SHOT_SCALE = 2.5;
 export const SHOT_SCHEMES = ['light', 'dark'];
-/** 그림 합계 예산(바이트). 파일은 12개 이하(ADR-0040, 넓은 판 셋 × 휴대폰 판 × 라이트·다크. 사이트 개편 K3에서 8 → 12, 600 → 720 KiB,
- * 5회차에 배율 2 → 2.5로 800 KiB). 한 페이지가 받는 것은 그 화면 폭·테마의 한 벌뿐이다: 합계는 Worker 묶음 크기 상한이다 */
+/** 그림 합계 예산(바이트). 파일은 12개 이하(ADR-0040. 사이트 개편 K3에서 8 → 12, 600 → 720 KiB, 5회차에 배율 2 → 2.5로 800 KiB.
+ * 6회차: 휴대폰 판 셋을 지우고 그 자리에 히어로 720 판·로그인·계정 메뉴 그림. 그림 여섯 × 라이트·다크). 한 페이지가 받는 것은 그 화면 폭·테마의
+ * 한 벌뿐이다: 합계는 Worker 묶음 크기 상한이다 */
 export const SHOT_BUDGET = 800 * 1024;
 export const SHOT_MAX_FILES = 12;
 const shotFiles = () => Object.keys(SHOTS).flatMap((n) => SHOT_SCHEMES.map((s) => `${n}-${s}.webp`));
@@ -331,8 +332,8 @@ const S = JSON.stringify;
 
 /**
  * 그림으로 쓸 수 있는 에셋 → Map<이름, {w,h}>(CSS 크기). png(사이트 아이콘·공유 그림 제외)는 PNG 머리 크기,
- * 앱 화면 그림은 라이트 판 이름(`<이름>-light.webp`)만 쓴다: 렌더러가 다크 판과 휴대폰 판을 source로 붙인다. 크기는 SHOTS의 CSS 크기다.
- * 휴대폰 판(`-narrow`)은 원천에서 이름으로 쓰지 않는다(넓은 판에 딸려 나온다, shot.ts NARROW_OF)
+ * 앱 화면 그림은 라이트 판 이름(`<이름>-light.webp`)만 쓴다: 렌더러가 다크 판을 source로 붙인다. 크기는 SHOTS의 CSS 크기다.
+ * 히어로 넓은 판(`shot-jobs-wide`)은 원천에서 이름으로 쓰지 않는다(히어로에만 딸려 나온다, shot.ts HERO_WIDE_OF)
  */
 export function figureSizes(root) {
   const out = new Map();
@@ -344,7 +345,7 @@ export function figureSizes(root) {
     if (size) out.set(f.name, { w: size.width, h: size.height });
   }
   for (const [n, [w, h]] of Object.entries(SHOTS)) {
-    if (n.endsWith('-narrow')) continue;
+    if (n === 'shot-jobs-wide') continue;
     if (SHOT_SCHEMES.every((s) => existsSync(join(root, PATHS.assetsDir, `${n}-${s}.webp`)))) out.set(`${n}-light.webp`, { w, h });
   }
   return out;

@@ -158,9 +158,9 @@ describe("블록", () => {
     expect(r([{ t: "figure", name: "og.png", alt: "", caption: null, w: 1, h: 1 }])).toContain('alt="" width="1"');
   });
 
-  it("앱 화면 그림(라이트 판 이름): 휴대폰 판(다크 → 라이트) → 다크 source를 붙인 picture, 지연 로딩, 캡션은 figcaption(ADR-0040, K3)", () => {
-    expect(r([{ t: "figure", name: "shot-range-light.webp", alt: "구간 <카드>", caption: "캡션", w: 720, h: 560 }])).toBe(
-      `<figure class="shot"><picture class="shot-wide"><source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="${assetPath("shot-range-narrow-dark.webp")}" width="300" height="388"><source media="(max-width: 599px)" srcset="${assetPath("shot-range-narrow-light.webp")}" width="300" height="388"><source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-range-dark.webp")}" width="720" height="560"><img src="${assetPath("shot-range-light.webp")}" alt="구간 &lt;카드&gt;" width="720" height="560" loading="lazy"></picture><picture class="shot-narrow"><source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="${assetPath("shot-range-narrow-dark.webp")}" width="300" height="388"><source media="(max-width: 599px)" srcset="${assetPath("shot-range-narrow-light.webp")}" width="300" height="388"><source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-range-dark.webp")}" width="720" height="560"><img src="${assetPath("shot-range-light.webp")}" alt="${COPY.shotNarrow.range.a11y}" width="720" height="560" loading="lazy"></picture><figcaption>캡션<a class="shot-full shot-full-light" href="${assetPath("shot-range-light.webp")}">${COPY.shotNarrow.range.label}</a><a class="shot-full shot-full-dark" href="${assetPath("shot-range-dark.webp")}">${COPY.shotNarrow.range.label}</a></figcaption></figure>`,
+  it("앱 화면 그림(라이트 판 이름): 스크롤 틀 > 다크 source를 붙인 picture, 지연 로딩, 캡션은 figcaption(이름이 틀의 이름, ADR-0040·6회차)", () => {
+    expect(r([{ t: "figure", name: "shot-range-light.webp", alt: "구간 <카드>", caption: "캡션", w: 704, h: 560 }])).toBe(
+      `<figure class="shot"><div class="shot-scroll" tabindex="0" role="region" aria-labelledby="cap-shot-range"><picture><source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-range-dark.webp")}" width="704" height="560"><img src="${assetPath("shot-range-light.webp")}" alt="구간 &lt;카드&gt;" width="704" height="560" loading="lazy"></picture></div><figcaption id="cap-shot-range">캡션<span class="shot-hint">${COPY.shotHint}</span></figcaption></figure>`,
     );
   });
 

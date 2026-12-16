@@ -331,7 +331,7 @@ test('그림 에셋: WebP이고 픽셀 = CSS × 2.5, 합계 800 KiB 이하(5회�
   for (const [n, [w, h]] of Object.entries(SHOTS)) assert.ok(w % 2 === 0 && h % 2 === 0, n);
   const bytes = (over) => (name) => over[name] ?? { 'og.png': png(1200, 630), 'apple-touch-icon.png': png(180, 180), 'favicon.ico': ico([16, 32]), ...SHOT_SEED }[name];
   assert.deepEqual(assetSizeErrors(bytes({})), []);
-  assert.match(assetSizeErrors(bytes({ 'shot-range-dark.webp': webp(680, 560) }))[0], /shot-range-dark\.webp: 크기 680×560 ≠ 1800×1400\(CSS 720×560의 2\.5배\)/);
+  assert.match(assetSizeErrors(bytes({ 'shot-range-dark.webp': webp(680, 560) }))[0], /shot-range-dark\.webp: 크기 680×560 ≠ 1760×1400\(CSS 704×560의 2\.5배\)/);
   assert.match(assetSizeErrors(bytes({ 'shot-jobs-wide-light.webp': png(1920, 1400) }))[0], /shot-jobs-wide-light\.webp: WebP가 아니다/);
   // 합계 예산: 파일이 고르게 크면 넘는다(하나가 커도 합계로 잡는다)
   const n = Object.keys(SHOTS).length * 2;
@@ -340,20 +340,24 @@ test('그림 에셋: WebP이고 픽셀 = CSS × 2.5, 합계 800 KiB 이하(5회�
   const justUnder = webp(2400, 1750, 'VP8X', SHOT_BUDGET - n * 30);
   assert.deepEqual(assetSizeErrors(bytes({ 'shot-jobs-wide-light.webp': justUnder })), [], '합계가 예산과 같으면 통과');
   assert.ok(n <= 12, 'ADR-0040: 그림 파일 12개 이하');
-  assert.ok(Object.keys(SHOTS).filter((k) => !k.endsWith('-narrow')).every((k) => Object.hasOwn(SHOTS, k === 'shot-jobs-wide' ? 'shot-jobs-narrow' : `${k}-narrow`)), '넓은 판마다 휴대폰 판(K3)');
+  // 휴대폰 판(창 왼쪽을 잘라 낸 판)은 없다: 휴대폰도 같은 그림을 원래 크기로 가로 스크롤해 본다(6회차 phone-figure-crop-*)
+  assert.ok(Object.keys(SHOTS).every((k) => !k.endsWith('-narrow')), '휴대폰 판 없음');
+  // 문서 그림은 모두 앱 최소 창(720)에서 찍은 704 폭이다(1024 문서 본문 열 712 안에서 1배 이상, 6회차 desktop-figure-text-too-small)
+  for (const [k, [w]] of Object.entries(SHOTS)) if (k !== 'shot-jobs-wide') assert.equal(w, 704, k);
 });
 
 test('figureSizes: 앱 화면 그림은 라이트 판 이름 하나를 CSS 크기로(다크 판이 있어야), png는 머리 크기', () => {
   const d = mk({ [`${PATHS.assetsDir}/shot-settings-dark.webp`]: null }, { gen: false });
   const got = figureSizes(d);
-  assert.deepEqual(got.get('shot-range-light.webp'), { w: 720, h: 560 });
+  assert.deepEqual(got.get('shot-range-light.webp'), { w: 704, h: 560 });
+  assert.equal(got.has('shot-jobs-wide-light.webp'), false, '히어로 넓은 판은 문서 그림 이름이 아니다');
   assert.equal(got.has('shot-range-dark.webp'), false, '다크 판은 그림 이름이 아니다');
   assert.equal(got.has('shot-settings-light.webp'), false, '다크 판이 없으면 그림으로 못 쓴다');
   assert.equal(got.has('og.png'), false, '공유 그림은 본문 그림이 아니다');
   // 문서 원천에서 바로 쓸 수 있다
   const doc = mk({ 'site/docs/two.md': `${DOC_TWO}\n![구간을 고른 카드](shot-range-light.webp "캡션")\n` }, { gen: false });
   assert.equal(cli(doc, '--write', 'docs').status, 0);
-  assert.match(readFileSync(join(doc, PATHS.out.docs), 'utf8'), /"name":"shot-range-light\.webp","alt":"구간을 고른 카드","caption":"캡션","w":720,"h":560/);
+  assert.match(readFileSync(join(doc, PATHS.out.docs), 'utf8'), /"name":"shot-range-light\.webp","alt":"구간을 고른 카드","caption":"캡션","w":704,"h":560/);
 });
 
 test('에셋 크기가 틀리면 --check·--write 모두 1', () => {

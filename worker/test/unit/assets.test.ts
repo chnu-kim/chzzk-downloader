@@ -45,8 +45,7 @@ describe("SITE_CSS", () => {
     const site = SITE_CSS.slice(SITE_CSS.indexOf("/* [site] "));
     const queries = [...site.matchAll(/@media\s*(\([^{]*width[^{]*\))\s*\{/g)].map((m) => m[1]);
     expect(new Set(queries)).toEqual(
-      // 휴대폰 분기와 색 판을 함께 보는 한 곳(넓은 판 링크의 다크 판, 5회차)은 같은 599 분기다
-      new Set(["(max-width: 599px)", "(max-width: 599px) and (prefers-color-scheme: dark)", "(min-width: 960px)", "(min-width: 1200px)", "(min-width: 768px) and (max-width: 1199px)", "(min-width: 600px) and (max-width: 879px)"]),
+      new Set(["(max-width: 599px)", "(min-width: 960px)", "(min-width: 1200px)", "(min-width: 768px) and (max-width: 1199px)", "(min-width: 600px) and (max-width: 879px)"]),
     );
     // 구간 블록 둘은 맡은 것만 바꾼다: 768~1199는 틀 안쪽 여백(.frame·.skip), 600~879는 UI 셸 표(.page-ui)
     const blockOf = (q: string): string => {
@@ -65,7 +64,7 @@ describe("SITE_CSS", () => {
         const body = b.slice(0, b.indexOf("\n}\n")).replace(/\/\*[\s\S]*?\*\//g, "");
         const selectors = [...body.matchAll(/^ {2}([^\s{}][^{}]*)\{/gm)].flatMap((m) => (m[1] ?? "").split(",").map((x) => x.trim()));
         expect(selectors.length).toBeGreaterThan(0);
-        // 셸 안쪽만 바꾼다: 문서 셸(.doc-shell), 띠 셸의 기능 그림(.page-band, 960), 목차 있는 UI 셸(.page-ui:has(> .toc), 1200). 5회차
+        // 셸 안쪽만 바꾼다: 문서 셸(.doc-shell), 띠 셸의 기능 그림(.page-band, 1200, 6회차), 목차 있는 UI 셸(.page-ui:has(> .toc), 1200). 5회차
         for (const sel of selectors) expect([q, sel, /^(\.doc-shell|\.page-band |\.page-ui:has\(> \.toc\))/.test(sel)]).toEqual([q, sel, true]);
         for (const sel of selectors) expect([q, sel, /site-(header|footer)/.test(sel)]).toEqual([q, sel, false]);
       }
@@ -167,7 +166,7 @@ describe("바이너리 에셋 모양", () => {
     expect(webpSize(await bytesOf(name))).toEqual([w * 2.5, h * 2.5]);
   });
 
-  it("앱 화면 그림: 12파일 이하, 합계 800 KiB 이하(모든 그림에 휴대폰 판, ADR-0040 갱신), 그림마다 라이트·다크가 다른 바이트", async () => {
+  it("앱 화면 그림: 12파일 이하, 합계 800 KiB 이하(ADR-0040 갱신, 6회차: 휴대폰 판 없이 그림 여섯), 그림마다 라이트·다크가 다른 바이트", async () => {
     expect(SHOT_FILES.length).toBeLessThanOrEqual(12);
     let total = 0;
     for (const name of SHOT_FILES) total += (await bytesOf(name)).length;

@@ -77,8 +77,9 @@ pub async fn import_legacy(
 
 /// 폴더 선택 창. JS에 dialog 권한을 주지 않으려고 Rust에서 연다(§11).
 ///
-/// 부른 창을 부모로 둔다(app.md 구현 중 변경 135, DC-F5.6): Windows는 창이 떠 있는 동안 앱 창 입력을 막고,
-/// macOS는 그 창에 붙은 시트로, Linux는 앱 창 입력을 막는다. 부모 핸들을 얻지 못하면 플러그인이 부모 없이 연다.
+/// 부른 창을 부모로 둔다(app.md 구현 중 변경 135·136, DC-F5.6): Windows는 창이 떠 있는 동안 앱 창 입력을 막고,
+/// macOS는 그 창에 붙은 시트로 연다. 부모 핸들을 얻지 못하면 플러그인이 부모 없이 연다. Linux(rfd gtk3 백엔드)는
+/// 부모를 쓰지 않으므로 창이 떠 있는 동안 앱 창을 꺼 두었다가(`set_enabled(false)`, gtk `set_sensitive`) 되돌린다.
 #[tauri::command]
 pub async fn pick_folder<R: Runtime>(
     app: AppHandle<R>,
@@ -86,6 +87,7 @@ pub async fn pick_folder<R: Runtime>(
     initial: Option<String>,
 ) -> Res<Option<String>> {
     let picked = tauri::async_runtime::spawn_blocking(move || {
+        let _blocked = OwnerBlock::new(&window, DISABLE_OWNER_WHILE_OPEN);
         let mut d = app.dialog().file().set_parent(&window);
         if let Some(dir) = initial.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
             d = d.set_directory(dir);
@@ -104,6 +106,53 @@ pub async fn pick_folder<R: Runtime>(
             "폴더 경로에 쓸 수 없는 글자가 있습니다: {}",
             path.to_string_lossy()
         ))),
+    }
+}
+
+/// 폴더 창이 떠 있는 동안 부른 창을 끌지. Windows·macOS는 `set_parent`가 막으므로 끄지 않는다. 그 밖(Linux 등)은
+/// tauri-plugin-dialog 기본 기능의 rfd gtk3 백엔드가 부모 핸들을 쓰지 않아 직접 끈다(app.md 구현 중 변경 136).
+const DISABLE_OWNER_WHILE_OPEN: bool = cfg!(not(any(windows, target_os = "macos")));
+
+/// 폴더 창의 부모가 될 창. 시험에서 가짜로 바꾸려고 둔다.
+trait DialogOwner {
+    /// 지금 켜져 있는지. 알 수 없으면 `None`(끄지 않는다: 되돌릴 근거가 없다).
+    fn enabled(&self) -> Option<bool>;
+    fn set_enabled(&self, enabled: bool);
+}
+
+impl<R: Runtime> DialogOwner for Window<R> {
+    fn enabled(&self) -> Option<bool> {
+        self.is_enabled().ok()
+    }
+
+    fn set_enabled(&self, enabled: bool) {
+        if let Err(e) = Window::set_enabled(self, enabled) {
+            tracing::warn!(enabled, error = %e, "폴더 창 부모 켜기·끄기 실패");
+        }
+    }
+}
+
+/// 살아 있는 동안 창을 꺼 두고, 사라질 때(창이 닫히거나 패닉) 켠다. 이미 꺼져 있던 창은 건드리지 않는다.
+struct OwnerBlock<'a, O: DialogOwner> {
+    owner: &'a O,
+    restore: bool,
+}
+
+impl<'a, O: DialogOwner> OwnerBlock<'a, O> {
+    fn new(owner: &'a O, disable: bool) -> Self {
+        let restore = disable && owner.enabled() == Some(true);
+        if restore {
+            owner.set_enabled(false);
+        }
+        Self { owner, restore }
+    }
+}
+
+impl<O: DialogOwner> Drop for OwnerBlock<'_, O> {
+    fn drop(&mut self) {
+        if self.restore {
+            self.owner.set_enabled(true);
+        }
     }
 }
 
@@ -500,4 +549,100 @@ pub async fn delegations_leave(state: State<'_, App>, channel_id: String) -> Res
 #[tauri::command]
 pub async fn ownership_recheck(state: State<'_, App>, url: String) -> Res<ResolvedDto> {
     state.ownership_recheck(&url).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::{Cell, RefCell};
+
+    /// 켜기·끄기 호출을 적어 두는 가짜 부모 창
+    struct FakeOwner {
+        enabled: Option<bool>,
+        calls: RefCell<Vec<bool>>,
+        during: Cell<Option<bool>>,
+    }
+
+    impl FakeOwner {
+        fn new(enabled: Option<bool>) -> Self {
+            Self {
+                enabled,
+                calls: RefCell::new(Vec::new()),
+                during: Cell::new(None),
+            }
+        }
+    }
+
+    impl DialogOwner for FakeOwner {
+        fn enabled(&self) -> Option<bool> {
+            self.enabled
+        }
+
+        fn set_enabled(&self, enabled: bool) {
+            self.calls.borrow_mut().push(enabled);
+        }
+    }
+
+    #[test]
+    fn owner_block_disables_while_open_and_restores_after() {
+        let o = FakeOwner::new(Some(true));
+        {
+            let _b = OwnerBlock::new(&o, true);
+            o.during.set(o.calls.borrow().last().copied());
+        }
+        assert_eq!(
+            o.during.get(),
+            Some(false),
+            "창이 떠 있는 동안 꺼져 있어야 한다"
+        );
+        assert_eq!(*o.calls.borrow(), [false, true]);
+    }
+
+    #[test]
+    fn owner_block_restores_on_panic() {
+        let o = FakeOwner::new(Some(true));
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _b = OwnerBlock::new(&o, true);
+            panic!("폴더 창 실패");
+        }));
+        assert!(r.is_err());
+        assert_eq!(*o.calls.borrow(), [false, true]);
+    }
+
+    #[test]
+    fn owner_block_leaves_disabled_or_unknown_owner_and_off_switch_alone() {
+        for (enabled, disable) in [(Some(false), true), (None, true), (Some(true), false)] {
+            let o = FakeOwner::new(enabled);
+            drop(OwnerBlock::new(&o, disable));
+            assert!(o.calls.borrow().is_empty(), "{enabled:?} {disable}");
+        }
+    }
+
+    #[test]
+    fn owner_is_disabled_only_where_the_dialog_ignores_its_parent() {
+        // rfd gtk3 백엔드는 부모 핸들을 쓰지 않는다(Windows·macOS는 set_parent가 막는다)
+        assert_eq!(
+            DISABLE_OWNER_WHILE_OPEN,
+            !(cfg!(windows) || cfg!(target_os = "macos"))
+        );
+    }
+
+    #[test]
+    fn pick_folder_parents_and_blocks_the_calling_window() {
+        // 실제 폴더 창은 시험에서 열 수 없어(모달, 메인 스레드) 본문에 두 줄이 남아 있는지 소스로 지킨다.
+        // 행동(앱 창이 막히는지)은 실기 점검 VM-4·R-4가 본다(app.md 구현 중 변경 136).
+        let src = include_str!("commands.rs");
+        let start = src.find("pub async fn pick_folder<").expect("pick_folder");
+        let body = &src[start..];
+        let body = &body[..body.find("\n}").expect("함수 끝")];
+        assert!(body.contains("window: Window<R>,"), "{body}");
+        assert!(
+            body.contains("OwnerBlock::new(&window, DISABLE_OWNER_WHILE_OPEN)"),
+            "{body}"
+        );
+        assert!(body.contains(".set_parent(&window)"), "{body}");
+        let block = body.find("OwnerBlock::new").unwrap();
+        let open = body.find("blocking_pick_folder").unwrap();
+        assert!(block < open, "창을 열기 전에 막아야 한다");
+    }
 }

@@ -531,10 +531,10 @@ fn every_command_is_wired() {
 }
 
 #[test]
-fn pick_folder_injects_the_calling_window_before_its_arguments() {
-    // F5-M0(DC-F5.6): pick_folder는 부른 창(`Window`)을 주입받아 폴더 창의 부모로 둔다. 실제 창을 열지 않으려고
-    // 잘못된 `initial`만 보낸다. 인자는 선언 순서(app → window → initial)로 풀리므로, 오류가 `initial`을
-    // 말하면 창 주입은 통과한 것이다. 이름·capabilities·AuthGate는 그대로라 main 창에서 거부되지 않는다.
+fn pick_folder_keeps_its_js_argument_contract() {
+    // F5-M0(DC-F5.6): 창 주입(`Window`)을 더해도 JS 인자 계약(`initial?`)과 ACL이 그대로인지만 본다. 실제 창을
+    // 열지 않으려고 잘못된 `initial`만 보낸다. webview에서 온 호출의 `Window` 추출은 늘 성공하므로 이 시험은 부모
+    // 창이 붙는지를 증명하지 않는다: 그것은 `commands::tests`의 소스 가드와 OwnerBlock 시험, 실기 VM-4·R-4가 본다.
     let f = fixture();
     for bad in [json!({ "initial": 1 }), json!({ "initial": ["/x"] })] {
         let e = invoke(&f.main, "pick_folder", bad).unwrap_err().to_string();

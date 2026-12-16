@@ -10,7 +10,7 @@ import { assetPath } from "../../src/http/assets";
 import { COPY } from "../../src/http/copy";
 import { DOCS } from "../../src/http/docs.generated";
 import type { Downloads, Release } from "../../src/http/landing";
-import { type DownloadModel, FAQ_PICKS, faqExcerpt, helpInstallBlocks, type LandingModel, renderDownload, renderLanding, SHOTS, shotFigure } from "../../src/http/landing-view";
+import { type DownloadModel, FAQ_PICKS, faqAnswerText, faqExcerpt, helpInstallBlocks, type LandingModel, renderDownload, renderLanding, SHOTS, shotFigure } from "../../src/http/landing-view";
 
 /** 줄바꿈 묶음(span.tok: 코드 블록의 짧은 낱말·목차 항목의 끝 두 낱말, 4회차)을 벗긴 글자 */
 const untok = (s: string): string => s.replace(/<span class="tok">([^<]*)<\/span>/g, "$1");
@@ -267,7 +267,7 @@ describe("히어로: 주 버튼·버전 줄·사실 줄·고지", () => {
     expect(t).toContain(`<ul class="facts"><li>${f.signed}</li><li>${f.sums}</li><li>${f.noAds}</li><li>${f.free}</li></ul>`);
     expect(t).toContain(`<p class="meta">${COPY.warnPreview} <a href="#install">${COPY.installTitle}</a></p>`);
     const mac = await render(land("mac"));
-    expect(mac).toContain(`<p class="meta">${COPY.warnPreview} <a href="#install-macos">${COPY.installHow("macOS")}</a></p>`);
+    expect(mac).toContain(`<p class="meta">${COPY.warnPreview} <a href="#install-macos">${COPY.installSteps("macOS")}</a></p>`);
     // 그 앵커는 열린 접힘 자신이다
     expect(mac).toContain('<details class="disclosure" id="install-macos" open>');
   });
@@ -461,15 +461,28 @@ describe("내 기기 관리·자주 묻는 질문·도움", () => {
       ],
     };
     expect(renderHtml(faqExcerpt(page))).toBe(
-      // 질문은 다른 카드 격자와 같은 글자 제목, 답으로 가는 링크는 카드 바닥 하나(보조 기술에는 질문이 붙는다)
-      `<ul class="grid-feature help-cards faq-excerpt"><li class="feature"><h3>받을 수 있는 영상의 범위</h3><p class="card-link"><a href="/docs/faq#whose-videos">${COPY.landing.faqMore}<span class="sr-only">: 받을 수 있는 영상의 범위</span></a></p></li><li class="feature"><h3>이용 요금</h3><p class="card-link"><a href="/docs/faq#price">${COPY.landing.faqMore}<span class="sr-only">: 이용 요금</span></a></p></li></ul><p><a href="/docs/faq">${COPY.landing.faqAll}</a></p>`,
+      // 질문 제목(h3)이 답으로 가는 링크다. 카드마다 같은 이름의 링크 줄이 없다(home-faq-card-repeated-links, 4회차)
+      `<ul class="grid-feature help-cards faq-excerpt"><li class="feature"><h3><a href="/docs/faq#whose-videos">받을 수 있는 영상의 범위</a></h3></li><li class="feature"><h3><a href="/docs/faq#price">이용 요금</a></h3></li></ul><p><a href="/docs/faq">${COPY.landing.faqAll}</a></p>`,
     );
     // 질문 바로 다음 문단이 답이면 그 첫 문단을 붙인다(질문 + 한 줄 답, sparse-link-sections)
-    const withAnswer: MdPage = { ...page, blocks: [{ t: "h3", id: "price", text: "이용 요금" }, { t: "p", c: ["무료입니다."] }] };
-    expect(renderHtml(faqExcerpt(withAnswer))).toContain(`<h3>이용 요금</h3><p>무료입니다.</p><p class="card-link">`);
+    // 끝의 ‘…을 보세요.’ 문장은 홈에서 가리킬 곳이 없으므로 뺀다(링크가 떨어진 지시문, home-faq-dangling-references)
+    const withAnswer: MdPage = { ...page, blocks: [{ t: "h3", id: "price", text: "이용 요금" }, { t: "p", c: ["무료입니다. 결제가 없습니다. 자세한 내용은 ", { a: "이용약관", href: "/terms" }, "을 보세요."] }] };
+    expect(renderHtml(faqExcerpt(withAnswer))).toBe(`<ul class="grid-feature help-cards faq-excerpt"><li class="feature"><h3><a href="/docs/faq#price">이용 요금</a></h3><p>무료입니다. 결제가 없습니다.</p></li></ul><p><a href="/docs/faq">${COPY.landing.faqAll}</a></p>`);
+    // 가리키는 문장 하나뿐인 답은 그대로 둔다(빈 카드가 되지 않게)
+    expect(faqAnswerText(["순서는 ", { a: "편집자", href: "/docs/editors" }, "를 보세요."])).toBe("순서는 편집자를 보세요.");
     // 발췌는 짝수 개라 두 열이 같이 끝난다
     expect(FAQ_PICKS.length % 2).toBe(0);
     expect(renderHtml(faqExcerpt(undefined))).toBe(`<p><a href="/docs/faq">${COPY.landing.faqAll}</a></p>`);
+  });
+
+  it("실제 FAQ 발췌: 카드 글에 ‘…을/를 보세요’가 남지 않고, 링크는 질문 제목과 전체 보기뿐이다(이름이 겹치지 않는다)", () => {
+    const t = renderHtml(faqExcerpt(DOCS.find((d) => d.slug === "faq")));
+    expect(t).not.toMatch(/[을를] 보세요/);
+    const names = [...t.matchAll(/<a [^>]*>([^<]*)<\/a>/g)].map((m) => m[1]);
+    expect(names).toHaveLength(FAQ_PICKS.length + 1);
+    expect(new Set(names).size).toBe(names.length);
+    // 답 문단이 모두 남아 있다(빈 카드 없음)
+    expect(t.match(/<\/h3><p>[^<]+<\/p>/g)).toHaveLength(FAQ_PICKS.length);
   });
 
   it("FAQ 장에 질문이 있으면 발췌하는 id가 모두 있다(원천과 발췌 목록이 어긋나지 않게)", () => {

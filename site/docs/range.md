@@ -71,4 +71,4 @@
 chzzk-app download https://chzzk.naver.com/video/1234567 --range 1:00-2:30
 ```
 
-다른 옵션은 [명령줄로 받기](/docs/cli#options)를 보세요.
+다른 옵션은 [명령줄 옵션](/docs/cli#options)을 보세요.

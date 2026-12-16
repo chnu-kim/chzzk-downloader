@@ -834,6 +834,7 @@ body.web {
 h1,
 h2,
 h3,
+h4,
 p,
 ul,
 ol,
@@ -2256,6 +2257,13 @@ ol.hangul {
   .doc-shell .docs-nav {
     display: block;
   }
+  /* 목록 없는 문서 셸(/docs 첫 화면)은 한 열, 장 카드 격자는 틀 폭을 다 쓴다 */
+  .doc-shell .doc-layout.doc-solo {
+    display: block;
+  }
+  .doc-shell .doc-solo .doc-main > .doc-cards {
+    max-width: none;
+  }
 }
 
 @media (min-width: 1200px) {
@@ -2583,6 +2591,13 @@ ol.hangul {
 .license-text > h3 {
   margin-top: var(--space-24);
 }
+/* 라이선스 이름(h3) 아래 조항 제목은 한 단계 아래 h4다(조항이 그 라이선스에 속한다는 구조, 4회차). 글자는 본문 크기 굵게 */
+.license-text > h4 {
+  margin-top: var(--space-24);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  font-weight: var(--weight-strong);
+}
 /* 문서 첫 화면의 장 카드: 제목 링크 + 요지 */
 .doc-cards > li > * + * {
   margin-top: var(--space-8);
@@ -2592,4 +2607,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "5a24197bca044eba";
+export const SITE_CSS_HASH = "205cf336f64ca684";

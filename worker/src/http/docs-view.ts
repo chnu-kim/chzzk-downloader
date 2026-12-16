@@ -69,10 +69,19 @@ export function pager(path: string): SafeHtml | "" {
   return html`<nav class="pager" aria-label="${COPY.pagerNav}">${prev === undefined ? "" : link(prev, COPY.prevLabel, "prev")}${next === undefined ? "" : link(next, COPY.nextLabel, "next")}</nav>`;
 }
 
+/** 이 장의 이전·다음(pager) 주소. 관련 문서에서 같은 곳을 다시 보이지 않는 데 쓴다 */
+export function pagerNeighbors(path: string): readonly string[] {
+  const i = PAGER_ORDER.findIndex((p) => p.href === path);
+  if (i < 0) return [];
+  return [PAGER_ORDER[i - 1]?.href, PAGER_ORDER[i + 1]?.href].filter((h): h is string => h !== undefined);
+}
+
+/** 관련 문서: 원천의 related에서 바로 아래 이전·다음 카드와 같은 장을 뺀다. 남는 것이 없으면 절을 그리지 않는다(related-docs-duplicate-pager, 4회차) */
 function related(page: MdPage): SafeHtml | "" {
+  const near = pagerNeighbors(`/docs/${page.slug}`);
   const items = page.related.flatMap((slug) => {
     const d = docOf(slug);
-    return d === undefined ? [] : [html`<li><a href="/docs/${d.slug}">${d.title}</a></li>`];
+    return d === undefined || near.includes(`/docs/${d.slug}`) ? [] : [html`<li><a href="/docs/${d.slug}">${d.title}</a></li>`];
   });
   return items.length === 0 ? "" : html`<h2 id="related-docs">${COPY.relatedTitle}</h2><ul>${items}</ul>`;
 }
@@ -130,11 +139,15 @@ function faqBody(page: MdPage): SafeHtml {
     else if (b.t === "h2" || last === undefined) runs.push({ item: false, blocks: [b] });
     else last.blocks.push(b);
   }
+  // 분류(h2)가 끝날 때마다(다음 h2 앞과 맨 끝) ‘목차 보기’를 둔다: 차례 상자로 돌아가는 길(4회차)
+  const back = faqToc === "" ? "" : tocBack();
   return html`${runs.map((r, i) => {
     if (r.blocks.length === 0) return faqToc;
     const inner = renderBlocks(r.blocks, `${page.slug}-${String(i)}`);
-    return r.item ? html`<div class="faq-item">${inner}</div>` : inner;
-  })}`;
+    const startsGroup = r.blocks[0]?.t === "h2" && runs.slice(0, i).some((p) => p.blocks[0]?.t === "h2");
+    const body = r.item ? html`<div class="faq-item">${inner}</div>` : inner;
+    return startsGroup ? html`${back}${body}` : body;
+  })}${runs.some((r) => r.blocks[0]?.t === "h2") ? back : ""}`;
 }
 
 /**
@@ -153,7 +166,8 @@ export function renderDocsHome(config: Config): Response {
   const contact = html`<p>${COPY.docsContact} <a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a></p>`;
   const intro = linkWords(COPY.docsIntro, [[COPY.helpTitle, "/help"], [COPY.faqTitle, "/docs/faq"]]);
   const body = html`<h1>${COPY.docsTitle}</h1><p class="lead">${intro}</p>${groups}<h2>${COPY.docsCommonTitle}</h2><ul class="doc-links">${common}</ul>${contact}`;
-  return htmlPage(config, 200, COPY.docsTitle, body, { shell: "docs", nav: { kind: "anon" }, path: "/docs", index: true, og: COPY.docsIntro, docsNav: docsNav("/docs") });
+  // 왼쪽 문서 목록은 두지 않는다: 본문의 묶음별 장 카드가 같은 차례이고 요지까지 있다(docs-index-duplicates-sidebar, 4회차)
+  return htmlPage(config, 200, COPY.docsTitle, body, { shell: "docs", nav: { kind: "anon" }, path: "/docs", index: true, og: COPY.docsIntro });
 }
 
 /** GET /docs/:slug(문서 셸, 목록 있음). 모르는 slug는 부르는 쪽이 404로 보낸다 */
@@ -162,7 +176,9 @@ export function renderDoc(config: Config, page: MdPage): Response {
   const updated = page.updated === null ? "" : html`<p class="meta">${COPY.updatedLabel} <span class="num">${dateText(page.updated)}</span></p>`;
   const lead = page.summary === null ? "" : html`<p class="lead">${page.summary}</p>`;
   // 순서: 위치 줄 › h1 › 요지 › 이 페이지에서 › 본문 › 관련 문서 › 이전·다음 › 마지막 수정일(spec-design 문서 골격)
-  const main = page.slug === FAQ_SLUG ? faqBody(page) : renderBlocks(page.blocks, page.slug);
+  // 목차 상자가 있는 장은 절 끝마다 ‘목차 보기’(정책·도움말과 같은 규칙: 목차가 있는 페이지는 모두, mobile-long-pages-no-toc-return, 4회차)
+  const hasToc = page.blocks.filter((b) => b.t === "h2").length >= TOC_MIN_H2;
+  const main = page.slug === FAQ_SLUG ? faqBody(page) : hasToc ? renderBlocks(page.blocks, page.slug, { sectionEnd: tocBack() }) : renderBlocks(page.blocks, page.slug);
   // FAQ는 본문 머리의 질문 목록이 차례다: 같은 차례를 오른쪽 목차로 한 번 더 두지 않는다
   const body = html`${crumbs(path, page.title)}<h1>${page.title}</h1>${lead}${page.slug === FAQ_SLUG ? "" : toc(page.blocks)}${main}${related(page)}${pager(path)}${updated}`;
   return htmlPage(config, 200, page.title, body, {

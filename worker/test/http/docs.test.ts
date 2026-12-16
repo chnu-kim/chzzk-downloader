@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { COPY } from "../../src/http/copy";
 import { MIN_OS } from "../../src/core/landing";
-import { anchorTitle, COMMON_PROBLEMS, DOC_SLUGS, docOf, FAQ_SLUG, TOC_MIN_H2 } from "../../src/http/docs-view";
+import { anchorTitle, COMMON_PROBLEMS, DOC_SLUGS, docOf, FAQ_SLUG, pagerNeighbors, TOC_MIN_H2 } from "../../src/http/docs-view";
 import { DOCS, DOCS_NAV } from "../../src/http/docs.generated";
 import { HELP } from "../../src/http/help.generated";
 import { type Block, inlineText } from "../../src/http/markup";
@@ -27,7 +27,9 @@ describe("/docs", () => {
     expect(h1Of(t)).toBe(COPY.docsTitle);
     expect(t).toContain('<main id="main" class="doc-main" data-scale="reading">');
     expect(t).toContain('<body class="web doc-shell">');
-    expect(t).toContain('<nav class="docs-nav"');
+    // 첫 화면은 본문이 곧 문서 지도라 왼쪽 목록을 두지 않고 한 열이다(docs-index-duplicates-sidebar)
+    expect(t).not.toContain('<nav class="docs-nav"');
+    expect(t).toContain('<div class="frame doc-layout doc-solo"><main id="main"');
     for (const g of DOCS_NAV) {
       expect(mainOf(t)).toContain(`<h2>${g.title}</h2>`);
       for (const it of g.items) expect(mainOf(t)).toContain(`<a href="${it.href}">`);
@@ -179,7 +181,13 @@ describe("문서 목록·이전/다음·이 페이지에서", () => {
       expect(page.related.length).toBeGreaterThanOrEqual(2);
       expect(page.related.length).toBeLessThanOrEqual(4);
       const t = await pageText(path);
-      for (const r of page.related) expect(mainOf(t)).toContain(`<li><a href="/docs/${r}">${docOf(r)?.title ?? "?"}</a></li>`);
+      // 관련 문서는 이전·다음 카드와 겹치지 않는다: 겹치는 장은 빼고, 남는 것이 없으면 절이 없다(related-docs-duplicate-pager)
+      const near = pagerNeighbors(path);
+      const rel = /<h2 id="related-docs">[\s\S]*?<\/ul>/.exec(t)?.[0] ?? "";
+      const shown = page.related.filter((r) => !near.includes(`/docs/${r}`));
+      for (const r of shown) expect(rel).toContain(`<li><a href="/docs/${r}">${docOf(r)?.title ?? "?"}</a></li>`);
+      for (const h of near) expect(rel).not.toContain(`href="${h}"`);
+      if (shown.length === 0) expect(rel).toBe("");
       // 같은 곳(/docs)으로 가는 링크가 위치 줄에 둘이 아니다(사이트 개편 2회차: crumbs-home을 거뒀다)
       expect(navOf(t, "crumbs")).toContain(`<li><a href="/docs">${COPY.docsTitle}</a>`);
       expect(count(navOf(t, "crumbs"), /href="\/docs"/g)).toBe(1);
@@ -302,4 +310,37 @@ describe("문서의 앱 화면 그림(spec-design §8.1, ADR-0040)", () => {
       expect(fig).toContain("(Windows 화면). 그림 속 채널과 영상은 예시입니다.</figcaption>");
     }
   });
+
+
+/** 한 페이지 안에서 접근 가능한 이름(aria-label 또는 글자)이 같은데 가는 곳이 다른 링크 쌍(WCAG 2.4.4·3.2.4, docs-same-name-links) */
+function sameNameLinks(t: string): string[] {
+  const m = new Map<string, Set<string>>();
+  for (const x of t.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)) {
+    const href = /href="([^"]*)"/.exec(x[1] ?? "")?.[1] ?? "";
+    const name = (/aria-label="([^"]*)"/.exec(x[1] ?? "")?.[1] ?? (x[2] ?? "").replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
+    m.set(name, (m.get(name) ?? new Set()).add(href));
+  }
+  return [...m].filter(([, hs]) => hs.size > 1).map(([n, hs]) => `${n}: ${[...hs].join(" | ")}`);
+}
+
+describe("같은 이름 다른 목적지 링크 없음(docs-same-name-links, 4회차)", () => {
+  it("문서·도움말·정책·라이선스 페이지마다 이름이 같은 링크는 같은 곳으로 간다", async () => {
+    const paths = ["/docs", "/help", "/privacy", "/terms", "/licenses", ...DOCS.map((x) => `/docs/${x.slug}`)];
+    for (const path of paths) expect(sameNameLinks(await pageText(path)), path).toEqual([]);
+  });
+});
+
+describe("목차로 돌아가기(mobile-long-pages-no-toc-return, 4회차)", () => {
+  it("목차 상자가 있는 페이지는 모두 절 끝에 ‘목차 보기’가 있고, 목차가 없는 페이지에는 없다", async () => {
+    const paths = ["/help", "/privacy", "/terms", "/licenses", ...DOCS.map((d) => `/docs/${d.slug}`)];
+    for (const path of paths) {
+      const t = await pageText(path);
+      const hasToc = t.includes('id="toc-title"');
+      const backs = (t.match(/<p class="toc-back"><a href="#toc-title">/g) ?? []).length;
+      if (hasToc) expect(backs, path).toBeGreaterThanOrEqual(2);
+      else expect(backs, path).toBe(0);
+    }
+  });
+});
+
 });

@@ -152,7 +152,7 @@ function heroBand(config: Config, m: LandingModel, os: Os | null): SafeHtml {
   const phone = m.entry.kind === "phone" ? mobileBlock(config) : "";
   // 받은 다음 할 일: 감지한 운영체제면 이 페이지의 그 운영체제 설치 방법(열려 있는 접힘)으로, 모르면 설치와 시작 절로 간다(사이트 개편 3회차).
   // 링크 글자는 한 덩어리로 줄을 바꾼다(CSS .hero .meta a)
-  const how = os === null ? html`<a href="#install">${COPY.installTitle}</a>` : html`<a href="#install-${os}">${COPY.installHow(OS_NAME[os])}</a>`;
+  const how = os === null ? html`<a href="#install">${COPY.installTitle}</a>` : html`<a href="#install-${os}">${COPY.installSteps(OS_NAME[os])}</a>`;
   const warn = html`<p class="meta">${COPY.warnPreview} ${how}</p>`;
   // 히어로 안 상자는 휴대폰 안내 하나뿐이다. 운영 공지는 히어로 위 띠, 비공식 고지는 머리글 배지·바닥글과 함께 버튼 아래 메타 줄 하나다
   const svc = serviceNotice(m.notice);
@@ -243,9 +243,19 @@ function installBand(r: Release, os: Os | null): SafeHtml {
 /** 랜딩에 발췌하는 질문 id(spec-ia §5 #5·#11·#16·#3·#6). /docs/faq의 질문 제목 {#id}와 같다 */
 export const FAQ_PICKS: readonly string[] = ["whose-videos", "os", "login-info", "price", "other-channel", "update"];
 
+/** 다른 장을 가리키는 끝 문장(‘자세한 내용은 …을 보세요.’·‘순서는 …를 보세요.’). 홈 발췌에서는 그 링크가 없어 가리킬 곳이 없으므로 뺀다 */
+const POINTER_SENTENCE = /[^.]*[을를] 보세요\.$/u;
+
+/** 답의 첫 문단을 평문으로 옮기고 끝의 가리키는 문장을 뺀다(home-faq-dangling-references, 4회차) */
+export function faqAnswerText(c: Parameters<typeof inlineText>[0]): string {
+  const sentences = inlineText(c).split(/(?<=\.)\s+/u);
+  while (sentences.length > 1 && POINTER_SENTENCE.test(sentences.at(-1) ?? "")) sentences.pop();
+  return sentences.join(" ");
+}
+
 /**
  * FAQ 장에서 FAQ_PICKS 순서대로 질문 제목과 그 바로 다음 문단(답의 첫 문단)을 찾아 두 열 목록을 만든다(짝수 개라 두 열이 같이 끝난다).
- * 질문 제목은 다른 카드 격자와 같은 글자 제목이고, 답으로 가는 링크는 카드 바닥의 ‘답 전체 보기’ 하나다(보조 기술에는 질문이 뒤에 붙는다).
+ * 질문 제목(h3)이 곧 답으로 가는 링크다: 카드마다 같은 이름의 ‘…에서 보기’ 줄을 두지 않는다(home-faq-card-repeated-links, 4회차).
  * 없는 id는 건너뛴다(장이 비어 있으면 전체 보기 링크만)
  */
 export function faqExcerpt(page: MdPage | undefined): SafeHtml {
@@ -255,9 +265,9 @@ export function faqExcerpt(page: MdPage | undefined): SafeHtml {
     const h = blocks[at];
     if (h === undefined || (h.t !== "h2" && h.t !== "h3")) return [];
     const next = blocks[at + 1];
-    // 답의 첫 문단은 평문으로 옮긴다(본문 안 링크와 카드 링크가 둘이 되지 않게, 사이트 개편 3회차)
-    const answer = next?.t === "p" ? html`<p>${inlineText(next.c)}</p>` : "";
-    return [html`<li class="feature"><h3>${h.text}</h3>${answer}<p class="card-link"><a href="/docs/faq#${id}">${COPY.landing.faqMore}<span class="sr-only">: ${h.text}</span></a></p></li>`];
+    // 답의 첫 문단은 평문으로 옮기고(본문 안 링크와 제목 링크가 둘이 되지 않게, 사이트 개편 3회차) 다른 장을 가리키는 끝 문장은 뺀다
+    const answer = next?.t === "p" ? html`<p>${faqAnswerText(next.c)}</p>` : "";
+    return [html`<li class="feature"><h3><a href="/docs/faq#${id}">${h.text}</a></h3>${answer}</li>`];
   });
   return html`${items.length === 0 ? "" : html`<ul class="grid-feature help-cards faq-excerpt">${items}</ul>`}<p><a href="/docs/faq">${COPY.landing.faqAll}</a></p>`;
 }

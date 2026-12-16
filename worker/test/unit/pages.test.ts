@@ -117,7 +117,7 @@ describe("htmlPage 골격", () => {
     const at = async (shell: Shell, docsNav?: string) => text(page({ shell, nav: { kind: "auth" }, ...(docsNav === undefined ? {} : { docsNav: html`<nav class="docs-nav" aria-label="문서 목록" data-scale="reading">${docsNav}</nav>` }) }));
     expect(await at("band")).toContain('<main id="main" class="page-band" data-scale="reading">');
     expect(await at("status")).toContain('<main id="main" class="frame page-status" data-scale="reading">');
-    expect(await at("docs")).toContain('<div class="frame doc-layout"><main id="main" class="doc-main" data-scale="reading">');
+    expect(await at("docs")).toContain('<div class="frame doc-layout doc-solo"><main id="main" class="doc-main" data-scale="reading">');
     const ui = await at("ui");
     expect(ui).toContain('<main id="main" class="frame page-ui" data-scale="reading">');
     const docs = await at("docs", "목록");
@@ -135,17 +135,18 @@ describe("htmlPage 골격", () => {
     expect(landing).toContain(`<title>${COPY.siteTitle}</title>`);
   });
 
-  it("nav(ADR-0041): anon은 설치·문서·도움말·내 기기, auth는 [도움말]만, member는 넷 + 채널 이름(링크 아님, [관리] 없음)", async () => {
+  it("nav(ADR-0041): anon은 설치·문서·도움말·내 기기, auth는 메뉴 줄 없음, member는 넷 + 채널 이름(링크 아님, [관리] 없음)", async () => {
     const nav = async (n: Parameters<typeof page>[0]["nav"], path?: string) =>
       /<nav class="site-nav" [^>]*>([\s\S]*?)<\/nav>/.exec(await text(page({ shell: "ui", nav: n, ...(path === undefined ? {} : { path }) })))?.[1] ?? "";
     const four = `<a href="/download">${COPY.downloadsTitle}</a><a href="/docs">${COPY.docsTitle}</a><a href="/help">${COPY.helpTitle}</a><a href="/me">${COPY.devicesTitle}</a>`;
     expect(await nav({ kind: "anon" })).toBe(four);
-    expect(await nav({ kind: "auth" })).toBe(`<a href="/help">${COPY.helpTitle}</a>`);
+    // 로그인 흐름(auth)에는 메뉴 줄 자체가 없다(사이트 개편 4회차, status-header-nav-inconsistent)
+    expect(await text(page({ shell: "ui", nav: { kind: "auth" } }))).not.toContain('class="site-nav"');
     // 채널 이름은 nav 밖 문단이다(링크 목록에 링크 아닌 글자를 섞지 않는다)
     expect(await nav({ kind: "member", channelName: "<이름>", isAdmin: true })).toBe(four);
     expect(await text(page({ shell: "ui", nav: { kind: "member", channelName: "<이름>", isAdmin: true } }))).toContain(`<p class="site-user" title="&lt;이름&gt;"><span class="sr-only">${COPY.signedInLabel}</span>&lt;이름&gt;</p><nav class="site-nav"`);
     expect(await nav({ kind: "member", channelName: "이름", isAdmin: false })).not.toContain("/admin");
-    expect(await text(page({ shell: "ui", nav: { kind: "auth" } }))).toContain('aria-label="사이트"');
+    expect(await text(page({ shell: "ui", nav: { kind: "anon" } }))).toContain(`<nav class="site-nav" aria-label="${COPY.siteNav}">`);
   });
 
   it("nav aria-current: 주소가 같으면 page, 그 절 안의 하위 쪽이면 true(문서 장에서 [문서]가 현재 절로 보인다, nav-section-current)", async () => {

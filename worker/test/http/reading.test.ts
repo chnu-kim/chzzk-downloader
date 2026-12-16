@@ -76,10 +76,11 @@ describe.each(PAGES)("%s", (path) => {
     expect(count(header, /aria-current="page"/g)).toBe(path === "/help" ? 1 : 0);
     const docsNavHtml = /<nav class="docs-nav"[\s\S]*?<\/nav>/.exec(t)?.[0] ?? "";
     expect(docsNavHtml).toContain(`<a href="${path}" aria-current="page">`);
-    // 위치 줄(crumbs)의 마지막 칸도 이 페이지다(문서 장과 같은 길 찾기, legal-no-crumbs). /help는 머리글 [도움말]이 현재 위치라 위치 줄을 두지 않는다
-    if (path === "/help") expect(navOfCrumbs(t)).toBe("");
-    else expect(navOfCrumbs(t)).toContain('aria-current="page"');
-    expect(count(t, /aria-current="page"/g)).toBe(2);
+    // 위치 줄(crumbs)의 마지막 칸도 이 페이지다(문서 장과 같은 길 찾기, legal-no-crumbs). /help도 같은 문서 셸 머리 구조라 위치 줄이 있다(4회차)
+    expect(navOfCrumbs(t)).toContain('aria-current="page"');
+    expect(navOfCrumbs(t)).toContain('<a href="/docs">');
+    // 머리글 [도움말](/help만) + 문서 목록 + 위치 줄
+    expect(count(t, /aria-current="page"/g)).toBe(path === "/help" ? 3 : 2);
     // 정책 페이지는 위치 줄 첫 칸이 [문서]이므로 머리글 [문서]도 현재 구역이다(docs-header-current-missing)
     if (path !== "/help") {
       expect(header).toContain('<a href="/docs" aria-current="true">');
@@ -120,6 +121,7 @@ describe("/help", () => {
 
   it("h1 다음은 요지(helpIntro) 한 문단이고, 차례는 묶음 이름 + 절 링크다(묶음 순서 = HELP_GROUPS)", async () => {
     const t = await helpText();
+    expect(t).toContain(`<span aria-current="page">${COPY.helpTitle}</span></li></ol></nav><h1>${COPY.helpTitle}</h1>`);
     expect(t).toContain(`</h1><p class="lead">${escapeHtml(COPY.helpIntro)}</p><nav class="toc help-toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p>`);
     const toc = /<nav class="toc help-toc"[\s\S]*?<\/nav>/.exec(t)?.[0] ?? "";
     const names = [...toc.matchAll(/<p class="toc-group" id="toc-([a-z]+)">([^<]+)<\/p><ul aria-labelledby="toc-\1">/g)].map((m) => [m[1], m[2]]);
@@ -448,7 +450,7 @@ describe("/licenses", () => {
       expect(t).toContain(`<li><a href="#${f.id}">${escapeHtml(l.name)}</a></li>`);
       expect(t).toContain(`<section><h2 id="${f.id}">${escapeHtml(l.name)}</h2><dl class="summary">`);
       // 고지 원문은 접힘 안에 둔다(긴 회색 상자가 페이지를 차지하지 않게, licenses-raw-markdown)
-      expect(t).toContain(`<pre class="license" lang="en">${escapeHtml(l.text)}</pre></div></details></section>`);
+      expect(t).toContain(`<pre class="license" lang="en">${escapeHtml(l.text)}</pre></div></details><p class="toc-back"><a href="#toc-title">${COPY.tocBack}</a></p></section>`);
     }
   });
 
@@ -466,9 +468,11 @@ describe("/licenses", () => {
     // 이름은 ‘앱 라이선스’다(머리글 사이트 이름과 같은 링크 이름을 피한다, docs-same-name-links)
     expect(t).toContain(`<section><h2 id="app">${COPY.appLicenseTitle}</h2>`);
     expect(t).toContain(`<li><a href="#app">${COPY.appLicenseTitle}</a></li>`);
-    // 원문은 산문으로 그린다: 영어 본문(lang=en), 절 제목은 h3, 첫 줄 고지(운영자 표기)만 한국어
+    // 원문은 산문으로 그린다: 영어 본문(lang=en), 라이선스 이름은 h3, 그 아래 조항 제목은 h4(licenses-heading-levels), 첫 줄 고지(운영자 표기)만 한국어
     expect(t).toContain('<div class="license-text" lang="en"><p lang="ko">Required Notice:');
-    expect(t).toContain('<h3 lang="en">Acceptance</h3>');
+    expect(t).toContain('<h3 lang="en">PolyForm Strict License 1.0.0</h3>');
+    expect(t).toContain('<h4 lang="en">Acceptance</h4>');
+    expect(t.match(/<div class="license-text"[\s\S]*?<\/div>/)?.[0].match(/<h3 /g)).toHaveLength(1);
     expect(t).toContain(`<p class="meta">${COPY.appLicenseNoticeNote}</p>`);
     expect(t.indexOf('id="app"')).toBeLessThan(t.indexOf('id="lucide"'));
     expect(APP_LICENSE).toContain("PolyForm Strict License 1.0.0");

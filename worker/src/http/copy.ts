@@ -156,8 +156,6 @@ export const COPY = {
     devicesTitle: "내 기기 관리",
     devices: { body: "웹에서 로그인하면 내 채널로 로그인한 앱과 브라우저를 보고 끊을 수 있습니다. 앱을 쓸 때는 앱에서 따로 로그인합니다." },
     faqAll: "자주 묻는 질문 전체 보기",
-    // FAQ 발췌 카드 바닥의 링크(뒤에 보조 기술에만 질문이 붙는다). 홈의 답은 첫 문단이라 ‘전체’라고 하지 않고 목적지를 말한다
-    faqMore: "자주 묻는 질문에서 보기",
     helpDocs: { body: "설치부터 기능별 사용법까지 장별로 정리했습니다." },
     // 앱 오류 안내의 링크 글자는 ‘도움말 보기: 주제’다(앱 ko.ts help.link.label)
     helpTopics: { body: "앱이 알려 준 문제를 푸는 방법을 모았습니다. 앱 오류 안내의 ‘도움말 보기’가 이곳으로 이어집니다." },
@@ -171,6 +169,8 @@ export const COPY = {
   // 문서 장으로 가는 링크(링크 목적이 글자에 드러나게 장 제목을 넣는다, WCAG 2.4.4)
   docLink: (title: string): string => `${title} 문서`,
   installHow: (os: string): string => `${os} 설치 방법`,
+  // 히어로 경고 예고에서 같은 페이지의 그 운영체제 펼침으로 가는 링크. 펼침 끝의 문서 링크(installHow)와 이름이 겹치지 않는다(docs-same-name-links, 4회차)
+  installSteps: (os: string): string => `${os} 설치 순서`,
   // 운영 정보(바닥글 첫 칸·상태 판 문의 줄·/privacy가 쓴다). 메일 주소는 글자 그대로 보이는 mailto 링크다
   contactEmail: "chanuuuu@naver.com",
   operatorLine: "개인 개발자가 운영합니다.",

@@ -263,9 +263,10 @@ describe("골격: 색인·OG·/auth/*의 헤더", () => {
     ];
     for (const path of pages) {
       const t = await (await new Browser().get(path)).text();
-      // 흐름 화면의 머리글은 [도움말] 하나다(ADR-0041)
-      const nav = /<nav class="site-nav" [^>]*>([\s\S]*?)<\/nav>/.exec(t)?.[1] ?? "";
-      expect([path, nav]).toEqual([path, `<a href="/help">${COPY.helpTitle}</a>`]);
+      // 로그인 흐름 화면의 머리글에는 메뉴 줄이 없다(마크와 이름만, ADR-0041 사이트 개편 4회차)
+      const header = /<header[\s\S]*?<\/header>/.exec(t)?.[0] ?? "";
+      expect([path, header.includes('class="site-nav"')]).toEqual([path, false]);
+      expect(header).toContain('<a class="site-name" href="/">');
     }
     expect(app.loginHtml.includes('href="/me"')).toBe(false);
     // 공개 랜딩의 머리글은 공개 nav 넷이다

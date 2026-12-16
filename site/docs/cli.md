@@ -84,7 +84,7 @@ chzzk-app status
 chzzk-app download https://chzzk.naver.com/video/1234567 --audio --out 다른폴더
 ```
 
-구간을 고르는 자세한 규칙은 [구간만 받기와 미리보기](/docs/range#range)를 보세요.
+구간을 고르는 자세한 규칙은 [시각으로 구간 정하기](/docs/range#range)를 보세요.
 
 ## 종료 코드 {#exit-codes}
 

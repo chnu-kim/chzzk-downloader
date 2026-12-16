@@ -70,7 +70,8 @@ export function renderHelp(config: Config): Response {
     }),
   );
   // 위치 줄이 없다: 머리글의 ‘도움말’이 현재 위치다(위치 줄 첫 칸 ‘문서’인 페이지만 머리글 ‘문서’가 현재, 사이트 개편 3회차)
-  const body = html`<h1>${COPY.helpTitle}</h1><p class="lead">${COPY.helpIntro}</p>${toc}${sections}${pager("/help")}`;
+  // 문서 셸의 머리 구조(위치 줄 › h1)는 모든 페이지가 같다: /help도 ‘문서 › 문제가 생겼을 때 › 도움말’ 위치 줄을 둔다(docs-shell-chrome-inconsistent, 4회차)
+  const body = html`${crumbs("/help", COPY.helpTitle)}<h1>${COPY.helpTitle}</h1><p class="lead">${COPY.helpIntro}</p>${toc}${sections}${pager("/help")}`;
   return htmlPage(config, 200, COPY.helpTitle, body, { shell: "docs", nav: { kind: "anon" }, path: "/help", index: true, og: COPY.helpIntro, docsNav: docsNav("/help") });
 }
 
@@ -87,7 +88,8 @@ export const LICENSE_FACTS: Readonly<Record<(typeof LICENSES)[number]["name"], {
  * 앱 라이선스 원문(평문) → 산문 블록(사이트 개편 3회차: 고정폭 회색 상자 하나가 페이지 대부분을 차지했다). 빈 줄로 문단을 나누고,
  * 마침표·쌍점으로 끝나지 않는 짧은 한 줄 문단은 절 제목(h3, 영어)이다. 첫 줄(Required Notice, 운영자 표기)만 한국어라 lang="ko"다
  */
-export function appLicenseBlocks(text: string): readonly { readonly kind: "notice" | "h3" | "p"; readonly text: string }[] {
+export function appLicenseBlocks(text: string): readonly { readonly kind: "notice" | "h3" | "h4" | "p"; readonly text: string }[] {
+  let titled = false;
   return text
     .split(/\n\s*\n/)
     .map((b) => b.trim().replace(/\s*\n\s*/g, " ").replace(/ {2,}/g, " "))
@@ -95,7 +97,11 @@ export function appLicenseBlocks(text: string): readonly { readonly kind: "notic
     .map((b, i) => {
       if (i === 0 && b.startsWith("Required Notice:")) return { kind: "notice" as const, text: b };
       const heading = b.length < 60 && !/[.:;]$/.test(b) && !b.startsWith("https://");
-      return { kind: heading ? ("h3" as const) : ("p" as const), text: b };
+      if (!heading) return { kind: "p" as const, text: b };
+      // 첫 제목은 라이선스 이름(h3), 그 뒤 조항 제목은 h4(licenses-heading-levels, 4회차)
+      const kind = titled ? ("h4" as const) : ("h3" as const);
+      titled = true;
+      return { kind, text: b };
     });
 }
 
@@ -118,7 +124,7 @@ function thirdPartySection(): SafeHtml {
     );
     return disclosure(COPY.thirdPartySummary(g.label ?? COPY.thirdPartyOther, first, g.packages.length), html`<ul class="tp-pkgs">${pkgs}</ul><pre class="license" lang="en">${g.body}</pre>`);
   });
-  return html`<section><h2 id="${THIRD_PARTY_ID}">${COPY.thirdPartyTitle}</h2><p>${COPY.thirdPartyIntro(total)}</p><p class="meta">${COPY.thirdPartySynthNote}</p>${groups}</section>`;
+  return html`<section><h2 id="${THIRD_PARTY_ID}">${COPY.thirdPartyTitle}</h2><p>${COPY.thirdPartyIntro(total)}</p><p class="meta">${COPY.thirdPartySynthNote}</p>${groups}${tocBack()}</section>`;
 }
 
 export function renderLicenses(config: Config): Response {
@@ -126,12 +132,12 @@ export function renderLicenses(config: Config): Response {
   const toc = html`<nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p><ul><li><a href="#app">${COPY.appLicenseTitle}</a></li>${items.map(({ l, f }) => html`<li><a href="#${f.id}">${l.name}</a></li>`)}<li><a href="#${THIRD_PARTY_ID}">${COPY.thirdPartyTitle}</a></li></ul></nav>`;
   // 앱 자체의 라이선스가 맨 앞이다(약관 제13조가 #app으로 가리킨다). 버전 줄은 없다(앱 버전은 릴리스마다 다르고 조건은 같다)
   const prose = appLicenseBlocks(APP_LICENSE).map((b) =>
-    b.kind === "notice" ? html`<p lang="ko">${b.text}</p>` : b.kind === "h3" ? html`<h3 lang="en">${b.text}</h3>` : html`<p>${b.text}</p>`,
+    b.kind === "notice" ? html`<p lang="ko">${b.text}</p>` : b.kind === "h3" ? html`<h3 lang="en">${b.text}</h3>` : b.kind === "h4" ? html`<h4 lang="en">${b.text}</h4>` : html`<p>${b.text}</p>`,
   );
-  const app = html`<section><h2 id="app">${COPY.appLicenseTitle}</h2><dl class="summary"><dt>${COPY.licenseLabel}</dt><dd lang="en">${COPY.appLicenseName}</dd><dt>${COPY.usedInLabel}</dt><dd>${COPY.licenseUse.app}</dd></dl><p class="meta">${COPY.appLicenseNoticeNote}</p><div class="license-text" lang="en">${prose}</div></section>`;
+  const app = html`<section><h2 id="app">${COPY.appLicenseTitle}</h2><dl class="summary"><dt>${COPY.licenseLabel}</dt><dd lang="en">${COPY.appLicenseName}</dd><dt>${COPY.usedInLabel}</dt><dd>${COPY.licenseUse.app}</dd></dl><p class="meta">${COPY.appLicenseNoticeNote}</p><div class="license-text" lang="en">${prose}</div>${tocBack()}</section>`;
   const sections = items.map(
     ({ l, f }) =>
-      html`<section><h2 id="${f.id}">${l.name}</h2><dl class="summary"><dt>${COPY.licenseLabel}</dt><dd lang="en">${f.license}</dd><dt>${COPY.versionLabel}</dt><dd><span class="num">${f.version}</span></dd><dt>${COPY.usedInLabel}</dt><dd>${COPY.licenseUse[f.use]}</dd></dl>${disclosure(COPY.licenseOriginal, html`<pre class="license" lang="en">${l.text}</pre>`)}</section>`,
+      html`<section><h2 id="${f.id}">${l.name}</h2><dl class="summary"><dt>${COPY.licenseLabel}</dt><dd lang="en">${f.license}</dd><dt>${COPY.versionLabel}</dt><dd><span class="num">${f.version}</span></dd><dt>${COPY.usedInLabel}</dt><dd>${COPY.licenseUse[f.use]}</dd></dl>${disclosure(COPY.licenseOriginal, html`<pre class="license" lang="en">${l.text}</pre>`)}${tocBack()}</section>`,
   );
   const body = html`${crumbs("/licenses", COPY.licensesTitle)}<h1>${COPY.licensesTitle}</h1><p>${COPY.licensesIntro}</p>${toc}${app}${sections}${thirdPartySection()}`;
   return htmlPage(config, 200, COPY.licensesTitle, body, { shell: "docs", nav: { kind: "anon" }, path: "/licenses", index: true, og: COPY.licensesIntro, docsNav: docsNav("/licenses") });

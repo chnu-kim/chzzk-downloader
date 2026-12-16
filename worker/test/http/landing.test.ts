@@ -69,6 +69,18 @@ const sessionIdOf = async (cookie: string) => {
   return c.sessionId;
 };
 
+
+/** 한 페이지 안에서 접근 가능한 이름(aria-label 또는 글자)이 같은데 가는 곳이 다른 링크 쌍(WCAG 2.4.4·3.2.4, docs-same-name-links) */
+function sameNameLinks(t: string): string[] {
+  const m = new Map<string, Set<string>>();
+  for (const x of t.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)) {
+    const href = /href="([^"]*)"/.exec(x[1] ?? "")?.[1] ?? "";
+    const name = (/aria-label="([^"]*)"/.exec(x[1] ?? "")?.[1] ?? (x[2] ?? "").replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
+    m.set(name, (m.get(name) ?? new Set()).add(href));
+  }
+  return [...m].filter(([, hs]) => hs.size > 1).map(([n, hs]) => `${n}: ${[...hs].join(" | ")}`);
+}
+
 describe("랜딩(공개, 쿠키를 읽지 않는다)", () => {
   it("GET /: 200, 스타일시트 링크, 설치 파일 링크, 내 기기 입구(#start), 웹 로그인 폼은 없다", async () => {
     const res = await new Browser().get("/", { "User-Agent": UA_MAC });
@@ -147,6 +159,14 @@ describe("랜딩(공개, 쿠키를 읽지 않는다)", () => {
     const res = await new Browser().get("/", { Cookie: "cdl_s=garbage" });
     expect([res.status, await res.text()]).toEqual([200, plain]);
     expect(res.headers.getSetCookie()).toEqual([]);
+  });
+
+  it("같은 이름 다른 목적지 링크가 없다(홈·설치 파일, 운영체제별, docs-same-name-links)", async () => {
+    for (const ua of [UA_MAC, UA_WIN, UA_PHONE])
+      for (const path of ["/", "/download"]) {
+        const t = await (await new Browser().get(path, { "User-Agent": ua })).text();
+        expect(sameNameLinks(t), `${path} ${ua}`).toEqual([]);
+      }
   });
 
   it("OS별 큰 버튼: mac은 dmg · Windows는 setup.exe, meta 줄은 D49 날짜와 최소 OS, 채움 버튼은 하나", async () => {

@@ -2899,9 +2899,9 @@ impl Ui {
                     p.surface2
                 } else if on_vis {
                     if pressed {
-                        p.accent_pressed
+                        p.check_pressed
                     } else if hot {
-                        p.accent_hover
+                        p.check_hover
                     } else {
                         p.accent
                     }

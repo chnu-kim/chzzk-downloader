@@ -39,6 +39,10 @@ pub struct Palette {
     pub accent: Rgb,
     pub accent_hover: Rgb,
     pub accent_pressed: Rgb,
+    /// 켜진 확인란 채움의 hover·눌림. 단추(accent_hover·accent_pressed)와 따로 둔다: 다크에서 단추처럼 어두워지면
+    /// 상자 면 대비가 3:1 아래로 떨어진다(결정 27, WCAG 1.4.11. v1-52438309 리뷰 #1368D6/#2B2B2B = 2.68:1)
+    pub check_hover: Rgb,
+    pub check_pressed: Rgb,
     pub on_accent: Rgb,
     pub sec_hover: Rgb,
     pub danger_hover: Rgb,
@@ -66,6 +70,8 @@ pub const LIGHT: Palette = Palette {
     accent: 0x0067DF,
     accent_hover: 0x005ED2,
     accent_pressed: 0x0056C5,
+    check_hover: 0x005ED2,
+    check_pressed: 0x0056C5,
     on_accent: 0xFFFFFF,
     sec_hover: 0xF4F4F4,
     danger_hover: 0xFFF3F2,
@@ -93,6 +99,9 @@ pub const DARK: Palette = Palette {
     accent: 0x1E72E4,
     accent_hover: 0x1368D6,
     accent_pressed: 0x085DC7,
+    // 다크는 밝은 쪽으로: hover = 휴지에 흰색 15%, 눌림 = 8%(휴지에 가깝게). 흰 체크 대비 3:1 이상 유지
+    check_hover: 0x4087E8,
+    check_pressed: 0x307DE6,
     on_accent: 0xFFFFFF,
     sec_hover: 0x333333,
     danger_hover: 0x3E2A28,
@@ -142,6 +151,8 @@ pub fn contrast() -> Palette {
         accent: hl,
         accent_hover: hl,
         accent_pressed: hl,
+        check_hover: hl,
+        check_pressed: hl,
         // 강조 면(COLOR_HIGHLIGHT) 위 글자는 짝인 COLOR_HIGHLIGHTTEXT(사용자 지정 테마에서도 대비가 짝으로 보장된다)
         on_accent: hlt,
         sec_hover: win,
@@ -336,9 +347,59 @@ mod tests {
         }
     }
 
+    /// WCAG 2.2 상대 휘도 대비
+    fn contrast(a: Rgb, b: Rgb) -> f64 {
+        let lum = |c: Rgb| {
+            let ch = |s: u32| {
+                let v = ((c >> s) & 0xFF) as f64 / 255.0;
+                if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * ch(16) + 0.7152 * ch(8) + 0.0722 * ch(0)
+        };
+        let (x, y) = (lum(a), lum(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    #[test]
+    fn checked_fill_contrast_all_states() {
+        // 결정 27: 켜진 확인란 채움은 휴지·hover·눌림 모두 상자 면·창 바탕 대비 3:1 이상, 흰 체크도 채움 대비 3:1 이상
+        for p in [LIGHT, DARK] {
+            for fill in [p.accent, p.check_hover, p.check_pressed] {
+                for bg in [p.surface, p.bg] {
+                    let c = contrast(fill, bg);
+                    assert!(c >= 3.0, "{fill:06X} / {bg:06X} = {c:.2}");
+                }
+                let k = contrast(fill, p.knob);
+                assert!(k >= 3.0, "체크 {:06X} / {fill:06X} = {k:.2}", p.knob);
+            }
+            // 끈 상자 테두리와 그 hover도 3:1 이상
+            for b in [p.border, p.sw_off_hover] {
+                assert!(contrast(b, p.surface) >= 3.0, "{b:06X}");
+            }
+        }
+        // 다크는 상호작용 때 밝은 쪽으로 간다(어두워지면 면과 가까워진다)
+        assert!(contrast(DARK.check_hover, DARK.surface) > contrast(DARK.accent, DARK.surface));
+        assert!(contrast(DARK.check_pressed, DARK.surface) > contrast(DARK.accent, DARK.surface));
+    }
+
+    #[test]
+    fn primary_label_contrast_all_states() {
+        // 주 단추 글자(흰색)는 휴지·hover·눌림 모두 4.5:1 이상(WCAG 1.4.3)
+        for p in [LIGHT, DARK] {
+            for fill in [p.accent, p.accent_hover, p.accent_pressed] {
+                let c = contrast(p.on_accent, fill);
+                assert!(c >= 4.5, "{fill:06X} = {c:.2}");
+            }
+        }
+    }
+
     #[test]
     fn hover_is_midpoint() {
-        // 설치기 hover = 휴지와 눌림의 채널 평균(spec §4.2)
+        // 설치기 단추 hover = 휴지와 눌림의 채널 평균(spec §4.2). 확인란 채움은 checked_fill_contrast_all_states
         near(
             mix(LIGHT.accent, LIGHT.accent_pressed, 0.5),
             LIGHT.accent_hover,

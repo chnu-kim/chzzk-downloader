@@ -4100,10 +4100,10 @@ pub fn failure_for(i: &FailInput) -> Failure {
     let (cause, mut todo, mut state, mut buttons, exit) = match base.as_str() {
         "disk-full" => (
             "cuiCauseDiskFull",
+            // 처음 설치도 [닫기]뿐이라 이 화면에서 폴더를 고를 수 없다(결정 3 '원인과 단추가 모순되지 않게').
+            // 그래서 '다른 폴더를 골라' 대신 다시 설치하라는 문장을 쓴다(다시 열면 첫 화면에서 폴더를 고를 수 있다)
             if passive {
                 "cuiDoDiskFullPassive"
-            } else if first {
-                "cuiDoDiskFull"
             } else {
                 "cuiDoDiskFullFixed"
             },
@@ -4681,6 +4681,16 @@ mod tests {
             fi("file-locked", Kind::Install, false, "ok").buttons,
             Buttons::Retry
         );
+    }
+
+    /// [닫기]뿐인 실패 화면의 할 일은 이 화면에서 할 수 없는 '폴더 고르기'를 시키지 않는다(결정 3)
+    #[test]
+    fn close_only_disk_full_todo_needs_no_folder_button() {
+        for fixed in [false, true] {
+            let f = fi("disk-full", Kind::Install, fixed, "ok");
+            assert_eq!(f.buttons, Buttons::Close);
+            assert_eq!(f.todo, "cuiDoDiskFullFixed");
+        }
     }
 
     #[test]

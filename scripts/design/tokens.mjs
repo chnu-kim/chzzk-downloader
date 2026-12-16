@@ -497,6 +497,27 @@ export function pruneCss(css, drop) {
   return walk(css).replace(/\n{3,}/g, '\n\n');
 }
 
+// 배포 CSS에서 주석을 뺀다: 절 표지(0열 한 줄 `/* [이름] … */`)만 남긴다. 한국어 주석이 렌더를 막는 스타일시트의 약 1/3이었다
+// (css-budget-counts-chars-not-bytes, 사이트 개편 4회차). 앱 생성물은 주석을 그대로 두고, 같은 이름 절 비교는 양쪽에 이 함수를 거친 뒤 한다
+export function stripCssComments(css) {
+  const kept = css.replace(/\/\*[\s\S]*?\*\//g, (m, off) => {
+    const atLineStart = off === 0 || css[off - 1] === '\n';
+    const lineEnd = css.indexOf('\n', off + m.length);
+    const rest = css.slice(off + m.length, lineEnd < 0 ? css.length : lineEnd);
+    return atLineStart && rest.trim() === '' && MARKER.test(m) ? m : '\u0000';
+  });
+  // 주석만 있던 줄은 줄째 뺀다(빈 줄로 남기지 않는다). 그 밖의 빈 줄은 하나로 줄인다
+  return kept
+    .split('\n')
+    .filter((l) => l.replace(/\u0000/g, '').trim() !== '' || !l.includes('\u0000'))
+    .map((l) => l.replace(/\u0000/g, '').replace(/\s+$/, ''))
+    .filter((l, i, arr) => l !== '' || (i > 0 && arr[i - 1] !== ''))
+    .join('\n');
+}
+
+/** 배포 CSS 크기(UTF-8 바이트). 글자 수가 아니다 */
+export const cssBytes = (css) => Buffer.byteLength(css, 'utf8');
+
 const APP_SECTIONS = ['root', 'dark-media', 'dark-theme', 'theme-scheme', 'window-inactive', 'text-scale', 'contrast', 'coarse', 'reduce'];
 const WORKER_SECTIONS = ['root', 'dark-media', 'dark-theme', 'theme-scheme', 'window-inactive', 'reading', 'contrast', 'coarse', 'reduce'];
 
@@ -507,7 +528,7 @@ export function generate(root) {
   const s = sectionBlocks(model);
   const uiSection = `/* [ui] ${UI_SRC} */\n${ui}`;
   const workerUi = `/* [ui] ${UI_SRC} */\n${pruneCss(ui, WORKER_UI_DROP)}`;
-  const css = `${WORKER_SECTIONS.map((n) => s[n]).join('\n\n')}\n\n${workerUi}\n/* [site] ${SITE_SRC} */\n${site}`;
+  const css = stripCssComments(`${WORKER_SECTIONS.map((n) => s[n]).join('\n\n')}\n\n${workerUi}\n/* [site] ${SITE_SRC} */\n${site}`);
   if (/[`\\$<]/.test(css)) throw new Error(`Worker CSS에 백틱·백슬래시·$·<가 있다(이스케이프하지 않는다): ${/[`\\$<]/.exec(css)[0]}`);
   for (const bad of ['@import', 'url(']) if (css.includes(bad)) throw new Error(`Worker CSS에 ${bad}가 있다`);
   const hash = createHash('sha256').update(css, 'utf8').digest('hex').slice(0, 16);
@@ -579,12 +600,12 @@ export function checkOutputs(root, env = process.env) {
     else {
       const wk = new Map(splitSections(css).map((x) => [x.name, x.text]));
       for (const [name, text] of wk) {
-        if (app.has(name) && app.get(name) !== text) out.push(fmt(OUTPUTS.worker, 0, `${name} 절이 앱 ${OUTPUTS.tokens}와 바이트가 다르다`, env));
+        if (app.has(name) && stripCssComments(app.get(name)).replace(/\n+$/, '') !== text) out.push(fmt(OUTPUTS.worker, 0, `${name} 절이 앱 ${OUTPUTS.tokens}와 바이트가 다르다`, env));
       }
-      if (css.length > SITE_CSS_BUDGET) out.push(fmt(OUTPUTS.worker, 0, `Worker 사이트 CSS가 ${css.length}바이트로 상한 ${SITE_CSS_BUDGET}을 넘는다(SITE_CSS_BUDGET)`, env));
+      if (cssBytes(css) > SITE_CSS_BUDGET) out.push(fmt(OUTPUTS.worker, 0, `Worker 사이트 CSS가 ${cssBytes(css)}바이트(UTF-8)로 상한 ${SITE_CSS_BUDGET}을 넘는다(SITE_CSS_BUDGET)`, env));
       for (const e of unusedClassErrors(root)) out.push(fmt(OUTPUTS.worker, 0, e, env));
       // Worker ui 절 = design/ui.css에서 WORKER_UI_DROP 규칙만 뺀 것, 앱 ui 절 = design/ui.css 그대로
-      const uiWant = splitSections(`${HEADER}\n/* [ui] ${UI_SRC} */\n${pruneCss(readText(root, UI_SRC), WORKER_UI_DROP)}`)[0].text;
+      const uiWant = splitSections(stripCssComments(`${HEADER}\n/* [ui] ${UI_SRC} */\n${pruneCss(readText(root, UI_SRC), WORKER_UI_DROP)}`))[0].text.replace(/\n+$/, '');
       if (wk.get('ui') !== uiWant) out.push(fmt(OUTPUTS.worker, 0, `ui 절이 ${UI_SRC}(WORKER_UI_DROP을 뺀 것)와 다르다`, env));
       if (stored[OUTPUTS.ui]) {
         const appUi = splitSections(stored[OUTPUTS.ui]).find((x) => x.name === 'ui')?.text;

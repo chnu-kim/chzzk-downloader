@@ -156,6 +156,8 @@ describe("HEAD(RFC 9110 §9.3.2, ADR-0044 갱신)", () => {
     await get.arrayBuffer();
     const head = await exports.default.fetch(ORIGIN + path, { method: "HEAD", redirect: "manual" });
     expect([path, head.status]).toEqual([path, get.status]);
+    // 이유 구절도 GET과 같다(head-empty-reason-phrase: statusText를 빈 값으로 넘기지 않는다)
+    expect([path, head.statusText]).toEqual([path, get.statusText]);
     expect([path, head.headers.get("Content-Type")]).toEqual([path, get.headers.get("Content-Type")]);
     expect([path, head.headers.get("Cache-Control")]).toEqual([path, get.headers.get("Cache-Control")]);
     expect((await head.arrayBuffer()).byteLength).toBe(0);

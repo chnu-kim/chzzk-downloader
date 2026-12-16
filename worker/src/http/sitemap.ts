@@ -11,14 +11,16 @@ export function indexedPaths(): readonly string[] {
 
 const CACHE = "public, max-age=3600";
 
-/** 경로마다 원천의 날짜(YYYY-MM-DD). 문서는 수정일, 정책은 시행일과 수정일 가운데 늦은 날. 원천에 날짜가 없는 페이지(/·/download·/help·/licenses)는 null */
+/**
+ * 경로마다 원천의 날짜(YYYY-MM-DD): 내용이 마지막으로 바뀐 날(원천의 updated)만 쓴다. 정책의 시행일은 미래일 수 있어(시행 7·30일 전 게시)
+ * lastmod로 내지 않는다(sitemap-future-lastmod, 사이트 개편 4회차). 원천에 날짜가 없는 페이지(/·/download·/help·/licenses)는 null
+ */
 export function lastModOf(path: string): string | null {
   const doc = path.startsWith("/docs/") ? DOCS.find((d) => `/docs/${d.slug}` === path) : undefined;
   if (doc !== undefined) return doc.updated;
   const legal = LEGAL.find((l) => `/${l.slug}` === path);
   if (legal === undefined) return null;
-  const dates = [legal.effective, legal.updated].filter((d): d is string => d !== null).sort();
-  return dates.at(-1) ?? null;
+  return legal.updated;
 }
 
 /** XML 글자 이스케이프(경로는 생성기가 [a-z0-9-]로 묶지만 출처는 설정 값이다) */

@@ -25,7 +25,7 @@ describe("sitemap.xml·robots.txt", () => {
     }
   });
 
-  it("문서·정책 주소에는 원천 날짜의 lastmod(YYYY-MM-DD, 정책은 시행일·수정일 가운데 늦은 날)가 있고, 날짜 원천이 없는 페이지에는 없다", async () => {
+  it("문서·정책 주소에는 원천 수정일의 lastmod(YYYY-MM-DD, 정책도 시행일이 아니라 수정일)가 있고, 날짜 원천이 없는 페이지에는 없다", async () => {
     const xml = await (await get("/sitemap.xml")).text();
     const urls = [...xml.matchAll(/<url><loc>([^<]+)<\/loc>(?:<lastmod>([^<]+)<\/lastmod>)?<\/url>/g)].map((m) => [m[1]!.slice(ORIGIN.length), m[2] ?? null] as const);
     expect(urls.map(([p]) => p)).toEqual(indexedPaths());
@@ -37,8 +37,11 @@ describe("sitemap.xml·robots.txt", () => {
     const docs = DOCS.filter((d) => d.updated !== null);
     expect(docs.length).toBeGreaterThan(0);
     for (const d of docs) expect(lastModOf(`/docs/${d.slug}`)).toBe(d.updated);
-    const terms = LEGAL.find((l) => l.slug === "terms")!;
-    expect(lastModOf("/terms")).toBe([terms.effective, terms.updated].filter((x) => x !== null).sort().at(-1));
+    // 정책은 시행일(미래일 수 있다)이 아니라 수정일이다: lastmod가 게시일보다 늦지 않다
+    for (const l of LEGAL) {
+      expect(lastModOf(`/${l.slug}`)).toBe(l.updated);
+      if (l.updated !== null && l.effective !== null && l.effective > l.updated) expect(lastModOf(`/${l.slug}`)).not.toBe(l.effective);
+    }
   });
 
   it("robots.txt는 설치 파일·로그인·계정·관리·초대·API 경로를 막고 지도 주소 한 줄을 둔다(ADR-0042 3회차: R2 호출·크롤러 비용)", async () => {
@@ -68,7 +71,7 @@ describe("sitemap.xml·robots.txt", () => {
 });
 
 describe("읽기 페이지 캐시(쿠키·R2·DO를 읽지 않는 상수 본문)", () => {
-  it.each([["/docs"], ["/docs/faq"], ["/help"], ["/privacy"], ["/terms"], ["/licenses"]])("%s: 짧은 공개 캐시 + ETag, 같은 ETag면 304", async (path) => {
+  it.each([["/docs"], ["/docs/faq"], ["/help"], ["/privacy"], ["/terms"], ["/licenses"]])("%s: 저장 허용·매번 재확인(public, no-cache) + ETag, 같은 ETag면 304", async (path) => {
     const res = await get(path);
     expect(res.headers.get("Cache-Control")).toBe(STATIC_PAGE_CACHE);
     const etag = res.headers.get("ETag");

@@ -337,5 +337,6 @@ export async function handle(req: Request, env: Env): Promise<Response> {
   // 그 알림을 먹으면 다음 GET에서 보이지 않는다(head-as-get-side-effects). 쿠키를 쓰는 HEAD 경로(/releases/**)는 없다
   const headers = new Headers(out.headers);
   headers.delete("Set-Cookie");
-  return new Response(null, { status: out.status, statusText: out.statusText, headers });
+  // statusText는 넘기지 않는다: 핸들러 응답은 빈 이유 구절이라 그대로 넘기면 HTTP/1.1 상태 줄이 ‘200 ’(OK 없음)이 된다. 런타임 기본값이 GET과 같다(head-empty-reason-phrase, 4회차)
+  return new Response(null, { status: out.status, headers });
 }

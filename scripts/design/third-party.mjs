@@ -27,6 +27,17 @@ const ROOT_CRATE = 'chzzk-app';
 const TARGETS = ['x86_64-pc-windows-msvc', 'x86_64-unknown-linux-gnu', 'x86_64-apple-darwin', 'aarch64-apple-darwin'];
 /** 앱 화면 묶음의 런타임 패키지(app/src가 가져오는 것과 svelte 런타임이 가져오는 것) */
 export const FRONTEND = ['svelte', 'esm-env', 'clsx', '@tauri-apps/api'];
+/** licenses/ 원천의 따로인 절이 고지하는 화면 패키지(이 생성물에서는 뺀다) */
+export const SEPARATE = ['hls.js'];
+
+/**
+ * app/package.json dependencies 가운데 FRONTEND에도 SEPARATE에도 없는 이름(사이트 개편 4회차, third-party-frontend-list-unguarded).
+ * 새 런타임 패키지가 들어왔는데 손으로 적은 FRONTEND를 고치지 않으면 지문이 그대로라 고지가 빠진 채 녹색이 된다: --check가 이것으로 막는다
+ */
+export function frontendGaps(appPackageJson) {
+  const deps = Object.keys(JSON.parse(appPackageJson).dependencies ?? {});
+  return deps.filter((n) => !FRONTEND.includes(n) && !SEPARATE.includes(n)).sort();
+}
 /** OR 식에서 고르는 순서(앞이 먼저) */
 const PREFER = ['MIT', 'Apache-2.0', 'ISC', 'BSD-3-Clause', 'BSD-2-Clause', 'Zlib', 'BSL-1.0', 'Unicode-3.0', 'MPL-2.0', 'Unlicense', 'CC0-1.0', '0BSD'];
 /** 라이선스 → 파일 이름에서 찾는 말 */
@@ -251,6 +262,11 @@ function main(argv) {
   }
   const fp = fingerprint(readFileSync(join(ROOT, 'Cargo.lock'), 'utf8'), readFileSync(join(ROOT, 'app', 'pnpm-lock.yaml'), 'utf8'));
   if (mode === '--check') {
+    const gaps = frontendGaps(readFileSync(join(ROOT, 'app', 'package.json'), 'utf8'));
+    if (gaps.length > 0) {
+      console.error(`third-party: app/package.json dependencies의 ${gaps.join(', ')}이(가) FRONTEND(고지 대상)에도 SEPARATE(licenses/ 절)에도 없다. 목록에 더하고 --write로 다시 만든다`);
+      return 1;
+    }
     const cur = existsSync(join(ROOT, OUT)) ? /THIRD_PARTY_SOURCE = "([0-9a-f]{64})"/.exec(readFileSync(join(ROOT, OUT), 'utf8'))?.[1] : undefined;
     if (cur !== fp) {
       console.error(`third-party: ${OUT}이(가) Cargo.lock·app/pnpm-lock.yaml과 맞지 않는다(의존성이 바뀌었다). node scripts/design/third-party.mjs --write로 다시 만든다`);

@@ -83,3 +83,17 @@ test('저장소: 생성물이 Cargo.lock·app/pnpm-lock.yaml 지문과 같고(--
   assert.ok(gen.includes(`THIRD_PARTY_SOURCE = "${fp}"`), 'node scripts/design/third-party.mjs --write로 다시 만든다');
   for (const n of FRONTEND) assert.ok(gen.includes(`"name":"${n}"`), n);
 });
+
+test('frontendGaps: app 런타임 의존성이 FRONTEND나 SEPARATE에 없으면 이름을 돌려준다(손 목록이 새 패키지를 놓치지 않게)', async () => {
+  const { frontendGaps, FRONTEND, SEPARATE } = await import('./third-party.mjs');
+  const deps = Object.fromEntries([...FRONTEND.filter((n) => n.startsWith('@')), ...SEPARATE].map((n) => [n, '1']));
+  assert.deepEqual(frontendGaps(JSON.stringify({ dependencies: deps })), []);
+  assert.deepEqual(frontendGaps(JSON.stringify({ dependencies: { ...deps, 'new-pkg': '1', 'a-pkg': '2' }, devDependencies: { vite: '1' } })), ['a-pkg', 'new-pkg']);
+  assert.deepEqual(frontendGaps('{}'), []);
+});
+
+test('실제 app/package.json: 런타임 의존성이 모두 고지 대상 목록에 있다', async () => {
+  const { frontendGaps } = await import('./third-party.mjs');
+  const { readFileSync: rf } = await import('node:fs');
+  assert.deepEqual(frontendGaps(rf(new URL('../../app/package.json', import.meta.url), 'utf8')), []);
+});

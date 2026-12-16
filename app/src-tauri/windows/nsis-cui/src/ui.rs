@@ -2750,7 +2750,8 @@ impl Ui {
         self.with_backbuffer(cd.hdc, w, hgt, ox, oy, |_, dc| {
             let cv = Canvas::new(dc);
             cv.fill_round(fx, fy, fw, fh, 0.0, face, 255);
-            cv.stroke_round(fx + lw / 2.0, fy + lw / 2.0, fw - lw, fh - lw, 0.0, lw, ink);
+            // 반 픽셀 보정은 stroke_round가 한다(호출부에서 또 더하면 1px 선이 두 픽셀로 흐려진다)
+            cv.stroke_round(fx, fy, fw, fh, 0.0, lw, ink);
             if expander {
                 let isz = 16.0 * s;
                 cv.icon(
@@ -3015,16 +3016,10 @@ impl Ui {
                         cv.fill_round(sx, sy, swd, shd, rad, col, 255);
                     } else {
                         cv.fill_round(sx, sy, swd, shd, rad, p.surface, 255);
+                        // 반 픽셀 보정은 stroke_round가 한다(단추 테두리와 같은 경로). 여기서 또 더하면 1px 선(100·125%)이
+                        // 정수 경계에 걸려 두 픽셀로 흐려졌다(v4 리뷰: 라이트 #BFBFBF 2열 1.8:1, 결정 27 3:1 미달)
                         let lw = s.max(1.0).round();
-                        cv.stroke_round(
-                            sx + lw / 2.0,
-                            sy + lw / 2.0,
-                            swd - lw,
-                            shd - lw,
-                            rad,
-                            lw,
-                            col,
-                        );
+                        cv.stroke_round(sx, sy, swd, shd, rad, lw, col);
                     }
                     if on_vis {
                         let a = ((kpos - 0.5) * 2.0).clamp(0.0, 1.0);

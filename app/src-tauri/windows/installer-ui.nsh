@@ -278,7 +278,7 @@ Var CUI_Exit      ; 종료 코드
   LangString cuiDoDiskFull ${LANG_KOREAN} "공간을 비우거나 다른 폴더를 골라 주세요."
   LangString cuiDoDiskFullFixed ${LANG_KOREAN} "공간을 비운 뒤 다시 설치해 주세요."
   LangString cuiDoDiskFullPassive ${LANG_KOREAN} "공간을 비운 뒤 앱에서 다시 업데이트해 주세요."
-  LangString cuiDoNoWrite ${LANG_KOREAN} "다른 폴더를 골라 주세요."
+  LangString cuiDoNoWriteReinstall ${LANG_KOREAN} "다른 폴더를 골라 다시 설치해 주세요."
   LangString cuiDoNoWriteFixed ${LANG_KOREAN} "문제 보고용 정보를 복사해 관리자에게 보내 주세요."
   LangString cuiDoLater ${LANG_KOREAN} "잠시 뒤 다시 시도해 주세요."
   LangString cuiDoCloseApp ${LANG_KOREAN} "앱을 직접 닫은 뒤 다시 시도해 주세요."
@@ -452,7 +452,7 @@ Var CUI_Exit      ; 종료 코드
     !insertmacro CUI_STR cuiDoDiskFull cuiDoDiskFull
     !insertmacro CUI_STR cuiDoDiskFullFixed cuiDoDiskFullFixed
     !insertmacro CUI_STR cuiDoDiskFullPassive cuiDoDiskFullPassive
-    !insertmacro CUI_STR cuiDoNoWrite cuiDoNoWrite
+    !insertmacro CUI_STR cuiDoNoWriteReinstall cuiDoNoWriteReinstall
     !insertmacro CUI_STR cuiDoNoWriteFixed cuiDoNoWriteFixed
     !insertmacro CUI_STR cuiDoLater cuiDoLater
     !insertmacro CUI_STR cuiDoCloseApp cuiDoCloseApp

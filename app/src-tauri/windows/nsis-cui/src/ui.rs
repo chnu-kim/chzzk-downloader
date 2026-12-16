@@ -4167,8 +4167,9 @@ pub fn failure_for(i: &FailInput) -> Failure {
         ),
         "no-write-permission" => (
             "cuiCauseNoWrite",
+            // disk-full과 같은 까닭: [닫기]뿐이라 이 화면에서 폴더를 고를 수 없다(결정 3). 다시 설치하면서 고르라고 쓴다
             if first && !passive {
-                "cuiDoNoWrite"
+                "cuiDoNoWriteReinstall"
             } else {
                 "cuiDoNoWriteFixed"
             },
@@ -4741,6 +4742,24 @@ mod tests {
             let f = fi("disk-full", Kind::Install, fixed, "ok");
             assert_eq!(f.buttons, Buttons::Close);
             assert_eq!(f.todo, "cuiDoDiskFullFixed");
+        }
+    }
+
+    /// 처음 설치의 쓰기 권한 실패도 [닫기]뿐이다: 할 일은 '다른 폴더를 골라 주세요'(이 화면에서 못 함)가 아니라
+    /// 다시 설치하면서 고르라는 문장이어야 한다(결정 3, v3-6a393bb0 리뷰). 이 화면의 할 일에 폴더 고르기 문장은 없다
+    #[test]
+    fn close_only_no_write_todo_needs_no_folder_button() {
+        let f = fi("no-write-permission", Kind::Install, false, "ok");
+        assert_eq!(f.buttons, Buttons::Close);
+        assert_eq!(f.todo, "cuiDoNoWriteReinstall");
+        for code in ["disk-full", "no-write-permission"] {
+            for fixed in [false, true] {
+                let f = fi(code, Kind::Install, fixed, "ok");
+                if f.buttons == Buttons::Close {
+                    assert_ne!(f.todo, "cuiDoNoWrite", "{code} fixed={fixed}");
+                    assert_ne!(f.todo, "cuiDoDiskFull", "{code} fixed={fixed}");
+                }
+            }
         }
     }
 

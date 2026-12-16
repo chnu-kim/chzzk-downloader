@@ -9,6 +9,7 @@ OG 메타는 랜딩에만 있었다(web.md §9.2). 문서·설치 파일·약관
 - quiet·noindex 페이지는 0개(토큰이 실린 주소가 미리보기로 퍼지지 않게).
 - 색인 정책(index/noindex 구분, robots·sitemap 없음)은 그대로다.
 - (사이트 개편 1회차 수정, 2026-12-16) 색인 페이지마다 `<link rel="canonical">`(쿼리를 뗀 정규 주소)를 두고 요지(`description`)는 페이지마다 다르다(/download 전용 요지). `/sitemap.xml`(색인 페이지 목록, 생성 모듈에서 만든다)과 `/robots.txt`(전체 허용 + sitemap 주소)를 더한다. 위 "robots·sitemap 없음"을 뒤집는다: noindex 페이지는 sitemap에 없고 머리 `X-Robots-Tag`가 그대로 막는다.
+- (사이트 개편 3회차, 2026-12-16) `/robots.txt`는 색인할 필요가 없는 경로(설치 파일 `/releases/`, 앱·도구 경로, 내 기기·관리·초대·로그인 흐름)를 `Disallow`로 적고, 설치 파일로 가는 링크에는 `rel="nofollow"`를 단다(검색 로봇이 수십 MB 파일을 받지 않게). 색인 페이지·sitemap은 그대로다.
 ## 근거
 | 주장 | 등급 | 출처 | 표본·날짜 |
 |---|---|---|---|

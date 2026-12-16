@@ -115,7 +115,7 @@ describe("관리 화면", () => {
     const d4 = await webLoginHttp(fake, "d4");
     expect(d4.callback.headers.get("Location")).toBe("/me");
     let t = await (await admin.b.get("/admin")).text();
-    for (const h of ["관리자", "자동 허가", "허가한 채널", "거부된 시도", "차단한 채널", "활성 로그인", "관리 기록"]) expect(t).toContain(`>${h}</h2>`);
+    for (const h of ["관리자", "자동 허가", "허가한 채널", "거부 기록", "차단한 채널", "활성 로그인", "관리 기록"]) expect(t).toContain(`>${h}</h2>`);
     expect(t).toContain(`<p class="stat">${COPY.autoToday(1, 20)}</p><p class="meta">${COPY.autoDayNote}</p>`);
     expect(t).toContain(`data-label="${COPY.colAllowedHow}">${COPY.autoTitle}</td>`);
     expect(t).toContain(`href="/admin/${D4}/disallow"`);

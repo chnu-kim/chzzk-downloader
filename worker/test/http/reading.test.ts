@@ -4,10 +4,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { escapeHtml } from "../../src/core/html";
 import { COPY } from "../../src/http/copy";
-import { DOCS_NAV } from "../../src/http/docs.generated";
+import { DOCS, DOCS_NAV } from "../../src/http/docs.generated";
 import { HELP } from "../../src/http/help.generated";
 import { LEGAL } from "../../src/http/legal.generated";
 import { FLASH_MAX_AGE, FLOW_MAX_AGE, SESSION_MAX_AGE } from "../../src/core/cookies";
+import { ERASE_CODE_PERIOD_MS } from "../../src/core/erase-code";
 import { CONSTS } from "../../src/http/markup";
 import { APP_LICENSE, LICENSES } from "../../src/http/licenses.generated";
 import { HELP_GROUPS, HELP_GROUP_LABELS, HELP_REPORT_ID, LICENSE_FACTS, helpGroups } from "../../src/http/reading-view";
@@ -267,7 +268,20 @@ describe("/privacy", () => {
       COOKIE_FLASH_SECONDS: FLASH_MAX_AGE,
       EDITORS_MAX,
       DELEGATIONS_MAX,
+      ERASE_CODE_DAYS: ERASE_CODE_PERIOD_MS / DAY,
+      ERASE_CODE_MAX_DAYS: (2 * ERASE_CODE_PERIOD_MS) / DAY,
     });
+  });
+
+  it("삭제 요청 뒤 남는 차단 기록은 약관·처리방침·문서 둘·내 기기가 같은 문장이다(채널 이름은 남기지 않는다, terms-deletion-record-keeps-name)", () => {
+    const keeps = "다시 자동으로 허가되지 않도록 차단 기록(채널 ID, 처리 시각, 처리한 관리자의 채널 ID)만 남기고 채널 이름은 남기지 않습니다.";
+    const text = (blocks: readonly unknown[] | undefined): string => JSON.stringify(blocks ?? []);
+    for (const slug of ["terms", "privacy"]) expect(text(LEGAL.find((l) => l.slug === slug)?.blocks), slug).toContain(keeps);
+    for (const slug of ["account", "faq"]) expect(text(DOCS.find((d) => d.slug === slug)?.blocks), slug).toContain(keeps);
+    expect(COPY.meDelete.effect).toContain(keeps);
+    // 옛 문장(이름을 남긴다·채널 ID만 남긴다)이 어디에도 없다
+    for (const l of LEGAL) expect(text(l.blocks)).not.toContain("차단 기록(채널 ID·채널 이름, 처리 시각)");
+    for (const d of DOCS) expect(text(d.blocks)).not.toContain("채널 ID만 남");
   });
 
   it("상수는 모두 나누어떨어지는 값이다(소수점이 화면에 나오지 않는다)", () => {
@@ -322,7 +336,9 @@ describe("/privacy", () => {
     expect(t).not.toContain("스스로 지울 수 있습니다");
     // 국외 이전: 받는 자·국가를 단정하지 않는 범위·항목·기간
     expect(t).toContain(row("이전받는 자", "Cloudflare, Inc."));
-    expect(t).toContain("미국 등 Cloudflare가 정한 데이터센터가 있는 국가");
+    expect(t).toContain("미국 등 Cloudflare 데이터센터가 있는 국가");
+    // 운영자가 고를 수 없다고 단정하지 않는다(저장 지역은 지정하지 않았을 뿐이다, privacy-abroad-country-unspecified)
+    expect(t).not.toContain("미리 고를 수 없습니다");
     // 외부 기관·Cloudflare 정책은 누를 수 있는 https 링크다(legal-external-links)
     for (const href of ["https://www.kopico.go.kr/", "https://privacy.kisa.or.kr/", "https://www.spo.go.kr/", "https://ecrm.police.go.kr/", "https://www.cloudflare.com/privacypolicy/"]) {
       expect(t).toContain(`<a href="${href}" rel="noopener noreferrer">`);

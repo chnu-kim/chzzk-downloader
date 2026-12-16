@@ -44,6 +44,8 @@ export const CONST_NAMES = [
   'COOKIE_FLASH_SECONDS',
   'EDITORS_MAX',
   'DELEGATIONS_MAX',
+  'ERASE_CODE_DAYS',
+  'ERASE_CODE_MAX_DAYS',
 ];
 /**
  * 원천에 쓸 수 있는 사이트 밖 주소(https, 출처 + 경로 앞부분). 처리방침이 안내하는 침해 구제 기관 누리집과 국외 이전 수탁자(Cloudflare)의

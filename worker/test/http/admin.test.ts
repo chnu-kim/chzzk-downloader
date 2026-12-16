@@ -101,7 +101,7 @@ describe("관리자 판정", () => {
     const res = await s.b.get("/admin");
     expect(res.status).toBe(200);
     const t = await res.text();
-    for (const h of ["관리자", "자동 허가", "허가한 채널", "거부된 시도", "차단한 채널", "활성 로그인", "관리 기록"]) expect(t).toContain(`>${h}</h2>`);
+    for (const h of ["관리자", "자동 허가", "허가한 채널", "거부 기록", "차단한 채널", "활성 로그인", "관리 기록"]) expect(t).toContain(`>${h}</h2>`);
     expect(t).toContain(`<span class="mono num id-line">${A1}</span>`);
     expect(t).toContain('<span class="muted">관리자</span>');
     // [허가 빼기…]는 확인 페이지로 가는 링크이고(D54) 관리자 채널 행에는 없다. 최종 폼은 목록 화면에 없다

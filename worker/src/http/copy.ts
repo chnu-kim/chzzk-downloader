@@ -388,12 +388,12 @@ export const COPY = {
   // 관리 화면 목차의 수 배지(자동 허가 절)
   autoCount: (n: number, cap: number): string => `${n}/${cap}`,
   autoDayNote: "날짜는 한국 시간 자정에 바뀝니다.",
-  autoCapLabel: (max: number): string => `하루 상한(최대 ${max})`,
+  autoCapLabel: (max: number): string => `하루 자동 허가 수(최대 ${max})`,
   autoOff: "0이면 자동 허가를 끄고 관리자만 허가합니다.",
   save: "저장",
   autoCapBy: (who: string, at: string): string => `마지막으로 바꾼 관리자 ${who} · ${at}`,
   autoAllowSaved: "저장했습니다.",
-  badCap: (max: number): string => `하루 상한은 0부터 ${max}까지의 정수입니다.`,
+  badCap: (max: number): string => `하루 자동 허가 수는 0부터 ${max}까지의 정수입니다.`,
   // 빈 메모 칸: 화면은 ‘—’(aria-hidden), 보조 기술에는 이 낱말
   none: "없음",
   // 활성 로그인 표의 끊기 버튼 이름: 채널·기기·세션 앞 6자(같은 채널·같은 기기·같은 분의 세션도 구별된다. 관리 기록의 로그인 끊기 대상과 같은 값)
@@ -409,8 +409,8 @@ export const COPY = {
   // 채널 ID 입력 형식(입력 칸 아래 도움말과 서버 오류가 같은 사실을 말한다)
   channelIdHelp: "채널 주소(chzzk.naver.com/…) 끝의 32자리입니다. 숫자와 영문 소문자 a·b·c·d·e·f로 되어 있습니다.",
   noteLabel: "메모(선택, 64자까지)",
-  deniedTitle: "거부된 시도",
-  deniedEmpty: "거부된 시도가 없습니다.",
+  deniedTitle: "거부 기록",
+  deniedEmpty: "거부 기록이 없습니다.",
   colAttempts: "횟수",
   colFirstAt: "처음",
   colLastAt: "마지막",
@@ -487,7 +487,7 @@ export const COPY = {
   meDelete: {
     title: "내 정보 지우기",
     body: "지우기를 요청하려면 문의 메일에 채널 이름과 아래 확인 값을 함께 적으세요. 확인 값은 이 채널 주인이 보낸 요청인지 확인하는 데만 씁니다. 로그아웃하거나 이 브라우저의 로그인이 끝나도 기한까지 쓸 수 있습니다.",
-    effect: "지우면 이 채널의 로그인이 모두 끊기고, 다시 자동으로 허가되지 않도록 채널 ID만 남깁니다. 다시 쓰려면 메일로 알리세요.",
+    effect: "지우면 이 채널의 로그인이 모두 끊깁니다. 다시 자동으로 허가되지 않도록 차단 기록(채널 ID, 처리 시각, 처리한 관리자의 채널 ID)만 남기고 채널 이름은 남기지 않습니다. 다시 쓰려면 메일로 알리세요.",
     codeLabel: "확인 값",
     validLabel: "쓸 수 있는 기한",
     unavailable: "확인 값을 지금 보일 수 없습니다. 잠시 뒤 이 페이지를 새로 여세요.",

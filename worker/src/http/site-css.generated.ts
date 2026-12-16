@@ -2070,6 +2070,18 @@ li > ol {
   margin-top: var(--space-6);
   padding-inline-start: var(--space-20);
 }
+/* 약관의 항 번호 ①②③(조 바로 아래 번호 목록, legal-hang-ho-numbering). 호는 1. 2., 목은 가. 나.(ol.hangul) */
+@counter-style hang {
+  system: fixed;
+  symbols: "①" "②" "③" "④" "⑤" "⑥" "⑦" "⑧" "⑨" "⑩";
+  suffix: " ";
+}
+ol.hang {
+  list-style-type: hang;
+}
+ol.hang > li + li {
+  margin-top: var(--space-8);
+}
 ol.hangul {
   list-style-type: hangul;
 }
@@ -2457,4 +2469,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "40127d7e8f587a8e";
+export const SITE_CSS_HASH = "e9342998abcb56ba";

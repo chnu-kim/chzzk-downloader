@@ -5,6 +5,7 @@
 // 이 모듈은 라우터·핸들러·DO 저장소 클래스를 값으로 가져오지 않는다(상수만, 계약 §2.1).
 import { html, type SafeHtml } from "../core/html";
 import { FLASH_MAX_AGE, FLOW_MAX_AGE, SESSION_MAX_AGE } from "../core/cookies";
+import { ERASE_CODE_PERIOD_MS } from "../core/erase-code";
 import { AUDIT_CAP, AUDIT_KEEP_MS, AUTO_ALLOW_DEFAULT_CAP, DENIED_CAP, DENIED_KEEP_MS, NOTE_MAX } from "../store/allowlist";
 import { DELEGATIONS_MAX, EDITORS_MAX, INVITE_CLAIMED_KEEP_MS, INVITE_TTL_MS, REVOKED_DELEGATION_KEEP_MS } from "../store/delegation";
 import { FLOW_DONE_TTL_MS, FLOW_TTL_MS, START_WINDOW_MS } from "../store/flows";
@@ -45,7 +46,9 @@ export type ConstName =
   | "COOKIE_FLOW_MINUTES"
   | "COOKIE_FLASH_SECONDS"
   | "EDITORS_MAX"
-  | "DELEGATIONS_MAX";
+  | "DELEGATIONS_MAX"
+  | "ERASE_CODE_DAYS"
+  | "ERASE_CODE_MAX_DAYS";
 
 export const CONSTS: Readonly<Record<ConstName, number>> = {
   WEB_SESSION_HOURS: WEB_TTL_MS / HOUR_MS,
@@ -73,6 +76,9 @@ export const CONSTS: Readonly<Record<ConstName, number>> = {
   COOKIE_FLASH_SECONDS: FLASH_MAX_AGE,
   EDITORS_MAX,
   DELEGATIONS_MAX,
+  // 삭제 요청 확인 값: 기간 하나 단위로 바뀌고 다음 기간 끝까지 받는다(보인 때부터 한 기간 이상 두 기간 이내, core/erase-code.ts)
+  ERASE_CODE_DAYS: ERASE_CODE_PERIOD_MS / DAY_MS,
+  ERASE_CODE_MAX_DAYS: (2 * ERASE_CODE_PERIOD_MS) / DAY_MS,
 };
 
 /** 인라인: 글자 · 굵게 · 코드 · 링크(사이트 경로·#앵커·mailto, 생성기가 확인) · 상수 */
@@ -182,9 +188,11 @@ export function sameTitle(heading: string, caption: string): boolean {
 
 /**
  * 블록 목록 → HTML. idBase는 표 caption id(가로 스크롤 영역의 이름)의 접두다(페이지 안에서 겹치지 않게 장마다 다르게 준다).
- * h2·h3의 id는 원천의 {#id} 그대로다(영구 앵커). sectionEnd를 주면 h2 절이 끝날 때마다(다음 h2 앞과 맨 끝) 그것을 넣는다(차례로 돌아가기)
+ * h2·h3의 id는 원천의 {#id} 그대로다(영구 앵커). sectionEnd를 주면 h2 절이 끝날 때마다(다음 h2 앞과 맨 끝) 그것을 넣는다(목차 보기 링크).
+ * hang이면 h2(조) 바로 다음의 번호 목록을 항(①②③)으로 그린다(약관, legal-hang-ho-numbering). 앞 문단 뒤에 오는 번호 목록은 호(1. 2.)다
  */
-export function renderBlocks(blocks: readonly Block[], idBase: string, sectionEnd?: SafeHtml): SafeHtml {
+export function renderBlocks(blocks: readonly Block[], idBase: string, opts: { readonly sectionEnd?: SafeHtml; readonly hang?: boolean } = {}): SafeHtml {
+  const sectionEnd = opts.sectionEnd;
   let table = 0;
   let inSection = false;
   const body = blocks.map((b, i) => {
@@ -201,7 +209,7 @@ export function renderBlocks(blocks: readonly Block[], idBase: string, sectionEn
       case "ul":
         return html`<ul>${b.items.map(listItem)}</ul>`;
       case "ol":
-        return html`<ol class="steps">${b.items.map(listItem)}</ol>`;
+        return opts.hang === true && blocks[i - 1]?.t === "h2" ? html`<ol class="hang">${b.items.map(listItem)}</ol>` : html`<ol class="steps">${b.items.map(listItem)}</ol>`;
       case "pre":
         return html`<pre><code class="selectable">${b.text}</code></pre>`;
       case "table": {

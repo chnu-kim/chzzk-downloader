@@ -63,7 +63,7 @@ describe("사이트 개편 3회차 부품", () => {
           { t: "table", caption: "표 둘", head: ["k", "v"], rows: [[["1"], ["2"]]] },
         ],
         "pg",
-        end,
+        { sectionEnd: end },
       ),
     );
     expect(t.match(/toc-back/g)).toHaveLength(2);
@@ -71,7 +71,26 @@ describe("사이트 개편 3회차 부품", () => {
     expect(t).toContain('</div><p class="toc-back">x</p><h2 id="b">');
     expect(t.endsWith('</div><p class="toc-back">x</p>')).toBe(true);
     expect(t).toContain('id="pg-table-2"');
-    expect(renderHtml(renderBlocks([{ t: "p", c: ["h2 없음"] }], "pg", end))).toBe("<p>h2 없음</p>");
+    expect(renderHtml(renderBlocks([{ t: "p", c: ["h2 없음"] }], "pg", { sectionEnd: end }))).toBe("<p>h2 없음</p>");
+  });
+
+  it("renderBlocks hang: 조(h2) 바로 다음 번호 목록은 항(ol.hang), 앞 문단 뒤의 번호 목록은 호(ol.steps)다", () => {
+    const item = { c: ["x"] };
+    const t = renderHtml(
+      renderBlocks(
+        [
+          { t: "h2", id: "a", text: "제1조" },
+          { t: "ol", items: [item] },
+          { t: "h2", id: "b", text: "제2조" },
+          { t: "p", c: ["다음과 같습니다."] },
+          { t: "ol", items: [item] },
+        ],
+        "pg",
+        { hang: true },
+      ),
+    );
+    expect(t).toBe('<h2 id="a">제1조</h2><ol class="hang"><li>x</li></ol><h2 id="b">제2조</h2><p>다음과 같습니다.</p><ol class="steps"><li>x</li></ol>');
+    expect(r([{ t: "h2", id: "a", text: "A" }, { t: "ol", items: [item] }])).toContain('<ol class="steps">');
   });
 
   it("linkWords: 글 속 낱말을 차례대로 한 번씩 링크로 바꾸고, 없는 낱말은 건너뛰며 나머지 글자는 이스케이프한다", () => {

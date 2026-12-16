@@ -207,7 +207,7 @@ export const tocBack = (): SafeHtml => html`<p class="toc-back"><a href="#toc-ti
 /** 블록을 h2마다 끊어 그리고 둘째 h2부터 그 앞에 차례로 돌아가기를 둔다(마지막 절 뒤에도 하나). 목차가 없는 짧은 문서는 그대로 */
 function withTocBack(blocks: readonly Block[], idBase: string): SafeHtml {
   const h2s = blocks.filter((b) => b.t === "h2").length;
-  return h2s < TOC_MIN_H2 ? renderBlocks(blocks, idBase) : renderBlocks(blocks, idBase, tocBack());
+  return renderBlocks(blocks, idBase, h2s < TOC_MIN_H2 ? { hang: true } : { sectionEnd: tocBack(), hang: true });
 }
 
 /** 정책 목차: 조(h2)마다 한 줄. 요약 절은 목차 앞에 있으므로 넣지 않는다. 600 이상에서 두 단 */

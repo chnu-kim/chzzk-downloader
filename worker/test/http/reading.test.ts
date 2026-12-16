@@ -404,7 +404,15 @@ describe("/privacy", () => {
 describe("/terms", () => {
   it("이용약관: 시행일 time, 요약 상자, 제1조부터 제21조와 부칙, 목차", async () => {
     const t = await (await new Browser().get("/terms")).text();
-    expect(t).toContain(`<p class="meta">${COPY.effectiveLabel} <time class="num" datetime="2026-12-17">2026. 12. 17.</time></p>`);
+    expect(t).toContain(`<p class="meta">${COPY.effectiveLabel} <time class="num" datetime="2026-12-17">2026. 12. 17.</time> · <a href="#history">바뀐 점</a></p>`);
+    // 약관에도 바뀐 점(시행일·주요 내용) 절이 있다: 제4조의 게시 자리(legal-change-notice-channel-inadequate, 4회차)
+    expect(t).toContain(`<h3 id="history">바뀐 점</h3>`);
+    // 용어는 화면과 같은 ‘사용 허가’ 하나다(term-iyong-vs-sayong-heoga), 화면 아래 글자는 ‘메뉴’가 아니다(terms-link-called-menu)
+    const privacy = await (await new Browser().get("/privacy")).text();
+    for (const page of [t, privacy]) expect(page).not.toContain("이용 허가");
+    expect(t).not.toMatch(/가는 메뉴/);
+    // 처리방침 바뀐 점 표의 첫 열은 적용 기간이다(첫 판은 끝난 날까지의 범위, privacy-history-date-column)
+    expect(privacy).toMatch(/<th scope="col"[^>]*>적용 기간<\/th>/);
     expect(t).toContain('<section class="legal-summary" aria-labelledby="summary">');
     for (let i = 1; i <= 21; i++) {
       expect(count(t, new RegExp(`<h2 id="article-${i}">제${i}조 [^(<]`, "g"))).toBe(1);

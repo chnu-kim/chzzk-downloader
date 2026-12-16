@@ -21,7 +21,7 @@ import { htmlPage } from "./layout";
 import { HELP } from "./help.generated";
 import { icon } from "./icon";
 import { type Block, inlineText, keepJoins, type MdPage, renderBlocks } from "./markup";
-import { shotPicture, type WideShotName } from "./shot";
+import { shotFigure as figureOf, type WideShotName } from "./shot";
 import { dataTable, disclosure, field, linkButton, notice, type TableRow } from "./ui";
 
 type Os = LandingFile["os"];
@@ -93,8 +93,9 @@ function docLinkP(slug: string, hash = ""): SafeHtml | "" {
 
 /** 휴대폰 안내: 운영 공지(회색 알림 상자)와 모양이 다른 흰 카드. 히어로 제목·소개 아래에 둔다(4회차: 제목이 첫 화면 아래로 밀리지 않게) */
 function mobileBlock(config: Config): SafeHtml {
-  const address = field({ id: "page-address", name: "page-address", label: COPY.pageAddress, value: `${config.publicOrigin}/`, readonly: true, mono: true });
-  return html`<div class="mobile-card" id="mobile"><p class="mobile-title">${icon("monitor")}${COPY.mobileBlock}</p>${address}<p class="meta">${COPY.mobileHint}</p></div>`;
+  // 설명은 입력의 도움말(form-help, aria-describedby)이다: 낭독기가 입력에 들어가면 이 칸이 왜 있는지 함께 읽는다(관리 화면 입력과 같은 마크업, 사이트 개편 5회차)
+  const address = field({ id: "page-address", name: "page-address", label: COPY.pageAddress, help: COPY.mobileHint, value: `${config.publicOrigin}/`, readonly: true, mono: true });
+  return html`<div class="mobile-card" id="mobile"><p class="mobile-title">${icon("monitor")}${COPY.mobileBlock}</p>${address}</div>`;
 }
 
 // ---- 그림(ADR-0040) ----
@@ -107,9 +108,7 @@ export const SHOTS: { readonly jobs: WideShotName; readonly range: WideShotName 
 
 /** figure > picture(shot.ts: 휴대폰 판 → 다크 → 라이트 img) + 캡션. 히어로 그림만 그림자 틀과 즉시 읽기, 나머지는 lazy */
 export function shotFigure(name: WideShotName, alt: string, caption: string, o: { hero?: boolean } = {}): SafeHtml {
-  const hero = o.hero === true;
-  const pic = shotPicture(name, { alt, lazy: !hero });
-  return html`<figure class="shot${hero ? " shot-hero" : ""}">${pic}<figcaption>${caption}</figcaption></figure>`;
+  return figureOf(name, { alt, caption, hero: o.hero === true });
 }
 
 // ---- 랜딩 1. 서비스 공지(S11) ----
@@ -255,7 +254,8 @@ export function faqAnswerText(c: Parameters<typeof inlineText>[0]): string {
 
 /**
  * FAQ 장에서 FAQ_PICKS 순서대로 질문 제목과 그 바로 다음 문단(답의 첫 문단)을 찾아 두 열 목록을 만든다(짝수 개라 두 열이 같이 끝난다).
- * 질문 제목(h3)이 곧 답으로 가는 링크다: 카드마다 같은 이름의 ‘…에서 보기’ 줄을 두지 않는다(home-faq-card-repeated-links, 4회차).
+ * 카드 모양은 홈의 다른 격자와 같다: 검은 제목(h3) + 카드 바닥의 링크 한 줄(사이트 개편 5회차 home-faq-heading-style).
+ * 링크 글자는 ‘답 전체 보기’이고 숨은 글자로 질문을 덧붙여 링크 이름이 카드마다 다르다(보이는 글자가 이름 앞에 온다, 2.5.3)
  * 없는 id는 건너뛴다(장이 비어 있으면 전체 보기 링크만)
  */
 export function faqExcerpt(page: MdPage | undefined): SafeHtml {
@@ -267,7 +267,7 @@ export function faqExcerpt(page: MdPage | undefined): SafeHtml {
     const next = blocks[at + 1];
     // 답의 첫 문단은 평문으로 옮기고(본문 안 링크와 제목 링크가 둘이 되지 않게, 사이트 개편 3회차) 다른 장을 가리키는 끝 문장은 뺀다
     const answer = next?.t === "p" ? html`<p>${faqAnswerText(next.c)}</p>` : "";
-    return [html`<li class="feature"><h3><a href="/docs/faq#${id}">${h.text}</a></h3>${answer}</li>`];
+    return [html`<li class="feature"><h3>${h.text}</h3>${answer}<p class="card-link"><a href="/docs/faq#${id}">${COPY.landing.faqMore}<span class="sr-only">: ${h.text}</span></a></p></li>`];
   });
   return html`${items.length === 0 ? "" : html`<ul class="grid-feature help-cards faq-excerpt">${items}</ul>`}<p><a href="/docs/faq">${COPY.landing.faqAll}</a></p>`;
 }
@@ -331,8 +331,9 @@ function osFiles(d: Ok, os: Os): SafeHtml | "" {
 }
 
 /** 파일 확인(#checksums): SHA-256 표. SHA256SUMS를 읽지 못했으면 표 자리에 경고(받기 버튼은 위에 그대로) */
-function fileCheck(d: Ok): SafeHtml {
-  const known = d.rows.filter((r): r is DownloadRow & { readonly sha256: string } => r.sha256 !== null);
+function fileCheck(d: Ok, order: readonly Os[]): SafeHtml {
+  const rank = (r: DownloadRow): number => order.indexOf(osOfId(r.id));
+  const known = [...d.rows].sort((a, b) => rank(a) - rank(b)).filter((r): r is DownloadRow & { readonly sha256: string } => r.sha256 !== null);
   const how = html`<p><a href="${INSTALL_DOC}#verify">${COPY.landing.verifyLink}</a></p>`;
   if (known.length === 0) return html`<h2 id="checksums">${COPY.landing.trust.verify.title}</h2>${notice({ tone: "warning", id: "sums-unavailable", body: COPY.sumsUnavailable })}${how}`;
   // 파일 이름은 링크가 아닌 코드 글자다(밑줄이 밑줄 문자를 가리지 않는다. 받기 버튼은 위 표에 있다)
@@ -345,11 +346,12 @@ function fileCheck(d: Ok): SafeHtml {
  * 설치한 뒤(#install: 예전 설치 방법 띠의 앵커, 자기 띠): 처음 열기 → 로그인 → 받기 번호 목록 + 처음 쓰기 문서.
  * 운영체제별 설치 방법 링크는 위 파일 절마다 있어 되풀이하지 않는다. 로그인·받기 문장은 랜딩 시작 단계와 같은 키다
  */
-function afterInstall(): SafeHtml {
+function afterInstall(order: readonly Os[]): SafeHtml {
   const S = COPY.landing.steps;
   const start = docTitle("start");
-  // 1단계는 경고 창의 설치 방법을 링크 이름으로 직접 가리킨다(‘위 운영체제 절’ 같은 위치 말 대신, 사이트 개편 3회차)
-  const how = (["macos", "windows"] as const).map((k, i) => html`${i === 0 ? "" : " · "}<a href="${osAnchor(k)}">${COPY.installHow(OS_NAME[k])}</a>`);
+  // 1단계는 운영체제 셋의 설치 방법을 링크 이름으로 직접 가리킨다(‘위 운영체제 절’ 같은 위치 말 대신, 사이트 개편 3회차).
+  // 순서는 카드·파일 절·SHA 표와 같다(감지한 운영체제 먼저, 5회차 download-os-order-and-linux-step)
+  const how = order.map((k, i) => html`${i === 0 ? "" : " · "}<a href="${osAnchor(k)}">${COPY.installHow(OS_NAME[k])}</a>`);
   const open = html`<li><strong>${COPY.afterInstallOpen.title}</strong>: ${COPY.afterInstallOpen.body} ${how}</li>`;
   const steps = [open, ...[S.login, S.get].map((s) => html`<li><strong>${s.title}</strong>: ${s.body}</li>`)];
   return html`<div class="band band-surface"><div class="frame"><h2 id="install">${COPY.afterInstallTitle}</h2><p class="prose">${COPY.afterInstall}</p><ol class="steps prose">${steps}</ol>${start === null ? "" : html`<p><a href="/docs/start">${COPY.docLink(start)}</a></p>`}</div></div>`;
@@ -369,14 +371,16 @@ export function renderDownload(config: Config, m: DownloadModel): Response {
       d.kind === "none"
         ? html`<p>${COPY.noRelease}</p><div class="actions">${linkButton("/docs", COPY.seeDocs, { lg: true })}</div>`
         : notice({ tone: "warning", id: "release-unavailable", body: COPY.releaseUnavailable });
-    body = html`<div class="band"><div class="frame">${h1}${phone}${state}</div></div>${afterInstall()}`;
+    body = html`<div class="band"><div class="frame">${h1}${phone}${state}</div></div>${afterInstall(cardOrder(os))}`;
   } else {
-    const cards = html`<h2 id="os" class="sr-only">${COPY.osCardsTitle}</h2><ul class="grid-card os-cards">${cardOrder(os).map((k) => osCard(d, k, os === k))}</ul>`;
+    // 카드·파일 절·SHA 표·설치한 뒤 링크가 모두 한 순서다(감지한 운영체제 먼저, 나머지는 OS_ORDER, 사이트 개편 5회차)
+    const order = cardOrder(os);
+    const cards = html`<h2 id="os" class="sr-only">${COPY.osCardsTitle}</h2><ul class="grid-card os-cards">${order.map((k) => osCard(d, k, os === k))}</ul>`;
     const top = html`<div class="band"><div class="frame">${h1}<p class="meta num">${COPY.latestLine(d.version, dateOf(d.pubDate))}</p>${phone}${cards}</div></div>`;
     // 운영체제 절 셋은 h2 하나 아래 h3다(띠 h2와 크기가 둘로 갈리지 않는다, 사이트 개편 3회차)
-    const files = html`<div class="band band-surface"><div class="frame"><h2 id="files">${COPY.osFilesSection}</h2>${OS_ORDER.map((k) => osFiles(d, k))}</div></div>`;
-    const check = html`<div class="band"><div class="frame">${fileCheck(d)}</div></div>`;
-    body = html`${top}${files}${check}${afterInstall()}`;
+    const files = html`<div class="band band-surface"><div class="frame"><h2 id="files">${COPY.osFilesSection}</h2>${order.map((k) => osFiles(d, k))}</div></div>`;
+    const check = html`<div class="band"><div class="frame">${fileCheck(d, order)}</div></div>`;
+    body = html`${top}${files}${check}${afterInstall(order)}`;
   }
   return htmlPage(config, 200, COPY.downloadsTitle, body, { shell: "band", nav: { kind: "anon" }, path: "/download", index: true, og: COPY.downloadOg });
 }

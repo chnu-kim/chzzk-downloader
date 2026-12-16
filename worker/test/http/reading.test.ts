@@ -430,7 +430,7 @@ describe("/terms", () => {
     expect(t).toContain('<section class="legal-summary" aria-labelledby="summary">');
     for (let i = 1; i <= 21; i++) {
       expect(count(t, new RegExp(`<h2 id="article-${i}">제${i}조 [^(<]`, "g"))).toBe(1);
-      expect(t).toContain(`<li><a href="#article-${i}">제${i}조 `);
+      expect(t).toMatch(new RegExp(`<li><a href="#article-${i}">제${i}조[ \u00a0]`));
     }
     expect(t).toContain('<h2 id="addenda">부칙</h2>');
     // 날짜는 D49 형식이다(사이트 개편 5회차 legal-date-format-mixed)

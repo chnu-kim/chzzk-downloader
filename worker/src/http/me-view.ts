@@ -110,12 +110,17 @@ function signInBlock(): SafeHtml {
   return html`<p>${COPY.meLead}</p><div id="start" class="cta">${consentBlock(undefined, COPY.landing.consent.revokeHere)}<form method="post" action="/auth/web/start"><button type="submit" class="btn btn-primary btn-lg">${COPY.loginWithChzzk}</button></form>${consentAfter()}</div><p class="muted">${COPY.loginTwice}</p>`;
 }
 
-/** 사용 허가 상태 한 줄. 허가가 없으면 그 이유를 푸는 도움말로 잇는다 */
-function accessLine(m: MemberModel): SafeHtml | "" {
+/** 사용 허가 상태: 채널 이름 줄 옆의 배지(이 화면에서 가장 중요한 상태라 본문 문장이 아니라 표지로, 사이트 개편 5회차 me-account-bar-type-mix) */
+function accessBadge(m: MemberModel): SafeHtml | "" {
   if (m.allowed === null) return "";
-  if (m.allowed) return html`<p>${COPY.meAccess.allowed}</p>`;
+  return html` <span class="badge">${m.allowed ? COPY.meAccess.allowed : COPY.meAccess.notAllowed}</span>`;
+}
+
+/** 허가가 없으면 그 이유를 푸는 도움말 링크(보조 줄) */
+function accessHelp(m: MemberModel): SafeHtml | "" {
+  if (m.allowed !== false) return "";
   const t = HELP.find((h) => h.id === "login-denied")?.title;
-  return html`<p>${COPY.meAccess.notAllowed}${t === undefined ? "" : html` <a href="/help#login-denied">${COPY.helpTitle}: ${t}</a>`}</p>`;
+  return t === undefined ? "" : html`<p class="meta"><a href="/help#login-denied">${COPY.helpTitle}: ${t}</a></p>`;
 }
 
 /** 내 정보 지우기(처리방침 제10조): 요청 방법 + 확인 값(웹 로그인과 무관, 기한 표시) + 지우면 생기는 일 */
@@ -155,7 +160,7 @@ function memberBody(nav: Nav, m: MemberModel): SafeHtml {
       ? html`<section aria-labelledby="admin"><h2 id="admin">${COPY.adminLink}</h2><ul class="status-links"><li><a href="/admin">${COPY.adminScreen}</a></li></ul></section>`
       : "";
   // 로그아웃은 테두리 버튼 하나(로그인 상태의 채움 버튼은 0개). 계정 영역 안, 채널 이름 줄 옆이다
-  const account = html`<div class="account-bar"><div><p class="lead">${COPY.signedInAs(name)}</p><p class="meta">${COPY.webSessionEnds(kst(m.expiresAt))}</p>${accessLine(m)}</div><div class="actions">${postButton("/auth/web/logout", m.csrf, COPY.logout, { lg: true })}</div></div>`;
+  const account = html`<div class="account-bar"><div><p class="lead">${COPY.signedInAs(name)}${accessBadge(m)}</p><p class="meta">${COPY.webSessionEnds(kst(m.expiresAt))}</p>${accessHelp(m)}</div><div class="actions">${postButton("/auth/web/logout", m.csrf, COPY.logout, { lg: true })}</div></div>`;
   return html`${account}${devicesSection(m)}${editorsSection(m)}${admin}${deleteSection(m, name, nav.kind === "member" && nav.isAdmin)}`;
 }
 

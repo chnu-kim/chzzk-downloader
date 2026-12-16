@@ -5,7 +5,7 @@ import { MIN_OS } from "../../src/core/landing";
 import { anchorTitle, COMMON_PROBLEMS, DOC_SLUGS, docOf, FAQ_SLUG, pagerNeighbors, TOC_MIN_H2 } from "../../src/http/docs-view";
 import { DOCS, DOCS_NAV } from "../../src/http/docs.generated";
 import { HELP } from "../../src/http/help.generated";
-import { type Block, inlineText } from "../../src/http/markup";
+import { type Block, inlineText, tocLabel } from "../../src/http/markup";
 import { DELEGATIONS_MAX, EDITORS_MAX, INVITE_TTL_MS } from "../../src/store/delegation";
 
 /** 줄바꿈 묶음(span.tok: 코드 블록의 짧은 낱말·목차 항목의 끝 두 낱말, 4회차)을 벗긴 글자 */
@@ -165,8 +165,8 @@ describe("문서 목록·이전/다음·이 페이지에서", () => {
       if (h2s.length >= TOC_MIN_H2 && page.slug !== FAQ_SLUG) {
         expect(hrefsIn(toc)).toEqual(h2s.map((h) => `#${h.id}`));
         for (const h of h2s) expect(untok(toc).replaceAll("\u00a0", " ")).toContain(`<a href="#${h.id}">${h.text}</a>`);
-        // 목차 항목은 끝 두 낱말을 한 덩어리로 묶는다(세 낱말 이상)
-        for (const h of h2s) if (h.text.split(" ").length >= 3) expect(toc).toContain(`${h.text.split(" ").slice(-2).join("\u00a0")}</a>`);
+        // 목차 항목은 두 줄이면 가운데 한 곳에서만 줄이 바뀐다(tocLabel, 5회차)
+        for (const h of h2s) expect(toc).toContain(`${tocLabel(h.text)}</a>`);
       } else {
         expect(toc).toBe("");
       }
@@ -300,14 +300,14 @@ describe("문서 본문의 사실은 코드 상수와 같다", () => {
 });
 
 describe("문서의 앱 화면 그림(spec-design §8.1, ADR-0040)", () => {
-  it("/docs/range는 구간 카드, /docs/settings는 설정 그림: 다크 source + 라이트 img, 비지 않은 alt, 캡션에 촬영 OS와 예시", async () => {
-    for (const [slug, shot, w, h] of [["range", "shot-range", 720, 560], ["settings", "shot-settings", 720, 515]] as const) {
+  it("/docs/range·download는 구간 카드, /docs/settings는 설정 그림, /docs/jobs는 다운로드 목록: 다크 source + 라이트 img, 비지 않은 alt, 캡션에 촬영 OS와 예시(5회차 docs-missing-figures)", async () => {
+    for (const [slug, shot, w, h] of [["range", "shot-range", 720, 560], ["download", "shot-range", 720, 560], ["settings", "shot-settings", 720, 516], ["jobs", "shot-jobs-wide", 960, 700]] as const) {
       const t = mainOf(await (await new Browser().get(`/docs/${slug}`)).text());
       expect(count(t, /<figure class="shot">/g)).toBe(1);
       const fig = /<figure class="shot">[\s\S]*?<\/figure>/.exec(t)?.[0] ?? "";
       expect(fig).toMatch(new RegExp(`<source media="\\(prefers-color-scheme: dark\\)" srcset="/assets/${shot}-dark\\.[0-9a-f]+\\.webp" width="${w}" height="${h}">`));
       expect(fig).toMatch(new RegExp(`<img src="/assets/${shot}-light\\.[0-9a-f]+\\.webp" alt="[^"]+" width="${w}" height="${h}" loading="lazy">`));
-      expect(fig).toContain("(Windows 화면). 그림 속 채널과 영상은 예시입니다.</figcaption>");
+      expect(fig).toContain('(Windows 화면). 그림 속 채널과 영상은 예시입니다.<a class="shot-full shot-full-light"');
     }
   });
 
@@ -316,6 +316,8 @@ describe("문서의 앱 화면 그림(spec-design §8.1, ADR-0040)", () => {
 function sameNameLinks(t: string): string[] {
   const m = new Map<string, Set<string>>();
   for (const x of t.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)) {
+    // 넓은 판 링크의 다크 판은 라이트 판과 같은 그림이고 CSS가 한쪽만 보인다(5회차)
+    if ((x[1] ?? "").includes("shot-full-dark")) continue;
     const href = /href="([^"]*)"/.exec(x[1] ?? "")?.[1] ?? "";
     const name = (/aria-label="([^"]*)"/.exec(x[1] ?? "")?.[1] ?? (x[2] ?? "").replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
     m.set(name, (m.get(name) ?? new Set()).add(href));

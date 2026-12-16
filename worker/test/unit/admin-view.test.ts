@@ -52,6 +52,8 @@ describe("renderAdmin", () => {
     expect(t).not.toContain('action="/admin/disallow"');
     expect(t).toContain(`<span class="muted">${COPY.adminsTitle}</span>`);
     expect(t).not.toContain("tone-danger");
+    // 거부 기록 행의 동작 줄은 [허가] 한 줄 + 나머지 두 칸으로 쌓이는 묶음이다
+    expect(t).toContain('<div class="actions actions-split">');
   });
 
   it("표 다섯: caption·th scope·가로 스크롤 영역(탭 정지 없음)·동작 열 머리(.sr-only)·휴대폰 카드용 data-label", async () => {

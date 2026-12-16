@@ -84,6 +84,26 @@ async function smallTargets(page: Page): Promise<string[]> {
 const overflowX = (page: Page) =>
   page.evaluate(() => ({ scroll: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), client: document.documentElement.clientWidth }));
 
+/**
+ * 안에서 가로로 넘치는 표 스크롤 상자(.scroll). 문서가 넓어지지 않아도 상자 안에서 잘리면 키보드로 볼 수 없다(tabindex를 두지 않는다,
+ * 5회차 privacy-pairs-table-320-overflow·admin-sessions-table-overflow-desktop). 모든 표는 넘치지 않게 줄을 바꾸거나 카드로 쌓인다
+ */
+const scrollBoxesOverflowing = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll(".scroll")]
+      .filter((el) => el.getClientRects().length > 0 && el.scrollWidth > el.clientWidth + 0.5)
+      .map((el) => `${(el.querySelector("caption")?.textContent ?? "").trim().slice(0, 24)} ${el.scrollWidth}>${el.clientWidth}`),
+  );
+
+/** 보이는 h2 가운데 글자가 h1보다 작지 않은 것(제목 위계 h1 > h2, 5회차 download-h1-same-as-h2) */
+const h2NotSmaller = (page: Page) =>
+  page.evaluate(() => {
+    const h1 = document.querySelector("h1");
+    if (h1 === null) return [];
+    const size = (e: Element) => parseFloat(getComputedStyle(e).fontSize);
+    return [...document.querySelectorAll("h2")].filter((h) => h.getClientRects().length > 0 && size(h) >= size(h1)).map((h) => `${(h.textContent ?? "").trim().slice(0, 20)} ${size(h)}px ≥ h1 ${size(h1)}px`);
+  });
+
 /** Tab으로 한 바퀴 돌며 포커스 링이 없는 요소를 모은다(forced-colors) */
 async function focusRingMissing(page: Page): Promise<{ visited: number; missing: string[] }> {
   const missing: string[] = [];
@@ -125,6 +145,8 @@ for (const vp of VIEWPORTS) {
           const { scroll, client } = await overflowX(page);
           expect.soft(scroll, `가로 스크롤(scrollWidth ${scroll} > clientWidth ${client})`).toBeLessThanOrEqual(client);
           expect.soft(await page.locator(".btn-primary").count(), "채움 버튼(.btn-primary)은 페이지에 하나 이하").toBeLessThanOrEqual(1);
+          expect.soft(await scrollBoxesOverflowing(page), "안에서 넘치는 표 스크롤 상자").toEqual([]);
+          expect.soft(await h2NotSmaller(page), "h1보다 작지 않은 h2").toEqual([]);
 
           if (mode.forcedColors === "active") {
             const { visited, missing } = await focusRingMissing(page);
@@ -185,10 +207,24 @@ test.describe("320 리플로우", () => {
       expect(await page.locator('main[data-scale="reading"]').count()).toBe(1);
       const { scroll, client } = await overflowX(page);
       expect(scroll, `scrollWidth ${scroll} > clientWidth ${client}`).toBeLessThanOrEqual(client);
+      expect(await scrollBoxesOverflowing(page), "안에서 넘치는 표 스크롤 상자").toEqual([]);
       expect(csp).toEqual([]);
     });
   }
 });
+
+// 노트북 폭(1024)·200% 확대 경계 근처(900): 열 많은 관리 표(복구 횟수 열이 있는 활성 로그인)가 UI 열을 넘지 않는다(5회차)
+for (const width of [1024, 900]) {
+  test.describe(`${width} 표 폭`, () => {
+    test.use({ viewport: { width, height: 800 } });
+    for (const p of PAGES.filter((x) => x.name.startsWith("admin") || x.name.startsWith("me-"))) {
+      test(p.name, async ({ page }) => {
+        await open(page, p.build);
+        expect(await scrollBoxesOverflowing(page), "안에서 넘치는 표 스크롤 상자").toEqual([]);
+      });
+    }
+  });
+}
 
 test("페이지 목록은 서른일곱이고 이름이 겹치지 않는다", () => {
   expect(PAGES.length).toBe(37);

@@ -90,8 +90,10 @@ h3 {
   line-height: var(--leading-sub);
   font-weight: var(--weight-strong);
 }
-/* 랜딩 h1 하나: 48/56(읽기 척도 블록이 600 미만에서 32/40) */
-h1.hero {
+/* 띠 셸 h1(랜딩 히어로·설치 파일): 48/56(읽기 척도 블록이 600 미만에서 32/40). 띠 h2(section 32)보다 늘 크다(h1 > h2, 사이트 개편 5회차
+   download-h1-same-as-h2. 갤러리가 모든 페이지에서 h1 글자가 h2보다 큰지 본다) */
+h1.hero,
+.page-band h1 {
   font-size: var(--text-hero);
   line-height: var(--leading-hero);
 }
@@ -239,13 +241,15 @@ code {
   gap: var(--gap-sibling) var(--space-16);
   min-height: var(--site-header-h);
 }
+/* 사이트 이름(워드마크) 15/600 > 메뉴 14/400 > 배지 12(사이트 개편 5회차 brand-wordmark-smaller-than-nav) */
 a.site-name {
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);
   min-height: var(--hit-min);
   color: var(--fg);
-  font-size: var(--text-body);
+  font-size: var(--text-title);
+  line-height: var(--leading-title);
   font-weight: var(--weight-strong);
   text-decoration: none;
 }
@@ -398,10 +402,8 @@ nav[data-scale="reading"] {
   padding-top: var(--space-32);
   padding-bottom: var(--space-48);
 }
-/* 800 열은 틀 가운데에 선다(1280에서 오른쪽 320이 비지 않게, 상태 판과 같은 가운데 규칙. 사이트 개편 3회차) */
-.frame.page-ui {
-  max-width: calc(var(--content-max) + 2 * var(--space-32));
-}
+/* 800 열은 틀 왼쪽 기준선(머리글 마크·띠·문서 셸과 같은 x)에 선다(사이트 개편 5회차 content-left-edge-varies: 3회차의 가운데 정렬은
+   제목이 머리글 마크와 어긋났다). 목차가 있는 관리 화면은 1200 이상에서 오른쪽 목차 열을 둔다(아래 1200 절) */
 .page-ui > * {
   max-width: var(--content-max);
 }
@@ -428,6 +430,17 @@ nav[data-scale="reading"] {
 }
 .page-ui section > * + * {
   margin-top: var(--space-12);
+}
+/* 표로 끝나는 절 다음에 구분선이 있는 절이 오면 표 마지막 행의 아랫선을 지운다(선 두 줄이 50 간격으로 겹치지 않게, 5회차) */
+.page-ui > section:has(+ section) > .scroll:last-child > table > tbody > tr:last-child,
+.page-ui > section:has(+ section) > .scroll:last-child > table > tbody > tr:last-child > :is(th, td),
+.page-ui > section:has(+ section) > table:last-child > tbody > tr:last-child,
+.page-ui > section:has(+ section) > table:last-child > tbody > tr:last-child > :is(th, td) {
+  border-bottom: 0;
+}
+/* 페이지 머리의 알림(flash·오류 요약)과 제목 사이는 24(제목에 눌려 붙지 않게, 5회차 error-summary-flush-h1) */
+:is(.page-ui, .page-status, .doc-main) > section:has(> .notice):first-child + * {
+  margin-top: var(--space-24);
 }
 /* UI 셸의 표지 있는 목록(차단하면 생기는 일 등): 앱 척도라 항목 사이를 조금 띄운다 */
 .page-ui ul:not([class]) > li + li {
@@ -688,6 +701,35 @@ th .id-line {
   color: var(--fg-muted);
   font-size: var(--text-small);
   line-height: var(--leading-small);
+}
+/* 문서 그림: 본문 열(680)보다 넓은 800까지(그림 속 앱 글자가 원래 크기 이상, 5회차). 절(section) 안의 그림도 같다 */
+.doc-main > section {
+  max-width: none;
+}
+.doc-main > section > * {
+  max-width: var(--reading-max);
+}
+.doc-main figure.shot {
+  max-width: var(--content-max);
+}
+.doc-main figure.shot .shot-wide img {
+  width: 100%;
+}
+/* 홈 기능 그림(구간 카드): 960 이상에서 그림 800 + 오른쪽 캡션 열. 틀 오른쪽 440이 비지 않고 그림이 원래 크기 이상이다(5회차 half-width-content-void) */
+@media (min-width: 960px) {
+  .page-band .grid-feature + .shot {
+    display: grid;
+    grid-template-columns: minmax(0, var(--content-max)) minmax(calc(var(--space-96) * 2), 1fr);
+    column-gap: var(--space-40);
+    align-items: end;
+    max-width: none;
+  }
+  .page-band .grid-feature + .shot .shot-wide img {
+    width: 100%;
+  }
+  .page-band .grid-feature + .shot > figcaption {
+    margin-top: 0;
+  }
 }
 
 /* 다열 격자: auto-fill + minmax(min(100%, 토큰), 1fr)만(ADR-0037) */
@@ -950,6 +992,8 @@ td .btn {
 /* 목차 링크는 낱말 단위로만 줄을 바꾼다(‘…처리방침’의 한 음절만 다음 줄로 떨어지지 않게, 사이트 개편 3회차) */
 .toc a {
   word-break: keep-all;
+  /* 붙박인 목차가 초점 링크를 스크롤로 맞출 때 포커스 링(2 + 간격 2)이 상자 끝에 잘리지 않게 */
+  scroll-margin-block: var(--space-8);
 }
 /* 차례로 돌아가기(긴 문서의 절 끝): 오른쪽 목차 열이 붙어 있는 1200 이상에서는 숨긴다 */
 .toc-back {
@@ -1016,6 +1060,10 @@ td .btn {
   font-weight: var(--weight-regular);
 }
 
+/* 알림 아이콘(20)은 첫 줄 가운데에 선다(줄 높이 28에서 위로 4 붙던 것, 5회차 notice-icon-vertical-offset) */
+.notice:is(.notice-inline, .notice-banner) > .icon {
+  margin-top: calc((1lh - var(--icon-md)) / 2);
+}
 /* 콜아웃(정보·주의): ui.css Notice 위에 읽기 척도 간격만 */
 main[data-scale="reading"] .notice {
   padding: var(--space-12) var(--space-16);
@@ -1197,8 +1245,15 @@ th:has(> .when) {
   white-space: nowrap;
 }
 /* 거부 기록 표는 동작 버튼이 셋이라 시각 칸까지 한 줄이면 UI 열(800)을 넘어 [지우기]가 가로 스크롤 뒤로 숨었다: 이 표의 시각은 날짜와 시각 사이에서 줄을 바꿀 수 있다 */
-table:has(> caption#tbl-denied) td:has(> .when) {
+table:has(> caption#tbl-denied) td:has(> .when),
+table:has(> caption#tbl-sessions) td:has(> .when) {
   white-space: normal;
+}
+/* 활성 로그인 표: 복구 횟수 열이 생기면 시각 칸 둘과 기기 칸이 한 줄이어서 표가 UI 열(800)을 넘어 [끊기]가 가로 스크롤 뒤로 숨었다(5회차
+   admin-sessions-table-overflow-desktop). 시각은 날짜와 시각 사이에서, 복구 열 머리는 낱말 사이에서 줄을 바꾼다 */
+table:has(> caption#tbl-sessions) th.num {
+  white-space: normal;
+  word-break: keep-all;
 }
 /* 키 표(첫 열이 키 하나): 키 열은 내용 폭 */
 table:has(th[scope="row"] > kbd:only-child) th[scope="row"] {
@@ -1450,6 +1505,30 @@ ol.hangul {
   .page-ui table.stack td.cell-action form {
     width: 100%;
   }
+  /* 카드 폭으로 늘어난 표 버튼은 휴대폰과 같은 높이·글자(얇고 긴 상자가 빈 입력 칸처럼 보이지 않게, 5회차 stacked-table-thin-buttons-600-879) */
+  .page-ui table.stack td .btn {
+    min-height: var(--control-h-lg);
+    font-size: var(--text-body);
+    line-height: var(--leading-body);
+  }
+  /* 카드로 쌓은 거부 기록 행: 주 동작 [허가]만 카드 폭, [차단…]·[지우기]는 8 띄운 아래 줄 두 칸(5회차 admin-mobile-denied-actions-stacked).
+     [차단…]은 확인 판으로 가는 링크라 위험 톤을 쓰지 않는다(D54: 위험 톤은 되돌릴 수 없는 최종 버튼에만) */
+  .page-ui table.stack td .actions-split {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-8);
+  }
+  .page-ui table.stack td .actions-split > :first-child:not(:only-child) {
+    grid-column: 1 / -1;
+    margin-bottom: var(--space-8);
+  }
+  .page-ui table.stack td .actions-split > :only-child {
+    grid-column: 1 / -1;
+  }
+  .page-ui table.stack td .actions-split .btn,
+  .page-ui table.stack td .actions-split > form {
+    width: 100%;
+  }
 }
 
 /* ---------- 문서 셸 960 이상: 목록 보임(왼쪽 열). 1200 이상: 목차 오른쪽 열(선택자는 모두 .doc-shell로 시작) ---------- */
@@ -1469,27 +1548,30 @@ ol.hangul {
   }
   .doc-shell .doc-solo .doc-main > .doc-cards {
     max-width: none;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
+/* 앱 화면 그림이 있는 문서(:has(figure.shot))는 오른쪽 목차 열을 두지 않는다: 목차는 1200 미만처럼 요지 아래 상자이고, 그림이 본문 열(680)보다
+   넓은 800까지 선다(그림 속 앱 글자 11px이 12px 아래로 줄지 않게, 사이트 개편 5회차 desktop-figure-text-too-small) */
 @media (min-width: 1200px) {
-  .doc-shell .doc-main {
+  .doc-shell .doc-main:not(:has(figure.shot)) {
     display: grid;
     grid-template-columns: minmax(0, var(--reading-max)) var(--docs-toc-w);
     column-gap: var(--space-40);
     align-content: start;
   }
-  .doc-shell .doc-main > * {
+  .doc-shell .doc-main:not(:has(figure.shot)) > * {
     grid-column: 1;
   }
   /* 정책 목차는 오른쪽 열에서 한 단 */
   .doc-shell .doc-main > .toc-legal ul {
     column-count: 1;
   }
-  .doc-shell .toc-back {
+  .doc-shell .doc-main:not(:has(figure.shot)) .toc-back {
     display: none;
   }
-  .doc-shell .doc-main > .toc {
+  .doc-shell .doc-main:not(:has(figure.shot)) > .toc {
     grid-column: 2;
     grid-row: 1 / span 99;
     align-self: start;
@@ -1503,6 +1585,8 @@ ol.hangul {
     overscroll-behavior: contain;
     padding: var(--space-4);
     margin-inline: calc(-1 * var(--space-4));
+    /* 초점 링크를 스크롤로 맞출 때 상자 위아래 끝에서 8을 비운다(포커스 링 아래 변이 잘리지 않게, 5회차 sticky-toc-focus-ring-clipped) */
+    scroll-padding-block: var(--space-8);
     background: none;
     border: 0;
   }
@@ -1564,11 +1648,31 @@ ol.hangul {
     width: 100%;
     mask-image: linear-gradient(to right, var(--fg) calc(100% - var(--space-48)), transparent);
   }
-  .shot-full {
-    display: inline-flex;
+  /* 넓은 판 링크는 캡션 끝 한 줄. 보던 색 판(라이트·다크) 하나만 보인다 */
+  .shot-full-light {
+    display: flex;
     align-items: center;
     min-height: var(--hit-min);
     margin-top: var(--space-4);
+  }
+  /* UI 셸의 입력 칸과 버튼은 휴대폰에서 36(표 동작·큰 버튼과 같은 높이 하나, 5회차 mobile-thin-full-width-buttons) */
+  .page-ui .field,
+  .page-ui .btn {
+    min-height: var(--control-h-lg);
+  }
+  .page-ui .btn {
+    font-size: var(--text-body);
+    line-height: var(--leading-body);
+  }
+  /* 두 열(이름 · 값) 표: 이름 칸은 최소 6글자 폭에서 낱말 단위로, 값 칸은 긴 메일 주소·URL도 칸 안에서 줄을 바꾼다(320 폭에서 넘치지 않게, 5회차) */
+  table.pairs th[scope="row"] {
+    min-width: calc(var(--label-w) + var(--space-16));
+    word-break: keep-all;
+  }
+  .doc-main:has(> .legal-summary) table.pairs td,
+  table.pairs td {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   /* 머리글 두 줄: nav가 이름 아래로 내려간다 */
   .site-nav {
@@ -1671,6 +1775,24 @@ ol.hangul {
   table.stack td.cell-action form {
     width: 100%;
   }
+  /* 카드로 쌓은 거부 기록 행: 주 동작 [허가]만 카드 폭, [차단…]·[지우기]는 8 띄운 아래 줄 두 칸(5회차 admin-mobile-denied-actions-stacked).
+     [차단…]은 확인 판으로 가는 링크라 위험 톤을 쓰지 않는다(D54: 위험 톤은 되돌릴 수 없는 최종 버튼에만) */
+  table.stack td .actions-split {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-8);
+  }
+  table.stack td .actions-split > :first-child:not(:only-child) {
+    grid-column: 1 / -1;
+    margin-bottom: var(--space-8);
+  }
+  table.stack td .actions-split > :only-child {
+    grid-column: 1 / -1;
+  }
+  table.stack td .actions-split .btn,
+  table.stack td .actions-split > form {
+    width: 100%;
+  }
   /* 큰 버튼은 전폭 */
   .btn-lg,
   .btn-xl {
@@ -1700,6 +1822,45 @@ ol.hangul {
   }
   .status-card {
     padding: var(--space-20);
+  }
+}
+
+@media (max-width: 599px) and (prefers-color-scheme: dark) {
+  .shot-full-light {
+    display: none;
+  }
+  .shot-full-dark {
+    display: flex;
+    align-items: center;
+    min-height: var(--hit-min);
+    margin-top: var(--space-4);
+  }
+}
+
+/* ---------- 관리 화면 1200 이상: 목차를 오른쪽 열에(문서 셸과 같은 규칙, 5회차 content-left-edge-varies) ---------- */
+@media (min-width: 1200px) {
+  .page-ui:has(> .toc) {
+    display: grid;
+    grid-template-columns: minmax(0, var(--content-max)) var(--docs-toc-w);
+    column-gap: var(--space-40);
+    align-content: start;
+  }
+  .page-ui:has(> .toc) > * {
+    grid-column: 1;
+  }
+  .page-ui:has(> .toc) > .toc {
+    grid-column: 2;
+    grid-row: 1 / span 99;
+    align-self: start;
+    position: sticky;
+    top: var(--space-24);
+    width: auto;
+    min-width: 0;
+    margin-top: 0;
+    max-height: calc(100dvh - 2 * var(--space-24));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: var(--space-8);
   }
 }
 

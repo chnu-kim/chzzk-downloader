@@ -1,7 +1,9 @@
 // 웹 페이지용 앱 화면 그림(ADR-0040, docs/design/system/web.md §10). app-shots.mjs가 app/의 Playwright로 돈다(설정 app-shots.config.mjs).
 // 실제 앱(app/dist) + 가짜 백엔드 시나리오(app/e2e/screens-data.ts의 합성 데이터)로 찍는다. 앱 코드는 바꾸지 않는다.
 //
-// 그림마다 라이트·다크 두 벌을 기기 배율 2로 찍어 WebP로 worker/assets/<이름>-<light|dark>.webp에 쓴다(파일 픽셀 = CSS 크기 × 2).
+// 그림마다 라이트·다크 두 벌을 기기 배율 2.5로 찍어 WebP로 worker/assets/<이름>-<light|dark>.webp에 쓴다(파일 픽셀 = CSS 크기 × 2.5).
+// 2.5인 까닭(사이트 개편 5회차): 히어로는 틀 폭 1120, 홈·문서 그림은 800까지 그려 배율 2 파일로는 고해상도(DPR 2) 화면에서 늘어나 흐렸다.
+// CSS 크기는 모두 짝수라 파일 픽셀이 정수다
 // OS는 모두 Windows다(단축키 표시가 Ctrl, 캡션이 "Windows 화면"). 시계는 고정 시각이라 남은 시간 같은 글자가 실행마다 같다.
 // 시나리오에서 바꾸는 것은 셋이다: 업데이트 안내 줄을 끈다(그림 속 가짜 버전 번호가 사이트 버전과 헷갈린다),
 // 저장 폴더를 Windows 모양의 합성 경로로 바꾼다(가짜 백엔드 기본값은 /e2e/videos라 Windows 화면과 맞지 않는다),
@@ -63,10 +65,12 @@ const NARROW_W = 300;
 const CLIP_JOBS = { y: 44, h: 634 };
 /** 구간 카드: 카드 위(120)부터 ‘저장될 이름’ 줄 아래, 카드 바닥 줄 경계(500)까지. 구간 줄·화질 목록·저장 폴더·파일 이름 칸의 왼쪽 */
 const CLIP_RANGE = { y: 112, h: 388 };
-/** 설정: 제목부터 받기 묶음의 넷째 행(영상 하나의 최대 속도) 아래 경계선(366)까지. 행 가운데에서 자르지 않는다 */
-const CLIP_SETTINGS_NARROW_H = 367;
-/** 설정 넓은 판: 받기 묶음의 일곱째 행(받은 영상에 제목과 표지 넣기) 아래 경계선(514)까지 */
-const CLIP_SETTINGS_H = 515;
+/** 설정: 제목부터 받기 묶음의 넷째 행(영상 하나의 최대 속도) 아래 경계선(366) 다음 한 줄까지(짝수: 배율 2.5에서 정수 픽셀). 행 가운데에서 자르지 않는다 */
+const CLIP_SETTINGS_NARROW_H = 368;
+/** 설정 넓은 판: 받기 묶음의 일곱째 행(받은 영상에 제목과 표지 넣기) 아래 경계선(514) 다음 한 줄까지(짝수) */
+const CLIP_SETTINGS_H = 516;
+/** 기기 배율(파일 픽셀 = CSS 크기 × 2.5, app-shots.config.mjs·worker-gen SHOT_SCALE과 같다) */
+const SCALE = 2.5;
 /**
  * 완료 시각: 촬영 시계(T0, 방송 다음 날 2026. 10. 4. 오후 10:30) 바로 전인 같은 날 오후 9:47(shot-sample-data-placeholder:
  * 예전 값은 T0보다 뒤인 1월 1일 오전 8:00이라 기본값처럼 보였다)
@@ -77,6 +81,12 @@ const withEta = (p: ReturnType<typeof prog>): ReturnType<typeof prog> => {
   const total = p.totalBytes ?? p.totalBytesEstimate;
   return total === null || p.speedBps === null ? p : { ...p, etaSecs: Math.round((total - p.bytes) / p.speedBps) };
 };
+/**
+ * 조각으로 받는 행: 받은 크기를 조각 진행률(1,210/5,580 ≈ 21.7%)과 같은 비율로 둔다(shot-progress-percent-mismatch: 1.2GB / 약 5.1GB = 23.5%가
+ * 21%와 어긋났다). 남은 시간은 withEta가 다시 계산한다
+ */
+const HLS_TOTAL = 5_476_083_302;
+const hlsHero = () => hlsProg({ bytes: Math.round((HLS_TOTAL * 1210) / 5580), totalBytesEstimate: HLS_TOTAL });
 /** 넓은 판: 받는 중 둘(진행 막대·속도·남은 시간) → 대기 하나 → 완료 하나. 마지막 카드가 그림 안에서 끝난다(카드 머리만 보이다 잘리지 않게) */
 const HERO_WIDE: Screen = {
   id: '웹 히어로(넓은 판)',
@@ -84,7 +94,7 @@ const HERO_WIDE: Screen = {
   scenario: () => ({
     jobs: [
       job(1, { title: TITLES.a, channelName: CHANNEL, status: 'running', progress: withEta(prog()) }),
-      job(2, { title: TITLES.b, channelName: CHANNEL, status: 'running', playbackKind: 'liveRewindHls', progress: withEta(hlsProg()) }),
+      job(2, { title: TITLES.b, channelName: CHANNEL, status: 'running', playbackKind: 'liveRewindHls', progress: withEta(hlsHero()) }),
       job(3, { title: TITLES.c, channelName: CHANNEL, status: 'queued' }),
       job(5, { title: TITLES.e, channelName: CHANNEL, kind: 'clip', qualityLabel: '720p', status: 'completed', finalBytes: 52_428_800, finishedAt: FINISHED_AT }),
     ],
@@ -93,9 +103,14 @@ const HERO_WIDE: Screen = {
 };
 /** 구간 카드: app 장면 card-range의 동작 그대로, 파일 이름 머리 날짜를 방송일(2026. 10. 3.)과 맞춘 영상 정보로 */
 const RANGE_BASE = bySlug('card-range');
-// 파일 이름은 기본 규칙({prefix} {channel} - {title})대로 만든 전체 제목이다(문서가 말하는 규칙과 그림이 같다)
+// 파일 이름은 기본 규칙({prefix} {channel} - {title})대로 만든 전체 제목이다(문서가 말하는 규칙과 그림이 같다).
+// 제목은 히어로 첫 영상과 같은 예시 방송이고(shot-sample-data-placeholder), 480p에도 예상 크기가 보이게 비트레이트를 준다(문서: 길이를 알면 화질마다 예상 크기)
 const RANGE_BASE_R = resolved();
-const RANGE_R = resolved({ meta: { ...RANGE_BASE_R.meta, channelName: CHANNEL }, suggestedFileName: `[261003] ${CHANNEL} - ${RANGE_BASE_R.meta.title}` });
+const RANGE_R = resolved({
+  meta: { ...RANGE_BASE_R.meta, channelName: CHANNEL, title: TITLES.a },
+  qualities: RANGE_BASE_R.qualities.map((q) => (q.bandwidth === null ? { ...q, bandwidth: 1_500_000 } : q)),
+  suggestedFileName: `[261003] ${CHANNEL} - ${TITLES.a}`,
+});
 const RANGE: Screen = {
   ...RANGE_BASE,
   slug: 'web-range',
@@ -154,7 +169,7 @@ for (const shot of SHOTS) {
       await page.mouse.move(0, 0);
       await page.clock.runFor(500);
 
-      expect(await page.evaluate(() => devicePixelRatio), '기기 배율 2').toBe(2);
+      expect(await page.evaluate(() => devicePixelRatio), '기기 배율 2.5').toBe(SCALE);
       // 잘림 값 재기(APP_SHOTS_MEASURE=1): 요소 상자를 찍고 전체 화면만 남긴다(그림 파일은 쓰지 않는다)
       if (process.env.APP_SHOTS_MEASURE === '1') {
         const sel = ['form.urlbar', '.list h2', 'article', '.video-card', 'h1', 'section.surface'];
@@ -205,7 +220,7 @@ for (const shot of SHOTS) {
           [png.toString('base64'), QUALITY] as const,
         );
         expect(out.type).toBe('image/webp');
-        expect([out.w, out.h], '파일 픽셀 = CSS 크기 × 2').toEqual([shot.clip.width * 2, shot.clip.height * 2]);
+        expect([out.w, out.h], '파일 픽셀 = CSS 크기 × 2.5').toEqual([shot.clip.width * SCALE, shot.clip.height * SCALE]);
         writeFileSync(new URL(`${shot.name}-${scheme}.webp`, ASSETS), Buffer.from(out.b64, 'base64'));
       } finally {
         await enc.close();

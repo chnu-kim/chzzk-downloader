@@ -10,7 +10,7 @@ import { HELP } from "./help.generated";
 import { htmlPage } from "./layout";
 import { APP_LICENSE, LICENSES } from "./licenses.generated";
 import { THIRD_PARTY } from "./third-party.generated";
-import { type HelpTopic, keepTail, renderBlocks } from "./markup";
+import { type HelpTopic, renderBlocks, tocLabel } from "./markup";
 import { disclosure } from "./ui";
 
 /**
@@ -60,7 +60,7 @@ export function renderHelp(config: Config): Response {
   const still = report === undefined ? null : `${COPY.helpGroups.report}: ${report.title}`;
   const toc = html`<nav class="toc help-toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p><div class="help-toc-groups">${groups.map(
     (g) =>
-      html`<div><p class="toc-group" id="toc-${g.key}">${HELP_GROUP_LABELS[g.key]}</p><ul aria-labelledby="toc-${g.key}">${g.topics.map((t) => html`<li><a href="#${t.id}">${keepTail(t.title)}</a></li>`)}</ul></div>`,
+      html`<div><p class="toc-group" id="toc-${g.key}">${HELP_GROUP_LABELS[g.key]}</p><ul aria-labelledby="toc-${g.key}">${g.topics.map((t) => html`<li><a href="#${t.id}">${tocLabel(t.title)}</a></li>`)}</ul></div>`,
   )}</div></nav>`;
   const sections = groups.flatMap((g) =>
     g.topics.map((t) => {

@@ -59,7 +59,8 @@ export function statusTitle(name: WorkerIconName, tone: Tone, title: string): Sa
   return html`<h1 class="status status-${tone}">${icon(name)}<span>${title}</span></h1>`;
 }
 
-/** 문의 메일 한 줄(모든 상태 판의 끝, WCAG 3.2.6 일관된 도움). 메일 주소는 글자 그대로 보인다 */
+/** 문의 메일 한 줄(상태 판의 끝, WCAG 3.2.6 일관된 도움). 메일 주소는 글자 그대로 보인다.
+ * 메일 초안 버튼(mailDraftAction)이 있는 판은 그 버튼과 대체 주소 줄이 같은 도움을 같은 자리에 주므로 이 줄을 뺀다(사이트 개편 5회차 status-mail-repeated) */
 export const CONTACT_LINE: SafeHtml = html`<p class="status-contact">${COPY.contactMail} <a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a></p>`;
 
 /**
@@ -71,7 +72,9 @@ export function statusCard(o: { head: SafeHtml; body: SafeHtml; actions?: SafeHt
   const links = [...(o.links ?? []), ...(o.home === false ? [] : [HOME])];
   const actions = o.actions === undefined ? "" : html`<div class="actions">${o.actions}</div>`;
   const nav = links.length === 0 ? "" : html`<ul class="status-links">${links.map((l) => html`<li><a href="${l.href}">${l.label}</a></li>`)}</ul>`;
-  return html`<div class="status-card">${o.head}${o.body}${actions}${o.after ?? ""}${nav}${o.tail ?? ""}${CONTACT_LINE}</div>`;
+  const inner = html`${o.head}${o.body}${actions}${o.after ?? ""}${nav}${o.tail ?? ""}`;
+  const contact = String(inner).includes(MAIL_DRAFT_MARK) ? "" : CONTACT_LINE;
+  return html`<div class="status-card">${inner}${contact}</div>`;
 }
 
 export interface NoticeOpts {
@@ -202,8 +205,10 @@ export function mailDraftHref(subject: string, lines: readonly (readonly [string
 }
 
 /** 채운 메일 버튼(테두리 lg) + 메일 앱이 없을 때 쓸 주소 한 줄. 그 절의 주 동작이다 */
+/** 메일 초안 묶음의 표지(statusCard가 문의 줄을 뺄지 본다) */
+const MAIL_DRAFT_MARK = 'class="meta mail-fallback"';
 export function mailDraftAction(label: string, href: string): SafeHtml {
-  return html`<p class="actions">${linkButton(href, label, { lg: true })}</p><p class="meta">${COPY.mailDraft.fallback} <a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a></p>`;
+  return html`<p class="actions">${linkButton(href, label, { lg: true })}</p><p class="meta mail-fallback">${COPY.mailDraft.fallback} <a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a></p>`;
 }
 
 /** 삭제 요청 확인 값 요약(값 · 쓸 수 있는 기한, 처리방침 제10조). 내 기기와 로그인 거부 판이 같이 쓴다 */

@@ -325,16 +325,19 @@ test('WebP 머리: VP8X·VP8·VP8L 세 모양의 크기를 읽고 그 밖은 nul
   assert.equal(webpSize(bad), null, 'VP8 시작 코드가 아니다');
 });
 
-test('그림 에셋: WebP이고 픽셀 = CSS × 2, 합계 720 KiB 이하', () => {
+test('그림 에셋: WebP이고 픽셀 = CSS × 2.5, 합계 800 KiB 이하(5회차)', () => {
+  assert.equal(SHOT_SCALE, 2.5);
+  // CSS 크기는 모두 짝수라 파일 픽셀이 정수다
+  for (const [n, [w, h]] of Object.entries(SHOTS)) assert.ok(w % 2 === 0 && h % 2 === 0, n);
   const bytes = (over) => (name) => over[name] ?? { 'og.png': png(1200, 630), 'apple-touch-icon.png': png(180, 180), 'favicon.ico': ico([16, 32]), ...SHOT_SEED }[name];
   assert.deepEqual(assetSizeErrors(bytes({})), []);
-  assert.match(assetSizeErrors(bytes({ 'shot-range-dark.webp': webp(680, 560) }))[0], /shot-range-dark\.webp: 크기 680×560 ≠ 1440×1120\(CSS 720×560의 2배\)/);
+  assert.match(assetSizeErrors(bytes({ 'shot-range-dark.webp': webp(680, 560) }))[0], /shot-range-dark\.webp: 크기 680×560 ≠ 1800×1400\(CSS 720×560의 2\.5배\)/);
   assert.match(assetSizeErrors(bytes({ 'shot-jobs-wide-light.webp': png(1920, 1400) }))[0], /shot-jobs-wide-light\.webp: WebP가 아니다/);
   // 합계 예산: 파일이 고르게 크면 넘는다(하나가 커도 합계로 잡는다)
   const n = Object.keys(SHOTS).length * 2;
-  const big = webp(1920, 1400, 'VP8X', SHOT_BUDGET);
-  assert.deepEqual(assetSizeErrors(bytes({ 'shot-jobs-wide-light.webp': big })), [`그림 합계 ${big.length + (n - 1) * 30}바이트 > 예산 ${SHOT_BUDGET}바이트(720 KiB, ADR-0040)`]);
-  const justUnder = webp(1920, 1400, 'VP8X', SHOT_BUDGET - n * 30);
+  const big = webp(2400, 1750, 'VP8X', SHOT_BUDGET);
+  assert.deepEqual(assetSizeErrors(bytes({ 'shot-jobs-wide-light.webp': big })), [`그림 합계 ${big.length + (n - 1) * 30}바이트 > 예산 ${SHOT_BUDGET}바이트(800 KiB, ADR-0040)`]);
+  const justUnder = webp(2400, 1750, 'VP8X', SHOT_BUDGET - n * 30);
   assert.deepEqual(assetSizeErrors(bytes({ 'shot-jobs-wide-light.webp': justUnder })), [], '합계가 예산과 같으면 통과');
   assert.ok(n <= 12, 'ADR-0040: 그림 파일 12개 이하');
   assert.ok(Object.keys(SHOTS).filter((k) => !k.endsWith('-narrow')).every((k) => Object.hasOwn(SHOTS, k === 'shot-jobs-wide' ? 'shot-jobs-narrow' : `${k}-narrow`)), '넓은 판마다 휴대폰 판(K3)');

@@ -14,7 +14,7 @@ import { REVOKED_KEEP_MS, SWEEP_DELAY_MS, SWEEP_INTERVAL_MS } from "../store/swe
 import { type AssetName, assetPath } from "./assets";
 import { COPY } from "./copy";
 import { icon } from "./icon";
-import { shotOf, shotPicture } from "./shot";
+import { shotFigure, shotOf } from "./shot";
 import { dataTable } from "./ui";
 
 const MINUTE_MS = 60_000;
@@ -175,6 +175,30 @@ export function keepTail(text: string): string {
   return `${text.slice(0, last)}\u00a0${text.slice(last + 1)}`;
 }
 
+/** 글자 폭 어림(em): 한글·전각 1, 그 밖(라틴·숫자·기호) 0.55, 공백 0.3 */
+const emOf = (s: string): number => [...s].reduce((n, c) => n + (c === " " || c === "\u00a0" ? 0.3 : /[\u1100-\u11ff\u3000-\u9fff\uac00-\ud7a3\uff00-\uffef]/.test(c) ? 1 : 0.55), 0);
+/** 목차 한 줄에 확실히 들어가는 폭(em). 가장 좁은 목차 칸(오른쪽 열 192 − 안쪽 8, 글자 14 ≈ 13em)보다 조금 작게 */
+const TOC_LINE_EM = 12.5;
+
+/**
+ * 목차 링크 글자(5회차 toc-orphan-syllable-wrap): 두 줄이 될 만한 글자는 가운데에 가장 가까운 낱말 사이 한 곳에서만 줄이 바뀌게
+ * 나머지 공백을 줄바꿈 없는 공백으로 바꾼다(CSS text-wrap은 DL8 금지라 글자로 고르게 나눈다). 양쪽 반이 모두 한 줄에 들어갈 때만 그렇게 하고,
+ * 한 줄에 들어가면 그대로 두며(공백 하나도 바꾸지 않는다), 어느 쪽 반이 넘치면 keepTail로 돌아간다
+ */
+export function tocLabel(text: string): string {
+  if (emOf(text) <= TOC_LINE_EM) return text;
+  const spaces = [...text.matchAll(/ /g)].map((m) => m.index);
+  const mid = emOf(text) / 2;
+  const fits = spaces
+    .map((i) => ({ i, a: emOf(text.slice(0, i)), b: emOf(text.slice(i + 1)) }))
+    .filter((x) => x.a <= TOC_LINE_EM && x.b <= TOC_LINE_EM)
+    .sort((x, y) => Math.abs(x.a - mid) - Math.abs(y.a - mid));
+  const at = fits[0]?.i;
+  if (at === undefined) return keepTail(text);
+  const nb = (s: string) => s.replaceAll(" ", "\u00a0");
+  return `${nb(text.slice(0, at))} ${nb(text.slice(at + 1))}`;
+}
+
 export function renderInline(xs: readonly Inline[]): SafeHtml {
   return html`${xs.map((x) => {
     if (typeof x === "string") return keepJoins(x);
@@ -272,9 +296,9 @@ export function renderBlocks(blocks: readonly Block[], idBase: string, opts: { r
       }
       case "figure": {
         const cap = b.caption === null ? "" : html`<figcaption>${b.caption}</figcaption>`;
-        // 앱 화면 그림(라이트 판 이름)은 다크 판을 source로 붙인 picture다(ADR-0040)
+        // 앱 화면 그림(라이트 판 이름)은 다크 판을 source로 붙인 picture다(ADR-0040). 캡션 끝에 넓은 판 링크가 붙는다
         const shot = shotOf(b.name);
-        if (shot !== null) return html`<figure class="shot">${shotPicture(shot, { alt: b.alt, lazy: true })}${cap}</figure>`;
+        if (shot !== null) return shotFigure(shot, { alt: b.alt, caption: b.caption ?? "" });
         return html`<figure class="shot"><img src="${assetPath(b.name)}" alt="${b.alt}" width="${String(b.w)}" height="${String(b.h)}" loading="lazy">${cap}</figure>`;
       }
       case "note": {

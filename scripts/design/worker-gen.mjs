@@ -12,7 +12,7 @@
 // 사용: node scripts/design/worker-gen.mjs --write|--check [icons assets licenses help docs legal …] [--root <dir>]   (대상이 없으면 전부)
 //   --write  생성물을 다시 쓴다. help는 help/ids.json에 새 id를 덧붙인다(지우지 않는다: 추가만).
 //   --check  원천에서 다시 만든 결과와 저장된 생성물이 바이트로 같은지 본다. 다시 래스터하지 않는다(PNG·ICO 바이트를 옮길 뿐).
-//            assets는 헤더를 읽어 크기도 본다: og 1200×630, apple-touch 180×180, ico는 16·32 층 둘, 그림 WebP는 CSS × 2와 합계 720 KiB.
+//            assets는 헤더를 읽어 크기도 본다: og 1200×630, apple-touch 180×180, ico는 16·32 층 둘, 그림 WebP는 CSS × 2.5와 합계 예산.
 //            help는 ids.json 규칙도 본다.
 // 위반이 있으면 한 줄씩 stderr에 쓰고 1, 쓰기·원천 오류도 1, 사용법 오류는 2다.
 import { createHash } from 'node:crypto';
@@ -39,14 +39,15 @@ export const SHOTS = {
   'shot-jobs-narrow': [300, 634],
   'shot-range': [720, 560],
   'shot-range-narrow': [300, 388],
-  'shot-settings': [720, 515],
-  'shot-settings-narrow': [300, 367],
+  'shot-settings': [720, 516],
+  'shot-settings-narrow': [300, 368],
 };
-export const SHOT_SCALE = 2;
+/** 파일 픽셀 = CSS × 2.5(사이트 개편 5회차: 히어로 1120·그림 800 폭을 DPR 2 화면에서 늘리지 않는다). CSS 크기는 모두 짝수다 */
+export const SHOT_SCALE = 2.5;
 export const SHOT_SCHEMES = ['light', 'dark'];
-/** 그림 합계 예산(바이트). 파일은 12개 이하(ADR-0040, 넓은 판 셋 × 휴대폰 판 × 라이트·다크. 사이트 개편 K3에서 8 → 12, 600 → 720 KiB).
- * 한 페이지가 받는 것은 그 화면 폭·테마의 한 벌뿐이다: 합계는 Worker 묶음 크기 상한이다 */
-export const SHOT_BUDGET = 720 * 1024;
+/** 그림 합계 예산(바이트). 파일은 12개 이하(ADR-0040, 넓은 판 셋 × 휴대폰 판 × 라이트·다크. 사이트 개편 K3에서 8 → 12, 600 → 720 KiB,
+ * 5회차에 배율 2 → 2.5로 800 KiB). 한 페이지가 받는 것은 그 화면 폭·테마의 한 벌뿐이다: 합계는 Worker 묶음 크기 상한이다 */
+export const SHOT_BUDGET = 800 * 1024;
 export const SHOT_MAX_FILES = 12;
 const shotFiles = () => Object.keys(SHOTS).flatMap((n) => SHOT_SCHEMES.map((s) => `${n}-${s}.webp`));
 
@@ -195,7 +196,7 @@ export function assetSizeErrors(bytesOf) {
   };
   want('og.png', 1200, 630);
   want('apple-touch-icon.png', 180, 180);
-  // 앱 화면 그림: WebP, 픽셀 = CSS × 2, 합계 예산(ADR-0040)
+  // 앱 화면 그림: WebP, 픽셀 = CSS × SHOT_SCALE, 합계 예산(ADR-0040)
   const shots = shotFiles();
   if (shots.length > SHOT_MAX_FILES) errs.push(`그림 파일 ${shots.length}개 > ${SHOT_MAX_FILES}개(ADR-0040 예산)`);
   let total = 0;
@@ -207,7 +208,7 @@ export function assetSizeErrors(bytesOf) {
     if (s === null) errs.push(`${PATHS.assetsDir}/${name}: WebP가 아니다`);
     else if (s.width !== cw * SHOT_SCALE || s.height !== ch * SHOT_SCALE) errs.push(`${PATHS.assetsDir}/${name}: 크기 ${s.width}×${s.height} ≠ ${cw * SHOT_SCALE}×${ch * SHOT_SCALE}(CSS ${cw}×${ch}의 ${SHOT_SCALE}배)`);
   }
-  if (total > SHOT_BUDGET) errs.push(`그림 합계 ${total}바이트 > 예산 ${SHOT_BUDGET}바이트(720 KiB, ADR-0040)`);
+  if (total > SHOT_BUDGET) errs.push(`그림 합계 ${total}바이트 > 예산 ${SHOT_BUDGET}바이트(800 KiB, ADR-0040)`);
   const layers = icoLayers(bytesOf('favicon.ico'));
   if (layers === null) errs.push(`${PATHS.assetsDir}/favicon.ico: ICO가 아니다`);
   else {

@@ -138,7 +138,7 @@ export const GATES = {
     ],
   },
   'design-copy': {
-    desc: 'copy deck 문구 규칙 DC1~DC12(design/copy/terms.json ↔ content.md 용어집 패리티, content.md §15 키 패리티)',
+    desc: 'copy deck 문구 규칙 DC1~DC13(design/copy/terms.json ↔ content.md 용어집 패리티, content.md §15 키 패리티)',
     steps: [{ cmd: ['node', DS('copy.mjs')] }],
   },
   'design-icons': {

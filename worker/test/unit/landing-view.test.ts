@@ -163,12 +163,16 @@ describe("휴대폰 안내와 서비스 공지", () => {
   it("phone: 안내(monitor 아이콘·읽기 전용 주소·한 줄)는 h1·요지 뒤 흰 카드다(운영 공지 상자와 모양이 다르다, 4회차)", async () => {
     const body = mainOf(await render(land("phone")));
     expect(body.indexOf("<h1")).toBeLessThan(body.indexOf('class="mobile-card"'));
-    const head = body.slice(body.indexOf('class="mobile-card"'), body.indexOf(COPY.mobileHint) + COPY.mobileHint.length);
+    const start = body.indexOf('class="mobile-card"');
+    const head = body.slice(start, body.indexOf("</div></div>", start));
     expect(head).not.toContain('class="notice');
     expect(head).toContain(COPY.mobileBlock);
     expect(head).toContain(`<label for="page-address">${COPY.pageAddress}</label>`);
     expect(head).toMatch(/<input [^>]*id="page-address"[^>]*value="https:\/\/worker\.test\/"[^>]*readonly/);
     expect(head).toContain(COPY.mobileHint);
+    // 설명은 입력의 도움말로 이어진다(5회차 phone-address-help-unlinked)
+    expect(head).toMatch(/<input [^>]*id="page-address"[^>]*aria-describedby="page-address-help"/);
+    expect(head).toContain(`id="page-address-help">${COPY.mobileHint}</`);
   });
 
   it("phone이 아니면 안내가 없다", async () => {
@@ -286,7 +290,7 @@ describe("그림(ADR-0040)", () => {
     expect(t).toContain(`<div class="band band-surface after-straddle"><div class="frame"><figure class="shot shot-hero"><picture class="shot-wide">`);
     const hero = t.slice(t.indexOf('<figure class="shot shot-hero">'), t.indexOf("</figure>") + 9);
     expect(hero).toContain(`alt="${L.shotJobs.a11y}"`);
-    expect(hero).toContain(`<figcaption>${L.shotJobs.body}</figcaption>`);
+    expect(hero).toContain(`<figcaption>${L.shotJobs.body}<a class="shot-full shot-full-light"`);
     expect(hero).not.toContain("loading=");
     expect(hero).toContain(`<img src="${assetPath("shot-jobs-wide-light.webp")}" alt="${L.shotJobs.a11y}" width="960" height="700" fetchpriority="high">`);
     // 그림 설명은 한 형식이다: ‘무엇(운영체제 화면). 예시 고지’(문서 그림과 같다)
@@ -298,7 +302,7 @@ describe("그림(ADR-0040)", () => {
     expect(t).toContain(`<source media="(max-width: 599px)" srcset="${assetPath("shot-range-narrow-light.webp")}" width="300" height="388">`);
     // 기능 그림은 lazy, 캡션에 촬영 OS
     expect(t).toContain(`alt="${L.shotRange.a11y}" width="720" height="560" loading="lazy">`);
-    expect(t).toContain(`<figcaption>${L.shotRange.body}</figcaption>`);
+    expect(t).toContain(`<figcaption>${L.shotRange.body}<a class="shot-full shot-full-light"`);
   });
 
   it("모든 img에 width·height·비지 않은 alt가 있다(머리글 표지는 꾸밈이라 alt가 빈 글자)", async () => {
@@ -323,7 +327,7 @@ describe("그림(ADR-0040)", () => {
       `<img src="${assetPath("shot-jobs-wide-light.webp")}" alt="대체" width="960" height="700" loading="lazy">`,
       `</picture><picture class="shot-narrow">`,
       `<img src="${assetPath("shot-jobs-wide-light.webp")}" alt="${COPY.shotNarrow.jobs.a11y}" width="960" height="700" loading="lazy">`,
-      `</picture><a class="shot-full" href="${assetPath("shot-jobs-wide-light.webp")}">${COPY.shotNarrow.jobs.label}</a><figcaption>캡션</figcaption></figure>`,
+      `</picture><figcaption>캡션<a class="shot-full shot-full-light" href="${assetPath("shot-jobs-wide-light.webp")}">${COPY.shotNarrow.jobs.label}</a><a class="shot-full shot-full-dark" href="${assetPath("shot-jobs-wide-dark.webp")}">${COPY.shotNarrow.jobs.label}</a></figcaption></figure>`,
     ]);
     // 두 picture의 source는 같다(어느 폭에서나 같은 파일을 골라 한 번만 받는다)
     const pics = s.match(/<picture class="shot-(?:wide|narrow)">(.*?)<img /g) ?? [];
@@ -462,12 +466,12 @@ describe("내 기기 관리·자주 묻는 질문·도움", () => {
     };
     expect(renderHtml(faqExcerpt(page))).toBe(
       // 질문 제목(h3)이 답으로 가는 링크다. 카드마다 같은 이름의 링크 줄이 없다(home-faq-card-repeated-links, 4회차)
-      `<ul class="grid-feature help-cards faq-excerpt"><li class="feature"><h3><a href="/docs/faq#whose-videos">받을 수 있는 영상의 범위</a></h3></li><li class="feature"><h3><a href="/docs/faq#price">이용 요금</a></h3></li></ul><p><a href="/docs/faq">${COPY.landing.faqAll}</a></p>`,
+      `<ul class="grid-feature help-cards faq-excerpt"><li class="feature"><h3>받을 수 있는 영상의 범위</h3><p class="card-link"><a href="/docs/faq#whose-videos">${COPY.landing.faqMore}<span class="sr-only">: 받을 수 있는 영상의 범위</span></a></p></li><li class="feature"><h3>이용 요금</h3><p class="card-link"><a href="/docs/faq#price">${COPY.landing.faqMore}<span class="sr-only">: 이용 요금</span></a></p></li></ul><p><a href="/docs/faq">${COPY.landing.faqAll}</a></p>`,
     );
     // 질문 바로 다음 문단이 답이면 그 첫 문단을 붙인다(질문 + 한 줄 답, sparse-link-sections)
     // 끝의 ‘…을 보세요.’ 문장은 홈에서 가리킬 곳이 없으므로 뺀다(링크가 떨어진 지시문, home-faq-dangling-references)
     const withAnswer: MdPage = { ...page, blocks: [{ t: "h3", id: "price", text: "이용 요금" }, { t: "p", c: ["무료입니다. 결제가 없습니다. 자세한 내용은 ", { a: "이용약관", href: "/terms" }, "을 보세요."] }] };
-    expect(renderHtml(faqExcerpt(withAnswer))).toBe(`<ul class="grid-feature help-cards faq-excerpt"><li class="feature"><h3><a href="/docs/faq#price">이용 요금</a></h3><p>무료입니다. 결제가 없습니다.</p></li></ul><p><a href="/docs/faq">${COPY.landing.faqAll}</a></p>`);
+    expect(renderHtml(faqExcerpt(withAnswer))).toBe(`<ul class="grid-feature help-cards faq-excerpt"><li class="feature"><h3>이용 요금</h3><p>무료입니다. 결제가 없습니다.</p><p class="card-link"><a href="/docs/faq#price">${COPY.landing.faqMore}<span class="sr-only">: 이용 요금</span></a></p></li></ul><p><a href="/docs/faq">${COPY.landing.faqAll}</a></p>`);
     // 가리키는 문장 하나뿐인 답은 그대로 둔다(빈 카드가 되지 않게)
     expect(faqAnswerText(["순서는 ", { a: "편집자", href: "/docs/editors" }, "를 보세요."])).toBe("순서는 편집자를 보세요.");
     // 발췌는 짝수 개라 두 열이 같이 끝난다
@@ -478,11 +482,13 @@ describe("내 기기 관리·자주 묻는 질문·도움", () => {
   it("실제 FAQ 발췌: 카드 글에 ‘…을/를 보세요’가 남지 않고, 링크는 질문 제목과 전체 보기뿐이다(이름이 겹치지 않는다)", () => {
     const t = renderHtml(faqExcerpt(DOCS.find((d) => d.slug === "faq")));
     expect(t).not.toMatch(/[을를] 보세요/);
-    const names = [...t.matchAll(/<a [^>]*>([^<]*)<\/a>/g)].map((m) => m[1]);
+    const names = [...t.matchAll(/<a [^>]*>(.*?)<\/a>/g)].map((m) => (m[1] ?? "").replace(/<[^>]+>/g, ""));
     expect(names).toHaveLength(FAQ_PICKS.length + 1);
     expect(new Set(names).size).toBe(names.length);
     // 답 문단이 모두 남아 있다(빈 카드 없음)
     expect(t.match(/<\/h3><p>[^<]+<\/p>/g)).toHaveLength(FAQ_PICKS.length);
+    // 카드 제목은 링크가 아닌 검은 제목이다(홈의 다른 격자와 같은 모양, 5회차)
+    expect(t).not.toMatch(/<h3><a /);
   });
 
   it("FAQ 장에 질문이 있으면 발췌하는 id가 모두 있다(원천과 발췌 목록이 어긋나지 않게)", () => {
@@ -605,15 +611,15 @@ describe("설치 파일 /download(ADR-0045)", () => {
     for (const f of Object.values(FILES)) expect(t).toContain(`href="/releases/${V}/${f}"`);
   });
 
-  it("설치한 뒤: 자기 띠(파일 확인 띠 밖), 처음 열기 → 로그인 → 받기 번호 목록 + 처음 쓰기 문서. 1단계는 경고 창이 있는 두 OS의 설치 방법을 링크 이름으로 가리킨다", async () => {
+  it("설치한 뒤: 자기 띠(파일 확인 띠 밖), 처음 열기 → 로그인 → 받기 번호 목록 + 처음 쓰기 문서. 1단계는 세 OS의 설치 방법을 카드와 같은 순서로 가리킨다(5회차)", async () => {
     const t = await dl(dlm("mac"));
     const after = t.slice(t.indexOf('<h2 id="install">'), t.indexOf("</main>"));
     expect(t).toContain(`<div class="band band-surface"><div class="frame"><h2 id="install">${COPY.afterInstallTitle}</h2>`);
     inOrder(after, [COPY.afterInstallOpen.title, COPY.landing.steps.login.title, COPY.landing.steps.get.title, '<a href="/docs/start">']);
     expect(count(after, /<li>/g)).toBe(3);
-    expect(after).toContain(`${COPY.afterInstallOpen.body} <a href="/docs/install#macos">${COPY.installHow("macOS")}</a> · <a href="/docs/install#windows">${COPY.installHow("Windows")}</a></li>`);
+    expect(after).toContain(`${COPY.afterInstallOpen.body} <a href="/docs/install#macos">${COPY.installHow("macOS")}</a> · <a href="/docs/install#windows">${COPY.installHow("Windows")}</a> · <a href="/docs/install#linux">${COPY.installHow("Linux")}</a></li>`);
     expect(COPY.afterInstall).not.toContain(COPY.afterInstallOpen.title);
-    for (const [os, n] of [["macos", 2], ["windows", 2], ["linux", 1]] as const) expect(count(t, new RegExp(`href="/docs/install#${os}"`, "g"))).toBe(n);
+    for (const [os, n] of [["macos", 2], ["windows", 2], ["linux", 2]] as const) expect(count(t, new RegExp(`href="/docs/install#${os}"`, "g"))).toBe(n);
   });
 
   it("휴대폰: 안내가 h1 뒤(랜딩과 같은 자리)이고 행은 모두 있다", async () => {

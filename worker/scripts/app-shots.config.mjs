@@ -2,7 +2,7 @@
 // @playwright/test를 이 파일에서 가져오지 않는다: worker/와 app/에 같은 패키지가 따로 깔려 있어, 둘이 섞이면 Playwright가 거부한다.
 // 그래서 설정은 평범한 객체이고, spec은 app/e2e/fixtures.ts의 test를 쓴다(앱 쪽 패키지 하나만 적재된다).
 //
-// 배율은 deviceScaleFactor 2다(파일 픽셀 = CSS 크기 × 2, spec §8.1). 창 크기는 그림마다 spec이 정한다(app-shots.spec.ts).
+// 배율은 deviceScaleFactor 2.5다(파일 픽셀 = CSS 크기 × 2.5, 사이트 개편 5회차. 처음은 spec §8.1의 2). 창 크기는 그림마다 spec이 정한다(app-shots.spec.ts).
 import { fileURLToPath } from 'node:url';
 
 const APP = fileURLToPath(new URL('../../app/', import.meta.url));
@@ -31,7 +31,7 @@ export default {
     trace: 'off',
     screenshot: 'off',
     viewport: { width: 960, height: 700 },
-    deviceScaleFactor: 2,
+    deviceScaleFactor: 2.5,
     launchOptions: { executablePath },
   },
   projects: [{ name: 'app-shots', use: { browserName: 'chromium' } }],

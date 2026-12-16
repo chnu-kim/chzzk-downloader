@@ -6,7 +6,7 @@
 // 하는 일:
 //   1. app/dist를 만든다(vite build, 앱 코드는 바꾸지 않는다)
 //   2. app/의 Playwright로 worker/scripts/app-shots.spec.ts를 돈다(설정 app-shots.config.mjs):
-//      가짜 백엔드 합성 시나리오로 앱을 열어 그림마다 라이트·다크를 배율 2로 찍고 WebP로 worker/assets/에 쓴다.
+//      가짜 백엔드 합성 시나리오로 앱을 열어 그림마다 라이트·다크를 배율 2.5로 찍고 WebP로 worker/assets/에 쓴다.
 //      확인용 PNG 원본은 target/app-shots/png/에 남는다(체크인하지 않는다)
 //   3. worker-gen --write assets로 생성 모듈을 다시 만든다(크기·합계 예산 검사 포함)
 // 찍은 뒤 target/app-shots/png/의 그림을 원본 크기로 열어 실제 채널·영상 이름·로컬 경로가 없는지 눈으로 확인하고,

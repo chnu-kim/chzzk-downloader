@@ -8,7 +8,7 @@ import { DOCS } from "../../src/http/docs.generated";
 import { HELP } from "../../src/http/help.generated";
 import { LEGAL } from "../../src/http/legal.generated";
 import { html } from "../../src/core/html";
-import { type Block, CONSTS, inlineText, keepJoins, linkWords, renderBlocks, renderInline, sameTitle } from "../../src/http/markup";
+import { type Block, CONSTS, inlineText, keepJoins, linkWords, renderBlocks, renderInline, sameTitle, tocLabel } from "../../src/http/markup";
 import { dataTable } from "../../src/http/ui";
 
 const r = (blocks: readonly Block[]): string => renderHtml(renderBlocks(blocks, "pg"));
@@ -160,7 +160,7 @@ describe("블록", () => {
 
   it("앱 화면 그림(라이트 판 이름): 휴대폰 판(다크 → 라이트) → 다크 source를 붙인 picture, 지연 로딩, 캡션은 figcaption(ADR-0040, K3)", () => {
     expect(r([{ t: "figure", name: "shot-range-light.webp", alt: "구간 <카드>", caption: "캡션", w: 720, h: 560 }])).toBe(
-      `<figure class="shot"><picture class="shot-wide"><source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="${assetPath("shot-range-narrow-dark.webp")}" width="300" height="388"><source media="(max-width: 599px)" srcset="${assetPath("shot-range-narrow-light.webp")}" width="300" height="388"><source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-range-dark.webp")}" width="720" height="560"><img src="${assetPath("shot-range-light.webp")}" alt="구간 &lt;카드&gt;" width="720" height="560" loading="lazy"></picture><picture class="shot-narrow"><source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="${assetPath("shot-range-narrow-dark.webp")}" width="300" height="388"><source media="(max-width: 599px)" srcset="${assetPath("shot-range-narrow-light.webp")}" width="300" height="388"><source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-range-dark.webp")}" width="720" height="560"><img src="${assetPath("shot-range-light.webp")}" alt="${COPY.shotNarrow.range.a11y}" width="720" height="560" loading="lazy"></picture><a class="shot-full" href="${assetPath("shot-range-light.webp")}">${COPY.shotNarrow.range.label}</a><figcaption>캡션</figcaption></figure>`,
+      `<figure class="shot"><picture class="shot-wide"><source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="${assetPath("shot-range-narrow-dark.webp")}" width="300" height="388"><source media="(max-width: 599px)" srcset="${assetPath("shot-range-narrow-light.webp")}" width="300" height="388"><source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-range-dark.webp")}" width="720" height="560"><img src="${assetPath("shot-range-light.webp")}" alt="구간 &lt;카드&gt;" width="720" height="560" loading="lazy"></picture><picture class="shot-narrow"><source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="${assetPath("shot-range-narrow-dark.webp")}" width="300" height="388"><source media="(max-width: 599px)" srcset="${assetPath("shot-range-narrow-light.webp")}" width="300" height="388"><source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-range-dark.webp")}" width="720" height="560"><img src="${assetPath("shot-range-light.webp")}" alt="${COPY.shotNarrow.range.a11y}" width="720" height="560" loading="lazy"></picture><figcaption>캡션<a class="shot-full shot-full-light" href="${assetPath("shot-range-light.webp")}">${COPY.shotNarrow.range.label}</a><a class="shot-full shot-full-dark" href="${assetPath("shot-range-dark.webp")}">${COPY.shotNarrow.range.label}</a></figcaption></figure>`,
     );
   });
 
@@ -211,5 +211,18 @@ describe("사이트 개편 5회차: 조사 묶음·기호 키", () => {
 
   it("문서의 키 표기는 macOS 기호(⌘)로 통일한다: ‘Command’ 글자 키가 없다(platform.md §20)", () => {
     for (const d of DOCS) expect(JSON.stringify(d.blocks), d.slug).not.toMatch(/"kbd":"Command/);
+  });
+});
+
+describe("tocLabel(5회차 toc-orphan-syllable-wrap)", () => {
+  it("한 줄에 드는 글자는 그대로, 두 줄 글자는 가운데 낱말 사이 한 곳만 줄을 바꿀 수 있다", () => {
+    expect(tocLabel("설치 파일 확인")).toBe("설치 파일 확인");
+    const t = tocLabel("Windows에서 업데이트한 뒤 옛 앱이 남아 있을 때");
+    expect(t.split(" ")).toHaveLength(2);
+    expect(t.replaceAll(" ", " ")).toBe("Windows에서 업데이트한 뒤 옛 앱이 남아 있을 때");
+    const [a, b] = t.split(" ");
+    expect(Math.abs((a ?? "").length - (b ?? "").length)).toBeLessThanOrEqual(8);
+    expect(tocLabel("다른 채널의 영상을 받고 싶을 때").split(" ")).toHaveLength(2);
+    expect(tocLabel("Windows에서 PC 보호 창이 뜰 때").split(" ")).toHaveLength(2);
   });
 });

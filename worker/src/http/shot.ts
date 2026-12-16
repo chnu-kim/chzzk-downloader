@@ -1,6 +1,6 @@
-// 앱 화면 그림의 picture(ADR-0040, docs/design/system/web.md §10). 그림마다 라이트·다크 WebP 두 벌이 있고(파일 픽셀 = CSS × 2),
+// 앱 화면 그림의 picture(ADR-0040, docs/design/system/web.md §10). 그림마다 라이트·다크 WebP 두 벌이 있고(파일 픽셀 = CSS × 2.5, 사이트 개편 5회차),
 // 다크는 prefers-color-scheme source, 휴대폰 판(잘라 낸 그림)은 max-width 599px source로 고른다. JS·CSS url() 없음(CSP img-src 'self').
-// 틀·캡션(figure.shot·figcaption)은 부르는 쪽이 감싼다. alt는 부르는 쪽이 문구 원천(copy.ts 키 또는 마크다운 원천)에서 넘긴다.
+// 틀·캡션(figure.shot·figcaption)은 shotFigure가 만든다(넓은 판 링크가 캡션 끝에 들어간다). alt·캡션은 부르는 쪽이 문구 원천(copy.ts 키 또는 마크다운 원천)에서 넘긴다.
 import { html, type SafeHtml } from "../core/html";
 import { type AssetName, assetPath, type NarrowShotName, type ShotFile, type ShotName, type WideShotName } from "./assets";
 import { COPY } from "./copy";
@@ -13,8 +13,8 @@ export const SHOT_SIZE: Readonly<Record<ShotName, { readonly w: number; readonly
   "shot-jobs-narrow": { w: 300, h: 634 },
   "shot-range": { w: 720, h: 560 },
   "shot-range-narrow": { w: 300, h: 388 },
-  "shot-settings": { w: 720, h: 515 },
-  "shot-settings-narrow": { w: 300, h: 367 },
+  "shot-settings": { w: 720, h: 516 },
+  "shot-settings-narrow": { w: 300, h: 368 },
 };
 
 /**
@@ -24,7 +24,7 @@ export const SHOT_SIZE: Readonly<Record<ShotName, { readonly w: number; readonly
  * 앱 보조 글자(12)가 8px대로 줄었다(2회차). 300 폭이면 320px에서 0.93배(보조 글자 11px 이상), 그보다 넓은 화면에서는 원래 크기 그대로다
  * 휴대폰 판은 본문 폭을 채운다(4회차: 300에 멈춰 오른쪽이 비던 것). 오른쪽은 카드 안에서 잘리므로 끝을 흐리게 지워 잘린 그림임을 보이고
  * (site.css .shot-narrow), 대체 글은 휴대폰 판에 보이는 것만 따로 말한다(SHOT_NARROW_COPY). 잘린 쪽의 단추까지 보려는 사람을 위해
- * 휴대폰 판 아래에 넓은 판 파일로 가는 링크를 둔다
+ * 캡션 끝에 넓은 판 파일로 가는 링크를 둔다(그림과 캡션 사이에 끼지 않는다, 5회차). 링크는 라이트·다크 두 벌이고 CSS가 보던 색 판 하나만 보인다(JS 0)
  */
 export const NARROW_OF: Readonly<Record<WideShotName, NarrowShotName>> = {
   "shot-jobs-wide": "shot-jobs-narrow",
@@ -45,7 +45,7 @@ export function shotOf(name: AssetName): WideShotName | null {
   return stem !== undefined && Object.hasOwn(NARROW_OF, stem) ? (stem as WideShotName) : null;
 }
 
-/** 휴대폰 판의 대체 글과 넓은 판 링크 이름(문구 원천 copy.ts shotNarrow). 링크 이름은 그림마다 달라 한 페이지에서 겹치지 않는다 */
+/** 휴대폰 판의 대체 글과 넓은 판 링크 이름(문구 원천 copy.ts shotNarrow). 링크 이름은 캡션의 명사와 같고 그림마다 달라 한 페이지에서 겹치지 않는다 */
 const SHOT_NARROW_COPY: Readonly<Record<NarrowShotName, { readonly a11y: string; readonly label: string }>> = {
   "shot-jobs-narrow": COPY.shotNarrow.jobs,
   "shot-range-narrow": COPY.shotNarrow.range,
@@ -60,7 +60,7 @@ export interface ShotOptions {
 }
 
 /**
- * 넓은 판 `<picture class="shot-wide">` + 휴대폰 판 `<picture class="shot-narrow">` + 넓은 판 링크. 두 picture의 source는 같아
+ * 넓은 판 `<picture class="shot-wide">` + 휴대폰 판 `<picture class="shot-narrow">`. 두 picture의 source는 같아
  * 어느 폭에서나 같은 파일을 고르므로 한 번만 받는다. CSS가 폭에 따라 하나만 보이고(display: none은 접근성 트리에서도 빠진다)
  * 그래서 폭마다 그 그림에 맞는 대체 글이 하나만 읽힌다(narrow-shot-alt-mismatch).
  * source 순서가 우선순위다(휴대폰 다크 → 휴대폰 라이트 → 다크 → 라이트 img). source에도 width·height를 적어 자리가 밀리지 않는다.
@@ -76,5 +76,17 @@ export function shotPicture(name: WideShotName, opts: ShotOptions): SafeHtml {
     opts.lazy
       ? html`<img src="${src}" alt="${alt}" width="${w}" height="${h}" loading="lazy">`
       : html`<img src="${src}" alt="${alt}" width="${w}" height="${h}" fetchpriority="high">`;
-  return html`<picture class="shot-wide">${sources}${img(opts.alt)}</picture><picture class="shot-narrow">${sources}${img(nc.a11y)}</picture><a class="shot-full" href="${src}">${nc.label}</a>`;
+  return html`<picture class="shot-wide">${sources}${img(opts.alt)}</picture><picture class="shot-narrow">${sources}${img(nc.a11y)}</picture>`;
+}
+
+/** 넓은 판 파일로 가는 링크 둘(라이트·다크). 휴대폰 폭에서만, 보던 색 판 하나만 보인다(site.css .shot-full-light·.shot-full-dark) */
+export function shotFullLinks(name: WideShotName): SafeHtml {
+  const label = SHOT_NARROW_COPY[NARROW_OF[name]].label;
+  return html`<a class="shot-full shot-full-light" href="${assetPath(file(name, "light"))}">${label}</a><a class="shot-full shot-full-dark" href="${assetPath(file(name, "dark"))}">${label}</a>`;
+}
+
+/** figure.shot = 그림 두 판 + 캡션(끝에 넓은 판 링크). 히어로는 shot-hero 틀(그림자)과 즉시 읽기 */
+export function shotFigure(name: WideShotName, o: { readonly alt: string; readonly caption: SafeHtml | string; readonly hero?: boolean }): SafeHtml {
+  const hero = o.hero === true;
+  return html`<figure class="shot${hero ? " shot-hero" : ""}">${shotPicture(name, { alt: o.alt, lazy: !hero })}<figcaption>${o.caption}${shotFullLinks(name)}</figcaption></figure>`;
 }

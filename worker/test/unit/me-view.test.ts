@@ -62,7 +62,7 @@ describe("비로그인", () => {
 describe("로그인: 내 기기와 로그아웃", () => {
   it("요약 줄은 로그인한 채널 이름(이스케이프됨)", async () => {
     const t = await render(authed({}, { channelName: "<b>x</b>" }));
-    expect(t).toContain(`<p class="lead">${COPY.signedInAs("&lt;b&gt;x&lt;/b&gt;")}</p>`.replace("&amp;", "&"));
+    expect(t).toContain(`<p class="lead">${COPY.signedInAs("&lt;b&gt;x&lt;/b&gt;")}`.replace("&amp;", "&"));
     expect(t).not.toContain("<b>x");
   });
 

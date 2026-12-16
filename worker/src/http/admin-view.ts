@@ -156,11 +156,13 @@ function deniedRow(d: Denied, csrf: string): TableRow {
   const blocked = d.blocked === true;
   const blockTag = blocked ? html`<br><span class="meta">${COPY.blockedTag}</span>` : "";
   const a11y = (label: string) => rowA11y(label, d.channelName, d.channelId);
+  // 카드로 쌓이면 [허가] 한 줄 + [차단…]·[지우기] 두 칸(site.css .actions-split). [차단…]은 확인 판으로 가는 링크라 위험 톤이 아니다
+  // (위험 톤은 되돌릴 수 없는 최종 버튼에만, D54·web.md §7.2. 구별은 자리·크기로 한다)
   const block = blocked ? "" : linkButton(`/admin/${d.channelId}/disallow`, COPY.disallow, { a11y: a11y(COPY.disallow) });
   return {
     head: html`${nameOr(d.channelName)}${idLine(d.channelId)}${tag}${blockTag}`,
     cells: [html`<span class="num">${d.attempts}</span>`, when(d.firstAt), when(d.lastAt)],
-    action: html`<div class="actions">${postButton(`/admin/denied/${d.channelId}/allow`, csrf, COPY.allow, { a11y: a11y(COPY.allow) })}${block}${postButton(`/admin/denied/${d.channelId}/dismiss`, csrf, COPY.dismiss, { a11y: a11y(COPY.dismiss) })}</div>`,
+    action: html`<div class="actions actions-split">${postButton(`/admin/denied/${d.channelId}/allow`, csrf, COPY.allow, { a11y: a11y(COPY.allow) })}${block}${postButton(`/admin/denied/${d.channelId}/dismiss`, csrf, COPY.dismiss, { a11y: a11y(COPY.dismiss) })}</div>`,
   };
 }
 

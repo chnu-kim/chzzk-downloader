@@ -1045,7 +1045,7 @@ const scenarios = [
       // 6. 이미 로그인한 확인 페이지 → [편집자 되기]
       const confirm = await browserGet(jarC, t3.path);
       isStatus(confirm, 200, "확인 페이지");
-      must(confirm.html.includes("편집자가 될까요?") && confirm.html.includes(`action="${t3.path}/accept"`), "확인 페이지에 질문이나 수락 폼이 없다");
+      must(confirm.html.includes("채널의 편집자 되기") && confirm.html.includes(`action="${t3.path}/accept"`), "확인 페이지에 질문이나 수락 폼이 없다");
       const acc = await browserPost(jarC, confirm, `${t3.path}/accept`, { csrf: pageCsrf(confirm, "확인 페이지") });
       isStatus(acc, 303, "수락 POST");
       must(new URL(acc.headers.get("location") ?? "", E2E_ORIGIN).pathname === `/me/delegations/done/${ID("b2")}`, "수락 POST가 그 주인의 완료 페이지로 보내지 않았다");
@@ -1081,12 +1081,12 @@ const scenarios = [
       const bad = await browserPost(jar, page, "/admin/auto-allow", { csrf, cap: "101" });
       isStatus(bad, 400, "범위 밖 상한");
       const after = await browserGet(jar, "/admin");
-      must(after.html.includes("오늘 자동 허가 0 / 1"), "/admin에 '오늘 자동 허가 0 / 1'이 없다");
+      must(after.html.includes("오늘 자동 허가 0/1"), "/admin에 '오늘 자동 허가 0/1'이 없다");
       const d = await appLogin("d4", IP_AUTO1);
       must(d.redeem.status === "ok" && d.redeem.isAdmin === false, "새 채널 d4가 자동 허가돼 로그인하지 못했다");
       S.auto = { d4A: d.redeem.accessToken };
       const shown = await browserGet(jar, "/admin");
-      must(shown.html.includes("오늘 자동 허가 1 / 1"), "/admin에 '오늘 자동 허가 1 / 1'이 없다");
+      must(shown.html.includes("오늘 자동 허가 1/1"), "/admin에 '오늘 자동 허가 1/1'이 없다");
       must(shown.html.includes(ID("d4")), "자동 허가된 d4가 /admin 허가 표에 없다");
       const e = await appLogin("e5", IP_AUTO2);
       must(e.redeem.status === "denied" && e.redeem.reason === "daily_limit", "둘째 새 채널 e5가 daily_limit로 거부되지 않았다");
@@ -1135,7 +1135,7 @@ const scenarios = [
       const d = await appLogin("d4", IP_AUTO1);
       must(d.redeem.status === "ok", "차단을 푼 d4가 로그인하지 못했다");
       const after = await browserGet(jar, "/admin");
-      must(after.html.includes("오늘 자동 허가 1 / 1"), "차단을 풀었는데 오늘 센 수가 바뀌었다");
+      must(after.html.includes("오늘 자동 허가 1/1"), "차단을 풀었는데 오늘 센 수가 바뀌었다");
       must(!after.html.includes('id="tbl-blocked"'), "차단을 풀었는데 차단한 채널 표가 남았다");
       isStatus(await browserPost(jar, after, "/admin/auto-allow", { csrf: pageCsrf(after, "/admin"), cap: "0" }), 303, "상한 0으로 되돌리기");
     },

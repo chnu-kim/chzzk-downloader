@@ -3186,15 +3186,9 @@ impl Ui {
         self.hide_nsis();
         match screen {
             Screen::Failed => {
+                // 낭독은 LiveRegion 알림 하나로 한다. EVENT_SYSTEM_ALERT는 소리를 내는지 실측(R16)하지 못해
+                // 결정 32('소리를 내면 쓰지 않는다')의 안전한 쪽으로 부르지 않는다. 실측해 소리가 없으면 다시 검토한다
                 self.announce_key("fail.text");
-                unsafe {
-                    NotifyWinEvent(
-                        EVENT_SYSTEM_ALERT,
-                        self.main,
-                        OBJID_CLIENT,
-                        CHILDID_SELF as i32,
-                    )
-                };
                 self.taskbar_state(TBPF_ERROR);
             }
             Screen::Done | Screen::UnDone | Screen::LaunchFailed | Screen::Declined => {

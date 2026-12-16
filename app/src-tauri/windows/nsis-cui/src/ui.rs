@@ -3149,6 +3149,13 @@ impl Ui {
                             p.accent,
                             255,
                         );
+                    } else if sweep.is_none() && shown_pct >= 1 {
+                        // 결정 막대: 채움 폭 = 퍼센트 칸과 같은 보간 값(표준 그리기는 PBM_SETPOS를 천천히 따라가
+                        // passive 창에서 글자 83%·채움 6%로 어긋났다, v3-6a393bb0 hc-27)
+                        let fill = (fw - 2.0) * v / 100.0;
+                        if fill > 0.0 {
+                            cv.fill_round(1.0, 1.0, fill, fh - 2.0, 0.0, p.accent, 255);
+                        }
                     }
                     return;
                 }
@@ -4496,9 +4503,10 @@ unsafe extern "system" fn progress_proc(
     _ref: usize,
 ) -> LRESULT {
     unsafe {
-        // 고대비는 표준 그리기. 단 끝을 모르는 단계 + 움직임 켬은 시스템 색으로 직접 그린다
-        // (표준 마키는 이 PC에서 그려지지 않았다: progress-r2b 캡처)
-        let own = with(|ui| !ui.hc() || (ui.anim && ui.prog_indeterminate())).unwrap_or(false);
+        // 막대는 늘 직접 그린다. 고대비는 시스템 색(창 글자 테두리·창 바탕 트랙·강조 채움)으로 그린다.
+        // 표준 그리기는 마키를 이 PC에서 그리지 않았고(progress-r2b), 결정 막대는 PBM_SETPOS를 천천히 따라가
+        // 퍼센트 칸과 어긋났다(v3-6a393bb0 hc-27: 글자 83%·채움 6%)
+        let own = with(|_| true).unwrap_or(false);
         if own {
             match msg {
                 WM_PAINT => {

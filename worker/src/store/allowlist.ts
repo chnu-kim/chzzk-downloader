@@ -13,7 +13,14 @@ export const NOTE_MAX = 64;
 export const DENIED_CAP = 200;
 export const DENIED_REFRESH_MS = 3_600_000;
 export const DENIED_KEEP_MS = 30 * 86_400_000;
+/**
+ * 관리 기록 건수 상한. 사람이 내린 허가 결정(허가·차단·삭제 요청 처리·거부 기록 지우기, `AUDIT_DECISIONS`)에는 쓰지 않는다:
+ * 그 행은 보관 기간(AUDIT_KEEP_MS) 동안 모두 남는다(관리자 처리 기록 보관, 사이트 개편 4회차 privacy-access-log-retention).
+ * 상한은 로그인 끊기·자동 보안 기록(refresh_recovered·reuse_detected)에만 걸린다
+ */
 export const AUDIT_CAP = 500;
+/** 건수 상한을 받지 않는 관리 기록 동작(사람의 허가 결정) */
+export const AUDIT_DECISIONS = ["allow", "disallow", "dismiss"] as const satisfies readonly AuditAction[];
 /** 관리 기록의 시간 상한(사이트 개편: 건수만으로는 활동이 적을 때 몇 년이고 남는다, 처리방침 제3조). 건수 상한과 함께 쓴다 */
 export const AUDIT_KEEP_MS = 365 * 86_400_000;
 export { ADMIN_LIST_MAX, AUTO_ALLOW_CAP_MAX, AUTO_ALLOW_DEFAULT_CAP };

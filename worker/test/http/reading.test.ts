@@ -9,7 +9,7 @@ import { HELP } from "../../src/http/help.generated";
 import { LEGAL } from "../../src/http/legal.generated";
 import { FLASH_MAX_AGE, FLOW_MAX_AGE, SESSION_MAX_AGE } from "../../src/core/cookies";
 import { ERASE_CODE_PERIOD_MS } from "../../src/core/erase-code";
-import { CONSTS } from "../../src/http/markup";
+import { CONSTS, keepJoins } from "../../src/http/markup";
 import { APP_LICENSE, LICENSES } from "../../src/http/licenses.generated";
 import { HELP_GROUPS, HELP_GROUP_LABELS, HELP_REPORT_ID, LICENSE_FACTS, THIRD_PARTY_ID, helpGroups } from "../../src/http/reading-view";
 import { THIRD_PARTY } from "../../src/http/third-party.generated";
@@ -308,7 +308,7 @@ describe("/privacy", () => {
       row("앱 로그인", `로그인 토큰 ${num(ACCESS_TTL_MS / HOUR)}시간, 갱신 토큰 ${num(REFRESH_TTL_MS / DAY)}일(쓸 때마다 다시 ${num(REFRESH_TTL_MS / DAY)}일), 한 번 로그인하면 길어도 ${num(SESSION_MAX_MS / DAY)}일`),
       row("끊은 로그인(로그아웃, 기기 끊기, 관리자 처리, 허가 취소, 토큰 재사용 감지)", `끊은 때부터 ${num(REVOKED_KEEP_MS / DAY)}일`),
       row("거부 기록", `마지막 시도 뒤 ${num(DENIED_KEEP_MS / DAY)}일. 최근 ${num(DENIED_CAP)}개 채널까지만 보관하고, 넘으면 오래된 것부터 삭제. 관리자가 허가하거나 정리하면 그때 삭제`),
-      row("관리 기록", `처리한 때부터 ${num(AUDIT_KEEP_MS / DAY)}일. 그 전이라도 최근 ${num(AUDIT_CAP)}건을 넘으면 오래된 것부터 삭제`),
+      row("관리 기록", `처리한 때부터 ${num(AUDIT_KEEP_MS / DAY)}일. ${keepJoins("허가·차단·삭제 요청 처리·거부 기록 지우기")} 기록은 이 기간 동안 모두 남기고, 로그인 끊기와 자동 보안 기록은 그 전이라도 최근 ${num(AUDIT_CAP)}건을 넘으면 오래된 것부터 삭제`),
       row("편집자 초대", `만든 때부터 ${num(INVITE_TTL_MS / DAY)}일. 아직 허가되지 않은 채널이 초대를 받으면 받은 때부터 ${num(INVITE_CLAIMED_KEEP_MS / DAY)}일. 초대를 받아 편집자가 되면 바로 삭제`),
       row("맡긴 관계", `관계가 이어지는 동안. 관계를 끝내면 끝낸 때부터 ${num(REVOKED_DELEGATION_KEEP_MS / DAY)}일. 어느 한쪽의 허가가 없어지면 다음 자동 정리 때 삭제`),
       row("로그인 요청 수 제한용 IP 해시값", `서버 메모리에만 두고 ${num(START_WINDOW_MS / MIN)}분 단위로 셈. 데이터베이스에 저장하지 않음`),

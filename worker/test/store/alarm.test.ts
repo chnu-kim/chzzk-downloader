@@ -90,7 +90,9 @@ function seedAll({ db }: Seed) {
   for (let i = 0; i < 201; i++) {
     db.run("INSERT INTO denied (channel_id, channel_name, first_at, last_at, attempts) VALUES (?, 'x', ?, ?, 1)", chan(i + 1), T0 + 2 * DAY + i, T0 + 2 * DAY + i);
   }
-  for (let i = 1; i <= 501; i++) db.run("INSERT INTO audit (id, at, actor, action, target) VALUES (?, ?, 'x', 'allow', NULL)", i, T0);
+  // 건수 상한을 받는 행(로그인 끊기) 501개 + 받지 않는 허가 결정 행 셋
+  for (let i = 1; i <= 501; i++) db.run("INSERT INTO audit (id, at, actor, action, target) VALUES (?, ?, 'x', 'revoke_session', NULL)", i, T0);
+  for (const [i, a] of [[601, "allow"], [602, "disallow"], [603, "dismiss"]] as const) db.run("INSERT INTO audit (id, at, actor, action, target) VALUES (?, ?, 'x', ?, NULL)", i, T0 - 1, a);
   seedDelegation({ db });
 }
 
@@ -157,7 +159,9 @@ function expectSwept(db: Db) {
   expect(db.first<{ n: number }>("SELECT count(*) AS n FROM denied WHERE channel_id = ?", chan(900))?.n).toBe(0);
   expect(db.first<{ n: number }>("SELECT count(*) AS n FROM denied WHERE channel_id = ?", chan(1))?.n).toBe(0);
   expect(db.first<{ n: number }>("SELECT count(*) AS n FROM denied WHERE channel_id = ?", chan(201))?.n).toBe(1);
-  expect(db.first<{ n: number; lo: number }>("SELECT count(*) AS n, min(id) AS lo FROM audit")).toEqual({ n: 500, lo: 2 });
+  // 로그인 끊기 행은 상한 500으로 가장 오래된 하나가 빠지고, 허가 결정 행은 상한과 상관없이 모두 남는다
+  expect(db.first<{ n: number; lo: number }>("SELECT count(*) AS n, min(id) AS lo FROM audit WHERE action = 'revoke_session'")).toEqual({ n: 500, lo: 2 });
+  expect(db.all<{ id: number }>("SELECT id FROM audit WHERE action <> 'revoke_session' ORDER BY id").map((r) => r.id)).toEqual([601, 602, 603]);
   // 만료·시각 어긋남·허가 행 있는 NULL·흔적 끊긴 청구는 지우고 미만료·허가 행 없는 NULL·흔적 있는 청구는 둔다
   expect(names(db, "SELECT token_hash AS n FROM invite ORDER BY token_hash")).toEqual(["i-claim-ok", "i-live", "i-null"]);
   // 맞는 활성·허가 행 없는 NULL 행·회수 29일 전 행은 유지, 회수 31일 전·시각 어긋남·허가 행 있는 NULL 행은 삭제

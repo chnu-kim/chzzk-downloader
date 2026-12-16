@@ -70,6 +70,9 @@ describe("랜딩(공개, 쿠키를 읽지 않는다)", () => {
     expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
     expect(res.headers.get("Content-Security-Policy")).toBe(CSP);
     expect(res.headers.get("Referrer-Policy")).toBe("same-origin");
+    // 쓰지 않는 기능 선언(모든 HTML 응답), HSTS는 https 출처에서만(이 dev 출처는 루프백 http, 사이트 개편 3회차)
+    expect(res.headers.get("Permissions-Policy")).toBe("camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()");
+    expect(res.headers.get("Strict-Transport-Security")).toBeNull();
     expect(res.headers.get("Cache-Control")).toBe("no-store");
     expect(res.headers.getSetCookie()).toEqual([]);
     const t = await res.text();
@@ -238,13 +241,19 @@ describe("내 기기(/me, ADR-0043)", () => {
     for (const bad of ["<script", "style="]) expect(t).not.toContain(bad);
   });
 
-  it("b2: 허가 상태 줄(쓸 수 있음)과 도움말 링크, 삭제 요청 확인 값 = 이 브라우저 로그인 앞 6자", async () => {
+  it("b2: 허가 상태 줄(쓸 수 있음)과 도움말 링크, 삭제 요청 확인 값은 채널에 묶인 8자이고 로그인(세션)과 무관하다", async () => {
     const b = await webLogin("b2");
     const t = await (await b.get("/me")).text();
     expect(t).toContain(COPY.meAccess.allowed);
     expect(t).not.toContain(COPY.meAccess.notAllowed);
     const sid = await sessionIdOf(b.jar.get("cdl_s") ?? "");
-    expect(t).toContain(`<code class="selectable">${sid.slice(0, 6)}</code>`);
+    const code = /<code class="selectable">([0-9A-Z]{8})<\/code>/.exec(t)?.[1];
+    expect(code).toBeDefined();
+    expect(t).not.toContain(`<code class="selectable">${sid.slice(0, 6)}</code>`);
+    expect(t).toContain(`<dt>${COPY.meDelete.validLabel}</dt>`);
+    // 다른 브라우저로 다시 로그인해도 같은 값이다(세션이 바뀌어도 기한까지 쓸 수 있다)
+    const other = await webLogin("b2");
+    expect(await (await other.get("/me")).text()).toContain(`<code class="selectable">${code ?? ""}</code>`);
   });
 
   // 배포 창에서 새 Worker가 meView 없는 옛 DO를 만나면: 기기 표만(편집자 절·허가 줄 없음). 그 밖의 DO 예외는 500 오류 페이지

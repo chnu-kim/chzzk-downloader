@@ -9,12 +9,12 @@ import type { Config } from "../config";
 import { html, type SafeHtml } from "../core/html";
 import { REVOKED_KEEP_MS } from "../store/sweep";
 import { HELP } from "./help.generated";
-import type { DelegatedChannel, MySessionView } from "../store/types";
+import type { DelegatedChannel, EraseCode, MySessionView } from "../store/types";
 import { COPY } from "./copy";
 import type { FlashKind } from "./flash";
 import { deviceLabel, kst } from "./format";
 import { htmlPage, type Nav } from "./layout";
-import { consentBlock } from "./pages";
+import { consentBlock, eraseCodeSummary } from "./pages";
 import { dataTable, postButton, type TableRow, when } from "./ui";
 
 const DAY_MS = 86_400_000;
@@ -32,10 +32,9 @@ export interface MemberModel {
   readonly editors: number | null;
   /** 이 채널이 앱을 쓸 수 있는지(허가 행 또는 관리자). null이면 옛 DO라 모른다: 상태 줄을 그리지 않는다 */
   readonly allowed: boolean | null;
+  /** 이 채널의 삭제 요청 확인 값(core/erase-code.ts). 웹 로그인과 떨어져 있다(로그아웃해도 기한까지 쓴다). null이면 옛 DO라 모른다 */
+  readonly eraseCode: EraseCode | null;
 }
-
-/** 내 정보 지우기 확인 코드: 이 브라우저 웹 세션 ID의 앞 6자(관리 화면 활성 로그인 표의 세션 표시·관리 기록의 끊기 대상과 같은 값) */
-export const deleteCode = (sessionId: string): string => sessionId.slice(0, 6);
 
 export interface MeModel {
   /** anon(비로그인) 또는 member */
@@ -116,10 +115,11 @@ function accessLine(m: MemberModel): SafeHtml | "" {
   return html`<p>${COPY.meAccess.notAllowed}${t === undefined ? "" : html` <a href="/help#login-denied">${COPY.helpTitle}: ${t}</a>`}</p>`;
 }
 
-/** 내 정보 지우기(처리방침 제10조): 요청 방법 + 확인 코드 + 지우면 생기는 일 */
+/** 내 정보 지우기(처리방침 제10조): 요청 방법 + 확인 값(웹 로그인과 무관, 기한 표시) + 지우면 생기는 일 */
 function deleteSection(m: MemberModel): SafeHtml {
   const d = COPY.meDelete;
-  return html`<section aria-labelledby="erase"><h2 id="erase">${d.title}</h2><p>${d.body}</p><dl class="summary"><dt>${d.codeLabel}</dt><dd><code class="selectable">${deleteCode(m.currentSessionId)}</code></dd></dl><p>${d.effect}</p><p><a href="mailto:${COPY.contactEmail}">${COPY.contactMail} ${COPY.contactEmail}</a></p></section>`;
+  const code = m.eraseCode === null ? html`<p>${d.unavailable}</p>` : eraseCodeSummary(m.eraseCode);
+  return html`<section aria-labelledby="erase"><h2 id="erase">${d.title}</h2><p>${d.body}</p>${code}<p>${d.effect}</p><p><a href="mailto:${COPY.contactEmail}">${COPY.contactMail} ${COPY.contactEmail}</a></p></section>`;
 }
 
 function memberBody(nav: Nav, m: MemberModel): SafeHtml {

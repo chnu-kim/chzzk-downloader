@@ -358,7 +358,7 @@ describe("IV9~IV11 콜백", () => {
     // 초대받은 사람이 먼저 읽는 것은 초대의 상태다: 채널 정보 → 초대 줄 → 본문 → 다음 행동
     expect(done.indexOf(line)).toBeGreaterThan(done.indexOf(`<dt>${COPY.channelIdLabel}</dt>`));
     expect(done.indexOf(line)).toBeLessThan(done.indexOf(COPY.doneDenied.body));
-    expect(done.indexOf(COPY.doneDenied.body)).toBeLessThan(done.indexOf(COPY.doneDenied.next));
+    expect(done.indexOf(COPY.doneDenied.body)).toBeLessThan(done.indexOf(COPY.doneDenied.mail));
     const { browser: admin } = await webLoginHttp(fake, "a1");
     const adminPage = await (await admin.get("/admin")).text();
     expect(adminPage).toContain(COPY.invitedBy(NAME.b2));

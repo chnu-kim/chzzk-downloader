@@ -19,7 +19,8 @@ import { delegationsLeave, editorsInvite, editorsRemove } from "./http/editors";
 import { delegationDone, delegationLeave, inviteAccept, inviteGet } from "./http/invite";
 import { health } from "./http/health";
 import { renderNotFound } from "./http/docs-view";
-import { serverErrorPage } from "./http/pages";
+import { COPY } from "./http/copy";
+import { NEXT, noticePage, serverErrorPage } from "./http/pages";
 import { robots, sitemap } from "./http/sitemap";
 import { download, landing, mePage, meRevoke, webLogout } from "./http/landing";
 import { notice } from "./http/notice";
@@ -148,8 +149,14 @@ export function matchPattern(pattern: string, pathname: string): Record<string, 
   return params;
 }
 
-/** 표에 없는 GET이 JSON not_found로 남는 접두(앱·도구가 읽는 API와 폼 경로, 끝 '/'를 뗀 주소 자체도). 그 밖의 GET은 HTML 404다(ADR-0044, Accept로 가르지 않는다) */
-export const JSON_PREFIXES: readonly string[] = ["/api/", "/auth/", "/update/", "/releases/", "/assets/", "/me/", "/admin/", "/invite/"];
+/**
+ * 표에 없는 GET이 JSON not_found로 남는 접두(앱·도구가 읽는 API·로그인 흐름·업데이트·설치 파일·에셋, 끝 '/'를 뗀 주소 자체도). 그 밖의 GET은 HTML 404다
+ * (ADR-0044, Accept로 가르지 않는다). 사람만 여는 화면 접두(/me/·/admin/·/invite/)는 넣지 않는다: 잘린 주소도 사람에게 HTML로 답한다(사이트 개편 3회차)
+ */
+export const JSON_PREFIXES: readonly string[] = ["/api/", "/auth/", "/update/", "/releases/", "/assets/"];
+
+/** 초대 주소 접두. 표에 없는 그 아래 GET(메신저가 잘라 붙인 주소 등)은 404 페이지가 아니라 쓸 수 없는 초대 판이다(값은 다시 쓰지 않는다) */
+const INVITE_PREFIX = "/invite/";
 
 /**
  * 사람이 브라우저로 여는 화면 경로(GET 페이지와 웹 폼 POST). 핸들러가 던지면 JSON internal 대신 HTML 서버 오류 페이지다(spec-ia §7.6 5xx 공통).
@@ -281,7 +288,11 @@ async function route(req: Request, env: Env, now: number, say: Logger): Promise<
   if (hits.length === 0) {
     const slash = readish ? canonicalSlash(url.pathname) : null;
     if (slash !== null) return new Response(null, { status: 301, headers: { Location: slash } });
-    return notFoundKind(req.method, url.pathname) === "page" ? renderNotFound(config, url.pathname) : errorJson(404, "not_found");
+    if (notFoundKind(req.method, url.pathname) === "json") return errorJson(404, "not_found");
+    if (url.pathname.startsWith(INVITE_PREFIX)) {
+      return noticePage(config, 404, COPY.invite.gone.title, COPY.invite.gone.body, { nav: { kind: "anon" }, next: COPY.invite.gone.next, links: [NEXT.me, NEXT.editors] });
+    }
+    return renderNotFound(config, url.pathname);
   }
   // HEAD 행이 없으면 HEAD_AS_GET의 GET 행으로 답한다(본문은 handle이 버린다)
   const hit =
@@ -289,7 +300,12 @@ async function route(req: Request, env: Env, now: number, say: Logger): Promise<
   if (!hit) {
     const methods = new Set(hits.map((h) => h.r.method));
     if (hits.some((h) => h.r.method === "GET" && HEAD_AS_GET.has(h.r.pattern))) methods.add("HEAD");
-    return errorJson(405, "method_not_allowed", { Allow: [...methods].join(", ") });
+    const allow = { Allow: [...methods].join(", ") };
+    // 화면의 폼 경로(POST)를 주소창에서 연 사람에게는 JSON이 아니라 안내 판이다(Allow는 그대로, 사이트 개편 3회차)
+    if (readish && hits.every((h) => PAGE_ROUTES.has(`${h.r.method} ${h.r.pattern}`))) {
+      return noticePage(config, 405, COPY.pageMethod.title, COPY.pageMethod.body, { headers: allow, nav: { kind: "anon" }, links: [NEXT.me] });
+    }
+    return errorJson(405, "method_not_allowed", allow);
   }
   const r = hit.r;
   const asGet = req.method === "HEAD" && r.method === "GET" ? new Request(req, { method: "GET" }) : req;

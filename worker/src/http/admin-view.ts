@@ -44,13 +44,16 @@ export interface AdminOpts {
   readonly headers?: HeadersInit;
 }
 
+// 채널 ID 모양(32자리 소문자 hex). 관리 기록의 대상이 채널인지 세션 앞 6자인지 가른다(store를 값으로 가져오지 않는다)
+const CHANNEL_ID_FORM = /^[0-9a-f]{32}$/;
+
 /** 행 머리의 채널 이름. 모르면 차단 확인 페이지와 같은 말(‘—’는 화면 낭독기가 읽지 않거나 ‘대시’로 읽는다) */
 const nameOr = (v: string | null): string => (v === null || v === "" ? COPY.nameUnknown : v);
 
 /** 빈 칸: 화면은 ‘—’, 보조 기술에는 ‘없음’ */
 const emptyCell = (): SafeHtml => html`<span aria-hidden="true">—</span><span class="sr-only">${COPY.none}</span>`;
 
-/** 세션 표시용 짧은 ID(관리 기록의 로그인 끊기 대상, /me 내 정보 지우기 확인 값와 같은 앞 6자) */
+/** 세션 표시용 짧은 ID(로그인 번호): 관리 기록의 로그인 끊기 대상과 같은 앞 6자. 삭제 요청 확인 값과는 무관하다(사이트 개편 3회차) */
 export const shortSessionId = (id: string): string => id.slice(0, 6);
 
 /** 절 앵커(목차·요약 링크의 대상). 한 번 정한 id는 바꾸지 않는다(처리 결과 링크가 가리킨다) */
@@ -68,9 +71,12 @@ const timed = (title: string): { caption: string; captionHidden: true; note: str
 /** 행 이름을 품은 버튼 이름(같은 글자 버튼이 여럿이라 버튼 목록에서 구별되게, 보이는 글자를 앞에 둔다 WCAG 2.5.3) */
 const rowA11y = (label: string, name: string | null, id: string): string => `${label}: ‘${name ?? id}’`;
 
-function adminsSection(admins: readonly string[]): SafeHtml {
-  const rows: TableRow[] = admins.map((id) => ({ head: html`<span class="mono">${id}</span>`, cells: [] }));
-  return html`${sectionOpen("admins", COPY.adminsTitle)}<p>${COPY.adminsNote}</p>${dataTable({ id: "tbl-admins", caption: COPY.adminsTitle, captionHidden: true, head: [COPY.channelIdLabel], rows })}</section>`;
+/** 채널 칸: 이름(모르면 그 이유) 한 줄 + 채널 ID 둘째 줄. 관리자·관리 기록·허가 표가 한 형식이다(사이트 개편 3회차) */
+const channelCell = (id: string, name: string | null | undefined): SafeHtml => html`${nameOr(name ?? null)}${idLine(id)}`;
+
+function adminsSection(admins: readonly string[], names: ReadonlyMap<string, string>): SafeHtml {
+  const rows: TableRow[] = admins.map((id) => ({ head: channelCell(id, names.get(id)), cells: [] }));
+  return html`${sectionOpen("admins", COPY.adminsTitle)}<p>${COPY.adminsNote}</p>${dataTable({ id: "tbl-admins", caption: COPY.adminsTitle, captionHidden: true, head: [COPY.channelLabel], rows })}</section>`;
 }
 
 function allowRow(a: Allow, admins: readonly string[], names: ReadonlyMap<string, string>): TableRow {
@@ -172,7 +178,7 @@ function deniedSection(rows: readonly Denied[], csrf: string): SafeHtml {
 }
 
 /** 자동 허가 절(allowlist-open.md §3.7): 오늘 센 수, 날짜 안내, 하루 상한 폼, 마지막으로 바꾼 관리자 */
-function autoSection(auto: AdminView["autoAllow"] | undefined, csrf: string, o: AdminOpts): SafeHtml {
+function autoSection(auto: AdminView["autoAllow"] | undefined, csrf: string, o: AdminOpts, names: ReadonlyMap<string, string>): SafeHtml {
   // 옛 DO의 응답에는 없다: 절 전체를 그리지 않는다
   if (auto === undefined) return html``;
   const error = o.errors?.find((e) => e.fieldId === AUTO_CAP_FIELD)?.message;
@@ -188,20 +194,20 @@ function autoSection(auto: AdminView["autoAllow"] | undefined, csrf: string, o: 
     value: o.capValue ?? String(auto.cap),
     ...(error === undefined ? {} : { error }),
   });
-  const by = auto.capBy === null || auto.capAt === null ? "" : html`<p class="meta">${COPY.autoCapBy(auto.capBy, kst(auto.capAt))}</p>`;
+  const by = auto.capBy === null || auto.capAt === null ? "" : html`<p class="meta">${COPY.autoCapBy(names.get(auto.capBy) ?? auto.capBy, kst(auto.capAt))}</p>`;
   // 수치(본문, 굵게) 한 줄과 자정 안내(보조 글자) 한 줄을 나눈다: 한 문장처럼 이어 보이지 않게
   return html`${sectionOpen("auto", COPY.autoTitle)}<p class="stat">${COPY.autoToday(auto.today, auto.cap)}</p><p class="meta">${COPY.autoDayNote}</p><form method="post" action="/admin/auto-allow">${csrfInput(csrf)}${cap}<div class="actions"><button type="submit" class="btn">${COPY.save}</button></div></form>${by}</section>`;
 }
 
-function blockedRow(b: Blocked, csrf: string): TableRow {
+function blockedRow(b: Blocked, csrf: string, names: ReadonlyMap<string, string>): TableRow {
   return {
     head: html`${nameOr(b.channelName)}${idLine(b.channelId)}`,
-    cells: [html`<span class="mono num id-clip" title="${b.blockedBy}">${b.blockedBy}</span>`, when(b.blockedAt)],
+    cells: [channelCell(b.blockedBy, names.get(b.blockedBy)), when(b.blockedAt)],
     action: html`<div class="actions">${postButton("/admin/allow", csrf, COPY.allow, { fields: { channelId: b.channelId }, a11y: rowA11y(COPY.allow, b.channelName, b.channelId) })}</div>`,
   };
 }
 
-function blockedSection(rows: readonly Blocked[] | undefined, total: number, csrf: string): SafeHtml {
+function blockedSection(rows: readonly Blocked[] | undefined, total: number, csrf: string, names: ReadonlyMap<string, string>): SafeHtml {
   // 옛 DO의 응답에는 없다: 절 전체를 그리지 않는다
   if (rows === undefined) return html``;
   const table =
@@ -212,22 +218,22 @@ function blockedSection(rows: readonly Blocked[] | undefined, total: number, csr
           ...timed(COPY.blockedTitle),
           head: [COPY.colName, COPY.colBlockedBy, COPY.colBlockedAt],
           actions: true,
-          rows: rows.map((b) => blockedRow(b, csrf)),
+          rows: rows.map((b) => blockedRow(b, csrf, names)),
         });
   return html`${sectionOpen("blocked", COPY.blockedTitle)}${totalLine(total, rows.length)}${table}</section>`;
 }
 
 /**
  * 로그인 복구 횟수 열은 복구된 세션이 하나라도 있을 때만 그린다(모두 0이면 빈 열이 끊기 버튼 열의 머리처럼 읽힌다).
- * 기기 칸 둘째 줄에 세션 앞 6자를 보인다: 같은 채널·같은 기기·같은 분의 로그인도 버튼 이름이 갈리고,
- * 관리 기록의 로그인 끊기 대상·이용자의 내 정보 지우기 확인 값와 대조할 수 있다
+ * 기기 칸 둘째 줄에 이름표 ‘로그인 번호’와 세션 앞 6자를 보인다: 같은 채널·같은 기기·같은 분의 로그인도 버튼 이름이 갈리고,
+ * 관리 기록의 로그인 끊기 대상과 대조할 수 있다(삭제 요청 확인 값과는 다른 값이다)
  */
 function sessionRow(s: Session, csrf: string, recovered: boolean): TableRow {
   const device = deviceLabel(s.kind, s.client);
   const sid = shortSessionId(s.id);
   return {
     head: html`${nameOr(s.channelName)}${idLine(s.channelId)}`,
-    cells: [html`${device}<br><span class="meta mono">${sid}</span>`, when(s.createdAt), when(s.lastSeenAt), ...(recovered ? [html`<span class="num">${s.recovered}</span>`] : [])],
+    cells: [html`${device}<br><span class="meta">${COPY.sessionNoLabel} <span class="mono">${sid}</span></span>`, when(s.createdAt), when(s.lastSeenAt), ...(recovered ? [html`<span class="num">${s.recovered}</span>`] : [])],
     action: html`<div class="actions">${postButton(`/admin/sessions/${s.id}/revoke`, csrf, COPY.revoke, { a11y: COPY.adminRevokeA11y(nameOr(s.channelName), device, sid) })}</div>`,
   };
 }
@@ -260,12 +266,15 @@ function namesOf(v: AdminView): ReadonlyMap<string, string> {
   return m;
 }
 
-/** 감사 기록 칸의 주체·대상: 이름(알면) 한 줄 + ID 둘째 줄. 자동 처리(auto)는 글자 그대로 */
+/**
+ * 감사 기록 칸의 주체·대상: 채널이면 이름(모르면 그 이유) 한 줄 + ID 둘째 줄(허가 표와 같은 형식). 자동 처리(auto)는 글자 그대로,
+ * 로그인 끊기의 대상(세션 앞 6자)은 이름표 ‘로그인 번호’와 함께
+ */
 function who(id: string | null, names: ReadonlyMap<string, string>): SafeHtml | string {
   if (id === null || id === "") return emptyCell();
   if (id === "auto") return COPY.autoTitle;
-  const name = names.get(id);
-  return name === undefined ? html`<span class="mono">${id}</span>` : html`${name}${idLine(id)}`;
+  if (CHANNEL_ID_FORM.test(id)) return channelCell(id, names.get(id));
+  return html`${COPY.sessionNoLabel} <span class="mono">${id}</span>`;
 }
 
 function auditRow(a: Audit, names: ReadonlyMap<string, string>): TableRow {
@@ -311,7 +320,7 @@ export function renderAdmin(config: Config, m: AdminModel, o: AdminOpts = {}): R
   const errors = o.errors ?? [];
   const summary = errors.length === 0 ? "" : errorSummary(errors);
   const names = namesOf(m.view);
-  const body = html`${summary}<h1>${COPY.adminLink}</h1>${pageToc(m)}${deniedSection(m.view.denied, m.csrf)}${autoSection(m.view.autoAllow, m.csrf, o)}${allowSection(m.view.allowlist, m.view.allowlistTotal, m.admins, names, m.csrf, o)}${blockedSection(m.view.blocked, m.view.blockedTotal, m.csrf)}${sessionsSection(m.view.sessions, m.csrf)}${auditSection(m.view.audit, names)}${adminsSection(m.admins)}`;
+  const body = html`${summary}<h1>${COPY.adminLink}</h1>${pageToc(m)}${deniedSection(m.view.denied, m.csrf)}${autoSection(m.view.autoAllow, m.csrf, o, names)}${allowSection(m.view.allowlist, m.view.allowlistTotal, m.admins, names, m.csrf, o)}${blockedSection(m.view.blocked, m.view.blockedTotal, m.csrf, names)}${sessionsSection(m.view.sessions, m.csrf)}${auditSection(m.view.audit, names)}${adminsSection(m.admins, names)}`;
   return htmlPage(config, o.status ?? 200, COPY.adminLink, body, {
     shell: "ui",
     nav: m.nav,
@@ -322,26 +331,60 @@ export function renderAdmin(config: Config, m: AdminModel, o: AdminOpts = {}): R
   });
 }
 
+/** 삭제 요청 처리판의 확인 값 입력 칸 id. 오류 요약의 링크가 이 id로 간다 */
+export const ERASE_CODE_FIELD = "erase-code";
+
 /**
- * 차단 확인 페이지(예전의 허가 빼기, D54, web.md §7.3, spec-ia S18): 질문 제목 → 대상 표(이름·채널 ID·활성 로그인) → 차단하면 생기는 일 목록 →
- * [차단](위험 lg, 유일한 위험 버튼) → [취소](테두리 lg 링크, 관리 화면). DOM 순서는 설명 → 차단 → 취소다. 채움 버튼 없음, 폼은 최종 버튼의 것 하나
+ * 차단 확인 페이지(예전의 허가 빼기, D54, web.md §7.3, spec-ia S18): 질문 제목 → 대상 요약 → 차단하면 생기는 일 목록 →
+ * [차단](위험 lg, 유일한 위험 버튼) → [취소](테두리 lg 링크, 관리 화면). DOM 순서는 설명 → 차단 → 취소다. 채움 버튼 없음, 폼은 최종 버튼의 것 하나.
+ * 보통 판은 버튼 아래 따로 절(이용자의 삭제 요청일 때)에서 무엇이 다른지 설명하고 삭제 요청 처리판으로 가는 링크를 둔다(주 동작 옆 보조 동작처럼 보이지 않게, 사이트 개편 3회차).
+ * 삭제 요청 처리판은 확인 값 입력 칸이 폼 안에 있고(필수), 값이 틀리면 400으로 오류 요약과 함께 다시 그린다
  */
 export function renderDisallowConfirm(
   config: Config,
-  m: { readonly channelId: string; readonly channelName: string | null; readonly activeSessions: number; readonly csrf: string; readonly nav: Nav; readonly erase?: boolean },
+  m: {
+    readonly channelId: string;
+    readonly channelName: string | null;
+    readonly activeSessions: number;
+    readonly csrf: string;
+    readonly nav: Nav;
+    readonly erase?: boolean;
+    /** 삭제 요청 처리판의 확인 값 오류(400) */
+    readonly codeError?: boolean;
+    readonly codeValue?: string;
+  },
 ): Response {
   const c = COPY.confirmDisallow;
   const erase = m.erase === true;
-  // 삭제 요청 처리판(?erase=1)은 같은 차단에 채널 이름을 남기지 않는다(처리방침 제10조). 위험 버튼은 판마다 하나다
-  const button = postButton("/admin/disallow", m.csrf, COPY.audit.disallow, { tone: "danger", lg: true, fields: erase ? { channelId: m.channelId, erase: "1" } : { channelId: m.channelId } });
+  const title = erase ? c.eraseTitle : c.title;
   // 대상 요약은 이름–값 목록(휴대폰에서 열 머리가 잘리지 않는다, K7). 이름을 모르면(아직 로그인 전) 그 이유를 적는다
   const target = html`<h2 id="target">${c.caption}</h2><dl class="summary"><dt>${COPY.colName}</dt><dd>${m.channelName ?? COPY.nameUnknown}</dd><dt>${COPY.channelIdLabel}</dt><dd><span class="mono num">${m.channelId}</span></dd><dt>${COPY.colActive}</dt><dd><span class="num">${m.activeSessions}</span></dd></dl>`;
   const sessions = m.activeSessions === 0 ? c.noSessions : c.sessions(m.activeSessions);
   // 끊길 기기가 없으면 ‘다시 로그인해야 한다’ 줄도 없다(앞 줄과 어긋난다)
   const effects = html`<h2>${c.effectsTitle}</h2><ul><li>${sessions}</li><li>${c.delegations}</li><li>${erase ? c.eraseKept : c.kept}</li>${m.activeSessions === 0 ? "" : html`<li>${c.relogin}</li>`}</ul>`;
-  // 보통 차단판에서 삭제 요청 처리판으로 가는 길(이용자가 /me 확인 값와 함께 요청했을 때)
-  const other = erase ? "" : html`<p><a href="/admin/${m.channelId}/disallow?erase=1">${c.eraseLink}</a></p>`;
-  const title = erase ? c.eraseTitle : c.title;
-  const body = html`<h1>${title}</h1>${target}${effects}${other}<div class="actions">${button}${linkButton("/admin", COPY.cancel, { lg: true })}</div>`;
-  return htmlPage(config, 200, title, body, { shell: "ui", nav: m.nav, path: `/admin/${m.channelId}/disallow` });
+  const cancel = linkButton("/admin", COPY.cancel, { lg: true });
+  if (!erase) {
+    const button = postButton("/admin/disallow", m.csrf, COPY.audit.disallow, { tone: "danger", lg: true, fields: { channelId: m.channelId } });
+    const other = html`<section aria-labelledby="erase-option"><h2 id="erase-option">${c.eraseOptionTitle}</h2><p>${c.eraseOptionBody}</p><p><a href="/admin/${m.channelId}/disallow?erase=1">${c.eraseLink}</a></p></section>`;
+    const body = html`<h1>${title}</h1>${target}${effects}<div class="actions">${button}${cancel}</div>${other}`;
+    return htmlPage(config, 200, title, body, { shell: "ui", nav: m.nav, path: `/admin/${m.channelId}/disallow` });
+  }
+  const error = m.codeError === true ? c.badEraseCode : undefined;
+  const code = field({
+    id: ERASE_CODE_FIELD,
+    name: "code",
+    label: COPY.meDelete.codeLabel,
+    help: c.eraseCodeHelp,
+    mono: true,
+    required: true,
+    maxlength: 16,
+    autocomplete: "off",
+    ...(m.codeValue === undefined ? {} : { value: m.codeValue }),
+    ...(error === undefined ? {} : { error }),
+  });
+  // 위험 버튼과 확인 값 칸이 한 폼이다(값 없이 누를 수 없다: required). 폼 하나에 버튼 하나
+  const form = html`<form method="post" action="/admin/disallow">${csrfInput(m.csrf)}<input type="hidden" name="channelId" value="${m.channelId}"><input type="hidden" name="erase" value="1">${code}<div class="actions"><button type="submit" class="btn btn-lg tone-danger">${COPY.audit.disallow}</button>${cancel}</div></form>`;
+  const summary = error === undefined ? "" : errorSummary([{ fieldId: ERASE_CODE_FIELD, message: error }]);
+  const body = html`${summary}<h1>${title}</h1>${target}${effects}${form}`;
+  return htmlPage(config, error === undefined ? 200 : 400, title, body, { shell: "ui", nav: m.nav, path: `/admin/${m.channelId}/disallow` });
 }

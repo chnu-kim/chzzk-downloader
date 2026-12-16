@@ -131,11 +131,13 @@ export async function mePage(req: Request, ctx: Ctx): Promise<Response> {
   // 배포 창에서 새 Worker가 meView가 없는 옛 DO를 만나면 기기 표만 그린다(편집자 절·허가 상태 없음). 다른 DO 예외는 그대로 던진다(500)
   const v = await ctx.store.meView(r.s.channelId, ctx.config.adminChannelIds, ctx.now).catch(async (e: unknown) => {
     if (!missingRpc(e, "meView")) throw e;
-    return { sessions: await ctx.store.mySessions(r.s.channelId, ctx.now), delegated: null, editors: null, allowed: null };
+    return { sessions: await ctx.store.mySessions(r.s.channelId, ctx.now), delegated: null, editors: null, allowed: null, eraseCode: null };
   });
   // 옛 DO(허가 상태 필드 없음)의 응답은 null로 받는다
   const allowed = typeof v.allowed === "boolean" ? v.allowed : null;
-  const member = { csrf: r.s.csrf, currentSessionId: r.s.sessionId, expiresAt: r.s.expiresAt, devices: v.sessions, delegated: v.delegated, editors: v.editors, allowed };
+  // 옛 DO(확인 값 필드 없음)의 응답은 null로 받는다
+  const eraseCode = typeof v.eraseCode === "object" && v.eraseCode !== null && typeof v.eraseCode.code === "string" ? v.eraseCode : null;
+  const member = { csrf: r.s.csrf, currentSessionId: r.s.sessionId, expiresAt: r.s.expiresAt, devices: v.sessions, delegated: v.delegated, editors: v.editors, allowed, eraseCode };
   return renderMe(ctx.config, { ...base, nav: memberNav(r.s), member });
 }
 

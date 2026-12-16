@@ -39,8 +39,14 @@ export function sitemap(_req: Request, ctx: Ctx): Response {
   return new Response(body, { status: 200, headers: { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": CACHE } });
 }
 
-/** GET /robots.txt: 막는 규칙 없이 지도 주소 한 줄(색인 제외는 페이지마다 X-Robots-Tag가 맡는다) */
+/**
+ * 크롤러가 열지 않을 경로(사이트 개편 3회차, ADR-0042 갱신). 설치 파일(/releases/, 요청마다 Worker → R2 GET이고 파일 하나가 수십 MB)과
+ * 로그인·계정·관리·초대·앱 API·업데이트 경로다. 색인하지 않는 화면은 X-Robots-Tag로도 막지만 그 머리는 받아 본 뒤에야 보인다
+ */
+export const ROBOTS_DISALLOW = ["/releases/", "/auth/", "/me", "/admin", "/invite/", "/api/", "/update/"] as const;
+
+/** GET /robots.txt: 막는 경로 + 지도 주소 한 줄 */
 export function robots(_req: Request, ctx: Ctx): Response {
-  const body = `User-agent: *\nAllow: /\n\nSitemap: ${ctx.config.publicOrigin}/sitemap.xml\n`;
+  const body = `User-agent: *\n${ROBOTS_DISALLOW.map((p) => `Disallow: ${p}\n`).join("")}Allow: /\n\nSitemap: ${ctx.config.publicOrigin}/sitemap.xml\n`;
   return new Response(body, { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": CACHE } });
 }

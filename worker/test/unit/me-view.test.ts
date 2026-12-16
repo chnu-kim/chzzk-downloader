@@ -8,7 +8,7 @@ import type { MySessionView } from "../../src/store/types";
 const CONFIG = { authorizeUrl: "https://chzzk.example.invalid/authorize", publicOrigin: "https://worker.test" } as unknown as Config;
 const CSRF = "C".repeat(43);
 const dev = (id: string, o: Partial<MySessionView> = {}): MySessionView => ({ id, kind: "web", client: null, createdAt: Date.UTC(2030, 0, 1), lastSeenAt: Date.UTC(2030, 0, 1), ...o });
-const member = (o: Partial<MemberModel> = {}): MemberModel => ({ csrf: CSRF, currentSessionId: "s1", expiresAt: Date.UTC(2030, 0, 1, 12), devices: [dev("s1"), dev("s2", { kind: "app", client: "app/0.2.0 macos" })], delegated: null, editors: null, allowed: true, ...o });
+const member = (o: Partial<MemberModel> = {}): MemberModel => ({ csrf: CSRF, currentSessionId: "s1", expiresAt: Date.UTC(2030, 0, 1, 12), devices: [dev("s1"), dev("s2", { kind: "app", client: "app/0.2.0 macos" })], delegated: null, editors: null, allowed: true, eraseCode: null, ...o });
 const anon: MeModel = { nav: { kind: "anon" }, flash: null, member: null };
 const authed = (m: Partial<MemberModel> = {}, o: { channelName?: string; isAdmin?: boolean } = {}): MeModel => ({
   nav: { kind: "member", channelName: o.channelName ?? "이름", isAdmin: o.isAdmin ?? false },

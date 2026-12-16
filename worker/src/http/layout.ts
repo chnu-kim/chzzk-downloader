@@ -65,6 +65,10 @@ export function htmlHeaders(config: Config, o: { loopbackFormAction?: boolean } 
   // no-referrer가 아니다: 정책이 no-referrer인 문서가 보내는 POST에는 Origin: null이 실려 [계속] 검사에 막힌다
   h.set("Referrer-Policy", "same-origin");
   h.set("Cross-Origin-Opener-Policy", "same-origin");
+  // 쓰지 않는 기능을 쓰지 않는다고 선언한다(스크립트 0개라 실제로 부를 길도 없다, 사이트 개편 3회차)
+  h.set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()");
+  // 로그인 쿠키를 쓰는 사이트: 공개 출처가 https일 때만 HSTS(dev 루프백 http에는 붙이지 않는다). 하위 도메인은 운영자의 다른 서비스라 포함하지 않는다
+  if (config.publicOrigin.startsWith("https://")) h.set("Strict-Transport-Security", "max-age=31536000");
   return h;
 }
 

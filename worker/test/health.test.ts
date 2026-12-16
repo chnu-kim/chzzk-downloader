@@ -1,6 +1,7 @@
 // /health와 경로 표 뼈대(docs/design/worker.md §4.1·§10.1·§8.3, W1 수락 기준).
 // exports.default.fetch는 실제 바인딩(.dev.vars.example 자리표시)으로, worker.fetch는 바꾼 env로 부른다.
 import { env, exports } from "cloudflare:workers";
+import { COPY } from "../src/http/copy";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { ROUTES } from "../src/routes";
@@ -105,13 +106,14 @@ describe("경로 표 뼈대", () => {
   });
 
   it("모르는 API 경로는 404 not_found(JSON), 그 밖의 모르는 GET은 HTML 404(ADR-0044)", async () => {
-    for (const path of ["/api/nope?code=x", "/auth/nope", "/update", "/releases", "/assets/nope", "/me/nope", "/admin/x/y/z", "/invite"]) {
+    for (const path of ["/api/nope?code=x", "/auth/nope", "/update", "/releases", "/assets/nope"]) {
       const res = await exports.default.fetch(ORIGIN + path);
       expect([path, res.status]).toEqual([path, 404]);
       expect([path, await res.json()]).toEqual([path, { code: "not_found" }]);
       expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
     }
-    for (const path of ["/nope?code=x", "/docs/nope/x", "/help/x", "/download/x"]) {
+    // 사람이 여는 화면 접두(/me/·/admin/)도 잘린 주소면 HTML 404다(사이트 개편 3회차)
+    for (const path of ["/nope?code=x", "/docs/nope/x", "/help/x", "/download/x", "/me/nope", "/admin/x/y/z", "/invite"]) {
       const res = await exports.default.fetch(ORIGIN + path);
       expect([path, res.status]).toEqual([path, 404]);
       expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
@@ -121,9 +123,29 @@ describe("경로 표 뼈대", () => {
       expect(t).not.toContain("code=x");
       expect(t).not.toContain("nope");
     }
+    // 표에 없는 /invite/ 아래 GET은 초대 만료 판(404 HTML, 토큰 같은 꼬리를 본문에 쓰지 않는다)
+    const inv = await exports.default.fetch(ORIGIN + "/invite/nope/x");
+    expect(inv.status).toBe(404);
+    expect(inv.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+    const invText = await inv.text();
+    expect(invText).toContain(COPY.invite.gone.title);
+    expect(invText).not.toContain("nope");
     // POST는 표에 없으면 늘 JSON
     const post = await exports.default.fetch(ORIGIN + "/nope", { method: "POST" });
     expect([post.status, await post.json()]).toEqual([404, { code: "not_found" }]);
+  });
+
+  it("화면 폼 경로(POST)를 주소창(GET)으로 열면 HTML 405 안내 판, Allow는 그대로(사이트 개편 3회차)", async () => {
+    for (const path of ["/admin/allow", "/auth/web/logout", "/me/delegations/leave"]) {
+      const res = await exports.default.fetch(ORIGIN + path);
+      expect([path, res.status]).toEqual([path, 405]);
+      expect(res.headers.get("Allow")).toBe("POST");
+      expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+      expect(await res.text()).toContain(COPY.pageMethod.title);
+    }
+    // 앱·도구 경로는 JSON 그대로
+    const api = await exports.default.fetch(ORIGIN + "/api/editors/invite");
+    expect([api.status, await api.json()]).toEqual([405, { code: "method_not_allowed" }]);
   });
 
   it("메서드가 다르면 405와 Allow", async () => {

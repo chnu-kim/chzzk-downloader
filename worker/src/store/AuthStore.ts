@@ -31,6 +31,8 @@ import {
   throttle,
   type StartWindow,
 } from "./flows";
+import { eraseCode, eraseCodeOk } from "../core/erase-code";
+import { eraseKey, eraseKeyIfAny } from "./erase";
 import { consumeEvent, finishEvent } from "./login-log";
 import { migrate } from "./schema";
 import { ROTATE_RATE_10M, check, logout, mySessions, revokeMine, revokeSession, rotate, webCheck } from "./sessions";
@@ -73,6 +75,9 @@ import type {
 export const AUTH_STORE_NAME = "main";
 
 const DAY_MS = 86_400_000;
+
+/** 삭제 요청 확인 값의 새 키(32바이트 hex). 저장된 키가 있으면 쓰이지 않는다(store/erase.ts) */
+const freshEraseKey = (): string => crypto.getRandomValues(new Uint8Array(32)).toHex();
 
 async function mint(kind: TokenKind): Promise<Minted> {
   const token = newToken(kind);
@@ -245,7 +250,15 @@ export class AuthStore extends DurableObject<Env> {
   async doneView(binderHash: string, now: number, admins?: readonly string[]): Promise<DoneView | null> {
     if (!isHexHash(binderHash)) return null;
     const adm = adminsOf(admins);
-    return this.write(now, () => doneView(this.db, binderHash, adm, now));
+    const fresh = freshEraseKey();
+    const r = await this.write(now, () => {
+      const v = doneView(this.db, binderHash, adm, now);
+      // 거부된 흐름이면 그 채널의 삭제 요청 확인 값을 함께 보인다(로그인이 거부된 채널은 ‘내 기기’를 열 수 없다, 처리방침 제10조)
+      return v === null ? null : { v, key: v.status === "denied" && v.channelId !== null ? eraseKey(this.db, fresh) : null };
+    });
+    if (r === null) return null;
+    if (r.key === null || r.v.channelId === null) return r.v;
+    return { ...r.v, eraseCode: await eraseCode(r.key, r.v.channelId, now) };
   }
 
   /** 거부 페이지의 [초대 취소]: binder 해시로 그 거부된 웹 흐름의 청구를 지운다(106 (차) ②) */
@@ -325,16 +338,21 @@ export class AuthStore extends DurableObject<Env> {
   /** GET /me: 내 기기 + 맡은 채널(로그인 ID로) + 내 편집자 수(판정용 ID로) + 사용 허가 상태를 한 트랜잭션에. 웹 세션 확인과 합쳐 요청당 DO 2회는 그대로다 */
   async meView(channelId: string, admins: readonly string[], now: number): Promise<MePageView> {
     const adm = adminsOf(admins);
-    if (!CHANNEL_ID.test(channelId) || adm === null) return { sessions: [], delegated: [], editors: 0, allowed: false };
-    return this.write(now, () => {
+    if (!CHANNEL_ID.test(channelId) || adm === null) return { sessions: [], delegated: [], editors: 0, allowed: false, eraseCode: null };
+    const fresh = freshEraseKey();
+    const { view, key } = await this.write(now, () => {
       const a = admission(this.db, channelId, adm);
       return {
-        sessions: mySessions(this.db, channelId, now),
-        delegated: delegationsOf(this.db, channelId, adm),
-        editors: editorsOf(this.db, a.ownerChannelId, adm, now).editors.length,
-        allowed: a.allowed,
+        view: {
+          sessions: mySessions(this.db, channelId, now),
+          delegated: delegationsOf(this.db, channelId, adm),
+          editors: editorsOf(this.db, a.ownerChannelId, adm, now).editors.length,
+          allowed: a.allowed,
+        },
+        key: eraseKey(this.db, fresh),
       };
     });
+    return { ...view, eraseCode: await eraseCode(key, channelId, now) };
   }
 
   // ---- 관리 ----
@@ -374,8 +392,16 @@ export class AuthStore extends DurableObject<Env> {
     return changed;
   }
 
-  /** erase: 이용자의 삭제 요청 처리(채널 이름을 남기지 않는다). 옛 Worker는 넷째 인자까지만 넘긴다(false) */
-  async disallow(channelId: string, by: string, admins: readonly string[], now: number, erase?: boolean): Promise<DisallowResult> {
+  /**
+   * erase: 이용자의 삭제 요청 처리(채널 이름을 남기지 않는다). 그 채널의 삭제 요청 확인 값(code)이 맞을 때만 한다(처리방침 제10조):
+   * 값이 없거나 틀리면 아무것도 쓰지 않고 bad_erase_code. 옛 Worker는 넷째 인자까지만 넘긴다(보통 차단)
+   */
+  async disallow(channelId: string, by: string, admins: readonly string[], now: number, erase?: boolean, code?: string): Promise<DisallowResult> {
+    // 형식 밖 ID는 아래 disallow가 bad_channel_id로 돌려준다(확인 값 대조보다 먼저 보이는 오류)
+    if (erase === true && CHANNEL_ID.test(channelId)) {
+      const key = eraseKeyIfAny(this.db);
+      if (key === null || typeof code !== "string" || !(await eraseCodeOk(key, channelId, code, now))) return { ok: false, code: "bad_erase_code" };
+    }
     return this.write(now, () => disallow(this.db, channelId, by, admins, now, erase === true));
   }
 

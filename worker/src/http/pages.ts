@@ -5,9 +5,9 @@
 import type { Config } from "../config";
 import type { EntryContext } from "../core/entry";
 import { html, type SafeHtml } from "../core/html";
-import type { DoneView } from "../store/types";
+import type { DoneView, EraseCode } from "../store/types";
 import { COPY } from "./copy";
-import { formatDate } from "./format";
+import { formatDate, kst } from "./format";
 import { HELP } from "./help.generated";
 import { LEGAL } from "./legal.generated";
 import { icon, type WorkerIconName } from "./icon";
@@ -172,6 +172,12 @@ export function loginConfirmPage(config: Config): Response {
   });
 }
 
+/** 삭제 요청 확인 값 요약(값 · 쓸 수 있는 기한, 처리방침 제10조). 내 기기와 로그인 거부 판이 같이 쓴다 */
+export function eraseCodeSummary(e: EraseCode): SafeHtml {
+  const d = COPY.meDelete;
+  return html`<dl class="summary"><dt>${d.codeLabel}</dt><dd><code class="selectable">${e.code}</code></dd><dt>${d.validLabel}</dt><dd>${kst(e.validUntil)}</dd></dl>`;
+}
+
 /** 결과 판 조각: 제목·<title>·본문·동작·링크 */
 interface DoneParts {
   readonly title: string;
@@ -207,13 +213,19 @@ function doneParts(r: DoneR, view: DoneView | null, entry: EntryContext): DonePa
       // 잘못된 계정이면 스스로 청구를 끊는다: 테두리 버튼(채움 아님, 위험 아님: 초대 기록만 지운다). 폼은 세션이 없어 F 쿠키와 같은 출처 검사가 증거다(106 (차) ②)
       const actions =
         owner === null ? undefined : html`<form method="post" action="${CLAIM_CANCEL_PATH}"><button type="submit" class="btn btn-lg">${COPY.cancelInvite}</button></form>`;
-      // 거부 이유가 있으면 이유별 제목·본문이고 다음에 할 일은 본문에 들어 있다. ?? null이 옛 DO(필드 없음)의 응답을 받는다(allowlist-open.md §4.3)
+      // 이유 한 문장 → 할 일 목록(하루 상한이면 기다리기 → 메일 한 번 → 다른 계정) → 자동 결정 고지 한 줄 → 삭제 요청 확인 값(사이트 개편 3회차).
+      // 메일 안내는 허가와 다시 검토를 한 번에 말한다. ?? null이 옛 DO(필드 없음)의 응답을 받는다(allowlist-open.md §4.3)
+      const dd = COPY.doneDenied;
       const reason = view?.denyReason ?? null;
-      const d = reason === "daily_limit" ? COPY.doneDenied.dailyLimit : reason === "blocked" ? COPY.doneDenied.blocked : null;
-      const title = d?.title ?? COPY.doneDenied.title;
-      // 자동화된 결정 고지(처리방침 #automated): 어느 거부든 자동으로 정해졌다는 사실과 다시 검토받는 길
-      const auto = html`<p>${COPY.doneDenied.auto} <a href="/privacy#automated">${COPY.privacyTitle}: ${COPY.doneDenied.autoLink}</a></p>`;
-      const text = d === null ? html`<p>${COPY.doneDenied.body}</p><p>${COPY.doneDenied.next}</p>${auto}` : html`<p>${d.body}</p>${auto}`;
+      const d = reason === "daily_limit" ? dd.dailyLimit : reason === "blocked" ? dd.blocked : null;
+      const title = d?.title ?? dd.title;
+      const todo = html`<h2>${dd.todoTitle}</h2><ul>${reason === "daily_limit" ? html`<li>${dd.dailyLimit.wait}</li>` : ""}<li>${dd.mail}</li><li>${dd.otherAccount}</li></ul>`;
+      // 자동화된 결정 고지(처리방침 #automated): 링크 글자는 목적지 절의 제목이다
+      const auto = html`<p class="meta">${dd.auto} <a href="/privacy#automated">${COPY.privacyTitle}: ${dd.autoLink}</a></p>`;
+      // 로그인이 거부된 채널은 ‘내 기기’를 열 수 없다: 삭제를 요청할 때 쓸 확인 값을 이 판에서 보인다. 옛 DO의 응답에는 없다
+      const code = view?.eraseCode;
+      const erase = code === undefined || code === null ? html`` : html`<h2>${COPY.meDelete.title}</h2><p>${dd.erase}</p>${eraseCodeSummary(code)}`;
+      const text = html`<p>${d?.body ?? dd.body}</p>${todo}${auto}${erase}`;
       return {
         title,
         head: statusTitle("circle-x", "danger", title),

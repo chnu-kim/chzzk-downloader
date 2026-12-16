@@ -128,9 +128,18 @@ export async function adminDisallow(req: Request, ctx: Ctx): Promise<Response> {
   if (g.form.getAll("channelId").length > 1) return badBody(ctx);
   const channelId = oneField(g.form, "channelId");
   if (channelId === null || !CHANNEL_ID.test(channelId)) return badChannel(ctx);
-  // 삭제 요청 처리판의 버튼만 erase=1을 싣는다(그 밖의 값은 보통 차단)
+  // 삭제 요청 처리판의 버튼만 erase=1과 확인 값(code)을 싣는다(그 밖의 값은 보통 차단)
   const erase = oneField(g.form, "erase") === "1";
-  const r = await ctx.store.disallow(channelId, g.s.channelId, ctx.config.adminChannelIds, ctx.now, erase);
+  if (erase && g.form.getAll("code").length > 1) return badBody(ctx);
+  const code = erase ? (oneField(g.form, "code") ?? "") : undefined;
+  const r = await ctx.store.disallow(channelId, g.s.channelId, ctx.config.adminChannelIds, ctx.now, erase, code);
+  if (!r.ok && r.code === "bad_erase_code") {
+    // 확인 값이 없거나 틀림: 아무것도 쓰지 않았다. 같은 처리판을 오류와 함께 다시 그린다(입력값은 칸 길이까지)
+    ctx.log("admin.rejected", { route: ctx.route, reason: "bad_erase_code" });
+    const t = await ctx.store.disallowTarget(channelId, ctx.now);
+    if (t === null) return alreadyDone(ctx);
+    return renderDisallowConfirm(ctx.config, { channelId, channelName: t.channelName, activeSessions: t.activeSessions, csrf: g.s.csrf, nav: memberNav(g.s), erase: true, codeError: true, codeValue: (code ?? "").slice(0, 16) });
+  }
   if (r.ok) {
     ctx.log("admin.disallow", { route: ctx.route });
     return seeOther("/admin");

@@ -3,6 +3,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { newId, newSecret, sha256Hex } from "../../src/core/token";
 import { COPY } from "../../src/http/copy";
+import { ERASE_CODE_FIELD } from "../../src/http/admin-view";
 import { LATEST_VIEW_CACHE } from "../../src/http/landing";
 import { SUMS_CACHE } from "../../src/http/releases";
 import { createFakeChzzk, type FakeChzzk } from "../fake-chzzk.mjs";
@@ -101,7 +102,7 @@ describe("관리자 판정", () => {
     expect(res.status).toBe(200);
     const t = await res.text();
     for (const h of ["관리자", "자동 허가", "허가한 채널", "거부된 시도", "차단한 채널", "활성 로그인", "관리 기록"]) expect(t).toContain(`>${h}</h2>`);
-    expect(t).toContain(`<span class="mono">${A1}</span>`);
+    expect(t).toContain(`<span class="mono num id-line">${A1}</span>`);
     expect(t).toContain('<span class="muted">관리자</span>');
     // [허가 빼기…]는 확인 페이지로 가는 링크이고(D54) 관리자 채널 행에는 없다. 최종 폼은 목록 화면에 없다
     const links = [...t.matchAll(/href="\/admin\/([0-9a-f]{32})\/disallow"/g)].map((m) => m[1]);
@@ -504,6 +505,9 @@ describe("차단 확인 페이지(예전의 허가 빼기, D54)", () => {
     await session("b2");
     const plain = await (await s.b.get(confirmPath(B2))).text();
     expect(plain).toContain(`href="/admin/${B2}/disallow?erase=1">${COPY.confirmDisallow.eraseLink}</a>`);
+    // 일반 차단과 삭제 요청 처리를 나란한 선택지로: 설명 절이 버튼 줄 뒤에 따로 있다
+    expect(plain).toContain(`<h2 id="erase-option">${COPY.confirmDisallow.eraseOptionTitle}</h2>`);
+    expect(plain.indexOf(COPY.confirmDisallow.eraseOptionBody)).toBeGreaterThan(plain.indexOf('type="submit"'));
     expect(plain).not.toContain('name="erase"');
     expect(plain).toContain(COPY.confirmDisallow.kept);
     const erasePage = await (await s.b.get(`${confirmPath(B2)}?erase=1`)).text();
@@ -511,6 +515,8 @@ describe("차단 확인 페이지(예전의 허가 빼기, D54)", () => {
     expect(erasePage).toContain(COPY.confirmDisallow.eraseKept);
     expect(erasePage).not.toContain(COPY.confirmDisallow.kept);
     expect(erasePage).toContain('<input type="hidden" name="erase" value="1">');
+    expect(erasePage).toContain('name="code"');
+    expect(erasePage).toContain(COPY.confirmDisallow.eraseCodeHelp);
     expect(erasePage).not.toContain("?erase=1");
     // 보통 차단 → 이름이 남는다 → 삭제 요청 처리판은 이미 차단된 채널도 연다 → 이름이 지워진다
     expect((await post(s, "/admin/disallow", { channelId: B2 })).status).toBe(303);
@@ -518,7 +524,18 @@ describe("차단 확인 페이지(예전의 허가 빼기, D54)", () => {
     expect((await s.b.get(confirmPath(B2))).status).toBe(303);
     const again = await s.b.get(`${confirmPath(B2)}?erase=1`);
     expect(again.status).toBe(200);
-    const done = await post(s, "/admin/disallow", { channelId: B2, erase: "1" });
+    // 확인 값이 없거나 틀리면 400으로 같은 판을 오류 요약과 함께 다시 그리고 아무것도 바꾸지 않는다(사이트 개편 3회차)
+    const missing = await post(s, "/admin/disallow", { channelId: B2, erase: "1" });
+    expect(missing.status).toBe(400);
+    const missingText = await missing.text();
+    expect(missingText).toContain(COPY.confirmDisallow.badEraseCode);
+    expect(missingText).toContain(`href="#${ERASE_CODE_FIELD}"`);
+    expect(missingText).toContain('name="erase" value="1"');
+    expect((await post(s, "/admin/disallow", { channelId: B2, erase: "1", code: "00000000" })).status).toBe(400);
+    expect((await adminSnapshot()).blocked.find((b) => b.channelId === B2)?.channelName).not.toBeNull();
+    const code = (await store().meView(B2, ADMINS, Date.now())).eraseCode?.code ?? "";
+    expect(code).toMatch(/^[0-9A-Z]{8}$/);
+    const done = await post(s, "/admin/disallow", { channelId: B2, erase: "1", code });
     expect([done.status, done.headers.get("Location")]).toEqual([303, "/admin"]);
     expect((await adminSnapshot()).blocked.find((b) => b.channelId === B2)).toMatchObject({ channelId: B2, channelName: null });
     // 다른 값은 보통 차단이다(이미 차단 → alreadyDone)

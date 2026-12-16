@@ -194,13 +194,23 @@ describe("관리 화면·내 세션", () => {
   });
 });
 
+// 삭제 요청 확인 값(사이트 개편 3회차): 그 채널의 내 기기·거부 판이 보이는 값. meView가 키를 만든다
+const eraseCodeOf = async (stub: Awaited<ReturnType<typeof closedStub>>, id: string, t: number): Promise<string> => (await stub.meView(id, ADMINS, t)).eraseCode?.code ?? "";
+
 describe("삭제 요청 처리(erase)·보관 기간 필터·meView(사이트 개편 2회차)", () => {
   it("L10 erase 차단: 허가·위임을 지우고 로그인을 끊는 것은 보통 차단과 같고, 차단 행·거부 기록·끊긴 로그인에 채널 이름을 남기지 않는다", async () => {
     const stub = await closedStub();
     await stub.allow(B2, "", A1, T0);
     await appLogin(stub, { channelId: B2, name: "지울 채널" });
     await query(stub, "INSERT INTO denied (channel_id, channel_name, first_at, last_at, attempts) VALUES (?, '지울 채널', ?, ?, 1)", B2, T0, T0);
-    expect(await stub.disallow(B2, A1, ADMINS, T0 + 1, true)).toEqual({ ok: true });
+    // 확인 값이 없거나 틀리면 아무것도 바뀌지 않는다
+    expect(await stub.disallow(B2, A1, ADMINS, T0 + 1, true)).toEqual({ ok: false, code: "bad_erase_code" });
+    const code = await eraseCodeOf(stub, B2, T0);
+    expect(await stub.disallow(B2, A1, ADMINS, T0 + 1, true, "00000000")).toEqual({ ok: false, code: "bad_erase_code" });
+    expect(await stub.disallow(C3, A1, ADMINS, T0 + 1, true, code)).toEqual({ ok: false, code: "bad_erase_code" });
+    expect(await query(stub, "SELECT count(*) AS n FROM allowlist WHERE channel_id = ?", B2)).toEqual([{ n: 1 }]);
+    // 공백·하이픈·소문자는 같은 값으로 읽는다
+    expect(await stub.disallow(B2, A1, ADMINS, T0 + 1, true, ` ${code.slice(0, 4).toLowerCase()}-${code.slice(4)} `)).toEqual({ ok: true });
     expect(await query(stub, "SELECT count(*) AS n FROM allowlist WHERE channel_id = ?", B2)).toEqual([{ n: 0 }]);
     expect(await query(stub, "SELECT channel_id, channel_name, blocked_by FROM blocked")).toEqual([{ channel_id: B2, channel_name: null, blocked_by: A1 }]);
     expect(await query(stub, "SELECT count(*) AS n FROM denied WHERE channel_id = ?", B2)).toEqual([{ n: 0 }]);
@@ -215,11 +225,11 @@ describe("삭제 요청 처리(erase)·보관 기간 필터·meView(사이트 �
     expect(await stub.disallow(B2, A1, ADMINS, T0 + 1)).toEqual({ ok: true });
     expect(await query(stub, "SELECT channel_name FROM blocked")).toEqual([{ channel_name: "지울 채널" }]);
     expect(await stub.disallow(B2, A1, ADMINS, T0 + 2)).toEqual({ ok: false, code: "not_found" });
-    expect(await stub.disallow(B2, A1, ADMINS, T0 + 3, true)).toEqual({ ok: true });
+    expect(await stub.disallow(B2, A1, ADMINS, T0 + 3, true, await eraseCodeOf(stub, B2, T0 + 3))).toEqual({ ok: true });
     expect(await query(stub, "SELECT channel_name, blocked_at FROM blocked")).toEqual([{ channel_name: null, blocked_at: T0 + 3 }]);
     expect(await query(stub, "SELECT channel_name FROM session WHERE channel_id = ?", B2)).toEqual([{ channel_name: null }]);
     // erase도 관리자·형식 검사는 같다
-    expect(await stub.disallow(A1, A1, ADMINS, T0 + 4, true)).toEqual({ ok: false, code: "is_admin" });
+    expect(await stub.disallow(A1, A1, ADMINS, T0 + 4, true, await eraseCodeOf(stub, A1, T0 + 4))).toEqual({ ok: false, code: "is_admin" });
     expect(await stub.disallow("xyz", A1, ADMINS, T0 + 4, true)).toEqual({ ok: false, code: "bad_channel_id" });
   });
 
@@ -241,7 +251,7 @@ describe("삭제 요청 처리(erase)·보관 기간 필터·meView(사이트 �
     expect((await stub.meView(B2, ADMINS, T0)).allowed).toBe(true);
     expect((await stub.meView(A1, ADMINS, T0)).allowed).toBe(true);
     expect((await stub.meView(C3, ADMINS, T0)).allowed).toBe(false);
-    expect(await stub.meView("xyz", ADMINS, T0)).toEqual({ sessions: [], delegated: [], editors: 0, allowed: false });
+    expect(await stub.meView("xyz", ADMINS, T0)).toEqual({ sessions: [], delegated: [], editors: 0, allowed: false, eraseCode: null });
     expect(await stub.disallow(B2, A1, ADMINS, T0 + 1)).toEqual({ ok: true });
     expect((await stub.meView(B2, ADMINS, T0 + 2)).allowed).toBe(false);
   });

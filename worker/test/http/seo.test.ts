@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { STATIC_PAGE_CACHE } from "../../src/http/reading";
 import { DOCS } from "../../src/http/docs.generated";
 import { LEGAL } from "../../src/http/legal.generated";
-import { indexedPaths, lastModOf } from "../../src/http/sitemap";
+import { ROBOTS_DISALLOW, indexedPaths, lastModOf } from "../../src/http/sitemap";
 import { ORIGIN } from "./harness";
 
 const get = (path: string, init: RequestInit = {}) => exports.default.fetch(ORIGIN + path, { redirect: "manual", ...init });
@@ -41,9 +41,13 @@ describe("sitemap.xml·robots.txt", () => {
     expect(lastModOf("/terms")).toBe([terms.effective, terms.updated].filter((x) => x !== null).sort().at(-1));
   });
 
-  it("robots.txt는 막는 규칙 없이 지도 주소 한 줄이다", async () => {
+  it("robots.txt는 설치 파일·로그인·계정·관리·초대·API 경로를 막고 지도 주소 한 줄을 둔다(ADR-0042 3회차: R2 호출·크롤러 비용)", async () => {
     const t = await (await get("/robots.txt")).text();
-    expect(t).toBe(`User-agent: *\nAllow: /\n\nSitemap: ${ORIGIN}/sitemap.xml\n`);
+    const dis = ROBOTS_DISALLOW.map((p) => `Disallow: ${p}\n`).join("");
+    expect(t).toBe(`User-agent: *\n${dis}Allow: /\n\nSitemap: ${ORIGIN}/sitemap.xml\n`);
+    expect([...ROBOTS_DISALLOW]).toEqual(["/releases/", "/auth/", "/me", "/admin", "/invite/", "/api/", "/update/"]);
+    // 색인 페이지는 막는 경로 아래에 없다
+    for (const p of indexedPaths()) expect([p, ROBOTS_DISALLOW.some((d) => p.startsWith(d))]).toEqual([p, false]);
   });
 
   it("색인 페이지끼리 meta description이 겹치지 않는다", async () => {
@@ -77,6 +81,25 @@ describe("읽기 페이지 캐시(쿠키·R2·DO를 읽지 않는 상수 본문)
     const other = await get(path, { headers: { "If-None-Match": '"0000"' } });
     expect(other.status).toBe(200);
     await other.arrayBuffer();
+    // 목록·약한 비교·* (RFC 9110 13.1.2)
+    for (const v of ['"0000", ' + (etag ?? ''), 'W/' + (etag ?? ''), '*']) {
+      const r = await get(path, { headers: { "If-None-Match": v } });
+      expect([v, r.status]).toEqual([v, 304]);
+      await r.arrayBuffer();
+    }
+  });
+
+  it("읽기 페이지는 매번 다시 확인한다(no-cache): 배포 뒤 옛 HTML이 사라진 옛 해시 에셋을 가리키지 않는다(worker.md 117)", async () => {
+    expect(STATIC_PAGE_CACHE).toBe("public, no-cache");
+    const t = await (await get("/docs")).text();
+    // 지금 HTML이 가리키는 에셋은 모두 200이다
+    const assets = [...new Set([...t.matchAll(/\/assets\/[a-z0-9.-]+\.[a-z]+/g)].map((m) => m[0]))];
+    expect(assets.length).toBeGreaterThan(0);
+    for (const a of assets) {
+      const r = await get(a);
+      expect([a, r.status]).toEqual([a, 200]);
+      await r.arrayBuffer();
+    }
   });
 
   it("쿠키·R2를 읽는 화면과 404는 no-store 그대로다", async () => {

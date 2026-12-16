@@ -413,16 +413,16 @@ describe("donePage", () => {
     const limit = await donePage(CONFIG, "denied", view({ denyReason: "daily_limit" }), null, DESKTOP).text();
     expect(h1Text(limit)).toBe(COPY.doneDenied.dailyLimit.title);
     expect(limit).toContain(COPY.doneDenied.dailyLimit.body);
-    expect(limit).not.toContain(COPY.doneDenied.next);
+    expect(limit).toContain(COPY.doneDenied.dailyLimit.wait);
     expect(limit).toContain(`<span class="mono num">${CH}</span>`);
     const blocked = await donePage(CONFIG, "denied", view({ denyReason: "blocked" }), null, DESKTOP).text();
     expect(h1Text(blocked)).toBe(COPY.doneDenied.blocked.title);
     expect(blocked).toContain(COPY.doneDenied.blocked.body);
-    expect(blocked).not.toContain(COPY.doneDenied.next);
+    expect(blocked).not.toContain(COPY.doneDenied.dailyLimit.wait);
     for (const v of [view({ denyReason: null }), { ...view({}), denyReason: undefined } as unknown as DoneView, view({ denyReason: "future" as never })]) {
       const t = await donePage(CONFIG, "denied", v, null, DESKTOP).text();
       expect(h1Text(t)).toBe(COPY.doneDenied.title);
-      expect(t).toContain(COPY.doneDenied.next);
+      expect(t).toContain(COPY.doneDenied.mail);
     }
     // 초대 줄·[초대 취소]는 이유와 상관없이 붙는다
     for (const reason of ["daily_limit", "blocked"] as const) {
@@ -436,7 +436,7 @@ describe("donePage", () => {
     for (const reason of [null, "daily_limit", "blocked"] as const) {
       const t = await donePage(CONFIG, "denied", view({ denyReason: reason }), null, DESKTOP).text();
       const main = mainOf(t);
-      expect(main).toContain(`<p>${COPY.doneDenied.auto} <a href="/privacy#automated">${COPY.privacyTitle}: ${COPY.doneDenied.autoLink}</a></p>`);
+      expect(main).toContain(`<p class="meta">${COPY.doneDenied.auto} <a href="/privacy#automated">${COPY.privacyTitle}: ${COPY.doneDenied.autoLink}</a></p>`);
       expect(main.indexOf(`mailto:${COPY.contactEmail}`), String(reason)).toBeGreaterThan(main.indexOf(COPY.doneDenied.auto));
     }
     // 처리방침에 그 절이 있다
@@ -456,12 +456,12 @@ describe("donePage", () => {
     expect(h1Text(t)).toBe("로그인 거부");
     expect(t).toContain(`<dl class="summary"><dt>${COPY.channelLabel}</dt><dd>합성채널</dd><dt>${COPY.channelIdLabel}</dt><dd><span class="mono num">${CH}</span></dd></dl>`);
     expect(t.indexOf(COPY.doneDenied.body)).toBeGreaterThan(t.indexOf("</dl>"));
-    expect(t.indexOf(COPY.doneDenied.next)).toBeGreaterThan(t.indexOf(COPY.doneDenied.body));
+    expect(t.indexOf(COPY.doneDenied.mail)).toBeGreaterThan(t.indexOf(COPY.doneDenied.body));
     expect(t).toContain("status-danger");
     expect(statusLinks(t)).toEqual([[NEXT.loginDenied.label, "/help#login-denied"], HOME_LINK]);
     const bare = await donePage(CONFIG, "denied", null, null, DESKTOP).text();
     expect(bare).not.toContain('<dl class="summary">');
-    expect(bare).toContain(COPY.doneDenied.next);
+    expect(bare).toContain(COPY.doneDenied.mail);
     // 채널 이름은 이스케이프된다
     const xss = await donePage(CONFIG, "denied", view({ channelName: "<b>x</b>" }), null, DESKTOP).text();
     expect(xss).toContain("&lt;b&gt;x&lt;/b&gt;");
@@ -661,5 +661,16 @@ describe("ui 부품", () => {
     expect(closed).toContain("m9 18 6-6-6-6");
     expect(closed).toContain('<div class="disclosure-panel"><p>본문</p></div>');
     expect(r(disclosure("요약", "x", { open: true }))).toContain('<details class="disclosure" open>');
+  });
+});
+
+describe("보안 머리(사이트 개편 3회차 security-headers-hsts-permissions)", () => {
+  it("https 출처의 HTML 응답은 HSTS(1년, 하위 도메인 제외)와 Permissions-Policy를 단다. 루프백 http에는 HSTS가 없다", () => {
+    const res = htmlPage(CONFIG, 200, "제목", html`<h1>제목</h1>`, { shell: "status", nav: { kind: "anon" } });
+    expect(res.headers.get("Strict-Transport-Security")).toBe("max-age=31536000");
+    expect(res.headers.get("Permissions-Policy")).toContain("camera=()");
+    const dev = htmlPage({ ...CONFIG, publicOrigin: "http://localhost:8787" } as Config, 200, "제목", html`<h1>제목</h1>`, { shell: "status", nav: { kind: "anon" } });
+    expect(dev.headers.get("Strict-Transport-Security")).toBeNull();
+    expect(dev.headers.get("Permissions-Policy")).toContain("geolocation=()");
   });
 });

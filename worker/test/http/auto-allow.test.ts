@@ -63,7 +63,7 @@ describe("POST /admin/auto-allow", () => {
     expect(t).toContain('id="auto-allow-cap"');
     expect(t).toContain('value="7"');
     expect(t).toContain('min="0" max="100"');
-    expect(t).toContain(COPY.autoCapBy(A1, "").split(" · ")[0]!);
+    expect(t).toContain(COPY.autoCapBy(FAKE_ACCOUNTS.a1.channelName, "").split(" · ")[0]!);
     expect((await store().adminView(Date.now())).audit.length).toBe(auditBefore);
   });
 
@@ -197,7 +197,7 @@ describe("앱 흐름과 완료 페이지의 거부 이유", () => {
     const web = await webLoginHttp(fake, "d4");
     const done = await (await web.browser.get("/auth/done?r=denied")).text();
     expect(h1Of(done)).toBe(COPY.doneDenied.title);
-    expect(done).toContain(COPY.doneDenied.next);
+    expect(done).toContain(COPY.doneDenied.mail);
   });
 
   it("상한에 걸리면 daily_limit, 차단되면 blocked(앱 redeem·웹 완료 페이지)", async () => {
@@ -213,7 +213,7 @@ describe("앱 흐름과 완료 페이지의 거부 이유", () => {
     const done = await (await web.browser.get("/auth/done?r=denied")).text();
     expect(h1Of(done)).toBe(COPY.doneDenied.dailyLimit.title);
     expect(done).toContain(COPY.doneDenied.dailyLimit.body);
-    expect(done).not.toContain(COPY.doneDenied.next);
+    expect(done).toContain(COPY.doneDenied.dailyLimit.wait);
     // 차단된 채널
     await store().disallow(E5, A1, ADMINS, Date.now());
     const g = await appFlow({ fake });

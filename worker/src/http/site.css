@@ -1264,12 +1264,18 @@ th:has(> .when) {
 }
 /* 거부 기록 표는 동작 버튼이 셋이라 시각 칸까지 한 줄이면 UI 열(800)을 넘어 [지우기]가 가로 스크롤 뒤로 숨었다: 이 표의 시각은 날짜와 시각 사이에서 줄을 바꿀 수 있다 */
 table:has(> caption#tbl-denied) td:has(> .when),
-table:has(> caption#tbl-sessions) td:has(> .when) {
+table:has(> caption#tbl-sessions) td:has(> .when),
+table:has(> caption#tbl-allow) td:has(> .when) {
   white-space: normal;
 }
 /* 활성 로그인 표: 복구 횟수 열이 생기면 시각 칸 둘과 기기 칸이 한 줄이어서 표가 UI 열(800)을 넘어 [끊기]가 가로 스크롤 뒤로 숨었다(5회차
    admin-sessions-table-overflow-desktop). 시각은 날짜와 시각 사이에서, 복구 열 머리는 낱말 사이에서 줄을 바꾼다 */
 table:has(> caption#tbl-sessions) th.num {
+  white-space: normal;
+  word-break: keep-all;
+}
+/* 허가한 채널 표: Linux 글꼴(CI)에서 열 머리 한 줄 폭이 UI 열을 2px 넘었다(810>808). 시각 칸과 열 머리가 낱말 사이에서 줄을 바꾼다 */
+table:has(> caption#tbl-allow) th[scope="col"] {
   white-space: normal;
   word-break: keep-all;
 }

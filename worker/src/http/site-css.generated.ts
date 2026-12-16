@@ -1846,10 +1846,15 @@ th:has(> .when) {
   white-space: nowrap;
 }
 table:has(> caption#tbl-denied) td:has(> .when),
-table:has(> caption#tbl-sessions) td:has(> .when) {
+table:has(> caption#tbl-sessions) td:has(> .when),
+table:has(> caption#tbl-allow) td:has(> .when) {
   white-space: normal;
 }
 table:has(> caption#tbl-sessions) th.num {
+  white-space: normal;
+  word-break: keep-all;
+}
+table:has(> caption#tbl-allow) th[scope="col"] {
   white-space: normal;
   word-break: keep-all;
 }
@@ -2471,4 +2476,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "bf7b10e4b5a0f2a0";
+export const SITE_CSS_HASH = "c4bb4b12bb7b6d9b";

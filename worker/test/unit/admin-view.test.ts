@@ -231,9 +231,9 @@ describe("관리 꼬리표 invitedBy", () => {
   });
 
   it("null이거나 필드가 없으면(옛 DO) 꼬리표가 없다", async () => {
-    expect(await render(row(null))).not.toContain("초대 받음");
+    expect(await render(row(null))).not.toContain("초대받음");
     const old = { ...EMPTY, denied: [{ channelId: C3, channelName: "거부", firstAt: 0, lastAt: 0, attempts: 1 }] } as unknown as AdminView;
-    expect(await render(old)).not.toContain("초대 받음");
+    expect(await render(old)).not.toContain("초대받음");
   });
 
   it("주인 이름은 이스케이프되고 빈 이름도 꼬리표를 낸다", async () => {

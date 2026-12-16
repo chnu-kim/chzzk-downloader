@@ -857,7 +857,7 @@ const scenarios = [
       must(me.pendingInviteUntil === null, "청구된 초대인데 pendingInviteUntil이 null이 아니다");
       const admin = await browserGet(S.jarA, "/admin");
       isStatus(admin, 200, "/admin");
-      must(admin.html.includes(`초대 받음 · ‘${FAKE_ACCOUNTS.b2.channelName}’`), "관리 화면에 초대 꼬리표가 없다");
+      must(admin.html.includes(`초대받음 · ‘${FAKE_ACCOUNTS.b2.channelName}’`), "관리 화면에 초대 꼬리표가 없다");
     },
   ],
   [

@@ -377,7 +377,7 @@ describe("IV9~IV11 콜백", () => {
     await store().disallow(B2, A1, ADMINS, Date.now());
     expect(await (await b.get("/auth/done?r=denied")).text()).not.toContain("초대는 기록해 뒀어요");
     const { browser: admin } = await webLoginHttp(fake, "a1");
-    expect(await (await admin.get("/admin")).text()).not.toContain("초대 받음");
+    expect(await (await admin.get("/admin")).text()).not.toContain("초대받음");
   });
 
   it("IV11c 잘못된 계정: 거부 페이지의 [초대 취소](F 증거·같은 출처)로 청구를 지우면 [허가] 뒤에도 위임이 생기지 않는다", async () => {

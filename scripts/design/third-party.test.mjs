@@ -35,7 +35,8 @@ test('labelOf: 첫머리로 라이선스를 알아보고, 둘 이상이 잡히�
   assert.equal(labelOf('                Apache License\n          Version 2.0, January 2004'), 'Apache-2.0');
   assert.equal(labelOf('Mozilla Public License Version 2.0\n==='), 'MPL-2.0');
   assert.equal(labelOf('This crate is dual-licensed.'), null);
-  assert.equal(labelOf('Permission is hereby granted, free of charge\nApache License Version 2.0'), null);
+  assert.equal(labelOf('Dual-licensed.\nPermission is hereby granted, free of charge\nApache License Version 2.0'), null);
+  assert.equal(labelOf('UNICODE LICENSE V3\n\nPermission is hereby granted, free of charge'), 'Unicode-3.0', '첫 줄 제목이 이긴다');
 });
 
 test('lockClosure: 뿌리에서 닿는 패키지만, 버전이 둘이면 "이름 버전" 표기로 고르고, 작업 공간 멤버(source 없음)는 뺀다', () => {

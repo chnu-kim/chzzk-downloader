@@ -929,6 +929,11 @@ body.web .disclosure > summary .icon {
   user-select: text;
   cursor: text;
 }
+/* 요약 표 안의 옮겨 적을 값(삭제 요청 확인 값): 본문 크기·굵게. 캡션 크기 고정폭은 메일에 옮겨 적기에 작았다(사이트 개편 3회차) */
+.summary dd > code.selectable {
+  font-size: var(--text-body);
+  font-weight: var(--weight-strong);
+}
 .muted,
 .meta {
   color: var(--fg-muted);
@@ -1233,15 +1238,39 @@ nav[data-scale="reading"] {
   color: var(--fg-muted);
   font-weight: var(--weight-regular);
 }
-/* 짧은 값 하나를 저장하는 폼(하루 상한): 입력과 [저장]이 한 줄이다. 버튼은 입력 칸 바닥에 맞춘다(사이트 개편 3회차) */
+/* 짧은 값 하나를 저장하는 폼(하루 자동 허가 수): 이름·도움말은 위 줄 전체, 입력과 [저장]이 바로 옆에 한 줄이다.
+   필드 묶음(.form-field)은 격자에 녹여(contents) 이름·도움말 폭이 버튼 자리를 밀지 않게 한다(사이트 개편 3회차) */
 .form-inline {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-12);
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: var(--space-12);
+  align-items: end;
 }
 .form-inline > * + * {
   margin-top: 0;
+}
+.form-inline > .form-field {
+  display: contents;
+}
+.form-inline > .form-field > label {
+  grid-row: 1;
+  grid-column: 1 / -1;
+}
+.form-inline > .form-field > .form-help {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+.form-inline > .form-field > input {
+  grid-row: 3;
+  grid-column: 1;
+}
+.form-inline > .form-field > .notice {
+  grid-row: 4;
+  grid-column: 1 / -1;
+}
+.form-inline > .actions {
+  grid-row: 3;
+  grid-column: 2;
 }
 /* 숫자 입력(하루 상한 0~100): 값 길이에 맞는 좁은 폭 */
 .field.field-num {
@@ -1906,6 +1935,10 @@ td:has(> .when),
 th:has(> .when) {
   white-space: nowrap;
 }
+/* 거부 기록 표는 동작 버튼이 셋이라 시각 칸까지 한 줄이면 UI 열(800)을 넘어 [지우기]가 가로 스크롤 뒤로 숨었다: 이 표의 시각은 날짜와 시각 사이에서 줄을 바꿀 수 있다 */
+table:has(> caption#tbl-denied) td:has(> .when) {
+  white-space: normal;
+}
 /* 키 표(첫 열이 키 하나): 키 열은 내용 폭 */
 table:has(th[scope="row"] > kbd:only-child) th[scope="row"] {
   width: 1%;
@@ -2469,4 +2502,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "e9342998abcb56ba";
+export const SITE_CSS_HASH = "02d04ec8da63a906";

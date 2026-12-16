@@ -201,7 +201,11 @@ export function labelOf(body) {
   // 본문 첫머리(800자)로만 판정한다: 여러 라이선스를 설명하는 글이 뒤쪽 인용 때문에 한 이름으로 잡히지 않게
   const head = body.slice(0, 800);
   const hits = LABELS.filter(([re]) => re.test(head));
-  return hits.length === 1 ? hits[0][1] : null;
+  if (hits.length === 1) return hits[0][1];
+  // 둘 이상이면 첫 줄이 그 라이선스 제목일 때만(UNICODE LICENSE V3 본문은 MIT와 같은 허락 문장을 품는다)
+  const first = body.trim().split('\n')[0] ?? '';
+  const byTitle = hits.filter(([re]) => re.test(first));
+  return byTitle.length === 1 ? byTitle[0][1] : null;
 }
 
 /** 패키지 고지 → 묶음(본문이 같은 것끼리) */

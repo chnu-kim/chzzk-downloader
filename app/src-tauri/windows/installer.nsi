@@ -947,9 +947,10 @@ Section Install
   ; (installer-ui.nsh) 바탕 화면 바로 가기: 화면 설치는 첫 화면 확인란이 켜져 있을 때만 만든다.
   ; 있던 바로 가기 때문에 켜져 보이던 확인란(다시 설치·업데이트, 결정 11·25)을 사용자가 끄면 이 설치본을 가리키는
   ; 바로 가기를 지운다(화면이 보인 상태와 결과를 맞춘다. /NS는 처음 값이 0이라 지우지 않는다).
-  ; passive·silent는 예전과 같다(/UPDATE·/NS면 CreateOrUpdateDesktopShortcut이 스스로 건너뛴다)
+  ; passive(/P)는 확인란을 볼 기회가 없으므로 화면 설치의 기본값($CUI_Shortcut: 처음 설치 끔, 그 밖은 지금 바로 가기
+  ; 유무, CUI.OnInit)을 그대로 따른다(결정 25 옵트인, 지운 바로 가기를 되살리지 않음). 있으면 대상만 고친다.
+  ; silent(/S)는 배포 계약으로 예전과 같다(결정 38: /NS로 끈다. /UPDATE·/NS면 CreateOrUpdateDesktopShortcut이 스스로 건너뛴다)
   ${If} $CUI_Shortcut = 1
-  ${OrIf} $PassiveMode = 1
   ${OrIf} ${Silent}
     Call CreateOrUpdateDesktopShortcut
   ${ElseIf} $CUI_ScInit = 1

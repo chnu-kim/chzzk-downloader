@@ -36,9 +36,9 @@ export const WORKER_ICONS = ['info', 'monitor', 'circle-check', 'circle-x', 'tri
  */
 export const SHOTS = {
   'shot-jobs-wide': [960, 700],
-  'shot-jobs-narrow': [300, 490],
+  'shot-jobs-narrow': [300, 634],
   'shot-range': [720, 560],
-  'shot-range-narrow': [300, 384],
+  'shot-range-narrow': [300, 388],
   'shot-settings': [720, 515],
   'shot-settings-narrow': [300, 367],
 };

@@ -278,7 +278,7 @@ describe("그림(ADR-0040)", () => {
   it("히어로 그림: 걸친 띠의 첫 자식, 그림자 틀, lazy 없음, 대체 글·캡션은 copy 키", async () => {
     const t = await render(land());
     const L = COPY.landing;
-    expect(t).toContain(`<div class="band band-surface after-straddle"><div class="frame"><figure class="shot shot-hero"><picture>`);
+    expect(t).toContain(`<div class="band band-surface after-straddle"><div class="frame"><figure class="shot shot-hero"><picture class="shot-wide">`);
     const hero = t.slice(t.indexOf('<figure class="shot shot-hero">'), t.indexOf("</figure>") + 9);
     expect(hero).toContain(`alt="${L.shotJobs.a11y}"`);
     expect(hero).toContain(`<figcaption>${L.shotJobs.body}</figcaption>`);
@@ -286,11 +286,11 @@ describe("그림(ADR-0040)", () => {
     expect(hero).toContain(`<img src="${assetPath("shot-jobs-wide-light.webp")}" alt="${L.shotJobs.a11y}" width="960" height="700" fetchpriority="high">`);
     // 그림 설명은 한 형식이다: ‘무엇(운영체제 화면). 예시 고지’(문서 그림과 같다)
     for (const b of [L.shotJobs.body, L.shotRange.body]) expect(b).toMatch(/^.+\(Windows 화면\)\. 그림 속 채널과 영상은 예시입니다\.$/);
-    expect(hero).toContain(`<source media="(max-width: 599px)" srcset="${assetPath("shot-jobs-narrow-light.webp")}" width="300" height="490">`);
+    expect(hero).toContain(`<source media="(max-width: 599px)" srcset="${assetPath("shot-jobs-narrow-light.webp")}" width="300" height="634">`);
     expect(SHOTS.jobs).toBe("shot-jobs-wide");
     expect(SHOTS.range).toBe("shot-range");
     // 구간 그림도 휴대폰 판이 있다(K3)
-    expect(t).toContain(`<source media="(max-width: 599px)" srcset="${assetPath("shot-range-narrow-light.webp")}" width="300" height="384">`);
+    expect(t).toContain(`<source media="(max-width: 599px)" srcset="${assetPath("shot-range-narrow-light.webp")}" width="300" height="388">`);
     // 기능 그림은 lazy, 캡션에 촬영 OS
     expect(t).toContain(`alt="${L.shotRange.a11y}" width="720" height="560" loading="lazy">`);
     expect(t).toContain(`<figcaption>${L.shotRange.body}</figcaption>`);
@@ -300,7 +300,8 @@ describe("그림(ADR-0040)", () => {
     const all = (await render(land("phone"))).match(/<img [^>]*>/g) ?? [];
     expect(all.filter((x) => x.includes('class="site-mark"'))).toEqual([expect.stringContaining('alt=""')]);
     const imgs = all.filter((x) => !x.includes('class="site-mark"'));
-    expect(imgs.length).toBe(2);
+    // 그림 둘 × (넓은 판 + 휴대폰 판): 폭마다 하나만 보이고 대체 글이 그 판에 맞다
+    expect(imgs.length).toBe(4);
     for (const img of imgs) {
       expect(img).toMatch(/ width="\d+" height="\d+"/);
       expect(img).toMatch(/ alt="[^"]+"/);
@@ -310,16 +311,25 @@ describe("그림(ADR-0040)", () => {
   it("shotFigure: 휴대폰 판(다크 → 라이트) → 다크 → 라이트 img 순서, 히어로가 아니면 lazy", async () => {
     const s = renderHtml(shotFigure("shot-jobs-wide", "대체", "캡션"));
     inOrder(s, [
-      `<figure class="shot"><picture>`,
-      `<source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="${assetPath("shot-jobs-narrow-dark.webp")}" width="300" height="490">`,
-      `<source media="(max-width: 599px)" srcset="${assetPath("shot-jobs-narrow-light.webp")}" width="300" height="490">`,
+      `<figure class="shot"><picture class="shot-wide">`,
+      `<source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="${assetPath("shot-jobs-narrow-dark.webp")}" width="300" height="634">`,
+      `<source media="(max-width: 599px)" srcset="${assetPath("shot-jobs-narrow-light.webp")}" width="300" height="634">`,
       `<source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-jobs-wide-dark.webp")}" width="960" height="700">`,
       `<img src="${assetPath("shot-jobs-wide-light.webp")}" alt="대체" width="960" height="700" loading="lazy">`,
-      `</picture><figcaption>캡션</figcaption></figure>`,
+      `</picture><picture class="shot-narrow">`,
+      `<img src="${assetPath("shot-jobs-wide-light.webp")}" alt="${COPY.shotNarrow.jobs.a11y}" width="960" height="700" loading="lazy">`,
+      `</picture><a class="shot-full" href="${assetPath("shot-jobs-wide-light.webp")}">${COPY.shotNarrow.jobs.label}</a><figcaption>캡션</figcaption></figure>`,
     ]);
+    // 두 picture의 source는 같다(어느 폭에서나 같은 파일을 골라 한 번만 받는다)
+    const pics = s.match(/<picture class="shot-(?:wide|narrow)">(.*?)<img /g) ?? [];
+    expect(pics.length).toBe(2);
+    expect(pics[0]?.replace("shot-wide", "")).toBe(pics[1]?.replace("shot-narrow", ""));
+    // 휴대폰 판 링크 이름은 그림마다 다르다(한 페이지에서 같은 이름 링크가 생기지 않는다)
+    const labels = Object.values(COPY.shotNarrow).map((x) => x.label);
+    expect(new Set(labels).size).toBe(labels.length);
     // 넓은 그림은 모두 휴대폰 판이 있다(K3): 구간 그림도 같은 순서
     const one = renderHtml(shotFigure("shot-range", "a", "b", { hero: true }));
-    expect(one).toContain(`<source media="(max-width: 599px)" srcset="${assetPath("shot-range-narrow-light.webp")}" width="300" height="384">`);
+    expect(one).toContain(`<source media="(max-width: 599px)" srcset="${assetPath("shot-range-narrow-light.webp")}" width="300" height="388">`);
     expect(one).not.toContain("loading=");
     expect(one).toContain('<figure class="shot shot-hero">');
   });

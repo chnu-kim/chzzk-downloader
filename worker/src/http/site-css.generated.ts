@@ -1413,20 +1413,27 @@ th .id-line {
 }
 
 /* 그림 틀: 1px --frame-edge, 히어로 하나만 그림자 */
-.shot img {
+.shot-wide img {
   border: 1px solid var(--frame-edge);
   border-radius: var(--radius-group);
 }
 .shot {
   max-width: var(--reading-max);
 }
-/* 히어로 그림은 틀 전체 폭이다(1160 틀 안쪽 1120, 파일 1920 폭이라 1.7배 밀도). 기능 절 그림(680)도 본문과 같은 왼쪽 기준선이다(사이트 개편 3회차) */
+/* 히어로 그림은 틀 전체 폭이다(1160 틀 안쪽 1120, 파일 1920 폭이라 1.7배 밀도). img 폭 특성(960)에서 멈추지 않고 틀을 채워
+   공지 띠·머리글 메뉴 끝과 같은 오른쪽 기준선에 닿는다(4회차 hero-figure-width-mismatch). 기능 절 그림(680)도 본문과 같은 왼쪽 기준선이다 */
 .shot-hero {
   max-width: none;
 }
-.shot-hero img {
+.shot-hero .shot-wide img {
+  width: 100%;
   border-radius: var(--radius-overlay);
   box-shadow: var(--shadow-dialog);
+}
+/* 넓은 판·휴대폰 판(shot.ts): 폭마다 하나만 보인다(숨긴 쪽은 접근성 트리에서도 빠져 대체 글이 하나만 읽힌다) */
+.shot-narrow,
+.shot-full {
+  display: none;
 }
 .shot figcaption {
   margin-top: var(--space-12);
@@ -2275,6 +2282,27 @@ ol.hangul {
 /* ---------- 휴대폰(600 미만) ---------- */
 
 @media (max-width: 599px) {
+  /* 앱 화면 그림 휴대폰 판(4회차): 본문 폭을 채우고, 카드 안에서 잘린 오른쪽 끝을 흐리게 지워 잘린 그림임을 보인다.
+     틀 테두리는 picture가 그려 흐림 위에서도 끊기지 않는다. 아래 링크가 넓은 판 파일을 연다 */
+  .shot-wide {
+    display: none;
+  }
+  .shot-narrow {
+    display: block;
+    overflow: hidden;
+    border: 1px solid var(--frame-edge);
+    border-radius: var(--radius-group);
+  }
+  .shot-narrow img {
+    width: 100%;
+    mask-image: linear-gradient(to right, var(--fg) calc(100% - var(--space-48)), transparent);
+  }
+  .shot-full {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--hit-min);
+    margin-top: var(--space-4);
+  }
   /* 머리글 두 줄: nav가 이름 아래로 내려간다 */
   .site-nav {
     margin-inline-start: 0;
@@ -2409,7 +2437,8 @@ ol.hangul {
   .os-card,
   .toc,
   .pager a:not(.btn),
-  .shot img {
+  .shot-wide img,
+  .shot-narrow {
     border: 1px solid CanvasText;
   }
   .os-card-current {
@@ -2502,4 +2531,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "02d04ec8da63a906";
+export const SITE_CSS_HASH = "2cdb9e181f3a5745";

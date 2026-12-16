@@ -407,6 +407,57 @@ describe("R2가 던진다(구현 중 변경 38 (가))", () => {
 });
 
 describe("내 기기", () => {
+  it("내 정보 지우기(사이트 개편 4회차): 확인 판 → 틀린·지난 확인 값은 지우지 않고 확인 판으로, 맞으면 로그인이 모두 끊기고 다시 허가되지 않는다", async () => {
+    const web = await webLogin("b2");
+    const b2App = await appFlow({ fake });
+    const b2Access = b2App.redeemBody.accessToken as string;
+    // 내 기기 절의 주 동작은 확인 판으로 가는 버튼이다
+    const me = await (await web.get("/me")).text();
+    expect(me).toContain(`<a class="btn btn-lg" href="/me/erase">${COPY.meDelete.title}</a>`);
+    // 확인 판: 지우면 생기는 일 + 위험 버튼(확인 값을 숨은 칸으로) + 취소
+    const page = await (await web.get("/me/erase")).text();
+    expect(page).toContain(`<h1>${COPY.meErase.title}</h1>`);
+    expect(page).toContain(COPY.meErase.sessions(2));
+    const code = /name="code" value="([A-Z0-9]{8})"/.exec(page)?.[1] ?? "";
+    expect(code).toHaveLength(8);
+    expect(page).toContain('class="btn btn-lg tone-danger"');
+    const csrf = csrfIn(page) ?? "";
+    // 틀린 확인 값: 아무것도 쓰지 않고 확인 판으로 + 다시 누르라는 알림. 앱 세션은 그대로 산다
+    const bad = await web.post("/me/erase", undefined, formBody({ csrf, code: "AAAAAAAA" }));
+    expect([bad.status, bad.headers.get("Location")]).toEqual([303, "/me/erase"]);
+    expect(bad.headers.getSetCookie()).toEqual(["cdl_flash=eraseRetry; Max-Age=60; Path=/; HttpOnly; SameSite=Lax"]);
+    expect((await viaExports(`${ORIGIN}/api/me`, { method: "GET", headers: { Authorization: `Bearer ${b2Access}` } })).status).toBe(200);
+    expect(await (await web.get("/me/erase")).text()).toContain(COPY.eraseRetry);
+    // 맞는 확인 값: 이 브라우저의 쿠키를 지우고 알림, 앱은 바로 403(not_allowed), 다시 로그인해도 허가되지 않는다(차단 기록)
+    const ok = await web.post("/me/erase", undefined, formBody({ csrf, code }));
+    expect([ok.status, ok.headers.get("Location")]).toEqual([303, "/me"]);
+    expect(ok.headers.getSetCookie()).toEqual([COOKIE_CLEAR, "cdl_flash=selfErased; Max-Age=60; Path=/; HttpOnly; SameSite=Lax"]);
+    const after = await (await web.get("/me")).text();
+    expect(after).toContain(COPY.selfErased);
+    expect(after).toContain('action="/auth/web/start"');
+    const app = await viaExports(`${ORIGIN}/api/me`, { method: "GET", headers: { Authorization: `Bearer ${b2Access}` } });
+    expect([app.status, await app.json()]).toEqual([403, { code: "not_allowed" }]);
+    const view = await store().adminView(Date.now(), ADMINS);
+    // 차단 기록에는 채널 이름을 남기지 않는다
+    expect(view.blocked.find((r) => r.channelId === B2)).toMatchObject({ channelName: null, blockedBy: B2 });
+    // 처리한 쪽은 이용자 본인의 채널 ID다(관리 기록)
+    expect(view.audit.some((a) => a.action === "disallow" && a.target === B2 && a.actor === B2)).toBe(true);
+  });
+
+  it("관리자 채널은 확인 판을 열 수 없고(내 기기로), 내 기기 절에 버튼 대신 안내가 있다", async () => {
+    const web = await webLogin("a1");
+    const res = await web.get("/me/erase");
+    expect([res.status, res.headers.get("Location")]).toEqual([303, "/me"]);
+    const me = await (await web.get("/me")).text();
+    expect(me).toContain(COPY.meDelete.adminNote);
+    expect(me).not.toContain('href="/me/erase"');
+  });
+
+  it("웹 세션 없이 확인 판을 열면 내 기기로 보낸다", async () => {
+    const res = await new Browser().get("/me/erase");
+    expect([res.status, res.headers.get("Location")]).toEqual([303, "/me"]);
+  });
+
   it("자기(로그인 채널) 세션만 보이고 끊긴다", async () => {
     // B2 웹 + B2 앱, A1 앱
     const web = await webLogin("b2");

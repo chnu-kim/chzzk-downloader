@@ -15,7 +15,7 @@ import type { FlashKind } from "./flash";
 import { deviceLabel, kst, shortSessionId } from "./format";
 import { htmlPage, type Nav } from "./layout";
 import { consentAfter, consentBlock, eraseCodeSummary, mailDraftAction, mailDraftHref } from "./pages";
-import { dataTable, postButton, type TableRow, when } from "./ui";
+import { dataTable, linkButton, postButton, type TableRow, when } from "./ui";
 
 const DAY_MS = 86_400_000;
 
@@ -118,13 +118,29 @@ function accessLine(m: MemberModel): SafeHtml | "" {
 }
 
 /** 내 정보 지우기(처리방침 제10조): 요청 방법 + 확인 값(웹 로그인과 무관, 기한 표시) + 지우면 생기는 일 */
-function deleteSection(m: MemberModel, channelName: string): SafeHtml {
+function deleteSection(m: MemberModel, channelName: string, isAdmin: boolean): SafeHtml {
   const d = COPY.meDelete;
   const md = COPY.mailDraft;
+  // 주 동작: 이 화면에서 바로 지우기(확인 판으로, 사이트 개편 4회차). 관리자 채널은 지울 수 없다(차단 대상이 아니다)
+  const direct = isAdmin ? html`<p>${d.adminNote}</p>` : html`<p>${d.body}</p><p class="actions">${linkButton("/me/erase", d.title, { lg: true })}</p>`;
   const code = m.eraseCode === null ? html`<p>${d.unavailable}</p>` : eraseCodeSummary(m.eraseCode);
-  // 주 동작: 채널 이름과 확인 값을 채운 메일(확인 값이 없으면 채널 이름만). 메일 앱이 없을 때의 주소 줄이 함께 간다
+  // 다른 길: 채널 이름과 확인 값을 채운 메일(확인 값이 없으면 채널 이름만). 메일 앱이 없을 때의 주소 줄이 함께 간다
   const href = mailDraftHref(md.eraseSubject, [[md.channelName, channelName], [d.codeLabel, m.eraseCode?.code ?? null]]);
-  return html`<section aria-labelledby="erase"><h2 id="erase">${d.title}</h2><p>${d.body}</p>${code}<p>${d.effect}</p>${mailDraftAction(md.eraseButton, href)}</section>`;
+  return html`<section aria-labelledby="erase"><h2 id="erase">${d.title}</h2><p>${d.effect}</p>${direct}<p>${d.mailBody}</p>${code}${mailDraftAction(md.eraseButton, href)}</section>`;
+}
+
+/**
+ * GET /me/erase(UI 셸): 지우면 생기는 일 → [내 정보 지우기](위험, 확인 값을 숨은 칸으로 싣는다) · [취소]. 관리자 차단 확인 판과 같은 모양이다
+ */
+export function renderEraseConfirm(
+  config: Config,
+  m: { readonly nav: Nav; readonly csrf: string; readonly code: string; readonly activeSessions: number; readonly flash: FlashKind | null; readonly headers?: HeadersInit },
+): Response {
+  const c = COPY.meErase;
+  const effects = html`<h2>${c.effectsTitle}</h2><ul><li>${c.sessions(m.activeSessions)}</li><li>${c.delegations}</li><li>${c.kept}</li><li>${c.again}</li></ul>`;
+  const button = postButton("/me/erase", m.csrf, COPY.meDelete.title, { tone: "danger", lg: true, fields: { code: m.code } });
+  const body = html`<h1>${c.title}</h1>${effects}<div class="actions">${button}${linkButton("/me", COPY.cancel, { lg: true })}</div>`;
+  return htmlPage(config, 200, c.title, body, { shell: "ui", nav: m.nav, path: "/me/erase", flash: m.flash, ...(m.headers === undefined ? {} : { headers: m.headers }) });
 }
 
 function memberBody(nav: Nav, m: MemberModel): SafeHtml {
@@ -136,7 +152,7 @@ function memberBody(nav: Nav, m: MemberModel): SafeHtml {
       : "";
   // 로그아웃은 테두리 버튼 하나(로그인 상태의 채움 버튼은 0개). 계정 영역 안, 채널 이름 줄 옆이다
   const account = html`<div class="account-bar"><div><p class="lead">${COPY.signedInAs(name)}</p><p class="meta">${COPY.webSessionEnds(kst(m.expiresAt))}</p>${accessLine(m)}</div><div class="actions">${postButton("/auth/web/logout", m.csrf, COPY.logout, { lg: true })}</div></div>`;
-  return html`${account}${devicesSection(m)}${editorsSection(m)}${admin}${deleteSection(m, name)}`;
+  return html`${account}${devicesSection(m)}${editorsSection(m)}${admin}${deleteSection(m, name, nav.kind === "member" && nav.isAdmin)}`;
 }
 
 /** GET /me의 응답. 늘 200, UI 셸, noindex */

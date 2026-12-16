@@ -19,6 +19,8 @@ export const FLASH_KINDS = [
   "sessionRevoked",
   "selfRevoked",
   "loggedOut",
+  "selfErased",
+  "eraseRetry",
   "channelAllowed",
   "channelDisallowed",
   "eraseDone",

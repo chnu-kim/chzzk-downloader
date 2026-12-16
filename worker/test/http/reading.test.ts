@@ -280,7 +280,7 @@ describe("/privacy", () => {
   });
 
   it("삭제 요청 뒤 남는 차단 기록은 약관·처리방침·문서 둘·내 기기가 같은 문장이다(채널 이름은 남기지 않는다, terms-deletion-record-keeps-name)", () => {
-    const keeps = "다시 자동으로 허가되지 않도록 차단 기록(채널 ID, 처리 시각, 처리한 관리자의 채널 ID)만 남기고 채널 이름은 남기지 않습니다.";
+    const keeps = "다시 자동으로 허가되지 않도록 차단 기록(채널 ID, 처리 시각, 처리한 쪽의 채널 ID)만 남기고 채널 이름은 남기지 않습니다.";
     const text = (blocks: readonly unknown[] | undefined): string => JSON.stringify(blocks ?? []);
     for (const slug of ["terms", "privacy"]) expect(text(LEGAL.find((l) => l.slug === slug)?.blocks), slug).toContain(keeps);
     for (const slug of ["account", "faq"]) expect(text(DOCS.find((d) => d.slug === slug)?.blocks), slug).toContain(keeps);

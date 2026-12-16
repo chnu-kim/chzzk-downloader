@@ -82,6 +82,10 @@ function flashNotice(kind: FlashKind): SafeHtml {
       return notice({ tone: "info", body: COPY.selfRevoked, banner: true, id: "flash", role: "status" });
     case "loggedOut":
       return notice({ tone: "info", body: COPY.loggedOut, banner: true, id: "flash", role: "status" });
+    case "selfErased":
+      return notice({ tone: "info", body: COPY.selfErased, banner: true, id: "flash", role: "status" });
+    case "eraseRetry":
+      return notice({ tone: "warning", body: COPY.eraseRetry, banner: true, id: "flash", role: "status" });
     case "channelAllowed":
       return notice({ tone: "info", body: COPY.channelAllowed, banner: true, id: "flash", role: "status" });
     case "channelDisallowed":
@@ -137,8 +141,8 @@ function navLink(href: string, label: string, path: string | undefined): SafeHtm
 
 function navLinks(nav: Nav, path: string | undefined): SafeHtml | "" {
   if (nav.kind === "auth") return "";
-  const list = html`${navLink("/download", COPY.downloadsTitle, path)}${navLink("/docs", COPY.docsTitle, path)}${navLink("/help", COPY.helpTitle, path)}${navLink("/me", COPY.devicesTitle, path)}`;
-  return html`<nav class="site-nav" aria-label="${COPY.siteNav}">${list}</nav>`;
+  const links = html`${navLink("/download", COPY.downloadsTitle, path)}${navLink("/docs", COPY.docsTitle, path)}${navLink("/help", COPY.helpTitle, path)}${navLink("/me", COPY.devicesTitle, path)}`;
+  return html`<nav class="site-nav" aria-label="${COPY.siteNav}">${links}</nav>`;
 }
 
 /**

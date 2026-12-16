@@ -238,6 +238,8 @@ describe("htmlPage 골격", () => {
       sessionRevoked: COPY.sessionRevoked,
       selfRevoked: COPY.selfRevoked,
       loggedOut: COPY.loggedOut,
+      selfErased: COPY.selfErased,
+      eraseRetry: COPY.eraseRetry,
       channelAllowed: COPY.channelAllowed,
       channelDisallowed: COPY.channelDisallowed,
       eraseDone: COPY.eraseDone,

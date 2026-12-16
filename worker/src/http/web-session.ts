@@ -46,7 +46,7 @@ export async function readWebSession(req: Request, ctx: Ctx): Promise<WebSession
 export type DoneLocation = `/me/delegations/done/${string}`;
 export const doneLocation = (ownerChannelId: string): DoneLocation => `/me/delegations/done/${ownerChannelId}`;
 
-export function seeOther(location: "/" | "/me" | "/admin" | DoneLocation, cookies: readonly string[] = []): Response {
+export function seeOther(location: "/" | "/me" | "/me/erase" | "/admin" | DoneLocation, cookies: readonly string[] = []): Response {
   const headers = new Headers({ Location: location });
   for (const c of cookies) headers.append("Set-Cookie", c);
   return new Response(null, { status: 303, headers });

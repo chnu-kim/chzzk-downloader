@@ -40,7 +40,7 @@ describe("matchPattern: /** 패턴(나머지 전부, 디코드하지 않는다)"
 });
 
 describe("경로 표", () => {
-  it("49쌍이 정확히 이 순서다", () => {
+  it("51쌍이 정확히 이 순서다", () => {
     expect(ROUTES.map((r) => `${r.method} ${r.pattern}`)).toEqual([
       "GET /health",
       "POST /auth/start",
@@ -63,6 +63,8 @@ describe("경로 표", () => {
       "GET /assets/:file",
       "POST /auth/web/logout",
       "POST /me/sessions/:id/revoke",
+      "GET /me/erase",
+      "POST /me/erase",
       "GET /admin",
       "POST /admin/allow",
       "POST /admin/disallow",

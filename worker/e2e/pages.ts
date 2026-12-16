@@ -16,7 +16,7 @@ import { renderDoc, renderDocsHome, renderLegal, renderNotFound } from "../src/h
 import { DOCS } from "../src/http/docs.generated";
 import { LEGAL } from "../src/http/legal.generated";
 import { renderDownload, renderLanding } from "../src/http/landing-view";
-import { type MemberModel, renderMe } from "../src/http/me-view";
+import { type MemberModel, renderEraseConfirm, renderMe } from "../src/http/me-view";
 import { donePage, loginConfirmPage, NEXT, noticePage, outdatedPage, rateLimitedPage, serverErrorPage } from "../src/http/pages";
 import { renderDelegationDone, renderInvite, renderInviteConfirm, renderInviteOwn } from "../src/http/invite-view";
 import { renderHelp, renderLicenses } from "../src/http/reading-view";
@@ -129,6 +129,10 @@ export const PAGES: readonly PageDef[] = [
   { name: "download", build: () => renderDownload(config, { entry: MAC, downloads }) },
   { name: "me-anon", build: () => renderMe(config, { nav: ANON_NAV, flash: null, member: null }) },
   { name: "me-member", build: () => renderMe(config, { nav: MEMBER_NAV, flash: null, member }) },
+  // 관리자가 아닌 이용자: 내 정보 지우기 절의 주 동작이 확인 판으로 가는 버튼이다(사이트 개편 4회차)
+  { name: "me-user", build: () => renderMe(config, { nav: { ...MEMBER_NAV, isAdmin: false }, flash: null, member }) },
+  // 내 정보 지우기 확인 판(사이트 개편 4회차), 확인 값이 맞지 않아 돌아온 알림과 함께
+  { name: "me-erase", build: () => renderEraseConfirm(config, { nav: MEMBER_NAV, csrf: CSRF, code: "AB12CD34", activeSessions: 2, flash: "eraseRetry" }) },
   { name: "admin", build: () => renderAdmin(config, adminModel) },
   {
     name: "admin-error",

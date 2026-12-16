@@ -114,6 +114,9 @@ const MATRIX: Readonly<Record<string, readonly MatrixCase[]>> = {
   "GET /favicon.ico": [{ name: "별칭", request: plain("/favicon.ico"), expect: all(200) }],
   "POST /auth/web/logout": [{ name: "로그아웃", request: webForm("/auth/web/logout"), expect: all(303) }],
   "POST /me/sessions/:id/revoke": [{ name: "모르는 세션", request: webForm(() => `/me/sessions/${newId()}/revoke`), expect: by(303, 303, 303, 303, 303, 303, 303, 303) }],
+  // 내 정보 지우기(사이트 개편 4회차): 확인 판은 웹 세션만(관리자 채널은 지울 수 없어 내 기기로), 실행은 틀린 확인 값이라 아무것도 쓰지 않고 303
+  "GET /me/erase": [{ name: "확인 판", request: plain("/me/erase"), expect: by(303, 303, 303, 303, 200, 303, 303, 303) }],
+  "POST /me/erase": [{ name: "틀린 확인 값", request: webForm("/me/erase", { code: "AAAAAAAA" }), expect: all(303) }],
   "GET /admin": [{ name: "관리 화면", request: plain("/admin"), expect: by(303, 303, 303, 303, 403, 200, 303, 303) }],
   "POST /admin/allow": [{ name: "허용", request: webForm("/admin/allow", { channelId: C3 }), expect: by(303, 303, 303, 303, 403, 303, 303, 303) }],
   // 자격마다 C3를 먼저 허용해 둔다(이 파일은 DO를 비우지 않는다: 순서와 상관없이 관리자는 실제로 빼서 303). 목록에 없는 채널의 404는 admin.test.ts

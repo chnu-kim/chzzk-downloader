@@ -22,7 +22,7 @@ import { renderNotFound } from "./http/docs-view";
 import { COPY } from "./http/copy";
 import { NEXT, noticePage, serverErrorPage } from "./http/pages";
 import { robots, sitemap } from "./http/sitemap";
-import { download, landing, mePage, meRevoke, webLogout } from "./http/landing";
+import { download, landing, meErase, meErasePage, mePage, meRevoke, webLogout } from "./http/landing";
 import { notice } from "./http/notice";
 import { doc, docsHome, docsSlash, help, licenses, privacy, terms } from "./http/reading";
 import { errorJson, json, withCommonHeaders } from "./http/respond";
@@ -88,6 +88,9 @@ export const ROUTES: readonly Route[] = [
   { method: "GET", pattern: "/assets/:file", auth: "none", handler: asset },
   { method: "POST", pattern: "/auth/web/logout", auth: "web", handler: webLogout },
   { method: "POST", pattern: "/me/sessions/:id/revoke", auth: "web", handler: meRevoke, quiet: true },
+  // 내 정보 지우기(사이트 개편 4회차): 확인 판과 실행. 경로에 값이 없다
+  { method: "GET", pattern: "/me/erase", auth: "web", handler: meErasePage },
+  { method: "POST", pattern: "/me/erase", auth: "web", handler: meErase },
   { method: "GET", pattern: "/admin", auth: "admin", handler: adminPage },
   { method: "POST", pattern: "/admin/allow", auth: "admin", handler: adminAllow },
   { method: "POST", pattern: "/admin/disallow", auth: "admin", handler: adminDisallow },
@@ -173,6 +176,8 @@ export const PAGE_ROUTES: ReadonlySet<string> = new Set([
   "GET /me",
   "POST /auth/web/logout",
   "POST /me/sessions/:id/revoke",
+  "GET /me/erase",
+  "POST /me/erase",
   "GET /admin",
   "POST /admin/allow",
   "POST /admin/disallow",
@@ -207,6 +212,7 @@ export const HEAD_AS_GET: ReadonlySet<string> = new Set([
   "/",
   "/download",
   "/me",
+  "/me/erase",
   "/admin",
   "/admin/:channelId/disallow",
   "/help",

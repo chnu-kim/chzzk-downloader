@@ -12,7 +12,8 @@ import type { Ctx } from "../routes";
 import { COPY } from "./copy";
 import { flashCookie, readFlash } from "./flash";
 import { renderDownload, renderLanding } from "./landing-view";
-import { renderMe } from "./me-view";
+import { renderEraseConfirm, renderMe } from "./me-view";
+import { oneField } from "./request";
 import { currentNotice } from "./notice";
 import { NEXT, noticePage } from "./pages";
 import { releaseBucket } from "./r2";
@@ -155,6 +156,42 @@ export async function meRevoke(req: Request, ctx: Ctx): Promise<Response> {
   if (!(await ctx.store.revokeMine(g.s.channelId, id, ctx.now))) return seeOther("/me", [flashCookie(ctx.cookies, "alreadyDone")]);
   // 결과를 한 번 알린다(4회차): 지금 브라우저면 쿠키를 지우고 ‘이 브라우저의 로그인을 끊었습니다’, 다른 기기면 ‘로그인 하나를 끊었습니다’
   return seeOther("/me", id === g.s.sessionId ? [clearCookie(ctx.cookies, "session"), flashCookie(ctx.cookies, "selfRevoked")] : [flashCookie(ctx.cookies, "sessionRevoked")]);
+}
+
+/**
+ * GET /me/erase: 내 정보 지우기 확인 판(사이트 개편 4회차, 가입보다 탈퇴가 어렵지 않게 법 제38조 제4항). 웹 세션이 없으면 내 기기로.
+ * 관리자 채널은 지울 수 없어(차단 대상이 아니다) 내 기기로 보낸다. 확인 값을 모르면(옛 DO) 내 기기의 안내를 따른다
+ */
+export async function meErasePage(req: Request, ctx: Ctx): Promise<Response> {
+  const r = await readWebSession(req, ctx);
+  if (!r.ok) return seeOther("/me", r.clear === null ? [] : [r.clear]);
+  if (ctx.config.adminChannelIds.includes(r.s.channelId)) return seeOther("/me", []);
+  const v = await ctx.store.meView(r.s.channelId, ctx.config.adminChannelIds, ctx.now);
+  const code = typeof v.eraseCode === "object" && v.eraseCode !== null && typeof v.eraseCode.code === "string" ? v.eraseCode.code : null;
+  if (code === null) return seeOther("/me", []);
+  // 확인 값이 맞지 않아 돌아온 경우의 알림(303 뒤 한 번)을 그리고 지운다
+  const f = readFlash(req, ctx.cookies);
+  const headers = setCookieHeaders([f.clear]);
+  return renderEraseConfirm(ctx.config, { nav: memberNav(r.s), csrf: r.s.csrf, code, activeSessions: v.sessions.length, flash: f.kind, ...(headers === undefined ? {} : { headers }) });
+}
+
+/**
+ * POST /me/erase: 로그인한 채널이 자기 정보를 지운다. 관리자의 삭제 요청 처리와 같은 저장소 처리(disallow erase)이고, 처리한 쪽은 이용자 본인의 채널 ID다.
+ * 확인 값(확인 판의 숨은 칸)은 확인 판을 연 뒤 기한이 바뀌었으면 맞지 않는다: 지우지 않고 확인 판으로 돌려보낸다. 성공하면 이 브라우저의 쿠키도 지운다
+ */
+export async function meErase(req: Request, ctx: Ctx): Promise<Response> {
+  const g = await guardWebPost(req, ctx, { admin: false });
+  if (!g.ok) return g.response;
+  if (g.form.getAll("code").length > 1) return seeOther("/me/erase", [flashCookie(ctx.cookies, "eraseRetry")]);
+  const code = oneField(g.form, "code") ?? "";
+  const r = await ctx.store.disallow(g.s.channelId, g.s.channelId, ctx.config.adminChannelIds, ctx.now, true, code);
+  if (r.ok) {
+    ctx.log("me.erase", { route: ctx.route });
+    return seeOther("/me", [clearCookie(ctx.cookies, "session"), flashCookie(ctx.cookies, "selfErased")]);
+  }
+  if (r.code === "bad_erase_code") return seeOther("/me/erase", [flashCookie(ctx.cookies, "eraseRetry")]);
+  // 관리자 채널(is_admin)·그 밖은 아무것도 쓰지 않았다
+  return seeOther("/me", [flashCookie(ctx.cookies, "alreadyDone")]);
 }
 
 /** POST /auth/web/logout */

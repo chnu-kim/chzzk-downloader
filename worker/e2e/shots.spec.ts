@@ -42,10 +42,11 @@ for (const theme of THEMES) {
       await serve(page, await def.build());
       await page.goto(`${ORIGIN}/`);
       await page.evaluate(() => document.fonts.ready);
-      await expect(page.locator("main")).toHaveScreenshot(`${name}-${theme.name}.png`);
+      // 셋 모두 soft: 본문이 달라도 머리글·바닥글 비교가 돌아 기준선(actual)이 한 번에 나온다(앞이 실패하면 뒤 기준선이 낡은 채 남았다)
+      await expect.soft(page.locator("main")).toHaveScreenshot(`${name}-${theme.name}.png`);
       if (name === "landing-anon") {
-        await expect(page.locator("header.site-header")).toHaveScreenshot(`${name}-header-${theme.name}.png`);
-        await expect(page.locator("footer.site-footer")).toHaveScreenshot(`${name}-footer-${theme.name}.png`);
+        await expect.soft(page.locator("header.site-header")).toHaveScreenshot(`${name}-header-${theme.name}.png`);
+        await expect.soft(page.locator("footer.site-footer")).toHaveScreenshot(`${name}-footer-${theme.name}.png`);
       }
     });
   }

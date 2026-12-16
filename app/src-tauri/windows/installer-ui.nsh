@@ -43,8 +43,8 @@ Var CUI_Mode      ; first | reinstall | update | downgrade
 Var CUI_Old       ; 설치된 버전
 Var CUI_Sim       ; 시험 훅 목록
 Var CUI_Retry     ; 1이면 [다시 시도]로 다시 띄운 실행(첫 화면 건너뜀)
-Var CUI_Shortcut  ; 바탕 화면 바로 가기 스위치
-Var CUI_Launch    ; 설치가 끝나면 앱 열기 스위치
+Var CUI_Shortcut  ; 바탕 화면 바로 가기 확인란
+Var CUI_Launch    ; 설치가 끝나면 앱 열기 확인란
 Var CUI_NeedWv2   ; WebView2를 받아야 하는지
 Var CUI_WixKey    ; 옛 MSI 설치본의 Uninstall 키
 Var CUI_Removed   ; 제거에서 이미 지운 파일이 있는지
@@ -578,9 +578,11 @@ Var CUI_Exit      ; 종료 코드
       ${EndIf}
     !endif
 
-    ; 바탕 화면 바로 가기: 처음 설치는 켬, 아니면 지금 있는지(지운 바로 가기를 되살리지 않음)
+    ; 바탕 화면 바로 가기(결정 25): 처음 설치는 끔(옵트인, Win32 First Experience).
+    ; 다시 설치·업데이트·옛 MSI 이전은 지금 바로 가기가 있는지를 따른다(지운 바로 가기를 되살리지 않음)
     ${If} $CUI_Mode == "first"
-      StrCpy $CUI_Shortcut 1
+    ${AndIf} $WixMode <> 1
+      StrCpy $CUI_Shortcut 0
     ${ElseIf} ${FileExists} "$DESKTOP\${PRODUCTNAME}.lnk"
       StrCpy $CUI_Shortcut 1
     ${Else}
@@ -589,6 +591,7 @@ Var CUI_Exit      ; 종료 코드
     ${If} $NoShortcutMode = 1
       StrCpy $CUI_Shortcut 0
     ${EndIf}
+    ; 설치가 끝나면 앱 열기(결정 10·26): 기본 켬
     StrCpy $CUI_Launch 1
     ${GetOptions} $CMDLINE "/CUISC=" $0
     ${IfNot} ${Errors}

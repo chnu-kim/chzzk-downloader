@@ -902,7 +902,7 @@ Section Install
     Call CreateOrUpdateStartMenuShortcut
   !insertmacro MUI_STARTMENU_WRITE_END
 
-  ; (installer-ui.nsh) 바탕 화면 바로 가기: 화면 설치는 첫 화면 스위치가 켜져 있을 때만 만든다(끄면 있는 것도 그대로 둔다).
+  ; (installer-ui.nsh) 바탕 화면 바로 가기: 화면 설치는 첫 화면 확인란이 켜져 있을 때만 만든다(끄면 있는 것도 그대로 둔다).
   ; passive·silent는 예전과 같다(/UPDATE·/NS면 CreateOrUpdateDesktopShortcut이 스스로 건너뛴다)
   ${If} $CUI_Shortcut = 1
   ${OrIf} $PassiveMode = 1

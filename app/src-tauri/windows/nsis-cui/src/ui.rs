@@ -60,6 +60,8 @@ const WM_APP_PROGRESS: u32 = WM_APP + 0x32;
 const WM_APP_REVEAL: u32 = WM_APP + 0x33;
 const WM_APP_REPAINT: u32 = WM_APP + 0x34;
 const WM_APP_HIDE_NSIS: u32 = WM_APP + 0x35;
+/// rebuild 뒤 빌림 없이 그리기를 켜고 한 번에 그린다(결정 16)
+const WM_APP_REBUILT: u32 = WM_APP + 0x36;
 /// NSIS 표준 단추 붙잡기(nsis_btn_guard)의 SetWindowSubclass id
 const SUBCLASS_NSIS_BTN: usize = 0xC5;
 /// hide_nsis가 한 번 불린 뒤(면 창이 화면을 맡은 뒤)에만 표준 단추를 붙잡는다.
@@ -2148,13 +2150,11 @@ impl Ui {
         // 새로 만든 표준 단추도 지금 입력 방식의 포커스 표시를 따르게(결정 15, 고대비 표준 그리기)
         sync_uistate();
         unsafe {
-            SendMessageW(self.surface, WM_SETREDRAW, 1, 0);
-            RedrawWindow(
-                self.surface,
-                null(),
-                null_mut(),
-                RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME,
-            );
+            // 결정 16: 그리기를 켠 채 메시지 큐에 맡기면 바탕 지우기와 자식 그리기가 여러 화면 갱신에 나뉘어,
+            // 알림이 생길 때 반쯤 그린 프레임(행이 빈 상자·겹친 행)이 보였다(fc16 고속 복사). 여기서 바로 그리면
+            // Ui를 빌린 채라 사용자 그리기가 기본 모양으로 떨어진다. 그래서 그리기를 끈 채(옛 화면이 그대로 남는다)
+            // 빌림이 풀린 뒤 WM_APP_REBUILT에서 켜고 한 번에 동기로 그린다
+            PostMessageW(self.surface, WM_APP_REBUILT, 0, 0);
         }
         self.kick_timer();
     }
@@ -4581,8 +4581,24 @@ unsafe extern "system" fn surface_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 });
                 return 0;
             }
+            WM_APP_REBUILT => {
+                // 그리는 동안만 WS_EX_COMPOSITED(면과 자식을 한 뒤 버퍼에 그려 한 번에 옮긴다): 동기로 그려도
+                // 화면 합성이 그리는 도중을 집어 옛 행과 새 행이 섞인 프레임이 보였다(fc16 dump3 f02000)
+                let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
+                SetWindowLongW(h, GWL_EXSTYLE, (ex | WS_EX_COMPOSITED) as i32);
+                SendMessageW(h, WM_SETREDRAW, 1, 0);
+                RedrawWindow(
+                    h,
+                    null(),
+                    null_mut(),
+                    RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME | RDW_UPDATENOW,
+                );
+                SetWindowLongW(h, GWL_EXSTYLE, ex as i32);
+                return 0;
+            }
             WM_APP_REVEAL => {
-                // M1: 투명한 채로 모두 그린 뒤(빌림 없이 동기 그리기) 페이드
+                // M1: 투명한 채로 모두 그린 뒤(빌림 없이 동기 그리기) 페이드. rebuild가 끈 그리기를 먼저 켠다
+                SendMessageW(h, WM_SETREDRAW, 1, 0);
                 let main = with(|ui| if ui.revealed { None } else { Some(ui.main) }).flatten();
                 if let Some(main) = main {
                     RedrawWindow(

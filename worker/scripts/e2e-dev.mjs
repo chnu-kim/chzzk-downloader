@@ -586,42 +586,55 @@ const scenarios = [
       const jar = S.jarA;
       const anon = await browserGet(jar, "/");
       isStatus(anon, 200, "비로그인 랜딩");
+      // 랜딩은 설치 파일 페이지로 잇고 SHA-256 표는 /download가 맡는다(web.md §15-40)
+      must(anon.html.includes('href="/download"'), "랜딩에 설치 파일 링크가 없다");
+      must(!/[0-9a-f]{64}/.test(anon.html), "랜딩에 SHA-256 값이 있다");
       // 설치 파일은 로그인 없이 보이고 쿠키 없이 받는다(구현 중 변경 113)
-      const anonLinks = extractDownloadLinks(anon.html);
+      const anonFiles = await browserGet(jar, "/download");
+      isStatus(anonFiles, 200, "비로그인 설치 파일");
+      const anonLinks = extractDownloadLinks(anonFiles.html);
       const anonWant = expectedArtifacts(TABLE, LATEST).filter((a) => a.kind !== "app-tar").length;
       must(anonLinks.length === anonWant, `비로그인 다운로드 링크 ${anonLinks.length}개, 기대 ${anonWant}개`);
-      // extractDownloadLinks는 파일 확인 표(해시가 있는 행)를 읽는다: 같은 링크가 주 표(다른 운영체제)에도 있어야 한다
-      for (const l of anonLinks) must(anon.html.split(`href="${l.href}"`).length - 1 >= 2, `비로그인 주 표에 ${l.file} 링크가 없다`);
+      // extractDownloadLinks는 파일 확인 표(해시가 있는 행)의 파일 이름으로 운영체제별 표의 받기 링크를 찾는다: 그 링크가 있어야 한다
+      for (const l of anonLinks) must(anonFiles.html.split(`href="${l.href}"`).length - 1 >= 1, `비로그인 운영체제 표에 ${l.file} 링크가 없다`);
       const anonDl = await req("GET", anonLinks[0].href);
       isStatus(anonDl, 200, "쿠키 없이 받기");
       must((await sha256Hex(anonDl.bytes)) === anonLinks[0].sha256, "쿠키 없이 받은 파일이 표의 sha256과 다르다");
       isStatus(await req("GET", "/releases/latest.json"), 401, "자격 없이 latest.json");
-      const start = await browserPost(jar, anon, "/auth/web/start", {}, { ip: IP_ADMIN });
+      // 웹 로그인은 내 기기(/me)에서 한다(ADR-0043). 랜딩에는 로그인 폼이 없다
+      must(!anon.html.includes('action="/auth/web/start"'), "랜딩에 웹 로그인 폼이 있다");
+      const anonMe = await browserGet(jar, "/me");
+      isStatus(anonMe, 200, "비로그인 내 기기");
+      must(anonMe.html.includes('action="/auth/web/start"'), "비로그인 내 기기에 웹 로그인 폼이 없다");
+      const start = await browserPost(jar, anonMe, "/auth/web/start", {}, { ip: IP_ADMIN });
       must(jar.has("cdl_f"), "웹 start가 흐름 쿠키를 주지 않았다");
       const cb = await authorizeToCallback(start);
       const callback = await req("GET", cb, { jar });
       isStatus(callback, 303, "웹 콜백");
-      must(new URL(callback.headers.get("location") ?? "", E2E_ORIGIN).pathname === "/", "웹 콜백이 /로 보내지 않았다");
+      must(new URL(callback.headers.get("location") ?? "", E2E_ORIGIN).pathname === "/me", "웹 콜백이 /me로 보내지 않았다");
       const sessionLine = callback.headers.getSetCookie().map(cookieAttrs).find((c) => c.name === "cdl_s");
       must(sessionLine !== undefined, "웹 콜백이 세션 쿠키를 주지 않았다");
       for (const a of ["httponly", "samesite=lax", "path=/", "max-age=43200"]) must(sessionLine.attrs.includes(a), `세션 쿠키 속성 ${a}가 없다`);
       must(!sessionLine.attrs.includes("secure"), "dev 세션 쿠키에 secure가 있다(http라 브라우저가 버린다)");
       must(!jar.has("cdl_f"), "웹 콜백 뒤에도 흐름 쿠키가 남았다");
-      const home = await browserGet(jar, "/");
-      isStatus(home, 200, "로그인 랜딩");
-      must(home.policy === "same-origin", "랜딩의 Referrer-Policy가 same-origin이 아니다");
+      const home = await browserGet(jar, "/me");
+      isStatus(home, 200, "로그인 내 기기");
+      must(home.policy === "same-origin", "내 기기의 Referrer-Policy가 same-origin이 아니다");
       const csp = home.res.headers.get("content-security-policy") ?? "";
       must(csp.includes(`form-action 'self' ${FAKE_ORIGIN}`), "CSP form-action에 가짜 치지직 출처가 없다");
-      must(home.html.includes('href="/admin"'), "관리자 랜딩에 /admin 링크가 없다");
-      const links = extractDownloadLinks(home.html);
-      // 랜딩은 사람이 받는 설치 파일만 보인다: updater 전용 산출물(app-tar)은 표에 없다
+      must(home.html.includes('href="/admin"'), "관리자 내 기기에 /admin 링크가 없다");
+      // 설치 파일 표는 /download에 있고 쿠키를 보지 않는다(로그인해도 같은 표)
+      const landing = await browserGet(jar, "/download");
+      isStatus(landing, 200, "로그인한 브라우저의 설치 파일");
+      const links = extractDownloadLinks(landing.html);
+      // 설치 파일 페이지는 사람이 받는 설치 파일만 보인다: updater 전용 산출물(app-tar)은 표에 없다
       const wantLinks = expectedArtifacts(TABLE, LATEST).filter((a) => a.kind !== "app-tar").length;
       must(links.length === wantLinks, `다운로드 링크 ${links.length}개, 기대 ${wantLinks}개(출처: release/expected-artifacts.json의 ${LATEST} 산출물 중 app-tar 제외)`);
       for (const l of links) {
         must(l.href.startsWith(`/releases/${LATEST}/`), "다운로드 링크가 최신 버전이 아니다");
         must(sums.get(l.file) === l.sha256, "다운로드 표의 sha256이 씨앗의 SHA256SUMS와 다르다");
       }
-      S.csrfA = pageCsrf(home, "랜딩");
+      S.csrfA = pageCsrf(home, "내 기기");
       const dl = await req("GET", links[0].href, { jar });
       isStatus(dl, 200, "웹 쿠키로 받기");
       must(dl.bytes.length === 1024 && (await sha256Hex(dl.bytes)) === sums.get(links[0].file), "웹 쿠키로 받은 파일이 씨앗과 다르다");
@@ -672,7 +685,7 @@ const scenarios = [
       // 로그인하지 않으면 처음 화면으로
       const anon = await req("GET", `/admin/${ID("b2")}/disallow`);
       isStatus(anon, 303, "비로그인의 확인 페이지");
-      must(new URL(anon.headers.get("location") ?? "", E2E_ORIGIN).pathname === "/", "비로그인이 /로 보내지 않았다");
+      must(new URL(anon.headers.get("location") ?? "", E2E_ORIGIN).pathname === "/me", "비로그인이 /me로 보내지 않았다");
       // GET은 아무것도 바꾸지 않았다: 허가 목록에 b2가 그대로 있다
       must((await browserGet(jar, "/admin")).html.includes(ID("b2")), "확인 페이지를 연 뒤 /admin에서 b2가 사라졌다");
     },
@@ -738,7 +751,7 @@ const scenarios = [
       must(/^[A-Za-z0-9_-]{22}$/.test(handle), "미끼 loginUrl의 handle이 22자 b64url이 아니다");
       const page = await browserGet(new CookieJar(), new URL(d.loginUrl).pathname);
       isStatus(page, 200, "미끼 안내 페이지");
-      must(page.html.includes("앱을 업데이트해야 해요"), "안내 페이지에 업데이트 문구가 없다");
+      must(page.html.includes("앱 업데이트 필요"), "안내 페이지에 업데이트 문구가 없다");
       const poll = await jsonPost("/auth/poll", {});
       isStatus(poll, 404, "poll 비석");
       must(json(poll).code === "app_outdated", "poll 비석의 code가 app_outdated가 아니다");
@@ -838,13 +851,13 @@ const scenarios = [
       must(to.pathname === "/auth/done" && to.searchParams.get("r") === "denied", "거부 콜백이 /auth/done?r=denied로 보내지 않았다");
       const done = await browserGet(jar, `${to.pathname}${to.search}`);
       isStatus(done, 200, "거부 페이지");
-      must(done.html.includes("초대는 기록해 뒀어요.") && done.html.includes(`‘${FAKE_ACCOUNTS.b2.channelName}’`), "거부 페이지에 초대 줄이 없다");
+      must(done.html.includes("초대는 기록해 두었습니다.") && done.html.includes(`‘${FAKE_ACCOUNTS.b2.channelName}’`), "거부 페이지에 초대 줄이 없다");
       const me = await meOf(S.dlg.b2A);
       must(me.editors.length === 1 && me.editors[0].channelId === ID("c3") && me.editors[0].status === "pending", "주인의 editors에 기다리는 c3가 하나 없다");
       must(me.pendingInviteUntil === null, "청구된 초대인데 pendingInviteUntil이 null이 아니다");
       const admin = await browserGet(S.jarA, "/admin");
       isStatus(admin, 200, "/admin");
-      must(admin.html.includes(`초대 받음 · ‘${FAKE_ACCOUNTS.b2.channelName}’`), "관리 화면에 초대 꼬리표가 없다");
+      must(admin.html.includes(`초대받음 · ‘${FAKE_ACCOUNTS.b2.channelName}’`), "관리 화면에 초대 꼬리표가 없다");
     },
   ],
   [
@@ -902,15 +915,15 @@ const scenarios = [
     "E13-web-logout",
     async () => {
       const jar = S.jarA;
-      const page = await browserGet(jar, "/");
-      isStatus(page, 200, "랜딩");
-      const out = await browserPost(jar, page, "/auth/web/logout", { csrf: pageCsrf(page, "랜딩") });
+      const page = await browserGet(jar, "/me");
+      isStatus(page, 200, "내 기기");
+      const out = await browserPost(jar, page, "/auth/web/logout", { csrf: pageCsrf(page, "내 기기") });
       isStatus(out, 303, "웹 로그아웃");
-      must(new URL(out.headers.get("location") ?? "", E2E_ORIGIN).pathname === "/", "웹 로그아웃이 /로 보내지 않았다");
+      must(new URL(out.headers.get("location") ?? "", E2E_ORIGIN).pathname === "/me", "웹 로그아웃이 /me로 보내지 않았다");
       must(!jar.has("cdl_s"), "웹 로그아웃 뒤에도 세션 쿠키가 남았다");
       const admin = await req("GET", "/admin", { jar });
       isStatus(admin, 303, "로그아웃 뒤 /admin");
-      must(new URL(admin.headers.get("location") ?? "", E2E_ORIGIN).pathname === "/", "로그아웃 뒤 /admin이 /로 보내지 않았다");
+      must(new URL(admin.headers.get("location") ?? "", E2E_ORIGIN).pathname === "/me", "로그아웃 뒤 /admin이 /me로 보내지 않았다");
     },
   ],
   [
@@ -951,7 +964,7 @@ const scenarios = [
       isStatus(await req("GET", "/releases/latest.json", { headers: bearer("wrong-ci-token-0000") }), 401, "틀린 CI 토큰");
       const admin = await req("GET", "/admin", { headers: bearer(token) });
       isStatus(admin, 303, "CI 토큰으로 /admin");
-      must(new URL(admin.headers.get("location") ?? "", E2E_ORIGIN).pathname === "/", "CI 토큰의 /admin이 /로 보내지 않았다");
+      must(new URL(admin.headers.get("location") ?? "", E2E_ORIGIN).pathname === "/me", "CI 토큰의 /admin이 /me로 보내지 않았다");
       isStatus(await req("GET", "/api/me", { headers: bearer(token) }), 401, "CI 토큰으로 /api/me");
       // 릴리스 경로 전체: 404는 씨앗에 없는 키에서만, 3xx는 304뿐, Location 헤더는 0건
       for (const e of releaseLog) {
@@ -998,7 +1011,7 @@ const scenarios = [
       must(jarC.has("cdl_s") && !jarC.has("cdl_f") && !jarC.has("cdl_flash"), "수락 콜백의 쿠키가 세션 하나뿐이 아니다");
       const done = await browserGet(jarC, `/me/delegations/done/${ID("b2")}`);
       isStatus(done, 200, "완료 페이지");
-      for (const t of [FAKE_ACCOUNTS.b2.channelName, "편집자가 됐어요", 'action="/me/delegations/leave"', `name="owner" value="${ID("b2")}"`]) must(done.html.includes(t), `완료 페이지에 ${t}가 없다`);
+      for (const t of [FAKE_ACCOUNTS.b2.channelName, "편집자 등록 완료", 'action="/me/delegations/leave"', `name="owner" value="${ID("b2")}"`]) must(done.html.includes(t), `완료 페이지에 ${t}가 없다`);
       must(!done.html.includes("<script>alert(1)</script>"), "완료 페이지에 c3 이름이 이스케이프되지 않고 나왔다");
       must((await meOf(S.dlg.b2A)).editors.some((e) => e.channelId === ID("c3") && e.status === "active"), "수락 뒤 주인의 editors에 활성 c3가 없다");
 
@@ -1006,33 +1019,33 @@ const scenarios = [
       const csrf = pageCsrf(done, "완료 페이지");
       const out = await browserPost(jarC, done, "/me/delegations/leave", { csrf, owner: ID("b2") });
       isStatus(out, 303, "웹 그만두기");
-      must(new URL(out.headers.get("location") ?? "", E2E_ORIGIN).pathname === "/", "웹 그만두기가 /로 보내지 않았다");
-      must((await browserGet(jarC, "/")).html.includes("편집자를 그만뒀어요."), "그만둔 뒤 랜딩에 알림이 없다");
+      must(new URL(out.headers.get("location") ?? "", E2E_ORIGIN).pathname === "/me", "웹 그만두기가 /me로 보내지 않았다");
+      must((await browserGet(jarC, "/me")).html.includes("편집자를 그만두었습니다."), "그만둔 뒤 내 기기에 알림이 없다");
       isStatus(await browserPost(jarC, done, "/me/delegations/leave", { csrf, owner: ID("b2") }), 303, "웹 그만두기 다시");
-      must((await browserGet(jarC, "/")).html.includes("이미 처리됐어요."), "다시 그만둔 뒤 랜딩에 이미 처리됨 알림이 없다");
+      must((await browserGet(jarC, "/me")).html.includes("이미 처리되었습니다."), "다시 그만둔 뒤 내 기기에 이미 처리됨 알림이 없다");
       must((await meOf(S.dlg.b2A)).editors.length === 0, "웹으로 그만둔 뒤에도 주인의 editors가 남았다");
 
       // 4. 같은 토큰 두 번
       const gone = await browserGet(jarC, t2.path);
       isStatus(gone, 404, "쓴 초대 주소");
-      must(gone.html.includes("초대 주소가 만료됐어요"), "쓴 초대 주소 페이지에 만료 안내가 없다");
+      must(gone.html.includes("쓸 수 없는 초대 주소"), "쓴 초대 주소 페이지에 만료 안내가 없다");
 
       // 5. 자기 초대
       const t3 = await makeInvite();
       fakeServer.fake.state.account = "b2";
       const jarB = new CookieJar();
-      const home = await browserGet(jarB, "/");
+      const home = await browserGet(jarB, "/me");
       const cbB = await authorizeToCallback(await browserPost(jarB, home, "/auth/web/start", {}, { ip: IP_DLG_B2 }));
       const callbackB = await req("GET", cbB, { jar: jarB });
       isStatus(callbackB, 303, "b2 웹 콜백");
       const own = await browserGet(jarB, t3.path);
       isStatus(own, 200, "자기 초대 페이지");
-      must(own.html.includes("내 채널의 초대 주소예요"), "자기 초대 페이지에 안내가 없다");
+      must(own.html.includes("내 채널의 초대 주소"), "자기 초대 페이지에 안내가 없다");
 
       // 6. 이미 로그인한 확인 페이지 → [편집자 되기]
       const confirm = await browserGet(jarC, t3.path);
       isStatus(confirm, 200, "확인 페이지");
-      must(confirm.html.includes("편집자가 될까요?") && confirm.html.includes(`action="${t3.path}/accept"`), "확인 페이지에 질문이나 수락 폼이 없다");
+      must(confirm.html.includes("채널의 편집자 되기") && confirm.html.includes(`action="${t3.path}/accept"`), "확인 페이지에 질문이나 수락 폼이 없다");
       const acc = await browserPost(jarC, confirm, `${t3.path}/accept`, { csrf: pageCsrf(confirm, "확인 페이지") });
       isStatus(acc, 303, "수락 POST");
       must(new URL(acc.headers.get("location") ?? "", E2E_ORIGIN).pathname === `/me/delegations/done/${ID("b2")}`, "수락 POST가 그 주인의 완료 페이지로 보내지 않았다");
@@ -1041,7 +1054,7 @@ const scenarios = [
       const t4 = await makeInvite();
       const already = await browserGet(jarC, t4.path);
       isStatus(already, 303, "이미 편집자의 초대 페이지");
-      must(new URL(already.res.headers.get("location") ?? "", E2E_ORIGIN).pathname === "/" && flashSet(already.res, "alreadyEditor"), "이미 편집자가 /와 alreadyEditor로 가지 않았다");
+      must(new URL(already.res.headers.get("location") ?? "", E2E_ORIGIN).pathname === "/me" && flashSet(already.res, "alreadyEditor"), "이미 편집자가 /me와 alreadyEditor로 가지 않았다");
 
       // 8. 주인이 빼기
       isStatus(await jsonPost("/api/editors/remove", { channelId: ID("c3") }, { headers: bearer(S.dlg.b2A) }), 204, "주인이 빼기");
@@ -1058,7 +1071,7 @@ const scenarios = [
       fakeServer.fake.state.account = "a1";
       const jar = new CookieJar();
       S.jarAuto = jar;
-      const anon = await browserGet(jar, "/");
+      const anon = await browserGet(jar, "/me");
       const start = await browserPost(jar, anon, "/auth/web/start", {}, { ip: IP_AUTO0 });
       isStatus(await req("GET", await authorizeToCallback(start), { jar }), 303, "관리자 웹 콜백");
       const page = await browserGet(jar, "/admin");
@@ -1068,12 +1081,12 @@ const scenarios = [
       const bad = await browserPost(jar, page, "/admin/auto-allow", { csrf, cap: "101" });
       isStatus(bad, 400, "범위 밖 상한");
       const after = await browserGet(jar, "/admin");
-      must(after.html.includes("오늘 자동 허가 0 / 1"), "/admin에 '오늘 자동 허가 0 / 1'이 없다");
+      must(after.html.includes("오늘 자동 허가 0/1"), "/admin에 '오늘 자동 허가 0/1'이 없다");
       const d = await appLogin("d4", IP_AUTO1);
       must(d.redeem.status === "ok" && d.redeem.isAdmin === false, "새 채널 d4가 자동 허가돼 로그인하지 못했다");
       S.auto = { d4A: d.redeem.accessToken };
       const shown = await browserGet(jar, "/admin");
-      must(shown.html.includes("오늘 자동 허가 1 / 1"), "/admin에 '오늘 자동 허가 1 / 1'이 없다");
+      must(shown.html.includes("오늘 자동 허가 1/1"), "/admin에 '오늘 자동 허가 1/1'이 없다");
       must(shown.html.includes(ID("d4")), "자동 허가된 d4가 /admin 허가 표에 없다");
       const e = await appLogin("e5", IP_AUTO2);
       must(e.redeem.status === "denied" && e.redeem.reason === "daily_limit", "둘째 새 채널 e5가 daily_limit로 거부되지 않았다");
@@ -1099,14 +1112,14 @@ const scenarios = [
       // 웹 흐름의 완료 페이지
       fakeServer.fake.state.account = "d4";
       const wjar = new CookieJar();
-      const anon = await browserGet(wjar, "/");
+      const anon = await browserGet(wjar, "/me");
       const start = await browserPost(wjar, anon, "/auth/web/start", {}, { ip: IP_AUTO3 });
       const cb = await authorizeToCallback(start);
       const callback = await req("GET", cb, { jar: wjar });
       isStatus(callback, 303, "차단된 d4의 웹 콜백");
       const done = await browserGet(wjar, "/auth/done?r=denied");
       isStatus(done, 200, "차단된 d4의 완료 페이지");
-      must(done.html.includes("사용이 막힌 채널이에요"), "완료 페이지에 차단 문구가 없다");
+      must(done.html.includes("사용이 막힌 채널"), "완료 페이지에 차단 문구가 없다");
       const adm = await browserGet(jar, "/admin");
       must(adm.html.includes('id="tbl-blocked"') && adm.html.includes(ID("d4")), "/admin 차단한 채널 표에 d4가 없다");
     },
@@ -1122,7 +1135,7 @@ const scenarios = [
       const d = await appLogin("d4", IP_AUTO1);
       must(d.redeem.status === "ok", "차단을 푼 d4가 로그인하지 못했다");
       const after = await browserGet(jar, "/admin");
-      must(after.html.includes("오늘 자동 허가 1 / 1"), "차단을 풀었는데 오늘 센 수가 바뀌었다");
+      must(after.html.includes("오늘 자동 허가 1/1"), "차단을 풀었는데 오늘 센 수가 바뀌었다");
       must(!after.html.includes('id="tbl-blocked"'), "차단을 풀었는데 차단한 채널 표가 남았다");
       isStatus(await browserPost(jar, after, "/admin/auto-allow", { csrf: pageCsrf(after, "/admin"), cap: "0" }), 303, "상한 0으로 되돌리기");
     },

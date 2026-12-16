@@ -433,7 +433,9 @@ describe("finish·redeem 표", () => {
     if (!k.ok) throw new Error("consume");
     expect(await stub.finish(k.flowId, { type: "user", channelId: C3, channelName: "남" }, ADMINS, T0)).toEqual({ type: "denied" });
     const v = await stub.doneView(await sha(s.binder), T0 + 1);
-    expect(v).toEqual({ kind: "web", status: "denied", channelName: "남", channelId: C3, inviteOwnerName: null, denyReason: null });
+    expect(v).toEqual({ kind: "web", status: "denied", channelName: "남", channelId: C3, inviteOwnerName: null, denyReason: null, eraseCode: expect.objectContaining({ code: expect.stringMatching(/^[0-9A-Z]{8}$/) }) });
+    // 거부 판의 확인 값은 그 채널의 내 기기 값과 같다(채널에 묶인다)
+    expect(v?.eraseCode?.code).toBe((await stub.meView(C3, ADMINS, T0 + 1)).eraseCode?.code);
     expect(v).not.toHaveProperty("userCode");
   });
 

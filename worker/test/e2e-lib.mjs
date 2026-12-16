@@ -200,20 +200,33 @@ export async function loopbackStateOf(verifier) {
 export function extractRowIds(html, { channelId, actionPrefix }) {
   const out = [];
   const re = new RegExp(`action="${actionPrefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([A-Za-z0-9_-]+)/revoke"`, "g");
-  for (const row of html.split("<tr>")) {
+  // 행은 속성이 붙을 수 있다(<tr role="row">, 휴대폰 카드 표)
+  for (const row of html.split(/<tr[ >]/)) {
     if (!row.includes(`>${channelId}<`)) continue;
     for (const m of row.matchAll(re)) out.push(m[1]);
   }
   return out;
 }
 
-/** 랜딩의 다운로드 표: [{ href, file, sha256 }] */
+/**
+ * /download 파일 확인 표(#checksums): 해시가 있는 행의 [{ href, file, sha256 }]. 해시 code에는 class가 붙을 수 있다.
+ * 행(tr은 속성이 붙을 수 있다)에 받기 링크가 있으면 그 링크, 없으면(파일 이름만 code로 둔 표, 사이트 개편 download-sha-underline)
+ * 행머리 code의 파일 이름으로 문서 안의 받기 링크(운영체제별 표)를 찾는다. 파일 이름 code 안의 줄바꿈 자리 <wbr>(_·- 뒤)는 떼고 읽는다
+ */
 export function extractDownloadLinks(html) {
   const out = [];
-  for (const row of html.split("<tr>")) {
-    const a = /<a href="(\/releases\/[^"/]+\/([^"]+))">/.exec(row);
-    const sum = /<code>([0-9a-f]{64})<\/code>/.exec(row);
-    if (a && sum) out.push({ href: a[1], file: a[2], sha256: sum[1] });
+  for (const row of html.split(/<tr[ >]/)) {
+    const sum = /<code(?: class="[^"]*")?>([0-9a-f]{64})<\/code>/.exec(row);
+    if (!sum) continue;
+    const a = /<a [^>]*href="(\/releases\/[^"/]+\/([^"]+))"[^>]*>/.exec(row);
+    if (a) {
+      out.push({ href: a[1], file: a[2], sha256: sum[1] });
+      continue;
+    }
+    const name = /<th[^>]*><code(?: class="[^"]*")?>((?:[^<]|<wbr>)+)<\/code><\/th>/.exec(row)?.[1]?.replaceAll("<wbr>", "");
+    if (name === undefined) continue;
+    const href = new RegExp(`href="(\\/releases\\/[^"/]+\\/${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})"`).exec(html)?.[1];
+    if (href) out.push({ href, file: name, sha256: sum[1] });
   }
   return out;
 }

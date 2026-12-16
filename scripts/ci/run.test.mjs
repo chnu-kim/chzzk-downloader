@@ -237,7 +237,7 @@ test('gate 표: 검사를 켜는 플래그', () => {
   assert.deepEqual(cmds('design-tokens'), ['node scripts/design/tokens.mjs --check', 'node scripts/design/check-tokens.mjs']);
   assert.deepEqual(cmds('design-lint'), ['node scripts/design/lint.mjs', 'node scripts/ci/measure.mjs design', 'node scripts/ci/ratchet.mjs check design']);
   assert.deepEqual(cmds('design-copy'), ['node scripts/design/copy.mjs']);
-  assert.deepEqual(cmds('design-icons'), ['node scripts/design/icons.mjs', 'node scripts/design/worker-gen.mjs --check icons assets licenses']);
+  assert.deepEqual(cmds('design-icons'), ['node scripts/design/icons.mjs', 'node scripts/design/worker-gen.mjs --check icons assets licenses', 'node scripts/design/third-party.mjs --check']);
   // 로컬과 CI가 같은 표를 쓰므로 CI 전용은 --all-history를 도는 둘뿐이다(로컬 클론에는 비공개 ref가 있어 늘 걸린다)
   assert.deepEqual(cmds('private-scan'), ['node scripts/ci/private-scan.mjs']);
   assert.deepEqual(Object.keys(GATES).filter((g) => GATES[g].ciOnly), ['scan-history', 'private-scan']);
@@ -270,7 +270,10 @@ test('hookGates: 바뀐 경로로 조건부 gate를 고른다', () => {
   assert.deepEqual(hookGates('pre-commit', ['docs/x.md']), ['typos']);
   assert.deepEqual(hookGates('pre-commit', ['crates/core/src/lib.rs']), ['fmt', 'typos']);
   assert.deepEqual(hookGates('pre-commit', ['.github/workflows/ci.yml']), ['typos', 'workflows', 'parity']);
+  // app/package.json은 버전 원천이고, 런타임 의존성이 오픈소스 고지 대상과 맞는지(third-party --check, design-icons)는 pre-push가 본다(사이트 개편 4회차).
+  // pre-commit에 두면 selftest의 깨끗한 사본(가짜 Cargo.lock·app/package.json을 스테이징한다)에서 디자인 입력 없이 design-icons가 돈다
   assert.deepEqual(hookGates('pre-commit', ['app/package.json']), ['typos', 'versions']);
+  assert.deepEqual(hookGates('pre-commit', ['Cargo.lock']).includes('design-icons'), false);
   assert.deepEqual(hookGates('pre-commit', ['crates/core/Cargo.toml']), ['typos', 'versions']);
   assert.deepEqual(hookGates('pre-commit', ['testdata/hls/a.m3u8']), ['typos', 'fixtures']);
   assert.deepEqual(hookGates('pre-commit', []), []);
@@ -281,7 +284,7 @@ test('hookGates: 바뀐 경로로 조건부 gate를 고른다', () => {
   // run.mjs는 release.mjs의 import 그래프에 있다(release-selftest도 돈다)
   assert.deepEqual(hookGates('pre-push', ['scripts/ci/run.mjs']), ['release-selftest', 'scripts-test']);
   assert.deepEqual(hookGates('pre-push', ['scripts/ci/issue.mjs']), ['scripts-test']);
-  assert.deepEqual(hookGates('pre-push', ['Cargo.lock']), ['rust', 'release-selftest', 'deny', 'fuzz-lock']);
+  assert.deepEqual(hookGates('pre-push', ['Cargo.lock']), ['rust', 'release-selftest', 'deny', 'fuzz-lock', 'design-icons']);
   assert.deepEqual(hookGates('pre-push', ['xtask/src/s3.rs']), ['rust', 'release-selftest']);
   assert.deepEqual(hookGates('pre-push', ['scripts/ci/release.mjs']), ['release-selftest', 'scripts-test']);
   assert.deepEqual(hookGates('pre-commit', ['release/updater.pub']), ['typos', 'pubkey']);
@@ -310,7 +313,7 @@ test('gate 표: worker(worker.md §13.2, cicd.md 85)', () => {
       // 불변식이 설치보다 먼저(allowBuilds를 넓힌 변경이 설치 스크립트를 돌리기 전에 멈춘다, cicd.md 86)
       ['node scripts/ci/worker-config.mjs', '.'],
       // help-check: 생성물 = 원천 + help/ids.json 규칙(노드뿐이라 설치보다 먼저, governance DX22)
-      ['node scripts/design/worker-gen.mjs --check help', '.'],
+      ['node scripts/design/worker-gen.mjs --check help docs legal', '.'],
       ['pnpm install --frozen-lockfile', 'worker'],
       // 배포용 wrangler의 따로인 lockfile(worker-bundle과 같은 인자)
       ['pnpm install --frozen-lockfile --ignore-scripts', 'worker/deploy'],
@@ -336,6 +339,10 @@ test('gate 표: worker(worker.md §13.2, cicd.md 85)', () => {
   assert.deepEqual(hookGates('pre-push', ['worker/src/config.ts']), ['worker']);
   // help/(도움말 원천)과 생성기도 worker gate(help-check)를 부른다
   assert.deepEqual(hookGates('pre-push', ['help/report.md']), ['worker']);
+  // 사이트 문서·정책 원천(site/, ADR-0039)과 그 해석기도 같다. design-copy가 문체를 본다
+  assert.deepEqual(hookGates('pre-push', ['site/docs/install.md']), ['worker']);
+  assert.deepEqual(hookGates('pre-push', ['scripts/design/markdown.mjs']).includes('worker'), true);
+  assert.ok(hookGates('pre-commit', ['site/legal/terms.md']).includes('design-copy'));
   assert.deepEqual(hookGates('pre-push', ['scripts/design/worker-gen.mjs']).includes('worker'), true);
   // selftest(w-dry)가 원본 wrangler.jsonc에서 배포 설정을 만들어 묶음과 맞춰 본다
   assert.deepEqual(hookGates('pre-push', ['worker/wrangler.jsonc']), ['release-selftest', 'worker']);
@@ -343,7 +350,8 @@ test('gate 표: worker(worker.md §13.2, cicd.md 85)', () => {
   assert.deepEqual(hookGates('pre-push', ['scripts/ci/worker-config.mjs']), ['worker', 'scripts-test']);
   assert.deepEqual(hookGates('pre-push', ['scripts/ci/worker-deploy.mjs']), ['release-selftest', 'worker', 'scripts-test']);
   assert.deepEqual(hookGates('pre-push', ['scripts/ci/worker-config.test.mjs']), ['scripts-test']);
-  assert.deepEqual(hookGates('pre-push', ['app/package.json']), ['frontend', 'worker']);
+  assert.deepEqual(hookGates('pre-push', ['app/package.json']), ['frontend', 'worker', 'design-icons']);
+  assert.deepEqual(hookGates('pre-push', ['app/pnpm-lock.yaml']), ['frontend', 'design-icons']);
   assert.ok(hookGates('pre-push', ['release/expected-artifacts.json']).includes('worker'));
   assert.ok(hookGates('pre-push', ['release/latest.schema.json']).includes('worker'));
   assert.equal(hookGates('pre-push', ['release/updater.pub']).includes('worker'), false);

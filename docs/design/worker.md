@@ -158,16 +158,18 @@ worker/
 | 경로 | 메서드 | 인증 | 요청 | 성공 | 오류 |
 |---|---|---|---|---|---|
 | `/health` | GET | 없음 | — | 200 `{"ok":true,"schema":<n>,"build":"<sha7>"}` | 503 `{"ok":false,"code":"config_error"}`(이름·값 없음. 배포 `--var`를 빠뜨리면 deploy-worker가 빨개진다) |
-| `/` | GET | W 선택 | — | 200 HTML. 비로그인: 소개 + [치지직으로 로그인] 폼. 허용: 최신 버전·OS별 다운로드 표(SHA256SUMS에서)·미서명 해제 안내·내 기기. 관리자: [관리] 링크 | — |
+| `/` | GET | ~~W 선택~~ 없음(114) | — | 200 HTML. ~~비로그인: 소개 + [치지직으로 로그인] 폼. 허용: 최신 버전·OS별 다운로드 표(SHA256SUMS에서)·미서명 해제 안내·내 기기. 관리자: [관리] 링크~~ → 공개 랜딩: 소개·설치 파일 표·설치 안내·내 기기 입구 링크(쿠키를 읽지 않는다, 114) | — |
+| `/download`·`/docs`·`/docs/:slug`·`/help`·`/privacy`·`/terms`·`/licenses` (114) | GET | 없음 | — | 200 HTML 공개 페이지(쿠키를 읽지 않는다, DO 0회). `/docs/`는 301 `/docs`, 모르는 slug는 HTML 404 | — |
+| `/me` (114) | GET | W 선택 | — | 200 HTML 내 기기(noindex). 비로그인: 로그인 이유·고지 네 줄·처리방침 링크·[치지직으로 로그인] 폼. 로그인: 기기 표·끊기·로그아웃, 관리자는 관리 화면 링크. flash는 여기서만 읽는다 | — |
 | `/assets/site.css` | GET | 없음 | — | 200 CSS(소스에 문자열, 해시 이름, 불변 캐시) | 404 |
 | `/auth/start` **(구현 중 변경 88로 바뀜: 루프백 리디렉션)** | POST | 없음 | JSON `{"pollVerifier":"<b64url SHA-256(pollSecret)>","client":"app/<버전> <os>"}` | 201 `{"loginId","loginUrl":"<PUBLIC_ORIGIN>/auth/login/<handle>","userCode":"K7QX-4MRA","expiresAt","pollIntervalMs":2000}` | 400 `bad_request`, 429 `rate_limited`(+`Retry-After`), 503 `busy`(상한) |
 | `/auth/login/:handle` **(구현 중 변경 88로 바뀜: 루프백 리디렉션)** | GET | 없음 | handle(128bit b64url) | 200 HTML 확인 페이지: 큰 글씨 코드, "VOD 클립 다운로더 앱에서 직접 시작한 로그인이 아니면 이 창을 닫으세요. 다른 사람이 보낸 링크라면 계속하지 마세요.", [계속] 폼 | 404 HTML(만료·모름 구분 없음) |
 | `/auth/login/:handle` | POST | 없음 + Origin = `PUBLIC_ORIGIN` | form 빈 본문 | 303 → `CHZZK_AUTHORIZE_URL?clientId&redirectUri&state`(state 새로 발급), `Set-Cookie: __Host-cdl_f`(10분) | 403 `bad_origin`, 404, 409 `already_used` |
 | `/auth/web/start` | POST | 없음 + Origin | form 빈 본문 | 303 → 치지직, `Set-Cookie: __Host-cdl_f` | 403, 429, 503 `busy` |
-| `/auth/callback` **(구현 중 변경 88로 바뀜: 루프백 리디렉션)** | GET | F | 쿼리 `code`, `state` | 303 → `/auth/done?r=<ok|denied|cancelled|failed>`. **F 쿠키는 남긴다**(done 페이지가 읽고 지운다). 웹 흐름 허용이면 `Set-Cookie: __Host-cdl_s` + 303 `/`(이때는 F 삭제) | 늘 303 `/auth/done?r=failed`(상세 사유는 로그 이벤트로만) |
+| `/auth/callback` **(구현 중 변경 88로 바뀜: 루프백 리디렉션)** | GET | F | 쿼리 `code`, `state` | 303 → `/auth/done?r=<ok|denied|cancelled|failed>`. **F 쿠키는 남긴다**(done 페이지가 읽고 지운다). 웹 흐름 허용이면 `Set-Cookie: __Host-cdl_s` + 303 ~~`/`~~ `/me`(114)(이때는 F 삭제) | 늘 303 `/auth/done?r=failed`(상세 사유는 로그 이벤트로만) |
 | `/auth/done` **(구현 중 변경 88로 바뀜: 루프백 리디렉션)** | GET | F 선택 | `r` | 200 HTML. F 쿠키가 있으면 `binder_hash`로 종결된 flow 행을 찾아(2분 안) 표시 내용을 채우고 **F 쿠키를 지운다**: ok "로그인했어요. 앱으로 돌아가세요"(앱 흐름은 확인 코드를 다시 보인다) / denied "허가 없는 채널이에요: {이름} · 채널 ID {id}" / cancelled / failed. 쿠키가 없거나 행이 없으면 `r`만으로 이름·ID 없는 일반 문구 | — |
 | `/auth/poll` **(구현 중 변경 88로 바뀜: 루프백 리디렉션)** — 비석 404 `app_outdated`, 수령은 `/auth/redeem` | POST | 없음(loginId + pollSecret) | JSON `{"loginId","pollSecret"}` | 200 `{"status":"pending"}` · `{"status":"ok", …토큰 묶음(§6.3)}`(1회, 행 삭제) · `{"status":"denied","channelName"}` · `{"status":"cancelled"}` · `{"status":"failed","code"}` | 404 `not_found`(모름·만료·verifier 불일치·이미 수령을 구분하지 않는다), 429 `too_soon`(1.5초 안, 쓰기 0) |
-| `/auth/web/logout` | POST | W + Origin + 폼 토큰 | form | 303 `/`, 쿠키 삭제, 세션 revoked | 403 |
+| `/auth/web/logout` | POST | W + Origin + 폼 토큰 | form | 303 ~~`/`~~ `/me`(114), 쿠키 삭제, 세션 revoked | 403 |
 
 ### 4.2 앱 세션
 
@@ -189,16 +191,16 @@ worker/
 
 | 경로 | 메서드 | 요청 | 성공 | 오류 |
 |---|---|---|---|---|
-| `/admin` | GET | — | 200 HTML: 관리자 목록(읽기 전용)·허용목록·거부된 시도·활성 세션·감사 50줄 | 403 HTML(관리자 아님), 비로그인은 303 `/` |
+| `/admin` | GET | — | 200 HTML: 관리자 목록(읽기 전용)·허용목록·거부된 시도·활성 세션·감사 50줄 | 403 HTML(관리자 아님), 비로그인은 303 ~~`/`~~ `/me`(114) |
 | `/admin/allow` | POST | `channelId`(`^[0-9a-f]{32}$`), `note`(≤64자) | 303 `/admin`(같은 채널의 거부 기록 삭제) | 400 `bad_channel_id`, 403 |
 | `/admin/disallow` | POST | `channelId` | 303, 그 채널 세션 전부 revoked('disallowed') | 400, 403, 409 `is_admin` |
 | `/admin/auto-allow` | POST | `csrf`, `cap`(0~100 정수, 구현 중 변경 109) | 303 `/admin` + flash `autoAllowSaved` | 400(`cap` 형식·범위, 오류 요약), 403, 415 |
 | `/admin/sessions/:id/revoke` | POST | — | 303 | 404, 403 |
 | `/admin/denied/:channelId/allow` | POST | — | 303(허용목록 추가 + 거부 행 삭제, 한 트랜잭션) | 404, 403 |
 | `/admin/denied/:channelId/dismiss` | POST | — | 303 | 404, 403 |
-| `/me/sessions/:id/revoke` | POST | W + Origin + 폼 토큰 | — | 303 `/`(자기 채널의 세션만, `revoked_why='user'`) | 404, 403 |
+| `/me/sessions/:id/revoke` | POST | W + Origin + 폼 토큰 | — | 303 ~~`/`~~ `/me`(114)(자기 채널의 세션만, `revoked_why='user'`) | 404, 403 |
 
-그 밖 경로는 404 `not_found`, 메서드가 다르면 405. `/auth/cancel`은 두지 않는다(앱이 폴링을 멈추면 10분 뒤 만료. 구현 중 변경 88로 바뀜: 폴링이 없고 앱이 수신기를 닫으면 흐름은 10분 뒤 만료).
+그 밖 경로는 404 `not_found`(→ 114: 표에 없는 GET 중 `/api/`·`/auth/`·`/update/`·`/releases/`·`/assets/`·`/me/`·`/admin/`·`/invite/`로 시작하지 않는 주소는 HTML 404), 메서드가 다르면 405. `/auth/cancel`은 두지 않는다(앱이 폴링을 멈추면 10분 뒤 만료. 구현 중 변경 88로 바뀜: 폴링이 없고 앱이 수신기를 닫으면 흐름은 10분 뒤 만료).
 
 ### 4.5 자격 × 경로 행렬 (테스트로 고정)
 
@@ -210,7 +212,9 @@ worker/
 | `/releases/latest.json` | 401 | 403 | ~~403~~ 401(113) | ~~403~~ 401(113) | 200 |
 | `/releases/:v/:file`(보이는 키) | ~~401~~ 200(113) | 200 | 200 | 200 | 200 |
 | `/api/me`, `/auth/refresh`, `/auth/logout` | 401 | 200 | 401 | 401 | **401** |
-| `/admin*`, `/me/*` | 303 `/` | 303 `/` | 403 | 200/303 | **303 `/`**(Bearer 무시, 쿠키만) |
+| `/admin*`, `/me/*` | 303 `/me`(114) | 303 `/me` | 403 | 200/303 | **303 `/me`**(Bearer 무시, 쿠키만) |
+| 공개 페이지 `/`·`/download`·`/docs*`·`/help`·`/privacy`·`/terms`·`/licenses`(114) | 200 | 200 | 200(같은 본문) | 200(같은 본문) | 200 |
+| `/me`(114) | 200 로그인 화면 | 200 로그인 화면 | 200 기기 | 200 기기 + 관리 링크 | 200 로그인 화면 |
 | `/auth/start`·`poll`·`login/:h`(구현 중 변경 88로 바뀜: `poll`은 비석 404, `/auth/redeem`이 더해진다) | 동작 | 동작 | 동작 | 동작 | 동작(자격과 무관) |
 
 CI 토큰은 `http/release-auth.ts`의 `releaseAuth()` 함수 하나에서만 읽고, 그 함수는 `http/releases.ts`·`http/update.ts`만 부른다. 비교는 제시된 토큰과 `CI_VERIFY_TOKEN` **둘을 SHA-256한 뒤 `timingSafeEqual`**(길이가 늘 같아 throw가 없다). 다른 경로에서 CI 토큰은 쓰레기 Bearer와 같다(별도 분기가 없으니 실수로 넓어지지 않는다). 소스 검사 테스트가 `CI_VERIFY_TOKEN` 문자열이 **`src/config.ts`·`src/http/release-auth.ts`** 두 파일 밖에 없음을 단언한다(§0 3행·§13 모두 이 두 파일이다).
@@ -1205,3 +1209,56 @@ W1 전에 한 묶음으로 물은 열린 질문(Q1~Q9)의 답이다. **확정**�
     - (바) **테스트**: `matrix.test.ts`(없음·W 열), `releases.test.ts`(anonymous 행·쿠키 무시·목록에만 있는 파일 404), `r2-calls.test.ts`(#28·#45·#46·#55~#59 R2 수, anonymous #63~#67), `landing.test.ts`·`landing-view.test.ts`(비로그인 표·테두리 로그인 버튼·순서), `admin.test.ts`(차단된 웹 세션도 설치 파일 200), worker-e2e E04(비로그인 주 표·쿠키 없이 받기·`latest.json` 401).
     - (사) **배포 뒤 검사 `pub-sums-anon`**(§9.4, 구현 중 변경 36 (아), Codex 리뷰): `deploy-contract.mjs`·`release.mjs WORKER_CHECKS`·`worker-stub.mjs`에 `GET /releases/{이번 버전}/SHA256SUMS`를 Authorization 없이 200(본문 있음)으로 더했다. 익명 경로가 401로 되돌아가도 `neg-latest-anon`은 통과하므로 양성 행이 필요했다. 검사가 8개가 되어 `workerWorstCaseMs`가 1438 → 1492초(deploy-worker `timeout-minutes` 35 안).
     - (아) **리뷰에서 받아들인 위험**(Codex 보안 리뷰): ① 검증 실패로 되돌린 버전이나 승격 전 버전의 파일도 `SHA256SUMS`에 있으면 직접 주소로 받아진다. 109 뒤로는 치지직 계정만 있으면 누구나 같은 파일을 받을 수 있었으므로 노출 범위는 거의 같고, 막으려면 익명 요청마다 `latest.json`을 읽어야 해 요청당 R2 2회 상한(구현 중 변경 11 (라))을 넘는다. 랜딩은 `latest.json`의 버전만 링크한다. ② `SUMS_CACHE`는 만료가 없어 prune 중 `SHA256SUMS`만 지워지고 파일 삭제가 실패하면 캐시한 isolate가 그 파일을 계속 준다(앱 자격에서도 같았다). ③ 같은 isolate의 동시 캐시 미스는 읽기를 합치지 않는다(요청당 2회 상한은 지킨다). 셋 다 지금은 고치지 않는다.
+114. **사이트 개편: 공개 페이지는 쿠키를 읽지 않고, 내 기기는 `/me`로 옮긴다(2026-12-16, 디자인 시스템 ADR-0034~0046, 브랜치 `feat/site-overhaul`).**
+    - (가) **경로**: `GET /download`(설치 파일, ADR-0045)·`GET /docs`·`GET /docs/:slug`(사용자 문서, ADR-0039, `/docs/`는 301 `/docs`)·`GET /terms`(이용약관, ADR-0035)·`GET /me`(내 기기, ADR-0043)를 더했다. slug 목록은 생성 모듈 `docs.generated.ts`가 원천이고 모르는 slug는 HTML 404다.
+    - (나) **공개 페이지는 쿠키를 읽지 않는다**: `/`·`/download`·`/docs*`·`/help`·`/privacy`·`/terms`·`/licenses`는 웹 세션·flash 쿠키를 보지 않아 DO 0회이고 누구에게나 같은 본문이다(머리글은 늘 공개 nav: 설치·문서·도움말·내 기기, ADR-0041). 랜딩 `/`의 자격은 W 선택 → 없음이고 R2는 그대로 2회 이하다(113 (라)). 로그인 상태·기기·flash는 `/me`만 읽는다(DO `mySessions` 2회, R2 0회).
+    - (다) **303 대상**: flash를 붙이는 모든 303(웹 로그인 성공, 초대 결과, 기기 끊기, 웹 로그아웃, 세션 만료 `sessionGone`, 관리 화면 비로그인, 초대 취소·그만두기)이 `/` 대신 `/me`로 간다(`seeOther` 타입이 `"/me"`를 받는다). 배포 뒤 검사 `neg-admin`의 기대 Location도 `/me`다(`worker/test/deploy-contract.mjs`).
+    - (라) **HTML 404(ADR-0044)**: Accept가 아니라 경로 접두로 가른다. 표에 없는 GET 중 `JSON_PREFIXES`(`/api/`·`/auth/`·`/update/`·`/releases/`·`/assets/`·`/me/`·`/admin/`·`/invite/`, 끝 `/`를 뗀 주소 자체 포함)로 시작하지 않으면 상태 셸 HTML 404(noindex, 갈 곳: 처음으로·설치 파일·도움말, `/docs` 아래면 문서 첫 화면이 맨 앞)이고 그 밖은 예전 JSON `not_found`다. 요청 주소는 본문에 다시 쓰지 않는다. POST 등 GET이 아닌 메서드는 늘 JSON이다.
+    - (마) **원천과 생성물**: 문서·정책 본문은 마크다운 원천 `site/docs/*.md`(+ 목록 `site/docs/index.json`)·`site/legal/{privacy,terms}.md`이고 도움말 `help/*.md`와 같은 부분집합(`scripts/design/markdown.mjs`)을 `worker-gen`이 `docs·legal·help.generated.ts`로 옮긴다. 렌더러는 `http/markup.ts`이고 모든 글자를 html 태그드 템플릿으로 이스케이프한다(raw 추가 없음). 처리방침의 기간 숫자는 `{{상수}}` 자리표시를 `markup.ts CONSTS`가 코드 상수로 채운다(옛 `COPY.privacy.*` 함수 값을 지웠다). `worker-config.mjs`의 `GENERATED_MODULES`에 두 모듈을 더했고 모양 검사(`checkGeneratedMarkdown`)는 줄마다 JSON을 읽어 블록·인라인 스키마와 링크 주소(사이트 안 경로·앵커·운영자 메일만)를 본다. worker gate의 help-check가 `--check help docs legal`로 넓어졌다.
+    - (바) **테스트**: `routes.test.ts`(전수 목록)·`matrix.test.ts`(공개 페이지·`/me` 행)·`r2-calls.test.ts`(#47·#58~#60 DO 0회, #68~#78 새 경로)·`health.test.ts`(JSON·HTML 404 목록)·`docs.test.ts`(새)·`reading.test.ts`(공개 머리글, 처리방침 숫자 = 상수, 약관)·`landing.test.ts`(공개 랜딩·`/download`·`/me`)·`landing-view.test.ts`·`me-view.test.ts`(새)·`markup.test.ts`(새)·`quiet.test.ts`·`web-hygiene.test.ts`, 스크립트 `markdown.test.mjs`(새)·`worker-gen.test.mjs`·`worker-config.test.mjs`, worker-e2e는 웹 로그인을 `/me`에서 시작하고 303 대상을 `/me`로 본다.
+115. **정책 문서 개편: 처리방침·이용약관 본문 교체, 상수 확장, 라이선스 화면(2026-12-17 시행, 브랜치 `site/legal`).** (가) **본문**: `site/legal/privacy.md`(제1조~제16조)와 `terms.md`(제1조~제21조·부칙)를 새로 썼다. 사실은 `worker/src`와 앱 코드로 다시 대조했다: 웹 로그인 세션은 기기 정보를 저장하지 않는다(`client` NULL), 앱 기기 표시는 "app/{버전} {OS}"를 `CLIENT_MAX`로 자른 값, IP는 원문 없이 날짜·버킷 해시를 메모리에서만 `START_WINDOW_MS` 단위로 센다, User-Agent는 화면 분기에만 읽고 저장하지 않는다, 정리 작업은 쓰기 뒤 `SWEEP_DELAY_MS`·이후 `SWEEP_INTERVAL_MS`, 차단 기록은 기간 없이 남고 관리자의 다시 허가로만 지워진다, 이용자 스스로 기록을 지우는 기능은 없다(삭제는 메일 요청). 확인할 수 없는 사실(Cloudflare 데이터센터 위치 등)은 보수적으로 적었다(국외 이전 고지, Workers Logs 최대 7일·Durable Object 복구 30일은 Cloudflare 문서 값이라 숫자 그대로). (나) **상수**: `{{상수}}` 자리표시를 넓혔다(`markdown.mjs` `CONST_NAMES` = `markup.ts` `CONSTS`): `INVITE_DAYS`·`APP_ACCESS_HOURS`·`FLOW_DONE_MINUTES`·`START_WINDOW_MINUTES`·`SWEEP_DELAY_MINUTES`·`SWEEP_INTERVAL_HOURS`·`NOTE_MAX`·`COOKIE_SESSION_HOURS`·`COOKIE_FLOW_MINUTES`·`COOKIE_FLASH_SECONDS`·`EDITORS_MAX`·`DELEGATIONS_MAX`. 코드 상수가 없는 숫자(앱 로그 파일 7개, 법정 10일, 문의 메일 1년, 공지 7·30일)는 글자 그대로다. (다) **화면**(spec-ia S8·S9): 시행일은 `<time datetime>`, 처리방침은 같은 줄에 ‘바뀐 점’(`#history`) 링크, 첫 h2 `{#summary}`의 `**이름**: 값` 목록은 요약 상자 `section.legal-summary`(이름–값 `dl`)로, 그 뒤 두 단 목차 `nav.toc-legal`(h2가 `TOC_MIN_H2` 이상일 때), 조 h2마다 영구 앵커(옛 처리방침 앵커는 바뀌었다: 운영에 앵커 링크가 없었다). 휴대폰에서 정책 표는 칸 안에서 줄을 바꾸고 칸 최소 폭을 둔다(문장 칸이 한 줄이면 행 하나가 화면 몇 개 폭이 된다). (라) **`/licenses`**(S10): 첫 문단 → 목차 → 항목마다 `section`(h2 id + 라이선스·버전·쓰는 곳 `dl.summary` + 원문 `pre lang="en"`). 원문은 고지 그대로다. 요약의 이름·버전은 `reading-view.ts` `LICENSE_FACTS`이고 vitest가 원문 머리와 대조한다. `pre`는 줄을 접어 가로 스크롤이 없으므로 스크롤 영역(tabindex·role)을 두지 않았다. (마) **용어**: 법률 문서 예외(`terms.json` `legal`)에 처리정지(법 제37조)·토큰·갱신 토큰(안전성 확보 조치의 기술 용어)·중단(약관의 서비스 중단 조항)을 더했다. 나머지 용어집 낱말은 본문을 바꿔 맞췄다(콘텐츠 → 영상, 편집자 위임 → 편집자 맡기기·맡긴 관계, 세션 → 로그인, 변경 이력 → 바뀐 점). 강제: `test/http/reading.test.ts`.
+116. **사이트 개편: 흐름·운영 화면의 다음 할 일과 HTML 서버 오류(2026-12-16, 디자인 시스템 web.md §15-42).**
+    - (가) **HTML 500**: `routes.ts PAGE_ROUTES`(사람이 브라우저로 여는 GET 페이지와 웹 폼 POST, 29쌍)의 핸들러가 던지면 `errorJson(500, "internal")` 대신 상태 셸 서버 오류 페이지(500, noindex, [도움말]·[처음으로]·문의 메일)를 낸다. 로그(`http.internal`)는 같다. 앱·도구가 읽는 경로(JSON API·콜백·`/releases/**`·`/update/:current`·`/assets/:file`·`/notice`·`/health`)는 그대로 JSON이다. `routes.test.ts`가 표와 집합이 어긋나지 않는지 본다(새 경로는 어느 쪽인지 정해야 한다). `GET /invite/:token`의 옛 DO가 아닌 DO 예외도 이제 HTML 500이다(응답 코드로 배포 창 503과 구분되는 것은 같다).
+    - (나) **웹 세션 만료 시각**: `WebSession`이 `webCheck`의 `expiresAt`을 들고 다녀 `/me`가 이 브라우저의 로그인이 끝나는 시각을 보인다(DO 호출 수는 같다).
+    - (다) **거절 페이지의 다음 할 일**: `guardWebPost`의 거절은 관리 POST면 [관리 화면 새로 열기], 그 밖은 [내 기기]가 [처음으로] 앞에 온다. 관리자 전용·부트스트랩 안내에 본문이 생겼다.
+117. **사이트 개편 1회차 수정: 읽기 페이지 캐시·HEAD·주소 끝 `/`·sitemap·감사 기록 기간·내 기기 편집자 절(2026-12-16, 브랜치 `feat/site-overhaul`, web.md §15-46).**
+    - (가) **읽기 페이지 캐시**: `/docs`·`/docs/:slug`·`/help`·`/privacy`·`/terms`·`/licenses`는 본문이 요청과 무관한 상수(쿠키·R2·DO 0회)라 §4 "모든 응답 no-store"의 예외로 `Cache-Control: public, max-age=300` + `ETag`(본문 SHA-256 앞 16바이트)를 단다. `If-None-Match`가 같으면 본문 없는 304(머리는 200과 같다). 200만 바꾸고 404 등은 no-store 그대로다. 쿠키·세션을 읽는 페이지(`/`·`/download`·`/me`·`/admin`·흐름 화면)는 그대로 no-store다. 강제: `test/http/seo.test.ts`.
+    - (나) **HEAD·주소 끝 `/`**: `routes.ts HEAD_AS_GET`의 GET 경로(페이지·에셋·`/notice`·`/health`·sitemap·robots)는 HEAD를 GET으로 처리하고 본문만 비운다. 그 밖의 HEAD는 405이고 `Allow`에 GET이 있으면 HEAD도 적는다. 표에 없는 GET·HEAD 주소가 끝의 `/`를 떼면 GET 페이지(`PAGE_ROUTES`)와 맞으면 301(쿼리는 버린다, `/auth/` 아래 제외). 강제: `test/http/routes.test.ts`.
+    - (다) **`/sitemap.xml`·`/robots.txt`**: 색인 페이지(랜딩·설치 파일·문서 장·도움말·정책·라이선스)만 sitemap에 싣는다(`sitemap.ts indexedPaths`, 생성 모듈에서 만든다). R2·DO 호출 없음, `public, max-age=3600`.
+    - (라) **감사 기록 기간**: 기존의 건수 상한(`AUDIT_CAP`)에 더해 정리 작업(`sweep`)이 `AUDIT_KEEP_MS`(365일)가 지난 감사 기록을 지운다. 처리방침 제10조가 `{{AUDIT_KEEP_DAYS}}`로 같은 값을 적는다. 강제: `test/store/alarm.test.ts`.
+    - (마) **내 기기 편집자 절**: DO `meView` RPC가 기기 목록과 함께 맡은 채널(`delegatedChannels`)과 내 채널의 편집자 수를 돌려준다(DO 호출 수는 같다, 옛 DO는 null → 절을 그리지 않는다). 그만두기는 기존 `POST /me/delegations/leave`다.
+    - (바) **초대**: 수락하면 초대 주소가 소비되므로 다 쓴 주소의 안내는 ‘쓸 수 없는 초대 주소’(이미 썼거나 기간이 지났거나 잘못된 주소)로 하나다. 등록 완료 판의 첫 단계는 설치 파일 받기다.
+118. **사이트 개편 2회차 수정: 삭제 요청 처리·관리 기록 만료 알람·HEAD 쿠키·지연 디코드·sitemap 날짜(2026-12-16, 브랜치 `feat/site-overhaul`, web.md §15-47).**
+    - (가) **삭제 요청 처리(erase)**: DO `disallow(channelId, by, admins, now, erase?)`의 다섯째 인자가 true면 보통 차단과 같이 허가·위임·초대를 지우고 로그인을 끊되, 차단 행에 채널 이름을 남기지 않고(NULL) 그 채널의 거부 기록을 지우고 끊긴 로그인 기록의 채널 이름도 지운다. 이미 차단된 채널도 이름을 지우러 다시 처리할 수 있다(보통 차단은 `not_found`). 관리 화면 `GET /admin/:channelId/disallow?erase=1`·`POST /admin/disallow`의 `erase=1` 필드가 이 판이다(그 밖의 값은 보통 차단). 옛 Worker는 넷째 인자까지만 넘기므로 RPC 호환이다. 처리방침 제10조·제3조 표의 ‘삭제 요청으로 만든 차단 기록에는 채널 이름이 없음’과 같다. 본인 확인 값은 그 채널의 웹 로그인 ID 앞 6자이고(`me-view.ts deleteCode`), 관리자는 활성 로그인 표 기기 칸의 둘째 줄에서 같은 값을 본다. 강제: `test/store/allowlist.test.ts` L10·L11, `test/http/admin.test.ts`.
+    - (나) **보관 기간이 지난 행은 청소 전에도 보이지 않는다**: `adminView`가 거부 기록은 `last_at > now - DENIED_KEEP_MS`, 관리 기록은 `at > now - AUDIT_KEEP_MS`만 읽는다(처리방침 제3조 ‘기간이 지난 기록은 화면에서 바로 빠진다’). 강제: L12.
+    - (다) **관리 기록 만료 알람**: `sweep`은 `nextAt`(가장 오래된 관리 기록의 `at + AUDIT_KEEP_MS`, 없으면 null)을 함께 돌려준다. 짧게 사는 기록(흐름·세션·거부·초대·끝낸 위임)이 남으면 1시간 뒤, 아니면 `max(nextAt, now + 1시간)`에 알람을 둔다(관리 기록만 남은 DO에서 365일이 지난 행이 새 쓰기를 기다리며 남던 결함). 새 쓰기의 `ensureAlarm`은 1시간보다 먼 알람만 15분 뒤 청소로 당긴다. 강제: `test/store/alarm.test.ts` ‘관리 기록 만료 알람’.
+    - (라) **`meView.allowed`**: `/me`의 사용 허가 상태 줄(admission과 같은 판정). 옛 DO에는 없다(null → 줄을 그리지 않는다). 옛 DO에 `meView` RPC 자체가 없으면(`rpc.ts missingRpc`, 배포 창) `mySessions`로 기기 표만 그리고, 그 밖의 DO 예외는 HTML 500이다. 강제: `test/http/landing.test.ts`.
+    - (마) **HEAD는 Set-Cookie를 버린다**: `handle`이 HEAD 응답의 `Set-Cookie`를 지운다. GET 핸들러가 한 번짜리 알림(flash)을 지우거나 새로 심고 끝난 세션 쿠키를 지우는데, HEAD가 그 알림을 먹으면 다음 GET에서 보이지 않았다. 세션을 읽는 HEAD(/me·/admin·초대)의 DO 호출 수는 GET과 같다(쿠키를 바꾸지 않으므로 다음 GET이 보는 상태는 같다). `worker-config DELETE_ALLOWLIST`에 `src/routes.ts` 1(Headers의 지우기). 강제: `test/http/routes.test.ts`.
+    - (바) **에셋 지연 디코드**: 에셋 표는 주소(해시)만 바로 정하고 본문은 그 에셋이 처음 요청될 때 디코드해 isolate 안에 둔다. 그림을 내지 않는 요청(앱 API·`/update`)의 콜드 스타트에 그림 열두 장의 디코드를 싣지 않는다. 강제: `test/unit/assets.test.ts` ‘지연 디코드’.
+    - (사) **sitemap `lastmod`**: 문서 장은 원천 수정일, 정책은 시행일·수정일 가운데 늦은 날을 `<lastmod>`로 단다. 날짜 원천이 없는 페이지(/·/download·/docs·/help·/licenses)는 달지 않는다(날짜를 지어내지 않는다). 강제: `test/http/seo.test.ts`.
+    - (아) **사용자 결정을 기다리는 정책 항목**(코드로 정할 수 없어 이번 회차에 고치지 않았다): 개인정보 보호책임자 실명(처리방침 제13조는 ‘운영자(개인 개발자)’와 메일만 적는다. 실명 공개는 법 제31조 요건이지만 운영자가 정한다), 국외 이전 국가(DO 실제 지역은 배포 뒤 확인하거나 `locationHint`·`jurisdiction`으로 고정해야 적을 수 있다), 관리자 채널이 운영자 본인뿐인지(제12조·약관 제2조 6호), 허가 기록의 미사용 기간 기준(1년 미사용 정리는 실제 이용자의 허가를 끊는 제품 결정이고 V5 이전이 필요하다), 관리 화면 열람 기록 1년 보관(관리 기록 상한 500건을 열람이 밀어내지 않게 따로 표가 필요하다), 이전 판 처리방침 보존 주소, 비영리 조건과 대상 이용자의 관계(약관 제13조 라이선스 선택), 앱 바이너리의 전체 오픈소스 고지. 결함 목록 `loop/fix2/defects2.json`의 해당 id와 함께 넘긴다.
+119. **사이트 개편 3회차 수정: 삭제 요청 확인 값·읽기 페이지 캐시·보안 머리·robots·사람용 접두 404·오픈소스 고지(2026-12-16, 브랜치 `feat/site-overhaul`, web.md §15-48).** 118 (가)의 ‘확인 값 = 웹 로그인 ID 앞 6자’를 대체한다.
+    - (가) **확인 값**: `core/erase-code.ts`. 값 = HMAC-SHA256(키, `erase/<채널 ID>/<기간 번호>`)의 앞 40비트를 Crockford base32 8자로. 기간은 14일(`ERASE_CODE_PERIOD_MS`), 대조는 지금 기간과 바로 앞 기간을 받는다(보인 때부터 14일 이상 28일 이내, 화면은 `(기간 번호 + 2) × 14일`을 기한으로 보인다). 키는 DO가 처음 쓸 때 만들어 meta에 둔다(`store/erase.ts`, 값 자체는 저장하지 않는다). 내 기기와 로그인 거부 판이 같은 값을 보이고, 관리 화면의 삭제 요청 처리(`?erase=1`)는 이 값이 맞아야 한다. 처리방침 제10조·상수 `{{ERASE_CODE_DAYS}}`·`{{ERASE_CODE_MAX_DAYS}}`가 같은 사실을 적는다. 강제: `test/unit/erase-code.test.ts`, `test/http/admin.test.ts`.
+    - (나) **읽기 페이지 캐시**: 117 (가)의 `max-age=300`을 `no-cache` + ETag로 바꾼다(에셋 해시가 바뀐 배포 뒤 5분 동안 옛 해시 주소를 담은 본문이 남았다). 조건부 요청은 `ifNoneMatchHit` 하나가 보고, 본문·ETag는 경로별로 isolate 안에 memo한다.
+    - (다) **보안 머리**: 모든 HTML 응답에 `Permissions-Policy`(카메라·마이크·위치·결제·USB·interest-cohort 끔), 공개 출처가 https면 `Strict-Transport-Security: max-age=31536000`.
+    - (라) **robots·nofollow**: `/robots.txt`에 `Disallow` 일곱 줄(`/releases/`·`/auth/`·`/me`·`/admin`·`/invite/`·`/api/`·`/update/`), 설치 파일 링크는 `rel="nofollow"`(R2 호출을 로봇이 쓰지 않게, ADR-0042 3회차).
+    - (마) **사람용 접두**: `/me/`·`/admin/`·`/invite/` 아래 표에 없는 GET은 HTML 404(초대는 만료 판), 화면 폼의 POST 경로를 GET으로 열면 HTML 405(ADR-0044 3회차).
+    - (바) **오픈소스 고지**: /licenses가 `third-party.generated.ts`(`scripts/design/third-party.mjs`)를 그린다. 생성 모듈이라 소스 낱말 검사에서 빼고 `worker-config checkGeneratedThirdParty`가 줄 모양(JSON 항목)을 본다. 의존성이 바뀌면 `--check`(lock 지문, design-icons gate)가 실패하고 `--write`로 다시 만든다.
+    - (사) **남은 사용자 결정**(118 (아)에서 이번에 닫은 것: 앱 바이너리 전체 오픈소스 고지, 이전 판 처리방침 요청 길(제14조 메일)). 그대로 남은 것: 개인정보 보호책임자 실명, 국외 이전 실제 저장 지역(DO `locationHint`·`jurisdiction` 결정), 관리자 채널이 운영자 본인뿐인지, 관리 화면 열람 기록 보관(audit CHECK 때문에 표를 다시 만드는 이전이 필요), 비영리 조건과 대상 이용자의 관계. 앱 정보 화면·앱 LICENSE.md 문구는 다음 앱 릴리스 과제다(앱 코드는 이 회차에 바꾸지 않았다).
+120. **사이트 개편 4회차 수정: 내 정보 직접 지우기·결과 알림·HEAD 상태 줄·sitemap·CSS(2026-12-16, 브랜치 `feat/site-overhaul`, web.md §15-49).**
+    - (가) **내 정보 직접 지우기**: `GET /me/erase`(확인 판, 웹 세션만. 없으면 `/me`, 관리자 채널도 `/me`)·`POST /me/erase`(csrf·Origin은 `guardWebPost`). 처리는 `store.disallow(채널, 채널, admins, now, erase=true, code)`: 관리자의 삭제 요청 처리와 같은 저장소 동작이고 처리한 쪽(차단 기록 `blockedBy`·관리 기록 actor)이 이용자 본인 채널 ID다. 확인 값은 확인 판의 숨은 칸으로 싣는다(119 (가)의 기간이 바뀌면 맞지 않아 아무것도 쓰지 않고 `/me/erase` + flash `eraseRetry`). 성공은 세션 쿠키를 지우고 `/me` + flash `selfErased`, `is_admin`·그 밖은 `/me` + `alreadyDone`. 처리방침 제10조·약관 제16조 ②·계정 문서·FAQ가 같은 사실을 적는다. 강제: `test/http/landing.test.ts` ‘내 정보 지우기’, `test/matrix.test.ts`, `test/http/routes.test.ts`(51쌍).
+    - (나) **결과 알림**: flash 종류에 끊기·로그아웃·관리 동작·내 정보 지우기 결과를 더한다(`FLASH_KINDS`, 쿠키는 종류 코드만).
+    - (다) **로그인 번호**: `shortSessionId`(세션 앞 6자)를 `http/format.ts`로 옮겨 내 기기 행과 관리 화면이 함께 쓴다.
+    - (라) **HEAD**: `new Response(null, { status, headers })`로 상태 줄이 GET과 같다(`200 OK`). 117의 HEAD 규칙은 그대로다.
+    - (마) **sitemap**: 정책 페이지 `lastmod`는 원천의 `updated`만(시행일은 쓰지 않는다). 지금 정책 원천에는 `updated`가 없어 lastmod가 없다.
+    - (바) **고지 목록 검사**: `third-party.mjs --check`가 `app/package.json` 런타임 의존성이 고지 대상이나 licenses 절(`SEPARATE`)에 없으면 실패한다(design-icons 훅 경로에 `app/package.json`).
+    - (아) **관리 기록 건수 상한**: `AUDIT_CAP`(500)은 사람의 허가 결정(`AUDIT_DECISIONS` = allow·disallow·dismiss) 밖의 행(로그인 끊기·`refresh_recovered`·`reuse_detected`)에만 건다. 허가 결정 행은 `AUDIT_KEEP_MS`(365일) 동안 모두 남는다(처리방침 제3조 표). 강제: `test/store/alarm.test.ts`.
+    - (사) **남은 사용자 결정**(119 (사)에 더한다): 관리 화면 열람 기록(audit CHECK 때문에 표 이전 필요)·관리자 2단계 인증(Cloudflare Access 등), 허가 기록의 미사용 만료 기간, 네이버 메일 위탁 근거(문의 메일 수신), 비영리 조건과 대상 이용자, 실제 배포일에 맞춘 시행일. 모든 다른 기기 한꺼번에 끊기는 정하지 않았다.
+121. **사이트 개편 5회차 수정: 상태 판 머리글·완료 판 새로고침·robots·스키마 V5·예정된 정책 변경 안내(2026-12-16, 브랜치 `feat/site-overhaul`, web.md §15-50).**
+    - (가) **상태 판 nav**: 상태 판 함수(`rateLimitedPage`·`serverErrorPage`·`linkGonePage`·`inviteGonePage` 등)는 nav를 필수 인자로 받는다. 로그인 흐름 밖(요청 과다·서버 오류·초대 만료)은 공개 머리글, 관리·내 기기 오류는 회원 머리글이다. 갤러리는 같은 함수·같은 nav로 렌더하고 `test/gallery-parity.test.ts`가 실제 경로 판과 `<main>`·머리글 메뉴를 바이트 비교한다(초대 만료·404·문서·도움말·라이선스).
+    - (나) **완료 판 F 쿠키**: 결과 판(`/auth/done`)은 F 쿠키를 흐름 만료까지 지우지 않아 새로고침해도 같은 판이다. F가 없거나 흐름 종류를 모르면 앱·웹 두 길을 함께 안내한다. `/auth/done/`은 쿼리를 지켜 301.
+    - (다) **robots**: noindex 페이지(`/me`·`/admin`·`/invite/`)는 robots.txt에서 막지 않는다(막으면 noindex를 읽지 못한다). `Permissions-Policy`는 `interest-cohort` 대신 `browsing-topics=()`.
+    - (라) **스키마 V5**(더하기만): `audit.erase`(삭제 요청 처리·내 정보 지우기 구분)·`blocked.erased`(이름을 지운 차단 행). 관리 기록은 ‘삭제 요청 처리’(관리자)와 ‘내 정보 지우기’(본인)로, 지운 채널의 이름 자리는 ‘이름 지움(삭제 요청)’으로 보인다.
+    - (마) **예정된 정책 변경 안내**(`http/legal-change.ts`): 약관 제4조 ②·처리방침 제16조의 "시행일 전 게시 + 첫 화면 공지"는 R2 운영 공지(72시간 TTL·80자·링크 금지)로 지킬 수 없다. 원천 `시행:`이 아직 오지 않았으면(한국 시간 0시 기준, `ctx.now`) 홈 맨 위 띠와 그 정책 페이지 머리에 "{날짜}부터 {정책} 내용이 바뀝니다. [{정책} 바뀐 점]"을 코드로 그린다. R2를 읽지 않고, 시행일이 지나면 저절로 사라진다. 배포 절차는 런북 §10.
+    - (바) **design-copy**: DC13(링크 글자 끝 받침과 뒤 조사), DC6 웹 쪽 사실 낱말 `WEB_FACT_WORDS`(보증·상표입니다, ADR-0034 5회차). 범위 검사(`spec-check`)의 DC 상한은 13.
+    - (사) **남은 사용자 결정**(120 (사) 그대로): 보호책임자 이름, 비영리 조건과 대상 이용자, 네이버 메일 위탁 근거, 국외 이전 국가 특정, 허가 기록의 미사용 만료 기간, 접속 기록 보관 기간, 앱 비공식 고지 문구(다음 앱 릴리스).

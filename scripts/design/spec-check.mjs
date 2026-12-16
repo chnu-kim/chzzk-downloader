@@ -88,7 +88,7 @@ for (const [file, text] of docs) {
 const adrs = new Set(fs.readdirSync(adrDir).map((f) => 'ADR-' + f.slice(0, 4)));
 const gov = docs.find(([f]) => f === 'governance.md')[1];
 const checks = new Set([...gov.matchAll(/^\| (D[TLSPXCIA]\d{1,2}) \|/gm)].map((m) => m[1]));
-const ranges = { DT: 17, DL: 14, DS: 9, DP: 5, DX: 23, DC: 12, DI: 7, DA: 11 };
+const ranges = { DT: 17, DL: 14, DS: 9, DP: 5, DX: 23, DC: 13, DI: 7, DA: 11 };
 for (const [file, text] of docs) {
   lines(stripCode(text)).forEach((l, i) => {
     for (const m of l.matchAll(/ADR-(\d{4})/g)) if (!adrs.has('ADR-' + m[1])) warn(file, i + 1, `없는 ADR-${m[1]}`);

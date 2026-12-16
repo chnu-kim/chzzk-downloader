@@ -80,6 +80,30 @@
       },
       "$description": "Worker 절 사이, 히어로 위"
     },
+    "space-48": {
+      "$type": "dimension",
+      "$value": {
+        "value": 48,
+        "unit": "px"
+      },
+      "$description": "웹 절 간격·히어로 여백 (Worker 전용, ADR-0036)"
+    },
+    "space-64": {
+      "$type": "dimension",
+      "$value": {
+        "value": 64,
+        "unit": "px"
+      },
+      "$description": "웹 절 간격·히어로 여백 (Worker 전용, ADR-0036)"
+    },
+    "space-96": {
+      "$type": "dimension",
+      "$value": {
+        "value": 96,
+        "unit": "px"
+      },
+      "$description": "웹 절 간격·히어로 여백 (Worker 전용, ADR-0036)"
+    },
     "edge": {
       "$type": "dimension",
       "$value": "{space.space-20}",
@@ -94,6 +118,18 @@
       "$type": "dimension",
       "$value": "{space.space-6}",
       "$description": "라벨-컨트롤 사이(AppKit 6)"
+    },
+    "section-gap": {
+      "$type": "dimension",
+      "$value": "{space.space-96}",
+      "$description": "띠 위아래 간격 (Worker 전용, ADR-0036)",
+      "$extensions": {
+        "io.github.chnu-kim.chzzk": {
+          "overrides": {
+            "reading-narrow": "{space.space-64}"
+          }
+        }
+      }
     }
   }
 }

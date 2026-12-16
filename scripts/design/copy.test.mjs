@@ -16,7 +16,10 @@ import {
   parseDocKeys,
   parseGlossaryTable,
   parseNewCopyPairs,
+  mdLiteral,
+  quotedForeignName,
   tokenize,
+  linkParticleIssues,
 } from './copy.mjs';
 
 const REAL_TERMS = readFileSync(join(ROOT, 'design/copy/terms.json'), 'utf8');
@@ -318,13 +321,68 @@ export function errorCopy(e) {
 // help/*.md
 // ---------------------------------------------------------------------------
 
-test('help/*.md: DC1·DC2·DC5가 적용되고 DC7(번호)은 적용되지 않는다', () => {
+test('help/*.md: 웹 deck(합쇼체) 규칙. DC1이 적용되고 해요체는 DC2, ~하세요는 통과, DC7(번호)은 적용되지 않는다', () => {
   const v = run({
-    'help/a.md': '# 도움말\n\n1. 링크를 열어 주세요.\n2. 확인하세요.\n\n```\n링크 코드 블록은 안 본다\n```\n',
+    'help/a.md': '# 도움말\n\n1. 링크를 열어 주세요.\n2. 확인해요.\n3. 확인하세요.\n\n```\n링크 코드 블록은 안 본다\n```\n',
   });
   assert.ok(v.some((x) => x.file === 'help/a.md' && x.rule === 'DC1' && x.line === 3));
   assert.ok(v.some((x) => x.file === 'help/a.md' && x.rule === 'DC2' && x.line === 4));
-  assert.ok(!v.some((x) => x.file === 'help/a.md' && (x.rule === 'DC7' || x.line > 5)));
+  assert.ok(!v.some((x) => x.file === 'help/a.md' && x.line === 5));
+  assert.ok(!v.some((x) => x.file === 'help/a.md' && (x.rule === 'DC7' || x.line > 6)));
+});
+
+// ---------------------------------------------------------------------------
+// 웹·앱 deck 분리(ADR-0034)
+// ---------------------------------------------------------------------------
+
+test('deck 분리: 웹 원천(copy.ts·site/)의 해요체는 DC2, 앱 원천(ko.ts)의 합쇼체 ~하세요는 DC2', () => {
+  const web = run({ 'worker/src/http/copy.ts': "export const COPY = { a: { body: '다시 로그인해 주세요. 끝났어요.' } } as const;\n" });
+  assert.ok(has(web, 'DC2'));
+  const webOk = run({ 'worker/src/http/copy.ts': "export const COPY = { a: { body: '다시 로그인하세요. 끝났습니다. 필요한 것만 받습니다.' } } as const;\n" });
+  assert.ok(!has(webOk, 'DC2'));
+  const site = run({ 'site/docs/x.md': '# 설치\n\n받으면 돼요.\n' });
+  assert.ok(site.some((x) => x.file === 'site/docs/x.md' && x.rule === 'DC2' && x.line === 3));
+  const app = run(ko("  'toast.done': '다시 시도하세요',"));
+  assert.ok(has(app, 'DC2'));
+  const appOk = run(ko("  'toast.done': '다시 시도해 주세요',"));
+  assert.ok(!has(appOk, 'DC2'));
+});
+
+test('웹 제목·라벨과 md 제목은 명사형: ‘다’·‘요’로 끝나면 DC5, ‘필요’·‘중요’는 통과', () => {
+  const v = run({ 'worker/src/http/copy.ts': "export const COPY = { gone: { title: '주소가 만료되었습니다' }, upd: { title: '업데이트 필요' }, x: { label: '정리했어요' } } as const;\n" });
+  assert.ok(has(v, 'DC5', '주소가 만료되었습니다'));
+  assert.ok(has(v, 'DC5', '정리했어요'));
+  assert.ok(!v.some((x) => x.text === '업데이트 필요'));
+  const md = run({ 'site/docs/x.md': '# 설치하기\n\n## 받는 방법이에요\n\n본문입니다.\n' });
+  assert.ok(md.some((x) => x.file === 'site/docs/x.md' && x.rule === 'DC5' && x.line === 3));
+  assert.ok(!md.some((x) => x.line === 1 || x.line === 5));
+});
+
+test('DC6 사실 상수: 비공식 고지는 deck마다 문체가 달라도 되지만 사실 낱말이 빠지면 잡는다', () => {
+  const app = ko("  'app.title': 'VOD 클립 다운로더',\n  'notice.unofficial': 'VOD 클립 다운로더는 네이버나 치지직과 관련 없는 비공식 도구예요. NAVER Corp.',");
+  const same = run({ ...app, 'worker/src/http/copy.ts': "export const COPY = { siteName: 'VOD 클립 다운로더', notice: { unofficial: 'VOD 클립 다운로더는 네이버나 치지직이 만들거나 보증하지 않은 비공식 도구입니다. NAVER Corp.의 상표입니다.' } } as const;\n" });
+  assert.ok(!has(same, 'DC6'));
+  // 웹 쪽 사실 낱말(WEB_FACT_WORDS): 앱 값과 상관없이 웹 긴 고지에 ‘보증’·‘상표입니다’가 있어야 한다
+  const soft = run({ ...app, 'worker/src/http/copy.ts': "export const COPY = { siteName: 'VOD 클립 다운로더', notice: { unofficial: 'VOD 클립 다운로더는 네이버나 치지직과 관련 없는 비공식 도구입니다. NAVER Corp.의 상표일 수 있습니다.' } } as const;\n" });
+  assert.ok(soft.some((x) => x.rule === 'DC6' && /보증·상표입니다/.test(x.msg)));
+  const missing = run({ ...app, 'worker/src/http/copy.ts': "export const COPY = { siteName: 'VOD 클립 다운로더', notice: { unofficial: 'VOD 클립 다운로더는 치지직과 관련 없는 도구입니다. NAVER Corp.' } } as const;\n" });
+  assert.ok(has(missing, 'DC6', 'NOTICE_UNOFFICIAL'));
+});
+
+test('법률 예외: site/legal/ 안의 ‘제3자 제공’은 통과, 그 밖의 웹 원천에서는 용어집 위반이다', () => {
+  const legal = run({ 'site/legal/privacy.md': '# 개인정보 처리방침\n\n제3자 제공은 하지 않습니다.\n' });
+  assert.ok(!legal.some((x) => x.file === 'site/legal/privacy.md'));
+  const doc = run({ 'site/docs/x.md': '# 계정\n\n제3자 제공은 하지 않습니다.\n' });
+  assert.ok(doc.some((x) => x.file === 'site/docs/x.md' && x.line === 3));
+});
+
+test('mdLiteral: 표지·링크 주소·이미지 이름을 떼고 글자만 남긴다', () => {
+  assert.deepEqual(mdLiteral('## 설치 방법 {#install}'), { v: '설치 방법', heading: true });
+  assert.deepEqual(mdLiteral('- [설치 파일](/download)을 받으세요.'), { v: '설치 파일을 받으세요.', heading: false });
+  assert.deepEqual(mdLiteral('![받기 목록 화면](jobs.png "받기 목록")'), { v: '받기 목록 화면 받기 목록', heading: false });
+  assert.deepEqual(mdLiteral('> [!주의] **덮어쓰지** 않습니다.'), { v: '덮어쓰지 않습니다.', heading: false });
+  assert.deepEqual(mdLiteral('| 이름 | 뜻 |'), { v: '이름 뜻', heading: false });
+  assert.deepEqual(mdLiteral('|---|---|'), { v: '', heading: false });
 });
 
 // ---------------------------------------------------------------------------
@@ -336,6 +394,43 @@ test('terms.json allow: 키와 말이 맞는 위반만 건너뛴다', () => {
   const v = run(seed);
   assert.ok(!has(v, 'DC3', '{paste}로 붙여넣으면 바로 불러와요'));
   assert.ok(has(v, 'DC3', '{paste}로 붙여넣어요'));
+});
+
+test('문서 원천의 앱 버튼 인용: 말줄임 라벨([변경…])은 통과, 앱에 말줄임 판만 있는데 떼면 DC5, 말줄임 없는 판도 있으면 통과', () => {
+  const app = ko("  'folder.change': '변경…',\n  'account.logout': '로그아웃…',\n  'dialog.logout.confirm': '로그아웃',");
+  const v = run({ ...app, 'help/a.md': '# 도움말\n\n1. [변경…]을 누르세요.\n2. [변경]을 누르세요.\n3. 확인 창에서 [로그아웃]을 누르세요.\n4. 끝에 … 붙이기.\n' });
+  const at = (line) => v.filter((x) => x.file === 'help/a.md' && x.line === line).map((x) => x.rule);
+  assert.deepEqual(at(3), []);
+  assert.deepEqual(at(4), ['DC5']);
+  assert.ok(v.some((x) => x.line === 4 && x.msg.includes('[변경…]')));
+  assert.deepEqual(at(5), []);
+  // 인용 밖의 말줄임은 여전히 DC5다
+  assert.deepEqual(at(6), ['DC5']);
+});
+
+test('문서 원천이 다른 프로그램 화면 이름을 ‘한국어(영문)’으로 인용하면 앱 허용 항목과 같은 글자일 때만 용어집을 건너뛴다', () => {
+  assert.equal(quotedForeignName('‘애플리케이션(Application)’ › ‘쿠키’', 1, 6), '‘애플리케이션(Application)’');
+  assert.equal(quotedForeignName('애플리케이션을 여세요', 0, 6), null);
+  assert.equal(quotedForeignName('‘애플리케이션’ 탭', 1, 6), null);
+  const app = ko("  'settings.cookie.howto.step3': '‘애플리케이션(Application)’ › ‘쿠키’에서 항목을 열어 주세요',");
+  const v = run({ ...app, 'help/c.md': '# 쿠키\n\n1. ‘애플리케이션(Application)’ › ‘쿠키’에서 항목을 여세요.\n2. 애플리케이션을 여세요.\n3. ‘애플리케이션(App)’ 탭을 여세요.\n' });
+  const at = (line) => v.filter((x) => x.file === 'help/c.md' && x.line === line).map((x) => x.rule);
+  assert.deepEqual(at(3), []);
+  assert.deepEqual(at(4), ['DC1']);
+  // 앱 글자와 다른 인용은 건너뛰지 않는다
+  assert.deepEqual(at(5), ['DC1']);
+});
+
+test('문서가 ‘이름’ 페이지·화면으로 부르는 이름은 웹·앱 deck 글자이거나 다른 프로그램 창 이름이어야 한다', () => {
+  const files = {
+    'worker/src/http/copy.ts': 'export const COPY = {\n  loginTitle: "앱 로그인",\n} as const;\n',
+    'help/p.md': '# 도움말\n\n1. ‘앱 로그인’ 페이지가 열리면 [계속]을 누르세요.\n2. ‘로그인 확인’ 페이지가 열리면 누르세요.\n3. ‘PC 보호’ 창이 나오면 닫으세요.\n',
+  };
+  const v = run(files);
+  const at = (line) => v.filter((x) => x.file === 'help/p.md' && x.line === line).map((x) => x.rule);
+  assert.deepEqual(at(3), []);
+  assert.deepEqual(at(4), ['DC5']);
+  assert.deepEqual(at(5), []);
 });
 
 // ---------------------------------------------------------------------------
@@ -444,4 +539,15 @@ test('DC11: 앱 deck 키는 app/src-tauri/src의 .rs 파일이 참조해도 쓰�
   assert.ok(none.some((x) => x.rule === 'DC11' && /notify\.stalled/.test(x.msg)));
   const withRs = check(mkRoot({ ...files, 'app/src-tauri/src/notify_copy.rs': 'let k = "notify.stalled";\n' }), { checkRefs: true });
   assert.ok(!withRs.some((x) => x.rule === 'DC11' && /notify\.stalled/.test(x.msg)));
+});
+
+test('DC13 링크 글자 끝 받침과 뒤 조사(faq-particle-and-link-name-errors)', () => {
+  assert.equal(linkParticleIssues('[영상 종류별 특징](/docs/download#kinds)를 보세요.').length, 1);
+  assert.equal(linkParticleIssues('[설치 파일 확인](/docs/install#verify)를 보세요.').length, 1);
+  assert.deepEqual(linkParticleIssues('[영상 종류별 특징](/docs/download#kinds)을 보세요.'), []);
+  assert.deepEqual(linkParticleIssues('[편집자 맡기기](/docs/editors)를 보세요.'), []);
+  // ㄹ 받침 뒤 ‘로’는 맞고, 영문 끝은 보지 않는다
+  assert.deepEqual(linkParticleIssues('[문의 메일](mailto:x)로 보내세요.'), []);
+  assert.deepEqual(linkParticleIssues('[FAQ](/docs/faq)를 보세요.'), []);
+  assert.equal(linkParticleIssues('[내 기기](/me)은').length, 1);
 });

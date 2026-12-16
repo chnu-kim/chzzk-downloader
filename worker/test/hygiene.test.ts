@@ -313,7 +313,8 @@ it("전 흐름을 돌려도 로그와 응답에 카나리가 새지 않는다", 
   const pages = entries.filter((e) => e.method === "GET" && e.path.startsWith("/auth/login/") && e.status === 200);
   expect(pages.length).toBeGreaterThan(0);
   for (const e of pages) for (const [v, l] of labels) if (l.kind === "handle") expect(e.text.includes(v)).toBe(false);
-});
+  // 모든 흐름을 한 테스트에서 차례로 돈다(요청 수십 개). 기본 5초는 부하가 걸린 로컬에서 넘친다(실측 5.3초)
+}, 30_000);
 
 // CI 토큰(CI_VERIFY_TOKEN)은 어느 응답·로그에도 나오지 않는다(docs/design/worker.md §14, 구현 중 변경 31 (나)). 이 파일은 R2 seed가 없어 릴리스 읽기는 404가 정상이다.
 it("CI 토큰은 로그·응답에 나오지 않는다", async () => {

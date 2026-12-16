@@ -16,6 +16,46 @@
       },
       "$description": "Worker 읽기 열 폭"
     },
+    "doc-shell-max": {
+      "$type": "dimension",
+      "$value": {
+        "value": 1160,
+        "unit": "px"
+      },
+      "$description": "문서 셸 3단 틀(1200 이상) (Worker 전용, ADR-0036)"
+    },
+    "docs-nav-w": {
+      "$type": "dimension",
+      "$value": {
+        "value": 208,
+        "unit": "px"
+      },
+      "$description": "문서 목록 열 (Worker 전용, ADR-0036)"
+    },
+    "docs-toc-w": {
+      "$type": "dimension",
+      "$value": {
+        "value": 192,
+        "unit": "px"
+      },
+      "$description": "이 페이지 목차 열 (Worker 전용, ADR-0036)"
+    },
+    "feature-min": {
+      "$type": "dimension",
+      "$value": {
+        "value": 400,
+        "unit": "px"
+      },
+      "$description": "기능 격자 칸 최소 폭(960에서 2열) (Worker 전용, ADR-0036)"
+    },
+    "card-min": {
+      "$type": "dimension",
+      "$value": {
+        "value": 240,
+        "unit": "px"
+      },
+      "$description": "카드·바닥글·단계 격자 칸 최소 폭 (Worker 전용, ADR-0036)"
+    },
     "dialog-w": {
       "$type": "dimension",
       "$value": {

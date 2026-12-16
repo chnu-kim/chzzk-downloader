@@ -23,6 +23,7 @@ import {
   checkDist,
   checkHtmlSources,
   checkLandingAppName,
+  LANDING_APP_NAME_FILES,
   checkPackage,
   checkRawAllowlist,
   checkSources,
@@ -52,12 +53,19 @@ import {
   stripJsonc,
   checkGeneratedCss,
   checkGeneratedAssets,
+  checkGeneratedDocs,
   checkGeneratedHelp,
+  checkGeneratedLegal,
   checkGeneratedLicenses,
+  checkGeneratedThirdParty,
   GENERATED_ASSETS_FILE,
   GENERATED_CSS_FILE,
+  GENERATED_DOCS_FILE,
   GENERATED_HELP_FILE,
+  GENERATED_LEGAL_FILE,
+  GENERATED_MODULES,
   GENERATED_LICENSES_FILE,
+  GENERATED_THIRD_PARTY_FILE,
 } from './worker-config.mjs';
 
 const W = join(ROOT, 'worker');
@@ -91,6 +99,10 @@ function copy(files = {}) {
   cpSync(join(ROOT, 'app/package.json'), join(d, 'app/package.json'));
   mkdirSync(join(d, 'app/src-tauri'), { recursive: true });
   cpSync(join(ROOT, 'app/src-tauri/tauri.conf.json'), join(d, 'app/src-tauri/tauri.conf.json'));
+  for (const file of LANDING_APP_NAME_FILES) {
+    mkdirSync(dirname(join(d, file)), { recursive: true });
+    cpSync(join(ROOT, file), join(d, file));
+  }
   for (const [rel, text] of Object.entries(files)) {
     const p = join(d, rel);
     if (text === null) rmSync(p, { force: true });
@@ -248,25 +260,26 @@ test('씨앗: pnpm-workspace.yaml allowBuilds', () => {
   assert.deepEqual(checkWorker(copy({ 'worker/pnpm-workspace.yaml': ws + 'dangerouslyAllowAllBuilds: true\n' })).length > 0, true);
 });
 
-test('씨앗: 랜딩 xattr 경로는 tauri.conf.json productName과 같다(없으면 실패)', () => {
+test('씨앗: macOS 설치 명령(도움말·설치 문서 원천)의 xattr 경로는 tauri.conf.json productName과 같다(없으면 실패)', () => {
   const confText = readFileSync(join(ROOT, 'app/src-tauri/tauri.conf.json'), 'utf8');
   const conf = JSON.parse(confText);
-  const copyTs = readFileSync(join(W, 'src/http/copy.ts'), 'utf8');
-  assert.deepEqual(checkLandingAppName(copyTs, confText), []);
-  // 앱 이름이 바뀌면 걸린다(gate 진입점으로)
+  const help = readFileSync(join(ROOT, 'help/install-mac.md'), 'utf8');
+  for (const file of LANDING_APP_NAME_FILES) assert.deepEqual(checkLandingAppName(readFileSync(join(ROOT, file), 'utf8'), confText, file), [], file);
+  // 앱 이름이 바뀌면 원천마다 걸린다(gate 진입점으로)
   const renamed = checkWorker(copy({ 'app/src-tauri/tauri.conf.json': JSON.stringify({ ...conf, productName: '다른 이름' }) }));
-  assert.equal(renamed.length, 1, renamed.join('\n'));
-  assert.match(renamed[0], /macXattr/);
-  // copy.ts 경로가 틀리면 걸린다
-  const wrong = checkWorker(copy({ 'worker/src/http/copy.ts': copyTs.replace('/Applications/', '/Applications/X') }));
+  assert.equal(renamed.length, LANDING_APP_NAME_FILES.length, renamed.join('\n'));
+  for (const file of LANDING_APP_NAME_FILES) assert.ok(renamed.some((e) => e.startsWith(file) && e.includes('xattr')), file);
+  // 원천 경로가 틀리면 걸린다
+  const wrong = checkWorker(copy({ 'help/install-mac.md': help.replace('/Applications/', '/Applications/X') }));
   assert.equal(wrong.length, 1, wrong.join('\n'));
-  // tauri.conf.json이 없으면 조용히 통과하지 않는다
+  // tauri.conf.json·원천이 없으면 조용히 통과하지 않는다
   assert.match(checkWorker(copy({ 'app/src-tauri/tauri.conf.json': null })).join('\n'), /tauri\.conf\.json: 없다/);
+  assert.match(checkWorker(copy({ 'site/docs/install.md': null })).join('\n'), /site\/docs\/install\.md: 없다/);
   // 모양: 줄이 없음, JSON 깨짐, productName 없음, 셸 특수 글자
-  assert.match(checkLandingAppName(copyTs.replace(/^\s*macXattr:.*$/m, ''), confText).join(''), /찾지 못했다/);
-  assert.match(checkLandingAppName(copyTs, '{').join(''), /JSON 해석 실패/);
-  assert.match(checkLandingAppName(copyTs, '{}').join(''), /productName이 없다/);
-  for (const bad of ['a"b', 'a$b', 'a`b', 'a\\b', 'a!b']) assert.equal(checkLandingAppName(copyTs, JSON.stringify({ productName: bad })).length, 1, bad);
+  assert.match(checkLandingAppName(help.replace(/^.*xattr -dr.*$/m, ''), confText).join(''), /찾지 못했다/);
+  assert.match(checkLandingAppName(help, '{').join(''), /JSON 해석 실패/);
+  assert.match(checkLandingAppName(help, '{}').join(''), /productName이 없다/);
+  for (const bad of ['a"b', 'a$b', 'a`b', 'a\\b', 'a!b']) assert.equal(checkLandingAppName(help, JSON.stringify({ productName: bad })).length, 1, bad);
 });
 
 test('씨앗: .dev.vars.example', () => {
@@ -818,7 +831,7 @@ test('씨앗: 릴리스 읽기 소스(worker.md 구현 중 변경 31 (차), cicd
   assert.notDeepEqual(checkReleaseSources([], { all: true }), [], '목록 파일 없음');
   assert.deepEqual(checkReleaseSources([]), []);
   // 통과: 다른 파일의 Map.delete, 허용된 파일의 낱말, src 밖(test)
-  assert.deepEqual(DELETE_ALLOWLIST, { 'src/core/lru.ts': 3, 'src/store/flows.ts': 3 });
+  assert.deepEqual(DELETE_ALLOWLIST, { 'src/core/lru.ts': 3, 'src/store/flows.ts': 3, 'src/routes.ts': 1 });
   const clean = [
     ['Lru의 Map.delete(실제 파일)', 'src/core/lru.ts', read('src/core/lru.ts')],
     ['flows의 Map.delete(실제 파일)', 'src/store/flows.ts', read('src/store/flows.ts')],
@@ -927,10 +940,11 @@ test('checkGeneratedAssets: 항목 줄 문법과 hash(바이트의 SHA-256 앞 1
 });
 
 test('checkGeneratedLicenses: 한 줄 LICENSES 상수와 JSON 문자열만', () => {
-  const ok = '// 생성물\nexport const LICENSES = [{ name: "Lucide", text: "ISC License\\nCopyright" }] as const;\n';
+  const APP = 'export const APP_LICENSE = "PolyForm\\nStrict";\n';
+  const ok = '// 생성물\nexport const LICENSES = [{ name: "Lucide", text: "ISC License\\nCopyright" }] as const;\n' + APP;
   assert.deepEqual(checkGeneratedLicenses(ok), []);
   // 여러 절(Lucide + hls.js): 이름에 점이 있어도 된다
-  const two = '// 생성물\nexport const LICENSES = [{ name: "Lucide", text: "ISC" }, { name: "hls.js", text: "Apache\\nLicense" }] as const;\n';
+  const two = '// 생성물\nexport const LICENSES = [{ name: "Lucide", text: "ISC" }, { name: "hls.js", text: "Apache\\nLicense" }] as const;\n' + APP;
   assert.deepEqual(checkGeneratedLicenses(two), []);
   assert.ok(checkGeneratedLicenses(two.replace('}, {', '}, { name: "x", text: "<b>" }, {')).length > 0, '절 사이에 끼운 <');
   assert.ok(checkGeneratedLicenses(two.replace(' }, { name: "hls.js"', ' },{ name: "hls.js"')).length > 0, '구분자 모양');
@@ -941,35 +955,97 @@ test('checkGeneratedLicenses: 한 줄 LICENSES 상수와 JSON 문자열만', () 
     ['data:', ok.replace('ISC', 'data:text')],
     ['머리 주석 없음', ok.slice(ok.indexOf('\n') + 1)],
     ['줄이 더 있음', ok + 'x();\n'],
+    ['APP_LICENSE 없음', ok.replace(APP, '')],
+    ['APP_LICENSE에 <', ok.replace('PolyForm', '<b>')],
   ];
   for (const [why, text] of bad) assert.ok(checkGeneratedLicenses(text).length > 0, why);
   assert.equal(GENERATED_LICENSES_FILE, 'src/http/licenses.generated.ts');
 });
 
-test('checkGeneratedHelp: 절·블록 줄 문법', () => {
-  const ok = [
-    '// 생성물',
-    'export const HELP = [',
-    '  { id: "a-1", title: "제목", blocks: [',
-    '    { t: "p", text: "문단" },',
-    '    { t: "ol", items: ["하나", "둘"] },',
-    '    { t: "pre", text: "xattr -dr \\"x\\"" },',
-    '  ] },',
-    '] as const;',
-    '',
-  ].join('\n');
-  assert.deepEqual(checkGeneratedHelp(ok), []);
+test('checkGeneratedThirdParty: 머리 넷 + JSON 항목 줄(label·licenses·body·packages)만, 저장소 생성물도 통과', () => {
+  const item = { label: 'MIT', licenses: ['MIT'], body: 'Permission is hereby granted', packages: [{ name: 'a', version: '1.0.0', copyright: ['Copyright (c) A'], synthesized: false }] };
+  const head = '// 생성물\nimport type { ThirdPartyGroup } from "./markup";\nexport const THIRD_PARTY_SOURCE = "' + 'a'.repeat(64) + '";\nexport const THIRD_PARTY: readonly ThirdPartyGroup[] = [\n';
+  const ok = head + '  ' + JSON.stringify(item) + ',\n];\n';
+  assert.deepEqual(checkGeneratedThirdParty(ok), []);
+  assert.deepEqual(checkGeneratedThirdParty(head + '  ' + JSON.stringify({ ...item, label: null }) + ',\n];\n'), [], 'label null');
   const bad = [
-    ['id 모양', ok.replace('a-1', 'A_1')],
-    ['빈 절', ok.replace(/    \{ t: .*\n/g, '')],
-    ['모르는 블록', ok.replace('t: "p"', 't: "h2"')],
+    ['본문에 <', ok.replace('Permission', '<b>')],
+    ['템플릿', ok.replace('Permission', '${x}')],
+    ['JSON 아님', ok.replace('{"label"', '{label')],
+    ['키가 더 있음', head + '  ' + JSON.stringify({ ...item, x: 1 }) + ',\n];\n'],
+    ['패키지 형', head + '  ' + JSON.stringify({ ...item, packages: [{ name: 'a', version: 1, copyright: [], synthesized: false }] }) + ',\n];\n'],
+    ['빈 패키지', head + '  ' + JSON.stringify({ ...item, packages: [] }) + ',\n];\n'],
+    ['지문 모양', ok.replace('a'.repeat(64), 'xyz')],
+    ['항목 없음', head + '];\n'],
+    ['줄이 더 있음', ok + 'x();\n'],
+    ['코드 끼움', ok.replace('];', '];\nfetch(1);')],
+  ];
+  for (const [why, text] of bad) assert.ok(checkGeneratedThirdParty(text).length > 0, why);
+  assert.equal(GENERATED_THIRD_PARTY_FILE, 'src/http/third-party.generated.ts');
+  assert.ok(GENERATED_MODULES.includes(GENERATED_THIRD_PARTY_FILE), '낱말 검사에서 빠지는 생성 모듈');
+  assert.deepEqual(checkGeneratedThirdParty(read(GENERATED_THIRD_PARTY_FILE)), []);
+});
+
+test('checkGeneratedHelp: 머리·import·내보내기 줄과 JSON 항목 스키마', () => {
+  const topic = { id: 'a-1', title: '제목', blocks: [
+    { t: 'p', c: ['문단 ', { b: '굵게' }, ' ', { code: 'x' }, ' ', { a: '도움말', href: '/help#a-1' }, ' ', { k: 'APP_MAX_DAYS' }] },
+    { t: 'ol', items: [{ c: ['하나'] }, { c: ['둘'], sub: { kind: 'ko', items: [['가']] } }] },
+    { t: 'pre', text: 'xattr -dr "x"' },
+    { t: 'note', tone: 'warning', ps: [['주의 ', { a: '메일', href: 'mailto:chanuuuu@naver.com' }]] },
+    { t: 'table', caption: '표', head: ['a', 'b'], rows: [[['1'], ['2']]] },
+    { t: 'figure', name: 'shot-main.png', alt: '', caption: null, w: 10, h: 20 },
+    { t: 'figure', name: 'shot-range-light.webp', alt: '카드', caption: '캡션', w: 680, h: 560 },
+  ] };
+  const mod = (items, head = 'export const HELP: readonly HelpTopic[] = [') => ['// 생성물', 'import type { HelpTopic } from "./markup";', head, ...items.map((x) => `  ${JSON.stringify(x)},`), '];', ''].join('\n');
+  const ok = mod([topic]);
+  assert.deepEqual(checkGeneratedHelp(ok), []);
+  const withBlock = (blk) => mod([{ ...topic, blocks: [blk] }]);
+  const bad = [
+    ['id 모양', mod([{ ...topic, id: 'A_1' }])],
+    ['빈 절', mod([{ ...topic, blocks: [] }])],
+    ['모르는 블록', withBlock({ t: 'script', text: 'x' })],
+    ['그림 확장자', withBlock({ t: 'figure', name: 'shot.svg', alt: 'a', caption: null, w: 1, h: 1 })],
+    ['모르는 키', withBlock({ t: 'p', c: ['x'], html: 'y' })],
     ['본문에 <', ok.replace('문단', '<b>문단')],
-    ['코드 줄이 끼어듦', ok.replace('] as const;', 'x();\n] as const;')],
-    ['id 중복', ok.replace('] as const;', '  { id: "a-1", title: "x", blocks: [\n    { t: "p", text: "y" },\n  ] },\n] as const;')],
-    ['절 없음', '// x\nexport const HELP = [\n] as const;\n'],
+    ['JSON 이스케이프 우회', ok.replace('문단', '\\u003cb>')],
+    ['외부 링크', withBlock({ t: 'p', c: [{ a: 'x', href: 'https://example.invalid/' }] })],
+    ['프로토콜 상대 링크', withBlock({ t: 'p', c: [{ a: 'x', href: '//example.invalid/' }] })],
+    ['다른 메일', withBlock({ t: 'p', c: [{ a: 'x', href: 'mailto:x@example.invalid' }] })],
+    ['javascript', withBlock({ t: 'p', c: [{ a: 'x', href: 'javascript:alert(1)' }] })],
+    ['그림 이름이 png가 아니다', withBlock({ ...topic.blocks[5], name: 'x.svg' })],
+    ['코드 줄이 끼어듦', ok.replace('];', 'x();\n];')],
+    ['항목이 JSON이 아니다', ok.replace('];', '  { id: x },\n];')],
+    ['id 중복', mod([topic, topic])],
+    ['항목 없음', mod([])],
+    ['내보내기 이름', mod([topic], 'export const HELPS: readonly HelpTopic[] = [')],
+    ['import 없음', ok.replace('import type { HelpTopic } from "./markup";\n', '')],
+    ['뒤에 줄이 더', ok + 'x();\n'],
   ];
   for (const [why, text] of bad) assert.ok(checkGeneratedHelp(text).length > 0, why);
   assert.equal(GENERATED_HELP_FILE, 'src/http/help.generated.ts');
+});
+
+test('checkGeneratedDocs·checkGeneratedLegal: 내보내기 순서·문서 메타·묶음 모양', () => {
+  const page = { slug: 'install', title: '설치', summary: '요지', updated: '2026-12-16', effective: null, related: ['start'], blocks: [{ t: 'h2', id: 'mac', text: 'macOS' }, { t: 'p', c: ['x'] }] };
+  const group = { title: '시작하기', items: [{ href: '/docs/install', title: '설치', summary: '요지' }, { href: '/terms', title: '이용약관', summary: null }] };
+  const docs = (g, pages) => ['// 생성물', 'import type { DocsGroup, MdPage } from "./markup";', 'export const DOCS_NAV: readonly DocsGroup[] = [', ...g.map((x) => `  ${JSON.stringify(x)},`), '];', 'export const DOCS: readonly MdPage[] = [', ...pages.map((x) => `  ${JSON.stringify(x)},`), '];', ''].join('\n');
+  assert.deepEqual(checkGeneratedDocs(docs([group], [page])), []);
+  assert.ok(checkGeneratedDocs(docs([], [page])).length > 0, '묶음 없음');
+  assert.ok(checkGeneratedDocs(docs([{ ...group, items: [{ href: 'https://x.invalid', title: 'x', summary: null }] }], [page])).length > 0, '묶음 외부 링크');
+  assert.ok(checkGeneratedDocs(docs([group], [{ ...page, updated: '2026/12/16' }])).length > 0, '날짜 모양');
+  assert.ok(checkGeneratedDocs(docs([group], [{ ...page, related: ['https://x.invalid'] }])).length > 0, '관련 외부');
+  assert.ok(checkGeneratedDocs(docs([group], [{ ...page, related: ['/docs/start'] }])).length > 0, '관련은 slug(경로 아님)');
+  const { related: _r, ...noRelated } = page;
+  assert.ok(checkGeneratedDocs(docs([group], [noRelated])).length > 0, '메타 키 빠짐');
+  // 내보내기 순서가 바뀌면 실패
+  const swapped = docs([group], [page]).replace('export const DOCS_NAV: readonly DocsGroup[] = [', 'export const DOCS: readonly MdPage[] = [');
+  assert.ok(checkGeneratedDocs(swapped).length > 0, '순서');
+  const legal = ['// 생성물', 'import type { MdPage } from "./markup";', 'export const LEGAL: readonly MdPage[] = [', `  ${JSON.stringify({ ...page, slug: 'terms', effective: '2026-12-16' })},`, '];', ''].join('\n');
+  assert.deepEqual(checkGeneratedLegal(legal), []);
+  assert.ok(checkGeneratedLegal(legal.replace('LEGAL', 'DOCS')).length > 0);
+  assert.equal(GENERATED_DOCS_FILE, 'src/http/docs.generated.ts');
+  assert.equal(GENERATED_LEGAL_FILE, 'src/http/legal.generated.ts');
+  for (const f of [GENERATED_HELP_FILE, GENERATED_DOCS_FILE, GENERATED_LEGAL_FILE]) assert.ok(GENERATED_MODULES.includes(f));
 });
 
 test('checkWorker: 생성 모듈은 낱말 검사에서 빠지고(base64의 우연한 낱말) 모양이 깨지면 실패한다', () => {
@@ -977,6 +1053,8 @@ test('checkWorker: 생성 모듈은 낱말 검사에서 빠지고(base64의 우�
   // 낱말 검사에 걸리는 글자를 문자열 안에 넣어도 항목 문법이 맞으면 통과가 아니다: b64 문자 집합이 아니므로 모양에서 실패한다
   assert.ok(checkWorker(copy({ 'worker/src/http/assets.generated.ts': assets.replace('} as const;', 'export const x = fetch;\n} as const;') })).some((e) => e.includes('assets.generated.ts')));
   assert.ok(checkWorker(copy({ 'worker/src/http/help.generated.ts': null })).some((e) => e.includes('help.generated.ts: 없다')));
+  for (const f of ['docs', 'legal']) assert.ok(checkWorker(copy({ [`worker/src/http/${f}.generated.ts`]: null })).some((e) => e.includes(`${f}.generated.ts: 없다`)), f);
+  assert.ok(checkWorker(copy({ 'worker/src/http/docs.generated.ts': read('src/http/docs.generated.ts').replace('"/docs/install"', '"https://x.invalid/"') })).some((e) => e.includes('docs.generated.ts')));
   assert.ok(checkWorker(copy({ 'worker/src/http/licenses.generated.ts': read('src/http/licenses.generated.ts').replace('ISC', '<b>') })).some((e) => e.includes('licenses.generated.ts')));
   // 생성 모듈이 아닌 파일은 여전히 낱말 검사를 받는다
   assert.ok(checkWorker(copy({ 'worker/src/http/x.ts': 'export const y = "fetch";\n' })).length > 0);

@@ -14,6 +14,9 @@ extend-exclude = [
   "worker/deploy/pnpm-lock.yaml",
   # 생성물(ts-rs bindings)
   "app/src/lib/bindings/",
+  # 생성물(서드파티 고지 목록): 크레이트 이름(flate2·writeable)과 저작권 문구 원문
+  # ("x11rb Contributers", "McCann" 등)을 바이트 그대로 옮기므로 고칠 수 없다
+  "worker/src/http/third-party.generated.ts",
 ]
 
 [default.extend-words]

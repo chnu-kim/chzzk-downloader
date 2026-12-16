@@ -108,10 +108,15 @@ const MATRIX: Readonly<Record<string, readonly MatrixCase[]>> = {
   ],
   // W6: 웹 화면. 세션이 없으면(앱·CI·쓰레기 Bearer 포함) 303 /, 관리 경로는 웹 세션이어도 관리자가 아니면 403
   "GET /": [{ name: "랜딩", request: plain("/"), expect: all(200) }],
+  "GET /download": [{ name: "설치 파일", request: plain("/download"), expect: all(200) }],
+  "GET /me": [{ name: "내 기기", request: plain("/me"), expect: all(200) }],
   "GET /assets/:file": [{ name: "스타일시트", request: plain(assetPath("site.css")), expect: all(200) }],
   "GET /favicon.ico": [{ name: "별칭", request: plain("/favicon.ico"), expect: all(200) }],
   "POST /auth/web/logout": [{ name: "로그아웃", request: webForm("/auth/web/logout"), expect: all(303) }],
   "POST /me/sessions/:id/revoke": [{ name: "모르는 세션", request: webForm(() => `/me/sessions/${newId()}/revoke`), expect: by(303, 303, 303, 303, 303, 303, 303, 303) }],
+  // 내 정보 지우기(사이트 개편 4회차): 확인 판은 웹 세션만(관리자 채널은 지울 수 없어 내 기기로), 실행은 틀린 확인 값이라 아무것도 쓰지 않고 303
+  "GET /me/erase": [{ name: "확인 판", request: plain("/me/erase"), expect: by(303, 303, 303, 303, 200, 303, 303, 303) }],
+  "POST /me/erase": [{ name: "틀린 확인 값", request: webForm("/me/erase", { code: "AAAAAAAA" }), expect: all(303) }],
   "GET /admin": [{ name: "관리 화면", request: plain("/admin"), expect: by(303, 303, 303, 303, 403, 200, 303, 303) }],
   "POST /admin/allow": [{ name: "허용", request: webForm("/admin/allow", { channelId: C3 }), expect: by(303, 303, 303, 303, 403, 303, 303, 303) }],
   // 자격마다 C3를 먼저 허용해 둔다(이 파일은 DO를 비우지 않는다: 순서와 상관없이 관리자는 실제로 빼서 303). 목록에 없는 채널의 404는 admin.test.ts
@@ -155,7 +160,17 @@ const MATRIX: Readonly<Record<string, readonly MatrixCase[]>> = {
   // 읽기 페이지: 자격과 상관없이 200(세션이 있으면 헤더 nav만 달라진다)
   "GET /help": [{ name: "도움말", request: plain("/help"), expect: all(200) }],
   "GET /privacy": [{ name: "개인정보 처리방침", request: plain("/privacy"), expect: all(200) }],
-  "GET /licenses": [{ name: "오픈소스 라이선스", request: plain("/licenses"), expect: all(200) }],
+  "GET /licenses": [{ name: "라이선스", request: plain("/licenses"), expect: all(200) }],
+  "GET /terms": [{ name: "이용약관", request: plain("/terms"), expect: all(200) }],
+  "GET /docs": [{ name: "문서 첫 화면", request: plain("/docs"), expect: all(200) }],
+  "GET /docs/": [{ name: "끝 빗금", request: plain("/docs/"), expect: all(301) }],
+  "GET /docs/:slug": [
+    { name: "문서 장", request: plain("/docs/install"), expect: all(200) },
+    { name: "모르는 장", request: plain("/docs/nope"), expect: all(404) },
+  ],
+  // 검색 엔진용(ADR-0042 갱신): 자격과 무관하다
+  "GET /sitemap.xml": [{ name: "색인 지도", request: plain("/sitemap.xml"), expect: all(200) }],
+  "GET /robots.txt": [{ name: "robots", request: plain("/robots.txt"), expect: all(200) }],
   // 편집자 위임(구현 중 변경 106). T는 형식은 맞고 저장소에 없는 초대 토큰, D4는 관계가 없는 채널이다
   "GET /invite/:token": [{ name: "모르는 초대", request: plain(`/invite/${INVITE_UNKNOWN}`), expect: all(404) }],
   "POST /invite/:token/start": [{ name: "모르는 초대", request: form(`/invite/${INVITE_UNKNOWN}/start`), expect: all(404) }],
@@ -263,8 +278,12 @@ describe("실행", () => {
             expect([key, c.name, cred, res.headers.has("Content-Security-Policy")]).toEqual([key, c.name, cred, true]);
             expect([key, c.name, cred, /<script|<style|\sstyle=/i.test(text)]).toEqual([key, c.name, cred, false]);
           }
-          // 랜딩은 쿠키만 본다(구현 중 변경 38 (다)): 웹 세션이면 회원 화면(폼 토큰), 그 밖의 자격(앱 access·CI·쓰레기 Bearer)은 비로그인 화면
-          if (key === "GET /") {
+          // 공개 페이지는 쿠키를 읽지 않는다(ADR-0041): 자격과 무관하게 같은 본문이고 폼 토큰이 없다
+          if (["GET /", "GET /download", "GET /docs", "GET /docs/:slug", "GET /help", "GET /privacy", "GET /terms", "GET /licenses"].includes(key)) {
+            expect([key, cred, text.includes('name="csrf"'), text.includes("site-user")]).toEqual([key, cred, false, false]);
+          }
+          // 내 기기는 쿠키만 본다(구현 중 변경 38 (다)): 웹 세션이면 회원 화면(폼 토큰), 그 밖의 자격(앱 access·CI·쓰레기 Bearer)은 비로그인 화면
+          if (key === "GET /me") {
             const member = cred === "web" || cred === "webAdmin";
             expect([cred, text.includes('name="csrf"'), text.includes('action="/auth/web/start"')]).toEqual([cred, member, !member]);
           }

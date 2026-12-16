@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { composite, oklchToSrgb, parseHex, toHex } from './contrast.mjs';
-import { HEADER, OUTPUTS, ROOT, SECTIONS, cssName, cssValue, generate, loadModel, main, resolveColor, siteCssOf, splitSections, textScaleValues } from './tokens.mjs';
+import { HEADER, OUTPUTS, ROOT, SECTIONS, cssName, cssValue, generate, loadModel, main, resolveColor, siteCssOf, splitSections, stripCssComments, textScaleValues } from './tokens.mjs';
 
 // CI(GITHUB_ACTIONS=true)에서도 기본 출력 형식(file:line: DT1:)을 보도록 끈다. ::error 형식은 그 테스트가 직접 켠다.
 delete process.env.GITHUB_ACTIONS;
@@ -209,13 +209,13 @@ test('생성물: 머리줄·절 표지 순서·서식, 앱에는 reading 없음,
     assert.equal(hash, createHash('sha256').update(css, 'utf8').digest('hex').slice(0, 16));
     assert.ok(worker.endsWith(`SITE_CSS_HASH = "${hash}";\n`));
 
-    // 앱·Worker의 같은 이름 절은 바이트까지 같다
+    // 앱·Worker의 같은 이름 절은 주석을 뺀 바이트까지 같다(Worker 배포 CSS는 절 표지 말고 주석이 없다)
     const app = new Map(splitSections(tokens).map((s) => [s.name, s.text]));
-    for (const s of splitSections(css)) if (app.has(s.name)) assert.equal(s.text, app.get(s.name), s.name);
+    for (const s of splitSections(css)) if (app.has(s.name)) assert.equal(s.text, stripCssComments(app.get(s.name)).replace(/\n+$/, ''), s.name);
     // ui 절은 design/ui.css 그대로, 앱 ui.css와 같다
     assert.equal(files[OUTPUTS.ui], `${HEADER}\n/* [ui] design/ui.css */\n${UI}`);
-    assert.equal(splitSections(css).find((s) => s.name === 'ui').text, `/* [ui] design/ui.css */\n${UI.trimEnd()}`);
-    assert.ok(css.includes('\n\n/* [ui] design/ui.css */\n') && css.includes(`${UI}\n/* [site] worker/src/http/site.css */\n${SITE}`));
+    assert.equal(splitSections(css).find((s) => s.name === 'ui').text, stripCssComments(`/* [ui] design/ui.css */\n${UI.trimEnd()}`));
+    assert.ok(css.includes('\n\n/* [ui] design/ui.css */\n') && css.includes(stripCssComments(`${UI}\n/* [site] worker/src/http/site.css */\n${SITE}`)));
     // 절 사이에는 빈 줄 하나
     assert.ok(!/\n\n\n/.test(tokens) && !/\n\n\n/.test(css));
     // 선언 줄은 모두 들여쓰기 2칸의 배수
@@ -416,4 +416,58 @@ test('CRLF 원문도 LF로 다룬다', () => {
   } finally {
     cleanup(dir);
   }
+});
+
+// 사이트 개편 css-unused-components: Worker ui 절은 앱 전용 컴포넌트 규칙을 뺀다
+test('pruneCss: 모든 선택자가 뺄 클래스를 품은 규칙만 빼고, @media 안도 같고, 빈 묶음은 빼고, @keyframes·섞인 목록은 둔다', async () => {
+  const { pruneCss } = await import('./tokens.mjs');
+  const css = [
+    '/* 머리 */',
+    '.btn { a: 1; }',
+    '.menu, .menu-item { b: 2; }',
+    '.btn, .menu { c: 3; }',
+    '.menus { d: 4; }',
+    '@keyframes spin { to { e: 5; } }',
+    '@media (x) {',
+    '  .menu { f: 6; }',
+    '}',
+    '@media (y) {',
+    '  .menu { g: 7; }',
+    '  .btn { h: 8; }',
+    '}',
+    '',
+  ].join('\n');
+  const out = pruneCss(css, ['menu', 'menu-item']);
+  assert.ok(out.includes('.btn { a: 1; }'));
+  assert.ok(!out.includes('b: 2'), '모두 뺄 클래스인 목록');
+  assert.ok(out.includes('.btn, .menu { c: 3; }'), '섞인 목록은 둔다');
+  assert.ok(out.includes('.menus { d: 4; }'), '이름이 더 긴 클래스는 다른 클래스다');
+  assert.ok(out.includes('@keyframes spin { to { e: 5; } }'));
+  assert.ok(!out.includes('@media (x)'), '비게 된 @media는 뺀다');
+  assert.ok(out.includes('@media (y) {') && out.includes('.btn { h: 8; }') && !out.includes('g: 7'));
+  assert.equal((out.match(/\{/g) ?? []).length, (out.match(/\}/g) ?? []).length);
+});
+
+test('stripCssComments: 절 표지(0열 한 줄)만 남기고 다른 주석과 그 빈 줄을 뺀다', async () => {
+  const { stripCssComments } = await import('./tokens.mjs');
+  const src = '/* [site] a.css */\n/* 설명 */\n.a {\n  b: 1; /* 꼬리 */\n}\n\n\n/* 여러\n   줄 */\n.c { d: 2; }\n  /* [x] 들여 쓴 표지는 표지가 아니다 */\n';
+  assert.equal(stripCssComments(src), '/* [site] a.css */\n.a {\n  b: 1;\n}\n\n.c { d: 2; }\n');
+});
+
+test('CSS 크기 상한은 UTF-8 바이트로 센다(한국어 한 글자 = 3바이트)', async () => {
+  const { cssBytes } = await import('./tokens.mjs');
+  assert.equal(cssBytes('a'), 1);
+  assert.equal(cssBytes('가'), 3);
+  assert.equal(cssBytes('/* 가나 */'), 12);
+});
+
+test('실제 Worker CSS: 뺀 클래스가 화면 코드에 없고 크기 상한 안이다', async () => {
+  const { unusedClassErrors, SITE_CSS_BUDGET, siteCssOf, cssBytes, ROOT: R } = await import('./tokens.mjs');
+  const { readFileSync: rf } = await import('node:fs');
+  const { join: j } = await import('node:path');
+  assert.deepEqual(unusedClassErrors(R), []);
+  const css = siteCssOf(rf(j(R, 'worker/src/http/site-css.generated.ts'), 'utf8'));
+  assert.ok(css !== null && cssBytes(css) <= SITE_CSS_BUDGET, `${css === null ? 'null' : cssBytes(css)}`);
+  // 배포 CSS에는 절 표지 말고 주석이 없다
+  assert.equal((css.match(/\/\*/g) ?? []).length, (css.match(/^\/\* \[[a-z0-9-]+\] .*\*\/$/gm) ?? []).length);
 });

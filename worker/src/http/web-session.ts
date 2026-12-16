@@ -7,7 +7,7 @@ import { COPY } from "./copy";
 import { flashCookie } from "./flash";
 import type { Nav } from "./layout";
 import type { WebCheckResult } from "../store/types";
-import { noticePage } from "./pages";
+import { NEXT, noticePage } from "./pages";
 import { FORM_MAX, isFormContentType, readCapped, sameOriginPost } from "./request";
 
 export interface WebSession {
@@ -18,10 +18,12 @@ export interface WebSession {
   readonly channelName: string;
   readonly isAdmin: boolean;
   readonly csrf: string;
+  /** 이 웹 로그인이 끝나는 시각(epoch ms). 내 기기 요약 줄이 보인다 */
+  readonly expiresAt: number;
 }
 /** webCheck 성공 결과 → WebSession(readWebSession과 초대 페이지가 같은 매핑을 쓴다) */
 export function webSessionOf(c: Extract<WebCheckResult, { ok: true }>): WebSession {
-  return { sessionId: c.sessionId, channelId: c.channelId, ownerChannelId: c.ownerChannelId, channelName: c.channelName, isAdmin: c.isAdmin, csrf: c.csrf };
+  return { sessionId: c.sessionId, channelId: c.channelId, ownerChannelId: c.ownerChannelId, channelName: c.channelName, isAdmin: c.isAdmin, csrf: c.csrf, expiresAt: c.expiresAt };
 }
 export type WebSessionResult = { readonly ok: true; readonly s: WebSession } | { readonly ok: false; readonly clear: string | null };
 
@@ -44,13 +46,13 @@ export async function readWebSession(req: Request, ctx: Ctx): Promise<WebSession
 export type DoneLocation = `/me/delegations/done/${string}`;
 export const doneLocation = (ownerChannelId: string): DoneLocation => `/me/delegations/done/${ownerChannelId}`;
 
-export function seeOther(location: "/" | "/admin" | DoneLocation, cookies: readonly string[] = []): Response {
+export function seeOther(location: "/" | "/me" | "/me/erase" | "/admin" | DoneLocation, cookies: readonly string[] = []): Response {
   const headers = new Headers({ Location: location });
   for (const c of cookies) headers.append("Set-Cookie", c);
   return new Response(null, { status: 303, headers });
 }
 
-export const toHome = (clear: string | null): Response => seeOther("/", clear === null ? [] : [clear]);
+export const toHome = (clear: string | null): Response => seeOther("/me", clear === null ? [] : [clear]);
 
 /** Set-Cookie 줄들(없는 칸은 건너뛴다) → 응답 헤더 초기값. 하나도 없으면 undefined. 같은 이름이 여럿이라 쌍 배열이다 */
 export function setCookieHeaders(lines: readonly (string | null)[]): HeadersInit | undefined {
@@ -70,11 +72,12 @@ export type WebPost = { readonly ok: true; readonly s: WebSession; readonly form
 export async function guardWebPost(req: Request, ctx: Ctx, opts: { readonly admin: boolean }): Promise<WebPost> {
   const reject = (status: number, title: string, body: string | null, reason: string, nav?: Nav): WebPost => {
     ctx.log("web.post.rejected", { level: "warn", route: ctx.route, reason });
-    // csrf·Origin 불일치는 원래 화면을 새로 여는 길을 준다(관리 POST는 /admin, 그 밖은 처음으로)
-    const back = opts.admin ? ({ href: "/admin", label: COPY.reloadAdmin } as const) : undefined;
-    return { ok: false, response: noticePage(ctx.config, status, title, body, { ...(nav === undefined ? {} : { nav }), ...(back === undefined ? {} : { back }) }) };
+    // csrf·Origin 불일치는 원래 화면을 새로 여는 길을 준다(관리 POST는 /admin, 그 밖은 내 기기, spec-ia §7.6)
+    const back = opts.admin ? NEXT.admin : NEXT.me;
+    // 세션을 읽기 전 단계(부트스트랩·Origin·형식·본문)의 거절은 공개 머리글이다(ADR-0046 사이트 개편 5회차)
+    return { ok: false, response: noticePage(ctx.config, status, title, body, { back, nav: nav ?? { kind: "anon" } }) };
   };
-  if (opts.admin && ctx.config.adminChannelIds.length === 0) return reject(403, COPY.bootstrapAdmin.title, null, "bootstrap");
+  if (opts.admin && ctx.config.adminChannelIds.length === 0) return reject(403, COPY.bootstrapAdmin.title, COPY.bootstrapAdmin.body, "bootstrap");
   if (!sameOriginPost(req, ctx.config.publicOrigin)) return reject(403, COPY.badRequest.title, COPY.badRequest.body, "bad_origin");
   if (!isFormContentType(req)) return reject(415, COPY.badFormat.title, null, "unsupported_type");
   const text = await readCapped(req, FORM_MAX);
@@ -83,10 +86,10 @@ export async function guardWebPost(req: Request, ctx: Ctx, opts: { readonly admi
   const r = await readWebSession(req, ctx);
   if (!r.ok) {
     ctx.log("web.post.rejected", { level: "warn", route: ctx.route, reason: "no_session" });
-    // 세션이 없으면 처음 화면으로 보내고 만료를 알린다(폼 값은 보존하지 않는다)
-    return { ok: false, response: seeOther("/", [...(r.clear === null ? [] : [r.clear]), flashCookie(ctx.cookies, "sessionGone")]) };
+    // 세션이 없으면 내 기기(비로그인)로 보내고 만료를 알린다(폼 값은 보존하지 않는다)
+    return { ok: false, response: seeOther("/me", [...(r.clear === null ? [] : [r.clear]), flashCookie(ctx.cookies, "sessionGone")]) };
   }
-  if (opts.admin && !r.s.isAdmin) return reject(403, COPY.adminOnly.title, null, "not_admin", memberNav(r.s));
+  if (opts.admin && !r.s.isAdmin) return reject(403, COPY.adminOnly.title, COPY.adminOnly.body, "not_admin", memberNav(r.s));
   const sent = form.getAll("csrf");
   const v = sent.length === 1 ? sent[0] : undefined;
   if (!isSecret(v) || r.s.csrf === "" || !(await safeEqual(v, r.s.csrf))) return reject(403, COPY.badRequest.title, COPY.badRequest.body, "bad_csrf", memberNav(r.s));

@@ -28,7 +28,31 @@ const APP_GENERATED = [OUTPUTS.tokens, OUTPUTS.ui];
 export const TOKEN_SECTIONS = ['root', 'dark-media', 'dark-theme', 'theme-scheme', 'window-inactive', 'reading', 'text-scale', 'contrast', 'coarse', 'reduce'];
 
 /** Worker 소스에서만 세는 토큰(앱에는 정의가 없다) */
-const WORKER_ONLY = new Set(['--text-hero', '--leading-hero']);
+const WORKER_ONLY = new Set([
+  '--text-hero',
+  '--leading-hero',
+  // 웹 개편 토큰(ADR-0036): 앱 생성물에도 이름이 생기지만 앱 화면은 쓰지 않는다
+  '--text-section',
+  '--leading-section',
+  '--text-sub',
+  '--leading-sub',
+  '--text-lead',
+  '--leading-lead',
+  '--text-small',
+  '--leading-small',
+  '--space-48',
+  '--space-64',
+  '--space-96',
+  '--section-gap',
+  '--doc-shell-max',
+  '--docs-nav-w',
+  '--docs-toc-w',
+  '--feature-min',
+  '--card-min',
+  '--control-h-xl',
+  '--site-header-h',
+  '--frame-edge',
+]);
 
 /** §14 표에서 Worker가 코드로 갖는 상수(그 행의 "Worker + Rust" 중 Worker 쪽). 나머지 이름은 앱·Rust만의 값이다(DT15) */
 const WORKER_CONSTS = new Set(['NOTICE_TTL_H', 'NOTICE_MAX_CHARS']);
@@ -371,7 +395,7 @@ const cascadeRules = (target) => tokenRules(target);
 
 // ───────────────────────── DT6 값 집합 ─────────────────────────
 
-const SPACE_SET = new Set([2, 4, 6, 8, 12, 16, 20, 24, 32, 40]);
+const SPACE_SET = new Set([2, 4, 6, 8, 12, 16, 20, 24, 32, 40, 48, 64, 96]);
 const RADIUS_SET = new Set([4, 6, 10, 12, 999]);
 const CONTROL_MOUSE = { '--control-h-sm': 24, '--control-h': 28, '--control-h-lg': 36, '--row-h': 36, '--toolbar-h': 44, '--hit-min': 24 };
 const CONTROL_COARSE = { '--control-h-sm': 40, '--control-h': 40, '--control-h-lg': 44, '--row-h': 44, '--toolbar-h': 44, '--hit-min': 40 };
@@ -385,7 +409,7 @@ export function dt6(ctx) {
   const out = [];
   for (const d of uniqueDecls(ctx)) {
     if (/^--space-\d+$/.test(d.prop) && !SPACE_SET.has(pxNumber(d.value))) {
-      out.push(v('DT6', d.file, d.line, d.prop, `${d.prop}는 {2,4,6,8,12,16,20,24,32,40}px 중 하나여야 한다: ${d.value}`));
+      out.push(v('DT6', d.file, d.line, d.prop, `${d.prop}는 {2,4,6,8,12,16,20,24,32,40,48,64,96}px 중 하나여야 한다: ${d.value}`));
     }
     if (/^--radius-/.test(d.prop) && !RADIUS_SET.has(pxNumber(d.value))) {
       out.push(v('DT6', d.file, d.line, d.prop, `${d.prop}는 {4,6,10,12,999}px 중 하나여야 한다: ${d.value}`));
@@ -407,8 +431,8 @@ export function dt6(ctx) {
 
 // ───────────────────────── DT7 이름 ─────────────────────────
 
-const COLOR_PROPS = ['bg', 'surface', 'raised', 'track', 'fg', 'separator', 'border', 'accent', 'danger', 'warning', 'on', 'focus', 'scrim', 'range', 'ref'];
-const DIMENSION_PROPS = ['text', 'leading', 'space', 'edge', 'gap', 'radius', 'control', 'row', 'toolbar', 'hit', 'icon', 'switch', 'radio', 'progress', 'badge', 'content', 'reading', 'dialog', 'label', 'pct', 'watch', 'timeline'];
+const COLOR_PROPS = ['bg', 'surface', 'raised', 'track', 'fg', 'separator', 'border', 'accent', 'danger', 'warning', 'on', 'focus', 'scrim', 'range', 'ref', 'frame'];
+const DIMENSION_PROPS = ['text', 'leading', 'space', 'edge', 'gap', 'radius', 'control', 'row', 'toolbar', 'hit', 'icon', 'switch', 'radio', 'progress', 'badge', 'content', 'reading', 'dialog', 'label', 'pct', 'watch', 'timeline', 'section', 'wide', 'doc', 'docs', 'feature', 'card', 'site'];
 export const PROP_TYPE = Object.fromEntries([
   ...COLOR_PROPS.map((p) => [p, 'color']),
   ...DIMENSION_PROPS.map((p) => [p, 'dimension']),
@@ -602,7 +626,8 @@ export function dt11(ctx) {
   compare(
     'contrast',
     sectionDecls('contrast'),
-    new Map([['--fg-muted', 'var(--fg)'], ['--separator', 'var(--fg)'], ['--border-strong', 'var(--fg)']]),
+    // --frame-edge: 웹 그림 틀 경계(ADR-0036)도 대비 증가에서 --fg로 올린다
+    new Map([['--fg-muted', 'var(--fg)'], ['--separator', 'var(--fg)'], ['--border-strong', 'var(--fg)'], ['--frame-edge', 'var(--fg)']]),
   );
   // coarse: 마우스 값과 다른 것만 블록에 있고 값이 터치 열과 같다
   const coarse = sectionDecls('coarse');

@@ -71,6 +71,9 @@ ${StrLoc}
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCTNAME}"
 !define MANUKEY "Software\${MANUFACTURER}"
 !define MANUPRODUCTKEY "${MANUKEY}\${PRODUCTNAME}"
+; (installer-ui.nsh) 게시자를 바꾸기 전(bundle.publisher 없음 → identifier 둘째 마디 "github")의 설치 위치 키. 0.16 이하 설치본을 찾는 데만 쓴다
+!define LEGACY_MANUFACTURER "github"
+!define LEGACY_MANUPRODUCTKEY "Software\${LEGACY_MANUFACTURER}\${PRODUCTNAME}"
 !define UNINSTALLERSIGNCOMMAND "{{uninstaller_sign_cmd}}"
 !define ESTIMATEDSIZE "{{estimated_size}}"
 !define STARTMENUFOLDER "{{start_menu_folder}}"
@@ -213,7 +216,10 @@ Function FindWixInstall
     IntOp $0 $0 + 1
     ReadRegStr $R0 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$1" "DisplayName"
     ReadRegStr $R1 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$1" "Publisher"
-    StrCmp "$R0$R1" "${PRODUCTNAME}${MANUFACTURER}" 0 wix_loop
+    StrCmp "$R0$R1" "${PRODUCTNAME}${MANUFACTURER}" wix_match 0
+    ; (installer-ui.nsh) 0.16 이하 MSI는 게시자가 옛 값이다
+    StrCmp "$R0$R1" "${PRODUCTNAME}${LEGACY_MANUFACTURER}" 0 wix_loop
+  wix_match:
     ReadRegStr $R0 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$1" "UninstallString"
     ${StrCase} $R1 $R0 "L"
     ${StrLoc} $R0 $R1 "msiexec" ">"
@@ -384,7 +390,7 @@ Function PageLeaveReinstall
       ReadRegStr $R1 HKLM "$R6" "UninstallString"
       ExecWait '$R1' $0
     ${Else}
-      ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
+      Call ReadPreviousInstallLocation
       ReadRegStr $R1 SHCTX "${UNINSTKEY}" "UninstallString"
       ${IfThen} $UpdateMode = 1 ${|} StrCpy $R1 "$R1 /UPDATE" ${|} ; append /UPDATE
       ${IfThen} $PassiveMode = 1 ${|} StrCpy $R1 "$R1 /P" ${|} ; append /P
@@ -862,6 +868,9 @@ Section Install
 
   ; Save $INSTDIR in registry for future installations
   WriteRegStr SHCTX "${MANUPRODUCTKEY}" "" $INSTDIR
+  ; (installer-ui.nsh) 게시자를 바꾸기 전 키는 새 키로 옮겼으니 지운다(옛 게시자 키는 비었을 때만)
+  DeleteRegKey SHCTX "${LEGACY_MANUPRODUCTKEY}"
+  DeleteRegKey /ifempty SHCTX "Software\${LEGACY_MANUFACTURER}"
 
   !if "${INSTALLMODE}" == "both"
     ; Save install mode to be selected by default for the next installation such as updating
@@ -1121,8 +1130,15 @@ Section Uninstall
   SetAutoClose true
 SectionEnd
 
-Function RestorePreviousInstallLocation
+; (installer-ui.nsh) 이전 설치 위치를 $4로. 새 키가 비었으면 게시자를 바꾸기 전 키를 읽는다
+Function ReadPreviousInstallLocation
   ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
+  StrCmp $4 "" 0 +2
+    ReadRegStr $4 SHCTX "${LEGACY_MANUPRODUCTKEY}" ""
+FunctionEnd
+
+Function RestorePreviousInstallLocation
+  Call ReadPreviousInstallLocation
   StrCmp $4 "" +2 0
     StrCpy $INSTDIR $4
 FunctionEnd

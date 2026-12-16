@@ -4,7 +4,9 @@
 // 랜딩(/)·설치 파일(/download)·에셋(/assets/:file, /favicon.ico)·웹 로그아웃·내 기기(/me, /me/*)·관리(/admin*)·서비스 공지(/notice)·읽기 페이지(/help·/privacy·/terms·/licenses)·문서(/docs·/docs/:slug),
 // 초대(/invite/:token·start·accept)·편집자 완료·그만두기(/me/delegations/*)·앱 편집자 API(/api/editors/*·/api/delegations/leave). auth 값(자격 종류 §4)으로 자격 × 경로 행렬 테스트를 만든다(§4.5).
 // 처리 순서: 설정 검사(실패하면 모든 경로 500, /health는 503) → 요청 출처 = PUBLIC_ORIGIN → 경로 표 → 핸들러.
-// 표에 없는 경로: GET이고 API 접두(JSON_PREFIXES)로 시작하지 않으면 HTML 404, 그 밖은 JSON not_found(ADR-0044).
+// 표에 없는 경로: GET·HEAD이고 API 접두(JSON_PREFIXES)로 시작하지 않으면 HTML 404, 그 밖은 JSON not_found(ADR-0044).
+// HEAD: 표에 HEAD 행이 없어도 GET 화면 경로(HEAD_AS_GET)는 GET 핸들러를 돌린 뒤 본문을 버린다(RFC 9110 §9.3.2, 사이트 개편 ADR-0044 갱신).
+// 끝 '/': GET·HEAD이고 끝 '/'를 뗀 경로가 GET 화면 경로와 맞으면 301로 정규 주소에 보낸다(쿼리는 버린다, /docs/ 예외를 일반화).
 // 패턴의 ":이름" 조각은 비어 있지 않은 조각 하나와 맞는다(디코드하지 않는다. 값 검사는 핸들러가 한다, 구현 중 변경 27 (마)).
 
 import { type Config, CALLBACK_PATH, loadConfig } from "./config";
@@ -18,6 +20,7 @@ import { delegationDone, delegationLeave, inviteAccept, inviteGet } from "./http
 import { health } from "./http/health";
 import { renderNotFound } from "./http/docs-view";
 import { serverErrorPage } from "./http/pages";
+import { robots, sitemap } from "./http/sitemap";
 import { download, landing, mePage, meRevoke, webLogout } from "./http/landing";
 import { notice } from "./http/notice";
 import { doc, docsHome, docsSlash, help, licenses, privacy, terms } from "./http/reading";
@@ -106,6 +109,9 @@ export const ROUTES: readonly Route[] = [
   { method: "GET", pattern: "/docs", auth: "none", handler: docsHome },
   { method: "GET", pattern: "/docs/", auth: "none", handler: docsSlash },
   { method: "GET", pattern: "/docs/:slug", auth: "none", handler: doc },
+  // 검색 엔진용(ADR-0042 갱신): 색인 지도와 그 주소를 알리는 robots.txt
+  { method: "GET", pattern: "/sitemap.xml", auth: "none", handler: sitemap },
+  { method: "GET", pattern: "/robots.txt", auth: "none", handler: robots },
   // 편집자 위임(delegation.md §5·§8.3, 구현 중 변경 106). 초대 토큰이 URL에 실리는 셋은 quiet다. 완료 경로는 /invite/done이 아니라
   // /me/delegations/done/:owner다(/invite/ 아래는 모두 quiet이고 /invite/done은 /invite/:token과 겨룬다). 수락이 맺은 위임의 주인 채널 ID가
   // 경로에 실려 quiet다(106 (차) ③). 그만두기 POST는 주인을 본문으로 받아 quiet가 아니다
@@ -181,9 +187,44 @@ export const PAGE_ROUTES: ReadonlySet<string> = new Set([
   "POST /me/delegations/leave",
 ]);
 
-/** 표에 없는 경로의 응답 모양 */
+/** 표에 없는 경로의 응답 모양. HEAD는 GET과 같이 가른다(본문은 route가 버린다) */
 export const notFoundKind = (method: string, pathname: string): "page" | "json" =>
-  method === "GET" && !JSON_PREFIXES.some((p) => pathname.startsWith(p) || pathname === p.slice(0, -1)) ? "page" : "json";
+  (method === "GET" || method === "HEAD") && !JSON_PREFIXES.some((p) => pathname.startsWith(p) || pathname === p.slice(0, -1)) ? "page" : "json";
+
+/**
+ * HEAD를 GET 핸들러로 답하는 경로(본문만 버린다): 상태를 바꾸지 않는 GET 화면·읽기 경로와 에셋·검색 엔진 파일.
+ * 로그인 흐름(/auth/*: 콜백은 code를 쓰고, 로그인·완료 페이지는 흐름을 읽는다)과 앱·도구 API는 넣지 않는다(405 그대로)
+ */
+export const HEAD_AS_GET: ReadonlySet<string> = new Set([
+  "/",
+  "/download",
+  "/me",
+  "/admin",
+  "/admin/:channelId/disallow",
+  "/help",
+  "/privacy",
+  "/licenses",
+  "/terms",
+  "/docs",
+  "/docs/",
+  "/docs/:slug",
+  "/invite/:token",
+  "/me/delegations/done/:owner",
+  "/assets/:file",
+  "/favicon.ico",
+  "/notice",
+  "/sitemap.xml",
+  "/robots.txt",
+  HEALTH_PATH,
+]);
+
+/** 끝 '/'를 떼면 GET 화면 경로와 맞는 경로의 정규 주소(없으면 null). '/' 자체와 /auth/ 아래는 다루지 않는다 */
+export function canonicalSlash(pathname: string): string | null {
+  if (pathname === "/" || !pathname.endsWith("/") || pathname.startsWith("/auth/")) return null;
+  const bare = pathname.replace(/\/+$/, "");
+  if (bare === "") return null;
+  return ROUTES.some((r) => r.method === "GET" && PAGE_ROUTES.has(`GET ${r.pattern}`) && matchPattern(r.pattern, bare) !== null) ? bare : null;
+}
 
 /** 초대 토큰이 실리는 경로 접두(106 (차) ①). 이 아래는 조각 모양과 상관없이 모두 quiet다(끝 '/'·빈 조각·더 붙은 조각) */
 export const QUIET_PREFIXES: readonly string[] = ["/invite/"];
@@ -235,13 +276,25 @@ async function route(req: Request, env: Env, now: number, say: Logger): Promise<
     const p = matchPattern(r.pattern, url.pathname);
     return p ? [{ r, p }] : [];
   });
-  if (hits.length === 0) return notFoundKind(req.method, url.pathname) === "page" ? renderNotFound(config, url.pathname) : errorJson(404, "not_found");
-  const hit = hits.find((h) => h.r.method === req.method);
-  if (!hit) return errorJson(405, "method_not_allowed", { Allow: [...new Set(hits.map((h) => h.r.method))].join(", ") });
+  const readish = req.method === "GET" || req.method === "HEAD";
+  if (hits.length === 0) {
+    const slash = readish ? canonicalSlash(url.pathname) : null;
+    if (slash !== null) return new Response(null, { status: 301, headers: { Location: slash } });
+    return notFoundKind(req.method, url.pathname) === "page" ? renderNotFound(config, url.pathname) : errorJson(404, "not_found");
+  }
+  // HEAD 행이 없으면 HEAD_AS_GET의 GET 행으로 답한다(본문은 handle이 버린다)
+  const hit =
+    hits.find((h) => h.r.method === req.method) ?? (req.method === "HEAD" ? hits.find((h) => h.r.method === "GET" && HEAD_AS_GET.has(h.r.pattern)) : undefined);
+  if (!hit) {
+    const methods = new Set(hits.map((h) => h.r.method));
+    if (hits.some((h) => h.r.method === "GET" && HEAD_AS_GET.has(h.r.pattern))) methods.add("HEAD");
+    return errorJson(405, "method_not_allowed", { Allow: [...methods].join(", ") });
+  }
   const r = hit.r;
+  const asGet = req.method === "HEAD" && r.method === "GET" ? new Request(req, { method: "GET" }) : req;
   try {
     const store = env.AUTH.get(env.AUTH.idFromName(AUTH_STORE_NAME));
-    return await r.handler(req, { config, env, now, params: hit.p, store, cookies: cookieSpec(config.publicOrigin), route: r.pattern, log: say });
+    return await r.handler(asGet, { config, env, now, params: hit.p, store, cookies: cookieSpec(config.publicOrigin), route: r.pattern, log: say });
   } catch (e) {
     // 메시지에는 URL이 들어 있을 수 있어 이름만 남긴다(§14)
     say("http.internal", { level: "error", route: r.pattern, method: r.method, errorName: e instanceof Error ? e.name : "unknown" });
@@ -260,5 +313,7 @@ export async function handle(req: Request, env: Env): Promise<Response> {
     say("http.internal", { level: "error", errorName: e instanceof Error ? e.name : "unknown" });
     res = errorJson(500, "internal");
   }
-  return withCommonHeaders(res);
+  const out = withCommonHeaders(res);
+  // HEAD는 본문 없이 같은 상태·헤더다(Content-Length는 런타임이 GET과 같게 두지 않을 수 있다: 본문 길이 헤더가 있으면 그대로 둔다)
+  return req.method === "HEAD" ? new Response(null, { status: out.status, statusText: out.statusText, headers: out.headers }) : out;
 }

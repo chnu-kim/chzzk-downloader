@@ -9,9 +9,9 @@ import { HELP } from "../../src/http/help.generated";
 import { LEGAL } from "../../src/http/legal.generated";
 import { FLASH_MAX_AGE, FLOW_MAX_AGE, SESSION_MAX_AGE } from "../../src/core/cookies";
 import { CONSTS } from "../../src/http/markup";
-import { LICENSES } from "../../src/http/licenses.generated";
+import { APP_LICENSE, LICENSES } from "../../src/http/licenses.generated";
 import { HELP_GROUPS, HELP_GROUP_LABELS, HELP_REPORT_ID, LICENSE_FACTS, helpGroups } from "../../src/http/reading-view";
-import { AUDIT_CAP, DENIED_CAP, DENIED_KEEP_MS, NOTE_MAX } from "../../src/store/allowlist";
+import { AUDIT_CAP, AUDIT_KEEP_MS, AUTO_ALLOW_DEFAULT_CAP, DENIED_CAP, DENIED_KEEP_MS, NOTE_MAX } from "../../src/store/allowlist";
 import { FLOW_DONE_TTL_MS, FLOW_TTL_MS, START_WINDOW_MS } from "../../src/store/flows";
 import { ACCESS_TTL_MS, REFRESH_TTL_MS, SESSION_MAX_MS, WEB_TTL_MS } from "../../src/store/sessions";
 import { DELEGATIONS_MAX, EDITORS_MAX, INVITE_CLAIMED_KEEP_MS, INVITE_TTL_MS, REVOKED_DELEGATION_KEEP_MS } from "../../src/store/delegation";
@@ -66,7 +66,12 @@ describe.each(PAGES)("%s", (path) => {
     expect(t).toContain('<a href="/me">');
     expect(t).not.toContain('href="/admin"');
     expect(t).not.toContain("/#start");
-    expect(count(t, /aria-current="page"/g)).toBe(path === "/help" ? 1 : 0);
+    // 머리글: /help만 이 페이지. 문서 목록(같은 문서 셸)에서는 이 페이지 항목 하나가 aria-current다
+    const header = /<header[\s\S]*<\/header>/.exec(t)?.[0] ?? "";
+    expect(count(header, /aria-current="page"/g)).toBe(path === "/help" ? 1 : 0);
+    const docsNavHtml = /<nav class="docs-nav"[\s\S]*?<\/nav>/.exec(t)?.[0] ?? "";
+    expect(docsNavHtml).toContain(`<a href="${path}" aria-current="page">`);
+    expect(count(t, /aria-current="page"/g)).toBe(path === "/help" ? 2 : 1);
     const footer = /<footer[\s\S]*<\/footer>/.exec(t)?.[0] ?? "";
     for (const p of PAGES) expect(footer).toContain(`href="${p}">${TITLES[p]}</a></li>`);
     expect(t).toContain(COPY.notice.unofficial);
@@ -170,7 +175,8 @@ describe("/help", () => {
 
   it("macOS 절의 명령은 랜딩과 같은 글자다(COPY.macXattr = tauri.conf.json productName, spec-ia §3.3-4)", async () => {
     const body = sectionOf(await helpText(), "install-mac");
-    expect(body).toContain(`<pre tabindex="0"><code class="selectable">${escapeHtml(COPY.macXattr)}</code></pre>`);
+    // 명령은 2단계 항목 안의 코드 블록이다(mac-command-after-last-step). 넘치지 않게 줄을 접으므로 탭 정지가 없다(needless-tab-stops)
+    expect(body).toContain(`<pre><code class="selectable">${escapeHtml(COPY.macXattr)}</code></pre></li>`);
     expect(body).toContain(escapeHtml(COPY.macXattrNote));
   });
 
@@ -204,8 +210,9 @@ describe("/help", () => {
     const blocks = (HELP as readonly { readonly blocks: readonly { readonly t: string }[] }[]).flatMap((a) => a.blocks);
     const steps = blocks.filter((b) => b.t === "ol").length;
     expect(count(t, /<ol class="steps">/g)).toBe(steps);
-    const pres = blocks.filter((b) => b.t === "pre").length;
-    expect(count(t, /<pre tabindex="0"><code class="selectable">/g)).toBe(pres);
+    const pres = blocks.filter((b) => b.t === "pre").length + blocks.flatMap((b) => ((b as { items?: readonly { pre?: string }[] }).items ?? []).filter((it) => it.pre !== undefined)).length;
+    expect(count(t, /<pre><code class="selectable">/g)).toBe(pres);
+    expect(t).not.toContain("tabindex");
     // 번호 문자열이 박히지 않는다
     expect(t).not.toMatch(/<li>\s*\d+\.\s/);
   });
@@ -219,12 +226,16 @@ describe("/privacy", () => {
   const page = async (p = "/privacy") => (await (await new Browser().get(p)).text()).replace(/^[\s\S]*<main [^>]*>|<\/main>[\s\S]*$/g, "");
   // 표의 한 행(행 머리 글자 → 칸). 숫자는 상수에서 계산해 끼운다
   const row = (head: string, ...cells: string[]) => `<tr><th scope="row">${head}</th>${cells.map((c) => `<td>${c}</td>`).join("")}</tr>`;
+  // 표는 휴대폰에서 카드로 쌓으려고 role·data-label을 단다(K7). 행 글자 대조는 그 속성을 떼고 본다
+  const plainTables = (t: string) => t.replace(/ role="(?:table|rowgroup|row|rowheader|columnheader|cell)"| data-label="[^"]*"| class="(?:stack|scroll)"/g, "");
 
   it("{{상수}} = 코드 상수(원천에서 나누어 계산한 값과 같다)", () => {
     expect(CONSTS).toEqual({
       WEB_SESSION_HOURS: WEB_TTL_MS / HOUR,
       APP_IDLE_DAYS: REFRESH_TTL_MS / DAY,
       APP_MAX_DAYS: SESSION_MAX_MS / DAY,
+      AUDIT_KEEP_DAYS: AUDIT_KEEP_MS / DAY,
+      AUTO_ALLOW_DEFAULT: AUTO_ALLOW_DEFAULT_CAP,
       REVOKED_KEEP_DAYS: REVOKED_KEEP_MS / DAY,
       DENIED_KEEP_DAYS: DENIED_KEEP_MS / DAY,
       DENIED_CAP,
@@ -257,7 +268,7 @@ describe("/privacy", () => {
   });
 
   it("보유 기간 표: 기록마다 기간 숫자 = 코드 상수", async () => {
-    const t = await page();
+    const t = plainTables(await page());
     expect(t).toContain("<caption id=\"privacy-table-3\">기록별 보유 기간</caption>");
     for (const r of [
       row("로그인 진행 정보", `로그인을 시작한 때부터 ${num(FLOW_TTL_MS / MIN)}분, 또는 로그인이 끝난 때부터 ${num(FLOW_DONE_TTL_MS / MIN)}분 가운데 늦은 때까지`),
@@ -265,7 +276,7 @@ describe("/privacy", () => {
       row("앱 로그인", `접근 토큰 ${num(ACCESS_TTL_MS / HOUR)}시간, 갱신 토큰 ${num(REFRESH_TTL_MS / DAY)}일(쓸 때마다 다시 ${num(REFRESH_TTL_MS / DAY)}일), 한 번 로그인하면 길어도 ${num(SESSION_MAX_MS / DAY)}일`),
       row("끊은 로그인(로그아웃, 기기 끊기, 관리자 처리, 허가 취소, 토큰 재사용 감지)", `끊은 때부터 ${num(REVOKED_KEEP_MS / DAY)}일`),
       row("거부 기록", `마지막 시도 뒤 ${num(DENIED_KEEP_MS / DAY)}일. 최근 ${num(DENIED_CAP)}개 채널까지만 보관하고, 넘으면 오래된 것부터 삭제. 관리자가 허가하거나 정리하면 그때 삭제`),
-      row("관리 기록", `최근 ${num(AUDIT_CAP)}건. 넘으면 오래된 것부터 삭제`),
+      row("관리 기록", `처리한 때부터 ${num(AUDIT_KEEP_MS / DAY)}일. 그 전이라도 최근 ${num(AUDIT_CAP)}건을 넘으면 오래된 것부터 삭제`),
       row("편집자 초대", `만든 때부터 ${num(INVITE_TTL_MS / DAY)}일. 아직 허가되지 않은 채널이 초대를 받으면 받은 때부터 ${num(INVITE_CLAIMED_KEEP_MS / DAY)}일. 초대를 받아 편집자가 되면 바로 삭제`),
       row("맡긴 관계", `관계가 이어지는 동안. 관계를 끝내면 끝낸 때부터 ${num(REVOKED_DELEGATION_KEEP_MS / DAY)}일. 어느 한쪽의 허가가 없어지면 다음 자동 정리 때 삭제`),
       row("로그인 요청 수 제한용 IP 해시값", `서버 메모리에만 두고 ${num(START_WINDOW_MS / MIN)}분 단위로 셈. 데이터베이스에 저장하지 않음`),
@@ -274,20 +285,22 @@ describe("/privacy", () => {
     }
     // 기간을 정하지 않는 기록은 그 사실을 그대로 말한다(기간을 지어내지 않는다)
     expect(t).toContain(row("허가 기록", "허가가 유지되는 동안. 관리자가 차단하거나 이용자의 삭제 요청을 처리하면 그때 삭제"));
-    expect(t).toContain(row("차단 기록", "관리자가 그 채널을 다시 허가해 차단을 풀 때까지(기간을 정하지 않음)"));
+    expect(t).toContain(row("차단 기록", "관리자가 그 채널을 다시 허가해 차단을 풀 때까지. 차단한 채널이 다시 자동으로 허가되는 것을 막는 데 필요해 기간을 미리 정하지 않으며(법 제15조 제1항 제6호), 서비스를 끝내면 삭제"));
+    // 자동 허가 기준(하루 허가 수의 기본값) = 코드 상수(privacy-automated-decision-criteria)
+    expect(t).toContain(`기본 ${num(AUTO_ALLOW_DEFAULT_CAP)}개 채널`);
     // 정리 작업 주기 = sweep 상수
     expect(t).toContain(`기록이 새로 쓰이면 ${num(SWEEP_DELAY_MS / MIN)}분 뒤에 돌고, 그 뒤로는 지울 기록이 남아 있는 동안 ${num(SWEEP_INTERVAL_MS / HOUR)}시간 간격으로 돕니다.`);
   });
 
   it("쿠키 표: 이름 셋과 유지 기간 = 쿠키 Max-Age", async () => {
-    const t = await page();
+    const t = plainTables(await page());
     expect(t).toContain(row("<code>__Host-cdl_s</code>", "웹사이트 로그인 유지", `${num(SESSION_MAX_AGE / 3600)}시간`, "무작위 토큰(서버는 해시값만 보관)"));
     expect(t).toContain(row("<code>__Host-cdl_f</code>", "로그인 진행을 같은 브라우저로 묶어 위조 요청과 로그인 가로채기를 막음", `${num(FLOW_MAX_AGE / 60)}분`, "무작위 토큰"));
     expect(t).toContain(row("<code>__Host-cdl_flash</code>", "한 번만 보여 주는 안내(예: 로그아웃 완료)의 종류", `${num(FLASH_MAX_AGE)}초`, "안내 종류 코드(개인을 식별하는 값이 아님)"));
   });
 
   it("사실 대조: 웹 로그인은 기기 정보를 기록하지 않고, 앱 기기 표시는 앱 버전과 운영체제, IP 원문은 저장하지 않는다", async () => {
-    const t = await page();
+    const t = plainTables(await page());
     expect(t).toContain("앱 버전과 운영체제 이름");
     expect(t).toContain("웹사이트 로그인에는 기록하지 않습니다.");
     expect(t).toContain("IP 주소 원문은 저장하지 않습니다.");
@@ -297,7 +310,11 @@ describe("/privacy", () => {
     expect(t).not.toContain("스스로 지울 수 있습니다");
     // 국외 이전: 받는 자·국가를 단정하지 않는 범위·항목·기간
     expect(t).toContain(row("이전받는 자", "Cloudflare, Inc."));
-    expect(t).toContain("미국을 비롯해 Cloudflare 데이터센터가 있는 국가");
+    expect(t).toContain("미국 등 Cloudflare가 정한 데이터센터가 있는 국가");
+    // 외부 기관·Cloudflare 정책은 누를 수 있는 https 링크다(legal-external-links)
+    for (const href of ["https://www.kopico.go.kr/", "https://privacy.kisa.or.kr/", "https://www.spo.go.kr/", "https://ecrm.police.go.kr/", "https://www.cloudflare.com/privacypolicy/"]) {
+      expect(t).toContain(`<a href="${href}" rel="noopener noreferrer">`);
+    }
   });
 
   it("머리 요약 상자: main 안 section, 이름–값 dl, 요약은 본문을 대신하지 않는다는 문장", async () => {
@@ -401,6 +418,15 @@ describe("/licenses", () => {
       expect(l.text.split("\n")[0]).toContain(f.version);
       expect(l.text).toContain(f.license);
     }
+  });
+
+  it("앱 자체의 라이선스가 맨 앞 절(#app)이고 저장소 주소·경로가 없다(K6)", async () => {
+    const t = await (await new Browser().get("/licenses")).text();
+    expect(t).toContain(`<section aria-labelledby="app"><h2 id="app">${COPY.siteName}</h2>`);
+    expect(t.indexOf('id="app"')).toBeLessThan(t.indexOf('id="lucide"'));
+    expect(APP_LICENSE).toContain("PolyForm Strict License 1.0.0");
+    expect(t).not.toMatch(/Used in:|app\/src\/|github\.com\/chnu-kim/);
+    expect([...t.matchAll(/ id="(app|lucide|hlsjs)"/g)].map((m) => m[1])).toEqual(["app", ...Object.values(LICENSE_FACTS).map((f) => f.id)]);
   });
 
   it("원문 속 외부 주소는 글자 그대로이고 링크가 아니다", async () => {

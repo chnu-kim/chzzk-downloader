@@ -111,7 +111,7 @@ describe("경로 표 뼈대", () => {
       expect([path, await res.json()]).toEqual([path, { code: "not_found" }]);
       expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
     }
-    for (const path of ["/nope?code=x", "/docs/nope/x", "/help/", "/download/x"]) {
+    for (const path of ["/nope?code=x", "/docs/nope/x", "/help/x", "/download/x"]) {
       const res = await exports.default.fetch(ORIGIN + path);
       expect([path, res.status]).toEqual([path, 404]);
       expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
@@ -129,7 +129,8 @@ describe("경로 표 뼈대", () => {
   it("메서드가 다르면 405와 Allow", async () => {
     const res = await exports.default.fetch(ORIGIN + "/health", { method: "POST" });
     expect(res.status).toBe(405);
-    expect(res.headers.get("Allow")).toBe("GET");
+    // HEAD는 GET 핸들러가 답한다(ADR-0044 갱신)
+    expect(res.headers.get("Allow")).toBe("GET, HEAD");
     expect(await res.json()).toEqual({ code: "method_not_allowed" });
   });
 

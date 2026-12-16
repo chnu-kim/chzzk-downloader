@@ -40,7 +40,7 @@ describe("matchPattern: /** 패턴(나머지 전부, 디코드하지 않는다)"
 });
 
 describe("경로 표", () => {
-  it("47쌍이 정확히 이 순서다", () => {
+  it("49쌍이 정확히 이 순서다", () => {
     expect(ROUTES.map((r) => `${r.method} ${r.pattern}`)).toEqual([
       "GET /health",
       "POST /auth/start",
@@ -80,6 +80,8 @@ describe("경로 표", () => {
       "GET /docs",
       "GET /docs/",
       "GET /docs/:slug",
+      "GET /sitemap.xml",
+      "GET /robots.txt",
       "GET /invite/:token",
       "POST /invite/:token/start",
       "POST /invite/:token/accept",
@@ -138,11 +140,41 @@ describe("경로 표", () => {
       "POST /api/editors/invite",
       "POST /api/editors/remove",
       "POST /api/delegations/leave",
+      "GET /sitemap.xml",
+      "GET /robots.txt",
     ];
     for (const k of machine) expect([k, PAGE_ROUTES.has(k)]).toEqual([k, false]);
     // 나머지는 모두 화면 경로다(새 경로를 더하면 어느 쪽인지 정해야 한다). /docs/는 /docs로 보내는 리디렉션뿐이다
     const rest = [...all].filter((k) => !machine.includes(k) && k !== "GET /docs/");
     expect(rest.filter((k) => !PAGE_ROUTES.has(k))).toEqual([]);
+  });
+});
+
+describe("HEAD(RFC 9110 §9.3.2, ADR-0044 갱신)", () => {
+  it.each([["/"], ["/download"], ["/docs"], ["/docs/faq"], ["/help"], ["/privacy"], ["/terms"], ["/licenses"], ["/me"], ["/sitemap.xml"], ["/robots.txt"]])("HEAD %s = GET의 상태·헤더, 빈 본문", async (path) => {
+    const get = await exports.default.fetch(ORIGIN + path, { redirect: "manual" });
+    await get.arrayBuffer();
+    const head = await exports.default.fetch(ORIGIN + path, { method: "HEAD", redirect: "manual" });
+    expect([path, head.status]).toEqual([path, get.status]);
+    expect([path, head.headers.get("Content-Type")]).toEqual([path, get.headers.get("Content-Type")]);
+    expect([path, head.headers.get("Cache-Control")]).toEqual([path, get.headers.get("Cache-Control")]);
+    expect((await head.arrayBuffer()).byteLength).toBe(0);
+  });
+
+  it("표에 없는 경로의 HEAD는 GET처럼 HTML 404(본문 없음)", async () => {
+    const res = await exports.default.fetch(ORIGIN + "/nope", { method: "HEAD", redirect: "manual" });
+    expect(res.status).toBe(404);
+    expect(res.headers.get("Content-Type")).toMatch(/^text\/html/);
+    expect((await res.arrayBuffer()).byteLength).toBe(0);
+  });
+
+  it("로그인 흐름과 앱 API의 HEAD는 405 그대로이고, 화면 경로의 405 Allow에는 HEAD가 있다", async () => {
+    for (const path of ["/auth/done", "/api/me", "/update/1.0.0"]) {
+      const res = await exports.default.fetch(ORIGIN + path, { method: "HEAD", redirect: "manual" });
+      expect([path, res.status]).toEqual([path, 405]);
+    }
+    const put = await exports.default.fetch(ORIGIN + "/help", { method: "PUT", redirect: "manual" });
+    expect(put.headers.get("Allow")).toBe("GET, HEAD");
   });
 });
 
@@ -175,15 +207,39 @@ describe("404·405", () => {
     expect(await res.json()).toEqual({ code: "not_found" });
   });
 
-  it("PUT /는 405이고 Allow는 GET", async () => {
+  it("PUT /는 405이고 Allow는 GET, HEAD", async () => {
     const res = await exports.default.fetch(ORIGIN + "/", { method: "PUT", redirect: "manual" });
     expect(res.status).toBe(405);
-    expect(res.headers.get("Allow")).toBe("GET");
+    expect(res.headers.get("Allow")).toBe("GET, HEAD");
     expect(await res.json()).toEqual({ code: "method_not_allowed" });
   });
 
-  it("/admin/ 는 404(끝 빗금은 다른 경로)", async () => {
-    const res = await exports.default.fetch(ORIGIN + "/admin/", { redirect: "manual" });
+  // 끝 '/'(사이트 개편 trailing-slash): 떼면 GET 화면 경로와 맞으면 301 정규 주소(쿼리는 버린다), 아니면 그대로 404
+  it.each([
+    ["/admin/", "/admin"],
+    ["/me/", "/me"],
+    ["/download/", "/download"],
+    ["/help/", "/help"],
+    ["/terms/", "/terms"],
+    ["/privacy/", "/privacy"],
+    ["/licenses/", "/licenses"],
+    ["/docs/faq/", "/docs/faq"],
+    ["/docs//", "/docs"],
+    ["/download/?x=1", "/download"],
+  ])("GET %s → 301 %s", async (from, to) => {
+    for (const method of ["GET", "HEAD"]) {
+      const res = await exports.default.fetch(ORIGIN + from, { method, redirect: "manual" });
+      expect([from, method, res.status, res.headers.get("Location")]).toEqual([from, method, 301, to]);
+    }
+  });
+
+  it.each([["/auth/done/"], ["/api/me/"], ["/nope/"], ["/assets/x/"]])("GET %s 는 리디렉션하지 않는다(화면 경로가 아니다)", async (from) => {
+    const res = await exports.default.fetch(ORIGIN + from, { redirect: "manual" });
+    expect(res.status).toBe(404);
+  });
+
+  it("POST /admin/ 는 리디렉션하지 않고 404 JSON", async () => {
+    const res = await exports.default.fetch(ORIGIN + "/admin/", { method: "POST", redirect: "manual" });
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ code: "not_found" });
   });

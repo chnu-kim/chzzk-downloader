@@ -8,6 +8,7 @@ OG 메타는 랜딩에만 있었다(web.md §9.2). 문서·설치 파일·약관
 - 공개·색인 페이지 전부에 `og:title`(페이지 제목)·`og:description`(요지 한 줄)·`og:image`(공용 og.png)·`og:image:alt`·`og:url`(요청 주소의 정규형)을 둔다.
 - quiet·noindex 페이지는 0개(토큰이 실린 주소가 미리보기로 퍼지지 않게).
 - 색인 정책(index/noindex 구분, robots·sitemap 없음)은 그대로다.
+- (사이트 개편 1회차 수정, 2026-12-16) 색인 페이지마다 `<link rel="canonical">`(쿼리를 뗀 정규 주소)를 두고 요지(`description`)는 페이지마다 다르다(/download 전용 요지). `/sitemap.xml`(색인 페이지 목록, 생성 모듈에서 만든다)과 `/robots.txt`(전체 허용 + sitemap 주소)를 더한다. 위 "robots·sitemap 없음"을 뒤집는다: noindex 페이지는 sitemap에 없고 머리 `X-Robots-Tag`가 그대로 막는다.
 ## 근거
 | 주장 | 등급 | 출처 | 표본·날짜 |
 |---|---|---|---|

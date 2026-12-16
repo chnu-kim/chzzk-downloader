@@ -1848,7 +1848,7 @@ impl Ui {
             tab: true,
         });
         if self.hc() {
-            // 고대비의 표준 확인란은 도움말을 그리지 않는다: 라벨 줄(36) 아래에 따로 쓴다(시안 hc-23)
+            // 고대비 확인란(custom_draw_hc_check)은 도움말을 그리지 않는다: 라벨 열(48, 라이트·다크와 같음) 아래에 따로 쓴다
             out.push(El {
                 key: "box.data.help".into(),
                 kind: K::Text {
@@ -1861,7 +1861,7 @@ impl Ui {
                     bold_first: false,
                 },
                 r: r(
-                    inner_x + 36.0,
+                    inner_x + 48.0,
                     inner_y + 103.0,
                     380.0,
                     16.0 * help_lines as f32,
@@ -2724,6 +2724,15 @@ impl Ui {
             return CDRF_DODEFAULT as isize;
         };
         let e = e.clone();
+        if let K::Check {
+            on,
+            blocked,
+            sw,
+            help,
+        } = e.kind.clone()
+        {
+            return self.custom_draw_hc_check(cd, &e, on, blocked, &sw, help.is_some());
+        }
         let (blocked, expander) = match e.kind {
             K::Button { blocked: true, .. } => (true, false),
             K::Expander { .. } => (false, true),
@@ -2796,6 +2805,93 @@ impl Ui {
                     top: fy as i32 + d,
                     right: (fx + fw) as i32 - d,
                     bottom: (fy + fh) as i32 - d,
+                };
+                unsafe { DrawFocusRect(dc, &fr) };
+            }
+        });
+        CDRF_SKIPDEFAULT as isize
+    }
+
+    /// 고대비 확인란: 상자는 표준 그리기(DrawFrameControl DFCS_BUTTONCHECK, 시스템 색)를 그대로 쓰고 배치만 라이트·다크와
+    /// 같게 한다(상자 = sw 가운데, 라벨 = 행 왼쪽 48). 표준 BS_CHECKBOX 그리기는 글리프와 글자 사이가 약 3px라
+    /// "☐바탕 화면…"처럼 붙어 보였다(win10 #22, v4 리뷰). 컨트롤·이름·Space 토글은 그대로 진짜 BS_CHECKBOX다
+    fn custom_draw_hc_check(
+        &mut self,
+        cd: &NMCUSTOMDRAW,
+        e: &El,
+        on: bool,
+        blocked: bool,
+        sw: &R,
+        help: bool,
+    ) -> isize {
+        let h = cd.hdr.hwndFrom;
+        let (ox, oy, w, hgt) = self.child_origin(h);
+        let s = self.s_();
+        let loc = |rr: &R| {
+            let rc = prect(rr, s);
+            RECT {
+                left: rc.left - ox,
+                top: rc.top - oy,
+                right: rc.right - ox,
+                bottom: rc.bottom - oy,
+            }
+        };
+        let swr = loc(sw);
+        // 표준 확인란 글리프 13 DIP(Win32 기본 크기)를 상자 칸(20) 가운데에
+        let g = (13.0 * s).round() as i32;
+        let (cx, cy) = ((swr.left + swr.right) / 2, (swr.top + swr.bottom) / 2);
+        let mut gr = RECT {
+            left: cx - g / 2,
+            top: cy - g / 2,
+            right: cx - g / 2 + g,
+            bottom: cy - g / 2 + g,
+        };
+        let lab = loc(&R {
+            x: e.r.x + 48.0,
+            y: e.r.y + if help { 8.0 } else { 10.0 },
+            w: 414.0,
+            h: 16.0,
+        });
+        let hot = self
+            .ctls
+            .iter()
+            .find(|c| c.hwnd == h)
+            .is_some_and(|c| c.hot);
+        let pressed = (cd.uItemState & CDIS_SELECTED) != 0
+            || unsafe { (SendMessageW(h, BM_GETSTATE, 0, 0) as u32 & BST_PUSHED) != 0 };
+        let focus = self.focus_visible(h);
+        let face = self.pal.surface;
+        let ink = if blocked {
+            theme::from_colorref(unsafe { GetSysColor(COLOR_GRAYTEXT as _) })
+        } else {
+            self.pal.fg
+        };
+        let font = self.fonts.body;
+        let label = get_text(h);
+        self.with_backbuffer(cd.hdc, w, hgt, ox, oy, |_, dc| {
+            let cv = Canvas::new(dc);
+            cv.fill_round(0.0, 0.0, w as f32, hgt as f32, 0.0, face, 255);
+            drop(cv);
+            let mut st = DFCS_BUTTONCHECK;
+            if on {
+                st |= DFCS_CHECKED;
+            }
+            if blocked {
+                st |= DFCS_INACTIVE;
+            } else if pressed {
+                st |= DFCS_PUSHED;
+            } else if hot {
+                st |= DFCS_HOT;
+            }
+            unsafe { DrawFrameControl(dc, &mut gr, DFC_BUTTON, st) };
+            gfx::draw_line(dc, font, &label, &lab, ink, DT_LEFT | DT_VCENTER);
+            if focus {
+                let tw = gfx::text_width(dc, font, &label);
+                let fr = RECT {
+                    left: lab.left - 2,
+                    top: lab.top - 1,
+                    right: (lab.left + tw + 2).min(lab.right),
+                    bottom: lab.bottom + 1,
                 };
                 unsafe { DrawFocusRect(dc, &fr) };
             }

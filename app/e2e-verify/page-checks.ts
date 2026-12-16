@@ -1,0 +1,501 @@
+// 브라우저 안에서 도는 점검 함수 묶음. `installHelpers`를 page.evaluate로 한 번 넣으면 window.__vf에 붙는다.
+// 이 파일의 함수는 직렬화되어 페이지로 넘어가므로 바깥 변수·import를 쓰지 않는다(타입만 쓴다).
+//
+// 판정 근거(WCAG 2.2):
+//   overflow     1.4.10 Reflow — 문서·고정 층·요소가 뷰포트 밖으로 가로로 나가거나, 고정 층이 세로로 잘려 스크롤로도 닿지 않는다
+//   one-line     1.4.4 Resize Text·1.4.10 — 한 줄이어야 하는 요소(숫자·퍼센트·버튼 라벨·배지·단축키)가 감기거나 넘치거나 잘린다
+//   forced-text  1.4.3/1.4.11(+ Windows 고대비 계약) — forced-colors에서 글자 색이 글자 받침(backplate = Canvas) 또는 배경과 같아 안 보인다
+//   target-size  2.5.8 Target Size (Minimum) — 24×24 CSS px 하한(간격·인라인 예외를 적용)
+//   focus-*      2.4.7 Focus Visible·2.4.11 Focus Not Obscured (Minimum) — focusInfo가 지금 포커스 한 개를 잰다
+
+export type CheckId =
+  | 'overflow'
+  | 'one-line'
+  | 'forced-text'
+  | 'target-size'
+  | 'focus-visible'
+  | 'focus-obscured'
+  | 'axe'
+  | 'dialog'
+  | 'condition'
+  // 2차 점검(layout-checks.ts)
+  | 'overlap'
+  | 'sticky'
+  | 'toast'
+  | 'clip'
+  | 'text-inset'
+  | 'nontext'
+  | 'state'
+  | 'layout';
+
+export interface Finding {
+  check: CheckId;
+  /** 세부 종류(예: overflow/doc-scroll, one-line/wrap) */
+  kind: string;
+  /** WCAG SC 번호(axe는 규칙 id) */
+  sc: string;
+  selector: string;
+  /** 사람이 알아볼 이름(aria-label 또는 글자 앞부분) */
+  name: string;
+  value: string;
+  /** 허용 목록에 걸리면 그 이유(실패로 세지 않는다) */
+  allowed?: string;
+  /** 단계: base(장면 그대로)·toast(토스트 뒤)·focus(Tab 순회)·dialog */
+  phase?: string;
+}
+
+export interface StaticResult {
+  findings: Finding[];
+  /** 점검마다 실제로 잰 요소 수(빈 채로 통과하지 않았는지 보려고 남긴다) */
+  examined: Record<string, number>;
+  env: { innerWidth: number; innerHeight: number; dpr: number; forced: boolean; contrastMore: boolean; dark: boolean; textScale: string | null };
+}
+
+export interface FocusInfo {
+  none: boolean;
+  selector: string;
+  name: string;
+  tag: string;
+  inModal: boolean | null;
+  modal: string | null;
+  focusVisible: boolean;
+  /** 표시를 찾은 요소(자신 또는 숨은 입력의 label)와 종류 */
+  indicator: { on: string; kind: 'outline' | 'box-shadow' } | null;
+  problems: { kind: string; sc: string; value: string }[];
+  notes: string[];
+}
+
+export interface VF {
+  sel(el: Element): string;
+  name(el: Element): string;
+  staticChecks(opts: { oneLine: string[]; targets: string }): StaticResult;
+  focusInfo(): FocusInfo;
+  modal(): string | null;
+}
+
+declare global {
+  interface Window {
+    __vf: VF;
+  }
+}
+
+export function installHelpers(): void {
+  // ───────── 공용 ─────────
+  const sel = (el: Element): string => {
+    const parts: string[] = [];
+    let e: Element | null = el;
+    for (let i = 0; i < 5 && e && e !== document.body && e !== document.documentElement; i++) {
+      let p = e.tagName.toLowerCase();
+      if (e.id) {
+        parts.unshift(`${p}#${CSS.escape(e.id)}`);
+        break;
+      }
+      const cls = [...e.classList].filter((c) => !c.startsWith('svelte-')).slice(0, 3);
+      if (cls.length) p += `.${cls.map((c) => CSS.escape(c)).join('.')}`;
+      const par: Element | null = e.parentElement;
+      if (par) {
+        const same = [...par.children].filter((c) => c.tagName === e!.tagName);
+        if (same.length > 1) p += `:nth-of-type(${same.indexOf(e) + 1})`;
+      }
+      parts.unshift(p);
+      e = par;
+    }
+    return parts.join(' > ');
+  };
+  const name = (el: Element): string => {
+    const a = el.getAttribute('aria-label');
+    if (a) return a.slice(0, 60);
+    const t = ((el as HTMLElement).innerText ?? el.textContent ?? '').replace(/\s+/g, ' ').trim();
+    return t.slice(0, 60);
+  };
+  const shown = (el: Element): boolean => {
+    if (!el.isConnected) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) return false;
+    return el.checkVisibility({ visibilityProperty: true, opacityProperty: true } as CheckVisibilityOptions);
+  };
+  /** 화면 읽기 전용으로 숨긴 요소(.sr-only 등): 1~2px 상자거나 clip·clip-path로 잘라 낸 것 */
+  const srOnly = (el: Element): boolean => {
+    const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    return r.width <= 2 || r.height <= 2 || cs.clip.startsWith('rect') || (cs.clipPath !== 'none' && cs.clipPath !== '');
+  };
+  // 어떤 CSS 색 문자열이든(oklch·color-mix·시스템 색 포함) 1×1 캔버스에 칠해 sRGB로 읽는다
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 1;
+  const cx = cv.getContext('2d', { willReadFrequently: true })!;
+  const cache = new Map<string, [number, number, number, number]>();
+  const rgba = (c: string): [number, number, number, number] => {
+    const hit = cache.get(c);
+    if (hit) return hit;
+    cx.clearRect(0, 0, 1, 1);
+    cx.fillStyle = '#000';
+    cx.fillStyle = c;
+    cx.fillRect(0, 0, 1, 1);
+    const d = cx.getImageData(0, 0, 1, 1).data;
+    const v: [number, number, number, number] = [d[0], d[1], d[2], d[3] / 255];
+    cache.set(c, v);
+    return v;
+  };
+  const lum = ([r, g, b]: number[]) => {
+    const f = (x: number) => {
+      const s = x / 255;
+      return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  };
+  const ratio = (a: number[], b: number[]) => {
+    const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+    return (x + 0.05) / (y + 0.05);
+  };
+  const hex = (c: number[]) => `#${c.slice(0, 3).map((x) => x.toString(16).padStart(2, '0')).join('')}`;
+  /** 시스템 색을 forced-color-adjust: none 탐침으로 읽는다(forced 모드에서 강제되지 않게) */
+  const systemColor = (kw: string) => {
+    const d = document.createElement('div');
+    d.style.cssText = `forced-color-adjust:none;color:${kw};position:absolute;left:-9999px`;
+    document.body.append(d);
+    const c = getComputedStyle(d).color;
+    d.remove();
+    return rgba(c);
+  };
+  /** 조상으로 올라가며 처음 만나는 불투명(알파 ≥ 0.5) 배경. 없으면 Canvas */
+  const effectiveBg = (el: Element | null, canvas: number[]): number[] => {
+    for (let e = el; e; e = e.parentElement) {
+      const c = rgba(getComputedStyle(e).backgroundColor);
+      if (c[3] >= 0.5) return c;
+    }
+    return canvas;
+  };
+  const isFixedLayer = (el: Element): boolean => {
+    for (let e: Element | null = el; e; e = e.parentElement) {
+      const p = getComputedStyle(e).position;
+      if (p === 'fixed' || p === 'sticky') return p === 'fixed';
+    }
+    return false;
+  };
+  const clips = (cs: CSSStyleDeclaration, axis: 'x' | 'y') => {
+    const v = axis === 'x' ? cs.overflowX : cs.overflowY;
+    return v === 'hidden' || v === 'auto' || v === 'scroll' || v === 'clip';
+  };
+
+  // ───────── (a) 넘침 ─────────
+  const overflow = (out: StaticResult) => {
+    const vw = document.documentElement.clientWidth;
+    const vh = document.documentElement.clientHeight;
+    let n = 0;
+    for (const [label, el] of [
+      ['html', document.documentElement],
+      ['body', document.body],
+      ['.main', document.querySelector('.main')],
+    ] as const) {
+      if (!el) continue;
+      n++;
+      const d = el.scrollWidth - el.clientWidth;
+      if (d > 1) out.findings.push({ check: 'overflow', kind: 'doc-scroll', sc: '1.4.10', selector: label, name: '', value: `scrollWidth ${el.scrollWidth} > clientWidth ${el.clientWidth}(+${d}px)` });
+    }
+    const all = [...document.body.querySelectorAll('*')];
+    // 가로 스크롤 영역(overflow-x: auto/scroll)이 실제로 가로로 넘치는 것. 의도한 2차원 영역은 rules.ts 허용 목록이 거른다
+    for (const el of all) {
+      const cs = getComputedStyle(el);
+      if (!(cs.overflowX === 'auto' || cs.overflowX === 'scroll')) continue;
+      if (el === document.documentElement || el === document.body || el.matches('.main')) continue;
+      if (!shown(el) || el.clientWidth === 0) continue;
+      n++;
+      const d = el.scrollWidth - el.clientWidth;
+      if (d > 1) out.findings.push({ check: 'overflow', kind: 'scroll-x', sc: '1.4.10', selector: sel(el), name: name(el).slice(0, 30), value: `가로 스크롤 영역 +${d}px` });
+    }
+    const reported: Element[] = [];
+    for (const el of all) {
+      if (el.closest('svg') && el.tagName.toLowerCase() !== 'svg') continue;
+      if (!shown(el) || srOnly(el)) continue;
+      n++;
+      if (reported.some((r) => r.contains(el))) continue;
+      const r = el.getBoundingClientRect();
+      const outX = r.right > vw + 1 || r.left < -1;
+      // 고정 층(position: fixed 안)은 스크롤로 닿지 않으므로 세로로 잘려도 결함이다
+      const fixed = outX || r.bottom > vh + 1 || r.top < -1 ? isFixedLayer(el) : false;
+      const outY = fixed && (r.bottom > vh + 1 || r.top < -1);
+      if (!outX && !outY) continue;
+      // 뷰포트 안에 있는 조상이 자르거나 스크롤하면 그 조상의 일이다(스크롤 영역 넘침은 위 scroll-x가 본다)
+      let clipped = false;
+      for (let a = el.parentElement; a && a !== document.documentElement; a = a.parentElement) {
+        const acs = getComputedStyle(a);
+        const ar = a.getBoundingClientRect();
+        if (outX && clips(acs, 'x') && ar.left >= -1 && ar.right <= vw + 1) clipped = true;
+        if (outY && !outX && clips(acs, 'y') && ar.top >= -1 && ar.bottom <= vh + 1) clipped = true;
+        if (clipped) break;
+      }
+      if (clipped) continue;
+      reported.push(el);
+      const kind = outX ? (fixed ? 'fixed-x' : 'element-x') : 'fixed-y';
+      const v = outX ? `left ${r.left.toFixed(0)} right ${r.right.toFixed(0)} (뷰포트 폭 ${vw})` : `top ${r.top.toFixed(0)} bottom ${r.bottom.toFixed(0)} (뷰포트 높이 ${vh})`;
+      out.findings.push({ check: 'overflow', kind, sc: '1.4.10', selector: sel(el), name: name(el).slice(0, 30), value: v });
+    }
+    out.examined.overflow = n;
+  };
+
+  // ───────── (b) 한 줄 ─────────
+  const textRects = (el: Element): DOMRect[] => {
+    const rects: DOMRect[] = [];
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let t = w.nextNode(); t; t = w.nextNode()) {
+      if (!t.textContent?.trim()) continue;
+      const p = t.parentElement;
+      if (!p || !shown(p) || srOnly(p)) continue;
+      const rg = document.createRange();
+      rg.selectNodeContents(t);
+      for (const r of rg.getClientRects()) if (r.width > 0.5 && r.height > 0.5) rects.push(r);
+    }
+    return rects;
+  };
+  const lineCount = (rects: DOMRect[]) => {
+    const cs = [...rects].sort((a, b) => a.top + a.height / 2 - (b.top + b.height / 2));
+    let lines = 0;
+    let last = -Infinity;
+    let lastH = 0;
+    for (const r of cs) {
+      const c = r.top + r.height / 2;
+      if (c - last > Math.max(lastH, r.height) * 0.5) {
+        lines++;
+        last = c;
+        lastH = r.height;
+      }
+    }
+    return lines;
+  };
+  const oneLine = (out: StaticResult, selectors: string[]) => {
+    let n = 0;
+    const els = new Set<Element>();
+    for (const s of selectors) for (const el of document.querySelectorAll(s)) els.add(el);
+    for (const el of els) {
+      if (!shown(el) || srOnly(el)) continue;
+      const rects = textRects(el);
+      if (!rects.length) continue;
+      n++;
+      const lines = lineCount(rects);
+      const base = { check: 'one-line' as const, sc: '1.4.4/1.4.10', selector: sel(el), name: name(el).slice(0, 30) };
+      if (lines > 1) {
+        out.findings.push({ ...base, kind: 'wrap', value: `${lines}줄(높이 ${el.getBoundingClientRect().height.toFixed(0)}px, 폭 ${el.getBoundingClientRect().width.toFixed(0)}px)` });
+        continue;
+      }
+      const er = el.getBoundingClientRect();
+      const left = Math.min(...rects.map((r) => r.left));
+      const right = Math.max(...rects.map((r) => r.right));
+      const cs = getComputedStyle(el);
+      // 의도한 말줄임(foundations §3.5)은 잘림으로 세지 않는다
+      if (cs.textOverflow === 'ellipsis') continue;
+      if (right > er.right + 1 || left < er.left - 1) {
+        out.findings.push({ ...base, kind: 'spill', value: `글자 ${left.toFixed(0)}~${right.toFixed(0)} > 상자 ${er.left.toFixed(0)}~${er.right.toFixed(0)}` });
+      } else if (cs.overflowX !== 'visible' && el.scrollWidth > el.clientWidth + 1) {
+        out.findings.push({ ...base, kind: 'clipped', value: `scrollWidth ${el.scrollWidth} > clientWidth ${el.clientWidth}` });
+      }
+    }
+    out.examined['one-line'] = n;
+  };
+
+  // ───────── (c) forced-colors 글자 ─────────
+  const forcedText = (out: StaticResult) => {
+    if (!matchMedia('(forced-colors: active)').matches) return;
+    const canvas = systemColor('Canvas');
+    const done = new Set<Element>();
+    let n = 0;
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let t = w.nextNode(); t; t = w.nextNode()) {
+      if (!t.textContent?.trim()) continue;
+      const p = t.parentElement;
+      if (!p || done.has(p)) continue;
+      done.add(p);
+      if (!shown(p) || srOnly(p)) continue;
+      const cs = getComputedStyle(p);
+      const fg = rgba(cs.color);
+      // 일부러 숨긴 글자(color: transparent, 폭 유지용)는 잴 것이 없다
+      if (fg[3] < 0.1) continue;
+      n++;
+      // Chromium은 forced-color-adjust: auto인 글자 아래에 Canvas색 받침(backplate)을 그린다(DF-01 원인을 탐침으로 확인:
+      // 글자 color = HighlightText = Canvas → 흰 사각형만 보인다). none이면 받침이 없어 실제 배경이 글자 뒤에 온다
+      const backplate = cs.forcedColorAdjust !== 'none';
+      const bg = backplate ? canvas : effectiveBg(p, canvas);
+      const r = ratio(fg, bg);
+      if (r < 3) {
+        out.findings.push({
+          check: 'forced-text',
+          kind: backplate ? 'backplate' : 'background',
+          sc: '1.4.3/1.4.11',
+          selector: sel(p),
+          name: name(p).slice(0, 30),
+          value: `글자 ${hex(fg)} / ${backplate ? '받침(Canvas)' : '배경'} ${hex(bg)} 대비 ${r.toFixed(2)}:1`,
+        });
+      }
+    }
+    out.examined['forced-text'] = n;
+  };
+
+  // ───────── (g) 대상 크기 ─────────
+  const targetSize = (out: StaticResult, selector: string) => {
+    const MIN = 24;
+    type T = { el: Element; r: DOMRect; small: boolean };
+    const list: T[] = [];
+    const seen = new Set<Element>();
+    for (const raw of document.querySelectorAll(selector)) {
+      if ((raw as HTMLButtonElement).disabled || raw.closest('[inert]')) continue;
+      let el: Element | null = raw;
+      // 숨긴 입력(라디오·스위치)은 눈에 보이는 label이 대상이다
+      if (!shown(raw) || srOnly(raw)) {
+        el = (raw as HTMLInputElement).labels?.[0] ?? raw.closest('label');
+        if (!el || !shown(el)) continue;
+      }
+      if (seen.has(el)) continue;
+      seen.add(el);
+      const r = el.getBoundingClientRect();
+      list.push({ el, r, small: r.width < MIN - 0.5 || r.height < MIN - 0.5 });
+    }
+    const dist = (x: number, y: number, r: DOMRect) => Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
+    for (const t of list) {
+      if (!t.small) continue;
+      const cs = getComputedStyle(t.el);
+      // 문장 안 인라인 대상은 예외(2.5.8 Inline)
+      if (cs.display === 'inline' && [...(t.el.parentElement?.childNodes ?? [])].some((c) => c !== t.el && c.nodeType === 3 && c.textContent?.trim())) continue;
+      const cx0 = t.r.left + t.r.width / 2;
+      const cy0 = t.r.top + t.r.height / 2;
+      // 간격 예외: 지름 24 원이 다른 대상이나 다른 작은 대상의 원과 겹치지 않으면 통과
+      const near = list.find(
+        (o) => o !== t && !o.el.contains(t.el) && !t.el.contains(o.el) && (dist(cx0, cy0, o.r) < MIN / 2 || (o.small && Math.hypot(cx0 - (o.r.left + o.r.width / 2), cy0 - (o.r.top + o.r.height / 2)) < MIN)),
+      );
+      if (!near) continue;
+      out.findings.push({
+        check: 'target-size',
+        kind: 'small',
+        sc: '2.5.8',
+        selector: sel(t.el),
+        name: name(t.el).slice(0, 30),
+        value: `${t.r.width.toFixed(1)}×${t.r.height.toFixed(1)}px, 24px 원 안에 다른 대상(${sel(near.el).split(' > ').pop()})`,
+      });
+    }
+    out.examined['target-size'] = list.length;
+  };
+
+  const staticChecks = (opts: { oneLine: string[]; targets: string }): StaticResult => {
+    const out: StaticResult = {
+      findings: [],
+      examined: {},
+      env: {
+        innerWidth: innerWidth,
+        innerHeight: innerHeight,
+        dpr: devicePixelRatio,
+        forced: matchMedia('(forced-colors: active)').matches,
+        contrastMore: matchMedia('(prefers-contrast: more)').matches,
+        dark: matchMedia('(prefers-color-scheme: dark)').matches,
+        textScale: document.documentElement.getAttribute('data-text-scale'),
+      },
+    };
+    overflow(out);
+    oneLine(out, opts.oneLine);
+    forcedText(out);
+    targetSize(out, opts.targets);
+    return out;
+  };
+
+  // ───────── 대화상자·포커스 ─────────
+  const modalEl = (): Element | null => {
+    const ms = [...document.querySelectorAll('[aria-modal="true"], dialog[open]')].filter((m) => shown(m));
+    return ms.length ? ms[ms.length - 1] : null;
+  };
+
+  const focusInfo = (): FocusInfo => {
+    const el = document.activeElement;
+    const m = modalEl();
+    const info: FocusInfo = { none: true, selector: '', name: '', tag: '', inModal: null, modal: m ? sel(m) : null, focusVisible: false, indicator: null, problems: [], notes: [] };
+    if (!el || el === document.body || el === document.documentElement) return info;
+    info.none = false;
+    info.selector = sel(el);
+    info.name = name(el).slice(0, 40);
+    info.tag = el.tagName.toLowerCase();
+    info.inModal = m ? m.contains(el) : null;
+    info.focusVisible = el.matches(':focus-visible');
+    const forced = matchMedia('(forced-colors: active)').matches;
+    const canvas = systemColor('Canvas');
+    // 표시를 찾을 요소: 자신 → 숨긴 입력이면 label → 부모·조부모(겉 상자가 :has(:focus-visible)로 링을 그린다:
+    // 라디오·스위치, 그리고 .field-wrap:has(input:focus-visible) — 1차 실행 표본에서 쿠키 칸 input이 no-indicator로 잡힌 오탐).
+    // 조상은 outline만 인정한다(카드 그림자처럼 늘 있는 box-shadow를 표시로 오인하지 않게)
+    const hidden = !shown(el) || srOnly(el);
+    const cands: Element[] = [el];
+    const lab = hidden ? ((el as HTMLInputElement).labels?.[0] ?? el.closest('label')) : null;
+    if (lab) cands.push(lab);
+    if (el.parentElement) cands.push(el.parentElement);
+    if (el.parentElement?.parentElement) cands.push(el.parentElement.parentElement);
+    // <video controls>·<audio controls>: Tab이 브라우저 내장 컨트롤(shadow DOM) 안으로 들어가 호스트는 :focus-visible이 아니고
+    // 링은 내장 컨트롤이 그린다. DOM으로 잴 수 없으므로 표시 판정을 하지 않고 메모만 남긴다(자동 판정 밖)
+    const uaControls = (el instanceof HTMLMediaElement && el.controls && !el.matches(':focus-visible'));
+    if (uaControls) info.notes.push('내장 미디어 컨트롤 안의 포커스: 표시 판정 밖');
+    for (const c of uaControls ? [] : cands) {
+      const ancestor = c !== el && c !== lab;
+      const cs = getComputedStyle(c);
+      const ow = parseFloat(cs.outlineWidth);
+      const oc = rgba(cs.outlineColor);
+      if (cs.outlineStyle !== 'none' && ow >= 1 && oc[3] > 0.1) {
+        info.indicator = { on: c === el ? 'self' : sel(c), kind: 'outline' };
+        // 링 색이 링 뒤 배경과 같으면 안 보인다(대비 1.1 미만)
+        const bg = effectiveBg(c.parentElement, canvas);
+        const rr = ratio(oc, bg);
+        if (rr < 1.1) info.problems.push({ kind: 'ring-same-as-bg', sc: '2.4.7', value: `링 ${hex(oc)} / 배경 ${hex(bg)} 대비 ${rr.toFixed(2)}` });
+        // 1.4.11: 링(포커스 표시)은 붙은 색과 3:1 이상. offset이 있으면 링 뒤는 부모 쪽 배경, 없으면 요소 자신의 면과도 붙는다
+        else if (rr < 3) info.problems.push({ kind: 'ring-low-contrast', sc: '1.4.11', value: `링 ${hex(oc)} / 배경 ${hex(bg)} 대비 ${rr.toFixed(2)}:1 < 3` });
+        else if (parseFloat(cs.outlineOffset) <= 0 && c === el) {
+          const own = rgba(cs.backgroundColor);
+          if (own[3] >= 0.5 && ratio(oc, own) < 3) info.problems.push({ kind: 'ring-low-contrast', sc: '1.4.11', value: `링 ${hex(oc)} / 요소 면 ${hex(own)} 대비 ${ratio(oc, own).toFixed(2)}:1 < 3(offset 0)` });
+        }
+        // 링이 자르는 조상(overflow ≠ visible) 안에서 네 변 모두 잘리면 안 보인다
+        const ext = parseFloat(cs.outlineOffset) + ow;
+        const r = c.getBoundingClientRect();
+        for (let a = c.parentElement; a && a !== document.body; a = a.parentElement) {
+          const acs = getComputedStyle(a);
+          if (!clips(acs, 'x') && !clips(acs, 'y')) continue;
+          const ar = a.getBoundingClientRect();
+          const sides = [r.left - ext < ar.left - 0.5, r.right + ext > ar.right + 0.5, r.top - ext < ar.top - 0.5, r.bottom + ext > ar.bottom + 0.5].filter(Boolean).length;
+          if (sides === 4 && ext > 0) info.problems.push({ kind: 'ring-clipped', sc: '2.4.7', value: `링이 ${sel(a).split(' > ').pop()} 안에서 네 변 모두 잘림` });
+          else if (sides > 0) info.notes.push(`링 ${sides}변이 ${sel(a).split(' > ').pop()}에 잘림`);
+          break;
+        }
+        break;
+      }
+      // forced-colors에서 box-shadow는 그려지지 않는다(E-KO-25)
+      if (!forced && !ancestor && cs.boxShadow !== 'none') {
+        info.indicator = { on: c === el ? 'self' : sel(c), kind: 'box-shadow' };
+        break;
+      }
+    }
+    if (!info.indicator && !uaControls) info.problems.push({ kind: 'no-indicator', sc: '2.4.7', value: `outline·box-shadow 없음(focus-visible=${info.focusVisible})` });
+    // 2.4.11: 포커스된 요소(숨긴 입력이면 label)가 다른 요소에 통째로 덮이거나 뷰포트 밖이면 실패
+    const target = hidden ? (lab ?? el.parentElement ?? el) : el;
+    const r = target.getBoundingClientRect();
+    const vw = document.documentElement.clientWidth;
+    const vh = document.documentElement.clientHeight;
+    const L = Math.max(r.left, 0);
+    const R = Math.min(r.right, vw);
+    const T = Math.max(r.top, 0);
+    const B = Math.min(r.bottom, vh);
+    if (R - L < 1 || B - T < 1) {
+      info.problems.push({ kind: 'offscreen', sc: '2.4.11', value: `상자 ${r.left.toFixed(0)},${r.top.toFixed(0)} ${r.width.toFixed(0)}×${r.height.toFixed(0)}가 뷰포트(${vw}×${vh}) 밖` });
+    } else {
+      const ins = 2;
+      const pts: [number, number][] = [
+        [(L + R) / 2, (T + B) / 2],
+        [L + ins, T + ins],
+        [R - ins, T + ins],
+        [L + ins, B - ins],
+        [R - ins, B - ins],
+      ];
+      const covers: string[] = [];
+      for (const [x, y] of pts) {
+        const hit = document.elementFromPoint(x, y);
+        if (!hit || hit === target || target.contains(hit) || hit.contains(target) || el.contains(hit)) continue;
+        covers.push(sel(hit).split(' > ').slice(-2).join(' > '));
+      }
+      if (covers.length === pts.length) info.problems.push({ kind: 'obscured', sc: '2.4.11', value: `다섯 점 모두 덮임: ${[...new Set(covers)].join(' | ')}` });
+      else if (covers.length) info.notes.push(`일부 덮임(${covers.length}/5): ${[...new Set(covers)].join(' | ')}`);
+    }
+    return info;
+  };
+
+  window.__vf = { sel, name, staticChecks, focusInfo, modal: () => (modalEl() ? sel(modalEl()!) : null) };
+}

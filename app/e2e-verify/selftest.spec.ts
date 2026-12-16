@@ -1,0 +1,361 @@
+// 음성 대조(고정 통과 방지): 합성 HTML에 결함을 일부러 넣고 점검이 그것을 잡는지, 결함 없는 쌍둥이는 잡지 않는지 본다.
+// 점검 코드(page-checks.ts·focus-walk.ts)나 대상 목록(rules.ts)이 망가져 아무것도 못 잡게 되면 여기가 먼저 빨개진다.
+import { expect, test, type Page } from '@playwright/test';
+import { walkFocus } from './focus-walk';
+import { installHelpers, type Finding, type StaticResult } from './page-checks';
+import { installHelpers2, type Static2Result } from './layout-checks';
+import { ONE_LINE, TARGETS } from './rules';
+
+// 이 파일의 시험은 한 worker에서 차례로 돈다: 4 worker로 나눠 돌리면 포커스(:focus-visible)·비텍스트 시험이 가끔 다르게 나왔다(2026-12-16, 3/27 실패 → 다시 돌리면 통과)
+test.describe.configure({ mode: 'default' });
+
+const run = async (page: Page, html: string): Promise<StaticResult> => {
+  await page.setContent(`<!doctype html><html><head><style>
+    body{margin:0;font:16px/20px sans-serif}
+    :focus-visible{outline:2px solid #0067df;outline-offset:2px}
+  </style></head><body>${html}</body></html>`);
+  await page.evaluate(installHelpers);
+  return page.evaluate(([oneLine, targets]) => window.__vf.staticChecks({ oneLine, targets }), [ONE_LINE, TARGETS] as const);
+};
+const has = (fs: Finding[], check: string, kind: string, sel: RegExp) => fs.some((f) => f.check === check && f.kind === kind && sel.test(f.selector));
+
+test.use({ viewport: { width: 320, height: 256 } });
+
+test('넘침: 고정 층이 뷰포트를 넘으면 잡고, max-width로 줄인 쌍둥이는 잡지 않는다', async ({ page }) => {
+  const r = await run(page, `<div style="position:fixed;inset:0;display:grid;place-items:center">
+      <div class="bad" style="width:440px;max-width:calc(100% - 24px)">넓은 상자</div></div>
+    <div style="position:fixed;inset:0;display:grid;place-items:center;pointer-events:none">
+      <div class="good" style="width:min(440px,calc(100vw - 24px))">좁은 상자</div></div>`);
+  expect(has(r.findings, 'overflow', 'fixed-x', /\.bad/)).toBe(true);
+  expect(has(r.findings, 'overflow', 'fixed-x', /\.good/)).toBe(false);
+  expect(r.examined.overflow).toBeGreaterThan(0);
+});
+
+test('넘침: 문서 가로 스크롤을 잡는다', async ({ page }) => {
+  const r = await run(page, `<div style="width:600px">넓은 본문</div>`);
+  expect(has(r.findings, 'overflow', 'doc-scroll', /html|body/)).toBe(true);
+});
+
+test('한 줄: 좁은 퍼센트 칸의 감김과 버튼 라벨 넘침을 잡고, 넉넉한 쌍둥이는 잡지 않는다', async ({ page }) => {
+  const r = await run(page, `
+    <span class="job-pct bad-pct" style="display:inline-block;width:20px;font-size:24px;line-height:30px;overflow-wrap:anywhere">57%</span>
+    <span class="job-pct good-pct" style="display:inline-block;white-space:nowrap">57%</span>
+    <button class="btn bad-btn" style="width:40px;white-space:nowrap;overflow:visible">아주 긴 라벨</button>
+    <button class="btn good-btn">짧음</button>`);
+  expect(has(r.findings, 'one-line', 'wrap', /bad-pct/)).toBe(true);
+  expect(has(r.findings, 'one-line', 'spill', /bad-btn/)).toBe(true);
+  expect(r.findings.some((f) => /good-/.test(f.selector) && f.check === 'one-line')).toBe(false);
+});
+
+test('forced: HighlightText 글자가 Canvas 받침 위에 오면 잡고, forced-color-adjust: none 쌍둥이는 잡지 않는다', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  const r = await run(page, `
+    <button class="bad" style="background:Highlight;color:HighlightText">받기</button>
+    <button class="good" style="forced-color-adjust:none;background:Highlight;color:HighlightText">받기</button>
+    <p class="plain">보통 글자</p>`);
+  expect(has(r.findings, 'forced-text', 'backplate', /\.bad/)).toBe(true);
+  expect(r.findings.some((f) => f.check === 'forced-text' && /\.good|\.plain/.test(f.selector))).toBe(false);
+});
+
+test('forced: forced가 아니면 이 점검은 돌지 않는다', async ({ page }) => {
+  const r = await run(page, `<button style="background:Highlight;color:HighlightText">받기</button>`);
+  expect(r.examined['forced-text']).toBeUndefined();
+});
+
+test('대상 크기: 붙은 작은 대상은 잡고, 홀로 떨어진 작은 대상(간격 예외)과 24px 대상은 잡지 않는다', async ({ page }) => {
+  const r = await run(page, `
+    <button class="bad1" style="position:absolute;left:10px;top:10px;width:16px;height:16px;padding:0"></button>
+    <button class="bad2" style="position:absolute;left:28px;top:10px;width:16px;height:16px;padding:0"></button>
+    <button class="lone" style="position:absolute;left:200px;top:200px;width:16px;height:16px;padding:0"></button>
+    <button class="big" style="position:absolute;left:100px;top:100px;width:24px;height:24px;padding:0"></button>`);
+  expect(has(r.findings, 'target-size', 'small', /bad1/)).toBe(true);
+  expect(has(r.findings, 'target-size', 'small', /bad2/)).toBe(true);
+  expect(r.findings.some((f) => f.check === 'target-size' && /lone|big/.test(f.selector))).toBe(false);
+});
+
+test('포커스: 링을 끈 버튼과 고정 막에 덮인 버튼을 잡고, 보통 버튼은 잡지 않는다', async ({ page }) => {
+  await run(page, `
+    <button class="ok" style="margin:20px">보통</button>
+    <button class="noring" style="margin:20px;outline:none!important">링 없음</button>
+    <div style="box-shadow:0 0 4px #000"><button class="shadowparent" style="outline:none!important">그림자 부모</button></div>
+    <style>.fw:has(input:focus-visible){outline:2px solid #0067df} .fw input:focus-visible{outline-color:transparent}</style>
+    <div class="fw" style="display:inline-block"><input class="wrapped" aria-label="겉 상자 링"></div>
+    <button class="under" style="position:absolute;left:20px;top:150px">덮임</button>
+    <div style="position:fixed;left:0;top:130px;width:320px;height:80px;background:#eee">고정 막</div>`);
+  const w = await walkFocus(page);
+  expect(has(w.findings, 'focus-visible', 'no-indicator', /noring/)).toBe(true);
+  expect(has(w.findings, 'focus-obscured', 'obscured', /under/)).toBe(true);
+  // 조상의 늘 있는 그림자는 표시로 치지 않는다
+  expect(has(w.findings, 'focus-visible', 'no-indicator', /shadowparent/)).toBe(true);
+  // 겉 상자가 :has(:focus-visible)로 그리는 링은 표시로 친다
+  expect(w.findings.some((f) => /\.ok|wrapped/.test(f.selector))).toBe(false);
+  expect(w.stops).toBe(5);
+});
+
+test('대화상자: 가두지 않고 Esc도 받지 않는 모달은 잡는다', async ({ page }) => {
+  await run(page, `<button class="opener">열기</button>
+    <div role="dialog" aria-modal="true" class="leaky"><button class="in1">확인</button><button class="in2">취소</button></div>`);
+  await page.locator('.opener').focus();
+  await page.locator('.in1').focus();
+  const w = await walkFocus(page);
+  expect(w.findings.some((f) => f.check === 'dialog' && f.kind === 'trap')).toBe(true);
+  expect(w.findings.some((f) => f.check === 'dialog' && f.kind === 'esc')).toBe(true);
+});
+
+test('대화상자: 가두고 Esc로 닫고 여는 요소로 돌려주는 모달은 통과한다', async ({ page }) => {
+  await run(page, `<button class="opener">열기</button>
+    <div role="dialog" aria-modal="true" class="tight"><button class="in1">확인</button><button class="in2">취소</button></div>
+    <script>
+      const d = document.querySelector('.tight'), o = document.querySelector('.opener');
+      d.addEventListener('keydown', (e) => {
+        const b = [...d.querySelectorAll('button')];
+        if (e.key === 'Tab') { e.preventDefault(); const i = b.indexOf(document.activeElement); b[(i + (e.shiftKey ? -1 : 1) + b.length) % b.length].focus(); }
+        if (e.key === 'Escape') { d.remove(); o.focus(); }
+      });
+    </script>`);
+  await page.locator('.opener').focus();
+  await page.locator('.in1').focus();
+  const w = await walkFocus(page);
+  expect(w.findings.filter((f) => f.check === 'dialog')).toEqual([]);
+});
+
+// ───────── 2차 점검(layout-checks.ts) 음성 대조 ─────────
+const run2 = async (page: Page, html: string, css = ''): Promise<Static2Result> => {
+  await page.setContent(`<!doctype html><html><head><style>
+    body{margin:0;font:16px/20px system-ui, 'Malgun Gothic', sans-serif}
+    :focus-visible{outline:2px solid #0067df;outline-offset:2px}
+    ${css}
+  </style></head><body>${html}</body></html>`);
+  await page.evaluate(installHelpers);
+  await page.evaluate(installHelpers2);
+  return page.evaluate((targets) => window.__vf2.run({ targets }), TARGETS);
+};
+const hit = (r: Static2Result, check: string, kind: string, sel: RegExp) => r.findings.some((f) => f.check === check && f.kind === kind && sel.test(f.selector));
+
+test('겹침: 위치선(pointer-events: none)이 글자를 덮거나 상자가 단추 가운데를 덮으면 잡고, 옆에 둔 쌍둥이는 잡지 않는다', async ({ page }) => {
+  const r = await run2(page, `
+    <div style="position:relative;height:40px"><span class="bad-label">1:15:00</span>
+      <div style="position:absolute;left:10px;top:0;width:3px;height:30px;background:#0067df;pointer-events:none"></div></div>
+    <div style="position:relative;height:40px"><span class="good-label">1:15:00</span>
+      <div style="position:absolute;left:120px;top:0;width:3px;height:30px;background:#0067df;pointer-events:none"></div></div>
+    <div style="position:relative;height:40px"><button class="bad-btn" style="width:120px">눌러 주세요</button>
+      <div style="position:absolute;left:40px;top:0;width:40px;height:40px;background:#fff"></div></div>
+    <div style="position:relative;height:40px"><button class="good-btn" style="width:120px">눌러 주세요</button>
+      <div style="position:absolute;left:160px;top:0;width:40px;height:40px;background:#fff"></div></div>`);
+  expect(hit(r, 'overlap', 'text-covered', /bad-label/)).toBe(true);
+  expect(hit(r, 'overlap', 'control-covered', /bad-btn/)).toBe(true);
+  expect(r.findings.some((f) => f.check === 'overlap' && /good-/.test(f.selector))).toBe(false);
+});
+
+test('겹침: 뷰포트를 덮는 덮개가 통째로 덮은 것은 세지 않고, 덮개의 점선이 가로지른 글자는 잡는다', async ({ page }) => {
+  const r = await run2(
+    page,
+    `<p class="crossed" style="margin:0;padding-top:2px">가로지르는 글자 줄</p><p class="under" style="margin-top:80px">덮개 아래 글자</p>
+     <div class="ov" style="position:fixed;inset:0"></div>`,
+    `.ov::before{content:'';position:absolute;left:8px;right:8px;top:10px;bottom:8px;border:2px dashed #0067df}`,
+  );
+  expect(hit(r, 'overlap', 'text-covered', /crossed/)).toBe(true);
+  expect(hit(r, 'overlap', 'text-covered', /under/)).toBe(false);
+  // 불투명 덮개가 통째로 덮은 글자는 의도한 덮개다
+  const full = await run2(page, '<p class="hidden-under" style="margin-top:80px">덮개 아래 글자</p><div style="position:fixed;inset:0;background:#fff"></div>');
+  expect(full.findings.some((f) => f.check === 'overlap')).toBe(false);
+});
+
+test('고정 줄: 붙은 머리·바닥 줄이 높이의 절반 넘게 먹으면 잡고, 얇은 쌍둥이는 잡지 않는다', async ({ page }) => {
+  const page2 = async (h: number) =>
+    run2(page, `<div class="sc" style="height:256px;overflow:auto"><div style="position:sticky;top:0;height:${h}px;background:#eee">머리</div>
+      <p style="height:600px">긴 내용</p><div style="position:sticky;bottom:0;height:${h}px;background:#eee">바닥</div></div>`);
+  expect(hit(await page2(70), 'sticky', 'budget', /\.sc/)).toBe(true);
+  expect(hit(await page2(30), 'sticky', 'budget', /\.sc/)).toBe(false);
+});
+
+test('고정 줄: 위에 붙은 줄의 아랫변이 글자 줄을 가로지르면 잡고, 줄 아래에서 시작하는 글자는 잡지 않는다', async ({ page }) => {
+  const at = async (scroll: number) => {
+    await run2(page, `<div class="sc" style="height:256px;overflow:auto"><div style="position:sticky;top:0;height:40px;background:#eee">머리</div>
+      <p class="line" style="margin:0;padding-top:60px;line-height:20px">반쯤 가려질 글자 줄</p><p style="height:600px"></p></div>`);
+    return page.evaluate((s) => {
+      document.querySelector('.sc')!.scrollTop = s;
+      return window.__vf2.run({ targets: 'button' });
+    }, scroll);
+  };
+  // 머리 줄(40px)도 흐름 안에 있어 글자 줄은 100px에서 시작한다: 75만큼 내리면 25~45로 머리 줄 아랫변(40)에 걸친다
+  expect(hit(await at(75), 'sticky', 'cut', /\.line/)).toBe(true);
+  expect(hit(await at(0), 'sticky', 'cut', /\.line/)).toBe(false);
+});
+
+test('막힌 이유: aria-describedby 이유가 바닥 고정 줄에 덮이면 잡고, 보이는 쌍둥이는 잡지 않는다', async ({ page }) => {
+  const r = await run2(page, `<div style="height:256px;overflow:auto"><p style="height:190px;margin:0"></p>
+      <p id="why1" style="margin:0">이름을 넣으면 받을 수 있어요</p><p style="height:400px"></p>
+      <div style="position:sticky;bottom:0;height:60px;background:#fff"><button class="bad" aria-disabled="true" aria-describedby="why1">받기</button></div></div>`);
+  expect(hit(r, 'sticky', 'reason-hidden', /\.bad/)).toBe(true);
+  const g = await run2(page, `<p id="why2">이름을 넣으면 받을 수 있어요</p><button class="good" aria-disabled="true" aria-describedby="why2">받기</button>`);
+  expect(hit(g, 'sticky', 'reason-hidden', /\.good/)).toBe(false);
+});
+
+test('토스트: 끝까지 내려도 토스트 밑에 남는 단추는 잡고, 아래 여백이 있는 쌍둥이는 잡지 않는다', async ({ page }) => {
+  const at = (pad: number) =>
+    run2(page, `<div class="sc" style="height:256px;overflow:auto;padding-bottom:${pad}px;box-sizing:border-box"><p style="height:300px"></p><button class="last">마지막 단추</button></div>
+      <div style="position:fixed;left:0;right:0;bottom:8px"><div class="notice-toast" style="height:40px;background:#333;color:#fff">알림</div></div>`);
+  expect(hit(await at(0), 'toast', 'covers-end', /\.last/)).toBe(true);
+  expect(hit(await at(60), 'toast', 'covers-end', /\.last/)).toBe(false);
+});
+
+test('잘림: 말줄임 없는 읽기 전용 칸 값과 overflow: hidden에 반쯤 잘린 글자를 잡고, 말줄임·line-clamp 쌍둥이는 잡지 않는다', async ({ page }) => {
+  const long = 'https://example.invalid/'.padEnd(120, 'x');
+  const r = await run2(page, `
+    <input readonly class="bad-in" style="width:120px" value="${long}">
+    <input readonly class="good-in" style="width:120px;text-overflow:ellipsis" value="${long}">
+    <div style="height:30px;overflow:hidden;width:200px"><p class="bad-p" style="margin:0;line-height:20px">첫 줄 글자<br>둘째 줄 글자</p></div>
+    <div style="height:40px;overflow:hidden;width:200px"><p class="good-p" style="margin:0;line-height:20px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">첫 줄 글자<br>둘째 줄 글자<br>셋째 줄</p></div>`);
+  expect(hit(r, 'clip', 'input-value', /bad-in/)).toBe(true);
+  expect(hit(r, 'clip', 'text', /bad-p/)).toBe(true);
+  expect(r.findings.some((f) => f.check === 'clip' && /good-/.test(f.selector))).toBe(false);
+});
+
+test('글자 여백: 테두리 있는 단추의 글자가 변에 닿으면 잡고, 안쪽 여백이 있는 쌍둥이는 잡지 않는다', async ({ page }) => {
+  const r = await run2(page, `
+    <button class="bad" style="border:1px solid #000;padding:0;font-size:20px;line-height:1;background:#fff">값을 찾는 방법</button>
+    <button class="good" style="border:1px solid #000;padding:4px 10px;font-size:20px;line-height:1;background:#fff">값을 찾는 방법</button>`);
+  expect(hit(r, 'text-inset', 'touch', /\.bad/)).toBe(true);
+  expect(hit(r, 'text-inset', 'touch', /\.good/)).toBe(false);
+});
+
+test('비텍스트 대비: 흐린 칸 경계·흐린 아이콘·0% 트랙·트랙과 같은 채움을 잡고, 3:1 쌍둥이는 잡지 않는다', async ({ page }) => {
+  const svg = (c: string) => `<svg width="16" height="16" viewBox="0 0 16 16"><path d="M2 2L14 14" stroke="${c}" stroke-width="2"/></svg>`;
+  const r = await run2(page, `
+    <input class="bad-in" aria-label="흐린 칸" style="border:1px solid #e0e0e0;background:#fff">
+    <input class="good-in" aria-label="진한 칸" style="border:1px solid #767676;background:#fff">
+    <button class="bad-ic" aria-label="흐린 아이콘" style="border:0;background:#fff">${svg('#cccccc')}</button>
+    <button class="good-ic" aria-label="진한 아이콘" style="border:0;background:#fff">${svg('#333333')}</button>
+    <div class="bad-tr" role="progressbar" aria-label="트랙" style="height:6px;width:100px;background:#f3f3f3"></div>
+    <div class="good-tr" role="progressbar" aria-label="트랙" style="height:6px;width:100px;background:#fff;border:1px solid #767676"></div>
+    <div class="bad-fill" role="progressbar" aria-label="채움" style="height:6px;width:100px;background:#fff;border:1px solid #767676"><div style="height:6px;width:50px;background:#fff"></div></div>
+    <div class="good-fill" role="progressbar" aria-label="채움" style="height:6px;width:100px;background:#fff;border:1px solid #767676"><div style="height:6px;width:50px;background:#0067df"></div></div>`);
+  expect(hit(r, 'nontext', 'field', /bad-in/)).toBe(true);
+  expect(hit(r, 'nontext', 'icon', /bad-ic/)).toBe(true);
+  expect(hit(r, 'nontext', 'progress-track', /bad-tr/)).toBe(true);
+  expect(hit(r, 'nontext', 'progress-fill', /bad-fill/)).toBe(true);
+  expect(r.findings.some((f) => f.check === 'nontext' && /good-/.test(f.selector))).toBe(false);
+});
+
+test('비텍스트 대비: forced-colors에서도 같은 계산을 한다(시스템 색으로 강제된 칸 경계는 통과)', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  const r = await run2(page, `<input class="f-in" aria-label="칸" style="border:1px solid #e0e0e0">`);
+  expect(r.examined.nontext).toBeGreaterThan(0);
+  expect(hit(r, 'nontext', 'field', /f-in/)).toBe(false);
+});
+
+test('포커스 링 대비: 흐린 링(3:1 미만)은 잡고, 진한 링은 잡지 않는다', async ({ page }) => {
+  await run(page, `<button class="faint" style="margin:20px">흐린 링</button><button class="strong" style="margin:20px">진한 링</button>
+    <style>.faint:focus-visible{outline-color:#cfe0ff}</style>`);
+  const w = await walkFocus(page);
+  expect(has(w.findings, 'nontext', 'ring-low-contrast', /faint/)).toBe(true);
+  expect(has(w.findings, 'nontext', 'ring-low-contrast', /strong/)).toBe(false);
+});
+
+test('상태 구별: 꾸밈 없는 aria-invalid·aria-disabled는 잡고, 꾸민 쌍둥이(전환이 걸려 있어도)는 잡지 않는다', async ({ page }) => {
+  const r = await run2(
+    page,
+    `<input class="bad-inv" aria-label="a" aria-invalid="true"><input class="good-inv" aria-label="b" aria-invalid="true">
+     <button class="bad-dis" aria-disabled="true">받기</button><button class="good-dis" aria-disabled="true">받기</button>
+     <button class="good-sw" role="switch" aria-checked="true" aria-label="스위치"></button>`,
+    `.good-inv[aria-invalid="true"]{border-color:#c00}
+     .good-dis[aria-disabled="true"]{opacity:.5}
+     .good-sw{width:32px;height:18px;border:1px solid #555;background:#fff;transition:background-color 1s}
+     .good-sw[aria-checked="true"]{background:#0067df}`,
+  );
+  expect(hit(r, 'state', 'same', /bad-inv/)).toBe(true);
+  expect(hit(r, 'state', 'same', /bad-dis/)).toBe(true);
+  expect(r.findings.some((f) => f.check === 'state' && /good-/.test(f.selector))).toBe(false);
+});
+
+test('상태 구별: forced에서 비활성 단추가 글자색만 바뀌고 테두리가 같으면 잡고, 테두리도 GrayText인 쌍둥이는 잡지 않는다', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  const r = await run2(
+    page,
+    `<button class="bad" disabled>시작 찍기</button><button class="good" disabled>시작 찍기</button>`,
+    `button{border:1px solid ButtonText;background:ButtonFace;color:ButtonText}
+     .bad:disabled{color:GrayText}
+     .good:disabled{color:GrayText;border-color:GrayText}`,
+  );
+  expect(hit(r, 'state', 'disabled-boundary', /\.bad/)).toBe(true);
+  expect(hit(r, 'state', 'disabled-boundary', /\.good/)).toBe(false);
+});
+
+// 글꼴 목록은 앱 --font-sans(tokens.css)와 같은 갈래: 컬러 이모지 글꼴이 목록에 있으면 ↩가 그쪽으로 그려진다
+test('상태 구별: 비활성 단추 안 컬러 글리프(↩)를 잡고, 보통 글자 쌍둥이는 잡지 않는다', async ({ page }) => {
+  const r = await run2(page, `<button class="bad" aria-disabled="true" style="color:#999;font:16px system-ui, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Segoe UI Emoji', sans-serif"><kbd style="font-family:inherit">⌘↩</kbd></button><button class="good" aria-disabled="true" style="color:#999;font:16px system-ui, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Segoe UI Emoji', sans-serif"><kbd style="font-family:inherit">Ctrl+Enter</kbd></button>`);
+  expect(r.findings.some((f) => f.kind === 'color-glyph' && /bad/.test(f.selector + f.name + f.value) && /↩/.test(f.value))).toBe(true);
+  expect(r.findings.some((f) => f.kind === 'color-glyph' && /Ctrl/.test(f.value))).toBe(false);
+});
+
+test('잘림: 막힌 이유 문장(aria-describedby 대상)이 말줄임으로 잘리면 잡고, title로 전문을 주는 쌍둥이·제목 말줄임은 잡지 않는다', async ({ page }) => {
+  const st = 'display:block;width:120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+  const r = await run2(page, `
+    <article aria-describedby="why-bad"><span id="why-bad" class="bad" style="${st}">지금 로그인한 채널로는 이어받을 수 없는 영상이에요</span></article>
+    <article aria-describedby="why-good"><span id="why-good" class="good" title="지금 로그인한 채널로는 이어받을 수 없는 영상이에요" style="${st}">지금 로그인한 채널로는 이어받을 수 없는 영상이에요</span></article>
+    <span class="title" style="${st}">아주 긴 영상 제목이라 말줄임이 걸리는 제목</span>`);
+  expect(hit(r, 'clip', 'ellipsis-reason', /why-bad/)).toBe(true);
+  expect(r.findings.some((f) => f.kind === 'ellipsis-reason' && /why-good|title/.test(f.selector))).toBe(false);
+});
+
+test('배치: 표시와 떨어진 라벨·칸 밖 ▾·좁은 열·들여 쓴 조작 칸·다른 자리 글 글꼴을 잡고, 바른 쌍둥이는 잡지 않는다', async ({ page }) => {
+  const r = await run2(
+    page,
+    `<label class="ch bad-ch"><input type="radio" class="sr" name="a"><span class="dot" aria-hidden="true"></span><span class="lab">긴 라벨</span></label>
+     <label class="ch good-ch"><input type="radio" class="sr" name="b"><span class="dot" aria-hidden="true"></span><span class="lab">짧은 라벨</span></label>
+     <div class="sw" style="position:relative;width:400px"><select class="bad-sel" style="width:120px"><option>하나</option></select><svg style="position:absolute;right:0;top:4px" width="16" height="16"></svg></div>
+     <div class="sw" style="position:relative;width:120px"><select class="good-sel" style="width:120px"><option>하나</option></select><svg style="position:absolute;right:4px;top:4px" width="16" height="16"></svg></div>
+     <div style="width:60px"><p class="bad-sq" style="margin:0">아주 긴 라벨이 좁은 열에 들어가 여러 줄로 쪼개지는 모습을 만든다</p></div>
+     <div class="row" style="display:block"><div class="row-main">라벨</div><div class="row-control bad-ind" style="margin-left:28px"><input aria-label="x"></div></div>
+     <div class="row" style="display:block"><div class="row-main">라벨</div><div class="row-control good-ind"><input aria-label="y"></div></div>
+     <input class="field good-ph" placeholder="여기에 입력해요"><input class="field good-ph2" placeholder="여기에 입력해요"><input class="field bad-ph" type="password" placeholder="여기에 입력해요" style="font-family:monospace">`,
+    `.sr{position:absolute;width:1px;height:1px;clip:rect(0 0 0 0);overflow:hidden}
+     .ch{display:flex;gap:8px;width:300px}.dot{flex:none;width:16px;height:16px;border:1px solid #555;border-radius:50%}
+     .bad-ch{flex-wrap:wrap}.bad-ch .lab{flex:1 0 100%}`,
+  );
+  expect(hit(r, 'layout', 'choice-detached', /bad-ch/)).toBe(true);
+  expect(hit(r, 'layout', 'select-arrow', /bad-sel/)).toBe(true);
+  expect(hit(r, 'layout', 'squeezed', /bad-sq/)).toBe(true);
+  expect(hit(r, 'layout', 'stack-indent', /bad-ind/)).toBe(true);
+  expect(hit(r, 'layout', 'placeholder-font', /bad-ph/)).toBe(true);
+  expect(r.findings.some((f) => f.check === 'layout' && /good-/.test(f.selector))).toBe(false);
+});
+
+test('배치: 글자 크기를 키웠을 때 고정 px 아이콘이 글자의 0.75배보다 작으면 잡고, 글자를 따라 커지는 쌍둥이는 잡지 않는다', async ({ page }) => {
+  await page.setContent('<!doctype html><html data-text-scale="x-large"><body></body></html>');
+  const r = await run2(page, `<button class="bad" style="font-size:24px"><svg width="14" height="14"></svg>받기</button>
+    <button class="good" style="font-size:24px"><svg style="width:1em;height:1em"></svg>받기</button>`);
+  // run2가 문서를 새로 쓰므로 속성을 다시 걸고 잰다
+  const r2 = await page.evaluate((targets) => {
+    document.documentElement.setAttribute('data-text-scale', 'x-large');
+    return window.__vf2.run({ targets });
+  }, TARGETS);
+  void r;
+  expect(r2.findings.some((f) => f.kind === 'fixed-icon' && /bad/.test(f.selector))).toBe(true);
+  expect(r2.findings.some((f) => f.kind === 'fixed-icon' && /good/.test(f.selector))).toBe(false);
+});
+
+test('영역 쌍: 고른 구간 안과 밖의 칠한 면이 같으면 잡고, 흐림 막이 칠해진 쌍둥이는 잡지 않는다', async ({ page }) => {
+  const scene = (dim: string) => `<div data-timeline style="position:relative;width:300px;height:40px">
+      <div class="lane-video" style="position:absolute;inset:0;background:#dbdbdb"></div>
+      <div class="dim" style="position:absolute;left:0;top:0;width:100px;height:40px;background:${dim}"></div>
+      <span class="band-in" style="position:absolute;left:100px;top:0;width:200px;height:2px;background:#085dc7"></span></div>`;
+  const regions = [{ name: '구간', inside: '[data-timeline] .band-in', outside: '[data-timeline] .dim', row: '[data-timeline] .lane-video' }];
+  await run2(page, scene('rgba(255,255,255,0)'));
+  const bad = await page.evaluate(([t, g]) => window.__vf2.run({ targets: t, regions: g }), [TARGETS, regions] as const);
+  expect(bad.findings.some((f) => f.kind === 'region-same')).toBe(true);
+  await run2(page, scene('rgba(255,255,255,.6)'));
+  const good = await page.evaluate(([t, g]) => window.__vf2.run({ targets: t, regions: g }), [TARGETS, regions] as const);
+  expect(good.findings.some((f) => f.kind === 'region-same')).toBe(false);
+});
+
+
+
+test('배치: 줄을 바꿔 오른쪽 끝에 붙은 조작 칸은 남는 칸이 넓으면(25% 초과) 들여 씀으로 치지 않고, 좁으면 잡는다', async ({ page }) => {
+  const row = (cls: string, w: number) => `<div class="row" style="display:flex;flex-wrap:wrap;width:400px"><div class="row-main" style="flex:1 1 100%">라벨</div>
+    <div class="row-control ${cls}" style="display:flex;margin-left:auto;width:${w}px"><button style="flex:1">조작</button></div></div>`;
+  const r = await run2(page, row('wide-gap', 150) + row('narrow-gap', 370));
+  expect(hit(r, 'layout', 'stack-indent', /narrow-gap/)).toBe(true);
+  expect(hit(r, 'layout', 'stack-indent', /wide-gap/)).toBe(false);
+});

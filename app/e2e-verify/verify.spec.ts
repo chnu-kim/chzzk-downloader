@@ -1,0 +1,225 @@
+// 장면 × 조건 점검. 한 테스트 = (조건 프로젝트, 장면). 순서:
+//   1) 조건이 실제로 걸렸는지(뷰포트·배율·forced·contrast·글자 크기) — 안 걸렸으면 condition 실패(조용한 통과 방지)
+//   2) 정적 점검(page-checks.ts: 넘침·한 줄·forced 글자·대상 크기) + axe
+//   3) 대화상자: 첫 포커스가 대화상자 안
+//   4) Tab 순회: 포커스마다 보이는 표시·가려짐, 대화상자면 밖으로 새지 않음(가둠). Shift+Tab 한 번도 안에 머묾
+//   5) 대화상자: Esc로 닫히고 포커스가 body로 떨어지지 않음
+//   6) 토스트 장면: 토스트를 띄운 뒤 정적 점검을 다시
+// 발견은 VERIFY_OUT/raw/<조건>__<장면>.json, 실패가 있으면 같은 이름 PNG. 허용 목록(rules.ts)에 없는 발견이 있으면 테스트 실패.
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { test, expect, type Page } from '@playwright/test';
+import { LOADER_DELAY_MS } from '../e2e/copy';
+import type { App } from '../e2e/fixtures';
+import { MOCK_BUNDLE } from '../e2e/global-setup';
+import type { E2EController, Scenario } from '../e2e/mock/backend';
+import { SCREENS, scenarioFor, type Env, type Screen } from '../e2e/screens-data';
+import type { Cond } from './conditions';
+import { focusLogInit, walkFocus } from './focus-walk';
+import { installHelpers, type Finding, type StaticResult } from './page-checks';
+import { installHook } from './ipc-hook';
+import { installHelpers2, type Static2Result } from './layout-checks';
+import { applyAllow, ONE_LINE, REGIONS, TARGETS } from './rules';
+import { EXTRA_SCENES, type VScene } from './scenes-extra';
+
+const require = createRequire(import.meta.url);
+const AXE = require.resolve('axe-core/axe.min.js');
+// verify.config.ts가 VERIFY_OUT 없이는 시작하지 않는다
+const OUT = process.env.VERIFY_OUT as string;
+
+function makeApp(page: Page): App {
+  return {
+    page,
+    async open(scenario: Scenario = {}) {
+      await page.addInitScript((s) => {
+        window.__E2E_SCENARIO__ = s;
+      }, scenario);
+      await page.addInitScript({ path: MOCK_BUNDLE });
+      await page.goto('/');
+      await page.waitForFunction(() => window.__e2e?.subscribed() === true);
+    },
+    ctl: <A, T>(fn: (c: E2EController, arg: A) => T | Promise<T>, arg: A) =>
+      page.evaluate(([src, a]) => (0, eval)(`(${src})`)(window.__e2e, a), [fn.toString(), arg] as const) as Promise<T>,
+    cmds: () => page.evaluate(() => window.__e2e.calls.map((c) => c.cmd)),
+    args: (cmd) => page.evaluate((c) => window.__e2e.calls.filter((x) => x.cmd === c).map((x) => x.args), cmd),
+    axe: async () => {
+      throw new Error('verify.spec은 runAxe를 쓴다');
+    },
+  };
+}
+
+/** 전환이 끝날 때까지(끝없이 도는 스피너는 빼고) */
+async function settleAnimations(page: Page) {
+  await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getComputedTiming().iterations === Infinity), null, { timeout: 5000 });
+}
+
+async function runAxe(page: Page): Promise<Finding[]> {
+  await page.addScriptTag({ path: AXE });
+  return page.evaluate(async () => {
+    type AxeNode = { target: string[]; html: string; any?: { message: string }[]; all?: { message: string }[]; none?: { message: string }[] };
+    type AxeV = { id: string; tags: string[]; nodes: AxeNode[] };
+    const r = await (window as unknown as { axe: { run: (c: unknown, o: unknown) => Promise<{ violations: AxeV[] }> } }).axe.run(document, {
+      runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
+      resultTypes: ['violations'],
+    });
+    return r.violations.flatMap((v) =>
+      v.nodes.map((n) => {
+        const msg = n.any?.[0]?.message ?? n.all?.[0]?.message ?? n.none?.[0]?.message ?? '';
+        const el = document.querySelector(n.target.join(' '));
+        return {
+          check: 'axe' as const,
+          kind: v.id,
+          sc: v.tags.filter((t) => /^wcag\d{3,4}$/.test(t)).map((t) => t.replace(/^wcag(\d)(\d)(\d+)$/, '$1.$2.$3')).join(',') || v.id,
+          selector: el ? window.__vf.sel(el) : n.target.join(' '),
+          name: el ? window.__vf.name(el).slice(0, 30) : '',
+          value: msg.slice(0, 200),
+        };
+      }),
+    );
+  });
+}
+
+async function shot(page: Page, file: string): Promise<string | null> {
+  try {
+    await page.screenshot({ path: file, animations: 'disabled', caret: 'hide', timeout: 15_000 });
+    return file;
+  } catch {
+    return null;
+  }
+}
+
+/** 커밋 장면(SCREENS) + 이 하네스의 장면(scenes-extra.ts). 같은 모양으로 맞춘다 */
+type AnyScene = Pick<Screen, 'id' | 'slug' | 'scenario' | 'os' | 'drive' | 'settle' | 'toastAction'> & { ready(page: Page): ReturnType<Screen['ready']>; url?: string; hook?: VScene['hook']; ref?: string };
+const ALL: AnyScene[] = [...SCREENS, ...EXTRA_SCENES.map((x) => ({ ...x, ready: x.ready ?? ((p: Page) => p.locator('body')) }))];
+const dup = ALL.map((s) => s.slug).filter((s, i, a) => a.indexOf(s) !== i);
+if (dup.length) throw new Error(`장면 slug 중복: ${dup.join(', ')}`);
+
+for (const screen of ALL) {
+  test(screen.slug, async ({ page }, info) => {
+    const c = info.project.metadata as Cond;
+    const tag = `${c.name}__${screen.slug}`;
+    const findings: Finding[] = [];
+    const notes: string[] = [];
+    const pngs: string[] = [];
+    const examined: Record<string, number> = {};
+    const add = (f: Finding, phase: string) => findings.push(applyAllow({ ...f, phase }, screen.slug, c.name));
+    page.on('pageerror', (e) => notes.push(`pageerror: ${e.message.slice(0, 200)}`));
+    mkdirSync(join(OUT, 'raw'), { recursive: true });
+    mkdirSync(join(OUT, 'png'), { recursive: true });
+
+    await page.emulateMedia({ colorScheme: c.scheme, forcedColors: c.forced ? 'active' : 'none', contrast: c.contrast ?? 'no-preference', reducedMotion: 'reduce' });
+    const app = makeApp(page);
+    const env: Env = { name: c.name, vp: c.vp, scheme: c.scheme, forced: c.forced, contrast: c.contrast, os: 'windows' };
+    const sc = scenarioFor(screen as Screen, env);
+    sc.settings = { ...sc.settings, textScale: c.textScale ?? 'default' };
+    let driven = true;
+    await page.addInitScript(focusLogInit);
+    if (screen.hook) await installHook(page, screen.hook);
+    if (screen.url) {
+      // 갤러리: 가짜 백엔드 없이 연다. 글자 크기는 앱 설정 대신 같은 속성(data-text-scale)을 직접 건다
+      await page.goto(screen.url);
+      if (c.textScale) await page.evaluate((v) => document.documentElement.setAttribute('data-text-scale', v), c.textScale);
+    } else await app.open(sc);
+    try {
+      await screen.drive?.(app, env);
+      await screen.ready(page).first().waitFor({ timeout: LOADER_DELAY_MS + 5_000 });
+      await page.evaluate(() => document.fonts.ready);
+      await screen.settle?.(page, env);
+      await settleAnimations(page);
+    } catch (e) {
+      driven = false;
+      notes.push(`장면 준비 실패: ${(e as Error).message.split('\n')[0]}`);
+    }
+
+    await page.evaluate(installHelpers);
+    // 탐침(조사용): VERIFY_PROBE=<js 파일>이면 장면이 준비된 순간 그 식을 평가해 probe/<태그>.json과 PNG를 남긴다(판정에는 안 쓴다)
+    if (process.env.VERIFY_PROBE) {
+      mkdirSync(join(OUT, 'probe'), { recursive: true });
+      const src = readFileSync(process.env.VERIFY_PROBE, 'utf8');
+      const r = await page.evaluate((code) => (0, eval)(code), src).catch((e) => String(e));
+      writeFileSync(join(OUT, 'probe', `${tag}.json`), JSON.stringify(r, null, 1));
+      await shot(page, join(OUT, 'probe', `${tag}.png`));
+    }
+    const st: StaticResult = await page.evaluate(([oneLine, targets]) => window.__vf.staticChecks({ oneLine, targets }), [ONE_LINE, TARGETS] as const);
+    Object.assign(examined, st.examined);
+
+    // 1) 조건이 실제로 걸렸는가
+    const want = { innerWidth: c.vp.width, innerHeight: c.vp.height, dpr: c.dpr, forced: !!c.forced, contrastMore: c.contrast === 'more', dark: c.scheme === 'dark', textScale: c.textScale ?? null };
+    for (const [k, v] of Object.entries(want)) {
+      const got = st.env[k as keyof typeof st.env];
+      // forced에서는 prefers-color-scheme을 Chromium이 시스템 쪽으로 둔다: dark 판정은 forced가 아닐 때만 본다
+      if (k === 'dark' && c.forced) continue;
+      if (got !== v) add({ check: 'condition', kind: 'not-applied', sc: '-', selector: k, name: '', value: `기대 ${v} 실제 ${got}` }, 'base');
+    }
+    if (!driven) add({ check: 'condition', kind: 'scene-not-ready', sc: '-', selector: screen.slug, name: '', value: notes[notes.length - 1] }, 'base');
+
+    // 2) 정적 + 2차 점검(겹침·고정 줄·토스트·잘림·글자 여백·비텍스트 대비·상태 구별) + axe
+    for (const f of st.findings) add(f, 'base');
+    await page.evaluate(installHelpers2);
+    const st2: Static2Result = await page.evaluate(([targets, regions]) => window.__vf2.run({ targets, regions }), [TARGETS, REGIONS] as const);
+    for (const [k, v] of Object.entries(st2.examined)) examined[k] = v;
+    for (const f of st2.findings) add(f, 'base');
+    notes.push(...st2.notes);
+    // 2.4.11: 장면이 끝난 뒤 지금 포커스(키보드 포커스 표시가 뜨는 것)가 화면 밖이거나 덮였는가(DF-21: 확대 뒤 '끝 시각' 칸이 화면 밖)
+    const rest = await page.evaluate(() => {
+      const el = document.activeElement;
+      if (!el || el === document.body || !el.matches(':focus-visible')) return null;
+      return window.__vf.focusInfo();
+    });
+    for (const p of rest?.problems.filter((q) => q.sc === '2.4.11') ?? []) {
+      add({ check: 'focus-obscured', kind: `${p.kind}-at-rest`, sc: p.sc, selector: rest!.selector, name: rest!.name, value: `장면 끝의 포커스: ${p.value}` }, 'rest');
+    }
+    try {
+      for (const f of await runAxe(page)) add(f, 'base');
+    } catch (e) {
+      notes.push(`axe 실패: ${(e as Error).message.split('\n')[0]}`);
+    }
+    if (findings.some((f) => !f.allowed)) {
+      const p = await shot(page, join(OUT, 'png', `${tag}.png`));
+      if (p) pngs.push(p);
+    }
+
+    // 3)~5) 대화상자 첫 포커스·Tab 순회(표시·가려짐·가둠)·Esc
+    const walk = await walkFocus(page, async () => {
+      const p = await shot(page, join(OUT, 'png', `${tag}__focus.png`));
+      if (p) pngs.push(p);
+    });
+    for (const f of walk.findings) findings.push(applyAllow(f, screen.slug, c.name));
+    notes.push(...walk.notes);
+    examined['focus-stops'] = walk.stops;
+
+    // 6) 토스트 장면
+    if (screen.toastAction && driven) {
+      try {
+        await page.mouse.move(0, 0);
+        await screen.toastAction(app);
+        await page.locator('.notice-toast').first().waitFor();
+        await settleAnimations(page);
+        const t2: StaticResult = await page.evaluate(([oneLine, targets]) => window.__vf.staticChecks({ oneLine, targets }), [ONE_LINE, TARGETS] as const);
+        const before = findings.length;
+        // 토스트 전과 같은 발견(점검·종류·선택자)은 다시 세지 않는다
+        const key = (f: Finding) => `${f.check}|${f.kind}|${f.selector}`;
+        const known = new Set(findings.map(key));
+        const t3: Static2Result = await page.evaluate(([targets, regions]) => window.__vf2.run({ targets, regions }), [TARGETS, REGIONS] as const);
+        for (const f of [...t2.findings, ...t3.findings]) if (!known.has(key(f))) add(f, 'toast');
+        if (findings.slice(before).some((f) => !f.allowed)) {
+          const p = await shot(page, join(OUT, 'png', `${tag}__toast.png`));
+          if (p) pngs.push(p);
+        }
+      } catch (e) {
+        notes.push(`토스트 단계 실패: ${(e as Error).message.split('\n')[0]}`);
+      }
+    }
+
+    const fails = findings.filter((f) => !f.allowed);
+    writeFileSync(
+      join(OUT, 'raw', `${tag}.json`),
+      JSON.stringify({ scene: screen.slug, screen: screen.id, condition: c.name, driven, examined, failures: fails.length, findings, notes, pngs }, null, 1),
+    );
+    expect(fails.map((f) => `${f.check}/${f.kind} ${f.selector} ${f.value}`), `${tag} 점검 실패`).toEqual([]);
+  });
+}
+
+export type { Screen };

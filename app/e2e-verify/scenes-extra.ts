@@ -1,0 +1,249 @@
+// 검증 하네스가 더하는 장면. 커밋 장면 데이터(e2e/screens-data.ts SCREENS)에 없는 상태를 1단계 결함이 요구하는 만큼만 더한다.
+// 데이터는 모두 합성(src/test/fixtures·jobFixtures, 실제 채널·영상 값 아님). 1단계 보충 장면(e2e-capture/scenes.ts·extra-scenes.ts)의
+// 강제 방법을 옮겼다(그 도구는 커밋하지 않으므로 import하지 않고 이 파일에 둔다). 장면마다 어느 결함을 위한 것인지 `ref`에 적는다.
+//
+// 갤러리(gallery.html): 넣는다. 근거 — 1단계 결함 8개(DF-77·78·79·81·82·83·84·85)가 갤러리에서만 재현됐고, 갤러리는 앱과 같은
+// ui/ 컴포넌트를 상태 매트릭스로 그린 것이라(Gallery.svelte 머리 주석) 컴포넌트 상태 구별·비텍스트 대비를 한 화면에서 모두 잴 수 있다.
+// 갤러리 고유 배치(g-*, 섹션 제목·견본 틀)는 앱 화면이 아니므로 rules.ts 허용 목록에서 갤러리 장면만 좁게 거른다.
+import type { Locator, Page } from '@playwright/test';
+import type { AppError, AuthStatusDto, ErrorCode, JobDto, Os, ResolvedDto } from '../src/lib/bindings';
+import { liveResolved, resolved, vodResolved } from '../src/test/fixtures';
+import { job, MY_CHANNEL_ID, OTHER_CHANNEL_ID } from '../src/test/jobFixtures';
+import { CHECK_DEBOUNCE_MS, t } from '../e2e/copy';
+import type { App } from '../e2e/fixtures';
+import type { Scenario } from '../e2e/mock/backend';
+import type { Env } from '../e2e/screens-data';
+import type { Hook } from './ipc-hook';
+
+export interface VScene {
+  id: string;
+  slug: string;
+  /** 이 장면이 필요한 1단계 결함 */
+  ref: string;
+  os?: Os;
+  /** 앱(/) 대신 열 주소(갤러리). 있으면 가짜 백엔드를 싣지 않는다 */
+  url?: string;
+  hook?: Hook;
+  scenario(env: Env, now: number): Scenario;
+  drive?(app: App, env: Env): Promise<void>;
+  ready?(page: Page): Locator;
+  settle?(page: Page, env: Env): Promise<void>;
+  toastAction?(app: App): Promise<void>;
+}
+
+const SIGNED_IN: AuthStatusDto = {
+  state: 'signedIn',
+  channelId: MY_CHANNEL_ID,
+  channelName: '테스트 채널',
+  reason: null,
+  pending: null,
+  offline: null,
+  verifiedAt: 1_767_322_800,
+  canReconnect: false,
+  isAdmin: false,
+  delegatedChannels: [],
+  delegationsCheckedAt: null,
+};
+const EDITOR_ID = '000000000000000000000000000000b2';
+const R = resolved();
+const VOD = vodResolved();
+const LIVE = liveResolved();
+const RESOLVE_ERR_URL = 'https://chzzk.naver.com/video/5555555';
+const appError = (code: ErrorCode, over: Partial<AppError> = {}): AppError => ({ code, message: `합성 오류 ${code}`, stage: null, resumable: false, payload: null, ...over });
+
+const btn = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
+const loadCard = async (app: App, url: string) => {
+  await app.page.getByLabel(t('url.label')).fill(url);
+  await btn(app.page, t('common.load')).click();
+};
+const editorDialog = (page: Page) => page.getByRole('dialog', { name: t('rangeEditor.title') });
+const openEditor = async (app: App, env: Env, url: string) => {
+  await loadCard(app, url);
+  await env.tick?.(CHECK_DEBOUNCE_MS + 50);
+  await btn(app.page, t('range.edit.label')).click();
+  await editorDialog(app.page).waitFor();
+};
+const openSettings = async (app: App) => {
+  await btn(app.page, t('header.settings')).click();
+  await app.page.getByRole('heading', { name: t('header.settings'), level: 1 }).waitFor();
+};
+const openMenu = async (app: App, title: string) => {
+  await btn(app.page, t('a11y.more', { title })).click();
+  await app.page.getByRole('menu').waitFor();
+};
+const fixClipboard = (app: App, ok: boolean) =>
+  app.page.evaluate((good) => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => (good ? Promise.resolve() : Promise.reject(new Error('합성 거부'))) } });
+  }, ok);
+const toast = (p: Page) => p.locator('.notice-toast');
+const done = (id: number, title: string): JobDto => job(id, { title, status: 'completed', finalBytes: 3_000_000_000, finishedAt: 1_767_322_000 + id });
+
+/** 카드 불러오기 장면(1단계 cardScene과 같은 강제) */
+const cardScene = (slug: string, id: string, ref: string, r: ResolvedDto, extra: Partial<Scenario> = {}, os?: Os, after?: (app: App, env: Env) => Promise<void>, readyFor?: string): VScene => ({
+  id,
+  slug,
+  ref,
+  os,
+  scenario: () => ({ auth: SIGNED_IN, resolve: { [r.url]: r }, ...extra }),
+  drive: async (app, env) => {
+    await loadCard(app, r.url);
+    await env.tick?.(CHECK_DEBOUNCE_MS + 50);
+    await after?.(app, env);
+  },
+  // 막힌 이유가 이어질 때까지(디바운스 뒤 파일 확인 → [받기]의 aria-describedby). 없으면 카드만
+  ready: (p) => (readyFor ? p.locator(`[aria-describedby="${readyFor}"]`) : p.getByRole('region', { name: r.meta.title })),
+});
+
+const DUP: Partial<Scenario> = { jobs: [job(1, { title: R.meta.title, status: 'queued', output: `/e2e/videos/${R.suggestedFileName}.mp4` })] };
+
+export const EXTRA_SCENES: VScene[] = [
+  // ── DF-07(720에서 받기가 막힌 이유가 바닥 고정 줄 아래로 숨음)·DF-13(macOS ⌘⏎ 배지) ──
+  cardScene('x-card-dup-job', '카드(충돌: 이미 목록에 있음)', 'DF-07', R, DUP, undefined, undefined, 'conflict-in-queue'),
+  cardScene('x-card-dup-job-macos', '카드(충돌: 이미 목록에 있음, macOS 표기)', 'DF-13', R, DUP, 'macos', undefined, 'conflict-in-queue'),
+  cardScene('x-card-name-empty', '카드(이름 비움 → [받기] 막힘)', 'DF-07', R, {}, undefined, async (app, env) => {
+    await app.page.getByRole('textbox', { name: t('filename.label') }).fill('');
+    await env.tick?.(CHECK_DEBOUNCE_MS + 50);
+    // 이름 검사(디바운스)가 끝나 [받기]가 막힐 때까지
+    await app.page.getByRole('region', { name: R.meta.title }).locator('[aria-disabled="true"], button:disabled').first().waitFor();
+  }),
+  cardScene('x-card-partial-recording-nofree', '카드(충돌: 받다 만 녹화, 번호 이름 없음)', 'DF-07', LIVE, {
+    outputs: { [LIVE.suggestedFileName]: { partial: { bytes: 1_288_490_189, sameJob: false, recording: true }, freeFileName: null } },
+  }, undefined, undefined, 'conflict-no-free-name'),
+  // ── DF-05(고대비 펼침 이중선) ──
+  cardScene('x-card-watch-denied', '카드(미리보기 거부 + 펼침)', 'DF-05', VOD, { watch: 'denied' }, undefined, async (app) => {
+    await app.page.getByRole('button', { name: t('watch.start.label') }).click();
+  }),
+  {
+    id: '홈(불러오기 실패, 자세히 펼침)',
+    slug: 'x-resolve-error-details-open',
+    ref: 'DF-05',
+    scenario: () => ({ resolve: { [RESOLVE_ERR_URL]: { error: appError('api', { payload: { type: 'api', code: 9999, apiMessage: '합성 응답 메시지' } }) } } }),
+    drive: async (app) => {
+      await loadCard(app, RESOLVE_ERR_URL);
+      await app.page.getByText(t('common.details'), { exact: true }).first().click({ timeout: 5000 });
+    },
+  },
+  // ── DF-04(고대비 오류 칸 = 보통 칸) ──
+  {
+    id: '홈(불러오기 실패 authRequired, 주소 칸 오류)',
+    slug: 'x-resolve-error-auth',
+    ref: 'DF-04',
+    scenario: () => ({ resolve: { [RESOLVE_ERR_URL]: { error: appError('authRequired') } }, settings: { useNaverCookies: false, naverCookiesSaved: false } }),
+    drive: (app) => loadCard(app, RESOLVE_ERR_URL),
+  },
+  {
+    id: '홈(주소 형식 오류)',
+    slug: 'x-home-url-invalid',
+    ref: 'DF-04',
+    scenario: () => ({}),
+    drive: async (app) => {
+      await app.page.getByLabel(t('url.label')).fill('주소 아님');
+      await btn(app.page, t('common.load')).click();
+    },
+    ready: (p) => p.locator('[aria-invalid="true"]'),
+  },
+  {
+    id: '구간 편집(적용 오류: 형식)',
+    slug: 'x-editor-error-format',
+    ref: 'DF-04',
+    scenario: () => ({ resolve: { [R.url]: R } }),
+    drive: async (app, env) => {
+      await openEditor(app, env, R.url);
+      await app.page.getByRole('textbox', { name: t('range.start') }).fill('열시');
+      await app.page.getByRole('button', { name: new RegExp(t('rangeEditor.apply.label')) }).click();
+    },
+    ready: (p) => p.locator('[aria-invalid="true"]'),
+  },
+  // ── DF-20(720 편집기 미리보기 거부 알림이 영상 자리 안에서 잘림) ──
+  {
+    id: '구간 편집(미리보기 거부)',
+    slug: 'x-editor-watch-denied',
+    ref: 'DF-20',
+    scenario: () => ({ resolve: { [R.url]: R }, watch: 'denied' }),
+    drive: async (app, env) => {
+      await openEditor(app, env, R.url);
+      await editorDialog(app.page).locator('.stage').getByRole('button', { name: t('watch.start.label') }).click();
+    },
+    ready: (p) => editorDialog(p).locator('.stage [role="alert"], .stage .notice').first(),
+  },
+  // ── DF-32(720 막힌 작업 이유 문장 말줄임) ──
+  {
+    id: '목록(다른 채널 작업 실패)',
+    slug: 'x-jobs-other-channel-failed',
+    ref: 'DF-32',
+    scenario: () => ({
+      auth: SIGNED_IN,
+      jobs: [job(1, { title: '실패한 영상 network', status: 'failed', error: appError('network', { resumable: true }), partialBytes: 1_000_000, finishedAt: 1_767_322_000, channelId: OTHER_CHANNEL_ID, channelName: '다른 채널' })],
+    }),
+    ready: (p) => p.getByRole('article', { name: /실패한 영상 network/ }),
+  },
+  // ── DF-06(끌어 놓기 덮개가 헤더·빈 상태 문구와 겹침) ──
+  {
+    id: '홈(끌어 놓기 덮개)',
+    slug: 'x-home-drop-overlay',
+    ref: 'DF-06',
+    scenario: () => ({}),
+    drive: async (app) => {
+      await app.page.evaluate(() => {
+        const dt = new DataTransfer();
+        dt.setData('text/uri-list', 'https://chzzk.naver.com/video/1234567');
+        dt.setData('text/plain', 'https://chzzk.naver.com/video/1234567');
+        window.dispatchEvent(new DragEvent('dragenter', { dataTransfer: dt, bubbles: true, cancelable: true }));
+        window.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
+      });
+    },
+    ready: (p) => p.getByText(t('url.dropHere')),
+  },
+  // ── DF-41(토스트가 맨 아래 내용을 덮음) ──
+  {
+    id: '설정 편집자(빼기 [되돌리기] 토스트)',
+    slug: 'x-settings-editors-remove-toast',
+    ref: 'DF-41',
+    scenario: (_e, now) => ({
+      auth: SIGNED_IN,
+      editors: { editors: [{ channelId: EDITOR_ID, channelName: '편집자 하나', since: now - 13 * 86400, status: 'active' }], delegatedChannels: [], pendingInviteUntil: null, editorsMax: 10, delegationsMax: 20 },
+    }),
+    drive: async (app) => {
+      await openSettings(app);
+      await btn(app.page, t('a11y.removeEditor', { name: '편집자 하나' })).click();
+    },
+    ready: (p) => toast(p).first(),
+  },
+  // ── DF-50(고대비 [값을 찾는 방법] 글자가 테두리에 닿음) ──
+  {
+    id: '설정 고급(쿠키 둘 다 필요)',
+    slug: 'x-settings-cookie-both-required',
+    ref: 'DF-50',
+    scenario: () => ({}),
+    drive: async (app) => {
+      await openSettings(app);
+      await app.page.locator('summary', { hasText: t('settings.advanced') }).click();
+      await app.page.getByLabel('NID_AUT', { exact: true }).fill('합성값');
+      await app.page.getByRole('button', { name: t('common.save'), exact: true }).last().click();
+    },
+  },
+  // ── DF-X13(다크에서 카드 위 토스트 경계) ──
+  {
+    id: '토스트 두 장(복사 성공 → 지우기)',
+    slug: 'x-toast-stack',
+    ref: 'DF-X13',
+    scenario: () => ({ jobs: [done(1, '받은 영상 하나'), done(2, '받은 영상 둘')] }),
+    drive: async (app) => {
+      await fixClipboard(app, true);
+      await openMenu(app, '받은 영상 하나');
+      await app.page.getByRole('menuitem', { name: t('action.copyUrl') }).click();
+      await openMenu(app, '받은 영상 둘');
+      await app.page.getByRole('menuitem', { name: t('action.remove') }).click();
+    },
+    ready: (p) => toast(p).first(),
+  },
+  // ── 갤러리(DF-77·78·79·81·82·83·84·85) ──
+  {
+    id: '갤러리(ui 컴포넌트 × 상태)',
+    slug: 'gallery',
+    ref: 'DF-77·78·79·81·82·83·84·85',
+    url: '/gallery.html',
+    scenario: () => ({}),
+    ready: (p) => p.locator('section[data-gallery="icons"]'),
+  },
+];

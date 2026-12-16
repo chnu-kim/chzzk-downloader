@@ -9,6 +9,7 @@
 use crate::fmt;
 use crate::gfx::{self, Canvas};
 use crate::nsis::wide;
+use crate::progress;
 use crate::sys::{self, AppState};
 use crate::theme::{self, Mode, Palette, Rgb};
 use core::ffi::c_void;
@@ -33,7 +34,8 @@ use windows_sys::Win32::UI::Controls::*;
 use windows_sys::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::Shell::{
-    DefSubclassProc, SetWindowSubclass, TBPF_ERROR, TBPF_NOPROGRESS, TBPF_NORMAL, TBPFLAG,
+    DefSubclassProc, SetWindowSubclass, TBPF_ERROR, TBPF_INDETERMINATE, TBPF_NOPROGRESS,
+    TBPF_NORMAL, TBPFLAG,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::core::GUID;
@@ -256,16 +258,21 @@ struct Prog {
     plan: Vec<(String, f64, f64)>,
     stage: String,
     status: String,
-    target: f64,
-    shown: f64,
-    from: f64,
-    t0: Option<Instant>,
-    complete: bool,
+    /// 보간(결정 30, progress.rs). 시간은 EPOCH부터 잰 초
+    interp: progress::Interp,
     cancel: bool,
-    wv2_since: Option<Instant>,
+    /// 끝을 모르는 단계(결정 29)가 시작한 때. 불확정 막대 위치와 경과 줄이 이것으로 잰다
+    ind_since: Option<Instant>,
     last_pct: u32,
     announced: u32,
-    wv2_min: u64,
+    /// 경과 줄에 마지막으로 쓴 값(움직임 켬: 분, 움직임 끔: 10초 단위 초)
+    ind_shown: u64,
+}
+
+/// 보간 시계의 기준점
+static EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+fn now_s() -> f64 {
+    EPOCH.get_or_init(Instant::now).elapsed().as_secs_f64()
 }
 
 /// 진행 공유 상태(설치 스레드 → GUI 스레드)
@@ -389,6 +396,11 @@ fn hi(v: usize) -> u16 {
 }
 
 /// 시험 때만: CUI_LOG 환경 변수가 있으면 한 줄 남긴다
+/// dbg 기록의 시각(플러그인을 처음 부른 뒤 ms)
+pub fn log_ms() -> u128 {
+    EPOCH.get_or_init(Instant::now).elapsed().as_millis()
+}
+
 pub fn dbg(msg: &str) {
     if let Ok(path) = std::env::var("CUI_LOG") {
         use std::io::Write;
@@ -1309,6 +1321,25 @@ impl Ui {
         }
     }
 
+    /// 퍼센트 칸(결정 9·28). 끝을 모르는 단계에서는 만들지 않는다(Win32 Progress Bars: 불확정 막대와 퍼센트를 함께 쓰지 않는다)
+    fn pct_el(&self, key: &str, rc: R) -> Option<El> {
+        if self.prog_indeterminate() {
+            return None;
+        }
+        let pct = format!("{}%", self.prog.interp.percent());
+        let mut p = self.text(key, rc, &pct, Font::Body, Tc::Fg);
+        if let K::Text { right, .. } = &mut p.kind {
+            *right = true;
+        }
+        Some(p)
+    }
+
+    fn prog_indeterminate(&self) -> bool {
+        progress::indeterminate(&self.prog.stage)
+    }
+
+    // 상태 글은 막대 위, 설치 폴더 줄은 아래(결정 33, Win32 Progress Bars "Position the label above the progress bar",
+    // details는 막대 아래). 퍼센트 칸은 막대 오른쪽에 막대와 같은 가운데 높이
     fn build_progress(&self, out: &mut Vec<El>) {
         if self.kind == Kind::Passive {
             out.push(self.text(
@@ -1321,7 +1352,7 @@ impl Ui {
             let mut bar = El {
                 key: "p.bar".into(),
                 kind: K::Progress,
-                r: r(64.0, 45.0, 316.0, 6.0),
+                r: r(64.0, 45.0, 268.0, 6.0),
                 text: String::new(),
                 name: Some(self.str("cuiProgressNameInstall")),
                 desc: None,
@@ -1329,9 +1360,10 @@ impl Ui {
                 tab: false,
             };
             if self.hc() {
-                bar.r = r(64.0, 44.0, 316.0, 8.0);
+                bar.r = r(64.0, 44.0, 268.0, 8.0);
             }
             out.push(bar);
+            out.extend(self.pct_el("p.pct", r(340.0, 40.0, 40.0, 16.0)));
             return;
         }
         out.push(El {
@@ -1349,10 +1381,19 @@ impl Ui {
         } else {
             "cuiProgressNameInstall"
         };
+        let mut st = self.text(
+            "prog.status",
+            r(38.0, 98.0, 446.0, 16.0),
+            &self.prog.status,
+            Font::Body,
+            Tc::Fg,
+        );
+        st.live = 1;
+        out.push(st);
         let mut bar = El {
             key: "prog.bar".into(),
             kind: K::Progress,
-            r: r(38.0, 103.0, 398.0, 6.0),
+            r: r(38.0, 122.0, 398.0, 6.0),
             text: String::new(),
             name: Some(self.str(name)),
             desc: None,
@@ -1360,33 +1401,10 @@ impl Ui {
             tab: false,
         };
         if self.hc() {
-            bar.r = r(38.0, 102.0, 398.0, 8.0);
+            bar.r = r(38.0, 121.0, 398.0, 8.0);
         }
         out.push(bar);
-        let pct = format!(
-            "{}%",
-            fmt::shown_percent(self.prog.shown, self.prog.complete)
-        );
-        let mut p = self.text(
-            "prog.pct",
-            r(444.0, 98.0, 40.0, 16.0),
-            &pct,
-            Font::Body,
-            Tc::Fg,
-        );
-        if let K::Text { right, .. } = &mut p.kind {
-            *right = true;
-        }
-        out.push(p);
-        let mut st = self.text(
-            "prog.status",
-            r(38.0, 122.0, 446.0, 16.0),
-            &self.prog.status,
-            Font::Body,
-            Tc::Fg,
-        );
-        st.live = 1;
-        out.push(st);
+        out.extend(self.pct_el("prog.pct", r(444.0, 117.0, 40.0, 16.0)));
         let detail = fmt::fill(&self.str("cuiProgressFolder"), &[("path", &self.instdir)]);
         let mut d = self.text(
             "prog.detail",
@@ -2011,6 +2029,18 @@ impl Ui {
                 K::Progress => {
                     SendMessageW(h, PBM_SETRANGE32, 0, 100);
                     SetWindowSubclass(h, Some(progress_proc), 3, 0);
+                    // 끝을 모르는 단계 + 움직임 켬: 진짜 마키 막대로 바꾼다(UIA가 값 없는 막대로 본다).
+                    // 고대비는 표준 그리기라 컨트롤 자신의 마키 움직임을 켠다. 움직임 끔이면 정지 막대 그대로
+                    if self.anim && self.prog_indeterminate() {
+                        let st = GetWindowLongW(h, GWL_STYLE) as u32;
+                        SetWindowLongW(h, GWL_STYLE, (st | PBS_MARQUEE) as i32);
+                        if self.hc() {
+                            SendMessageW(h, PBM_SETMARQUEE, 1, 30);
+                        }
+                    } else {
+                        let pos = self.prog.interp.percent();
+                        SendMessageW(h, PBM_SETPOS, pos as usize, 0);
+                    }
                 }
                 _ => {}
             }
@@ -2775,12 +2805,28 @@ impl Ui {
             let mut ps: PAINTSTRUCT = core::mem::zeroed();
             let hdc = BeginPaint(h, &mut ps);
             let (ox, oy, w, hh) = self.child_origin(h);
-            let v = self.prog.shown.clamp(0.0, 100.0) as f32;
+            let v = self.prog.interp.shown.clamp(0.0, 100.0) as f32;
+            // 끝을 모르는 단계 + 움직임 켬: 채움 대신 왼쪽에서 오른쪽으로 지나가는 조각(결정 29).
+            // 움직임 끔이면 채움을 그 자리에 둔다(정지 막대, 경과 줄이 대신한다)
+            let sweep = match self.prog.ind_since {
+                Some(t0) if self.anim && self.prog_indeterminate() => {
+                    Some(t0.elapsed().as_secs_f64())
+                }
+                _ => None,
+            };
             let p = self.pal;
             self.with_backbuffer(hdc, w, hh, ox, oy, |_, dc| {
                 let cv = Canvas::new(dc);
                 let (fw, fh) = (w as f32, hh as f32);
                 cv.fill_round(0.0, 0.0, fw, fh, fh / 2.0, p.track, 255);
+                if let Some(el) = sweep {
+                    if let Some((l, r)) = progress::sweep(el, fw as f64) {
+                        let seg = ((r - l) as f32).max(fh);
+                        let x = (l as f32).min(fw - seg).max(0.0);
+                        cv.fill_round(x, 0.0, seg, fh, fh / 2.0, p.accent, 255);
+                    }
+                    return;
+                }
                 let fill = fw * v / 100.0;
                 if fill > 0.0 {
                     cv.fill_round(0.0, 0.0, fill.max(fh), fh, fh / 2.0, p.accent, 255);
@@ -3143,46 +3189,30 @@ impl Ui {
             self.set_close_enabled(cancel_now);
             need_rebuild = true;
         }
-        let (a, b) = self
-            .prog
-            .plan
-            .iter()
-            .find(|p| p.0 == stage)
-            .map(|p| (p.1, p.2))
-            .unwrap_or((self.prog.target, self.prog.target));
-        let target = if complete {
-            100.0
-        } else {
-            (a + (b - a) * frac.clamp(0.0, 1.0)).min(99.9)
-        };
-        if target > self.prog.target {
-            self.prog.from = self.prog.shown;
-            self.prog.target = target;
-            self.prog.t0 = if self.anim {
-                Some(Instant::now())
-            } else {
-                None
-            };
-            if !self.anim {
-                self.prog.shown = target;
-            }
-        }
-        self.prog.complete = complete;
-        let status = self.stage_status(&stage, done, total);
+        let actual = progress::actual(
+            &self.prog.plan,
+            &stage,
+            frac,
+            complete,
+            self.prog.interp.target,
+        );
+        self.prog
+            .interp
+            .set_actual(actual, complete, now_s(), self.anim);
         if stage != self.prog.stage {
             self.prog.stage = stage.clone();
-            self.prog.wv2_since = if stage == "wv2-install" {
-                Some(Instant::now())
-            } else {
-                None
-            };
-            self.prog.wv2_min = 0;
+            self.prog.ind_since = progress::indeterminate(&stage).then(Instant::now);
+            self.prog.ind_shown = 0;
+            let status = self.stage_status(&stage, done, total);
             self.prog.status = status.clone();
             need_rebuild = true;
             self.set_status(&status, true);
-        } else if status != self.prog.status {
-            self.prog.status = status.clone();
-            self.set_status(&status, false);
+        } else {
+            let status = self.stage_status(&stage, done, total);
+            if status != self.prog.status {
+                self.prog.status = status.clone();
+                self.set_status(&status, false);
+            }
         }
         if need_rebuild && self.screen == Screen::Progress {
             self.rebuild();
@@ -3190,7 +3220,12 @@ impl Ui {
                 self.focus("ftr.cancel");
             }
         }
-        self.taskbar_state(TBPF_NORMAL);
+        // 끝을 모르는 단계는 작업 표시줄도 값 없는 막대(가짜 값 금지)
+        self.taskbar_state(if self.prog_indeterminate() {
+            TBPF_INDETERMINATE
+        } else {
+            TBPF_NORMAL
+        });
         self.kick_timer();
     }
 
@@ -3206,11 +3241,21 @@ impl Ui {
                 );
             }
             "wv2-install" => {
-                if self.prog.wv2_min > 0 {
-                    return fmt::fill(
-                        &self.str("cuiStepWv2InstallElapsed"),
-                        &[("min", &self.prog.wv2_min.to_string())],
-                    );
+                // 경과 줄(10초 뒤부터). 움직임 켬은 분 단위(막대가 움직여 살아 있음을 보인다),
+                // 움직임 끔은 막대가 멈춰 있으니 10초마다 바뀌는 초 단위로 대신한다(결정 29)
+                let v = self.prog.ind_shown;
+                if v > 0 {
+                    return if self.anim {
+                        fmt::fill(
+                            &self.str("cuiStepWv2InstallElapsed"),
+                            &[("min", &v.to_string())],
+                        )
+                    } else {
+                        fmt::fill(
+                            &self.str("cuiStepWv2InstallElapsedSec"),
+                            &[("elapsed", &fmt::elapsed(v))],
+                        )
+                    };
                 }
                 "cuiStepWv2Install"
             }
@@ -3294,28 +3339,26 @@ impl Ui {
         }
         // M5 진행 막대
         if self.screen == Screen::Progress {
-            if let Some(t0) = self.prog.t0 {
-                let t = (now.duration_since(t0).as_secs_f64() / 0.25).min(1.0);
-                self.prog.shown = self.prog.from + (self.prog.target - self.prog.from) * t;
-                if t >= 1.0 {
-                    self.prog.t0 = None;
-                } else {
-                    busy = true;
-                }
+            if self.prog.interp.step(now_s()) {
+                busy = true;
             }
-            let pct = fmt::shown_percent(
-                self.prog.shown,
-                self.prog.complete && self.prog.t0.is_none(),
-            );
+            let pct = self.prog.interp.percent();
+            let ind = self.prog_indeterminate();
             if let Some(h) = self.hwnd_of("prog.bar").or_else(|| self.hwnd_of("p.bar")) {
                 unsafe {
                     SendMessageW(h, PBM_SETPOS, pct as usize, 0);
                     InvalidateRect(h, null(), 0);
                 }
             }
-            if pct != self.prog.last_pct {
+            // 끝을 모르는 단계에서는 퍼센트 칸이 없고 작업 표시줄도 값 없는 막대다(값을 쓰면 normal로 돌아간다)
+            if !ind && pct != self.prog.last_pct {
                 self.prog.last_pct = pct;
-                self.set_text("prog.pct", &format!("{pct}%"));
+                let key = if self.kind == Kind::Passive {
+                    "p.pct"
+                } else {
+                    "prog.pct"
+                };
+                self.set_text(key, &format!("{pct}%"));
                 self.taskbar_value(pct as u64);
                 for m in [25u32, 50, 75] {
                     if pct >= m && self.prog.announced < m {
@@ -3375,13 +3418,19 @@ impl Ui {
                     }
                 }
             }
-            if let Some(t0) = self.prog.wv2_since {
+            if let Some(t0) = self.prog.ind_since {
                 let secs = now.duration_since(t0).as_secs();
                 if secs >= 10 {
-                    let min = secs / 60 + 1;
-                    if min != self.prog.wv2_min {
-                        self.prog.wv2_min = min;
-                        let st = self.stage_status("wv2-install", 0, None);
+                    // 움직임 켬: 분(1부터), 움직임 끔: 10초 단위(10초마다 줄이 바뀐다, 결정 29)
+                    let v = if self.anim {
+                        secs / 60 + 1
+                    } else {
+                        secs / 10 * 10
+                    };
+                    if v != self.prog.ind_shown {
+                        self.prog.ind_shown = v;
+                        let stage = self.prog.stage.clone();
+                        let st = self.stage_status(&stage, 0, None);
                         self.prog.status = st.clone();
                         self.set_status(&st, false);
                     }
@@ -3472,7 +3521,13 @@ impl Ui {
 
     fn on_settings(&mut self) {
         self.pal = theme::current();
-        self.anim = theme::animations_on();
+        let anim = theme::animations_on();
+        if anim != self.anim {
+            // 경과 줄 단위(분 ↔ 10초)가 바뀐다: 다음 틱에 다시 쓴다
+            self.prog.ind_shown = 0;
+            self.kick_timer();
+        }
+        self.anim = anim;
         self.apply_dwm();
         self.make_fonts();
         self.rebuild();

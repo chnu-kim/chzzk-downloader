@@ -12,6 +12,7 @@
 pub mod fmt;
 pub mod gfx;
 pub mod nsis;
+pub mod progress;
 pub mod sys;
 pub mod theme;
 pub mod ui;
@@ -201,6 +202,8 @@ export!(Plan, |c| {
 // cui::Stage id (설치 스레드에서 불러도 된다)
 export!(Stage, |c| {
     let id = c.pop();
+    // 단계 시각(CUI_LOG가 있을 때만): 복사 단계 시간 실측(결정 35)에 쓴다
+    ui::dbg(&format!("stage {id} t={}ms", ui::log_ms()));
     let mut sh = ui::SHARED.lock().unwrap();
     sh.stage = id;
     sh.frac = 0.0;
@@ -227,6 +230,7 @@ export!(StageProgress, |c| {
 
 // cui::Complete: 진행 100
 export!(Complete, |_c| {
+    ui::dbg(&format!("complete t={}ms", ui::log_ms()));
     let mut sh = ui::SHARED.lock().unwrap();
     sh.complete = true;
     sh.frac = 1.0;

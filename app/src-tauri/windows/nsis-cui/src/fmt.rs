@@ -186,6 +186,16 @@ pub fn fill(template: &str, pairs: &[(&str, &str)]) -> String {
     s
 }
 
+/// 경과 시간(초) → "40초"·"1분"·"1분 10초". 진행 화면 경과 줄의 {elapsed}(결정 29, 움직임 끔)
+pub fn elapsed(secs: u64) -> String {
+    let (m, s) = (secs / 60, secs % 60);
+    match (m, s) {
+        (0, s) => format!("{s}초"),
+        (m, 0) => format!("{m}분"),
+        (m, s) => format!("{m}분 {s}초"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -312,5 +322,14 @@ mod tests {
             fill("버전 {version}", &[("version", "0.16.1")]),
             "버전 0.16.1"
         );
+    }
+
+    #[test]
+    fn elapsed_text() {
+        assert_eq!(elapsed(10), "10초");
+        assert_eq!(elapsed(50), "50초");
+        assert_eq!(elapsed(60), "1분");
+        assert_eq!(elapsed(70), "1분 10초");
+        assert_eq!(elapsed(750), "12분 30초");
     }
 }

@@ -161,6 +161,8 @@ Var CUI_Exit      ; 종료 코드
   LangString cuiStepWv2GetSize ${LANG_KOREAN} "WebView2 받는 중 · {done} / {total}"
   LangString cuiStepWv2Install ${LANG_KOREAN} "WebView2 설치 중"
   LangString cuiStepWv2InstallElapsed ${LANG_KOREAN} "WebView2 설치 중 · {min}분째"
+  ; 움직임 줄이기 켬(막대가 멈춤): 10초마다 바뀌는 경과 줄(결정 29). {elapsed} = "40초"·"1분 10초"
+  LangString cuiStepWv2InstallElapsedSec ${LANG_KOREAN} "WebView2 설치 중 · {elapsed}째"
   LangString cuiStepCopy ${LANG_KOREAN} "파일 복사 중"
   LangString cuiStepShortcut ${LANG_KOREAN} "바로 가기 만드는 중"
   LangString cuiStepFinish ${LANG_KOREAN} "마무리하는 중"
@@ -327,6 +329,7 @@ Var CUI_Exit      ; 종료 코드
     !insertmacro CUI_STR cuiStepWv2GetSize cuiStepWv2GetSize
     !insertmacro CUI_STR cuiStepWv2Install cuiStepWv2Install
     !insertmacro CUI_STR cuiStepWv2InstallElapsed cuiStepWv2InstallElapsed
+    !insertmacro CUI_STR cuiStepWv2InstallElapsedSec cuiStepWv2InstallElapsedSec
     !insertmacro CUI_STR cuiStepCopy cuiStepCopy
     !insertmacro CUI_STR cuiStepShortcut cuiStepShortcut
     !insertmacro CUI_STR cuiStepFinish cuiStepFinish

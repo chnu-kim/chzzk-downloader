@@ -665,8 +665,15 @@ impl Ui {
         };
         // 텍스트 크기(접근성)는 글자에만 곱한다. 배치 높이는 고정 칸이라 225%에서 잘릴 수 있다(impl-notes)
         let t = t.min(1.0);
-        let f =
-            |face: &str, size: f32, w: i32| gfx::make_font(face, (size * s * t).round() as i32, w);
+        let f = |face: &str, size: f32, w: i32| {
+            let px = (size * s * t).round() as i32;
+            let face = if face != "Segoe UI" && !gfx::hangul_ok(face, px) {
+                "Segoe UI"
+            } else {
+                face
+            };
+            gfx::make_font(face, px, w)
+        };
         self.fonts = Fonts {
             name: f(text, 17.0, 600),
             q15: f(text, 15.0, 600),
@@ -1779,6 +1786,9 @@ impl Ui {
     pub fn rebuild(&mut self) {
         let els = self.build();
         unsafe {
+            // NSIS는 마지막 페이지에서 [취소](IDCANCEL)를 끈다. 꺼진 IDCANCEL이 있으면 IsDialogMessage가 Esc를
+            // 보내지 않아 결과 화면에서 Esc가 먹지 않았다. 숨긴 채로 켜 두면 Esc가 WM_COMMAND 2 → on_escape로 온다
+            EnableWindow(GetDlgItem(self.main, 2), 1);
             SendMessageW(self.surface, WM_SETREDRAW, 0, 0);
         }
         // 지울 것

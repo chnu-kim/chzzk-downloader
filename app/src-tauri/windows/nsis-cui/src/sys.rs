@@ -188,6 +188,28 @@ fn list(s: &Session) -> Vec<RM_PROCESS_INFO> {
     Vec::new()
 }
 
+/// RmGetList는 RmShutdown 뒤에도 이미 끝난 프로세스를 목록에 남긴다(이 PC 실측: passive 업데이트가 앱이 닫혔는데도
+/// app-close-failed로 멈췄다). 아직 살아 있는 것만 남긴다. 열 수 없으면(권한) 살아 있다고 본다
+fn live(s: &Session) -> Vec<RM_PROCESS_INFO> {
+    list(s)
+        .into_iter()
+        .filter(|p| unsafe {
+            let h = OpenProcess(
+                PROCESS_QUERY_LIMITED_INFORMATION
+                    | windows_sys::Win32::System::Threading::PROCESS_SYNCHRONIZE,
+                0,
+                p.Process.dwProcessId,
+            );
+            if h.is_null() {
+                return GetLastError() == ERROR_ACCESS_DENIED;
+            }
+            let r = windows_sys::Win32::System::Threading::WaitForSingleObject(h, 0);
+            CloseHandle(h);
+            r == windows_sys::Win32::Foundation::WAIT_TIMEOUT
+        })
+        .collect()
+}
+
 fn elevated(pid: u32) -> bool {
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
@@ -244,7 +266,7 @@ pub fn app_state(paths: &[String]) -> AppState {
     let Some(s) = session(paths) else {
         return AppState::None;
     };
-    let l = list(&s);
+    let l = live(&s);
     if l.is_empty() {
         return AppState::None;
     }
@@ -279,18 +301,18 @@ pub fn close_app(paths: &[String], limit_ms: u32) -> &'static str {
         unsafe { RmCancelCurrentTask(h) };
     }
     let _ = t.join();
-    if !list(&s).is_empty() {
+    if !live(&s).is_empty() {
         unsafe { RmShutdown(h, RmForceShutdown as u32, None) };
     }
     // 끝나기를 잠깐 기다린다
     for _ in 0..40 {
-        let rest = list(&s);
+        let rest = live(&s);
         if rest.is_empty() {
             return "ok";
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
-    let rest = list(&s);
+    let rest = live(&s);
     if rest.iter().any(|p| elevated(p.Process.dwProcessId)) {
         "elevated"
     } else {

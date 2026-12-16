@@ -333,6 +333,24 @@ unsafe extern "system" fn found(
     0
 }
 
+/// 이 크기에서 한글이 제 크기로 그려지는지. Segoe UI Variable의 글꼴 연결은 몇몇 크기(17·20·21px 등)에서
+/// 한글을 작은 비트맵 글꼴(굴림)로 그린다(이 PC 실측: 같은 글이 16px보다 17px에서 더 좁다). 그 크기는 Segoe UI로 바꾼다
+pub fn hangul_ok(face: &str, px: i32) -> bool {
+    unsafe {
+        let dc = CreateCompatibleDC(null_mut());
+        let f = make_font(face, px, 400);
+        let old = SelectObject(dc, f);
+        let t: Vec<u16> = "가나다라".encode_utf16().collect();
+        let mut sz: windows_sys::Win32::Foundation::SIZE = core::mem::zeroed();
+        GetTextExtentPoint32W(dc, t.as_ptr(), t.len() as i32, &mut sz);
+        SelectObject(dc, old);
+        DeleteObject(f);
+        DeleteDC(dc);
+        // 맑은 고딕 한글 한 자는 약 1em: 네 자가 3.4em보다 좁으면 다른(비트맵) 글꼴이다
+        sz.cx as f32 >= 3.4 * px as f32
+    }
+}
+
 /// 글꼴 얼굴이 있는지(Windows 10에는 Segoe UI Variable이 없다)
 pub fn has_face(face: &str) -> bool {
     unsafe {
@@ -359,3 +377,20 @@ pub fn null_rect() -> RECT {
 }
 
 pub const NO_POINTS: *const PointF = null();
+
+#[cfg(test)]
+mod hangul_tests {
+    /// 진단용(이 PC 글꼴에 따라 다르다): 크기별 판정 출력
+    #[test]
+    #[ignore]
+    fn print_hangul_ok() {
+        for px in 12..=28 {
+            println!(
+                "{px}: text={} small={} segoe={}",
+                super::hangul_ok("Segoe UI Variable Text", px),
+                super::hangul_ok("Segoe UI Variable Small", px),
+                super::hangul_ok("Segoe UI", px)
+            );
+        }
+    }
+}

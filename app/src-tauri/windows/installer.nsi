@@ -1130,11 +1130,22 @@ Section Uninstall
   SetAutoClose true
 SectionEnd
 
-; (installer-ui.nsh) 이전 설치 위치를 $4로. 새 키가 비었으면 게시자를 바꾸기 전 키를 읽는다
+; (installer-ui.nsh) 이전 설치 위치를 $4로. 지금 설치본의 제거 항목(Uninstall 키 InstallLocation, 따옴표로 감쌈)을
+; 먼저 따른다: 위치 기억 키(Software\<게시자>\<제품>)는 데이터를 남기는 제거 뒤에도 남아, 그 뒤 다른 폴더에 깐
+; 설치본보다 앞서면 업데이트가 엉뚱한 폴더로 가고 실행 중인 앱을 놓쳤다(v3-6a393bb0 07·08). 제거 항목이 없을 때만
+; 새 키, 그다음 게시자를 바꾸기 전 키(github)를 읽는다. 설치가 끝나면 새 키는 실제 위치로 다시 쓴다(MANUPRODUCTKEY)
 Function ReadPreviousInstallLocation
-  ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
-  StrCmp $4 "" 0 +2
-    ReadRegStr $4 SHCTX "${LEGACY_MANUPRODUCTKEY}" ""
+  Push $5
+  ReadRegStr $4 SHCTX "${UNINSTKEY}" "InstallLocation"
+  StrCpy $5 $4 1
+  StrCmp $5 '"' 0 +3
+    StrCpy $4 $4 "" 1
+    StrCpy $4 $4 -1
+  StrCmp $4 "" 0 +4
+    ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
+    StrCmp $4 "" 0 +2
+      ReadRegStr $4 SHCTX "${LEGACY_MANUPRODUCTKEY}" ""
+  Pop $5
 FunctionEnd
 
 Function RestorePreviousInstallLocation

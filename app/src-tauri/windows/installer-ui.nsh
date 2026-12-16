@@ -283,6 +283,8 @@ Var CUI_Exit      ; 종료 코드
   LangString cuiStatePartial ${LANG_KOREAN} "앱 파일 일부만 지웠어요."
   LangString cuiDetails ${LANG_KOREAN} "자세히"
   LangString cuiDetailCode ${LANG_KOREAN} "오류 코드: {code} · 단계: {stage}"
+  ; 대체 경로(플러그인 없음) 실패 화면의 코드 줄 앞부분. cuiDetailCode와 같은 형식(copy.md §6)
+  LangString cuiPlainCode ${LANG_KOREAN} "오류 코드: "
   LangString cuiDetailBuild ${LANG_KOREAN} "설치 파일: {version} · Windows 빌드: {build}"
   LangString cuiCopyReport ${LANG_KOREAN} "문제 보고용 정보 복사"
   LangString cuiCopied ${LANG_KOREAN} "복사했어요"
@@ -824,7 +826,7 @@ Var CUI_Exit      ; 종료 코드
       ${EndIf}
       nsDialogs::Create 1018
       Pop $0
-      ${NSD_CreateLabel} 0 0 100% 24u "$(cuiFailInstall)$\n오류 코드: $CUI_Err"
+      ${NSD_CreateLabel} 0 0 100% 24u "$(cuiFailInstall)$\n$(cuiPlainCode)$CUI_Err"
       Pop $0
       nsDialogs::Show
       Return
@@ -1103,7 +1105,7 @@ Var CUI_Exit      ; 종료 코드
       ${EndIf}
       nsDialogs::Create 1018
       Pop $0
-      ${NSD_CreateLabel} 0 0 100% 24u "$(cuiUnFailed)$\n오류 코드: $CUI_Err"
+      ${NSD_CreateLabel} 0 0 100% 24u "$(cuiUnFailed)$\n$(cuiPlainCode)$CUI_Err"
       Pop $0
       nsDialogs::Show
       Return

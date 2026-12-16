@@ -47,6 +47,9 @@ pub const H: f32 = 356.0;
 pub const PW: f32 = 400.0;
 pub const PH: f32 = 72.0;
 const FY: f32 = 308.0;
+/// 제거 확인 + 앱 실행 중: 알림이 두 줄(설치 쪽과 같은 구조, 결정 12)이라 상자 아래와 단추 줄 사이를 지키려고 창을
+/// 이만큼 늘린다. 데이터 지우기 켬(도움말 두 줄)에서 상자 끝 316 → 단추 줄 348(32 DIP), 끔은 300 → 348
+const UN_RUNNING_GROW: f32 = 40.0;
 const CT: f32 = 80.0;
 /// 앱 아이콘 판은 그림 칸 안쪽 64/1024에서 시작한다(icons/icon-source.svg). 판 왼쪽 끝을 상자 왼쪽 끝(20)에
 /// 맞추려고 아이콘 칸을 그만큼 왼쪽으로 옮긴다(r2: 판 x=26·상자 x=23으로 3px 어긋남)
@@ -361,6 +364,8 @@ pub struct Ui {
     placed: bool,
     /// 텍스트 크기(접근성 TextScaleFactor)를 배치 전체에 곱하는 값. 작업 영역에 들어가는 만큼만(1.0 이상)
     tscale: f32,
+    /// 창을 아래로 늘린 높이(DIP). 한 번 늘리면 다음 화면에서도 그대로 둔다(화면이 바뀔 때 창이 줄었다 늘었다 하지 않게)
+    grow: f32,
 }
 
 struct Cell(UnsafeCell<Option<Ui>>, AtomicBool);
@@ -545,6 +550,7 @@ pub fn init(main: HWND, kind: Kind, strings: HashMap<String, String>) -> Result<
             acc: null_mut(),
             placed: false,
             tscale: 1.0,
+            grow: 0.0,
         };
         // 포커스 링의 처음 상태(결정 15·D36: 키보드로 왔을 때만): 시스템 "항상 포커스 표시"가 켜져 있으면 늘 그리고,
         // 아니면 이 창에서 키 입력(msg_hook)이 처음 들어올 때까지 그리지 않는다. 창을 만들 때의 WM_QUERYUISTATE는
@@ -719,7 +725,8 @@ impl Ui {
             AdjustWindowRectExForDpi(&mut fr, style, 0, ex, self.dpi);
             let s0 = sc(self.dpi);
             // 설치·제거 창(큰 쪽)을 기준으로 정해 passive 실패로 창이 커져도 배율이 바뀌지 않게 한다
-            let fit_h = ((wa.bottom - wa.top) - (fr.bottom - fr.top)) as f32 / (H * s0);
+            let fit_h =
+                ((wa.bottom - wa.top) - (fr.bottom - fr.top)) as f32 / ((H + self.grow) * s0);
             let fit_w = ((wa.right - wa.left) - (fr.right - fr.left)) as f32 / (W * s0);
             t.min(fit_h).min(fit_w).max(1.0)
         }
@@ -785,7 +792,7 @@ impl Ui {
         if self.kind == Kind::Passive && self.screen != Screen::Failed {
             (PW, PH)
         } else {
-            (W, H)
+            (W, H + self.grow)
         }
     }
 
@@ -1081,7 +1088,7 @@ impl Ui {
             } else {
                 self.btn_w(l)
             };
-            out.push(self.button(k, l, *st, *b, x, FY, w));
+            out.push(self.button(k, l, *st, *b, x, FY + self.grow, w));
             x += w + 8.0;
         }
         let ws: Vec<f32> = right.iter().map(|(_, l, _, _)| self.btn_w(l)).collect();
@@ -1090,14 +1097,14 @@ impl Ui {
         let first_x = rx;
         let mut btns = Vec::new();
         for (i, (k, l, st, b)) in right.iter().enumerate() {
-            btns.push(self.button(k, l, *st, *b, rx, FY, ws[i]));
+            btns.push(self.button(k, l, *st, *b, rx, FY + self.grow, ws[i]));
             rx += ws[i] + 8.0;
         }
         if let Some(st) = status {
             let w = first_x - 12.0 - 20.0;
             out.push(self.text(
                 "ftr.status",
-                r(20.0, FY + 6.0, w, 16.0),
+                r(20.0, FY + self.grow + 6.0, w, 16.0),
                 &st,
                 Font::Body,
                 Tc::Muted,
@@ -1165,7 +1172,16 @@ impl Ui {
                 })],
             )
         } else if !self.writable {
-            ("nowrite", NKind::Danger, vec![self.str("cuiNoticeNoWrite")])
+            // 다시 설치·업데이트는 폴더를 바꿀 수 없어(fixed, [변경…] 없음) '다른 폴더를 골라'가 거짓이다
+            (
+                "nowrite",
+                NKind::Danger,
+                vec![self.str(if fixed {
+                    "cuiNoticeNoWriteFixed"
+                } else {
+                    "cuiNoticeNoWrite"
+                })],
+            )
         } else if mode == "downgrade" && running {
             (
                 "downrun",
@@ -1491,10 +1507,16 @@ impl Ui {
         }
         out.push(d);
         if self.prog.cancel {
+            // 되돌릴 수 없는 단계는 [중지](Win32 Progress Bars: Cancel/Stop, 결정 35)
+            let label = if self.prog.stage == "wv2-install" {
+                self.str("cuiStop")
+            } else {
+                self.str("cuiCancel")
+            };
             self.footer(
                 out,
                 &[],
-                &[("ftr.cancel", self.str("cuiCancel"), Style::Outline, false)],
+                &[("ftr.cancel", label, Style::Outline, false)],
                 None,
             );
         }
@@ -1591,6 +1613,7 @@ impl Ui {
             update: self.val("mode") == "update" || self.kind == Kind::Passive,
             rollback: self.val("rb"),
             win11: self.win11,
+            wv2_done: self.val("wv2") == "1",
         })
     }
 
@@ -1719,8 +1742,8 @@ impl Ui {
             Font::Q15,
             Tc::Fg,
         ));
-        // 앱 실행 중(결정 12·31을 제거에도): 설치 쪽처럼 질문 아래 경고 한 줄 + 위험 단추 이름에 '앱을 닫고'.
-        // 문구는 한 줄 폭(428)에 들어가게 썼다(질문 20 + 알림 36 + 상자 144가 단추 줄 308 위에 들어가야 한다)
+        // 앱 실행 중(결정 12·31을 제거에도): 설치 쪽과 같은 구조로 질문 아래 경고 두 줄("앱이 열려 있어요." + 닫으면
+        // 어떻게 되는지) + 위험 단추 이름에 '앱을 닫고'. 두 줄이라 창을 UN_RUNNING_GROW만큼 늘린다(rebuild)
         let running = self.app != AppState::None;
         let mut by = 112.0;
         if running {
@@ -1729,11 +1752,14 @@ impl Ui {
                 "notice",
                 NKind::Warning,
                 // 데이터 지우기를 켜면 다운로드 목록(jobs.json)도 지워져 '일시정지'(다음에 이어받는 상태)로 남지 않는다
-                &[self.str(if self.data {
-                    "cuiUnNoticeRunningData"
-                } else {
-                    "cuiUnNoticeRunning"
-                })],
+                &[
+                    self.str("cuiNoticeRunning"),
+                    self.str(if self.data {
+                        "cuiUnPauseLineData"
+                    } else {
+                        "cuiNoticePauseLine"
+                    }),
+                ],
                 false,
                 CT + 28.0,
                 1,
@@ -1958,6 +1984,18 @@ impl Ui {
 
     /// 화면을 다시 조립하고 자식 컨트롤을 키로 맞춘다(같은 키는 HWND를 다시 쓴다: 포커스 유지)
     pub fn rebuild(&mut self) {
+        // 제거 확인 + 앱 실행 중이면 창을 늘린다(한 번 늘리면 그대로). 아직 보이기 전이면 가운데에 다시 놓는다
+        let need = if self.screen == Screen::UnConfirm && self.app != AppState::None {
+            UN_RUNNING_GROW
+        } else {
+            0.0
+        };
+        if need > self.grow {
+            self.grow = need;
+            if self.placed {
+                self.fit_window(!self.revealed);
+            }
+        }
         let els = self.build();
         unsafe {
             // NSIS는 마지막 페이지에서 [취소](IDCANCEL)를 끈다. 꺼진 IDCANCEL이 있으면 IsDialogMessage가 Esc를
@@ -2107,6 +2145,8 @@ impl Ui {
             }
         }
         self.els = els;
+        // 새로 만든 표준 단추도 지금 입력 방식의 포커스 표시를 따르게(결정 15, 고대비 표준 그리기)
+        sync_uistate();
         unsafe {
             SendMessageW(self.surface, WM_SETREDRAW, 1, 0);
             RedrawWindow(
@@ -3586,23 +3626,28 @@ impl Ui {
 
     pub fn report(&self) -> String {
         let f = self.failure();
-        let task = match (self.kind, self.val("mode").as_str()) {
-            (Kind::Uninstall, _) => "제거",
-            (Kind::Passive, _) => "앱 안 업데이트",
-            (_, "update") => "업데이트",
-            _ => "설치",
-        };
+        // 보고 글의 글자는 모두 LangString이다(design-copy가 본다, v5 리뷰 failed/report/task-and-title)
+        let task = self.str(match (self.kind, self.val("mode").as_str()) {
+            (Kind::Uninstall, _) => "cuiReportTaskUninstall",
+            (Kind::Passive, _) => "cuiReportTaskPassive",
+            (_, "update") => "cuiReportTaskUpdate",
+            _ => "cuiReportTaskInstall",
+        });
         let old = self.val("old");
         let old = if old.is_empty() {
-            "없음".to_string()
+            self.str("cuiReportNone")
         } else {
             old
         };
-        let theme_name = match self.pal.mode {
-            Mode::Dark => "다크",
-            _ => "라이트",
-        };
-        let hc = if self.hc() { "켬" } else { "끔" };
+        let theme_name = self.str(match self.pal.mode {
+            Mode::Dark => "cuiReportDark",
+            _ => "cuiReportLight",
+        });
+        let hc = self.str(if self.hc() {
+            "cuiReportOn"
+        } else {
+            "cuiReportOff"
+        });
         let build = theme::build();
         let major = if build >= 22000 { 11 } else { 10 };
         let lines = [
@@ -3610,18 +3655,31 @@ impl Ui {
                 &self.str("cuiReportTitle"),
                 &[("product", &self.val("product"))],
             ),
-            fmt::fill(&self.str("cuiReportTask"), &[("task", task)]),
-            format!("오류 코드: {}", f.code),
-            format!("단계: {}", self.stage_name()),
-            format!("설치 파일: {}", self.val("version")),
+            fmt::fill(&self.str("cuiReportTask"), &[("task", &task)]),
+            // 자세히 패널의 두 줄과 같은 문장(cuiDetailCode·cuiDetailBuild)
+            fmt::fill(
+                &self.str("cuiDetailCode"),
+                &[("code", &f.code), ("stage", &self.stage_name())],
+            ),
+            fmt::fill(
+                &self.str("cuiReportFile"),
+                &[("version", &self.val("version"))],
+            ),
             fmt::fill(&self.str("cuiReportInstalled"), &[("old", &old)]),
-            format!("Windows: {major} {build}.{} x64", theme::ubr()),
+            fmt::fill(
+                &self.str("cuiReportWindows"),
+                &[
+                    ("major", &major.to_string()),
+                    ("build", &format!("{build}.{}", theme::ubr())),
+                    ("arch", sys::os_arch()),
+                ],
+            ),
             fmt::fill(
                 &self.str("cuiReportEnv"),
                 &[
                     ("scale", &(self.dpi * 100 / 96).to_string()),
-                    ("theme", theme_name),
-                    ("hc", hc),
+                    ("theme", &theme_name),
+                    ("hc", &hc),
                     ("text", &theme::text_scale().to_string()),
                 ],
             ),
@@ -3650,7 +3708,10 @@ impl Ui {
         let refs: Vec<(&str, f64)> = plan.iter().map(|(a, b)| (a.as_str(), *b)).collect();
         self.prog.plan = fmt::normalize(&refs);
         let mut need_rebuild = false;
-        let cancel_now = stage == "wv2-get" && !cancel;
+        // 끝을 모를 수 있는 단계만 단추를 살린다(결정 35): 받기는 되돌릴 수 있어 [취소],
+        // WebView2 설치는 부분 결과가 남을 수 있어 [중지](업데이트 창은 단추가 없다, 결정 8)
+        let cancel_now = !cancel
+            && (stage == "wv2-get" || (stage == "wv2-install" && self.kind != Kind::Passive));
         if cancel_now != self.prog.cancel {
             self.prog.cancel = cancel_now;
             self.set_close_enabled(cancel_now);
@@ -3839,10 +3900,13 @@ impl Ui {
                 if let Some(m) = crossed {
                     self.prog.announced = m;
                 }
-                let a = fmt::fill(
-                    &self.str("cuiA11yProgress"),
-                    &[("percent", &pct.to_string())],
-                );
+                // 무엇을 했는지를 동사로 말한다(앱 a11y.progress "{percent}퍼센트 받았어요."와 같은 꼴)
+                let pkey = match (self.kind, self.val("mode").as_str()) {
+                    (Kind::Uninstall, _) => "cuiA11yProgressUninstall",
+                    (Kind::Passive, _) | (_, "update") => "cuiA11yProgressUpdate",
+                    _ => "cuiA11yProgress",
+                };
+                let a = fmt::fill(&self.str(pkey), &[("percent", &pct.to_string())]);
                 if let Some(h) = self.hwnd_of(key)
                     && !self.acc.is_null()
                 {
@@ -4013,6 +4077,7 @@ impl Ui {
         }
         self.anim = anim;
         CUES.store(theme::keyboard_cues(), Ordering::SeqCst);
+        sync_uistate();
         self.apply_dwm();
         // 텍스트 크기가 바뀌었으면 창 크기도 다시 맞춘다
         let ts = self.calc_tscale();
@@ -4164,6 +4229,8 @@ pub struct FailInput {
     /// "none"(아무것도 바꾸기 전) | "ok"(되돌림 성공) | "partial"(되돌리지 못함)
     pub rollback: String,
     pub win11: bool,
+    /// 이번 실행에서 WebView2를 설치했다(앱 파일을 쓰기 전에 실패해도 "아무것도 설치하지 않았어요"가 거짓이 된다)
+    pub wv2_done: bool,
 }
 
 /// [다시 시도]와 맞는 할 일 문장(모두 '다시 시도해 주세요'로 끝난다)
@@ -4191,13 +4258,25 @@ pub fn failure_for(i: &FailInput) -> Failure {
         _ => "cuiFailInstall",
     };
     let first = !i.fixed;
+    // 앱 파일을 쓰기 전 상태: WebView2를 이번에 설치했으면 그것만 했다고 말한다
+    let nothing = if i.wv2_done {
+        "cuiStateWv2Only"
+    } else {
+        "cuiStateNothing"
+    };
+    // WebView2 설치가 끝나지 않은 채 멈춘 단계: WebView2 일부가 남았을 수 있어 앱만 말한다
+    let wv2_state = if first {
+        Some("cuiStateAppNothing")
+    } else {
+        Some("common.keepUsing")
+    };
     // 되돌림 결과에 따른 "지금 상태"
     let kept = |nothing_first: bool| -> Option<&'static str> {
         if partial {
             None
         } else if first {
             Some(if nothing_first || i.rollback == "none" {
-                "cuiStateNothing"
+                nothing
             } else {
                 "cuiStateRolledBack"
             })
@@ -4323,8 +4402,24 @@ pub fn failure_for(i: &FailInput) -> Failure {
         "webview2-install-failed" => (
             "cuiCauseWv2Install",
             "cuiDoReport",
-            // 앱 파일을 쓰기 전 단계: 처음 설치는 '아직 아무것도', 다시 설치·업데이트는 '지금 버전은 계속'
-            kept(true),
+            // 부트스트래퍼가 실패해도 WebView2 일부가 남았을 수 있다: 처음 설치는 '앱은 아직', 다시 설치·업데이트는 '지금 버전은 계속'
+            wv2_state,
+            Buttons::Retry,
+            1603,
+        ),
+        // [중지](결정 35): 사용자가 멈췄다. 종료 코드는 MSI의 '사용자가 취소함'과 같은 1602
+        "webview2-install-stopped" => (
+            "cuiCauseWv2Stopped",
+            "cuiDoLater",
+            wv2_state,
+            Buttons::Retry,
+            1602,
+        ),
+        // 시간 상한(30분, installer.nsi): 부트스트래퍼는 도는 동안 런타임을 내려받는다
+        "webview2-install-timeout" => (
+            "cuiCauseWv2Timeout",
+            "cuiDoCheckInternet",
+            wv2_state,
             Buttons::Retry,
             1603,
         ),
@@ -4335,14 +4430,14 @@ pub fn failure_for(i: &FailInput) -> Failure {
             } else {
                 "cuiDoMsiWin10"
             },
-            Some("cuiStateNothing"),
+            Some(nothing),
             Buttons::Close,
             1603,
         ),
         "msi-busy" => (
             "cuiCauseMsiBusy",
             "cuiDoMsiBusy",
-            Some("cuiStateNothing"),
+            Some(nothing),
             Buttons::Retry,
             1618,
         ),
@@ -4760,6 +4855,27 @@ unsafe extern "system" fn main_proc(
     }
 }
 
+/// 표준 그리기 단추(고대비의 CDRF_DODEFAULT)는 시스템이 창의 UI 상태(UISF_HIDEFOCUS)를 보고 점선 포커스 사각형을
+/// 그린다. 직접 그리는 컨트롤의 기준(KB·CUES, 결정 15·D36: 키보드로 왔을 때만)과 같게 주 창 나무의 UI 상태를 맞춘다.
+/// 맞추지 않으면 키 입력 없이도 고대비 [설치] 등에 점선이 그려졌다(v5-ce15869f hc-01)
+fn sync_uistate() {
+    let main = MAIN.load(Ordering::SeqCst) as HWND;
+    if main.is_null() {
+        return;
+    }
+    let show = KB.load(Ordering::SeqCst) || CUES.load(Ordering::SeqCst);
+    let action = if show { UIS_CLEAR } else { UIS_SET };
+    // WM_UPDATEUISTATE는 받은 창과 그 모든 자식에 상태를 적용한다(주 창은 최상위라 WM_CHANGEUISTATE와 같다)
+    unsafe {
+        SendMessageW(
+            main,
+            WM_UPDATEUISTATE,
+            (action | (UISF_HIDEFOCUS << 16)) as usize,
+            0,
+        )
+    };
+}
+
 /// 입력 방식 기억: 키보드면 포커스 링, 마우스를 누르면 숨긴다(spec §9.2)
 unsafe extern "system" fn msg_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
@@ -4789,6 +4905,7 @@ unsafe extern "system" fn msg_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT
                 _ => {}
             }
             if before != KB.load(Ordering::SeqCst) {
+                sync_uistate();
                 let f = GetFocus();
                 if !f.is_null() {
                     InvalidateRect(f, null(), 0);
@@ -4826,6 +4943,7 @@ mod tests {
             update: fixed,
             rollback: rb.into(),
             win11: true,
+            wv2_done: false,
         })
     }
 
@@ -4929,6 +5047,8 @@ mod tests {
             "webview2-download-failed",
             "webview2-untrusted",
             "webview2-install-failed",
+            "webview2-install-stopped",
+            "webview2-install-timeout",
             "msi-uninstall-failed",
             "msi-busy",
             "unknown",
@@ -4950,11 +5070,7 @@ mod tests {
     #[test]
     fn webview2_state_follows_mode() {
         // WebView2 단계는 앱 파일을 쓰기 전: 다시 설치·업데이트면 지금 버전이 그대로다
-        for c in [
-            "webview2-download-failed",
-            "webview2-untrusted",
-            "webview2-install-failed",
-        ] {
+        for c in ["webview2-download-failed", "webview2-untrusted"] {
             assert_eq!(
                 fi(c, Kind::Install, false, "none").state,
                 Some("cuiStateNothing")
@@ -4964,6 +5080,61 @@ mod tests {
                 Some("common.keepUsing")
             );
         }
+        // 부트스트래퍼가 돌다 멈췄으면 WebView2 일부가 남았을 수 있어 '아무것도'라고 하지 않는다
+        for c in [
+            "webview2-install-failed",
+            "webview2-install-stopped",
+            "webview2-install-timeout",
+        ] {
+            assert_eq!(
+                fi(c, Kind::Install, false, "none").state,
+                Some("cuiStateAppNothing")
+            );
+            assert_eq!(
+                fi(c, Kind::Install, true, "none").state,
+                Some("common.keepUsing")
+            );
+        }
+    }
+
+    #[test]
+    fn webview2_stop_is_user_cancel_with_retry() {
+        // [중지](결정 35): 단추는 [다시 시도], 종료 코드는 사용자 취소 1602. 시간 상한은 일반 실패 1603
+        let f = fi("webview2-install-stopped", Kind::Install, false, "none");
+        assert_eq!(f.buttons, Buttons::Retry);
+        assert_eq!(f.cause, "cuiCauseWv2Stopped");
+        assert_eq!(f.exit, 1602);
+        let f = fi("webview2-install-timeout", Kind::Install, false, "none");
+        assert_eq!(f.cause, "cuiCauseWv2Timeout");
+        assert_eq!(f.todo, "cuiDoCheckInternet");
+        assert_eq!(f.exit, 1603);
+    }
+
+    #[test]
+    fn nothing_state_is_true_after_webview2_install() {
+        // WebView2를 이번에 설치한 뒤 앱 파일을 쓰기 전에 실패하면 '아무것도 설치하지 않았어요'는 거짓이다
+        let with = |code: &str, wv2_done: bool| {
+            failure_for(&FailInput {
+                code: code.into(),
+                kind: Kind::Install,
+                fixed: false,
+                update: false,
+                rollback: "none".into(),
+                win11: true,
+                wv2_done,
+            })
+            .state
+        };
+        for c in [
+            "msi-uninstall-failed",
+            "msi-busy",
+            "app-close-failed",
+            "unknown",
+        ] {
+            assert_ne!(with(c, true), Some("cuiStateNothing"), "{c}");
+        }
+        assert_eq!(with("msi-busy", true), Some("cuiStateWv2Only"));
+        assert_eq!(with("msi-busy", false), Some("cuiStateNothing"));
     }
 
     #[test]

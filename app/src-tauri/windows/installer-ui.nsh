@@ -44,8 +44,10 @@ Var CUI_Old       ; 설치된 버전
 Var CUI_Sim       ; 시험 훅 목록
 Var CUI_Retry     ; 1이면 [다시 시도]로 다시 띄운 실행(첫 화면 건너뜀)
 Var CUI_Shortcut  ; 바탕 화면 바로 가기 확인란
+Var CUI_ScInit    ; 첫 화면에 보인 확인란의 처음 값(1인데 사용자가 끄면 있던 바로 가기를 지운다)
 Var CUI_Launch    ; 설치가 끝나면 앱 열기 확인란
 Var CUI_NeedWv2   ; WebView2를 받아야 하는지
+Var CUI_Wv2Done   ; 1이면 이번 실행에서 WebView2를 설치했다(실패 화면 '지금 상태'를 참으로)
 Var CUI_WixKey    ; 옛 MSI 설치본의 Uninstall 키
 Var CUI_Removed   ; 제거에서 이미 지운 파일이 있는지
 Var CUI_Exit      ; 종료 코드
@@ -202,14 +204,16 @@ Var CUI_Exit      ; 종료 코드
   LangString cuiNoticeNoSpace ${LANG_KOREAN} "저장 공간이 부족해요. 공간을 비우거나 다른 폴더를 골라 주세요."
   LangString cuiNoticeNoSpaceFixed ${LANG_KOREAN} "저장 공간이 부족해요. 공간을 비운 뒤 다시 설치해 주세요."
   LangString cuiNoticeNoWrite ${LANG_KOREAN} "이 폴더에는 설치할 수 없어요. 다른 폴더를 골라 주세요."
+  ; 다시 설치·업데이트(폴더 고정): 이 화면에서 폴더를 바꿀 수 없다
+  LangString cuiNoticeNoWriteFixed ${LANG_KOREAN} "이 폴더에는 설치할 수 없어요. 폴더 권한을 확인해 주세요."
   ; 앱 실행 중 알림(결정 12). 설치기가 앱을 닫으면(Restart Manager → tao WM_ENDSESSION 종료) 받던 작업은 다음 시작 때
   ; interrupted로 돌아오고 앱은 "일시정지됨"으로 보인다(app/src/lib/jobs.ts, 용어집 '앱이 꺼져서 멈춘 상태'). 생방송은 "녹화 끊김"
   LangString cuiNoticeRunning ${LANG_KOREAN} "앱이 열려 있어요."
   LangString cuiNoticeDowngrade ${LANG_KOREAN} "설치된 버전보다 낮은 버전이에요."
   LangString cuiNoticePauseLine ${LANG_KOREAN} "앱을 닫으면 받는 중인 영상은 일시정지되고 녹화는 끊겨요."
-  LangString cuiUnNoticeRunning ${LANG_KOREAN} "앱이 열려 있어요. 받는 중인 영상은 일시정지되고 녹화는 끊겨요."
+  ; 제거 확인 + 앱 실행 중은 설치 쪽과 같은 두 줄 구조: cuiNoticeRunning + 둘째 줄(데이터 지우기 끔이면 cuiNoticePauseLine).
   ; 데이터 지우기 켬: 다운로드 목록(jobs.json, APPDATA 아래 번들 ID 폴더)까지 지워 일시정지로 남는 작업이 없다. 받다 만 파일은 다운로드 폴더에 남는다
-  LangString cuiUnNoticeRunningData ${LANG_KOREAN} "앱이 열려 있어요. 받는 중인 영상과 녹화는 끊겨요."
+  LangString cuiUnPauseLineData ${LANG_KOREAN} "앱을 닫으면 받는 중인 영상과 녹화는 끊겨요."
   LangString cuiNoticeMsi ${LANG_KOREAN} "예전 방식으로 설치된 앱을 먼저 지워요."
   LangString cuiStepCloseApp ${LANG_KOREAN} "앱 닫는 중"
   LangString cuiStepRemoveOld ${LANG_KOREAN} "예전 앱 지우는 중"
@@ -227,9 +231,14 @@ Var CUI_Exit      ; 종료 코드
   LangString cuiProgressFolder ${LANG_KOREAN} "설치 폴더: {path}"
   LangString cuiUpdateInstalling ${LANG_KOREAN} "설치하고 다시 시작하는 중"
   LangString cuiCancel ${LANG_KOREAN} "취소"
+  ; WebView2 설치 단계의 단추(결정 35: 되돌릴 수 없으면 Stop). 누르면 부트스트래퍼를 끝내고 실패 화면으로 간다
+  LangString cuiStop ${LANG_KOREAN} "중지"
   LangString cuiProgressNameInstall ${LANG_KOREAN} "설치 진행률"
   LangString cuiProgressNameUninstall ${LANG_KOREAN} "제거 진행률"
-  LangString cuiA11yProgress ${LANG_KOREAN} "{percent}퍼센트 했어요"
+  ; 진행 낭독(퍼센트 칸 이름, 25·50·75% 알림): 앱 a11y.progress "{percent}퍼센트 받았어요."와 같은 꼴로 하는 일을 동사로
+  LangString cuiA11yProgress ${LANG_KOREAN} "{percent}퍼센트 설치했어요."
+  LangString cuiA11yProgressUpdate ${LANG_KOREAN} "{percent}퍼센트 업데이트했어요."
+  LangString cuiA11yProgressUninstall ${LANG_KOREAN} "{percent}퍼센트 제거했어요."
   LangString cuiStageNameCloseApp ${LANG_KOREAN} "앱 닫기"
   LangString cuiStageNameMsi ${LANG_KOREAN} "예전 앱 지우기"
   LangString cuiStageNameWv2Get ${LANG_KOREAN} "WebView2 받기"
@@ -274,10 +283,12 @@ Var CUI_Exit      ; 종료 코드
   LangString cuiCauseWv2Get ${LANG_KOREAN} "앱에 필요한 WebView2를 받지 못했어요."
   LangString cuiCauseWv2Untrusted ${LANG_KOREAN} "받은 WebView2 설치 파일을 확인하지 못했어요."
   LangString cuiCauseWv2Install ${LANG_KOREAN} "앱에 필요한 WebView2를 설치하지 못했어요."
+  LangString cuiCauseWv2Stopped ${LANG_KOREAN} "WebView2 설치를 중지했어요."
+  ; 상한은 installer.nsi의 cui::RunWait 1800000ms와 같다
+  LangString cuiCauseWv2Timeout ${LANG_KOREAN} "WebView2 설치가 30분 넘게 끝나지 않아 중지했어요."
   LangString cuiCauseMsi ${LANG_KOREAN} "예전 방식으로 설치된 앱을 지우지 못했어요."
   LangString cuiCauseMsiBusy ${LANG_KOREAN} "다른 프로그램을 설치하고 있어요."
   LangString cuiCauseUnknown ${LANG_KOREAN} "원인을 알 수 없어요."
-  LangString cuiDoDiskFull ${LANG_KOREAN} "공간을 비우거나 다른 폴더를 골라 주세요."
   LangString cuiDoDiskFullFixed ${LANG_KOREAN} "공간을 비운 뒤 다시 설치해 주세요."
   LangString cuiDoDiskFullPassive ${LANG_KOREAN} "공간을 비운 뒤 앱에서 다시 업데이트해 주세요."
   LangString cuiDoNoWriteReinstall ${LANG_KOREAN} "다른 폴더를 골라 다시 설치해 주세요."
@@ -291,9 +302,10 @@ Var CUI_Exit      ; 종료 코드
   LangString cuiDoMsiBusy ${LANG_KOREAN} "다른 설치가 끝난 뒤 다시 시도해 주세요."
   ; 두 문장은 줄을 나눠 보인다(428 폭, copy.md §6)
   LangString cuiDoReport ${LANG_KOREAN} "잠시 뒤 다시 시도해 주세요.$\n계속되면 문제 보고용 정보를 복사해 관리자에게 보내 주세요."
-  LangString cuiDoReinstall ${LANG_KOREAN} "설치 파일을 받아 다시 설치해 주세요."
   LangString cuiStateRolledBack ${LANG_KOREAN} "설치하던 파일은 지웠어요."
   LangString cuiStateNothing ${LANG_KOREAN} "아직 아무것도 설치하지 않았어요."
+  LangString cuiStateAppNothing ${LANG_KOREAN} "앱은 아직 설치하지 않았어요."
+  LangString cuiStateWv2Only ${LANG_KOREAN} "WebView2만 설치했고 앱은 아직 설치하지 않았어요."
   LangString cuiKeepUsing ${LANG_KOREAN} "지금 버전은 계속 쓸 수 있어요."
   LangString cuiStateAppKept ${LANG_KOREAN} "앱은 그대로 있어요."
   LangString cuiStatePartial ${LANG_KOREAN} "앱 파일 일부만 지웠어요."
@@ -308,8 +320,22 @@ Var CUI_Exit      ; 종료 코드
   LangString cuiConsoleFailed ${LANG_KOREAN} "설치하지 못했어요. 오류 코드: {code}"
   ; 제거기 콘솔 한 줄: cuiUnFailed + cuiConsoleFailed의 형식(copy.md 확정, 2026-12-16 위임)
   LangString cuiConsoleUnFailed ${LANG_KOREAN} "제거하지 못했어요. 오류 코드: {code}"
-  LangString cuiReportTitle ${LANG_KOREAN} "{product} 설치 문제 보고"
+  ; 설치·업데이트·제거 어느 실패에서 복사해도 맞게 종류와 무관한 제목(종류는 다음 줄)
+  LangString cuiReportTitle ${LANG_KOREAN} "{product} 문제 보고"
   LangString cuiReportTask ${LANG_KOREAN} "종류: {task}"
+  LangString cuiReportTaskInstall ${LANG_KOREAN} "설치"
+  LangString cuiReportTaskUpdate ${LANG_KOREAN} "업데이트"
+  ; passive 업데이트 창(앱의 [업데이트]가 띄움)
+  LangString cuiReportTaskPassive ${LANG_KOREAN} "앱에서 업데이트"
+  LangString cuiReportTaskUninstall ${LANG_KOREAN} "제거"
+  LangString cuiReportFile ${LANG_KOREAN} "설치 파일: {version}"
+  ; {major} = 10·11, {build} = 빌드.UBR, {arch} = Windows 자체 아키텍처(x64·arm64·x86)
+  LangString cuiReportWindows ${LANG_KOREAN} "Windows: {major} {build} {arch}"
+  LangString cuiReportNone ${LANG_KOREAN} "없음"
+  LangString cuiReportLight ${LANG_KOREAN} "라이트"
+  LangString cuiReportDark ${LANG_KOREAN} "다크"
+  LangString cuiReportOn ${LANG_KOREAN} "켬"
+  LangString cuiReportOff ${LANG_KOREAN} "끔"
   LangString cuiReportInstalled ${LANG_KOREAN} "설치된 버전: {old}"
   LangString cuiReportEnv ${LANG_KOREAN} "배율: {scale}% · 테마: {theme} · 고대비: {hc} · 텍스트 크기: {text}%"
   LangString cuiReportDetail ${LANG_KOREAN} "세부: {raw}"
@@ -379,9 +405,9 @@ Var CUI_Exit      ; 종료 코드
     !insertmacro CUI_STR cuiNoticeNoSpace cuiNoticeNoSpace
     !insertmacro CUI_STR cuiNoticeNoSpaceFixed cuiNoticeNoSpaceFixed
     !insertmacro CUI_STR cuiNoticeNoWrite cuiNoticeNoWrite
+    !insertmacro CUI_STR cuiNoticeNoWriteFixed cuiNoticeNoWriteFixed
     !insertmacro CUI_STR cuiNoticeRunning cuiNoticeRunning
-    !insertmacro CUI_STR cuiUnNoticeRunning cuiUnNoticeRunning
-    !insertmacro CUI_STR cuiUnNoticeRunningData cuiUnNoticeRunningData
+    !insertmacro CUI_STR cuiUnPauseLineData cuiUnPauseLineData
     !insertmacro CUI_STR cuiCloseUnRemove cuiCloseUnRemove
     !insertmacro CUI_STR cuiCloseUnRemoveData cuiCloseUnRemoveData
     !insertmacro CUI_STR cuiNoticeDowngrade cuiNoticeDowngrade
@@ -402,9 +428,12 @@ Var CUI_Exit      ; 종료 코드
     !insertmacro CUI_STR cuiProgressFolder cuiProgressFolder
     !insertmacro CUI_STR update.installing cuiUpdateInstalling
     !insertmacro CUI_STR cuiCancel cuiCancel
+    !insertmacro CUI_STR cuiStop cuiStop
     !insertmacro CUI_STR cuiProgressNameInstall cuiProgressNameInstall
     !insertmacro CUI_STR cuiProgressNameUninstall cuiProgressNameUninstall
     !insertmacro CUI_STR cuiA11yProgress cuiA11yProgress
+    !insertmacro CUI_STR cuiA11yProgressUpdate cuiA11yProgressUpdate
+    !insertmacro CUI_STR cuiA11yProgressUninstall cuiA11yProgressUninstall
     !insertmacro CUI_STR cuiStageNameCloseApp cuiStageNameCloseApp
     !insertmacro CUI_STR cuiStageNameMsi cuiStageNameMsi
     !insertmacro CUI_STR cuiStageNameWv2Get cuiStageNameWv2Get
@@ -449,10 +478,11 @@ Var CUI_Exit      ; 종료 코드
     !insertmacro CUI_STR cuiCauseWv2Get cuiCauseWv2Get
     !insertmacro CUI_STR cuiCauseWv2Untrusted cuiCauseWv2Untrusted
     !insertmacro CUI_STR cuiCauseWv2Install cuiCauseWv2Install
+    !insertmacro CUI_STR cuiCauseWv2Stopped cuiCauseWv2Stopped
+    !insertmacro CUI_STR cuiCauseWv2Timeout cuiCauseWv2Timeout
     !insertmacro CUI_STR cuiCauseMsi cuiCauseMsi
     !insertmacro CUI_STR cuiCauseMsiBusy cuiCauseMsiBusy
     !insertmacro CUI_STR cuiCauseUnknown cuiCauseUnknown
-    !insertmacro CUI_STR cuiDoDiskFull cuiDoDiskFull
     !insertmacro CUI_STR cuiDoDiskFullFixed cuiDoDiskFullFixed
     !insertmacro CUI_STR cuiDoDiskFullPassive cuiDoDiskFullPassive
     !insertmacro CUI_STR cuiDoNoWriteReinstall cuiDoNoWriteReinstall
@@ -465,9 +495,10 @@ Var CUI_Exit      ; 종료 코드
     !insertmacro CUI_STR cuiDoMsiWin10 cuiDoMsiWin10
     !insertmacro CUI_STR cuiDoMsiBusy cuiDoMsiBusy
     !insertmacro CUI_STR cuiDoReport cuiDoReport
-    !insertmacro CUI_STR cuiDoReinstall cuiDoReinstall
     !insertmacro CUI_STR cuiStateRolledBack cuiStateRolledBack
     !insertmacro CUI_STR cuiStateNothing cuiStateNothing
+    !insertmacro CUI_STR cuiStateAppNothing cuiStateAppNothing
+    !insertmacro CUI_STR cuiStateWv2Only cuiStateWv2Only
     !insertmacro CUI_STR common.keepUsing cuiKeepUsing
     !insertmacro CUI_STR cuiStateAppKept cuiStateAppKept
     !insertmacro CUI_STR cuiStatePartial cuiStatePartial
@@ -478,6 +509,17 @@ Var CUI_Exit      ; 종료 코드
     !insertmacro CUI_STR action.copied cuiCopied
     !insertmacro CUI_STR action.retry cuiRetry
     !insertmacro CUI_STR cuiReportTitle cuiReportTitle
+    !insertmacro CUI_STR cuiReportTaskInstall cuiReportTaskInstall
+    !insertmacro CUI_STR cuiReportTaskUpdate cuiReportTaskUpdate
+    !insertmacro CUI_STR cuiReportTaskPassive cuiReportTaskPassive
+    !insertmacro CUI_STR cuiReportTaskUninstall cuiReportTaskUninstall
+    !insertmacro CUI_STR cuiReportFile cuiReportFile
+    !insertmacro CUI_STR cuiReportWindows cuiReportWindows
+    !insertmacro CUI_STR cuiReportNone cuiReportNone
+    !insertmacro CUI_STR cuiReportLight cuiReportLight
+    !insertmacro CUI_STR cuiReportDark cuiReportDark
+    !insertmacro CUI_STR cuiReportOn cuiReportOn
+    !insertmacro CUI_STR cuiReportOff cuiReportOff
     !insertmacro CUI_STR cuiReportTask cuiReportTask
     !insertmacro CUI_STR cuiReportInstalled cuiReportInstalled
     !insertmacro CUI_STR cuiReportEnv cuiReportEnv
@@ -548,6 +590,7 @@ Var CUI_Exit      ; 종료 코드
     cui::Set stage "$CUI_Stage"
     cui::Set raw "$CUI_Raw"
     cui::Set rb "$CUI_Rb"
+    cui::Set wv2 "$CUI_Wv2Done"
   FunctionEnd
 
   ; 닫기: 검은 프레임 없이 투명하게 한 뒤 끝낸다
@@ -675,6 +718,8 @@ Var CUI_Exit      ; 종료 코드
     ${If} $NoShortcutMode = 1
       StrCpy $CUI_Shortcut 0
     ${EndIf}
+    ; 처음 값을 기억한다(/CUISC로 다시 띄운 실행도 바로 가기 유무로 다시 잰 값)
+    StrCpy $CUI_ScInit $CUI_Shortcut
     ; 설치가 끝나면 앱 열기(결정 10·26): 기본 켬
     StrCpy $CUI_Launch 1
     ${GetOptions} $CMDLINE "/CUISC=" $0

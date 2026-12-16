@@ -560,6 +560,108 @@ pub fn download(url: &str, file: &str, progress: &mut dyn FnMut(u64, Option<u64>
     }
 }
 
+// ---------------------------------------------------------------- 환경
+
+/// Windows 자체의 아키텍처(설치 파일이 x86·x64여도 ARM64 PC면 arm64). 문제 보고 글용
+pub fn os_arch() -> &'static str {
+    use windows_sys::Win32::System::SystemInformation::{
+        GetNativeSystemInfo, PROCESSOR_ARCHITECTURE_AMD64, PROCESSOR_ARCHITECTURE_ARM64,
+        PROCESSOR_ARCHITECTURE_INTEL, SYSTEM_INFO,
+    };
+    unsafe {
+        let mut si: SYSTEM_INFO = core::mem::zeroed();
+        GetNativeSystemInfo(&mut si);
+        match si.Anonymous.Anonymous.wProcessorArchitecture {
+            PROCESSOR_ARCHITECTURE_AMD64 => "x64",
+            PROCESSOR_ARCHITECTURE_ARM64 => "arm64",
+            PROCESSOR_ARCHITECTURE_INTEL => "x86",
+            _ => "?",
+        }
+    }
+}
+
+// ---------------------------------------------------------------- 외부 설치 프로그램 기다리기
+
+/// `cmd`(명령줄 전체)를 실행하고 끝나기를 기다린다(결정 35: 끝나지 않을 수 있는 단계의 [중지]와 시간 상한).
+/// 결과: 종료 코드(10진) | "stop"(CANCEL, 사용자가 [중지]) | "timeout"(`limit_ms`를 넘김, 0이면 상한 없음) | "error:<세부>".
+/// 프로세스를 작업 개체(job)에 넣어, 중지·시간 초과면 부트스트래퍼가 띄운 자식까지 함께 끝낸다.
+/// 작업 개체에 넣지 못하면(바깥 job이 막는 등) 그 프로세스만 끝낸다
+pub fn run_wait(cmd: &str, limit_ms: u64) -> String {
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, TerminateJobObject,
+    };
+    use windows_sys::Win32::System::Threading::{
+        CREATE_NO_WINDOW, CREATE_SUSPENDED, CreateProcessW, GetExitCodeProcess,
+        PROCESS_INFORMATION, ResumeThread, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
+    };
+    // CANCEL은 단계를 바꿀 때(cui::Stage) 비운다. 여기서 비우면 단계 시작과 이 호출 사이의 [중지]를 잃는다
+    unsafe {
+        let job = CreateJobObjectW(null(), null());
+        let mut si: STARTUPINFOW = core::mem::zeroed();
+        si.cb = core::mem::size_of::<STARTUPINFOW>() as u32;
+        let mut pi: PROCESS_INFORMATION = core::mem::zeroed();
+        let mut line = wide(cmd);
+        // 콘솔 프로그램이면 창을 띄우지 않는다(창 프로그램인 부트스트래퍼에는 영향 없음)
+        let ok = CreateProcessW(
+            null(),
+            line.as_mut_ptr(),
+            null(),
+            null(),
+            0,
+            CREATE_SUSPENDED | CREATE_NO_WINDOW,
+            null(),
+            null(),
+            &si,
+            &mut pi,
+        );
+        if ok == 0 {
+            let e = GetLastError();
+            if !job.is_null() {
+                CloseHandle(job);
+            }
+            return format!("error:create:{e}");
+        }
+        let in_job = !job.is_null() && AssignProcessToJobObject(job, pi.hProcess) != 0;
+        ResumeThread(pi.hThread);
+        CloseHandle(pi.hThread);
+        let start = std::time::Instant::now();
+        let r = loop {
+            let w = WaitForSingleObject(pi.hProcess, 100);
+            if w == WAIT_OBJECT_0 {
+                let mut code = 0u32;
+                if GetExitCodeProcess(pi.hProcess, &mut code) == 0 {
+                    break format!("error:exitcode:{}", GetLastError());
+                }
+                break (code as i32).to_string();
+            }
+            if w == WAIT_FAILED {
+                break format!("error:wait:{}", GetLastError());
+            }
+            let stop = CANCEL.load(Ordering::SeqCst);
+            let late = limit_ms > 0 && start.elapsed().as_millis() as u64 >= limit_ms;
+            if stop || late {
+                if in_job {
+                    TerminateJobObject(job, 1);
+                } else {
+                    TerminateProcess(pi.hProcess, 1);
+                }
+                // 끝날 때까지 기다린다(설치 파일을 지우기 전에 잠금이 풀리게). 상한 5초
+                let _ = WaitForSingleObject(pi.hProcess, 5000);
+                break if stop {
+                    "stop".into()
+                } else {
+                    "timeout".into()
+                };
+            }
+        };
+        CloseHandle(pi.hProcess);
+        if !job.is_null() {
+            CloseHandle(job);
+        }
+        r
+    }
+}
+
 // ---------------------------------------------------------------- 서명 확인
 
 /// Authenticode 서명이 올바르고 서명자가 Microsoft Corporation인지

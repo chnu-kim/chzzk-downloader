@@ -206,6 +206,9 @@ export!(Stage, |c| {
     ui::dbg(&format!("stage {id} t={}ms", ui::log_ms()));
     let mut sh = ui::SHARED.lock().unwrap();
     sh.stage = id;
+    // 새 단계는 [취소]·[중지]를 다시 받는다(앞 단계에서 늦게 누른 값이 남지 않게)
+    sh.cancel = false;
+    sys::CANCEL.store(false, std::sync::atomic::Ordering::SeqCst);
     sh.frac = 0.0;
     sh.done_bytes = 0;
     sh.total_bytes = None;
@@ -260,6 +263,16 @@ export!(Download, |c| {
     });
     ui::post_progress();
     ui::dbg(&format!("download -> {r}"));
+    c.push(&r);
+});
+
+// cui::RunWait 명령줄 제한ms → 종료 코드 | stop | timeout | error:…
+// 진행 화면의 [중지](CANCEL)를 보며 기다린다(결정 35, WebView2 설치 단계)
+export!(RunWait, |c| {
+    let cmd = c.pop();
+    let ms = c.pop_int().max(0) as u64;
+    let r = sys::run_wait(&cmd, ms);
+    ui::dbg(&format!("runwait -> {r}"));
     c.push(&r);
 });
 
@@ -379,6 +392,8 @@ export!(FailExit, |c| {
         update: fixed,
         rollback: rb,
         win11: theme::build() >= 22000,
+        // 종료 코드·오류 코드만 쓰므로 지금 상태 문장은 상관없다
+        wv2_done: false,
     });
     c.push(&f.exit.to_string());
     c.push(&f.code);

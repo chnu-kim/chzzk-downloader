@@ -660,31 +660,60 @@ Section WebView2
     !define CUI_WV2_RUN
   !endif
   !ifdef CUI_WV2_RUN
-    ; $6 holds the path to the webview2 installer. 끝을 모르는 단계라 막대를 멈추고 경과 분을 보인다
+    ; $6 holds the path to the webview2 installer. 끝을 모르는 단계라 움직이는 불확정 막대와 경과 시간을 보인다(결정 29).
+    ; 끝나지 않을 수 있는 단계라 [중지]와 시간 상한 30분을 둔다(결정 35, Win32 Progress Bars Cancel/Stop).
+    ; 중지·상한이면 cui::RunWait가 부트스트래퍼와 그 자식 프로세스를 끝낸다
     !insertmacro CUI_STAGE wv2-install
     StrCpy $1 0
     !ifdef CUI_TEST
       cui::Opt "$CUI_Sim" "wv2url"
       Pop $0
       ${If} $0 != ""
-        ; 시험: 부트스트래퍼를 실행하지 않고 설치 시간만 흉내 낸다
+        ; 시험: 부트스트래퍼 대신 시간만 쓰는 콘솔 프로그램(ping)을 같은 경로로 기다린다.
+        ; wv2wait = 걸리는 ms(기본 3000), wv2limit = 시간 상한 ms(기본 30분)
         cui::Opt "$CUI_Sim" "wv2wait"
         Pop $0
         ${If} $0 == ""
           StrCpy $0 3000
         ${EndIf}
-        Sleep $0
+        ${If} $CUI_Plain = 1
+          Sleep $0
+          Goto webview2_ran
+        ${EndIf}
+        IntOp $0 $0 / 1000
+        IntOp $0 $0 + 1
+        cui::Opt "$CUI_Sim" "wv2limit"
+        Pop $R7
+        ${If} $R7 == ""
+          StrCpy $R7 1800000
+        ${EndIf}
+        cui::RunWait '"$SYSDIR\PING.EXE" -n $0 127.0.0.1' $R7
+        Pop $1
         Goto webview2_ran
       ${EndIf}
     !endif
-    ClearErrors
-    ExecWait "$6 ${WEBVIEW2INSTALLERARGS} /install" $1
-    ${If} ${Errors}
-      StrCpy $1 -1
+    ${If} $CUI_Plain = 1
+      ClearErrors
+      ExecWait '"$6" ${WEBVIEW2INSTALLERARGS} /install' $1
+      ${If} ${Errors}
+        StrCpy $1 -1
+      ${EndIf}
+    ${Else}
+      cui::RunWait '"$6" ${WEBVIEW2INSTALLERARGS} /install' 1800000
+      Pop $1
     ${EndIf}
     webview2_ran:
-    ${If} $1 <> 0
+    StrCpy $0 $1 6
+    ${If} $1 == "stop"
+      !insertmacro CUI_FAIL "webview2-install-stopped" "bootstrapper stopped by user"
+    ${ElseIf} $1 == "timeout"
+      !insertmacro CUI_FAIL "webview2-install-timeout" "bootstrapper still running after 30 min"
+    ${ElseIf} $0 == "error:"
+      !insertmacro CUI_FAIL "webview2-install-failed" "bootstrapper $1"
+    ${ElseIf} $1 <> 0
       !insertmacro CUI_FAIL "webview2-install-failed" "bootstrapper exit $1"
+    ${Else}
+      StrCpy $CUI_Wv2Done 1
     ${EndIf}
   !endif
 
@@ -915,12 +944,21 @@ Section Install
     Call CreateOrUpdateStartMenuShortcut
   !insertmacro MUI_STARTMENU_WRITE_END
 
-  ; (installer-ui.nsh) 바탕 화면 바로 가기: 화면 설치는 첫 화면 확인란이 켜져 있을 때만 만든다(끄면 있는 것도 그대로 둔다).
+  ; (installer-ui.nsh) 바탕 화면 바로 가기: 화면 설치는 첫 화면 확인란이 켜져 있을 때만 만든다.
+  ; 있던 바로 가기 때문에 켜져 보이던 확인란(다시 설치·업데이트, 결정 11·25)을 사용자가 끄면 이 설치본을 가리키는
+  ; 바로 가기를 지운다(화면이 보인 상태와 결과를 맞춘다. /NS는 처음 값이 0이라 지우지 않는다).
   ; passive·silent는 예전과 같다(/UPDATE·/NS면 CreateOrUpdateDesktopShortcut이 스스로 건너뛴다)
   ${If} $CUI_Shortcut = 1
   ${OrIf} $PassiveMode = 1
   ${OrIf} ${Silent}
     Call CreateOrUpdateDesktopShortcut
+  ${ElseIf} $CUI_ScInit = 1
+    !insertmacro IsShortcutTarget "$DESKTOP\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+    Pop $0
+    ${If} $0 = 1
+      !insertmacro UnpinShortcut "$DESKTOP\${PRODUCTNAME}.lnk"
+      Delete "$DESKTOP\${PRODUCTNAME}.lnk"
+    ${EndIf}
   ${EndIf}
 
   !insertmacro CUI_STAGE finish

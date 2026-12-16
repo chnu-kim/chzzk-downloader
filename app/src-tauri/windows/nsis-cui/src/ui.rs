@@ -1190,7 +1190,10 @@ impl Ui {
             (
                 "nospace",
                 NKind::Danger,
-                vec![self.str(if fixed {
+                // 업데이트 화면의 주 단추는 [업데이트]라 '다시 설치'가 아니라 '업데이트'를 시킨다(v7 리뷰 first/update-nospace)
+                vec![self.str(if mode == "update" {
+                    "cuiNoticeNoSpaceUpdate"
+                } else if fixed {
                     "cuiNoticeNoSpaceFixed"
                 } else {
                     "cuiNoticeNoSpace"
@@ -1440,6 +1443,11 @@ impl Ui {
                 (_, true) => "cuiCloseInstall",
                 _ => "cuiInstall",
             };
+            if blocked && fixed {
+                // 폴더를 바꿀 수 없는 화면(다시 설치·업데이트)이 막히면 이 화면에서 할 수 있는 일이 없다. 캡션 ×·Esc를 찾게 두지 않고
+                // 막힌 주 단추 옆에 [닫기]를 둔다(v7 리뷰 first/reinstall-nowrite/footer). 2초 재검사로 풀리면 rebuild가 없앤다
+                right.push(("ftr.close", self.str("common.close"), Style::Outline, false));
+            }
             right.push(("ftr.primary", self.str(key), Style::Primary, blocked));
         }
         let start = out.len();
@@ -1663,13 +1671,18 @@ impl Ui {
             rollback: self.val("rb"),
             win11: self.win11,
             wv2_done: self.val("wv2") == "1",
+            restart: self.val("restart") == "1",
         })
     }
 
     fn build_failed(&self, out: &mut Vec<El>) {
         let f = self.failure();
         let mut lines = vec![self.str(f.title), self.str(f.cause), self.str(f.todo)];
-        if let Some(st) = f.state {
+        if self.val("launchfail") == "1" {
+            // 실패 화면의 [앱 열기]가 앱을 열지 못했다(installer-ui.nsh CUI.ResultLeave): 조용히 닫지 않고
+            // 지금 상태 줄 자리에 사실과 할 일을 보인다(완료 화면의 launchfail과 같은 문장)
+            lines.push(self.str("cuiLaunchFailed"));
+        } else if let Some(st) = f.state {
             lines.push(self.str(st));
         }
         if f.stopped {
@@ -1731,7 +1744,7 @@ impl Ui {
                 &self.str("cuiDetailBuild"),
                 &[
                     ("version", &self.val("version")),
-                    ("build", &theme::build().to_string()),
+                    ("build", &theme::build_text()),
                 ],
             );
             let mut t = self.text(
@@ -3688,6 +3701,8 @@ impl Ui {
                 SHARED.lock().unwrap().cancel = true;
             }
             "ftr.primary" | "ftr.secondary" | "ftr.danger" => self.act(&key),
+            // 막힌 첫 화면의 [닫기]: Esc와 같다
+            "ftr.close" => self.leave("cancel"),
             _ => {}
         }
     }
@@ -3862,7 +3877,7 @@ impl Ui {
                 &self.str("cuiReportWindows"),
                 &[
                     ("major", &major.to_string()),
-                    ("build", &format!("{build}.{}", theme::ubr())),
+                    ("build", &theme::build_text()),
                     ("arch", sys::os_arch()),
                 ],
             ),
@@ -4569,6 +4584,9 @@ pub struct Failure {
     /// 사용자가 멈춘 결과(실패 아님). 회색 Info 알림·'…하지 않았어요' 제목, [자세히]·[문제 보고용 정보 복사] 없음.
     /// 옛 MSI 제거 거절(`build_declined`)과 같은 규칙이다(copy.md `cuiNotInstalled`: 사용자가 멈춘 결과에는 '못했어요'를 쓰지 않는다)
     pub stopped: bool,
+    /// 이 창을 닫으면 지금 버전을 다시 연다(passive /R, installer-ui.nsh `CUI.ResultLeave`가 `cui::Get reopen`으로 읽는다).
+    /// 원인과 상관없이 한 규칙이고, 화면의 지금 상태 줄(`cuiStateReopen`)이 미리 알린다(v7 리뷰 passive/failed/close-button)
+    pub reopen: bool,
 }
 
 pub struct FailInput {
@@ -4581,6 +4599,8 @@ pub struct FailInput {
     pub win11: bool,
     /// 이번 실행에서 WebView2를 설치했다(앱 파일을 쓰기 전에 실패해도 "아무것도 설치하지 않았어요"가 거짓이 된다)
     pub wv2_done: bool,
+    /// /R(업데이트가 끝나면 앱을 다시 연다, 결정 21 계약)
+    pub restart: bool,
 }
 
 /// [다시 시도]와 맞는 할 일 문장(모두 '다시 시도해 주세요'로 끝난다)
@@ -4673,6 +4693,7 @@ pub fn failure_for(i: &FailInput) -> Failure {
             buttons: Buttons::Retry,
             exit,
             stopped: false,
+            reopen: false,
         };
     }
     let passive = i.kind == Kind::Passive;
@@ -4685,8 +4706,11 @@ pub fn failure_for(i: &FailInput) -> Failure {
             "cuiCauseDiskFull",
             // 처음 설치도 [닫기]뿐이라 이 화면에서 폴더를 고를 수 없다(결정 3 '원인과 단추가 모순되지 않게').
             // 그래서 '다른 폴더를 골라' 대신 다시 설치하라는 문장을 쓴다(다시 열면 첫 화면에서 폴더를 고를 수 있다)
+            // 업데이트 실패(설치 창)는 제목이 '업데이트하지 못했어요'라 '다시 업데이트'로 맞춘다(v7 리뷰 first/update-nospace)
             if passive_update {
                 "cuiDoDiskFullPassive"
+            } else if i.update {
+                "cuiDoDiskFullUpdate"
             } else {
                 "cuiDoDiskFullFixed"
             },
@@ -4827,6 +4851,21 @@ pub fn failure_for(i: &FailInput) -> Failure {
         }
     }
     let stopped = base == "webview2-install-stopped";
+    // 업데이트 창(passive /R)은 업데이트 때문에 닫았던 지금 버전을 창을 닫을 때 다시 연다. 원인마다 다르게 하지 않고
+    // (예전에는 공간·권한만 [앱 열기]를 따로 두고 [닫기]는 닫기만 했다) 지금 상태 줄로 미리 알린다.
+    // 일부만 바뀌었거나(온전하지 않을 수 있음) 앱을 닫지 못한 경우(아직 열려 있음)는 열지 않는다
+    let reopen = passive_app
+        && i.restart
+        && !partial
+        && !stopped
+        && !matches!(base.as_str(), "app-close-failed" | "app-elevated");
+    if reopen {
+        state = Some("cuiStateReopen");
+        if buttons == Buttons::Open {
+            // [닫기]가 앱을 다시 여니 [앱 열기]는 같은 일을 하는 두 번째 단추다
+            buttons = Buttons::Close;
+        }
+    }
     Failure {
         code,
         title: match (stopped, title) {
@@ -4840,6 +4879,7 @@ pub fn failure_for(i: &FailInput) -> Failure {
         buttons,
         exit,
         stopped,
+        reopen,
     }
 }
 
@@ -5364,6 +5404,7 @@ mod tests {
             rollback: rb.into(),
             win11: true,
             wv2_done: false,
+            restart: false,
         })
     }
 
@@ -5393,8 +5434,28 @@ mod tests {
         for fixed in [false, true] {
             let f = fi("disk-full", Kind::Install, fixed, "ok");
             assert_eq!(f.buttons, Buttons::Close);
-            assert_eq!(f.todo, "cuiDoDiskFullFixed");
+            // fi는 fixed를 업데이트로 둔다: 업데이트 실패의 할 일은 제목('업데이트하지 못했어요')과 같은 동사
+            assert_eq!(
+                f.todo,
+                if fixed {
+                    "cuiDoDiskFullUpdate"
+                } else {
+                    "cuiDoDiskFullFixed"
+                }
+            );
         }
+        // 다시 설치(폴더 고정, 업데이트 아님)는 '다시 설치'
+        let f = failure_for(&FailInput {
+            code: "disk-full".into(),
+            kind: Kind::Install,
+            fixed: true,
+            update: false,
+            rollback: "ok".into(),
+            win11: true,
+            wv2_done: false,
+            restart: false,
+        });
+        assert_eq!(f.todo, "cuiDoDiskFullFixed");
     }
 
     /// 처음 설치의 쓰기 권한 실패도 [닫기]뿐이다: 할 일은 '다른 폴더를 골라 주세요'(이 화면에서 못 함)가 아니라
@@ -5467,6 +5528,7 @@ mod tests {
                 rollback: "ok".into(),
                 win11: true,
                 wv2_done: false,
+                restart: false,
             })
         };
         for code in ["disk-full", "no-write-permission", "file-locked", "unknown"] {
@@ -5493,6 +5555,52 @@ mod tests {
             assert!(g >= 1.0, "{s}");
             assert!(g + rw <= (4.0 * s).floor(), "{s}: {g}+{rw}");
         }
+    }
+
+    /// 업데이트 창(passive /R) 실패의 [닫기]는 원인과 상관없이 같은 규칙: 지금 버전을 다시 열고, 지금 상태 줄이 미리 알린다.
+    /// [앱 열기]를 따로 두지 않는다. /R이 없으면 [닫기]는 닫기만 한다(v7 리뷰 passive/failed/close-button)
+    #[test]
+    fn passive_close_reopen_is_one_rule() {
+        let pu = |code: &str, restart: bool, rb: &str| {
+            failure_for(&FailInput {
+                code: code.into(),
+                kind: Kind::Passive,
+                fixed: true,
+                update: true,
+                rollback: rb.into(),
+                win11: true,
+                wv2_done: false,
+                restart,
+            })
+        };
+        for code in ["disk-full", "no-write-permission", "file-locked", "unknown"] {
+            let f = pu(code, true, "ok");
+            assert!(f.reopen, "{code}");
+            assert_eq!(f.state, Some("cuiStateReopen"), "{code}");
+            assert_ne!(f.buttons, Buttons::Open, "{code}");
+            // /R 없음: 다시 열지 않고 지금 상태 줄도 그런 말을 하지 않는다
+            let n = pu(code, false, "ok");
+            assert!(!n.reopen, "{code}");
+            assert_ne!(n.state, Some("cuiStateReopen"), "{code}");
+        }
+        // 공간·권한은 /R이 없을 때만 [앱 열기]
+        assert_eq!(pu("disk-full", false, "ok").buttons, Buttons::Open);
+        // 일부만 바뀜(온전하지 않을 수 있음)·앱을 닫지 못함(아직 열려 있음)은 다시 열지 않는다
+        assert!(!pu("file-locked", true, "partial").reopen);
+        assert!(!pu("app-close-failed", true, "ok").reopen);
+        assert!(!pu("app-elevated", true, "ok").reopen);
+        // 처음 설치 passive는 열 앱이 없다
+        let first = failure_for(&FailInput {
+            code: "file-locked".into(),
+            kind: Kind::Passive,
+            fixed: false,
+            update: false,
+            rollback: "ok".into(),
+            win11: true,
+            wv2_done: false,
+            restart: true,
+        });
+        assert!(!first.reopen);
     }
 
     #[test]
@@ -5597,6 +5705,7 @@ mod tests {
                 rollback: "none".into(),
                 win11: true,
                 wv2_done,
+                restart: false,
             })
             .state
         };

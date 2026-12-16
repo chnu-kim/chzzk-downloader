@@ -175,6 +175,7 @@ export!(Get, |c| {
         "data" => (u.data as u8).to_string(),
         "exit" => u.failure().exit.to_string(),
         "code" => u.failure().code,
+        "reopen" => (u.failure().reopen as u8).to_string(),
         other => u.v.get(other).cloned().unwrap_or_default(),
     })
     .unwrap_or_else(|| pending_val(&k));
@@ -394,6 +395,8 @@ export!(FailExit, |c| {
         win11: theme::build() >= 22000,
         // 종료 코드·오류 코드만 쓰므로 지금 상태 문장은 상관없다
         wv2_done: false,
+        // 다시 열기(창 닫기)는 화면에서만 쓴다
+        restart: false,
     });
     c.push(&f.exit.to_string());
     c.push(&f.code);

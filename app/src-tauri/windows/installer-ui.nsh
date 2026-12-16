@@ -203,6 +203,7 @@ Var CUI_Exit      ; 종료 코드
   LangString cuiUpdateVersions ${LANG_KOREAN} "설치된 버전 {old} · 새 버전 {version}"
   LangString cuiNoticeNoSpace ${LANG_KOREAN} "저장 공간이 부족해요. 공간을 비우거나 다른 폴더를 골라 주세요."
   LangString cuiNoticeNoSpaceFixed ${LANG_KOREAN} "저장 공간이 부족해요. 공간을 비운 뒤 다시 설치해 주세요."
+  LangString cuiNoticeNoSpaceUpdate ${LANG_KOREAN} "저장 공간이 부족해요. 공간을 비운 뒤 업데이트해 주세요."
   LangString cuiNoticeNoWrite ${LANG_KOREAN} "이 폴더에는 설치할 수 없어요. 다른 폴더를 골라 주세요."
   ; 다시 설치·업데이트(폴더 고정): 이 화면에서 폴더를 바꿀 수 없다
   LangString cuiNoticeNoWriteFixed ${LANG_KOREAN} "이 폴더에는 설치할 수 없어요. 폴더 권한을 확인해 주세요."
@@ -293,6 +294,7 @@ Var CUI_Exit      ; 종료 코드
   LangString cuiCauseMsiBusy ${LANG_KOREAN} "다른 프로그램을 설치하고 있어요."
   LangString cuiCauseUnknown ${LANG_KOREAN} "원인을 알 수 없어요."
   LangString cuiDoDiskFullFixed ${LANG_KOREAN} "공간을 비운 뒤 다시 설치해 주세요."
+  LangString cuiDoDiskFullUpdate ${LANG_KOREAN} "공간을 비운 뒤 다시 업데이트해 주세요."
   LangString cuiDoDiskFullPassive ${LANG_KOREAN} "공간을 비운 뒤 앱에서 다시 업데이트해 주세요."
   LangString cuiDoNoWriteReinstall ${LANG_KOREAN} "다른 폴더를 골라 다시 설치해 주세요."
   LangString cuiDoNoWriteFixed ${LANG_KOREAN} "문제 보고용 정보를 복사해 관리자에게 보내 주세요."
@@ -309,6 +311,7 @@ Var CUI_Exit      ; 종료 코드
   LangString cuiStateAppNothing ${LANG_KOREAN} "앱은 아직 설치하지 않았어요."
   LangString cuiStateWv2Only ${LANG_KOREAN} "WebView2만 설치했고 앱은 아직 설치하지 않았어요."
   LangString cuiKeepUsing ${LANG_KOREAN} "지금 버전은 계속 쓸 수 있어요."
+  LangString cuiStateReopen ${LANG_KOREAN} "창을 닫으면 지금 버전이 다시 열려요."
   LangString cuiStateAppKept ${LANG_KOREAN} "앱은 그대로 있어요."
   LangString cuiStatePartial ${LANG_KOREAN} "앱 파일 일부만 지웠어요."
   LangString cuiDetails ${LANG_KOREAN} "자세히"
@@ -406,6 +409,7 @@ Var CUI_Exit      ; 종료 코드
     !insertmacro CUI_STR cuiUpdateVersions cuiUpdateVersions
     !insertmacro CUI_STR cuiNoticeNoSpace cuiNoticeNoSpace
     !insertmacro CUI_STR cuiNoticeNoSpaceFixed cuiNoticeNoSpaceFixed
+    !insertmacro CUI_STR cuiNoticeNoSpaceUpdate cuiNoticeNoSpaceUpdate
     !insertmacro CUI_STR cuiNoticeNoWrite cuiNoticeNoWrite
     !insertmacro CUI_STR cuiNoticeNoWriteFixed cuiNoticeNoWriteFixed
     !insertmacro CUI_STR cuiNoticeRunning cuiNoticeRunning
@@ -489,6 +493,7 @@ Var CUI_Exit      ; 종료 코드
     !insertmacro CUI_STR cuiCauseMsiBusy cuiCauseMsiBusy
     !insertmacro CUI_STR cuiCauseUnknown cuiCauseUnknown
     !insertmacro CUI_STR cuiDoDiskFullFixed cuiDoDiskFullFixed
+    !insertmacro CUI_STR cuiDoDiskFullUpdate cuiDoDiskFullUpdate
     !insertmacro CUI_STR cuiDoDiskFullPassive cuiDoDiskFullPassive
     !insertmacro CUI_STR cuiDoNoWriteReinstall cuiDoNoWriteReinstall
     !insertmacro CUI_STR cuiDoNoWriteFixed cuiDoNoWriteFixed
@@ -504,6 +509,7 @@ Var CUI_Exit      ; 종료 코드
     !insertmacro CUI_STR cuiStateAppNothing cuiStateAppNothing
     !insertmacro CUI_STR cuiStateWv2Only cuiStateWv2Only
     !insertmacro CUI_STR common.keepUsing cuiKeepUsing
+    !insertmacro CUI_STR cuiStateReopen cuiStateReopen
     !insertmacro CUI_STR cuiStateAppKept cuiStateAppKept
     !insertmacro CUI_STR cuiStatePartial cuiStatePartial
     !insertmacro CUI_STR common.details cuiDetails
@@ -952,8 +958,16 @@ Var CUI_Exit      ; 종료 코드
       StrCpy $0 "fail"
       Return
     ${EndIf}
+    ; 업데이트 창(passive)이면 /ARGS(결정 21 계약, 앱을 다시 열 때의 인자)를 [앱 열기]에도 똑같이 넘긴다
+    StrCpy $2 ""
+    ${If} $PassiveMode = 1
+      ${GetOptions} $CMDLINE "/ARGS" $2
+      ${If} ${Errors}
+        StrCpy $2 ""
+      ${EndIf}
+    ${EndIf}
     Push "cui:none"
-    nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
+    nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" "$2"
     Pop $1
     ${If} $1 != "cui:none"
       Pop $2
@@ -982,8 +996,13 @@ Var CUI_Exit      ; 종료 코드
     ${If} $0 == "launch"
       Call CUI.Launch
       ${If} $0 != "ok"
-      ${AndIf} $CUI_Err == ""
-        cui::Show launchfail
+        ${If} $CUI_Err == ""
+          cui::Show launchfail
+        ${Else}
+          ; 실패 화면의 [앱 열기]가 실패하면 조용히 닫지 않고 같은 실패 화면의 지금 상태 줄로 알린다
+          cui::Set launchfail 1
+          cui::Show failed
+        ${EndIf}
         Pop $0
         Abort
       ${EndIf}
@@ -1012,20 +1031,19 @@ Var CUI_Exit      ; 종료 코드
       Exec '"$EXEPATH"$1 /CUIRETRY /CUISC=$CUI_Shortcut /CUILA=$CUI_Launch /D=$INSTDIR'
       Call CUI.Quit
     ${ElseIf} $0 == "close"
-      ; 업데이트 창(passive /R)이 실패한 뒤 닫으면, 업데이트 때문에 닫았던 지금 버전을 다시 연다(/R·/ARGS 계약.
-      ; 화면의 '지금 버전은 계속 쓸 수 있어요'와 맞춘다). 일부만 바뀌었거나 앱을 닫지 못한 경우(아직 열려 있음)는 열지 않는다
+      ; 업데이트 창(passive /R)이 실패한 뒤 닫으면, 업데이트 때문에 닫았던 지금 버전을 다시 연다(/R·/ARGS 계약).
+      ; 다시 열지는 플러그인 실패 표 한 곳이 정한다(Failure.reopen: passive·폴더 고정·/R. 일부만 바뀜·앱을 닫지 못함은 제외).
+      ; 원인마다 다르게 하지 않고, 화면의 지금 상태 줄 '창을 닫으면 지금 버전이 다시 열려요.'가 미리 알린다
       ${If} $PassiveMode = 1
       ${AndIf} $CUI_Err != ""
-      ${AndIf} $CUI_Rb != "partial"
-      ${AndIf} $CUI_Err != "app-close-failed"
-      ${AndIf} $CUI_Err != "app-elevated"
-      ; 공간·권한 실패는 화면에 [앱 열기]가 따로 있어 [닫기]는 닫기만 한다
-      ${AndIf} $CUI_Err != "disk-full"
-      ${AndIf} $CUI_Err != "no-write-permission"
-      ${AndIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
-        ${GetOptions} $CMDLINE "/R" $2
-        ${IfNot} ${Errors}
+        cui::Get reopen
+        Pop $1
+        ${If} $1 == "1"
+        ${AndIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
           ${GetOptions} $CMDLINE "/ARGS" $2
+          ${If} ${Errors}
+            StrCpy $2 ""
+          ${EndIf}
           Push "cui:none"
           nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" "$2"
           Pop $1

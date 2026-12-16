@@ -298,6 +298,16 @@ pub fn ubr() -> u32 {
     .unwrap_or(0)
 }
 
+/// 화면·보고 글에 쓰는 Windows 빌드 글자 `빌드.UBR`(copy.md cuiDetailBuild·cuiReportWindows의 {build})
+pub fn build_text() -> String {
+    build_label(build(), ubr())
+}
+
+/// 빌드·UBR을 글자로(UBR을 모르면 0). 자세히 패널과 문제 보고 글이 같은 값을 쓰게 한 곳에서 만든다
+pub fn build_label(build: u32, ubr: u32) -> String {
+    format!("{build}.{ubr}")
+}
+
 /// 텍스트 크기(접근성 설정, 100~225)
 pub fn text_scale() -> u32 {
     reg_dword(
@@ -339,6 +349,13 @@ pub fn ease(t: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 자세히 패널과 문제 보고 글의 Windows 빌드는 같은 `빌드.UBR` 글자다(copy.md cuiDetailBuild)
+    #[test]
+    fn build_label_has_ubr() {
+        assert_eq!(build_label(26300, 10251), "26300.10251");
+        assert_eq!(build_label(19045, 0), "19045.0");
+    }
 
     fn near(a: Rgb, b: Rgb) {
         for sh in [16, 8, 0] {

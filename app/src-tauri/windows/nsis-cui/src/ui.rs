@@ -1229,10 +1229,29 @@ impl Ui {
         let inner_y = y + 1.0;
         let inner_x = bx + 1.0;
         let is_default = self.instdir.eq_ignore_ascii_case(&self.val("defdir"));
-        let path_w = if fixed || is_default { 360.0 } else { 270.0 };
+        // 왼쪽 글(라벨·경로·공간)은 오른쪽 단추·'여기에 설치' 글의 왼쪽 끝에서 8 DIP 앞까지만 쓴다. 라벨을 고정 폭
+        // 300으로 두었을 때 [기본 위치로] 위쪽 테두리와 겹쳐, 다시 그릴 때 라벨이 단추 모서리를 덮어 칠했다
+        // (결정 2 겹침 금지, v6 리뷰 first/folder-changed/box.folder.default)
+        let text_x = inner_x + 16.0;
+        let right_edge = inner_x + 478.0 - 13.0;
+        let right_left = if fixed {
+            right_edge
+                - self
+                    .measure(Font::Small, &self.str("cuiInstalledHere"))
+                    .ceil()
+        } else {
+            let cw = self.btn_w(&self.str("folder.change"));
+            let dw = if is_default {
+                0.0
+            } else {
+                self.btn_w(&self.str("cuiDefaultFolder")) + 8.0
+            };
+            right_edge - cw - dw
+        };
+        let (label_w, path_w) = folder_text_w(fixed || is_default, text_x, right_left);
         out.push(self.text(
             "box.folder.label",
-            r(inner_x + 16.0, inner_y + 9.0, 300.0, 16.0),
+            r(text_x, inner_y + 9.0, label_w, 16.0),
             &self.str("cuiFolderLabel"),
             Font::Body,
             Tc::Fg,
@@ -1264,7 +1283,6 @@ impl Ui {
             Font::Small,
             Tc::Muted,
         ));
-        let right_edge = inner_x + 478.0 - 13.0;
         let mut btns_box = Vec::new();
         if fixed {
             let l = self.str("cuiInstalledHere");
@@ -4971,9 +4989,48 @@ pub fn unhook() {
     }
 }
 
+/// 설치 폴더 행 왼쪽 글의 폭(라벨, 경로·공간). 오른쪽 요소(단추·'여기에 설치' 글)의 왼쪽 끝 `right_left`에서
+/// 8 DIP 앞까지만 쓴다. 라벨은 300, 경로·공간은 단추가 하나뿐이거나 없으면 360, 둘이면 270이 상한이다
+fn folder_text_w(one_or_none: bool, text_x: f32, right_left: f32) -> (f32, f32) {
+    let left_w = (right_left - 8.0 - text_x).max(0.0);
+    (
+        left_w.min(300.0),
+        left_w.min(if one_or_none { 360.0 } else { 270.0 }),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 설치 폴더 행: 라벨·경로·공간 STATIC이 [기본 위치로]·[변경…] 사각형과 겹치지 않는다(결정 2). 겹치면 다시
+    /// 그릴 때 STATIC이 단추 테두리를 덮어 칠한다(v6 리뷰, 라벨 고정 폭 300이 [기본 위치로] 위쪽 선을 지웠다)
+    #[test]
+    fn folder_row_texts_do_not_overlap_buttons() {
+        let inner_x = 21.0;
+        let text_x = inner_x + 16.0;
+        let right_edge = inner_x + 478.0 - 13.0;
+        // 단추 폭: 글자 폭 + 24(최소 64). 글꼴·배율·텍스트 크기에 따라 넓어지는 범위를 넓게 훑는다
+        for cw in [64.0f32, 72.0, 90.0, 120.0] {
+            for dw in [None, Some(64.0f32), Some(86.0), Some(110.0), Some(150.0)] {
+                let right_left = right_edge - cw - dw.map_or(0.0, |d| d + 8.0);
+                let (lw, pw) = folder_text_w(dw.is_none(), text_x, right_left);
+                // 단추 줄(y 22~54)과 라벨(y 9~25)·경로(29~45)·공간(47~63)은 모두 세로로 겹치므로 가로만 본다
+                assert!(
+                    text_x + lw <= right_left - 8.0 + 0.01,
+                    "label cw={cw} dw={dw:?}"
+                );
+                assert!(
+                    text_x + pw <= right_left - 8.0 + 0.01,
+                    "path cw={cw} dw={dw:?}"
+                );
+                assert!(lw <= 300.0 && pw <= 360.0);
+            }
+        }
+        // 기본 폭에서 예전 값보다 넓어지지 않는다(경로 270·360, 라벨 300)
+        let (lw, pw) = folder_text_w(true, text_x, right_edge - 64.0);
+        assert_eq!((lw, pw), (300.0, 360.0));
+    }
 
     fn fi(code: &str, kind: Kind, fixed: bool, rb: &str) -> Failure {
         failure_for(&FailInput {

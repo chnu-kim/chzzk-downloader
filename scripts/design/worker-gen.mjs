@@ -217,6 +217,26 @@ export function assetSizeErrors(bytesOf) {
   return errs;
 }
 
+/**
+ * 웹 마크와 앱 아이콘이 같은 그림인지(사이트 개편 K1, ADR-0041 3회차). worker/assets/icon.svg는 앱 아이콘 원본(APP_ICON)을 바이트 그대로 옮긴 것이다.
+ * 앱 아이콘의 D5 파랑 판은 feat/installer-v2(커밋 158f19ea)에 있고 아직 master에 없다: 그 병합 전까지는 앱 쪽이 바로 앞 판(청록)인 것도 받는다.
+ * 그 밖의 경우(앱 아이콘이 또 바뀜, 웹 마크만 바뀜)는 위반이다. 앱 원본이 없는 루트(생성기 테스트의 합성 루트)는 보지 않는다
+ */
+export const APP_ICON = 'app/src-tauri/icons/icon-source.svg';
+/** D5 파랑 판(158f19ea의 icon-source.svg)과 그 바로 앞 청록 판의 SHA-256(LF 기준) */
+export const APP_ICON_D5_SHA256 = '1cfb79e6dd2c87eca5176aa88db754f6ce0203516332738d8320154175d0e689';
+export const APP_ICON_PREV_SHA256 = '36cb7b834480f4837ef9f585bb75bd224324fd9264ba4bddf1d896028db50dd1';
+export function iconParityErrors(root) {
+  const appPath = join(root, APP_ICON);
+  if (!existsSync(appPath)) return [];
+  const sha = (buf) => createHash('sha256').update(buf).digest('hex');
+  const web = sha(assetBytes(root, 'icon.svg'));
+  const app = sha(Buffer.from(norm(readFileSync(appPath, 'utf8')), 'utf8'));
+  if (web === app) return [];
+  if (web === APP_ICON_D5_SHA256 && app === APP_ICON_PREV_SHA256) return [];
+  return [`${PATHS.assetsDir}/icon.svg: 앱 아이콘(${APP_ICON})과 다른 그림이다. 앱 원본을 그대로 복사하고 worker/scripts/render-assets.mjs를 다시 돌린다(ADR-0041 K1)`];
+}
+
 export function buildAssets(root) {
   const lines = ASSET_FILES.map(({ name, type }) => {
     const bytes = assetBytes(root, name);
@@ -543,7 +563,7 @@ export function check(root, targets = TARGETS) {
     try {
       built = BUILDERS[t](root);
       if (t === 'assets') {
-        errs.push(...assetSizeErrors((name) => assetBytes(root, name)));
+        errs.push(...assetSizeErrors((name) => assetBytes(root, name)), ...iconParityErrors(root));
       }
     } catch (e) {
       if (!(e instanceof GenError)) throw e;
@@ -564,7 +584,7 @@ export function write(root, targets = TARGETS) {
     if (t === 'help') syncIds(root);
     const built = BUILDERS[t](root);
     if (t === 'assets') {
-      const errs = assetSizeErrors((name) => assetBytes(root, name));
+      const errs = [...assetSizeErrors((name) => assetBytes(root, name)), ...iconParityErrors(root)];
       if (errs.length) throw new GenError(errs.join('\n'));
     }
     const p = join(root, built.file);

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { APP_NOTICE, PATHS, appLicenseText, ROOT, SHOT_BUDGET, SHOT_SCALE, SHOTS, TARGETS, WORKER_ICONS, assetSizeErrors, check, figureSizes, icoLayers, idsErrors, main, pngSize, readSite, webpSize, write } from './worker-gen.mjs';
+import { APP_ICON, APP_NOTICE, PATHS, appLicenseText, iconParityErrors, ROOT, SHOT_BUDGET, SHOT_SCALE, SHOTS, TARGETS, WORKER_ICONS, assetSizeErrors, check, figureSizes, icoLayers, idsErrors, main, pngSize, readSite, webpSize, write } from './worker-gen.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'worker-gen.mjs');
 const tmp = mkdtempSync(join(tmpdir(), 'worker-gen-'));
@@ -442,4 +442,22 @@ test('appLicenseText: 첫 줄은 운영자 표기, 제목 #·강조 ***·**·<�
   assert.doesNotMatch(out, /[#*<>]/);
   assert.throws(() => appLicenseText('# 다른 첫 줄\n'), /Required Notice/);
   assert.throws(() => appLicenseText('Required Notice: x\n# MIT License\n'), /PolyForm/);
+});
+
+test('iconParityErrors: 웹 마크가 앱 아이콘 원본과 다르면 위반, 같으면 통과, 앱 원본이 없는 루트는 보지 않는다(K1)', () => {
+  const root = join(tmp, 'parity');
+  mkdirSync(join(root, PATHS.assetsDir), { recursive: true });
+  writeFileSync(join(root, PATHS.assetsDir, 'icon.svg'), '<svg>a</svg>\n');
+  assert.deepEqual(iconParityErrors(root), []);
+  mkdirSync(dirname(join(root, APP_ICON)), { recursive: true });
+  // 앱 쪽 CRLF 체크아웃도 같은 그림이다
+  writeFileSync(join(root, APP_ICON), '<svg>a</svg>\r\n');
+  assert.deepEqual(iconParityErrors(root), []);
+  writeFileSync(join(root, APP_ICON), '<svg>b</svg>\n');
+  assert.equal(iconParityErrors(root).length, 1);
+  assert.match(iconParityErrors(root)[0], /icon\.svg/);
+});
+
+test('iconParityErrors: 이 저장소의 웹 마크는 앱 아이콘(또는 병합 전 D5 판 예외)과 맞다', () => {
+  assert.deepEqual(iconParityErrors(ROOT), []);
 });

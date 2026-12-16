@@ -3298,6 +3298,8 @@ impl Ui {
                 let (lx, ly, lw_, lh_) = face_rect(&lab_r);
                 let knob_col = if blocked { p.disabled } else { p.knob };
                 self.with_backbuffer(cd.hdc, w, hgt, ox, oy, |_, dc| {
+                    // 라벨 폭(포커스 링이 라벨까지 감싼다). GDI+ 캔버스를 만들기 전에 GDI로 잰다
+                    let tw = (gfx::text_width(dc, font, &label) as f32).min(lw_);
                     let cv = Canvas::new(dc);
                     // 확인란(결정 23): 정사각 반경 4. 켬 = 면색 채움 + 흰 체크, 끔 = 면 + 1px 테두리
                     let rad = 4.0 * s;
@@ -3328,12 +3330,15 @@ impl Ui {
                         );
                     }
                     if focus {
+                        // 포커스 링은 상자와 라벨을 함께 감싼다(WinUI CheckBox 포커스 표시는 컨트롤 전체, 결정 27의 누름
+                        // 영역이 행이다. 예전에는 상자 20만 감싸 켜진 상자와 같은 파랑이라 잘 갈리지 않았다, v6 리뷰)
                         let g = (2.0 * s).round();
                         let rw = (2.0 * s).round();
+                        let right = (lx + tw + g + rw).min(w as f32 - 1.0);
                         cv.stroke_round(
                             sx - g - rw,
                             sy - g - rw,
-                            swd + 2.0 * (g + rw),
+                            right - (sx - g - rw),
                             shd + 2.0 * (g + rw),
                             rad + g + rw,
                             rw,

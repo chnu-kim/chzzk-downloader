@@ -3999,6 +3999,16 @@ pub struct FailInput {
     pub win11: bool,
 }
 
+/// [다시 시도]와 맞는 할 일 문장(모두 '다시 시도해 주세요'로 끝난다)
+const RETRY_TODOS: [&str; 6] = [
+    "cuiDoLater",
+    "cuiDoCloseApp",
+    "cuiDoCloseOther",
+    "cuiDoCheckInternet",
+    "cuiDoMsiBusy",
+    "cuiDoReport",
+];
+
 pub fn failure_for(i: &FailInput) -> Failure {
     let base = i.code.trim_end_matches("-partial").to_string();
     let partial = i.rollback == "partial" || i.code.ends_with("-partial");
@@ -4129,21 +4139,24 @@ pub fn failure_for(i: &FailInput) -> Failure {
         "webview2-download-failed" => (
             "cuiCauseWv2Get",
             "cuiDoCheckInternet",
-            Some("cuiStateNothing"),
+            // 앱 파일을 쓰기 전 단계: 처음 설치는 '아직 아무것도', 다시 설치·업데이트는 '지금 버전은 계속'
+            kept(true),
             Buttons::Retry,
             1603,
         ),
         "webview2-untrusted" => (
             "cuiCauseWv2Untrusted",
             "cuiDoCheckInternet",
-            Some("cuiStateNothing"),
+            // 앱 파일을 쓰기 전 단계: 처음 설치는 '아직 아무것도', 다시 설치·업데이트는 '지금 버전은 계속'
+            kept(true),
             Buttons::Retry,
             1603,
         ),
         "webview2-install-failed" => (
             "cuiCauseWv2Install",
             "cuiDoReport",
-            Some("cuiStateNothing"),
+            // 앱 파일을 쓰기 전 단계: 처음 설치는 '아직 아무것도', 다시 설치·업데이트는 '지금 버전은 계속'
+            kept(true),
             Buttons::Retry,
             1603,
         ),
@@ -4183,8 +4196,12 @@ pub fn failure_for(i: &FailInput) -> Failure {
     if partial {
         state = None;
         if passive {
-            todo = "cuiDoReinstall";
+            // 업데이트 창이 일부만 바꾼 채 멈추면 앱이 온전하지 않을 수 있어 [앱 열기] 대신 [다시 시도]를 준다.
+            // 할 일 문장은 단추와 같은 행동(다시 시도)을 시켜야 한다(결정 3. 예전 '설치 파일을 받아 다시 설치'는 단추와 어긋났다)
             buttons = Buttons::Retry;
+            if !RETRY_TODOS.contains(&todo) {
+                todo = "cuiDoReport";
+            }
         }
     }
     Failure {
@@ -4640,9 +4657,65 @@ mod tests {
         let f = fi("app-close-failed", Kind::Passive, true, "none");
         assert_eq!(f.buttons, Buttons::Retry);
         assert_eq!(f.state, Some("common.keepUsing"));
+        // 일부만 바뀐 업데이트: 단추는 [다시 시도], 할 일 문장도 다시 시도(결정 3)
         let f = fi("unknown", Kind::Passive, true, "partial");
-        assert_eq!(f.todo, "cuiDoReinstall");
+        assert_eq!(f.todo, "cuiDoReport");
+        assert_eq!(f.buttons, Buttons::Retry);
         assert_eq!(f.state, None);
+        let f = fi("file-locked", Kind::Passive, true, "partial");
+        assert_eq!(f.todo, "cuiDoCloseOther");
+        let f = fi("disk-full", Kind::Passive, true, "partial");
+        assert_eq!(f.buttons, Buttons::Retry);
+        assert_eq!(f.todo, "cuiDoReport");
+    }
+
+    #[test]
+    fn retry_button_has_retry_todo() {
+        // [다시 시도]가 주 단추면 할 일 문장도 다시 시도를 시킨다(결정 3: 원인과 단추가 모순되지 않게)
+        let codes = [
+            "disk-full",
+            "no-write-permission",
+            "file-locked",
+            "app-close-failed",
+            "app-elevated",
+            "webview2-download-failed",
+            "webview2-untrusted",
+            "webview2-install-failed",
+            "msi-uninstall-failed",
+            "msi-busy",
+            "unknown",
+        ];
+        for kind in [Kind::Install, Kind::Passive] {
+            for fixed in [false, true] {
+                for rb in ["none", "ok", "partial"] {
+                    for c in codes {
+                        let f = fi(c, kind, fixed, rb);
+                        if f.buttons == Buttons::Retry {
+                            assert!(RETRY_TODOS.contains(&f.todo), "{c} {rb} {}", f.todo);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn webview2_state_follows_mode() {
+        // WebView2 단계는 앱 파일을 쓰기 전: 다시 설치·업데이트면 지금 버전이 그대로다
+        for c in [
+            "webview2-download-failed",
+            "webview2-untrusted",
+            "webview2-install-failed",
+        ] {
+            assert_eq!(
+                fi(c, Kind::Install, false, "none").state,
+                Some("cuiStateNothing")
+            );
+            assert_eq!(
+                fi(c, Kind::Install, true, "none").state,
+                Some("common.keepUsing")
+            );
+        }
     }
 
     #[test]

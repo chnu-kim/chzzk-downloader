@@ -672,6 +672,10 @@ th .id-line {
   background: var(--bg);
   border-bottom: 1px solid var(--separator);
 }
+/* 운영 공지와 예정된 정책 변경 안내가 함께 있으면 상자 사이를 띄운다(5회차) */
+.notice-band .frame > * + * {
+  margin-top: var(--space-8);
+}
 
 /* 그림 틀: 1px --frame-edge, 히어로 하나만 그림자 */
 .shot-wide img {

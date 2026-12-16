@@ -19,6 +19,7 @@ import { formatDate } from "./format";
 import type { DownloadRow, Downloads, Release } from "./landing";
 import { htmlPage } from "./layout";
 import { HELP } from "./help.generated";
+import { legalChangeNotice, pendingLegal } from "./legal-change";
 import { icon } from "./icon";
 import { type Block, inlineText, keepJoins, type MdPage, renderBlocks } from "./markup";
 import { shotFigure as figureOf, type WideShotName } from "./shot";
@@ -33,6 +34,8 @@ export interface LandingModel {
   readonly release: Release;
   /** 서비스 공지(R2 service/notice.json). 없거나 만료면 null */
   readonly notice: Notice | null;
+  /** 지금 시각(ms, ctx.now). 있으면 아직 시행되지 않은 정책 변경을 맨 위 띠에 알린다(legal-change.ts) */
+  readonly now?: number;
 }
 
 export interface DownloadModel {
@@ -155,7 +158,8 @@ function heroBand(config: Config, m: LandingModel, os: Os | null): SafeHtml {
   const warn = html`<p class="meta">${COPY.warnPreview} ${how}</p>`;
   // 히어로 안 상자는 휴대폰 안내 하나뿐이다. 운영 공지는 히어로 위 띠, 비공식 고지는 머리글 배지·바닥글과 함께 버튼 아래 메타 줄 하나다
   const svc = serviceNotice(m.notice);
-  const top = svc === "" ? "" : html`<div class="notice-band"><div class="frame">${svc}</div></div>`;
+  const legal = m.now === undefined ? "" : legalChangeNotice(pendingLegal(m.now));
+  const top = svc === "" && legal === "" ? "" : html`<div class="notice-band"><div class="frame">${svc}${legal}</div></div>`;
   return html`${top}<div class="band hero hero-straddle"><div class="frame"><h1 class="hero">${COPY.siteName}</h1><p class="lead">${COPY.landing.hero.body}</p>${phone}${heroActions(m.release, os)}${factsLine()}${warn}<p class="meta">${COPY.notice.short}</p></div></div>`;
 }
 

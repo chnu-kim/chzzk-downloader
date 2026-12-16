@@ -33,6 +33,12 @@ const HELP_RULES = new Set(['DC1', 'DC2', 'DC5']);
 export const REGISTER = { ko: 'app', errors: 'app', worker: 'web', help: 'web', site: 'web' };
 /** 웹 고지 상수가 앱 값과 함께 담아야 하는 사실 낱말(DC6, ADR-0034). 앱 값에 있으면 웹 값에도 있어야 한다 */
 export const FACT_WORDS = ['VOD 클립 다운로더', '네이버', '치지직', 'NAVER Corp.', '비공식'];
+/**
+ * 웹 비공식 고지(긴 판)가 앱 값과 상관없이 담아야 하는 사실 낱말(ADR-0034 덧붙임, 사이트 개편 5회차).
+ * 앱 값은 아직 ‘관련 없는’·‘상표일 수 있어요’라 FACT_WORDS처럼 두 deck 비교로는 넣을 수 없다(앱 코드는 이번 범위 밖, 다음 앱 릴리스 copy 목록).
+ * 그동안 웹 값이 이 사실에서 물러나지 않게 웹 쪽만 단언한다. 앱 값이 같아지면 FACT_WORDS로 옮긴다
+ */
+export const WEB_FACT_WORDS = ['보증', '상표입니다'];
 /** 키 접미로 쓰지 않는 말(content.md §2 키 이름, §15.1 `lead` 없음) */
 const BANNED_SUFFIXES = ['tip', 'why', 'danger', 'word', 'NoBytes', 'lead'];
 /** 앱과 Worker의 값이 바이트까지 같아야 하는 상수(governance DC6, content.md §2 두 deck 공통 상수) */
@@ -1074,6 +1080,10 @@ function sharedViolations(decks) {
     const missing = FACT_WORDS.filter((w) => a.value.includes(w) !== b.value.includes(w));
     if (missing.length > 0) {
       out.push({ rule: 'DC6', file: wk.rel, line: b.line, text: names[0], msg: `DC6 고지 상수의 사실 낱말이 앱 값과 다르다: ${b.key} (${missing.join('·')})` });
+    }
+    const webMissing = names[0] === 'NOTICE_UNOFFICIAL' ? WEB_FACT_WORDS.filter((w) => !b.value.includes(w)) : [];
+    if (webMissing.length > 0) {
+      out.push({ rule: 'DC6', file: wk.rel, line: b.line, text: names[0], msg: `DC6 웹 비공식 고지에 사실 낱말이 없다: ${b.key} (${webMissing.join('·')}, ADR-0034)` });
     }
   }
   for (const names of SHARED_CONSTANTS) {

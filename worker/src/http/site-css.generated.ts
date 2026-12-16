@@ -1318,6 +1318,9 @@ th .id-line {
   background: var(--bg);
   border-bottom: 1px solid var(--separator);
 }
+.notice-band .frame > * + * {
+  margin-top: var(--space-8);
+}
 
 .shot-wide img {
   border: 1px solid var(--frame-edge);
@@ -2490,4 +2493,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "074b72a349a5162b";
+export const SITE_CSS_HASH = "f86f8a8b6c7bcee9";

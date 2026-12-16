@@ -360,8 +360,11 @@ test('웹 제목·라벨과 md 제목은 명사형: ‘다’·‘요’로 끝�
 
 test('DC6 사실 상수: 비공식 고지는 deck마다 문체가 달라도 되지만 사실 낱말이 빠지면 잡는다', () => {
   const app = ko("  'app.title': 'VOD 클립 다운로더',\n  'notice.unofficial': 'VOD 클립 다운로더는 네이버나 치지직과 관련 없는 비공식 도구예요. NAVER Corp.',");
-  const same = run({ ...app, 'worker/src/http/copy.ts': "export const COPY = { siteName: 'VOD 클립 다운로더', notice: { unofficial: 'VOD 클립 다운로더는 네이버나 치지직과 관련 없는 비공식 도구입니다. NAVER Corp.' } } as const;\n" });
+  const same = run({ ...app, 'worker/src/http/copy.ts': "export const COPY = { siteName: 'VOD 클립 다운로더', notice: { unofficial: 'VOD 클립 다운로더는 네이버나 치지직이 만들거나 보증하지 않은 비공식 도구입니다. NAVER Corp.의 상표입니다.' } } as const;\n" });
   assert.ok(!has(same, 'DC6'));
+  // 웹 쪽 사실 낱말(WEB_FACT_WORDS): 앱 값과 상관없이 웹 긴 고지에 ‘보증’·‘상표입니다’가 있어야 한다
+  const soft = run({ ...app, 'worker/src/http/copy.ts': "export const COPY = { siteName: 'VOD 클립 다운로더', notice: { unofficial: 'VOD 클립 다운로더는 네이버나 치지직과 관련 없는 비공식 도구입니다. NAVER Corp.의 상표일 수 있습니다.' } } as const;\n" });
+  assert.ok(soft.some((x) => x.rule === 'DC6' && /보증·상표입니다/.test(x.msg)));
   const missing = run({ ...app, 'worker/src/http/copy.ts': "export const COPY = { siteName: 'VOD 클립 다운로더', notice: { unofficial: 'VOD 클립 다운로더는 치지직과 관련 없는 도구입니다. NAVER Corp.' } } as const;\n" });
   assert.ok(has(missing, 'DC6', 'NOTICE_UNOFFICIAL'));
 });

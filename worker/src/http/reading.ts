@@ -56,7 +56,7 @@ export function licenses(req: Request, ctx: Ctx): Promise<Response> {
 /** 정책 문서는 생성 모듈에 늘 있다(worker-gen legal이 둘 다 요구한다). 없으면 배포 사고라 404로 둔다 */
 function legalPage(slug: "privacy" | "terms", ctx: Ctx): Response {
   const page = legalOf(slug);
-  return page === undefined ? renderNotFound(ctx.config, `/${slug}`) : renderLegal(ctx.config, page);
+  return page === undefined ? renderNotFound(ctx.config, `/${slug}`) : renderLegal(ctx.config, page, ctx.now);
 }
 
 /** GET /privacy */

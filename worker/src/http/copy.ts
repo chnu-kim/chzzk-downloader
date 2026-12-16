@@ -548,6 +548,11 @@ export const COPY = {
   relatedTitle: "관련 문서",
   updatedLabel: "마지막 수정",
   effectiveLabel: "시행일",
+  // 예정된 정책 변경 안내(legal-change.ts): 홈 맨 위 띠와 그 정책 페이지 머리. 변수 뒤 조사 금지(D46)라 고정 명사 ‘내용’ 뒤에 조사를 단다
+  legalChange: {
+    body: (title: string, date: string): string => `${date}부터 ${title} 내용이 바뀝니다.`,
+    link: (title: string): string => `${title} 바뀐 점`,
+  },
   // 내 기기(/me, ADR-0043). 비로그인은 로그인 이유 한 문단 + 고지 네 줄 + [치지직으로 로그인], 로그인은 기기 표·관리자 줄·로그아웃
   meLead: "이 페이지에서 로그인하면 로그인한 기기를 보고 끊고, 편집자 초대를 받거나 맡은 채널의 편집자를 그만두고, 내 정보를 지울 수 있습니다. 앱을 쓰는 데 필요한 로그인과는 따로입니다.",
   devicesListTitle: "로그인한 기기",

@@ -8,6 +8,7 @@ import { DOCS, DOCS_NAV } from "./docs.generated";
 import { formatDate } from "./format";
 import { HELP } from "./help.generated";
 import { htmlPage } from "./layout";
+import { legalChangeNotice, pendingLegal } from "./legal-change";
 import { LEGAL } from "./legal.generated";
 import { type Block, type Inline, linkWords, type MdPage, renderBlocks, renderInline, tocLabel } from "./markup";
 import { type StatusLink, statusCard } from "./pages";
@@ -238,7 +239,7 @@ function legalToc(blocks: readonly Block[]): SafeHtml | "" {
  * GET /privacy·/terms(문서 셸, 목록 없음, spec-ia S8·S9): 제목 → 시행일(time)·바뀐 점 링크 → 머리 문단 → 요약 상자 → 목차 → 조.
  * 머리 문단은 첫 h2 앞의 블록이고, 첫 h2가 summary면 다음 h2까지가 요약 상자다
  */
-export function renderLegal(config: Config, page: MdPage): Response {
+export function renderLegal(config: Config, page: MdPage, now?: number): Response {
   const path = `/${page.slug}`;
   const firstH2 = page.blocks.findIndex((b) => b.t === "h2");
   const intro = firstH2 < 0 ? page.blocks : page.blocks.slice(0, firstH2);
@@ -256,7 +257,9 @@ export function renderLegal(config: Config, page: MdPage): Response {
     page.updated === null ? "" : html` · ${COPY.updatedLabel} <time class="num" datetime="${page.updated}">${dateText(page.updated)}</time>`,
     history === undefined || history.t !== "h2" && history.t !== "h3" ? "" : html` · <a href="#${history.id}">${history.text}</a>`,
   ];
-  const body = html`${crumbs(path, page.title)}<h1>${page.title}</h1><p class="meta">${dates}</p>${renderBlocks(intro, `${page.slug}-intro`)}${summary}${legalToc(rest)}${withTocBack(rest, page.slug)}`;
+  // 아직 시행되지 않은 판이면 머리에 예정 변경 안내(legal-change.ts)
+  const pending = now === undefined ? "" : legalChangeNotice(pendingLegal(now).filter((p) => p.slug === page.slug));
+  const body = html`${crumbs(path, page.title)}<h1>${page.title}</h1><p class="meta">${dates}</p>${pending}${renderBlocks(intro, `${page.slug}-intro`)}${summary}${legalToc(rest)}${withTocBack(rest, page.slug)}`;
   return htmlPage(config, 200, page.title, body, { shell: "docs", nav: { kind: "anon" }, path, index: true, docsNav: docsNav(path), ...(page.summary === null ? {} : { og: page.summary }) });
 }
 

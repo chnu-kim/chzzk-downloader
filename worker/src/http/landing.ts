@@ -111,7 +111,7 @@ export async function loadRelease(ctx: Ctx): Promise<Release> {
  */
 export async function landing(req: Request, ctx: Ctx): Promise<Response> {
   const [release, notice] = await Promise.all([loadRelease(ctx), currentNotice(ctx)]);
-  return renderLanding(ctx.config, { entry: entryContext(req.headers), release, notice });
+  return renderLanding(ctx.config, { entry: entryContext(req.headers), release, notice, now: ctx.now });
 }
 
 /** GET /download: 띠 셸, 늘 200. latest.json(랜딩과 같은 캐시) + SHA256SUMS */

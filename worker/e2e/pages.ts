@@ -125,7 +125,8 @@ export const PAGES: readonly PageDef[] = [
   { name: "landing-anon", build: () => renderLanding(config, { entry: MAC, release, notice: null }) },
   { name: "landing-unknown", build: () => renderLanding(config, { entry: UNKNOWN, release, notice: null }) },
   { name: "landing-phone", build: () => renderLanding(config, { entry: PHONE, release, notice: null }) },
-  { name: "landing-notice", build: () => renderLanding(config, { entry: DESKTOP_WIN, release, notice: warnNotice }) },
+  // 운영 공지와 예정된 정책 변경 안내(시행일 전, legal-change.ts)가 함께 있는 띠
+  { name: "landing-notice", build: () => renderLanding(config, { entry: DESKTOP_WIN, release, notice: warnNotice, now: FIXED_NOW }) },
   { name: "download", build: () => renderDownload(config, { entry: MAC, downloads }) },
   { name: "me-anon", build: () => renderMe(config, { nav: ANON_NAV, flash: null, member: null }) },
   { name: "me-member", build: () => renderMe(config, { nav: MEMBER_NAV, flash: null, member }) },
@@ -171,7 +172,7 @@ export const PAGES: readonly PageDef[] = [
   { name: "docs-home", build: () => renderDocsHome(config) },
   { name: "doc", build: () => renderDoc(config, pick(DOCS, (d) => d.slug === "install", "docs/install")) },
   { name: "help", build: () => renderHelp(config) },
-  { name: "privacy", build: () => renderLegal(config, pick(LEGAL, (l) => l.slug === "privacy", "legal/privacy")) },
+  { name: "privacy", build: () => renderLegal(config, pick(LEGAL, (l) => l.slug === "privacy", "legal/privacy"), FIXED_NOW) },
   { name: "terms", build: () => renderLegal(config, pick(LEGAL, (l) => l.slug === "terms", "legal/terms")) },
   { name: "licenses", build: () => renderLicenses(config) },
 ];

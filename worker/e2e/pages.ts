@@ -78,6 +78,8 @@ const member: MemberModel = {
   delegated: [{ channelId: "c3".padStart(32, "0"), channelName: "합성 주인 채널", since: FIXED_NOW - 86_400_000 * 2 }],
   editors: 1,
   allowed: true,
+  // 삭제 요청 확인 값(합성 8자, 기한은 고정 시계 기준 14일 뒤)
+  eraseCode: { code: "SYNTH8AB", validUntil: FIXED_NOW + 14 * 86_400_000 },
 };
 
 const MEMBER_NAV = { kind: "member", channelName: "합성채널", isAdmin: true } as const;

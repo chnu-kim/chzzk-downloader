@@ -361,6 +361,16 @@ pub struct Ui {
     notice_t0: Option<Instant>,
     notice_from: f32,
     notice_to: f32,
+    /// M2 상자 이동(spec M2, 결정 16): 움직이는 요소의 옛 y(DIP). 비어 있지 않으면 `tween_t0`부터 200ms 동안
+    /// 옛 y에서 새 y(`tween_final`)로 옮긴다
+    tween_t0: Option<Instant>,
+    tween_from: HashMap<String, f32>,
+    /// 이동이 끝났을 때의 배치(rebuild 결과)
+    tween_final: Vec<El>,
+    /// 사라지는 알림(옛 배치의 notice.*). 이동하는 동안 면·아이콘·글을 α 1 → 0으로 그린다
+    tween_out: Vec<El>,
+    /// 이동하는 동안 미룬 알림 낭독(notice.text). 이동이 끝나고 글 컨트롤이 다시 보이면 보낸다
+    announce_after: std::cell::Cell<bool>,
     taskbar: *mut c_void,
     acc: *mut c_void,
     placed: bool,
@@ -548,6 +558,11 @@ pub fn init(main: HWND, kind: Kind, strings: HashMap<String, String>) -> Result<
             notice_t0: None,
             notice_from: 0.0,
             notice_to: 0.0,
+            tween_t0: None,
+            tween_from: HashMap::new(),
+            tween_final: Vec::new(),
+            tween_out: Vec::new(),
+            announce_after: std::cell::Cell::new(false),
             taskbar: null_mut(),
             acc: null_mut(),
             placed: false,
@@ -2043,6 +2058,8 @@ impl Ui {
 
     /// 화면을 다시 조립하고 자식 컨트롤을 키로 맞춘다(같은 키는 HWND를 다시 쓴다: 포커스 유지)
     pub fn rebuild(&mut self) {
+        // M2 이동 중에 다시 조립하면(Space·테마·배율 등) 이동을 끝낸 자리에서 시작한다
+        self.end_tween();
         // 제거 확인 + 앱 실행 중이면 창을 늘린다(한 번 늘리면 그대로). 아직 보이기 전이면 가운데에 다시 놓는다
         let need = if self.screen == Screen::UnConfirm && self.app != AppState::None {
             UN_RUNNING_GROW
@@ -2428,6 +2445,11 @@ impl Ui {
     }
 
     fn announce_key(&self, key: &str) {
+        // M2 이동 중에는 알림 글 컨트롤을 숨기고 면에 그린다: 숨긴 컨트롤은 낭독되지 않을 수 있어 이동이 끝나고 보낸다
+        if key == "notice.text" && self.tween_t0.is_some() {
+            self.announce_after.set(true);
+            return;
+        }
         if let Some(c) = self.ctls.iter().find(|c| c.key == key) {
             unsafe {
                 NotifyWinEvent(
@@ -2589,6 +2611,13 @@ impl Ui {
                         }
                     }
                 }
+                // M2 이동 중의 알림 글: 글 컨트롤을 숨기고 면에 상자보다 먼저 그린다(상자가 알림 위로 지나갈 때
+                // 상자가 위에 오게. 자식 창이면 늘 상자 위에 그려졌다)
+                K::Text { .. } if self.tween_t0.is_some() && e.key.starts_with("notice.") => {
+                    let rc = prect(&e.r, s);
+                    let col = self.notice_text_color(e);
+                    self.paint_text(hdc, e, rc.left - ox, rc.top - oy, rc.right - rc.left, col);
+                }
                 K::Sep => {
                     let rc = prect(&e.r, s);
                     let line = RECT {
@@ -2706,59 +2735,94 @@ impl Ui {
         };
         let e = e.clone();
         let (ox, oy, w, h) = self.child_origin(dis.hwndItem);
-        let s = self.s_();
+        let col = if e.key.starts_with("notice.") {
+            self.notice_text_color(&e)
+        } else if let K::Text { color, .. } = e.kind {
+            self.text_color(color)
+        } else {
+            return;
+        };
         self.with_backbuffer(dis.hDC, w, h, ox, oy, |ui, dc| {
-            let K::Text {
-                font,
-                color,
-                right,
-                path,
-                wrap,
-                lh,
-                bold_first,
-            } = e.kind
-            else {
-                return;
-            };
-            let col = ui.text_color(color);
-            let lhp = lh * s;
-            let lines: Vec<String> = if wrap {
-                let f = ui.fonts.get(font);
-                let mut m = |t: &str| gfx::text_width(dc, f, t);
-                fmt::wrap_keep_all(&e.text, w, &mut m)
-            } else {
-                e.text.split('\n').map(|x| x.to_string()).collect()
-            };
-            for (i, l) in lines.iter().enumerate() {
-                let f = if bold_first && i == 0 {
-                    Font::Bold
-                } else {
-                    font
-                };
-                let fh = ui.fonts.get(f);
-                let th = gfx::font_height(dc, fh) as f32;
-                let top = (i as f32 * lhp + (lhp - th) / 2.0).round() as i32;
-                let rc = RECT {
-                    left: 0,
-                    top,
-                    right: w,
-                    bottom: top + th.ceil() as i32 + 2,
-                };
-                let mut flags = DT_LEFT;
-                if right {
-                    flags = DT_RIGHT;
-                }
-                if path {
-                    // 경로: 가운데를 줄여 칸 안에 다 들어가게(끝 글자가 칸 밖에서 잘리지 않게)
-                    let mut m = |t: &str| gfx::text_width(dc, fh, t);
-                    let fit = fmt::middle_ellipsis(l, w, &mut m);
-                    gfx::draw_line(dc, fh, &fit, &rc, col, flags);
-                    continue;
-                }
-                flags |= DT_END_ELLIPSIS;
-                gfx::draw_line(dc, fh, l, &rc, col, flags);
-            }
+            ui.paint_text(dc, &e, 0, 0, w, col);
         });
+    }
+
+    /// 알림 글 색: M2 동안 알림 면(바탕 ↔ 알림 색)과 같은 α로 글자도 나타나고 사라진다(spec M2 '알림 α 0 → 1').
+    /// 예전에는 면만 옅어지고 글자는 첫 프레임부터 진했다(v6 리뷰). 고대비는 면을 보간하지 않으므로 글도 그대로
+    fn notice_text_color(&self, e: &El) -> Rgb {
+        let K::Text { color, .. } = e.kind else {
+            return self.pal.fg;
+        };
+        let col = self.text_color(color);
+        if self.hc() || self.notice_t0.is_none() {
+            return col;
+        }
+        let a = self.notice_alpha();
+        let nk = self
+            .els
+            .iter()
+            .find(|f| f.key == "notice.face")
+            .and_then(|f| match f.kind {
+                K::Face(FaceKind::Notice(nk)) => Some(nk),
+                _ => None,
+            })
+            .unwrap_or(NKind::Info);
+        let face = theme::mix(self.pal.bg, self.face_color(FaceKind::Notice(nk)), a);
+        theme::mix(face, col, a)
+    }
+
+    /// 글 요소를 (x, y)에서 폭 w(px)로 그린다(글 컨트롤의 그리기와 M2 이동 중 면에 그리는 알림 글이 함께 쓴다)
+    fn paint_text(&self, dc: HDC, e: &El, x: i32, y: i32, w: i32, col: Rgb) {
+        let K::Text {
+            font,
+            right,
+            path,
+            wrap,
+            lh,
+            bold_first,
+            ..
+        } = e.kind
+        else {
+            return;
+        };
+        let s = self.s_();
+        let lhp = lh * s;
+        let lines: Vec<String> = if wrap {
+            let f = self.fonts.get(font);
+            let mut m = |t: &str| gfx::text_width(dc, f, t);
+            fmt::wrap_keep_all(&e.text, w, &mut m)
+        } else {
+            e.text.split('\n').map(|x| x.to_string()).collect()
+        };
+        for (i, l) in lines.iter().enumerate() {
+            let f = if bold_first && i == 0 {
+                Font::Bold
+            } else {
+                font
+            };
+            let fh = self.fonts.get(f);
+            let th = gfx::font_height(dc, fh) as f32;
+            let top = y + (i as f32 * lhp + (lhp - th) / 2.0).round() as i32;
+            let rc = RECT {
+                left: x,
+                top,
+                right: x + w,
+                bottom: top + th.ceil() as i32 + 2,
+            };
+            let mut flags = DT_LEFT;
+            if right {
+                flags = DT_RIGHT;
+            }
+            if path {
+                // 경로: 가운데를 줄여 칸 안에 다 들어가게(끝 글자가 칸 밖에서 잘리지 않게)
+                let mut m = |t: &str| gfx::text_width(dc, fh, t);
+                let fit = fmt::middle_ellipsis(l, w, &mut m);
+                gfx::draw_line(dc, fh, &fit, &rc, col, flags);
+                continue;
+            }
+            flags |= DT_END_ELLIPSIS;
+            gfx::draw_line(dc, fh, l, &rc, col, flags);
+        }
     }
 
     fn face_anim(&mut self, h: HWND, target: Rgb) -> Rgb {
@@ -3607,7 +3671,12 @@ impl Ui {
                 let now = self.app != AppState::None;
                 dbg(&format!("act first was={was} now={now}"));
                 if now && !was {
+                    let before = self.shown_notice.clone().unwrap_or_default();
+                    let old = self.els.clone();
                     self.rebuild();
+                    let n = self.notice_id();
+                    self.start_notice_motion(&old, &before, &n);
+                    self.shown_notice = Some(n);
                     self.announce_key("notice.text");
                     return;
                 }
@@ -3622,8 +3691,12 @@ impl Ui {
                     self.app != AppState::None
                 ));
                 if self.app != AppState::None && !was {
-                    self.shown_notice = Some(self.notice_id());
+                    let before = self.shown_notice.clone().unwrap_or_default();
+                    let old = self.els.clone();
                     self.rebuild();
+                    let n = self.notice_id();
+                    self.start_notice_motion(&old, &before, &n);
+                    self.shown_notice = Some(n);
                     self.announce_key("notice.text");
                     return;
                 }
@@ -3701,9 +3774,12 @@ impl Ui {
 
     fn after_folder(&mut self) {
         self.recheck();
+        let old = self.els.clone();
         self.rebuild();
         let n = self.notice_id();
         if self.shown_notice.as_deref() != Some(n.as_str()) {
+            let before = self.shown_notice.clone().unwrap_or_default();
+            self.start_notice_motion(&old, &before, &n);
             self.shown_notice = Some(n);
             self.announce_key("notice.text");
         }
@@ -3941,6 +4017,149 @@ impl Ui {
         unsafe { SetTimer(self.surface, TIMER_ANIM, 16, None) };
     }
 
+    /// M2(spec M2, 결정 16): 첫 화면·제거 확인의 알림이 생기거나 사라질 때 200ms 동안 알림을 α 0 ↔ 1로 바꾸고
+    /// 아래 요소(상자·단추·확인란·글)를 옛 자리에서 새 자리로 함께 옮긴다. rebuild 바로 뒤(그리기가 꺼진 동안)
+    /// 부른다: 처음 모양(옛 자리 + α 0)을 여기서 맞춰 두면 WM_APP_REBUILT가 그 모양을 그린다(새 자리가 한 번
+    /// 보였다가 되돌아가지 않게). 움직임 끔이면 아무것도 하지 않는다(새 배치가 바로 보인다)
+    fn start_notice_motion(&mut self, old: &[El], before: &str, now_notice: &str) {
+        if !self.anim || self.screen == Screen::None {
+            return;
+        }
+        let final_els = self.els.clone();
+        let mut from = HashMap::new();
+        for e in final_els.iter().filter(|e| !e.key.starts_with("notice.")) {
+            if let Some(o) = old.iter().find(|o| o.key == e.key)
+                && (o.r.y - e.r.y).abs() > 0.25
+            {
+                from.insert(e.key.clone(), o.r.y);
+            }
+        }
+        // 사라지는 알림은 옛 배치에서 가져와 α 1 → 0으로 그린다. 바뀐 알림(다른 글)은 새 알림이 α 0 → 1
+        let out: Vec<El> = if now_notice.is_empty() && !before.is_empty() {
+            old.iter()
+                .filter(|o| o.key.starts_with("notice."))
+                .cloned()
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let (a0, a1) = if out.is_empty() {
+            (0.0, 1.0)
+        } else {
+            (1.0, 0.0)
+        };
+        self.notice_from = a0;
+        self.notice_to = a1;
+        let t0 = Instant::now();
+        self.notice_t0 = Some(t0);
+        if !from.is_empty() || !out.is_empty() {
+            self.tween_from = from;
+            self.tween_final = final_els;
+            self.tween_out = out;
+            self.tween_t0 = Some(t0);
+            // 알림 글 컨트롤은 이동 동안 숨기고 면에 그린다(상자가 알림 위를 지나갈 때 상자가 위에 오게)
+            if let Some(h) = self.hwnd_of("notice.text") {
+                unsafe { ShowWindow(h, SW_HIDE) };
+            }
+            self.apply_tween(0.0);
+        }
+        self.kick_timer();
+    }
+
+    /// 이동 비율 `e`(곡선을 거친 0..1)의 배치를 `self.els`에 넣고 움직이는 자식 창을 한 번에 옮긴다
+    fn apply_tween(&mut self, e: f32) {
+        if self.tween_t0.is_none() {
+            return;
+        }
+        let mut cur: Vec<El> = self.tween_out.clone();
+        for el in &self.tween_final {
+            let mut c = el.clone();
+            if let Some(&fy) = self.tween_from.get(&el.key) {
+                let dy = (fy - el.r.y) * (1.0 - e);
+                c.r.y += dy;
+                if let K::Check { sw, .. } = &mut c.kind {
+                    sw.y += dy;
+                }
+            }
+            cur.push(c);
+        }
+        self.els = cur;
+        let moves: Vec<(HWND, RECT)> = self
+            .ctls
+            .iter()
+            .filter(|c| self.tween_from.contains_key(&c.key))
+            .filter_map(|c| {
+                let el = self.els.iter().find(|x| x.key == c.key)?;
+                Some((c.hwnd, self.child_rect(el)))
+            })
+            .collect();
+        unsafe {
+            let mut dwp = BeginDeferWindowPos(moves.len() as i32);
+            for (h, rc) in &moves {
+                if !dwp.is_null() {
+                    dwp = DeferWindowPos(
+                        dwp,
+                        *h,
+                        null_mut(),
+                        rc.left,
+                        rc.top,
+                        rc.right - rc.left,
+                        rc.bottom - rc.top,
+                        SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW,
+                    );
+                }
+            }
+            if !dwp.is_null() {
+                EndDeferWindowPos(dwp);
+            }
+        }
+    }
+
+    /// M2 이동을 끝낸다: 새 배치를 그대로 두고 숨긴 알림 글을 다시 보이고, 미룬 낭독을 보낸다
+    fn end_tween(&mut self) {
+        if self.tween_t0.take().is_none() {
+            return;
+        }
+        if !self.tween_final.is_empty() {
+            self.apply_final_positions();
+        }
+        self.tween_from.clear();
+        self.tween_out.clear();
+        self.tween_final.clear();
+        if let Some(h) = self.hwnd_of("notice.text") {
+            unsafe { ShowWindow(h, SW_SHOWNA) };
+        }
+        if self.announce_after.replace(false) {
+            self.announce_key("notice.text");
+        }
+    }
+
+    fn apply_final_positions(&mut self) {
+        self.els = core::mem::take(&mut self.tween_final);
+        let moves: Vec<(HWND, RECT)> = self
+            .ctls
+            .iter()
+            .filter(|c| self.tween_from.contains_key(&c.key))
+            .filter_map(|c| {
+                let el = self.els.iter().find(|x| x.key == c.key)?;
+                Some((c.hwnd, self.child_rect(el)))
+            })
+            .collect();
+        for (h, rc) in moves {
+            unsafe {
+                SetWindowPos(
+                    h,
+                    null_mut(),
+                    rc.left,
+                    rc.top,
+                    rc.right - rc.left,
+                    rc.bottom - rc.top,
+                    SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW,
+                )
+            };
+        }
+    }
+
     /// 16ms 틱: 보간·움직임. 할 일이 없으면 타이머를 끈다
     fn tick(&mut self) {
         let mut busy = false;
@@ -4110,19 +4329,18 @@ impl Ui {
         for h in redraw {
             unsafe { InvalidateRect(h, null(), 0) };
         }
-        // M2 알림
-        if let Some(t0) = self.notice_t0 {
-            if now.duration_since(t0).as_secs_f32() >= 0.2 {
+        // M2 알림(α)과 상자 이동: 같은 200ms·같은 곡선
+        if let Some(t0) = self.notice_t0.or(self.tween_t0) {
+            let t = (now.duration_since(t0).as_secs_f32() / 0.2).min(1.0);
+            if t >= 1.0 {
                 self.notice_t0 = None;
+                self.end_tween();
+            } else {
+                self.apply_tween(theme::ease(t));
             }
-            unsafe {
-                RedrawWindow(
-                    self.surface,
-                    null(),
-                    null_mut(),
-                    RDW_INVALIDATE | RDW_ALLCHILDREN,
-                )
-            };
+            // 면과 자식을 WS_EX_COMPOSITED로 한 번에 그린다(WM_APP_REBUILT). 여기서 동기로 그리면 Ui를 빌린 채라
+            // 사용자 그리기가 기본 모양으로 떨어지므로 빌림이 풀린 뒤 그린다
+            unsafe { PostMessageW(self.surface, WM_APP_REBUILT, 0, 0) };
             busy = true;
         }
         if !busy {
@@ -4143,16 +4361,11 @@ impl Ui {
         };
         if changed {
             let before = self.shown_notice.clone().unwrap_or_default();
+            let old = self.els.clone();
             self.rebuild();
             let n = self.notice_id();
             if n != before {
-                // M2: 알림 면을 바탕에서 알림 색으로(사라질 때는 바로)
-                if self.anim && !n.is_empty() {
-                    self.notice_from = 0.0;
-                    self.notice_to = 1.0;
-                    self.notice_t0 = Some(Instant::now());
-                    self.kick_timer();
-                }
+                self.start_notice_motion(&old, &before, &n);
                 self.shown_notice = Some(n);
                 self.announce_key("notice.text");
             }

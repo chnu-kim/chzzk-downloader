@@ -12,7 +12,9 @@ import {
   deckEntries,
   errorEntries,
   glossaryParity,
+  installerLiterals,
   loadTerms,
+  nsisUnescape,
   parseDocKeys,
   parseGlossaryTable,
   parseNewCopyPairs,
@@ -444,4 +446,26 @@ test('DC11: 앱 deck 키는 app/src-tauri/src의 .rs 파일이 참조해도 쓰�
   assert.ok(none.some((x) => x.rule === 'DC11' && /notify\.stalled/.test(x.msg)));
   const withRs = check(mkRoot({ ...files, 'app/src-tauri/src/notify_copy.rs': 'let k = "notify.stalled";\n' }), { checkRefs: true });
   assert.ok(!withRs.some((x) => x.rule === 'DC11' && /notify\.stalled/.test(x.msg)));
+});
+
+// ---------------------------------------------------------------------------
+// Windows 설치기 문구(installer-ui.nsh, 설치기 결정 19)
+// ---------------------------------------------------------------------------
+
+const nsh = (body) => ({ 'app/src-tauri/windows/installer-ui.nsh': body });
+
+test('installerLiterals: 한국어 LangString만 installer.<이름> 키로, NSIS 이스케이프를 푼다', () => {
+  assert.equal(nsisUnescape('a$\\nb$\\"c$$d'), 'a\nb"c$d');
+  const lits = installerLiterals('  LangString cuiA ${LANG_KOREAN} "가$\\"나$$"\r\n  LangString cuiB ${LANG_ENGLISH} "x"\n; LangString cuiC ${LANG_KOREAN} "주석"\n');
+  assert.deepEqual(lits, [{ t: 'str', v: '가"나$', line: 1, entryKey: 'installer.cuiA' }]);
+});
+
+test('설치기 문구: 금지어·물음표를 잡고, installer.* 허용(제거)·드라이브는 통과한다', () => {
+  const v = run(
+    nsh('  LangString cuiX ${LANG_KOREAN} "작업: {task}"\n  LangString cuiY ${LANG_KOREAN} "정말 지울까요?"\n  LangString cuiZ ${LANG_KOREAN} "이 앱을 제거하지 못했어요"\n  LangString cuiW ${LANG_KOREAN} "이 드라이브의 공간이 부족해요."\n'),
+  );
+  assert.ok(has(v, 'DC1', '작업: {task}'));
+  assert.ok(has(v, 'DC5', '정말 지울까요?'));
+  assert.ok(!v.some((x) => x.text === '이 앱을 제거하지 못했어요'), JSON.stringify(v));
+  assert.ok(!v.some((x) => x.text === '이 드라이브의 공간이 부족해요.'), JSON.stringify(v));
 });

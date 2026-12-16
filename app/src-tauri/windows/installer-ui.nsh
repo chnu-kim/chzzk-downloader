@@ -309,7 +309,7 @@ Var CUI_Exit      ; 종료 코드
   ; 제거기 콘솔 한 줄: cuiUnFailed + cuiConsoleFailed의 형식(copy.md 확정, 2026-12-16 위임)
   LangString cuiConsoleUnFailed ${LANG_KOREAN} "제거하지 못했어요. 오류 코드: {code}"
   LangString cuiReportTitle ${LANG_KOREAN} "{product} 설치 문제 보고"
-  LangString cuiReportTask ${LANG_KOREAN} "작업: {task}"
+  LangString cuiReportTask ${LANG_KOREAN} "종류: {task}"
   LangString cuiReportInstalled ${LANG_KOREAN} "설치된 버전: {old}"
   LangString cuiReportEnv ${LANG_KOREAN} "배율: {scale}% · 테마: {theme} · 고대비: {hc} · 텍스트 크기: {text}%"
   LangString cuiReportDetail ${LANG_KOREAN} "세부: {raw}"

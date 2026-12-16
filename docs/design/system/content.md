@@ -148,6 +148,8 @@
 
 강제: `design-copy`(쓰지 않는 말 전수 grep. "쓰지 않는 말"이 다른 뜻으로 정당한 자리는 §17의 허용 목록으로 등록), `R3`(용어집 대조 결과 첨부).
 
+**설치기 예외**: Windows 설치기 문구(`app/src-tauri/windows/installer-ui.nsh`의 한국어 `LangString`)도 `design-copy`가 본다(도움말과 같은 DC1·DC2·DC5, 키는 `installer.<이름>`). 설치기의 **제거**는 앱을 PC에서 지우는 일(Windows 설정 > 앱의 [제거])을 가리키는 플랫폼 말이라 위 "목록에서만 빼기" 행의 금지어와 뜻이 다르다. 그래서 `terms.json` 허용 목록에 `installer.*` 하나로 둔다(설치기 결정 19). 그 밖의 설치기 예외는 키 하나씩 등록한다.
+
 ---
 
 ## 5. 버튼·라벨 형식

@@ -67,7 +67,8 @@ export function htmlHeaders(config: Config, o: { loopbackFormAction?: boolean } 
   h.set("Referrer-Policy", "same-origin");
   h.set("Cross-Origin-Opener-Policy", "same-origin");
   // 쓰지 않는 기능을 쓰지 않는다고 선언한다(스크립트 0개라 실제로 부를 길도 없다, 사이트 개편 3회차)
-  h.set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()");
+  // 철회된 FLoC 이름(interest-cohort)은 쓰지 않고 지금 이름(browsing-topics)을 쓴다(사이트 개편 5회차)
+  h.set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()");
   // 로그인 쿠키를 쓰는 사이트: 공개 출처가 https일 때만 HSTS(dev 루프백 http에는 붙이지 않는다). 하위 도메인은 운영자의 다른 서비스라 포함하지 않는다
   if (config.publicOrigin.startsWith("https://")) h.set("Strict-Transport-Security", "max-age=31536000");
   return h;
@@ -123,13 +124,15 @@ function flashNotice(kind: FlashKind): SafeHtml {
 export const DOCS_SECTION_PAGES: readonly string[] = ["/privacy", "/terms", "/licenses"];
 
 /**
- * 경로가 속한 머리글 구역: 문서 장(/docs/…)과 정책·라이선스는 문서(위치 줄 첫 칸 ‘문서’와 같은 규칙, 사이트 개편 3회차),
- * 관리 화면(/admin…)은 내 기기 아래다. 구역이 없으면 null
+ * 경로가 속한 머리글 구역(ADR-0041, 사이트 개편 5회차에 한 표로 모았다). 규칙은 경로 접두 하나다:
+ * - 문서: /docs/…(장·문서 404)와 정책·라이선스(위치 줄 첫 칸 ‘문서’와 같은 규칙, 3회차)
+ * - 내 기기: /me/…(지우기 확인·편집자 등록 완료), /admin…(관리자는 ‘내 기기’에서 관리 화면으로 들어간다, ADR-0043), /invite(로그인한 편집자 되기 확인)
+ * - 도움말(/help)은 머리글의 자기 항목이라 구역 표시가 아니라 aria-current="page"다. 구역이 없으면 null
  */
 export function sectionOf(path: string | undefined): string | null {
   if (path === undefined) return null;
   if (path.startsWith("/docs/") || DOCS_SECTION_PAGES.includes(path)) return "/docs";
-  if (path === "/admin" || path.startsWith("/admin/")) return "/me";
+  if (path.startsWith("/me/") || path === "/admin" || path.startsWith("/admin/") || path === "/invite") return "/me";
   return null;
 }
 

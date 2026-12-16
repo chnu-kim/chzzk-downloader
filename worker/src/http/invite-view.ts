@@ -8,10 +8,20 @@ import { html } from "../core/html";
 import { INVITE_TTL_MS } from "../store/delegation";
 import { COPY } from "./copy";
 import { htmlPage, type Nav } from "./layout";
-import { consentAfter, consentBlock, NEXT, statusCard, statusTitle } from "./pages";
+import { consentAfter, consentBlock, NEXT, noticePage, statusCard, statusTitle } from "./pages";
 import { csrfInput, linkButton, notice, postButton } from "./ui";
 
 const DAY_MS = 86_400_000;
+
+/**
+ * 쓸 수 없는 초대 주소(404, 없음·만료·사용됨·형식 밖을 가르지 않는다, delegation.md §11). 핸들러(GET·POST start)와 design-worker 갤러리가
+ * 같은 함수를 부른다(사이트 개편 5회차 gallery-diverges-from-real: 갤러리 판이 실제 판의 다음 할 일·머리글을 빠뜨렸다)
+ */
+export const inviteGonePage = (config: Config, nav: Nav): Response =>
+  noticePage(config, 404, COPY.invite.gone.title, COPY.invite.gone.body, { nav, next: COPY.invite.gone.next, links: [NEXT.me, NEXT.editors] });
+
+/** 더 맡을 수 없음(409). 핸들러와 갤러리가 같이 쓴다 */
+export const inviteFullPage = (config: Config, nav: Nav): Response => noticePage(config, 409, COPY.invite.full.title, COPY.invite.full.body, { nav, links: [NEXT.editors] });
 
 /**
  * 비로그인: 무엇을 맡기는지 → 편집자가 되면(할 수 있는 것·없는 것) → 유효 기간 → 고지 네 줄 → [치지직으로 로그인] 하나 → 다른 계정 길.
@@ -42,13 +52,15 @@ export function renderInviteConfirm(config: Config, m: { ownerName: string; me: 
   return htmlPage(config, 200, c.title(owner), statusCard({ head: html`<h1>${c.title(owner)}</h1>`, body, actions, links: [NEXT.editors], home: false }), {
     shell: "status",
     nav: m.nav,
+    // 머리글 ‘내 기기’ 구역 표시(layout sectionOf: /invite는 내 기기 아래, 사이트 개편 5회차). 주소의 토큰은 싣지 않는다
+    path: "/invite",
   });
 }
 
 /** 자기 초대: 정보 제목 + 왜 + 편집자 문서. 채움 버튼 없음 */
 export function renderInviteOwn(config: Config, nav: Nav): Response {
   const head = statusTitle("info", "muted", COPY.invite.own.title);
-  return htmlPage(config, 200, COPY.invite.own.title, statusCard({ head, body: html`<p>${COPY.invite.own.body}</p>`, links: [NEXT.editors] }), { shell: "status", nav });
+  return htmlPage(config, 200, COPY.invite.own.title, statusCard({ head, body: html`<p>${COPY.invite.own.body}</p>`, links: [NEXT.editors] }), { shell: "status", nav, path: "/invite" });
 }
 
 /**
@@ -71,6 +83,7 @@ export function renderDelegationDone(
     200,
     d.title(owner),
     statusCard({ head: statusTitle("circle-check", "muted", d.title(owner)), body, links: [NEXT.me, NEXT.editors], tail: after }),
-    { shell: "status", nav: m.nav },
+    // 주소 그대로(/me/delegations/done/…): 머리글 ‘내 기기’ 구역 표시
+    { shell: "status", nav: m.nav, path: `/me/delegations/done/${m.ownerChannelId}` },
   );
 }

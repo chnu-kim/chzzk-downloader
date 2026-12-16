@@ -75,7 +75,11 @@ export function statusCard(o: { head: SafeHtml; body: SafeHtml; actions?: SafeHt
 }
 
 export interface NoticeOpts {
-  readonly nav?: Nav;
+  /**
+   * 머리글(ADR-0046 사이트 개편 5회차). 기본값이 없다: 부르는 쪽이 흐름에 따라 고른다(누락을 타입으로 막는다).
+   * 로그인 흐름 화면은 auth(메뉴 없음), 흐름 밖에서 닿는 판(서버 오류·혼잡·요청 과다·초대·404)은 anon, 로그인한 화면의 오류는 member
+   */
+  readonly nav: Nav;
   readonly headers?: HeadersInit;
   /** 상황별 다음 할 일(spec-ia §7.6). [처음으로] 앞에 놓인다 */
   readonly links?: readonly StatusLink[];
@@ -90,9 +94,9 @@ export interface NoticeOpts {
 /**
  * 안내·오류 페이지(S19): h1은 무슨 일인지(상태별 명사형 제목), 본문은 왜와 다음 할 일, 링크는 상황별 1~2개 + [처음으로], 끝에 문의 메일.
  * 4xx는 triangle-alert(warning), 5xx는 circle-x(danger), 200인 옛 앱 안내도 triangle-alert다. 상태 코드 숫자는 쓰지 않는다.
- * 오류 응답의 <title> 접두는 htmlPage가 붙인다(여기서 붙이면 "오류: 오류: "가 된다). nav 기본은 auth(도움말만): 로그인 길을 하나 더 열지 않는다
+ * 오류 응답의 <title> 접두는 htmlPage가 붙인다(여기서 붙이면 "오류: 오류: "가 된다). nav는 부르는 쪽이 늘 넘긴다(NoticeOpts.nav)
  */
-export function noticePage(config: Config, status: number, title: string, body: string | null, o: NoticeOpts = {}): Response {
+export function noticePage(config: Config, status: number, title: string, body: string | null, o: NoticeOpts): Response {
   const head =
     o.icon === "info"
       ? statusTitle("info", "muted", title)
@@ -103,32 +107,43 @@ export function noticePage(config: Config, status: number, title: string, body: 
   const links = [...(o.back === undefined ? [] : [o.back]), ...(o.links ?? [])];
   return htmlPage(config, status, title, statusCard({ head, body: text, links }), {
     shell: "status",
-    nav: o.nav ?? { kind: "auth" },
+    nav: o.nav,
     ...(o.headers === undefined ? {} : { headers: o.headers }),
   });
 }
+
+/** 로그인 주소 만료(404)·이미 씀(409): 로그인 흐름 화면이라 메뉴 없는 머리글(auth). 핸들러와 design-worker 갤러리가 같이 쓴다 */
+export const linkGonePage = (config: Config): Response =>
+  noticePage(config, 404, COPY.linkGone.title, COPY.linkGone.body, { nav: { kind: "auth" }, next: COPY.appRetry.body, links: [NEXT.appLogin] });
+export const linkUsedPage = (config: Config): Response =>
+  noticePage(config, 409, COPY.linkUsed.title, COPY.linkUsed.body, { nav: { kind: "auth" }, next: COPY.appRetry.body, links: [NEXT.appLogin] });
 
 /** Retry-After 초 → 화면의 기다릴 시간(분 단위로 올림, 1분 미만은 초) */
 export function retryWait(sec: number): string {
   return sec < 60 ? COPY.retryWait(Math.max(1, Math.ceil(sec)), false) : COPY.retryWait(Math.ceil(sec / 60), true);
 }
 
-/** 요청 잦음(429): 기다릴 시간을 알면 숫자로 말한다(spec-ia §7.6). Retry-After 헤더를 함께 낸다 */
-export function rateLimitedPage(config: Config, retryAfterSec: number, o: { nav?: Nav } = {}): Response {
-  return noticePage(config, 429, COPY.rateLimited.title, COPY.retryIn(retryWait(retryAfterSec)), {
+/**
+ * 요청 잦음(429): 왜(짧은 시간에 요청이 많음) → 기다릴 시간(알면 숫자, spec-ia §7.6) → 계속되면 문제 보고(WCAG 3.3.3). Retry-After 헤더를 함께 낸다.
+ * 흐름 밖에서 닿는 판이라 공개 머리글이다(ADR-0046 사이트 개편 5회차)
+ */
+export function rateLimitedPage(config: Config, retryAfterSec: number): Response {
+  return noticePage(config, 429, COPY.rateLimited.title, COPY.rateLimited.body, {
+    nav: { kind: "anon" },
+    next: COPY.retryIn(retryWait(retryAfterSec)),
+    links: [NEXT.report],
     headers: { "Retry-After": String(retryAfterSec) },
-    ...(o.nav === undefined ? {} : { nav: o.nav }),
   });
 }
 
-/** 로그인 요청이 몰림(503): 기다릴 시간을 모른다 */
+/** 로그인 요청이 몰림(503): 기다릴 시간을 모른다. 공개 머리글 */
 export function busyPage(config: Config): Response {
-  return noticePage(config, 503, COPY.busy.title, COPY.retryLater.body);
+  return noticePage(config, 503, COPY.busy.title, COPY.retryLater.body, { nav: { kind: "anon" }, links: [NEXT.report] });
 }
 
-/** 처리하지 못한 서버 오류(5xx 공통). 웹 화면 경로의 예외만 이 페이지이고, API는 JSON internal이다(routes.ts PAGE_ROUTES) */
+/** 처리하지 못한 서버 오류(5xx 공통). 웹 화면 경로의 예외만 이 페이지이고, API는 JSON internal이다(routes.ts PAGE_ROUTES). 공개 머리글 */
 export function serverErrorPage(config: Config): Response {
-  return noticePage(config, 500, COPY.serverError.title, COPY.serverError.body, { links: [NEXT.help] });
+  return noticePage(config, 500, COPY.serverError.title, COPY.serverError.body, { nav: { kind: "anon" }, links: [NEXT.help] });
 }
 
 /** 옛 앱 안내(S13, 200): 설치 파일 받기가 이 페이지의 유일한 채움 버튼이고, 업데이트 방법을 함께 준다 */
@@ -178,10 +193,11 @@ export function loginConfirmPage(config: Config): Response {
 }
 
 /**
- * 제목과 본문(‘이름: 값’ 줄)을 채운 문의 메일 주소(RFC 6068). 값이 null인 줄은 뺀다. 줄바꿈은 CRLF(%0D%0A)
+ * 제목과 본문(‘이름: 값’ 줄)을 채운 문의 메일 주소(RFC 6068). 값을 모르는 줄도 ‘이름: ’으로 남긴다(사이트 개편 5회차: 값이 없으면
+ * 본문이 비어 무엇을 적을지 알 수 없었다). 줄바꿈은 CRLF(%0D%0A)
  */
 export function mailDraftHref(subject: string, lines: readonly (readonly [string, string | null])[]): string {
-  const body = lines.flatMap(([k, v]) => (v === null || v === "" ? [] : [`${k}: ${v}`])).join("\r\n");
+  const body = lines.map(([k, v]) => `${k}: ${v ?? ""}`).join("\r\n");
   return `mailto:${COPY.contactEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(`${body}\r\n`)}`;
 }
 
@@ -209,7 +225,7 @@ interface DoneParts {
 const RELOGIN: SafeHtml = linkButton("/me", COPY.relogin, { lg: true });
 
 /** 상태별 제목(h1·<title>)·아이콘·본문·동작. 흐름 종류는 F 쿠키로 찾은 view.kind이고, 모르면 앱 흐름 문구다(앱 사용자가 다수다) */
-function doneParts(r: DoneR, view: DoneView | null, entry: EntryContext): DoneParts {
+function doneParts(config: Config, r: DoneR, view: DoneView | null, entry: EntryContext): DoneParts {
   const status = view?.status ?? r;
   const web = view?.kind === "web";
   switch (status) {
@@ -225,19 +241,23 @@ function doneParts(r: DoneR, view: DoneView | null, entry: EntryContext): DonePa
       const who = view?.channelId
         ? html`<dl class="summary"><dt>${COPY.channelLabel}</dt><dd>${view.channelName ?? ""}</dd><dt>${COPY.channelIdLabel}</dt><dd><span class="mono num">${view.channelId}</span></dd></dl>`
         : html``;
-      // 초대로 들어온 거부: 청구는 기록됐고 관리자가 허가하면 이어진다. 초대받은 사람이 먼저 읽도록 채널 정보 바로 뒤에 둔다. ?? null이 옛 DO(필드 없음)의 응답을 받는다
-      const owner = view?.inviteOwnerName ?? null;
-      const inviteLine = owner === null ? html`` : html`<p>${COPY.doneDenied.invite(owner)}</p><p>${COPY.doneDenied.cancelHint}</p>`;
-      // 잘못된 계정이면 스스로 청구를 끊는다: 테두리 버튼(채움 아님, 위험 아님: 초대 기록만 지운다). 폼은 세션이 없어 F 쿠키와 같은 출처 검사가 증거다(106 (차) ②)
-      const actions =
-        owner === null ? undefined : html`<form method="post" action="${CLAIM_CANCEL_PATH}"><button type="submit" class="btn btn-lg">${COPY.cancelInvite}</button></form>`;
-      // 이유 한 문장 → 할 일 목록(하루 상한이면 기다리기 → 메일 한 번 → 다른 계정) → 자동 결정 고지 한 줄 → 삭제 요청 확인 값(사이트 개편 3회차).
+      // 이유 한 문장(맨 앞) → 초대 줄(이유별) → 할 일 목록(하루 상한이면 기다리기 → 메일 한 번 → 다른 계정) → 자동 결정 고지 한 줄
+      // → (초대로 들어왔으면) 다른 채널로 로그인했을 때의 순서 + [초대 취소] → 삭제 요청 확인 값(사이트 개편 3·5회차).
       // 메일 안내는 허가와 다시 검토를 한 번에 말한다. ?? null이 옛 DO(필드 없음)의 응답을 받는다(allowlist-open.md §4.3)
       const dd = COPY.doneDenied;
       const reason = view?.denyReason ?? null;
       const d = reason === "daily_limit" ? dd.dailyLimit : reason === "blocked" ? dd.blocked : null;
       const title = d?.title ?? dd.title;
-      const todo = html`<h2>${dd.todoTitle}</h2><ul>${reason === "daily_limit" ? html`<li>${dd.dailyLimit.wait}</li>` : ""}<li>${dd.mail}</li><li>${dd.otherAccount}</li></ul>`;
+      // 초대로 들어온 거부: 청구는 기록됐다. 무엇이 되면 편집자가 되는지는 거부 이유마다 다르다(하루 상한은 다음 날 자동 허가, 차단은 이어지지 않는다)
+      const owner = view?.inviteOwnerName ?? null;
+      const inviteLine = owner === null ? html`` : html`<p>${reason === "daily_limit" ? dd.inviteDaily(owner) : reason === "blocked" ? dd.inviteBlocked(owner) : dd.invite(owner)}</p>`;
+      // 잘못된 계정으로 들어온 사람의 순서(초대 취소 → 네이버 로그아웃 → 새 초대 주소)와 그 첫 동작 [초대 취소]를 한 묶음으로 둔다.
+      // 테두리 버튼(채움 아님, 위험 아님: 초대 기록만 지운다). 폼은 세션이 없어 F 쿠키와 같은 출처 검사가 증거다(106 (차) ②)
+      const wrong =
+        owner === null
+          ? html``
+          : html`<h2>${dd.wrongAccount.title}</h2><ol class="steps"><li>${dd.wrongAccount.cancel}</li><li>${dd.wrongAccount.logout}</li><li>${dd.wrongAccount.reopen}</li></ol><form class="actions" method="post" action="${CLAIM_CANCEL_PATH}"><button type="submit" class="btn btn-lg">${COPY.cancelInvite}</button></form>`;
+      const todo = html`<h2>${dd.todoTitle}</h2><ul>${reason === "daily_limit" ? html`<li>${dd.dailyLimit.wait}</li>` : ""}<li>${dd.mail}</li>${owner === null ? html`<li>${dd.otherAccount}</li>` : ""}</ul>`;
       // 할 일 바로 아래 주 동작: 채널 이름·ID를 채운 허가 요청 메일(카드 아래 문의 줄보다 앞, 4회차)
       const md = COPY.mailDraft;
       const name = view?.channelName ?? null;
@@ -251,39 +271,47 @@ function doneParts(r: DoneR, view: DoneView | null, entry: EntryContext): DonePa
         code === undefined || code === null
           ? html``
           : html`<h2>${COPY.meDelete.title}</h2><p>${dd.erase}</p>${eraseCodeSummary(code)}${mailDraftAction(md.eraseButton, mailDraftHref(md.eraseSubject, [[md.channelName, name], [COPY.channelIdLabel, id], [COPY.meDelete.codeLabel, code.code]]))}`;
-      const text = html`<p>${d?.body ?? dd.body}</p>${todo}${accessMail}${auto}${erase}`;
       return {
         title,
         head: statusTitle("circle-x", "danger", title),
-        body: html`${who}${inviteLine}${text}`,
-        ...(actions === undefined ? {} : { actions }),
+        body: html`${who}<p>${d?.body ?? dd.body}</p>${inviteLine}${todo}${accessMail}${auto}${wrong}${erase}`,
         links: [NEXT.loginDenied],
       };
     }
-    case "cancelled":
-      // 앱 흐름은 ‘앱으로 돌아가 …’가 첫 문장이다(ADR-0046). 웹 흐름은 [다시 로그인]
-      return web
-        ? { title: COPY.doneCancelled.title, head: statusTitle("info", "muted", COPY.doneCancelled.title), body: html`<p>${COPY.doneCancelled.body}</p>`, actions: RELOGIN, links: [] }
-        : {
-            title: COPY.doneCancelled.title,
-            head: statusTitle("info", "muted", COPY.doneCancelled.title),
-            body: html`<p>${COPY.doneCancelled.body}</p><p>${COPY.appRetry.body}</p>`,
-            links: [NEXT.appLogin],
-          };
+    case "cancelled": {
+      // 앱 흐름은 ‘앱으로 돌아가 …’가 첫 문장이다(ADR-0046). 웹 흐름은 [다시 로그인].
+      // 흐름 종류를 모르면(흐름 만료 뒤 새로고침 등) 두 길을 함께 안내한다(사이트 개편 5회차 done-page-refresh-loses-context)
+      const head = statusTitle("info", "muted", COPY.doneCancelled.title);
+      if (web) return { title: COPY.doneCancelled.title, head, body: html`<p>${COPY.doneCancelled.body}</p>`, actions: RELOGIN, links: [] };
+      if (view === null) return { title: COPY.doneCancelled.title, head, body: html`<p>${COPY.doneCancelled.body}</p><p>${COPY.unknownRetry.body}</p>`, actions: RELOGIN, links: [NEXT.appLogin] };
+      return { title: COPY.doneCancelled.title, head, body: html`<p>${COPY.doneCancelled.body}</p><p>${COPY.appRetry.body}</p>`, links: [NEXT.appLogin] };
+    }
     case "failed": {
-      // 본문은 이유 → 다음 행동 순서다(ADR-0046). 인앱 보충 Notice는 실패 뒤에만, 카카오톡 안일 때만(막지 않는다)
-      const hint = entry.inApp === "kakao" ? notice({ tone: "info", body: COPY.inAppHint, role: "none" }) : html``;
+      // 본문은 이유 → 다음 행동 순서다(ADR-0046). 카카오톡 안이면(웹 흐름) 그 안에서 다시 로그인해도 같은 실패가 되풀이되므로,
+      // [다시 로그인] 대신 기본 브라우저에서 내 기기 주소를 여는 순서를 먼저 말한다(사이트 개편 5회차 kakao-failed-steps-conflict). 주소는 글자 그대로 보인다
       const head = statusTitle("circle-x", "danger", COPY.doneFailed.title);
-      return web
-        ? { title: COPY.doneFailed.title, head, body: html`<p>${COPY.doneFailed.webBody}</p>${hint}`, actions: RELOGIN, links: [NEXT.help] }
-        : { title: COPY.doneFailed.title, head, body: html`<p>${COPY.doneFailed.body}</p><p>${COPY.appRetry.body}</p>${hint}`, links: [NEXT.appLogin, NEXT.report] };
+      const kakao = entry.inApp === "kakao";
+      const meUrl = `${new URL("/me", config.publicOrigin).href}`;
+      const kakaoSteps = html`<p>${COPY.doneFailed.body}</p>${notice({ tone: "info", body: COPY.inAppHint, role: "none" })}<ol class="steps"><li>${COPY.inAppSteps.copy}<br><code class="selectable">${meUrl}</code></li><li>${COPY.inAppSteps.open}</li></ol>`;
+      if (web) {
+        return kakao
+          ? { title: COPY.doneFailed.title, head, body: kakaoSteps, links: [NEXT.help] }
+          : { title: COPY.doneFailed.title, head, body: html`<p>${COPY.doneFailed.webBody}</p>`, actions: RELOGIN, links: [NEXT.help] };
+      }
+      // 흐름 종류를 모르면 두 길을 함께 안내한다
+      if (view === null) {
+        const hint = kakao ? notice({ tone: "info", body: COPY.inAppHint, role: "none" }) : html``;
+        return { title: COPY.doneFailed.title, head, body: html`<p>${COPY.doneFailed.body}</p><p>${COPY.unknownRetry.body}</p>${hint}`, actions: RELOGIN, links: [NEXT.appLogin, NEXT.report] };
+      }
+      const hint = kakao ? notice({ tone: "info", body: COPY.inAppHint, role: "none" }) : html``;
+      return { title: COPY.doneFailed.title, head, body: html`<p>${COPY.doneFailed.body}</p><p>${COPY.appRetry.body}</p>${hint}`, links: [NEXT.appLogin, NEXT.report] };
     }
   }
 }
 
 /** 완료 페이지(S14). view(F 쿠키로 찾은 흐름)가 있으면 그 상태를, 없으면 쿼리의 r을 따른다. clearFlowCookie가 있으면 F를 지운다 */
 export function donePage(config: Config, r: DoneR, view: DoneView | null, clearFlowCookie: string | null, entry: EntryContext): Response {
-  const p = doneParts(r, view, entry);
+  const p = doneParts(config, r, view, entry);
   const failed = (view?.status ?? r) === "failed";
   return htmlPage(config, 200, p.title, statusCard({ head: p.head, body: p.body, ...(p.actions === undefined ? {} : { actions: p.actions }), links: p.links }), {
     shell: "status",

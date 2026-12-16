@@ -4,7 +4,7 @@ export const DOCS_NAV: readonly DocsGroup[] = [
   {"title":"시작하기","items":[{"href":"/docs/install","title":"설치와 업데이트","summary":"운영체제별로 앱을 설치하고, 받은 설치 파일을 확인하고, 새 버전으로 업데이트합니다."},{"href":"/docs/start","title":"처음 쓰기","summary":"앱을 처음 열어 치지직 계정으로 로그인하고 첫 영상을 받습니다."}]},
   {"title":"사용법","items":[{"href":"/docs/download","title":"영상 받기","summary":"영상과 클립 주소를 붙여넣고 화질과 저장 폴더를 골라 받습니다. 생방송은 녹화합니다."},{"href":"/docs/range","title":"구간만 받기와 미리보기","summary":"받기 전에 영상을 미리 보고, 빠른 다시보기에서는 원하는 구간만 골라 받습니다."},{"href":"/docs/jobs","title":"다운로드 목록 관리","summary":"받는 중인 영상과 받은 영상을 다운로드 목록에서 일시정지하고, 이어받고, 정리합니다."},{"href":"/docs/editors","title":"편집자 맡기기","summary":"채널 주인이 편집자를 초대하고, 편집자는 맡은 채널의 영상과 클립을 받습니다."},{"href":"/docs/cli","title":"명령줄로 받기","summary":"창을 열지 않고 터미널에서 영상을 받습니다. 앱과 같은 로그인과 설정을 씁니다."}]},
   {"title":"설정과 계정","items":[{"href":"/docs/settings","title":"설정","summary":"저장 폴더, 받기 속도, 파일 이름 규칙, 글자 크기와 모양 같은 앱 설정을 바꿉니다."},{"href":"/docs/account","title":"계정과 기기","summary":"앱과 웹사이트의 로그인을 확인하고, 로그인한 기기를 끊고, 내 정보를 지우는 방법을 안내합니다."}]},
-  {"title":"문제가 생겼을 때","items":[{"href":"/help","title":"도움말","summary":"설치·로그인·받기에서 막힐 때 할 일을 모았습니다."},{"href":"/docs/faq","title":"자주 묻는 질문","summary":"앱 소개, 받을 수 있는 영상, 설치, 로그인, 문제 해결에 관한 짧은 답을 모았습니다."}]},
+  {"title":"문제가 생겼을 때","items":[{"href":"/docs/faq","title":"자주 묻는 질문","summary":"앱 소개, 받을 수 있는 영상, 설치, 로그인, 문제 해결에 관한 짧은 답을 모았습니다."}]},
   {"title":"정책","items":[{"href":"/terms","title":"이용약관","summary":"VOD 클립 다운로더를 이용하는 데 필요한 운영자와 이용자의 권리·의무를 정합니다."},{"href":"/privacy","title":"개인정보 처리방침","summary":"VOD 클립 다운로더가 어떤 개인정보를 받고, 어디에 쓰고, 언제 지우는지 알립니다."},{"href":"/licenses","title":"라이선스","summary":"이 앱의 사용 조건과, 앱과 웹사이트에 들어간 오픈소스의 고지입니다."}]},
 ];
 export const DOCS: readonly MdPage[] = [

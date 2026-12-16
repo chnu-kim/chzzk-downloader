@@ -42,10 +42,12 @@ export function sitemap(_req: Request, ctx: Ctx): Response {
 }
 
 /**
- * 크롤러가 열지 않을 경로(사이트 개편 3회차, ADR-0042 갱신). 설치 파일(/releases/, 요청마다 Worker → R2 GET이고 파일 하나가 수십 MB)과
- * 로그인·계정·관리·초대·앱 API·업데이트 경로다. 색인하지 않는 화면은 X-Robots-Tag로도 막지만 그 머리는 받아 본 뒤에야 보인다
+ * 크롤러가 열지 않을 경로(ADR-0042, 사이트 개편 5회차에 좁혔다). 받아 가면 비용이 드는 경로만 막는다: 설치 파일(/releases/, 요청마다
+ * Worker → R2 GET이고 파일 하나가 수십 MB), 로그인 흐름(/auth/, 흐름 행을 만들거나 치지직으로 보낸다), 앱 API·업데이트.
+ * 사람이 여는 색인하지 않는 화면(/me·/admin·/invite/)은 막지 않는다: robots로 막으면 크롤러가 응답을 받지 않아 X-Robots-Tag: noindex를
+ * 끝내 보지 못하고, 머리글 링크만으로 ‘정보 없음’ 결과로 색인될 수 있다(noindex는 크롤링을 허락해야 작동한다)
  */
-export const ROBOTS_DISALLOW = ["/releases/", "/auth/", "/me", "/admin", "/invite/", "/api/", "/update/"] as const;
+export const ROBOTS_DISALLOW = ["/releases/", "/auth/", "/api/", "/update/"] as const;
 
 /** GET /robots.txt: 막는 경로 + 지도 주소 한 줄 */
 export function robots(_req: Request, ctx: Ctx): Response {

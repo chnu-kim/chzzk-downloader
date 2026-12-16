@@ -125,8 +125,8 @@ const navOf = (t: string, cls: string): string => new RegExp(`<nav class="${cls}
 const hrefsIn = (h: string): string[] => [...h.matchAll(/<a href="([^"]+)"/g)].map((m) => m[1] ?? "");
 const textOf = (xs: readonly Block[]): string => xs.map((b) => (b.t === "p" ? inlineText(b.c) : b.t === "table" ? b.rows.map((r) => r.map(inlineText).join(" ")).join(" ") : b.t === "pre" ? b.text : b.t === "h2" || b.t === "h3" ? b.text : "")).join("\n");
 
-/** 이전·다음이 따르는 순서(spec-ia §4.1): 문서 장 아홉, 도움말, 자주 묻는 질문. 정책 묶음은 빠진다 */
-const READING_ORDER = ["/docs/install", "/docs/start", "/docs/download", "/docs/range", "/docs/jobs", "/docs/editors", "/docs/cli", "/docs/settings", "/docs/account", "/help", "/docs/faq"];
+/** 이전·다음이 따르는 순서(spec-ia §4.1): 문서 장 아홉, 자주 묻는 질문. 정책 묶음은 빠진다. /help는 머리글의 독립 구역이라 목록에 없다(사이트 개편 5회차) */
+const READING_ORDER = ["/docs/install", "/docs/start", "/docs/download", "/docs/range", "/docs/jobs", "/docs/editors", "/docs/cli", "/docs/settings", "/docs/account", "/docs/faq"];
 
 describe("문서 목록·이전/다음·이 페이지에서", () => {
   it("목록 묶음은 다섯이고 이전·다음 순서는 spec-ia §4.1 그대로다(정책은 목록에만 있다)", () => {

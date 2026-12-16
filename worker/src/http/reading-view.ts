@@ -5,7 +5,7 @@
 import type { Config } from "../config";
 import { html, type SafeHtml } from "../core/html";
 import { COPY } from "./copy";
-import { crumbs, docsNav, pager, tocBack } from "./docs-view";
+import { crumbs, docsNav, tocBack } from "./docs-view";
 import { HELP } from "./help.generated";
 import { htmlPage } from "./layout";
 import { APP_LICENSE, LICENSES } from "./licenses.generated";
@@ -69,10 +69,10 @@ export function renderHelp(config: Config): Response {
       return html`<section class="help-topic"><h2 id="${t.id}">${t.title}</h2>${renderBlocks(t.blocks, t.id)}${more}${tocBack()}</section>`;
     }),
   );
-  // 위치 줄이 없다: 머리글의 ‘도움말’이 현재 위치다(위치 줄 첫 칸 ‘문서’인 페이지만 머리글 ‘문서’가 현재, 사이트 개편 3회차)
-  // 문서 셸의 머리 구조(위치 줄 › h1)는 모든 페이지가 같다: /help도 ‘문서 › 문제가 생겼을 때 › 도움말’ 위치 줄을 둔다(docs-shell-chrome-inconsistent, 4회차)
-  const body = html`${crumbs("/help", COPY.helpTitle)}<h1>${COPY.helpTitle}</h1><p class="lead">${COPY.helpIntro}</p>${toc}${sections}${pager("/help")}`;
-  return htmlPage(config, 200, COPY.helpTitle, body, { shell: "docs", nav: { kind: "anon" }, path: "/help", index: true, og: COPY.helpIntro, docsNav: docsNav("/help") });
+  // 도움말은 머리글의 독립 구역이다(사이트 개편 5회차 docs-shell-header-current-inconsistent): 머리글 ‘도움말’이 현재 위치이고,
+  // 문서 목록·위치 줄(첫 칸 ‘문서’)은 두지 않는다(둘이 서로 다른 구역을 가리켰다). 문서 첫 화면처럼 목록 없는 한 열 + 오른쪽 목차다
+  const body = html`<h1>${COPY.helpTitle}</h1><p class="lead">${COPY.helpIntro}</p>${toc}${sections}`;
+  return htmlPage(config, 200, COPY.helpTitle, body, { shell: "docs", nav: { kind: "anon" }, path: "/help", index: true, og: COPY.helpIntro });
 }
 
 /**

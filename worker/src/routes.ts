@@ -20,7 +20,8 @@ import { delegationDone, delegationLeave, inviteAccept, inviteGet } from "./http
 import { health } from "./http/health";
 import { renderNotFound } from "./http/docs-view";
 import { COPY } from "./http/copy";
-import { NEXT, noticePage, serverErrorPage } from "./http/pages";
+import { linkGonePage, NEXT, noticePage, serverErrorPage } from "./http/pages";
+import { inviteGonePage } from "./http/invite-view";
 import { robots, sitemap } from "./http/sitemap";
 import { download, landing, meErase, meErasePage, mePage, meRevoke, webLogout } from "./http/landing";
 import { notice } from "./http/notice";
@@ -232,11 +233,18 @@ export const HEAD_AS_GET: ReadonlySet<string> = new Set([
   HEALTH_PATH,
 ]);
 
-/** 끝 '/'를 떼면 GET 화면 경로와 맞는 경로의 정규 주소(없으면 null). '/' 자체와 /auth/ 아래는 다루지 않는다 */
+/** /auth/ 아래에서 끝 '/'를 정규화하는 사람용 화면(사이트 개편 5회차 trailing-slash-inconsistent). 콜백은 code가 실려 있어 다루지 않는다 */
+const AUTH_SLASH_PATTERNS: readonly string[] = ["/auth/done", "/auth/login/:handle"];
+
+/**
+ * 끝 '/'를 떼면 GET 화면 경로와 맞는 경로의 정규 주소(없으면 null). '/' 자체는 다루지 않는다.
+ * /auth/ 아래는 사람이 브라우저로 여는 로그인 흐름 화면(완료·확인)만 다룬다(콜백 등은 JSON 그대로)
+ */
 export function canonicalSlash(pathname: string): string | null {
-  if (pathname === "/" || !pathname.endsWith("/") || pathname.startsWith("/auth/")) return null;
+  if (pathname === "/" || !pathname.endsWith("/")) return null;
   const bare = pathname.replace(/\/+$/, "");
   if (bare === "") return null;
+  if (pathname.startsWith("/auth/")) return AUTH_SLASH_PATTERNS.some((p) => matchPattern(p, bare) !== null) ? bare : null;
   return ROUTES.some((r) => r.method === "GET" && PAGE_ROUTES.has(`GET ${r.pattern}`) && matchPattern(r.pattern, bare) !== null) ? bare : null;
 }
 
@@ -293,10 +301,13 @@ async function route(req: Request, env: Env, now: number, say: Logger): Promise<
   const readish = req.method === "GET" || req.method === "HEAD";
   if (hits.length === 0) {
     const slash = readish ? canonicalSlash(url.pathname) : null;
-    if (slash !== null) return new Response(null, { status: 301, headers: { Location: slash } });
+    // 완료 판은 결과(r)가 쿼리에 실려 있어 쿼리를 그대로 넘긴다. 그 밖은 쿼리를 버린다
+    if (slash !== null) return new Response(null, { status: 301, headers: { Location: slash === "/auth/done" ? slash + url.search : slash } });
+    // handle이 빈 로그인 확인 주소(/auth/login/·/auth/login)는 JSON이 아니라 만료된 로그인 주소 판이다(사람이 잘라 붙인 주소)
+    if (readish && (url.pathname === "/auth/login" || url.pathname === "/auth/login/")) return linkGonePage(config);
     if (notFoundKind(req.method, url.pathname) === "json") return errorJson(404, "not_found");
     if (url.pathname.startsWith(INVITE_PREFIX)) {
-      return noticePage(config, 404, COPY.invite.gone.title, COPY.invite.gone.body, { nav: { kind: "anon" }, next: COPY.invite.gone.next, links: [NEXT.me, NEXT.editors] });
+      return inviteGonePage(config, { kind: "anon" });
     }
     return renderNotFound(config, url.pathname);
   }

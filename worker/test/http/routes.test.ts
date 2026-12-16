@@ -2,6 +2,7 @@
 import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { CALLBACK_PATH } from "../../src/config";
+import { COPY } from "../../src/http/copy";
 import { matchPattern, PAGE_ROUTES, ROUTES } from "../../src/routes";
 import { OUTDATED_HANDLE } from "../../src/http/auth";
 import { countingSend, ORIGIN } from "./harness";
@@ -216,10 +217,24 @@ describe("404·405", () => {
     expect(calls).toEqual([]);
   });
 
-  it("끝 조각이 비면 404 JSON", async () => {
-    const res = await exports.default.fetch(ORIGIN + "/auth/login/", { redirect: "manual" });
+  it("handle이 빈 로그인 확인 주소(/auth/login·/auth/login/)는 JSON이 아니라 만료된 로그인 주소 판이다(사람이 잘라 붙인 주소)", async () => {
+    for (const p of ["/auth/login", "/auth/login/"]) {
+      const res = await exports.default.fetch(ORIGIN + p, { redirect: "manual" });
+      expect(res.status).toBe(404);
+      expect(res.headers.get("Content-Type")).toContain("text/html");
+      expect(await res.text()).toContain(COPY.linkGone.title);
+    }
+  });
+
+  it("끝 조각이 빈 API 경로는 404 JSON", async () => {
+    const res = await exports.default.fetch(ORIGIN + "/api/me/", { redirect: "manual" });
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ code: "not_found" });
+  });
+
+  it("GET /auth/done/?r=ok → 301 /auth/done?r=ok(완료 판은 결과가 쿼리에 실려 쿼리를 넘긴다)", async () => {
+    const res = await exports.default.fetch(ORIGIN + "/auth/done/?r=ok", { redirect: "manual" });
+    expect([res.status, res.headers.get("Location")]).toEqual([301, "/auth/done?r=ok"]);
   });
 
   it("PUT /는 405이고 Allow는 GET, HEAD", async () => {
@@ -248,7 +263,7 @@ describe("404·405", () => {
     }
   });
 
-  it.each([["/auth/done/"], ["/api/me/"], ["/nope/"], ["/assets/x/"]])("GET %s 는 리디렉션하지 않는다(화면 경로가 아니다)", async (from) => {
+  it.each([["/auth/callback/"], ["/api/me/"], ["/nope/"], ["/assets/x/"]])("GET %s 는 리디렉션하지 않는다(화면 경로가 아니다)", async (from) => {
     const res = await exports.default.fetch(ORIGIN + from, { redirect: "manual" });
     expect(res.status).toBe(404);
   });

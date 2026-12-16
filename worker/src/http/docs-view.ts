@@ -273,5 +273,7 @@ export function renderNotFound(config: Config, pathname: string): Response {
   ];
   // [처음으로]는 statusCard가 끝에 붙인다
   const body = statusCard({ head: html`<h1>${COPY.pageNotFound.title}</h1>`, body: html`<p>${COPY.pageNotFound.body}</p>`, links });
-  return htmlPage(config, 404, COPY.pageNotFound.title, body, { shell: "status", nav: { kind: "anon" } });
+  // /docs 아래 주소의 404는 머리글 ‘문서’ 구역 표시를 유지한다(path는 aria-current에만 쓰고 화면에 쓰지 않는다. 색인하지 않아 og도 없다)
+  const docs = pathname.startsWith("/docs/");
+  return htmlPage(config, 404, COPY.pageNotFound.title, body, { shell: "status", nav: { kind: "anon" }, ...(docs ? { path: "/docs/" } : {}) });
 }

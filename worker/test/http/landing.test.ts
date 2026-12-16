@@ -89,7 +89,7 @@ describe("랜딩(공개, 쿠키를 읽지 않는다)", () => {
     expect(res.headers.get("Content-Security-Policy")).toBe(CSP);
     expect(res.headers.get("Referrer-Policy")).toBe("same-origin");
     // 쓰지 않는 기능 선언(모든 HTML 응답), HSTS는 https 출처에서만(이 dev 출처는 루프백 http, 사이트 개편 3회차)
-    expect(res.headers.get("Permissions-Policy")).toBe("camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()");
+    expect(res.headers.get("Permissions-Policy")).toBe("camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()");
     expect(res.headers.get("Strict-Transport-Security")).toBeNull();
     expect(res.headers.get("Cache-Control")).toBe("no-store");
     expect(res.headers.getSetCookie()).toEqual([]);

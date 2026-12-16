@@ -10,7 +10,7 @@ import type { Ctx } from "../routes";
 import { CHANNEL_ID } from "../store/allowlist";
 import { COPY } from "./copy";
 import { flashCookie } from "./flash";
-import { renderDelegationDone, renderInvite, renderInviteConfirm, renderInviteOwn } from "./invite-view";
+import { inviteFullPage, inviteGonePage, renderDelegationDone, renderInvite, renderInviteConfirm, renderInviteOwn } from "./invite-view";
 import { NEXT, noticePage } from "./pages";
 import { oneField } from "./request";
 import { doneLocation, guardWebPost, memberNav, readWebSession, seeOther, toHome, webSessionOf } from "./web-session";
@@ -18,8 +18,7 @@ import type { Nav } from "./layout";
 import { missingRpc } from "./rpc";
 
 /** 없음·만료·사용됨·형식 밖을 가르지 않는 하나의 404(delegation.md §11) */
-const gonePage = (ctx: Ctx, nav: Nav): Response =>
-  noticePage(ctx.config, 404, COPY.invite.gone.title, COPY.invite.gone.body, { nav, next: COPY.invite.gone.next, links: [NEXT.me, NEXT.editors] });
+const gonePage = (ctx: Ctx, nav: Nav): Response => inviteGonePage(ctx.config, nav);
 
 
 /** GET /invite/:token */
@@ -34,7 +33,7 @@ export async function inviteGet(req: Request, ctx: Ctx): Promise<Response> {
     if (missingRpc(e, "invitePage")) return null;
     throw e;
   });
-  if (p === null) return noticePage(ctx.config, 503, COPY.invite.unavailable.title, COPY.retryLater.body, { links: [NEXT.editors] });
+  if (p === null) return noticePage(ctx.config, 503, COPY.invite.unavailable.title, COPY.retryLater.body, { nav: { kind: "anon" }, links: [NEXT.editors] });
   // 읽기 페이지는 상태를 바꾸지 않는다: 형식 밖·끝난 세션 쿠키도 지우지 않는다(106 D-12)
   const s = p.web !== null && p.web.ok ? webSessionOf(p.web) : null;
   // 초대 판은 사이트 입구다: 로그인하지 않았으면 공개 nav 넷(설치 파일·문서로 갈 수 있다, ADR-0046 사이트 개편 2회차)
@@ -47,7 +46,7 @@ export async function inviteGet(req: Request, ctx: Ctx): Promise<Response> {
     case "already":
       return seeOther("/me", [flashCookie(ctx.cookies, "alreadyEditor")]);
     case "full":
-      return noticePage(ctx.config, 409, COPY.invite.full.title, COPY.invite.full.body, { nav, links: [NEXT.editors] });
+      return inviteFullPage(ctx.config, nav);
     case "open":
       return s === null
         ? renderInvite(ctx.config, { ownerName: v.ownerName, token, entry: entryContext(req.headers) })

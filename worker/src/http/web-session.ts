@@ -74,7 +74,8 @@ export async function guardWebPost(req: Request, ctx: Ctx, opts: { readonly admi
     ctx.log("web.post.rejected", { level: "warn", route: ctx.route, reason });
     // csrf·Origin 불일치는 원래 화면을 새로 여는 길을 준다(관리 POST는 /admin, 그 밖은 내 기기, spec-ia §7.6)
     const back = opts.admin ? NEXT.admin : NEXT.me;
-    return { ok: false, response: noticePage(ctx.config, status, title, body, { back, ...(nav === undefined ? {} : { nav }) }) };
+    // 세션을 읽기 전 단계(부트스트랩·Origin·형식·본문)의 거절은 공개 머리글이다(ADR-0046 사이트 개편 5회차)
+    return { ok: false, response: noticePage(ctx.config, status, title, body, { back, nav: nav ?? { kind: "anon" } }) };
   };
   if (opts.admin && ctx.config.adminChannelIds.length === 0) return reject(403, COPY.bootstrapAdmin.title, COPY.bootstrapAdmin.body, "bootstrap");
   if (!sameOriginPost(req, ctx.config.publicOrigin)) return reject(403, COPY.badRequest.title, COPY.badRequest.body, "bad_origin");

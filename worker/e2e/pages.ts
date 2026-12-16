@@ -17,8 +17,8 @@ import { DOCS } from "../src/http/docs.generated";
 import { LEGAL } from "../src/http/legal.generated";
 import { renderDownload, renderLanding } from "../src/http/landing-view";
 import { type MemberModel, renderEraseConfirm, renderMe } from "../src/http/me-view";
-import { donePage, loginConfirmPage, NEXT, noticePage, outdatedPage, rateLimitedPage, serverErrorPage } from "../src/http/pages";
-import { renderDelegationDone, renderInvite, renderInviteConfirm, renderInviteOwn } from "../src/http/invite-view";
+import { donePage, linkGonePage, loginConfirmPage, outdatedPage, rateLimitedPage, serverErrorPage } from "../src/http/pages";
+import { inviteFullPage, inviteGonePage, renderDelegationDone, renderInvite, renderInviteConfirm, renderInviteOwn } from "../src/http/invite-view";
 import { renderHelp, renderLicenses } from "../src/http/reading-view";
 import type { Ctx } from "../src/routes";
 import type { AdminView } from "../src/store/types";
@@ -157,15 +157,16 @@ export const PAGES: readonly PageDef[] = [
   },
   { name: "login-confirm", build: () => loginConfirmPage(config) },
   { name: "outdated-app", build: () => outdatedPage(config) },
-  { name: "error-404", build: () => noticePage(config, 404, COPY.linkGone.title, COPY.linkGone.body, { next: COPY.appRetry.body, links: [NEXT.appLogin] }) },
+  { name: "error-404", build: () => linkGonePage(config) },
   { name: "rate-limited", build: () => rateLimitedPage(config, 90) },
   { name: "error-500", build: () => serverErrorPage(config) },
   { name: "not-found", build: () => renderNotFound(config, "/docs/nope") },
   { name: "invite-anon", build: () => renderInvite(config, { ownerName: "합성채널", token: INVITE_TOKEN, entry: KAKAO_PHONE }) },
   { name: "invite-confirm", build: () => renderInviteConfirm(config, { ownerName: "합성채널", me: "합성 편집자", csrf: CSRF, token: INVITE_TOKEN, nav: MEMBER_NAV }) },
   { name: "invite-own", build: () => renderInviteOwn(config, MEMBER_NAV) },
-  { name: "invite-gone", build: () => noticePage(config, 404, COPY.invite.gone.title, COPY.invite.gone.body, { links: [NEXT.editors] }) },
-  { name: "invite-full", build: () => noticePage(config, 409, COPY.invite.full.title, COPY.invite.full.body, { links: [NEXT.editors] }) },
+  // 실제 핸들러와 같은 함수·같은 머리글(초대 판은 흐름 밖에서 닿는 입구라 공개 머리글, 로그인했으면 member)
+  { name: "invite-gone", build: () => inviteGonePage(config, ANON_NAV) },
+  { name: "invite-full", build: () => inviteFullPage(config, MEMBER_NAV) },
   { name: "delegation-done", build: () => renderDelegationDone(config, { ownerName: "합성채널", ownerChannelId: B2, me: "합성 편집자", csrf: CSRF, entry: MAC, nav: MEMBER_NAV }) },
   { name: "docs-home", build: () => renderDocsHome(config) },
   { name: "doc", build: () => renderDoc(config, pick(DOCS, (d) => d.slug === "install", "docs/install")) },

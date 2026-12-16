@@ -355,10 +355,10 @@ describe("IV9~IV11 콜백", () => {
     const done = await (await b.get("/auth/done?r=denied")).text();
     const line = COPY.doneDenied.invite(NAME.b2);
     expect(done).toContain(line);
-    // 초대받은 사람이 먼저 읽는 것은 초대의 상태다: 채널 정보 → 초대 줄 → 본문 → 다음 행동
-    expect(done.indexOf(line)).toBeGreaterThan(done.indexOf(`<dt>${COPY.channelIdLabel}</dt>`));
-    expect(done.indexOf(line)).toBeLessThan(done.indexOf(COPY.doneDenied.body));
-    expect(done.indexOf(COPY.doneDenied.body)).toBeLessThan(done.indexOf(COPY.doneDenied.mail));
+    // 채널 정보 → 거부 이유 → 초대 줄(이유에 따른 결과) → 할 일(사이트 개편 5회차 denied-invite-line-wrong-reason-and-order)
+    expect(done.indexOf(COPY.doneDenied.body)).toBeGreaterThan(done.indexOf(`<dt>${COPY.channelIdLabel}</dt>`));
+    expect(done.indexOf(line)).toBeGreaterThan(done.indexOf(COPY.doneDenied.body));
+    expect(done.indexOf(line)).toBeLessThan(done.indexOf(COPY.doneDenied.mail));
     const { browser: admin } = await webLoginHttp(fake, "a1");
     const adminPage = await (await admin.get("/admin")).text();
     expect(adminPage).toContain(COPY.invitedBy(NAME.b2));
@@ -390,7 +390,7 @@ describe("IV9~IV11 콜백", () => {
     expect(res.headers.getSetCookie()).toEqual([]);
     expect(b.jar.has("cdl_f")).toBe(true);
     expect(done).toContain('action="/auth/claim/cancel"');
-    expect(done).toContain(COPY.doneDenied.cancelHint);
+    expect(done).toContain(COPY.doneDenied.wrongAccount.title);
     expect(done).toContain(COPY.cancelInvite);
     expect(done).not.toContain("btn-primary");
     expect(done.match(/<form /g)).toHaveLength(1);
@@ -411,15 +411,18 @@ describe("IV9~IV11 콜백", () => {
     expect(JSON.parse(await tables())[1]).toEqual([]);
   });
 
-  it("IV11d 초대 없는 거부 페이지는 지금처럼 F를 지우고 취소 버튼이 없다", async () => {
+  it("IV11d 초대 없는 거부 페이지는 취소 버튼이 없고, F는 흐름이 끝날 때까지 남아 새로고침해도 같은 판이다(사이트 개편 5회차)", async () => {
     const b = new Browser();
     fake.state.account = "d4";
     fake.state.authorize = "approve";
     const cb = await b.get(await b.authorize(await b.post("/auth/web/start"), fake));
     expect(cb.headers.get("Location")).toBe("/auth/done?r=denied");
     const res = await b.get("/auth/done?r=denied");
-    expect(await res.text()).not.toContain("/auth/claim/cancel");
-    expect(b.jar.has("cdl_f")).toBe(false);
+    const first = await res.text();
+    expect(first).not.toContain("/auth/claim/cancel");
+    expect(res.headers.getSetCookie()).toEqual([]);
+    expect(b.jar.has("cdl_f")).toBe(true);
+    expect(await (await b.get("/auth/done?r=denied")).text()).toBe(first);
   });
 
   it("IV11e 나중에 안 사람: 초대 흐름 밖(처음 화면)에서 같은 계정으로 다시 로그인해도 거부 페이지에 그 청구와 [초대 취소]가 나온다", async () => {

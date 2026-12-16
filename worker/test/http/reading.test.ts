@@ -71,21 +71,31 @@ describe.each(PAGES)("%s", (path) => {
     expect(t).toContain('<a href="/me">');
     expect(t).not.toContain('href="/admin"');
     expect(t).not.toContain("/#start");
-    // 머리글: /help만 이 페이지. 문서 목록(같은 문서 셸)에서는 이 페이지 항목 하나가 aria-current다
     const header = /<header[\s\S]*<\/header>/.exec(t)?.[0] ?? "";
-    expect(count(header, /aria-current="page"/g)).toBe(path === "/help" ? 1 : 0);
+    // /help는 머리글의 독립 구역이다(사이트 개편 5회차): 머리글 [도움말] 하나만 현재이고 문서 목록·위치 줄이 없다
+    if (path === "/help") {
+      expect(count(header, /aria-current="page"/g)).toBe(1);
+      expect(header).toContain('<a href="/help" aria-current="page">');
+      expect(header).not.toContain('aria-current="true"');
+      expect(t).not.toContain('class="docs-nav"');
+      expect(navOfCrumbs(t)).toBe("");
+      expect(count(t, /aria-current="page"/g)).toBe(1);
+      const footer = /<footer[\s\S]*<\/footer>/.exec(t)?.[0] ?? "";
+      for (const p of PAGES) expect(footer).toContain(`href="${p}">${TITLES[p]}</a></li>`);
+      expect(t).toContain(COPY.notice.unofficial);
+      return;
+    }
+    // 정책 페이지: 문서 목록(같은 문서 셸)에서는 이 페이지 항목 하나가 aria-current다
+    expect(count(header, /aria-current="page"/g)).toBe(0);
     const docsNavHtml = /<nav class="docs-nav"[\s\S]*?<\/nav>/.exec(t)?.[0] ?? "";
     expect(docsNavHtml).toContain(`<a href="${path}" aria-current="page">`);
-    // 위치 줄(crumbs)의 마지막 칸도 이 페이지다(문서 장과 같은 길 찾기, legal-no-crumbs). /help도 같은 문서 셸 머리 구조라 위치 줄이 있다(4회차)
+    // 위치 줄(crumbs)의 마지막 칸도 이 페이지다(문서 장과 같은 길 찾기, legal-no-crumbs)
     expect(navOfCrumbs(t)).toContain('aria-current="page"');
     expect(navOfCrumbs(t)).toContain('<a href="/docs">');
-    // 머리글 [도움말](/help만) + 문서 목록 + 위치 줄
-    expect(count(t, /aria-current="page"/g)).toBe(path === "/help" ? 3 : 2);
+    // 문서 목록 + 위치 줄
+    expect(count(t, /aria-current="page"/g)).toBe(2);
     // 정책 페이지는 위치 줄 첫 칸이 [문서]이므로 머리글 [문서]도 현재 구역이다(docs-header-current-missing)
-    if (path !== "/help") {
-      expect(header).toContain('<a href="/docs" aria-current="true">');
-      expect(navOfCrumbs(t)).toContain('<a href="/docs">');
-    }
+    expect(header).toContain('<a href="/docs" aria-current="true">');
     const footer = /<footer[\s\S]*<\/footer>/.exec(t)?.[0] ?? "";
     for (const p of PAGES) expect(footer).toContain(`href="${p}">${TITLES[p]}</a></li>`);
     expect(t).toContain(COPY.notice.unofficial);
@@ -121,7 +131,7 @@ describe("/help", () => {
 
   it("h1 다음은 요지(helpIntro) 한 문단이고, 차례는 묶음 이름 + 절 링크다(묶음 순서 = HELP_GROUPS)", async () => {
     const t = await helpText();
-    expect(t).toContain(`<span aria-current="page">${COPY.helpTitle}</span></li></ol></nav><h1>${COPY.helpTitle}</h1>`);
+    expect(t).toMatch(new RegExp(`<main [^>]*><h1>${COPY.helpTitle}</h1>`));
     expect(t).toContain(`</h1><p class="lead">${escapeHtml(COPY.helpIntro)}</p><nav class="toc help-toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p>`);
     const toc = /<nav class="toc help-toc"[\s\S]*?<\/nav>/.exec(t)?.[0] ?? "";
     const names = [...toc.matchAll(/<p class="toc-group" id="toc-([a-z]+)">([^<]+)<\/p><ul aria-labelledby="toc-\1">/g)].map((m) => [m[1], m[2]]);
@@ -199,18 +209,10 @@ describe("/help", () => {
     expect(untok(body)).toContain(`<pre><code class="selectable">${escapeHtml('xattr -dr com.apple.quarantine "/Applications/VOD 클립 다운로더.app"')}</code></pre></li>`);
   });
 
-  it("끝에 문서 순서의 이전·다음이 있다(/help는 문서 목록의 한 칸이다)", async () => {
+  it("/help는 문서 목록의 한 칸이 아니다: 이전·다음이 없고 문서 목록에도 없다(사이트 개편 5회차)", async () => {
     const t = await helpText();
-    const order = DOCS_NAV.flatMap((g) => g.items).filter((it) => it.href.startsWith("/docs/") || it.href === "/help");
-    const i = order.findIndex((it) => it.href === "/help");
-    expect(i).toBeGreaterThanOrEqual(0);
-    expect(t).toContain(`<nav class="pager" aria-label="${COPY.pagerNav}">`);
-    const prev = order[i - 1];
-    const next = order[i + 1];
-    if (prev !== undefined) expect(t).toContain(`<a href="${prev.href}" rel="prev">`);
-    if (next !== undefined) expect(t).toContain(`<a href="${next.href}" rel="next">`);
-    // 이전·다음은 main의 마지막 자식이다
-    expect(t).toMatch(/<\/nav><\/main>/);
+    expect(DOCS_NAV.flatMap((g) => g.items).some((it) => it.href === "/help")).toBe(false);
+    expect(t).not.toContain('class="pager"');
   });
 
   // 제품명 변경(0.6.0): Windows는 이름이 바뀌면 옛 앱을 덮어쓰지 않으므로 옛 앱을 지우라고 안내한다

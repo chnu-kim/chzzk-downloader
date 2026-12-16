@@ -44,11 +44,11 @@ describe("sitemap.xml·robots.txt", () => {
     }
   });
 
-  it("robots.txt는 설치 파일·로그인·계정·관리·초대·API 경로를 막고 지도 주소 한 줄을 둔다(ADR-0042 3회차: R2 호출·크롤러 비용)", async () => {
+  it("robots.txt는 설치 파일·로그인 흐름·API 경로만 막고 지도 주소 한 줄을 둔다. noindex 페이지(내 기기·관리·초대)는 막지 않는다(막으면 noindex를 읽지 못한다, 사이트 개편 5회차)", async () => {
     const t = await (await get("/robots.txt")).text();
     const dis = ROBOTS_DISALLOW.map((p) => `Disallow: ${p}\n`).join("");
     expect(t).toBe(`User-agent: *\n${dis}Allow: /\n\nSitemap: ${ORIGIN}/sitemap.xml\n`);
-    expect([...ROBOTS_DISALLOW]).toEqual(["/releases/", "/auth/", "/me", "/admin", "/invite/", "/api/", "/update/"]);
+    expect([...ROBOTS_DISALLOW]).toEqual(["/releases/", "/auth/", "/api/", "/update/"]);
     // 색인 페이지는 막는 경로 아래에 없다
     for (const p of indexedPaths()) expect([p, ROBOTS_DISALLOW.some((d) => p.startsWith(d))]).toEqual([p, false]);
   });

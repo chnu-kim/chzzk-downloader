@@ -57,7 +57,7 @@ describe("웹 승인·거부", () => {
     expect(w).toMatchObject({ ok: true, channelId: FAKE_ACCOUNTS.a1.channelId, isAdmin: true });
   });
 
-  it("c3 웹 거부: 세션 쿠키 없음, done이 이름·ID를 보이고 F를 지운다", async () => {
+  it("c3 웹 거부: 세션 쿠키 없음, done이 이름·ID를 보이고, F를 지우지 않아 새로고침해도 같은 판이다(F는 흐름이 끝나면 저절로 만료)", async () => {
     fake.state.account = "c3";
     const browser = new Browser();
     const { callbackUrl } = await webStart(browser);
@@ -69,12 +69,15 @@ describe("웹 승인·거부", () => {
     const text = await done.text();
     expect(text).toContain(`<dt>${COPY.channelIdLabel}</dt><dd><span class="mono num">${FAKE_ACCOUNTS.c3.channelId}</span></dd>`);
     expect(text).toContain("&lt;script&gt;");
-    expect(done.headers.getSetCookie().some((c) => c.startsWith("cdl_f=; Max-Age=0"))).toBe(true);
-    expect(browser.jar.size).toBe(0);
-    // 다시 열면 F가 없어 이름·ID 없는 일반 문구
+    expect(done.headers.getSetCookie()).toEqual([]);
+    expect([...browser.jar.keys()]).toEqual(["cdl_f"]);
+    // 새로고침: 같은 이름·ID와 다음 할 일(done-page-refresh-loses-context)
     const again = await (await browser.get("/auth/done?r=denied")).text();
-    expect(h1Of(again)).toBe("로그인 거부");
-    expect(again).not.toContain("채널 ID");
+    expect(again).toBe(text);
+    // F가 없는 다른 브라우저는 이름·ID 없는 일반 문구
+    const bare = await (await new Browser().get("/auth/done?r=denied")).text();
+    expect(h1Of(bare)).toBe("로그인 거부");
+    expect(bare).not.toContain("채널 ID");
   });
 
   it("kind는 흐름이 정한다: 같은 콜백이라도 앱은 done, 웹은 /", async () => {

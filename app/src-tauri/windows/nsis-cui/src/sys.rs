@@ -28,7 +28,8 @@ use windows_sys::Win32::System::DataExchange::{
 use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
 use windows_sys::Win32::System::RestartManager::*;
 use windows_sys::Win32::System::Threading::{
-    OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
+    OpenProcess, OpenProcessToken, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    QueryFullProcessImageNameW,
 };
 use windows_sys::core::GUID;
 
@@ -210,6 +211,73 @@ fn live(s: &Session) -> Vec<RM_PROCESS_INFO> {
         .collect()
 }
 
+/// 프로세스 실행 파일 이름(경로 끝). 열 수 없으면 None
+fn image_name(pid: u32) -> Option<String> {
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return None;
+        }
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len);
+        CloseHandle(h);
+        if ok == 0 {
+            return None;
+        }
+        let full = String::from_utf16_lossy(&buf[..len as usize]);
+        Some(file_name(&full))
+    }
+}
+
+fn file_name(p: &str) -> String {
+    p.rsplit(['\\', '/']).next().unwrap_or(p).to_lowercase()
+}
+
+/// RM 목록에서 우리 실행 파일로 도는 프로세스만 남긴다. RmGetList는 파일을 연 프로세스를 모두 돌려준다:
+/// 탐색기(바로 가기 아이콘 읽기)·백신 검사처럼 파일만 잠깐 연 프로세스를 앱으로 세면 앱이 꺼져 있는데도
+/// '앱이 열려 있어요'로 [제거]·[설치]를 막았다(v4 리뷰 26@125·25@150, CUI_LOG "act unconfirm was=false now=true").
+/// 실행 파일 이름을 못 읽으면(권한) 서비스·탐색기·시스템 핵심 프로세스만 빼고 남긴다(관리자 권한 앱은 남는다)
+fn ours(paths: &[String], l: Vec<RM_PROCESS_INFO>) -> Vec<RM_PROCESS_INFO> {
+    let names: Vec<String> = paths
+        .iter()
+        .filter(|p| !p.is_empty())
+        .map(|p| file_name(p))
+        .collect();
+    l.into_iter()
+        .filter(|p| {
+            let img = image_name(p.Process.dwProcessId);
+            let keep = match &img {
+                Some(n) => names.iter().any(|x| x == n),
+                None => ![RmService, RmExplorer, RmCritical].contains(&p.ApplicationType),
+            };
+            crate::ui::dbg(&format!(
+                "rm pid={} type={} image={} keep={keep}",
+                p.Process.dwProcessId,
+                p.ApplicationType,
+                img.as_deref().unwrap_or("?")
+            ));
+            keep
+        })
+        .collect()
+}
+
+/// 프로세스만 등록한 RM 세션(우리 앱 프로세스만 닫으려고. 파일로 등록하면 그 파일을 연 탐색기도 닫는다)
+fn session_procs(procs: &[RM_UNIQUE_PROCESS]) -> Option<Session> {
+    let mut h: u32 = 0;
+    let mut key = [0u16; 64];
+    if unsafe { RmStartSession(&mut h, 0, key.as_mut_ptr()) } != 0 {
+        return None;
+    }
+    let s = Session(h);
+    if unsafe { RmRegisterResources(h, 0, null(), procs.len() as u32, procs.as_ptr(), 0, null()) }
+        != 0
+    {
+        return None;
+    }
+    Some(s)
+}
+
 fn elevated(pid: u32) -> bool {
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
@@ -266,7 +334,7 @@ pub fn app_state(paths: &[String]) -> AppState {
     let Some(s) = session(paths) else {
         return AppState::None;
     };
-    let l = live(&s);
+    let l = ours(paths, live(&s));
     if l.is_empty() {
         return AppState::None;
     }
@@ -282,14 +350,22 @@ static RM_CANCEL_SESSION: Mutex<u32> = Mutex::new(0);
 /// 앱 닫기: ① 강제 없이(앱이 WM_QUERYENDSESSION을 받아 정리할 기회, 최대 limit_ms) ② 남으면 강제.
 /// 결과 "ok" | "failed" | "elevated"
 pub fn close_app(paths: &[String], limit_ms: u32) -> &'static str {
-    let Some(s) = session(paths) else { return "ok" };
-    let l = list(&s);
+    let Some(files) = session(paths) else {
+        return "ok";
+    };
+    let l = ours(paths, list(&files));
+    drop(files);
     if l.is_empty() {
         return "ok";
     }
     if l.iter().any(|p| elevated(p.Process.dwProcessId)) {
         return "elevated";
     }
+    // 우리 앱 프로세스만 등록한 세션으로 닫는다(같은 파일을 연 탐색기 등은 건드리지 않는다)
+    let procs: Vec<RM_UNIQUE_PROCESS> = l.iter().map(|p| p.Process).collect();
+    let Some(s) = session_procs(&procs) else {
+        return "failed";
+    };
     let h = s.0;
     *RM_CANCEL_SESSION.lock().unwrap() = h;
     let t = std::thread::spawn(move || unsafe { RmShutdown(h, 0, None) });
@@ -779,6 +855,17 @@ pub fn console(line: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_name_is_last_part_lowercase() {
+        // RM 목록을 우리 실행 파일로 거를 때 경로 형식(대소문자·구분자)이 달라도 이름으로 맞춘다
+        assert_eq!(
+            file_name("C:\\Users\\a\\VOD 앱\\Chzzk-App.EXE"),
+            "chzzk-app.exe"
+        );
+        assert_eq!(file_name("D:/x/chzzk-app.exe"), "chzzk-app.exe");
+        assert_eq!(file_name("explorer.exe"), "explorer.exe");
+    }
 
     #[test]
     fn signer_compare_is_exact() {

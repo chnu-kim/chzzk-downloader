@@ -1729,10 +1729,31 @@ impl Ui {
             r: r(inner_x, inner_y + 75.0, 478.0, 67.0),
             text: self.str("cuiUnDataSwitch"),
             name: None,
-            desc: Some(help),
+            desc: Some(help.clone()),
             live: 0,
             tab: true,
         });
+        if self.hc() {
+            // 고대비의 표준 확인란은 도움말을 그리지 않는다: 라벨 줄(36) 아래에 따로 쓴다(시안 hc-23)
+            out.push(El {
+                key: "box.data.help".into(),
+                kind: K::Text {
+                    font: Font::Small,
+                    color: Tc::Muted,
+                    right: false,
+                    path: false,
+                    wrap: true,
+                    lh: 16.0,
+                    bold_first: false,
+                },
+                r: r(inner_x + 36.0, inner_y + 103.0, 380.0, 32.0),
+                text: help,
+                name: None,
+                desc: None,
+                live: 0,
+                tab: false,
+            });
+        }
         let danger = self.str(if self.data {
             "cuiUnRemoveData"
         } else {
@@ -1777,6 +1798,14 @@ impl Ui {
         let s = self.s_();
         let rr = match e.kind {
             K::Button { .. } | K::Expander { .. } if !self.hc() => e.r.inflate(4.0),
+            // 고대비는 표준 확인란이 그린다: 상자를 행 왼쪽 16(sw.x)에 두고, 오른쪽 1px을 비워
+            // 카드 테두리·구분선을 덮지 않는다(r1 실측: 상자가 카드 가장자리에 붙고 카드 아래 테두리가 가려졌다)
+            // 높이는 상자 줄(sw 위 4 ~ 아래 2)만: 아래 도움말 글(데이터 지우기)을 덮지 않는다
+            K::Check { sw, .. } if self.hc() => {
+                let top = (sw.y - 4.0).max(e.r.y + 1.0);
+                let bottom = (sw.y + sw.h + 2.0).min(e.r.y + e.r.h - 1.0);
+                r(sw.x - 2.0, top, e.r.x + e.r.w - sw.x + 1.0, bottom - top)
+            }
             _ => e.r,
         };
         prect(&rr, s)
@@ -2711,7 +2740,8 @@ impl Ui {
                         let hr = R {
                             x: e.r.x + 48.0,
                             y: e.r.y + 28.0,
-                            w: 414.0,
+                            // 사양 box.data.help 폭 380: "되돌릴 수 없어요."가 한 줄로 내려간다
+                            w: 380.0,
                             h: 32.0,
                         };
                         let (hx, hy, hw, _) = face_rect(&hr);

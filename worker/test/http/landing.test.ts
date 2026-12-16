@@ -15,6 +15,9 @@ import { createFakeChzzk, FAKE_ACCOUNTS, type FakeChzzk } from "../fake-chzzk.mj
 import { installFakeChzzk, type FakeNet } from "../network";
 import { A1, ADMINS, B2, D4 } from "../store/helpers";
 import { allowedChannel, appFlow, Browser, csrfIn, formBody, ORIGIN, resetStore, store, useClock, viaEnv, viaExports } from "./harness";
+
+/** 줄바꿈 묶음(span.tok: 코드 블록의 짧은 낱말·목차 항목의 끝 두 낱말, 4회차)을 벗긴 글자 */
+const untok = (s: string): string => s.replace(/<span class="tok">([^<]*)<\/span>/g, "$1");
 import { countingDist, DMG, seedDist, V2 } from "./release-fixture";
 
 let fake: FakeChzzk;
@@ -128,10 +131,10 @@ describe("랜딩(공개, 쿠키를 읽지 않는다)", () => {
     expect(await (await b.get("/me")).text()).toContain("notice-banner");
   });
 
-  it("(a) 휴대폰: 안내가 h1보다 앞이고 설치 절은 그대로 있다. 봇은 안내 없이 같은 본문", async () => {
+  it("(a) 휴대폰: 안내가 h1 뒤(흰 카드)이고 설치 절은 그대로 있다. 봇은 안내 없이 같은 본문", async () => {
     const phone = await (await new Browser().get("/", { "User-Agent": UA_PHONE })).text();
     expect(phone.indexOf(COPY.mobileBlock)).toBeGreaterThan(-1);
-    expect(phone.indexOf(COPY.mobileBlock)).toBeLessThan(phone.indexOf("<h1"));
+    expect(phone.indexOf(COPY.mobileBlock)).toBeGreaterThan(phone.indexOf("<h1"));
     expect(phone).toContain(`value="${ORIGIN}/"`);
     expect(phone).toContain('<h2 id="install">');
     const bot = await (await new Browser().get("/", { "User-Agent": UA_BOT })).text();
@@ -155,7 +158,7 @@ describe("랜딩(공개, 쿠키를 읽지 않는다)", () => {
     // 설치 단계는 도움말 원천(help/install-mac.md)을 그대로 그린다: 홈·도움말 문구가 글자까지 같다(install-procedure-wording-drift).
     // 명령은 터미널 단계 항목 안에 있고, 큰따옴표는 이스케이프돼 나간다(core/html.ts escapeHtml)
     expect(mac).toContain(renderHtml(renderBlocks(helpInstallBlocks("install-mac"), "mac-steps")));
-    expect(mac).toContain(`<pre><code class="selectable">xattr -dr com.apple.quarantine &quot;/Applications/VOD 클립 다운로더.app&quot;</code></pre></li>`);
+    expect(untok(mac)).toContain(`<pre><code class="selectable">xattr -dr com.apple.quarantine &quot;/Applications/VOD 클립 다운로더.app&quot;</code></pre></li>`);
     expect(mac).not.toMatch(/\bv\d+\.\d+/);
     const win = await (await new Browser().get("/", { "User-Agent": UA_WIN })).text();
     expect(win).toContain(`<a class="btn btn-primary btn-xl" href="/releases/${V2}/chzzk-downloader_${V2}_windows-x86_64-setup.exe" rel="nofollow">${COPY.getFor("Windows")}</a>`);

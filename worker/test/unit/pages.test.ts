@@ -54,6 +54,8 @@ function expectSkeleton(t: string): void {
   expect(t).toContain(`<link rel="apple-touch-icon" href="${assetPath("apple-touch-icon.png")}">`);
   // 첫 a가 #main(skip link)이고 main#main이 있다
   expect(/<a\b[^>]*>/.exec(t)?.[0]).toBe(`<a class="skip" href="#main">`);
+  // 머리글의 첫 자식이다: 포커스 때 머리글 띠 전체를 덮는 면이 되므로 머리글(position: relative)이 기준 상자다(skip-link-misaligned, 4회차)
+  expect(t).toContain(`<header class="site-header"><a class="skip" href="#main">${COPY.skipLink}</a><div class="frame">`);
   expect(t).toContain(`>${COPY.skipLink}</a>`);
   expect(countOf(t, /<main id="main"/g)).toBe(1);
   // h1 정확히 하나

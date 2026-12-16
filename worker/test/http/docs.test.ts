@@ -7,6 +7,9 @@ import { DOCS, DOCS_NAV } from "../../src/http/docs.generated";
 import { HELP } from "../../src/http/help.generated";
 import { type Block, inlineText } from "../../src/http/markup";
 import { DELEGATIONS_MAX, EDITORS_MAX, INVITE_TTL_MS } from "../../src/store/delegation";
+
+/** 줄바꿈 묶음(span.tok: 코드 블록의 짧은 낱말·목차 항목의 끝 두 낱말, 4회차)을 벗긴 글자 */
+const untok = (s: string): string => s.replace(/<span class="tok">([^<]*)<\/span>/g, "$1");
 import { Browser, countingSend, h1Of, viaExports } from "./harness";
 // macOS 설치 명령(도움말 install-mac·설치 문서가 같은 글자, worker-config checkLandingAppName이 tauri.conf.json productName과 대조한다)
 const MAC_XATTR = 'xattr -dr com.apple.quarantine "/Applications/VOD 클립 다운로더.app"';
@@ -159,7 +162,9 @@ describe("문서 목록·이전/다음·이 페이지에서", () => {
       const toc = /<nav class="toc"[^>]*>([\s\S]*?)<\/nav>/.exec(t)?.[1] ?? "";
       if (h2s.length >= TOC_MIN_H2 && page.slug !== FAQ_SLUG) {
         expect(hrefsIn(toc)).toEqual(h2s.map((h) => `#${h.id}`));
-        for (const h of h2s) expect(toc).toContain(`<a href="#${h.id}">${h.text}</a>`);
+        for (const h of h2s) expect(untok(toc).replaceAll("\u00a0", " ")).toContain(`<a href="#${h.id}">${h.text}</a>`);
+        // 목차 항목은 끝 두 낱말을 한 덩어리로 묶는다(세 낱말 이상)
+        for (const h of h2s) if (h.text.split(" ").length >= 3) expect(toc).toContain(`${h.text.split(" ").slice(-2).join("\u00a0")}</a>`);
       } else {
         expect(toc).toBe("");
       }

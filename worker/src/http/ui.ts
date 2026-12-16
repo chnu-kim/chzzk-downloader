@@ -156,7 +156,8 @@ export function dataTable(o: {
     const action = o.actions === true ? html`<td role="cell" class="cell-action">${r.action ?? ""}</td>` : "";
     return html`<tr role="row"><th scope="row" role="rowheader">${r.head}</th>${cells}${action}</tr>`;
   });
-  const cls = o.kind === undefined ? "stack" : `stack ${o.kind}`;
+  // 2열 표(행 머리 + 값 하나, bare)는 휴대폰에서도 쌓지 않는다: 짧은 두 칸은 좁은 화면에도 나란히 들어가고, 쌓으면 표가 2.5배로 길어진다(4회차)
+  const cls = o.bare === true ? "pairs" : o.kind === undefined ? "stack" : `stack ${o.kind}`;
   return html`<div class="scroll"><table class="${cls}" role="table" aria-labelledby="${o.id}"><caption id="${o.id}">${captionOf(o)}</caption><thead role="rowgroup"><tr role="row">${heads}${last}</tr></thead><tbody role="rowgroup">${rows}</tbody></table></div>`;
 }
 

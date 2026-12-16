@@ -9,7 +9,7 @@ import { formatDate } from "./format";
 import { HELP } from "./help.generated";
 import { htmlPage } from "./layout";
 import { LEGAL } from "./legal.generated";
-import { type Block, type Inline, linkWords, type MdPage, renderBlocks, renderInline } from "./markup";
+import { type Block, type Inline, keepTail, linkWords, type MdPage, renderBlocks, renderInline } from "./markup";
 import { type StatusLink, statusCard } from "./pages";
 
 /** YYYY-MM-DD → 2026. 12. 16.(D49) */
@@ -32,7 +32,7 @@ export const TOC_MIN_H2 = 3;
 function toc(blocks: readonly Block[]): SafeHtml | "" {
   const h2s = blocks.flatMap((b) => (b.t === "h2" ? [b] : []));
   if (h2s.length < TOC_MIN_H2) return "";
-  return html`<nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p><ul>${h2s.map((h) => html`<li><a href="#${h.id}">${h.text}</a></li>`)}</ul></nav>`;
+  return html`<nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p><ul>${h2s.map((h) => html`<li><a href="#${h.id}">${keepTail(h.text)}</a></li>`)}</ul></nav>`;
 }
 
 /**
@@ -98,7 +98,8 @@ export const COMMON_PROBLEMS: readonly string[] = ["/help#install-mac", "/help#i
 function faqTocOf(b: Extract<Block, { t: "ol" | "ul" }>): SafeHtml {
   const groups = b.items.map((it, i) => {
     const id = `faq-toc-${String(i)}`;
-    const links = (it.sub?.items ?? []).map((s) => html`<li>${renderInline(s)}</li>`);
+    // 질문 링크 글자는 끝 두 낱말을 묶는다(keepTail)
+    const links = (it.sub?.items ?? []).map((s) => html`<li>${s.map((x) => (typeof x === "object" && "a" in x ? html`<a href="${x.href}">${keepTail(x.a)}</a>` : renderInline([x])))}</li>`);
     return html`<div><p class="toc-group" id="${id}">${renderInline(it.c)}</p><ul aria-labelledby="${id}">${links}</ul></div>`;
   });
   return html`<nav class="toc help-toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p><div class="help-toc-groups">${groups}</div></nav>`;
@@ -214,7 +215,7 @@ function withTocBack(blocks: readonly Block[], idBase: string): SafeHtml {
 function legalToc(blocks: readonly Block[]): SafeHtml | "" {
   const h2s = blocks.flatMap((b) => (b.t === "h2" ? [b] : []));
   if (h2s.length < TOC_MIN_H2) return "";
-  return html`<nav class="toc toc-legal" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p><ul>${h2s.map((h) => html`<li><a href="#${h.id}">${h.text}</a></li>`)}</ul></nav>`;
+  return html`<nav class="toc toc-legal" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p><ul>${h2s.map((h) => html`<li><a href="#${h.id}">${keepTail(h.text)}</a></li>`)}</ul></nav>`;
 }
 
 /**

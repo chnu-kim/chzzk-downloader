@@ -19,7 +19,8 @@ import { formatDate } from "./format";
 import type { DownloadRow, Downloads, Release } from "./landing";
 import { htmlPage } from "./layout";
 import { HELP } from "./help.generated";
-import { type Block, inlineText, type MdPage, renderBlocks } from "./markup";
+import { icon } from "./icon";
+import { type Block, inlineText, keepJoins, type MdPage, renderBlocks } from "./markup";
 import { shotPicture, type WideShotName } from "./shot";
 import { dataTable, disclosure, field, linkButton, notice, type TableRow } from "./ui";
 
@@ -64,7 +65,8 @@ const releaseHref = (version: string, file: string): string => `/releases/${vers
 
 /** 파일 이름의 끊는 자리: ‘_’·‘-’·‘.’ 뒤에만 줄을 바꿀 수 있다(글자 중간에서 끊겨 확장자가 갈라지지 않게) */
 function fileName(name: string): SafeHtml {
-  const parts = name.split(/(?<=[_.-])/);
+  // ‘_’·‘-’ 뒤에서만 끊는다: 버전(0.2.0)과 확장자(.exe)는 앞 조각에 붙어 있다(4회차, ‘.m / si’처럼 갈리지 않게)
+  const parts = name.split(/(?<=[_-])(?<!x86_)/);
   return html`${parts.map((p, i) => (i === 0 ? html`${p}` : html`<wbr>${p}`))}`;
 }
 
@@ -89,9 +91,10 @@ function docLinkP(slug: string, hash = ""): SafeHtml | "" {
 
 // ---- 공통: 휴대폰 안내 ----
 
+/** 휴대폰 안내: 운영 공지(회색 알림 상자)와 모양이 다른 흰 카드. 히어로 제목·소개 아래에 둔다(4회차: 제목이 첫 화면 아래로 밀리지 않게) */
 function mobileBlock(config: Config): SafeHtml {
   const address = field({ id: "page-address", name: "page-address", label: COPY.pageAddress, value: `${config.publicOrigin}/`, readonly: true, mono: true });
-  return notice({ tone: "info", icon: "monitor", id: "mobile", body: html`<p>${COPY.mobileBlock}</p>${address}<p>${COPY.mobileHint}</p>` });
+  return html`<div class="mobile-card" id="mobile"><p class="mobile-title">${icon("monitor")}${COPY.mobileBlock}</p>${address}<p class="meta">${COPY.mobileHint}</p></div>`;
 }
 
 // ---- 그림(ADR-0040) ----
@@ -154,7 +157,7 @@ function heroBand(config: Config, m: LandingModel, os: Os | null): SafeHtml {
   // 히어로 안 상자는 휴대폰 안내 하나뿐이다. 운영 공지는 히어로 위 띠, 비공식 고지는 머리글 배지·바닥글과 함께 버튼 아래 메타 줄 하나다
   const svc = serviceNotice(m.notice);
   const top = svc === "" ? "" : html`<div class="notice-band"><div class="frame">${svc}</div></div>`;
-  return html`${top}<div class="band hero hero-straddle"><div class="frame">${phone}<h1 class="hero">${COPY.siteName}</h1><p class="lead">${COPY.landing.hero.body}</p>${heroActions(m.release, os)}${factsLine()}${warn}<p class="meta">${COPY.notice.short}</p></div></div>`;
+  return html`${top}<div class="band hero hero-straddle"><div class="frame"><h1 class="hero">${COPY.siteName}</h1><p class="lead">${COPY.landing.hero.body}</p>${phone}${heroActions(m.release, os)}${factsLine()}${warn}<p class="meta">${COPY.notice.short}</p></div></div>`;
 }
 
 // ---- 랜딩 3. 주요 기능(걸친 히어로 그림이 이 띠의 첫 자식) ----
@@ -270,7 +273,7 @@ function helpBand(): SafeHtml {
   // 문의 메일 카드는 한 문단이다: 문제 보고용 정보 안내 + 쿠키·비밀번호 경고 한 번(사이트 개편 3회차)
   const card = (title: string, body: SafeHtml | string, link: SafeHtml, id = "") => html`<li class="feature"><h3${id === "" ? "" : html` id="${id}"`}>${title}</h3>${body}<p class="card-link">${link}</p></li>`;
   const p = (t: string): SafeHtml => html`<p>${t}</p>`;
-  const cards = html`<ul class="grid-feature help-cards">${card(COPY.docsTitle, p(COPY.landing.helpDocs.body), html`<a href="/docs">${COPY.seeDocs}</a>`)}${card(COPY.helpTitle, p(COPY.landing.helpTopics.body), html`<a href="/help">${COPY.seeHelp}</a>`)}${card(COPY.landing.devicesTitle, p(COPY.landing.devices.body), html`<a href="/me">${COPY.devicesTitle}</a>`, "start")}${card(COPY.contactMail, p(COPY.landing.contact), html`<a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a>`)}</ul>`;
+  const cards = html`<ul class="grid-feature help-cards">${card(COPY.docsTitle, p(COPY.landing.helpDocs.body), html`<a href="/docs">${COPY.seeDocs}</a>`)}${card(COPY.helpTitle, p(keepJoins(COPY.landing.helpTopics.body)), html`<a href="/help">${COPY.seeHelp}</a>`)}${card(COPY.landing.devicesTitle, p(COPY.landing.devices.body), html`<a href="/me">${COPY.devicesTitle}</a>`, "start")}${card(COPY.contactMail, p(COPY.landing.contact), html`<a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a>`)}</ul>`;
   return html`<div class="band band-surface"><div class="frame"><h2 id="help">${COPY.helpSectionTitle}</h2>${cards}</div></div>`;
 }
 
@@ -356,10 +359,10 @@ export function renderDownload(config: Config, m: DownloadModel): Response {
       d.kind === "none"
         ? html`<p>${COPY.noRelease}</p><div class="actions">${linkButton("/docs", COPY.seeDocs, { lg: true })}</div>`
         : notice({ tone: "warning", id: "release-unavailable", body: COPY.releaseUnavailable });
-    body = html`<div class="band"><div class="frame">${phone}${h1}${state}</div></div>${afterInstall()}`;
+    body = html`<div class="band"><div class="frame">${h1}${phone}${state}</div></div>${afterInstall()}`;
   } else {
     const cards = html`<h2 id="os" class="sr-only">${COPY.osCardsTitle}</h2><ul class="grid-card os-cards">${cardOrder(os).map((k) => osCard(d, k, os === k))}</ul>`;
-    const top = html`<div class="band"><div class="frame">${phone}${h1}<p class="meta num">${COPY.latestLine(d.version, dateOf(d.pubDate))}</p>${cards}</div></div>`;
+    const top = html`<div class="band"><div class="frame">${h1}<p class="meta num">${COPY.latestLine(d.version, dateOf(d.pubDate))}</p>${phone}${cards}</div></div>`;
     // 운영체제 절 셋은 h2 하나 아래 h3다(띠 h2와 크기가 둘로 갈리지 않는다, 사이트 개편 3회차)
     const files = html`<div class="band band-surface"><div class="frame"><h2 id="files">${COPY.osFilesSection}</h2>${OS_ORDER.map((k) => osFiles(d, k))}</div></div>`;
     const check = html`<div class="band"><div class="frame">${fileCheck(d)}</div></div>`;

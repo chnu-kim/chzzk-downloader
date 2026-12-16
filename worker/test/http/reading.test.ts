@@ -21,6 +21,9 @@ import { REVOKED_KEEP_MS, SWEEP_DELAY_MS, SWEEP_INTERVAL_MS } from "../../src/st
 import { createFakeChzzk, FAKE_ACCOUNTS, type FakeChzzk } from "../fake-chzzk.mjs";
 import { installFakeChzzk, type FakeNet } from "../network";
 import { A1, B2 } from "../store/helpers";
+
+/** 줄바꿈 묶음(span.tok: 코드 블록의 짧은 낱말·목차 항목의 끝 두 낱말, 4회차)을 벗긴 글자 */
+const untok = (s: string): string => s.replace(/<span class="tok">([^<]*)<\/span>/g, "$1");
 import { allowedChannel, Browser, countingSend, h1Of, resetStore, useClock, webLoginHttp } from "./harness";
 
 let fake: FakeChzzk;
@@ -124,7 +127,7 @@ describe("/help", () => {
     // 차례 링크는 모든 절을 한 번씩, 묶음 순서대로 가리킨다
     const hrefs = [...toc.matchAll(/<li><a href="#([a-z0-9-]+)">/g)].map((m) => m[1]);
     expect(hrefs).toEqual(HELP_GROUPS.flatMap((g) => g.ids));
-    for (const a of HELP) expect(toc).toContain(`<li><a href="#${a.id}">${escapeHtml(a.title)}</a></li>`);
+    for (const a of HELP) expect(untok(toc).replaceAll("\u00a0", " ")).toContain(`<li><a href="#${a.id}">${escapeHtml(a.title)}</a></li>`);
   });
 
   it("묶음은 모든 도움말 주제를 정확히 한 번씩 담는다(help/ids.json의 집합 = 앱 HelpId)", () => {
@@ -191,7 +194,7 @@ describe("/help", () => {
   it("macOS 절의 명령은 설치 문서와 같은 글자다(앱 이름 = tauri.conf.json productName, worker-config checkLandingAppName)", async () => {
     const body = sectionOf(await helpText(), "install-mac");
     // 명령은 2단계 항목 안의 코드 블록이다(mac-command-after-last-step). 넘치지 않게 줄을 접으므로 탭 정지가 없다(needless-tab-stops)
-    expect(body).toContain(`<pre><code class="selectable">${escapeHtml('xattr -dr com.apple.quarantine "/Applications/VOD 클립 다운로더.app"')}</code></pre></li>`);
+    expect(untok(body)).toContain(`<pre><code class="selectable">${escapeHtml('xattr -dr com.apple.quarantine "/Applications/VOD 클립 다운로더.app"')}</code></pre></li>`);
   });
 
   it("끝에 문서 순서의 이전·다음이 있다(/help는 문서 목록의 한 칸이다)", async () => {
@@ -367,7 +370,7 @@ describe("/privacy", () => {
     h2s.forEach(([id, text], i) => {
       expect(text.startsWith(`제${i + 1}조 `)).toBe(true);
       expect(text).not.toMatch(/제\d+조 \(/);
-      expect(t).toContain(`<li><a href="#${id}">${text}</a></li>`);
+      expect(untok(t).replaceAll("\u00a0", " ")).toContain(`<li><a href="#${id}">${text}</a></li>`);
     });
   });
 

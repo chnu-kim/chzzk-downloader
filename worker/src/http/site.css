@@ -153,11 +153,16 @@ body.web .disclosure > summary .icon {
   font-size: var(--text-lead);
   line-height: var(--leading-lead);
 }
+/* 고정폭 글자는 낱말 안에서 먼저 끊지 않는다(‘1.02.03~1.10.0’이 중간에서 갈리지 않게, 4회차). 한 줄보다 긴 값만 넘칠 때 아무 곳에서나(html의 overflow-wrap) */
 .mono,
 code {
   font-family: var(--font-mono);
   font-size: var(--text-caption);
-  word-break: break-all;
+  word-break: normal;
+}
+/* 코드 블록 안의 짧은 낱말(렌더러가 감싼다): ‘--range’가 ‘--’ 뒤에서 갈리지 않는다 */
+.tok {
+  white-space: nowrap;
 }
 /* 화면에는 없고 스크린 리더만 읽는 글. 2px 토큰 상자를 잘라 숨긴다(DL2) */
 .sr-only {
@@ -177,7 +182,7 @@ code {
 /* 평소에는 화면 왼쪽 밖, 포커스를 받으면 열 가장자리에 나타난다 */
 .skip {
   position: absolute;
-  top: var(--space-8);
+  top: 0;
   left: calc(0px - 100vw);
   display: inline-flex;
   align-items: center;
@@ -188,9 +193,17 @@ code {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-control);
 }
-/* 틀 왼쪽 안쪽 여백(사이트 이름 왼쪽 끝)에 맞춘다(사이트 개편 3회차). 넓은 화면에서는 틀이 가운데라 그 바깥 여백을 더한다 */
+/* 포커스를 받으면 머리글 띠 전체(높이·폭)를 덮는 면이 된다: 아래의 마크·이름이 비어져 나와 겹쳐 보이지 않는다(4회차).
+   글자는 틀 왼쪽 안쪽 여백(사이트 이름 왼쪽 끝)에 맞춘다(사이트 개편 3회차) */
 .skip:focus {
-  left: max(var(--edge), calc((100% - var(--doc-shell-max)) / 2 + var(--edge)));
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding-inline-start: max(var(--edge), calc((100% - var(--doc-shell-max)) / 2 + var(--edge)));
+  background: var(--bg);
+  border: 0;
+  border-bottom: 1px solid var(--border-strong);
+  border-radius: var(--radius-badge);
 }
 
 /* 틀: 사이트 틀 폭(1160) 하나. 머리글·바닥글·띠·문서·상태·UI 셸이 모두 같은 틀이라 세로 기준선이 어긋나지 않는다.
@@ -210,7 +223,9 @@ code {
   }
 }
 
+/* 건너뛰기 링크(머리글의 첫 자식)가 포커스 때 덮는 면의 기준 상자 */
 .site-header {
+  position: relative;
   background: var(--bg);
   border-bottom: 1px solid var(--separator);
   font-size: var(--text-small);
@@ -403,6 +418,12 @@ nav[data-scale="reading"] {
 .page-ui > h2,
 .page-ui > section {
   margin-top: var(--space-32);
+}
+/* 절(h2) 사이는 구분선 + 48로 절 안 소제목(h3, 24)과 위계를 가른다. 머리 요약(.account-bar) 아래 선과 같은 선이 모든 절 앞에 있다(4회차) */
+.page-ui > section + section {
+  margin-top: var(--space-48);
+  padding-top: var(--space-32);
+  border-top: 1px solid var(--separator);
 }
 .page-ui section > * + * {
   margin-top: var(--space-12);
@@ -610,6 +631,26 @@ th .id-line {
 }
 .after-straddle > .frame > .shot-hero:first-child {
   margin-top: calc(-1 * var(--section-gap) - var(--space-48));
+}
+/* 휴대폰 안내(휴대폰 UA로 연 랜딩): 회색 알림 상자(운영 공지)와 다른 흰 카드 + 테두리, 제목 아래에 둔다(4회차) */
+.mobile-card {
+  padding: var(--space-16);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-group);
+}
+.mobile-card > * + * {
+  margin-top: var(--space-12);
+}
+.mobile-card > .mobile-title {
+  display: flex;
+  gap: var(--space-8);
+  align-items: flex-start;
+  font-weight: var(--weight-strong);
+}
+/* 아이콘은 첫 줄 가운데에 선다(여러 줄이어도 문장 머리 옆) */
+.mobile-card > .mobile-title > .icon {
+  margin-top: var(--space-4);
 }
 /* 운영 공지 띠: 히어로 위 전체 폭(상시 고지·경고 상자와 성격을 가른다) */
 .notice-band {
@@ -1046,9 +1087,11 @@ form > * + * {
 
 .scroll {
   overflow-x: auto;
-  /* 안쪽 컨트롤의 포커스 링(2 + 간격 2)이 스크롤 상자 가장자리에서 잘리지 않게 사방 4를 비우고, 같은 크기의 음수 바깥 여백으로 자리는 그대로 둔다(사이트 개편 3회차) */
+  /* 안쪽 컨트롤의 포커스 링(2 + 간격 2)이 스크롤 상자 가장자리에서 잘리지 않게 사방 4를 비우고, 같은 크기의 음수 바깥 여백으로 자리는 그대로 둔다(사이트 개편 3회차).
+     위쪽은 음수로 두지 않는다: 흐름 간격(margin-top)을 덮어 표 제목이 위 문단에 붙었다(4회차) */
   padding: var(--space-4);
-  margin: calc(-1 * var(--space-4));
+  margin-inline: calc(-1 * var(--space-4));
+  margin-bottom: calc(-1 * var(--space-4));
   /* 안쪽의 .sr-only(absolute)가 스크롤 영역 밖으로 새어 문서를 가로로 넓히지 않게 한다 */
   position: relative;
 }
@@ -1062,6 +1105,10 @@ caption {
   font-size: var(--text-caption);
   line-height: var(--leading-caption);
   text-align: start;
+}
+/* 문단·목록 바로 뒤 표는 문단 사이보다 한 단계 더 띄운다(표 제목이 위 문단에 붙어 보이지 않게, 4회차) */
+main[data-scale="reading"] :is(p, ul, ol) + :is(.scroll, table) {
+  margin-top: var(--space-20);
 }
 /* 읽기 척도 안의 표는 14/22, 제목(caption)은 14 600 --fg */
 main[data-scale="reading"] table {
@@ -1441,7 +1488,13 @@ ol.hangul {
     position: sticky;
     top: var(--space-24);
     margin-top: 0;
-    padding: 0;
+    /* 창보다 긴 목차(FAQ·정책)는 목차 안에서 스크롤한다: 붙박인 목차의 아래 항목이 화면 밖에서 초점을 받지 않는다(4회차, 2.4.11).
+       포커스 링이 스크롤 상자 가장자리에서 잘리지 않게 사방 4를 비우고 같은 크기의 음수 여백으로 자리는 그대로 둔다 */
+    max-height: calc(100dvh - 2 * var(--space-24));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: var(--space-4);
+    margin-inline: calc(-1 * var(--space-4));
     background: none;
     border: 0;
   }
@@ -1614,6 +1667,14 @@ ol.hangul {
   .btn-lg,
   .btn-xl {
     width: 100%;
+  }
+  /* 표 안 버튼은 휴대폰에서 카드 폭으로 늘어나므로 높이와 글자도 큰 버튼과 같게(얇고 긴 상자가 빈 입력 칸처럼 보이지 않게, 4회차).
+     넓은 화면의 표 밀도는 그대로다 */
+  td .btn,
+  .btn-sm {
+    min-height: var(--control-h-lg);
+    font-size: var(--text-body);
+    line-height: var(--leading-body);
   }
   .band.hero {
     padding-top: var(--space-40);

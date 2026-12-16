@@ -11,6 +11,9 @@ import { COPY } from "../../src/http/copy";
 import { DOCS } from "../../src/http/docs.generated";
 import type { Downloads, Release } from "../../src/http/landing";
 import { type DownloadModel, FAQ_PICKS, faqExcerpt, helpInstallBlocks, type LandingModel, renderDownload, renderLanding, SHOTS, shotFigure } from "../../src/http/landing-view";
+
+/** 줄바꿈 묶음(span.tok: 코드 블록의 짧은 낱말·목차 항목의 끝 두 낱말, 4회차)을 벗긴 글자 */
+const untok = (s: string): string => s.replace(/<span class="tok">([^<]*)<\/span>/g, "$1");
 import { type MdPage, renderBlocks } from "../../src/http/markup";
 
 const CONFIG = { authorizeUrl: "https://chzzk.example.invalid/authorize", publicOrigin: "https://worker.test" } as unknown as Config;
@@ -48,8 +51,8 @@ const dl = async (m: DownloadModel): Promise<string> => renderDownload(CONFIG, m
 
 const mainOf = (t: string): string => /<main [^>]*>([\s\S]*)<\/main>/.exec(t)?.[1] ?? "";
 const count = (t: string, re: RegExp): number => (t.match(re) ?? []).length;
-/** 파일 이름의 끊는 자리(_·-·. 뒤 <wbr>) */
-const wbr = (name: string): string => name.split(/(?<=[_.-])/).join("<wbr>");
+/** 파일 이름의 끊는 자리(_·- 뒤 <wbr>. 버전·확장자는 앞 조각에 붙는다, 4회차) */
+const wbr = (name: string): string => name.split(/(?<=[_-])(?<!x86_)/).join("<wbr>");
 /** 요약 글자로 찾은 details의 여는 태그 */
 const detailsOf = (t: string, summary: string): string => {
   const i = t.indexOf(`</svg>${summary}</summary>`);
@@ -103,13 +106,13 @@ describe("랜딩 모양 공통", () => {
     }
   });
 
-  it("구획 순서(ADR-0038 갱신): 공지 띠 → 휴대폰 안내 → h1 → 요지 → 주 버튼 → 사실 줄 → 경고 예고 → 고지 한 줄 → 히어로 그림 → 기능 → 보안 → 설치 → 질문 → 도움(내 기기 #start 포함, 마무리 버튼 없음)", async () => {
+  it("구획 순서(ADR-0038 갱신): 공지 띠 → h1 → 요지 → 휴대폰 안내 → 주 버튼 → 사실 줄 → 경고 예고 → 고지 한 줄 → 히어로 그림 → 기능 → 보안 → 설치 → 질문 → 도움(내 기기 #start 포함, 마무리 버튼 없음)", async () => {
     const body = mainOf(await render(land("phone", REL, NOTICE("info"))));
     inOrder(body, [
       "합성 공지 문장입니다.",
-      COPY.mobileBlock,
       "<h1",
       COPY.landing.hero.body,
+      COPY.mobileBlock,
       COPY.seeFiles,
       COPY.landing.facts.signed,
       COPY.warnPreview,
@@ -157,9 +160,11 @@ describe("랜딩 모양 공통", () => {
 });
 
 describe("휴대폰 안내와 서비스 공지", () => {
-  it("phone: 안내(monitor 아이콘·읽기 전용 주소·한 줄)가 h1 앞이다", async () => {
+  it("phone: 안내(monitor 아이콘·읽기 전용 주소·한 줄)는 h1·요지 뒤 흰 카드다(운영 공지 상자와 모양이 다르다, 4회차)", async () => {
     const body = mainOf(await render(land("phone")));
-    const head = body.slice(0, body.indexOf("<h1"));
+    expect(body.indexOf("<h1")).toBeLessThan(body.indexOf('class="mobile-card"'));
+    const head = body.slice(body.indexOf('class="mobile-card"'), body.indexOf(COPY.mobileHint) + COPY.mobileHint.length);
+    expect(head).not.toContain('class="notice');
     expect(head).toContain(COPY.mobileBlock);
     expect(head).toContain(`<label for="page-address">${COPY.pageAddress}</label>`);
     expect(head).toMatch(/<input [^>]*id="page-address"[^>]*value="https:\/\/worker\.test\/"[^>]*readonly/);
@@ -394,7 +399,7 @@ describe("설치와 시작", () => {
     expect(blocks.length).toBeGreaterThan(0);
     expect(blocks.at(-1)?.t).toBe("ol");
     inOrder(mac, [renderHtml(renderBlocks(blocks, "mac-steps")), `<p><a href="/docs/install#macos">${COPY.installHow("macOS")}</a></p>`]);
-    inOrder(mac, ["tone-warning", '<ol class="steps">', `<pre><code class="selectable">xattr -dr com.apple.quarantine &quot;/Applications/VOD 클립 다운로더.app&quot;</code></pre></li>`]);
+    inOrder(untok(mac), ["tone-warning", '<ol class="steps">', `<pre><code class="selectable">xattr -dr com.apple.quarantine &quot;/Applications/VOD 클립 다운로더.app&quot;</code></pre></li>`]);
     expect(mac).not.toContain("단추");
     expect(mac).not.toContain('href="/help');
   });
@@ -478,7 +483,7 @@ describe("내 기기 관리·자주 묻는 질문·도움", () => {
     const help = t.slice(t.indexOf('<h2 id="help">'), t.indexOf("</main>"));
     inOrder(help, [
       `<h3>${COPY.docsTitle}</h3><p>${COPY.landing.helpDocs.body}</p><p class="card-link"><a href="/docs">${COPY.seeDocs}</a></p>`,
-      `<h3>${COPY.helpTitle}</h3><p>${COPY.landing.helpTopics.body}</p><p class="card-link"><a href="/help">${COPY.seeHelp}</a></p>`,
+      `<h3>${COPY.helpTitle}</h3><p>${COPY.landing.helpTopics.body.replace("’가", "’\u2060가")}</p><p class="card-link"><a href="/help">${COPY.seeHelp}</a></p>`,
       `<h3 id="start">${COPY.landing.devicesTitle}</h3>`,
       // 문의 메일 카드는 한 문단(보고 정보 복사 안내 + 경고 한 번, home-mail-card-duplicate)
       `<h3>${COPY.contactMail}</h3><p>${COPY.landing.contact}</p><p class="card-link"><a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a></p>`,
@@ -570,7 +575,7 @@ describe("설치 파일 /download(ADR-0045)", () => {
     expect(rows).toHaveLength(5);
     for (const r of rows) {
       expect(r.slice(0, r.indexOf("</tr>"))).not.toContain("<a ");
-      expect(r).toMatch(/<th scope="row" role="rowheader"><code>chzzk-<wbr>downloader_<wbr>0\.<wbr>2\.<wbr>0_<wbr>(?:[^<]|<wbr>)+<\/code><\/th>/);
+      expect(r).toMatch(/<th scope="row" role="rowheader"><code>chzzk-<wbr>downloader_<wbr>0\.2\.0_<wbr>(?:[^<]|<wbr>)+<\/code><\/th>/);
       expect(r).toMatch(/<code class="selectable sha">[0-9a-f]{64}<\/code>/);
     }
     expect(check).toContain(`<a href="/docs/install#verify">${COPY.landing.verifyLink}</a>`);
@@ -598,10 +603,10 @@ describe("설치 파일 /download(ADR-0045)", () => {
     for (const [os, n] of [["macos", 2], ["windows", 2], ["linux", 1]] as const) expect(count(t, new RegExp(`href="/docs/install#${os}"`, "g"))).toBe(n);
   });
 
-  it("휴대폰: 안내가 h1 앞이고 행은 모두 있다", async () => {
+  it("휴대폰: 안내가 h1 뒤(랜딩과 같은 자리)이고 행은 모두 있다", async () => {
     const t = await dl(dlm("phone"));
     const body = mainOf(t);
-    expect(body.indexOf(COPY.mobileBlock)).toBeLessThan(body.indexOf("<h1"));
+    expect(body.indexOf(COPY.mobileBlock)).toBeGreaterThan(body.indexOf("<h1"));
     for (const f of Object.values(FILES)) expect(t).toContain(`href="/releases/${V}/${f}"`);
   });
 

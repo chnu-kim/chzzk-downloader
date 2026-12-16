@@ -121,11 +121,14 @@ describe("블록", () => {
   });
 
   it("코드 블록은 선택 가능한 pre, 줄바꿈 보존. 넘치지 않게 줄을 접으므로 탭 정지가 없다(pre-tabindex-no-name)", () => {
-    expect(r([{ t: "pre", text: 'x "y"\n<z>' }])).toBe('<pre><code class="selectable">x &quot;y&quot;\n&lt;z&gt;</code></pre>');
+    expect(r([{ t: "pre", text: 'x "y"\n<z>' }])).toBe('<pre><code class="selectable"><span class="tok">x</span> <span class="tok">&quot;y&quot;</span>\n<span class="tok">&lt;z&gt;</span></code></pre>');
+    // 짧은 낱말은 안에서 끊지 않고(‘--range’), 24자보다 긴 낱말(주소)은 감싸지 않아 넘칠 때만 끊긴다(4회차)
+    const long = "https://chzzk.naver.com/video/1234567";
+    expect(r([{ t: "pre", text: `a ${long} --range 1:00-2:30` }])).toBe(`<pre><code class="selectable"><span class="tok">a</span> ${long} <span class="tok">--range</span> <span class="tok">1:00-2:30</span></code></pre>`);
   });
 
   it("목록 항목 안 코드 블록(pre)은 항목 글자 뒤에 붙는다(단계 안 명령)", () => {
-    expect(r([{ t: "ol", items: [{ c: ["터미널에서 실행하세요."], pre: "xattr -dr x" }] }])).toBe('<ol class="steps"><li>터미널에서 실행하세요.<pre><code class="selectable">xattr -dr x</code></pre></li></ol>');
+    expect(r([{ t: "ol", items: [{ c: ["터미널에서 실행하세요."], pre: "xattr -dr x" }] }])).toBe('<ol class="steps"><li>터미널에서 실행하세요.<pre><code class="selectable"><span class="tok">xattr</span> <span class="tok">-dr</span> <span class="tok">x</span></code></pre></li></ol>');
   });
 
   it("키 칩: kbd.kbd, 사이트 밖 주소는 rel=noopener noreferrer", () => {
@@ -137,8 +140,10 @@ describe("블록", () => {
       { t: "table", caption: "첫 표", head: ["키", "뜻"], rows: [[["a"], [{ code: "b" }]]] },
       { t: "table", caption: "둘째 표", head: ["x"], rows: [[["y"]]] },
     ]);
-    // 휴대폰에서는 카드로 쌓으므로(K7) 탭 정지 스크롤 영역이 아니다. display를 바꿔도 표 의미가 남게 role을 단다
-    expect(t).toContain('<div class="scroll"><table class="stack" role="table" aria-labelledby="pg-table-1"><caption id="pg-table-1">첫 표</caption>');
+    // 휴대폰에서는 셋 이상 열의 표만 카드로 쌓는다(K7). 2열 표(행 머리 + 값 하나)는 짧은 두 칸이라 나란히 둔다(class pairs, 4회차).
+    // display를 바꿔도 표 의미가 남게 role을 단다
+    expect(t).toContain('<div class="scroll"><table class="pairs" role="table" aria-labelledby="pg-table-1"><caption id="pg-table-1">첫 표</caption>');
+    expect(r([{ t: "table", caption: "셋", head: ["a", "b", "c"], rows: [[["x"], ["y"], ["z"]]] }])).toContain('<table class="stack" role="table"');
     expect(t).toContain('<th scope="col" role="columnheader">키</th><th scope="col" role="columnheader">뜻</th>');
     // 2열 표(행 머리 + 값 하나)는 카드로 쌓을 때 값 칸의 열 이름표가 군더더기라 비운다(privacy-mobile-kv-label-noise)
     expect(t).toContain('<tr role="row"><th scope="row" role="rowheader">a</th><td role="cell" data-label=""><code>b</code></td></tr>');

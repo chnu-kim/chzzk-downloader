@@ -148,12 +148,25 @@ export interface DocsGroup {
   readonly items: readonly { readonly href: string; readonly title: string; readonly summary: string | null }[];
 }
 
-/** 가운뎃점 앞뒤에 낱말 잇기(U+2060)를 둔다: ‘처음·마지막’이 줄 머리에 ‘·’를 두고 갈라지지 않는다(한국어 조판의 줄 머리 금지) */
-const keepMiddot = (s: string): string => s.replaceAll("·", "\u2060·\u2060");
+/**
+ * 낱말 잇기(U+2060)를 둔다(한국어 조판의 줄 머리 금지): 가운뎃점 앞뒤(‘처음·마지막’이 줄 머리에 ‘·’를 두고 갈라지지 않게),
+ * 닫는 따옴표와 뒤에 붙은 조사 사이(‘도움말 보기’가 줄 머리에 ‘가’ 하나를 남기지 않게, 4회차)
+ */
+export const keepJoins = (s: string): string => s.replaceAll("·", "\u2060·\u2060").replace(/’(?=[가-힣])/g, "’\u2060");
+
+/**
+ * 목차 항목 글자: 마지막 두 낱말 사이를 줄바꿈 없는 공백(U+00A0)으로 잇는다. 좁은 목차 칸에서 끝 한두 음절만 다음 줄로
+ * 떨어지지 않는다(‘…창이 뜰 / 때’, 4회차). 요소로 감싸지 않는다(목차 링크는 inline-flex라 감싼 요소가 따로 선다). 낱말이 셋 미만이면 그대로다
+ */
+export function keepTail(text: string): string {
+  const last = text.lastIndexOf(" ");
+  if (last <= 0 || text.lastIndexOf(" ", last - 1) < 0) return text;
+  return `${text.slice(0, last)}\u00a0${text.slice(last + 1)}`;
+}
 
 export function renderInline(xs: readonly Inline[]): SafeHtml {
   return html`${xs.map((x) => {
-    if (typeof x === "string") return keepMiddot(x);
+    if (typeof x === "string") return keepJoins(x);
     if ("b" in x) return html`<strong>${x.b}</strong>`;
     if ("code" in x) return html`<code>${x.code}</code>`;
     if ("kbd" in x) return html`<kbd class="kbd">${x.kbd}</kbd>`;
@@ -169,7 +182,7 @@ export function inlineText(xs: readonly Inline[]): string {
 }
 
 function listItem(it: ListItem): SafeHtml {
-  if (it.pre !== undefined) return html`<li>${renderInline(it.c)}<pre><code class="selectable">${it.pre}</code></pre></li>`;
+  if (it.pre !== undefined) return html`<li>${renderInline(it.c)}<pre><code class="selectable">${preText(it.pre)}</code></pre></li>`;
   if (it.sub === undefined) return html`<li>${renderInline(it.c)}</li>`;
   const subs = it.sub.items.map((s) => html`<li>${renderInline(s)}</li>`);
   const sub = it.sub.kind === "ul" ? html`<ul>${subs}</ul>` : html`<ol${it.sub.kind === "ko" ? html` class="hangul"` : ""}>${subs}</ol>`;
@@ -203,6 +216,16 @@ export function sameTitle(heading: string, caption: string): boolean {
  * h2·h3의 id는 원천의 {#id} 그대로다(영구 앵커). sectionEnd를 주면 h2 절이 끝날 때마다(다음 h2 앞과 맨 끝) 그것을 넣는다(목차 보기 링크).
  * hang이면 h2(조) 바로 다음의 번호 목록을 항(①②③)으로 그린다(약관, legal-hang-ho-numbering). 앞 문단 뒤에 오는 번호 목록은 호(1. 2.)다
  */
+/** 코드 블록의 한 낱말을 안에서 끊지 않는 최대 길이(이보다 긴 낱말, 예를 들어 주소는 넘칠 때만 아무 곳에서나 끊는다) */
+const TOKEN_KEEP_MAX = 24;
+/**
+ * 코드 블록 글자: 공백으로 나뉜 짧은 낱말을 span.tok(줄바꿈 없음)으로 감싼다. ‘--range’가 ‘--’ 뒤에서 갈려 ‘-- range’로 읽히지 않게 한다(4회차).
+ * 복사되는 글자는 그대로다(요소만 더한다)
+ */
+function preText(text: string): SafeHtml {
+  return html`${text.split(/(\s+)/).map((p) => (p !== "" && p.length <= TOKEN_KEEP_MAX && !/\s/.test(p) ? html`<span class="tok">${p}</span>` : p))}`;
+}
+
 export function renderBlocks(blocks: readonly Block[], idBase: string, opts: { readonly sectionEnd?: SafeHtml; readonly hang?: boolean } = {}): SafeHtml {
   const sectionEnd = opts.sectionEnd;
   let table = 0;
@@ -223,7 +246,7 @@ export function renderBlocks(blocks: readonly Block[], idBase: string, opts: { r
       case "ol":
         return opts.hang === true && blocks[i - 1]?.t === "h2" ? html`<ol class="hang">${b.items.map(listItem)}</ol>` : html`<ol class="steps">${b.items.map(listItem)}</ol>`;
       case "pre":
-        return html`<pre><code class="selectable">${b.text}</code></pre>`;
+        return html`<pre><code class="selectable">${preText(b.text)}</code></pre>`;
       case "table": {
         table++;
         const rows = b.rows.map((r) => ({ head: renderInline(r[0] ?? []), cells: r.slice(1).map((c) => renderInline(c)) }));

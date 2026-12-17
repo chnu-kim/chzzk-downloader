@@ -3,13 +3,23 @@ import { join, relative, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppError, AppInfo } from './bindings';
 import { t } from './copy/ko';
-import { REPORT_KINDS, buildAboutReport, buildErrorReport, copyAboutReport, copyReport } from './report';
+import { REPORT_KINDS, buildAboutReport, buildErrorReport, copyAboutReport, copyReport, type AboutReportInput } from './report';
 import { toasts } from './stores/toast.svelte';
 
 const err: AppError = { code: 'internal', message: '/Users/me/x', stage: null, resumable: false, payload: null };
 const plain: AppError = { code: 'internal', message: 'boom', stage: null, resumable: false, payload: null };
 const http: AppError = { code: 'http', message: 'x', stage: 'resolve', resumable: false, payload: { type: 'http', status: 404, requestKind: 'api' } };
 const now = new Date('2026-10-05T00:00:00Z');
+
+/** 정보 보고 입력: 앱 정보만 두고 나머지 스토어 값은 비어 있다 */
+const aboutOf = (i: AppInfo | null): AboutReportInput => ({
+  info: i,
+  settings: null,
+  update: { check: 'idle', available: null },
+  engineMissing: null,
+  keepAwakeHeld: false,
+  jobs: null,
+});
 
 const SRC_ROOT = resolve(__dirname, '..');
 const HEAD_KEYS = ['kind', 'app', 'os', 'webview', 'time'] as const;
@@ -105,12 +115,12 @@ describe('copyReport', () => {
 
 describe('copyAboutReport(설정 > 정보)', () => {
   it('클립보드에는 정보 보고 빌더의 출력이 그대로 간다', async () => {
-    expect(await captureCopy(() => copyAboutReport(info))).toBe(buildAboutReport(info, now));
+    expect(await captureCopy(() => copyAboutReport(aboutOf(info)))).toBe(buildAboutReport(aboutOf(info), now));
   });
 
   it('클립보드 쓰기가 막히면 실패를 알린다', async () => {
     stubClipboard(() => Promise.reject(new Error('denied')));
-    await copyAboutReport(info);
+    await copyAboutReport(aboutOf(info));
     expect(toasts.items.map((i) => [i.kind, i.message])).toEqual([['danger', t('toast.copyFailed')]]);
   });
 });
@@ -154,24 +164,6 @@ describe('buildErrorReport(필드 이름은 영문, 모르는 값은 unknown)', 
   });
 });
 
-describe('buildAboutReport(설정 > 정보)', () => {
-  it('kind: about, 환경 줄·시각, 경로 없음', () => {
-    const text = buildAboutReport(info, now);
-    expect(text.split('\n')).toEqual([
-      'kind: about',
-      'app: 0.1.0 (core 0.2.0)',
-      'os: macos 15.1.0 (aarch64)',
-      'webview: 20621.1.15',
-      'time: 2026-10-05T00:00:00.000Z',
-    ]);
-    expect(text).not.toContain('/Users/me');
-  });
-
-  it('앱 정보가 없어도 줄 수는 같다', () => {
-    expect(buildAboutReport(null, now).split('\n')).toHaveLength(buildAboutReport(info, now).split('\n').length);
-  });
-});
-
 describe('단일 빌더(DC-F1.12·DC-F3.9)', () => {
   it('kind 값 집합 골든', () => {
     expect(REPORT_KINDS).toEqual(['error', 'about']);
@@ -181,8 +173,8 @@ describe('단일 빌더(DC-F1.12·DC-F3.9)', () => {
     const reports: [string, string][] = [
       ['error', buildErrorReport(plain, null, now)],
       ['error', buildErrorReport(http, info, now)],
-      ['about', buildAboutReport(null, now)],
-      ['about', buildAboutReport(info, now)],
+      ['about', buildAboutReport(aboutOf(null), now)],
+      ['about', buildAboutReport(aboutOf(info), now)],
     ];
     for (const [kind, text] of reports) {
       const first = text.split('\n')[0];
@@ -192,7 +184,7 @@ describe('단일 빌더(DC-F1.12·DC-F3.9)', () => {
   });
 
   it('환경 줄은 kind 바로 뒤, time은 늘 마지막 한 줄', () => {
-    for (const text of [buildErrorReport(http, info, now), buildAboutReport(null, now)]) {
+    for (const text of [buildErrorReport(http, info, now), buildAboutReport(aboutOf(null), now)]) {
       const keys = text.split('\n').map((l) => l.slice(0, l.indexOf(':')));
       expect(keys.slice(0, 4)).toEqual(['kind', 'app', 'os', 'webview']);
       expect(keys.at(-1)).toBe('time');

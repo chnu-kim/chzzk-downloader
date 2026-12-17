@@ -56,6 +56,8 @@ describe('frontend_ready', () => {
     expect(count()).toBe(1);
     expect(probes[0]).toEqual(stale);
     expect(engine.old).toBe(true);
+    // 진단 보고가 읽는 모자란 기능 이름(DC-F3.1)
+    expect(engine.missing).toEqual(['has']);
     expect(engine.showBanner).toBe(true);
     engine.dismiss();
     expect(engine.showBanner).toBe(false);
@@ -68,6 +70,7 @@ describe('frontend_ready', () => {
     signalReady(undefined, () => ({ colorMix: true, has: true, oklch: true, containerQuery: true, inert: true }));
     await flush();
     expect(engine.old).toBe(false);
+    expect(engine.missing).toEqual([]);
     expect(engine.showBanner).toBe(false);
   });
 

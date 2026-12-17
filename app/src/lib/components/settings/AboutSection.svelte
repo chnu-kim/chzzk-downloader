@@ -5,6 +5,7 @@
   import * as api from '../../api';
   import type { AppError, AppFolder } from '../../bindings';
   import { t } from '../../copy/ko';
+  import { aboutReportInput } from '../../aboutInput';
   import { copyAboutReport } from '../../report';
   import { auth } from '../../stores/auth.svelte';
   import { settings } from '../../stores/settings.svelte';
@@ -97,7 +98,7 @@
           {t('settings.about.checkUpdate')}
         </Button>
       {/if}
-      <Button variant="ghost" size="sm" class="edge-end" onclick={() => void copyAboutReport(info)}>
+      <Button variant="ghost" size="sm" class="edge-end" onclick={() => void copyAboutReport(aboutReportInput())}>
         {t('action.copyReport')}
       </Button>
     </div>

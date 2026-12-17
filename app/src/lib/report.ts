@@ -1,9 +1,10 @@
 // 보고 글(§9 "문제 보고용 정보 복사")은 이 파일의 빌더 하나가 만든다(DC-F1.12·DC-F3.9, content.md §15.4).
 // 줄 순서: `kind` → `app`·`os`·`webview` → 종류별 줄 → `time`. 비밀 값은 들어가지 않는다
 // (AppError.message는 코어 불변식상 비밀이 없다). 오류 보고에는 경로가 들어갈 수 있어 복사 때 토스트로 알린다.
-import type { AppError, AppInfo } from './bindings';
+import type { AppError, AppInfo, JobDto, JobStatus, SettingsDto, UpdateInfoDto } from './bindings';
 import { t } from './copy/ko';
 import { toasts } from './stores/toast.svelte';
+import type { CheckState } from './stores/update.svelte';
 
 /** 보고 줄의 필드 이름은 전부 영문이고 모르는 값은 `unknown`이다(개발자가 읽는 글이라 deck이 아니다, content.md §15.4) */
 const UNKNOWN = 'unknown';
@@ -56,17 +57,159 @@ export async function copyReport(err: AppError, info: AppInfo | null): Promise<v
   else toasts.push(t('action.copied'), 'copied');
 }
 
+// ── 진단 본문(`kind: about`, DC-F3.1·F3.4·F3.7·F3.10) ──────────────────────────────────────────
+// 허용 목록 방식: 아래 줄만 담고 목록 밖 값은 한 줄도 나오지 않는다(R1). 경로·주소·제목·로그인 상태·로그는 없다.
+
+/** 설정 키 하나의 진단 분류(R2·R3): 값이 bool·enum·숫자면 allow, 경로·주소·제목·자유 글은 deny, 자유 글의 기본 여부만 derived */
+export type SettingsReportClass = 'allow' | 'deny' | 'derived';
+export type SettingsReportTable = Record<keyof SettingsDto, SettingsReportClass>;
+
 /**
- * 설정 > 정보의 "문제 보고용 정보 복사"(`kind: about`): 지금은 환경 줄과 시각만. 진단 본문(허용 목록)은 F3-M3이 더한다.
- * 경로는 넣지 않는다(사용자 이름이 들어갈 수 있다).
+ * R2 분류 표. `SettingsDto`에 키가 늘면 여기서 tsc가 실패한다(분류 없이 진단에 들어가거나 빠지는 키가 없게).
+ * 순서는 본문 `settings:` 아래 줄 순서다. 새 설정을 더하는 PR이 같은 PR에서 분류를 더한다(features.md F3 (5)).
  */
-export function buildAboutReport(info: AppInfo | null, now = new Date()): string {
-  return buildReport('about', info, [], now);
+export const SETTINGS_REPORT_CLASS = {
+  downloadFolder: 'derived',
+  effectiveDownloadFolder: 'deny',
+  // 쿠키 사용 스위치는 공개 약속("로그인 정보가 들어가지 않아요")과 글자가 부딪혀 뺀다(DC-F3.1)
+  useNaverCookies: 'deny',
+  naverCookiesSaved: 'deny',
+  lastQualityLabel: 'deny',
+  lastUrl: 'deny',
+  recentVods: 'deny',
+  segmentConcurrency: 'allow',
+  maxParallelDownloads: 'allow',
+  autoResumeInterrupted: 'allow',
+  importedFrom: 'deny',
+  textScale: 'allow',
+  theme: 'allow',
+  keepAwake: 'allow',
+  embedMetadata: 'allow',
+  saveChat: 'allow',
+  chatSubtitle: 'allow',
+  fileNameTemplate: 'derived',
+  totalRateLimit: 'allow',
+  jobRateLimit: 'allow',
+} as const satisfies SettingsReportTable;
+
+type KeysOf<C extends SettingsReportClass> = {
+  [K in keyof SettingsDto]: (typeof SETTINGS_REPORT_CLASS)[K] extends C ? K : never;
+}[keyof SettingsDto];
+type AllowKey = KeysOf<'allow'>;
+type DerivedKey = KeysOf<'derived'>;
+
+/** allow 키의 값은 bool·숫자·enum(문자열 리터럴 합)만이어야 한다. 자유 글(`string`)·배열·객체면 그 키 이름이 남는다 */
+type NotScalar<K extends keyof SettingsDto> =
+  Exclude<SettingsDto[K], null> extends boolean | number | string ? (string extends Exclude<SettingsDto[K], null> ? K : never) : K;
+// allow로 분류한 키에 자유 글·목록이 섞이면 아래 줄이 tsc에서 실패한다(R3)
+const allowIsScalar: [{ [K in AllowKey]: NotScalar<K> }[AllowKey]] extends [never] ? true : false = true;
+void allowIsScalar;
+
+/** derived 키는 값 대신 기본인지 여부(`default`/`custom`)만 낸다. null이면 기본이다(DTO 정의) */
+const DERIVED: { [K in DerivedKey]: (v: SettingsDto[K]) => 'default' | 'custom' } = {
+  downloadFolder: (v) => (v === null ? 'default' : 'custom'),
+  fileNameTemplate: (v) => (v === null ? 'default' : 'custom'),
+};
+
+/** 작업 상태 순서(작업 줄은 이 순서로 0이 아닌 상태만, R5). `JobStatus`가 늘면 tsc가 실패한다 */
+const JOB_STATUS_ORDER: Record<JobStatus, true> = {
+  queued: true,
+  running: true,
+  pausing: true,
+  paused: true,
+  interrupted: true,
+  completed: true,
+  skipped: true,
+  failed: true,
+};
+
+/** 진단 본문이 읽는 값. 모두 이미 가진 앱 정보·스토어 값이다(네트워크·command 없음, DC-F3.3 R13) */
+export interface AboutReportInput {
+  info: AppInfo | null;
+  settings: SettingsDto | null;
+  /** 업데이트 확인 상태와 찾은 새 버전 */
+  update: { check: CheckState; available: UpdateInfoDto | null };
+  /** 웹뷰 기능 탐지에서 모자란 기능 이름. 탐지 전이면 null */
+  engineMissing: readonly string[] | null;
+  /** 잠자기 방지를 실제로 얻었는가(설정값은 `settings.keepAwake`) */
+  keepAwakeHeld: boolean;
+  /** 작업 목록(상태만 읽는다). 아직 못 받았으면 null */
+  jobs: readonly Pick<JobDto, 'status'>[] | null;
 }
 
-export async function copyAboutReport(info: AppInfo | null): Promise<void> {
+/** R4(`/`·`\`·`://`·`@` 금지)·R15(한글 없음): 진단 본문의 값은 ASCII 인쇄 문자이고 위 글자가 없다. 어기는 값은 `unknown`으로 바꾼다 */
+const ABOUT_UNSAFE = /[/\\@]|[^\x20-\x7e]/;
+
+/** `kind: about` 본문 줄의 값 하나를 R4·R15에 맞춘다 */
+function aboutSafe(line: string): string {
+  const i = line.indexOf(': ');
+  if (i < 0) return line;
+  return ABOUT_UNSAFE.test(line.slice(i + 2)) ? `${line.slice(0, i)}: ${UNKNOWN}` : line;
+}
+
+function onOff(v: boolean): string {
+  return v ? 'on' : 'off';
+}
+
+/** allow 설정 값 한 칸: bool은 on/off, 숫자는 그대로, 없음(null)은 none */
+function settingValue(v: boolean | number | string | null): string {
+  if (v === null) return 'none';
+  if (typeof v === 'boolean') return onOff(v);
+  if (typeof v === 'number') return Number.isFinite(v) ? String(v) : UNKNOWN;
+  return v;
+}
+
+function updateValue(u: AboutReportInput['update']): string {
+  return u.check === 'available' && u.available ? `available ${u.available.version}` : u.check;
+}
+
+function jobsValue(jobs: AboutReportInput['jobs']): string {
+  if (!jobs) return UNKNOWN;
+  const counts = new Map<JobStatus, number>();
+  for (const j of jobs) counts.set(j.status, (counts.get(j.status) ?? 0) + 1);
+  const parts = (Object.keys(JOB_STATUS_ORDER) as JobStatus[]).filter((s) => counts.has(s)).map((s) => `${s} ${counts.get(s)}`);
+  return parts.length > 0 ? parts.join(', ') : 'none';
+}
+
+/** `settings:` 머리 아래 키마다 들여쓴 한 줄(R14 셋째 꼴). 설정을 못 읽었으면 값만 `unknown`이고 줄 수는 같다(R16) */
+function settingsLines(s: SettingsDto | null): string[] {
+  const out: string[] = [];
+  for (const key of Object.keys(SETTINGS_REPORT_CLASS) as (keyof SettingsDto)[]) {
+    const cls: SettingsReportClass = SETTINGS_REPORT_CLASS[key];
+    if (cls === 'deny') continue;
+    let value: string;
+    if (!s) value = UNKNOWN;
+    else if (cls === 'derived') value = (DERIVED[key as DerivedKey] as (v: unknown) => string)(s[key]);
+    else value = settingValue(s[key as AllowKey]);
+    out.push(`  ${key}: ${value}`);
+  }
+  return out;
+}
+
+/** 진단 줄(종류별 줄 자리). 크래시 기록 줄은 F1-M3이 이 뒤에 상수 개를 더한다(M-9, 그 줄의 위치 값은 R4 예외) */
+function aboutLines(input: AboutReportInput): string[] {
+  const s = input.settings;
+  return [
+    `update: ${updateValue(input.update)}`,
+    `engine: ${input.engineMissing === null ? UNKNOWN : input.engineMissing.length === 0 ? 'ok' : input.engineMissing.join(', ')}`,
+    `keepAwake: ${s ? onOff(s.keepAwake) : UNKNOWN}, acquired ${input.keepAwakeHeld ? 'yes' : 'no'}`,
+    `jobs: ${jobsValue(input.jobs)}`,
+    'settings:',
+    ...settingsLines(s),
+  ];
+}
+
+/**
+ * 설정 > 정보의 "문제 보고용 정보 복사"(`kind: about`). 환경 줄 + 진단 줄 + 시각.
+ * 경로는 넣지 않는다(사용자 이름이 들어갈 수 있다). 값이 R4·R15를 어기면 그 값만 `unknown`이다.
+ */
+export function buildAboutReport(input: AboutReportInput, now = new Date()): string {
+  return buildReport('about', input.info, aboutLines(input), now).split('\n').map(aboutSafe).join('\n');
+}
+
+export async function copyAboutReport(input: AboutReportInput): Promise<void> {
   try {
-    await navigator.clipboard.writeText(buildAboutReport(info));
+    await navigator.clipboard.writeText(buildAboutReport(input));
     toasts.push(t('action.copied'), 'copied');
   } catch {
     toasts.push(t('toast.copyFailed'), 'danger');

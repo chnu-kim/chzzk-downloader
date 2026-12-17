@@ -69,6 +69,15 @@ export function touchLastLogin(db: Db, channelId: string, now: number): void {
     channelId,
     now - LAST_LOGIN_REFRESH_MS,
   );
+  // 편집자의 사용은 그 편집자에게 맡긴 주인의 허가 기록도 쓰는 것이다: 주인이 1년 쉬어도 편집자가 쓰는 동안 위임이 끊기지 않는다
+  // (구현 중 변경 122 보충, 2026-12-17). 회수되지 않은 위임만 본다. 판정식(delegationActive)은 관리자 목록이 필요해 여기서 다시 보지 않는다:
+  // 무효가 된 위임은 회수·30일 청소로 닫히고, 그동안 주인 행의 시각만 하루 단위로 늦춰질 뿐 새 권한은 생기지 않는다
+  db.run(
+    "UPDATE allowlist SET last_login_at = ? WHERE channel_id IN (SELECT owner_login_channel_id FROM delegation WHERE editor_channel_id = ? AND revoked_at IS NULL) AND (last_login_at IS NULL OR last_login_at <= ?)",
+    now,
+    channelId,
+    now - LAST_LOGIN_REFRESH_MS,
+  );
 }
 
 /** 거부 기록. 같은 채널은 1시간에 한 번만 센다(쓰기 절약의 대가로 근사값), 표는 DENIED_CAP행 */

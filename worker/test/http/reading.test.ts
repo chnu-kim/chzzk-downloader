@@ -328,8 +328,9 @@ describe("/privacy", () => {
     ]) {
       expect(t).toContain(r);
     }
+    // 허가 기록의 미사용 만료 = ALLOWLIST_IDLE_MS(worker.md 구현 중 변경 122)
+    expect(t).toContain(row("허가 기록", `마지막으로 쓴 때부터 ${num(ALLOWLIST_IDLE_MS / DAY)}일. 로그인하거나 앱이 로그인을 이어 가거나 다시 허가되면 쓴 것으로 보고, 맡긴 채널은 편집자가 로그인해도 쓴 것으로 봅니다. 그동안 한 번도 쓰지 않으면 다음 자동 정리 때 삭제. 관리자가 차단하거나 이용자의 삭제 요청을 처리하면 그때 삭제`));
     // 기간을 정하지 않는 기록은 그 사실을 그대로 말한다(기간을 지어내지 않는다)
-    expect(t).toContain(row("허가 기록", "허가가 유지되는 동안. 관리자가 차단하거나 이용자의 삭제 요청을 처리하면 그때 삭제"));
     expect(t).toContain(row("차단 기록", "관리자가 그 채널을 다시 허가해 차단을 풀 때까지. 차단한 채널이 다시 자동으로 허가되는 것을 막는 데 필요해 기간을 미리 정하지 않으며(법 제15조 제1항 제6호), 서비스를 끝내면 삭제. 삭제 요청으로 만든 차단 기록에는 채널 이름이 없음"));
     // 자동 허가 기준(하루 허가 수의 기본값) = 코드 상수(privacy-automated-decision-criteria)
     expect(t).toContain(`기본 ${num(AUTO_ALLOW_DEFAULT_CAP)}개 채널`);

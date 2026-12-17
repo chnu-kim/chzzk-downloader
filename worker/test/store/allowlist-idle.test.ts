@@ -4,7 +4,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { ALLOWLIST_IDLE_MS, AUDIT_KEEP_MS, LAST_LOGIN_REFRESH_MS } from "../../src/store/allowlist";
 import { sweep } from "../../src/store/sweep";
-import { A1, ADMINS, B2, C3, DAY, T0, allowedLogin, appLogin, closedStub, freshStub, query, sha, webLogin, type Stub } from "./helpers";
+import { A1, ADMINS, B2, C3, D4, DAY, T0, allowedLogin, appLogin, closedStub, freshStub, query, sha, webLogin, type Stub } from "./helpers";
 
 const lastLogin = async (stub: Stub, ch: string) =>
   (await query<{ added_at: number; last_login_at: number | null }>(stub, "SELECT added_at, last_login_at FROM allowlist WHERE channel_id = ?", ch))[0] ?? null;
@@ -112,8 +112,8 @@ describe("허가 기록 미사용 만료", () => {
     const pending = await stub.createInvite(B2, "주인", ADMINS, T0 + 3);
     expect(pending.ok).toBe(true);
     expect(await count(stub, "delegation")).toBe(1);
-    // 편집자만 계속 쓴다
-    await appLogin(stub, { channelId: C3, now: T0 + 200 * DAY });
+    // 편집자 행만 최근이다(위임을 거치지 않은 사용: 시각을 직접 둔다. 편집자의 로그인은 주인 행도 새로 한다, 아래 시험)
+    await runInDurableObject(stub, (i) => i.db.run("UPDATE allowlist SET last_login_at = ? WHERE channel_id = ?", T0 + 200 * DAY, C3));
     const at = T0 + ALLOWLIST_IDLE_MS;
     await sweepAt(stub, at);
     expect(await lastLogin(stub, B2)).toBeNull();
@@ -121,6 +121,30 @@ describe("허가 기록 미사용 만료", () => {
     expect(await count(stub, "delegation")).toBe(0);
     expect(await count(stub, "invite WHERE owner_login_channel_id = ?", B2)).toBe(0);
     expect(await count(stub, "blocked")).toBe(0);
+  });
+
+  it("위임: 편집자가 쓰는 동안 주인의 허가 기록도 쓰인 것으로 본다(회수된 위임은 아니다)", async () => {
+    const stub = await closedStub();
+    await stub.allow(B2, "", A1, T0, ADMINS);
+    await stub.allow(C3, "", A1, T0, ADMINS);
+    await stub.allow(D4, "", A1, T0, ADMINS);
+    const inv = await stub.createInvite(B2, "주인", ADMINS, T0 + 1);
+    if (!inv.ok) throw new Error(inv.code);
+    expect((await stub.acceptInvite(await sha(inv.token), C3, "편집자", ADMINS, T0 + 2)).ok).toBe(true);
+    // D4의 위임은 회수됐다: D4의 사용은 주인 행을 새로 하지 않는다
+    await runInDurableObject(stub, (i) =>
+      i.db.run(
+        "INSERT INTO delegation (owner_channel_id, owner_login_channel_id, editor_channel_id, owner_name, editor_name, owner_allowed_at, editor_allowed_at, created_at, revoked_at, revoked_by) VALUES (?, ?, ?, 'o', 'e', ?, ?, ?, ?, 'editor')",
+        B2, B2, D4, T0, T0, T0 + 3, T0 + 4,
+      ),
+    );
+    await appLogin(stub, { channelId: D4, now: T0 + 100 * DAY });
+    expect((await lastLogin(stub, B2))?.last_login_at).toBe(T0);
+    await appLogin(stub, { channelId: C3, now: T0 + 200 * DAY });
+    expect((await lastLogin(stub, B2))?.last_login_at).toBe(T0 + 200 * DAY);
+    await sweepAt(stub, T0 + ALLOWLIST_IDLE_MS);
+    expect(await lastLogin(stub, B2)).not.toBeNull();
+    expect(await count(stub, "delegation WHERE revoked_at IS NULL")).toBe(1);
   });
 
   it("위임: 만료된 편집자의 허가 행이 지워지면 그 위임도 지워진다", async () => {

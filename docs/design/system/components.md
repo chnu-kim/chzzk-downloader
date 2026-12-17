@@ -578,8 +578,7 @@ Spinner는 **장식**이다. `role`·`label`이 없고 뜻은 옆 글자(`resolv
 ```ts
 type SkeletonProps = {
   variant: 'line' | 'title' | 'control' | 'row' | 'select' | 'switch'; width?: 'full' | 'half';
-  sizer?: string;      // select: 숨긴 글자로 폭을 잡는다(불러온 Select의 가장 긴 선택지)
-  ghost?: Snippet;     // 숨긴 실제 컨트롤로 폭·높이를 잡는다(글자 크기·폭마다 감기는 라디오 줄)
+  ghost?: Snippet;     // 숨긴 실제 컨트롤로 폭·높이를 잡는다(select: 같은 선택지의 꺼진 Select, 라디오 줄: 꺼진 RadioGroup)
 };
 ```
 
@@ -589,7 +588,7 @@ type SkeletonProps = {
 | `title` | `--leading-title` 20 | `--radius-badge` |
 | `control` | `--control-h` 28 | `--radius-control` |
 | `row` | `--row-h` 36 | `--radius-control` |
-| `select` | `--control-h` 28, 폭은 Select와 같은 안쪽 여백 + `sizer` 글자(최소 `--hit-min`) | `--radius-control` |
+| `select` | 숨긴 꺼진 Select(`ghost`, 같은 선택지)의 상자: 높이 `--control-h` 28, 폭 = 불러온 Select와 같은 네이티브 내용 폭·테두리 | `--radius-control` |
 | `switch` | `--switch-h` 24 × `--switch-w` 54 | `--radius-pill` |
 
 폭은 `100%`/`50%`(lint 허용 비율 둘). 숫자 높이·문자열 폭 prop(SK1)은 없다. **자리·높이 일치(UI 개편 DC-24 24-2, ADR-0053)**: 불러오는 중 자리는 불러온 컨트롤과 같은 칸·같은 높이다(Select 자리는 `select`, 스위치 자리는 `switch` + Windows는 상태 글자 칸까지, 라디오 줄은 `ghost`로 숨긴 꺼진 RadioGroup). `aria-busy="true"`는 불러오는 절의 Surface(값 칸 묶음)에만 걸고 절 제목(h2)은 밖에 둔다. 플랫폼을 아직 모르면 OS 전용 행은 자리도 그리지 않는다(24-3). **고대비**: 테두리 없는 `CanvasText` 채움(24-1, GrayText 테두리는 꺼진 컨트롤로 읽힌다). 로딩 규칙(첫 로드 스켈레톤·동작 대기 Spinner·배너 진행은 글, 1초 미만 표시 없음)은 `patterns.md`.

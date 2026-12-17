@@ -453,6 +453,9 @@ export const WORKER_UI_DROP = [
   'text-link', 'text-link-label', 'text-link-tail', 'link-row',
   // M2 리뷰 D3·D4: 앱 단추 줄(fit-row)·링크 마지막 낱말 묶음(text-link-tail)도 앱 전용이다
   'fit-row',
+  // M4 리뷰 D7: 폼 행·자리 표시 개편(DC-21·DC-24)의 앱 전용 클래스. Worker 페이지에는 스위치·라디오·자리 표시가 없다
+  'switch-field', 'switch-state', 'switch-state-idle', 'radio', 'choice-main',
+  'skeleton-select', 'skeleton-switch', 'skeleton-fit', 'skeleton-ghost',
 ];
 
 /** Worker 사이트 CSS 크기 상한(바이트, 렌더 차단 리소스). 늘리려면 이유를 커밋에 적는다 */

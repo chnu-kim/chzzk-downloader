@@ -3,6 +3,7 @@
   // 열(폭·좌우 여백)은 App의 PageContainer가 소유한다. 이 뷰는 구역을 세로로 쌓기만 한다.
   // 즉시 저장 방식이다. 컨트롤은 저장된 값(`settings.dto`)을 읽기만 하고 바꾸면 패치를 보낸다. 저장이 실패하면
   // `settings.revision`이 올라 `{#key}`가 컨트롤을 저장된 값으로 되돌린다.
+  import { onMount } from 'svelte';
   import * as api from '../api';
   import type { AppError, SettingsPatch } from '../bindings';
   import AboutSection from '../components/settings/AboutSection.svelte';
@@ -44,8 +45,13 @@
   // 설정을 아직 못 읽었으면 값 자리는 가짜 기본값이 아니라 Skeleton이다(지연 표시). 자리 표시는 칸마다 불러온 뒤 컨트롤과
   // 같은 자리·높이다(DC-24 24-2): 고르는 칸은 묶음 폭(가장 넓은 기본 선택지 글자), 스위치는 스위치 크기, 파일 이름 규칙은 전폭 입력 + 예시 줄.
   // 값 칸을 담는 절은 불러오는 동안 aria-busy다(제목 h2는 절 밖)
-  const loading = useDelayedLoading(() => !settings.dto);
-  const busy = $derived(!settings.dto);
+  // 읽기가 실패해 끝났으면(settings.loadFailed) 더는 불러오는 중이 아니다: aria-busy·자리 표시를 풀고 값 칸은 비운다(M4 리뷰 D5)
+  const pending = $derived(!settings.dto && !settings.loadFailed);
+  const loading = useDelayedLoading(() => pending);
+  const busy = $derived(pending);
+
+  // 앞선 읽기가 실패했거나 OS를 모르면 들어올 때마다 다시 묻는다(M4 리뷰 D5·D6)
+  onMount(() => void settings.retryMissing());
 
   async function save(p: SettingsPatch) {
     error = await settings.patch(p);
@@ -69,8 +75,13 @@
   }
 </script>
 
-{#snippet pendingSelect()}
-  {#if loading.visible}<Skeleton variant="select" sizer={t('settings.rateLimit.off')} />{/if}
+{#snippet pendingSelect(options: ReadonlyArray<{ value: number; label: string }>, labelId: string)}
+  {#if loading.visible}
+    <!-- 같은 선택지의 꺼진 Select를 숨겨 그려 폭·테두리를 불러온 칸과 맞춘다(M4 리뷰 D4). 포커스·접근성 트리 밖(visibility hidden·aria-hidden·tabindex -1) -->
+    <Skeleton variant="select">
+      {#snippet ghost()}<Select value={options[0].value} {options} labelledby={labelId} disabled tabindex={-1} />{/snippet}
+    </Skeleton>
+  {/if}
 {/snippet}
 {#snippet pendingSwitch()}
   {#if loading.visible}
@@ -126,7 +137,7 @@
               onchange={(n) => save({ maxParallelDownloads: n })}
             />
           {:else}
-            {@render pendingSelect()}
+            {@render pendingSelect(PARALLEL, labelId)}
           {/if}
         {/snippet}
       </SettingsRow>
@@ -141,7 +152,7 @@
               onchange={(n) => save({ segmentConcurrency: n })}
             />
           {:else}
-            {@render pendingSelect()}
+            {@render pendingSelect(SEGMENTS, labelId)}
           {/if}
         {/snippet}
       </SettingsRow>
@@ -156,7 +167,7 @@
               onchange={(v) => save({ totalRateLimit: rateLimitToStored(v) })}
             />
           {:else}
-            {@render pendingSelect()}
+            {@render pendingSelect(totalRateOptions, labelId)}
           {/if}
         {/snippet}
       </SettingsRow>
@@ -171,7 +182,7 @@
               onchange={(v) => save({ jobRateLimit: rateLimitToStored(v) })}
             />
           {:else}
-            {@render pendingSelect()}
+            {@render pendingSelect(jobRateOptions, labelId)}
           {/if}
         {/snippet}
       </SettingsRow>

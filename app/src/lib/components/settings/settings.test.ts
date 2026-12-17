@@ -8,6 +8,9 @@ import { HLSJS_VERSION } from '../../licenses';
 import { ICON_SET_VERSION } from '../ui/icons';
 import { t } from '../../copy/ko';
 import { revealLabel } from '../../platform';
+import { sizeBaseOf } from '../../format/bytes';
+import { rateLimitOptions } from '../../rateLimit';
+import { LOADER_DELAY_MS } from '../../timing';
 
 vi.mock('../../api', () => ({
   getSettings: vi.fn(),
@@ -87,6 +90,7 @@ beforeEach(() => {
   settings.saveError = null;
   settings.legacyWarnings = [];
   settings.legacyPromptDone = false;
+  settings.loadFailed = false;
   ui.openCookieSection = false;
   ui.cookieFocus = 'input';
   ui.logoutConfirm = false;
@@ -601,6 +605,19 @@ describe('설정: 네이버 로그인 정보', () => {
     );
   });
 
+  // DC-21 21-5(M4 리뷰 D3): 스위치는 SettingsRow 안에서만. 라벨·상태 글은 라벨 묶음, 스위치는 조작 칸
+  it('사용 스위치는 설정 행의 조작 칸에 있고 저장 상태 글은 라벨 아래 도움말 자리다', async () => {
+    const user = userEvent.setup();
+    settings.dto = { ...base, naverCookiesSaved: true };
+    render(SettingsView);
+    await openCookies(user);
+    const sw = screen.getByRole('switch', { name: t('settings.cookie.use') });
+    const row = sw.closest('.row')!;
+    expect(sw.closest('.row-control')).not.toBeNull();
+    expect(row.querySelector('.row-main .row-label')).toHaveTextContent(t('settings.cookie.use'));
+    expect(row.querySelector('.row-main .row-help')).toHaveTextContent(t('settings.cookie.saved'));
+  });
+
   it('처음 저장하면 스위치가 켜진 채 보인다', async () => {
     vi.mocked(api.setNaverCookies).mockResolvedValue({ ...base, naverCookiesSaved: true, useNaverCookies: true });
     const user = userEvent.setup();
@@ -850,6 +867,11 @@ describe('설정: 파일 이름 규칙', () => {
 
 // DC-24 24-2(T24.2·T24.3의 단위 몫): 불러오는 중 자리 표시는 칸마다 불러온 뒤 컨트롤의 모양을 따르고,
 // 값 칸을 담는 면만 aria-busy(제목 h2는 면 밖), 불러오면 풀린다. 픽셀 높이·윗변은 하네스 layout/load-shift가 본다
+/** 저장 값이 없을 때(기본) 속도 제한 선택지 글자: 불러온 화면의 고르는 칸과 같아야 한다 */
+function rateLabels(): string[] {
+  return rateLimitOptions(sizeBaseOf(platform.os), null, t('settings.rateLimit.off')).map((o) => o.label);
+}
+
 describe('설정: 불러오는 중 자리 표시', () => {
   const surfaceOf = (title: string) => screen.getByRole('heading', { name: title, level: 2 }).nextElementSibling as HTMLElement;
 
@@ -860,8 +882,18 @@ describe('설정: 불러오는 중 자리 표시', () => {
     // 지연 표시(LOADER_DELAY_MS) 뒤에 나타난다
     await waitFor(() => expect(container.querySelectorAll('.skeleton-select')).toHaveLength(4));
     expect(container.querySelectorAll('.skeleton-switch')).toHaveLength(3);
-    // 고르는 칸 자리 표시는 가장 넓은 기본 선택지 글자로 폭을 잡는다(묶음 폭)
-    for (const sk of container.querySelectorAll('.skeleton-select')) expect(sk.textContent).toBe(t('settings.rateLimit.off'));
+    // 고르는 칸 자리 표시는 같은 선택지의 꺼진 Select를 숨겨 그려 폭을 잡는다(M4 리뷰 D4: 네이티브 내용 폭·테두리까지 같다)
+    const ghosts = [...container.querySelectorAll('.skeleton-select')].map((sk) => sk.querySelector<HTMLSelectElement>('.skeleton-ghost select')!);
+    expect(ghosts.map((g) => [...g.options].map((o) => o.text))).toEqual([
+      ['1', '2', '3'],
+      ['1', '2', '3', '4', '5', '6', '7', '8'],
+      ...[0, 1].map(() => [...rateLabels()]),
+    ]);
+    for (const g of ghosts) {
+      expect(g.disabled).toBe(true);
+      expect(g.tabIndex).toBe(-1);
+      expect(g.closest('[aria-hidden="true"]')).not.toBeNull();
+    }
     // Windows는 스위치 왼쪽 상태 글자 칸까지 자리를 잡는다(글자는 숨김)
     const reserved = container.querySelectorAll('.switch-field .skeleton-switch');
     expect(reserved).toHaveLength(os === 'windows' ? 3 : 0);
@@ -885,6 +917,56 @@ describe('설정: 불러오는 중 자리 표시', () => {
     await waitFor(() => expect(container.querySelectorAll('[aria-busy="true"]')).toHaveLength(0));
     expect(container.querySelectorAll('.skeleton')).toHaveLength(0);
     expect(screen.getAllByRole('switch')).toHaveLength(3);
+  });
+
+  // M4 리뷰 D5: 읽기가 실패해 끝나면 불러오는 중이 아니다. aria-busy·자리 표시가 풀리고, 설정 화면에 다시 들어오면 다시 읽는다
+  it('설정을 못 읽으면 aria-busy와 자리 표시를 풀고, 화면에 다시 들어오면 다시 읽는다', async () => {
+    settings.dto = null;
+    vi.mocked(api.getSettings).mockRejectedValue(appError('internal'));
+    vi.mocked(api.appInfo).mockResolvedValue({ ...info });
+    await settings.load();
+    expect(settings.loadFailed).toBe(true);
+    // 다시 들어와 다시 읽는 동안은 불러오는 중이다(실패 뒤에는 다시 풀린다)
+    let answer: (v: SettingsDto) => void = () => {};
+    vi.mocked(api.getSettings).mockReset();
+    vi.mocked(api.getSettings).mockImplementationOnce(() => new Promise((res) => (answer = res)));
+    const { container } = render(SettingsView);
+    await waitFor(() => expect(api.getSettings).toHaveBeenCalledTimes(1));
+    expect(surfaceOf(t('card.download'))).toHaveAttribute('aria-busy', 'true');
+    answer({ ...base });
+    await waitFor(() => expect(container.querySelectorAll('[aria-busy="true"]')).toHaveLength(0));
+    expect(screen.getAllByRole('switch')).toHaveLength(3);
+  });
+
+  it('다시 읽기도 실패하면 바쁨이 남지 않고 자리 표시도 그리지 않는다', async () => {
+    settings.dto = null;
+    vi.mocked(api.getSettings).mockRejectedValue(appError('internal'));
+    vi.mocked(api.appInfo).mockResolvedValue({ ...info });
+    await settings.load();
+    const { container } = render(SettingsView);
+    await waitFor(() => expect(api.getSettings).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(settings.loadFailed).toBe(true));
+    // 지연 표시 시간이 지나도 자리 표시가 나타나지 않는다
+    await new Promise((r) => setTimeout(r, LOADER_DELAY_MS + 300));
+    expect(container.querySelectorAll('[aria-busy="true"]')).toHaveLength(0);
+    expect(container.querySelectorAll('.skeleton')).toHaveLength(0);
+  });
+
+  // M4 리뷰 D6: app_info가 두 번 다 실패해 OS를 모르는 채로 설정만 읽혔으면, 설정 화면에 들어올 때 앱 정보를 다시 묻는다
+  it('OS를 모르면 설정 화면에 들어올 때 앱 정보를 다시 물어 Linux 모양 행을 그린다', async () => {
+    platform.set(null);
+    vi.mocked(api.appInfo).mockResolvedValue({ ...info, platform: 'linux' });
+    render(SettingsView);
+    expect(await screen.findByRole('radiogroup', { name: t('settings.theme') })).toBeInTheDocument();
+    expect(api.appInfo).toHaveBeenCalledTimes(1);
+    expect(platform.known).toBe('linux');
+  });
+
+  it('OS를 이미 알면 앱 정보를 다시 묻지 않는다', async () => {
+    render(SettingsView);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(api.appInfo).not.toHaveBeenCalled();
+    expect(api.getSettings).not.toHaveBeenCalled();
   });
 
   it('불러온 직후 첫 예시 이름이 오기 전에도 예시 줄 자리를 비워 둔다(행이 줄었다 느는 것을 막음)', async () => {

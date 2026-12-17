@@ -38,7 +38,8 @@
   }));
 
   const dto = $derived(settings.dto);
-  const loading = useDelayedLoading(() => !settings.dto);
+  // 읽기가 실패해 끝났으면 자리 표시를 그리지 않는다(M4 리뷰 D5, SettingsView와 같은 조건)
+  const loading = useDelayedLoading(() => !settings.dto && !settings.loadFailed);
 </script>
 
 <SettingsSection title={t('settings.view')} {busy}>

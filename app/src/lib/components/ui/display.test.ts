@@ -95,12 +95,12 @@ describe('Skeleton', () => {
     expect(half.container.querySelector('.skeleton')).toHaveClass('skeleton-row', 'skeleton-half');
   });
 
-  // DC-24 24-2: 고르는 칸·스위치 자리 표시와 폭을 정하는 보이지 않는 글자(sizer)·컨트롤(ghost)
-  it('select는 sizer 글자로 폭을 잡고, ghost는 보이지 않는 컨트롤로 크기를 잡는다(둘 다 aria-hidden 안)', () => {
-    const sel = render(Skeleton, { variant: 'select', sizer: '제한 없음' });
+  // DC-24 24-2: 고르는 칸·스위치 자리 표시와 크기를 정하는 보이지 않는 컨트롤(ghost). 고르는 칸도 ghost로 잡는다(M4 리뷰 D4)
+  it('select·라디오 줄은 ghost(보이지 않는 컨트롤)로 크기를 잡는다(aria-hidden 안)', () => {
+    const sel = render(Skeleton, { variant: 'select', ghost: text('제한 없음') });
     const el = sel.container.querySelector('.skeleton')!;
-    expect(el).toHaveClass('skeleton-select');
-    expect(el.querySelector('.skeleton-sizer')?.textContent).toBe('제한 없음');
+    expect(el).toHaveClass('skeleton-select', 'skeleton-fit');
+    expect(el.querySelector('.skeleton-ghost')?.textContent).toBe('제한 없음');
     expect(el).toHaveAttribute('aria-hidden', 'true');
     sel.unmount();
     const sw = render(Skeleton, { variant: 'switch' });

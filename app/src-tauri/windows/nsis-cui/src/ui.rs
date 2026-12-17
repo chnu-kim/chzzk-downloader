@@ -51,6 +51,9 @@ const FY: f32 = 308.0;
 /// 이만큼 늘린다. 데이터 지우기 켬(도움말 두 줄)에서 상자 끝 316 → 단추 줄 348(32 DIP), 끔은 300 → 348
 const UN_RUNNING_GROW: f32 = 40.0;
 const CT: f32 = 80.0;
+/// 단추 줄 상태 글(버전 줄)이 단추 왼쪽 남은 폭에 들어가지 않을 때 단추 줄 위에 따로 한 줄을 두려고 창을 늘리는 높이.
+/// 상태 글(16)은 단추 줄 위 24~8 DIP에 놓여 위 내용(원래 단추 줄 자리보다 8 DIP 위에서 끝남)과 12 DIP 이상, 단추와 8 DIP 떨어진다
+const FOOTER_WRAP_GROW: f32 = 28.0;
 /// 앱 아이콘 판은 그림 칸 안쪽 64/1024에서 시작한다(icons/icon-source.svg). 판 왼쪽 끝을 상자 왼쪽 끝(20)에
 /// 맞추려고 아이콘 칸을 그만큼 왼쪽으로 옮긴다(r2: 판 x=26·상자 x=23으로 3px 어긋남)
 const ICON_INSET: f32 = 64.0 / 1024.0;
@@ -380,6 +383,9 @@ pub struct Ui {
     tscale: f32,
     /// 창을 아래로 늘린 높이(DIP). 한 번 늘리면 다음 화면에서도 그대로 둔다(화면이 바뀔 때 창이 줄었다 늘었다 하지 않게)
     grow: f32,
+    /// 마지막으로 조립한 화면의 단추 줄 상태 글이 단추 줄 위 따로 된 줄로 내려갔는지(`footer_status_rect`).
+    /// rebuild가 창 높이를 정할 때 쓴다
+    ftr_wrap: std::cell::Cell<bool>,
 }
 
 struct Cell(UnsafeCell<Option<Ui>>, AtomicBool);
@@ -571,6 +577,7 @@ pub fn init(main: HWND, kind: Kind, strings: HashMap<String, String>) -> Result<
             placed: false,
             tscale: 1.0,
             grow: 0.0,
+            ftr_wrap: std::cell::Cell::new(false),
         };
         // 포커스 링의 처음 상태(결정 15·D36: 키보드로 왔을 때만): 시스템 "항상 포커스 표시"가 켜져 있으면 늘 그리고,
         // 아니면 이 창에서 키 입력(msg_hook)이 처음 들어올 때까지 그리지 않는다. 창을 만들 때의 WM_QUERYUISTATE는
@@ -1130,14 +1137,19 @@ impl Ui {
             rx += ws[i] + 8.0;
         }
         if let Some(st) = status {
-            let w = first_x - 12.0 - 20.0;
-            out.push(self.text(
-                "ftr.status",
-                r(20.0, FY + self.grow + 6.0, w, 16.0),
-                &st,
-                Font::Body,
-                Tc::Muted,
+            // 줄임표로 자르지 않는다: 버전 줄('설치된 버전 {old} · 새 버전 {new}', 결정 7)은 잘리면 고를 근거가 사라진다.
+            // 넓은 단추(예: [앱을 닫고 낮은 버전으로 설치])에 밀려 들어가지 않으면 단추 줄 위 따로 된 줄로 내린다
+            // (v10 리뷰 first/downgrade-running/footer-version). 창은 rebuild가 FOOTER_WRAP_GROW만큼 늘린다
+            let tw = self.measure(Font::Body, &st).ceil();
+            let (rc, wrap) = footer_status_rect(tw, first_x, self.grow);
+            if wrap {
+                self.ftr_wrap.set(true);
+            }
+            dbg(&format!(
+                "ftr status tw={tw:.1} w={:.1} wrap={}",
+                rc.w, wrap as u8
             ));
+            out.push(self.text("ftr.status", rc, &st, Font::Body, Tc::Muted));
         }
         out.extend(btns);
     }
@@ -2094,11 +2106,20 @@ impl Ui {
         // M2 이동 중에 다시 조립하면(Space·테마·배율 등) 이동을 끝낸 자리에서 시작한다
         self.end_tween();
         // 제거 확인 + 앱 실행 중이면 창을 늘린다(한 번 늘리면 그대로). 아직 보이기 전이면 가운데에 다시 놓는다
-        let need = if self.screen == Screen::UnConfirm && self.app != AppState::None {
+        let base = if self.screen == Screen::UnConfirm && self.app != AppState::None {
             UN_RUNNING_GROW
         } else {
             0.0
         };
+        // 단추 줄 상태 글이 단추 왼쪽에 들어가지 않으면(footer_status_rect) 따로 된 줄만큼 더 늘린다. 미리 한 번 조립해 본다
+        self.ftr_wrap.set(false);
+        let _ = self.build();
+        let need = base
+            + if self.ftr_wrap.get() {
+                FOOTER_WRAP_GROW
+            } else {
+                0.0
+            };
         if need > self.grow {
             self.grow = need;
             // 텍스트 크기 배율(tscale)은 창 높이(H + grow)가 작업 영역에 들어가는 만큼만이므로 늘린 높이로 다시 잰다.
@@ -5436,6 +5457,20 @@ pub fn unhook() {
     }
 }
 
+/// 단추 줄 상태 글 자리와 따로 된 줄로 내렸는지. 오른쪽 단추 무리 왼쪽 끝 `first_x`에서 12 DIP 앞까지(x 20부터)에
+/// 글 폭 `tw`가 들어가면 단추 줄에, 아니면 단추 줄 위 따로 된 줄에 상자 폭(480) 그대로 둔다(줄임표로 자르지 않는다)
+fn footer_status_rect(tw: f32, first_x: f32, grow: f32) -> (R, bool) {
+    let w = first_x - 12.0 - 20.0;
+    if tw <= w + 0.01 {
+        (r(20.0, FY + grow + 6.0, w, 16.0), false)
+    } else {
+        (
+            r(20.0, FY + grow - FOOTER_WRAP_GROW + 4.0, 480.0, 16.0),
+            true,
+        )
+    }
+}
+
 /// 설치 폴더 행 왼쪽 글의 폭(라벨, 경로·공간). 오른쪽 요소(단추·'여기에 설치' 글)의 왼쪽 끝 `right_left`에서
 /// 8 DIP 앞까지만 쓴다. 라벨은 300, 경로·공간은 단추가 하나뿐이거나 없으면 360, 둘이면 270이 상한이다
 fn folder_text_w(one_or_none: bool, text_x: f32, right_left: f32) -> (f32, f32) {
@@ -5553,6 +5588,33 @@ mod tests {
         for s in [Screen::First, Screen::UnConfirm] {
             assert_eq!(entry_announce(s, false), None, "{s:?}");
             assert_eq!(entry_announce(s, true), Some("notice.text"), "{s:?}");
+        }
+    }
+
+    /// 단추 줄 상태 글(결정 7 버전 줄)은 줄임표로 잘리지 않는다: 단추 왼쪽에 들어가면 단추 줄에, 아니면 단추 줄 위
+    /// 따로 된 줄(상자 폭 480)에 놓이고, 그 줄은 단추와 겹치지 않으며 늘린 높이 안(원래 단추 줄 자리 아래)에 있다
+    /// (v10 리뷰 first/downgrade-running/footer-version: [앱을 닫고 낮은 버전으로 설치]에 밀려 '새 버전…'으로 잘렸다)
+    #[test]
+    fn footer_status_never_clipped() {
+        for base in [0.0f32, UN_RUNNING_GROW] {
+            for first_x in [150.0f32, 220.0, 300.0, 380.0] {
+                for tw in [80.0f32, 150.0, 220.0, 260.0, 330.0, 420.0] {
+                    let avail = first_x - 32.0;
+                    let (rc, wrap) = footer_status_rect(tw, first_x, base);
+                    if tw <= avail {
+                        assert!(!wrap && rc.w >= tw && rc.x + rc.w <= first_x - 12.0 + 0.01);
+                        continue;
+                    }
+                    assert!(wrap, "tw={tw} first_x={first_x}");
+                    // rebuild는 따로 된 줄이면 FOOTER_WRAP_GROW만큼 더 늘린다
+                    let grow = base + FOOTER_WRAP_GROW;
+                    let (rc, wrap) = footer_status_rect(tw, first_x, grow);
+                    assert!(wrap && rc.w >= tw.min(480.0));
+                    // 단추(y FY+grow, 높이 28)와 8 DIP 이상 떨어지고, 원래 단추 줄 자리(FY+base) 아래에 있다
+                    assert!(rc.y + rc.h + 8.0 <= FY + grow + 0.01);
+                    assert!(rc.y >= FY + base);
+                }
+            }
         }
     }
 

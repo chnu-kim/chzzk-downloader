@@ -604,8 +604,16 @@ pub fn init(main: HWND, kind: Kind, strings: HashMap<String, String>) -> Result<
         ui.tscale = ui.calc_tscale();
         ui.make_fonts();
         // 창 틀
+        // 최대화·크기 조절은 끈다(고정 크기 창). 최소화는 남긴다: 오래 걸리는 진행(WebView2 설치는 최대 30분)을
+        // 치워 두고 다른 일을 할 수 있게(Win32 Dialog Boxes "Modeless progress dialogs: Have a Minimize button",
+        // v13 리뷰 progress/window/minimize). 업데이트 창(passive)은 시스템 메뉴가 없어 캡션 단추를 두지 않는다(결정 8)
         let mut style = GetWindowLongW(main, GWL_STYLE) as u32;
-        style &= !(WS_MAXIMIZEBOX | WS_MINIMIZEBOX | WS_THICKFRAME);
+        style &= !(WS_MAXIMIZEBOX | WS_THICKFRAME);
+        if kind == Kind::Passive {
+            style &= !WS_MINIMIZEBOX;
+        } else {
+            style |= WS_MINIMIZEBOX;
+        }
         let mut ex = GetWindowLongW(main, GWL_EXSTYLE) as u32;
         if kind == Kind::Passive {
             style &= !WS_SYSMENU;

@@ -8,7 +8,7 @@
 코드: `app/src-tauri/windows/nsis-cui/src/progress.rs`(`indeterminate`·`sweep`), `ui.rs`(`paint_progress`, 퍼센트 칸 `pct_el`, 작업 표시줄 TBPF_INDETERMINATE), `installer-ui.nsh`(`cuiStepWv2InstallElapsedSec`).
 
 ## 결정
-- 설치기에서 끝을 모르는 단계(지금은 `wv2-install` 하나)는 **움직이는 불확정 막대**다: 막대 폭 40%의 accent 조각이 2초에 한 번 왼쪽에서 오른쪽으로 지나간다(트랙은 그대로). 「무색」의 정지 줄무늬(`waiting`·`value: null`)는 설치기에서 쓰지 않는다.
+- 설치기에서 끝을 모르는 단계(`wv2-install`, 그리고 2026-12-18부터 옛 MSI 지우기 `msi`)는 **움직이는 불확정 막대**다: 막대 폭 40%의 accent 조각이 2초에 한 번 왼쪽에서 오른쪽으로 지나간다(트랙은 그대로). 「무색」의 정지 줄무늬(`waiting`·`value: null`)는 설치기에서 쓰지 않는다.
 - 불확정 구간에서는 **퍼센트 칸을 만들지 않는다**(가짜 퍼센트 금지, 퍼센트와 함께 쓰지 않음). 작업 표시줄은 TBPF_INDETERMINATE.
 - 움직임 줄이기(SPI_GETCLIENTAREAANIMATION 꺼짐)에서는 조각을 움직이지 않고 채움을 그 자리에 둔 정지 막대 + 10초마다 바뀌는 경과 줄(`cuiStepWv2InstallElapsedSec`, "{elapsed}째")로 대신한다.
 - 고대비에서는 표준 마키가 그려지지 않는 경우가 있어 시스템 색으로 직접 그린다(창 글자 색 1px 각진 테두리 + 강조 색 조각).
@@ -30,7 +30,7 @@
 ### 재검증 조건
 - Narrator가 불확정 막대를 어떻게 읽는지 실측(설치기 위험 목록의 Narrator 항목)해 값 없는 막대 낭독이 어색하면 이름·설명을 고친다.
 - 새 문구 `cuiStepWv2InstallElapsedSec`는 사용자 확인 전이다. 확인에서 바뀌면 문구만 바꾼다.
-- `msi`·`un-files`처럼 값 없는 다른 단계를 불확정으로 넣으면 같은 규칙을 넓힌다(움직임 끔 경과 줄 문구가 단계마다 필요).
+- 값 없는 다른 단계를 불확정으로 넣으면 같은 규칙을 넓힌다(움직임 끔 경과 줄 문구가 단계마다 필요). 2026-12-18 `msi`(msiexec `/x /passive`를 기다림)를 넣었다: 경과 줄 `cuiStepRemoveOldElapsed`·`cuiStepRemoveOldElapsedSec`, app.md 구현 중 변경 137 (마). `un-files`도 단계 안 진행 값은 없지만 우리가 쓴 파일 몇 개만 지우는 짧은 단계라 넣지 않았다(시간은 따로 재지 않았다).
 ## 대안과 버린 이유
 | 대안 | 버린 이유 |
 |---|---|

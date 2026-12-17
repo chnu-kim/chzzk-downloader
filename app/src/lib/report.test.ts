@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppError, AppInfo } from './bindings';
 import { t } from './copy/ko';
 import {
+  CRASH_LINE_COUNT,
+  CRASH_LOCATION_RE,
   REPORT_KINDS,
   buildAboutReport,
   buildCrashReport,
@@ -303,5 +305,32 @@ describe('보고의 위치 값(AC-F1-07)', () => {
 
   it('위치가 없으면 unknown', () => {
     expect(loc(null)).toBe('location: unknown');
+  });
+});
+
+// ── 셸 ↔ 보고 공유 계약(UI 개편 F1-M3 리뷰 D1) ─────────────────────────────────────────────
+// 셸 `crash.rs` 테스트가 같은 벡터로 `format_panic_location` 출력과 `CrashExit` JSON 왕복을 고정한다. 여기서는 그 출력·JSON이
+// 보고에 그대로 실리는지 본다: 셸이 위치 꼴이나 필드 이름을 바꾸면 한쪽 벡터만 맞출 수 없어 둘 중 하나가 빨개진다.
+describe('셸 크래시 기록 → 보고(공유 벡터)', () => {
+  const vectors = JSON.parse(readFileSync(resolve(__dirname, '../../../crates/shell/testdata/crash-report-vectors.json'), 'utf8')) as {
+    locations: { file: string; line: number; location: string }[];
+    exits: { record: CrashReportInput; lines: string[] }[];
+  };
+
+  it('벡터가 비어 있지 않다', () => {
+    expect(vectors.locations.length).toBeGreaterThanOrEqual(20);
+    expect(new Set(vectors.exits.map((e) => e.record.exit))).toEqual(new Set(['panic', 'unknown']));
+  });
+
+  it.each(vectors.locations.map((c) => [c.location, c.file] as const))('셸 위치 출력 %s는 보고에 그대로 실린다', (location) => {
+    expect(CRASH_LOCATION_RE.test(location)).toBe(true);
+    const lines = buildCrashReport({ exit: 'panic', panickedAt: 0, location }, null, now).split('\n');
+    expect(lines).toContain(`location: ${location}`);
+  });
+
+  it.each(vectors.exits.map((e) => [e.record.exit, e] as const))('셸 기록 JSON(%s)이 보고 크래시 줄이 된다', (_, e) => {
+    const lines = buildCrashReport(e.record, null, now).split('\n');
+    const at = lines.findIndex((l) => l.startsWith('exit: '));
+    expect(lines.slice(at, at + CRASH_LINE_COUNT)).toEqual(e.lines);
   });
 });

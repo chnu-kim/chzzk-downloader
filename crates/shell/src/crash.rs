@@ -472,7 +472,13 @@ fn write_panic_note(info: &PanicHookInfo<'_>) {
 /// 패닉 위치(정규화한 값). 로그 패닉 줄도 이 값을 쓴다.
 pub fn panic_location(info: &PanicHookInfo<'_>) -> Option<String> {
     info.location()
-        .map(|l| format!("{}:{}", normalize_panic_location(l.file()), l.line()))
+        .map(|l| format_panic_location(l.file(), l.line()))
+}
+
+/// 기록·로그에 싣는 위치 값 `<정규화 경로>:<줄>`. 프런트 보고(`report.ts` `CRASH_LOCATION_RE`)가 이 꼴만 받는다:
+/// 바꾸면 공유 벡터 `crates/shell/testdata/crash-report-vectors.json`도 고친다(UI 개편 F1-M3 리뷰 D1).
+pub fn format_panic_location(file: &str, line: u32) -> String {
+    format!("{}:{}", normalize_panic_location(file), line)
 }
 
 /// 로그에 실어도 되는 payload: `&'static str`일 때만(소스에 박힌 글자라 실행 값이 섞이지 않는다, DC-F1.6).
@@ -912,62 +918,54 @@ mod tests {
         assert_ne!(a, new_run_id());
     }
 
+    /// 크래시 기록 ↔ 프런트 보고 공유 계약(UI 개편 F1-M3 리뷰 D1). `app/src/lib/report.test.ts`가 같은 파일을 읽어
+    /// 이 출력이 보고의 위치 줄에 그대로 실리는지, 기록 JSON 모양이 보고 입력과 맞는지 본다.
+    const CRASH_REPORT_VECTORS: &str = include_str!("../testdata/crash-report-vectors.json");
+
+    fn vectors() -> serde_json::Value {
+        serde_json::from_str(CRASH_REPORT_VECTORS).expect("crash-report-vectors.json")
+    }
+
     /// 정규화(DC-F1.6, AC-F1-07): 세 OS 모양·`\`·registry·`/rustc/<hash>`·바깥 절대 경로, 출력에 사용자 폴더 0
     #[test]
     fn normalize_table() {
-        let cases = [
-            ("crates/shell/src/crash.rs", "crates/shell/src/crash.rs"),
-            (r"crates\core\src\info.rs", "crates/core/src/info.rs"),
-            ("app/src-tauri/src/lib.rs", "app/src-tauri/src/lib.rs"),
-            (
-                "/home/alice/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.53.2/src/runtime/mod.rs",
-                "tokio-1.53.2/src/runtime/mod.rs",
-            ),
-            (
-                r"C:\Users\alice\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde_json-1.0.151\src\de.rs",
-                "serde_json-1.0.151/src/de.rs",
-            ),
-            (
-                "/Users/alice/.cargo/registry/src/index.crates.io-x/tauri-runtime-wry-2.0.0-rc.1/src/lib.rs",
-                "tauri-runtime-wry-2.0.0-rc.1/src/lib.rs",
-            ),
-            (
-                "/rustc/0123456789abcdef0123456789abcdef01234567/library/core/src/option.rs",
-                "library/core/src/option.rs",
-            ),
-            (
-                r"/rustc/0123456789abcdef0123456789abcdef01234567\library\std\src\panicking.rs",
-                "library/std/src/panicking.rs",
-            ),
-            ("/home/alice/project/src/main.rs", EXTERNAL_LOCATION),
-            (r"C:\Users\alice\secret\x.rs", EXTERNAL_LOCATION),
-            ("/Users/alice/x.rs", EXTERNAL_LOCATION),
-            ("crates/../../home/alice/x.rs", EXTERNAL_LOCATION),
-            (
-                "/home/alice/.cargo/git/checkouts/foo-abc/123/src/lib.rs",
-                EXTERNAL_LOCATION,
-            ),
-            (
-                "/home/alice/.cargo/registry/src/idx/noversion/src/lib.rs",
-                EXTERNAL_LOCATION,
-            ),
-            (
-                "/home/alice/.cargo/registry/src/idx/a-1.0/build.rs",
-                EXTERNAL_LOCATION,
-            ),
-            ("/rustc/nothex/library/core/src/x.rs", EXTERNAL_LOCATION),
-            ("/rustc/abc/src/x.rs", EXTERNAL_LOCATION),
-            ("", EXTERNAL_LOCATION),
-            ("src/main.rs", EXTERNAL_LOCATION),
-            ("crates", EXTERNAL_LOCATION),
-            (r"app\src-tauri", EXTERNAL_LOCATION),
-            ("app/src/lib/x.rs", EXTERNAL_LOCATION),
-        ];
-        for (input, want) in cases {
-            let got = normalize_panic_location(input);
-            assert_eq!(got, want, "{input}");
-            assert!(!got.contains("alice"), "{input} → {got}");
-            assert!(!got.contains(':'), "{input} → {got}");
+        let v = vectors();
+        let cases = v["locations"].as_array().expect("locations");
+        assert!(cases.len() >= 20, "벡터가 비었다");
+        let mut external = 0;
+        for c in cases {
+            let file = c["file"].as_str().expect("file");
+            let line = u32::try_from(c["line"].as_u64().expect("line")).expect("u32");
+            let want = c["location"].as_str().expect("location");
+            let got = format_panic_location(file, line);
+            assert_eq!(got, want, "{file}");
+            let (path, _) = got.rsplit_once(':').expect("줄 접미");
+            assert_eq!(normalize_panic_location(file), path, "{file}");
+            assert!(!got.contains("alice"), "{file} → {got}");
+            assert_eq!(got.matches(':').count(), 1, "{file} → {got}");
+            external += usize::from(path == EXTERNAL_LOCATION);
         }
+        assert!(
+            external > 0 && external < cases.len(),
+            "external·정규화 값이 둘 다 있어야 한다"
+        );
+    }
+
+    /// 기록 JSON 모양(`CrashExit` serde)이 보고 입력(`CrashReportInput`)과 같다: 벡터의 record가 그대로 왕복한다.
+    #[test]
+    fn exit_json_matches_report_input() {
+        let v = vectors();
+        let exits = v["exits"].as_array().expect("exits");
+        let mut kinds = (0, 0);
+        for e in exits {
+            let rec = &e["record"];
+            let exit: CrashExit = serde_json::from_value(rec.clone()).expect("record → CrashExit");
+            assert_eq!(&serde_json::to_value(&exit).expect("CrashExit → json"), rec);
+            match exit {
+                CrashExit::Panic { .. } => kinds.0 += 1,
+                CrashExit::Unknown { .. } => kinds.1 += 1,
+            }
+        }
+        assert!(kinds.0 > 0 && kinds.1 > 0, "두 종류가 다 있어야 한다");
     }
 }

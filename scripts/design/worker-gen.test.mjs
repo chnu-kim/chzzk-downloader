@@ -185,7 +185,9 @@ test('생성물이 없으면 1이고 --write가 만든다', () => {
 
 test('md가 부분집합 밖이면 1(--write도 실패)', () => {
   const bad = {
-    '도움말의 절 제목': '# 제목\n\n## 소제목\n',
+    '도움말의 id 없는 소제목': '# 제목\n\n## 소제목\n',
+    '도움말의 ### 소제목': '# 제목\n\n### 소제목 {#b-x}\n',
+    '도움말 소제목 id가 장 id 접두 없음': '# 제목\n\n## 소제목 {#x}\n\n문단.\n',
     '목록 표지 섞기': '# 제목\n\n- 항목\n2. 둘\n',
     '닫히지 않은 인라인 코드': '# 제목\n\n`x를 칩니다.\n',
     '상대 링크': '# 제목\n\n[a](b)를 보세요.\n',
@@ -209,6 +211,18 @@ test('md가 부분집합 밖이면 1(--write도 실패)', () => {
     assert.match(r.stderr, /help\/b\.md/, why);
     assert.equal(cli(d, '--write', 'help').status, 1, `${why} --write`);
   }
+});
+
+test('도움말 소제목(UI 개편 F2-M2): `## `는 장 id 접두 앵커의 h3이고 다른 장에서 /help#앵커로 링크할 수 있다', () => {
+  const d = mk({ 'help/b.md': '# 제목\n\n문단.\n\n## 소제목 {#b-sub}\n\n[첫 장](/help#a-one)을 보세요.\n' }, { gen: false });
+  writeFileSync(join(d, 'help/a-one.md'), '# 하나\n\n[소제목](/help#b-sub)을 보세요.\n');
+  writeFileSync(join(d, PATHS.ids), JSON.stringify({ ids: ['a-one', 'b'], retired: [] }));
+  const w = cli(d, '--write', 'help');
+  assert.equal(w.status, 0, w.stderr);
+  const gen = readFileSync(join(d, PATHS.out.help), 'utf8');
+  assert.ok(gen.includes('{"t":"h3","id":"b-sub","text":"소제목"}'), gen);
+  assert.ok(!gen.includes('"t":"h2"'));
+  assert.equal(cli(d, '--check', 'help').status, 0);
 });
 
 test('ids 누락: md가 ids.json에 없거나 ids의 md가 없으면 1', () => {

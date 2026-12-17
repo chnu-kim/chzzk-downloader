@@ -158,6 +158,12 @@ test('원천 전체 규칙: <·탭·CR·끝 줄바꿈·첫 줄 제목·도움말
   throws('# t\n\n### 작은 {#a}\n', /## 가 있어야/);
 });
 
+test("headings 'sub'(도움말, UI 개편 F2-M2): ## 는 h3 블록, ### 는 오류", () => {
+  assert.deepEqual(blocks('문단.\n\n## 소제목 {#a-b}\n\n둘째.\n', { headings: 'sub' }).slice(1, 2), [{ t: 'h3', id: 'a-b', text: '소제목' }]);
+  throws('# t\n\n### 작은 {#a}\n', /소제목은 `## `만/, { headings: 'sub' });
+  throws('# t\n\n## 절\n', /\{#id\}/, { headings: 'sub' });
+});
+
 test('linkErrors: 경로 표와 앵커 표로 확인하고 #id는 자기 장을 본다', () => {
   const paths = new Set(['/help', '/docs/a']);
   const anchors = new Map([['/help', new Set(['x'])], ['/docs/a', new Set(['y'])]]);

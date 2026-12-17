@@ -9,6 +9,7 @@ import { HELP } from "../../src/http/help.generated";
 import { LEGAL } from "../../src/http/legal.generated";
 import { FLASH_MAX_AGE, FLOW_MAX_AGE, SESSION_MAX_AGE } from "../../src/core/cookies";
 import { ERASE_CODE_PERIOD_MS } from "../../src/core/erase-code";
+import { CRASH_KEEP_DAYS } from "../../src/core/crash";
 import { CONSTS, inlineText, keepJoins } from "../../src/http/markup";
 import { APP_LICENSE, LICENSES } from "../../src/http/licenses.generated";
 import { HELP_GROUPS, HELP_GROUP_LABELS, HELP_REPORT_ID, LICENSE_FACTS, THIRD_PARTY_ID, helpGroups } from "../../src/http/reading-view";
@@ -127,6 +128,20 @@ const navOfCrumbs = (t: string): string => /<nav class="crumbs"[\s\S]*?<\/nav>/.
 
 describe("/help", () => {
   const helpText = async (): Promise<string> => (await new Browser().get("/help")).text();
+
+  it("문제 보고 절 안 소제목(UI 개편 F2-M2, C-f2-18): 자동 보내기 동의·철회는 #report 절 안의 h3이다", async () => {
+    const t = await helpText();
+    const section = /<section class="help-topic"[^>]*><h2 id="report">[\s\S]*?<\/section>/.exec(t)?.[0] ?? "";
+    expect(section).toContain('<h3 id="report-auto-send">오류 기록을 자동으로 보내기</h3>');
+    expect(section).toContain("스위치를 끄면 아직 보내지 않은 기록도 보내지 않습니다.");
+    // 도움말 원천의 소제목은 모두 h3이고(주제 절이 h2) 장 id를 접두로 둔다
+    for (const h of HELP) {
+      for (const b of h.blocks) {
+        expect(b.t).not.toBe("h2");
+        if (b.t === "h3") expect(b.id.startsWith(`${h.id}-`)).toBe(true);
+      }
+    }
+  });
   const sectionOf = (t: string, id: string): string => new RegExp(`<section class="help-topic"><h2 id="${id}">([\\s\\S]*?)</section>`).exec(t)?.[1] ?? "";
 
   it("h1 다음은 요지(helpIntro) 한 문단이고, 차례는 묶음 이름 + 절 링크다(묶음 순서 = HELP_GROUPS)", async () => {
@@ -162,12 +177,14 @@ describe("/help", () => {
     expect(order).toEqual(HELP_GROUPS.flatMap((g) => g.ids));
     expect(order.at(-1)).toBe(HELP_REPORT_ID);
     expect(t).not.toContain("<details");
-    // id는 절 h2, 차례 이름(help-toc-title·toc-묶음), 표 caption(<id>-table-N)에만 있다(본문 안내에 id가 새지 않는다)
+    // id는 절 h2, 장 안 소제목 h3(<장 id>-…, UI 개편 F2-M2), 차례 이름(help-toc-title·toc-묶음), 표 caption(<id>-table-N)에만 있다(본문 안내에 id가 새지 않는다)
     const main = /<main [^>]*>([\s\S]*)<\/main>/.exec(t)?.[1] ?? "";
+    const subs = HELP.flatMap((a) => a.blocks.flatMap((b) => (b.t === "h3" ? [b.id] : [])));
     const allowed = new Set([...HELP.map((a) => a.id), "toc-title", ...HELP_GROUPS.map((g) => `toc-${g.key}`)]);
     for (const m of main.matchAll(/<(\w+)[^>]* id="([^"]+)"/g)) {
       const id = m[2] ?? "";
       if (/^[a-z0-9-]+-table-\d+$/.test(id)) continue;
+      if (m[1] === "h3" && subs.includes(id)) continue;
       expect(allowed.has(id), id).toBe(true);
     }
   });
@@ -278,7 +295,23 @@ describe("/privacy", () => {
       DELEGATIONS_MAX,
       ERASE_CODE_DAYS: ERASE_CODE_PERIOD_MS / DAY,
       ERASE_CODE_MAX_DAYS: (2 * ERASE_CODE_PERIOD_MS) / DAY,
+      CRASH_KEEP_DAYS,
     });
+  });
+
+  it("앱 오류 기록 절(UI 개편 F2-M2, DC-F2.7·F2.13): 제1조 안 #crash, 보유 일수 = Worker 상수, 기기 절의 옛 '오류 보고 기능 없음' 문장은 고쳐졌다", async () => {
+    const t = await page();
+    expect(CONSTS.CRASH_KEEP_DAYS).toBe(CRASH_KEEP_DAYS);
+    // 절은 제1조(collect)와 제2조(use) 사이의 h3다
+    const at = t.indexOf('<h3 id="crash">앱 오류 기록</h3>');
+    expect(at).toBeGreaterThan(t.indexOf('<h2 id="collect">'));
+    expect(at).toBeLessThan(t.indexOf('<h2 id="use">'));
+    expect(count(t, /id="crash"/g)).toBe(1);
+    expect(t).toContain(`받은 날짜만 남기며, ${num(CRASH_KEEP_DAYS)}일 뒤 지웁니다.`);
+    // 통계 문장: 통계 송신은 여전히 없고, 오류 기록은 보내기를 고른 경우만이며 새 절로 잇는다(IP 문장 #ip는 그대로)
+    expect(t).toContain('앱에는 사용 통계를 서버로 보내는 기능이 없습니다. 앱 오류 기록은 이용자가 보내기를 고른 경우에만 보냅니다(<a href="#crash">앱 오류 기록</a> 참고).');
+    expect(t).not.toContain("사용 통계나 오류 보고를 서버로 보내는 기능이 없습니다");
+    expect(t).toContain('<h3 id="ip">');
   });
 
   it("삭제 요청 뒤 남는 것은 약관·처리방침·문서 둘·내 기기·확인 판이 같은 사실이다: 이름은 남지 않고 채널 ID는 차단·끊긴 로그인·관리 기록에 남는다(사이트 개편 5회차 erase-only-block-record-claim)", () => {

@@ -8,7 +8,7 @@
 import type { Locator, Page } from '@playwright/test';
 import type { AppError, AuthStatusDto, ErrorCode, JobDto, Os, ResolvedDto } from '../src/lib/bindings';
 import { liveResolved, resolved, vodResolved } from '../src/test/fixtures';
-import { job, MY_CHANNEL_ID, OTHER_CHANNEL_ID } from '../src/test/jobFixtures';
+import { job, MY_CHANNEL_ID, OTHER_CHANNEL_ID, SAME_PREFIX_TITLES } from '../src/test/jobFixtures';
 import { CHECK_DEBOUNCE_MS, t } from '../e2e/copy';
 import type { App } from '../e2e/fixtures';
 import type { Scenario } from '../e2e/mock/backend';
@@ -33,6 +33,11 @@ export interface VScene {
   release?: string[];
   /** 장면 내내 한 번도 붙으면 안 되는 설정 행 라벨(layout/os-row) */
   neverRows?: string[];
+  /**
+   * 상태 칸 밀림(layout/shift-slot, UI 개편 M6 T29.1): 장면이 준비된 뒤 `slot` 다음 첫 요소를 재고 `act`(불러오기 시작) 뒤 `ready`까지
+   * 기다려 다시 잰다. 정적 점검은 그 뒤 상태(불러오는 중)에서 돈다
+   */
+  shift?: { slot: string; act(app: App, env: Env): Promise<void>; ready(page: Page): Locator };
 }
 
 const SIGNED_IN: AuthStatusDto = {
@@ -98,6 +103,25 @@ const cardScene = (slug: string, id: string, ref: string, r: ResolvedDto, extra:
   // 막힌 이유가 이어질 때까지(디바운스 뒤 파일 확인 → [받기]의 aria-describedby). 없으면 카드만
   ready: (p) => (readyFor ? p.locator(`[aria-describedby="${readyFor}"]`) : p.getByRole('region', { name: r.meta.title })),
 });
+
+// ── 홈 입력(UI 개편 M6, DC-29·DC-30·DC-31) ──
+const SLOW_URL = 'https://chzzk.naver.com/video/7777777';
+const CLIP_URL = 'https://chzzk.naver.com/video/9999999';
+const RECENT_ROWS = [
+  { url: 'https://chzzk.naver.com/video/1111111', title: SAME_PREFIX_TITLES[0], kind: 'rewind' as const, date: '2026-10-03 21:00:00' },
+  { url: 'https://chzzk.naver.com/video/2222222', title: SAME_PREFIX_TITLES[1], kind: 'vod' as const, date: '2026-10-02 20:00:00' },
+  { url: 'https://chzzk.naver.com/clips/3333333', title: '짧은 클립', kind: 'clip' as const, date: null },
+  { url: 'https://chzzk.naver.com/video/4444444', title: '옛 항목(종류 없음)', kind: null, date: null },
+];
+const STATUS_SLOT = '.status-slot';
+const startSlow = {
+  slot: STATUS_SLOT,
+  act: async (app: App) => {
+    await app.page.getByLabel(t('url.label')).fill(SLOW_URL);
+    await btn(app.page, t('common.load')).click();
+  },
+  ready: (p: Page) => p.locator('#url-status').filter({ hasText: t('resolve.loading') }),
+};
 
 const DUP: Partial<Scenario> = { jobs: [job(1, { title: R.meta.title, status: 'queued', output: `/e2e/videos/${R.suggestedFileName}.mp4` })] };
 
@@ -270,6 +294,36 @@ export const EXTRA_SCENES: VScene[] = [
       await app.page.getByRole('menuitem', { name: t('action.remove') }).click();
     },
     ready: (p) => toast(p).first(),
+  },
+  {
+    id: '홈 빈 상태 → 불러오는 중(상태 칸 밀림)',
+    slug: 'x-home-first-loading',
+    ref: 'DF-19 (DC-29 T29.1)',
+    scenario: () => ({ resolveHold: [SLOW_URL] }),
+    ready: (p) => p.getByText(t('list.empty.title')),
+    shift: startSlow,
+  },
+  {
+    id: '홈 최근 영상 → 불러오는 중(목록 있는 불러오는 중, 상태 칸 밀림)',
+    slug: 'x-home-recent-loading',
+    ref: 'DF-19 (DC-29 T29.1·DC-30 T30.5)',
+    scenario: () => ({ resolveHold: [SLOW_URL], settings: { recentVods: RECENT_ROWS } }),
+    ready: (p) => p.getByRole('heading', { name: t('recent.title') }),
+    shift: startSlow,
+  },
+  {
+    id: '홈 클립보드 제안 띠',
+    slug: 'x-home-clipboard',
+    ref: 'DC-31 T31.1',
+    scenario: () => ({ clipboardLink: CLIP_URL }),
+    ready: (p) => p.getByRole('group', { name: t('url.clipboard.title') }),
+  },
+  {
+    id: '홈 최근 영상 + 클립보드 제안 띠(띠가 목록 위)',
+    slug: 'x-home-recent-clipboard',
+    ref: 'DC-31 T31.1',
+    scenario: () => ({ clipboardLink: CLIP_URL, settings: { recentVods: RECENT_ROWS } }),
+    ready: (p) => p.getByRole('group', { name: t('url.clipboard.title') }),
   },
   // ── 갤러리(DF-77·78·79·81·82·83·84·85) ──
   {

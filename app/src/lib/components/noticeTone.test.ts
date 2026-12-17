@@ -29,10 +29,10 @@ function notices(): { file: string; tone: string | null; keys: string[] }[] {
   return out;
 }
 
-/** 톤 표(DC-16 ①, ui-part1 §6): 정보 = info, 막힘·지우는 조건 = warning, 이미 일어난 오류 = danger, 끝남 = success */
+/** 톤 표(DC-16 ①, ui-part1 §6): 정보 = info, 막힘·지우는 조건 = warning, 이미 일어난 오류 = danger, 끝남 = success.
+ *  `resolve.loading`은 Notice가 아니라 홈 상태 칸의 글이 됐다(DC-29, ADR-0058) */
 const TONE_TABLE: Record<string, 'info' | 'success' | 'warning' | 'danger'> = {
   'notice.short': 'info',
-  'resolve.loading': 'info',
   'card.live.body': 'info',
   'conflict.inQueue': 'warning',
   'conflict.partialOther': 'warning',

@@ -11,6 +11,8 @@
 //   toast          토스트 가림 — 토스트가 떠 있을 때 스크롤 영역을 끝까지 내려도 내용(상호작용 요소·글자)이 토스트 밑에 남는다  1.4.10 (DF-41)
 //   clip           잘림 — 읽기 전용 칸의 값이 말줄임 없이 잘림, 글자 줄이 overflow: hidden/clip 조상이나 키보드로 스크롤할 수 없는
 //                  스크롤 영역에 반쯤 잘림(말줄임·line-clamp는 의도)   1.4.4·1.4.10 (DF-59·DF-20)
+//                  (clamp) 글자 크게·아주 크게에서 줄 제한이 없어야 하는 제목(rules.ts CLAMP_FREE)이 잘림   1.4.4 (DF-X06, T86.5·T30.2)
+//   layout/shift-slot 불러오기 시작 전후로 상태 칸 다음 첫 요소의 윗변이 1px 넘게 움직임(장면 shift, DC-29 T29.1, DF-19)
 //   text-inset     글자-테두리 여백 — 테두리가 보이는 상자 안 글자 줄이 테두리 안쪽 변에 닿거나 넘는다(여백 < 1px)  1.4.4·1.4.12 (DF-50·DF-X05·DF-05)
 //   nontext        비텍스트 대비 1.4.11 — 입력 칸 경계·라디오/체크/스위치 표시·아이콘만 있는 단추의 아이콘·진행 막대 트랙과 채움·
 //                  떠 있는 층(토스트) 가장자리의 대비 < 3:1 (DF-81·DF-37·DF-X13). forced-colors에서도 같은 계산(강제된 시스템 색으로)
@@ -67,6 +69,88 @@ export function loadShift(before: RowSnap[], after: RowSnap[]): Finding[] {
   }
   for (const r of after) if (!b.has(r.key)) out.push({ check: 'layout', kind: 'load-shift', sc: '-', selector: r.selector, name: r.key, value: '불러온 뒤 새로 생긴 행(자리 표시 때 없던 행)' });
   return out;
+}
+
+/** 상태 칸 다음 요소의 자리(UI 개편 M6, DC-29 T29.1) */
+export interface SlotSnap {
+  /** 상태 칸 높이 */
+  slot: number;
+  /** 칸 다음에 오는 첫 보이는 요소(칸 밖)의 문서 기준 윗변 */
+  top: number;
+  /** 그 요소 */
+  selector: string;
+}
+
+/**
+ * 페이지 안에서 돈다(직렬화, 바깥 이름을 쓰지 않는다). `slotSel` 칸 다음 첫 보이는 요소에 표시(data-vf-shift)를 남겨
+ * 두 번째 부름이 같은 요소를 재게 한다. 칸이 없으면 null
+ */
+export function slotSnap(slotSel: string): SlotSnap | null {
+  const slot = document.querySelector(slotSel);
+  if (!slot) return null;
+  let el = document.querySelector('[data-vf-shift]') as HTMLElement | null;
+  if (!el) {
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
+    w.currentNode = slot;
+    let n: Node | null;
+    while ((n = w.nextNode())) {
+      const e = n as HTMLElement;
+      if (slot.contains(e)) continue;
+      const r = e.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden') {
+        el = e;
+        break;
+      }
+    }
+    if (!el) return null;
+    el.setAttribute('data-vf-shift', '');
+  }
+  const scrollTop = document.scrollingElement?.scrollTop ?? 0;
+  const desc = (e: Element) => e.tagName.toLowerCase() + (e.id ? `#${e.id}` : '') + [...e.classList].filter((c) => !c.startsWith('svelte-')).map((c) => `.${c}`).join('');
+  return { slot: slot.getBoundingClientRect().height, top: el.getBoundingClientRect().top + scrollTop, selector: `${desc(el.parentElement ?? el)} > ${desc(el)}` };
+}
+
+/**
+ * 상태 칸 밀림(T29.1): 칸 다음 첫 요소의 윗변이 1px 넘게 움직이면 실패. 칸이 사라졌거나(전후 어느 쪽이든) 다음 요소를 못 찾아도 실패다.
+ * 노드 쪽 순수 함수
+ */
+export function shiftSlot(before: SlotSnap | null, after: SlotSnap | null, slotSel: string): Finding[] {
+  if (!before || !after) {
+    return [{ check: 'layout', kind: 'shift-slot', sc: '-', selector: slotSel, name: '', value: `상태 칸 또는 그 다음 요소가 없다(전 ${before ? '있음' : '없음'} · 뒤 ${after ? '있음' : '없음'})` }];
+  }
+  const dy = Math.abs(after.top - before.top);
+  if (dy <= 1) return [];
+  return [{ check: 'layout', kind: 'shift-slot', sc: '-', selector: after.selector, name: '', value: `불러오기 시작 전후로 상태 칸 아래 첫 요소가 ${dy.toFixed(1)}px 움직였다(칸 높이 ${before.slot.toFixed(1)} → ${after.slot.toFixed(1)})` }];
+}
+
+/**
+ * 줄 제한 없는 제목(T86.5·T30.2, `clip/clamp`): 글자 크게·아주 크게(data-text-scale)에서 `sels` 요소가 줄 수 제한·말줄임으로
+ * 잘리면 실패. 기본 배율은 2줄 제한이 규칙이라 보지 않는다. 페이지 안에서 돈다(window.__vf 필요)
+ */
+export function clampFree(sels: string[]): { findings: Finding[]; examined: number } {
+  const findings: Finding[] = [];
+  if (!document.documentElement.hasAttribute('data-text-scale')) return { findings, examined: 0 };
+  let examined = 0;
+  for (const el of document.querySelectorAll<HTMLElement>(sels.join(', '))) {
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) continue;
+    examined++;
+    const cs = getComputedStyle(el);
+    const clamp = cs.getPropertyValue('-webkit-line-clamp');
+    const cutY = el.scrollHeight > el.clientHeight + 1;
+    const cutX = el.scrollWidth > el.clientWidth + 1 && cs.textOverflow === 'ellipsis';
+    if (cutY || cutX) {
+      findings.push({
+        check: 'clip',
+        kind: 'clamp',
+        sc: '1.4.4',
+        selector: window.__vf.sel(el),
+        name: window.__vf.name(el).slice(0, 30),
+        value: `글자를 키운 배율에서 제목이 잘렸다(line-clamp ${clamp || 'none'}, 세로 ${el.scrollHeight}/${el.clientHeight}, 가로 ${el.scrollWidth}/${el.clientWidth})`,
+      });
+    }
+  }
+  return { findings, examined };
 }
 
 declare global {

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // 입력 영역(system/patterns.md §14.1·§14.2): 입력줄(sticky) · 붙여넣기 힌트 · 클립보드 제안 · 불러오는 중 한 줄 ·
+  // 입력 영역(system/patterns.md §14.1·§14.2): 입력줄(sticky) · 상태 칸(힌트·불러오는 중·오류) · 클립보드 제안 ·
   // 영상 카드 · 최근 영상 · 드롭. 래퍼 요소를 두지 않는다: 입력줄의 sticky가 이 아래의 목록까지 붙어 있으려면
   // 입력줄의 부모가 목록과 같은 열이어야 해서다(HomeView가 이 컴포넌트와 목록을 같은 열에 둔다).
   import { onDestroy, onMount, tick, untrack } from 'svelte';
@@ -12,13 +12,12 @@
   import { copyReport } from '../../report';
   import { CopiedLabel } from '../../copyFeedback.svelte';
   import { shortcutText } from '../../platform';
-  import { shouldSuggestClipboard } from '../../receive';
+  import { shouldSuggestClipboard, URL_STATUS_ID } from '../../receive';
   import { platform } from '../../stores/platform.svelte';
   import { resolver } from '../../stores/resolve.svelte';
   import { settings } from '../../stores/settings.svelte';
   import { ui } from '../../stores/ui.svelte';
   import { useDelayedLoading } from '../../useDelayedLoading.svelte';
-  import Notice from '../ui/Notice.svelte';
   import ClipboardSuggestion from './ClipboardSuggestion.svelte';
   import DropOverlay from './DropOverlay.svelte';
   import RecentList from './RecentList.svelte';
@@ -56,10 +55,10 @@
   });
 
   const loading = $derived(resolver.state.kind === 'loading');
-  // 불러오는 중 한 줄은 LOADER_DELAY_MS 뒤에야 뜬다(빨리 끝나면 한 번도 보이지 않는다, patterns.md §2.2)
-  const loadingLine = useDelayedLoading(() => loading);
-  // 힌트·최근 영상은 카드가 열렸거나 불러오는 중이면 숨긴다(높이 520 예산, patterns.md §17-10)
-  const idleLike = $derived(resolver.state.kind !== 'ready' && !loading);
+  // 상태 칸의 불러오는 중 글과 [불러오기] → [취소]는 LOADER_DELAY_MS 뒤에야 바뀐다(빨리 끝나면 한 번도 보이지 않는다,
+  // patterns.md §2.2·§14.2, DC-29). 끝나면 곧바로 거둔다: 남은 [취소]가 아무 일도 하지 않는 순간이 없게 최소 유지를 쓰지 않는다
+  const delayed = useDelayedLoading(() => loading);
+  const slow = $derived(loading && delayed.visible);
 
   const showSuggestion = $derived(
     shouldSuggestClipboard(suggestion, {
@@ -73,6 +72,18 @@
     return resolver.input.trim() === '' && resolver.idle;
   }
 
+  // 포인터 누름 중에는 띠를 넣지 않는다(DC-31): 창 밖에서 최근 목록 [다시 열기]를 눌러 창 포커스를 얻으면, 누름과 뗌 사이에
+  // 띠가 끼어 목록이 밀리고 뗀 자리가 다른 행이 된다. 누름이 끝나고 그 click 처리까지 돈 뒤(다음 태스크) 넣는다.
+  // 키보드·Alt+Tab으로 얻은 포커스는 누름이 없으니 곧바로 넣는다
+  let pressing = false;
+  /** 누름 동안 받아 둔 클립보드 답(undefined = 없음) */
+  let held: string | null | undefined;
+
+  function offer(link: string | null) {
+    // 묻는 사이·누름 사이 사용자가 입력했거나 불러오기를 시작했을 수 있다
+    suggestion = shouldSuggestClipboard(link, { inputEmpty: canSuggest(), idle: true, dismissed }) ? link : null;
+  }
+
   // 창이 포커스를 얻을 때 클립보드에 치지직 주소가 있는지 Rust에 묻는다(글 자체는 Rust 밖으로 나오지 않는다).
   async function checkClipboard() {
     if (!canSuggest()) return;
@@ -82,8 +93,32 @@
     } catch {
       return;
     }
-    // 묻는 사이 사용자가 입력했을 수 있다
-    suggestion = shouldSuggestClipboard(link, { inputEmpty: canSuggest(), idle: true, dismissed }) ? link : null;
+    if (pressing) held = link;
+    else offer(link);
+  }
+
+  function pressStart() {
+    pressing = true;
+  }
+
+  function pressEnd() {
+    if (!pressing) return;
+    pressing = false;
+    if (held === undefined) return;
+    const link = held;
+    held = undefined;
+    // 그 누름의 click 처리기가 먼저 돌게 한다: 창에 거품으로 올라온 click(대상의 처리기 뒤)에서 넣는다.
+    // click이 없는 누름(끌기·취소)은 다음 그리기 앞에서 넣는다(click은 pointerup과 같은 태스크라 그보다 늦지 않다)
+    let done = false;
+    const place = () => {
+      if (done) return;
+      done = true;
+      window.removeEventListener('click', place);
+      if (!pressing) offer(link);
+      else held = link;
+    };
+    window.addEventListener('click', place);
+    requestAnimationFrame(place);
   }
 
   function loadSuggestion() {
@@ -168,6 +203,10 @@
     void checkClipboard();
     const onfocus = () => void checkClipboard();
     window.addEventListener('focus', onfocus);
+    // 누름은 잡는 단계에서 본다(안쪽 처리기가 전파를 멈춰도 놓치지 않게)
+    window.addEventListener('pointerdown', pressStart, true);
+    window.addEventListener('pointerup', pressEnd, true);
+    window.addEventListener('pointercancel', pressEnd, true);
     // Esc: 불러오기 취소 → 카드·오류 닫기(patterns.md §8)
     const off = ui.onEscape(() => {
       const kind = resolver.state.kind;
@@ -178,6 +217,9 @@
     });
     return () => {
       window.removeEventListener('focus', onfocus);
+      window.removeEventListener('pointerdown', pressStart, true);
+      window.removeEventListener('pointerup', pressEnd, true);
+      window.removeEventListener('pointercancel', pressEnd, true);
       off();
     };
   });
@@ -185,36 +227,39 @@
 
 <DropOverlay {ondropurl} />
 
-<UrlBar />
+<UrlBar cancelable={slow} oncancel={() => resolver.cancel()} />
 
 <div class="below">
-  {#if resolver.state.kind === 'error'}
-    <ResolveError
-      error={resolver.state.error}
-      cookiesEnabled={settings.cookiesEnabled}
-      naverCookiesSaved={settings.naverCookiesSaved}
-      cookiesAtFailure={resolver.state.cookiesAtFailure}
-      reportCopied={reportCopied.on}
-      onaction={(a) => resolver.state.kind === 'error' && onaction(a, resolver.state.error)}
-    />
-  {/if}
-
-  {#if idleLike}
-    <p class="hint">{t('url.pasteHint', { paste: shortcutText(platform.os, 'paste') })}</p>
+  <!-- 상태 칸(DC-29, patterns.md §14.2): 주소 칸 바로 아래 한 자리. 힌트 ↔ 불러오는 중 글이 번갈아 쓰고 오류는 힌트를 대신한다.
+       높이는 두 글 가운데 긴 쪽(겹쳐 둔 안 보이는 글이 자리를 잡는다)이라 불러오기를 시작해도 아래가 밀리지 않는다.
+       role=status는 늘 있는 빈 영역이고 불러오는 중 글만 그 안에 넣는다. 카드가 열리면(ready) 칸째 빠진다 -->
+  {#if resolver.state.kind !== 'ready'}
+    <div class="status-slot">
+      <!-- 첫 자식: 같은 칸에 겹친 형제(힌트·오류 알림)가 위에 칠해진다. 빈 영역이 오류 알림의 ✕를 덮지 않게 -->
+      <p id={URL_STATUS_ID} class="layer hint" role="status">{#if slow}{t('resolve.loading')}{/if}</p>
+      {#if resolver.state.kind === 'error'}
+        <div class="layer">
+          <ResolveError
+            error={resolver.state.error}
+            cookiesEnabled={settings.cookiesEnabled}
+            naverCookiesSaved={settings.naverCookiesSaved}
+            cookiesAtFailure={resolver.state.cookiesAtFailure}
+            reportCopied={reportCopied.on}
+            onaction={(a) => resolver.state.kind === 'error' && onaction(a, resolver.state.error)}
+          />
+        </div>
+      {:else}
+        <p class="layer hint" class:off={!resolver.idle} aria-hidden={resolver.idle ? undefined : 'true'}>
+          {t('url.pasteHint', { paste: shortcutText(platform.os, 'paste') })}
+        </p>
+        <!-- 불러오는 중 글 자리 잡기: 글 노드 없이 가상 요소로 그린다(같은 글을 찾는 시험·낭독에 잡히지 않게) -->
+        <p class="layer hint off sizer" aria-hidden="true" data-text={t('resolve.loading')}></p>
+      {/if}
+    </div>
   {/if}
 
   {#if showSuggestion && suggestion}
     <ClipboardSuggestion link={suggestion} onload={loadSuggestion} ondismiss={dismissSuggestion} />
-  {/if}
-
-  {#if loading && loadingLine.visible}
-    <Notice
-      variant="inline"
-      tone="info"
-      actions={[{ id: 'cancel', label: t('common.cancel'), onclick: cancel }]}
-    >
-      {t('resolve.loading')}
-    </Notice>
   {/if}
 
   {#if resolver.state.kind === 'ready'}
@@ -230,8 +275,14 @@
         />
       {/key}
     </div>
-  {:else if idleLike}
-    <RecentList items={settings.dto?.recentVods ?? []} onreopen={(url) => void resolver.load(url)} />
+  {:else}
+    <!-- 불러오는 동안에도 같은 자리·같은 높이로 남고 [다시 열기]만 막힌다(DC-30). 막힌 이유는 상태 칸의 불러오는 중 글 -->
+    <RecentList
+      items={settings.dto?.recentVods ?? []}
+      busy={loading}
+      busyReason={URL_STATUS_ID}
+      onreopen={(url) => void resolver.load(url)}
+    />
   {/if}
 </div>
 
@@ -243,6 +294,20 @@
   }
   .card-slot {
     margin-top: var(--space-24);
+  }
+  /* 겹친 글이 한 칸(grid 1/1)을 나눠 쓴다: 칸 높이 = 가장 긴 글 */
+  .status-slot {
+    display: grid;
+  }
+  .layer {
+    grid-area: 1 / 1;
+    min-width: 0;
+  }
+  .off {
+    visibility: hidden;
+  }
+  .sizer::before {
+    content: attr(data-text);
   }
   .hint {
     margin: 0;

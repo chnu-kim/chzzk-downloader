@@ -4,8 +4,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { walkFocus } from './focus-walk';
 import { forcedStateChecks } from './forced-states';
 import { installHelpers, type Finding, type StaticResult } from './page-checks';
-import { installHelpers2, loadShift, type Static2Result } from './layout-checks';
-import { ONE_LINE, TARGETS } from './rules';
+import { clampFree, installHelpers2, loadShift, shiftSlot, slotSnap, type Static2Result } from './layout-checks';
+import { CLAMP_FREE, ONE_LINE, TARGETS } from './rules';
 
 // 이 파일의 시험은 한 worker에서 차례로 돈다: 4 worker로 나눠 돌리면 포커스(:focus-visible)·비텍스트 시험이 가끔 다르게 나왔다(2026-12-16, 3/27 실패 → 다시 돌리면 통과)
 test.describe.configure({ mode: 'default' });
@@ -699,4 +699,40 @@ test('정렬선: 행 안 알림의 단추는 알림 내용 상자에 맞추고, 
   expect(hit(r, 'align', 'edge-inline', /good-in-notice/)).toBe(false);
   expect(hit(r, 'align', 'edge-inline', /good-wrapped/)).toBe(false);
   expect(hit(r, 'align', 'edge-inline', /bad-inset/)).toBe(true);
+});
+
+// UI 개편 M6(DC-29 T29.1): 불러오기를 시작하며 칸 높이가 바뀌어 아래가 밀리면 잡고, 겹친 글로 높이를 잡아 둔 쌍둥이는 잡지 않는다
+test('상태 칸 밀림: 힌트 → 더 큰 불러오는 중 상자로 바뀌어 아래가 밀리면 잡고, 높이를 고정한 쌍둥이는 잡지 않는다', async ({ page }) => {
+  const html = (fixed: boolean) => `<div class="slot" style="${fixed ? 'display:grid' : ''}"><p class="a" style="margin:0;grid-area:1/1">힌트</p>${fixed ? '<p style="margin:0;grid-area:1/1;visibility:hidden">불러오는 중</p>' : ''}<p class="b" style="margin:0;grid-area:1/1"></p></div><section class="next" style="height:40px">목록</section>`;
+  const go = async (fixed: boolean) => {
+    await run2(page, html(fixed));
+    const before = await page.evaluate(slotSnap, '.slot');
+    await page.evaluate((f) => {
+      const a = document.querySelector('.a') as HTMLElement;
+      if (f) a.style.visibility = 'hidden';
+      else a.remove();
+      // 고정 안 된 쪽은 테두리 있는 알림 상자(옛 Notice)처럼 더 높다
+      (document.querySelector('.b') as HTMLElement).outerHTML = f ? '<p class="b" style="margin:0;grid-area:1/1">불러오는 중</p>' : '<p class="b" style="margin:0;padding:12px;border:1px solid">불러오는 중</p>';
+    }, fixed);
+    return shiftSlot(before, await page.evaluate(slotSnap, '.slot'), '.slot');
+  };
+  expect((await go(false)).some((f) => f.check === 'layout' && f.kind === 'shift-slot' && /section\.next/.test(f.selector))).toBe(true);
+  expect(await go(true)).toEqual([]);
+  // 칸이 사라지면(전후 어느 쪽이든) 실패
+  expect(shiftSlot(null, { slot: 20, top: 0, selector: 'x' }, '.slot').length).toBe(1);
+});
+
+// UI 개편 M6(DC-30 T30.2 · DC-86 T86.5): 글자를 키운 배율에서 제목이 두 줄 제한으로 잘리면 잡고, 제한을 푼 쌍둥이·기본 배율은 잡지 않는다
+test('줄 제한 제목: 크게에서 line-clamp로 잘린 .recent-title·.video-title을 잡고, 풀린 쌍둥이와 기본 배율은 잡지 않는다', async ({ page }) => {
+  const long = '금요 저녁 방송 - 신작 게임 첫 플레이 전체 다시보기 모음 오프닝부터 엔딩까지 쉬지 않고 달린 날 (1부)';
+  const clamp = 'display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden';
+  await run2(page, `<div style="width:200px"><span class="recent-title bad-r" style="${clamp}">${long}</span><h3 class="video-title bad-v" style="${clamp}">${long}</h3><span class="recent-title good-r" style="display:block">${long}</span></div>`);
+  // 기본 배율(data-text-scale 없음)은 두 줄 제한이 규칙이라 보지 않는다
+  expect((await page.evaluate(clampFree, CLAMP_FREE)).findings).toEqual([]);
+  await page.evaluate(() => document.documentElement.setAttribute('data-text-scale', 'x-large'));
+  const r = await page.evaluate(clampFree, CLAMP_FREE);
+  expect(r.examined).toBe(3);
+  expect(r.findings.some((f) => f.check === 'clip' && f.kind === 'clamp' && /bad-r/.test(f.selector))).toBe(true);
+  expect(r.findings.some((f) => /bad-v/.test(f.selector))).toBe(true);
+  expect(r.findings.some((f) => /good-r/.test(f.selector))).toBe(false);
 });

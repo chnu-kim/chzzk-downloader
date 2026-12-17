@@ -158,7 +158,7 @@
 |---|---|---|
 | 0~100ms | 눌림 상태만(`:active`). 다른 표시 없음 | NN/g 0.1초(`E-KO-B1`), RAIL 100ms(g-launch §2.3) |
 | ~300ms | **아무것도 보이지 않는다.** 로딩 표시를 띄우지 않는다 | 디자인 시스템 수렴값 200~300ms(g-launch §2.2, 관행이지 표준이 아님) [잠정] |
-| 300ms 넘음 | 로딩 표시 시작. 한 번 뜨면 **400ms 이상** 유지(깜박임 방지) | 같은 문서 R4 [잠정] |
+| 300ms 넘음 | 로딩 표시 시작. 한 번 뜨면 **400ms 이상** 유지(깜박임 방지). 예외: 홈 상태 칸의 불러오는 중 글과 [불러오기] → [취소]는 끝나면 곧바로 거둔다(아무 일도 하지 않는 [취소]가 남지 않게, ADR-0058) | 같은 문서 R4 [잠정] |
 | 1초 넘음 | 무엇을 하는지 반드시 보인다("영상 정보를 불러오는 중이에요…") | NN/g 1초 |
 | 10초 넘을 것으로 예상 | 퍼센트·남은 시간·[취소] | NN/g 10초, C5 |
 | 1초 미만에 끝남 | 로딩 표시를 한 번도 보이지 않은 것이 정상 | NN/g 스켈레톤 표 "1초 미만은 표시 없음" |
@@ -170,8 +170,8 @@
 | 화면·영역 | empty | loading | partial | error | success | stale |
 |---|---|---|---|---|---|---|
 | 홈 · 다운로드 목록 | 빈 상태 그룹(§14.1) | 첫 그림은 `jobs.json`을 읽어 **즉시** 그린다. `LOADER_DELAY_MS` 넘게 비어 있으면 행 모양 스켈레톤 3개(제목 줄 + 상태 줄, `--surface-2` 막대) | 완료인데 파일 없음(`missing`): ✓ 대신 `triangle-alert` `--warning-ink` + `job.completedMissing`("완료 · 파일 없음") + 본문 `job.completedMissing.body` + [폴더에서 보기] [처음부터 다시 받기] | 행 실패(§10.3) | 행 상태 `job.status.completed` | 앱 시작·창 포커스 때 `missing`을 다시 확인한다(`G-REPEAT-R5`) |
-| 홈 · 최근 영상 | 힌트 한 줄만(목록 없음) | 없음(로컬 값) | — | — | — | — |
-| 홈 · 영상 정보(불러오기) | 카드 없음 | [불러오기] 버튼이 `loading`(안에 스피너, 폭 유지) + 입력 잠금 + 입력줄 아래 한 줄 `resolve.loading`("영상 정보를 불러오는 중", 스피너 없음 — 한 사건에 스피너 하나) [취소](§14.2). **스켈레톤 카드는 쓰지 않는다**(§17-2) | 카드 안 경고(같은 이름·받다 만 파일·본인 영상 아님) | 입력줄 아래 인라인(§10.2) | 카드 열림, 포커스는 카드 제목 | — |
+| 홈 · 최근 영상 | 힌트 한 줄만(목록 없음) | 없음(로컬 값). 영상을 불러오는 동안 같은 자리·같은 높이, [다시 열기] `aria-disabled`(ADR-0059) | — | — | — | — |
+| 홈 · 영상 정보(불러오기) | 카드 없음 | 입력 잠금. `LOADER_DELAY_MS` 뒤 [불러오기] 단추 자리가 같은 폭의 [취소](secondary, 빨강 금지)로 바뀌고 상태 칸(주소 칸 바로 아래 한 자리)에 `resolve.loading`("영상 정보를 불러오는 중", `role=status`) 글. 스피너 없음. 상태 칸 높이는 힌트와 같은 자리라 아래가 밀리지 않는다(§14.2, ADR-0058). **스켈레톤 카드는 쓰지 않는다**(§17-2) | 카드 안 경고(같은 이름·받다 만 파일·본인 영상 아님) | 상태 칸에서 힌트를 대신하는 인라인(§10.2) | 카드 열림(상태 칸은 빠진다), 포커스는 카드 제목 | — |
 | 설정 | — | 값 자리 스켈레톤(`--surface-2` 막대, 컨트롤 폭) + 컨트롤 비활성. **가짜 기본값을 보이지 않는다** | 쿠키 "저장된 값 없음"은 partial이 아니라 정상 값 | 저장 실패 → B2 배너(저장이 즉시 저장이라 행 아래 둘 수 없다). 쿠키 저장 실패 → [저장] 아래 인라인 | 쿠키 "저장됨" + 토스트 한 번 | 정보 "마지막 확인 {time}" |
 | 로그인(§13) | idle | `checking`(최대 `AUTH_CHECK_TIMEOUT_MS`, foundations §14) → 스피너 + `auth.checking`("로그인 상태 확인 중") | — | denied·expired·revoked·network·server | 홈으로 전환 + `toast.signedIn`("‘{channelName}’ 채널로 로그인했어요") 한 번 | 유예 중 `account.offline`("오프라인 · {until}까지 사용 가능") 배지(계정 슬롯) |
 | 업데이트(§12) | 배너 없음 | 배너 B4 진행 `update.downloading`("업데이트 받는 중 · 42%") | — | 배너 warning `update.failed` + `common.keepUsing` | 재시작 | 설정 › 정보 "마지막 확인 {time}" |
@@ -425,6 +425,8 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 | 드롭 | 창 어디든. 드래그 중에는 종류(`text/uri-list`·`text/plain`, `Files` 없음)만 보고 `DropOverlay`(`components.md` §2.27)를 띄우고 `drop`에서 추출 | `G-IME-R8`, `app.md` 구현 중 변경 42 |
 | 클립보드 제안 | 창이 **블러 뒤 첫 포커스**를 받을 때 Rust가 클립보드를 읽어 치지직 주소면 입력줄 아래 `Notice variant=inline tone=neutral icon=clipboard-paste`(`url.clipboard.title` + 주소 + [불러오기] secondary sm + [×]). macOS는 `accessBehavior == alwaysAllow`일 때만, 아니면 끔. 같은 값은 한 번만 | README D56, `G-IME-R6` |
 | 최근 영상 [다시 열기] | 곧바로 불러온다 | `app.md` §8.10 |
+
+클립보드 제안 띠는 창 포커스가 포인터 누름 동안 생기면 그 누름의 `pointerup`·`click` 처리가 끝난 뒤에 들어간다(누름과 뗌 사이에 끼어 뗀 자리가 바뀌지 않게). 키보드·Alt+Tab 포커스는 곧바로. 자리는 상태 칸 아래·최근 목록 위다(ADR-0023 보충, DC-31).
 
 규칙:
 1. **다섯 경로는 한 추출기를 거친다.** 앞뒤 글·줄바꿈·괄호·따옴표·끝 구두점·붙은 조사를 견디고, 판정은 코어 `parse_content_url`이 한다. 추출에 성공하면 입력칸을 정리된 주소로 바꾼다. 실패하면 "글에서 치지직 주소를 찾지 못했어요"(인라인, 입력 보존)(`G-IME-R1`·`G-IME-R2`). 강제: `rust`·`frontend`(같은 골든 JSON `testdata/synthetic/url-extract.json`).
@@ -688,11 +690,11 @@ Worker 쪽 확인 페이지(`loginWarning` + [계속], 확인 코드 없음)와 
 | 툴바 안쪽 정렬 | 툴바의 왼쪽 글자 x와 오른쪽 아이콘 상자 x(끝자리 보정 뒤)는 열의 안쪽 x와 같다. 960 창에서 열이 가운데(좌우 80)면 툴바 내용도 그 열 안에 든다 | README D24 "툴바 안쪽·배너·토스트·대화상자 같은 열 기준"(`A-VIS-02`~`A-VIS-04`) |
 | 열 | `--content-max` 800(가장자리 20 포함, 안쪽 760), 가운데. 위 `--space-16`, 아래 `--space-32` | README D24(사용자 결정 5), ADR-0001 |
 | 입력줄 | `TextField` 28 + [불러오기](secondary 28, `loading` 가능), 사이 `--gap-sibling` 8. 스크롤 영역 `.main` 안 열 위에서 `position: sticky; top: 0`, 배경 `--bg`, 아래 `--space-8` 패딩, `--z-sticky` | foundations §7.2(sticky 주소 입력줄), `A-FEAT-R2`(520 높이에서 입력줄이 밀려 나감) |
-| 힌트 | `url.pasteHint` caption 12 `--fg-muted`, 입력줄 아래 `--gap-label` 6. placeholder는 `url.placeholder`("치지직 영상 주소")라 힌트와 같은 말을 되풀이하지 않는다. 카드가 열리면 숨김 | §2.4, §15(520 예산) |
+| 상태 칸(힌트) | 입력줄 바로 아래 한 자리(ADR-0058). idle은 `url.pasteHint` caption 12 `--fg-muted`, 불러오는 중은 `resolve.loading`(같은 모양, `role=status` 안), 오류는 힌트를 대신하는 인라인 알림. 높이는 두 글 가운데 긴 쪽(겹쳐 둔 안 보이는 글). placeholder는 `url.placeholder`("치지직 영상 주소")라 힌트와 같은 말을 되풀이하지 않는다. 카드가 열리면 칸째 빠진다 | §2.4, §15(520 예산), DC-29 |
 | 섹션 | 섹션 제목 body 13 600 `--fg`(h2), 오른쪽 보조 동작 ghost 24(`.edge-end`). 섹션 사이 `--space-24`, 제목↔그룹 `--gap-label` 6 | foundations §3.2(섹션 13·600 < 카드 15 < 화면 17), `A-FEAT-E3`(최근 영상 13/500 muted → 섹션 제목과 같은 급) |
 | 그룹 머리(`list.group.running`·`queued`·`stopped`·`completed`: 받는 중 {n} · 대기 중 {n} · 받다 만 {n} · 완료 {n}) | caption 12 600 `--fg-muted`(h3), 숫자 tabular. 위 `--space-16` 아래 `--gap-label` 6. 첫 그룹은 위 0 | foundations §3.2(그룹 머리 600, 개수는 12px 보조색 허용 목록) |
 | 그룹 상자 | `--surface`, `1px solid --separator`, `--radius-group` 10. 안의 행 사이 `1px solid --separator` | foundations §6.3 |
-| 최근 영상 | 행 `--row-h` 36, 제목 body 13 말줄임 + 둘째 줄 caption `--fg-muted` "{kind} · {date}"(같은 이름의 회차 구별) + [다시 열기](ghost 24, `.edge-end`). 최대 `RECENT_MAX` 5개. hover `--surface-2`, 눌림 `--surface-pressed` | judgment §2.2-1(B의 T7), README D21, `G-REPEAT-R9` |
+| 최근 영상 | 행 `--row-h` 36, 제목 body 13 기본 배율 두 줄 + 끝 말줄임(잘렸을 때만 포인터 툴팁, 큰 글자는 줄 제한 없음·툴팁 없음, ADR-0059) + 둘째 줄 caption `--fg-muted` "{kind} · {date}"(같은 이름의 회차 구별) + [다시 열기](ghost 24, `.edge-end`). 최대 `RECENT_MAX` 5개. hover `--surface-2`, 눌림 `--surface-pressed` | judgment §2.2-1(B의 T7), README D21, `G-REPEAT-R9` |
 | 완료 그룹 접힘 | 완료 11개부터 기본 접힘(`Disclosure`, 삼각형 왼쪽), 머리에 "완료 23" + 최근 5개 미리보기 | README D39 |
 | 가로 스크롤 | 어디에도 없다 | `design-gallery` |
 
@@ -717,10 +719,10 @@ Worker 쪽 확인 페이지(`loginWarning` + [계속], 확인 코드 없음)와 
   └──────────────────────────────────────────────────────────────────┘
   목록을 비운 뒤에는 한 줄만: "다운로드 목록이 비어 있어요"(list.cleared)
 
-(b) 불러오는 중 — 입력 잠금, 버튼 loading, 아래 한 줄
-┌─ https://chzzk.naver.com/video/1234567 ──────────────── [ ◌ ] ┐ 28   [불러오기] loading(폭 유지)
-  영상 정보를 불러오는 중                                    [취소]     resolve.loading, Notice inline neutral(스피너 없음), LOADER_DELAY_MS 뒤 등장
-  (최근 영상은 숨김)
+(b) 불러오는 중 — 입력 잠금, [불러오기] 자리가 [취소], 상태 칸에 한 줄(ADR-0058)
+┌─ https://chzzk.naver.com/video/1234567 ──────────────── [ 취소 ] ┐ 28   같은 단추, 같은 폭, secondary(빨강 금지), LOADER_DELAY_MS 뒤
+  영상 정보를 불러오는 중                                                   상태 칸 role=status, resolve.loading caption muted(스피너 없음)
+  (최근 영상은 같은 자리·같은 높이, [다시 열기] aria-disabled)
 
 (c) 영상 카드 — 그룹 상자, 열 안쪽 760
 ┌──────────────────────────────────────────────────────────────────────┐
@@ -754,7 +756,7 @@ Worker 쪽 확인 페이지(`loginWarning` + [계속], 확인 코드 없음)와 
 
 - 종류 배지·"19"는 중립 면 + 12px 600 `--fg` 글자(README D10). 카드 상단 "불러온 영상"은 섹션 제목 급(13/600)이고 `h2`, 영상 제목은 `h3`(`A-FEAT-E5`·`E6`).
 - 날짜·길이·크기 형식은 `content.md` §7(README D47~D50).
-- (b)의 스켈레톤 카드 폐기 이유: NN/g "단일 모듈은 스피너", `A-VIS-19`(125px → 380px 점프). §17-2. 스피너는 버튼 안 하나뿐이다(한 사건 한 수단).
+- (b)의 스켈레톤 카드 폐기 이유: NN/g "단일 모듈은 스피너", `A-VIS-19`(125px → 380px 점프). §17-2. 불러오는 중 표시는 상태 칸 글 하나뿐이다(한 사건 한 수단, 단추 안 스피너 없음, ADR-0058). 불러오는 동안 [취소] 누름 = 취소(입력 보존), 주소 칸 Enter = 아무 일 없음.
 
 ---
 ### 14.3 작업 목록

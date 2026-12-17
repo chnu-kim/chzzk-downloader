@@ -22,8 +22,8 @@ import { focusLogInit, walkFocus } from './focus-walk';
 import { forcedStateChecks } from './forced-states';
 import { installHelpers, type Finding, type StaticResult } from './page-checks';
 import { installHook } from './ipc-hook';
-import { installHelpers2, loadShift, type Static2Result } from './layout-checks';
-import { applyAllow, ONE_LINE, REGIONS, TARGETS } from './rules';
+import { clampFree, installHelpers2, loadShift, shiftSlot, slotSnap, type Static2Result } from './layout-checks';
+import { applyAllow, CLAMP_FREE, ONE_LINE, REGIONS, TARGETS } from './rules';
 import { EXTRA_SCENES, type VScene } from './scenes-extra';
 
 const require = createRequire(import.meta.url);
@@ -101,6 +101,7 @@ type AnyScene = Pick<Screen, 'id' | 'slug' | 'scenario' | 'os' | 'drive' | 'sett
   ref?: string;
   release?: VScene['release'];
   neverRows?: VScene['neverRows'];
+  shift?: VScene['shift'];
 };
 const ALL: AnyScene[] = [...SCREENS, ...EXTRA_SCENES.map((x) => ({ ...x, ready: x.ready ?? ((p: Page) => p.locator('body')) }))];
 const dup = ALL.map((s) => s.slug).filter((s, i, a) => a.indexOf(s) !== i);
@@ -158,6 +159,22 @@ for (const screen of ALL) {
       notes.push(`장면 준비 실패: ${(e as Error).message.split('\n')[0]}`);
     }
 
+    // 8) 상태 칸 밀림(UI 개편 M6, DC-29 T29.1): 재고 → 불러오기 시작 → 불러오는 중 글까지 기다려 다시 잰다. 정적 점검은 그 뒤 상태에서
+    if (screen.shift && driven) {
+      try {
+        const sh = screen.shift;
+        const before = await page.evaluate(slotSnap, sh.slot);
+        await sh.act(app, env);
+        await sh.ready(page).first().waitFor({ timeout: LOADER_DELAY_MS + 5_000 });
+        await settleAnimations(page);
+        const after = await page.evaluate(slotSnap, sh.slot);
+        examined['shift-slot'] = 1;
+        for (const f of shiftSlot(before, after, sh.slot)) add(f, 'shift');
+      } catch (e) {
+        driven = false;
+        notes.push(`밀림 단계 실패: ${(e as Error).message.split('\n')[0]}`);
+      }
+    }
     await page.evaluate(installHelpers);
     // 탐침(조사용): VERIFY_PROBE=<js 파일>이면 장면이 준비된 순간 그 식을 평가해 probe/<태그>.json과 PNG를 남긴다(판정에는 안 쓴다)
     if (process.env.VERIFY_PROBE) {
@@ -187,6 +204,10 @@ for (const screen of ALL) {
     for (const [k, v] of Object.entries(st2.examined)) examined[k] = v;
     for (const f of st2.findings) add(f, 'base');
     notes.push(...st2.notes);
+    // clip/clamp(T86.5·T30.2): 글자를 키운 배율에서 줄 제한이 없어야 하는 제목
+    const cf = await page.evaluate(clampFree, CLAMP_FREE);
+    examined['clamp-free'] = cf.examined;
+    for (const f of cf.findings) add(f, 'base');
     // 2.4.11: 장면이 끝난 뒤 지금 포커스(키보드 포커스 표시가 뜨는 것)가 화면 밖이거나 덮였는가(DF-21: 확대 뒤 '끝 시각' 칸이 화면 밖)
     const rest = await page.evaluate(() => {
       const el = document.activeElement;

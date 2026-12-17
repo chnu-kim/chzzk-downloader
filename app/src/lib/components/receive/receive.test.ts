@@ -8,8 +8,8 @@ import { signedInAs } from '../../../test/jobFixtures';
 import { actionLabel, errorCopy, helpLinkLabel } from '../../copy/errors';
 import { t } from '../../copy/ko';
 import { shortcutText } from '../../platform';
-import { BLOCK_REASON_ID, CHECK_DEBOUNCE_MS, CHECK_ERROR_ID, qualitySize } from '../../receive';
-import { LOADER_DELAY_MS, LOADER_MIN_MS } from '../../timing';
+import { BLOCK_REASON_ID, CHECK_DEBOUNCE_MS, CHECK_ERROR_ID, qualitySize, URL_STATUS_ID } from '../../receive';
+import { LOADER_DELAY_MS } from '../../timing';
 
 vi.mock('../../api', () => ({
   resolve: vi.fn(),
@@ -1631,36 +1631,86 @@ describe('최근 영상', () => {
   });
 });
 
-describe('불러오는 중 한 줄', () => {
+describe('상태 칸·[취소](DC-29)', () => {
   afterEach(() => {
     vi.useRealTimers();
   });
+  const hint = () => t('url.pasteHint', { paste: shortcutText(platform.os, 'paste') });
+  const statusRegion = () => document.getElementById(URL_STATUS_ID) as HTMLElement;
 
-  it('LOADER_DELAY_MS 안에는 아무것도 없고 넘으면 한 줄과 [취소]가 뜬다. 입력은 잠긴다', async () => {
-    vi.useFakeTimers();
-    vi.mocked(api.resolve).mockReturnValue(new Promise(() => {}));
+  // T29.3: idle에서 role=status 영역이 DOM에 있고 비어 있다
+  it('idle: role=status 영역이 늘 있고 비어 있으며 힌트가 보인다', () => {
     render(InputPanel);
-    void resolver.load('https://chzzk.naver.com/video/1');
-    await vi.advanceTimersByTimeAsync(LOADER_DELAY_MS - 1);
-    expect(screen.queryByText(t('resolve.loading'))).toBeNull();
-    expect(urlInput()).toHaveAttribute('readonly');
-    // 불러오는 중에는 최근 영상·힌트를 숨긴다
-    expect(screen.queryByText(t('recent.title'))).toBeNull();
-    await vi.advanceTimersByTimeAsync(2);
-    expect(screen.getByText(t('resolve.loading'))).toBeInTheDocument();
-    // 스피너는 [불러오기] 안 하나뿐이다(한 줄에는 없다)
-    const line = screen.getByText(t('resolve.loading')).closest('.notice') as HTMLElement;
-    expect(line.querySelector('.spinner')).toBeNull();
-    expect(screen.getByRole('button', { name: t('common.load') })).toHaveAttribute('aria-busy', 'true');
-
-    fireEvent.click(within(line).getByRole('button', { name: t('common.cancel') }));
-    expect(resolver.state.kind).toBe('idle');
-    expect(screen.queryByText(t('resolve.loading'))).toBeNull();
+    const region = statusRegion();
+    expect(region).toHaveAttribute('role', 'status');
+    expect(region).toBeEmptyDOMElement();
+    expect(screen.getByText(hint())).toBeVisible();
+    expect(screen.getByText(hint())).not.toHaveAttribute('aria-hidden');
   });
 
-  // DC-14 14.2·T14.8(M2 몫): 카드 없는 홈은 primary, 300ms 뒤 스피너가 뜨면 secondary(층의 채움 0), 카드가 [받기]를 보이면 secondary,
-  // 카드를 닫으면 primary로 돌아온다. 같은 DOM 요소의 class만 바뀐다. ([취소] 라벨 전환은 DC-29 M6 몫)
-  it('[불러오기]는 빈 홈 primary → 300ms 뒤 secondary(같은 요소, 채움 0) → 카드에서 secondary → 닫으면 primary', async () => {
+  // T29.3: 오류 상태에서는 힌트가 DOM에 없다(오류가 힌트를 대신한다). 오류 알림은 상태 칸 안이다
+  it('오류: 힌트 DOM이 없고 오류 알림이 상태 칸 자리에 있다', async () => {
+    vi.mocked(api.resolve).mockRejectedValue(appError('invalidUrl'));
+    const user = userEvent.setup();
+    render(InputPanel);
+    await user.type(urlInput(), 'abc{Enter}');
+    const alert = await screen.findByRole('alert');
+    expect(screen.queryByText(hint())).toBeNull();
+    const slot = statusRegion().parentElement as HTMLElement;
+    expect(slot).toContainElement(alert);
+    expect(statusRegion()).toBeEmptyDOMElement();
+  });
+
+  // T29.2: 300ms 뒤 [취소] secondary·같은 DOM·두 라벨이 한 칸(폭 = 긴 쪽), [취소] 누름 → 취소, 주소 칸 Enter → 요청 0·취소 0
+  it('LOADER_DELAY_MS 뒤 같은 단추가 [취소](secondary)가 되고 누르면 취소, Enter는 아무 일 없음', async () => {
+    vi.useFakeTimers();
+    vi.mocked(api.resolve).mockReturnValue(new Promise(() => {}));
+    const { container } = render(InputPanel);
+    const load = screen.getByRole('button', { name: t('common.load') });
+    expect(load).toHaveClass('btn-primary');
+    void resolver.load('https://chzzk.naver.com/video/1');
+    await vi.advanceTimersByTimeAsync(LOADER_DELAY_MS - 1);
+    // 300ms 안에는 모양·라벨이 그대로이고 상태 칸 글도 없다. 입력은 잠긴다
+    expect(screen.getByRole('button', { name: t('common.load') })).toBe(load);
+    expect(load).toHaveClass('btn-primary');
+    expect(statusRegion()).toBeEmptyDOMElement();
+    expect(urlInput()).toHaveAttribute('readonly');
+    await vi.advanceTimersByTimeAsync(2);
+    const cancel = screen.getByRole('button', { name: t('common.cancel') });
+    expect(cancel).toBe(load);
+    expect(cancel).not.toHaveClass('btn-primary');
+    expect(cancel.className).not.toMatch(/btn-(primary|ghost)|tone-/);
+    expect(cancel).not.toHaveClass('tone-danger');
+    expect(cancel).toHaveAttribute('type', 'button');
+    expect(cancel).not.toHaveAttribute('aria-disabled');
+    expect(container.querySelector('.spinner')).toBeNull();
+    // 폭 차 0: 두 라벨이 한 칸에 겹쳐 있고 안 보이는 쪽은 aria-hidden(접근 이름에서 빠짐)
+    const swap = cancel.querySelector('.label-swap') as HTMLElement;
+    expect(swap.children).toHaveLength(2);
+    expect(swap.children[0]).toHaveClass('off');
+    expect(swap.children[0]).toHaveAttribute('aria-hidden', 'true');
+    expect(swap.children[1]).not.toHaveClass('off');
+    // 상태 칸의 불러오는 중 글은 role=status 안, 힌트는 자리만 남고 숨는다
+    expect(statusRegion()).toHaveTextContent(t('resolve.loading'));
+    expect(screen.getByText(hint())).toHaveAttribute('aria-hidden', 'true');
+
+    // 주소 칸 Enter: 요청 0·취소 0
+    fireEvent.submit(urlInput().closest('form') as HTMLFormElement);
+    expect(api.resolve).toHaveBeenCalledTimes(1);
+    expect(resolver.state.kind).toBe('loading');
+
+    fireEvent.click(cancel);
+    expect(resolver.state.kind).toBe('idle');
+    expect(urlInput()).toHaveValue('https://chzzk.naver.com/video/1');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(screen.getByRole('button', { name: t('common.load') })).toBe(load);
+    expect(load).toHaveAttribute('type', 'submit');
+    expect(statusRegion()).toBeEmptyDOMElement();
+    expect(api.resolve).toHaveBeenCalledTimes(1);
+  });
+
+  // DC-14 14.2·T14.8: 카드가 [받기](primary)를 보이면 [불러오기]는 secondary, 카드를 닫으면 primary로 돌아온다(같은 요소)
+  it('[불러오기]는 빈 홈 primary → 카드에서 secondary → 닫으면 곧바로 primary', async () => {
     vi.useFakeTimers();
     let done: (v: ReturnType<typeof resolved>) => void = () => {};
     vi.mocked(api.resolve).mockReturnValue(new Promise((r) => (done = r)));
@@ -1668,47 +1718,129 @@ describe('불러오는 중 한 줄', () => {
     const { container } = render(InputPanel);
     const load = screen.getByRole('button', { name: t('common.load') });
     const primaries = () => container.querySelectorAll('.btn-primary').length;
-    expect(load).toHaveClass('btn-primary');
-    expect(primaries()).toBe(1);
     void resolver.load('https://chzzk.naver.com/video/1');
-    await vi.advanceTimersByTimeAsync(LOADER_DELAY_MS - 1);
-    // 300ms 안에는 모양을 바꾸지 않는다
-    expect(load).toHaveClass('btn-primary');
-    await vi.advanceTimersByTimeAsync(2);
-    const busy = screen.getByRole('button', { name: t('common.load') });
-    expect(busy).toBe(load);
-    expect(busy).toHaveAttribute('aria-busy', 'true');
-    expect(busy).not.toHaveClass('btn-primary');
+    await vi.advanceTimersByTimeAsync(LOADER_DELAY_MS + 1);
     expect(primaries()).toBe(0);
     done(resolved());
     await vi.advanceTimersByTimeAsync(0);
     await vi.waitFor(() => expect(resolver.state.kind).toBe('ready'));
     await tick();
-    // 카드가 [받기](primary)를 보이면 [불러오기]는 secondary: 층의 채움은 [받기] 하나
     expect(screen.getByRole('button', { name: t('common.load') })).toBe(load);
     expect(load).not.toHaveClass('btn-primary');
     expect(primaries()).toBe(1);
     expect(container.querySelector('.btn-primary')).toHaveTextContent(t('card.download'));
+    // T29.4: 카드가 열리면 상태 칸이 DOM에서 빠진다
+    expect(document.getElementById(URL_STATUS_ID)).toBeNull();
+    expect(screen.queryByText(hint())).toBeNull();
     resolver.close();
-    // 스피너의 최소 유지 시간(LOADER_MIN_MS)이 지나면 카드 없는 홈의 primary로 돌아온다
-    await vi.advanceTimersByTimeAsync(LOADER_MIN_MS);
+    await tick();
     expect(load).toHaveClass('btn-primary');
     expect(primaries()).toBe(1);
+    expect(statusRegion()).toBeEmptyDOMElement();
   });
 
-  it('LOADER_DELAY_MS 안에 끝나면 한 줄도 스피너도 한 번도 보이지 않는다', async () => {
+  it('LOADER_DELAY_MS 안에 끝나면 불러오는 중 글도 [취소]도 한 번도 보이지 않는다', async () => {
     vi.useFakeTimers();
     vi.mocked(api.resolve).mockImplementation(() => new Promise((r) => setTimeout(() => r(resolved()), 100)));
-    const { container } = render(InputPanel);
+    render(InputPanel);
     void resolver.load('https://chzzk.naver.com/video/1');
     await vi.advanceTimersByTimeAsync(50);
-    expect(container.querySelector('.spinner')).toBeNull();
+    expect(screen.queryByRole('button', { name: t('common.cancel') })).toBeNull();
     await vi.advanceTimersByTimeAsync(60);
     expect(resolver.state.kind).toBe('ready');
     expect(screen.queryByText(t('resolve.loading'))).toBeNull();
-    expect(container.querySelector('.spinner')).toBeNull();
-    // 카드가 열렸으니 검사 디바운스를 흘려 보낸다
+    expect(screen.queryByRole('button', { name: t('common.cancel') })).toBeNull();
     await vi.advanceTimersByTimeAsync(CHECK_DEBOUNCE_MS + 10);
+  });
+
+  // T30.5(단위): 불러오는 동안 최근 목록이 그대로 있고 [다시 열기]는 aria-disabled(이유 = 상태 칸), 누름은 막힌다. ready면 없다
+  it('불러오는 동안 최근 목록은 남고 [다시 열기]는 막히며 상태 칸을 가리킨다', async () => {
+    vi.useFakeTimers();
+    settings.dto = {
+      ...settingsDto,
+      recentVods: [
+        { url: 'https://chzzk.naver.com/video/8', title: '첫째', kind: 'vod', date: null },
+        { url: 'https://chzzk.naver.com/video/9', title: '둘째', kind: 'vod', date: null },
+      ],
+    };
+    vi.mocked(api.resolve).mockReturnValue(new Promise(() => {}));
+    render(InputPanel);
+    const reopen = () => screen.getByRole('button', { name: t('a11y.reopen', { title: '둘째' }) });
+    expect(reopen()).not.toHaveAttribute('aria-disabled');
+    void resolver.load('https://chzzk.naver.com/video/1');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(screen.getByText(t('recent.title'))).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+    expect(reopen()).toHaveAttribute('aria-disabled', 'true');
+    expect(reopen()).toHaveAttribute('aria-describedby', URL_STATUS_ID);
+    fireEvent.click(reopen());
+    expect(api.resolve).toHaveBeenCalledTimes(1);
+    expect(api.resolve).toHaveBeenLastCalledWith('https://chzzk.naver.com/video/1');
+  });
+});
+
+// DC-31 T31.2(단위): 창 밖에서 최근 목록 [다시 열기]를 누르는 동안 창 포커스를 얻으면 띠는 누름이 끝난 뒤에 넣는다
+describe('클립보드 띠: 포인터 누름 뒤 삽입(DC-31)', () => {
+  const link = 'https://chzzk.naver.com/video/77';
+  const band = () => screen.queryByRole('group', { name: t('url.clipboard.title') });
+  const recentTwo = () => {
+    settings.dto = {
+      ...settingsDto,
+      recentVods: [
+        { url: 'https://chzzk.naver.com/video/8', title: '첫째', kind: 'vod', date: null },
+        { url: 'https://chzzk.naver.com/video/9', title: '둘째', kind: 'vod', date: null },
+      ],
+    };
+  };
+
+  it('누름 → 창 포커스 → 뗌 → click: 불러온 주소는 둘째 행이고, 띠는 누름 동안 들어오지 않는다', async () => {
+    recentTwo();
+    vi.mocked(api.resolve).mockReturnValue(new Promise(() => {}));
+    render(InputPanel);
+    await waitFor(() => expect(api.clipboardLink).toHaveBeenCalledTimes(1));
+    vi.mocked(api.clipboardLink).mockResolvedValue(link);
+    const second = screen.getByRole('button', { name: t('a11y.reopen', { title: '둘째' }) });
+    fireEvent.pointerDown(second);
+    window.dispatchEvent(new Event('focus'));
+    await waitFor(() => expect(api.clipboardLink).toHaveBeenCalledTimes(2));
+    await tick();
+    expect(band()).toBeNull();
+    fireEvent.pointerUp(second);
+    fireEvent.click(second);
+    expect(api.resolve).toHaveBeenCalledWith('https://chzzk.naver.com/video/9');
+    // click이 불러오기를 시작해 입력이 찼으므로 띠는 끝내 들어오지 않는다(자동 요청 0, 제안 규칙 그대로)
+    await new Promise((r) => setTimeout(r, 5));
+    expect(band()).toBeNull();
+    expect(api.resolve).toHaveBeenCalledTimes(1);
+  });
+
+  it('누름이 단추 밖이면 뗀 뒤 띠가 들어오고, 누름 없는(키보드) 포커스는 곧바로 들어온다', async () => {
+    recentTwo();
+    render(InputPanel);
+    await waitFor(() => expect(api.clipboardLink).toHaveBeenCalledTimes(1));
+    vi.mocked(api.clipboardLink).mockResolvedValue(link);
+    const heading = screen.getByText(t('recent.title'));
+    fireEvent.pointerDown(heading);
+    window.dispatchEvent(new Event('focus'));
+    await waitFor(() => expect(api.clipboardLink).toHaveBeenCalledTimes(2));
+    await tick();
+    expect(band()).toBeNull();
+    fireEvent.pointerUp(heading);
+    expect(band()).toBeNull(); // 그 누름의 click 처리 뒤
+    fireEvent.click(heading);
+    await waitFor(() => expect(band()).not.toBeNull());
+    expect(api.resolve).not.toHaveBeenCalled();
+  });
+
+  it('누름 없이 창 포커스(Alt+Tab)를 얻으면 띠가 곧바로 들어온다', async () => {
+    render(InputPanel);
+    await waitFor(() => expect(api.clipboardLink).toHaveBeenCalledTimes(1));
+    vi.mocked(api.clipboardLink).mockResolvedValue(link);
+    window.dispatchEvent(new Event('focus'));
+    await waitFor(() => expect(band()).not.toBeNull());
+    // 띠는 상태 칸 다음, 최근 목록 위(주소 칸 아래)
+    expect(document.getElementById(URL_STATUS_ID)!.parentElement!.compareDocumentPosition(band()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(api.resolve).not.toHaveBeenCalled();
   });
 });
 

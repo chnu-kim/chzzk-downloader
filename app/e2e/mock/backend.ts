@@ -169,6 +169,8 @@ export type Scenario = {
   outputs?: Record<string, Partial<OutputCheck>>;
   /** pick_folder(폴더 선택 창)가 돌려줄 값. 없으면 `null`(창 취소). 시험 중에는 `setPickFolder`로 바꾼다(f5) */
   pickFolder?: string | null;
+  /** clipboard_link(창 포커스 때 클립보드의 치지직 주소)가 돌려줄 값. 없으면 `null`(제안 없음). 시험 중에는 `setClipboardLink`로 바꾼다(DC-31) */
+  clipboardLink?: string | null;
 };
 
 export type Call = { cmd: string; args: unknown };
@@ -203,6 +205,8 @@ export interface E2EController {
   setOutput(fileName: string, over: Partial<OutputCheck>): void;
   /** 다음 pick_folder 결과를 바꾼다(`null` = 창 취소, scenario.pickFolder와 같은 모양) */
   setPickFolder(path: string | null): void;
+  /** 다음 clipboard_link 결과를 바꾼다(scenario.clipboardLink와 같은 모양) */
+  setClipboardLink(link: string | null): void;
   /** 다음 update_check 결과를 바꾼다(scenario.update.check와 같은 모양, 결과 넷을 한 화면에서 차례로 볼 때) */
   setUpdateCheck(check: UpdateCheckDto): void;
 }
@@ -323,6 +327,7 @@ export function install(scenario: Scenario = {}): E2EController {
   // 크래시 보고 자동 보내기 유효값(f2 DC-F2.5). 설정 패치가 아니라 resolve_crash_report로만 바뀐다
   let crashReportAuto = scenario.info?.crashReportAuto ?? INFO.crashReportAuto;
   let picked: string | null = scenario.pickFolder ?? null;
+  let clip: string | null = scenario.clipboardLink ?? null;
   const jobs = new Map<number, JobDto>((scenario.jobs ?? []).map((j) => [j.id, j]));
   let nextId = Math.max(0, ...jobs.keys()) + 1;
   // 가짜 시계: 작업 생성·완료 시각은 실제 시각이 아니라 고정 값이다(화면의 "완료 · … · 시각"이 실행마다 같게)
@@ -507,7 +512,7 @@ export function install(scenario: Scenario = {}): E2EController {
       }
       return { result: 'restarting' };
     },
-    clipboard_link: () => null,
+    clipboard_link: () => clip,
     open_app_folder: () => null,
     frontend_ready: () => null,
     open_output: () => null,
@@ -779,6 +784,9 @@ export function install(scenario: Scenario = {}): E2EController {
     },
     setPickFolder(path) {
       picked = path;
+    },
+    setClipboardLink(link) {
+      clip = link;
     },
     setUpdateCheck(check) {
       scenario.update = { ...scenario.update, check };

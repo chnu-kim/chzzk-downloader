@@ -426,6 +426,9 @@ export function canDownload(args: {
   return downloadBlock({ ownership, fileName, check, choices }) == null;
 }
 
+/** 홈 상태 칸의 `role=status` 영역 id(DC-29). 불러오는 중 글이 여기 들고, 불러오는 동안 막힌 최근 목록 [다시 열기]가 가리킨다 */
+export const URL_STATUS_ID = 'url-status';
+
 /**
  * 창 포커스 때 클립보드 주소를 제안할까(system/patterns.md §7).
  * 입력줄이 비었고 카드·불러오기·오류가 없을 때, 닫은 적 없는 주소만.

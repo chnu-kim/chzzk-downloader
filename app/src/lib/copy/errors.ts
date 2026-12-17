@@ -605,7 +605,8 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
       return copy(
         '영상의 채널을 확인하지 못했어요',
         '내 채널의 영상인지 확인해야 받을 수 있어요. 다시 불러와 주세요.',
-        [reload],
+        // 본문이 시키는 동작과 같은 [다시 불러오기](c§9.1, DC-35). R에서도 reresolve다: 열린 카드의 같은 주소를 다시 불러온다
+        ['reresolve'],
         rawOf(e),
       );
 
@@ -680,9 +681,12 @@ export const NO_ACTION_EXCEPTIONS = {
 } as const;
 
 /**
- * 오류 Notice의 톤(DC-16 R16-3 "키 하나에 톤 하나"): 이미 일어난 오류는 danger, 막힘은 warning이다. `duplicateOutput`의 제목은
- * 카드 충돌 안내 `conflict.inQueue`와 같은 키라 같은 warning이다
+ * 불러오기 자리(R) 오류 Notice의 톤(DC-16 톤 표·R16-3 "키 하나에 톤 하나"): 이미 일어난 오류는 danger, 막힘은 warning이다.
+ * `duplicateOutput`의 제목은 카드 충돌 안내 `conflict.inQueue`와 같은 키라 같은 warning이다. 소유권 둘(`notOwnContent`·`ownershipUnknown`)은
+ * [받기]를 막는 이유(DC-34·DC-39)이고 막힌 카드의 소유권 알림·미리보기 게이트 거부 알림과 같은 제목이라 모두 warning이다(리뷰 M3 D6)
  */
 export function errorTone(code: ErrorCode): 'warning' | 'danger' {
-  return code === 'duplicateOutput' ? 'warning' : 'danger';
+  return WARNING_CODES.has(code) ? 'warning' : 'danger';
 }
+
+const WARNING_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>(['duplicateOutput', 'notOwnContent', 'ownershipUnknown']);

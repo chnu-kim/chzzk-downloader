@@ -38,6 +38,7 @@ const TONE_TABLE: Record<string, 'info' | 'success' | 'warning' | 'danger'> = {
   'conflict.partialOther': 'warning',
   'conflict.exists': 'warning',
   'conflict.partial.title': 'info',
+  'conflict.partialRecording.title': 'warning',
   'editors.loadFailed': 'danger',
   'watch.error.body': 'danger',
 };
@@ -65,6 +66,34 @@ describe('Notice 톤 표(T16.1)', () => {
   it('불러오기 오류 duplicateOutput은 카드 충돌 안내와 같은 warning, 그 밖의 오류는 danger(R16-3)', () => {
     expect(errorTone('duplicateOutput')).toBe('warning');
     expect(errorTone('network')).toBe('danger');
-    expect(errorTone('notOwnContent')).toBe('danger');
+    expect(errorTone('internal')).toBe('danger');
+  });
+
+  it('소유권 막힘 둘은 막힌 카드 알림·게이트 거부와 같은 warning이다(DC-16 톤 표 막힘 = warning, 리뷰 M3 D6)', () => {
+    expect(errorTone('notOwnContent')).toBe('warning');
+    expect(errorTone('ownershipUnknown')).toBe('warning');
+  });
+
+  // 리뷰 M3 D7: 식으로 톤을 고르는 Notice는 위 literal 비교에서 빠진다. 그래서 (1) 식 톤은 검토한 꼴만 허용하고
+  // (2) 톤이 갈래로 바뀌는데 제목이 한 키(literal t('…'))면 실패한다(한 키가 두 톤을 쓰는 꼴, 옛 ConflictNotice partialRecording)
+  it('식 톤 Notice는 검토한 꼴뿐이고, 갈래 톤이 한 제목 키를 함께 쓰지 않는다', () => {
+    const reviewed = [
+      /^errorTone\(/, // 코드마다 톤 하나(errorTone)
+      /^item\.kind$/, // 토스트: 올린 쪽이 고른 종류
+      /^update\.failure === 'untrusted' \? 'danger' : 'warning'$/, // 업데이트 실패 배너: 갈래마다 다른 본문 키
+      /^asFailed \? 'warning' : 'info'$/, // 업데이트 배너: 갈래마다 다른 제목·본문
+    ];
+    const offenders: string[] = [];
+    for (const f of svelteFiles(join(ROOT, 'lib'))) {
+      const src = readFileSync(f, 'utf8');
+      for (const m of src.matchAll(/<Notice\b([\s\S]*?)(?:\/>|>)/g)) {
+        const expr = /\btone=\{([^}]+)\}/.exec(m[1])?.[1].trim();
+        if (!expr) continue;
+        const where = `${relative(ROOT, f).replace(/\\/g, '/')}: ${expr}`;
+        if (!reviewed.some((r) => r.test(expr))) offenders.push(where);
+        if (/\?/.test(expr) && /\btitle=\{t\('[\w.]+'\)\}/.test(m[1])) offenders.push(`${where} (한 제목 키에 갈래 톤)`);
+      }
+    }
+    expect(offenders).toEqual([]);
   });
 });

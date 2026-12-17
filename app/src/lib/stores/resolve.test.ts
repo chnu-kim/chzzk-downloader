@@ -109,6 +109,30 @@ describe('ResolveStore.recheck single-flight는 카드마다', () => {
   });
 });
 
+describe('ResolveStore.recheck 결과(리뷰 M3 D8)', () => {
+  beforeEach(() => {
+    vi.mocked(api.resolve).mockReset();
+    vi.mocked(api.ownershipRecheck).mockReset();
+  });
+
+  it('판정이 같으면 same이고 카드는 그대로, 바뀌면 changed이고 새 카드, 실패하면 failed, 카드가 없으면 skipped', async () => {
+    const s = new ResolveStore();
+    expect(await s.recheck()).toBe('skipped');
+    vi.mocked(api.resolve).mockResolvedValueOnce(resolved({ url: 'X', ownership: 'own' }));
+    await s.load('https://chzzk.naver.com/video/1');
+    const gen = s.state.kind === 'ready' ? s.state.gen : -1;
+    vi.mocked(api.ownershipRecheck).mockResolvedValueOnce(resolved({ url: 'X', ownership: 'own' }));
+    expect(await s.recheck()).toBe('same');
+    expect(s.state.kind === 'ready' && s.state.gen).toBe(gen);
+    vi.mocked(api.ownershipRecheck).mockRejectedValueOnce({ code: 'network', message: '', stage: null, resumable: true, payload: null });
+    expect(await s.recheck()).toBe('failed');
+    expect(s.recheckFailure?.code).toBe('network');
+    vi.mocked(api.ownershipRecheck).mockResolvedValueOnce(resolved({ url: 'X', ownership: 'notOwn' }));
+    expect(await s.recheck()).toBe('changed');
+    expect(s.state.kind === 'ready' && s.state.gen).not.toBe(gen);
+  });
+});
+
 describe('ResolveStore 오류 상태의 쿠키 기록', () => {
   it('실패한 그때 네이버 로그인 정보를 보냈는지 적는다', async () => {
     const { settings } = await import('./settings.svelte');

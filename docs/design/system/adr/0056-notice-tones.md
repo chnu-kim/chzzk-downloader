@@ -7,7 +7,7 @@ Notice 톤이 `neutral`·`info`·`warning`·`danger`였고 아이콘은 `icon` p
 ## 결정
 - **R16-1** Notice 톤은 Windows InfoBar 심각도 넷 `info`·`success`·`warning`·`danger`다. 톤마다 아이콘이 하나로 정해져 있고(info=`info`, success=`circle-check`, warning=`triangle-alert`, danger=`circle-x`) 모든 Notice에 아이콘을 그린다. `neutral` 톤과 `icon` prop은 없앤다. 예외는 클립보드 제안 하나(info 톤 + `clipboard-paste`, `glyph` prop은 info에만 받는다).
 - **R16-2** 색은 D10을 지킨다(성공색 없음): success는 info와 같은 면·아이콘 색이고 모양(체크)만 다르다.
-- **R16-3** 키 하나에 톤 하나. 이미 일어난 오류 = danger, 막힘·지우는 조건 = warning, 잃는 것도 막히는 것도 없음 = info, 사용자가 시킨 일의 완료 = success. 같은 제목을 카드 충돌 안내와 함께 쓰는 불러오기 오류 `duplicateOutput`은 warning이다.
+- **R16-3** 키 하나에 톤 하나. 이미 일어난 오류 = danger, 막힘·지우는 조건 = warning, 잃는 것도 막히는 것도 없음 = info, 사용자가 시킨 일의 완료 = success. 같은 제목을 카드 충돌 안내와 함께 쓰는 불러오기 오류 `duplicateOutput`은 warning이다. 소유권 막힘(`notOwnContent`·`ownershipUnknown`)은 막힌 카드 알림·미리보기 게이트 거부·카드 오류 어디서든 warning이고(작업 행의 받기 실패는 이미 일어난 오류라 danger), 받다 만 녹화 안내는 번호 이름이 있어도 warning이다(M3 리뷰 D6·D7).
 - **R16-4** 토스트 kind는 `danger`·`info`·`success` 셋이다. `copied`를 없앤다: 복사 성공은 누른 단추의 라벨 전환(2초, `action.copied`) + 낭독 한 번이고 토스트는 0이다. 라벨을 바꿀 단추가 없는 자리(작업 행 메뉴 항목)는 낭독만 한다. 복사 실패 토스트(danger)는 그대로다. 목록 지우기·편집자 빼기·편집자 그만두기 완료 토스트는 success다.
 - **R16-5** 작업 행의 보통 상태 줄은 Notice가 아니라 글자다(행 안 Notice는 완료 success·오류 danger만).
 - **R16-6** Notice 아이콘이 놓이는 [색, 면] 쌍은 두 테마 모두 3:1 이상으로 대비 판정 목록에 있어야 한다(`NOTICE_ICON_PAIRS`).

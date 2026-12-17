@@ -112,17 +112,17 @@ test("불러오기 오류 '자세히'의 계산 글꼴은 --font-sans다", async
   expect(await detail.evaluate((el) => getComputedStyle(el).fontVariantNumeric)).toContain('tabular-nums');
 });
 
-// T35.4: 소유권 확인 못 함 카드의 [다시 시도]는 같은 주소로 resolve를 한 번 더 부른다(DF-09)
-test('소유권 확인 못 함 카드: [다시 시도]가 같은 주소를 다시 불러온다', async ({ app }) => {
+// T35.4: 소유권 확인 못 함 카드의 [다시 불러오기]는 같은 주소로 resolve를 한 번 더 부른다(DF-09). 본문 "다시 불러와 주세요"와 같은 라벨이다
+test('소유권 확인 못 함 카드: [다시 불러오기]가 같은 주소를 다시 불러온다', async ({ app }) => {
   const { page } = app;
   const unknown = vodResolved({ ownership: 'unknown' });
   await app.open({ auth: me, resolve: { [unknown.url]: unknown } });
   await load(app, unknown.url);
-  const notice = page.locator('.notice.tone-warning').filter({ has: page.getByRole('button', { name: actionLabel('retry'), exact: true }) });
+  const notice = page.locator('.notice.tone-warning').filter({ has: page.getByRole('button', { name: actionLabel('reresolve'), exact: true }) });
   await expect(notice).toBeVisible();
   expect((await means(notice)).total).toBeGreaterThanOrEqual(1);
   await expect(notice.getByRole('button', { name: t('common.close'), exact: true })).toHaveCount(0);
-  await notice.getByRole('button', { name: actionLabel('retry'), exact: true }).click();
+  await notice.getByRole('button', { name: actionLabel('reresolve'), exact: true }).click();
   await expect.poll(async () => (await app.args('resolve')).length).toBe(2);
   const urls = (await app.args('resolve')).map((a) => (a as { url: string }).url);
   expect(urls).toEqual([unknown.url, unknown.url]);
@@ -179,7 +179,8 @@ test('미리보기 거부(카드·편집 화면): 알림에 해결 수단이 하
   await load(app, vod.url);
   const card = page.getByRole('region', { name: vod.meta.title });
   await card.getByRole('button', { name: t('watch.start.label') }).click();
-  const alert = card.locator('.notice').filter({ has: page.getByRole('alert') }).first();
+  // 소유권 거부는 막힘이라 warning(role=status)이다(DC-16 톤 표, 리뷰 M3 D6)
+  const alert = card.locator('.notice.tone-warning').first();
   await expect(alert).toBeVisible();
   const m = await means(alert);
   expect(m.total).toBeGreaterThanOrEqual(1);
@@ -216,6 +217,8 @@ test('편집자 목록 실패: 목록 자리에 danger 알림 + [다시 시도],
   await expect(notice).toHaveCount(0);
   expect((await app.args('editors_list')).length).toBe(before + 1);
   await expect(page.getByText(t('editors.empty'))).toBeVisible();
+  // 포커스를 가진 [다시 시도]가 사라져도 body로 떨어지지 않고 같은 머리 행의 [초대 주소 만들기]에 있다(DC-07 ⑤, 리뷰 M3 D9)
+  await expect(page.getByRole('button', { name: t('editors.invite.make'), exact: true })).toBeFocused();
 });
 
 // X3(가): 충돌 경고는 [받기]가 그 알림을 aria-describedby로 가진다(선택 컨트롤 라디오는 DC-17, M7)

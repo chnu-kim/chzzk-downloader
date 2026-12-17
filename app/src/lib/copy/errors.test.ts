@@ -112,7 +112,8 @@ describe('errorCopy 전체 표', () => {
                 if (place === 'job' && partialBytes != null) expect(c.actions, label).not.toContain('retry');
                 // R에는 목록 동작이 없다.
                 if (place === 'resolve') {
-                  const jobOnly: ActionId[] = ['resume', 'restartFresh', 'remove', 'reresolve', 'openFolder'];
+                  // reresolve는 R에서 소유권 확인 못 함 하나만 쓴다(본문이 다시 불러오라 한다: 열린 카드의 같은 주소를 다시 부른다, 리뷰 M3 D4)
+                  const jobOnly: ActionId[] = ['resume', 'restartFresh', 'remove', ...(code === 'ownershipUnknown' ? [] : (['reresolve'] as const)), 'openFolder'];
                   for (const a of jobOnly) expect(c.actions, label).not.toContain(a);
                 }
               }
@@ -775,7 +776,7 @@ const GOLDEN: Row[] = [
     ctx: R,
     title: '영상의 채널을 확인하지 못했어요',
     body: '내 채널의 영상인지 확인해야 받을 수 있어요. 다시 불러와 주세요.',
-    actions: ['retry'],
+    actions: ['reresolve'],
     detail: RAW,
   },
   {
@@ -1026,8 +1027,10 @@ describe('35-R1 해결 수단 표(R 자리)', () => {
     expect(other.helpId).toBe('editors');
   });
 
-  it('소유권 확인 못 함은 [다시 시도] 하나다(DF-09)', () => {
-    expect(errorCopy(err('ownershipUnknown'), { place: 'resolve' }).actions).toEqual(['retry']);
+  it('소유권 확인 못 함은 [다시 불러오기] 하나다: 본문 "다시 불러와 주세요"와 같은 라벨(DF-09, T35.4, 리뷰 M3 D4)', () => {
+    const c = errorCopy(err('ownershipUnknown'), { place: 'resolve' });
+    expect(c.actions).toEqual(['reresolve']);
+    expect(actionLabel(c.actions[0])).toBe(t('action.reresolve'));
   });
 
   it('diskFull의 동작 라벨은 저장 폴더를 담는다(C-35-1, DF-17)', () => {

@@ -70,3 +70,24 @@ describe('CopiedLabel', () => {
     expect(say).toHaveBeenCalledExactlyOnceWith(t('action.copied'));
   });
 });
+
+// 리뷰 M3 D3: 경로가 든 보고를 복사하면 경로 경고 토스트의 낭독과 "복사했어요"가 같은 틱에 겹친다. say는 마지막 문장만 남기므로
+// 복사 낭독은 lead로 경고 앞에 붙어야 한다(경고가 사라지지 않는다, DC-F3.2)
+describe('복사 낭독과 경로 경고', () => {
+  it('경로가 든 오류 보고를 복사하면 "복사했어요"와 경로 경고를 둘 다 읽는다', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    const { copyReport } = await import('./report');
+    const { toasts } = await import('./stores/toast.svelte');
+    const pathed = { code: 'diskFull' as const, message: 'D:\\영상\\a.mp4', stage: null, resumable: false, payload: null };
+    const ok = await copyReport(pathed, null);
+    expect(ok).toBe(true);
+    new CopiedLabel().flash();
+    await new Promise<void>((r) => requestAnimationFrame(() => r()));
+    await new Promise<void>((r) => requestAnimationFrame(() => r()));
+    expect(announcer.message).toContain(t('action.copied'));
+    expect(announcer.message).toContain(t('toast.reportHasPath'));
+    await toasts.clear();
+    vi.unstubAllGlobals();
+  });
+});

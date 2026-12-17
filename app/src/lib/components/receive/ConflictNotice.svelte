@@ -74,7 +74,8 @@
 {/if}
 
 {#if n.partialRecording}
-  <Notice variant="inline" tone={check.freeFileName ? 'info' : 'warning'} title={t('conflict.partialRecording.title')}>
+  <!-- 키 하나에 톤 하나(R16-3, 리뷰 M3 D7): 번호 이름으로 받는 갈래도 다른 작업의 받다 만 파일(partialOther)처럼 warning이다 -->
+  <Notice variant="inline" tone="warning" title={t('conflict.partialRecording.title')}>
     {#if check.freeFileName}{t('conflict.partialRecording.body', { name: check.freeFileName })}{:else}<span id={BLOCK_REASON_ID.noFreeName}>{t('conflict.noFreeName.body')}</span>{/if}
   </Notice>
 {/if}

@@ -8,7 +8,7 @@
   import { onDestroy } from 'svelte';
   import * as api from '../../api';
   import type { ResolvedDto } from '../../bindings';
-  import { errorCopy } from '../../copy/errors';
+  import { errorCopy, errorTone } from '../../copy/errors';
   import { t } from '../../copy/ko';
   import { ui } from '../../stores/ui.svelte';
   import Button from '../ui/Button.svelte';
@@ -93,7 +93,7 @@
       </div>
     {:else if session.phase === 'failed'}
       {#if gateCopy}
-        <Notice variant="inline" tone="danger" title={gateCopy.title} actions={gateActions(gateCopy, () => void session.start())} help={noticeHelp(gateCopy.helpId)}>
+        <Notice variant="inline" tone={errorTone(session.gateError?.code ?? 'internal')} title={gateCopy.title} actions={gateActions(gateCopy, () => void session.start())} help={noticeHelp(gateCopy.helpId)}>
           {#if gateCopy.body}<p class="line">{gateCopy.body}</p>{/if}
         </Notice>
       {:else}

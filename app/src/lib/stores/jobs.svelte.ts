@@ -27,7 +27,7 @@ import {
   type JobAction,
 } from '../jobs';
 import { copyReport } from '../report';
-import { announceCopied } from '../copyFeedback.svelte';
+import { CopiedLabel, announceCopied } from '../copyFeedback.svelte';
 import { HIGHLIGHT_MS, RECOVERY_NOTICE_MS } from '../timing';
 import { announcer } from './announce.svelte';
 import { auth } from './auth.svelte';
@@ -105,6 +105,12 @@ export class JobsStore {
   #spokenStep = new Map<JobId, number>();
   /** [목록에서 보기]·추가 뒤 그 항목으로 포커스를 옮겨 달라는 요청. `n`은 같은 id를 다시 부를 때 바뀐다 */
   focusRequest: { id: JobId; n: number } | null = $state(null);
+  /**
+   * [문제 보고용 정보 복사]의 라벨 상태(DC-16 T16.2): 실패 행의 주 단추일 때 그 단추가 '복사했어요'로 바뀐다. 메뉴 항목에서 누르면
+   * 메뉴가 닫혀 라벨을 바꿀 단추가 없으니 낭독만 남는다(같은 flash가 낭독한다). 마지막으로 복사한 작업 하나만 기억한다
+   */
+  reportCopied = new CopiedLabel();
+  reportCopiedId: JobId | null = $state(null);
 
   groups = $derived(groupJobs([...this.state.jobs.values()].filter((j) => !this.hidden.has(j.id))));
   /** 화면에 그려진 순서(숨긴 항목과 접힌 완료 항목은 없다). 키보드 이동·포커스 복귀의 기준 */
@@ -378,8 +384,11 @@ export class JobsStore {
           await this.#copy(job.url);
           break;
         case 'copyReport':
-          // 메뉴 항목은 닫혀 라벨을 바꿀 단추가 없다: 성공은 낭독만(토스트 0, DC-16)
-          if (job.error && (await copyReport(job.error, settings.info))) announceCopied();
+          // 성공 = 누른 단추의 라벨 전환 + 낭독(토스트 0, DC-16). 메뉴 항목이면 단추가 닫혀 낭독만 들린다
+          if (job.error && (await copyReport(job.error, settings.info))) {
+            this.reportCopiedId = id;
+            this.reportCopied.flash();
+          }
           break;
         case 'recordAgain':
         case 'reresolve':

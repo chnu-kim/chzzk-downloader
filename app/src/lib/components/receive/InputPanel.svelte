@@ -36,6 +36,11 @@
   let suggestion: string | null = $state(null);
   const reportCopied = new CopiedLabel();
   onDestroy(() => reportCopied.dispose());
+  // 불러오기 오류가 바뀌면(다시 시도·새 주소) 라벨을 곧바로 되돌린다: 새 알림의 단추가 처음부터 '복사했어요'로 나오지 않게
+  $effect(() => {
+    void (resolver.state.kind === 'error' ? resolver.state.gen : null);
+    untrack(() => reportCopied.reset());
+  });
   /** 닫았거나 이미 불러온 주소는 다시 제안하지 않는다 */
   const dismissed = new SvelteSet<string>();
 
@@ -131,6 +136,11 @@
         void resolver.load(s.kind === 'error' ? s.url : resolver.input);
         break;
       }
+      case 'reresolve':
+        // 소유권 확인 못 함의 [다시 불러오기](카드 오류 알림): 열린 카드의 같은 주소를 다시 불러온다(T35.4). 카드가 없으면 retry와 같다
+        if (resolver.state.kind === 'ready') void resolver.reload();
+        else void resolver.load(resolver.state.kind === 'error' ? resolver.state.url : resolver.input);
+        break;
       case 'close':
         close();
         break;

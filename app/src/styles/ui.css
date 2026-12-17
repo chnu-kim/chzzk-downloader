@@ -975,6 +975,8 @@
    (visibility: hidden이라 접근 이름에서도 빠진다) */
 .label-swap {
   display: inline-grid;
+  /* 긴 라벨이 두 줄로 감기면(아주 크게 320) 짧은 라벨을 그 칸의 가운데에 둔다(위에 붙어 아래가 비지 않게, M3 리뷰 촬영) */
+  align-items: center;
 }
 .label-swap > * {
   grid-area: 1 / 1;

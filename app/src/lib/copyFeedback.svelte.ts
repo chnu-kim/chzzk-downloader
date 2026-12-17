@@ -5,9 +5,12 @@ import { t } from './copy/ko';
 import { announcer } from './stores/announce.svelte';
 import { COPIED_LABEL_MS } from './timing';
 
-/** 복사가 끝났음을 낭독한다(라벨 전환과 함께, 또는 라벨을 바꿀 단추가 없는 자리에서 홀로) */
+/**
+ * 복사가 끝났음을 낭독한다(라벨 전환과 함께, 또는 라벨을 바꿀 단추가 없는 자리에서 홀로).
+ * 같은 틱에 올라온 경로 경고 토스트(`toast.reportHasPath`)의 낭독을 덮어쓰지 않게 `lead`로 그 앞에 붙인다(DC-F3.2)
+ */
 export function announceCopied(): void {
-  announcer.say(t('action.copied'));
+  announcer.lead(t('action.copied'));
 }
 
 /** 단추 하나의 "복사했어요" 라벨 상태. 컴포넌트가 하나씩 갖고 사라질 때 `dispose()`한다 */

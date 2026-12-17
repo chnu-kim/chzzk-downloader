@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppError, WatchOpenDto } from '../../bindings';
 import { vodResolved } from '../../../test/fixtures';
-import { actionLabel, errorCopy } from '../../copy/errors';
+import { actionLabel, errorCopy, errorTone } from '../../copy/errors';
 import { t } from '../../copy/ko';
 import { announcer } from '../../stores/announce.svelte';
 import { ui } from '../../stores/ui.svelte';
@@ -145,8 +145,15 @@ describe('WatchPanel', () => {
       const user = userEvent.setup();
       render(WatchPanel, { view });
       await expand(user);
-      const alert = await screen.findByRole('alert');
       const copy = errorCopy(appError(code), { place: 'resolve' });
+      // 톤은 errorTone: 로그인 필요는 danger(alert), 소유권 막힘 둘은 warning(status)이다(DC-16 톤 표, 리뷰 M3 D6)
+      const role = errorTone(code) === 'danger' ? 'alert' : 'status';
+      expect(role).toBe(code === 'notLoggedIn' ? 'alert' : 'status');
+      const alert = await waitFor(() => {
+        const el = screen.getAllByRole(role).find((e) => e.textContent?.includes(copy.title));
+        expect(el).toBeDefined();
+        return el as HTMLElement;
+      });
       expect(alert).toHaveTextContent(copy.title);
       expect(alert).not.toHaveTextContent(t('watch.error.body'));
       const notice = alert.closest('.notice') as HTMLElement;

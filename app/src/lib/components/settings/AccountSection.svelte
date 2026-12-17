@@ -50,6 +50,10 @@
     } finally {
       retrying = false;
     }
+    // 성공하면 포커스를 가진 [다시 시도]가 든 알림이 사라진다: body로 떨어지지 않게 같은 머리 행의 [초대 주소 만들기]로 옮긴다
+    // (2부 DC-07 ⑤, 리뷰 M3 D9). 사용자가 그 사이 다른 곳으로 옮겼으면 건드리지 않는다
+    await tick();
+    if (!loadFailed && (document.activeElement == null || document.activeElement === document.body)) makeBtn?.focus();
   }
   const loading = useDelayedLoading(() => dto == null && editors.load === 'loading' && !retrying);
 

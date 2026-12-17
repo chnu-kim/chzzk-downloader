@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Phase 3b A5: 셸이 own·notOwn·unknown을 채운다(system/patterns.md §6.5). 본인 영상이 아니면 danger(막힌 것),
-  // 확인하지 못하면 warning(components.md §2.12 tone 기준)이고 둘 다 [받기]를 막는다(`unchecked`·`own`은 그리지 않는다).
+  // Phase 3b A5: 셸이 own·notOwn·unknown을 채운다(system/patterns.md §6.5). 본인 영상이 아님·확인하지 못함 둘 다
+  // [받기]를 막는 이유라 warning이다(DC-16 톤 표 "막힘 = warning", 리뷰 M3 D6). 둘 다 [받기]를 막는다(`unchecked`·`own`은 그리지 않는다).
   // [받기]의 aria-describedby가 이 id를 가리킨다. 관리자의 `adminOverride`는 info 안내만 그리고 막지 않는다(worker.md 102).
   import type { Ownership } from '../../bindings';
   import { t } from '../../copy/ko';
@@ -49,7 +49,7 @@
   );
   const checkedAt = $derived(auth.status?.delegationsCheckedAt ?? null);
   // Notice 안 버튼(35-R1, DC-35): [닫기]만 빼고 모두 그린다. [닫기]는 카드 바닥과 겹친다(app.md 구현 중 변경 81 (라)).
-  // 확인 못 함(ownershipUnknown)의 [다시 시도]는 같은 주소를 다시 불러온다(DF-09). [다시 불러오기](recheck)는 실패 글을
+  // 확인 못 함(ownershipUnknown)의 [다시 불러오기](reresolve)는 같은 주소를 다시 불러온다(DF-09, T35.4). [다시 불러오기](recheck)는 실패 글을
   // 단추 바로 뒤 결과 자리에 둔다(처음부터 빈 role=status, DF-15)
   const actions = $derived(
     (copy?.actions ?? [])
@@ -68,7 +68,7 @@
     {t(channelKnown ? 'receive.admin.otherChannel.body' : 'receive.admin.unknown.body')}
   </Notice>
 {:else if copy}
-  <Notice variant="inline" tone={ownership === 'notOwn' ? 'danger' : 'warning'} title={copy.title} {actions} help={noticeHelp(copy.helpId)}>
+  <Notice variant="inline" tone="warning" title={copy.title} {actions} help={noticeHelp(copy.helpId)}>
     <!-- [받기]의 aria-describedby 대상: 제목 + 본문만(버튼·행·마지막 확인 글자가 설명에 섞이지 않게). 숨긴 요소도 설명 계산에 든다 -->
     <span id={BLOCK_REASON_ID.ownership} hidden>{copy.title} {copy.body}</span>
     <p class="line">{copy.body}</p>

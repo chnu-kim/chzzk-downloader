@@ -2555,6 +2555,9 @@ ol.hangul {
   .shot-soft > .soft {
     border: 1px solid CanvasText;
   }
+  .shot-stage .win {
+    border: 1px solid CanvasText;
+  }
   .notice-band,
   table.stack > tbody > tr,
   .status-aside {
@@ -2660,4 +2663,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "691ed080b8dcd257";
+export const SITE_CSS_HASH = "6c8550bec207655f";

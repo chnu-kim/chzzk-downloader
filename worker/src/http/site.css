@@ -2043,6 +2043,10 @@ ol.hangul {
   .shot-soft > .soft {
     border: 1px solid CanvasText;
   }
+  /* 창도 바탕판과 같은 Canvas라 위·왼쪽 테두리로 창 모양을 남긴다 */
+  .shot-stage .win {
+    border: 1px solid CanvasText;
+  }
   .notice-band,
   table.stack > tbody > tr,
   .status-aside {

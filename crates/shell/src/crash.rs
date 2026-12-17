@@ -297,8 +297,8 @@ pub struct CrashFinisher(std::sync::Arc<FinishInner>);
 struct FinishInner {
     store: CrashStore,
     run_id: String,
-    /// 쓴 표지(처음 한 번)
-    done: Mutex<Option<ExitState>>,
+    /// 표지를 쓴 경로(처음 한 번). 실패한 업데이트 설치만 [`CrashFinisher::rearm_after_failed_install`]로 푼다
+    done: Mutex<Option<ExitPath>>,
 }
 
 impl CrashFinisher {
@@ -318,14 +318,38 @@ impl CrashFinisher {
         }
         let state = path.state();
         self.0.store.finish_run(&self.0.run_id, state);
-        *done = Some(state);
+        *done = Some(path);
         tracing::info!(path = ?path, state = ?state, "종료 표지");
+        true
+    }
+
+    /// 업데이트 설치가 끝내지 못했을 때(Windows 플러그인이 `on_before_exit` 뒤 설치기를 띄우지 못해 `Err`로 돌아옴) 이
+    /// 실행의 표지를 `running`으로 되돌리고 잠금을 푼다. 그러지 않으면 계속 도는 이 실행의 크래시를 다음 실행이 보지
+    /// 못한다. 표지를 쓴 경로가 [`ExitPath::UpdateInstall`]일 때만 하고(세션 종료 등은 그대로) 되돌렸으면 `true`.
+    pub fn rearm_after_failed_install(&self) -> bool {
+        let mut done = self.0.done.lock().unwrap_or_else(|e| e.into_inner());
+        if *done != Some(ExitPath::UpdateInstall) {
+            return false;
+        }
+        let marker = ExitMarker {
+            state: ExitState::Running,
+            run_id: self.0.run_id.clone(),
+        };
+        if let Err(e) = self.0.store.write(EXIT_MARKER_FILE, &marker) {
+            tracing::warn!(error = %e, "종료 표지를 쓰지 못함");
+        }
+        *done = None;
+        tracing::info!("업데이트 설치 실패: 종료 표지를 실행 중으로 되돌림");
         true
     }
 
     /// 이미 쓴 표지(없으면 아직 실행 중).
     pub fn finished(&self) -> Option<ExitState> {
-        *self.0.done.lock().unwrap_or_else(|e| e.into_inner())
+        self.0
+            .done
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .map(ExitPath::state)
     }
 }
 
@@ -383,6 +407,11 @@ impl CrashRun {
     /// 이 실행을 끝 표지로 적는다(처음 한 번만, [`CrashFinisher::finish`]).
     pub fn finish(&self, path: ExitPath) -> bool {
         self.finisher.finish(path)
+    }
+
+    /// 실패한 업데이트 설치의 표지를 되돌린다([`CrashFinisher::rearm_after_failed_install`]).
+    pub fn rearm_after_failed_install(&self) -> bool {
+        self.finisher.rearm_after_failed_install()
     }
 }
 
@@ -804,6 +833,51 @@ mod tests {
                 first.state()
             );
         }
+    }
+
+    /// 업데이트 설치가 끝내지 못하면(설치기 실행 실패) 표지를 `running`으로 되돌려 그 뒤 크래시를 다음 실행이 본다.
+    /// 다른 경로가 쓴 표지는 되돌리지 않는다
+    #[test]
+    fn failed_install_rearms_marker() {
+        let t = tempfile::tempdir().unwrap();
+        let s = CrashStore::new(t.path());
+        let run = CrashRun::begin(t.path(), T0);
+        assert!(!run.rearm_after_failed_install(), "아직 표지 없음");
+        assert!(run.finish(ExitPath::UpdateInstall));
+        assert_eq!(s.marker().unwrap().state, ExitState::Clean);
+        assert!(run.rearm_after_failed_install());
+        assert_eq!(
+            s.marker(),
+            Some(ExitMarker {
+                state: ExitState::Running,
+                run_id: run.run_id().to_owned()
+            })
+        );
+        assert_eq!(run.finisher().finished(), None);
+        // 되돌린 뒤 강제 종료 → 다음 실행이 unknown으로 본다
+        let (_t2, s2) = store();
+        for f in std::fs::read_dir(t.path()).unwrap() {
+            let f = f.unwrap();
+            std::fs::copy(f.path(), s2.dir().join(f.file_name())).unwrap();
+        }
+        assert!(matches!(
+            s2.begin_run("next", T0 + 1).unwrap().exit,
+            CrashExit::Unknown { .. }
+        ));
+        // 되돌린 뒤의 정상 종료는 다시 쓴다
+        assert!(run.finish(ExitPath::AppExit));
+        assert_eq!(s.marker().unwrap().state, ExitState::Clean);
+        assert!(!run.rearm_after_failed_install(), "AppExit는 되돌리지 않음");
+        assert_eq!(s.marker().unwrap().state, ExitState::Clean);
+        // 세션 종료 표지도 되돌리지 않는다
+        let t = tempfile::tempdir().unwrap();
+        let run = CrashRun::begin(t.path(), T0);
+        assert!(run.finish(ExitPath::WindowsEndSession));
+        assert!(!run.rearm_after_failed_install());
+        assert_eq!(
+            CrashStore::new(t.path()).marker().unwrap().state,
+            ExitState::SessionEnd
+        );
     }
 
     /// OS별 B6 켬 표지(DC-F1.3): 실기 통과 전이라 세 OS 모두 끔. 끈 OS에서도 기록은 남고 B6 후보만 없다

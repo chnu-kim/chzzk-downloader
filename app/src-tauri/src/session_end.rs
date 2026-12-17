@@ -140,9 +140,10 @@ mod win {
             assert_eq!(super::super::WM_ENDSESSION, WM_ENDSESSION);
         }
 
-        /// 실제 훅: 이 스레드의 창에 보낸 `WM_ENDSESSION` → 취소(0)는 그대로, TRUE면 `session_end`, 뒤이은 `clean`은 덮지 않음
+        /// 실제 훅: 이 스레드의 창에 보낸 `WM_ENDSESSION` → 취소(0)는 그대로, TRUE면 `session_end`, 뒤이은 `clean`은 덮지 않음.
+        /// tao 창 프로시저보다 앞선다는 순서는 훅 종류(`WH_CALLWNDPROC`)의 정의로 보장되고 이 시험은 보지 않는다
         #[test]
-        fn hook_writes_session_end_before_window_proc() {
+        fn hook_writes_session_end_on_wm_endsession() {
             let t = tempfile::tempdir().unwrap();
             let run = CrashRun::begin(t.path(), 1_900_000_000);
             assert!(super::install(run.finisher()));
@@ -208,6 +209,32 @@ mod mac {
         };
         // 관찰을 풀지 않는다(토큰을 놓으면 관찰자가 남은 채 토큰만 해제된다. 프로세스 수명 동안 유지)
         std::mem::forget(token);
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use chzzk_shell::crash::{CrashRun, CrashStore, ExitPath, ExitState};
+        use objc2_app_kit::{NSWorkspace, NSWorkspaceWillPowerOffNotification};
+
+        /// 종료 경로 표의 macOS 알림 행(AC-F1-03, F1-M2 리뷰 D2): 실제 관찰자를 건 뒤 작업 공간 알림 센터에 같은 이름의
+        /// 알림을 보내면 `session_end`, 뒤이은 `clean`은 덮지 않는다. 알림은 이 프로세스 안에서만 전달된다
+        #[test]
+        fn power_off_notification_writes_session_end() {
+            let t = tempfile::tempdir().unwrap();
+            let run = CrashRun::begin(t.path(), 1_900_000_000);
+            let store = CrashStore::new(t.path());
+            super::install(run.finisher());
+            assert_eq!(store.marker().unwrap().state, ExitState::Running);
+            let center = NSWorkspace::sharedWorkspace().notificationCenter();
+            // SAFETY: AppKit 알림 이름, 대상 객체 없음(관찰자도 대상 객체 없이 걸었다)
+            unsafe {
+                center.postNotificationName_object(NSWorkspaceWillPowerOffNotification, None)
+            };
+            assert_eq!(store.marker().unwrap().state, ExitState::SessionEnd);
+            assert!(!run.finish(ExitPath::AppExit));
+            assert_eq!(store.marker().unwrap().state, ExitState::SessionEnd);
+            assert_eq!(store.begin_run("next", 1_900_000_001), None);
+        }
     }
 }
 

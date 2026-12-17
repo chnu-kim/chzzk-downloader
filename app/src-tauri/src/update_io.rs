@@ -45,8 +45,9 @@ fn kind(e: &tauri_plugin_updater::Error) -> &'static str {
 
 /// Windows 설치 직전(`std::process::exit(0)` 앞, 플러그인 `on_before_exit`). `RunEvent::Exit`가 하던 작업 목록 flush와
 /// 로그 flush를 하고, 이 훅이 대신하는 플러그인 기본 훅(`cleanup_before_exit`)을 마지막에 부른다(그 뒤에는 tauri API를
-/// 쓰지 말라는 것이 tauri 문서다). 다른 OS에서는 불리지 않는다(플러그인이 `#[cfg(windows)]`에서만 담는다)
-fn before_exit<R: Runtime>(app: &AppHandle<R>) {
+/// 쓰지 말라는 것이 tauri 문서다). 다른 OS에서는 불리지 않는다(플러그인이 `#[cfg(windows)]`에서만 담는다).
+/// 종료 경로 표 시험(`tests/exit_paths.rs`)이 mock 런타임에서 부르려고 공개한다
+pub fn before_exit<R: Runtime>(app: &AppHandle<R>) {
     if let Some(state) = app.try_state::<App>() {
         state.manager.flush();
     }
@@ -197,6 +198,11 @@ impl<R: Runtime> InstallHost for AppInstallHost<R> {
     }
 
     fn resume_after_failed_install(&self) {
+        // Windows: `before_exit`가 `clean`을 쓴 뒤 설치기 실행이 실패했으면 이 실행은 계속 돈다. 표지를 `running`으로
+        // 되돌려 이후 크래시를 다음 실행이 보게 한다(F1-M2 리뷰 D1)
+        if let Some(run) = self.0.try_state::<CrashRun>() {
+            run.rearm_after_failed_install();
+        }
         if let Some(app) = self.0.try_state::<App>() {
             app.manager.cancel_quit();
         }

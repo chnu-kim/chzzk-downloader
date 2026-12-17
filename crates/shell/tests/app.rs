@@ -440,3 +440,143 @@ fn volume_platform_picks_windows_names_on_fat() {
         output_path(folder, name, Platform::Linux)
     );
 }
+
+/// UI 개편 DC-55 (1) `changeFolder` 판정: 저장 위치를 바꾼 뒤 실패 작업을 다시 시도해도 출력 경로는 추가할 때의 폴더다.
+/// 그래서 작업 행(place `job`)의 오류 동작에는 [저장 폴더 변경…]을 잇지 않고 뺀다(`errors.ts` diskFull).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn retry_keeps_output_after_folder_change() {
+    let t = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    let app = open(t.path(), &server);
+    let job = app.enqueue(request("영상")).await.unwrap();
+    wait_status(&app, job.id, JobStatus::Failed).await;
+    let (before, _) = app.manager.output_of(job.id).unwrap();
+    let other = t.path().join("새 폴더");
+    app.update_settings(SettingsPatch {
+        download_folder: Nullable::Set(other.to_string_lossy().into_owned()),
+        ..SettingsPatch::default()
+    })
+    .unwrap();
+    app.resume_job(job.id, false).await.unwrap();
+    let (after, _) = app.manager.output_of(job.id).unwrap();
+    assert_eq!(after, before);
+    assert!(!after.starts_with(&other));
+}
+
+/// 완료 기록 하나를 jobs.json에 써 두고 앱을 연다(파일 없음 표시는 저장하지 않으므로 reconcile이 계산한다)
+fn open_with_completed(root: &Path, server: &MockServer, output: &Path) -> App {
+    use chzzk_shell::dto::{ContentKindDto, OnExisting};
+    use chzzk_shell::jobs::{JOBS_FILE, JOBS_VERSION, JobRecord, JobStore, JobsFile};
+    let rec = JobRecord {
+        embed_metadata: true,
+        id: JobId(1),
+        url: "https://chzzk.naver.com/video/1".into(),
+        content: ContentRef::Video { video_no: 1 },
+        title: "완료".into(),
+        channel_name: "c".into(),
+        channel_id: None,
+        kind: ContentKindDto::Video,
+        quality_id: "720p".into(),
+        quality_label: "720p".into(),
+        expected_kind: PlaybackKind::LiveRewindHls,
+        recording_id: None,
+        output: output.to_path_buf(),
+        on_existing: OnExisting::Overwrite,
+        concurrency: 4,
+        status: JobStatus::Completed,
+        created_at: 1,
+        finished_at: Some(2),
+        stopped_at: None,
+        range: None,
+        final_bytes: Some(1),
+        last_error: None,
+        discard_on_start: false,
+        output_replaced: false,
+        partial_bytes: None,
+        missing: false,
+        live_end: None,
+        chat: None,
+    };
+    let data = root.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let file = JobsFile {
+        v: JOBS_VERSION,
+        next_id: 2,
+        jobs: vec![rec],
+    };
+    std::fs::write(data.join(JOBS_FILE), JobStore::encode(&file).unwrap()).unwrap();
+    open(root, server)
+}
+
+/// UI 개편 DC-55 (4) · T55.3: [열기]가 파일 없음이면 그 행을 곧바로 "완료 · 파일 없음"(missing true + 작업 이벤트 1회),
+/// [폴더에서 보기]가 폴더를 열면(Reveal::Folder) 같고, 파일을 되돌리면 Reveal::Item → false. 저장하지 않고 재시작 뒤 reconcile이 계산한다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn open_reveal_mark_missing_and_reconcile_round_trip() {
+    use common::harness::Recorder;
+    let t = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    let folder = t.path().join("out");
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("완료.mp4");
+    std::fs::write(&file, b"x").unwrap();
+    let id = JobId(1);
+    let missing = |app: &App| {
+        app.manager
+            .list()
+            .iter()
+            .find(|j| j.id == id)
+            .unwrap()
+            .missing
+    };
+    {
+        let app = open_with_completed(t.path(), &server, &file);
+        assert!(!missing(&app));
+        let rec = Recorder::new();
+        app.manager.subscribe(rec.sink());
+        let events = || rec.trace(id).len();
+
+        // 파일을 옮겼다: [열기]가 fileMissing이고 행이 곧바로 파일 없음(이벤트 1회)
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(
+            app.open_target(id).unwrap_err().code,
+            ErrorCode::FileMissing
+        );
+        assert!(missing(&app));
+        assert_eq!(events(), 1);
+        // 다시 눌러도 이벤트는 더 없다
+        assert!(app.open_target(id).is_err());
+        assert_eq!(events(), 1);
+        // 폴더만 있다: Reveal::Folder도 missing true(이미 true라 이벤트 없음)
+        assert_eq!(
+            app.reveal_target(id).unwrap(),
+            Reveal::Folder(folder.clone())
+        );
+        assert!(missing(&app));
+        assert_eq!(events(), 1);
+        // 파일을 되돌렸다: Reveal::Item → false(이벤트 1회)
+        std::fs::write(&file, b"x").unwrap();
+        assert_eq!(app.reveal_target(id).unwrap(), Reveal::Item(file.clone()));
+        assert!(!missing(&app));
+        assert_eq!(events(), 2);
+        // 폴더까지 없다: Reveal도 fileMissing이고 missing true(행에 [처음부터 다시 받기] 길이 남는다, 화면 시험 몫)
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(
+            app.reveal_target(id).unwrap_err().code,
+            ErrorCode::FileMissing
+        );
+        assert!(missing(&app));
+        assert_eq!(events(), 3);
+        app.manager.flush();
+        let saved = std::fs::read_to_string(t.path().join("data").join("jobs.json")).unwrap();
+        assert!(!saved.contains("missing"), "missing은 저장하지 않는다");
+    }
+    // 재시작: 파일이 없으면 reconcile이 true, 되돌리면 false
+    {
+        let app = open(t.path(), &server);
+        assert!(missing(&app));
+    }
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(&file, b"x").unwrap();
+    let app = open(t.path(), &server);
+    assert!(!missing(&app));
+}

@@ -169,7 +169,17 @@ export type Scenario = {
   outputs?: Record<string, Partial<OutputCheck>>;
   /** pick_folder(폴더 선택 창)가 돌려줄 값. 없으면 `null`(창 취소). 시험 중에는 `setPickFolder`로 바꾼다(f5) */
   pickFolder?: string | null;
+  /**
+   * 작업 id → 최종 파일 상태(open_output·reveal_output 흉내, UI 개편 DC-55 (4)). 없는 id는 파일이 있다.
+   * gone = 파일만 없음(폴더는 있다), folderGone = 폴더까지 없음. 시험 중에는 `setFile`로 바꾼다
+   */
+  files?: Record<number, FileState>;
+  /** frontend_ready 때 보낼 `keep-awake` 값(셸이 잠자기 방지를 실제로 얻었는가, DC-58). 없으면 보내지 않는다 */
+  keepAwake?: boolean;
 };
+
+/** 완료 작업의 최종 파일 상태(가짜 백엔드 흉내) */
+export type FileState = 'present' | 'gone' | 'folderGone';
 
 export type Call = { cmd: string; args: unknown };
 
@@ -205,6 +215,8 @@ export interface E2EController {
   setPickFolder(path: string | null): void;
   /** 다음 update_check 결과를 바꾼다(scenario.update.check와 같은 모양, 결과 넷을 한 화면에서 차례로 볼 때) */
   setUpdateCheck(check: UpdateCheckDto): void;
+  /** 작업의 최종 파일 상태를 바꾼다(scenario.files와 같은 모양) */
+  setFile(id: number, state: FileState): void;
 }
 
 declare global {
@@ -365,6 +377,14 @@ export function install(scenario: Scenario = {}): E2EController {
     jobs.set(j.id, { ...j, chat });
     send({ type: 'chat', id: j.id, chat });
   };
+  const files: Record<number, FileState> = { ...scenario.files };
+  const fileOf = (id: number): FileState => files[id] ?? 'present';
+  /** 셸 `DownloadManager::set_missing` 흉내: 완료 작업만, 값이 바뀔 때만 status 이벤트 한 번 */
+  const markMissing = (id: number, missing: boolean) => {
+    const j = must(id);
+    if (j.status !== 'completed' || j.missing === missing) return;
+    put({ ...j, missing });
+  };
   const must = (id: number): JobDto => {
     const j = jobs.get(id);
     if (!j) throw err('jobNotFound');
@@ -510,8 +530,24 @@ export function install(scenario: Scenario = {}): E2EController {
     clipboard_link: () => null,
     open_app_folder: () => null,
     frontend_ready: () => null,
-    open_output: () => null,
-    reveal_output: () => null,
+    // 셸 흉내(UI 개편 DC-55 (4), App::open_target·reveal_target): 본 결과를 완료 작업의 `missing`에 적고 바뀔 때만 status 1회
+    open_output: (a) => {
+      const id = a.id as number;
+      const state = fileOf(id);
+      markMissing(id, state !== 'present');
+      if (state !== 'present') throw err('fileMissing', { payload: { type: 'path', path: must(id).output } });
+      return null;
+    },
+    reveal_output: (a) => {
+      const id = a.id as number;
+      const state = fileOf(id);
+      markMissing(id, state !== 'present');
+      if (state === 'folderGone') {
+        const out = must(id).output;
+        throw err('fileMissing', { payload: { type: 'path', path: out.slice(0, out.lastIndexOf('/')) } });
+      }
+      return null;
+    },
     quit: () => null,
     resolve: (a) => resolveUrl(a),
     // 편집자 위임(①-4 command, ①-5 화면): 셸 command 이름·모양만 흉내 낸다
@@ -642,6 +678,9 @@ export function install(scenario: Scenario = {}): E2EController {
     subscribe_jobs: (a) => {
       channel = a.onEvent as { id: number };
       index = 0;
+      // 셸 흉내: 보호를 실제로 얻었으면 지금 값을 보낸다(셸은 frontend_ready 뒤 한 번 보낸다, commands.rs ④). 가짜는 듣기 등록이
+      // 끝난 뒤가 확실한 구독 다음 차례에 보낸다(App이 power.start를 jobs.start보다 먼저 부른다)
+      if (scenario.keepAwake != null) setTimeout(() => void emit('keep-awake', { active: scenario.keepAwake }), 0);
       return [...jobs.values()];
     },
     // 셸 흉내: 생방송 녹화를 멈추고 받은 만큼 마무리한다(running → pausing → completed). 생방송이 아니면 invalidInput
@@ -683,7 +722,9 @@ export function install(scenario: Scenario = {}): E2EController {
       // 셸 흉내(core.md 61): 받다 만 녹화는 "처음부터"로 지우지 않는다
       const requeueable = ['paused', 'failed', 'interrupted', 'skipped'].includes(j.status);
       if (a.restart && requeueable && j.playbackKind === 'live' && (j.partialBytes ?? 0) > 0) throw err('invalidInput');
-      put({ ...j, status: 'queued', error: null, partialBytes: a.restart ? null : j.partialBytes });
+      // 셸 흉내(DC-55 (4)): 완료는 파일이 없고 "처음부터"일 때만 다시 줄 선다(생방송 제외). 그 밖 완료는 invalidInput
+      if (j.status === 'completed' && !(a.restart && j.playbackKind !== 'live' && fileOf(j.id) !== 'present')) throw err('invalidInput');
+      put({ ...j, status: 'queued', error: null, missing: false, partialBytes: a.restart ? null : j.partialBytes });
       return null;
     },
     remove_job: (a) => {
@@ -782,6 +823,9 @@ export function install(scenario: Scenario = {}): E2EController {
     },
     setUpdateCheck(check) {
       scenario.update = { ...scenario.update, check };
+    },
+    setFile(id, state) {
+      files[id] = state;
     },
   };
   window.__e2e = ctl;

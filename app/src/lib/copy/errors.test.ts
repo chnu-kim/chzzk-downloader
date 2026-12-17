@@ -909,7 +909,9 @@ describe('errorCopy 규칙', () => {
   it('D에서 "다시 시도"와 "이어받기"는 .part 유무로만 갈린다', () => {
     expect(errorCopy(err('network'), D).actions).toEqual(['retry']);
     expect(errorCopy(err('network'), DP).actions).toEqual(['resume']);
-    expect(errorCopy(DISK, D).actions).toEqual(['retry', 'changeFolder']);
+    // 행에는 [저장 폴더 변경…]이 없다: 다시 시도가 새 폴더를 쓰지 않는다(셸 retry_keeps_output_after_folder_change, DC-55 (1))
+    expect(errorCopy(DISK, D).actions).toEqual(['retry']);
+    expect(errorCopy(DISK, R).actions).toEqual(['retry', 'changeFolder']);
     expect(errorCopy(DISK, DP).actions).toEqual(['resume', 'openFolder']);
   });
 });

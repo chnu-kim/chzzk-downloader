@@ -240,22 +240,20 @@ export class JobsStore {
   }
 
   /**
-   * 진행 25% 단위 낭독(patterns.md P-9, platform.md §12.2). 받는 중(`downloading`)일 때 단위를 처음 넘으면 polite 한 번.
-   * 문장은 행 접근 이름과 같다(`jobSpeech`). 바닥(`state.percent`, P-4)을 쓰므로 값이 줄었다 다시 올라도 다시 읽지 않는다.
+   * 진행 25% 문턱 낭독(patterns.md P-9, platform.md §12.2). 받는 중(`downloading`)일 때 문턱을 처음 넘으면 polite 한 번.
+   * 읽는 숫자는 그 순간 화면 `.job-pct` 정수다(UI 개편 DC-57: 25% 내림 숫자를 어디서도 읽지 않는다). 바닥(`state.percent`, P-4)을
+   * 쓰므로 값이 줄었다 다시 올라도 다시 읽지 않는다. 행 접근 이름에는 퍼센트가 없어(DC-57) 포커스가 행에 있어도 이름이 바뀌지 않으므로
+   * 틱을 건너뛰지 않는다(이중 낭독이 없다).
    * 한계: `announcer.say`는 프레임 안 마지막 문장만 남아 같은 프레임의 다른 polite 낭독과 겹치면 하나가 빠진다
    */
   #tickPercent(job: JobDto) {
     const p = this.state.progress.get(job.id);
     if (job.status !== 'running' || p?.phase !== 'downloading') return;
-    // 포커스가 행(article) 자체에 있으면 25%마다 그 접근 이름이 같은 문장으로 바뀌어 보조 기술이 알리므로 틱은 건너뛴다
-    // (이중 낭독 방지, ADR-0033). 행 안의 버튼에 포커스가 있으면 바뀌는 것은 조상의 이름뿐이라 알리지 않으므로 읽는다
-    const skipSay = document.activeElement?.getAttribute('data-job-id') === String(job.id);
-    const step = spokenPercent(this.state.percent.get(job.id));
-    if (step == null || step <= (this.#spokenStep.get(job.id) ?? 0)) return;
-    // 건너뛴 경우에도 단위를 올린다: 그 단위는 행 이름이 이미 알렸고, 올리지 않으면 포커스가 떠난 뒤 지난 단위를 늦게 읽는다
+    const shown = this.state.percent.get(job.id);
+    const step = spokenPercent(shown);
+    if (shown == null || step == null || step <= (this.#spokenStep.get(job.id) ?? 0)) return;
     this.#spokenStep.set(job.id, step);
-    if (skipSay) return;
-    announcer.say(jobSpeech(job.title, statusWord(job, p), step));
+    announcer.say(jobSpeech(job.title, statusWord(job, p), Math.min(99, shown)));
   }
 
   /**
@@ -404,6 +402,14 @@ export class JobsStore {
           break;
         case 'enableCookies':
           ui.goSettings({ cookies: 'switch' });
+          break;
+        case 'login':
+          // notLoggedIn 실패의 해결 동작(UI 개편 DC-55 (1)): 로그인을 시작한다. 로그인 뒤 다시 시도는 사용자가 행에서 한다
+          void auth.login();
+          break;
+        case 'openConfigFolder':
+          // settings 실패의 해결 동작(DC-55 (1)): 설정 폴더를 연다
+          await api.openAppFolder('config');
           break;
         case 'showTitle':
         case 'showDetail':

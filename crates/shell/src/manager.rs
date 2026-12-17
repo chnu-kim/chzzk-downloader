@@ -231,6 +231,18 @@ impl Job {
         matches!(self.rec.content, ContentRef::Live { .. })
     }
 
+    /// 다시 줄 세울 수 있는가. paused·failed·interrupted·skipped는 늘, 완료는 "처음부터"이고 최종 파일이 없을 때만이다
+    /// (파일 없음 행의 [처음부터 다시 받기], UI 개편 DC-55 (4)). 생방송 완료는 지난 방송을 다시 받을 수 없어 뺀다.
+    fn requeueable(&self, restart: bool) -> bool {
+        match self.rec.status {
+            JobStatus::Paused | JobStatus::Failed | JobStatus::Interrupted | JobStatus::Skipped => {
+                true
+            }
+            JobStatus::Completed => restart && !self.is_live() && !self.rec.output.is_file(),
+            JobStatus::Queued | JobStatus::Running | JobStatus::Pausing => false,
+        }
+    }
+
     /// 멈춤 요청을 보낸다. 생방송은 마무리(`live_stop`), 나머지는 취소.
     fn signal_stop(&self) {
         let token = if self.is_live() {
@@ -757,22 +769,23 @@ impl<B: Backend> DownloadManager<B> {
     /// - `restart`면 시작 직후 `download()` 전에 `.part`를 지운다(`discard_on_start`).
     /// - `skipped`는 `on_existing = overwrite`로 바꾼다("덮어쓰고 받기").
     /// - 같은 최종 경로의 다른 활성 작업이 있으면 `duplicateOutput`(끝난 작업의 경로는 새 작업이 가져갈 수 있다).
-    /// - `queued`·`running`·`pausing`에는 아무것도 하지 않는다. `completed`는 `invalidInput`.
+    /// - `queued`·`running`·`pausing`에는 아무것도 하지 않는다. `completed`는 `invalidInput`이고, 최종 파일이 없는 완료만
+    ///   `restart`로 처음부터 다시 줄 세운다(UI 개편 DC-55 (4), 생방송 제외).
     pub fn resume(&self, id: JobId, restart: bool) -> Result<(), AppError> {
         self.resume_checked(id, restart, |_| Ok(None))
     }
 
     /// 다시 줄 세울 상태(paused·failed·interrupted·skipped)인 작업의 컨텐츠. 없으면 `jobNotFound`, 지우는 중이거나
     /// 다른 상태면 `None`. `resume_job`이 잠금 밖에서 본인 영상 판정(네트워크)을 하기 위해 먼저 본다(A5 리뷰).
-    pub fn requeue_content(&self, id: JobId) -> Result<Option<ContentRef>, AppError> {
+    pub fn requeue_content(
+        &self,
+        id: JobId,
+        restart: bool,
+    ) -> Result<Option<ContentRef>, AppError> {
         let mut st = self.inner.lock();
-        Ok(st.target(id)?.and_then(|j| {
-            matches!(
-                j.rec.status,
-                JobStatus::Paused | JobStatus::Failed | JobStatus::Interrupted | JobStatus::Skipped
-            )
-            .then(|| j.rec.content.clone())
-        }))
+        Ok(st
+            .target(id)?
+            .and_then(|j| j.requeueable(restart).then(|| j.rec.content.clone())))
     }
 
     /// `resume`과 같고, 다시 줄 세울 상태(paused·failed·interrupted·skipped)일 때만 잠금 안에서 `check`(작업의
@@ -817,7 +830,7 @@ impl<B: Backend> DownloadManager<B> {
             return Ok(());
         };
         let verified = match job.rec.status {
-            JobStatus::Paused | JobStatus::Failed | JobStatus::Interrupted | JobStatus::Skipped => {
+            _ if job.requeueable(restart) => {
                 // 받다 만 녹화(영상 조각이 있는 이 작업의 `.part`)는 다시 받을 수 없다: "처음부터"로 확인 없이 지우지 않는다.
                 // 화면은 이 버튼을 보이지 않는다(D8). 화면 밖 호출·늦게 그려진 버튼을 여기서 막는다(core.md 61)
                 if restart && job.is_live() && job.rec.partial_bytes.is_some() {
@@ -828,7 +841,8 @@ impl<B: Backend> DownloadManager<B> {
                 check(&job.rec.content)?
             }
             JobStatus::Queued | JobStatus::Running | JobStatus::Pausing => return Ok(()),
-            JobStatus::Completed => {
+            // 완료(파일이 있거나 "처음부터"가 아님, 생방송). 다른 상태는 위 갈래가 받는다
+            _ => {
                 return Err(AppError::invalid_input(
                     "완료된 작업은 다시 받을 수 없습니다",
                 ));
@@ -1400,6 +1414,22 @@ impl<B: Backend> DownloadManager<B> {
         Ok((j.rec.output.clone(), j.rec.status))
     }
 
+    /// 완료 작업의 최종 파일이 있는지 [열기]·[폴더에서 보기]가 본 결과를 적는다(UI 개편 DC-55 (4)). 값이 바뀔 때만 작업 이벤트를
+    /// 한 번 보낸다(같은 결과를 되풀이해 눌러도 이벤트 0). 완료가 아니거나 지우는 중이면 아무것도 하지 않는다.
+    /// `missing`은 저장하지 않는다(`serde(skip)`): 재시작 뒤에는 `reconcile`이 다시 계산한다.
+    pub fn set_missing(&self, id: JobId, missing: bool) {
+        let mut st = self.inner.lock();
+        let Ok(job) = st.visible(id) else {
+            return;
+        };
+        if job.rec.status != JobStatus::Completed || job.rec.missing == missing {
+            return;
+        }
+        job.rec.missing = missing;
+        let dto = job.dto();
+        st.emit(JobEvent::Status { job: dto });
+    }
+
     /// 앱 종료 준비. 새 작업을 시작하지 않고, 받는 중인 작업을 모두 멈춰 최대 `timeout`까지 기다린다.
     ///
     /// 멈춘 작업은 `interrupted`로 저장한다(사용자가 일시정지한 `pausing`은 `paused`). 시간 안에 끝나지 않은
@@ -1637,6 +1667,8 @@ impl<B: Backend> Inner<B> {
         r.set_status(JobStatus::Queued, 0);
         r.last_error = None;
         r.finished_at = None;
+        // 파일 없는 완료를 처음부터 다시 받는다(DC-55 (4)): 다시 줄 선 작업은 파일 없음 표시를 들고 다니지 않는다
+        r.missing = false;
         job.stop = None;
         job.queue_seq = seq;
     }

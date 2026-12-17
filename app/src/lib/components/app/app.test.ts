@@ -492,7 +492,15 @@ describe('잠자기 방지 표시(platform.md §15)', () => {
     await screen.findByRole('article', { name: jobRowName('영상 1') });
     expect(screen.queryByText(t('power.keepingAwake'))).toBeNull();
     keepAwakeCb(true);
-    expect(await screen.findByText(t('power.keepingAwake'))).toBeInTheDocument();
+    const note = await screen.findByText(t('power.keepingAwake'));
+    expect(note).toBeInTheDocument();
+    // T58.1(UI 개편 DC-58): '받는 중' 그룹 머리 옆 글 한 줄 .group-note, 누를 수 없고 라이브 영역이 아니다
+    expect(note).toHaveClass('group-note');
+    expect(note.closest('.group-head')?.querySelector('.group-title')).not.toBeNull();
+    expect(note.closest('[aria-live],[role=status],[role=alert],button,a')).toBeNull();
+    // 주어 낱말은 설정 스위치 라벨과 같은 '컴퓨터'(T58.2는 design-copy가 원천 값으로 본다)
+    expect(t('power.keepingAwake')).toContain('컴퓨터');
+    // 스위치를 끄면 셸이 보호를 풀고 false를 보낸다: 그 이벤트로 사라진다
     keepAwakeCb(false);
     await waitFor(() => expect(screen.queryByText(t('power.keepingAwake'))).toBeNull());
   });

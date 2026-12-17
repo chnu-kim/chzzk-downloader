@@ -555,3 +555,11 @@ test('DC13 링크 글자 끝 받침과 뒤 조사(faq-particle-and-link-name-err
   assert.deepEqual(linkParticleIssues('[FAQ](/docs/faq)를 보세요.'), []);
   assert.equal(linkParticleIssues('[내 기기](/me)은').length, 1);
 });
+
+test('DC11 잠자기 방지 표시 줄의 주어는 설정 토글의 주어와 같다(UI 개편 DC-58 T58.2)', () => {
+  const toggle = `  'settings.keepAwake': '받는 동안 컴퓨터가 잠들지 않게 하기',`;
+  const good = run(ko(`${toggle}\n  'power.keepingAwake': '받는 동안 컴퓨터가 잠들지 않아요',`));
+  assert.equal(has(good, 'DC11', 'power.keepingAwake'), false);
+  const bad = run(ko(`${toggle}\n  'power.keepingAwake': '받는 동안 화면이 잠들지 않아요',`));
+  assert.equal(has(bad, 'DC11', 'power.keepingAwake'), true);
+});

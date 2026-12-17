@@ -168,7 +168,8 @@ export const ko = {
   'list.group.queued': '대기 중 {n}',
   'list.group.stopped': '받다 만 {n}',
   'list.group.finished': '완료 {n}',
-  'power.keepingAwake': '받는 동안 잠들지 않아요',
+  // 주어 낱말은 `settings.keepAwake`와 같은 '컴퓨터'(UI 개편 DC-58, design-copy가 확인한다)
+  'power.keepingAwake': '다운로드하는 동안 컴퓨터가 잠들지 않아요',
 
   // 상태 어휘 두 층(content.md §3.1-2): 상태 줄은 명사형 조각(job.status.*), 사건 설명은 본문 줄(*.body)
   'job.queued': '대기 중 · 앞에 {n}개',
@@ -188,6 +189,8 @@ export const ko = {
   'job.completedNoTime': '완료 · {size}',
   'job.completedMissing': '완료 · 파일 없음',
   'job.completedMissing.body': '파일을 옮기거나 지웠을 수 있어요.',
+  // 실패 행 [⋯] › 자세히로 펼친 원문 앞 이름표(C-55-3)
+  'job.error.rawLabel': '오류 원문',
   'job.skipped.body': '같은 이름의 파일이 이미 있어요.',
   'job.skippedMeanwhile.body': '받는 동안 같은 이름의 파일이 생겼어요.',
   'job.phase.downloading': '받는 중',

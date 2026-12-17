@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { JobDto, JobStatus } from './bindings';
 import { t } from './copy/ko';
 import { rangeChip } from './receive';
-import { ERROR_CODES } from './copy/errors';
+import { ERROR_CODES, errorCopy } from './copy/errors';
 import { COMPLETED_FOLD_AT, RECOVERY_SILENT_MS, STALE_DAYS } from './timing';
 import { ICONS } from './components/ui/icons';
 import { err, hlsProg, job, liveProg, prog, signedInAs } from '../test/jobFixtures';
@@ -129,7 +129,8 @@ describe('jobButtons: 상태별 버튼 표(patterns.md §2·§14.3)', () => {
     [
       '완료(파일 없음)',
       job(1, { status: 'completed', missing: true }),
-      { primary: ['openFolder'], cancel: false, menu: ['showTitle', 'copyUrl', 'remove'] },
+      // 폴더까지 없으면 [폴더에서 보기]도 실패한다: 처음부터 다시 받는 길(UI 개편 DC-55 (4))
+      { primary: ['openFolder'], cancel: false, menu: ['showTitle', 'copyUrl', 'restartFresh', 'remove'] },
     ],
     [
       '건너뜀',
@@ -285,7 +286,10 @@ describe('상태 줄(§3.2): 명사형 조각', () => {
     expect(line(job(1, { status: 'completed', missing: true }))).toBe(t('job.completedMissing'));
     expect(line(job(1, { status: 'skipped' }))).toBe(t('job.status.skipped'));
     expect(line(job(1, { status: 'skipped', partialBytes: 1024 }))).toBe(t('job.status.skipped'));
-    expect(statusParts(job(1, { status: 'failed', error: err('network') }), null)).toEqual([]);
+    // 실패는 오류 제목 한 조각(행에서는 오류 Notice가 그린다, DC-51 T51.1)
+    const failed = job(1, { status: 'failed', error: err('network') });
+    expect(statusParts(failed, null)).toEqual([statusWord(failed, null)]);
+    expect(statusParts(job(1, { status: 'failed' }), null)).toEqual([]);
   });
 
   it('본문 줄 키: 파일 없음·건너뜀(시작 전/받는 동안)에만 있다', () => {
@@ -445,7 +449,8 @@ describe('작업 행 진행 영역 표(patterns.md §3.2): 상태마다 막대·
         error: err('diskFull', { payload: { type: 'path', path: '/v' } }),
       }),
       bar: { state: 'danger', value: 57, percent: '57%' },
-      line: '',
+      // 실패 행의 상태 조각은 오류 제목 하나다(행에서는 오류 Notice가 그린다, DC-51 T51.1)
+      line: '저장 공간이 부족해요',
       body: null,
       primary: ['resume', 'openFolder'],
       cancel: null,
@@ -454,7 +459,7 @@ describe('작업 행 진행 영역 표(patterns.md §3.2): 상태마다 막대·
       name: '실패(.part 없음): 막대 없음',
       job: job(1, { status: 'failed', error: err('sourceChanged') }),
       bar: null,
-      line: '',
+      line: '원본 영상이 바뀌어 이어받을 수 없어요',
       body: null,
       primary: ['restartFresh'],
       cancel: null,
@@ -1206,5 +1211,110 @@ describe('qualityText (1줄 화질 칸, 구간 조각)', () => {
     expect(qualityText(job(1, { range }))).toBe(
       `${job(1).qualityLabel} · ${t('range.chipToEnd', { start: '0:10:00' })}`,
     );
+  });
+});
+
+describe('UI 개편 DC-51 T51.1: 상태 9종 × barView·statusParts', () => {
+  const MiB = 1024 * 1024;
+  const cases: [string, JobDto][] = [
+    ['대기', job(1, { status: 'queued' })],
+    ['준비 중', job(1, { status: 'running', progress: prog({ phase: 'resolving' }) })],
+    ['받는 중', job(1, { status: 'running', progress: prog() })],
+    ['멈추는 중', job(1, { status: 'pausing', progress: prog() })],
+    ['일시정지', job(1, { status: 'paused', progress: prog(), partialBytes: 5 * MiB })],
+    ['중단', job(1, { status: 'interrupted', progress: prog(), partialBytes: 5 * MiB })],
+    ['실패(.part)', job(1, { status: 'failed', progress: prog(), partialBytes: 5 * MiB, error: err('network') })],
+    ['완료', job(1, { status: 'completed', finalBytes: 10 })],
+    ['건너뜀', job(1, { status: 'skipped' })],
+  ];
+  it.each(cases)('%s', (_, j) => {
+    const bar = barView(j, j.progress, 0);
+    const parts = statusParts(j, j.progress, CTX);
+    // 막대가 있으면 상태 조각이 하나 이상(막대만 홀로 남지 않는다)
+    if (bar) expect(parts.length).toBeGreaterThan(0);
+    // 상태 줄에는 퍼센트를 되풀이하지 않는다(퍼센트는 막대 오른쪽 칸 하나)
+    for (const p of parts) expect(p).not.toMatch(/\d+\s*%/);
+    // 칸 글자 = 막대 값(aria-valuenow) + "%"
+    if (bar && bar.value != null) expect(bar.percent).toBe(`${bar.value}%`);
+    if (bar && bar.value == null) expect(bar.percent).toBeNull();
+  });
+  it('9종 모두 덮는다(상태 8 + 받는 중의 준비 단계)', () => {
+    expect(new Set(cases.map(([, j]) => j.status)).size).toBe(8);
+    expect(cases).toHaveLength(9);
+  });
+});
+
+describe('UI 개편 DC-55 T55.1: ERROR_CODES × place job 오류 동작 = 행 단추', () => {
+  const DIAG = ['local', 'service', 'unknown'] as const;
+  // 행에 보이는 단추로 잇지 않는 동작은 place job 분기에서 빠져 있어야 한다(둘 다 아닌 동작 0)
+  it('모든 코드·.part 유무·쿠키·진단·단계·생방송에서 각 동작이 그 행의 단추(기본 또는 [⋯])다', () => {
+    const misses: string[] = [];
+    for (const code of ERROR_CODES) {
+      for (const partialBytes of [null, 1024]) {
+        for (const cookiesEnabled of [false, true]) {
+          for (const naverCookiesSaved of [false, true]) {
+            for (const diagnosis of DIAG) {
+              for (const stage of [null, 'resolve', 'download'] as const) {
+                for (const live of [false, true]) {
+                  const e = err(code, { stage });
+                  const j = job(1, {
+                    status: 'failed',
+                    error: e,
+                    partialBytes,
+                    ...(live ? { kind: 'live', playbackKind: 'live' } : {}),
+                  });
+                  const actions = errorCopy(e, { place: 'job', partialBytes, cookiesEnabled, naverCookiesSaved, diagnosis, keptRecording: live && !!partialBytes }).actions;
+                  const b = jobButtons(j, null, cookiesEnabled, null, naverCookiesSaved);
+                  const shown = new Set<string>([...b.primary, ...b.menu]);
+                  for (const a of actions) {
+                    if (!shown.has(a)) misses.push(`${code} part=${partialBytes} cookies=${cookiesEnabled}/${naverCookiesSaved} ${diagnosis} ${stage} live=${live}: ${a}`);
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(misses).toEqual([]);
+  });
+  it('시험이 시험된다: 예전 동작(changeFolder·showInList)은 행에 단추가 없다', () => {
+    const b = jobButtons(job(1, { status: 'failed', error: err('duplicateOutput') }), null);
+    expect([...b.primary, ...b.menu]).not.toContain('showInList');
+    expect([...b.primary, ...b.menu]).not.toContain('changeFolder');
+  });
+  it('notLoggedIn은 [로그인], settings는 [설정 폴더 열기]가 기본 단추다', () => {
+    expect(jobButtons(job(1, { status: 'failed', error: err('notLoggedIn') }), null).primary).toEqual(['login']);
+    expect(jobActionLabel('login', 'linux')).toBe(t('auth.login'));
+    expect(jobButtons(job(1, { status: 'failed', error: err('settings') }), null).primary).toEqual(['openConfigFolder']);
+    expect(jobActionLabel('openConfigFolder', 'windows')).toBe(t('common.openConfigFolder'));
+    // diskFull(.part 없음): [다시 시도]만(저장 폴더 변경은 다시 시도가 새 폴더를 쓰지 않아 뺀다)
+    expect(jobButtons(job(1, { status: 'failed', error: err('diskFull') }), null).primary).toEqual(['retry']);
+  });
+});
+
+describe('UI 개편 DC-55 T55.2: 실패 + 받은 부분', () => {
+  it('.part가 있으면 받은 만큼 막대·퍼센트가 남고 톤은 실패(danger)다', () => {
+    const p = prog({ bytes: 1_073_741_824, totalBytes: 4_294_967_296 });
+    const j = job(1, { status: 'failed', error: err('network'), partialBytes: 1_073_741_824, progress: p });
+    const bar = barView(j, p, 0);
+    expect(bar).not.toBeNull();
+    expect(bar!.value).toBe(25);
+    expect(bar!.percent).toBe('25%');
+    expect(bar!.tone).toBe('danger');
+  });
+  it('.part가 없으면 막대가 없다', () => {
+    const j = job(1, { status: 'failed', error: err('network'), partialBytes: null, progress: prog() });
+    expect(barView(j, j.progress, 0)).toBeNull();
+  });
+});
+
+describe('UI 개편 DC-55 (4): 파일 없는 완료 행의 처음부터 다시 받는 길', () => {
+  it('파일 없음이면 [⋯]에 [처음부터 다시 받기], 생방송·파일 있음은 없다', () => {
+    expect(jobButtons(job(1, { status: 'completed', missing: true }), null).menu).toContain('restartFresh');
+    expect(jobButtons(job(1, { status: 'completed', missing: false }), null).menu).not.toContain('restartFresh');
+    expect(
+      jobButtons(job(1, { status: 'completed', missing: true, kind: 'live', playbackKind: 'live' }), null).menu,
+    ).not.toContain('restartFresh');
   });
 });

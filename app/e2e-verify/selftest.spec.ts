@@ -1,7 +1,7 @@
 // 음성 대조(고정 통과 방지): 합성 HTML에 결함을 일부러 넣고 점검이 그것을 잡는지, 결함 없는 쌍둥이는 잡지 않는지 본다.
 // 점검 코드(page-checks.ts·focus-walk.ts)나 대상 목록(rules.ts)이 망가져 아무것도 못 잡게 되면 여기가 먼저 빨개진다.
 import { expect, test, type Page } from '@playwright/test';
-import { walkFocus } from './focus-walk';
+import { listTabStops, walkFocus } from './focus-walk';
 import { forcedStateChecks } from './forced-states';
 import { installHelpers, type Finding, type StaticResult } from './page-checks';
 import { installHelpers2, loadShift, type Static2Result } from './layout-checks';
@@ -767,4 +767,21 @@ test('정렬선: 행 안 알림의 단추는 알림 내용 상자에 맞추고, 
   expect(hit(r, 'align', 'edge-inline', /good-in-notice/)).toBe(false);
   expect(hit(r, 'align', 'edge-inline', /good-wrapped/)).toBe(false);
   expect(hit(r, 'align', 'edge-inline', /bad-inset/)).toBe(true);
+});
+
+// UI 개편 DC-59 T59.2: 작업 목록 Tab 정지점 = 현재 행 1 + 그 행 단추. 다른 행 단추가 tabindex를 빼먹으면 잡는다
+const listHtml = (leak: boolean) => `<section><h2 tabindex="-1">다운로드 목록</h2><button>목록 앞</button><div class="groups"><ul>
+    <li><article data-job-id="1" tabindex="0">하나 <button>이어받기</button><button>취소</button></article></li>
+    <li><article data-job-id="2" tabindex="-1">둘 <button ${leak ? '' : 'tabindex="-1"'}>이어받기</button><button tabindex="-1">취소</button></article></li>
+  </ul></div><button>목록 밖</button></section>`;
+
+test('목록 Tab 정지점: 다른 행 단추가 탭 순서에 새면 잡고, roving 쌍둥이는 잡지 않는다(T59.2)', async ({ page }) => {
+  await run(page, listHtml(true));
+  const bad = await listTabStops(page);
+  expect(bad.examined).toBe(1);
+  expect(bad.findings.some((f) => f.check === 'focus' && f.kind === 'list-tab-stops')).toBe(true);
+  await run(page, listHtml(false));
+  const good = await listTabStops(page);
+  expect(good.examined).toBe(1);
+  expect(good.findings).toEqual([]);
 });

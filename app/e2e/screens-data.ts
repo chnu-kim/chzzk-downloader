@@ -519,7 +519,8 @@ export const SCREENS: Screen[] = [
   {
     id: '작업 목록(상태 전부)',
     slug: 'jobs-all',
-    scenario: (_env, now) => ({ auth: SIGNED_IN, jobs: jobStateSet(true, now) }),
+    // 잠자기 방지 줄(UI 개편 DC-58)도 이 장면에서 본다: 셸이 보호를 얻은 상태(keep-awake true)
+    scenario: (_env, now) => ({ auth: SIGNED_IN, jobs: jobStateSet(true, now), keepAwake: true }),
     ready: (p) => p.getByRole('article', { name: jobRowName(SAME_PREFIX_TITLES[0]) }),
     aligned: ['배너 왼쪽', '배너 오른쪽', '툴바 끝 요소'],
   },

@@ -256,10 +256,14 @@ export function errorCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
   const c = codeCopy(raw, ctx);
   // 받다 만 녹화는 남는다. 이미 받은 부분을 말했거나(withPart) 파일을 지웠다고 말하는 본문(녹화에는 오지 않는
   // VOD 전용 코드)에는 붙이지 않는다
-  if (ctx.place === 'job' && ctx.keptRecording && !c.body.includes(PART_KEPT) && !/지웠|지우고/.test(c.body)) {
-    return { ...c, body: withKept(c.body) };
+  // 받다 만 녹화는 [처음부터 다시 받기]로 지우지 않는다(core.md 61): 행에 그 단추가 없으므로 동작에서도 뺀다(UI 개편 DC-55 (1)).
+  // 받은 부분 저장은 행의 [이어받기]가 맡는다(jobButtons)
+  const kept = ctx.place === 'job' && !!ctx.keptRecording;
+  const d = kept ? { ...c, actions: c.actions.filter((a) => a !== 'restartFresh') } : c;
+  if (kept && !d.body.includes(PART_KEPT) && !/지웠|지우고/.test(d.body)) {
+    return { ...d, body: withKept(d.body) };
   }
-  return c;
+  return d;
 }
 
 /** 꺼진 채 실패한 뒤 사용자가 켜고 돌아온 행의 본문. 같은 값을 다시 넣으라고 하지 않고 다시 시도하게 한다 */
@@ -514,7 +518,9 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
             ['resume', 'openFolder'],
             detail,
           )
-        : copy('저장 공간이 부족해요', '공간을 비운 뒤 다시 시도해 주세요.', ['retry', 'changeFolder'], detail);
+        : // 행(D)에는 [저장 폴더 변경…]이 없다: 작업의 출력 경로는 추가할 때 정해져 다시 시도가 새 폴더를 쓰지 않는다
+          // (셸 시험 `retry_keeps_output_after_folder_change`, UI 개편 DC-55 (1))
+          copy('저장 공간이 부족해요', '공간을 비운 뒤 다시 시도해 주세요.', job ? ['retry'] : ['retry', 'changeFolder'], detail);
     }
 
     case 'fileTooLarge':
@@ -560,7 +566,8 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
       );
 
     case 'duplicateOutput':
-      return copy(t('conflict.inQueue'), '같은 파일 이름으로 받는 중이거나 대기 중이에요.', ['showInList']);
+      // 행(D)에서는 [목록에서 보기]를 뺀다: 이미 그 목록 안이다(UI 개편 DC-55 (1))
+      return copy(t('conflict.inQueue'), '같은 파일 이름으로 받는 중이거나 대기 중이에요.', job ? [] : ['showInList']);
 
     case 'fileMissing':
       // 완료 항목의 [열기]에서 나온다(토스트·항목). 폴더는 그 작업의 폴더다.

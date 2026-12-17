@@ -931,6 +931,24 @@ function keyViolations(deck, ctx) {
   return out;
 }
 
+/**
+ * 잠자기 방지 표시 줄의 주어(UI 개편 DC-58 T58.2, ADR-0302): `power.keepingAwake`는 설정 토글 `settings.keepAwake`가 부르는
+ * 주어 낱말(‘X가/이 잠들지’의 X)을 그대로 쓴다. 토글은 ‘컴퓨터’인데 표시 줄이 ‘PC’·‘화면’이면 같은 기능으로 읽히지 않는다
+ */
+export function keepAwakeSubjectViolations(deck) {
+  const one = (k) => {
+    const es = deck.entries.filter((e) => e.key === k && !e.synthetic);
+    return es.length === 1 ? es[0] : null;
+  };
+  const toggle = one('settings.keepAwake');
+  const line = one('power.keepingAwake');
+  if (!toggle || !line) return [];
+  const m = /(\S+?)[이가] 잠들/u.exec(toggle.value);
+  if (!m) return [];
+  if (line.value.includes(`${m[1]}가 잠들`) || line.value.includes(`${m[1]}이 잠들`)) return [];
+  return [{ rule: 'DC11', file: deck.rel, line: line.line, text: line.key, msg: `DC11 잠자기 방지 표시 줄의 주어가 설정 토글(‘${m[1]}’)과 다르다(DC-58 T58.2): ${line.key}` }];
+}
+
 function loadDecks(root) {
   const decks = [];
   for (const [kind, rel] of Object.entries(FILES)) {
@@ -1160,6 +1178,7 @@ export function check(root = ROOT, { checkRefs = true } = {}) {
   for (const deck of decks) {
     for (const lit of deck.literals) out.push(...literalViolations(deck, lit, ctx));
     if (deck.kind === 'ko' || deck.kind === 'worker') out.push(...keyViolations(deck, ctx));
+    if (deck.kind === 'ko') out.push(...keepAwakeSubjectViolations(deck));
     if (!deck.help) out.push(...sourceViolations(deck));
   }
   out.push(...sharedViolations(decks));

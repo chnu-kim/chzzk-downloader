@@ -478,7 +478,7 @@ impl App {
         if !self.gate.is_enabled() {
             return self.manager.resume(id, restart);
         }
-        let Some(content) = self.manager.requeue_content(id)? else {
+        let Some(content) = self.manager.requeue_content(id, restart)? else {
             // 대기·받는 중·지우는 중은 아무것도 하지 않고, 완료는 invalidInput(매니저 규칙). 판정이 필요 없다
             return self.manager.resume_checked(id, restart, |_| {
                 // 위에서 본 뒤 상태가 바뀌어 다시 줄 세울 상태가 됐다: 판정 없이 줄 세우지 않는다
@@ -491,9 +491,14 @@ impl App {
     }
 
     /// `open_output`이 열 파일. 최종 파일이 없으면 `fileMissing`.
+    ///
+    /// 본 결과를 작업에 적는다(UI 개편 DC-55 (4)): 파일이 없으면 그 행이 곧바로 "완료 · 파일 없음"(`missing = true` + 작업 이벤트 1회),
+    /// 있으면 `missing = false`(옮긴 파일을 되돌려 놓은 경우).
     pub fn open_target(&self, id: JobId) -> Result<PathBuf, AppError> {
         let (path, _) = self.manager.output_of(id)?;
-        if path.is_file() {
+        let found = path.is_file();
+        self.manager.set_missing(id, !found);
+        if found {
             Ok(path)
         } else {
             Err(AppError::file_missing(&path))
@@ -501,11 +506,15 @@ impl App {
     }
 
     /// `reveal_output`: 파일이 있으면 파일을, 없으면 폴더를 보여 준다. 폴더도 없으면 `fileMissing`(폴더 경로).
+    ///
+    /// `open_target`과 같이 본 결과를 적는다: `Reveal::Item`이면 `missing = false`, `Reveal::Folder`·폴더 없음이면 `missing = true`(DC-55 (4)).
     pub fn reveal_target(&self, id: JobId) -> Result<Reveal, AppError> {
         let (path, _) = self.manager.output_of(id)?;
         if path.is_file() {
+            self.manager.set_missing(id, false);
             return Ok(Reveal::Item(path));
         }
+        self.manager.set_missing(id, true);
         match path.parent() {
             Some(dir) if dir.is_dir() => Ok(Reveal::Folder(dir.to_path_buf())),
             Some(dir) => Err(AppError::file_missing(dir)),
@@ -633,7 +642,7 @@ impl App {
 
     /// 맡은 채널 영상 하나: `resume_job`과 같은 판정 뒤, 잠금 안에서 아직 `interrupted` 후보일 때만 줄 세운다
     async fn resume_delegated_job(&self, id: JobId) -> Result<bool, AppError> {
-        let Some(content) = self.manager.requeue_content(id)? else {
+        let Some(content) = self.manager.requeue_content(id, false)? else {
             return Ok(false);
         };
         let owner = self.admit_job(id, &content).await?;

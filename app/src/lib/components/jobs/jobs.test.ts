@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { JobDto, JobEvent, SettingsDto } from '../../bindings';
 import { err, job, liveProg, prog, signedInAs } from '../../../test/jobFixtures';
 import { t } from '../../copy/ko';
-import { failedCopy, qualityText } from '../../jobs';
+import { failedCopy, jobActionLabel, qualityText } from '../../jobs';
 import { errorCopy } from '../../copy/errors';
 import { formatFileSize } from '../../format/bytes';
 import { COMPLETED_FOLD_AT, RECOVERY_NOTICE_MS, RECOVERY_SILENT_MS } from '../../timing';
@@ -25,6 +25,7 @@ vi.mock('../../api', () => ({
   clearFinished: vi.fn(),
   openOutput: vi.fn(),
   revealOutput: vi.fn(),
+  openAppFolder: vi.fn(),
   resolve: vi.fn(),
 }));
 
@@ -93,7 +94,7 @@ async function pickMenu(user: ReturnType<typeof userEvent.setup>, item: HTMLElem
 
 beforeEach(() => {
   toasts.clear();
-  for (const f of [api.pauseJob, api.stopJob, api.resumeJob, api.removeJob, api.clearFinished, api.openOutput, api.revealOutput]) {
+  for (const f of [api.pauseJob, api.stopJob, api.resumeJob, api.removeJob, api.clearFinished, api.openOutput, api.revealOutput, api.openAppFolder]) {
     vi.mocked(f).mockReset().mockResolvedValue(undefined as never);
   }
   settings.dto = { ...baseSettings };
@@ -414,7 +415,7 @@ describe('취소(D2): .part가 있으면 크기와 무관하게 묻는다', () =
     await load([
       job(1, { status: 'running', progress: prog({ phase: 'reresolving' }), title: '갱신' }),
       job(2, { status: 'paused', progress: prog(), title: '멈춤' }),
-      job(3, { status: 'failed', partialBytes: 5, progress: prog(), title: '실패' }),
+      job(3, { status: 'failed', partialBytes: 5, progress: prog(), title: '실패', error: err('network') }),
     ]);
     render(JobList);
     const state = (name: string) => within(screen.getByRole('article', { name: jobRowName(name) })).getByRole('progressbar').getAttribute('data-state');
@@ -1166,15 +1167,18 @@ describe('생방송 행(ADR-0025)', () => {
   });
 });
 
-describe('행 접근 이름(‘제목’: 상태, 25% 단위 퍼센트)', () => {
+describe('행 접근 이름(‘제목’: 상태, 퍼센트 없음 — UI 개편 DC-57)', () => {
   const bytesAt = (pct: number) => Math.round((4_294_967_296 * pct) / 100);
-  const name = (title: string, status: string, percent?: number) =>
-    percent == null ? t('a11y.jobStatus', { title, status }) : t('a11y.jobProgress', { title, status, percent });
+  const name = (title: string, status: string) => t('a11y.jobStatus', { title, status });
 
-  it('받는 중 58%는 50퍼센트로 내려 읽는다', async () => {
+  it('T57.1: 받는 중 58%의 행 이름에는 숫자·퍼센트가 없고, progressbar aria-valuenow = 화면 .job-pct 정수', async () => {
     await load([job(1, { title: '금요 방송', status: 'running', progress: prog({ bytes: bytesAt(58) }) })]);
     render(JobList);
-    expect(screen.getByRole('article', { name: name('금요 방송', t('job.phase.downloading'), 50) })).toBeInTheDocument();
+    const row = screen.getByRole('article', { name: name('금요 방송', t('job.phase.downloading')) });
+    expect(row.getAttribute('aria-label')).not.toMatch(/\d+\s*(%|퍼센트)/);
+    const bar = within(row).getByRole('progressbar');
+    expect(bar).toHaveAttribute('aria-valuenow', '58');
+    expect(row.querySelector('.job-pct')).toHaveTextContent(/^58%$/);
   });
 
   it('진행률이 51%에서 60%로 바뀌어도 이름이 같다(속도·남은 시간이 이름에 없다)', async () => {
@@ -1185,7 +1189,7 @@ describe('행 접근 이름(‘제목’: 상태, 25% 단위 퍼센트)', () => 
     await tick();
     const after = screen.getByRole('article', { name: jobRowName('단조') }).getAttribute('aria-label');
     expect(after).toBe(before);
-    expect(after).toBe(name('단조', t('job.phase.downloading'), 50));
+    expect(after).toBe(name('단조', t('job.phase.downloading')));
     expect(after).not.toMatch(/\/s|남음/);
   });
 
@@ -1209,13 +1213,14 @@ describe('행 접근 이름(‘제목’: 상태, 25% 단위 퍼센트)', () => 
     expect(screen.getByRole('article', { name: name('없는 파일', t('job.completedMissing')) })).toBeInTheDocument();
   });
 
-  it('일시정지 30%는 25퍼센트다', async () => {
+  it('일시정지 30%도 퍼센트 없이 상태만, 막대는 30', async () => {
     await load([job(1, { title: '멈춤', status: 'paused', progress: prog({ bytes: bytesAt(30) }), partialBytes: bytesAt(30) })]);
     render(JobList);
-    expect(screen.getByRole('article', { name: name('멈춤', t('job.status.paused'), 25) })).toBeInTheDocument();
+    const row = screen.getByRole('article', { name: name('멈춤', t('job.status.paused')) });
+    expect(within(row).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '30');
   });
 
-  it('실패는 화면에 보이는 오류 제목을 쓴다(.part가 있으면 퍼센트, 없으면 제목만)', async () => {
+  it('실패는 화면에 보이는 오류 제목을 쓴다(.part가 있어도 퍼센트 없음)', async () => {
     const withPart = job(1, {
       title: '실패 하나',
       status: 'failed',
@@ -1226,7 +1231,7 @@ describe('행 접근 이름(‘제목’: 상태, 25% 단위 퍼센트)', () => 
     const noPart = job(2, { title: '실패 둘', status: 'failed', error: err('network'), progress: null, partialBytes: null });
     await load([withPart, noPart]);
     render(JobList);
-    expect(screen.getByRole('article', { name: name('실패 하나', failedCopy(withPart, false, 0)!.title, 50) })).toBeInTheDocument();
+    expect(screen.getByRole('article', { name: name('실패 하나', failedCopy(withPart, false, 0)!.title) })).toBeInTheDocument();
     expect(screen.getByRole('article', { name: name('실패 둘', failedCopy(noPart, false, 0)!.title) })).toBeInTheDocument();
   });
 
@@ -1282,5 +1287,141 @@ describe('실패 행 [문제 보고용 정보 복사]의 라벨 전환', () => {
     expect(within(one).getByRole('button', { name: t('action.copied') })).toBe(btn);
     expect(within(two).getByRole('button', { name: t('action.copyReport') })).toBeInTheDocument();
     expect(toasts.current).toBeNull();
+  });
+});
+
+describe('UI 개편 DC-55 실패 행·파일 없음', () => {
+  it('(3) 원문은 [⋯] › 자세히로 열고, 오류 본문 바로 아래·동작 줄 위에 이름표(오류 원문)와 함께 본문과 같은 들여쓰기로 놓인다', async () => {
+    await load([job(1, { status: 'failed', title: '실패', error: err('unsupported', { message: '코어 원문 한 줄' }) })]);
+    const user = userEvent.setup();
+    render(JobList);
+    const item = screen.getByRole('article', { name: jobRowName('실패') });
+    await pickMenu(user, item, '실패', t('common.details'));
+    const detail = item.querySelector('.job-detail')!;
+    expect(detail.querySelector('.job-detail-label')).toHaveTextContent(t('job.error.rawLabel'));
+    expect(detail.querySelector('.job-detail-text')).toHaveTextContent('코어 원문 한 줄');
+    // DOM 순서: 오류 본문 → 원문 → 동작 줄
+    const body = item.querySelector('.job-body.indent')!;
+    const actions = item.querySelector('.job-actions')!;
+    expect(body.nextElementSibling).toBe(detail);
+    expect(detail.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('(1) notLoggedIn 행의 [로그인]은 로그인을 시작하고, settings 행의 [설정 폴더 열기]는 설정 폴더를 연다', async () => {
+    const login = vi.spyOn(auth, 'login').mockResolvedValue();
+    await load([
+      job(1, { status: 'failed', title: '로그인 필요', error: err('notLoggedIn'), createdAt: 2 }),
+      job(2, { status: 'failed', title: '설정 실패', error: err('settings'), createdAt: 1 }),
+    ]);
+    const user = userEvent.setup();
+    render(JobList);
+    await user.click(within(screen.getByRole('article', { name: jobRowName('로그인 필요') })).getByRole('button', { name: t('auth.login') }));
+    expect(login).toHaveBeenCalledTimes(1);
+    await user.click(
+      within(screen.getByRole('article', { name: jobRowName('설정 실패') })).getByRole('button', { name: t('common.openConfigFolder') }),
+    );
+    expect(api.openAppFolder).toHaveBeenCalledWith('config');
+    login.mockRestore();
+  });
+
+  it('(4) 파일 없음 행: 완료 · 파일 없음 글자, [폴더에서 보기], [⋯] › 처음부터 다시 받기 → resume_job(restart)', async () => {
+    await load([job(1, { status: 'completed', title: '없는 파일', finalBytes: 10, missing: true })]);
+    const user = userEvent.setup();
+    render(JobList);
+    const item = screen.getByRole('article', { name: jobRowName('없는 파일') });
+    expect(item).toHaveTextContent(t('job.completedMissing'));
+    expect(within(item).getByRole('button', { name: jobActionLabel('openFolder', 'linux') })).toBeInTheDocument();
+    await pickMenu(user, item, '없는 파일', t('action.restartFresh'));
+    expect(api.resumeJob).toHaveBeenCalledWith(1, true);
+  });
+});
+
+describe('UI 개편 DC-59 T59.1: 목록 키보드(roving + 행 안 단추에서 ↑↓)', () => {
+  const rows = () => [
+    job(1, { status: 'paused', progress: prog(), partialBytes: 5, title: '첫째', createdAt: 3 }),
+    job(2, { status: 'paused', progress: prog(), partialBytes: 5, title: '가운데', createdAt: 2 }),
+    job(3, { status: 'paused', progress: prog(), partialBytes: 5, title: '셋째', createdAt: 1 }),
+  ];
+  const tabStops = (root: HTMLElement) =>
+    [...root.querySelectorAll<HTMLElement>('article, button, a[href], input, [tabindex]')].filter(
+      (el) => el.tabIndex >= 0 && !el.hasAttribute('disabled'),
+    );
+
+  it('포커스 모드 role 0, 행 하나만 tabindex 0, 탭 정지 = 1 + 현재 행의 보이는 단추 수', async () => {
+    await load(rows());
+    const { container } = render(JobList);
+    const list = container.querySelector('.groups') as HTMLElement;
+    expect(list.querySelectorAll('[role="listbox"],[role="grid"],[role="row"],[role="gridcell"],[role="option"]')).toHaveLength(0);
+    const articles = screen.getAllByRole('article');
+    expect(articles.filter((a) => a.tabIndex === 0)).toHaveLength(1);
+    const current = articles.find((a) => a.tabIndex === 0)!;
+    const buttons = current.querySelectorAll('.job-actions button');
+    expect(buttons.length).toBeGreaterThan(1);
+    expect(tabStops(list)).toHaveLength(1 + buttons.length);
+    // 다른 행의 단추·[⋯]는 -1
+    for (const a of articles.filter((x) => x !== current)) {
+      for (const b of a.querySelectorAll<HTMLElement>('button')) expect(b.tabIndex).toBe(-1);
+    }
+  });
+
+  it('가운데 행 단추를 누르면 그 행이 현재 행(0)이 된다', async () => {
+    await load(rows());
+    const user = userEvent.setup();
+    render(JobList);
+    const mid = screen.getByRole('article', { name: jobRowName('가운데') });
+    await user.click(within(mid).getByRole('button', { name: t('a11y.cancelJob', { title: '가운데' }) }));
+    jobs.cancelConfirm();
+    await tick();
+    expect(mid).toHaveAttribute('tabindex', '0');
+    expect(screen.getAllByRole('article').filter((a) => a.tabIndex === 0)).toEqual([mid]);
+  });
+
+  it('가운데 행 둘째 단추에서 ↓ → 다음 행 article, ↑ → 이전 행, Home·End', async () => {
+    await load(rows());
+    render(JobList);
+    const [first, mid, last] = screen.getAllByRole('article');
+    const second = mid.querySelectorAll<HTMLElement>('.job-actions button')[1];
+    second.focus();
+    await fireEvent.keyDown(second, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(last);
+    const lastBtn = last.querySelector<HTMLElement>('.job-actions button')!;
+    lastBtn.focus();
+    await fireEvent.keyDown(lastBtn, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(mid);
+    // [⋯] 트리거에서도 ↑↓는 행 이동이다(메뉴를 열지 않는다)
+    const more = within(mid).getByRole('button', { name: t('a11y.more', { title: '가운데' }) });
+    more.focus();
+    await fireEvent.keyDown(more, { key: 'Home' });
+    expect(document.activeElement).toBe(first);
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    more.focus();
+    await fireEvent.keyDown(more, { key: 'End' });
+    expect(document.activeElement).toBe(last);
+  });
+
+  it('펼친 메뉴 안 ↓는 메뉴 안에서만 움직이고 행은 그대로다. ←·→는 행·행 안 단추 모두 무동작', async () => {
+    await load(rows());
+    const user = userEvent.setup();
+    render(JobList);
+    const mid = screen.getByRole('article', { name: jobRowName('가운데') });
+    await user.click(within(mid).getByRole('button', { name: t('a11y.more', { title: '가운데' }) }));
+    const items = await screen.findAllByRole('menuitem');
+    expect(document.activeElement).toBe(items[0]);
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(items[1]);
+    expect(mid.contains(document.activeElement)).toBe(true);
+    await user.keyboard('{Escape}');
+    // ←·→: 포커스가 그대로다
+    mid.focus();
+    await fireEvent.keyDown(mid, { key: 'ArrowRight' });
+    await fireEvent.keyDown(mid, { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(mid);
+    const btn = mid.querySelector<HTMLElement>('.job-actions button')!;
+    btn.focus();
+    await fireEvent.keyDown(btn, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(btn);
+    // 행 안 단추의 Space·Delete는 행이 받지 않는다(두 번 돌지 않게)
+    await fireEvent.keyDown(btn, { key: 'Delete' });
+    expect(jobs.confirm).toBeNull();
   });
 });

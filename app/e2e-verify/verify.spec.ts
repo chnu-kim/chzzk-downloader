@@ -18,7 +18,7 @@ import { MOCK_BUNDLE } from '../e2e/global-setup';
 import type { E2EController, Scenario } from '../e2e/mock/backend';
 import { SCREENS, scenarioFor, type Env, type Screen } from '../e2e/screens-data';
 import type { Cond } from './conditions';
-import { focusLogInit, walkFocus } from './focus-walk';
+import { focusLogInit, listTabStops, walkFocus } from './focus-walk';
 import { forcedStateChecks } from './forced-states';
 import { installHelpers, type Finding, type StaticResult } from './page-checks';
 import { installHook } from './ipc-hook';
@@ -257,6 +257,10 @@ for (const screen of ALL) {
     for (const f of walk.findings) findings.push(applyAllow(f, screen.slug, c.name));
     notes.push(...walk.notes);
     examined['focus-stops'] = walk.stops;
+    // 작업 목록 Tab 정지점(UI 개편 DC-59 T59.2): 현재 행 + 그 행 단추만
+    const lts = await listTabStops(page);
+    for (const f of lts.findings) findings.push(applyAllow(f, screen.slug, c.name));
+    examined['list-tab-stops'] = lts.examined;
 
     // 6) 토스트 장면
     if (screen.toastAction && driven) {

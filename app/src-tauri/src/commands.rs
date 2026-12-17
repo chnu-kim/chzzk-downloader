@@ -87,13 +87,16 @@ pub async fn import_legacy(
 pub async fn pick_folder<R: Runtime>(
     app: AppHandle<R>,
     window: Window<R>,
-    state: State<'_, App>,
     initial: Option<String>,
     title: Option<String>,
 ) -> Res<Option<String>> {
-    let start = state.settings.folder_dialog_start(initial.as_deref());
     let title = title.filter(|t| !t.trim().is_empty());
     let picked = tauri::async_runtime::spawn_blocking(move || {
+        // 시작 폴더 확인(`is_dir`)은 끊긴 네트워크 드라이브에서 오래 막힐 수 있어 async 런타임 밖에서 한다.
+        let start = app
+            .state::<App>()
+            .settings
+            .folder_dialog_start(initial.as_deref());
         let _blocked = OwnerBlock::new(&window, DISABLE_OWNER_WHILE_OPEN);
         let mut d = app.dialog().file().set_parent(&window);
         if let Some(dir) = start {
@@ -655,6 +658,13 @@ mod tests {
         assert!(
             body.contains("folder_dialog_start(initial.as_deref())"),
             "{body}"
+        );
+        // 시작 폴더 확인(`is_dir`)은 막는 호출이라 spawn_blocking 안에서 한다(F5-M1 리뷰 D1)
+        let blocking = body.find("spawn_blocking(move ||").expect("spawn_blocking");
+        let check = body.find("folder_dialog_start(").unwrap();
+        assert!(
+            blocking < check,
+            "시작 폴더 확인은 spawn_blocking 안에서 해야 한다"
         );
         assert!(body.contains("d.set_directory(dir)"), "{body}");
         assert!(body.contains("d.set_title(t)"), "{body}");

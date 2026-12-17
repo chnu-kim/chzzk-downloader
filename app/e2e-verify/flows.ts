@@ -187,7 +187,7 @@ const bannerResume: Flow = {
 export const FLOWS: Record<string, Flow> = {
   'x-flow-restore': restore,
   // home-recent(T05.3이 적은 장면)는 빠졌다: 최근 영상 둘째 줄은 방송 날짜 절대 표기(recentSecondLine, now와 무관)라 떠 있는 시각 표기가 없다.
-  // 표본 0을 time/no-sample이 19조건 모두에서 보였다(M5 리뷰 4, app.md 구현 중 변경 302 ⑤)
+  // 표본 0을 time/no-sample이 19조건 모두에서 보였다(M5 리뷰 4, app.md 구현 중 변경 157 ⑤)
   'settings-account': relative(() => CLOCK_START_MS, '[data-settings-root] button'),
   // 툴바 오프라인 글자(유예 끝 = 미래 시각)는 해가 바뀔 때 연도 표기가 빠진다: 해 마지막 날 자정 전 시계로 그 글자만 표본으로 삼는다
   'x-offline': relative(() => CLOCK_YEAR_END_MS, 'header [data-account-button]', /까지 사용 가능/),

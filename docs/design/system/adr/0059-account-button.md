@@ -1,4 +1,4 @@
-# 0302 머리 계정 단추: 메뉴 대신 설정 › 계정 절로 가는 ghost 단추, 로그아웃 한 곳
+# 0059 머리 계정 단추: 메뉴 대신 설정 › 계정 절로 가는 ghost 단추, 로그아웃 한 곳
 
 상태: 채택(잠정)   날짜: 2026-12-18   관련: D4, D26, components.md §1·§2.9, patterns.md §14.1·§14.4
 
@@ -19,7 +19,7 @@
 
 최고 등급: E0 / 결정 영향: 중간 / 판정: 채택(잠정).
 ## 결과
-- 문서: components.md §1(메뉴 트리거 어휘)·§2.9·§2.28, patterns.md §14.1·§14.4, app.md 구현 중 변경 301.
+- 문서: components.md §1(메뉴 트리거 어휘)·§2.9·§2.28, patterns.md §14.1·§14.4, app.md 구현 중 변경 156.
 - 코드: `AccountSlot.svelte`, `AccountSection.svelte`(계정 절 포커스·[다시 연결]), `ui.svelte.ts`(`focusAccount`·`settingsTarget`), `Menu.svelte`·`vocab.ts`·`MenuSection.svelte`, `ko.ts`, `design/ui.css` `.account-btn`.
 - 검사: `auth.test.ts`·`ui.test.ts`·`editors.test.ts`·`menu.test.ts`(T03.1~T03.4), `e2e/appframe.spec.ts`(T03.5~T03.8), 하네스 장면 `x-account-button`·`x-offline`·`settings-account`.
 ### 재검증 조건

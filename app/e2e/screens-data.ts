@@ -543,11 +543,11 @@ export const SCREENS: Screen[] = [
     slug: 'jobs-toast',
     scenario: (_env, now) => ({ jobs: jobStateSet(false, now) }),
     ready: (p) => p.getByRole('article', { name: jobRowName(SAME_PREFIX_TITLES[0]) }),
-    // 첫 행의 [⋯] › 주소 복사 → 토스트 하나(목록을 지우지 않는다)
+    // 첫 행의 [⋯] › 주소 복사 → 토스트 하나(목록을 지우지 않는다). 복사 성공은 토스트가 없으므로(DC-16 T16.2) 실패 토스트(danger)를 띄운다
     toastAction: async (app) => {
-      // 클립보드 권한은 러너마다 달라 성공·실패 토스트가 갈린다: 쓰기를 늘 성공으로 고정해 촬영을 결정적으로 만든다
+      // 클립보드 권한은 러너마다 다르다: 쓰기를 늘 실패로 고정해 촬영을 결정적으로 만든다
       await app.page.evaluate(() => {
-        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.resolve() } });
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('합성 거부')) } });
       });
       await app.page.getByRole('button', { name: t('a11y.more', { title: SAME_PREFIX_TITLES[0] }) }).click();
       await app.page.getByRole('menuitem', { name: t('action.copyUrl') }).click();
@@ -716,7 +716,7 @@ export const SCREENS: Screen[] = [
     slug: 'dialog-d4',
     scenario: (_env, now) => ({ auth: SIGNED_IN }),
     drive: async (app) => {
-      // 로그아웃은 설정 › 계정 절 한 곳(DC-03, ADR-0302): 툴바 계정 단추로 간다
+      // 로그아웃은 설정 › 계정 절 한 곳(DC-03, ADR-0059): 툴바 계정 단추로 간다
       await app.page.locator('header [data-account-button]').click();
       await app.page.getByRole('button', { name: t('account.logout') }).click();
     },

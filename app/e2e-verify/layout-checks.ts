@@ -1236,7 +1236,8 @@ export function installHelpers2(): void {
       if (kinds.length > 1) push('variant', 'row-mix', g, `한 줄 끝 묶음의 단추 변형이 섞임: ${bs.map((b) => `${name(b)}=${kindOf(b)}`).join(' · ')}`);
     }
 
-    const COLUMN = '.notice-help, .fieldrow, .row, .login .panel';
+    // 알림(.notice) 안 단추의 열은 그 알림의 내용 상자다(알림 패딩 12px 안쪽이 정렬선, UI 개편 M3: 행 안 오류 알림의 [다시 시도])
+    const COLUMN = '.notice-help, .notice, .fieldrow, .row, .login .panel';
     const contentBox = (c: Element) => {
       const r = c.getBoundingClientRect();
       const cs = getComputedStyle(c);
@@ -1274,7 +1275,8 @@ export function installHelpers2(): void {
         push('align', 'edge-inline', el, `${isLink ? '링크 글자 잉크' : '테두리 단추 상자 왼쪽 변'} x ${x.toFixed(1)} · 열 시작선 ${box.left.toFixed(1)}(차이 ${dl.toFixed(1)}px)`, '1.3.2');
       // 단추 묶음이 열 시작선에서 시작하면(좁은 창에서 조작 칸이 아래 줄로 내려와 라벨과 같은 왼쪽 변에 선 것, DC-14 14.5) 그 줄은 왼쪽 정렬이라
       // 마지막 단추의 오른쪽 변은 정렬선이 아니다(라벨 길이·창 폭에 따라 우연히 끝선 근처에 올 뿐)
-      const group = el.closest('.row-control, .fieldrow-actions');
+      // 알림 동작 줄(.notice-actions)도 같다: 좁아서 글 아래로 내려오면 알림 내용 시작선에서 시작하는 왼쪽 정렬 줄이다
+      const group = el.closest('.row-control, .fieldrow-actions, .notice-actions');
       const leftAligned = group != null && group !== c && Math.abs(group.getBoundingClientRect().left - box.left) <= 1;
       if (!isLink && !leftAligned) {
         const dr = box.right - r.right;
@@ -1313,6 +1315,21 @@ export function installHelpers2(): void {
     out.examined.variant = counts.variant;
     out.examined.align = counts.align;
     out.examined.link = counts.link;
+  };
+
+  // ---------- Notice 톤 아이콘(UI 개편 M3, DC-16 R16-1, T16.4) ----------
+  // icon-missing  보이는 .notice(inline·banner·row·toast)의 바로 아래 자식에 보이는 아이콘(svg.icon)이 정확히 하나가 아니다.
+  //               톤마다 아이콘이 하나로 정해져 있다(info=info, success=circle-check, warning=triangle-alert, danger=circle-x,
+  //               예외 clipboard-paste). 아이콘이 없으면 톤이 색 하나로만 전해진다(1.4.1)
+  const notices = (out: Static2Result) => {
+    let n = 0;
+    for (const el of document.querySelectorAll('.notice')) {
+      if (!shown(el) || srOnly(el) || el.closest('[inert]')) continue;
+      n++;
+      const icons = [...el.children].filter((c) => c.matches('svg.icon, .icon') && shown(c));
+      if (icons.length !== 1) out.findings.push({ check: 'notice', kind: 'icon-missing', sc: '1.4.1', selector: sel(el), name: name(el), value: `톤 아이콘 ${icons.length}개(정확히 1개여야 한다)` });
+    }
+    out.examined.notice = n;
   };
 
   const regions = (out: Static2Result, pairs: { name: string; inside: string; outside: string; row?: string }[]) => {
@@ -1447,6 +1464,7 @@ export function installHelpers2(): void {
     layout(out, texts);
     placeholders(out);
     variants(out);
+    notices(out);
     regions(out, opts.regions ?? []);
     overlay(out, texts);
     frame(out);

@@ -223,6 +223,7 @@
           block={jobBlock(job, auth.status)}
           highlighted={jobs.highlight.has(job.id)}
           tabbable={tabbableId === job.id}
+          reportCopied={jobs.reportCopied.on && jobs.reportCopiedId === job.id}
           onaction={(a) => void jobs.request(job.id, a)}
           onkeydown={(e) => onkeydown(e, job)}
           onfocus={() => onfocus(job)}

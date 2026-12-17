@@ -728,6 +728,9 @@ function allowed(terms, key, word, val = '') {
 /** 문서가 ‘ ’로 부르는 다른 프로그램의 창 이름(웹·앱 deck에 없다): Windows SmartScreen 경고 창 */
 export const FOREIGN_SCREENS = ['PC 보호'];
 
+/** 설정 › 정보 [업데이트 확인] 결과 줄의 키 넷(DC-35 C-35-3: 같은 자리 같은 규칙, 마침표 없음) */
+export const UPDATE_RESULT_KEYS = ['settings.about.upToDate', 'settings.about.checkFailed', 'settings.about.checkOffline', 'update.untrusted'];
+
 /** val의 [at, at+len) 글자를 품은 ‘…(영문)’ 꼴 인용(다른 프로그램의 화면 이름)이면 따옴표까지의 인용 글자, 아니면 null */
 export function quotedForeignName(val, at, len) {
   for (const q of val.matchAll(/‘([^’]+)’/g)) {
@@ -788,6 +791,10 @@ function literalViolations(deck, lit, ctx) {
     if (titleLike && /\.\s*$/.test(val)) push('DC5', '.', `DC5 제목·라벨·토스트·상태 값은 끝에 마침표가 없다: ${key}`);
     if (titleLike && /\. /.test(val)) push('DC5', '. ', `DC5 제목·라벨·토스트·상태 값 안에 ". "가 없다(한 문장): ${key}`);
     if ((last === 'body' || last === 'help') && val !== '' && !/\.$/.test(val)) push('DC5', '.', `DC5 본문·도움말은 끝에 마침표가 있어야 한다: ${key}`);
+    // 같은 자리 같은 규칙(DC-35 C-35-3): 설정 › 정보 업데이트 확인 결과 줄 넷은 상태 줄이라 마침표가 없다
+    if (UPDATE_RESULT_KEYS.includes(key) && /\.\s*$/.test(val)) push('DC5', '.', `DC5 업데이트 확인 결과 줄은 끝에 마침표가 없다(C-35-3): ${key}`);
+    // C-35-1: 오류 알림 안 폴더 바꾸기 라벨은 바꿀 대상(용어집 "저장 폴더")을 라벨 안에 담는다(앞 문맥이 없다)
+    if (key === 'action.changeFolder' && !val.includes('저장 폴더')) push('DC5', '저장 폴더', `DC5 오류 알림의 폴더 바꾸기 라벨은 "저장 폴더"를 담는다(C-35-1): ${key}`);
     if (/status\./.test(key) || key.startsWith('list.group.')) {
       if (/[어아여해예에네돼워려나]요(?![가-힣])/.test(val) && !val.includes('곧 끝나요')) push('DC2', '요', `DC2 상태 조각에 해요체 문장이 섞였다: ${key}`);
     }

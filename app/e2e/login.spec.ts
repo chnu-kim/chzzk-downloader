@@ -30,7 +30,9 @@ test('로그인하면 브라우저 안내와 남은 시간을 보이고, 끝나�
   await expect(page.getByText(t('auth.pending.stuck'))).toHaveCount(0);
   await expect(page.getByText(tRegex('auth.pending.remaining'))).toContainText(/(10:00|9:\d\d)/);
   await page.getByRole('button', { name: t('auth.copyLoginUrl') }).click();
-  await expect(page.locator('.notice-toast').getByText(t('action.copied'))).toBeVisible();
+  // 복사 성공은 단추 라벨 전환이고 토스트는 없다(DC-16 T16.2)
+  await expect(page.getByRole('button', { name: t('action.copied') })).toBeVisible();
+  await expect(page.locator('.notice-toast')).toHaveCount(0);
   expect(await app.cmds()).toContain('auth_copy_login_url');
   await app.axe('로그인 대기');
 

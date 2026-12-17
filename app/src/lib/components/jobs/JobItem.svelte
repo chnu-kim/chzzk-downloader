@@ -28,6 +28,7 @@
   import { auth } from '../../stores/auth.svelte';
   import { platform } from '../../stores/platform.svelte';
   import { ETA_REFRESH_MS } from '../../timing';
+  import CopyLabel from '../app/CopyLabel.svelte';
   import Badge from '../ui/Badge.svelte';
   import Button from '../ui/Button.svelte';
   import { isImeKey } from '../ui/focus';
@@ -58,6 +59,8 @@
     highlighted: boolean;
     /** roving tabindex: 목록에서 하나만 0 */
     tabbable: boolean;
+    /** 이 행의 [문제 보고용 정보 복사]가 막 성공했다: 주 단추 라벨이 '복사했어요'다(DC-16 T16.2) */
+    reportCopied?: boolean;
     onaction: (a: JobAction) => void;
     onkeydown: (e: KeyboardEvent) => void;
     onfocus: () => void;
@@ -78,6 +81,7 @@
     block,
     highlighted,
     tabbable,
+    reportCopied = false,
     onaction,
     onkeydown,
     onfocus,
@@ -182,9 +186,10 @@
   {:else if missing}
     <Notice variant="row" tone="warning">{@render statusText(statusLine(parts))}</Notice>
   {:else if job.status === 'completed'}
-    <Notice variant="row" tone="neutral" icon="check">{@render statusText(statusLine(parts))}</Notice>
+    <Notice variant="row" tone="success">{@render statusText(statusLine(parts))}</Notice>
   {:else if parts.length}
-    <Notice variant="row" tone="neutral">{@render statusText(statusLine(parts))}</Notice>
+    <!-- 정해진 톤이 없는 보통 상태 줄(받는 중·대기·연결 대기 등)은 Notice가 아니라 글자다(DC-16 ③: Notice에는 늘 톤 아이콘이 있다) -->
+    <p class="job-line">{@render statusText(statusLine(parts))}</p>
   {/if}
 
   {#if err && !block}
@@ -204,7 +209,7 @@
   <div class="job-actions">
     {#each buttons.primary as a (a)}
       <Button variant="ghost" size="sm" icon={jobActionIcon(a)} onclick={() => onaction(a)}>
-        {jobActionLabel(a, platform.os)}
+        {#if a === 'copyReport'}<CopyLabel label={jobActionLabel(a, platform.os)} copied={reportCopied} />{:else}{jobActionLabel(a, platform.os)}{/if}
       </Button>
     {/each}
     {#if buttons.cancel}
@@ -288,6 +293,10 @@
   }
 
   /* 상태 줄: 명사형 조각, 말줄임 */
+  .job-line {
+    margin: 0;
+    line-height: var(--leading-body);
+  }
   .job-status {
     display: block;
     min-width: 0;

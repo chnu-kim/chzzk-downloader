@@ -203,6 +203,8 @@ export interface E2EController {
   setOutput(fileName: string, over: Partial<OutputCheck>): void;
   /** 다음 pick_folder 결과를 바꾼다(`null` = 창 취소, scenario.pickFolder와 같은 모양) */
   setPickFolder(path: string | null): void;
+  /** 다음 update_check 결과를 바꾼다(scenario.update.check와 같은 모양, 결과 넷을 한 화면에서 차례로 볼 때) */
+  setUpdateCheck(check: UpdateCheckDto): void;
 }
 
 declare global {
@@ -777,6 +779,9 @@ export function install(scenario: Scenario = {}): E2EController {
     },
     setPickFolder(path) {
       picked = path;
+    },
+    setUpdateCheck(check) {
+      scenario.update = { ...scenario.update, check };
     },
   };
   window.__e2e = ctl;

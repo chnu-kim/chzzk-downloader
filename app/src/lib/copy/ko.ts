@@ -252,6 +252,7 @@ export const ko = {
   'action.reenterCookies': '네이버 로그인 정보 다시 넣기…',
   'action.enableCookies': '네이버 로그인 정보 켜기…',
   'action.copied': '복사했어요',
+  'action.changeFolder': '저장 폴더 변경…',
 
   'toast.completed': '‘{title}’ 다운로드를 마쳤어요',
   'toast.removed': '목록에서 지웠어요',
@@ -380,7 +381,7 @@ export const ko = {
   'settings.about.checking': '업데이트 확인 중',
   'settings.about.upToDate': '최신 버전이에요',
   'settings.about.checkFailed': '업데이트를 확인하지 못했어요',
-  'settings.about.checkOffline': '로그인 서버에 연결할 수 없어 확인하지 못했어요.',
+  'settings.about.checkOffline': '로그인 서버에 연결할 수 없어 확인하지 못했어요',
 
   'auth.signedOut.title': '로그인이 필요해요',
   'auth.consent':
@@ -447,7 +448,7 @@ export const ko = {
   'editors.pending': '보낸 초대 주소가 있어요 · {date}까지',
   'editors.limit': '편집자는 {n}명까지 맡길 수 있어요.',
   'editors.offline': '로그인 서버에 연결되면 초대 주소를 만들 수 있어요.',
-  'editors.loadFailed': '편집자 목록을 불러오지 못했어요. 설정을 다시 열어 주세요.',
+  'editors.loadFailed': '편집자 목록을 불러오지 못했어요.',
   'editors.notReady': '로그인 서버가 아직 이 기능을 준비하지 못했어요. 잠시 뒤 다시 시도해 주세요.',
   'editors.since': '{date}부터',
   'editors.waiting': '관리자 확인 기다리는 중 · {date}에 초대를 열었어요',

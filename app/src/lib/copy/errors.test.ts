@@ -5,7 +5,9 @@ import type { AppError, ErrorCode, ErrorPayload, Stage } from '../bindings';
 import {
   ERROR_CODES,
   LINKED_HELP_IDS,
+  NO_ACTION_EXCEPTIONS,
   actionLabel,
+  recheckStatus,
   errorCopy,
   helpLinkLabel,
   helpTopic,
@@ -110,7 +112,8 @@ describe('errorCopy 전체 표', () => {
                 if (place === 'job' && partialBytes != null) expect(c.actions, label).not.toContain('retry');
                 // R에는 목록 동작이 없다.
                 if (place === 'resolve') {
-                  const jobOnly: ActionId[] = ['resume', 'restartFresh', 'remove', 'reresolve', 'openFolder'];
+                  // reresolve는 R에서 소유권 확인 못 함 하나만 쓴다(본문이 다시 불러오라 한다: 열린 카드의 같은 주소를 다시 부른다, 리뷰 M3 D4)
+                  const jobOnly: ActionId[] = ['resume', 'restartFresh', 'remove', ...(code === 'ownershipUnknown' ? [] : (['reresolve'] as const)), 'openFolder'];
                   for (const a of jobOnly) expect(c.actions, label).not.toContain(a);
                 }
               }
@@ -773,7 +776,7 @@ const GOLDEN: Row[] = [
     ctx: R,
     title: '영상의 채널을 확인하지 못했어요',
     body: '내 채널의 영상인지 확인해야 받을 수 있어요. 다시 불러와 주세요.',
-    actions: ['retry'],
+    actions: ['reresolve'],
     detail: RAW,
   },
   {
@@ -926,7 +929,8 @@ describe('actionLabel(용어집 라벨, 창을 여는 버튼은 …)', () => {
     ['copyReport', '문제 보고용 정보 복사'],
     ['openConfigFolder', '설정 폴더 열기'],
     ['showInList', '목록에서 보기'],
-    ['changeFolder', '변경…'],
+    // C-35-1: 오류 Notice 안에서는 바꿀 대상(저장 폴더)을 라벨에 담는다(DF-17)
+    ['changeFolder', '저장 폴더 변경…'],
     ['login', '치지직으로 로그인'],
   ];
   for (const [id, label] of LABELS) {
@@ -1000,5 +1004,45 @@ describe('도움말 L2 링크', () => {
         }
       }
     }
+  });
+});
+
+// T35.7(DC-35 35-R1): 불러오기 자리 오류의 해결 수단 = 그리는 단추(actions − close) + L2 링크. 0이면 예외 표에 이름이 있어야 한다
+describe('35-R1 해결 수단 표(R 자리)', () => {
+  const err = (code: ErrorCode): AppError => ({ code, message: '합성', stage: null, resumable: false, payload: null });
+  const means = (c: ReturnType<typeof errorCopy>) => c.actions.filter((a) => a !== 'close').length + (c.helpId ? 1 : 0);
+
+  it.each(ERROR_CODES.flatMap((code) => [false, true].map((on) => [code, on] as const)))('%s(쿠키 %s)', (code, on) => {
+    const c = errorCopy(err(code), { place: 'resolve', cookiesEnabled: on, naverCookiesSaved: on });
+    if (code in NO_ACTION_EXCEPTIONS) expect(means(c)).toBe(0);
+    else expect(means(c)).toBeGreaterThanOrEqual(1);
+  });
+
+  it('맡은 채널의 생방송(delegatedLive)은 예외 ②이고, 그 밖의 notOwnContent는 [다시 불러오기] + 도움말 링크다', () => {
+    const live = errorCopy(err('notOwnContent'), { place: 'resolve', delegatedLive: true });
+    expect(means(live)).toBe(0);
+    expect(NO_ACTION_EXCEPTIONS.delegatedLive).toBe('②');
+    const other = errorCopy(err('notOwnContent'), { place: 'resolve' });
+    expect(other.actions.filter((a) => a !== 'close')).toEqual(['recheck']);
+    expect(other.helpId).toBe('editors');
+  });
+
+  it('소유권 확인 못 함은 [다시 불러오기] 하나다: 본문 "다시 불러와 주세요"와 같은 라벨(DF-09, T35.4, 리뷰 M3 D4)', () => {
+    const c = errorCopy(err('ownershipUnknown'), { place: 'resolve' });
+    expect(c.actions).toEqual(['reresolve']);
+    expect(actionLabel(c.actions[0])).toBe(t('action.reresolve'));
+  });
+
+  it('diskFull의 동작 라벨은 저장 폴더를 담는다(C-35-1, DF-17)', () => {
+    const c = errorCopy(err('diskFull'), { place: 'resolve' });
+    expect(c.actions).toContain('changeFolder');
+    expect(actionLabel('changeFolder')).toBe(t('action.changeFolder'));
+    expect(actionLabel('changeFolder')).toContain('저장 폴더');
+  });
+
+  it('재확인 실패 결과 글: 연결 못 함 = warning, 그 밖 = danger + 오류 제목, 실패 없음 = null', () => {
+    expect(recheckStatus(null)).toBeNull();
+    expect(recheckStatus(err('network'))).toEqual({ tone: 'warning', text: t('receive.recheck.offline') });
+    expect(recheckStatus(err('internal'))).toEqual({ tone: 'danger', text: errorCopy(err('internal'), { place: 'other' }).title });
   });
 });

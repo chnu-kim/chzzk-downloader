@@ -7,14 +7,16 @@
   // 일반 VOD·클립은 지금처럼 "미리보기" 섹션(WatchPanel)이 있다(RE14).
   // 영역(region)의 이름은 영상 제목이다(h3). 머리 h2는 섹션 제목 급의 `card.title`.
   // 카드와 `.main` 사이 어떤 조상에도 overflow를 두지 않는다: 바닥 줄(.card-footer)이 sticky라서다.
-  import { onMount, tick, untrack } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import * as api from '../../api';
   import type { AppError, OutputCheck, ResolvedDto, TimeRangeDto } from '../../bindings';
-  import { actionLabel, errorCopy, type ActionId } from '../../copy/errors';
+  import { actionLabel, errorCopy, errorTone, recheckStatus, type ActionId } from '../../copy/errors';
   import { t } from '../../copy/ko';
   import { sizeBaseOf } from '../../format/bytes';
+  import { CopiedLabel } from '../../copyFeedback.svelte';
   import { noticeHelp } from '../../help';
   import { ariaShortcut, shortcutText, shortcutTitle } from '../../platform';
+  import { copyReport } from '../../report';
   import {
     BLOCK_REASON_ID,
     CHECK_ERROR_ID,
@@ -154,20 +156,32 @@
         })
       : null,
   );
-  const errActions = $derived(
-    (errCopy?.actions ?? []).map((a) => ({
-      id: a,
-      label: actionLabel(a),
-      loading: a === 'recheck' ? resolver.rechecking : undefined,
-      onclick: () => onErrorAction(a),
-    })),
-  );
-  /** 오류 Notice의 [다시 불러오기]가 실패했을 때의 줄. 막힌 카드면 OwnershipNotice가 같은 줄을 그리므로 여기서는 그리지 않는다 */
-  const recheckFailLine = $derived.by(() => {
-    const f = resolver.recheckFailure;
-    if (!f || !errCopy?.actions.includes('recheck') || view.ownership === 'notOwn' || view.ownership === 'unknown') return null;
-    return f.code === 'network' ? t('receive.recheck.offline') : errorCopy(f, { place: 'other' }).title;
+  // 카드 안 Notice는 닫기 수단이 없다(35-R2, DC-35): [닫기](close)는 카드 바닥 줄이 맡아 그리지 않고 나머지는 모두 그린다(35-R1).
+  // [다시 불러오기](recheck)의 실패 글은 단추 바로 뒤 결과 자리다(DF-15). 막힌 카드면 OwnershipNotice가 같은 결과 자리를 갖는다
+  // 카드 오류 알림 [문제 보고용 정보 복사]의 라벨 상태. 보이는 오류가 바뀌면 곧바로 되돌린다(새 알림의 단추가 '복사했어요'로 나오지 않게)
+  const reportCopied = new CopiedLabel();
+  onDestroy(() => reportCopied.dispose());
+  $effect(() => {
+    void shownError;
+    untrack(() => reportCopied.reset());
   });
+  const errActions = $derived(
+    (errCopy?.actions ?? [])
+      .filter((a) => a !== 'close')
+      .map((a) => ({
+        id: a,
+        label: actionLabel(a),
+        // [문제 보고용 정보 복사]의 성공은 이 단추의 라벨 전환이다(T16.2, ADR-0056 R16-4): 카드가 열린 동안 ResolveError는 그려지지 않는다
+        ...(a === 'copyReport' ? { copied: reportCopied.on } : {}),
+        ...(a === 'recheck'
+          ? {
+              loading: resolver.rechecking,
+              status: view.ownership === 'notOwn' || view.ownership === 'unknown' ? null : recheckStatus(resolver.recheckFailure),
+            }
+          : {}),
+        onclick: () => onErrorAction(a),
+      })),
+  );
   /** 편집 화면 길이 줄의 예상 크기: 고른 화질로(열린 동안 화질은 고정이다) */
   const sizeOf = (secs: number) => (quality ? qualitySize(quality, secs, sizeBaseOf(platform.os)) : null);
 
@@ -256,6 +270,8 @@
     }
     if (!picked) return;
     folder = picked;
+    // 앞 폴더로 받기를 누르다 난 오류(diskFull 등)는 새 폴더와 상관없다: 새 폴더의 검사 결과가 대신한다
+    enqueueError = null;
     // 카드에서 바꾼 폴더는 다음에도 기본값이 된다(patterns.md §6.5, "마지막 화질"과 같은 기억 방식)
     void settings.patch({ downloadFolder: picked });
   }
@@ -297,6 +313,9 @@
     if (a === 'close') onclose();
     else if (a === 'recheck') void resolver.recheck();
     else if (a === 'showInList' && err.payload?.type === 'duplicateOutput') onshowjob(err.payload.jobId);
+    // [저장 폴더 변경…](diskFull·fileTooLarge): 카드의 [변경…]과 같은 폴더 고르기 창을 연다(35-R1, 바뀐 폴더로 검사가 다시 돈다)
+    else if (a === 'changeFolder') void changeFolder();
+    else if (a === 'copyReport') void copyReport(err, settings.info).then((ok) => ok && reportCopied.flash());
     else if (a === 'retry') {
       if (enqueueError) {
         enqueueError = null;
@@ -385,9 +404,8 @@
         channelKnown={!!view.meta.channelId}
       />
       {#if errCopy}
-        <Notice id={checkError && !enqueueError ? CHECK_ERROR_ID : undefined} variant="inline" tone="danger" title={errCopy.title} actions={errActions} help={noticeHelp(errCopy.helpId)} details={errCopy.detail ? errorDetails : undefined}>
+        <Notice id={checkError && !enqueueError ? CHECK_ERROR_ID : undefined} variant="inline" tone={errorTone(shownError?.code ?? 'internal')} title={errCopy.title} actions={errActions} help={noticeHelp(errCopy.helpId)} details={errCopy.detail ? errorDetails : undefined}>
           {#if errCopy.body}<p class="line">{errCopy.body}</p>{/if}
-          {#if recheckFailLine}<p class="line">{recheckFailLine}</p>{/if}
         </Notice>
       {/if}
     </div>

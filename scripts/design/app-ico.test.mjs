@@ -19,7 +19,7 @@ test('저장소 icon.ico는 설치기 머리·배율 층을 모두 가진다(결
   assert.deepEqual(sizes(readFileSync(ICO)), SIZES);
 });
 
-// ── T01.2(UI 개편 DC-01, ADR-0301): 16px 층에서 선이 2px 이상이고 꺾쇠 끝과 바닥 선 사이에 판 색이 1px 이상 남는다 ──
+// ── T01.2(UI 개편 DC-01, ADR-0058): 16px 층에서 선이 2px 이상이고 꺾쇠 끝과 바닥 선 사이에 판 색이 1px 이상 남는다 ──
 // PNG(8bit RGBA, 비월) 하나를 풀어 RGBA 바이트를 돌려준다
 function decodePng(buf) {
   let p = 8;

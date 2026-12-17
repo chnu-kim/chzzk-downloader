@@ -1267,3 +1267,20 @@ describe('키보드로 지우고 Mod+Z로 되돌린다(ADR-0033)', () => {
     expect(toasts.items).toHaveLength(0);
   });
 });
+
+// 리뷰 M3 D2: 실패 작업(internal)의 [문제 보고용 정보 복사]는 행의 주 단추다. 성공하면 그 단추의 라벨이 바뀐다(T16.2, 토스트 0)
+describe('실패 행 [문제 보고용 정보 복사]의 라벨 전환', () => {
+  it('주 단추를 누르면 그 행의 단추만 "복사했어요"가 되고 토스트는 없다', async () => {
+    await load([job(1, { status: 'failed', error: err('internal') }), job(2, { status: 'failed', error: err('internal') })]);
+    const user = userEvent.setup();
+    render(JobList);
+    const one = screen.getByRole('article', { name: jobRowName('영상 1') });
+    const two = screen.getByRole('article', { name: jobRowName('영상 2') });
+    const btn = within(one).getByRole('button', { name: t('action.copyReport') });
+    await user.click(btn);
+    await waitFor(() => expect(btn).toHaveTextContent(t('action.copied')));
+    expect(within(one).getByRole('button', { name: t('action.copied') })).toBe(btn);
+    expect(within(two).getByRole('button', { name: t('action.copyReport') })).toBeInTheDocument();
+    expect(toasts.current).toBeNull();
+  });
+});

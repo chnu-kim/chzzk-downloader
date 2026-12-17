@@ -10,7 +10,7 @@
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import * as api from '../../api';
   import type { ResolvedDto, TimeRangeDto } from '../../bindings';
-  import { errorCopy } from '../../copy/errors';
+  import { errorCopy, errorTone } from '../../copy/errors';
   import { t, type CopyKey } from '../../copy/ko';
   import { formatClock } from '../../format/duration';
   import { EDITOR_ARIA_KEYS, EDITOR_KEYS, ariaShortcut, shortcutText, shortcutTitle } from '../../platform';
@@ -64,6 +64,8 @@
   import IconButton from '../ui/IconButton.svelte';
   import { editable, focusables, isImeKey, trapTab } from '../ui/focus';
   import Notice from '../ui/Notice.svelte';
+  import { noticeHelp } from '../../help';
+  import { gateActions } from './gateActions';
   import Sheet from '../ui/Sheet.svelte';
   import TextField from '../ui/TextField.svelte';
   import EditorTimeline from './EditorTimeline.svelte';
@@ -812,10 +814,14 @@
 
   $effect(() => {
     const m = sizes;
-    if (monitorEl) monitorEl.style.minHeight = m ? `${m.floor}px` : '';
+    // 실패 알림은 영상 상자(16:9)에 끼우지 않는다: 720×520에서 상자가 160×90이 되어 알림 제목·동작·도움말이 상자 밖으로 밀렸다
+    // (리뷰 M3 D5, 하네스 layout/squeezed). 알림이면 모니터 폭을 다 쓰고 높이는 내용만큼이다(CSS .videobox.failed)
+    const sized = m && session.phase !== 'failed';
+    // 모니터 바닥 높이도 영상 상자 기준이라 알림일 때는 두지 않는다(모니터가 알림 높이만큼 자라 아래 패널과 겹치지 않게)
+    if (monitorEl) monitorEl.style.minHeight = sized ? `${m.floor}px` : '';
     if (videoboxEl) {
-      videoboxEl.style.width = m ? `${m.videoW}px` : '';
-      videoboxEl.style.height = m ? `${m.videoH}px` : '';
+      videoboxEl.style.width = sized ? `${m.videoW}px` : '';
+      videoboxEl.style.height = sized ? `${m.videoH}px` : '';
     }
     if (controlsEl) controlsEl.style.width = m ? `${m.rowW}px` : '';
   });
@@ -846,9 +852,9 @@
   <div class="body" class:flow={narrowNow}>
     <span class="fullsheet-probe" aria-hidden="true" bind:this={probeEl}></span>
 
-  <section class="monitor" aria-label={t('rangeEditor.track.video.label')} bind:this={monitorEl}>
+  <section class="monitor" class:failed={session.phase === 'failed'} aria-label={t('rangeEditor.track.video.label')} bind:this={monitorEl}>
     <!-- 영상 자리: 표지 자리+[영상 보기] | <video controls> | 실패 Notice. 크기는 monitorSize가 정한다 -->
-    <div class="videobox" bind:this={videoboxEl}>
+    <div class="videobox" class:failed={session.phase === 'failed'} bind:this={videoboxEl}>
       {#if session.phase === 'idle' || session.phase === 'opening'}
         <div class="stage">
           <Button icon="play" loading={session.phase === 'opening'} bind:el={startEl} aria-label={t('watch.start.a11y', { title: view.meta.title })} onclick={() => void session.start()}>
@@ -858,7 +864,7 @@
       {:else if session.phase === 'failed'}
         <div class="stage" data-retry-stage>
           {#if gateCopy}
-            <Notice variant="inline" tone="danger" title={gateCopy.title}>
+            <Notice variant="inline" tone={errorTone(session.gateError?.code ?? 'internal')} title={gateCopy.title} actions={gateActions(gateCopy, () => void retry())} help={noticeHelp(gateCopy.helpId)}>
               {#if gateCopy.body}<p class="line">{gateCopy.body}</p>{/if}
             </Notice>
           {:else}
@@ -1141,6 +1147,19 @@
     border-radius: var(--radius-control);
     background: var(--surface-2);
   }
+  /* 실패 알림이면 모니터는 내용 높이다(flex-basis 0이면 알림이 아래 패널 위로 넘친다, 리뷰 M3 D5) */
+  .monitor.failed {
+    flex: none;
+  }
+  /* 실패 알림 자리: 16:9 상자를 풀고 모니터 폭 전체에 알림 높이만큼(리뷰 M3 D5). 면 색은 두지 않는다(알림이 자기 면을 갖는다) */
+  .videobox.failed {
+    aspect-ratio: auto;
+    background: none;
+  }
+  .videobox.failed .stage {
+    height: auto;
+    overflow: visible;
+  }
   .stage {
     border-radius: inherit;
     display: flex;
@@ -1256,6 +1275,10 @@
   @media (forced-colors: active) {
     .videobox {
       border: 1px solid CanvasText;
+    }
+    /* 실패 알림은 자기 테두리가 있다: 빈 영상 상자 테두리를 겹쳐 그리지 않는다 */
+    .videobox.failed {
+      border: none;
     }
   }
 </style>

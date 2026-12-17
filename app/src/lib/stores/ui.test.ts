@@ -143,7 +143,7 @@ describe('ToastStore', () => {
 
   it('한 번에 하나만 보이고, 정보·완료 토스트는 새 토스트가 오면 대체되어 items에서 빠진다', () => {
     const s = new ToastStore();
-    s.push('복사했어요', 'copied');
+    s.push('가져왔어요', 'success');
     const b = s.push('저장했어요', 'info');
     expect(s.items.map((i) => i.id)).toEqual([b]);
     expect(s.current?.id).toBe(b);
@@ -158,7 +158,7 @@ describe('ToastStore', () => {
     const act = s.push('지웠어요', 'info', { action: { label: '되돌리기', run: () => {} } });
     expect(s.items.map((i) => i.id)).toEqual([d1, d2, act]);
     expect(s.current?.id).toBe(d1);
-    s.push('복사했어요', 'copied');
+    s.push('가져왔어요', 'success');
     expect(s.items.slice(0, 3).map((i) => i.id)).toEqual([d1, d2, act]); // 오류는 하나도 잃지 않는다
     s.dismiss(d1);
     expect(s.current?.id).toBe(d2);

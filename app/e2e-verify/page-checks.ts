@@ -39,7 +39,9 @@ export type CheckId =
   | 'overlay'
   | 'flow'
   | 'focus'
-  | 'time';
+  | 'time'
+  // UI 개편 M3(DC-16): Notice 톤 아이콘
+  | 'notice';
 
 export interface Finding {
   check: CheckId;

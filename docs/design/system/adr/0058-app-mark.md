@@ -1,4 +1,4 @@
-# 0301 앱 마크: D5 파랑 판 한 장, 획 128, 툴바 20·정보 절 64
+# 0058 앱 마크: D5 파랑 판 한 장, 획 128, 툴바 20·정보 절 64
 
 상태: 채택(잠정)   날짜: 2026-12-18   관련: D5, D26, D33, components.md §2.25, platform.md §18
 
@@ -6,7 +6,7 @@
 이 트리의 앱 아이콘 판이 옛 청록 `#0f766e`였고(DF-03, 이슈 #297), 툴바에는 마크 자리가 비어 있었다(D26 "마크가 나오기 전까지 이름만"). 획 96/1024는 16px 층에서 1.5px라 흐렸다. UI 개편 DC-01(AD-01).
 ## 결정
 - 판은 D5 파랑 `#0067DF` 한 장(158f19ea 아이콘 묶음을 가져옴). 마크는 기존 글리프(세로 획 + 아래 꺾쇠 + 바닥 선, 글자 없음).
-- 획 96 → 128/1024(16px에서 2px). 16px 층에서 꺾쇠 끝과 바닥 선 사이 판 색이 1px 남도록 꺾쇠·세로 획을 60 올리고 바닥 선을 768(16px 격자)로 옮겼다(앱 구현 중 변경 301 ①).
+- 획 96 → 128/1024(16px에서 2px). 16px 층에서 꺾쇠 끝과 바닥 선 사이 판 색이 1px 남도록 꺾쇠·세로 획을 60 올리고 바닥 선을 768(16px 격자)로 옮겼다(앱 구현 중 변경 156 ①).
 - 앱 안 자리는 둘: 홈·로그인 툴바 앱 이름 앞(`AppMark`, `--icon-md`, 기본 20)과 설정 › 정보 절 첫 행 머리 64px. 로그인 패널·대화상자에는 없다. 장식(`alt=""`·`aria-hidden`)이라 툴바 접근 트리의 앱 이름은 한 번이다.
 - 원천은 `app/src-tauri/icons/icon-source.svg` 하나이고 `AppMark`가 그 파일을 그대로 그린다. Windows 실제 바탕 여섯 중 하나라도 판이 3:1 미달이면 작업 표시줄 전용 밝게/어둡게 판을 더한다(조건부, 실기 몫).
 ## 근거
@@ -18,7 +18,7 @@
 
 최고 등급: E0 / 결정 영향: 중간 / 판정: 채택(잠정).
 ## 결과
-- 문서: README D33·D26, components.md §2.25, platform.md §18, app.md 구현 중 변경 301.
+- 문서: README D33·D26, components.md §2.25, platform.md §18, app.md 구현 중 변경 156.
 - 코드: `worker/assets/icon.svg`·파비콘·og(K1 같은 그림), `app/src-tauri/icons/*`(tauri icon + `scripts/design/app-ico.mjs` 14층), `app/src/lib/components/ui/AppMark.svelte`, `AppHeader.svelte`, `AboutSection.svelte`, `design/ui.css` `.mark-about`.
 - 검사: `appframe.test.ts`(판·청록 0·획 128), `app-ico.test.mjs`, 검증 하네스 `a11y/app-name`(selftest 쌍둥이)·axe `image-alt`.
 ### 재검증 조건

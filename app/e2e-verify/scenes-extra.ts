@@ -52,6 +52,7 @@ const SIGNED_IN: AuthStatusDto = {
 const EDITOR_ID = '000000000000000000000000000000b2';
 const R = resolved();
 const VOD = vodResolved();
+const OWN_UNKNOWN = vodResolved({ ownership: 'unknown' });
 const LIVE = liveResolved();
 const RESOLVE_ERR_URL = 'https://chzzk.naver.com/video/5555555';
 const appError = (code: ErrorCode, over: Partial<AppError> = {}): AppError => ({ code, message: `합성 오류 ${code}`, stage: null, resumable: false, payload: null, ...over });
@@ -249,7 +250,18 @@ export const EXTRA_SCENES: VScene[] = [
     release: ['get_settings'],
     neverRows: [t('settings.theme')],
   },
+  // ── UI 개편 M3(DC-35 T35.8): 소유권 확인 못 함 카드([다시 시도])·편집자 목록 실패(목록 자리 danger + [다시 시도]) ──
+  cardScene('x-card-own-unknown', '카드(소유권 확인 못 함)', 'DF-09', OWN_UNKNOWN),
+  {
+    id: '설정(편집자 목록 불러오기 실패)',
+    slug: 'x-settings-editors-loadfail',
+    ref: 'DF-43',
+    scenario: () => ({ auth: SIGNED_IN, fail: { editors_list: appError('network') } }),
+    drive: openSettings,
+    ready: (p) => p.getByText(t('editors.loadFailed'), { exact: true }),
+  },
   // ── DF-X13(다크에서 카드 위 토스트 경계) ──
+  // 복사 성공은 이제 토스트가 아니라 낭독뿐이다(DC-16 T16.2). 예전에도 정보 토스트는 다음 토스트가 바로 대체해 보이는 것은 지우기 토스트였다
   {
     id: '토스트 두 장(복사 성공 → 지우기)',
     slug: 'x-toast-stack',

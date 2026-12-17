@@ -133,7 +133,7 @@ test('D12 좁은 폭·아주 큰 글자에서도 막힌 카드 본문은 글자 
   await app.open({ auth: { ...me, delegationsCheckedAt: NOW }, resolve: { [r.url]: r } });
   await page.evaluate(() => (document.documentElement.dataset.textScale = 'x-large'));
   await loadUrl(page, r.url);
-  const notice = page.getByRole('region', { name: '남의 방송' }).locator('.notice.tone-danger');
+  const notice = page.getByRole('region', { name: '남의 방송' }).locator('.notice.tone-warning');
   await expect(notice).toBeVisible();
   const box = async (sel: string) => (await notice.locator(sel).first().boundingBox())!;
   const whole = (await notice.boundingBox())!;

@@ -51,7 +51,7 @@ const read = (r: string) => readFileSync(join(SRC, r), 'utf8');
  * 파일 → [개수, 무엇]
  */
 const GHOST_ALLOWED: Record<string, [number, string]> = {
-  'lib/components/app/AccountSlot.svelte': [1, '툴바의 뷰 이동 단추 [계정 단추](DC-03 ③, ADR-0302. 글자 메뉴 트리거는 없앴다)'],
+  'lib/components/app/AccountSlot.svelte': [1, '툴바의 뷰 이동 단추 [계정 단추](DC-03 ③, ADR-0059. 글자 메뉴 트리거는 없앴다)'],
   'lib/components/receive/RangeEditor.svelte': [1, '도구 줄 토글 [구간 반복하기](aria-pressed)'],
   'lib/components/receive/RecentList.svelte': [1, '최근 목록 행 [다시 열기](목록 행 동작, X1)'],
   'lib/components/jobs/JobList.svelte': [1, '작업 목록 머리 [완료 항목 지우기](목록 전체 동작 = 도구 줄, X1)'],

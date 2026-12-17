@@ -590,7 +590,7 @@ describe('SettingsView 업데이트 확인', () => {
 
     vi.mocked(api.updateCheck).mockResolvedValueOnce({ result: 'offline' });
     await user.click(screen.getByRole('button', { name: '업데이트 확인' }));
-    expect(await screen.findByText('로그인 서버에 연결할 수 없어 확인하지 못했어요.')).toBeInTheDocument();
+    expect(await screen.findByText(t('settings.about.checkOffline'))).toBeInTheDocument();
 
     vi.mocked(api.updateCheck).mockResolvedValueOnce({ result: 'available', info: info('0.2.0') });
     await user.click(screen.getByRole('button', { name: '업데이트 확인' }));
@@ -603,6 +603,31 @@ describe('SettingsView 업데이트 확인', () => {
     vi.mocked(api.updateCheck).mockResolvedValueOnce({ result: 'untrusted' });
     await user.click(screen.getByRole('button', { name: '업데이트 확인' }));
     expect(await screen.findByText(t('update.untrusted'))).toBeInTheDocument();
+  });
+
+  // T35.6(DC-35, DF-44·46): 결과 넷마다 아이콘, 최신만 모양이 다르다(성공 체크), 결과 자리는 같은 요소, 넷 다 마침표 없음
+  it('결과 넷은 같은 결과 자리 안에 톤 아이콘과 함께 나오고 마침표가 없다', async () => {
+    const user = userEvent.setup();
+    auth.apply(authDto('signedIn'));
+    const { container } = render(SettingsView);
+    const status = container.querySelector('.status[role="status"]') as HTMLElement;
+    expect(status).not.toBeNull();
+    const cases = [
+      ['upToDate', 'settings.about.upToDate', 'success'],
+      ['failed', 'settings.about.checkFailed', 'danger'],
+      ['offline', 'settings.about.checkOffline', 'warning'],
+      ['untrusted', 'update.untrusted', 'danger'],
+    ] as const;
+    for (const [result, key, tone] of cases) {
+      vi.mocked(api.updateCheck).mockResolvedValueOnce({ result });
+      await user.click(screen.getByRole('button', { name: '업데이트 확인' }));
+      await waitFor(() => expect(status).toHaveTextContent(t(key)));
+      expect(container.querySelector('.status[role="status"]')).toBe(status);
+      const icon = status.querySelector('.status-icon') as HTMLElement;
+      expect(icon).toHaveClass(`tone-${tone}`);
+      expect(icon.querySelectorAll('svg.icon')).toHaveLength(1);
+      expect(t(key).endsWith('.')).toBe(false);
+    }
   });
 
   it('확인 결과가 available인데 값이 비었으면 줄을 숨긴다', () => {

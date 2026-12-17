@@ -10,6 +10,9 @@ import ConfirmDialog from './ConfirmDialog.svelte';
 import { leaveMotion } from './focus';
 import DialogHarness from './test/DialogHarness.svelte';
 import NoticeHarness from './test/NoticeHarness.svelte';
+import Icon from './Icon.svelte';
+import { TONE_ICON } from './Notice.svelte';
+import { TONE } from './vocab';
 import Toast from './Toast.svelte';
 
 const SRC = join(__dirname, '..', '..', '..');
@@ -296,7 +299,7 @@ describe('leaveMotion', () => {
 
 describe('Notice', () => {
   // tone × variant → role (라이브 영역은 inline에만, 나머지는 role 없음: 낭독은 상주 LiveAnnouncer, ADR-0033)
-  const tones = ['neutral', 'info', 'warning', 'danger'] as const;
+  const tones = TONE;
   const variants = ['inline', 'banner', 'toast', 'row'] as const;
   const cases = tones.flatMap((tone) => variants.map((variant) => [tone, variant] as const));
 
@@ -313,23 +316,29 @@ describe('Notice', () => {
     expect(container.querySelector('.notice')).toHaveClass(`notice-${variant}`, `tone-${tone}`);
   });
 
-  it.each([
-    ['info', 'info'],
-    ['warning', 'triangle-alert'],
-    ['danger', 'circle-x'],
-  ] as const)('tone=%s는 아이콘 %s', (tone, icon) => {
-    const { container } = render(NoticeHarness, { tone });
-    expect(container.querySelectorAll('.notice > svg.icon')).toHaveLength(1);
-    // 같은 모양의 아이콘을 직접 그린 것과 path가 같다
-    const ref = render(NoticeHarness, { tone: 'neutral', icon });
-    const a = container.querySelector('.notice > svg')?.innerHTML;
-    const b = ref.container.querySelector('.notice > svg')?.innerHTML;
-    expect(a).toBe(b);
+  // T16.1(DC-16): 톤은 넷뿐이고 톤마다 아이콘이 하나로 정해져 있다. 렌더된 모든 .notice에 아이콘이 정확히 하나
+  it('톤 어휘는 info·success·warning·danger 넷이고 neutral이 없다', () => {
+    expect([...TONE].sort()).toEqual(['danger', 'info', 'success', 'warning']);
+    expect(TONE_ICON).toEqual({ info: 'info', success: 'circle-check', warning: 'triangle-alert', danger: 'circle-x' });
   });
 
-  it('neutral은 icon이 없으면 아이콘이 없고, row의 아이콘은 sm이다', () => {
-    const { container } = render(NoticeHarness, { tone: 'neutral' });
-    expect(container.querySelector('.notice > svg')).toBeNull();
+  it.each(cases)('tone=%s variant=%s에 톤 아이콘이 정확히 하나', (tone, variant) => {
+    const { container } = render(NoticeHarness, { tone, variant });
+    const icons = container.querySelectorAll('.notice > svg.icon');
+    expect(icons).toHaveLength(1);
+    // 같은 모양의 아이콘을 직접 그린 것과 path가 같다
+    const ref = render(Icon, { name: TONE_ICON[tone] });
+    expect(icons[0].innerHTML).toBe(ref.container.querySelector('svg')?.innerHTML);
+  });
+
+  it('클립보드 제안 예외(glyph)만 info 톤에서 다른 아이콘을 쓴다', () => {
+    const { container } = render(NoticeHarness, { glyph: 'clipboard-paste' });
+    expect(container.querySelector('.notice')).toHaveClass('tone-info');
+    const ref = render(Icon, { name: 'clipboard-paste' });
+    expect(container.querySelector('.notice > svg')?.innerHTML).toBe(ref.container.querySelector('svg')?.innerHTML);
+  });
+
+  it('row의 아이콘은 sm이다', () => {
     const row = render(NoticeHarness, { tone: 'info', variant: 'row' });
     const svg = row.container.querySelector('.notice > svg') as SVGElement;
     expect(svg).not.toHaveClass('icon-md');
@@ -463,7 +472,8 @@ describe('Toast', () => {
     render(Toast, { item: { id: 2, kind: 'success', message: '완료' }, onclose });
     expect(document.querySelector('.notice-toast')).toHaveTextContent('완료');
     expect(document.querySelector('[role="alert"],[role="status"]')).toBeNull();
-    expect(document.querySelector('.notice-toast')).toHaveClass('tone-neutral');
+    // 완료 = success 톤(체크 아이콘, DC-16·DF-X17)
+    expect(document.querySelector('.notice-toast')).toHaveClass('tone-success');
   });
 
   it('되돌리기 토스트의 [되돌리기]만 Mod+Z를 툴팁·aria-keyshortcuts로 알린다(T08.8·T08.9, Z 키 요소 ≤ 1)', async () => {
@@ -539,8 +549,8 @@ describe('Toaster', () => {
 
   it('정보 토스트는 새 토스트가 오면 바로 대체된다', async () => {
     const { container } = render(Toaster);
-    toasts.push('복사했어요', 'copied');
-    await waitFor(() => expect(container.querySelector('.notice-toast')).toHaveTextContent('복사했어요'));
+    toasts.push('가져왔어요', 'success');
+    await waitFor(() => expect(container.querySelector('.notice-toast')).toHaveTextContent('가져왔어요'));
     toasts.push('저장했어요', 'info');
     await waitFor(() => expect(container.querySelector('.notice-toast')).toHaveTextContent('저장했어요'));
     expect(container.querySelectorAll('.notice-toast')).toHaveLength(1);

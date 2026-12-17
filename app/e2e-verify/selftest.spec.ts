@@ -733,3 +733,38 @@ test('포커스 잃음: 누른 단추가 스스로 사라지면 body 프레임�
   await page.locator('.good').focus();
   expect(await lostFrames(page, () => page.locator('.good').click(), 200)).toBe(0);
 });
+
+// UI 개편 M3(DC-16 T16.4): 아이콘 없는 Notice를 잡고, 아이콘 하나인 쌍둥이는 잡지 않는다
+test('Notice: 톤 아이콘이 없거나 둘이면 잡고, 하나면 잡지 않는다', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 520 });
+  const svg = '<svg class="icon" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/></svg>';
+  const r = await run2(
+    page,
+    `<div class="bad-none notice notice-inline tone-info" role="status"><p class="notice-text">아이콘 없음</p></div>
+     <div class="bad-two notice notice-inline tone-danger" role="alert">${svg}${svg}<p class="notice-text">아이콘 둘</p></div>
+     <div class="good-one notice notice-inline tone-warning" role="status">${svg}<p class="notice-text">아이콘 하나</p></div>
+     <div class="good-row notice notice-row tone-success">${svg}<p class="notice-text">끝났어요</p></div>`,
+  );
+  expect(hit(r, 'notice', 'icon-missing', /bad-none/)).toBe(true);
+  expect(hit(r, 'notice', 'icon-missing', /bad-two/)).toBe(true);
+  expect(hit(r, 'notice', 'icon-missing', /good-one/)).toBe(false);
+  expect(hit(r, 'notice', 'icon-missing', /good-row/)).toBe(false);
+  expect(r.examined.notice).toBe(4);
+});
+
+// UI 개편 M3: 행 안 알림의 단추는 알림 내용 상자가 열이다(행 끝선에서 알림 패딩만큼 안쪽이어도 어긋남이 아니다). 행에 바로 놓인 단추는 그대로 잡는다
+test('정렬선: 행 안 알림의 단추는 알림 내용 상자에 맞추고, 행에 바로 8px 들여 놓인 단추는 잡는다', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 520 });
+  const r = await run2(
+    page,
+    `<div class="row" style="display:flex;flex-wrap:wrap;width:400px;padding:0 16px">
+       <div class="notice notice-inline tone-danger good-notice" style="display:flex;width:100%;padding:8px 12px;box-sizing:border-box"><svg class="icon" width="16" height="16"></svg><p class="notice-text" style="flex:1;margin:0">목록 실패</p>
+         <div class="notice-actions"><button class="btn btn-sm good-in-notice" style="border:1px solid #888">다시 시도</button></div></div></div>
+     <div class="notice notice-inline tone-warning" style="display:flex;flex-wrap:wrap;width:300px;padding:8px 12px;box-sizing:border-box"><svg class="icon" width="16" height="16"></svg><p class="notice-text" style="flex:1 0 100%;margin:0">아래 줄로 내려온 동작</p>
+       <div class="notice-actions" style="display:flex;flex-wrap:wrap;gap:8px;width:100%"><button class="btn btn-sm" style="border:1px solid #888;width:120px">하나</button><button class="btn btn-sm" style="border:1px solid #888;width:120px">둘</button><button class="btn btn-sm good-wrapped" style="border:1px solid #888;width:268px;box-sizing:border-box">셋</button></div></div>
+     <div class="row" style="display:flex;justify-content:flex-end;width:400px;padding:0 16px"><button class="btn btn-sm bad-inset" style="border:1px solid #888;margin-right:8px">변경</button></div>`,
+  );
+  expect(hit(r, 'align', 'edge-inline', /good-in-notice/)).toBe(false);
+  expect(hit(r, 'align', 'edge-inline', /good-wrapped/)).toBe(false);
+  expect(hit(r, 'align', 'edge-inline', /bad-inset/)).toBe(true);
+});

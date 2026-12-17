@@ -50,26 +50,29 @@
 
 | 사건 | 수단 | 톤 | 비고 |
 |---|---|---|---|
-| 받기 시작·진행·일시정지·이어받기 | 행 상태 | neutral | 새 항목은 목록 맨 위에 넣고 `HIGHLIGHT_MS`(1초, foundations §14) 강조(`app.md` §8.10). 강조는 `--accent-soft` 면 → `--motion-base`로 사라짐, reduce면 즉시 |
-| 완료 | 행 상태(1차) + 홈 밖이면 토스트 + 창 비활성이면 OS 알림 | neutral | 성공색 없음(README D10). ✓ `--fg-muted` + "완료" + 완료 그룹 위치 |
+| 받기 시작·진행·일시정지·이어받기 | 행 상태(글자, Notice 아님) | — | 새 항목은 목록 맨 위에 넣고 `HIGHLIGHT_MS`(1초, foundations §14) 강조(`app.md` §8.10). 강조는 `--accent-soft` 면 → `--motion-base`로 사라짐, reduce면 즉시 |
+| 완료 | 행 상태(1차, row Notice `success`) + 홈 밖이면 토스트 + 창 비활성이면 OS 알림 | success | 성공색 없음(README D10). ✓ `--fg-muted` + "완료" + 완료 그룹 위치 |
 | 실패(이어받기 가능·불가) | 행 상태 + 행 아래 본문 한 줄 | danger | §10.3 |
-| 연결 대기·링크 갱신 | 행 상태 | neutral | 오류가 아니다(README D40). 빨강·실패 문구 금지 |
+| 연결 대기·링크 갱신 | 행 상태(글자) | — | 오류가 아니다(README D40). 빨강·실패 문구 금지 |
 | 불러오기 실패(URL·API·치지직) | 인라인(입력줄 아래) | danger | 입력은 지우지 않는다(C6) |
-| 영상 카드 안 경고(같은 이름 파일, 받다 만 파일, 본인 영상 아님, 종류 차단) | 인라인(카드 안, 해당 행 아래) | warning / danger / neutral | `check_output` 결과(§6.5) |
+| 영상 카드 안 경고(같은 이름 파일, 받다 만 파일, 본인 영상 아님, 종류 차단) | 인라인(카드 안, 해당 행 아래) | warning(막힘·지우는 조건) / danger(이미 일어난 오류) / info(잃는 것 없음) | `check_output` 결과(§6.5) |
 | 설정 저장 실패 | 배너 B2 | danger | 다른 곳에서 대체 표시 불가 |
-| 재시작 뒤 중단된 다운로드 N개 | 배너 B1 | neutral | [모두 이어받기] [×] |
-| 새 버전 | 배너 B4 | neutral | §12 |
-| 서비스 공지 | 배너 B5 + 실패 지점 인라인 | neutral(info) / warning(warn·block) | README D41; g-outage §8 |
+| 재시작 뒤 중단된 다운로드 N개 | 배너 B1 | info | [모두 이어받기] [×] |
+| 새 버전 | 배너 B4 | info | §12 |
+| 서비스 공지 | 배너 B5 + 실패 지점 인라인 | info / warning(warn·block) | README D41; g-outage §8 |
 | 로그인 만료·끊김·허가 취소 | 로그인 화면 자체(§13) | — | 배너로 알리지 않는다(`worker.md` 구현 중 변경 62 (사) "B3 없음") |
-| 복사 완료 | 버튼 라벨 전환 `action.copied` `COPIED_LABEL_MS`(2초), 토스트 없음 | — | README D37 "가장 가까운 수단". 라벨이 바뀌어도 버튼 폭은 유지(`min-width`를 두 라벨 중 긴 쪽으로) |
-| 목록에서 지우기(완료 항목) | 즉시 실행 + 토스트 `toast.removed` [되돌리기] | neutral | §4 |
+| 복사 완료 | 버튼 라벨 전환 `action.copied` `COPIED_LABEL_MS`(2초) + 낭독 한 번, 토스트 없음(토스트 kind `copied`는 없다, ADR-0056) | — | README D37 "가장 가까운 수단". 라벨이 바뀌어도 버튼 폭은 유지(두 라벨을 한 칸에 겹쳐 긴 쪽 폭, `.label-swap`). 라벨을 바꿀 단추가 없는 작업 행 메뉴 [주소 복사]·[문제 보고용 정보 복사]는 낭독만 한다 |
+| 오류·경고 알림의 해결 수단 | Notice 안 단추(actions − close) 또는 L2 링크 ≥ 1 | warning / danger | DC-35 35-R1, ADR-0057. 예외 셋은 `NO_ACTION_EXCEPTIONS`. 불러오기 오류 닫기는 ✕ 하나(Esc와 같음), 카드 안 Notice는 닫기 없음 |
+| 동작 결과(재확인 실패, 업데이트 확인 결과) | 누른 단추 곁의 결과 자리(처음부터 있는 빈 `role=status`) + 톤 아이콘 | warning / danger / (최신) muted ✓ | DC-35. 결과 글자는 `--fg`, 상태 줄이라 마침표 없음(C-35-3) |
+| 편집자 목록 불러오기 실패 | 목록 자리 inline Notice + [다시 시도] | danger | DC-35(DF-43). 머리 행 도움말에는 실패 문장을 두지 않는다 |
+| 목록에서 지우기(완료 항목) | 즉시 실행 + 토스트 `toast.removed` [되돌리기] | success | §4 |
 | 파일 없음([열기] 실패) | 토스트 | danger | 닫을 때까지 |
-| 편집자 빼기 | 즉시 숨김 + 토스트 `toast.editorRemoved` [되돌리기] | neutral | 지연 회수(§4) |
-| 편집자 그만두기 | 토스트 `toast.delegationLeft` | neutral | 되돌리기 없음(새 초대로) |
+| 편집자 빼기 | 즉시 숨김 + 토스트 `toast.editorRemoved` [되돌리기] | success | 지연 회수(§4) |
+| 편집자 그만두기 | 토스트 `toast.delegationLeft` | success | 되돌리기 없음(새 초대로) |
 | 초대 주소 만들기 | 인라인(같은 행이 펼쳐짐) + 낭독 `editors.invite.made` | — | 주소는 저장하지 않는다 |
 | 편집자 만들기·빼기·그만두기 실패 | 인라인(그 행 안) | danger | `editors.invite.failed`·`editors.remove.failed`·`delegated.leave.failed`·`editors.notReady` |
-| 쿠키 저장·지움 | 인라인 상태 글("저장됨"·"저장된 값 없음") + 저장 직후 토스트 한 번 | neutral | g-privacy §1.4 |
-| `RECOVERY_SILENT_MS`(1분) 넘긴 단절에서 회복 | 행 상태 보조 줄 `job.recovered.body` `RECOVERY_NOTICE_MS`(10초) | neutral | `G-POWER-R11` |
+| 쿠키 저장·지움 | 인라인 상태 글("저장됨"·"저장된 값 없음") + 저장 직후 토스트 한 번 | info | g-privacy §1.4 |
+| `RECOVERY_SILENT_MS`(1분) 넘긴 단절에서 회복 | 행 상태 보조 줄 `job.recovered.body` `RECOVERY_NOTICE_MS`(10초) | — (글자) | `G-POWER-R11` |
 | 받기 취소(`.part` 있음), 덮어쓰기, 창 닫기, 업데이트 재시작, 로그아웃, 이전 설정 가져오기 | 대화상자 | §5 | |
 
 ### 1.3 토스트
@@ -128,7 +131,7 @@
 | 진행 막대 | `progressbar` + `aria-valuenow`(정수 %) + `aria-valuetext`(완결 문장 `a11y.progress`, `content.md` §10) | 총량 모르면 `aria-valuenow` 생략 |
 | 상태 전이·25% 단위만 라이브 영역에 | `aria-live="polite"` 루트 하나 + 오류 토스트·배너용 `aria-live="assertive"` 하나(둘 다 상주) | 틱마다 읽기 금지 |
 
-근거: WCAG 4.1.3(`E-KO-B3`), `G-INTER-DL11`, brief §6.9-4. 강제: `frontend`(Notice `tone=warning`·`neutral`에 `role="alert"`가 없음을 단언, Notice는 inline만 role이고 toast·banner에는 없음, ProgressBar `aria-valuetext` 골든), `design-gallery`(axe).
+근거: WCAG 4.1.3(`E-KO-B3`), `G-INTER-DL11`, brief §6.9-4. 강제: `frontend`(Notice `tone=warning`·`info`·`success`에 `role="alert"`가 없음을 단언, Notice는 inline만 role이고 toast·banner에는 없음, ProgressBar `aria-valuetext` 골든), `design-gallery`(axe).
 
 ---
 
@@ -419,7 +422,7 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 | 직접 입력 | Enter 또는 [불러오기](secondary) | `app.md` §8.10 |
 | 입력줄에 붙여넣기 | 입력칸이 비었거나 전체 선택이면 **곧바로 불러온다** | 같음 |
 | 입력줄 밖 Mod+V | 입력줄에 넣고 곧바로 불러온다. 힌트 `url.pasteHint`("{paste}로 붙여넣으면 바로 불러와요", `{paste}`는 `platform.md` §6) | judgment §2.2-2(B의 힌트) |
-| 드롭 | 창 어디든(툴바 포함). 드래그 중에는 종류(`text/uri-list`·`text/plain`, `Files` 없음)만 보고 `DropOverlay`(`components.md` §2.27, 반투명 막 + 안쪽 점선, ADR-0304)를 띄우고 `drop`에서 추출 | `G-IME-R8`, `app.md` 구현 중 변경 42 |
+| 드롭 | 창 어디든(툴바 포함). 드래그 중에는 종류(`text/uri-list`·`text/plain`, `Files` 없음)만 보고 `DropOverlay`(`components.md` §2.27, 반투명 막 + 안쪽 점선, ADR-0061)를 띄우고 `drop`에서 추출 | `G-IME-R8`, `app.md` 구현 중 변경 42 |
 | 클립보드 제안 | 창이 **블러 뒤 첫 포커스**를 받을 때 Rust가 클립보드를 읽어 치지직 주소면 입력줄 아래 `Notice variant=inline tone=neutral icon=clipboard-paste`(`url.clipboard.title` + 주소 + [불러오기] secondary sm + [×]). macOS는 `accessBehavior == alwaysAllow`일 때만, 아니면 끔. 같은 값은 한 번만 | README D56, `G-IME-R6` |
 | 최근 영상 [다시 열기] | 곧바로 불러온다 | `app.md` §8.10 |
 
@@ -486,7 +489,7 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 | F-2 | 대화상자: §5.3(늘 오른쪽 버튼). 메뉴: 열면 첫 항목(키보드) 또는 메뉴 컨테이너(포인터), 닫으면 트리거로 복귀 | `G-INTER-FC2` | `frontend` |
 | F-3 | 토스트·배너는 포커스를 가져가지 않는다. 제출 직후 사용자가 반드시 읽어야 하는 오류(입력줄 오류)만 **첫 오류 Notice**로 옮긴다 | `G-INTER-FC3`, GOV.UK | `frontend` |
 | F-4 | 항목이 사라지면 다음 항목 → 없으면 이전 → 목록이 비면 입력줄. `body`로 떨어지지 않는다 | `G-INTER-FC4` | `frontend`(지우기·취소·그룹 이동·누른 버튼 소멸·D8 자동 닫힘 뒤 `document.activeElement`), `e2e-web`(키보드 일시정지·이어받기) |
-| F-5 | 화면 전환 뒤 포커스(UI 개편 DC-07, ADR-0303): 홈 진입 = 주소 칸(이미 다른 곳에 포커스가 있으면 그대로, 홈 스크롤 복원), 설정 진입 = 목표 절이 없으면 설정 첫 조작 요소(꺼져 있으면 툴바 h1, 뒤에 켜져도 옮기지 않음), 목표 절(정보·쿠키·계정)이면 그 절, 설정은 늘 맨 위에서 열고 설정의 ⚙는 무동작, 로그인 첫 화면 = 주 단추(그 밖 로그인 화면은 제목). 배너 안 포커스는 배너가 사라지면 배너 자리 다음 첫 조작 요소로(F-4). history 항목을 늘리지 않는다 | `G-INTER-FC5`, WCAG 2.4.3 | `frontend`, `e2e-web`(`appframe.spec.ts`), 하네스 `flow/*`·`focus/lost` |
+| F-5 | 화면 전환 뒤 포커스(UI 개편 DC-07, ADR-0060): 홈 진입 = 주소 칸(이미 다른 곳에 포커스가 있으면 그대로, 홈 스크롤 복원), 설정 진입 = 목표 절이 없으면 설정 첫 조작 요소(꺼져 있으면 툴바 h1, 뒤에 켜져도 옮기지 않음), 목표 절(정보·쿠키·계정)이면 그 절, 설정은 늘 맨 위에서 열고 설정의 ⚙는 무동작, 로그인 첫 화면 = 주 단추(그 밖 로그인 화면은 제목). 배너 안 포커스는 배너가 사라지면 배너 자리 다음 첫 조작 요소로(F-4). history 항목을 늘리지 않는다 | `G-INTER-FC5`, WCAG 2.4.3 | `frontend`, `e2e-web`(`appframe.spec.ts`), 하네스 `flow/*`·`focus/lost` |
 | F-6 | 불러오기가 끝나면 카드 제목(`tabindex=-1`)으로, [받기] 뒤에는 입력줄로 | `app.md` §8.10 | `frontend` |
 | F-7 | sticky 입력줄(`--control-h` + `--space-8`)이 포커스를 가리지 않게 스크롤 영역 `.main`에 `scroll-padding-top: calc(var(--control-h) + var(--space-8))`을 둔다. 툴바는 스크롤 영역 밖이라 계산에 없다(`platform.md` §5) | WCAG 2.4.11(`E-KO-B3`), `G-INTER-FC6` | `design-gallery`(마지막 보이는 행에서 ↑로 올라갈 때 가려짐 없음) |
 | F-8 | 링은 `:focus-visible`(버튼류), 입력칸은 브라우저 휴리스틱. 링 숨김 예외는 **프로그램이 포커스를 옮기는 비대화형 컨테이너뿐**이고 모두 `data-focus-container`(화면 제목·카드 제목·대화상자 컨테이너·목록 제목·포커스 받는 설정 절 제목)다. `tabindex=-1` 비대화형 요소 ↔ `data-focus-container`는 짝이다. 예외는 포인터 누름이 body로 새지 않게 하는 흡수 뿌리 둘(구간 편집 Sheet 뿌리·타임라인 영역, 프로그램이 포커스를 옮기지 않는다)뿐이고 이유와 함께 검사 표에 있다. 포인터로 누른 컨트롤에 링을 그리지 않는다. 대화상자 첫 포커스는 F-11 | README D20, `G-SHELL-NS11`, `components.md` §0.3, DC-09 09.3 | `design-lint` DL8(`outline: none` 금지), `frontend` 정적 검사(`ui/focus-container.test.ts`), `design-gallery`(forced) |
@@ -503,11 +506,11 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 | 층 | 무엇 | 어디 | 언제 |
 |---|---|---|---|
 | L0 | 제목 + 본문 한 줄 + 동작 버튼(1~3개). 이것만으로 다음 행동이 나온다 | Notice(인라인·행) | 모든 오류 |
-| L1 | "자세히": 오류 코드(`http-404` 꼴), 경로·원문 메시지(`.selectable`) | 인라인 Notice는 `Disclosure variant=inline`(들여쓰기 0)으로 본문 아래, 행은 [⋯] 메뉴 항목 → 행 아래 펼침 | 모든 오류 |
+| L1 | "자세히": 오류 코드(`http-404` 꼴), 경로·원문 메시지(`.selectable`, 본문 글꼴 `--font-sans` + `tabular-nums`, ADR-0057) | 인라인 Notice는 `Disclosure variant=inline`(들여쓰기 0)으로 본문 아래, 행은 [⋯] 메뉴 항목 → 행 아래 펼침 | 모든 오류 |
 | L2 | "도움말 보기: {주제 이름}" 텍스트 링크 하나 | 동작 버튼 줄과 **분리**된 줄 | `helpId`가 있는 오류 |
 | L3 | 도움말 시트 안 "웹에서 보기" | 앱 안 도움말 | 온라인일 때 |
 
-규칙: **오류 코드·HTTP 번호는 제목·본문에 쓰지 않는다**(L1에만). 동작 버튼은 3개 이하이고 도움말은 버튼이 아니라 링크다. 본문이 말하는 버튼([문제 보고용 정보 복사])은 L0에 있다. "다시 시도해 주세요"를 단독으로 쓰지 않는다. 근거: README D51, `G-HELP-E1`~`G-HELP-E6`(Apple·Microsoft·GOV.UK·NN/g 네 출처 일치), C6. 강제: `design-copy` DC8(제목·본문에 `코드`·`HTTP \d`·`E\d{3,}` 패턴 금지), `frontend`(`errorCopy` 코드별 `actions`가 `content.md` §15.2 버튼 열과 1:1, `actions.length ≤ 3`, `helpId` 매핑 전수).
+규칙: **오류 코드·HTTP 번호는 제목·본문에 쓰지 않는다**(L1에만). **L0의 해결 수단(단추 또는 L2 링크)은 하나 이상**이다(DC-35 35-R1, ADR-0057): `errorCopy().actions`에서 `close`만 빼고 모두 그린다. 예외 셋(`copy/errors.ts` `NO_ACTION_EXCEPTIONS`): ① 입력칸 검증 오류(`invalidUrl`·`invalidInput`, 칸이 동작) ② 앱 안에서 풀 길이가 없는 막힘(`delegatedLive`·`encrypted`, rb-C-44 이탈: 도움말 주제가 생기면 링크로 없앤다) ③ 바로 옆 같은 단추. 불러오기 오류의 닫기는 ✕ 하나(Esc와 같은 결과, 글자 [닫기] 없음)이고 카드 안 Notice에는 닫기가 없다. diskFull의 폴더 바꾸기 라벨은 "저장 폴더 변경…"(`action.changeFolder`)이다. 동작 버튼은 3개 이하이고 도움말은 버튼이 아니라 링크다. 본문이 말하는 버튼([문제 보고용 정보 복사])은 L0에 있다. "다시 시도해 주세요"를 단독으로 쓰지 않는다. 근거: README D51, `G-HELP-E1`~`G-HELP-E6`(Apple·Microsoft·GOV.UK·NN/g 네 출처 일치), C6. 강제: `design-copy` DC8(제목·본문에 `코드`·`HTTP \d`·`E\d{3,}` 패턴 금지), `frontend`(`errorCopy` 코드별 `actions`가 `content.md` §15.2 버튼 열과 1:1, `actions.length ≤ 3`, `helpId` 매핑 전수).
 
 ### 10.2 위치
 
@@ -523,6 +526,8 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 | 설정 저장 실패 | 배너 B2 |
 | 로그인 실패·거부·끊김 | 로그인 패널 안(§13) |
 | 업데이트 실패 | 배너 B4 자리 |
+| 재확인 실패(본인 영상 다시 확인) | [다시 불러오기] 단추의 다음 형제 결과 자리(`role=status`, 처음부터 빈 채 있음). 연결 못 함 warning, 그 밖 danger |
+| 편집자 목록 불러오기 실패 | 설정 › 계정 편집자 목록 자리 danger Notice + [다시 시도] |
 
 근거: `A-FEAT-F5`. 강제: `frontend`(오류 코드 × 자리 표 테스트), `e2e-web`(`errors.spec.ts`가 모든 코드를 그린다).
 
@@ -651,7 +656,7 @@ Worker 쪽 확인 페이지(`loginWarning` + [계속], 확인 코드 없음)와 
 
 ### 14.1 공통 뼈대
 
-**툴바 열 = 본문 열**(UI 개편 DC-02·DC-06, ADR-0001 보강): 홈·설정·로그인 모두 툴바 `.col`의 시작선·끝선이 본문 열(`--content-max` 800, 가장자리 20)과 같다(하네스 `layout/column-align` ±1px). 로그인 패널(440)에 툴바를 맞추지 않는다. 툴바 오른쪽은 [계정 단추]·[⚙](ADR-0302), 설정에서 ⚙는 무동작이고 홈 스크롤은 왕복에서 복원된다(§9 F-5). **기록값**(바뀌면 ADR-0001 보강을 다시 연다): 1366에서 [←] 299 · 마크 303 · 앱 이름 331(하네스 실측), 1920에서 [←] 576 · 마크 580 · 앱 이름 608(열 식으로 계산, 실측 아님).
+**툴바 열 = 본문 열**(UI 개편 DC-02·DC-06, ADR-0001 보강): 홈·설정·로그인 모두 툴바 `.col`의 시작선·끝선이 본문 열(`--content-max` 800, 가장자리 20)과 같다(하네스 `layout/column-align` ±1px). 로그인 패널(440)에 툴바를 맞추지 않는다. 툴바 오른쪽은 [계정 단추]·[⚙](ADR-0059), 설정에서 ⚙는 무동작이고 홈 스크롤은 왕복에서 복원된다(§9 F-5). **기록값**(바뀌면 ADR-0001 보강을 다시 연다): 1366에서 [←] 299 · 마크 303 · 앱 이름 331(하네스 실측), 1920에서 [←] 576 · 마크 580 · 앱 이름 608(열 식으로 계산, 실측 아님).
 
 ```
 창(960×700 기본, 720×520 최소). 네이티브 타이틀바는 그림 밖.

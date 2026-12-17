@@ -268,8 +268,34 @@ export function loadModel(root) {
     });
   }
 
+  // Notice 아이콘 대비(DC-16 T16.5, ADR-0056): 톤 아이콘과 동작 결과 아이콘이 놓이는 [색, 면] 쌍은 두 테마 모두 3:1 이상으로 판정 목록에 있어야 한다
+  for (const theme of ['light', 'dark']) {
+    for (const [fg, bg] of NOTICE_ICON_PAIRS) {
+      const row = contrast[theme].find((p) => p.fg === `--${fg}` && p.bg === `--${bg}`);
+      if (!row || row.min < 3) throw new Error(`design/tokens/contrast.tokens.json ${theme}: Notice 아이콘 쌍 ${fg} / ${bg}(최소 3 이상)이 없다(T16.5)`);
+    }
+  }
+
   return { tokens, byName, byPath, textScale, breakpointNarrow: bp.value, contrast };
 }
+
+/**
+ * Notice 아이콘이 놓이는 [아이콘 색, 면] 쌍(ui.css `.notice > .icon`·`.status-icon`). info·success 아이콘은 `fg-muted`이고
+ * 면은 inline `surface-2`·toast `raised`·row(투명, 카드 `surface`·본문 `bg`)다. warning·danger는 자기 잉크와 면이고,
+ * 동작 결과 아이콘(재확인 실패, DC-35)은 다른 톤 Notice 안에도 놓인다
+ */
+export const NOTICE_ICON_PAIRS = [
+  ['fg-muted', 'surface-2'],
+  ['fg-muted', 'raised'],
+  ['fg-muted', 'surface'],
+  ['fg-muted', 'bg'],
+  ['warning-ink', 'warning-soft'],
+  ['danger-ink', 'danger-soft'],
+  ['warning-ink', 'danger-soft'],
+  ['danger-ink', 'warning-soft'],
+  ['warning-ink', 'surface-2'],
+  ['danger-ink', 'surface-2'],
+];
 
 // ---------- 값 → CSS ----------
 
@@ -459,6 +485,8 @@ export const WORKER_UI_DROP = [
   // M2b(DC-08 ③·DC-11 ①): 앱 단추 밖 단축키 힌트, 받침을 없애는 라벨 상자. Worker 페이지의 단축키는 도움말 본문 kbd뿐이고
   // 단추 마크업에 라벨 상자가 없다(Worker 채움 단추는 site.css가 ButtonFace로 뒤집는다, K2)
   'kbd-hint', 'btn-label',
+  // M3(DC-16·DC-35): Notice 동작 뒤 결과 자리·상태 아이콘·복사 라벨 전환. Worker 페이지에는 동작 단추가 있는 Notice·복사 단추가 없다
+  'notice-action-status', 'status-icon', 'label-swap',
 ];
 
 /** Worker 사이트 CSS 크기 상한(바이트, 렌더 차단 리소스). 늘리려면 이유를 커밋에 적는다 */

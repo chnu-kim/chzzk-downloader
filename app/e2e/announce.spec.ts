@@ -55,6 +55,13 @@ test('상주 라이브 영역 둘이 먼저 있고, 토스트 요소에는 role�
   await row.getByRole('button', { name: t('a11y.more', { title: TITLE }) }).click();
   await page.getByRole('menuitem', { name: t('action.copyUrl') }).click();
   await expect(page.locator('.sr-only[aria-live="polite"]')).toHaveText(t('action.copied'));
+  // 복사 성공은 낭독만 하고 토스트를 띄우지 않는다(DC-16 T16.2). 토스트 요소는 복사 실패로 띄워 본다
+  await expect(page.locator('.notice-toast')).toHaveCount(0);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('합성 거부')) } });
+  });
+  await row.getByRole('button', { name: t('a11y.more', { title: TITLE }) }).click();
+  await page.getByRole('menuitem', { name: t('action.copyUrl') }).click();
   await expect(page.locator('.notice-toast')).toBeVisible();
   await expect(page.locator('.notice-toast [role="status"], .notice-toast [role="alert"]')).toHaveCount(0);
 });

@@ -7,6 +7,9 @@
   import { t } from '../../copy/ko';
   import { aboutReportInput } from '../../aboutInput';
   import { copyAboutReport } from '../../report';
+  import { CopiedLabel } from '../../copyFeedback.svelte';
+  import CopyLabel from '../app/CopyLabel.svelte';
+  import { onDestroy } from 'svelte';
   import { auth } from '../../stores/auth.svelte';
   import { settings } from '../../stores/settings.svelte';
   import { ui } from '../../stores/ui.svelte';
@@ -14,7 +17,9 @@
   import { useDelayedLoading } from '../../useDelayedLoading.svelte';
   import AppMark from '../ui/AppMark.svelte';
   import Button from '../ui/Button.svelte';
+  import Icon from '../ui/Icon.svelte';
   import Link from '../ui/Link.svelte';
+  import { TONE_ICON } from '../ui/Notice.svelte';
   import { HLSJS_VERSION, aboutLicenseRow } from '../../licenses';
   import { ICON_SET_VERSION } from '../ui/icons';
   import SettingsRow from '../ui/SettingsRow.svelte';
@@ -24,6 +29,13 @@
   let { onerror }: { onerror: (e: AppError) => void } = $props();
 
   let headingEl: HTMLHeadingElement | null = $state(null);
+
+  // [문제 보고용 정보 복사]: 성공하면 라벨이 "복사했어요"로 2초 바뀐다(토스트 없음, DC-F3.2·DC-16)
+  const reportCopied = new CopiedLabel();
+  onDestroy(() => reportCopied.dispose());
+  async function copyAbout() {
+    if (await copyAboutReport(aboutReportInput())) reportCopied.flash();
+  }
 
   // macOS 메뉴 "…에 관하여"(`menu-about`): 설정 화면이 열리면 이 절 제목으로 포커스를 옮기고 보이는 곳으로 스크롤한다.
   // 요청은 한 번 쓰고 비운다(남겨 두면 설정을 다시 열 때마다 이 절로 끌려온다)
@@ -62,6 +74,20 @@
         return '';
     }
   });
+
+  /**
+   * 결과 넷의 아이콘(DC-35, DF-44): 최신 = 체크(성공색 없음, D10), 확인 실패·확인 불가 = 오류, 오프라인 = 경고. 톤 아이콘은 Notice와 같다.
+   * 확인 중·새 버전 있음은 결과 아이콘이 없다
+   */
+  const checkTone = $derived<'success' | 'warning' | 'danger' | null>(
+    update.check === 'upToDate'
+      ? 'success'
+      : update.check === 'offline'
+        ? 'warning'
+        : update.check === 'failed' || update.check === 'untrusted'
+          ? 'danger'
+          : null,
+  );
 
   /** 확인 실패 줄 아래 한 줄: 지금 버전은 계속 쓸 수 있다는 안내(`update.failed`의 도움말과 같은 키) */
   const checkHelp = $derived(update.check === 'failed' ? t('common.keepUsing') : '');
@@ -105,12 +131,16 @@
           {t('settings.about.checkUpdate')}
         </Button>
       {/if}
-      <Button size="sm" onclick={() => void copyAboutReport(aboutReportInput())}>
-        {t('action.copyReport')}
+      <Button size="sm" onclick={() => void copyAbout()}>
+        <CopyLabel label={t('action.copyReport')} copied={reportCopied.on} />
       </Button>
     </div>
     {#if auth.signedIn}
-      <span class="row-help status" role="status">{checkText}{#if checkHelp}<span class="status-help">{checkHelp}</span>{/if}</span>
+      <span class="row-help status" role="status"
+        >{#if checkTone && checkText}<span class="status-line"
+            ><span class="status-icon tone-{checkTone}"><Icon name={TONE_ICON[checkTone]} size="sm" /></span><span>{checkText}</span></span
+          >{:else}{checkText}{/if}{#if checkHelp}<span class="status-help">{checkHelp}</span>{/if}</span
+      >
     {/if}
   </div>
 
@@ -132,8 +162,18 @@
 </SettingsSection>
 
 <style>
+  /* 결과 글자는 본문 색(DC-35 T35.6: 결과 넷이 회색 하나로 묻히지 않게). 도움말 줄(status-help)은 회색 그대로 */
   .status {
     flex: 1 1 100%;
+    color: var(--fg);
+  }
+  .status-line {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-4);
+  }
+  .status-help {
+    color: var(--fg-muted);
   }
   /* 마크(64px)가 든 머리 행(M5 리뷰 3): 이름·버전 묶음은 글자 6자 폭(6em)에서 시작해 남는 폭을 받는다.
      공통 기준 50%면 720 창에서 마크 + 50% + 단추 둘이 행 폭을 넘겨 단추가 다음 줄로 내려가고(DC-01 "720×520: 같음"),

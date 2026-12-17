@@ -43,18 +43,19 @@ export function reportHasPath(err: AppError): boolean {
 }
 
 /**
- * 사용자 제스처(버튼 클릭) 안에서 부른다. 복사가 끝나면 토스트는 한 장이다: 경로가 들어 있으면 `toast.reportHasPath`가
- * `toast.copied`를 대신한다(한 사건 한 토스트: 둘을 잇달아 올리면 경고가 바로 대체된다, patterns.md §1.1-1).
+ * 사용자 제스처(버튼 클릭) 안에서 부른다. 복사에 성공하면 `true`: 성공 피드백은 누른 단추의 라벨 전환이고 토스트는 없다
+ * (DC-16, `copyFeedback.svelte.ts`). 경로가 들어 있다는 경고(`toast.reportHasPath`)는 성공 피드백과 다른 사건이라 토스트로 남는다(DC-F3.2).
+ * 실패하면 `toast.copyFailed`(danger)를 띄우고 `false`
  */
-export async function copyReport(err: AppError, info: AppInfo | null): Promise<void> {
+export async function copyReport(err: AppError, info: AppInfo | null): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(buildErrorReport(err, info));
   } catch {
     toasts.push(t('toast.copyFailed'), 'danger');
-    return;
+    return false;
   }
   if (reportHasPath(err)) toasts.push(t('toast.reportHasPath'), 'info');
-  else toasts.push(t('action.copied'), 'copied');
+  return true;
 }
 
 // ── 진단 본문(`kind: about`, DC-F3.1·F3.4·F3.7·F3.10) ──────────────────────────────────────────
@@ -282,11 +283,13 @@ export function buildAboutReport(input: AboutReportInput, now = new Date()): str
   return lines.map((l, i) => (i === locationAt ? l : aboutSafe(l))).join('\n');
 }
 
-export async function copyAboutReport(input: AboutReportInput): Promise<void> {
+/** 복사에 성공하면 `true`(성공 피드백은 단추 라벨 전환, 토스트 없음). 실패하면 `toast.copyFailed`(danger)와 `false` */
+export async function copyAboutReport(input: AboutReportInput): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(buildAboutReport(input));
-    toasts.push(t('action.copied'), 'copied');
+    return true;
   } catch {
     toasts.push(t('toast.copyFailed'), 'danger');
+    return false;
   }
 }

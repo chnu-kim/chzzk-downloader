@@ -1,4 +1,4 @@
-# 0303 화면 전환 뒤 포커스: 뷰 진입·레이어 진입·사라짐 세 규칙
+# 0060 화면 전환 뒤 포커스: 뷰 진입·레이어 진입·사라짐 세 규칙
 
 상태: 채택(잠정)   날짜: 2026-12-18   관련: D24, patterns.md §9, components.md §2.28
 
@@ -21,7 +21,7 @@
 
 최고 등급: E0 / 결정 영향: 중간 / 판정: 채택(잠정).
 ## 결과
-- 문서: patterns.md §9·§14.1, app.md 구현 중 변경 301.
+- 문서: patterns.md §9·§14.1, app.md 구현 중 변경 156.
 - 코드: `App.svelte`(뷰 진입·홈 스크롤·배너 사라짐), `ui.svelte.ts`, `focus.ts` `firstControl`, `LoginView.svelte`, `AccountSection.svelte`.
 - 검사: `e2e/appframe.spec.ts`(T07.1~T07.4·T07.6·T06.1·T06.2·T06.5·T07.9), 검증 하네스 `flow/*`·`focus/lost`(selftest 쌍둥이).
 ### 재검증 조건

@@ -2,12 +2,14 @@
   // 로그인 화면(S3, system/patterns.md §13, worker.md §11.7·구현 중 변경 62). 뷰가 아니라 App의 게이트 분기다: 잠긴 동안 본문은 이것뿐이다.
   // 열(폭·패딩)은 App의 PageContainer가 소유한다. 스스로 authLogin을 부르지 않는다(설치 스모크는 자리표시 주소로 auth:true다).
   // 문구·버튼은 loginScreen 표(auth.ts)가 정한다 — 이 파일은 그 표를 그릴 뿐이고 버튼 구성을 바꾸지 않는다.
-  import { tick } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import * as api from '../api';
   import { loginScreen, remainingSecs } from '../auth';
   import { errorCopy, toAppError } from '../copy/errors';
   import { t } from '../copy/ko';
+  import CopyLabel from '../components/app/CopyLabel.svelte';
   import Button from '../components/ui/Button.svelte';
+  import { CopiedLabel } from '../copyFeedback.svelte';
   import Link from '../components/ui/Link.svelte';
   import Icon from '../components/ui/Icon.svelte';
   import Notice from '../components/ui/Notice.svelte';
@@ -37,6 +39,12 @@
 
   let reopenEl: HTMLButtonElement | null = $state(null);
   let copyEl: HTMLButtonElement | null = $state(null);
+  // [로그인 주소 복사]: 성공하면 라벨이 "복사했어요"로 2초 바뀐다(토스트 없음, DC-16)
+  const loginUrlCopied = new CopiedLabel();
+  onDestroy(() => loginUrlCopied.dispose());
+  async function copyLoginUrl() {
+    if (await auth.copyLoginUrl()) loginUrlCopied.flash();
+  }
 
   /** 실패 알림(role=alert)이 낭독될 틈. 포커스 이동 낭독이 바로 끼어들어 알림을 끊지 않게 한다(patterns.md §13 로그인) */
   const FOCUS_AFTER_ALERT_MS = 1500;
@@ -102,8 +110,8 @@
           <p class="help">{t('auth.browserHelp')}</p>
           <div class="link fit-row">
             <!-- 동작이라 단추(secondary, DC-14 14.1 [로그인 주소 복사]). 상자 변이 본문 시작선에 선다(14.5) -->
-            <Button size="sm" bind:el={copyEl} disabled={auth.isBusy('copy')} onclick={() => void auth.copyLoginUrl()}>
-              {t('auth.copyLoginUrl')}
+            <Button size="sm" bind:el={copyEl} disabled={auth.isBusy('copy')} onclick={() => void copyLoginUrl()}>
+              <CopyLabel label={t('auth.copyLoginUrl')} copied={loginUrlCopied.on} />
             </Button>
           </div>
         </div>
@@ -122,7 +130,7 @@
         {#if screen.hint}<p class="help">{screen.hint}</p>{/if}
         {#if idle}
           <!-- 비공식 고지: 받는 것·받지 않는 것: 끊는 길이 스크롤 없이 720×520 안에 든다 -->
-          <Notice tone="neutral" icon="info">{t('notice.short')}</Notice>
+          <Notice tone="info">{t('notice.short')}</Notice>
           <p class="body">{t('auth.consent')}</p>
         {/if}
         {#if screen.buttons.length > 0}

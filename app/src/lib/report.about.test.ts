@@ -164,6 +164,15 @@ describe('진단 본문 골든(AC-F3-03)', () => {
     expect(line({ check: 'untrusted', available: null })).toBe('update: untrusted');
   });
 
+  it('자동 확인이 찾은 버전은 설정의 확인을 누르지 않았어도(idle) 번호까지 싣는다', () => {
+    const line = (update: AboutReportInput['update']) => buildAboutReport({ ...full, update }, now).split('\n')[4];
+    const found = { version: '0.2.0', current: '0.1.0', notes: null, pubDate: null };
+    expect(line({ check: 'idle', available: found })).toBe('update: available 0.2.0');
+    expect(line({ check: 'checking', available: found })).toBe('update: available 0.2.0');
+    expect(line({ check: 'failed', available: found })).toBe('update: failed');
+    expect(line({ check: 'idle', available: null })).toBe('update: idle');
+  });
+
   it('모자란 웹뷰 기능은 프로브 키 이름으로, 모두 있으면 ok', () => {
     const stale = { colorMix: true, has: false, oklch: true, containerQuery: true, inert: false };
     const line = buildAboutReport({ ...full, engineMissing: probeMissing(stale) }, now).split('\n')[5];

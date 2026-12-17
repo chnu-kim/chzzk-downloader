@@ -159,8 +159,14 @@ function settingValue(v: boolean | number | string | null): string {
   return v;
 }
 
+/**
+ * 찾은 버전이 있으면 `available <버전>`이 먼저다. 시작 때 자동 확인은 `available`만 채우고 `check`는
+ * `idle`로 두므로(`UpdateStore.sync`·`update-available`) `check`만 보면 배너가 떠 있어도 `idle`이 된다.
+ * 설정의 확인이 진행 중(`checking`)이어도 앞서 찾은 버전을 싣는다. `failed`는 확인 실패라 상태 이름이 먼저다.
+ */
 function updateValue(u: AboutReportInput['update']): string {
-  return u.check === 'available' && u.available ? `available ${u.available.version}` : u.check;
+  const showVersion = u.available && (u.check === 'idle' || u.check === 'checking' || u.check === 'available');
+  return showVersion && u.available ? `available ${u.available.version}` : u.check;
 }
 
 function jobsValue(jobs: AboutReportInput['jobs']): string {

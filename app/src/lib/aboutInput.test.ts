@@ -27,6 +27,7 @@ afterEach(() => {
   jobs.ready = false;
   jobs.state = emptyJobs();
   update.check = 'idle';
+  update.available = null;
 });
 
 describe('aboutReportInput', () => {
@@ -49,5 +50,11 @@ describe('aboutReportInput', () => {
     expect(text).toContain('jobs: running 1, failed 1');
     expect(text).toContain('update: upToDate');
     expect(calls).toEqual([]);
+  });
+
+  it('시작 때 자동 확인이 채운 새 버전(check는 idle)을 본문에 싣는다', () => {
+    update.available = { version: '0.2.0', current: '0.1.0', notes: null, pubDate: null };
+    expect(update.check).toBe('idle');
+    expect(buildAboutReport(aboutReportInput())).toContain('update: available 0.2.0');
   });
 });

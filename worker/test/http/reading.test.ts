@@ -13,7 +13,7 @@ import { CONSTS, inlineText, keepJoins } from "../../src/http/markup";
 import { APP_LICENSE, LICENSES } from "../../src/http/licenses.generated";
 import { HELP_GROUPS, HELP_GROUP_LABELS, HELP_REPORT_ID, LICENSE_FACTS, THIRD_PARTY_ID, helpGroups } from "../../src/http/reading-view";
 import { THIRD_PARTY } from "../../src/http/third-party.generated";
-import { AUDIT_CAP, AUDIT_KEEP_MS, AUTO_ALLOW_DEFAULT_CAP, DENIED_CAP, DENIED_KEEP_MS, NOTE_MAX } from "../../src/store/allowlist";
+import { ALLOWLIST_IDLE_MS, AUDIT_CAP, AUDIT_KEEP_MS, AUTO_ALLOW_DEFAULT_CAP, DENIED_CAP, DENIED_KEEP_MS, NOTE_MAX } from "../../src/store/allowlist";
 import { FLOW_DONE_TTL_MS, FLOW_TTL_MS, START_WINDOW_MS } from "../../src/store/flows";
 import { ACCESS_TTL_MS, REFRESH_TTL_MS, SESSION_MAX_MS, WEB_TTL_MS } from "../../src/store/sessions";
 import { DELEGATIONS_MAX, EDITORS_MAX, INVITE_CLAIMED_KEEP_MS, INVITE_TTL_MS, REVOKED_DELEGATION_KEEP_MS } from "../../src/store/delegation";
@@ -256,6 +256,7 @@ describe("/privacy", () => {
       APP_IDLE_DAYS: REFRESH_TTL_MS / DAY,
       APP_MAX_DAYS: SESSION_MAX_MS / DAY,
       AUDIT_KEEP_DAYS: AUDIT_KEEP_MS / DAY,
+      ALLOWLIST_IDLE_DAYS: ALLOWLIST_IDLE_MS / DAY,
       AUTO_ALLOW_DEFAULT: AUTO_ALLOW_DEFAULT_CAP,
       REVOKED_KEEP_DAYS: REVOKED_KEEP_MS / DAY,
       DENIED_KEEP_DAYS: DENIED_KEEP_MS / DAY,

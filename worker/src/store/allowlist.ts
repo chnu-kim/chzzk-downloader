@@ -23,6 +23,15 @@ export const AUDIT_CAP = 500;
 export const AUDIT_DECISIONS = ["allow", "disallow", "dismiss"] as const satisfies readonly AuditAction[];
 /** 관리 기록의 시간 상한(사이트 개편: 건수만으로는 활동이 적을 때 몇 년이고 남는다, 처리방침 제3조). 건수 상한과 함께 쓴다 */
 export const AUDIT_KEEP_MS = 365 * 86_400_000;
+/**
+ * 허가 기록의 미사용 만료(worker.md 구현 중 변경 122, 개인정보보호법 제21조): 마지막 사용(로그인·refresh 회전·허가, `last_login_at`,
+ * 없으면 `added_at`)에서 이만큼 지나면 청소(sweep)가 허가 행을 지운다. 차단 기록은 만들지 않는다(다시 로그인하면 신규처럼 자동 허가를 탄다)
+ */
+export const ALLOWLIST_IDLE_MS = 365 * 86_400_000;
+/** 마지막 사용 시각을 다시 쓰는 최소 간격(쓰기 절약: 하루 한 번). 만료 기간보다 훨씬 짧아 판정을 하루 넘게 당기지 않는다 */
+export const LAST_LOGIN_REFRESH_MS = 86_400_000;
+/** 허가 행이 마지막으로 쓰인 시각의 SQL 식(V5로 되돌린 동안 넣은 행은 last_login_at이 NULL이다) */
+export const ALLOW_LAST_USED_SQL = "COALESCE(last_login_at, added_at)";
 export { ADMIN_LIST_MAX, AUTO_ALLOW_CAP_MAX, AUTO_ALLOW_DEFAULT_CAP };
 /** 한국 시간(UTC+9, 서머타임 없음)으로 하루를 가른다(§2.2 A1) */
 const KST_OFFSET_MS = 9 * 3_600_000;
@@ -49,6 +58,19 @@ export function touchAllowedName(db: Db, channelId: string, name: string): void 
   db.run("UPDATE allowlist SET channel_name = ? WHERE channel_id = ? AND channel_name IS NOT ?", name, channelId, name);
 }
 
+/**
+ * 허가 행의 마지막 사용 시각을 남긴다(로그인 성공·refresh 회전). 하루에 한 번만 쓴다: 이미 LAST_LOGIN_REFRESH_MS 안에 남겼으면 쓰지 않는다.
+ * 허가 행이 없는 채널(행 없는 관리자)은 아무것도 쓰지 않는다
+ */
+export function touchLastLogin(db: Db, channelId: string, now: number): void {
+  db.run(
+    "UPDATE allowlist SET last_login_at = ? WHERE channel_id = ? AND (last_login_at IS NULL OR last_login_at <= ?)",
+    now,
+    channelId,
+    now - LAST_LOGIN_REFRESH_MS,
+  );
+}
+
 /** 거부 기록. 같은 채널은 1시간에 한 번만 센다(쓰기 절약의 대가로 근사값), 표는 DENIED_CAP행 */
 export function recordDenied(db: Db, channelId: string, name: string, now: number): void {
   const row = db.first<{ last_at: number }>("SELECT last_at FROM denied WHERE channel_id = ?", channelId);
@@ -70,12 +92,14 @@ export function allow(db: Db, channelId: string, note: string, by: string, now: 
   if (!CHANNEL_ID.test(channelId)) return { ok: false, code: "bad_channel_id" };
   const n = clip(note, NOTE_MAX);
   db.run(
-    "INSERT INTO allowlist (channel_id, channel_name, owner_channel_id, note, added_by, added_at) VALUES (?, COALESCE((SELECT channel_name FROM denied WHERE channel_id = ?), (SELECT channel_name FROM blocked WHERE channel_id = ?)), NULL, ?, ?, ?) ON CONFLICT(channel_id) DO UPDATE SET note = COALESCE(excluded.note, allowlist.note)",
+    // 다시 허가(이미 있는 행)도 사용으로 본다: last_login_at만 새로 하고 added_at은 바꾸지 않는다(위임 판정이 added_at을 본다)
+    "INSERT INTO allowlist (channel_id, channel_name, owner_channel_id, note, added_by, added_at, last_login_at) VALUES (?, COALESCE((SELECT channel_name FROM denied WHERE channel_id = ?), (SELECT channel_name FROM blocked WHERE channel_id = ?)), NULL, ?, ?, ?, ?) ON CONFLICT(channel_id) DO UPDATE SET note = COALESCE(excluded.note, allowlist.note), last_login_at = excluded.last_login_at",
     channelId,
     channelId,
     channelId,
     n === "" ? null : n,
     by,
+    now,
     now,
   );
   db.run("DELETE FROM denied WHERE channel_id = ?", channelId);
@@ -97,6 +121,7 @@ export function allowDenied(db: Db, channelId: string, by: string, now: number):
   }
   db.run("DELETE FROM denied WHERE channel_id = ?", channelId);
   db.run("DELETE FROM blocked WHERE channel_id = ?", channelId);
+  db.run("UPDATE allowlist SET last_login_at = ? WHERE channel_id = ?", now, channelId);
   audit(db, "allow", by, channelId, now);
   return true;
 }
@@ -203,7 +228,13 @@ export function autoAdmit(db: Db, channelId: string, name: string, admins: reado
   if (cap === 0) return { ok: false, reason: null, capInvalid: invalid };
   const t = todayCount(db, now, cap);
   if (t.count >= cap) return { ok: false, reason: "daily_limit", capInvalid: false };
-  db.run("INSERT INTO allowlist (channel_id, channel_name, owner_channel_id, note, added_by, added_at) VALUES (?, ?, NULL, NULL, 'auto', ?)", channelId, name, now);
+  db.run(
+    "INSERT INTO allowlist (channel_id, channel_name, owner_channel_id, note, added_by, added_at, last_login_at) VALUES (?, ?, NULL, NULL, 'auto', ?, ?)",
+    channelId,
+    name,
+    now,
+    now,
+  );
   metaSet(db, "auto_allow_day", String(t.day));
   metaSet(db, "auto_allow_count", String(t.count + 1));
   return { ok: true };

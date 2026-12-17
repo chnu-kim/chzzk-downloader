@@ -355,6 +355,10 @@ Var CUI_Exit      ; 종료 코드
   LangString appRunningOkKill ${LANG_KOREAN} "앱이 열려 있어요. 앱을 닫으면 받는 중인 영상은 일시정지되고 녹화는 끊겨요."
   LangString chooseMaintenanceOption ${LANG_KOREAN} "다시 설치"
   LangString chooseHowToInstall ${LANG_KOREAN} "설치 폴더"
+  ; 템플릿 PageReinstall이 chooseHowToInstall이 비면 읽는 옛 철자 대체 경로. 템플릿은 빈 값("")으로 두는데
+  ; makensis는 빈 LangString을 '설정 안 됨'으로 보고 warning 6040을 낸다(한국어 1042에 "" 처리 뒤에도 경고).
+  ; 같은 값으로 채워 경고를 없앤다. 화면에는 나오지 않는다(chooseHowToInstall이 비어 있지 않아 대체 경로가 돌지 않음).
+  LangString choowHowToInstall ${LANG_KOREAN} "설치 폴더"
   LangString createDesktop ${LANG_KOREAN} "바탕 화면에 바로 가기 만들기"
   LangString dontUninstall ${LANG_KOREAN} "그대로 두기"
   LangString dontUninstallDowngrade ${LANG_KOREAN} "그대로 두기"

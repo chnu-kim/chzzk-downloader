@@ -51,6 +51,8 @@
 //                   어디에도 낱말 put·list·멀티파트 업로드가 없고(Worker는 R2를 읽기만, list는 요청 경로에서 0회), 낱말 delete 수는
 //                   DELETE_ALLOWLIST(Map.delete 파일, 목록 밖 0)와 같다. 릴리스 네 파일(r2·release-auth·releases·update)에는
 //                   Location·redirect(대소문자 무시)가 없다(3xx 0건). worker.md 구현 중 변경 31 (차), cicd.md 94·95.
+//   크래시 보고     src/core/crash.ts·src/store/crash.ts의 원문(주석 포함)에 낱말 조각 channel(대소문자 무시)이 0개, src/http/crash.ts에 채널 값 이름
+//                   (channelId·channel_id·channelName·channel_name·ownerChannelId)이 0개(처리기의 채널 열 접근 0, DC-F2.8, worker.md 구현 중 변경 122).
 //   deploy/         배포용 wrangler(worker/deploy, W8 worker-bundle이 --ignore-scripts로 깔아 묶음에 넣는다): package.json은 허용 목록
 //                   키(name·private·packageManager·dependencies)와 의존성 wrangler 하나(= tools.json), 두 lockfile(worker·deploy)의
 //                   wrangler 버전이 tools.json과 같다. deploy/는 소스 검사(listFiles) 대상이 아니다(코드가 없다).
@@ -960,6 +962,33 @@ const word = (w) => new RegExp(String.raw`(?<![\w$])${w}(?![\w$])`, 'g');
 const R2_WRITE_LIST_WORD = word('(?:put|list|createMultipartUpload|resumeMultipartUpload)');
 const count = (re, text) => (text.match(re) ?? []).length;
 
+// 크래시 보고(UI 개편 F2-M1, 결정 DC-F2.8, worker.md 구현 중 변경 122): 처리기는 세션 행의 채널 열을 읽지 않는다.
+// 보고 검사·저장 파일(CRASH_PURE_FILES)의 원문(주석 포함)에 낱말 조각 channel(대소문자 무시)이 0개, 받기 처리기(CRASH_HANDLER_FILE)에는
+// 채널 값 이름(channelId·channel_id·channelName·channel_name·ownerChannelId)이 0개다(관리자 판정의 adminChannelIds 설정은 된다).
+export const CRASH_PURE_FILES = ['src/core/crash.ts', 'src/store/crash.ts'];
+export const CRASH_HANDLER_FILE = 'src/http/crash.ts';
+const CHANNEL_VALUE = /(?<![\w$])(?:channelId|channel_id|channelName|channel_name|ownerChannelId)(?![\w$])/;
+
+// files: [{ rel(worker/ 기준), text }]. all이면(checkWorker) 세 파일이 모두 있어야 한다
+export function checkCrashSources(files, { all = false } = {}) {
+  const errs = [];
+  const seen = new Set();
+  for (const { rel, text } of files) {
+    if (CRASH_PURE_FILES.includes(rel)) {
+      seen.add(rel);
+      const m = /channel/i.exec(text);
+      if (m) errs.push(`${rel}:${lineOf(text, m.index)}: 크래시 보고 검사·저장은 채널을 모른다(낱말 조각 channel을 주석에도 쓰지 않는다, DC-F2.8)`);
+    }
+    if (rel === CRASH_HANDLER_FILE) {
+      seen.add(rel);
+      const m = CHANNEL_VALUE.exec(text);
+      if (m) errs.push(`${rel}:${lineOf(text, m.index)}: 크래시 보고 처리기는 채널 값을 읽지 않는다(DC-F2.8)`);
+    }
+  }
+  if (all) for (const rel of [...CRASH_PURE_FILES, CRASH_HANDLER_FILE]) if (!seen.has(rel)) errs.push(`${rel}: 크래시 보고 검사 목록에 있는데 파일이 없다`);
+  return errs;
+}
+
 // files: [{ rel(worker/ 기준), text }]. all이면(checkWorker) 목록의 파일이 모두 있어야 한다(지운 파일의 낡은 항목)
 export function checkReleaseSources(files, { all = false } = {}) {
   const errs = [];
@@ -1193,6 +1222,7 @@ export function checkWorker(root) {
   errs.push(...checkHtmlSources(files).map((m) => `${WORKER_DIR}/${m}`));
   errs.push(...checkOutbound(files, { all: true }).map((m) => `${WORKER_DIR}/${m}`));
   errs.push(...checkReleaseSources(files, { all: true }).map((m) => `${WORKER_DIR}/${m}`));
+  errs.push(...checkCrashSources(files, { all: true }).map((m) => `${WORKER_DIR}/${m}`));
   errs.push(...checkE2eSources(files, { all: true }).map((m) => `${WORKER_DIR}/${m}`));
   return errs;
 }

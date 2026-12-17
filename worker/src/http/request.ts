@@ -14,12 +14,20 @@ export function isJsonContentType(req: Request): boolean {
  * 바이트를 세다 상한을 넘는 순간 끊는다. 넘으면 null, 올바른 UTF-8이 아니면 null.
  */
 export async function readCapped(req: Request, max = JSON_MAX): Promise<string | null> {
+  const r = await readCappedResult(req, max);
+  return r.kind === "text" ? r.text : null;
+}
+
+/** readCapped와 같이 읽되 상한 초과(too_large)와 UTF-8 오류(bad_utf8)를 가른다(413을 따로 내는 경로, UI 개편 F2-M1) */
+export type CappedBody = { readonly kind: "text"; readonly text: string } | { readonly kind: "too_large" } | { readonly kind: "bad_utf8" };
+
+export async function readCappedResult(req: Request, max = JSON_MAX): Promise<CappedBody> {
   const body = req.body;
-  if (body === null) return "";
+  if (body === null) return { kind: "text", text: "" };
   const declared = req.headers.get("Content-Length");
   if (declared !== null && (!/^\d{1,15}$/.test(declared) || Number(declared) > max)) {
     await body.cancel().catch(() => {});
-    return null;
+    return { kind: "too_large" };
   }
   const reader = body.getReader();
   const chunks: Uint8Array[] = [];
@@ -30,7 +38,7 @@ export async function readCapped(req: Request, max = JSON_MAX): Promise<string |
     total += value.byteLength;
     if (total > max) {
       await reader.cancel().catch(() => {});
-      return null;
+      return { kind: "too_large" };
     }
     chunks.push(value);
   }
@@ -41,9 +49,9 @@ export async function readCapped(req: Request, max = JSON_MAX): Promise<string |
     at += c.byteLength;
   }
   try {
-    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes);
+    return { kind: "text", text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes) };
   } catch {
-    return null;
+    return { kind: "bad_utf8" };
   }
 }
 

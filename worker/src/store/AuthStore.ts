@@ -7,6 +7,8 @@
 // (Workers Logs가 Worker 호출의 로그 줄에 요청 URL 전체를 붙인다, 구현 중 변경 43). 값은 싣지 않는다(§14).
 import { DurableObject } from "cloudflare:workers";
 import { DEFAULT_START_RATE_10M } from "../config";
+import { CRASH_SESSION_DAILY_MAX, CRASH_SESSION_KEYS_MAX, type CrashRow, parseCrashReport, utcDay } from "../core/crash";
+import { Lru } from "../core/lru";
 import { ipBucket } from "../core/ip";
 import { isLoopbackPort, loopbackState } from "../core/loopback";
 import { log } from "../core/log";
@@ -32,6 +34,7 @@ import {
   type StartWindow,
 } from "./flows";
 import { eraseCode, eraseCodeOk } from "../core/erase-code";
+import { crashRows, crashSession, insertCrash } from "./crash";
 import { eraseKey, eraseKeyIfAny } from "./erase";
 import { consumeEvent, finishEvent } from "./login-log";
 import { migrate } from "./schema";
@@ -44,6 +47,7 @@ import type {
   CheckResult,
   ConsumeResult,
   ContinueResult,
+  CrashReportResult,
   CreateInviteResult,
   DelegatedChannel,
   DenyReason,
@@ -96,6 +100,8 @@ export class AuthStore extends DurableObject<Env> {
   readonly starts = new Map<string, StartWindow>();
   /** 채널별 회전·복구 스로틀(DO 메모리, 구현 중 변경 24) */
   readonly rotates = new Map<string, StartWindow>();
+  /** 크래시 보고 세션당 하루 계수(DO 메모리, 최선 노력: 쫓겨나거나 LRU에서 밀려나면 처음부터 센다, F2-M1). 키는 소금 해시라 세션 id를 쥐지 않는다 */
+  readonly crashCounts = new Lru<string, number>(CRASH_SESSION_KEYS_MAX);
   // IP 키 소금: 키가 DO 밖으로 나가지 않으므로 DO 메모리에 둔다
   private readonly salt = newSecret();
   private alarmAt: number | null = null;
@@ -420,6 +426,32 @@ export class AuthStore extends DurableObject<Env> {
     const changed = await this.write(now, () => dismissDenied(this.db, channelId, by, now));
     if (changed) log("admin.denied_dismiss", { route: "/admin/denied/:channelId/dismiss" });
     return changed;
+  }
+
+  // ---- 크래시 보고(UI 개편 F2-M1, 구현 중 변경 122) ----
+
+  /**
+   * POST /api/crash: 앱 access 해시 + 검사한 본문. 세션 유효성(채널 열은 읽지 않는다) → 세션당 하루 5(메모리) → 하루 500(그날 행 수) → 한 행.
+   * 본문은 HTTP 경계만 믿지 않고 여기서 다시 거른다(형식 밖이면 bad_request, 쓰기 0)
+   */
+  async crashReport(accessHash: string, body: unknown, now: number): Promise<CrashReportResult> {
+    if (!isHexHash(accessHash)) return { ok: false, code: "invalid_token" };
+    const report = parseCrashReport(body);
+    if (report === null) return { ok: false, code: "bad_request" };
+    const s = this.ctx.storage.transactionSync(() => crashSession(this.db, accessHash, now));
+    if (!s.ok) return s;
+    const key = (await sha256Hex(`${this.salt}|crash|${utcDay(now)}|${s.sessionId}`)).slice(0, 32);
+    // 읽기·올리기·넣기 사이에 await가 없다: 같은 세션의 동시 요청이 상한을 함께 넘지 못한다. 하루 상한에 걸린 시도도 센다(최선 노력)
+    const n = this.crashCounts.get(key) ?? 0;
+    if (n >= CRASH_SESSION_DAILY_MAX) return { ok: false, code: "rate_limited", reason: "session_limit" };
+    this.crashCounts.set(key, n + 1);
+    const r = await this.write(now, () => insertCrash(this.db, report, now));
+    return r.ok ? { ok: true } : { ok: false, code: "rate_limited", reason: "daily_limit" };
+  }
+
+  /** GET /admin/crash: 저장된 보고 전체(최근 순, 쓰기 0) */
+  async crashView(): Promise<CrashRow[]> {
+    return this.ctx.storage.transactionSync(() => crashRows(this.db));
   }
 
   // ---- 편집자 위임(구현 중 변경 105) ----

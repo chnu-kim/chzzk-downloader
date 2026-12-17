@@ -41,7 +41,7 @@ describe("matchPattern: /** 패턴(나머지 전부, 디코드하지 않는다)"
 });
 
 describe("경로 표", () => {
-  it("51쌍이 정확히 이 순서다", () => {
+  it("53쌍이 정확히 이 순서다", () => {
     expect(ROUTES.map((r) => `${r.method} ${r.pattern}`)).toEqual([
       "GET /health",
       "POST /auth/start",
@@ -94,6 +94,8 @@ describe("경로 표", () => {
       "POST /api/editors/remove",
       "POST /api/delegations/leave",
       "POST /auth/claim/cancel",
+      "POST /api/crash",
+      "GET /admin/crash",
     ]);
   });
 
@@ -145,6 +147,8 @@ describe("경로 표", () => {
       "POST /api/delegations/leave",
       "GET /sitemap.xml",
       "GET /robots.txt",
+      "POST /api/crash",
+      "GET /admin/crash",
     ];
     for (const k of machine) expect([k, PAGE_ROUTES.has(k)]).toEqual([k, false]);
     // 나머지는 모두 화면 경로다(새 경로를 더하면 어느 쪽인지 정해야 한다). /docs/는 /docs로 보내는 리디렉션뿐이다

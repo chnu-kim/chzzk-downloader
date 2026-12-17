@@ -13,6 +13,9 @@ import { ROOT } from './gates.mjs';
 import {
   allowedBuilds,
   checkCorePurity,
+  checkCrashSources,
+  CRASH_HANDLER_FILE,
+  CRASH_PURE_FILES,
   checkStorePurity,
   checkDeployPackage,
   checkDevVarsExample,
@@ -1058,4 +1061,29 @@ test('checkWorker: 생성 모듈은 낱말 검사에서 빠지고(base64의 우�
   assert.ok(checkWorker(copy({ 'worker/src/http/licenses.generated.ts': read('src/http/licenses.generated.ts').replace('ISC', '<b>') })).some((e) => e.includes('licenses.generated.ts')));
   // 생성 모듈이 아닌 파일은 여전히 낱말 검사를 받는다
   assert.ok(checkWorker(copy({ 'worker/src/http/x.ts': 'export const y = "fetch";\n' })).length > 0);
+});
+
+// 크래시 보고(UI 개편 F2-M1, AC-F2-07): 검사·저장 파일은 채널을 모르고, 처리기는 채널 값을 읽지 않는다
+test('checkCrashSources: 크래시 보고 파일의 채널 접근 0', () => {
+  const ok = [
+    ...CRASH_PURE_FILES.map((rel) => ({ rel, text: 'export const x = "SELECT id, status FROM session";' })),
+    { rel: CRASH_HANDLER_FILE, text: 'if (ctx.config.adminChannelIds.length === 0) return x;' },
+  ];
+  assert.deepEqual(checkCrashSources(ok, { all: true }), []);
+  for (const rel of CRASH_PURE_FILES) {
+    for (const bad of ['SELECT channel_id FROM session', '// Channel', 'const ownerChannelId = 1;']) {
+      assert.notDeepEqual(checkCrashSources([{ rel, text: bad }]), [], `${rel}: ${bad}`);
+    }
+  }
+  for (const bad of ['r.s.channelId', 'row.channel_id', 'x.channelName', 'c.ownerChannelId']) {
+    assert.notDeepEqual(checkCrashSources([{ rel: CRASH_HANDLER_FILE, text: bad }]), [], bad);
+  }
+  // 다른 파일은 보지 않는다, all이면 셋 다 있어야 한다
+  assert.deepEqual(checkCrashSources([{ rel: 'src/store/sessions.ts', text: 'channel_id' }]), []);
+  assert.equal(checkCrashSources([], { all: true }).length, 3);
+});
+
+test('checkCrashSources: 실제 worker 소스가 통과한다', () => {
+  const files = [...CRASH_PURE_FILES, CRASH_HANDLER_FILE].map((rel) => ({ rel, text: readFileSync(join(ROOT, 'worker', rel), 'utf8') }));
+  assert.deepEqual(checkCrashSources(files, { all: true }), []);
 });

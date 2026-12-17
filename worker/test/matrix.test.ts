@@ -1,5 +1,5 @@
 // 자격 × 경로 행렬(docs/design/worker.md §4.5, 구현 중 변경 31 (타)). 표의 키는 경로 표(ROUTES)와 같아야 한다:
-// 경로를 더하고 기대를 정하지 않으면 실패한다. W6이 더한 /·/assets/:file·/auth/web/logout·/me/*·/admin*과 /notice·/favicon.ico·/admin/:channelId/disallow와 읽기 페이지 셋(/help·/privacy·/licenses)에 편집자 위임 여덟 행(초대 셋·완료·그만두기·앱 편집자 API 셋, 구현 중 변경 106)을 더하고 하루 상한 저장(POST /admin/auto-allow, allowlist-open.md §4.4)을 더한 40쌍이다.
+// 경로를 더하고 기대를 정하지 않으면 실패한다. W6이 더한 /·/assets/:file·/auth/web/logout·/me/*·/admin*과 /notice·/favicon.ico·/admin/:channelId/disallow와 읽기 페이지 셋(/help·/privacy·/licenses)에 편집자 위임 여덟 행(초대 셋·완료·그만두기·앱 편집자 API 셋, 구현 중 변경 106)을 더하고 하루 상한 저장(POST /admin/auto-allow, allowlist-open.md §4.4)과 크래시 보고 둘(UI 개편 F2-M1)을 더한 42쌍이다.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { newId, newSecret, newToken, sha256B64url } from "../src/core/token";
 import { type Auth, ROUTES } from "../src/routes";
@@ -9,7 +9,7 @@ import { assetPath } from "../src/http/assets";
 import { createFakeChzzk } from "./fake-chzzk.mjs";
 import { allowedChannel, formBody, ORIGIN, store, useClock, viaExports } from "./http/harness";
 import { type Cred, type Creds, credHeaders, DMG, makeCreds, seedDist, V2 } from "./http/release-fixture";
-import { A1, C3, D4 } from "./store/helpers";
+import { A1, C3, CRASH_REPORT, D4 } from "./store/helpers";
 import { installFakeChzzk, type FakeNet } from "./network";
 
 const CREDS: readonly Cred[] = ["none", "app", "appRevoked", "appDisallowed", "web", "webAdmin", "ci", "garbage"];
@@ -182,6 +182,9 @@ const MATRIX: Readonly<Record<string, readonly MatrixCase[]>> = {
   "POST /api/delegations/leave": [{ name: "관계 없는 채널", request: jsonPost("/api/delegations/leave", () => ({ channelId: D4 })), expect: by(401, 404, 401, 403, 401, 401, 401, 401) }],
   // F 쿠키가 없으면 어느 자격이든 303 / + alreadyDone(세션·Bearer는 보지 않는다)
   "POST /auth/claim/cancel": [{ name: "F 없음", request: form("/auth/claim/cancel"), expect: all(303) }],
+  // 크래시 보고(UI 개편 F2-M1, AC-F2-03): 앱 access만 201, 관리자 조회는 관리자 웹 세션만 200이고 그 밖은 모두 같은 403
+  "POST /api/crash": [{ name: "합성 보고", request: jsonPost("/api/crash", () => CRASH_REPORT), expect: by(401, 201, 401, 403, 401, 401, 401, 401) }],
+  "GET /admin/crash": [{ name: "관리자 조회", request: plain("/admin/crash"), expect: by(403, 403, 403, 403, 403, 200, 403, 403) }],
 };
 
 const keyOf = (r: { method: string; pattern: string }) => `${r.method} ${r.pattern}`;

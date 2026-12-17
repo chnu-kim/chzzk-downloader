@@ -13,9 +13,10 @@ pub const INTERP_SECS: f64 = 0.25;
 /// 불확정 막대 한 바퀴(초). Fluent ProgressBar 불확정 움직임과 비슷한 2초
 pub const SWEEP_SECS: f64 = 2.0;
 
-/// 끝을 모르는 단계(결정 29). 진행 값을 줄 수 없는 바깥 프로그램 실행만 넣는다
+/// 끝을 모르는 단계(결정 29). 진행 값을 줄 수 없는 바깥 프로그램 실행만 넣는다:
+/// WebView2 설치(부트스트래퍼)와 옛 MSI 지우기(msiexec /x /passive를 ExecWait로 기다린다)
 pub fn indeterminate(stage: &str) -> bool {
-    stage == "wv2-install"
+    matches!(stage, "wv2-install" | "msi")
 }
 
 /// 단계 구간(plan: 정규화한 id → (시작, 끝))과 단계 안 비율로 실제 값(0~100)을 낸다.
@@ -243,7 +244,8 @@ mod tests {
     #[test]
     fn indeterminate_stages() {
         assert!(indeterminate("wv2-install"));
-        for s in ["wv2-get", "copy", "msi", "close-app", "finish", "un-files"] {
+        assert!(indeterminate("msi"));
+        for s in ["wv2-get", "copy", "close-app", "finish", "un-files"] {
             assert!(!indeterminate(s), "{s}");
         }
     }

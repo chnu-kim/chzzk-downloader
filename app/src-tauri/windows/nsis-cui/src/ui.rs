@@ -4101,10 +4101,32 @@ impl Ui {
         self.kick_timer();
     }
 
+    /// 끝을 모르는 단계의 경과 줄(10초 뒤부터). 움직임 켬은 분 단위(막대가 움직여 살아 있음을 보인다),
+    /// 움직임 끔은 막대가 멈춰 있으니 10초마다 바뀌는 초 단위로 대신한다(결정 29). 10초 전이면 None
+    fn elapsed_status(&self, min_key: &str, sec_key: &str) -> Option<String> {
+        let v = self.prog.ind_shown;
+        if v == 0 {
+            return None;
+        }
+        Some(if self.anim {
+            fmt::fill(&self.str(min_key), &[("min", &v.to_string())])
+        } else {
+            fmt::fill(&self.str(sec_key), &[("elapsed", &fmt::elapsed(v))])
+        })
+    }
+
     fn stage_status(&self, stage: &str, done: u64, total: Option<u64>) -> String {
         let key = match stage {
             "close-app" => "cuiStepCloseApp",
-            "msi" => "cuiStepRemoveOld",
+            "msi" => {
+                // 끝을 모르는 단계(결정 29): WebView2 설치와 같은 경과 줄 규칙
+                if let Some(t) =
+                    self.elapsed_status("cuiStepRemoveOldElapsed", "cuiStepRemoveOldElapsedSec")
+                {
+                    return t;
+                }
+                "cuiStepRemoveOld"
+            }
             "wv2-get" => {
                 let (a, b) = fmt::progress_size(done, total, 1024);
                 return fmt::fill(
@@ -4113,21 +4135,10 @@ impl Ui {
                 );
             }
             "wv2-install" => {
-                // 경과 줄(10초 뒤부터). 움직임 켬은 분 단위(막대가 움직여 살아 있음을 보인다),
-                // 움직임 끔은 막대가 멈춰 있으니 10초마다 바뀌는 초 단위로 대신한다(결정 29)
-                let v = self.prog.ind_shown;
-                if v > 0 {
-                    return if self.anim {
-                        fmt::fill(
-                            &self.str("cuiStepWv2InstallElapsed"),
-                            &[("min", &v.to_string())],
-                        )
-                    } else {
-                        fmt::fill(
-                            &self.str("cuiStepWv2InstallElapsedSec"),
-                            &[("elapsed", &fmt::elapsed(v))],
-                        )
-                    };
+                if let Some(t) =
+                    self.elapsed_status("cuiStepWv2InstallElapsed", "cuiStepWv2InstallElapsedSec")
+                {
+                    return t;
                 }
                 "cuiStepWv2Install"
             }

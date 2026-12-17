@@ -218,6 +218,9 @@ Var CUI_Exit      ; 종료 코드
   LangString cuiNoticeMsi ${LANG_KOREAN} "예전 방식으로 설치된 앱을 먼저 지워요."
   LangString cuiStepCloseApp ${LANG_KOREAN} "앱 닫는 중"
   LangString cuiStepRemoveOld ${LANG_KOREAN} "예전 앱 지우는 중"
+  ; 옛 MSI 지우기(msiexec)도 끝을 모르는 단계라 WebView2 설치와 같은 경과 줄을 쓴다(결정 29)
+  LangString cuiStepRemoveOldElapsed ${LANG_KOREAN} "예전 앱 지우는 중 · {min}분째"
+  LangString cuiStepRemoveOldElapsedSec ${LANG_KOREAN} "예전 앱 지우는 중 · {elapsed}째"
   LangString cuiStepWv2GetSize ${LANG_KOREAN} "WebView2 받는 중 · {done} / {total}"
   LangString cuiStepWv2Install ${LANG_KOREAN} "WebView2 설치 중"
   LangString cuiStepWv2InstallElapsed ${LANG_KOREAN} "WebView2 설치 중 · {min}분째"
@@ -425,6 +428,8 @@ Var CUI_Exit      ; 종료 코드
     !insertmacro CUI_STR cuiNoticeMsi cuiNoticeMsi
     !insertmacro CUI_STR cuiStepCloseApp cuiStepCloseApp
     !insertmacro CUI_STR cuiStepRemoveOld cuiStepRemoveOld
+    !insertmacro CUI_STR cuiStepRemoveOldElapsed cuiStepRemoveOldElapsed
+    !insertmacro CUI_STR cuiStepRemoveOldElapsedSec cuiStepRemoveOldElapsedSec
     !insertmacro CUI_STR cuiStepWv2GetSize cuiStepWv2GetSize
     !insertmacro CUI_STR cuiStepWv2Install cuiStepWv2Install
     !insertmacro CUI_STR cuiStepWv2InstallElapsed cuiStepWv2InstallElapsed

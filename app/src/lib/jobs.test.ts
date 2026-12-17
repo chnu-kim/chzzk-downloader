@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { JobDto, JobStatus } from './bindings';
+import type { AppError, JobDto, JobStatus } from './bindings';
 import { t } from './copy/ko';
 import { rangeChip } from './receive';
-import { ERROR_CODES, errorCopy } from './copy/errors';
+import { ERROR_CODES, errorCopy, type ErrorContext } from './copy/errors';
 import { COMPLETED_FOLD_AT, RECOVERY_SILENT_MS, STALE_DAYS } from './timing';
 import { ICONS } from './components/ui/icons';
 import { err, hlsProg, job, liveProg, prog, signedInAs } from '../test/jobFixtures';
@@ -1246,8 +1246,10 @@ describe('UI 개편 DC-51 T51.1: 상태 9종 × barView·statusParts', () => {
 
 describe('UI 개편 DC-55 T55.1: ERROR_CODES × place job 오류 동작 = 행 단추', () => {
   const DIAG = ['local', 'service', 'unknown'] as const;
-  // 행에 보이는 단추로 잇지 않는 동작은 place job 분기에서 빠져 있어야 한다(둘 다 아닌 동작 0)
-  it('모든 코드·.part 유무·쿠키·진단·단계·생방송에서 각 동작이 그 행의 단추(기본 또는 [⋯])다', () => {
+  type ActionsOf = (e: AppError, ctx: ErrorContext) => readonly string[];
+  type ButtonsOf = (...a: Parameters<typeof jobButtons>) => { primary: readonly string[]; menu: readonly string[] };
+  // 행에 보이는 단추로 잇지 않는 동작은 place job 분기에서 빠져 있어야 한다(둘 다 아닌 동작 0). 빠진 동작을 "코드 동작" 꼴로 모은다
+  function rowMisses(actionsOf: ActionsOf, buttonsOf: ButtonsOf): string[] {
     const misses: string[] = [];
     for (const code of ERROR_CODES) {
       for (const partialBytes of [null, 1024]) {
@@ -1263,12 +1265,10 @@ describe('UI 개편 DC-55 T55.1: ERROR_CODES × place job 오류 동작 = 행 �
                     partialBytes,
                     ...(live ? { kind: 'live', playbackKind: 'live' } : {}),
                   });
-                  const actions = errorCopy(e, { place: 'job', partialBytes, cookiesEnabled, naverCookiesSaved, diagnosis, keptRecording: live && !!partialBytes }).actions;
-                  const b = jobButtons(j, null, cookiesEnabled, null, naverCookiesSaved);
+                  const actions = actionsOf(e, { place: 'job', partialBytes, cookiesEnabled, naverCookiesSaved, diagnosis, keptRecording: live && !!partialBytes });
+                  const b = buttonsOf(j, null, cookiesEnabled, null, naverCookiesSaved);
                   const shown = new Set<string>([...b.primary, ...b.menu]);
-                  for (const a of actions) {
-                    if (!shown.has(a)) misses.push(`${code} part=${partialBytes} cookies=${cookiesEnabled}/${naverCookiesSaved} ${diagnosis} ${stage} live=${live}: ${a}`);
-                  }
+                  for (const a of actions) if (!shown.has(a)) misses.push(`${code} ${a}`);
                 }
               }
             }
@@ -1276,20 +1276,38 @@ describe('UI 개편 DC-55 T55.1: ERROR_CODES × place job 오류 동작 = 행 �
         }
       }
     }
-    expect(misses).toEqual([]);
+    return misses;
+  }
+  const realActions: ActionsOf = (e, ctx) => errorCopy(e, ctx).actions;
+
+  it('모든 코드·.part 유무·쿠키·진단·단계·생방송에서 각 동작이 그 행의 단추(기본 또는 [⋯])다', () => {
+    expect(rowMisses(realActions, jobButtons)).toEqual([]);
   });
-  it('시험이 시험된다: 예전 동작(changeFolder·showInList)은 행에 단추가 없다', () => {
-    const b = jobButtons(job(1, { status: 'failed', error: err('duplicateOutput') }), null);
-    expect([...b.primary, ...b.menu]).not.toContain('showInList');
-    expect([...b.primary, ...b.menu]).not.toContain('changeFolder');
+  it('시험이 시험된다: M8 전의 연결(행 단추에 login·openConfigFolder 없음, diskFull 행이 changeFolder를 고름)이면 빠진 동작을 잡는다', () => {
+    // M8 전 FROM_ERROR에는 login·openConfigFolder가 없어 행 단추가 되지 않았다(M8 리뷰 D3: 이 쌍둥이가 없으면 위 전수 시험이 무엇을 잡는지 보이지 않는다)
+    const oldButtons: ButtonsOf = (...a) => {
+      const b = jobButtons(...a);
+      const gone = (x: string) => x !== 'login' && x !== 'openConfigFolder';
+      return { primary: b.primary.filter(gone), menu: b.menu.filter(gone) };
+    };
+    // M8 전 place job의 diskFull(.part 없음)은 [저장 위치 바꾸기]를 골랐다
+    const oldActions: ActionsOf = (e, ctx) =>
+      e.code === 'diskFull' && !(ctx.partialBytes ?? 0) ? [...realActions(e, ctx), 'changeFolder'] : realActions(e, ctx);
+    const misses = new Set(rowMisses(oldActions, oldButtons));
+    expect([...misses].sort()).toEqual(['diskFull changeFolder', 'notLoggedIn login', 'settings openConfigFolder']);
   });
-  it('notLoggedIn은 [로그인], settings는 [설정 폴더 열기]가 기본 단추다', () => {
-    expect(jobButtons(job(1, { status: 'failed', error: err('notLoggedIn') }), null).primary).toEqual(['login']);
+  it('notLoggedIn은 [로그인][다시 시도], settings는 [설정 폴더 열기][다시 시도]가 기본 단추다(M8 리뷰 D1: 해결한 뒤 다시 받는 길)', () => {
+    expect(jobButtons(job(1, { status: 'failed', error: err('notLoggedIn') }), null).primary).toEqual(['login', 'retry']);
+    // 받은 부분이 있으면 이어받기다
+    expect(jobButtons(job(1, { status: 'failed', error: err('notLoggedIn'), partialBytes: 1024 }), null).primary).toEqual(['login', 'resume']);
     expect(jobActionLabel('login', 'linux')).toBe(t('auth.login'));
-    expect(jobButtons(job(1, { status: 'failed', error: err('settings') }), null).primary).toEqual(['openConfigFolder']);
+    expect(jobButtons(job(1, { status: 'failed', error: err('settings') }), null).primary).toEqual(['openConfigFolder', 'retry']);
     expect(jobActionLabel('openConfigFolder', 'windows')).toBe(t('common.openConfigFolder'));
     // diskFull(.part 없음): [다시 시도]만(저장 폴더 변경은 다시 시도가 새 폴더를 쓰지 않아 뺀다)
     expect(jobButtons(job(1, { status: 'failed', error: err('diskFull') }), null).primary).toEqual(['retry']);
+  });
+  it('막힌 작업(다른 채널)에서는 다시 받는 단추가 빠지고 해결 동작만 남는다', () => {
+    expect(jobButtons(job(1, { status: 'failed', error: err('notLoggedIn') }), null, false, 'otherChannel').primary).toEqual(['login']);
   });
 });
 

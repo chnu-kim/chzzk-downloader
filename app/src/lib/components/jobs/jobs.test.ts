@@ -1376,6 +1376,22 @@ describe('UI 개편 DC-59 T59.1: 목록 키보드(roving + 행 안 단추에서 
     expect(screen.getAllByRole('article').filter((a) => a.tabIndex === 0)).toEqual([mid]);
   });
 
+  it('누른 단추가 포커스를 받지 않아도(macOS WebKit) 누른 행이 현재 행(0)이 된다(M8 리뷰 D4)', async () => {
+    await load(rows());
+    render(JobList);
+    const [first, mid] = screen.getAllByRole('article');
+    expect(first).toHaveAttribute('tabindex', '0');
+    const btn = within(mid).getByRole('button', { name: t('a11y.more', { title: '가운데' }) });
+    // 포커스를 옮기지 않는 누름: pointerdown만 낸다(WebKit은 누른 <button>에 포커스를 주지 않아 focusin이 없다)
+    await fireEvent.pointerDown(btn);
+    expect(document.activeElement).not.toBe(btn);
+    expect(mid).toHaveAttribute('tabindex', '0');
+    expect(first).toHaveAttribute('tabindex', '-1');
+    // 그 행의 단추들이 탭 정지가 되고 다른 행 단추는 빠진다
+    for (const b of mid.querySelectorAll<HTMLElement>('.job-actions button')) expect(b.tabIndex).toBe(0);
+    for (const b of first.querySelectorAll<HTMLElement>('.job-actions button')) expect(b.tabIndex).toBe(-1);
+  });
+
   it('가운데 행 둘째 단추에서 ↓ → 다음 행 article, ↑ → 이전 행, Home·End', async () => {
     await load(rows());
     render(JobList);

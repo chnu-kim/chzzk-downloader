@@ -1,6 +1,7 @@
 // UI 개편 M8 작업 목록(DC-51·DC-55·DC-57·DC-58): 막대·퍼센트 칸 정렬, 행 이름의 퍼센트 0, 실패 행 원문 펼침 위치,
 // 파일 없음 → 행 글자·단추·처음부터 다시 받는 길, 잠자기 방지 줄. 데이터는 모두 합성이다(jobFixtures).
 import type { Page } from '@playwright/test';
+import type { AuthStatusDto } from '../src/lib/bindings';
 import { err, job, jobStateSet, prog, SAME_PREFIX_TITLES } from '../src/test/jobFixtures';
 import { jobRowName } from '../src/test/jobRow';
 import { revealLabel, t } from './copy';
@@ -89,6 +90,26 @@ test.describe('실패 행 원문 펼침(DC-55 (3), T55.4)', () => {
       expect(geo.dx).toBeLessThanOrEqual(1);
     });
   }
+
+  test('아주 크게 320: 원문 펼친 행의 동작 단추가 행 안에 든다(M8 리뷰 D5 촬영)', async ({ app }) => {
+    await app.page.setViewportSize({ width: 320, height: 640 });
+    await app.open({
+      jobs: [job(1, { title: '원문 있는 실패', status: 'failed', error: err('unsupported', { message: '합성 코어 원문 한 줄' }) })],
+      settings: { textScale: 'x-large' },
+    });
+    const item = row(app.page, '원문 있는 실패');
+    await item.getByRole('button', { name: t('a11y.more', { title: '원문 있는 실패' }) }).click();
+    await app.page.getByRole('menuitem', { name: t('common.details') }).click();
+    await expect(item.locator('.job-detail')).toBeVisible();
+    const out = await item.evaluate((el) => {
+      const a = el.getBoundingClientRect();
+      return [...el.querySelectorAll<HTMLElement>('.job-actions button')]
+        .map((b) => ({ name: b.textContent?.trim(), r: b.getBoundingClientRect() }))
+        .filter(({ r }) => r.left < a.left - 0.5 || r.right > a.right + 0.5)
+        .map(({ name, r }) => `${name}: ${r.left}~${r.right} (행 ${a.left}~${a.right})`);
+    });
+    expect(out).toEqual([]);
+  });
 });
 
 test.describe('파일 없음(DC-55 (4), T55.4)', () => {
@@ -124,6 +145,39 @@ test.describe('파일 없음(DC-55 (4), T55.4)', () => {
     await item.getByRole('button', { name: revealLabel('linux') }).click();
     await expect(item).not.toContainText(t('job.completedMissing'));
     await expect(item.getByRole('button', { name: t('action.openFile') })).toBeVisible();
+  });
+});
+
+test.describe('해결한 뒤 다시 받는 길(DC-55 (1), M8 리뷰 D1)', () => {
+  const signedIn = {
+    state: 'signedIn',
+    channelId: null,
+    channelName: '합성 채널',
+    reason: null,
+    pending: null,
+    offline: null,
+    verifiedAt: 1,
+    canReconnect: false,
+    isAdmin: false,
+    delegatedChannels: [],
+    delegationsCheckedAt: null,
+  } satisfies AuthStatusDto;
+
+  test('로그인한 뒤 notLoggedIn 행의 [다시 시도]가 그 작업을 다시 줄 세운다', async ({ app }) => {
+    await app.open({ jobs: [job(1, { title: '로그인이 필요했던 작업', status: 'failed', error: err('notLoggedIn') })], auth: signedIn });
+    const item = row(app.page, '로그인이 필요했던 작업');
+    await expect(item.getByRole('button', { name: t('auth.login') })).toBeVisible();
+    await item.getByRole('button', { name: t('action.retry') }).click();
+    await expect.poll(() => app.args('resume_job')).toEqual([{ id: 1, restart: false }]);
+    await expect.poll(() => app.ctl((c) => c.job(1)?.status, null)).toBe('queued');
+  });
+
+  test('settings 행은 [설정 폴더 열기] 옆에 [다시 시도]가 있다', async ({ app }) => {
+    await app.open({ jobs: [job(1, { title: '설정 저장 실패', status: 'failed', error: err('settings') })] });
+    const item = row(app.page, '설정 저장 실패');
+    await expect(item.getByRole('button', { name: t('common.openConfigFolder') })).toBeVisible();
+    await item.getByRole('button', { name: t('action.retry') }).click();
+    await expect.poll(() => app.args('resume_job')).toEqual([{ id: 1, restart: false }]);
   });
 });
 

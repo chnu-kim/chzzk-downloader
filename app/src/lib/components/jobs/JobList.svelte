@@ -74,6 +74,13 @@
     leftList = false;
   }
 
+  // 행 안을 누르면 포커스가 오지 않아도(macOS WebKit은 누른 단추에 포커스를 주지 않는다) 그 행을 현재 행으로 삼는다(M8 리뷰 D4).
+  // 포커스 기억(lastFocusedEl·leftList)은 건드리지 않는다: 실제 포커스가 오면 onfocus가 적는다
+  function onpoint(job: JobDto) {
+    focusedId = job.id;
+    focusedIndex = jobs.order.indexOf(job.id);
+  }
+
   // 목록 밖 요소로 포커스가 나가면 잊는다(나중에 그 행이 지워져도 포커스를 빼앗지 않게).
   // relatedTarget이 없으면 셋 중 하나다: ① 포커스를 가진 노드가 다시 그려져 DOM에서 빠졌다(기억한다, 아래 effect가 되돌린다)
   // ② 창이 포커스를 잃었다(activeElement는 그대로라 아무것도 하지 않는다) ③ 포인터로 빈 곳을 눌러 body로 갔다(떠났다고 적는다).
@@ -240,6 +247,7 @@
           onaction={(a) => void jobs.request(job.id, a)}
           onkeydown={(e) => onkeydown(e, job)}
           onfocus={() => onfocus(job)}
+          onpointer={() => onpoint(job)}
         />
       </li>
     {/each}

@@ -665,6 +665,16 @@ const GOLDEN: Row[] = [
     detail: '경로: D:\\영상',
   },
   {
+    // 행(D): 폴더를 고친 뒤 그 작업을 다시 받는 길(M8 리뷰 D1)
+    name: 'settings D: [설정 폴더 열기][다시 시도]',
+    error: PATHED('settings'),
+    ctx: D,
+    title: '설정을 저장하지 못했어요',
+    body: '설정 폴더에 쓸 수 없어요. 디스크 공간과 권한을 확인해 주세요.',
+    actions: ['openConfigFolder', 'retry'],
+    detail: '경로: D:\\영상',
+  },
+  {
     name: 'duplicateOutput',
     error: err('duplicateOutput', { type: 'duplicateOutput', jobId: 7 }),
     ctx: R,
@@ -716,6 +726,25 @@ const GOLDEN: Row[] = [
     title: '로그인이 필요해요',
     body: '치지직 계정으로 로그인한 뒤 다시 시도해 주세요.',
     actions: ['login'],
+    detail: null,
+  },
+  {
+    // 행(D): 로그인한 뒤 그 작업을 다시 받는 길(M8 리뷰 D1). 받은 부분이 있으면 이어받기다
+    name: 'notLoggedIn D: [로그인][다시 시도]',
+    error: err('notLoggedIn'),
+    ctx: D,
+    title: '로그인이 필요해요',
+    body: '치지직 계정으로 로그인한 뒤 다시 시도해 주세요.',
+    actions: ['login', 'retry'],
+    detail: null,
+  },
+  {
+    name: 'notLoggedIn D(.part): [로그인][이어받기]',
+    error: err('notLoggedIn'),
+    ctx: DP,
+    title: '로그인이 필요해요',
+    body: '치지직 계정으로 로그인한 뒤 다시 시도해 주세요.',
+    actions: ['login', 'resume'],
     detail: null,
   },
   {

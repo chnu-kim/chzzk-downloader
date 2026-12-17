@@ -561,7 +561,8 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
       return copy(
         '설정을 저장하지 못했어요',
         '설정 폴더에 쓸 수 없어요. 디스크 공간과 권한을 확인해 주세요.',
-        ['openConfigFolder'],
+        // 행(D)에서는 폴더를 고친 뒤 그 작업을 다시 받을 길을 함께 둔다(M8 리뷰 D1, DC-55 (1))
+        job ? ['openConfigFolder', again] : ['openConfigFolder'],
         pathLine('경로', pathOf(e)),
       );
 
@@ -586,7 +587,8 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
 
     case 'notLoggedIn':
       // 로그인 화면이 막는 게이트 뒤의 command가 로그인 전에 불렸을 때(드물다)
-      return copy('로그인이 필요해요', '치지직 계정으로 로그인한 뒤 다시 시도해 주세요.', ['login']);
+      // 행(D)에서는 로그인한 뒤 그 작업을 다시 받을 길을 함께 둔다(M8 리뷰 D1, DC-55 (1)): 본문의 "다시 시도"가 가리키는 단추다
+      return copy('로그인이 필요해요', '치지직 계정으로 로그인한 뒤 다시 시도해 주세요.', job ? ['login', again] : ['login']);
 
     case 'notOwnContent': {
       // 맡은 채널의 생방송(L-D1 (A)): 이미 편집자라 초대 안내와 다시 불러오기는 막다른 길이다. [닫기]만

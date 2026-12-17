@@ -63,6 +63,11 @@
     onaction: (a: JobAction) => void;
     onkeydown: (e: KeyboardEvent) => void;
     onfocus: () => void;
+    /**
+     * 행 안을 눌렀다: 포커스와 상관없이 이 행을 현재 행(tabindex 0)으로 삼는다. macOS WebKit은 누른 `<button>`에 포커스를 주지 않아
+     * focusin이 나지 않는다(M8 리뷰 D4, DC-59)
+     */
+    onpointer?: () => void;
     el?: HTMLElement | null;
   }
 
@@ -84,6 +89,7 @@
     onaction,
     onkeydown,
     onfocus,
+    onpointer,
     el = $bindable(null),
   }: Props = $props();
 
@@ -169,6 +175,7 @@
   tabindex={tabbable ? 0 : -1}
   onkeydown={handleKeydown}
   onfocusin={onfocus}
+  onpointerdown={onpointer}
 >
   <div class="job-head">
     <span class="job-title">{job.title}</span>
@@ -216,7 +223,9 @@
     <Notice variant="row" tone="warning" id="{uid}-blocked">{@render statusText(t(blockCopyKey(block)))}</Notice>
   {/if}
 
-  <div class="job-actions">
+  <!-- fit-row: 라벨이 줄 폭보다 긴 단추는 라벨 안에서 줄을 바꾼다. 아주 크게 320 원문 펼친 행의 [문제 보고용 정보 복사]가
+       행 왼쪽 변 밖으로 나갔다(M8 리뷰 D5 촬영, ui.css .fit-row) -->
+  <div class="job-actions fit-row">
     {#each buttons.primary as a (a)}
       <Button variant="ghost" size="sm" icon={jobActionIcon(a)} tabindex={innerTab} onclick={() => onaction(a)}>
         {#if a === 'copyReport'}<CopyLabel label={jobActionLabel(a, platform.os)} copied={reportCopied} />{:else}{jobActionLabel(a, platform.os)}{/if}

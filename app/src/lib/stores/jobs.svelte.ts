@@ -404,7 +404,7 @@ export class JobsStore {
           ui.goSettings({ cookies: 'switch' });
           break;
         case 'login':
-          // notLoggedIn 실패의 해결 동작(UI 개편 DC-55 (1)): 로그인을 시작한다. 로그인 뒤 다시 시도는 사용자가 행에서 한다
+          // notLoggedIn 실패의 해결 동작(UI 개편 DC-55 (1)): 로그인을 시작한다. 로그인 뒤에는 같은 행의 [다시 시도]·[이어받기]로 다시 받는다(M8 리뷰 D1)
           void auth.login();
           break;
         case 'openConfigFolder':

@@ -431,16 +431,37 @@ export function installHelpers2(): void {
     for (const s of scrollers()) {
       if (s !== document.scrollingElement && !root.contains(s)) continue;
       const isDoc = s === document.scrollingElement || s === document.documentElement;
-      const sr = isDoc ? new DOMRect(0, 0, vw, vh) : s.getBoundingClientRect();
+      let sr = isDoc ? new DOMRect(0, 0, vw, vh) : s.getBoundingClientRect();
       if (!isDoc && s.scrollHeight <= s.clientHeight + 1) continue;
-      // 뷰포트 밖(바깥 스크롤 영역을 내려야 보이는) 안쪽 스크롤 영역은 지금 띠가 없다: 바깥 영역을 스크롤해 닿는다(아주 크게 320 편집 화면의 .stage)
+      // 바깥 스크롤 영역이 아직 더 내려가면, 안쪽 영역은 그만큼 위로 올라와 띠가 넓어진다(머리째 스크롤하는 좁은 편집 화면의 .stage:
+      // 머리가 낮아져 .stage 윗부분이 뷰포트에 걸려도 사용자는 바깥을 내려 띠를 넓힌다). 바깥을 끝까지 내린 자리에서 잰다
       if (!isDoc && (sr.top >= vh || sr.bottom <= 0)) continue;
+      let shift = 0;
+      if (!isDoc) {
+        for (let a = s.parentElement; a; a = a.parentElement) {
+          const root = a === document.scrollingElement || a === document.documentElement;
+          const acs = getComputedStyle(a);
+          if (!root && !(acs.overflowY === 'auto' || acs.overflowY === 'scroll')) continue;
+          const rem = a.scrollHeight - a.clientHeight - a.scrollTop;
+          if (rem >= 1) {
+            const aTop = root ? 0 : Math.max(a.getBoundingClientRect().top, 0);
+            shift = Math.min(rem, Math.max(0, sr.top - aTop));
+            break;
+          }
+          if (root) break;
+        }
+        if (shift > 0) sr = new DOMRect(sr.x, sr.y - shift, sr.width, sr.height);
+      }
+      // 뷰포트 밖(바깥 스크롤 영역을 내려야 보이는) 안쪽 스크롤 영역은 지금 띠가 없다: 바깥 영역을 스크롤해 닿는다(아주 크게 320 편집 화면의 .stage)
       if (isDoc && (document.scrollingElement?.scrollHeight ?? 0) <= vh + 1) continue;
       n++;
       let top = Math.max(sr.top, 0);
       let bottom = Math.min(sr.bottom, vh);
       const used: string[] = [];
-      for (const b of bars) {
+      if (shift > 0) used.push(`바깥 스크롤 ${Math.round(shift)}px 뒤`);
+      for (const b0 of bars) {
+        // 안쪽 영역에 붙은 줄은 영역과 함께 올라온다
+        const b = shift > 0 && s.contains(b0.el) ? { ...b0, r: new DOMRect(b0.r.x, b0.r.y - shift, b0.r.width, b0.r.height) } : b0;
         if (b.r.right < sr.left + 8 || b.r.left > sr.right - 8) continue;
         if (!isDoc && !s.contains(b.el) && getComputedStyle(b.el).position === 'sticky') continue;
         if (b.edge === 'top' && b.r.top <= top + 24 && b.r.bottom > top) {
@@ -719,6 +740,13 @@ export function installHelpers2(): void {
       const b = boundary(vis);
       if (b.best < 3) push('indicator', vis, `표시 경계 대비 ${b.best.toFixed(2)}:1(테두리 ${b.border?.toFixed(2) ?? '없음'}, 면 ${b.fill.toFixed(2)}, 뒤 ${hex(b.outside)})`);
     }
+    // 켜진 토글 단추(aria-pressed="true"): 켜짐을 그리는 면·테두리의 경계 대비(DC-11 ② T11.5)
+    for (const btn of document.querySelectorAll('.btn[aria-pressed="true"]')) {
+      if ((btn as HTMLButtonElement).disabled || btn.getAttribute('aria-disabled') === 'true' || !shown(btn) || behindModal(btn)) continue;
+      n++;
+      const b = boundary(btn);
+      if (b.best < 3) push('indicator', btn, `켜진 토글 경계 대비 ${b.best.toFixed(2)}:1(테두리 ${b.border?.toFixed(2) ?? '없음'}, 면 ${b.fill.toFixed(2)}, 뒤 ${hex(b.outside)})`);
+    }
     // 아이콘만 있는 단추: 아이콘 잉크 대비
     for (const btn of document.querySelectorAll('button, [role="button"], a[href]')) {
       if ((btn as HTMLButtonElement).disabled || btn.getAttribute('aria-disabled') === 'true' || !shown(btn) || behindModal(btn)) continue;
@@ -882,6 +910,38 @@ export function installHelpers2(): void {
         } finally {
           undo();
           for (const [r, c] of group) (r as HTMLInputElement).checked = c;
+        }
+        // 눌림 토글: 글자·아이콘 색 말고도 두 가지 이상이 달라야 한다(DC-11 ② T11.4: 면·테두리 등. 색 하나만 바뀌면 forced·색각에서 약하다)
+        if (s.attr === 'aria-pressed' && on.all !== off.all) {
+          const a = on.all.split('|');
+          const b = off.all.split('|');
+          const changed = new Set<string>();
+          a.forEach((v, i) => {
+            if (v === b[i]) return;
+            const key = v.slice(0, v.indexOf('=')).replace(/^\d+(::\w+)?\./, '');
+            if (key !== 'color' && key !== 'fill' && key !== 'stroke') changed.add(key);
+          });
+          if (changed.size < 2)
+            out.findings.push({ check: 'state', kind: 'pressed-weak', sc: '1.4.1/1.4.11', selector: sel(el), name: name(el), value: `${s.label}: 글자·아이콘 색 말고 달라진 속성 ${changed.size}개(${[...changed].join(', ') || '없음'}) < 2` });
+        }
+        // 막힘 쌍 비교(DC-13 ① T13.1): aria-disabled 서명 = 같은 요소를 disabled로 바꾼 서명(아이콘·유령 단추 포함, busy 제외)
+        if (s.attr === 'aria-disabled' && (el instanceof HTMLButtonElement || el instanceof HTMLInputElement || el instanceof HTMLSelectElement)) {
+          el.removeAttribute('aria-disabled');
+          const was = el.disabled;
+          el.disabled = true;
+          let dis: { all: string; bound: string };
+          try {
+            dis = signature(vset);
+          } finally {
+            el.disabled = was;
+            el.setAttribute('aria-disabled', 'true');
+          }
+          if (dis.all !== on.all) {
+            const a = on.all.split('|');
+            const b = dis.all.split('|');
+            const diff = a.filter((v, i) => v !== b[i]).slice(0, 3);
+            out.findings.push({ check: 'state', kind: 'disabled-pair', sc: '1.4.1', selector: sel(el), name: name(el), value: `aria-disabled 서명 ≠ disabled 서명: ${diff.join(' / ').slice(0, 200)}` });
+          }
         }
         if (on.all === off.all) {
           out.findings.push({ check: 'state', kind: 'same', sc: '1.4.1/1.4.11', selector: sel(el), name: name(el), value: `${s.label}: 계산 스타일이 같음(겉모습으로 구별 안 됨)` });

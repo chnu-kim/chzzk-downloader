@@ -913,7 +913,7 @@ describe('키보드로 지운 되돌리기 토스트는 닫을 때까지 둔다(
     expect(api.removeJob).toHaveBeenCalledExactlyOnceWith(1);
   });
 
-  it('키보드로 연달아 지워도 첫 삭제가 먼저 확정되지 않고, undoLatest는 나중 것부터 되돌린다', async () => {
+  it('키보드로 연달아 지워도 첫 삭제가 먼저 확정되지 않고, undoLatest는 보이는 것(먼저 지운 것)을 되돌린다(T08.9)', async () => {
     vi.useFakeTimers();
     const s = await loaded([job(1, { status: 'completed' }), job(2, { status: 'completed' })]);
     setInputModality('keyboard');
@@ -922,8 +922,8 @@ describe('키보드로 지운 되돌리기 토스트는 닫을 때까지 둔다(
     vi.advanceTimersByTime(TOAST_MS * 3);
     expect(api.removeJob).not.toHaveBeenCalled();
     expect(toasts.undoLatest()).toBe(true);
-    expect(s.hidden.has(2)).toBe(false);
-    expect(s.hidden.has(1)).toBe(true);
+    expect(s.hidden.has(1)).toBe(false);
+    expect(s.hidden.has(2)).toBe(true);
     expect(toasts.current?.message).toBe(t('toast.removed'));
     expect(api.removeJob).not.toHaveBeenCalled();
   });

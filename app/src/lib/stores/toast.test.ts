@@ -146,20 +146,43 @@ describe('토스트 낭독·sticky·undo(ADR-0033)', () => {
     expect(closed).toEqual(['dismiss', 'timeout']);
   });
 
-  it('undoLatest: 가장 나중에 올린 되돌리기부터 실행한다(대기열 포함)', () => {
+  it('undoLatest: 보이는 되돌리기 토스트(items[0]) 하나만 실행하고 대기열은 되돌리지 않는다(T08.9, DC-08 ④)', () => {
     const s = new ToastStore();
     expect(s.undoLatest()).toBe(false);
     const ran: string[] = [];
     const closed: string[] = [];
-    const a = s.push('A', 'info', { sticky: true, undo: true, action: undoAction(() => ran.push('A')), onclose: (r) => closed.push(`A:${r}`) });
-    s.push('B', 'info', { sticky: true, undo: true, action: undoAction(() => ran.push('B')), onclose: (r) => closed.push(`B:${r}`) });
+    s.push('A', 'info', { sticky: true, undo: true, action: undoAction(() => ran.push('A')), onclose: (r) => closed.push(`A:${r}`) });
+    const b = s.push('B', 'info', { sticky: true, undo: true, action: undoAction(() => ran.push('B')), onclose: (r) => closed.push(`B:${r}`) });
+    // 둘이 있을 때 한 번 = 보이는 A만. 대기열의 B(더 최근)는 그대로 남는다
     expect(s.undoLatest()).toBe(true);
-    expect(ran).toEqual(['B']);
-    expect(closed).toEqual(['B:action']);
-    expect(s.current?.id).toBe(a);
+    expect(ran).toEqual(['A']);
+    expect(closed).toEqual(['A:action']);
+    expect(s.current?.id).toBe(b);
+    // B가 보이게 된 뒤에야 B를 되돌린다(N번 누르면 N개, R08-7)
     expect(s.undoLatest()).toBe(true);
-    expect(ran).toEqual(['B', 'A']);
+    expect(ran).toEqual(['A', 'B']);
     expect(s.undoLatest()).toBe(false);
+  });
+
+  it('undoLatest: 보이는 것이 되돌리기가 아니면 대기열의 되돌리기도 실행하지 않는다', () => {
+    const s = new ToastStore();
+    const run = vi.fn();
+    const undo = vi.fn();
+    const a = s.push('찾을 수 없어요', 'danger', { action: { label: '폴더 열기', run } });
+    s.push('지웠어요', 'info', { sticky: true, undo: true, action: undoAction(undo) });
+    expect(s.undoLatest()).toBe(false);
+    expect(undo).not.toHaveBeenCalled();
+    expect(s.current?.id).toBe(a);
+    s.clear();
+  });
+
+  it('undoLatest: 닫혀 확정된 되돌리기는 실행하지 않는다', () => {
+    const s = new ToastStore();
+    const undo = vi.fn();
+    const a = s.push('지웠어요', 'info', { undo: true, action: undoAction(undo) });
+    s.dismiss(a);
+    expect(s.undoLatest()).toBe(false);
+    expect(undo).not.toHaveBeenCalled();
   });
 
   it('undoLatest: undo가 아닌 동작 토스트는 건드리지 않는다', () => {

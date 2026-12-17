@@ -358,6 +358,27 @@ describe('ResolveCard', () => {
     await waitFor(() => expect(urlInput()).toHaveFocus());
   });
 
+  it('[받기] 단축키(T08.5·T08.7·T08.8): 툴팁·aria-keyshortcuts는 단추에, 힌트는 단추 밖 형제이고 막힌 동안 숨는다', async () => {
+    await openCard();
+    const btn = screen.getByRole('button', { name: downloadName() });
+    expect(btn).toHaveAccessibleName(t('card.download'));
+    expect(btn).toHaveAttribute('aria-keyshortcuts', 'Control+Enter');
+    expect(btn).toHaveAttribute('title', t('shortcut.hint.label', { label: t('card.download'), key: t('platform.other.submit') }));
+    expect(btn.querySelector('kbd')).toBeNull();
+    const hint = btn.nextElementSibling as HTMLElement;
+    expect(hint).toHaveClass('kbd-hint');
+    expect(hint).toHaveAttribute('aria-hidden', 'true');
+    // 검사 전(aria-disabled) → 힌트 숨김, 받을 수 있게 되면 보인다
+    if (btn.getAttribute('aria-disabled') === 'true') expect(hint.hidden).toBe(true);
+    await downloadButton();
+    await waitFor(() => expect(hint.hidden).toBe(false));
+    // 파일 이름을 비우면(이유 있는 막힘) 다시 숨는다
+    const user = userEvent.setup();
+    await user.clear(screen.getByRole('textbox', { name: t('filename.label') }));
+    await waitFor(() => expectBlocked(btn));
+    expect(hint.hidden).toBe(true);
+  });
+
   it('머리는 h2 `card.title`, 영상 제목은 h3이고 열리면 영상 제목에 포커스', async () => {
     await openCard();
     expect(cardHeader().getByRole('heading', { level: 2, name: t('card.title') })).toBeInTheDocument();

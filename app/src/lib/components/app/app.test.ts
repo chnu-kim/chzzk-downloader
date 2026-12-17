@@ -338,6 +338,23 @@ describe('툴바 구성 표', () => {
     expect(ui.view).toBe('settings');
   });
 
+  it('단축키 노출(T08.8, DC-08 ①): [⚙] 툴팁 "설정(Ctrl+,)"·aria-keyshortcuts, 주소 칸은 aria-keyshortcuts만(title 없음). macOS는 ⌘·Meta', async () => {
+    for (const o of ['windows', 'macos'] as const) {
+      os = o;
+      start(signedIn);
+      const { unmount } = render(App);
+      const input = await screen.findByLabelText(t('url.label'));
+      await waitFor(() => expect(platform.os).toBe(o));
+      const gear = screen.getByRole('button', { name: t('header.settings') });
+      const mac = o === 'macos';
+      expect(gear).toHaveAttribute('aria-keyshortcuts', mac ? 'Meta+,' : 'Control+,');
+      expect(gear).toHaveAttribute('title', t('shortcut.hint.label', { label: t('header.settings'), key: t(mac ? 'platform.mac.settings' : 'platform.other.settings') }));
+      expect(input).toHaveAttribute('aria-keyshortcuts', mac ? 'Meta+L' : 'Control+L');
+      expect(input).not.toHaveAttribute('title');
+      unmount();
+    }
+  });
+
   it('로그인을 쓰지 않는 빌드(disabled): 계정 Menu 없이 [⚙]만', async () => {
     start(dto({ state: 'disabled' }));
     render(App);

@@ -60,11 +60,33 @@ describe('Button', () => {
     expect(screen.getByRole('button', { name: '끔' })).toBeDisabled();
   });
 
-  it('kbd는 보이지만 접근 이름에 들어가지 않는다', () => {
-    render(Button, { kbd: 'Enter', children: text('다운로드') });
-    const btn = screen.getByRole('button', { name: '다운로드' });
-    expect(btn).toHaveTextContent('Enter');
-    expect(btn.querySelector('kbd.kbd')).not.toBeNull();
+  it('kbd는 단추 밖 바로 뒤 형제 힌트(aria-hidden)이고 단추 안 kbd는 0, 이름은 라벨 그대로다(T08.5·T08.7, DC-08 ③)', () => {
+    const { container } = render(Button, { variant: 'primary', kbd: 'Ctrl+Enter', children: text('받기') });
+    const btn = screen.getByRole('button', { name: '받기' });
+    expect(btn).toHaveAccessibleName('받기');
+    expect(btn.querySelector('kbd')).toBeNull();
+    expect(container.querySelector('.btn .kbd')).toBeNull();
+    const hint = btn.nextElementSibling as HTMLElement;
+    expect(hint).toHaveClass('kbd-hint');
+    expect(hint).toHaveAttribute('aria-hidden', 'true');
+    expect(hint.querySelector('kbd.kbd')).toHaveTextContent('Ctrl+Enter');
+    expect(hint.hidden).toBe(false);
+  });
+
+  it('단추가 disabled·aria-disabled·aria-busy면 힌트는 hidden(display:none)이다(T08.7, R08-2)', () => {
+    const cases: Record<string, unknown>[] = [{ disabled: true }, { 'aria-disabled': 'true' }, { loading: true }];
+    for (const extra of cases) {
+      const { container, unmount } = render(Button, { kbd: 'Ctrl+Enter', children: text('받기'), ...extra });
+      const hint = container.querySelector<HTMLElement>('.kbd-hint')!;
+      expect(hint.hidden, JSON.stringify(extra)).toBe(true);
+      expect(hint).toHaveAttribute('aria-hidden', 'true');
+      unmount();
+    }
+  });
+
+  it('macOS ⌘·↩는 텍스트 표현 선택자(U+FE0E)를 붙여 그린다(R08-5)', () => {
+    const { container } = render(Button, { kbd: '⌘↩', children: text('받기') });
+    expect(container.querySelector('.kbd-hint kbd')?.textContent).toBe('⌘\ufe0e↩\ufe0e');
   });
 
   it('못 만드는 조합은 타입 오류다', () => {

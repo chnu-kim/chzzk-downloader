@@ -81,6 +81,8 @@ test('키 칩 [[키]]: 영문·숫자·+·-·공백만, 다른 글자는 오류'
   assert.throws(() => blocks('[[한글]]\n'));
   // macOS 수식 기호·화살표(platform.md §20 표기)
   assert.deepEqual(blocks('[[⌘↩]] [[←]]\n'), [{ t: 'p', c: [{ kbd: '⌘↩' }, ' ', { kbd: '←' }] }]);
+  // 쉼표 키(설정 단축키 ⌘, / Ctrl+,, DC-08)
+  assert.deepEqual(blocks('[[⌘,]] [[Ctrl+,]]\n'), [{ t: 'p', c: [{ kbd: '⌘,' }, ' ', { kbd: 'Ctrl+,' }] }]);
 });
 
 test('목록 항목 안 코드 블록: 세 칸 들여 쓴 ``` 블록은 바로 앞 항목의 pre', () => {

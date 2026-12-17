@@ -78,6 +78,13 @@ button {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
+/* 고대비: 링 색은 시스템 색 Highlight로 못박는다(DC-11 ②, AD-30). 굵기 2px·간격 2px는 위 규칙 그대로라 채운 면(Highlight)과 떨어진다 */
+@media (forced-colors: active) {
+  :focus-visible,
+  [data-focus-ring]:focus {
+    outline-color: Highlight;
+  }
+}
 /* 프로그램이 포커스를 옮기는 비대화형 컨테이너(화면 제목·카드 제목·대화상자)에만 단다. 유일한 outline 끄기 */
 [data-focus-container]:focus-visible {
   outline: none;

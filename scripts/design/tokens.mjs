@@ -456,6 +456,9 @@ export const WORKER_UI_DROP = [
   // M4 리뷰 D7: 폼 행·자리 표시 개편(DC-21·DC-24)의 앱 전용 클래스. Worker 페이지에는 스위치·라디오·자리 표시가 없다
   'switch-field', 'switch-state', 'switch-state-idle', 'radio', 'choice-main',
   'skeleton-select', 'skeleton-switch', 'skeleton-fit', 'skeleton-ghost',
+  // M2b(DC-08 ③·DC-11 ①): 앱 단추 밖 단축키 힌트, 받침을 없애는 라벨 상자. Worker 페이지의 단축키는 도움말 본문 kbd뿐이고
+  // 단추 마크업에 라벨 상자가 없다(Worker 채움 단추는 site.css가 ButtonFace로 뒤집는다, K2)
+  'kbd-hint', 'btn-label',
 ];
 
 /** Worker 사이트 CSS 크기 상한(바이트, 렌더 차단 리소스). 늘리려면 이유를 커밋에 적는다 */
@@ -483,7 +486,23 @@ const hasClass = (selector, c) => new RegExp(`\\.${c}(?![a-z0-9-])`).test(select
  * @media·@supports 안도 같은 규칙이고, 비게 된 묶음은 뺀다. @keyframes와 주석은 그대로 둔다. 글자는 바꾸지 않고 잘라 내기만 한다
  */
 export function pruneCss(css, drop) {
-  const dropRule = (sel) => sel.split(',').every((x) => drop.some((c) => hasClass(x, c)));
+  // 선택자 목록은 괄호 밖 쉼표로만 나눈다(:is(a, b)·:not(a, b) 안의 쉼표는 한 선택자 안이다)
+  const splitTop = (sel) => {
+    const parts = [];
+    let depth = 0;
+    let start = 0;
+    for (let i = 0; i < sel.length; i++) {
+      if (sel[i] === '(') depth++;
+      else if (sel[i] === ')') depth--;
+      else if (sel[i] === ',' && depth === 0) {
+        parts.push(sel.slice(start, i));
+        start = i + 1;
+      }
+    }
+    parts.push(sel.slice(start));
+    return parts;
+  };
+  const dropRule = (sel) => splitTop(sel).every((x) => drop.some((c) => hasClass(x, c)));
   // [시작, 끝) 구간에서 최상위 항목을 차례로 읽는다
   function walk(text) {
     let out = '';

@@ -14,7 +14,7 @@
   import { t } from '../../copy/ko';
   import { sizeBaseOf } from '../../format/bytes';
   import { noticeHelp } from '../../help';
-  import { shortcutText } from '../../platform';
+  import { ariaShortcut, shortcutText, shortcutTitle } from '../../platform';
   import {
     BLOCK_REASON_ID,
     CHECK_DEBOUNCE_MS,
@@ -391,9 +391,12 @@
     <Button onclick={onclose}>{t('common.close')}</Button>
     <!-- primary에는 disabled가 없다(타입). 못 받는 동안은 aria-disabled이고 download()가 ready를 다시 본다.
          사유가 있으면(본인 영상 아님·빈 이름·목록에 있음·빈 번호 이름 없음) 그 문장을 aria-describedby로 잇는다(patterns.md §6.4) -->
+    <!-- 단축키(DC-08 ①·③): 툴팁 "{이름}({키})"·aria-keyshortcuts는 단추에, 보이는 힌트는 단추 밖(막히면 숨김) -->
     <Button
       variant="primary"
       kbd={shortcutText(platform.os, 'submit')}
+      title={shortcutTitle(platform.os, 'submit', t('card.download'))}
+      aria-keyshortcuts={ariaShortcut(platform.os, 'submit')}
       aria-disabled={ready ? undefined : 'true'}
       aria-describedby={blocked ? BLOCK_REASON_ID[blocked] : undefined}
       onclick={download}

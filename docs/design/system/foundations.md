@@ -299,14 +299,14 @@ macOS "대비 증가"와 GNOME 고대비는 `forced-colors`가 아니라 이 쿼
 |---|---|---|
 | `--bg` `--surface` `--surface-2` `--raised` `--track` | `Canvas` | 면 단계가 사라지므로 아래 경계 규칙이 위계를 대신한다 |
 | `--fg` `--fg-muted` | `CanvasText` | 보조 글자도 `CanvasText`다. `GrayText`를 보조 글자에 쓰지 않는다(R-OS-4) |
-| `--fg-disabled` | `GrayText` | 비활성에만 |
+| `--fg-disabled` | `GrayText` | 비활성에만. 막힌 단추·칸·선택지는 경계(테두리·윤곽)도 `GrayText`다(DC-13 ④) |
 | `--separator` `--border-strong` | `CanvasText` | 모든 경계가 같은 색이 된다 |
-| `--accent`(채움) + `--on-accent` | `Highlight` + `HighlightText` | 주 버튼·스위치 켜짐·진행 채움 |
+| `--accent`(채움) + `--on-accent` | `Highlight` + `HighlightText` | 주 버튼·토글 켜짐·스위치 켜짐·진행 채움. `Highlight` 면 위 글자는 받침(Canvas 사각형)을 피하려 라벨 상자만 `forced-color-adjust: none` + `color: inherit`(DC-11 ①, ADR-0055). forced 블록 안 색 값은 시스템 색 키워드만(`design-lint` DL16) |
 | `--accent-soft`(선택 행) | `Highlight` 면 + `HighlightText` 글자, 또는 `outline: 1px solid Highlight` | 둘 중 하나. components.md가 컴포넌트별로 정한다 |
 | `--accent-ink` 작은 표시 | `CanvasText`(라디오 점·✓), 웹 링크는 `LinkText` | — |
 | `--danger-ink` `--warning-ink` | `CanvasText` | 색이 사라지므로 아이콘 모양(⊗·⚠)과 글자가 뜻을 전한다(§9 은유 표) |
 | 상태 아이콘(문제·경고·정보·성공, Notice·토스트·패널 제목) | 곁 글자와 같은 시스템 색(`CanvasText`·`ButtonText`·`HighlightText`) | 작성자 색을 남기지 않는다. svg는 forced에서 부모 색만 물려받으므로(Chromium `preserve-parent-color`) 톤 색을 단 아이콘은 forced 블록에서 `color: inherit`로 글자 색을 따른다. 같은 아이콘은 놓인 곳과 무관하게 같은 색(DC-12 12.1) |
-| `--focus` | UA가 `outline`을 시스템 색으로 그린다 | `outline` 기반이므로 자동으로 살아 있다(D20). box-shadow 링은 사라진다 |
+| `--focus` | `Highlight`(app.css·ui.css forced 블록이 `outline-color: Highlight`로 명시, 2px·offset 2px) | `outline` 기반이므로 살아 있다(D20). box-shadow 링은 사라진다. 작성자 var 색은 forced에서 강제되므로 시스템 색 키워드로 적는다(DC-11 ②) |
 | `--scrim` | `transparent` | 막을 칠하지 않는다(알파 0). Chromium은 forced에서 배경 알파를 남기므로 `ui.css` forced 블록이 `.scrim { background: transparent }`를 둔다. 대화상자는 네 변 2px `CanvasText`, 뒤는 `inert`(DC-12 12.2) |
 | `--shadow-*` | `none`(자동) | 대신 대화상자·메뉴·토스트에 `2px solid CanvasText` 테두리 |
 | 입력칸·버튼·배지·팝업 | `1px solid CanvasText` 테두리 | 면으로 구분하던 것을 선으로 |

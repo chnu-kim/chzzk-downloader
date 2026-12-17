@@ -95,6 +95,7 @@ const MSG = {
   DX11: '조사 선택 함수 금지',
   DX12: 'role="alert" 리터럴은 Notice.svelte에만',
   DX13: '오버레이에 color-mix(… transparent) 금지',
+  DL16: 'forced-colors 블록 안 색은 시스템 색 키워드만(작성자 색 var(--…) 금지, DC-11 T11.8)',
 };
 
 // ---------------------------------------------------------------------------
@@ -353,6 +354,10 @@ const NAMED_COLORS = new Set(
     'aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen'
   ).split(' '),
 );
+/** DL8 예외: forced 블록 안에서 `forced-color-adjust: none`을 둘 수 있는 선택자(design/ui.css만). 받침(backplate)을 없앨 글자 상자뿐(DC-11 ①, AD-30) */
+const FORCED_ADJUST_SELECTORS = new Set(['.btn-label']);
+/** CSS 시스템 색 키워드(DL16) */
+const SYSTEM_COLOR_RE = /\b(?:Canvas|CanvasText|LinkText|VisitedText|ActiveText|ButtonFace|ButtonText|ButtonBorder|Field|FieldText|Highlight|HighlightText|SelectedItem|SelectedItemText|Mark|MarkText|GrayText|AccentColor|AccentColorText)\b/;
 /** 색 이름 낱말을 볼 속성(다른 속성의 값 낱말이 색 이름과 겹치는 오탐을 피한다). */
 const COLOR_PROP_RE = /color|^(?:background|border|outline|fill|stroke|box-shadow|text-shadow|text-decoration|column-rule|filter)(?:-|$)|^(?:background|border|outline|fill|stroke|box-shadow|text-shadow|text-decoration|column-rule|filter)$/;
 
@@ -425,6 +430,7 @@ function checkCss(rel, css, startLine, add) {
     const focusSel = FOCUS_RE.test(sel);
     const stateSel = STATE_SELECTOR_RE.test(sel);
     const inKeyframes = rule.media.some((m) => /^@(?:-webkit-)?keyframes\b/.test(m));
+    const inForced = rule.media.some((m) => /forced-colors\s*:\s*active/.test(m));
     const dropOverlay = /DropOverlay/.test(rel) || /drop/i.test(sel);
 
     for (const d of rule.decls) {
@@ -522,7 +528,7 @@ function checkCss(rel, css, startLine, add) {
       if (
         ((prop === 'transition' || prop === 'transition-property') && /(?:^|[\s,])all(?=[\s,]|$)/.test(value)) ||
         (prop === 'outline' && /^(?:none|0|0px)(?:\s|$)/.test(value) && sel !== '[data-focus-container]:focus-visible') ||
-        prop === 'forced-color-adjust' ||
+        (prop === 'forced-color-adjust' && !(inForced && rel === UI_CSS && FORCED_ADJUST_SELECTORS.has(sel.replace(/\s+/g, ' ').trim()) && value === 'none')) ||
         /^(?:-webkit-)?backdrop-filter$/.test(prop) ||
         /^text-wrap(?:-[a-z]+)?$/.test(prop) ||
         /\bbreak-word\b/.test(clean) ||
@@ -530,6 +536,13 @@ function checkCss(rel, css, startLine, add) {
         (prop === 'cursor' && value === 'pointer' && !isWorker)
       ) {
         at('DL8');
+      }
+
+      // DL16: forced 블록 안 색 속성에 작성자 색(var) 금지. 선 굵기·반경 같은 값의 var는 색이 아니라 보지 않는다
+      if (inForced && /var\(/.test(value)) {
+        const colorOnly = /^(?:color|background-color|fill|stroke|caret-color|accent-color)$|-color$/.test(prop);
+        const shorthand = /^(?:background|border(?:-(?:top|right|bottom|left|block|inline)(?:-(?:start|end))?)?|outline|text-decoration|column-rule|box-shadow)$/.test(prop);
+        if (colorOnly || (shorthand && !SYSTEM_COLOR_RE.test(value))) at('DL16');
       }
 
       // DL9

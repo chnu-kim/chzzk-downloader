@@ -36,6 +36,8 @@ export const ko = {
   'platform.other.devtools': 'F12',
   'platform.mac.undo': '⌘Z',
   'platform.other.undo': 'Ctrl+Z',
+  'platform.mac.settings': '⌘,',
+  'platform.other.settings': 'Ctrl+,',
   // 웹 구성요소(엔진)가 오래됐을 때 고치는 법(platform.md §5): OS마다 방법이 달라 이 문구만 세 갈래다(`lib/platform.ts` `engineFixText`)
   'platform.mac.engineFix': 'macOS를 최신 버전으로 업데이트해 주세요.',
   'platform.windows.engineFix': 'Windows 업데이트에서 Microsoft Edge WebView2를 업데이트해 주세요.',

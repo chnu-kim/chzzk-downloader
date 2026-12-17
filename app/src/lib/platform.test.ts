@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyAppearance, applyWindowActive } from './appearance';
 import { t } from './copy/ko';
-import { EDITOR_ARIA_KEYS, EDITOR_KEYS, engineFixText, modPressed, osFamily, revealLabel, shortcutText } from './platform';
+import { EDITOR_ARIA_KEYS, EDITOR_KEYS, ariaShortcut, engineFixText, modPressed, osFamily, revealLabel, shortcutText, shortcutTitle, textGlyphs } from './platform';
 
 describe('OS 분기(platform.md §20)', () => {
   it('macOS와 그 밖 두 갈래: 단축키 표기·폴더 보기 라벨', () => {
@@ -28,6 +28,32 @@ describe('OS 분기(platform.md §20)', () => {
   it('조작 줄 단축키 글자(RE-5)는 OS와 무관한 코드 상수고, aria-keyshortcuts는 ARIA 키 이름이다', () => {
     expect(EDITOR_KEYS).toMatchObject({ markIn: 'I', markOut: 'O', play: 'Space', back: '←', forward: '→' });
     expect(EDITOR_ARIA_KEYS).toEqual({ markIn: 'I', markOut: 'O', play: 'Space', back: 'ArrowLeft', forward: 'ArrowRight' });
+  });
+
+  it('전역 단축키 aria-keyshortcuts·툴팁 골든 3 OS(T08.8, R08-3·R08-4)', () => {
+    const golden = {
+      macos: { submit: 'Meta+Enter', settings: 'Meta+,', undo: 'Meta+Z', focusUrl: 'Meta+L', settingsTitle: '설정(⌘,)', submitTitle: '받기(⌘↩)', undoTitle: '되돌리기(⌘Z)' },
+      windows: { submit: 'Control+Enter', settings: 'Control+,', undo: 'Control+Z', focusUrl: 'Control+L', settingsTitle: '설정(Ctrl+,)', submitTitle: '받기(Ctrl+Enter)', undoTitle: '되돌리기(Ctrl+Z)' },
+      linux: { submit: 'Control+Enter', settings: 'Control+,', undo: 'Control+Z', focusUrl: 'Control+L', settingsTitle: '설정(Ctrl+,)', submitTitle: '받기(Ctrl+Enter)', undoTitle: '되돌리기(Ctrl+Z)' },
+    } as const;
+    for (const os of ['macos', 'windows', 'linux'] as const) {
+      const g = golden[os];
+      expect(ariaShortcut(os, 'submit')).toBe(g.submit);
+      expect(ariaShortcut(os, 'settings')).toBe(g.settings);
+      expect(ariaShortcut(os, 'undo')).toBe(g.undo);
+      expect(ariaShortcut(os, 'focusUrl')).toBe(g.focusUrl);
+      expect(shortcutTitle(os, 'settings', t('header.settings'))).toBe(g.settingsTitle);
+      expect(shortcutTitle(os, 'submit', t('card.download'))).toBe(g.submitTitle);
+      expect(shortcutTitle(os, 'undo', t('action.undo'))).toBe(g.undoTitle);
+    }
+    // 툴팁 꼴은 shortcut.hint.label 하나다
+    expect(shortcutTitle('windows', 'settings', 'X')).toBe(t('shortcut.hint.label', { label: 'X', key: t('platform.other.settings') }));
+  });
+
+  it('textGlyphs: ⌘·↩에만 U+FE0E를 한 번 붙이고 그 밖 글자는 그대로다(R08-5)', () => {
+    expect(textGlyphs('⌘↩')).toBe('⌘\ufe0e↩\ufe0e');
+    expect(textGlyphs(textGlyphs('⌘↩'))).toBe('⌘\ufe0e↩\ufe0e');
+    expect(textGlyphs('Ctrl+Enter')).toBe('Ctrl+Enter');
   });
 
   it('웹 구성요소를 고치는 법만 OS마다 세 갈래다', () => {

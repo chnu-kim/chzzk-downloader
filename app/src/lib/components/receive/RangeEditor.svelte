@@ -13,7 +13,7 @@
   import { errorCopy } from '../../copy/errors';
   import { t, type CopyKey } from '../../copy/ko';
   import { formatClock } from '../../format/duration';
-  import { EDITOR_ARIA_KEYS, EDITOR_KEYS, shortcutText } from '../../platform';
+  import { EDITOR_ARIA_KEYS, EDITOR_KEYS, ariaShortcut, shortcutText, shortcutTitle } from '../../platform';
   import {
     consumeOwnSeek,
     mark as markFields,
@@ -99,6 +99,8 @@
   const helpId = `${uid}-help`;
   /** 안내 줄 안의 range.help 문장 id: 시각 칸이 이 문장만 설명으로 가리킨다 */
   const rangeHelpId = `${uid}-range-help`;
+  /** 대체 경로에서 조작 줄이 꺼진 이유(DC-13 ⑤): 조작 줄 바로 다음 형제 */
+  const uncoupledId = `${uid}-uncoupled`;
   const startFieldId = `${uid}-start`;
   const endFieldId = `${uid}-end`;
 
@@ -108,6 +110,7 @@
   let h1El: HTMLHeadingElement | null = $state(null);
   let monitorEl: HTMLElement | null = $state(null);
   let controlsEl: HTMLDivElement | null = $state(null);
+  let uncoupledEl: HTMLParagraphElement | null = $state(null);
   let startEl: HTMLButtonElement | null = $state(null);
   let timelineEl: HTMLElement | null = $state(null);
   let tl: EditorTimeline | null = $state(null);
@@ -249,17 +252,16 @@
   /** 네이티브 m3u8·mp4 대체 경로: 영상 탐색 없이 타임라인과 칸만 쓴다 */
   const uncoupledNote = $derived(session.phase === 'ready' && !session.usingHls);
   /**
-   * 안내 줄 문장들(§11): 휠·확대 방법 + 앞뒤 도움말 + 확대 키. 대체 경로는 첫 문장 대신 안내 하나.
+   * 안내 줄 문장들(§11): 휠·확대 방법 + 앞뒤 도움말 + 확대 키. 대체 경로는 휠 문장 없이 나머지만이다:
+   * 대체 경로 안내(`rangeEditor.uncoupled.body`)는 조작 줄이 꺼진 이유라 조작 줄 바로 아래로 옮겼다(DC-13 ⑤, DF-28).
    * 앞뒤 도움말(`range.help`)은 타임라인이 없거나 대체 경로여도 늘 있다(RE-3까지 칸 도움말이었다)
    */
   const helpLines = $derived.by((): { text: string; id?: string }[] => {
     const rangeHelp = { text: t('range.help'), id: rangeHelpId };
     const keys = { text: t('rangeEditor.timeline.keys', EDITOR_KEYS) };
-    const lead = {
-      text: uncoupledNote ? t('rangeEditor.uncoupled.body') : t('rangeEditor.timeline.help', { mod: shortcutText(platform.os, 'zoomMod') }),
-    };
-    if (!barShown) return uncoupledNote ? [lead, rangeHelp] : [rangeHelp];
-    return [lead, rangeHelp, keys];
+    const lead = { text: t('rangeEditor.timeline.help', { mod: shortcutText(platform.os, 'zoomMod') }) };
+    if (!barShown) return [rangeHelp];
+    return uncoupledNote ? [rangeHelp, keys] : [lead, rangeHelp, keys];
   });
   /** 시각 칸이 가리키는 설명: range.help 문장만 */
   const fieldHelpId = rangeHelpId;
@@ -786,7 +788,9 @@
     const padBottom = px(ss.paddingBottom, 0);
     const stageW = stage.clientWidth - px(ss.paddingLeft, 0) - px(ss.paddingRight, 0);
     const stageH = stage.clientHeight - padBottom;
-    const controlsH = controlsEl?.offsetHeight ?? 0;
+    // 대체 경로 이유 줄(조작 줄 바로 아래)도 조작 줄 높이에 넣는다: 영상 상자가 그만큼 줄어 모니터가 넘치지 않는다
+    const noteH = uncoupledEl ? uncoupledEl.offsetHeight + px(getComputedStyle(uncoupledEl).marginTop, 0) : 0;
+    const controlsH = (controlsEl?.offsetHeight ?? 0) + noteH;
     // 좁은 레이아웃 신호는 layout.css가 표지(.fullsheet-probe)를 block으로 바꾸는 것이다(폭 쿼리는 layout.css에만, DL13)
     const narrow = !!probeEl && getComputedStyle(probeEl).display === 'block';
     narrowNow = narrow;
@@ -801,6 +805,7 @@
     const ro = new ResizeObserver(() => measure());
     ro.observe(monitorEl);
     if (controlsEl) ro.observe(controlsEl);
+    if (uncoupledEl) ro.observe(uncoupledEl);
     measure();
     return () => ro.disconnect();
   });
@@ -826,7 +831,13 @@
     </div>
     <div class="actions">
       <Button onclick={onclose}>{t('common.close')}</Button>
-      <Button variant="primary" kbd={shortcutText(platform.os, 'submit')} onclick={applyNow}>{t('rangeEditor.apply.label')}</Button>
+      <Button
+        variant="primary"
+        kbd={shortcutText(platform.os, 'submit')}
+        title={shortcutTitle(platform.os, 'submit', t('rangeEditor.apply.label'))}
+        aria-keyshortcuts={ariaShortcut(platform.os, 'submit')}
+        onclick={applyNow}>{t('rangeEditor.apply.label')}</Button
+      >
     </div>
   </header>
   <!-- 몸통: 머리 줄은 늘 보이고 이 안만 스크롤된다(VIDEO_MIN_H에 닿은 뒤).
@@ -886,7 +897,13 @@
       {/if}
     </div>
     <!-- 조작 줄(role=group, RE18): 늘 그린다(배치가 흔들리지 않게). 결합 전에는 모두 disabled다. 3칸: 지금 시각 · 단추 일곱 · 전체 길이 -->
-    <div class="editor-controls" role="group" aria-label={t('rangeEditor.controls.label')} bind:this={controlsEl}>
+    <div
+      class="editor-controls"
+      role="group"
+      aria-label={t('rangeEditor.controls.label')}
+      aria-describedby={uncoupledNote ? uncoupledId : undefined}
+      bind:this={controlsEl}
+    >
       <span class="editor-now">
         {#if coupled}
           <span aria-hidden="true">{formatClock(Math.floor(position))}</span>
@@ -899,16 +916,16 @@
           label={t('watch.mark.start')}
           hint={shortcutHint(t('watch.mark.start'), EDITOR_KEYS.markIn)}
           aria-keyshortcuts={EDITOR_ARIA_KEYS.markIn}
-          disabled={!coupled}
+          disabled={!coupled} aria-describedby={uncoupledNote ? uncoupledId : undefined}
           onclick={() => mark('start')}
         />
-        <IconButton icon="skip-back" label={t('rangeEditor.toStart.label')} disabled={!coupled || !sel} onclick={toStart} />
+        <IconButton icon="skip-back" label={t('rangeEditor.toStart.label')} disabled={!coupled || !sel} aria-describedby={uncoupledNote ? uncoupledId : undefined} onclick={toStart} />
         <IconButton
           icon="rewind"
           label={backLabel}
           hint={shortcutHint(backLabel, EDITOR_KEYS.back)}
           aria-keyshortcuts={EDITOR_ARIA_KEYS.back}
-          disabled={!coupled}
+          disabled={!coupled} aria-describedby={uncoupledNote ? uncoupledId : undefined}
           onclick={() => stepBy(-SEEK_STEP_SECS)}
         />
         <IconButton
@@ -916,7 +933,7 @@
           label={playLabel}
           hint={shortcutHint(playLabel, EDITOR_KEYS.play)}
           aria-keyshortcuts={EDITOR_ARIA_KEYS.play}
-          disabled={!coupled}
+          disabled={!coupled} aria-describedby={uncoupledNote ? uncoupledId : undefined}
           onclick={togglePlay}
         />
         <IconButton
@@ -924,16 +941,16 @@
           label={forwardLabel}
           hint={shortcutHint(forwardLabel, EDITOR_KEYS.forward)}
           aria-keyshortcuts={EDITOR_ARIA_KEYS.forward}
-          disabled={!coupled}
+          disabled={!coupled} aria-describedby={uncoupledNote ? uncoupledId : undefined}
           onclick={() => stepBy(SEEK_STEP_SECS)}
         />
-        <IconButton icon="skip-forward" label={t('rangeEditor.toEnd.label')} disabled={!coupled || !sel} onclick={toEnd} />
+        <IconButton icon="skip-forward" label={t('rangeEditor.toEnd.label')} disabled={!coupled || !sel} aria-describedby={uncoupledNote ? uncoupledId : undefined} onclick={toEnd} />
         <IconButton
           icon="flag-triangle-right"
           label={t('watch.mark.end')}
           hint={shortcutHint(t('watch.mark.end'), EDITOR_KEYS.markOut)}
           aria-keyshortcuts={EDITOR_ARIA_KEYS.markOut}
-          disabled={!coupled}
+          disabled={!coupled} aria-describedby={uncoupledNote ? uncoupledId : undefined}
           onclick={() => mark('end')}
         />
       </span>
@@ -944,6 +961,10 @@
         {/if}
       </span>
     </div>
+    {#if uncoupledNote}
+      <!-- 조작 줄이 꺼진 이유(DC-13 ③·⑤): 묶음 바로 뒤 형제, 본문 크기 --fg(고대비 CanvasText). 꺼진 단추 일곱에 aria-describedby로 잇는다 -->
+      <p id={uncoupledId} class="uncoupled" bind:this={uncoupledEl}>{t('rangeEditor.uncoupled.body')}</p>
+    {/if}
   </section>
 
   <section class="panel" aria-labelledby={panelTitleId}>
@@ -1172,6 +1193,16 @@
     font-size: var(--text-body);
     line-height: var(--leading-body);
     color: var(--fg);
+  }
+  /* 대체 경로 이유(DC-13 ⑤): 조작 줄 바로 아래 가운데, 본문 크기 --fg(이유는 보조 글이 아니다, rb-D-61). 줄 사이 4 ≤ --space-8 */
+  .uncoupled {
+    flex: none;
+    max-width: 100%;
+    margin: var(--space-4) 0 0;
+    font-size: var(--text-body);
+    line-height: var(--leading-body);
+    color: var(--fg);
+    text-align: center;
   }
   .note {
     flex: 1 1 auto;

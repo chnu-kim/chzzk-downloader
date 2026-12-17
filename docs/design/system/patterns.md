@@ -397,7 +397,7 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 강제: `design-lint` DL10(`accent-color` 금지), `frontend`.
 ### 6.4 비활성 컨트롤
 
-비활성 버튼은 사유가 있으면 보인다(`aria-disabled` + `aria-describedby`로 이유 문장 연결, 포커스는 간다). 사유 없는 비활성은 두지 않고 숨긴다([완료 항목 지우기]는 완료가 0개면 **숨김**, `A-VIS-29`). 비활성 색은 `--fg-disabled` 전용(opacity 금지). 근거: brief §6.9-9, README D21, `A-VIS-08`·`A-VIS-29`. 강제: `frontend`(비활성 버튼에 `aria-describedby` 또는 미렌더), `design-lint`(opacity 비활성 금지).
+비활성 버튼은 사유가 있으면 보인다(`aria-disabled` + `aria-describedby`로 이유 문장 연결, 포커스는 간다). 사유 없는 비활성은 두지 않고 숨긴다([완료 항목 지우기]는 완료가 0개면 **숨김**, `A-VIS-29`). 비활성 색은 `--fg-disabled` 전용(opacity 금지). 막힘(`aria-disabled`)과 꺼짐(`disabled`)은 같은 모양이고, 고대비에서는 글자뿐 아니라 경계(테두리·윤곽, 꺼진 묶음의 선택 라디오 포함)도 `GrayText`다. 이유 문장은 조작 가까이(세로 `--space-8` 이하 또는 같은 줄) 본문 크기 `--fg`로 두고, 묶음 전체의 이유는 묶음 바로 다음 형제로 두어 읽기 순서가 조작 → 이유가 되게 한다(구간 편집 대체 경로: `rangeEditor.uncoupled.body`가 조작 줄 다음 형제, 안내 줄에서는 뺀다). 근거: brief §6.9-9, README D21, `A-VIS-08`·`A-VIS-29`, DC-13. 강제: `frontend`(비활성 버튼에 `aria-describedby` 또는 미렌더, `disabledReason.test.ts`), `design-lint`(opacity 비활성 금지), 검증 하네스 `state/disabled-pair`·`state/disabled-boundary`.
 
 ### 6.5 영상 카드의 폼
 
@@ -408,7 +408,7 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 | 저장 폴더 | 값(경로, muted, selectable) + [변경…] | 바꾸면 설정의 기본 폴더도 바뀐다(`app.md` §8.3) |
 | 파일 이름 | 입력칸(`--fg`) + ".mp4" 라벨(오디오만 행을 고르면 ".m4a") + [원래 이름으로](ghost sm, `filename.reset` — "되돌리기"는 목록 지우기 토스트의 말이라 쓰지 않는다, W1). 150ms 디바운스로 `check_output`. 최종 이름이 입력과 다를 때(잘림·정리·구간 접미사) 아래 `filename.willSaveAs`(caption muted). 이름이 비면(공백만 포함) 같은 자리에 `filename.empty.help`(caption muted)이고 [받기] 비활성 + 사유(§6.4, 오류 표시 없음 §6.1) | `app.md` §8.3. 한글을 치는 칸이라 Enter에 동작을 달지 않고 Mod+Enter도 IME 가드(§8) |
 | 카드 안 경고 | 해당 행 **아래** `Notice variant=inline`: 같은 이름 파일(warning + 라디오 `conflict.number`/`conflict.overwrite`, 덮어쓰기를 고르면 [받기]가 D7을 연다), 받다 만 파일(neutral `conflict.partial.*` + [처음부터 다시 받기]), 조건(화질·구간)이 다른 `.part`(neutral `conflict.partialOther`), 받다 만 녹화(neutral `conflict.partialRecording.*`, 버튼 없음. 늘 번호 이름 `freeFileName`으로 받고 `restart = false`, `onExisting = skip`이며 그때는 같은 이름 파일 안내·라디오를 띄우지 않고 "처음부터"·"이어받기"도 없다. 빈 번호 이름이 없으면 [받기] 비활성 + 사유 `conflict.noFreeName.body`(녹화 안내 본문 자리, 같은 이름 파일 + 번호 붙이기면 라디오 아래). 근거 `core.md` 61·`app.md` 78), 이미 목록에 있음(neutral `conflict.inQueue` + [목록에서 보기], [받기] 비활성 + 사유), 본인 영상 아님(danger `notOwnContent`, [받기] 비활성 + 사유), 종류 차단 B5(warning "지금 받을 수 없는 종류예요: {kind}", [받기] 비활성). 본인 영상 아님(danger)은 둘째 문장(편집자 안내)·두 채널 행·caption `account.lastSeen`·Notice 안 [다시 불러오기] 하나(바닥 [닫기]와 겹치는 [닫기]는 없다). 맡은 채널 영상은 경고 없이 메타 조각 `delegated.title`만 | `app.md` §6.4, README D41, `G-OUTAGE-R12` |
-| 바닥 | [닫기](secondary) [받기 ⌘↩](primary, 층의 유일한 채움). `position: sticky; bottom: 0`(카드가 길어도 보인다, foundations §8) | README D42(불러오기는 테두리), `A-FEAT-D11` |
+| 바닥 | [닫기](secondary) [받기](primary, 층의 유일한 채움) + 단추 밖 바로 뒤 보조 힌트 ⌘↩(같은 줄에 들어갈 때만, DC-08 ③). `position: sticky; bottom: 0`(카드가 길어도 보인다, foundations §8) | README D42(불러오기는 테두리), `A-FEAT-D11` |
 
 ---
 
@@ -444,29 +444,32 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 
 ## 8. 키보드와 단축키
 
+비고 칸에 `/help` 행 표시가 있는 행이 Worker `/help`의 "키보드 단축키" 절(`help/shortcuts.md`)이다. 행 수·순서·키 표기가 이 표와 같은지 `worker-gen.mjs --check help`가 본다(DC-08 ②, T08.10).
+
 | 키(macOS / 그 외) | 동작 | 비고 |
 |---|---|---|
-| ⌘L / Ctrl+L | 입력줄로 포커스 | |
-| ⌘V / Ctrl+V(입력칸 밖) | 입력줄에 붙여넣고 불러오기 | §7. 힌트 표기는 `{paste}` |
+| ⌘L / Ctrl+L | 입력줄로 포커스 | 주소 칸 `aria-keyshortcuts`(툴팁 없음, DC-08 ①). `/help` 행 |
+| ⌘V / Ctrl+V(입력칸 밖) | 입력줄에 붙여넣고 불러오기 | §7. 힌트 표기는 `{paste}`. `/help` 행 |
 | Enter(입력줄) | 불러오기 | `<form>` 제출 |
-| ⌘↩ / Ctrl+Enter(카드) | 받기 | IME 가드 뒤에만. 버튼 안 `kbd` 힌트 |
-| Esc | 가장 안쪽부터: 불러오기 취소 → 카드 닫기 → 대화상자(안전한 쪽) → 설정에서 뒤로 | 구간 편집 화면이 열려 있으면 그 안(끌기 취소 → 전체 화면 → 화면 닫기)이 사다리 맨 안쪽이다. 메뉴·토스트는 Esc로 닫힌다(토스트는 포커스가 안에 있을 때만) |
-| ⌘, / Ctrl+, | 설정 | macOS는 메뉴 가속키가 먼저 받는다(`platform.md`) |
-| 목록: ↑↓ | 항목 이동(roving tabindex) | K16 |
-| 목록: Space | 일시정지 ↔ 이어받기 | |
-| 목록: Enter | 완료 항목은 [열기], 그 밖은 첫 동작 버튼 | |
-| 목록: Delete | 종료 항목은 목록에서 지우기(되돌리기 토스트), 진행 항목은 취소(D2) | |
+| ⌘↩ / Ctrl+Enter(카드) | 받기 | IME 가드 뒤에만. 단추 밖 보조 힌트 + 툴팁·`aria-keyshortcuts`(DC-08 ③, ADR-0054). `/help` 행 |
+| Esc | 가장 안쪽부터: 불러오기 취소 → 카드 닫기 → 대화상자(안전한 쪽) → 설정에서 뒤로 | 구간 편집 화면이 열려 있으면 그 안(끌기 취소 → 전체 화면 → 화면 닫기)이 사다리 맨 안쪽이다. 메뉴·토스트는 Esc로 닫힌다(토스트는 포커스가 안에 있을 때만). `/help` 행 |
+| ⌘, / Ctrl+, | 설정 | macOS는 메뉴 가속키가 먼저 받는다(`platform.md`). 톱니 툴팁 "설정(⌘,)"·`aria-keyshortcuts`(DC-08 ①). `/help` 행 |
+| ⌘Z / Ctrl+Z | 보이는 되돌리기 토스트의 [되돌리기] | 대기열 안 토스트·닫혀 확정된 것은 되돌리지 않는다. 글 칸·대화상자·구간 편집 화면에서는 가로채지 않는다. [되돌리기] 툴팁·`aria-keyshortcuts`(DC-08 ①·④, ADR-0054). `/help` 행 |
+| 목록: ↑↓ | 항목 이동(roving tabindex) | K16. `/help` 행 |
+| 목록: Space | 일시정지 ↔ 이어받기 | `/help` 행 |
+| 목록: Enter | 완료 항목은 [열기], 그 밖은 첫 동작 버튼 | `/help` 행 |
+| 목록: Delete | 종료 항목은 목록에서 지우기(되돌리기 토스트), 진행 항목은 취소(D2) | `/help` 행 |
 | 구간 편집 화면: I / O | 영상 보기 위치를 시작·끝으로 찍기 | 칸 밖 어디서나(영상·손잡이·뿌리·조작 줄과 머리의 모든 단추·반복 토글·범위 막대, 영상과 결합한 뒤). 수식 키가 있거나 입력칸 위(글자 입력)면 처리하지 않는다. 키를 누르고 있을 때(반복)는 거른다. `e.code`로 판정해 한글 자판에서도 동작한다 |
 | 구간 편집 화면: Space | 영상 보기 ↔ 일시정지 | 손잡이·시간 영역·범위 막대·뿌리에서(영상 위는 영상 컨트롤 몫, 단추·반복 토글은 자기를 누른다) |
 | 구간 편집 화면: ←/→ | 손잡이 위: 손잡이 이동(Shift ×10, ↑↓·PageUp/Down·Home/End 포함). 범위 막대 위: 보이는 범위 이동. 칸 위: 캐럿. 그 밖(단추·반복 토글·시간 영역·뿌리): 영상 보기 위치 ∓5초 | 영상 위는 네이티브. Alt·Ctrl·Meta 조합은 처리하지 않는다(창·OS 몫) |
 | 구간 편집 화면: Esc | 편집 화면을 닫는다(초안을 버린다, 확인 없음). 카드는 닫지 않는다 | 순서(첫 줄 `isImeKey`): 길게 누른 Esc는 거르기만 → 영상이 전체 화면이면 웹뷰 몫(전파만 막는다) → 화면 닫기. 포커스가 `body`에 떨어져도 Esc 사다리 맨 안쪽 처리기가 같은 규칙으로 받는다 |
-| 구간 편집 화면: ⌘↩ / Ctrl+Enter | [구간 적용하기] | 성공·실패와 관계없이 `preventDefault` + `stopPropagation`(카드의 [받기]가 같은 키로 받지 않게). 열려 있는 동안 ⌘L·⌘,·붙여넣기·드롭·macOS 메뉴 "설정…"은 무시한다 |
+| 구간 편집 화면: ⌘↩ / Ctrl+Enter | [구간 적용하기] | 성공·실패와 관계없이 `preventDefault` + `stopPropagation`(카드의 [받기]가 같은 키로 받지 않게). 열려 있는 동안 ⌘L·⌘,·붙여넣기·드롭·macOS 메뉴 "설정…"은 무시한다. `/help` 행 |
 | 구간 편집 화면의 시각 칸: ↑ / ↓ | 그 칸 시각을 1초 미루기 / 당기기. 미리보기가 붙어 있으면 영상도 그 시각으로(길게 누르면 뗄 때 한 번) | 수식 키·IME 조합 중에는 처리하지 않는다. 칸을 못 읽으면 값만 그대로(캐럿은 튀지 않는다). 칸 값 편집의 가속기라 규칙 1(모든 동작에 버튼)을 깨지 않는다(preview-ux2 PS4) |
 | Tab / Shift+Tab | 시각 순서대로. 양수 `tabindex` 금지 | `G-INTER-FC1` |
 | ⌘W·⌘M·⌘Q / Alt+F4 | OS 창 동작. ⌘Q는 `request_quit` 가드 | `platform.md` NS-14 |
 
 규칙:
-1. **모든 동작에 버튼이 있다.** 단축키는 보조 힌트다(brief §6.7-7). 힌트 표기는 버튼 라벨 뒤 `Kbd`(caption 12, `--radius-badge`, `--surface-2`)이고 OS별 기호(`⌘`·`⇧`·`↩` / `Ctrl`·`Shift`·`Enter`)는 `platform.md` §6 표에서만 온다(이 문서의 `⌘V`·`⌘↩`는 macOS 예시다). 강제: `design-copy` DC9(단축키 기호가 copy deck 문자열에 직접 박히지 않음), `frontend`.
+1. **모든 동작에 버튼이 있다.** 단축키는 보조 힌트다(brief §6.7-7). 단축키는 세 곳에서 알린다: 툴팁 `{label}({key})`(`shortcut.hint.label`)·`aria-keyshortcuts`·도움말(DC-08 ①, ADR-0054). [받기]·[구간 적용하기]는 단추 **밖** 바로 뒤에 보조 힌트 `Kbd`(caption 12, `--radius-badge`, `--surface-2`, `aria-hidden`)를 두고, 단추가 꺼지거나 막히거나 바쁘면, 또는 같은 줄에 온전히 들어가지 않으면 숨긴다(단추 안에는 칩을 두지 않는다). OS별 표기(`⌘`·`⇧`·`↩` / `Ctrl`·`Shift`·`Enter`)는 `platform.md` §6 표에서만 온다(이 문서의 `⌘V`·`⌘↩`는 macOS 예시다). 강제: `design-copy` DC9(단축키 기호가 copy deck 문자열에 직접 박히지 않음), `frontend`.
 2. **창·문서 수준 keydown은 첫 줄에서 `isImeKey(e)`(`isComposing || keyCode === 229`)를 거른다**(`G-IME-R4`). 강제: `design-lint` DX(keydown 핸들러 파일이 `isImeKey`를 import하는지 grep), `frontend`(옛 순서 합성 테스트).
 3. 브라우저 키(F5·Ctrl+R·Ctrl+F·Ctrl+P·F12·Alt+←→, macOS ⌘R·⌘P·⌘F·⌘[ ])는 막는다. 편집 키는 절대 막지 않는다. 목록은 `platform.md`(NS-2). 강제: `e2e-web`.
 4. 메뉴(`Menu`)는 ↑↓·Home·End·Enter·Space·Esc, 글자 타이핑 점프 없음. 비활성 항목은 `aria-disabled`로 닿을 수 있다(`A-PRIM-X4` 해소). 강제: `frontend`.
@@ -739,7 +742,7 @@ Worker 쪽 확인 페이지(`loginWarning` + [계속], 확인 코드 없음)와 
 │ (카드 안 경고 Notice, 있을 때만)                                        │
 │ 16                                                                   │
 │──────────────────────────────────────────────────────────────────────│
-│ 12                                             [닫기]  8  [받기 ⌘↩]   │ 바닥 52(패딩 12), secondary · primary, sticky bottom 0
+│ 12                                         [닫기]  8  [받기] 8 ⌘↩     │ 바닥 52(패딩 12), secondary · primary, sticky bottom 0
 └──────────────────────────────────────────────────────────────────────┘
   (카드가 열려 있으면 힌트·최근 영상은 숨기고, 다운로드 섹션은 카드 아래 24에서 이어진다)
 ```

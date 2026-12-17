@@ -39,8 +39,8 @@ Banner·InlineAlert·ConflictNotice·JobItem 오류 블록·blocked 줄·Clipboa
 |---|---|---|---|
 | hover | **유령 버튼·아이콘 버튼·메뉴 항목·최근 목록 행만** `--surface-2` 채움. 테두리 버튼·주 버튼·입력칸·스위치·라디오 행·설정 행은 hover 없음. hover는 배경만 바꾸고 테두리·글자색·크기·표시 여부를 바꾸지 않는다 | README D21, `E-DESK-R30`(Evil Martians: 스타일 버튼·표 행은 hover 없음, 유령·드롭다운 항목은 있음), `G-INPUT-IN1`·`G-INPUT-IN7`, `A-PRIM-T1`(hover가 invalid 테두리를 덮던 특이도 버그는 hover가 테두리를 안 건드리면 사라진다) | `design-lint`(`:hover` 규칙이 `display`·`visibility`·`opacity`·`border-color`·`color`·크기를 바꾸면 실패), `frontend`(ui.css 스냅샷: hover 허용 selector 4종만) |
 | pressed(`:active`) | **모든 대화형 컨트롤**에 있고 hover와 다른 면이다. 채움 버튼 `--accent-pressed`, 테두리 버튼 `--surface-2`(hover가 없어 구별된다), 유령·아이콘 버튼·메뉴 항목·라디오 행·최근 목록 행 `--surface-pressed`, 위험 톤은 `--danger-soft`(hover는 `--surface-2`). 눌림 면 위 글자는 `--fg`, 아이콘은 `--fg-muted`. 전환 `--motion-fast` | `E-APPLE-21`(커스텀 버튼엔 눌림 상태), `G-INPUT-IN7`, `A-PRIM-B3`(active가 secondary에만 있었다), foundations §12-11(라이트에서 눌림 = hover이던 결함) | `frontend`(컴포넌트별 `:active` 규칙 존재 스냅샷), `design-gallery`(hover ≠ pressed 계산값) |
-| focus-visible | 전역 한 줄 `:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }`. 컴포넌트는 포커스 스타일을 재정의하지 않는다. 입력칸도 같다(테두리색을 바꾸지 않는다). `[data-focus-container]:focus-visible { outline: none }`이 유일한 예외(화면 제목 `h1`·카드 제목·대화상자 컨테이너처럼 프로그램이 포커스를 옮기는 비대화형 요소에만 이 속성을 단다. `[tabindex="-1"]` 전체가 아니다: roving tabindex 행이 `-1`일 때 링이 사라지지 않게) | README D20, brief §6.7-1, `A-PRIM-F1`~`F7`(구현 1 + 재정의 5 + 끄기 5 → 1), `E-KO-25`(forced-colors에서 box-shadow는 사라지고 outline은 남는다) | `design-lint` DL8·DL9(`outline: none` 0개(예외 selector 하나), `:focus-visible`에 `box-shadow` 0개, 컴포넌트 CSS에 `:focus` selector 0개), `design-gallery`(forced-colors axe) |
-| disabled | 전용 색 `--fg-disabled`, 면 `--surface-2`(채움·입력) 또는 투명(유령), 테두리 `--separator`. `opacity`로 흐리지 않는다. 커서 `default`(앱은 모두 default). 사유가 있으면 `aria-disabled` + `aria-describedby`로 사유 요소를 잇고 포커스를 유지한다 | README D21, brief §6.5-4·§6.9-9, `foundations.md §1` 규칙 5, `A-PRIM-SW1`(켜진 채 비활성이 활성처럼 보였다) | `design-lint`(`opacity`로 비활성 금지: `[disabled]` 규칙 안 `opacity` 0개), `frontend`(aria-disabled 요소는 클릭 무시 + 포커스 가능 테스트) |
+| focus-visible | 전역 한 줄 `:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }`(forced에서는 `outline-color: Highlight`, ADR-0055). 컴포넌트는 포커스 스타일을 재정의하지 않는다. 입력칸도 같다(테두리색을 바꾸지 않는다). `[data-focus-container]:focus-visible { outline: none }`이 유일한 예외(화면 제목 `h1`·카드 제목·대화상자 컨테이너처럼 프로그램이 포커스를 옮기는 비대화형 요소에만 이 속성을 단다. `[tabindex="-1"]` 전체가 아니다: roving tabindex 행이 `-1`일 때 링이 사라지지 않게) | README D20, brief §6.7-1, `A-PRIM-F1`~`F7`(구현 1 + 재정의 5 + 끄기 5 → 1), `E-KO-25`(forced-colors에서 box-shadow는 사라지고 outline은 남는다) | `design-lint` DL8·DL9(`outline: none` 0개(예외 selector 하나), `:focus-visible`에 `box-shadow` 0개, 컴포넌트 CSS에 `:focus` selector 0개), `design-gallery`(forced-colors axe) |
+| disabled | 전용 색 `--fg-disabled`, 면 `--surface-2`(채움·입력) 또는 투명(유령), 테두리 `--separator`. `opacity`로 흐리지 않는다. 커서 `default`(앱은 모두 default). 사유가 있으면 `aria-disabled` + `aria-describedby`로 사유 요소를 잇고 포커스를 유지한다. 막힘(`aria-disabled`)은 꺼짐(`disabled`)과 **같은 모양**이다(아이콘 단추·유령 단추 포함, 불러오는 중 제외). 사유 요소는 조작 상자 가까이(세로 간격 `--space-8` 이하 또는 같은 줄)에 두고, 묶음 전체가 꺼진 까닭이면 묶음 바로 다음 형제로 둔다. forced에서는 경계(테두리·윤곽)도 `GrayText`다(DC-13, forced 서명은 ADR-0055) | README D21, brief §6.5-4·§6.9-9, `foundations.md §1` 규칙 5, `A-PRIM-SW1`(켜진 채 비활성이 활성처럼 보였다) | `design-lint`(`opacity`로 비활성 금지: `[disabled]` 규칙 안 `opacity` 0개), `frontend`(aria-disabled 요소는 클릭 무시 + 포커스 가능 테스트, `disabledReason.test.ts`: aria-disabled에 aria-describedby), 검증 하네스 `state/disabled-pair`·`state/disabled-boundary` |
 | loading | Button만(§2.1). 폭을 유지하고 `aria-busy="true"` + `aria-disabled="true"`, 포커스 유지 | `A-PRIM-B4`(폭이 흔들리고 포커스를 잃었다) | `frontend` |
 | invalid | 입력류만. `aria-invalid="true"` + 테두리 `--danger-ink` + **`aria-describedby`로 오류 문구 필수**(타입이 강제). 색 하나만으로 전하지 않는다 | brief §6.5-1, `A-PRIM-T2`, `E-KO-23`(오류 테두리 3:1은 foundations §2.4 통과) | `frontend`(svelte-check: `invalid: true`면 `aria-describedby: string` 필수) |
 | readonly | 입력류만. 면 `--surface-2` + 1px `--border-strong`, 글자 `--fg`, 커서 `default`. 편집 가능한 칸(`--surface`)·비활성(`--separator` 테두리·`--fg-disabled`)과 다르다 | `A-PRIM-T3`(읽기 전용이 비활성처럼 회색이었다), `web.md` §5.1-1(휴대폰 안내의 주소 칸을 비기술 사용자가 고치려 하지 않게) | `frontend` |
@@ -93,7 +93,7 @@ Banner·InlineAlert·ConflictNotice·JobItem 오류 블록·blocked 줄·Clipboa
 
 ### 2.1 Button
 
-**해부**: `[아이콘 16]? [글자] [Kbd 힌트]?`를 가운데 정렬한 `<button>`. 글자는 `.btn-label`(`inline-flex; gap: var(--space-8)`)이 Kbd와 함께 감싼다(글자 뒤 8을 margin 꼼수 없이 표현, `A-PRIM-B9`). `type="button"` 기본.
+**해부**: `[아이콘 16]? [글자]`를 가운데 정렬한 `<button>`. 글자는 `.btn-label`(`inline-flex; gap: var(--space-8)`)이 감싼다. `kbd`를 주면 단추 **밖** 바로 뒤 형제 `<span class="kbd-hint" aria-hidden="true">`에 Kbd 힌트를 그린다(단추 상자와 겹치지 않음, 거리 = 부모 줄의 gap). 단추가 `disabled`·`aria-disabled`·`loading`이거나 힌트가 같은 줄에 온전히 들어가지 않으면(줄바꿈·부모 상자 넘침·단추 크기 변화) `hidden`이다(DC-08 ③, ADR-0054). 단추에는 `title` 툴팁 `{label}({key})`와 `aria-keyshortcuts`를 호출부가 단다. `type="button"` 기본.
 
 **API**
 ```ts
@@ -102,7 +102,7 @@ type ButtonProps = HTMLButtonAttributes & {
   tone?: 'neutral' | 'danger';                   // 기본 neutral. primary+danger는 타입 오류
   size?: 'sm' | 'md' | 'lg';                     // 기본 md. lg는 icon 불가
   icon?: IconName;                               // 글자 앞 16px. children 없이 icon만은 타입 오류(→ IconButton)
-  kbd?: string;                                  // 단축키 힌트. aria-hidden
+  kbd?: string;                                  // 단축키 힌트. 단추 밖 형제, aria-hidden(ADR-0054)
   loading?: boolean;                             // aria-busy + aria-disabled, 폭 유지
   disabled?: boolean;                            // primary에는 없다(타입 오류). 대신 loading 또는 aria-disabled+사유
   children: Snippet;                             // 필수(접근 이름)
@@ -124,7 +124,7 @@ type ButtonProps = HTMLButtonAttributes & {
 
 **치수**: §1.2. 높이는 `min-height`(글자 크기 설정 ×2.0에서 늘어난다, README D28), 반경 `--radius-control`, `min-width: var(--hit-min)`, 아이콘-글자 gap `--space-4`, 글자 `--weight-regular`(600은 lg만, `A-PRIM-B7`), `white-space: nowrap`(라벨 안에서는 줄바꿈하지 않고 버튼 묶음 `.actions { flex-wrap: wrap }`이 다음 줄로 넘긴다). **끝자리 보정**: 테두리 단추는 상자 가장자리가, 줄 시작 링크는 글자 잉크가 열 정렬선에 그대로 선다(보정 없음, DC-14 14.5). 열·행·버튼 줄의 끝(오른쪽 끝 또는 왼쪽 끝)에 오는 유령 버튼만 `.btn-ghost.edge-end { margin-inline-end: calc(0px - var(--space-6)) }`(왼쪽 끝은 `.edge-start`)로 글자 가장자리를 정렬선에 맞춘다(foundations §4 `calc()` 정책). 호출부가 클래스를 준다.
 
-**접근성**: 이름 = `children` 글자(아이콘·Kbd는 `aria-hidden`). `loading`이면 `aria-busy="true"`·`aria-disabled="true"`이고 컴포넌트 안에서 클릭을 막는다(호출부 가드 불필요, B5). `aria-disabled`이면 반드시 `aria-describedby`로 사유를 잇는다(brief §6.9-9, 타입 `{ 'aria-disabled': true; 'aria-describedby': string }`).
+**접근성**: 이름 = `children` 글자(아이콘은 `aria-hidden`, Kbd 힌트는 단추 밖이라 이름에 들지 않는다). `loading`이면 `aria-busy="true"`·`aria-disabled="true"`이고 컴포넌트 안에서 클릭을 막는다(호출부 가드 불필요, B5). `aria-disabled`이면 반드시 `aria-describedby`로 사유를 잇는다(brief §6.9-9, 타입 `{ 'aria-disabled': true; 'aria-describedby': string }`).
 
 **규칙**
 - 채움(`primary`)은 **포커스할 수 있는 층마다 하나**다([받기]·랜딩 CTA·대화상자의 오른쪽 버튼·로그인 화면의 주 버튼). 대화상자가 열려 뒤가 `inert`면 뒤의 [받기]는 셈에서 빠진다. 홈의 [불러오기]는 같은 층에 다른 채움이 없으면(카드 없는 홈) `primary`, 카드가 [받기]를 보이면 `secondary`, 불러오는 중 300ms가 지나면 늘 `secondary`다(같은 요소의 class만 바뀐다: DOM·포커스·폭 그대로, DC-14 14.2). 강제: `design-gallery`(`inert`가 아닌 요소 중 `.btn-primary` ≤ 1), `frontend`, 검증 하네스 `variant/primary-count`.
@@ -595,7 +595,7 @@ type SkeletonProps = {
 
 ### 2.23 Kbd
 
-**해부**: `<kbd>` `min-height: var(--badge-h)` 18, 패딩 `0 var(--space-4)`, `--text-caption`/`--leading-caption`(12, 11px 결함 K1 해소) 400, 면 `--surface-2`, 글자 `--fg-muted`, 반경 `--radius-badge`, `--font-sans`(⌘·↩ 기호). 채움 버튼 안에서는 면 투명 + 1px `--on-accent` 테두리 + `--on-accent` 글자. 버튼 안 힌트는 `aria-hidden`(Button이 감싼다), 도움말 본문의 Kbd는 그대로 읽힌다. 표기(⌘/Ctrl)는 `platform.md`.
+**해부**: `<kbd>` `min-height: var(--badge-h)` 18, 패딩 `0 var(--space-4)`, `--text-caption` 12 / `--leading-caption` 16(11px 결함 K1 해소) 400, 면 `--surface-2`, 글자 `--fg-muted`, 반경 `--radius-badge`, `--font-sans`(⌘·↩ 기호). 단추 힌트는 늘 단추 밖 형제(`.kbd-hint`, `aria-hidden`)라 채움 면 위에 놓이지 않는다(DC-08 ③, ADR-0054). macOS 기호 ⌘·↩·⌥·⇧ 뒤에는 U+FE0E(텍스트 표현)를 붙여 컬러 글리프로 그려지지 않게 한다(`textGlyphs`). 도움말 본문의 Kbd는 그대로 읽힌다. 표기(⌘/Ctrl)는 `platform.md`.
 
 ### 2.24 Icon
 
@@ -778,20 +778,22 @@ Worker: `<a href>`(사이트 링크 규칙, web.md).
 
 | 컴포넌트 | forced-colors | contrast: more | reduce |
 |---|---|---|---|
-| Button primary | 면 `Highlight`, 글자 `HighlightText`, 1px `CanvasText` 테두리 | 토큰이 처리 | 눌림 전환 유지 |
+| Button primary | 면 `Highlight`, 글자 `HighlightText`, 1px `CanvasText` 테두리. 눌림·hover·불러오는 중도 `Highlight` 면을 지킨다. 막힘(불러오는 중 아님)은 면 `Canvas` + 테두리·글자 `GrayText`. 라벨 상자 `.btn-label`만 `forced-color-adjust: none`이고 그 안 색은 상태별 시스템 색을 직접 적는다(보통 `ButtonText`, 꺼짐·막힘 `GrayText`, 채움·켜진 토글 `HighlightText`. Chromium 받침이 `HighlightText` 글자 밑에 `Canvas` 사각형을 그리지 않게, DC-11 ①·③, ADR-0055) | 토큰이 처리 | 눌림 전환 유지 |
 | Button secondary·ghost, IconButton, Select, TextField, SecretField | `1px solid CanvasText`, 글자 `ButtonText`/`CanvasText`, 비활성 `GrayText`(단추·아이콘 단추는 꺼짐·잠깐 막힘의 테두리도 `GrayText`, 불러오는 중은 테두리 유지, ADR-0049). IconButton도 테두리가 있다(옆 버튼과 같은 모양) | `--border-strong`→`--fg` | — |
 | Switch | 켜짐 트랙 `Highlight` + 손잡이 `Canvas`, 꺼짐 트랙 `Canvas` + 1px `CanvasText` + 손잡이 `CanvasText`. Windows 상태 글자 `CanvasText`, 비활성일 때만 `GrayText`(ADR-0052) | — | 손잡이 이동 `--motion-fast` 유지(피드백) |
 | RadioGroup | 선택 행 `outline: 1px solid Highlight`, 점 `CanvasText` 테두리, 선택 점 `CanvasText` | `--separator`→`--fg` | — |
 | Disclosure·Menu·Dialog·Toast·Surface | 그룹·행 `1px solid CanvasText`, 떠 있는 것(`Menu`·`Dialog`·`Toast`) `2px solid CanvasText`(그림자는 사라진다) | — | 등장·퇴장 1ms(토큰) |
 | Notice | `1px solid CanvasText`, 아이콘은 톤 색을 남기지 않고 `color: inherit`로 곁 글자와 같은 시스템 색(토스트 포함, DC-12 12.1). 톤은 아이콘 모양(ⓘ·⚠·⊗)이 전한다 | 면 유지, 글자 `--fg` | — |
 | ProgressBar | 트랙 `1px solid CanvasText`, 채움 `Highlight`, `paused` 채움 `GrayText` + 오른쪽 `2px solid CanvasText` [잠정], `failed` 채움 `CanvasText`(+ 행의 ⊗), `waiting`·null 줄무늬는 `1px dashed CanvasText` 테두리로 대체(gradient none) | `1px solid var(--fg)` 테두리 | `--progress-tween` 1ms |
+| 토글 단추(`aria-pressed="true"`) | 면 `Highlight` + 글자·아이콘 `HighlightText`(hover·active 포함, 라벨 상자는 primary와 같은 `none` + 시스템 색, ADR-0055). 토글 아이콘 단추(SecretField 보기)는 면·테두리 `Highlight` + 아이콘 `HighlightText`. 보통 모드의 토글 아이콘 단추도 `.btn` 토글처럼 눌림 면 + 1px `--border-strong` 테두리다(꺼짐은 투명 테두리 자리, 두 단서, T11.4) | — | — |
+| 막힌 TextField·Select·꺼진 묶음의 라디오 | 테두리 `GrayText`, 선택 라디오 윤곽·점도 `GrayText`(켜진 것과 경계가 달라야 한다, DC-13 ④) | — | — |
 | Badge·Kbd·FieldRow 라벨 | `1px solid CanvasText`(배지·kbd), 라벨은 `CanvasText` | — | — |
 | Spinner·Icon·DropOverlay | `currentColor`, 오버레이 `2px dashed CanvasText` | — | Spinner `animation: none`, 호 유지 |
 | Skeleton·Toolbar | Skeleton은 테두리 없는 `CanvasText` 채움(ADR-0053, 꺼진 컨트롤·입력칸과 구별), 툴바 아래 `1px solid CanvasText` | — | 애니메이션이 없다 |
 | WatchPanel 화면 | `1px solid CanvasText` 윤곽(`<video>`·열리는 중 자리) | — | 애니메이션이 없다 |
 | EditorTimeline | 트랙 `Canvas` + `1px solid CanvasText`(흐림은 그리지 않는다), 띠·손잡이·범위 막대 구간 위치 `Highlight`, 손잡이 테두리 `CanvasText`, 지금 위치선·범위 막대 엄지 `CanvasText`, 화면 밖 손잡이 `Highlight` 면 + chevron `HighlightText` | 손잡이 모양·가장자리 chevron이 위치를 말한다(foundations §2.7) |
 | Link | 글자 `LinkText` + 밑줄, 테두리·면 없음 | 토큰이 처리 | — |
-| 포커스 링 | UA가 outline을 시스템 색으로 그린다 | — | — |
+| 포커스 링 | outline을 `Highlight`로 명시한다(2px, offset 2px. `.field-wrap` 겉 상자 링 포함, DC-11 ②) | — | — |
 
 ---
 
@@ -847,7 +849,7 @@ Worker: `<a href>`(사이트 링크 규칙, web.md).
 | B6 간격 리터럴 | | 해소 §1.2·§2.1(토큰) |
 | B7 굵기 500 | | 해소 §2.1(400, lg만 600) |
 | B8 아이콘만 Button | | 해소 §2.1(타입 오류) |
-| B9 kbd margin 꼼수 | | 해소 §2.1(`.btn-label` gap 8) |
+| B9 kbd margin 꼼수 | | 해소 §2.1(Kbd 힌트가 단추 밖 형제, ADR-0054) |
 | T1 invalid가 hover에 덮임 | P0 | 해소 §0.3·§2.3(입력칸 hover 없음) |
 | T2 invalid 색만 | | 해소 §0.3(describedby 필수) |
 | T3 readonly = disabled 모양 | | 해소 §0.3 |

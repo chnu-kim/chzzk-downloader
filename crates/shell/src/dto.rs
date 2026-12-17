@@ -230,11 +230,13 @@ pub enum HelpId {
     Editors,
     LoginDenied,
     Cli,
+    /// 키보드 단축키 절(DC-08 ②). 앱이 링크하지 않아도 `ids.json`과 같은 닫힌 집합이다
+    Shortcuts,
 }
 
 impl HelpId {
     /// 모든 주제(`ids.json` 대조용)
-    pub const ALL: [HelpId; 10] = [
+    pub const ALL: [HelpId; 11] = [
         HelpId::Cookie,
         HelpId::DiskFull,
         HelpId::InstallMac,
@@ -245,6 +247,7 @@ impl HelpId {
         HelpId::Editors,
         HelpId::LoginDenied,
         HelpId::Cli,
+        HelpId::Shortcuts,
     ];
 
     /// 앵커 글자(= serde 값). 주소의 `#` 뒤에 그대로 붙는다
@@ -260,6 +263,7 @@ impl HelpId {
             HelpId::Editors => "editors",
             HelpId::LoginDenied => "login-denied",
             HelpId::Cli => "cli",
+            HelpId::Shortcuts => "shortcuts",
         }
     }
 }

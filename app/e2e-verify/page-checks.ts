@@ -304,6 +304,8 @@ export function installHelpers(): void {
   // ───────── (c) forced-colors 글자 ─────────
   const forcedText = (out: StaticResult) => {
     if (!matchMedia('(forced-colors: active)').matches) return;
+    // 진행 중인 색 전환(막힘이 막 풀린 [받기]의 Canvas → Highlight 등, --motion-fast)은 끝난 상태로 잰다: 전환 중간 색을 결함으로 잡지 않게
+    for (const an of document.getAnimations()) if (an instanceof CSSTransition) an.finish();
     const canvas = systemColor('Canvas');
     const done = new Set<Element>();
     let n = 0;
@@ -336,6 +338,74 @@ export function installHelpers(): void {
       }
     }
     out.examined['forced-text'] = n;
+    forcedSystemOnly(out);
+    forcedPrimary(out);
+  };
+
+  // (c-2) forced-color-adjust: none인 요소의 색은 시스템 색뿐(DC-11 ① T11.2). 받침을 없애려고 none을 준 라벨 상자 안에
+  // 작성자 토큰 색(--accent-pressed·--surface-2·--focus 등)이 새면 고대비 테마와 무관한 색이 그려진다.
+  // 지금 상태(rest·aria-disabled·aria-busy·aria-pressed는 장면·갤러리에 있는 그대로)만 본다. hover·active·focus는 상호작용이라 여기서 만들지 않는다
+  const SYSTEM_KEYWORDS = ['Canvas', 'CanvasText', 'LinkText', 'VisitedText', 'ActiveText', 'ButtonFace', 'ButtonText', 'ButtonBorder', 'Field', 'FieldText', 'Highlight', 'HighlightText', 'SelectedItem', 'SelectedItemText', 'Mark', 'MarkText', 'GrayText'];
+  const forcedSystemOnly = (out: StaticResult) => {
+    const sys = new Set(SYSTEM_KEYWORDS.map((k) => hex(systemColor(k))));
+    let n = 0;
+    for (const el of document.querySelectorAll('body *')) {
+      const cs = getComputedStyle(el);
+      if (cs.forcedColorAdjust !== 'none' || !shown(el) || srOnly(el)) continue;
+      // 탐침 자신(systemColor가 잠깐 붙이는 div)은 이미 떼었다. 조상이 none이라 물려받은 요소도 본다
+      n++;
+      const bad: string[] = [];
+      const look = (label: string, v: string, drawn = true) => {
+        if (!drawn) return;
+        const c = rgba(v);
+        if (c[3] < 0.01) return;
+        if (!sys.has(hex(c))) bad.push(`${label} ${hex(c)}`);
+      };
+      look('color', cs.color, !(el instanceof SVGElement));
+      look('background', cs.backgroundColor);
+      const sides: [string, string, string][] = [
+        [cs.borderTopWidth, cs.borderTopStyle, cs.borderTopColor],
+        [cs.borderRightWidth, cs.borderRightStyle, cs.borderRightColor],
+        [cs.borderBottomWidth, cs.borderBottomStyle, cs.borderBottomColor],
+        [cs.borderLeftWidth, cs.borderLeftStyle, cs.borderLeftColor],
+      ];
+      sides.forEach(([w, st, c], k) => look(`border${k}`, c, parseFloat(w) > 0 && st !== 'none' && st !== 'hidden'));
+      look('outline', cs.outlineColor, cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0);
+      if (el instanceof SVGElement) {
+        if (cs.fill !== 'none') look('fill', cs.fill);
+        if (cs.stroke !== 'none') look('stroke', cs.stroke);
+      }
+      if (bad.length)
+        out.findings.push({ check: 'forced-text', kind: 'system-only', sc: '1.4.3/1.4.11', selector: sel(el), name: name(el).slice(0, 30), value: `forced-color-adjust: none 요소의 작성자 색: ${bad.join(', ')}` });
+    }
+    out.examined['forced-system-only'] = n;
+  };
+
+  // (c-3) 주 단추 forced 서명(DC-11 ③ T11.7): 막힘(불러오는 중 아님) = 면 Canvas·테두리 GrayText·글자 GrayText, 불러오는 중 = 면 Highlight,
+  // 켜짐 = 면 Highlight·글자 HighlightText
+  const forcedPrimary = (out: StaticResult) => {
+    const c = (k: string) => hex(systemColor(k));
+    let n = 0;
+    for (const el of document.querySelectorAll('.btn-primary')) {
+      if (!shown(el)) continue;
+      n++;
+      const cs = getComputedStyle(el);
+      const busy = el.getAttribute('aria-busy') === 'true';
+      const blocked = !busy && el.getAttribute('aria-disabled') === 'true';
+      const got = { bg: hex(rgba(cs.backgroundColor)), border: hex(rgba(cs.borderTopColor)), fg: hex(rgba(cs.color)) };
+      const want = blocked ? { bg: c('Canvas'), border: c('GrayText'), fg: c('GrayText') } : busy ? { bg: c('Highlight') } : { bg: c('Highlight'), fg: c('HighlightText') };
+      const off = Object.entries(want).filter(([k, v]) => got[k as keyof typeof got] !== v);
+      if (off.length)
+        out.findings.push({
+          check: 'forced-text',
+          kind: 'primary-signature',
+          sc: '1.4.11',
+          selector: sel(el),
+          name: name(el).slice(0, 30),
+          value: `${blocked ? '막힌' : busy ? '불러오는 중' : '켜진'} 주 단추: ${off.map(([k, v]) => `${k} ${got[k as keyof typeof got]} ≠ ${v}`).join(', ')}`,
+        });
+    }
+    out.examined['forced-primary'] = n;
   };
 
   // ───────── (g) 대상 크기 ─────────
@@ -496,6 +566,12 @@ export function installHelpers(): void {
         else if (parseFloat(cs.outlineOffset) <= 0 && c === el) {
           const own = rgba(cs.backgroundColor);
           if (own[3] >= 0.5 && ratio(oc, own) < 3) info.problems.push({ kind: 'ring-low-contrast', sc: '1.4.11', value: `링 ${hex(oc)} / 요소 면 ${hex(own)} 대비 ${ratio(oc, own).toFixed(2)}:1 < 3(offset 0)` });
+        }
+        // forced: 링은 시스템 색(CanvasText·Highlight), 2px 이상·간격 2px 이상으로 채운 면과 떨어진다(DC-11 ② T11.6)
+        if (forced) {
+          const okColor = [systemColor('CanvasText'), systemColor('Highlight')].some((k) => hex(k) === hex(oc));
+          if (!okColor || ow < 2 || parseFloat(cs.outlineOffset) < 2)
+            info.problems.push({ kind: 'forced-ring', sc: '2.4.7', value: `forced 링 ${hex(oc)} ${ow}px offset ${cs.outlineOffset}(CanvasText·Highlight, 2px·2px 이상이어야)` });
         }
         // 링이 자르는 조상(overflow ≠ visible) 안에서 네 변 모두 잘리면 안 보인다
         const ext = parseFloat(cs.outlineOffset) + ow;

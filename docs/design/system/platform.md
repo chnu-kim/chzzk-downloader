@@ -169,7 +169,7 @@
 | `Mod` | macOS `Cmd`(⌘), Windows·Linux `Ctrl` | app.md §10, HIG 표준 단축키(v-desk §2.3) | `frontend`(플랫폼 인자 골든) |
 | 표기(macOS) | 기호만, 더하기 없음: `⌘V` `⌘↩` `⌘,` `⇧⌘Z` `⌃⌘F`. 수식 순서 ⌃ ⌥ ⇧ ⌘ | HIG keyboards 표준 표기(v-desk §2.3 "⌘Q, ⌘W, ⌘M, ⌘H, ⌥⌘H, ⌘,, ⌘Z, ⇧⌘Z, ⌘?, ⌃⌘F") | `frontend`(`formatShortcut` 골든) |
 | 표기(Windows·Linux) | 이름 + `+`: `Ctrl+V` `Ctrl+Enter` `Ctrl+,` `Ctrl+Shift+Z` [잠정] 확인: Microsoft 스타일 가이드 원문(이번 조사에서 열람 없음) | Windows 관례(판단). 틀리면 `formatShortcut` 한 곳만 바뀐다 | `frontend` 골든 |
-| 위치 | 단축키 표기는 **보조 힌트**다. `<kbd>`(`--text-caption` 12px, `--radius-badge`)로 버튼 라벨 옆이나 힌트 문장 안에 두고 `aria-hidden`으로 감싼다(버튼 이름이 "받기"로 남게) | brief §6.7-7, app.md 구현 중 변경 44(라) | `frontend`(접근 이름 테스트) |
+| 위치 | 단축키 표기는 **보조 힌트**다. `<kbd>`(`--text-caption` 12px, `--radius-badge`)를 단추 **밖** 바로 뒤 형제(`.kbd-hint`, `aria-hidden`)나 힌트 문장 안에 둔다(버튼 이름이 "받기"로 남는다). 단추에는 툴팁 `{label}({key})`(`shortcut.hint.label`)와 `aria-keyshortcuts`(`Control+Enter`/`Meta+Enter` 꼴)를 단다. 도움말 `/help#shortcuts`가 전체 표다(DC-08, ADR-0054) | brief §6.7-7, app.md 구현 중 변경 44(라)·152 | `frontend`(접근 이름·골든 3 OS 테스트) |
 | 힌트 문장 | `url.pasteHint` "{paste}로 붙여넣으면 바로 불러와요"의 `{paste}`를 §20 표의 표기(`⌘V` / `Ctrl+V`)로 채운다. 쿠키 안내의 `{devtools}`도 같다(`⌥⌘I` / `F12`) | judgment §2.2-2, `content.md` §15.1 | `design-copy` DC9(OS 문자열은 분기 객체에만) |
 | macOS 메뉴 가속키 | 메뉴에 `⌘,`가 있으면 AppKit이 먼저 소비해 웹뷰 `keydown`이 오지 않는다 → 설정은 `on_menu_event` → 프런트 이벤트 경로. Windows·Linux는 `keydown`. 두 경로가 동시에 오지 않는다 [잠정] 확인: §21 M8 | g-shell §4.3 | `tauri`(IPC: 메뉴 이벤트 → `menu-settings`) |
 | IME 중 키 | 모든 창·문서 수준 `keydown`은 첫 줄에서 `isImeKey(e)`를 본다(§17) | `G-IME-R4` | `frontend`, `design-lint`(확장 요청) |

@@ -280,6 +280,14 @@
   background: var(--surface-2);
   color: var(--fg);
 }
+/* 토글 아이콘 단추(aria-pressed, SecretField 보기): 켜짐은 .btn 토글과 같은 눌림 면 + 1px 테두리. 면 하나만 바뀌면
+   대비 더·고대비에서 상태가 한 단서뿐이다(DC-11 ② T11.4). 테두리 자리는 늘 두어 켜도 크기가 그대로다 */
+.icon-btn[aria-pressed] {
+  border: 1px solid transparent;
+}
+.icon-btn[aria-pressed="true"] {
+  border-color: var(--border-strong);
+}
 .icon-btn:not([disabled]):not([aria-disabled="true"]):hover {
   background: var(--surface-2);
 }
@@ -1339,10 +1347,12 @@
   line-height: var(--leading-caption);
   font-weight: var(--weight-regular);
 }
-.btn-primary .kbd {
-  background: transparent;
-  border: 1px solid var(--on-accent);
-  color: var(--on-accent);
+/* 단추 밖 단축키 힌트(DC-08 ③, AD-29): 단추 바로 뒤 형제로 같은 줄 가운데에 선다. 단추 안 kbd 변형은 없다(채움 위 칩 없음).
+   안 들어가면 Button이 hidden으로 숨긴다(줄 높이를 늘리지 않는다) */
+.kbd-hint {
+  flex: none;
+  align-self: center;
+  white-space: nowrap;
 }
 
 .progress {
@@ -1526,22 +1536,50 @@
   .text-link {
     color: LinkText;
   }
-  /* 토글 켜짐: Highlight 면 + HighlightText(2px Highlight 윤곽은 포커스 outline과 구별되지 않는다) */
-  .btn[aria-pressed="true"] {
+  /* 주 단추·켜진 토글: Highlight 면 + HighlightText(DC-11 ①, AD-30. 2px Highlight 윤곽은 포커스 outline과 구별되지 않는다).
+     눌림(:active)·올림(:hover)·불러오는 중(aria-busy)에도 면을 잃지 않게 상태 규칙보다 높은 특이도로 다시 적는다 */
+  .btn-primary,
+  .btn-primary:not([disabled], [aria-disabled="true"]):active,
+  .btn-primary[aria-busy="true"][aria-disabled="true"],
+  .btn[aria-pressed="true"],
+  .btn[aria-pressed="true"]:not([disabled], [aria-disabled="true"]):hover,
+  .btn[aria-pressed="true"]:not([disabled], [aria-disabled="true"]):active {
     background: Highlight;
     color: HighlightText;
   }
-  .btn[aria-pressed="true"] .icon,
-  .btn-ghost[aria-pressed="true"] .icon {
+  /* 받침(backplate) 없애기는 글자 상자에만(DC-11 ①): Chromium은 auto인 글자 밑에 Canvas 받침을 깔아 Highlight 면 위 HighlightText 글자를
+     흰 사각형으로 만든다(DF-01·DF-02). 단추 상자(면·테두리·포커스 링)는 auto로 두어 시스템이 칠한다.
+     none인 라벨 상자 안에는 작성자 색이 새지 않게 글자·아이콘 색을 단추의 시스템 색에서 물려받는다(T11.2) */
+  .btn-label {
+    forced-color-adjust: none;
+  }
+  /* 단추의 color는 상태 규칙의 특이도에 따라 작성자 var 값이 계산값으로 남을 수 있어(tone-danger·유령 막힘) 물려받지 않고
+     상태별 시스템 색을 직접 적는다: 보통 ButtonText, 꺼짐·막힘 GrayText, 채움·켜진 토글·불러오는 중 주 단추 HighlightText */
+  .btn .btn-label,
+  .btn .btn-label * {
+    color: ButtonText;
+  }
+  .btn:is([disabled], [aria-disabled="true"]):not([aria-busy="true"]) .btn-label,
+  .btn:is([disabled], [aria-disabled="true"]):not([aria-busy="true"]) .btn-label * {
+    color: GrayText;
+  }
+  .btn:is(.btn-primary, [aria-pressed="true"]):not([disabled], [aria-disabled="true"]) .btn-label,
+  .btn:is(.btn-primary, [aria-pressed="true"]):not([disabled], [aria-disabled="true"]) .btn-label *,
+  .btn.btn-primary[aria-busy="true"] .btn-label,
+  .btn.btn-primary[aria-busy="true"] .btn-label * {
     color: HighlightText;
   }
-  .btn-primary {
+  /* 막힌 주 단추(불러오는 중 아님): 면 Canvas, 테두리·글자 GrayText(DC-11 ③ = DC-13 ④ 꺼짐 서명) */
+  /* 켜진 토글 아이콘 단추: 면·테두리 Highlight + 아이콘 HighlightText(svg는 부모 색을 물려받는다) */
+  .icon-btn[aria-pressed="true"]:not([disabled], [aria-disabled="true"]) {
     background: Highlight;
+    border-color: Highlight;
     color: HighlightText;
   }
-  .btn-primary .kbd {
-    border-color: HighlightText;
-    color: HighlightText;
+  .btn-primary[aria-disabled="true"]:not([aria-busy="true"]) {
+    background: Canvas;
+    border-color: GrayText;
+    color: GrayText;
   }
   /* 꺼진 단추는 글자뿐 아니라 경계도 GrayText다: 글자색만 다르면 고대비 사용자가 켜짐과 구별하기 어렵다
      (DC-14 표 forced 열 "꺼짐 경계 구별", [불러오기] aria-disabled). 불러오는 중(aria-busy)은 꺼짐이 아니라 경계를 그대로 둔다 */
@@ -1553,6 +1591,7 @@
   }
   .btn[disabled],
   .btn[aria-disabled="true"],
+  .btn.btn-ghost:is([disabled], [aria-disabled="true"]):not([aria-busy="true"]),
   .icon-btn[disabled],
   .icon-btn[aria-disabled="true"],
   .field[disabled],
@@ -1561,6 +1600,22 @@
   .menu-item[aria-disabled="true"],
   .choice:has(input:disabled) {
     color: GrayText;
+  }
+  /* 꺼진 칸·고르기·라디오도 경계까지 GrayText(DC-13 ④): 겉 상자(.field-wrap)와 꺼진 묶음의 선택 라디오 윤곽 포함(DF-82) */
+  .field[disabled],
+  .field-wrap:has(> input:disabled),
+  .select[disabled] {
+    border-color: GrayText;
+  }
+  .choice:has(input:disabled) .radio {
+    border-color: GrayText;
+  }
+  .choice:has(input:disabled:checked) {
+    outline-color: GrayText;
+  }
+  .choice:has(input:disabled:checked) .radio {
+    background: GrayText;
+    border-color: GrayText;
   }
   .badge,
   .kbd,
@@ -1629,6 +1684,10 @@
   .choice:has(input:focus-visible) {
     outline: 2px solid Highlight;
     outline-offset: 2px;
+  }
+  /* 겉 상자가 그리는 칸 포커스 링도 시스템 색(DC-11 ②) */
+  .field-wrap:has(input:focus-visible) {
+    outline-color: Highlight;
   }
   .progress {
     border: 1px solid CanvasText;

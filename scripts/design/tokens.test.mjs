@@ -449,6 +449,8 @@ test('pruneCss: 모든 선택자가 뺄 클래스를 품은 규칙만 빼고, @m
     '.menu, .menu-item { b: 2; }',
     '.btn, .menu { c: 3; }',
     '.menus { d: 4; }',
+    '.x:is([a], [b]) .menu, .menu * { i: 9; }',
+    '.x:is(.menu, [b]), .btn { j: 10; }',
     '@keyframes spin { to { e: 5; } }',
     '@media (x) {',
     '  .menu { f: 6; }',
@@ -464,6 +466,8 @@ test('pruneCss: 모든 선택자가 뺄 클래스를 품은 규칙만 빼고, @m
   assert.ok(!out.includes('b: 2'), '모두 뺄 클래스인 목록');
   assert.ok(out.includes('.btn, .menu { c: 3; }'), '섞인 목록은 둔다');
   assert.ok(out.includes('.menus { d: 4; }'), '이름이 더 긴 클래스는 다른 클래스다');
+  assert.ok(!out.includes('i: 9'), ':is(a, b) 안의 쉼표로 선택자를 나누지 않는다');
+  assert.ok(out.includes('j: 10'), '괄호 밖 쉼표로 나눈 섞인 목록은 둔다');
   assert.ok(out.includes('@keyframes spin { to { e: 5; } }'));
   assert.ok(!out.includes('@media (x)'), '비게 된 @media는 뺀다');
   assert.ok(out.includes('@media (y) {') && out.includes('.btn { h: 8; }') && !out.includes('g: 7'));

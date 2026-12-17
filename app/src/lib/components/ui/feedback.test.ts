@@ -466,6 +466,26 @@ describe('Toast', () => {
     expect(document.querySelector('.notice-toast')).toHaveClass('tone-neutral');
   });
 
+  it('되돌리기 토스트의 [되돌리기]만 Mod+Z를 툴팁·aria-keyshortcuts로 알린다(T08.8·T08.9, Z 키 요소 ≤ 1)', async () => {
+    const { platform } = await import('../../stores/platform.svelte');
+    for (const os of ['windows', 'macos', 'linux'] as const) {
+      platform.set(os);
+      const mac = os === 'macos';
+      const { unmount } = render(Toast, {
+        item: { id: 1, kind: 'info', message: '목록에서 지웠어요', undo: true, action: { label: '되돌리기', run: () => {} } },
+        onclose: () => {},
+      });
+      const btn = screen.getByRole('button', { name: '되돌리기' });
+      expect(btn).toHaveAttribute('aria-keyshortcuts', mac ? 'Meta+Z' : 'Control+Z');
+      expect(btn).toHaveAttribute('title', mac ? '되돌리기(⌘Z)' : '되돌리기(Ctrl+Z)');
+      unmount();
+    }
+    // undo가 아닌 동작은 단축키를 달지 않는다
+    render(Toast, { item: { id: 2, kind: 'danger', message: '없어요', action: { label: '폴더 열기', run: () => {} } }, onclose: () => {} });
+    expect(screen.getByRole('button', { name: '폴더 열기' })).not.toHaveAttribute('aria-keyshortcuts');
+    expect(screen.getByRole('button', { name: '폴더 열기' })).not.toHaveAttribute('title');
+  });
+
   it('올려 두면 멈추고 떠나면 처음부터 다시 센다', async () => {
     vi.useFakeTimers();
     try {
@@ -492,6 +512,14 @@ describe('Toast', () => {
 describe('Toaster', () => {
   afterEach(() => {
     toasts.clear();
+  });
+
+  it('되돌리기 토스트 둘(하나는 대기열): Z 키 aria-keyshortcuts 요소는 보이는 [되돌리기] 하나다(T08.9)', async () => {
+    toasts.push('A 지웠어요', 'info', { sticky: true, undo: true, action: { label: '되돌리기', run: () => {} } });
+    toasts.push('B 지웠어요', 'info', { sticky: true, undo: true, action: { label: '되돌리기', run: () => {} } });
+    render(Toaster);
+    await waitFor(() => expect(document.querySelector('.notice-toast')).toHaveTextContent('A 지웠어요'));
+    expect(document.querySelectorAll('[aria-keyshortcuts$="+Z"]')).toHaveLength(1);
   });
 
   it('한 번에 하나만 보이고, 닫으면 대기열의 다음이 뜬다', async () => {

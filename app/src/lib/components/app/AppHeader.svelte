@@ -4,9 +4,12 @@
   //   홈      : 앱 이름                    | 계정 Menu · [⚙]
   //   설정    : [←] + h1 "설정"            | 계정 Menu · [⚙](aria-current="page", 눌러도 아무 일 없음)
   //   로그인  : 앱 이름                    | (비어 있음)
+  // [⚙]은 Mod+,를 툴팁 "설정(Ctrl+,)"·aria-keyshortcuts로 알린다(DC-08 ①). 설정 뷰에서도 같다(누르면 아무 일 없는 것도 같다).
   // 계정 Menu는 로그인한 상태(signedIn)에서만 있다. 로그인을 쓰지 않는 빌드(disabled)는 [⚙]만 있다.
   import { t } from '../../copy/ko';
+  import { ariaShortcut, shortcutTitle } from '../../platform';
   import { auth } from '../../stores/auth.svelte';
+  import { platform } from '../../stores/platform.svelte';
   import type { View } from '../../stores/ui.svelte';
   import IconButton from '../ui/IconButton.svelte';
   import Toolbar from '../ui/Toolbar.svelte';
@@ -40,6 +43,8 @@
         class="edge-end"
         icon="settings"
         label={t('header.settings')}
+        hint={shortcutTitle(platform.os, 'settings', t('header.settings'))}
+        aria-keyshortcuts={ariaShortcut(platform.os, 'settings')}
         aria-current={view === 'settings' ? 'page' : undefined}
         data-view-trigger
         onclick={onsettings}

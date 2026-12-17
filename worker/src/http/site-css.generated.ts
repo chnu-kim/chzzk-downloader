@@ -374,9 +374,6 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   color: var(--fg);
 }
 
-.btn-ghost:not([disabled], [aria-disabled="true"]):hover {
-  background: var(--surface-2);
-}
 .btn:not([disabled], [aria-disabled="true"]):active {
   background: var(--surface-2);
 }
@@ -386,12 +383,6 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
 .btn-primary:not([disabled], [aria-disabled="true"]):active {
   background: var(--accent-pressed);
   border-color: var(--accent-pressed);
-}
-.btn-ghost:not([disabled], [aria-disabled="true"]):active {
-  background: var(--surface-pressed);
-}
-.btn-ghost.tone-danger:not([disabled], [aria-disabled="true"]):active {
-  background: var(--danger-soft);
 }
 
 .btn[disabled],
@@ -674,11 +665,6 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   line-height: var(--leading-caption);
   font-weight: var(--weight-regular);
 }
-.btn-primary .kbd {
-  background: transparent;
-  border: 1px solid var(--on-accent);
-  color: var(--on-accent);
-}
 
 @media (forced-colors: active) {
   .btn,
@@ -695,21 +681,19 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   .field-wrap > input {
     color: CanvasText;
   }
-  .btn[aria-pressed="true"] {
+  .btn-primary,
+  .btn-primary:not([disabled], [aria-disabled="true"]):active,
+  .btn-primary[aria-busy="true"][aria-disabled="true"],
+  .btn[aria-pressed="true"],
+  .btn[aria-pressed="true"]:not([disabled], [aria-disabled="true"]):hover,
+  .btn[aria-pressed="true"]:not([disabled], [aria-disabled="true"]):active {
     background: Highlight;
     color: HighlightText;
   }
-  .btn[aria-pressed="true"] .icon,
-  .btn-ghost[aria-pressed="true"] .icon {
-    color: HighlightText;
-  }
-  .btn-primary {
-    background: Highlight;
-    color: HighlightText;
-  }
-  .btn-primary .kbd {
-    border-color: HighlightText;
-    color: HighlightText;
+  .btn-primary[aria-disabled="true"]:not([aria-busy="true"]) {
+    background: Canvas;
+    border-color: GrayText;
+    color: GrayText;
   }
   .btn[disabled],
   .btn[aria-disabled="true"]:not([aria-busy="true"]),
@@ -719,6 +703,7 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   }
   .btn[disabled],
   .btn[aria-disabled="true"],
+  .btn.btn-ghost:is([disabled], [aria-disabled="true"]):not([aria-busy="true"]),
   .icon-btn[disabled],
   .icon-btn[aria-disabled="true"],
   .field[disabled],
@@ -727,6 +712,11 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   .menu-item[aria-disabled="true"],
   .choice:has(input:disabled) {
     color: GrayText;
+  }
+  .field[disabled],
+  .field-wrap:has(> input:disabled),
+  .select[disabled] {
+    border-color: GrayText;
   }
   .badge,
   .kbd,
@@ -2502,4 +2492,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "b4c940abdaee94ad";
+export const SITE_CSS_HASH = "b16087fa8fa6a1f8";

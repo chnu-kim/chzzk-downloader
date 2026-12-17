@@ -755,6 +755,18 @@ describe('결합(RE8)', () => {
     expect(sliders()).toHaveLength(2);
     expect(markS()).toBeDisabled();
     expect(screen.getByText(t('rangeEditor.uncoupled.body'))).toBeInTheDocument();
+    // DC-13 ⑤(T13.6): 이유 문장은 조작 묶음 바로 다음 형제이고 묶음·꺼진 단추 일곱이 aria-describedby로 가리킨다. 안내 줄에는 없다
+    const reason = screen.getByText(t('rangeEditor.uncoupled.body'));
+    expect(controls().nextElementSibling).toBe(reason);
+    expect(controls()).toHaveAttribute('aria-describedby', reason.id);
+    const ctl = within(controls()).getAllByRole('button');
+    expect(ctl).toHaveLength(7);
+    for (const b of ctl) {
+      expect(b).toBeDisabled();
+      expect(b).toHaveAttribute('aria-describedby', reason.id);
+    }
+    expect(document.querySelector('.note')?.textContent ?? '').not.toContain(t('rangeEditor.uncoupled.body'));
+    expect(reason).toHaveClass('uncoupled');
     await fireEvent.keyDown(slider(t('range.end')), { key: 'ArrowLeft' });
     expect(endInput()).toHaveValue('0:09:59');
     expect(m.writes).toEqual([]);
@@ -1604,9 +1616,12 @@ describe('조작 줄(RE-5, §8.1)', () => {
     expect(b.tagName).toBe('BUTTON');
     expect(b).toHaveClass('btn');
     expect(b).toHaveAttribute('aria-pressed', 'false');
+    expect(b).toHaveAccessibleName(t('watch.range.loop.label'));
     await userEvent.setup().click(b);
     expect(b).toHaveAttribute('aria-pressed', 'true');
     expect(b).toHaveTextContent(t('watch.range.loop.label'));
+    // T11.9: 접근 이름은 뒤집기 전후 같다(상태는 aria-pressed가 말한다)
+    expect(b).toHaveAccessibleName(t('watch.range.loop.label'));
   });
 
   it('Button 켜짐 모양(중립 눌림 면 + 1px 테두리, 파란 면 없음)은 aria-pressed 선택자 하나다', async () => {
@@ -1616,7 +1631,7 @@ describe('조작 줄(RE-5, §8.1)', () => {
     expect(rule).toContain('border-color: var(--border-strong)');
     expect(rule).not.toContain('--accent');
     // forced-colors: Highlight 면 + HighlightText
-    const forced = /@media \(forced-colors: active\)[\s\S]*?\.btn\[aria-pressed="true"\]\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+    const forced = /@media \(forced-colors: active\)[\s\S]*?\.btn\[aria-pressed="true"\],?[^{]*\{([^}]*)\}/.exec(css)?.[1] ?? '';
     expect(forced).toContain('background: Highlight');
     expect(forced).toContain('color: HighlightText');
   });
@@ -2444,6 +2459,25 @@ describe('리뷰 반영(RE-4)', () => {
     expect(ids).toContain(helpEl().id);
     const whole = document.getElementById(group().getAttribute('aria-describedby') ?? '')!;
     expect(ids).not.toContain(whole.id);
+  });
+
+  it('대체 경로 이유는 본문 크기 --fg로 그린다(T13.6: 4.5:1 글자색, 안내 줄의 작은 회색이 아니다)', () => {
+    const src = readFileSync('src/lib/components/receive/RangeEditor.svelte', 'utf8');
+    const rule = /\.uncoupled \{([^}]*)\}/.exec(src)?.[1] ?? '';
+    expect(rule).toMatch(/color: var\(--fg\);/);
+    expect(rule).toMatch(/font-size: var\(--text-body\);/);
+    // 조작 줄과의 간격은 --space-8 이하(T13.5)
+    expect(rule).toMatch(/margin: var\(--space-(?:2|4|6|8)\) 0 0;/);
+  });
+
+  it('[구간 적용하기]: 툴팁·aria-keyshortcuts는 단추에, 단축키 힌트는 단추 밖 형제(T08.5·T08.8)', async () => {
+    await openEditor();
+    const b = applyBtn();
+    expect(b).toHaveAccessibleName(t('rangeEditor.apply.label'));
+    expect(b).toHaveAttribute('aria-keyshortcuts', 'Control+Enter');
+    expect(b).toHaveAttribute('title', t('shortcut.hint.label', { label: t('rangeEditor.apply.label'), key: t('platform.other.submit') }));
+    expect(b.querySelector('kbd')).toBeNull();
+    expect(b.nextElementSibling).toHaveClass('kbd-hint');
   });
 
   it('대체 경로(네이티브 m3u8)에서도 range.help가 한 번 나온다', async () => {

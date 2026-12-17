@@ -82,6 +82,53 @@ test('forced: HighlightText 글자가 Canvas 받침 위에 오면 잡고, forced
   expect(r.findings.some((f) => f.check === 'forced-text' && /\.good|\.plain/.test(f.selector))).toBe(false);
 });
 
+test('forced: forced-color-adjust: none 요소의 작성자 색을 잡고, 시스템 색만 쓰는 쌍둥이는 잡지 않는다(T11.2)', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  const r = await run(page, `
+    <button style="background:Highlight;color:HighlightText"><span class="bad" style="forced-color-adjust:none;color:#3355aa">받기</span></button>
+    <button style="background:Highlight;color:HighlightText"><span class="good" style="forced-color-adjust:none;color:inherit">받기</span></button>`);
+  expect(has(r.findings, 'forced-text', 'system-only', /\.bad/)).toBe(true);
+  expect(has(r.findings, 'forced-text', 'system-only', /\.good/)).toBe(false);
+});
+
+test('forced: 막힌 주 단추가 Highlight 면이면 잡고, Canvas·GrayText 쌍둥이와 불러오는 중(Highlight)은 잡지 않는다(T11.7)', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  const r = await run(page, `
+    <style>.btn-primary{border:1px solid ButtonText;background:Highlight;color:HighlightText}
+      .ok[aria-disabled="true"]:not([aria-busy="true"]){background:Canvas;border-color:GrayText;color:GrayText}</style>
+    <button class="btn-primary bad" aria-disabled="true">받기</button>
+    <button class="btn-primary ok good" aria-disabled="true">받기</button>
+    <button class="btn-primary ok busy" aria-disabled="true" aria-busy="true">받기</button>
+    <button class="btn-primary ok on">받기</button>`);
+  expect(has(r.findings, 'forced-text', 'primary-signature', /\.bad/)).toBe(true);
+  expect(r.findings.some((f) => f.kind === 'primary-signature' && /\.(good|busy|on)/.test(f.selector))).toBe(false);
+});
+
+test('forced: 진행 중인 색 전환은 끝난 상태로 잰다(전환 중간의 흰 면을 잡지 않음), 끝난 상태가 틀리면 잡는다', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await page.setContent(`<!doctype html><html><head><style>
+    .btn-primary{transition:background-color 20s linear;border:1px solid ButtonText;background:Canvas;color:HighlightText}
+    .btn-primary.on{background:Highlight}
+  </style></head><body><button class="btn-primary good">받기</button><button class="btn-primary bad">받기</button></body></html>`);
+  await page.evaluate(installHelpers);
+  await page.evaluate(() => {
+    document.querySelector('.good')!.getBoundingClientRect();
+    document.querySelector('.good')!.classList.add('on');
+  });
+  const r = await page.evaluate(([oneLine, targets]) => window.__vf.staticChecks({ oneLine, targets }), [ONE_LINE, TARGETS] as const);
+  expect(has(r.findings, 'forced-text', 'primary-signature', /\.good/)).toBe(false);
+  expect(has(r.findings, 'forced-text', 'primary-signature', /\.bad/)).toBe(true);
+});
+
+test('forced: 포커스 링이 작성자 색이거나 offset이 없으면 잡고, Highlight 2px·2px 쌍둥이는 잡지 않는다(T11.6)', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await run(page, `<style>@media (forced-colors: active){ .good:focus-visible{outline:2px solid Highlight;outline-offset:2px} .bad:focus-visible{outline:2px solid Highlight;outline-offset:0} }</style>
+    <button class="good" style="margin:20px">좋은 링</button><button class="bad" style="margin:20px">붙은 링</button>`);
+  const w = await walkFocus(page);
+  expect(has(w.findings, 'focus-visible', 'forced-ring', /\.bad/)).toBe(true);
+  expect(has(w.findings, 'focus-visible', 'forced-ring', /\.good/)).toBe(false);
+});
+
 test('forced: forced가 아니면 이 점검은 돌지 않는다', async ({ page }) => {
   const r = await run(page, `<button style="background:Highlight;color:HighlightText">받기</button>`);
   expect(r.examined['forced-text']).toBeUndefined();
@@ -195,6 +242,11 @@ test('고정 줄: 붙은 머리·바닥 줄이 높이의 절반 넘게 먹으면
   // 바깥 영역을 내려야 보이는(지금 뷰포트 밖) 안쪽 스크롤 영역은 띠를 재지 않는다
   const below = await run2(page, `<div style="height:300px"></div><div class="inner" style="height:80px;overflow:auto"><div style="position:sticky;top:0;height:60px;background:#eee">머리</div><p style="height:400px">긴 내용</p></div>`);
   expect(hit(below, 'sticky', 'budget', /\.inner/)).toBe(false);
+  // 윗부분만 뷰포트에 걸린 안쪽 영역: 바깥(문서)을 더 내릴 수 있으면 내린 자리에서 잰다(잡지 않음). 바깥이 더 못 내려가면 잡는다
+  const peek = await run2(page, `<div style="height:220px"></div><div class="peek" style="height:200px;overflow:auto"><p style="height:400px">긴 내용</p></div><div style="height:300px"></div>`);
+  expect(hit(peek, 'sticky', 'budget', /\.peek/)).toBe(false);
+  const stuck = await run2(page, `<div style="height:256px;overflow:hidden"><div style="height:220px"></div><div class="stuck" style="height:200px;overflow:auto"><p style="height:400px">긴 내용</p></div></div>`);
+  expect(hit(stuck, 'sticky', 'budget', /\.stuck/)).toBe(true);
 });
 
 test('고정 줄: 위에 붙은 줄의 아랫변이 글자 줄을 가로지르면 잡고, 줄 아래에서 시작하는 글자는 잡지 않는다', async ({ page }) => {
@@ -288,7 +340,8 @@ test('상태 구별: 꾸밈 없는 aria-invalid·aria-disabled는 잡고, 꾸민
      <button class="bad-dis" aria-disabled="true">받기</button><button class="good-dis" aria-disabled="true">받기</button>
      <button class="good-sw" role="switch" aria-checked="true" aria-label="스위치"></button>`,
     `.good-inv[aria-invalid="true"]{border-color:#c00}
-     .good-dis[aria-disabled="true"]{opacity:.5}
+     .good-dis{border:1px solid #555;background:#fff;color:#222}
+     .good-dis[aria-disabled="true"], .good-dis:disabled{opacity:.5}
      .good-sw{width:32px;height:18px;border:1px solid #555;background:#fff;transition:background-color 1s}
      .good-sw[aria-checked="true"]{background:#0067df}`,
   );
@@ -308,6 +361,35 @@ test('상태 구별: forced에서 비활성 단추가 글자색만 바뀌고 테
   );
   expect(hit(r, 'state', 'disabled-boundary', /\.bad/)).toBe(true);
   expect(hit(r, 'state', 'disabled-boundary', /\.good/)).toBe(false);
+});
+
+test('상태 구별: 눌림 토글이 글자색만 바뀌면 잡고, 면·테두리도 바뀌는 쌍둥이는 잡지 않는다(T11.4). 켜진 토글 경계가 흐리면 잡는다(T11.5)', async ({ page }) => {
+  const r = await run2(
+    page,
+    `<button class="btn bad" aria-pressed="true">반복</button><button class="btn good" aria-pressed="true">반복</button><button class="btn faint" aria-pressed="true">반복</button>`,
+    `.btn{border:1px solid #555;background:#fff;color:#222}
+     .bad[aria-pressed="true"]{color:#0067df}
+     .good[aria-pressed="true"]{background:#0067df;border-color:#0067df;color:#fff}
+     .faint{border-color:#eee}
+     .faint[aria-pressed="true"]{background:#f4f4f4;border-color:#f0f0f0;color:#000}`,
+  );
+  expect(hit(r, 'state', 'pressed-weak', /\.bad/)).toBe(true);
+  expect(hit(r, 'state', 'pressed-weak', /\.good/)).toBe(false);
+  expect(hit(r, 'nontext', 'indicator', /\.faint/)).toBe(true);
+  expect(hit(r, 'nontext', 'indicator', /\.good/)).toBe(false);
+});
+
+test('상태 구별: aria-disabled 서명이 disabled 서명과 다르면 잡고, 두 상태를 같은 규칙으로 꾸민 쌍둥이는 잡지 않는다(T13.1)', async ({ page }) => {
+  const r = await run2(
+    page,
+    `<button class="bad" aria-disabled="true">받기</button><button class="good" aria-disabled="true">받기</button>`,
+    `button{border:1px solid #555;background:#fff;color:#222}
+     .bad[aria-disabled="true"]{opacity:.5}
+     .bad:disabled{color:#999}
+     .good[aria-disabled="true"], .good:disabled{color:#999;border-color:#bbb}`,
+  );
+  expect(hit(r, 'state', 'disabled-pair', /\.bad/)).toBe(true);
+  expect(hit(r, 'state', 'disabled-pair', /\.good/)).toBe(false);
 });
 
 // 글꼴 목록은 앱 --font-sans(tokens.css)와 같은 갈래: 컬러 이모지 글꼴이 목록에 있으면 ↩가 그쪽으로 그려진다

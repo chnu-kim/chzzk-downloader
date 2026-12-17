@@ -3,6 +3,8 @@
   // 스크롤 영역 `.main` 안에서 위에 붙는다(sticky, J8). 카드와 `.main` 사이에 overflow를 두지 않아야 붙는다.
   // 모양(.urlbar)은 ui.css에 있다: 좁은 레이아웃(layout.css)이 고정을 풀 수 있게(UI 개편 Y4)
   import { t } from '../../copy/ko';
+  import { ariaShortcut } from '../../platform';
+  import { platform } from '../../stores/platform.svelte';
   import { resolver } from '../../stores/resolve.svelte';
   import { ui } from '../../stores/ui.svelte';
   import { useDelayedLoading } from '../../useDelayedLoading.svelte';
@@ -71,6 +73,7 @@
       {...invalidProps}
       readonly={loading}
       inputmode="url"
+      aria-keyshortcuts={ariaShortcut(platform.os, 'focusUrl')}
       {onpaste}
       oncompositionstart={() => (composing = true)}
       oncompositionend={() => (composing = false)}

@@ -166,6 +166,22 @@ test('DL8: !important, transition: all, outline: none, forced-color-adjust, back
   assert.deepEqual(decl('word-break: keep-all; overflow-wrap: anywhere'), []);
 });
 
+test('DL8 예외·DL16: forced 블록의 라벨 상자 forced-color-adjust: none만, forced 블록 안 작성자 색 0(DC-11 T11.8)', () => {
+  const forced = (body, rel = 'design/ui.css') => got(rel, `@media (forced-colors: active) { ${body} }`);
+  assert.deepEqual(forced('.btn-label { forced-color-adjust: none; }'), []);
+  assert.deepEqual(forced('.btn { forced-color-adjust: none; }'), ['DL8 forced-color-adjust: none'], '단추 상자 전체는 아니다');
+  assert.deepEqual(forced('.btn-label { forced-color-adjust: none; }', 'app/src/app.css'), ['DL8 forced-color-adjust: none'], 'design/ui.css만');
+  assert.deepEqual(decl('forced-color-adjust: none', 'design/ui.css', '.btn-label'), ['DL8 forced-color-adjust: none'], 'forced 블록 밖은 금지');
+  assert.deepEqual(forced('.btn-label { forced-color-adjust: preserve-parent-color; }'), ['DL8 forced-color-adjust: preserve-parent-color']);
+  assert.deepEqual(forced('.x { color: var(--fg); }'), ['DL16 color: var(--fg)']);
+  assert.deepEqual(forced('.x { background: var(--surface-2); }'), ['DL16 background: var(--surface-2)']);
+  assert.deepEqual(forced('.x { border-color: var(--border-strong); }'), ['DL16 border-color: var(--border-strong)']);
+  assert.deepEqual(forced('.x { outline: 2px solid var(--focus); }'), ['DL16 outline: 2px solid var(--focus)']);
+  assert.deepEqual(forced('.x { color: GrayText; background: Highlight; border: 1px solid CanvasText; outline-color: Highlight; }'), []);
+  assert.deepEqual(forced('.x { border-radius: var(--radius-pill); outline-offset: var(--space-2); }'), []);
+  assert.deepEqual(decl('color: var(--fg)'), [], 'forced 블록 밖은 토큰 색이 맞다');
+});
+
 test('DL9: box-shadow는 --shadow-*와 라디오 고리만, :focus 규칙 안은 금지', () => {
   assert.deepEqual(decl('box-shadow: var(--shadow-menu)'), []);
   assert.deepEqual(decl('box-shadow: 0 1px var(--fg)'), ['DL9 box-shadow: 0 1px var(--fg)', 'DL2 box-shadow: 0 1px var(--fg)'].sort());

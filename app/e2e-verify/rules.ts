@@ -15,7 +15,7 @@ import type { CheckId, Finding } from './page-checks';
  * - `.editor-now`·`.editor-total`·`.tick-label`: 편집기 시각 표기(nowrap 규칙, ui.css)
  * - `[role=menuitem]`·`[role=tab]`: 메뉴 항목·탭 라벨
  */
-export const ONE_LINE = ['.btn', '.badge', '.kbd', '.job-pct', 'span.num:not(.row-help)', '.group-title', '.editor-now', '.editor-total', '.tick-label', '[role="menuitem"]', '[role="tab"]'];
+export const ONE_LINE = ['.btn', '.badge', '.kbd', '.kbd-hint', '.job-pct', 'span.num:not(.row-help)', '.group-title', '.editor-now', '.editor-total', '.tick-label', '[role="menuitem"]', '[role="tab"]'];
 
 /** 2.5.8 대상: 포인터로 누르는 것 */
 export const TARGETS = [

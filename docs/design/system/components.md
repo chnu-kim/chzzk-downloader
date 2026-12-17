@@ -308,6 +308,8 @@ type RadioGroupProps<T extends string | number> = NameProps & {
 
 **접근성**: 네이티브 라디오 키보드(방향키 즉시 선택, Tab은 그룹 하나). `fieldset`에 `aria-labelledby` 또는 `aria-label`. `trailing`에 버튼·링크를 넣으면 label 안 대화형 자손이 생기므로 금지(`A-PRIM-R2`, 리뷰 `R1`). 화질 선택에서 꼬리표 "가장 좋은 화질"(`quality.best`, `--text-body` `--fg-muted`)은 **늘 가장 높은 화질 행**에 붙고 기본 선택과 무관하다(기본 선택 규칙은 `patterns.md` §6.5). 행의 면은 FieldRow 값 열 x에서 시작한다(라벨 거터를 침범하지 않는다, `patterns.md` §6.2).
 
+**화질 크기 모름(UI 개편 DC-40)**: 화질 행 `trailing`의 크기를 셀 수 없으면 비우지 않고 "크기 모름"(`quality.sizeUnknown`)을 같은 열·같은 크기·`--fg-muted`로 둔다. 이웃 화질에서 추정하지 않고, 라벨 안 글자라 접근 이름에 한 번 든다(`aria-describedby`를 더하지 않는다). 화질 라벨은 낱말 안에서 감지 않는다(DF-M02).
+
 Worker: 같은 마크업(`<label class="choice"><input type="radio">…`).
 
 ### 2.8 Disclosure
@@ -540,6 +542,8 @@ type PageContainerProps = { variant?: 'content' | 'reading'; children: Snippet; 
 
 **해부**: 글자 배지. `--surface-2` 면, **`--fg`** `--text-caption`/`--leading-caption` 600(12px 보조색 단독 정보 금지, foundations §3.2), `min-height: var(--badge-h)` 18(flex 가운데, 큰 글자에서 늘어난다), 패딩 `0 var(--space-6)`, 반경 `--radius-badge`, `white-space: nowrap`. 색이 아니라 글자로 종류를 말한다(README D10, `A-VIS-31`). 작업 행에서는 제목 **뒤**에 놓여 제목 시작 x가 행마다 같다(`patterns.md` §3.2).
 
+**종류 다섯(UI 개편 DC-20)**: 일반 VOD·클립·빠른 다시보기·생방송·19는 모두 같은 중립 면·같은 글자 서명이고 아이콘·색으로 가르지 않는다(종류는 글자가 말한다, D10). 성인 배지는 보이는 "19" + 접근 이름 `badge.adult.label`.
+
 ```ts
 type BadgeProps = { kind: 'vod' | 'clip' | 'rewind' | 'adult' };
 ```
@@ -621,10 +625,12 @@ Icon은 늘 장식이다. `label` prop이 없고 뜻은 인접 글자가 전한�
 **해부**: 영상 카드의 "라벨 · 값/컨트롤 · 동작" 행. 라벨이 모든 폭에서 **컨트롤 위**에 있고(UI 개편 DC-21 21-1, ADR-0051, `--label-w` 라벨 열 폐지) 그 아래 `[값 또는 컨트롤 1fr] [동작]?`의 grid다. SettingsRow(§2.17)와 다른 점은 라벨이 위라는 것뿐이고 색 규칙은 같다(라벨 `--fg` body, 값 `--fg-muted` body, 도움말 caption `--fg-muted`).
 
 ```ts
-type FieldRowProps = { label: string; help?: string; value?: string; control?: Snippet<[{ labelId: string; helpId?: string }]>; actions?: Snippet; };
+type FieldRowProps = { label: string; help?: string | readonly string[]; value?: string; control?: Snippet<[{ labelId: string; helpId?: string }]>; actions?: Snippet; };
 ```
 
 **치수**: 라벨 아래 `--space-8`(라벨 왼쪽 변 = 값 칸 왼쪽 변), 행 사이 `--space-12`, 동작은 값 칸 오른쪽(`--gap-sibling`, 끝자리 유령 버튼은 `.edge-end`). 좁은 레이아웃(`layout.css`의 두 블록, foundations §8)에서는 동작이 값 아래 줄로 내려간다. 근거: `A-FEAT-E2`(화면마다 반대였던 색 역할), `E-APPLE-11`(label 1차 잉크, 값 secondary). 강제: `frontend`(FieldRow 하나만 사용, 라벨·값 색 클래스), `e2e-web`(`forms.spec.ts` 720×520 라벨 위·[받기] 보임), 검증 하네스 `layout/label-above`.
+
+**이름 칸(UI 개편 DC-41, app.md 구현 중 변경 157)**: `help`가 배열이면 줄마다 따로 그리고 입력칸 `aria-describedby`가 모든 줄을 가리킨다(저장될 이름 + 이유 줄: 정리·절단마다 한 줄, 구간 접미사만이면 이유 0). 파일 이름 행의 동작 자리([원래 이름으로])는 늘 단추 폭을 잡고 값이 제안과 같으면 `visibility: hidden`으로 비운다(입력칸 폭·위치 불변, 포커스·접근성 트리에 없음).
 
 Worker: 없다(폼 라벨은 위, `web.md` §7.1).
 
@@ -650,7 +656,7 @@ type WatchPanelProps = {
 
 **규칙**: ① 펴기만으로는 자동재생도 요청도 없고([영상 보기]를 누른 뒤 `play()` 한 번 시도), `preload="metadata"`, 네이티브 `controls`·`playsinline`. 키 입력은 `<video>` 기본 동작에 맡기고 `GlobalShortcuts`의 Esc는 대상이 미디어 요소면 건너뛴다(카드를 닫지 않는다). ② 접근 이름은 `watch.player.a11y`(`‘{title}’ 미리보기`). ③ 줄은 `ownership`이 `notOwn`·`unknown`이 아니고 `playbackKind`가 통짜 mp4(`progressive`)이거나 HLS(`liveRewindHls`)인 **빠른 다시보기가 아닌** 카드에만 그린다(Disclosure에 비활성 상태가 없어 막힌 카드에는 줄 자체를 두지 않는다). 생방송은 늘 없다. HLS가 오면 hls.js light를 동적으로 불러 붙이고(워커 없음), 못 쓰면 네이티브 m3u8, 그것도 없으면 같은 실패로 간다. hls.js 오류는 `fatal`만 보고 오류 객체의 주소 필드는 쓰지 않는다. ④ 실패는 한 문구 `watch.error.body` + [다시 시도](`action.retry`) + [치지직에서 보기](`watch.openInChzzk.label`, 앱이 정식 주소를 만들어 연다). 게이트 거부(`notLoggedIn`·`notOwnContent`·`ownershipUnknown`)는 받기와 같은 오류 문구(`errorCopy`)를 쓰고 단추는 없다. 웹뷰가 mp4를 읽지 못하면(`canPlayType` 빈 문자열) `src`를 달지 않고 같은 실패로 간다. ⑤ 서명 주소·토큰은 화면에 오지 않는다: `src`는 Rust가 만든 `watch:` 주소뿐이다.
 
-**치수**: 줄은 Disclosure inline 24, 카드 메타 줄 아래 `--space-12`. 화면은 카드 열 폭에 `aspect-ratio: 16 / 9`, 최대 높이 `--watch-max-h` [잠정, D64], 모서리 `--radius-control`, 바탕 `--surface-2`(영상이 오기 전·가장자리). forced-colors: `1px solid CanvasText` 윤곽(§3 표). 움직임: 전환 없음.
+**치수**: 줄은 Disclosure inline 24, 카드 메타 줄 아래 `--space-12`. 화면은 16:9 상자, 높이 = min(`--watch-max-h` 216, ⌊창 높이 × 0.3⌋, 열 안쪽 폭 × 9/16), 시작 쪽 정렬(ADR-0064, 표지와 재생기 같은 상자). 사용자가 펼치면 상자 아랫변이 바닥 줄 위에 오게 가까운 쪽으로 스크롤한다. 게이트 거부(`notOwnContent`·`ownershipUnknown`)는 카드 소유권을 갱신한다(ADR-0063), 모서리 `--radius-control`, 바탕 `--surface-2`(영상이 오기 전·가장자리). forced-colors: `1px solid CanvasText` 윤곽(§3 표). 움직임: 전환 없음.
 
 Worker: 없다.
 

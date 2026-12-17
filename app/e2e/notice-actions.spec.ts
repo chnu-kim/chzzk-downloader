@@ -221,8 +221,8 @@ test('편집자 목록 실패: 목록 자리에 danger 알림 + [다시 시도],
   await expect(page.getByRole('button', { name: t('editors.invite.make'), exact: true })).toBeFocused();
 });
 
-// X3(가): 충돌 경고는 [받기]가 그 알림을 aria-describedby로 가진다(선택 컨트롤 라디오는 DC-17, M7)
-test('충돌 경고: [받기]가 경고 알림을 설명으로 가진다', async ({ app }) => {
+// X3(가): 충돌 경고는 본문 warning 알림으로 남고, [받기]는 같은 글의 바닥 줄 이유 한 줄을 설명으로 가진다(DC-34, M7)
+test('충돌 경고: [받기]가 바닥 줄 이유(= 경고 알림 글)를 설명으로 가진다', async ({ app }) => {
   const { page } = app;
   const r = resolved();
   await app.open({ auth: me, resolve: { [r.url]: r }, jobs: [job(1, { title: r.meta.title, status: 'queued', output: `/e2e/videos/${r.suggestedFileName}.mp4` })] });
@@ -230,7 +230,8 @@ test('충돌 경고: [받기]가 경고 알림을 설명으로 가진다', async
   const reason = page.locator('#conflict-in-queue');
   await expect(reason).toBeVisible();
   await expect(page.locator('.notice.tone-warning').filter({ has: reason }).or(page.locator('.notice.tone-warning#conflict-in-queue'))).toHaveCount(1);
-  await expect(page.locator('[aria-describedby~="conflict-in-queue"]')).toHaveCount(1);
+  await expect(page.locator('[aria-describedby~="card-footer-reason"]')).toHaveCount(1);
+  await expect(page.locator('.card-footer #card-footer-reason')).toHaveText(t('conflict.inQueue'));
 });
 
 // T35.6: 업데이트 확인 결과 넷은 같은 결과 자리에 톤 아이콘과 --fg 글자로 나온다

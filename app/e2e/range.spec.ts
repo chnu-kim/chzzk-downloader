@@ -41,7 +41,7 @@ test('구간을 골라 받으면 이름에 구간이 한 번 붙고 작업 행�
   await expect(card.getByText(t('range.summaryWhole.label'))).toBeVisible();
   await setRange(app, card, '0:10:00', '0:20:00');
   await expect(card.getByText(t('range.summary.label', { range: rangeChip({ startMs: 600000, endMs: 1200000 }), length: '0:10:00' }))).toBeVisible();
-  await expect(card.getByText(t('filename.willSaveAs', { name: `${r.suggestedFileName} (0.10.00~0.20.00)` }))).toBeVisible();
+  await expect(card.getByText(t('filename.willSaveAs', { name: `${r.suggestedFileName} (0.10.00~0.20.00).mp4` }))).toBeVisible();
   await expect(downloadBtn(card)).not.toHaveAttribute('aria-disabled', 'true');
   // 카드를 입력줄 바로 아래에 두고 잰다
   await card.evaluate((el) => el.scrollIntoView({ block: 'start' }));
@@ -157,7 +157,7 @@ test('길이를 모르면 끝 칸을 비워 끝까지 받는다', async ({ app }
   await start(app).fill('0:10:00');
   await applyBtn(app).click();
   await expect(dialog(app)).toBeHidden();
-  await expect(card.getByText(t('filename.willSaveAs', { name: `${r.suggestedFileName} (0.10.00~)` }))).toBeVisible();
+  await expect(card.getByText(t('filename.willSaveAs', { name: `${r.suggestedFileName} (0.10.00~).mp4` }))).toBeVisible();
   await expect(downloadBtn(card)).not.toHaveAttribute('aria-disabled', 'true');
   await downloadBtn(card).click();
   await expect(card).toBeHidden();

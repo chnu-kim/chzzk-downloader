@@ -78,6 +78,7 @@ export const ko = {
   'quality.title': '화질',
   'quality.best': '가장 좋은 화질',
   'quality.audioOnly': '오디오만',
+  'quality.sizeUnknown': '크기 모름',
 
   'range.label': '구간',
   'range.start': '시작 시각',
@@ -141,6 +142,8 @@ export const ko = {
   'filename.reset': '원래 이름으로',
   'filename.willSaveAs': '저장될 이름: {name}',
   'filename.empty.help': '파일 이름을 넣으면 받을 수 있어요.',
+  'filename.reason.cleaned': '쓸 수 없는 글자를 바꿨어요.',
+  'filename.reason.truncated': '이름이 길어 뒷부분을 잘랐어요.',
 
   'conflict.exists': '같은 이름의 파일이 이미 있어요',
   'conflict.number': '번호를 붙여 받기',

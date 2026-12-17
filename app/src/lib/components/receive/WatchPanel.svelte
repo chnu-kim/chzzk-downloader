@@ -5,9 +5,9 @@
   // 준비되면 `play()`를 한 번 시도), 접거나 카드가 사라지면 `watch_close`를 부른다.
   // `src`는 Rust가 만든 `watch:` 주소뿐이고 서명 주소·토큰은 프런트에 오지 않는다. 상태는 closed·idle·opening·ready·failed 다섯.
   // HLS 종류가 오면(드물다) hls.js light를 동적으로 불러(PV9) MSE로 붙인다. 못 쓰면 네이티브 m3u8, 그것도 없으면 실패(PV16).
-  import { onDestroy } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import * as api from '../../api';
-  import type { ResolvedDto } from '../../bindings';
+  import type { AppError, ResolvedDto } from '../../bindings';
   import { errorCopy, errorTone } from '../../copy/errors';
   import { t } from '../../copy/ko';
   import { ui } from '../../stores/ui.svelte';
@@ -20,9 +20,11 @@
 
   interface Props {
     view: ResolvedDto;
+    /** 게이트 거부(notOwnContent·ownershipUnknown): 카드가 소유권 상태를 갱신하고 이 섹션은 사라진다(DC-39) */
+    ondenied?: (code: AppError['code']) => void;
   }
 
-  let { view }: Props = $props();
+  let { view, ondenied }: Props = $props();
 
   /** 이 섹션의 뿌리와 [영상 보기] 단추(포커스 판단용) */
   let rootEl: HTMLDivElement | null = $state(null);
@@ -68,11 +70,42 @@
     },
   });
 
+  /** 상자 높이의 창 높이 비율(DC-37 ②) */
+  const WATCH_VH_RATIO = 0.3;
+  let innerHeight = $state(typeof window === 'undefined' ? 0 : window.innerHeight);
+  /** ⌊창 높이 × 0.3⌋. 상한 --watch-max-h·열 폭과의 min은 CSS가 한다 */
+  const boxH = $derived(Math.floor(innerHeight * WATCH_VH_RATIO));
+
   const gateCopy = $derived(session.gateError ? errorCopy(session.gateError, { place: 'resolve' }) : null);
+  // 소유권 거부는 이 자리에 알림을 그리지 않고 카드로 넘긴다(소유권 알림 하나, 미리보기 섹션 0 — DC-39)
+  $effect(() => {
+    const code = session.gateError?.code;
+    if (code === 'notOwnContent' || code === 'ownershipUnknown') ondenied?.(code);
+  });
+
+  /**
+   * 사용자가 펼친 뒤(DC-37 ③): 상자 아랫변이 바닥 줄 윗변(고정이 풀렸으면 창 아랫변) 위에 오도록 가까운 쪽으로 스크롤한다.
+   * 이미 보이면 움직이지 않는다
+   */
+  async function revealBox() {
+    await tick();
+    const box = rootEl?.querySelector<HTMLElement>('.stage, .player');
+    const main = rootEl?.closest<HTMLElement>('.main');
+    if (!box || !main) return;
+    const footer = rootEl?.closest('.card')?.querySelector<HTMLElement>('.card-footer');
+    const limit =
+      footer && getComputedStyle(footer).position === 'sticky'
+        ? footer.getBoundingClientRect().top
+        : main.getBoundingClientRect().bottom;
+    const over = box.getBoundingClientRect().bottom - limit;
+    if (over > 0) main.scrollTop += Math.ceil(over);
+  }
 
   function onchange(next: boolean) {
-    if (next) session.expand();
-    else session.collapse();
+    if (next) {
+      session.expand();
+      void revealBox();
+    } else session.collapse();
   }
 
   function openInChzzk() {
@@ -82,11 +115,13 @@
   onDestroy(() => session.destroy());
 </script>
 
+<svelte:window bind:innerHeight />
+
 <div class="watch" bind:this={rootEl}>
   <Disclosure variant="inline" title={t('watch.toggle')} bind:open={ui.previewOpen} {onchange}>
     {#if session.phase === 'idle' || session.phase === 'opening'}
       <!-- 표지 자리: 이미지 없는 장식 상자(PS5). 재생기와 같은 16:9라 눌러도 배치가 밀리지 않는다 -->
-      <div class="stage">
+      <div class="stage" style:--p="{boxH}px">
         <Button icon="play" loading={session.phase === 'opening'} bind:el={startEl} aria-label={t('watch.start.a11y', { title: view.meta.title })} onclick={() => void session.start()}>
           {t('watch.start.label')}
         </Button>
@@ -113,6 +148,7 @@
       <!-- svelte-ignore a11y_media_has_caption -->
       <video
         class="player"
+        style:--p="{boxH}px"
         controls
         tabindex="0"
         preload="metadata"
@@ -130,12 +166,15 @@
   .watch {
     margin-top: var(--space-12);
   }
+  /* 16:9 상자(DC-37 ②): 높이 = min(--watch-max-h, ⌊창 높이 × 0.3⌋, 열 안쪽 폭 × 9/16). ⌊창 높이 × 0.3⌋은 스크립트가 --p로 준다(DL2: vh 리터럴 금지).
+     폭에서 정하고 aspect-ratio가 높이를 낸다.
+     시작 쪽(왼쪽) 정렬, 표지와 재생기는 같은 상자(누른 뒤 배치 불변). 영상은 상자 안 contain */
   .stage,
   .player {
     display: block;
-    width: 100%;
+    box-sizing: border-box;
+    width: min(100%, calc(min(var(--watch-max-h), var(--p)) * 16 / 9));
     aspect-ratio: 16 / 9;
-    max-height: var(--watch-max-h);
     border-radius: var(--radius-control);
     background: var(--surface-2);
   }

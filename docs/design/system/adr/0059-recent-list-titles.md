@@ -20,7 +20,9 @@
 ## 결과
 - 문서: patterns.md §14.1·§14.2, ADR-0017 보충, app.md 구현 중 변경 156.
 - 코드: `receive/RecentList.svelte`(`busy`·`busyReason`·`.recent-title clamp-2`), `ui/clipTitle.ts`(세로 잘림도 잘림).
-- 검사: vitest `clipTitle.test.ts`·`receive.test.ts`(T30.5 단위), e2e `home-input.spec.ts`(T30.3·T30.4·T30.5), 검증 하네스 `clip/clamp`(rules.ts `CLAMP_FREE`, selftest 쌍둥이).
+- 검사: vitest `clipTitle.test.ts`·`receive.test.ts`(T30.5 단위), e2e `home-input.spec.ts`(T30.3·T30.4·T30.5), 검증 하네스 `clip/clamp`(rules.ts의 줄 제한 없는 대상 목록, selftest 쌍둥이).
+### 재검증 조건
+하네스 `clip/clamp`가 최근 목록 제목에서 다시 잡히거나, 회차 표기가 두 줄 안에서도 잘리는 제목 길이가 흔해지면 다시 본다.
 ## 대안과 버린 이유
 | 대안 | 버린 이유 |
 |---|---|

@@ -503,7 +503,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 | `--timeline-label-w` / `--timeline-lane-h` / `--timeline-lane-sm-h` | 64px / 48px / 32px | 구간 편집 타임라인의 이름 칸 폭, 영상 트랙·소리 트랙 높이 **[잠정]**(D67). 이름 칸은 좁은 레이아웃에서 접힌다(트랙 이름은 장식) |
 | `--timeline-handle-w` / `--timeline-band-w` | 12px / 2px | 손잡이의 보이는 폭(누름 폭은 `--hit-min`), 구간 띠 두께 **[잠정]**(D67). 대비 증가에서는 띠가 ×1.5(3px)로 굵어진다(`--range-dim`의 α는 그대로) |
 | `--control-h-xl` / `--site-header-h` | 48px / 56px | 웹 전용(ADR-0036): 랜딩 히어로 주 버튼 하나, 웹 머리글 최소 높이 |
-| `--watch-max-h` | 360px | 카드 안 미리보기 화면의 최대 높이 **[잠정]**(D64). 폭은 카드 열을 채우고 16:9이며 이 높이에서 멈춘다(넘치는 폭은 검은 여백이 아니라 `--surface-2` 바탕). 실측(M-PV-1)으로 조인다 |
+| `--watch-max-h` | 216px | 카드 안 미리보기 상자의 높이 상한(DC-37, ADR-0064). 상자 높이 = min(이 값, ⌊창 높이 × 0.3⌋, 카드 열 안쪽 폭 × 9/16), 16:9 상자는 열 왼쪽에 붙는다(남는 폭은 비운다). 360에서 조였다: 1366×768에서 상자 아래 화질 줄이 바닥 줄 위에 든다(T37.3) |
 
 컴포넌트 전용 치수도 여기 토큰(`--label-w`·`--pct-w`·`--watch-max-h`·`--timeline-*`)이다. 그 밖의 치수는 위 토큰의 조합이고 산술은 §4의 `calc()` 정책 안에서만 한다(comp 층을 비운다는 원칙).
 
@@ -806,7 +806,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
   --control-h-sm: 24px; --control-h: 28px; --control-h-lg: 36px; --control-h-xl: 48px; --row-h: 36px; --toolbar-h: 44px; --site-header-h: 56px; --hit-min: 24px;
   --icon-sm: 16px; --icon-md: 20px; --icon-stroke: 1.5px;
   --switch-w: 54px; --switch-h: 24px; --switch-knob: 20px; --radio-size: 16px;
-  --progress-h: 6px; --badge-h: 18px; --label-w: 80px; --pct-w: 40px; --watch-max-h: 360px;
+  --progress-h: 6px; --badge-h: 18px; --label-w: 80px; --pct-w: 40px; --watch-max-h: 216px;
   --timeline-label-w: 64px; --timeline-lane-h: 48px; --timeline-lane-sm-h: 32px; --timeline-handle-w: 12px; --timeline-band-w: 2px;
 
   /* 레이아웃 */
@@ -922,6 +922,7 @@ JS 타이머·Rust 셸이 쓰는 값이다. 이름과 값의 단일 원천은 �
 | `QUIT_FLUSH_MS` | 5000 | [잠정] | `timing.ts` | D1 [닫기]가 남은 토스트의 지연 삭제 요청(작업 `remove_job`·편집자 `editors_remove`)을 기다리는 상한. 넘기면 기다리지 않고 종료한다(D70, ADR-0033) | 근거 없음. Worker 요청이 멈춰도 종료가 묶이지 않게. ADR-0009 묶음 |
 | `HIGHLIGHT_MS` | 1000 | [취향] | `timing.ts` | 새 항목 `--accent-soft` 강조(`patterns.md` §1.2) | app.md §8.10 |
 | `COPIED_LABEL_MS` | 2000 | [취향] | `timing.ts` | "복사했어요" 라벨 전환 | D37 |
+| `STICKY_RELEASE` / `STICKY_RESTORE` | 0.50 / 0.45 | [우리 값] | `app/src/lib/stickyBars.ts` | 고정 줄 예산: 툴바 + 주소 줄 + 카드 바닥 줄 합이 창 높이 × 0.50을 넘으면 둘 다 풀고 × 0.45 이하에서 다시 고정(이력, `patterns.md` §14.1) | ADR-0060, e2e `card.spec.ts` T34.2 |
 | `ETA_REFRESH_MS` | 1000 | [취향] | `timing.ts` | 속도·남은 시간 갱신 | D50 |
 | `LOCAL_OFFSET_RESEND_MS` | 60000 | [잠정] | `timing.ts` | 현지 시간대 오프셋을 셸에 다시 보내는 주기(시작·`visibilitychange`와 함께, 시간대별 속도 제한 판정, f7 DC-F7.10) | 근거 없음. 서머타임 전환 뒤 늦어도 이 시간 안에 판정이 맞는다. ADR-0009 묶음(AF-16) |
 | `AUTH_CHECK_TIMEOUT_MS` | 40000 | [잠정] | `timing.ts` + Rust | 로그인 상태 확인 상한(`auth.checking.body`의 `{secs}`) | 현재 코드 값. `patterns.md` §13 |

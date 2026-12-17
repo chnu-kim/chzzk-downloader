@@ -842,8 +842,9 @@ pub struct OutputCheck {
     pub file_name: String,
     /// 최종 경로
     pub path: String,
-    /// 입력과 `file_name`이 다르다(잘림·정리·구간 접미사)
-    pub truncated: bool,
+    /// 저장될 이름이 입력과 달라진 원인(정리·절단·구간 접미사, 순서 고정). 비면 입력 그대로다(UI 개편 DC-41).
+    /// 붙여 넣은 확장자를 뗀 것(`a.mp4` → `a`)은 원인이 아니다(저장되는 이름이 입력과 같다)
+    pub name_changes: Vec<NameChange>,
     /// 완성 파일이 있다
     pub exists: bool,
     /// `exists`일 때 비어 있는 이름("이름 (2)")
@@ -854,6 +855,18 @@ pub struct OutputCheck {
     pub duplicate_job_id: Option<JobId>,
     /// 실제로 덮어쓸 파일 이름 전부(채팅을 함께 받으면 자막 → 기록 → 영상 순, chat.md §4.4). 비면 겹치는 파일이 없다
     pub conflict_names: Vec<String>,
+}
+
+/// `check_output`이 이름을 바꾼 원인 하나(DC-41-2). 카드는 정리·절단만 이유 문장으로 보이고 구간 접미사는 보이지 않는다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum NameChange {
+    /// 쓸 수 없는 글자를 바꾸거나 앞뒤 공백·끝 점을 지웠다(`sanitize_filename`)
+    Cleaned,
+    /// 200바이트 상한으로 뒷부분을 잘랐다
+    Truncated,
+    /// 구간 받기 접미사를 붙였다
+    Range,
 }
 
 /// 받다 만 `.part` 정보.

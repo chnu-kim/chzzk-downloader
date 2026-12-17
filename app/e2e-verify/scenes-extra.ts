@@ -127,8 +127,8 @@ const DUP: Partial<Scenario> = { jobs: [job(1, { title: R.meta.title, status: 'q
 
 export const EXTRA_SCENES: VScene[] = [
   // ── DF-07(720에서 받기가 막힌 이유가 바닥 고정 줄 아래로 숨음)·DF-13(macOS ⌘⏎ 배지) ──
-  cardScene('x-card-dup-job', '카드(충돌: 이미 목록에 있음)', 'DF-07', R, DUP, undefined, undefined, 'conflict-in-queue'),
-  cardScene('x-card-dup-job-macos', '카드(충돌: 이미 목록에 있음, macOS 표기)', 'DF-13', R, DUP, 'macos', undefined, 'conflict-in-queue'),
+  cardScene('x-card-dup-job', '카드(충돌: 이미 목록에 있음)', 'DF-07', R, DUP, undefined, undefined, 'card-footer-reason'),
+  cardScene('x-card-dup-job-macos', '카드(충돌: 이미 목록에 있음, macOS 표기)', 'DF-13', R, DUP, 'macos', undefined, 'card-footer-reason'),
   cardScene('x-card-name-empty', '카드(이름 비움 → [받기] 막힘)', 'DF-07', R, {}, undefined, async (app, env) => {
     await app.page.getByRole('textbox', { name: t('filename.label') }).fill('');
     await env.tick?.(CHECK_DEBOUNCE_MS + 50);
@@ -137,7 +137,7 @@ export const EXTRA_SCENES: VScene[] = [
   }),
   cardScene('x-card-partial-recording-nofree', '카드(충돌: 받다 만 녹화, 번호 이름 없음)', 'DF-07', LIVE, {
     outputs: { [LIVE.suggestedFileName]: { partial: { bytes: 1_288_490_189, sameJob: false, recording: true }, freeFileName: null } },
-  }, undefined, undefined, 'conflict-no-free-name'),
+  }, undefined, undefined, 'card-footer-reason'),
   // ── DF-05(고대비 펼침 이중선) ──
   cardScene('x-card-watch-denied', '카드(미리보기 거부 + 펼침)', 'DF-05', VOD, { watch: 'denied' }, undefined, async (app) => {
     await app.page.getByRole('button', { name: t('watch.start.label') }).click();
@@ -271,6 +271,22 @@ export const EXTRA_SCENES: VScene[] = [
   },
   // ── UI 개편 M3(DC-35 T35.8): 소유권 확인 못 함 카드([다시 시도])·편집자 목록 실패(목록 자리 danger + [다시 시도]) ──
   cardScene('x-card-own-unknown', '카드(소유권 확인 못 함)', 'DF-09', OWN_UNKNOWN),
+  // ── UI 개편 M7(DC-41 T41.9·DC-39 T39.5): 이름 칸 두 상태·저장될 이름 + 이유 둘, 막힌 빠른 다시보기의 꺼진 구간 줄 ──
+  cardScene('x-card-name-edited', '카드(이름을 고쳐 [원래 이름으로]가 보임)', 'DF-16', R, {}, undefined, async (app, env) => {
+    const field = app.page.getByRole('textbox', { name: t('filename.label') });
+    await field.focus();
+    await app.page.keyboard.press('End');
+    await app.page.keyboard.press('Backspace');
+    await env.tick?.(CHECK_DEBOUNCE_MS + 50);
+    await btn(app.page, t('filename.reset')).waitFor();
+  }),
+  cardScene('x-card-truncated', '카드(쓸 수 없는 글자 + 긴 이름: 저장될 이름과 이유 둘)', 'DF-16', R, {}, undefined, async (app, env) => {
+    // 합성 이름: Windows 금지 글자(정리) + 200바이트 넘는 길이(절단). 가짜 백엔드 check_output이 원인 집합을 돌려준다
+    await app.page.getByRole('textbox', { name: t('filename.label') }).fill(`합성:이름 ${'가'.repeat(80)}`);
+    await env.tick?.(CHECK_DEBOUNCE_MS + 50);
+    await app.page.getByText(t('filename.reason.truncated')).waitFor();
+  }),
+  cardScene('x-card-rewind-not-own', '카드(남의 빠른 다시보기: 구간 줄 꺼짐)', 'DF-08', resolved({ ownership: 'notOwn' })),
   {
     id: '설정(편집자 목록 불러오기 실패)',
     slug: 'x-settings-editors-loadfail',

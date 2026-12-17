@@ -247,10 +247,10 @@
     "watch-max-h": {
       "$type": "dimension",
       "$value": {
-        "value": 360,
+        "value": 216,
         "unit": "px"
       },
-      "$description": "받기 전 미리보기 화면 최대 높이 [잠정] (D64)"
+      "$description": "받기 전 미리보기 16:9 상자 높이 상한. 높이 = min(이 값, ⌊창 높이 × 0.3⌋, 열 안쪽 폭 × 9/16) (D64, DC-37)"
     },
     "timeline-label-w": {
       "$type": "dimension",

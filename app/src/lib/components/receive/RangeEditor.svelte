@@ -9,7 +9,7 @@
   // 컴포넌트는 휠·눈금·범위 막대 조작을 `onview`로 알린다. 조작 줄(RE-5)은 3칸 격자의 아이콘 단추 일곱이고, 보기·반복 규칙은 `<video>`의 play 이벤트 한 곳이 판단한다(§8.2).
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import * as api from '../../api';
-  import type { ResolvedDto, TimeRangeDto } from '../../bindings';
+  import type { AppError, ResolvedDto, TimeRangeDto } from '../../bindings';
   import { errorCopy, errorTone } from '../../copy/errors';
   import { t, type CopyKey } from '../../copy/ko';
   import { formatClock } from '../../format/duration';
@@ -83,9 +83,11 @@
     onapply: (applied: TimeRangeDto | null) => void;
     /** [닫기]·Esc: 초안을 버리고 닫는다 */
     onclose: () => void;
+    /** 게이트 거부(notOwnContent·ownershipUnknown): 카드가 소유권 상태를 갱신한다(DC-39). 이 화면은 닫지 않는다 */
+    ondenied?: (code: AppError['code']) => void;
   }
 
-  let { view, applied, sizeOf, opener = null, onapply, onclose }: Props = $props();
+  let { view, applied, sizeOf, opener = null, onapply, onclose, ondenied }: Props = $props();
 
   const durationSecs = $derived(view.meta.durationSecs);
 
@@ -227,6 +229,20 @@
   /** 영상과 구간의 결합(PS12/RE8): hls.js로 붙었고 메타데이터를 읽었을 때만 */
   const coupled = $derived(session.usingHls && metaReady);
   const gateCopy = $derived(session.gateError ? errorCopy(session.gateError, { place: 'resolve' }) : null);
+  /**
+   * 소유권 게이트 거부(DC-39): 영상 자리 알림(동작 포함)은 그대로 두고 [구간 적용하기]를 aria-disabled + 그 알림으로 막는다.
+   * [닫기]·Esc는 막지 않는다. 카드에도 알려 닫은 뒤 카드가 막힌 상태로 보인다
+   */
+  const deniedCode = $derived(
+    session.gateError?.code === 'notOwnContent' || session.gateError?.code === 'ownershipUnknown' ? session.gateError.code : null,
+  );
+  const GATE_NOTICE_ID = 'range-editor-gate';
+  $effect(() => {
+    if (!deniedCode) return;
+    ondenied?.(deniedCode);
+    // 막힌 이유(게이트 알림)를 보이는 자리로: [구간 적용하기]가 이 알림을 설명으로 가리킨다(DC-39, 낮은 창에서 몸통 아래에 숨지 않게)
+    void tick().then(() => document.getElementById(GATE_NOTICE_ID)?.scrollIntoView?.({ block: 'nearest' }));
+  });
 
   // ---- 타임라인 길이·선택 ----
   const len = $derived(timelineLength(durationSecs, videoSecs));
@@ -378,6 +394,7 @@
 
   /** [구간 적용하기]·Mod+Enter (RE3) */
   function applyNow() {
+    if (deniedCode) return;
     const r = applyDraft({ start: draft.start, end: draft.end }, durationSecs);
     if (!r.ok) {
       draftErr = r.error;
@@ -842,6 +859,8 @@
         kbd={shortcutText(platform.os, 'submit')}
         title={shortcutTitle(platform.os, 'submit', t('rangeEditor.apply.label'))}
         aria-keyshortcuts={ariaShortcut(platform.os, 'submit')}
+        aria-disabled={deniedCode ? 'true' : undefined}
+        aria-describedby={deniedCode ? GATE_NOTICE_ID : undefined}
         onclick={applyNow}>{t('rangeEditor.apply.label')}</Button
       >
     </div>
@@ -864,7 +883,7 @@
       {:else if session.phase === 'failed'}
         <div class="stage" data-retry-stage>
           {#if gateCopy}
-            <Notice variant="inline" tone={errorTone(session.gateError?.code ?? 'internal')} title={gateCopy.title} actions={gateActions(gateCopy, () => void retry())} help={noticeHelp(gateCopy.helpId)}>
+            <Notice id={GATE_NOTICE_ID} variant="inline" tone={errorTone(session.gateError?.code ?? 'internal')} title={gateCopy.title} actions={gateActions(gateCopy, () => void retry())} help={noticeHelp(gateCopy.helpId)}>
               {#if gateCopy.body}<p class="line">{gateCopy.body}</p>{/if}
             </Notice>
           {:else}

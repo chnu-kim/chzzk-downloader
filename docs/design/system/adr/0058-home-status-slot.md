@@ -22,11 +22,11 @@
 최고 등급: E0 / 결정 영향: 중간 / 판정: 채택(잠정).
 ## 결과
 - 문서: patterns.md §2.2·§2.3·§14.1·§14.2, app.md 구현 중 변경 156.
-- 코드: `receive/InputPanel.svelte`(상태 칸·`URL_STATUS_ID`), `receive/UrlBar.svelte`(`cancelable`·라벨 겹침), `receive.ts`(`URL_STATUS_ID`).
+- 코드: `receive/InputPanel.svelte`(상태 칸·상태 칸 id 상수), `receive/UrlBar.svelte`(`cancelable`·라벨 겹침), `receive.ts`(상태 칸 id 상수).
 - 검사: vitest `receive.test.ts` "상태 칸·[취소](DC-29)"(T29.2·T29.3·T29.4), e2e `home-input.spec.ts`(T29.1 네 조건 × 목록 유무, T29.2 실제 폭·누름), 검증 하네스 `layout/shift-slot` + 장면 `x-home-first-loading`·`x-home-recent-loading`(selftest 쌍둥이).
 ### 재검증 조건
 - 주소 칸에 보이는 라벨을 두기로 하면(입력 칸 규칙, 미정) 상태 칸과 라벨의 자리를 다시 본다.
-- DC-18(M4b)이 주소 칸 `aria-describedby`를 상태 칸으로 옮길 때 오류 알림 id와 `URL_STATUS_ID`의 관계를 다시 본다.
+- DC-18(M4b)이 주소 칸 `aria-describedby`를 상태 칸으로 옮길 때 오류 알림 id와 상태 칸 id의 관계를 다시 본다.
 ## 대안과 버린 이유
 | 대안 | 버린 이유 |
 |---|---|

@@ -133,7 +133,7 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   --badge-h: 18px;
   --label-w: 80px;
   --pct-w: 40px;
-  --watch-max-h: 360px;
+  --watch-max-h: 216px;
   --timeline-label-w: 64px;
   --timeline-lane-h: 48px;
   --timeline-lane-sm-h: 32px;
@@ -621,7 +621,15 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   display: flex;
   gap: var(--gap-sibling);
   padding-bottom: var(--space-8);
+  border-bottom: 1px solid transparent;
   background: var(--bg);
+}
+.urlbar[data-under] {
+  border-bottom-color: var(--separator);
+}
+:root[data-sticky="off"] .urlbar,
+:root[data-sticky="off"] .card-footer {
+  position: static;
 }
 .urlbar-field {
   flex: 1;
@@ -667,6 +675,12 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
 }
 
 @media (forced-colors: active) {
+  .urlbar {
+    border-bottom-color: Canvas;
+  }
+  .urlbar[data-under] {
+    border-bottom-color: CanvasText;
+  }
   .btn,
   .btn.btn-ghost,
   .icon-btn,
@@ -2492,4 +2506,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "b16087fa8fa6a1f8";
+export const SITE_CSS_HASH = "b32a932ee260333b";

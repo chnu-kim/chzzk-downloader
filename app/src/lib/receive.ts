@@ -410,6 +410,40 @@ export function downloadBlock(a: {
   return null;
 }
 
+/**
+ * 카드 바닥 줄 이유 자리의 id(DC-34): [받기]가 이유 있는 비활성이면 바닥 줄 시작 쪽에 그 이유 한 줄을 두고,
+ * 막힌 바닥 줄 단추 모두의 aria-describedby가 이 id를 가리킨다(바닥 줄 이유 요소는 늘 하나 이하). 본문 이유 Notice는 그대로 둔다
+ */
+export const FOOTER_REASON_ID = 'card-footer-reason';
+
+/** 소유권으로 막힌 카드인가(DC-39): 받기 전용 입력을 네이티브 disabled로 두고 충돌 검사를 하지 않는다 */
+export function ownershipBlocks(o: ResolvedDto['ownership']): boolean {
+  return o === 'notOwn' || o === 'unknown';
+}
+
+/**
+ * 바닥 줄 이유 글(DC-34·DC-39). 새 문장을 짓지 않고 본문 이유 문장을 그대로 쓴다: 소유권은 소유권 알림 제목(문구표 DC-39),
+ * 빈 이름·목록 중복·빈 번호 이름 없음은 본문의 이유 문장, 사유 없는 검사 실패는 그 오류 알림 제목(구현 중 변경 157 ②).
+ * 이유가 없으면 null
+ */
+export function footerReasonText(
+  reason: BlockReason | null,
+  titles: { ownership: string | null; checkError: string | null },
+): string | null {
+  switch (reason) {
+    case 'ownership':
+      return titles.ownership;
+    case 'emptyName':
+      return t('filename.empty.help');
+    case 'duplicate':
+      return t('conflict.inQueue');
+    case 'noFreeName':
+      return t('conflict.noFreeName.body');
+    default:
+      return titles.checkError;
+  }
+}
+
 /** 다운로드 버튼을 누를 수 있는가: 지금 입력의 검사 결과가 있고, 막는 사유가 없다. */
 export function canDownload(args: {
   fileName: string;
@@ -438,4 +472,13 @@ export function shouldSuggestClipboard(
   s: { inputEmpty: boolean; idle: boolean; dismissed: ReadonlySet<string> },
 ): link is string {
   return !!link && s.inputEmpty && s.idle && !s.dismissed.has(link);
+}
+
+/**
+ * 경로의 파일 이름 성분(확장자 포함). '저장될 이름' 줄이 쓴다(DC-41-2: `OutputCheck.path`의 이름 성분, 확장자용 DTO 변경 없음).
+ * 셸이 돌려준 경로라 구분자는 `/`·`\` 둘 다 본다(Windows 경로)
+ */
+export function pathFileName(path: string): string {
+  const i = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+  return i < 0 ? path : path.slice(i + 1);
 }

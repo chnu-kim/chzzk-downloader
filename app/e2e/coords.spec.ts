@@ -188,15 +188,10 @@ test.describe('막힘이 풀리고 걸려도 바닥 줄 단추는 제자리(M2b 
 });
 
 /**
- * 이유 요소와 조작 상자의 세로 간격(T13.5). 기준을 넘는 기존 자리는 이름으로 적는다(dc-ready2-final R13-2′):
- * 카드 바닥 줄 이유(DC-34·DC-39, M7 몫)는 [받기]와 떨어진 카드 본문의 Notice라 이 기준 밖이다
+ * 이유 요소와 조작 상자의 세로 간격(T13.5). 기준을 넘는 기존 자리는 이름으로 적는다(dc-ready2-final R13-2′).
+ * 카드 [받기]의 이유는 M7부터 같은 바닥 줄의 이유 한 줄(DC-34)이라 예외가 없다
  */
-const GAP_EXCEPTIONS: [string, string][] = [
-  ['ownership-notice', '카드 바닥 줄 이유(DC-39, M7)'],
-  ['filename-empty', '카드 바닥 줄 이유(DC-39, M7)'],
-  ['conflict-in-queue', '카드 바닥 줄 이유(DC-39, M7)'],
-  ['conflict-no-free-name', '카드 바닥 줄 이유(DC-39, M7)'],
-];
+const GAP_EXCEPTIONS: [string, string][] = [];
 
 const reasonGaps = (page: Page) =>
   page.evaluate(() => {

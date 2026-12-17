@@ -1207,7 +1207,18 @@
   display: flex;
   gap: var(--gap-sibling);
   padding-bottom: var(--space-8);
+  border-bottom: 1px solid transparent;
   background: var(--bg);
+}
+/* 주소 줄 아래 경계선은 내용이 그 밑으로 들어갔을 때만(DC-34, stickyBars.ts가 data-under를 단다). 선 자리는 늘 있어 높이가 그대로다 */
+.urlbar[data-under] {
+  border-bottom-color: var(--separator);
+}
+/* 고정 줄 예산(DC-34): 머리 + 주소 줄 + 바닥 줄 합이 창 높이 × 0.50을 넘으면 둘 다 고정을 푼다(× 0.45 이하로 돌아와야 다시 고정, 이력).
+   판정은 stickyBars.ts가 하고 뿌리에 data-sticky="off"를 단다. 좁은 레이아웃은 재지 않고 늘 푼다(layout.css, Y4) */
+:root[data-sticky="off"] .urlbar,
+:root[data-sticky="off"] .card-footer {
+  position: static;
 }
 .urlbar-field {
   flex: 1;
@@ -1311,6 +1322,8 @@
 .fieldrow-help {
   grid-column: 1 / -1;
   margin-top: var(--space-4);
+  /* 긴 파일 이름('저장될 이름' 줄)도 말줄임 없이 감는다(DC-41-2) */
+  overflow-wrap: anywhere;
   color: var(--fg-muted);
   font-size: var(--text-caption);
   line-height: var(--leading-caption);
@@ -1555,6 +1568,13 @@
 /* ---------- forced-colors(Windows 고대비). components.md 3 · foundations 2.7 ---------- */
 
 @media (forced-colors: active) {
+  /* 주소 줄 아래 선 자리(DC-34): 고대비는 투명을 글자색으로 칠하므로 쉴 때는 바탕색, 내용이 밑으로 들어갔을 때만 CanvasText */
+  .urlbar {
+    border-bottom-color: Canvas;
+  }
+  .urlbar[data-under] {
+    border-bottom-color: CanvasText;
+  }
   .btn,
   .btn.btn-ghost,
   .icon-btn,

@@ -563,6 +563,7 @@
 | (신설) `common.cancel`·`action.copyReport`·`filename.reset`·`url.dropHere`·`url.clipboard.title` | — | **취소**(대기 항목, 말줄임 없음) / **문제 보고용 정보 복사** / **원래 이름으로** / **여기에 놓으면 불러와요** / **복사한 주소가 있어요** | §5.2, §8(콜론 후치), `patterns.md` |
 | (신설, deck에 두지 않음) 종류 차단 B5 문구·연속 실패 차단 문구 | — | **지금 받을 수 없는 종류예요: {kind}** / **치지직이 바뀐 것 같아요 · 영상 {n}개를 연달아 읽지 못했어요** | 기능(종류 차단·`CIRCUIT_FAILURES`)이 (f) 이후라 키 이름을 정하지 않는다. 그때 §2 이름 규칙으로 정해 deck에 둔다 |
 | (신설) `dialog.overwrite.*`·`dialog.metered.*` | — | §5.3 표 D7·D6 | §5.3 |
+| (신설) `quality.sizeUnknown`·`filename.reason.cleaned`·`filename.reason.truncated`, (기존, 자리만 적음) `badge.adult.label` | — | **크기 모름** / **쓸 수 없는 글자를 바꿨어요.** / **이름이 길어 뒷부분을 잘랐어요.**(숫자 없음) / **연령 제한**(성인 배지 접근 이름) | UI 개편 DC-40·DC-41·DC-20, app.md 구현 중 변경 157 |
 | `toast.copied` | 복사했어요 | `action.copied` **복사했어요**(버튼 라벨 전환) | D37 |
 | `toast.copyFailed` | 복사하지 못했어요. 다시 시도해 주세요. | **복사하지 못했어요** | §3.2, §9.2-2 |
 | `banner.interrupted` | 지난번에 받다가 멈춘 다운로드가 {n}개 있어요. | **지난번에 받다 만 영상이 {n}개 있어요.** | §4 |

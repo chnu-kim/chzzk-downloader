@@ -11,7 +11,7 @@ use chzzk_core::download::part::{
 use chzzk_core::fsutil::atomic_write;
 use chzzk_core::naming::{MAX_FILENAME_BYTES, output_path};
 use chzzk_core::{ContentRef, Platform, PlaybackKind};
-use chzzk_shell::dto::{OutputCheck, PartialInfo};
+use chzzk_shell::dto::{NameChange, OutputCheck, PartialInfo};
 use chzzk_shell::output::{OutputQuery, check_output};
 use chzzk_shell::{ErrorCode, JobId};
 use common::fake::Script;
@@ -52,31 +52,34 @@ fn clean_name_has_no_conflicts() {
         Path::new(&c.path),
         dir.path().join("[251003] 채널 - 제목.mp4")
     );
-    assert!(!c.truncated && !c.exists);
+    assert!(c.name_changes.is_empty() && !c.exists);
     assert_eq!(c.free_file_name, None);
     assert_eq!(c.partial, None);
     assert_eq!(c.duplicate_job_id, None);
 }
 
 #[test]
-fn changed_or_long_name_is_truncated() {
+fn changed_or_long_name_reports_causes() {
     let dir = tempfile::tempdir().unwrap();
     let long = "가".repeat(100); // 300바이트
     let c = check(dir.path(), &long, &none);
-    assert!(c.truncated);
+    assert_eq!(c.name_changes, [NameChange::Truncated]);
     assert!(c.file_name.len() + ".mp4".len() <= MAX_FILENAME_BYTES);
     assert!(long.starts_with(&c.file_name));
 
-    // 앞뒤 공백은 지워진다
-    assert!(check(dir.path(), " a ", &none).truncated);
-    // 사용자가 .mp4를 붙여 넣어도 확장자는 하나다
+    // 앞뒤 공백은 지워진다(정리)
+    assert_eq!(
+        check(dir.path(), " a ", &none).name_changes,
+        [NameChange::Cleaned]
+    );
+    // 사용자가 .mp4를 붙여 넣어도 확장자는 하나다. 저장되는 이름(a.mp4)이 입력과 같아 원인이 아니다
     let c = check(dir.path(), "a.mp4", &none);
     assert_eq!(c.file_name, "a");
-    assert!(c.truncated);
+    assert!(c.name_changes.is_empty());
     if Platform::current() != Platform::Linux {
         let c = check(dir.path(), "a:b", &none);
         assert_eq!(c.file_name, "a_b");
-        assert!(c.truncated);
+        assert_eq!(c.name_changes, [NameChange::Cleaned]);
     }
 }
 
@@ -112,7 +115,7 @@ fn free_name_keeps_suffix_within_limit() {
     assert!(free.len() + ".mp4".len() <= MAX_FILENAME_BYTES);
     // 그 이름을 다시 넣으면 그대로 쓰인다(더 잘리지 않는다)
     let again = check(dir.path(), &free, &none);
-    assert!(!again.truncated);
+    assert!(again.name_changes.is_empty());
     assert!(!again.exists);
 }
 
@@ -324,7 +327,7 @@ fn range_suffix_is_appended_once_by_check_output() {
         Platform::current(),
     );
     assert_eq!(c.file_name, "제목 (0.10.00~0.20.00)");
-    assert!(c.truncated, "최종 이름이 입력과 다르다(구간 접미사)");
+    assert_eq!(c.name_changes, [NameChange::Range], "구간 접미사만 붙었다");
     assert_eq!(
         Path::new(&c.path),
         dir.path().join("제목 (0.10.00~0.20.00).mp4")
@@ -340,7 +343,7 @@ fn range_suffix_is_appended_once_by_check_output() {
     // 구간이 없으면 그대로(전체 받기)
     let full = check_range(dir.path(), "제목", None, Platform::current());
     assert_eq!(full.file_name, "제목");
-    assert!(!full.truncated);
+    assert!(full.name_changes.is_empty());
 }
 
 /// `enqueue`는 `check.fileName`으로 `output_path`를 다시 만든다. 그 경로가 `check.path`와 같아야 접미사가 두 번 붙지 않는다.
@@ -393,7 +396,12 @@ fn long_title_keeps_range_distinct_on_three_platforms() {
         let a = check_range(dir.path(), &long, Some(tr(0, Some(10_000))), p);
         let b = check_range(dir.path(), &long, Some(tr(10_000, Some(20_000))), p);
         assert_ne!(a.path, b.path, "{p:?}");
-        assert!(a.truncated && b.truncated);
+        assert_eq!(
+            a.name_changes,
+            [NameChange::Truncated, NameChange::Range],
+            "{p:?}"
+        );
+        assert_eq!(b.name_changes, a.name_changes);
     }
 }
 
@@ -511,4 +519,57 @@ fn open_ended_range_partial_matches_only_open_ended() {
     // 구간 없는 요청이 접미사까지 직접 친 같은 이름을 보면 다른 작업이다
     let full = check_range(d, "제목 (0.10.00~)", None, Platform::current());
     assert_eq!(full.partial.map(|p| p.same_job), Some(false));
+}
+
+/// 이름이 바뀐 원인 집합(DC-41-2, T41.5): 세 OS에서 합성 이름으로 정리·절단·구간을 각각 가른다.
+#[test]
+fn name_changes_are_split_by_cause_on_three_platforms() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = Some(tr(0, Some(10_000)));
+    let long = "다".repeat(100);
+    // 앞뒤 공백 + 긴 제목: 정리 + 절단
+    let long_spaced = format!(" {long} ");
+    for p in ALL {
+        let ok = |n: &str, range| check_range(dir.path(), n, range, p).name_changes;
+        assert!(ok("제목", None).is_empty(), "{p:?}");
+        assert_eq!(ok(" 제목", None), [NameChange::Cleaned], "{p:?}");
+        assert_eq!(ok(&long, None), [NameChange::Truncated], "{p:?}");
+        assert_eq!(
+            ok(&long_spaced, None),
+            [NameChange::Cleaned, NameChange::Truncated],
+            "{p:?}"
+        );
+        assert_eq!(ok("제목", r), [NameChange::Range], "{p:?}");
+        assert_eq!(
+            ok(" 제목", r),
+            [NameChange::Cleaned, NameChange::Range],
+            "{p:?}"
+        );
+        assert_eq!(
+            ok(&long_spaced, r),
+            [
+                NameChange::Cleaned,
+                NameChange::Truncated,
+                NameChange::Range
+            ],
+            "{p:?}"
+        );
+        // 붙여 넣은 .mp4는 원인이 아니다(구간이면 range_stem이 떼고, 아니면 저장 이름이 입력과 같다)
+        assert!(ok("제목.mp4", None).is_empty(), "{p:?}");
+        assert_eq!(ok("제목.mp4", r), [NameChange::Range], "{p:?}");
+    }
+    // OS마다 다른 금지 글자: Windows·macOS의 `:`는 정리, Linux는 그대로
+    assert_eq!(
+        check_range(dir.path(), "a:b", None, Platform::Windows).name_changes,
+        [NameChange::Cleaned]
+    );
+    assert_eq!(
+        check_range(dir.path(), "a:b", None, Platform::MacOs).name_changes,
+        [NameChange::Cleaned]
+    );
+    assert!(
+        check_range(dir.path(), "a:b", None, Platform::Linux)
+            .name_changes
+            .is_empty()
+    );
 }

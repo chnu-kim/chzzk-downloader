@@ -3,7 +3,10 @@
   // 모두 Notice 하나씩이고 선택은 RadioGroup이다. 목록 중복은 [받기]를 막으므로 id(BLOCK_REASON_ID)로 사유를 잇는다.
   // 빈 번호 이름이 없으면 그 문장을 BLOCK_REASON_ID.noFreeName으로 잇는다.
   // 톤(DC-16·DC-17): 막힘(목록 중복·빈 번호 이름 없음)과 받으면 지우는 조건(조건이 다른 .part·같은 이름 파일)은 warning,
-  // 잃는 것도 막히는 것도 없는 안내(같은 작업의 .part 이어받기, 새 이름으로 받는 녹화)는 info다. 라디오 구성은 DC-17(M7) 몫이다
+  // 잃는 것도 막히는 것도 없는 안내(같은 작업의 .part 이어받기)는 info다.
+  // 선택(DC-17)은 알림 안 라디오이고 기본은 늘 아무것도 지우지 않는 쪽이다: 같은 이름 파일 = 번호를 붙여 받기, 같은 작업의 .part = 이어받기.
+  // 지우는 쪽(덮어쓰기)을 고르면 그 결과 문장(D7 대화상자 본문과 같은 키)을 라디오 details 자리에 둔다.
+  // 조건이 다른 .part의 선택(기본 번호 붙여 받기)은 문구표에 그 알림의 제목·선택지 문장이 없어 아직 안내 한 줄이다(구현 중 변경 157 ⑤)
   import type { OutputCheck } from '../../bindings';
   import { t } from '../../copy/ko';
   import { formatFileSize, sizeBaseOf } from '../../format/bytes';
@@ -28,7 +31,18 @@
   /** 같은 이름 파일 + 번호 붙이기인데 빈 번호 이름이 없다. 사유 문장은 라이브 영역 밖(details 줄)에 둔다:
    *  라디오를 바꿀 때 알림 전체(제목·라디오)가 다시 낭독되지 않게 한다 */
   const noFree = $derived(check.freeFileName == null && choices.existing === 'number');
+
+  /** 같은 작업의 .part: 이어받기(기본) / 처음부터 다시 받기 */
+  type PartialChoice = 'resume' | 'fresh';
+  const partialOptions: { id: string; value: PartialChoice; label: string }[] = [
+    { id: 'resume', value: 'resume', label: t('action.resume') },
+    { id: 'fresh', value: 'fresh', label: t('action.restartFresh') },
+  ];
 </script>
+
+{#snippet overwriteDetails()}
+  <p class="line">{t('dialog.overwrite.body')}</p>
+{/snippet}
 
 {#snippet noFreeDetails()}
   <p id={BLOCK_REASON_ID.noFreeName} class="line">{t('conflict.noFreeName.body')}</p>
@@ -46,26 +60,23 @@
 {/if}
 
 {#if n.exists}
-  <Notice variant="inline" tone="warning" details={noFree ? noFreeDetails : undefined}>
+  <Notice variant="inline" tone="warning" details={noFree ? noFreeDetails : choices.existing === 'overwrite' ? overwriteDetails : undefined}>
     <p id="exists-title" class="line">{t('conflict.exists')}</p>
     <RadioGroup name="existing" labelledby="exists-title" options={existingOptions} bind:value={choices.existing} />
   </Notice>
 {/if}
 
 {#if n.partialSame != null}
-  <Notice
-    variant="inline"
-    tone="info"
-    title={t('conflict.partial.title')}
-    actions={[
-      {
-        id: 'fresh',
-        label: choices.partialFresh ? t('action.resume') : t('action.restartFresh'),
-        onclick: () => (choices.partialFresh = !choices.partialFresh),
-      },
-    ]}
-  >
-    {choices.partialFresh ? t('conflict.partial.freshChosen') : t('conflict.partial.body', { size: formatFileSize(n.partialSame, sizeBaseOf(platform.os)) })}
+  <Notice variant="inline" tone="info">
+    <p id="partial-title" class="line title">{t('conflict.partial.title')}</p>
+    <p class="line">{choices.partialFresh ? t('conflict.partial.freshChosen') : t('conflict.partial.body', { size: formatFileSize(n.partialSame, sizeBaseOf(platform.os)) })}</p>
+    <RadioGroup
+      name="partial"
+      labelledby="partial-title"
+      options={partialOptions}
+      value={choices.partialFresh ? 'fresh' : 'resume'}
+      onchange={(v) => (choices.partialFresh = v === 'fresh')}
+    />
   </Notice>
 {/if}
 
@@ -83,5 +94,9 @@
 <style>
   .line {
     margin: 0;
+  }
+  /* 알림 제목과 같은 무게(Notice title 자리 대신 라디오 묶음 이름으로 쓴다) */
+  .title {
+    font-weight: var(--weight-strong);
   }
 </style>

@@ -573,9 +573,20 @@ export function install(scenario: Scenario = {}): E2EController {
     check_output: (a): OutputCheck => {
       const folder = (a.folder as string | null) ?? settings.effectiveDownloadFolder;
       const fileName = a.fileName as string;
-      // 셸 흉내(range.md §4.2): 구간이 있으면 이름 끝에 ` (H.MM.SS~H.MM.SS)`를 붙이고 `truncated`가 true다(번호 이름은 흉내 내지 않는다)
+      // 셸 흉내(range.md §4.2·DC-41-2): 쓸 수 없는 글자(Windows 금지 글자)·앞뒤 공백을 고치면 정리, 확장자까지 200바이트를 넘으면
+      // 뒤를 잘라 절단, 구간이 있으면 이름 끝에 ` (H.MM.SS~H.MM.SS)`를 붙여 구간이 원인 집합에 든다(번호 이름은 흉내 내지 않는다)
       const range = a.range as TimeRangeDto | null | undefined;
-      const finalName = range ? `${fileName}${rangeSuffix(range)}` : fileName;
+      const ext0 = extFor(a.qualityId as string);
+      const cleanedName = fileName.trim().replace(/[\\/:*?"<>|]/g, '_');
+      const suffix = range ? rangeSuffix(range) : '';
+      const enc = new TextEncoder();
+      let head = cleanedName;
+      while (enc.encode(head + suffix + ext0).length > 200) head = Array.from(head).slice(0, -1).join('');
+      const nameChanges: OutputCheck['nameChanges'] = [];
+      if (cleanedName !== fileName) nameChanges.push('cleaned');
+      if (head !== cleanedName) nameChanges.push('truncated');
+      if (range) nameChanges.push('range');
+      const finalName = head + suffix;
       const ext = extFor(a.qualityId as string);
       const path = `${folder}/${finalName}${ext}`;
       const dup = [...jobs.values()].find((j) => j.output === path && ['queued', 'running', 'pausing', 'paused'].includes(j.status));
@@ -583,7 +594,7 @@ export function install(scenario: Scenario = {}): E2EController {
       const r: OutputCheck = {
         fileName: finalName,
         path,
-        truncated: finalName !== fileName,
+        nameChanges,
         exists: false,
         freeFileName: null,
         partial: null,

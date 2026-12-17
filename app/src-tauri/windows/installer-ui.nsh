@@ -51,6 +51,17 @@ Var CUI_Wv2Done   ; 1이면 이번 실행에서 WebView2를 설치했다(실패 
 Var CUI_WixKey    ; 옛 MSI 설치본의 Uninstall 키
 Var CUI_Removed   ; 제거에서 이미 지운 파일이 있는지
 Var CUI_Exit      ; 종료 코드
+; 대체 경로(플러그인 없음) 실패 화면과 되돌리기. 원인·할 일·지금 상태·단추는 플러그인의 실패 표(nsis-cui ui.rs
+; failure_for)를 그대로 옮긴 CUI.PlainFailure·un.CUI.PlainFailure가 정한다(spec §15.7 '흐름·문구·실패 처리·되돌리기는 같다')
+Var CUI_PCause    ; 원인 줄
+Var CUI_PTodo     ; 할 일 줄
+Var CUI_PStateT   ; 지금 상태 줄(참일 때만, 빈 값이면 줄 없음)
+Var CUI_PBtn      ; retry | close | open | declined(다시 시도 + 닫기, 보고 복사 없음)
+Var CUI_PReopen   ; 1이면 창을 닫을 때 지금 버전을 다시 연다(passive /R, 플러그인 Failure.reopen과 같은 규칙)
+Var CUI_PAct      ; 결과 페이지에서 누른 실행 단추(retry | open | 빈 값 = 닫기)
+Var CUI_PState    ; 지금 상태 줄 창(앱 열기 실패를 그 자리에 쓴다)
+Var CUI_PCopy     ; [문제 보고용 정보 복사] 창
+Var CUI_PJnl      ; 파일 교체 기록: 빈 값 = 아직 아무것도 쓰지 않음 · 1 = 기록 중 · bad = 기록을 쓰지 못함
 
 ; 플러그인 호출이 실제로 됐는지(백신이 %TEMP% DLL을 막는 경우 등) 확인하며 부른다.
 ; NSIS는 인자를 Push한 뒤 DLL을 부르므로 불러오기에 실패하면 인자 "1048576"이 스택에 그대로 남고 오류 플래그가 선다.
@@ -113,8 +124,8 @@ Var CUI_Exit      ; 종료 코드
 !macroend
 
 ; 파일 하나를 쓰기 전: 옛 파일을 .cui-old로 비켜 둔다(실패하면 file-locked, 아직 바뀐 것 없음)
-; 대체 경로(플러그인 없음)는 비켜 두기 없이 쓰기 열기로 잠김만 잰다: SetOverwrite try가 잠긴 파일을 조용히
-; 건너뛰어 일부 파일만 바뀌는 것을 막는다(이 경우 아무것도 쓰기 전에 file-locked로 멈춘다)
+; 대체 경로(플러그인 없음)도 같은 규칙을 스크립트로 한다(CUI.PlainReplace: Rename으로 비켜 두고 기록 파일에 적는다).
+; 실패하면 CUI.PlainRestore가 같은 기록으로 되돌린다(spec §15.7 '되돌리기는 같다', v14 리뷰 plain/failed/cause-state-actions)
 !macro CUI_REPLACE target
   ${If} $CUI_Err == ""
   ${AndIf} $CUI_Plain <> 1
@@ -124,16 +135,31 @@ Var CUI_Exit      ; 종료 코드
       !insertmacro CUI_FAIL "file-locked" "$R9"
     ${EndIf}
   ${ElseIf} $CUI_Err == ""
-  ${AndIf} ${FileExists} "${target}"
-    ClearErrors
-    FileOpen $R9 "${target}" a
-    ${If} ${Errors}
-      !insertmacro CUI_FAIL "file-locked" "open ${target}"
-    ${Else}
-      FileClose $R9
-    ${EndIf}
+    Push "${target}"
+    Call CUI.PlainReplace
   ${EndIf}
   ClearErrors
+!macroend
+
+; 시험 빌드만: 대체 경로의 흐름 기록(플러그인 기록과 같은 CUI_LOG 파일, 하네스가 'act ' 줄을 읽는다).
+; 대체 경로는 플러그인이 기록을 남기지 않아 창이 사라질 때 어디까지 왔는지 알 수 없었다(v14 30-plain-failed 미도달)
+!macro CUI_PLOG text
+  !ifdef CUI_TEST
+    Push $R9
+    Push $R8
+    ReadEnvStr $R9 CUI_LOG
+    ${If} $R9 != ""
+      ClearErrors
+      FileOpen $R8 "$R9" a
+      ${IfNot} ${Errors}
+        FileSeek $R8 0 END
+        FileWrite $R8 "nsis act ${text}$\r$\n"
+        FileClose $R8
+      ${EndIf}
+    ${EndIf}
+    Pop $R8
+    Pop $R9
+  !endif
 !macroend
 
 ; 파일 하나를 쓴 뒤: 오류면 원인을 가른다(공간 → 권한 → 잠김)
@@ -327,8 +353,6 @@ Var CUI_Exit      ; 종료 코드
   LangString cuiStatePartialFirst ${LANG_KOREAN} "설치하던 파일 일부를 지우지 못했어요."
   LangString cuiDetails ${LANG_KOREAN} "자세히"
   LangString cuiDetailCode ${LANG_KOREAN} "오류 코드: {code} · 단계: {stage}"
-  ; 대체 경로(플러그인 없음) 실패 화면의 코드 줄 앞부분. cuiDetailCode와 같은 형식(copy.md §6)
-  LangString cuiPlainCode ${LANG_KOREAN} "오류 코드: "
   LangString cuiDetailBuild ${LANG_KOREAN} "설치 파일: {version} · Windows 빌드: {build}"
   LangString cuiCopyReport ${LANG_KOREAN} "문제 보고용 정보 복사"
   LangString cuiCopied ${LANG_KOREAN} "복사했어요"
@@ -407,7 +431,45 @@ Var CUI_Exit      ; 종료 코드
   LangString MUI_UNTEXT_FINISH_SUBTITLE ${LANG_KOREAN} " "
   LangString MUI_UNTEXT_ABORT_TITLE ${LANG_KOREAN} " "
   LangString MUI_UNTEXT_ABORT_SUBTITLE ${LANG_KOREAN} " "
+  ; NSIS Korean.nlf 표준 단추 원문(^BackBtn "< 뒤로"·^NextBtn "다음 >"·^CloseBtn "닫음"). 대체 경로·제거기 /P의 MUI 표준 창에서
+  ; 보인다. 화살표 표기를 빼고(결정 19) 닫는 단추는 앱·설치기와 같은 말 '닫기'(copy deck common.close, cuiClose)로 덮는다
+  LangString ^BackBtn ${LANG_KOREAN} "뒤로"
+  LangString ^NextBtn ${LANG_KOREAN} "다음"
+  LangString ^CloseBtn ${LANG_KOREAN} "닫기"
   !pragma warning pop
+!macroend
+
+; 대체 경로 파일 교체 기록 한 줄(CUI.PlainReplace·CUI.PlainPrepareDir, 설명은 그 함수 위)
+!macro CUI_PJNL kind path
+  InitPluginsDir
+  ClearErrors
+  FileOpen $R7 "$PLUGINSDIR\cui-plain.jnl" a
+  ${If} ${Errors}
+    StrCpy $CUI_PJnl "bad"
+  ${Else}
+    FileSeek $R7 0 END
+    FileWriteUTF16LE $R7 "${kind}|${path}$\r$\n"
+    FileClose $R7
+    ${If} $CUI_PJnl == ""
+      StrCpy $CUI_PJnl 1
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+; 대체 경로 실패 표의 kept(): 되돌림 결과에 따른 지금 상태(CUI.PlainFailure, $1 = 되돌리지 못함, $3 = 쓰기 전 문장)
+!macro CUI_PKEPT nf
+  ${If} $1 = 1
+    StrCpy $CUI_PStateT ""
+  ${ElseIf} $CUI_Mode == "first"
+    ${If} ${nf} = 1
+    ${OrIf} $CUI_Rb == "none"
+      StrCpy $CUI_PStateT $3
+    ${Else}
+      StrCpy $CUI_PStateT "$(cuiStateRolledBack)"
+    ${EndIf}
+  ${Else}
+    StrCpy $CUI_PStateT "$(cuiKeepUsing)"
+  ${EndIf}
 !macroend
 
 ; ------------------------------------------------------------------ 설치기·제거기 공통 함수
@@ -578,8 +640,31 @@ Var CUI_Exit      ; 종료 코드
   !if "${un}" == ""
   Function CUI.FileError
     ${If} $CUI_Plain = 1
-      ; 대체 경로: 플러그인 없이는 원인을 가를 수 없다
-      !insertmacro CUI_FAIL "unknown" "write failed"
+      ; 대체 경로: 플러그인 없이 같은 순서(공간 16MB → 쓰기 권한 → 잠김)로 가른다. 잴 수 없으면(공간 값 없음) 그 칸은 건너뛴다
+      Push $R9
+      Push $R8
+      ClearErrors
+      ${GetRoot} "$INSTDIR" $R9
+      ${DriveSpace} "$R9\" "/D=F /S=M" $R8
+      ${If} ${Errors}
+        StrCpy $R8 ""
+      ${EndIf}
+      ${If} $R8 != ""
+      ${AndIf} $R8 < 16
+        !insertmacro CUI_FAIL "disk-full" "write failed, free < 16MB"
+      ${Else}
+        ClearErrors
+        FileOpen $R9 "$INSTDIR\.cui-write-test" w
+        ${If} ${Errors}
+          !insertmacro CUI_FAIL "no-write-permission" "write failed, folder not writable"
+        ${Else}
+          FileClose $R9
+          Delete "$INSTDIR\.cui-write-test"
+          !insertmacro CUI_FAIL "file-locked" "write failed"
+        ${EndIf}
+      ${EndIf}
+      Pop $R8
+      Pop $R9
       Return
     ${EndIf}
     cui::SpaceOk "$INSTDIR" 16777216
@@ -664,6 +749,18 @@ Var CUI_Exit      ; 종료 코드
       !endif
       Pop $2
       Pop $1
+    ${Else}
+      ; 대체 경로: 플러그인 FailExit와 같은 종료 코드·보고 코드(되돌리지 못하면 -partial)
+      Call ${un}CUI.PlainExit
+      StrCpy $1 $CUI_Exit
+      !if "${un}" == ""
+        ${If} $CUI_Rb == "partial"
+          StrCpy $3 $2 "" -8
+          ${If} $3 != "-partial"
+            StrCpy $2 "$2-partial"
+          ${EndIf}
+        ${EndIf}
+      !endif
     ${EndIf}
     ${If} $CUI_Err == "cancel"
       StrCpy $1 "1602"
@@ -674,8 +771,276 @@ Var CUI_Exit      ; 종료 코드
       !else
         cui::ConsoleFail "$(cuiConsoleUnFailed)" "$2"
       !endif
+    ${Else}
+      ; 대체 경로: 같은 콘솔 한 줄을 System으로 쓴다(부른 콘솔이 없으면 쓰지 않는다)
+      !if "${un}" == ""
+        ${WordReplace} "$(cuiConsoleFailed)" "{code}" "$2" "+" $3
+      !else
+        ${WordReplace} "$(cuiConsoleUnFailed)" "{code}" "$2" "+" $3
+      !endif
+      StrCpy $3 "$3$\r$\n"
+      System::Call 'kernel32::AttachConsole(i -1) i .r4'
+      ${If} $4 <> 0
+        System::Call 'kernel32::GetStdHandle(i -11) p .r4'
+        StrLen $5 $3
+        System::Call 'kernel32::WriteConsoleW(p r4, w r3, i r5, *i .r6, p 0)'
+      ${EndIf}
     ${EndIf}
     SetErrorLevel $1
+  FunctionEnd
+
+  ; 대체 경로의 종료 코드(플러그인 실패 표 failure_for의 exit와 같다). $CUI_Exit에 넣는다
+  Function ${un}CUI.PlainExit
+    Push $0
+    StrCpy $0 $CUI_Err
+    StrCpy $CUI_Exit $0 "" -8
+    ${If} $CUI_Exit == "-partial"
+      StrCpy $0 $0 -8
+    ${EndIf}
+    StrCpy $CUI_Exit 1603
+    ${If} $0 == "file-locked"
+      StrCpy $CUI_Exit 32
+    ${ElseIf} $0 == "app-elevated"
+      StrCpy $CUI_Exit 5
+    ${EndIf}
+    !if "${un}" == ""
+      ${If} $0 == "disk-full"
+        StrCpy $CUI_Exit 112
+      ${ElseIf} $0 == "no-write-permission"
+        StrCpy $CUI_Exit 5
+      ${ElseIf} $0 == "msi-busy"
+        StrCpy $CUI_Exit 1618
+      ${ElseIf} $0 == "msi-declined"
+      ${OrIf} $0 == "webview2-install-stopped"
+      ${OrIf} $0 == "cancel"
+        StrCpy $CUI_Exit 1602
+      ${EndIf}
+    !endif
+    ${If} $0 == ""
+      StrCpy $CUI_Exit 0
+    ${EndIf}
+    Pop $0
+  FunctionEnd
+
+  ; ---------------------------------------------------------------- 대체 경로 실패 화면(플러그인 없음)
+  ; 플러그인 화면과 같은 문구·같은 원인별 단추 표를 표준 컨트롤(STATIC·BUTTON)로 그린다(spec §15.7, 결정 3·4,
+  ; v14 리뷰 plain/failed/cause-state-actions). 원인·할 일·지금 상태는 CUI.PlainFailure·un.CUI.PlainFailure가 정한다.
+
+  ; 보고 코드(플러그인 Failure.code와 같다: 설치·업데이트를 되돌리지 못하면 끝에 -partial) → $R4
+  Function ${un}CUI.PlainCode
+    StrCpy $R4 $CUI_Err
+    !if "${un}" == ""
+      ${If} $CUI_Rb == "partial"
+        StrCpy $R5 $R4 "" -8
+        ${If} $R5 != "-partial"
+          StrCpy $R4 "$R4-partial"
+        ${EndIf}
+      ${EndIf}
+    !endif
+  FunctionEnd
+
+  ; 단계 이름(플러그인 stage_name과 같은 표) → $R0
+  Function ${un}CUI.PlainStageName
+    StrCpy $R0 "$(cuiStageNameFinish)"
+    ${If} $CUI_Stage == "close-app"
+      StrCpy $R0 "$(cuiStageNameCloseApp)"
+    ${ElseIf} $CUI_Stage == "msi"
+      StrCpy $R0 "$(cuiStageNameMsi)"
+    ${ElseIf} $CUI_Stage == "wv2-get"
+      StrCpy $R0 "$(cuiStageNameWv2Get)"
+    ${ElseIf} $CUI_Stage == "wv2-install"
+      StrCpy $R0 "$(cuiStageNameWv2Install)"
+    ${ElseIf} $CUI_Stage == "copy"
+      StrCpy $R0 "$(cuiStageNameCopy)"
+    ${ElseIf} $CUI_Stage == "shortcut"
+      StrCpy $R0 "$(cuiStageNameShortcut)"
+    ${ElseIf} $CUI_Stage == "un-files"
+    ${OrIf} $CUI_Stage == "un-shortcut"
+      StrCpy $R0 "$(cuiStageNameUnFiles)"
+    ${ElseIf} $CUI_Stage == "un-data"
+      StrCpy $R0 "$(cuiStageNameUnData)"
+    ${EndIf}
+  FunctionEnd
+
+  ; 문제 보고 글 → $R1. 플러그인 report와 같은 줄과 순서다. 다만 '배율·테마·고대비·텍스트 크기' 줄(cuiReportEnv)은
+  ; 플러그인 없이 재지 않아 넣지 않는다(재지 않은 값을 적지 않는다)
+  Function ${un}CUI.PlainReport
+    !if "${un}" == ""
+      StrCpy $R2 "$(cuiReportTaskInstall)"
+      ${If} $CUI_Mode == "update"
+        ${If} $PassiveMode = 1
+          StrCpy $R2 "$(cuiReportTaskPassive)"
+        ${Else}
+          StrCpy $R2 "$(cuiReportTaskUpdate)"
+        ${EndIf}
+      ${EndIf}
+    !else
+      StrCpy $R2 "$(cuiReportTaskUninstall)"
+    !endif
+    ${WordReplace} "$(cuiReportTitle)" "{product}" "${PRODUCTNAME}" "+" $R1
+    ${WordReplace} "$(cuiReportTask)" "{task}" "$R2" "+" $R3
+    StrCpy $R1 "$R1$\r$\n$R3"
+    Call ${un}CUI.PlainCode
+    Call ${un}CUI.PlainStageName
+    ${WordReplace} "$(cuiDetailCode)" "{code}" "$R4" "+" $R3
+    ${WordReplace} "$R3" "{stage}" "$R0" "+" $R3
+    StrCpy $R1 "$R1$\r$\n$R3"
+    ${WordReplace} "$(cuiReportFile)" "{version}" "${VERSION}" "+" $R3
+    StrCpy $R1 "$R1$\r$\n$R3"
+    StrCpy $R2 $CUI_Old
+    ${If} $R2 == ""
+      StrCpy $R2 "$(cuiReportNone)"
+    ${EndIf}
+    ${WordReplace} "$(cuiReportInstalled)" "{old}" "$R2" "+" $R3
+    StrCpy $R1 "$R1$\r$\n$R3"
+    ; Windows: {major} = 10·11(빌드 22000부터 11), {build} = 빌드.UBR, {arch} = Windows 자체 아키텍처
+    ReadRegStr $R2 HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion" "CurrentBuildNumber"
+    ReadRegDWORD $R5 HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion" "UBR"
+    StrCpy $R6 "10"
+    ${If} $R2 >= 22000
+      StrCpy $R6 "11"
+    ${EndIf}
+    ${If} $R5 != ""
+      StrCpy $R2 "$R2.$R5"
+    ${EndIf}
+    ReadEnvStr $R5 PROCESSOR_ARCHITEW6432
+    ${If} $R5 == ""
+      ReadEnvStr $R5 PROCESSOR_ARCHITECTURE
+    ${EndIf}
+    ${If} $R5 == "AMD64"
+      StrCpy $R5 "x64"
+    ${ElseIf} $R5 == "ARM64"
+      StrCpy $R5 "arm64"
+    ${ElseIf} $R5 == "x86"
+      StrCpy $R5 "x86"
+    ${EndIf}
+    ${WordReplace} "$(cuiReportWindows)" "{major}" "$R6" "+" $R3
+    ${WordReplace} "$R3" "{build}" "$R2" "+" $R3
+    ${WordReplace} "$R3" "{arch}" "$R5" "+" $R3
+    StrCpy $R1 "$R1$\r$\n$R3"
+    ${WordReplace} "$(cuiReportDetail)" "{raw}" "$CUI_Raw" "+" $R3
+    StrCpy $R1 "$R1$\r$\n$R3"
+  FunctionEnd
+
+  ; [문제 보고용 정보 복사]: 클립보드(CF_UNICODETEXT)에 넣고 단추 글을 '복사했어요'로 바꾼다(플러그인과 같은 피드백)
+  Function ${un}CUI.PlainOnCopy
+    Pop $0
+    Call ${un}CUI.PlainReport
+    StrCpy $6 $R1
+    StrLen $1 $6
+    IntOp $1 $1 + 1
+    IntOp $1 $1 * 2
+    System::Call 'user32::OpenClipboard(p $HWNDPARENT) i .r2'
+    ${If} $2 <> 0
+      System::Call 'user32::EmptyClipboard()'
+      System::Call 'kernel32::GlobalAlloc(i 0x0002, i r1) p .r3'
+      StrCpy $5 0
+      ${If} $3 <> 0
+        System::Call 'kernel32::GlobalLock(p r3) p .r4'
+        System::Call 'kernel32::lstrcpyW(p r4, w r6)'
+        System::Call 'kernel32::GlobalUnlock(p r3)'
+        System::Call 'user32::SetClipboardData(i 13, p r3) p .r5'
+        ${If} $5 = 0
+          System::Call 'kernel32::GlobalFree(p r3)'
+        ${EndIf}
+      ${EndIf}
+      System::Call 'user32::CloseClipboard()'
+      ${If} $5 <> 0
+        SendMessage $CUI_PCopy ${WM_SETTEXT} 0 "STR:$(cuiCopied)"
+      ${EndIf}
+    ${EndIf}
+  FunctionEnd
+
+  ; 실행 단추는 결과 페이지의 leave(CUI.ResultLeave)로 넘긴다: 누른 단추를 적고 표준 [닫기](IDOK)를 누른 것처럼 보낸다
+  Function ${un}CUI.PlainOnRetry
+    Pop $0
+    StrCpy $CUI_PAct "retry"
+    GetDlgItem $0 $HWNDPARENT 1
+    SendMessage $HWNDPARENT ${WM_COMMAND} 1 $0
+  FunctionEnd
+
+  Function ${un}CUI.PlainOnOpen
+    Pop $0
+    StrCpy $CUI_PAct "open"
+    GetDlgItem $0 $HWNDPARENT 1
+    SendMessage $HWNDPARENT ${WM_COMMAND} 1 $0
+  FunctionEnd
+
+  ; 실패 화면 본문. 위에서부터 원인 · 할 일 · 지금 상태(참일 때만) · 단추 줄([문제 보고용 정보 복사] [다시 시도]|[앱 열기]) ·
+  ; 오류 코드 줄(보조, 맨 아래), 아래 표준 단추는 [닫기]만. 단추 순서는 실행 단추 왼쪽·안전한 [닫기] 맨 오른쪽(결정 39),
+  ; 첫 포커스·Enter는 원인별 단추 표의 기본 단추(결정 3: [다시 시도]·[앱 열기], 없으면 [닫기])
+  Function ${un}CUI.PlainPage
+    StrCpy $CUI_PAct ""
+    StrCpy $CUI_PState 0
+    StrCpy $CUI_PCopy 0
+    nsDialogs::Create 1018
+    Pop $0
+    StrCpy $1 0
+    StrCpy $5 0
+    ${If} $CUI_PCause != ""
+      ${NSD_CreateLabel} 0 "$1u" 100% 20u "$CUI_PCause"
+      Pop $0
+      IntOp $1 $1 + 22
+    ${EndIf}
+    ${If} $CUI_PTodo != ""
+      ; cuiDoReport는 두 문장을 줄을 나눠 보인다(세 줄까지)
+      ${NSD_CreateLabel} 0 "$1u" 100% 30u "$CUI_PTodo"
+      Pop $0
+      IntOp $1 $1 + 32
+    ${EndIf}
+    ${If} $CUI_PStateT != ""
+    ${OrIf} $CUI_PBtn == "open"
+      ${NSD_CreateLabel} 0 "$1u" 100% 20u "$CUI_PStateT"
+      Pop $CUI_PState
+      IntOp $1 $1 + 22
+    ${EndIf}
+    IntOp $1 $1 + 2
+    StrCpy $2 0
+    ${If} $CUI_PBtn != "declined"
+      ${NSD_CreateButton} 0 "$1u" 110u 15u "$(cuiCopyReport)"
+      Pop $CUI_PCopy
+      ${NSD_OnClick} $CUI_PCopy ${un}CUI.PlainOnCopy
+      StrCpy $2 116
+    ${EndIf}
+    ${If} $CUI_PBtn == "retry"
+    ${OrIf} $CUI_PBtn == "declined"
+      ${NSD_CreateButton} "$2u" "$1u" 70u 15u "$(cuiRetry)"
+      Pop $3
+      ${NSD_OnClick} $3 ${un}CUI.PlainOnRetry
+      ${If} $CUI_PBtn == "retry"
+        StrCpy $5 $3
+      ${EndIf}
+    ${ElseIf} $CUI_PBtn == "open"
+      ${NSD_CreateButton} "$2u" "$1u" 70u 15u "$(cuiOpenApp)"
+      Pop $3
+      ${NSD_OnClick} $3 ${un}CUI.PlainOnOpen
+      StrCpy $5 $3
+    ${EndIf}
+    IntOp $1 $1 + 22
+    ; 오류 코드는 보조 줄로 맨 아래(Win32 오류 메시지 지침: 코드에만 기대지 않는다). 사용자가 멈춘 결과에는 두지 않는다
+    ${If} $CUI_PBtn != "declined"
+      Call ${un}CUI.PlainCode
+      Call ${un}CUI.PlainStageName
+      ${WordReplace} "$(cuiDetailCode)" "{code}" "$R4" "+" $4
+      ${WordReplace} "$4" "{stage}" "$R0" "+" $4
+      ${NSD_CreateLabel} 0 "$1u" 100% 12u "$4"
+      Pop $0
+    ${EndIf}
+    ; 아래 표준 단추는 [닫기](IDOK)만. 이 화면에서 쓸 수 없는 [뒤로]·[취소]는 숨긴다
+    GetDlgItem $0 $HWNDPARENT 1
+    SendMessage $0 ${WM_SETTEXT} 0 "STR:$(cuiClose)"
+    EnableWindow $0 1
+    ShowWindow $0 ${SW_SHOW}
+    ${If} $5 = 0
+      StrCpy $5 $0
+    ${EndIf}
+    GetDlgItem $0 $HWNDPARENT 3
+    ShowWindow $0 ${SW_HIDE}
+    GetDlgItem $0 $HWNDPARENT 2
+    ShowWindow $0 ${SW_HIDE}
+    ; 대화상자 관리자로 포커스를 옮긴다(누름 단추면 기본 단추 테두리도 따라간다)
+    SendMessage $HWNDPARENT ${WM_NEXTDLGCTL} $5 1
+    nsDialogs::Show
   FunctionEnd
 !macroend
 
@@ -908,7 +1273,15 @@ Var CUI_Exit      ; 종료 코드
   Function CUI.InstShow
     SetDetailsPrint none
     ${If} ${Silent}
-    ${OrIf} $CUI_Plain = 1
+      Return
+    ${EndIf}
+    ${If} $CUI_Plain = 1
+      ; MUI 표준 진행 페이지: 이 단계에서 쓸 수 없는 [뒤로]·[다음]을 숨긴다([취소]는 NSIS가 막아 둔 채 남긴다).
+      ; 다음 결과 페이지(CUI.PlainPage)가 [닫기]를 다시 보인다(v14 리뷰 plain/progress+failed/standard-button-text)
+      GetDlgItem $0 $HWNDPARENT 3
+      ShowWindow $0 ${SW_HIDE}
+      GetDlgItem $0 $HWNDPARENT 1
+      ShowWindow $0 ${SW_HIDE}
       Return
     ${EndIf}
     StrCpy $1 ""
@@ -940,6 +1313,7 @@ Var CUI_Exit      ; 종료 코드
       Call CUI.Quit
     ${EndIf}
     ${If} $CUI_Plain = 1
+      !insertmacro CUI_PLOG "plain-result err=$CUI_Err"
       ${If} $CUI_Err == ""
         ${If} $PassiveMode <> 1
         ${AndIf} $CUI_Launch = 1
@@ -947,17 +1321,22 @@ Var CUI_Exit      ; 종료 코드
         ${EndIf}
         Abort
       ${EndIf}
-      ; 머리글이 끝 머리글(빈칸)로 남지 않게 실패 제목을 머리글에 쓰고, 본문은 코드 줄만 둔다
-      ${If} $CUI_Mode == "update"
+      ; 머리글이 끝 머리글(빈칸)로 남지 않게 결과 제목을 머리글에 쓴다(플러그인 failure_for의 title과 같은 표)
+      Call CUI.PlainFailure
+      ${If} $CUI_Err == "msi-declined"
+        !insertmacro MUI_HEADER_TEXT "$(cuiNotInstalled)" " "
+      ${ElseIf} $CUI_Err == "webview2-install-stopped"
+        ${If} $CUI_Mode == "update"
+          !insertmacro MUI_HEADER_TEXT "$(cuiNotUpdated)" " "
+        ${Else}
+          !insertmacro MUI_HEADER_TEXT "$(cuiNotInstalled)" " "
+        ${EndIf}
+      ${ElseIf} $CUI_Mode == "update"
         !insertmacro MUI_HEADER_TEXT "$(cuiFailUpdate)" " "
       ${Else}
         !insertmacro MUI_HEADER_TEXT "$(cuiFailInstall)" " "
       ${EndIf}
-      nsDialogs::Create 1018
-      Pop $0
-      ${NSD_CreateLabel} 0 0 100% 12u "$(cuiPlainCode)$CUI_Err"
-      Pop $0
-      nsDialogs::Show
+      Call CUI.PlainPage
       Return
     ${EndIf}
     ${If} ${FileExists} "$DESKTOP\${PRODUCTNAME}.lnk"
@@ -1026,9 +1405,398 @@ Var CUI_Exit      ; 종료 코드
     ${EndIf}
   FunctionEnd
 
+  ; ---------------------------------------------------------------- 대체 경로 파일 교체·되돌리기
+  ; 플러그인 sys::replace·restore·commit·prepare_dir과 같은 규칙을 스크립트로 한다. 기록은 $PLUGINSDIR\cui-plain.jnl에
+  ; 한 줄씩 "<종류>|<경로>"(UTF-16LE): 1 = 옛 파일을 <경로>.cui-old로 비켜 둠, 0 = 새로 쓴 파일, d = 이번에 만든 폴더(깊은 쪽부터).
+  ; 되돌리기는 이번에 쓴 파일만 지우고 옛 파일을 제자리로 돌리며, 만든 폴더는 비었을 때만 지운다(결정 17)
+
+  ; 설치 폴더를 만들기 전: 없는 폴더를 깊은 쪽부터 적는다(SetOutPath가 만든다)
+  Function CUI.PlainPrepareDir
+    Push $R9
+    Push $R7
+    StrCpy $R9 "$INSTDIR"
+    ${DoUntil} $R9 == ""
+      ${If} ${FileExists} "$R9\*.*"
+        ${ExitDo}
+      ${EndIf}
+      !insertmacro CUI_PJNL "d" "$R9"
+      ${GetParent} "$R9" $R9
+    ${Loop}
+    Pop $R7
+    Pop $R9
+  FunctionEnd
+
+  ; 파일 하나를 쓰기 전(인자: 경로). 옛 파일을 .cui-old로 비켜 둔다. 비키지 못하면 file-locked(아직 이 파일은 그대로)
+  Function CUI.PlainReplace
+    Exch $R9
+    Push $R7
+    ${If} ${FileExists} "$R9"
+      ; 남아 있던 옛 사본(지난 설치의 잔여)을 먼저 치운다
+      Delete "$R9.cui-old"
+      ClearErrors
+      Rename "$R9" "$R9.cui-old"
+      ${If} ${Errors}
+        !insertmacro CUI_FAIL "file-locked" "rename $R9"
+      ${Else}
+        !insertmacro CUI_PJNL "1" "$R9"
+      ${EndIf}
+    ${Else}
+      !insertmacro CUI_PJNL "0" "$R9"
+    ${EndIf}
+    Pop $R7
+    Pop $R9
+  FunctionEnd
+
+  ; 기록을 한 번 훑는다. $R6 = f(파일을 되돌림) | c(옛 사본을 지움, 성공) | d(만든 폴더를 지움)
+  Function CUI.PlainWalk
+    ClearErrors
+    FileOpen $R9 "$PLUGINSDIR\cui-plain.jnl" r
+    ${If} ${Errors}
+      ${If} $R6 == "f"
+        StrCpy $CUI_Rb "partial"
+      ${EndIf}
+      Return
+    ${EndIf}
+    ${Do}
+      ClearErrors
+      FileReadUTF16LE $R9 $R8
+      ${If} ${Errors}
+        ${ExitDo}
+      ${EndIf}
+      StrCpy $R7 $R8 1 -1
+      ${If} $R7 == "$\n"
+        StrCpy $R8 $R8 -1
+      ${EndIf}
+      StrCpy $R7 $R8 1 -1
+      ${If} $R7 == "$\r"
+        StrCpy $R8 $R8 -1
+      ${EndIf}
+      StrCpy $R7 $R8 1
+      StrCpy $R8 $R8 "" 2
+      ${If} $R8 == ""
+        ${Continue}
+      ${EndIf}
+      ${If} $R6 == "f"
+        ${If} $R7 == "1"
+          Delete "$R8"
+          ClearErrors
+          Rename "$R8.cui-old" "$R8"
+          ${If} ${Errors}
+            StrCpy $CUI_Rb "partial"
+          ${EndIf}
+        ${ElseIf} $R7 == "0"
+          Delete "$R8"
+          ${If} ${FileExists} "$R8"
+            StrCpy $CUI_Rb "partial"
+          ${EndIf}
+        ${EndIf}
+      ${ElseIf} $R6 == "c"
+        ${If} $R7 == "1"
+          ; 못 지우면 남겨 두고 다음 설치가 지운다(플러그인 commit과 같다)
+          Delete "$R8.cui-old"
+        ${EndIf}
+      ${ElseIf} $R7 == "d"
+        RMDir "$R8"
+      ${EndIf}
+    ${Loop}
+    FileClose $R9
+  FunctionEnd
+
+  ; 실패: 되돌린다. $CUI_Rb = none(아무것도 쓰기 전) | ok | partial(기록을 쓰지 못한 경우 포함)
+  Function CUI.PlainRestore
+    ${If} $CUI_PJnl == ""
+      Return
+    ${EndIf}
+    Push $R9
+    Push $R8
+    Push $R7
+    Push $R6
+    StrCpy $CUI_Rb "ok"
+    ${If} $CUI_PJnl == "bad"
+      StrCpy $CUI_Rb "partial"
+    ${EndIf}
+    StrCpy $R6 "f"
+    Call CUI.PlainWalk
+    StrCpy $R6 "d"
+    Call CUI.PlainWalk
+    Delete "$PLUGINSDIR\cui-plain.jnl"
+    StrCpy $CUI_PJnl ""
+    Pop $R6
+    Pop $R7
+    Pop $R8
+    Pop $R9
+  FunctionEnd
+
+  ; 성공: 옛 사본을 지운다
+  Function CUI.PlainCommit
+    ${If} $CUI_PJnl == ""
+      Return
+    ${EndIf}
+    Push $R9
+    Push $R8
+    Push $R7
+    Push $R6
+    StrCpy $R6 "c"
+    Call CUI.PlainWalk
+    Delete "$PLUGINSDIR\cui-plain.jnl"
+    StrCpy $CUI_PJnl ""
+    Pop $R6
+    Pop $R7
+    Pop $R8
+    Pop $R9
+  FunctionEnd
+
+  ; ---------------------------------------------------------------- 대체 경로 실패 표(설치·업데이트)
+  ; 플러그인 nsis-cui ui.rs failure_for(설치·passive 갈래)를 그대로 옮겼다. 한쪽만 고치지 않는다.
+  ; 입력: $CUI_Err·$CUI_Mode(first면 처음 설치)·$CUI_Rb·$CUI_Wv2Done·$PassiveMode·/R. 출력: CUI_PCause·PTodo·PStateT·PBtn·PReopen
+
+  Function CUI.PlainFailure
+    Push $0
+    Push $1
+    Push $2
+    Push $3
+    Push $4
+    Push $5
+    ; $0 = 원인 코드(끝의 -partial을 뗀 것), $1 = 되돌리지 못함
+    StrCpy $0 $CUI_Err
+    StrCpy $1 0
+    StrCpy $2 $0 "" -8
+    ${If} $2 == "-partial"
+      StrCpy $0 $0 -8
+      StrCpy $1 1
+    ${EndIf}
+    ${If} $CUI_Rb == "partial"
+      StrCpy $1 1
+    ${EndIf}
+    ; $2 = 업데이트 창이고 설치된 앱이 있음(passive_app), $4 = 업데이트 창 + 업데이트(passive_update)
+    StrCpy $2 0
+    StrCpy $4 0
+    ${If} $PassiveMode = 1
+    ${AndIf} $CUI_Mode != "first"
+      StrCpy $2 1
+    ${EndIf}
+    ${If} $PassiveMode = 1
+    ${AndIf} $CUI_Mode == "update"
+      StrCpy $4 1
+    ${EndIf}
+    ; $3 = 앱 파일을 쓰기 전 상태 문장
+    ${If} $CUI_Wv2Done = 1
+      StrCpy $3 "$(cuiStateWv2Only)"
+    ${Else}
+      StrCpy $3 "$(cuiStateNothing)"
+    ${EndIf}
+    ; $5 = WebView2 단계에서 멈춤의 지금 상태
+    ${If} $CUI_Mode == "first"
+      StrCpy $5 "$(cuiStateAppNothing)"
+    ${Else}
+      StrCpy $5 "$(cuiKeepUsing)"
+    ${EndIf}
+
+    StrCpy $CUI_PBtn "retry"
+    ${If} $0 == "disk-full"
+      StrCpy $CUI_PCause "$(cuiCauseDiskFull)"
+      ${If} $4 = 1
+        StrCpy $CUI_PTodo "$(cuiDoDiskFullPassive)"
+      ${ElseIf} $CUI_Mode == "update"
+        StrCpy $CUI_PTodo "$(cuiDoDiskFullUpdate)"
+      ${Else}
+        StrCpy $CUI_PTodo "$(cuiDoDiskFullFixed)"
+      ${EndIf}
+      !insertmacro CUI_PKEPT 0
+      StrCpy $CUI_PBtn "close"
+      ${If} $2 = 1
+        StrCpy $CUI_PBtn "open"
+      ${EndIf}
+    ${ElseIf} $0 == "no-write-permission"
+      StrCpy $CUI_PCause "$(cuiCauseNoWrite)"
+      ${If} $CUI_Mode == "first"
+        StrCpy $CUI_PTodo "$(cuiDoNoWriteReinstall)"
+      ${ElseIf} $4 = 1
+        StrCpy $CUI_PTodo "$(cuiDoNoWritePassive)"
+      ${ElseIf} $CUI_Mode == "update"
+        StrCpy $CUI_PTodo "$(cuiDoNoWriteUpdate)"
+      ${Else}
+        StrCpy $CUI_PTodo "$(cuiDoNoWriteFixed)"
+      ${EndIf}
+      !insertmacro CUI_PKEPT 0
+      StrCpy $CUI_PBtn "close"
+      ${If} $2 = 1
+        StrCpy $CUI_PBtn "open"
+      ${EndIf}
+    ${ElseIf} $0 == "file-locked"
+      StrCpy $CUI_PCause "$(cuiCauseLocked)"
+      StrCpy $CUI_PTodo "$(cuiDoCloseOther)"
+      !insertmacro CUI_PKEPT 0
+    ${ElseIf} $0 == "app-close-failed"
+      StrCpy $CUI_PCause "$(cuiCauseAppClose)"
+      StrCpy $CUI_PTodo "$(cuiDoCloseApp)"
+      !insertmacro CUI_PKEPT 1
+    ${ElseIf} $0 == "app-elevated"
+      StrCpy $CUI_PCause "$(cuiCauseAppElevated)"
+      StrCpy $CUI_PTodo "$(cuiDoCloseApp)"
+      !insertmacro CUI_PKEPT 1
+    ${ElseIf} $0 == "webview2-download-failed"
+      StrCpy $CUI_PCause "$(cuiCauseWv2Get)"
+      StrCpy $CUI_PTodo "$(cuiDoCheckInternet)"
+      !insertmacro CUI_PKEPT 1
+    ${ElseIf} $0 == "webview2-untrusted"
+      StrCpy $CUI_PCause "$(cuiCauseWv2Untrusted)"
+      StrCpy $CUI_PTodo "$(cuiDoCheckInternet)"
+      !insertmacro CUI_PKEPT 1
+    ${ElseIf} $0 == "webview2-install-failed"
+      StrCpy $CUI_PCause "$(cuiCauseWv2Install)"
+      StrCpy $CUI_PTodo "$(cuiDoReport)"
+      StrCpy $CUI_PStateT $5
+    ${ElseIf} $0 == "webview2-install-stopped"
+      ; 사용자가 멈춘 결과: 옛 MSI 제거 거절과 같은 중립 화면([다시 시도] + [닫기], 보고 복사 없음)
+      StrCpy $CUI_PCause "$(cuiCauseWv2Stopped)"
+      ${If} $CUI_Mode == "update"
+      ${OrIf} $PassiveMode = 1
+        StrCpy $CUI_PTodo "$(cuiWv2StoppedBodyUpdate)"
+      ${Else}
+        StrCpy $CUI_PTodo "$(cuiWv2StoppedBody)"
+      ${EndIf}
+      StrCpy $CUI_PStateT $5
+      StrCpy $CUI_PBtn "declined"
+    ${ElseIf} $0 == "webview2-install-timeout"
+      StrCpy $CUI_PCause "$(cuiCauseWv2Timeout)"
+      StrCpy $CUI_PTodo "$(cuiDoCheckInternet)"
+      StrCpy $CUI_PStateT $5
+    ${ElseIf} $0 == "msi-uninstall-failed"
+      StrCpy $CUI_PCause "$(cuiCauseMsi)"
+      ReadRegStr $CUI_PTodo HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion" "CurrentBuildNumber"
+      ${If} $CUI_PTodo >= 22000
+        StrCpy $CUI_PTodo "$(cuiDoMsiWin11)"
+      ${Else}
+        StrCpy $CUI_PTodo "$(cuiDoMsiWin10)"
+      ${EndIf}
+      StrCpy $CUI_PStateT $3
+      StrCpy $CUI_PBtn "close"
+    ${ElseIf} $0 == "msi-busy"
+      StrCpy $CUI_PCause "$(cuiCauseMsiBusy)"
+      StrCpy $CUI_PTodo "$(cuiDoMsiBusy)"
+      StrCpy $CUI_PStateT $3
+    ${ElseIf} $0 == "msi-declined"
+      ; 옛 MSI 제거 거절(플러그인 build_declined): 제목은 머리글, 본문 한 줄, [다시 시도] + [닫기]
+      StrCpy $CUI_PCause "$(cuiMsiDeclinedBody)"
+      StrCpy $CUI_PTodo ""
+      StrCpy $CUI_PStateT ""
+      StrCpy $CUI_PBtn "declined"
+    ${Else}
+      StrCpy $CUI_PCause "$(cuiCauseUnknown)"
+      StrCpy $CUI_PTodo "$(cuiDoReport)"
+      StrCpy $CUI_PStateT ""
+      ${If} $CUI_Rb == "ok"
+        !insertmacro CUI_PKEPT 0
+      ${EndIf}
+    ${EndIf}
+
+    ${If} $2 = 1
+    ${AndIf} $0 == "app-close-failed"
+      StrCpy $CUI_PStateT "$(cuiKeepUsing)"
+    ${ElseIf} $2 = 1
+    ${AndIf} $0 == "app-elevated"
+      StrCpy $CUI_PStateT "$(cuiKeepUsing)"
+    ${EndIf}
+    ${If} $1 = 1
+      ; 되돌리기가 다 되지 않았다: 그 사실이 참인 지금 상태다
+      ${If} $CUI_Mode == "first"
+        StrCpy $CUI_PStateT "$(cuiStatePartialFirst)"
+      ${Else}
+        StrCpy $CUI_PStateT "$(cuiStatePartialFixed)"
+      ${EndIf}
+      ${If} $PassiveMode = 1
+        ; 업데이트 창이 일부만 바꾼 채 멈추면 [앱 열기] 대신 [다시 시도], 할 일도 다시 시도와 맞는 문장
+        StrCpy $CUI_PBtn "retry"
+        ${If} $CUI_PTodo != "$(cuiDoCloseApp)"
+        ${AndIf} $CUI_PTodo != "$(cuiDoCloseOther)"
+        ${AndIf} $CUI_PTodo != "$(cuiDoCheckInternet)"
+        ${AndIf} $CUI_PTodo != "$(cuiDoMsiBusy)"
+          StrCpy $CUI_PTodo "$(cuiDoReport)"
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+    ; 업데이트 창(/R)은 닫을 때 지금 버전을 다시 연다(일부만 바뀜·사용자가 멈춤·앱을 닫지 못함은 제외)
+    StrCpy $CUI_PReopen 0
+    ${GetOptions} $CMDLINE "/R" $4
+    ${IfNot} ${Errors}
+    ${AndIf} $2 = 1
+    ${AndIf} $1 <> 1
+    ${AndIf} $0 != "webview2-install-stopped"
+    ${AndIf} $0 != "app-close-failed"
+    ${AndIf} $0 != "app-elevated"
+      StrCpy $CUI_PReopen 1
+      StrCpy $CUI_PStateT "$(cuiStateReopen)"
+      ${If} $CUI_PBtn == "open"
+        StrCpy $CUI_PBtn "close"
+      ${EndIf}
+    ${EndIf}
+    Pop $5
+    Pop $4
+    Pop $3
+    Pop $2
+    Pop $1
+    Pop $0
+  FunctionEnd
+
+  ; [다시 시도]: 같은 명령줄로 다시 실행한다(/D=는 맨 끝이어야 한다). 플러그인 화면·대체 경로가 함께 쓴다
+  Function CUI.RetryExec
+    StrCpy $1 ""
+    ${If} $PassiveMode = 1
+      StrCpy $1 " /P"
+      ${If} $UpdateMode = 1
+        StrCpy $1 "$1 /UPDATE"
+      ${EndIf}
+      ${GetOptions} $CMDLINE "/R" $2
+      ${IfNot} ${Errors}
+        StrCpy $1 "$1 /R"
+      ${EndIf}
+      ; 앱을 다시 열 때의 인자(결정 21 계약 /ARGS). 값은 따옴표로 감싸 넘긴다
+      ${GetOptions} $CMDLINE "/ARGS" $2
+      ${IfNot} ${Errors}
+        StrCpy $1 '$1 /ARGS "$2"'
+      ${EndIf}
+    ${EndIf}
+    ${If} $NoShortcutMode = 1
+      StrCpy $1 "$1 /NS"
+    ${EndIf}
+    Exec '"$EXEPATH"$1 /CUIRETRY /CUISC=$CUI_Shortcut /CUILA=$CUI_Launch /D=$INSTDIR'
+  FunctionEnd
+
+  ; 업데이트 창(passive /R) 실패 뒤 닫을 때 지금 버전을 다시 연다(/R·/ARGS 계약). 열지는 실패 표가 정한다(Failure.reopen)
+  Function CUI.Reopen
+    ${IfNot} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+      Return
+    ${EndIf}
+    ${GetOptions} $CMDLINE "/ARGS" $2
+    ${If} ${Errors}
+      StrCpy $2 ""
+    ${EndIf}
+    Push "cui:none"
+    nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" "$2"
+    Pop $1
+    ${If} $1 != "cui:none"
+      Pop $1
+    ${EndIf}
+  FunctionEnd
+
   Function CUI.ResultLeave
     ${If} $CUI_Plain = 1
-      StrCpy $CUI_Exit 1603
+      !insertmacro CUI_PLOG "plain-leave act=$CUI_PAct err=$CUI_Err"
+      Call CUI.PlainExit
+      ${If} $CUI_PAct == "retry"
+        Call CUI.RetryExec
+      ${ElseIf} $CUI_PAct == "open"
+        Call CUI.Launch
+        ${If} $0 != "ok"
+          ; 조용히 닫지 않고 지금 상태 줄 자리에 사실과 할 일을 쓴다(플러그인 실패 화면 launchfail과 같은 문장)
+          SendMessage $CUI_PState ${WM_SETTEXT} 0 "STR:$(cuiLaunchFailed)"
+          StrCpy $CUI_PAct ""
+          Abort
+        ${EndIf}
+      ${ElseIf} $CUI_PReopen = 1
+        Call CUI.Reopen
+      ${EndIf}
       Call CUI.Quit
     ${EndIf}
     cui::Get action
@@ -1057,27 +1825,7 @@ Var CUI_Exit      ; 종료 코드
       ${EndIf}
       Call CUI.Quit
     ${ElseIf} $0 == "retry"
-      ; 같은 명령줄로 다시 실행하고 이 창을 닫는다(/D=는 맨 끝이어야 한다)
-      StrCpy $1 ""
-      ${If} $PassiveMode = 1
-        StrCpy $1 " /P"
-        ${If} $UpdateMode = 1
-          StrCpy $1 "$1 /UPDATE"
-        ${EndIf}
-        ${GetOptions} $CMDLINE "/R" $2
-        ${IfNot} ${Errors}
-          StrCpy $1 "$1 /R"
-        ${EndIf}
-        ; 앱을 다시 열 때의 인자(결정 21 계약 /ARGS). 값은 따옴표로 감싸 넘긴다
-        ${GetOptions} $CMDLINE "/ARGS" $2
-        ${IfNot} ${Errors}
-          StrCpy $1 '$1 /ARGS "$2"'
-        ${EndIf}
-      ${EndIf}
-      ${If} $NoShortcutMode = 1
-        StrCpy $1 "$1 /NS"
-      ${EndIf}
-      Exec '"$EXEPATH"$1 /CUIRETRY /CUISC=$CUI_Shortcut /CUILA=$CUI_Launch /D=$INSTDIR'
+      Call CUI.RetryExec
       Call CUI.Quit
     ${ElseIf} $0 == "close"
       ; 업데이트 창(passive /R)이 실패한 뒤 닫으면, 업데이트 때문에 닫았던 지금 버전을 다시 연다(/R·/ARGS 계약).
@@ -1088,17 +1836,7 @@ Var CUI_Exit      ; 종료 코드
         cui::Get reopen
         Pop $1
         ${If} $1 == "1"
-        ${AndIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
-          ${GetOptions} $CMDLINE "/ARGS" $2
-          ${If} ${Errors}
-            StrCpy $2 ""
-          ${EndIf}
-          Push "cui:none"
-          nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" "$2"
-          Pop $1
-          ${If} $1 != "cui:none"
-            Pop $1
-          ${EndIf}
+          Call CUI.Reopen
         ${EndIf}
       ${EndIf}
       Call CUI.Quit
@@ -1220,8 +1958,16 @@ Var CUI_Exit      ; 종료 코드
   Function un.CUI.InstShow
     SetDetailsPrint none
     ${If} ${Silent}
-    ${OrIf} $PassiveMode = 1
+      Return
+    ${EndIf}
+    ${If} $PassiveMode = 1
     ${OrIf} $CUI_Plain = 1
+      ; MUI 표준 진행 페이지: 이 단계에서 쓸 수 없는 [뒤로]·[다음]을 숨긴다([취소]는 NSIS가 막아 둔 채 남긴다).
+      ; 다음 결과 페이지(CUI.PlainPage)가 [닫기]를 다시 보인다(v14 리뷰 plain/progress+failed/standard-button-text)
+      GetDlgItem $0 $HWNDPARENT 3
+      ShowWindow $0 ${SW_HIDE}
+      GetDlgItem $0 $HWNDPARENT 1
+      ShowWindow $0 ${SW_HIDE}
       Return
     ${EndIf}
     StrCpy $1 ""
@@ -1247,15 +1993,14 @@ Var CUI_Exit      ; 종료 코드
       Abort
     ${EndIf}
     ${If} $CUI_Plain = 1
+      !insertmacro CUI_PLOG "un-plain-result err=$CUI_Err"
       ${If} $CUI_Err == ""
         Abort
       ${EndIf}
+      ; 플러그인 화면과 같은 제목·원인·할 일·지금 상태·단추(un.CUI.PlainFailure)
+      Call un.CUI.PlainFailure
       !insertmacro MUI_HEADER_TEXT "$(cuiUnFailed)" " "
-      nsDialogs::Create 1018
-      Pop $0
-      ${NSD_CreateLabel} 0 0 100% 12u "$(cuiPlainCode)$CUI_Err"
-      Pop $0
-      nsDialogs::Show
+      Call un.CUI.PlainPage
       Return
     ${EndIf}
     ${If} $CUI_Removed = 1
@@ -1273,23 +2018,64 @@ Var CUI_Exit      ; 종료 코드
     nsDialogs::Show
   FunctionEnd
 
+  ; 제거 단계만 다시: 확인 화면을 건너뛰고 같은 선택으로 다시 실행한다(플러그인 화면·대체 경로가 함께 쓴다)
+  Function un.CUI.RetryExec
+    Exec '"$EXEPATH" /CUIRETRY /CUIDATA=$DeleteAppDataCheckboxState _?=$INSTDIR'
+  FunctionEnd
+
+  ; 대체 경로 제거 실패 표(플러그인 failure_for의 제거 갈래를 그대로 옮겼다. 한쪽만 고치지 않는다)
+  Function un.CUI.PlainFailure
+    Push $0
+    StrCpy $CUI_PBtn "retry"
+    StrCpy $CUI_PReopen 0
+    StrCpy $0 $CUI_Err
+    ${If} $0 == "app-close-failed"
+      StrCpy $CUI_PCause "$(cuiCauseAppClose)"
+      StrCpy $CUI_PTodo "$(cuiDoCloseApp)"
+      StrCpy $CUI_PStateT "$(cuiStateAppKept)"
+    ${ElseIf} $0 == "app-elevated"
+      StrCpy $CUI_PCause "$(cuiCauseAppElevated)"
+      StrCpy $CUI_PTodo "$(cuiDoCloseApp)"
+      StrCpy $CUI_PStateT "$(cuiStateAppKept)"
+    ${ElseIf} $0 == "file-locked"
+      StrCpy $CUI_PCause "$(cuiCauseLocked)"
+      StrCpy $CUI_PTodo "$(cuiDoCloseOther)"
+      ${If} $CUI_Removed = 1
+        StrCpy $CUI_PStateT "$(cuiStatePartial)"
+      ${Else}
+        StrCpy $CUI_PStateT "$(cuiStateAppKept)"
+      ${EndIf}
+    ${Else}
+      StrCpy $CUI_PCause "$(cuiCauseUnknown)"
+      StrCpy $CUI_PTodo "$(cuiDoReport)"
+      StrCpy $CUI_PStateT ""
+      ${If} $CUI_Removed = 1
+        StrCpy $CUI_PStateT "$(cuiStatePartial)"
+      ${EndIf}
+    ${EndIf}
+    Pop $0
+  FunctionEnd
+
   Function un.CUI.ResultLeave
     ${If} $CUI_Err == ""
       StrCpy $CUI_Exit 0
     ${ElseIf} $CUI_Plain = 1
-      StrCpy $CUI_Exit 1603
+      Call un.CUI.PlainExit
     ${Else}
       cui::Get exit
       Pop $CUI_Exit
     ${EndIf}
     ${If} $CUI_Plain = 1
+      !insertmacro CUI_PLOG "un-plain-leave act=$CUI_PAct err=$CUI_Err"
+      ${If} $CUI_PAct == "retry"
+        Call un.CUI.RetryExec
+      ${EndIf}
       Call un.CUI.Quit
     ${EndIf}
     cui::Get action
     Pop $0
     ${If} $0 == "retry"
-      ; 제거 단계만 다시: 확인 화면을 건너뛰고 같은 선택으로 다시 실행한다
-      Exec '"$EXEPATH" /CUIRETRY /CUIDATA=$DeleteAppDataCheckboxState _?=$INSTDIR'
+      Call un.CUI.RetryExec
       Call un.CUI.Quit
     ${ElseIf} $0 == "close"
       Call un.CUI.Quit

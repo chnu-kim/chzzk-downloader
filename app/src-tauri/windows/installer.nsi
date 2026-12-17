@@ -749,6 +749,8 @@ Section Install
   ${If} $CUI_Plain <> 1
     cui::PrepareDir "$INSTDIR"
     Pop $0
+  ${Else}
+    Call CUI.PlainPrepareDir
   ${EndIf}
   SetOutPath $INSTDIR
 
@@ -885,19 +887,24 @@ Section Install
     ${If} $CUI_Plain <> 1
       cui::Restore
       Pop $CUI_Rb
-      !ifdef CUI_TEST
-        ; 시험: 되돌리기가 다 되지 않은 경우(/CUISIM=rbpartial:1, 실패 화면의 지금 상태 줄 cuiStatePartial*)
-        cui::Opt "$CUI_Sim" "rbpartial"
-        Pop $0
-        ${If} $0 != ""
-          StrCpy $CUI_Rb "partial"
-        ${EndIf}
-      !endif
+    ${Else}
+      ; (installer-ui.nsh) 대체 경로도 같은 되돌리기(스크립트판, 우리가 쓴 파일만)
+      Call CUI.PlainRestore
     ${EndIf}
+    !ifdef CUI_TEST
+      ; 시험: 되돌리기가 다 되지 않은 경우(/CUISIM=rbpartial:1, 실패 화면의 지금 상태 줄 cuiStatePartial*)
+      cui::Opt "$CUI_Sim" "rbpartial"
+      Pop $0
+      ${If} $0 != ""
+        StrCpy $CUI_Rb "partial"
+      ${EndIf}
+    !endif
     Goto install_end
   ${EndIf}
   ${If} $CUI_Plain <> 1
     cui::Commit
+  ${Else}
+    Call CUI.PlainCommit
   ${EndIf}
 
   ; Create file associations
@@ -1012,6 +1019,7 @@ Section Install
   !endif
 
   install_end:
+  !insertmacro CUI_PLOG "section-end plain=$CUI_Plain err=$CUI_Err rb=$CUI_Rb"
   ; (installer-ui.nsh) 진행이 끝나면 결과 페이지로 바로 넘어간다
   SetAutoClose true
 SectionEnd
@@ -1199,6 +1207,7 @@ Section Uninstall
   ${EndIf}
 
   uninstall_end:
+  !insertmacro CUI_PLOG "un-section-end plain=$CUI_Plain err=$CUI_Err"
   ; (installer-ui.nsh) 진행이 끝나면 결과 페이지로 바로 넘어간다
   SetAutoClose true
 SectionEnd

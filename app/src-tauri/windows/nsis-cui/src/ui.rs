@@ -4528,6 +4528,13 @@ impl Ui {
             }
             _ => return,
         };
+        // 시험 때만(CUI_LOG): 재검사 틱 시각. 하네스 결정 31 흐름이 이 틱 바로 뒤에 앱을 띄워
+        // 다음 틱(2초 뒤) 전에 누르도록 맞춘다(v11 리뷰 decision-31-timer-race)
+        dbg(&format!(
+            "recheck t={} running={} changed={changed}",
+            log_ms(),
+            self.app != AppState::None
+        ));
         if changed {
             let before = self.shown_notice.clone().unwrap_or_default();
             let old = self.els.clone();

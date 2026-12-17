@@ -794,6 +794,11 @@ Var CUI_Exit      ; 종료 코드
       cui::Opt "$CUI_Sim" "nowrite"
       Pop $0
       cui::Set sim.nowrite "$0"
+      ; 시험: 앱 실행 재검사 주기를 늘린다(/CUISIM=recheck:<ms>, 2초보다 길게만). 결정 31의 누르는 순간 재기를
+      ; 2초 타이머와 경합 없이 밟게 한다(v12 리뷰). 릴리스 설치 파일은 이 값을 Set하지 않아 늘 2초
+      cui::Opt "$CUI_Sim" "recheck"
+      Pop $0
+      cui::Set sim.recheck "$0"
     !endif
   FunctionEnd
 
@@ -1104,6 +1109,12 @@ Var CUI_Exit      ; 종료 코드
     cui::Set instdir "$INSTDIR"
     cui::Set data "$DeleteAppDataCheckboxState"
     cui::Set exes "${CUI_EXES}"
+    !ifdef CUI_TEST
+      ; 시험: 제거 확인의 앱 실행 재검사 주기(/CUISIM=recheck:<ms>, 설치 쪽과 같다)
+      cui::Opt "$CUI_Sim" "recheck"
+      Pop $0
+      cui::Set sim.recheck "$0"
+    !endif
     cui::Init uninstall
     Pop $0
     ${If} $0 != "ok"

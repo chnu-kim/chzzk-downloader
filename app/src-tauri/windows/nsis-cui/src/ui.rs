@@ -84,6 +84,17 @@ fn defer_repaint() {
 const TIMER_ANIM: usize = 0xC01;
 const TIMER_RECHECK: usize = 0xC02;
 const TIMER_COPIED: usize = 0xC03;
+/// 첫 화면·제거 확인의 앱 실행 재검사 주기(ms, 결정 12·31)
+const RECHECK_MS: u32 = 2000;
+
+/// 재검사 주기. 시험 빌드만 `/CUISIM=recheck:<ms>`로 늘린다(installer-ui.nsh가 CUI_TEST일 때만 `sim.recheck`를 Set,
+/// 릴리스 설치 파일에는 이 값이 없어 늘 2초). 누르는 순간 재기(결정 31)를 타이머와 경합 없이 밟게 하려는 것이라
+/// 2초보다 짧게는 줄이지 않고, 10분을 넘기지 않는다(v12 리뷰 verification/decision-31/press-recheck)
+fn recheck_interval(sim: Option<&str>) -> u32 {
+    sim.and_then(|v| v.trim().parse::<u32>().ok())
+        .filter(|&ms| ms > RECHECK_MS)
+        .map_or(RECHECK_MS, |ms| ms.min(600_000))
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -717,6 +728,9 @@ impl Ui {
     }
     fn val(&self, k: &str) -> String {
         self.v.get(k).cloned().unwrap_or_default()
+    }
+    fn recheck_ms(&self) -> u32 {
+        recheck_interval(self.v.get("sim.recheck").map(String::as_str))
     }
     fn s_(&self) -> f32 {
         sc(self.dpi) * self.tscale
@@ -3653,14 +3667,14 @@ impl Ui {
             }
             self.recheck();
             self.shown_notice = Some(self.notice_id());
-            unsafe { SetTimer(self.surface, TIMER_RECHECK, 2000, None) };
+            unsafe { SetTimer(self.surface, TIMER_RECHECK, self.recheck_ms(), None) };
         } else if screen == Screen::UnConfirm {
             if self.instdir.is_empty() {
                 self.instdir = self.val("instdir");
             }
             self.app = sys::app_state(&self.exes());
             self.shown_notice = Some(self.notice_id());
-            unsafe { SetTimer(self.surface, TIMER_RECHECK, 2000, None) };
+            unsafe { SetTimer(self.surface, TIMER_RECHECK, self.recheck_ms(), None) };
         } else {
             unsafe { KillTimer(self.surface, TIMER_RECHECK) };
         }
@@ -5566,6 +5580,19 @@ fn describe_focus(out: &mut [El], focus: Option<&str>, desc: Option<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 재검사 주기: 값이 없거나 틀리면 2초, 시험 값은 늘리기만 하고 10분에서 멈춘다(결정 31 시험 훅)
+    #[test]
+    fn recheck_interval_only_lengthens() {
+        assert_eq!(recheck_interval(None), 2000);
+        assert_eq!(recheck_interval(Some("")), 2000);
+        assert_eq!(recheck_interval(Some("abc")), 2000);
+        assert_eq!(recheck_interval(Some("500")), 2000);
+        assert_eq!(recheck_interval(Some("2000")), 2000);
+        assert_eq!(recheck_interval(Some("20000")), 20000);
+        assert_eq!(recheck_interval(Some(" 30000 ")), 30000);
+        assert_eq!(recheck_interval(Some("9999999")), 600_000);
+    }
 
     /// passive 실패만 첫 포커스 단추 설명에 실패 알림 글(보이는 줄 그대로)을 싣는다(N17). 일반 창·제거는 싣지 않는다
     #[test]

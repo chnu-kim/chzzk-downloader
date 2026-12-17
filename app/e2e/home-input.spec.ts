@@ -106,6 +106,24 @@ test('T29.2 [취소]는 [불러오기]와 같은 요소·같은 폭, 누르면 �
   await expect(app.page.locator('section.recent')).toHaveCount(0);
 });
 
+// M6 리뷰 D1: [취소]를 누른 채 응답이 오면 같은 단추가 [불러오기]로 돌아온다. 그 뗌의 click이 폼을 제출해
+// 방금 열린 카드를 닫고 같은 주소를 다시 불러오면 안 된다(실제 브라우저의 submit 단추 활성화 동작으로 확인)
+test('[취소] 누름 도중 응답이 와도 뗌이 다시 불러오지 않는다', async ({ app }) => {
+  await app.open({ resolveHold: [SLOW], resolve: { [SLOW]: R } });
+  await startSlow(app);
+  const box = (await cancelBtn(app.page).boundingBox())!;
+  await app.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await app.page.mouse.down();
+  await app.ctl((c, url) => c.releaseHold(url), SLOW);
+  const card = app.page.getByRole('region', { name: R.meta.title });
+  await expect(card).toBeVisible();
+  await expect(loadBtn(app.page)).toHaveAttribute('type', 'submit');
+  await app.page.mouse.up();
+  await app.page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0))));
+  await expect(card).toBeVisible();
+  expect((await app.cmds()).filter((x) => x === 'resolve')).toHaveLength(1);
+});
+
 test('T30.5 불러오는 중 최근 목록 섹션 높이·자리 불변, [다시 열기] aria-disabled, ready면 없음', async ({ app }) => {
   await app.page.setViewportSize({ width: 720, height: 520 });
   await app.open({ resolveHold: [SLOW], resolve: { [RECENT[2].url]: R }, settings: { recentVods: RECENT } });

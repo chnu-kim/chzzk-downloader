@@ -131,7 +131,7 @@ export type UpdateScenario = {
 export type Scenario = {
   /** resolve가 돌려줄 결과(주소 → DTO 또는 오류). 없는 주소는 invalidUrl */
   resolve?: Record<string, ResolvedDto | { error: AppError }>;
-  /** 이 주소들의 resolve는 끝내 답하지 않는다("불러오는 중" 화면을 붙잡아 두는 용도) */
+  /** 이 주소들의 resolve는 releaseHold 전까지 답하지 않는다("불러오는 중" 화면을 붙잡아 두는 용도) */
   resolveHold?: string[];
   /** 시작할 때 이미 있는 작업(스냅샷) */
   jobs?: JobDto[];
@@ -193,6 +193,8 @@ export interface E2EController {
   job(id: number): JobDto | undefined;
   /** 그 주소의 다음 resolve 결과를 바꾼다 */
   setResolve(url: string, r: ResolvedDto | { error: AppError }): void;
+  /** resolveHold로 붙잡아 둔 그 주소의 resolve에 지금 답한다(resolve 표대로. 없으면 invalidUrl) */
+  releaseHold(url: string): void;
   /** 로그인 상태를 바꾸고 auth-changed를 보낸다 */
   setAuth(s: AuthStatusDto): Promise<void>;
   /** 맡은 채널을 바꾸고 auth-changed를 보낸다(셸의 /api/me 성공을 흉내) */
@@ -384,9 +386,26 @@ export function install(scenario: Scenario = {}): E2EController {
     return s;
   };
 
-  const resolveUrl = (a: Record<string, unknown>) => {
-    if (scenario.resolveHold?.includes(a.url as string)) return new Promise<never>(() => {});
-    const r = resolveTable[a.url as string];
+  /** 붙잡아 둔 resolve의 마저 답하기(releaseHold가 부른다) */
+  const held = new Map<string, (() => void)[]>();
+  const resolveUrl = (a: Record<string, unknown>): unknown => {
+    const url = a.url as string;
+    if (scenario.resolveHold?.includes(url)) {
+      return new Promise((res, rej) => {
+        const go = () => {
+          try {
+            res(answerResolve(url));
+          } catch (e) {
+            rej(e);
+          }
+        };
+        held.set(url, [...(held.get(url) ?? []), go]);
+      });
+    }
+    return answerResolve(url);
+  };
+  const answerResolve = (url: string) => {
+    const r = resolveTable[url];
     if (!r) throw err('invalidUrl');
     if ('error' in r) throw r.error;
     // 파일 이름 규칙이 있으면 카드의 제안 이름은 그 규칙을 불러온 영상의 메타에 적용한 이름이다(셸 `ResolvedDto::new` 흉내)
@@ -764,6 +783,11 @@ export function install(scenario: Scenario = {}): E2EController {
     job: (id) => jobs.get(id),
     setResolve(url, r) {
       resolveTable[url] = r;
+    },
+    releaseHold(url) {
+      const list = held.get(url) ?? [];
+      held.delete(url);
+      for (const go of list) go();
     },
     setAuth(s) {
       auth = s;

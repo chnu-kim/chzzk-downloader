@@ -9,6 +9,7 @@
   import { ui } from '../../stores/ui.svelte';
   import Button from '../ui/Button.svelte';
   import TextField from '../ui/TextField.svelte';
+  import { isImeKey } from '../ui/focus';
 
   interface Props {
     /** 불러오는 중 LOADER_DELAY_MS가 지나 [불러오기] 자리가 [취소]로 바뀐 동안(DC-29, InputPanel이 상태 칸과 같은 판단으로 넘긴다) */
@@ -35,11 +36,37 @@
     failed ? { invalid: true as const, 'aria-describedby': 'resolve-error' } : { invalid: false as const },
   );
 
-  // [취소] 누름. 기본 동작을 막는다: 처리기 뒤 마이크로태스크에서 단추가 이미 type=submit([불러오기])으로 돌아와 있어
-  // 그대로 두면 같은 누름의 활성화 동작이 폼을 제출해 방금 취소한 주소를 다시 불러온다
-  function cancelClick(e: MouseEvent) {
+  // 누름이 [취소]일 때 시작됐는지(M6 리뷰 D1). 누르고 떼는 사이 불러오기가 끝나면 같은 단추가 type=submit([불러오기])으로
+  // 돌아온다: 그 click을 그대로 두면 활성화 동작이 폼을 제출해 방금 끝난 주소를 다시 불러온다(열린 카드가 닫힌다).
+  // 그래서 누름 시작(포인터 누름·Space 누름)의 라벨을 기억해 두고, [취소]로 시작한 누름의 click은 제출하지 않는다.
+  // 기억은 그 누름의 click이 지난 뒤(다음 그리기 앞, click은 뗌과 같은 태스크라 그보다 늦지 않다) 지운다:
+  // click 없이 끝난 누름(밖에서 떼기)이 다음 Enter 제출을 삼키지 않게
+  let pressedAsCancel = false;
+  function pressEnd() {
+    requestAnimationFrame(() => (pressedAsCancel = false));
+  }
+  // 포인터는 단추 밖에서 뗄 수 있으니 뗌을 창에서 받는다
+  function onpointerdown() {
+    pressedAsCancel = cancelable;
+    window.addEventListener('pointerup', pressEnd, { once: true });
+    window.addEventListener('pointercancel', pressEnd, { once: true });
+  }
+  function onkeydown(e: KeyboardEvent) {
+    // Space는 뗄 때 click이 난다(Enter는 누를 때 곧바로 나므로 그 순간의 라벨이 맞다)
+    if (!isImeKey(e) && e.key === ' ' && !e.repeat) pressedAsCancel = cancelable;
+  }
+  function onkeyup(e: KeyboardEvent) {
+    if (e.key === ' ') pressEnd();
+  }
+
+  // 단추 click. [취소]이거나 [취소]로 시작한 누름이면 기본 동작(제출)을 막는다.
+  // 아직 불러오는 중일 때만 멈춘다: 그 사이 끝났으면 멈출 것이 없으니 아무 일도 하지 않는다
+  function buttonClick(e: MouseEvent) {
+    const asCancel = cancelable || pressedAsCancel;
+    pressedAsCancel = false;
+    if (!asCancel) return;
     e.preventDefault();
-    oncancel();
+    if (cancelable) oncancel();
   }
 
   // 단축키(Mod+L, 입력칸 밖 Mod+V)가 부를 곳
@@ -99,7 +126,10 @@
     type={cancelable ? 'button' : 'submit'}
     {...look}
     aria-disabled={!loading && !resolver.input.trim() ? 'true' : undefined}
-    onclick={cancelable ? cancelClick : undefined}
+    onclick={buttonClick}
+    {onpointerdown}
+    {onkeydown}
+    {onkeyup}
   >
     <span class="label-swap"
       ><span class:off={cancelable} aria-hidden={cancelable ? 'true' : undefined}>{t('common.load')}</span><span

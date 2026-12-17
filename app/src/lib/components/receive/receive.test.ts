@@ -1709,6 +1709,83 @@ describe('상태 칸·[취소](DC-29)', () => {
     expect(api.resolve).toHaveBeenCalledTimes(1);
   });
 
+  // M6 리뷰 D1: [취소]를 누르고 떼는 사이 불러오기가 끝나도 그 click은 [불러오기]가 되지 않는다(다시 요청 0, 카드·오류 그대로)
+  describe('[취소] 누름 도중 응답 도착', () => {
+    async function slowLoad(outcome: 'ready' | 'error') {
+      vi.useFakeTimers();
+      let done: () => void = () => {};
+      vi.mocked(api.resolve).mockReturnValue(
+        new Promise((res, rej) => {
+          done = () => (outcome === 'ready' ? res(resolved()) : rej(appError('network')));
+        }),
+      );
+      setCheck();
+      render(InputPanel);
+      void resolver.load('https://chzzk.naver.com/video/1');
+      await vi.advanceTimersByTimeAsync(LOADER_DELAY_MS + 1);
+      const button = screen.getByRole('button', { name: t('common.cancel') });
+      return {
+        button,
+        finish: async () => {
+          done();
+          await vi.advanceTimersByTimeAsync(0);
+          await vi.waitFor(() => expect(resolver.state.kind).toBe(outcome));
+          await tick();
+          // 응답이 오면 같은 단추가 곧바로 [불러오기](submit)로 돌아온다(경쟁의 전제)
+          expect(button).toHaveAttribute('type', 'submit');
+        },
+      };
+    }
+
+    for (const outcome of ['ready', 'error'] as const) {
+      it(`포인터: 누름 → ${outcome} → 뗌·click이면 다시 불러오지 않는다`, async () => {
+        const { button, finish } = await slowLoad(outcome);
+        fireEvent.pointerDown(button);
+        await finish();
+        fireEvent.pointerUp(button);
+        fireEvent.click(button);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(api.resolve).toHaveBeenCalledTimes(1);
+        expect(resolver.state.kind).toBe(outcome);
+        await vi.advanceTimersByTimeAsync(CHECK_DEBOUNCE_MS + 10);
+      });
+    }
+
+    it('Space: 누름 → 끝남 → 뗌의 click도 다시 불러오지 않는다', async () => {
+      const { button, finish } = await slowLoad('ready');
+      fireEvent.keyDown(button, { key: ' ' });
+      await finish();
+      fireEvent.keyUp(button, { key: ' ' });
+      fireEvent.click(button);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.resolve).toHaveBeenCalledTimes(1);
+      expect(resolver.state.kind).toBe('ready');
+      await vi.advanceTimersByTimeAsync(CHECK_DEBOUNCE_MS + 10);
+    });
+
+    it('[취소]로 누른 뒤 단추 밖에서 떼면(click 없음) 다음 [불러오기] 누름은 그대로 제출한다', async () => {
+      const { button, finish } = await slowLoad('error');
+      fireEvent.pointerDown(button);
+      fireEvent.pointerUp(window);
+      await finish();
+      await vi.advanceTimersByTimeAsync(20);
+      // 기억이 지워졌으니 다음 click(Enter 암묵 제출이 내는 click과 같다)은 다시 불러온다
+      fireEvent.click(button);
+      expect(api.resolve).toHaveBeenCalledTimes(2);
+      expect(resolver.state.kind).toBe('loading');
+    });
+
+    it('아직 불러오는 중이면 누름 → 뗌의 click은 그대로 취소한다', async () => {
+      const { button } = await slowLoad('ready');
+      fireEvent.pointerDown(button);
+      fireEvent.pointerUp(button);
+      fireEvent.click(button);
+      expect(resolver.state.kind).toBe('idle');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.resolve).toHaveBeenCalledTimes(1);
+    });
+  });
+
   // DC-14 14.2·T14.8: 카드가 [받기](primary)를 보이면 [불러오기]는 secondary, 카드를 닫으면 primary로 돌아온다(같은 요소)
   it('[불러오기]는 빈 홈 primary → 카드에서 secondary → 닫으면 곧바로 primary', async () => {
     vi.useFakeTimers();

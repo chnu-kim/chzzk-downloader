@@ -33,6 +33,11 @@
   !error "installer.nsi 템플릿 판(${CUI_TEMPLATE_REV})이 installer-ui.nsh(2)와 다르다: tauri build로 다시 만든다"
 !endif
 
+; 대체 경로 MUI 머리글 띠: 고대비에서도 시스템 색을 따른다(COLOR_WINDOW 5 · COLOR_WINDOWTEXT 8). 라이트·다크에서는 두 값이
+; 지금과 같은 흰 바탕·검은 글자다(Win32 시스템 색은 다크 모드를 따르지 않는다). v15 리뷰 plain/hc/header-band-system-color
+!define MUI_BGCOLOR "SYSCLR:5"
+!define MUI_TEXTCOLOR "SYSCLR:8"
+
 ; 시험 훅(/CUISIM=…)은 CUI_TEST=1 환경으로 빌드할 때만 들어간다. 릴리스 설치 파일에는 없다
 !if "$%CUI_TEST%" == "1"
   !define CUI_TEST
@@ -974,10 +979,32 @@ Var CUI_PJnl      ; 파일 교체 기록: 빈 값 = 아직 아무것도 쓰지 �
     SendMessage $HWNDPARENT ${WM_COMMAND} 1 $0
   FunctionEnd
 
+  ; 대체 경로 창 제목: 플러그인 화면과 같은 캡션(spec §15.7 '문구는 같다': 설치 · 업데이트 · 제거). MUI 페이지(진행)는
+  ; 제목 끝에 Caption " "을 붙이고 우리 사용자 페이지는 붙이지 않아, 페이지마다 제목이 "… 설치"와 "… 설치 "로 오갔다
+  ; (MUI2 Pages/InstallFiles.nsh Caption " "). 플러그인은 WM_SETTEXT를 가로채 늘 같은 제목을 쓰지만 대체 경로에는 그 장치가
+  ; 없다. 그래서 대체 경로의 모든 페이지가 보일 때 같은 제목을 다시 쓴다(v15 리뷰 plain/30-plain-failed/unreached:
+  ; 하네스가 진행 중 제목으로 결과 창을 찾다 놓쳤다)
+  Function ${un}CUI.PlainTitle
+    Push $0
+    !if "${un}" == ""
+      ${If} $CUI_Mode == "update"
+        StrCpy $0 "$(cuiCaptionUpdate)"
+      ${Else}
+        StrCpy $0 "$(cuiCaptionInstall)"
+      ${EndIf}
+    !else
+      StrCpy $0 "$(cuiCaptionUninstall)"
+    !endif
+    ${WordReplace} "$0" "{product}" "${PRODUCTNAME}" "+" $0
+    SendMessage $HWNDPARENT ${WM_SETTEXT} 0 "STR:$0"
+    Pop $0
+  FunctionEnd
+
   ; 실패 화면 본문. 위에서부터 원인 · 할 일 · 지금 상태(참일 때만) · 단추 줄([문제 보고용 정보 복사] [다시 시도]|[앱 열기]) ·
   ; 오류 코드 줄(보조, 맨 아래), 아래 표준 단추는 [닫기]만. 단추 순서는 실행 단추 왼쪽·안전한 [닫기] 맨 오른쪽(결정 39),
   ; 첫 포커스·Enter는 원인별 단추 표의 기본 단추(결정 3: [다시 시도]·[앱 열기], 없으면 [닫기])
   Function ${un}CUI.PlainPage
+    Call ${un}CUI.PlainTitle
     StrCpy $CUI_PAct ""
     StrCpy $CUI_PState 0
     StrCpy $CUI_PCopy 0
@@ -990,11 +1017,17 @@ Var CUI_PJnl      ; 파일 교체 기록: 빈 값 = 아직 아무것도 쓰지 �
       Pop $0
       IntOp $1 $1 + 22
     ${EndIf}
-    ${If} $CUI_PTodo != ""
+    ${If} $CUI_PTodo == "$(cuiDoReport)"
       ; cuiDoReport는 두 문장을 줄을 나눠 보인다(세 줄까지)
       ${NSD_CreateLabel} 0 "$1u" 100% 30u "$CUI_PTodo"
       Pop $0
       IntOp $1 $1 + 32
+    ${ElseIf} $CUI_PTodo != ""
+      ; 그 밖의 할 일은 원인 줄과 같은 칸·간격이다(30u로 잡으면 한 줄 아래에 빈 줄이 생겨 지금 상태가 떨어져 보였다,
+      ; v15 리뷰 plain/un-failed/body-spacing)
+      ${NSD_CreateLabel} 0 "$1u" 100% 20u "$CUI_PTodo"
+      Pop $0
+      IntOp $1 $1 + 22
     ${EndIf}
     ${If} $CUI_PStateT != ""
     ${OrIf} $CUI_PBtn == "open"
@@ -1048,6 +1081,7 @@ Var CUI_PJnl      ; 파일 교체 기록: 빈 값 = 아직 아무것도 쓰지 �
     ShowWindow $0 ${SW_HIDE}
     ; 대화상자 관리자로 포커스를 옮긴다(누름 단추면 기본 단추 테두리도 따라간다)
     SendMessage $HWNDPARENT ${WM_NEXTDLGCTL} $5 1
+    !insertmacro CUI_PLOG "plain-page btn=$CUI_PBtn"
     nsDialogs::Show
   FunctionEnd
 !macroend
@@ -1242,7 +1276,11 @@ Var CUI_PJnl      ; 파일 교체 기록: 빈 값 = 아직 아무것도 쓰지 �
     nsDialogs::Create 1018
     Pop $0
     ${If} $CUI_Plain = 1
-      ; 대체 경로: 표준 컨트롤로 폴더와 [설치]만
+      ; 대체 경로: 표준 컨트롤로 폴더와 [설치]만. 머리글은 플러그인 첫 화면 머리와 같은 앱 이름 · 버전 줄(결정 1,
+      ; v15 리뷰 plain/30-plain-first/header-empty: 진행·실패 화면에만 머리글이 있었다)
+      Call CUI.PlainTitle
+      ${WordReplace} "$(cuiVersion)" "{version}" "${VERSION}" "+" $1
+      !insertmacro MUI_HEADER_TEXT "${PRODUCTNAME}" "$1"
       ${NSD_CreateLabel} 0 0 100% 12u "$(cuiFolderLabel)"
       Pop $1
       ${NSD_CreateLabel} 0 14u 100% 12u "$INSTDIR"
@@ -1286,6 +1324,7 @@ Var CUI_PJnl      ; 파일 교체 기록: 빈 값 = 아직 아무것도 쓰지 �
     ${If} $CUI_Plain = 1
       ; MUI 표준 진행 페이지: 이 단계에서 쓸 수 없는 [뒤로]·[다음]을 숨긴다([취소]는 NSIS가 막아 둔 채 남긴다).
       ; 다음 결과 페이지(CUI.PlainPage)가 [닫기]를 다시 보인다(v14 리뷰 plain/progress+failed/standard-button-text)
+      Call CUI.PlainTitle
       GetDlgItem $0 $HWNDPARENT 3
       ShowWindow $0 ${SW_HIDE}
       GetDlgItem $0 $HWNDPARENT 1
@@ -1331,6 +1370,7 @@ Var CUI_PJnl      ; 파일 교체 기록: 빈 값 = 아직 아무것도 쓰지 �
       ${EndIf}
       ; 머리글이 끝 머리글(빈칸)로 남지 않게 결과 제목을 머리글에 쓴다(플러그인 failure_for의 title과 같은 표)
       Call CUI.PlainFailure
+      !insertmacro CUI_PLOG "plain-failure btn=$CUI_PBtn rb=$CUI_Rb"
       ${If} $CUI_Err == "msi-declined"
         !insertmacro MUI_HEADER_TEXT "$(cuiNotInstalled)" " "
       ${ElseIf} $CUI_Err == "webview2-install-stopped"
@@ -1969,9 +2009,11 @@ Var CUI_PJnl      ; 파일 교체 기록: 빈 값 = 아직 아무것도 쓰지 �
     nsDialogs::Create 1018
     Pop $0
     ${If} $CUI_Plain = 1
-      ${NSD_CreateLabel} 0 0 100% 12u "$(cuiUnQuestion)"
-      Pop $1
-      ${NSD_CreateCheckbox} 0 20u 100% 12u "$(cuiUnDataSwitch)"
+      ; 대체 경로: 묻는 말은 대화상자 제목 자리(머리글)에 둔다('?'는 대화상자 제목에만, content.md. 본문 첫 줄에 있어
+      ; 머리글이 비어 보였다, v15 리뷰 plain/first+un-confirm/header-empty)
+      Call un.CUI.PlainTitle
+      !insertmacro MUI_HEADER_TEXT "$(cuiUnQuestion)" " "
+      ${NSD_CreateCheckbox} 0 0 100% 12u "$(cuiUnDataSwitch)"
       Pop $CUI_Removed
       GetDlgItem $1 $HWNDPARENT 1
       SendMessage $1 ${WM_SETTEXT} 0 "STR:$(cuiUnRemove)"
@@ -2010,6 +2052,7 @@ Var CUI_PJnl      ; 파일 교체 기록: 빈 값 = 아직 아무것도 쓰지 �
     ${OrIf} $CUI_Plain = 1
       ; MUI 표준 진행 페이지: 이 단계에서 쓸 수 없는 [뒤로]·[다음]을 숨긴다([취소]는 NSIS가 막아 둔 채 남긴다).
       ; 다음 결과 페이지(CUI.PlainPage)가 [닫기]를 다시 보인다(v14 리뷰 plain/progress+failed/standard-button-text)
+      Call un.CUI.PlainTitle
       GetDlgItem $0 $HWNDPARENT 3
       ShowWindow $0 ${SW_HIDE}
       GetDlgItem $0 $HWNDPARENT 1

@@ -16,5 +16,7 @@ export function aboutReportInput(): AboutReportInput {
     engineMissing: engine.missing,
     keepAwakeHeld: power.keepingAwake,
     jobs: jobs.ready ? [...jobs.state.jobs.values()] : null,
+    // 크래시 기록을 프런트가 받는 길(`AppInfo.crashNotice`, 사양 보충 S-1)은 F1-M4가 만든다. 그 전까지 크래시 줄은 없다
+    crash: null,
   };
 }

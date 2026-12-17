@@ -3,13 +3,25 @@ import { join, relative, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppError, AppInfo } from './bindings';
 import { t } from './copy/ko';
-import { REPORT_KINDS, buildAboutReport, buildErrorReport, copyAboutReport, copyReport, type AboutReportInput } from './report';
+import {
+  REPORT_KINDS,
+  buildAboutReport,
+  buildCrashReport,
+  buildErrorReport,
+  copyAboutReport,
+  copyReport,
+  type AboutReportInput,
+  type CrashReportInput,
+} from './report';
 import { toasts } from './stores/toast.svelte';
 
 const err: AppError = { code: 'internal', message: '/Users/me/x', stage: null, resumable: false, payload: null };
 const plain: AppError = { code: 'internal', message: 'boom', stage: null, resumable: false, payload: null };
 const http: AppError = { code: 'http', message: 'x', stage: 'resolve', resumable: false, payload: { type: 'http', status: 404, requestKind: 'api' } };
 const now = new Date('2026-10-05T00:00:00Z');
+/** 합성 크래시 기록(시각은 unix 초) */
+const panicCrash: CrashReportInput = { exit: 'panic', panickedAt: 1_790_000_000, location: 'crates/shell/src/crash.rs:42' };
+const unknownCrash: CrashReportInput = { exit: 'unknown', detectedAt: 1_790_000_100 };
 
 /** 정보 보고 입력: 앱 정보만 두고 나머지 스토어 값은 비어 있다 */
 const aboutOf = (i: AppInfo | null): AboutReportInput => ({
@@ -19,6 +31,7 @@ const aboutOf = (i: AppInfo | null): AboutReportInput => ({
   engineMissing: null,
   keepAwakeHeld: false,
   jobs: null,
+  crash: null,
 });
 
 const SRC_ROOT = resolve(__dirname, '..');
@@ -166,7 +179,7 @@ describe('buildErrorReport(필드 이름은 영문, 모르는 값은 unknown)', 
 
 describe('단일 빌더(DC-F1.12·DC-F3.9)', () => {
   it('kind 값 집합 골든', () => {
-    expect(REPORT_KINDS).toEqual(['error', 'about']);
+    expect(REPORT_KINDS).toEqual(['error', 'about', 'crash']);
   });
 
   it('모든 보고의 첫 줄은 kind: <유니온의 값>이다', () => {
@@ -175,6 +188,9 @@ describe('단일 빌더(DC-F1.12·DC-F3.9)', () => {
       ['error', buildErrorReport(http, info, now)],
       ['about', buildAboutReport(aboutOf(null), now)],
       ['about', buildAboutReport(aboutOf(info), now)],
+      ['about', buildAboutReport({ ...aboutOf(info), crash: panicCrash }, now)],
+      ['crash', buildCrashReport(panicCrash, info, now)],
+      ['crash', buildCrashReport(unknownCrash, null, now)],
     ];
     for (const [kind, text] of reports) {
       const first = text.split('\n')[0];
@@ -184,7 +200,12 @@ describe('단일 빌더(DC-F1.12·DC-F3.9)', () => {
   });
 
   it('환경 줄은 kind 바로 뒤, time은 늘 마지막 한 줄', () => {
-    for (const text of [buildErrorReport(http, info, now), buildAboutReport(aboutOf(null), now)]) {
+    for (const text of [
+      buildErrorReport(http, info, now),
+      buildAboutReport(aboutOf(null), now),
+      buildAboutReport({ ...aboutOf(info), crash: unknownCrash }, now),
+      buildCrashReport(panicCrash, info, now),
+    ]) {
       const keys = text.split('\n').map((l) => l.slice(0, l.indexOf(':')));
       expect(keys.slice(0, 4)).toEqual(['kind', 'app', 'os', 'webview']);
       expect(keys.at(-1)).toBe('time');
@@ -201,5 +222,86 @@ describe('단일 빌더(DC-F1.12·DC-F3.9)', () => {
   it('줄 머리 검사는 다른 파일의 복붙 줄과 고정 문자열을 잡는다', () => {
     const counts = headCounts("const a = `app: ${v}`;\nconst b = 'kind: error';\n// `time: x` 주석은 세지 않는다\n");
     expect(counts).toEqual({ app: 1, kind: 1 });
+  });
+});
+
+// ── 크래시 보고(`kind: crash`, DC-F1.6·F1.12, F1-M3) ─────────────────────────────────────────
+describe('크래시 보고(AC-F1-09 크래시 몫)', () => {
+  it('줄 순서 골든: kind → 환경 줄 → exit·시각·location → time', () => {
+    expect(buildCrashReport(panicCrash, info, now).split('\n')).toEqual([
+      'kind: crash',
+      'app: 0.1.0 (core 0.2.0)',
+      'os: macos 15.1.0 (aarch64)',
+      'webview: 20621.1.15',
+      'exit: panic',
+      'panickedAt: 2026-09-21T14:13:20.000Z',
+      'location: crates/shell/src/crash.rs:42',
+      'time: 2026-10-05T00:00:00.000Z',
+    ]);
+    expect(buildCrashReport(unknownCrash, null, now).split('\n')).toEqual([
+      'kind: crash',
+      'app: unknown',
+      'os: unknown',
+      'webview: unknown',
+      'exit: unknown',
+      'detectedAt: 2026-09-21T14:15:00.000Z',
+      'location: none',
+      'time: 2026-10-05T00:00:00.000Z',
+    ]);
+  });
+
+  it('크래시 종류 필드 이름은 kind가 아니다(kind 줄은 첫 줄 하나, C-f1-9)', () => {
+    for (const c of [panicCrash, unknownCrash]) {
+      const keys = buildCrashReport(c, info, now)
+        .split('\n')
+        .map((l) => l.slice(0, l.indexOf(':')));
+      expect(keys.filter((k) => k === 'kind')).toEqual(['kind']);
+      expect(keys).toContain('exit');
+    }
+  });
+});
+
+// ── 위치 정규화 값의 보고 쪽 검사(AC-F1-07, DC-F1.6) ────────────────────────────────────────
+// 셸 `normalize_panic_location`이 원천이고 보고는 그 출력 모양만 받는다. 기록 파일이 바뀌었거나 깨졌어도
+// 사용자 폴더가 보고에 나오지 않는다.
+describe('보고의 위치 값(AC-F1-07)', () => {
+  const loc = (location: string | null) => buildCrashReport({ exit: 'panic', panickedAt: 0, location }, null, now).split('\n')[6];
+
+  it.each([
+    'crates/shell/src/crash.rs:12',
+    'crates/core/src/info.rs:1',
+    'app/src-tauri/src/lib.rs:579',
+    'tokio-1.53.2/src/runtime/mod.rs:88',
+    'tauri-runtime-wry-2.0.0-rc.1/src/lib.rs:3',
+    'serde_json-1.0.151/src/de.rs:9',
+    'library/core/src/option.rs:2',
+    'external:7',
+  ])('정규화 값은 그대로(%s)', (v) => {
+    expect(loc(v)).toBe(`location: ${v}`);
+  });
+
+  it.each([
+    'C:\\Users\\alice\\.cargo\\registry\\src\\idx\\a-1.0\\src\\lib.rs:1',
+    'crates\\core\\src\\info.rs:1',
+    '/home/alice/project/src/main.rs:1',
+    '/Users/alice/x.rs:1',
+    'C:/Users/alice/x.rs:1',
+    'crates/../../home/alice/x.rs:1',
+    'crates/./x.rs:1',
+    '/rustc/0123abc/library/core/src/option.rs:1',
+    'src/main.rs:1',
+    'app/src/lib/x.rs:1',
+    'crates/shell/src/crash.rs',
+    'external',
+    'crates/x.rs:1 alice',
+    '',
+  ])('정규화 밖은 unknown(%s)', (v) => {
+    const line = loc(v);
+    expect(line).toBe('location: unknown');
+    expect(line).not.toContain('alice');
+  });
+
+  it('위치가 없으면 unknown', () => {
+    expect(loc(null)).toBe('location: unknown');
   });
 });

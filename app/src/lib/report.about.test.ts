@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 import type { AppInfo, JobDto, JobStatus, SettingsDto } from './bindings';
 import { PROBE_KEYS, probeMissing } from './probe';
 import {
+  CRASH_LINE_COUNT,
+  CRASH_LOCATION_RE,
   SETTINGS_REPORT_CLASS,
   buildAboutReport,
   buildErrorReport,
@@ -62,6 +64,7 @@ const full: AboutReportInput = {
   engineMissing: [],
   keepAwakeHeld: true,
   jobs: st('running', 'queued', 'queued', 'completed', 'failed'),
+  crash: null,
 };
 
 /** 스토어가 하나도 차지 않은 상태(앱 정보 없음·설정 못 읽음·탐지 전·작업 목록 전) */
@@ -72,9 +75,10 @@ const empty: AboutReportInput = {
   engineMissing: null,
   keepAwakeHeld: false,
   jobs: null,
+  crash: null,
 };
 
-/** 크래시 기록이 없을 때의 골든(M-9 "기록 없음" 쪽). 크래시 줄이 실리는 "있음" 골든은 F1-M3이 더한다 */
+/** 크래시 기록이 없을 때의 골든(M-9 "기록 없음" 쪽). "있음" 골든은 아래 `GOLDEN_CRASH` */
 const GOLDEN = [
   'kind: about',
   'app: 0.1.0 (core 0.2.0)',
@@ -253,6 +257,7 @@ describe('누출 표지(AC-F3-01, DC-F3.1·F3.7)', () => {
         engineMissing: [],
         keepAwakeHeld: false,
         jobs: [leakyJob(0, 'running'), leakyJob(1, 'failed'), leakyJob(2, 'completed')],
+        crash: null,
       },
       now,
     );
@@ -291,5 +296,82 @@ describe('R2 분류 표(DC-F3.1·F3.10)', () => {
     // @ts-expect-error 분류는 allow·deny·derived 셋뿐
     const broken: SettingsReportTable = { ...SETTINGS_REPORT_CLASS, theme: 'maybe' };
     expect(broken.theme).toBe('maybe');
+  });
+});
+
+// ── 크래시 기록 있음(M-9, DC-F1.4·F1.6·F3.4, F1-M3) ─────────────────────────────────────────
+/** 크래시 기록이 있을 때의 골든: "없음" 골든의 진단 줄 뒤(`time` 앞)에 크래시 줄 상수 개 */
+const GOLDEN_CRASH = [
+  ...GOLDEN.slice(0, -1),
+  'exit: panic',
+  'panickedAt: 2026-09-21T14:13:20.000Z',
+  'location: tokio-1.53.2/src/runtime/mod.rs:88',
+  GOLDEN.at(-1),
+];
+
+const withPanic: AboutReportInput = {
+  ...full,
+  crash: { exit: 'panic', panickedAt: 1_790_000_000, location: 'tokio-1.53.2/src/runtime/mod.rs:88' },
+};
+
+/** 위치 줄은 R4 예외라 f1 정규식으로 따로 본다. 나머지 줄은 R14·R4·R15 그대로 */
+function checkShapeWithCrash(text: string) {
+  const lines = text.split('\n');
+  const loc = lines.filter((l) => l.startsWith('location: '));
+  expect(loc).toHaveLength(1);
+  const value = loc[0].slice('location: '.length);
+  expect(value === 'none' || value === 'unknown' || CRASH_LOCATION_RE.test(value), value).toBe(true);
+  checkShape(lines.filter((l) => !l.startsWith('location: ')).join('\n'));
+  expect(R14[0].test(loc[0])).toBe(true);
+  expect(R15.test(loc[0])).toBe(false);
+}
+
+describe('크래시 기록 있음 골든(M-9, AC-F3-03 둘째 골든)', () => {
+  it('진단 줄 뒤·time 앞에 크래시 줄이 정해진 순서로 붙는다', () => {
+    expect(buildAboutReport(withPanic, now).split('\n')).toEqual(GOLDEN_CRASH);
+    expect(GOLDEN_CRASH).toHaveLength(GOLDEN.length + CRASH_LINE_COUNT);
+  });
+
+  it('줄 수는 기록 종류·값과 무관하게 없음 + 상수(R16)', () => {
+    const variants: AboutReportInput[] = [
+      withPanic,
+      { ...withPanic, crash: { exit: 'panic', panickedAt: 1_790_000_000, location: null } },
+      { ...withPanic, crash: { exit: 'unknown', detectedAt: 1_790_000_100 } },
+      { ...empty, crash: { exit: 'unknown', detectedAt: Number.NaN } },
+      { ...empty, crash: { exit: 'panic', panickedAt: -1, location: 'C:\\Users\\someone\\x.rs:1' } },
+    ];
+    for (const v of variants) {
+      const lines = buildAboutReport(v, now).split('\n');
+      expect(lines).toHaveLength(GOLDEN_CRASH.length);
+      expect(lines.at(-1)!.startsWith('time: ')).toBe(true);
+      checkShapeWithCrash(lines.join('\n'));
+    }
+    expect(buildAboutReport(empty, now).split('\n')).toHaveLength(GOLDEN.length);
+  });
+
+  it('unknown 종류는 감지 시각 필드와 위치 none(S-12), 모르는 시각·위치는 unknown', () => {
+    const tail = (c: AboutReportInput['crash']) => buildAboutReport({ ...empty, crash: c }, now).split('\n').slice(-4, -1);
+    expect(tail({ exit: 'unknown', detectedAt: 1_790_000_100 })).toEqual([
+      'exit: unknown',
+      'detectedAt: 2026-09-21T14:15:00.000Z',
+      'location: none',
+    ]);
+    expect(tail({ exit: 'panic', panickedAt: Number.POSITIVE_INFINITY, location: null })).toEqual([
+      'exit: panic',
+      'panickedAt: unknown',
+      'location: unknown',
+    ]);
+  });
+
+  it('위치 줄만 R4 예외: 정규화 값의 `/`는 남고 다른 줄의 R4 가리기는 그대로', () => {
+    const lines = buildAboutReport({ ...withPanic, info: { ...info, osVersion: 'a/b' } }, now).split('\n');
+    expect(lines[2]).toBe('os: unknown');
+    expect(lines.at(-2)).toBe('location: tokio-1.53.2/src/runtime/mod.rs:88');
+  });
+
+  it.each(PATHS)('정규화 밖 위치(사용자 폴더)는 본문에 나오지 않는다(%s)', (path) => {
+    const text = buildAboutReport({ ...full, crash: { exit: 'panic', panickedAt: 1_790_000_000, location: `${path}\\x.rs:3` } }, now);
+    expect(text).not.toContain(MARK);
+    expect(text.split('\n').at(-2)).toBe('location: unknown');
   });
 });

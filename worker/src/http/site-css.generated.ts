@@ -317,6 +317,11 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   height: var(--icon-md);
   flex: none;
 }
+.mark-about {
+  width: var(--space-64);
+  height: var(--space-64);
+  align-self: center;
+}
 @keyframes spin {
   to {
     transform: rotate(360deg);
@@ -485,12 +490,6 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   padding: 0 var(--space-12) var(--space-12);
 }
 
-.menu-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .actions {
   display: flex;
   flex-wrap: wrap;
@@ -635,6 +634,16 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   gap: var(--gap-sibling);
   min-height: var(--row-h);
   padding: var(--space-6) var(--space-12);
+}
+
+.account-btn {
+  flex-shrink: 1;
+  min-width: 0;
+}
+.account-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .badge {
@@ -2492,4 +2501,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "b16087fa8fa6a1f8";
+export const SITE_CSS_HASH = "46fc55d651ef4b2f";

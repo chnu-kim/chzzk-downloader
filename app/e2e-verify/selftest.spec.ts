@@ -73,6 +73,14 @@ test('한 줄: 좁은 퍼센트 칸의 감김과 버튼 라벨 넘침을 잡고,
   expect(r.findings.some((f) => /good-/.test(f.selector) && f.check === 'one-line')).toBe(false);
 });
 
+test('한 줄: 단추 안 말줄임 상자가 글 전체를 품으면 넘침이 아니고, 말줄임 없는 안쪽 상자는 넘침으로 잡는다(계정 단추, UI 개편 M5)', async ({ page }) => {
+  const r = await run(page, `
+    <button class="btn ell-good" style="display:flex;width:60px;min-width:0;white-space:nowrap;overflow:visible"><span style="display:block;min-width:0;overflow:hidden;text-overflow:ellipsis">아주 긴 채널 이름</span></button>
+    <button class="btn ell-bad" style="display:flex;width:60px;min-width:0;white-space:nowrap;overflow:visible"><span style="display:block">아주 긴 채널 이름</span></button>`);
+  expect(has(r.findings, 'one-line', 'spill', /ell-bad/)).toBe(true);
+  expect(has(r.findings, 'one-line', 'spill', /ell-good/)).toBe(false);
+});
+
 test('forced: HighlightText 글자가 Canvas 받침 위에 오면 잡고, forced-color-adjust: none 쌍둥이는 잡지 않는다', async ({ page }) => {
   await page.emulateMedia({ forcedColors: 'active' });
   const r = await run(page, `
@@ -664,4 +672,64 @@ test('불러오기 전후: 행 높이가 2px 넘게 늘거나 윗변이 1px 넘�
   // 행이 사라지거나 생기면
   expect(loadShift(before, before.slice(1)).some((f) => /없다/.test(f.value))).toBe(true);
   expect(loadShift(before.slice(1), before).some((f) => /새로/.test(f.value))).toBe(true);
+});
+
+// ── UI 개편 M5: 끌어 놓기 덮개(DC-32)·앱 틀(DC-02)·포커스 잃음(DC-07) ──
+const dropHtml = (scrim: string, inset: string, pillStyle = '') => `
+  <p class="under" style="margin:0;position:absolute;top:110px;left:20px;color:#1a1a1a">덮개 아래에 깔린 본문 글자 줄입니다</p>
+  <div class="drop-overlay" style="position:fixed;inset:0;display:grid;place-items:center;pointer-events:none;background:${scrim}">
+    <div class="drop-label" style="padding:12px 20px;background:#fff;border:1px solid #6e6e6e;border-radius:8px;${pillStyle}">여기에 놓으면 불러와요</div>
+  </div>`;
+const dashCss = (inset: string) => `.drop-overlay::before{content:'';position:absolute;inset:${inset};border:2px dashed #0067df;border-radius:8px}`;
+
+test('덮개 허용 ⑨: 막 없는 덮개의 알약이 글자 줄을 덮으면 잡고, 막(2:1 이하)이 있는 쌍둥이는 허용, 옅은 막은 막 아래 대비로 잡는다(T32.2·T32.5)', async ({ page }) => {
+  const none = await run2(page, dropHtml('transparent', '6px'), dashCss('6px'));
+  expect(hit(none, 'overlap', 'text-covered', /under/)).toBe(true);
+  const scrim = await run2(page, dropHtml('rgba(255,255,255,0.8)', '6px'), dashCss('6px'));
+  expect(hit(scrim, 'overlap', 'text-covered', /under/)).toBe(false);
+  expect(hit(scrim, 'overlay', 'underlay-contrast', /under/)).toBe(false);
+  expect(scrim.examined.overlay).toBeGreaterThan(0);
+  const weak = await run2(page, dropHtml('rgba(255,255,255,0.2)', '6px'), dashCss('6px'));
+  expect(hit(weak, 'overlap', 'text-covered', /under/)).toBe(true);
+  expect(hit(weak, 'overlay', 'underlay-contrast', /under/)).toBe(true);
+});
+
+test('덮개 탐침: 점선이 가장자리에서 20px이면 잡고 6px 쌍둥이는 잡지 않는다, 알약이 창 변 8px 안이면 잡는다, 흐린 알약 경계를 잡는다(T32.3·T32.4·T32.6)', async ({ page }) => {
+  const far = await run2(page, dropHtml('rgba(255,255,255,0.8)', '20px'), dashCss('20px'));
+  expect(hit(far, 'overlay', 'dash-inset', /drop-overlay/)).toBe(true);
+  const ok = await run2(page, dropHtml('rgba(255,255,255,0.8)', '6px'), dashCss('6px'));
+  expect(ok.findings.filter((f) => f.check === 'overlay' || (f.check === 'nontext' && f.kind === 'pill-edge'))).toEqual([]);
+  const wide = await run2(page, dropHtml('rgba(255,255,255,0.8)', '6px', 'width:310px;box-sizing:border-box'), dashCss('6px'));
+  expect(hit(wide, 'overlay', 'pill-edge', /drop-label/)).toBe(true);
+  const faint = await run2(page, dropHtml('rgba(255,255,255,0.8)', '6px', 'border-color:#eee'), dashCss('6px'));
+  expect(hit(faint, 'nontext', 'pill-edge', /drop-label/)).toBe(true);
+});
+
+test('앱 틀: 툴바 열과 본문 열의 변이 1px 넘게 다르면 잡고, 같은 쌍둥이는 잡지 않는다. 툴바 앱 이름이 두 번이면 잡는다(T02.1·T01.4)', async ({ page }) => {
+  const frame = (barPad: number, extra = '') => `
+    <header class="toolbar"><div class="col" style="box-sizing:border-box;max-width:280px;margin:0 auto;padding:0 ${barPad}px;display:flex">${extra}<span class="app-name">VOD 클립 다운로더</span></div></header>
+    <main class="main"><div class="col" style="box-sizing:border-box;max-width:280px;margin:0 auto;padding:0 20px">본문</div></main>`;
+  const bad = await run2(page, frame(12));
+  expect(hit(bad, 'layout', 'column-align', /toolbar/)).toBe(true);
+  const good = await run2(page, frame(20, '<img alt="" aria-hidden="true" style="width:20px;height:20px">'));
+  expect(good.findings.filter((f) => f.kind === 'column-align' || f.kind === 'app-name')).toEqual([]);
+  const twice = await run2(page, frame(20, '<img alt="VOD 클립 다운로더" style="width:20px;height:20px">'));
+  expect(hit(twice, 'a11y', 'app-name', /toolbar/)).toBe(true);
+});
+
+test('포커스 잃음: 누른 단추가 스스로 사라지면 body 프레임을 세고, 사라지기 전에 포커스를 옮기는 쌍둥이는 0이다(T07.7)', async ({ page }) => {
+  const { lostFrames } = await import('./flows');
+  await page.setContent(`<input class="dest"><div class="slot"><button class="bad">닫기</button></div>`);
+  await page.evaluate(() => document.querySelector('.bad')!.addEventListener('click', (e) => (e.target as Element).remove()));
+  await page.locator('.bad').focus();
+  expect(await lostFrames(page, () => page.locator('.bad').click(), 200)).toBeGreaterThan(0);
+  await page.setContent(`<input class="dest"><div class="slot"><button class="good">닫기</button></div>`);
+  await page.evaluate(() =>
+    document.querySelector('.good')!.addEventListener('click', (e) => {
+      (document.querySelector('.dest') as HTMLElement).focus();
+      (e.target as Element).remove();
+    }),
+  );
+  await page.locator('.good').focus();
+  expect(await lostFrames(page, () => page.locator('.good').click(), 200)).toBe(0);
 });

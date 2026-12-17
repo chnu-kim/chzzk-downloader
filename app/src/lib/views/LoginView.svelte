@@ -64,7 +64,8 @@
     api.openWebPage('privacy').catch((e) => toasts.push(errorCopy(toAppError(e), { place: 'other' }).title, 'danger'));
   }
 
-  // 화면이 바뀌면(누른 버튼이 사라진다) 포커스가 body로 떨어지니 제목으로 옮긴다
+  // 화면이 바뀌면(누른 버튼이 사라진다) 포커스가 body로 떨어지니 옮긴다. 첫 화면(idle: 잠긴 채 시작·사용 중 잠김)은
+  // 그 화면의 주 단추(DC-07 ③), 그 밖의 화면은 제목(DC-82)
   let lastKey = '';
   $effect(() => {
     const k = `${status?.state}:${status?.reason ?? ''}`;
@@ -73,7 +74,7 @@
     void tick().then(() => {
       const a = document.activeElement;
       if (a && a !== document.body) return;
-      document.querySelector<HTMLElement>('[data-view-heading]')?.focus();
+      (document.querySelector<HTMLElement>('[data-login-primary]') ?? document.querySelector<HTMLElement>('[data-view-heading]'))?.focus();
     });
   });
 </script>
@@ -130,7 +131,7 @@
           <div class={['buttons', idle ? 'stack' : 'fit-row']}>
             {#each screen.buttons as b (b.action + b.label)}
               {#if b.variant === 'primary'}
-                <Button variant="primary" loading={auth.isBusy(b.action)} onclick={() => run(b.action)}>{b.label}</Button>
+                <Button variant="primary" data-login-primary={idle ? true : undefined} loading={auth.isBusy(b.action)} onclick={() => run(b.action)}>{b.label}</Button>
               {:else}
                 <Button variant="secondary" disabled={auth.isBusy(b.action)} onclick={() => run(b.action)}>{b.label}</Button>
               {/if}

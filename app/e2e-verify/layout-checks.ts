@@ -289,6 +289,19 @@ export function installHelpers2(): void {
     return r - l > 1 && b - t > 1 ? new DOMRect(l, t, r - l, b - t) : null;
   };
 
+  // ───────── 반투명 덮개 막(DC-32) ─────────
+  /** 뷰포트를 덮는 고정 층이 반투명 면(막)이면 그 면 색(알파 포함), 불투명이거나 면이 없으면 null */
+  const scrimOf = (layer: Element): number[] | null => {
+    const c = rgba(getComputedStyle(layer).backgroundColor);
+    return c[3] > 0.05 && c[3] < 0.999 ? c : null;
+  };
+  /** 막(scrim)을 지난 아래 글자 줄의 대비: 글자색·뒤 색에 막을 덮어 잰다 */
+  const underScrim = (p: Element, scrim: number[]): number => {
+    const bg = backdrop(p);
+    const fg = over(rgba(getComputedStyle(p).color), bg);
+    return ratio(over(scrim, fg), over(scrim, bg));
+  };
+
   // ───────── overlap ─────────
   const overlap = (out: Static2Result, targets: string, texts: { t: Text; p: Element; rects: DOMRect[] }[]) => {
     let n = 0;
@@ -382,7 +395,18 @@ export function installHelpers2(): void {
         }
         if (!covs.size) continue;
         const k = [...covs.values()].reduce((a, b) => a + b, 0);
-        if (k === total && [...covs.keys()].every((c) => overlayOf(c))) continue;
+        if (k === total && [...covs.keys()].every((c) => overlayOf(c))) {
+          // 허용 ⑧: 뷰포트를 덮는 불투명 덮개가 통째로 덮은 글자는 의도한 덮개다.
+          // 허용 ⑨(DC-32 T32.2): 반투명 막 아래 글자 줄을 막·덮개 자식(알약·점선)이 덮었으면, 그 줄이 막을 지나 2:1 이하일 때만 허용한다
+          const layer = overlayOf([...covs.keys()][0])!;
+          const scrim = scrimOf(layer);
+          if (!scrim) continue;
+          const u = underScrim(p, scrim);
+          if (u <= 2) continue;
+          reported.add(p);
+          out.findings.push({ check: 'overlap', kind: 'text-covered', sc: '1.4.10/1.3.2', selector: sel(p), name: name(p), value: `반투명 막 아래 글자 줄이 막을 지나 ${u.toFixed(2)}:1(2:1 초과, 허용 ⑨ 밖): ${[...covs.keys()].map(short).join(' | ')}` });
+          break;
+        }
         reported.add(p);
         out.findings.push({
           check: 'overlap',
@@ -1319,6 +1343,82 @@ export function installHelpers2(): void {
     out.examined.regions = n;
   };
 
+  // ───────── overlay(DC-32 끌어 놓기 덮개) ─────────
+  //   underlay-contrast  반투명 막 아래 본문 글자 줄이 막을 지나 2:1 초과(라이트·다크만, forced는 결정 밖)  T32.5
+  //   dash-inset         덮개 점선 바깥 변이 창 가장자리에서 4~8px(±1) 밖                                    T32.3
+  //   pill-edge          알약이 창 네 변에서 8px 안으로 들어옴                                                 T32.6
+  //   nontext/pill-edge  알약 경계(면·테두리) 대비 < 3:1(forced 포함)                                          T32.4
+  const overlay = (out: Static2Result, texts: { t: Text; p: Element; rects: DOMRect[] }[]) => {
+    let n = 0;
+    for (const ov of document.querySelectorAll('.drop-overlay')) {
+      if (!shown(ov)) continue;
+      const scrim = scrimOf(ov);
+      if (scrim && !forced) {
+        for (const { p } of texts) {
+          if (ov.contains(p) || behindModal(p)) continue;
+          n++;
+          const u = underScrim(p, scrim);
+          if (u > 2) out.findings.push({ check: 'overlay', kind: 'underlay-contrast', sc: '1.4.3', selector: sel(p), name: name(p), value: `막 아래 글자 대비 ${u.toFixed(2)}:1(2:1 이하여야)` });
+        }
+      }
+      const c = getComputedStyle(ov, '::before');
+      if (c.content !== 'none' && c.content !== 'normal') {
+        n++;
+        const bad = ([['위', c.top], ['오른쪽', c.right], ['아래', c.bottom], ['왼쪽', c.left]] as const).filter(([, v]) => !(parseFloat(v) >= 3 && parseFloat(v) <= 9));
+        if (bad.length) out.findings.push({ check: 'overlay', kind: 'dash-inset', sc: '1.4.10', selector: sel(ov), name: '', value: `점선 안쪽 거리 4~8px 밖: ${bad.map(([k, v]) => `${k} ${v}`).join(', ')}` });
+      }
+      const pill = ov.querySelector('.drop-label');
+      if (pill && shown(pill)) {
+        n++;
+        const r = pill.getBoundingClientRect();
+        const gaps = { 위: r.top, 오른쪽: vw - r.right, 아래: vh - r.bottom, 왼쪽: r.left };
+        const near = Object.entries(gaps).filter(([, g]) => g < 8 - 0.5);
+        if (near.length) out.findings.push({ check: 'overlay', kind: 'pill-edge', sc: '1.4.10', selector: sel(pill), name: name(pill), value: `알약이 창 가장자리에서 8px 안: ${near.map(([k, g]) => `${k} ${g.toFixed(1)}px`).join(', ')}` });
+        const cs = getComputedStyle(pill);
+        const outside = backdrop(ov);
+        const b = bordered(pill);
+        const borders = [cs.borderTopColor, cs.borderRightColor, cs.borderBottomColor, cs.borderLeftColor].filter((_, i) => b[i]).map((x) => ratio(over(rgba(x), outside), outside));
+        const fill = ratio(over(rgba(cs.backgroundColor), outside), outside);
+        const best = Math.max(fill, borders.length ? Math.min(...borders) : 1);
+        if (best < 3) out.findings.push({ check: 'nontext', kind: 'pill-edge', sc: '1.4.11', selector: sel(pill), name: name(pill), value: `알약 경계 대비 ${best.toFixed(2)}:1(면 ${fill.toFixed(2)}, 테두리 ${borders.length ? Math.min(...borders).toFixed(2) : '없음'}, 뒤 ${hex(outside)})` });
+      }
+    }
+    out.examined.overlay = n;
+  };
+
+  // ───────── frame(DC-01·DC-02 앱 틀) ─────────
+  //   layout/column-align  툴바 .col과 본문 열(PageContainer .col)의 왼쪽·오른쪽 변 차 > 1px   T02.1
+  //   a11y/app-name        툴바 접근 트리에 앱 이름이 두 번 이상(마크는 장식이라 한 번)        T01.4
+  //   기록(notes): [←]·앱 이름 시작 x, 본문 한 줄 최대 글자 수(T02.3, 실패 아님)
+  const frame = (out: Static2Result) => {
+    const bar = document.querySelector('header.toolbar > .col');
+    const col = document.querySelector('main.main .col');
+    if (!bar || !col || !shown(bar) || !shown(col)) return;
+    const a = bar.getBoundingClientRect();
+    const b = col.getBoundingClientRect();
+    const bs = getComputedStyle(bar);
+    const cs = getComputedStyle(col);
+    // 열 안쪽 변(padding 안) 끼리 비교한다: 툴바 글자 x = 본문 글자 x
+    const inner = (r: DOMRect, st: CSSStyleDeclaration) => [r.left + parseFloat(st.paddingLeft), r.right - parseFloat(st.paddingRight)];
+    const [al, ar] = inner(a, bs);
+    const [bl, br] = inner(b, cs);
+    // 본문 열에 세로 스크롤 막대가 있으면 그 폭만큼 오른쪽 변이 안쪽이다(스크롤 막대는 대상에서 뺀다)
+    const main = document.querySelector('main.main') as HTMLElement;
+    const sb = main.offsetWidth - main.clientWidth;
+    const dl = Math.abs(al - bl);
+    const dr = Math.abs(ar - br) - sb;
+    out.examined['column-align'] = 1;
+    if (dl > 1 || dr > 1) out.findings.push({ check: 'layout', kind: 'column-align', sc: '1.3.2', selector: sel(bar), name: '', value: `툴바 열 ${al.toFixed(1)}~${ar.toFixed(1)} / 본문 열 ${bl.toFixed(1)}~${br.toFixed(1)}(스크롤 막대 ${sb}px)` });
+    const title = document.querySelector('header.toolbar')?.textContent ?? '';
+    const appName = document.querySelector('header.toolbar .app-name')?.textContent?.trim();
+    if (appName) {
+      const count = title.split(appName).length - 1 + [...document.querySelectorAll('header.toolbar [aria-label], header.toolbar img[alt]')].filter((e) => (e.getAttribute('aria-label') ?? e.getAttribute('alt')) === appName).length;
+      if (count !== 1) out.findings.push({ check: 'a11y', kind: 'app-name', sc: '1.1.1', selector: 'header.toolbar', name: appName, value: `툴바에 앱 이름 ${count}회` });
+    }
+    const start = bar.querySelector('.edge-start, .app-name');
+    if (start) out.notes.push(`frame: 툴바 시작 x ${start.getBoundingClientRect().left.toFixed(1)}(${start.classList.contains('app-name') ? '앱 이름' : '[←]'}), 창 ${vw}`);
+  };
+
   const run = (opts: { targets: string; regions?: { name: string; inside: string; outside: string; row?: string }[] }): Static2Result => {
     const out: Static2Result = { findings: [], examined: {}, notes: [] };
     const texts = visibleText();
@@ -1332,6 +1432,8 @@ export function installHelpers2(): void {
     placeholders(out);
     variants(out);
     regions(out, opts.regions ?? []);
+    overlay(out, texts);
+    frame(out);
     // 토스트 가림은 스크롤을 바꾸므로 맨 끝에(되돌린다)
     toastCover(out, opts.targets);
     return out;

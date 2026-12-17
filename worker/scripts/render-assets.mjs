@@ -6,10 +6,9 @@
 //   pnpm -C worker exec playwright install chromium
 //   node worker/scripts/render-assets.mjs [icons] [og] [--chromium <chrome 실행 파일>]   (대상이 없으면 둘 다)
 //
-// 마크(ADR-0041 사이트 개편 K1): icon.svg는 앱 아이콘의 D5 파랑 판(1024 칸 안 896 판 rx 200 · 굵기 96의 세로 막대 + 꺾쇠 + 바닥 가로선)을
-// 바이트 그대로 옮긴 것이다. 그 판은 feat/installer-v2의 커밋 158f19ea(app/src-tauri/icons/icon-source.svg)에 있고, 이 브랜치의 앱 파일은 그 병합 전까지
-// 바로 앞 청록 판이다. 둘이 같은 그림인지는 worker-gen --check assets(design-icons gate)가 본다(iconParityErrors). 앱 아이콘이 바뀌면 그 파일을
-// 복사해 오고 이 스크립트를 다시 돌린다.
+// 마크(ADR-0041 사이트 개편 K1): icon.svg는 앱 아이콘 app/src-tauri/icons/icon-source.svg(D5 파랑 판, 1024 칸 안 896 판 rx 200 · 굵기 128의
+// 세로 막대 + 꺾쇠 + 바닥 가로선, UI 개편 DC-01·ADR-0301)를 바이트 그대로 옮긴 것이다. 둘이 같은 그림인지는 worker-gen --check assets
+// (design-icons gate)가 본다(iconParityErrors). 앱 아이콘이 바뀌면 그 파일을 복사해 오고 이 스크립트를 다시 돌린다.
 // 파비콘(16·32)은 같은 그림을 줄인 것이고, apple-touch(180)는 iOS가 모서리를 직접 둥글리므로 판을 칸 전체로 펴서 불투명하게 그린다.
 // og.png(ADR-0040·0042): 1200×630. --bg 바탕 위 흰 면(--surface, 1px --separator, 반경 24) 안에
 // 사이트 히어로와 같은 왼쪽 정렬로 앱 마크(96) → 제품 이름(굵게) → 부제(--fg-muted). 글자는 COPY.siteTitle을

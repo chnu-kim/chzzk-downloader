@@ -436,7 +436,6 @@ export const ko = {
   'auth.runningNote':
     '받는 중이거나 대기 중인 영상 {n}개는 계속 받아요. 일시정지하려면 앱을 닫아 주세요. 다음에 로그인하면 이어받을 수 있어요.',
 
-  'account.menu': '계정 메뉴',
   'account.scope': '허가받은 채널이에요',
   'account.lastSeen': '마지막 확인 {time}',
   'account.offline': '오프라인 · {until}까지 사용 가능',

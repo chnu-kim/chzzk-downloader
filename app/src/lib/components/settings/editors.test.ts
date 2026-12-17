@@ -391,3 +391,33 @@ async function tickAll() {
   for (let i = 0; i < 5; i++) await Promise.resolve();
   await new Promise((r) => setTimeout(r, 0));
 }
+
+describe('계정 행 [다시 연결]·계정 절 포커스(DC-03 ②④)', () => {
+  it('오프라인이면 [다시 연결] 1개가 [로그아웃…]보다 앞, 온라인이면 0(T03.3)', async () => {
+    signIn({ offline: { since: SINCE, graceUntil: SINCE + 86400 } });
+    vi.mocked(api.editorsList).mockResolvedValue(list());
+    // 오프라인이면 편집자 목록을 읽지 않으므로 그리기만 한다
+    const view = render(AccountSection);
+    const reconnect = screen.getAllByRole('button', { name: t('auth.reconnect') });
+    expect(reconnect).toHaveLength(1);
+    const logout = screen.getByRole('button', { name: t('account.logout') });
+    expect(reconnect[0].compareDocumentPosition(logout) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    view.unmount();
+    signIn();
+    await show();
+    expect(screen.queryByRole('button', { name: t('auth.reconnect') })).toBeNull();
+    expect(screen.getByRole('button', { name: t('account.logout') })).toBeInTheDocument();
+  });
+
+  it('계정 절 포커스 요청(ui.focusAccount)을 한 번 받아 제목 h2로 옮기고 요청을 비운다. 첫 포커스는 [로그아웃…]이 아니다(T03.2·T03.8)', async () => {
+    const { ui } = await import('../../stores/ui.svelte');
+    signIn();
+    ui.focusAccount = true;
+    await show();
+    const h2 = screen.getByRole('heading', { name: t('settings.account'), level: 2 });
+    await waitFor(() => expect(h2).toHaveFocus());
+    expect(ui.focusAccount).toBe(false);
+    expect(h2).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByRole('button', { name: t('account.logout') })).not.toHaveFocus();
+  });
+});

@@ -16,14 +16,13 @@
     items: MenuItem[];
     size?: Exclude<Size, 'lg'>;
     el?: HTMLButtonElement | null;
-  } & (
-      | { trigger?: 'icon'; icon?: 'ellipsis' | 'settings'; text?: never }
-      | { trigger: 'text'; text: string; icon?: never }
-    );
+    /** 트리거 모양은 아이콘 하나뿐이다(MENU_TRIGGER, DC-03 ⑤: 글자 트리거는 계정 메뉴와 함께 없앴다) */
+    trigger?: 'icon';
+    icon?: 'ellipsis' | 'settings';
+  };
 </script>
 
 <script lang="ts">
-  import Button from './Button.svelte';
   import Icon from './Icon.svelte';
   import IconButton from './IconButton.svelte';
   import { enterMotion, isImeKey } from './focus';
@@ -33,9 +32,7 @@
     items,
     size = 'md',
     el = $bindable(null),
-    trigger = 'icon',
     icon = 'ellipsis',
-    text = '',
   }: MenuProps = $props();
 
   const uid = $props.id();
@@ -134,22 +131,6 @@
 </script>
 
 <span class="menu-wrap">
-  {#if trigger === 'text'}
-    <!-- 보이는 글자가 이름이다. 패널 이름은 label -->
-    <Button
-      bind:el
-      variant="ghost"
-      {size}
-      aria-haspopup="menu"
-      aria-expanded={open}
-      aria-controls={panelId}
-      onclick={() => (open ? hide() : show(0))}
-      onkeydown={onTriggerKey}
-    >
-      <span class="menu-text">{text}</span>
-      <Icon name="chevron-down" size="sm" />
-    </Button>
-  {:else}
     <IconButton
       bind:el
       {icon}
@@ -161,7 +142,6 @@
       onclick={() => (open ? hide() : show(0))}
       onkeydown={onTriggerKey}
     />
-  {/if}
   {#if open}
     <div
       id={panelId}

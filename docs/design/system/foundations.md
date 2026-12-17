@@ -539,7 +539,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 | 눌림·채움 `--surface-2` | `#E8E8E8` | `#3A3A3A` | — |
 | 떠 있는 것 `--raised` | `#FFFFFF` | `#333333` | 그림자(§6.4). 다크는 안쪽 1px 흰 α.08~.10 선이 경계 |
 
-다크 계단은 L 0.24 → 0.29 → 0.32 → 0.35다(간격 0.03~0.05). 흰 면 = "만질 수 있는 것"이므로 입력칸·버튼은 bg 위에 직접 놓지 않고 `--surface` 면 위에 둔다(`A-DRIFT-D2`). 반투명·블러는 쓰지 않는다. `prefers-reduced-transparency`가 WebKit에 없다(`E-APPLE-14`. 강제 `design-lint`: `backdrop-filter` 0개).
+다크 계단은 L 0.24 → 0.29 → 0.32 → 0.35다(간격 0.03~0.05). 흰 면 = "만질 수 있는 것"이므로 입력칸·버튼은 bg 위에 직접 놓지 않고 `--surface` 면 위에 둔다(`A-DRIFT-D2`). 반투명·블러는 쓰지 않는다(예외: 끌어 놓기 덮개의 단색 막 하나, 흐림 없음, ADR-0304). `prefers-reduced-transparency`가 WebKit에 없다(`E-APPLE-14`. 강제 `design-lint`: `backdrop-filter` 0개).
 
 ### 6.4 그림자(떠 있는 것만)
 
@@ -561,7 +561,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 
 | 토큰 | 값 | 쓰는 곳 | 근거 |
 |---|---|---|---|
-| `--motion-fast` | 100ms | 눌림·호버 채움, 스위치 손잡이 | NN/g 단순 피드백 약 100(`E-KO-B2`) |
+| `--motion-fast` | 100ms | 눌림·호버 채움, 스위치 손잡이, 끌어 놓기 덮개 등장·퇴장(불투명도만, 줄이기 설정에서도 같다, ADR-0304) | NN/g 단순 피드백 약 100(`E-KO-B2`) |
 | `--motion-base` | 200ms | 메뉴·토스트 등장, 토스트 퇴장(`--ease-in`), 대화상자 퇴장 | NN/g 큰 변화 200~300, 퇴장 ≤ 등장. 메뉴 퇴장은 즉시(전환 없음) |
 | `--motion-slow` | 300ms | 대화상자 등장(scrim opacity + 상자 scale .98→1) | 팝업 300 / 퇴장 200~250(confirmed) |
 | `--ease-out` | `cubic-bezier(.2, 0, 0, 1)` | 등장 | 등장 ease-out(NN/g), Fluent decelerateMid = M3 standard-decelerate(confirmed) |

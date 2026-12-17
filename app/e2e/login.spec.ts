@@ -136,9 +136,10 @@ test('오프라인 배지와 로그아웃', async ({ app }) => {
     }),
   });
   await expect(page.getByText(t('account.offline', { until: whenText(graceUntil, Date.now(), KST_OFFSET_MIN) }))).toBeVisible();
+  // 계정 단추는 설정 › 계정 절로 간다(DC-03). [다시 연결]·[로그아웃…]은 그 절의 계정 행에 있다
   await page.getByRole('button', { name: '테스트 채널' }).click();
-  await expect(page.getByRole('menuitem', { name: t('auth.reconnect') })).toBeVisible();
-  await page.getByRole('menuitem', { name: t('account.logout') }).click();
+  await expect(page.getByRole('button', { name: t('auth.reconnect') })).toBeVisible();
+  await page.getByRole('button', { name: t('account.logout') }).click();
   const dialog = page.getByRole('dialog', { name: t('dialog.logout.title') });
   await expect(dialog).toBeVisible();
   // 안전한 쪽([로그인 유지])이 오른쪽 끝·첫 포커스다

@@ -12,6 +12,7 @@
   import { ui } from '../../stores/ui.svelte';
   import { update } from '../../stores/update.svelte';
   import { useDelayedLoading } from '../../useDelayedLoading.svelte';
+  import AppMark from '../ui/AppMark.svelte';
   import Button from '../ui/Button.svelte';
   import Link from '../ui/Link.svelte';
   import { HLSJS_VERSION, aboutLicenseRow } from '../../licenses';
@@ -86,6 +87,8 @@
 <SettingsSection title={t('settings.about.title')} focusable bind:headingEl>
   <!-- 이름·버전·동작과 업데이트 결과 줄. 결과 줄이 role=status라 SettingsRow 대신 같은 클래스로 직접 짠다 -->
   <div class="row">
+    <!-- 정보 절 머리 마크 64px(DC-01, 장식) -->
+    <AppMark place="about" />
     <div class="row-main">
       <span class="row-label">{t('app.title')}</span>
       <span class="row-help num">

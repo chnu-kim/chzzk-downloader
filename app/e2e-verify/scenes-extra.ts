@@ -14,6 +14,7 @@ import type { App } from '../e2e/fixtures';
 import type { Scenario } from '../e2e/mock/backend';
 import type { Env } from '../e2e/screens-data';
 import type { Hook } from './ipc-hook';
+import { CLOCK_START_MS } from './flows';
 
 export interface VScene {
   id: string;
@@ -197,6 +198,10 @@ export const EXTRA_SCENES: VScene[] = [
       });
     },
     ready: (p) => p.getByText(t('url.dropHere')),
+    // 등장 전환(--motion-fast 100ms)이 끝난 뒤 찍는다(DC-32 T32.11)
+    settle: async (p) => {
+      await p.waitForTimeout(120);
+    },
   },
   // ── DF-41(토스트가 맨 아래 내용을 덮음) ──
   {
@@ -267,5 +272,44 @@ export const EXTRA_SCENES: VScene[] = [
     url: '/gallery.html',
     scenario: () => ({}),
     ready: (p) => p.locator('section[data-gallery="icons"]'),
+  },
+  // ── UI 개편 M5: 앱 틀(DC-03 계정 단추·DC-05 떠 있는 시각·DC-06 왕복·DC-07 포커스). 흐름 점검은 flows.ts가 slug로 붙는다 ──
+  {
+    id: '홈 툴바 계정 단추(긴 채널 이름)',
+    slug: 'x-account-button',
+    ref: 'DF-57',
+    scenario: () => ({ auth: { ...SIGNED_IN, channelName: '아주아주 긴 채널 이름을 가진 테스트 채널입니다' } }),
+    ready: (p) => p.locator('header [data-account-button]'),
+  },
+  {
+    id: '오프라인(툴바 계정 자리)',
+    slug: 'x-offline',
+    ref: 'DC-05',
+    scenario: () => ({ auth: { ...SIGNED_IN, verifiedAt: Math.floor(CLOCK_START_MS / 1000) - 30, offline: { since: Math.floor(CLOCK_START_MS / 1000) - 30, graceUntil: Math.floor(CLOCK_START_MS / 1000) + 2 * 86400 } } }),
+    ready: (p) => p.locator('header [data-account-button]'),
+  },
+  {
+    id: '설정 계정 절(계정 단추로 진입, 마지막 확인 방금)',
+    slug: 'settings-account',
+    ref: 'DC-05',
+    scenario: () => ({ auth: { ...SIGNED_IN, verifiedAt: Math.floor(CLOCK_START_MS / 1000) - 30 } }),
+    drive: async (app) => {
+      await app.page.locator('header [data-account-button]').click();
+    },
+    ready: (p) => p.getByRole('heading', { name: t('settings.account'), level: 2 }),
+  },
+  {
+    id: '설정 ↔ 홈 왕복(작업 여럿)',
+    slug: 'x-flow-restore',
+    ref: 'DC-06',
+    scenario: () => ({ auth: SIGNED_IN, jobs: Array.from({ length: 16 }, (_, i) => job(i + 1, { title: `기다리는 영상 ${i + 1}`, status: 'queued' })) }),
+    ready: (p) => p.getByLabel(t('url.label'), { exact: true }),
+  },
+  {
+    id: '받다 만 배너(둘) — [모두 이어받기] 키보드 실행',
+    slug: 'x-banner-resume',
+    ref: 'DC-07',
+    scenario: () => ({ auth: SIGNED_IN, jobs: [job(1, { title: '멈춘 영상 하나', status: 'interrupted', partialBytes: 1024 }), job(2, { title: '멈춘 영상 둘', status: 'interrupted', partialBytes: 1024 })] }),
+    ready: (p) => p.getByRole('button', { name: t('banner.resumeAll') }),
   },
 ];

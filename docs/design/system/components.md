@@ -341,13 +341,13 @@ Worker: 같은 마크업. 랜딩 "다른 운영체제"·"파일 확인(선택)" 
 
 ### 2.9 Menu
 
-**해부**: 트리거 + 떠 있는 패널 `<div role="menu">`(면 `--raised`, `--shadow-menu`, 반경 `--radius-overlay`, 패딩 `--space-6`) + 항목 `<button role="menuitem">`(아이콘 16 + 글자). 트리거는 둘 중 하나: `trigger="icon"`(IconButton `ellipsis`·`settings`) 또는 `trigger="text"`(유령 버튼 글자 + `chevron-down` 16, 툴바의 [채널이름 ▾] 계정 메뉴). 둘 다 `aria-haspopup="menu"` `aria-expanded`. 위험 항목은 맨 아래, 위에 1px `--separator`.
+**해부**: 트리거 + 떠 있는 패널 `<div role="menu">`(면 `--raised`, `--shadow-menu`, 반경 `--radius-overlay`, 패딩 `--space-6`) + 항목 `<button role="menuitem">`(아이콘 16 + 글자). 트리거는 `trigger="icon"`(IconButton `ellipsis`·`settings`) 하나다(글자 트리거는 UI 개편 DC-03에서 없앴다: 툴바 계정 자리는 메뉴가 아니라 계정 단추, §2.28·ADR-0302). `aria-haspopup="menu"` `aria-expanded`. 위험 항목은 맨 아래, 위에 1px `--separator`.
 
 **API**
 ```ts
 interface MenuItem { id: string; label: string; icon?: IconName; tone?: 'neutral' | 'danger'; disabled?: boolean; onclick: () => void; }
 type MenuProps = { label: string; items: MenuItem[]; size?: 'sm' | 'md'; el?: HTMLButtonElement | null; }
-  & ({ trigger?: 'icon'; icon?: 'ellipsis' | 'settings' } | { trigger: 'text'; text: string });   // text 트리거는 보이는 글자가 이름(label은 aria-label 보강)
+  & { trigger?: 'icon'; icon?: 'ellipsis' | 'settings' };
 ```
 
 **매트릭스(항목)**
@@ -608,7 +608,7 @@ Icon은 늘 장식이다. `label` prop이 없고 뜻은 인접 글자가 전한�
 
 ### 2.25 AppMark(앱 마크 자리)
 
-툴바 왼쪽 `[마크 20×20][이름 "VOD 클립 다운로더" 13/600]`의 마크 자리다. D33 결과물이 나오기 전까지 `AppMark`는 **빈 요소를 그리지 않고 없다**(이름만, README D26·사용자 결정 2). 나오면 `<svg aria-hidden="true" class="mark">` 20×20, 색은 자기 색(플레이트 `--accent` 하나), 이름과 gap `--space-8`. 마크의 모티프(아래 화살표)는 UI 아이콘으로 쓰지 않는다(`foundations.md §9.1`, `A-VIS-23`). Worker 헤더도 같은 자리에 같은 마크 + 이름 + 배지 "비공식 도구"(Badge 모양, 반경 4, `web.md` §3.1). 강제: `design-icons`(`mark.ts` 하나, 앱·Worker 동일 해시), `R2`.
+툴바 왼쪽 `[마크 20×20][이름 "VOD 클립 다운로더" 13/600]`의 마크 자리다(홈·로그인, 설정 화면은 [←] 자리). **UI 개편 DC-01(ADR-0301)**: 원천 `app/src-tauri/icons/icon-source.svg`(D5 파랑 `#0067DF` 판, 획 128/1024)를 `<img alt="" aria-hidden="true" class="mark">`로 그린다(`--icon-md` 20, 이름과 gap `--space-8`). 설정 › 정보 절 첫 행 머리에 64px(`.mark-about`) 한 번 더, 로그인 패널·대화상자에는 없다. 장식이라 툴바 접근 트리의 앱 이름은 한 번이다(하네스 `a11y/app-name`). 마크의 모티프(아래 화살표)는 UI 아이콘으로 쓰지 않는다(`foundations.md §9.1`, `A-VIS-23`). Worker 헤더도 같은 자리에 같은 마크 + 이름 + 배지 "비공식 도구"(Badge 모양, 반경 4, `web.md` §3.1). 강제: `design-icons`(`mark.ts` 하나, 앱·Worker 동일 해시), `R2`.
 
 ### 2.26 FieldRow
 
@@ -624,11 +624,11 @@ Worker: 없다(폼 라벨은 위, `web.md` §7.1).
 
 ### 2.27 DropOverlay
 
-**해부**: `--z-drop` 층의 창 전체 요소. 면은 투명(반투명 덮개 없음, `A-FEAT-S4`), 창 안쪽 `--edge` 자리에 `2px dashed var(--accent-ink)` 테두리, 가운데 라벨(`--raised` + `--shadow-toast`, 패딩 `var(--space-12) var(--space-20)`, `download` 20 + body 13 600 `url.dropHere`). 드래그 중 `text/uri-list`·`text/plain`이 있을 때만 뜨고 `drop`·`dragleave`에서 사라진다(`platform.md` §17.3). forced-colors: `2px dashed CanvasText`. 전환 없음. 강제: `design-lint`(오버레이에 `backdrop-filter`·`color-mix(… transparent)` 금지), `design-gallery`, `e2e-web`(`DataTransfer` 합성).
+**해부**(UI 개편 DC-32, ADR-0304): `--z-drop` 층의 창 전체 요소(툴바 포함). 면은 단색 막 `color-mix(in srgb, var(--bg) 80%, transparent)`(흐림·그림자 없음, 막 아래 본문 글자 ≤ 2:1), 창 가장자리 안쪽 `--space-6`에 `2px dashed var(--accent-ink)` 점선(반지름 `--radius-group`), 가운데 알약(불투명 `--raised` + 1px `--border-strong` + `--shadow-toast`, 패딩 `var(--space-12) var(--space-20)`, `download` 20 + body 13 600 `url.dropHere`, 글은 감김, 덮개 안쪽 여백 `--space-8`이라 창 네 변에서 8px 이상). 드래그 중 `text/uri-list`·`text/plain`이 있을 때만 뜨고 `drop`(즉시)·`dragleave`(전환)에서 사라진다(`platform.md` §17.3). 전환은 불투명도만 0↔1 `--motion-fast`(줄이기 설정에서도 같다), scale·translate 없음. forced-colors: `2px dashed CanvasText`(막은 결정 없음). 강제: `design-lint` DX13(흐림 금지, `color-mix(… transparent)`는 `.drop-overlay` background 하나), `design-gallery`, `e2e-web`(`DataTransfer` 합성, `appframe.spec.ts` T32.8~T32.10), 하네스 허용 ⑨·`overlay/*`·`nontext/pill-edge`.
 
 ### 2.28 Toolbar
 
-**해부**: 네이티브 타이틀바 아래 `--toolbar-h` 44 띠(`--bg`, 아래 1px `--separator`). 스크롤 영역 `.main` **밖**이라 층이 없다. 안쪽은 PageContainer와 같은 `.col`이라 왼쪽 글자 x·오른쪽 아이콘 상자 x가 열 안쪽 x와 같다(README D24). 왼쪽: `AppMark`? + 앱 이름(body 13 600 `--fg`) 또는 설정 화면의 [←](IconButton md, `.edge-start`) + 화면 제목(display 17 600, [←]와 `--gap-sibling`). 오른쪽: 계정 Menu(`trigger="text"`: `‘{channelName}’` ▾, 글자 `--fg`) + [⚙](IconButton md `settings`, `.edge-end`; 설정 화면에서는 `aria-current="page"`로 남아 자리가 흔들리지 않는다, `A-FEAT-A3`·`A6`). 로그인 화면에서는 오른쪽이 비어 있다. 강제: `frontend`(화면별 구성 표), `design-gallery`(툴바 첫·끝 요소 상자 x = 열 안쪽 x ± 2px).
+**해부**: 네이티브 타이틀바 아래 `--toolbar-h` 44 띠(`--bg`, 아래 1px `--separator`). 스크롤 영역 `.main` **밖**이라 층이 없다. 안쪽은 PageContainer와 같은 `.col`이라 왼쪽 글자 x·오른쪽 아이콘 상자 x가 열 안쪽 x와 같다(README D24). 왼쪽: `AppMark`? + 앱 이름(body 13 600 `--fg`) 또는 설정 화면의 [←](IconButton md, `.edge-start`) + 화면 제목(display 17 600, [←]와 `--gap-sibling`). 오른쪽: 계정 단추(ghost `Button`, 보이는 글 = 채널 이름 또는 '계정', 말줄임, ▾·팝업 없음, 누르면 설정 › 계정 절, ADR-0302) + [⚙](IconButton md `settings`, `.edge-end`; 설정 화면에서는 `aria-current="page"`로 남아 자리가 흔들리지 않는다, `A-FEAT-A3`·`A6`). 로그인 화면에서는 오른쪽이 비어 있다. 강제: `frontend`(화면별 구성 표), `design-gallery`(툴바 첫·끝 요소 상자 x = 열 안쪽 x ± 2px).
 
 ### 2.29 WatchPanel (기능 컴포넌트)
 

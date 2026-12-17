@@ -190,7 +190,7 @@
 </script>
 
 {#if which !== null}
-<div class="banner-slot">
+<div class="banner-slot" data-banner-slot>
 {#if which === 'update' || (which === 'updateFailed' && update.failure === 'failed' && update.available !== null)}
   <!-- B4 새 버전·진행·실패(다시 받을 새 버전이 있을 때)는 같은 노드다: 누른 버튼의 포커스와 라이브 영역이 끊기지 않게(worker.md 77 (가), app.md 129) -->
   <UpdateBanner

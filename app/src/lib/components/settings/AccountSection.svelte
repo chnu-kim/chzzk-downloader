@@ -2,9 +2,10 @@
   // 계정: 채널 이름 / 허가 범위·마지막 확인(또는 오프라인) / [로그아웃…] 다음에 편집자 머리 행·편집자 행들·맡은 채널 행들
   // (patterns.md §14.4, delegation.md §4·§5.6). 로그아웃 확인(D4)은 App의 LogoutDialog가 맡고, 여기서는 요청 플래그만 올린다.
   // 편집자 빼기는 지연 회수: 행을 숨기고 토스트 [되돌리기], 토스트가 닫힐 때 보낸다(stores/editors.svelte.ts).
-  import { onDestroy, onMount, tick } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import type { EditorDto } from '../../bindings';
   import { announcer } from '../../stores/announce.svelte';
+  import { clock } from '../../stores/clock.svelte';
   import { t } from '../../copy/ko';
   import { cleanDisplayText } from '../../format/display';
   import { useDelayedLoading } from '../../useDelayedLoading.svelte';
@@ -29,9 +30,9 @@
   const status = $derived(auth.status);
   const stateText = $derived(
     status?.offline
-      ? t('account.offline', { until: whenText(status.offline.graceUntil, Date.now()) })
+      ? t('account.offline', { until: whenText(status.offline.graceUntil, clock.now) })
       : status?.verifiedAt != null
-        ? t('account.lastSeen', { time: whenText(status.verifiedAt, Date.now()) })
+        ? t('account.lastSeen', { time: whenText(status.verifiedAt, clock.now) })
         : '',
   );
 
@@ -45,7 +46,7 @@
   const help = $derived.by(() => {
     if (offline) return t('editors.offline');
     if (dto && full) return t('editors.limit', { n: dto.editorsMax });
-    if (dto?.pendingInviteUntil != null) return t('editors.pending', { date: dayText(dto.pendingInviteUntil, Date.now()) });
+    if (dto?.pendingInviteUntil != null) return t('editors.pending', { date: dayText(dto.pendingInviteUntil, clock.now) });
     if (editors.editors.length >= 1) return t('editors.help');
     if (dto) return t('editors.empty');
     if (editors.load === 'failed') return t('editors.loadFailed');
@@ -160,10 +161,23 @@
   });
 
   const name = (s: string) => cleanDisplayText(s);
+
+  // 툴바 계정 단추(DC-03 ②): 이 절 제목으로 포커스를 옮기고 보이는 곳으로 스크롤한다. 첫 포커스를 [로그아웃…]에 두지 않는다.
+  // 요청은 한 번 쓰고 비운다(정보 절의 focusAbout과 같은 모양)
+  let headingEl: HTMLHeadingElement | null = $state(null);
+  $effect(() => {
+    if (!ui.focusAccount || !headingEl) return;
+    const el = headingEl;
+    untrack(() => (ui.focusAccount = false));
+    void tick().then(() => {
+      el.focus();
+      el.scrollIntoView?.({ block: 'start' });
+    });
+  });
 </script>
 
 {#if auth.signedIn}
-  <SettingsSection title={t('settings.account')}>
+  <SettingsSection title={t('settings.account')} focusable bind:headingEl>
     <!-- 도움말이 "범위 · 마지막 확인" 두 조각이라 SettingsRow의 문자열 help 대신 같은 클래스로 짠다 -->
     <div class="row">
       <div class="row-main">
@@ -174,6 +188,10 @@
         </span>
       </div>
       <div class="row-control">
+        <!-- [다시 연결]은 오프라인일 때만, [로그아웃…]보다 앞(DC-03 ④). 온라인 [다시 연결]은 셸이 무시한다(61) -->
+        {#if offline}
+          <Button size="sm" aria-describedby="l-account" onclick={() => void auth.reconnect()}>{t('auth.reconnect')}</Button>
+        {/if}
         <Button size="sm" aria-describedby="l-account" onclick={() => (ui.logoutConfirm = true)}>
           {t('account.logout')}
         </Button>
@@ -232,8 +250,8 @@
           <span class="row-label" id="{id}-l"><bdi>{name(ed.channelName)}</bdi></span>
           <span class="row-help" id="{id}-h">
             {ed.status === 'pending'
-              ? t('editors.waiting', { date: dayText(ed.since, Date.now()) })
-              : t('editors.since', { date: dayText(ed.since, Date.now()) })}
+              ? t('editors.waiting', { date: dayText(ed.since, clock.now) })
+              : t('editors.since', { date: dayText(ed.since, clock.now) })}
           </span>
         </div>
         <div class="row-control">
@@ -269,7 +287,7 @@
           <div class="row-main">
             <span class="row-label" id="{id}-l"><bdi>{name(ch.channelName)}</bdi></span>
             {#if ch.since != null}
-              <span class="row-help" id="{id}-h">{t('editors.since', { date: dayText(ch.since, Date.now()) })}</span>
+              <span class="row-help" id="{id}-h">{t('editors.since', { date: dayText(ch.since, clock.now) })}</span>
             {/if}
           </div>
           <div class="row-control">

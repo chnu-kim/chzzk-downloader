@@ -290,7 +290,7 @@ export const ICON_BUTTON_ICONS = ['x', 'ellipsis', 'chevron-down', 'chevron-up',
 | DX10 | `design-lint` | 로딩 표시(Spinner·Skeleton)는 `useDelayedLoading` 훅 경유(`setTimeout(…, 숫자)` 금지, 상수 import만) | patterns §2.2, platform §14 |
 | DX11 | `design-lint` | `josa`·`particle` 같은 조사 선택 함수 금지 | content §8 |
 | DX12 | `design-lint` | `role="alert"` 리터럴은 `Notice.svelte`에만(DS1에 포함) | components §2.12 |
-| DX13 | `design-lint` | 오버레이(`DropOverlay`)에 `backdrop-filter`·`color-mix(… transparent)` 금지 | patterns §7 |
+| DX13 | `design-lint` | 오버레이(`DropOverlay`)에 `backdrop-filter` 금지, `color-mix(… transparent)`는 `.drop-overlay`의 `background`(막) 하나만(ADR-0304) | patterns §7 |
 | DX14 | `release-hygiene` | 전원 금지 심볼 0개: `PreventSystemSleep`·`ES_AWAYMODE_REQUIRED`·`ES_DISPLAY_REQUIRED`·`PreventUserIdleDisplaySleep`·`handle-lid-switch`·`disablesleep` | platform §15.2 |
 | DX15 | `release-hygiene` | OS 전원 심볼은 `crates/shell/src/power*`·`app/src-tauri/src/power*`에만 | platform §15.2 |
 | DX16 | `release-hygiene` | `WEBKIT_DISABLE_*`·`__NV_DISABLE_*` 무조건 설정 0개 | platform §13 |

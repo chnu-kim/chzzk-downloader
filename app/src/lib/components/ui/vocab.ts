@@ -15,8 +15,8 @@ export const RADIO_GROUP_VARIANT = ['list', 'inline'] as const;
 export const EMPTY_STATE_VARIANT = ['inline', 'panel', 'page'] as const;
 export const SKELETON_VARIANT = ['line', 'title', 'control', 'row', 'select', 'switch'] as const;
 export const PAGE_CONTAINER_VARIANT = ['content', 'reading'] as const;
-/** Menu 트리거 모양(prop 이름은 trigger) */
-export const MENU_TRIGGER = ['icon', 'text'] as const;
+/** Menu 트리거 모양(prop 이름은 trigger). 글자 트리거('text')는 계정 메뉴와 함께 없앴다(DC-03 ⑤) */
+export const MENU_TRIGGER = ['icon'] as const;
 /** 대화상자를 연 쪽(Dialog prop opener, DC-09 09.4): 사람의 동작(user) 또는 앱 스스로(app: 창 닫기 요청·시작 때 찾은 것 등) */
 export const DIALOG_OPENER = ['user', 'app'] as const;
 

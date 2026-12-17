@@ -261,7 +261,9 @@ describe('좁은 창·큰 글자(UI 개편 Y4)', () => {
     const name = rule(ui, '.app-name');
     for (const d of [/min-width:\s*0/, /overflow:\s*hidden/, /text-overflow:\s*ellipsis/, /white-space:\s*nowrap/]) expect(name).toMatch(d);
     expect(rule(ui, '.toolbar-title')).toMatch(/flex:\s*none/);
-    expect(rule(ui, '.menu-text')).toMatch(/text-overflow:\s*ellipsis/);
+    // 계정 단추(DC-03): 단추는 줄 수 있고 보이는 글은 말줄임
+    expect(rule(ui, '.account-btn')).toMatch(/min-width:\s*0/);
+    expect(rule(ui, '.account-text')).toMatch(/text-overflow:\s*ellipsis/);
   });
 
   it('좁은 레이아웃 두 블록 모두 주소 입력줄·카드 바닥 줄 고정을 풀고 편집 화면 레이어가 스크롤되며 폼 행 동작은 줄을 바꾼다', () => {

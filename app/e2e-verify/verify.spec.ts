@@ -25,6 +25,7 @@ import { installHook } from './ipc-hook';
 import { installHelpers2, loadShift, type Static2Result } from './layout-checks';
 import { applyAllow, ONE_LINE, REGIONS, TARGETS } from './rules';
 import { EXTRA_SCENES, type VScene } from './scenes-extra';
+import { FLOWS } from './flows';
 
 const require = createRequire(import.meta.url);
 const AXE = require.resolve('axe-core/axe.min.js');
@@ -126,6 +127,9 @@ for (const screen of ALL) {
     sc.settings = { ...sc.settings, textScale: c.textScale ?? 'default' };
     let driven = true;
     await page.addInitScript(focusLogInit);
+    // 흐름 점검(flows.ts, UI 개편 M5): 시간 흐름 장면은 열기 전에 가짜 시계를 건다
+    const flow = FLOWS[screen.slug];
+    if (flow?.clockAt) await page.clock.install({ time: flow.clockAt(Math.floor(Date.now() / 1000)) });
     if (screen.hook) await installHook(page, screen.hook);
     // 나타나면 안 되는 행(라벨 글자)이 한 번이라도 붙으면 기록한다(장면 전 과정, 문서가 생기기 전부터)
     if (screen.neverRows) {
@@ -274,6 +278,18 @@ for (const screen of ALL) {
         }
       } catch (e) {
         notes.push(`토스트 단계 실패: ${(e as Error).message.split('\n')[0]}`);
+      }
+    }
+
+    // 8) 흐름 점검(왕복·시간·포커스 잃음). 화면 상태를 바꾸므로 맨 끝에 돈다
+    if (flow && driven) {
+      try {
+        const got = await flow.run(app, env);
+        for (const f of got) add(f, 'flow');
+        notes.push(`흐름 점검 돎: 발견 ${got.length}`);
+      } catch (e) {
+        notes.push(`흐름 점검 실패: ${(e as Error).message.split('\n')[0]}`);
+        add({ check: 'flow', kind: 'error', sc: '-', selector: screen.slug, name: '', value: (e as Error).message.split('\n')[0].slice(0, 200) }, 'flow');
       }
     }
 

@@ -113,11 +113,11 @@
   <!-- 링크 줄(DC-15·DC-80): 웹 페이지 둘은 [개인정보 처리방침]과 같은 표시 조건(features.auth, 릴리스는 늘 보임), 폴더 둘은 늘 -->
   <div class="row link-row">
     {#if info?.features.auth}
-      <Link variant="web" onclick={() => void openPage('privacy')}>{t('auth.privacy')}</Link>
-      <Link variant="web" onclick={() => void openPage('licenses')}>{t('settings.about.licenses')}</Link>
+      <Link variant="web" onclick={() => void openPage('privacy')} label={t('auth.privacy')} />
+      <Link variant="web" onclick={() => void openPage('licenses')} label={t('settings.about.licenses')} />
     {/if}
-    <Link variant="folder" onclick={() => void openFolder('config')}>{t('common.openConfigFolder')}</Link>
-    <Link variant="folder" onclick={() => void openFolder('logs')}>{t('settings.about.openLogs')}</Link>
+    <Link variant="folder" onclick={() => void openFolder('config')} label={t('common.openConfigFolder')} />
+    <Link variant="folder" onclick={() => void openFolder('logs')} label={t('settings.about.openLogs')} />
   </div>
 
   <SettingsRow label={t('settings.about.licenses')} value={licenseRow} class="num" />

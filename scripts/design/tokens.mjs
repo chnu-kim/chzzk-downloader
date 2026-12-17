@@ -450,7 +450,9 @@ export const WORKER_UI_DROP = [
   'surface', 'surface-group', 'card-header', 'card-body', 'card-footer',
   'row-main', 'row-label', 'row-help', 'row-value', 'row-control', 'row-stack', 'app-name',
   // UI 개편 M2(DC-15): 앱 링크 요소. Worker 페이지는 <a> 링크를 쓴다
-  'text-link', 'text-link-label', 'link-row',
+  'text-link', 'text-link-label', 'text-link-tail', 'link-row',
+  // M2 리뷰 D3·D4: 앱 단추 줄(fit-row)·링크 마지막 낱말 묶음(text-link-tail)도 앱 전용이다
+  'fit-row',
 ];
 
 /** Worker 사이트 CSS 크기 상한(바이트, 렌더 차단 리소스). 늘리려면 이유를 커밋에 적는다 */

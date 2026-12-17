@@ -310,3 +310,29 @@ test('로그인 기능이 없는 빌드에는 처리방침·라이선스 링크�
   await expect(page.getByRole('link', { name: t('auth.privacy') })).toHaveCount(0);
   await expect(page.getByRole('link', { name: t('settings.about.licenses') })).toHaveCount(0);
 });
+
+// M2 리뷰 D3: 아주 크게 320에서 정보 절 조작 칸 단추([업데이트 확인]·[문제 보고용 정보 복사])가 카드(그룹 상자) 오른쪽 변 밖으로
+// 나가지 않는다. 라벨이 칸보다 길면 단추 안에서 줄을 바꾼다
+test('아주 크게 320: 설정 행 조작 칸 단추는 그룹 상자 안에 있다', async ({ app }) => {
+  const { page } = app;
+  await page.setViewportSize({ width: 320, height: 640 });
+  await app.open({ auth: signedIn });
+  await page.evaluate(() => (document.documentElement.dataset.textScale = 'x-large'));
+  await page.getByRole('button', { name: t('header.settings') }).click();
+  const copy = page.getByRole('button', { name: t('action.copyReport') });
+  await copy.scrollIntoViewIfNeeded();
+  await page.evaluate(() => document.fonts.ready);
+  const over = await page.evaluate(() =>
+    [...document.querySelectorAll('.settings-section .row-control > .btn')].flatMap((b) => {
+      const box = b.closest('.settings-section')!.lastElementChild!.getBoundingClientRect();
+      const r = b.getBoundingClientRect();
+      return r.right > box.right + 0.5 || r.left < box.left - 0.5 ? [`${b.textContent?.trim()} ${r.left}..${r.right} / ${box.left}..${box.right}`] : [];
+    }),
+  );
+  expect(over).toEqual([]);
+  // 그 단추가 이 조건에서 실제로 줄을 바꿨는지(한 줄로 들어가면 시험이 아무것도 보지 않는다)
+  const h = (await copy.boundingBox())!.height;
+  const one = await copy.evaluate((b) => parseFloat(getComputedStyle(b).lineHeight));
+  expect(h).toBeGreaterThan(one * 1.5);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+});

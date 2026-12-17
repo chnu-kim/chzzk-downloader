@@ -160,3 +160,56 @@ test('처음 로그인 화면은 비공식 고지·동의 문구·개인정보 �
   // 로그인 전이라 게이트 뒤 command는 부르지 않았다
   expect(await app.cmds()).not.toContain('get_settings');
 });
+
+// M2 리뷰 D4: 아주 크게 320에서 [개인정보 처리방침]이 감길 때 바깥 아이콘이 홀로 다음 줄로 떨어지지 않는다.
+// 아이콘은 마지막 낱말(처리방침)의 마지막 줄 글자와 같은 줄(세로로 겹침)이고 그 글자 바로 오른쪽에 있다
+test('아주 크게 320: 감긴 웹 링크의 바깥 아이콘은 마지막 낱말과 같은 줄에 붙는다', async ({ app }) => {
+  const { page } = app;
+  await page.setViewportSize({ width: 320, height: 640 });
+  await app.open({ auth: auth({ state: 'signedOut' }) });
+  await page.evaluate(() => (document.documentElement.dataset.textScale = 'x-large'));
+  const link = page.getByRole('link', { name: t('auth.privacy') });
+  await link.scrollIntoViewIfNeeded();
+  await page.evaluate(() => document.fonts.ready);
+  const geo = await link.evaluate((el) => {
+    // 마크업 모양에 기대지 않는다: 링크 안 마지막 글자 노드의 마지막 줄 상자와 아이콘(svg) 상자를 비교한다
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) });
+    let textNode: Node | null = null;
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) textNode = n;
+    const range = document.createRange();
+    range.selectNodeContents(textNode as Node);
+    const rects = [...range.getClientRects()];
+    const last = rects[rects.length - 1];
+    const icon = (el.querySelector('svg') as SVGElement).getBoundingClientRect();
+    return { last: { top: last.top, bottom: last.bottom, right: last.right }, icon: { top: icon.top, bottom: icon.bottom, left: icon.left } };
+  });
+  // 이 조건에서 라벨이 실제로 감기는지(감기지 않으면 시험이 아무것도 보지 않는다)
+  const labelHeight = (await link.locator('.text-link-label').boundingBox())!.height;
+  expect(labelHeight).toBeGreaterThan((geo.last.bottom - geo.last.top) * 1.5);
+  // 아이콘과 마지막 글자 줄이 세로로 겹친다(아이콘만 다음 줄이면 아이콘 위가 글자 줄 아래보다 아래다)
+  expect(geo.icon.top).toBeLessThan(geo.last.bottom);
+  expect(geo.icon.bottom).toBeGreaterThan(geo.last.top);
+  // 아이콘은 그 글자 바로 뒤(오른쪽)에서 시작한다
+  expect(geo.icon.left).toBeGreaterThanOrEqual(geo.last.right - 1);
+});
+
+// M2 리뷰 D3(같은 종류): 아주 크게 320 로그인 거부 화면의 [다른 계정으로 로그인](secondary sm)이 패널 오른쪽 변 밖으로 나가지 않는다
+test('아주 크게 320: 로그인 거부 화면의 단추는 패널 안에 있다', async ({ app }) => {
+  const { page } = app;
+  await page.setViewportSize({ width: 320, height: 640 });
+  await app.open({ auth: auth({ state: 'denied', channelName: '테스트 채널' }) });
+  await page.evaluate(() => (document.documentElement.dataset.textScale = 'x-large'));
+  const other = page.getByRole('button', { name: t('auth.otherAccount') });
+  await other.scrollIntoViewIfNeeded();
+  await page.evaluate(() => document.fonts.ready);
+  const over = await page.evaluate(() => {
+    const panel = document.querySelector('section.panel, .login .panel') as HTMLElement;
+    const p = panel.getBoundingClientRect();
+    return [...panel.querySelectorAll('.btn')].flatMap((b) => {
+      const r = b.getBoundingClientRect();
+      return r.right > p.right + 0.5 || r.left < p.left - 0.5 ? [`${b.textContent?.trim()} ${r.left}..${r.right} / ${p.left}..${p.right}`] : [];
+    });
+  });
+  expect(over).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+});

@@ -61,6 +61,12 @@ export const ALLOW: Allow[] = [
     reason: '버튼 줄(.actions·.notice-actions) 단추 라벨이 줄 폭보다 길면 줄을 바꾸도록 정했다(ui.css .actions > .btn·.notice-actions > .btn white-space: normal, 가로 스크롤 0 우선, .notice-help와 같은 예외, UI 개편 Y4). 표본: D5 [업데이트하고 다시 시작]·[네이버 로그인 정보 넣기…]·[구간 적용하기 Ctrl+Enter] 아주 크게 320×231',
   },
   {
+    check: 'one-line',
+    kind: 'wrap',
+    selector: /div\.(?:[\w-]+\.)*(?:row-control|fit-row)(?:\.[\w-]+)*(:nth-of-type\(\d+\))? > button\.btn/,
+    reason: '설정 행 조작 칸(.row-control)과 로그인 화면 단추 줄(.fit-row)의 단추도 위 버튼 줄과 같은 규칙이다(ui.css .row-control > .btn·.fit-row > .btn white-space: normal). 감지 않으면 테두리가 카드 밖으로 나갔다(M2 리뷰 D3, app.md 구현 중 변경 140 ⑮). 표본: [문제 보고용 정보 복사]·[다른 계정으로 로그인]·[브라우저 다시 열기] 아주 크게 320×231',
+  },
+  {
     check: 'variant',
     selector: /./,
     scene: /^gallery$/,

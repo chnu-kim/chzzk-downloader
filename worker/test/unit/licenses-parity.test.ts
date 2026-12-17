@@ -6,12 +6,14 @@ import { ABOUT_LICENSE_ITEMS } from "../../../app/src/lib/licenses";
 import { LICENSES } from "../../src/http/licenses.generated";
 
 /**
- * 라이선스 이름 → 고지 본문에 반드시 있는 문장(SPDX 이름만이 아니라 본문이 실렸는지). Apache-2.0은 저장소가 싣는 표준 고지문
- * (licenses/hlsjs.txt, LICENSE 파일 전체 조문은 아니다 — 번들 고지 조사 T80.3 결함 열림과 함께 추적)
+ * 라이선스 이름 → 고지 본문에 반드시 있는 처음과 끝(SPDX 이름이나 머리 고지만이 아니라 조문 전체가 실렸는지).
+ * ISC는 허락 문단부터 면책 문단 끝까지, Apache-2.0은 조문 머리(TERMS AND CONDITIONS)부터 9절·끝 표지까지다
+ * (licenses/hlsjs.txt는 hls.js LICENSE 고지 뒤에 Apache-2.0 전문을 싣는다. M2 리뷰 D2: 머리 고지만으로는 전문이 아니다)
  */
 const FULL_TEXT_MARK: Record<string, RegExp> = {
-  ISC: /Permission to use, copy, modify, and\/or distribute this software/,
-  "Apache-2.0": /Licensed under the Apache License, Version 2\.0[\s\S]*WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND/,
+  ISC: /Permission to use, copy, modify, and\/or distribute this software[\s\S]*IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE\./,
+  "Apache-2.0":
+    /TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION[\s\S]*4\. Redistribution\.[\s\S]*9\. Accepting Warranty or Additional Liability\.[\s\S]*END OF TERMS AND CONDITIONS/,
 };
 
 describe("/licenses ⊇ 앱 정보 절 라이선스 행", () => {

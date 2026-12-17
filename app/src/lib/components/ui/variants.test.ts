@@ -105,9 +105,9 @@ describe('단추 변형(T14.7)', () => {
   it('웹 링크(처리방침·라이선스·도움말)는 variant="web", 처리방침과 라이선스는 같은 표시 조건 안에 있다', () => {
     const about = read('lib/components/settings/AboutSection.svelte');
     const block = /\{#if info\?\.features\.auth\}([\s\S]*?)\{\/if\}/.exec(about)?.[1] ?? '';
-    expect(block).toMatch(/<Link variant="web" onclick=\{\(\) => void openPage\('privacy'\)\}>/);
-    expect(block).toMatch(/<Link variant="web" onclick=\{\(\) => void openPage\('licenses'\)\}>\{t\('settings\.about\.licenses'\)\}/);
-    expect(read('lib/components/ui/Notice.svelte')).toMatch(/<Link variant="web" onclick=\{help\.onclick\}>/);
+    expect(block).toMatch(/<Link variant="web" onclick=\{\(\) => void openPage\('privacy'\)\} label=/);
+    expect(block).toMatch(/<Link variant="web" onclick=\{\(\) => void openPage\('licenses'\)\} label=\{t\('settings\.about\.licenses'\)\} \/>/);
+    expect(read('lib/components/ui/Notice.svelte')).toMatch(/<Link variant="web" onclick=\{help\.onclick\} label=/);
   });
 
   it('danger 집합 = 14.3 목록: 행 층은 쿠키 [지우기] 하나, 대화상자 층은 D2·D7 실행 단추(그만두기 확인은 M9)', () => {

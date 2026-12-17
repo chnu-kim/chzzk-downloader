@@ -93,13 +93,13 @@
       {#if screen.kind === 'pending' && pending}
         <p class="body">{t('auth.pending.body')}</p>
         <p class="help num">{t('auth.pending.remaining', { mmss: formatMmss(remainingSecs(pending.expiresAt, now)) })}</p>
-        <div class="buttons">
+        <div class="buttons fit-row">
           <Button variant="primary" bind:el={reopenEl} loading={auth.isBusy('reopen')} onclick={() => void reopen()}>{t('auth.reopen')}</Button>
           <Button disabled={auth.isBusy('cancel')} onclick={() => void auth.cancel()}>{t('common.cancel')}</Button>
         </div>
         <div class="help-block">
           <p class="help">{t('auth.browserHelp')}</p>
-          <div class="link">
+          <div class="link fit-row">
             <!-- 동작이라 단추(secondary, DC-14 14.1 [로그인 주소 복사]). 상자 변이 본문 시작선에 선다(14.5) -->
             <Button size="sm" bind:el={copyEl} disabled={auth.isBusy('copy')} onclick={() => void auth.copyLoginUrl()}>
               {t('auth.copyLoginUrl')}
@@ -109,7 +109,7 @@
         <p class="help">{t('auth.pending.sameDevice')}</p>
         {#if screen.stuck}
           <p class="help" role="status">{t('auth.pending.stuck')}</p>
-          <div class="buttons">
+          <div class="buttons fit-row">
             <Button variant="secondary" disabled={auth.isBusy('login')} onclick={() => void auth.restartLogin()}>
               {t('auth.relogin')}
             </Button>
@@ -125,7 +125,9 @@
           <p class="body">{t('auth.consent')}</p>
         {/if}
         {#if screen.buttons.length > 0}
-          <div class={['buttons', idle && 'stack']}>
+          <!-- 처음 로그인의 주 버튼은 전폭(stack)이라 fit-row를 두지 않는다: 아주 크게 320에서 라벨이 안쪽 여백에 1~2px 닿을 뿐인데
+               줄을 바꾸면 두 줄 단추가 된다(테두리 밖으로 나가는 것은 fit-row 줄의 secondary다, M2 리뷰 D3) -->
+          <div class={['buttons', idle ? 'stack' : 'fit-row']}>
             {#each screen.buttons as b (b.action + b.label)}
               {#if b.variant === 'primary'}
                 <Button variant="primary" loading={auth.isBusy(b.action)} onclick={() => run(b.action)}>{b.label}</Button>
@@ -137,7 +139,7 @@
         {/if}
         {#if idle}
           <div class="link">
-            <Link variant="web" onclick={openPrivacy}>{t('auth.privacy')}</Link>
+            <Link variant="web" onclick={openPrivacy} label={t('auth.privacy')} />
           </div>
         {/if}
         {#if auth.reconnectFailed}<p class="help" role="status">{t('auth.reconnectFailed')}</p>{/if}
@@ -148,7 +150,7 @@
       {:else if screen.otherAccount === 'link'}
         <!-- 완결 문장 하나 + 따로 선 단추(로그인 동작이라 링크가 아니다, DC-14 14.1·DC-15. 단추 글자가 문장의 일부가 되지 않는다, content.md §2) -->
         <p class="help">{t('auth.otherAccount.help')}</p>
-        <div class="link">
+        <div class="link fit-row">
           <Button size="sm" disabled={auth.isBusy('login')} onclick={() => run('login')}>
             {t('auth.otherAccount')}
           </Button>

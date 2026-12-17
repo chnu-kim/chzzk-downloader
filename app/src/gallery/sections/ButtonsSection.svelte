@@ -89,8 +89,8 @@
   {#each LINK_VARIANT as variant (variant)}
     <Row label={variant} vocab="LINK_VARIANT:{variant}">
       <span class="link-row">
-        <Link {variant} onclick={() => {}}>{TEXT.short}</Link>
-        <Link {variant} onclick={() => {}}>{TEXT.short}</Link>
+        <Link {variant} onclick={() => {}} label={TEXT.short} />
+        <Link {variant} onclick={() => {}} label={TEXT.short} />
       </span>
     </Row>
   {/each}

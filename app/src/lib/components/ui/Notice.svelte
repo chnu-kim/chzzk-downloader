@@ -102,7 +102,7 @@
     {#if help}
       <!-- L2: 동작 버튼 줄과 분리된 줄의 링크 하나(patterns.md §10.1). inline이면 라이브 영역(notice-text) 밖이라 낭독에 섞이지 않는다 -->
       <div class="notice-help">
-        <Link variant="web" onclick={help.onclick}>{help.label}</Link>
+        <Link variant="web" onclick={help.onclick} label={help.label} />
       </div>
     {/if}
   </div>

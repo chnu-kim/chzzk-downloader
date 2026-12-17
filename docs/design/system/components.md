@@ -741,13 +741,13 @@ Worker: 없다.
 
 ### 2.34 Link (`ui/Link.svelte`, 링크 요소)
 
-**해부**: `span.text-link[role=link][tabindex=0]` 안에 `span.text-link-label`(글자, 밑줄). 웹 링크면 바깥 아이콘(`external-link` sm, 장식)을 라벨 글자 흐름 안 마지막 낱말 바로 뒤에 둔다(감겨도 마지막 줄 글자에 붙고, 인라인 svg라 밑줄을 받지 않는다). href가 없어 웹뷰 안에서 이동하지 않는다. 여러 링크를 한 줄에 둘 때는 `.link-row`(사이 `--space-16`).
+**해부**: `span.text-link[role=link][tabindex=0]` 안에 `span.text-link-label`(글자, 밑줄). 웹 링크면 바깥 아이콘(`external-link` sm, 장식)을 라벨 글자 흐름 안 마지막 낱말 바로 뒤에 두고, 마지막 낱말과 아이콘을 줄바꿈 없는 묶음 `span.text-link-tail`로 감싼다(한글 뒤 인라인 svg 앞은 줄바꿈 자리라 묶지 않으면 아이콘만 다음 줄로 간다. 인라인 svg라 밑줄을 받지 않는다). href가 없어 웹뷰 안에서 이동하지 않는다. 여러 링크를 한 줄에 둘 때는 `.link-row`(사이 `--space-16`).
 
 ```ts
 type LinkProps = HTMLAttributes<HTMLSpanElement> & {
   variant: 'web' | 'folder';   // LINK_VARIANT. web = 웹 페이지(외부 브라우저), folder = OS 폴더 열기(아이콘 없음)
   onclick: () => void;         // 셸 command(openWebPage·openAppFolder)를 부른다
-  children: Snippet;           // 보이는 글자 = 접근 이름
+  label: string;               // 보이는 글자 = 접근 이름(웹 링크는 마지막 낱말을 아이콘과 묶으려고 글자로 받는다)
 };
 ```
 
@@ -759,7 +759,7 @@ type LinkProps = HTMLAttributes<HTMLSpanElement> & {
 - 이동은 링크, 동작은 단추. 링크 대상은 웹 페이지(개인정보 처리방침, Notice L2 도움말, `/licenses`)와 OS 폴더 열기(설정·로그 폴더)뿐이다. 로그인·복사·다시 시도는 동작이라 Button이다.
 - Enter로 실행한다(Space·IME 조합 중 Enter·자동 반복은 실행하지 않는다). 웹 링크는 외부 브라우저로 넘기고 웹뷰 안에서 이동하지 않는다.
 - 줄 시작 링크는 글자 잉크가 본문 시작선에 선다(안쪽 여백 0, 하네스 `align/edge-inline`). 링크 사이 16px 이상([우리 값], `link/gap`). 고대비에서 상자가 없다(`link/forced-box`, DF-51).
-- 긴 글자(도움말 주제)는 줄을 바꾼다(가로 스크롤 0). 밑줄은 글자에만, 아이콘에는 없다.
+- 긴 글자(도움말 주제)는 줄을 바꾼다(가로 스크롤 0). 감겨도 바깥 아이콘은 마지막 낱말과 같은 줄이다(e2e-web `login.spec` 아주 크게 320). 밑줄은 글자에만, 아이콘에는 없다.
 
 Worker: `<a href>`(사이트 링크 규칙, web.md).
 

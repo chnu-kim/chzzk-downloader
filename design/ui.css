@@ -205,7 +205,8 @@
    상자 왼쪽 = 글자 잉크 시작이라 줄 시작 링크는 본문 시작선에 그대로 선다(DC-14 14.5). 높이는 누름 하한(2.5.8).
    웹 링크는 바깥 아이콘을 글자 흐름 안 마지막 낱말 뒤에 둔다(밑줄은 글자에만: 인라인 svg는 꾸밈선을 받지 않는다).
    여러 줄로 감겨도 된다(긴 도움말 주제, 가로 스크롤 0). 감겨도 아이콘이 마지막 줄 글자에 붙는다(아이콘을 라벨 밖 flex 칸에 두면
-   감긴 라벨이 줄 폭을 다 차지해 아이콘이 오른쪽 끝으로 떨어졌다: 아주 크게 320 로그인 [개인정보 처리방침]) */
+   감긴 라벨이 줄 폭을 다 차지해 아이콘이 오른쪽 끝으로 떨어졌다. 라벨 흐름 안에 두기만 하면 한글 뒤 아이콘 앞이 줄바꿈 자리라
+   아이콘만 다음 줄로 갔다: 아주 크게 320 로그인 [개인정보 처리방침], M2 리뷰 D4. 그래서 마지막 낱말 + 아이콘을 .text-link-tail로 묶는다) */
 .text-link {
   display: inline-flex;
   align-items: center;
@@ -220,7 +221,10 @@
   min-width: 0;
   text-decoration: underline;
 }
-.text-link-label > .icon {
+.text-link-tail {
+  white-space: nowrap;
+}
+.text-link-tail > .icon {
   margin-inline-start: var(--space-4);
   vertical-align: middle;
 }
@@ -889,7 +893,9 @@
 }
 /* 버튼 줄(대화상자·편집 화면 머리 .actions, 알림 .notice-actions)의 단추는 라벨이 줄 폭보다 길 때만 라벨 안에서 줄을 바꾼다
    (단축키 칩은 다음 줄로). 아주 크게 320×231의 "업데이트하고 다시 시작"·"네이버 로그인 정보 넣기…"·"구간 적용하기 Ctrl+Enter"가
-   가로로 넘쳤다: 가로 스크롤 0 우선(UI 개편 Y4. 도움말 링크는 링크 요소라 늘 감긴다, DC-15). 들어가면 한 줄 그대로 */
+   가로로 넘쳤다: 가로 스크롤 0 우선(UI 개편 Y4. 도움말 링크는 링크 요소라 늘 감긴다, DC-15). 들어가면 한 줄 그대로.
+   설정 행 조작 칸(.row-control)과 단추를 홀로 두는 줄(.fit-row: 로그인 화면 단추 줄·[로그인 주소 복사]·[다른 계정으로 로그인])도 같다:
+   아주 크게 320 정보 절 [문제 보고용 정보 복사]·로그인 거부 [다른 계정으로 로그인] 테두리가 카드 오른쪽 변 밖으로 나갔다(M2 리뷰 D3) */
 .actions > .btn,
 .notice-actions > .btn {
   max-width: 100%;
@@ -897,6 +903,16 @@
 }
 .actions > .btn .btn-label,
 .notice-actions > .btn .btn-label {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.row-control > .btn,
+.fit-row > .btn {
+  max-width: 100%;
+  white-space: normal;
+}
+.row-control > .btn .btn-label,
+.fit-row > .btn .btn-label {
   flex-wrap: wrap;
   justify-content: center;
 }

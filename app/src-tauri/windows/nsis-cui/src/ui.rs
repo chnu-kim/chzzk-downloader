@@ -397,6 +397,9 @@ pub struct Ui {
     /// 마지막으로 조립한 화면의 단추 줄 상태 글이 단추 줄 위 따로 된 줄로 내려갔는지(`footer_status_rect`).
     /// rebuild가 창 높이를 정할 때 쓴다
     ftr_wrap: std::cell::Cell<bool>,
+    /// 잘린 경로 줄의 툴팁 창(처음 필요할 때 만든다)과 지금 단 도구 id
+    tip: HWND,
+    tip_ids: Vec<usize>,
 }
 
 struct Cell(UnsafeCell<Option<Ui>>, AtomicBool);
@@ -490,7 +493,8 @@ pub fn init(main: HWND, kind: Kind, strings: HashMap<String, String>) -> Result<
         gfx::startup();
         let icc = INITCOMMONCONTROLSEX {
             dwSize: core::mem::size_of::<INITCOMMONCONTROLSEX>() as u32,
-            dwICC: ICC_PROGRESS_CLASS | ICC_STANDARD_CLASSES,
+            // ICC_TAB_CLASSES: 잘린 경로의 툴팁(tooltips_class32)
+            dwICC: ICC_PROGRESS_CLASS | ICC_STANDARD_CLASSES | ICC_TAB_CLASSES,
         };
         InitCommonControlsEx(&icc);
         let hinst = module();
@@ -589,6 +593,8 @@ pub fn init(main: HWND, kind: Kind, strings: HashMap<String, String>) -> Result<
             tscale: 1.0,
             grow: 0.0,
             ftr_wrap: std::cell::Cell::new(false),
+            tip: null_mut(),
+            tip_ids: Vec::new(),
         };
         // 포커스 링의 처음 상태(결정 15·D36: 키보드로 왔을 때만): 시스템 "항상 포커스 표시"가 켜져 있으면 늘 그리고,
         // 아니면 이 창에서 키 입력(msg_hook)이 처음 들어올 때까지 그리지 않는다. 창을 만들 때의 WM_QUERYUISTATE는
@@ -2305,6 +2311,7 @@ impl Ui {
             }
         }
         self.els = els;
+        self.update_path_tips();
         // 새로 만든 표준 단추도 지금 입력 방식의 포커스 표시를 따르게(결정 15, 고대비 표준 그리기)
         sync_uistate();
         unsafe {
@@ -2572,6 +2579,89 @@ impl Ui {
                     CHILDID_SELF as i32,
                 )
             };
+        }
+    }
+
+    /// 가운데를 줄여 그린 경로 줄(설치 폴더 행·진행 화면 '설치 폴더:' 줄)에 줄이지 않은 전체 경로 툴팁을 단다.
+    /// 실제로 줄었을 때만 단다(Fluent Tooltip "For a truncated label … provide the untruncated label in the tooltip",
+    /// v13 리뷰 first/folder/path-truncated-no-full-text). 경로 STATIC은 SS_NOTIFY가 없어 마우스가 면 창으로 가므로
+    /// 도구는 면 창의 그 사각형에 건다(TTF_SUBCLASS). 접근성 이름·설명은 건드리지 않는다(전체 경로는 이미 설명에 있다)
+    fn update_path_tips(&mut self) {
+        unsafe {
+            if !self.tip.is_null() {
+                for id in self.tip_ids.drain(..) {
+                    let mut ti = TTTOOLINFOW {
+                        cbSize: core::mem::size_of::<TTTOOLINFOW>() as u32,
+                        hwnd: self.surface,
+                        uId: id,
+                        ..Default::default()
+                    };
+                    SendMessageW(self.tip, TTM_DELTOOLW, 0, &mut ti as *mut _ as isize);
+                }
+            }
+            let dc = GetDC(self.surface);
+            let mut add: Vec<(usize, RECT, String)> = Vec::new();
+            for e in &self.els {
+                let K::Text {
+                    path: true, font, ..
+                } = e.kind
+                else {
+                    continue;
+                };
+                let Some(c) = self.ctls.iter().find(|c| c.key == e.key) else {
+                    continue;
+                };
+                let (x, y, w, h) = self.child_origin(c.hwnd);
+                let f = self.fonts.get(font);
+                if e.text.split('\n').any(|l| gfx::text_width(dc, f, l) > w) {
+                    let rc = RECT {
+                        left: x,
+                        top: y,
+                        right: x + w,
+                        bottom: y + h,
+                    };
+                    add.push((c.id as usize, rc, e.text.clone()));
+                }
+            }
+            ReleaseDC(self.surface, dc);
+            if add.is_empty() {
+                return;
+            }
+            if self.tip.is_null() {
+                self.tip = CreateWindowExW(
+                    WS_EX_TOPMOST,
+                    TOOLTIPS_CLASSW,
+                    null(),
+                    WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP,
+                    CW_USEDEFAULT,
+                    CW_USEDEFAULT,
+                    CW_USEDEFAULT,
+                    CW_USEDEFAULT,
+                    self.surface,
+                    null_mut(),
+                    module(),
+                    null(),
+                );
+                if self.tip.is_null() {
+                    return;
+                }
+            }
+            for (id, rc, text) in add {
+                let mut wt = wide(&text);
+                let mut ti = TTTOOLINFOW {
+                    cbSize: core::mem::size_of::<TTTOOLINFOW>() as u32,
+                    uFlags: TTF_SUBCLASS,
+                    hwnd: self.surface,
+                    uId: id,
+                    rect: rc,
+                    lpszText: wt.as_mut_ptr(),
+                    ..Default::default()
+                };
+                // TTM_ADDTOOLW는 글을 복사한다
+                if SendMessageW(self.tip, TTM_ADDTOOLW, 0, &mut ti as *mut _ as isize) != 0 {
+                    self.tip_ids.push(id);
+                }
+            }
         }
     }
 

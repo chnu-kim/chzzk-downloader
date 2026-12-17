@@ -39,9 +39,9 @@ export const SHOTS = {
   'shot-jobs-wide': [960, 700],
   'shot-jobs': [704, 678],
   'shot-range': [704, 560],
-  'shot-settings': [704, 516],
+  'shot-settings': [704, 636],
   'shot-login': [704, 412],
-  'shot-account': [704, 120],
+  'shot-account': [352, 92],
 };
 /** 파일 픽셀 = CSS × 2.5(사이트 개편 5회차: 히어로 1120·그림 800 폭을 DPR 2 화면에서 늘리지 않는다). CSS 크기는 모두 짝수다 */
 export const SHOT_SCALE = 2.5;

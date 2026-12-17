@@ -307,7 +307,7 @@ describe("문서 본문의 사실은 코드 상수와 같다", () => {
 
 describe("문서의 앱 화면 그림(spec-design §8.1, ADR-0040)", () => {
   it("/docs/range·download는 구간 카드, /docs/settings는 설정 그림, /docs/jobs는 다운로드 목록, /docs/start는 로그인 화면, /docs/account는 계정 메뉴: 스크롤 틀 + 다크 source + 라이트 img, 비지 않은 alt, 캡션에 촬영 OS(5·6회차 docs-missing-figures)", async () => {
-    for (const [slug, shot, w, h, example] of [["range", "shot-range", 704, 560, "채널과 영상"], ["download", "shot-range", 704, 560, "채널과 영상"], ["settings", "shot-settings", 704, 516, "채널과 영상"], ["jobs", "shot-jobs", 704, 678, "채널과 영상"], ["start", "shot-login", 704, 412, null], ["account", "shot-account", 704, 120, "채널"]] as const) {
+    for (const [slug, shot, w, h, example] of [["range", "shot-range", 704, 560, "채널과 영상"], ["download", "shot-range", 704, 560, "채널과 영상"], ["settings", "shot-settings", 704, 636, "채널과 영상"], ["jobs", "shot-jobs", 704, 678, "채널과 영상"], ["start", "shot-login", 704, 412, null], ["account", "shot-account", 352, 92, "채널"]] as const) {
       const t = mainOf(await (await new Browser().get(`/docs/${slug}`)).text());
       expect(count(t, /<figure class="shot">/g)).toBe(1);
       const fig = /<figure class="shot">[\s\S]*?<\/figure>/.exec(t)?.[0] ?? "";

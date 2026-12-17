@@ -342,8 +342,9 @@ test('그림 에셋: WebP이고 픽셀 = CSS × 2.5, 합계 800 KiB 이하(5회�
   assert.ok(n <= 12, 'ADR-0040: 그림 파일 12개 이하');
   // 휴대폰 판(창 왼쪽을 잘라 낸 판)은 없다: 휴대폰도 같은 그림을 원래 크기로 가로 스크롤해 본다(6회차 phone-figure-crop-*)
   assert.ok(Object.keys(SHOTS).every((k) => !k.endsWith('-narrow')), '휴대폰 판 없음');
-  // 문서 그림은 모두 앱 최소 창(720)에서 찍은 704 폭이다(1024 문서 본문 열 712 안에서 1배 이상, 6회차 desktop-figure-text-too-small)
-  for (const [k, [w]] of Object.entries(SHOTS)) if (k !== 'shot-jobs-wide') assert.equal(w, 704, k);
+  // 문서 그림은 앱 최소 창(720)에서 찍은 704 폭 이하다(1024 문서 본문 열 712 안에서 1배, 6회차 desktop-figure-text-too-small).
+  // 계정 메뉴는 머리줄 오른쪽 절반만 잘라 본다(352, 2026-12-17 캡처 검토)
+  for (const [k, [w]] of Object.entries(SHOTS)) if (k !== 'shot-jobs-wide') assert.equal(w, k === 'shot-account' ? 352 : 704, k);
 });
 
 test('figureSizes: 앱 화면 그림은 라이트 판 이름 하나를 CSS 크기로(다크 판이 있어야), png는 머리 크기', () => {

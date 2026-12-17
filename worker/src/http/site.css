@@ -682,14 +682,17 @@ td .cell-who {
 }
 
 /* 그림 틀(shot.ts): 1px --frame-edge, 히어로 하나만 그림자. 틀(.shot-scroll)이 테두리·반경·그림자를 그리고 그 안에서 가로로 스크롤한다.
-   그림은 원래 크기(img width 특성 = 고른 source의 width) 아래로 줄지 않고 틀이 넓으면 틀 폭까지 늘어난다(min-width: 100%).
-   그래서 그림 속 앱 글자(12px 이상)가 어느 폭에서도 12px 아래로 내려가지 않는다(사이트 개편 6회차 desktop-figure-text-too-small·phone-figure-crop-*) */
+   그림은 원래 크기(img width 특성 = 고른 source의 width) 그대로다: 줄지도 늘지도 않는다. 틀은 그림 폭에 맞고(fit-content) 화면이 좁으면 가로로 민다.
+   그래서 그림 속 앱 글자(12px 이상)가 어느 폭에서도 12px 아래로 내려가지 않고, 넓은 화면에서 흐리게 늘어나지도 않는다
+   (사이트 개편 6회차 desktop-figure-text-too-small·phone-figure-crop-*, 2026-12-17 "사진 크기 늘리는 안은 최악") */
 /* 그림 폭은 본문 열(680)이 아니라 앱 본문 열 폭(800)까지: 704 그림이 띠 셸(랜딩)에서도 1배 아래로 줄지 않는다 */
 .shot {
   max-width: var(--content-max);
   container-type: inline-size;
 }
 .shot-scroll {
+  width: fit-content;
+  max-width: 100%;
   overflow-x: auto;
   overscroll-behavior-x: contain;
   border: 1px solid var(--frame-edge);
@@ -701,7 +704,6 @@ td .cell-who {
 .shot-scroll img {
   display: block;
   max-width: none;
-  min-width: 100%;
   height: auto;
 }
 /* 히어로 그림은 틀 전체 폭이다(1160 틀 안쪽 1120). 1200 이상은 앱 기본 창(960) 판, 그보다 좁으면 720 창 판(shot.ts HERO_WIDE_OF)이라

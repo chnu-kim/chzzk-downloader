@@ -1330,6 +1330,8 @@ td .cell-who {
   container-type: inline-size;
 }
 .shot-scroll {
+  width: fit-content;
+  max-width: 100%;
   overflow-x: auto;
   overscroll-behavior-x: contain;
   border: 1px solid var(--frame-edge);
@@ -1341,7 +1343,6 @@ td .cell-who {
 .shot-scroll img {
   display: block;
   max-width: none;
-  min-width: 100%;
   height: auto;
 }
 .shot-hero {
@@ -2557,4 +2558,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "a856b1202d3b6115";
+export const SITE_CSS_HASH = "40d6bbdf7314d65e";

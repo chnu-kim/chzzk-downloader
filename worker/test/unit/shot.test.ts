@@ -12,7 +12,7 @@ describe("shotPicture", () => {
   it("본문 그림: 다크 source + 라이트 img, 지연 로딩. 휴대폰 판(잘라 낸 판) source가 없다(6회차 phone-figure-crop-*)", () => {
     const t = renderHtml(shotPicture("shot-settings", { alt: "설정 <목록>", lazy: true }));
     expect(t).toBe(
-      `<picture><source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-settings-dark.webp")}" width="704" height="516"><img src="${assetPath("shot-settings-light.webp")}" alt="설정 &lt;목록&gt;" width="704" height="516" loading="lazy"></picture>`,
+      `<picture><source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-settings-dark.webp")}" width="704" height="636"><img src="${assetPath("shot-settings-light.webp")}" alt="설정 &lt;목록&gt;" width="704" height="636" loading="lazy"></picture>`,
     );
     expect(t).not.toContain("max-width: 599px");
   });
@@ -60,8 +60,8 @@ describe("shotFigure", () => {
 });
 
 describe("SHOT_SIZE", () => {
-  it("문서 그림은 모두 앱 최소 창(720)에서 찍은 704 폭이다(1024 문서 본문 열 712 안에서 1배 이상, 6회차 desktop-figure-text-too-small)", () => {
-    for (const [n, { w }] of Object.entries(SHOT_SIZE)) if (n !== "shot-jobs-wide") expect(w, n).toBe(704);
+  it("문서 그림은 앱 최소 창(720)에서 찍은 704 폭이고 계정 메뉴만 머리줄 오른쪽 절반(352)이다(1024 문서 본문 열 712 안에서 1배, 2026-12-17)", () => {
+    for (const [n, { w }] of Object.entries(SHOT_SIZE)) if (n !== "shot-jobs-wide") expect(w, n).toBe(n === "shot-account" ? 352 : 704);
     expect(SHOT_SIZE["shot-jobs-wide"].w).toBe(960);
     expect(Object.keys(HERO_WIDE_OF)).toEqual(["shot-jobs"]);
   });

@@ -2,7 +2,7 @@
   import type { Snippet } from 'svelte';
   import type { HTMLAttributes } from 'svelte/elements';
   import type { IconName } from './icons';
-  import type { NoticeAction, NoticeHelp, NoticeVariant, Tone } from './vocab';
+  import type { NoticeAction, NoticeActionStatus, NoticeHelp, NoticeVariant, Tone } from './vocab';
 
   type NoticeVariantWithActions = Exclude<NoticeVariant, 'row'>;
 
@@ -18,8 +18,11 @@
       }
     | { variant: 'row'; actions?: never; onclose?: never; help?: never; details?: never };
 
-  /** 아이콘은 neutral일 때만 호출부가 고른다. 나머지 톤은 아이콘이 정해져 있다 */
-  type ToneProps = { tone: 'neutral'; icon?: IconName } | { tone?: Exclude<Tone, 'neutral'>; icon?: never };
+  /**
+   * 톤마다 아이콘이 하나로 정해져 있고 호출부는 고르거나 뺄 수 없다(DC-16, ADR-0056). 예외 하나: 클립보드 제안(info)은
+   * 클립보드 아이콘을 쓴다(patterns.md §7). 그래서 `glyph`는 그 값 하나만, info 톤에서만 받는다
+   */
+  type ToneProps = { tone: 'info'; glyph?: 'clipboard-paste' } | { tone?: Tone; glyph?: never };
 
   // 루트로 통과시키는 속성은 이벤트·id·aria·data만 고른다(전체 HTMLAttributes를 유니온에 곱하면 svelte-check가 타입을 풀지 못한다)
   type Passthrough = Pick<
@@ -33,8 +36,9 @@
   } & VariantProps &
     ToneProps;
 
-  const TONE_ICON: Record<Exclude<Tone, 'neutral'>, IconName> = {
+  export const TONE_ICON: Record<Tone, IconName> = {
     info: 'info',
+    success: 'circle-check',
     warning: 'triangle-alert',
     danger: 'circle-x',
   };
@@ -51,7 +55,7 @@
   let {
     variant = 'inline',
     tone = 'info',
-    icon,
+    glyph,
     title,
     children,
     actions,
@@ -66,7 +70,7 @@
   const titleId = `${uid}-title`;
   const bodyId = `${uid}-body`;
 
-  const iconName = $derived<IconName | undefined>(tone === 'neutral' ? icon : TONE_ICON[tone]);
+  const iconName = $derived<IconName>(glyph ?? TONE_ICON[tone]);
   // 동작 버튼은 최대 3개(components.md §2.12)
   const shownActions = $derived((actions ?? []).slice(0, 3));
   // 라이브 영역은 inline에만 둔다(글자 요소에만, 동작 버튼은 밖). toast·banner는 시각용이고 낭독은 상주 LiveAnnouncer가 한다:
@@ -74,15 +78,15 @@
   const role = $derived(variant === 'inline' ? (tone === 'danger' ? 'alert' : 'status') : undefined);
 </script>
 
+{#snippet statusIcon(st: NoticeActionStatus)}<span class="status-icon tone-{st.tone}"><Icon name={TONE_ICON[st.tone]} size="sm" /></span>{/snippet}
+
 {#snippet box()}
   <div
     class="notice notice-{variant} tone-{tone} {variant === 'banner' ? '' : klass}"
     {...variant === 'banner' ? {} : rest}
     {@attach variant === 'toast' ? enterMotion : undefined}
   >
-    {#if iconName}
-      {#if variant === 'row'}<Icon name={iconName} size="sm" />{:else}<Icon name={iconName} size="md" />{/if}
-    {/if}
+    {#if variant === 'row'}<Icon name={iconName} size="sm" />{:else}<Icon name={iconName} size="md" />{/if}
     <div class="notice-text" {role} aria-atomic={role ? 'true' : undefined}>
       {#if title}<p class="notice-title" id={titleId}>{title}</p>{/if}
       <div id={bodyId}>{@render children()}</div>
@@ -96,8 +100,18 @@
             loading={a.loading}
             title={a.shortcut?.title}
             aria-keyshortcuts={a.shortcut?.aria}
-            onclick={a.onclick}>{a.label}</Button
+            onclick={a.onclick}
+            >{#if a.copied !== undefined}<span class="label-swap"
+                ><span class:off={a.copied} aria-hidden={a.copied ? 'true' : undefined}>{a.label}</span><span
+                  class:off={!a.copied}
+                  aria-hidden={a.copied ? undefined : 'true'}>{t('action.copied')}</span
+                ></span
+              >{:else}{a.label}{/if}</Button
           >
+          {#if a.status !== undefined}
+            <!-- 결과 자리(DC-35): 처음부터 빈 채로 있어야 글이 생길 때 읽힌다. 라이브 영역(notice-text) 밖이라 알림 전체가 다시 읽히지 않는다 -->
+            <span class="notice-action-status" role="status">{#if a.status}{@render statusIcon(a.status)}{a.status.text}{/if}</span>
+          {/if}
         {/each}
         {#if onclose}<IconButton icon="x" size="sm" label={t('common.close')} onclick={onclose} />{/if}
       </div>

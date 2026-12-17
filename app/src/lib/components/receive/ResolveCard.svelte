@@ -10,7 +10,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import * as api from '../../api';
   import type { AppError, OutputCheck, ResolvedDto, TimeRangeDto } from '../../bindings';
-  import { actionLabel, errorCopy, type ActionId } from '../../copy/errors';
+  import { actionLabel, errorCopy, errorTone, recheckStatus, type ActionId } from '../../copy/errors';
   import { t } from '../../copy/ko';
   import { sizeBaseOf } from '../../format/bytes';
   import { noticeHelp } from '../../help';
@@ -154,20 +154,23 @@
         })
       : null,
   );
+  // 카드 안 Notice는 닫기 수단이 없다(35-R2, DC-35): [닫기](close)는 카드 바닥 줄이 맡아 그리지 않고 나머지는 모두 그린다(35-R1).
+  // [다시 불러오기](recheck)의 실패 글은 단추 바로 뒤 결과 자리다(DF-15). 막힌 카드면 OwnershipNotice가 같은 결과 자리를 갖는다
   const errActions = $derived(
-    (errCopy?.actions ?? []).map((a) => ({
-      id: a,
-      label: actionLabel(a),
-      loading: a === 'recheck' ? resolver.rechecking : undefined,
-      onclick: () => onErrorAction(a),
-    })),
+    (errCopy?.actions ?? [])
+      .filter((a) => a !== 'close')
+      .map((a) => ({
+        id: a,
+        label: actionLabel(a),
+        ...(a === 'recheck'
+          ? {
+              loading: resolver.rechecking,
+              status: view.ownership === 'notOwn' || view.ownership === 'unknown' ? null : recheckStatus(resolver.recheckFailure),
+            }
+          : {}),
+        onclick: () => onErrorAction(a),
+      })),
   );
-  /** 오류 Notice의 [다시 불러오기]가 실패했을 때의 줄. 막힌 카드면 OwnershipNotice가 같은 줄을 그리므로 여기서는 그리지 않는다 */
-  const recheckFailLine = $derived.by(() => {
-    const f = resolver.recheckFailure;
-    if (!f || !errCopy?.actions.includes('recheck') || view.ownership === 'notOwn' || view.ownership === 'unknown') return null;
-    return f.code === 'network' ? t('receive.recheck.offline') : errorCopy(f, { place: 'other' }).title;
-  });
   /** 편집 화면 길이 줄의 예상 크기: 고른 화질로(열린 동안 화질은 고정이다) */
   const sizeOf = (secs: number) => (quality ? qualitySize(quality, secs, sizeBaseOf(platform.os)) : null);
 
@@ -385,9 +388,8 @@
         channelKnown={!!view.meta.channelId}
       />
       {#if errCopy}
-        <Notice id={checkError && !enqueueError ? CHECK_ERROR_ID : undefined} variant="inline" tone="danger" title={errCopy.title} actions={errActions} help={noticeHelp(errCopy.helpId)} details={errCopy.detail ? errorDetails : undefined}>
+        <Notice id={checkError && !enqueueError ? CHECK_ERROR_ID : undefined} variant="inline" tone={errorTone(shownError?.code ?? 'internal')} title={errCopy.title} actions={errActions} help={noticeHelp(errCopy.helpId)} details={errCopy.detail ? errorDetails : undefined}>
           {#if errCopy.body}<p class="line">{errCopy.body}</p>{/if}
-          {#if recheckFailLine}<p class="line">{recheckFailLine}</p>{/if}
         </Notice>
       {/if}
     </div>

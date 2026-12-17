@@ -941,6 +941,47 @@
   min-width: 0;
   padding-inline-start: calc(var(--icon-md) + var(--space-8));
 }
+/* 동작 단추 바로 뒤의 결과 자리(Notice 동작 status, DC-35 재확인 실패): 처음부터 빈 채로 있는 role=status 요소다.
+   비어 있으면 앞 gap만큼 당겨 자리가 없는 것처럼 둔다(라이브 영역은 늘 있어야 읽힌다). 좁으면 동작 줄과 함께 아래 줄로 감긴다 */
+.notice-action-status {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.notice-action-status:empty {
+  margin-inline-start: calc(0px - var(--gap-sibling));
+}
+/* 결과 글이 생기면 동작 줄은 본문 아래 자기 줄로 내려가 본문 열(아이콘 + gap 뒤)에 맞춘다.
+   본문 옆에 두면 결과 글 폭만큼 본문 열이 좁아져 몇 글자씩 꺾인다 */
+.notice-actions:has(> .notice-action-status:not(:empty)) {
+  flex-basis: 100%;
+  margin-inline-start: 0;
+  padding-inline-start: calc(var(--icon-md) + var(--space-8));
+}
+/* 결과 글 앞 상태 아이콘(Notice 동작 결과 자리·설정 › 정보 업데이트 확인 결과, DC-35). 색은 Notice 아이콘과 같다 */
+.status-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--fg-muted);
+}
+.status-icon.tone-warning {
+  color: var(--warning-ink);
+}
+.status-icon.tone-danger {
+  color: var(--danger-ink);
+}
+/* 복사 단추 라벨 전환(patterns.md §1.2 복사 완료): 두 라벨을 한 칸에 겹쳐 폭은 긴 쪽으로 두고, 안 보이는 쪽은 숨긴다
+   (visibility: hidden이라 접근 이름에서도 빠진다) */
+.label-swap {
+  display: inline-grid;
+}
+.label-swap > * {
+  grid-area: 1 / 1;
+}
+.label-swap > .off {
+  visibility: hidden;
+}
 /* 버튼 줄(대화상자·편집 화면 머리 .actions, 알림 .notice-actions)의 단추는 라벨이 줄 폭보다 길 때만 라벨 안에서 줄을 바꾼다
    (단축키 칩은 다음 줄로). 아주 크게 320×231의 "업데이트하고 다시 시작"·"네이버 로그인 정보 넣기…"·"구간 적용하기 Ctrl+Enter"가
    가로로 넘쳤다: 가로 스크롤 0 우선(UI 개편 Y4. 도움말 링크는 링크 요소라 늘 감긴다, DC-15). 들어가면 한 줄 그대로.
@@ -1653,6 +1694,9 @@
   /* 상태 아이콘(문제·경고·정보·성공)은 작성자 색을 남기지 않고 곁 글자와 같은 시스템 색(DC-12 12.1).
      svg는 forced에서 부모 색만 물려받으므로(preserve-parent-color) inherit로 글자 색을 따른다 */
   .notice > .icon {
+    color: inherit;
+  }
+  .status-icon {
     color: inherit;
   }
   .switch {

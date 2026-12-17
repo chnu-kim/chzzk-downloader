@@ -136,7 +136,7 @@ OKLCH로 설계하고 sRGB hex로 커밋한다(brief §6.1-3, `G-ENGINE-R4`). he
 
 ### 2.4 대비 계산값
 
-편집 때 쓴 대조 스크립트(단계 (a)에서 `scripts/design/contrast.mjs`)가 WCAG 2.x 상대 휘도로 계산했다(라이트 52쌍·다크 52쌍 판정 모두 PASS, 테마마다 참고값 4행. 바탕 이름 `a+b`는 알파 색 b를 a 위에 합성한 불투명 색이다). `design-tokens` DT8은 같은 쌍 목록을 `design/tokens/contrast.tokens.json`에서 읽어 다시 계산한다. 쌍 목록을 줄이는 변경은 ADR이 필요하다.
+편집 때 쓴 대조 스크립트(단계 (a)에서 `scripts/design/contrast.mjs`)가 WCAG 2.x 상대 휘도로 계산했다(라이트 54쌍·다크 54쌍 판정 모두 PASS, 테마마다 참고값 4행. 바탕 이름 `a+b`는 알파 색 b를 a 위에 합성한 불투명 색이다). `design-tokens` DT8은 같은 쌍 목록을 `design/tokens/contrast.tokens.json`에서 읽어 다시 계산한다. 쌍 목록을 줄이는 변경은 ADR이 필요하다.
 
 주석:
 - 채움 `--accent`·`--danger`를 **상태 표시**(진행 채움·스위치 트랙)로 쓰는 바탕은 `bg`·`surface`·`track`뿐이다. `surface-2`·`raised`·`accent-soft` 위의 작은 표시(라디오 점·선택 ✓)는 `--accent-ink`로 그린다(다크 `accent / surface-2` 2.48, `/ raised` 2.76이라 3:1 미달). 강제 `design-gallery`(forced·다크 axe) + `R1`.
@@ -144,6 +144,7 @@ OKLCH로 설계하고 sRGB hex로 커밋한다(brief §6.1-3, `G-ENGINE-R4`). he
 - 선택된 라디오의 상태 표시는 점(`--accent-ink`) ↔ 안쪽 고리(`--surface`)다(라이트 6.18·다크 6.11, `accent-ink / surface` 행). 고리 바깥 테두리 ↔ `--accent-soft` 면은 윤곽이라 요구가 없다.
 - 눌림 면(`--surface-pressed`) 위에는 `--fg` 글자와 `--fg-muted` 아이콘만 놓인다(위험 톤의 눌림 면은 `--danger-soft`라 기존 쌍이 덮는다).
 - 구간 편집 타임라인(`receive/EditorTimeline.svelte`, D67, 이전 구간 막대 D65를 대체)의 손잡이·띠는 `--accent-ink`다(`--accent`는 다크 회색 트랙 위 3:1 미달). 트랙 면 `surface-pressed`·`surface-2`와 그 위 흐림(`surface-pressed+range-dim`·`surface-2+range-dim`) 위에서 모두 3:1이다. 손잡이 테두리·그립 `--surface`는 `accent-ink` 면 위 3:1 쌍이다. 지금 위치선 `--fg`는 트랙·흐림 위 쌍이 판정하고, 띠 위 2px 교차점과 손잡이 위에는 쌍을 요구하지 않는다(라이트 2.79·다크 1.89라 3:1에 못 미친다): 선은 손잡이보다 아래에 그려 겹치지 않고, 띠 줄(2px 높이)은 선이 가로지르는 장식 경계라 선의 식별은 트랙 위 대비와 눈금 줄 위 머리(12×8) 모양이 맡는다(WCAG 1.4.1: 색만이 아니다). 손잡이 눌림 면 `--accent-pressed`는 다크에서 `--surface` 위 2.29라 눌린 순간의 대비가 3:1 아래다. 눌림은 포인터를 쥔 동안만의 일시 상태이고 위치는 모양·테두리로 남으므로 참고값 행으로만 적는다.
+- Notice 아이콘(DC-16, ADR-0056)은 톤마다 정해진 색이 면 위 3:1 이상이어야 한다(WCAG 1.4.11). 쌍 목록은 `scripts/design/tokens.mjs` `NOTICE_ICON_PAIRS`이고, 판정 목록에서 빠지거나 최소가 3보다 낮으면 `design-tokens`가 모델 오류로 멈춘다(T16.5).
 - `--fg-disabled`는 1.4.3 비활성 예외라 참고값만 적었다. 면 단계(`surface / bg`, `surface-2 / surface`)는 장식이고 의미를 싣지 않는다.
 
 #### 라이트
@@ -192,6 +193,8 @@ OKLCH로 설계하고 sRGB hex로 커밋한다(brief §6.1-3, `G-ENGINE-R4`). he
 | `--danger` #C51E21 | `--track` #E8E8E8 | 4.79 | 3 | PASS | 실패 채움/트랙 |
 | `--accent-ink` #085DC7 | `--danger-soft` #FFE7E4 | 5.23 | 4.5 | PASS | 글자(면 위) |
 | `--accent-ink` #085DC7 | `--warning-soft` #FFF0D4 | 5.49 | 4.5 | PASS | 글자(면 위) |
+| `--warning-ink` #945500 | `--danger-soft` #FFE7E4 | 5.00 | 3 | PASS | 아이콘(다른 톤 Notice 안 동작 결과, DC-35) |
+| `--danger-ink` #BE2323 | `--warning-soft` #FFF0D4 | 5.40 | 3 | PASS | 아이콘(다른 톤 Notice 안 동작 결과, DC-35) |
 | `--fg` #1B1B1B | `--surface-pressed` #DBDBDB | 12.44 | 4.5 | PASS | 글자(눌림 면) |
 | `--fg-muted` #5D5D5D | `--surface-pressed` #DBDBDB | 4.76 | 3 | PASS | 아이콘(눌림 면) |
 | `--border-strong` #808080 | `--track` #E8E8E8 | 3.22 | 3 | PASS | 일시정지 채움/트랙 |
@@ -256,6 +259,8 @@ separator `rgba(0,0,0,.10)` 합성값: bg 위 `#DBDBDB`(1.25:1), surface 위 `#E
 | `--danger` #CC3430 | `--track` #1F1F1F | 3.22 | 3 | PASS | 실패 채움/트랙 |
 | `--accent-ink` #70ADFB | `--danger-soft` #502824 | 5.42 | 4.5 | PASS | 글자(면 위) |
 | `--accent-ink` #70ADFB | `--warning-soft` #433215 | 5.31 | 4.5 | PASS | 글자(면 위) |
+| `--warning-ink` #E8AA4E | `--danger-soft` #502824 | 6.16 | 3 | PASS | 아이콘(다른 톤 Notice 안 동작 결과, DC-35) |
+| `--danger-ink` #FA8880 | `--warning-soft` #433215 | 5.22 | 3 | PASS | 아이콘(다른 톤 Notice 안 동작 결과, DC-35) |
 | `--fg` #E8E8E8 | `--surface-pressed` #484848 | 7.46 | 4.5 | PASS | 글자(눌림 면) |
 | `--fg-muted` #A4A4A4 | `--surface-pressed` #484848 | 3.67 | 3 | PASS | 아이콘(눌림 면) |
 | `--border-strong` #868686 | `--track` #1F1F1F | 4.53 | 3 | PASS | 일시정지 채움/트랙 |

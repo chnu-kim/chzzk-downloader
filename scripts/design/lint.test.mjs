@@ -15,7 +15,7 @@ const SELF = fileURLToPath(new URL('./lint.mjs', import.meta.url));
 const VOCAB = parseVocab(`
 export const BUTTON_VARIANT = ['primary', 'secondary', 'ghost'] as const;
 export const NOTICE_VARIANT = ['inline', 'banner', 'row', 'toast'] as const;
-export const TONE = ['neutral', 'info', 'warning', 'danger'] as const;
+export const TONE = ['info', 'success', 'warning', 'danger'] as const;
 export const SIZE = ['sm', 'md', 'lg'] as const;
 export const KIND = ['vod', 'clip', 'rewind', 'adult'] as const;
 export const PROGRESS_STATE = ['active', 'paused', 'failed', 'waiting'] as const;
@@ -405,7 +405,10 @@ test('DS9·DS2: Worker HTML 템플릿', () => {
 test('DP1: 사용처의 variant·tone·size·kind·state 글자 값은 어휘 안', () => {
   assert.deepEqual(got(COMP, svelte('<Button variant="primary" size="md">x</Button><Notice tone="info" variant="toast" />')), []);
   assert.deepEqual(got(COMP, svelte('<Button variant="link">x</Button>')), ['DP1 variant="link"']);
-  assert.deepEqual(got(COMP, svelte('<Notice tone="success" />')), ['DP1 tone="success"']);
+  // DC-16 T16.3: Notice 톤은 info·success·warning·danger 넷이고 neutral은 어휘 밖이다
+  assert.deepEqual(got(COMP, svelte('<Notice tone="success" />')), []);
+  assert.deepEqual(got(COMP, svelte('<Notice tone="neutral" />')), ['DP1 tone="neutral"']);
+  assert.deepEqual(got(COMP, svelte('<Notice tone="error" />')), ['DP1 tone="error"']);
   assert.deepEqual(got(COMP, svelte('<Badge kind="live" />')), ['DP1 kind="live"']);
   assert.deepEqual(got(COMP, svelte('<ProgressBar state="stuck" />')), ['DP1 state="stuck"']);
   assert.deepEqual(got(COMP, svelte('<Button size={s}>x</Button>')), [], '동적 값은 타입이 막는다');

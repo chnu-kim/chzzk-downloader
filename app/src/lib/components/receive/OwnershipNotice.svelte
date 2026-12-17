@@ -4,7 +4,7 @@
   // [받기]의 aria-describedby가 이 id를 가리킨다. 관리자의 `adminOverride`는 info 안내만 그리고 막지 않는다(worker.md 102).
   import type { Ownership } from '../../bindings';
   import { t } from '../../copy/ko';
-  import { actionLabel, errorCopy } from '../../copy/errors';
+  import { actionLabel, errorCopy, recheckStatus } from '../../copy/errors';
   import { noticeHelp } from '../../help';
   import { BLOCK_REASON_ID } from '../../receive';
   import { auth } from '../../stores/auth.svelte';
@@ -48,15 +48,17 @@
       : null,
   );
   const checkedAt = $derived(auth.status?.delegationsCheckedAt ?? null);
-  const failure = $derived(resolver.recheckFailure);
-  const failLine = $derived(
-    failure == null ? null : failure.code === 'network' ? t('receive.recheck.offline') : errorCopy(failure, { place: 'other' }).title,
-  );
-  // Notice 안 버튼: [닫기]는 카드 바닥과 겹쳐 그리지 않는다(app.md 구현 중 변경 81 (라))
+  // Notice 안 버튼(35-R1, DC-35): [닫기]만 빼고 모두 그린다. [닫기]는 카드 바닥과 겹친다(app.md 구현 중 변경 81 (라)).
+  // 확인 못 함(ownershipUnknown)의 [다시 시도]는 같은 주소를 다시 불러온다(DF-09). [다시 불러오기](recheck)는 실패 글을
+  // 단추 바로 뒤 결과 자리에 둔다(처음부터 빈 role=status, DF-15)
   const actions = $derived(
     (copy?.actions ?? [])
-      .filter((a) => a === 'recheck')
-      .map((a) => ({ id: a, label: actionLabel(a), loading: resolver.rechecking, onclick: () => void resolver.recheck() })),
+      .filter((a) => a !== 'close')
+      .map((a) =>
+        a === 'recheck'
+          ? { id: a, label: actionLabel(a), loading: resolver.rechecking, status: recheckStatus(resolver.recheckFailure), onclick: () => void resolver.recheck() }
+          : { id: a, label: actionLabel(a), onclick: () => void resolver.reload() },
+      ),
   );
 </script>
 
@@ -71,7 +73,6 @@
     <span id={BLOCK_REASON_ID.ownership} hidden>{copy.title} {copy.body}</span>
     <p class="line">{copy.body}</p>
     {#each copy.rows as row (row)}<p class="line">{row}</p>{/each}
-    {#if failLine}<p class="line">{failLine}</p>{/if}
     {#if ownership === 'notOwn' && !delegatedLive && checkedAt != null}
       <p class="line muted">{t('account.lastSeen', { time: whenText(checkedAt, Date.now()) })}</p>
     {/if}

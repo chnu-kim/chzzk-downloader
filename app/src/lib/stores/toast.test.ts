@@ -199,8 +199,8 @@ describe('토스트 낭독·sticky·undo(ADR-0033)', () => {
     const s = new ToastStore();
     s.push('지웠어요', 'info', { sticky: true, undo: true, action: undoAction() });
     say.mockClear();
-    s.push('복사했어요', 'copied');
-    expect(say).toHaveBeenCalledExactlyOnceWith('복사했어요');
+    s.push('가져왔어요', 'success');
+    expect(say).toHaveBeenCalledExactlyOnceWith('가져왔어요');
     s.clear();
   });
 

@@ -5,7 +5,7 @@ import type { AuthStatusDto, ChannelRefDto, SettingsDto } from '../../bindings';
 import { t } from '../../copy/ko';
 import { channelRow } from '../../auth';
 import { whenText } from '../../when';
-import { AUTH_CHECK_TIMEOUT_MS, LOADER_DELAY_MS } from '../../timing';
+import { AUTH_CHECK_TIMEOUT_MS, COPIED_LABEL_MS, LOADER_DELAY_MS } from '../../timing';
 import { job } from '../../../test/jobFixtures';
 
 class FakeChannel {
@@ -441,7 +441,11 @@ describe('로그인 대기 화면', () => {
     await fireEvent.click(screen.getByRole('button', { name: '브라우저 다시 열기' }));
     expect(api.authReopen).toHaveBeenCalled();
     await fireEvent.click(screen.getByRole('button', { name: '로그인 주소 복사' }));
-    await waitFor(() => expect(toasts.items.map((i) => i.message)).toContain('복사했어요'));
+    // 성공은 단추 라벨 전환(T16.2: 토스트 0), COPIED_LABEL_MS 뒤 되돌아온다
+    await screen.findByRole('button', { name: t('action.copied') });
+    expect(toasts.items).toEqual([]);
+    await vi.advanceTimersByTimeAsync(COPIED_LABEL_MS + 50);
+    await screen.findByRole('button', { name: '로그인 주소 복사' });
     vi.mocked(api.authCopyLoginUrl).mockResolvedValue(false);
     await fireEvent.click(screen.getByRole('button', { name: '로그인 주소 복사' }));
     await waitFor(() => expect(toasts.items.map((i) => i.message)).toContain(t('toast.copyFailed')));

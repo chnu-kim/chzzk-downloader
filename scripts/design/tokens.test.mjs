@@ -96,8 +96,8 @@ test('이름 규칙: ref는 --ref-경로, 그 밖은 잎 키', () => {
 // ---- 모델 ----
 test('모델: 토큰 수·확장 키·대비 쌍 수', () => {
   const m = loadModel(ROOT);
-  assert.equal(m.contrast.light.length, 52);
-  assert.equal(m.contrast.dark.length, 52);
+  assert.equal(m.contrast.light.length, 54);
+  assert.equal(m.contrast.dark.length, 54);
   assert.equal(m.breakpointNarrow, 600);
   assert.deepEqual(m.textScale, { large: 1.3, 'x-large': 2 });
   assert.equal(m.byName.get('--text-hero').rootless, true);
@@ -361,6 +361,8 @@ const BAD = [
   ['대비 쌍의 없는 토큰', 'contrast', (j) => { j.light[0] = ['nope', 'bg', 4.5]; }, /sys 색 토큰 nope/],
   ['대비 쌍 합성 바탕의 없는 토큰', 'contrast', (j) => { j.light[0] = ['fg', 'bg+nope', 4.5]; }, /sys 색 토큰 nope/],
   ['대비 쌍 모양', 'contrast', (j) => { j.light[0] = ['fg', 'bg']; }, /모양/],
+  ['Notice 아이콘 쌍 빠짐(T16.5)', 'contrast', (j) => { j.dark = j.dark.filter((p) => !(p[0] === 'warning-ink' && p[1] === 'danger-soft')); }, /Notice 아이콘 쌍 warning-ink \/ danger-soft/],
+  ['Notice 아이콘 쌍 기준 미달(T16.5)', 'contrast', (j) => { j.light = j.light.map((p) => (p[0] === 'fg-muted' && p[1] === 'raised' ? [p[0], p[1], 2] : p)); }, /Notice 아이콘 쌍 fg-muted \/ raised/],
   ['폰트 이름 주입', 'type', (j) => { j.type.font['font-sans'].$value[1] = "x'; } body { display:none"; }, /안전하지 않다/],
 ];
 for (const [label, file, fn, re] of BAD) {

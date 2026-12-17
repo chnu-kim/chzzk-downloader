@@ -64,6 +64,8 @@
   import IconButton from '../ui/IconButton.svelte';
   import { editable, focusables, isImeKey, trapTab } from '../ui/focus';
   import Notice from '../ui/Notice.svelte';
+  import { noticeHelp } from '../../help';
+  import { gateActions } from './gateActions';
   import Sheet from '../ui/Sheet.svelte';
   import TextField from '../ui/TextField.svelte';
   import EditorTimeline from './EditorTimeline.svelte';
@@ -858,7 +860,7 @@
       {:else if session.phase === 'failed'}
         <div class="stage" data-retry-stage>
           {#if gateCopy}
-            <Notice variant="inline" tone="danger" title={gateCopy.title}>
+            <Notice variant="inline" tone="danger" title={gateCopy.title} actions={gateActions(gateCopy, () => void retry())} help={noticeHelp(gateCopy.helpId)}>
               {#if gateCopy.body}<p class="line">{gateCopy.body}</p>{/if}
             </Notice>
           {:else}

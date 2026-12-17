@@ -182,9 +182,10 @@
   {:else if missing}
     <Notice variant="row" tone="warning">{@render statusText(statusLine(parts))}</Notice>
   {:else if job.status === 'completed'}
-    <Notice variant="row" tone="neutral" icon="check">{@render statusText(statusLine(parts))}</Notice>
+    <Notice variant="row" tone="success">{@render statusText(statusLine(parts))}</Notice>
   {:else if parts.length}
-    <Notice variant="row" tone="neutral">{@render statusText(statusLine(parts))}</Notice>
+    <!-- 정해진 톤이 없는 보통 상태 줄(받는 중·대기·연결 대기 등)은 Notice가 아니라 글자다(DC-16 ③: Notice에는 늘 톤 아이콘이 있다) -->
+    <p class="job-line">{@render statusText(statusLine(parts))}</p>
   {/if}
 
   {#if err && !block}
@@ -288,6 +289,10 @@
   }
 
   /* 상태 줄: 명사형 조각, 말줄임 */
+  .job-line {
+    margin: 0;
+    line-height: var(--leading-body);
+  }
   .job-status {
     display: block;
     min-width: 0;

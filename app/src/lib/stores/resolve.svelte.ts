@@ -49,6 +49,11 @@ export class ResolveStore {
     }
   }
 
+  /** 열린 카드의 주소를 다시 불러온다(소유권 확인 못 함 Notice의 [다시 시도], DC-35). 카드가 없으면 아무것도 하지 않는다 */
+  reload(): Promise<void> {
+    return this.state.kind === 'ready' ? this.load(this.state.view.url) : Promise.resolve();
+  }
+
   get rechecking(): boolean {
     return this.state.kind === 'ready' && this.recheckGen === this.state.gen;
   }

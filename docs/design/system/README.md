@@ -353,5 +353,7 @@
 | 0053 | Skeleton: 고대비 채움, 칸마다 같은 자리·높이, 절 단위 aria-busy | D2, D35 |
 | 0054 | 단축키 알림: 단추 밖 힌트·툴팁·aria-keyshortcuts·도움말 한 절, Mod+Z는 보이는 되돌리기 | D20, D21 |
 | 0055 | 고대비 채움 단추·토글: Highlight 면 유지, 라벨 상자만 강제 끔, 막힌 주 단추 Canvas·GrayText | D2, D20, D21 |
+| 0056 | Notice 톤 넷: info·success·warning·danger, 톤마다 아이콘 하나, 복사 성공은 토스트 없음 | D10, D37 |
+| 0057 | 오류·경고 알림의 해결 수단: actions − close를 모두 그리고, 예외는 셋 | D37, D51 |
 
 그 뒤 D33(앱 마크)·D58·D59·D60(사람 결정)·D55(실기 결과)·§6-1(Windows 실기)이 각각 ADR을 받는다(§6-1은 실기 결과가 나온 뒤).

@@ -16,10 +16,12 @@
 </Disclosure>
 
 <style>
-  /* 원문·코드 줄: mono caption, 여러 줄(`\n`)은 줄을 바꾼다. 토큰만 쓴다 */
+  /* 원문·코드 줄: 본문 글꼴 caption(DC-35: 고정폭 글꼴에는 한글이 없어 글자마다 벌어졌다, DF-14), 숫자는 고정 폭.
+     여러 줄(`\n`)은 줄을 바꾼다. 토큰만 쓴다 */
   .error-detail {
     margin: 0;
-    font-family: var(--font-mono);
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
     font-size: var(--text-caption);
     line-height: var(--leading-caption);
     color: var(--fg-muted);

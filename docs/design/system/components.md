@@ -56,7 +56,7 @@ Banner·InlineAlert·ConflictNotice·JobItem 오류 블록·blocked 줄·Clipboa
 | 축 | prop | 값 | 규칙 |
 |---|---|---|---|
 | 외형 | `variant` | 컴포넌트별 리터럴 유니온(Button `primary`·`secondary`·`ghost`, Notice `inline`·`banner`·`row`·`toast`, Surface `group`·`card`, Disclosure `section`·`inline`, Link `web`·`folder`, EmptyState `inline`·`panel`·`page`, Skeleton `line`·`title`·`control`·`row`·`select`·`switch`, PageContainer `content`·`reading`, Menu 트리거 `icon`·`text`) | 외형만. 의미·위험을 담지 않는다. `link`·`danger` variant는 없다(`A-PRIM-N1`). 링크는 Button 변형이 아니라 별도 요소 Link다(§2.34, ADR-0050). 밑줄 글자형 단추 클래스 `btn-inline`은 폐지했다(`design-lint` DS10). 유일한 원천은 `ui/vocab.ts`(governance DP1) |
-| 의미 | `tone` | `neutral` · `info` · `warning` · `danger` | 색의 의미. 컴포넌트는 **부분집합**만 타입으로 허용한다(Button `neutral`·`danger`, Notice·Toast 넷, Menu 항목 `neutral`·`danger`). `success`는 없다(성공색 없음, README D10 [잠정]). `info`는 중립 면 + ⓘ(D10), 상태 어휘로만 남는다 |
+| 의미 | `tone` | `neutral` · `info` · `success` · `warning` · `danger` | 색의 의미. 컴포넌트는 **부분집합**만 타입으로 허용한다(Button `neutral`·`danger`, Notice `info`·`success`·`warning`·`danger`(vocab `TONE`, ADR-0056), Toast kind `danger`·`info`·`success`, Menu 항목 `neutral`·`danger`). `success`는 색이 아니라 모양(✓)이다(성공색 없음, README D10 [잠정]: 면·아이콘 색은 info와 같다). `info`는 중립 면 + ⓘ(D10), 상태 어휘로만 남는다 |
 | 크기 | `size` | `sm` · `md` · `lg` 문자열 | 기본값은 **`md`**로 통일(IconButton도). 숫자 금지. 아이콘 px 변환표는 §1.2 하나(`A-PRIM-N4`) |
 | 종류 | `kind` | `vod` · `clip` · `rewind` · `adult` | Badge만. 도메인 종류이고 의미 색이 아니다(N3) |
 | 진행 상태 | `state` | `active` · `paused` · `failed` · `waiting` | **ProgressBar만.** 진행 상태는 tone(의미)도 variant(외형)도 아니라 축을 따로 둔다. 다른 컴포넌트에 `state`를 두면 타입 오류 |
@@ -401,15 +401,19 @@ type ConfirmDialogProps = Omit<DialogProps, 'children'> & { body: string };
 
 9갈래 알림의 단일 프리미티브다.
 
-**해부**: `[아이콘][제목?][본문][동작 버튼들?][닫기?]`. 아이콘은 tone이 정한다: `info` → `info` `--fg-muted`, `warning` → `triangle-alert` `--warning-ink`, `danger` → `circle-x` `--danger-ink`(경고와 모양이 다르다, `A-PRIM-A2`), `neutral` → 없음 또는 호출부가 준 `icon`(클립보드 제안 `clipboard-paste`, 완료 `circle-check`). 제목·본문 글자는 **늘 `--fg`**(제목만 600). 톤 색은 아이콘과 면에만 있다(A3·`A-FEAT-C8` 해소).
+**해부**: `[아이콘][제목?][본문][동작 버튼들?][닫기?]`. **모든 Notice에 아이콘이 있고 tone이 정한다**(DC-16, ADR-0056): `info` → `info` `--fg-muted`, `success` → `circle-check` `--fg-muted`(성공색 없음, D10), `warning` → `triangle-alert` `--warning-ink`, `danger` → `circle-x` `--danger-ink`(경고와 모양이 다르다, `A-PRIM-A2`). 예외는 클립보드 제안 하나(`tone="info"` + `glyph="clipboard-paste"`, `glyph`는 info에만 받는다). 아이콘 색·면 쌍은 두 테마 모두 3:1 이상이다(`design-tokens` `NOTICE_ICON_PAIRS`, foundations §2.4). 제목·본문 글자는 **늘 `--fg`**(제목만 600). 톤 색은 아이콘과 면에만 있다(A3·`A-FEAT-C8` 해소).
 
 **API**
 ```ts
-interface NoticeAction { id: string; label: string; onclick: () => void; }
+interface NoticeAction {
+  id: string; label: string; onclick: () => void; loading?: boolean;
+  copied?: boolean;                                   // 복사 단추: true면 라벨이 action.copied로 바뀐다(폭 유지, DC-16)
+  status?: { tone: 'warning' | 'danger'; text: string } | null;   // 있으면 단추 다음 형제로 빈 role=status 결과 자리를 늘 둔다(DC-35 재확인)
+}
 type NoticeProps = {
   variant?: 'inline' | 'banner' | 'row' | 'toast';   // 기본 inline
-  tone?: 'neutral' | 'info' | 'warning' | 'danger';   // 기본 info
-  icon?: IconName;                                    // tone=neutral일 때만(타입)
+  tone?: 'info' | 'success' | 'warning' | 'danger';   // 기본 info. neutral·icon prop은 없다(ADR-0056)
+  glyph?: 'clipboard-paste';                          // tone=info일 때만(타입). 클립보드 제안 하나
   title?: string;                                     // 있으면 600 한 줄. 한 문장 안내는 title 없이 children만(C4)
   children: Snippet;                                  // 본문
   actions?: NoticeAction[];                           // ≤ 3, 전부 Button secondary sm(C6·C7 통일)
@@ -423,16 +427,18 @@ type NoticeProps = {
 
 | variant | 면·테두리 | 아이콘 | 글자 행간 | 패딩 | 쓰는 곳 |
 |---|---|---|---|---|---|
-| `inline` | tone 면(`info`·`neutral` `--surface-2`, `warning` `--warning-soft`, `danger` `--danger-soft`), 반경 `--radius-control` | `--icon-md` 20 | `--leading-read` 20(아이콘 20과 첫 줄이 보정 없이 맞는다, `A-PRIM-A7`의 마법 숫자 제거) | `var(--space-8) var(--space-12)`(이 값이 원천. patterns·web은 가리키기만) | 카드 안 안내(충돌·"받다 만 파일"·내 영상 아님), 설정 절 경고, 불러오기 실패, 클립보드 제안([×] 있음) |
+| `inline` | tone 면(`info`·`success` `--surface-2`, `warning` `--warning-soft`, `danger` `--danger-soft`), 반경 `--radius-control` | `--icon-md` 20 | `--leading-read` 20(아이콘 20과 첫 줄이 보정 없이 맞는다, `A-PRIM-A7`의 마법 숫자 제거) | `var(--space-8) var(--space-12)`(이 값이 원천. patterns·web은 가리키기만) | 카드 안 안내(충돌·"받다 만 파일"·내 영상 아님), 설정 절 경고, 불러오기 실패, 클립보드 제안([×] 있음) |
 | `banner` | inline과 같다. 본문 열 안, h1 앞 한 장 | 20 | 20 | 같음 + 닫기 24 | 중단 안내·저장 실패·새 버전(notes가 있으면 `details`에 `Disclosure inline` "이번 버전에서 바뀐 점", D69)·서비스 공지(README D37·D41), Worker flash |
 | `row` | 면 없음, 패딩 0 | `--icon-sm` 16 | `--leading-body` 16 | 0 | 작업 행의 오류·막힘 줄, 입력칸 아래 오류 한 줄 |
 | `toast` | `--raised`, `--shadow-toast`, 반경 `--radius-overlay` | 20 | 20 | `var(--space-8) var(--space-8) var(--space-8) var(--space-16)`(닫기 쪽 8) | Toast가 쓴다(§2.13) |
 
-내부 gap `--space-8`, 동작 버튼은 전부 `Button secondary sm`이고 글자 뒤 같은 flex 줄에서 `flex: none`으로 오른쪽, 좁으면 `flex-wrap`으로 아래 줄(규칙 하나, `A-FEAT-C6`의 4종 → 1종). "좁으면"의 기준은 **최소 본문 폭**이다: 동작 버튼이 있는 Notice의 본문 열은 `min-width: min(calc(100% - var(--icon-md) - var(--space-8)), calc(12 * var(--text-body)))`(약 12글자, 글자 크기를 따라 커지고 아이콘과 한 줄에 남도록 열 폭에서 아이콘·gap을 뺀 값을 넘지 않는다)라서, 본문이 이보다 좁아지기 전에 버튼이 아래 줄로 간다(320폭·아주 크게 글자에서 본문이 한 글자씩 쪼개지지 않는다, app.md 구현 중 변경 81 (하) ⑤). 원천은 `design/ui.css`의 `.notice:has(> .notice-actions) > .notice-text`이고 앱·Worker 생성물이 따른다. `row`에는 `actions`·`onclose`가 없다(행의 동작 열이 맡는다).
+내부 gap `--space-8`, 동작 버튼은 전부 `Button secondary sm`이고 글자 뒤 같은 flex 줄에서 `flex: none`으로 오른쪽, 좁으면 `flex-wrap`으로 아래 줄(규칙 하나, `A-FEAT-C6`의 4종 → 1종). "좁으면"의 기준은 **최소 본문 폭**이다: 동작 버튼이 있는 Notice의 본문 열은 `min-width: min(calc(100% - var(--icon-md) - var(--space-8)), calc(12 * var(--text-body)))`(약 12글자, 글자 크기를 따라 커지고 아이콘과 한 줄에 남도록 열 폭에서 아이콘·gap을 뺀 값을 넘지 않는다)라서, 본문이 이보다 좁아지기 전에 버튼이 아래 줄로 간다(320폭·아주 크게 글자에서 본문이 한 글자씩 쪼개지지 않는다, app.md 구현 중 변경 81 (하) ⑤). 원천은 `design/ui.css`의 `.notice:has(> .notice-actions) > .notice-text`이고 앱·Worker 생성물이 따른다. `row`에는 `actions`·`onclose`가 없다(행의 동작 열이 맡는다). 동작 결과 자리(`status`)에 글이 생기면 동작 줄 전체가 본문 아래 자기 줄로 내려가 본문 열(아이콘 + gap 뒤)에 맞춘다(`.notice-actions:has(> .notice-action-status:not(:empty))`): 본문 옆에 두면 결과 글 폭만큼 본문 열이 좁아져 몇 글자씩 꺾인다(app.md 구현 중 변경 154).
 
 **role**: 앱에서는 `inline`만 라이브 영역이다: `danger` → `role="alert"`, 그 밖 → `role="status"`(`E-KO-22`, brief §6.9-4, `A-FEAT-C2` ConflictNotice warn alert 위반 해소). 앱의 `toast`·`banner`는 role이 없는 시각 요소이고 낭독은 상주 LiveAnnouncer(polite + 오류용 assertive)가 한다(D70, ADR-0033). Worker 페이지(정적 HTML, 라이브 루트 없음)의 `banner`·flash는 지금처럼 안쪽 글자 요소에 role을 둔다. `row`에는 role이 없다: 작업 행의 실패 줄은 앱 시작 때 수십 개가 한꺼번에 그려질 수 있고 새 실패는 라이브 루트 하나가 알린다(`patterns.md` §1.5). `banner`는 `<section aria-labelledby={titleId}>`로 감싼다(Worker 배너는 role을 **안쪽 글자 요소**에 둔다, GOV.UK 배너·JAWS). role이 있을 때 `aria-atomic="true"`. 강제: `frontend`(tone×variant→role 테스트: 앱은 inline만 role, toast·banner·row 없음), `design-lint` DS1(`role="alert"` 리터럴은 `Notice.svelte`에만).
 
-**tone 사용 기준**(`A-FEAT-C3`): 되돌릴 수 없거나 막힌 것 = `danger`, 되돌릴 수 있는 주의 = `warning`, 알려 주기 = `info`, 제안·완료 = `neutral`. "확인하지 못함"은 `warning`, "내 영상이 아님"은 `danger`. 서비스 공지 block은 `warning`(사용자 잘못도 손실도 아니다, README D10). 강제: 리뷰 `R7`.
+**tone 사용 기준**(DC-16 R16-3, ADR-0056, `A-FEAT-C3`): 이미 일어난 오류 = `danger`, 막힘·지우는 조건 = `warning`, 잃는 것도 막히는 것도 없음 = `info`, 사용자가 시킨 일의 완료 = `success`. **키 하나에 톤 하나**(같은 제목 키는 어디서나 같은 톤: 불러오기 `duplicateOutput`은 카드 충돌과 같은 `warning`). "확인하지 못함"은 `warning`, "내 영상이 아님"은 `danger`. 작업 행의 보통 상태 줄은 Notice가 아니라 글자다.
+
+**해결 수단**(DC-35 35-R1, ADR-0057): `warning`·`danger` inline에는 그 자리에서 푸는 수단(단추 또는 L2 링크)이 하나 이상 있다. `errorCopy().actions`에서 `close`만 빼고 모두 그리고, 불러오기 오류의 닫기는 ✕ 하나(Esc와 같은 결과)이며 카드 안 Notice에는 닫기가 없다. 예외 셋은 `copy/errors.ts` `NO_ACTION_EXCEPTIONS`(① 입력칸 검증 오류 ② 앱 안에서 풀 길이가 없는 막힘 `delegatedLive`·`encrypted` ③ 바로 옆 같은 단추). 동작 결과(재확인 실패)는 누른 단추의 다음 형제 `role=status` 자리에 톤 아이콘과 함께 쓴다. 서비스 공지 block은 `warning`(사용자 잘못도 손실도 아니다, README D10). 강제: 리뷰 `R7`.
 
 - Do: `<Notice tone="warning">같은 이름의 파일이 이미 있어요</Notice>` / Don't: `<Notice tone="warning" title="같은 이름의 파일이 이미 있어요" />`(한 문장을 600 제목으로, C4).
 
@@ -444,10 +450,10 @@ Worker: `<div class="notice tone-warning" role="status"><svg class="icon icon-md
 
 **API**
 ```ts
-interface ToastItem { id: string; tone: 'neutral' | 'info' | 'warning' | 'danger'; icon?: IconName; message: string; action?: NoticeAction; sticky?: boolean; undo?: boolean; }
+interface ToastItem { id: string; kind: 'danger' | 'info' | 'success'; message: string; action?: NoticeAction; sticky?: boolean; undo?: boolean; }   // kind가 곧 Notice tone(copied 없음, ADR-0056)
 type ToastProps = { item: ToastItem; onclose: () => void; };
 ```
-지속: `danger` 또는 `sticky`면 닫을 때까지. 그 밖은 `TOAST_MS`(6초 [취향], foundations §14, ADR-0009) + hover·키보드 포커스 동안 정지, 떠나면 처음부터 다시(`G-INTER-NT5`·`G-INTER-NT6`, Carbon). [되돌리기] 토스트(`undo`)는 포인터로 지웠으면 6초 + 정지, **작업 목록을 키보드(또는 보조 기술 클릭)로 지웠으면 `sticky`**다. 편집자 빼기는 권한 회수라 입력 방식과 무관하게 6초 + 정지다(D70). 지연 삭제의 확정이 비동기면 `onclose`가 그 Promise를 돌려주고, `clear()`는 그것들이 끝나면(실패 포함) 풀리는 Promise를 돌려준다(D1 [닫기]가 `QUIT_FLUSH_MS` 상한으로 기다린다). 어느 쪽이든 지연 삭제는 토스트가 닫힐 때(타이머·[×]·[되돌리기]·Mod+Z·비움) 확정된다(`patterns.md` §4, D70). 포커스를 가져가지 않는다. `action`의 동작은 다른 곳(행 버튼·메뉴)에서도 할 수 있어야 한다(`G-INTER-NT7`, 리뷰 `R7`). 되돌리기는 창 단축키 Mod+Z(가장 최근에 올린 되돌리기 토스트)가 다른 길이다. 토스트는 보이게 될 때 한 번 상주 영역으로 읽는다. 동작이 있으면 그 이름을 함께 읽는다(`a11y.noticeAction`·`a11y.noticeUndo`). 복사 확인은 토스트가 아니라 버튼 라벨 전환 "복사했어요"다(D37). 메시지 안 외부 문자열은 `clipGraphemes`로 자른다(`content.md` §13).
+지속: `danger` 또는 `sticky`면 닫을 때까지. 그 밖은 `TOAST_MS`(6초 [취향], foundations §14, ADR-0009) + hover·키보드 포커스 동안 정지, 떠나면 처음부터 다시(`G-INTER-NT5`·`G-INTER-NT6`, Carbon). [되돌리기] 토스트(`undo`)는 포인터로 지웠으면 6초 + 정지, **작업 목록을 키보드(또는 보조 기술 클릭)로 지웠으면 `sticky`**다. 편집자 빼기는 권한 회수라 입력 방식과 무관하게 6초 + 정지다(D70). 지연 삭제의 확정이 비동기면 `onclose`가 그 Promise를 돌려주고, `clear()`는 그것들이 끝나면(실패 포함) 풀리는 Promise를 돌려준다(D1 [닫기]가 `QUIT_FLUSH_MS` 상한으로 기다린다). 어느 쪽이든 지연 삭제는 토스트가 닫힐 때(타이머·[×]·[되돌리기]·Mod+Z·비움) 확정된다(`patterns.md` §4, D70). 포커스를 가져가지 않는다. `action`의 동작은 다른 곳(행 버튼·메뉴)에서도 할 수 있어야 한다(`G-INTER-NT7`, 리뷰 `R7`). 되돌리기는 창 단축키 Mod+Z(가장 최근에 올린 되돌리기 토스트)가 다른 길이다. 토스트는 보이게 될 때 한 번 상주 영역으로 읽는다. 동작이 있으면 그 이름을 함께 읽는다(`a11y.noticeAction`·`a11y.noticeUndo`). 복사 확인은 토스트가 아니라 버튼 라벨 전환 "복사했어요"다(D37, ADR-0056: 토스트 kind `copied`를 없앴다. 라벨을 바꿀 단추가 없는 작업 행 메뉴 항목은 낭독만 한다). 메시지 안 외부 문자열은 `clipGraphemes`로 자른다(`content.md` §13).
 
 **치수**: Toaster는 `position: fixed; bottom: var(--edge); left: 0; right: 0; z-index: var(--z-toast)`인 띠이고 그 안에 `.col`(PageContainer와 같은 클래스: `max-width: var(--content-max); margin: 0 auto; padding: 0 var(--edge)`)을 두어 토스트 폭이 **열 안쪽 폭**(`--content-max` − 2·`--edge`, 960 창에서 760, 720 창에서 680)이 된다(`A-VIS-32` 해소. `--content-max`의 사용처는 여전히 `.col`뿐이다, §2.18). `min-height: var(--row-h)`. 등장 `opacity 0→1` + `translateY(var(--space-8))→0` `--motion-base var(--ease-out)`, 퇴장 `opacity` `--motion-base var(--ease-in)`(foundations §7.1). 토스트가 떠 있는 동안 `.main`에 `padding-bottom`·`scroll-padding-bottom: calc(var(--row-h) + 2 * var(--edge))`를 더해 마지막 행의 버튼이 가려지지 않는다(WCAG 2.4.11, `E-KO-19`; 시각 가림도 함께 푼다).
 
@@ -456,7 +462,7 @@ Worker: 없다. 결과는 PRG 뒤 flash `banner`(web.md).
 
 `errorCopy()` 결과 하나를 받아 L0~L2를 그린다. 6곳의 title/body/detail 복사본(`A-FEAT-C5`)이 이것 하나로 모인다.
 
-**해부**: Notice `tone="danger"`(variant `inline` 또는 `row`) 안에 ① L0 제목(600) + 본문 + `actions`(≤ 3, 결과 동사. 본문이 "문제 보고용 정보를 복사해"를 말하면 [문제 보고용 정보 복사]가 **여기** 있다 — 본문이 시키는 버튼이 접힌 곳에 있으면 안 된다, C6) ② L1 Disclosure `variant="inline"` "자세히": `오류 코드: {code}` 줄, 원문 메시지(`--font-mono` caption, 선택 가능 `<bdi>`) ③ L2 `helpId`가 있으면 ghost 링크 "도움말 보기: {주제}"(`G-HELP-E5`). 코드별 버튼은 `content.md` §15.2의 "버튼" 열이 원천이고 `frontend` 골든이 1:1로 비교한다.
+**해부**: Notice `tone="danger"`(variant `inline` 또는 `row`) 안에 ① L0 제목(600) + 본문 + `actions`(≤ 3, 결과 동사. 본문이 "문제 보고용 정보를 복사해"를 말하면 [문제 보고용 정보 복사]가 **여기** 있다 — 본문이 시키는 버튼이 접힌 곳에 있으면 안 된다, C6) ② L1 Disclosure `variant="inline"` "자세히": `오류 코드: {code}` 줄, 원문 메시지(본문 글꼴 `--font-sans` + `tabular-nums` caption, 선택 가능 `<bdi>`, ADR-0057: 고정폭은 한글이 벌어진다) ③ L2 `helpId`가 있으면 ghost 링크 "도움말 보기: {주제}"(`G-HELP-E5`). 코드별 버튼은 `content.md` §15.2의 "버튼" 열이 원천이고 `frontend` 골든이 1:1로 비교한다.
 
 **API**
 ```ts

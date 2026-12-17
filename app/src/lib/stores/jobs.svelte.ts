@@ -27,6 +27,7 @@ import {
   type JobAction,
 } from '../jobs';
 import { copyReport } from '../report';
+import { announceCopied } from '../copyFeedback.svelte';
 import { HIGHLIGHT_MS, RECOVERY_NOTICE_MS } from '../timing';
 import { announcer } from './announce.svelte';
 import { auth } from './auth.svelte';
@@ -377,7 +378,8 @@ export class JobsStore {
           await this.#copy(job.url);
           break;
         case 'copyReport':
-          if (job.error) await copyReport(job.error, settings.info);
+          // 메뉴 항목은 닫혀 라벨을 바꿀 단추가 없다: 성공은 낭독만(토스트 0, DC-16)
+          if (job.error && (await copyReport(job.error, settings.info))) announceCopied();
           break;
         case 'recordAgain':
         case 'reresolve':
@@ -489,7 +491,8 @@ export class JobsStore {
    */
   #deferRemove(ids: readonly JobId[], message: string) {
     for (const id of ids) this.hidden.add(id);
-    toasts.push(message, 'info', {
+    // 사용자가 시킨 일의 완료(DC-16): success
+    toasts.push(message, 'success', {
       undo: true,
       sticky: lastInputWasKeyboard(),
       action: {
@@ -537,7 +540,8 @@ export class JobsStore {
   async #copy(text: string) {
     try {
       await navigator.clipboard.writeText(text);
-      toasts.push(t('action.copied'), 'copied');
+      // 메뉴 항목은 닫혀 라벨을 바꿀 단추가 없다: 성공은 낭독만(토스트 0, DC-16)
+      announceCopied();
     } catch {
       toasts.push(t('toast.copyFailed'), 'danger');
     }

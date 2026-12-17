@@ -209,6 +209,8 @@ const SEEDS = [
   ['DC12 a11y 어순', "'a11y.x': '더 보기 ‘{title}’'", 'DC12'],
   ['DC12 auth 로그인 정보', "'auth.x': '로그인 정보를 확인해요'", 'DC12'],
   ['DC12 revoked 관리자', "'auth.revoked.body': '관리자가 끊었어요.'", 'DC12'],
+  ['DC5 업데이트 결과 마침표(C-35-3)', "'settings.about.checkOffline': '로그인 서버에 연결할 수 없어 확인하지 못했어요.'", 'DC5'],
+  ['DC5 폴더 바꾸기 대상 없음(C-35-1)', "'action.changeFolder': '변경…'", 'DC5'],
 ];
 for (const [name, line, rule] of SEEDS) {
   test(`씨앗: ${name}`, () => {
@@ -230,7 +232,9 @@ test('통과 짝: 비공식·마세요·해 주세요·dialog 제목 물음표·
   'e.x': '성인 인증이 필요해요',
   'f.x': '처음부터 다시 받기',
   'g.x': '일시정지',
-  'h.x': '설정 폴더 열기',`),
+  'h.x': '설정 폴더 열기',
+  'settings.about.checkOffline': '로그인 서버에 연결할 수 없어 확인하지 못했어요',
+  'action.changeFolder': '저장 폴더 변경…',`),
   );
   assert.deepEqual(v.filter((x) => x.rule !== 'DC11'), []);
 });

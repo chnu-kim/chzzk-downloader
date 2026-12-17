@@ -34,7 +34,9 @@ export type CheckId =
   | 'align'
   | 'link'
   // UI 개편 M4(DC-24): 불러오는 중(aria-busy) 구조
-  | 'a11y';
+  | 'a11y'
+  // UI 개편 M3(DC-16): Notice 톤 아이콘
+  | 'notice';
 
 export interface Finding {
   check: CheckId;

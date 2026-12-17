@@ -14,6 +14,8 @@
   import Button from '../ui/Button.svelte';
   import Disclosure from '../ui/Disclosure.svelte';
   import Notice from '../ui/Notice.svelte';
+  import { noticeHelp } from '../../help';
+  import { gateActions } from './gateActions';
   import { WatchSession } from './watchSession.svelte';
 
   interface Props {
@@ -91,7 +93,7 @@
       </div>
     {:else if session.phase === 'failed'}
       {#if gateCopy}
-        <Notice variant="inline" tone="danger" title={gateCopy.title}>
+        <Notice variant="inline" tone="danger" title={gateCopy.title} actions={gateActions(gateCopy, () => void session.start())} help={noticeHelp(gateCopy.helpId)}>
           {#if gateCopy.body}<p class="line">{gateCopy.body}</p>{/if}
         </Notice>
       {:else}

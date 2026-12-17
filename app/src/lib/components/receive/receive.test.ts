@@ -1500,7 +1500,7 @@ describe('막힌 카드의 [다시 불러오기](R)', () => {
     expect(screen.getByText('내 채널이나 맡은 채널의 영상만 받을 수 있어요')).toBeInTheDocument();
   });
 
-  it('RV8 받기가 notOwnContent로 실패하면 오류 Notice에는 [다시 불러오기]와 [닫기]가 모두 있고 누르면 다시 묻는다', async () => {
+  it('RV8 받기가 notOwnContent로 실패하면 오류 Notice에는 [다시 불러오기]만 있고(카드 안 닫기 없음, 35-R2) 누르면 다시 묻는다', async () => {
     vi.mocked(api.enqueue).mockRejectedValue(appError('notOwnContent'));
     vi.mocked(api.ownershipRecheck).mockResolvedValue(resolved());
     const user = await openCard();
@@ -1510,7 +1510,7 @@ describe('막힌 카드의 [다시 불러오기](R)', () => {
     const labels = within(notice.querySelector('.notice-actions') as HTMLElement)
       .getAllByRole('button')
       .map((b) => b.textContent?.trim());
-    expect(labels).toEqual([t('action.reresolve'), t('common.close')]);
+    expect(labels).toEqual([t('action.reresolve')]);
     // 받기 실패 Notice도 같은 L2 링크를 단다
     expect(within(notice).getByRole('link', { name: helpLinkLabel('editors') })).toBeInTheDocument();
     await user.click(within(notice).getByRole('button', { name: t('action.reresolve') }));

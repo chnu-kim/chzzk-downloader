@@ -638,7 +638,8 @@ const ACTION_LABEL: Record<Exclude<ActionId, 'openFolder'>, CopyKey> = {
   copyReport: 'action.copyReport',
   openConfigFolder: 'common.openConfigFolder',
   showInList: 'common.showInList',
-  changeFolder: 'folder.change',
+  // 오류 Notice 안에서는 앞 문맥(설정 행 라벨)이 없어 바꿀 대상을 라벨에 담는다(C-35-1, DF-17)
+  changeFolder: 'action.changeFolder',
   login: 'auth.login',
 };
 
@@ -649,4 +650,39 @@ const ACTION_LABEL: Record<Exclude<ActionId, 'openFolder'>, CopyKey> = {
  */
 export function actionLabel(a: ActionId, os: Os = 'linux'): string {
   return a === 'openFolder' ? revealLabel(os) : t(ACTION_LABEL[a]);
+}
+
+/**
+ * 소유권 재확인([다시 불러오기] = `recheck`) 실패의 결과 글(DC-35, DF-15). 누른 단추 바로 뒤 결과 자리(Notice 동작 `status`)에 그린다:
+ * 로그인 서버에 닿지 못함 = 경고 아이콘 + `receive.recheck.offline`, 그 밖 = 오류 아이콘 + 그 오류의 제목. 실패가 없으면 `null`(빈 자리)
+ */
+export function recheckStatus(failure: AppError | null): { tone: 'warning' | 'danger'; text: string } | null {
+  if (!failure) return null;
+  return failure.code === 'network'
+    ? { tone: 'warning', text: t('receive.recheck.offline') }
+    : { tone: 'danger', text: errorCopy(failure, { place: 'other' }).title };
+}
+
+/**
+ * 35-R1(DC-35, ADR-0057)의 예외: 불러오기 자리(R) 오류·경고 Notice에 해결 수단(단추 = `actions` − `close`, 또는 L2 도움말 링크)이
+ * 하나도 없어도 되는 코드와 그 까닭. 이 밖의 코드는 수단이 하나 이상이어야 한다(`errors.test.ts` 표 시험, e2e `notice-actions.spec.ts`).
+ * ① 입력칸에 묶인 검증 오류: 칸이 동작이고 칸의 `aria-describedby`가 Notice를 가리킨다.
+ * ② 앱 안에서 풀 길이가 없는 막힘(rb-C-44 "must"에서 벗어남, 다룰 도움말 주제가 생기면 L2 링크를 붙여 이 줄을 지운다).
+ *    맡은 채널의 생방송(`notOwnContent` + `delegatedLive`)과 암호화 VOD(`encrypted`, 설계 §11 지원 안 함)가 여기다.
+ * 닿지 않음: R 자리의 `fileMissing`은 셸이 `open_output`·`reveal_output`에서만 낸다(✕만 받는다)
+ */
+export const NO_ACTION_EXCEPTIONS = {
+  invalidUrl: '①',
+  invalidInput: '①',
+  encrypted: '②',
+  delegatedLive: '②',
+  fileMissing: '닿지 않음',
+} as const;
+
+/**
+ * 오류 Notice의 톤(DC-16 R16-3 "키 하나에 톤 하나"): 이미 일어난 오류는 danger, 막힘은 warning이다. `duplicateOutput`의 제목은
+ * 카드 충돌 안내 `conflict.inQueue`와 같은 키라 같은 warning이다
+ */
+export function errorTone(code: ErrorCode): 'warning' | 'danger' {
+  return code === 'duplicateOutput' ? 'warning' : 'danger';
 }

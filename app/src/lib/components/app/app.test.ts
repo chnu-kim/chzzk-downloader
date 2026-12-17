@@ -192,7 +192,7 @@ describe('열과 스크롤 영역', () => {
     await screen.findByLabelText(t('url.label'));
     const main = screen.getByRole('main');
     expect(main).not.toHaveClass('has-toast');
-    toasts.push(t('action.copied'), 'copied');
+    toasts.push(t('legacy.done'), 'success');
     await waitFor(() => expect(main).toHaveClass('has-toast'));
     toasts.clear();
     await waitFor(() => expect(main).not.toHaveClass('has-toast'));
@@ -225,7 +225,7 @@ describe('열과 스크롤 영역', () => {
     await screen.findByLabelText(t('url.label'));
     const main = screen.getByRole('main');
     expect(main.querySelector('.toast-room')).toBeNull();
-    toasts.push(t('action.copied'), 'copied');
+    toasts.push(t('legacy.done'), 'success');
     await waitFor(() => expect(main.querySelector('.toast-room')).not.toBeNull());
     const room = main.querySelector<HTMLElement>('.toast-room')!;
     // 열(.col) 뒤 마지막 자식이고 보조 기술에 읽히지 않는다

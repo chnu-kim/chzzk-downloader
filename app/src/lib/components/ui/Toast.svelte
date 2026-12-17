@@ -51,11 +51,5 @@
 
 {#snippet message()}{item.message}{/snippet}
 
-{#if item.kind === 'danger' || item.kind === 'info'}
-  <Notice variant="toast" tone={item.kind} {actions} onclose={() => onclose('dismiss')} {...hold}>{@render message()}</Notice>
-{:else}
-  <!-- 완료·복사: 중립 톤 + 체크 -->
-  <Notice variant="toast" tone="neutral" icon="circle-check" {actions} onclose={() => onclose('dismiss')} {...hold}>
-    {@render message()}
-  </Notice>
-{/if}
+<!-- 토스트 종류 = Notice 톤(DC-16): 아이콘은 톤이 정한다(완료 = 체크) -->
+<Notice variant="toast" tone={item.kind} {actions} onclose={() => onclose('dismiss')} {...hold}>{@render message()}</Notice>

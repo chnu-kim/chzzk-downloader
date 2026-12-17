@@ -14,6 +14,7 @@
   import { ui } from '../../stores/ui.svelte';
   import { COPIED_LABEL_MS } from '../../timing';
   import { dayText, whenText } from '../../when';
+  import CopyLabel from '../app/CopyLabel.svelte';
   import Button from '../ui/Button.svelte';
   import FieldRow from '../ui/FieldRow.svelte';
   import Notice from '../ui/Notice.svelte';
@@ -39,7 +40,18 @@
   const offline = $derived(status?.offline != null);
   const full = $derived(dto != null && dto.editors.length >= dto.editorsMax);
   const blocked = $derived(offline || full);
-  const loading = useDelayedLoading(() => dto == null && editors.load === 'loading');
+  // 목록 읽기 실패(DC-35, DF-43): 목록 자리의 오류 Notice + [다시 시도]. 다시 읽는 동안에도 Notice는 남고 단추가 바쁨이다
+  let retrying = $state(false);
+  const loadFailed = $derived(dto == null && (editors.load === 'failed' || retrying));
+  async function retryEditors() {
+    retrying = true;
+    try {
+      await editors.openView();
+    } finally {
+      retrying = false;
+    }
+  }
+  const loading = useDelayedLoading(() => dto == null && editors.load === 'loading' && !retrying);
 
   /** 머리 행 도움말: 위에서 먼저 맞는 것 하나(delegation.md §4.3). 처음 읽는 중이면 빈 문자열 */
   const help = $derived.by(() => {
@@ -48,7 +60,7 @@
     if (dto?.pendingInviteUntil != null) return t('editors.pending', { date: dayText(dto.pendingInviteUntil, Date.now()) });
     if (editors.editors.length >= 1) return t('editors.help');
     if (dto) return t('editors.empty');
-    if (editors.load === 'failed') return t('editors.loadFailed');
+    // 읽기 실패는 머리 행 도움말이 아니라 목록 자리의 오류 Notice다(DC-35)
     return '';
   });
 
@@ -213,10 +225,7 @@
               {/snippet}
               {#snippet actions()}
                 <Button variant="secondary" size="sm" onclick={() => void copyInvite()}>
-                  <span class="swap">
-                    <span class:off={copied}>{t('action.copyUrl')}</span>
-                    <span class:off={!copied}>{t('action.copied')}</span>
-                  </span>
+                  <CopyLabel label={t('action.copyUrl')} {copied} />
                 </Button>
               {/snippet}
             </FieldRow>
@@ -224,6 +233,20 @@
         </div>
       {/if}
     </div>
+
+    {#if loadFailed}
+      <div class="row">
+        <div class="row-extra">
+          <Notice
+            variant="inline"
+            tone="danger"
+            actions={[{ id: 'retry', label: t('action.retry'), loading: retrying, onclick: () => void retryEditors() }]}
+          >
+            {t('editors.loadFailed')}
+          </Notice>
+        </div>
+      </div>
+    {/if}
 
     {#each editors.editors as ed (ed.channelId)}
       {@const id = `${uid}-e-${ed.channelId}`}
@@ -301,14 +324,5 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-8);
-  }
-  .swap {
-    display: inline-grid;
-  }
-  .swap > span {
-    grid-area: 1 / 1;
-  }
-  .swap > .off {
-    visibility: hidden;
   }
 </style>

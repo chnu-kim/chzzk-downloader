@@ -12,7 +12,8 @@ import { TOAST_MS } from '../timing';
 import { announcer } from './announce.svelte';
 import { platform } from './platform.svelte';
 
-export type ToastKind = 'success' | 'copied' | 'danger' | 'info';
+/** 토스트 종류 = Notice 톤(DC-16): 복사 성공은 토스트가 아니라 단추 라벨 전환이다(patterns.md §1.2, 토스트 0) */
+export type ToastKind = 'success' | 'danger' | 'info';
 
 /** 토스트 안의 버튼 하나(예: `fileMissing`의 [폴더 열기]). 누르면 실행하고 토스트를 닫는다 */
 export interface ToastAction {

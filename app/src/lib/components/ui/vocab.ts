@@ -21,7 +21,8 @@ export const MENU_TRIGGER = ['icon', 'text'] as const;
 export const DIALOG_OPENER = ['user', 'app'] as const;
 
 // ---- 의미·크기·종류·진행 상태
-export const TONE = ['neutral', 'info', 'warning', 'danger'] as const;
+/** Notice 톤(DC-16, ADR-0056): Windows InfoBar 심각도 넷이고 톤마다 아이콘이 하나로 정해져 있다. Button·Menu·Dialog 단추의 tone은 따로 'neutral'·'danger'다 */
+export const TONE = ['info', 'success', 'warning', 'danger'] as const;
 export const SIZE = ['sm', 'md', 'lg'] as const;
 export const KIND = ['vod', 'clip', 'rewind', 'live', 'adult'] as const;
 export const PROGRESS_STATE = ['active', 'paused', 'failed', 'waiting'] as const;
@@ -77,7 +78,16 @@ export type NoticeAction = Action & {
   loading?: boolean;
   /** 창 단축키가 이 동작을 부르면(되돌리기 토스트의 Mod+Z, DC-08 ①): 단추의 aria-keyshortcuts와 툴팁 "{이름}({키})" */
   shortcut?: { aria: string; title: string };
+  /** 복사 단추: 참이면 라벨 자리에 `action.copied`를 보이고, 단추 폭은 두 라벨 가운데 긴 쪽으로 둔다(patterns.md §1.2 복사 완료, DC-16) */
+  copied?: boolean;
+  /**
+   * 단추 바로 뒤(다음 형제)의 결과 자리(DC-35 재확인 실패). 키가 있으면 `role="status"` 요소가 처음부터 빈 채로 있고,
+   * 값이 있으면 실패 아이콘과 글을 그 안에 그린다. 키가 없으면(`undefined`) 자리도 없다
+   */
+  status?: NoticeActionStatus | null;
 };
+/** 동작 단추 뒤 결과 글. 톤이 아이콘 모양을 정한다(warning = 연결하지 못함, danger = 그 밖의 실패) */
+export type NoticeActionStatus = { tone: 'warning' | 'danger'; text: string };
 /** Notice의 도움말 링크(오류 L2, patterns.md §10.1): 버튼이 아니라 동작 줄과 분리된 줄의 텍스트 링크 하나 */
 export type NoticeHelp = { label: string; onclick: () => void };
 // (DC-15) NoticeHelp는 웹 링크(도움말 페이지)라 Notice가 <Link variant="web">로 그린다

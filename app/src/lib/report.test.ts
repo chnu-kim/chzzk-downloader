@@ -85,7 +85,7 @@ function stubClipboard(writeText: (text: string) => Promise<void>) {
 }
 
 /** 가짜 시계(Date만)로 복사 함수가 만든 글을 받아 온다 */
-async function captureCopy(copy: () => Promise<void>): Promise<string> {
+async function captureCopy(copy: () => Promise<unknown>): Promise<string> {
   vi.useFakeTimers({ now, toFake: ['Date'] });
   try {
     let copied = '';
@@ -106,21 +106,22 @@ afterEach(() => {
 });
 
 describe('copyReport', () => {
-  it('경로가 들어 있으면 복사했어요 대신 경로 경고 한 장만 올린다(J23)', async () => {
+  it('경로가 들어 있으면 성공(true)이고 경로 경고 한 장만 올린다(J23, DC-F3.2)', async () => {
     stubClipboard(() => Promise.resolve());
-    await copyReport(err, null);
+    expect(await copyReport(err, null)).toBe(true);
     expect(toasts.items.map((i) => [i.kind, i.message])).toEqual([['info', t('toast.reportHasPath')]]);
   });
 
-  it('경로가 없으면 복사했어요 한 장', async () => {
+  // T16.2: 복사 성공 피드백은 단추 라벨 전환이고 토스트는 0이다
+  it('경로가 없으면 성공(true)이고 토스트는 없다', async () => {
     stubClipboard(() => Promise.resolve());
-    await copyReport(plain, null);
-    expect(toasts.items.map((i) => [i.kind, i.message])).toEqual([['copied', t('action.copied')]]);
+    expect(await copyReport(plain, null)).toBe(true);
+    expect(toasts.items).toEqual([]);
   });
 
   it('클립보드 쓰기가 막히면 실패를 알린다', async () => {
     stubClipboard(() => Promise.reject(new Error('denied')));
-    await copyReport(err, null);
+    expect(await copyReport(err, null)).toBe(false);
     expect(toasts.items.map((i) => [i.kind, i.message])).toEqual([['danger', t('toast.copyFailed')]]);
   });
 
@@ -130,6 +131,12 @@ describe('copyReport', () => {
 });
 
 describe('copyAboutReport(설정 > 정보)', () => {
+  it('성공하면 true이고 토스트는 없다(T16.2)', async () => {
+    stubClipboard(() => Promise.resolve());
+    expect(await copyAboutReport(aboutOf(info))).toBe(true);
+    expect(toasts.items).toEqual([]);
+  });
+
   it('클립보드에는 정보 보고 빌더의 출력이 그대로 간다', async () => {
     expect(await captureCopy(() => copyAboutReport(aboutOf(info)))).toBe(buildAboutReport(aboutOf(info), now));
   });

@@ -182,7 +182,7 @@ export class EditorsStore {
     this.hidden.add(id);
     // 입력 방식과 무관하게 시간 제한 되돌리기다(sticky가 아니다, ADR-0033): 권한 회수가 닫을 때까지 밀리면
     // 화면에서는 빠졌는데 서버에서는 아직 권한이 있어 보안 상태가 사용자 인식과 어긋난다
-    const toastId = toasts.push(t('toast.editorRemoved', { name: shownName(ed.channelName) }), 'info', {
+    const toastId = toasts.push(t('toast.editorRemoved', { name: shownName(ed.channelName) }), 'success', {
       undo: true,
       action: {
         label: t('action.undo'),
@@ -236,7 +236,7 @@ export class EditorsStore {
       await api.editorsRemove(ed.channelId);
       if (owner !== this.#owner) return false;
       this.#dropEditor(id);
-      toasts.push(t('toast.editorRemoved', { name: shownName(ed.channelName) }), 'info');
+      toasts.push(t('toast.editorRemoved', { name: shownName(ed.channelName) }), 'success');
       return true;
     } catch (e) {
       if (owner === this.#owner) this.rowError.set(id, failText(toAppError(e), 'editors.remove.failed'));
@@ -265,7 +265,7 @@ export class EditorsStore {
       if (this.dto) {
         this.dto = { ...this.dto, delegatedChannels: this.dto.delegatedChannels.filter((d) => lc(d.channelId) !== id) };
       }
-      toasts.push(t('toast.delegationLeft', { name: shownName(ch.channelName) }), 'info');
+      toasts.push(t('toast.delegationLeft', { name: shownName(ch.channelName) }), 'success');
       return true;
     } catch (e) {
       if (owner === this.#owner) this.leaveError.set(id, failText(toAppError(e), 'delegated.leave.failed'));

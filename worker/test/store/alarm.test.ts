@@ -3,7 +3,7 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { newSecret } from "../../src/core/token";
 import type { Db } from "../../src/store/db";
-import { AUDIT_KEEP_MS } from "../../src/store/allowlist";
+import { ALLOWLIST_IDLE_MS, AUDIT_KEEP_MS } from "../../src/store/allowlist";
 import { sweep } from "../../src/store/sweep";
 import { DAY, PORT, T0, dumpAll, closedStub, freshStub } from "./helpers";
 
@@ -246,7 +246,7 @@ describe("sweep", () => {
   });
 
   // remaining은 초대와 회수된 위임 행도 센다(활성 위임은 세지 않는다: 세면 알람이 영원히 돈다)
-  it("활성 위임만 남으면 다음 알람을 예약하지 않는다", async () => {
+  it("활성 위임만 남으면 1시간 알람을 두지 않는다(허가 행의 미사용 만료 시각에만 둔다, 구현 중 변경 122)", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOW);
     const stub = await closedStub();
@@ -267,7 +267,7 @@ describe("sweep", () => {
     expect(await runDurableObjectAlarm(stub)).toBe(true);
     await runInDurableObject(stub, async (inst, state) => {
       expect(inst.db.first<{ n: number }>("SELECT count(*) AS n FROM delegation")?.n).toBe(1);
-      expect(await state.storage.getAlarm()).toBeNull();
+      expect(await state.storage.getAlarm()).toBe(T0 + ALLOWLIST_IDLE_MS);
     });
   });
 

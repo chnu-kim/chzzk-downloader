@@ -84,7 +84,18 @@ ALTER TABLE audit ADD COLUMN erase INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE blocked ADD COLUMN erased INTEGER NOT NULL DEFAULT 0
 `;
 
-export const MIGRATIONS: readonly string[] = [V1, V2, V3, V4, V5];
+// 허가 기록의 미사용 만료(worker.md 구현 중 변경 122, 개인정보보호법 제21조): 더하기만 한다.
+// allowlist.last_login_at: 그 채널의 마지막 로그인·refresh 회전·허가 시각(하루에 한 번만 쓴다, allowlist.ts touchLastLogin).
+// 기존 행은 배포 시각이 아니라 남아 있는 사용 흔적으로 채운다: max(added_at, 그 채널 세션의 last_seen_at 최댓값).
+// NULL로 두고 added_at만 보면 오래전에 허가돼 지금도 쓰는 채널이 배포 직후 첫 청소에서 지워지고(세션 가드가 막지 못하는 세션 없는 채널),
+// 배포 시각으로 채우면 이미 1년 넘게 안 쓴 채널을 1년 더 둔다. 세션 표는 만료 뒤 30일 안에 지워지므로 이 흔적이 가진 가장 늦은 사용 시각이다.
+// 읽는 쪽은 COALESCE(last_login_at, added_at)로 본다: V5로 되돌린 동안 넣은 행은 이 열이 NULL이다
+const V6 = `
+ALTER TABLE allowlist ADD COLUMN last_login_at INTEGER;
+UPDATE allowlist SET last_login_at = max(added_at, COALESCE((SELECT max(s.last_seen_at) FROM session s WHERE s.channel_id = allowlist.channel_id), 0))
+`;
+
+export const MIGRATIONS: readonly string[] = [V1, V2, V3, V4, V5, V6];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
 export type MigrateResult = { readonly from: number; readonly to: number; readonly ahead: boolean };

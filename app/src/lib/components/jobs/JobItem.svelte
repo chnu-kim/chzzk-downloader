@@ -282,6 +282,8 @@
   .job-pct {
     flex: none;
     width: var(--pct-w);
+    /* 퍼센트는 한 줄(DC-86 86-3). 폭은 글자 크기를 따라 40 → 52 → 80 */
+    white-space: nowrap;
     text-align: end;
     font-weight: var(--weight-regular);
   }

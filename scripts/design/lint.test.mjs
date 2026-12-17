@@ -250,6 +250,19 @@ test('DX9: 컨트롤에는 height 대신 min-height', () => {
   assert.deepEqual(decl('height: var(--row-h)', 'design/ui.css', '.row'), ['DX9 height: var(--row-h)']);
 });
 
+test('DL15: 글자를 품은 컨트롤의 위아래 여백은 높이 토큰 계산만', () => {
+  assert.deepEqual(decl('padding: 0 var(--space-12)', 'design/ui.css', '.btn'), ['DL15 padding: 0 var(--space-12)']);
+  assert.deepEqual(decl('padding-block: 0', 'design/ui.css', '.select'), ['DL15 padding-block: 0']);
+  assert.deepEqual(decl('padding-block: var(--space-4)', 'design/ui.css', '.field'), ['DL15 padding-block: var(--space-4)']);
+  assert.deepEqual(decl('padding-top: var(--space-4)', 'design/ui.css', '.field-wrap > input'), ['DL15 padding-top: var(--space-4)']);
+  assert.deepEqual(decl('padding-block: calc((var(--control-h) - var(--leading-body)) / 4)', 'design/ui.css', '.btn'), []);
+  assert.deepEqual(decl('padding-block: calc((var(--control-h-sm) - var(--leading-body)) / 4)', 'design/ui.css', '.btn-sm'), []);
+  assert.deepEqual(decl('padding-inline: var(--space-12)', 'design/ui.css', '.btn'), []);
+  // 다른 클래스·컴포넌트 파일은 대상 밖
+  assert.deepEqual(decl('padding: 0', 'design/ui.css', '.icon-btn'), []);
+  assert.deepEqual(decl('padding: 0', COMP, '.btn'), []);
+});
+
 test('DX13: 오버레이에 color-mix(… transparent) 금지', () => {
   assert.deepEqual(decl('background: color-mix(in srgb, var(--scrim) 50%, transparent)', 'design/ui.css', '.drop-overlay'), [
     'DX13 background: color-mix(in srgb, var(--scrim) 50%, transparent)',

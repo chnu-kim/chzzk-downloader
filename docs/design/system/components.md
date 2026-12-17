@@ -367,6 +367,7 @@ type DialogProps = {
   primary: DialogAction;                                  // 오른쪽 끝 · 채움 · Enter · 기본 포커스 · 안전한 쪽(아무것도 바꾸지 않는 결과)
   secondary?: DialogAction & { tone?: 'neutral' | 'danger' };   // 왼쪽 · 실행 쪽. danger면 버튼 줄 왼쪽 끝(margin-inline-end: auto), neutral이면 primary 옆
   onclose: () => void;                                    // Esc·[×] 없음·바깥 닫기 없음. 어떤 action도 부르지 않고 닫기만 한다. 결과는 primary와 같다
+  opener?: 'user' | 'app';                                // 연 쪽(DIALOG_OPENER). app이면 첫 포커스 링을 표식으로 강제한다(접근성 문단)
   children?: Snippet;                                     // 본문. 없으면 aria-describedby도 없다(A-PRIM-D2)
 };
 ```
@@ -378,7 +379,7 @@ type DialogProps = {
 
 **치수**: 폭 `--dialog-w` 440, `max-width: calc(100% - 2 * var(--edge))`, `max-height: calc(100% - 2 * var(--edge))`(넘치면 본문만 스크롤, 제목·버튼 줄은 고정 — Windows 텍스트 225%의 CSS 231px 높이에서도 버튼이 보인다), 패딩 `--space-20`, 제목→본문 `--space-12`, 본문→버튼 `--space-20`, 버튼 gap `--gap-sibling`, 버튼 줄 `justify-content: flex-end; flex-wrap: wrap`(x-large에서 두 버튼이 한 줄에 안 들어가면 다음 줄, 라벨 안 줄바꿈은 없음). 제목 안 외부 문자열은 `clipGraphemes(NOTIFY_TITLE_MAX_GRAPHEMES)`로 자르고 원문은 본문 첫 줄에 둔다(`content.md` §13).
 
-**접근성**: 열리면 **늘** `primary`에 프로그램 포커스(`:focus-visible` 휴리스틱에 맡겨 포인터로 열면 링이 안 보이고 키보드로 열면 보인다, `A-VIS-26`), Tab 가둠(`focus.ts` 하나), 닫으면 연 요소로 복귀, scrim 클릭으로 닫지 않는다(brief §6.7-2, `A-DRIFT-K15`), 모달 둘 겹침 금지(런타임 assert + `frontend`, 뒤에 온 요청은 대기열). Esc keydown은 `isComposing || keyCode === 229`면 무시(`G-IME-R4`). `aria-labelledby` 제목, `aria-describedby`는 본문이 있을 때만.
+**접근성**: 열리면 **늘** `primary`에 프로그램 포커스. 첫 포커스 링은 연 쪽을 따른다(DC-09 09.4): 사람이 연 것(`opener="user"`, 기본)은 `:focus-visible` 휴리스틱에 맡겨 포인터로 열면 링이 안 보이고 키보드로 열면 보인다(`A-VIS-26`). 앱이 스스로 연 것(`opener="app"`: D1 창 닫기 요청·D3 이전 설정, 뒤에 D9)은 휴리스틱에 기대지 않고 첫 포커스 요소에 표식 `data-focus-ring`을 달아 링을 그리고(`app.css` `[data-focus-ring]:focus`, 포커스가 떠나면 뗀다), 어휘는 `vocab.ts` `DIALOG_OPENER`. Tab 가둠(`focus.ts` 하나), 닫으면 연 요소로 복귀, scrim 클릭으로 닫지 않는다(brief §6.7-2, `A-DRIFT-K15`), 모달 둘 겹침 금지(런타임 assert + `frontend`, 뒤에 온 요청은 대기열). Esc keydown은 `isComposing || keyCode === 229`면 무시(`G-IME-R4`). `aria-labelledby` 제목, `aria-describedby`는 본문이 있을 때만.
 
 **모달 층(D67, RE-3)**: body 직속 이동·나머지 inert·연 요소로 포커스 복귀는 공용 `ui/modalLayer.ts`가 한다(구간 편집 화면 §2.33 Sheet도 같은 것을 쓴다). 열린 층의 스택을 갖고 층이 붙거나 떨어질 때마다 "맨 위 층 말고 body의 모든 자식은 inert"를 처음부터 다시 계산하므로 층이 생긴 역순으로 닫히지 않아도 앱이 inert로 남지 않는다(층이 붙기 전부터 있던 inert는 기억해 되돌린다). 길게 누른 Esc(`e.repeat`)는 `preventDefault`·`stopPropagation`만 하고 닫지 않는다(한 층만 닫는다, RE16).
 
@@ -748,7 +749,7 @@ Worker: 없다.
 | Switch | 켜짐 트랙 `Highlight` + 손잡이 `Canvas`, 꺼짐 트랙 `Canvas` + 1px `CanvasText` + 손잡이 `CanvasText` | — | 손잡이 이동 `--motion-fast` 유지(피드백) |
 | RadioGroup | 선택 행 `outline: 1px solid Highlight`, 점 `CanvasText` 테두리, 선택 점 `CanvasText` | `--separator`→`--fg` | — |
 | Disclosure·Menu·Dialog·Toast·Surface | 그룹·행 `1px solid CanvasText`, 떠 있는 것(`Menu`·`Dialog`·`Toast`) `2px solid CanvasText`(그림자는 사라진다) | — | 등장·퇴장 1ms(토큰) |
-| Notice | `1px solid CanvasText`, 아이콘 `currentColor` = `CanvasText`. 톤은 아이콘 모양(ⓘ·⚠·⊗)이 전한다 | 면 유지, 글자 `--fg` | — |
+| Notice | `1px solid CanvasText`, 아이콘은 톤 색을 남기지 않고 `color: inherit`로 곁 글자와 같은 시스템 색(토스트 포함, DC-12 12.1). 톤은 아이콘 모양(ⓘ·⚠·⊗)이 전한다 | 면 유지, 글자 `--fg` | — |
 | ProgressBar | 트랙 `1px solid CanvasText`, 채움 `Highlight`, `paused` 채움 `GrayText` + 오른쪽 `2px solid CanvasText` [잠정], `failed` 채움 `CanvasText`(+ 행의 ⊗), `waiting`·null 줄무늬는 `1px dashed CanvasText` 테두리로 대체(gradient none) | `1px solid var(--fg)` 테두리 | `--progress-tween` 1ms |
 | Badge·Kbd·FieldRow 라벨 | `1px solid CanvasText`(배지·kbd), 라벨은 `CanvasText` | — | — |
 | Spinner·Icon·DropOverlay | `currentColor`, 오버레이 `2px dashed CanvasText` | — | Spinner `animation: none`, 호 유지 |
@@ -968,3 +969,5 @@ Worker: 없다.
 37. **(d) 컴포넌트 구조는 바뀌지 않았다.** 문구 단계가 `ui/`와 `ui.css`를 건드린 곳은 없다. `DropOverlay`의 라벨은 `url.dropHere`(옛 drop.hint 이름은 content §15.1이 정정했다). 작업 행 접근 이름은 `aria-label={job.title}` 그대로다(`content.md` §19-20).
 38. **(①-6, 앱 app.md 구현 중 변경 84) ErrorAlert의 L2를 Notice `help` prop으로 그린다.** 따로 `ErrorAlert` 컴포넌트를 두지 않은 지금 구조에서 L2 "도움말 보기: {주제}"를 그리는 가장 작은 자리다. `help`가 있으면 Notice 루트의 마지막 자식 `div.notice-help`(`flex: 1 0 100%`, 본문 열에 맞춰 `padding-inline-start: calc(var(--icon-md) + var(--space-8))`) 안에 Button `ghost sm` + `edge-start btn-inline`(로그인 화면 [개인정보 처리방침]과 같은 링크형) 하나를 둔다. 동작 버튼 줄(`.notice-actions`)과 라이브 영역(`.notice-text`) 밖이라 버튼 수(≤ 3)에 들지 않고 낭독에 섞이지 않는다. `row`에는 타입으로 없다.
 39. **(D69, 앱 app.md 구현 중 변경 128) Notice에 `details` 슬롯을 더했다.** 새 버전 배너가 "이번 버전에서 바뀐 점" 접는 목록을 동작 줄 아래에 두는 자리다. `details`가 있으면 Notice 루트의 `.notice-actions` 뒤·`.notice-help` 앞 자식 `div.notice-details`(`flex: 1 0 100%`, `help`와 같이 본문 열에 맞춘 `padding-inline-start`)에 그린다. 라이브 영역(`.notice-text`) 밖이라 펼치고 접어도 알림이 다시 읽히지 않고, `row`에는 타입으로 없다. 원천은 `design/ui.css`의 `.notice-details`다. forced-colors는 기존 Disclosure 행(§3)이 덮는다.
+40. **(UI 개편 M1, DC-09·DC-12) 대화상자 첫 포커스 링과 forced 막.** Dialog에 `opener`(`DIALOG_OPENER` = `user`·`app`)를 더했다. 앱이 연 대화상자(CloseGuard D1·LegacyFound D3)는 첫 포커스에 `data-focus-ring`을 달아 링을 강제한다(표식 이름은 구현이 정했다. 불리언 prop은 DP2가 막아 어휘 prop으로 했다). forced에서 `.scrim`은 칠하지 않는다(`background: transparent`, 알파 0). 대화상자 2px `CanvasText` 테두리와 뒤 `inert`는 이미 있었다. 상태 아이콘은 forced에서 `.notice > .icon { color: inherit }`. 갤러리 대화상자 줄은 `DIALOG_OPENER:user`·`app` 두 줄로 나뉘고 [진행 중 대화상자](창 닫기 꼴)가 `app` 예다.
+41. **(UI 개편 M1, DC-86) 글자를 품은 컨트롤의 위아래 여백.** `.btn`·`.btn-sm`·`.btn-lg`·`.field`·`.field-wrap > input`·`.select`의 `padding-block`은 `calc((높이 토큰 - 행간 토큰) / 4)`이다(foundations §5.1·§12-30, DL15). `.field-wrap`은 테두리 상자에 [보기] 아이콘 단추(`--control-h-sm`)가 들어 있어 상자 대신 안의 입력칸이 여백을 갖는다(상자에 두면 단추 때문에 기본 높이가 28을 넘는다). `.select-wrap`이 부모에 늘어나면 `.select`도 따라 는다(`flex: 1 1 auto`, 화살표가 상자 밖에 남던 하네스 `layout/select-arrow`). `.select` 오른쪽 여백은 화살표 아이콘 토큰으로 잰다(`calc(8 + --icon-sm + 8)`, 기본 32 그대로): 아이콘이 글자 크기를 따라 커지므로 고정 32면 큰 글자에서 화살표가 글자 자리에 들어온다. 카드 제목은 `app.css` `.clamp-2`로 두 줄이고 큰 글자에서 풀린다(ADR-0048).

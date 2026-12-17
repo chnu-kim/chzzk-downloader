@@ -70,7 +70,9 @@
   flex: none;
   min-height: var(--control-h);
   min-width: var(--hit-min);
-  padding: 0 var(--space-12);
+  /* 위아래 여백은 높이 토큰에서(DC-86 86-2, foundations §5.1). 한 줄 높이는 min-height가 정한다 */
+  padding-block: calc((var(--control-h) - var(--leading-body)) / 4);
+  padding-inline: var(--space-12);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-control);
   background: var(--surface);
@@ -90,11 +92,13 @@
 }
 .btn-sm {
   min-height: var(--control-h-sm);
-  padding: 0 var(--space-8);
+  padding-block: calc((var(--control-h-sm) - var(--leading-body)) / 4);
+  padding-inline: var(--space-8);
 }
 .btn-lg {
   min-height: var(--control-h-lg);
-  padding: 0 var(--space-20);
+  padding-block: calc((var(--control-h-lg) - var(--leading-title)) / 4);
+  padding-inline: var(--space-20);
   font-size: var(--text-title);
   line-height: var(--leading-title);
   font-weight: var(--weight-strong);
@@ -108,7 +112,7 @@
   color: var(--on-accent);
 }
 .btn.btn-ghost {
-  padding: 0 var(--space-6);
+  padding-inline: var(--space-6);
   background: transparent;
   border-color: transparent;
 }
@@ -259,7 +263,8 @@
   width: 100%;
   min-width: 0;
   min-height: var(--control-h);
-  padding: 0 var(--space-8);
+  padding-block: calc((var(--control-h) - var(--leading-body)) / 4);
+  padding-inline: var(--space-8);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-control);
   background: var(--surface);
@@ -305,7 +310,9 @@
   flex: 1 1 auto;
   align-self: stretch;
   min-width: 0;
-  padding: 0 0 0 var(--space-8);
+  /* 테두리는 상자(.field-wrap)가 갖고 글자는 이 입력칸이 품는다: 위아래 여백은 여기서 높이 토큰으로 */
+  padding-block: calc((var(--control-h) - var(--leading-body)) / 4);
+  padding-inline: var(--space-8) 0;
   border: 0;
   background: transparent;
   color: var(--fg);
@@ -359,7 +366,9 @@
   max-width: 100%;
   text-overflow: ellipsis;
   min-height: var(--control-h);
-  padding: 0 var(--space-32) 0 var(--space-8);
+  padding-block: calc((var(--control-h) - var(--leading-body)) / 4);
+  /* 오른쪽 = 화살표 자리(오른쪽 8 + 아이콘 + 글자와 8). 아이콘이 글자 크기 단계를 따르므로 고정 32가 아니라 아이콘 토큰으로 잰다(기본 32) */
+  padding-inline: var(--space-8) calc(var(--space-8) + var(--icon-sm) + var(--space-8));
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-control);
   background: var(--surface);
@@ -368,6 +377,10 @@
   font-size: var(--text-body);
   line-height: var(--leading-body);
   font-weight: var(--weight-regular);
+}
+/* wrap이 부모(세로 flex 등)에 늘어나면 선택 상자도 함께 늘어 화살표가 상자 안에 남는다 */
+.select-wrap > .select {
+  flex: 1 1 auto;
 }
 .select-wrap > .icon {
   position: absolute;
@@ -1389,6 +1402,15 @@
   .dialog,
   .notice-toast {
     border: 2px solid CanvasText;
+  }
+  /* 막은 칠하지 않는다(DC-12 12.2): 대화상자는 네 변 2px 테두리, 뒤는 inert(modalLayer) */
+  .scrim {
+    background: transparent;
+  }
+  /* 상태 아이콘(문제·경고·정보·성공)은 작성자 색을 남기지 않고 곁 글자와 같은 시스템 색(DC-12 12.1).
+     svg는 forced에서 부모 색만 물려받으므로(preserve-parent-color) inherit로 글자 색을 따른다 */
+  .notice > .icon {
+    color: inherit;
   }
   .switch {
     background: Canvas;

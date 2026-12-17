@@ -81,6 +81,7 @@
 
 <ConfirmDialog
   {open}
+  opener="app"
   title={t(hasLive ? 'dialog.closeLive.title' : 'dialog.close.title')}
   body={t(allLive ? 'dialog.closeLive.allBody' : hasLive ? 'dialog.closeLive.body' : 'dialog.close.body', { n: running })}
   onclose={keep}

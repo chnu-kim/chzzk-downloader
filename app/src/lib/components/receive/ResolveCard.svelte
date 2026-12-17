@@ -328,7 +328,7 @@
       <Badge kind="adult" />
     {/if}
   </div>
-  <h3 id="card-title" class="video-title" tabindex="-1" data-focus-container bind:this={titleEl}>{view.meta.title}</h3>
+  <h3 id="card-title" class="video-title clamp-2" tabindex="-1" data-focus-container bind:this={titleEl}>{view.meta.title}</h3>
   <p class="meta">
     {#each metaParts(view) as part, i (i)}
       {#if i > 0}<span aria-hidden="true">·</span>{/if}<span class="num">{part}</span>
@@ -427,11 +427,7 @@
     font-size: var(--text-title);
     line-height: var(--leading-title);
     font-weight: var(--weight-strong);
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    overflow: hidden;
+    /* 두 줄 제한은 app.css .clamp-2(글자 크기 크게·아주 크게에서는 풀린다, DC-86 86-4) */
     overflow-wrap: anywhere;
   }
   .meta {

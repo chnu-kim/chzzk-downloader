@@ -18,7 +18,7 @@
 
 <div class="settings-section">
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-  <h2 id={titleId} tabindex={focusable ? -1 : undefined} bind:this={headingEl}>{title}</h2>
+  <h2 id={titleId} tabindex={focusable ? -1 : undefined} data-focus-container={focusable ? true : undefined} bind:this={headingEl}>{title}</h2>
   <Surface variant="group" aria-labelledby={titleId}>
     {@render children()}
   </Surface>

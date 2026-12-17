@@ -247,6 +247,16 @@
   --text-display: 22px;
   --leading-display: 28px;
   --leading-read: 26px;
+  --control-h-sm: 32px;
+  --control-h: 36px;
+  --icon-sm: 20px;
+  --icon-md: 26px;
+  --switch-w: 70px;
+  --switch-h: 32px;
+  --switch-knob: 26px;
+  --radio-size: 20px;
+  --badge-h: 24px;
+  --pct-w: 52px;
 }
 :root:where([data-text-scale="x-large"]) {
   --text-caption: 24px;
@@ -258,6 +268,16 @@
   --text-display: 34px;
   --leading-display: 44px;
   --leading-read: 40px;
+  --control-h-sm: 48px;
+  --control-h: 56px;
+  --icon-sm: 32px;
+  --icon-md: 40px;
+  --switch-w: 108px;
+  --switch-h: 48px;
+  --switch-knob: 40px;
+  --radio-size: 32px;
+  --badge-h: 36px;
+  --pct-w: 80px;
 }
 
 /* [contrast] 대비 증가. 다크 블록 뒤라 다크에서도 이긴다 */
@@ -278,6 +298,14 @@
     --control-h-lg: 44px;
     --row-h: 44px;
     --hit-min: 40px;
+  }
+}
+
+/* [text-scale-coarse] 글자 크기 × 터치: 둘 중 큰 값. coarse 블록 뒤에 온다 */
+@media (any-pointer: coarse) {
+  :root:where([data-text-scale="x-large"]) {
+    --control-h-sm: 48px;
+    --control-h: 56px;
   }
 }
 

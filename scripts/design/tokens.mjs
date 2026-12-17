@@ -19,7 +19,7 @@ export const OUTPUTS = {
   ui: 'app/src/styles/ui.css',
   worker: 'worker/src/http/site-css.generated.ts',
 };
-export const SECTIONS = ['root', 'dark-media', 'dark-theme', 'theme-scheme', 'window-inactive', 'reading', 'text-scale', 'contrast', 'coarse', 'reduce'];
+export const SECTIONS = ['root', 'dark-media', 'dark-theme', 'theme-scheme', 'window-inactive', 'reading', 'text-scale', 'contrast', 'coarse', 'text-scale-coarse', 'reduce'];
 
 const UI_SRC = 'design/ui.css';
 const SITE_SRC = 'worker/src/http/site.css';
@@ -157,8 +157,9 @@ export function loadModel(root) {
     let overrides = {};
     let rootless = false;
     let noCss = false;
+    let scales = false;
     if (node.$extensions !== undefined) {
-      const e = checkExt(node.$extensions, where, ['dark', 'overrides', 'rootless', 'noCss']);
+      const e = checkExt(node.$extensions, where, ['dark', 'overrides', 'rootless', 'noCss', 'textScale']);
       if (file === 'ref' && (e.dark !== undefined || e.overrides !== undefined)) throw new Error(`${where}: ref 토큰에는 dark·overrides를 쓸 수 없다`);
       if (e.dark !== undefined) {
         checkValue(node.$type, e.dark, `${where} dark`);
@@ -172,15 +173,18 @@ export function loadModel(root) {
         }
         overrides = e.overrides;
       }
-      for (const k of ['rootless', 'noCss']) if (e[k] !== undefined && e[k] !== true) throw new Error(`${where}: ${k}는 true만 쓴다`);
+      for (const k of ['rootless', 'noCss', 'textScale']) if (e[k] !== undefined && e[k] !== true) throw new Error(`${where}: ${k}는 true만 쓴다`);
       rootless = e.rootless === true;
       noCss = e.noCss === true;
+      scales = e.textScale === true;
+      // 글자 배율을 따르는 크기(foundations §3.2·§5, ADR-0047): size 파일의 px 치수만
+      if (scales && (file !== 'size' || node.$type !== 'dimension' || aliasOf(node.$value) !== null)) throw new Error(`${where}: textScale은 size 파일의 px 치수(별칭 아님)에만 쓴다`);
       if (rootless && overrides.reading === undefined) throw new Error(`${where}: rootless 토큰은 overrides.reading이 있어야 한다`);
       if (noCss && Object.keys(overrides).length > 0) throw new Error(`${where}: noCss 토큰에는 overrides를 쓸 수 없다`);
     }
     const name = cssName(path);
     if (byName.has(name)) throw new Error(`${where}: CSS 이름 ${name}이 ${byName.get(name).path}와 겹친다`);
-    const t = { name, path, file, type: node.$type, value: node.$value, description: node.$description, dark, overrides, rootless, noCss };
+    const t = { name, path, file, type: node.$type, value: node.$value, description: node.$description, dark, overrides, rootless, noCss, scales };
     tokens.push(t);
     byName.set(name, t);
     byPath.set(path, t);
@@ -350,6 +354,31 @@ export function textScaleValues(model, k) {
     out.push([`--text-${role}`, `${size}px`], [`--leading-${role}`, `${lead}px`]);
   }
   out.push(['--leading-read', `${Math.round(base('--leading-read') * k)}px`]);
+  // 글자를 품은 컨트롤과 그 옆 아이콘·표시(원천 textScale 표지, ADR-0047): 크기 = 가장 가까운 짝수(px 유지)
+  for (const t of model.tokens) if (t.scales) out.push([t.name, `${scaledSize(t.value.value, k)}px`]);
+  return out;
+}
+
+/** 배율 치수: 기본 × 배율에 가장 가까운 짝수 */
+export const scaledSize = (px, k) => 2 * Math.round((px * k) / 2);
+
+/**
+ * 글자 크기 × 터치(any-pointer: coarse): 둘 다 바꾸는 토큰은 큰 값을 쓴다(DC-86 86-1).
+ * coarse 블록이 text-scale 블록 뒤라 같은 특이도에서 이기므로, 배율 값이 터치 값보다 큰 것만 coarse 뒤에서 다시 적는다.
+ * 반환 [[배율 키, [[이름, 값]…]]…](빈 배율은 뺀다)
+ */
+export function textScaleCoarseValues(model) {
+  const out = [];
+  for (const [key, k] of Object.entries(model.textScale)) {
+    const decls = [];
+    for (const t of model.tokens) {
+      const c = t.overrides.coarse;
+      if (!t.scales || c === undefined || aliasOf(c) !== null) continue;
+      const s = scaledSize(t.value.value, k);
+      if (s > c.value) decls.push([t.name, `${s}px`]);
+    }
+    if (decls.length) out.push([key, decls]);
+  }
   return out;
 }
 
@@ -387,6 +416,11 @@ function sectionBlocks(model) {
     'text-scale': block('text-scale', '앱 글자 크기 설정. 배율에서 유도한다', textScaleRules),
     contrast: block('contrast', '대비 증가. 다크 블록 뒤라 다크에서도 이긴다', media('(prefers-contrast: more)', rule(':root:where(*)', need('contrast', withOverride('contrast'))))),
     coarse: block('coarse', '터치(2-in-1). any-pointer만 본다', media('(any-pointer: coarse)', rule(':root:where(*)', need('coarse', withOverride('coarse'))))),
+    'text-scale-coarse': block(
+      'text-scale-coarse',
+      '글자 크기 × 터치: 둘 중 큰 값. coarse 블록 뒤에 온다',
+      media('(any-pointer: coarse)', need('text-scale-coarse', textScaleCoarseValues(model)).flatMap(([key, decls]) => rule(`:root:where([data-text-scale="${key}"])`, decls))),
+    ),
     reduce: block('reduce', '움직임 줄이기: 이동·크기는 1ms, 눌림 피드백·불투명도는 남긴다', media('(prefers-reduced-motion: reduce)', rule(':root:where(*)', need('reduce', withOverride('reduce'))))),
   };
 }
@@ -518,7 +552,7 @@ export function stripCssComments(css) {
 /** 배포 CSS 크기(UTF-8 바이트). 글자 수가 아니다 */
 export const cssBytes = (css) => Buffer.byteLength(css, 'utf8');
 
-const APP_SECTIONS = ['root', 'dark-media', 'dark-theme', 'theme-scheme', 'window-inactive', 'text-scale', 'contrast', 'coarse', 'reduce'];
+const APP_SECTIONS = ['root', 'dark-media', 'dark-theme', 'theme-scheme', 'window-inactive', 'text-scale', 'contrast', 'coarse', 'text-scale-coarse', 'reduce'];
 const WORKER_SECTIONS = ['root', 'dark-media', 'dark-theme', 'theme-scheme', 'window-inactive', 'reading', 'contrast', 'coarse', 'reduce'];
 
 export function generate(root) {

@@ -332,7 +332,8 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   flex: none;
   min-height: var(--control-h);
   min-width: var(--hit-min);
-  padding: 0 var(--space-12);
+  padding-block: calc((var(--control-h) - var(--leading-body)) / 4);
+  padding-inline: var(--space-12);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-control);
   background: var(--surface);
@@ -347,11 +348,13 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
 }
 .btn-sm {
   min-height: var(--control-h-sm);
-  padding: 0 var(--space-8);
+  padding-block: calc((var(--control-h-sm) - var(--leading-body)) / 4);
+  padding-inline: var(--space-8);
 }
 .btn-lg {
   min-height: var(--control-h-lg);
-  padding: 0 var(--space-20);
+  padding-block: calc((var(--control-h-lg) - var(--leading-title)) / 4);
+  padding-inline: var(--space-20);
   font-size: var(--text-title);
   line-height: var(--leading-title);
   font-weight: var(--weight-strong);
@@ -419,7 +422,8 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   width: 100%;
   min-width: 0;
   min-height: var(--control-h);
-  padding: 0 var(--space-8);
+  padding-block: calc((var(--control-h) - var(--leading-body)) / 4);
+  padding-inline: var(--space-8);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-control);
   background: var(--surface);
@@ -715,6 +719,9 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   .disclosure > summary,
   .disclosure-toggle {
     color: ButtonText;
+  }
+  .notice > .icon {
+    color: inherit;
   }
   .radio {
     border-color: CanvasText;
@@ -2476,4 +2483,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "c4bb4b12bb7b6d9b";
+export const SITE_CSS_HASH = "91918cd7535b3850";

@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TOAST_MS } from '../../timing';
 import { toasts } from '../../stores/toast.svelte';
@@ -9,6 +11,8 @@ import { leaveMotion } from './focus';
 import DialogHarness from './test/DialogHarness.svelte';
 import NoticeHarness from './test/NoticeHarness.svelte';
 import Toast from './Toast.svelte';
+
+const SRC = join(__dirname, '..', '..', '..');
 
 /** inert가 아닌 층(대화상자가 열린 동안 사용자가 닿는 곳) */
 function liveLayer(): HTMLElement {
@@ -70,6 +74,34 @@ describe('Dialog', () => {
     expect(returnFocus).toHaveBeenCalledTimes(1);
     expect(stay).toHaveFocus();
     stay.remove();
+  });
+
+  it('opener="app"이면 첫 포커스에 링 표식을 달고 포커스가 떠나면 뗀다, 기본(user)은 표식이 없다(DC-09 09.4)', async () => {
+    const base = { title: '확인', body: '본문', primary: { id: 'ok', label: '확인', onclick: () => {} }, secondary: { id: 'run', label: '실행', onclick: () => {} }, onclose: () => {} };
+    const app = render(ConfirmDialog, { ...base, open: true, opener: 'app' });
+    const ok = screen.getByRole('button', { name: '확인' });
+    await waitFor(() => expect(ok).toHaveFocus());
+    expect(ok).toHaveAttribute('data-focus-ring');
+    screen.getByRole('button', { name: '실행' }).focus();
+    expect(ok).not.toHaveAttribute('data-focus-ring');
+    ok.focus();
+    expect(ok).not.toHaveAttribute('data-focus-ring');
+    await app.rerender({ ...base, open: false, opener: 'app' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    app.unmount();
+
+    const user = render(ConfirmDialog, { ...base, open: true });
+    await waitFor(() => expect(screen.getByRole('button', { name: '확인' })).toHaveFocus());
+    expect(screen.getByRole('button', { name: '확인' })).not.toHaveAttribute('data-focus-ring');
+    await user.rerender({ ...base, open: false });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    user.unmount();
+  });
+
+  it('앱이 스스로 여는 대화상자(D1 창 닫기·D3 이전 설정)는 opener="app"이다', () => {
+    const src = (rel: string) => readFileSync(join(SRC, rel), 'utf8');
+    expect(src('lib/components/app/CloseGuard.svelte')).toMatch(/<ConfirmDialog[^>]*\sopener="app"/);
+    expect(src('lib/components/settings/LegacyFound.svelte')).toMatch(/<Dialog[^>]*\sopener="app"/);
   });
 
   it('inert 아닌 층에 .btn-primary가 정확히 1개이고 DOM 마지막 버튼이다', async () => {

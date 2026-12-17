@@ -150,6 +150,7 @@ W3C Design Tokens Community Group Format Module **2025.10**(https://www.designto
 | DL12 | `:hover` 규칙이 `display`·`visibility`·`opacity`·`width`·`height`·`min-*`·`max-*`를 바꾸지 않음(`G-INPUT-IN1`) | — | D21 |
 | DL13 | 컴포넌트 CSS 안 `@media (pointer`·`(hover`·`(any-pointer`·`(width`·`(min-width`·`(max-width` 금지. 폭 쿼리는 허용 파일(앱 `app/src/styles/tokens.css`·`app/src/styles/layout.css`, Worker `worker/src/http/site.css`·생성물)만. `layout.css`의 `@media (max-width: 599px)` 블록과 `:root[data-text-scale="x-large"]` 접두 블록은 선언이 같아야 한다(foundations §8) | 허용 파일 | foundations §5.1(`G-INPUT-IN5`·`G-INPUT-IN6`)·§8 |
 | DL14 | 선 굵기: `border*`·`outline*`의 길이는 `1px`·`2px`·`0`만(`0.5px`·`1.5px`·`3px` 금지). 예외: `--icon-stroke: 1.5px` 정의(생성물) | — | foundations §6.2·§9 |
+| DL15 | 글자를 품은 컨트롤(`design/ui.css`의 `.btn`·`.btn-sm`·`.btn-lg`·`.btn.btn-ghost`·`.field`·`.field-wrap > input`·`.select`)의 위아래 여백: `padding` 단축·`padding-top/bottom` 금지, `padding-block`은 `calc((var(--control-h*) - var(--leading-*)) / n)`만 | — | foundations §5.1·§12-30, DC-86 86-2 |
 
 **(나) 소스 스캔** — 마크업·스크립트:
 

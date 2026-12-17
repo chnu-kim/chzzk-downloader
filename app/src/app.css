@@ -63,8 +63,11 @@ button {
   cursor: default;
 }
 
-/* 포커스 링은 전역 한 줄이다. 컴포넌트는 재정의하지 않는다(components.md §0.3, README D20) */
-:focus-visible {
+/* 포커스 링은 전역 한 줄이다. 컴포넌트는 재정의하지 않는다(components.md §0.3, README D20).
+   [data-focus-ring]: 앱이 스스로 연 대화상자의 첫 포커스는 UA 휴리스틱과 무관하게 링을 그린다(DC-09 09.4, Dialog opener="app").
+   표식은 포커스가 떠나면 Dialog가 뗀다 */
+:focus-visible,
+[data-focus-ring]:focus {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
@@ -96,6 +99,20 @@ button {
   text-overflow: ellipsis;
   overflow-wrap: normal;
   min-width: 0;
+}
+/* 두 줄 말줄임(카드 제목). 글자 크기 크게·아주 크게에서는 줄 제한을 푼다(DC-86 86-4, foundations §3.5) */
+.clamp-2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+:root[data-text-scale] .clamp-2 {
+  display: block;
+  -webkit-line-clamp: none;
+  line-clamp: none;
+  overflow: visible;
 }
 
 /* 화면에는 없고 스크린 리더만 읽는 글. 1px 리터럴 대신 2px 토큰 상자를 잘라 숨긴다(design-lint DL2) */

@@ -37,6 +37,7 @@
 <Dialog
   open={c != null}
   title={t('dialog.legacy.title')}
+  opener="app"
   onclose={later}
   primary={{ id: 'later', label: t('common.later'), onclick: later }}
   secondary={{ id: 'import', label: t('dialog.legacy.import'), loading: busy, onclick: () => void doImport() }}

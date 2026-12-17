@@ -1109,15 +1109,17 @@
     align-items: center;
     padding: var(--space-16) var(--space-16) var(--space-8);
   }
+  /* 영상 자리는 자르지 않는다(overflow 없음): 안의 영상·자리(.stage)가 포커스를 받으면 링(바깥 2px)이 상자 밖에 온전히 그려진다
+     (DC-09 09.2). 모서리는 안의 요소가 반경을 물려받아 둥글게 한다 */
   .videobox {
     flex: none;
     width: 100%;
     aspect-ratio: 16 / 9;
     border-radius: var(--radius-control);
     background: var(--surface-2);
-    overflow: hidden;
   }
   .stage {
+    border-radius: inherit;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1126,6 +1128,7 @@
     overflow: auto;
   }
   .player {
+    border-radius: inherit;
     display: block;
     width: 100%;
     height: 100%;

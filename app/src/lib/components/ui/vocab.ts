@@ -15,6 +15,8 @@ export const SKELETON_VARIANT = ['line', 'title', 'control', 'row'] as const;
 export const PAGE_CONTAINER_VARIANT = ['content', 'reading'] as const;
 /** Menu 트리거 모양(prop 이름은 trigger) */
 export const MENU_TRIGGER = ['icon', 'text'] as const;
+/** 대화상자를 연 쪽(Dialog prop opener, DC-09 09.4): 사람의 동작(user) 또는 앱 스스로(app: 창 닫기 요청·시작 때 찾은 것 등) */
+export const DIALOG_OPENER = ['user', 'app'] as const;
 
 // ---- 의미·크기·종류·진행 상태
 export const TONE = ['neutral', 'info', 'warning', 'danger'] as const;
@@ -37,6 +39,7 @@ export type EmptyStateVariant = (typeof EMPTY_STATE_VARIANT)[number];
 export type SkeletonVariant = (typeof SKELETON_VARIANT)[number];
 export type PageContainerVariant = (typeof PAGE_CONTAINER_VARIANT)[number];
 export type MenuTrigger = (typeof MENU_TRIGGER)[number];
+export type DialogOpener = (typeof DIALOG_OPENER)[number];
 export type Tone = (typeof TONE)[number];
 export type Size = (typeof SIZE)[number];
 export type Kind = (typeof KIND)[number];

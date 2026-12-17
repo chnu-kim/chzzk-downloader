@@ -331,6 +331,18 @@ test('DT11: reduce·coarse·contrast·text-scale 블록 값', () => {
   assert.deepEqual(names, ['coarse --row-h', 'contrast --border-strong', 'reduce --motion-fast', 'text-scale large --text-body']);
 });
 
+test('DT11: 글자 크기 × 터치는 큰 값(text-scale-coarse 절이 coarse 뒤에서 이긴다)', () => {
+  const fns = { textScaleValues: (_m, k) => [['--control-h', k === 1.3 ? '36px' : '56px']] };
+  const ts = ':root:where([data-text-scale="large"]) { --control-h: 36px; }\n:root:where([data-text-scale="x-large"]) { --control-h: 56px; }';
+  const root = ':root { --control-h: 28px; --control-h-sm: 24px; --control-h-lg: 36px; --row-h: 36px; --toolbar-h: 44px; --hit-min: 24px; }';
+  const fix = '@media (any-pointer: coarse) {\n  :root:where([data-text-scale="x-large"]) { --control-h: 56px; }\n}';
+  // 생성물 순서: text-scale → coarse → text-scale-coarse
+  const ok = target('app/src/styles/tokens.css', { root, 'text-scale': ts, coarse: BLOCKS.coarse, 'text-scale-coarse': fix });
+  assert.deepEqual(texts(dt11(ctxOf({ app: ok, fns, model: model() }))).filter((x) => x.startsWith('text-scale-coarse')), []);
+  const bad = target('app/src/styles/tokens.css', { root, 'text-scale': ts, coarse: BLOCKS.coarse });
+  assert.deepEqual(texts(dt11(ctxOf({ app: bad, fns, model: model() }))).filter((x) => x.startsWith('text-scale-coarse')), ['text-scale-coarse x-large --control-h']);
+});
+
 // ───────────── DT12 ─────────────
 
 test('DT12: --font-sans는 system-ui로 시작, @font-face·url(·@import 없음', () => {

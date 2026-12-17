@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { composite, oklchToSrgb, parseHex, toHex } from './contrast.mjs';
-import { HEADER, OUTPUTS, ROOT, SECTIONS, cssName, cssValue, generate, loadModel, main, resolveColor, siteCssOf, splitSections, stripCssComments, textScaleValues } from './tokens.mjs';
+import { HEADER, OUTPUTS, ROOT, SECTIONS, cssName, cssValue, generate, loadModel, main, resolveColor, scaledSize, siteCssOf, splitSections, stripCssComments, textScaleCoarseValues, textScaleValues } from './tokens.mjs';
 
 // CI(GITHUB_ACTIONS=true)에서도 기본 출력 형식(file:line: DT1:)을 보도록 끈다. ::error 형식은 그 테스트가 직접 켠다.
 delete process.env.GITHUB_ACTIONS;
@@ -151,15 +151,35 @@ test('text-scale 유도값이 foundations 3.2 표와 같다', () => {
   assert.deepEqual(large, {
     '--text-caption': 16, '--leading-caption': 20, '--text-body': 17, '--leading-body': 22,
     '--text-title': 20, '--leading-title': 26, '--text-display': 22, '--leading-display': 28, '--leading-read': 26,
+    // DC-86: 컨트롤·아이콘 크기(가장 가까운 짝수)
+    '--control-h-sm': 32, '--control-h': 36, '--icon-sm': 20, '--icon-md': 26,
+    '--switch-w': 70, '--switch-h': 32, '--switch-knob': 26, '--radio-size': 20, '--badge-h': 24, '--pct-w': 52,
   });
   const xl = px(textScaleValues(m, 2));
   assert.deepEqual(xl, {
     '--text-caption': 24, '--leading-caption': 30, '--text-body': 26, '--leading-body': 34,
     '--text-title': 30, '--leading-title': 38, '--text-display': 34, '--leading-display': 44, '--leading-read': 40,
+    '--control-h-sm': 48, '--control-h': 56, '--icon-sm': 32, '--icon-md': 40,
+    '--switch-w': 108, '--switch-h': 48, '--switch-knob': 40, '--radio-size': 32, '--badge-h': 36, '--pct-w': 80,
   });
   assert.deepEqual(textScaleValues(m, 1.3).map(([n]) => n), [
     '--text-caption', '--leading-caption', '--text-body', '--leading-body', '--text-title', '--leading-title', '--text-display', '--leading-display', '--leading-read',
+    '--control-h-sm', '--control-h', '--icon-sm', '--icon-md', '--switch-w', '--switch-h', '--switch-knob', '--radio-size', '--badge-h', '--pct-w',
   ]);
+  // 배율을 따르지 않는 크기는 블록에 없다(툴바·행·랜딩 CTA·누름 최소)
+  for (const n of ['--toolbar-h', '--row-h', '--control-h-lg', '--hit-min']) assert.ok(!textScaleValues(m, 2).some(([x]) => x === n), n);
+});
+
+test('글자 크기 × 터치: 배율 값이 큰 것만 coarse 뒤에서 다시 쓴다(coarse + 아주 크게 56·48)', () => {
+  const m = loadModel(ROOT);
+  assert.equal(scaledSize(24, 1.3), 32);
+  assert.equal(scaledSize(18, 1.3), 24);
+  assert.equal(scaledSize(28, 1.3), 36);
+  assert.equal(scaledSize(54, 1.3), 70);
+  assert.deepEqual(textScaleCoarseValues(m), [['x-large', [['--control-h-sm', '48px'], ['--control-h', '56px']]]]);
+  const tokens = generate(ROOT).files[OUTPUTS.tokens];
+  const sec = splitSections(tokens).find((x) => x.name === 'text-scale-coarse');
+  assert.ok(sec && sec.text.includes('@media (any-pointer: coarse) {\n  :root:where([data-text-scale="x-large"]) {\n    --control-h-sm: 48px;\n    --control-h: 56px;\n  }\n}'));
 });
 
 // ---- (마) 값 → CSS ----
@@ -195,7 +215,7 @@ test('생성물: 머리줄·절 표지 순서·서식, 앱에는 reading 없음,
     assert.ok(tokens.includes('\n  --space-8: 8px;\n'));
     assert.ok(tokens.includes('  color-scheme: light dark;\n'));
     const appNames = splitSections(tokens).map((s) => s.name);
-    assert.deepEqual(appNames, ['root', 'dark-media', 'dark-theme', 'theme-scheme', 'window-inactive', 'text-scale', 'contrast', 'coarse', 'reduce']);
+    assert.deepEqual(appNames, ['root', 'dark-media', 'dark-theme', 'theme-scheme', 'window-inactive', 'text-scale', 'contrast', 'coarse', 'text-scale-coarse', 'reduce']);
     assert.ok(appNames.every((n) => SECTIONS.includes(n)));
     assert.ok(!tokens.includes('data-scale="reading"') && !tokens.includes('--text-hero'));
 
@@ -336,6 +356,8 @@ const BAD = [
   ['최상위 키', 'space', (j) => { j.extra = {}; }, /최상위 키/],
   ['rootless에 reading 없음', 'type', (j) => { delete j.type.text['text-hero'].$extensions['io.github.chnu-kim.chzzk'].overrides; }, /rootless/],
   ['textScale 없음', 'type', (j) => { delete j.type.$extensions; }, /textScale/],
+  ['textScale 표지가 true 아님', 'size', (j) => { j.size['icon-sm'].$extensions['io.github.chnu-kim.chzzk'].textScale = 1; }, /true만/],
+  ['textScale 표지가 size 밖', 'layout', (j) => { const k = Object.keys(j.layout).find((n) => j.layout[n].$type === 'dimension'); j.layout[k].$extensions = { 'io.github.chnu-kim.chzzk': { textScale: true } }; }, /size 파일/],
   ['대비 쌍의 없는 토큰', 'contrast', (j) => { j.light[0] = ['nope', 'bg', 4.5]; }, /sys 색 토큰 nope/],
   ['대비 쌍 합성 바탕의 없는 토큰', 'contrast', (j) => { j.light[0] = ['fg', 'bg+nope', 4.5]; }, /sys 색 토큰 nope/],
   ['대비 쌍 모양', 'contrast', (j) => { j.light[0] = ['fg', 'bg']; }, /모양/],

@@ -89,6 +89,7 @@ const MSG = {
   DX7: 'navigator.clipboard.readText( 금지',
   DX8: 'prefers-contrast: less·custom 금지',
   DX9: '컨트롤에 height 선언 금지(min-height만)',
+  DL15: '글자를 품은 컨트롤의 위아래 여백은 높이 토큰 계산 calc((var(--control-h*) - var(--leading-*)) / n)만(padding 단축·리터럴 금지)',
   DX10: '로딩 표시는 useDelayedLoading 경유, setTimeout에 숫자 리터럴 금지',
   DX11: '조사 선택 함수 금지',
   DX12: 'role="alert" 리터럴은 Notice.svelte에만',
@@ -381,6 +382,9 @@ function calcSpans(value) {
 }
 
 const RADIO_RING = 'inset 0 0 0 4px var(--surface)';
+/** DL15: 글자를 품은 컨트롤의 기본 규칙 selector(design/ui.css). 상태 규칙은 여백을 바꾸지 않는다 */
+const TEXT_CONTROLS = new Set(['.btn', '.btn-sm', '.btn-lg', '.btn.btn-ghost', '.field', '.field-wrap > input', '.select']);
+const TEXT_CONTROL_PADDING = /^calc\(\(var\(--control-h(?:-sm|-lg)?\) - var\(--leading-[a-z]+\)\) \/ [1-9]\d*\)$/;
 const STATE_SELECTOR_RE = /:(?:active|hover|focus|focus-visible|checked|disabled)(?![\w-])|\[(?:open|aria-[\w-]+|disabled|data-)/;
 const HOVER_RE = /:hover(?![\w-])/;
 const FOCUS_RE = /:focus(?:-visible)?(?![\w-])/;
@@ -540,6 +544,9 @@ function checkCss(rel, css, startLine, add) {
 
       // DX9
       if (prop === 'height' && controlSel) at('DX9');
+
+      // DL15: 글자를 품은 컨트롤(.btn·입력칸·Select)의 위아래 여백은 높이 토큰에서 만든다(DC-86 86-2, foundations §5.1)
+      if (rel === UI_CSS && TEXT_CONTROLS.has(sel.replace(/\s+/g, ' ').trim()) && /^padding(?:-block(?:-start|-end)?|-top|-bottom)?$/.test(prop) && !(prop === 'padding-block' && TEXT_CONTROL_PADDING.test(value))) at('DL15');
 
       // DX13
       if (dropOverlay && /color-mix\(.*transparent/i.test(value)) at('DX13');

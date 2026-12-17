@@ -78,7 +78,7 @@
 | 창 제목 | `VOD 클립 다운로더`. 부제·"비공식"·버전을 붙이지 않는다. 작업 수·퍼센트를 제목에 넣지 않는다 | g-id §2(창 제목은 짧게, 고지는 정보 화면), 제목 진행 표시는 브라우저 탭 관습이고 OS에는 Dock·작업 표시줄이 있다(§8) | `tauri`(`title` 고정) |
 | 툴바 | `components.md` §2.28 Toolbar: 높이 `--toolbar-h`(44px [취향], ADR-0009), 스크롤 영역 밖. 왼쪽 [마크(`--icon-md` 20) + "VOD 클립 다운로더"(`--text-body` 13px, `--weight-strong` 600)], 오른쪽 [계정 ▾]·[설정]. 마크는 D33 결과물이 나오기 전까지 **이름만**. 설정 화면에서도 [설정] 자리를 비우지 않는다(`aria-current="page"`) | 사용자 결정 2(README §3-5). 이름을 그리는 이유: Linux 일부 창 관리자·전체 화면에서 타이틀바가 숨으면 앱 이름이 어디에도 없다(`J-Q2`). HIG 툴바 "앱 이름 금지"(`E-APPLE-25`)는 **창 제목이 있는 전제**라 Linux 사례에는 맞지 않는다고 판단했다 → README P1 예외로 ADR-0001 §결정에 기록, D62 과업 V5 | `frontend`(툴바 이름 렌더·화면별 구성), `design-gallery` |
 | 툴바 안쪽 정렬 | 본문 열(`--content-max`)과 같은 기준선 | foundations §8 "열 기준" | `R1` |
-| 비활성 창 | macOS에서 창이 비활성이면 `html[data-window-active="false"]`. 토큰 재정의는 foundations §10 한 줄뿐(`--accent-soft` → `--surface-2`, selector `:root:where(…)`) | HIG 비활성 창 선택 회색(`E-APPLE-13`) | `frontend`(속성 토글), `tauri`(Focused 이벤트 → 속성) |
+| 비활성 창 | macOS에서 창이 비활성이면 `html[data-window-active="false"]`. 토큰 재정의는 foundations §10 한 줄뿐(`--accent-soft` → `--surface-2`, selector `:root:where(…)`). 채운 주 단추·스위치·링·라디오 점·링크 색은 그대로이고 새 항목 강조(`.item.new`)도 같은 토큰이라 회색이 된다(UI 개편 DC-10 현행 유지) | HIG 비활성 창 선택 회색(`E-APPLE-13`). AppKit `NSColor.unemphasizedSelectedContentBackgroundColor`(macOS 10.14+) 원문 1차 확인(2026-12-17): "The color to use for selected and unemphasized content … when the window containing the content is not key" — 비활성 창에서 바뀌는 것이 선택 면이라는 근거 | `frontend`(속성 토글), `tauri`(Focused 이벤트 → 속성) |
 | 창 그림자·투명·vibrancy | 쓰지 않는다. `transparent`·`windowEffects`·window-vibrancy 금지 | `transparent`는 macOS private API, vibrancy는 Linux 미지원(v-desk §2.4), 콘텐츠 층에 Liquid Glass 금지(`E-APPLE-15`) | `tauri`(키 없음), `deny`/`machete`(크레이트 없음) |
 
 ---
@@ -278,6 +278,7 @@ app.md 52행 "작업 표시줄 진행률은 없다"를 바꾸는 결정이다(ap
 | 규칙 | 근거 | 강제 |
 |---|---|---|
 | 포커스는 `outline`이므로 자동으로 살아 있다(D20). `box-shadow` 링은 사라진다(현재 코드가 그렇다, P0 F1) | `E-KO-B6` 실측, g-a11y §3.3 | `design-lint`, `design-gallery`(forced 에뮬레이션 axe) |
+| 상태 아이콘은 곁 글자와 같은 시스템 색(작성자 색 없음), 대화상자 막은 칠하지 않는다(알파 0, 대화상자 2px `CanvasText` 테두리 + 뒤 `inert`). 매핑은 foundations §2.7 | DC-12, rb-A-67~69(고대비 표에 오류용 시스템 색 없음) | 하네스(추가 예정 `forced-icon/author-color`·`forced-scrim/fill`), §21 M15 |
 | `GrayText`는 비활성 전용. 보조 글자는 `CanvasText` | Microsoft 금지 목록(g-a11y §3.2) | `design-lint`(forced 블록 grep) |
 | `forced-color-adjust: none` 금지 | `G-A11Y-OS3`(텍스트 backplate까지 끈다) | `design-lint` |
 | Windows 대비 테마 4종(Aquatic·Desert·Dusk·Night sky)에서 사람이 한 번 본다 | 에뮬레이션은 팔레트가 하나 | §21 M15 |
@@ -299,7 +300,7 @@ app.md 52행 "작업 표시줄 진행률은 없다"를 바꾸는 결정이다(ap
 
 | OS 설정 | 웹뷰 반영 | 우리 규칙 | 근거 | 강제 |
 |---|---|---|---|---|
-| 앱 안 글자 크기 | `:root[data-text-scale="large"|"x-large"]`가 글자·행간 토큰만 재정의(×1.3 / ×2.0, foundations §3.2 [잠정]). 컨트롤은 `min-height`라 따라 늘어난다 | 설정 › 보기 › 글자 크기(기본/크게/아주 크게). 웹뷰 줌 대신 이것이 WCAG 1.4.4 수단 | D28, macOS에 Dynamic Type 없음(`E-APPLE-08`), g-input(크기 토큰은 글자와 분리) | `design-tokens`, `design-gallery`(x-large 720×520 리플로우) |
+| 앱 안 글자 크기 | `:root[data-text-scale="large"|"x-large"]`가 글자·행간 토큰과 글자를 품은 컨트롤·아이콘·라디오·스위치·배지·퍼센트 칸 크기 토큰을 재정의(×1.3 / ×2.0, foundations §3.2·§5.1 [잠정], ADR-0047). Windows OS 텍스트 크기(아래 행)는 WebView2가 래스터 배율로 컨트롤·아이콘까지 키우므로 두 설정의 결과를 맞춘 것이다 | 설정 › 보기 › 글자 크기(기본/크게/아주 크게). 웹뷰 줌 대신 이것이 WCAG 1.4.4 수단 | D28, macOS에 Dynamic Type 없음(`E-APPLE-08`), g-input(크기 토큰은 글자와 분리) | `design-tokens`, `design-gallery`(x-large 720×520 리플로우) |
 | Windows 설정 › 텍스트 크기(최대 225%) | WebView2 래스터 배율 = DPI × 텍스트 배율. **CSS 뷰포트가 줄어든다**(폭·높이 모두). Tauri `LogicalSize`는 이를 반영하지 않는다(#5437 계획 없음) | 최소 창 720×520이 225%에서 CSS 약 **320×231** [추정]. 그 안에서 가로 스크롤 없이 모든 기능이 되게 한다(WCAG 1.4.10). 좁은 레이아웃은 `layout.css`의 두 블록(`max-width: 599px` + `x-large`, foundations §8)이 덮고 대화상자는 `max-height` + 본문 스크롤(`components.md` §2.10) | `G-A11Y-OS13`·`OS14`, foundations §8 | `design-gallery`(320×231 리플로우), §21 M16(실기 100·150·225%) |
 | Windows 디스플레이 배율 | `devicePixelRatio` | 선 1·2px, outline 포커스(foundations §6.2). 스냅샷은 `--force-device-scale-factor` | g-scale §2 실측 | `design-shots`(DPR 1·2) |
 | macOS | 시스템 "큰 텍스트" 설정이 없다 | 앱 안 설정이 유일한 수단 | g-a11y §4.1 | — |
@@ -610,6 +611,7 @@ OS별로 **달라지는 모든 것**은 이 표에 있다. 여기 없는 것은 
 | M26 | NVDA·JAWS(+ 센스리더 가능하면) 브라우즈 모드에서 작업 목록 행 ↑↓·Space·Enter·Delete가 roving 처리기에 닿는지, 포커스 모드로 바꿨을 때는 닿는지. 행 이름 "‘제목’: 상태, N퍼센트"가 읽히는지. grid 전환이 필요한지 기록 | — | ○ | — | §12.2, D70 |
 | M27 | 화면 낭독기(VoiceOver / NVDA·Narrator + WebView2 / Orca)로 설정 화면에 있는 동안 완료 토스트, 키보드 Delete 뒤 되돌리기 토스트(‘되돌리기’ 버튼·Ctrl+Z 안내), 새 버전 배너·업데이트 받는 중(25% 단위), 설정 저장 실패(assertive)가 한 번씩 읽히는지. Delete 뒤 6초가 지나도 토스트가 남는지, 입력칸 밖 Mod+Z가 되돌리는지, 입력칸 안 Mod+Z는 글 되돌리기인지. 대화상자·구간 편집 화면이 열린 동안에도 25% 틱·토스트·배너가 읽히는지(상주 영역은 inert 밖). **macOS: 기본 메뉴 "실행 취소"(⌘Z)가 있는 상태에서 입력칸 밖 ⌘Z가 웹뷰 keydown에 닿는지**(닿으면 macOS도 `a11y.noticeUndo`를 켠다) | ○ | ○ | ○ | §4.3·§12, D70 |
 | M28 | 포커스를 둔 받는 중 행이 25%·50%를 넘을 때 행 이름 변경과 25% 틱 낭독이 두 번 들리는지(VoiceOver·NVDA). 두 번이면 README §6-20의 조치 | ○ | ○ | △ | §12.2, D70 |
+| M29 | macOS 비활성 창 라이트·다크 캡처: 선택 면만 회색이고 채운 단추·링·라디오 점·링크는 그대로(UI 개편 T10.3), 포커스 링·대화상자 첫 포커스(키보드·포인터·앱이 연 D1) WebKit에서 1회(T09.6) | ○ | — | — | §20, patterns §9 F-11 |
 
 ---
 

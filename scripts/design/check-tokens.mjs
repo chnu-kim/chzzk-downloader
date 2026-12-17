@@ -25,7 +25,7 @@ const WORKER_GENERATED = OUTPUTS.worker;
 const APP_GENERATED = [OUTPUTS.tokens, OUTPUTS.ui];
 
 /** 토큰 값을 담는 절. ui·site는 뺀다 */
-export const TOKEN_SECTIONS = ['root', 'dark-media', 'dark-theme', 'theme-scheme', 'window-inactive', 'reading', 'text-scale', 'contrast', 'coarse', 'reduce'];
+export const TOKEN_SECTIONS = ['root', 'dark-media', 'dark-theme', 'theme-scheme', 'window-inactive', 'reading', 'text-scale', 'contrast', 'coarse', 'text-scale-coarse', 'reduce'];
 
 /** Worker 소스에서만 세는 토큰(앱에는 정의가 없다) */
 const WORKER_ONLY = new Set([
@@ -648,6 +648,21 @@ export function dt11(ctx) {
     const scale = ctx.model.textScale?.[k];
     const want = new Map(ctx.fns.textScaleValues(ctx.model, scale));
     compare(`text-scale ${k}`, declMap(rules), want);
+  }
+  // 글자 크기 × 터치(DC-86 86-1): 터치가 바꾸는 토큰이 배율도 따르면 캐스케이드 결과는 max(터치 값, 배율 값)이다
+  const rules = cascadeRules(ctx.app);
+  const base = evalCascade(rules, { scheme: 'light', theme: 'none' });
+  const baseCoarse = evalCascade(rules, { scheme: 'light', theme: 'none', coarse: true });
+  for (const k of ['large', 'x-large']) {
+    const got = evalCascade(rules, { scheme: 'light', theme: 'none', textScale: k, coarse: true });
+    for (const [name, val] of ctx.fns.textScaleValues(ctx.model, ctx.model.textScale?.[k] ?? 1)) {
+      const c = pxNumber(resolveValue(baseCoarse, name));
+      const s = pxNumber(val);
+      if (c === null || s === null || resolveValue(base, name) === resolveValue(baseCoarse, name)) continue;
+      const want = `${Math.max(s, c)}px`;
+      const have = resolveValue(got, name);
+      if (have !== want) out.push(v('DT11', file, 0, `text-scale-coarse ${k} ${name}`, `${k} + 터치에서 ${name}가 ${want}(터치·배율 중 큰 값)이어야 한다: ${have}`));
+    }
   }
   return out;
 }

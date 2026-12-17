@@ -34,4 +34,7 @@ export const CONDS: Cond[] = [
   { name: 'w720-s1.5-dark', vp: W720, dpr: 1.5, scheme: 'dark' },
   // DF-X02: 320×231(e2e/screens-data.ts V320, 화면 갤러리의 좁은 환경). 256보다 낮아 고정 줄이 높이를 먹는 것을 본다
   { name: 'w320-h231-light', vp: { width: 320, height: 231 }, dpr: 1, scheme: 'light' },
+  // UI 개편 Y4: 앱 글자 크기 아주 크게 × 좁은 창(e2e screens-data의 '아주 크게 320 다크'·'아주 크게 720'). 이 조합이 없어 D3 단추가 상자 밖으로 나간 것을 놓쳤다
+  { name: 'text-xlarge-w320-h231', vp: { width: 320, height: 231 }, dpr: 1, scheme: 'dark', textScale: 'x-large' },
+  { name: 'text-xlarge-w720', vp: W720, dpr: 1, scheme: 'light', textScale: 'x-large' },
 ];

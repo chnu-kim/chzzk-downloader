@@ -8,6 +8,13 @@
   box-sizing: border-box;
 }
 
+/* 요소 하나의 값 --p(style: 디렉티브, DL7)는 그 요소에서만 읽는다: 자식으로 물려주지 않는다.
+   .main이 토스트 높이를 --p로 받아도 안의 진행 막대(scaleX(var(--p, 0)))가 그 값을 물려받지 않게(UI 개편 Y4) */
+@property --p {
+  syntax: "*";
+  inherits: false;
+}
+
 /* 루트 16px 고정(ADR-0002). 글자 크기 설정은 data-text-scale 토큰 블록이 맡는다 */
 html {
   font-size: 16px;

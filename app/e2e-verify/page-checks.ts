@@ -3,6 +3,8 @@
 //
 // 판정 근거(WCAG 2.2):
 //   overflow     1.4.10 Reflow — 문서·고정 층·요소가 뷰포트 밖으로 가로로 나가거나, 고정 층이 세로로 잘려 스크롤로도 닿지 않는다
+//   dialog       1.4.10·1.4.4 — 대화상자 안 글자·컨트롤이 상자 밖으로 나가는데 상자가 스크롤되지 않는다(child-outside), 상자 안 스크롤 영역이
+//                내용이 있는데 한 줄도 안 보일 만큼 눌렸다(scroll-collapsed). 아주 크게 320×231 D3 사례(UI 개편 Y4)
 //   one-line     1.4.4 Resize Text·1.4.10 — 한 줄이어야 하는 요소(숫자·퍼센트·버튼 라벨·배지·단축키)가 감기거나 넘치거나 잘린다
 //   forced-text  1.4.3/1.4.11(+ Windows 고대비 계약) — forced-colors에서 글자 색이 글자 받침(backplate = Canvas) 또는 배경과 같아 안 보인다
 //   target-size  2.5.8 Target Size (Minimum) — 24×24 CSS px 하한(간격·인라인 예외를 적용)
@@ -374,6 +376,50 @@ export function installHelpers(): void {
     out.examined['target-size'] = list.length;
   };
 
+  // ───────── (a2) 대화상자 상자 ─────────
+  const dialogBox = (out: StaticResult) => {
+    let n = 0;
+    const scrollsY = (cs: CSSStyleDeclaration) => cs.overflowY === 'auto' || cs.overflowY === 'scroll';
+    const focusable = 'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
+    for (const d of document.querySelectorAll('[role="dialog"], [role="alertdialog"], dialog[open]')) {
+      if (!shown(d) || srOnly(d)) continue;
+      const dr = d.getBoundingClientRect();
+      const boxScrolls = scrollsY(getComputedStyle(d));
+      const reported: Element[] = [];
+      for (const el of d.querySelectorAll('*')) {
+        if (!shown(el) || srOnly(el)) continue;
+        if (el.closest('svg')) continue;
+        const ownText = [...el.childNodes].some((c) => c.nodeType === Node.TEXT_NODE && c.textContent?.trim());
+        if (!el.matches(focusable) && !ownText) continue;
+        n++;
+        if (boxScrolls || reported.some((r) => r.contains(el))) continue;
+        // 상자와 이 요소 사이 조상이 자르거나 스크롤하면 그 조상의 일이다(아래 scroll-collapsed·clip이 본다)
+        let inner = false;
+        for (let a = el.parentElement; a && a !== d; a = a.parentElement) if (clips(getComputedStyle(a), 'y') || clips(getComputedStyle(a), 'x')) inner = true;
+        if (inner) continue;
+        const r = el.getBoundingClientRect();
+        const outBy = Math.max(dr.top - r.top, r.bottom - dr.bottom, dr.left - r.left, r.right - dr.right);
+        if (outBy <= 1) continue;
+        reported.push(el);
+        out.findings.push({ check: 'dialog', kind: 'child-outside', sc: '1.4.10/1.4.4', selector: sel(el), name: name(el).slice(0, 30), value: `대화상자 상자(${Math.round(dr.top)}~${Math.round(dr.bottom)}) 밖으로 ${Math.round(outBy)}px(요소 ${Math.round(r.top)}~${Math.round(r.bottom)}), 상자는 스크롤되지 않음` });
+      }
+      for (const s of [d, ...d.querySelectorAll('*')]) {
+        const cs = getComputedStyle(s);
+        if (!scrollsY(cs) && cs.overflowY !== 'hidden') continue;
+        // 화면 읽기 전용(.sr-only: 1×1px·clip)은 일부러 눌린 것이다. srOnly()는 높이만 0인 것도 거르므로 여기서는 두 변 모두·clip으로 본다
+        if (!s.textContent?.trim() || !s.isConnected) continue;
+        const sr = s.getBoundingClientRect();
+        if ((sr.width <= 2 && sr.height <= 2) || cs.clip.startsWith('rect') || (cs.clipPath !== 'none' && cs.clipPath !== '')) continue;
+        n++;
+        const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2;
+        if (s.scrollHeight > s.clientHeight + 1 && s.clientHeight < lh) {
+          out.findings.push({ check: 'dialog', kind: 'scroll-collapsed', sc: '1.4.10/1.4.4', selector: sel(s), name: name(s).slice(0, 30), value: `대화상자 안 ${cs.overflowY} 영역 높이 ${s.clientHeight}px < 한 줄 ${Math.round(lh)}px인데 내용 ${s.scrollHeight}px` });
+        }
+      }
+    }
+    out.examined.dialog = n;
+  };
+
   const staticChecks = (opts: { oneLine: string[]; targets: string }): StaticResult => {
     const out: StaticResult = {
       findings: [],
@@ -389,6 +435,7 @@ export function installHelpers(): void {
       },
     };
     overflow(out);
+    dialogBox(out);
     oneLine(out, opts.oneLine);
     forcedText(out);
     targetSize(out, opts.targets);

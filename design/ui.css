@@ -861,6 +861,19 @@
   white-space: normal;
   text-align: start;
 }
+/* 버튼 줄(대화상자·편집 화면 머리 .actions, 알림 .notice-actions)의 단추는 라벨이 줄 폭보다 길 때만 라벨 안에서 줄을 바꾼다
+   (단축키 칩은 다음 줄로). 아주 크게 320×231의 "업데이트하고 다시 시작"·"네이버 로그인 정보 넣기…"·"구간 적용하기 Ctrl+Enter"가
+   가로로 넘쳤다: 가로 스크롤 0 우선, .notice-help > .btn과 같은 예외(UI 개편 Y4). 들어가면 한 줄 그대로 */
+.actions > .btn,
+.notice-actions > .btn {
+  max-width: 100%;
+  white-space: normal;
+}
+.actions > .btn .btn-label,
+.notice-actions > .btn .btn-label {
+  flex-wrap: wrap;
+  justify-content: center;
+}
 :where(.notice).tone-warning {
   background: var(--warning-soft);
 }

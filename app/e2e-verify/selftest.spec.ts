@@ -31,6 +31,31 @@ test('넘침: 고정 층이 뷰포트를 넘으면 잡고, max-width로 줄인 �
   expect(r.examined.overflow).toBeGreaterThan(0);
 });
 
+// 아주 크게 320×231 D3 모양: 상자 max-height 안에서 제목·단추 줄은 줄지 않고 본문만 0으로 눌려 단추가 상자 밖으로 나간다(UI 개편 Y4)
+const dialogHtml = (cls: string, boxStyle: string) => `<div style="position:fixed;inset:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center">
+    <div class="${cls}" role="dialog" aria-modal="true" style="display:flex;flex-direction:column;width:280px;max-height:calc(100% - 40px);padding:20px;box-sizing:border-box;${boxStyle}">
+      <h2 style="flex:none;margin:0;font-size:32px;line-height:40px">예전 설정을 가져올까요?</h2>
+      <div class="${cls}-body" style="flex:1 1 auto;min-height:0;overflow-y:auto;margin-top:12px;line-height:24px">예전 버전에서 찾은 설정을 이 앱으로 옮겨요. 저장 위치와 받기 설정이 함께 옮겨져요.</div>
+      <div style="flex:none;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:20px">
+        <button class="${cls}-a" style="height:56px;font-size:26px">가져오기</button><button class="${cls}-b" style="height:56px;font-size:26px">나중에 하기</button>
+      </div></div></div>`;
+
+test('대화상자: 본문이 눌려 단추가 상자 밖으로 나가면 잡고, 상자째 스크롤하는 쌍둥이·넉넉한 창은 잡지 않는다', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 231 });
+  const bad = await run(page, dialogHtml('bad', ''));
+  expect(has(bad.findings, 'dialog', 'child-outside', /bad-[ab]/)).toBe(true);
+  expect(has(bad.findings, 'dialog', 'scroll-collapsed', /bad-body/)).toBe(true);
+  expect(bad.examined.dialog).toBeGreaterThan(0);
+  // 고친 모양: 상자 전체가 스크롤, 본문은 흐름 안(좁은 레이아웃 layout.css)
+  const good = await run(page, dialogHtml('good', 'overflow-y:auto').replace('flex:1 1 auto;min-height:0;overflow-y:auto', 'flex:none').replace('</h2>', '<span class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap">화면 읽기 전용 설명 문장</span></h2>'));
+  // 화면 읽기 전용 글(.sr-only)은 눌린 스크롤 영역이 아니다
+  expect(good.findings.filter((f) => f.check === 'dialog')).toEqual([]);
+  // 넉넉한 창에서는 고치기 전 모양도 결함이 아니다(본문만 스크롤하는 기본 레이아웃)
+  await page.setViewportSize({ width: 720, height: 520 });
+  const roomy = await run(page, dialogHtml('roomy', ''));
+  expect(roomy.findings.filter((f) => f.check === 'dialog')).toEqual([]);
+});
+
 test('넘침: 문서 가로 스크롤을 잡는다', async ({ page }) => {
   const r = await run(page, `<div style="width:600px">넓은 본문</div>`);
   expect(has(r.findings, 'overflow', 'doc-scroll', /html|body/)).toBe(true);
@@ -167,6 +192,9 @@ test('고정 줄: 붙은 머리·바닥 줄이 높이의 절반 넘게 먹으면
       <p style="height:600px">긴 내용</p><div style="position:sticky;bottom:0;height:${h}px;background:#eee">바닥</div></div>`);
   expect(hit(await page2(70), 'sticky', 'budget', /\.sc/)).toBe(true);
   expect(hit(await page2(30), 'sticky', 'budget', /\.sc/)).toBe(false);
+  // 바깥 영역을 내려야 보이는(지금 뷰포트 밖) 안쪽 스크롤 영역은 띠를 재지 않는다
+  const below = await run2(page, `<div style="height:300px"></div><div class="inner" style="height:80px;overflow:auto"><div style="position:sticky;top:0;height:60px;background:#eee">머리</div><p style="height:400px">긴 내용</p></div>`);
+  expect(hit(below, 'sticky', 'budget', /\.inner/)).toBe(false);
 });
 
 test('고정 줄: 위에 붙은 줄의 아랫변이 글자 줄을 가로지르면 잡고, 줄 아래에서 시작하는 글자는 잡지 않는다', async ({ page }) => {

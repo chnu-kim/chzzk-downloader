@@ -317,16 +317,21 @@
 />
 
 <style>
+  /* 좁은 창·큰 글자에서 [완료 항목 지우기]가 자리를 다 먹으면 다음 줄로 내려간다: 제목은 낱말 가운데서 끊지 않는다("다운/로드", UI 개편 Y4) */
   .list-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
+    /* 버튼은 늘 끝에 붙는다(내려가도). 한 줄일 때는 제목의 auto 여백이 사이를 채운다 */
+    justify-content: flex-end;
     gap: var(--gap-sibling);
     min-height: var(--control-h-sm);
     margin-bottom: var(--gap-label);
   }
   .list-title {
     margin: 0;
+    margin-inline-end: auto;
+    white-space: nowrap;
     font-size: var(--text-body);
     line-height: var(--leading-body);
     font-weight: var(--weight-strong);

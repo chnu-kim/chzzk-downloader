@@ -394,6 +394,8 @@ export function installHelpers2(): void {
       const isDoc = s === document.scrollingElement || s === document.documentElement;
       const sr = isDoc ? new DOMRect(0, 0, vw, vh) : s.getBoundingClientRect();
       if (!isDoc && s.scrollHeight <= s.clientHeight + 1) continue;
+      // 뷰포트 밖(바깥 스크롤 영역을 내려야 보이는) 안쪽 스크롤 영역은 지금 띠가 없다: 바깥 영역을 스크롤해 닿는다(아주 크게 320 편집 화면의 .stage)
+      if (!isDoc && (sr.top >= vh || sr.bottom <= 0)) continue;
       if (isDoc && (document.scrollingElement?.scrollHeight ?? 0) <= vh + 1) continue;
       n++;
       let top = Math.max(sr.top, 0);

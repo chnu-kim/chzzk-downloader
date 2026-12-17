@@ -61,6 +61,12 @@ export const ALLOW: Allow[] = [
     reason: '오류 Notice 도움말 링크 버튼은 주제 이름이 길어 좁은 창·큰 글자에서 줄을 바꾸도록 정했다(ui.css .notice-help > .btn white-space: normal, 가로 스크롤 0 우선). 1차 실행 표본: card-not-own 320',
   },
   {
+    check: 'one-line',
+    kind: 'wrap',
+    selector: /div\.(notice-)?actions(:nth-of-type\(\d+\))? > button\.btn/,
+    reason: '버튼 줄(.actions·.notice-actions) 단추 라벨이 줄 폭보다 길면 줄을 바꾸도록 정했다(ui.css .actions > .btn·.notice-actions > .btn white-space: normal, 가로 스크롤 0 우선, .notice-help와 같은 예외, UI 개편 Y4). 표본: D5 [업데이트하고 다시 시작]·[네이버 로그인 정보 넣기…]·[구간 적용하기 Ctrl+Enter] 아주 크게 320×231',
+  },
+  {
     check: 'dialog',
     kind: 'esc',
     selector: /div\.fullsheet/,

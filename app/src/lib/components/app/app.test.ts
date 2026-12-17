@@ -228,6 +228,12 @@ describe('열과 스크롤 영역', () => {
     // 높이는 Toaster가 잰 값(jsdom에서는 0)을 --p로 받는다
     toasts.height = 87;
     await waitFor(() => expect(room.style.getPropertyValue('--p')).toBe('87px'));
+    // 포커스 여백도 같은 높이를 쓴다: .main이 --p로 받고(물려주지 않는 @property) scroll-padding이 max(한 줄, 잰 높이)
+    expect(main.style.getPropertyValue('--p')).toBe('87px');
+    const css = readFileSync(resolve(__dirname, '../../../App.svelte'), 'utf8');
+    expect(css).toMatch(/\.main\.has-toast\s*\{[^}]*scroll-padding-bottom:\s*calc\(max\(var\(--row-h\), var\(--p\)\) \+ 2 \* var\(--edge\)\)/);
+    const app = readFileSync(resolve(__dirname, '../../../app.css'), 'utf8');
+    expect(app).toMatch(/@property --p \{\s*syntax: "\*";\s*inherits: false;\s*\}/);
     toasts.clear();
     await waitFor(() => expect(main.querySelector('.toast-room')).toBeNull());
   });
@@ -264,6 +270,28 @@ describe('좁은 창·큰 글자(UI 개편 Y4)', () => {
     // 기본 레이아웃은 그대로 고정
     expect(rule(ui, '.urlbar')).toMatch(/position: sticky/);
     expect(rule(ui, '.card-footer')).toMatch(/position: sticky/);
+  });
+
+  it('좁은 레이아웃 두 블록 모두 대화상자 상자 전체가 스크롤되고 본문은 흐름 안이다, 기본은 본문만 스크롤(Y4 D3)', () => {
+    const narrow = layout.slice(layout.indexOf('@media (max-width: 599px)'), layout.indexOf(':root[data-text-scale="x-large"]'));
+    expect(narrow).toMatch(/\.dialog \{\s*overflow-y: auto;/);
+    expect(narrow).toMatch(/\.dialog-body \{\s*flex: none;\s*overflow-y: visible;/);
+    expect(rule(layout, ':root[data-text-scale="x-large"] .dialog')).toMatch(/overflow-y: auto/);
+    expect(rule(layout, ':root[data-text-scale="x-large"] .dialog-body')).toMatch(/flex: none;\s*overflow-y: visible/);
+    expect(rule(ui, '.dialog-body')).toMatch(/overflow-y: auto/);
+    // 상자보다 긴 단추 라벨은 줄을 바꾼다(가로 스크롤 0)
+    const btn = rule(ui, '.actions > .btn,\n.notice-actions > .btn');
+    expect(btn).toMatch(/white-space: normal/);
+    expect(btn).toMatch(/max-width: 100%/);
+  });
+
+  it('작업 목록 머리 줄은 줄을 바꾸고 제목은 낱말 가운데서 끊지 않는다("다운/로드", Y4)', () => {
+    const css = readFileSync(resolve(__dirname, '../jobs/JobList.svelte'), 'utf8');
+    expect(rule(css, '  .list-head')).toMatch(/flex-wrap: wrap/);
+    expect(rule(css, '  .list-title')).toMatch(/white-space: nowrap/);
+    // 내려간 버튼도 끝에 붙는다
+    expect(rule(css, '  .list-head')).toMatch(/justify-content: flex-end/);
+    expect(rule(css, '  .list-title')).toMatch(/margin-inline-end: auto/);
   });
 
   it('대화상자 층(.scrim)의 칸은 창 크기에 묶인다(대화상자 max-width·max-height가 창 기준)', () => {

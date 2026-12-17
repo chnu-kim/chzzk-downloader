@@ -544,6 +544,11 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
 .notice-title {
   font-weight: var(--weight-strong);
 }
+.actions > .btn,
+.notice-actions > .btn {
+  max-width: 100%;
+  white-space: normal;
+}
 :where(.notice).tone-warning {
   background: var(--warning-soft);
 }
@@ -2502,4 +2507,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "97c896a3ccdfb93f";
+export const SITE_CSS_HASH = "c0370d90bbadbdce";

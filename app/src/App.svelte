@@ -157,7 +157,7 @@
   <AppHeader view={ui.view} locked={!auth.unlocked} onsettings={() => ui.goSettings()} onback={() => ui.goHome()} />
   <!-- .main이 스크롤 영역이고 열(PageContainer)은 App이 소유한다: 뷰는 자기 열·좌우 패딩을 두지 않는다.
        카드까지 이 사이 어떤 조상에도 overflow를 두지 않는다(sticky 입력줄·카드 바닥이 깨진다, patterns.md §9 F-7) -->
-  <main class="main" class:has-toast={toasts.current !== null} class:has-card={ui.view === 'home' && resolver.state.kind === 'ready'}>
+  <main class="main" class:has-toast={toasts.current !== null} style:--p="{toasts.height}px" class:has-card={ui.view === 'home' && resolver.state.kind === 'ready'}>
     <PageContainer>
       <!-- 배너는 열의 첫 요소. 로그인 화면이 열린 동안은 꺼진다(patterns.md §1.4) -->
       {#if auth.unlocked}<AppBanners />{/if}
@@ -204,16 +204,17 @@
     scroll-padding-bottom: calc(var(--control-h) + 2 * var(--space-12) + var(--space-4));
   }
   /* 토스트가 떠 있는 동안 마지막 행의 버튼이 가려지지 않게 바닥 여백(시각·포커스 모두).
-     시각 여백은 .toast-room(실제 토스트 높이) + 토스트 아래·위 가장자리 둘이다. 포커스 여백은 한 줄 토스트 기준 */
+     시각 여백은 .toast-room(실제 토스트 높이) + 토스트 아래·위 가장자리 둘이다. 포커스 여백(Tab으로 옮길 때 남기는 자리)은
+     잰 토스트 높이(--p, 재기 전·jsdom은 0이라 한 줄 토스트 --row-h가 바닥)와 가장자리 둘(2.4.11, 여러 줄 토스트가 포커스를 통째로 덮었다) */
   .main.has-toast {
     padding-bottom: calc(2 * var(--edge));
-    scroll-padding-bottom: calc(var(--row-h) + 2 * var(--edge));
+    scroll-padding-bottom: calc(max(var(--row-h), var(--p)) + 2 * var(--edge));
   }
   .toast-room {
     height: var(--p);
   }
   /* 둘이 함께면 더한다(has-toast의 값을 덮어쓰지 않는다) */
   .main.has-card.has-toast {
-    scroll-padding-bottom: calc(var(--row-h) + 2 * var(--edge) + var(--control-h) + 2 * var(--space-12) + var(--space-4));
+    scroll-padding-bottom: calc(max(var(--row-h), var(--p)) + 2 * var(--edge) + var(--control-h) + 2 * var(--space-12) + var(--space-4));
   }
 </style>

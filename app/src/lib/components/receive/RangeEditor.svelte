@@ -824,7 +824,7 @@
       <h1 id={titleId} class="title" tabindex="-1" data-focus-container bind:this={h1El}>{t('rangeEditor.title')}</h1>
       <p id={subId} class="fullsheet-context">{t('rangeEditor.context.label', { kind: kindLabel('rewind'), title: view.meta.title })}</p>
     </div>
-    <div class="acts">
+    <div class="actions">
       <Button onclick={onclose}>{t('common.close')}</Button>
       <Button variant="primary" kbd={shortcutText(platform.os, 'submit')} onclick={applyNow}>{t('rangeEditor.apply.label')}</Button>
     </div>
@@ -1100,11 +1100,6 @@
     font-size: var(--text-title);
     line-height: var(--leading-title);
     font-weight: var(--weight-strong);
-  }
-  .acts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--gap-sibling);
   }
   /* 모니터: 남는 높이를 가져가고, 모자라면 레이어가 스크롤된다. 바닥 높이는 monitorSize가 inline min-height로 준다 */
   .monitor {

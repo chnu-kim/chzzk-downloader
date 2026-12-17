@@ -11,6 +11,7 @@ pub mod bindings;
 pub mod chat;
 pub mod cli;
 pub mod consts;
+pub mod crash;
 pub mod dock;
 pub mod dto;
 pub mod error;

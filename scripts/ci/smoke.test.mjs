@@ -8,7 +8,12 @@ import { test } from 'node:test';
 import { pick } from './bundle.mjs';
 import { ROOT } from './gates.mjs';
 import {
+  APP_IDENTIFIER,
   APT_OPTS,
+  checkCrashFiles,
+  CRASH_FILES,
+  crashFilesSnapshot,
+  userDataDir,
   appExeIn,
   CLI_KILL_MS,
   consoleExeName,
@@ -299,4 +304,32 @@ test('windows 설치 예산에 명령줄 스모크가 들어 있다', () => {
     installBudgetMs('windows'),
     INSTALL_STEPS.windows.sh * (240_000 + 2 * DIAG_TIMEOUT_MS) + INSTALL_STEPS.windows.smoke * (120_000 + 2 * DIAG_TIMEOUT_MS) + INSTALL_STEPS.windows.wait * 60_000 + 6 * CLI_KILL_MS,
   );
+});
+
+test('비정상 종료 감지 파일: 이름은 crash.rs 상수, 식별자는 tauri.conf.json, 폴더는 OS별 app_data_dir', () => {
+  const rs = readFileSync(join(ROOT, 'crates/shell/src/crash.rs'), 'utf8');
+  const consts = [...rs.matchAll(/pub const (?:EXIT_MARKER|PANIC_NOTE|CRASH_RECORD)_FILE: &str = "([^"]+)";/g)].map((m) => m[1]);
+  assert.deepEqual(consts, CRASH_FILES);
+  const conf = JSON.parse(readFileSync(join(ROOT, 'app/src-tauri/tauri.conf.json'), 'utf8'));
+  assert.equal(conf.identifier, APP_IDENTIFIER);
+  assert.equal(userDataDir('win32', { APPDATA: 'C:\\R' }, '/h'), join('C:\\R', APP_IDENTIFIER));
+  assert.equal(userDataDir('win32', {}, '/h'), null);
+  assert.equal(userDataDir('darwin', {}, '/h'), join('/h', 'Library', 'Application Support', APP_IDENTIFIER));
+  assert.equal(userDataDir('linux', {}, '/h'), join('/h', '.local', 'share', APP_IDENTIFIER));
+  assert.equal(userDataDir('linux', { XDG_DATA_HOME: '/x' }, '/h'), join('/x', APP_IDENTIFIER));
+  // 상대 XDG_DATA_HOME은 규약상 무시한다
+  assert.equal(userDataDir('linux', { XDG_DATA_HOME: 'rel' }, '/h'), join('/h', '.local', 'share', APP_IDENTIFIER));
+});
+
+test('비정상 종료 감지 파일: 스모크 앞뒤 불변, CI는 0개', () => {
+  const none = crashFilesSnapshot(null);
+  assert.deepEqual(Object.values(none), [null, null, null]);
+  assert.deepEqual(checkCrashFiles(none, none, { ci: true }), { ok: true, why: null });
+  const had = { ...none, 'exit_marker.json': 'a' };
+  // 로컬: 원래 있던 파일이 그대로면 통과, CI에서는 있으면 실패
+  assert.equal(checkCrashFiles(had, had).ok, true);
+  assert.match(checkCrashFiles(had, had, { ci: true }).why, /exit_marker\.json/);
+  // 새로 생기거나 바뀌면 실패
+  assert.match(checkCrashFiles(none, had).why, /exit_marker\.json/);
+  assert.match(checkCrashFiles(had, { ...had, 'exit_marker.json': 'b' }).why, /바꿨다/);
 });

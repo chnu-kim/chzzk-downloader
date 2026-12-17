@@ -102,6 +102,23 @@ mod process {
         assert_eq!(out.lines().count(), 2, "{out}");
     }
 
+    /// 명령줄 실행은 비정상 종료 감지 파일(표지·패닉 기록·크래시 기록)을 쓰지 않는다(DC-F1.2, AC-F1-05)
+    #[test]
+    fn cli_runs_write_no_crash_marker() {
+        use chzzk_shell::crash::{CRASH_RECORD_FILE, EXIT_MARKER_FILE, PANIC_NOTE_FILE};
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path().join("iso");
+        let data = dir.join("data");
+        run(&dir, &["status"]);
+        assert!(
+            data.is_dir(),
+            "status가 데이터 폴더를 열어야 이 시험이 뜻이 있다"
+        );
+        for name in [EXIT_MARKER_FILE, PANIC_NOTE_FILE, CRASH_RECORD_FILE] {
+            assert!(!data.join(name).exists(), "{name}");
+        }
+    }
+
     /// GUI(또는 다른 CLI)가 `app.lock`을 쥐고 있으면 받지 않고 코드 5로 끝나고 `jobs.json`을 열지 않는다
     #[test]
     fn exit_5_when_the_app_lock_is_held_and_jobs_are_untouched() {

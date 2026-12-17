@@ -24,6 +24,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use chzzk_shell::auth::{Trigger, forward_status, run_driver};
+use chzzk_shell::crash::{CrashRun, ExitState};
 use chzzk_shell::dto::{AuthStatusDto, UpdateCheckDto, UpdateInfoDto};
 
 use chzzk_shell::dto::CloseRequestedPayload;
@@ -322,6 +323,10 @@ pub fn on_run_event<R: Runtime>(app: &AppHandle<R>, e: RunEvent) {
             if let Some(status) = app.try_state::<StatusState>() {
                 status.shutdown();
             }
+            // 정상 종료 표지(DC-F1.3). 마지막에 쓴다: 그 앞의 정리 중 패닉은 비정상으로 남는다
+            if let Some(run) = app.try_state::<CrashRun>() {
+                run.finish(ExitState::Clean);
+            }
             tracing::info!("앱 종료");
         }
         _ => {}
@@ -432,6 +437,15 @@ fn cli_busy_notice<R: Runtime>(app: &AppHandle<R>) {
 
 /// 데이터 폴더의 잠금 파일 이름.
 pub const INSTANCE_LOCK_FILE: &str = "app.lock";
+
+/// 비정상 종료 감지를 시작한다(시작 판정 + 표지 `running` + 패닉 기록 대상). `app.lock`을 쥔 실행만 한다: 다른
+/// 실행이 쥐고 있거나 잠금을 쓸 수 없으면 표지를 건드리지 않는다(DC-F1.2, AC-F1-04).
+pub fn begin_crash_run(lock: &cli::GuiLock, data_dir: &Path, now: u64) -> Option<CrashRun> {
+    match lock {
+        cli::GuiLock::Acquired(_) => Some(CrashRun::begin(data_dir, now)),
+        cli::GuiLock::CliBusy | cli::GuiLock::OtherGui | cli::GuiLock::Unavailable(_) => None,
+    }
+}
 
 /// 프로세스가 끝날 때까지 쥐는 데이터 폴더 잠금(`manage`해 둔다. 프로세스가 끝나면 OS가 푼다).
 #[derive(Debug)]
@@ -594,7 +608,12 @@ fn setup<R: Runtime>(
             .ok()
             .and_then(|e| e.parent().map(PathBuf::from))
     };
-    match cli::acquire_gui_lock(&paths.data) {
+    let gui_lock = cli::acquire_gui_lock(&paths.data);
+    // 비정상 종료 감지(DC-F1.2): 표지는 `app.lock`을 쥔 뒤에만 쓴다. 스모크·E2E는 데이터 폴더가 임시 폴더다
+    if let Some(run) = begin_crash_run(&gui_lock, &paths.data, chzzk_shell::jobs::now_secs()) {
+        app.manage(run);
+    }
+    match gui_lock {
         cli::GuiLock::Acquired(lock) => {
             app.manage(lock);
         }
@@ -700,6 +719,8 @@ fn context() -> tauri::Context<tauri::Wry> {
 pub fn run() {
     // 첫 줄: 프로세스 시작 시각(`t_show_ms`·`t_ready_ms`의 기준)
     show::mark_start();
+    // 패닉 기록 훅: 로그 초기화(`try_init`) 결과와 무관하게 먼저 건다(DC-F1.10). 기록 대상은 setup이 잠금 뒤에 넣는다
+    chzzk_shell::crash::install_panic_hook();
     let smoke = SmokeConfig::from_env();
     let e2e = e2e_override();
     // 격리 실행(스모크·E2E)은 single-instance를 쓰지 않는다
@@ -819,6 +840,46 @@ mod tests {
             acquire_instance_lock(&data),
             InstanceLockState::Acquired(_)
         ));
+    }
+
+    /// 잠금 실패 경로(다른 GUI·명령줄이 쥠, 잠금 불가)에서 종료 표지 바이트 불변, 쥐면 `running`(AC-F1-04)
+    #[test]
+    fn crash_marker_is_written_only_under_the_app_lock() {
+        use chzzk_shell::crash::{CrashStore, EXIT_MARKER_FILE, ExitState};
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let marker = data.join(EXIT_MARKER_FILE);
+        let before = br#"{"state":"running","runId":"other"}"#;
+        std::fs::write(&marker, before).unwrap();
+        let held = match acquire_instance_lock(&data) {
+            InstanceLockState::Acquired(l) => l,
+            other => panic!("잠금 실패: {other:?}"),
+        };
+        let lock = crate::cli::acquire_gui_lock(&data);
+        assert!(matches!(lock, crate::cli::GuiLock::OtherGui), "{lock:?}");
+        assert!(super::begin_crash_run(&lock, &data, 1_900_000_000).is_none());
+        let unavailable = crate::cli::GuiLock::Unavailable(std::io::Error::other("x"));
+        assert!(super::begin_crash_run(&unavailable, &data, 1_900_000_000).is_none());
+        assert!(
+            super::begin_crash_run(&crate::cli::GuiLock::CliBusy, &data, 1_900_000_000).is_none()
+        );
+        assert_eq!(std::fs::read(&marker).unwrap(), before);
+        drop(held);
+        let lock = crate::cli::acquire_gui_lock(&data);
+        let run = super::begin_crash_run(&lock, &data, 1_900_000_000).expect("쥐면 판정한다");
+        // 앞 실행(other)이 running으로 남았으니 unknown 기록이 생긴다
+        assert_eq!(run.record().map(|r| r.run_id.as_str()), Some("other"));
+        let m = CrashStore::new(&data).marker().unwrap();
+        assert_eq!(
+            (m.state, m.run_id.as_str()),
+            (ExitState::Running, run.run_id())
+        );
+        run.finish(ExitState::Clean);
+        assert_eq!(
+            CrashStore::new(&data).marker().unwrap().state,
+            ExitState::Clean
+        );
     }
 
     #[test]

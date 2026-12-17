@@ -1,5 +1,6 @@
 //! 로그(§7.3): `{app_log_dir}`에 하루 단위 파일 7개, 개발 빌드는 stdout에도.
-//! 기본 필터 `info,chzzk_shell=debug,chzzk_core=debug`, `RUST_LOG`로 덮어쓴다. 패닉도 로그에 남긴다.
+//! 기본 필터 `info,chzzk_shell=debug,chzzk_core=debug`, `RUST_LOG`로 덮어쓴다. 패닉도 로그에 남긴다(위치는 정규화한 값,
+//! payload는 `&'static str`일 때만, DC-F1.6). 패닉 기록 훅(`chzzk_shell::crash`)은 이 초기화와 무관하게 `run`이 먼저 건다.
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -75,8 +76,171 @@ pub fn init_with(dir: &Path, stdout: bool) -> Option<LogGuard> {
 
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        tracing::error!(panic = %info, "패닉");
+        log_panic(info);
         prev(info);
     }));
     guard
+}
+
+/// 로그 패닉 줄. payload는 소스에 박힌 `&'static str`일 때만 싣는다(형식 문자열로 만든 payload에는 경로·토큰 같은
+/// 실행 값이 섞일 수 있다, DC-F1.6). 위치는 정규화한 값(사용자 폴더가 없다).
+fn log_panic(info: &std::panic::PanicHookInfo<'_>) {
+    let location = chzzk_shell::crash::panic_location(info);
+    match chzzk_shell::crash::static_panic_message(info) {
+        Some(payload) => tracing::error!(location = ?location, payload, "패닉"),
+        None => tracing::error!(location = ?location, "패닉"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! 자식 프로세스 시험(UI 개편 f1, AC-F1-06·08 로그 몫): 이 시험 바이너리를 `child` 하나만으로 다시 띄워 실제
+    //! 앱 순서(패닉 기록 훅 → 로그 초기화 → 시작 판정)로 패닉을 일으킨다.
+    use std::path::Path;
+    use std::process::{Command, Output};
+
+    use chzzk_shell::crash::{CrashExit, CrashRun, CrashStore, PANIC_NOTE_FILE};
+
+    const SCENARIO: &str = "CHZZK_LOGGING_CRASH_CHILD";
+    const DIR: &str = "CHZZK_LOGGING_CRASH_DIR";
+    /// 합성 비밀(쿠키·토큰·경로 모양). 형식 문자열 payload에만 넣는다.
+    const SECRET: &str =
+        "LEAK_SENTINEL_log cookie=sentinel-cookie token=sentinel-token /home/sentinel-user/x";
+    const STATIC_PAYLOAD: &str = "정적 패닉 메시지";
+    const ALIVE: &str = "LOGGING_CHILD_ALIVE";
+
+    fn spawn(scenario: &str, dir: &Path) -> Output {
+        Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "logging::tests::child",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(SCENARIO, scenario)
+            .env(DIR, dir)
+            .env("RUST_BACKTRACE", "0")
+            .env_remove("RUST_LOG")
+            .output()
+            .unwrap()
+    }
+
+    fn out(o: &Output) -> (String, String) {
+        (
+            String::from_utf8_lossy(&o.stdout).into_owned(),
+            String::from_utf8_lossy(&o.stderr).into_owned(),
+        )
+    }
+
+    fn next_run(data: &Path) -> Option<CrashExit> {
+        CrashStore::new(data)
+            .begin_run("next", chzzk_shell::jobs::now_secs())
+            .map(|r| r.exit)
+    }
+
+    fn logs(dir: &Path) -> String {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap())
+            .collect()
+    }
+
+    /// 합성 비밀을 형식 문자열 payload에 넣은 패닉 → 로그·패닉 기록·크래시 기록에 0회. `&'static str` payload는
+    /// 로그에 남는다(대조)(AC-F1-08)
+    #[test]
+    fn panic_payload_stays_out_of_logs_and_records() {
+        let t = tempfile::tempdir().unwrap();
+        let o = spawn("secret", t.path());
+        let (stdout, stderr) = out(&o);
+        assert!(o.status.success(), "{stdout}{stderr}");
+        assert!(stdout.contains(ALIVE), "{stdout}{stderr}");
+        // 기본 훅(stderr)은 payload를 찍는다: 자식이 정말 그 payload로 패닉했다는 대조
+        assert!(stderr.contains("LEAK_SENTINEL_log"), "{stderr}");
+        let log = logs(&t.path().join("log"));
+        assert!(log.contains("패닉"), "{log}");
+        assert!(log.contains(STATIC_PAYLOAD), "{log}");
+        assert!(log.contains("app/src-tauri/src/logging.rs"), "{log}");
+        assert!(!log.contains("sentinel"), "{log}");
+        assert!(!stdout.contains("sentinel"), "{stdout}");
+        let data = t.path().join("data");
+        let note = std::fs::read_to_string(data.join(PANIC_NOTE_FILE)).unwrap();
+        assert!(!note.contains("sentinel"), "{note}");
+    }
+
+    /// 로그 폴더 쓰기 불가 환경에서 패닉 → 기록 있음·stderr 있음(AC-F1-06)
+    #[test]
+    fn panic_is_recorded_when_the_log_folder_is_unwritable() {
+        let t = tempfile::tempdir().unwrap();
+        let o = spawn("nolog", t.path());
+        let (stdout, stderr) = out(&o);
+        assert!(!o.status.success(), "{stdout}{stderr}");
+        assert!(stderr.contains("로그 파일을 열지 못함"), "{stderr}");
+        assert!(stderr.contains("panicked"), "{stderr}");
+        assert!(
+            matches!(
+                next_run(&t.path().join("data")),
+                Some(CrashExit::Panic { .. })
+            ),
+            "{stdout}{stderr}"
+        );
+    }
+
+    /// 로그 초기화(`try_init`)가 실패해도 패닉 기록 훅은 걸려 있다(DC-F1.10)
+    #[test]
+    fn panic_is_recorded_when_log_init_fails() {
+        let t = tempfile::tempdir().unwrap();
+        let o = spawn("tryinit", t.path());
+        let (stdout, stderr) = out(&o);
+        assert!(!o.status.success(), "{stdout}{stderr}");
+        assert!(stderr.contains("panicked"), "{stderr}");
+        assert!(
+            matches!(
+                next_run(&t.path().join("data")),
+                Some(CrashExit::Panic { .. })
+            ),
+            "{stdout}{stderr}"
+        );
+    }
+
+    /// 자식 진입점. `SCENARIO`가 없으면(보통 시험 실행) 바로 통과한다.
+    #[test]
+    fn child() {
+        use tracing_subscriber::util::SubscriberInitExt;
+        let Ok(scenario) = std::env::var(SCENARIO) else {
+            return;
+        };
+        let dir = std::path::PathBuf::from(std::env::var_os(DIR).unwrap());
+        let data = dir.join("data");
+        // 데이터 폴더는 잠금(app.lock)이 만든다
+        std::fs::create_dir_all(&data).unwrap();
+        // 앱 순서: 패닉 기록 훅(run) → 로그 초기화(setup) → 시작 판정(잠금 뒤)
+        chzzk_shell::crash::install_panic_hook();
+        match scenario.as_str() {
+            "secret" => {
+                let guard = super::init(&dir.join("log")).expect("로그 파일");
+                let _run = CrashRun::begin(&data, chzzk_shell::jobs::now_secs());
+                assert!(std::panic::catch_unwind(|| panic!("{SECRET}")).is_err());
+                let note = std::fs::read_to_string(data.join(PANIC_NOTE_FILE)).unwrap();
+                assert!(!note.is_empty());
+                assert!(std::panic::catch_unwind(|| panic!("정적 패닉 메시지")).is_err());
+                guard.close();
+                println!("{ALIVE}");
+            }
+            "nolog" => {
+                let blocker = dir.join("blocker");
+                std::fs::write(&blocker, b"x").unwrap();
+                assert!(super::init(&blocker.join("log")).is_none());
+                let _run = CrashRun::begin(&data, chzzk_shell::jobs::now_secs());
+                panic!("로그 없이 패닉");
+            }
+            "tryinit" => {
+                // 전역 subscriber가 이미 있다: init의 try_init이 실패해 로그 훅을 걸지 않는다
+                tracing_subscriber::registry().try_init().unwrap();
+                let _ = super::init(&dir.join("log"));
+                let _run = CrashRun::begin(&data, chzzk_shell::jobs::now_secs());
+                panic!("로그 초기화 실패 뒤 패닉");
+            }
+            other => unreachable!("{other}"),
+        }
+    }
 }

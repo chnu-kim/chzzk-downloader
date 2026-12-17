@@ -24,8 +24,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use chzzk_shell::auth::{AuthPhase, HttpWorkerApi, SystemClock};
 use chzzk_shell::auth::{Trigger, forward_status, run_driver};
-use chzzk_shell::crash::{CrashRun, ExitPath};
+use chzzk_shell::crash::{CrashRun, CrashStore, ExitPath};
+use chzzk_shell::crash_send::{CrashSender, ReportEnv};
 use chzzk_shell::dto::{AuthStatusDto, UpdateCheckDto, UpdateInfoDto};
 
 use chzzk_shell::dto::CloseRequestedPayload;
@@ -61,6 +63,42 @@ pub const WINDOW_FOCUS: &str = "window-focus";
 /// `quit` 진행 중. 이때 온 창 닫기·앱 종료 요청은 D1 없이 조용히 막는다(`quit`이 저장을 마치고 직접 끝낸다).
 #[derive(Debug, Default)]
 pub struct Quitting(pub AtomicBool);
+
+/// 이 GUI 실행의 크래시 보고 송신기(f2 DC-F2.6). `app.lock`을 쥐고 크래시 감지를 시작한 실행만 `manage`한다(명령줄은 없다).
+#[derive(Debug)]
+pub struct CrashReports(pub Arc<CrashSender<HttpWorkerApi, SystemClock>>);
+
+/// 보낼 크래시 보고가 있으면 한 건 보낸다(세션이 선 뒤·`resolve_crash_report` 뒤). 송신기·앱 상태가 없으면 아무것도 하지 않는다.
+/// 자동 동의 유효값은 지금 설정에서 읽는다.
+pub fn spawn_crash_flush<R: Runtime>(h: &AppHandle<R>) {
+    let (Some(c), Some(app)) = (h.try_state::<CrashReports>(), h.try_state::<App>()) else {
+        return;
+    };
+    let sender = c.0.clone();
+    let auto = app.settings.crash_report_auto();
+    tauri::async_runtime::spawn(async move {
+        sender.flush(auto).await;
+    });
+}
+
+/// 크래시 보고 송신기를 만든다. 종료 중 표시는 `Quitting`(quit·업데이트 설치 대기)이고, 끝 표지가 쓰인 뒤에도 보내지 않는다
+fn manage_crash_reports<R: Runtime>(app: &tauri::App<R>, version: &str) {
+    let (Some(run), Some(state)) = (app.try_state::<CrashRun>(), app.try_state::<App>()) else {
+        return;
+    };
+    let h = app.handle().clone();
+    let sender = CrashSender::new(
+        CrashStore::new(&state.paths.data),
+        ReportEnv::current(version),
+        state.auth.clone(),
+        run.finisher(),
+        Box::new(move || {
+            h.try_state::<Quitting>()
+                .is_some_and(|q| q.0.load(Ordering::SeqCst))
+        }),
+    );
+    app.manage(CrashReports(Arc::new(sender)));
+}
 
 /// 창 닫기·앱 종료(code 없음) 요청을 어떻게 할지.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -169,6 +207,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
             commands::watch_close,
             commands::open_content_page,
             commands::set_local_offset,
+            commands::resolve_crash_report,
         ]);
     move |invoke: Invoke<R>| {
         let verdict = {
@@ -228,6 +267,10 @@ pub fn spawn_auth_tasks<R: Runtime>(handle: AppHandle<R>, auth: Arc<AppAuth>) {
         }
         if let Err(e) = h.emit_to("main", AUTH_CHANGED, AuthStatusDto::from_status(&st)) {
             tracing::warn!(error = %e, "auth-changed를 보내지 못함");
+        }
+        // 세션이 서면 대기 중인 크래시 보고를 보낸다(f2 DC-F2.6. 송신기가 실행마다 한 번·세션 없음이면 보류를 지킨다)
+        if st.phase == AuthPhase::SignedIn {
+            spawn_crash_flush(&h);
         }
         if auto {
             let h2 = h.clone();
@@ -697,6 +740,8 @@ fn setup<R: Runtime>(
     // 진단 정보의 웹뷰 버전(DC-F3.5): 시작 때 한 번 묻는다. 못 얻으면 None(보고에는 unknown)
     state.set_webview_version(tauri::webview_version().ok().as_deref());
     app.manage(state);
+    // 크래시 보고 송신기(f2). 세션이 선 뒤 auth 상태 전달이 보내기를 띄운다
+    manage_crash_reports(app, &version);
     let io = if isolated { isolated_auth_io() } else { None }
         .unwrap_or_else(|| Arc::new(auth_io::PluginAuthIo(app.handle().clone())));
     app.manage(auth_io::AuthIoState(io));
@@ -823,6 +868,20 @@ mod tests {
 
     fn base(s: &str) -> WorkerBase {
         WorkerBase::parse(s).unwrap()
+    }
+
+    /// 명령줄 송신 0(f2 AC-F2-12): 앱 명령줄 진입점은 크래시 보고 송신기를 만들거나 부르지 않는다(GUI setup만 만든다)
+    #[test]
+    fn cli_entry_never_sends_crash_reports() {
+        let src = include_str!("cli.rs");
+        for word in [
+            "CrashReports",
+            "spawn_crash_flush",
+            "crash_send",
+            "CrashSender",
+        ] {
+            assert!(!src.contains(word), "cli.rs에 {word}");
+        }
     }
 
     #[test]

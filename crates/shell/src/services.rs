@@ -234,6 +234,24 @@ impl SettingsService {
         self.dto(&self.store.get())
     }
 
+    /// 크래시 보고 자동 보내기가 유효한가(f2 DC-F2.5: 켜짐 + 지금 고지 판 이상). `AppInfo`·송신 모듈이 읽는다.
+    pub fn crash_report_auto(&self) -> bool {
+        self.store.get().crash_report_auto_effective()
+    }
+
+    /// 크래시 보고 자동 보내기를 켜거나 끈다. 켜면 동의한 고지 판(`CRASH_CONSENT_REV`)을 함께 적고, 끄면 판은 그대로
+    /// 둔다(다시 켜려면 어차피 동의를 거친다). 이 두 키를 쓰는 길은 이것 하나다(일반 설정 패치에 없다, DC-F2.5 개정 3).
+    pub fn set_crash_report_auto(&self, on: bool) -> Result<(), AppError> {
+        let _ops = lock(&self.ops);
+        self.store.update(|s| {
+            s.crash_report_auto = on;
+            if on {
+                s.crash_report_consent_rev = chzzk_core::CRASH_CONSENT_REV;
+            }
+        })?;
+        Ok(())
+    }
+
     /// 지금 클라이언트. 작업은 시작할 때 한 번 받아 끝까지 쓴다.
     pub fn client(&self) -> Arc<Chzzk> {
         Arc::clone(&self.client.read().unwrap_or_else(PoisonError::into_inner))

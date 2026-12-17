@@ -53,6 +53,7 @@
     "allow-watch-open",
     "allow-watch-close",
     "allow-open-content-page",
-    "allow-set-local-offset"
+    "allow-set-local-offset",
+    "allow-resolve-crash-report"
   ]
 }

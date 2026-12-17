@@ -1089,7 +1089,7 @@ fn gated_commands_reject_before_sign_in() {
         let e = invoke(&f.main, name, json!({})).unwrap_err();
         assert_eq!(e, want, "{name}");
     }
-    assert_eq!(n, 33); // 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)도 허용 목록 밖이다
+    assert_eq!(n, 34); // 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)·크래시 보고 결정(f2)도 허용 목록 밖이다
 }
 
 /// 앱 상태가 없을 때(시작 실패, worker.md 구현 중 변경 55): 허용 목록 밖은 처리기 전에 notLoggedIn(fail closed)
@@ -1115,7 +1115,7 @@ fn gate_without_app_state_fails_closed() {
         n += 1;
         assert_eq!(invoke(&main, name, json!({})).unwrap_err(), want, "{name}");
     }
-    assert_eq!(n, 33); // 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)도 허용 목록 밖이다
+    assert_eq!(n, 34); // 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)·크래시 보고 결정(f2)도 허용 목록 밖이다
     // 허용 목록은 게이트를 지나 처리기로 간다(상태가 없어 처리기 쪽 오류일 수는 있어도 notLoggedIn은 아니다)
     for name in ["app_info", "auth_status", "list_jobs"] {
         if let Err(e) = invoke(&main, name, json!({})) {
@@ -2167,4 +2167,78 @@ fn open_content_page_reports_a_browser_that_would_not_open() {
     )
     .unwrap_err();
     assert_eq!(e["code"], json!("internal"));
+}
+
+/// 크래시 보고 결정(f2 DC-F2.5, [사양 보충 S-5b]): 송신기가 없는 실행은 invalidInput, 있으면 자동 동의·끔이 `app_info`의
+/// 유효값에 그대로 보인다. 일반 설정 패치로는 두 키를 바꿀 수 없다(`SettingsPatch`에 없는 키는 무시된다)
+#[test]
+fn resolve_crash_report_round_trip() {
+    use chzzk_app_lib::CrashReports;
+    use chzzk_shell::crash::{CrashRun, CrashStore};
+    use chzzk_shell::crash_send::{CrashSender, ReportEnv};
+
+    let f = fixture();
+    let info =
+        |f: &Fixture| invoke(&f.main, "app_info", json!({})).unwrap()["crashReportAuto"].clone();
+    assert_eq!(info(&f), json!(false));
+    let auto = json!({ "decision": { "kind": "auto", "send": true } });
+    let e = invoke(&f.main, "resolve_crash_report", auto.clone()).unwrap_err();
+    assert_eq!(e["code"], json!("invalidInput"));
+
+    let data = f.dir.path().join("data");
+    let run = CrashRun::begin(&data, 1_900_000_000);
+    f.app.manage(CrashReports(Arc::new(CrashSender::new(
+        CrashStore::new(&data),
+        ReportEnv::current("0.3.0"),
+        None,
+        run.finisher(),
+        Box::new(|| false),
+    ))));
+    // 자동 판 [보내지 않기] → 꺼진 채
+    let r = invoke(
+        &f.main,
+        "resolve_crash_report",
+        json!({ "decision": { "kind": "auto", "send": false } }),
+    )
+    .unwrap();
+    assert_eq!(r, json!({ "crashReportAuto": false }));
+    // 자동 판 [보내기] → 켬
+    let r = invoke(&f.main, "resolve_crash_report", auto).unwrap();
+    assert_eq!(r, json!({ "crashReportAuto": true }));
+    assert_eq!(info(&f), json!(true));
+    // 설정 패치로 끌 수 없다(키 없음)
+    invoke(
+        &f.main,
+        "update_settings",
+        json!({ "patch": { "crashReportAuto": false, "crashReportConsentRev": 0 } }),
+    )
+    .ok();
+    assert_eq!(info(&f), json!(true));
+    // 스위치 끔
+    let r = invoke(
+        &f.main,
+        "resolve_crash_report",
+        json!({ "decision": { "kind": "off" } }),
+    )
+    .unwrap();
+    assert_eq!(r, json!({ "crashReportAuto": false }));
+    assert_eq!(info(&f), json!(false));
+    // 기록 없는 이번 건 → invalidInput, 모르는 모양 → 역직렬화 오류(decision)
+    let e = invoke(
+        &f.main,
+        "resolve_crash_report",
+        json!({ "decision": { "kind": "once", "send": true, "autoFuture": false } }),
+    )
+    .unwrap_err();
+    assert_eq!(e["code"], json!("invalidInput"));
+    for bad in [
+        json!({}),
+        json!({ "decision": { "kind": "maybe" } }),
+        json!({ "decision": { "kind": "once" } }),
+    ] {
+        let e = invoke(&f.main, "resolve_crash_report", bad)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("decision"), "{e}");
+    }
 }

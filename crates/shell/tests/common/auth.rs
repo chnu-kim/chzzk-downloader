@@ -243,6 +243,10 @@ pub enum Call {
         access: String,
         channel: String,
     },
+    CrashReport {
+        access: String,
+        body: String,
+    },
 }
 
 #[derive(Default)]
@@ -255,6 +259,7 @@ struct FakeState {
     invite: VecDeque<Reply<InviteResponse>>,
     remove: VecDeque<Reply<()>>,
     leave: VecDeque<Reply<()>>,
+    crash: VecDeque<Reply<()>>,
     calls: Vec<Call>,
 }
 
@@ -286,6 +291,19 @@ impl FakeWorkerApi {
     }
     pub fn push_leave(&self, r: Reply<()>) {
         self.0.lock().unwrap().leave.push_back(r);
+    }
+    pub fn push_crash(&self, r: Reply<()>) {
+        self.0.lock().unwrap().crash.push_back(r);
+    }
+    /// 크래시 보고 본문을 순서대로
+    pub fn crash_bodies(&self) -> Vec<String> {
+        self.calls()
+            .into_iter()
+            .filter_map(|c| match c {
+                Call::CrashReport { body, .. } => Some(body),
+                _ => None,
+            })
+            .collect()
     }
     /// Me 호출의 access를 순서대로
     pub fn me_calls(&self) -> Vec<String> {
@@ -337,6 +355,21 @@ async fn resolve<T>(r: Option<Reply<T>>) -> Result<T, ApiError> {
 }
 
 impl WorkerApi for FakeWorkerApi {
+    fn crash_report(
+        &self,
+        access: &Secret<String>,
+        body: &str,
+    ) -> impl Future<Output = Result<(), ApiError>> + Send {
+        let r = self.take(
+            Call::CrashReport {
+                access: access.expose().clone(),
+                body: body.to_string(),
+            },
+            |s| s.crash.pop_front(),
+        );
+        resolve(r)
+    }
+
     fn start(
         &self,
         req: &StartRequest,

@@ -127,6 +127,25 @@ pub struct UserSettings {
     /// 시간대별 속도 제한(기능 f7 DC-F7.2). 키 없음·객체가 아닌 값은 꺼짐(기본값)으로 읽는다.
     #[serde(deserialize_with = "rate_window_or_default")]
     pub rate_window: RateWindow,
+    /// 크래시 보고 자동 보내기 동의(기능 f2 DC-F2.5, 기본 꺼짐). 불리언이 아닌 값은 꺼짐으로 읽는다. 셸 DTO(`SettingsDto`·
+    /// `SettingsPatch`)에 싣지 않고 셸 `resolve_crash_report`로만 쓴다. 유효 여부는 [`UserSettings::crash_report_auto_effective`]
+    #[serde(deserialize_with = "lenient_or_default")]
+    pub crash_report_auto: bool,
+    /// 자동 보내기에 동의한 고지 판(기본 0). 0 이상의 정수가 아닌 값은 0으로 읽는다. [`CRASH_CONSENT_REV`]보다 작으면
+    /// 자동 꺼짐 취급이다
+    #[serde(deserialize_with = "lenient_or_default")]
+    pub crash_report_consent_rev: u32,
+}
+
+/// 크래시 보고 동의 고지 판(기능 f2 DC-F2.5). 보내는 항목·목적·보유 기간이 바뀌면 올린다: 저장된 판이 이보다 작으면
+/// 자동 보내기는 꺼짐 취급이고 다시 동의를 받아야 한다.
+pub const CRASH_CONSENT_REV: u32 = 1;
+
+impl UserSettings {
+    /// 크래시 보고 자동 보내기가 유효한가: 켜져 있고 동의한 판이 지금 판 이상(DC-F2.5).
+    pub fn crash_report_auto_effective(&self) -> bool {
+        self.crash_report_auto && self.crash_report_consent_rev >= CRASH_CONSENT_REV
+    }
 }
 
 /// 하루의 분 수(시간대 시작·끝 값의 범위는 `0..MINUTES_PER_DAY`).
@@ -258,6 +277,8 @@ impl Default for UserSettings {
             ask_download_folder: false,
             last_ask_folder: None,
             rate_window: RateWindow::default(),
+            crash_report_auto: false,
+            crash_report_consent_rev: 0,
         }
     }
 }
@@ -1343,5 +1364,52 @@ mod tests {
             parse(br#"{"useNaverCookies":"yes"}"#),
             Err(Error::Settings(_))
         ));
+    }
+
+    /// 크래시 보고 동의 키(f2 DC-F2.5, AC-F2-15): 옛 파일 → 꺼짐·판 0, 손으로 고친 값은 너그럽게, 판 비교로 유효 여부
+    #[test]
+    fn crash_report_consent_keys() {
+        // 옛 settings.json(두 키 없음)·Go 형식
+        for old in [
+            &b"{}"[..],
+            br#"{"schemaVersion":2,"useNaverCookies":false}"#,
+            br#"{"downloadFolder":""}"#,
+        ] {
+            let s = parse(old).unwrap();
+            assert!(!s.crash_report_auto);
+            assert_eq!(s.crash_report_consent_rev, 0);
+            assert!(!s.crash_report_auto_effective());
+        }
+        // 손으로 고친 값: 불리언·정수가 아니면 기본값(파일 전체를 버리지 않는다)
+        let s = parse(br#"{"crashReportAuto":"yes","crashReportConsentRev":-1}"#).unwrap();
+        assert!(!s.crash_report_auto);
+        assert_eq!(s.crash_report_consent_rev, 0);
+        // 판 비교: 지금 판 이상만 유효, 더 낮은 판은 자동 꺼짐 취급
+        let on = |rev: u32| UserSettings {
+            crash_report_auto: true,
+            crash_report_consent_rev: rev,
+            ..UserSettings::default()
+        };
+        assert!(on(CRASH_CONSENT_REV).crash_report_auto_effective());
+        assert!(on(CRASH_CONSENT_REV + 1).crash_report_auto_effective());
+        assert!(!on(CRASH_CONSENT_REV - 1).crash_report_auto_effective());
+        let off = UserSettings {
+            crash_report_consent_rev: CRASH_CONSENT_REV,
+            ..UserSettings::default()
+        };
+        assert!(!off.crash_report_auto_effective());
+        // 키 이름과 왕복, 형식 버전은 그대로
+        let v = serde_json::to_value(on(CRASH_CONSENT_REV)).unwrap();
+        assert_eq!(v["crashReportAuto"], serde_json::json!(true));
+        assert_eq!(
+            v["crashReportConsentRev"],
+            serde_json::json!(CRASH_CONSENT_REV)
+        );
+        assert_eq!(v["schemaVersion"], serde_json::json!(SCHEMA_VERSION));
+        assert_eq!(SCHEMA_VERSION, 2);
+        assert_eq!(
+            parse(&serde_json::to_vec(&v).unwrap()).unwrap(),
+            on(CRASH_CONSENT_REV)
+        );
     }
 }

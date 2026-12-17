@@ -24,6 +24,7 @@ const info: AppInfo = {
   defaultDownloadFolder: 'C:\\Users\\someone\\Videos',
   features: { auth: true },
   legacyCandidate: null,
+  crashReportAuto: false,
   platform: 'windows',
   osVersion: '10.0.26100',
   arch: 'x86_64',

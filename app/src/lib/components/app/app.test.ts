@@ -60,6 +60,7 @@ const info = () => ({
   textScale: 'default',
   theme: 'system',
   legacyCandidate: null,
+  crashReportAuto: false,
 });
 
 vi.mock('../../api', () => ({

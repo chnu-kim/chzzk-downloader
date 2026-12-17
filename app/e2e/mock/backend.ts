@@ -16,6 +16,7 @@ import type {
   ChatOutputCheck,
   ChatStateDto,
   ContentRef,
+  CrashReportDecision,
   EditorsDto,
   EnqueueRequest,
   ErrorCode,
@@ -247,6 +248,7 @@ export const INFO: AppInfo = {
   webviewVersion: '2.44.0',
   textScale: 'default',
   theme: 'system',
+  crashReportAuto: false,
 };
 
 export const SETTINGS: SettingsDto = {
@@ -316,6 +318,8 @@ export function install(scenario: Scenario = {}): E2EController {
             : r.content.kind === 'clip' && c.kind === 'clip' && r.content.clipId === c.clipId),
     );
   let settings: SettingsDto = { ...SETTINGS, ...scenario.settings };
+  // 크래시 보고 자동 보내기 유효값(f2 DC-F2.5). 설정 패치가 아니라 resolve_crash_report로만 바뀐다
+  let crashReportAuto = scenario.info?.crashReportAuto ?? INFO.crashReportAuto;
   let picked: string | null = scenario.pickFolder ?? null;
   const jobs = new Map<number, JobDto>((scenario.jobs ?? []).map((j) => [j.id, j]));
   let nextId = Math.max(0, ...jobs.keys()) + 1;
@@ -391,6 +395,7 @@ export function install(scenario: Scenario = {}): E2EController {
       platform: scenario.platform ?? INFO.platform,
       textScale: settings.textScale,
       theme: settings.theme,
+      crashReportAuto,
     }),
     // 셸 흉내(App::web_page_url): 앵커는 도움말에만 붙는다. 다른 페이지에 붙이면 invalidInput
     open_web_page: (a) => {
@@ -453,6 +458,13 @@ export function install(scenario: Scenario = {}): E2EController {
     set_local_offset: (a) => {
       if (Math.abs(a.minutes as number) > 840) throw err('invalidInput');
       return null;
+    },
+    // 셸 흉내(CrashSender::resolve): 자동 판 [보내기]·이번 건 확인란 체크는 켬, 끔은 끔. 가짜 백엔드는 크래시 기록이 없어 송신 상태는 흉내 내지 않는다
+    resolve_crash_report: (a) => {
+      const d = a.decision as CrashReportDecision;
+      if (d.kind === 'off') crashReportAuto = false;
+      else if (d.kind === 'auto' ? d.send : d.send && d.autoFuture) crashReportAuto = true;
+      return { crashReportAuto };
     },
     pick_folder: () => picked,
     preview_file_name_template: (a) => previewTemplate(a.template as string),

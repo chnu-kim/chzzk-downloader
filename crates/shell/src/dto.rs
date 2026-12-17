@@ -329,6 +329,34 @@ pub struct AppInfo {
     pub theme: Theme,
     /// 첫 실행에 옛 설정을 찾았을 때 한 번(D3)
     pub legacy_candidate: Option<LegacyCandidate>,
+    /// 크래시 보고 자동 보내기 유효 여부(f2 DC-F2.5: 켜짐 + 지금 고지 판에 동의). 설정 스위치는 이 값을 읽고
+    /// `resolve_crash_report`로만 바꾼다(두 설정 키는 `SettingsDto`·`SettingsPatch`에 없다)
+    pub crash_report_auto: bool,
+}
+
+/// `resolve_crash_report` 입력(f2 D10 결과·설정 스위치 끔, DC-F2.4·F2.5, [사양 보충 S-5b]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum CrashReportDecision {
+    /// D10 "이번 건" 판(B6에서 연 것). `send`가 거짓이면 [보내지 않기]·Esc(안 보냄). `auto_future`는
+    /// "앞으로 자동으로 보내기" 확인란(보낼 때만 본다)
+    Once { send: bool, auto_future: bool },
+    /// D10 "자동 보내기" 판(설정 스위치를 켜서 연 것). [보내기]면 자동 동의, 아니면 변화 없음
+    Auto { send: bool },
+    /// 설정 스위치 끔(철회, 대화상자 없음)
+    Off,
+}
+
+/// `resolve_crash_report` 결과.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CrashReportResolved {
+    /// 처리 뒤 자동 보내기 유효 여부(`AppInfo.crashReportAuto`와 같은 값)
+    pub crash_report_auto: bool,
 }
 
 /// 기능 플래그. 프런트는 이 값으로만 분기한다.

@@ -67,6 +67,7 @@ vi.mock('./lib/api', () => ({
     defaultDownloadFolder: '/Movies/VOD Clip Downloader',
     features: { auth: false },
     legacyCandidate: null,
+    crashReportAuto: false,
   })),
   subscribeJobs: vi.fn(async () => [
     job(1, { status: 'running', progress: prog() }),

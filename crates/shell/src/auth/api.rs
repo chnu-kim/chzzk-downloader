@@ -316,6 +316,13 @@ pub trait WorkerApi: Send + Sync + 'static {
         access: &Secret<String>,
         owner_channel_id: &str,
     ) -> impl Future<Output = Result<(), ApiError>> + Send;
+    /// `POST /api/crash`(f2 DC-F2.2). `body`는 셸 직렬화 함수(`crash_send::report_body`)의 출력이고 **바이트 그대로**
+    /// 보낸다(미리 보기와 같은 바이트, DC-F2.12). 201이면 Ok
+    fn crash_report(
+        &self,
+        access: &Secret<String>,
+        body: &str,
+    ) -> impl Future<Output = Result<(), ApiError>> + Send;
 }
 
 /// Content-Type 미디어 형식이 application/json인가(대소문자 무시, `;` 뒤 매개변수 허용)

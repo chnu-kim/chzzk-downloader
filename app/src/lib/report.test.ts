@@ -71,6 +71,7 @@ const info: AppInfo = {
   defaultDownloadFolder: '/Users/me/Movies',
   features: { auth: false },
   legacyCandidate: null,
+  crashReportAuto: false,
   platform: 'macos',
   osVersion: '15.1.0',
   arch: 'aarch64',

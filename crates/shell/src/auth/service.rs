@@ -336,6 +336,17 @@ pub enum EditorsError {
     Rejected,
 }
 
+/// 크래시 보고 한 건의 결과(`AuthService::send_crash_report`)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CrashSendOutcome {
+    /// 세션이 없어 보내지 않았다(호출 0, 대기열 유지)
+    NoSession,
+    /// 201
+    Sent,
+    /// 보냈지만 실패(연결 실패·거부)
+    Failed,
+}
+
 /// Bearer 호출 공용 절차의 실패
 enum AuthedError {
     /// SignedIn이 아니거나 held가 없다(보내지 않았다)
@@ -1333,6 +1344,36 @@ impl<A: WorkerApi, C: Clock> AuthService<A, C> {
             i.held.as_ref().map(|h| h.access_token.clone())
         } else {
             None
+        }
+    }
+
+    /// 크래시 보고 한 건(f2 DC-F2.2·F2.6). 세션이 서 있지 않으면(로그인 전·오프라인·갱신 실패) 보내지 않는다.
+    /// 401 등 거부에 로그인 상태 전이를 하지 않는다(보고 송신은 세션 판정의 근거가 아니다). 로그는 결과 종류만
+    ///
+    /// `proceed`는 세션 확인(갱신 포함) 뒤 보내기 **직전에** 본다: 거짓이면(종료가 시작됨) 보내지 않고 `NoSession`과
+    /// 같이 대기열을 둔다.
+    pub async fn send_crash_report_if(
+        &self,
+        body: &str,
+        proceed: impl Fn() -> bool,
+    ) -> CrashSendOutcome {
+        let Some(access) = self.ensure_fresh_access().await else {
+            info!(result = "no_session", "크래시 보고");
+            return CrashSendOutcome::NoSession;
+        };
+        if !proceed() {
+            info!(result = "closing", "크래시 보고");
+            return CrashSendOutcome::NoSession;
+        }
+        match self.api.crash_report(&access, body).await {
+            Ok(()) => {
+                info!(result = "sent", "크래시 보고");
+                CrashSendOutcome::Sent
+            }
+            Err(e) => {
+                info!(result = "failed", error = %e, "크래시 보고");
+                CrashSendOutcome::Failed
+            }
         }
     }
 

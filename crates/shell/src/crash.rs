@@ -101,6 +101,10 @@ pub struct CrashRecord {
     /// 사용자가 [×]로 확인했는지(DC-F1.5)
     pub acknowledged: bool,
     pub send: SendState,
+    /// 자동 송신 대기열 밖(f2 DC-F2.7): 건별 동의로 이 실행에서만 보내기로 한 보고, 또는 철회로 자동 재시도에서 뺀 보고.
+    /// 참일 때만 파일에 싣는다(없으면 거짓, 앱 설계 구현 중 변경 148)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_auto: bool,
 }
 
 impl CrashRecord {
@@ -186,6 +190,11 @@ impl CrashStore {
         self.read(CRASH_RECORD_FILE)
     }
 
+    /// 크래시 기록을 덮어쓴다(송신 상태·확인 표시를 바꿀 때, 같은 크레이트의 송신 모듈만).
+    pub(crate) fn save_record(&self, rec: &CrashRecord) -> Result<(), chzzk_core::Error> {
+        self.write(CRASH_RECORD_FILE, rec)
+    }
+
     /// 시작 판정. `app.lock`을 쥔 뒤에만 부른다(DC-F1.2).
     ///
     /// 1. 직전 표지가 `running`이면 크래시 기록을 새로 쓴다(같은 실행 ID의 패닉 기록이 있으면 `panic`, 없으면
@@ -213,6 +222,7 @@ impl CrashStore {
                 run_id: prev,
                 acknowledged: false,
                 send: SendState::Pending,
+                no_auto: false,
             };
             if let Err(e) = self.write(CRASH_RECORD_FILE, &rec) {
                 tracing::warn!(error = %e, "크래시 기록을 쓰지 못함");
@@ -611,6 +621,7 @@ mod tests {
             run_id: "r".into(),
             acknowledged: false,
             send: SendState::Failed(2),
+            no_auto: false,
         };
         let text = serde_json::to_string(&r).unwrap();
         assert_eq!(

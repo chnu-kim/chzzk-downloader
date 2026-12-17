@@ -11,10 +11,10 @@ use chzzk_core::{ContentRef, PlaybackKind};
 use chzzk_shell::app::{ChatCheck, Reveal, chzzk_link, content_page_url};
 use chzzk_shell::chat::ChatOutputCheck;
 use chzzk_shell::dto::{
-    AppFolder, AppInfo, AuthStatusDto, EditorsDto, EngineProbe, EnqueueRequest,
-    FileNameTemplatePreview, HelpId, InviteDto, JobDto, JobEvent, LegacyImportDto, OnExisting,
-    OutputCheck, ResolvedDto, SettingsDto, SettingsPatch, TimeRangeDto, UpdateCheckDto,
-    UpdateInfoDto, UpdateInstallDto, WatchOpenDto, WebPage,
+    AppFolder, AppInfo, AuthStatusDto, CrashReportDecision, CrashReportResolved, EditorsDto,
+    EngineProbe, EnqueueRequest, FileNameTemplatePreview, HelpId, InviteDto, JobDto, JobEvent,
+    LegacyImportDto, OnExisting, OutputCheck, ResolvedDto, SettingsDto, SettingsPatch,
+    TimeRangeDto, UpdateCheckDto, UpdateInfoDto, UpdateInstallDto, WatchOpenDto, WebPage,
 };
 use chzzk_shell::manager::QUIT_TIMEOUT;
 use chzzk_shell::{App, AppError, JobId};
@@ -51,6 +51,23 @@ pub async fn get_settings(state: State<'_, App>) -> Res<SettingsDto> {
 #[tauri::command]
 pub async fn update_settings(state: State<'_, App>, patch: SettingsPatch) -> Res<SettingsDto> {
     state.update_settings(patch)
+}
+
+/// D10 크래시 보고 동의 결과·설정 스위치 끔(f2 DC-F2.4·F2.5). 설정 두 키와 기록의 송신 상태를 바꾸고, 보내기는 뒤에서
+/// 띄운다(command가 네트워크를 기다리지 않는다). 크래시 감지를 하지 않는 실행이면 invalidInput
+#[tauri::command]
+pub async fn resolve_crash_report<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, App>,
+    decision: CrashReportDecision,
+) -> Res<CrashReportResolved> {
+    let sender = app
+        .try_state::<crate::CrashReports>()
+        .map(|c| c.0.clone())
+        .ok_or_else(|| AppError::invalid_input("크래시 보고를 다루지 않는 실행입니다"))?;
+    let r = sender.resolve(&state.settings, decision).await?;
+    crate::spawn_crash_flush(&app);
+    Ok(r)
 }
 
 /// 프런트의 현지 오프셋(분, 현지 − UTC). 시간대별 속도 제한 판정에 쓴다(f7 DC-F7.10). 로그인 없이 부른다(`OPEN_COMMANDS`)

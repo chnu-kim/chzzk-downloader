@@ -289,6 +289,7 @@ impl App {
             webview_version: self.webview_version.get().cloned().flatten(),
             text_scale,
             theme,
+            crash_report_auto: self.settings.crash_report_auto(),
         }
     }
 

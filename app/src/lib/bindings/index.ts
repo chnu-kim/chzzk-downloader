@@ -14,6 +14,8 @@ export type * from "./CloseRequestedPayload";
 export type * from "./ContentKind";
 export type * from "./ContentMetaDto";
 export type * from "./ContentRef";
+export type * from "./CrashReportDecision";
+export type * from "./CrashReportResolved";
 export type * from "./DelegatedChannelDto";
 export type * from "./EditorDto";
 export type * from "./EditorStatusDto";

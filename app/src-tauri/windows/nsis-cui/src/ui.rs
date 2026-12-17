@@ -2658,6 +2658,10 @@ impl Ui {
                 if self.tip.is_null() {
                     return;
                 }
+                // 포인터가 머무는 동안 닫히지 않게 자동 닫힘을 최대(32767ms)로 둔다(WCAG 2.2 1.4.13 '지속',
+                // v14 리뷰 first/folder/path-tooltip/keyboard-persistent). 기본은 약 5초 뒤 저절로 닫혔다.
+                // 포인터가 떠나거나 Esc면 표준 툴팁이 닫는다(1.4.13 '닫을 수 있음'). UIA 이름·설명은 바꾸지 않는다
+                SendMessageW(self.tip, TTM_SETDELAYTIME, TTDT_AUTOPOP as usize, 32767);
             }
             for (id, rc, text) in add {
                 let mut wt = wide(&text);
@@ -5870,6 +5874,88 @@ mod tests {
         assert_eq!(f.buttons, Buttons::Close);
         let f = fi("no-write-permission", Kind::Passive, true, "none");
         assert_eq!(f.todo, "cuiDoNoWritePassive");
+    }
+
+    /// 대체 경로(플러그인을 못 쓸 때) installer-ui.nsh의 실패 표(CUI.PlainFailure·un.CUI.PlainFailure·CUI.PlainExit)가
+    /// 이 표(failure_for)와 같은 원인·기본 단추·종료 코드를 고르는지(v14 리뷰 plain/failed/cause-state-actions: 한쪽만 고치지 않는다)
+    #[test]
+    fn plain_script_failure_table_matches() {
+        let nsh =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../installer-ui.nsh"))
+                .expect("installer-ui.nsh");
+        let func = |name: &str| -> String {
+            let start = nsh
+                .find(&format!("Function {name}\n"))
+                .unwrap_or_else(|| panic!("{name} 없음"));
+            let end = nsh[start..].find("FunctionEnd").unwrap() + start;
+            nsh[start..end].to_string()
+        };
+        // 그 코드 갈래의 본문: 표시 줄부터 다음 코드 갈래(`$0 == "`) 앞까지
+        let branch = |body: &str, code: &str| -> String {
+            let m = format!("$0 == \"{code}\"");
+            let a = body.find(&m).unwrap_or_else(|| panic!("{code} 갈래 없음")) + m.len();
+            let b = body[a..]
+                .find("$0 == \"")
+                .map(|i| i + a)
+                .unwrap_or(body.len());
+            body[a..b].to_string()
+        };
+        let install = func("CUI.PlainFailure");
+        for code in [
+            "disk-full",
+            "no-write-permission",
+            "file-locked",
+            "app-close-failed",
+            "app-elevated",
+            "webview2-download-failed",
+            "webview2-untrusted",
+            "webview2-install-failed",
+            "webview2-install-timeout",
+            "msi-uninstall-failed",
+            "msi-busy",
+        ] {
+            let f = fi(code, Kind::Install, false, "none");
+            let b = branch(&install, code);
+            assert!(
+                b.contains(&format!("StrCpy $CUI_PCause \"$({})\"", f.cause)),
+                "{code}: 원인 {}",
+                f.cause
+            );
+            assert_eq!(
+                b.contains("StrCpy $CUI_PBtn \"close\""),
+                f.buttons == Buttons::Close,
+                "{code}: 단추 {:?}",
+                f.buttons
+            );
+        }
+        let un = func("un.CUI.PlainFailure");
+        for code in ["app-close-failed", "app-elevated", "file-locked"] {
+            let f = fi(code, Kind::Uninstall, true, "none");
+            assert!(
+                branch(&un, code).contains(&format!("StrCpy $CUI_PCause \"$({})\"", f.cause)),
+                "제거 {code}"
+            );
+        }
+        // 종료 코드: 대체 경로 CUI.PlainExit(${un} 자리는 매크로라 이름에 그대로 남는다)
+        let exit = func("${un}CUI.PlainExit");
+        assert!(exit.contains("StrCpy $CUI_Exit 1603"));
+        for code in [
+            "disk-full",
+            "no-write-permission",
+            "file-locked",
+            "app-elevated",
+            "msi-busy",
+        ] {
+            let f = fi(code, Kind::Install, false, "none");
+            assert!(
+                branch(&exit, code).contains(&format!("StrCpy $CUI_Exit {}", f.exit)),
+                "{code}: 종료 코드 {}",
+                f.exit
+            );
+        }
+        let f = fi("webview2-install-stopped", Kind::Install, false, "none");
+        assert_eq!(f.exit, 1602);
+        assert!(exit.contains("$0 == \"webview2-install-stopped\""));
     }
 
     fn fi(code: &str, kind: Kind, fixed: bool, rb: &str) -> Failure {

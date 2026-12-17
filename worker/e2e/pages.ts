@@ -7,14 +7,19 @@ import type { Page } from "@playwright/test";
 import { loadConfig, PROD_API_BASE, PROD_AUTHORIZE_URL, type Config } from "../src/config";
 import type { EntryContext } from "../src/core/entry";
 import { artifactFile, landingRows } from "../src/core/landing";
+import type { Notice } from "../src/core/notice";
 import { renderAdmin, renderDisallowConfirm, type AdminModel } from "../src/http/admin-view";
 import { asset } from "../src/http/assets";
 import { COPY } from "../src/http/copy";
-import type { Downloads } from "../src/http/landing";
-import { renderLanding, type MemberModel } from "../src/http/landing-view";
-import { donePage, loginConfirmPage, noticePage } from "../src/http/pages";
-import { renderDelegationDone, renderInvite, renderInviteConfirm, renderInviteOwn } from "../src/http/invite-view";
-import { renderHelp, renderLicenses, renderPrivacy } from "../src/http/reading-view";
+import type { Downloads, Release } from "../src/http/landing";
+import { renderDoc, renderDocsHome, renderLegal, renderNotFound } from "../src/http/docs-view";
+import { DOCS } from "../src/http/docs.generated";
+import { LEGAL } from "../src/http/legal.generated";
+import { renderDownload, renderLanding } from "../src/http/landing-view";
+import { type MemberModel, renderEraseConfirm, renderMe } from "../src/http/me-view";
+import { donePage, linkGonePage, loginConfirmPage, outdatedPage, rateLimitedPage, serverErrorPage } from "../src/http/pages";
+import { inviteFullPage, inviteGonePage, renderDelegationDone, renderInvite, renderInviteConfirm, renderInviteOwn } from "../src/http/invite-view";
+import { renderHelp, renderLicenses } from "../src/http/reading-view";
 import type { Ctx } from "../src/routes";
 import type { AdminView } from "../src/store/types";
 
@@ -55,20 +60,35 @@ const sums = new Map(
   ["darwin-aarch64.dmg", "windows-x86_64-setup.exe", "windows-x86_64.msi", "linux-x86_64.AppImage", "linux-x86_64.deb"].map((n, i) => [artifactFile(VERSION, n), String(i + 1).repeat(64)]),
 );
 
-// 설치 파일 표는 로그인과 상관없이 보인다(worker.md 구현 중 변경 113)
+// 설치 파일 표는 로그인과 상관없이 보인다(worker.md 구현 중 변경 113). 랜딩은 latest.json 요약만 쓴다(web.md §15-40)
 const downloads: Downloads = { kind: "ok", version: VERSION, pubDate: "2026-01-01", rows: landingRows(VERSION, sums) };
+const release: Release = { kind: "ok", version: VERSION, pubDate: "2026-01-01" };
+/** 합성 서비스 공지(경고 수준). 시각은 고정 시계 기준 하루 뒤 */
+const warnNotice: Notice = { id: "synthetic-maint", level: "warn", kinds: [], text: "합성 점검 안내입니다. 점검 동안 로그인이 잠시 멈춥니다.", expiresAt: new Date(FIXED_NOW + 86_400_000).toISOString() };
 
 const member: MemberModel = {
   csrf: CSRF,
   currentSessionId: "s".repeat(16),
+  expiresAt: FIXED_NOW + 12 * 3_600_000,
   devices: [
     { id: "s".repeat(16), kind: "web", client: "Chrome 합성", createdAt: FIXED_NOW - 3_600_000, lastSeenAt: FIXED_NOW - 60_000 },
     { id: "t".repeat(16), kind: "app", client: "app/0.1.2 macos", createdAt: FIXED_NOW - 86_400_000, lastSeenAt: FIXED_NOW - 7_200_000 },
   ],
+  // 편집자 절(me-no-delegation-view): 맡은 채널 하나, 내 채널의 편집자 한 명
+  delegated: [{ channelId: "c3".padStart(32, "0"), channelName: "합성 주인 채널", since: FIXED_NOW - 86_400_000 * 2 }],
+  editors: 1,
+  allowed: true,
+  // 삭제 요청 확인 값(합성 8자, 기한은 고정 시계 기준 14일 뒤)
+  eraseCode: { code: "SYNTH8AB", validUntil: FIXED_NOW + 14 * 86_400_000 },
 };
 
 const MEMBER_NAV = { kind: "member", channelName: "합성채널", isAdmin: true } as const;
 const ANON_NAV = { kind: "anon" } as const;
+const pick = <T,>(xs: readonly T[], at: (x: T) => boolean, what: string): T => {
+  const x = xs.find(at);
+  if (x === undefined) throw new Error(`${what}가 생성 모듈에 없다`);
+  return x;
+};
 
 const adminView: AdminView = {
   allowlist: [
@@ -76,8 +96,8 @@ const adminView: AdminView = {
     { channelId: B2, channelName: "합성채널", ownerChannelId: null, note: "합성 메모", addedBy: A1, addedAt: FIXED_NOW - 86_400_000 * 3, activeSessions: 2 },
   ],
   denied: [
-    { channelId: C3, channelName: "합성 거부 채널", firstAt: FIXED_NOW - 86_400_000, lastAt: FIXED_NOW - 3_600_000, attempts: 3, invitedBy: "합성채널" },
-    { channelId: D4, channelName: null, firstAt: FIXED_NOW - 7_200_000, lastAt: FIXED_NOW - 7_200_000, attempts: 1, invitedBy: null },
+    { channelId: C3, channelName: "합성 거부 채널", firstAt: FIXED_NOW - 86_400_000, lastAt: FIXED_NOW - 3_600_000, attempts: 3, invitedBy: "합성채널", blocked: false },
+    { channelId: D4, channelName: null, firstAt: FIXED_NOW - 7_200_000, lastAt: FIXED_NOW - 7_200_000, attempts: 1, invitedBy: null, blocked: false },
   ],
   sessions: [
     { id: "a".repeat(16), kind: "web", channelId: B2, channelName: "합성채널", client: "Chrome 합성", createdAt: FIXED_NOW - 7_200_000, lastSeenAt: FIXED_NOW - 60_000, recovered: 0 },
@@ -88,6 +108,10 @@ const adminView: AdminView = {
     { at: FIXED_NOW - 86_400_000, actor: A1, action: "revoke_session", target: B2 },
     { at: FIXED_NOW - 3_600_000, actor: A1, action: "dismiss", target: C3 },
   ],
+  autoAllow: { cap: 5, today: 1, capBy: A1, capAt: FIXED_NOW - 86_400_000 * 2 },
+  blocked: [{ channelId: ch("e5"), channelName: "합성 차단 채널", blockedBy: A1, blockedAt: FIXED_NOW - 86_400_000 * 5 }],
+  allowlistTotal: 2,
+  blockedTotal: 1,
 };
 const adminModel: AdminModel = { view: adminView, admins: [A1], csrf: CSRF, nav: MEMBER_NAV };
 
@@ -96,12 +120,20 @@ export interface PageDef {
   readonly build: () => Response | Promise<Response>;
 }
 
-/** 갤러리가 도는 스물셋 페이지(계약 §5, 위임 일곱은 구현 중 변경 106) */
+/** 갤러리가 도는 페이지(계약 §5, 위임 일곱은 구현 중 변경 106, 사이트 개편은 worker.md 구현 중 변경 114) */
 export const PAGES: readonly PageDef[] = [
-  { name: "landing-anon", build: () => renderLanding(config, { entry: MAC, nav: ANON_NAV, flash: null, downloads, member: null }) },
-  { name: "landing-member-mac", build: () => renderLanding(config, { entry: MAC, nav: MEMBER_NAV, flash: null, downloads, member }) },
-  { name: "landing-member-unknown", build: () => renderLanding(config, { entry: UNKNOWN, nav: MEMBER_NAV, flash: null, downloads, member }) },
-  { name: "landing-phone", build: () => renderLanding(config, { entry: PHONE, nav: ANON_NAV, flash: null, downloads, member: null }) },
+  { name: "landing-anon", build: () => renderLanding(config, { entry: MAC, release, notice: null }) },
+  { name: "landing-unknown", build: () => renderLanding(config, { entry: UNKNOWN, release, notice: null }) },
+  { name: "landing-phone", build: () => renderLanding(config, { entry: PHONE, release, notice: null }) },
+  // 운영 공지와 예정된 정책 변경 안내(시행일 전, legal-change.ts)가 함께 있는 띠
+  { name: "landing-notice", build: () => renderLanding(config, { entry: DESKTOP_WIN, release, notice: warnNotice, now: FIXED_NOW }) },
+  { name: "download", build: () => renderDownload(config, { entry: MAC, downloads }) },
+  { name: "me-anon", build: () => renderMe(config, { nav: ANON_NAV, flash: null, member: null }) },
+  { name: "me-member", build: () => renderMe(config, { nav: MEMBER_NAV, flash: null, member }) },
+  // 관리자가 아닌 이용자: 내 정보 지우기 절의 주 동작이 확인 판으로 가는 버튼이다(사이트 개편 4회차)
+  { name: "me-user", build: () => renderMe(config, { nav: { ...MEMBER_NAV, isAdmin: false }, flash: null, member }) },
+  // 내 정보 지우기 확인 판(사이트 개편 4회차), 확인 값이 맞지 않아 돌아온 알림과 함께
+  { name: "me-erase", build: () => renderEraseConfirm(config, { nav: MEMBER_NAV, csrf: CSRF, code: "AB12CD34", activeSessions: 2, flash: "eraseRetry" }) },
   { name: "admin", build: () => renderAdmin(config, adminModel) },
   {
     name: "admin-error",
@@ -113,29 +145,40 @@ export const PAGES: readonly PageDef[] = [
       }),
   },
   { name: "admin-confirm", build: () => renderDisallowConfirm(config, { channelId: B2, channelName: "합성채널", activeSessions: 2, csrf: CSRF, nav: MEMBER_NAV }) },
-  { name: "done-denied", build: () => donePage(config, "denied", { kind: "web", status: "denied", channelName: "합성 거부 채널", channelId: C3, inviteOwnerName: null }, null, DESKTOP_WIN) },
-  { name: "done-cancelled", build: () => donePage(config, "cancelled", { kind: "web", status: "cancelled", channelName: null, channelId: null, inviteOwnerName: null }, null, DESKTOP_WIN) },
-  { name: "done-failed-kakao", build: () => donePage(config, "failed", { kind: "web", status: "failed", channelName: null, channelId: null, inviteOwnerName: null }, null, KAKAO_PHONE) },
+  // 삭제 요청 처리판(채널 이름을 남기지 않는 차단, 사이트 개편 2회차)
+  { name: "admin-confirm-erase", build: () => renderDisallowConfirm(config, { channelId: B2, channelName: "합성채널", activeSessions: 0, csrf: CSRF, nav: MEMBER_NAV, erase: true }) },
+  { name: "done-denied", build: () => donePage(config, "denied", { kind: "web", status: "denied", channelName: "합성 거부 채널", channelId: C3, inviteOwnerName: null, denyReason: null }, null, DESKTOP_WIN) },
+  { name: "done-cancelled", build: () => donePage(config, "cancelled", { kind: "web", status: "cancelled", channelName: null, channelId: null, inviteOwnerName: null, denyReason: null }, null, DESKTOP_WIN) },
+  { name: "done-ok", build: () => donePage(config, "ok", null, null, DESKTOP_WIN) },
+  { name: "done-failed-app", build: () => donePage(config, "failed", { kind: "app", status: "failed", channelName: null, channelId: null, inviteOwnerName: null, denyReason: null }, null, DESKTOP_WIN) },
+  { name: "done-failed-kakao", build: () => donePage(config, "failed", { kind: "web", status: "failed", channelName: null, channelId: null, inviteOwnerName: null, denyReason: null }, null, KAKAO_PHONE) },
   {
     name: "done-denied-invite",
-    build: () => donePage(config, "denied", { kind: "web", status: "denied", channelName: "합성 거부 채널", channelId: C3, inviteOwnerName: "합성채널" }, null, DESKTOP_WIN),
+    build: () => donePage(config, "denied", { kind: "web", status: "denied", channelName: "합성 거부 채널", channelId: C3, inviteOwnerName: "합성채널", denyReason: null }, null, DESKTOP_WIN),
   },
   { name: "login-confirm", build: () => loginConfirmPage(config) },
-  { name: "outdated-app", build: () => noticePage(config, 200, COPY.outdatedApp.title, COPY.outdatedApp.body) },
-  { name: "error-404", build: () => noticePage(config, 404, COPY.linkGone.title, COPY.linkGone.body) },
-  { name: "invite-anon", build: () => renderInvite(config, { ownerName: "합성채널", token: INVITE_TOKEN }) },
+  { name: "outdated-app", build: () => outdatedPage(config) },
+  { name: "error-404", build: () => linkGonePage(config) },
+  { name: "rate-limited", build: () => rateLimitedPage(config, 90) },
+  { name: "error-500", build: () => serverErrorPage(config) },
+  { name: "not-found", build: () => renderNotFound(config, "/docs/nope") },
+  { name: "invite-anon", build: () => renderInvite(config, { ownerName: "합성채널", token: INVITE_TOKEN, entry: KAKAO_PHONE }) },
   { name: "invite-confirm", build: () => renderInviteConfirm(config, { ownerName: "합성채널", me: "합성 편집자", csrf: CSRF, token: INVITE_TOKEN, nav: MEMBER_NAV }) },
   { name: "invite-own", build: () => renderInviteOwn(config, MEMBER_NAV) },
-  { name: "invite-gone", build: () => noticePage(config, 404, COPY.invite.gone.title, COPY.invite.gone.body) },
-  { name: "invite-full", build: () => noticePage(config, 409, COPY.invite.full.title, COPY.invite.full.body) },
+  // 실제 핸들러와 같은 함수·같은 머리글(초대 판은 흐름 밖에서 닿는 입구라 공개 머리글, 로그인했으면 member)
+  { name: "invite-gone", build: () => inviteGonePage(config, ANON_NAV) },
+  { name: "invite-full", build: () => inviteFullPage(config, MEMBER_NAV) },
   { name: "delegation-done", build: () => renderDelegationDone(config, { ownerName: "합성채널", ownerChannelId: B2, me: "합성 편집자", csrf: CSRF, entry: MAC, nav: MEMBER_NAV }) },
-  { name: "help", build: () => renderHelp(config, ANON_NAV) },
-  { name: "privacy", build: () => renderPrivacy(config, ANON_NAV) },
-  { name: "licenses", build: () => renderLicenses(config, ANON_NAV) },
+  { name: "docs-home", build: () => renderDocsHome(config) },
+  { name: "doc", build: () => renderDoc(config, pick(DOCS, (d) => d.slug === "install", "docs/install")) },
+  { name: "help", build: () => renderHelp(config) },
+  { name: "privacy", build: () => renderLegal(config, pick(LEGAL, (l) => l.slug === "privacy", "legal/privacy"), FIXED_NOW) },
+  { name: "terms", build: () => renderLegal(config, pick(LEGAL, (l) => l.slug === "terms", "legal/terms")) },
+  { name: "licenses", build: () => renderLicenses(config) },
 ];
 
-/** 읽기 척도(main[data-scale=reading])를 쓰는 페이지: 랜딩 넷과 읽기 페이지 셋(계약 §2.6) */
-export const READING_PAGES: ReadonlySet<string> = new Set(["landing-anon", "landing-member-mac", "landing-member-unknown", "landing-phone", "help", "privacy", "licenses"]);
+/** 읽기 척도(main[data-scale=reading])를 쓰는 페이지: 셸 다섯 모두다(UI 셸도 읽기 척도, ADR-0037 사이트 개편 1회차) */
+export const READING_PAGES: ReadonlySet<string> = new Set(PAGES.map((p) => p.name));
 
 /**
  * 가짜 출처를 연다. /assets/*는 실제 에셋 표(스타일시트·아이콘)에서 주고, 문서 요청은 res의 본문·헤더를 그대로 준다.

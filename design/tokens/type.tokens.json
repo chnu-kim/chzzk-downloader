@@ -68,7 +68,7 @@
           "io.github.chnu-kim.chzzk": {
             "overrides": {
               "reading": {
-                "value": 18,
+                "value": 20,
                 "unit": "px"
               }
             }
@@ -86,7 +86,7 @@
           "io.github.chnu-kim.chzzk": {
             "overrides": {
               "reading": {
-                "value": 15,
+                "value": 16,
                 "unit": "px"
               }
             }
@@ -104,7 +104,11 @@
           "io.github.chnu-kim.chzzk": {
             "overrides": {
               "reading": {
-                "value": 22,
+                "value": 28,
+                "unit": "px"
+              },
+              "reading-narrow": {
+                "value": 26,
                 "unit": "px"
               }
             }
@@ -158,7 +162,11 @@
           "io.github.chnu-kim.chzzk": {
             "overrides": {
               "reading": {
-                "value": 22,
+                "value": 24,
+                "unit": "px"
+              },
+              "reading-narrow": {
+                "value": 20,
                 "unit": "px"
               }
             }
@@ -176,6 +184,10 @@
           "io.github.chnu-kim.chzzk": {
             "overrides": {
               "reading": {
+                "value": 32,
+                "unit": "px"
+              },
+              "reading-narrow": {
                 "value": 28,
                 "unit": "px"
               }
@@ -195,11 +207,11 @@
             "rootless": true,
             "overrides": {
               "reading": {
-                "value": 28,
+                "value": 48,
                 "unit": "px"
               },
               "reading-narrow": {
-                "value": 22,
+                "value": 32,
                 "unit": "px"
               }
             }
@@ -218,11 +230,11 @@
             "rootless": true,
             "overrides": {
               "reading": {
-                "value": 36,
+                "value": 56,
                 "unit": "px"
               },
               "reading-narrow": {
-                "value": 28,
+                "value": 40,
                 "unit": "px"
               }
             }
@@ -246,6 +258,130 @@
             }
           }
         }
+      },
+      "text-section": {
+        "$type": "dimension",
+        "$value": {
+          "value": 32,
+          "unit": "px"
+        },
+        "$description": "띠 셸 h2, 문서·상태·UI 셸 h1 (Worker 전용, ADR-0036)",
+        "$extensions": {
+          "io.github.chnu-kim.chzzk": {
+            "overrides": {
+              "reading-narrow": {
+                "value": 24,
+                "unit": "px"
+              }
+            }
+          }
+        }
+      },
+      "leading-section": {
+        "$type": "dimension",
+        "$value": {
+          "value": 40,
+          "unit": "px"
+        },
+        "$description": "section 행간 (Worker 전용, ADR-0036)",
+        "$extensions": {
+          "io.github.chnu-kim.chzzk": {
+            "overrides": {
+              "reading-narrow": {
+                "value": 32,
+                "unit": "px"
+              }
+            }
+          }
+        }
+      },
+      "text-sub": {
+        "$type": "dimension",
+        "$value": {
+          "value": 20,
+          "unit": "px"
+        },
+        "$description": "랜딩 h3(기능·단계), 문서 h3 (Worker 전용, ADR-0036)",
+        "$extensions": {
+          "io.github.chnu-kim.chzzk": {
+            "overrides": {
+              "reading-narrow": {
+                "value": 17,
+                "unit": "px"
+              }
+            }
+          }
+        }
+      },
+      "leading-sub": {
+        "$type": "dimension",
+        "$value": {
+          "value": 28,
+          "unit": "px"
+        },
+        "$description": "sub 행간 (Worker 전용, ADR-0036)",
+        "$extensions": {
+          "io.github.chnu-kim.chzzk": {
+            "overrides": {
+              "reading-narrow": {
+                "value": 24,
+                "unit": "px"
+              }
+            }
+          }
+        }
+      },
+      "text-lead": {
+        "$type": "dimension",
+        "$value": {
+          "value": 20,
+          "unit": "px"
+        },
+        "$description": "히어로 리드, 문서 요지 (Worker 전용, ADR-0036)",
+        "$extensions": {
+          "io.github.chnu-kim.chzzk": {
+            "overrides": {
+              "reading-narrow": {
+                "value": 17,
+                "unit": "px"
+              }
+            }
+          }
+        }
+      },
+      "leading-lead": {
+        "$type": "dimension",
+        "$value": {
+          "value": 32,
+          "unit": "px"
+        },
+        "$description": "lead 행간 (Worker 전용, ADR-0036)",
+        "$extensions": {
+          "io.github.chnu-kim.chzzk": {
+            "overrides": {
+              "reading-narrow": {
+                "value": 28,
+                "unit": "px"
+              }
+            }
+          }
+        }
+      },
+      "text-small": {
+        "$type": "dimension",
+        "$value": {
+          "value": 14,
+          "unit": "px"
+        },
+        "$description": "메타 줄, 표, 머리글·바닥글, 문서 목록, 캡션 (Worker 전용, ADR-0036)"
+      },
+      "leading-small": {
+        "$type": "dimension",
+        "$value": {
+          "value": 22,
+          "unit": "px"
+        },
+        "$description": "small 행간 (Worker 전용, ADR-0036)"
       }
     },
     "weight": {

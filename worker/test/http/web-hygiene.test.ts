@@ -74,9 +74,9 @@ it("W6 화면·동작을 모두 돌려도 로그와 응답에 카나리가 새�
   // 쿠키 토큰은 로그아웃이 항아리에서 지우기 전에 읽어 둔다
   const cookies = [admin, member, leaving].map((b) => b.jar.get("cdl_s") ?? "");
   expect(cookies.every((c) => c.startsWith("cdw_"))).toBe(true);
-  const adminCsrf = csrfIn(await (await get(admin, "/")).text()) ?? "";
-  const memberCsrf = csrfIn(await (await get(member, "/")).text()) ?? "";
-  const leavingCsrf = csrfIn(await (await get(leaving, "/")).text()) ?? "";
+  const adminCsrf = csrfIn(await (await get(admin, "/me")).text()) ?? "";
+  const memberCsrf = csrfIn(await (await get(member, "/me")).text()) ?? "";
+  const leavingCsrf = csrfIn(await (await get(leaving, "/me")).text()) ?? "";
   const appA = await appLogin(store(), { channelId: B2, name: FAKE_ACCOUNTS.b2.channelName, now: Date.now() });
   const appB = await appLogin(store(), { channelId: B2, name: FAKE_ACCOUNTS.b2.channelName, now: Date.now() });
   await webLoginHttp(fake, "c3");
@@ -91,7 +91,7 @@ it("W6 화면·동작을 모두 돌려도 로그와 응답에 카나리가 새�
 
   // 화면
   await get(new Browser(), "/");
-  await get(member, "/");
+  await get(member, "/me");
   await get(admin, "/admin");
   await get(new Browser(), "/admin");
   await get(member, "/admin");
@@ -146,7 +146,7 @@ it("W6 화면·동작을 모두 돌려도 로그와 응답에 카나리가 새�
     const where = `${r.method} ${r.path} ${r.status}`;
     // csrf가 본문에 실리는 화면: GET /·GET /admin·허가 빼기 확인 페이지(200)와, 폼을 다시 그리는 POST /admin/allow의 400 오류 화면
     const page =
-      (r.method === "GET" && (r.path === "/" || r.path === "/admin" || /^\/admin\/[0-9a-f]{32}\/disallow$/.test(r.path)) && r.status === 200) ||
+      (r.method === "GET" && (r.path === "/me" || r.path === "/admin" || /^\/admin\/[0-9a-f]{32}\/disallow$/.test(r.path)) && r.status === 200) ||
       (r.method === "POST" && r.path === "/admin/allow" && r.status === 400);
     for (const c of csrfs) {
       expect([where, r.headers.includes(c)]).toEqual([where, false]);
@@ -156,13 +156,14 @@ it("W6 화면·동작을 모두 돌려도 로그와 응답에 카나리가 새�
       expect([where, r.text.includes(c), r.headers.includes(c)]).toEqual([where, false, false]);
     }
     // 리디렉션 위치는 쿼리 없는 두 곳뿐이고, 요청 주소에도 쿼리가 없다
-    if (r.location !== "") expect(["/", "/admin"]).toContain(r.location);
+    if (r.location !== "") expect(["/me", "/admin"]).toContain(r.location);
     expect(r.path.includes("?")).toBe(false);
   }
   // 둘러본 범위: 화면 5 + 성공 6 + 실패 10 + 로그아웃 1 + 준비 중 GET / 3
   expect(seen.filter((r) => r.status === 303).length).toBeGreaterThanOrEqual(8);
   for (const status of [200, 303, 400, 403, 404, 409, 415]) expect([status, seen.some((r) => r.status === status)]).toEqual([status, true]);
-});
+  // 모든 흐름을 한 테스트에서 차례로 돈다(요청 수십 개). 기본 5초는 부하가 걸린 로컬에서 넘친다(실측 5.3초)
+}, 30_000);
 
 describe("flash 알림(web.md §6.3): 303 뒤 GET 한 번만", () => {
   const FLASH_CLEAR = "cdl_flash=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax";
@@ -172,47 +173,47 @@ describe("flash 알림(web.md §6.3): 303 뒤 GET 한 번만", () => {
   it("이미 처리됨: 303 + 쿠키(종류 코드뿐) → 첫 GET /에 배너와 쿠키 지우기, 두 번째 GET /엔 없다", async () => {
     const member = (await webLoginHttp(fake, "b2")).browser;
     // 로그인 직후 알림을 비우고 시작한다
-    await member.get("/");
-    const csrf = csrfIn(await (await member.get("/")).text()) ?? "";
+    await member.get("/me");
+    const csrf = csrfIn(await (await member.get("/me")).text()) ?? "";
     const gone = "Q".repeat(22);
     const res = await member.post(`/me/sessions/${gone}/revoke`, undefined, formBody({ csrf }));
-    expect([res.status, res.headers.get("Location")]).toEqual([303, "/"]);
+    expect([res.status, res.headers.get("Location")]).toEqual([303, "/me"]);
     expect(res.headers.getSetCookie()).toEqual([FLASH_SET("alreadyDone")]);
     // 쿠키 값에 토큰·id가 없다: 종류 코드뿐
     expect(member.jar.get("cdl_flash")).toBe("alreadyDone");
-    const first = await member.get("/");
+    const first = await member.get("/me");
     const t = await first.text();
     expect(banner(t)).toBe(true);
     expect(t).toContain(`<p>${COPY.alreadyDone}</p>`);
     expect(first.headers.getSetCookie()).toEqual([FLASH_CLEAR]);
     expect(member.jar.has("cdl_flash")).toBe(false);
-    const second = await member.get("/");
+    const second = await member.get("/me");
     expect(banner(await second.text())).toBe(false);
     expect(second.headers.getSetCookie()).toEqual([]);
   });
 
-  it("로그인 직후 첫 GET /에만 '로그인했어요' 배너", async () => {
+  it("로그인 직후 첫 GET /에만 '로그인 완료' 배너", async () => {
     const { browser, callback } = await webLoginHttp(fake, "b2");
     expect(callback.headers.getSetCookie().filter((c) => c.startsWith("cdl_flash="))).toEqual([FLASH_SET("loggedIn")]);
-    const t = await (await browser.get("/")).text();
+    const t = await (await browser.get("/me")).text();
     expect(banner(t)).toBe(true);
     expect(t).toContain(`<p>${COPY.doneOk.title}</p>`);
-    expect(banner(await (await browser.get("/")).text())).toBe(false);
+    expect(banner(await (await browser.get("/me")).text())).toBe(false);
   });
 
   it("세션 없는 웹 POST: 303 / + 만료 알림(경고), 형식 밖 세션 쿠키는 함께 지운다. GET /admin의 세션 없음은 알림 없이 303 /", async () => {
     const b = new Browser();
     b.jar.set("cdl_s", "garbage");
     const res = await b.post("/auth/web/logout", undefined, formBody({ csrf: "C".repeat(43) }));
-    expect([res.status, res.headers.get("Location")]).toEqual([303, "/"]);
+    expect([res.status, res.headers.get("Location")]).toEqual([303, "/me"]);
     expect(res.headers.getSetCookie()).toEqual(["cdl_s=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax", FLASH_SET("sessionGone")]);
-    const t = await (await b.get("/")).text();
+    const t = await (await b.get("/me")).text();
     expect(t).toContain(`<p>${COPY.sessionGone}</p>`);
     expect(t).toContain("tone-warning");
-    expect(banner(await (await b.get("/")).text())).toBe(false);
+    expect(banner(await (await b.get("/me")).text())).toBe(false);
     // GET은 알림 없이 홈으로(쿠키도 없다)
     const get = await new Browser().get("/admin");
-    expect([get.status, get.headers.get("Location"), get.headers.getSetCookie()]).toEqual([303, "/", []]);
+    expect([get.status, get.headers.get("Location"), get.headers.getSetCookie()]).toEqual([303, "/me", []]);
   });
 
   it("GET /admin도 알림을 한 번 그리고 지운다. 모르는 값은 그리지 않고 지운다", async () => {
@@ -223,7 +224,7 @@ describe("flash 알림(web.md §6.3): 303 뒤 GET 한 번만", () => {
     expect(first.headers.getSetCookie()).toEqual([FLASH_CLEAR]);
     expect(banner(await (await admin.get("/admin")).text())).toBe(false);
     admin.jar.set("cdl_flash", "bogus");
-    const bogus = await admin.get("/");
+    const bogus = await admin.get("/me");
     expect(banner(await bogus.text())).toBe(false);
     expect(bogus.headers.getSetCookie()).toEqual([FLASH_CLEAR]);
   });
@@ -248,8 +249,8 @@ describe("골격: 색인·OG·/auth/*의 헤더", () => {
       expect([path, res.headers.get("X-Robots-Tag")]).toEqual([path, "noindex"]);
       const t = await res.text();
       expect([path, t.includes("og:")]).toEqual([path, false]);
-      // 읽기 척도는 랜딩(과 읽기 페이지)뿐이다
-      expect([path, t.includes("data-scale")]).toEqual([path, false]);
+      // 모든 셸이 읽기 척도다: UI 셸(관리·내 기기)도 본문 16·표 14·캡션 13의 한 척도로 맞췄다(admin-me-type-scale-mixed, ADR-0037 갱신)
+      expect([path, t.includes('data-scale="reading"')]).toEqual([path, true]);
     }
   });
 
@@ -262,19 +263,22 @@ describe("골격: 색인·OG·/auth/*의 헤더", () => {
     ];
     for (const path of pages) {
       const t = await (await new Browser().get(path)).text();
-      expect([path, t.includes("/#start")]).toEqual([path, false]);
-      expect([path, t.includes('href="/help"')]).toEqual([path, true]);
+      // 로그인 흐름 화면의 머리글에는 메뉴 줄이 없다(마크와 이름만, ADR-0041 사이트 개편 4회차)
+      const header = /<header[\s\S]*?<\/header>/.exec(t)?.[0] ?? "";
+      expect([path, header.includes('class="site-nav"')]).toEqual([path, false]);
+      expect(header).toContain('<a class="site-name" href="/">');
     }
-    expect(app.loginHtml.includes("/#start")).toBe(false);
-    // 비로그인 랜딩의 헤더에는 있다
-    expect((await (await new Browser().get("/")).text()).includes('href="/#start"')).toBe(true);
+    expect(app.loginHtml.includes('href="/me"')).toBe(false);
+    // 공개 랜딩의 머리글은 공개 nav 넷이다
+    expect((await (await new Browser().get("/")).text()).includes('<a href="/me">')).toBe(true);
   });
 });
 
 describe("웹 POST 거절 페이지(web.md §6.2)", () => {
-  const mainLinks = (t: string) => (/<main [^>]*>([\s\S]*)<\/main>/.exec(t)?.[1] ?? "").match(/<a /g)?.length ?? 0;
+  // 상태 판의 다음 할 일 링크(ul.status-links) 주소들. 문의 메일 줄은 따로다
+  const nextLinks = (t: string) => [...(/<ul class="status-links">([\s\S]*?)<\/ul>/.exec(t)?.[1] ?? "").matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
 
-  it("관리 POST의 Origin 불일치: 오류 접두 제목, 원래 화면(/admin) 새로 열기 링크 하나, noindex", async () => {
+  it("관리 POST의 Origin 불일치: 오류 접두 제목, 다음 할 일은 원래 화면(/admin) 새로 열기 + 처음으로, noindex", async () => {
     const admin = (await webLoginHttp(fake, "a1")).browser;
     const csrf = csrfIn(await (await admin.get("/admin")).text()) ?? "";
     const res = await admin.post("/admin/allow", { Origin: "http://evil.example.test" }, formBody({ csrf, channelId: E5 }));
@@ -283,16 +287,16 @@ describe("웹 POST 거절 페이지(web.md §6.2)", () => {
     const t = await res.text();
     expect(t).toContain(`<title>${COPY.errorTitlePrefix}${COPY.badRequest.title} · ${COPY.siteName}</title>`);
     expect(t).toContain(`<a href="/admin">${COPY.reloadAdmin}</a>`);
-    expect(mainLinks(t)).toBe(1);
+    expect(nextLinks(t)).toEqual(["/admin", "/"]);
   });
 
-  it("세션이 있는 사람의 csrf 거절: 헤더에 채널 이름, 로그인 링크 없음", async () => {
+  it("세션이 있는 사람의 csrf 거절: 헤더에 채널 이름, 로그인 링크 없음, 다음 할 일은 내 기기 + 처음으로", async () => {
     const member = (await webLoginHttp(fake, "b2")).browser;
     const res = await member.post("/auth/web/logout", undefined, formBody({ csrf: "X".repeat(43) }));
     expect(res.status).toBe(403);
     const t = await res.text();
-    expect(t).toContain(`<span class="site-user">${FAKE_ACCOUNTS.b2.channelName}</span>`);
+    expect(t).toContain(`<p class="site-user" title="${FAKE_ACCOUNTS.b2.channelName}"><span class="sr-only">${COPY.signedInLabel}</span>${FAKE_ACCOUNTS.b2.channelName}</p>`);
     expect(t).not.toContain("/#start");
-    expect(mainLinks(t)).toBe(1);
+    expect(nextLinks(t)).toEqual(["/me", "/"]);
   });
 });

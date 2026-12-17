@@ -1108,7 +1108,8 @@ describe("받아들인 구멍(구현 중 변경 105)", () => {
     const inv = await invite(stub, A1, T0 + 1);
     expect((await accept(stub, inv.hash, C3, T0 + 2)).ok).toBe(true);
     expect(await mine(stub, C3, [F6])).toEqual([]);
-    await sweepNow(stub, T0 + 400 * DAY);
+    // 편집자 허가 행의 미사용 만료(365일, 구현 중 변경 122) 전에 청소한다
+    await sweepNow(stub, T0 + 300 * DAY);
     expect(await delegations(stub)).toHaveLength(1);
     expect(await mine(stub, C3, [A1])).toHaveLength(1);
   });
@@ -1487,7 +1488,7 @@ describe("①-3 페이지 조회(구현 중 변경 106)", () => {
     if (!k.ok) throw new Error("consume");
     await stub.finish(k.flowId, { type: "user", channelId: E5, channelName: "들어온 채널" }, ADMINS, T0 + 3);
     const b = await sha(s.binder);
-    expect(await stub.doneView(b, T0 + 4, ADMINS)).toEqual({ kind: "web", status: "denied", channelName: "들어온 채널", channelId: E5, inviteOwnerName: "주인", denyReason: null });
+    expect(await stub.doneView(b, T0 + 4, ADMINS)).toEqual({ kind: "web", status: "denied", channelName: "들어온 채널", channelId: E5, inviteOwnerName: "주인", denyReason: null, eraseCode: expect.objectContaining({ code: expect.stringMatching(/^[0-9A-Z]{8}$/) }) });
     expect(await stub.doneView(b, T0 + 4)).toMatchObject({ inviteOwnerName: null });
     // 초대 없는 거부 흐름
     const s2 = await stub.startWeb("203.0.113.31", 1000, T0 + 5);

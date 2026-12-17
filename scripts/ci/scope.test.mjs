@@ -99,14 +99,28 @@ function closure(entries, spawns = []) {
   }
   return seen;
 }
+// worker/ 아래에 있지만 worker 영역 작업(CI)이 실행하지도 읽지도 않는 손 도구(파일 → 이유). 진입점에서만 뺀다:
+// 다른 진입점이 import하면 그대로 닫힘에 든다. 파일이 사라지면 실패한다(낡은 예외 금지)
+const MANUAL_ENTRIES = {
+  'worker/scripts/app-shots.mjs': '앱 화면 그림 촬영(web.md §15-44). 사람이 한 번 돌려 결과 WebP를 체크인한다. app/의 Playwright로 도는 spec을 띄운다',
+  'worker/scripts/app-shots.spec.ts': 'app-shots.mjs가 app/의 Playwright로 돌리는 촬영 spec(app/e2e 합성 시나리오를 import). worker tsconfig·vitest include 밖',
+  'worker/scripts/app-shots.config.mjs': 'app-shots.mjs의 Playwright 설정',
+};
 const stepScripts = (g) => (GATES[g]?.steps ?? []).flatMap((s) => s.cmd.filter((t) => /^scripts\/ci\/[\w.-]+\.mjs$/.test(t)));
 function entriesFor(a) {
   const e = new Set(['scripts/ci/run.mjs']);
   for (const g of areaGates[a]) for (const f of stepScripts(g)) e.add(f);
-  if (a === 'worker') for (const f of tracked) if (f.startsWith('worker/') && CODE_EXT.test(f)) e.add(f);
+  if (a === 'worker') for (const f of tracked) if (f.startsWith('worker/') && CODE_EXT.test(f) && !Object.hasOwn(MANUAL_ENTRIES, f)) e.add(f);
   return [...e].filter((f) => trackedSet.has(f));
 }
 const closures = Object.fromEntries(SKIP_AREAS.map((a) => [a, closure(entriesFor(a), SPAWN_ENTRIES[a] ?? [])]));
+
+test('손 도구 예외(MANUAL_ENTRIES)는 추적 파일이고 worker 닫힘에 없다(다른 진입점이 끌어오지 않는다)', () => {
+  for (const f of Object.keys(MANUAL_ENTRIES)) {
+    assert.ok(trackedSet.has(f), `낡은 예외: ${f}`);
+    assert.equal(closures.worker.has(f), false, `${f}를 worker 작업 진입점이 import한다(예외를 지운다)`);
+  }
+});
 
 // (B) 영역 작업의 진입점이 닿는 모든 추적 파일은 그 영역을 켠다
 test('(B) 영역 작업의 import 닫힘은 그 영역을 켠다', () => {

@@ -138,12 +138,12 @@ export const GATES = {
     ],
   },
   'design-copy': {
-    desc: 'copy deck 문구 규칙 DC1~DC12(design/copy/terms.json ↔ content.md 용어집 패리티, content.md §15 키 패리티)',
+    desc: 'copy deck 문구 규칙 DC1~DC13(design/copy/terms.json ↔ content.md 용어집 패리티, content.md §15 키 패리티)',
     steps: [{ cmd: ['node', DS('copy.mjs')] }],
   },
   'design-icons': {
-    desc: '아이콘 정적 검사 DI1~DI7(Lucide 메타·고지 파일·path 속성·은유 유일성·크기·글꼴 아이콘 문자열·IconButton 허용 목록) + Worker 생성 모듈(icons·assets·licenses)이 원천과 바이트로 같고 에셋 크기가 맞는지(worker-gen --check)',
-    steps: [{ cmd: ['node', DS('icons.mjs')] }, { cmd: ['node', DS('worker-gen.mjs'), '--check', 'icons', 'assets', 'licenses'] }],
+    desc: '아이콘 정적 검사 DI1~DI7(Lucide 메타·고지 파일·path 속성·은유 유일성·크기·글꼴 아이콘 문자열·IconButton 허용 목록) + Worker 생성 모듈(icons·assets·licenses)이 원천과 바이트로 같고 에셋 크기가 맞는지(worker-gen --check) + 앱 오픈소스 고지가 Cargo.lock·app/pnpm-lock.yaml과 맞고 app/package.json 런타임 의존성이 모두 고지 대상인지(third-party --check)',
+    steps: [{ cmd: ['node', DS('icons.mjs')] }, { cmd: ['node', DS('worker-gen.mjs'), '--check', 'icons', 'assets', 'licenses'] }, { cmd: ['node', DS('third-party.mjs'), '--check'] }],
   },
   fmt: {
     desc: 'cargo fmt --check',
@@ -234,8 +234,9 @@ export const GATES = {
     steps: [
       { cmd: ['node', S('worker-config.mjs')] },
       // help-check(governance DX22): help/*.md → help.generated.ts가 원천과 같고 help/ids.json 규칙(모든 md가 ids에, ids는 md 또는 retired)을 지킨다.
+      // 사이트 문서·정책 원천(site/docs·site/legal → docs·legal.generated.ts, ADR-0039)도 같은 생성기가 함께 본다(문서 사이 링크·앵커 확인 포함).
       // 노드 스크립트뿐이라 설치보다 먼저 돈다
-      { cmd: ['node', DS('worker-gen.mjs'), '--check', 'help'] },
+      { cmd: ['node', DS('worker-gen.mjs'), '--check', 'help', 'docs', 'legal'] },
       { cmd: ['pnpm', 'install', '--frozen-lockfile'], cwd: 'worker', env: WRANGLER_ENV },
       // 배포용 wrangler(worker/deploy)의 따로인 lockfile도 PR에서 설치해 본다(릴리스 worker-bundle 작업과 같은 인자, cicd.md 구현 중 변경 96).
       // --ignore-scripts라 설치 스크립트는 돌지 않는다
@@ -587,10 +588,12 @@ export const HOOKS = {
       { gate: 'parity', paths: HOOK_FILES },
       // 디자인 gate 넷(governance.md §2.1 훅 열). 노드 스크립트뿐이라 pre-commit에 둔다. scripts/ci/**는 넣지 않는다(selftest의
       // 깨끗한 사본은 디자인 입력을 복사하지 않고 scripts/ci·ci/·release/를 스테이징한다). site.css는 Worker 생성물의 입력이다
+      // design-icons의 third-party --check 입력(Cargo.lock·app/pnpm-lock.yaml·app/package.json)은 pre-push에 둔다: 깨끗한 사본이 가짜
+      // Cargo.lock·app/package.json을 스테이징하므로 여기 두면 디자인 입력 없는 사본에서 design-icons가 돈다
       { gate: 'design-tokens', paths: DESIGN_TOKENS_FILES },
       { gate: 'design-lint', paths: [/^app\/src\//, /^worker\/src\/http\//, /^design\/ui\.css$/, /^scripts\/design\//] },
-      { gate: 'design-copy', paths: [/^app\/src\/lib\/copy\//, /^worker\/src\/http\/copy\.ts$/, /^design\/copy\//, /^docs\/design\/system\/(content|patterns|web)\.md$/, /^help\//, /^scripts\/design\//] },
-      { gate: 'design-icons', paths: [/^app\/src\/lib\/components\/ui\/icons\.ts$/, /^worker\/src\/http\/(icons\.generated|assets\.generated|licenses\.generated|pages)\.ts$/, /^worker\/assets\//, /^licenses\//, /^scripts\/design\//] },
+      { gate: 'design-copy', paths: [/^app\/src\/lib\/copy\//, /^worker\/src\/http\/copy\.ts$/, /^design\/copy\//, /^docs\/design\/system\/(content|patterns|web)\.md$/, /^help\//, /^site\//, /^scripts\/design\//] },
+      { gate: 'design-icons', paths: [/^app\/src\/lib\/components\/ui\/icons\.ts$/, /^worker\/src\/http\/(icons\.generated|assets\.generated|licenses\.generated|third-party\.generated|pages)\.ts$/, /^worker\/assets\//, /^licenses\//, /^scripts\/design\//] },
     ],
   },
   'commit-msg': { always: ['scan-msg'], when: [] },
@@ -605,7 +608,7 @@ export const HOOKS = {
       // pre-commit에는 넣지 않는다(무겁다). release/ 표는 W5 계약 테스트가 읽는다(worker.md §13.2). semver 벡터는 worker vitest가
       // xtask와 함께 읽는다(worker.md 구현 중 변경 14 (다), cicd.md 구현 중 변경 87). tauri.conf.json productName은 랜딩 xattr 경로의 원천이다(worker-config checkLandingAppName)
       // tools.json(wrangler 버전)·app/package.json(packageManager)은 worker-config가 대조한다
-      { gate: 'worker', paths: [/^worker\//, /^help\//, /^scripts\/design\/worker-gen\.mjs$/, /^scripts\/ci\/worker-(config|deploy)\.mjs$/, /^release\/(latest\.schema|expected-artifacts)\.json$/, /^xtask\/testdata\/semver-vectors\.json$/, /^app\/src-tauri\/tauri\.conf\.json$/, /^app\/package\.json$/, /^scripts\/ci\/tools\.json$/] },
+      { gate: 'worker', paths: [/^worker\//, /^help\//, /^site\//, /^scripts\/design\/(worker-gen|markdown|gen-error)\.mjs$/, /^scripts\/ci\/worker-(config|deploy)\.mjs$/, /^release\/(latest\.schema|expected-artifacts)\.json$/, /^xtask\/testdata\/semver-vectors\.json$/, /^app\/src-tauri\/tauri\.conf\.json$/, /^app\/package\.json$/, /^scripts\/ci\/tools\.json$/] },
       // release.test.mjs가 worker/test/deploy-contract.mjs(배포 뒤 검사 계약 표)를 import한다
       // 스텁 테스트가 루프백 KAT(worker/test/vectors/)를 읽는다(cicd.md 111)
       // scripts/design/*.test.mjs는 토큰 원천(design/)·시스템 문서(spec-check·adr.test·pr-template.test)·근거 문서·PR 템플릿을 읽는다
@@ -613,6 +616,8 @@ export const HOOKS = {
       { gate: 'deny', paths: [/^Cargo\.lock$/, /^deny\.toml$/, /(^|\/)Cargo\.toml$/] },
       // 코어 API 변경이 fuzz target을 깨뜨린다(crates/core)
       { gate: 'fuzz-lock', paths: [/^Cargo\.lock$/, /(^|\/)Cargo\.toml$/, /^fuzz\//, /^crates\/core\//] },
+      // 앱 오픈소스 고지 지문(third-party --check)이 lock·런타임 의존성과 맞는지(사이트 개편 4회차). 나머지 design-icons 입력은 pre-commit이 본다
+      { gate: 'design-icons', paths: [/^Cargo\.lock$/, /^app\/pnpm-lock\.yaml$/, /^app\/package\.json$/] },
     ],
   },
 };
@@ -648,7 +653,8 @@ export const AREA_SKIP = {
   // (worker/test/vectors/, 예: loopback-vectors.json을 crates/shell이 include_str!로 읽는다)를 읽는다(scope.test.mjs (G))
   // app/src-tauri/windows/(NSIS 템플릿·훅)는 Windows 설치기 번들만 읽는다. 그 작업은 installer 영역이 켠다(아래 AREA_ONLY).
   // 플러그인 소스 nsis-cui/는 tauri-clippy 작업의 nsis-plugin gate가 읽으므로 app 영역에 남긴다
-  app: [...LINT_ONLY, /^worker\/(?!wrangler\.jsonc$|test\/vectors\/)/, /^scripts\/ci\/worker-config\.mjs$/, /^app\/src-tauri\/windows\/(?!nsis-cui\/)/],
+  // site/(웹 문서·정책 마크다운 원천, ADR-0039)는 Worker 생성기만 읽는다
+  app: [...LINT_ONLY, /^worker\/(?!wrangler\.jsonc$|test\/vectors\/)/, /^scripts\/ci\/worker-config\.mjs$/, /^app\/src-tauri\/windows\/(?!nsis-cui\/)/, /^site\//],
   // Worker(worker·worker-e2e). semver 벡터는 worker vitest가, packageManager·productName은 worker-config가 함께 읽는다
   worker: [...LINT_ONLY, /^fuzz\//, /^crates\//, /^testdata\//, /^\.cargo\//, /^(Cargo\.(toml|lock)|rust-toolchain\.toml|deny\.toml)$/,
     /^xtask\/(?!testdata\/semver-vectors\.json$)/, /^app\/(?!package\.json$|src-tauri\/tauri\.conf\.json$)/],

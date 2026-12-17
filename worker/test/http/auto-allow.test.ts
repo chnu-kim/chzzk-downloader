@@ -44,7 +44,7 @@ interface Sess {
 async function session(account: "a1" | "b2" | "d4"): Promise<Sess> {
   const { browser: b, callback } = await webLoginHttp(fake, account);
   expect(callback.status).toBe(303);
-  const csrf = csrfIn(await (await b.get("/")).text());
+  const csrf = csrfIn(await (await b.get("/me")).text());
   expect(csrf).not.toBeNull();
   return { b, csrf: csrf ?? "" };
 }
@@ -59,11 +59,11 @@ describe("POST /admin/auto-allow", () => {
     expect([res.status, res.headers.get("Location"), res.headers.getSetCookie()]).toEqual([303, "/admin", [FLASH]]);
     const t = await (await admin.b.get("/admin")).text();
     expect(t).toContain(COPY.autoAllowSaved);
-    expect(t).toContain(`<p>${COPY.autoToday(0, 7)}</p>`);
+    expect(t).toContain(`<p class="stat">${COPY.autoToday(0, 7)}</p><p class="meta">${COPY.autoDayNote}</p>`);
     expect(t).toContain('id="auto-allow-cap"');
     expect(t).toContain('value="7"');
     expect(t).toContain('min="0" max="100"');
-    expect(t).toContain(COPY.autoCapBy(A1, "").split(" · ")[0]!);
+    expect(t).toContain(COPY.autoCapBy(FAKE_ACCOUNTS.a1.channelName, "").split(" · ")[0]!);
     expect((await store().adminView(Date.now())).audit.length).toBe(auditBefore);
   });
 
@@ -102,7 +102,7 @@ describe("POST /admin/auto-allow", () => {
 
   it("세션이 없으면 303 /, 부트스트랩이면 403", async () => {
     const none = await new Browser().post("/admin/auto-allow", undefined, formBody({ csrf: "A".repeat(43), cap: "1" }));
-    expect([none.status, none.headers.get("Location")]).toEqual([303, "/"]);
+    expect([none.status, none.headers.get("Location")]).toEqual([303, "/me"]);
   });
 });
 
@@ -113,11 +113,11 @@ describe("관리 화면", () => {
     const admin = await session("a1");
     // d4가 웹으로 로그인하면 자동 허가된다
     const d4 = await webLoginHttp(fake, "d4");
-    expect(d4.callback.headers.get("Location")).toBe("/");
+    expect(d4.callback.headers.get("Location")).toBe("/me");
     let t = await (await admin.b.get("/admin")).text();
-    for (const h of ["관리자", "자동 허가", "허가한 채널", "거부된 시도", "차단한 채널", "활성 로그인", "감사 기록"]) expect(t).toContain(`<h2>${h}</h2>`);
-    expect(t).toContain(`<p>${COPY.autoToday(1, 20)}</p>`);
-    expect(t).toContain(`${COPY.colAddedBy} ${COPY.autoTitle}`);
+    for (const h of ["관리자", "자동 허가", "허가한 채널", "거부 기록", "차단한 채널", "활성 로그인", "관리 기록"]) expect(t).toContain(`>${h}</h2>`);
+    expect(t).toContain(`<p class="stat">${COPY.autoToday(1, 20)}</p><p class="meta">${COPY.autoDayNote}</p>`);
+    expect(t).toContain(`data-label="${COPY.colAllowedHow}">${COPY.autoTitle}</td>`);
     expect(t).toContain(`href="/admin/${D4}/disallow"`);
     expect(t).toContain(COPY.blockedEmpty);
     // 차단: 확인 페이지 → POST → 차단한 채널 표로 간다
@@ -149,7 +149,7 @@ describe("관리 화면", () => {
     });
     const t = await (await admin.b.get("/admin")).text();
     expect(t).toContain(COPY.listTotal(202, 200));
-    expect(t).toContain(`${COPY.colAddedBy} ${COPY.autoTitle}`);
+    expect(t).toContain(`data-label="${COPY.colAllowedHow}">${COPY.autoTitle}</td>`);
   });
 });
 
@@ -163,7 +163,8 @@ describe("차단 확인 페이지", () => {
     expect(page.status).toBe(200);
     const t = await page.text();
     expect(h1Of(t)).toBe(COPY.confirmDisallow.title);
-    expect(t).toContain(COPY.confirmDisallow.body("합성기타D4", 0));
+    expect(t).toContain(`<dt>${COPY.colName}</dt><dd>합성기타D4</dd>`);
+    expect(t).toContain(COPY.confirmDisallow.noSessions);
     const cleared = await store().disallowTarget(D4, Date.now());
     expect(cleared).toMatchObject({ allowed: false, blocked: false });
     expect((await post(admin, "/admin/disallow", { channelId: D4 })).status).toBe(303);
@@ -196,7 +197,7 @@ describe("앱 흐름과 완료 페이지의 거부 이유", () => {
     const web = await webLoginHttp(fake, "d4");
     const done = await (await web.browser.get("/auth/done?r=denied")).text();
     expect(h1Of(done)).toBe(COPY.doneDenied.title);
-    expect(done).toContain(COPY.doneDenied.next);
+    expect(done).toContain(COPY.doneDenied.mail);
   });
 
   it("상한에 걸리면 daily_limit, 차단되면 blocked(앱 redeem·웹 완료 페이지)", async () => {
@@ -212,7 +213,7 @@ describe("앱 흐름과 완료 페이지의 거부 이유", () => {
     const done = await (await web.browser.get("/auth/done?r=denied")).text();
     expect(h1Of(done)).toBe(COPY.doneDenied.dailyLimit.title);
     expect(done).toContain(COPY.doneDenied.dailyLimit.body);
-    expect(done).not.toContain(COPY.doneDenied.next);
+    expect(done).toContain(COPY.doneDenied.dailyLimit.wait);
     // 차단된 채널
     await store().disallow(E5, A1, ADMINS, Date.now());
     const g = await appFlow({ fake });
@@ -241,11 +242,11 @@ describe("앱 흐름과 완료 페이지의 거부 이유", () => {
 });
 
 describe("문구", () => {
-  it("랜딩 anonLead·로그인 절, 처리방침, 도움말 login-denied", async () => {
+  it("랜딩 설치와 시작의 로그인 단계, 처리방침, 도움말 login-denied", async () => {
     const land = await (await new Browser().get("/")).text();
-    expect(land).toContain(COPY.anonLead);
+    expect(land).toContain(COPY.landing.steps.login.body);
     expect(land).not.toContain("허가받은 채널만 쓸 수 있어요");
-    expect(land).toContain("로그인할 수 없으면 이유와 다음에 할 일을 앱이 알려 줘요.");
+    expect(land).toContain("로그인할 수 없으면 이유와 다음에 할 일을 앱이 알려 줍니다.");
     const help = await (await new Browser().get("/help")).text();
     expect(help).toContain('id="login-denied"');
     expect(help).toContain("로그인이 거부될 때");

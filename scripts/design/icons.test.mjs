@@ -139,6 +139,17 @@ test('DI2: Worker 라이선스 생성 모듈이 있으면 고지 파일과 같�
   assert.deepEqual(run({ [PATHS.license]: LICENSE_OK.replace(/\n/g, '\r\n'), [PATHS.workerLicenses]: mod(LICENSE_OK) }), []);
 });
 
+test('DI2: 고지 파일의 "Used in:" 줄(저장소 경로)은 생성 모듈에서 빠진 것이 같은 글이고, 앱 사용 조건 줄(APP_LICENSE)이 뒤에 붙어도 된다', () => {
+  const mod = (text, tail = '') => `// 생성물\nexport const LICENSES = [{ name: "Lucide", text: ${JSON.stringify(text)} }] as const;\n${tail}`;
+  const withUse = LICENSE_OK.replace(/\n/, '\nUsed in: app/src/x.ts\n');
+  assert.notEqual(withUse, LICENSE_OK);
+  assert.deepEqual(run({ [PATHS.license]: withUse, [PATHS.workerLicenses]: mod(LICENSE_OK) }), []);
+  // 경로 줄을 그대로 실은 모듈은 다르다(사이트에 저장소 경로가 새지 않게)
+  assert.ok(has(run({ [PATHS.license]: withUse, [PATHS.workerLicenses]: mod(withUse) }), 'DI2', 'licenses.generated.ts'));
+  assert.deepEqual(run({ [PATHS.workerLicenses]: mod(LICENSE_OK, 'export const APP_LICENSE = "PolyForm\\n";\n') }), []);
+  assert.ok(has(run({ [PATHS.workerLicenses]: mod(LICENSE_OK, 'export const OTHER = 1;\n') }), 'DI2', 'licenses.generated.ts'));
+});
+
 test('DI2: 생성 모듈에 다른 고지(hls.js)가 더 있어도 Lucide 절만 고지 파일과 비교한다', () => {
   const two = (lucide) => `// 생성물\nexport const LICENSES = [{ name: "Lucide", text: ${JSON.stringify(lucide)} }, { name: "hls.js", text: "hls.js (hls.js 1.7.3)\\nApache" }] as const;\n`;
   assert.deepEqual(run({ [PATHS.workerLicenses]: two(LICENSE_OK) }), []);

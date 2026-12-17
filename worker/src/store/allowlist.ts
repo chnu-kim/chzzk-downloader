@@ -13,7 +13,25 @@ export const NOTE_MAX = 64;
 export const DENIED_CAP = 200;
 export const DENIED_REFRESH_MS = 3_600_000;
 export const DENIED_KEEP_MS = 30 * 86_400_000;
+/**
+ * 관리 기록 건수 상한. 사람이 내린 허가 결정(허가·차단·삭제 요청 처리·거부 기록 지우기, `AUDIT_DECISIONS`)에는 쓰지 않는다:
+ * 그 행은 보관 기간(AUDIT_KEEP_MS) 동안 모두 남는다(관리자 처리 기록 보관, 사이트 개편 4회차 privacy-access-log-retention).
+ * 상한은 로그인 끊기·자동 보안 기록(refresh_recovered·reuse_detected)에만 걸린다
+ */
 export const AUDIT_CAP = 500;
+/** 건수 상한을 받지 않는 관리 기록 동작(사람의 허가 결정) */
+export const AUDIT_DECISIONS = ["allow", "disallow", "dismiss"] as const satisfies readonly AuditAction[];
+/** 관리 기록의 시간 상한(사이트 개편: 건수만으로는 활동이 적을 때 몇 년이고 남는다, 처리방침 제3조). 건수 상한과 함께 쓴다 */
+export const AUDIT_KEEP_MS = 365 * 86_400_000;
+/**
+ * 허가 기록의 미사용 만료(worker.md 구현 중 변경 122, 개인정보보호법 제21조): 마지막 사용(로그인·refresh 회전·허가, `last_login_at`,
+ * 없으면 `added_at`)에서 이만큼 지나면 청소(sweep)가 허가 행을 지운다. 차단 기록은 만들지 않는다(다시 로그인하면 신규처럼 자동 허가를 탄다)
+ */
+export const ALLOWLIST_IDLE_MS = 365 * 86_400_000;
+/** 마지막 사용 시각을 다시 쓰는 최소 간격(쓰기 절약: 하루 한 번). 만료 기간보다 훨씬 짧아 판정을 하루 넘게 당기지 않는다 */
+export const LAST_LOGIN_REFRESH_MS = 86_400_000;
+/** 허가 행이 마지막으로 쓰인 시각의 SQL 식(V5로 되돌린 동안 넣은 행은 last_login_at이 NULL이다) */
+export const ALLOW_LAST_USED_SQL = "COALESCE(last_login_at, added_at)";
 export { ADMIN_LIST_MAX, AUTO_ALLOW_CAP_MAX, AUTO_ALLOW_DEFAULT_CAP };
 /** 한국 시간(UTC+9, 서머타임 없음)으로 하루를 가른다(§2.2 A1) */
 const KST_OFFSET_MS = 9 * 3_600_000;
@@ -40,6 +58,28 @@ export function touchAllowedName(db: Db, channelId: string, name: string): void 
   db.run("UPDATE allowlist SET channel_name = ? WHERE channel_id = ? AND channel_name IS NOT ?", name, channelId, name);
 }
 
+/**
+ * 허가 행의 마지막 사용 시각을 남긴다(로그인 성공·refresh 회전). 하루에 한 번만 쓴다: 이미 LAST_LOGIN_REFRESH_MS 안에 남겼으면 쓰지 않는다.
+ * 허가 행이 없는 채널(행 없는 관리자)은 아무것도 쓰지 않는다
+ */
+export function touchLastLogin(db: Db, channelId: string, now: number): void {
+  db.run(
+    "UPDATE allowlist SET last_login_at = ? WHERE channel_id = ? AND (last_login_at IS NULL OR last_login_at <= ?)",
+    now,
+    channelId,
+    now - LAST_LOGIN_REFRESH_MS,
+  );
+  // 편집자의 사용은 그 편집자에게 맡긴 주인의 허가 기록도 쓰는 것이다: 주인이 1년 쉬어도 편집자가 쓰는 동안 위임이 끊기지 않는다
+  // (구현 중 변경 122 보충, 2026-12-17). 회수되지 않은 위임만 본다. 판정식(delegationActive)은 관리자 목록이 필요해 여기서 다시 보지 않는다:
+  // 무효가 된 위임은 회수·30일 청소로 닫히고, 그동안 주인 행의 시각만 하루 단위로 늦춰질 뿐 새 권한은 생기지 않는다
+  db.run(
+    "UPDATE allowlist SET last_login_at = ? WHERE channel_id IN (SELECT owner_login_channel_id FROM delegation WHERE editor_channel_id = ? AND revoked_at IS NULL) AND (last_login_at IS NULL OR last_login_at <= ?)",
+    now,
+    channelId,
+    now - LAST_LOGIN_REFRESH_MS,
+  );
+}
+
 /** 거부 기록. 같은 채널은 1시간에 한 번만 센다(쓰기 절약의 대가로 근사값), 표는 DENIED_CAP행 */
 export function recordDenied(db: Db, channelId: string, name: string, now: number): void {
   const row = db.first<{ last_at: number }>("SELECT last_at FROM denied WHERE channel_id = ?", channelId);
@@ -51,8 +91,9 @@ export function recordDenied(db: Db, channelId: string, name: string, now: numbe
   }
 }
 
-export function audit(db: Db, action: AuditAction, actor: string, target: string | null, now: number): void {
-  db.run("INSERT INTO audit (at, actor, action, target) VALUES (?, ?, ?, ?)", now, actor, action, target);
+/** 관리 기록 한 행. erase는 차단(disallow)이 삭제 요청 처리였는지다(V5) */
+export function audit(db: Db, action: AuditAction, actor: string, target: string | null, now: number, erase = false): void {
+  db.run("INSERT INTO audit (at, actor, action, target, erase) VALUES (?, ?, ?, ?, ?)", now, actor, action, target, erase ? 1 : 0);
 }
 
 /** 허용(upsert). 새 행의 이름은 거부 기록, 없으면 차단 행의 것이다(둘 다 이 함수 끝에서 지우므로 먼저 읽는다). 빈 메모는 있던 메모를 그대로 둔다(관리 화면 [추가]를 메모 없이 다시 눌러도 지워지지 않는다, worker.md 구현 중 변경 38 (카)) */
@@ -60,12 +101,14 @@ export function allow(db: Db, channelId: string, note: string, by: string, now: 
   if (!CHANNEL_ID.test(channelId)) return { ok: false, code: "bad_channel_id" };
   const n = clip(note, NOTE_MAX);
   db.run(
-    "INSERT INTO allowlist (channel_id, channel_name, owner_channel_id, note, added_by, added_at) VALUES (?, COALESCE((SELECT channel_name FROM denied WHERE channel_id = ?), (SELECT channel_name FROM blocked WHERE channel_id = ?)), NULL, ?, ?, ?) ON CONFLICT(channel_id) DO UPDATE SET note = COALESCE(excluded.note, allowlist.note)",
+    // 다시 허가(이미 있는 행)도 사용으로 본다: last_login_at만 새로 하고 added_at은 바꾸지 않는다(위임 판정이 added_at을 본다)
+    "INSERT INTO allowlist (channel_id, channel_name, owner_channel_id, note, added_by, added_at, last_login_at) VALUES (?, COALESCE((SELECT channel_name FROM denied WHERE channel_id = ?), (SELECT channel_name FROM blocked WHERE channel_id = ?)), NULL, ?, ?, ?, ?) ON CONFLICT(channel_id) DO UPDATE SET note = COALESCE(excluded.note, allowlist.note), last_login_at = excluded.last_login_at",
     channelId,
     channelId,
     channelId,
     n === "" ? null : n,
     by,
+    now,
     now,
   );
   db.run("DELETE FROM denied WHERE channel_id = ?", channelId);
@@ -87,6 +130,7 @@ export function allowDenied(db: Db, channelId: string, by: string, now: number):
   }
   db.run("DELETE FROM denied WHERE channel_id = ?", channelId);
   db.run("DELETE FROM blocked WHERE channel_id = ?", channelId);
+  db.run("UPDATE allowlist SET last_login_at = ? WHERE channel_id = ?", now, channelId);
   audit(db, "allow", by, channelId, now);
   return true;
 }
@@ -95,15 +139,21 @@ export function allowDenied(db: Db, channelId: string, by: string, now: number):
  * 차단(예전의 "허가 빼기", allowlist-open.md §3.3): 허가 행이 있으면 지우고, 행 유무와 무관하게 그 채널의 세션 전부 revoked(disallowed) + 위임·초대 삭제,
  * 그리고 blocked 행을 쓴다(자동 허가만 막는다). 허가 행이 없어도 차단 행만 쓴다(B3). 관리자는 행이 있어도 409(is_admin)이고 아무것도 쓰지 않는다.
  * 허가 행도 차단 행도 없는 쪽이 아니라 "이미 차단된 채널(허가 없음)"이 not_found이고 아무것도 쓰지 않는다(일어나지 않은 차단을 감사에 남기지 않는다).
- * 세션 폐기는 허가 행이 없어도 한다(관리자 목록에서 빠진 옛 관리자는 행 없이 세션이 있고, 차단 뒤 다시 허가하면 옛 세션이 살아나므로)
+ * 세션 폐기는 허가 행이 없어도 한다(관리자 목록에서 빠진 옛 관리자는 행 없이 세션이 있고, 차단 뒤 다시 허가하면 옛 세션이 살아나므로).
+ * erase(이용자의 삭제 요청 처리, 처리방침 제10조): 차단 행에 채널 이름을 남기지 않고(채널 ID·시각만), 거부 기록과 끊긴 로그인 기록의 이름도 지운다.
+ * 이미 차단된 채널도 이름을 지우러 다시 처리할 수 있다(not_found가 아니다)
  */
-export function disallow(db: Db, channelId: string, by: string, admins: readonly string[], now: number): DisallowResult {
+export function disallow(db: Db, channelId: string, by: string, admins: readonly string[], now: number, erase = false): DisallowResult {
   if (!CHANNEL_ID.test(channelId)) return { ok: false, code: "bad_channel_id" };
   if (admins.includes(channelId)) return { ok: false, code: "is_admin" };
   const row = db.first<{ channel_name: string | null }>("SELECT channel_name FROM allowlist WHERE channel_id = ?", channelId);
-  if (row === null && db.first("SELECT 1 AS x FROM blocked WHERE channel_id = ?", channelId) !== null) return { ok: false, code: "not_found" };
-  // 이름은 지운 허가 행의 것, 없으면 거부 기록의 것
-  const name = row !== null ? row.channel_name : (db.first<{ channel_name: string | null }>("SELECT channel_name FROM denied WHERE channel_id = ?", channelId)?.channel_name ?? null);
+  if (!erase && row === null && db.first("SELECT 1 AS x FROM blocked WHERE channel_id = ?", channelId) !== null) return { ok: false, code: "not_found" };
+  // 이름은 지운 허가 행의 것, 없으면 거부 기록의 것. 삭제 요청 처리면 남기지 않는다
+  const name = erase ? null : row !== null ? row.channel_name : (db.first<{ channel_name: string | null }>("SELECT channel_name FROM denied WHERE channel_id = ?", channelId)?.channel_name ?? null);
+  if (erase) {
+    db.run("DELETE FROM denied WHERE channel_id = ?", channelId);
+    db.run("UPDATE session SET channel_name = NULL WHERE channel_id = ?", channelId);
+  }
   if (row !== null) db.run("DELETE FROM allowlist WHERE channel_id = ?", channelId);
   // 세션·위임·초대는 허가 행의 유무와 관계없이 지운다: 관리자 목록에서 빠진 옛 관리자처럼 행 없이 세션이 있는 채널이 있고,
   // 남겨 두면 차단 뒤 다시 허가될 때 옛 토큰이 살아난다(sessions.ts 판정이 다시 생긴 행을 본다)
@@ -112,13 +162,14 @@ export function disallow(db: Db, channelId: string, by: string, admins: readonly
   db.run("DELETE FROM delegation WHERE owner_login_channel_id = ? OR editor_channel_id = ?", channelId, channelId);
   db.run("DELETE FROM invite WHERE owner_login_channel_id = ? OR claimed_channel_id = ?", channelId, channelId);
   db.run(
-    "INSERT INTO blocked (channel_id, channel_name, blocked_by, blocked_at) VALUES (?, ?, ?, ?) ON CONFLICT(channel_id) DO UPDATE SET channel_name = excluded.channel_name, blocked_by = excluded.blocked_by, blocked_at = excluded.blocked_at",
+    "INSERT INTO blocked (channel_id, channel_name, blocked_by, blocked_at, erased) VALUES (?, ?, ?, ?, ?) ON CONFLICT(channel_id) DO UPDATE SET channel_name = excluded.channel_name, blocked_by = excluded.blocked_by, blocked_at = excluded.blocked_at, erased = excluded.erased",
     channelId,
     name,
     by,
     now,
+    erase ? 1 : 0,
   );
-  audit(db, "disallow", by, channelId, now);
+  audit(db, "disallow", by, channelId, now, erase);
   return { ok: true };
 }
 
@@ -186,7 +237,13 @@ export function autoAdmit(db: Db, channelId: string, name: string, admins: reado
   if (cap === 0) return { ok: false, reason: null, capInvalid: invalid };
   const t = todayCount(db, now, cap);
   if (t.count >= cap) return { ok: false, reason: "daily_limit", capInvalid: false };
-  db.run("INSERT INTO allowlist (channel_id, channel_name, owner_channel_id, note, added_by, added_at) VALUES (?, ?, NULL, NULL, 'auto', ?)", channelId, name, now);
+  db.run(
+    "INSERT INTO allowlist (channel_id, channel_name, owner_channel_id, note, added_by, added_at, last_login_at) VALUES (?, ?, NULL, NULL, 'auto', ?, ?)",
+    channelId,
+    name,
+    now,
+    now,
+  );
   metaSet(db, "auto_allow_day", String(t.day));
   metaSet(db, "auto_allow_count", String(t.count + 1));
   return { ok: true };
@@ -227,9 +284,9 @@ export function dismissDenied(db: Db, channelId: string, by: string, now: number
 
 type AllowRow = { channel_id: string; channel_name: string | null; owner_channel_id: string | null; note: string | null; added_by: string; added_at: number; active_sessions: number };
 type DeniedRow = { channel_id: string; channel_name: string | null; first_at: number; last_at: number; attempts: number; blocked: number };
-type BlockedRow = { channel_id: string; channel_name: string | null; blocked_by: string; blocked_at: number };
+type BlockedRow = { channel_id: string; channel_name: string | null; blocked_by: string; blocked_at: number; erased: number };
 type SessionRow = { id: string; kind: "app" | "web"; channel_id: string; channel_name: string | null; client: string | null; created_at: number; last_seen_at: number; recovered: number };
-type AuditRow = { at: number; actor: string; action: AuditAction; target: string | null };
+type AuditRow = { at: number; actor: string; action: AuditAction; target: string | null; erase: number };
 
 export function adminView(db: Db, now: number): AdminView {
   const allowlist = db.all<AllowRow>(
@@ -237,16 +294,18 @@ export function adminView(db: Db, now: number): AdminView {
     now,
   );
   const allowlistTotal = db.first<{ n: number }>("SELECT count(*) AS n FROM allowlist")?.n ?? 0;
-  const blocked = db.all<BlockedRow>(`SELECT channel_id, channel_name, blocked_by, blocked_at FROM blocked ORDER BY blocked_at DESC, channel_id LIMIT ${ADMIN_LIST_MAX}`);
+  const blocked = db.all<BlockedRow>(`SELECT channel_id, channel_name, blocked_by, blocked_at, erased FROM blocked ORDER BY blocked_at DESC, channel_id LIMIT ${ADMIN_LIST_MAX}`);
   const blockedTotal = db.first<{ n: number }>("SELECT count(*) AS n FROM blocked")?.n ?? 0;
   const denied = db.all<DeniedRow>(
-    "SELECT d.channel_id, d.channel_name, d.first_at, d.last_at, d.attempts, EXISTS (SELECT 1 FROM blocked b WHERE b.channel_id = d.channel_id) AS blocked FROM denied d ORDER BY d.last_at DESC, d.channel_id LIMIT 200",
+    // 보관 기간이 지난 행은 청소가 지우기 전에도 보이지 않는다(처리방침 제3조 ‘기간이 지난 기록은 화면에서 바로 빠진다’)
+    "SELECT d.channel_id, d.channel_name, d.first_at, d.last_at, d.attempts, EXISTS (SELECT 1 FROM blocked b WHERE b.channel_id = d.channel_id) AS blocked FROM denied d WHERE d.last_at > ? ORDER BY d.last_at DESC, d.channel_id LIMIT 200",
+    now - DENIED_KEEP_MS,
   );
   const sessions = db.all<SessionRow>(
     "SELECT id, kind, channel_id, channel_name, client, created_at, last_seen_at, recovered FROM session WHERE status = 'active' AND expires_at > ? ORDER BY created_at DESC, id LIMIT 200",
     now,
   );
-  const log = db.all<AuditRow>("SELECT at, actor, action, target FROM audit ORDER BY id DESC LIMIT 50");
+  const log = db.all<AuditRow>("SELECT at, actor, action, target, erase FROM audit WHERE at > ? ORDER BY id DESC LIMIT 50", now - AUDIT_KEEP_MS);
   return {
     allowlist: allowlist.map((r) => ({
       channelId: r.channel_id,
@@ -258,7 +317,7 @@ export function adminView(db: Db, now: number): AdminView {
       activeSessions: r.active_sessions,
     })),
     denied: denied.map((r) => ({ channelId: r.channel_id, channelName: r.channel_name, firstAt: r.first_at, lastAt: r.last_at, attempts: r.attempts, invitedBy: null, blocked: r.blocked === 1 })),
-    blocked: blocked.map((r) => ({ channelId: r.channel_id, channelName: r.channel_name, blockedBy: r.blocked_by, blockedAt: r.blocked_at })),
+    blocked: blocked.map((r) => ({ channelId: r.channel_id, channelName: r.channel_name, blockedBy: r.blocked_by, blockedAt: r.blocked_at, erased: r.erased === 1 })),
     allowlistTotal,
     blockedTotal,
     autoAllow: autoAllowState(db, now),
@@ -272,6 +331,6 @@ export function adminView(db: Db, now: number): AdminView {
       lastSeenAt: r.last_seen_at,
       recovered: r.recovered,
     })),
-    audit: log,
+    audit: log.map((r) => ({ at: r.at, actor: r.actor, action: r.action, target: r.target, erase: r.erase === 1 })),
   };
 }

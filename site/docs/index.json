@@ -1,0 +1,46 @@
+{
+  "groups": [
+    {
+      "title": "시작하기",
+      "items": [
+        "install",
+        "start"
+      ]
+    },
+    {
+      "title": "사용법",
+      "items": [
+        "download",
+        "range",
+        "jobs",
+        "editors",
+        "cli"
+      ]
+    },
+    {
+      "title": "설정과 계정",
+      "items": [
+        "settings",
+        "account"
+      ]
+    },
+    {
+      "title": "문제가 생겼을 때",
+      "items": [
+        "faq"
+      ]
+    },
+    {
+      "title": "정책",
+      "items": [
+        "/terms",
+        "/privacy",
+        {
+          "href": "/licenses",
+          "title": "라이선스",
+          "summary": "이 앱의 사용 조건과, 앱과 웹사이트에 들어간 오픈소스의 고지입니다."
+        }
+      ]
+    }
+  ]
+}

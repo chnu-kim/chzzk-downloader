@@ -22,7 +22,8 @@ import { redeemEvent } from "../store/login-log";
 import type { ConsumeResult, FinishResult, InviteOutcome, LoginLogHint } from "../store/types";
 import { COPY } from "./copy";
 import { type FlashKind, flashCookie } from "./flash";
-import { type DoneR, donePage, loginConfirmPage, noticePage } from "./pages";
+import { inviteGonePage } from "./invite-view";
+import { busyPage, type DoneR, donePage, linkGonePage, linkUsedPage, loginConfirmPage, NEXT, noticePage, outdatedPage, rateLimitedPage } from "./pages";
 import { readJsonObject, sameOriginPost } from "./request";
 import { errorJson, iso, json } from "./respond";
 import { tokenBundleJson } from "./session";
@@ -107,27 +108,31 @@ export async function authStart(req: Request, ctx: Ctx): Promise<Response> {
 
 // ---- 확인 페이지 ----
 
+// 만료·이미 씀(S19): 왜(본문) → 앱으로 돌아가 다시(다음 할 일) → 로그인 방법(spec-ia §7.6)
+const linkGone = (ctx: Ctx): Response => linkGonePage(ctx.config);
+const linkUsed = (ctx: Ctx): Response => linkUsedPage(ctx.config);
+
 /** GET /auth/login/:handle */
 export async function loginPageGet(_req: Request, ctx: Ctx): Promise<Response> {
   const handle = ctx.params.handle;
   // 옛 앱 미끼의 handle: DO 없이 업데이트 안내(quiet 경로라 로그도 없다)
-  if (handle === OUTDATED_HANDLE) return noticePage(ctx.config, 200, COPY.outdatedApp.title, COPY.outdatedApp.body);
-  if (!isId(handle)) return noticePage(ctx.config, 404, COPY.linkGone.title, COPY.linkGone.body);
+  if (handle === OUTDATED_HANDLE) return outdatedPage(ctx.config);
+  if (!isId(handle)) return linkGone(ctx);
   const v = await ctx.store.loginPage(await sha256Hex(handle), ctx.now);
-  if (v === null) return noticePage(ctx.config, 404, COPY.linkGone.title, COPY.linkGone.body);
-  if (v.status !== "started") return noticePage(ctx.config, 409, COPY.linkUsed.title, COPY.linkGone.body);
+  if (v === null) return linkGone(ctx);
+  if (v.status !== "started") return linkUsed(ctx);
   return loginConfirmPage(ctx.config);
 }
 
 /** POST /auth/login/:handle ([계속]) */
 export async function loginContinue(req: Request, ctx: Ctx): Promise<Response> {
-  if (ctx.params.handle === OUTDATED_HANDLE) return noticePage(ctx.config, 200, COPY.outdatedApp.title, COPY.outdatedApp.body);
+  if (ctx.params.handle === OUTDATED_HANDLE) return outdatedPage(ctx.config);
   // Origin 거절은 DO를 부르기 전이라 남길 곳이 없다(이벤트 auth.continue.rejected를 버렸다, 구현 중 변경 43)
-  if (!sameOriginPost(req, ctx.config.publicOrigin)) return noticePage(ctx.config, 403, COPY.badRequest.title, COPY.badRequest.body);
+  if (!sameOriginPost(req, ctx.config.publicOrigin)) return noticePage(ctx.config, 403, COPY.badRequest.title, COPY.badRequest.body, { nav: { kind: "auth" }, links: [NEXT.help] });
   const handle = ctx.params.handle;
-  if (!isId(handle)) return noticePage(ctx.config, 404, COPY.linkGone.title, COPY.linkGone.body);
+  if (!isId(handle)) return linkGone(ctx);
   const r = await ctx.store.continueApp(await sha256Hex(handle), ctx.now);
-  if (!r.ok) return noticePage(ctx.config, r.code === "not_found" ? 404 : 409, r.code === "not_found" ? COPY.linkGone.title : COPY.linkUsed.title, COPY.linkGone.body);
+  if (!r.ok) return r.code === "not_found" ? linkGone(ctx) : linkUsed(ctx);
   return toChzzk(authorizeRedirect(chzzkApp(ctx.config), r.state), setCookie(ctx.cookies, "flow", r.binder));
 }
 
@@ -137,13 +142,13 @@ export async function loginContinue(req: Request, ctx: Ctx): Promise<Response> {
 export async function webStart(req: Request, ctx: Ctx): Promise<Response> {
   if (!sameOriginPost(req, ctx.config.publicOrigin)) {
     ctx.log("auth.start.rejected", { flowKind: "web", reason: "bad_origin" });
-    return noticePage(ctx.config, 403, COPY.badRequest.title, COPY.badRequest.body);
+    return noticePage(ctx.config, 403, COPY.badRequest.title, COPY.badRequest.body, { nav: { kind: "anon" }, links: [NEXT.help] });
   }
   const r = await ctx.store.startWeb(req.headers.get("CF-Connecting-IP"), ctx.config.startRate10m, ctx.now);
   if (r.ok) return toChzzk(authorizeRedirect(chzzkApp(ctx.config), r.state), setCookie(ctx.cookies, "flow", r.binder));
   ctx.log("auth.start.rejected", { flowKind: "web", reason: r.code });
-  if (r.code === "rate_limited") return noticePage(ctx.config, 429, COPY.rateLimited.title, COPY.retryLater.body, { headers: { "Retry-After": String(r.retryAfterSec) } });
-  return noticePage(ctx.config, 503, COPY.busy.title, COPY.retryLater.body);
+  if (r.code === "rate_limited") return rateLimitedPage(ctx.config, r.retryAfterSec);
+  return busyPage(ctx.config);
 }
 
 /**
@@ -152,8 +157,8 @@ export async function webStart(req: Request, ctx: Ctx): Promise<Response> {
  * 열 수 없는 초대는 흐름을 만들지 않는다. 토큰이 URL에 있어 ctx.log를 부르지 않는다
  */
 export async function inviteStart(req: Request, ctx: Ctx): Promise<Response> {
-  if (!sameOriginPost(req, ctx.config.publicOrigin)) return noticePage(ctx.config, 403, COPY.badRequest.title, COPY.badRequest.body);
-  const gone = () => noticePage(ctx.config, 404, COPY.invite.gone.title, COPY.invite.gone.body);
+  if (!sameOriginPost(req, ctx.config.publicOrigin)) return noticePage(ctx.config, 403, COPY.badRequest.title, COPY.badRequest.body, { nav: { kind: "anon" }, links: [NEXT.help] });
+  const gone = () => inviteGonePage(ctx.config, { kind: "anon" });
   const token = ctx.params.token ?? "";
   if (!isToken("invite", token)) return gone();
   const r = await ctx.store.startWebInvite(await sha256Hex(token), req.headers.get("CF-Connecting-IP"), ctx.config.startRate10m, ctx.config.adminChannelIds, ctx.now);
@@ -162,9 +167,9 @@ export async function inviteStart(req: Request, ctx: Ctx): Promise<Response> {
     case "gone":
       return gone();
     case "rate_limited":
-      return noticePage(ctx.config, 429, COPY.rateLimited.title, COPY.retryLater.body, { headers: { "Retry-After": String(r.retryAfterSec) } });
+      return rateLimitedPage(ctx.config, r.retryAfterSec);
     case "busy":
-      return noticePage(ctx.config, 503, COPY.busy.title, COPY.retryLater.body);
+      return busyPage(ctx.config);
   }
 }
 
@@ -242,20 +247,20 @@ async function settle(ctx: Ctx, k: Extract<ConsumeResult, { ok: true }>, code: s
  * 웹 로그인 성공 뒤 목적지. invite가 없으면 지금까지의 동작(알림 loggedIn), 모르는 값(배포 중 Worker·DO 판이 엇갈림)도 같다.
  * accepted는 그 수락이 맺은 위임의 주인을 주소에 싣는다(106 (차) ③). 주인이 없거나 형식 밖이면 모르는 모양으로 본다
  */
-function webDestination(invite: InviteOutcome | undefined, owner: string | undefined): { location: "/" | DoneLocation; flash: FlashKind | null } {
+function webDestination(invite: InviteOutcome | undefined, owner: string | undefined): { location: "/me" | DoneLocation; flash: FlashKind | null } {
   switch (invite) {
     case "accepted":
-      return typeof owner === "string" && CHANNEL_ID.test(owner) ? { location: doneLocation(owner), flash: null } : { location: "/", flash: "loggedIn" };
+      return typeof owner === "string" && CHANNEL_ID.test(owner) ? { location: doneLocation(owner), flash: null } : { location: "/me", flash: "loggedIn" };
     case "own":
-      return { location: "/", flash: "inviteOwn" };
+      return { location: "/me", flash: "inviteOwn" };
     case "full":
-      return { location: "/", flash: "inviteFull" };
+      return { location: "/me", flash: "inviteFull" };
     case "already":
-      return { location: "/", flash: "alreadyEditor" };
+      return { location: "/me", flash: "alreadyEditor" };
     case "gone":
-      return { location: "/", flash: "inviteGone" };
+      return { location: "/me", flash: "inviteGone" };
     default:
-      return { location: "/", flash: "loggedIn" };
+      return { location: "/me", flash: "loggedIn" };
   }
 }
 
@@ -303,10 +308,10 @@ export async function done(req: Request, ctx: Ctx): Promise<Response> {
   const header = req.headers.get("Cookie");
   const flowCookie = readCookie(header, ctx.cookies.flow);
   const view = isToken("flow", flowCookie) ? await ctx.store.doneView(await sha256Hex(flowCookie), ctx.now, ctx.config.adminChannelIds) : null;
-  // 그 이름의 쿠키가 있었으면 값·중복과 상관없이 지운다(남은 F로는 아무것도 할 수 없다, 구현 중 변경 28).
-  // 예외 하나: 초대를 청구한 거부 페이지는 [초대 취소]의 증거로 F를 남긴다(흐름 만료까지, 106 (차) ②)
-  const keep = (view?.inviteOwnerName ?? null) !== null;
-  const clear = !keep && hasCookieName(header, ctx.cookies.flow) ? clearCookie(ctx.cookies, "flow") : null;
+  // 흐름을 찾은 F는 지우지 않고 흐름 만료(FLOW_MAX_AGE)까지 둔다(사이트 개편 5회차 done-page-refresh-loses-context):
+  // 새로고침·뒤로·탭 복원에서도 같은 결과 판(채널·거부 이유·확인 값·흐름 종류)을 다시 그린다. 초대 청구 거부 판의 [초대 취소] 증거도 이것이다(106 (차) ②).
+  // 흐름을 찾지 못한 F(형식 밖·중복·만료)는 값과 상관없이 지운다(남은 F로는 아무것도 할 수 없다, 구현 중 변경 28)
+  const clear = view === null && hasCookieName(header, ctx.cookies.flow) ? clearCookie(ctx.cookies, "flow") : null;
   return donePage(ctx.config, r, view, clear, entryContext(req.headers));
 }
 
@@ -317,12 +322,12 @@ export async function done(req: Request, ctx: Ctx): Promise<Response> {
 export async function claimCancel(req: Request, ctx: Ctx): Promise<Response> {
   if (!sameOriginPost(req, ctx.config.publicOrigin)) {
     ctx.log("web.post.rejected", { level: "warn", route: ctx.route, reason: "bad_origin" });
-    return noticePage(ctx.config, 403, COPY.badRequest.title, COPY.badRequest.body);
+    return noticePage(ctx.config, 403, COPY.badRequest.title, COPY.badRequest.body, { nav: { kind: "auth" }, links: [NEXT.help] });
   }
   const header = req.headers.get("Cookie");
   const flowCookie = readCookie(header, ctx.cookies.flow);
   const ok = isToken("flow", flowCookie) && (await ctx.store.cancelClaim(await sha256Hex(flowCookie), ctx.now));
-  const headers: [string, string][] = [["Location", "/"]];
+  const headers: [string, string][] = [["Location", "/me"]];
   if (hasCookieName(header, ctx.cookies.flow)) headers.push(["Set-Cookie", clearCookie(ctx.cookies, "flow")]);
   headers.push(["Set-Cookie", flashCookie(ctx.cookies, ok ? "inviteCancelled" : "alreadyDone")]);
   return new Response(null, { status: 303, headers });

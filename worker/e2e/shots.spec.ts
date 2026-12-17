@@ -5,8 +5,8 @@
 import { expect, test } from "@playwright/test";
 import { FIXED_NOW, ORIGIN, PAGES, serve } from "./pages";
 
-/** 찍는 열두 페이지(계약 §5, 위임 넷은 구현 중 변경 106) */
-const SHOT_PAGES = ["landing-anon", "landing-member-mac", "admin", "admin-confirm", "done-denied", "login-confirm", "error-404", "help", "invite-anon", "invite-confirm", "invite-gone", "delegation-done"] as const;
+/** 찍는 페이지(계약 §5, 위임 넷은 구현 중 변경 106, 사이트 개편 넷은 114) */
+const SHOT_PAGES = ["landing-anon", "me-member", "download", "doc", "privacy", "not-found", "admin", "admin-confirm", "done-denied", "login-confirm", "error-404", "help", "invite-anon", "invite-confirm", "invite-gone", "delegation-done"] as const;
 
 /** 테마 셋: forced는 라이트 위에 forced-colors를 켠 것이다 */
 const THEMES = [
@@ -42,10 +42,11 @@ for (const theme of THEMES) {
       await serve(page, await def.build());
       await page.goto(`${ORIGIN}/`);
       await page.evaluate(() => document.fonts.ready);
-      await expect(page.locator("main")).toHaveScreenshot(`${name}-${theme.name}.png`);
+      // 셋 모두 soft: 본문이 달라도 머리글·바닥글 비교가 돌아 기준선(actual)이 한 번에 나온다(앞이 실패하면 뒤 기준선이 낡은 채 남았다)
+      await expect.soft(page.locator("main")).toHaveScreenshot(`${name}-${theme.name}.png`);
       if (name === "landing-anon") {
-        await expect(page.locator("header.site-header")).toHaveScreenshot(`${name}-header-${theme.name}.png`);
-        await expect(page.locator("footer.site-footer")).toHaveScreenshot(`${name}-footer-${theme.name}.png`);
+        await expect.soft(page.locator("header.site-header")).toHaveScreenshot(`${name}-header-${theme.name}.png`);
+        await expect.soft(page.locator("footer.site-footer")).toHaveScreenshot(`${name}-footer-${theme.name}.png`);
       }
     });
   }

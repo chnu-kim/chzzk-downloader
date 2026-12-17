@@ -1,6 +1,7 @@
 // 웹 로그인 흐름(docs/design/worker.md §7.2, W4 수락 기준)과 운영 모드 쿠키.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sha256Hex } from "../../src/core/token";
+import { COPY } from "../../src/http/copy";
 import { createFakeChzzk, FAKE_ACCOUNTS, type FakeChzzk } from "../fake-chzzk.mjs";
 import { installFakeChzzk, type FakeNet } from "../network";
 import { A1 } from "../store/helpers";
@@ -37,26 +38,26 @@ describe("웹 승인·거부", () => {
     expect(start.headers.get("Referrer-Policy")).toBe("no-referrer");
     const cb = await browser.get(callbackUrl);
     expect(cb.status).toBe(303);
-    expect(cb.headers.get("Location")).toBe("/");
+    expect(cb.headers.get("Location")).toBe("/me");
     expect(cb.headers.get("Referrer-Policy")).toBe("no-referrer");
     const cookies = cb.headers.getSetCookie();
     expect(cookies).toHaveLength(3);
     expect(cookies[0]).toMatch(/^cdl_s=cdw_[A-Za-z0-9_-]{43}; Max-Age=43200; Path=\/; HttpOnly; SameSite=Lax$/);
     expect(cookies[1]).toBe("cdl_f=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax");
-    // 다음 GET /가 한 번 "로그인했어요"를 보이게 하는 flash(값은 종류 코드뿐)
+    // 다음 GET /가 한 번 "로그인 완료"를 보이게 하는 flash(값은 종류 코드뿐)
     expect(cookies[2]).toBe("cdl_flash=loggedIn; Max-Age=60; Path=/; HttpOnly; SameSite=Lax");
     // 항아리: 세션과 flash가 남는다
     expect([...browser.jar.keys()]).toEqual(["cdl_s", "cdl_flash"]);
     // 첫 GET /에만 알림 배너가 있고 flash는 같은 응답에서 지워진다
-    const first = await (await browser.get("/")).text();
+    const first = await (await browser.get("/me")).text();
     expect(first).toContain("notice-banner");
     expect([...browser.jar.keys()]).toEqual(["cdl_s"]);
-    expect(await (await browser.get("/")).text()).not.toContain("notice-banner");
+    expect(await (await browser.get("/me")).text()).not.toContain("notice-banner");
     const w = await store().webCheck(await sha256Hex(browser.jar.get("cdl_s") ?? ""), [A1], Date.now());
     expect(w).toMatchObject({ ok: true, channelId: FAKE_ACCOUNTS.a1.channelId, isAdmin: true });
   });
 
-  it("c3 웹 거부: 세션 쿠키 없음, done이 이름·ID를 보이고 F를 지운다", async () => {
+  it("c3 웹 거부: 세션 쿠키 없음, done이 이름·ID를 보이고, F를 지우지 않아 새로고침해도 같은 판이다(F는 흐름이 끝나면 저절로 만료)", async () => {
     fake.state.account = "c3";
     const browser = new Browser();
     const { callbackUrl } = await webStart(browser);
@@ -66,14 +67,17 @@ describe("웹 승인·거부", () => {
     expect([...browser.jar.keys()]).toEqual(["cdl_f"]);
     const done = await browser.get("/auth/done?r=denied");
     const text = await done.text();
-    expect(text).toContain(`채널 ID: ${FAKE_ACCOUNTS.c3.channelId}`);
+    expect(text).toContain(`<dt>${COPY.channelIdLabel}</dt><dd><span class="mono num">${FAKE_ACCOUNTS.c3.channelId}</span></dd>`);
     expect(text).toContain("&lt;script&gt;");
-    expect(done.headers.getSetCookie().some((c) => c.startsWith("cdl_f=; Max-Age=0"))).toBe(true);
-    expect(browser.jar.size).toBe(0);
-    // 다시 열면 F가 없어 이름·ID 없는 일반 문구
+    expect(done.headers.getSetCookie()).toEqual([]);
+    expect([...browser.jar.keys()]).toEqual(["cdl_f"]);
+    // 새로고침: 같은 이름·ID와 다음 할 일(done-page-refresh-loses-context)
     const again = await (await browser.get("/auth/done?r=denied")).text();
-    expect(h1Of(again)).toBe("이 채널은 사용 허가가 없어요");
-    expect(again).not.toContain("채널 ID");
+    expect(again).toBe(text);
+    // F가 없는 다른 브라우저는 이름·ID 없는 일반 문구
+    const bare = await (await new Browser().get("/auth/done?r=denied")).text();
+    expect(h1Of(bare)).toBe("로그인 거부");
+    expect(bare).not.toContain("채널 ID");
   });
 
   it("kind는 흐름이 정한다: 같은 콜백이라도 앱은 done, 웹은 /", async () => {
@@ -85,7 +89,7 @@ describe("웹 승인·거부", () => {
     const web = new Browser();
     const { callbackUrl } = await webStart(web);
     const cb = await web.get(callbackUrl);
-    expect(cb.headers.get("Location")).toBe("/");
+    expect(cb.headers.get("Location")).toBe("/me");
     expect(cb.headers.getSetCookie().some((c) => c.startsWith("cdl_s=cdw_"))).toBe(true);
   });
 

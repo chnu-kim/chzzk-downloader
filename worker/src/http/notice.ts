@@ -35,7 +35,8 @@ async function load(ctx: Ctx): Promise<Cached> {
   return { at: ctx.now, notice: null, untilMs: 0 };
 }
 
-async function current(ctx: Ctx): Promise<Notice | null> {
+/** 지금 보일 공지(없으면 null). GET /notice와 랜딩 공지 배너(ADR-0038)가 같은 캐시를 쓴다 */
+export async function currentNotice(ctx: Ctx): Promise<Notice | null> {
   const hit = NOTICE_CACHE.get("notice");
   if (hit !== undefined && hit.at <= ctx.now && ctx.now - hit.at < NOTICE_CACHE_MS) {
     // 캐시 안에서 만료 시각이 지났으면 공지는 내려간다
@@ -52,5 +53,5 @@ async function current(ctx: Ctx): Promise<Notice | null> {
 }
 
 export async function notice(_req: Request, ctx: Ctx): Promise<Response> {
-  return json(200, { schema: 1, notice: await current(ctx) }, { "Cache-Control": "no-store" });
+  return json(200, { schema: 1, notice: await currentNotice(ctx) }, { "Cache-Control": "no-store" });
 }

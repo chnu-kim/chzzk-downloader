@@ -311,7 +311,7 @@ test('DT10: 다크 두 블록 동일, 다크 없는 색은 on-accent·focus뿐, 
 
 const BLOCKS = {
   coarse: CONTROL_CSS.coarse,
-  contrast: '@media (prefers-contrast: more) {\n  :root:where(*) { --fg-muted: var(--fg); --separator: var(--fg); --border-strong: var(--fg); }\n}',
+  contrast: '@media (prefers-contrast: more) {\n  :root:where(*) { --fg-muted: var(--fg); --separator: var(--fg); --border-strong: var(--fg); --frame-edge: var(--fg); }\n}',
   reduce: '@media (prefers-reduced-motion: reduce) {\n  :root:where(*) { --motion-base: 1ms; --motion-slow: 1ms; --progress-tween: 1ms; }\n}',
   'text-scale': ':root:where([data-text-scale="large"]) { --text-body: 17px; }\n:root:where([data-text-scale="x-large"]) { --text-body: 26px; }',
 };

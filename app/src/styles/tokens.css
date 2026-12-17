@@ -54,6 +54,7 @@
   --fg-disabled: var(--ref-gray-700);
   --separator: var(--ref-black-a10);
   --border-strong: var(--ref-gray-600);
+  --frame-edge: var(--ref-black-a10);
   --accent: var(--ref-blue-54);
   --accent-pressed: var(--ref-blue-48);
   --accent-ink: var(--ref-blue-50);
@@ -81,6 +82,14 @@
   --text-display: 17px;
   --leading-display: 22px;
   --leading-read: 20px;
+  --text-section: 32px;
+  --leading-section: 40px;
+  --text-sub: 20px;
+  --leading-sub: 28px;
+  --text-lead: 20px;
+  --leading-lead: 32px;
+  --text-small: 14px;
+  --leading-small: 22px;
   --weight-regular: 400;
   --weight-strong: 600;
   --space-2: 2px;
@@ -93,9 +102,13 @@
   --space-24: 24px;
   --space-32: 32px;
   --space-40: 40px;
+  --space-48: 48px;
+  --space-64: 64px;
+  --space-96: 96px;
   --edge: var(--space-20);
   --gap-sibling: var(--space-8);
   --gap-label: var(--space-6);
+  --section-gap: var(--space-96);
   --radius-badge: 4px;
   --radius-control: 6px;
   --radius-group: 10px;
@@ -104,8 +117,10 @@
   --control-h-sm: 24px;
   --control-h: 28px;
   --control-h-lg: 36px;
+  --control-h-xl: 48px;
   --row-h: 36px;
   --toolbar-h: 44px;
+  --site-header-h: 56px;
   --hit-min: 24px;
   --icon-sm: 16px;
   --icon-md: 20px;
@@ -126,6 +141,11 @@
   --timeline-band-w: 2px;
   --content-max: 800px;
   --reading-max: 680px;
+  --doc-shell-max: 1160px;
+  --docs-nav-w: 208px;
+  --docs-toc-w: 192px;
+  --feature-min: 400px;
+  --card-min: 240px;
   --dialog-w: 440px;
   --motion-fast: 100ms;
   --motion-base: 200ms;
@@ -155,6 +175,7 @@
     --fg-disabled: var(--ref-gray-540);
     --separator: var(--ref-white-a10);
     --border-strong: var(--ref-gray-620);
+    --frame-edge: var(--ref-gray-400);
     --accent: var(--ref-blue-57);
     --accent-pressed: var(--ref-blue-50);
     --accent-ink: var(--ref-blue-74);
@@ -185,6 +206,7 @@
   --fg-disabled: var(--ref-gray-540);
   --separator: var(--ref-white-a10);
   --border-strong: var(--ref-gray-620);
+  --frame-edge: var(--ref-gray-400);
   --accent: var(--ref-blue-57);
   --accent-pressed: var(--ref-blue-50);
   --accent-ink: var(--ref-blue-74);
@@ -244,6 +266,7 @@
     --fg-muted: var(--fg);
     --separator: var(--fg);
     --border-strong: var(--fg);
+    --frame-edge: var(--fg);
   }
 }
 

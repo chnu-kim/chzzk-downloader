@@ -52,9 +52,9 @@ const exec = (bin, args, cwd, env = process.env, input = undefined) => {
 };
 
 // 디자인 gate 넷(design-tokens·design-lint·design-copy·design-icons)이 읽는 입력(governance.md §2.0 "최소 사본"). 원천·생성물·
-// 검사 대상 소스·패리티 문서·상수 파일이다. Worker 생성기(worker-gen --check)의 입력 worker/assets·licenses·help도 들어 있다(app/src의 icons.ts와 worker/src의 생성물은
-// 위에서 함께 복사된다). 없는 경로(단계 (a)의 licenses/·help/ 등)는 건너뛴다.
-const DESIGN_INPUTS = ['design', 'scripts/design', 'app/src', 'worker/src', 'app/src-tauri/src', 'docs/design/system', 'crates/shell/src/consts.rs', 'licenses', 'help', 'worker/assets'];
+// 검사 대상 소스·패리티 문서·상수 파일이다. Worker 생성기(worker-gen --check)의 입력 worker/assets·licenses·help·site도 들어 있다(app/src의 icons.ts와 worker/src의 생성물은
+// 위에서 함께 복사된다). LICENSE.md는 worker-gen licenses의 앱 라이선스 원천이다. 없는 경로(단계 (a)의 licenses/·help/ 등)는 건너뛴다.
+const DESIGN_INPUTS = ['design', 'scripts/design', 'app/src', 'worker/src', 'app/src-tauri/src', 'docs/design/system', 'crates/shell/src/consts.rs', 'licenses', 'LICENSE.md', 'help', 'site', 'worker/assets'];
 
 // 사본 저장소: scripts/ci 전체, 설정, ci.yml, 최소 Cargo 워크스페이스와 app 버전 파일. files로 덮어쓴다(null이면 지운다).
 // design: true면 DESIGN_INPUTS도 복사한다(디자인 gate 씨앗만. 다른 씨앗은 디자인 입력 없이 빠르게 만든다).
@@ -421,11 +421,14 @@ const hook = (d, name, args, input) => exec('node', [join(d, 'scripts/ci/run.mjs
   // 금지어(DC1 '클릭')와 어미(DC2 '하세요'). 문자열 리터럴 하나를 deck 끝에 더한다
   expect('design-copy', '금지어·어미(DC1·DC2)', 'nonzero', () => gate(dr('dc-bad', { 'app/src/lib/copy/ko.ts': read('app/src/lib/copy/ko.ts') + `\nexport const selftestSeed = '여기를 ${'클릭'}하세요';\n` }), 'design-copy'));
 
-  expect('design-icons', '깨끗한 사본', 0, () => gate(dr('di-clean'), 'design-icons'));
+  // design-icons의 third-party --check(고지 지문)와 worker-gen licenses(hls.js 버전)는 진짜 lock·app/package.json을 읽는다.
+  // mkRoot의 가짜 Cargo.lock·app/package.json을 이 저장소 것으로 덮는다(design-icons 씨앗에만)
+  const di = (name, files = {}) => dr(name, { 'Cargo.lock': read('Cargo.lock'), 'app/pnpm-lock.yaml': read('app/pnpm-lock.yaml'), 'app/package.json': read('app/package.json'), ...files });
+  expect('design-icons', '깨끗한 사본', 0, () => gate(di('di-clean'), 'design-icons'));
   // 글꼴 아이콘 이름(DI6)
   // Worker 생성 모듈(assets)을 손으로 고치면 worker-gen --check가 잡는다(DI 규칙은 에셋을 보지 않는다)
-  expect('design-icons', 'Worker 생성 모듈 손 수정(worker-gen)', 'nonzero', () => gate(dr('di-gen', edit('worker/src/http/assets.generated.ts', 'type: "image/png"', 'type: "image/jpeg"')), 'design-icons'));
-  expect('design-icons', '글꼴 아이콘 문자열(DI6)', 'nonzero', () => gate(dr('di-font', { [SEED_SVELTE]: svelte('display: block;', `<div class="a" data-x="${'SF ' + 'Symbols'}"></div>`) }), 'design-icons'));
+  expect('design-icons', 'Worker 생성 모듈 손 수정(worker-gen)', 'nonzero', () => gate(di('di-gen', edit('worker/src/http/assets.generated.ts', 'type: "image/png"', 'type: "image/jpeg"')), 'design-icons'));
+  expect('design-icons', '글꼴 아이콘 문자열(DI6)', 'nonzero', () => gate(di('di-font', { [SEED_SVELTE]: svelte('display: block;', `<div class="a" data-x="${'SF ' + 'Symbols'}"></div>`) }), 'design-icons'));
 }
 
 // ---- drift: 사본의 진입점으로 합성 출력(simulate). 실서버·secret 없이 gate 정의(진입점 → drift.mjs → 분류 → 종료 코드)를 본다 ----

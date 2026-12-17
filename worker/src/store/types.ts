@@ -90,6 +90,8 @@ export type DoneView = {
   readonly inviteOwnerName: string | null;
   /** 거부 이유(denied일 때만, 없으면 null, allowlist-open.md §4.3) */
   readonly denyReason: DenyReason | null;
+  /** 거부된 흐름의 그 채널 삭제 요청 확인 값(사이트 개편 3회차). 옛 DO의 응답에는 없다 */
+  readonly eraseCode?: EraseCode | null;
 };
 export type RedeemResult =
   | { readonly status: "not_found" }
@@ -139,7 +141,9 @@ export type RotateResult =
 
 export type SetAutoAllowCapResult = { readonly ok: true } | { readonly ok: false; readonly code: "bad_request" };
 export type AllowResult = { readonly ok: true } | { readonly ok: false; readonly code: "bad_channel_id" };
-export type DisallowResult = { readonly ok: true } | { readonly ok: false; readonly code: "bad_channel_id" | "is_admin" | "not_found" };
+export type DisallowResult = { readonly ok: true } | { readonly ok: false; readonly code: "bad_channel_id" | "is_admin" | "not_found" | "bad_erase_code" };
+/** 삭제 요청 확인 값(core/erase-code.ts)과 그 값을 쓸 수 있는 마지막 시각(epoch ms) */
+export type EraseCode = { readonly code: string; readonly validUntil: number };
 export type MySessionView = {
   readonly id: string;
   readonly kind: FlowKind;
@@ -178,11 +182,13 @@ export type AdminView = {
     readonly lastSeenAt: number;
     readonly recovered: number;
   }[];
-  readonly audit: readonly { readonly at: number; readonly actor: string; readonly action: AuditAction; readonly target: string | null }[];
+  /** erase: 차단이 삭제 요청 처리였다(V5). 옛 DO의 응답에는 없다 */
+  readonly audit: readonly { readonly at: number; readonly actor: string; readonly action: AuditAction; readonly target: string | null; readonly erase?: boolean }[];
   /** 자동 허가 설정과 오늘 센 수(allowlist-open.md §3.4). 옛 DO의 응답에는 없다 */
   readonly autoAllow: { readonly cap: number; readonly today: number; readonly capBy: string | null; readonly capAt: number | null };
   /** 차단한 채널(최근 BLOCKED_LIST_MAX행, §3.3) */
-  readonly blocked: readonly { readonly channelId: string; readonly channelName: string | null; readonly blockedBy: string; readonly blockedAt: number }[];
+  /** erased: 이름을 삭제 요청으로 지운 행(V5). 옛 DO의 응답에는 없다 */
+  readonly blocked: readonly { readonly channelId: string; readonly channelName: string | null; readonly blockedBy: string; readonly blockedAt: number; readonly erased?: boolean }[];
   /** 허가·차단 표의 전체 행 수(표에는 최근 ADMIN_LIST_MAX행만 싣는다, §4.7) */
   readonly allowlistTotal: number;
   readonly blockedTotal: number;
@@ -193,6 +199,16 @@ export type AdminView = {
 export type DelegatedChannel = { readonly channelId: string; readonly channelName: string; readonly since: number };
 export type EditorView = { readonly channelId: string; readonly channelName: string; readonly since: number; readonly status: "active" | "pending" };
 export type EditorsView = { readonly editors: readonly EditorView[]; readonly pendingInviteUntil: number | null };
+/** /me 화면 한 번의 RPC: 내 기기 + 맡은 채널 + 내 편집자 수(사이트 개편 /me 편집자 절, worker.md 구현 중 변경 사이트 개편 ②) */
+/** allowed: 이 채널이 앱을 쓸 수 있는지(허가 행 또는 관리자, admission). 옛 DO의 응답에는 없다(null) */
+export type MePageView = {
+  readonly sessions: readonly MySessionView[];
+  readonly delegated: readonly DelegatedChannel[] | null;
+  readonly editors: number | null;
+  readonly allowed: boolean | null;
+  /** 이 채널의 삭제 요청 확인 값(사이트 개편 3회차). 옛 DO의 응답에는 없다 */
+  readonly eraseCode?: EraseCode | null;
+};
 export type CreateInviteResult =
   | { readonly ok: true; readonly token: string; readonly expiresAt: number }
   | { readonly ok: false; readonly code: "limit" | "not_allowed" | "bad_request" };

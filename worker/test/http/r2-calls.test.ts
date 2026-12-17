@@ -4,6 +4,7 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { LATEST_VIEW_CACHE } from "../../src/http/landing";
+import { NOTICE_CACHE } from "../../src/http/notice";
 import { SUMS_CACHE } from "../../src/http/releases";
 import { sha256Hex as tokenHash } from "../../src/core/token";
 import { AUTH_STORE_NAME } from "../../src/store/AuthStore";
@@ -35,6 +36,7 @@ beforeEach(async () => {
   net = installFakeChzzk(createFakeChzzk());
   SUMS_CACHE.clear();
   LATEST_VIEW_CACHE.clear();
+  NOTICE_CACHE.clear();
   creds = await makeCreds();
   const now = Date.now();
   const w = await webLogin(store(), { channelId: B2, now });
@@ -59,7 +61,7 @@ interface Row {
   readonly path: string;
   readonly headers?: Record<string, string>;
   /**
-   * miss = SUMS·랜딩 latest 캐시를 비운다, hit = 같은 경로를 한 번 먼저 보내 캐시를 데운다(계수 없이),
+   * miss = SUMS·랜딩 latest·공지 캐시를 비운다, hit = 같은 경로를 한 번 먼저 보내 캐시를 데운다(계수 없이),
    * latestOnly = 데운 뒤 SUMS 캐시만 비운다, stale = 데운 뒤 61초 흐른다(랜딩 latest 캐시 60초 만료), 없으면 상관없다
    */
   readonly cache?: "miss" | "hit" | "latestOnly" | "stale";
@@ -123,25 +125,26 @@ const ROWS: readonly Row[] = [
   { n: 43, cred: "app", method: "HEAD", path: R(DMG), headers: INM, cache: "miss", status: 304, get: 1, head: 1 },
   // R2가 10039를 던지는 range 경로는 조건부(INM)를 보지 못하고 416이다(releases.ts getObject 주석)
   { n: 44, cred: "app", path: R(DMG), headers: { ...INM, Range: "bytes=5000-" }, cache: "miss", opts: { throwOnRange: true }, status: 416, get: 2, head: 0 },
-  // 랜딩 `/`(구현 중 변경 38 (가)·113): 로그인과 상관없이 latest.json(60초 캐시) + SHA256SUMS(/releases와 같은 캐시) 2회 이하. 비로그인은 DO 0회
+  // 랜딩 `/`(구현 중 변경 38 (가)·113, web.md §15-40): 로그인과 상관없이 latest.json(60초 캐시) + service/notice.json(/notice와 같은 60초 캐시) 2회 이하.
+  // SHA256SUMS는 읽지 않는다(/download가 맡는다). 쿠키를 읽지 않아 DO 0회(ADR-0041)
   { n: 45, cred: "none", path: "/", cache: "miss", status: 200, get: 2, head: 0, rpc: 0 },
   { n: 46, cred: "garbage", path: "/", cache: "miss", status: 200, get: 2, head: 0, rpc: 0 },
-  { n: 47, cred: "web", path: "/", cache: "miss", status: 200, get: 2, head: 0, rpc: 2 },
+  { n: 47, cred: "web", path: "/", cache: "miss", status: 200, get: 2, head: 0, rpc: 0 },
   { n: 48, cred: "web", path: "/", cache: "hit", status: 200, get: 0, head: 0 },
-  { n: 49, cred: "web", path: "/", cache: "latestOnly", status: 200, get: 1, head: 0 },
-  { n: 50, cred: "web", path: "/", cache: "stale", status: 200, get: 1, head: 0 },
-  { n: 51, cred: "web", path: "/", cache: "miss", opts: { hide: [LATEST.slice(1)] }, status: 200, get: 1, head: 0 },
+  { n: 49, cred: "web", path: "/", cache: "latestOnly", status: 200, get: 0, head: 0 },
+  { n: 50, cred: "web", path: "/", cache: "stale", status: 200, get: 2, head: 0 },
+  { n: 51, cred: "web", path: "/", cache: "miss", opts: { hide: [LATEST.slice(1)] }, status: 200, get: 2, head: 0 },
   { n: 52, cred: "web", path: "/", cache: "miss", opts: { hide: [`releases/${V2}/SHA256SUMS`] }, status: 200, get: 2, head: 0 },
-  { n: 53, cred: "web", path: "/", cache: "miss", opts: { override: { [LATEST.slice(1)]: new TextEncoder().encode("{") } }, status: 200, get: 1, head: 0 },
-  { n: 54, cred: "webAdmin", path: "/", cache: "miss", opts: { override: { [LATEST.slice(1)]: new Uint8Array(65_537).fill(0x20) } }, status: 200, get: 1, head: 0 },
+  { n: 53, cred: "web", path: "/", cache: "miss", opts: { override: { [LATEST.slice(1)]: new TextEncoder().encode("{") } }, status: 200, get: 2, head: 0 },
+  { n: 54, cred: "webAdmin", path: "/", cache: "miss", opts: { override: { [LATEST.slice(1)]: new Uint8Array(65_537).fill(0x20) } }, status: 200, get: 2, head: 0 },
   // 랜딩은 쿠키만 본다(구현 중 변경 38 (다)): 앱 access·CI 토큰은 비로그인과 같다. 형식 밖 쿠키는 DO도 0회, 형식이 맞으면 webCheck 1회
   { n: 55, cred: "app", path: "/", cache: "miss", status: 200, get: 2, head: 0, rpc: 0 },
   { n: 56, cred: "ci", path: "/", cache: "miss", status: 200, get: 2, head: 0, rpc: 0 },
   { n: 57, cred: "cookieGarbage", path: "/", cache: "miss", status: 200, get: 2, head: 0, rpc: 0 },
-  { n: 58, cred: "cookieUnknown", path: "/", cache: "miss", status: 200, get: 2, head: 0, rpc: 1 },
-  { n: 59, cred: "cookieRevoked", path: "/", cache: "miss", status: 200, get: 2, head: 0, rpc: 1 },
-  // R2가 던져도 랜딩은 200(구현 중 변경 38 (가)): latest.json get 1회에서 멈춘다
-  { n: 60, cred: "web", path: "/", cache: "miss", opts: { throwOnGet: [LATEST.slice(1)] }, status: 200, get: 1, head: 0, rpc: 2 },
+  { n: 58, cred: "cookieUnknown", path: "/", cache: "miss", status: 200, get: 2, head: 0, rpc: 0 },
+  { n: 59, cred: "cookieRevoked", path: "/", cache: "miss", status: 200, get: 2, head: 0, rpc: 0 },
+  // R2가 던져도 랜딩은 200(구현 중 변경 38 (가)): 던진 latest.json get 1회 + 공지 get 1회
+  { n: 60, cred: "web", path: "/", cache: "miss", opts: { throwOnGet: [LATEST.slice(1)] }, status: 200, get: 2, head: 0, rpc: 0 },
   // /api/me는 store me RPC 하나(구현 중 변경 105 (바)): 위임 읽기를 더해도 DO 호출 수가 늘지 않는다. R2는 만지지 않는다
   { n: 61, cred: "app", path: "/api/me", status: 200, get: 0, head: 0, rpc: 1 },
   { n: 62, cred: "garbage", path: "/api/me", status: 401, get: 0, head: 0, rpc: 0 },
@@ -151,6 +154,18 @@ const ROWS: readonly Row[] = [
   { n: 65, cred: "none", path: LATEST, status: 401, get: 0, head: 0, rpc: 0 },
   { n: 66, cred: "none", path: R("previous"), status: 401, get: 0, head: 0, rpc: 0 },
   { n: 67, cred: "none", path: R("unlisted.bin"), cache: "miss", status: 401, get: 1, head: 0, rpc: 0 },
+  // 사이트 개편(ADR-0041·0043·0045): 공개 페이지는 쿠키가 있어도 DO 0회, 설치 파일은 랜딩과 같은 예산, 내 기기는 R2 0회
+  { n: 68, cred: "web", path: "/download", cache: "miss", status: 200, get: 2, head: 0, rpc: 0 },
+  { n: 69, cred: "web", path: "/download", cache: "hit", status: 200, get: 0, head: 0, rpc: 0 },
+  { n: 70, cred: "web", path: "/me", status: 200, get: 0, head: 0, rpc: 2 },
+  { n: 71, cred: "none", path: "/me", status: 200, get: 0, head: 0, rpc: 0 },
+  { n: 72, cred: "cookieUnknown", path: "/me", status: 200, get: 0, head: 0, rpc: 1 },
+  { n: 73, cred: "web", path: "/docs", status: 200, get: 0, head: 0, rpc: 0 },
+  { n: 74, cred: "web", path: "/docs/install", status: 200, get: 0, head: 0, rpc: 0 },
+  { n: 75, cred: "web", path: "/terms", status: 200, get: 0, head: 0, rpc: 0 },
+  { n: 76, cred: "web", path: "/privacy", status: 200, get: 0, head: 0, rpc: 0 },
+  { n: 77, cred: "web", path: "/help", status: 200, get: 0, head: 0, rpc: 0 },
+  { n: 78, cred: "web", path: "/nope", status: 404, get: 0, head: 0, rpc: 0 },
 ];
 
 function authHeaders(cred: Row["cred"]): Record<string, string> {
@@ -198,8 +213,8 @@ it("etag를 읽었다", () => {
   expect(etag).toMatch(/^"[0-9a-f]+"$/);
 });
 
-it("표는 67행이고 번호가 1부터 이어진다", () => {
-  expect(ROWS.map((r) => r.n)).toEqual(Array.from({ length: 67 }, (_, i) => i + 1));
+it("표는 78행이고 번호가 1부터 이어진다", () => {
+  expect(ROWS.map((r) => r.n)).toEqual(Array.from({ length: 78 }, (_, i) => i + 1));
 });
 
 it.each(ROWS.map((r) => [`#${r.n} ${r.cred} ${r.method ?? "GET"} ${r.path} ${JSON.stringify(r.headers ?? {})} ${r.cache ?? ""}`, r] as const))("%s", async (_name, row) => {
@@ -208,6 +223,7 @@ it.each(ROWS.map((r) => [`#${r.n} ${r.cred} ${r.method ?? "GET"} ${r.path} ${JSO
   if (row.cache === "miss") {
     SUMS_CACHE.clear();
     LATEST_VIEW_CACHE.clear();
+    NOTICE_CACHE.clear();
   }
   if (row.cache === "latestOnly" || row.cache === "stale") {
     const warm = await viaExports(ORIGIN + row.path, { method: "GET", headers: authHeaders(row.cred) });

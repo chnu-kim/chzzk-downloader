@@ -938,6 +938,10 @@ td .btn {
   padding-top: var(--space-32);
   padding-bottom: var(--space-64);
 }
+/* 문서 셸 바탕은 면 색: 머리글·바닥글 띠(바탕 색)와 읽는 면이 나뉜다(Microsoft Learn·JetBrains·Kotlin 문서, 사이트 개편 2026-12-17) */
+body.doc-shell {
+  background: var(--surface);
+}
 .docs-nav {
   display: none;
 }
@@ -1565,27 +1569,29 @@ ol.hangul {
   }
   .doc-shell .docs-nav {
     display: block;
+    /* 목록 열(216) 안에서 가장 긴 장 이름이 한 줄에 들어가게 구분선 앞 여백은 8 */
+    padding-inline-end: var(--space-8);
+    border-inline-end: 1px solid var(--separator);
   }
   /* 목록 없는 문서 셸(/docs 첫 화면)은 한 열, 장 카드 격자는 틀 폭을 다 쓴다 */
   .doc-shell .doc-layout.doc-solo {
     display: block;
   }
-  .doc-shell .doc-solo .doc-main > .doc-cards {
+  .doc-shell .doc-main > .doc-cards {
     max-width: none;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
 /* 앱 화면 그림이 있는 문서(:has(figure.shot))는 오른쪽 목차 열을 두지 않는다: 목차는 1200 미만처럼 요지 아래 상자이고, 그림이 본문 열(680)보다
    넓은 800까지 선다(그림 속 앱 글자 11px이 12px 아래로 줄지 않게, 사이트 개편 5회차 desktop-figure-text-too-small) */
 @media (min-width: 1200px) {
-  .doc-shell .doc-main:not(:has(figure.shot)) {
+  .doc-shell .doc-main:not(:has(figure.shot)):not(:has(> .doc-cards)) {
     display: grid;
     grid-template-columns: minmax(0, var(--reading-max)) var(--docs-toc-w);
     column-gap: var(--space-40);
     align-content: start;
   }
-  .doc-shell .doc-main:not(:has(figure.shot)) > * {
+  .doc-shell .doc-main:not(:has(figure.shot)):not(:has(> .doc-cards)) > * {
     grid-column: 1;
   }
   /* 정책 목차는 오른쪽 열에서 한 단 */
@@ -1614,12 +1620,41 @@ ol.hangul {
     background: none;
     border: 0;
   }
+  /* 왼쪽 세로선은 제목·목록이 나눠 긋는다(상자 테두리는 .toc의 둥근 모서리를 따라 휜다). 둘 사이 간격은 padding이라 선이 끊기지 않는다 */
+  .doc-shell .doc-main > .toc > .toc-title,
+  .doc-shell .doc-main > .toc > ul,
+  .doc-shell .doc-main > .toc > .help-toc-groups {
+    padding-inline-start: var(--space-16);
+    border-inline-start: 1px solid var(--separator);
+  }
+  .doc-shell .doc-main > .toc > ul,
+  .doc-shell .doc-main > .toc > .help-toc-groups {
+    margin-top: 0;
+    padding-top: var(--space-8);
+  }
+  .doc-shell .doc-main > .toc .toc-title {
+    color: var(--fg-muted);
+  }
+  .doc-shell .doc-main > .toc a {
+    color: var(--fg-muted);
+    text-decoration: none;
+  }
+  .doc-shell .doc-main > .toc a:hover {
+    color: var(--fg);
+    text-decoration: underline;
+  }
+  .doc-shell .doc-main > .doc-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .doc-shell .doc-main > .doc-cards-start {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 /* 문서 목록(960 이상에서만 보인다): 묶음 이름(제목이 아닌 글자, 목록 이름) 14 600, 항목 16, 현재 = 면 + 글자 + 굵기 + 왼쪽 선 */
 .docs-nav-group {
   margin-top: var(--space-24);
-  color: var(--fg);
+  color: var(--fg-muted);
   font-size: var(--text-small);
   line-height: var(--leading-small);
   font-weight: var(--weight-strong);
@@ -1954,9 +1989,54 @@ ol.hangul {
   line-height: var(--leading-body);
   font-weight: var(--weight-strong);
 }
-/* 문서 첫 화면의 장 카드: 제목 링크 + 요지 */
-.doc-cards > li > * + * {
-  margin-top: var(--space-8);
+/* 문서 첫 화면의 장 카드: 테두리 상자, 카드 전체가 제목 링크의 누르는 면(::after). 시작하기 카드는 그림 + 글 + 화살표 한 줄 */
+.doc-cards > li {
+  position: relative;
+  padding: var(--space-16) var(--space-20);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-group);
+}
+.doc-cards > li:hover {
+  border-color: var(--accent);
+}
+.doc-cards > li > div > * + * {
+  margin-top: var(--space-4);
+}
+.doc-cards h3 a {
+  color: var(--fg);
+  text-decoration: none;
+}
+.doc-cards h3 a:hover {
+  text-decoration: underline;
+}
+.doc-cards h3 a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.doc-cards p {
+  color: var(--fg-muted);
+}
+.doc-cards-start > li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-20);
+  padding: var(--space-24);
+}
+.doc-card-art {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--space-64);
+  height: var(--space-64);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  border-radius: var(--radius-group);
+}
+.doc-card-art .icon {
+  width: var(--space-32);
+  height: var(--space-32);
 }
 .doc-cards h3 {
   font-size: var(--text-title);

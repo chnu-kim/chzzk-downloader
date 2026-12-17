@@ -27,4 +27,12 @@ export const ICONS = {
   'chevron-right': { set: 'lucide', name: 'chevron-right', version: '1.48.0', paths: [
     'm9 18 6-6-6-6',
   ] },
+  download: { set: 'lucide', name: 'download', version: '1.48.0', paths: [
+    'M12 15V3',
+    'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4',
+    'm7 10 5 5 5-5',
+  ] },
+  play: { set: 'lucide', name: 'play', version: '1.48.0', paths: [
+    'M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z',
+  ] },
 } as const;

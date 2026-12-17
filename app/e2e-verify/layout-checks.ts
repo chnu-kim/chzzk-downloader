@@ -18,6 +18,11 @@
 //                  그 자리에서 잠깐 뒤집어 계산 스타일 서명이 같으면 실패(상태가 겉모습으로 구별되지 않음). forced에서 비활성은 경계
 //                  (테두리·윤곽·면)도 달라져야 한다(Windows 고대비 관례: GrayText). 비활성 단추 안 컬러 글리프(글자색을 따르지 않음)
 //                  1.4.1·1.4.11·4.1.2 (DF-04·DF-29·DF-77·DF-82·DF-13)
+//   layout         (UI 개편 M4, DC-21·DC-24 추가) label-above: 카드 폼 행(.fieldrow) 라벨이 컨트롤 위가 아니다, choice-hang: 선택지 라벨 둘째 줄이
+//                  첫 줄 시작 x에서 시작하지 않거나(매달린 들여쓰기) trailing 윗변이 라벨 첫 줄 윗변과 2px 넘게 다르다  1.3.2/1.4.10 (DF-78·DF-83)
+//   state          (UI 개편 M4, DC-24) placeholder-like-disabled: forced에서 자리 표시(.skeleton)가 테두리 상자라 꺼진 컨트롤(GrayText)이나
+//                  입력칸(CanvasText)으로 읽힌다(채운 면이어야 한다)  1.4.11 (I-28)
+//   a11y           (UI 개편 M4, DC-24) busy: aria-busy="true" 영역 안에 제목(h2·h3)이 있다(불러오는 동안 구조를 숨긴다)  1.3.1·4.1.3
 //   variant·align·link  단추 변형(층마다 채움 하나·줄 끝 묶음 한 변형)·줄 시작 링크 잉크와 테두리 단추 변이 열 정렬선에·링크는 상자 없이 16px 띄움
 //                  (UI 개편 M2, DC-14·DC-15, 아래 variants 머리 주석) 1.3.1·1.3.2·1.4.1 (DF-30·DF-49·DF-51·DF-52)
 import type { Finding } from './page-checks';
@@ -28,8 +33,40 @@ export interface Static2Result {
   notes: string[];
 }
 
+/** 불러오기 전후 비교용 행 위치(layout/load-shift). key = 행 라벨 글자(없으면 순번) */
+export interface RowSnap {
+  key: string;
+  top: number;
+  height: number;
+  selector: string;
+}
+
 export interface VF2 {
   run(opts: { targets: string; regions?: { name: string; inside: string; outside: string; row?: string }[] }): Static2Result;
+  rows(): RowSnap[];
+}
+
+/**
+ * layout/load-shift(DC-24 24-2, T24.2): 응답을 잡아 둔 자리 표시 상태(before)와 놓은 뒤(after)의 설정 행을 라벨로 짝지어
+ * 행 높이 차 > 2px 또는 윗변 차 > 1px이면 실패. 짝이 없는 행(생기거나 사라진 행)도 실패다(자리 표시가 행을 빼먹었다).
+ * 노드 쪽 순수 함수(직렬화하지 않는다)
+ */
+export function loadShift(before: RowSnap[], after: RowSnap[]): Finding[] {
+  const out: Finding[] = [];
+  const a = new Map(after.map((r) => [r.key, r]));
+  const b = new Map(before.map((r) => [r.key, r]));
+  for (const r of before) {
+    const x = a.get(r.key);
+    if (!x) {
+      out.push({ check: 'layout', kind: 'load-shift', sc: '-', selector: r.selector, name: r.key, value: '불러온 뒤 이 행이 없다(자리 표시만 있던 행)' });
+      continue;
+    }
+    const dh = Math.abs(x.height - r.height);
+    const dt = Math.abs(x.top - r.top);
+    if (dh > 2 || dt > 1) out.push({ check: 'layout', kind: 'load-shift', sc: '-', selector: x.selector, name: r.key, value: `불러오기 전 높이 ${r.height.toFixed(1)}·윗변 ${r.top.toFixed(1)} → 뒤 ${x.height.toFixed(1)}·${x.top.toFixed(1)}(차 ${dh.toFixed(1)}·${dt.toFixed(1)}px)` });
+  }
+  for (const r of after) if (!b.has(r.key)) out.push({ check: 'layout', kind: 'load-shift', sc: '-', selector: r.selector, name: r.key, value: '불러온 뒤 새로 생긴 행(자리 표시 때 없던 행)' });
+  return out;
 }
 
 declare global {
@@ -991,7 +1028,86 @@ export function installHelpers2(): void {
         if (ih < fs * 0.75) push('fixed-icon', icon, `아이콘·표시 높이 ${ih.toFixed(0)}px < 옆 글자 ${fs.toFixed(0)}px의 0.75배(글자만 커지고 아이콘은 고정)`, '1.4.4');
       }
     }
+    // label-above: 카드 폼 행 라벨은 모든 폭에서 컨트롤 위(DC-21 21-1). 라벨 아랫변 ≤ 값 칸 윗변, 왼쪽 변 같음(±1)
+    for (const fr of document.querySelectorAll('.fieldrow')) {
+      if (!shown(fr) || behindModal(fr)) continue;
+      const lab = fr.querySelector(':scope > .fieldrow-label');
+      const val = fr.querySelector(':scope > .fieldrow-value');
+      if (!lab || !val || !shown(lab) || !shown(val)) continue;
+      n++;
+      const lr = lab.getBoundingClientRect();
+      const vr = val.getBoundingClientRect();
+      if (lr.bottom > vr.top + 1 || Math.abs(lr.left - vr.left) > 1) push('label-above', lab, `라벨 ${Math.round(lr.left)},${Math.round(lr.top)}~${Math.round(lr.bottom)} · 값 칸 ${Math.round(vr.left)},${Math.round(vr.top)}(라벨이 위에 있지 않음)`);
+    }
+    // choice-hang: 선택지 라벨이 감기면 둘째 줄부터 첫 줄 시작 x(±2)에서, trailing 윗변 = 라벨 첫 줄 윗변(±2)(DC-21 21-3)
+    for (const ch of document.querySelectorAll('label.choice, .choice')) {
+      if (!shown(ch) || behindModal(ch)) continue;
+      const lab = ch.querySelector('.choice-label');
+      if (!lab || !shown(lab)) continue;
+      const first = textNodes(lab).find((t) => shown(t.parentElement!) && !srOnly(t.parentElement!));
+      const rs = first ? lineRects(first) : [];
+      if (!rs.length) continue;
+      n++;
+      const x0 = rs[0].left;
+      const off = rs.slice(1).find((r) => Math.abs(r.left - x0) > 2);
+      if (off) push('choice-hang', ch, `라벨 첫 줄 x ${Math.round(x0)} · 다른 줄 x ${Math.round(off.left)}(매달린 들여쓰기 아님)`);
+      const tr = ch.querySelector('.choice-trailing');
+      if (tr && shown(tr)) {
+        const top = Math.min(...rs.map((r) => r.top));
+        const lt = lab.getBoundingClientRect().top;
+        const ref = Math.min(lt, top);
+        const trr = tr.getBoundingClientRect();
+        const tt = trr.top;
+        const lb = lab.getBoundingClientRect().bottom;
+        // 좁은 레이아웃은 trailing을 라벨 아래 줄로 내린다(layout.css 두 블록): 그때는 시작 x가 라벨 첫 줄 x(±2)여야 한다
+        if (tt >= lb - 1) {
+          if (Math.abs(trr.left - x0) > 2) push('choice-hang', tr, `아래 줄 trailing x ${Math.round(trr.left)} · 라벨 첫 줄 x ${Math.round(x0)}(시작이 맞지 않음)`);
+        } else if (Math.abs(tt - ref) > 2) push('choice-hang', tr, `trailing 윗변 ${Math.round(tt)} · 라벨 첫 줄 윗변 ${Math.round(ref)}(차 ${Math.round(tt - ref)}px)`);
+      }
+    }
     out.examined.layout = n;
+  };
+
+  // ───────── 자리 표시·불러오는 중(UI 개편 M4, DC-24) ─────────
+  // placeholder-like-disabled: forced에서 Skeleton이 테두리 상자(채움 없음)면 꺼진 컨트롤·입력칸으로 읽힌다
+  // busy: aria-busy="true" 안에 제목 h2·h3
+  const placeholders = (out: Static2Result) => {
+    let n = 0;
+    if (forced) {
+      for (const sk of document.querySelectorAll('.skeleton')) {
+        if (!shown(sk) || behindModal(sk)) continue;
+        n++;
+        const cs = getComputedStyle(sk);
+        const sides = (['Top', 'Right', 'Bottom', 'Left'] as const).filter((d) => parseFloat(cs.getPropertyValue(`border-${d.toLowerCase()}-width`)) > 0 && cs.getPropertyValue(`border-${d.toLowerCase()}-style`) !== 'none' && rgba(cs.getPropertyValue(`border-${d.toLowerCase()}-color`))[3] > 0.01);
+        const fill = rgba(cs.backgroundColor);
+        const filled = fill[3] > 0.5 && ratio(over(fill, canvasColor), canvasColor) >= 1.5;
+        if (sides.length || !filled) {
+          const why = [sides.length ? `테두리 ${sides.length}변(${cs.borderTopColor})` : '', filled ? '' : '채운 면 없음'].filter(Boolean).join(', ');
+          out.findings.push({ check: 'state', kind: 'placeholder-like-disabled', sc: '1.4.11', selector: sel(sk), name: name(sk), value: `forced 자리 표시가 테두리 상자: ${why}(꺼진 컨트롤·입력칸으로 읽힘, 채운 면이어야 함)` });
+        }
+      }
+    }
+    out.examined.placeholders = n;
+    let b = 0;
+    for (const z of document.querySelectorAll('[aria-busy="true"]')) {
+      b++;
+      for (const h of z.querySelectorAll('h2, h3')) out.findings.push({ check: 'a11y', kind: 'busy', sc: '1.3.1/4.1.3', selector: sel(h), name: name(h), value: `aria-busy 영역 ${short(z)} 안의 제목(불러오는 동안 구조가 숨는다)` });
+    }
+    out.examined.busy = b;
+  };
+
+  /** 설정 행(.row)의 윗변·높이(layout/load-shift). 문서 스크롤 기준이 아니라 화면 기준(같은 스크롤에서 비교한다) */
+  const rows = (): RowSnap[] => {
+    const seen = new Map<string, number>();
+    return [...document.querySelectorAll('.row')]
+      .filter((r) => shown(r) && !behindModal(r))
+      .map((r) => {
+        const base = (r.querySelector('.row-label')?.textContent ?? '').trim() || '(라벨 없음)';
+        const k = seen.get(base) ?? 0;
+        seen.set(base, k + 1);
+        const rr = r.getBoundingClientRect();
+        return { key: k ? `${base}#${k}` : base, top: rr.top, height: rr.height, selector: sel(r) };
+      });
   };
 
   // ───────── 영역 쌍(상태 구별, 속성이 아닌 영역으로 나뉘는 상태) ─────────
@@ -1153,6 +1269,7 @@ export function installHelpers2(): void {
     nontext(out);
     state(out);
     layout(out, texts);
+    placeholders(out);
     variants(out);
     regions(out, opts.regions ?? []);
     // 토스트 가림은 스크롤을 바꾸므로 맨 끝에(되돌린다)
@@ -1160,5 +1277,5 @@ export function installHelpers2(): void {
     return out;
   };
 
-  window.__vf2 = { run };
+  window.__vf2 = { run, rows };
 }

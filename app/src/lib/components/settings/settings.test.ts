@@ -29,6 +29,7 @@ const { platform } = await import('../../stores/platform.svelte');
 const { ui } = await import('../../stores/ui.svelte');
 const { toasts } = await import('../../stores/toast.svelte');
 const { default: SettingsView } = await import('../../views/SettingsView.svelte');
+const { default: ViewSection } = await import('./ViewSection.svelte');
 const { default: AppBanners } = await import('../app/AppBanners.svelte');
 const { default: LegacyFound } = await import('./LegacyFound.svelte');
 
@@ -327,6 +328,27 @@ describe('설정: 보기·계정·정보', () => {
     render(SettingsView);
     expect(screen.getByRole('radiogroup', { name: t('settings.textScale') })).toBeInTheDocument();
     expect(screen.queryByRole('radiogroup', { name: t('settings.theme') }) !== null).toBe(has);
+  });
+
+  // DC-24 24-3·DC-77(T24.4): OS를 모르는 동안(처음 값) 모양 행을 그리지 않는다. 보기 절 행 수: 모름 1 · linux 2 · macOS 1 · Windows 1
+  it.each([
+    [null, 1],
+    ['linux', 2],
+    ['macos', 1],
+    ['windows', 1],
+  ] as const)('보기 절 행 수: OS %s → %i', (os, rows) => {
+    platform.set(os);
+    render(ViewSection, { save: async () => {} });
+    const section = screen.getByRole('heading', { name: t('settings.view') }).parentElement!;
+    expect(section.querySelectorAll('.row')).toHaveLength(rows);
+  });
+
+  it('OS가 정해지기 전에는 모양 행이 없다가 Linux로 정해지면 생긴다(처음 값 모름)', async () => {
+    platform.set(null);
+    render(ViewSection, { save: async () => {} });
+    expect(screen.queryByText(t('settings.theme'), { exact: true })).toBeNull();
+    platform.set('linux');
+    expect(await screen.findByText(t('settings.theme'), { exact: true })).toBeInTheDocument();
   });
 
   it('폴더 보기 버튼 이름은 OS를 따른다', () => {
@@ -823,5 +845,58 @@ describe('설정: 파일 이름 규칙', () => {
     await user.click(saveButton()!);
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(field()).toHaveValue('{date}_{title}');
+  });
+});
+
+// DC-24 24-2(T24.2·T24.3의 단위 몫): 불러오는 중 자리 표시는 칸마다 불러온 뒤 컨트롤의 모양을 따르고,
+// 값 칸을 담는 면만 aria-busy(제목 h2는 면 밖), 불러오면 풀린다. 픽셀 높이·윗변은 하네스 layout/load-shift가 본다
+describe('설정: 불러오는 중 자리 표시', () => {
+  const surfaceOf = (title: string) => screen.getByRole('heading', { name: title, level: 2 }).nextElementSibling as HTMLElement;
+
+  it.each(['windows', 'macos'] as const)('%s: 칸마다 컨트롤 모양의 자리 표시, 절 단위 aria-busy, 불러오면 풀린다', async (os) => {
+    platform.set(os);
+    settings.dto = null;
+    const { container } = render(SettingsView);
+    // 지연 표시(LOADER_DELAY_MS) 뒤에 나타난다
+    await waitFor(() => expect(container.querySelectorAll('.skeleton-select')).toHaveLength(4));
+    expect(container.querySelectorAll('.skeleton-switch')).toHaveLength(3);
+    // 고르는 칸 자리 표시는 가장 넓은 기본 선택지 글자로 폭을 잡는다(묶음 폭)
+    for (const sk of container.querySelectorAll('.skeleton-select')) expect(sk.textContent).toBe(t('settings.rateLimit.off'));
+    // Windows는 스위치 왼쪽 상태 글자 칸까지 자리를 잡는다(글자는 숨김)
+    const reserved = container.querySelectorAll('.switch-field .skeleton-switch');
+    expect(reserved).toHaveLength(os === 'windows' ? 3 : 0);
+    // 파일 이름 규칙 = 전폭 입력 + 예시 줄
+    const tpl = container.querySelector('.template-pending')!;
+    expect(tpl.querySelector('.row-stack .skeleton-control')).not.toBeNull();
+    expect(tpl.querySelector('.preview-pending .skeleton-line')).not.toBeNull();
+    // 글자 크기 자리 표시는 실제 선택지 묶음을 보이지 않게 그려 크기를 잡는다(포커스·접근성 트리에 없음)
+    const ghost = container.querySelector('.skeleton-fit .skeleton-ghost')!;
+    expect(ghost.closest('[aria-hidden="true"]')).not.toBeNull();
+    expect([...ghost.querySelectorAll('input')].every((i) => i.disabled)).toBe(true);
+    // 라벨·도움말·절 제목은 진짜 글자
+    expect(screen.getByText(t('settings.parallel'))).toBeInTheDocument();
+    expect(screen.getByText(t('settings.parallel.help'))).toBeInTheDocument();
+    for (const title of [t('settings.storage'), t('card.download'), t('settings.view')]) {
+      const surface = surfaceOf(title);
+      expect(surface).toHaveAttribute('aria-busy', 'true');
+      expect(surface.querySelectorAll('h2, h3')).toHaveLength(0);
+    }
+    settings.dto = { ...base };
+    await waitFor(() => expect(container.querySelectorAll('[aria-busy="true"]')).toHaveLength(0));
+    expect(container.querySelectorAll('.skeleton')).toHaveLength(0);
+    expect(screen.getAllByRole('switch')).toHaveLength(3);
+  });
+
+  it('불러온 직후 첫 예시 이름이 오기 전에도 예시 줄 자리를 비워 둔다(행이 줄었다 느는 것을 막음)', async () => {
+    let answer: (v: FileNameTemplatePreview) => void = () => {};
+    vi.mocked(api.previewFileNameTemplate).mockImplementation(() => new Promise((res) => (answer = res)));
+    const { container } = render(SettingsView);
+    const reserve = container.querySelector('.preview-reserve');
+    expect(reserve).not.toBeNull();
+    expect(reserve).toHaveAttribute('aria-hidden', 'true');
+    await waitFor(() => expect(api.previewFileNameTemplate).toHaveBeenCalled());
+    answer(previewFor(DEFAULT_FILE_NAME_TEMPLATE));
+    expect(await screen.findByText(t('settings.fileNameTemplate.preview', { name: '[261018] 채널이름 - 저녁 방송.mp4' }))).toBeInTheDocument();
+    expect(container.querySelector('.preview-reserve')).toBeNull();
   });
 });

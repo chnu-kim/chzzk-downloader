@@ -55,7 +55,7 @@ Banner·InlineAlert·ConflictNotice·JobItem 오류 블록·blocked 줄·Clipboa
 
 | 축 | prop | 값 | 규칙 |
 |---|---|---|---|
-| 외형 | `variant` | 컴포넌트별 리터럴 유니온(Button `primary`·`secondary`·`ghost`, Notice `inline`·`banner`·`row`·`toast`, Surface `group`·`card`, Disclosure `section`·`inline`, Link `web`·`folder`, EmptyState `inline`·`panel`·`page`, Skeleton `line`·`title`·`control`·`row`, PageContainer `content`·`reading`, Menu 트리거 `icon`·`text`) | 외형만. 의미·위험을 담지 않는다. `link`·`danger` variant는 없다(`A-PRIM-N1`). 링크는 Button 변형이 아니라 별도 요소 Link다(§2.34, ADR-0050). 밑줄 글자형 단추 클래스 `btn-inline`은 폐지했다(`design-lint` DS10). 유일한 원천은 `ui/vocab.ts`(governance DP1) |
+| 외형 | `variant` | 컴포넌트별 리터럴 유니온(Button `primary`·`secondary`·`ghost`, Notice `inline`·`banner`·`row`·`toast`, Surface `group`·`card`, Disclosure `section`·`inline`, Link `web`·`folder`, EmptyState `inline`·`panel`·`page`, Skeleton `line`·`title`·`control`·`row`·`select`·`switch`, PageContainer `content`·`reading`, Menu 트리거 `icon`·`text`) | 외형만. 의미·위험을 담지 않는다. `link`·`danger` variant는 없다(`A-PRIM-N1`). 링크는 Button 변형이 아니라 별도 요소 Link다(§2.34, ADR-0050). 밑줄 글자형 단추 클래스 `btn-inline`은 폐지했다(`design-lint` DS10). 유일한 원천은 `ui/vocab.ts`(governance DP1) |
 | 의미 | `tone` | `neutral` · `info` · `warning` · `danger` | 색의 의미. 컴포넌트는 **부분집합**만 타입으로 허용한다(Button `neutral`·`danger`, Notice·Toast 넷, Menu 항목 `neutral`·`danger`). `success`는 없다(성공색 없음, README D10 [잠정]). `info`는 중립 면 + ⓘ(D10), 상태 어휘로만 남는다 |
 | 크기 | `size` | `sm` · `md` · `lg` 문자열 | 기본값은 **`md`**로 통일(IconButton도). 숫자 금지. 아이콘 px 변환표는 §1.2 하나(`A-PRIM-N4`) |
 | 종류 | `kind` | `vod` · `clip` · `rewind` · `adult` | Badge만. 도메인 종류이고 의미 색이 아니다(N3) |
@@ -239,7 +239,7 @@ type SelectProps<T extends string | number> = Omit<HTMLSelectAttributes, 'value'
 |---|---|---|---|---|---|
 | 면 `--surface`, 1px `--border-strong`, 글자 `--fg`, 화살표 `--fg-muted` | 없음 | 면 `--surface-2` | 전역 | 면 `--surface-2`, 테두리 `--separator`, 글자·화살표 `--fg-disabled`, 커서 `default`(S2) | 테두리 `--danger-ink` + describedby |
 
-**치수**: 높이 `--control-h`, 패딩 `0 var(--space-32) 0 var(--space-8)`(오른쪽 32 = 화살표 16 + 양옆 여백), 화살표 `right: var(--space-8)`, 반경 `--radius-control`, 폭은 내용(`width: auto`, `min-width: var(--hit-min)`). 72px 고정(S3)은 없다. 글자 body, `line-height: var(--leading-body)`(브라우저 기본 `normal` 금지, S7).
+**치수**: 높이 `--control-h`, 패딩 `0 var(--space-32) 0 var(--space-8)`(오른쪽 32 = 화살표 16 + 양옆 여백), 화살표 `right: var(--space-8)`, 반경 `--radius-control`, 폭은 내용(`width: auto`, `min-width: var(--hit-min)`, 감싸는 `.select-wrap`도 `width: max-content`라 ▾가 늘 상자 안 오른쪽 끝). 72px 고정(S3)은 없다. **같은 묶음은 같은 폭**(UI 개편 DC-21 21-4, ADR-0051): 한 Surface 안에서 조작 칸에 Select 하나뿐인 행이 잇달으면 그 묶음의 Select는 가장 넓은 것의 폭을 최소 폭으로 받는다(`ui/selectGroup.ts` action을 Surface가 건다, 글자 크기·폭·글꼴이 바뀌면 다시 잰다). 칸보다 넓으면 칸 폭이 상한이고 넘친 글자는 말줄임이다. 글자 body, `line-height: var(--leading-body)`(브라우저 기본 `normal` 금지, S7).
 
 Worker: `<select class="select">` + `.select-wrap`에 화살표.
 
@@ -269,7 +269,9 @@ type SwitchProps = NameProps & {
 
 **치수**: `--switch-w` 54 × `--switch-h` 24, 손잡이 `--switch-knob` 20, 안쪽 여백 2 = `--space-2`, 이동 거리 = `--switch-w` − `--switch-h` = 30(토큰 산술, §7-2), 반경 `--radius-pill`(알약 허용 둘 중 하나). 전환 `transform var(--motion-fast) var(--ease-out)`(reduce에서도 남는 피드백). 근거: AppKit regular 54×24 실측(`E-APPLE-19`), 높이 24로 WCAG 2.5.8 충족.
 
-**접근성**: Space·Enter 토글(네이티브 button). `aria-checked`가 상태의 유일한 원천이고 CSS는 이 속성만 읽는다. 켬/끔 글자는 두지 않는다(HIG 스위치, `A-PRIM-X13` P2 보류). 설정 행에서는 `labelledby={labelId}`.
+**상태 글자(Windows만, UI 개편 DC-21 21-5, ADR-0052)**: 플랫폼이 Windows로 알려졌을 때만 스위치 왼쪽에 `켬`/`끔`(`switch.state.on`·`switch.state.off`)을 둔다(`.switch-field` > `.switch-state` + 스위치, 간격 `--space-8`). 글자 칸은 두 낱말을 한 격자 칸에 겹쳐 넓은 쪽 폭을 갖고 지금 상태가 아닌 쪽은 `visibility: hidden`이라, 켬↔끔에도 스위치 x가 그대로다. 글자는 `aria-hidden`(상태는 `aria-checked`가 읽는다), 색 `--fg`, 꺼진 스위치 옆이면 `--fg-disabled`. 고대비는 `CanvasText`, 비활성일 때만 `GrayText`. macOS·Linux와 플랫폼을 아직 모를 때는 글자가 없다(HIG 스위치, `A-PRIM-X13`).
+
+**접근성**: Space·Enter 토글(네이티브 button). `aria-checked`가 상태의 유일한 원천이고 CSS는 이 속성만 읽는다. 설정 행에서는 `labelledby={labelId}`.
 
 ### 2.7 RadioGroup
 
@@ -297,6 +299,8 @@ type RadioGroupProps<T extends string | number> = NameProps & {
 | pressed | `--surface-pressed` | — | — |
 | focus-visible | `.choice:has(input:focus-visible)`에 전역 outline(행 전체, HIG "목록은 행 하이라이트") | — | — |
 | disabled | 투명 | 테두리 `--separator`, 면 `--surface-2` | `--fg-disabled` |
+
+**행 배치(UI 개편 DC-21 21-3, ADR-0051)**: 행은 `[점 --radio-size] [본문 1fr]` 격자이고 `align-items: start`다. 점은 라벨 첫 줄 가운데(`margin-top: (--leading-body − --radio-size) / 2`), 긴 라벨이 감기면 둘째 줄부터 라벨 시작 x에 맞춘 내어쓰기. 본문 `.choice-main`은 `[라벨 flex 1 1 50%] [trailing]` 감기는 flex 줄이라 `trailing`은 라벨 첫 줄 윗변·행 오른쪽 끝에 있고, trailing이 넓어 라벨 칸이 본문 절반보다 좁아질 때만(좁은 폭·아주 크게) 라벨 아래 줄 라벨 시작 x로 내려간다(설정 행 라벨 `flex: 1 1 50%`와 같은 기준). `description`은 본문 칸 둘째 줄.
 
 그룹 상자 테두리는 없다(카드 안에 바로 놓인다. 테두리 안 테두리 결함 `A-VIS-27` 해소).
 
@@ -511,7 +515,7 @@ type SettingsRowProps = {
 };
 ```
 
-**치수·색**: `min-height: var(--row-h)` 36, 패딩 `var(--space-6) var(--space-12)`, gap `--gap-sibling`, 라벨 `--fg` body, 도움말 `--text-caption`/`--leading-caption` `--fg-muted` 라벨 아래 `--space-4`, 값 `--fg-muted` body(`.ellipsis`, 경로는 가운데 말줄임 JS), 컨트롤 `flex: none`. **라벨 = `--fg`, 값·도움말 = `--fg-muted`**로 고정한다(`A-FEAT-E2` 역할 반전 해소. 카드 폼 FieldRow §2.26도 같다). 좁은 폭: 라벨 `flex: 1 1 50%`, 컨트롤 `flex: none`, `flex-wrap: wrap`으로 자연 줄바꿈한다. 폭 미디어 쿼리를 컴포넌트가 갖지 않는다(`design-lint`, foundations §8).
+**치수·색**: `min-height: var(--row-h)` 36, 패딩 `var(--space-6) var(--space-12)`, gap `--gap-sibling`, 라벨 `--fg` body, 도움말 `--text-caption`/`--leading-caption` `--fg-muted` 라벨 아래 `--space-4`, 값 `--fg-muted` body(`.ellipsis`, 경로는 가운데 말줄임 JS), 컨트롤 `flex: none`. **라벨 = `--fg`, 값·도움말 = `--fg-muted`**로 고정한다(`A-FEAT-E2` 역할 반전 해소. 카드 폼 FieldRow §2.26도 같다). 좁은 폭: 라벨 `flex: 1 1 50%`, 컨트롤 `flex: none`, `flex-wrap: wrap`으로 자연 줄바꿈한다. 라벨은 왼쪽, 컨트롤은 오른쪽 끝이고 감기면 컨트롤이 라벨 왼쪽 변에서 시작한다(UI 개편 DC-21 21-2, app.md 구현 중 변경 140 ⑥). 폭 미디어 쿼리를 컴포넌트가 갖지 않는다(`design-lint`, foundations §8).
 
 **쌓은 행**(`<SettingsRow class="row-stack">`, app.md 구현 중 변경 97): 컨트롤이 긴 값을 치는 입력칸이면 컨트롤을 `flex: 1 1 100%`로 라벨·도움말 아래 전체 폭에 놓고 버튼은 그 아래로 줄바꿈한다. 입력칸은 TextField 하나가 테두리를 갖고 감싸는 칸에 전역 `.field` 클래스를 쓰지 않는다(겹 테두리). 지금 쓰는 곳은 파일 이름 규칙 행뿐이다.
 
@@ -572,7 +576,11 @@ Spinner는 **장식**이다. `role`·`label`이 없고 뜻은 옆 글자(`resolv
 **해부**: 결과와 같은 자리를 차지하는 회색 막대. **반짝임 없음**(정지 기본 P5, WCAG 2.2.2 자동 갱신 5초 예외 없음 `E-KO-24`). 면 `--surface-2`, `aria-hidden`.
 
 ```ts
-type SkeletonProps = { variant: 'line' | 'title' | 'control' | 'row'; width?: 'full' | 'half' };
+type SkeletonProps = {
+  variant: 'line' | 'title' | 'control' | 'row' | 'select' | 'switch'; width?: 'full' | 'half';
+  sizer?: string;      // select: 숨긴 글자로 폭을 잡는다(불러온 Select의 가장 긴 선택지)
+  ghost?: Snippet;     // 숨긴 실제 컨트롤로 폭·높이를 잡는다(글자 크기·폭마다 감기는 라디오 줄)
+};
 ```
 
 | variant | 높이 | 반경 |
@@ -581,8 +589,10 @@ type SkeletonProps = { variant: 'line' | 'title' | 'control' | 'row'; width?: 'f
 | `title` | `--leading-title` 20 | `--radius-badge` |
 | `control` | `--control-h` 28 | `--radius-control` |
 | `row` | `--row-h` 36 | `--radius-control` |
+| `select` | `--control-h` 28, 폭은 Select와 같은 안쪽 여백 + `sizer` 글자(최소 `--hit-min`) | `--radius-control` |
+| `switch` | `--switch-h` 24 × `--switch-w` 54 | `--radius-pill` |
 
-폭은 `100%`/`50%`(lint 허용 비율 둘). 숫자 높이·문자열 폭 prop(SK1)은 없다. 컨테이너에 `aria-busy="true"`. 로딩 규칙(첫 로드 스켈레톤·동작 대기 Spinner·배너 진행은 글, 1초 미만 표시 없음)은 `patterns.md`.
+폭은 `100%`/`50%`(lint 허용 비율 둘). 숫자 높이·문자열 폭 prop(SK1)은 없다. **자리·높이 일치(UI 개편 DC-24 24-2, ADR-0053)**: 불러오는 중 자리는 불러온 컨트롤과 같은 칸·같은 높이다(Select 자리는 `select`, 스위치 자리는 `switch` + Windows는 상태 글자 칸까지, 라디오 줄은 `ghost`로 숨긴 꺼진 RadioGroup). `aria-busy="true"`는 불러오는 절의 Surface(값 칸 묶음)에만 걸고 절 제목(h2)은 밖에 둔다. 플랫폼을 아직 모르면 OS 전용 행은 자리도 그리지 않는다(24-3). **고대비**: 테두리 없는 `CanvasText` 채움(24-1, GrayText 테두리는 꺼진 컨트롤로 읽힌다). 로딩 규칙(첫 로드 스켈레톤·동작 대기 Spinner·배너 진행은 글, 1초 미만 표시 없음)은 `patterns.md`.
 
 ### 2.23 Kbd
 
@@ -603,13 +613,13 @@ Icon은 늘 장식이다. `label` prop이 없고 뜻은 인접 글자가 전한�
 
 ### 2.26 FieldRow
 
-**해부**: 영상 카드의 "라벨 · 값/컨트롤 · 동작" 행. `[라벨 열 --label-w] [값 또는 컨트롤 1fr] [동작]?`의 grid. SettingsRow(§2.17)와 다른 점은 라벨이 고정 폭 **왼쪽 열**이라는 것뿐이고 색 규칙은 같다(라벨 `--fg` body, 값 `--fg-muted` body, 도움말 caption `--fg-muted`).
+**해부**: 영상 카드의 "라벨 · 값/컨트롤 · 동작" 행. 라벨이 모든 폭에서 **컨트롤 위**에 있고(UI 개편 DC-21 21-1, ADR-0051, `--label-w` 라벨 열 폐지) 그 아래 `[값 또는 컨트롤 1fr] [동작]?`의 grid다. SettingsRow(§2.17)와 다른 점은 라벨이 위라는 것뿐이고 색 규칙은 같다(라벨 `--fg` body, 값 `--fg-muted` body, 도움말 caption `--fg-muted`).
 
 ```ts
 type FieldRowProps = { label: string; help?: string; value?: string; control?: Snippet<[{ labelId: string; helpId?: string }]>; actions?: Snippet; };
 ```
 
-**치수**: 라벨 열 `--label-w` 80, 라벨↔컨트롤 `--gap-label` 6, 행 사이 `--space-12`, 동작은 오른쪽 끝(`--gap-sibling`, 끝자리 유령 버튼은 `.edge-end`). 컨트롤·라디오 행의 면은 값 열 x에서 시작한다(`patterns.md` §6.2). 좁은 레이아웃(`layout.css`의 두 블록, foundations §8)에서는 1열: 라벨이 컨트롤 위로. 근거: `A-FEAT-E2`(화면마다 반대였던 색 역할), `E-APPLE-11`(label 1차 잉크, 값 secondary). 강제: `frontend`(FieldRow 하나만 사용, 라벨·값 색 클래스), `design-gallery`(x-large·320 폭에서 1열).
+**치수**: 라벨 아래 `--space-8`(라벨 왼쪽 변 = 값 칸 왼쪽 변), 행 사이 `--space-12`, 동작은 값 칸 오른쪽(`--gap-sibling`, 끝자리 유령 버튼은 `.edge-end`). 좁은 레이아웃(`layout.css`의 두 블록, foundations §8)에서는 동작이 값 아래 줄로 내려간다. 근거: `A-FEAT-E2`(화면마다 반대였던 색 역할), `E-APPLE-11`(label 1차 잉크, 값 secondary). 강제: `frontend`(FieldRow 하나만 사용, 라벨·값 색 클래스), `e2e-web`(`forms.spec.ts` 720×520 라벨 위·[받기] 보임), 검증 하네스 `layout/label-above`.
 
 Worker: 없다(폼 라벨은 위, `web.md` §7.1).
 
@@ -771,14 +781,14 @@ Worker: `<a href>`(사이트 링크 규칙, web.md).
 |---|---|---|---|
 | Button primary | 면 `Highlight`, 글자 `HighlightText`, 1px `CanvasText` 테두리 | 토큰이 처리 | 눌림 전환 유지 |
 | Button secondary·ghost, IconButton, Select, TextField, SecretField | `1px solid CanvasText`, 글자 `ButtonText`/`CanvasText`, 비활성 `GrayText`(단추·아이콘 단추는 꺼짐·잠깐 막힘의 테두리도 `GrayText`, 불러오는 중은 테두리 유지, ADR-0049). IconButton도 테두리가 있다(옆 버튼과 같은 모양) | `--border-strong`→`--fg` | — |
-| Switch | 켜짐 트랙 `Highlight` + 손잡이 `Canvas`, 꺼짐 트랙 `Canvas` + 1px `CanvasText` + 손잡이 `CanvasText` | — | 손잡이 이동 `--motion-fast` 유지(피드백) |
+| Switch | 켜짐 트랙 `Highlight` + 손잡이 `Canvas`, 꺼짐 트랙 `Canvas` + 1px `CanvasText` + 손잡이 `CanvasText`. Windows 상태 글자 `CanvasText`, 비활성일 때만 `GrayText`(ADR-0052) | — | 손잡이 이동 `--motion-fast` 유지(피드백) |
 | RadioGroup | 선택 행 `outline: 1px solid Highlight`, 점 `CanvasText` 테두리, 선택 점 `CanvasText` | `--separator`→`--fg` | — |
 | Disclosure·Menu·Dialog·Toast·Surface | 그룹·행 `1px solid CanvasText`, 떠 있는 것(`Menu`·`Dialog`·`Toast`) `2px solid CanvasText`(그림자는 사라진다) | — | 등장·퇴장 1ms(토큰) |
 | Notice | `1px solid CanvasText`, 아이콘은 톤 색을 남기지 않고 `color: inherit`로 곁 글자와 같은 시스템 색(토스트 포함, DC-12 12.1). 톤은 아이콘 모양(ⓘ·⚠·⊗)이 전한다 | 면 유지, 글자 `--fg` | — |
 | ProgressBar | 트랙 `1px solid CanvasText`, 채움 `Highlight`, `paused` 채움 `GrayText` + 오른쪽 `2px solid CanvasText` [잠정], `failed` 채움 `CanvasText`(+ 행의 ⊗), `waiting`·null 줄무늬는 `1px dashed CanvasText` 테두리로 대체(gradient none) | `1px solid var(--fg)` 테두리 | `--progress-tween` 1ms |
 | Badge·Kbd·FieldRow 라벨 | `1px solid CanvasText`(배지·kbd), 라벨은 `CanvasText` | — | — |
 | Spinner·Icon·DropOverlay | `currentColor`, 오버레이 `2px dashed CanvasText` | — | Spinner `animation: none`, 호 유지 |
-| Skeleton·Toolbar | `1px solid GrayText`(비활성 자리표시), 툴바 아래 `1px solid CanvasText` | — | 애니메이션이 없다 |
+| Skeleton·Toolbar | Skeleton은 테두리 없는 `CanvasText` 채움(ADR-0053, 꺼진 컨트롤·입력칸과 구별), 툴바 아래 `1px solid CanvasText` | — | 애니메이션이 없다 |
 | WatchPanel 화면 | `1px solid CanvasText` 윤곽(`<video>`·열리는 중 자리) | — | 애니메이션이 없다 |
 | EditorTimeline | 트랙 `Canvas` + `1px solid CanvasText`(흐림은 그리지 않는다), 띠·손잡이·범위 막대 구간 위치 `Highlight`, 손잡이 테두리 `CanvasText`, 지금 위치선·범위 막대 엄지 `CanvasText`, 화면 밖 손잡이 `Highlight` 면 + chevron `HighlightText` | 손잡이 모양·가장자리 chevron이 위치를 말한다(foundations §2.7) |
 | Link | 글자 `LinkText` + 밑줄, 테두리·면 없음 | 토큰이 처리 | — |

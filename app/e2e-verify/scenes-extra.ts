@@ -29,6 +29,10 @@ export interface VScene {
   ready?(page: Page): Locator;
   settle?(page: Page, env: Env): Promise<void>;
   toastAction?(app: App): Promise<void>;
+  /** 장면이 준비된 뒤 놓을 붙든 command(hook.hold). 놓기 전후 행을 비교한다(layout/load-shift, UI 개편 M4) */
+  release?: string[];
+  /** 장면 내내 한 번도 붙으면 안 되는 설정 행 라벨(layout/os-row) */
+  neverRows?: string[];
 }
 
 const SIGNED_IN: AuthStatusDto = {
@@ -221,6 +225,24 @@ export const EXTRA_SCENES: VScene[] = [
       await app.page.getByLabel('NID_AUT', { exact: true }).fill('합성값');
       await app.page.getByRole('button', { name: t('common.save'), exact: true }).last().click();
     },
+  },
+  // ── DF-X12·DC-24(설정 불러오는 중 자리 표시 = 컨트롤 자리·높이, OS 모르는 동안 OS 전용 행 없음) ──
+  // OS(app_info)와 설정(get_settings)을 둘 다 붙든 채 설정을 열고, OS만 먼저 놓아 Windows로 정한 뒤 자리 표시를 본다.
+  // 하네스가 설정을 놓아 행 높이·윗변(load-shift)·aria-busy 풀림을 재고, 모양 행(Linux 전용)이 한 번도 붙지 않았는지 본다
+  {
+    id: '설정 불러오는 중(Windows)',
+    slug: 'x-settings-loading-windows',
+    ref: 'DF-X12',
+    os: 'windows',
+    hook: { hold: ['app_info', 'get_settings'] },
+    scenario: () => ({ auth: SIGNED_IN }),
+    drive: async (app) => {
+      await openSettings(app);
+      await app.page.evaluate(() => (window as unknown as { __cap: { release(x: string): void } }).__cap.release('app_info'));
+    },
+    ready: (p) => p.locator('.skeleton-select'),
+    release: ['get_settings'],
+    neverRows: [t('settings.theme')],
   },
   // ── DF-X13(다크에서 카드 위 토스트 경계) ──
   {

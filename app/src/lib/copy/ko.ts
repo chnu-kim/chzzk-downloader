@@ -19,6 +19,10 @@ export const ko = {
   'common.keepUsing': '지금 버전은 계속 쓸 수 있어요.',
   'common.details': '자세히',
 
+  // Windows 스위치 상태 글자(DC-21 21-5, content.md §3.1 상태 조각). 스위치 왼쪽에 aria-hidden으로만 쓴다(macOS·Linux 없음)
+  'switch.state.on': '켬',
+  'switch.state.off': '끔',
+
   // OS 분기(platform.md §20, design-copy DC9: OS별 글자는 이 `platform.*` 키에만). `lib/platform.ts`가 고른다
   'platform.mac.paste': '⌘V',
   'platform.other.paste': 'Ctrl+V',

@@ -29,6 +29,8 @@
   let el: HTMLInputElement | null = $state(null);
   let composing = false;
   let preview = $state<string | null>(null);
+  /** 첫 예시 응답을 받았는가. 그 전(디바운스 동안)은 예시 줄 자리를 비워 둔다 */
+  let previewSettled = $state(false);
   let invalid = $state<TemplateErrorDto | null>(null);
   let failure = $state<AppError | null>(null);
   let busy = $state(false);
@@ -54,7 +56,10 @@
       } catch {
         next = null;
       }
-      if (mine === seq) preview = next;
+      if (mine === seq) {
+        preview = next;
+        previewSettled = true;
+      }
     }, CHECK_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   });
@@ -164,6 +169,10 @@
   {/if}
   {#if preview !== null}
     <p class="preview selectable">{t('settings.fileNameTemplate.preview', { name: preview })}</p>
+  {:else if !previewSettled}
+    <!-- 첫 예시가 오기 전(디바운스)에는 예시 줄 자리를 비워 둔다. 불러오는 중 자리 표시(전폭 입력 + 예시 줄)에서
+         불러온 직후 행이 한 줄 줄었다가 다시 느는 것을 막는다(DC-24 24-2, layout/load-shift) -->
+    <p class="preview preview-reserve" aria-hidden="true"></p>
   {/if}
 </div>
 
@@ -190,6 +199,9 @@
     font-size: var(--text-caption);
     line-height: var(--leading-caption);
     overflow-wrap: anywhere;
+  }
+  .preview-reserve {
+    height: var(--leading-caption);
   }
   .line {
     margin: 0;

@@ -387,9 +387,12 @@
   color: var(--fg-disabled);
 }
 
+/* 고르는 칸은 자기 폭만(DC-21 21-4): 부모가 늘여도(세로 flex 등) 내용 폭이고 열 폭을 넘으면 말줄임. ▾는 늘 상자 안.
+   같은 Surface 묶음에서 연달아 놓인 Select는 selectGroup.ts가 묶음 안 가장 넓은 폭을 min-width로 준다 */
 .select-wrap {
   position: relative;
   display: inline-flex;
+  width: max-content;
   min-width: 0;
   max-width: 100%;
 }
@@ -493,6 +496,29 @@
   background: var(--fg-disabled);
 }
 
+/* 스위치와 Windows 상태 글자(DC-21 21-5). 글자 칸 폭은 두 낱말 중 넓은 쪽이라 켬↔끔에도 스위치 x가 그대로다.
+   두 낱말을 한 칸에 겹쳐 두고 지금 상태가 아닌 쪽은 visibility로 숨긴다. 글자는 aria-hidden(이름·상태는 스위치가 말한다) */
+.switch-field {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-8);
+}
+.switch-state {
+  display: grid;
+  justify-items: end;
+  color: var(--fg);
+}
+.switch-state > span {
+  grid-area: 1 / 1;
+}
+.switch-state > .switch-state-idle {
+  visibility: hidden;
+}
+.switch-field:has(> .switch[disabled]) > .switch-state {
+  color: var(--fg-disabled);
+}
+
 /* ---------- 라디오 그룹 ---------- */
 
 .radiogroup {
@@ -505,14 +531,19 @@
   flex-wrap: wrap;
   gap: var(--gap-sibling);
 }
+/* 선택지(DC-21 21-3): [원 | 본문] 두 칸. 원은 라벨 첫 줄 가운데, 긴 라벨은 둘째 줄부터 라벨 첫 글자 x에서
+   시작한다(매달린 들여쓰기). 본문(.choice-main)은 [라벨 | trailing] 한 줄이고 trailing 윗변은 라벨 첫 줄 윗변이다.
+   라벨 칸이 본문 폭 절반보다 좁아질 만큼 trailing이 넓으면(좁은 폭·아주 크게) trailing이 라벨 아래 줄 라벨 시작 x로
+   내려간다(설정 행 라벨 flex 1 1 50%와 같은 기준, 라벨이 한 글자씩 감기지 않게). 한 줄이면 높이 = 컨트롤 높이 */
 .choice {
   position: relative;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-8);
+  display: grid;
+  grid-template-columns: var(--radio-size) minmax(0, 1fr);
+  column-gap: var(--space-8);
+  align-items: start;
+  box-sizing: border-box;
   min-height: var(--control-h);
-  padding: 0 var(--space-8);
+  padding: calc((var(--control-h) - var(--leading-body)) / 2) var(--space-8);
   border-radius: var(--radius-control);
   color: var(--fg);
 }
@@ -528,7 +559,10 @@
   outline-offset: 2px;
 }
 .radio {
-  flex: none;
+  grid-column: 1;
+  grid-row: 1;
+  margin-top: calc((var(--leading-body) - var(--radio-size)) / 2);
+  box-sizing: border-box;
   width: var(--radio-size);
   height: var(--radio-size);
   border: 1px solid var(--border-strong);
@@ -540,11 +574,21 @@
   border-color: var(--accent-ink);
   box-shadow: inset 0 0 0 4px var(--surface);
 }
-.choice-label {
+.choice-main {
+  grid-column: 2;
+  grid-row: 1;
   display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  column-gap: var(--space-8);
+  min-width: 0;
+}
+.choice-label {
+  flex: 1 1 50%;
+  display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--space-8);
-  flex: 1 1 auto;
+  column-gap: var(--space-8);
   min-width: 0;
 }
 .choice-tail,
@@ -554,16 +598,12 @@
   line-height: var(--leading-caption);
 }
 .choice-description {
-  /* 설명은 라벨 아래 줄로 내려 라벨 열이 눌리지 않게 한다(글자 시작은 라벨과 맞춘다) */
-  order: 1;
-  flex: 0 0 100%;
-  padding-inline-start: calc(var(--radio-size) + var(--space-8));
-  padding-bottom: var(--space-4);
+  /* 설명은 라벨 아래 줄(라벨 칸부터 끝까지)로 내려 라벨 칸이 눌리지 않게 한다(글자 시작은 라벨과 맞춘다) */
+  grid-column: 2;
+  grid-row: 2;
 }
 .choice-trailing {
-  flex: 0 1 auto;
   min-width: 0;
-  margin-inline-start: auto;
   color: var(--fg-muted);
 }
 .choice:has(input:disabled) {
@@ -1184,22 +1224,23 @@
   margin-inline-start: 0;
 }
 
+/* 카드 폼 행(DC-21 21-1): 라벨은 모든 폭에서 컨트롤 위, 라벨-컨트롤 8. 라벨 열(옛 --label-w 80)은 없다.
+   동작 칸은 넓은 레이아웃에서 값 줄 오른쪽 끝, 좁은 레이아웃(layout.css)에서 값 아래 줄 */
 .fieldrow {
   display: grid;
-  grid-template-columns: var(--label-w) minmax(0, 1fr);
-  column-gap: var(--gap-label);
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: var(--gap-sibling);
   align-items: start;
 }
 .fieldrow:has(> .fieldrow-actions) {
-  grid-template-columns: var(--label-w) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 .fieldrow + .fieldrow {
   margin-top: var(--space-12);
 }
 .fieldrow-label {
-  display: flex;
-  align-items: center;
-  min-height: var(--control-h);
+  grid-column: 1 / -1;
+  margin-bottom: var(--space-8);
   color: var(--fg);
 }
 .fieldrow-value {
@@ -1215,10 +1256,9 @@
   align-items: center;
   gap: var(--gap-sibling);
   min-height: var(--control-h);
-  margin-inline-start: calc(var(--gap-sibling) - var(--gap-label));
 }
 .fieldrow-help {
-  grid-column: 2 / -1;
+  grid-column: 1 / -1;
   margin-top: var(--space-4);
   color: var(--fg-muted);
   font-size: var(--text-caption);
@@ -1365,6 +1405,42 @@
 .skeleton-row {
   height: var(--row-h);
   border-radius: var(--radius-control);
+}
+/* 칸별 자리(DC-24 24-2): 불러온 뒤 컨트롤과 같은 자리·높이. 폭을 정하는 보이지 않는 글자(.skeleton-sizer)를 품으면
+   그 글자를 같은 패딩의 컨트롤에 넣었을 때와 같은 폭이 된다(고르는 칸) */
+.skeleton-select {
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 100%;
+  min-width: calc(2 * (var(--space-8) + var(--icon-sm)) + var(--space-4));
+  height: var(--control-h);
+  padding-inline: var(--space-8) calc(var(--space-8) + var(--icon-sm) + var(--space-8));
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+}
+.skeleton-switch {
+  box-sizing: border-box;
+  width: var(--switch-w);
+  height: var(--switch-h);
+  border-radius: var(--radius-pill);
+}
+.skeleton-sizer {
+  display: block;
+  overflow: hidden;
+  visibility: hidden;
+  white-space: nowrap;
+}
+/* ghost: 보이지 않게 그린 컨트롤이 크기를 정한다(줄바꿈하면 높이도 따라간다) */
+.skeleton-fit {
+  width: max-content;
+  max-width: 100%;
+  height: auto;
+}
+.skeleton-ghost {
+  display: block;
+  visibility: hidden;
 }
 
 /* ---------- 드롭 오버레이 ---------- */
@@ -1585,8 +1661,17 @@
     background: Canvas;
     border: 1px dashed CanvasText;
   }
+  /* Skeleton은 테두리 상자가 아니라 채운 면이다(DC-24 24-1): GrayText 테두리는 꺼진 컨트롤로, CanvasText 테두리는 입력칸으로 읽힌다.
+     작성자가 준 시스템 색은 forced에서도 그대로라 forced-color-adjust 없이 채운다(DL8·G-A11Y-OS3, 스위치 손잡이와 같은 방식) */
   .skeleton {
-    border: 1px solid GrayText;
+    border: 0;
+    background: CanvasText;
+  }
+  .switch-state {
+    color: CanvasText;
+  }
+  .switch-field:has(> .switch[disabled]) > .switch-state {
+    color: GrayText;
   }
   .toolbar {
     border-bottom: 1px solid CanvasText;

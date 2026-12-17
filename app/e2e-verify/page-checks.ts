@@ -32,7 +32,9 @@ export type CheckId =
   // UI 개편 M2(DC-14·DC-15): 단추 변형·정렬선·링크
   | 'variant'
   | 'align'
-  | 'link';
+  | 'link'
+  // UI 개편 M4(DC-24): 불러오는 중(aria-busy) 구조
+  | 'a11y';
 
 export interface Finding {
   check: CheckId;

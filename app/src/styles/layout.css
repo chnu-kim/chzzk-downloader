@@ -28,25 +28,13 @@
   .fullsheet {
     overflow: auto;
   }
-  /* FieldRow: 라벨이 컨트롤 위로(1열). 도움말·동작 칸도 같은 열 */
-  .fieldrow {
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: var(--gap-label);
-  }
+  /* FieldRow: 라벨은 모든 폭에서 위(ui.css, DC-21 21-1). 좁으면 동작 칸도 값 아래 줄로 */
   .fieldrow:has(> .fieldrow-actions) {
     grid-template-columns: minmax(0, 1fr);
-    row-gap: var(--gap-label);
-  }
-  .fieldrow-label {
-    min-height: 0;
   }
   .fieldrow-actions {
     flex-wrap: wrap;
-    margin-inline-start: 0;
-  }
-  .fieldrow-help {
-    grid-column: 1 / -1;
-    margin-top: 0;
+    margin-top: var(--gap-label);
   }
   /* 빈 상태 3단계는 세로로 */
   .empty > .steps {
@@ -99,24 +87,12 @@
 :root[data-text-scale="x-large"] .fullsheet {
   overflow: auto;
 }
-:root[data-text-scale="x-large"] .fieldrow {
-  grid-template-columns: minmax(0, 1fr);
-  row-gap: var(--gap-label);
-}
 :root[data-text-scale="x-large"] .fieldrow:has(> .fieldrow-actions) {
   grid-template-columns: minmax(0, 1fr);
-  row-gap: var(--gap-label);
-}
-:root[data-text-scale="x-large"] .fieldrow-label {
-  min-height: 0;
 }
 :root[data-text-scale="x-large"] .fieldrow-actions {
   flex-wrap: wrap;
-  margin-inline-start: 0;
-}
-:root[data-text-scale="x-large"] .fieldrow-help {
-  grid-column: 1 / -1;
-  margin-top: 0;
+  margin-top: var(--gap-label);
 }
 :root[data-text-scale="x-large"] .empty > .steps {
   flex-direction: column;

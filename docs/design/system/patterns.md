@@ -372,11 +372,11 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 
 | 요소 | 값 | 근거 |
 |---|---|---|
-| 라벨 | body 13 400 `--fg`. 카드 폼은 왼쪽 라벨 열 `--label-w` 80(`components.md` §2.26 FieldRow), 설정 행은 행의 주 텍스트(SettingsRow) | macOS 시스템 설정·`NSGridView` 폼: 라벨은 label color, 값은 secondary(`E-APPLE-11` 구조). README P1 |
+| 라벨 | body 13 400 `--fg`. 카드 폼은 모든 폭에서 라벨이 컨트롤 위, 라벨 아래 `--space-8`(`components.md` §2.26 FieldRow, ADR-0051. 예전 왼쪽 라벨 열 `--label-w`는 폐지), 설정 행은 행의 주 텍스트이고 컨트롤은 오른쪽 끝(SettingsRow) | macOS 시스템 설정·`NSGridView` 폼: 라벨은 label color, 값은 secondary(`E-APPLE-11` 구조). README P1 |
 | 값(현재 설정값·경로) | body 13 `--fg-muted`, 경로는 `.selectable` + 가운데 말줄임(`platform.md`) | 같음. `A-FEAT-E2` 해소(§17-5) |
 | 편집 중인 값 | 입력칸 안 `--fg`(컨트롤이 소유) | — |
 | 도움말 | caption 12/16 `--fg-muted`, 라벨 아래 `--space-4`. 12px 단독으로 의미를 전하지 않는다(라벨이 뜻을 가진다) | foundations §3.2 |
-| 라벨↔컨트롤 | `--gap-label` 6 | AppKit `NSGridView` 6(`E-APPLE-17`) |
+| 라벨↔컨트롤 | 카드 폼 라벨 아래 `--space-8`(DC-21 21-1), 설정 행 `--gap-sibling` | rb-A-105(Fluent·웹 폼 위 라벨), ADR-0051 |
 | 행 높이 | 최소 `--row-h` 36, 상하 패딩 `--space-6`, 좌우 `--space-12`(글자 쪽)·`--space-8`(아이콘 버튼 쪽) | foundations §4·§5.1 |
 | 폼 행 사이 | `--space-12` | foundations §4 |
 | 동작 | 오른쪽 끝, `--control-h-sm` 24 또는 `--control-h` 28, 형제 사이 `--gap-sibling` 8 | foundations §5.1 |
@@ -731,7 +731,7 @@ Worker 쪽 확인 페이지(`loginWarning` + [계속], 확인 코드 없음)와 
 │           ( ) 720p   60fps                               약 5.4GB     │
 │           ( ) 480p   30fps                               약 2.1GB     │
 │ 12                                                                   │
-│ 저장 폴더  ~/Movies/치지직                                   [변경…]   │ FieldRow: 라벨 fg(--label-w 80) · 값 muted selectable
+│ 저장 폴더  ~/Movies/치지직                                   [변경…]   │ FieldRow: 라벨 fg(카드 폼은 라벨 위, ADR-0051) · 값 muted selectable
 │ 12                                                                   │
 │ 파일 이름  [ [251003] 채널이름 - 금요 저녁 방송 - 신작 게… ] .mp4 [원래 이름으로] │ 입력칸 28 + 라벨 + ghost 24 .edge-end
 │           저장될 이름: [251003] 채널이름 - 금요 저녁 방송 - 신작 게임 첫 플레이 (2부).mp4 │ filename.willSaveAs caption muted(최종 이름이 입력과 다를 때만)

@@ -3,7 +3,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { walkFocus } from './focus-walk';
 import { installHelpers, type Finding, type StaticResult } from './page-checks';
-import { installHelpers2, type Static2Result } from './layout-checks';
+import { installHelpers2, loadShift, type Static2Result } from './layout-checks';
 import { ONE_LINE, TARGETS } from './rules';
 
 // 이 파일의 시험은 한 worker에서 차례로 돈다: 4 worker로 나눠 돌리면 포커스(:focus-visible)·비텍스트 시험이 가끔 다르게 나왔다(2026-12-16, 3/27 실패 → 다시 돌리면 통과)
@@ -467,4 +467,86 @@ test('정렬선: 아래 줄로 내려와 왼쪽에 선 단추 묶음은 끝 단�
   );
   expect(hit(r, 'align', 'edge-inline', /good-left/)).toBe(false);
   expect(hit(r, 'align', 'edge-inline', /bad-right/)).toBe(true);
+});
+
+// ── UI 개편 M4(DC-21·DC-24) ──
+test('배치: 카드 폼 라벨이 컨트롤 왼쪽(라벨 열)이면 잡고, 컨트롤 위인 쌍둥이는 잡지 않는다', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 520 });
+  const row = (cls: string, style: string) =>
+    `<div class="fieldrow ${cls}" style="${style}"><span class="fieldrow-label">파일 이름</span><div class="fieldrow-value"><input aria-label="이름" style="width:100%;box-sizing:border-box"></div></div>`;
+  const r = await run2(
+    page,
+    row('bad-fr', 'display:grid;grid-template-columns:80px minmax(0,1fr);width:400px') + row('good-fr', 'display:grid;grid-template-columns:minmax(0,1fr);row-gap:8px;width:400px'),
+  );
+  expect(hit(r, 'layout', 'label-above', /bad-fr/)).toBe(true);
+  expect(hit(r, 'layout', 'label-above', /good-fr/)).toBe(false);
+  expect(r.examined.layout).toBeGreaterThan(0);
+});
+
+test('배치: 선택지 라벨 둘째 줄이 원 아래로 파고들거나 trailing이 라벨 가운데로 내려오면 잡고, 매달린 들여쓰기 쌍둥이는 잡지 않는다', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 520 });
+  const long = '긴 제목이 들어오면 두 줄로 나뉘고 그래도 넘치면 감겨서 보이는 견본 문장이에요';
+  const sr = 'position:absolute;width:1px;height:1px;clip:rect(0 0 0 0);overflow:hidden';
+  const dot = '<span class="radio" aria-hidden="true" style="display:inline-block;width:16px;height:16px;border:1px solid #555;border-radius:50%;box-sizing:border-box;vertical-align:middle"></span>';
+  // 고치기 전: 원과 라벨이 한 흐름이라 둘째 줄이 원 아래 왼쪽 끝에서 시작, trailing은 가운데 정렬
+  const bad = `<label class="choice bad-hang" style="display:flex;align-items:center;width:260px"><input type="radio" style="${sr}" name="a"><span style="display:block;flex:1 1 auto">${dot} <span class="choice-label">${long}</span></span><span class="choice-trailing bad-tr">약 10GB</span></label>`;
+  // 고친 모양: [원 | 라벨 | trailing] 세 칸, 위 정렬
+  const good = `<label class="choice good-hang" style="display:grid;grid-template-columns:16px minmax(0,1fr) auto;column-gap:8px;align-items:start;width:260px"><input type="radio" style="${sr}" name="b">${dot.replace('vertical-align:middle', 'margin-top:2px')}<span class="choice-label">${long}</span><span class="choice-trailing good-tr">약 10GB</span></label>`;
+  const r = await run2(page, bad + good);
+  expect(hit(r, 'layout', 'choice-hang', /bad-hang/)).toBe(true);
+  expect(hit(r, 'layout', 'choice-hang', /bad-tr/)).toBe(true);
+  expect(r.findings.some((f) => f.kind === 'choice-hang' && /good-/.test(f.selector))).toBe(false);
+
+  // 좁은 레이아웃: trailing이 라벨 아래 줄이면 시작 x가 라벨 첫 줄 x여야 한다(아래 줄 원 밑으로 파고든 쌍둥이는 잡는다)
+  const grid = 'display:grid;grid-template-columns:16px minmax(0,1fr) auto;column-gap:8px;align-items:start;width:260px';
+  const lowGood = `<label class="choice" style="${grid}"><input type="radio" style="${sr}" name="c">${dot}<span class="choice-label">${long}</span><span class="choice-trailing low-good" style="grid-column:2/-1;grid-row:auto">약 10GB</span></label>`;
+  const lowBad = `<label class="choice" style="${grid}"><input type="radio" style="${sr}" name="d">${dot}<span class="choice-label">${long}</span><span class="choice-trailing low-bad" style="grid-column:1/-1;grid-row:auto">약 10GB</span></label>`;
+  const r2 = await run2(page, lowGood + lowBad);
+  expect(hit(r2, 'layout', 'choice-hang', /low-bad/)).toBe(true);
+  expect(r2.findings.some((f) => f.kind === 'choice-hang' && /low-good/.test(f.selector))).toBe(false);
+});
+
+test('상태 구별: forced 자리 표시가 GrayText·CanvasText 테두리 상자면 잡고, CanvasText로 채운 면 쌍둥이는 잡지 않는다', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  const r = await run2(
+    page,
+    `<span class="skeleton bad-gray" aria-hidden="true"></span><span class="skeleton bad-text" aria-hidden="true"></span><span class="skeleton good-fill" aria-hidden="true"></span>`,
+    `.skeleton{display:block;width:120px;height:28px;margin:8px;background:#e6e6e6}
+     .bad-gray{border:1px solid GrayText}
+     .bad-text{border:1px solid CanvasText}
+     .good-fill{border:0;background:CanvasText}`,
+  );
+  expect(hit(r, 'state', 'placeholder-like-disabled', /bad-gray/)).toBe(true);
+  expect(hit(r, 'state', 'placeholder-like-disabled', /bad-text/)).toBe(true);
+  expect(hit(r, 'state', 'placeholder-like-disabled', /good-fill/)).toBe(false);
+  expect(r.examined.placeholders).toBe(3);
+});
+
+test('불러오는 중: aria-busy 영역 안 제목을 잡고, 제목이 영역 밖인 쌍둥이는 잡지 않는다', async ({ page }) => {
+  const r = await run2(
+    page,
+    `<div class="bad-sec"><div aria-busy="true"><h2 class="bad-h">받기</h2><div class="row">동시에 받는 영상 수</div></div></div>
+     <div class="good-sec"><h2 class="good-h">보기</h2><div aria-busy="true"><div class="row">글자 크기</div></div></div>`,
+  );
+  expect(hit(r, 'a11y', 'busy', /bad-h/)).toBe(true);
+  expect(hit(r, 'a11y', 'busy', /good-h/)).toBe(false);
+  expect(r.examined.busy).toBe(2);
+});
+
+test('불러오기 전후: 행 높이가 2px 넘게 늘거나 윗변이 1px 넘게 밀리면 잡고, 그대로인 쌍둥이는 잡지 않는다', async ({ page }) => {
+  const html = `<div class="row" style="display:flex;padding:6px 12px"><span class="row-label">파일 이름 규칙</span><span class="v" style="display:block;width:80px;height:28px"></span></div>
+    <div class="row" style="display:flex;padding:6px 12px"><span class="row-label">글자 크기</span><span style="display:block;width:80px;height:28px"></span></div>`;
+  await run2(page, html);
+  const before = await page.evaluate(() => window.__vf2.rows());
+  expect(before.map((x) => x.key)).toEqual(['파일 이름 규칙', '글자 크기']);
+  // 그대로(쌍둥이)
+  expect(loadShift(before, await page.evaluate(() => window.__vf2.rows()))).toEqual([]);
+  // 첫 행이 한 줄(+24) 늘어 아래 행이 밀린다
+  await page.evaluate(() => ((document.querySelector('.v') as HTMLElement).style.height = '52px'));
+  const shifted = loadShift(before, await page.evaluate(() => window.__vf2.rows()));
+  expect(shifted.some((f) => f.kind === 'load-shift' && f.name === '파일 이름 규칙')).toBe(true);
+  expect(shifted.some((f) => f.kind === 'load-shift' && f.name === '글자 크기')).toBe(true);
+  // 행이 사라지거나 생기면
+  expect(loadShift(before, before.slice(1)).some((f) => /없다/.test(f.value))).toBe(true);
+  expect(loadShift(before.slice(1), before).some((f) => /새로/.test(f.value))).toBe(true);
 });

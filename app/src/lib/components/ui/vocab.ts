@@ -13,7 +13,7 @@ export const SURFACE_VARIANT = ['group', 'card'] as const;
 export const DISCLOSURE_VARIANT = ['section', 'inline', 'group'] as const;
 export const RADIO_GROUP_VARIANT = ['list', 'inline'] as const;
 export const EMPTY_STATE_VARIANT = ['inline', 'panel', 'page'] as const;
-export const SKELETON_VARIANT = ['line', 'title', 'control', 'row'] as const;
+export const SKELETON_VARIANT = ['line', 'title', 'control', 'row', 'select', 'switch'] as const;
 export const PAGE_CONTAINER_VARIANT = ['content', 'reading'] as const;
 /** Menu 트리거 모양(prop 이름은 trigger) */
 export const MENU_TRIGGER = ['icon', 'text'] as const;

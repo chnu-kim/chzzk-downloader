@@ -557,6 +557,8 @@ OS별로 **달라지는 모든 것**은 이 표에 있다. 여기 없는 것은 
 | 로그 폴더 | `~/Library/Logs/io.github.chnu-kim.chzzk-downloader` | `%LOCALAPPDATA%\…\logs` [잠정] | `~/.local/share/…/logs` [잠정] | app.md 구현 중 변경 10(macOS 실측) | `rust` |
 | `Mod` 키·표기, `{paste}` | ⌘, 기호 표기(`⌘V`) | Ctrl, `Ctrl+V` | Ctrl, `Ctrl+V` | §6 | `frontend` 골든 |
 | 타임라인 확대 수식 키 `{mod}`(구간 편집 화면 안내 줄, RE-4) | `⌘`(⌘+휠) | `Ctrl`(Ctrl+휠) | `Ctrl` | §20, range-editor.md §7.3 | `frontend` 골든(`platform.test.ts`) |
+| 스위치 상태 글자 `켬`/`끔`(스위치 왼쪽, `aria-hidden`) | 없음 | **있음** | 없음 | DC-21 21-5, ADR-0052(Windows 설정 토글 실물. Linux GNOME은 1a 미조사) | `frontend`(`inputs.test.ts`), `e2e-web`(`forms.spec.ts`) |
+| 플랫폼을 모를 때(첫 `app_info` 전) | OS 전용 행·글자를 그리지 않는다(자리도 없음) | 같음 | 같음 | DC-24 24-3, ADR-0053 | `frontend`(`settings.test.ts`), 하네스 `layout/os-row` |
 | `{devtools}`(쿠키 안내) | `⌥⌘I` | `F12` | `F12` | `content.md` §15.1 `settings.cookie.howto.step2` | `frontend` 골든, `design-copy` DC9 |
 | 메뉴 막대 | 있음, Apple 한국어 용어(§7) | 없음 | 없음 | §7 | `tauri` |
 | 메뉴 용어 vs 본문 용어 | 메뉴만 "윈도우"·"오려두기" | — | — | §7.1 | `tauri`, `design-copy`(본문에 "윈도우" 금지) |

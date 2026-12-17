@@ -223,7 +223,12 @@ export const SCREENS: Screen[] = [
     drive: async (app, env) => {
       await loadCard(app, VOD.url);
       // 오디오만 행을 고른 모습: 이름 칸 확장자가 .m4a, 꼬리표는 비디오 행에만
-      await app.page.locator('label').filter({ hasText: t('quality.audioOnly') }).click();
+      // 그 행이 바닥 고정 줄 위로 올라올 만큼만 내린 뒤 누른다(audio.spec과 같은 이유: 자동 스크롤은 가운데로 끌어온다)
+      const audio = app.page.locator('label').filter({ hasText: t('quality.audioOnly') });
+      await audio.evaluate((el) => el.scrollIntoView({ block: 'nearest' }));
+      await audio.click();
+      // 고른 뒤에는 다른 카드 장면처럼 맨 위(카드 머리)에서 잰다: 스크롤 중간 위치는 장면마다 달라 고정 줄 가림 판정이 흔들린다
+      await app.page.locator('main.main').evaluate((el) => el.scrollTo(0, 0));
       await env.tick?.(CHECK_DEBOUNCE_MS + 50);
     },
     // 이름 칸 확장자가 바뀌고 검사가 끝나 [받기]가 켜진 뒤(비활성 면의 대비는 잴 대상이 아니다)

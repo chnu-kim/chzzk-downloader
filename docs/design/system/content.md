@@ -635,6 +635,7 @@
 | (신설, app.md 구현 중 변경 130) `dialog.legacy.cookiesOff.help` | — | `dialog.legacy.cookiesOff.help` **네이버 로그인 정보는 꺼진 채로 가져와요. 설정의 고급에서 켤 수 있어요.** | D3 목록 아래 한 줄, `LegacyCandidate.cookiesOff`일 때만. 옛 매핑(core.md)은 그대로 |
 | (신설, UX 감사 §1.5) `filename.empty.help`·`conflict.noFreeName.body` | — | `filename.empty.help` **파일 이름을 넣으면 받을 수 있어요.** / `conflict.noFreeName.body` **번호를 붙일 수 있는 이름이 남아 있지 않아요. 파일 이름을 바꿔 주세요.** | `patterns.md` §6.4·§6.5, §9.2 |
 | (신설, UX 감사 §1.6) `common.details` | — | `common.details` **자세히** | `patterns.md` §3.2·§10.1 |
+| (신설, UI 개편 DC-21 21-5) `switch.state.on`·`switch.state.off` | — | `switch.state.on` **켬** / `switch.state.off` **끔** | `components.md` §2.6, ADR-0052(Windows만, `aria-hidden`) |
 | (신설, UX 감사 §1.7) `toast.browserOpenFailed` | — | `toast.browserOpenFailed` **브라우저를 열지 못했어요** | `patterns.md` §13, §3.2(토스트 한 문장) |
 | (신설, D70) `a11y.jobProgress` | — | `a11y.jobProgress` **‘{title}’: {status}, {percent}퍼센트** | §10 |
 | (신설, D70) 알림 낭독 | — | `a11y.noticeAction` **{message}. ‘{action}’ 버튼이 있어요** / `a11y.noticeUndo` **{message}. {shortcut} 키로 되돌릴 수 있어요** / `a11y.undone` **되돌렸어요** | §10, ADR-0033 |

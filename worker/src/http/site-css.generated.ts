@@ -454,13 +454,43 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   color: var(--fg-disabled);
 }
 
-.radio {
+.switch-field {
+  display: inline-flex;
   flex: none;
+  align-items: center;
+  gap: var(--space-8);
+}
+.switch-state {
+  display: grid;
+  justify-items: end;
+  color: var(--fg);
+}
+.switch-state > span {
+  grid-area: 1 / 1;
+}
+.switch-state > .switch-state-idle {
+  visibility: hidden;
+}
+
+.radio {
+  grid-column: 1;
+  grid-row: 1;
+  margin-top: calc((var(--leading-body) - var(--radio-size)) / 2);
+  box-sizing: border-box;
   width: var(--radio-size);
   height: var(--radio-size);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-pill);
   background: var(--surface);
+}
+.choice-main {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  column-gap: var(--space-8);
+  min-width: 0;
 }
 
 .disclosure {
@@ -688,6 +718,39 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   border: 1px solid var(--on-accent);
   color: var(--on-accent);
 }
+.skeleton-select {
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 100%;
+  min-width: calc(2 * (var(--space-8) + var(--icon-sm)) + var(--space-4));
+  height: var(--control-h);
+  padding-inline: var(--space-8) calc(var(--space-8) + var(--icon-sm) + var(--space-8));
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+}
+.skeleton-switch {
+  box-sizing: border-box;
+  width: var(--switch-w);
+  height: var(--switch-h);
+  border-radius: var(--radius-pill);
+}
+.skeleton-sizer {
+  display: block;
+  overflow: hidden;
+  visibility: hidden;
+  white-space: nowrap;
+}
+.skeleton-fit {
+  width: max-content;
+  max-width: 100%;
+  height: auto;
+}
+.skeleton-ghost {
+  display: block;
+  visibility: hidden;
+}
 
 @media (forced-colors: active) {
   .btn,
@@ -756,6 +819,9 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   }
   .radio {
     border-color: CanvasText;
+  }
+  .switch-state {
+    color: CanvasText;
   }
 }
 
@@ -2514,4 +2580,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "601c87fcb38fd5b4";
+export const SITE_CSS_HASH = "650300470de23fb9";

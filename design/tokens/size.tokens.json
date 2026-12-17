@@ -229,7 +229,7 @@
         "value": 80,
         "unit": "px"
       },
-      "$description": "카드 폼(FieldRow) 라벨 열 폭"
+      "$description": "Worker 관리 페이지 라벨 열 폭(앱 카드 폼은 라벨 위, ADR-0051)"
     },
     "pct-w": {
       "$type": "dimension",

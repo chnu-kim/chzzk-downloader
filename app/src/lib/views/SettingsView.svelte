@@ -41,8 +41,11 @@
   const sizeBase = $derived(sizeBaseOf(platform.os));
   const totalRateOptions = $derived(rateLimitOptions(sizeBase, dto?.totalRateLimit ?? null, t('settings.rateLimit.off')));
   const jobRateOptions = $derived(rateLimitOptions(sizeBase, dto?.jobRateLimit ?? null, t('settings.rateLimit.off')));
-  // 설정을 아직 못 읽었으면 값 자리는 가짜 기본값이 아니라 Skeleton이다(지연 표시)
+  // 설정을 아직 못 읽었으면 값 자리는 가짜 기본값이 아니라 Skeleton이다(지연 표시). 자리 표시는 칸마다 불러온 뒤 컨트롤과
+  // 같은 자리·높이다(DC-24 24-2): 고르는 칸은 묶음 폭(가장 넓은 기본 선택지 글자), 스위치는 스위치 크기, 파일 이름 규칙은 전폭 입력 + 예시 줄.
+  // 값 칸을 담는 절은 불러오는 동안 aria-busy다(제목 h2는 절 밖)
   const loading = useDelayedLoading(() => !settings.dto);
+  const busy = $derived(!settings.dto);
 
   async function save(p: SettingsPatch) {
     error = await settings.patch(p);
@@ -66,8 +69,21 @@
   }
 </script>
 
-{#snippet pending()}
-  {#if loading.visible}<span class="pending"><Skeleton variant="control" /></span>{/if}
+{#snippet pendingSelect()}
+  {#if loading.visible}<Skeleton variant="select" sizer={t('settings.rateLimit.off')} />{/if}
+{/snippet}
+{#snippet pendingSwitch()}
+  {#if loading.visible}
+    {#if platform.known === 'windows'}
+      <!-- Windows 스위치는 왼쪽에 상태 글자 칸이 있다(Switch.svelte): 그 폭까지 같은 자리를 잡는다(글자는 보이지 않음) -->
+      <span class="switch-field" aria-hidden="true">
+        <span class="switch-state"><span class="switch-state-idle">{t('switch.state.on')}</span><span class="switch-state-idle">{t('switch.state.off')}</span></span>
+        <Skeleton variant="switch" />
+      </span>
+    {:else}
+      <Skeleton variant="switch" />
+    {/if}
+  {/if}
 {/snippet}
 
 <div class="settings">
@@ -77,14 +93,14 @@
     </Notice>
   {/if}
 
-  <SettingsSection title={t('settings.storage')}>
+  <SettingsSection title={t('settings.storage')} {busy}>
     <SettingsRow label={t('settings.defaultFolder')}>
       {#snippet control({ labelId })}
         {#if dto}
           <!-- 경로가 실제로 잘렸을 때만 포인터 툴팁(DC-14 14.6) -->
           <span class="path selectable ellipsis" use:clipTitle>{dto.effectiveDownloadFolder}</span>
-        {:else}
-          {@render pending()}
+        {:else if loading.visible}
+          <span class="pending-path"><Skeleton variant="line" /></span>
         {/if}
         <!-- 같은 행에 [변경…]과 짝인 폴더 열기는 링크가 아니라 secondary sm(DC-14 14.1·14.6) -->
         <Button size="sm" disabled={!dto} aria-describedby={labelId} onclick={changeFolder}>
@@ -97,7 +113,7 @@
     </SettingsRow>
   </SettingsSection>
 
-  <SettingsSection title={t('card.download')}>
+  <SettingsSection title={t('card.download')} {busy}>
     {#key settings.revision}
       <SettingsRow label={t('settings.parallel')} help={t('settings.parallel.help')}>
         {#snippet control({ labelId, helpId })}
@@ -110,7 +126,7 @@
               onchange={(n) => save({ maxParallelDownloads: n })}
             />
           {:else}
-            {@render pending()}
+            {@render pendingSelect()}
           {/if}
         {/snippet}
       </SettingsRow>
@@ -125,7 +141,7 @@
               onchange={(n) => save({ segmentConcurrency: n })}
             />
           {:else}
-            {@render pending()}
+            {@render pendingSelect()}
           {/if}
         {/snippet}
       </SettingsRow>
@@ -140,7 +156,7 @@
               onchange={(v) => save({ totalRateLimit: rateLimitToStored(v) })}
             />
           {:else}
-            {@render pending()}
+            {@render pendingSelect()}
           {/if}
         {/snippet}
       </SettingsRow>
@@ -155,7 +171,7 @@
               onchange={(v) => save({ jobRateLimit: rateLimitToStored(v) })}
             />
           {:else}
-            {@render pending()}
+            {@render pendingSelect()}
           {/if}
         {/snippet}
       </SettingsRow>
@@ -169,7 +185,7 @@
               onchange={(on) => save({ autoResumeInterrupted: on })}
             />
           {:else}
-            {@render pending()}
+            {@render pendingSwitch()}
           {/if}
         {/snippet}
       </SettingsRow>
@@ -183,7 +199,7 @@
               onchange={(on) => save({ keepAwake: on })}
             />
           {:else}
-            {@render pending()}
+            {@render pendingSwitch()}
           {/if}
         {/snippet}
       </SettingsRow>
@@ -197,7 +213,7 @@
               onchange={(on) => save({ embedMetadata: on })}
             />
           {:else}
-            {@render pending()}
+            {@render pendingSwitch()}
           {/if}
         {/snippet}
       </SettingsRow>
@@ -206,15 +222,19 @@
     {#if dto}
       <FileNameTemplateRow />
     {:else}
-      <SettingsRow label={t('settings.fileNameTemplate')} help={t('settings.fileNameTemplate.help')}>
-        {#snippet control()}
-          {@render pending()}
-        {/snippet}
-      </SettingsRow>
+      <!-- FileNameTemplateRow와 같은 뼈대: 쌓은 행(전폭 입력) + 예시 줄 -->
+      <div class="template-pending">
+        <SettingsRow class="row-stack" label={t('settings.fileNameTemplate')} help={t('settings.fileNameTemplate.help')}>
+          {#snippet control()}
+            {#if loading.visible}<Skeleton variant="control" />{/if}
+          {/snippet}
+        </SettingsRow>
+        {#if loading.visible}<span class="preview-pending"><Skeleton variant="line" width="half" /></span>{/if}
+      </div>
     {/if}
   </SettingsSection>
 
-  <ViewSection {save} />
+  <ViewSection {save} {busy} />
 
   <AccountSection />
 
@@ -233,8 +253,21 @@
     flex-direction: column;
     gap: var(--space-24);
   }
-  .pending {
-    width: var(--label-w);
+  /* 경로 글자 자리: 길이를 모르니 짧은 막대 하나(높이 = 글자 줄) */
+  .pending-path {
+    width: calc(10 * var(--space-8));
+  }
+  /* FileNameTemplateRow .template·.preview와 같은 선·여백·줄 높이 */
+  .template-pending {
+    border-top: 1px solid var(--separator);
+    padding-bottom: var(--space-6);
+  }
+  /* 예시 줄 높이(caption 줄)에 맞춰 막대를 자른다 */
+  .preview-pending {
+    display: block;
+    height: var(--leading-caption);
+    overflow: hidden;
+    padding: 0 var(--space-12);
   }
   .path {
     color: var(--fg-muted);

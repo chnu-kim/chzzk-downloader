@@ -33,6 +33,9 @@ test('"오디오만"을 고르면 확장자가 .m4a가 되고, 받으면 작업 
   await expect(downloadBtn(card)).not.toHaveAttribute('aria-disabled', 'true');
   await app.axe('일반 VOD 카드(오디오만 행)');
 
+  // 사람이 하듯 그 행이 바닥 고정 줄 위로 올라올 만큼만 내린 뒤 누른다(scroll-padding을 따르는 nearest). 폼 행 라벨이 위로 가며(DC-21 21-1)
+  // 카드가 길어져 이 행이 바닥 줄 밑에 있고, Playwright의 자동 스크롤은 가운데로 끌어와 [영상 보기]가 입력줄 밑에 반쯤 걸린다
+  await audio.evaluate((el) => el.scrollIntoView({ block: 'nearest' }));
   await audio.click();
   await expect(card.locator('.ext')).toHaveText('.m4a');
   await expect(downloadBtn(card)).not.toHaveAttribute('aria-disabled', 'true');

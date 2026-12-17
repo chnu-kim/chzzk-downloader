@@ -69,15 +69,18 @@ pub struct Quitting(pub AtomicBool);
 pub struct CrashReports(pub Arc<CrashSender<HttpWorkerApi, SystemClock>>);
 
 /// 보낼 크래시 보고가 있으면 한 건 보낸다(세션이 선 뒤·`resolve_crash_report` 뒤). 송신기·앱 상태가 없으면 아무것도 하지 않는다.
-/// 자동 동의 유효값은 지금 설정에서 읽는다.
+/// 자동 동의 유효값은 여기서 미리 읽지 않는다: 송신기가 고를 때·보내기 직전에 설정에서 읽는다(끔 뒤 낡은 값으로 보내지
+/// 않게, F2-M3 리뷰 D2).
 pub fn spawn_crash_flush<R: Runtime>(h: &AppHandle<R>) {
-    let (Some(c), Some(app)) = (h.try_state::<CrashReports>(), h.try_state::<App>()) else {
+    let Some(c) = h.try_state::<CrashReports>() else {
         return;
     };
     let sender = c.0.clone();
-    let auto = app.settings.crash_report_auto();
+    let h = h.clone();
     tauri::async_runtime::spawn(async move {
-        sender.flush(auto).await;
+        if let Some(app) = h.try_state::<App>() {
+            sender.flush(&app.settings).await;
+        }
     });
 }
 
@@ -1050,6 +1053,56 @@ mod tests {
             body.matches(line).count(),
             1,
             "setup이 경계 틱을 띄우지 않는다"
+        );
+    }
+
+    /// 함수 본문(시그니처 줄부터 첫 `\n}\n`까지)
+    fn fn_body<'a>(src: &'a str, sig: &str) -> &'a str {
+        let start = src.find(sig).unwrap_or_else(|| panic!("{sig} 없음"));
+        let body = &src[start..];
+        &body[..body.find("\n}\n").unwrap()]
+    }
+
+    /// 크래시 보고 송신 배선(f2 DC-F2.6, F2-M3 리뷰 D4): 송신기는 setup이 만들고, 세션이 서면(상태 전달)·D10 결정 뒤
+    /// (`resolve_crash_report`) 보내기를 띄운다. 어느 줄이 빠져도 송신이 한 번도 나가지 않는데 다른 테스트는 녹색이라
+    /// 소스로 지킨다. 자동 동의 유효값은 띄우는 쪽에서 미리 읽지 않고 송신기에 설정을 넘긴다(리뷰 D2)
+    #[test]
+    fn crash_flush_is_wired() {
+        let lib = include_str!("lib.rs");
+        let setup = fn_body(lib, "\nfn setup<R: Runtime>(");
+        assert_eq!(
+            setup
+                .matches("\n    manage_crash_reports(app, &version);\n")
+                .count(),
+            1,
+            "setup이 송신기를 만들지 않는다"
+        );
+        let auth = fn_body(lib, "\npub fn spawn_auth_tasks<R: Runtime>(");
+        assert_eq!(
+            auth.matches(
+                "\n        if st.phase == AuthPhase::SignedIn {\n            spawn_crash_flush(&h);\n        }\n"
+            )
+            .count(),
+            1,
+            "세션이 선 뒤 보내기를 띄우지 않는다"
+        );
+        let flush = fn_body(lib, "\npub fn spawn_crash_flush<R: Runtime>(");
+        assert!(
+            flush.contains("sender.flush(&app.settings).await;"),
+            "송신기에 설정을 넘기지 않는다"
+        );
+        assert!(
+            !flush.contains("crash_report_auto"),
+            "자동 동의 유효값을 띄우기 전에 읽는다(끔 뒤 낡은 값)"
+        );
+        let cmds = include_str!("commands.rs");
+        let resolve = fn_body(cmds, "\npub async fn resolve_crash_report<R: Runtime>(");
+        let after = resolve
+            .find("sender.resolve(&state.settings, decision).await?;")
+            .expect("resolve 호출");
+        assert!(
+            resolve[after..].contains("\n    crate::spawn_crash_flush(&app);\n"),
+            "D10 결정 뒤 보내기를 띄우지 않는다"
         );
     }
 

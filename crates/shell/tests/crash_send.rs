@@ -20,6 +20,7 @@ use chzzk_shell::error::ErrorCode;
 use chzzk_shell::services::{AppPaths, SettingsService};
 use common::auth::*;
 use time::Duration;
+use tokio::sync::Notify;
 
 type Svc = AuthService<FakeWorkerApi, FakeClock>;
 type Sender = CrashSender<FakeWorkerApi, FakeClock>;
@@ -53,6 +54,7 @@ struct Env {
     _session: tempfile::TempDir,
     root: tempfile::TempDir,
     api: FakeWorkerApi,
+    clock: FakeClock,
     svc: Arc<Svc>,
     settings: SettingsService,
 }
@@ -90,6 +92,7 @@ impl Env {
             _session: session,
             root,
             api,
+            clock,
             svc,
             settings,
         }
@@ -141,6 +144,30 @@ impl Env {
         self.api.crash_bodies().len()
     }
 
+    fn refresh_calls(&self) -> usize {
+        self.api
+            .calls()
+            .iter()
+            .filter(|c| matches!(c, Call::Refresh { .. }))
+            .count()
+    }
+
+    /// 다음 세션 확인이 갱신을 하게 시계를 access 만료 뒤로 보내고, 갱신 응답을 `gate`가 풀릴 때까지 잡아 둔다
+    fn hold_next_refresh(&self) -> Arc<Notify> {
+        self.clock.advance(Duration::hours(30));
+        let gate = Arc::new(Notify::new());
+        self.api
+            .push_refresh(Reply::Hold(gate.clone(), Ok(bundle(3, self.clock.now()))));
+        gate
+    }
+
+    /// 가짜 Worker가 `n`번째 호출(`pred`)을 받을 때까지 기다린다(같은 태스크에서 `join!`으로 돈다)
+    async fn wait_calls(&self, pred: impl Fn(&Call) -> bool, n: usize) {
+        while self.api.calls().iter().filter(|c| pred(c)).count() < n {
+            tokio::task::yield_now().await;
+        }
+    }
+
     fn auto(&self) -> bool {
         self.settings.crash_report_auto()
     }
@@ -187,13 +214,16 @@ async fn once_send_success() {
     let out = resolve(&e, &r, once(true, false)).await;
     assert!(!out.crash_report_auto);
     e.api.push_crash(Reply::Now(Ok(())));
-    assert_eq!(r.sender.flush(e.auto()).await, Some(CrashSendOutcome::Sent));
+    assert_eq!(
+        r.sender.flush(&e.settings).await,
+        Some(CrashSendOutcome::Sent)
+    );
     assert_eq!(e.api.crash_bodies(), [preview]);
     assert_eq!(e.rec().send, SendState::Sent);
     assert!(!e.auto());
     assert_eq!(e.saved_rev(), 0);
     // 다시 불러도 더 보내지 않는다
-    assert_eq!(r.sender.flush(e.auto()).await, None);
+    assert_eq!(r.sender.flush(&e.settings).await, None);
     assert_eq!(e.crash_calls(), 1);
 }
 
@@ -207,18 +237,18 @@ async fn once_send_failure_is_dropped() {
     resolve(&e, &r, once(true, false)).await;
     e.api.push_crash(Reply::Now(Err(worker(500, "internal"))));
     assert_eq!(
-        r.sender.flush(e.auto()).await,
+        r.sender.flush(&e.settings).await,
         Some(CrashSendOutcome::Failed)
     );
     let rec = e.rec();
     assert_eq!(rec.send, SendState::Failed(1));
     assert!(rec.no_auto);
-    assert_eq!(r.sender.flush(e.auto()).await, None);
+    assert_eq!(r.sender.flush(&e.settings).await, None);
     // 다음 실행: 자동 동의를 해도 건별 실패 보고는 다시 보내지 않는다
     let r2 = e.run();
     resolve(&e, &r2, CrashReportDecision::Auto { send: true }).await;
     assert!(e.auto());
-    assert_eq!(r2.sender.flush(e.auto()).await, None);
+    assert_eq!(r2.sender.flush(&e.settings).await, None);
     assert_eq!(e.crash_calls(), 1);
     // 이미 고른 기록은 다시 묻지 않는다
     let err = r2
@@ -242,16 +272,16 @@ async fn once_send_with_auto_future() {
     assert!(!e.rec().no_auto);
     e.api.push_crash(Reply::Now(Err(transport())));
     assert_eq!(
-        r.sender.flush(e.auto()).await,
+        r.sender.flush(&e.settings).await,
         Some(CrashSendOutcome::Failed)
     );
     assert_eq!(e.rec().send, SendState::Failed(1));
     // 같은 실행에서는 다시 보내지 않는다(재시도는 다음 실행)
-    assert_eq!(r.sender.flush(e.auto()).await, None);
+    assert_eq!(r.sender.flush(&e.settings).await, None);
     let r2 = e.run();
     e.api.push_crash(Reply::Now(Ok(())));
     assert_eq!(
-        r2.sender.flush(e.auto()).await,
+        r2.sender.flush(&e.settings).await,
         Some(CrashSendOutcome::Sent)
     );
     assert_eq!(e.rec().send, SendState::Sent);
@@ -271,11 +301,11 @@ async fn once_decline_and_escape() {
         assert_eq!(e.rec().send, SendState::Declined);
         assert!(!e.auto());
         assert_eq!(e.saved_rev(), 0);
-        assert_eq!(r.sender.flush(e.auto()).await, None);
+        assert_eq!(r.sender.flush(&e.settings).await, None);
         // 다음 실행에 자동을 켜도 안 보냄은 그대로
         let r2 = e.run();
         resolve(&e, &r2, CrashReportDecision::Auto { send: true }).await;
-        assert_eq!(r2.sender.flush(e.auto()).await, None);
+        assert_eq!(r2.sender.flush(&e.settings).await, None);
         assert_eq!(e.crash_calls(), 0);
     }
 }
@@ -290,13 +320,16 @@ async fn auto_dialog_send_and_decline() {
     assert!(!out.crash_report_auto);
     assert!(!e.auto());
     assert_eq!(e.saved_rev(), 0);
-    assert_eq!(r.sender.flush(e.auto()).await, None);
+    assert_eq!(r.sender.flush(&e.settings).await, None);
     assert_eq!(e.rec().send, SendState::Pending);
     let out = resolve(&e, &r, CrashReportDecision::Auto { send: true }).await;
     assert!(out.crash_report_auto);
     assert_eq!(e.saved_rev(), CRASH_CONSENT_REV);
     e.api.push_crash(Reply::Now(Ok(())));
-    assert_eq!(r.sender.flush(e.auto()).await, Some(CrashSendOutcome::Sent));
+    assert_eq!(
+        r.sender.flush(&e.settings).await,
+        Some(CrashSendOutcome::Sent)
+    );
     assert_eq!(e.rec().send, SendState::Sent);
     // 기록이 없어도 자동 판은 동작한다(스위치는 기록과 무관)
     let e = Env::signed_in().await;
@@ -306,7 +339,7 @@ async fn auto_dialog_send_and_decline() {
             .await
             .crash_report_auto
     );
-    assert_eq!(r.sender.flush(e.auto()).await, None);
+    assert_eq!(r.sender.flush(&e.settings).await, None);
     assert_eq!(e.crash_calls(), 0);
 }
 
@@ -327,9 +360,9 @@ async fn off_empties_queue() {
         "끄기는 판을 지우지 않는다"
     );
     assert!(e.rec().no_auto);
-    assert_eq!(r.sender.flush(e.auto()).await, None);
+    assert_eq!(r.sender.flush(&e.settings).await, None);
     resolve(&e, &r, CrashReportDecision::Auto { send: true }).await;
-    assert_eq!(r.sender.flush(e.auto()).await, None);
+    assert_eq!(r.sender.flush(&e.settings).await, None);
     assert_eq!(e.crash_calls(), 0);
     // 미정 기록: 끄면 자동 대기에서 빠지고(호출 0) 이번 건으로 다시 물을 수 있다
     let e = Env::signed_in().await;
@@ -337,7 +370,7 @@ async fn off_empties_queue() {
     e.seed(&record(SendState::Pending));
     let r = e.run();
     resolve(&e, &r, CrashReportDecision::Off).await;
-    assert_eq!(r.sender.flush(e.auto()).await, None);
+    assert_eq!(r.sender.flush(&e.settings).await, None);
     assert_eq!(e.rec().send, SendState::Pending);
     assert!(!e.rec().no_auto);
     resolve(&e, &r, once(false, false)).await;
@@ -364,7 +397,7 @@ async fn stale_consent_rev_is_off() {
     assert!(!settings.crash_report_auto());
     e.seed(&record(SendState::Pending));
     let r = e.run();
-    assert_eq!(r.sender.flush(settings.crash_report_auto()).await, None);
+    assert_eq!(r.sender.flush(&settings).await, None);
     assert_eq!(e.crash_calls(), 0);
     // B6가 다시 묻는 조건: 미정이고 건별로 고르지 않음
     let rec = e.rec();
@@ -389,7 +422,7 @@ async fn auto_retry_limits() {
     let e = Env::signed_in().await;
     e.seed(&record(SendState::Pending));
     let r = e.run();
-    assert_eq!(r.sender.flush(e.auto()).await, None);
+    assert_eq!(r.sender.flush(&e.settings).await, None);
     assert_eq!(e.crash_calls(), 0);
 
     // 세션 없음: 보내지 않고 미정 그대로, 같은 실행에서 세션이 서면 그때 보낼 수 있다
@@ -398,7 +431,7 @@ async fn auto_retry_limits() {
     e.seed(&record(SendState::Pending));
     let r = e.run();
     assert_eq!(
-        r.sender.flush(e.auto()).await,
+        r.sender.flush(&e.settings).await,
         Some(CrashSendOutcome::NoSession)
     );
     assert_eq!(e.crash_calls(), 0);
@@ -409,7 +442,7 @@ async fn auto_retry_limits() {
     let r = e.run();
     resolve(&e, &r, once(true, false)).await;
     assert_eq!(
-        r.sender.flush(e.auto()).await,
+        r.sender.flush(&e.settings).await,
         Some(CrashSendOutcome::NoSession)
     );
     assert_eq!(e.crash_calls(), 0);
@@ -423,14 +456,14 @@ async fn auto_retry_limits() {
         e.api
             .push_crash(Reply::Now(Err(worker(429, "rate_limited"))));
         assert_eq!(
-            r.sender.flush(e.auto()).await,
+            r.sender.flush(&e.settings).await,
             Some(CrashSendOutcome::Failed)
         );
         assert_eq!(e.rec().send, SendState::Failed(n));
-        assert_eq!(r.sender.flush(e.auto()).await, None, "실행마다 한 번");
+        assert_eq!(r.sender.flush(&e.settings).await, None, "실행마다 한 번");
     }
     let r = e.run();
-    assert_eq!(r.sender.flush(e.auto()).await, None);
+    assert_eq!(r.sender.flush(&e.settings).await, None);
     assert_eq!(e.crash_calls(), AUTO_MAX_FAILURES as usize);
 }
 
@@ -443,7 +476,7 @@ async fn closing_sends_nothing() {
     // 종료 중 표시(quit·업데이트 설치 대기)
     let r = e.run();
     r.closing.store(true, Ordering::SeqCst);
-    assert_eq!(r.sender.flush(e.auto()).await, None);
+    assert_eq!(r.sender.flush(&e.settings).await, None);
     // 끝 표지(창 닫기·업데이트 exit·f6 끄기·세션 종료)
     let r = e.run();
     for path in [
@@ -453,16 +486,197 @@ async fn closing_sends_nothing() {
     ] {
         let r = e.run();
         assert!(r.crash.finish(path));
-        assert_eq!(r.sender.flush(e.auto()).await, None, "{path:?}");
+        assert_eq!(r.sender.flush(&e.settings).await, None, "{path:?}");
     }
     assert!(r.crash.finish(ExitPath::WindowsEndSession));
-    assert_eq!(r.sender.flush(e.auto()).await, None);
+    assert_eq!(r.sender.flush(&e.settings).await, None);
     assert_eq!(e.crash_calls(), 0);
     assert_eq!(e.rec().send, SendState::Pending, "대기열 유지");
     // 다음 실행이 보낸다
     let r = e.run();
     e.api.push_crash(Reply::Now(Ok(())));
-    assert_eq!(r.sender.flush(e.auto()).await, Some(CrashSendOutcome::Sent));
+    assert_eq!(
+        r.sender.flush(&e.settings).await,
+        Some(CrashSendOutcome::Sent)
+    );
+}
+
+fn is_refresh(c: &Call) -> bool {
+    matches!(c, Call::Refresh { .. })
+}
+
+fn is_crash(c: &Call) -> bool {
+    matches!(c, Call::CrashReport { .. })
+}
+
+/// 넉넉한 상한(멈춘 시계는 할 일이 없으면 앞으로 뛴다): 잠금을 기다리며 멈추면 이 시간이 지나 실패한다
+const PROMPT: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// 세션 확인(갱신)을 기다리는 사이 종료가 시작되면 보내기 직전 확인에서 멈춘다: 호출 0·대기열 유지(AC-F2-12·DC-F2.14,
+/// F2-M3 리뷰 D5. 첫머리 확인만 있으면 이 순서에서 보낸다)
+#[tokio::test(start_paused = true)]
+async fn closing_during_session_check_sends_nothing() {
+    let e = Env::signed_in().await;
+    e.settings.set_crash_report_auto(true).unwrap();
+    e.seed(&record(SendState::Pending));
+    let r = e.run();
+    let gate = e.hold_next_refresh();
+    e.api.push_crash(Reply::Now(Ok(())));
+    let before = e.refresh_calls();
+    let (out, ()) = tokio::join!(r.sender.flush(&e.settings), async {
+        e.wait_calls(is_refresh, before + 1).await;
+        r.closing.store(true, Ordering::SeqCst);
+        gate.notify_one();
+    });
+    assert_eq!(out, Some(CrashSendOutcome::NoSession));
+    assert_eq!(e.crash_calls(), 0);
+    assert_eq!(e.rec().send, SendState::Pending, "대기열 유지");
+    // 다음 실행이 보낸다
+    let r = e.run();
+    assert_eq!(
+        r.sender.flush(&e.settings).await,
+        Some(CrashSendOutcome::Sent)
+    );
+}
+
+/// 스위치 끔은 보내는 중인 송신(세션 갱신)을 기다리지 않고 곧바로 돌아오고, 그 송신은 보내기 직전 확인에서 멈춘다
+/// (features §F2 (1) "즉시", F2-M3 리뷰 D1·D2). 자동 건·건별 건 모두
+#[tokio::test(start_paused = true)]
+async fn off_is_immediate_while_sending() {
+    // 자동 건
+    let e = Env::signed_in().await;
+    e.settings.set_crash_report_auto(true).unwrap();
+    e.seed(&record(SendState::Pending));
+    let r = e.run();
+    let gate = e.hold_next_refresh();
+    e.api.push_crash(Reply::Now(Ok(())));
+    let before = e.refresh_calls();
+    let (out, resolved) = tokio::join!(r.sender.flush(&e.settings), async {
+        e.wait_calls(is_refresh, before + 1).await;
+        let res = tokio::time::timeout(
+            PROMPT,
+            r.sender.resolve(&e.settings, CrashReportDecision::Off),
+        )
+        .await;
+        gate.notify_one();
+        res
+    });
+    let resolved = resolved.expect("끔이 송신을 기다렸다").unwrap();
+    assert!(!resolved.crash_report_auto);
+    assert_eq!(out, Some(CrashSendOutcome::NoSession));
+    assert_eq!(e.crash_calls(), 0, "끈 뒤에 보냈다");
+    assert_eq!(e.rec().send, SendState::Pending);
+    assert_eq!(r.sender.flush(&e.settings).await, None);
+    assert_eq!(e.crash_calls(), 0);
+
+    // 건별 건: 끄면 이 실행의 대기가 사라진다(다시 부르지 않는다)
+    let e = Env::signed_in().await;
+    e.seed(&record(SendState::Pending));
+    let r = e.run();
+    resolve(&e, &r, once(true, false)).await;
+    let gate = e.hold_next_refresh();
+    e.api.push_crash(Reply::Now(Ok(())));
+    let before = e.refresh_calls();
+    let (out, resolved) = tokio::join!(r.sender.flush(&e.settings), async {
+        e.wait_calls(is_refresh, before + 1).await;
+        let res = tokio::time::timeout(
+            PROMPT,
+            r.sender.resolve(&e.settings, CrashReportDecision::Off),
+        )
+        .await;
+        gate.notify_one();
+        res
+    });
+    resolved.expect("끔이 송신을 기다렸다").unwrap();
+    assert_eq!(out, Some(CrashSendOutcome::NoSession));
+    assert_eq!(r.sender.flush(&e.settings).await, None);
+    assert_eq!(e.crash_calls(), 0);
+}
+
+/// 이미 나간 자동 송신이 끈 뒤에 실패하면 끔이 한 것처럼 대기열에서 빠진다(다시 켜도 보내지 않는다)
+#[tokio::test(start_paused = true)]
+async fn off_during_request_drops_failed_report() {
+    let e = Env::signed_in().await;
+    e.settings.set_crash_report_auto(true).unwrap();
+    e.seed(&record(SendState::Pending));
+    let r = e.run();
+    let gate = Arc::new(Notify::new());
+    e.api
+        .push_crash(Reply::Hold(gate.clone(), Err(transport())));
+    let (out, resolved) = tokio::join!(r.sender.flush(&e.settings), async {
+        e.wait_calls(is_crash, 1).await;
+        let res = tokio::time::timeout(
+            PROMPT,
+            r.sender.resolve(&e.settings, CrashReportDecision::Off),
+        )
+        .await;
+        gate.notify_one();
+        res
+    });
+    resolved.expect("끔이 송신을 기다렸다").unwrap();
+    assert_eq!(out, Some(CrashSendOutcome::Failed));
+    let rec = e.rec();
+    assert_eq!(rec.send, SendState::Failed(1));
+    assert!(rec.no_auto);
+    let r2 = e.run();
+    resolve(&e, &r2, CrashReportDecision::Auto { send: true }).await;
+    assert_eq!(r2.sender.flush(&e.settings).await, None);
+    assert_eq!(e.crash_calls(), 1);
+}
+
+/// 보내는 중에 또 불린 flush는 같은 보고를 겹쳐 보내지 않고, 끝난 뒤 한 번 더 판정한다
+#[tokio::test(start_paused = true)]
+async fn overlapping_flush_sends_once() {
+    let e = Env::signed_in().await;
+    e.settings.set_crash_report_auto(true).unwrap();
+    e.seed(&record(SendState::Pending));
+    let r = e.run();
+    let gate = e.hold_next_refresh();
+    e.api.push_crash(Reply::Now(Ok(())));
+    e.api.push_crash(Reply::Now(Ok(())));
+    let before = e.refresh_calls();
+    let (a, b) = tokio::join!(r.sender.flush(&e.settings), async {
+        e.wait_calls(is_refresh, before + 1).await;
+        let b = r.sender.flush(&e.settings).await;
+        gate.notify_one();
+        b
+    });
+    assert_eq!(a, Some(CrashSendOutcome::Sent));
+    assert_eq!(b, None);
+    assert_eq!(e.crash_calls(), 1);
+    assert_eq!(e.rec().send, SendState::Sent);
+}
+
+/// 보내는 중에 겹친 flush는 끝난 뒤 다시 판정하고(세션이 없으면 그대로 멈춤), 세션 없음으로 끝난 건별 송신은 대기를 지킨다
+#[tokio::test(start_paused = true)]
+async fn overlapping_flush_keeps_once_on_no_session() {
+    let e = Env::signed_in().await;
+    e.seed(&record(SendState::Pending));
+    let r = e.run();
+    resolve(&e, &r, once(true, false)).await;
+    // 첫 갱신은 세션을 잃게(401) 잡아 두고, 그 사이 또 불린 flush가 끝난 뒤 다시 판정하게 한다
+    e.clock.advance(Duration::hours(30));
+    let gate = Arc::new(Notify::new());
+    e.api
+        .push_refresh(Reply::Hold(gate.clone(), Err(worker(401, "invalid_token"))));
+    let before = e.refresh_calls();
+    let (a, b) = tokio::join!(r.sender.flush(&e.settings), async {
+        e.wait_calls(is_refresh, before + 1).await;
+        let b = r.sender.flush(&e.settings).await;
+        gate.notify_one();
+        b
+    });
+    assert_eq!(b, None);
+    assert_eq!(a, Some(CrashSendOutcome::NoSession));
+    assert_eq!(e.crash_calls(), 0);
+    // 이번 건 대기는 그대로라 세션이 다시 서면 보낼 수 있다
+    assert_eq!(e.rec().send, SendState::Pending);
+    assert!(e.rec().no_auto);
+    assert_eq!(
+        e.refresh_calls(),
+        before + 1,
+        "다시 판정해도 세션이 없으면 갱신을 더 내지 않는다"
+    );
 }
 
 /// 태스크 패닉(앱은 정상 종료) → 기록 없음·대기열 0, f1 기록(비정상 종료) → 1건(AC-F2-13, DC-F2.11)
@@ -489,14 +703,17 @@ async fn only_f1_records_are_sent() {
     assert!(run2.record().is_none());
     let r = e.run();
     assert_eq!(r.sender.preview(), None);
-    assert_eq!(r.sender.flush(e.auto()).await, None);
+    assert_eq!(r.sender.flush(&e.settings).await, None);
     assert_eq!(e.crash_calls(), 0);
     // 실행 2가 표지 없이 끝남(비정상) → 실행 3에 f1 기록 → 1건
     let run3 = CrashRun::begin(&e.data(), T + 20);
     assert!(run3.record().is_some());
     let r = e.run();
     e.api.push_crash(Reply::Now(Ok(())));
-    assert_eq!(r.sender.flush(e.auto()).await, Some(CrashSendOutcome::Sent));
+    assert_eq!(
+        r.sender.flush(&e.settings).await,
+        Some(CrashSendOutcome::Sent)
+    );
     assert_eq!(e.crash_calls(), 1);
     let body: serde_json::Value = serde_json::from_str(&e.api.crash_bodies()[0]).unwrap();
     assert_eq!(body["kind"], serde_json::json!("unknown"));
@@ -526,7 +743,7 @@ async fn preview_equals_sent_body() {
         let r = e.run();
         let preview = r.sender.preview().unwrap();
         e.api.push_crash(Reply::Now(Ok(())));
-        r.sender.flush(e.auto()).await;
+        r.sender.flush(&e.settings).await;
         assert_eq!(e.api.crash_bodies().last(), Some(&preview));
         let v: serde_json::Value = serde_json::from_str(&preview).unwrap();
         let keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();

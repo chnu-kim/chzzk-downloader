@@ -10,7 +10,7 @@
 //!   건별 동의(D10 "이번 건", 확인란 해제)는 그 실행 안에서만 한 번 보내고, 실패하면 다시 보내지 않는다(DC-F2.7).
 //!   철회(설정 스위치 끔)는 즉시 대기열을 0으로 만든다.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde::Serialize;
 
@@ -219,13 +219,47 @@ pub fn auto_queued(rec: &CrashRecord, auto_effective: bool) -> bool {
         }
 }
 
-/// 이 실행의 송신 상태(메모리).
+/// 이 실행의 송신 상태(메모리). 잠금은 판정·기록 쓰기에만 잡고 네트워크 구간에는 잡지 않는다
+/// (끔이 보내는 중인 송신을 기다리지 않고 즉시 돌아오게, F2-M3 리뷰 D1).
 #[derive(Debug, Default)]
 struct RunQueue {
     /// 건별 동의 보고가 이 실행 안에서 보낼 차례를 기다린다
     once: bool,
     /// 이 실행에서 자동 규칙으로 이미 한 번 보냈다(성공·실패 무관, 재시도는 다음 실행)
     auto_tried: bool,
+    /// 한 건을 보내는 중(잠금 밖). 그동안 온 `flush`는 `again`만 세우고 돌아간다(같은 보고를 두 번 보내지 않게)
+    in_flight: bool,
+    /// 보내는 중에 `flush`가 또 불렸다: 끝난 뒤 한 번 더 판정한다(세션이 막 선 신호를 잃지 않게)
+    again: bool,
+    /// 끔(철회) 횟수. 고른 뒤 보내기 직전까지 바뀌면 보내지 않는다
+    revoked: u64,
+}
+
+/// 보내려고 고른 한 건(잠금 밖으로 가지고 나간다).
+struct Claim {
+    run_id: String,
+    send: SendState,
+    once: bool,
+    body: String,
+    revoked: u64,
+}
+
+/// 보내는 중 표시를 푸는 손잡이. 송신 future가 중간에 버려져도(런타임 종료) 표시가 남지 않게 한다.
+struct InFlight<'a> {
+    run: &'a Mutex<RunQueue>,
+    armed: bool,
+}
+
+impl Drop for InFlight<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            lock(self.run).in_flight = false;
+        }
+    }
+}
+
+fn lock(m: &Mutex<RunQueue>) -> MutexGuard<'_, RunQueue> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// 종료가 시작됐는지 알려 주는 함수(앱 셸의 종료 중 표시). 이 값이 참이거나 끝 표지가 쓰였으면 보내지 않는다.
@@ -239,7 +273,7 @@ pub struct CrashSender<A: WorkerApi, C: Clock> {
     auth: Option<Arc<AuthService<A, C>>>,
     finisher: CrashFinisher,
     closing: ClosingFn,
-    run: tokio::sync::Mutex<RunQueue>,
+    run: Mutex<RunQueue>,
 }
 
 impl<A: WorkerApi, C: Clock> std::fmt::Debug for CrashSender<A, C> {
@@ -265,7 +299,7 @@ impl<A: WorkerApi, C: Clock> CrashSender<A, C> {
             auth,
             finisher,
             closing,
-            run: tokio::sync::Mutex::new(RunQueue::default()),
+            run: Mutex::new(RunQueue::default()),
         }
     }
 
@@ -278,17 +312,64 @@ impl<A: WorkerApi, C: Clock> CrashSender<A, C> {
         self.finisher.finished().is_some() || (self.closing)()
     }
 
-    /// 보낼 것이 있으면 한 건 보낸다(세션이 선 뒤·결정 직후 앱 셸이 부른다). `auto_effective`는 지금 설정의 자동 동의
-    /// 유효값. 보내려 했으면 그 결과, 보낼 것이 없거나 종료 중이면 `None`.
-    pub async fn flush(&self, auto_effective: bool) -> Option<CrashSendOutcome> {
-        let mut q = self.run.lock().await;
+    /// 보낼 것이 있으면 한 건 보낸다(세션이 선 뒤·결정 직후 앱 셸이 부른다). 자동 동의 유효값은 고를 때와 보내기 직전에
+    /// `settings`에서 다시 읽는다(부르는 쪽이 미리 읽은 값은 끔 뒤에 낡는다, F2-M3 리뷰 D2). 보내려 했으면 그 결과,
+    /// 보낼 것이 없거나 종료 중이거나 다른 `flush`가 보내는 중이면 `None`.
+    ///
+    /// 대기열 잠금은 고르기·결과 쓰기에만 잡는다. 네트워크(세션 갱신·송신)는 잠금 밖이라 끔(`resolve`)이 기다리지 않고,
+    /// 그 사이 끔이 오면 보내기 직전 확인에서 멈춘다(F2-M3 리뷰 D1).
+    pub async fn flush(&self, settings: &SettingsService) -> Option<CrashSendOutcome> {
+        let mut last = None;
+        loop {
+            let claim = {
+                let mut q = lock(&self.run);
+                if q.in_flight {
+                    q.again = true;
+                    return last;
+                }
+                q.again = false;
+                let Some(claim) = self.claim(&mut q, settings) else {
+                    return last;
+                };
+                q.in_flight = true;
+                claim
+            };
+            let mut guard = InFlight {
+                run: &self.run,
+                armed: true,
+            };
+            let out = match self.auth.as_ref() {
+                // 세션 확인(갱신)을 기다리는 사이 종료·끔이 왔을 수 있다: 보내기 직전에 한 번 더 본다
+                Some(auth) => {
+                    auth.send_crash_report_if(&claim.body, || self.still_wanted(&claim, settings))
+                        .await
+                }
+                None => CrashSendOutcome::NoSession,
+            };
+            let again = {
+                let mut q = lock(&self.run);
+                self.settle(&mut q, &claim, out);
+                q.in_flight = false;
+                guard.armed = false;
+                std::mem::take(&mut q.again)
+            };
+            last = Some(out);
+            if !again {
+                return last;
+            }
+        }
+    }
+
+    /// 지금 보낼 한 건을 고른다(잠금 안). 건별 동의는 고르는 순간 대기에서 뺀다(세션 없음이면 [`settle`](Self::settle)이
+    /// 되돌린다)
+    fn claim(&self, q: &mut RunQueue, settings: &SettingsService) -> Option<Claim> {
         if self.closing() {
             return None;
         }
-        let auth = self.auth.as_ref()?;
+        self.auth.as_ref()?;
         let rec = self.store.record()?;
         let once = q.once && rec.no_auto && rec.send == SendState::Pending;
-        let auto = !once && !q.auto_tried && auto_queued(&rec, auto_effective);
+        let auto = !once && !q.auto_tried && auto_queued(&rec, settings.crash_report_auto());
         if !once && !auto {
             return None;
         }
@@ -296,30 +377,51 @@ impl<A: WorkerApi, C: Clock> CrashSender<A, C> {
             tracing::warn!(os = %self.env.os, "크래시 보고를 만들 수 없는 환경이라 보내지 않음");
             return None;
         };
-        // 세션 확인(갱신)을 기다리는 사이 종료가 시작됐을 수 있다: 보내기 직전에 한 번 더 본다
-        let out = auth.send_crash_report_if(&body, || !self.closing()).await;
+        if once {
+            q.once = false;
+        }
+        Some(Claim {
+            run_id: rec.run_id,
+            send: rec.send,
+            once,
+            body,
+            revoked: q.revoked,
+        })
+    }
+
+    /// 보내기 직전 확인: 종료 중이 아니고, 고른 뒤 끔이 없었고, 자동 건이면 자동 동의가 아직 유효하다
+    fn still_wanted(&self, claim: &Claim, settings: &SettingsService) -> bool {
+        !self.closing()
+            && lock(&self.run).revoked == claim.revoked
+            && (claim.once || settings.crash_report_auto())
+    }
+
+    /// 결과를 기록한다(잠금 안). 세션 없음(멈춤 포함)은 대기열을 그대로 둔다
+    fn settle(&self, q: &mut RunQueue, claim: &Claim, out: CrashSendOutcome) {
+        let revoked = q.revoked != claim.revoked;
         let next = match out {
-            CrashSendOutcome::NoSession => return Some(out),
+            CrashSendOutcome::NoSession => {
+                if claim.once && !revoked {
+                    q.once = true;
+                }
+                return;
+            }
             CrashSendOutcome::Sent => SendState::Sent,
-            CrashSendOutcome::Failed if once => SendState::Failed(1),
-            CrashSendOutcome::Failed => match rec.send {
+            CrashSendOutcome::Failed if claim.once => SendState::Failed(1),
+            CrashSendOutcome::Failed => match claim.send {
                 SendState::Failed(n) => SendState::Failed(n.saturating_add(1)),
                 _ => SendState::Failed(1),
             },
         };
-        if once {
-            q.once = false;
-        } else {
+        if !claim.once {
             q.auto_tried = true;
         }
-        self.set_send(&rec.run_id, next);
-        Some(out)
-    }
-
-    /// 같은 기록(실행 ID)의 송신 상태를 바꿔 쓴다. 쓰기 실패는 로그만(다음 실행이 다시 판정한다).
-    fn set_send(&self, run_id: &str, send: SendState) {
-        if let Some(mut r) = self.store.record().filter(|r| r.run_id == run_id) {
-            r.send = send;
+        if let Some(mut r) = self.store.record().filter(|r| r.run_id == claim.run_id) {
+            r.send = next;
+            // 보내는 중에 끈 자동 보고가 실패했으면 끔이 한 것처럼 대기열에서 뺀다(다시 켜도 보내지 않는다)
+            if revoked && !claim.once && matches!(next, SendState::Failed(_)) {
+                r.no_auto = true;
+            }
             self.save(&r);
         }
     }
@@ -331,13 +433,14 @@ impl<A: WorkerApi, C: Clock> CrashSender<A, C> {
     }
 
     /// `resolve_crash_report`(D10 결과·스위치 끔). 설정 두 키와 기록의 송신 상태만 바꾸고, 보내기는 호출한 쪽이
-    /// 뒤이어 [`flush`](Self::flush)로 한다(command가 네트워크를 기다리지 않게).
+    /// 뒤이어 [`flush`](Self::flush)로 한다(command가 네트워크를 기다리지 않게). 대기열 잠금을 네트워크 동안 쥐는 곳이
+    /// 없으므로 보내는 중이어도 곧바로 돌아온다.
     pub async fn resolve(
         &self,
         settings: &SettingsService,
         decision: CrashReportDecision,
     ) -> Result<CrashReportResolved, AppError> {
-        let mut q = self.run.lock().await;
+        let mut q = lock(&self.run);
         match decision {
             CrashReportDecision::Once { send, auto_future } => {
                 // B6가 묻는 기록: 미정이고 건별로 이미 고르지 않은 것
@@ -366,6 +469,7 @@ impl<A: WorkerApi, C: Clock> CrashSender<A, C> {
             CrashReportDecision::Off => {
                 settings.set_crash_report_auto(false)?;
                 q.once = false;
+                q.revoked = q.revoked.wrapping_add(1);
                 // 자동 재시도를 기다리던 실패 보고는 대기열에서 뺀다(다시 켜도 보내지 않는다). 미정은 미정으로 남아
                 // B6가 다시 묻는다
                 if let Some(mut rec) = self

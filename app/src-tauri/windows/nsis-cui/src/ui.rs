@@ -1410,11 +1410,13 @@ impl Ui {
         let old = self.val("old");
         let ver = self.val("version");
         let status = match mode.as_str() {
-            "reinstall" | "downgrade" => Some(fmt::fill(
+            "reinstall" => Some(fmt::fill(
                 &self.str("cuiInstalledVersion"),
                 &[("old", &old)],
             )),
-            "update" => Some(fmt::fill(
+            // 낮은 버전도 업데이트처럼 두 버전을 한 줄에(결정 7): 머리의 버전과 눈으로 짝짓지 않고 [그대로 두기]와
+            // [낮은 버전으로 설치] 사이를 고르게 한다(v8 리뷰 first/downgrade/footer-version)
+            "update" | "downgrade" => Some(fmt::fill(
                 &self.str("cuiUpdateVersions"),
                 &[("old", &old), ("version", &ver)],
             )),
@@ -2511,8 +2513,14 @@ impl Ui {
             Screen::Progress => {
                 if self.prog.cancel {
                     Some("ftr.cancel")
-                } else {
+                } else if self.kind == Kind::Passive {
+                    // 업데이트 창은 포커스를 빼앗지 않는다(결정 8)
                     None
+                } else {
+                    // 누를 단추가 없으면 이름(cuiProgressName*)과 값(RangeValue)이 있는 진행 막대에 둔다. 예전에는 이름 없는
+                    // 면 창(CuiSurface)에 두어 화면 읽기가 이름 없는 창을 읽을 수 있었다(WCAG 4.1.2, v8 리뷰
+                    // progress/no-cancel/focus-target). 막대는 Tab 순서에 들지 않고(tab: false) 키 입력을 쓰지 않는다
+                    Some("prog.bar")
                 }
             }
             Screen::UnConfirm

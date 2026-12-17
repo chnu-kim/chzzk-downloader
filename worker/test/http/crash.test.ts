@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CRASH_BODY_MAX, CRASH_SESSION_DAILY_MAX } from "../../src/core/crash";
 import { ORIGIN, store, useClock, viaExports } from "./harness";
 import { type Creds, credHeaders, makeCreds } from "./release-fixture";
-import { CRASH_REPORT as REPORT } from "../store/helpers";
+import { B2, CRASH_REPORT as REPORT } from "../store/helpers";
 
 const SENTINEL = "LEAK_SENTINEL";
 
@@ -73,6 +73,17 @@ describe("POST /api/crash", () => {
     expect(new TextEncoder().encode(pad(CRASH_BODY_MAX - base)).length).toBe(CRASH_BODY_MAX);
     expect(at.status).toBe(201);
     expect((await post(pad(CRASH_BODY_MAX - base + 1))).status).toBe(413);
+  });
+
+  it("허가 행 없는 활성 앱 세션 → /api/me와 같은 403 not_allowed, 저장 0", async () => {
+    const before = await rows();
+    await runInDurableObject(store(), (i) => i.db.run("DELETE FROM allowlist WHERE channel_id = ?", B2));
+    const res = await post(JSON.stringify(REPORT));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ code: "not_allowed" });
+    const me = await viaExports(`${ORIGIN}/api/me`, { headers: credHeaders(creds, "app") });
+    expect(me.status).toBe(403);
+    expect(await rows()).toBe(before);
   });
 
   it(`같은 세션 ${CRASH_SESSION_DAILY_MAX + 1}번째 → 429 rate_limited`, async () => {

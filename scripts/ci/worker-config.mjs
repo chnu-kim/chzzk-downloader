@@ -962,14 +962,52 @@ const word = (w) => new RegExp(String.raw`(?<![\w$])${w}(?![\w$])`, 'g');
 const R2_WRITE_LIST_WORD = word('(?:put|list|createMultipartUpload|resumeMultipartUpload)');
 const count = (re, text) => (text.match(re) ?? []).length;
 
-// 크래시 보고(UI 개편 F2-M1, 결정 DC-F2.8, worker.md 구현 중 변경 122): 처리기는 세션 행의 채널 열을 읽지 않는다.
-// 보고 검사·저장 파일(CRASH_PURE_FILES)의 원문(주석 포함)에 낱말 조각 channel(대소문자 무시)이 0개, 받기 처리기(CRASH_HANDLER_FILE)에는
-// 채널 값 이름(channelId·channel_id·channelName·channel_name·ownerChannelId)이 0개다(관리자 판정의 adminChannelIds 설정은 된다).
+// 크래시 보고(UI 개편 F2-M1, 결정 DC-F2.8, worker.md 구현 중 변경 122·123): 처리기는 세션 유효성 판정 밖에서 채널 값을 쓰지 않는다.
+// (1) 보고 검사·저장 파일(CRASH_PURE_FILES)의 원문(주석 포함)에 낱말 조각 channel(대소문자 무시) 0개, 별표 SELECT 0개(열 이름 없이
+//     채널 열을 읽는 길), session 표 질의 0개(유효성은 check에 맡긴다).
+// (2) 받기 처리기(CRASH_HANDLER_FILE)에 채널 값 이름(channelId·channel_id·channelName·channel_name·ownerChannelId) 0개(관리자 판정의
+//     adminChannelIds 설정은 된다).
+// (3) RPC 몸통 AuthStore.crashReport(CRASH_RPC_FILE): 유효성은 check(this.db, accessHash, admins, now) 한 번(judge와 같은 판정)이고,
+//     그 결과 s에서는 ok·code·sessionId만 꺼낸다(s를 통째로 넘기거나 펼치지 않는다). 채널 값 이름 0개, this.db 직접 질의 0개.
 export const CRASH_PURE_FILES = ['src/core/crash.ts', 'src/store/crash.ts'];
 export const CRASH_HANDLER_FILE = 'src/http/crash.ts';
+export const CRASH_RPC_FILE = 'src/store/AuthStore.ts';
 const CHANNEL_VALUE = /(?<![\w$])(?:channelId|channel_id|channelName|channel_name|ownerChannelId)(?![\w$])/;
+const STAR_SELECT = /\bSELECT\s+(?:DISTINCT\s+)?(?:\w+\s*\.\s*)?\*/i;
+const SESSION_TABLE = /\b(?:FROM|JOIN|UPDATE|INTO)\s+session\b/i;
+const CRASH_RPC_CHECK = 'const s = await this.write(now, () => check(this.db, accessHash, admins, now));';
+const CRASH_RPC_FIELDS = new Set(['ok', 'code', 'sessionId']);
 
-// files: [{ rel(worker/ 기준), text }]. all이면(checkWorker) 세 파일이 모두 있어야 한다
+// 클래스 메서드 몸통(두 칸 들여쓰기 메서드의 시작 줄부터 같은 들여쓰기의 닫는 중괄호까지). 없으면 null
+export function methodBody(text, name) {
+  const m = new RegExp(String.raw`\n  async ${name}\(`).exec(text);
+  if (!m) return null;
+  const end = text.indexOf('\n  }\n', m.index);
+  return end < 0 ? null : { index: m.index + 1, body: text.slice(m.index + 1, end + 4) };
+}
+
+export function checkCrashRpc(text) {
+  const rel = CRASH_RPC_FILE;
+  const mb = methodBody(text, 'crashReport');
+  if (mb === null) return [`${rel}: crashReport 메서드를 찾지 못했다(크래시 보고 RPC 몸통 검사, DC-F2.8)`];
+  const { index, body } = mb;
+  const at = (i) => `${rel}:${lineOf(text, index + i)}`;
+  const errs = [];
+  const v = CHANNEL_VALUE.exec(body);
+  if (v) errs.push(`${at(v.index)}: crashReport는 채널 값을 쓰지 않는다(판정 결과에서 sessionId만, DC-F2.8)`);
+  const d = /this\.db\.(?:first|all|run|exec)\b/.exec(body);
+  if (d) errs.push(`${at(d.index)}: crashReport는 this.db를 직접 질의하지 않는다(유효성은 check, 저장은 store/crash.ts)`);
+  if (body.split(CRASH_RPC_CHECK).length !== 2) errs.push(`${at(0)}: crashReport의 세션 유효성은 ${CRASH_RPC_CHECK} 한 줄이어야 한다(judge와 같은 판정, 구현 중 변경 123)`);
+  if (/\.\.\./.test(body)) errs.push(`${at(body.indexOf('...'))}: crashReport에서 펼치기(...)를 쓰지 않는다(판정 결과를 통째로 옮기지 않는다)`);
+  // s의 쓰임: 선언 하나 + s.<허용 필드>만
+  for (const u of body.matchAll(/(?<![\w$.])s(?![\w$])(\s*\.\s*([\w$]+))?/g)) {
+    if (body.slice(Math.max(0, u.index - 6), u.index) === 'const ') continue;
+    if (u[2] === undefined || !CRASH_RPC_FIELDS.has(u[2])) errs.push(`${at(u.index)}: crashReport는 판정 결과에서 ok·code·sessionId만 꺼낸다(DC-F2.8)`);
+  }
+  return errs;
+}
+
+// files: [{ rel(worker/ 기준), text }]. all이면(checkWorker) 네 파일이 모두 있어야 한다
 export function checkCrashSources(files, { all = false } = {}) {
   const errs = [];
   const seen = new Set();
@@ -978,14 +1016,22 @@ export function checkCrashSources(files, { all = false } = {}) {
       seen.add(rel);
       const m = /channel/i.exec(text);
       if (m) errs.push(`${rel}:${lineOf(text, m.index)}: 크래시 보고 검사·저장은 채널을 모른다(낱말 조각 channel을 주석에도 쓰지 않는다, DC-F2.8)`);
+      const s = STAR_SELECT.exec(text);
+      if (s) errs.push(`${rel}:${lineOf(text, s.index)}: 크래시 보고 검사·저장은 열 이름을 적어 SELECT한다(별표는 채널 열까지 읽는다, DC-F2.8)`);
+      const q = SESSION_TABLE.exec(text);
+      if (q) errs.push(`${rel}:${lineOf(text, q.index)}: 크래시 보고 검사·저장은 session 표를 읽지 않는다(유효성은 AuthStore.crashReport의 check, 구현 중 변경 123)`);
     }
     if (rel === CRASH_HANDLER_FILE) {
       seen.add(rel);
       const m = CHANNEL_VALUE.exec(text);
       if (m) errs.push(`${rel}:${lineOf(text, m.index)}: 크래시 보고 처리기는 채널 값을 읽지 않는다(DC-F2.8)`);
     }
+    if (rel === CRASH_RPC_FILE) {
+      seen.add(rel);
+      errs.push(...checkCrashRpc(text));
+    }
   }
-  if (all) for (const rel of [...CRASH_PURE_FILES, CRASH_HANDLER_FILE]) if (!seen.has(rel)) errs.push(`${rel}: 크래시 보고 검사 목록에 있는데 파일이 없다`);
+  if (all) for (const rel of [...CRASH_PURE_FILES, CRASH_HANDLER_FILE, CRASH_RPC_FILE]) if (!seen.has(rel)) errs.push(`${rel}: 크래시 보고 검사 목록에 있는데 파일이 없다`);
   return errs;
 }
 

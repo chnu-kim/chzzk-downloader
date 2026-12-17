@@ -1,29 +1,10 @@
 // 크래시 보고 표(UI 개편 F2-M1, 결정 DC-F2.2·F2.7·F2.8·F2.9, worker.md 구현 중 변경 122). 동기 함수 + now 인자(store 규칙).
 //
-// 처리기는 세션 행에서 유효성(상태·만료)만 읽는다: 채널 열은 SELECT하지 않는다(DC-F2.8, worker-config가 이 파일의 낱말을 센다).
+// 이 파일은 session 표를 읽지 않는다: 세션 유효성은 AuthStore.crashReport가 check(sessions.ts)에 맡기고 결과에서 세션 id만 쓴다
+// (DC-F2.8, worker-config가 이 파일의 낱말·질의와 crashReport 몸통을 본다).
 // 저장 행에는 받은 날(UTC 일 번호)과 허용 목록 필드만 있다.
 import { CRASH_DAILY_MAX, CRASH_KEEP_DAYS, CRASH_ROW_CAP, type CrashReport, type CrashRow, dayString, utcDay } from "../core/crash";
 import type { Db } from "./db";
-import { SESSION_MAX_MS } from "./sessions";
-import type { RevokeWhy } from "./types";
-
-export type CrashSession = { readonly ok: true; readonly sessionId: string } | { readonly ok: false; readonly code: "invalid_token" | "session_revoked" | "not_allowed" };
-
-type SessionRow = { id: string; status: string; revoked_why: RevokeWhy | null; access_exp: number | null; expires_at: number; created_at: number };
-
-/**
- * 앱 access 해시 → 세션 유효성(쓰기 0). 판정은 sessions.ts judge와 같다(없음·만료 invalid_token, 끊김 session_revoked, 허가 빠짐 not_allowed):
- * 허가가 빠지면 차단(disallow)이 세션을 revoked_why 'disallowed'로 끊으므로 허가 표를 보지 않아도 된다
- */
-export function crashSession(db: Db, accessHash: string, now: number): CrashSession {
-  const row = db.first<SessionRow>("SELECT id, status, revoked_why, access_exp, expires_at, created_at FROM session WHERE access_hash = ? AND kind = 'app'", accessHash);
-  if (row === null) return { ok: false, code: "invalid_token" };
-  if (row.status === "revoked") return { ok: false, code: row.revoked_why === "disallowed" ? "not_allowed" : "session_revoked" };
-  if (row.status !== "active" || row.access_exp === null || now >= row.access_exp || now >= row.expires_at || now >= row.created_at + SESSION_MAX_MS) {
-    return { ok: false, code: "invalid_token" };
-  }
-  return { ok: true, sessionId: row.id };
-}
 
 /** 오늘(UTC) 받은 행 수 */
 export function crashToday(db: Db, now: number): number {

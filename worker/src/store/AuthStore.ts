@@ -34,7 +34,7 @@ import {
   type StartWindow,
 } from "./flows";
 import { eraseCode, eraseCodeOk } from "../core/erase-code";
-import { crashRows, crashSession, insertCrash } from "./crash";
+import { crashRows, insertCrash } from "./crash";
 import { eraseKey, eraseKeyIfAny } from "./erase";
 import { consumeEvent, finishEvent } from "./login-log";
 import { migrate } from "./schema";
@@ -431,16 +431,18 @@ export class AuthStore extends DurableObject<Env> {
   // ---- 크래시 보고(UI 개편 F2-M1, 구현 중 변경 122) ----
 
   /**
-   * POST /api/crash: 앱 access 해시 + 검사한 본문. 세션 유효성(채널 열은 읽지 않는다) → 세션당 하루 5(메모리) → 하루 500(그날 행 수) → 한 행.
+   * POST /api/crash: 앱 access 해시 + 검사한 본문. 세션 유효성(check와 같은 판정: 허가 빠짐은 disallowed로 끊고 not_allowed)
+   * → 세션당 하루 5(메모리) → 하루 500(그날 행 수) → 한 행. 판정 결과에서는 세션 id만 쓴다(채널 값을 꺼내지 않는다, DC-F2.8).
    * 본문은 HTTP 경계만 믿지 않고 여기서 다시 거른다(형식 밖이면 bad_request, 쓰기 0)
    */
-  async crashReport(accessHash: string, body: unknown, now: number): Promise<CrashReportResult> {
+  async crashReport(accessHash: string, body: unknown, admins: readonly string[], now: number): Promise<CrashReportResult> {
     if (!isHexHash(accessHash)) return { ok: false, code: "invalid_token" };
     const report = parseCrashReport(body);
     if (report === null) return { ok: false, code: "bad_request" };
-    const s = this.ctx.storage.transactionSync(() => crashSession(this.db, accessHash, now));
-    if (!s.ok) return s;
-    const key = (await sha256Hex(`${this.salt}|crash|${utcDay(now)}|${s.sessionId}`)).slice(0, 32);
+    const s = await this.write(now, () => check(this.db, accessHash, admins, now));
+    if (!s.ok) return { ok: false, code: s.code };
+    const sessionId = s.sessionId;
+    const key = (await sha256Hex(`${this.salt}|crash|${utcDay(now)}|${sessionId}`)).slice(0, 32);
     // 읽기·올리기·넣기 사이에 await가 없다: 같은 세션의 동시 요청이 상한을 함께 넘지 못한다. 하루 상한에 걸린 시도도 센다(최선 노력)
     const n = this.crashCounts.get(key) ?? 0;
     if (n >= CRASH_SESSION_DAILY_MAX) return { ok: false, code: "rate_limited", reason: "session_limit" };

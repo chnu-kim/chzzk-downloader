@@ -1,7 +1,7 @@
 // 크래시 보고 받기·관리자 조회(UI 개편 F2-M1, 결정 DC-F2.2·F2.3·F2.9·F2.10, worker.md 구현 중 변경 122).
 //
 // POST /api/crash: Bearer 앱 access만 본다(쿠키는 보지 않는다). 순서: Bearer 형식(무토큰 401, DO 호출 0) → Content-Type(400)
-// → 본문 크기(4 KiB 초과 413) → JSON·허용 목록 스키마(400) → DO 한 번(세션 유효성·세션당 하루 5·하루 500·저장) → 201.
+// → 본문 크기(4 KiB 초과 413) → JSON·허용 목록 스키마(400) → DO 한 번(세션 유효성은 check와 같은 판정·세션당 하루 5·하루 500·저장) → 201.
 // 거절 어느 단계든 저장 0. 로그는 route·status·reason enum만(본문 값·토큰·세션은 싣지 않는다).
 // GET /admin/crash: 관리자 웹 세션만. 그 밖(익명·앱·웹·CI·쓰레기·부트스트랩)은 모두 같은 403 forbidden JSON이다(DC-F2.10).
 import { CRASH_BODY_MAX, parseCrashReport } from "../core/crash";
@@ -35,7 +35,7 @@ export async function crashPost(req: Request, ctx: Ctx): Promise<Response> {
   }
   const report = parseCrashReport(parsed);
   if (report === null) return reject(ctx, 400, "bad_request", "bad_schema");
-  const r = await ctx.store.crashReport(await sha256Hex(a), report, ctx.now);
+  const r = await ctx.store.crashReport(await sha256Hex(a), report, ctx.config.adminChannelIds, ctx.now);
   if (r.ok) {
     ctx.log("crash.accepted", { route: ctx.route, status: 201 });
     return new Response(null, { status: 201 });

@@ -1190,6 +1190,9 @@ th .id-line {
   white-space: nowrap;
   overflow-wrap: normal;
 }
+td .cell-who {
+  white-space: nowrap;
+}
 .id-clip {
   display: inline-block;
   max-width: calc(var(--space-96) + var(--space-48));
@@ -2269,7 +2272,8 @@ ol.hangul {
     margin-inline-start: calc(-1 * var(--space-8));
   }
   td .id-line,
-  th .id-line {
+  th .id-line,
+  td .cell-who {
     white-space: normal;
     overflow-wrap: anywhere;
   }
@@ -2553,4 +2557,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "ea5862bfb02439c8";
+export const SITE_CSS_HASH = "a856b1202d3b6115";

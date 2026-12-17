@@ -91,7 +91,7 @@ function allowRow(a: Allow, admins: readonly string[], names: ReadonlyMap<string
       ? html`${COPY.autoTitle}`
       : admin === undefined
         ? html`${COPY.adminsTitle}<br><span class="meta"><span class="mono num id-clip" title="${a.addedBy}">${a.addedBy}</span></span>`
-        : html`${COPY.adminsTitle}<br><span class="meta">${admin}</span>`;
+        : html`${COPY.adminsTitle}<br><span class="meta cell-who">${admin}</span>`;
   return {
     head: html`${nameOr(a.channelName)}${idLine(a.channelId)}`,
     cells: [a.note === null || a.note === "" ? emptyCell() : html`<span class="cell-note">${a.note}</span>`, how, when(a.addedAt), html`<span class="num">${a.activeSessions}</span>`],

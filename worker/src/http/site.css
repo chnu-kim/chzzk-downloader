@@ -529,6 +529,10 @@ th .id-line {
   white-space: nowrap;
   overflow-wrap: normal;
 }
+/* 허가 방식 칸의 관리자 이름: 한 줄(좁은 칸에서 ‘합성 / 관리자’로 꺾여 칸이 세 줄이 되었다, 2026-12-17). 휴대폰 카드는 아래 599 절이 푼다 */
+td .cell-who {
+  white-space: nowrap;
+}
 /* 이름을 모르는 관리자 ID: 한 줄로 줄이고 전체 값은 title로 */
 .id-clip {
   display: inline-block;
@@ -1735,7 +1739,8 @@ ol.hangul {
     margin-inline-start: calc(-1 * var(--space-8));
   }
   td .id-line,
-  th .id-line {
+  th .id-line,
+  td .cell-who {
     white-space: normal;
     overflow-wrap: anywhere;
   }

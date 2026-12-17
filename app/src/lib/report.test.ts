@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppError, AppInfo } from './bindings';
 import { t } from './copy/ko';
@@ -10,6 +10,32 @@ const err: AppError = { code: 'internal', message: '/Users/me/x', stage: null, r
 const plain: AppError = { code: 'internal', message: 'boom', stage: null, resumable: false, payload: null };
 const http: AppError = { code: 'http', message: 'x', stage: 'resolve', resumable: false, payload: { type: 'http', status: 404, requestKind: 'api' } };
 const now = new Date('2026-10-05T00:00:00Z');
+
+const SRC_ROOT = resolve(__dirname, '..');
+const HEAD_KEYS = ['kind', 'app', 'os', 'webview', 'time'] as const;
+const HEAD_RE = new RegExp(`[\`'"](${HEAD_KEYS.join('|')}): `, 'g');
+
+/** 주석(블록·줄 전체·HTML)을 지운 소스에서 줄 머리 리터럴 수를 키별로 센다. */
+function headCounts(src: string): Record<string, number> {
+  const code = src
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/^\s*\/\/.*$/gm, '');
+  const out: Record<string, number> = {};
+  for (const m of code.matchAll(HEAD_RE)) out[m[1]] = (out[m[1]] ?? 0) + 1;
+  return out;
+}
+
+/** app/src 아래 테스트가 아닌 .ts·.svelte 파일 중 줄 머리 리터럴이 있는 파일과 그 수. */
+function reportHeadCounts(root: string): Record<string, Record<string, number>> {
+  const out: Record<string, Record<string, number>> = {};
+  for (const f of readdirSync(root, { recursive: true }) as string[]) {
+    if (!/\.(ts|svelte)$/.test(f) || /\.test\.ts$/.test(f)) continue;
+    const counts = headCounts(readFileSync(join(root, f), 'utf8'));
+    if (Object.keys(counts).length > 0) out[relative(root, join(root, f)).replace(/\\/g, '/')] = counts;
+  }
+  return out;
+}
 
 const info: AppInfo = {
   version: '0.1.0',
@@ -174,11 +200,14 @@ describe('단일 빌더(DC-F1.12·DC-F3.9)', () => {
     }
   });
 
-  it('소스에 줄 머리 리터럴 `app: `·`kind: `·`time: `이 한 번씩만 있다(복붙 줄 없음)', () => {
-    const src = readFileSync(resolve(__dirname, 'report.ts'), 'utf8');
-    const count = (needle: string) => src.split(needle).length - 1;
-    expect(count('app: ')).toBe(1);
-    expect(count('kind: ${')).toBe(1);
-    expect(count('time: ')).toBe(1);
+  it('app/src 전체에서 보고 줄 머리 리터럴이 report.ts에 한 번씩만 있다(복붙 빌더 없음)', () => {
+    // 따옴표·백틱 바로 뒤의 `<키>: `를 줄 머리로 본다. 고정 문자열('kind: error')도 센다.
+    // 주석의 설명(`kind: <값>`)은 세지 않도록 주석을 먼저 지운다.
+    expect(reportHeadCounts(SRC_ROOT)).toEqual({ 'lib/report.ts': { kind: 1, app: 1, os: 1, webview: 1, time: 1 } });
+  });
+
+  it('줄 머리 검사는 다른 파일의 복붙 줄과 고정 문자열을 잡는다', () => {
+    const counts = headCounts("const a = `app: ${v}`;\nconst b = 'kind: error';\n// `time: x` 주석은 세지 않는다\n");
+    expect(counts).toEqual({ app: 1, kind: 1 });
   });
 });

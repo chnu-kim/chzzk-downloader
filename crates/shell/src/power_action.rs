@@ -66,14 +66,16 @@ impl PowerCapabilities {
     }
 }
 
-/// 요청이 실패한 이유. 사용자 안내(C-f6-13)는 원문을 보이지 않으므로 `Failed`의 글은 로그용이다(비밀·경로 없음).
+/// 요청이 실패한 이유. 사용자 안내(C-f6-13)는 원문을 보이지 않으므로 `Failed`의 글은 로그용이다.
+/// `Failed`에는 호출 이름과 오류 이름·코드만 담는다: OS·버스 오류 설명 원문(logind 막기 오류의 사용자 이름·PID 등)은 버린다
+/// (`windows_impl::win_failure`, `logind::bus_failure`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PowerActionError {
     /// 실행 직전에 다시 물었더니 고를 수 없게 됐다(또는 처음부터 고를 수 없다).
     Unavailable(UnavailableReason),
     /// 다른 프로그램의 막기(logind `inhibitor-blocked`)로 지금은 할 수 없다.
     Blocked,
-    /// OS 호출이 실패했다.
+    /// OS 호출이 실패했다. 글은 호출 이름과 오류 이름·코드뿐이다.
     Failed(String),
 }
 
@@ -191,6 +193,11 @@ pub fn system_power_action(isolated: bool) -> Box<dyn PowerAction> {
 mod windows_impl {
     use super::{Availability, PowerAction, PowerActionError, PowerCapabilities};
 
+    /// 로그용 실패 글: API 이름과 오류 코드만 남긴다. 시스템 메시지 원문은 버린다(`PowerActionError` 약속).
+    pub(crate) fn win_failure(api: &str, code: i32) -> String {
+        format!("{api}: 코드 {:#010x}", code as u32)
+    }
+
     /// `ExitWindowsEx` 플래그: `EWX_POWEROFF`(0x8) 한 비트. 강제 계열 비트는 넣지 않는다(DC-F6.8).
     pub(crate) const SHUTDOWN_FLAGS: u32 = 0x0000_0008;
     /// 계획된 종료 사유: `SHTDN_REASON_MAJOR_OTHER | SHTDN_REASON_MINOR_OTHER | SHTDN_REASON_FLAG_PLANNED`.
@@ -266,11 +273,11 @@ mod windows_impl {
                     TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
                     &mut token,
                 )
-                .map_err(|e| format!("OpenProcessToken: {e}"))?;
+                .map_err(|e| win_failure("OpenProcessToken", e.code().0))?;
                 let result = (|| {
                     let mut luid = LUID::default();
                     LookupPrivilegeValueW(None, SE_SHUTDOWN_NAME, &mut luid)
-                        .map_err(|e| format!("LookupPrivilegeValueW: {e}"))?;
+                        .map_err(|e| win_failure("LookupPrivilegeValueW", e.code().0))?;
                     let state = TOKEN_PRIVILEGES {
                         PrivilegeCount: 1,
                         Privileges: [LUID_AND_ATTRIBUTES {
@@ -283,7 +290,7 @@ mod windows_impl {
                         }],
                     };
                     AdjustTokenPrivileges(token, false, Some(&state), 0, None, None)
-                        .map_err(|e| format!("AdjustTokenPrivileges: {e}"))?;
+                        .map_err(|e| win_failure("AdjustTokenPrivileges", e.code().0))?;
                     // 성공을 돌려줘도 권한이 토큰에 없으면 이 값으로 알린다
                     if GetLastError() == ERROR_NOT_ALL_ASSIGNED {
                         return Err("AdjustTokenPrivileges: 권한이 토큰에 없음".to_string());
@@ -301,7 +308,7 @@ mod windows_impl {
             };
             // SAFETY: 값 인자만 넘긴다. 요청은 비동기이고 이 프로세스에도 종료 질의 메시지가 온다.
             unsafe { ExitWindowsEx(EXIT_WINDOWS_FLAGS(flags), SHUTDOWN_REASON(reason)) }
-                .map_err(|e| format!("ExitWindowsEx: {e}"))
+                .map_err(|e| win_failure("ExitWindowsEx", e.code().0))
         }
 
         fn set_suspend_state(&self) -> Result<(), String> {
@@ -310,10 +317,8 @@ mod windows_impl {
             if unsafe { SetSuspendState(false, false, false) } {
                 Ok(())
             } else {
-                Err(format!(
-                    "SetSuspendState: {}",
-                    std::io::Error::last_os_error()
-                ))
+                let code = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
+                Err(win_failure("SetSuspendState", code))
             }
         }
     }
@@ -396,6 +401,24 @@ mod logind {
         }
     }
 
+    /// 로그용 실패 글: 호출 이름과 D-Bus 오류 이름만 남긴다. 오류 설명 원문은 버린다: logind의 막기 오류
+    /// (`BlockedByInhibitorLock`)는 막은 프로그램·PID·사용자 이름·사유를 설명에 싣는다(`PowerActionError` 약속).
+    /// 이름도 D-Bus 오류 이름에 쓸 수 있는 글자(영숫자·`.`·`_`, 255자 이하)가 아니면 버린다.
+    pub(crate) fn bus_failure(context: &str, error_name: Option<&str>) -> String {
+        match error_name {
+            Some(n)
+                if !n.is_empty()
+                    && n.len() <= 255
+                    && n.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_') =>
+            {
+                format!("{context}: {n}")
+            }
+            Some(_) => format!("{context}: 알 수 없는 오류 이름"),
+            None => format!("{context}: 버스 오류"),
+        }
+    }
+
     pub(crate) struct LogindAction<B>(pub(crate) B);
 
     impl<B: LoginBus> LogindAction<B> {
@@ -444,26 +467,37 @@ mod logind {
                 "/org/freedesktop/login1",
                 "org.freedesktop.login1.Manager",
             )
-            .map_err(|e| format!("login1 proxy: {e}"))
+            .map_err(|e| bus_failure("login1 proxy", error_name(&e).as_deref()))
+        }
+    }
+
+    /// zbus 오류의 D-Bus 오류 이름(답으로 온 오류만). 설명 원문은 꺼내지 않는다.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn error_name(e: &zbus::Error) -> Option<String> {
+        use zbus::DBusError as _;
+        match e {
+            zbus::Error::MethodError(name, _, _) => Some(name.as_str().to_owned()),
+            zbus::Error::FDO(fdo) => Some(fdo.name().as_str().to_owned()),
+            _ => None,
         }
     }
 
     #[cfg(target_os = "linux")]
     impl LoginBus for SystemBus {
         fn can(&self, verb: Verb) -> Result<String, String> {
-            let conn =
-                zbus::blocking::Connection::system().map_err(|e| format!("system bus: {e}"))?;
+            let conn = zbus::blocking::Connection::system()
+                .map_err(|e| bus_failure("system bus", error_name(&e).as_deref()))?;
             Self::proxy(&conn)?
                 .call::<_, _, String>(verb.can_method(), &())
-                .map_err(|e| format!("{}: {e}", verb.can_method()))
+                .map_err(|e| bus_failure(verb.can_method(), error_name(&e).as_deref()))
         }
 
         fn call(&self, verb: Verb) -> Result<(), String> {
-            let conn =
-                zbus::blocking::Connection::system().map_err(|e| format!("system bus: {e}"))?;
+            let conn = zbus::blocking::Connection::system()
+                .map_err(|e| bus_failure("system bus", error_name(&e).as_deref()))?;
             Self::proxy(&conn)?
                 .call::<_, _, ()>(verb.method(), &(false,))
-                .map_err(|e| format!("{}: {e}", verb.method()))
+                .map_err(|e| bus_failure(verb.method(), error_name(&e).as_deref()))
         }
     }
 }
@@ -825,6 +859,75 @@ mod tests {
             ))
         );
         assert!(a.0.1.lock().unwrap().is_empty());
+    }
+
+    // ---- 실패 글에 오류 설명 원문을 싣지 않는다(F6-M1 리뷰 D1) ----
+
+    /// logind 막기 오류 설명과 같은 모양(막은 프로그램·PID·사용자 이름·사유). 값은 지어낸 것이다.
+    const INHIBITED_DETAIL: &str = "Operation inhibited by \"someapp\" (PID 4242 \"someapp\", user someuser), reason is \"busy\".";
+
+    #[test]
+    fn bus_failure_keeps_only_the_error_name() {
+        assert_eq!(
+            logind::bus_failure(
+                "PowerOff",
+                Some("org.freedesktop.login1.BlockedByInhibitorLock")
+            ),
+            "PowerOff: org.freedesktop.login1.BlockedByInhibitorLock"
+        );
+        assert_eq!(
+            logind::bus_failure("system bus", None),
+            "system bus: 버스 오류"
+        );
+        // 이름 자리에 설명 같은 글이 와도 싣지 않는다
+        let s = logind::bus_failure("PowerOff", Some(INHIBITED_DETAIL));
+        assert_eq!(s, "PowerOff: 알 수 없는 오류 이름");
+        assert!(!s.contains("someuser") && !s.contains("4242"));
+        assert_eq!(
+            logind::bus_failure("PowerOff", Some("")),
+            "PowerOff: 알 수 없는 오류 이름"
+        );
+        assert_eq!(
+            logind::bus_failure("PowerOff", Some(&"a".repeat(256))),
+            "PowerOff: 알 수 없는 오류 이름"
+        );
+    }
+
+    #[test]
+    fn win_failure_is_api_name_and_code_only() {
+        assert_eq!(
+            super::windows_impl::win_failure("ExitWindowsEx", 0x8007_0005_u32 as i32),
+            "ExitWindowsEx: 코드 0x80070005"
+        );
+        assert_eq!(
+            super::windows_impl::win_failure("SetSuspendState", 5),
+            "SetSuspendState: 코드 0x00000005"
+        );
+    }
+
+    /// 실제 windows 오류의 시스템 메시지 원문이 실패 글에 없다.
+    #[cfg(windows)]
+    #[test]
+    fn win_failure_drops_the_system_message() {
+        let e = windows::core::Error::from_hresult(windows::core::HRESULT(0x8007_0005_u32 as i32));
+        let s = super::windows_impl::win_failure("ExitWindowsEx", e.code().0);
+        assert!(!e.message().is_empty());
+        assert!(!s.contains(e.message().as_str()), "{s}");
+        assert_eq!(s, "ExitWindowsEx: 코드 0x80070005");
+    }
+
+    /// 실제 zbus 오류에서 이름만 꺼내고 설명(사용자 이름)은 버린다.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn zbus_error_keeps_only_the_name() {
+        let e = zbus::Error::FDO(Box::new(zbus::fdo::Error::AccessDenied(
+            INHIBITED_DETAIL.into(),
+        )));
+        let s = logind::bus_failure("PowerOff", logind::error_name(&e).as_deref());
+        assert_eq!(s, "PowerOff: org.freedesktop.DBus.Error.AccessDenied");
+        assert!(!s.contains("someuser"));
+        let e = zbus::Error::Failure(INHIBITED_DETAIL.into());
+        assert_eq!(logind::error_name(&e), None);
     }
 
     // ---- 명령줄 모드에는 넣지 않는다(DC-F6.12) ----

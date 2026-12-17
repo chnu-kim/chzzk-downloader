@@ -614,7 +614,7 @@ Icon은 늘 장식이다. `label` prop이 없고 뜻은 인접 글자가 전한�
 
 ### 2.25 AppMark(앱 마크 자리)
 
-툴바 왼쪽 `[마크 20×20][이름 "VOD 클립 다운로더" 13/600]`의 마크 자리다(홈·로그인, 설정 화면은 [←] 자리). **UI 개편 DC-01(ADR-0058)**: 원천 `app/src-tauri/icons/icon-source.svg`(D5 파랑 `#0067DF` 판, 획 128/1024)를 `<img alt="" aria-hidden="true" class="mark">`로 그린다(`--icon-md` 20, 이름과 gap `--space-8`). 설정 › 정보 절 첫 행 머리에 64px(`.mark-about`) 한 번 더, 로그인 패널·대화상자에는 없다. 장식이라 툴바 접근 트리의 앱 이름은 한 번이다(하네스 `a11y/app-name`). 마크의 모티프(아래 화살표)는 UI 아이콘으로 쓰지 않는다(`foundations.md §9.1`, `A-VIS-23`). Worker 헤더도 같은 자리에 같은 마크 + 이름 + 배지 "비공식 도구"(Badge 모양, 반경 4, `web.md` §3.1). 강제: `design-icons`(`mark.ts` 하나, 앱·Worker 동일 해시), `R2`.
+툴바 왼쪽 `[마크 20×20][이름 "VOD 클립 다운로더" 13/600]`의 마크 자리다(홈·로그인, 설정 화면은 [←] 자리). **UI 개편 DC-01(ADR-0058)**: 원천 `app/src-tauri/icons/icon-source.svg`(D5 파랑 `#0067DF` 판, 획 96/1024. 모양은 원천(설치기 브랜치) 그대로, 색만 D5. 모양 변경은 #297 범위 밖)를 `<img alt="" aria-hidden="true" class="mark">`로 그린다(`--icon-md` 20, 이름과 gap `--space-8`). 설정 › 정보 절 첫 행 머리에 64px(`.mark-about`) 한 번 더, 로그인 패널·대화상자에는 없다. 장식이라 툴바 접근 트리의 앱 이름은 한 번이다(하네스 `a11y/app-name`). 마크의 모티프(아래 화살표)는 UI 아이콘으로 쓰지 않는다(`foundations.md §9.1`, `A-VIS-23`). Worker 헤더도 같은 자리에 같은 마크 + 이름 + 배지 "비공식 도구"(Badge 모양, 반경 4, `web.md` §3.1). 강제: `design-icons`(`mark.ts` 하나, 앱·Worker 동일 해시), `R2`.
 
 ### 2.26 FieldRow
 

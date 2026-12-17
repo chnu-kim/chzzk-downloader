@@ -21,11 +21,11 @@ describe('AppMark(DC-01)', () => {
     expect(about).toHaveClass('mark', 'mark-about');
   });
 
-  it('원천은 앱 아이콘 icon-source.svg 하나: 판 #0067DF, 청록 #0f766e 0, 획 128(T01.1)', () => {
+  it('원천은 앱 아이콘 icon-source.svg 하나: 판 #0067DF, 청록 #0f766e 0, 획 96(T01.1)', () => {
     const svg = readFileSync(resolve(__dirname, '../../../../src-tauri/icons/icon-source.svg'), 'utf8');
     expect(svg).toContain('fill="#0067DF"');
     expect(svg.toLowerCase()).not.toContain('#0f766e');
-    expect(svg.match(/stroke-width="(\d+)"/g)).toEqual(['stroke-width="128"', 'stroke-width="128"', 'stroke-width="128"']);
+    expect(svg.match(/stroke-width="(\d+)"/g)).toEqual(['stroke-width="96"', 'stroke-width="96"', 'stroke-width="96"']);
   });
 });
 

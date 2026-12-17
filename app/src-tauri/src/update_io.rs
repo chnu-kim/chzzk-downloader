@@ -17,6 +17,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use chzzk_core::Secret;
 use chzzk_shell::App;
+use chzzk_shell::crash::{CrashRun, ExitPath};
 use chzzk_shell::dto::UpdateProgressEvent;
 use chzzk_shell::update::{CHECK_TIMEOUT, FoundUpdate, InstallHost, SourceError, UpdateSource};
 use tauri::{AppHandle, Emitter, Manager, Runtime, Url};
@@ -48,6 +49,10 @@ fn kind(e: &tauri_plugin_updater::Error) -> &'static str {
 fn before_exit<R: Runtime>(app: &AppHandle<R>) {
     if let Some(state) = app.try_state::<App>() {
         state.manager.flush();
+    }
+    // 정상 종료 표지(DC-F1.3): 이 길은 `RunEvent::Exit`를 지나지 않는다
+    if let Some(run) = app.try_state::<CrashRun>() {
+        run.finish(ExitPath::UpdateInstall);
     }
     tracing::info!("업데이트 설치로 종료");
     if let Some(g) = app.try_state::<LogGuard>() {

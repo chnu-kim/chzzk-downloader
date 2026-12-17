@@ -11,6 +11,7 @@ pub mod e2e;
 mod logging;
 pub mod menu;
 mod notify_copy;
+pub mod session_end;
 pub mod show;
 pub mod sink;
 pub mod smoke;
@@ -24,7 +25,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use chzzk_shell::auth::{Trigger, forward_status, run_driver};
-use chzzk_shell::crash::{CrashRun, ExitState};
+use chzzk_shell::crash::{CrashRun, ExitPath};
 use chzzk_shell::dto::{AuthStatusDto, UpdateCheckDto, UpdateInfoDto};
 
 use chzzk_shell::dto::CloseRequestedPayload;
@@ -323,9 +324,10 @@ pub fn on_run_event<R: Runtime>(app: &AppHandle<R>, e: RunEvent) {
             if let Some(status) = app.try_state::<StatusState>() {
                 status.shutdown();
             }
-            // 정상 종료 표지(DC-F1.3). 마지막에 쓴다: 그 앞의 정리 중 패닉은 비정상으로 남는다
+            // 정상 종료 표지(DC-F1.3). 마지막에 쓴다: 그 앞의 정리 중 패닉은 비정상으로 남는다. 세션 종료가 먼저
+            // `session_end`를 썼으면 덮지 않는다(처음 쓴 표지가 남는다)
             if let Some(run) = app.try_state::<CrashRun>() {
-                run.finish(ExitState::Clean);
+                run.finish(ExitPath::AppExit);
             }
             tracing::info!("앱 종료");
         }
@@ -617,6 +619,8 @@ fn setup<R: Runtime>(
     let gui_lock = cli::acquire_gui_lock(&paths.data);
     // 비정상 종료 감지(DC-F1.2): 표지는 `app.lock`을 쥔 뒤에만 쓴다. 스모크·E2E는 데이터 폴더가 임시 폴더다
     if let Some(run) = begin_crash_run(&gui_lock, &paths.data, chzzk_shell::jobs::now_secs()) {
+        // OS 세션 종료(WM_ENDSESSION·macOS 종료 알림·SIGTERM·SIGHUP) → `session_end`(DC-F1.3, F1-M2)
+        session_end::install(app.handle(), run.finisher());
         app.manage(run);
     }
     match gui_lock {
@@ -881,7 +885,7 @@ mod tests {
             (m.state, m.run_id.as_str()),
             (ExitState::Running, run.run_id())
         );
-        run.finish(ExitState::Clean);
+        run.finish(chzzk_shell::crash::ExitPath::AppExit);
         assert_eq!(
             CrashStore::new(&data).marker().unwrap().state,
             ExitState::Clean

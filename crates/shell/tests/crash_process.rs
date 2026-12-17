@@ -6,7 +6,7 @@ use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use chzzk_shell::crash::{
-    CRASH_RECORD_FILE, CrashExit, CrashRun, CrashStore, EXIT_MARKER_FILE, ExitState,
+    CRASH_RECORD_FILE, CrashExit, CrashRun, CrashStore, EXIT_MARKER_FILE, ExitPath,
     PANIC_NOTE_FILE, arm_panic_note, install_panic_hook,
 };
 
@@ -143,7 +143,9 @@ fn child() {
             panic!("첫째 패닉");
         }
         "abort" => std::process::abort(),
-        "clean" => run.finish(ExitState::Clean),
+        "clean" => {
+            run.finish(ExitPath::AppExit);
+        }
         other => unreachable!("{other}"),
     }
 }

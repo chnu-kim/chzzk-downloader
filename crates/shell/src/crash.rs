@@ -249,11 +249,90 @@ impl CrashStore {
     }
 }
 
+/// 앱이 의도한 종료 경로(F1 (2) 종료 경로 표, DC-F1.3). 경로마다 쓰는 표지가 정해져 있다.
+/// 패닉·abort·강제 종료는 경로가 아니다: 표지가 `running`으로 남아 다음 실행이 `panic`·`unknown`으로 판정한다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExitPath {
+    /// `RunEvent::Exit`를 거치는 종료(창 닫기·`quit`·Cmd+Q·시작 실패 `exit(1)`·명령줄 사용 중 `exit(0)`)
+    AppExit,
+    /// 업데이트 설치 exit(Windows는 `RunEvent::Exit`를 건너뛰고 플러그인 `on_before_exit`에서 끝난다)
+    UpdateInstall,
+    /// f6 끄기(끄기 요청 **전**에 쓴다. Windows는 뒤이은 `WM_ENDSESSION`이 `session_end`로 덮을 수 있다)
+    PowerOff,
+    /// Windows `WM_ENDSESSION`(wParam TRUE)
+    WindowsEndSession,
+    /// macOS 종료 알림(`NSWorkspaceWillPowerOffNotification`: 로그아웃·시스템 종료·재시동)
+    MacPowerOff,
+    /// unix GUI SIGTERM·SIGHUP(표지를 쓴 뒤 정상 종료 길 `app.exit`로 간다)
+    UnixSignal,
+}
+
+impl ExitPath {
+    /// 이 경로가 쓰는 표지.
+    pub fn state(self) -> ExitState {
+        match self {
+            ExitPath::AppExit | ExitPath::UpdateInstall | ExitPath::PowerOff => ExitState::Clean,
+            ExitPath::WindowsEndSession | ExitPath::MacPowerOff | ExitPath::UnixSignal => {
+                ExitState::SessionEnd
+            }
+        }
+    }
+}
+
+/// 실기("로그아웃·시스템 종료 → 다음 실행 B6 없음")를 통과한 OS(`std::env::consts::OS` 값). 통과한 OS만 B6을 켠다
+/// (DC-F1.3). 실기 전이라 비어 있다: Windows는 `[VM-1]`, macOS·Linux는 `[R-3]`을 통과하면 이 목록에 더한다.
+pub const CRASH_NOTICE_VERIFIED_OS: &[&str] = &[];
+
+/// 이 OS에서 B6(다음 실행 안내)을 켤지. 끈 OS에서도 감지·기록은 그대로 한다(실기 때 기록 파일로 판정을 본다).
+pub fn crash_notice_enabled(os: &str) -> bool {
+    CRASH_NOTICE_VERIFIED_OS.contains(&os)
+}
+
+/// 이 실행의 끝 표지를 쓰는 손잡이. 여러 종료 경로(앱 종료·업데이트·OS 세션 종료)가 나눠 쥐고, **처음 쓴 표지가
+/// 남는다**: 세션 종료 신호를 받아 `session_end`를 쓴 뒤 정상 종료 길(`RunEvent::Exit`)이 `clean`으로 덮지 않는다.
+#[derive(Clone, Debug)]
+pub struct CrashFinisher(std::sync::Arc<FinishInner>);
+
+#[derive(Debug)]
+struct FinishInner {
+    store: CrashStore,
+    run_id: String,
+    /// 쓴 표지(처음 한 번)
+    done: Mutex<Option<ExitState>>,
+}
+
+impl CrashFinisher {
+    fn new(store: CrashStore, run_id: String) -> Self {
+        CrashFinisher(std::sync::Arc::new(FinishInner {
+            store,
+            run_id,
+            done: Mutex::new(None),
+        }))
+    }
+
+    /// 경로의 표지를 쓴다. 이미 다른 경로가 썼으면 아무것도 하지 않고 `false`.
+    pub fn finish(&self, path: ExitPath) -> bool {
+        let mut done = self.0.done.lock().unwrap_or_else(|e| e.into_inner());
+        if done.is_some() {
+            return false;
+        }
+        let state = path.state();
+        self.0.store.finish_run(&self.0.run_id, state);
+        *done = Some(state);
+        tracing::info!(path = ?path, state = ?state, "종료 표지");
+        true
+    }
+
+    /// 이미 쓴 표지(없으면 아직 실행 중).
+    pub fn finished(&self) -> Option<ExitState> {
+        *self.0.done.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
 /// GUI 실행 하나의 감지 상태(앱 셸이 `manage`한다).
 #[derive(Debug)]
 pub struct CrashRun {
-    store: CrashStore,
-    run_id: String,
+    finisher: CrashFinisher,
     /// 시작 판정 뒤의 기록(B6·정보 절은 F1-M4가 쓴다)
     record: Option<CrashRecord>,
 }
@@ -273,23 +352,37 @@ impl CrashRun {
             tracing::info!(exit, acknowledged = r.acknowledged, "크래시 기록 있음");
         }
         CrashRun {
-            store,
-            run_id,
+            finisher: CrashFinisher::new(store, run_id),
             record,
         }
     }
 
     pub fn run_id(&self) -> &str {
-        &self.run_id
+        &self.finisher.0.run_id
     }
 
     pub fn record(&self) -> Option<&CrashRecord> {
         self.record.as_ref()
     }
 
-    /// 이 실행을 정상 종료로 적는다.
-    pub fn finish(&self, state: ExitState) {
-        self.store.finish_run(&self.run_id, state);
+    /// B6 후보가 될 기록: 기록이 있고 이 OS가 B6 켬일 때만(DC-F1.3, F1 (1) 후보 조건 3). 확인 표시·로그인 화면·순위는
+    /// 화면 쪽(F1-M4) 조건이다.
+    pub fn notice_record(&self) -> Option<&CrashRecord> {
+        self.record_for_os(std::env::consts::OS)
+    }
+
+    fn record_for_os(&self, os: &str) -> Option<&CrashRecord> {
+        self.record.as_ref().filter(|_| crash_notice_enabled(os))
+    }
+
+    /// 다른 종료 경로(신호·OS 메시지 처리기)에 넘길 손잡이.
+    pub fn finisher(&self) -> CrashFinisher {
+        self.finisher.clone()
+    }
+
+    /// 이 실행을 끝 표지로 적는다(처음 한 번만, [`CrashFinisher::finish`]).
+    pub fn finish(&self, path: ExitPath) -> bool {
+        self.finisher.finish(path)
     }
 }
 
@@ -651,6 +744,82 @@ mod tests {
         note(&s, "b", T0 + 8 * DAY);
         assert_eq!(s.begin_run("c", T0), None);
         assert!(!s.dir().join(CRASH_RECORD_FILE).exists());
+    }
+
+    /// 종료 경로 표(F1 (2), AC-F1-03): 경로마다 쓰는 표지와 다음 실행 판정. f6 끄기는 `{clean, session_end}` 둘 다 허용
+    /// (Windows에서는 뒤이은 `WM_ENDSESSION`이 덮을 수 있다). 표지를 쓰지 않고 끝난 실행은 `unknown`
+    #[test]
+    fn exit_path_table() {
+        use ExitPath::*;
+        let table: [(ExitPath, &[ExitState]); 6] = [
+            (AppExit, &[ExitState::Clean]),
+            (UpdateInstall, &[ExitState::Clean]),
+            (PowerOff, &[ExitState::Clean, ExitState::SessionEnd]),
+            (WindowsEndSession, &[ExitState::SessionEnd]),
+            (MacPowerOff, &[ExitState::SessionEnd]),
+            (UnixSignal, &[ExitState::SessionEnd]),
+        ];
+        for (path, allowed) in table {
+            assert!(allowed.contains(&path.state()), "{path:?}");
+            let t = tempfile::tempdir().unwrap();
+            let run = CrashRun::begin(t.path(), T0);
+            assert!(run.finish(path), "{path:?}");
+            let s = CrashStore::new(t.path());
+            assert_eq!(s.marker().unwrap().state, path.state(), "{path:?}");
+            assert_eq!(s.marker().unwrap().run_id, run.run_id(), "{path:?}");
+            // 다음 실행 B6 없음
+            assert_eq!(s.begin_run("next", T0 + 1), None, "{path:?}");
+        }
+        // 어느 경로도 표지를 쓰지 않음(강제 종료·abort) → unknown
+        let t = tempfile::tempdir().unwrap();
+        let _run = CrashRun::begin(t.path(), T0);
+        assert!(matches!(
+            CrashStore::new(t.path())
+                .begin_run("next", T0 + 1)
+                .unwrap()
+                .exit,
+            CrashExit::Unknown { .. }
+        ));
+    }
+
+    /// 처음 쓴 표지가 남는다: 세션 종료 뒤 `RunEvent::Exit`의 `clean`이 덮지 않고, 손잡이를 나눠 쥐어도 같다
+    #[test]
+    fn first_finish_wins() {
+        for (first, then) in [
+            (ExitPath::UnixSignal, ExitPath::AppExit),
+            (ExitPath::WindowsEndSession, ExitPath::AppExit),
+            (ExitPath::MacPowerOff, ExitPath::AppExit),
+            (ExitPath::PowerOff, ExitPath::WindowsEndSession),
+            (ExitPath::UpdateInstall, ExitPath::AppExit),
+        ] {
+            let t = tempfile::tempdir().unwrap();
+            let run = CrashRun::begin(t.path(), T0);
+            let f = run.finisher();
+            assert_eq!(f.finished(), None);
+            assert!(f.finish(first));
+            assert!(!run.finish(then), "{first:?} 뒤 {then:?}");
+            assert_eq!(run.finisher().finished(), Some(first.state()));
+            assert_eq!(
+                CrashStore::new(t.path()).marker().unwrap().state,
+                first.state()
+            );
+        }
+    }
+
+    /// OS별 B6 켬 표지(DC-F1.3): 실기 통과 전이라 세 OS 모두 끔. 끈 OS에서도 기록은 남고 B6 후보만 없다
+    #[test]
+    fn crash_notice_is_off_until_verified() {
+        for os in ["windows", "macos", "linux", "freebsd", ""] {
+            assert!(!crash_notice_enabled(os), "{os}");
+        }
+        let t = tempfile::tempdir().unwrap();
+        let _ = CrashRun::begin(t.path(), T0);
+        let run = CrashRun::begin(t.path(), T0 + 1);
+        assert!(run.record().is_some(), "감지·기록은 그대로");
+        assert!(run.notice_record().is_none());
+        for os in ["windows", "macos", "linux"] {
+            assert!(run.record_for_os(os).is_none(), "{os}");
+        }
     }
 
     #[test]

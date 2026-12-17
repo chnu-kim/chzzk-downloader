@@ -564,9 +564,12 @@ dependencies = [
 name = "chzzk-app"
 version = "0.17.0"
 dependencies = [
+ "block2",
  "chzzk-core",
  "chzzk-shell",
  "dirs",
+ "objc2-app-kit",
+ "objc2-foundation",
  "serde_json",
  "tauri",
  "tauri-build",

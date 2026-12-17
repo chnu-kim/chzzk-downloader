@@ -1469,12 +1469,13 @@ impl Ui {
                 (_, true) => "cuiCloseInstall",
                 _ => "cuiInstall",
             };
+            right.push(("ftr.primary", self.str(key), Style::Primary, blocked));
             if blocked && fixed {
                 // 폴더를 바꿀 수 없는 화면(다시 설치·업데이트)이 막히면 이 화면에서 할 수 있는 일이 없다. 캡션 ×·Esc를 찾게 두지 않고
-                // 막힌 주 단추 옆에 [닫기]를 둔다(v7 리뷰 first/reinstall-nowrite/footer). 2초 재검사로 풀리면 rebuild가 없앤다
+                // 막힌 주 단추 옆에 [닫기]를 둔다(v7 리뷰 first/reinstall-nowrite/footer). 2초 재검사로 풀리면 rebuild가 없앤다.
+                // 닫기는 맨 오른쪽(decisions 39)
                 right.push(("ftr.close", self.str("common.close"), Style::Outline, false));
             }
-            right.push(("ftr.primary", self.str(key), Style::Primary, blocked));
         }
         let start = out.len();
         self.footer(out, &[], &right, status);
@@ -1628,17 +1629,18 @@ impl Ui {
         };
         self.notice(out, "notice", NKind::Done, &[title, body], true, CT, 1);
         match self.screen {
+            // 실행 단추가 왼쪽, 닫기가 맨 오른쪽(decisions 39). 기본 단추(채움·Enter·첫 포커스)는 [앱 열기] 그대로
             Screen::Done => self.footer(
                 out,
                 &[],
                 &[
+                    ("ftr.primary", self.str("cuiOpenApp"), Style::Primary, false),
                     (
                         "ftr.secondary",
                         self.str("common.close"),
                         Style::Outline,
                         false,
                     ),
-                    ("ftr.primary", self.str("cuiOpenApp"), Style::Primary, false),
                 ],
                 None,
             ),
@@ -1802,28 +1804,31 @@ impl Ui {
                 Style::Primary,
                 false,
             )),
+            // 실행 단추([다시 시도]·[앱 열기])가 왼쪽, 안전한 [닫기]가 맨 오른쪽(decisions 39, Windows apps Dialogs
+            // "The 'do it' action button(s) should appear as the leftmost buttons", 옛 MSI 거절·제거 확인·낮은 버전과 같은 순서).
+            // 기본 단추(채움·Enter·첫 포커스)는 원인별 단추 표(결정 3) 그대로 실행 단추
             Buttons::Retry => {
-                right.push((
-                    "ftr.secondary",
-                    self.str("common.close"),
-                    Style::Outline,
-                    false,
-                ));
                 right.push((
                     "ftr.primary",
                     self.str("action.retry"),
                     Style::Primary,
                     false,
                 ));
-            }
-            Buttons::Open => {
                 right.push((
                     "ftr.secondary",
                     self.str("common.close"),
                     Style::Outline,
                     false,
                 ));
+            }
+            Buttons::Open => {
                 right.push(("ftr.primary", self.str("cuiOpenApp"), Style::Primary, false));
+                right.push((
+                    "ftr.secondary",
+                    self.str("common.close"),
+                    Style::Outline,
+                    false,
+                ));
             }
         }
         self.footer(

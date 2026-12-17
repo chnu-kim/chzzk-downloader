@@ -25,6 +25,7 @@ pub mod output;
 pub mod ownership;
 pub mod pasteboard;
 pub mod power;
+pub mod power_action;
 pub mod services;
 pub mod system_info;
 pub mod update;

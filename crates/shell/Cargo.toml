@@ -36,9 +36,14 @@ objc2 = "0.6.4"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSPasteboard"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSProcessInfo", "NSString"] }
 
-# Windows 전용: 진단 정보의 OS 버전(system_info.rs, RtlGetVersion). lock에 이미 있는 0.62.2(앱 셸과 같은 버전)이고 기능만 더한다
+# Windows 전용: 진단 정보의 OS 버전(system_info.rs, RtlGetVersion)·끝난 뒤 절전·끄기(power_action.rs: ExitWindowsEx·SetSuspendState·
+# 종료 권한 켜고 끄기). lock에 이미 있는 0.62.2(앱 셸과 같은 버전)이고 기능만 더한다
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62.2", features = ["Wdk_System_SystemServices", "Win32_System_SystemInformation"] }
+windows = { version = "0.62.2", features = ["Wdk_System_SystemServices", "Win32_Security", "Win32_System_Power", "Win32_System_Shutdown", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+
+# Linux 전용: 끝난 뒤 절전·끄기(power_action.rs, logind D-Bus). lock에 이미 있는 5.19.0(keepawake·알림의 간접 의존)이고 기본 기능 그대로다
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = "5.19.0"
 
 [dev-dependencies]
 tempfile = "3.27.0"

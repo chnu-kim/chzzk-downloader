@@ -636,6 +636,7 @@ dependencies = [
  "url",
  "windows",
  "wiremock",
+ "zbus",
 ]
 
 [[package]]

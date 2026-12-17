@@ -82,7 +82,16 @@
       lastFocus = e.target as Element;
       lastInBanner = !!lastFocus.closest?.('[data-banner-slot]');
     };
+    // 배너 안 포커스가 사용자 조작(빈 곳 클릭·창 전환 등)으로 빠지면 더는 '배너 안'이 아니다(DC-07 ⑤(c) "배너 안에 있었을 때만").
+    // 배너가 사라져서 빠진 경우(대상이 문서에서 떨어짐)는 그대로 두어 관찰자가 옮긴다. 판단은 DOM 변경이 끝난 뒤(microtask)에 한다
+    const onOut = (e: FocusEvent) => {
+      const t = e.target as Element;
+      queueMicrotask(() => {
+        if (lastFocus === t && t.isConnected) lastInBanner = false;
+      });
+    };
     document.addEventListener('focusin', onIn);
+    document.addEventListener('focusout', onOut);
     const mo = new MutationObserver(() => {
       if (!lastInBanner || !lastFocus || lastFocus.isConnected) return;
       const a = document.activeElement;
@@ -94,6 +103,7 @@
     mo.observe(document.body, { childList: true, subtree: true });
     return () => {
       document.removeEventListener('focusin', onIn);
+      document.removeEventListener('focusout', onOut);
       mo.disconnect();
     };
   });

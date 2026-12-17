@@ -86,7 +86,7 @@
 
 <SettingsSection title={t('settings.about.title')} focusable bind:headingEl>
   <!-- 이름·버전·동작과 업데이트 결과 줄. 결과 줄이 role=status라 SettingsRow 대신 같은 클래스로 직접 짠다 -->
-  <div class="row">
+  <div class="row about-head">
     <!-- 정보 절 머리 마크 64px(DC-01, 장식) -->
     <AppMark place="about" />
     <div class="row-main">
@@ -134,6 +134,13 @@
 <style>
   .status {
     flex: 1 1 100%;
+  }
+  /* 마크(64px)가 든 머리 행(M5 리뷰 3): 이름·버전 묶음은 글자 6자 폭(6em)에서 시작해 남는 폭을 받는다.
+     공통 기준 50%면 720 창에서 마크 + 50% + 단추 둘이 행 폭을 넘겨 단추가 다음 줄로 내려가고(DC-01 "720×520: 같음"),
+     글 전체 폭(auto)이면 좁은 창에서 이름이 마크 옆을 떠나고, 가장 긴 낱말 폭(min-content)이면 아주 크게 720에서 이름이
+     음절마다 꺾인다. 6em이면 기본 720은 한 줄, 아주 크게 720·320은 단추 묶음이 먼저 다음 줄로 감기고 이름은 마크 옆에 남는다 */
+  .about-head .row-main {
+    flex-basis: 6em;
   }
   /* 결과가 없으면 줄이 없는 것처럼 접는다(role=status 자리는 늘 있어야 알림이 읽힌다) */
   .status-help {

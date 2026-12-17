@@ -30,8 +30,9 @@
       <span class="sr-only">{t('account.offline.help')}</span>
     </span>
   {/if}
+  <!-- data-view-trigger: ⚙처럼 두 뷰에 걸쳐 남는 툴바 단추라, 여기 포커스가 있어도 뷰 진입 포커스(Esc → 주소 칸, Mod+, → 첫 조작 요소)가 돈다(DC-07) -->
   <!-- 뷰 이동 단추라 ghost(DC-14 14.1 '툴바의 뷰 이동 단추', AD-54), 말줄임표 없음(content §5.2 예외) -->
-  <Button variant="ghost" class="account-btn" data-account-button onclick={() => ui.goSettings({ account: true })}>
+  <Button variant="ghost" class="account-btn" data-account-button data-view-trigger onclick={() => ui.goSettings({ account: true })}>
     <span class="account-text">{text}</span>
   </Button>
 </span>

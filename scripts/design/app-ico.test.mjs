@@ -71,35 +71,54 @@ function layer(buf, size) {
   throw new Error(`${size} 층 없음`);
 }
 
-test('T01.2: 16px 층 가운데 세로 단면에서 흰 선은 2px 이상, 꺾쇠 끝과 바닥 선 사이 판 색 1px 이상', () => {
+// T01.2 단면법(사양 그대로): 획마다 3곳의 단면에서 50% 이상 섞인 화소(선)가 2개 이상 이어지고, 떨어진 획 사이에 판 색이 1px 이상.
+// 판은 D5 파랑(#0067DF, R = 0)이고 선은 흰색(R = 255)이라 R 값이 곧 흰색이 섞인 비율이다: 선 = R ≥ 128(50% 이상),
+// 판 색 = R < 64(섞임 25% 미만). 투명(모서리 밖)은 어느 쪽도 아니다. 좌표는 16px 층의 화소(icon-source.svg 1024 / 64)
+test('T01.2: 16px 층 단면법 — 세로 획·꺾쇠 두 팔·바닥 선 각 3곳 이상 선 2px 이상, 떨어진 획 사이 판 1px 이상', () => {
   const png = decodePng(layer(readFileSync(ICO), 16));
   assert.equal(png.w, 16);
-  // 판(파랑)·흰 선을 밝기로 가른다: 흰 선은 R·G·B 모두 높고, 판은 R이 낮다
   const kind = (x, y) => {
-    const [r, g, b, a] = png.px(x, y);
+    const [r, , , a] = png.px(x, y);
     if (a < 128) return 'void';
-    if (r > 170 && g > 170 && b > 170) return 'line';
-    if (r < 90 && b > 150) return 'plate';
+    if (r >= 128) return 'line';
+    if (r < 64) return 'plate';
     return 'mix';
   };
-  // 가운데 두 열(7·8) 중 하나라도 조건을 채우면 된다(짝수 폭이라 가운데가 두 열에 걸친다)
-  const runs = (x) => {
-    const col = Array.from({ length: 16 }, (_, y) => kind(x, y));
+  // 한 단면(행 또는 열)의 연속 구간들
+  const runs = (cells) => {
     const seg = [];
-    for (const k of col) {
+    cells.forEach((k, i) => {
       if (seg.length && seg.at(-1).k === k) seg.at(-1).n++;
-      else seg.push({ k, n: 1 });
-    }
+      else seg.push({ k, n: 1, at: i });
+    });
     return seg;
   };
-  const ok = [7, 8].some((x) => {
-    const seg = runs(x).filter((s) => s.k !== 'void');
-    const lines = seg.map((s, i) => ({ ...s, i })).filter((s) => s.k === 'line');
-    if (lines.length < 2) return false;
-    const last = lines.at(-1);
-    const prev = lines.at(-2);
-    const gap = seg.slice(prev.i + 1, last.i);
-    return last.n >= 2 && gap.some((s) => s.k === 'plate' && s.n >= 1);
-  });
-  assert.ok(ok, `16px 단면: ${JSON.stringify([7, 8].map((x) => runs(x).map((s) => `${s.k}${s.n}`).join(' ')))}`);
+  const col = (x) => runs(Array.from({ length: 16 }, (_, y) => kind(x, y)));
+  const row = (y) => runs(Array.from({ length: 16 }, (_, x) => kind(x, y)));
+  const show = (seg) => seg.map((s) => `${s.k}${s.n}`).join(' ');
+  // 선 구간 둘 사이에 판 색 구간이 하나라도 있는가
+  const plateBetween = (seg, a, b) => seg.slice(seg.indexOf(a) + 1, seg.indexOf(b)).some((s) => s.k === 'plate' && s.n >= 1);
+
+  // ① 세로 획: 꺾쇠 위 세 행(3·4·5)의 가로 단면에 선 2px 이상 구간이 있다
+  for (const y of [3, 4, 5]) {
+    const seg = row(y);
+    assert.ok(seg.some((s) => s.k === 'line' && s.n >= 2 && s.at <= 8 && s.at + s.n >= 8), `세로 획 행 ${y}: ${show(seg)}`);
+  }
+  // 행 5: 왼 팔 · 세로 획 · 오른 팔이 따로 선 2px 이상이고, 셋 사이에 판 색이 있다
+  {
+    const seg = row(5);
+    const lines = seg.filter((s) => s.k === 'line');
+    assert.equal(lines.length, 3, `행 5(팔·획·팔): ${show(seg)}`);
+    for (const l of lines) assert.ok(l.n >= 2, `행 5 선 2px 미만: ${show(seg)}`);
+    assert.ok(plateBetween(seg, lines[0], lines[1]) && plateBetween(seg, lines[1], lines[2]), `행 5 획 사이 판 없음: ${show(seg)}`);
+  }
+  // ② 꺾쇠 두 팔(열 4·5·6 / 9·10·11)과 ③ 바닥 선(같은 열 + 가운데 7·8): 세로 단면마다 선 구간이 정확히 둘(화살 · 바닥 선),
+  // 둘 다 2px 이상이고 그 사이에 판 색이 1px 이상(꺾쇠 끝·화살 끝과 바닥 선이 붙지 않는다)
+  for (const x of [4, 5, 6, 7, 8, 9, 10, 11]) {
+    const seg = col(x);
+    const lines = seg.filter((s) => s.k === 'line');
+    assert.equal(lines.length, 2, `열 ${x}: ${show(seg)}`);
+    for (const l of lines) assert.ok(l.n >= 2, `열 ${x} 선 2px 미만: ${show(seg)}`);
+    assert.ok(plateBetween(seg, lines[0], lines[1]), `열 ${x} 화살과 바닥 선 사이 판 없음: ${show(seg)}`);
+  }
 });

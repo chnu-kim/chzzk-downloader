@@ -676,6 +676,28 @@ describe('AccountSlot', () => {
     expect(screen.getByText(t('account.offline', { until: whenText(1_767_582_000, Date.now()) }), { exact: false })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: t('auth.reconnect') })).toBeNull();
   });
+
+  it('오프라인 글자는 분 시계(clock.now)로 다시 계산된다: 해가 바뀌면 유예 끝의 연도 표기가 빠진다(DC-05, M5 리뷰 4)', async () => {
+    const { clock } = await import('../../stores/clock.svelte');
+    // KST 2026-12-31 23:59:30. 유예 끝은 이틀 뒤(다음 해)
+    const start = Date.UTC(2026, 11, 31, 14, 59, 30);
+    const grace = Math.floor(start / 1000) + 2 * 86400;
+    vi.useFakeTimers({ now: start });
+    const stop = clock.start();
+    try {
+      render(AccountSlot, { status: { ...offlineDto, offline: { since: Math.floor(start / 1000) - 30, graceUntil: grace } } });
+      const el = document.querySelector('.offline') as HTMLElement;
+      const before = whenText(grace, start);
+      expect(el.textContent).toContain(t('account.offline', { until: before }));
+      await vi.advanceTimersByTimeAsync(61_000);
+      const after = whenText(grace, start + 61_000);
+      expect(after).not.toBe(before);
+      await waitFor(() => expect(el.textContent).toContain(t('account.offline', { until: after })));
+    } finally {
+      stop();
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('D4 로그아웃 확인(App의 LogoutDialog)', () => {

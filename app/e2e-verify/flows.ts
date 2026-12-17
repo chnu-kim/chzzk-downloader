@@ -4,6 +4,7 @@
 //                       history 증가 0·pushState/replaceState 0, ⚙ 중심 x 홈 = 설정(T06.1~T06.6·T07.9)
 //   focus/lost          DC-07 ⑤: 동작 전 포커스가 body 밖이었는데 동작 뒤 rAF 한 프레임이라도 body로 떨어짐(대화상자 밖으로 넓힌 dialog/focus-lost, T07.7)
 //   time/stale-relative DC-05: 떠 있는 상대 표기("방금")가 60초 뒤·자정 뒤에도 그대로, 다시 계산이 포커스 요소의 접근 이름을 바꿈(T05.3·T05.4)
+//   time/no-sample      위 점검의 표본(장면별 정규식에 걸리는 글자 노드)이 0개: 점검이 실패할 수 없는 장면
 import type { Page } from '@playwright/test';
 import { t } from '../e2e/copy';
 import type { App } from '../e2e/fixtures';
@@ -22,6 +23,11 @@ export interface Flow {
 export const kstMs = (y: number, mo: number, d: number, h: number, mi: number, s = 0) => Date.UTC(y, mo - 1, d, h, mi, s) - 9 * 3600_000;
 /** 시간 흐름 장면의 시계: 자정 30초 전(60초 진행이 자정을 넘는다) */
 export const CLOCK_START_MS = kstMs(2026, 12, 17, 23, 59, 30);
+/** 해 바뀜 장면의 시계: 해 마지막 날 자정 30초 전. 미래 시각 표기(오프라인 유예 끝 "…까지")는 상대 표기가 없어 연도 표기만 바뀐다 */
+export const CLOCK_YEAR_END_MS = kstMs(2026, 12, 31, 23, 59, 30);
+
+/** 떠 있는 상대 표기 후보(방금·N분 전) */
+const RELATIVE_RE = /방금|분 전/;
 
 const gear = (p: Page) => p.getByRole('banner').getByRole('button', { name: t('header.settings') });
 
@@ -132,19 +138,27 @@ const restore: Flow = {
   },
 };
 
-/** 떠 있는 상대 표기("방금")가 60초 뒤(자정을 넘어)에 다시 계산되는가(time/stale-relative) + 접근 이름 불변 */
-const relative = (clockAt: (now: number) => number = () => Date.now(), focusSel?: string): Flow => ({
+/**
+ * 떠 있는 시각 표기가 60초 뒤(자정을 넘어)에 다시 계산되는가(time/stale-relative) + 접근 이름 불변.
+ * `pattern`은 표본 글자 노드를 고르는 정규식(기본 방금·N분 전). 표본이 0개면 점검이 실패할 수 없으므로 time/no-sample로 알린다(M5 리뷰 4)
+ */
+const relative = (clockAt: (now: number) => number = () => Date.now(), focusSel?: string, pattern: RegExp = RELATIVE_RE): Flow => ({
   clockAt,
   async run(app) {
     const { page } = app;
     const out: F[] = [];
     const texts = () =>
-      page.evaluate(() =>
-        [...document.querySelectorAll('body *')]
-          .filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && /방금|분 전/.test(n.textContent ?? '')))
-          .map((e) => ({ sel: window.__vf.sel(e), text: e.textContent?.trim() ?? '' })),
+      page.evaluate(
+        ([src, flags]) => {
+          const re = new RegExp(src, flags);
+          return [...document.querySelectorAll('body *')]
+            .filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && re.test(n.textContent ?? '')))
+            .map((e) => ({ sel: window.__vf.sel(e), text: e.textContent?.trim() ?? '' }));
+        },
+        [pattern.source, pattern.flags] as const,
       );
     const t0 = await texts();
+    if (t0.length === 0) out.push({ check: 'time', kind: 'no-sample', sc: '1.3.1', selector: 'body', name: String(pattern), value: `시각 표기 표본 0개(${pattern}): 다시 계산을 볼 수 없다` });
     if (focusSel) await page.locator(focusSel).first().focus().catch(() => {});
     const name0 = await page.evaluate(() => (document.activeElement && document.activeElement !== document.body ? window.__vf.name(document.activeElement) : null));
     await page.clock.runFor(61_000);
@@ -172,8 +186,10 @@ const bannerResume: Flow = {
 
 export const FLOWS: Record<string, Flow> = {
   'x-flow-restore': restore,
-  'home-recent': relative(undefined),
+  // home-recent(T05.3이 적은 장면)는 빠졌다: 최근 영상 둘째 줄은 방송 날짜 절대 표기(recentSecondLine, now와 무관)라 떠 있는 시각 표기가 없다.
+  // 표본 0을 time/no-sample이 19조건 모두에서 보였다(M5 리뷰 4, app.md 구현 중 변경 302 ⑤)
   'settings-account': relative(() => CLOCK_START_MS, '[data-settings-root] button'),
-  'x-offline': relative(() => CLOCK_START_MS, 'header [data-account-button]'),
+  // 툴바 오프라인 글자(유예 끝 = 미래 시각)는 해가 바뀔 때 연도 표기가 빠진다: 해 마지막 날 자정 전 시계로 그 글자만 표본으로 삼는다
+  'x-offline': relative(() => CLOCK_YEAR_END_MS, 'header [data-account-button]', /까지 사용 가능/),
   'x-banner-resume': bannerResume,
 };

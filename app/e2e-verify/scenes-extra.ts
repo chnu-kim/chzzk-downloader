@@ -14,7 +14,7 @@ import type { App } from '../e2e/fixtures';
 import type { Scenario } from '../e2e/mock/backend';
 import type { Env } from '../e2e/screens-data';
 import type { Hook } from './ipc-hook';
-import { CLOCK_START_MS } from './flows';
+import { CLOCK_START_MS, CLOCK_YEAR_END_MS } from './flows';
 
 export interface VScene {
   id: string;
@@ -285,7 +285,8 @@ export const EXTRA_SCENES: VScene[] = [
     id: '오프라인(툴바 계정 자리)',
     slug: 'x-offline',
     ref: 'DC-05',
-    scenario: () => ({ auth: { ...SIGNED_IN, verifiedAt: Math.floor(CLOCK_START_MS / 1000) - 30, offline: { since: Math.floor(CLOCK_START_MS / 1000) - 30, graceUntil: Math.floor(CLOCK_START_MS / 1000) + 2 * 86400 } } }),
+    // 해 마지막 날 자정 전 시계(flows.ts): 유예 끝이 다음 해라 연도가 붙었다가 자정 뒤 빠진다(DC-05 다시 계산 표본)
+    scenario: () => ({ auth: { ...SIGNED_IN, verifiedAt: Math.floor(CLOCK_YEAR_END_MS / 1000) - 30, offline: { since: Math.floor(CLOCK_YEAR_END_MS / 1000) - 30, graceUntil: Math.floor(CLOCK_YEAR_END_MS / 1000) + 2 * 86400 } } }),
     ready: (p) => p.locator('header [data-account-button]'),
   },
   {

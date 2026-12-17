@@ -11,6 +11,15 @@
   display: none;
 }
 
+/* 툴바 앱 이름(M5 리뷰 10): 이름 자리(ui.css .app-name-box, 크기 컨테이너)가 글자 둘과 말줄임표보다 좁으면 그리지 않는다.
+   'V'처럼 잘린 한 글자가 내용으로 보이지 않게. clip-path만 써서 접근 트리에는 남는다. 뷰포트가 아니라 이름 자리의 폭이라
+   600 분기 두 블록과 따로다 */
+@container app-name (max-width: 3em) {
+  .app-name {
+    clip-path: inset(50%);
+  }
+}
+
 @media (max-width: 599px) {
   .fullsheet-probe {
     display: block;

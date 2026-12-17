@@ -229,10 +229,44 @@ test('B1 [모두 이어받기] — 하나 실패로 배너가 남으면 단추 �
   const frames = await bodyFrames(page, () => page.keyboard.press('Enter'));
   expect(frames).toBe(0);
   await expect(btn).toBeFocused();
-  // 포커스가 배너 밖(주소 칸)이면 배너가 바뀌어도 움직이지 않는다
+});
+
+test('배너 밖에 포커스가 있었으면 배너가 사라져도 포커스를 옮기지 않는다: 주소 칸 · 배너에서 빈 곳 클릭(body)(T07.4 후반, DC-07 ⑤(c))', async ({ app }) => {
+  const { page } = app;
+  const interrupted = () => [job(1, { status: 'interrupted', title: '하나', partialBytes: 1024 })];
+  const btn = page.getByRole('button', { name: t('banner.resumeAll') });
+  // 행에서 이어받기처럼 배너 밖의 경로로 배너를 없앤다(중단 작업이 다시 받는 중이 된다)
+  const dropBanner = async () => {
+    await app.ctl((c) => c.progress(1, 2048, 4096), null);
+    await expect(btn).toHaveCount(0);
+  };
+  // ① 포커스가 주소 칸
+  await app.open({ auth: base, jobs: interrupted() });
   await urlInput(page).focus();
-  await btn.click({ trial: true });
+  await dropBanner();
   await expect(urlInput(page)).toBeFocused();
+  // ② 배너 단추에 있다가 빈 곳을 눌러 body로 빠졌으면, 배너가 사라져도 body 그대로(주소 칸으로 끌려가지 않는다)
+  await app.open({ auth: base, jobs: interrupted() });
+  await btn.focus();
+  const box = (await page.locator('main').boundingBox())!;
+  await page.mouse.click(box.x + box.width - 4, box.y + box.height - 4);
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+  await dropBanner();
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+});
+
+test('툴바 계정 단추에 포커스가 있어도 뷰 진입 포커스가 돈다: 설정 Esc → 주소 칸, 홈 Mod+, → 첫 조작 요소(T07.1·T07.3)', async ({ app }) => {
+  const { page } = app;
+  await app.open({ auth: base });
+  await gear(page).click();
+  await expect(firstSettingsControl(page)).toBeFocused();
+  await accountBtn(page).focus();
+  await page.keyboard.press('Escape');
+  await expect(urlInput(page)).toBeFocused();
+  await accountBtn(page).focus();
+  await page.keyboard.press('Control+Comma');
+  await expect(firstSettingsControl(page)).toBeFocused();
 });
 
 test(':focus-visible 링을 끄는 규칙은 [data-focus-container]에만 있다(T07.6)', async ({ app }) => {
@@ -379,3 +413,42 @@ for (const motion of ['no-preference', 'reduce'] as const) {
     expect(op.filter((x) => x.t > t4 + frame).every((x) => x.o === -1)).toBe(true);
   });
 }
+
+test('설정 › 정보 절 머리 행: 720×520에서 마크·이름·동작 단추가 한 줄(DC-01 "720×520: 같음", M5 리뷰 3)', async ({ app }) => {
+  const { page } = app;
+  await page.setViewportSize({ width: 720, height: 520 });
+  await app.open({ auth: base });
+  await app.ctl((c) => c.emit('menu-about', null), null);
+  await expect(page.getByRole('heading', { name: t('settings.about.title'), level: 2 })).toBeFocused();
+  const mark = (await page.locator('[data-app-mark="about"]').boundingBox())!;
+  for (const name of [t('settings.about.checkUpdate'), t('action.copyReport')]) {
+    const b = (await page.locator('[data-settings-root]').getByRole('button', { name, exact: true }).boundingBox())!;
+    // 단추가 마크 오른쪽, 마크와 같은 줄(세로 가운데가 마크 높이 안)
+    expect(b.x).toBeGreaterThan(mark.x + mark.width);
+    expect(b.y + b.height / 2).toBeGreaterThan(mark.y);
+    expect(b.y + b.height / 2).toBeLessThan(mark.y + mark.height);
+  }
+});
+
+test('툴바 앱 이름: 자리가 글자 둘 + 말줄임표보다 좁으면 잘린 한 글자 대신 그리지 않고(접근 트리에는 남음), 넓으면 그린다(M5 리뷰 10)', async ({ app }) => {
+  const { page } = app;
+  const state = () =>
+    page.evaluate(() => {
+      const el = document.querySelector('header.toolbar .app-name') as HTMLElement;
+      const fs = parseFloat(getComputedStyle(el).fontSize);
+      return { hidden: getComputedStyle(el).clipPath !== 'none', width: el.getBoundingClientRect().width, fs, text: el.textContent };
+    });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await app.open({ auth: { ...base, channelName: '아주 긴 채널 이름이 들어가는 계정' } });
+  await page.evaluate(() => (document.documentElement.dataset.textScale = 'x-large'));
+  await expect(accountBtn(page)).toBeVisible();
+  let s = await state();
+  // 보이면 말줄임표와 글자 둘이 들어갈 폭이 있다. 아니면 숨는다
+  expect(s.hidden || s.width >= 2.5 * s.fs).toBe(true);
+  expect(s.hidden).toBe(true);
+  await expect(page.getByRole('banner')).toContainText(s.text!);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await expect.poll(async () => (await state()).hidden).toBe(false);
+  s = await state();
+  expect(s.width).toBeGreaterThan(3 * s.fs);
+});

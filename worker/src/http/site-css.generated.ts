@@ -636,6 +636,12 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   padding: var(--space-6) var(--space-12);
 }
 
+.app-name-box {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  container: app-name / inline-size;
+}
 .account-btn {
   flex-shrink: 1;
   min-width: 0;
@@ -2501,4 +2507,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "46fc55d651ef4b2f";
+export const SITE_CSS_HASH = "99191cf0634eed17";

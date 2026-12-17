@@ -36,7 +36,7 @@
       <h1 class="toolbar-title" tabindex="-1" data-focus-container data-view-heading>{t('header.settings')}</h1>
     {:else}
       <AppMark />
-      <span class="app-name">{t('app.title')}</span>
+      <span class="app-name-box"><span class="app-name">{t('app.title')}</span></span>
     {/if}
   {/snippet}
   {#snippet end()}

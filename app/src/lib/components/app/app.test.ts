@@ -260,6 +260,10 @@ describe('좁은 창·큰 글자(UI 개편 Y4)', () => {
     expect(rule(ui, '.toolbar-end')).toMatch(/min-width:\s*0/);
     const name = rule(ui, '.app-name');
     for (const d of [/min-width:\s*0/, /overflow:\s*hidden/, /text-overflow:\s*ellipsis/, /white-space:\s*nowrap/]) expect(name).toMatch(d);
+    // 앱 이름 자리는 남는 폭만 받는 크기 컨테이너이고, 너무 좁으면 이름을 그리지 않는다(잘린 한 글자 금지, M5 리뷰 10)
+    const box = rule(ui, '.app-name-box');
+    for (const d of [/flex:\s*1 1 0/, /min-width:\s*0/, /container:\s*app-name \/ inline-size/]) expect(box).toMatch(d);
+    expect(layout).toMatch(/@container app-name \(max-width: [^)]+\) \{\s*\.app-name \{\s*clip-path: inset\(50%\);/);
     expect(rule(ui, '.toolbar-title')).toMatch(/flex:\s*none/);
     // 계정 단추(DC-03): 단추는 줄 수 있고 보이는 글은 말줄임
     expect(rule(ui, '.account-btn')).toMatch(/min-width:\s*0/);

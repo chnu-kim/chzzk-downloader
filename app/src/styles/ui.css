@@ -1300,6 +1300,15 @@
   color: var(--fg);
   font-weight: var(--weight-strong);
 }
+/* 앱 이름 자리(M5 리뷰 10): 남는 폭만 받는 상자(기준 0)라 계정 단추가 먼저 제 폭을 갖고 앱 이름이 먼저 준다(Y4-1).
+   상자가 글자 둘과 말줄임표보다 좁아지면 이름을 그리지 않는다: 'V'처럼 잘린 한 글자가 내용으로 보이지 않게.
+   숨김 규칙은 폭 쿼리라 layout.css에 있다(DL13). 접근 트리에는 남는다(clip-path만, 마크는 장식이라 이름은 이 한 번, T01.4) */
+.app-name-box {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  container: app-name / inline-size;
+}
 /* 툴바 계정 단추(DC-03 ②, 설정 › 계정 절로 가는 ghost 단추): 자리가 모자라면 글자만 말줄임으로 줄고 높이는 그대로다(UI 개편 Y4-1).
    단추의 이름은 글자 전체라 낭독은 줄지 않는다 */
 .account-btn {

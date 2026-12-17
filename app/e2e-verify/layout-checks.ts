@@ -1417,6 +1417,22 @@ export function installHelpers2(): void {
     }
     const start = bar.querySelector('.edge-start, .app-name');
     if (start) out.notes.push(`frame: 툴바 시작 x ${start.getBoundingClientRect().left.toFixed(1)}(${start.classList.contains('app-name') ? '앱 이름' : '[←]'}), 창 ${vw}`);
+    // 본문 한 줄 최대 글자 수(T02.3 기록, 실패 아님): 본문 열의 보이는 글자 노드마다 줄 상자(Range.getClientRects) 폭을
+    // 그 노드의 평균 글자 폭으로 나눈 값의 최댓값. 글자 폭 평균으로 센 추정치다(수치 추론)
+    let maxChars = 0;
+    const walker = document.createTreeWalker(col, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const len = (n.textContent ?? '').trim().length;
+      if (len < 2) continue;
+      const r = document.createRange();
+      r.selectNodeContents(n);
+      const rects = [...r.getClientRects()].filter((x) => x.width > 0 && x.height > 0);
+      const total = rects.reduce((sum, x) => sum + x.width, 0);
+      if (!total) continue;
+      const perChar = total / len;
+      for (const x of rects) maxChars = Math.max(maxChars, Math.round(x.width / perChar));
+    }
+    out.notes.push(`frame: 본문 한 줄 최대 글자 수(추정) ${maxChars}, 창 ${vw}`);
   };
 
   const run = (opts: { targets: string; regions?: { name: string; inside: string; outside: string; row?: string }[] }): Static2Result => {

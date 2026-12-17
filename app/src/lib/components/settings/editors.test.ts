@@ -12,6 +12,7 @@ vi.mock('../../api', () => ({
   editorsInvite: vi.fn(),
   editorsRemove: vi.fn(),
   delegationsLeave: vi.fn(),
+  authRetry: vi.fn(),
 }));
 
 const api = await import('../../api');
@@ -407,6 +408,28 @@ describe('계정 행 [다시 연결]·계정 절 포커스(DC-03 ②④)', () =>
     await show();
     expect(screen.queryByRole('button', { name: t('auth.reconnect') })).toBeNull();
     expect(screen.getByRole('button', { name: t('account.logout') })).toBeInTheDocument();
+  });
+
+  it('[다시 연결]을 누르면 authRetry를 부르고, 풀리면 토스트 없음 · 뒤에도 오프라인이면 auth.reconnectFailed 토스트(DC-03 ④)', async () => {
+    const user = userEvent.setup();
+    const offline = { offline: { since: SINCE, graceUntil: SINCE + 86400 } };
+    signIn(offline);
+    vi.mocked(api.editorsList).mockResolvedValue(list());
+    // 1) 다시 연결 성공: 오프라인이 풀린 상태가 온다
+    vi.mocked(api.authRetry).mockResolvedValueOnce({ ...signedInAs(A) });
+    const view = render(AccountSection);
+    await user.click(screen.getByRole('button', { name: t('auth.reconnect') }));
+    await waitFor(() => expect(api.authRetry).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole('button', { name: t('auth.reconnect') })).toBeNull());
+    expect(toasts.items.map((i) => i.message)).not.toContain(t('auth.reconnectFailed'));
+    view.unmount();
+    // 2) 뒤에도 오프라인: 실패 토스트
+    signIn(offline);
+    vi.mocked(api.authRetry).mockResolvedValueOnce({ ...signedInAs(A), ...offline });
+    render(AccountSection);
+    await user.click(screen.getByRole('button', { name: t('auth.reconnect') }));
+    await waitFor(() => expect(api.authRetry).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(toasts.items.map((i) => i.message)).toContain(t('auth.reconnectFailed')));
   });
 
   it('계정 절 포커스 요청(ui.focusAccount)을 한 번 받아 제목 h2로 옮기고 요청을 비운다. 첫 포커스는 [로그아웃…]이 아니다(T03.2·T03.8)', async () => {

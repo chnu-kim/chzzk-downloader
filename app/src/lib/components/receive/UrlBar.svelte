@@ -1,6 +1,7 @@
 <script lang="ts">
   // URL 입력줄(system/patterns.md §6.1·§7·§14.1). 붙여넣기는 곧바로 불러오고, 직접 입력은 Enter나 [불러오기].
   // 스크롤 영역 `.main` 안에서 위에 붙는다(sticky, J8). 카드와 `.main` 사이에 overflow를 두지 않아야 붙는다.
+  // 모양(.urlbar)은 ui.css에 있다: 좁은 레이아웃(layout.css)이 고정을 풀 수 있게(UI 개편 Y4)
   import { t } from '../../copy/ko';
   import { resolver } from '../../stores/resolve.svelte';
   import { ui } from '../../stores/ui.svelte';
@@ -80,18 +81,3 @@
   </Button>
 </form>
 
-<style>
-  .urlbar {
-    position: sticky;
-    top: 0;
-    z-index: var(--z-sticky);
-    display: flex;
-    gap: var(--gap-sibling);
-    padding-bottom: var(--space-8);
-    background: var(--bg);
-  }
-  .urlbar-field {
-    flex: 1;
-    min-width: 0;
-  }
-</style>

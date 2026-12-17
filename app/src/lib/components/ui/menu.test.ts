@@ -99,6 +99,16 @@ describe('Menu', () => {
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
   });
 
+  it('trigger="text"의 글자는 말줄임 칸(.menu-text) 하나에 있고, 줄어도 단추 이름은 글자 전체다(Y4)', () => {
+    render(Menu, { label: '계정 메뉴', trigger: 'text', text: '아주 긴 채널 이름', items: [{ id: 'out', label: '로그아웃', onclick: () => {} }] });
+    const trigger = screen.getByRole('button', { name: '아주 긴 채널 이름' });
+    const text = trigger.querySelector('.menu-text');
+    expect(text).toHaveTextContent('아주 긴 채널 이름');
+    // ▾는 말줄임 칸 밖에 있어 글자가 줄어도 남는다
+    expect(text?.querySelector('svg')).toBeNull();
+    expect(trigger.querySelector('svg')).not.toBeNull();
+  });
+
   it('Home·End·Tab, 바깥 누르기', async () => {
     const user = userEvent.setup();
     render(Menu, {

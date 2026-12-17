@@ -2006,6 +2006,22 @@ describe('영상 크기(monitorSize, RE-3)', () => {
     expect(h1px).toBe('225px');
   });
 
+  it('좁은 레이아웃이면 몸통이 스크롤 영역에서 빠지고(.flow) 레이어가 머리째 스크롤된다, 아니면 몸통만 스크롤(Y4)', async () => {
+    mount();
+    const body = document.querySelector('.fullsheet .body')!;
+    const monitor = document.querySelector('.monitor')!;
+    size(monitor, 400, 300);
+    roCallback!();
+    await waitFor(() => expect(box().style.width).not.toBe(''));
+    expect(body).not.toHaveClass('flow');
+    (document.querySelector('.fullsheet-probe') as HTMLElement).style.display = 'block';
+    roCallback!();
+    await waitFor(() => expect(body).toHaveClass('flow'));
+    (document.querySelector('.fullsheet-probe') as HTMLElement).style.display = '';
+    roCallback!();
+    await waitFor(() => expect(body).not.toHaveClass('flow'));
+  });
+
   it('ResizeObserver가 없으면(jsdom) inline 크기를 주지 않아 CSS가 폭 100%·16:9로 둔다', () => {
     vi.unstubAllGlobals();
     mount();

@@ -503,6 +503,12 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   padding: 0 var(--space-12) var(--space-12);
 }
 
+.menu-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;
@@ -620,6 +626,19 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
 .site-header > .col {
   padding-top: 0;
   padding-bottom: 0;
+}
+.urlbar {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  display: flex;
+  gap: var(--gap-sibling);
+  padding-bottom: var(--space-8);
+  background: var(--bg);
+}
+.urlbar-field {
+  flex: 1;
+  min-width: 0;
 }
 
 .row {
@@ -2483,4 +2502,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "91918cd7535b3850";
+export const SITE_CSS_HASH = "97c896a3ccdfb93f";

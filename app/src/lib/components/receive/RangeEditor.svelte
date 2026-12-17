@@ -829,8 +829,10 @@
       <Button variant="primary" kbd={shortcutText(platform.os, 'submit')} onclick={applyNow}>{t('rangeEditor.apply.label')}</Button>
     </div>
   </header>
-  <!-- 몸통: 머리 줄은 늘 보이고 이 안만 스크롤된다(VIDEO_MIN_H에 닿은 뒤·좁은 레이아웃) -->
-  <div class="body">
+  <!-- 몸통: 머리 줄은 늘 보이고 이 안만 스크롤된다(VIDEO_MIN_H에 닿은 뒤).
+       좁은 레이아웃(폭 600 미만·아주 크게)에서는 머리도 고정을 풀고 레이어 전체가 스크롤된다(UI 개편 Y4: 아주 크게 320×231에서
+       두 줄 부제 + 두 단추 줄의 머리가 높이를 다 먹어 몸통이 0이 됐다) -->
+  <div class="body" class:flow={narrowNow}>
     <span class="fullsheet-probe" aria-hidden="true" bind:this={probeEl}></span>
 
   <section class="monitor" aria-label={t('rangeEditor.track.video.label')} bind:this={monitorEl}>
@@ -1083,6 +1085,11 @@
     display: flex;
     flex-direction: column;
     overflow-y: auto;
+  }
+  /* 좁은 레이아웃: 몸통은 스크롤 영역이 아니다. 레이어(.fullsheet, layout.css)가 머리째 스크롤한다 */
+  .body.flow {
+    flex: none;
+    overflow-y: visible;
   }
   .titles {
     min-width: 0;

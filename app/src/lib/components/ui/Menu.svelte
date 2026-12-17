@@ -146,7 +146,7 @@
       onclick={() => (open ? hide() : show(0))}
       onkeydown={onTriggerKey}
     >
-      {text}
+      <span class="menu-text">{text}</span>
       <Icon name="chevron-down" size="sm" />
     </Button>
   {:else}

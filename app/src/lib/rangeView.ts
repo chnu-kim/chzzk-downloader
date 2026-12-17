@@ -116,10 +116,12 @@ export function follow(v: View, pos: number, L: number): View {
 /** 눈금 간격 후보(초) */
 const NICE_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200];
 
-/** 보이는 범위의 눈금 시각들(초). 간격은 한 칸이 `TICK_MIN_PX` 이상인 가장 작은 값 */
-export function ticks(v: View, w: number): number[] {
+/** 보이는 범위의 눈금 시각들(초). 간격은 한 칸이 `TICK_MIN_PX` 이상인 가장 작은 값.
+ *  눈금 글자가 `TICK_LABEL_PX`보다 넓으면(글자 크기 크게·아주 크게) 그만큼 칸도 넓혀 글자 사이 여백(24px)을 지킨다(UI 개편 Y4) */
+export function ticks(v: View, w: number, labelPx: number = TICK_LABEL_PX): number[] {
   if (!(v.span > 0) || !(w > 0)) return [];
-  const minStep = (TICK_MIN_PX / w) * v.span;
+  const minPx = Math.max(TICK_MIN_PX, labelPx + (TICK_MIN_PX - TICK_LABEL_PX));
+  const minStep = (minPx / w) * v.span;
   let step = NICE_STEPS.find((s) => s >= minStep);
   if (step == null) step = Math.ceil(minStep / 7200) * 7200;
   const out: number[] = [];
@@ -129,8 +131,8 @@ export function ticks(v: View, w: number): number[] {
 }
 
 /** 눈금 중 글자가 트랙 오른쪽 밖으로 넘치지 않는 것만(작은 폭에서 몸통이 가로로 스크롤되지 않게) */
-export function visibleTicks(v: View, w: number): number[] {
-  return ticks(v, w).filter((s) => xOfSecs(s, w, v) + TICK_LABEL_PX <= w);
+export function visibleTicks(v: View, w: number, labelPx: number = TICK_LABEL_PX): number[] {
+  return ticks(v, w, labelPx).filter((s) => xOfSecs(s, w, v) + labelPx <= w);
 }
 
 export interface WheelEventLike {

@@ -171,6 +171,9 @@
         <HomeView />
       {/if}
     </PageContainer>
+    <!-- 토스트가 떠 있는 동안 그 실제 높이만큼 바닥을 비운다: 큰 글자·좁은 창에서 여러 줄이 된 토스트도
+         마지막 행을 가리지 않는다(DC-61, Y4). 높이는 Toaster가 잰다 -->
+    {#if toasts.current !== null}<div class="toast-room" aria-hidden="true" style:--p="{toasts.height}px"></div>{/if}
   </main>
 </div>
 <!-- 대화상자: D1(창 닫기)·D3(이전 설정 찾음)·D4(로그아웃)·D5(업데이트)는 여기, D2(취소 확인)·D7(덮어쓰기)는 목록·카드 -->
@@ -200,10 +203,14 @@
   .main.has-card {
     scroll-padding-bottom: calc(var(--control-h) + 2 * var(--space-12) + var(--space-4));
   }
-  /* 토스트가 떠 있는 동안 마지막 행의 버튼이 가려지지 않게 바닥 여백(시각·포커스 모두) */
+  /* 토스트가 떠 있는 동안 마지막 행의 버튼이 가려지지 않게 바닥 여백(시각·포커스 모두).
+     시각 여백은 .toast-room(실제 토스트 높이) + 토스트 아래·위 가장자리 둘이다. 포커스 여백은 한 줄 토스트 기준 */
   .main.has-toast {
-    padding-bottom: calc(var(--row-h) + 2 * var(--edge));
+    padding-bottom: calc(2 * var(--edge));
     scroll-padding-bottom: calc(var(--row-h) + 2 * var(--edge));
+  }
+  .toast-room {
+    height: var(--p);
   }
   /* 둘이 함께면 더한다(has-toast의 값을 덮어쓰지 않는다) */
   .main.has-card.has-toast {

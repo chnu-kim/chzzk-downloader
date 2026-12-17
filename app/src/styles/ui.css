@@ -362,7 +362,9 @@
 .select {
   appearance: none;
   -webkit-appearance: none;
-  min-width: var(--hit-min);
+  /* 값이 한 글자(예: 동시 받기 "2")여도 화살표가 상자 가운데를 덮지 않는 폭: 가운데 ≤ 화살표 왼쪽 + 여유 4.
+     화살표가 글자 크기를 따라 커지므로(DC-86) 폭 하한도 아이콘 토큰에서 잰다(기본 52, 크게 60, 아주 크게 84. Y4) */
+  min-width: calc(2 * (var(--space-8) + var(--icon-sm)) + var(--space-4));
   max-width: 100%;
   text-overflow: ellipsis;
   min-height: var(--control-h);
@@ -643,6 +645,21 @@
 .menu-wrap {
   position: relative;
   display: inline-flex;
+  min-width: 0;
+}
+/* 글자 메뉴 단추(계정 메뉴): 자리가 모자라면 글자만 말줄임으로 줄고 ▾와 높이는 그대로다(UI 개편 Y4).
+   단추의 이름은 글자 전체라 낭독은 줄지 않는다 */
+.menu-wrap > .btn {
+  flex-shrink: 1;
+  min-width: 0;
+}
+.menu-wrap > .btn > .btn-label {
+  min-width: 0;
+}
+.menu-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .menu {
   position: absolute;
@@ -736,6 +753,9 @@
   inset: 0;
   z-index: var(--z-dialog);
   display: grid;
+  /* 칸이 내용 폭으로 늘지 않게 창 크기로 묶는다: 대화상자의 max-width·max-height(100% - 2 × 가장자리)가
+     창을 기준으로 풀린다(320×231·아주 크게에서도 네 변이 화면 안, DC-73 · Y4) */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   background: var(--scrim);
 }
@@ -1035,6 +1055,20 @@
 .card-body {
   padding: var(--space-16);
 }
+/* 홈 주소 입력줄(UrlBar): 스크롤 영역 .main 안에서 위에 붙는다(sticky, J8). 좁은 레이아웃에서는 풀린다(layout.css, Y4) */
+.urlbar {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  display: flex;
+  gap: var(--gap-sibling);
+  padding-bottom: var(--space-8);
+  background: var(--bg);
+}
+.urlbar-field {
+  flex: 1;
+  min-width: 0;
+}
 .card-footer {
   position: sticky;
   bottom: 0;
@@ -1141,23 +1175,34 @@
   background: var(--bg);
   border-bottom: 1px solid var(--separator);
 }
+/* 툴바는 어떤 폭·글자 크기에서도 한 줄이다(UI 개편 Y4). 자리가 모자라면 앱 이름이 먼저 말줄임으로 줄고
+   (창 제목 줄에 같은 이름이 있다), 그래도 모자라면 계정 메뉴의 채널 이름이 준다. [←]·제목 "설정"·[⚙]는 줄지 않는다 */
 .toolbar > .col {
   display: flex;
   flex: 1;
+  min-width: 0;
   align-items: center;
   gap: var(--gap-sibling);
 }
 .toolbar-end {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: var(--gap-sibling);
   margin-inline-start: auto;
 }
 .app-name {
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--fg);
   font-weight: var(--weight-strong);
 }
 .toolbar-title {
+  flex: none;
+  white-space: nowrap;
   color: var(--fg);
   font-size: var(--text-display);
   line-height: var(--leading-display);

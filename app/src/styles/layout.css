@@ -15,6 +15,10 @@
   .fullsheet-probe {
     display: block;
   }
+  /* 구간 편집 화면: 머리째 레이어 전체가 스크롤된다(머리 고정 해제, Y4). 두 축 auto = 옛 몸통 스크롤 영역과 같음(가로 hidden이면 가장자리 글자가 잘린 것으로 보인다) */
+  .fullsheet {
+    overflow: auto;
+  }
   /* FieldRow: 라벨이 컨트롤 위로(1열). 도움말·동작 칸도 같은 열 */
   .fieldrow {
     grid-template-columns: minmax(0, 1fr);
@@ -28,6 +32,7 @@
     min-height: 0;
   }
   .fieldrow-actions {
+    flex-wrap: wrap;
     margin-inline-start: 0;
   }
   .fieldrow-help {
@@ -39,9 +44,14 @@
     flex-direction: column;
     align-items: center;
   }
-  /* 카드 바닥 버튼 줄은 다음 줄로 접는다 */
+  /* 카드 바닥 버튼 줄은 다음 줄로 접는다. 주소 입력줄·카드 바닥 줄은 고정을 풀고 내용과 함께 흐른다(UI 개편 Y4:
+     좁은 창·아주 크게에서는 툴바 + 두 고정 줄이 높이를 먹고 큰 내용이 그 밑에 반쯤 가린다. 툴바는 한 줄로 남는다) */
   .card-footer {
     flex-wrap: wrap;
+    position: static;
+  }
+  .urlbar {
+    position: static;
   }
   /* 구간 편집 조작 줄: 첫 줄은 지금 시각 ↔ 전체 길이, 둘째 줄은 단추 일곱(coarse 40이면 두 줄로 접힌다) */
   .editor-controls {
@@ -70,6 +80,9 @@
 :root[data-text-scale="x-large"] .fullsheet-probe {
   display: block;
 }
+:root[data-text-scale="x-large"] .fullsheet {
+  overflow: auto;
+}
 :root[data-text-scale="x-large"] .fieldrow {
   grid-template-columns: minmax(0, 1fr);
   row-gap: var(--gap-label);
@@ -82,6 +95,7 @@
   min-height: 0;
 }
 :root[data-text-scale="x-large"] .fieldrow-actions {
+  flex-wrap: wrap;
   margin-inline-start: 0;
 }
 :root[data-text-scale="x-large"] .fieldrow-help {
@@ -94,6 +108,10 @@
 }
 :root[data-text-scale="x-large"] .card-footer {
   flex-wrap: wrap;
+  position: static;
+}
+:root[data-text-scale="x-large"] .urlbar {
+  position: static;
 }
 
 :root[data-text-scale="x-large"] .fullsheet-context {

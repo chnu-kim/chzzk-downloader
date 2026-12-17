@@ -211,6 +211,64 @@ describe('열과 스크롤 영역', () => {
     expect(css).toMatch(new RegExp(String.raw`\.main\.has-card\s*\{[^}]*scroll-padding-bottom:\s*calc\(${footer.replace(/[()+*]/g, '\\$&')}\)`));
     expect(css).toMatch(/\.main\.has-card\.has-toast\s*\{[^}]*scroll-padding-bottom:\s*calc\([^;]*var\(--row-h\)[^;]*var\(--control-h\)/);
   });
+
+  it('토스트가 떠 있는 동안 .main 끝에 실제 토스트 높이만큼의 빈 자리가 있다(DC-61·Y4)', async () => {
+    start(dto({ state: 'disabled' }));
+    render(App);
+    await screen.findByLabelText(t('url.label'));
+    const main = screen.getByRole('main');
+    expect(main.querySelector('.toast-room')).toBeNull();
+    toasts.push(t('action.copied'), 'copied');
+    await waitFor(() => expect(main.querySelector('.toast-room')).not.toBeNull());
+    const room = main.querySelector<HTMLElement>('.toast-room')!;
+    // 열(.col) 뒤 마지막 자식이고 보조 기술에 읽히지 않는다
+    expect(main.firstElementChild).toHaveClass('col');
+    expect(main.lastElementChild).toBe(room);
+    expect(room).toHaveAttribute('aria-hidden', 'true');
+    // 높이는 Toaster가 잰 값(jsdom에서는 0)을 --p로 받는다
+    toasts.height = 87;
+    await waitFor(() => expect(room.style.getPropertyValue('--p')).toBe('87px'));
+    toasts.clear();
+    await waitFor(() => expect(main.querySelector('.toast-room')).toBeNull());
+  });
+});
+
+describe('좁은 창·큰 글자(UI 개편 Y4)', () => {
+  const ui = readFileSync(resolve(__dirname, '../../../styles/ui.css'), 'utf8');
+  const layout = readFileSync(resolve(__dirname, '../../../styles/layout.css'), 'utf8');
+  const rule = (css: string, sel: string) => {
+    const at = css.indexOf(`${sel} {`);
+    expect(at, sel).toBeGreaterThanOrEqual(0);
+    return css.slice(at, css.indexOf('}', at));
+  };
+
+  it('툴바는 한 줄: 열·끝 칸이 줄 수 있고 앱 이름은 말줄임, 제목 "설정"은 줄지 않는다', () => {
+    expect(rule(ui, '.toolbar > .col')).toMatch(/min-width:\s*0/);
+    expect(rule(ui, '.toolbar-end')).toMatch(/min-width:\s*0/);
+    const name = rule(ui, '.app-name');
+    for (const d of [/min-width:\s*0/, /overflow:\s*hidden/, /text-overflow:\s*ellipsis/, /white-space:\s*nowrap/]) expect(name).toMatch(d);
+    expect(rule(ui, '.toolbar-title')).toMatch(/flex:\s*none/);
+    expect(rule(ui, '.menu-text')).toMatch(/text-overflow:\s*ellipsis/);
+  });
+
+  it('좁은 레이아웃 두 블록 모두 주소 입력줄·카드 바닥 줄 고정을 풀고 편집 화면 레이어가 스크롤되며 폼 행 동작은 줄을 바꾼다', () => {
+    const narrow = layout.slice(layout.indexOf('@media (max-width: 599px)'), layout.indexOf(':root[data-text-scale="x-large"]'));
+    expect(narrow).toMatch(/\.urlbar \{\s*position: static;/);
+    expect(narrow).toMatch(/\.card-footer \{[^}]*position: static;/);
+    expect(narrow).toMatch(/\.fullsheet \{\s*overflow: auto;/);
+    expect(narrow).toMatch(/\.fieldrow-actions \{[^}]*flex-wrap: wrap;/);
+    expect(rule(layout, ':root[data-text-scale="x-large"] .urlbar')).toMatch(/position: static/);
+    expect(rule(layout, ':root[data-text-scale="x-large"] .card-footer')).toMatch(/position: static/);
+    expect(rule(layout, ':root[data-text-scale="x-large"] .fullsheet')).toMatch(/overflow: auto/);
+    expect(rule(layout, ':root[data-text-scale="x-large"] .fieldrow-actions')).toMatch(/flex-wrap: wrap/);
+    // 기본 레이아웃은 그대로 고정
+    expect(rule(ui, '.urlbar')).toMatch(/position: sticky/);
+    expect(rule(ui, '.card-footer')).toMatch(/position: sticky/);
+  });
+
+  it('대화상자 층(.scrim)의 칸은 창 크기에 묶인다(대화상자 max-width·max-height가 창 기준)', () => {
+    expect(rule(ui, '.scrim')).toMatch(/grid-template:\s*minmax\(0, 1fr\) \/ minmax\(0, 1fr\)/);
+  });
 });
 
 describe('툴바 구성 표', () => {

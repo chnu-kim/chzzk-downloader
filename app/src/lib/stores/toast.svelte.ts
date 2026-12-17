@@ -57,6 +57,11 @@ function isKept(i: ToastItem): boolean {
 export class ToastStore {
   /** 지금 보이는 것 + 대기열, 보일 순서대로(items[0]이 보이는 것). 대체된 정보 토스트는 빠진다 */
   items: ToastItem[] = $state([]);
+  /**
+   * 보이는 토스트의 실제 높이(px, Toaster가 잰다). 토스트가 떠 있는 동안 스크롤 영역 아래에 이만큼 자리를 비워
+   * 마지막 행이 토스트에 가리지 않게 한다(DC-61 "아래 여백은 실제 토스트 높이", Y4: 큰 글자·좁은 창에서 토스트가 여러 줄)
+   */
+  height = $state(0);
   #next = 1;
   #timeouts = new Map<number, number>();
   #onclose = new Map<number, (reason: ToastCloseReason) => unknown>();

@@ -140,6 +140,25 @@ describe('눈금(시험 2)', () => {
     expect([...track.querySelectorAll('.tick')].map((e) => e.textContent?.trim())).toEqual(want.map((s) => formatClock(s)));
     expect(want[0]).toBeGreaterThanOrEqual(200);
   });
+
+  it('눈금 글자가 상수보다 넓으면(큰 글자) 잰 폭(왼쪽 + 폭 + 1)으로 간격·자르기를 정한다, 표지는 눈금이 아니다(Y4)', () => {
+    const probe = (el: HTMLElement) => el.classList.contains('tick-probe');
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return probe(this) ? 99 : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (this: HTMLElement) {
+      return probe(this) ? 4 : 0;
+    });
+    const { track } = setup();
+    const want = visibleTicks(fullView(600), 600, 104);
+    expect(want.length).toBeLessThan(visibleTicks(fullView(600), 600).length);
+    const got = [...track.querySelectorAll('.tick')].map((e) => e.textContent?.trim());
+    expect(got).toEqual(want.map((s) => formatClock(s)));
+    // 표지는 가장 긴 눈금 글자(전체 길이)이고 눈금 칸 안에서 보이지 않는다(칸 전체가 aria-hidden)
+    const p = track.querySelector<HTMLElement>('.tick-probe')!;
+    expect(p).toHaveTextContent(formatClock(600));
+    expect(p.closest('[aria-hidden="true"]')).not.toBeNull();
+  });
 });
 
 describe('손잡이 ARIA(시험 3)', () => {

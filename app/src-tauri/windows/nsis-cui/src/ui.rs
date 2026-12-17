@@ -2055,7 +2055,9 @@ impl Ui {
     fn child_rect(&self, e: &El) -> RECT {
         let s = self.s_();
         let rr = match e.kind {
-            K::Button { .. } | K::Expander { .. } if !self.hc() => e.r.inflate(4.0),
+            // 단추 자식 창은 면보다 4 DIP 크다(포커스 링 자리, focus_ring). 고대비도 c2feb93a부터 면을 직접 그리고(e.r 기준)
+            // 바깥 실선 링을 그리므로 같은 여백을 둔다(v8 리뷰 hc/focus/dotted-1px)
+            K::Button { .. } | K::Expander { .. } => e.r.inflate(4.0),
             // 고대비는 표준 확인란이 그린다: 상자를 행 왼쪽 16(sw.x)에 두고, 오른쪽 1px을 비워
             // 카드 테두리·구분선을 덮지 않는다(r1 실측: 상자가 카드 가장자리에 붙고 카드 아래 테두리가 가려졌다)
             // 높이는 상자 줄(sw 위 4 ~ 아래 2)만: 아래 도움말 글(데이터 지우기)을 덮지 않는다
@@ -2967,6 +2969,7 @@ impl Ui {
         };
         let lw = s.round().max(1.0);
         let focus = self.focus_visible(h);
+        let ring = self.pal.focus;
         let font = self.fonts.body;
         let label = get_text(h);
         let chev = self
@@ -3010,14 +3013,20 @@ impl Ui {
             };
             gfx::draw_line(dc, font, &label, &trc, ink, flags);
             if focus {
-                let d = (3.0 * lw) as i32;
-                let fr = RECT {
-                    left: fx as i32 + d,
-                    top: fy as i32 + d,
-                    right: (fx + fw) as i32 - d,
-                    bottom: (fy + fh) as i32 - d,
-                };
-                unsafe { DrawFocusRect(dc, &fr) };
+                // 고대비도 라이트·다크와 같은 바깥 실선 링(굵기 ceil(2×배율), 간격 focus_ring)을 시스템 글자 색
+                // (COLOR_WINDOWTEXT, 바탕 COLOR_WINDOW와 짝으로 대비가 보장된다)으로 그린다. 예전 DrawFocusRect는 1px 점선이라
+                // 결정 27 목표(2px, WCAG 2.4.13)에 못 미쳤고 면을 직접 칠하므로 2.4.13 예외에도 들지 않는다(v8 리뷰 hc/focus/dotted-1px)
+                let (g, rw) = focus_ring(s);
+                let cv = Canvas::new(dc);
+                cv.stroke_round(
+                    fx - g - rw,
+                    fy - g - rw,
+                    fw + 2.0 * (g + rw),
+                    fh + 2.0 * (g + rw),
+                    0.0,
+                    rw,
+                    ring,
+                );
             }
         });
         CDRF_SKIPDEFAULT as isize
@@ -3071,6 +3080,7 @@ impl Ui {
         let pressed = (cd.uItemState & CDIS_SELECTED) != 0
             || unsafe { (SendMessageW(h, BM_GETSTATE, 0, 0) as u32 & BST_PUSHED) != 0 };
         let focus = self.focus_visible(h);
+        let ring = self.pal.focus;
         let face = self.pal.surface;
         let ink = if blocked {
             theme::from_colorref(unsafe { GetSysColor(COLOR_GRAYTEXT as _) })
@@ -3113,14 +3123,25 @@ impl Ui {
             }
             gfx::draw_line(dc, font, &label, &lab, ink, DT_LEFT | DT_VCENTER);
             if focus {
-                let tw = gfx::text_width(dc, font, &label);
-                let fr = RECT {
-                    left: lab.left - 2,
-                    top: lab.top - 1,
-                    right: (lab.left + tw + 2).min(lab.right),
-                    bottom: lab.bottom + 1,
-                };
-                unsafe { DrawFocusRect(dc, &fr) };
+                // 라이트·다크(9508af5d)와 같은 규칙: 상자 칸과 라벨을 함께 감싸는 바깥 실선 링, 색은 시스템 글자 색(v8 리뷰
+                // hc/29-focus-ring/secondary-button-and-checkbox)
+                let tw = gfx::text_width(dc, font, &label) as f32;
+                let (g, rw) = focus_ring(s);
+                // 고대비 확인란 자식 창은 상자 칸(sw) 둘레 여백이 2~4 DIP뿐이라 표준 글리프(13 DIP, gr) 둘레에 링을 그린다:
+                // 링 바깥(간격 + 굵기 = 4 DIP 이하)이 sw보다 0.5 DIP만 나가 자식 창 안에 들어간다
+                let (bx, by) = (gr.left as f32, gr.top as f32);
+                let bh = (gr.bottom - gr.top) as f32;
+                let right = (lab.left as f32 + tw + g + rw).min(w as f32 - 1.0);
+                let cv = Canvas::new(dc);
+                cv.stroke_round(
+                    bx - g - rw,
+                    by - g - rw,
+                    right - (bx - g - rw),
+                    bh + 2.0 * (g + rw),
+                    0.0,
+                    rw,
+                    ring,
+                );
             }
         });
         CDRF_SKIPDEFAULT as isize

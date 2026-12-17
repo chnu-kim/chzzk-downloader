@@ -383,6 +383,22 @@ Var CUI_Exit      ; 종료 코드
   LangString webview2InstallError ${LANG_KOREAN} "앱에 필요한 WebView2를 설치하지 못했어요."
   LangString webview2InstallSuccess ${LANG_KOREAN} "WebView2를 설치했어요"
   LangString deleteAppData ${LANG_KOREAN} "앱 데이터도 지우기"
+  ; MUI 표준 진행 페이지 머리글(Korean.nsh 원문 "설치중"·"$(^NameDA)(을)를 …"·"설치 완료"·"설치가 성공적으로 완료되었습니다.").
+  ; 화면 설치는 cui가 덮어 보이지 않고, 플러그인을 못 쓰는 대체 경로(CUI_Plain)와 사용자가 직접 부른 제거기 /P에서만 보인다.
+  ; 진행 중 머리글만 조각으로 두고, 부제·끝·취소 머리글은 공백 한 칸으로 비운다(빈 ""은 makensis가 '설정 안 됨'으로 본다).
+  ; 섹션은 실패해도 Abort하지 않아 끝 머리글이 실패 때도 잠깐 보이므로 '완료'라고 쓰지 않는다. 실패는 결과 페이지가 머리글을 다시 쓴다
+  LangString MUI_TEXT_INSTALLING_TITLE ${LANG_KOREAN} "설치 중"
+  LangString MUI_TEXT_INSTALLING_SUBTITLE ${LANG_KOREAN} " "
+  LangString MUI_TEXT_FINISH_TITLE ${LANG_KOREAN} " "
+  LangString MUI_TEXT_FINISH_SUBTITLE ${LANG_KOREAN} " "
+  LangString MUI_TEXT_ABORT_TITLE ${LANG_KOREAN} " "
+  LangString MUI_TEXT_ABORT_SUBTITLE ${LANG_KOREAN} " "
+  LangString MUI_UNTEXT_UNINSTALLING_TITLE ${LANG_KOREAN} "제거 중"
+  LangString MUI_UNTEXT_UNINSTALLING_SUBTITLE ${LANG_KOREAN} " "
+  LangString MUI_UNTEXT_FINISH_TITLE ${LANG_KOREAN} " "
+  LangString MUI_UNTEXT_FINISH_SUBTITLE ${LANG_KOREAN} " "
+  LangString MUI_UNTEXT_ABORT_TITLE ${LANG_KOREAN} " "
+  LangString MUI_UNTEXT_ABORT_SUBTITLE ${LANG_KOREAN} " "
   !pragma warning pop
 !macroend
 
@@ -918,9 +934,15 @@ Var CUI_Exit      ; 종료 코드
         ${EndIf}
         Abort
       ${EndIf}
+      ; 머리글이 끝 머리글(빈칸)로 남지 않게 실패 제목을 머리글에 쓰고, 본문은 코드 줄만 둔다
+      ${If} $CUI_Mode == "update"
+        !insertmacro MUI_HEADER_TEXT "$(cuiFailUpdate)" " "
+      ${Else}
+        !insertmacro MUI_HEADER_TEXT "$(cuiFailInstall)" " "
+      ${EndIf}
       nsDialogs::Create 1018
       Pop $0
-      ${NSD_CreateLabel} 0 0 100% 24u "$(cuiFailInstall)$\n$(cuiPlainCode)$CUI_Err"
+      ${NSD_CreateLabel} 0 0 100% 12u "$(cuiPlainCode)$CUI_Err"
       Pop $0
       nsDialogs::Show
       Return
@@ -1215,9 +1237,10 @@ Var CUI_Exit      ; 종료 코드
       ${If} $CUI_Err == ""
         Abort
       ${EndIf}
+      !insertmacro MUI_HEADER_TEXT "$(cuiUnFailed)" " "
       nsDialogs::Create 1018
       Pop $0
-      ${NSD_CreateLabel} 0 0 100% 24u "$(cuiUnFailed)$\n$(cuiPlainCode)$CUI_Err"
+      ${NSD_CreateLabel} 0 0 100% 12u "$(cuiPlainCode)$CUI_Err"
       Pop $0
       nsDialogs::Show
       Return

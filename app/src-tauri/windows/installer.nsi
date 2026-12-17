@@ -87,7 +87,12 @@ Var WixMode
 Var OldMainBinaryName
 
 Name "${PRODUCTNAME}"
-BrandingText "${COPYRIGHT}"
+; (installer-ui.nsh) 표준 창 아래 상표 글자를 비운다. COPYRIGHT가 비면 NSIS는 "Nullsoft Install System"을 쓰므로 공백 한 칸.
+; 표준 창은 플러그인을 못 쓰는 대체 경로에서만 보인다(결정 19)
+BrandingText " "
+; (installer-ui.nsh) 표준 진행 페이지의 [자세히 보기]·세부 목록을 두지 않는다(섹션이 SetDetailsPrint none이라 늘 빈 목록이다)
+ShowInstDetails nevershow
+ShowUninstDetails nevershow
 OutFile "${OUTFILE}"
 
 ; We don't actually use this value as default install path,
@@ -355,6 +360,13 @@ Function PageLeaveReinstall
 
   ; In update mode, always proceeds without uninstalling
   ${If} $UpdateMode = 1
+    Goto reinst_done
+  ${EndIf}
+
+  ; (installer-ui.nsh) passive에는 라디오 단추가 없다($R2는 창이 아니라 글이라 NSD_GetState가 0). 템플릿은 그래서
+  ; 같은 버전 /P를 '제거 후 설치'로 보내 제거기 /P의 MUI 표준 창이 설치 창 대신 떴다. 화면 설치의 [다시 설치]처럼
+  ; 지우지 않고 덮어 설치한다(더 높거나 낮은 버전 /P는 템플릿도 그대로 덮어 설치한다). 옛 MSI 이전은 위에서 따로 간다
+  ${If} $PassiveMode = 1
     Goto reinst_done
   ${EndIf}
 

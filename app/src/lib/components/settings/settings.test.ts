@@ -57,6 +57,11 @@ const base: SettingsDto = {
   fileNameTemplate: null,
   totalRateLimit: null,
   jobRateLimit: null,
+  notifyCompleted: true,
+  notifyProblems: true,
+  askDownloadFolder: false,
+  lastAskFolder: null,
+  rateWindow: { enabled: false, start: 480, end: 1200, totalRateLimit: null },
 };
 
 const info: AppInfo = {
@@ -68,6 +73,7 @@ const info: AppInfo = {
   defaultDownloadFolder: '/Users/me/Movies/VOD Clip Downloader',
   features: { auth: false },
   legacyCandidate: null,
+  crashReportAuto: false,
   platform: 'macos',
   osVersion: '15.1.0',
   arch: 'aarch64',

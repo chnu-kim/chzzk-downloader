@@ -20,16 +20,19 @@ use std::time::Duration;
 use chzzk_core::download::MAX_CONCURRENCY;
 use chzzk_core::mpd::AUDIO_QUALITY_ID;
 use chzzk_core::naming::{DEFAULT_TEMPLATE, parse_template};
-use chzzk_core::settings::{MAX_RECENT_VODS, SETTINGS_FILE, normalize_rate_limit};
+use chzzk_core::settings::{
+    MAX_RECENT_VODS, MINUTES_PER_DAY, SETTINGS_FILE, local_minute_of_day, normalize_rate_limit,
+};
 use chzzk_core::{
-    Chzzk, ClientConfig, ContentRef, CredentialStore, NaverCookies, PlaybackKind, RecentKind,
-    SettingsStore, TextScale, Theme, UserSettings, add_recent_vod_with, parse_content_url,
+    Chzzk, ClientConfig, ContentRef, CredentialStore, NaverCookies, PlaybackKind, RateWindow,
+    RecentKind, SettingsStore, TextScale, Theme, UserSettings, add_recent_vod_with,
+    parse_content_url,
 };
 
 use crate::backend::Backend;
 use crate::dto::{
     EnqueueRequest, FileNameTemplatePreview, JobDto, LegacyCandidate, LegacyImportDto, Nullable,
-    RecentVodDto, ResolvedDto, SettingsDto, SettingsPatch,
+    RateWindowDto, RateWindowPatch, RecentVodDto, ResolvedDto, SettingsDto, SettingsPatch,
 };
 use crate::error::AppError;
 use crate::manager::{ClientFn, DownloadManager, JobDefaults, MAX_PARALLEL, MIN_PARALLEL};
@@ -45,6 +48,14 @@ pub const LEGACY_FOLDER_NAME: &str = "치지직";
 
 /// 앱의 진행률 콜백 간격(§3).
 pub const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
+
+/// 프런트가 보내는 현지 오프셋(분, 현지 − UTC)의 절댓값 상한. 실제 시간대는 UTC−12~UTC+14라 ±14시간 밖은
+/// 잘못된 값으로 거부한다(f7 DC-F7.10, app.md 구현 중 변경 147).
+pub const MAX_LOCAL_OFFSET_MINUTES: i32 = 14 * 60;
+
+/// 시간대별 속도 제한의 경계 통과를 셸이 다시 보는 주기(DC-F7.3 "경계 뒤 2초 안 반영"). 앱 셸이 이 주기로
+/// `SettingsService::apply_rate_limits`를 부른다.
+pub const RATE_WINDOW_TICK: Duration = Duration::from_secs(1);
 
 /// 앱 폴더.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -138,6 +149,8 @@ pub struct SettingsService {
     legacy: Mutex<Option<Candidate>>,
     /// 쿠키에 닿는 변경(사용 여부·저장·삭제·가져오기)을 줄 세운다
     ops: Mutex<()>,
+    /// 프런트가 마지막으로 보낸 현지 오프셋(분). 아직 못 받았으면 `None`이고 시간대는 꺼짐 취급이다(DC-F7.10)
+    local_offset: Mutex<Option<i32>>,
 }
 
 impl fmt::Debug for SettingsService {
@@ -207,6 +220,7 @@ impl SettingsService {
             default_download: paths.default_download.clone(),
             legacy: Mutex::new(candidate),
             ops: Mutex::new(()),
+            local_offset: Mutex::new(None),
         })
     }
 
@@ -218,6 +232,24 @@ impl SettingsService {
     /// `get_settings`.
     pub fn get(&self) -> SettingsDto {
         self.dto(&self.store.get())
+    }
+
+    /// 크래시 보고 자동 보내기가 유효한가(f2 DC-F2.5: 켜짐 + 지금 고지 판 이상). `AppInfo`·송신 모듈이 읽는다.
+    pub fn crash_report_auto(&self) -> bool {
+        self.store.get().crash_report_auto_effective()
+    }
+
+    /// 크래시 보고 자동 보내기를 켜거나 끈다. 켜면 동의한 고지 판(`CRASH_CONSENT_REV`)을 함께 적고, 끄면 판은 그대로
+    /// 둔다(다시 켜려면 어차피 동의를 거친다). 이 두 키를 쓰는 길은 이것 하나다(일반 설정 패치에 없다, DC-F2.5 개정 3).
+    pub fn set_crash_report_auto(&self, on: bool) -> Result<(), AppError> {
+        let _ops = lock(&self.ops);
+        self.store.update(|s| {
+            s.crash_report_auto = on;
+            if on {
+                s.crash_report_consent_rev = chzzk_core::CRASH_CONSENT_REV;
+            }
+        })?;
+        Ok(())
     }
 
     /// 지금 클라이언트. 작업은 시작할 때 한 번 받아 끝까지 쓴다.
@@ -239,6 +271,18 @@ impl SettingsService {
     /// 실제로 쓰는 저장 폴더: 설정 폴더, 없으면 기본 폴더.
     pub fn effective_download_folder(&self) -> PathBuf {
         effective_folder(&self.store.get(), &self.default_download)
+    }
+
+    /// 폴더 선택 창의 시작 폴더(f5 DC-F5.5). `initial`이 없거나 비면 `None`(지금처럼 OS가 정한다: 옛 설정 가져오기
+    /// 창이 그렇게 부른다). 전체 경로의 있는 폴더면 그대로, 아니면(지운 폴더·파일·상대 경로) 기본 저장 폴더이고
+    /// 그것도 없는 폴더면 `None`이다(창 라이브러리가 잘못된 경로를 조용히 무시하므로 여기서 거른다).
+    pub fn folder_dialog_start(&self, initial: Option<&str>) -> Option<PathBuf> {
+        let dir = Path::new(initial.map(str::trim).filter(|d| !d.is_empty())?);
+        if dir.is_absolute() && dir.is_dir() {
+            return Some(dir.to_path_buf());
+        }
+        let fallback = self.effective_download_folder();
+        fallback.is_dir().then_some(fallback)
     }
 
     /// 작업을 추가할 때 설정에서 오는 값.
@@ -299,7 +343,17 @@ impl SettingsService {
             Nullable::Clear => Some(None),
             Nullable::Set(s) => Some(normalize_template(&s)?),
         };
+        let last_ask = match patch.last_ask_folder {
+            Nullable::Keep => None,
+            Nullable::Clear => Some(None),
+            Nullable::Set(s) => Some(Some(absolute_dir(&s, "고른 폴더")?)),
+        };
         let current = self.store.get();
+        let window = match &patch.rate_window {
+            None => None,
+            Some(p) => Some(patched_window(&current.rate_window, p)?),
+        };
+        let before = effective_folder(&current, &self.default_download);
         // 실제로 쿠키를 보내는지와 비교한다. 설정은 켜짐인데 저장 쿠키를 못 읽어 쿠키 없이 시작했으면
         // `true` 패치가 쿠키를 다시 읽어 바꿔 끼운다(조용한 무시가 되지 않게).
         let sending = current.use_naver_cookies && self.sending_cookies();
@@ -360,6 +414,26 @@ impl SettingsService {
             }
             apply_rate_limit(&mut s.total_rate_limit, &patch.total_rate_limit);
             apply_rate_limit(&mut s.job_rate_limit, &patch.job_rate_limit);
+            if let Some(w) = window {
+                s.rate_window = w;
+            }
+            if let Some(on) = patch.notify_completed {
+                s.notify_completed = on;
+            }
+            if let Some(on) = patch.notify_problems {
+                s.notify_problems = on;
+            }
+            if let Some(on) = patch.ask_download_folder {
+                s.ask_download_folder = on;
+            }
+            // 기본 저장 폴더가 실제로 바뀌면 묻기 창 마지막 폴더를 비운다(DC-F5.5). 같은 패치가 마지막 폴더를
+            // 함께 주면 그 값이 이긴다(화면이 방금 고른 값).
+            if effective_folder(s, &self.default_download) != before {
+                s.last_ask_folder = None;
+            }
+            if let Some(f) = last_ask {
+                s.last_ask_folder = f;
+            }
         })?;
         if let Some(c) = new_client {
             self.swap(c);
@@ -370,17 +444,79 @@ impl SettingsService {
     /// `update`한 뒤 동시 작업 수를 매니저에 반영한다(늘리면 바로 대기 작업이 시작된다).
     ///
     /// 저장과 반영을 `ops` 잠금 하나 안에서 해, 동시에 온 패치가 저장 순서와 다른 순서로 매니저에
-    /// 반영되지 않게 한다(매니저 값 = 마지막으로 저장된 값).
+    /// 반영되지 않게 한다(매니저 값 = 마지막으로 저장된 값의 지금 시각 effective, f7 DC-F7.3).
+    ///
+    /// 합계 상한은 저장값이 아니라 지금 현지 시각의 effective 값이다(시간대 안이면 시간대 값, DC-F7.3).
     pub fn update_and_apply<B: Backend>(
         &self,
         patch: SettingsPatch,
         manager: &DownloadManager<B>,
     ) -> Result<SettingsDto, AppError> {
+        self.update_and_apply_at(patch, manager, unix_now())
+    }
+
+    /// `update_and_apply`를 시각 `now_secs`(unix 초)로 한다(시험이 시각을 주입한다).
+    pub fn update_and_apply_at<B: Backend>(
+        &self,
+        patch: SettingsPatch,
+        manager: &DownloadManager<B>,
+        now_secs: i64,
+    ) -> Result<SettingsDto, AppError> {
         let ops = lock(&self.ops);
         let dto = self.update_locked(&ops, patch)?;
         manager.set_max_parallel(dto.max_parallel_downloads);
-        manager.set_rate_limits(dto.total_rate_limit, dto.job_rate_limit);
+        let total = self.effective_total_at(&self.store.get(), now_secs);
+        manager.set_rate_limits(total, dto.job_rate_limit);
         Ok(dto)
+    }
+
+    /// 프런트가 보낸 현지 오프셋(분, 현지 − UTC)을 받아 두고 합계 상한을 다시 맞춘다(`set_local_offset`, DC-F7.10).
+    /// 절댓값이 `MAX_LOCAL_OFFSET_MINUTES`를 넘으면 `invalidInput`이고 받아 둔 값은 그대로다.
+    pub fn set_local_offset_at<B: Backend>(
+        &self,
+        minutes: i32,
+        manager: &DownloadManager<B>,
+        now_secs: i64,
+    ) -> Result<(), AppError> {
+        if minutes.unsigned_abs() > MAX_LOCAL_OFFSET_MINUTES.unsigned_abs() {
+            return Err(AppError::invalid_input(
+                "현지 시간대 오프셋이 범위 밖입니다",
+            ));
+        }
+        let _ops = lock(&self.ops);
+        *lock(&self.local_offset) = Some(minutes);
+        self.apply_locked(manager, now_secs);
+        Ok(())
+    }
+
+    /// 지금 현지 시각으로 매니저 속도 상한을 다시 맞춘다(시간대 경계 통과, `RATE_WINDOW_TICK`마다). 맞춘 합계 상한을 돌려준다.
+    pub fn apply_rate_limits<B: Backend>(&self, manager: &DownloadManager<B>) -> Option<u64> {
+        self.apply_rate_limits_at(manager, unix_now())
+    }
+
+    /// `apply_rate_limits`를 시각 `now_secs`(unix 초)로 한다.
+    pub fn apply_rate_limits_at<B: Backend>(
+        &self,
+        manager: &DownloadManager<B>,
+        now_secs: i64,
+    ) -> Option<u64> {
+        let _ops = lock(&self.ops);
+        self.apply_locked(manager, now_secs)
+    }
+
+    /// `ops` 잠금을 쥔 채 부른다: 패치 저장과 경계 반영이 엇갈려 옛 값을 다시 넣지 않게 한다.
+    fn apply_locked<B: Backend>(&self, manager: &DownloadManager<B>, now_secs: i64) -> Option<u64> {
+        let s = self.store.get();
+        let total = self.effective_total_at(&s, now_secs);
+        manager.set_rate_limits(total, s.job_rate_limit);
+        total
+    }
+
+    /// 시각 `now_secs`의 합계 상한(DC-F7.3): 시간대가 켜져 있고 현지 시각이 그 안이면 시간대 값, 아니면 저장값.
+    /// 현지 오프셋을 아직 못 받았으면 시간대 꺼짐 취급이다(DC-F7.10).
+    pub fn effective_total_at(&self, s: &UserSettings, now_secs: i64) -> Option<u64> {
+        let minute = (*lock(&self.local_offset)).map(|o| local_minute_of_day(now_secs, o));
+        s.rate_window.effective_total(s.total_rate_limit, minute)
     }
 
     /// `set_naver_cookies`. 앞뒤 공백을 지우고 둘 다 있어야 한다. 저장된 쿠키가 없던 상태(깨진 파일 포함)에서
@@ -484,7 +620,12 @@ impl SettingsService {
         let has_cookies = cookies.is_some();
         let saved = self.store.update(|s| {
             if old.download_folder.is_some() {
+                // 기본 저장 폴더가 바뀌면 묻기 창 마지막 폴더를 비운다(DC-F5.5)
+                let before = effective_folder(s, &self.default_download);
                 s.download_folder.clone_from(&old.download_folder);
+                if effective_folder(s, &self.default_download) != before {
+                    s.last_ask_folder = None;
+                }
             }
             if has_cookies {
                 s.use_naver_cookies = old.use_naver_cookies;
@@ -635,6 +776,11 @@ impl SettingsService {
             file_name_template: s.file_name_template.clone(),
             total_rate_limit: s.total_rate_limit,
             job_rate_limit: s.job_rate_limit,
+            notify_completed: s.notify_completed,
+            notify_problems: s.notify_problems,
+            ask_download_folder: s.ask_download_folder,
+            last_ask_folder: s.last_ask_folder.as_deref().map(path_string),
+            rate_window: RateWindowDto::from(&s.rate_window),
         }
     }
 
@@ -749,6 +895,35 @@ fn normalize_template(s: &str) -> Result<Option<String>, AppError> {
 }
 
 /// 속도 상한 패치 한 칸: 키 없음 = 그대로, `null` = 끔, 수 = `normalize_rate_limit`(0은 끔, 최소 미만은 최소).
+/// 시간대 패치를 지금 값에 적용한 결과(DC-F7.2). 시각이 0~1439 밖이거나 결과의 시작과 끝이 같으면 `invalidInput`
+/// (화면은 상대 값과 같은 선택지를 막으므로 가드다). 시간대 값은 `total_rate_limit`과 같은 규칙이다.
+fn patched_window(current: &RateWindow, p: &RateWindowPatch) -> Result<RateWindow, AppError> {
+    let mut w = current.clone();
+    for (slot, v) in [(&mut w.start, p.start), (&mut w.end, p.end)] {
+        if let Some(n) = v {
+            if n >= MINUTES_PER_DAY {
+                return Err(AppError::invalid_input("시간대 시각이 범위 밖입니다"));
+            }
+            *slot = n;
+        }
+    }
+    if w.start == w.end {
+        return Err(AppError::invalid_input(
+            "시간대의 시작과 끝은 같을 수 없습니다",
+        ));
+    }
+    if let Some(on) = p.enabled {
+        w.enabled = on;
+    }
+    apply_rate_limit(&mut w.total_rate_limit, &p.total_rate_limit);
+    Ok(w)
+}
+
+/// 지금 unix 초(시계가 1970년 앞이면 0).
+fn unix_now() -> i64 {
+    i64::try_from(crate::jobs::now_secs()).unwrap_or(i64::MAX)
+}
+
 fn apply_rate_limit(slot: &mut Option<u64>, patch: &Nullable<u64>) {
     match patch {
         Nullable::Keep => {}

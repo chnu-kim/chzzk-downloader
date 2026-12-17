@@ -23,7 +23,19 @@ export function engineProbe(): EngineProbe {
   };
 }
 
+/**
+ * 프로브 키 순서(진단 보고의 모자란 이름도 이 순서로 적는다, DC-F3.1).
+ * `EngineProbe`에 키가 늘면 아래 `ALL` 표가 tsc에서 실패해 목록을 함께 고치게 한다.
+ */
+const ALL: Record<keyof EngineProbe, true> = { colorMix: true, has: true, oklch: true, containerQuery: true, inert: true };
+export const PROBE_KEYS = Object.keys(ALL) as (keyof EngineProbe)[];
+
+/** 모자란 기능 이름(프로브 키 이름 그대로). 모두 있으면 빈 배열 */
+export function probeMissing(p: EngineProbe): (keyof EngineProbe)[] {
+  return PROBE_KEYS.filter((k) => !p[k]);
+}
+
 /** 다섯 기능이 모두 있는가 */
 export function probeOk(p: EngineProbe): boolean {
-  return p.colorMix && p.has && p.oklch && p.containerQuery && p.inert;
+  return probeMissing(p).length === 0;
 }

@@ -12,11 +12,11 @@ use ts_rs::{Config, TS};
 
 use crate::chat::ChatOutputCheck;
 use crate::dto::{
-    AppFolder, AppInfo, AuthStatusDto, CloseRequestedPayload, EditorsDto, EngineProbe,
-    EnqueueRequest, FileNameTemplatePreview, HelpId, InviteDto, JobDto, JobEvent, KeepAwakePayload,
-    LegacyImportDto, OutputCheck, ResolvedDto, SettingsDto, SettingsPatch, UpdateCheckDto,
-    UpdateInfoDto, UpdateInstallDto, UpdateProgressEvent, WatchOpenDto, WebPage,
-    WindowFocusPayload,
+    AppFolder, AppInfo, AuthStatusDto, CloseRequestedPayload, CrashReportDecision,
+    CrashReportResolved, EditorsDto, EngineProbe, EnqueueRequest, FileNameTemplatePreview, HelpId,
+    InviteDto, JobDto, JobEvent, KeepAwakePayload, LegacyImportDto, OutputCheck, ResolvedDto,
+    SettingsDto, SettingsPatch, UpdateCheckDto, UpdateInfoDto, UpdateInstallDto,
+    UpdateProgressEvent, WatchOpenDto, WebPage, WindowFocusPayload,
 };
 use crate::error::AppError;
 
@@ -45,6 +45,8 @@ pub fn export(dir: &Path) -> io::Result<()> {
     // command 인자·반환 타입. 의존 타입(JobId·ContentRef·…)은 함께 나간다.
     AppError::export_all(&cfg).map_err(ts_err)?;
     AppInfo::export_all(&cfg).map_err(ts_err)?;
+    CrashReportDecision::export_all(&cfg).map_err(ts_err)?;
+    CrashReportResolved::export_all(&cfg).map_err(ts_err)?;
     SettingsDto::export_all(&cfg).map_err(ts_err)?;
     SettingsPatch::export_all(&cfg).map_err(ts_err)?;
     LegacyImportDto::export_all(&cfg).map_err(ts_err)?;

@@ -738,6 +738,22 @@ const scenarios = [
     },
   ],
   [
+    "E06c-crash-report",
+    async () => {
+      // 크래시 보고(UI 개편 F2-M1, AC-F2-08): 합성 본문 POST → 201 → 관리자 조회 1행(받은 날 + 같은 필드)
+      const report = { format: 1, appVersion: "0.17.0", os: "linux", osVersion: "unknown", arch: "x86_64", kind: "panic", location: "crates/shell/src/manager.rs:1" };
+      isStatus(await jsonPost("/api/crash", report), 401, "토큰 없는 크래시 보고");
+      isStatus(await jsonPost("/api/crash", report, { headers: bearer(S.b2.A0) }), 201, "크래시 보고");
+      isStatus(await req("GET", "/admin/crash"), 403, "익명 관리자 조회");
+      const r = await req("GET", "/admin/crash", { jar: S.jarA });
+      isStatus(r, 200, "관리자 조회");
+      const rows = json(r).reports;
+      must(Array.isArray(rows) && rows.length === 1, "관리자 조회가 1행이 아니다");
+      const { day, ...rest } = rows[0];
+      must(/^\d{4}-\d{2}-\d{2}$/.test(day) && JSON.stringify(rest) === JSON.stringify(report), "관리자 조회 행이 보낸 본문과 다르다");
+    },
+  ],
+  [
     "E06b-app-outdated",
     async () => {
       // 옛 앱(v0.1.1) 대응: 포트 없는 start는 201 미끼, 안내 페이지, poll 비석

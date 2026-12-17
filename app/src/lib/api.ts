@@ -14,6 +14,8 @@ import type {
   AuthStatusDto,
   ChatOutputCheck,
   ContentRef,
+  CrashReportDecision,
+  CrashReportResolved,
   EnqueueRequest,
   FileNameTemplatePreview,
   InviteDto,
@@ -66,12 +68,21 @@ export interface CheckOutputArgs {
 export const appInfo = () => call<AppInfo>('app_info');
 export const getSettings = () => call<SettingsDto>('get_settings');
 export const updateSettings = (patch: SettingsPatch) => call<SettingsDto>('update_settings', { patch });
+/** 현지 시간대 오프셋(분, 현지 − UTC). 시간대별 속도 제한 판정용(f7 DC-F7.10), 로그인 없이 부른다 */
+export const setLocalOffset = (minutes: number) => call<null>('set_local_offset', { minutes });
+/** D10 크래시 보고 동의 결과·설정 스위치 끔(f2 DC-F2.5). 자동 보내기 설정 두 키는 이 command로만 바뀐다 */
+export const resolveCrashReport = (decision: CrashReportDecision) =>
+  call<CrashReportResolved>('resolve_crash_report', { decision });
 export const setNaverCookies = (nidAut: string, nidSes: string) =>
   call<SettingsDto>('set_naver_cookies', { nidAut, nidSes });
 export const clearNaverCookies = () => call<SettingsDto>('clear_naver_cookies');
 export const importLegacy = (dir: string | null) => call<LegacyImportDto | null>('import_legacy', { dir });
-export const pickFolder = (initial?: string) =>
-  call<string | null>('pick_folder', { initial: initial ?? null });
+/**
+ * 폴더 선택 창. `initial`이 있는 폴더가 아니면 셸이 기본 저장 폴더로 연다. `title`은 창 제목(묻기 창만 넘긴다, f5
+ * DC-F5.6)이고 넘기지 않으면 인자에 싣지 않는다(설정·옛 설정 창은 지금과 같다)
+ */
+export const pickFolder = (initial?: string, title?: string) =>
+  call<string | null>('pick_folder', title === undefined ? { initial: initial ?? null } : { initial: initial ?? null, title });
 /** 파일 이름 규칙 입력의 검증과 예시 이름(영상·클립·생방송). 읽을 수 없으면 오류가 아니라 `invalid` 데이터다 */
 export const previewFileNameTemplate = (template: string) =>
   call<FileNameTemplatePreview>('preview_file_name_template', { template });

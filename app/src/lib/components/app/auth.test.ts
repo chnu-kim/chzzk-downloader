@@ -36,6 +36,11 @@ const settingsDto: SettingsDto = {
   fileNameTemplate: null,
   totalRateLimit: null,
   jobRateLimit: null,
+  notifyCompleted: true,
+  notifyProblems: true,
+  askDownloadFolder: false,
+  lastAskFolder: null,
+  rateWindow: { enabled: false, start: 480, end: 1200, totalRateLimit: null },
 };
 
 const info = (legacy: boolean) => ({
@@ -53,6 +58,7 @@ const info = (legacy: boolean) => ({
   textScale: 'default',
   theme: 'system',
   legacyCandidate: legacy ? { dir: '/old', recentCount: 2, hasCookies: false, cookiesOff: false } : null,
+  crashReportAuto: false,
 });
 
 vi.mock('../../api', () => ({
@@ -70,6 +76,7 @@ vi.mock('../../api', () => ({
   subscribeJobs: vi.fn(),
   clipboardLink: vi.fn(),
   onWindowFocus: vi.fn(async () => () => {}),
+  setLocalOffset: vi.fn(async () => null),
   onMenuSettings: vi.fn(async () => () => {}),
   onMenuAbout: vi.fn(async () => () => {}),
   onKeepAwake: vi.fn(async () => () => {}),

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { E2E_MARK, GALLERY_MARK, GLIBC_MAX, consoleBin, e2eFeatureLines, galleryTraces, glibcOk, maxGlibc, scanSources, sourceFiles } from './artifact-check.mjs';
+import { DX14_FORBIDDEN, DX15_POWER_SYMBOLS, E2E_MARK, GALLERY_MARK, GLIBC_MAX, consoleBin, e2eFeatureLines, galleryTraces, glibcOk, maxGlibc, scanSources, sourceFiles } from './artifact-check.mjs';
 import { ROOT } from './gates.mjs';
 
 const OBJDUMP = `
@@ -75,12 +75,25 @@ test('scanSources: 깨끗한 소스는 위반 0', () => {
   assert.deepEqual(scanSources(f('app/src-tauri/src/lib.rs', 'unsafe { std::env::set_var("RUST_LOG", "info") };')), []);
 });
 
-test('scanSources DX14: 금지 글자 여섯 개는 각각 위반', () => {
-  for (const w of ['PreventSystem' + 'Sleep', 'ES_AWAYMODE_' + 'REQUIRED', 'ES_DISPLAY_' + 'REQUIRED', 'PreventUserIdleDisplay' + 'Sleep', 'handle-lid-' + 'switch', 'disable' + 'sleep']) {
+test('scanSources DX14: 금지 글자 일곱 개는 각각 위반', () => {
+  assert.equal(DX14_FORBIDDEN.length, 7);
+  for (const w of ['PreventSystem' + 'Sleep', 'ES_AWAYMODE_' + 'REQUIRED', 'ES_DISPLAY_' + 'REQUIRED', 'PreventUserIdleDisplay' + 'Sleep', 'handle-lid-' + 'switch', 'disable' + 'sleep', 'EWX_' + 'FORCE']) {
     const r = scanSources(f('crates/shell/src/power.rs', `// ${w}\n`));
     assert.equal(r.length, 1, w);
     assert.match(r[0], /^DX14 .*:1 /);
   }
+});
+
+test('scanSources DX14: 끝난 뒤 끄기의 강제 플래그는 이름·변형·주석 모두 위반, POWEROFF는 통과(DC-F6.8)', () => {
+  for (const w of ['EWX_' + 'FORCE', 'EWX_' + 'FORCEIFHUNG']) {
+    for (const text of [`let f = ${w} | EWX_POWEROFF;`, `// ${w}는 쓰지 않는다`]) {
+      // power 모듈 안에서도 금지다
+      const r = scanSources(f('crates/shell/src/power_action.rs', text));
+      assert.equal(r.length, 1, text);
+      assert.match(r[0], /^DX14 crates\/shell\/src\/power_action\.rs:1 /);
+    }
+  }
+  assert.deepEqual(scanSources(f('crates/shell/src/power_action.rs', 'const SHUTDOWN_FLAGS: u32 = 0x8; // EWX_POWEROFF')), []);
 });
 
 test('scanSources DX14: keepawake 빌더는 display(false)·sleep(false)가 둘 다 있어야 한다', () => {
@@ -96,6 +109,20 @@ test('scanSources DX15: 전원 심볼은 power 모듈 밖이면 위반', () => {
     assert.deepEqual(scanSources(f('app/src-tauri/src/power.rs', `use ${sym};`)).filter((v) => v.startsWith('DX15')), []);
   }
   assert.equal(scanSources(f('app/src-tauri/src/lib.rs', 'x::SetThreadExecution' + 'State(1)')).length, 1);
+});
+
+test('scanSources DX15: 끝난 뒤 절전·끄기 심볼 여섯은 power 모듈 밖이면 위반(DC-F6.9)', () => {
+  const six = ['ExitWindows' + 'Ex', 'SetSuspend' + 'State', 'InitiateSystem' + 'Shutdown', 'AdjustToken' + 'Privileges', 'kAEShut' + 'Down', 'kAE' + 'Sleep'];
+  assert.equal(DX15_POWER_SYMBOLS.length, 12);
+  for (const sym of six) {
+    assert.ok(DX15_POWER_SYMBOLS.includes(sym), sym);
+    for (const out of ['crates/shell/src/manager.rs', 'app/src-tauri/src/lib.rs', 'crates/shell/src/cli/mod.rs']) {
+      assert.equal(scanSources(f(out, `x::${sym}(1);`)).filter((v) => v.startsWith('DX15')).length, 1, `${out} ${sym}`);
+    }
+    for (const inside of ['crates/shell/src/power_action.rs', 'crates/shell/src/power.rs', 'app/src-tauri/src/power.rs']) {
+      assert.deepEqual(scanSources(f(inside, `x::${sym}(1);`)), [], `${inside} ${sym}`);
+    }
+  }
 });
 
 test('scanSources DX16: WebKit·NVIDIA 환경 변수를 set_var로 켜면 위반', () => {

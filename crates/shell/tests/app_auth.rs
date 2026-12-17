@@ -187,6 +187,7 @@ fn open_commands_are_fixed() {
             "list_jobs",
             "open_web_page",
             "quit",
+            "set_local_offset",
             "subscribe_jobs",
         ]
     );

@@ -15,6 +15,7 @@ import { type Logger, log, silent } from "./core/log";
 import { asset, faviconAlias } from "./http/assets";
 import { adminAllow, adminAutoAllow, adminDeniedAllow, adminDeniedDismiss, adminDisallow, adminDisallowConfirm, adminPage, adminRevokeSession } from "./http/admin";
 import { authRedeem, authStart, callback, claimCancel, done, inviteStart, loginContinue, loginPageGet, pollGone, webStart } from "./http/auth";
+import { adminCrash, crashPost } from "./http/crash";
 import { delegationsLeave, editorsInvite, editorsRemove } from "./http/editors";
 import { delegationDone, delegationLeave, inviteAccept, inviteGet } from "./http/invite";
 import { health } from "./http/health";
@@ -130,6 +131,9 @@ export const ROUTES: readonly Route[] = [
   { method: "POST", pattern: "/api/delegations/leave", auth: "app", handler: delegationsLeave },
   // 거부 페이지의 [초대 취소](106 (차) ②). 세션 없이 F 쿠키가 증거다. 경로는 pages.ts CLAIM_CANCEL_PATH와 같다
   { method: "POST", pattern: "/auth/claim/cancel", auth: "flow", handler: claimCancel },
+  // 크래시 보고(UI 개편 F2-M1, 구현 중 변경 122): 앱이 동의한 보고만 보내고 관리자만 JSON으로 읽는다. 둘 다 URL에 값이 없다
+  { method: "POST", pattern: "/api/crash", auth: "app", handler: crashPost },
+  { method: "GET", pattern: "/admin/crash", auth: "admin", handler: adminCrash },
 ];
 
 /** "/**"로 끝나는 패턴은 앞부분 뒤의 비지 않은 나머지와 맞는다(조각 수 무관, 디코드하지 않는다). 그 밖에는 패턴 조각 수 = 경로 조각 수, ":이름"은 비지 않은 조각 하나(디코드하지 않는다), 나머지는 글자 그대로 */

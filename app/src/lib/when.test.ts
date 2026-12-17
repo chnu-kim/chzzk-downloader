@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { dayText, localOffsetMin, whenText } from './when';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LOCAL_OFFSET_RESEND_MS } from './timing';
+import { dayText, localOffsetMin, syncLocalOffset, whenText } from './when';
 
 // 2025-10-05 12:41 UTC = 21:41 KST(오프셋 540분)
 const T = Date.UTC(2025, 9, 5, 12, 41) / 1000;
@@ -35,5 +36,51 @@ describe('dayText: 날짜만, 사용자 시간대 오프셋으로 경계를 가�
   });
   it('다른 해는 연도를 붙인다', () => {
     expect(dayText(Date.UTC(2027, 0, 2, 3) / 1000, now, 540)).toBe('2027년 1월 2일');
+  });
+});
+
+// 시간대별 속도 제한의 현지 시각 원천(f7 DC-F7.10, AC-F7-08 프런트 몫): 시작·visibilitychange·60초마다 오프셋을 보낸다
+describe('syncLocalOffset: 현지 오프셋 전송 시점', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('시작 때 한 번, 그 뒤 LOCAL_OFFSET_RESEND_MS마다, visibilitychange마다 보내고 멈추면 더 보내지 않는다', () => {
+    const sent: number[] = [];
+    const stop = syncLocalOffset(
+      async (m) => void sent.push(m),
+      () => 540,
+    );
+    expect(sent).toEqual([540]);
+    vi.advanceTimersByTime(LOCAL_OFFSET_RESEND_MS - 1);
+    expect(sent).toEqual([540]);
+    vi.advanceTimersByTime(1);
+    expect(sent).toEqual([540, 540]);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(sent).toEqual([540, 540, 540]);
+    stop();
+    vi.advanceTimersByTime(LOCAL_OFFSET_RESEND_MS * 3);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(sent).toHaveLength(3);
+  });
+
+  it('서머타임 전환일: 다음 전송이 바뀐 오프셋(−300 → −240)을 싣는다', () => {
+    const sent: number[] = [];
+    let offset = -300;
+    const stop = syncLocalOffset(
+      async (m) => void sent.push(m),
+      () => offset,
+    );
+    offset = -240;
+    vi.advanceTimersByTime(LOCAL_OFFSET_RESEND_MS);
+    expect(sent).toEqual([-300, -240]);
+    stop();
+  });
+
+  it('기본 오프셋은 localOffsetMin(실행 환경 시간대), 보내기 실패는 삼키고 다음 주기에 다시 보낸다', async () => {
+    const send = vi.fn().mockRejectedValueOnce(new Error('x')).mockResolvedValue(null);
+    const stop = syncLocalOffset(send);
+    await vi.advanceTimersByTimeAsync(LOCAL_OFFSET_RESEND_MS);
+    expect(send.mock.calls).toEqual([[localOffsetMin()], [localOffsetMin()]]);
+    stop();
   });
 });

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { describe, expect, it } from 'vitest';
 import * as api from './api';
-import type { ContentRef, EngineProbe, EnqueueRequest, JobEvent } from './bindings';
+import type { AppInfo, ContentRef, EngineProbe, EnqueueRequest, JobEvent, SettingsDto, SettingsPatch } from './bindings';
 
 // Rust command 목록(app/src-tauri/src/command_names.rs)과 api.ts가 1:1인지, 인자가 camelCase인지 본다.
 const namesFile = readFileSync(
@@ -43,8 +43,19 @@ async function record(run: () => Promise<unknown>): Promise<Call[]> {
 }
 
 describe('api.ts', () => {
+  it('크래시 보고 설정 두 키는 설정 DTO·패치에 없고 AppInfo 유효값과 resolve_crash_report로만 다룬다(f2 DC-F2.5 개정 3)', () => {
+    // @ts-expect-error crashReportAuto는 SettingsPatch에 없다(일반 설정 패치로 D10 없이 켜는 길 0)
+    const a: SettingsPatch = { crashReportAuto: true };
+    // @ts-expect-error crashReportConsentRev도 SettingsPatch에 없다
+    const b: SettingsPatch = { crashReportConsentRev: 1 };
+    const noAuto: 'crashReportAuto' extends keyof SettingsDto ? false : true = true;
+    const noRev: 'crashReportConsentRev' extends keyof SettingsDto ? false : true = true;
+    const onInfo: AppInfo['crashReportAuto'] = false;
+    expect([a, b, noAuto, noRev, onInfo]).toEqual([{ crashReportAuto: true }, { crashReportConsentRev: 1 }, true, true, false]);
+  });
+
   it('command 목록을 읽었다', () => {
-    expect(COMMANDS).toHaveLength(46);
+    expect(COMMANDS).toHaveLength(48);
   });
 
   // Channel은 생성 때 IPC 내부를 쓰므로 mockIPC 뒤(호출 안)에서 만든다.
@@ -53,6 +64,8 @@ describe('api.ts', () => {
     [() => api.appInfo(), 'app_info', {}],
     [() => api.getSettings(), 'get_settings', {}],
     [() => api.updateSettings({ maxParallelDownloads: 3 }), 'update_settings', { patch: { maxParallelDownloads: 3 } }],
+    [() => api.setLocalOffset(-300), 'set_local_offset', { minutes: -300 }],
+    [() => api.resolveCrashReport({ kind: 'off' }), 'resolve_crash_report', { decision: { kind: 'off' } }],
     [() => api.setNaverCookies('a', 'b'), 'set_naver_cookies', { nidAut: 'a', nidSes: 'b' }],
     [() => api.clearNaverCookies(), 'clear_naver_cookies', {}],
     [() => api.importLegacy(null), 'import_legacy', { dir: null }],
@@ -165,6 +178,11 @@ describe('api.ts', () => {
   it('pickFolder(initial)', async () => {
     const calls = await record(() => api.pickFolder('/v'));
     expect(calls[0][1]).toEqual({ initial: '/v' });
+  });
+
+  it('pickFolder(initial, title)은 제목을 함께 넘긴다(f5 DC-F5.6)', async () => {
+    expect((await record(() => api.pickFolder('/v', 'T')))[0][1]).toEqual({ initial: '/v', title: 'T' });
+    expect((await record(() => api.pickFolder(undefined, 'T')))[0][1]).toEqual({ initial: null, title: 'T' });
   });
 
   it('AppError는 그대로, 문자열 거부는 internal로 던진다', async () => {

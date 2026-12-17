@@ -101,6 +101,10 @@ pub struct CrashRecord {
     /// 사용자가 [×]로 확인했는지(DC-F1.5)
     pub acknowledged: bool,
     pub send: SendState,
+    /// 자동 송신 대기열 밖(f2 DC-F2.7): 건별 동의로 이 실행에서만 보내기로 한 보고, 또는 철회로 자동 재시도에서 뺀 보고.
+    /// 참일 때만 파일에 싣는다(없으면 거짓, 앱 설계 구현 중 변경 148)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_auto: bool,
 }
 
 impl CrashRecord {
@@ -186,6 +190,11 @@ impl CrashStore {
         self.read(CRASH_RECORD_FILE)
     }
 
+    /// 크래시 기록을 덮어쓴다(송신 상태·확인 표시를 바꿀 때, 같은 크레이트의 송신 모듈만).
+    pub(crate) fn save_record(&self, rec: &CrashRecord) -> Result<(), chzzk_core::Error> {
+        self.write(CRASH_RECORD_FILE, rec)
+    }
+
     /// 시작 판정. `app.lock`을 쥔 뒤에만 부른다(DC-F1.2).
     ///
     /// 1. 직전 표지가 `running`이면 크래시 기록을 새로 쓴다(같은 실행 ID의 패닉 기록이 있으면 `panic`, 없으면
@@ -213,6 +222,7 @@ impl CrashStore {
                 run_id: prev,
                 acknowledged: false,
                 send: SendState::Pending,
+                no_auto: false,
             };
             if let Err(e) = self.write(CRASH_RECORD_FILE, &rec) {
                 tracing::warn!(error = %e, "크래시 기록을 쓰지 못함");
@@ -249,11 +259,114 @@ impl CrashStore {
     }
 }
 
+/// 앱이 의도한 종료 경로(F1 (2) 종료 경로 표, DC-F1.3). 경로마다 쓰는 표지가 정해져 있다.
+/// 패닉·abort·강제 종료는 경로가 아니다: 표지가 `running`으로 남아 다음 실행이 `panic`·`unknown`으로 판정한다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExitPath {
+    /// `RunEvent::Exit`를 거치는 종료(창 닫기·`quit`·Cmd+Q·시작 실패 `exit(1)`·명령줄 사용 중 `exit(0)`)
+    AppExit,
+    /// 업데이트 설치 exit(Windows는 `RunEvent::Exit`를 건너뛰고 플러그인 `on_before_exit`에서 끝난다)
+    UpdateInstall,
+    /// f6 끄기(끄기 요청 **전**에 쓴다. Windows는 뒤이은 `WM_ENDSESSION`이 `session_end`로 덮을 수 있다)
+    PowerOff,
+    /// Windows `WM_ENDSESSION`(wParam TRUE)
+    WindowsEndSession,
+    /// macOS 종료 알림(`NSWorkspaceWillPowerOffNotification`: 로그아웃·시스템 종료·재시동)
+    MacPowerOff,
+    /// unix GUI SIGTERM·SIGHUP(표지를 쓴 뒤 정상 종료 길 `app.exit`로 간다)
+    UnixSignal,
+}
+
+impl ExitPath {
+    /// 이 경로가 쓰는 표지.
+    pub fn state(self) -> ExitState {
+        match self {
+            ExitPath::AppExit | ExitPath::UpdateInstall | ExitPath::PowerOff => ExitState::Clean,
+            ExitPath::WindowsEndSession | ExitPath::MacPowerOff | ExitPath::UnixSignal => {
+                ExitState::SessionEnd
+            }
+        }
+    }
+}
+
+/// 실기("로그아웃·시스템 종료 → 다음 실행 B6 없음")를 통과한 OS(`std::env::consts::OS` 값). 통과한 OS만 B6을 켠다
+/// (DC-F1.3). 실기 전이라 비어 있다: Windows는 `[VM-1]`, macOS·Linux는 `[R-3]`을 통과하면 이 목록에 더한다.
+pub const CRASH_NOTICE_VERIFIED_OS: &[&str] = &[];
+
+/// 이 OS에서 B6(다음 실행 안내)을 켤지. 끈 OS에서도 감지·기록은 그대로 한다(실기 때 기록 파일로 판정을 본다).
+pub fn crash_notice_enabled(os: &str) -> bool {
+    CRASH_NOTICE_VERIFIED_OS.contains(&os)
+}
+
+/// 이 실행의 끝 표지를 쓰는 손잡이. 여러 종료 경로(앱 종료·업데이트·OS 세션 종료)가 나눠 쥐고, **처음 쓴 표지가
+/// 남는다**: 세션 종료 신호를 받아 `session_end`를 쓴 뒤 정상 종료 길(`RunEvent::Exit`)이 `clean`으로 덮지 않는다.
+#[derive(Clone, Debug)]
+pub struct CrashFinisher(std::sync::Arc<FinishInner>);
+
+#[derive(Debug)]
+struct FinishInner {
+    store: CrashStore,
+    run_id: String,
+    /// 표지를 쓴 경로(처음 한 번). 실패한 업데이트 설치만 [`CrashFinisher::rearm_after_failed_install`]로 푼다
+    done: Mutex<Option<ExitPath>>,
+}
+
+impl CrashFinisher {
+    fn new(store: CrashStore, run_id: String) -> Self {
+        CrashFinisher(std::sync::Arc::new(FinishInner {
+            store,
+            run_id,
+            done: Mutex::new(None),
+        }))
+    }
+
+    /// 경로의 표지를 쓴다. 이미 다른 경로가 썼으면 아무것도 하지 않고 `false`.
+    pub fn finish(&self, path: ExitPath) -> bool {
+        let mut done = self.0.done.lock().unwrap_or_else(|e| e.into_inner());
+        if done.is_some() {
+            return false;
+        }
+        let state = path.state();
+        self.0.store.finish_run(&self.0.run_id, state);
+        *done = Some(path);
+        tracing::info!(path = ?path, state = ?state, "종료 표지");
+        true
+    }
+
+    /// 업데이트 설치가 끝내지 못했을 때(Windows 플러그인이 `on_before_exit` 뒤 설치기를 띄우지 못해 `Err`로 돌아옴) 이
+    /// 실행의 표지를 `running`으로 되돌리고 잠금을 푼다. 그러지 않으면 계속 도는 이 실행의 크래시를 다음 실행이 보지
+    /// 못한다. 표지를 쓴 경로가 [`ExitPath::UpdateInstall`]일 때만 하고(세션 종료 등은 그대로) 되돌렸으면 `true`.
+    pub fn rearm_after_failed_install(&self) -> bool {
+        let mut done = self.0.done.lock().unwrap_or_else(|e| e.into_inner());
+        if *done != Some(ExitPath::UpdateInstall) {
+            return false;
+        }
+        let marker = ExitMarker {
+            state: ExitState::Running,
+            run_id: self.0.run_id.clone(),
+        };
+        if let Err(e) = self.0.store.write(EXIT_MARKER_FILE, &marker) {
+            tracing::warn!(error = %e, "종료 표지를 쓰지 못함");
+        }
+        *done = None;
+        tracing::info!("업데이트 설치 실패: 종료 표지를 실행 중으로 되돌림");
+        true
+    }
+
+    /// 이미 쓴 표지(없으면 아직 실행 중).
+    pub fn finished(&self) -> Option<ExitState> {
+        self.0
+            .done
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .map(ExitPath::state)
+    }
+}
+
 /// GUI 실행 하나의 감지 상태(앱 셸이 `manage`한다).
 #[derive(Debug)]
 pub struct CrashRun {
-    store: CrashStore,
-    run_id: String,
+    finisher: CrashFinisher,
     /// 시작 판정 뒤의 기록(B6·정보 절은 F1-M4가 쓴다)
     record: Option<CrashRecord>,
 }
@@ -273,23 +386,42 @@ impl CrashRun {
             tracing::info!(exit, acknowledged = r.acknowledged, "크래시 기록 있음");
         }
         CrashRun {
-            store,
-            run_id,
+            finisher: CrashFinisher::new(store, run_id),
             record,
         }
     }
 
     pub fn run_id(&self) -> &str {
-        &self.run_id
+        &self.finisher.0.run_id
     }
 
     pub fn record(&self) -> Option<&CrashRecord> {
         self.record.as_ref()
     }
 
-    /// 이 실행을 정상 종료로 적는다.
-    pub fn finish(&self, state: ExitState) {
-        self.store.finish_run(&self.run_id, state);
+    /// B6 후보가 될 기록: 기록이 있고 이 OS가 B6 켬일 때만(DC-F1.3, F1 (1) 후보 조건 3). 확인 표시·로그인 화면·순위는
+    /// 화면 쪽(F1-M4) 조건이다.
+    pub fn notice_record(&self) -> Option<&CrashRecord> {
+        self.record_for_os(std::env::consts::OS)
+    }
+
+    fn record_for_os(&self, os: &str) -> Option<&CrashRecord> {
+        self.record.as_ref().filter(|_| crash_notice_enabled(os))
+    }
+
+    /// 다른 종료 경로(신호·OS 메시지 처리기)에 넘길 손잡이.
+    pub fn finisher(&self) -> CrashFinisher {
+        self.finisher.clone()
+    }
+
+    /// 이 실행을 끝 표지로 적는다(처음 한 번만, [`CrashFinisher::finish`]).
+    pub fn finish(&self, path: ExitPath) -> bool {
+        self.finisher.finish(path)
+    }
+
+    /// 실패한 업데이트 설치의 표지를 되돌린다([`CrashFinisher::rearm_after_failed_install`]).
+    pub fn rearm_after_failed_install(&self) -> bool {
+        self.finisher.rearm_after_failed_install()
     }
 }
 
@@ -350,7 +482,13 @@ fn write_panic_note(info: &PanicHookInfo<'_>) {
 /// 패닉 위치(정규화한 값). 로그 패닉 줄도 이 값을 쓴다.
 pub fn panic_location(info: &PanicHookInfo<'_>) -> Option<String> {
     info.location()
-        .map(|l| format!("{}:{}", normalize_panic_location(l.file()), l.line()))
+        .map(|l| format_panic_location(l.file(), l.line()))
+}
+
+/// 기록·로그에 싣는 위치 값 `<정규화 경로>:<줄>`. 프런트 보고(`report.ts` `CRASH_LOCATION_RE`)가 이 꼴만 받는다:
+/// 바꾸면 공유 벡터 `crates/shell/testdata/crash-report-vectors.json`도 고친다(UI 개편 F1-M3 리뷰 D1).
+pub fn format_panic_location(file: &str, line: u32) -> String {
+    format!("{}:{}", normalize_panic_location(file), line)
 }
 
 /// 로그에 실어도 되는 payload: `&'static str`일 때만(소스에 박힌 글자라 실행 값이 섞이지 않는다, DC-F1.6).
@@ -483,6 +621,7 @@ mod tests {
             run_id: "r".into(),
             acknowledged: false,
             send: SendState::Failed(2),
+            no_auto: false,
         };
         let text = serde_json::to_string(&r).unwrap();
         assert_eq!(
@@ -653,6 +792,127 @@ mod tests {
         assert!(!s.dir().join(CRASH_RECORD_FILE).exists());
     }
 
+    /// 종료 경로 표(F1 (2), AC-F1-03): 경로마다 쓰는 표지와 다음 실행 판정. f6 끄기는 `{clean, session_end}` 둘 다 허용
+    /// (Windows에서는 뒤이은 `WM_ENDSESSION`이 덮을 수 있다). 표지를 쓰지 않고 끝난 실행은 `unknown`
+    #[test]
+    fn exit_path_table() {
+        use ExitPath::*;
+        let table: [(ExitPath, &[ExitState]); 6] = [
+            (AppExit, &[ExitState::Clean]),
+            (UpdateInstall, &[ExitState::Clean]),
+            (PowerOff, &[ExitState::Clean, ExitState::SessionEnd]),
+            (WindowsEndSession, &[ExitState::SessionEnd]),
+            (MacPowerOff, &[ExitState::SessionEnd]),
+            (UnixSignal, &[ExitState::SessionEnd]),
+        ];
+        for (path, allowed) in table {
+            assert!(allowed.contains(&path.state()), "{path:?}");
+            let t = tempfile::tempdir().unwrap();
+            let run = CrashRun::begin(t.path(), T0);
+            assert!(run.finish(path), "{path:?}");
+            let s = CrashStore::new(t.path());
+            assert_eq!(s.marker().unwrap().state, path.state(), "{path:?}");
+            assert_eq!(s.marker().unwrap().run_id, run.run_id(), "{path:?}");
+            // 다음 실행 B6 없음
+            assert_eq!(s.begin_run("next", T0 + 1), None, "{path:?}");
+        }
+        // 어느 경로도 표지를 쓰지 않음(강제 종료·abort) → unknown
+        let t = tempfile::tempdir().unwrap();
+        let _run = CrashRun::begin(t.path(), T0);
+        assert!(matches!(
+            CrashStore::new(t.path())
+                .begin_run("next", T0 + 1)
+                .unwrap()
+                .exit,
+            CrashExit::Unknown { .. }
+        ));
+    }
+
+    /// 처음 쓴 표지가 남는다: 세션 종료 뒤 `RunEvent::Exit`의 `clean`이 덮지 않고, 손잡이를 나눠 쥐어도 같다
+    #[test]
+    fn first_finish_wins() {
+        for (first, then) in [
+            (ExitPath::UnixSignal, ExitPath::AppExit),
+            (ExitPath::WindowsEndSession, ExitPath::AppExit),
+            (ExitPath::MacPowerOff, ExitPath::AppExit),
+            (ExitPath::PowerOff, ExitPath::WindowsEndSession),
+            (ExitPath::UpdateInstall, ExitPath::AppExit),
+        ] {
+            let t = tempfile::tempdir().unwrap();
+            let run = CrashRun::begin(t.path(), T0);
+            let f = run.finisher();
+            assert_eq!(f.finished(), None);
+            assert!(f.finish(first));
+            assert!(!run.finish(then), "{first:?} 뒤 {then:?}");
+            assert_eq!(run.finisher().finished(), Some(first.state()));
+            assert_eq!(
+                CrashStore::new(t.path()).marker().unwrap().state,
+                first.state()
+            );
+        }
+    }
+
+    /// 업데이트 설치가 끝내지 못하면(설치기 실행 실패) 표지를 `running`으로 되돌려 그 뒤 크래시를 다음 실행이 본다.
+    /// 다른 경로가 쓴 표지는 되돌리지 않는다
+    #[test]
+    fn failed_install_rearms_marker() {
+        let t = tempfile::tempdir().unwrap();
+        let s = CrashStore::new(t.path());
+        let run = CrashRun::begin(t.path(), T0);
+        assert!(!run.rearm_after_failed_install(), "아직 표지 없음");
+        assert!(run.finish(ExitPath::UpdateInstall));
+        assert_eq!(s.marker().unwrap().state, ExitState::Clean);
+        assert!(run.rearm_after_failed_install());
+        assert_eq!(
+            s.marker(),
+            Some(ExitMarker {
+                state: ExitState::Running,
+                run_id: run.run_id().to_owned()
+            })
+        );
+        assert_eq!(run.finisher().finished(), None);
+        // 되돌린 뒤 강제 종료 → 다음 실행이 unknown으로 본다
+        let (_t2, s2) = store();
+        for f in std::fs::read_dir(t.path()).unwrap() {
+            let f = f.unwrap();
+            std::fs::copy(f.path(), s2.dir().join(f.file_name())).unwrap();
+        }
+        assert!(matches!(
+            s2.begin_run("next", T0 + 1).unwrap().exit,
+            CrashExit::Unknown { .. }
+        ));
+        // 되돌린 뒤의 정상 종료는 다시 쓴다
+        assert!(run.finish(ExitPath::AppExit));
+        assert_eq!(s.marker().unwrap().state, ExitState::Clean);
+        assert!(!run.rearm_after_failed_install(), "AppExit는 되돌리지 않음");
+        assert_eq!(s.marker().unwrap().state, ExitState::Clean);
+        // 세션 종료 표지도 되돌리지 않는다
+        let t = tempfile::tempdir().unwrap();
+        let run = CrashRun::begin(t.path(), T0);
+        assert!(run.finish(ExitPath::WindowsEndSession));
+        assert!(!run.rearm_after_failed_install());
+        assert_eq!(
+            CrashStore::new(t.path()).marker().unwrap().state,
+            ExitState::SessionEnd
+        );
+    }
+
+    /// OS별 B6 켬 표지(DC-F1.3): 실기 통과 전이라 세 OS 모두 끔. 끈 OS에서도 기록은 남고 B6 후보만 없다
+    #[test]
+    fn crash_notice_is_off_until_verified() {
+        for os in ["windows", "macos", "linux", "freebsd", ""] {
+            assert!(!crash_notice_enabled(os), "{os}");
+        }
+        let t = tempfile::tempdir().unwrap();
+        let _ = CrashRun::begin(t.path(), T0);
+        let run = CrashRun::begin(t.path(), T0 + 1);
+        assert!(run.record().is_some(), "감지·기록은 그대로");
+        assert!(run.notice_record().is_none());
+        for os in ["windows", "macos", "linux"] {
+            assert!(run.record_for_os(os).is_none(), "{os}");
+        }
+    }
+
     #[test]
     fn expiry_boundary() {
         assert!(!record_expired(T0, T0 + RECORD_TTL_SECS));
@@ -669,62 +929,54 @@ mod tests {
         assert_ne!(a, new_run_id());
     }
 
+    /// 크래시 기록 ↔ 프런트 보고 공유 계약(UI 개편 F1-M3 리뷰 D1). `app/src/lib/report.test.ts`가 같은 파일을 읽어
+    /// 이 출력이 보고의 위치 줄에 그대로 실리는지, 기록 JSON 모양이 보고 입력과 맞는지 본다.
+    const CRASH_REPORT_VECTORS: &str = include_str!("../testdata/crash-report-vectors.json");
+
+    fn vectors() -> serde_json::Value {
+        serde_json::from_str(CRASH_REPORT_VECTORS).expect("crash-report-vectors.json")
+    }
+
     /// 정규화(DC-F1.6, AC-F1-07): 세 OS 모양·`\`·registry·`/rustc/<hash>`·바깥 절대 경로, 출력에 사용자 폴더 0
     #[test]
     fn normalize_table() {
-        let cases = [
-            ("crates/shell/src/crash.rs", "crates/shell/src/crash.rs"),
-            (r"crates\core\src\info.rs", "crates/core/src/info.rs"),
-            ("app/src-tauri/src/lib.rs", "app/src-tauri/src/lib.rs"),
-            (
-                "/home/alice/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.53.2/src/runtime/mod.rs",
-                "tokio-1.53.2/src/runtime/mod.rs",
-            ),
-            (
-                r"C:\Users\alice\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde_json-1.0.151\src\de.rs",
-                "serde_json-1.0.151/src/de.rs",
-            ),
-            (
-                "/Users/alice/.cargo/registry/src/index.crates.io-x/tauri-runtime-wry-2.0.0-rc.1/src/lib.rs",
-                "tauri-runtime-wry-2.0.0-rc.1/src/lib.rs",
-            ),
-            (
-                "/rustc/0123456789abcdef0123456789abcdef01234567/library/core/src/option.rs",
-                "library/core/src/option.rs",
-            ),
-            (
-                r"/rustc/0123456789abcdef0123456789abcdef01234567\library\std\src\panicking.rs",
-                "library/std/src/panicking.rs",
-            ),
-            ("/home/alice/project/src/main.rs", EXTERNAL_LOCATION),
-            (r"C:\Users\alice\secret\x.rs", EXTERNAL_LOCATION),
-            ("/Users/alice/x.rs", EXTERNAL_LOCATION),
-            ("crates/../../home/alice/x.rs", EXTERNAL_LOCATION),
-            (
-                "/home/alice/.cargo/git/checkouts/foo-abc/123/src/lib.rs",
-                EXTERNAL_LOCATION,
-            ),
-            (
-                "/home/alice/.cargo/registry/src/idx/noversion/src/lib.rs",
-                EXTERNAL_LOCATION,
-            ),
-            (
-                "/home/alice/.cargo/registry/src/idx/a-1.0/build.rs",
-                EXTERNAL_LOCATION,
-            ),
-            ("/rustc/nothex/library/core/src/x.rs", EXTERNAL_LOCATION),
-            ("/rustc/abc/src/x.rs", EXTERNAL_LOCATION),
-            ("", EXTERNAL_LOCATION),
-            ("src/main.rs", EXTERNAL_LOCATION),
-            ("crates", EXTERNAL_LOCATION),
-            (r"app\src-tauri", EXTERNAL_LOCATION),
-            ("app/src/lib/x.rs", EXTERNAL_LOCATION),
-        ];
-        for (input, want) in cases {
-            let got = normalize_panic_location(input);
-            assert_eq!(got, want, "{input}");
-            assert!(!got.contains("alice"), "{input} → {got}");
-            assert!(!got.contains(':'), "{input} → {got}");
+        let v = vectors();
+        let cases = v["locations"].as_array().expect("locations");
+        assert!(cases.len() >= 20, "벡터가 비었다");
+        let mut external = 0;
+        for c in cases {
+            let file = c["file"].as_str().expect("file");
+            let line = u32::try_from(c["line"].as_u64().expect("line")).expect("u32");
+            let want = c["location"].as_str().expect("location");
+            let got = format_panic_location(file, line);
+            assert_eq!(got, want, "{file}");
+            let (path, _) = got.rsplit_once(':').expect("줄 접미");
+            assert_eq!(normalize_panic_location(file), path, "{file}");
+            assert!(!got.contains("alice"), "{file} → {got}");
+            assert_eq!(got.matches(':').count(), 1, "{file} → {got}");
+            external += usize::from(path == EXTERNAL_LOCATION);
         }
+        assert!(
+            external > 0 && external < cases.len(),
+            "external·정규화 값이 둘 다 있어야 한다"
+        );
+    }
+
+    /// 기록 JSON 모양(`CrashExit` serde)이 보고 입력(`CrashReportInput`)과 같다: 벡터의 record가 그대로 왕복한다.
+    #[test]
+    fn exit_json_matches_report_input() {
+        let v = vectors();
+        let exits = v["exits"].as_array().expect("exits");
+        let mut kinds = (0, 0);
+        for e in exits {
+            let rec = &e["record"];
+            let exit: CrashExit = serde_json::from_value(rec.clone()).expect("record → CrashExit");
+            assert_eq!(&serde_json::to_value(&exit).expect("CrashExit → json"), rec);
+            match exit {
+                CrashExit::Panic { .. } => kinds.0 += 1,
+                CrashExit::Unknown { .. } => kinds.1 += 1,
+            }
+        }
+        assert!(kinds.0 > 0 && kinds.1 > 0, "두 종류가 다 있어야 한다");
     }
 }

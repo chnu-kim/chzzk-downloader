@@ -873,6 +873,7 @@ fn app_info_json_carries_platform_and_appearance() {
         text_scale,
         theme,
         legacy_candidate: None,
+        crash_report_auto: true,
     };
     let v = to_json(&info(OsDto::Macos, TextScale::XLarge, Theme::Dark));
     assert_eq!(v["platform"], "macos");
@@ -882,6 +883,8 @@ fn app_info_json_carries_platform_and_appearance() {
     assert_eq!(v["webviewVersion"], serde_json::Value::Null);
     assert_eq!(v["textScale"], "x-large");
     assert_eq!(v["theme"], "dark");
+    // 크래시 보고 자동 보내기 유효값(f2 DC-F2.5)
+    assert_eq!(v["crashReportAuto"], true);
     let v = to_json(&info(OsDto::Windows, TextScale::Large, Theme::Light));
     assert_eq!(
         (

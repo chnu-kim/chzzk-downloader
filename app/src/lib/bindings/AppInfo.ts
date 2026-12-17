@@ -37,4 +37,9 @@ theme: Theme,
 /**
  * 첫 실행에 옛 설정을 찾았을 때 한 번(D3)
  */
-legacyCandidate: LegacyCandidate | null, };
+legacyCandidate: LegacyCandidate | null, 
+/**
+ * 크래시 보고 자동 보내기 유효 여부(f2 DC-F2.5: 켜짐 + 지금 고지 판에 동의). 설정 스위치는 이 값을 읽고
+ * `resolve_crash_report`로만 바꾼다(두 설정 키는 `SettingsDto`·`SettingsPatch`에 없다)
+ */
+crashReportAuto: boolean, };

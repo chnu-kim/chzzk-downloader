@@ -48,4 +48,6 @@
     "watch_open",
     "watch_close",
     "open_content_page",
+    "set_local_offset",
+    "resolve_crash_report",
 ]

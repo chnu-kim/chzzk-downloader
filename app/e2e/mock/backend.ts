@@ -16,6 +16,7 @@ import type {
   ChatOutputCheck,
   ChatStateDto,
   ContentRef,
+  CrashReportDecision,
   EditorsDto,
   EnqueueRequest,
   ErrorCode,
@@ -98,6 +99,7 @@ export const OPEN_COMMANDS = [
   'list_jobs',
   'open_web_page',
   'quit',
+  'set_local_offset',
   'subscribe_jobs',
 ];
 
@@ -165,6 +167,8 @@ export type Scenario = {
    * 카드 안내와 D7 덮어쓰기를 그린다. 없는 이름은 충돌 없음이다
    */
   outputs?: Record<string, Partial<OutputCheck>>;
+  /** pick_folder(폴더 선택 창)가 돌려줄 값. 없으면 `null`(창 취소). 시험 중에는 `setPickFolder`로 바꾼다(f5) */
+  pickFolder?: string | null;
 };
 
 export type Call = { cmd: string; args: unknown };
@@ -197,6 +201,8 @@ export interface E2EController {
   windowFocus(focused: boolean): Promise<void>;
   /** 그 파일 이름의 다음 check_output 결과를 바꾼다(scenario.outputs와 같은 모양) */
   setOutput(fileName: string, over: Partial<OutputCheck>): void;
+  /** 다음 pick_folder 결과를 바꾼다(`null` = 창 취소, scenario.pickFolder와 같은 모양) */
+  setPickFolder(path: string | null): void;
 }
 
 declare global {
@@ -242,6 +248,7 @@ export const INFO: AppInfo = {
   webviewVersion: '2.44.0',
   textScale: 'default',
   theme: 'system',
+  crashReportAuto: false,
 };
 
 export const SETTINGS: SettingsDto = {
@@ -265,6 +272,11 @@ export const SETTINGS: SettingsDto = {
   fileNameTemplate: null,
   totalRateLimit: null,
   jobRateLimit: null,
+  notifyCompleted: true,
+  notifyProblems: true,
+  askDownloadFolder: false,
+  lastAskFolder: null,
+  rateWindow: { enabled: false, start: 480, end: 1200, totalRateLimit: null },
 };
 
 // 코어 Progress와 같은 모양: progressive는 바이트 총량, 빠른 다시보기(HLS)는 조각·미디어 초로 진행을 센다(app jobs.ts progressFraction)
@@ -306,6 +318,9 @@ export function install(scenario: Scenario = {}): E2EController {
             : r.content.kind === 'clip' && c.kind === 'clip' && r.content.clipId === c.clipId),
     );
   let settings: SettingsDto = { ...SETTINGS, ...scenario.settings };
+  // 크래시 보고 자동 보내기 유효값(f2 DC-F2.5). 설정 패치가 아니라 resolve_crash_report로만 바뀐다
+  let crashReportAuto = scenario.info?.crashReportAuto ?? INFO.crashReportAuto;
+  let picked: string | null = scenario.pickFolder ?? null;
   const jobs = new Map<number, JobDto>((scenario.jobs ?? []).map((j) => [j.id, j]));
   let nextId = Math.max(0, ...jobs.keys()) + 1;
   // 가짜 시계: 작업 생성·완료 시각은 실제 시각이 아니라 고정 값이다(화면의 "완료 · … · 시각"이 실행마다 같게)
@@ -380,6 +395,7 @@ export function install(scenario: Scenario = {}): E2EController {
       platform: scenario.platform ?? INFO.platform,
       textScale: settings.textScale,
       theme: settings.theme,
+      crashReportAuto,
     }),
     // 셸 흉내(App::web_page_url): 앵커는 도움말에만 붙는다. 다른 페이지에 붙이면 invalidInput
     open_web_page: (a) => {
@@ -418,9 +434,18 @@ export function install(scenario: Scenario = {}): E2EController {
         if (patch.fileNameTemplate.trim() === DEFAULT_TEMPLATE) patch.fileNameTemplate = null;
         else if (previewTemplate(patch.fileNameTemplate).status === 'invalid') throw err('invalidInput');
       }
+      // 셸 흉내: 시간대는 칸마다 합치고, 0~1439 밖이거나 시작과 끝이 같아지면 invalidInput(f7 DC-F7.2)
+      if (patch.rateWindow) {
+        const w = { ...settings.rateWindow, ...patch.rateWindow };
+        if (w.start >= 1440 || w.end >= 1440 || w.start === w.end) throw err('invalidInput');
+        patch.rateWindow = w;
+      }
+      const before = settings.effectiveDownloadFolder;
       settings = { ...settings, ...patch } as SettingsDto;
       if ('downloadFolder' in (a.patch as SettingsPatch)) {
         settings.effectiveDownloadFolder = settings.downloadFolder ?? INFO.defaultDownloadFolder;
+        // 셸과 같게: 기본 저장 폴더가 실제로 바뀌면 묻기 창 마지막 폴더를 비운다. 같은 패치가 준 값은 남는다(DC-F5.5)
+        if (settings.effectiveDownloadFolder !== before && !('lastAskFolder' in patch)) settings.lastAskFolder = null;
       }
       return settings;
     },
@@ -429,7 +454,19 @@ export function install(scenario: Scenario = {}): E2EController {
       (settings = { ...settings, naverCookiesSaved: true, useNaverCookies: settings.naverCookiesSaved ? settings.useNaverCookies : true }),
     clear_naver_cookies: () => (settings = { ...settings, naverCookiesSaved: false, useNaverCookies: false }),
     import_legacy: () => null,
-    pick_folder: () => null,
+    // 셸 흉내: 현지 오프셋(분)은 ±14시간 안만 받는다(f7 DC-F7.10). 값은 calls에 남는다
+    set_local_offset: (a) => {
+      if (Math.abs(a.minutes as number) > 840) throw err('invalidInput');
+      return null;
+    },
+    // 셸 흉내(CrashSender::resolve): 자동 판 [보내기]·이번 건 확인란 체크는 켬, 끔은 끔. 가짜 백엔드는 크래시 기록이 없어 송신 상태는 흉내 내지 않는다
+    resolve_crash_report: (a) => {
+      const d = a.decision as CrashReportDecision;
+      if (d.kind === 'off') crashReportAuto = false;
+      else if (d.kind === 'auto' ? d.send : d.send && d.autoFuture) crashReportAuto = true;
+      return { crashReportAuto };
+    },
+    pick_folder: () => picked,
     preview_file_name_template: (a) => previewTemplate(a.template as string),
     auth_status: () => auth,
     auth_login: () =>
@@ -737,6 +774,9 @@ export function install(scenario: Scenario = {}): E2EController {
     windowFocus: (focused) => emit('window-focus', { focused }),
     setOutput(fileName, over) {
       outputs[fileName] = over;
+    },
+    setPickFolder(path) {
+      picked = path;
     },
   };
   window.__e2e = ctl;

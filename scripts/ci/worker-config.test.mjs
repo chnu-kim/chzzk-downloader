@@ -13,6 +13,10 @@ import { ROOT } from './gates.mjs';
 import {
   allowedBuilds,
   checkCorePurity,
+  checkCrashSources,
+  CRASH_HANDLER_FILE,
+  CRASH_RPC_FILE,
+  CRASH_PURE_FILES,
   checkStorePurity,
   checkDeployPackage,
   checkDevVarsExample,
@@ -1058,4 +1062,66 @@ test('checkWorker: 생성 모듈은 낱말 검사에서 빠지고(base64의 우�
   assert.ok(checkWorker(copy({ 'worker/src/http/licenses.generated.ts': read('src/http/licenses.generated.ts').replace('ISC', '<b>') })).some((e) => e.includes('licenses.generated.ts')));
   // 생성 모듈이 아닌 파일은 여전히 낱말 검사를 받는다
   assert.ok(checkWorker(copy({ 'worker/src/http/x.ts': 'export const y = "fetch";\n' })).length > 0);
+});
+
+// 크래시 보고(UI 개편 F2-M1, AC-F2-07): 검사·저장 파일은 채널을 모르고, 처리기는 채널 값을 읽지 않는다
+// RPC 몸통 합성(실제 AuthStore.crashReport 모양)
+const RPC_OK = [
+  'class X {',
+  '  async crashReport(accessHash: string, body: unknown, admins: readonly string[], now: number): Promise<R> {',
+  '    const report = parseCrashReport(body);',
+  '    const s = await this.write(now, () => check(this.db, accessHash, admins, now));',
+  '    if (!s.ok) return { ok: false, code: s.code };',
+  '    const sessionId = s.sessionId;',
+  '    const r = await this.write(now, () => insertCrash(this.db, report, now));',
+  '    return r.ok ? { ok: true } : { ok: false, code: "rate_limited" };',
+  '  }',
+  '',
+  '  async crashView(): Promise<Y> {',
+  '    return this.db.all("SELECT channel_id FROM session");',
+  '  }',
+  '}',
+  '',
+].join('\n');
+
+test('checkCrashSources: 크래시 보고 파일의 채널 접근 0', () => {
+  const ok = [
+    ...CRASH_PURE_FILES.map((rel) => ({ rel, text: 'export const x = "SELECT id, day FROM crash_report";' })),
+    { rel: CRASH_HANDLER_FILE, text: 'if (ctx.config.adminChannelIds.length === 0) return x;' },
+    { rel: CRASH_RPC_FILE, text: RPC_OK },
+  ];
+  assert.deepEqual(checkCrashSources(ok, { all: true }), []);
+  for (const rel of CRASH_PURE_FILES) {
+    // 별표 SELECT·session 표 질의는 낱말 channel 없이도 채널 열을 읽는다(리뷰 D2 (가))
+    for (const bad of ['SELECT channel_id FROM session', '// Channel', 'const ownerChannelId = 1;', 'SELECT * FROM crash_report', 'select s.* from x s', 'SELECT id, status FROM session WHERE access_hash = ?', 'x JOIN session ON 1']) {
+      assert.notDeepEqual(checkCrashSources([{ rel, text: bad }]), [], `${rel}: ${bad}`);
+    }
+  }
+  for (const bad of ['r.s.channelId', 'row.channel_id', 'x.channelName', 'c.ownerChannelId']) {
+    assert.notDeepEqual(checkCrashSources([{ rel: CRASH_HANDLER_FILE, text: bad }]), [], bad);
+  }
+  // RPC 몸통(리뷰 D2 (나)): 채널 값·직접 질의·판정 결과 통째로·판정 바꿔치기는 실패. 다른 메서드는 보지 않는다
+  const rpcBad = [
+    ['const sessionId = s.sessionId;', 'const sessionId = s.sessionId; const c = s.channelId;'],
+    ['const sessionId = s.sessionId;', 'const sessionId = s.sessionId; this.db.first("SELECT id FROM session");'],
+    ['const sessionId = s.sessionId;', 'const sessionId = s.sessionId; log({ ...s });'],
+    ['const sessionId = s.sessionId;', 'const sessionId = s.sessionId; keep(s);'],
+    ['const sessionId = s.sessionId;', 'const sessionId = s.sessionId; const o = s.ownerChannelId;'],
+    ['const sessionId = s.sessionId;', 'const sessionId = s.sessionId; const n = s["channelName"];'],
+    ['check(this.db, accessHash, admins, now)', 'crashSession(this.db, accessHash, now)'],
+  ];
+  for (const [from, to] of rpcBad) {
+    const bad = RPC_OK.replace(from, to);
+    assert.notEqual(bad, RPC_OK);
+    assert.notDeepEqual(checkCrashSources([{ rel: CRASH_RPC_FILE, text: bad }]), [], to);
+  }
+  assert.notDeepEqual(checkCrashSources([{ rel: CRASH_RPC_FILE, text: 'class X {}\n' }]), []);
+  // 다른 파일은 보지 않는다, all이면 넷 다 있어야 한다
+  assert.deepEqual(checkCrashSources([{ rel: 'src/store/sessions.ts', text: 'channel_id' }]), []);
+  assert.equal(checkCrashSources([], { all: true }).length, 4);
+});
+
+test('checkCrashSources: 실제 worker 소스가 통과한다', () => {
+  const files = [...CRASH_PURE_FILES, CRASH_HANDLER_FILE, CRASH_RPC_FILE].map((rel) => ({ rel, text: readFileSync(join(ROOT, 'worker', rel), 'utf8') }));
+  assert.deepEqual(checkCrashSources(files, { all: true }), []);
 });

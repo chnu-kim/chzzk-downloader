@@ -2,6 +2,7 @@
 // 과거 시각의 알람은 테스트 중에 저절로 실행된다(worker.md 구현 중 변경 17 (나)).
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import type { CrashReport } from "../../src/core/crash";
 import type { Db } from "../../src/store/db";
 import { newSecret, sha256B64url, sha256Hex } from "../../src/core/token";
 import type { TokenBundle } from "../../src/store/types";
@@ -94,3 +95,14 @@ export const meter = (stub: Stub) => runInDurableObject(stub, (i) => ({ read: i.
 /** 읽기 전용 질의(DO 안에서) */
 export const query = <T extends Record<string, SqlStorageValue>>(stub: Stub, sql: string, ...binds: SqlStorageValue[]) =>
   runInDurableObject(stub, (i) => i.db.all<T>(sql, ...binds));
+
+/** 허용 목록에 맞는 합성 크래시 보고(UI 개편 F2-M1) */
+export const CRASH_REPORT: CrashReport = {
+  format: 1,
+  appVersion: "0.17.0",
+  os: "windows",
+  osVersion: "10.0.26100",
+  arch: "x86_64",
+  kind: "panic",
+  location: "crates/shell/src/manager.rs:120",
+};

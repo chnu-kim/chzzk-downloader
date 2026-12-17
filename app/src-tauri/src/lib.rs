@@ -11,6 +11,7 @@ pub mod e2e;
 mod logging;
 pub mod menu;
 mod notify_copy;
+pub mod session_end;
 pub mod show;
 pub mod sink;
 pub mod smoke;
@@ -23,8 +24,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use chzzk_shell::auth::{AuthPhase, HttpWorkerApi, SystemClock};
 use chzzk_shell::auth::{Trigger, forward_status, run_driver};
-use chzzk_shell::crash::{CrashRun, ExitState};
+use chzzk_shell::crash::{CrashRun, CrashStore, ExitPath};
+use chzzk_shell::crash_send::{CrashSender, ReportEnv};
 use chzzk_shell::dto::{AuthStatusDto, UpdateCheckDto, UpdateInfoDto};
 
 use chzzk_shell::dto::CloseRequestedPayload;
@@ -60,6 +63,45 @@ pub const WINDOW_FOCUS: &str = "window-focus";
 /// `quit` 진행 중. 이때 온 창 닫기·앱 종료 요청은 D1 없이 조용히 막는다(`quit`이 저장을 마치고 직접 끝낸다).
 #[derive(Debug, Default)]
 pub struct Quitting(pub AtomicBool);
+
+/// 이 GUI 실행의 크래시 보고 송신기(f2 DC-F2.6). `app.lock`을 쥐고 크래시 감지를 시작한 실행만 `manage`한다(명령줄은 없다).
+#[derive(Debug)]
+pub struct CrashReports(pub Arc<CrashSender<HttpWorkerApi, SystemClock>>);
+
+/// 보낼 크래시 보고가 있으면 한 건 보낸다(세션이 선 뒤·`resolve_crash_report` 뒤). 송신기·앱 상태가 없으면 아무것도 하지 않는다.
+/// 자동 동의 유효값은 여기서 미리 읽지 않는다: 송신기가 고를 때·보내기 직전에 설정에서 읽는다(끔 뒤 낡은 값으로 보내지
+/// 않게, F2-M3 리뷰 D2).
+pub fn spawn_crash_flush<R: Runtime>(h: &AppHandle<R>) {
+    let Some(c) = h.try_state::<CrashReports>() else {
+        return;
+    };
+    let sender = c.0.clone();
+    let h = h.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Some(app) = h.try_state::<App>() {
+            sender.flush(&app.settings).await;
+        }
+    });
+}
+
+/// 크래시 보고 송신기를 만든다. 종료 중 표시는 `Quitting`(quit·업데이트 설치 대기)이고, 끝 표지가 쓰인 뒤에도 보내지 않는다
+fn manage_crash_reports<R: Runtime>(app: &tauri::App<R>, version: &str) {
+    let (Some(run), Some(state)) = (app.try_state::<CrashRun>(), app.try_state::<App>()) else {
+        return;
+    };
+    let h = app.handle().clone();
+    let sender = CrashSender::new(
+        CrashStore::new(&state.paths.data),
+        ReportEnv::current(version),
+        state.auth.clone(),
+        run.finisher(),
+        Box::new(move || {
+            h.try_state::<Quitting>()
+                .is_some_and(|q| q.0.load(Ordering::SeqCst))
+        }),
+    );
+    app.manage(CrashReports(Arc::new(sender)));
+}
 
 /// 창 닫기·앱 종료(code 없음) 요청을 어떻게 할지.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -167,6 +209,8 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
             commands::watch_open,
             commands::watch_close,
             commands::open_content_page,
+            commands::set_local_offset,
+            commands::resolve_crash_report,
         ]);
     move |invoke: Invoke<R>| {
         let verdict = {
@@ -186,6 +230,21 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         }
         inner(invoke)
     }
+}
+
+/// 시간대별 속도 제한(f7 DC-F7.3): `RATE_WINDOW_TICK`마다 지금 현지 시각으로 합계 상한을 다시 맞춘다.
+/// 경계를 지나면 다음 틱(1초 안)에 받는 중인 작업에도 반영된다. 오프셋을 아직 못 받았으면 저장값 그대로다
+pub fn spawn_rate_window<R: Runtime>(handle: AppHandle<R>) {
+    tauri::async_runtime::spawn(async move {
+        let mut iv = tokio::time::interval(chzzk_shell::services::RATE_WINDOW_TICK);
+        iv.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            iv.tick().await;
+            if let Some(app) = handle.try_state::<App>() {
+                app.apply_rate_limits();
+            }
+        }
+    });
 }
 
 /// 로그인 상태 전달(프런트 `auth-changed`·자동 이어받기)과 타이머(시작 갱신·재확인·절전 복귀)를 띄운다(구현 중 변경 56)
@@ -211,6 +270,10 @@ pub fn spawn_auth_tasks<R: Runtime>(handle: AppHandle<R>, auth: Arc<AppAuth>) {
         }
         if let Err(e) = h.emit_to("main", AUTH_CHANGED, AuthStatusDto::from_status(&st)) {
             tracing::warn!(error = %e, "auth-changed를 보내지 못함");
+        }
+        // 세션이 서면 대기 중인 크래시 보고를 보낸다(f2 DC-F2.6. 송신기가 실행마다 한 번·세션 없음이면 보류를 지킨다)
+        if st.phase == AuthPhase::SignedIn {
+            spawn_crash_flush(&h);
         }
         if auto {
             let h2 = h.clone();
@@ -323,9 +386,10 @@ pub fn on_run_event<R: Runtime>(app: &AppHandle<R>, e: RunEvent) {
             if let Some(status) = app.try_state::<StatusState>() {
                 status.shutdown();
             }
-            // 정상 종료 표지(DC-F1.3). 마지막에 쓴다: 그 앞의 정리 중 패닉은 비정상으로 남는다
+            // 정상 종료 표지(DC-F1.3). 마지막에 쓴다: 그 앞의 정리 중 패닉은 비정상으로 남는다. 세션 종료가 먼저
+            // `session_end`를 썼으면 덮지 않는다(처음 쓴 표지가 남는다)
             if let Some(run) = app.try_state::<CrashRun>() {
-                run.finish(ExitState::Clean);
+                run.finish(ExitPath::AppExit);
             }
             tracing::info!("앱 종료");
         }
@@ -617,6 +681,8 @@ fn setup<R: Runtime>(
     let gui_lock = cli::acquire_gui_lock(&paths.data);
     // 비정상 종료 감지(DC-F1.2): 표지는 `app.lock`을 쥔 뒤에만 쓴다. 스모크·E2E는 데이터 폴더가 임시 폴더다
     if let Some(run) = begin_crash_run(&gui_lock, &paths.data, chzzk_shell::jobs::now_secs()) {
+        // OS 세션 종료(WM_ENDSESSION·macOS 종료 알림·SIGTERM·SIGHUP) → `session_end`(DC-F1.3, F1-M2)
+        session_end::install(app.handle(), run.finisher());
         app.manage(run);
     }
     match gui_lock {
@@ -677,6 +743,8 @@ fn setup<R: Runtime>(
     // 진단 정보의 웹뷰 버전(DC-F3.5): 시작 때 한 번 묻는다. 못 얻으면 None(보고에는 unknown)
     state.set_webview_version(tauri::webview_version().ok().as_deref());
     app.manage(state);
+    // 크래시 보고 송신기(f2). 세션이 선 뒤 auth 상태 전달이 보내기를 띄운다
+    manage_crash_reports(app, &version);
     let io = if isolated { isolated_auth_io() } else { None }
         .unwrap_or_else(|| Arc::new(auth_io::PluginAuthIo(app.handle().clone())));
     app.manage(auth_io::AuthIoState(io));
@@ -698,6 +766,8 @@ fn setup<R: Runtime>(
     };
     app.manage(StatusState::new(guard));
     spawn_status(app.handle().clone());
+    // 시간대별 속도 제한: 경계를 지나면 합계 상한을 다시 맞춘다(f7 DC-F7.3 "2초 안")
+    spawn_rate_window(app.handle().clone());
     // Windows 릴리스: WebView2 브라우저 단축키·자동완성을 끈다(debug는 건너뛴다)
     #[cfg(windows)]
     if let Some(w) = app.get_webview_window("main") {
@@ -803,6 +873,20 @@ mod tests {
         WorkerBase::parse(s).unwrap()
     }
 
+    /// 명령줄 송신 0(f2 AC-F2-12): 앱 명령줄 진입점은 크래시 보고 송신기를 만들거나 부르지 않는다(GUI setup만 만든다)
+    #[test]
+    fn cli_entry_never_sends_crash_reports() {
+        let src = include_str!("cli.rs");
+        for word in [
+            "CrashReports",
+            "spawn_crash_flush",
+            "crash_send",
+            "CrashSender",
+        ] {
+            assert!(!src.contains(word), "cli.rs에 {word}");
+        }
+    }
+
     #[test]
     fn auth_setup_table() {
         let v = "0.1.0";
@@ -881,7 +965,7 @@ mod tests {
             (m.state, m.run_id.as_str()),
             (ExitState::Running, run.run_id())
         );
-        run.finish(ExitState::Clean);
+        run.finish(chzzk_shell::crash::ExitPath::AppExit);
         assert_eq!(
             CrashStore::new(&data).marker().unwrap().state,
             ExitState::Clean
@@ -954,6 +1038,72 @@ mod tests {
         let guard = before.rfind("if !isolated").unwrap();
         // 등록 바로 앞 분기가 isolated 검사다(그 사이에 다른 블록이 끼지 않는다)
         assert!(at - guard < 200, "{}", at - guard);
+    }
+
+    // 시간대별 속도 제한(f7 DC-F7.3): 경계 반영 틱은 setup이 늘 띄운다. 셸 시험은 apply_rate_limits_at을
+    // 직접 부르므로 이 배선 한 줄이 빠져도 잡히지 않는다: setup 본문에 조건 없이 있는지 글자로 확인한다
+    #[test]
+    fn setup_spawns_rate_window_tick() {
+        let src = include_str!("lib.rs");
+        let start = src.find("\nfn setup<R: Runtime>(").unwrap();
+        let body = &src[start..];
+        let body = &body[..body.find("\n}\n").unwrap()];
+        let line = "\n    spawn_rate_window(app.handle().clone());\n";
+        assert_eq!(
+            body.matches(line).count(),
+            1,
+            "setup이 경계 틱을 띄우지 않는다"
+        );
+    }
+
+    /// 함수 본문(시그니처 줄부터 첫 `\n}\n`까지)
+    fn fn_body<'a>(src: &'a str, sig: &str) -> &'a str {
+        let start = src.find(sig).unwrap_or_else(|| panic!("{sig} 없음"));
+        let body = &src[start..];
+        &body[..body.find("\n}\n").unwrap()]
+    }
+
+    /// 크래시 보고 송신 배선(f2 DC-F2.6, F2-M3 리뷰 D4): 송신기는 setup이 만들고, 세션이 서면(상태 전달)·D10 결정 뒤
+    /// (`resolve_crash_report`) 보내기를 띄운다. 어느 줄이 빠져도 송신이 한 번도 나가지 않는데 다른 테스트는 녹색이라
+    /// 소스로 지킨다. 자동 동의 유효값은 띄우는 쪽에서 미리 읽지 않고 송신기에 설정을 넘긴다(리뷰 D2)
+    #[test]
+    fn crash_flush_is_wired() {
+        let lib = include_str!("lib.rs");
+        let setup = fn_body(lib, "\nfn setup<R: Runtime>(");
+        assert_eq!(
+            setup
+                .matches("\n    manage_crash_reports(app, &version);\n")
+                .count(),
+            1,
+            "setup이 송신기를 만들지 않는다"
+        );
+        let auth = fn_body(lib, "\npub fn spawn_auth_tasks<R: Runtime>(");
+        assert_eq!(
+            auth.matches(
+                "\n        if st.phase == AuthPhase::SignedIn {\n            spawn_crash_flush(&h);\n        }\n"
+            )
+            .count(),
+            1,
+            "세션이 선 뒤 보내기를 띄우지 않는다"
+        );
+        let flush = fn_body(lib, "\npub fn spawn_crash_flush<R: Runtime>(");
+        assert!(
+            flush.contains("sender.flush(&app.settings).await;"),
+            "송신기에 설정을 넘기지 않는다"
+        );
+        assert!(
+            !flush.contains("crash_report_auto"),
+            "자동 동의 유효값을 띄우기 전에 읽는다(끔 뒤 낡은 값)"
+        );
+        let cmds = include_str!("commands.rs");
+        let resolve = fn_body(cmds, "\npub async fn resolve_crash_report<R: Runtime>(");
+        let after = resolve
+            .find("sender.resolve(&state.settings, decision).await?;")
+            .expect("resolve 호출");
+        assert!(
+            resolve[after..].contains("\n    crate::spawn_crash_flush(&app);\n"),
+            "D10 결정 뒤 보내기를 띄우지 않는다"
+        );
     }
 
     #[test]

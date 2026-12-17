@@ -1,0 +1,45 @@
+{
+  "_comment": "셸 크래시 기록 ↔ 프런트 보고(report.ts)의 공유 계약(UI 개편 F1-M3 리뷰 D1). crates/shell/src/crash.rs 테스트와 app/src/lib/report.test.ts가 함께 읽는다. 한쪽만 고치지 않는다. 경로는 합성 값이다(사용자 이름 alice).",
+  "locations": [
+    { "file": "crates/shell/src/crash.rs", "line": 42, "location": "crates/shell/src/crash.rs:42" },
+    { "file": "crates\\core\\src\\info.rs", "line": 1, "location": "crates/core/src/info.rs:1" },
+    { "file": "app/src-tauri/src/lib.rs", "line": 579, "location": "app/src-tauri/src/lib.rs:579" },
+    { "file": "/home/alice/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.53.2/src/runtime/mod.rs", "line": 88, "location": "tokio-1.53.2/src/runtime/mod.rs:88" },
+    { "file": "C:\\Users\\alice\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\serde_json-1.0.151\\src\\de.rs", "line": 9, "location": "serde_json-1.0.151/src/de.rs:9" },
+    { "file": "/Users/alice/.cargo/registry/src/index.crates.io-x/tauri-runtime-wry-2.0.0-rc.1/src/lib.rs", "line": 3, "location": "tauri-runtime-wry-2.0.0-rc.1/src/lib.rs:3" },
+    { "file": "/rustc/0123456789abcdef0123456789abcdef01234567/library/core/src/option.rs", "line": 2, "location": "library/core/src/option.rs:2" },
+    { "file": "/rustc/0123456789abcdef0123456789abcdef01234567\\library\\std\\src\\panicking.rs", "line": 5, "location": "library/std/src/panicking.rs:5" },
+    { "file": "/home/alice/project/src/main.rs", "line": 7, "location": "external:7" },
+    { "file": "C:\\Users\\alice\\secret\\x.rs", "line": 1, "location": "external:1" },
+    { "file": "/Users/alice/x.rs", "line": 1, "location": "external:1" },
+    { "file": "crates/../../home/alice/x.rs", "line": 1, "location": "external:1" },
+    { "file": "/home/alice/.cargo/git/checkouts/foo-abc/123/src/lib.rs", "line": 1, "location": "external:1" },
+    { "file": "/home/alice/.cargo/registry/src/idx/noversion/src/lib.rs", "line": 1, "location": "external:1" },
+    { "file": "/home/alice/.cargo/registry/src/idx/a-1.0/build.rs", "line": 1, "location": "external:1" },
+    { "file": "/rustc/nothex/library/core/src/x.rs", "line": 1, "location": "external:1" },
+    { "file": "/rustc/abc/src/x.rs", "line": 1, "location": "external:1" },
+    { "file": "", "line": 1, "location": "external:1" },
+    { "file": "src/main.rs", "line": 1, "location": "external:1" },
+    { "file": "crates", "line": 1, "location": "external:1" },
+    { "file": "app\\src-tauri", "line": 1, "location": "external:1" },
+    { "file": "app/src/lib/x.rs", "line": 1, "location": "external:1" }
+  ],
+  "exits": [
+    {
+      "record": { "exit": "panic", "panickedAt": 1790000000, "location": "crates/shell/src/crash.rs:42" },
+      "lines": ["exit: panic", "panickedAt: 2026-09-21T14:13:20.000Z", "location: crates/shell/src/crash.rs:42"]
+    },
+    {
+      "record": { "exit": "panic", "panickedAt": 1790000000, "location": "external:7" },
+      "lines": ["exit: panic", "panickedAt: 2026-09-21T14:13:20.000Z", "location: external:7"]
+    },
+    {
+      "record": { "exit": "panic", "panickedAt": 1790000000, "location": null },
+      "lines": ["exit: panic", "panickedAt: 2026-09-21T14:13:20.000Z", "location: unknown"]
+    },
+    {
+      "record": { "exit": "unknown", "detectedAt": 1790000100 },
+      "lines": ["exit: unknown", "detectedAt: 2026-09-21T14:15:00.000Z", "location: none"]
+    }
+  ]
+}

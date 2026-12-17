@@ -22,7 +22,7 @@
 - 문서: components.md §2.22·§3 forced 표, platform.md §20(플랫폼 모름).
 - 코드: `ui/Skeleton.svelte`(variant `select`·`switch`, `ghost`), `vocab.ts`(Skeleton variant 목록), `design/ui.css` `.skeleton-*`, `stores/platform.svelte.ts`(`known`), `views/SettingsView.svelte`·`settings/SettingsSection.svelte`·`settings/ViewSection.svelte`·`settings/FileNameTemplateRow.svelte`(예시 줄 자리).
 - 검사: `frontend`(`display.test.ts`, `settings.test.ts` 자리 수·`aria-busy`·플랫폼별 행 수), 검증 하네스 `state/placeholder-like-disabled`·`layout/load-shift`·`a11y/busy`·`a11y/busy-stuck`·`layout/os-row`(장면 `x-settings-loading-windows`, selftest 쌍둥이).
-- 24-1의 `forced-color-adjust: none`은 쓰지 않았다(`design-lint` DL8, `G-A11Y-OS3`). 작성자가 준 시스템 색 `CanvasText`는 forced에서도 그대로 남아 같은 채움이 된다(app.md 구현 중 변경 141).
+- 24-1의 `forced-color-adjust: none`은 쓰지 않았다(`design-lint` DL8, `G-A11Y-OS3`). 작성자가 준 시스템 색 `CanvasText`는 forced에서도 그대로 남아 같은 채움이 된다(app.md 구현 중 변경 151).
 ### 재검증 조건
 - Windows VM 고대비 검정·흰 두 테마 실기에서 채움이 보이지 않거나 글자 받침이 겹치면 다시 본다.
 ## 대안과 버린 이유

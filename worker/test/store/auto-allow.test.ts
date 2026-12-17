@@ -335,7 +335,7 @@ describe("차단", () => {
   it("S16e 옛 빼기 이력은 V4 마이그레이션이 차단으로 옮겨서, 배포 직후 상한이 열려도 자동 허가되지 않는다(allowlist-open.md §4.6 (나))", async () => {
     const stub = freshStub();
     await runInDurableObject(stub, (i, state) => {
-      for (const t of ["refresh", "session", "flow", "allowlist", "denied", "audit", "delegation", "invite", "blocked", "meta"]) i.db.run(`DROP TABLE IF EXISTS ${t}`);
+      for (const t of ["refresh", "session", "flow", "allowlist", "denied", "audit", "delegation", "invite", "blocked", "crash_report", "meta"]) i.db.run(`DROP TABLE IF EXISTS ${t}`);
       for (let v = 0; v < 3; v++) i.db.run(MIGRATIONS[v]!);
       i.db.run("INSERT INTO meta (k, v) VALUES ('schema_version', '3')");
       i.db.run("INSERT INTO audit (at, actor, action, target) VALUES (1, ?, 'disallow', ?)", A1, C3);

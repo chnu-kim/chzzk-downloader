@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
-  import { onMenuAbout, onMenuSettings, onWindowFocus } from './lib/api';
+  import { onMenuAbout, onMenuSettings, onWindowFocus, setLocalOffset } from './lib/api';
   import { applyWindowActive } from './lib/appearance';
   import AppBanners from './lib/components/app/AppBanners.svelte';
   import AppHeader from './lib/components/app/AppHeader.svelte';
@@ -24,6 +24,7 @@
   import { ui } from './lib/stores/ui.svelte';
   import { update } from './lib/stores/update.svelte';
   import HomeView from './lib/views/HomeView.svelte';
+  import { syncLocalOffset } from './lib/when';
   import LoginView from './lib/views/LoginView.svelte';
   import SettingsView from './lib/views/SettingsView.svelte';
 
@@ -87,8 +88,11 @@
       else offUpdate = f;
     });
     void jobs.start();
+    // 시간대별 속도 제한(f7 DC-F7.10): 셸이 현지 시각을 알도록 오프셋을 보낸다(게이트 허용 목록이라 로그인 전에도)
+    const offOffset = syncLocalOffset(setLocalOffset);
     return () => {
       gone = true;
+      offOffset();
       off?.();
       offUpdate?.();
       offFocus?.();

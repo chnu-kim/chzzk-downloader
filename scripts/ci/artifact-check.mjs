@@ -143,9 +143,13 @@ function cmdHygieneSeed(file) {
 // ---- 소스 훑기(DX14~16, docs/design/cicd.md 구현 중 변경 114) ----
 // 바이너리·dist 없이 소스만 본다. 금지 글자는 이 파일에서 조각을 이어 써서 검사기 자신이 걸리지 않게 한다(.rs만 훑으므로 어차피 대상 밖).
 // DX14: 시스템 잠자기·화면 켜짐·덮개 닫힘·절전 전체 끄기를 건드리는 심볼은 어디에도 없어야 한다.
-export const DX14_FORBIDDEN = ['PreventSystem' + 'Sleep', 'ES_AWAYMODE_' + 'REQUIRED', 'ES_DISPLAY_' + 'REQUIRED', 'PreventUserIdleDisplay' + 'Sleep', 'handle-lid-' + 'switch', 'disable' + 'sleep'];
-// DX15: 전원 심볼은 power 모듈에만(Cargo.toml은 .rs가 아니라 훑지 않는다)
-export const DX15_POWER_SYMBOLS = ['keep' + 'awake', 'IOPM' + 'Assertion', 'SetThreadExecution' + 'State', 'PowerCreate' + 'Request', 'beginActivityWith' + 'Options', 'org.freedesktop.' + 'login1'];
+// 끝난 뒤 끄기가 다른 앱을 강제로 닫는 플래그도 주석까지 금지(DC-F6.8). 앞부분 일치라 IFHUNG 변형도 함께 걸린다.
+export const DX14_FORBIDDEN = ['PreventSystem' + 'Sleep', 'ES_AWAYMODE_' + 'REQUIRED', 'ES_DISPLAY_' + 'REQUIRED', 'PreventUserIdleDisplay' + 'Sleep', 'handle-lid-' + 'switch', 'disable' + 'sleep', 'EWX_' + 'FORCE'];
+// DX15: 전원 심볼은 power 모듈에만(Cargo.toml은 .rs가 아니라 훑지 않는다). 뒤 여섯은 끝난 뒤 절전·끄기(power_action.rs, DC-F6.9)
+export const DX15_POWER_SYMBOLS = [
+  'keep' + 'awake', 'IOPM' + 'Assertion', 'SetThreadExecution' + 'State', 'PowerCreate' + 'Request', 'beginActivityWith' + 'Options', 'org.freedesktop.' + 'login1',
+  'ExitWindows' + 'Ex', 'SetSuspend' + 'State', 'InitiateSystem' + 'Shutdown', 'AdjustToken' + 'Privileges', 'kAEShut' + 'Down', 'kAE' + 'Sleep',
+];
 export const DX15_ALLOWED_PREFIXES = ['crates/shell/src/power', 'app/src-tauri/src/power'];
 // DX16: WebKit·NVIDIA 우회 환경 변수는 앱이 set_var로 켜지 않는다(사용자가 환경으로 준다)
 const DX16_VARS = '(?:WEBKIT_DISABLE_|__NV_DISABLE_)';

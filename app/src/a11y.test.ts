@@ -32,6 +32,11 @@ const dto: SettingsDto = {
   fileNameTemplate: null,
   totalRateLimit: null,
   jobRateLimit: null,
+  notifyCompleted: true,
+  notifyProblems: true,
+  askDownloadFolder: false,
+  lastAskFolder: null,
+  rateWindow: { enabled: false, start: 480, end: 1200, totalRateLimit: null },
 };
 
 const disabled = {
@@ -62,6 +67,7 @@ vi.mock('./lib/api', () => ({
     defaultDownloadFolder: '/Movies/VOD Clip Downloader',
     features: { auth: false },
     legacyCandidate: null,
+    crashReportAuto: false,
   })),
   subscribeJobs: vi.fn(async () => [
     job(1, { status: 'running', progress: prog() }),
@@ -72,6 +78,7 @@ vi.mock('./lib/api', () => ({
   clipboardLink: vi.fn(async () => null),
   onCloseRequested: vi.fn(async () => () => {}),
   onWindowFocus: vi.fn(async () => () => {}),
+  setLocalOffset: vi.fn(async () => null),
   onMenuSettings: vi.fn(async () => () => {}),
   onMenuAbout: vi.fn(async () => () => {}),
   onKeepAwake: vi.fn(async () => () => {}),

@@ -329,6 +329,34 @@ pub struct AppInfo {
     pub theme: Theme,
     /// 첫 실행에 옛 설정을 찾았을 때 한 번(D3)
     pub legacy_candidate: Option<LegacyCandidate>,
+    /// 크래시 보고 자동 보내기 유효 여부(f2 DC-F2.5: 켜짐 + 지금 고지 판에 동의). 설정 스위치는 이 값을 읽고
+    /// `resolve_crash_report`로만 바꾼다(두 설정 키는 `SettingsDto`·`SettingsPatch`에 없다)
+    pub crash_report_auto: bool,
+}
+
+/// `resolve_crash_report` 입력(f2 D10 결과·설정 스위치 끔, DC-F2.4·F2.5, [사양 보충 S-5b]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum CrashReportDecision {
+    /// D10 "이번 건" 판(B6에서 연 것). `send`가 거짓이면 [보내지 않기]·Esc(안 보냄). `auto_future`는
+    /// "앞으로 자동으로 보내기" 확인란(보낼 때만 본다)
+    Once { send: bool, auto_future: bool },
+    /// D10 "자동 보내기" 판(설정 스위치를 켜서 연 것). [보내기]면 자동 동의, 아니면 변화 없음
+    Auto { send: bool },
+    /// 설정 스위치 끔(철회, 대화상자 없음)
+    Off,
+}
+
+/// `resolve_crash_report` 결과.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CrashReportResolved {
+    /// 처리 뒤 자동 보내기 유효 여부(`AppInfo.crashReportAuto`와 같은 값)
+    pub crash_report_auto: bool,
 }
 
 /// 기능 플래그. 프런트는 이 값으로만 분기한다.
@@ -413,6 +441,62 @@ pub struct SettingsDto {
     pub total_rate_limit: Option<u64>,
     /// 작업마다 받기 속도 상한(바이트/초). `null` = 제한 없음(기본)
     pub job_rate_limit: Option<u64>,
+    /// 완료 OS 알림(앱이 앞에 없을 때, 기본 켜짐, f4 DC-F4.1)
+    pub notify_completed: bool,
+    /// 문제 OS 알림(실패 + 받기 멈춤, 기본 켜짐, f4 DC-F4.1)
+    pub notify_problems: bool,
+    /// 받을 때마다 저장 폴더 묻기(기본 꺼짐, f5 DC-F5.7)
+    pub ask_download_folder: bool,
+    /// 묻기 창에서 마지막으로 고른 폴더(f5 DC-F5.5 시작 폴더 (나)). 기본 저장 폴더가 바뀌면 `null`이 된다.
+    /// 진단 본문에는 싣지 않는다(DC-F5.9)
+    pub last_ask_folder: Option<String>,
+    /// 시간대별 속도 제한(f7 DC-F7.2). 끈 상태에서도 값이 남는다
+    pub rate_window: RateWindowDto,
+}
+
+/// 시간대별 속도 제한(코어 `RateWindow` 미러, f7 DC-F7.2·F7.3). 시각은 자정부터 분(현지 시각)이고 `[start, end)`,
+/// `start > end`는 자정을 넘는 구간이다. 진단 본문에는 `enabled`·`totalRateLimit`만 싣는다(DC-F7.14)
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RateWindowDto {
+    pub enabled: bool,
+    /// 시작(자정부터 분, 포함, 0~1439)
+    pub start: u16,
+    /// 끝(자정부터 분, 제외, 0~1439). `start`와 같을 수 없다
+    pub end: u16,
+    /// 시간대 안 전체 합계 상한(바이트/초). `null` = 제한 없음
+    pub total_rate_limit: Option<u64>,
+}
+
+impl From<&chzzk_core::RateWindow> for RateWindowDto {
+    fn from(w: &chzzk_core::RateWindow) -> Self {
+        RateWindowDto {
+            enabled: w.enabled,
+            start: w.start,
+            end: w.end,
+            total_rate_limit: w.total_rate_limit,
+        }
+    }
+}
+
+/// `SettingsPatch.rateWindow`. 없는 키는 바꾸지 않는다. 시각이 0~1439 밖이거나 바꾼 뒤 시작과 끝이 같으면
+/// `invalidInput`이다(화면은 상대 값과 같은 선택지를 막는다, DC-F7.2)
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RateWindowPatch {
+    #[serde(default)]
+    #[ts(optional)]
+    pub enabled: Option<bool>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub start: Option<u16>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub end: Option<u16>,
+    /// 키 없음 = 그대로, `null` = 제한 없음, 수 = 그 값(`total_rate_limit`과 같은 규칙)
+    #[serde(default)]
+    #[ts(as = "Option<Option<u64>>", optional)]
+    pub total_rate_limit: Nullable<u64>,
 }
 
 /// 최근 VOD 한 항목.
@@ -493,6 +577,26 @@ pub struct SettingsPatch {
     #[serde(default)]
     #[ts(as = "Option<Option<u64>>", optional)]
     pub job_rate_limit: Nullable<u64>,
+    /// 완료 OS 알림 켜고 끄기(DC-F4.1). 다음 묶음부터 적용된다(DC-F4.9)
+    #[serde(default)]
+    #[ts(optional)]
+    pub notify_completed: Option<bool>,
+    /// 문제(실패 + 받기 멈춤) OS 알림 켜고 끄기(DC-F4.1)
+    #[serde(default)]
+    #[ts(optional)]
+    pub notify_problems: Option<bool>,
+    /// 받을 때마다 저장 폴더 묻기 켜고 끄기(DC-F5.7)
+    #[serde(default)]
+    #[ts(optional)]
+    pub ask_download_folder: Option<bool>,
+    /// 키 없음 = 그대로, `null` = 비움, 문자열 = 묻기 창에서 고른 폴더(전체 경로, DC-F5.5)
+    #[serde(default)]
+    #[ts(as = "Option<Option<String>>", optional)]
+    pub last_ask_folder: Nullable<String>,
+    /// 시간대별 속도 제한 칸들(DC-F7.2). 저장 직후 합계 상한은 지금 현지 시각의 effective 값이다(DC-F7.3)
+    #[serde(default)]
+    #[ts(optional)]
+    pub rate_window: Option<RateWindowPatch>,
 }
 
 /// 키 없음·`null`·값을 구분하는 패치 필드. `#[serde(default)]`와 함께 써야 키 없음이 `Keep`이 된다.

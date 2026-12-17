@@ -181,8 +181,8 @@ impl RateWindow {
 }
 
 /// 현지 시각 `minute`(자정부터 분)이 시간대 `[start, end)` 안인가(DC-F7.2). 시작 포함·끝 제외이고
-/// `start > end`면 자정을 넘는 구간이다. `start == end`는 화면·패치가 만들지 못하는 값이라(손으로 고친 파일뿐)
-/// 빈 구간으로 본다(늘 밖 = 저장값, 저절로 제한이 걸리지 않는 쪽).
+/// `start > end`면 자정을 넘는 구간이다. `start == end`는 화면·패치가 만들지 못하고 읽기도 기본값으로 되돌리므로
+/// 나올 수 없지만, 들어오면 빈 구간으로 본다(늘 밖 = 저장값, 저절로 제한이 걸리지 않는 쪽).
 pub fn in_window(start: u16, end: u16, minute: u16) -> bool {
     if start <= end {
         start <= minute && minute < end
@@ -415,14 +415,24 @@ where
 }
 
 /// 시간대 객체: JSON 객체만 받는다(배열은 serde가 필드 순서로 읽어 버리므로 미리 거른다). 그 밖은 기본값.
+/// 칸마다 읽은 뒤 시작과 끝이 같으면(손으로 고친 파일) 시각을 둘 다 기본값으로 되돌리고 끈다: 그대로 두면 DTO 계약
+/// "같을 수 없다"가 깨지고 시각을 건드리지 않는 패치(끄기·값 바꾸기)까지 `patched_window`가 거부한다. 끄는 것은
+/// 빈 구간(늘 밖)이던 값이 기본 시간대로 바뀌며 저절로 제한이 걸리지 않게 하려는 것이다(시간대 값은 남긴다).
 fn rate_window_or_default<'de, D>(d: D) -> Result<RateWindow, D::Error>
 where
     D: Deserializer<'de>,
 {
     let v = Option::<serde_json::Value>::deserialize(d)?;
-    Ok(v.filter(serde_json::Value::is_object)
+    let mut w: RateWindow = v
+        .filter(serde_json::Value::is_object)
         .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default())
+        .unwrap_or_default();
+    if w.start == w.end {
+        w.start = DEFAULT_RATE_WINDOW_START;
+        w.end = DEFAULT_RATE_WINDOW_END;
+        w.enabled = false;
+    }
+    Ok(w)
 }
 
 /// 시간대 시작·끝 한 칸: `0..1440`의 정수만 받고 그 밖의 값은 `fallback`.
@@ -1109,6 +1119,16 @@ mod tests {
             (
                 r#"{"enabled":false,"start":60,"end":120,"totalRateLimit":3000000}"#,
                 (false, 60, 120, Some(3_000_000)),
+            ),
+            // 시작 == 끝(손으로 고친 파일): 시각은 기본값, 끈다(시간대 값은 남는다). 칸 하나가 기본값으로
+            // 읽혀 상대와 같아진 경우도 같다
+            (
+                r#"{"enabled":true,"start":600,"end":600,"totalRateLimit":2000000}"#,
+                (false, 480, 1200, Some(2_000_000)),
+            ),
+            (
+                r#"{"enabled":true,"start":"x","end":480}"#,
+                (false, 480, 1200, None),
             ),
         ] {
             let s = parse(format!(r#"{{"downloadFolder":"/x","rateWindow":{raw}}}"#).as_bytes())

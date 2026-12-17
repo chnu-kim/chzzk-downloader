@@ -1657,6 +1657,44 @@ fn rate_window_patch_rules() {
     assert_eq!(again.get().rate_window, d.rate_window);
 }
 
+/// 손으로 고친 파일의 시작 == 끝(F7-M1 리뷰 D2): 읽을 때 시각을 기본값으로 되돌리고 끄므로 DTO 계약
+/// "같을 수 없다"를 지키고, 시각을 건드리지 않는 패치(켜기·값 바꾸기)도 거부되지 않는다.
+#[test]
+fn rate_window_equal_bounds_in_file_do_not_block_patches() {
+    let t = TempDir::new().unwrap();
+    let dir = t.path().join("config");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("settings.json"),
+        br#"{"rateWindow":{"enabled":true,"start":600,"end":600,"totalRateLimit":2000000}}"#,
+    )
+    .unwrap();
+    let svc = open(t.path());
+    let w = svc.get().rate_window;
+    assert_ne!(w.start, w.end);
+    assert_eq!(
+        w,
+        RateWindowDto {
+            enabled: false,
+            start: 480,
+            end: 1200,
+            total_rate_limit: Some(2 * MB)
+        }
+    );
+    let d = svc
+        .update(window_patch(Some(true), None, None, Nullable::Clear))
+        .unwrap();
+    assert_eq!(
+        d.rate_window,
+        RateWindowDto {
+            enabled: true,
+            start: 480,
+            end: 1200,
+            total_rate_limit: None
+        }
+    );
+}
+
 /// 프런트가 보내는 JSON: 칸마다 선택, `totalRateLimit`은 키 없음·`null`·숫자를 구분한다.
 #[test]
 fn rate_window_patch_json_from_frontend() {

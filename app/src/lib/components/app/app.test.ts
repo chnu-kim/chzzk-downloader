@@ -397,3 +397,16 @@ describe('잠자기 방지 표시(platform.md §15)', () => {
     expect(screen.queryByText(t('power.keepingAwake'))).toBeNull();
   });
 });
+
+describe('현지 오프셋 전송(f7 DC-F7.10)', () => {
+  it('App이 뜨면 로그인 전이어도 setLocalOffset(현지 − UTC 분)을 한 번 보내고, 내려가면 다시 보내지 않는다', async () => {
+    vi.mocked(api.setLocalOffset).mockClear();
+    start(dto({ state: 'signedOut' }));
+    const { unmount } = render(App);
+    await waitFor(() => expect(api.setLocalOffset).toHaveBeenCalledTimes(1));
+    expect(api.setLocalOffset).toHaveBeenCalledWith(-new Date().getTimezoneOffset());
+    unmount();
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(api.setLocalOffset).toHaveBeenCalledTimes(1);
+  });
+});

@@ -978,6 +978,22 @@ mod tests {
         assert!(at - guard < 200, "{}", at - guard);
     }
 
+    // 시간대별 속도 제한(f7 DC-F7.3): 경계 반영 틱은 setup이 늘 띄운다. 셸 시험은 apply_rate_limits_at을
+    // 직접 부르므로 이 배선 한 줄이 빠져도 잡히지 않는다: setup 본문에 조건 없이 있는지 글자로 확인한다
+    #[test]
+    fn setup_spawns_rate_window_tick() {
+        let src = include_str!("lib.rs");
+        let start = src.find("\nfn setup<R: Runtime>(").unwrap();
+        let body = &src[start..];
+        let body = &body[..body.find("\n}\n").unwrap()];
+        let line = "\n    spawn_rate_window(app.handle().clone());\n";
+        assert_eq!(
+            body.matches(line).count(),
+            1,
+            "setup이 경계 틱을 띄우지 않는다"
+        );
+    }
+
     #[test]
     fn close_decision_table() {
         // 받는 중인 작업이 없으면 그대로 닫는다.

@@ -5958,6 +5958,51 @@ mod tests {
         assert!(exit.contains("$0 == \"webview2-install-stopped\""));
     }
 
+    /// 템플릿 installer.nsi와 installer-ui.nsh의 판(CUI_TEMPLATE_REV)이 같고, 템플릿 Section이 대체 경로
+    /// 되돌리기 함수를 부르는지(v15 리뷰 plain/silent-failed/rollback: 예전 생성물 installer.nsi로 만든 시험 설치 파일이
+    /// CUI.PlainRestore를 부르지 않아 쓴 파일이 남았다). 되돌리기는 지우기·제자리로를 다시 해 본다(CUI_UNDEL과 같은 25번)
+    #[test]
+    fn plain_rollback_template_contract() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
+        let nsi = std::fs::read_to_string(format!("{dir}/installer.nsi")).expect("installer.nsi");
+        let nsh =
+            std::fs::read_to_string(format!("{dir}/installer-ui.nsh")).expect("installer-ui.nsh");
+        let rev = nsi
+            .lines()
+            .find_map(|l| l.strip_prefix("!define CUI_TEMPLATE_REV "))
+            .expect("템플릿 판 없음")
+            .trim();
+        assert!(
+            nsh.contains(&format!("!if \"${{CUI_TEMPLATE_REV}}\" != \"{rev}\"")),
+            "installer-ui.nsh가 템플릿 판 {rev}을 요구하지 않는다"
+        );
+        // 판 정의는 installer-ui.nsh를 include하기 전이어야 한다
+        let def = nsi.find("!define CUI_TEMPLATE_REV").unwrap();
+        let inc = nsi.find("{{installer_hooks}}").unwrap();
+        assert!(def < inc);
+        for call in [
+            "Call CUI.PlainPrepareDir",
+            "Call CUI.PlainRestore",
+            "Call CUI.PlainCommit",
+        ] {
+            assert!(nsi.contains(call), "템플릿 Section에 {call} 없음");
+        }
+        // 템플릿이 부르는 함수가 installer-ui.nsh에 정의돼 있는지(부르지 않는 함수는 makensis가 경고만 하고 지운다)
+        for f in [
+            "Function CUI.PlainPrepareDir",
+            "Function CUI.PlainRestore",
+            "Function CUI.PlainCommit",
+        ] {
+            assert!(nsh.contains(f), "installer-ui.nsh에 {f} 없음");
+        }
+        let start = nsh.find("Function CUI.PlainWalk").unwrap();
+        let walk = &nsh[start..start + nsh[start..].find("FunctionEnd").unwrap()];
+        assert!(walk.contains("Sleep 200") && walk.contains("$R5 >= 25"));
+        assert!(walk.contains("Rename \"$R8.cui-old\" \"$R8\""));
+        // 한 줄도 읽지 못하면 되돌렸다고 하지 않는다
+        assert!(walk.contains("$R4 = 0"));
+    }
+
     fn fi(code: &str, kind: Kind, fixed: bool, rb: &str) -> Failure {
         failure_for(&FailInput {
             code: code.into(),

@@ -25,6 +25,14 @@
 !endif
 !addplugindir /x86-unicode "${CUI_PLUGDIR}"
 
+; 템플릿 판 확인(installer.nsi CUI_TEMPLATE_REV 설명). 예전 생성물 installer.nsi로 컴파일하면 여기서 멈춘다
+!ifndef CUI_TEMPLATE_REV
+  !error "installer.nsi 템플릿 판이 없다: 예전 생성물이다. tauri build로 installer.nsi를 다시 만든다"
+!endif
+!if "${CUI_TEMPLATE_REV}" != "2"
+  !error "installer.nsi 템플릿 판(${CUI_TEMPLATE_REV})이 installer-ui.nsh(2)와 다르다: tauri build로 다시 만든다"
+!endif
+
 ; 시험 훅(/CUISIM=…)은 CUI_TEST=1 환경으로 빌드할 때만 들어간다. 릴리스 설치 파일에는 없다
 !if "$%CUI_TEST%" == "1"
   !define CUI_TEST
@@ -1448,14 +1456,21 @@ Var CUI_PJnl      ; 파일 교체 기록: 빈 값 = 아직 아무것도 쓰지 �
   FunctionEnd
 
   ; 기록을 한 번 훑는다. $R6 = f(파일을 되돌림) | c(옛 사본을 지움, 성공) | d(만든 폴더를 지움)
+  ; f는 플러그인 sys::restore와 같은 결과를 낸다: 새로 쓴 파일을 지우고(종류 0·1), 비켜 둔 옛 파일을 제자리로(종류 1).
+  ; 방금 쓴 실행 파일을 백신 검사·셸 아이콘 읽기가 잠깐 잡을 수 있어 지우기·되돌리기는 200ms 간격으로 최대 25번(약 5초)
+  ; 다시 해 본다(제거기 CUI_UNDEL과 같은 규칙, v15 리뷰 plain/silent-failed/rollback). 그래도 남으면 $CUI_Rb = partial
+  ; (지금 상태 줄이 '되돌렸다'고 말하지 않는다). 기록 파일이 있는데 한 줄도 읽지 못해도 partial이다
   Function CUI.PlainWalk
+    Push $R5
+    Push $R4
+    StrCpy $R4 0
     ClearErrors
     FileOpen $R9 "$PLUGINSDIR\cui-plain.jnl" r
     ${If} ${Errors}
       ${If} $R6 == "f"
         StrCpy $CUI_Rb "partial"
       ${EndIf}
-      Return
+      Goto plainwalk_done
     ${EndIf}
     ${Do}
       ClearErrors
@@ -1476,18 +1491,41 @@ Var CUI_PJnl      ; 파일 교체 기록: 빈 값 = 아직 아무것도 쓰지 �
       ${If} $R8 == ""
         ${Continue}
       ${EndIf}
+      IntOp $R4 $R4 + 1
       ${If} $R6 == "f"
         ${If} $R7 == "1"
+        ${OrIf} $R7 == "0"
+          ; 이번에 쓴 새 파일을 지운다
           Delete "$R8"
-          ClearErrors
-          Rename "$R8.cui-old" "$R8"
-          ${If} ${Errors}
-            StrCpy $CUI_Rb "partial"
-          ${EndIf}
-        ${ElseIf} $R7 == "0"
-          Delete "$R8"
+          StrCpy $R5 0
+          ${DoWhile} ${FileExists} "$R8"
+            ${If} $R5 >= 25
+              ${ExitDo}
+            ${EndIf}
+            Sleep 200
+            Delete "$R8"
+            IntOp $R5 $R5 + 1
+          ${Loop}
           ${If} ${FileExists} "$R8"
             StrCpy $CUI_Rb "partial"
+          ${ElseIf} $R7 == "1"
+            ; 비켜 둔 옛 파일을 제자리로
+            StrCpy $R5 0
+            ${Do}
+              ClearErrors
+              Rename "$R8.cui-old" "$R8"
+              ${IfNot} ${Errors}
+                ${ExitDo}
+              ${EndIf}
+              ${If} $R5 >= 25
+                ${ExitDo}
+              ${EndIf}
+              Sleep 200
+              IntOp $R5 $R5 + 1
+            ${Loop}
+            ${IfNot} ${FileExists} "$R8"
+              StrCpy $CUI_Rb "partial"
+            ${EndIf}
           ${EndIf}
         ${EndIf}
       ${ElseIf} $R6 == "c"
@@ -1500,6 +1538,14 @@ Var CUI_PJnl      ; 파일 교체 기록: 빈 값 = 아직 아무것도 쓰지 �
       ${EndIf}
     ${Loop}
     FileClose $R9
+    ${If} $R6 == "f"
+    ${AndIf} $R4 = 0
+      StrCpy $CUI_Rb "partial"
+    ${EndIf}
+    plainwalk_done:
+    !insertmacro CUI_PLOG "plain-walk mode=$R6 n=$R4 rb=$CUI_Rb"
+    Pop $R4
+    Pop $R5
   FunctionEnd
 
   ; 실패: 되돌린다. $CUI_Rb = none(아무것도 쓰기 전) | ok | partial(기록을 쓰지 못한 경우 포함)

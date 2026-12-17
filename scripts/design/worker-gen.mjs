@@ -425,6 +425,19 @@ export function readSite(root) {
   const errs = [];
   // 도움말 소제목 id는 /help 한 페이지에 모이므로 장 id를 접두로 둔다(장 id·다른 장의 소제목과 겹치지 않는다)
   for (const h of help) for (const id of h.ids) if (!id.startsWith(`${h.id}-`)) errs.push(`${h.rel}: 소제목 id ${id}는 ${h.id}-로 시작해야 한다`);
+  // 접두만으로는 겹침이 막히지 않는다(장 login의 소제목 login-denied ↔ 장 login-denied, 소제목 report-table-1 ↔ 표 이름 id). 그래서 /help 한
+  // 페이지에 생기는 id(장 id·소제목 id·reading-view가 renderBlocks(blocks, 장 id)로 만드는 표 이름 id `${장 id}-table-${n}`)를 모두 모아 겹침을 본다
+  const helpIds = new Map();
+  const claim = (id, rel, what) => {
+    const prev = helpIds.get(id);
+    if (prev === undefined) helpIds.set(id, `${rel}의 ${what}`);
+    else errs.push(`${rel}: ${what} id ${id}가 /help에서 ${prev}와 겹친다`);
+  };
+  for (const h of help) claim(h.id, h.rel, '장');
+  for (const h of help) {
+    for (const id of h.ids) claim(id, h.rel, '소제목');
+    h.blocks.filter((b) => b.t === 'table').forEach((_, i) => claim(`${h.id}-table-${i + 1}`, h.rel, '표 이름'));
+  }
   for (const h of help) errs.push(...linkErrors(h.rel, '/help', h.links, paths, anchors));
   for (const d of docs) {
     errs.push(...linkErrors(d.rel, `/docs/${d.slug}`, d.links, paths, anchors));

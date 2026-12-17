@@ -225,6 +225,23 @@ test('도움말 소제목(UI 개편 F2-M2): `## `는 장 id 접두 앵커의 h3�
   assert.equal(cli(d, '--check', 'help').status, 0);
 });
 
+test('도움말 id 겹침(F2-M2 리뷰 D6): 접두를 지켜도 장 id·표 이름 id와 겹치는 소제목은 1', () => {
+  const cases = {
+    // 장 b의 소제목이 같은 장 첫 표의 이름 id(reading-view renderBlocks(blocks, 장 id) → b-table-1)와 같다
+    '소제목 ↔ 표 이름': { 'help/b.md': '# 제목\n\n: 표\n| 가 | 나 |\n|---|---|\n| 1 | 2 |\n\n## 소제목 {#b-table-1}\n\n문단.\n' },
+    // 장 a의 소제목 a-one이 다른 장 id a-one과 같다
+    '소제목 ↔ 장 id': { 'help/a.md': '# 에이\n\n문단.\n\n## 소제목 {#a-one}\n\n문단.\n' },
+  };
+  for (const [name, files] of Object.entries(cases)) {
+    const d = mk(files, { gen: false });
+    const ids = Object.keys(files).some((f) => f === 'help/a.md') ? ['a', 'a-one', 'b'] : ['a-one', 'b'];
+    writeFileSync(join(d, PATHS.ids), JSON.stringify({ ids, retired: [] }));
+    const w = cli(d, '--write', 'help');
+    assert.equal(w.status, 1, `${name}: ${w.stdout}${w.stderr}`);
+    assert.match(w.stderr, /겹친다/, name);
+  }
+});
+
 test('ids 누락: md가 ids.json에 없거나 ids의 md가 없으면 1', () => {
   const d = mk();
   const ids = join(d, PATHS.ids);

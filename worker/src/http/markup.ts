@@ -6,7 +6,7 @@
 import { html, type SafeHtml } from "../core/html";
 import { FLASH_MAX_AGE, FLOW_MAX_AGE, SESSION_MAX_AGE } from "../core/cookies";
 import { ERASE_CODE_PERIOD_MS } from "../core/erase-code";
-import { CRASH_KEEP_DAYS } from "../core/crash";
+import { CRASH_KEEP_DAYS, CRASH_ROW_CAP } from "../core/crash";
 import { AUDIT_CAP, AUDIT_KEEP_MS, AUTO_ALLOW_DEFAULT_CAP, DENIED_CAP, DENIED_KEEP_MS, NOTE_MAX } from "../store/allowlist";
 import { DELEGATIONS_MAX, EDITORS_MAX, INVITE_CLAIMED_KEEP_MS, INVITE_TTL_MS, REVOKED_DELEGATION_KEEP_MS } from "../store/delegation";
 import { FLOW_DONE_TTL_MS, FLOW_TTL_MS, START_WINDOW_MS } from "../store/flows";
@@ -62,7 +62,8 @@ export type ConstName =
   | "DELEGATIONS_MAX"
   | "ERASE_CODE_DAYS"
   | "ERASE_CODE_MAX_DAYS"
-  | "CRASH_KEEP_DAYS";
+  | "CRASH_KEEP_DAYS"
+  | "CRASH_ROW_CAP";
 
 export const CONSTS: Readonly<Record<ConstName, number>> = {
   WEB_SESSION_HOURS: WEB_TTL_MS / HOUR_MS,
@@ -95,6 +96,8 @@ export const CONSTS: Readonly<Record<ConstName, number>> = {
   ERASE_CODE_MAX_DAYS: (2 * ERASE_CODE_PERIOD_MS) / DAY_MS,
   // 앱 오류 기록(크래시 보고) 보유 기간: 받은 날부터 이 일수 뒤 청소가 지운다(core/crash.ts, DC-F2.7)
   CRASH_KEEP_DAYS,
+  // 앱 오류 기록 표 전체 행 상한: 넘으면 보유 기간 전이라도 오래된 행부터 지운다(core/crash.ts, DC-F2.7)
+  CRASH_ROW_CAP,
 };
 
 /** 인라인: 글자 · 굵게 · 코드 · 링크(사이트 경로·#앵커·mailto, 생성기가 확인) · 상수 */

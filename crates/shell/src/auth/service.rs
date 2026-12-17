@@ -1115,8 +1115,11 @@ impl<A: WorkerApi, C: Clock> AuthService<A, C> {
                 ReceiverPage::Denied
             }
             Final::Cancelled => {
+                // 브라우저 쪽 취소도 앱 [취소](`cancel_login`)와 같은 끝 상태로 간다(UI 개편 DC-84 ⑨).
+                // '로그인을 취소했어요' 화면은 없다. `AuthPhase::Cancelled`는 DTO에 남지만 여기서 만들지 않는다
                 info!(result = "cancelled", "로그인 끝");
-                Self::end_login(&mut i, AuthPhase::Cancelled, None);
+                let (phase, reason) = Self::cancel_end(&i, now);
+                Self::end_login(&mut i, phase, reason);
                 ReceiverPage::Cancelled
             }
             Final::Failed(code) => {
@@ -1273,16 +1276,23 @@ impl<A: WorkerApi, C: Clock> AuthService<A, C> {
         }
         i.login = None;
         i.pending_rx = None;
-        let (phase, reason) = match (&i.held, &i.offline) {
+        let (phase, reason) = Self::cancel_end(&i, now);
+        i.phase = phase;
+        i.reason = reason;
+        self.publish(i)
+    }
+
+    /// 로그인을 취소한 뒤의 상태(앱 [취소]·브라우저 쪽 취소가 함께 쓴다, D17·UI 개편 DC-84 ⑨):
+    /// 저장 세션이 없으면 `SignedOut`, 유예 안 오프라인이면 `SignedIn`, 그 밖(저장 세션 있음 + 오프라인 아님 포함)은
+    /// `Expired{GraceExpired}`. 세 번째 갈래가 오프라인이 아닐 때도 유예 끝 화면인 것은 기존 동작의 한계다
+    fn cancel_end(i: &Inner, now: OffsetDateTime) -> (AuthPhase, Option<AuthReason>) {
+        match (&i.held, &i.offline) {
             (None, _) => (AuthPhase::SignedOut, None),
             (Some(_), Some(t)) if now < t.grace_until => {
                 (AuthPhase::SignedIn, Some(cause_reason(t.cause)))
             }
             (Some(_), _) => (AuthPhase::Expired, Some(AuthReason::GraceExpired)),
-        };
-        i.phase = phase;
-        i.reason = reason;
-        self.publish(i)
+        }
     }
 
     /// 로그아웃(D12): 로컬 먼저, 서버는 그 다음(실패 무시). 파일을 지우지도 비우지도 못했으면 Err

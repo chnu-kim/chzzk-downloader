@@ -4,7 +4,7 @@
   // 문구·버튼은 loginScreen 표(auth.ts)가 정한다 — 이 파일은 그 표를 그릴 뿐이고 버튼 구성을 바꾸지 않는다.
   import { onDestroy, tick } from 'svelte';
   import * as api from '../api';
-  import { loginScreen, remainingSecs } from '../auth';
+  import { loginScreen } from '../auth';
   import { errorCopy, toAppError } from '../copy/errors';
   import { t } from '../copy/ko';
   import CopyLabel from '../components/app/CopyLabel.svelte';
@@ -14,19 +14,25 @@
   import Icon from '../components/ui/Icon.svelte';
   import Notice from '../components/ui/Notice.svelte';
   import Spinner from '../components/ui/Spinner.svelte';
-  import { formatMmss } from '../format/duration';
   import { auth } from '../stores/auth.svelte';
   import { jobs } from '../stores/jobs.svelte';
   import { toasts } from '../stores/toast.svelte';
+  import { SPINNER_STOP_MS } from '../timing';
   import { useDelayedLoading } from '../useDelayedLoading.svelte';
 
-  // 남은 시간: pending일 때만 1초마다 다시 계산한다(stuck 판정도 이 값으로 한다)
+  // stuck 판정(남은 시간): pending일 때만 1초마다 다시 계산한다. 남은 시간은 화면에 쓰지 않는다(DC-83 83-2)
   let now = $state(Date.now());
   const status = $derived(auth.status);
   const screen = $derived(status ? loginScreen(status, now) : null);
   const pending = $derived(status?.state === 'pending' ? status.pending : null);
-  /** 처음 로그인하는 화면(signedOut): 비공식 고지·동의 문구·처리방침 링크가 함께 보인다(C2·C7) */
-  const idle = $derived(status?.state === 'signedOut' && screen?.kind === 'message');
+  /**
+   * 처음 로그인하는 화면(signedOut): 비공식 고지·동의 문구·처리방침 링크가 함께 보인다(C2·C7).
+   * 브라우저 쪽 취소(cancelled)도 같은 첫 화면이다(DC-84 ⑨)
+   */
+  const idle = $derived((status?.state === 'signedOut' || status?.state === 'cancelled') && screen?.kind === 'message');
+  const uid = $props.id();
+  /** 차단 화면의 조건 문장(채운 [다른 계정으로 로그인]의 aria-describedby, DC-84 ①) */
+  const conditionId = `${uid}-condition`;
   // 상태 확인 스피너는 300ms 안에 끝나면 보이지 않는다(깜박임 방지, patterns.md §2.2)
   const checkingLoader = useDelayedLoading(() => screen?.kind === 'checking');
 
@@ -50,13 +56,14 @@
   const FOCUS_AFTER_ALERT_MS = 1500;
 
   /**
-   * 열지 못하면 다음 길([로그인 주소 복사])로 포커스를 옮긴다. 그사이 사용자가 포커스를 다른 곳에 두었으면 빼앗지 않는다.
-   * 알림이 낭독된 뒤에 옮기고, 알림이 대기열에 밀려 보이지 않으면(다른 danger 토스트가 떠 있다) 옮기지 않는다:
-   * 알림 없이 포커스만 움직이면 이유를 알 수 없다.
+   * 열지 못하면 단추 묶음 바로 다음의 결과 줄(danger Notice, role=alert)이 알리고(DC-84 ⑦), 다음 길([로그인 주소 복사])로
+   * 포커스를 옮긴다. 그사이 사용자가 포커스를 다른 곳에 두었으면 빼앗지 않는다. 알림이 낭독된 뒤에 옮기고,
+   * 결과 줄이 DOM에 없으면 옮기지 않는다: 알림 없이 포커스만 움직이면 이유를 알 수 없다.
    */
   async function reopen() {
     const failed = await auth.reopen();
-    if (!failed || !reopenEl || document.activeElement !== reopenEl || !auth.reopenFailureShown()) return;
+    await tick();
+    if (!failed || !reopenEl || document.activeElement !== reopenEl || !document.querySelector('[data-login-result="reopen"]')) return;
     setTimeout(() => {
       if (copyEl && reopenEl && document.activeElement === reopenEl) copyEl.focus();
     }, FOCUS_AFTER_ALERT_MS);
@@ -95,17 +102,31 @@
           {#if screen.problem}<span class="alert"><Icon name="circle-x" /></span>{/if}
           {screen.title}
         </h2>
-        <!-- 옆의 제목 글자가 상태를 말한다(Spinner는 글자가 없다) -->
-        {#if screen.kind === 'checking' && checkingLoader.visible}<Spinner />{/if}
+        <!-- 옆의 제목 글자가 상태를 말한다(Spinner는 글자가 없다). 회전은 SPINNER_STOP_MS 뒤 멈추고 호가 남는다(DC-83 83-1·DC-84 ⑩).
+             대기는 지연 없이, 새 대기(기한이 바뀜)면 다시 돈다. 확인 중은 300ms 지연 뒤(patterns.md §2.2) -->
+        {#if screen.kind === 'checking' && checkingLoader.visible}<Spinner stopAfterMs={SPINNER_STOP_MS} />{/if}
+        {#if screen.kind === 'pending' && pending}{#key pending.expiresAt}<Spinner stopAfterMs={SPINNER_STOP_MS} />{/key}{/if}
       </div>
 
       {#if screen.kind === 'pending' && pending}
         <p class="body">{t('auth.pending.body')}</p>
-        <p class="help num">{t('auth.pending.remaining', { mmss: formatMmss(remainingSecs(pending.expiresAt, now)) })}</p>
         <div class="buttons fit-row">
           <Button variant="primary" bind:el={reopenEl} loading={auth.isBusy('reopen')} onclick={() => void reopen()}>{t('auth.reopen')}</Button>
           <Button disabled={auth.isBusy('cancel')} onclick={() => void auth.cancel()}>{t('common.cancel')}</Button>
         </div>
+        <!-- 결과 줄(그 단추 묶음 바로 다음) → 90초 안내 순서(DC-84 ⑦). 둘 다 단추 묶음 아래라 단추 자리가 바뀌지 않는다(DC-83 83-5) -->
+        {#if auth.reopenFailed}
+          <Notice tone="danger" data-login-result="reopen">{t('toast.browserOpenFailed')}</Notice>
+        {/if}
+        {#if screen.stuck}
+          <Notice
+            tone="warning"
+            data-login-stuck=""
+            actions={[{ id: 'relogin', label: t('auth.relogin'), loading: auth.isBusy('login'), onclick: () => void auth.restartLogin() }]}
+          >
+            {t('auth.pending.stuck')}
+          </Notice>
+        {/if}
         <div class="help-block">
           <p class="help">{t('auth.browserHelp')}</p>
           <div class="link fit-row">
@@ -116,14 +137,6 @@
           </div>
         </div>
         <p class="help">{t('auth.pending.sameDevice')}</p>
-        {#if screen.stuck}
-          <p class="help" role="status">{t('auth.pending.stuck')}</p>
-          <div class="buttons fit-row">
-            <Button variant="secondary" disabled={auth.isBusy('login')} onclick={() => void auth.restartLogin()}>
-              {t('auth.relogin')}
-            </Button>
-          </div>
-        {/if}
       {:else}
         {#if screen.body}<p class="body" role={screen.problem ? 'alert' : undefined}>{screen.body}</p>{/if}
         {#if screen.channelRow}<p class="help">{screen.channelRow}</p>{/if}
@@ -133,30 +146,42 @@
           <Notice tone="info">{t('notice.short')}</Notice>
           <p class="body">{t('auth.consent')}</p>
         {/if}
+        {#if screen.otherAccount === 'condition'}
+          <!-- 차단: 조건 문장은 단추 묶음 바로 앞이고 채운 단추가 이 문장으로 설명된다(DC-84 ①③) -->
+          <p class="help" id={conditionId}>{t('auth.otherAccount.help')}</p>
+        {/if}
         {#if screen.buttons.length > 0}
           <!-- 처음 로그인의 주 버튼은 전폭(stack)이라 fit-row를 두지 않는다: 아주 크게 320에서 라벨이 안쪽 여백에 1~2px 닿을 뿐인데
                줄을 바꾸면 두 줄 단추가 된다(테두리 밖으로 나가는 것은 fit-row 줄의 secondary다, M2 리뷰 D3) -->
           <div class={['buttons', idle ? 'stack' : 'fit-row']}>
             {#each screen.buttons as b (b.action + b.label)}
               {#if b.variant === 'primary'}
-                <Button variant="primary" data-login-primary={idle ? true : undefined} loading={auth.isBusy(b.action)} onclick={() => run(b.action)}>{b.label}</Button>
+                <Button
+                  variant="primary"
+                  data-login-primary={idle ? true : undefined}
+                  aria-describedby={screen.otherAccount === 'condition' ? conditionId : undefined}
+                  loading={auth.isBusy(b.action)}
+                  onclick={() => run(b.action)}>{b.label}</Button
+                >
               {:else}
                 <Button variant="secondary" disabled={auth.isBusy(b.action)} onclick={() => run(b.action)}>{b.label}</Button>
               {/if}
             {/each}
           </div>
         {/if}
+        <!-- [다시 연결] 실패: 단추 묶음 바로 다음의 결과 줄(warning, role=status, DC-84 ⑦). 되풀이면 비웠다 다시 채운다(⑧) -->
+        {#if auth.reconnectFailed && screen.kind === 'message'}
+          <Notice tone="warning" data-login-result="reconnect">{auth.reconnectFailText}</Notice>
+        {/if}
+        {#if screen.buttonsHelp}<p class="help" data-login-buttons-help="">{screen.buttonsHelp}</p>{/if}
         {#if idle}
           <div class="link">
             <Link variant="web" onclick={openPrivacy} label={t('auth.privacy')} />
           </div>
         {/if}
-        {#if auth.reconnectFailed}<p class="help" role="status">{t('auth.reconnectFailed')}</p>{/if}
       {/if}
 
-      {#if screen.otherAccount === 'help'}
-        <p class="help">{t('auth.otherAccount.help')}</p>
-      {:else if screen.otherAccount === 'link'}
+      {#if screen.otherAccount === 'link'}
         <!-- 완결 문장 하나 + 따로 선 단추(로그인 동작이라 링크가 아니다, DC-14 14.1·DC-15. 단추 글자가 문장의 일부가 되지 않는다, content.md §2) -->
         <p class="help">{t('auth.otherAccount.help')}</p>
         <div class="link fit-row">

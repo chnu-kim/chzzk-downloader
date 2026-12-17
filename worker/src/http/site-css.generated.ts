@@ -322,6 +322,9 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   height: var(--space-64);
   align-self: center;
 }
+.spinner-still {
+  animation: none;
+}
 @keyframes spin {
   to {
     transform: rotate(360deg);
@@ -2507,4 +2510,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "99191cf0634eed17";
+export const SITE_CSS_HASH = "1847bb4978976c8e";

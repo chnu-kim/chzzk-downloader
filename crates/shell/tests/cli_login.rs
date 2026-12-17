@@ -287,7 +287,7 @@ async fn denied_variants_exit_3() {
         ),
         (
             Some("daily_limit"),
-            "오늘은 새로 시작할 수 없어요",
+            "오늘은 이 채널로 시작할 수 없어요",
             "다음 날 다시 `login`을 실행해 주세요.",
         ),
     ] {

@@ -574,8 +574,9 @@ type ProgressBarProps = NameProps & {
 **해부**: `<svg aria-hidden="true">` 원 호(3/4) `stroke: currentColor; stroke-width: var(--icon-stroke)` + `vector-effect: non-scaling-stroke`, 회전 `var(--motion-spin) linear infinite`(유일한 `@keyframes`, foundations §7.1). reduce: `@media (prefers-reduced-motion: reduce) { .spinner { animation: none } }`로 회전을 멈추고 정지 호가 남는다(정보 유지, brief §6.6-4).
 
 ```ts
-type SpinnerProps = { size?: 'sm' | 'md' };   // 16 / 20
+type SpinnerProps = { size?: 'sm' | 'md'; stopAfterMs?: number };   // 16 / 20
 ```
+**저절로 시작한 회전은 5초 안에 멈춘다**(WCAG 2.2.2, UI 개편 DC-83 83-1·DC-84 ⑩, ADR-0305): 다른 내용과 함께 보이며 사용자가 시작하지 않은 회전(로그인 대기 제목 옆·확인 중)은 `stopAfterMs={SPINNER_STOP_MS}`(foundations §14)를 주고, 그 시간 뒤 `.spinner-still`(`animation: none`)로 회전만 끄며 3/4 호는 남는다. 다시 돌리려면 호출부가 `{#key}`로 새로 그린다(새 대기). 버튼 `loading` 안 스피너처럼 사용자가 누른 동작의 짧은 진행에는 주지 않는다. 강제: `frontend`(가짜 시계로 `SPINNER_STOP_MS` 뒤 `.spinner-still`·호 남음), `e2e-web`(`getAnimations()` 0).
 Spinner는 **장식**이다. `role`·`label`이 없고 뜻은 옆 글자(`resolve.loading` "영상 정보를 불러오는 중")나 Button `loading`의 `aria-busy`가 전한다(`A-PRIM-SP1`: 글자 없는 `role=status`는 읽히지 않는다). 같은 사건에 스피너를 둘 두지 않는다(버튼 `loading` 안의 스피너가 있으면 옆 줄에는 글자만, `patterns.md` §14.2). 띄우는 시점은 `LOADER_DELAY_MS`·`LOADER_MIN_MS`(foundations §14, `patterns.md` §2.2)이고 컴포넌트는 모른다. 강제: `design-lint` DS1(Spinner에 `role`·`aria-label` 속성 0개), 리뷰 `R1`(Spinner 옆에 글자가 있는지), `frontend`(지연 훅 가짜 타이머).
 ### 2.22 Skeleton
 

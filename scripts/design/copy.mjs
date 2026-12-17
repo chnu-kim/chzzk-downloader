@@ -850,6 +850,14 @@ function literalViolations(deck, lit, ctx) {
     if ((key.startsWith('auth.revoked.') || key.startsWith('auth.reuse.')) && val.includes('관리자')) {
       out.push({ rule: 'DC12', file: deck.rel, line: lit.line, text: key, msg: `DC12 ${key}는 상태만 말한다("관리자" 금지)` });
     }
+    // UI 개편 DC-84 C-84-1: 하루 상한은 하루에 새로 허가되는 채널 수다. 다운로드 횟수로 읽히는 낱말('받'·'다운로드')을 쓰지 않는다(DF-63)
+    if (key.startsWith('auth.dailyLimit.') && !key.endsWith('.editorHint') && /받|다운로드/.test(val)) {
+      out.push({ rule: 'DC12', file: deck.rel, line: lit.line, text: key, msg: `DC12 ${key}는 하루 자동 허가 수를 말한다(다운로드로 읽히는 '받'·'다운로드' 금지, C-84-1)` });
+    }
+    // DC-84 C-84-6: 다른 길로 로그인하는 대상은 단추 [다른 계정으로 로그인]과 같은 명사 '계정'이다('다른 채널로 로그인' 금지)
+    if (key.startsWith('auth.') && /다른 채널로 로그인/.test(val)) {
+      out.push({ rule: 'DC12', file: deck.rel, line: lit.line, text: key, msg: `DC12 ${key}: 로그인 대상은 '다른 계정'이다(단추 auth.otherAccount와 같은 명사, C-84-6)` });
+    }
   }
   return out;
 }

@@ -100,6 +100,18 @@ const cardScene = (slug: string, id: string, ref: string, r: ResolvedDto, extra:
   ready: (p) => (readyFor ? p.locator(`[aria-describedby="${readyFor}"]`) : p.getByRole('region', { name: r.meta.title })),
 });
 
+/** 로그인 화면 장면(UI 개편 M11 DC-82·DC-84). 잠긴 상태라 홈 대신 로그인 패널이 준비 표지다 */
+const LOGIN_EMPTY: Omit<AuthStatusDto, 'state'> = { channelId: null, channelName: null, reason: null, pending: null, offline: null, verifiedAt: null, canReconnect: false, isAdmin: false, delegatedChannels: [], delegationsCheckedAt: null };
+const loginAuth = (o: Partial<AuthStatusDto> & Pick<AuthStatusDto, 'state'>): AuthStatusDto => ({ ...LOGIN_EMPTY, ...o });
+const loginScene = (slug: string, id: string, ref: string, a: AuthStatusDto, title: string, extra: Partial<VScene> = {}): VScene => ({
+  id,
+  slug,
+  ref,
+  scenario: () => ({ auth: a }),
+  ready: (p) => p.getByRole('heading', { name: title, level: 2 }),
+  ...extra,
+});
+
 const DUP: Partial<Scenario> = { jobs: [job(1, { title: R.meta.title, status: 'queued', output: `/e2e/videos/${R.suggestedFileName}.mp4` })] };
 
 export const EXTRA_SCENES: VScene[] = [
@@ -324,5 +336,44 @@ export const EXTRA_SCENES: VScene[] = [
     ref: 'DC-07',
     scenario: () => ({ auth: SIGNED_IN, jobs: [job(1, { title: '멈춘 영상 하나', status: 'interrupted', partialBytes: 1024 }), job(2, { title: '멈춘 영상 둘', status: 'interrupted', partialBytes: 1024 })] }),
     ready: (p) => p.getByRole('button', { name: t('banner.resumeAll') }),
+  },
+  // ── UI 개편 M11: 로그인 문제 분류(DC-82 T82.2)·결과 화면 단추·결과 줄(DC-84 T84.8·T84.9·T84.12·T84.13) ──
+  loginScene('x-login-expired-loginTimeout', '로그인 만료(10분 기한 끝, 문제 아님)', 'DC-82', loginAuth({ state: 'expired', reason: 'loginTimeout' }), t('auth.loginTimeout.title')),
+  loginScene('x-login-expired-graceExpired', '로그인 만료(유예 끝, 문제 아님)', 'DC-82', loginAuth({ state: 'expired', reason: 'graceExpired' }), t('auth.graceExpired.title')),
+  // 브라우저 쪽 취소는 첫 화면이다(DC-84 ⑨). DTO에 남은 cancelled가 와도 '로그인을 취소했어요' 화면이 나오지 않는 회귀 장면
+  loginScene('x-login-cancelled', '로그인 취소(첫 화면으로)', 'DC-84', loginAuth({ state: 'cancelled' }), t('auth.signedOut.title')),
+  loginScene('x-login-removed', '로그인 거부(허가 취소)', 'DC-84', loginAuth({ state: 'denied', reason: 'removedFromAllowlist', channelName: '테스트 채널' }), t('auth.removed.title')),
+  loginScene('x-login-blocked-reconnect', '로그인 거부(차단 + 저장 세션)', 'DC-84', loginAuth({ state: 'denied', reason: 'blocked', channelName: '테스트 채널', canReconnect: true }), t('auth.blocked.title')),
+  loginScene('x-login-canreconnect', '로그인 만료(60일 + 저장 세션, 두 동작)', 'DC-84', loginAuth({ state: 'expired', reason: 'sessionExpired', canReconnect: true }), t('auth.sessionExpired.title')),
+  loginScene('x-login-error-network', '로그인 오류(네트워크)', 'DC-84', loginAuth({ state: 'error', reason: 'network' }), t('auth.network.title')),
+  {
+    id: '로그인 대기(브라우저 다시 열기 실패)',
+    slug: 'x-login-reopen-failed',
+    ref: 'DC-84',
+    scenario: (_env, now) => ({ auth: loginAuth({ state: 'pending', pending: { expiresAt: now + 590 } }), authOpenFails: true }),
+    drive: async (app) => {
+      await btn(app.page, t('auth.reopen')).click();
+    },
+    ready: (p) => p.locator('[data-login-result="reopen"]'),
+  },
+  {
+    id: '로그인 대기 지연(브라우저 다시 열기 실패 + 90초 안내)',
+    slug: 'x-login-stuck-reopen-failed',
+    ref: 'DC-84',
+    scenario: (_env, now) => ({ auth: loginAuth({ state: 'pending', pending: { expiresAt: now + 500 } }), authOpenFails: true }),
+    drive: async (app) => {
+      await btn(app.page, t('auth.reopen')).click();
+    },
+    ready: (p) => p.locator('[data-login-result="reopen"] + [data-login-stuck]'),
+  },
+  {
+    id: '로그인 유예 끝([다시 연결] 실패 결과 줄)',
+    slug: 'x-login-reconnect-failed',
+    ref: 'DC-84',
+    scenario: () => ({ auth: loginAuth({ state: 'expired', reason: 'graceExpired' }) }),
+    drive: async (app) => {
+      await btn(app.page, t('auth.reconnect')).click();
+    },
+    ready: (p) => p.locator('[data-login-result="reconnect"]').filter({ hasText: /\S/ }),
   },
 ];

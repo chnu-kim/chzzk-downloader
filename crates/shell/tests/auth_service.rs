@@ -1020,12 +1020,48 @@ async fn g6b_redeem_denied_reasons() {
     }
 }
 
+/// 브라우저 쪽 취소(`Final::Cancelled`)의 끝 상태 = 앱 [취소](`cancel_login`)와 같은 세 갈래(UI 개편 DC-84 ⑨, T84.7).
+/// 저장 세션 없음 → `SignedOut`. `Cancelled` phase로 끝나지 않는다(DTO `AuthState::Cancelled`는 남는다)
 #[tokio::test(start_paused = true)]
 async fn g7_redeem_cancelled() {
     let e = pending_env().await;
     let (s, page) = e.redeem_with(Ok(RedeemResponse::Cancelled)).await;
-    assert_eq!(s.phase, AuthPhase::Cancelled);
+    assert_eq!((s.phase, s.reason), (AuthPhase::SignedOut, None));
+    assert_ne!(s.phase, AuthPhase::Cancelled);
     assert_eq!(page, ReceiverPage::Cancelled);
+    assert!(e.svc.login_ticket().is_none());
+}
+
+/// T84.7 둘째 갈래: 유예 안 오프라인에서 브라우저 쪽 취소 → `SignedIn`(오프라인 유지). 앱 [취소](g17)와 같다
+#[tokio::test(start_paused = true)]
+async fn g7b_redeem_cancelled_offline_in_grace() {
+    let e = Env::new(h(73), Some(d(30)));
+    e.start_ok();
+    e.svc.begin_login().await;
+    e.clock.set(t0() + h(71));
+    e.refresh_fail_all();
+    assert_eq!(e.svc.refresh().await.phase, AuthPhase::Pending);
+    let (s, page) = e.redeem_with(Ok(RedeemResponse::Cancelled)).await;
+    assert_eq!(s.phase, AuthPhase::SignedIn);
+    assert_eq!(s.offline.unwrap().grace_until, t0() + h(72));
+    assert_eq!(page, ReceiverPage::Cancelled);
+    assert!(e.file_exists());
+}
+
+/// T84.7 셋째 갈래: 저장 세션 있음 + 오프라인 아님(확인 중에 로그인을 시작)에서 브라우저 쪽 취소 → `Expired{GraceExpired}`.
+/// 오프라인이 아닌데도 유예 끝 화면인 것은 `cancel_login`과 같은 기존 한계다(새 결함 후보)
+#[tokio::test(start_paused = true)]
+async fn g7c_redeem_cancelled_held_not_offline() {
+    let e = Env::checking();
+    e.start_ok();
+    assert!(matches!(e.svc.begin_login().await, BeginLogin::Started(_)));
+    assert!(e.svc.status().offline.is_none());
+    let (s, _) = e.redeem_with(Ok(RedeemResponse::Cancelled)).await;
+    assert_eq!(
+        (s.phase, s.reason),
+        (AuthPhase::Expired, Some(AuthReason::GraceExpired))
+    );
+    assert!(e.file_exists());
 }
 
 #[tokio::test(start_paused = true)]
@@ -1223,7 +1259,11 @@ async fn g19_login_failure_keeps_held() {
     e.start_ok();
     e.svc.begin_login().await;
     let (s, _) = e.redeem_with(Ok(RedeemResponse::Cancelled)).await;
-    assert_eq!(s.phase, AuthPhase::Cancelled);
+    // 브라우저 쪽 취소는 cancel_login과 같은 끝 상태(DC-84 ⑨): 저장 세션이 있고 유예가 지났으면 유예 끝 화면
+    assert_eq!(
+        (s.phase, s.reason),
+        (AuthPhase::Expired, Some(AuthReason::GraceExpired))
+    );
     assert!(e.file_exists());
     let before = e.api.refresh_calls().len();
     e.svc.refresh().await;

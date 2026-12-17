@@ -1,5 +1,6 @@
 // 작업 행 키보드 지우기 · Mod+Z · 상주 라이브 영역(ADR-0033, app.md 구현 중 변경 132).
 // 가짜 백엔드 명령은 그대로다: 지우기는 기존 `remove_job`, 플랫폼은 기본 linux라 되돌리기는 Ctrl+Z다.
+import type { AuthStatusDto } from '../src/lib/bindings';
 import { job } from '../src/test/jobFixtures';
 import { jobRowName } from '../src/test/jobRow';
 import { TOAST_MS, t } from './copy';
@@ -79,4 +80,20 @@ test('입력칸 안의 Ctrl+Z는 앱이 가로채지 않는다', async ({ app })
   await input.press('Control+z');
   await expect(row).toBeHidden();
   await expect(page.locator('.notice-toast')).toContainText(t('toast.removed'));
+});
+
+// UI 개편 DC-83 T83.4: 로그인 대기 90초 안내는 라이브 영역(role=status·alert·aria-live) 글에 정확히 한 번 나온다
+test('로그인 대기 stuck 안내는 라이브 영역 글에 정확히 1회', async ({ app }) => {
+  const { page } = app;
+  const pendingAuth: AuthStatusDto = { channelId: null, channelName: null, reason: null, offline: null, verifiedAt: null, canReconnect: false, isAdmin: false, delegatedChannels: [], delegationsCheckedAt: null, state: 'pending', pending: { expiresAt: Math.floor(Date.now() / 1000) + 500 } };
+  await app.open({ auth: pendingAuth });
+  await expect(page.getByText(t('auth.pending.stuck'))).toBeVisible();
+  const live = await page.evaluate(() =>
+    [...document.querySelectorAll('[role="status"], [role="alert"], [aria-live]')]
+      // 바깥 영역이 안쪽 영역을 품으면 안쪽은 바깥 글에 이미 들어 있다
+      .filter((el, _i, all) => !all.some((o) => o !== el && o.contains(el)))
+      .map((el) => el.textContent ?? '')
+      .join('\n'),
+  );
+  expect(live.split(t('auth.pending.stuck')).length - 1).toBe(1);
 });

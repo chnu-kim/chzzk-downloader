@@ -203,6 +203,11 @@ export interface E2EController {
   setResolve(url: string, r: ResolvedDto | { error: AppError }): void;
   /** 로그인 상태를 바꾸고 auth-changed를 보낸다 */
   setAuth(s: AuthStatusDto): Promise<void>;
+  /**
+   * 브라우저 쪽 취소(Worker 결과 페이지의 [취소], 셸 `Final::Cancelled`)를 흉내 낸다. 끝 상태는 앱 [취소](auth_cancel)와 같다:
+   * 저장 세션(authHeld)이 있으면 그것, 없으면 signedOut(UI 개편 DC-84 ⑨). '로그인을 취소했어요'(cancelled)로 끝나지 않는다
+   */
+  browserCancel(): Promise<void>;
   /** 맡은 채널을 바꾸고 auth-changed를 보낸다(셸의 /api/me 성공을 흉내) */
   setDelegated(channels: ChannelRefDto[]): Promise<void>;
   /** 다음 한 번의 그 command를 실패시킨다 */
@@ -804,6 +809,9 @@ export function install(scenario: Scenario = {}): E2EController {
     setAuth(s) {
       auth = s;
       return emit('auth-changed', s);
+    },
+    async browserCancel() {
+      if (auth.state === 'pending') await setAuth(scenario.authHeld ?? { ...AUTH_DISABLED, state: 'signedOut' });
     },
     setDelegated(channels) {
       auth = { ...auth, delegatedChannels: channels, delegationsCheckedAt: clock };

@@ -52,6 +52,10 @@
   width: var(--icon-sm);
   height: var(--icon-sm);
 }
+/* 저절로 시작한 회전은 SPINNER_STOP_MS 뒤 멈추고 호 모양만 남긴다(WCAG 2.2.2, components.md §2.21) */
+.spinner-still {
+  animation: none;
+}
 @keyframes spin {
   to {
     transform: rotate(360deg);

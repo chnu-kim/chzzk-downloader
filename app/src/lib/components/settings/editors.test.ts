@@ -421,7 +421,9 @@ describe('계정 행 [다시 연결]·계정 절 포커스(DC-03 ②④)', () =>
     await user.click(screen.getByRole('button', { name: t('auth.reconnect') }));
     await waitFor(() => expect(api.authRetry).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.queryByRole('button', { name: t('auth.reconnect') })).toBeNull());
-    expect(toasts.items.map((i) => i.message)).not.toContain(t('auth.reconnectFailed'));
+    // auth.reconnectFailed는 시도 시각({time})을 담는다(C-84-5): 시각 없는 뒤쪽 문장으로 찾는다
+    const failed = (m: string) => m.endsWith(t('auth.reconnectFailed').replace(/^\{time\}에 /, '').slice(-25));
+    expect(toasts.items.map((i) => i.message).some(failed)).toBe(false);
     view.unmount();
     // 2) 뒤에도 오프라인: 실패 토스트
     signIn(offline);
@@ -429,7 +431,8 @@ describe('계정 행 [다시 연결]·계정 절 포커스(DC-03 ②④)', () =>
     render(AccountSection);
     await user.click(screen.getByRole('button', { name: t('auth.reconnect') }));
     await waitFor(() => expect(api.authRetry).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(toasts.items.map((i) => i.message)).toContain(t('auth.reconnectFailed')));
+    await waitFor(() => expect(toasts.items.map((i) => i.message).some(failed)).toBe(true));
+    expect(toasts.items.map((i) => i.message).find(failed)).toMatch(/^(오전|오후) \d{1,2}:\d\d에 /);
   });
 
   it('계정 절 포커스 요청(ui.focusAccount)을 한 번 받아 제목 h2로 옮기고 요청을 비운다. 첫 포커스는 [로그아웃…]이 아니다(T03.2·T03.8)', async () => {

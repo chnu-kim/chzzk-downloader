@@ -90,6 +90,8 @@ export const SETTINGS_REPORT_CLASS = {
   fileNameTemplate: 'derived',
   totalRateLimit: 'allow',
   jobRateLimit: 'allow',
+  notifyCompleted: 'allow',
+  notifyProblems: 'allow',
 } as const satisfies SettingsReportTable;
 
 type KeysOf<C extends SettingsReportClass> = {

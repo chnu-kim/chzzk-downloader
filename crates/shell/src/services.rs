@@ -360,6 +360,12 @@ impl SettingsService {
             }
             apply_rate_limit(&mut s.total_rate_limit, &patch.total_rate_limit);
             apply_rate_limit(&mut s.job_rate_limit, &patch.job_rate_limit);
+            if let Some(on) = patch.notify_completed {
+                s.notify_completed = on;
+            }
+            if let Some(on) = patch.notify_problems {
+                s.notify_problems = on;
+            }
         })?;
         if let Some(c) = new_client {
             self.swap(c);
@@ -635,6 +641,8 @@ impl SettingsService {
             file_name_template: s.file_name_template.clone(),
             total_rate_limit: s.total_rate_limit,
             job_rate_limit: s.job_rate_limit,
+            notify_completed: s.notify_completed,
+            notify_problems: s.notify_problems,
         }
     }
 

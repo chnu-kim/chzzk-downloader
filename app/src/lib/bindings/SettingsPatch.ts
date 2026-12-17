@@ -35,4 +35,12 @@ totalRateLimit?: number | null,
 /**
  * 작업마다 상한. 규칙은 `total_rate_limit`과 같다
  */
-jobRateLimit?: number | null, };
+jobRateLimit?: number | null, 
+/**
+ * 완료 OS 알림 켜고 끄기(DC-F4.1). 다음 묶음부터 적용된다(DC-F4.9)
+ */
+notifyCompleted?: boolean, 
+/**
+ * 문제(실패 + 받기 멈춤) OS 알림 켜고 끄기(DC-F4.1)
+ */
+notifyProblems?: boolean, };

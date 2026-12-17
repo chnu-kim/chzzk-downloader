@@ -69,6 +69,8 @@ const settingsDto: SettingsDto = {
   fileNameTemplate: null,
   totalRateLimit: null,
   jobRateLimit: null,
+  notifyCompleted: true,
+  notifyProblems: true,
 };
 
 function appError(code: AppError['code'], over: Partial<AppError> = {}): AppError {

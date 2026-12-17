@@ -36,6 +36,8 @@ const settingsDto: SettingsDto = {
   fileNameTemplate: null,
   totalRateLimit: null,
   jobRateLimit: null,
+  notifyCompleted: true,
+  notifyProblems: true,
 };
 
 const info = (legacy: boolean) => ({

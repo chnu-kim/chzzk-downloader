@@ -53,6 +53,8 @@ const base: SettingsDto = {
   fileNameTemplate: null,
   totalRateLimit: null,
   jobRateLimit: null,
+  notifyCompleted: true,
+  notifyProblems: true,
 };
 
 const info: AppInfo = {

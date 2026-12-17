@@ -32,6 +32,8 @@ const dto: SettingsDto = {
   fileNameTemplate: null,
   totalRateLimit: null,
   jobRateLimit: null,
+  notifyCompleted: true,
+  notifyProblems: true,
 };
 
 const disabled = {

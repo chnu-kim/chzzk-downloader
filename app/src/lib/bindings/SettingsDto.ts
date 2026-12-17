@@ -55,4 +55,12 @@ totalRateLimit: number | null,
 /**
  * 작업마다 받기 속도 상한(바이트/초). `null` = 제한 없음(기본)
  */
-jobRateLimit: number | null, };
+jobRateLimit: number | null, 
+/**
+ * 완료 OS 알림(앱이 앞에 없을 때, 기본 켜짐, f4 DC-F4.1)
+ */
+notifyCompleted: boolean, 
+/**
+ * 문제 OS 알림(실패 + 받기 멈춤, 기본 켜짐, f4 DC-F4.1)
+ */
+notifyProblems: boolean, };

@@ -37,6 +37,8 @@ const settingsDto: SettingsDto = {
   fileNameTemplate: null,
   totalRateLimit: null,
   jobRateLimit: null,
+  notifyCompleted: true,
+  notifyProblems: true,
 };
 
 let os: Os = 'windows';

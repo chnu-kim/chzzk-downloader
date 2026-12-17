@@ -205,6 +205,21 @@ describe('JobsStore 구독', () => {
       say.mockRestore();
     });
 
+    // AC-F4-04(DC-F4.3): OS 알림 두 스위치는 앱 안 완료 토스트에 닿지 않는다
+    it('알림 두 설정 끔 + 홈 밖 + 창 활성 → 완료 토스트 1', async () => {
+      const { settings } = await import('./settings.svelte');
+      const before = settings.dto;
+      settings.dto = { ...(before ?? {}), notifyCompleted: false, notifyProblems: false } as never;
+      ui.view = 'settings';
+      ui.windowFocused = true;
+      try {
+        await finishOne();
+        expect(toasts.items.map((i) => i.message)).toEqual([t('toast.completed', { title: '금요 방송' })]);
+      } finally {
+        settings.dto = before;
+      }
+    });
+
     it('창 비활성 → 토스트 없음(OS 알림은 Rust가 보낸다)', async () => {
       ui.view = 'settings';
       ui.windowFocused = false;

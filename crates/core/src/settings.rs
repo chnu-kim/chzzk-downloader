@@ -110,6 +110,13 @@ pub struct UserSettings {
     /// 작업마다 속도 상한(바이트/초). 규칙은 `total_rate_limit`과 같다. 모든 작업이 같은 값을 쓴다(R4).
     #[serde(deserialize_with = "rate_limit_or_off")]
     pub job_rate_limit: Option<u64>,
+    /// 완료 OS 알림(앱이 앞에 없을 때, 기본 켜짐, 기능 f4 DC-F4.1). 없는 키·모르는 값은 켜짐으로 읽는다.
+    /// 셸 알림 태스크가 묶음을 다 모은 뒤 그 시점 값을 읽는다(DC-F4.9).
+    #[serde(deserialize_with = "bool_or_true")]
+    pub notify_completed: bool,
+    /// 문제 OS 알림(실패 + 받기 멈춤, 기본 켜짐, DC-F4.1). 규칙은 `notify_completed`와 같다.
+    #[serde(deserialize_with = "bool_or_true")]
+    pub notify_problems: bool,
 }
 
 /// 앱 안 글자 크기(×1 / ×1.3 / ×2.0, system/foundations.md §3.2). 직렬화 값은 `data-text-scale` 값과 같다
@@ -167,6 +174,8 @@ impl Default for UserSettings {
             file_name_template: None,
             total_rate_limit: None,
             job_rate_limit: None,
+            notify_completed: true,
+            notify_problems: true,
         }
     }
 }
@@ -813,6 +822,50 @@ mod tests {
                 .unwrap()
                 .embed_metadata
         );
+    }
+
+    /// 알림 두 키(f4, DC-F4.1·AC-F4-01): 없는 키·null·문자열·숫자는 켜짐, `false`만 꺼짐, 왕복. 나머지 키는 남는다.
+    #[test]
+    fn notify_keys_default_to_true() {
+        let d = UserSettings::default();
+        assert!(d.notify_completed && d.notify_problems);
+        for key in ["notifyCompleted", "notifyProblems"] {
+            for (raw, want) in [
+                (String::new(), true),
+                (format!(r#","{key}":true"#), true),
+                (format!(r#","{key}":false"#), false),
+                (format!(r#","{key}":null"#), true),
+                (format!(r#","{key}":"off""#), true),
+                (format!(r#","{key}":0"#), true),
+            ] {
+                let s = parse(format!(r#"{{"downloadFolder":"/x"{raw}}}"#).as_bytes())
+                    .unwrap_or_else(|e| panic!("{raw}: {e}"));
+                let got = if key == "notifyCompleted" {
+                    s.notify_completed
+                } else {
+                    s.notify_problems
+                };
+                assert_eq!(got, want, "{raw}");
+                assert_eq!(s.download_folder.as_deref(), Some(Path::new("/x")), "{raw}");
+            }
+        }
+        // 둘이 서로를 건드리지 않는다
+        let s = parse(br#"{"notifyCompleted":false}"#).unwrap();
+        assert!(!s.notify_completed && s.notify_problems);
+        // 왕복(하나씩·둘 다 끔)
+        for (c, p) in [(false, true), (true, false), (false, false)] {
+            let v = UserSettings {
+                notify_completed: c,
+                notify_problems: p,
+                ..Default::default()
+            };
+            let json = serde_json::to_value(&v).unwrap();
+            assert_eq!(json["notifyCompleted"], serde_json::json!(c));
+            assert_eq!(json["notifyProblems"], serde_json::json!(p));
+            assert_eq!(parse(&serde_json::to_vec(&v).unwrap()).unwrap(), v);
+        }
+        // 형식 버전은 그대로다(DC-F4.9)
+        assert_eq!(d.schema_version, SCHEMA_VERSION);
     }
 
     /// 채팅 두 키(chat.md §4.4): 없는 키·모르는 값은 기본값(채팅 꺼짐, 자막은 [잠정] U2 결정 대기 `.ass`). 나머지 키는 남는다.

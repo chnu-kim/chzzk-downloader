@@ -413,6 +413,10 @@ pub struct SettingsDto {
     pub total_rate_limit: Option<u64>,
     /// 작업마다 받기 속도 상한(바이트/초). `null` = 제한 없음(기본)
     pub job_rate_limit: Option<u64>,
+    /// 완료 OS 알림(앱이 앞에 없을 때, 기본 켜짐, f4 DC-F4.1)
+    pub notify_completed: bool,
+    /// 문제 OS 알림(실패 + 받기 멈춤, 기본 켜짐, f4 DC-F4.1)
+    pub notify_problems: bool,
 }
 
 /// 최근 VOD 한 항목.
@@ -493,6 +497,14 @@ pub struct SettingsPatch {
     #[serde(default)]
     #[ts(as = "Option<Option<u64>>", optional)]
     pub job_rate_limit: Nullable<u64>,
+    /// 완료 OS 알림 켜고 끄기(DC-F4.1). 다음 묶음부터 적용된다(DC-F4.9)
+    #[serde(default)]
+    #[ts(optional)]
+    pub notify_completed: Option<bool>,
+    /// 문제(실패 + 받기 멈춤) OS 알림 켜고 끄기(DC-F4.1)
+    #[serde(default)]
+    #[ts(optional)]
+    pub notify_problems: Option<bool>,
 }
 
 /// 키 없음·`null`·값을 구분하는 패치 필드. `#[serde(default)]`와 함께 써야 키 없음이 `Keep`이 된다.

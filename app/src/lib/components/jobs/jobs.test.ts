@@ -62,6 +62,8 @@ const baseSettings: SettingsDto = {
   fileNameTemplate: null,
   totalRateLimit: null,
   jobRateLimit: null,
+  notifyCompleted: true,
+  notifyProblems: true,
 };
 
 let send: (e: JobEvent) => void = () => {};

@@ -53,6 +53,8 @@ const settings: SettingsDto = {
   fileNameTemplate: null,
   totalRateLimit: null,
   jobRateLimit: 1048576,
+  notifyCompleted: true,
+  notifyProblems: false,
 };
 
 const st = (...s: JobStatus[]) => s.map((status) => ({ status }));
@@ -102,6 +104,8 @@ const GOLDEN = [
   '  fileNameTemplate: default',
   '  totalRateLimit: none',
   '  jobRateLimit: 1048576',
+  '  notifyCompleted: on',
+  '  notifyProblems: off',
   'time: 2026-10-05T00:00:00.000Z',
 ];
 

@@ -939,7 +939,21 @@ Section Install
   !endif
 
   ; Create start menu shortcut
-  !insertmacro CUI_STAGE shortcut
+  ; (installer-ui.nsh) 바로 가기를 새로 만들지 않는 경우(/UPDATE·/NS, 옛 MSI 이전이 아님: 아래 두 Function이 옛 대상만
+  ; 고치고 돌아간다)에는 "바로 가기 만드는 중"이 사실이 아니므로 마무리 단계 글을 쓴다(결정 19, v8 리뷰
+  ; progress/update-mode/shortcut-stage-label)
+  StrCpy $R9 "shortcut"
+  ${If} $WixMode = 0
+    ${If} $UpdateMode = 1
+    ${OrIf} $NoShortcutMode = 1
+      StrCpy $R9 "finish"
+    ${EndIf}
+  ${EndIf}
+  ${If} $R9 == "finish"
+    !insertmacro CUI_STAGE finish
+  ${Else}
+    !insertmacro CUI_STAGE shortcut
+  ${EndIf}
   !insertmacro MUI_STARTMENU_WRITE_BEGIN Application
     Call CreateOrUpdateStartMenuShortcut
   !insertmacro MUI_STARTMENU_WRITE_END

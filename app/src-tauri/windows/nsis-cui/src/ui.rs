@@ -1703,6 +1703,7 @@ impl Ui {
             // 사용자가 멈춘 결과: 옛 MSI 제거 거절(`build_declined`)과 같은 회색 Info 알림. 보고할 문제가 아니라
             // [자세히]·[문제 보고용 정보 복사]를 두지 않는다
             self.notice(out, "fail", NKind::Info, &lines, true, CT, 1);
+            let desc = passive_fail_desc(self.kind, &lines);
             self.footer(
                 out,
                 &[],
@@ -1722,9 +1723,11 @@ impl Ui {
                 ],
                 None,
             );
+            describe_focus(out, self.initial_focus(), desc);
             return;
         }
         let h = self.notice(out, "fail", NKind::Danger, &lines, true, CT, 2);
+        let desc = passive_fail_desc(self.kind, &lines);
         let y = CT + h + 8.0;
         let dl = self.str("common.details");
         let dw = (6.0 + 16.0 + 4.0 + self.measure(Font::Body, &dl).ceil() + 6.0).max(24.0);
@@ -1817,6 +1820,7 @@ impl Ui {
             &right,
             None,
         );
+        describe_focus(out, self.initial_focus(), desc);
     }
 
     fn stage_name(&self) -> String {
@@ -2368,6 +2372,35 @@ impl Ui {
                     CHILDID_SELF,
                     PROPID_ACC_DESCRIPTION,
                     w.as_ptr(),
+                );
+                // UIA FullDescription(aria-describedby가 옮겨지는 속성): Narrator는 MSAA 설명이 아니라 이것을 포커스 낭독에 붙인다
+                set_str(
+                    self.acc,
+                    h,
+                    objid_client,
+                    CHILDID_SELF,
+                    FullDescription_Property_GUID,
+                    w.as_ptr(),
+                );
+            } else {
+                // 같은 키의 단추(ftr.primary 등)를 화면마다 다시 쓰므로 앞 화면에서 실은 설명을 지운다
+                // IAccPropServices::ClearHwndProps(6+3=9)
+                let clear: unsafe extern "system" fn(
+                    *mut c_void,
+                    HWND,
+                    u32,
+                    u32,
+                    *const GUID,
+                    i32,
+                ) -> i32 = vfn(self.acc, 9);
+                let props = [PROPID_ACC_DESCRIPTION, FullDescription_Property_GUID];
+                clear(
+                    self.acc,
+                    h,
+                    objid_client,
+                    CHILDID_SELF,
+                    props.as_ptr(),
+                    props.len() as i32,
                 );
             }
             // 글자는 owner-draw STATIC이라 MSAA 역할이 그래픽(40)으로 나온다 → 정적 글자(41, WCAG 4.1.2)
@@ -5439,9 +5472,66 @@ pub(crate) fn entry_announce(screen: Screen, has_notice: bool) -> Option<&'stati
     }
 }
 
+/// passive 실패 화면에서 첫 포커스 단추의 설명(accDescription)으로 실을 글: 보이는 실패 알림 글 그대로(새 문구 없음)
+///
+/// passive 창은 결정 8대로 포커스를 뺏지 않아 실패 순간 뒤에 있다. 사용자가 Win+숫자로 옮겨 오면 Narrator는 창 이름과
+/// 포커스된 단추만 읽고, 앱이 그 뒤에 보낸 LiveRegion·FOCUS 이벤트는 0.7~4초 어느 때 보내도 읽지 않았다(실측 N17,
+/// Win11 VM). 그래서 Narrator가 확실히 읽는 포커스 낭독에 알림을 싣는다(WAI-ARIA APG의 aria-describedby와 같은 꼴:
+/// 대화상자의 첫 포커스 요소가 설명으로 본문을 가리킨다). 일반 창은 LiveRegion 알림이 읽히므로(N14·N15) 겹쳐 두 번
+/// 읽히지 않게 passive에만 둔다
+pub(crate) fn passive_fail_desc(kind: Kind, lines: &[String]) -> Option<String> {
+    (kind == Kind::Passive && !lines.is_empty()).then(|| lines.join("\n"))
+}
+
+/// 첫 포커스 요소(`initial_focus`)에 설명을 싣는다. 설명이 없거나 요소가 없으면 그대로 둔다
+fn describe_focus(out: &mut [El], focus: Option<&str>, desc: Option<String>) {
+    let (Some(k), Some(d)) = (focus, desc) else {
+        return;
+    };
+    if let Some(e) = out.iter_mut().find(|e| e.key == k) {
+        e.desc = Some(d);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// passive 실패만 첫 포커스 단추 설명에 실패 알림 글(보이는 줄 그대로)을 싣는다(N17). 일반 창·제거는 싣지 않는다
+    #[test]
+    fn passive_fail_desc_only_passive() {
+        let lines = vec!["제목".to_string(), "원인".to_string(), "할 일".to_string()];
+        assert_eq!(
+            passive_fail_desc(Kind::Passive, &lines).as_deref(),
+            Some("제목\n원인\n할 일")
+        );
+        assert_eq!(passive_fail_desc(Kind::Install, &lines), None);
+        assert_eq!(passive_fail_desc(Kind::Uninstall, &lines), None);
+        assert_eq!(passive_fail_desc(Kind::Passive, &[]), None);
+    }
+
+    /// 설명은 첫 포커스 요소에만 붙고, 포커스가 없거나 설명이 없으면 아무것도 바꾸지 않는다
+    #[test]
+    fn describe_focus_targets_only_focus() {
+        let el = |k: &str| El {
+            key: k.into(),
+            kind: K::Face(FaceKind::Box),
+            r: r(0.0, 0.0, 1.0, 1.0),
+            text: String::new(),
+            name: None,
+            desc: None,
+            live: 0,
+            tab: false,
+        };
+        let mut v = vec![el("ftr.copy"), el("ftr.primary")];
+        describe_focus(&mut v, Some("ftr.primary"), Some("알림".into()));
+        assert_eq!(v[0].desc, None);
+        assert_eq!(v[1].desc.as_deref(), Some("알림"));
+        let mut w = vec![el("ftr.primary")];
+        describe_focus(&mut w, None, Some("알림".into()));
+        describe_focus(&mut w, Some("ftr.primary"), None);
+        assert_eq!(w[0].desc, None);
+    }
 
     /// 화면에 들어설 때 낭독할 알림(N5·N7): 실패는 실패 본문(상태 줄 포함), 결과 화면은 알림 글, 첫 화면·제거
     /// 확인은 알림이 있을 때만, 진행 화면은 들어설 때 읽지 않는다(상태 줄이 단계마다 따로 알린다)

@@ -300,7 +300,10 @@ Var CUI_Exit      ; 종료 코드
   LangString cuiDoDiskFullUpdate ${LANG_KOREAN} "공간을 비운 뒤 다시 업데이트해 주세요."
   LangString cuiDoDiskFullPassive ${LANG_KOREAN} "공간을 비운 뒤 앱에서 다시 업데이트해 주세요."
   LangString cuiDoNoWriteReinstall ${LANG_KOREAN} "다른 폴더를 골라 다시 설치해 주세요."
-  LangString cuiDoNoWriteFixed ${LANG_KOREAN} "문제 보고용 정보를 복사해 관리자에게 보내 주세요."
+  ; 폴더 고정(다시 설치·업데이트): 첫 화면 알림 cuiNoticeNoWriteFixed와 같은 할 일(폴더 권한 확인) + 고친 뒤 할 일
+  LangString cuiDoNoWriteFixed ${LANG_KOREAN} "폴더 권한을 확인한 뒤 다시 설치해 주세요."
+  LangString cuiDoNoWriteUpdate ${LANG_KOREAN} "폴더 권한을 확인한 뒤 다시 업데이트해 주세요."
+  LangString cuiDoNoWritePassive ${LANG_KOREAN} "폴더 권한을 확인한 뒤 앱에서 다시 업데이트해 주세요."
   LangString cuiDoCloseApp ${LANG_KOREAN} "앱을 직접 닫은 뒤 다시 시도해 주세요."
   LangString cuiDoCloseOther ${LANG_KOREAN} "앱 파일을 쓰는 프로그램을 닫은 뒤 다시 시도해 주세요."
   LangString cuiDoCheckInternet ${LANG_KOREAN} "인터넷 연결을 확인한 뒤 다시 시도해 주세요."
@@ -317,6 +320,9 @@ Var CUI_Exit      ; 종료 코드
   LangString cuiStateReopen ${LANG_KOREAN} "창을 닫으면 지금 버전이 다시 열려요."
   LangString cuiStateAppKept ${LANG_KOREAN} "앱은 그대로 있어요."
   LangString cuiStatePartial ${LANG_KOREAN} "앱 파일 일부만 지웠어요."
+  ; 설치·업데이트 실패 뒤 되돌리기가 다 되지 않았을 때(nsis-cui sys::restore "partial")
+  LangString cuiStatePartialFixed ${LANG_KOREAN} "앱 파일 일부를 되돌리지 못해 지금 버전이 열리지 않을 수 있어요."
+  LangString cuiStatePartialFirst ${LANG_KOREAN} "설치하던 파일 일부를 지우지 못했어요."
   LangString cuiDetails ${LANG_KOREAN} "자세히"
   LangString cuiDetailCode ${LANG_KOREAN} "오류 코드: {code} · 단계: {stage}"
   ; 대체 경로(플러그인 없음) 실패 화면의 코드 줄 앞부분. cuiDetailCode와 같은 형식(copy.md §6)
@@ -522,6 +528,8 @@ Var CUI_Exit      ; 종료 코드
     !insertmacro CUI_STR cuiDoDiskFullPassive cuiDoDiskFullPassive
     !insertmacro CUI_STR cuiDoNoWriteReinstall cuiDoNoWriteReinstall
     !insertmacro CUI_STR cuiDoNoWriteFixed cuiDoNoWriteFixed
+    !insertmacro CUI_STR cuiDoNoWriteUpdate cuiDoNoWriteUpdate
+    !insertmacro CUI_STR cuiDoNoWritePassive cuiDoNoWritePassive
     !insertmacro CUI_STR cuiDoCloseApp cuiDoCloseApp
     !insertmacro CUI_STR cuiDoCloseOther cuiDoCloseOther
     !insertmacro CUI_STR cuiDoCheckInternet cuiDoCheckInternet
@@ -537,6 +545,8 @@ Var CUI_Exit      ; 종료 코드
     !insertmacro CUI_STR cuiStateReopen cuiStateReopen
     !insertmacro CUI_STR cuiStateAppKept cuiStateAppKept
     !insertmacro CUI_STR cuiStatePartial cuiStatePartial
+    !insertmacro CUI_STR cuiStatePartialFixed cuiStatePartialFixed
+    !insertmacro CUI_STR cuiStatePartialFirst cuiStatePartialFirst
     !insertmacro CUI_STR common.details cuiDetails
     !insertmacro CUI_STR cuiDetailCode cuiDetailCode
     !insertmacro CUI_STR cuiDetailBuild cuiDetailBuild

@@ -4982,9 +4982,16 @@ pub fn failure_for(i: &FailInput) -> Failure {
         ),
         "no-write-permission" => (
             "cuiCauseNoWrite",
-            // disk-full과 같은 까닭: [닫기]뿐이라 이 화면에서 폴더를 고를 수 없다(결정 3). 다시 설치하면서 고르라고 쓴다
+            // disk-full과 같은 까닭: [닫기]뿐이라 이 화면에서 폴더를 고를 수 없다(결정 3). 다시 설치하면서 고르라고 쓴다.
+            // 폴더가 고정된 다시 설치·업데이트는 첫 화면 알림(cuiNoticeNoWriteFixed '폴더 권한을 확인해 주세요.')과 같은
+            // 할 일을 준다(v13 리뷰 first+failed/nowrite-fixed/todo-mismatch: 첫 화면은 권한 확인, 실패는 보고였다)
+            // 동사는 disk-full처럼 제목·단추와 맞춘다([닫기]뿐이라 '다시 시도'라고 쓰지 않는다)
             if first {
                 "cuiDoNoWriteReinstall"
+            } else if passive_update {
+                "cuiDoNoWritePassive"
+            } else if i.update {
+                "cuiDoNoWriteUpdate"
             } else {
                 "cuiDoNoWriteFixed"
             },
@@ -5098,7 +5105,14 @@ pub fn failure_for(i: &FailInput) -> Failure {
         state = Some("common.keepUsing");
     }
     if partial {
-        state = None;
+        // 되돌리기가 다 되지 않았다(sys::restore "partial"). 그 사실도 참인 지금 상태다(결정 3, v13 리뷰
+        // failed/partial-gui/state-line-missing: 설치 창만 아무 말 없이 [닫기]를 줬다). 다시 설치·업데이트는 옛 파일
+        // 일부를 되돌리지 못해 지금 버전이 열리지 않을 수 있고, 처음 설치는 이번에 쓴 파일 일부가 남았다
+        state = Some(if first {
+            "cuiStatePartialFirst"
+        } else {
+            "cuiStatePartialFixed"
+        });
         if passive {
             // 업데이트 창이 일부만 바꾼 채 멈추면 앱이 온전하지 않을 수 있어 [앱 열기] 대신 [다시 시도]를 준다.
             // 할 일 문장은 단추와 같은 행동(다시 시도)을 시켜야 한다(결정 3. 예전 '설치 파일을 받아 다시 설치'는 단추와 어긋났다)
@@ -5818,6 +5832,41 @@ mod tests {
         assert_eq!((lw, pw), (300.0, 360.0));
     }
 
+    #[test]
+    fn partial_rollback_has_true_state_line() {
+        // 설치 창도 되돌리기가 다 되지 않았음을 지금 상태 줄로 알린다(passive만 단추로 알리던 비대칭)
+        for code in ["disk-full", "no-write-permission", "file-locked", "unknown"] {
+            let f = fi(code, Kind::Install, true, "partial");
+            assert_eq!(f.state, Some("cuiStatePartialFixed"), "{code}");
+            assert!(!f.reopen, "{code}");
+            let f = fi(code, Kind::Install, false, "partial");
+            assert_eq!(f.state, Some("cuiStatePartialFirst"), "{code}");
+        }
+    }
+
+    #[test]
+    fn no_write_fixed_todo_matches_first_screen_notice() {
+        // 폴더 고정 실패의 할 일 = 첫 화면 알림의 할 일(폴더 권한 확인)
+        // fi는 fixed = update라 업데이트 쪽이다
+        let f = fi("no-write-permission", Kind::Install, true, "none");
+        assert_eq!(f.todo, "cuiDoNoWriteUpdate");
+        assert_eq!(f.buttons, Buttons::Close);
+        let f = failure_for(&FailInput {
+            code: "no-write-permission".into(),
+            kind: Kind::Install,
+            fixed: true,
+            update: false,
+            rollback: "none".into(),
+            win11: true,
+            wv2_done: false,
+            restart: false,
+        });
+        assert_eq!(f.todo, "cuiDoNoWriteFixed");
+        assert_eq!(f.buttons, Buttons::Close);
+        let f = fi("no-write-permission", Kind::Passive, true, "none");
+        assert_eq!(f.todo, "cuiDoNoWritePassive");
+    }
+
     fn fi(code: &str, kind: Kind, fixed: bool, rb: &str) -> Failure {
         failure_for(&FailInput {
             code: code.into(),
@@ -5909,8 +5958,9 @@ mod tests {
             fi("file-locked", Kind::Install, true, "ok").state,
             Some("common.keepUsing")
         );
+        // 되돌리기가 다 되지 않으면 '지웠어요'가 거짓이라 쓰지 않고, 남은 사실을 말한다
         let p = fi("file-locked", Kind::Install, false, "partial");
-        assert_eq!(p.state, None);
+        assert_eq!(p.state, Some("cuiStatePartialFirst"));
         assert_eq!(p.code, "file-locked-partial");
         assert_eq!(
             fi("disk-full", Kind::Install, false, "none").state,
@@ -5931,7 +5981,7 @@ mod tests {
         let f = fi("unknown", Kind::Passive, true, "partial");
         assert_eq!(f.todo, "cuiDoReport");
         assert_eq!(f.buttons, Buttons::Retry);
-        assert_eq!(f.state, None);
+        assert_eq!(f.state, Some("cuiStatePartialFixed"));
         let f = fi("file-locked", Kind::Passive, true, "partial");
         assert_eq!(f.todo, "cuiDoCloseOther");
         let f = fi("disk-full", Kind::Passive, true, "partial");

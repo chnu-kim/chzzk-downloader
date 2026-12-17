@@ -885,6 +885,14 @@ Section Install
     ${If} $CUI_Plain <> 1
       cui::Restore
       Pop $CUI_Rb
+      !ifdef CUI_TEST
+        ; 시험: 되돌리기가 다 되지 않은 경우(/CUISIM=rbpartial:1, 실패 화면의 지금 상태 줄 cuiStatePartial*)
+        cui::Opt "$CUI_Sim" "rbpartial"
+        Pop $0
+        ${If} $0 != ""
+          StrCpy $CUI_Rb "partial"
+        ${EndIf}
+      !endif
     ${EndIf}
     Goto install_end
   ${EndIf}

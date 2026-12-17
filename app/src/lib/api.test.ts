@@ -167,6 +167,11 @@ describe('api.ts', () => {
     expect(calls[0][1]).toEqual({ initial: '/v' });
   });
 
+  it('pickFolder(initial, title)은 제목을 함께 넘긴다(f5 DC-F5.6)', async () => {
+    expect((await record(() => api.pickFolder('/v', 'T')))[0][1]).toEqual({ initial: '/v', title: 'T' });
+    expect((await record(() => api.pickFolder(undefined, 'T')))[0][1]).toEqual({ initial: null, title: 'T' });
+  });
+
   it('AppError는 그대로, 문자열 거부는 internal로 던진다', async () => {
     const appErr = { code: 'invalidUrl', message: 'm', stage: null, resumable: false, payload: null };
     mockIPC(() => {

@@ -165,6 +165,8 @@ export type Scenario = {
    * 카드 안내와 D7 덮어쓰기를 그린다. 없는 이름은 충돌 없음이다
    */
   outputs?: Record<string, Partial<OutputCheck>>;
+  /** pick_folder(폴더 선택 창)가 돌려줄 값. 없으면 `null`(창 취소). 시험 중에는 `setPickFolder`로 바꾼다(f5) */
+  pickFolder?: string | null;
 };
 
 export type Call = { cmd: string; args: unknown };
@@ -197,6 +199,8 @@ export interface E2EController {
   windowFocus(focused: boolean): Promise<void>;
   /** 그 파일 이름의 다음 check_output 결과를 바꾼다(scenario.outputs와 같은 모양) */
   setOutput(fileName: string, over: Partial<OutputCheck>): void;
+  /** 다음 pick_folder 결과를 바꾼다(`null` = 창 취소, scenario.pickFolder와 같은 모양) */
+  setPickFolder(path: string | null): void;
 }
 
 declare global {
@@ -267,6 +271,8 @@ export const SETTINGS: SettingsDto = {
   jobRateLimit: null,
   notifyCompleted: true,
   notifyProblems: true,
+  askDownloadFolder: false,
+  lastAskFolder: null,
 };
 
 // 코어 Progress와 같은 모양: progressive는 바이트 총량, 빠른 다시보기(HLS)는 조각·미디어 초로 진행을 센다(app jobs.ts progressFraction)
@@ -308,6 +314,7 @@ export function install(scenario: Scenario = {}): E2EController {
             : r.content.kind === 'clip' && c.kind === 'clip' && r.content.clipId === c.clipId),
     );
   let settings: SettingsDto = { ...SETTINGS, ...scenario.settings };
+  let picked: string | null = scenario.pickFolder ?? null;
   const jobs = new Map<number, JobDto>((scenario.jobs ?? []).map((j) => [j.id, j]));
   let nextId = Math.max(0, ...jobs.keys()) + 1;
   // 가짜 시계: 작업 생성·완료 시각은 실제 시각이 아니라 고정 값이다(화면의 "완료 · … · 시각"이 실행마다 같게)
@@ -420,9 +427,12 @@ export function install(scenario: Scenario = {}): E2EController {
         if (patch.fileNameTemplate.trim() === DEFAULT_TEMPLATE) patch.fileNameTemplate = null;
         else if (previewTemplate(patch.fileNameTemplate).status === 'invalid') throw err('invalidInput');
       }
+      const before = settings.effectiveDownloadFolder;
       settings = { ...settings, ...patch } as SettingsDto;
       if ('downloadFolder' in (a.patch as SettingsPatch)) {
         settings.effectiveDownloadFolder = settings.downloadFolder ?? INFO.defaultDownloadFolder;
+        // 셸과 같게: 기본 저장 폴더가 실제로 바뀌면 묻기 창 마지막 폴더를 비운다. 같은 패치가 준 값은 남는다(DC-F5.5)
+        if (settings.effectiveDownloadFolder !== before && !('lastAskFolder' in patch)) settings.lastAskFolder = null;
       }
       return settings;
     },
@@ -431,7 +441,7 @@ export function install(scenario: Scenario = {}): E2EController {
       (settings = { ...settings, naverCookiesSaved: true, useNaverCookies: settings.naverCookiesSaved ? settings.useNaverCookies : true }),
     clear_naver_cookies: () => (settings = { ...settings, naverCookiesSaved: false, useNaverCookies: false }),
     import_legacy: () => null,
-    pick_folder: () => null,
+    pick_folder: () => picked,
     preview_file_name_template: (a) => previewTemplate(a.template as string),
     auth_status: () => auth,
     auth_login: () =>
@@ -739,6 +749,9 @@ export function install(scenario: Scenario = {}): E2EController {
     windowFocus: (focused) => emit('window-focus', { focused }),
     setOutput(fileName, over) {
       outputs[fileName] = over;
+    },
+    setPickFolder(path) {
+      picked = path;
     },
   };
   window.__e2e = ctl;

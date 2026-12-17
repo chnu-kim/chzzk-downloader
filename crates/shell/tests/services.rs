@@ -1262,3 +1262,260 @@ fn file_name_template_preview_ignores_stored_value() {
     assert!(matches!(p, FileNameTemplatePreview::Ok { .. }), "{p:?}");
     assert_eq!(svc.get().file_name_template, None);
 }
+
+// ---------------------------------------------------------------------------
+// 받을 때마다 저장 위치 묻기(f5, DC-F5.5·F5.7)
+// ---------------------------------------------------------------------------
+
+fn s(p: &Path) -> String {
+    p.to_string_lossy().into_owned()
+}
+
+/// 두 키: 기본 꺼짐·없음, 패치로 켜고 마지막 폴더를 적고(`null`은 비움), 다시 열어도 남는다. 상대 경로는 거부한다.
+#[test]
+fn ask_folder_settings_default_off_and_patch() {
+    let t = TempDir::new().unwrap();
+    let picked = t.path().join("picked");
+    let svc = open(t.path());
+    let d = svc.get();
+    assert!(!d.ask_download_folder);
+    assert_eq!(d.last_ask_folder, None);
+
+    let on = svc
+        .update(SettingsPatch {
+            ask_download_folder: Some(true),
+            last_ask_folder: Nullable::Set(s(&picked)),
+            ..patch()
+        })
+        .unwrap();
+    assert!(on.ask_download_folder);
+    assert_eq!(on.last_ask_folder.as_deref(), Some(&*s(&picked)));
+    assert_eq!(
+        svc.update(SettingsPatch {
+            last_ask_folder: Nullable::Set("relative".into()),
+            ..patch()
+        })
+        .unwrap_err()
+        .code,
+        ErrorCode::InvalidInput
+    );
+    // 다른 키 패치는 그대로 둔다
+    let other = svc
+        .update(SettingsPatch {
+            keep_awake: Some(false),
+            ..patch()
+        })
+        .unwrap();
+    assert!(other.ask_download_folder);
+    assert_eq!(other.last_ask_folder.as_deref(), Some(&*s(&picked)));
+    drop(svc);
+
+    let svc = open(t.path());
+    assert!(svc.get().ask_download_folder);
+    assert_eq!(svc.get().last_ask_folder.as_deref(), Some(&*s(&picked)));
+    let cleared = svc
+        .update(SettingsPatch {
+            ask_download_folder: Some(false),
+            last_ask_folder: Nullable::Clear,
+            ..patch()
+        })
+        .unwrap();
+    assert!(!cleared.ask_download_folder);
+    assert_eq!(cleared.last_ask_folder, None);
+
+    let p: SettingsPatch = serde_json::from_value(
+        serde_json::json!({"askDownloadFolder": true, "lastAskFolder": null}),
+    )
+    .unwrap();
+    assert_eq!(p.ask_download_folder, Some(true));
+    assert_eq!(p.last_ask_folder, Nullable::Clear);
+    let json = serde_json::to_value(svc.get()).unwrap();
+    assert_eq!(json["askDownloadFolder"], serde_json::json!(false));
+    assert_eq!(json["lastAskFolder"], serde_json::Value::Null);
+}
+
+/// 기본 저장 폴더가 바뀌는 세 경로(설정의 폴더 바꾸기·카드 [변경…]은 같은 패치, 기본으로 되돌리기, 옛 설정 가져오기)는
+/// 마지막 폴더를 비운다. 같은 폴더를 다시 주거나 다른 키만 바꾸면 남긴다(DC-F5.5, AC-F5-07).
+#[test]
+fn default_folder_change_clears_last_ask_folder() {
+    let t = TempDir::new().unwrap();
+    let picked = s(&t.path().join("picked"));
+    let a = s(&t.path().join("a"));
+    let b = s(&t.path().join("b"));
+    let svc = open(t.path());
+    let remember = || {
+        svc.update(SettingsPatch {
+            last_ask_folder: Nullable::Set(picked.clone()),
+            ..patch()
+        })
+        .unwrap()
+    };
+
+    // 기본 폴더(없음) → a: 비움
+    remember();
+    let d = svc
+        .update(SettingsPatch {
+            download_folder: Nullable::Set(a.clone()),
+            ..patch()
+        })
+        .unwrap();
+    assert_eq!(d.last_ask_folder, None);
+
+    // a → a(같은 폴더): 남김
+    remember();
+    let d = svc
+        .update(SettingsPatch {
+            download_folder: Nullable::Set(a.clone()),
+            ..patch()
+        })
+        .unwrap();
+    assert_eq!(d.last_ask_folder.as_deref(), Some(&*picked));
+
+    // a → b: 비움
+    let d = svc
+        .update(SettingsPatch {
+            download_folder: Nullable::Set(b.clone()),
+            ..patch()
+        })
+        .unwrap();
+    assert_eq!(d.last_ask_folder, None);
+
+    // b → 기본으로 되돌리기(null): 비움
+    remember();
+    let d = svc
+        .update(SettingsPatch {
+            download_folder: Nullable::Clear,
+            ..patch()
+        })
+        .unwrap();
+    assert_eq!(d.last_ask_folder, None);
+
+    // 기본 → 기본(null 다시): 남김
+    remember();
+    let d = svc
+        .update(SettingsPatch {
+            download_folder: Nullable::Clear,
+            ..patch()
+        })
+        .unwrap();
+    assert_eq!(d.last_ask_folder.as_deref(), Some(&*picked));
+
+    // 기본 폴더 경로를 문자 그대로 고르면 실제 폴더는 같다: 남김
+    let default = s(svc.default_download_folder());
+    let d = svc
+        .update(SettingsPatch {
+            download_folder: Nullable::Set(default),
+            ..patch()
+        })
+        .unwrap();
+    assert_eq!(d.last_ask_folder.as_deref(), Some(&*picked));
+
+    // 같은 패치에서 폴더를 바꾸며 마지막 폴더를 주면 준 값이 남는다
+    let d = svc
+        .update(SettingsPatch {
+            download_folder: Nullable::Set(a.clone()),
+            last_ask_folder: Nullable::Set(b.clone()),
+            ..patch()
+        })
+        .unwrap();
+    assert_eq!(d.last_ask_folder.as_deref(), Some(&*b));
+
+    // 옛 설정 가져오기가 저장 폴더를 바꾸면 비운다
+    remember();
+    let old = legacy_dir(&t);
+    svc.import_legacy(Some(&*s(&old))).unwrap().unwrap();
+    let d = svc.get();
+    assert_eq!(
+        d.download_folder.as_deref(),
+        Some(&*s(&old.join("downloads")))
+    );
+    assert_eq!(d.last_ask_folder, None);
+}
+
+/// 옛 설정에 저장 폴더가 없으면 기본 저장 폴더가 그대로라 마지막 폴더를 남긴다.
+#[test]
+fn legacy_import_without_folder_keeps_last_ask_folder() {
+    let t = TempDir::new().unwrap();
+    let old = legacy_dir(&t);
+    std::fs::write(old.join("settings.json"), r#"{"lastQualityName":"1080p"}"#).unwrap();
+    let picked = s(&t.path().join("picked"));
+    let svc = open(t.path());
+    svc.update(SettingsPatch {
+        last_ask_folder: Nullable::Set(picked.clone()),
+        ..patch()
+    })
+    .unwrap();
+    svc.import_legacy(Some(&*s(&old))).unwrap().unwrap();
+    assert_eq!(svc.get().last_ask_folder.as_deref(), Some(&*picked));
+}
+
+/// 폴더 창 시작 폴더(DC-F5.5, AC-F5-07): 있는 폴더는 그대로, 지운 폴더·파일·상대 경로는 기본 저장 폴더,
+/// 기본 저장 폴더도 없으면 `None`. `initial`이 없거나 비면 `None`(옛 설정 가져오기 창은 지금과 같다).
+#[test]
+fn folder_dialog_start_falls_back_to_default_folder() {
+    let t = TempDir::new().unwrap();
+    let svc = open(t.path());
+    let here = t.path().join("here");
+    std::fs::create_dir_all(&here).unwrap();
+    let gone = t.path().join("gone");
+    std::fs::create_dir_all(&gone).unwrap();
+    std::fs::remove_dir(&gone).unwrap();
+    let file = t.path().join("file.txt");
+    std::fs::write(&file, b"x").unwrap();
+
+    assert_eq!(svc.folder_dialog_start(None), None);
+    assert_eq!(svc.folder_dialog_start(Some("  ")), None);
+    assert_eq!(svc.folder_dialog_start(Some(&s(&here))), Some(here.clone()));
+    assert_eq!(
+        svc.folder_dialog_start(Some(&format!(" {} ", s(&here)))),
+        Some(here.clone()),
+        "앞뒤 공백은 지운다"
+    );
+
+    // 기본 저장 폴더가 아직 없으면 대체도 없다
+    let default = svc.default_download_folder().to_path_buf();
+    assert!(!default.exists());
+    assert_eq!(svc.folder_dialog_start(Some(&s(&gone))), None);
+
+    std::fs::create_dir_all(&default).unwrap();
+    for bad in [s(&gone), s(&file), "relative".to_string()] {
+        assert_eq!(
+            svc.folder_dialog_start(Some(&bad)),
+            Some(default.clone()),
+            "{bad}"
+        );
+    }
+
+    // 사용자가 고른 저장 폴더가 있으면 그것이 대체다
+    svc.update(SettingsPatch {
+        download_folder: Nullable::Set(s(&here)),
+        ..patch()
+    })
+    .unwrap();
+    assert_eq!(svc.folder_dialog_start(Some(&s(&gone))), Some(here));
+}
+
+/// 명령줄은 묻지 않는다(DC-F5.4, AC-F5-05 rust 몫): `--folder`·기본 폴더만 쓰고 묻기 키·창 시작 폴더를 읽지 않는다.
+#[test]
+fn cli_never_reads_ask_folder_keys() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src/cli");
+    let mut seen = 0;
+    for e in std::fs::read_dir(dir).unwrap() {
+        let p = e.unwrap().path();
+        if p.extension().is_none_or(|x| x != "rs") {
+            continue;
+        }
+        seen += 1;
+        let src = std::fs::read_to_string(&p).unwrap();
+        for needle in [
+            "ask_download_folder",
+            "last_ask_folder",
+            "askDownloadFolder",
+            "lastAskFolder",
+            "folder_dialog_start",
+        ] {
+            assert!(!src.contains(needle), "{}: {needle}", p.display());
+        }
+    }
+    assert!(seen > 0, "cli 소스를 찾지 못했다");
+}

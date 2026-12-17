@@ -92,6 +92,9 @@ export const SETTINGS_REPORT_CLASS = {
   jobRateLimit: 'allow',
   notifyCompleted: 'allow',
   notifyProblems: 'allow',
+  askDownloadFolder: 'allow',
+  // 묻기 창에서 고른 폴더 경로는 싣지 않는다(DC-F5.9)
+  lastAskFolder: 'deny',
 } as const satisfies SettingsReportTable;
 
 type KeysOf<C extends SettingsReportClass> = {

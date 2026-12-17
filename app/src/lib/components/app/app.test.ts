@@ -39,6 +39,8 @@ const settingsDto: SettingsDto = {
   jobRateLimit: null,
   notifyCompleted: true,
   notifyProblems: true,
+  askDownloadFolder: false,
+  lastAskFolder: null,
 };
 
 let os: Os = 'windows';

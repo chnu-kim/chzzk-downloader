@@ -241,6 +241,18 @@ impl SettingsService {
         effective_folder(&self.store.get(), &self.default_download)
     }
 
+    /// 폴더 선택 창의 시작 폴더(f5 DC-F5.5). `initial`이 없거나 비면 `None`(지금처럼 OS가 정한다: 옛 설정 가져오기
+    /// 창이 그렇게 부른다). 전체 경로의 있는 폴더면 그대로, 아니면(지운 폴더·파일·상대 경로) 기본 저장 폴더이고
+    /// 그것도 없는 폴더면 `None`이다(창 라이브러리가 잘못된 경로를 조용히 무시하므로 여기서 거른다).
+    pub fn folder_dialog_start(&self, initial: Option<&str>) -> Option<PathBuf> {
+        let dir = Path::new(initial.map(str::trim).filter(|d| !d.is_empty())?);
+        if dir.is_absolute() && dir.is_dir() {
+            return Some(dir.to_path_buf());
+        }
+        let fallback = self.effective_download_folder();
+        fallback.is_dir().then_some(fallback)
+    }
+
     /// 작업을 추가할 때 설정에서 오는 값.
     pub fn job_defaults(&self) -> JobDefaults {
         let s = self.store.get();
@@ -299,7 +311,13 @@ impl SettingsService {
             Nullable::Clear => Some(None),
             Nullable::Set(s) => Some(normalize_template(&s)?),
         };
+        let last_ask = match patch.last_ask_folder {
+            Nullable::Keep => None,
+            Nullable::Clear => Some(None),
+            Nullable::Set(s) => Some(Some(absolute_dir(&s, "고른 폴더")?)),
+        };
         let current = self.store.get();
+        let before = effective_folder(&current, &self.default_download);
         // 실제로 쿠키를 보내는지와 비교한다. 설정은 켜짐인데 저장 쿠키를 못 읽어 쿠키 없이 시작했으면
         // `true` 패치가 쿠키를 다시 읽어 바꿔 끼운다(조용한 무시가 되지 않게).
         let sending = current.use_naver_cookies && self.sending_cookies();
@@ -365,6 +383,17 @@ impl SettingsService {
             }
             if let Some(on) = patch.notify_problems {
                 s.notify_problems = on;
+            }
+            if let Some(on) = patch.ask_download_folder {
+                s.ask_download_folder = on;
+            }
+            // 기본 저장 폴더가 실제로 바뀌면 묻기 창 마지막 폴더를 비운다(DC-F5.5). 같은 패치가 마지막 폴더를
+            // 함께 주면 그 값이 이긴다(화면이 방금 고른 값).
+            if effective_folder(s, &self.default_download) != before {
+                s.last_ask_folder = None;
+            }
+            if let Some(f) = last_ask {
+                s.last_ask_folder = f;
             }
         })?;
         if let Some(c) = new_client {
@@ -490,7 +519,12 @@ impl SettingsService {
         let has_cookies = cookies.is_some();
         let saved = self.store.update(|s| {
             if old.download_folder.is_some() {
+                // 기본 저장 폴더가 바뀌면 묻기 창 마지막 폴더를 비운다(DC-F5.5)
+                let before = effective_folder(s, &self.default_download);
                 s.download_folder.clone_from(&old.download_folder);
+                if effective_folder(s, &self.default_download) != before {
+                    s.last_ask_folder = None;
+                }
             }
             if has_cookies {
                 s.use_naver_cookies = old.use_naver_cookies;
@@ -643,6 +677,8 @@ impl SettingsService {
             job_rate_limit: s.job_rate_limit,
             notify_completed: s.notify_completed,
             notify_problems: s.notify_problems,
+            ask_download_folder: s.ask_download_folder,
+            last_ask_folder: s.last_ask_folder.as_deref().map(path_string),
         }
     }
 

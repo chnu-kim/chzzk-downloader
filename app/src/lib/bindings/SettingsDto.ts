@@ -63,4 +63,13 @@ notifyCompleted: boolean,
 /**
  * 문제 OS 알림(실패 + 받기 멈춤, 기본 켜짐, f4 DC-F4.1)
  */
-notifyProblems: boolean, };
+notifyProblems: boolean, 
+/**
+ * 받을 때마다 저장 폴더 묻기(기본 꺼짐, f5 DC-F5.7)
+ */
+askDownloadFolder: boolean, 
+/**
+ * 묻기 창에서 마지막으로 고른 폴더(f5 DC-F5.5 시작 폴더 (나)). 기본 저장 폴더가 바뀌면 `null`이 된다.
+ * 진단 본문에는 싣지 않는다(DC-F5.9)
+ */
+lastAskFolder: string | null, };

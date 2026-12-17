@@ -43,4 +43,12 @@ notifyCompleted?: boolean,
 /**
  * 문제(실패 + 받기 멈춤) OS 알림 켜고 끄기(DC-F4.1)
  */
-notifyProblems?: boolean, };
+notifyProblems?: boolean, 
+/**
+ * 받을 때마다 저장 폴더 묻기 켜고 끄기(DC-F5.7)
+ */
+askDownloadFolder?: boolean, 
+/**
+ * 키 없음 = 그대로, `null` = 비움, 문자열 = 묻기 창에서 고른 폴더(전체 경로, DC-F5.5)
+ */
+lastAskFolder?: string | null, };

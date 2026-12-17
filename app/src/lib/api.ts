@@ -70,8 +70,12 @@ export const setNaverCookies = (nidAut: string, nidSes: string) =>
   call<SettingsDto>('set_naver_cookies', { nidAut, nidSes });
 export const clearNaverCookies = () => call<SettingsDto>('clear_naver_cookies');
 export const importLegacy = (dir: string | null) => call<LegacyImportDto | null>('import_legacy', { dir });
-export const pickFolder = (initial?: string) =>
-  call<string | null>('pick_folder', { initial: initial ?? null });
+/**
+ * 폴더 선택 창. `initial`이 있는 폴더가 아니면 셸이 기본 저장 폴더로 연다. `title`은 창 제목(묻기 창만 넘긴다, f5
+ * DC-F5.6)이고 넘기지 않으면 인자에 싣지 않는다(설정·옛 설정 창은 지금과 같다)
+ */
+export const pickFolder = (initial?: string, title?: string) =>
+  call<string | null>('pick_folder', title === undefined ? { initial: initial ?? null } : { initial: initial ?? null, title });
 /** 파일 이름 규칙 입력의 검증과 예시 이름(영상·클립·생방송). 읽을 수 없으면 오류가 아니라 `invalid` 데이터다 */
 export const previewFileNameTemplate = (template: string) =>
   call<FileNameTemplatePreview>('preview_file_name_template', { template });

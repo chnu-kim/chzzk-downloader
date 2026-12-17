@@ -417,6 +417,11 @@ pub struct SettingsDto {
     pub notify_completed: bool,
     /// 문제 OS 알림(실패 + 받기 멈춤, 기본 켜짐, f4 DC-F4.1)
     pub notify_problems: bool,
+    /// 받을 때마다 저장 폴더 묻기(기본 꺼짐, f5 DC-F5.7)
+    pub ask_download_folder: bool,
+    /// 묻기 창에서 마지막으로 고른 폴더(f5 DC-F5.5 시작 폴더 (나)). 기본 저장 폴더가 바뀌면 `null`이 된다.
+    /// 진단 본문에는 싣지 않는다(DC-F5.9)
+    pub last_ask_folder: Option<String>,
 }
 
 /// 최근 VOD 한 항목.
@@ -505,6 +510,14 @@ pub struct SettingsPatch {
     #[serde(default)]
     #[ts(optional)]
     pub notify_problems: Option<bool>,
+    /// 받을 때마다 저장 폴더 묻기 켜고 끄기(DC-F5.7)
+    #[serde(default)]
+    #[ts(optional)]
+    pub ask_download_folder: Option<bool>,
+    /// 키 없음 = 그대로, `null` = 비움, 문자열 = 묻기 창에서 고른 폴더(전체 경로, DC-F5.5)
+    #[serde(default)]
+    #[ts(as = "Option<Option<String>>", optional)]
+    pub last_ask_folder: Nullable<String>,
 }
 
 /// 키 없음·`null`·값을 구분하는 패치 필드. `#[serde(default)]`와 함께 써야 키 없음이 `Keep`이 된다.

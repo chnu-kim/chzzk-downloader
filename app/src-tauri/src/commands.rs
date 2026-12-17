@@ -77,6 +77,9 @@ pub async fn import_legacy(
 
 /// 폴더 선택 창. JS에 dialog 권한을 주지 않으려고 Rust에서 연다(§11).
 ///
+/// 시작 폴더는 `initial`이 있는 폴더면 그것, 아니면 기본 저장 폴더다(`SettingsService::folder_dialog_start`, DC-F5.5).
+/// `title`은 창 제목(묻기 창만 넘긴다, 문구 원천은 JS copy deck, DC-F5.6). 비면 OS 기본 제목이다.
+///
 /// 부른 창을 부모로 둔다(app.md 구현 중 변경 135·136, DC-F5.6): Windows는 창이 떠 있는 동안 앱 창 입력을 막고,
 /// macOS는 그 창에 붙은 시트로 연다. 부모 핸들을 얻지 못하면 플러그인이 부모 없이 연다. Linux(rfd gtk3 백엔드)는
 /// 부모를 쓰지 않으므로 창이 떠 있는 동안 앱 창을 꺼 두었다가(`set_enabled(false)`, gtk `set_sensitive`) 되돌린다.
@@ -84,13 +87,20 @@ pub async fn import_legacy(
 pub async fn pick_folder<R: Runtime>(
     app: AppHandle<R>,
     window: Window<R>,
+    state: State<'_, App>,
     initial: Option<String>,
+    title: Option<String>,
 ) -> Res<Option<String>> {
+    let start = state.settings.folder_dialog_start(initial.as_deref());
+    let title = title.filter(|t| !t.trim().is_empty());
     let picked = tauri::async_runtime::spawn_blocking(move || {
         let _blocked = OwnerBlock::new(&window, DISABLE_OWNER_WHILE_OPEN);
         let mut d = app.dialog().file().set_parent(&window);
-        if let Some(dir) = initial.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
+        if let Some(dir) = start {
             d = d.set_directory(dir);
+        }
+        if let Some(t) = title {
+            d = d.set_title(t);
         }
         d.blocking_pick_folder()
     })
@@ -641,6 +651,13 @@ mod tests {
             "{body}"
         );
         assert!(body.contains(".set_parent(&window)"), "{body}");
+        // 시작 폴더는 셸의 확인을 거친 값만 넘긴다(DC-F5.5, AC-F5-07)
+        assert!(
+            body.contains("folder_dialog_start(initial.as_deref())"),
+            "{body}"
+        );
+        assert!(body.contains("d.set_directory(dir)"), "{body}");
+        assert!(body.contains("d.set_title(t)"), "{body}");
         let block = body.find("OwnerBlock::new").unwrap();
         let open = body.find("blocking_pick_folder").unwrap();
         assert!(block < open, "창을 열기 전에 막아야 한다");

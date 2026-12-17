@@ -542,6 +542,19 @@ fn pick_folder_keeps_its_js_argument_contract() {
         assert!(!e.contains("window"), "{e}");
         assert!(e.contains("initial"), "{e}");
     }
+    // F5-M1(DC-F5.6·AC-F5-10): 선택 인자 `title` 하나만 늘었다. 잘못된 값은 창을 열기 전 역직렬화에서 거부되고
+    // 오류가 그 인자 이름을 말한다(셸 상태 주입이 늘어도 ACL·처리기는 그대로).
+    for bad in [
+        json!({ "initial": null, "title": 1 }),
+        json!({ "initial": "/x", "title": ["제목"] }),
+        json!({ "title": { "t": "x" } }),
+    ] {
+        let e = invoke(&f.main, "pick_folder", bad).unwrap_err().to_string();
+        assert!(!e.contains("not allowed"), "{e}");
+        assert!(!e.contains("not found"), "{e}");
+        assert!(!e.contains("state"), "{e}");
+        assert!(e.contains("title"), "{e}");
+    }
 }
 
 #[test]

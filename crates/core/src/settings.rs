@@ -117,6 +117,13 @@ pub struct UserSettings {
     /// 문제 OS 알림(실패 + 받기 멈춤, 기본 켜짐, DC-F4.1). 규칙은 `notify_completed`와 같다.
     #[serde(deserialize_with = "bool_or_true")]
     pub notify_problems: bool,
+    /// 받을 때마다 저장 폴더 묻기(기능 f5 DC-F5.7, 기본 꺼짐). 불리언이 아닌 값은 꺼짐으로 읽는다.
+    #[serde(deserialize_with = "lenient_or_default")]
+    pub ask_download_folder: bool,
+    /// 묻기 창에서 마지막으로 고른 폴더(DC-F5.5 시작 폴더 (나)). 기본 저장 폴더가 바뀌면 셸이 비운다.
+    /// 문자열이 아닌 값·빈 문자열은 `None`으로 읽는다(있는 폴더인지는 창을 열 때 셸이 본다).
+    #[serde(deserialize_with = "lenient_path")]
+    pub last_ask_folder: Option<PathBuf>,
 }
 
 /// 앱 안 글자 크기(×1 / ×1.3 / ×2.0, system/foundations.md §3.2). 직렬화 값은 `data-text-scale` 값과 같다
@@ -176,6 +183,8 @@ impl Default for UserSettings {
             job_rate_limit: None,
             notify_completed: true,
             notify_problems: true,
+            ask_download_folder: false,
+            last_ask_folder: None,
         }
     }
 }
@@ -269,6 +278,15 @@ where
     D: Deserializer<'de>,
 {
     Ok(Option::<String>::deserialize(d)?.filter(|s| !s.trim().is_empty()))
+}
+
+/// 어떤 JSON 값이든 받고, 비지 않은 문자열만 경로로 읽는다(그 밖은 `None`).
+fn lenient_path<'de, D>(d: D) -> Result<Option<PathBuf>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let v: Option<String> = lenient_option(d)?;
+    Ok(v.filter(|s| !s.trim().is_empty()).map(PathBuf::from))
 }
 
 fn empty_path_as_none<'de, D>(d: D) -> Result<Option<PathBuf>, D::Error>
@@ -865,6 +883,55 @@ mod tests {
             assert_eq!(parse(&serde_json::to_vec(&v).unwrap()).unwrap(), v);
         }
         // 형식 버전은 그대로다(DC-F4.9)
+        assert_eq!(d.schema_version, SCHEMA_VERSION);
+    }
+
+    /// 저장 위치 묻기 두 키(f5, DC-F5.5·F5.7·AC-F5-06): 키 없음 → 꺼짐·마지막 폴더 없음, 잘못된 값은 무시(파일은
+    /// 깨지지 않고 다른 키는 남는다), 왕복, 형식 버전 그대로.
+    #[test]
+    fn ask_folder_keys_default_and_lenient() {
+        let d = UserSettings::default();
+        assert!(!d.ask_download_folder);
+        assert_eq!(d.last_ask_folder, None);
+        for (raw, want) in [
+            ("", false),
+            (r#","askDownloadFolder":true"#, true),
+            (r#","askDownloadFolder":false"#, false),
+            (r#","askDownloadFolder":null"#, false),
+            (r#","askDownloadFolder":"on""#, false),
+            (r#","askDownloadFolder":1"#, false),
+            (r#","askDownloadFolder":{}"#, false),
+        ] {
+            let s = parse(format!(r#"{{"downloadFolder":"/x"{raw}}}"#).as_bytes())
+                .unwrap_or_else(|e| panic!("{raw}: {e}"));
+            assert_eq!(s.ask_download_folder, want, "{raw}");
+            assert_eq!(s.download_folder.as_deref(), Some(Path::new("/x")), "{raw}");
+        }
+        for (raw, want) in [
+            ("", None),
+            (r#","lastAskFolder":"/v/picked""#, Some("/v/picked")),
+            (r#","lastAskFolder":null"#, None),
+            (r#","lastAskFolder":"""#, None),
+            (r#","lastAskFolder":"   ""#, None),
+            (r#","lastAskFolder":3"#, None),
+            (r#","lastAskFolder":["/v"]"#, None),
+            (r#","lastAskFolder":{"p":"/v"}"#, None),
+        ] {
+            let s = parse(format!(r#"{{"downloadFolder":"/x"{raw}}}"#).as_bytes())
+                .unwrap_or_else(|e| panic!("{raw}: {e}"));
+            assert_eq!(s.last_ask_folder.as_deref(), want.map(Path::new), "{raw}");
+            assert_eq!(s.download_folder.as_deref(), Some(Path::new("/x")), "{raw}");
+        }
+        // 왕복
+        let v = UserSettings {
+            ask_download_folder: true,
+            last_ask_folder: Some(PathBuf::from("/v/picked")),
+            ..Default::default()
+        };
+        let json = serde_json::to_value(&v).unwrap();
+        assert_eq!(json["askDownloadFolder"], serde_json::json!(true));
+        assert_eq!(json["lastAskFolder"], serde_json::json!("/v/picked"));
+        assert_eq!(parse(&serde_json::to_vec(&v).unwrap()).unwrap(), v);
         assert_eq!(d.schema_version, SCHEMA_VERSION);
     }
 

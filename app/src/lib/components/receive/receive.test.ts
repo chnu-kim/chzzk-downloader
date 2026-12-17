@@ -71,6 +71,8 @@ const settingsDto: SettingsDto = {
   jobRateLimit: null,
   notifyCompleted: true,
   notifyProblems: true,
+  askDownloadFolder: false,
+  lastAskFolder: null,
 };
 
 function appError(code: AppError['code'], over: Partial<AppError> = {}): AppError {

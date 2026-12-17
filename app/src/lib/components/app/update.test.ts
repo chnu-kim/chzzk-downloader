@@ -76,6 +76,8 @@ const dto: SettingsDto = {
   jobRateLimit: null,
   notifyCompleted: true,
   notifyProblems: true,
+  askDownloadFolder: false,
+  lastAskFolder: null,
 };
 
 const appError = (code: AppError['code']): AppError => ({ code, message: code, stage: null, resumable: false, payload: null });

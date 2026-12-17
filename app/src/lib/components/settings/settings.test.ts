@@ -55,6 +55,8 @@ const base: SettingsDto = {
   jobRateLimit: null,
   notifyCompleted: true,
   notifyProblems: true,
+  askDownloadFolder: false,
+  lastAskFolder: null,
 };
 
 const info: AppInfo = {

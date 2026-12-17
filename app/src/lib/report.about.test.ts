@@ -55,6 +55,8 @@ const settings: SettingsDto = {
   jobRateLimit: 1048576,
   notifyCompleted: true,
   notifyProblems: false,
+  askDownloadFolder: true,
+  lastAskFolder: 'D:\\Picked',
 };
 
 const st = (...s: JobStatus[]) => s.map((status) => ({ status }));
@@ -106,6 +108,7 @@ const GOLDEN = [
   '  jobRateLimit: 1048576',
   '  notifyCompleted: on',
   '  notifyProblems: off',
+  '  askDownloadFolder: on',
   'time: 2026-10-05T00:00:00.000Z',
 ];
 
@@ -252,6 +255,9 @@ describe('누출 표지(AC-F3-01, DC-F3.1·F3.7)', () => {
       recentVods: [{ url: `https://example.invalid/${MARK}`, title: `${MARK} vod`, kind: null, date: MARK }],
       importedFrom: path,
       fileNameTemplate: `{title}-${MARK}`,
+      // 묻기 창에서 고른 폴더(f5 AC-F5-16)
+      askDownloadFolder: true,
+      lastAskFolder: path,
     };
     const text = buildAboutReport(
       {

@@ -1466,10 +1466,15 @@ impl Ui {
                 &self.str("cuiInstalledVersion"),
                 &[("old", &old)],
             )),
-            // 낮은 버전도 업데이트처럼 두 버전을 한 줄에(결정 7): 머리의 버전과 눈으로 짝짓지 않고 [그대로 두기]와
-            // [낮은 버전으로 설치] 사이를 고르게 한다(v8 리뷰 first/downgrade/footer-version)
-            "update" | "downgrade" => Some(fmt::fill(
+            "update" => Some(fmt::fill(
                 &self.str("cuiUpdateVersions"),
+                &[("old", &old), ("version", &ver)],
+            )),
+            // 낮은 버전도 두 버전을 한 줄에(결정 7): 머리의 버전과 눈으로 짝짓지 않고 [그대로 두기]와
+            // [낮은 버전으로 설치] 사이를 고르게 한다(v8 리뷰 first/downgrade/footer-version). 다만 '새 버전'은
+            // 업데이트에서만 참이라 이 설치 파일을 '설치 파일'로 부른다(v13 리뷰 first/downgrade/footer-version/new-label)
+            "downgrade" => Some(fmt::fill(
+                &self.str("cuiDowngradeVersions"),
                 &[("old", &old), ("version", &ver)],
             )),
             _ => None,

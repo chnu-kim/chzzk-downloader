@@ -201,6 +201,8 @@ Var CUI_Exit      ; 종료 코드
   LangString cuiCloseUnRemoveData ${LANG_KOREAN} "앱을 닫고 데이터까지 제거"
   LangString cuiInstalledVersion ${LANG_KOREAN} "설치된 버전 {old}"
   LangString cuiUpdateVersions ${LANG_KOREAN} "설치된 버전 {old} · 새 버전 {version}"
+  ; 낮은 버전 화면: 이 설치 파일이 더 낮으므로 '새 버전'이라 부르지 않는다. '설치 파일'은 cuiDetailBuild·cuiReportFile과 같은 말
+  LangString cuiDowngradeVersions ${LANG_KOREAN} "설치된 버전 {old} · 설치 파일 {version}"
   LangString cuiNoticeNoSpace ${LANG_KOREAN} "저장 공간이 부족해요. 공간을 비우거나 다른 폴더를 골라 주세요."
   LangString cuiNoticeNoSpaceFixed ${LANG_KOREAN} "저장 공간이 부족해요. 공간을 비운 뒤 다시 설치해 주세요."
   LangString cuiNoticeNoSpaceUpdate ${LANG_KOREAN} "저장 공간이 부족해요. 공간을 비운 뒤 업데이트해 주세요."
@@ -436,6 +438,7 @@ Var CUI_Exit      ; 종료 코드
     !insertmacro CUI_STR cuiCloseDowngrade cuiCloseDowngrade
     !insertmacro CUI_STR cuiInstalledVersion cuiInstalledVersion
     !insertmacro CUI_STR cuiUpdateVersions cuiUpdateVersions
+    !insertmacro CUI_STR cuiDowngradeVersions cuiDowngradeVersions
     !insertmacro CUI_STR cuiNoticeNoSpace cuiNoticeNoSpace
     !insertmacro CUI_STR cuiNoticeNoSpaceFixed cuiNoticeNoSpaceFixed
     !insertmacro CUI_STR cuiNoticeNoSpaceUpdate cuiNoticeNoSpaceUpdate

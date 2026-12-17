@@ -849,14 +849,23 @@ impl Ui {
                 );
                 self.placed = true;
             } else {
+                // 자리는 그대로 두되 늘어난 창(제거 확인 + 앱 실행 중 등)이 작업 영역 아래로 넘치면 위로 올린다
+                let mut wr = gfx::null_rect();
+                GetWindowRect(self.main, &mut wr);
+                let mon = MonitorFromWindow(self.main, MONITOR_DEFAULTTONEAREST);
+                let mut mi: MONITORINFO = core::mem::zeroed();
+                mi.cbSize = core::mem::size_of::<MONITORINFO>() as u32;
+                GetMonitorInfoW(mon, &mut mi);
+                let wa = mi.rcWork;
+                let y = wr.top.min(wa.bottom - oh).max(wa.top);
                 SetWindowPos(
                     self.main,
                     null_mut(),
-                    0,
-                    0,
+                    wr.left,
+                    y,
                     ow,
                     oh,
-                    SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE | SWP_FRAMECHANGED,
+                    SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
                 );
             }
             let mut cr = gfx::null_rect();
@@ -2085,6 +2094,17 @@ impl Ui {
         };
         if need > self.grow {
             self.grow = need;
+            // 텍스트 크기 배율(tscale)은 창 높이(H + grow)가 작업 영역에 들어가는 만큼만이므로 늘린 높이로 다시 잰다.
+            // 다시 재지 않으면 텍스트 225%에서 제거 확인 + 앱 실행 중 창이 화면 아래로 넘쳐 단추 줄이 잘렸다
+            // (v8 리뷰 수정 중 v11-d19c672f light-22-un-confirm-running@150, WCAG 1.4.4·1.4.10)
+            let ts = self.calc_tscale();
+            if (ts - self.tscale).abs() > 0.001 {
+                self.tscale = ts;
+                self.make_fonts();
+                for (_, h) in self.icons.drain() {
+                    unsafe { DestroyIcon(h) };
+                }
+            }
             if self.placed {
                 self.fit_window(!self.revealed);
             }

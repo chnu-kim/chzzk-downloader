@@ -6,7 +6,7 @@
 import { defineConfig } from '@playwright/test';
 import { CONDS } from './conditions';
 
-const PORT = 4341;
+const PORT = Number(process.env.CHZZK_VERIFY_PORT ?? 4341); // 작업 트리 둘에서 동시에 돌릴 때 바꾼다(기본값 그대로)
 // 결과는 run.mjs가 정한 폴더(VERIFY_OUT)에만 쓴다. 저장소 안 기본 폴더를 두지 않는다(산출물이 커밋 대상에 섞이지 않게)
 const OUT = process.env.VERIFY_OUT;
 if (!OUT) throw new Error('VERIFY_OUT이 없다: node e2e-verify/run.mjs --out-root <저장소 밖 폴더>로 돌린다');

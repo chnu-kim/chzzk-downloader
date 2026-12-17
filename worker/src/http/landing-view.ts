@@ -22,7 +22,7 @@ import { HELP } from "./help.generated";
 import { legalChangeNotice, pendingLegal } from "./legal-change";
 import { icon } from "./icon";
 import { type Block, inlineText, keepJoins, type MdPage, renderBlocks } from "./markup";
-import { type FigureShotName, shotFigure as figureOf } from "./shot";
+import { type FigureShotName, type ShotFrame, shotFigure as figureOf } from "./shot";
 import { dataTable, disclosure, field, linkButton, notice, type TableRow } from "./ui";
 
 type Os = LandingFile["os"];
@@ -103,15 +103,19 @@ function mobileBlock(config: Config): SafeHtml {
 
 // ---- 그림(ADR-0040) ----
 
-/** 랜딩 그림 표(spec-design §8.1): 히어로는 다운로드 목록, 기능 그림은 구간 카드. 히어로의 1200 이상 넓은 판은 shot.ts HERO_WIDE_OF가 붙인다 */
-export const SHOTS: { readonly jobs: FigureShotName; readonly range: FigureShotName } = {
+/**
+ * 랜딩 그림 표(spec-design §8.1, 2026-12-17 시안 E2·E3): 히어로는 글 옆 파랑 바탕판 위의 다운로드 목록 창,
+ * 기능 줄 둘은 부분 잘라 보기(구간 카드의 구간·화질 부분, 받는 중 카드 둘)
+ */
+export const SHOTS: { readonly jobs: FigureShotName; readonly rangeCard: FigureShotName; readonly jobsActive: FigureShotName } = {
   jobs: "shot-jobs",
-  range: "shot-range",
+  rangeCard: "shot-range-card",
+  jobsActive: "shot-jobs-active",
 };
 
-/** figure > 스크롤 틀 > picture(shot.ts: (히어로 넓은 판 →) 다크 → 라이트 img) + 캡션. 히어로 그림만 그림자 틀과 즉시 읽기, 나머지는 lazy */
-export function shotFigure(name: FigureShotName, alt: string, caption: string, o: { hero?: boolean } = {}): SafeHtml {
-  return figureOf(name, { alt, caption, hero: o.hero === true });
+/** figure > (바탕판 >) 스크롤 틀 > picture + 캡션. 히어로(stage)만 즉시 읽기, 나머지는 lazy */
+export function shotFigure(name: FigureShotName, alt: string, caption: string, frame: ShotFrame): SafeHtml {
+  return figureOf(name, { alt, caption, frame });
 }
 
 // ---- 랜딩 1. 서비스 공지(S11) ----
@@ -160,21 +164,28 @@ function heroBand(config: Config, m: LandingModel, os: Os | null): SafeHtml {
   const svc = serviceNotice(m.notice);
   const legal = m.now === undefined ? "" : legalChangeNotice(pendingLegal(m.now));
   const top = svc === "" && legal === "" ? "" : html`<div class="notice-band"><div class="frame">${svc}${legal}</div></div>`;
-  return html`${top}<div class="band hero hero-straddle"><div class="frame"><h1 class="hero">${COPY.siteName}</h1><p class="lead">${COPY.landing.hero.body}</p>${phone}${heroActions(m.release, os)}${factsLine()}${warn}<p class="meta">${COPY.notice.short}</p></div></div>`;
+  // 글 열 + 그림 열(1200 이상 나란히, 그보다 좁으면 그림이 글 아래). 그림은 바탕판 위 앱 창이다(시안 E2, 반디캠·IINA식 무대)
+  const L = COPY.landing;
+  const figure = shotFigure(SHOTS.jobs, L.shotJobs.a11y, L.shotJobs.body, "stage");
+  return html`${top}<div class="band hero hero-split"><div class="frame"><div class="hero-text"><h1 class="hero">${COPY.siteName}</h1><p class="lead">${L.hero.body}</p>${phone}${heroActions(m.release, os)}${factsLine()}${warn}<p class="meta">${COPY.notice.short}</p></div>${figure}</div></div>`;
 }
 
-// ---- 랜딩 3. 주요 기능(걸친 히어로 그림이 이 띠의 첫 자식) ----
+// ---- 랜딩 3. 주요 기능: 그림 줄 둘(글 + 부분 잘라 보기, 좌우를 번갈아) + 그림 없는 기능 둘 ----
 
 function featureBlock(f: { readonly title: string; readonly body: string }, slug: string): SafeHtml {
   return html`<li class="feature"><h3>${f.title}</h3><p>${f.body}</p>${docLinkP(slug)}</li>`;
 }
 
+function featureRow(f: { readonly title: string; readonly body: string }, slug: string, figure: SafeHtml): SafeHtml {
+  return html`<li class="feature-row"><div class="feature-text"><h3>${f.title}</h3><p>${f.body}</p>${docLinkP(slug)}</div>${figure}</li>`;
+}
+
 function featuresBand(): SafeHtml {
   const F = COPY.landing.features;
   const L = COPY.landing;
-  const hero = shotFigure(SHOTS.jobs, L.shotJobs.a11y, L.shotJobs.body, { hero: true });
-  const grid = html`<ul class="grid-feature">${featureBlock(F.download, "download")}${featureBlock(F.range, "range")}${featureBlock(F.resume, "jobs")}${featureBlock(F.editors, "editors")}</ul>`;
-  return html`<div class="band band-surface after-straddle"><div class="frame">${hero}<h2 id="features">${L.featuresTitle}</h2>${grid}${shotFigure(SHOTS.range, L.shotRange.a11y, L.shotRange.body)}</div></div>`;
+  const rows = html`<ul class="feature-rows">${featureRow(F.range, "range", shotFigure(SHOTS.rangeCard, L.shotRangeCard.a11y, L.shotRangeCard.body, "soft"))}${featureRow(F.resume, "jobs", shotFigure(SHOTS.jobsActive, L.shotJobsActive.a11y, L.shotJobsActive.body, "soft"))}</ul>`;
+  const grid = html`<ul class="grid-feature">${featureBlock(F.download, "download")}${featureBlock(F.editors, "editors")}</ul>`;
+  return html`<div class="band band-surface"><div class="frame"><h2 id="features">${L.featuresTitle}</h2>${rows}${grid}</div></div>`;
 }
 
 // ---- 랜딩 4. 개인정보와 보안 ----

@@ -616,9 +616,6 @@ td .cell-who {
 
 /* ---------- 랜딩 부품: 히어로 · 기능 · 단계 · 그림 · OS 카드 ---------- */
 
-.hero > .frame > * + * {
-  margin-top: var(--space-24);
-}
 .hero-actions {
   display: flex;
   flex-wrap: wrap;
@@ -640,15 +637,130 @@ td .cell-who {
   font-size: var(--text-small);
   line-height: var(--leading-small);
 }
-/* 걸친 그림(ADR-0040): 히어로 띠가 아래 여백을 남기고 다음 띠의 첫 그림이 음수 여백으로 올라온다 */
-.hero-straddle {
-  padding-bottom: var(--space-96);
+/* 히어로 그림(2026-12-17 시안 E2): 글 아래(1199 이하) 또는 글 옆(1200 이상, .page-band 블록)의 파랑 바탕판 위에 앱 창을 1배로 둔다.
+   창은 바탕판의 오른쪽·아래 가장자리에서 잘린다(줄이지 않는다: 그림 속 앱 글자 12px이 그대로다). 바탕판 바깥으로 넘친 부분은 띠가 자른다 */
+.hero-split {
+  overflow-x: clip;
 }
-.after-straddle {
-  display: flow-root;
+.hero-split > .frame > .hero-text > * + * {
+  margin-top: var(--space-24);
 }
-.after-straddle > .frame > .shot-hero:first-child {
-  margin-top: calc(-1 * var(--section-gap) - var(--space-48));
+.hero-split > .frame > .hero-text > h1 + .lead {
+  margin-top: var(--space-16);
+}
+.hero-split > .frame > .hero-text > .hero-actions {
+  margin-top: var(--space-32);
+}
+.hero-split > .frame > .hero-text > .hero-actions + .meta {
+  margin-top: var(--space-12);
+}
+.hero-split > .frame > .hero-text > .meta + .meta,
+.hero-split > .frame > .hero-text > .meta + .facts,
+.hero-split > .frame > .hero-text > .facts + .meta {
+  margin-top: var(--space-8);
+}
+.hero-split > .frame > .shot-stage {
+  max-width: none;
+  margin-top: var(--space-48);
+}
+/* 바탕판: 브랜드 파랑. 창은 왼쪽 위에서 40 들어와 오른쪽·아래로 잘린다 */
+.shot-stage > .stage {
+  padding-block-start: var(--space-40);
+  padding-inline-start: var(--space-40);
+  overflow: hidden;
+  background: var(--accent);
+  border-radius: var(--radius-overlay);
+}
+.shot-stage .win {
+  width: fit-content;
+  max-height: calc(var(--space-96) * 5 + var(--space-32));
+  overflow: hidden;
+  background: var(--surface);
+  border-start-start-radius: var(--radius-group);
+  box-shadow: var(--shadow-dialog);
+}
+/* 장식 창 단추 줄(최소화·최대화·닫기 모양). 그림 크기와 무관하게 CSS로 그린다 */
+.win-bar {
+  display: flex;
+  justify-content: flex-end;
+  width: calc(var(--space-96) * 7 + var(--space-32));
+  height: var(--space-32);
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--separator);
+}
+.win-bar > span {
+  position: relative;
+  width: var(--space-48);
+}
+.win-bar > .win-min::before,
+.win-bar > .win-max::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: calc(50% - var(--space-6));
+  width: var(--space-12);
+  border-top: 1px solid var(--fg-muted);
+}
+.win-bar > .win-max::before {
+  inset-block-start: calc(50% - var(--space-6));
+  height: var(--space-12);
+  border: 1px solid var(--fg-muted);
+}
+.win-bar > .win-close {
+  display: grid;
+  place-items: center;
+  color: var(--fg-muted);
+}
+.shot-stage .shot-clip,
+.shot-soft .shot-clip {
+  overflow: hidden;
+}
+.shot-stage .shot-clip img,
+.shot-soft .shot-clip img {
+  display: block;
+  max-width: none;
+  height: auto;
+}
+/* 기능 줄 그림(시안 E3): 옅은 바탕판 위 부분 잘라 보기. 1배이고 판이 좁으면 오른쪽이 잘린다 */
+.shot-soft {
+  max-width: none;
+}
+.shot-soft > .soft {
+  padding: var(--space-24);
+  overflow: hidden;
+  background: var(--accent-soft);
+  border-radius: var(--radius-overlay);
+}
+.shot-soft .shot-clip {
+  border: 1px solid var(--frame-edge);
+  border-radius: var(--radius-group);
+  box-shadow: var(--shadow-menu);
+  width: fit-content;
+  max-width: 100%;
+}
+.feature-rows {
+  display: grid;
+  gap: var(--space-64);
+  margin-top: var(--space-32);
+  padding: 0;
+  list-style: none;
+}
+.feature-row > .feature-text > * + * {
+  margin-top: var(--space-12);
+}
+.feature-row > .shot {
+  margin-top: var(--space-24);
+}
+.feature-rows + .grid-feature {
+  margin-top: var(--space-64);
+}
+/* 768~1199: 그림이 글 아래 전폭 바탕판이라 창을 가운데 둔다(왼쪽에 붙으면 오른쪽 파랑이 비어 보인다). 판이 창보다 좁으면 왼쪽부터(safe) */
+@media (min-width: 768px) and (max-width: 1199px) {
+  .shot-stage > .stage {
+    display: flex;
+    justify-content: safe center;
+    padding-inline-end: var(--space-40);
+  }
 }
 /* 휴대폰 안내(휴대폰 UA로 연 랜딩): 회색 알림 상자(운영 공지)와 다른 흰 카드 + 테두리, 제목 아래에 둔다(4회차) */
 .mobile-card {
@@ -706,15 +818,6 @@ td .cell-who {
   max-width: none;
   height: auto;
 }
-/* 히어로 그림은 틀 전체 폭이다(1160 틀 안쪽 1120). 1200 이상은 앱 기본 창(960) 판, 그보다 좁으면 720 창 판(shot.ts HERO_WIDE_OF)이라
-   공지 띠·머리글 메뉴 끝과 같은 오른쪽 기준선에 닿는다(4회차 hero-figure-width-mismatch) */
-.shot-hero {
-  max-width: none;
-}
-.shot-hero .shot-scroll {
-  border-radius: var(--radius-overlay);
-  box-shadow: var(--shadow-dialog);
-}
 .shot figcaption {
   margin-top: var(--space-12);
   color: var(--fg-muted);
@@ -731,6 +834,12 @@ td .cell-who {
     margin-top: var(--space-4);
   }
 }
+/* 반 폭 그림(계정 메뉴 352, .shot-half)은 틀이 그보다 좁을 때만 스크롤하고 안내도 그때만 보인다 */
+@container (min-width: 352px) {
+  .shot-half .shot-hint {
+    display: none;
+  }
+}
 /* 문서 그림: 본문 열(680)보다 넓은 800까지(그림이 1배보다 크게, 5회차). 절(section) 안의 그림도 같다 */
 .doc-main > section {
   max-width: none;
@@ -741,17 +850,33 @@ td .cell-who {
 .doc-main figure.shot {
   max-width: var(--content-max);
 }
-/* 홈 기능 그림(구간 카드): 1200 이상에서 그림 800 + 오른쪽 캡션 열. 틀 오른쪽 440이 비지 않고 그림이 원래 크기 이상이다(5회차 half-width-content-void).
-   1199 이하는 그림 아래 캡션이다: 960 근처에서 두 열로 두면 그림 열이 704보다 좁아져 스크롤했다(6회차) */
+/* 랜딩 1200 이상(시안 E2·E3):
+   - 히어로: 글 열 432 + 그림 열. 그림 바탕판은 화면 오른쪽 끝까지 나간다(틀 바깥 여백만큼 음수 여백, 띠가 overflow-x: clip)
+   - 기능 줄: 글 열 + 바탕판 열(그림 680 + 안 여백 24 × 2). 둘째 줄은 좌우를 바꾼다 */
 @media (min-width: 1200px) {
-  .page-band .grid-feature + .shot {
+  .page-band .hero-split > .frame {
     display: grid;
-    grid-template-columns: minmax(0, var(--content-max)) minmax(calc(var(--space-96) * 2), 1fr);
-    column-gap: var(--space-40);
-    align-items: end;
-    max-width: none;
+    grid-template-columns: calc(var(--space-96) * 4 + var(--space-48)) minmax(0, 1fr);
+    column-gap: var(--space-48);
+    align-items: start;
   }
-  .page-band .grid-feature + .shot > figcaption {
+  .page-band .hero-split > .frame > .shot-stage {
+    margin-top: 0;
+    margin-inline-end: calc((var(--doc-shell-max) - 100vw) / 2 - var(--edge));
+  }
+  .page-band .feature-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) calc(var(--reading-max) + 2 * var(--space-24));
+    column-gap: var(--space-64);
+    align-items: center;
+  }
+  .page-band .feature-row:nth-child(even) {
+    grid-template-columns: calc(var(--reading-max) + 2 * var(--space-24)) minmax(0, 1fr);
+  }
+  .page-band .feature-row:nth-child(even) > .feature-text {
+    order: 2;
+  }
+  .page-band .feature-row > .shot {
     margin-top: 0;
   }
 }
@@ -831,22 +956,8 @@ ol.grid-card {
 .band.hero {
   padding-top: var(--space-64);
 }
-.hero > .frame > * {
+.hero-text {
   max-width: var(--reading-max);
-}
-.hero > .frame > h1 + .lead {
-  margin-top: var(--space-16);
-}
-.hero > .frame > .hero-actions {
-  margin-top: var(--space-32);
-}
-.hero > .frame > .hero-actions + .meta {
-  margin-top: var(--space-12);
-}
-.hero > .frame > .meta + .meta,
-.hero > .frame > .meta + .facts,
-.hero > .frame > .facts + .meta {
-  margin-top: var(--space-8);
 }
 /* 주 버튼 옆 다른 운영체제 링크: 문단 밖이라 대상 크기를 맞춘다(WCAG 2.5.8) */
 .hero-actions > a:not(.btn) {
@@ -867,13 +978,6 @@ ol.grid-card {
 /* 히어로 메타 줄: 문서 링크 글자는 한 덩어리(‘문서’ 두 글자만 다음 줄로 넘지 않게) */
 .hero .meta a {
   white-space: nowrap;
-}
-/* 걸친 그림 다음 절 제목, 기능 격자 다음 그림 */
-.after-straddle > .frame > .shot-hero + h2 {
-  margin-top: var(--space-64);
-}
-.grid-feature + .shot {
-  margin-top: var(--space-48);
 }
 /* 운영체제별 설치 방법: 소제목과 접힘 셋 */
 .band > .frame > .os-install-title {
@@ -1857,12 +1961,13 @@ ol.hangul {
   .actions > form:has(> .btn-lg, > .btn-xl) {
     width: 100%;
   }
-  /* 걸침은 휴대폰에서도 둔다: 띠 아래 여백을 줄이고 그림이 띠 경계에 32만큼 걸친다(빈 흰 띠가 생기지 않는다) */
-  .hero-straddle {
-    padding-bottom: var(--space-64);
+  /* 휴대폰: 바탕판 안 여백을 줄여 창이 더 보이게 한다 */
+  .shot-stage > .stage {
+    padding-block-start: var(--space-24);
+    padding-inline-start: var(--space-24);
   }
-  .after-straddle > .frame > .shot-hero:first-child {
-    margin-top: calc(-1 * var(--section-gap) - var(--space-32));
+  .shot-soft > .soft {
+    padding: var(--space-16);
   }
   .status-card {
     padding: var(--space-20);
@@ -1933,9 +2038,10 @@ ol.hangul {
   .docs-nav a[aria-current="page"] {
     border-inline-start: 2px solid Highlight;
   }
-  /* 걸친 히어로 그림 뒤로 띠 경계선이 지나가지 않게 한다(그림이 경계를 덮는다) */
-  .band.after-straddle {
-    border-top: 0;
+  /* 바탕판은 고대비에서 배경색이 사라지므로 테두리로 경계를 남긴다 */
+  .shot-stage > .stage,
+  .shot-soft > .soft {
+    border: 1px solid CanvasText;
   }
   .notice-band,
   table.stack > tbody > tr,

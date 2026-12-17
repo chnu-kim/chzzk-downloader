@@ -75,6 +75,12 @@ const CLIP_LOGIN_H = 412;
 const CLIP_ACCOUNT_X = APP_X + 352;
 const CLIP_ACCOUNT_W = 352;
 const CLIP_ACCOUNT_H = 92;
+/** 랜딩 기능 줄 잘라 보기(720 창 좌표): 폭 680, 구간 카드는 배지 위 4부터 480p 행 아래까지(카드 머리줄은 뺀다), 받는 중 카드는 첫 카드 위 4부터 둘째 카드 바닥까지(묶음 제목은 뺀다) */
+const CROP_W = 680;
+const CROP_RANGE_Y = 164;
+const CROP_RANGE_H = 222;
+const CROP_JOBS_Y = 184;
+const CROP_JOBS_H = 228;
 /** 그림 속 앱 글자의 최소 크기(CSS px). 웹이 그림을 원래 크기 이상으로만 그리므로 화면에서도 이 크기 아래로 내려가지 않는다 */
 const MIN_TEXT_PX = 12;
 /** 기기 배율(파일 픽셀 = CSS 크기 × 2.5, app-shots.config.mjs·worker-gen SHOT_SCALE과 같다) */
@@ -141,12 +147,13 @@ const ACCOUNT: Screen = {
 };
 
 export const SHOTS: Shot[] = [
-  // 랜딩 히어로(1200 이상): 앱 기본 창 크기 그대로
-  { name: 'shot-jobs-wide', scene: HERO_WIDE, viewport: { width: 960, height: 700 }, clip: { x: 0, y: 0, width: 960, height: 700 }, inside: [{ selector: 'form.urlbar', count: 1 }, { selector: 'article', count: 4 }], texts: [TITLES.a, TITLES.b, TITLES.e] },
-  // 다운로드 목록(720 창): 히어로 1199 이하·/docs/jobs. 넓은 판과 같은 장면·같은 행이다
+  // 다운로드 목록(720 창): 랜딩 히어로(바탕판 위 앱 창)·/docs/jobs. 1200 이상 넓은 판(960 창)은 2026-12-17에 뺐다(히어로를 글 옆 바탕판으로)
   { name: 'shot-jobs', scene: HERO_WIDE, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X, y: 0, width: APP_W, height: CLIP_JOBS_H }, inside: [{ selector: 'form.urlbar', count: 1 }, { selector: 'article', count: 4 }], texts: [TITLES.a, TITLES.b, TITLES.c, TITLES.e] },
   // 랜딩 기능·/docs/range·/docs/download: 구간과 화질을 고른 카드(머리줄부터 카드 끝까지)
   { name: 'shot-range', scene: RANGE, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X, y: 0, width: APP_W, height: CLIP_RANGE_H }, inside: [{ selector: '.video-card', count: 1 }] },
+  // 랜딩 기능 줄(부분 잘라 보기, 2026-12-17): 구간 카드의 제목·구간·화질 부분과 다운로드 목록의 받는 중 카드 둘. 카드 왼쪽 여백 12 안쪽 680 폭
+  { name: 'shot-range-card', scene: RANGE, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X + 12, y: CROP_RANGE_Y, width: CROP_W, height: CROP_RANGE_H }, inside: [], texts: [TITLES.a, '1080p'] },
+  { name: 'shot-jobs-active', scene: HERO_WIDE, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X + 12, y: CROP_JOBS_Y, width: CROP_W, height: CROP_JOBS_H }, inside: [], texts: [TITLES.a, TITLES.b] },
   // /docs/settings: 설정 목록 위쪽
   { name: 'shot-settings', scene: SETTINGS, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X, y: 0, width: APP_W, height: CLIP_SETTINGS_H }, inside: [{ selector: 'h1', count: 1 }, { selector: 'section.surface', count: 1 }] },
   // /docs/start: 로그인 화면

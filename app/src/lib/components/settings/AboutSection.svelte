@@ -12,7 +12,8 @@
   import { update } from '../../stores/update.svelte';
   import { useDelayedLoading } from '../../useDelayedLoading.svelte';
   import Button from '../ui/Button.svelte';
-  import { HLSJS_VERSION } from '../../licenses';
+  import Link from '../ui/Link.svelte';
+  import { HLSJS_VERSION, aboutLicenseRow } from '../../licenses';
   import { ICON_SET_VERSION } from '../ui/icons';
   import SettingsRow from '../ui/SettingsRow.svelte';
   import Skeleton from '../ui/Skeleton.svelte';
@@ -35,6 +36,8 @@
   });
 
   const info = $derived(settings.info);
+  // 라이선스 행: 이름 버전 (라이선스) · …(항목 집합은 Worker /licenses와 맞춘다, DC-80 T80.2)
+  const licenseRow = aboutLicenseRow({ Lucide: ICON_SET_VERSION, 'hls.js': HLSJS_VERSION });
   const loading = useDelayedLoading(() => !settings.info);
 
   /** [업데이트 확인] 결과 한 줄 */
@@ -69,9 +72,10 @@
     }
   }
 
-  async function openPrivacy() {
+  /** 웹 링크(개인정보 처리방침·오픈소스 라이선스): Worker 페이지를 외부 브라우저로 연다(DC-15·DC-80) */
+  async function openPage(page: 'privacy' | 'licenses') {
     try {
-      await api.openWebPage('privacy');
+      await api.openWebPage(page);
     } catch (e) {
       onerror(e as AppError);
     }
@@ -93,11 +97,11 @@
     </div>
     <div class="row-control">
       {#if auth.signedIn}
-        <Button variant="ghost" size="sm" disabled={update.check === 'checking'} onclick={() => void update.checkNow()}>
+        <Button size="sm" disabled={update.check === 'checking'} onclick={() => void update.checkNow()}>
           {t('settings.about.checkUpdate')}
         </Button>
       {/if}
-      <Button variant="ghost" size="sm" class="edge-end" onclick={() => void copyAppReport(info)}>
+      <Button size="sm" onclick={() => void copyAppReport(info)}>
         {t('action.copyReport')}
       </Button>
     </div>
@@ -106,15 +110,17 @@
     {/if}
   </div>
 
-  <div class="row links">
+  <!-- 링크 줄(DC-15·DC-80): 웹 페이지 둘은 [개인정보 처리방침]과 같은 표시 조건(features.auth, 릴리스는 늘 보임), 폴더 둘은 늘 -->
+  <div class="row link-row">
     {#if info?.features.auth}
-      <Button variant="ghost" size="sm" class="edge-start" onclick={() => void openPrivacy()}>{t('auth.privacy')}</Button>
+      <Link variant="web" onclick={() => void openPage('privacy')}>{t('auth.privacy')}</Link>
+      <Link variant="web" onclick={() => void openPage('licenses')}>{t('settings.about.licenses')}</Link>
     {/if}
-    <Button variant="ghost" size="sm" onclick={() => void openFolder('config')}>{t('common.openConfigFolder')}</Button>
-    <Button variant="ghost" size="sm" onclick={() => void openFolder('logs')}>{t('settings.about.openLogs')}</Button>
+    <Link variant="folder" onclick={() => void openFolder('config')}>{t('common.openConfigFolder')}</Link>
+    <Link variant="folder" onclick={() => void openFolder('logs')}>{t('settings.about.openLogs')}</Link>
   </div>
 
-  <SettingsRow label={t('settings.about.licenses')} value={`Lucide ${ICON_SET_VERSION} (ISC) · hls.js ${HLSJS_VERSION} (Apache-2.0)`} class="num" />
+  <SettingsRow label={t('settings.about.licenses')} value={licenseRow} class="num" />
 
   <div class="row">
     <p class="read">{t('notice.unofficial')}</p>
@@ -131,9 +137,6 @@
   }
   .status:empty {
     margin-block-start: calc(0px - var(--gap-sibling));
-  }
-  .links {
-    gap: var(--space-4);
   }
   .read {
     margin: 0;

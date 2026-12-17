@@ -170,7 +170,7 @@ async function inspect(app: App, env: Env, screen: Screen) {
       ['notice.short', page.getByText(t('notice.short')), false],
       ['auth.consent', page.getByText(t('auth.consent')), false],
       ['[로그인]', open(page, t('auth.login')), true],
-      ['auth.privacy', open(page, t('auth.privacy')), true],
+      ['auth.privacy', page.getByRole('link', { name: t('auth.privacy'), exact: true }), true],
     ];
     for (const [name, l, full] of targets) await expectReachable(l, `로그인 ${name}`, mustFit, full);
   }

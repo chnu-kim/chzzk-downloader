@@ -18,6 +18,8 @@
 //                  그 자리에서 잠깐 뒤집어 계산 스타일 서명이 같으면 실패(상태가 겉모습으로 구별되지 않음). forced에서 비활성은 경계
 //                  (테두리·윤곽·면)도 달라져야 한다(Windows 고대비 관례: GrayText). 비활성 단추 안 컬러 글리프(글자색을 따르지 않음)
 //                  1.4.1·1.4.11·4.1.2 (DF-04·DF-29·DF-77·DF-82·DF-13)
+//   variant·align·link  단추 변형(층마다 채움 하나·줄 끝 묶음 한 변형)·줄 시작 링크 잉크와 테두리 단추 변이 열 정렬선에·링크는 상자 없이 16px 띄움
+//                  (UI 개편 M2, DC-14·DC-15, 아래 variants 머리 주석) 1.3.1·1.3.2·1.4.1 (DF-30·DF-49·DF-51·DF-52)
 import type { Finding } from './page-checks';
 
 export interface Static2Result {
@@ -946,6 +948,13 @@ export function installHelpers2(): void {
       for (const k of kids.slice(1)) {
         const b = k.getBoundingClientRect();
         if (b.top < a.bottom - 1) continue; // 옆에 놓인 것(가로 배치)
+        // 줄 시작만 본다: 같은 줄 왼쪽에 다른 칸이 있으면 그 줄의 들여쓰기가 아니다(링크 줄 .link-row처럼 칸 여럿이 흘러 감기는 행, UI 개편 M2)
+        const midLine = kids.some((o) => {
+          if (o === k) return false;
+          const r = o.getBoundingClientRect();
+          return Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top) > Math.min(r.height, b.height) / 2 && r.right <= b.left + 1;
+        });
+        if (midLine) continue;
         n++;
         // 오른쪽 정렬: 칸이 행 내용 오른쪽 끝에 붙고 왼쪽에 행 폭의 25% 넘게 비어 있으면 누가 봐도 오른쪽 정렬이라 뺀다
         // (ui.css .row-control의 margin-inline-start: auto. 넓은 창 아주 큰 글자에서 [변경…][폴더에서 보기]가 줄을 바꿔 오른쪽에 붙는 것).
@@ -996,6 +1005,116 @@ export function installHelpers2(): void {
       }
       return acc;
     });
+  // ───────── 단추 변형·정렬·링크(UI 개편 M2, DC-14·DC-15) ─────────
+  // primary-count  한 층(대화상자·시트·토스트 줄, 그 밖은 화면 하나)에 보이는 채움 단추(.btn-primary)가 둘 이상  (DC-14 14.1, T14.1)
+  // row-mix        행 끝·카드 줄 끝 묶음(.row-control·.fieldrow-actions) 안의 단추 변형(primary·secondary·ghost)이 섞였다  (14.2·14.4, DF-30, T14.2)
+  // edge-inline    줄 시작 링크의 글자 잉크 x, 테두리 단추(secondary)의 상자 왼쪽·오른쪽 변이 열 정렬선(가장 가까운 행·알림 도움말 줄·
+  //                카드 폼 행·로그인 패널의 내용 변)에서 1px 넘게 어긋났다. 12px 넘게 떨어진 것은 줄 시작·끝이 아니라(앞뒤에 다른 것) 보지 않는다
+  //                (14.5, DF-52, T14.3)
+  // forced-box     링크에 상자(보이는 테두리·면)가 있다. 링크는 글자색 + 밑줄뿐이다(DC-15, DF-51, T15.3)
+  // gap            같은 줄의 이웃 링크 사이가 16px 미만(DC-15 [우리 값], T15.3)
+  const variants = (out: Static2Result) => {
+    const counts = { variant: 0, align: 0, link: 0 };
+    const push = (check: 'variant' | 'align' | 'link', kind: string, el: Element, value: string, sc = '1.3.1') =>
+      out.findings.push({ check, kind, sc, selector: sel(el), name: name(el), value });
+    const vis = (q: string) => [...document.querySelectorAll(q)].filter((e) => shown(e) && !srOnly(e) && !behindModal(e) && !e.closest('[inert]'));
+    const layerOf = (el: Element) => el.closest('[aria-modal="true"], dialog[open], [role="dialog"], [role="alertdialog"], .toaster') ?? document.body;
+
+    const byLayer = new Map<Element, Element[]>();
+    for (const b of vis('.btn-primary')) byLayer.set(layerOf(b), [...(byLayer.get(layerOf(b)) ?? []), b]);
+    for (const bs of byLayer.values()) {
+      counts.variant++;
+      if (bs.length > 1) for (const b of bs.slice(1)) push('variant', 'primary-count', b, `한 층에 채움 단추 ${bs.length}개(${bs.map((x) => name(x)).join(' · ')})`);
+    }
+
+    const kindOf = (b: Element) => (b.classList.contains('btn-primary') ? 'primary' : b.classList.contains('btn-ghost') ? 'ghost' : 'secondary');
+    for (const g of vis('.row-control, .fieldrow-actions')) {
+      const bs = [...g.querySelectorAll('.btn')].filter((b) => shown(b) && b.parentElement?.closest('.row-control, .fieldrow-actions') === g);
+      if (bs.length < 2) continue;
+      counts.variant++;
+      const kinds = [...new Set(bs.map(kindOf))];
+      if (kinds.length > 1) push('variant', 'row-mix', g, `한 줄 끝 묶음의 단추 변형이 섞임: ${bs.map((b) => `${name(b)}=${kindOf(b)}`).join(' · ')}`);
+    }
+
+    const COLUMN = '.notice-help, .fieldrow, .row, .login .panel';
+    const contentBox = (c: Element) => {
+      const r = c.getBoundingClientRect();
+      const cs = getComputedStyle(c);
+      return {
+        left: r.left + parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth),
+        right: r.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth),
+      };
+    };
+    const inkLeft = (el: Element): number | null => {
+      const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let t = w.nextNode(); t; t = w.nextNode()) {
+        const s = t.textContent ?? '';
+        const i = s.search(/\S/);
+        if (i < 0) continue;
+        const rg = document.createRange();
+        rg.setStart(t, i);
+        rg.setEnd(t, i + 1);
+        const rr = rg.getBoundingClientRect();
+        if (rr.width > 0) return rr.left;
+      }
+      return null;
+    };
+    const LINKS = '.text-link, [role="link"], a[href]';
+    for (const el of vis(`${LINKS}, .btn:not(.btn-ghost):not(.btn-primary)`)) {
+      const c = el.parentElement?.closest(COLUMN);
+      if (!c) continue;
+      const box = contentBox(c);
+      const r = el.getBoundingClientRect();
+      const isLink = !el.classList.contains('btn');
+      const x = isLink ? inkLeft(el) : r.left;
+      if (x == null) continue;
+      counts.align++;
+      const dl = x - box.left;
+      if (Math.abs(dl) > 1 && Math.abs(dl) <= 12)
+        push('align', 'edge-inline', el, `${isLink ? '링크 글자 잉크' : '테두리 단추 상자 왼쪽 변'} x ${x.toFixed(1)} · 열 시작선 ${box.left.toFixed(1)}(차이 ${dl.toFixed(1)}px)`, '1.3.2');
+      // 단추 묶음이 열 시작선에서 시작하면(좁은 창에서 조작 칸이 아래 줄로 내려와 라벨과 같은 왼쪽 변에 선 것, DC-14 14.5) 그 줄은 왼쪽 정렬이라
+      // 마지막 단추의 오른쪽 변은 정렬선이 아니다(라벨 길이·창 폭에 따라 우연히 끝선 근처에 올 뿐)
+      const group = el.closest('.row-control, .fieldrow-actions');
+      const leftAligned = group != null && group !== c && Math.abs(group.getBoundingClientRect().left - box.left) <= 1;
+      if (!isLink && !leftAligned) {
+        const dr = box.right - r.right;
+        if (Math.abs(dr) > 1 && Math.abs(dr) <= 12)
+          push('align', 'edge-inline', el, `테두리 단추 상자 오른쪽 변 ${r.right.toFixed(1)} · 열 끝선 ${box.right.toFixed(1)}(차이 ${dr.toFixed(1)}px)`, '1.3.2');
+      }
+    }
+
+    const links = vis(LINKS);
+    for (const el of links) {
+      counts.link++;
+      const cs = getComputedStyle(el);
+      const sides = ['Top', 'Right', 'Bottom', 'Left'] as const;
+      const border = sides.some((s) => {
+        const k = s as 'Top';
+        return parseFloat(cs[`border${k}Width`]) > 0 && cs[`border${k}Style`] !== 'none' && cs[`border${k}Style`] !== 'hidden' && rgba(cs[`border${k}Color`])[3] > 0.01;
+      });
+      const bg = rgba(cs.backgroundColor);
+      const fill = bg[3] > 0.01 && hex(over(bg, backdrop(el.parentElement))) !== hex(backdrop(el.parentElement));
+      if (border || fill) push('link', 'forced-box', el, `링크에 상자: ${border ? `테두리 ${cs.borderTopWidth} ${cs.borderTopStyle} ${cs.borderTopColor}` : ''}${border && fill ? ' · ' : ''}${fill ? `면 ${cs.backgroundColor}` : ''}`, '1.4.1');
+    }
+    for (const a of links) {
+      const ra = a.getBoundingClientRect();
+      let best: { b: Element; gap: number } | null = null;
+      for (const b of links) {
+        if (b === a || b.parentElement !== a.parentElement) continue;
+        const rb = b.getBoundingClientRect();
+        const overlapY = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
+        if (overlapY < Math.min(ra.height, rb.height) / 2) continue; // 다른 줄
+        const gap = rb.left - ra.right;
+        if (gap < -1) continue; // 왼쪽 이웃(그쪽에서 본다)
+        if (!best || gap < best.gap) best = { b, gap };
+      }
+      if (best && best.gap < 15.5) push('link', 'gap', best.b, `이웃 링크 ${name(a)}와 사이 ${best.gap.toFixed(1)}px(< 16)`, '2.5.8');
+    }
+    out.examined.variant = counts.variant;
+    out.examined.align = counts.align;
+    out.examined.link = counts.link;
+  };
+
   const regions = (out: Static2Result, pairs: { name: string; inside: string; outside: string; row?: string }[]) => {
     let n = 0;
     for (const p of pairs) {
@@ -1034,6 +1153,7 @@ export function installHelpers2(): void {
     nontext(out);
     state(out);
     layout(out, texts);
+    variants(out);
     regions(out, opts.regions ?? []);
     // 토스트 가림은 스크롤을 바꾸므로 맨 끝에(되돌린다)
     toastCover(out, opts.targets);

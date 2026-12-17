@@ -165,6 +165,7 @@ W3C Design Tokens Community Group Format Module **2025.10**(https://www.designto
 | DS7 | `title=` 속성은 허용 목록(`G-INPUT-IN2`: 말줄임된 제목의 전체 글자, 아이콘 버튼의 툴팁, 바이트 원값)만 | 허용 목록 | foundations §3.5 |
 | DS8 | `cursor: pointer`가 앱 소스에 없음(DL8과 같은 규칙, 마크업 `style`까지) | Worker | D25 |
 | DS9 | Worker: `worker/src/http/*.ts`의 HTML 템플릿에 `<style`·`style=`·`<script`·`onclick=` 0개(기존 `worker-config.mjs` 검사와 중복이지만 같은 출력 형식으로 한 번 더 본다. 중복 이유: `worker-config`는 `worker` gate라 `lint` 작업에서는 돌지 않는다) | — | brief §2.2, worker.md 구현 중 변경 39 |
+| DS10 | `btn-inline` 클래스 0개(`design/ui.css` 선택자, 앱 소스). 이동은 Link 요소, 동작은 Button(ADR-0050, DC-15) | — | ADR-0049, ADR-0050 |
 
 **(다) prop 어휘** — `app/src/lib/components/ui/vocab.ts`가 유일한 원천이다:
 

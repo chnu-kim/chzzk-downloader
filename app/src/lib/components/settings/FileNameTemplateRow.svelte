@@ -147,7 +147,7 @@
         <Button size="sm" loading={busy} onclick={save}>{t('common.save')}</Button>
       {/if}
       {#if notDefault}
-        <Button variant="ghost" size="sm" disabled={busy} onclick={reset}>{t('settings.fileNameTemplate.reset')}</Button>
+        <Button size="sm" disabled={busy} onclick={reset}>{t('settings.fileNameTemplate.reset')}</Button>
       {/if}
     {/snippet}
   </SettingsRow>

@@ -174,7 +174,7 @@
         </span>
       </div>
       <div class="row-control">
-        <Button variant="ghost" size="sm" class="edge-end" aria-describedby="l-account" onclick={() => (ui.logoutConfirm = true)}>
+        <Button size="sm" aria-describedby="l-account" onclick={() => (ui.logoutConfirm = true)}>
           {t('account.logout')}
         </Button>
       </div>
@@ -192,7 +192,6 @@
         <Button
           variant="secondary"
           size="sm"
-          class="edge-end"
           bind:el={makeBtn}
           loading={editors.inviting}
           aria-disabled={blocked ? 'true' : undefined}
@@ -239,9 +238,7 @@
         </div>
         <div class="row-control">
           <Button
-            variant="ghost"
             size="sm"
-            class="edge-end"
             loading={editors.removing.has(ed.channelId.toLowerCase())}
             aria-label={t('a11y.removeEditor', { name: shownName(ed.channelName) })}
             aria-disabled={offline ? 'true' : undefined}
@@ -277,9 +274,7 @@
           </div>
           <div class="row-control">
             <Button
-              variant="ghost"
               size="sm"
-              class="edge-end"
               loading={editors.leaving.has(ch.channelId.toLowerCase())}
               aria-label={t('a11y.leaveDelegation', { name: shownName(ch.channelName) })}
               aria-disabled={offline ? 'true' : undefined}

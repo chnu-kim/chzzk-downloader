@@ -393,7 +393,7 @@ describe('Notice', () => {
     expect(run).not.toHaveBeenCalled();
   });
 
-  it('help는 동작 줄·라이브 영역과 분리된 줄의 링크형 버튼 하나이고 누르면 실행한다(L2)', async () => {
+  it('help는 동작 줄·라이브 영역과 분리된 줄의 웹 링크 하나이고 누르면 실행한다(L2, DC-15)', async () => {
     const user = userEvent.setup();
     const open = vi.fn();
     const { container } = render(NoticeHarness, {
@@ -402,8 +402,10 @@ describe('Notice', () => {
       help: { label: '도움말 보기: 주제', onclick: open },
     });
     const line = container.querySelector('.notice > .notice-help') as HTMLElement;
-    const link = within(line).getByRole('button', { name: '도움말 보기: 주제' });
-    expect(link).toHaveClass('btn-ghost', 'btn-sm', 'btn-inline', 'edge-start');
+    const link = within(line).getByRole('link', { name: '도움말 보기: 주제' });
+    expect(link).toHaveClass('text-link');
+    // 웹 링크라 바깥 아이콘이 글자 뒤에 있다(이름에는 들지 않는다)
+    expect(link.querySelector('svg.icon')).not.toBeNull();
     expect(container.querySelector('.notice-actions')?.contains(link)).toBe(false);
     expect(container.querySelector('.notice-text')?.contains(link)).toBe(false);
     // 동작 줄 뒤에 온다

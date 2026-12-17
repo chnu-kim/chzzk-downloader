@@ -45,6 +45,7 @@
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
   import IconButton from './IconButton.svelte';
+  import Link from './Link.svelte';
   import { enterMotion } from './focus';
 
   let {
@@ -101,7 +102,7 @@
     {#if help}
       <!-- L2: 동작 버튼 줄과 분리된 줄의 링크 하나(patterns.md §10.1). inline이면 라이브 영역(notice-text) 밖이라 낭독에 섞이지 않는다 -->
       <div class="notice-help">
-        <Button variant="ghost" size="sm" class="edge-start btn-inline" onclick={help.onclick}>{help.label}</Button>
+        <Link variant="web" onclick={help.onclick}>{help.label}</Link>
       </div>
     {/if}
   </div>

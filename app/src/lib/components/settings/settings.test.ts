@@ -297,9 +297,22 @@ describe('설정: 즉시 저장', () => {
     render(SettingsView);
     expect(screen.getByText('/Users/me/Movies/VOD Clip Downloader')).toBeInTheDocument();
     expect(screen.getByText(t('settings.about.version', { app: '0.1.0' }))).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: revealLabel('macos') }));
-    await user.click(screen.getByRole('button', { name: t('common.openConfigFolder') }));
-    await user.click(screen.getByRole('button', { name: t('settings.about.openLogs') }));
+    // DC-14·DC-15(T14.7): 저장 폴더 열기는 [변경…]과 짝이라 secondary 단추, 설정·로그 폴더 열기는 폴더 링크(바깥 아이콘 없음)
+    const reveal = screen.getByRole('button', { name: revealLabel('macos') });
+    expect(reveal).toHaveClass('btn', 'btn-sm');
+    expect(reveal).not.toHaveClass('btn-ghost');
+    expect(screen.getByRole('button', { name: t('folder.change') })).not.toHaveClass('btn-ghost');
+    await user.click(reveal);
+    const config = screen.getByRole('link', { name: t('common.openConfigFolder') });
+    const logs = screen.getByRole('link', { name: t('settings.about.openLogs') });
+    for (const l of [config, logs]) {
+      expect(l).toHaveClass('text-link');
+      expect(l.querySelector('svg')).toBeNull();
+    }
+    await user.click(config);
+    // 키보드: 링크는 Enter로 실행한다
+    logs.focus();
+    await user.keyboard('{Enter}');
     expect(vi.mocked(api.openAppFolder).mock.calls).toEqual([['downloads'], ['config'], ['logs']]);
   });
 });
@@ -365,16 +378,26 @@ describe('설정: 보기·계정·정보', () => {
     expect(screen.queryByText(new RegExp(t('account.lastSeen', { time: '.+' })))).toBeNull();
   });
 
-  it('개인정보 처리방침 링크는 로그인 기능이 있는 빌드에서만 있고 웹 페이지를 연다', async () => {
+  // DC-80·T80.1: [오픈소스 라이선스] 링크는 [개인정보 처리방침]과 같은 표시 조건(features.auth)이고 누르면 openWebPage(licenses) 1회
+  it('개인정보 처리방침·오픈소스 라이선스 링크는 로그인 기능이 있는 빌드에서만 있고 웹 페이지를 연다', async () => {
     vi.mocked(api.openWebPage).mockResolvedValue();
     const user = userEvent.setup();
     const view = render(SettingsView);
-    expect(screen.queryByRole('button', { name: t('auth.privacy') })).toBeNull();
+    expect(screen.queryByRole('link', { name: t('auth.privacy') })).toBeNull();
+    expect(screen.queryByRole('link', { name: t('settings.about.licenses') })).toBeNull();
     view.unmount();
     settings.info = { ...info, features: { auth: true } };
     render(SettingsView);
-    await user.click(screen.getByRole('button', { name: t('auth.privacy') }));
-    expect(api.openWebPage).toHaveBeenCalledWith('privacy');
+    const privacy = screen.getByRole('link', { name: t('auth.privacy') });
+    const licenses = screen.getByRole('link', { name: t('settings.about.licenses') });
+    // 웹 링크는 바깥 아이콘이 있다
+    expect(privacy.querySelector('svg')).not.toBeNull();
+    expect(licenses.querySelector('svg')).not.toBeNull();
+    await user.click(privacy);
+    expect(api.openWebPage).toHaveBeenCalledExactlyOnceWith('privacy');
+    vi.mocked(api.openWebPage).mockClear();
+    await user.click(licenses);
+    expect(api.openWebPage).toHaveBeenCalledExactlyOnceWith('licenses');
   });
 
   it('정보: 오픈소스 라이선스 행이 Lucide와 hls.js(Apache-2.0)를 함께 보인다', () => {

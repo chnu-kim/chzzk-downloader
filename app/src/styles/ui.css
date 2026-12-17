@@ -125,10 +125,6 @@
 .btn-ghost.edge-start {
   margin-inline-start: calc(0px - var(--space-6));
 }
-/* 문장 속 링크: 색만으로 구별하지 않게 밑줄을 더한다(WCAG 1.4.1) */
-.btn.btn-inline {
-  text-decoration: underline;
-}
 
 /* 토글 단추(aria-pressed, components.md §2.1): 켜짐은 중립 눌림 면 + 1px 테두리. 면 차이(약 1.24:1)만으로는 상태가 안 보여
    색이 아닌 둘째 단서로 테두리를 더한다(RE20, D67). 파란 면은 쓰지 않는다. 꺼짐 유령 단추는 테두리가 없다 */
@@ -206,6 +202,40 @@
   color: var(--fg-muted);
 }
 
+/* ---------- 링크(components.md §2.34, DC-15) ----------
+   이동은 링크, 동작은 단추. 강조 글자색(D5 글자용 --accent-ink) + 평소부터 밑줄, 면·테두리·안쪽 여백 없음:
+   상자 왼쪽 = 글자 잉크 시작이라 줄 시작 링크는 본문 시작선에 그대로 선다(DC-14 14.5). 높이는 누름 하한(2.5.8).
+   웹 링크는 바깥 아이콘을 글자 흐름 안 마지막 낱말 뒤에 둔다(밑줄은 글자에만: 인라인 svg는 꾸밈선을 받지 않는다).
+   여러 줄로 감겨도 된다(긴 도움말 주제, 가로 스크롤 0). 감겨도 아이콘이 마지막 줄 글자에 붙는다(아이콘을 라벨 밖 flex 칸에 두면
+   감긴 라벨이 줄 폭을 다 차지해 아이콘이 오른쪽 끝으로 떨어졌다: 아주 크게 320 로그인 [개인정보 처리방침]) */
+.text-link {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: var(--hit-min);
+  color: var(--accent-ink);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  text-align: start;
+}
+.text-link-label {
+  min-width: 0;
+  text-decoration: underline;
+}
+.text-link-label > .icon {
+  margin-inline-start: var(--space-4);
+  vertical-align: middle;
+}
+/* 링크 줄: 링크끼리 16 이상 띄운다(DC-15 [우리 값], 고대비에서도 상자가 없으니 간격이 구분이다).
+   설정 행(.row)에 얹어도 행 gap이 이기지 않게 두 선택자로 쓴다 */
+.link-row,
+.row.link-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-16);
+}
+
 /* ---------- 아이콘 버튼 ---------- */
 
 .icon-btn {
@@ -246,14 +276,16 @@
   background: var(--surface-2);
   color: var(--fg);
 }
-.icon-btn:not([disabled]):hover {
+.icon-btn:not([disabled]):not([aria-disabled="true"]):hover {
   background: var(--surface-2);
 }
-.icon-btn:not([disabled]):active {
+.icon-btn:not([disabled]):not([aria-disabled="true"]):active {
   background: var(--surface-pressed);
   color: var(--fg);
 }
-.icon-btn[disabled] {
+/* 꺼짐과 잠깐 막힘(aria-disabled)은 같은 흐린 글자다: 유령 모양의 꺼짐 = --fg-disabled(DC-14 14.1, components.md §0.3) */
+.icon-btn[disabled],
+.icon-btn[aria-disabled="true"] {
   color: var(--fg-disabled);
 }
 
@@ -857,15 +889,9 @@
   min-width: 0;
   padding-inline-start: calc(var(--icon-md) + var(--space-8));
 }
-/* 링크 글자가 길어(주제 이름) 좁은 창·큰 글자에서 줄을 바꾼다(가로 스크롤 0) */
-.notice-help > .btn {
-  max-width: 100%;
-  white-space: normal;
-  text-align: start;
-}
 /* 버튼 줄(대화상자·편집 화면 머리 .actions, 알림 .notice-actions)의 단추는 라벨이 줄 폭보다 길 때만 라벨 안에서 줄을 바꾼다
    (단축키 칩은 다음 줄로). 아주 크게 320×231의 "업데이트하고 다시 시작"·"네이버 로그인 정보 넣기…"·"구간 적용하기 Ctrl+Enter"가
-   가로로 넘쳤다: 가로 스크롤 0 우선, .notice-help > .btn과 같은 예외(UI 개편 Y4). 들어가면 한 줄 그대로 */
+   가로로 넘쳤다: 가로 스크롤 0 우선(UI 개편 Y4. 도움말 링크는 링크 요소라 늘 감긴다, DC-15). 들어가면 한 줄 그대로 */
 .actions > .btn,
 .notice-actions > .btn {
   max-width: 100%;
@@ -1130,6 +1156,11 @@
   max-width: 100%;
   align-items: center;
   gap: var(--gap-sibling);
+}
+/* 조작 칸은 라벨 묶음(.row-main, flex-grow 1)이 남는 폭을 채워 오른쪽 끝에 선다. 자리가 모자라 아래 줄로 내려가면
+   라벨과 같은 왼쪽 변에서 시작한다(auto 여백으로 오른쪽에 붙이면 조금 들여 쓴 줄로 읽힌다: DC-14 14.5, T14.4 stack-indent).
+   라벨 묶음이 없는 행(값만 있는 줄)은 여기서 오른쪽에 붙인다 */
+.row-control:first-child {
   margin-inline-start: auto;
 }
 
@@ -1414,6 +1445,10 @@
   .icon-btn.edge-start {
     margin-inline-start: 0;
   }
+  /* 링크: LinkText + 밑줄, 상자 없음(DC-15. 단추 테두리를 받지 않는다, DF-51) */
+  .text-link {
+    color: LinkText;
+  }
   /* 토글 켜짐: Highlight 면 + HighlightText(2px Highlight 윤곽은 포커스 outline과 구별되지 않는다) */
   .btn[aria-pressed="true"] {
     background: Highlight;
@@ -1431,9 +1466,18 @@
     border-color: HighlightText;
     color: HighlightText;
   }
+  /* 꺼진 단추는 글자뿐 아니라 경계도 GrayText다: 글자색만 다르면 고대비 사용자가 켜짐과 구별하기 어렵다
+     (DC-14 표 forced 열 "꺼짐 경계 구별", [불러오기] aria-disabled). 불러오는 중(aria-busy)은 꺼짐이 아니라 경계를 그대로 둔다 */
+  .btn[disabled],
+  .btn[aria-disabled="true"]:not([aria-busy="true"]),
+  .icon-btn[disabled],
+  .icon-btn[aria-disabled="true"] {
+    border-color: GrayText;
+  }
   .btn[disabled],
   .btn[aria-disabled="true"],
   .icon-btn[disabled],
+  .icon-btn[aria-disabled="true"],
   .field[disabled],
   .field-wrap > input:disabled,
   .select[disabled],

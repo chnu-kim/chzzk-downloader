@@ -6,6 +6,8 @@ import type { IconName } from './icons';
 
 // ---- 외형(variant): 컴포넌트마다 따로. design-lint DP1은 `<컴포넌트 variant=…>`를 그 컴포넌트의 배열로 본다
 export const BUTTON_VARIANT = ['primary', 'secondary', 'ghost'] as const;
+/** 링크 종류(DC-15): 웹 페이지(바깥 아이콘, 외부 브라우저로 넘긴다) · OS 폴더 열기(아이콘 없음) */
+export const LINK_VARIANT = ['web', 'folder'] as const;
 export const NOTICE_VARIANT = ['inline', 'banner', 'row', 'toast'] as const;
 export const SURFACE_VARIANT = ['group', 'card'] as const;
 export const DISCLOSURE_VARIANT = ['section', 'inline', 'group'] as const;
@@ -31,6 +33,7 @@ export const BOOLEAN_PROPS = ['disabled', 'open', 'loading', 'required', 'readon
 export const ICON_BUTTON_ICONS = ['x', 'ellipsis', 'chevron-down', 'chevron-up', 'chevron-left', 'chevron-right', 'eye', 'eye-off', 'arrow-left', 'settings', 'scan', 'flag-triangle-left', 'flag-triangle-right', 'skip-back', 'skip-forward', 'rewind', 'fast-forward', 'play', 'pause'] as const;
 
 export type ButtonVariant = (typeof BUTTON_VARIANT)[number];
+export type LinkVariant = (typeof LINK_VARIANT)[number];
 export type NoticeVariant = (typeof NOTICE_VARIANT)[number];
 export type SurfaceVariant = (typeof SURFACE_VARIANT)[number];
 export type DisclosureVariant = (typeof DISCLOSURE_VARIANT)[number];
@@ -73,3 +76,4 @@ export type DialogAction = Action;
 export type NoticeAction = Action & { loading?: boolean };
 /** Notice의 도움말 링크(오류 L2, patterns.md §10.1): 버튼이 아니라 동작 줄과 분리된 줄의 텍스트 링크 하나 */
 export type NoticeHelp = { label: string; onclick: () => void };
+// (DC-15) NoticeHelp는 웹 링크(도움말 페이지)라 Notice가 <Link variant="web">로 그린다

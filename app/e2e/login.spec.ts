@@ -155,7 +155,7 @@ test('처음 로그인 화면은 비공식 고지·동의 문구·개인정보 �
   await expect(page.getByText(t('auth.intro'))).toBeVisible();
   await expect(page.getByText(t('notice.short'))).toBeVisible();
   await expect(page.getByText(t('auth.consent'))).toBeVisible();
-  await page.getByRole('button', { name: t('auth.privacy') }).click();
+  await page.getByRole('link', { name: t('auth.privacy') }).click();
   await expect.poll(() => app.args('open_web_page')).toEqual([{ page: 'privacy' }]);
   // 로그인 전이라 게이트 뒤 command는 부르지 않았다
   expect(await app.cmds()).not.toContain('get_settings');

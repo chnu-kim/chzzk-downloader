@@ -721,8 +721,15 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
     color: HighlightText;
   }
   .btn[disabled],
+  .btn[aria-disabled="true"]:not([aria-busy="true"]),
+  .icon-btn[disabled],
+  .icon-btn[aria-disabled="true"] {
+    border-color: GrayText;
+  }
+  .btn[disabled],
   .btn[aria-disabled="true"],
   .icon-btn[disabled],
+  .icon-btn[aria-disabled="true"],
   .field[disabled],
   .field-wrap > input:disabled,
   .select[disabled],
@@ -2507,4 +2514,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "c0370d90bbadbdce";
+export const SITE_CSS_HASH = "601c87fcb38fd5b4";

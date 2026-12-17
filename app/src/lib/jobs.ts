@@ -694,11 +694,12 @@ export function needsStopConfirm(job: JobDto, p: ProgressDto | null | undefined)
   return receivedBytes(job, p) > 0 && (p?.liveRecordedSecs == null || p.liveRecordedSecs > 0);
 }
 
-/** 취소 버튼: 라벨은 늘 [취소]다. D2를 여는 쪽은 danger 글자, 즉시 지우는 쪽은 neutral로만 갈린다 */
-export function cancelLabel(job: JobDto, p: ProgressDto | null | undefined): { label: string; tone: 'danger' | 'neutral' } {
-  return needsCancelConfirm(job, p)
-    ? { label: t('common.cancel'), tone: 'danger' }
-    : { label: t('common.cancel'), tone: 'neutral' };
+/**
+ * 취소 버튼: 라벨은 늘 [취소]이고 늘 neutral이다(DC-14 14.3 개정 4). 받은 부분이 있으면 D2를 열고 빨강은 D2 실행 단추 한 곳,
+ * 받은 부분이 없으면 잃을 것이 없다. 확인 여부는 `needsCancelConfirm`·`removeRoute`가 정한다
+ */
+export function cancelLabel(_job: JobDto, _p: ProgressDto | null | undefined): { label: string; tone: 'neutral' } {
+  return { label: t('common.cancel'), tone: 'neutral' };
 }
 
 export type RemoveRoute = 'confirm' | 'defer' | 'now';

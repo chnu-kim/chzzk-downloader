@@ -13,6 +13,7 @@
   import SettingsSection from '../components/settings/SettingsSection.svelte';
   import ViewSection from '../components/settings/ViewSection.svelte';
   import Button from '../components/ui/Button.svelte';
+  import { clipTitle } from '../components/ui/clipTitle';
   import ErrorDetails from '../components/app/ErrorDetails.svelte';
   import Notice from '../components/ui/Notice.svelte';
   import Select from '../components/ui/Select.svelte';
@@ -80,14 +81,16 @@
     <SettingsRow label={t('settings.defaultFolder')}>
       {#snippet control({ labelId })}
         {#if dto}
-          <span class="path selectable ellipsis">{dto.effectiveDownloadFolder}</span>
+          <!-- 경로가 실제로 잘렸을 때만 포인터 툴팁(DC-14 14.6) -->
+          <span class="path selectable ellipsis" use:clipTitle>{dto.effectiveDownloadFolder}</span>
         {:else}
           {@render pending()}
         {/if}
-        <Button variant="ghost" size="sm" disabled={!dto} aria-describedby={labelId} onclick={changeFolder}>
+        <!-- 같은 행에 [변경…]과 짝인 폴더 열기는 링크가 아니라 secondary sm(DC-14 14.1·14.6) -->
+        <Button size="sm" disabled={!dto} aria-describedby={labelId} onclick={changeFolder}>
           {t('folder.change')}
         </Button>
-        <Button variant="ghost" size="sm" class="edge-end" disabled={!dto} aria-describedby={labelId} onclick={revealDownloads}>
+        <Button size="sm" disabled={!dto} aria-describedby={labelId} onclick={revealDownloads}>
           {revealLabel(platform.os)}
         </Button>
       {/snippet}

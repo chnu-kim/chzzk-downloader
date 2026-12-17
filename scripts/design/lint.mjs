@@ -75,6 +75,7 @@ const MSG = {
   DS7: 'title= 속성은 허용 목록에 이유와 함께만',
   DS8: 'cursor: pointer가 앱 소스에 있다',
   DS9: 'Worker HTML 템플릿에 <style·style=·<script·onclick= 금지',
+  DS10: 'btn-inline 금지(이동은 Link 요소, 동작은 Button, DC-15)',
   DP1: 'vocab.ts 없음 또는 prop 값이 어휘 밖',
   DP2: 'ui/ 컴포넌트의 불리언 prop은 BOOLEAN_PROPS만',
   DP3: '이벤트 prop은 on + 소문자 동사 하나, 같은 뜻 둘 금지',
@@ -417,6 +418,7 @@ function checkCss(rel, css, startLine, add) {
 
     // --- selector 수준
     if (/::-webkit-scrollbar|\[popover\]|:popover-open|::view-transition/.test(sel)) add('DL10', rule.line, sel);
+    if (/\.btn-inline(?![\w-])/.test(sel)) add('DS10', rule.line, '.btn-inline');
     if (rel === UI_CSS && /\.(?:is-[\w-]+|active|open)(?![\w-])/.test(sel)) add('DL11', rule.line, sel);
     const controlSel = sel.split(',').some((p) => CONTROL_RE.test(p) && !CONTROL_EXEMPT_RE.test(p));
     const hoverSel = HOVER_RE.test(sel);
@@ -660,6 +662,7 @@ function checkSource(rel, src, add, { vocab }) {
   for (const p of allPieces) {
     scan(p.text, p.startLine, /data-tauri-drag-region|titleBarStyle|hiddenTitle/, (m, ln) => add('DX1', ln, m[0]));
     scan(p.text, p.startLine, /cursor\s*:\s*pointer/, (m, ln) => add('DS8', ln, 'cursor: pointer'));
+    scan(p.text, p.startLine, /(?<![\w-])btn-inline(?![\w-])/, (m, ln) => add('DS10', ln, 'btn-inline'));
     scan(p.text, p.startLine, /navigator\s*\.\s*clipboard\s*\.\s*readText\s*\(/, (m, ln) => add('DX7', ln, 'navigator.clipboard.readText('));
     scan(p.text, p.startLine, /matchMedia\(\s*['"`]\s*\((?:any-)?pointer/, (m, ln) => add('DX5', ln, 'matchMedia((pointer'));
     scan(p.text, p.startLine, /maxTouchPoints|navigator\s*\.\s*platform|navigator\s*\.\s*userAgent/, (m, ln) => add('DX5', ln, m[0].replace(/\s+/g, '')));

@@ -211,7 +211,6 @@
       <Button
         variant="ghost"
         size="sm"
-        tone={cancel.tone}
         aria-label={t('a11y.cancelJob', { title: job.title })}
         onclick={() => onaction('cancel')}
       >

@@ -387,3 +387,84 @@ test('배치: 줄을 바꿔 오른쪽 끝에 붙은 조작 칸은 남는 칸이 
   expect(hit(r, 'layout', 'stack-indent', /narrow-gap/)).toBe(true);
   expect(hit(r, 'layout', 'stack-indent', /wide-gap/)).toBe(false);
 });
+
+// UI 개편 M2(DC-14·DC-15): 단추 변형·정렬선·링크 점검의 결함 + 쌍둥이
+test('변형: 한 층의 채움 둘·한 줄 끝 묶음의 변형 섞임을 잡고, 층이 다른 채움·같은 변형 묶음은 잡지 않는다', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 520 });
+  const r = await run2(
+    page,
+    `<button class="btn btn-primary bad-p1">받기</button><button class="btn btn-primary bad-p2">불러오기</button>
+     <div role="dialog" aria-modal="false"><button class="btn btn-primary good-dlg">확인</button></div>
+     <div class="row"><div class="row-main">라벨</div><div class="row-control bad-mix"><button class="btn btn-sm">변경</button><button class="btn btn-ghost btn-sm">열기</button></div></div>
+     <div class="row"><div class="row-main">라벨</div><div class="row-control good-mix"><button class="btn btn-sm">변경</button><button class="btn btn-sm">열기</button></div></div>`,
+  );
+  expect(hit(r, 'variant', 'primary-count', /bad-p2/)).toBe(true);
+  expect(hit(r, 'variant', 'primary-count', /good-dlg/)).toBe(false);
+  expect(hit(r, 'variant', 'row-mix', /bad-mix/)).toBe(true);
+  expect(hit(r, 'variant', 'row-mix', /good-mix/)).toBe(false);
+  expect(r.examined.variant).toBeGreaterThan(0);
+});
+
+test('정렬선: 줄 시작 링크 잉크·테두리 단추 변이 열 내용 변에서 7px 안쪽이면 잡고, 딱 맞은 쌍둥이·앞에 다른 것이 있는 단추는 잡지 않는다', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 520 });
+  const row = (cls: string, inner: string) => `<div class="row ${cls}" style="display:flex;align-items:center;gap:8px;width:600px;padding:6px 12px">${inner}</div>`;
+  const r = await run2(
+    page,
+    row('r1', `<span role="link" tabindex="0" class="text-link bad-ink" style="padding-left:7px">설정 폴더 열기</span>`) +
+      row('r2', `<span role="link" tabindex="0" class="text-link good-ink">설정 폴더 열기</span>`) +
+      row('r3', `<span style="flex:1">라벨</span><button class="btn bad-end" style="margin-right:7px">기본값으로</button>`) +
+      row('r4', `<span style="flex:1">라벨</span><button class="btn good-end">기본값으로</button>`) +
+      row('r5', `<span style="width:200px">라벨</span><button class="btn good-mid">변경</button><span style="flex:1"></span>`),
+  );
+  expect(hit(r, 'align', 'edge-inline', /bad-ink/)).toBe(true);
+  expect(hit(r, 'align', 'edge-inline', /bad-end/)).toBe(true);
+  expect(r.findings.some((f) => f.check === 'align' && /good-/.test(f.selector))).toBe(false);
+  expect(r.examined.align).toBeGreaterThan(0);
+});
+
+test('링크: 테두리·면이 있는 링크와 16px보다 가까운 이웃 링크를 잡고, 글자만 있는 링크·16 띄운 쌍둥이는 잡지 않는다', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 520 });
+  const link = (cls: string, style = '') => `<span role="link" tabindex="0" class="${cls}" style="text-decoration:underline;${style}">링크 글자</span>`;
+  const r = await run2(
+    page,
+    `<div class="near" style="display:flex;gap:4px">${link('a1')}${link('bad-gap')}</div>
+     <div class="far" style="display:flex;gap:16px">${link('a2')}${link('good-gap')}</div>
+     <div style="display:flex;gap:16px;margin-top:8px">${link('bad-box', 'border:1px solid #000')}${link('bad-fill', 'background:#eee')}${link('good-box')}</div>`,
+  );
+  expect(hit(r, 'link', 'gap', /bad-gap/)).toBe(true);
+  expect(hit(r, 'link', 'gap', /good-gap/)).toBe(false);
+  expect(hit(r, 'link', 'forced-box', /bad-box/)).toBe(true);
+  expect(hit(r, 'link', 'forced-box', /bad-fill/)).toBe(true);
+  expect(hit(r, 'link', 'forced-box', /good-box|good-gap|a1|a2/)).toBe(false);
+  // forced-colors에서도 같은 판정이다(단추 테두리를 받은 링크 = DF-51)
+  await page.emulateMedia({ forcedColors: 'active' });
+  const f = await run2(page, `<div style="display:flex;gap:16px">${link('bad-forced', 'border:1px solid CanvasText')}${link('good-forced')}</div>`);
+  expect(hit(f, 'link', 'forced-box', /bad-forced/)).toBe(true);
+  expect(hit(f, 'link', 'forced-box', /good-forced/)).toBe(false);
+  await page.emulateMedia({ forcedColors: 'none' });
+});
+
+test('배치: 흘러 감기는 링크 줄은 줄 시작 칸만 본다(같은 줄 가운데 칸은 들여 씀이 아니다), 들여 쓴 줄 시작은 잡는다', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 520 });
+  const link = (cls: string, w: number, extra = '') => `<span role="link" tabindex="0" class="text-link ${cls}" style="display:inline-block;width:${w}px;${extra}">링크</span>`;
+  // 300px 행에 120px 링크 넷: 둘째 줄은 셋째(줄 시작)·넷째(가운데)
+  const flow = `<div class="row link-row flow" style="display:flex;flex-wrap:wrap;column-gap:16px;width:300px;padding:0">${link('f1', 120)}${link('f2', 120)}${link('f3-start', 120)}${link('f4-mid', 120)}</div>`;
+  const indented = `<div class="row link-row ind" style="display:flex;flex-wrap:wrap;column-gap:16px;width:300px;padding:0">${link('i1', 120)}${link('i2', 120)}${link('i3-bad', 120, 'margin-left:20px')}</div>`;
+  const r = await run2(page, flow + indented);
+  expect(hit(r, 'layout', 'stack-indent', /f4-mid/)).toBe(false);
+  expect(hit(r, 'layout', 'stack-indent', /f3-start/)).toBe(false);
+  expect(hit(r, 'layout', 'stack-indent', /i3-bad/)).toBe(true);
+});
+
+test('정렬선: 아래 줄로 내려와 왼쪽에 선 단추 묶음은 끝 단추 오른쪽 변을 보지 않고, 오른쪽에 붙은 묶음은 본다', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 520 });
+  const row = (cls: string, ctl: string) =>
+    `<div class="row ${cls}" style="display:flex;flex-wrap:wrap;width:300px;padding:6px 12px"><div class="row-main" style="flex:1 1 100%">라벨</div>${ctl}</div>`;
+  const r = await run2(
+    page,
+    row('left', `<div class="row-control" style="display:flex;gap:8px"><button class="btn" style="width:120px">변경</button><button class="btn good-left" style="width:144px">폴더에서 보기</button></div>`) +
+      row('right', `<div class="row-control" style="display:flex;gap:8px;margin-left:auto;margin-right:4px"><button class="btn" style="width:80px">변경</button><button class="btn bad-right" style="width:80px">열기</button></div>`),
+  );
+  expect(hit(r, 'align', 'edge-inline', /good-left/)).toBe(false);
+  expect(hit(r, 'align', 'edge-inline', /bad-right/)).toBe(true);
+});

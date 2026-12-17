@@ -344,7 +344,8 @@ describe('작업 행 1줄 화질 칸(구간)', () => {
 });
 
 describe('취소(D2): .part가 있으면 크기와 무관하게 묻는다', () => {
-  it('받은 바이트 0은 [취소] 즉시(neutral), 1바이트부터는 danger [취소] + D2', async () => {
+  // DC-14 14.3(개정 4): D2를 여는 행 [취소]도 neutral이고 빨강은 D2 실행 단추 한 곳이다
+  it('받은 바이트 0은 [취소] 즉시, 1바이트부터는 [취소] + D2(행 단추는 둘 다 neutral, 빨강은 D2 실행 단추)', async () => {
     await load([
       job(1, { status: 'paused', title: '빈 것' }),
       job(2, { status: 'paused', partialBytes: 1, title: '한 바이트' }),
@@ -369,7 +370,7 @@ describe('취소(D2): .part가 있으면 크기와 무관하게 묻는다', () =
     const some = screen.getByRole('article', { name: jobRowName('한 바이트') });
     const danger = within(some).getByRole('button', { name: t('a11y.cancelJob', { title: '한 바이트' }) });
     expect(danger).toHaveTextContent(t('common.cancel'));
-    expect(danger).toHaveClass('tone-danger');
+    expect(danger).not.toHaveClass('tone-danger');
     // 취소는 글자뿐이다(x 아이콘 없음, foundations §9.1)
     expect(danger.querySelector('svg, .icon')).toBeNull();
     await user.click(danger);

@@ -136,7 +136,8 @@
 
         <div class="acts">
           <Button loading={busy} onclick={save}>{t('common.save')}</Button>
-          <Button variant="ghost" icon="trash-2" disabled={busy || !saved} onclick={clear}>{t('settings.cookie.clear')}</Button>
+          <!-- 확인 없이 곧바로 저장된 자격 증명을 지운다: danger(DC-14 14.3). 같은 줄 [저장]과 같은 secondary -->
+          <Button tone="danger" icon="trash-2" disabled={busy || !saved} onclick={clear}>{t('settings.cookie.clear')}</Button>
           <span class="howto">
             <Disclosure title={t('settings.cookie.howto')} variant="inline">
               <ol class="steps">

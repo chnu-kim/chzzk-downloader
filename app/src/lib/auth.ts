@@ -12,7 +12,8 @@ export type LoginAction = 'login' | 'reconnect';
 export interface LoginButton {
   action: LoginAction;
   label: string;
-  variant: 'primary' | 'secondary' | 'link';
+  /** 링크 모양 단추는 없다(DC-14·DC-15: 로그인은 동작이라 단추). 주 단추가 아니면 secondary */
+  variant: 'primary' | 'secondary';
 }
 
 export interface LoginScreen {
@@ -93,7 +94,7 @@ function baseScreen(s: AuthStatusDto, nowMs: number): LoginScreen | null {
         channelRow: null,
         hint: null,
         problem: false,
-        buttons: [login('auth.relogin', 'link')],
+        buttons: [login('auth.relogin', 'secondary')],
         otherAccount: null,
         stuck: false,
       };

@@ -8,6 +8,7 @@
   import { errorCopy, toAppError } from '../copy/errors';
   import { t } from '../copy/ko';
   import Button from '../components/ui/Button.svelte';
+  import Link from '../components/ui/Link.svelte';
   import Icon from '../components/ui/Icon.svelte';
   import Notice from '../components/ui/Notice.svelte';
   import Spinner from '../components/ui/Spinner.svelte';
@@ -99,7 +100,8 @@
         <div class="help-block">
           <p class="help">{t('auth.browserHelp')}</p>
           <div class="link">
-            <Button class="edge-start btn-inline" variant="ghost" size="sm" bind:el={copyEl} disabled={auth.isBusy('copy')} onclick={() => void auth.copyLoginUrl()}>
+            <!-- 동작이라 단추(secondary, DC-14 14.1 [로그인 주소 복사]). 상자 변이 본문 시작선에 선다(14.5) -->
+            <Button size="sm" bind:el={copyEl} disabled={auth.isBusy('copy')} onclick={() => void auth.copyLoginUrl()}>
               {t('auth.copyLoginUrl')}
             </Button>
           </div>
@@ -125,11 +127,8 @@
         {#if screen.buttons.length > 0}
           <div class={['buttons', idle && 'stack']}>
             {#each screen.buttons as b (b.action + b.label)}
-              <!-- loginScreen 표의 'link'는 새 어휘에 없어 작은 ghost로 그린다 -->
               {#if b.variant === 'primary'}
                 <Button variant="primary" loading={auth.isBusy(b.action)} onclick={() => run(b.action)}>{b.label}</Button>
-              {:else if b.variant === 'link'}
-                <Button class="btn-inline" variant="ghost" size="sm" disabled={auth.isBusy(b.action)} onclick={() => run(b.action)}>{b.label}</Button>
               {:else}
                 <Button variant="secondary" disabled={auth.isBusy(b.action)} onclick={() => run(b.action)}>{b.label}</Button>
               {/if}
@@ -138,7 +137,7 @@
         {/if}
         {#if idle}
           <div class="link">
-            <Button class="edge-start btn-inline" variant="ghost" size="sm" onclick={openPrivacy}>{t('auth.privacy')}</Button>
+            <Link variant="web" onclick={openPrivacy}>{t('auth.privacy')}</Link>
           </div>
         {/if}
         {#if auth.reconnectFailed}<p class="help" role="status">{t('auth.reconnectFailed')}</p>{/if}
@@ -147,10 +146,10 @@
       {#if screen.otherAccount === 'help'}
         <p class="help">{t('auth.otherAccount.help')}</p>
       {:else if screen.otherAccount === 'link'}
-        <!-- 완결 문장 하나 + 따로 선 링크형 버튼(버튼 글자가 문장의 일부가 되지 않는다, content.md §2) -->
+        <!-- 완결 문장 하나 + 따로 선 단추(로그인 동작이라 링크가 아니다, DC-14 14.1·DC-15. 단추 글자가 문장의 일부가 되지 않는다, content.md §2) -->
         <p class="help">{t('auth.otherAccount.help')}</p>
         <div class="link">
-          <Button class="edge-start btn-inline" variant="ghost" size="sm" disabled={auth.isBusy('login')} onclick={() => run('login')}>
+          <Button size="sm" disabled={auth.isBusy('login')} onclick={() => run('login')}>
             {t('auth.otherAccount')}
           </Button>
         </div>

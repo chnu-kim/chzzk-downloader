@@ -27,7 +27,7 @@ const R = 'reconnect';
 
 const rows: Row[] = [
   [st('signedOut'), { kind: 'message', title: ko['auth.signedOut.title'], body: ko['auth.intro'], problem: false, buttons: [[L, ko['auth.login'], 'primary']], help: null, stuck: false }],
-  [st('checking'), { kind: 'checking', title: ko['auth.checking'], body: t('auth.checking.body', { secs: 40 }), problem: false, buttons: [[L, ko['auth.relogin'], 'link']], help: null, stuck: false }],
+  [st('checking'), { kind: 'checking', title: ko['auth.checking'], body: t('auth.checking.body', { secs: 40 }), problem: false, buttons: [[L, ko['auth.relogin'], 'secondary']], help: null, stuck: false }],
   [{ ...st('pending'), pending: { expiresAt: 1 } }, { kind: 'pending', title: ko['auth.pending.title'], body: null, problem: false, buttons: [], help: 'help', stuck: true }],
   // 기한 없는 pending: 버튼 없는 화면이 되지 않게 [다시 로그인]
   [st('pending'), { kind: 'message', title: ko['auth.unknown.title'], body: ko['auth.unknown.body'], problem: true, buttons: [[L, ko['auth.relogin'], 'primary']], help: null, stuck: false }],

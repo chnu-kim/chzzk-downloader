@@ -359,6 +359,16 @@ test('DS8: 앱 소스의 cursor: pointer(마크업·스크립트·ts)', () => {
   assert.deepEqual(got('app/src/lib/x.ts', "const s = 'cursor:pointer';"), ['DS8 cursor: pointer']);
 });
 
+// T15.1(UI 개편 M2, DC-15): 밑줄 글자형 단추(btn-inline)는 없앴다. 이동은 Link, 동작은 Button
+test('DS10: btn-inline은 마크업·스크립트·ui.css 선택자 어디에도 없다(비슷한 이름은 잡지 않는다)', () => {
+  assert.deepEqual(got(COMP, svelte('<Button class="edge-start btn-inline" variant="ghost">a</Button>')), ['DS10 btn-inline']);
+  assert.deepEqual(got('app/src/lib/x.ts', "const c = ['btn', 'btn-inline'];"), ['DS10 btn-inline']);
+  assert.deepEqual(decl('text-decoration: underline', 'design/ui.css', '.btn.btn-inline'), ['DS10 .btn-inline']);
+  // 음성 대조: 다른 이름
+  assert.deepEqual(got(COMP, svelte('<span class="btn-inline-x my-btn-inline2">a</span>')), []);
+  assert.deepEqual(decl('text-decoration: underline', 'design/ui.css', '.text-link'), []);
+});
+
 test('DS9·DS2: Worker HTML 템플릿', () => {
   const rel = 'worker/src/http/pages.ts';
   assert.deepEqual(got(rel, 'export const a = `<style>x</style><div style="a"></div><script>1</script><a onclick="f()">`;'), [

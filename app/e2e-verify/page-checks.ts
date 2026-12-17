@@ -28,7 +28,11 @@ export type CheckId =
   | 'text-inset'
   | 'nontext'
   | 'state'
-  | 'layout';
+  | 'layout'
+  // UI 개편 M2(DC-14·DC-15): 단추 변형·정렬선·링크
+  | 'variant'
+  | 'align'
+  | 'link';
 
 export interface Finding {
   check: CheckId;

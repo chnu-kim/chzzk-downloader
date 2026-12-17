@@ -205,9 +205,10 @@ describe('AuthGate 화면', () => {
     expect(within(panel).getByText(t('auth.consent'))).toBeInTheDocument();
     const login = within(panel).getByRole('button', { name: t('auth.login') });
     expect(login).toHaveClass('btn-primary');
-    // 창에 채움은 하나: 처리방침은 링크형(ghost)이다
-    const privacy = within(panel).getByRole('button', { name: t('auth.privacy') });
-    expect(privacy).toHaveClass('btn-ghost', 'edge-start', 'btn-inline');
+    // 창에 채움은 하나: 처리방침은 웹 페이지라 링크 요소(DC-15)다. 단추가 아니다
+    const privacy = within(panel).getByRole('link', { name: t('auth.privacy') });
+    expect(privacy).toHaveClass('text-link');
+    expect(within(panel).queryByRole('button', { name: t('auth.privacy') })).toBeNull();
     expect(panel.querySelectorAll('.btn-primary')).toHaveLength(1);
     // 로그인 화면에는 툴바에 앱 이름뿐(계정·설정 없음)이고 배너 자리도 없다
     expect(screen.queryByRole('button', { name: t('header.settings') })).toBeNull();
@@ -223,7 +224,7 @@ describe('AuthGate 화면', () => {
     await screen.findByRole('heading', { name: t('auth.denied.title') });
     expect(screen.queryByText(t('notice.short'))).toBeNull();
     expect(screen.queryByText(t('auth.consent'))).toBeNull();
-    expect(screen.queryByRole('button', { name: t('auth.privacy') })).toBeNull();
+    expect(screen.queryByRole('link', { name: t('auth.privacy') })).toBeNull();
   });
 
   it('첫 상태 전에는 아무 화면도 없다', async () => {
@@ -289,10 +290,14 @@ describe('AuthGate 화면', () => {
     await waitFor(() => expect(h).toHaveFocus());
   });
 
-  it('pending의 [로그인 주소 복사]도 링크형이라 밑줄(btn-inline)이다(WCAG 1.4.1)', async () => {
+  // DC-14 14.1: [로그인 주소 복사]는 동작이라 secondary(밑줄 글자형 단추 btn-inline은 없앴다, T15.1)
+  it('pending의 [로그인 주소 복사]는 secondary 단추다(유령·밑줄 글자형이 아니다)', async () => {
     start(authDto({ state: 'pending', pending: { expiresAt: Math.floor(Date.now() / 1000) + 600 } }));
     render(App);
-    expect(await screen.findByRole('button', { name: t('auth.copyLoginUrl') })).toHaveClass('btn-inline');
+    const copy = await screen.findByRole('button', { name: t('auth.copyLoginUrl') });
+    expect(copy).toHaveClass('btn', 'btn-sm');
+    expect(copy).not.toHaveClass('btn-ghost');
+    expect(copy).not.toHaveClass('btn-primary');
   });
 
   it('로그인이 끝나 잠금이 풀리면 포커스가 body에 남지 않고 홈 입력줄로 간다', async () => {
@@ -382,7 +387,7 @@ describe('AuthGate 화면', () => {
     await waitFor(() => expect(screen.queryByText(/아직 연결되지 않았어요/)).toBeNull());
   });
 
-  it('거부 화면: 채널 이름, 주 버튼 [다시 시도], 안내 문장 속 링크형 [다른 계정으로 로그인]', async () => {
+  it('거부 화면: 채널 이름, 주 버튼 [다시 시도], 안내 문장 밖 secondary [다른 계정으로 로그인]', async () => {
     const user = userEvent.setup();
     start(authDto({ state: 'denied', channelName: '테스트 채널' }));
     vi.mocked(api.authLogin).mockResolvedValue(authDto({ state: 'denied', channelName: '테스트 채널' }));
@@ -392,8 +397,10 @@ describe('AuthGate 화면', () => {
     const retry = screen.getByRole('button', { name: '다시 시도' });
     expect(retry).toHaveClass('btn-primary');
     const other = screen.getByRole('button', { name: '다른 계정으로 로그인' });
-    expect(other).toHaveClass('btn-ghost');
-    // 안내는 완결 문장이고 링크형 버튼은 문장 밖에 따로 있다(버튼 글자가 문장의 일부가 되지 않는다)
+    // 로그인은 동작이라 링크가 아니라 secondary 단추다(DC-14 14.1·DF-52)
+    expect(other).toHaveClass('btn', 'btn-sm');
+    expect(other).not.toHaveClass('btn-ghost');
+    // 안내는 완결 문장이고 단추는 문장 밖에 따로 있다(버튼 글자가 문장의 일부가 되지 않는다)
     expect(screen.getByText(t('auth.otherAccount.help'))).toBeInTheDocument();
     expect(other.closest('p')).toBeNull();
     // 둘 다 같은 로그인을 시작한다

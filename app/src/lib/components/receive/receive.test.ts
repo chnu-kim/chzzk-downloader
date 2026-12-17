@@ -9,7 +9,7 @@ import { actionLabel, errorCopy, helpLinkLabel } from '../../copy/errors';
 import { t } from '../../copy/ko';
 import { shortcutText } from '../../platform';
 import { BLOCK_REASON_ID, CHECK_DEBOUNCE_MS, qualitySize } from '../../receive';
-import { LOADER_DELAY_MS } from '../../timing';
+import { LOADER_DELAY_MS, LOADER_MIN_MS } from '../../timing';
 
 vi.mock('../../api', () => ({
   resolve: vi.fn(),
@@ -375,7 +375,9 @@ describe('ResolveCard', () => {
     await user.clear(name);
     await user.type(name, '새 이름');
     const btn = reset()!;
-    expect(btn).toHaveClass('btn-ghost', 'btn-sm', 'edge-end');
+    // 카드 줄 끝 단추는 모두 secondary sm(DC-14 14.4)
+    expect(btn).toHaveClass('btn', 'btn-sm');
+    expect(btn).not.toHaveClass('btn-ghost');
     await user.click(btn);
     expect(name.value).toBe(original);
     expect(reset()).toBeNull();
@@ -1351,10 +1353,10 @@ describe('막힌 카드의 [다시 불러오기](R)', () => {
     const copy = errorCopy(appError('notOwnContent'), { place: 'resolve', channelName: '다른 채널', myChannel: '내 채널' });
     expect(copy.helpId).toBe('editors');
     const notice = screen.getByText(copy.title).closest('.notice') as HTMLElement;
-    const link = within(notice).getByRole('button', { name: helpLinkLabel('editors') });
+    const link = within(notice).getByRole('link', { name: helpLinkLabel('editors') });
     expect(link).toHaveTextContent('도움말 보기: 다른 채널의 영상 받기');
-    // 버튼이 아니라 링크 모양(유령 + 밑줄)이고, 동작 줄·라이브 영역 밖의 자기 줄이다
-    expect(link).toHaveClass('btn-ghost', 'btn-inline');
+    // 버튼이 아니라 링크 요소(DC-15: 웹 페이지)이고, 동작 줄·라이브 영역 밖의 자기 줄이다
+    expect(link).toHaveClass('text-link');
     expect(link.closest('.notice-help')).not.toBeNull();
     expect(link.closest('.notice-actions')).toBeNull();
     expect(link.closest('.notice-text')).toBeNull();
@@ -1441,7 +1443,7 @@ describe('막힌 카드의 [다시 불러오기](R)', () => {
       .map((b) => b.textContent?.trim());
     expect(labels).toEqual([t('action.reresolve'), t('common.close')]);
     // 받기 실패 Notice도 같은 L2 링크를 단다
-    expect(within(notice).getByRole('button', { name: helpLinkLabel('editors') })).toBeInTheDocument();
+    expect(within(notice).getByRole('link', { name: helpLinkLabel('editors') })).toBeInTheDocument();
     await user.click(within(notice).getByRole('button', { name: t('action.reresolve') }));
     await waitFor(() => expect(api.ownershipRecheck).toHaveBeenCalledTimes(1));
   });
@@ -1585,6 +1587,44 @@ describe('불러오는 중 한 줄', () => {
     fireEvent.click(within(line).getByRole('button', { name: t('common.cancel') }));
     expect(resolver.state.kind).toBe('idle');
     expect(screen.queryByText(t('resolve.loading'))).toBeNull();
+  });
+
+  // DC-14 14.2·T14.8(M2 몫): 카드 없는 홈은 primary, 300ms 뒤 스피너가 뜨면 secondary(층의 채움 0), 카드가 [받기]를 보이면 secondary,
+  // 카드를 닫으면 primary로 돌아온다. 같은 DOM 요소의 class만 바뀐다. ([취소] 라벨 전환은 DC-29 M6 몫)
+  it('[불러오기]는 빈 홈 primary → 300ms 뒤 secondary(같은 요소, 채움 0) → 카드에서 secondary → 닫으면 primary', async () => {
+    vi.useFakeTimers();
+    let done: (v: ReturnType<typeof resolved>) => void = () => {};
+    vi.mocked(api.resolve).mockReturnValue(new Promise((r) => (done = r)));
+    setCheck();
+    const { container } = render(InputPanel);
+    const load = screen.getByRole('button', { name: t('common.load') });
+    const primaries = () => container.querySelectorAll('.btn-primary').length;
+    expect(load).toHaveClass('btn-primary');
+    expect(primaries()).toBe(1);
+    void resolver.load('https://chzzk.naver.com/video/1');
+    await vi.advanceTimersByTimeAsync(LOADER_DELAY_MS - 1);
+    // 300ms 안에는 모양을 바꾸지 않는다
+    expect(load).toHaveClass('btn-primary');
+    await vi.advanceTimersByTimeAsync(2);
+    const busy = screen.getByRole('button', { name: t('common.load') });
+    expect(busy).toBe(load);
+    expect(busy).toHaveAttribute('aria-busy', 'true');
+    expect(busy).not.toHaveClass('btn-primary');
+    expect(primaries()).toBe(0);
+    done(resolved());
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.waitFor(() => expect(resolver.state.kind).toBe('ready'));
+    await tick();
+    // 카드가 [받기](primary)를 보이면 [불러오기]는 secondary: 층의 채움은 [받기] 하나
+    expect(screen.getByRole('button', { name: t('common.load') })).toBe(load);
+    expect(load).not.toHaveClass('btn-primary');
+    expect(primaries()).toBe(1);
+    expect(container.querySelector('.btn-primary')).toHaveTextContent(t('card.download'));
+    resolver.close();
+    // 스피너의 최소 유지 시간(LOADER_MIN_MS)이 지나면 카드 없는 홈의 primary로 돌아온다
+    await vi.advanceTimersByTimeAsync(LOADER_MIN_MS);
+    expect(load).toHaveClass('btn-primary');
+    expect(primaries()).toBe(1);
   });
 
   it('LOADER_DELAY_MS 안에 끝나면 한 줄도 스피너도 한 번도 보이지 않는다', async () => {

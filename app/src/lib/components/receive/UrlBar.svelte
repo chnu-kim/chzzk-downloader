@@ -16,6 +16,12 @@
   // 버튼 안 스피너는 LOADER_DELAY_MS 뒤에야 뜬다(빨리 끝나면 한 번도 보이지 않는다)
   const spinner = useDelayedLoading(() => loading);
   // 오류면 설명 요소(ResolveError의 #resolve-error)를 aria-describedby로 잇는다(InvalidProps 타입이 강제)
+  // [불러오기] 변형(DC-14 14.2): 같은 층에 다른 채움이 없으면(카드 없는 홈) primary, 카드가 [받기]를 보이면 secondary,
+  // 불러오는 중 300ms가 지나 스피너가 뜨면 늘 secondary(층의 채움 0). 같은 요소의 class만 바뀐다: DOM·포커스·폭이 그대로다
+  // (primary와 secondary는 테두리 1px·안쪽 여백이 같다). 300ms 안에는 모양을 바꾸지 않는다
+  const look = $derived(
+    resolver.state.kind === 'ready' || spinner.visible ? ({ variant: 'secondary' } as const) : ({ variant: 'primary' } as const),
+  );
   const invalidProps = $derived(
     failed ? { invalid: true as const, 'aria-describedby': 'resolve-error' } : { invalid: false as const },
   );
@@ -73,7 +79,7 @@
   <!-- 빈 입력은 aria-disabled. 불러오는 중의 중복 제출은 onsubmit이 막는다(300ms 안에는 모양을 바꾸지 않는다) -->
   <Button
     type="submit"
-    variant="secondary"
+    {...look}
     loading={spinner.visible}
     aria-disabled={!loading && !resolver.input.trim() ? 'true' : undefined}
   >

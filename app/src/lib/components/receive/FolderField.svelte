@@ -19,6 +19,7 @@
     <span class="selectable ellipsis">{path}</span>
   {/snippet}
   {#snippet actions()}
-    <Button variant="ghost" size="sm" class="edge-end" {disabled} onclick={onchange}>{t('folder.change')}</Button>
+    <!-- 카드 줄 끝 단추는 모두 secondary sm(DC-14 14.4) -->
+    <Button size="sm" {disabled} onclick={onchange}>{t('folder.change')}</Button>
   {/snippet}
 </FieldRow>

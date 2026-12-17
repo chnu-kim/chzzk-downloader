@@ -600,8 +600,10 @@ describe('취소 확인(D2): .part가 있으면 크기와 무관하게', () => {
     expect(needsCancelConfirm(job(1, { status: 'skipped' }), null)).toBe(false);
   });
 
-  it('취소 라벨은 늘 [취소]이고 톤만 갈린다: danger(D2) / neutral(즉시)', () => {
-    expect(cancelLabel(job(1, { status: 'paused', partialBytes: 1 }), null)).toEqual({ label: t('common.cancel'), tone: 'danger' });
+  // DC-14 14.3(개정 4)·T14.7: D2를 여는 행 [취소]도 neutral이다(빨강은 D2 실행 단추 한 곳)
+  it('취소 라벨은 늘 [취소]·neutral이다: D2를 여는 쪽(받은 부분 있음)도 즉시 지우는 쪽도', () => {
+    expect(needsCancelConfirm(job(1, { status: 'paused', partialBytes: 1 }), null)).toBe(true);
+    expect(cancelLabel(job(1, { status: 'paused', partialBytes: 1 }), null)).toEqual({ label: t('common.cancel'), tone: 'neutral' });
     expect(cancelLabel(job(1), null)).toEqual({ label: t('common.cancel'), tone: 'neutral' });
     expect(cancelLabel(job(1, { status: 'running' }), prog({ phase: 'resolving', bytes: 0 }))).toEqual({
       label: t('common.cancel'),

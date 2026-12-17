@@ -32,7 +32,8 @@
   {#snippet actions()}
     <!-- 이미 원래 이름이면 할 일이 없어 그리지 않는다(사유 없는 비활성은 두지 않는다, patterns.md §6.4) -->
     {#if value !== suggested}
-      <Button variant="ghost" size="sm" class="edge-end" {disabled} onclick={() => (value = suggested)}>
+      <!-- 카드 줄 끝 단추는 모두 secondary sm(DC-14 14.4) -->
+      <Button size="sm" {disabled} onclick={() => (value = suggested)}>
         {t('filename.reset')}
       </Button>
     {/if}

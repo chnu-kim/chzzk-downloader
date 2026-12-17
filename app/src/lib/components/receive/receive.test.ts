@@ -8,7 +8,7 @@ import { signedInAs } from '../../../test/jobFixtures';
 import { actionLabel, errorCopy, helpLinkLabel } from '../../copy/errors';
 import { t } from '../../copy/ko';
 import { shortcutText } from '../../platform';
-import { BLOCK_REASON_ID, CHECK_DEBOUNCE_MS, qualitySize } from '../../receive';
+import { BLOCK_REASON_ID, CHECK_DEBOUNCE_MS, CHECK_ERROR_ID, qualitySize } from '../../receive';
 import { LOADER_DELAY_MS, LOADER_MIN_MS } from '../../timing';
 
 vi.mock('../../api', () => ({
@@ -368,15 +368,58 @@ describe('ResolveCard', () => {
     const hint = btn.nextElementSibling as HTMLElement;
     expect(hint).toHaveClass('kbd-hint');
     expect(hint).toHaveAttribute('aria-hidden', 'true');
-    // 검사 전(aria-disabled) → 힌트 숨김, 받을 수 있게 되면 보인다
-    if (btn.getAttribute('aria-disabled') === 'true') expect(hint.hidden).toBe(true);
+    // 검사 전(aria-disabled) → 힌트는 보이지 않되 자리는 남는다(data-blocked = visibility: hidden, 구현 중 변경 153), 받을 수 있게 되면 보인다
+    if (btn.getAttribute('aria-disabled') === 'true') expect(hint).toHaveAttribute('data-blocked');
     await downloadButton();
-    await waitFor(() => expect(hint.hidden).toBe(false));
-    // 파일 이름을 비우면(이유 있는 막힘) 다시 숨는다
+    await waitFor(() => expect(hint).not.toHaveAttribute('data-blocked'));
+    expect(hint.hidden).toBe(false);
+    // 파일 이름을 비우면(이유 있는 막힘) 다시 숨는다(자리는 그대로: [닫기]·[받기]가 가로로 뛰지 않는다, M2b 리뷰 D2)
     const user = userEvent.setup();
     await user.clear(screen.getByRole('textbox', { name: t('filename.label') }));
     await waitFor(() => expectBlocked(btn));
-    expect(hint.hidden).toBe(true);
+    expect(hint).toHaveAttribute('data-blocked');
+    expect(hint.hidden).toBe(false);
+  });
+
+  /** 막힌 [받기]의 이유(T13.4 렌더 검사): aria-describedby가 있으면 가리키는 요소가 문서에 있고 글이 있다 */
+  function describedText(btn: HTMLElement): string | null {
+    const ids = btn.getAttribute('aria-describedby');
+    if (!ids) return null;
+    return ids
+      .split(/\s+/)
+      .map((id) => document.getElementById(id))
+      .map((el) => {
+        expect(el, `aria-describedby 대상 ${ids}`).not.toBeNull();
+        return el!.textContent!.trim();
+      })
+      .join(' ');
+  }
+
+  it('막힌 [받기]는 이유를 가리킨다(T13.4 렌더): 사유·검사 실패는 그 문장을, 남는 것은 검사가 돌아오기 전뿐이다(M2b 리뷰 D6)', async () => {
+    // ① 검사가 돌아오기 전(디바운스·응답 대기): 사유 없는 잠깐 막힘 — 구현 중 변경 153이 이름으로 남긴 유일한 자리
+    let answer!: (c: OutputCheck) => void;
+    vi.mocked(api.checkOutput).mockImplementation(() => new Promise<OutputCheck>((r) => (answer = r)));
+    const user = await openCard();
+    const btn = screen.getByRole('button', { name: downloadName() });
+    await waitFor(() => expect(api.checkOutput).toHaveBeenCalled());
+    expectBlocked(btn);
+    expect(btn).not.toHaveAttribute('aria-describedby');
+    // 돌아오면 풀린다(막힘이 남지 않는다)
+    answer(check());
+    await waitFor(() => expect(btn).not.toHaveAttribute('aria-disabled'));
+    // ② 이유 있는 막힘(빈 이름): 그 문장
+    const field = screen.getByRole('textbox', { name: t('filename.label') });
+    await user.clear(field);
+    await waitFor(() => expectBlocked(btn));
+    expect(describedText(btn)).toBeTruthy();
+    expect(btn).toHaveAttribute('aria-describedby', BLOCK_REASON_ID.emptyName);
+    // ③ 검사 실패(사유 없음): 보이는 오류 Notice를 가리킨다(이전에는 aria-describedby 없이 막혔다)
+    vi.mocked(api.checkOutput).mockRejectedValue(appError('io'));
+    await user.type(field, 'x');
+    await waitFor(() => expect(btn).toHaveAttribute('aria-describedby', CHECK_ERROR_ID));
+    expectBlocked(btn);
+    const reason = describedText(btn)!;
+    expect(reason).toContain(errorCopy(appError('io'), { place: 'resolve', cookiesEnabled: false }).title);
   });
 
   it('머리는 h2 `card.title`, 영상 제목은 h3이고 열리면 영상 제목에 포커스', async () => {

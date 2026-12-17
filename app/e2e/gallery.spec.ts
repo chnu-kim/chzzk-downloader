@@ -214,6 +214,51 @@ test('forced-colors: Tab으로 포커스한 요소마다 outline-style ≠ none'
   expect(missing, '포커스 링이 없는 요소').toEqual([]);
 });
 
+// forced-colors: Highlight 면 단추(주 단추·켜진 글자 토글·켜진 아이콘 토글)는 올림·눌림에도 면과 글자·아이콘 색을 지킨다
+// (DC-11 ①, M2b 리뷰 D1: 켜진 아이콘 토글에 포인터를 올리면 보통 hover 규칙이 면을 Canvas로 바꿔 HighlightText 아이콘이 사라졌다)
+test('forced-colors: Highlight 면 단추는 rest·hover·active에서 면 Highlight·글자 HighlightText를 지킨다', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await openGallery(page);
+  const sys = await page.evaluate(() => {
+    const d = document.createElement('div');
+    d.style.cssText = 'background:Highlight;color:HighlightText';
+    document.body.append(d);
+    const cs = getComputedStyle(d);
+    const r = { bg: cs.backgroundColor, fg: cs.color };
+    d.remove();
+    return r;
+  });
+  expect(sys.bg).not.toBe(sys.fg);
+  const KINDS = [
+    '[data-gallery="buttons"] .btn-primary:not([aria-disabled="true"])',
+    '.btn[aria-pressed="true"]:not([disabled]):not([aria-disabled="true"])',
+    '[data-gallery="icon-buttons"] .icon-btn[aria-pressed="true"]:not([disabled]):not([aria-disabled="true"])',
+  ];
+  for (const sel of KINDS) {
+    const b = page.locator(sel).first();
+    await expect(b, sel).toHaveCount(1);
+    await b.scrollIntoViewIfNeeded();
+    // 글자 단추는 라벨 상자의 색, 아이콘 단추는 아이콘(svg가 물려받는 단추 color)
+    const look = () =>
+      b.evaluate((el) => {
+        const fgEl = el.querySelector('.btn-label') ?? el;
+        return { bg: getComputedStyle(el).backgroundColor, fg: getComputedStyle(fgEl).color };
+      });
+    await page.mouse.move(0, 0);
+    await expect.poll(look, `${sel} rest`).toEqual(sys);
+    await b.hover();
+    await expect.poll(look, `${sel} hover`).toEqual(sys);
+    await page.mouse.down();
+    try {
+      await expect.poll(look, `${sel} active`).toEqual(sys);
+    } finally {
+      // 단추 밖에서 놓아 누름(click)을 만들지 않는다
+      await page.mouse.move(0, 0);
+      await page.mouse.up();
+    }
+  }
+});
+
 // ---------------------------------------------------------------------------
 // 계산값
 // ---------------------------------------------------------------------------

@@ -74,3 +74,50 @@ describe('aria-disabled에는 aria-describedby(T13.4, DC-13 ③)', () => {
     expect(/\saria-describedby[=\s{]/.test(btn.text)).toBe(true);
   });
 });
+
+// 숨김 처리는 목록 머리 동작에만(T13.7, DC-13 ②): 쓸 대상이 0개라 쓸 수 없는 동작을 감추는 자리는 목록 머리의 [완료 항목 지우기] 하나다.
+// 그 밖에 개수·있음 조건({#if has…}·.length·count·> 0)으로 단추를 통째로 빼거나 단추에 hidden을 다는 자리가 생기면
+// 이유 없는 비활성을 숨긴 것이다: disabled로 보이게 두거나(DC-13 ②) 이 목록에 근거와 함께 적는다
+/** 숨김을 허용한 자리: [파일, 조건 글자, 까닭] */
+const HIDE_ALLOWED: [string, string, string][] = [
+  ['lib/components/jobs/JobList.svelte', 'jobs.hasFinished', '목록 머리 [완료 항목 지우기]: 완료가 0개면 숨김(patterns.md §6.4, DC-54)'],
+];
+/** 단추를 감싼 {#if 조건}의 조건이 "쓸 대상이 있다"인가 */
+const EMPTY_GUARD = /\bhas[A-Z]\w*|\.length\b|[cC]ount\b|>\s*0\b|>=\s*1\b|\.size\b/;
+
+function hides(src: string): { cond: string; kind: 'if' | 'hidden' }[] {
+  const out: { cond: string; kind: 'if' | 'hidden' }[] = [];
+  // {#if 조건} 바로 안의 첫 요소가 단추(사이의 주석은 건너뛴다)
+  for (const m of src.matchAll(/\{#if ([^}]*)\}\s*(?:<!--[\s\S]*?-->\s*)*<(?:Button|IconButton|button)\b/g)) {
+    if (EMPTY_GUARD.test(m[1])) out.push({ cond: m[1].trim(), kind: 'if' });
+  }
+  for (const t of tags(src)) {
+    if (/^<(?:Button|IconButton|button)\b/.test(t.text) && /\shidden[=\s>{]/.test(t.text)) out.push({ cond: t.text.slice(0, 60), kind: 'hidden' });
+  }
+  return out;
+}
+
+describe('숨김 처리는 목록 머리 동작에만(T13.7, DC-13 ②)', () => {
+  const all = files(ROOT).filter((f) => !relative(ROOT, f).replaceAll('\\', '/').startsWith('lib/components/ui/') && !relative(ROOT, f).replaceAll('\\', '/').startsWith('gallery/'));
+  const found = all.flatMap((f) => {
+    const rel = relative(ROOT, f).replaceAll('\\', '/');
+    return hides(readFileSync(f, 'utf8')).map((h) => ({ rel, ...h }));
+  });
+
+  it('허용한 자리 밖에서 개수 조건으로 단추를 빼거나 hidden을 다는 곳이 0이다', () => {
+    const unexpected = found.filter((h) => !HIDE_ALLOWED.some(([file, cond]) => file === h.rel && h.kind === 'if' && h.cond === cond));
+    expect(unexpected.map((h) => `${h.rel}: ${h.kind} ${h.cond}`)).toEqual([]);
+  });
+
+  it('허용 목록은 실제로 남은 자리만 적는다', () => {
+    for (const [file, cond] of HIDE_ALLOWED) expect(found.some((h) => h.rel === file && h.cond === cond), file).toBe(true);
+  });
+
+  it('검사기는 개수 조건으로 감싼 단추와 hidden 단추를 잡고, 다른 조건은 잡지 않는다', () => {
+    expect(hides('{#if items.length > 0}\n  <!-- 설명 -->\n  <Button onclick={go}>지우기</Button>\n{/if}')).toHaveLength(1);
+    expect(hides('{#if store.hasDone}<IconButton icon="x" label="닫기" />{/if}')).toHaveLength(1);
+    expect(hides('<Button hidden={!ready}>받기</Button>')).toEqual([{ cond: '<Button hidden={!ready}>', kind: 'hidden' }]);
+    expect(hides('{#if applied}<Button>구간 지우기</Button>{/if}')).toEqual([]);
+    expect(hides('{#if open}<p>글</p><Button>x</Button>{/if}')).toEqual([]);
+  });
+});

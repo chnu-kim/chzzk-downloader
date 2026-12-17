@@ -7,7 +7,7 @@
 ## 결정
 - **8-1** 단축키는 세 곳에서 알린다: 단추 툴팁 `{label}({key})`(`shortcut.hint.label`), `aria-keyshortcuts`(`Control+Enter`/`Meta+Enter` 꼴), 웹 도움말 `/help#shortcuts` 한 절. 대상은 [받기]·[구간 적용하기]·⚙ 설정·[되돌리기], 주소 칸은 `aria-keyshortcuts`만(툴팁 없음).
 - **8-2** 도움말 절의 행은 `patterns.md` §8 표에서 `/help` 행 표지가 붙은 행이 원천이고, `worker-gen.mjs --check help`가 행 수·순서·키를 맞춘다(두 OS 표기).
-- **8-3** 단추 안 칩을 없애고 단추 **밖** 바로 뒤 형제 `.kbd-hint`(`aria-hidden`)에 둔다. 단추가 `disabled`·`aria-disabled`·`loading`이면, 또는 같은 줄에 온전히 들어가지 않으면(줄바꿈·부모 넘침·단추 크기 변화) `hidden`이다. macOS 기호 뒤에는 U+FE0E를 붙인다.
+- **8-3** 단추 안 칩을 없애고 단추 **밖** 바로 뒤 형제 `.kbd-hint`(`aria-hidden`)에 둔다. 단추가 `disabled`·`aria-disabled`·`loading`이면 보이지 않되 자리는 남기고(`visibility: hidden`, 이웃 단추가 가로로 뛰지 않게, app.md 구현 중 변경 153), 같은 줄에 온전히 들어가지 않으면(줄바꿈·부모 넘침·단추 크기 변화) `hidden`(자리째 뺌)이다. macOS 기호 뒤에는 U+FE0E를 붙인다.
 - **8-4** Mod+Z는 지금 보이는 되돌리기 토스트 하나만 되돌린다. 대기열·닫힌 토스트는 되돌리지 않는다.
 ## 근거
 | 주장 | 등급 | 출처 | 표본·날짜 |

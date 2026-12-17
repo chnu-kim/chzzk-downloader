@@ -78,6 +78,8 @@ export interface VF {
   name(el: Element): string;
   staticChecks(opts: { oneLine: string[]; targets: string }): StaticResult;
   focusInfo(): FocusInfo;
+  /** forced 조건: data-vf-st 단추에 상태를 강제한 뒤 T11.2 규칙과 Highlight 면 서명을 본다(forced-states.ts가 부른다) */
+  forcedStateCheck(state: string): { findings: Finding[]; examined: Record<string, number> };
   modal(): string | null;
 }
 
@@ -344,41 +346,96 @@ export function installHelpers(): void {
 
   // (c-2) forced-color-adjust: none인 요소의 색은 시스템 색뿐(DC-11 ① T11.2). 받침을 없애려고 none을 준 라벨 상자 안에
   // 작성자 토큰 색(--accent-pressed·--surface-2·--focus 등)이 새면 고대비 테마와 무관한 색이 그려진다.
-  // 지금 상태(rest·aria-disabled·aria-busy·aria-pressed는 장면·갤러리에 있는 그대로)만 본다. hover·active·focus는 상호작용이라 여기서 만들지 않는다
+  // 여기서는 지금 상태(rest·aria-disabled·aria-busy·aria-pressed는 장면·갤러리에 있는 그대로)를 본다.
+  // hover·active·focus-visible은 forced 조건에서 verify.spec이 CDP로 단추마다 강제한 뒤 forcedStateCheck로 같은 규칙을 다시 본다(M2b 리뷰 D4)
   const SYSTEM_KEYWORDS = ['Canvas', 'CanvasText', 'LinkText', 'VisitedText', 'ActiveText', 'ButtonFace', 'ButtonText', 'ButtonBorder', 'Field', 'FieldText', 'Highlight', 'HighlightText', 'SelectedItem', 'SelectedItemText', 'Mark', 'MarkText', 'GrayText'];
+  /** forced-color-adjust: none 요소 하나의 작성자 색 목록(시스템 색이 아닌 색 속성). 대상이 아니면 null */
+  const systemOnlyBad = (el: Element, sys: Set<string>): string[] | null => {
+    const cs = getComputedStyle(el);
+    if (cs.forcedColorAdjust !== 'none' || !shown(el) || srOnly(el)) return null;
+    const bad: string[] = [];
+    const look = (label: string, v: string, drawn = true) => {
+      if (!drawn) return;
+      const c = rgba(v);
+      if (c[3] < 0.01) return;
+      if (!sys.has(hex(c))) bad.push(`${label} ${hex(c)}`);
+    };
+    look('color', cs.color, !(el instanceof SVGElement));
+    look('background', cs.backgroundColor);
+    const sides: [string, string, string][] = [
+      [cs.borderTopWidth, cs.borderTopStyle, cs.borderTopColor],
+      [cs.borderRightWidth, cs.borderRightStyle, cs.borderRightColor],
+      [cs.borderBottomWidth, cs.borderBottomStyle, cs.borderBottomColor],
+      [cs.borderLeftWidth, cs.borderLeftStyle, cs.borderLeftColor],
+    ];
+    sides.forEach(([w, st, c], k) => look(`border${k}`, c, parseFloat(w) > 0 && st !== 'none' && st !== 'hidden'));
+    look('outline', cs.outlineColor, cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0);
+    if (el instanceof SVGElement) {
+      if (cs.fill !== 'none') look('fill', cs.fill);
+      if (cs.stroke !== 'none') look('stroke', cs.stroke);
+    }
+    return bad;
+  };
   const forcedSystemOnly = (out: StaticResult) => {
     const sys = new Set(SYSTEM_KEYWORDS.map((k) => hex(systemColor(k))));
     let n = 0;
     for (const el of document.querySelectorAll('body *')) {
-      const cs = getComputedStyle(el);
-      if (cs.forcedColorAdjust !== 'none' || !shown(el) || srOnly(el)) continue;
       // 탐침 자신(systemColor가 잠깐 붙이는 div)은 이미 떼었다. 조상이 none이라 물려받은 요소도 본다
+      const bad = systemOnlyBad(el, sys);
+      if (!bad) continue;
       n++;
-      const bad: string[] = [];
-      const look = (label: string, v: string, drawn = true) => {
-        if (!drawn) return;
-        const c = rgba(v);
-        if (c[3] < 0.01) return;
-        if (!sys.has(hex(c))) bad.push(`${label} ${hex(c)}`);
-      };
-      look('color', cs.color, !(el instanceof SVGElement));
-      look('background', cs.backgroundColor);
-      const sides: [string, string, string][] = [
-        [cs.borderTopWidth, cs.borderTopStyle, cs.borderTopColor],
-        [cs.borderRightWidth, cs.borderRightStyle, cs.borderRightColor],
-        [cs.borderBottomWidth, cs.borderBottomStyle, cs.borderBottomColor],
-        [cs.borderLeftWidth, cs.borderLeftStyle, cs.borderLeftColor],
-      ];
-      sides.forEach(([w, st, c], k) => look(`border${k}`, c, parseFloat(w) > 0 && st !== 'none' && st !== 'hidden'));
-      look('outline', cs.outlineColor, cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0);
-      if (el instanceof SVGElement) {
-        if (cs.fill !== 'none') look('fill', cs.fill);
-        if (cs.stroke !== 'none') look('stroke', cs.stroke);
-      }
       if (bad.length)
         out.findings.push({ check: 'forced-text', kind: 'system-only', sc: '1.4.3/1.4.11', selector: sel(el), name: name(el).slice(0, 30), value: `forced-color-adjust: none 요소의 작성자 색: ${bad.join(', ')}` });
     }
     out.examined['forced-system-only'] = n;
+  };
+
+  // (c-2′) 상태 강제 뒤 같은 규칙(T11.2 "상태 전부", M2b 리뷰 D4): verify.spec이 data-vf-st를 단 단추마다 :hover·:active·:focus-visible을
+  // CDP로 강제한 뒤 부른다. ① 단추와 그 안의 none 요소 색 = 시스템 색 ② Highlight 면 단추(주 단추·켜진 토글, 막히지 않음)는 그 상태에서도
+  // 면 Highlight·글자(라벨 상자 또는 아이콘) HighlightText(불러오는 중 주 단추는 면만). 보통 hover 규칙이 면을 Canvas로 바꿔 HighlightText 아이콘이
+  // 면에 묻히는 일(리뷰 D1)을 잡는다
+  const forcedStateCheck = (state: string): { findings: Finding[]; examined: Record<string, number> } => {
+    const out = { findings: [] as Finding[], examined: {} as Record<string, number> };
+    const sys = new Set(SYSTEM_KEYWORDS.map((k) => hex(systemColor(k))));
+    const c = (k: string) => hex(systemColor(k));
+    let n = 0;
+    let faces = 0;
+    for (const el of document.querySelectorAll('[data-vf-st]')) {
+      // 상태를 바꾸며 시작한 색 전환은 끝난 값으로 잰다(끝없는 애니메이션은 건드리지 않는다)
+      for (const a of el.getAnimations({ subtree: true })) {
+        if (a.effect?.getComputedTiming().iterations !== Infinity) a.finish();
+      }
+      for (const e of [el, ...el.querySelectorAll('*')]) {
+        const bad = systemOnlyBad(e, sys);
+        if (!bad) continue;
+        n++;
+        if (bad.length)
+          out.findings.push({ check: 'forced-text', kind: 'system-only', sc: '1.4.3/1.4.11', selector: sel(e), name: name(e).slice(0, 30), value: `[${state}] forced-color-adjust: none 요소의 작성자 색: ${bad.join(', ')}` });
+      }
+      if (!shown(el)) continue;
+      const busy = el.getAttribute('aria-busy') === 'true';
+      const off = (el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true';
+      const primary = el.classList.contains('btn-primary');
+      const pressed = el.getAttribute('aria-pressed') === 'true';
+      if (!((primary || pressed) && (!off || (primary && busy)))) continue;
+      faces++;
+      const fgEl = el.querySelector('.btn-label') ?? el;
+      const got = { bg: hex(rgba(getComputedStyle(el).backgroundColor)), fg: hex(rgba(getComputedStyle(fgEl).color)) };
+      const want: Partial<typeof got> = busy ? { bg: c('Highlight') } : { bg: c('Highlight'), fg: c('HighlightText') };
+      const miss = Object.entries(want).filter(([k, v]) => got[k as keyof typeof got] !== v);
+      if (miss.length)
+        out.findings.push({
+          check: 'forced-text',
+          kind: 'state-signature',
+          sc: '1.4.11',
+          selector: sel(el),
+          name: name(el).slice(0, 30),
+          value: `[${state}] ${primary ? '주 단추' : '켜진 토글'} Highlight 면: ${miss.map(([k, v]) => `${k} ${got[k as keyof typeof got]} ≠ ${v}`).join(', ')}`,
+        });
+    }
+    out.examined[`forced-state-${state}`] = n;
+    out.examined[`forced-state-face-${state}`] = faces;
+    return out;
   };
 
   // (c-3) 주 단추 forced 서명(DC-11 ③ T11.7): 막힘(불러오는 중 아님) = 면 Canvas·테두리 GrayText·글자 GrayText, 불러오는 중 = 면 Highlight,
@@ -626,5 +683,5 @@ export function installHelpers(): void {
     return info;
   };
 
-  window.__vf = { sel, name, staticChecks, focusInfo, modal: () => (modalEl() ? sel(modalEl()!) : null) };
+  window.__vf = { sel, name, staticChecks, focusInfo, forcedStateCheck, modal: () => (modalEl() ? sel(modalEl()!) : null) };
 }

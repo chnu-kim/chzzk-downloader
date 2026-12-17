@@ -17,6 +17,7 @@
   import { ariaShortcut, shortcutText, shortcutTitle } from '../../platform';
   import {
     BLOCK_REASON_ID,
+    CHECK_ERROR_ID,
     CHECK_DEBOUNCE_MS,
     DEFAULT_CHOICES,
     fileExt,
@@ -133,6 +134,11 @@
   const fresh = $derived(check != null && checkedKey === key);
   /** [받기]를 막는 사유(없으면 null). 사유가 있으면 그 문장 요소를 aria-describedby로 잇는다 */
   const blocked = $derived(downloadBlock({ ownership: view.ownership, fileName, check: fresh ? check : null, choices }));
+  /**
+   * 막힌 [받기]가 가리킬 이유 요소 id(T13.4): 사유가 있으면 그 문장, 사유 없이 검사가 실패해 못 받으면 보이는 오류 Notice.
+   * 남는 것은 검사가 돌아오기 전(디바운스·응답 대기)과 큐에 넣는 중의 잠깐뿐이다(구현 중 변경 153, 문구 작업 C-13-1에 넘김)
+   */
+  const reasonId = $derived(blocked ? BLOCK_REASON_ID[blocked] : !ready && checkError && !enqueueError ? CHECK_ERROR_ID : undefined);
   /** 같은 이름의 파일을 지우고 받는다: 확인(D7)을 거친다. 저장될 이름은 검사가 정리한 이름이다 */
   const overwriting = $derived(fresh && wantsOverwrite(check, choices));
   const shownError: AppError | null = $derived<AppError | null>(enqueueError ?? checkError);
@@ -379,7 +385,7 @@
         channelKnown={!!view.meta.channelId}
       />
       {#if errCopy}
-        <Notice variant="inline" tone="danger" title={errCopy.title} actions={errActions} help={noticeHelp(errCopy.helpId)} details={errCopy.detail ? errorDetails : undefined}>
+        <Notice id={checkError && !enqueueError ? CHECK_ERROR_ID : undefined} variant="inline" tone="danger" title={errCopy.title} actions={errActions} help={noticeHelp(errCopy.helpId)} details={errCopy.detail ? errorDetails : undefined}>
           {#if errCopy.body}<p class="line">{errCopy.body}</p>{/if}
           {#if recheckFailLine}<p class="line">{recheckFailLine}</p>{/if}
         </Notice>
@@ -398,7 +404,7 @@
       title={shortcutTitle(platform.os, 'submit', t('card.download'))}
       aria-keyshortcuts={ariaShortcut(platform.os, 'submit')}
       aria-disabled={ready ? undefined : 'true'}
-      aria-describedby={blocked ? BLOCK_REASON_ID[blocked] : undefined}
+      aria-describedby={reasonId}
       onclick={download}
     >
       {t('card.download')}

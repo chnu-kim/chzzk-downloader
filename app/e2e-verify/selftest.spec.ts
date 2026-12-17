@@ -2,6 +2,7 @@
 // 점검 코드(page-checks.ts·focus-walk.ts)나 대상 목록(rules.ts)이 망가져 아무것도 못 잡게 되면 여기가 먼저 빨개진다.
 import { expect, test, type Page } from '@playwright/test';
 import { walkFocus } from './focus-walk';
+import { forcedStateChecks } from './forced-states';
 import { installHelpers, type Finding, type StaticResult } from './page-checks';
 import { installHelpers2, loadShift, type Static2Result } from './layout-checks';
 import { ONE_LINE, TARGETS } from './rules';
@@ -102,6 +103,38 @@ test('forced: 막힌 주 단추가 Highlight 면이면 잡고, Canvas·GrayText 
     <button class="btn-primary ok on">받기</button>`);
   expect(has(r.findings, 'forced-text', 'primary-signature', /\.bad/)).toBe(true);
   expect(r.findings.some((f) => f.kind === 'primary-signature' && /\.(good|busy|on)/.test(f.selector))).toBe(false);
+});
+
+test('forced 상태 강제: 올림·눌림에 Highlight 면을 잃는 켜진 토글과 none 라벨의 작성자 색을 잡고, 상태 규칙을 다시 적은 쌍둥이는 잡지 않는다(T11.2, M2b 리뷰 D4)', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  // bad: 보통 hover·active 규칙(0,4,0)이 forced 켜짐 규칙(0,3,0)을 이겨 면이 Canvas가 된다(리뷰 D1의 모양)
+  // good: forced 블록에 :hover·:active를 다시 적었다. lbl-bad: none 라벨 상자가 hover에서 작성자 색을 받는다
+  await run(page, `<style>
+    .icon-btn{border:1px solid ButtonText;width:32px;height:32px;transition:background-color 20s linear}
+    .icon-btn:not([disabled]):not([aria-disabled="true"]):hover{background:#eeeeee}
+    .icon-btn:not([disabled]):not([aria-disabled="true"]):active{background:#dddddd}
+    .icon-btn[aria-pressed="true"]:not([disabled],[aria-disabled="true"]){background:Highlight;color:HighlightText}
+    .good[aria-pressed="true"]:not([disabled],[aria-disabled="true"]):hover,
+    .good[aria-pressed="true"]:not([disabled],[aria-disabled="true"]):active{background:Highlight;color:HighlightText}
+    .btn-label{forced-color-adjust:none;color:ButtonText}
+    .lbl-bad:hover .btn-label{color:#3355aa}
+  </style>
+    <button class="icon-btn bad" aria-pressed="true" aria-label="보기">◎</button>
+    <button class="icon-btn good" aria-pressed="true" aria-label="보기">◎</button>
+    <button class="btn lbl-bad"><span class="btn-label">받기</span></button>
+    <button class="btn lbl-good"><span class="btn-label">받기</span></button>`);
+  const r = await forcedStateChecks(page);
+  expect(r.examined['forced-state-targets']).toBe(4);
+  expect(r.examined['forced-state-face-hover']).toBe(2);
+  for (const st of ['hover', 'active']) {
+    expect(r.findings.some((f) => f.kind === 'state-signature' && /\.bad/.test(f.selector) && f.value.startsWith(`[${st}]`)), st).toBe(true);
+  }
+  expect(r.findings.some((f) => f.kind === 'state-signature' && f.value.startsWith('[focus-visible]') && /\.bad/.test(f.selector))).toBe(false);
+  expect(r.findings.some((f) => /\.good|lbl-good/.test(f.selector))).toBe(false);
+  expect(r.findings.some((f) => f.kind === 'system-only' && f.value.startsWith('[hover]'))).toBe(true);
+  // 끝나면 강제와 표지가 풀린다
+  expect(await page.locator('[data-vf-st]').count()).toBe(0);
+  expect(await page.locator('.bad').evaluate((e) => e.matches(':hover'))).toBe(false);
 });
 
 test('forced: 진행 중인 색 전환은 끝난 상태로 잰다(전환 중간의 흰 면을 잡지 않음), 끝난 상태가 틀리면 잡는다', async ({ page }) => {

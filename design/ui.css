@@ -1352,6 +1352,11 @@
   align-self: center;
   white-space: nowrap;
 }
+/* 단추가 꺼지거나 막히거나 바쁘면 보이지 않게 하되 자리는 남긴다: 줄 끝 정렬인 이웃 단추가 막힘이 풀리고 걸릴 때마다 가로로 뛰지 않는다
+   (M2b 리뷰 D2, app.md 구현 중 변경 153) */
+.kbd-hint[data-blocked] {
+  visibility: hidden;
+}
 
 .progress {
   box-sizing: border-box;
@@ -1568,8 +1573,12 @@
     color: HighlightText;
   }
   /* 막힌 주 단추(불러오는 중 아님): 면 Canvas, 테두리·글자 GrayText(DC-11 ③ = DC-13 ④ 꺼짐 서명) */
-  /* 켜진 토글 아이콘 단추: 면·테두리 Highlight + 아이콘 HighlightText(svg는 부모 색을 물려받는다) */
-  .icon-btn[aria-pressed="true"]:not([disabled], [aria-disabled="true"]) {
+  /* 켜진 토글 아이콘 단추: 면·테두리 Highlight + 아이콘 HighlightText(svg는 부모 색을 물려받는다).
+     올림(:hover)·눌림(:active)의 보통 면 규칙(특이도 0,4,0)이 Highlight 면을 Canvas로 바꿔 아이콘이 면과 같은 색이 되지 않게
+     .btn 토글처럼 상태 선택자를 다시 적는다(M2b 리뷰 D1) */
+  .icon-btn[aria-pressed="true"]:not([disabled], [aria-disabled="true"]),
+  .icon-btn[aria-pressed="true"]:not([disabled], [aria-disabled="true"]):hover,
+  .icon-btn[aria-pressed="true"]:not([disabled], [aria-disabled="true"]):active {
     background: Highlight;
     border-color: Highlight;
     color: HighlightText;

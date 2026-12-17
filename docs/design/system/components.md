@@ -93,7 +93,7 @@ Banner·InlineAlert·ConflictNotice·JobItem 오류 블록·blocked 줄·Clipboa
 
 ### 2.1 Button
 
-**해부**: `[아이콘 16]? [글자]`를 가운데 정렬한 `<button>`. 글자는 `.btn-label`(`inline-flex; gap: var(--space-8)`)이 감싼다. `kbd`를 주면 단추 **밖** 바로 뒤 형제 `<span class="kbd-hint" aria-hidden="true">`에 Kbd 힌트를 그린다(단추 상자와 겹치지 않음, 거리 = 부모 줄의 gap). 단추가 `disabled`·`aria-disabled`·`loading`이거나 힌트가 같은 줄에 온전히 들어가지 않으면(줄바꿈·부모 상자 넘침·단추 크기 변화) `hidden`이다(DC-08 ③, ADR-0054). 단추에는 `title` 툴팁 `{label}({key})`와 `aria-keyshortcuts`를 호출부가 단다. `type="button"` 기본.
+**해부**: `[아이콘 16]? [글자]`를 가운데 정렬한 `<button>`. 글자는 `.btn-label`(`inline-flex; gap: var(--space-8)`)이 감싼다. `kbd`를 주면 단추 **밖** 바로 뒤 형제 `<span class="kbd-hint" aria-hidden="true">`에 Kbd 힌트를 그린다(단추 상자와 겹치지 않음, 거리 = 부모 줄의 gap). 단추가 `disabled`·`aria-disabled`·`loading`이면 힌트는 보이지 않되 자리는 남는다(`data-blocked` → `visibility: hidden`: 줄 끝 정렬인 이웃 단추가 막힘이 풀리고 걸릴 때마다 가로로 뛰지 않는다). 힌트가 같은 줄에 온전히 들어가지 않으면(줄바꿈·부모 상자 넘침·단추 크기 변화) `hidden`(자리째 뺌)이다(DC-08 ③, ADR-0054, app.md 구현 중 변경 153). 단추에는 `title` 툴팁 `{label}({key})`와 `aria-keyshortcuts`를 호출부가 단다. `type="button"` 기본.
 
 **API**
 ```ts

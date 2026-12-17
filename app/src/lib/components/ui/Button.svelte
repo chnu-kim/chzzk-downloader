@@ -50,6 +50,8 @@
 
   // ---- 단추 밖 단축키 힌트(DC-08 ③, AD-29) ----
   // 단추 바로 뒤 형제(가장 가까운 단추가 자기 단추). 단추가 꺼지거나 막히거나 바쁘면 숨긴다(R08-2).
+  // 막힘 숨김은 자리를 남긴다(visibility, data-blocked): 막힘이 풀리고 걸릴 때마다(파일 이름을 고치는 동안 검사가 돌아오기 전 등)
+  // 줄 끝 정렬인 이웃 단추가 힌트 폭만큼 가로로 뛰지 않게 한다(M2b 리뷰 D2, app.md 구현 중 변경 153). 안 들어가는 폭에서만 자리째 뺀다(hidden)
   // 단추와 같은 줄에 온전히 들어가지 않으면 숨긴다: 줄을 넘기거나 부모 상자 밖으로 나가거나 단추 라벨을 감기게 하면 안 들어가는 것이다
   // 줄 높이(부모·그 위 한 단)를 늘려도 안 들어가는 것이다(바닥 줄 높이 불변, 툴팁·aria-keyshortcuts·도움말은 남는다). 잰 결과는 부모·단추 크기가 바뀔 때마다 다시 본다
   const blocked = $derived(disabled || loading || ariaDisabled);
@@ -84,7 +86,8 @@
     const hint = hintEl;
     const btn = el;
     const parent = hint?.parentElement;
-    if (!hint || !btn || !parent || blocked || typeof ResizeObserver === 'undefined') return;
+    // 막힌 동안에도 잰다: 막힌 채 열린 단추도 힌트 자리를 두므로 그 자리가 줄에 들어가는지 미리 알아야 한다
+    if (!hint || !btn || !parent || typeof ResizeObserver === 'undefined') return;
     const check = () => {
       const ok = measureFit();
       hint.hidden = !ok;
@@ -125,5 +128,5 @@
 </button>
 {#if kbd}
   <!-- 단축키 힌트는 보이기만 한다(aria-hidden): 단추 이름에 들어가지 않고(2.5.3), 알림은 단추의 aria-keyshortcuts가 맡는다 -->
-  <span class="kbd-hint" aria-hidden="true" hidden={blocked || !fits} bind:this={hintEl}><Kbd>{textGlyphs(kbd)}</Kbd></span>
+  <span class="kbd-hint" aria-hidden="true" data-blocked={blocked ? '' : undefined} hidden={!fits} bind:this={hintEl}><Kbd>{textGlyphs(kbd)}</Kbd></span>
 {/if}

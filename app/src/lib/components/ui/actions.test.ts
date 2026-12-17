@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { createRawSnippet, type ComponentProps } from 'svelte';
@@ -73,15 +74,24 @@ describe('Button', () => {
     expect(hint.hidden).toBe(false);
   });
 
-  it('단추가 disabled·aria-disabled·aria-busy면 힌트는 hidden(display:none)이다(T08.7, R08-2)', () => {
+  it('단추가 disabled·aria-disabled·aria-busy면 힌트는 보이지 않되 자리는 남는다(T08.7, R08-2, 구현 중 변경 153: 이웃 단추가 가로로 뛰지 않게)', () => {
     const cases: Record<string, unknown>[] = [{ disabled: true }, { 'aria-disabled': 'true' }, { loading: true }];
     for (const extra of cases) {
       const { container, unmount } = render(Button, { kbd: 'Ctrl+Enter', children: text('받기'), ...extra });
       const hint = container.querySelector<HTMLElement>('.kbd-hint')!;
-      expect(hint.hidden, JSON.stringify(extra)).toBe(true);
+      // 막힘 숨김은 data-blocked(ui.css visibility: hidden)이고 hidden(display:none, 자리째 뺌)은 같은 줄에 안 들어갈 때만이다
+      expect(hint, JSON.stringify(extra)).toHaveAttribute('data-blocked');
+      expect(hint.hidden, JSON.stringify(extra)).toBe(false);
       expect(hint).toHaveAttribute('aria-hidden', 'true');
       unmount();
     }
+    const { container } = render(Button, { kbd: 'Ctrl+Enter', children: text('받기') });
+    expect(container.querySelector('.kbd-hint')).not.toHaveAttribute('data-blocked');
+  });
+
+  it('막힌 힌트는 ui.css에서 visibility: hidden이다(자리 유지, 구현 중 변경 153)', () => {
+    const css = readFileSync('src/styles/ui.css', 'utf8');
+    expect(/\.kbd-hint\[data-blocked\] \{\s*visibility: hidden;\s*\}/.test(css)).toBe(true);
   });
 
   it('macOS ⌘·↩는 텍스트 표현 선택자(U+FE0E)를 붙여 그린다(R08-5)', () => {

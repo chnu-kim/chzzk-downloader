@@ -19,6 +19,7 @@ import type { E2EController, Scenario } from '../e2e/mock/backend';
 import { SCREENS, scenarioFor, type Env, type Screen } from '../e2e/screens-data';
 import type { Cond } from './conditions';
 import { focusLogInit, walkFocus } from './focus-walk';
+import { forcedStateChecks } from './forced-states';
 import { installHelpers, type Finding, type StaticResult } from './page-checks';
 import { installHook } from './ipc-hook';
 import { installHelpers2, loadShift, type Static2Result } from './layout-checks';
@@ -194,6 +195,23 @@ for (const screen of ALL) {
     });
     for (const p of rest?.problems.filter((q) => q.sc === '2.4.11') ?? []) {
       add({ check: 'focus-obscured', kind: `${p.kind}-at-rest`, sc: p.sc, selector: rest!.selector, name: rest!.name, value: `장면 끝의 포커스: ${p.value}` }, 'rest');
+    }
+    // 2′) forced 조건: 단추마다 :hover·:active·:focus-visible을 강제해 T11.2 시스템 색·Highlight 면 서명을 다시 본다(M2b 리뷰 D4).
+    // 같은 발견(점검·종류·선택자)이 지금 상태에서 이미 나왔으면 다시 세지 않는다
+    if (c.forced && driven) {
+      try {
+        const fs2 = await forcedStateChecks(page);
+        Object.assign(examined, fs2.examined);
+        const key = (f: Finding) => `${f.check}|${f.kind}|${f.selector}`;
+        const known = new Set(findings.map(key));
+        for (const f of fs2.findings) {
+          if (known.has(key(f))) continue;
+          known.add(key(f));
+          add(f, 'state');
+        }
+      } catch (e) {
+        notes.push(`상태 강제 점검 실패: ${(e as Error).message.split('\n')[0]}`);
+      }
     }
     try {
       for (const f of await runAxe(page)) add(f, 'base');

@@ -3221,7 +3221,8 @@ impl Ui {
                 // 링 바깥(간격 + 굵기 = 4 DIP 이하)이 sw보다 0.5 DIP만 나가 자식 창 안에 들어간다
                 let (bx, by) = (gr.left as f32, gr.top as f32);
                 let bh = (gr.bottom - gr.top) as f32;
-                let right = (lab.left as f32 + tw + g + rw).min(w as f32 - 1.0);
+                // 글자 끝과 링 사이 4 DIP 이상(라이트·다크와 같은 check_ring_pad, v10 리뷰 first/checkbox/focus-ring-gap)
+                let right = (lab.left as f32 + tw + check_ring_pad(s, g) + rw).min(w as f32 - 1.0);
                 let cv = Canvas::new(dc);
                 cv.stroke_round(
                     bx - g - rw,
@@ -3484,7 +3485,10 @@ impl Ui {
                         // 포커스 링은 상자와 라벨을 함께 감싼다(WinUI CheckBox 포커스 표시는 컨트롤 전체, 결정 27의 누름
                         // 영역이 행이다. 예전에는 상자 20만 감싸 켜진 상자와 같은 파랑이라 잘 갈리지 않았다, v6 리뷰)
                         let (g, rw) = focus_ring(s);
-                        let right = (lx + tw + g + rw).min(w as f32 - 1.0);
+                        // 오른쪽은 GDI 글자 폭이 마지막 글자 획의 넘침을 다 담지 않아 링이 '기' 끝 획에 닿아 보였다(v10 리뷰
+                        // first/checkbox/focus-ring-gap). 글자 끝과 링 안쪽 사이를 4 DIP 이상 둔다
+                        let pad = check_ring_pad(s, g);
+                        let right = (lx + tw + pad + rw).min(w as f32 - 1.0);
                         cv.stroke_round(
                             sx - g - rw,
                             sy - g - rw,
@@ -4662,6 +4666,11 @@ static PENDING_PICK: Mutex<Option<(String, String, String, isize)>> = Mutex::new
 /// 포커스 링 (간격, 굵기) 물리 픽셀. 굵기는 2 DIP 이상(결정 27 목표 AAA 2.4.13: ceil(2×배율)), 링 바깥 끝(간격 + 굵기)은
 /// 단추 자식 창 여백 4 DIP(`child_rect` inflate) 안에 들어가야 잘리지 않는다. 예전 round(2s)·round(2s)는 125%(6 > 5px)·
 /// 175%(8 > 7px)에서 바깥 1px이 잘려 링이 1.6·1.71 DIP로 보였다(v7 리뷰 focus/ring/width-at-125-175)
+/// 확인란 포커스 링에서 라벨 글자 끝과 링 안쪽 사이 간격: 링 간격 g와 4 DIP 중 큰 쪽(GDI 글자 폭이 끝 획 넘침을 담지 않는다)
+pub fn check_ring_pad(s: f32, g: f32) -> f32 {
+    (4.0 * s).round().max(g)
+}
+
 pub fn focus_ring(s: f32) -> (f32, f32) {
     let rw = (2.0 * s).ceil();
     let g = ((4.0 * s).floor() - rw).max(1.0);

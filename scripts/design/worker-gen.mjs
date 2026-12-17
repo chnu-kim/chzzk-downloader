@@ -267,7 +267,7 @@ function bannedIn(text) {
 }
 
 /** 앱 라이선스의 Required Notice: 저장소 주소 대신 운영자 표기(사이트에 저장소 주소를 내지 않는다). 라이선스를 준 사람은 자기 라이선스에 묶이지 않는다 */
-export const APP_NOTICE = 'Required Notice: Copyright 2026 VOD 클립 다운로더 운영자(개인 개발자)';
+export const APP_NOTICE = 'Required Notice: Copyright 2026 Chanwoo Kim (김찬우, VOD 클립 다운로더 운영자)';
 
 /** 고지 원문에서 사이트에 옮기지 않는 줄: 'Used in:'(저장소 경로·내부 설명) */
 export function licenseText(text) {

@@ -128,7 +128,7 @@ test('깨끗한 씨앗: --check는 0, 생성물은 원천에서 나온다', () =
   for (const n of WORKER_ICONS) assert.ok(icons.includes(`name: '${n}'`), n);
   assert.ok(!icons.includes("name: 'x'"), 'Worker가 쓰는 아이콘만 옮긴다');
   assert.match(readFileSync(join(d, PATHS.out.assets), 'utf8'), /"og\.png": \{ type: "image\/png", hash: "[0-9a-f]{16}", b64: "[A-Za-z0-9+/=]+" \}/);
-  assert.match(readFileSync(join(d, PATHS.out.licenses), 'utf8'), /^\/\/ [^\n]*\nexport const LICENSES = \[\{ name: "Lucide", text: "Lucide icons[^\n]*\}, \{ name: "hls\.js", text: "hls\.js \(fake 8\.8\.8\)[^\n]*\}\] as const;\nexport const APP_LICENSE = "Required Notice: Copyright 2026 VOD 클립 다운로더 운영자\(개인 개발자\)\\n\\nPolyForm Strict License 1\.0\.0\\n\\nhttps:\/\/polyformproject\.org\/licenses\/strict\/1\.0\.0\\n\\nterms\\n";\n$/);
+  assert.match(readFileSync(join(d, PATHS.out.licenses), 'utf8'), /^\/\/ [^\n]*\nexport const LICENSES = \[\{ name: "Lucide", text: "Lucide icons[^\n]*\}, \{ name: "hls\.js", text: "hls\.js \(fake 8\.8\.8\)[^\n]*\}\] as const;\nexport const APP_LICENSE = "Required Notice: Copyright 2026 Chanwoo Kim \(김찬우, VOD 클립 다운로더 운영자\)\\n\\nPolyForm Strict License 1\.0\.0\\n\\nhttps:\/\/polyformproject\.org\/licenses\/strict\/1\.0\.0\\n\\nterms\\n";\n$/);
   assert.match(readFileSync(join(d, PATHS.out.help), 'utf8'), /^ {2}\{"id":"a-one","title":"첫 도움말","blocks":\[/m);
   const docs = readFileSync(join(d, PATHS.out.docs), 'utf8');
   // 묶음: slug는 문서 제목·요지로, "/terms"는 정책 제목·요지로 채운다. 문서 순서 = 목록 순서

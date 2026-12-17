@@ -231,16 +231,18 @@ for (const width of [1024, 900]) {
 /**
  * 앱 화면 그림이 원래 크기(1배) 아래로 줄지 않는지(사이트 개편 6회차 desktop-figure-text-too-small·phone-figure-crop-*). 그림 속 앱 글자는
  * 12px 이상이라(worker/scripts/app-shots.spec.ts MIN_TEXT_PX) 1배 이상이면 화면에서도 12px 이상이다. 1배 폭은 고른 source(없으면 img)의 width다.
- * 틀보다 넓어 스크롤하는 그림은 캡션 끝 ‘옆으로 밀면…’ 안내가 보이고, 문서 전체는 가로로 넘치지 않는다
+ * 틀보다 넓어 스크롤하는 그림은 캡션 끝 ‘옆으로 밀면…’ 안내가 보이고, 문서 전체는 가로로 넘치지 않는다.
+ * 랜딩의 바탕판 그림(.shot-clip, 2026-12-17 시안 E2·E3)은 일부러 잘라 보이는 구도라 스크롤·안내가 없다: 1배만 본다
  */
 const figureScale = (page: Page) =>
   page.evaluate(() =>
-    [...document.querySelectorAll(".shot-scroll")].map((box) => {
+    [...document.querySelectorAll(".shot-scroll, .shot-clip")].map((box) => {
       const img = box.querySelector("img") as HTMLImageElement;
       const src = [...box.querySelectorAll("source")].find((x) => matchMedia(x.media).matches);
       const base = Number((src ?? img).getAttribute("width"));
       const shown = img.getBoundingClientRect().width;
-      const scrolls = box.scrollWidth > box.clientWidth + 0.5;
+      const clip = box.classList.contains("shot-clip");
+      const scrolls = !clip && box.scrollWidth > box.clientWidth + 0.5;
       const hint = box.parentElement?.querySelector(".shot-hint");
       return { name: img.getAttribute("src")?.split("/").pop() ?? "", base, shown, scrolls, hint: hint !== null && hint !== undefined && hint.getClientRects().length > 0 };
     }),

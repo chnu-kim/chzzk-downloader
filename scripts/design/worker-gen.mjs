@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Worker 생성 모듈의 생성기·검사기(docs/design/system/web.md §9·governance.md §12 (e), 계약 §2.2). 의존성 0.
-//   icons     app/src/lib/components/ui/icons.ts → worker/src/http/icons.generated.ts (Worker가 쓰는 여섯 개만)
+//   icons     app/src/lib/components/ui/icons.ts → worker/src/http/icons.generated.ts (Worker가 쓰는 것만, WORKER_ICONS)
 //   assets    worker/assets/{icon.svg,favicon.ico,apple-touch-icon.png,og.png,shot-*-{light,dark}.webp} → worker/src/http/assets.generated.ts (base64 + 해시)
 //   licenses  licenses/{lucide,hlsjs}.txt + LICENSE.md → worker/src/http/licenses.generated.ts (절 순서 = PATHS.licenses 순서).
 //             고지 머리의 'Used in:' 줄(저장소 경로)은 옮기지 않는다(사이트에 저장소 경로를 내지 않는다, 사이트 개편 K6).
@@ -27,7 +27,8 @@ export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 export const TARGETS = ['icons', 'assets', 'licenses', 'help', 'docs', 'legal'];
 
 /** Worker가 쓰는 아이콘(foundations §9.1 은유: 정보·휴대폰 안내·완료·오류·경고·접힘). icon.ts의 WorkerIconName이 이 키다 */
-export const WORKER_ICONS = ['info', 'monitor', 'circle-check', 'circle-x', 'triangle-alert', 'chevron-right'];
+// download·play: 문서 첫 화면 ‘시작하기’ 카드 그림(사이트 개편 2026-12-17 문서 셸)
+export const WORKER_ICONS = ['info', 'monitor', 'circle-check', 'circle-x', 'triangle-alert', 'chevron-right', 'download', 'play', 'x'];
 
 /**
  * 웹 페이지의 앱 화면 그림(ADR-0040, docs/design/system/web.md §10): 이름 → CSS 크기 [폭, 높이].
@@ -35,21 +36,25 @@ export const WORKER_ICONS = ['info', 'monitor', 'circle-check', 'circle-x', 'tri
  * worker/src/http/shot.ts SHOT_SIZE와 같은 표다(assets.test가 맞춘다)
  */
 export const SHOTS = {
-  'shot-jobs-wide': [960, 700],
   'shot-jobs': [704, 678],
   'shot-range': [704, 560],
-  'shot-settings': [704, 516],
+  'shot-settings': [704, 636],
   'shot-login': [704, 412],
-  'shot-account': [704, 120],
+  'shot-account': [352, 92],
+  // 랜딩 기능 줄 부분 잘라 보기(2026-12-17)
+  'shot-range-card': [680, 222],
+  'shot-jobs-active': [680, 228],
 };
 /** 파일 픽셀 = CSS × 2.5(사이트 개편 5회차: 히어로 1120·그림 800 폭을 DPR 2 화면에서 늘리지 않는다). CSS 크기는 모두 짝수다 */
 export const SHOT_SCALE = 2.5;
 export const SHOT_SCHEMES = ['light', 'dark'];
-/** 그림 합계 예산(바이트). 파일은 12개 이하(ADR-0040. 사이트 개편 K3에서 8 → 12, 600 → 720 KiB, 5회차에 배율 2 → 2.5로 800 KiB.
- * 6회차: 휴대폰 판 셋을 지우고 그 자리에 히어로 720 판·로그인·계정 메뉴 그림. 그림 여섯 × 라이트·다크). 한 페이지가 받는 것은 그 화면 폭·테마의
+/** 그림 합계 예산(바이트). 파일은 SHOT_MAX_FILES개 이하(ADR-0040. 사이트 개편 K3에서 8 → 12, 600 → 720 KiB, 5회차에 배율 2 → 2.5로 800 KiB.
+ * 6회차: 휴대폰 판 셋을 지우고 그 자리에 히어로 720 판·로그인·계정 메뉴 그림. 7회차(2026-12-17): 넓은 판을 빼고 랜딩 잘라 보기 둘,
+ * 그림 일곱 × 라이트·다크 = 14파일). 한 페이지가 받는 것은 그 화면 폭·테마의
  * 한 벌뿐이다: 합계는 Worker 묶음 크기 상한이다 */
 export const SHOT_BUDGET = 800 * 1024;
-export const SHOT_MAX_FILES = 12;
+// 2026-12-17: 히어로 넓은 판 둘을 빼고 랜딩 기능 줄 잘라 보기 넷을 더해 14
+export const SHOT_MAX_FILES = 14;
 const shotFiles = () => Object.keys(SHOTS).flatMap((n) => SHOT_SCHEMES.map((s) => `${n}-${s}.webp`));
 
 /** 체크인 에셋. 순서가 생성물의 키 순서다 */
@@ -267,7 +272,7 @@ function bannedIn(text) {
 }
 
 /** 앱 라이선스의 Required Notice: 저장소 주소 대신 운영자 표기(사이트에 저장소 주소를 내지 않는다). 라이선스를 준 사람은 자기 라이선스에 묶이지 않는다 */
-export const APP_NOTICE = 'Required Notice: Copyright 2026 VOD 클립 다운로더 운영자(개인 개발자)';
+export const APP_NOTICE = 'Required Notice: Copyright 2026 Chanwoo Kim (김찬우, VOD 클립 다운로더 운영자)';
 
 /** 고지 원문에서 사이트에 옮기지 않는 줄: 'Used in:'(저장소 경로·내부 설명) */
 export function licenseText(text) {
@@ -333,7 +338,6 @@ const S = JSON.stringify;
 /**
  * 그림으로 쓸 수 있는 에셋 → Map<이름, {w,h}>(CSS 크기). png(사이트 아이콘·공유 그림 제외)는 PNG 머리 크기,
  * 앱 화면 그림은 라이트 판 이름(`<이름>-light.webp`)만 쓴다: 렌더러가 다크 판을 source로 붙인다. 크기는 SHOTS의 CSS 크기다.
- * 히어로 넓은 판(`shot-jobs-wide`)은 원천에서 이름으로 쓰지 않는다(히어로에만 딸려 나온다, shot.ts HERO_WIDE_OF)
  */
 export function figureSizes(root) {
   const out = new Map();
@@ -345,7 +349,6 @@ export function figureSizes(root) {
     if (size) out.set(f.name, { w: size.width, h: size.height });
   }
   for (const [n, [w, h]] of Object.entries(SHOTS)) {
-    if (n === 'shot-jobs-wide') continue;
     if (SHOT_SCHEMES.every((s) => existsSync(join(root, PATHS.assetsDir, `${n}-${s}.webp`)))) out.set(`${n}-light.webp`, { w, h });
   }
   return out;

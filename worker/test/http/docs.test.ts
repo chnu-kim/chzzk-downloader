@@ -27,9 +27,13 @@ describe("/docs", () => {
     expect(h1Of(t)).toBe(COPY.docsTitle);
     expect(t).toContain('<main id="main" class="doc-main" data-scale="reading">');
     expect(t).toContain('<body class="web doc-shell">');
-    // 첫 화면은 본문이 곧 문서 지도라 왼쪽 목록을 두지 않고 한 열이다(docs-index-duplicates-sidebar)
-    expect(t).not.toContain('<nav class="docs-nav"');
-    expect(t).toContain('<div class="frame doc-layout doc-solo"><main id="main"');
+    // 첫 화면도 다른 장과 같은 왼쪽 목록을 둔다(사이트 개편 2026-12-17: 장으로 옮겨도 틀이 움직이지 않는다). 현재 표시는 없다
+    expect(t.indexOf('<nav class="docs-nav"')).toBeLessThan(t.indexOf("<main "));
+    expect(t).not.toContain("doc-solo");
+    expect(t.slice(t.indexOf('<nav class="docs-nav"'), t.indexOf("<main "))).not.toContain("aria-current");
+    // 시작하기 묶음은 그림 카드(장식 아이콘 aria-hidden), 나머지 묶음은 그림 없는 카드
+    expect(count(mainOf(t), /<ul class="grid-card doc-cards doc-cards-start">/g)).toBe(1);
+    expect(count(mainOf(t), /<span class="doc-card-art"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"/g)).toBe(DOCS_NAV[0]?.items.length ?? 0);
     for (const g of DOCS_NAV) {
       expect(mainOf(t)).toContain(`<h2>${g.title}</h2>`);
       for (const it of g.items) expect(mainOf(t)).toContain(`<a href="${it.href}">`);
@@ -70,8 +74,10 @@ describe("/docs/:slug", () => {
       expect(main.startsWith('<nav class="crumbs"')).toBe(true);
       expect(count(t, /<h1[ >]/g)).toBe(1);
       expect(main.indexOf("</nav><h1>")).toBeGreaterThan(-1);
+      // 마지막 수정일은 제목 바로 아래, 요지는 그 다음(사이트 개편 2026-12-17)
+      if (page.updated !== null) expect(main).toMatch(new RegExp(`<h1>${page.title}</h1><p class="meta">${COPY.updatedLabel} <span class="num">`));
       if (page.summary !== null) {
-        expect(main).toContain(`<h1>${page.title}</h1><p class="lead">${page.summary}</p>`);
+        expect(main).toMatch(new RegExp(`</h1>(<p class="meta">[^<]*<span class="num">[^<]*</span></p>)?<p class="lead">${page.summary.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</p>`));
         expect(t).toContain(`<meta name="description" content="${page.summary}">`);
       }
       const h2s = page.blocks.filter((b) => b.t === "h2").length;
@@ -301,10 +307,10 @@ describe("문서 본문의 사실은 코드 상수와 같다", () => {
 
 describe("문서의 앱 화면 그림(spec-design §8.1, ADR-0040)", () => {
   it("/docs/range·download는 구간 카드, /docs/settings는 설정 그림, /docs/jobs는 다운로드 목록, /docs/start는 로그인 화면, /docs/account는 계정 메뉴: 스크롤 틀 + 다크 source + 라이트 img, 비지 않은 alt, 캡션에 촬영 OS(5·6회차 docs-missing-figures)", async () => {
-    for (const [slug, shot, w, h, example] of [["range", "shot-range", 704, 560, "채널과 영상"], ["download", "shot-range", 704, 560, "채널과 영상"], ["settings", "shot-settings", 704, 516, "채널과 영상"], ["jobs", "shot-jobs", 704, 678, "채널과 영상"], ["start", "shot-login", 704, 412, null], ["account", "shot-account", 704, 120, "채널"]] as const) {
+    for (const [slug, shot, w, h, example] of [["range", "shot-range", 704, 560, "채널과 영상"], ["download", "shot-range", 704, 560, "채널과 영상"], ["settings", "shot-settings", 704, 636, "채널과 영상"], ["jobs", "shot-jobs", 704, 678, "채널과 영상"], ["start", "shot-login", 704, 412, null], ["account", "shot-account", 352, 92, "채널"]] as const) {
       const t = mainOf(await (await new Browser().get(`/docs/${slug}`)).text());
-      expect(count(t, /<figure class="shot">/g)).toBe(1);
-      const fig = /<figure class="shot">[\s\S]*?<\/figure>/.exec(t)?.[0] ?? "";
+      expect(count(t, /<figure class="shot(?: shot-half)?">/g)).toBe(1);
+      const fig = /<figure class="shot(?: shot-half)?">[\s\S]*?<\/figure>/.exec(t)?.[0] ?? "";
       expect(fig).toMatch(new RegExp(`<source media="\\(prefers-color-scheme: dark\\)" srcset="/assets/${shot}-dark\\.[0-9a-f]+\\.webp" width="${w}" height="${h}">`));
       expect(fig).toMatch(new RegExp(`<img src="/assets/${shot}-light\\.[0-9a-f]+\\.webp" alt="[^"]+" width="${w}" height="${h}" loading="lazy">`));
       expect(fig).toContain(`<div class="shot-scroll" tabindex="0" role="region" aria-labelledby="cap-${shot}">`);
@@ -334,8 +340,11 @@ describe("같은 이름 다른 목적지 링크 없음(docs-same-name-links, 4�
 });
 
 describe("목차로 돌아가기(mobile-long-pages-no-toc-return, 4회차)", () => {
-  it("목차 상자가 있는 페이지는 모두 절 끝에 ‘목차 보기’가 있고, 목차가 없는 페이지에는 없다", async () => {
-    const paths = ["/help", "/privacy", "/terms", "/licenses", ...DOCS.map((d) => `/docs/${d.slug}`)];
+  it("문서 장(FAQ 빼고)은 절 끝 ‘목차 보기’를 두지 않는다(사이트 개편 2026-12-17)", async () => {
+    for (const d of DOCS.filter((x) => x.slug !== FAQ_SLUG)) expect(await pageText(`/docs/${d.slug}`), d.slug).not.toContain('class="toc-back"');
+  });
+  it("목차 상자가 있는 도움말·정책·라이선스·FAQ는 절 끝에 ‘목차 보기’가 있고, 목차가 없는 페이지에는 없다", async () => {
+    const paths = ["/help", "/privacy", "/terms", "/licenses", `/docs/${FAQ_SLUG}`];
     for (const path of paths) {
       const t = await pageText(path);
       const hasToc = t.includes('id="toc-title"');

@@ -117,7 +117,7 @@ describe("랜딩 모양 공통", () => {
       COPY.landing.facts.signed,
       COPY.warnPreview,
       `<p class="meta">${COPY.notice.short}</p>`,
-      'class="shot shot-hero"',
+      'class="shot shot-stage"',
       '<h2 id="features">',
       '<h2 id="trust">',
       '<h2 id="install">',
@@ -129,9 +129,9 @@ describe("랜딩 모양 공통", () => {
     expect(body.slice(body.indexOf('<h2 id="help">'))).not.toContain(COPY.seeFiles);
   });
 
-  it("띠는 --bg와 --surface를 번갈아 쓴다(여섯 띠, 히어로 다음이 걸친 그림 띠. 내 기기 띠는 도움 카드로 합쳤다, sparse-link-sections)", async () => {
+  it("띠는 --bg와 --surface를 번갈아 쓴다(여섯 띠, 히어로는 글 + 바탕판 그림. 내 기기 띠는 도움 카드로 합쳤다, sparse-link-sections)", async () => {
     const bands = [...mainOf(await render(land())).matchAll(/<div class="(band[^"]*)">/g)].map((x) => x[1]);
-    expect(bands).toEqual(["band hero hero-straddle", "band band-surface after-straddle", "band", "band band-surface", "band", "band band-surface"]);
+    expect(bands).toEqual(["band hero hero-split", "band band-surface", "band", "band band-surface", "band", "band band-surface"]);
   });
 
   it("같은 입력은 같은 본문이고, 카카오톡 안 휴대폰도 같은 본문이다", async () => {
@@ -260,7 +260,8 @@ describe("히어로: 주 버튼·버전 줄·사실 줄·고지", () => {
       const body = mainOf(await render(m));
       const afterH1 = body.slice(body.indexOf("</h1>"));
       expect(afterH1.startsWith(`</h1><p class="lead">${COPY.landing.hero.body}</p>`)).toBe(true);
-      expect(afterH1).toContain(`<p class="meta">${COPY.notice.short}</p></div></div>`);
+      // 고지 한 줄이 글 열(.hero-text)의 끝이고 바로 뒤가 히어로 그림이다
+      expect(afterH1).toContain(`<p class="meta">${COPY.notice.short}</p></div><figure class="shot shot-stage">`);
       expect(count(body, new RegExp(COPY.notice.short.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"))).toBe(1);
     }
   });
@@ -284,68 +285,70 @@ describe("히어로: 주 버튼·버전 줄·사실 줄·고지", () => {
 });
 
 describe("그림(ADR-0040)", () => {
-  it("히어로 그림: 걸친 띠의 첫 자식, 그림자 틀, lazy 없음, 대체 글·캡션은 copy 키", async () => {
+  it("히어로 그림: 히어로 띠 안 글 열 다음, 파랑 바탕판 위 창(시안 E2), lazy 없음, 대체 글·캡션은 copy 키", async () => {
     const t = await render(land());
     const L = COPY.landing;
-    expect(t).toContain(`<div class="band band-surface after-straddle"><div class="frame"><figure class="shot shot-hero"><div class="shot-scroll" tabindex="0" role="region" aria-labelledby="cap-shot-jobs"><picture>`);
-    const hero = t.slice(t.indexOf('<figure class="shot shot-hero">'), t.indexOf("</figure>") + 9);
-    expect(hero).toContain(`alt="${L.shotJobs.a11y}"`);
-    expect(hero).toContain(`<figcaption id="cap-shot-jobs">${L.shotJobs.body}<span class="shot-hint">`);
-    expect(hero).not.toContain("loading=");
-    // 1200 이상은 앱 기본 창(960) 판, 그보다 좁으면 720 창 판(휴대폰도 같은 그림을 1배로 가로 스크롤, 6회차)
-    expect(hero).toContain(`<source media="(min-width: 1200px)" srcset="${assetPath("shot-jobs-wide-light.webp")}" width="960" height="700">`);
+    expect(t).toContain('<div class="band hero hero-split"><div class="frame"><div class="hero-text"><h1 class="hero">');
+    expect(t).toContain('<figure class="shot shot-stage"><div class="stage"><div class="win"><div class="win-bar" aria-hidden="true">');
+    const hero = t.slice(t.indexOf('<figure class="shot shot-stage">'), t.indexOf("</figure>") + 9);
     expect(hero).toContain(`<img src="${assetPath("shot-jobs-light.webp")}" alt="${L.shotJobs.a11y}" width="704" height="678" fetchpriority="high">`);
-    expect(hero).not.toContain("max-width: 599px");
+    expect(hero).toContain(`<figcaption id="cap-shot-jobs">${L.shotJobs.body}</figcaption>`);
+    for (const no of ["loading=", "shot-jobs-wide", "tabindex", "shot-hint"]) expect(hero).not.toContain(no);
     // 그림 설명은 한 형식이다: ‘무엇(운영체제 화면). 예시 고지’(문서 그림과 같다)
-    for (const b of [L.shotJobs.body, L.shotRange.body]) expect(b).toMatch(/^.+\(Windows 화면\)\. 그림 속 채널과 영상은 예시입니다\.$/);
-    expect(SHOTS.jobs).toBe("shot-jobs");
-    expect(SHOTS.range).toBe("shot-range");
-    // 기능 그림은 lazy, 캡션에 촬영 OS
-    expect(t).toContain(`alt="${L.shotRange.a11y}" width="704" height="560" loading="lazy">`);
-    expect(t).toContain(`<figcaption id="cap-shot-range">${L.shotRange.body}<span class="shot-hint">`);
+    for (const b of [L.shotJobs.body, L.shotRangeCard.body, L.shotJobsActive.body]) expect(b).toMatch(/^.+\(Windows 화면\)\. 그림 속 채널과 영상은 예시입니다\.$/);
+    expect(SHOTS).toEqual({ jobs: "shot-jobs", rangeCard: "shot-range-card", jobsActive: "shot-jobs-active" });
+  });
+
+  it("기능 줄 그림(시안 E3): 옅은 바탕판 위 부분 잘라 보기 둘, lazy, 캡션에 촬영 OS", async () => {
+    const t = await render(land());
+    const L = COPY.landing;
+    expect(t).toContain(`alt="${L.shotRangeCard.a11y}" width="680" height="222" loading="lazy">`);
+    expect(t).toContain(`alt="${L.shotJobsActive.a11y}" width="680" height="228" loading="lazy">`);
+    expect(count(t, /<figure class="shot shot-soft"><div class="soft"><div class="shot-clip">/g)).toBe(2);
+    expect(t).toContain(`<figcaption id="cap-shot-range-card">${L.shotRangeCard.body}</figcaption>`);
+    expect(t).not.toContain("cap-shot-range\"");
   });
 
   it("모든 img에 width·height·비지 않은 alt가 있다(머리글 표지는 꾸밈이라 alt가 빈 글자)", async () => {
     const all = (await render(land("phone"))).match(/<img [^>]*>/g) ?? [];
     expect(all.filter((x) => x.includes('class="site-mark"'))).toEqual([expect.stringContaining('alt=""')]);
     const imgs = all.filter((x) => !x.includes('class="site-mark"'));
-    // 그림 둘(휴대폰도 같은 그림·같은 대체 글이다, 6회차)
-    expect(imgs.length).toBe(2);
+    // 그림 셋: 히어로 + 기능 줄 둘(휴대폰도 같은 그림·같은 대체 글이다)
+    expect(imgs.length).toBe(3);
     for (const img of imgs) {
       expect(img).toMatch(/ width="\d+" height="\d+"/);
       expect(img).toMatch(/ alt="[^"]+"/);
     }
   });
 
-  it("shotFigure: 스크롤 틀 > (히어로 넓은 판 →) 다크 → 라이트 img 순서, 히어로가 아니면 lazy", async () => {
-    const s = renderHtml(shotFigure("shot-jobs", "대체", "캡션"));
-    inOrder(s, [
-      `<figure class="shot"><div class="shot-scroll" tabindex="0" role="region" aria-labelledby="cap-shot-jobs"><picture>`,
-      `<source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-jobs-dark.webp")}" width="704" height="678">`,
-      `<img src="${assetPath("shot-jobs-light.webp")}" alt="대체" width="704" height="678" loading="lazy">`,
-      `</picture></div><figcaption id="cap-shot-jobs">캡션<span class="shot-hint">${COPY.shotHint}</span></figcaption></figure>`,
+  it("shotFigure: 틀 종류를 그대로 넘긴다(stage만 먼저 받기)", async () => {
+    const stage = renderHtml(shotFigure("shot-jobs", "대체", "캡션", "stage"));
+    expect(stage).toContain('<figure class="shot shot-stage">');
+    expect(stage).not.toContain("loading=");
+    const soft = renderHtml(shotFigure("shot-range-card", "a", "b", "soft"));
+    inOrder(soft, [
+      '<figure class="shot shot-soft"><div class="soft"><div class="shot-clip"><picture>',
+      `<source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-range-card-dark.webp")}" width="680" height="222">`,
+      `<img src="${assetPath("shot-range-card-light.webp")}" alt="a" width="680" height="222" loading="lazy">`,
+      '</picture></div></div><figcaption id="cap-shot-range-card">b</figcaption></figure>',
     ]);
-    expect(s).not.toContain("shot-jobs-wide");
-    const one = renderHtml(shotFigure("shot-range", "a", "b", { hero: true }));
-    expect(one).not.toContain("loading=");
-    expect(one).toContain('<figure class="shot shot-hero">');
-    // 넓은 판은 다운로드 목록에만 있다
-    expect(one).not.toContain("min-width: 1200px");
   });
 });
 
 describe("주요 기능·개인정보와 보안", () => {
-  it("기능 블록 넷: h3 + 문장 + 있는 문서 장으로 가는 ‘{장 제목} 문서’ 링크", async () => {
+  it("기능 넷: 그림 줄 둘(구간·이어받기, 글 + 그림) 다음 그림 없는 블록 둘(받기·편집자), 모두 h3 + 문장 + 있는 문서 장으로 가는 ‘{장 제목} 문서’ 링크", async () => {
     const t = await render(land());
     const F = COPY.landing.features;
     const grid = t.slice(t.indexOf('<h2 id="features">'), t.indexOf('<h2 id="trust">'));
-    for (const [f, slug] of [
+    inOrder(grid, ['<ul class="feature-rows">', `<h3>${F.range.title}</h3>`, `<h3>${F.resume.title}</h3>`, '<ul class="grid-feature">', `<h3>${F.download.title}</h3>`, `<h3>${F.editors.title}</h3>`]);
+    for (const f of [F.range, F.resume]) expect(grid).toContain(`<li class="feature-row"><div class="feature-text"><h3>${f.title}</h3><p>${f.body}</p>`);
+    for (const f of [F.download, F.editors]) expect(grid).toContain(`<li class="feature"><h3>${f.title}</h3><p>${f.body}</p>`);
+    for (const [, slug] of [
       [F.download, "download"],
       [F.range, "range"],
       [F.resume, "jobs"],
       [F.editors, "editors"],
     ] as const) {
-      expect(grid).toContain(`<li class="feature"><h3>${f.title}</h3><p>${f.body}</p>`);
       const doc = DOCS.find((d) => d.slug === slug);
       if (doc !== undefined) expect(grid).toContain(`<a href="/docs/${slug}">${COPY.docLink(doc.title)}</a>`);
     }

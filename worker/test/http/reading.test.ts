@@ -13,7 +13,7 @@ import { CONSTS, inlineText, keepJoins } from "../../src/http/markup";
 import { APP_LICENSE, LICENSES } from "../../src/http/licenses.generated";
 import { HELP_GROUPS, HELP_GROUP_LABELS, HELP_REPORT_ID, LICENSE_FACTS, THIRD_PARTY_ID, helpGroups } from "../../src/http/reading-view";
 import { THIRD_PARTY } from "../../src/http/third-party.generated";
-import { AUDIT_CAP, AUDIT_KEEP_MS, AUTO_ALLOW_DEFAULT_CAP, DENIED_CAP, DENIED_KEEP_MS, NOTE_MAX } from "../../src/store/allowlist";
+import { ALLOWLIST_IDLE_MS, AUDIT_CAP, AUDIT_KEEP_MS, AUTO_ALLOW_DEFAULT_CAP, DENIED_CAP, DENIED_KEEP_MS, NOTE_MAX } from "../../src/store/allowlist";
 import { FLOW_DONE_TTL_MS, FLOW_TTL_MS, START_WINDOW_MS } from "../../src/store/flows";
 import { ACCESS_TTL_MS, REFRESH_TTL_MS, SESSION_MAX_MS, WEB_TTL_MS } from "../../src/store/sessions";
 import { DELEGATIONS_MAX, EDITORS_MAX, INVITE_CLAIMED_KEEP_MS, INVITE_TTL_MS, REVOKED_DELEGATION_KEEP_MS } from "../../src/store/delegation";
@@ -256,6 +256,7 @@ describe("/privacy", () => {
       APP_IDLE_DAYS: REFRESH_TTL_MS / DAY,
       APP_MAX_DAYS: SESSION_MAX_MS / DAY,
       AUDIT_KEEP_DAYS: AUDIT_KEEP_MS / DAY,
+      ALLOWLIST_IDLE_DAYS: ALLOWLIST_IDLE_MS / DAY,
       AUTO_ALLOW_DEFAULT: AUTO_ALLOW_DEFAULT_CAP,
       REVOKED_KEEP_DAYS: REVOKED_KEEP_MS / DAY,
       DENIED_KEEP_DAYS: DENIED_KEEP_MS / DAY,
@@ -327,8 +328,9 @@ describe("/privacy", () => {
     ]) {
       expect(t).toContain(r);
     }
+    // 허가 기록의 미사용 만료 = ALLOWLIST_IDLE_MS(worker.md 구현 중 변경 122)
+    expect(t).toContain(row("허가 기록", `마지막으로 쓴 때부터 ${num(ALLOWLIST_IDLE_MS / DAY)}일. 로그인하거나 앱이 로그인을 이어 가거나 다시 허가되면 쓴 것으로 보고, 맡긴 채널은 편집자가 로그인해도 쓴 것으로 봅니다. 그동안 한 번도 쓰지 않으면 다음 자동 정리 때 삭제. 관리자가 차단하거나 이용자의 삭제 요청을 처리하면 그때 삭제`));
     // 기간을 정하지 않는 기록은 그 사실을 그대로 말한다(기간을 지어내지 않는다)
-    expect(t).toContain(row("허가 기록", "허가가 유지되는 동안. 관리자가 차단하거나 이용자의 삭제 요청을 처리하면 그때 삭제"));
     expect(t).toContain(row("차단 기록", "관리자가 그 채널을 다시 허가해 차단을 풀 때까지. 차단한 채널이 다시 자동으로 허가되는 것을 막는 데 필요해 기간을 미리 정하지 않으며(법 제15조 제1항 제6호), 서비스를 끝내면 삭제. 삭제 요청으로 만든 차단 기록에는 채널 이름이 없음"));
     // 자동 허가 기준(하루 허가 수의 기본값) = 코드 상수(privacy-automated-decision-criteria)
     expect(t).toContain(`기본 ${num(AUTO_ALLOW_DEFAULT_CAP)}개 채널`);
@@ -391,8 +393,8 @@ describe("/privacy", () => {
   it("시행일은 time datetime이고 바뀐 점으로 가는 링크가 같은 줄에 있다", async () => {
     const t = await page();
     const privacy = LEGAL.find((p) => p.slug === "privacy");
-    expect(privacy?.effective).toBe("2026-12-17");
-    expect(t).toContain(`<p class="meta">${COPY.effectiveLabel} <time class="num" datetime="2026-12-17">2026. 12. 17.</time> · <a href="#history">바뀐 점</a></p>`);
+    expect(privacy?.effective).toBe("2026-12-24");
+    expect(t).toContain(`<p class="meta">${COPY.effectiveLabel} <time class="num" datetime="2026-12-24">2026. 12. 24.</time> · <a href="#history">바뀐 점</a></p>`);
     expect(count(t, /<h3 id="history">/g)).toBe(1);
   });
 
@@ -418,7 +420,7 @@ describe("/privacy", () => {
 describe("/terms", () => {
   it("이용약관: 시행일 time, 요약 상자, 제1조부터 제21조와 부칙, 목차", async () => {
     const t = await (await new Browser().get("/terms")).text();
-    expect(t).toContain(`<p class="meta">${COPY.effectiveLabel} <time class="num" datetime="2026-12-17">2026. 12. 17.</time> · <a href="#history">바뀐 점</a></p>`);
+    expect(t).toContain(`<p class="meta">${COPY.effectiveLabel} <time class="num" datetime="2026-12-24">2026. 12. 24.</time> · <a href="#history">바뀐 점</a></p>`);
     // 약관에도 바뀐 점(시행일·주요 내용) 절이 있다: 제4조의 게시 자리(legal-change-notice-channel-inadequate, 4회차)
     expect(t).toContain(`<h3 id="history">바뀐 점</h3>`);
     // 용어는 화면과 같은 ‘사용 허가’ 하나다(term-iyong-vs-sayong-heoga), 화면 아래 글자는 ‘메뉴’가 아니다(terms-link-called-menu)
@@ -434,7 +436,7 @@ describe("/terms", () => {
     }
     expect(t).toContain('<h2 id="addenda">부칙</h2>');
     // 날짜는 D49 형식이다(사이트 개편 5회차 legal-date-format-mixed)
-    expect(t).toContain("이 약관은 2026. 12. 17.부터 시행합니다.");
+    expect(t).toContain("이 약관은 2026. 12. 24.부터 시행합니다.");
     expect(t).not.toMatch(/\d{4}년 \d{1,2}월 \d{1,2}일/);
   });
 

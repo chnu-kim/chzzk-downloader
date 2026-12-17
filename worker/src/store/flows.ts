@@ -4,7 +4,7 @@
 // 웹 흐름은 start 때 바로 redirected이고 허용되면 그 자리에서 지운다. 흐름 하나가 만료를 앞당기지 못한다(종결해도 expires_at은 그대로 이상).
 // 앱 흐름은 종결 때 1회용 grant(해시만 저장, 2분)를 받고 redeem이 grant + 앱 비밀(loginVerifier)로 결과를 한 번 건넨다(구현 중 변경 88).
 // 예외 하나: 앱이 수령(redeem ok)한 흐름은 now + 2분으로 앞당긴다(허용 채널의 로그인이 끝난 뒤라 슬롯 순환과 무관, 구현 중 변경 28 (마)).
-import { CHANNEL_ID, NAME_MAX, admission, autoAdmit, clip, recordDenied, touchAllowedName } from "./allowlist";
+import { CHANNEL_ID, NAME_MAX, admission, autoAdmit, clip, recordDenied, touchAllowedName, touchLastLogin } from "./allowlist";
 import type { Db } from "./db";
 import { acceptInvite, claimInvite, claimedInviteOwner, completeClaimed, firstClaimedInvite, tracedClaims } from "./delegation";
 import { activate, insertUnclaimed, insertWeb, type TokenPair } from "./sessions";
@@ -246,6 +246,8 @@ export function finish(
     return logged({ type: "denied" });
   }
   touchAllowedName(db, outcome.channelId, name);
+  // 로그인 성공(앱·웹)은 허가 기록의 사용이다(미사용 만료, 구현 중 변경 122)
+  touchLastLogin(db, outcome.channelId, now);
   if (isApp) {
     insertUnclaimed(db, { id: issued.sessionId, channelId: outcome.channelId, channelName: name, client: row.client, expiresAt: doneExp }, now);
     db.run("UPDATE flow SET status = 'ok', session_id = ?, expires_at = ?, grant_hash = ?, grant_exp = ? WHERE id = ?", issued.sessionId, doneExp, g?.hash ?? null, g?.exp ?? null, row.id);

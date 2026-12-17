@@ -1108,7 +1108,8 @@ describe("받아들인 구멍(구현 중 변경 105)", () => {
     const inv = await invite(stub, A1, T0 + 1);
     expect((await accept(stub, inv.hash, C3, T0 + 2)).ok).toBe(true);
     expect(await mine(stub, C3, [F6])).toEqual([]);
-    await sweepNow(stub, T0 + 400 * DAY);
+    // 편집자 허가 행의 미사용 만료(365일, 구현 중 변경 122) 전에 청소한다
+    await sweepNow(stub, T0 + 300 * DAY);
     expect(await delegations(stub)).toHaveLength(1);
     expect(await mine(stub, C3, [A1])).toHaveLength(1);
   });

@@ -103,6 +103,23 @@ export function checkCrashFiles(before, after, { ci = false } = {}) {
   return { ok: true, why: null };
 }
 
+// 스모크 임시 데이터 폴더(CHZZK_SMOKE_DIR/data, smoke.rs SmokeConfig::data_dir)의 종료 표지 → { ok, why }.
+// 스모크는 실제 run()·setup·RunEvent::Exit를 지나므로 정상 종료면 표지가 clean이어야 한다(AC-F1-01, F1-M1 리뷰 D1).
+// 내용은 { state, runId } 두 키뿐이라 원문을 그대로 실패 사유에 싣지 않고 state만 싣는다.
+export function checkSmokeExitMarker(text) {
+  if (text === null) return { ok: false, why: '스모크 데이터 폴더에 종료 표지(exit_marker.json)가 없다(setup이 표지를 쓰지 않았다)' };
+  let v;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    return { ok: false, why: '스모크 종료 표지가 JSON이 아니다' };
+  }
+  const state = v && typeof v === 'object' ? v.state : undefined;
+  if (state !== 'clean') return { ok: false, why: `스모크 종료 표지가 clean이 아니다: ${JSON.stringify(state ?? null)}(RunEvent::Exit가 정상 종료를 적지 않았다)` };
+  if (typeof v.runId !== 'string' || !v.runId) return { ok: false, why: '스모크 종료 표지에 runId가 없다' };
+  return { ok: true, why: null };
+}
+
 // 플랫폼 이름(번들 표의 키)
 export const osKey = (p = process.platform) => (p === 'win32' ? 'windows' : p);
 
@@ -295,6 +312,9 @@ export function runSmoke(exe, { env = {}, label = basename(exe), auth } = {}) {
     if (text === null) return { ok: false, why: 'exit 0인데 마커 파일이 없다' };
     const m = checkMarker(text, version, { auth });
     if (!m.ok) return m;
+    const markerPath = join(work, 'data', 'data', CRASH_FILES[0]);
+    const exit = checkSmokeExitMarker(existsSync(markerPath) ? readFileSync(markerPath, 'utf8') : null);
+    if (!exit.ok) return exit;
     log(`${label}: t_show_ms=${m.tShowMs} t_ready_ms=${m.tReadyMs}(관찰만)`);
     log(`${label}: 통과(${secs}초)`);
     return { ok: true, why: null };

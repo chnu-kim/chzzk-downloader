@@ -570,6 +570,12 @@ fn setup<R: Runtime>(
     if let Some(guard) = logging::init(&log_dir) {
         app.manage(guard);
     }
+    // 스모크는 실제 `run()`을 지나므로 패닉 기록 훅이 걸렸는지 여기서 본다(빠지면 기동 실패 → smoke-bin 실패).
+    // 정상 종료 표지(`clean`)는 smoke.mjs가 임시 데이터 폴더에서 본다.
+    if smoke.is_some() && !chzzk_shell::crash::panic_hook_installed() {
+        tracing::error!("smoke: 패닉 기록 훅이 걸리지 않음");
+        return Err("패닉 기록 훅이 걸리지 않았습니다".into());
+    }
     let (paths, client, e2e_worker) = match (e2e, &smoke) {
         (Some((paths, client, worker)), _) => (paths, Some(client), Some(worker)),
         (None, Some(cfg)) => (

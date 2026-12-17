@@ -324,6 +324,11 @@ pub fn install_panic_hook() {
     });
 }
 
+/// 이 프로세스에 패닉 기록 훅이 걸렸는지. 스모크가 실제 `run()` 경로에서 훅이 걸린 것을 확인한다.
+pub fn panic_hook_installed() -> bool {
+    HOOK.is_completed()
+}
+
 /// 훅 안: 패닉 기록 한 번 시도. 잠금을 기다리지 않고(같은 스레드가 쥐고 있을 수 있다) 모든 실패를 무시한다.
 fn write_panic_note(info: &PanicHookInfo<'_>) {
     let Ok(g) = ARMED.try_lock() else {
@@ -420,6 +425,15 @@ mod tests {
 
     const DAY: u64 = 24 * 60 * 60;
     const T0: u64 = 1_900_000_000;
+
+    #[test]
+    fn panic_hook_installed_after_install() {
+        install_panic_hook();
+        assert!(panic_hook_installed());
+        // 두 번째 호출은 아무것도 하지 않고 걸린 상태가 그대로다
+        install_panic_hook();
+        assert!(panic_hook_installed());
+    }
 
     fn store() -> (tempfile::TempDir, CrashStore) {
         let t = tempfile::tempdir().unwrap();

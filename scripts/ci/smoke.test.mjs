@@ -11,6 +11,7 @@ import {
   APP_IDENTIFIER,
   APT_OPTS,
   checkCrashFiles,
+  checkSmokeExitMarker,
   CRASH_FILES,
   crashFilesSnapshot,
   userDataDir,
@@ -332,4 +333,23 @@ test('비정상 종료 감지 파일: 스모크 앞뒤 불변, CI는 0개', () =
   // 새로 생기거나 바뀌면 실패
   assert.match(checkCrashFiles(none, had).why, /exit_marker\.json/);
   assert.match(checkCrashFiles(had, { ...had, 'exit_marker.json': 'b' }).why, /바꿨다/);
+});
+
+test('스모크 종료 표지: clean이어야 통과, 경로는 smoke.rs data_dir·smoke.mjs CHZZK_SMOKE_DIR와 같다', () => {
+  assert.deepEqual(checkSmokeExitMarker('{"state":"clean","runId":"ab"}'), { ok: true, why: null });
+  // 표지가 없으면(setup이 begin을 빠뜨림) 실패
+  assert.match(checkSmokeExitMarker(null).why, /없다/);
+  // running으로 남으면(RunEvent::Exit의 finish가 빠짐) 실패
+  assert.match(checkSmokeExitMarker('{"state":"running","runId":"ab"}').why, /"running"/);
+  assert.match(checkSmokeExitMarker('{"state":"session_end","runId":"ab"}').why, /clean이 아니다/);
+  assert.match(checkSmokeExitMarker('{"state":"clean"}').why, /runId/);
+  assert.match(checkSmokeExitMarker('{').why, /JSON/);
+  assert.match(checkSmokeExitMarker('null').why, /clean이 아니다/);
+  // 임시 데이터 폴더 구조: CHZZK_SMOKE_DIR = <work>/data, 앱 데이터 = 그 아래 data
+  const rs = readFileSync(join(ROOT, 'app/src-tauri/src/smoke.rs'), 'utf8');
+  assert.match(rs, /pub fn data_dir\(&self\) -> PathBuf \{\s*self\.dir\.join\("data"\)/);
+  const mjs = readFileSync(join(ROOT, 'scripts/ci/smoke.mjs'), 'utf8');
+  assert.match(mjs, /CHZZK_SMOKE_DIR: join\(work, 'data'\)/);
+  assert.match(mjs, /join\(work, 'data', 'data', CRASH_FILES\[0\]\)/);
+  assert.equal(CRASH_FILES[0], 'exit_marker.json');
 });

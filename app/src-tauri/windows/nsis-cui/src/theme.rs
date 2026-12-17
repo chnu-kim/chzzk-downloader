@@ -52,6 +52,9 @@ pub struct Palette {
     pub warn_soft: Rgb,
     pub focus: Rgb,
     pub track: Rgb,
+    /// 진행 막대 트랙 선(1px). WinUI ProgressBar 트랙 ControlStrongStrokeColorDefault(라이트 #72000000, 다크 #8BFFFFFF) 계열. 라이트는 트랙 면(#E8E8E8) 위에서도 3:1이 되게 #808080(확인란 끔 테두리와 같은 값)
+    /// 을 쓴다. 다크는 다크 상자 면에 얹은 값. 면·창 바탕·트랙 면 대비 3:1 이상이라 0%에서도 막대 길이가 보인다(v10 리뷰 progress/bar/track-contrast)
+    pub track_line: Rgb,
     pub sw_off_hover: Rgb,
     pub knob: Rgb,
 }
@@ -81,6 +84,7 @@ pub const LIGHT: Palette = Palette {
     warn_soft: 0xFFF0D4,
     focus: 0x085DC7,
     track: 0xE8E8E8,
+    track_line: 0x808080,
     sw_off_hover: 0x6E6E6E,
     knob: 0xFFFFFF,
 };
@@ -111,6 +115,7 @@ pub const DARK: Palette = Palette {
     warn_soft: 0x433215,
     focus: 0x70ADFB,
     track: 0x1F1F1F,
+    track_line: 0x9F9F9F,
     sw_off_hover: 0x959595,
     knob: 0xFFFFFF,
 };
@@ -163,6 +168,7 @@ pub fn contrast() -> Palette {
         warn_soft: win,
         focus: text,
         track: win,
+        track_line: text,
         sw_off_hover: text,
         knob: win,
     }
@@ -379,6 +385,17 @@ mod tests {
         };
         let (x, y) = (lum(a), lum(b));
         (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    #[test]
+    fn track_line_contrast() {
+        // 진행 막대 트랙 선은 상자 면·창 바탕(passive 창은 바탕 위) 대비 3:1 이상(WCAG 1.4.11, WinUI ProgressBar 트랙)
+        for p in [LIGHT, DARK] {
+            for bg in [p.surface, p.bg, p.track] {
+                let c = contrast(p.track_line, bg);
+                assert!(c >= 3.0, "{:06X} / {bg:06X} = {c:.2}", p.track_line);
+            }
+        }
     }
 
     #[test]

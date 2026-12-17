@@ -3562,6 +3562,7 @@ impl Ui {
             let p = self.pal;
             let hc = self.hc();
             let shown_pct = self.prog.interp.percent();
+            let s = self.s_();
             // 트랙(--track)은 상자(--surface) 위를 전제로 한 색이라 다크 창 바탕(--bg) 위에서는 바탕과 같다.
             // passive 창은 막대가 바탕 위에 놓이므로 그때만 --surface로 칠한다(채움 대비 3.1, 라이트는 그대로)
             let track = if self.kind == Kind::Passive && p.mode == Mode::Dark {
@@ -3599,6 +3600,19 @@ impl Ui {
                     return;
                 }
                 cv.fill_round(0.0, 0.0, fw, fh, fh / 2.0, track, 255);
+                // 트랙 면(--track)은 상자 면 대비 1.2:1 안팎이라 0%·낮은 값에서 막대 길이가 보이지 않았다. WinUI ProgressBar처럼
+                // 가운데에 진한 1px 트랙 선(면 대비 3:1 이상)을 긋고 채움·조각은 그 위에 막대 두께로 얹는다(굵기로 갈린다,
+                // v10 리뷰 progress/bar/track-contrast)
+                let lw = s.max(1.0).round();
+                cv.fill_round(
+                    0.0,
+                    ((fh - lw) / 2.0).round(),
+                    fw,
+                    lw,
+                    0.0,
+                    p.track_line,
+                    255,
+                );
                 if let Some(el) = sweep {
                     if let Some((l, r)) = progress::sweep(el, fw as f64) {
                         let seg = ((r - l) as f32).max(fh);

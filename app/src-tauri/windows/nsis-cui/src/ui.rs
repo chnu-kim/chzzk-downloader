@@ -371,6 +371,8 @@ pub struct Ui {
     tween_out: Vec<El>,
     /// 이동하는 동안 미룬 알림 낭독(notice.text). 이동이 끝나고 글 컨트롤이 다시 보이면 보낸다
     announce_after: std::cell::Cell<bool>,
+    /// 화면에 들어설 때 보낼 알림 낭독(`entry_announce`). `show`가 정하고 WM_APP_SYNC가 첫 포커스를 둔 뒤 보낸다
+    entry_pending: Option<&'static str>,
     taskbar: *mut c_void,
     acc: *mut c_void,
     placed: bool,
@@ -563,6 +565,7 @@ pub fn init(main: HWND, kind: Kind, strings: HashMap<String, String>) -> Result<
             tween_final: Vec::new(),
             tween_out: Vec::new(),
             announce_after: std::cell::Cell::new(false),
+            entry_pending: None,
             taskbar: null_mut(),
             acc: null_mut(),
             placed: false,
@@ -3591,23 +3594,17 @@ impl Ui {
         self.rebuild();
         self.hide_nsis();
         match screen {
-            Screen::Failed => {
-                // 낭독은 LiveRegion 알림 하나로 한다. EVENT_SYSTEM_ALERT는 소리를 내는지 실측(R16)하지 못해
-                // 결정 32('소리를 내면 쓰지 않는다')의 안전한 쪽으로 부르지 않는다. 실측해 소리가 없으면 다시 검토한다
-                self.announce_key("fail.text");
-                self.taskbar_state(TBPF_ERROR);
-            }
+            Screen::Failed => self.taskbar_state(TBPF_ERROR),
             Screen::Done | Screen::UnDone | Screen::LaunchFailed | Screen::Declined => {
-                self.announce_key("notice.text");
-                self.taskbar_state(TBPF_NOPROGRESS);
-            }
-            Screen::First | Screen::UnConfirm
-                if self.shown_notice.as_deref().is_some_and(|n| !n.is_empty()) =>
-            {
-                self.announce_key("notice.text");
+                self.taskbar_state(TBPF_NOPROGRESS)
             }
             _ => {}
         }
+        // 화면 알림 낭독은 여기서 보내지 않고 WM_APP_SYNC가 첫 포커스를 둔 뒤 보낸다(`entry_announce` 주석).
+        // 낭독은 LiveRegion 알림 하나로 한다. EVENT_SYSTEM_ALERT는 소리를 내는지 실측(R16)하지 못해
+        // 결정 32('소리를 내면 쓰지 않는다')의 안전한 쪽으로 부르지 않는다. 실측해 소리가 없으면 다시 검토한다
+        let has_notice = self.shown_notice.as_deref().is_some_and(|n| !n.is_empty());
+        self.entry_pending = entry_announce(screen, has_notice);
         unsafe { PostMessageW(self.surface, WM_APP_SYNC, 0, 0) };
         if !self.revealed {
             unsafe { PostMessageW(self.surface, WM_APP_REVEAL, 0, 0) };
@@ -5032,6 +5029,11 @@ unsafe extern "system" fn surface_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                     } else {
                         SetFocus(ui.surface);
                     }
+                    // 화면 알림은 NSIS가 안쪽 페이지를 보였다 숨기고(EVENT_OBJECT_SHOW/HIDE) 첫 포커스가 옮겨진
+                    // (EVENT_OBJECT_FOCUS) 다음에 보낸다(`entry_announce`). M2 이동 중이면 announce_key가 이동 끝으로 미룬다
+                    if let Some(k) = ui.entry_pending.take() {
+                        ui.announce_key(k);
+                    }
                 });
                 return 0;
             }
@@ -5411,9 +5413,58 @@ fn folder_text_w(one_or_none: bool, text_x: f32, right_left: f32) -> (f32, f32) 
     )
 }
 
+/// 화면에 들어설 때 낭독할 알림 글 컨트롤(LiveRegion). 없으면 None
+///
+/// 보내는 때: `show`에서 바로 보내지 않고 WM_APP_SYNC가 첫 포커스를 둔 뒤 보낸다. `show`는 NSIS 페이지
+/// 만들기 콜백 안에서 불려, 바로 보내면 그 뒤에 NSIS가 안쪽 페이지 대화상자를 보였다 숨기고(SHOW/HIDE) 첫 포커스가
+/// [다시 시도] 등으로 옮겨져(FOCUS) 알림보다 늦은 이벤트가 2ms 안에 잇따랐다. Narrator는 거의 같은 때 온
+/// FocusChanged와 LiveRegionChanged 중 뒤의 것이 앞의 낭독을 시작도 하기 전에 끊을 수 있다(Microsoft UIA 블로그
+/// "Can your desktop app leverage the new UIA Notification event…": "depending on the order that say a
+/// FocusChanged event and a LiveRegionChanged event arrived at Narrator, one announcement might be interrupted by
+/// the other announcement before the first announcement had even started"). 실측: 실패 알림이 6회 중 3회만 읽혔고
+/// (Narrator 실측 N5), passive 실패는 읽히지 않았다(N7). 같은 실측에서 포커스 이동 뒤에 보낸 진행 상태
+/// ('파일 복사 중')는 매번 읽혔다. WinEvent 기록으로 본 순서: 고치기 전 LIVEREGION → SHOW/HIDE → FOCUS,
+/// 고친 뒤 SHOW/HIDE → FOCUS → LIVEREGION
+///
+/// 알림은 Win32 LiveRegion 방식(LiveSetting 주석 + EVENT_OBJECT_LIVEREGIONCHANGED, Microsoft "How to have important
+/// changes in your Win32 UI announced by Narrator")을 그대로 쓴다. 소리는 내지 않는다(결정 32)
+pub(crate) fn entry_announce(screen: Screen, has_notice: bool) -> Option<&'static str> {
+    match screen {
+        Screen::Failed => Some("fail.text"),
+        Screen::Done | Screen::UnDone | Screen::LaunchFailed | Screen::Declined => {
+            Some("notice.text")
+        }
+        Screen::First | Screen::UnConfirm if has_notice => Some("notice.text"),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 화면에 들어설 때 낭독할 알림(N5·N7): 실패는 실패 본문(상태 줄 포함), 결과 화면은 알림 글, 첫 화면·제거
+    /// 확인은 알림이 있을 때만, 진행 화면은 들어설 때 읽지 않는다(상태 줄이 단계마다 따로 알린다)
+    #[test]
+    fn entry_announce_by_screen() {
+        for has in [false, true] {
+            assert_eq!(entry_announce(Screen::Failed, has), Some("fail.text"));
+            for s in [
+                Screen::Done,
+                Screen::UnDone,
+                Screen::LaunchFailed,
+                Screen::Declined,
+            ] {
+                assert_eq!(entry_announce(s, has), Some("notice.text"), "{s:?}");
+            }
+            assert_eq!(entry_announce(Screen::Progress, has), None);
+            assert_eq!(entry_announce(Screen::None, has), None);
+        }
+        for s in [Screen::First, Screen::UnConfirm] {
+            assert_eq!(entry_announce(s, false), None, "{s:?}");
+            assert_eq!(entry_announce(s, true), Some("notice.text"), "{s:?}");
+        }
+    }
 
     /// 설치 폴더 행: 라벨·경로·공간 STATIC이 [기본 위치로]·[변경…] 사각형과 겹치지 않는다(결정 2). 겹치면 다시
     /// 그릴 때 STATIC이 단추 테두리를 덮어 칠한다(v6 리뷰, 라벨 고정 폭 300이 [기본 위치로] 위쪽 선을 지웠다)

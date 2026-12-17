@@ -98,6 +98,7 @@ export const OPEN_COMMANDS = [
   'list_jobs',
   'open_web_page',
   'quit',
+  'set_local_offset',
   'subscribe_jobs',
 ];
 
@@ -273,6 +274,7 @@ export const SETTINGS: SettingsDto = {
   notifyProblems: true,
   askDownloadFolder: false,
   lastAskFolder: null,
+  rateWindow: { enabled: false, start: 480, end: 1200, totalRateLimit: null },
 };
 
 // 코어 Progress와 같은 모양: progressive는 바이트 총량, 빠른 다시보기(HLS)는 조각·미디어 초로 진행을 센다(app jobs.ts progressFraction)
@@ -427,6 +429,12 @@ export function install(scenario: Scenario = {}): E2EController {
         if (patch.fileNameTemplate.trim() === DEFAULT_TEMPLATE) patch.fileNameTemplate = null;
         else if (previewTemplate(patch.fileNameTemplate).status === 'invalid') throw err('invalidInput');
       }
+      // 셸 흉내: 시간대는 칸마다 합치고, 0~1439 밖이거나 시작과 끝이 같아지면 invalidInput(f7 DC-F7.2)
+      if (patch.rateWindow) {
+        const w = { ...settings.rateWindow, ...patch.rateWindow };
+        if (w.start >= 1440 || w.end >= 1440 || w.start === w.end) throw err('invalidInput');
+        patch.rateWindow = w;
+      }
       const before = settings.effectiveDownloadFolder;
       settings = { ...settings, ...patch } as SettingsDto;
       if ('downloadFolder' in (a.patch as SettingsPatch)) {
@@ -441,6 +449,11 @@ export function install(scenario: Scenario = {}): E2EController {
       (settings = { ...settings, naverCookiesSaved: true, useNaverCookies: settings.naverCookiesSaved ? settings.useNaverCookies : true }),
     clear_naver_cookies: () => (settings = { ...settings, naverCookiesSaved: false, useNaverCookies: false }),
     import_legacy: () => null,
+    // 셸 흉내: 현지 오프셋(분)은 ±14시간 안만 받는다(f7 DC-F7.10). 값은 calls에 남는다
+    set_local_offset: (a) => {
+      if (Math.abs(a.minutes as number) > 840) throw err('invalidInput');
+      return null;
+    },
     pick_folder: () => picked,
     preview_file_name_template: (a) => previewTemplate(a.template as string),
     auth_status: () => auth,

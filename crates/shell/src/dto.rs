@@ -422,6 +422,53 @@ pub struct SettingsDto {
     /// 묻기 창에서 마지막으로 고른 폴더(f5 DC-F5.5 시작 폴더 (나)). 기본 저장 폴더가 바뀌면 `null`이 된다.
     /// 진단 본문에는 싣지 않는다(DC-F5.9)
     pub last_ask_folder: Option<String>,
+    /// 시간대별 속도 제한(f7 DC-F7.2). 끈 상태에서도 값이 남는다
+    pub rate_window: RateWindowDto,
+}
+
+/// 시간대별 속도 제한(코어 `RateWindow` 미러, f7 DC-F7.2·F7.3). 시각은 자정부터 분(현지 시각)이고 `[start, end)`,
+/// `start > end`는 자정을 넘는 구간이다. 진단 본문에는 `enabled`·`totalRateLimit`만 싣는다(DC-F7.14)
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RateWindowDto {
+    pub enabled: bool,
+    /// 시작(자정부터 분, 포함, 0~1439)
+    pub start: u16,
+    /// 끝(자정부터 분, 제외, 0~1439). `start`와 같을 수 없다
+    pub end: u16,
+    /// 시간대 안 전체 합계 상한(바이트/초). `null` = 제한 없음
+    pub total_rate_limit: Option<u64>,
+}
+
+impl From<&chzzk_core::RateWindow> for RateWindowDto {
+    fn from(w: &chzzk_core::RateWindow) -> Self {
+        RateWindowDto {
+            enabled: w.enabled,
+            start: w.start,
+            end: w.end,
+            total_rate_limit: w.total_rate_limit,
+        }
+    }
+}
+
+/// `SettingsPatch.rateWindow`. 없는 키는 바꾸지 않는다. 시각이 0~1439 밖이거나 바꾼 뒤 시작과 끝이 같으면
+/// `invalidInput`이다(화면은 상대 값과 같은 선택지를 막는다, DC-F7.2)
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RateWindowPatch {
+    #[serde(default)]
+    #[ts(optional)]
+    pub enabled: Option<bool>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub start: Option<u16>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub end: Option<u16>,
+    /// 키 없음 = 그대로, `null` = 제한 없음, 수 = 그 값(`total_rate_limit`과 같은 규칙)
+    #[serde(default)]
+    #[ts(as = "Option<Option<u64>>", optional)]
+    pub total_rate_limit: Nullable<u64>,
 }
 
 /// 최근 VOD 한 항목.
@@ -518,6 +565,10 @@ pub struct SettingsPatch {
     #[serde(default)]
     #[ts(as = "Option<Option<String>>", optional)]
     pub last_ask_folder: Nullable<String>,
+    /// 시간대별 속도 제한 칸들(DC-F7.2). 저장 직후 합계 상한은 지금 현지 시각의 effective 값이다(DC-F7.3)
+    #[serde(default)]
+    #[ts(optional)]
+    pub rate_window: Option<RateWindowPatch>,
 }
 
 /// 키 없음·`null`·값을 구분하는 패치 필드. `#[serde(default)]`와 함께 써야 키 없음이 `Keep`이 된다.

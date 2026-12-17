@@ -327,6 +327,17 @@ impl App {
         self.settings.update_and_apply(patch, &self.manager)
     }
 
+    /// `set_local_offset`: 프런트의 현지 오프셋(분, 현지 − UTC)을 받아 시간대별 속도 제한 판정에 쓴다(f7 DC-F7.10).
+    pub fn set_local_offset(&self, minutes: i32) -> Result<(), AppError> {
+        self.settings
+            .set_local_offset_at(minutes, &self.manager, crate::jobs::now_secs() as i64)
+    }
+
+    /// 시간대 경계 통과를 반영한다(앱 셸이 `RATE_WINDOW_TICK`마다 부른다, DC-F7.3).
+    pub fn apply_rate_limits(&self) -> Option<u64> {
+        self.settings.apply_rate_limits(&self.manager)
+    }
+
     /// `preview_file_name_template`.
     pub fn preview_file_name_template(&self, template: &str) -> FileNameTemplatePreview {
         self.settings.preview_file_name_template(template)

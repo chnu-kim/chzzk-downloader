@@ -6,8 +6,9 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use chzzk_core::settings::MIN_RATE_LIMIT_BPS;
 use chzzk_core::{ClientConfig, ContentRef, PlaybackKind, RecentKind, TextScale, Theme};
-use chzzk_shell::dto::{Nullable, SettingsPatch};
+use chzzk_shell::dto::{Nullable, RateWindowDto, RateWindowPatch, SettingsPatch};
 use chzzk_shell::services::{
     AppPaths, DEFAULT_FOLDER_NAME, LEGACY_FOLDER_NAME, SettingsService, default_download_folder,
     enqueue,
@@ -930,7 +931,6 @@ async fn parallel_setting_reaches_manager() {
 /// 저장하고 DTO에 싣고 다시 열어도 남는다. 거부된 패치는 아무것도 바꾸지 않는다.
 #[test]
 fn rate_limit_patch_rules_persist_and_reach_dto() {
-    use chzzk_core::settings::MIN_RATE_LIMIT_BPS;
     let t = TempDir::new().unwrap();
     let svc = open(t.path());
     let d = svc.get();
@@ -1518,4 +1518,300 @@ fn cli_never_reads_ask_folder_keys() {
         }
     }
     assert!(seen > 0, "cli 소스를 찾지 못했다");
+}
+
+// ---------------------------------------------------------------------------
+// 시간대별 속도 제한(f7 DC-F7.2·F7.3·F7.10)
+// ---------------------------------------------------------------------------
+
+const MB: u64 = 1_000_000;
+/// 합성 시각 2026-03-08T00:00:00Z(unix 초). 이날 07:00Z에 북미 동부가 서머타임(−300 → −240)으로 바뀐다
+const DAY0: i64 = 1_772_928_000;
+
+fn at(h: i64, m: i64, s: i64) -> i64 {
+    DAY0 + h * 3600 + m * 60 + s
+}
+
+fn window_patch(
+    enabled: Option<bool>,
+    start: Option<u16>,
+    end: Option<u16>,
+    total: Nullable<u64>,
+) -> SettingsPatch {
+    SettingsPatch {
+        rate_window: Some(RateWindowPatch {
+            enabled,
+            start,
+            end,
+            total_rate_limit: total,
+        }),
+        ..patch()
+    }
+}
+
+/// 23:00~06:00(자정 넘김) 2MB/s, 저장값 8MB/s, 작업마다 1MB/s.
+fn night_window(
+    svc: &SettingsService,
+    mgr: &chzzk_shell::DownloadManager<common::fake::FakeBackend>,
+) {
+    svc.update_and_apply_at(
+        SettingsPatch {
+            total_rate_limit: Nullable::Set(8 * MB),
+            job_rate_limit: Nullable::Set(MB),
+            rate_window: Some(RateWindowPatch {
+                enabled: Some(true),
+                start: Some(23 * 60),
+                end: Some(6 * 60),
+                total_rate_limit: Nullable::Set(2 * MB),
+            }),
+            ..patch()
+        },
+        mgr,
+        at(0, 0, 0),
+    )
+    .unwrap();
+}
+
+/// AC-F7-06(셸 몫): 키 없음 → 꺼짐·기본 08:00~20:00, 칸마다 패치, 시간대 값도 normalize 하한, 끄기는 값을 남긴다,
+/// 시작·끝 변경으로 start == end가 되는 패치는 거부되고 저장값은 그대로, 0~1439 밖도 거부.
+#[test]
+fn rate_window_patch_rules() {
+    let t = TempDir::new().unwrap();
+    let svc = open(t.path());
+    let d = svc.get();
+    assert_eq!(
+        d.rate_window,
+        RateWindowDto {
+            enabled: false,
+            start: 480,
+            end: 1200,
+            total_rate_limit: None
+        }
+    );
+    let d = svc
+        .update(window_patch(
+            Some(true),
+            Some(1380),
+            Some(360),
+            Nullable::Set(10),
+        ))
+        .unwrap();
+    assert_eq!(
+        d.rate_window,
+        RateWindowDto {
+            enabled: true,
+            start: 1380,
+            end: 360,
+            total_rate_limit: Some(MIN_RATE_LIMIT_BPS)
+        }
+    );
+    // 끄기는 값을 지우지 않는다
+    let d = svc
+        .update(window_patch(Some(false), None, None, Nullable::Keep))
+        .unwrap();
+    assert_eq!(
+        (
+            d.rate_window.enabled,
+            d.rate_window.start,
+            d.rate_window.end
+        ),
+        (false, 1380, 360)
+    );
+    assert_eq!(d.rate_window.total_rate_limit, Some(MIN_RATE_LIMIT_BPS));
+    // 시작만 바꿔 끝과 같아지는 패치·끝만 바꿔 시작과 같아지는 패치·둘을 같게 주는 패치
+    for p in [
+        window_patch(None, Some(360), None, Nullable::Keep),
+        window_patch(None, None, Some(1380), Nullable::Keep),
+        window_patch(Some(true), Some(60), Some(60), Nullable::Set(3 * MB)),
+        window_patch(None, Some(1440), None, Nullable::Keep),
+        window_patch(None, None, Some(u16::MAX), Nullable::Keep),
+    ] {
+        let e = svc.update(p.clone()).unwrap_err();
+        assert_eq!(e.code, ErrorCode::InvalidInput, "{p:?}");
+    }
+    let d = svc.get();
+    assert_eq!(
+        d.rate_window,
+        RateWindowDto {
+            enabled: false,
+            start: 1380,
+            end: 360,
+            total_rate_limit: Some(MIN_RATE_LIMIT_BPS)
+        },
+        "거부된 패치는 아무 칸도 바꾸지 않는다"
+    );
+    // 시작·끝을 함께 바꾸면 한쪽만 볼 때 같아지는 값도 된다(결과만 본다), null은 시간대 값 끔
+    let d = svc
+        .update(window_patch(None, Some(360), Some(1380), Nullable::Clear))
+        .unwrap();
+    assert_eq!(
+        (
+            d.rate_window.start,
+            d.rate_window.end,
+            d.rate_window.total_rate_limit
+        ),
+        (360, 1380, None)
+    );
+    // 파일에 남는다
+    let again = open(t.path());
+    assert_eq!(again.get().rate_window, d.rate_window);
+}
+
+/// 프런트가 보내는 JSON: 칸마다 선택, `totalRateLimit`은 키 없음·`null`·숫자를 구분한다.
+#[test]
+fn rate_window_patch_json_from_frontend() {
+    let p: SettingsPatch = serde_json::from_str(r#"{"rateWindow":{"enabled":true}}"#).unwrap();
+    assert_eq!(
+        p.rate_window,
+        Some(RateWindowPatch {
+            enabled: Some(true),
+            ..Default::default()
+        })
+    );
+    let p: SettingsPatch =
+        serde_json::from_str(r#"{"rateWindow":{"start":60,"totalRateLimit":null}}"#).unwrap();
+    assert_eq!(
+        p.rate_window,
+        Some(RateWindowPatch {
+            start: Some(60),
+            total_rate_limit: Nullable::Clear,
+            ..Default::default()
+        })
+    );
+    let p: SettingsPatch = serde_json::from_str(r#"{}"#).unwrap();
+    assert_eq!(p.rate_window, None);
+}
+
+/// AC-F7-07: 경계 전후 knob(시작 포함·끝 제외), 작업마다 상한은 그대로, 저장 직후 effective.
+#[tokio::test(start_paused = true)]
+async fn rate_window_knob_follows_local_time() {
+    let h = Harness::new(1);
+    let t = TempDir::new().unwrap();
+    let svc = open(t.path());
+    night_window(&svc, &h.mgr);
+    // 오프셋을 아직 못 받았으면 꺼짐 취급(저장값)
+    assert_eq!(h.mgr.rate_limits(), (Some(8 * MB), Some(MB)));
+    assert_eq!(svc.apply_rate_limits_at(&h.mgr, at(15, 0, 0)), Some(8 * MB));
+    // 서울(+540): 현지 23:00 = 14:00Z, 06:00 = 21:00Z
+    svc.set_local_offset_at(540, &h.mgr, at(13, 59, 59))
+        .unwrap();
+    assert_eq!(h.mgr.rate_limits(), (Some(8 * MB), Some(MB)));
+    for (now, want) in [
+        (at(13, 59, 59), 8 * MB),
+        (at(14, 0, 0), 2 * MB),
+        (at(20, 59, 59), 2 * MB),
+        (at(21, 0, 0), 8 * MB),
+    ] {
+        assert_eq!(svc.apply_rate_limits_at(&h.mgr, now), Some(want), "{now}");
+        assert_eq!(h.mgr.rate_limits(), (Some(want), Some(MB)), "{now}");
+    }
+    // 저장 직후 effective: 시간대 안에서 저장값을 바꿔도 knob은 시간대 값, 시간대를 끄면 바로 저장값
+    let d = svc
+        .update_and_apply_at(
+            SettingsPatch {
+                total_rate_limit: Nullable::Set(9 * MB),
+                ..patch()
+            },
+            &h.mgr,
+            at(15, 0, 0),
+        )
+        .unwrap();
+    assert_eq!(d.total_rate_limit, Some(9 * MB), "DTO는 저장값");
+    assert_eq!(h.mgr.rate_limits(), (Some(2 * MB), Some(MB)));
+    svc.update_and_apply_at(
+        window_patch(Some(false), None, None, Nullable::Keep),
+        &h.mgr,
+        at(15, 0, 0),
+    )
+    .unwrap();
+    assert_eq!(h.mgr.rate_limits(), (Some(9 * MB), Some(MB)));
+    // 시간대 값 끔(null) + 안 → 합계 상한 없음
+    svc.update_and_apply_at(
+        window_patch(Some(true), None, None, Nullable::Clear),
+        &h.mgr,
+        at(15, 0, 0),
+    )
+    .unwrap();
+    assert_eq!(h.mgr.rate_limits(), (None, Some(MB)));
+}
+
+/// AC-F7-08(셸 몫): 같은 UTC 시각에 오프셋마다 판정, 범위 밖 오프셋은 거부되고 앞 값이 남는다, 서머타임 전환일 1행.
+#[tokio::test(start_paused = true)]
+async fn rate_window_offsets_table() {
+    let h = Harness::new(1);
+    let t = TempDir::new().unwrap();
+    let svc = open(t.path());
+    // 02:00~03:00 1MB/s, 저장값 끔
+    svc.update_and_apply_at(
+        window_patch(Some(true), Some(120), Some(180), Nullable::Set(MB)),
+        &h.mgr,
+        DAY0,
+    )
+    .unwrap();
+    let now = at(6, 30, 0);
+    for (offset, want) in [
+        (0, None),        // 06:30
+        (540, None),      // 15:30
+        (-300, None),     // 01:30
+        (-240, Some(MB)), // 02:30
+        (-270, Some(MB)), // 02:00(시작 포함)
+        (-330, None),     // 01:00
+        (-210, None),     // 03:00(끝 제외)
+    ] {
+        svc.set_local_offset_at(offset, &h.mgr, now).unwrap();
+        assert_eq!(h.mgr.rate_limits().0, want, "{offset}");
+    }
+    for bad in [841, -841, i32::MAX, i32::MIN] {
+        let e = svc.set_local_offset_at(bad, &h.mgr, now).unwrap_err();
+        assert_eq!(e.code, ErrorCode::InvalidInput, "{bad}");
+    }
+    assert_eq!(
+        svc.apply_rate_limits_at(&h.mgr, now),
+        None,
+        "앞 값(-210)이 남는다"
+    );
+    svc.set_local_offset_at(840, &h.mgr, now).unwrap();
+    svc.set_local_offset_at(-840, &h.mgr, now).unwrap();
+    // 서머타임 전환일(북미 동부, 07:00Z에 −300 → −240): 03:00~06:00 창
+    svc.update_and_apply_at(
+        window_patch(None, Some(180), Some(360), Nullable::Keep),
+        &h.mgr,
+        DAY0,
+    )
+    .unwrap();
+    svc.set_local_offset_at(-300, &h.mgr, at(6, 59, 59))
+        .unwrap();
+    assert_eq!(h.mgr.rate_limits().0, None, "현지 01:59");
+    // 프런트가 바뀐 오프셋을 보낸다(visibilitychange·60초 주기)
+    svc.set_local_offset_at(-240, &h.mgr, at(7, 0, 0)).unwrap();
+    assert_eq!(h.mgr.rate_limits().0, Some(MB), "현지 03:00");
+}
+
+/// AC-F7-07: 시간대 적용 중에도 생방송에는 `Throttles`가 붙지 않고, 다른 작업은 시간대 값의 공유 bucket을 쓴다.
+#[tokio::test(start_paused = true)]
+async fn rate_window_never_throttles_live() {
+    let h = Harness::new(2);
+    let t = TempDir::new().unwrap();
+    let svc = open(t.path());
+    night_window(&svc, &h.mgr);
+    svc.set_local_offset_at(540, &h.mgr, at(15, 0, 0)).unwrap();
+    assert_eq!(h.mgr.rate_limits(), (Some(2 * MB), Some(MB)));
+    h.enqueue("v");
+    h.enqueue_live("l");
+    until("두 요청", || h.fake.download_requests().len() == 2).await;
+    let reqs = h.fake.download_requests();
+    let v = reqs.iter().find(|r| r.output == h.output("v")).unwrap();
+    let l = reqs.iter().find(|r| r.output != h.output("v")).unwrap();
+    assert!(l.throttle.is_unlimited(), "생방송은 제한하지 않는다");
+    assert_eq!(
+        v.throttle.shared.as_ref().unwrap().rate(),
+        std::num::NonZeroU64::new(2 * MB)
+    );
+    // 경계를 지나면 받는 중인 작업의 공유 bucket도 바뀐다
+    svc.apply_rate_limits_at(&h.mgr, at(21, 0, 0));
+    assert_eq!(
+        v.throttle.shared.as_ref().unwrap().rate(),
+        std::num::NonZeroU64::new(8 * MB)
+    );
+    assert!(l.throttle.is_unlimited());
 }

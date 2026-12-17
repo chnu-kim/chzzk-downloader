@@ -891,6 +891,7 @@ JS 타이머·Rust 셸이 쓰는 값이다. 이름과 값의 단일 원천은 �
 | `HIGHLIGHT_MS` | 1000 | [취향] | `timing.ts` | 새 항목 `--accent-soft` 강조(`patterns.md` §1.2) | app.md §8.10 |
 | `COPIED_LABEL_MS` | 2000 | [취향] | `timing.ts` | "복사했어요" 라벨 전환 | D37 |
 | `ETA_REFRESH_MS` | 1000 | [취향] | `timing.ts` | 속도·남은 시간 갱신 | D50 |
+| `LOCAL_OFFSET_RESEND_MS` | 60000 | [잠정] | `timing.ts` | 현지 시간대 오프셋을 셸에 다시 보내는 주기(시작·`visibilitychange`와 함께, 시간대별 속도 제한 판정, f7 DC-F7.10) | 근거 없음. 서머타임 전환 뒤 늦어도 이 시간 안에 판정이 맞는다. ADR-0009 묶음(AF-16) |
 | `AUTH_CHECK_TIMEOUT_MS` | 40000 | [잠정] | `timing.ts` + Rust | 로그인 상태 확인 상한(`auth.checking.body`의 `{secs}`) | 현재 코드 값. `patterns.md` §13 |
 | `DELEGATION_RECHECK_MIN_GAP_MS` | 300000 | [잠정] | Rust | 맡은 채널 판정 직전 자동 확인 간격(`delegation.md` §9.4) | 근거 없음. ADR-0009 묶음 |
 | `PENDING_STUCK_REMAINING_SECS` | 510 | 기존 코드 | 지금 `app/src/lib/auth.ts`(DT15 대상 밖). 적용 단계 (a)에서 다른 §14 상수와 함께 `timing.ts`로 옮긴다 | 로그인 대기 화면의 stuck 안내·[다시 로그인]이 나오는 남은 시간(10분 기한에서 90초 지남, `patterns.md` §13) | `app.md` 구현 중 변경 65 (라)·66 (나), `worker.md` 88 (바) |

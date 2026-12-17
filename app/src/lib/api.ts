@@ -66,6 +66,8 @@ export interface CheckOutputArgs {
 export const appInfo = () => call<AppInfo>('app_info');
 export const getSettings = () => call<SettingsDto>('get_settings');
 export const updateSettings = (patch: SettingsPatch) => call<SettingsDto>('update_settings', { patch });
+/** 현지 시간대 오프셋(분, 현지 − UTC). 시간대별 속도 제한 판정용(f7 DC-F7.10), 로그인 없이 부른다 */
+export const setLocalOffset = (minutes: number) => call<null>('set_local_offset', { minutes });
 export const setNaverCookies = (nidAut: string, nidSes: string) =>
   call<SettingsDto>('set_naver_cookies', { nidAut, nidSes });
 export const clearNaverCookies = () => call<SettingsDto>('clear_naver_cookies');

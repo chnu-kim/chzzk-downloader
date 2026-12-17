@@ -1049,6 +1049,31 @@ fn open_commands_are_known_commands() {
     }
 }
 
+/// 현지 오프셋(f7 DC-F7.10·F7.14, AC-F7-16): 로그인 전에도 부르고(허용 목록), 정수 분만 받으며, 범위 밖은 invalidInput이다.
+#[test]
+fn set_local_offset_is_open_and_checks_its_argument() {
+    let worker = worker_server(None);
+    let f = fixture_auth(&worker);
+    assert_eq!(
+        invoke(&f.main, "set_local_offset", json!({ "minutes": 540 })).unwrap(),
+        Value::Null
+    );
+    invoke(&f.main, "set_local_offset", json!({ "minutes": -300 })).unwrap();
+    let e = invoke(&f.main, "set_local_offset", json!({ "minutes": 2000 })).unwrap_err();
+    assert_eq!(e["code"], json!("invalidInput"));
+    for bad in [
+        json!({}),
+        json!({ "minutes": "540" }),
+        json!({ "minutes": 1.5 }),
+    ] {
+        let e = invoke(&f.main, "set_local_offset", bad)
+            .unwrap_err()
+            .to_string();
+        assert!(!e.contains("not allowed"), "{e}");
+        assert!(e.contains("minutes"), "{e}");
+    }
+}
+
 #[test]
 fn gated_commands_reject_before_sign_in() {
     let worker = worker_server(None);

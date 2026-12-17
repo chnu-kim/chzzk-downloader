@@ -57,6 +57,8 @@ const settings: SettingsDto = {
   notifyProblems: false,
   askDownloadFolder: true,
   lastAskFolder: 'D:\\Picked',
+  // 시각은 다른 값과 겹치지 않는 수로 둔다(본문에 나오지 않는지 본다, DC-F7.14)
+  rateWindow: { enabled: true, start: 1381, end: 361, totalRateLimit: 2097152 },
 };
 
 const st = (...s: JobStatus[]) => s.map((status) => ({ status }));
@@ -109,6 +111,7 @@ const GOLDEN = [
   '  notifyCompleted: on',
   '  notifyProblems: off',
   '  askDownloadFolder: on',
+  '  rateWindow: on, totalRateLimit 2097152',
   'time: 2026-10-05T00:00:00.000Z',
 ];
 
@@ -276,6 +279,14 @@ describe('누출 표지(AC-F3-01, DC-F3.1·F3.7)', () => {
     // 경로 설정은 기본 여부만
     expect(text).toContain('  downloadFolder: custom');
     expect(text).toContain('  fileNameTemplate: custom');
+  });
+
+  it('시간대별 속도 제한은 켬 여부·시간대 안 값만, 시작·끝 시각은 싣지 않는다(DC-F7.14, AC-F7-16 진단 몫)', () => {
+    const text = buildAboutReport(full, now);
+    expect(text).not.toMatch(/1381|361|start|end:/);
+    const off = buildAboutReport({ ...full, settings: { ...settings, rateWindow: { enabled: false, start: 1381, end: 361, totalRateLimit: null } } }, now);
+    expect(off.split('\n')).toContain('  rateWindow: off, totalRateLimit none');
+    expect(off).not.toMatch(/1381|361/);
   });
 
   it('쿠키 사용 스위치·저장 여부는 싣지 않는다(DC-F3.1 deny)', () => {

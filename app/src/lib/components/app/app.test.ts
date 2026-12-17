@@ -41,6 +41,7 @@ const settingsDto: SettingsDto = {
   notifyProblems: true,
   askDownloadFolder: false,
   lastAskFolder: null,
+  rateWindow: { enabled: false, start: 480, end: 1200, totalRateLimit: null },
 };
 
 let os: Os = 'windows';
@@ -76,6 +77,7 @@ vi.mock('../../api', () => ({
   subscribeJobs: vi.fn(),
   clipboardLink: vi.fn(),
   onWindowFocus: vi.fn(),
+  setLocalOffset: vi.fn(async () => null),
   onMenuSettings: vi.fn(),
   onMenuAbout: vi.fn(),
   onKeepAwake: vi.fn(),

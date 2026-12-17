@@ -26,7 +26,7 @@
 ### 1.2 하지 않는 것
 - **생방송 녹화는 제한하지 않는다**(§2 결정 R3, §3.5). 받는 속도가 스트림 비트레이트보다 낮으면 서버 playlist 창이 지나가 버려 구멍(`gaps`)이 생긴다.
 - 작업마다 다른 값을 고르는 UI는 두지 않는다. 작업마다 상한은 설정의 **값 하나**를 모든 작업에 똑같이 쓴다(§2 결정 R4).
-- 올리기(업로드) 제한, 시간대별 일정(예: 밤에만 풀기), 네트워크 종류별 값은 만들지 않는다.
+- 올리기(업로드) 제한, 시간대별 일정(예: 밤에만 풀기), 네트워크 종류별 값은 만들지 않는다. **시간대별 일정은 구현 중 변경 8로 대체됐다**(합계 상한 하나만 시간대에 따라 바꾼다).
 - 채팅 받기(`collect_chat`), 앱 업데이트 받기(`crates/shell/src/update.rs:367`), API·playlist·init 요청은 제한하지 않는다(§3.4).
 - 작업을 더 늦게 시작해 대역폭을 맞추는 큐 정책은 바꾸지 않는다. 동시 작업 수(`max_parallel_downloads`)는 그대로 별개의 설정이다.
 
@@ -132,7 +132,7 @@ pub throttle: Throttles,
   `JobRecord::to_request`(`crates/shell/src/jobs.rs:125-137`)는 `throttle: Throttles::default()`를 넣는다. jobs.json에는 아무것도 쓰지 않는다.
 - knob은 꺼진 상태로도 늘 붙인다. 그래야 받는 중에 켜도 다음 조각부터 걸린다(R5).
 - `DownloadManager::set_rate_limits(total: Option<u64>, job: Option<u64>)`를 더한다. knob 둘을 `set`하고 끝난다. 상태 잠금을 잡지 않는다(knob은 원자값이다).
-- `SettingsService::update_and_apply`(`crates/shell/src/services.rs:337-348`)가 `set_max_parallel` 바로 옆에서, 같은 `ops` 잠금 안에서 `set_rate_limits`를 부른다. 그래서 "매니저 값 = 마지막으로 저장된 값"이 그대로 성립한다(`:337-338`의 주석).
+- `SettingsService::update_and_apply`(`crates/shell/src/services.rs:337-348`)가 `set_max_parallel` 바로 옆에서, 같은 `ops` 잠금 안에서 `set_rate_limits`를 부른다. 그래서 "매니저 값 = 마지막으로 저장된 값"이 그대로 성립한다(`:337-338`의 주석). 합계 상한은 구현 중 변경 8부터 "마지막으로 저장된 값의 지금 시각 effective"다.
 - 앱 시작 때 매니저를 만드는 곳(`ManagerConfig`를 채우는 곳)은 저장된 설정 값을 넘긴다.
 
 ### 3.4 엔진 seam(빠짐없이)
@@ -397,3 +397,4 @@ core dev-dependency tokio에 `test-util`이 없다(`crates/core/Cargo.toml:28`).
 5. **(RL-2) 설정 파일에 끈 상태는 `null`로 적는다**(`skip_serializing_if` 없음). `last_url` 등 다른 `Option` 필드와 같은 모양이고, 설정 JSON을 통째로 비교하는 golden이 없어 깨지는 것이 없다.
 6. **(RL-3) 프리셋·덧칸 로직은 `app/src/lib/rateLimit.ts`에 순수 함수로 뒀다**(`rateLimitOptions`·`rateLimitToStored`·`rateLimitFromStored`). §10.5의 vitest 세 가지를 컴포넌트 없이도 단위로 확인하기 위해서다. 낭독용 단위는 `Select` 옵션에 `label`만 있어 주지 못했다(§6.2가 허용한 "못 주면 그대로").
 7. **(리뷰 반영, 2026-10-18) 호출 전체 대기 상한과 덧칸 라벨.** ① `THROTTLE_MAX_WAIT`는 bucket 하나가 아니라 `Throttles::consume` 한 번의 전체 대기에 건다(§3.2·§9 "빚 상한"보다 우선). 두 bucket에 같은 마감 상한(`cap`)을 주고, 받는 중 값을 낮춰 다시 계산한 마감도 `cap`으로 자른다(core.md 77). ② 덧칸 라벨(§6.1)이 프리셋 라벨과 같아지면(1000 진법의 1,048,576이 둘 다 "1.0MB/s") 덧칸만 `formatFileSize` 표기(`1.05MB/s`)로 구별한다(app.md 94). 숫자·단위는 `bytes.ts`만 만든다는 규칙(content.md W5)은 그대로다. ③ 읽기 제한 증거 테스트를 원시 TCP 서버 기반으로 바꿨다(core.md 77).
+8. **(시간대별 속도 제한, 2026-12-17, UI 개편 F7-M1, `feat`, 결정 DC-F7.2·F7.3·F7.10, AF-18)** §1.2 "시간대별 일정은 만들지 않는다"를 대체한다. 설정 `rateWindow: { enabled, start, end, totalRateLimit }`(시각은 현지 자정부터 분, `[start, end)`, 자정 넘김 허용, 요일 없음, 기본 꺼짐)이 켜져 있고 현지 시각이 그 안이면 **합계 상한 knob만** 시간대 값으로 바뀐다. 작업마다 상한·생방송 제외(§3.5)·최소값(§4, `normalize_rate_limit`)은 그대로다. 매니저 규칙 "매니저 값 = 마지막 저장값"은 "합계 knob = effective(저장값, 현지 시각), 작업 knob = 저장값"으로 바뀐다. 저장 때(`update_and_apply`)도, 셸 틱(`RATE_WINDOW_TICK` 1초, 경계 뒤 2초 안)마다도 같은 잠금 안에서 다시 맞춘다. 현지 시각은 프런트가 보내는 오프셋(`set_local_offset`)으로 계산하고, 아직 못 받았으면 시간대 꺼짐 취급이다. 자세한 배선은 app.md 구현 중 변경 147.

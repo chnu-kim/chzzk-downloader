@@ -47,6 +47,8 @@ export type * from "./PlaybackKind";
 export type * from "./PreviewName";
 export type * from "./ProgressDto";
 export type * from "./QualityDto";
+export type * from "./RateWindowDto";
+export type * from "./RateWindowPatch";
 export type * from "./RecentKind";
 export type * from "./RecentVodDto";
 export type * from "./RequestKind";

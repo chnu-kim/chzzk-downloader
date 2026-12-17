@@ -168,6 +168,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
             commands::watch_open,
             commands::watch_close,
             commands::open_content_page,
+            commands::set_local_offset,
         ]);
     move |invoke: Invoke<R>| {
         let verdict = {
@@ -187,6 +188,21 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         }
         inner(invoke)
     }
+}
+
+/// 시간대별 속도 제한(f7 DC-F7.3): `RATE_WINDOW_TICK`마다 지금 현지 시각으로 합계 상한을 다시 맞춘다.
+/// 경계를 지나면 다음 틱(1초 안)에 받는 중인 작업에도 반영된다. 오프셋을 아직 못 받았으면 저장값 그대로다
+pub fn spawn_rate_window<R: Runtime>(handle: AppHandle<R>) {
+    tauri::async_runtime::spawn(async move {
+        let mut iv = tokio::time::interval(chzzk_shell::services::RATE_WINDOW_TICK);
+        iv.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            iv.tick().await;
+            if let Some(app) = handle.try_state::<App>() {
+                app.apply_rate_limits();
+            }
+        }
+    });
 }
 
 /// 로그인 상태 전달(프런트 `auth-changed`·자동 이어받기)과 타이머(시작 갱신·재확인·절전 복귀)를 띄운다(구현 중 변경 56)
@@ -702,6 +718,8 @@ fn setup<R: Runtime>(
     };
     app.manage(StatusState::new(guard));
     spawn_status(app.handle().clone());
+    // 시간대별 속도 제한: 경계를 지나면 합계 상한을 다시 맞춘다(f7 DC-F7.3 "2초 안")
+    spawn_rate_window(app.handle().clone());
     // Windows 릴리스: WebView2 브라우저 단축키·자동완성을 끈다(debug는 건너뛴다)
     #[cfg(windows)]
     if let Some(w) = app.get_webview_window("main") {

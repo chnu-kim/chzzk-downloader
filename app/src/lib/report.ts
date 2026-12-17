@@ -95,6 +95,8 @@ export const SETTINGS_REPORT_CLASS = {
   askDownloadFolder: 'allow',
   // 묻기 창에서 고른 폴더 경로는 싣지 않는다(DC-F5.9)
   lastAskFolder: 'deny',
+  // 시간대별 속도 제한은 켬 여부·시간대 안 값만 싣고 시작·끝 시각은 뺀다(DC-F7.14·F3.10)
+  rateWindow: 'derived',
 } as const satisfies SettingsReportTable;
 
 type KeysOf<C extends SettingsReportClass> = {
@@ -110,10 +112,14 @@ type NotScalar<K extends keyof SettingsDto> =
 const allowIsScalar: [{ [K in AllowKey]: NotScalar<K> }[AllowKey]] extends [never] ? true : false = true;
 void allowIsScalar;
 
-/** derived 키는 값 대신 기본인지 여부(`default`/`custom`)만 낸다. null이면 기본이다(DTO 정의) */
-const DERIVED: { [K in DerivedKey]: (v: SettingsDto[K]) => 'default' | 'custom' } = {
+/**
+ * derived 키는 값 대신 값에서 꺼낸 것만 낸다. 자유 글 둘은 기본인지 여부(`default`/`custom`, null이면 기본, DTO 정의),
+ * 시간대(`rateWindow`)는 `<켬 on/off>, totalRateLimit <값|none>`이다(시각 `start`·`end`는 싣지 않는다, DC-F7.14)
+ */
+const DERIVED: { [K in DerivedKey]: (v: SettingsDto[K]) => string } = {
   downloadFolder: (v) => (v === null ? 'default' : 'custom'),
   fileNameTemplate: (v) => (v === null ? 'default' : 'custom'),
+  rateWindow: (v) => `${onOff(v.enabled)}, totalRateLimit ${settingValue(v.totalRateLimit)}`,
 };
 
 /** 작업 상태 순서(작업 줄은 이 순서로 0이 아닌 상태만, R5). `JobStatus`가 늘면 tsc가 실패한다 */

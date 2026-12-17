@@ -36,6 +36,7 @@ const dto: SettingsDto = {
   notifyProblems: true,
   askDownloadFolder: false,
   lastAskFolder: null,
+  rateWindow: { enabled: false, start: 480, end: 1200, totalRateLimit: null },
 };
 
 const disabled = {
@@ -76,6 +77,7 @@ vi.mock('./lib/api', () => ({
   clipboardLink: vi.fn(async () => null),
   onCloseRequested: vi.fn(async () => () => {}),
   onWindowFocus: vi.fn(async () => () => {}),
+  setLocalOffset: vi.fn(async () => null),
   onMenuSettings: vi.fn(async () => () => {}),
   onMenuAbout: vi.fn(async () => () => {}),
   onKeepAwake: vi.fn(async () => () => {}),

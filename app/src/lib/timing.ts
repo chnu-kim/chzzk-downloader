@@ -15,6 +15,8 @@ export const HIGHLIGHT_MS = 1000;
 export const COPIED_LABEL_MS = 2000;
 /** 속도·남은 시간 갱신 간격 */
 export const ETA_REFRESH_MS = 1000;
+/** 현지 시간대 오프셋을 셸에 다시 보내는 주기(f7 DC-F7.10, 시간대별 속도 제한 판정) */
+export const LOCAL_OFFSET_RESEND_MS = 60000;
 /** 로그인 상태 확인 상한(auth.checking.body 의 {secs}) */
 export const AUTH_CHECK_TIMEOUT_MS = 40000;
 /** 로그인 대기 화면의 stuck 안내·[다시 로그인]이 나오는 남은 시간(10분 기한에서 90초 지남) */

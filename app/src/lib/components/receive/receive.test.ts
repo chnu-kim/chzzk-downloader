@@ -73,6 +73,7 @@ const settingsDto: SettingsDto = {
   notifyProblems: true,
   askDownloadFolder: false,
   lastAskFolder: null,
+  rateWindow: { enabled: false, start: 480, end: 1200, totalRateLimit: null },
 };
 
 function appError(code: AppError['code'], over: Partial<AppError> = {}): AppError {

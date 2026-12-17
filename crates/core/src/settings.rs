@@ -124,6 +124,78 @@ pub struct UserSettings {
     /// 문자열이 아닌 값·빈 문자열은 `None`으로 읽는다(있는 폴더인지는 창을 열 때 셸이 본다).
     #[serde(deserialize_with = "lenient_path")]
     pub last_ask_folder: Option<PathBuf>,
+    /// 시간대별 속도 제한(기능 f7 DC-F7.2). 키 없음·객체가 아닌 값은 꺼짐(기본값)으로 읽는다.
+    #[serde(deserialize_with = "rate_window_or_default")]
+    pub rate_window: RateWindow,
+}
+
+/// 하루의 분 수(시간대 시작·끝 값의 범위는 `0..MINUTES_PER_DAY`).
+pub const MINUTES_PER_DAY: u16 = 1440;
+
+/// 시간대 시작 기본값(자정부터 분, 08:00). 끝 기본값과 함께 직접 선례(qBittorrent 일정 기본 08:00~20:00)를 따른다
+/// (app.md 구현 중 변경 147). 끈 상태에서도 값은 남는다(DC-F7.2).
+pub const DEFAULT_RATE_WINDOW_START: u16 = 8 * 60;
+
+/// 시간대 끝 기본값(자정부터 분, 20:00, 끝은 포함하지 않는다).
+pub const DEFAULT_RATE_WINDOW_END: u16 = 20 * 60;
+
+/// 시간대별 속도 제한(f7 DC-F7.2·F7.3): 하루 시간대 하나 `[start, end)`(자정을 넘을 수 있다, 요일 없음) 안에서는
+/// 전체 합계 상한을 `total_rate_limit`으로 바꾼다. 작업마다 상한은 그대로다. 끄기(`enabled = false`)는 값을 지우지 않는다.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RateWindow {
+    /// 켜짐 여부(기본 꺼짐). 불리언이 아닌 값은 꺼짐으로 읽는다.
+    #[serde(deserialize_with = "lenient_or_default")]
+    pub enabled: bool,
+    /// 시작(자정부터 분, 포함). `0..1440` 밖·정수가 아닌 값은 기본값으로 읽는다.
+    #[serde(deserialize_with = "window_start_or_default")]
+    pub start: u16,
+    /// 끝(자정부터 분, 제외). 규칙은 `start`와 같다. `start > end`는 자정을 넘는 구간이다.
+    #[serde(deserialize_with = "window_end_or_default")]
+    pub end: u16,
+    /// 시간대 안 전체 합계 상한(바이트/초, `None` = 끔). 규칙은 `total_rate_limit`과 같다(`normalize_rate_limit`).
+    #[serde(deserialize_with = "rate_limit_or_off")]
+    pub total_rate_limit: Option<u64>,
+}
+
+impl Default for RateWindow {
+    fn default() -> Self {
+        RateWindow {
+            enabled: false,
+            start: DEFAULT_RATE_WINDOW_START,
+            end: DEFAULT_RATE_WINDOW_END,
+            total_rate_limit: None,
+        }
+    }
+}
+
+impl RateWindow {
+    /// 매니저 합계 knob에 넣을 값(DC-F7.3): 켜져 있고 현지 시각(자정부터 분)이 시간대 안이면 시간대 값,
+    /// 아니면 저장값 `saved`. 현지 시각을 모르면(`None`, 프런트가 오프셋을 아직 안 보냄) 꺼짐 취급이다(DC-F7.10).
+    pub fn effective_total(&self, saved: Option<u64>, local_minute: Option<u16>) -> Option<u64> {
+        match local_minute {
+            Some(m) if self.enabled && in_window(self.start, self.end, m) => self.total_rate_limit,
+            _ => saved,
+        }
+    }
+}
+
+/// 현지 시각 `minute`(자정부터 분)이 시간대 `[start, end)` 안인가(DC-F7.2). 시작 포함·끝 제외이고
+/// `start > end`면 자정을 넘는 구간이다. `start == end`는 화면·패치가 만들지 못하는 값이라(손으로 고친 파일뿐)
+/// 빈 구간으로 본다(늘 밖 = 저장값, 저절로 제한이 걸리지 않는 쪽).
+pub fn in_window(start: u16, end: u16, minute: u16) -> bool {
+    if start <= end {
+        start <= minute && minute < end
+    } else {
+        minute >= start || minute < end
+    }
+}
+
+/// UTC 초와 현지 오프셋(분, 현지 − UTC: 서울 +540, 뉴욕 표준시 −300)으로 현지 시각(자정부터 분)을 낸다(DC-F7.10).
+pub fn local_minute_of_day(utc_secs: i64, offset_minutes: i32) -> u16 {
+    let m = utc_secs.div_euclid(60) + i64::from(offset_minutes);
+    // rem_euclid 결과는 0..1440이라 u16에 들어간다
+    m.rem_euclid(i64::from(MINUTES_PER_DAY)) as u16
 }
 
 /// 앱 안 글자 크기(×1 / ×1.3 / ×2.0, system/foundations.md §3.2). 직렬화 값은 `data-text-scale` 값과 같다
@@ -185,6 +257,7 @@ impl Default for UserSettings {
             notify_problems: true,
             ask_download_folder: false,
             last_ask_folder: None,
+            rate_window: RateWindow::default(),
         }
     }
 }
@@ -339,6 +412,46 @@ where
     Ok(v.as_ref()
         .and_then(serde_json::Value::as_u64)
         .and_then(normalize_rate_limit))
+}
+
+/// 시간대 객체: JSON 객체만 받는다(배열은 serde가 필드 순서로 읽어 버리므로 미리 거른다). 그 밖은 기본값.
+fn rate_window_or_default<'de, D>(d: D) -> Result<RateWindow, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let v = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(v.filter(serde_json::Value::is_object)
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default())
+}
+
+/// 시간대 시작·끝 한 칸: `0..1440`의 정수만 받고 그 밖의 값은 `fallback`.
+fn window_minute(v: Option<serde_json::Value>, fallback: u16) -> u16 {
+    v.as_ref()
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|n| u16::try_from(n).ok())
+        .filter(|&n| n < MINUTES_PER_DAY)
+        .unwrap_or(fallback)
+}
+
+fn window_start_or_default<'de, D>(d: D) -> Result<u16, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(window_minute(
+        Option::<serde_json::Value>::deserialize(d)?,
+        DEFAULT_RATE_WINDOW_START,
+    ))
+}
+
+fn window_end_or_default<'de, D>(d: D) -> Result<u16, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(window_minute(
+        Option::<serde_json::Value>::deserialize(d)?,
+        DEFAULT_RATE_WINDOW_END,
+    ))
 }
 
 /// 최근 VOD에 넣는다. 같은 URL은 지우고 맨 앞에 넣은 뒤 5개로 자른다. `last_url`도 바꾼다.
@@ -933,6 +1046,176 @@ mod tests {
         assert_eq!(json["lastAskFolder"], serde_json::json!("/v/picked"));
         assert_eq!(parse(&serde_json::to_vec(&v).unwrap()).unwrap(), v);
         assert_eq!(d.schema_version, SCHEMA_VERSION);
+    }
+
+    /// 시간대별 속도 제한(f7 DC-F7.2, AC-F7-06): 키 없음 → 꺼짐(기본 08:00~20:00, 시간대 값 끔), 잘못된 값은 칸마다
+    /// 기본값(파일은 깨지지 않고 다른 키는 남는다), 시간대 값도 `normalize_rate_limit` 하한, 왕복, 형식 버전 그대로.
+    #[test]
+    fn rate_window_key_default_and_lenient() {
+        let d = UserSettings::default();
+        assert_eq!(
+            d.rate_window,
+            RateWindow {
+                enabled: false,
+                start: 480,
+                end: 1200,
+                total_rate_limit: None
+            }
+        );
+        // 키 없음·객체가 아닌 값 → 기본값
+        for raw in [
+            "",
+            r#","rateWindow":null"#,
+            r#","rateWindow":true"#,
+            r#","rateWindow":"22:00""#,
+            r#","rateWindow":[1,2]"#,
+            r#","rateWindow":{}"#,
+        ] {
+            let s = parse(format!(r#"{{"downloadFolder":"/x"{raw}}}"#).as_bytes())
+                .unwrap_or_else(|e| panic!("{raw}: {e}"));
+            assert_eq!(s.rate_window, RateWindow::default(), "{raw}");
+            assert_eq!(s.download_folder.as_deref(), Some(Path::new("/x")), "{raw}");
+        }
+        // 칸마다 너그럽게: 다른 칸은 남는다
+        for (raw, want) in [
+            (
+                r#"{"enabled":true,"start":1320,"end":360,"totalRateLimit":2000000}"#,
+                (true, 1320, 360, Some(2_000_000)),
+            ),
+            (
+                r#"{"enabled":"yes","start":1320,"end":360}"#,
+                (false, 1320, 360, None),
+            ),
+            (
+                r#"{"enabled":true,"start":1440,"end":-1}"#,
+                (true, 480, 1200, None),
+            ),
+            (
+                r#"{"enabled":true,"start":"60","end":1.5}"#,
+                (true, 480, 1200, None),
+            ),
+            (
+                r#"{"enabled":true,"start":0,"end":1439,"totalRateLimit":1}"#,
+                (true, 0, 1439, Some(MIN_RATE_LIMIT_BPS)),
+            ),
+            (
+                r#"{"enabled":true,"totalRateLimit":0}"#,
+                (true, 480, 1200, None),
+            ),
+            (
+                r#"{"enabled":true,"totalRateLimit":"5000000"}"#,
+                (true, 480, 1200, None),
+            ),
+            (
+                r#"{"enabled":false,"start":60,"end":120,"totalRateLimit":3000000}"#,
+                (false, 60, 120, Some(3_000_000)),
+            ),
+        ] {
+            let s = parse(format!(r#"{{"downloadFolder":"/x","rateWindow":{raw}}}"#).as_bytes())
+                .unwrap_or_else(|e| panic!("{raw}: {e}"));
+            let w = &s.rate_window;
+            assert_eq!(
+                (w.enabled, w.start, w.end, w.total_rate_limit),
+                want,
+                "{raw}"
+            );
+            assert_eq!(s.download_folder.as_deref(), Some(Path::new("/x")), "{raw}");
+        }
+        // 왕복(끈 상태도 값이 남는다)
+        let v = UserSettings {
+            rate_window: RateWindow {
+                enabled: false,
+                start: 1380,
+                end: 420,
+                total_rate_limit: Some(4_000_000),
+            },
+            ..Default::default()
+        };
+        let json = serde_json::to_value(&v).unwrap();
+        assert_eq!(
+            json["rateWindow"],
+            serde_json::json!({"enabled": false, "start": 1380, "end": 420, "totalRateLimit": 4000000})
+        );
+        assert_eq!(parse(&serde_json::to_vec(&v).unwrap()).unwrap(), v);
+        assert_eq!(d.schema_version, SCHEMA_VERSION);
+    }
+
+    /// `in_window` 표(AC-F7-06): 시작 포함·끝 제외·자정 넘김, 같은 값은 빈 구간.
+    #[test]
+    fn in_window_table() {
+        for (start, end, minute, want) in [
+            // 같은 날 구간 08:00~20:00
+            (480, 1200, 479, false),
+            (480, 1200, 480, true),
+            (480, 1200, 1199, true),
+            (480, 1200, 1200, false),
+            (480, 1200, 0, false),
+            // 자정 넘김 23:00~06:00
+            (1380, 360, 1379, false),
+            (1380, 360, 1380, true),
+            (1380, 360, 1439, true),
+            (1380, 360, 0, true),
+            (1380, 360, 359, true),
+            (1380, 360, 360, false),
+            (1380, 360, 720, false),
+            // 자정에 시작·자정에 끝남
+            (0, 360, 0, true),
+            (0, 360, 360, false),
+            (1320, 0, 1439, true),
+            (1320, 0, 0, false),
+            // 같은 값: 빈 구간
+            (600, 600, 600, false),
+            (600, 600, 599, false),
+        ] {
+            assert_eq!(
+                in_window(start, end, minute),
+                want,
+                "[{start}, {end}) ∋ {minute}"
+            );
+        }
+    }
+
+    /// 합계 knob 값(DC-F7.3·F7.10): 꺼짐 → 저장값, 켬 + 안 → 시간대 값(끔이면 끔), 켬 + 밖 → 저장값, 현지 시각 모름 → 저장값.
+    #[test]
+    fn rate_window_effective_total() {
+        let on = RateWindow {
+            enabled: true,
+            start: 1380,
+            end: 360,
+            total_rate_limit: Some(2_000_000),
+        };
+        let off = RateWindow {
+            enabled: false,
+            ..on.clone()
+        };
+        let saved = Some(8_000_000);
+        assert_eq!(on.effective_total(saved, Some(0)), Some(2_000_000));
+        assert_eq!(on.effective_total(saved, Some(720)), saved);
+        assert_eq!(on.effective_total(saved, None), saved);
+        assert_eq!(off.effective_total(saved, Some(0)), saved);
+        assert_eq!(on.effective_total(None, Some(0)), Some(2_000_000));
+        let unlimited_inside = RateWindow {
+            total_rate_limit: None,
+            ..on
+        };
+        assert_eq!(unlimited_inside.effective_total(saved, Some(0)), None);
+    }
+
+    /// 현지 시각(AC-F7-08): 같은 UTC 초에 오프셋 +540·−300·−240이 내는 분, 날짜 경계·음수 초.
+    #[test]
+    fn local_minute_of_day_offsets() {
+        // 2026-03-08T06:30:00Z(합성 시각)
+        let t = 1_772_951_400;
+        assert_eq!(t % 86_400, 6 * 3600 + 30 * 60);
+        assert_eq!(local_minute_of_day(t, 0), 390);
+        assert_eq!(local_minute_of_day(t, 540), 930);
+        assert_eq!(local_minute_of_day(t, -300), 90);
+        assert_eq!(local_minute_of_day(t, -240), 150);
+        // 전날로 넘어감
+        assert_eq!(local_minute_of_day(t, -420), 1410);
+        assert_eq!(local_minute_of_day(0, -1), 1439);
+        assert_eq!(local_minute_of_day(-60, 0), 1439);
+        assert_eq!(local_minute_of_day(59, 0), 0);
     }
 
     /// 채팅 두 키(chat.md §4.4): 없는 키·모르는 값은 기본값(채팅 꺼짐, 자막은 [잠정] U2 결정 대기 `.ass`). 나머지 키는 남는다.

@@ -48,4 +48,5 @@
     "watch_open",
     "watch_close",
     "open_content_page",
+    "set_local_offset",
 ]

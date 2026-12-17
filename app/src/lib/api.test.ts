@@ -44,7 +44,7 @@ async function record(run: () => Promise<unknown>): Promise<Call[]> {
 
 describe('api.ts', () => {
   it('command 목록을 읽었다', () => {
-    expect(COMMANDS).toHaveLength(46);
+    expect(COMMANDS).toHaveLength(47);
   });
 
   // Channel은 생성 때 IPC 내부를 쓰므로 mockIPC 뒤(호출 안)에서 만든다.
@@ -53,6 +53,7 @@ describe('api.ts', () => {
     [() => api.appInfo(), 'app_info', {}],
     [() => api.getSettings(), 'get_settings', {}],
     [() => api.updateSettings({ maxParallelDownloads: 3 }), 'update_settings', { patch: { maxParallelDownloads: 3 } }],
+    [() => api.setLocalOffset(-300), 'set_local_offset', { minutes: -300 }],
     [() => api.setNaverCookies('a', 'b'), 'set_naver_cookies', { nidAut: 'a', nidSes: 'b' }],
     [() => api.clearNaverCookies(), 'clear_naver_cookies', {}],
     [() => api.importLegacy(null), 'import_legacy', { dir: null }],

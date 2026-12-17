@@ -53,6 +53,12 @@ pub async fn update_settings(state: State<'_, App>, patch: SettingsPatch) -> Res
     state.update_settings(patch)
 }
 
+/// 프런트의 현지 오프셋(분, 현지 − UTC). 시간대별 속도 제한 판정에 쓴다(f7 DC-F7.10). 로그인 없이 부른다(`OPEN_COMMANDS`)
+#[tauri::command]
+pub async fn set_local_offset(state: State<'_, App>, minutes: i32) -> Res<()> {
+    state.set_local_offset(minutes)
+}
+
 #[tauri::command]
 pub async fn set_naver_cookies(
     state: State<'_, App>,

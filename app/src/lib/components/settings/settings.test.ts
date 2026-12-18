@@ -1203,7 +1203,10 @@ describe('설정 구조(DC-74)', () => {
       return n;
     };
     const all = [...document.querySelectorAll('[data-settings-root] details')];
-    expect(all.length).toBe(2);
+    // 쿠키 행 안에는 [값을 찾는 방법] 하나뿐이다. 다른 절의 펼침(정보 절 '복사할 내용', 셸 F3-M4)은 1단이다
+    const cookie = all.find((d) => d.querySelector(':scope > summary')?.textContent?.includes(t('dialog.legacy.item.cookies')));
+    expect(cookie?.querySelectorAll('details').length).toBe(1);
+    expect(all.filter((d) => d !== cookie && !cookie?.contains(d)).every((d) => depth(d) === 1)).toBe(true);
     expect(Math.max(...all.map(depth))).toBe(2);
   });
 });

@@ -128,6 +128,60 @@ export function pointerPress(doc: Document = document) {
   };
 }
 
+const CONTROLS = 'button, a[href], input, select, textarea, [role="radio"], [tabindex]';
+
+/** 붙은 주소 줄 아랫변(edge)을 가로지르는 `.main` 안 글자 줄·조작 요소(주소 줄·바닥 줄 안은 뺀다) */
+function cutItems(main: HTMLElement, edge: number, bar: Element, footer: Element | null): Span[] {
+  const out: Span[] = [];
+  const crosses = (r: DOMRect) => r.width > 1 && r.height > 1 && r.top < edge && r.bottom > edge;
+  const outside = (e: Element) => bar.contains(e) || !!footer?.contains(e);
+  const w = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+  const rg = document.createRange();
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    const p = n.parentElement;
+    if (!p || !n.textContent?.trim() || outside(p)) continue;
+    rg.selectNodeContents(n);
+    for (const r of rg.getClientRects()) if (crosses(r)) out.push({ top: r.top, bottom: r.bottom });
+  }
+  for (const el of main.querySelectorAll(CONTROLS)) {
+    if (outside(el)) continue;
+    const r = el.getBoundingClientRect();
+    if (crosses(r)) out.push({ top: r.top, bottom: r.bottom, slack: 0.5 });
+  }
+  return out;
+}
+
+/**
+ * 쉼 자리 맞추기(UI 개편 MG1): 주소 줄이 붙어 있으면 그 아랫변이 가로지르는 줄을 다 보이거나 다 숨기는 쪽으로 `.main`을 조금 옮긴다(cutShift·alignLoop).
+ * `keep`은 옮긴 뒤에도 띠(주소 줄 아랫변 ~ 붙은 바닥 줄 윗변) 안에 다 남아야 하는 요소다. 키보드 포커스 스크롤 뒤(stickyBars의 focusin, 대상 판단은
+ * alignTarget)와, 포커스가 바닥 줄에 있어 그 판단 밖인 채 코드가 안내를 화면에 맞춘 스크롤 뒤(카드 묻기 멈춤, ResolveCard `focusDownload`)가 부른다.
+ * 실제로 옮긴 횟수를 낸다
+ */
+export function settleCut(main: HTMLElement, keep: HTMLElement | null): number {
+  const bar = main.querySelector<HTMLElement>('.urlbar');
+  if (!bar || !stuck(bar)) return 0;
+  const footer = main.querySelector<HTMLElement>('.card-footer');
+  return alignLoop(
+    () => {
+      const mr = main.getBoundingClientRect();
+      const br = bar.getBoundingClientRect();
+      // 붙어 있을 때만(아직 안 붙었으면 내용이 그 밑으로 들어가지 않았다)
+      if (main.scrollTop <= 0 || Math.abs(br.top - mr.top) >= 1) return 0;
+      const edge = br.bottom;
+      let bandBottom = mr.bottom;
+      if (footer && getComputedStyle(footer).position === 'sticky') {
+        const fr = footer.getBoundingClientRect();
+        if (fr.bottom >= mr.bottom - 1) bandBottom = Math.min(bandBottom, fr.top);
+      }
+      const kr = keep?.getBoundingClientRect();
+      return cutShift(edge, cutItems(main, edge, bar, footer), kr ? { top: kr.top, bottom: kr.bottom } : null, bandBottom, main.scrollTop, main.scrollHeight - main.clientHeight);
+    },
+    (d) => {
+      main.scrollTop += d;
+    },
+  );
+}
+
 /**
  * `.main`에 거는 동작. 머리·주소 줄·바닥 줄의 크기와 창 크기가 바뀔 때마다 다시 재고, 스크롤 때 경계선만 고친다.
  * 카드가 열리고 닫히면(자식이 바뀌면) 지켜볼 요소를 다시 찾는다
@@ -193,51 +247,12 @@ export function stickyBars(main: HTMLElement) {
   // 스크롤이 멈추는 짧은 목록(720×520 카드)에서 그 자리가 화질 줄·구간 줄 가운데였다. 포커스 스크롤 뒤 프레임에서 걸친 줄을
   // 다 보이거나 다 숨기는 쪽으로 조금 옮긴다(cutShift). 포인터를 누르는 동안 생긴 포커스·주소 줄·바닥 줄·메뉴·대화상자 안은 대상 밖(alignTarget)
   let alignFrame = 0;
-  const CONTROLS = 'button, a[href], input, select, textarea, [role="radio"], [tabindex]';
-
-  function cutItems(edge: number, bar: Element, footer: Element | null): Span[] {
-    const out: Span[] = [];
-    const crosses = (r: DOMRect) => r.width > 1 && r.height > 1 && r.top < edge && r.bottom > edge;
-    const outside = (e: Element) => bar.contains(e) || !!footer?.contains(e);
-    const w = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
-    const rg = document.createRange();
-    for (let n = w.nextNode(); n; n = w.nextNode()) {
-      const p = n.parentElement;
-      if (!p || !n.textContent?.trim() || outside(p)) continue;
-      rg.selectNodeContents(n);
-      for (const r of rg.getClientRects()) if (crosses(r)) out.push({ top: r.top, bottom: r.bottom });
-    }
-    for (const el of main.querySelectorAll(CONTROLS)) {
-      if (outside(el)) continue;
-      const r = el.getBoundingClientRect();
-      if (crosses(r)) out.push({ top: r.top, bottom: r.bottom, slack: 0.5 });
-    }
-    return out;
-  }
 
   function alignCut(target: HTMLElement, pressed: boolean) {
     const bar = main.querySelector<HTMLElement>('.urlbar');
     const footer = main.querySelector<HTMLElement>('.card-footer');
     if (!bar || !alignTarget(main, bar, footer, target, pressed)) return;
-    alignLoop(
-      () => {
-        const mr = main.getBoundingClientRect();
-        const br = bar.getBoundingClientRect();
-        // 붙어 있을 때만(아직 안 붙었으면 내용이 그 밑으로 들어가지 않았다)
-        if (main.scrollTop <= 0 || Math.abs(br.top - mr.top) >= 1) return 0;
-        const edge = br.bottom;
-        let bandBottom = mr.bottom;
-        if (footer && getComputedStyle(footer).position === 'sticky') {
-          const fr = footer.getBoundingClientRect();
-          if (fr.bottom >= mr.bottom - 1) bandBottom = Math.min(bandBottom, fr.top);
-        }
-        const tr = target.getBoundingClientRect();
-        return cutShift(edge, cutItems(edge, bar, footer), { top: tr.top, bottom: tr.bottom }, bandBottom, main.scrollTop, main.scrollHeight - main.clientHeight);
-      },
-      (d) => {
-        main.scrollTop += d;
-      },
-    );
+    settleCut(main, target);
   }
 
   function onFocusIn(e: FocusEvent) {

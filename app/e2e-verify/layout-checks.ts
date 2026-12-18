@@ -2121,6 +2121,22 @@ export function installHelpers2(): void {
     }
     out.examined.disclosure = nd;
 
+    /** 가장 가까운 스크롤 영역(내용이 넘쳐 스크롤되는 조상). 없으면 null */
+    const scroller = (el: Element): Element | null => {
+      for (let e = el.parentElement; e; e = e.parentElement) {
+        const cs = getComputedStyle(e);
+        if (/(auto|scroll)/.test(cs.overflowY + cs.overflowX) && (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1)) return e;
+      }
+      return null;
+    };
+    /** 두 상자가 서로 다른 스크롤 영역에 있고, 한쪽만 품은 영역이 그 방향(가로 줄 = 세로 스크롤)으로 스크롤돼 있다 */
+    const scrolledApart = (a: Element, b: Element, o: 'h' | 'v') => {
+      const sa = scroller(a);
+      const sb = scroller(b);
+      if (sa === sb) return false;
+      const moved = (sc: Element | null, other: Element) => !!sc && !sc.contains(other) && (o === 'h' ? sc.scrollTop : sc.scrollLeft) > 0;
+      return moved(sa, b) || moved(sb, a);
+    };
     // 강제 색 이중선
     let nf = 0;
     if (forced) {
@@ -2157,6 +2173,8 @@ export function installHelpers2(): void {
           if (p.o !== q.o || p.el === q.el) continue;
           // 다른 층(고정·sticky 줄과 그 밑으로 스크롤된 내용)은 겹쳐 지나갈 뿐 나란한 테두리가 아니다
           if (posLayer(p.el)?.el !== posLayer(q.el)?.el) continue;
+          // 같은 까닭으로 스크롤된 스크롤 영역 안의 상자와 그 영역 밖의 상자(.main 밖 툴바)도 서로 움직여 지나갈 뿐이다. 스크롤하지 않은(0) 자리의 붙은 두 줄은 그대로 잡는다
+          if (scrolledApart(p.el, q.el, p.o)) continue;
           const gap = Math.max(q.a - p.b, p.a - q.b);
           if (gap <= 0.25 || gap > 3) continue;
           const run = Math.min(p.e, q.e) - Math.max(p.s, q.s);

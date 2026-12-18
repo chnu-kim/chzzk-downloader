@@ -701,8 +701,8 @@ describe('f5 묻기 함수', () => {
     expect(askStops(base, DEFAULT_CHOICES, check({ partial: { bytes: 1, sameJob: true, recording: false } }))).toBe(true);
     expect(askStops(base, DEFAULT_CHOICES, check({ partial: { bytes: 1, sameJob: false, recording: false } }))).toBe(true);
     expect(askStops(base, DEFAULT_CHOICES, check({ partial: { bytes: 1, sameJob: false, recording: true }, freeFileName: 'x (1)' }))).toBe(true);
-    // 정리된 이름이 다르면 truncated와 무관하게 멈춘다
-    expect(askStops(base, DEFAULT_CHOICES, check({ fileName: '다른 이름', truncated: false }))).toBe(true);
+    // 정리된 이름이 다르면 이름 변경 표지(nameChanges)와 무관하게 멈춘다
+    expect(askStops(base, DEFAULT_CHOICES, check({ fileName: '다른 이름', nameChanges: [] }))).toBe(true);
     // 묻기 전이 번호 이름이었으면 새 폴더의 원래 이름은 "다른 이름"이다
     expect(askStops(check(exists), DEFAULT_CHOICES, check())).toBe(true);
     expect(askStops(check(exists), { ...DEFAULT_CHOICES, existing: 'overwrite' }, check())).toBe(false);

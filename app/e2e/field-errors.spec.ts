@@ -141,7 +141,7 @@ test.describe('T18.5 앱 화면(forced): 뒤집기 글자 자리·오류 글 간
     await app.page.emulateMedia({ forcedColors: 'active' });
     await app.open({});
     await app.page.getByRole('button', { name: t('header.settings'), exact: true }).click();
-    await app.page.locator('summary', { hasText: t('settings.advanced') }).click();
+    await app.page.locator('summary', { hasText: t('dialog.legacy.item.cookies') }).click();
     await app.page.getByLabel('NID_AUT', { exact: true }).fill('합성값');
     await app.page.getByRole('button', { name: t('common.save'), exact: true }).last().click();
     const input = app.page.getByLabel('NID_SES', { exact: true });
@@ -216,7 +216,7 @@ test.describe('T18.5 오류 글 간격: 칸 아랫변 → 오류 글 윗변 ≤ 
   test('쿠키 칸 둘 다 필요: NID_SES 칸 아래 오류 글', async ({ app }) => {
     await app.open({});
     await app.page.getByRole('button', { name: t('header.settings'), exact: true }).click();
-    await app.page.locator('summary', { hasText: t('settings.advanced') }).click();
+    await app.page.locator('summary', { hasText: t('dialog.legacy.item.cookies') }).click();
     await app.page.getByLabel('NID_AUT', { exact: true }).fill('합성값');
     await app.page.getByRole('button', { name: t('common.save'), exact: true }).last().click();
     const notice = app.page.locator('#cookie-missing');

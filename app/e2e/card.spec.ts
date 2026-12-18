@@ -160,7 +160,8 @@ test.describe('고정 줄(DC-34)', () => {
 
   // DF-31·T34.1(UI 개편 MG1): 키보드 포커스 스크롤이 문서 끝에서 멈춘 짧은 목록(빈 목록 한 줄)에서도 쉼 자리의 주소 줄 아랫변이
   // 글자 줄·조작 요소를 가로지르지 않는다(걸친 줄은 다 보이거나 다 숨는다). 포커스 요소는 띠 안에 다 보인다
-  for (const slug of ['x-card-name-empty', 'x-card-name-edited', 'x-card-truncated', 'x-card-exists-overwrite', 'x-card-partial-other-fresh']) {
+  // x-card-ask-stopped: 묻기 멈춤 뒤 포커스는 바닥 줄 [받기]이고 코드가 안내를 화면에 맞춘다(ResolveCard focusDownload → settleCut, 세 레인 합치기 뒤)
+  for (const slug of ['x-card-name-empty', 'x-card-name-edited', 'x-card-truncated', 'x-card-exists-overwrite', 'x-card-partial-other-fresh', 'x-card-ask-stopped']) {
     test(`MG1 ${slug}(720×520): 키보드 포커스 뒤 주소 줄 아랫변이 줄을 가로지르지 않는다`, async ({ app }) => {
       await openScene(app, slug, W720);
       const r = await app.page.evaluate(() => {

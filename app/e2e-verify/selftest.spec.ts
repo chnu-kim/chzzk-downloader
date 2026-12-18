@@ -1203,6 +1203,32 @@ test('강제 색 이중선: 테두리 상자 안에 2px 틈으로 붙은 테두�
   expect(plain.findings.filter((f) => f.check === 'forced')).toEqual([]);
 });
 
+test('강제 색 이중선: 스크롤 영역 밖 툴바 아랫변 바로 밑으로 스크롤된 내용 테두리는 잡지 않고, 스크롤하지 않은 같은 자리 쌍둥이는 잡는다(T22.6, 세 레인 합치기 뒤)', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 520 });
+  // 툴바(높이 44, 아랫변 1px) 밑 스크롤 영역. 안쪽 칸 아랫변이 툴바 아랫변 1px 밑에 오도록 둔다
+  const page2 = (cls: string, top: number) =>
+    `<div style="height:44px;box-sizing:border-box;border-bottom:1px solid CanvasText">툴바</div>
+     <div class="sc ${cls}" style="height:300px;overflow:auto"><div style="height:${Math.max(top, 0)}px"></div><input class="field-${cls}" style="display:block;margin-top:${top < 0 ? top : 0}px;box-sizing:border-box;width:600px;height:36px;border:1px solid CanvasText"><div style="height:900px"></div></div>`;
+  await page.emulateMedia({ forcedColors: 'active' });
+  // 스크롤해서 그 자리에 온 칸(아랫변 띠가 툴바 아랫변 1px 밑): 잡지 않는다(서로 움직여 지나감)
+  await run2(page, page2('moved', 200));
+  await page.evaluate(() => {
+    const sc = document.querySelector('.sc')!;
+    const f = document.querySelector('.field-moved')!;
+    sc.scrollTop = f.getBoundingClientRect().bottom - sc.getBoundingClientRect().top - 2;
+  });
+  const moved: Static2Result = await page.evaluate((targets) => window.__vf2.run({ targets }), TARGETS);
+  const bottom = await page.evaluate(() => document.querySelector('.field-moved')!.getBoundingClientRect().bottom);
+  expect(bottom).toBe(46);
+  expect(moved.findings.filter((f) => f.kind === 'double-border' && /field-moved/.test(f.selector))).toEqual([]);
+  expect(moved.examined['forced-double']).toBeGreaterThan(0);
+  // 스크롤 없이 늘 그 자리인 칸(위로 당겨 아랫변 띠가 툴바 아랫변 1px 밑): 잡는다
+  const still = await run2(page, page2('still', -34));
+  expect(await page.evaluate(() => document.querySelector('.field-still')!.getBoundingClientRect().bottom)).toBe(46);
+  expect(hit(still, 'forced', 'double-border', /field-still/)).toBe(true);
+  await page.emulateMedia({ forcedColors: 'none' });
+});
+
 const stepsHtml = (cls: string, olStyle: string, items = ['치지직에서 영상 주소를 복사해 주세요', '위 칸에 붙여넣어 주세요', '화질을 고르고 받아 주세요']) =>
   `<div class="empty ${cls}" style="width:600px;margin:0 auto;text-align:center"><ol class="steps" style="display:flex;gap:8px 24px;margin:0;padding:0;list-style:none;${olStyle}">${items
     .map((s) => `<li style="text-align:start">${s}</li>`)

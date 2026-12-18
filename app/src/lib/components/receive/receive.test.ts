@@ -2999,14 +2999,17 @@ describe('f5 받을 때마다 저장 폴더 묻기', () => {
     await waitFor(() => expect(document.activeElement).toBe(btn));
     await settle();
     expect(api.enqueue).not.toHaveBeenCalled();
-    expect(btn).toHaveAttribute('aria-describedby', BLOCK_REASON_ID.duplicate);
+    // 막힌 [받기]는 바닥 줄 이유 글을 가리킨다(DC-34, 세 레인 합치기 뒤). 그 글 = 목록에 있음 사유
+    expect(btn).toHaveAttribute('aria-describedby', FOOTER_REASON_ID);
+    expect(cardFooter().getByText(t('conflict.inQueue'))).toHaveAttribute('id', FOOTER_REASON_ID);
   });
 
   it('F5-M2 D1 꺼짐이면 폴더에 묶인 막힘도 그대로 막는다(창 0·등록 0)', async () => {
     checkByFolder({ [DEFAULT]: { duplicateJobId: 7 } });
     const user = await openCard();
     const btn = screen.getByRole('button', { name: downloadName() });
-    await waitFor(() => expect(btn).toHaveAttribute('aria-describedby', BLOCK_REASON_ID.duplicate));
+    await waitFor(() => expect(btn).toHaveAttribute('aria-describedby', FOOTER_REASON_ID));
+    expect(cardFooter().getByText(t('conflict.inQueue'))).toHaveAttribute('id', FOOTER_REASON_ID);
     expect(btn).toHaveAttribute('aria-disabled', 'true');
     await user.click(btn);
     await user.keyboard('{Control>}{Enter}{/Control}');
@@ -3048,7 +3051,9 @@ describe('f5 받을 때마다 저장 폴더 묻기', () => {
     const user = await openCard();
     await user.click(await downloadButton());
     const title = errorCopy(appError('io'), { place: 'resolve', cookiesEnabled: false }).title;
-    expect(await screen.findByText(title)).toBeInTheDocument();
+    // 제목은 카드 오류 알림과 바닥 줄 이유 글 두 곳에 있다(DC-34, 세 레인 합치기 뒤): 알림은 카드 본문에서 찾는다
+    expect(await cardBody().findByText(title)).toBeInTheDocument();
+    expect(cardFooter().getByText(title)).toHaveAttribute('id', FOOTER_REASON_ID);
     await settle();
     expect(api.enqueue).not.toHaveBeenCalled();
   });
@@ -3074,7 +3079,8 @@ describe('f5 받을 때마다 저장 폴더 묻기', () => {
       await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: downloadName() })));
       const note = document.getElementById(CHECK_ERROR_ID);
       expect(note).not.toBeNull();
-      expect(screen.getByRole('button', { name: downloadName() })).toHaveAttribute('aria-describedby', CHECK_ERROR_ID);
+      // 막힌 [받기]는 바닥 줄 이유 글(= 오류 제목)을 가리키고, 맞추는 것은 이유가 있는 오류 알림이다(DC-34, 세 레인 합치기 뒤)
+      expect(screen.getByRole('button', { name: downloadName() })).toHaveAttribute('aria-describedby', FOOTER_REASON_ID);
       expect(scrolled).toContain(note);
     } finally {
       delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;

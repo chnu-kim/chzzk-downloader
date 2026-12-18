@@ -564,7 +564,7 @@ export function plannedFileName(check: OutputCheck, choices: CardChoices): strin
 /**
  * 묻기로 고른 다른 폴더에서 등록하지 않고 카드에 멈출까(DC-F5.1): 새 폴더 재검사에 충돌 안내
  * (`duplicate`·`exists`·`partialSame`·`partialOther`·`partialRecording`)가 하나라도 있거나(선택은 기본값으로 본다),
- * 정리된 이름이 묻기 전과 다르면(`truncated`와 무관) 멈춘다
+ * 정리된 이름이 묻기 전과 다르면(이름 변경 표지 `nameChanges`와 무관) 멈춘다
  */
 export function askStops(before: OutputCheck, beforeChoices: CardChoices, after: OutputCheck): boolean {
   const n = notices(after, DEFAULT_CHOICES);

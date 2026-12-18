@@ -53,6 +53,7 @@
   import { resolver } from '../../stores/resolve.svelte';
   import { settings } from '../../stores/settings.svelte';
   import { modKey, ui } from '../../stores/ui.svelte';
+  import { settleCut } from '../../stickyBars';
   import OverwriteDialog from '../app/OverwriteDialog.svelte';
   import Badge from '../ui/Badge.svelte';
   import Button from '../ui/Button.svelte';
@@ -407,6 +408,10 @@
     // 창 높이의 절반을 넘으면(고정 주소 줄·바닥 줄 사이에 다 들어가지 않는다: 아주 크게 + 낮은 창) 머리(제목)부터 보이게 맞춘다
     if (!target) return;
     target.scrollIntoView?.({ block: target.getBoundingClientRect().height > window.innerHeight / 2 ? 'start' : 'nearest' });
+    // 맞춘 자리에서 붙은 주소 줄 아랫변이 위쪽 줄(구간 줄 [구간 편집…] 등)을 반쯤 가리지 않게 키보드 포커스 스크롤과 같은 쉼 자리 맞추기를 한다.
+    // 포커스([받기])가 바닥 줄 안이라 stickyBars의 focusin 맞추기 대상 밖이다(UI 개편 MG1, 세 레인 합치기 뒤 x-card-ask-stopped)
+    const main = el.closest<HTMLElement>('.main');
+    if (main) settleCut(main, target);
     // 둘이 한 화면에 안 들어가면(좁은 레이아웃은 바닥 줄이 sticky가 아니다) 포커스가 이긴다: 포커스를 화면 밖에 두지 않는다(2.4.11, reveal.ts와 같은 순서)
     const b = el.getBoundingClientRect();
     if (b.top < 0 || b.bottom > window.innerHeight) el.scrollIntoView?.({ block: 'nearest' });

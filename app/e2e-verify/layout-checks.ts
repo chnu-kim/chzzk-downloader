@@ -2310,6 +2310,55 @@ export function installHelpers2(): void {
     out.examined['dup-visible'] = n;
   };
 
+  // ───────── UI 개편 MG1: 조각 구분 가운뎃점이 줄 맨 앞 ─────────
+  //   layout/sep-line-start  ` · `(content.md §16 조각 구분)로 이은 글이 감길 때 가운뎃점이 새 줄 맨 앞에 옴(앞 조각과 다른 줄).
+  //                          가운뎃점은 앞 조각 끝에 붙고 줄은 그 뒤 공백에서 바뀌어야 한다(아주 크게 320 업데이트 배너 '· 45%').
+  //                          앞 글자가 다른 글자 노드에 있어도(조각을 span으로 나눈 줄) 같은 블록 안이면 잰다
+  const sepLineStart = (out: Static2Result, texts: { t: Text; p: Element; rects: DOMRect[] }[]) => {
+    const block = (e: Element) => {
+      let h: Element = e;
+      while (h.parentElement && getComputedStyle(h).display.startsWith('inline')) h = h.parentElement;
+      return h;
+    };
+    const charRect = (t: Text, i: number): DOMRect | null => {
+      const rg = document.createRange();
+      rg.setStart(t, i);
+      rg.setEnd(t, i + 1);
+      const rs = [...rg.getClientRects()].filter((r) => r.height > 1);
+      return rs.length ? rs[rs.length - 1] : null;
+    };
+    let n = 0;
+    const done = new Set<Element>();
+    // 직전 글자 노드의 마지막 보이는 글자(같은 블록일 때만 이어 본다)
+    let last: { t: Text; i: number; host: Element; space: boolean } | null = null;
+    for (const { t, p } of texts) {
+      const s = t.data;
+      const host = block(p);
+      const skip = behindModal(p) || done.has(host);
+      for (let i = s.indexOf('·'); i >= 0 && !skip; i = s.indexOf('·', i + 1)) {
+        // 조각 구분만 본다(앞이 공백): '네이버·치지직'처럼 붙여 쓴 가운뎃점은 대상 밖
+        if (i > 0 ? !/\s/.test(s[i - 1]) : !(last && last.host === host && last.space)) continue;
+        let j = i - 1;
+        while (j >= 0 && /\s/.test(s[j])) j--;
+        const prev = j >= 0 ? { t, i: j } : last && last.host === host ? last : null;
+        if (!prev) continue;
+        const dot = charRect(t, i);
+        const pr = charRect(prev.t, prev.i);
+        if (!dot || !pr) continue;
+        n++;
+        if (dot.top >= pr.bottom - 2) {
+          done.add(host);
+          out.findings.push({ check: 'layout', kind: 'sep-line-start', sc: '—', selector: sel(host), name: name(host), value: `가운뎃점이 줄 맨 앞(앞 글자 줄 ${Math.round(pr.top)}~${Math.round(pr.bottom)}, 가운뎃점 줄 ${Math.round(dot.top)}~${Math.round(dot.bottom)}): '${(host.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 40)}'` });
+          break;
+        }
+      }
+      let k = s.length - 1;
+      while (k >= 0 && /\s/.test(s[k])) k--;
+      if (k >= 0) last = { t, i: k, host, space: k < s.length - 1 };
+    }
+    out.examined['sep-line-start'] = n;
+  };
+
   const run = (opts: Static2Opts): Static2Result => {
     const out: Static2Result = { findings: [], examined: {}, notes: [] };
     const texts = visibleText();
@@ -2335,6 +2384,7 @@ export function installHelpers2(): void {
     bannerGap(out);
     dupVisible(out, opts.dupVisible ?? []);
     m17h(out);
+    sepLineStart(out, texts);
     // 토스트 가림은 스크롤을 바꾸므로 맨 끝에(되돌린다)
     toastCover(out, opts.targets);
     return out;

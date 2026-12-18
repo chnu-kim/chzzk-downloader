@@ -9,6 +9,7 @@ import { failedCopy, jobActionLabel, qualityText } from '../../jobs';
 import { errorCopy, helpLinkLabel } from '../../copy/errors';
 import { formatFileSize } from '../../format/bytes';
 import { COMPLETED_FOLD_AT, RECOVERY_NOTICE_MS, RECOVERY_SILENT_MS } from '../../timing';
+import { keepSepWithPrev } from '../../format/display';
 import { jobRowName } from '../../../test/jobRow';
 
 class FakeChannel {
@@ -240,7 +241,9 @@ describe('JobList', () => {
     // 상태 줄은 조각을 ` · `로 잇는다
     const status = running.querySelector('.job-status')?.textContent ?? '';
     // 기본 OS(linux)는 1000 진법이다
-    expect(status).toBe('받는 중 · 2.5GB / 4.3GB · 13.0MB/s · 약 2분 남음');
+    // 보이는 상태 줄은 가운뎃점을 앞 조각에 붙인다(U+00A0, UI 개편 MG1)
+    expect(status).toBe(keepSepWithPrev('받는 중 · 2.5GB / 4.3GB · 13.0MB/s · 약 2분 남음'));
+    expect(status).toBe('받는 중\u00a0· 2.5GB / 4.3GB\u00a0· 13.0MB/s\u00a0· 약 2분 남음');
     await user.click(within(running).getByRole('button', { name: t('action.pause') }));
     expect(api.pauseJob).toHaveBeenCalledWith(1);
 
@@ -361,7 +364,7 @@ describe('JobList', () => {
     await load([job(1, { status: 'completed', finalBytes: 1024, title: '시각 없음' })]);
     render(JobList);
     const status = screen.getByRole('article', { name: jobRowName('시각 없음') }).querySelector('.job-status')?.textContent;
-    expect(status).toBe(t('job.completedNoTime', { size: '1.02KB' }));
+    expect(status).toBe(keepSepWithPrev(t('job.completedNoTime', { size: '1.02KB' })));
   });
 
   it('완료 행에는 막대와 퍼센트가 없다', async () => {
@@ -1175,7 +1178,7 @@ describe('생방송 행(ADR-0025)', () => {
     // 길이를 모르므로 막대·퍼센트가 없다
     expect(within(row).queryByRole('progressbar')).toBeNull();
     expect(row.querySelector('.job-pct')).toBeNull();
-    expect(row.querySelector('.job-status')?.textContent).toBe('녹화 중 · 1시간 2분 · 3.65GB');
+    expect(row.querySelector('.job-status')?.textContent).toBe(keepSepWithPrev('녹화 중 · 1시간 2분 · 3.65GB'));
     // 일시정지는 없다
     expect(within(row).queryByRole('button', { name: t('action.pause') })).toBeNull();
     await user.click(within(row).getByRole('button', { name: t('action.stopRecording') }));
@@ -1279,7 +1282,7 @@ describe('생방송 행(ADR-0025)', () => {
     await load([liveJob({ progress: liveProg({ liveGaps: 2 }) })]);
     render(JobList);
     const row = screen.getByRole('article', { name: jobRowName('오늘 방송') });
-    expect(row.querySelector('.job-status')?.textContent).toBe(`녹화 중 · 1시간 2분 · 3.65GB · ${t('job.live.gaps', { n: 2 })}`);
+    expect(row.querySelector('.job-status')?.textContent).toBe(keepSepWithPrev(`녹화 중 · 1시간 2분 · 3.65GB · ${t('job.live.gaps', { n: 2 })}`));
   });
 
   it('녹화 중 [취소]는 녹화한 부분이 지워진다고 묻는다(안전한 쪽은 [계속 받기])', async () => {
@@ -1311,7 +1314,7 @@ describe('생방송 행(ADR-0025)', () => {
     render(JobList);
     const row = screen.getByRole('article', { name: jobRowName('오늘 방송') });
     expect(within(row).getByText(t('job.live.end.restarted.body'))).toBeInTheDocument();
-    expect(row.querySelector('.job-status')?.textContent?.endsWith(` · ${t('job.live.gaps', { n: 2 })}`)).toBe(true);
+    expect(row.querySelector('.job-status')?.textContent?.endsWith(`\u00a0· ${t('job.live.gaps', { n: 2 })}`)).toBe(true);
     await user.click(within(row).getByRole('button', { name: t('action.recordAgain') }));
     expect(api.resolve).toHaveBeenCalledWith(url);
     expect(api.resumeJob).not.toHaveBeenCalled();

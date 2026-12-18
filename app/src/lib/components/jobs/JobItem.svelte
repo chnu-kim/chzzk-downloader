@@ -38,6 +38,7 @@
   import Link from '../ui/Link.svelte';
   import Menu from '../ui/Menu.svelte';
   import Notice from '../ui/Notice.svelte';
+  import { keepSepWithPrev } from '../../format/display';
   import ProgressBar from '../ui/ProgressBar.svelte';
 
   interface Props {
@@ -189,7 +190,8 @@
 </script>
 
 {#snippet statusText(text: string)}
-  <span class="job-status num">{text}</span>
+  <!-- 조각 구분 가운뎃점을 앞 조각에 붙여 그린다(감길 때 줄 앞에 오지 않게, UI 개편 MG1) -->
+  <span class="job-status num">{keepSepWithPrev(text)}</span>
 {/snippet}
 
 <!-- 항목은 버튼이 아니라 키보드 이동 대상이다(roving tabindex: 위·아래·Space·Enter·Delete).

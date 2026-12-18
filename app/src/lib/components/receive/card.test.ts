@@ -13,7 +13,7 @@ import {
   ownershipBlocks,
   pathFileName,
 } from '../../receive';
-import { nextSticky, STICKY_RELEASE, STICKY_RESTORE, topPadding } from '../../stickyBars';
+import { cutShift, nextSticky, STICKY_RELEASE, STICKY_RESTORE, topPadding } from '../../stickyBars';
 import Badge from '../ui/Badge.svelte';
 import ConflictNotice from './ConflictNotice.svelte';
 import FilenameField from './FilenameField.svelte';
@@ -47,6 +47,38 @@ describe('고정 줄 예산 이력(DC-34, T34.2 판정)', () => {
   it('높이를 모르면(0) 그대로다', () => {
     expect(nextSticky(true, 100, 0)).toBe(true);
     expect(nextSticky(false, 100, 0)).toBe(false);
+  });
+});
+
+// 키보드 포커스 스크롤 뒤 위 고정 줄 아랫변이 줄을 반쯤 가리지 않게 옮기는 양(DF-31, UI 개편 MG1)
+describe('걸친 줄 옮기기(cutShift)', () => {
+  // 720×520 카드: 주소 줄 아랫변 80, 띠 바닥 520, 문서 끝(scrollTop = max 224)
+  it('문서 끝에서는 아래로 못 가므로 10px만 보이던 줄([구간 편집…], 56~90)을 다 보이게 내린다', () => {
+    expect(cutShift(80, [{ top: 56, bottom: 90 }], { top: 300, bottom: 336 }, 520, 224, 224)).toBe(-24);
+  });
+  it('위아래 모두 되면 작은 쪽: 줄 대부분이 이미 보이면 내리고, 조금만 보이면 올려 숨긴다', () => {
+    expect(cutShift(80, [{ top: 76, bottom: 104 }], { top: 300, bottom: 336 }, 520, 100, 400)).toBe(-4);
+    expect(cutShift(80, [{ top: 50, bottom: 84 }], { top: 300, bottom: 336 }, 520, 100, 400)).toBe(4);
+  });
+  it('같은 높이의 여러 열(라디오 라벨·크기 글자)은 가장 위·가장 아래로 함께 옮긴다', () => {
+    expect(cutShift(80, [{ top: 73, bottom: 90 }, { top: 74, bottom: 90 }], null, 520, 336, 336)).toBe(-7);
+  });
+  it('포커스 요소가 띠 밖으로 밀리는 쪽은 고르지 않는다', () => {
+    // 내리면 포커스 바닥이 띠 바닥(바닥 줄 윗변 460)을 넘고, 올리면 포커스 윗변이 주소 줄 밑으로 들어간다: 그대로
+    expect(cutShift(80, [{ top: 60, bottom: 100 }], { top: 90, bottom: 450 }, 460, 100, 400)).toBe(0);
+    // 내리면 넘으니 올린다
+    expect(cutShift(80, [{ top: 60, bottom: 90 }], { top: 120, bottom: 450 }, 460, 100, 400)).toBe(10);
+  });
+  it('조작 요소(slack 0.5)는 2px만 걸쳐도 옮긴다: 글자 줄 오차 2px 안이라도 누를 자리가 가린다(axe target-size)', () => {
+    // [구간 편집…] 58~82, 주소 줄 아랫변 80, 문서 끝 224/244
+    expect(cutShift(80, [{ top: 58, bottom: 82, slack: 0.5 }], { top: 308, bottom: 336 }, 520, 224, 244)).toBe(2);
+    expect(cutShift(80, [{ top: 58, bottom: 82 }], { top: 308, bottom: 336 }, 520, 224, 244)).toBe(0);
+    expect(cutShift(80, [{ top: 58, bottom: 80.3, slack: 0.5 }], null, 520, 224, 244)).toBe(0);
+  });
+  it('걸친 것이 없거나(2px 안 닿음 포함) 스크롤 범위를 벗어나면 0', () => {
+    expect(cutShift(80, [{ top: 81, bottom: 100 }, { top: 40, bottom: 79 }], null, 520, 100, 400)).toBe(0);
+    expect(cutShift(80, [{ top: 78.5, bottom: 100 }], null, 520, 100, 400)).toBe(0);
+    expect(cutShift(80, [{ top: 50, bottom: 100 }], null, 520, 10, 10)).toBe(0);
   });
 });
 

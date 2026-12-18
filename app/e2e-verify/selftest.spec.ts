@@ -1492,3 +1492,20 @@ test('강제 색 이중선: 스크롤 영역 위 끝에서 잘려 안 보이는 
   // 잘린 띠(37.5~38.5)와 툴바 단추 아랫변(35~36)은 1.5px 틈이지만 띠가 스크롤 영역(40~) 밖이라 그려지지 않는다
   expect(r.findings.filter((f) => f.check === 'forced')).toEqual([]);
 });
+
+test('조각 구분: 감긴 줄 맨 앞의 가운뎃점을 잡고, 가운뎃점을 앞 조각에 붙인 쌍둥이·붙여 쓴 가운뎃점은 잡지 않는다(MG1)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 231 });
+  const box = 'style="width:192px;font-size:24px;line-height:32px"';
+  const r = await run2(
+    page,
+    `<p class="sep-bad" ${box}>업데이트 받는 중 · 45%</p>
+     <p class="sep-span-bad" ${box}><span>업데이트 받는 중</span><span aria-hidden="true"> · </span><span>45%</span></p>
+     <p class="sep-good" ${box}>업데이트 받는 중\u00a0· 45%</p>
+     <p class="sep-joined" style="width:130px;font-size:24px;line-height:32px">네이버·치지직과 제휴</p>`,
+  );
+  expect(hit(r, 'layout', 'sep-line-start', /sep-bad/)).toBe(true);
+  expect(hit(r, 'layout', 'sep-line-start', /sep-span-bad/)).toBe(true);
+  expect(hit(r, 'layout', 'sep-line-start', /sep-good/)).toBe(false);
+  expect(hit(r, 'layout', 'sep-line-start', /sep-joined/)).toBe(false);
+  expect(r.examined['sep-line-start']).toBeGreaterThanOrEqual(3);
+});

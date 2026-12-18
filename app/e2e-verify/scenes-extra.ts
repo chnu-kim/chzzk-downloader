@@ -101,6 +101,8 @@ const done = (id: number, title: string): JobDto => job(id, { title, status: 'co
  * 포커스로 이미 보이면 뒤의 `fill`은 스크롤하지 않는다
  */
 async function focusLikeKeyboard(field: Locator) {
+  // 키보드 입력 방식으로 둔다(브라우저가 포커스를 :focus-visible로 그리고, 앱의 키보드 포커스 처리가 돈다, MG1). Shift는 아무 동작도 하지 않는다
+  await field.page().keyboard.press('Shift');
   await field.evaluate((el) => (el as HTMLElement).focus());
 }
 

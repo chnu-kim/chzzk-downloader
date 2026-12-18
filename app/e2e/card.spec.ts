@@ -158,6 +158,36 @@ test.describe('고정 줄(DC-34)', () => {
     expect(await app.page.evaluate(() => document.querySelector<HTMLElement>('.main')!.style.getPropertyValue('scroll-padding-bottom'))).toBe('');
   });
 
+  // DF-31·T34.1(UI 개편 MG1): 키보드 포커스 스크롤이 문서 끝에서 멈춘 짧은 목록(빈 목록 한 줄)에서도 쉼 자리의 주소 줄 아랫변이
+  // 글자 줄·조작 요소를 가로지르지 않는다(걸친 줄은 다 보이거나 다 숨는다). 포커스 요소는 띠 안에 다 보인다
+  for (const slug of ['x-card-name-empty', 'x-card-name-edited', 'x-card-truncated', 'x-card-exists-overwrite', 'x-card-partial-other-fresh']) {
+    test(`MG1 ${slug}(720×520): 키보드 포커스 뒤 주소 줄 아랫변이 줄을 가로지르지 않는다`, async ({ app }) => {
+      await openScene(app, slug, W720);
+      const r = await app.page.evaluate(() => {
+        const main = document.querySelector<HTMLElement>('.main')!;
+        const bar = document.querySelector<HTMLElement>('.urlbar')!;
+        const edge = bar.getBoundingClientRect().bottom;
+        const cut: string[] = [];
+        // 글자 줄은 하네스 sticky/cut과 같은 2px 오차, 조작 요소는 반올림 오차만(누를 자리가 조금이라도 가리면 걸침, axe target-size)
+        const crosses = (q: DOMRect, slack = 2) => q.width > 1 && q.height > 1 && q.top < edge - slack && q.bottom > edge + slack;
+        const w = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+        const rg = document.createRange();
+        for (let n = w.nextNode(); n; n = w.nextNode()) {
+          if (!n.textContent?.trim() || bar.contains(n)) continue;
+          rg.selectNodeContents(n);
+          if ([...rg.getClientRects()].some(crosses)) cut.push(n.textContent.trim().slice(0, 20));
+        }
+        for (const el of main.querySelectorAll('button, a[href], input, [role="radio"]')) if (!bar.contains(el) && crosses(el.getBoundingClientRect(), 0.5)) cut.push(el.outerHTML.slice(0, 40));
+        const f = document.activeElement!.getBoundingClientRect();
+        return { pos: getComputedStyle(bar).position, top: main.scrollTop, cut, focusIn: f.top >= edge - 0.5 && f.bottom <= main.getBoundingClientRect().bottom + 0.5 };
+      });
+      expect(r.pos).toBe('sticky');
+      expect(r.top).toBeGreaterThan(0);
+      expect(r.cut).toEqual([]);
+      expect(r.focusIn).toBe(true);
+    });
+  }
+
   for (const slug of BLOCKED) {
     test(`T34.4 ${slug}(720×520): 바닥 줄 이유 요소 ≤ 1, 보이고, 막힌 바닥 줄 단추가 모두 그 id를 가리킨다`, async ({ app }) => {
       await openScene(app, slug, W720);

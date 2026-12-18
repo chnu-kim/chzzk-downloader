@@ -98,6 +98,8 @@ export const DISCLOSURE = {
   sectionTitle: '펼침 제목',
   inlineTitle: '펼침 글자',
   groupTitle: '그룹 머리 12',
+  rowTitle: '펼침 행 라벨',
+  rowDescription: '펼침 행 설명',
   body: '펼치면 보이는 본문이에요. 자세한 설명이 여기에 들어가요.',
 } as const;
 

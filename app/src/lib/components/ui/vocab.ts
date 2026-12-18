@@ -10,7 +10,8 @@ export const BUTTON_VARIANT = ['primary', 'secondary', 'ghost'] as const;
 export const LINK_VARIANT = ['web', 'folder'] as const;
 export const NOTICE_VARIANT = ['inline', 'banner', 'row', 'toast'] as const;
 export const SURFACE_VARIANT = ['group', 'card'] as const;
-export const DISCLOSURE_VARIANT = ['section', 'inline', 'group'] as const;
+/** row: 설정 그룹 상자 안의 펼침 행(UI 개편 DC-74, 계정 절의 네이버 로그인 정보 행) */
+export const DISCLOSURE_VARIANT = ['section', 'inline', 'group', 'row'] as const;
 export const RADIO_GROUP_VARIANT = ['list', 'inline'] as const;
 /** 빈 상태 변형 둘(UI 개편 DC-23 23-1: 쓰는 곳 없던 page를 뺐다) */
 export const EMPTY_STATE_VARIANT = ['inline', 'panel'] as const;

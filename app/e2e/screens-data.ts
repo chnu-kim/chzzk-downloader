@@ -623,12 +623,13 @@ export const SCREENS: Screen[] = [
     card: true,
   },
   {
-    id: '설정(고급 펼침)',
+    // slug는 기준선·하네스 비교를 이어 가려고 그대로 둔다('고급' 절은 UI 개편 DC-74로 없어졌고 지금은 계정 절의 쿠키 펼침 행)
+    id: '설정(네이버 로그인 정보 펼침)',
     slug: 'settings-advanced',
     scenario: (_env, now) => ({}),
     drive: async (app) => {
       await open(app.page, t('header.settings')).click();
-      await app.page.locator('summary', { hasText: t('settings.advanced') }).click();
+      await app.page.locator('summary', { hasText: t('dialog.legacy.item.cookies') }).click();
     },
     ready: (p) => p.getByLabel('NID_AUT', { exact: true }),
     only: ['라이트 720', '다크 960', '아주 크게 320 다크'],

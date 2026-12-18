@@ -122,8 +122,8 @@ describe('접근성', () => {
     }
     // 설정 화면도
     await user.click(await screen.findByRole('button', { name: t('header.settings') }));
-    // 고급(Disclosure, 제목이 h2)을 펼쳐 쿠키 입력까지 이름을 본다
-    await user.click(await screen.findByRole('heading', { name: t('settings.advanced') }));
+    // 계정 절의 네이버 로그인 정보 펼침 행(DC-74)을 펼쳐 쿠키 입력까지 이름을 본다
+    await user.click(await screen.findByText(t('dialog.legacy.item.cookies'), { selector: 'summary .row-label' }));
     for (const el of [
       ...screen.getAllByRole('button'),
       ...screen.getAllByRole('switch'),

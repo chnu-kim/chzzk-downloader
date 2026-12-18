@@ -317,9 +317,12 @@ Worker: 같은 마크업(`<label class="choice"><input type="radio">…`).
 **API**
 ```ts
 type DisclosureProps = {
-  variant?: 'section' | 'inline';   // 기본 section
+  variant?: 'section' | 'inline' | 'group' | 'row';   // 기본 section. group·row는 아래 절
   title: string;                    // summary 글자
-  heading?: 'h2' | 'h3';            // section에서 summary 안 제목 요소(기본 h2). 설정 "고급" 절의 제목이 된다
+  heading?: 'h2' | 'h3';            // section·group에서 제목 요소(기본 h2)
+  description?: string;             // row만: 라벨 아래 설명 한 줄
+  descriptionId?: string;           // row만: 설명 요소 id(안쪽 컨트롤의 aria-describedby 대상)
+  el?: HTMLElement | null;          // row만: $bindable, 바깥 details
   open?: boolean;                   // $bindable, HTML open과 같음
   onchange?: (open: boolean) => void;
   children: Snippet;
@@ -335,11 +338,13 @@ type DisclosureProps = {
 
 **치수**: section summary `min-height: var(--row-h)` 36, 패딩 `var(--space-6) var(--space-12)`, gap `--space-6`; 패널 패딩 `0 var(--space-12) var(--space-12)`. inline 패널 `margin-top: var(--gap-label)`, 패딩 0(오류 Notice 본문과 같은 x에서 시작).
 
-**접근성**: 네이티브 `details`가 `aria-expanded`를 처리한다. `summary` 안에 `<h2>`를 두면 설정 "고급" 절에도 제목 요소가 생긴다(`A-FEAT-D5`). `::-webkit-details-marker { display: none }`과 `list-style: none` 둘 다.
+**접근성**: 네이티브 `details`가 `aria-expanded`를 처리한다. `summary` 안에 `<h2>`를 두면 제목 요소가 생긴다(`A-FEAT-D5`). **펼침 중첩은 2단까지**(펼침 안 펼침 하나, details·`aria-expanded` 단추 모두, UI 개편 DC-74, ADR-0312). `::-webkit-details-marker { display: none }`과 `list-style: none` 둘 다.
 
 Worker: 같은 마크업. 랜딩 "다른 운영체제"·"파일 확인(선택)" 접힘(README D53).
 
 **group 변형(UI 개편 DC-22·DC-53, ADR-0310)**: 앱의 접는 그룹 머리(완료 그룹)는 `details`가 아니라 제목 요소(`h2`/`h3`) 안 `<button aria-expanded aria-controls>` + 영역 `<div hidden>`이다. 닫힌 동안 영역은 DOM에 있지만 `hidden`이라 접근 트리·화면에 없다(22-1, "접힌 동안에도 children을 그린다"를 이 모양으로 뒤집었다). 단추 안은 제목 글 `.disclosure-title` + 선택 꼬리 `.disclosure-note`(`note` prop, 숨은 개수 `list.group.hiddenCount`, 제목과 다른 요소, 줄바꿈 없음·regular). 단추는 `flex-wrap`이라 좁은 폭에서 꼬리가 다음 줄로 내려간다. `frame?: Snippet<[Snippet]>`을 주면 호출부가 영역을 자기 상자 안(미리보기 행 다음)에 놓는다. 삼각형 방향은 현행(1a). forced-colors 테두리는 section 하나만이고 inline에는 0이다(22-2, 겹 테두리 없음).
+
+**row 변형(UI 개편 DC-74·DC-79, ADR-0312)**: 설정 그룹 상자 안의 펼침 행(Expander). `<details class="disclosure-row">` + `<summary class="row">`이고 summary가 설정 행(§2.17) 모양이다: `.row-main`(라벨 `.row-label` + 선택 설명 `.row-help`) + 조작 칸 자리의 `chevron-right` 16(오른쪽 끝, 열리면 90° 회전). 제목 요소를 만들지 않고(절 제목은 그룹의 h2) 상자·테두리가 없다(forced에서도, 바깥 그룹 상자가 테두리를 갖는다). 그룹 안 다른 행과는 `.row`와 같은 구분선. 패널 패딩 `0 var(--space-12) var(--space-12)`. 설명 자리는 행의 상태 글(쿠키 행의 저장됨·저장된 값 없음)이고, 안쪽 컨트롤이 그 id를 `aria-describedby`로 가리킨다. 쓰는 곳: 설정 › 계정의 네이버 로그인 정보 행.
 
 ### 2.9 Menu
 

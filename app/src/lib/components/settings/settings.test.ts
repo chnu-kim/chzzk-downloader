@@ -138,9 +138,13 @@ const signedIn: AuthStatusDto = {
   delegationsCheckedAt: null,
 };
 
+/** 계정 절의 네이버 로그인 정보 펼침 행(DC-74): details > summary.row의 라벨 */
+const cookieLabel = () => screen.getByText(t('dialog.legacy.item.cookies'), { selector: 'summary .row-label' });
+const cookieRow = () => cookieLabel().closest('details')!;
+
 async function openCookies(user: ReturnType<typeof userEvent.setup>) {
-  // Disclosure는 <details><summary><h2>이라 제목을 눌러 펼친다
-  await user.click(screen.getByRole('heading', { name: t('settings.advanced') }));
+  // 펼침 행은 <details><summary class="row">라 라벨을 눌러 펼친다
+  await user.click(cookieLabel());
 }
 
 describe('설정: 즉시 저장', () => {
@@ -573,7 +577,7 @@ describe('설정: 네이버 로그인 정보', () => {
     ui.openCookieSection = true;
     render(SettingsView);
     await waitFor(() =>
-      expect(screen.getByRole('heading', { name: t('settings.advanced') }).closest('details')).toHaveAttribute('open'),
+      expect(cookieRow()).toHaveAttribute('open'),
     );
     await waitFor(() => expect(screen.getByLabelText('NID_AUT', { selector: 'input' })).toHaveFocus());
     expect(ui.openCookieSection).toBe(false);
@@ -585,7 +589,7 @@ describe('설정: 네이버 로그인 정보', () => {
     ui.cookieFocus = 'switch';
     render(SettingsView);
     await waitFor(() =>
-      expect(screen.getByRole('heading', { name: t('settings.advanced') }).closest('details')).toHaveAttribute('open'),
+      expect(cookieRow()).toHaveAttribute('open'),
     );
     await waitFor(() => expect(screen.getByRole('switch', { name: t('settings.cookie.use') })).toHaveFocus());
     expect(ui.openCookieSection).toBe(false);
@@ -611,17 +615,33 @@ describe('설정: 네이버 로그인 정보', () => {
     );
   });
 
-  // DC-21 21-5(M4 리뷰 D3): 스위치는 SettingsRow 안에서만. 라벨·상태 글은 라벨 묶음, 스위치는 조작 칸
-  it('사용 스위치는 설정 행의 조작 칸에 있고 저장 상태 글은 라벨 아래 도움말 자리다', async () => {
+  // DC-21 21-5(M4 리뷰 D3): 스위치는 SettingsRow 안에서만. DC-79: 저장 상태 글은 펼침 행 머리의 라벨 아래 한 곳뿐이고
+  // 스위치 행에는 없다(T79.1의 단위 몫: 글자 노드 수 = 1, 스위치 aria-describedby = 머리 상태 글)
+  it('사용 스위치는 설정 행의 조작 칸에 있고, 저장 상태 글은 펼침 행 머리 라벨 아래 한 곳에만 있다', async () => {
     const user = userEvent.setup();
     settings.dto = { ...base, naverCookiesSaved: true };
     render(SettingsView);
+    const status = () => cookieRow().querySelector(':scope > summary .row-main .row-help')!;
+    // 접힌 머리에도 상태 글
+    expect(status()).toHaveTextContent(t('settings.cookie.saved'));
     await openCookies(user);
     const sw = screen.getByRole('switch', { name: t('settings.cookie.use') });
     const row = sw.closest('.row')!;
     expect(sw.closest('.row-control')).not.toBeNull();
     expect(row.querySelector('.row-main .row-label')).toHaveTextContent(t('settings.cookie.use'));
-    expect(row.querySelector('.row-main .row-help')).toHaveTextContent(t('settings.cookie.saved'));
+    expect(row.querySelector('.row-help')).toBeNull();
+    expect(sw.getAttribute('aria-describedby')).toBe(status().id);
+    // 펼친 상태에서도 상태 글 글자는 한 번
+    for (const key of ['settings.cookie.saved', 'settings.cookie.notSaved'] as const) {
+      expect(screen.queryAllByText(t(key), { exact: true }).length).toBe(key === 'settings.cookie.saved' ? 1 : 0);
+    }
+    settings.dto = { ...base };
+    await waitFor(() => expect(status()).toHaveTextContent(t('settings.cookie.notSaved')));
+    expect(screen.getAllByText(t('settings.cookie.notSaved'), { exact: true })).toHaveLength(1);
+    expect(screen.queryAllByText(t('settings.cookie.saved'), { exact: true })).toHaveLength(0);
+    // 값이 없어 꺼진 이유도 같은 머리 글(문구표: settings.cookie.notSaved 재사용)
+    expect(screen.getByRole('switch', { name: t('settings.cookie.use') })).toBeDisabled();
+    expect(screen.getByRole('switch', { name: t('settings.cookie.use') })).toHaveAccessibleDescription(t('settings.cookie.notSaved'));
   });
 
   it('처음 저장하면 스위치가 켜진 채 보인다', async () => {
@@ -1051,5 +1071,81 @@ describe('설정 오류 Notice의 관리자 연락 경로', () => {
     const notice = alert.closest('.notice') as HTMLElement;
     expect(within(notice).queryByRole('button', { name: t('action.copyReport') })).toBeNull();
     expect(within(notice).queryByRole('link')).toBeNull();
+  });
+});
+
+// UI 개편 DC-74(T74.1): 절 목록·순서, 절마다 h2 + 그 h2로 aria-labelledby된 그룹 하나, h2 없는 최상위 펼침 0,
+// 네이버 로그인 정보 펼침 행은 앱이 잠기지 않은 모든 인증 상태에서 정확히 하나이고 계정 그룹의 마지막 행이다
+describe('설정 구조(DC-74)', () => {
+  const ORDER = () => [t('settings.storage'), t('card.download'), t('settings.view'), t('settings.account'), t('settings.legacy.title'), t('settings.about.title')];
+
+  function shape() {
+    const root = document.querySelector('[data-settings-root]')!;
+    const sections = [...root.children].filter((c) => !c.matches('.notice'));
+    const titles = sections.map((sec) => {
+      const h2s = sec.querySelectorAll('h2');
+      expect(h2s, sec.outerHTML.slice(0, 120)).toHaveLength(1);
+      const groups = sec.querySelectorAll(`[aria-labelledby="${h2s[0].id}"]`);
+      expect(groups).toHaveLength(1);
+      // h2 없는 최상위 펼침 0: 절의 바로 아래에 details·펼침 단추가 없다
+      expect(sec.matches('details')).toBe(false);
+      expect(sec.querySelector(':scope > details, :scope > [aria-expanded]')).toBeNull();
+      return h2s[0].textContent?.trim();
+    });
+    const cookies = [...root.querySelectorAll('details')].filter((d) => d.querySelector(':scope > summary .row-label')?.textContent === t('dialog.legacy.item.cookies'));
+    const account = sections[ORDER().indexOf(t('settings.account'))];
+    const group = account.querySelector(`[aria-labelledby="${account.querySelector('h2')!.id}"]`)!;
+    return { titles, cookies, group };
+  }
+
+  const DISABLED: AuthStatusDto = { ...signedIn, state: 'disabled', channelId: null, channelName: null, verifiedAt: null };
+
+  it('disabled(로그인 기능 꺼짐): 절 여섯이 순서대로, 계정 절은 h2 + 네이버 로그인 정보 행 하나', () => {
+    auth.apply(DISABLED);
+    expect(auth.signedIn).toBe(false);
+    render(SettingsView);
+    const { titles, cookies, group } = shape();
+    expect(titles).toEqual(ORDER());
+    expect(cookies).toHaveLength(1);
+    expect([...group.children]).toEqual([cookies[0]]);
+  });
+
+  it('signedIn·오프라인: 쿠키 행은 하나이고 계정 그룹의 마지막 행이다', async () => {
+    for (const s of [signedIn, { ...signedIn, offline: { since: 1_760_000_000, graceUntil: 1_760_100_000 } }]) {
+      auth.apply(s);
+      const view = render(SettingsView);
+      const { titles, cookies, group } = shape();
+      expect(titles).toEqual(ORDER());
+      expect(cookies).toHaveLength(1);
+      expect(group.lastElementChild).toBe(cookies[0]);
+      expect(group.children.length).toBeGreaterThan(1);
+      view.unmount();
+    }
+  });
+
+  it('로그아웃(signedIn → disabled)해도 쿠키 행과 저장 상태는 그대로다(로그아웃은 쿠키를 지우지 않는다)', async () => {
+    settings.dto = { ...base, naverCookiesSaved: true, useNaverCookies: true };
+    auth.apply(signedIn);
+    render(SettingsView);
+    auth.apply(DISABLED);
+    await waitFor(() => expect(shape().group.children).toHaveLength(1));
+    expect(shape().cookies).toHaveLength(1);
+    expect(cookieRow().querySelector(':scope > summary .row-help')).toHaveTextContent(t('settings.cookie.saved'));
+    expect(api.clearNaverCookies).not.toHaveBeenCalled();
+  });
+
+  it('펼침 중첩은 2단까지(쿠키 행 > 값을 찾는 방법)', async () => {
+    const user = userEvent.setup();
+    render(SettingsView);
+    await openCookies(user);
+    await user.click(screen.getByText(t('settings.cookie.howto')));
+    const depth = (e: Element) => {
+      let n = 0;
+      for (let a: Element | null = e; a; a = a.parentElement) if (a.matches('details')) n++;
+      return n;
+    };
+    const all = [...document.querySelectorAll('[data-settings-root] details')];
+    expect(all.length).toBe(2);
+    expect(Math.max(...all.map(depth))).toBe(2);
   });
 });

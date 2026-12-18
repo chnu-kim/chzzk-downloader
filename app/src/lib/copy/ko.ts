@@ -356,7 +356,6 @@ export const ko = {
   'settings.theme.light': '밝게',
   'settings.theme.dark': '어둡게',
   'settings.account': '계정',
-  'settings.advanced': '고급',
 
   'settings.cookie.body':
     '연령 제한이나 구독자 전용 영상은 네이버에 로그인한 상태여야 받을 수 있어요. 브라우저에서 복사한 네이버 로그인 쿠키 두 개를 넣으면 이 컴퓨터의 설정 폴더에만 저장하고, 치지직 영상 정보를 불러올 때만 써요.',

@@ -48,7 +48,9 @@ export type CheckId =
   | 'disclosure'
   | 'forced'
   | 'menu'
-  | 'row';
+  | 'row'
+  // UI 개편 M10(DC-74·DC-79): 설정 절 모양·펼침 깊이·쿠키 펼침 행 탐침
+  | 'settings';
 
 export interface Finding {
   check: CheckId;

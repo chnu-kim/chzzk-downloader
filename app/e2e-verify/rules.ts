@@ -74,6 +74,13 @@ export const ALLOW: Allow[] = [
     reason: '갤러리는 모든 변형·크기·상태 조합을 한 판에 늘어놓은 견본이라 층마다 채움 하나·줄 끝 묶음 한 변형 규칙(DC-14 14.1·14.2)의 대상이 아니다. 실제 화면 장면이 이 규칙을 본다(UI 개편 M2)',
   },
   {
+    check: 'text-inset',
+    kind: 'tight',
+    selector: /button\.btn(?:\.[\w-]+)*\.btn-lg(?:\.[\w-]+)*(:nth-of-type\(\d+\))?$/,
+    scene: /^gallery$/,
+    reason: '랜딩 CTA 크기(btn-lg)는 글자 크기 설정을 따르지 않는다(foundations §3.2 --control-h-lg, ADR-0047). 앱 화면은 btn-lg를 쓰지 않고 Worker에는 글자 크기 설정이 없어, 갤러리 견본의 아주 크게에서만 글자(행간 38)가 높이 36 상자에 붙는다. 표본: 갤러리 아주 크게 w320·w720 btn-lg 아래 3px(UI 개편 M10)',
+  },
+  {
     check: 'dialog',
     kind: 'esc',
     selector: /div\.fullsheet/,
@@ -97,3 +104,6 @@ export const HEADING_ORDER_SCENES = ['home-first', 'home-cleared'];
  * (UI 개편 DC-23 23-2 (b), T23.6). 장면 단언 layout/empty-kind
  */
 export const EMPTY_B_SCENES = ['card-watch-idle', 'card-worst', 'home-loading'];
+
+/** 네이버 로그인 정보 펼침 행을 펼친 장면: 쿠키 행 탐침(UI 개편 DC-79 T79.1, pixel-checks.ts cookieProbe)을 돈다 */
+export const COOKIE_PROBE_SCENES = ['x-settings-cookie-saved-off', 'x-settings-cookie-both-required', 'settings-advanced'];

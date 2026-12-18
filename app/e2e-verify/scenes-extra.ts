@@ -268,16 +268,29 @@ export const EXTRA_SCENES: VScene[] = [
   },
   // ── DF-50(고대비 [값을 찾는 방법] 글자가 테두리에 닿음) ──
   {
-    id: '설정 고급(쿠키 둘 다 필요)',
+    id: '설정 네이버 로그인 정보(쿠키 둘 다 필요)',
     slug: 'x-settings-cookie-both-required',
     ref: 'DF-50',
     scenario: () => ({}),
     drive: async (app) => {
       await openSettings(app);
-      await app.page.locator('summary', { hasText: t('settings.advanced') }).click();
+      await app.page.locator('summary', { hasText: t('dialog.legacy.item.cookies') }).click();
       await app.page.getByLabel('NID_AUT', { exact: true }).fill('합성값');
       await app.page.getByRole('button', { name: t('common.save'), exact: true }).last().click();
     },
+  },
+  // ── DF-56·UI 개편 DC-79 T79.1(저장됨·꺼짐: 상태 글은 펼침 행 머리 한 곳, 스위치 옆 글자 없음, 입력칸 전폭) ──
+  // 1단계 보충 장면 x-settings-cookie-saved-off를 옮겼다. DC-74 뒤 준비 조건은 계정 절의 쿠키 펼침 행을 펼친 것이다(탐침 rules.ts COOKIE_PROBE_SCENES)
+  {
+    id: '설정 네이버 로그인 정보(저장됨·꺼짐)',
+    slug: 'x-settings-cookie-saved-off',
+    ref: 'DF-56',
+    scenario: () => ({ settings: { naverCookiesSaved: true, useNaverCookies: false } }),
+    drive: async (app) => {
+      await openSettings(app);
+      await app.page.locator('summary', { hasText: t('dialog.legacy.item.cookies') }).click();
+    },
+    ready: (p) => p.getByRole('switch', { name: t('settings.cookie.use') }),
   },
   // ── DF-X12·DC-24(설정 불러오는 중 자리 표시 = 컨트롤 자리·높이, OS 모르는 동안 OS 전용 행 없음) ──
   // OS(app_info)와 설정(get_settings)을 둘 다 붙든 채 설정을 열고, OS만 먼저 놓아 Windows로 정한 뒤 자리 표시를 본다.

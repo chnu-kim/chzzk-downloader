@@ -65,6 +65,8 @@ const WM_APP_REPAINT: u32 = WM_APP + 0x34;
 const WM_APP_HIDE_NSIS: u32 = WM_APP + 0x35;
 /// rebuild 뒤 빌림 없이 그리기를 켜고 한 번에 그린다(결정 16)
 const WM_APP_REBUILT: u32 = WM_APP + 0x36;
+/// 진행 막대가 Ui를 빌리지 못해 미룬 그리기를 빌림이 풀린 뒤 다시 부탁한다(progress_proc, 결정 16·29)
+const WM_APP_PROG_REPAINT: u32 = WM_APP + 0x37;
 /// NSIS 표준 단추 붙잡기(nsis_btn_guard)의 SetWindowSubclass id
 const SUBCLASS_NSIS_BTN: usize = 0xC5;
 /// hide_nsis가 한 번 불린 뒤(면 창이 화면을 맡은 뒤)에만 표준 단추를 붙잡는다.
@@ -408,6 +410,8 @@ static UI: Cell = Cell(UnsafeCell::new(None), AtomicBool::new(false));
 /// Ui가 빌려져 있어 다시 넣은 클릭 수(연속). 상한을 넘으면 버린다(모달 루프 안에서 헛돌지 않게)
 static CLICK_REQUEUE: AtomicU32 = AtomicU32::new(0);
 const CLICK_REQUEUE_MAX: u32 = 200;
+/// 진행 막대가 Ui를 빌리지 못해 미룬 그리기 수(연속). 상한을 넘으면 더 부탁하지 않는다(모달 루프 안에서 헛돌지 않게)
+static PROG_REQUEUE: AtomicU32 = AtomicU32::new(0);
 
 /// GUI 스레드에서만, 다시 들어오지 않을 때만 Ui를 빌린다
 pub fn with<T>(f: impl FnOnce(&mut Ui) -> T) -> Option<T> {
@@ -2342,8 +2346,9 @@ impl Ui {
             K::Text { .. } => ("STATIC", SS_OWNERDRAW | SS_NOPREFIX),
             K::Button { .. } | K::Expander { .. } => ("BUTTON", BS_PUSHBUTTON as u32),
             K::Check { .. } => ("BUTTON", BS_CHECKBOX as u32),
-            // 끝을 모르는 단계 + 움직임 켬은 처음부터 마키 막대로 만든다(결정 29)
-            K::Progress if self.anim && self.prog_indeterminate() => {
+            // 끝을 모르는 단계는 움직임 설정과 상관없이 마키 막대로 만든다(UIA가 값 없는 막대로 본다, 결정 29).
+            // 마키 움직임(PBM_SETMARQUEE)은 켜지 않는다: 막대는 progress_proc가 늘 직접 그린다
+            K::Progress if self.prog_indeterminate() => {
                 ("msctls_progress32", 0x01 /* PBS_SMOOTH */ | PBS_MARQUEE)
             }
             K::Progress => ("msctls_progress32", 0x01 /* PBS_SMOOTH */),
@@ -2375,9 +2380,9 @@ impl Ui {
                 K::Progress => {
                     SendMessageW(h, PBM_SETRANGE32, 0, 100);
                     SetWindowSubclass(h, Some(progress_proc), 3, 0);
-                    // 끝을 모르는 단계 + 움직임 켬: 진짜 마키 막대로 바꾼다(UIA가 값 없는 막대로 본다).
-                    // 고대비는 표준 그리기라 컨트롤 자신의 마키 움직임을 켠다. 움직임 끔이면 정지 막대 그대로
-                    if !(self.anim && self.prog_indeterminate()) {
+                    // 끝을 모르는 단계에는 값을 넣지 않는다(움직임 끔도 같다. 넣으면 화면에 없는 퍼센트를 화면 읽기가
+                    // 읽는다, v16 리뷰 progress/msi+wv2-install/anim-off-uia-value)
+                    if !self.prog_indeterminate() {
                         let pos = self.prog.interp.percent();
                         SendMessageW(h, PBM_SETPOS, pos as usize, 0);
                     }
@@ -3670,86 +3675,90 @@ impl Ui {
         unsafe {
             let mut ps: PAINTSTRUCT = core::mem::zeroed();
             let hdc = BeginPaint(h, &mut ps);
-            let (ox, oy, w, hh) = self.child_origin(h);
-            let v = self.prog.interp.shown.clamp(0.0, 100.0) as f32;
-            // 끝을 모르는 단계 + 움직임 켬: 채움 대신 왼쪽에서 오른쪽으로 지나가는 조각(결정 29).
-            // 움직임 끔이면 채움을 그 자리에 둔다(정지 막대, 경과 줄이 대신한다)
-            let sweep = match self.prog.ind_since {
-                Some(t0) if self.anim && self.prog_indeterminate() => {
-                    Some(t0.elapsed().as_secs_f64())
-                }
-                _ => None,
-            };
-            let p = self.pal;
-            let hc = self.hc();
-            let shown_pct = self.prog.interp.percent();
-            let s = self.s_();
-            // 트랙(--track)은 상자(--surface) 위를 전제로 한 색이라 다크 창 바탕(--bg) 위에서는 바탕과 같다.
-            // passive 창은 막대가 바탕 위에 놓이므로 그때만 --surface로 칠한다(채움 대비 3.1, 라이트는 그대로)
-            let track = if self.kind == Kind::Passive && p.mode == Mode::Dark {
-                p.surface
-            } else {
-                p.track
-            };
-            self.with_backbuffer(hdc, w, hh, ox, oy, |_, dc| {
-                let cv = Canvas::new(dc);
-                let (fw, fh) = (w as f32, hh as f32);
-                if hc {
-                    // 고대비: 표준 막대처럼 각진 1px 테두리(창 글자 색) 안에 강조 색 조각
-                    cv.fill_round(0.0, 0.0, fw, fh, 0.0, p.border, 255);
-                    cv.fill_round(1.0, 1.0, fw - 2.0, fh - 2.0, 0.0, p.track, 255);
-                    if let Some((l, r)) =
-                        sweep.and_then(|el| progress::sweep(el, (fw - 2.0) as f64))
-                    {
-                        cv.fill_round(
-                            1.0 + l as f32,
-                            1.0,
-                            (r - l) as f32,
-                            fh - 2.0,
-                            0.0,
-                            p.accent,
-                            255,
-                        );
-                    } else if sweep.is_none() && shown_pct >= 1 {
-                        // 결정 막대: 채움 폭 = 퍼센트 칸과 같은 보간 값(표준 그리기는 PBM_SETPOS를 천천히 따라가
-                        // passive 창에서 글자 83%·채움 6%로 어긋났다, v3-6a393bb0 hc-27)
-                        let fill = (fw - 2.0) * v / 100.0;
-                        if fill > 0.0 {
-                            cv.fill_round(1.0, 1.0, fill, fh - 2.0, 0.0, p.accent, 255);
-                        }
-                    }
-                    return;
-                }
-                cv.fill_round(0.0, 0.0, fw, fh, fh / 2.0, track, 255);
-                // 트랙 면(--track)은 상자 면 대비 1.2:1 안팎이라 0%·낮은 값에서 막대 길이가 보이지 않았다. WinUI ProgressBar처럼
-                // 가운데에 진한 1px 트랙 선(면 대비 3:1 이상)을 긋고 채움·조각은 그 위에 막대 두께로 얹는다(굵기로 갈린다,
-                // v10 리뷰 progress/bar/track-contrast)
-                let lw = s.max(1.0).round();
-                cv.fill_round(
-                    0.0,
-                    ((fh - lw) / 2.0).round(),
-                    fw,
-                    lw,
-                    0.0,
-                    p.track_line,
-                    255,
-                );
-                if let Some(el) = sweep {
-                    if let Some((l, r)) = progress::sweep(el, fw as f64) {
-                        let seg = ((r - l) as f32).max(fh);
-                        let x = (l as f32).min(fw - seg).max(0.0);
-                        cv.fill_round(x, 0.0, seg, fh, fh / 2.0, p.accent, 255);
-                    }
-                    return;
-                }
-                // 퍼센트 칸이 0%인 동안은 채움을 그리지 않는다(최소 폭 점이 0%와 어긋났다, r2 light-11)
-                let fill = fw * v / 100.0;
-                if fill > 0.0 && shown_pct >= 1 {
-                    cv.fill_round(0.0, 0.0, fill.max(fh), fh, fh / 2.0, p.accent, 255);
-                }
-            });
+            self.paint_progress_dc(h, hdc);
             EndPaint(h, &ps);
         }
+    }
+
+    /// 막대를 hdc에 그린다(WM_PAINT와 WM_PRINTCLIENT가 함께 쓴다)
+    fn paint_progress_dc(&mut self, h: HWND, hdc: HDC) {
+        let (ox, oy, w, hh) = self.child_origin(h);
+        let v = self.prog.interp.shown.clamp(0.0, 100.0) as f32;
+        // 끝을 모르는 단계 + 움직임 켬: 채움 대신 왼쪽에서 오른쪽으로 지나가는 조각(결정 29).
+        // 움직임 끔이면 채움 없는 정지 막대(트랙과 트랙 선만)이고 경과 줄이 대신한다. 앞 단계 값으로 채우면
+        // 같은 끝을 모르는 단계가 앞 단계에 따라 빈 막대·약 10% 막대로 달라 보였다(v16 리뷰
+        // progress/wv2-install/anim-off/stale-fill·progress/msi-stage/anim-off-empty-bar)
+        let still = !self.anim && self.prog_indeterminate();
+        let sweep = match self.prog.ind_since {
+            Some(t0) if self.anim && self.prog_indeterminate() => Some(t0.elapsed().as_secs_f64()),
+            _ => None,
+        };
+        let p = self.pal;
+        let hc = self.hc();
+        let shown_pct = self.prog.interp.percent();
+        let s = self.s_();
+        // 트랙(--track)은 상자(--surface) 위를 전제로 한 색이라 다크 창 바탕(--bg) 위에서는 바탕과 같다.
+        // passive 창은 막대가 바탕 위에 놓이므로 그때만 --surface로 칠한다(채움 대비 3.1, 라이트는 그대로)
+        let track = if self.kind == Kind::Passive && p.mode == Mode::Dark {
+            p.surface
+        } else {
+            p.track
+        };
+        self.with_backbuffer(hdc, w, hh, ox, oy, |_, dc| {
+            let cv = Canvas::new(dc);
+            let (fw, fh) = (w as f32, hh as f32);
+            if hc {
+                // 고대비: 표준 막대처럼 각진 1px 테두리(창 글자 색) 안에 강조 색 조각
+                cv.fill_round(0.0, 0.0, fw, fh, 0.0, p.border, 255);
+                cv.fill_round(1.0, 1.0, fw - 2.0, fh - 2.0, 0.0, p.track, 255);
+                if let Some((l, r)) = sweep.and_then(|el| progress::sweep(el, (fw - 2.0) as f64)) {
+                    cv.fill_round(
+                        1.0 + l as f32,
+                        1.0,
+                        (r - l) as f32,
+                        fh - 2.0,
+                        0.0,
+                        p.accent,
+                        255,
+                    );
+                } else if sweep.is_none() && !still && shown_pct >= 1 {
+                    // 결정 막대: 채움 폭 = 퍼센트 칸과 같은 보간 값(표준 그리기는 PBM_SETPOS를 천천히 따라가
+                    // passive 창에서 글자 83%·채움 6%로 어긋났다, v3-6a393bb0 hc-27)
+                    let fill = (fw - 2.0) * v / 100.0;
+                    if fill > 0.0 {
+                        cv.fill_round(1.0, 1.0, fill, fh - 2.0, 0.0, p.accent, 255);
+                    }
+                }
+                return;
+            }
+            cv.fill_round(0.0, 0.0, fw, fh, fh / 2.0, track, 255);
+            // 트랙 면(--track)은 상자 면 대비 1.2:1 안팎이라 0%·낮은 값에서 막대 길이가 보이지 않았다. WinUI ProgressBar처럼
+            // 가운데에 진한 1px 트랙 선(면 대비 3:1 이상)을 긋고 채움·조각은 그 위에 막대 두께로 얹는다(굵기로 갈린다,
+            // v10 리뷰 progress/bar/track-contrast)
+            let lw = s.max(1.0).round();
+            cv.fill_round(
+                0.0,
+                ((fh - lw) / 2.0).round(),
+                fw,
+                lw,
+                0.0,
+                p.track_line,
+                255,
+            );
+            if let Some(el) = sweep {
+                if let Some((l, r)) = progress::sweep(el, fw as f64) {
+                    let seg = ((r - l) as f32).max(fh);
+                    let x = (l as f32).min(fw - seg).max(0.0);
+                    cv.fill_round(x, 0.0, seg, fh, fh / 2.0, p.accent, 255);
+                }
+                return;
+            }
+            // 퍼센트 칸이 0%인 동안은 채움을 그리지 않는다(최소 폭 점이 0%와 어긋났다, r2 light-11)
+            let fill = fw * v / 100.0;
+            if fill > 0.0 && shown_pct >= 1 && !still {
+                cv.fill_round(0.0, 0.0, fill.max(fh), fh, fh / 2.0, p.accent, 255);
+            }
+        });
     }
 
     // ------------------------------------------------------------ 동작
@@ -4486,8 +4495,21 @@ impl Ui {
             let ind = self.prog_indeterminate();
             if let Some(h) = self.hwnd_of("prog.bar").or_else(|| self.hwnd_of("p.bar")) {
                 unsafe {
-                    // 마키 막대에 위치를 주면 표준 그리기(고대비)가 채움으로 돌아간다
-                    if !(ind && self.anim) {
+                    // 끝을 모르는 단계는 움직임 설정과 상관없이 값 없는 마키 막대다(UIA). 같은 막대를 단계 사이에
+                    // 다시 쓰므로(포커스가 막대에 있을 수 있어 다시 만들지 않는다) 마키 표시를 단계에 맞춘다
+                    let st = GetWindowLongW(h, GWL_STYLE) as u32;
+                    let want = if ind {
+                        st | PBS_MARQUEE
+                    } else {
+                        st & !PBS_MARQUEE
+                    };
+                    if want != st {
+                        SetWindowLongW(h, GWL_STYLE, want as i32);
+                    }
+                    // 값은 결정 단계에서 바뀔 때만 넣는다. 예전에는 움직임 끔이면 끝을 모르는 단계에도 틱마다 넣어
+                    // 표준 막대 그리기(초록 채움·흰 트랙)가 다크 창에 번쩍였다(v16 리뷰 progress/msi+wv2-install/
+                    // anim-off-native-paint, 결정 16·29)
+                    if !ind && SendMessageW(h, PBM_GETPOS, 0, 0) as u32 != pct {
                         SendMessageW(h, PBM_SETPOS, pct as usize, 0);
                     }
                     InvalidateRect(h, null(), 0);
@@ -5423,17 +5445,47 @@ unsafe extern "system" fn progress_proc(
         // 막대는 늘 직접 그린다. 고대비는 시스템 색(창 글자 테두리·창 바탕 트랙·강조 채움)으로 그린다.
         // 표준 그리기는 마키를 이 PC에서 그리지 않았고(progress-r2b), 결정 막대는 PBM_SETPOS를 천천히 따라가
         // 퍼센트 칸과 어긋났다(v3-6a393bb0 hc-27: 글자 83%·채움 6%)
-        let own = with(|_| true).unwrap_or(false);
-        if own {
-            match msg {
-                WM_PAINT => {
-                    if with(|ui| ui.paint_progress(h)).is_some() {
-                        return 0;
+        // 어느 길로도 표준 그리기로 넘기지 않는다. 예전에는 Ui를 빌린 채(틱 안의 PBM_SETPOS 등) 들어온 WM_PAINT를
+        // DefSubclassProc로 넘겨, 움직임 끔에서 표준 막대(초록 채움·흰 트랙)가 다음 갱신까지 남았다(v16 리뷰
+        // progress/indeterminate-anim-off/native-paint-leak, 결정 16·29)
+        match msg {
+            WM_PAINT => {
+                if with(|ui| ui.paint_progress(h)).is_some() {
+                    PROG_REQUEUE.store(0, Ordering::SeqCst);
+                } else {
+                    // 빌린 채: 영역만 비우고(앞서 직접 그린 픽셀이 남는다) 빌림이 풀린 뒤 다시 그린다
+                    let mut ps: PAINTSTRUCT = core::mem::zeroed();
+                    BeginPaint(h, &mut ps);
+                    EndPaint(h, &ps);
+                    if PROG_REQUEUE.fetch_add(1, Ordering::SeqCst) < CLICK_REQUEUE_MAX {
+                        PostMessageW(h, WM_APP_PROG_REPAINT, 0, 0);
                     }
                 }
-                WM_ERASEBKGND => return 1,
-                _ => {}
+                return 0;
             }
+            WM_APP_PROG_REPAINT => {
+                InvalidateRect(h, null(), 0);
+                return 0;
+            }
+            // WM_PRINT(DefWindowProc)도 이리 온다. 빌린 채면 아무것도 그리지 않는다
+            WM_PRINTCLIENT => {
+                let _ = with(|ui| ui.paint_progress_dc(h, wp as HDC));
+                return 0;
+            }
+            WM_ERASEBKGND => return 1,
+            // 표준 막대의 자체 타이머(채움 전환·마키·반짝임)는 표준 그리기를 부른다. 막대 움직임은 면 창 틱이 맡으므로
+            // 타이머를 끄고 삼킨다(이 막대에 우리가 거는 타이머는 없다)
+            WM_TIMER => {
+                KillTimer(h, wp);
+                return 0;
+            }
+            PBM_SETPOS | PBM_DELTAPOS | PBM_STEPIT | PBM_SETSTATE | PBM_SETMARQUEE => {
+                // 값·상태는 표준 막대에 맡기되(UIA가 읽는다) 그림은 늘 다시 직접 그린다
+                let r = DefSubclassProc(h, msg, wp, lp);
+                InvalidateRect(h, null(), 0);
+                return r;
+            }
+            _ => {}
         }
         DefSubclassProc(h, msg, wp, lp)
     }

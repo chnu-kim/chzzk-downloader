@@ -448,7 +448,7 @@ describe('로그인 대기 화면', () => {
     await screen.findByRole('button', { name: '로그인 주소 복사' });
     vi.mocked(api.authCopyLoginUrl).mockResolvedValue(false);
     await fireEvent.click(screen.getByRole('button', { name: '로그인 주소 복사' }));
-    await waitFor(() => expect(toasts.items.map((i) => i.message)).toContain(t('toast.copyFailed')));
+    await waitFor(() => expect(toasts.items.map((i) => i.message)).toContain(t('toast.copyFailed.loginUrl')));
     vi.mocked(api.authCancel).mockResolvedValue(authDto({ state: 'signedOut' }));
     await fireEvent.click(screen.getByRole('button', { name: '취소' }));
     await screen.findByRole('heading', { name: '로그인이 필요해요' });
@@ -491,13 +491,15 @@ describe('로그인 대기 화면', () => {
       await waitFor(() => expect(document.activeElement).toBe(copyBtn()), { timeout: 3000 });
     });
 
-    it('실패 알림이 대기열에 밀려 보이지 않으면 포커스를 옮기지 않는다', async () => {
+    it('실패 알림이 보류돼(DC-60 ⑯) 보이지 않으면 포커스를 옮기지 않는다', async () => {
       const { user } = await pendingScreen();
-      toasts.push('앞선 오류', 'danger');
       vi.mocked(api.authReopen).mockResolvedValue(false);
       reopenBtn().focus();
       await user.keyboard('{Enter}');
       await waitFor(() => expect(openFailed()).toHaveLength(1));
+      // 뒤이어 오류 셋이 오면 상한(3)이 차 가장 오래 보인 실패 알림이 보류된다
+      for (const m of ['다른 오류 1', '다른 오류 2', '다른 오류 3']) toasts.push(m, 'danger');
+      expect(toasts.queue.map((i) => i.message)).toEqual([t('toast.browserOpenFailed')]);
       await new Promise((r) => setTimeout(r, 1800));
       expect(document.activeElement).toBe(reopenBtn());
     });

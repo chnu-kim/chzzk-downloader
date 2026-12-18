@@ -551,7 +551,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 | 토큰 | 라이트 | 다크 | 쓰는 곳 |
 |---|---|---|---|
 | `--shadow-menu` | `0 0 0 1px rgba(0,0,0,.08), 0 4px 12px rgba(0,0,0,.14)` | `inset 0 0 0 1px rgba(255,255,255,.08), 0 4px 12px rgba(0,0,0,.40)` | 메뉴·팝업 목록 |
-| `--shadow-toast` | `0 0 0 1px rgba(0,0,0,.08), 0 6px 20px rgba(0,0,0,.16)` | `inset 0 0 0 1px rgba(255,255,255,.08), 0 6px 20px rgba(0,0,0,.45)` | 토스트 |
+| `--shadow-toast` | `0 0 0 1px rgba(0,0,0,.08), 0 6px 20px rgba(0,0,0,.16)` | `inset 0 0 0 1px var(--ref-gray-620), 0 6px 20px rgba(0,0,0,.45)` | 토스트(다크 안쪽 고리 = 다크 `--border-strong` 값, 3:1, ADR-0065) |
 | `--shadow-dialog` | `0 0 0 1px rgba(0,0,0,.10), 0 16px 40px rgba(0,0,0,.22)` | `inset 0 0 0 1px rgba(255,255,255,.10), 0 16px 40px rgba(0,0,0,.55)` | 대화상자 |
 
 세 단(menu < toast < dialog)이고 수치는 **[취향]**(ADR-0009. Fluent 2겹 ambient+key 구조를 따랐다, `E-SCALE-B*`). 그림자는 이 세 토큰 외에 없다(C3 "그림자는 떠 있는 것에만", K10. 강제 `design-lint`: `box-shadow` 선언은 `var(--shadow-*)`와 라디오 안쪽 고리 `inset 0 0 0 4px var(--surface)` 하나만 허용).
@@ -839,7 +839,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
   --scrim: var(--ref-black-a50);
   --range-dim: var(--ref-black-a45);
   --shadow-menu:   inset 0 0 0 1px var(--ref-white-a8), 0 4px 12px rgba(0, 0, 0, 0.40);
-  --shadow-toast:  inset 0 0 0 1px var(--ref-white-a8), 0 6px 20px rgba(0, 0, 0, 0.45);
+  --shadow-toast:  inset 0 0 0 1px var(--ref-gray-620), 0 6px 20px rgba(0, 0, 0, 0.45);
   --shadow-dialog: inset 0 0 0 1px var(--ref-white-a10), 0 16px 40px rgba(0, 0, 0, 0.55);
 }
 :root:where([data-theme="light"]) { color-scheme: light; }

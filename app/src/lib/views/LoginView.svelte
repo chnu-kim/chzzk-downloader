@@ -58,7 +58,8 @@
     const failed = await auth.reopen();
     if (!failed || !reopenEl || document.activeElement !== reopenEl || !auth.reopenFailureShown()) return;
     setTimeout(() => {
-      if (copyEl && reopenEl && document.activeElement === reopenEl) copyEl.focus();
+      // 그 사이 알림이 보류돼(DC-60 ⑯) 보이지 않게 됐으면 옮기지 않는다
+      if (copyEl && reopenEl && document.activeElement === reopenEl && auth.reopenFailureShown()) copyEl.focus();
     }, FOCUS_AFTER_ALERT_MS);
   }
 

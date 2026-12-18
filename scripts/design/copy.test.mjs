@@ -20,6 +20,8 @@ import {
   quotedForeignName,
   tokenize,
   linkParticleIssues,
+  toastTargetIssues,
+  TOAST_TARGET_TEST,
 } from './copy.mjs';
 
 const REAL_TERMS = readFileSync(join(ROOT, 'design/copy/terms.json'), 'utf8');
@@ -554,4 +556,16 @@ test('DC13 링크 글자 끝 받침과 뒤 조사(faq-particle-and-link-name-err
   assert.deepEqual(linkParticleIssues('[문의 메일](mailto:x)로 보내세요.'), []);
   assert.deepEqual(linkParticleIssues('[FAQ](/docs/faq)를 보세요.'), []);
   assert.equal(linkParticleIssues('[내 기기](/me)은').length, 1);
+});
+
+test('DC14 토스트 대상 자리: 맨 앞 ‘{…}’, 40자소 시험값으로 60자소 이하(DC-62, T62.1)', () => {
+  assert.deepEqual(toastTargetIssues('toast.removed', '‘{title}’ 항목을 목록에서 지웠어요'), []);
+  assert.deepEqual(toastTargetIssues('toast.removedMany', '파일은 그대로 두고 항목 {n}개를 목록에서 지웠어요'), []);
+  // 대상 자리가 맨 앞이 아니다
+  assert.match(toastTargetIssues('toast.x', '목록에서 ‘{title}’ 항목을 지웠어요')[0], /맨 앞/);
+  // 40자소 대상을 넣으면 60자소를 넘는다
+  assert.match(toastTargetIssues('toast.x', '‘{title}’ 항목을 목록에서 지웠고 파일은 그대로 두었어요 다시 받을 수 있어요')[0], /상한 60/);
+  // 토스트 키가 아니면 보지 않는다
+  assert.deepEqual(toastTargetIssues('dialog.x', '목록에서 ‘{title}’'), []);
+  assert.equal([...new Intl.Segmenter('ko', { granularity: 'grapheme' }).segment(TOAST_TARGET_TEST)].length, 40);
 });

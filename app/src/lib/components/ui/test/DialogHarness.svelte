@@ -23,6 +23,7 @@
 <span data-testid="secondary-runs">{secondaryRuns}</span>
 <Dialog
   {open}
+  kind="first"
   title="다운로드를 멈추고 닫을까요?"
   primary={{
     id: 'keep',
@@ -51,6 +52,7 @@
 {#if second}
   <Dialog
     open={open2}
+    kind="second"
     title="둘째 대화상자"
     primary={{ id: 'ok', label: '확인', onclick: () => (open2 = false) }}
     onclose={() => (open2 = false)}

@@ -7,6 +7,7 @@ import { TOAST_MS } from '../../timing';
 import { toasts } from '../../stores/toast.svelte';
 import Toaster from '../app/Toaster.svelte';
 import ConfirmDialog from './ConfirmDialog.svelte';
+import { dialogFront } from './Dialog.svelte';
 import { leaveMotion } from './focus';
 import DialogHarness from './test/DialogHarness.svelte';
 import NoticeHarness from './test/NoticeHarness.svelte';
@@ -227,6 +228,37 @@ describe('Dialog', () => {
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
     // 본문이 없으면 aria-describedby도 없다
     expect(second).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('보이는 대화상자 신호(dialogFront): 대기열 맨 앞에서 실제로 보이는 것의 kind, [aria-modal=true]는 늘 하나(DC-73, T73.4·T73.6 몫)', async () => {
+    const user = userEvent.setup();
+    render(DialogHarness, { second: true });
+    expect(dialogFront.kind).toBeNull();
+    await user.click(screen.getByRole('button', { name: '열기' }));
+    screen.getByRole('button', { name: '둘째 열기', hidden: true }).click();
+    await Promise.resolve();
+    // 둘째는 대기열에 있다: 보이는 것은 첫째
+    expect(dialogFront.kind).toBe('first');
+    expect(document.querySelectorAll('[aria-modal="true"]')).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: '계속 받기' }));
+    await screen.findByRole('dialog', { name: '둘째 대화상자' });
+    expect(dialogFront.kind).toBe('second');
+    expect(document.querySelectorAll('[aria-modal="true"]')).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: '확인' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(dialogFront.kind).toBeNull();
+  });
+
+  it('막(바깥) 누름은 닫지 않고 포커스는 대화상자 안에 남는다(DC-73, T73.3)', async () => {
+    const user = userEvent.setup();
+    render(DialogHarness);
+    await user.click(screen.getByRole('button', { name: '열기' }));
+    const d = await screen.findByRole('dialog');
+    await waitFor(() => expect(within(d).getByRole('button', { name: '계속 받기' })).toHaveFocus());
+    await user.click(document.querySelector('.scrim') as HTMLElement);
+    expect(screen.getByRole('dialog')).toBe(d);
+    expect(d.contains(document.activeElement)).toBe(true);
+    expect(screen.getByTestId('closed')).toHaveTextContent('0');
   });
 
   it('본문이 있으면 aria-describedby가 본문 요소를 가리킨다', async () => {
@@ -496,25 +528,34 @@ describe('Toast', () => {
     expect(screen.getByRole('button', { name: '폴더 열기' })).not.toHaveAttribute('title');
   });
 
-  it('올려 두면 멈추고 떠나면 처음부터 다시 센다', async () => {
-    vi.useFakeTimers();
+
+  it('[✕]는 동작 줄 밖 자기 자리(첫 줄 끝)이고, 동작 없는 토스트에는 동작 줄이 없다(DC-60 ⑬, T61.8)', () => {
+    const { unmount } = render(Toast, { item: { id: 1, kind: 'success', message: '가져왔어요' }, onclose: () => {} });
+    const box = document.querySelector('.notice-toast') as HTMLElement;
+    expect(box.querySelector(':scope > .notice-actions')).toBeNull();
+    expect(box.querySelector(':scope > .notice-close')).not.toBeNull();
+    unmount();
+    render(Toast, { item: { id: 2, kind: 'success', message: '지웠어요', undo: true, action: { label: '되돌리기', run: () => {} } }, onclose: () => {} });
+    const b2 = document.querySelector('.notice-toast') as HTMLElement;
+    // DOM 순서: 글 → 동작 → [✕](읽기 순서), [✕]는 .notice-actions 밖
+    const kids = [...b2.children].map((c) => c.className.toString());
+    expect(kids.findIndex((c) => c.includes('notice-actions'))).toBeLessThan(kids.findIndex((c) => c.includes('notice-close')));
+    expect(b2.querySelector('.notice-actions .notice-close')).toBeNull();
+  });
+
+  it('포커스가 토스트 안일 때 Esc = 그 토스트 닫기(dismiss), 이벤트는 창으로 올라가지 않는다(DC-60 ⑰, T61.12)', async () => {
+    const user = userEvent.setup();
+    const onclose = vi.fn();
+    const outer = vi.fn();
+    window.addEventListener('keydown', outer);
     try {
-      toasts.clear();
-      const id = toasts.push('저장했어요', 'info');
-      render(Toast, { item: toasts.items[0], onclose: () => toasts.dismiss(id) });
-      const el = document.querySelector('.notice-toast') as HTMLElement;
-      vi.advanceTimersByTime(TOAST_MS - 1000);
-      el.dispatchEvent(new MouseEvent('mouseenter'));
-      vi.advanceTimersByTime(TOAST_MS * 3);
-      expect(toasts.items).toHaveLength(1);
-      el.dispatchEvent(new MouseEvent('mouseleave'));
-      vi.advanceTimersByTime(TOAST_MS - 1);
-      expect(toasts.items).toHaveLength(1);
-      vi.advanceTimersByTime(1);
-      expect(toasts.items).toHaveLength(0);
+      render(Toast, { item: { id: 1, kind: 'success', message: '지웠어요', undo: true, action: { label: '되돌리기', run: () => {} } }, onclose });
+      screen.getByRole('button', { name: '되돌리기' }).focus();
+      await user.keyboard('{Escape}');
+      expect(onclose).toHaveBeenCalledExactlyOnceWith('dismiss');
+      expect(outer).not.toHaveBeenCalled();
     } finally {
-      toasts.clear();
-      vi.useRealTimers();
+      window.removeEventListener('keydown', outer);
     }
   });
 });
@@ -524,35 +565,74 @@ describe('Toaster', () => {
     toasts.clear();
   });
 
-  it('되돌리기 토스트 둘(하나는 대기열): Z 키 aria-keyshortcuts 요소는 보이는 [되돌리기] 하나다(T08.9)', async () => {
-    toasts.push('A 지웠어요', 'info', { sticky: true, undo: true, action: { label: '되돌리기', run: () => {} } });
-    toasts.push('B 지웠어요', 'info', { sticky: true, undo: true, action: { label: '되돌리기', run: () => {} } });
+  it('되돌리기 토스트 둘이 보이면 Z 키 aria-keyshortcuts 요소는 가장 최근 [되돌리기] 하나다(T08.9 둘째 단계, T60.6)', async () => {
+    toasts.push('A 지웠어요', 'success', { undo: true, action: { label: '되돌리기', run: () => {} } });
+    toasts.push('B 지웠어요', 'success', { undo: true, action: { label: '되돌리기', run: () => {} } });
     render(Toaster);
-    await waitFor(() => expect(document.querySelector('.notice-toast')).toHaveTextContent('A 지웠어요'));
-    expect(document.querySelectorAll('[aria-keyshortcuts$="+Z"]')).toHaveLength(1);
+    await waitFor(() => expect(document.querySelectorAll('.notice-toast')).toHaveLength(2));
+    const z = document.querySelectorAll('[aria-keyshortcuts$="+Z"]');
+    expect(z).toHaveLength(1);
+    expect(z[0].closest('.notice-toast')).toHaveTextContent('B 지웠어요');
   });
 
-  it('한 번에 하나만 보이고, 닫으면 대기열의 다음이 뜬다', async () => {
+  it('여러 장을 쌓아 보인다: 새 것이 아래, 대기 개수 표시가 없다(DC-60 ①·②·⑨, T60.1·T60.8)', async () => {
+    toasts.push('첫째 오류', 'danger');
+    toasts.push('둘째 오류', 'danger');
+    toasts.push('셋째 오류', 'danger');
+    toasts.push('넷째 오류', 'danger');
+    const { container } = render(Toaster);
+    await waitFor(() => expect(container.querySelectorAll('.notice-toast')).toHaveLength(3));
+    const texts = [...container.querySelectorAll('.notice-toast')].map((n) => n.textContent);
+    expect(texts[0]).toContain('둘째 오류'); // 넷째가 오며 가장 오래 보인 첫째가 보류됐다(⑯)
+    expect(texts[2]).toContain('넷째 오류');
+    expect(container.textContent).not.toMatch(/\+\d/);
+  });
+
+  it('닫힌 장 안의 포커스는 남은 장의 같은 자리 단추로 간다(DC-60 ⑦, T60.7)', async () => {
     const user = userEvent.setup();
     toasts.push('첫째 오류', 'danger');
     toasts.push('둘째 오류', 'danger');
     const { container } = render(Toaster);
-    expect(container.querySelector('.toaster > .col')).not.toBeNull();
-    expect(container.querySelectorAll('.notice-toast')).toHaveLength(1);
-    expect(container.querySelector('.notice-toast')).toHaveTextContent('첫째 오류');
-    await user.click(screen.getByRole('button', { name: '닫기' }));
-    await waitFor(() => expect(container.querySelector('.notice-toast')).toHaveTextContent('둘째 오류'));
-    expect(container.querySelectorAll('.notice-toast')).toHaveLength(1);
-    await user.click(screen.getByRole('button', { name: '닫기' }));
-    await waitFor(() => expect(container.querySelector('.notice-toast')).toBeNull());
+    await waitFor(() => expect(container.querySelectorAll('.notice-toast')).toHaveLength(2));
+    const closes = screen.getAllByRole('button', { name: '닫기' });
+    await user.click(closes[1]);
+    await waitFor(() => expect(container.querySelectorAll('.toast-card:not([data-leaving]) .notice-toast')).toHaveLength(1));
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+    expect(document.activeElement?.closest('.notice-toast')).toHaveTextContent('첫째 오류');
+    expect(document.activeElement).toHaveClass('notice-close');
   });
 
-  it('정보 토스트는 새 토스트가 오면 바로 대체된다', async () => {
+  it('남은 장이 없으면 포커스는 사건 전 자리로 돌아간다(DC-60 ⑦)', async () => {
+    const user = userEvent.setup();
+    const before = document.createElement('button');
+    before.textContent = '앞 자리';
+    document.body.append(before);
+    try {
+      toasts.push('오류', 'danger');
+      render(Toaster);
+      before.focus();
+      await user.tab();
+      expect(document.activeElement).toHaveClass('notice-close');
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(document.activeElement).toBe(before));
+    } finally {
+      before.remove();
+    }
+  });
+
+  it('정보 토스트는 새 정보 토스트가 오면 바로 대체된다', async () => {
     const { container } = render(Toaster);
     toasts.push('가져왔어요', 'success');
     await waitFor(() => expect(container.querySelector('.notice-toast')).toHaveTextContent('가져왔어요'));
     toasts.push('저장했어요', 'info');
-    await waitFor(() => expect(container.querySelector('.notice-toast')).toHaveTextContent('저장했어요'));
-    expect(container.querySelectorAll('.notice-toast')).toHaveLength(1);
+    await waitFor(() => expect(container.querySelectorAll('.toast-card:not([data-leaving]) .notice-toast')).toHaveLength(1));
+    expect(container.querySelector('.toast-card:not([data-leaving]) .notice-toast')).toHaveTextContent('저장했어요');
+  });
+
+  it('넘친 묶음 안에 포커스 요소가 없을 때만 스크롤 영역이 tabindex 0·이름을 갖는다(DC-60 ⑭, T60.19)', () => {
+    const src = readFileSync(join(SRC, 'lib', 'components', 'app', 'Toaster.svelte'), 'utf8');
+    // jsdom은 레이아웃이 없어 넘침을 만들 수 없다: 갈래를 소스로 고정하고 실제 넘침은 하네스 axe scrollable-region-focusable이 본다
+    expect(src).toMatch(/if \(overflow && !focusable\) \{\s*el\.tabIndex = 0;/);
+    expect(src).toContain("querySelectorAll<HTMLElement>('.notice-text > [id]')");
   });
 });

@@ -266,6 +266,32 @@ for (const screen of ALL) {
       }
     }
 
+    // 2.5) 막 누름(UI 개편 M9, DC-73 T73.3): 대화상자가 떠 있으면 상자 밖 막을 눌러도 열린 채이고 포커스가 상자 안에 남아야 한다
+    try {
+      const spot = await page.evaluate(() => {
+        const d = [...document.querySelectorAll('[aria-modal="true"]')].find((x) => x.getBoundingClientRect().width > 0);
+        if (!d) return null;
+        const r = d.getBoundingClientRect();
+        const vw = document.documentElement.clientWidth;
+        const vh = document.documentElement.clientHeight;
+        const pts: [number, number][] = [[2, vh - 2], [vw - 2, vh - 2], [2, 2], [vw - 2, 2]];
+        const p = pts.find(([x, y]) => x < r.left - 1 || x > r.right + 1 || y < r.top - 1 || y > r.bottom + 1);
+        return p ? { x: p[0], y: p[1], sel: window.__vf.sel(d) } : null;
+      });
+      if (spot) {
+        await page.mouse.click(spot.x, spot.y);
+        await settleAnimations(page);
+        const st = await page.evaluate((s) => {
+          const d = document.querySelector(s);
+          return { open: !!d && d.getBoundingClientRect().width > 0, inside: !!d && d.contains(document.activeElement) };
+        }, spot.sel);
+        examined['scrim-click'] = 1;
+        if (!st.open || !st.inside) add({ check: 'dialog', kind: 'scrim-click', sc: '2.4.3', selector: spot.sel, name: '', value: !st.open ? '막을 누르자 대화상자가 닫혔다' : '막을 누르자 포커스가 대화상자 밖으로 나갔다' }, 'base');
+      }
+    } catch (e) {
+      notes.push(`막 누름 단계 실패: ${(e as Error).message.split('\n')[0]}`);
+    }
+
     // 3)~5) 대화상자 첫 포커스·Tab 순회(표시·가려짐·가둠)·Esc
     const walk = await walkFocus(page, async () => {
       const p = await shot(page, join(OUT, 'png', `${tag}__focus.png`));
@@ -278,6 +304,8 @@ for (const screen of ALL) {
     // 6) 토스트 장면
     if (screen.toastAction && driven) {
       try {
+        // 앞 단계(포커스 순회)가 남긴 스크롤 자리는 실행마다 달라 sticky/cut이 3~13으로 흔들렸다(M2b 리뷰 넘김): 맨 위에서 시작한다
+        await page.evaluate(() => document.querySelectorAll('*').forEach((e) => e.scrollTop > 0 && (e.scrollTop = 0)));
         await page.mouse.move(0, 0);
         await screen.toastAction(app);
         await page.locator('.notice-toast').first().waitFor();

@@ -184,6 +184,8 @@ export class EditorsStore {
     // 화면에서는 빠졌는데 서버에서는 아직 권한이 있어 보안 상태가 사용자 인식과 어긋난다
     const toastId = toasts.push(t('toast.editorRemoved', { name: shownName(ed.channelName) }), 'success', {
       undo: true,
+      // DC-61 예외: 동작이 있어도 TOAST_MS에 닫혀 회수를 확정한다(올려 두기·포커스 동안은 멈춘다)
+      timed: true,
       action: {
         label: t('action.undo'),
         run: () => {

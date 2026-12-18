@@ -19,20 +19,33 @@
      * 휴리스틱과 무관하게 링을 그리고(app.css), 포커스가 떠나면 뗀다
      */
     opener?: DialogOpener;
+    /**
+     * 대화상자 종류 이름(예: D9 'shutdownCountdown'). 대기열 맨 앞에서 실제로 보이는 대화상자의 이름이 `dialogFront.kind`다:
+     * 시간이 지나면 실행되는 창(D9)은 이 신호로 "보인 시간"을 센다(DC-73)
+     */
+    kind?: string;
     children?: Snippet;
   }
 
-  // 모달 둘 겹침 금지(components.md §2.10): 뒤에 온 대화상자는 먼저 것이 닫힐 때까지 기다린다
+  // 모달 둘 겹침 금지(components.md §2.10, DC-73): 한 번에 하나. 뒤에 온 대화상자는 먼저 것이 닫힐 때까지 기다린다(FIFO)
   interface Slot {
+    kind: string | null;
     grant: () => void;
   }
   let holder: Slot | null = null;
   const pending: Slot[] = [];
 
+  /**
+   * 지금 보이는(대기열 맨 앞, `[aria-modal=true]`가 이것 하나) 대화상자의 종류 이름. 없거나 이름 없는 대화상자면 null.
+   * D9(f6 카운트다운)의 실행 요청은 이 값이 D9인 누적 시간이 30초가 될 때만 나간다(DC-73, F6-M2가 센다)
+   */
+  export const dialogFront: { kind: string | null } = $state({ kind: null });
+
   function acquire(slot: Slot) {
     if (holder) pending.push(slot);
     else {
       holder = slot;
+      dialogFront.kind = slot.kind;
       slot.grant();
     }
   }
@@ -40,6 +53,7 @@
   function release(slot: Slot) {
     if (holder === slot) {
       holder = pending.shift() ?? null;
+      dialogFront.kind = holder?.kind ?? null;
       holder?.grant();
     } else {
       const i = pending.indexOf(slot);
@@ -54,7 +68,7 @@
   import { enterMotion, isImeKey, leaveMotion, trapTab } from './focus';
   import { modalLayer } from './modalLayer';
 
-  let { open, title, primary, secondary, onclose, returnFocus, opener = 'user', children }: DialogProps = $props();
+  let { open, title, primary, secondary, onclose, returnFocus, opener = 'user', kind, children }: DialogProps = $props();
 
   const uid = $props.id();
   const titleId = `${uid}-title`;
@@ -84,6 +98,8 @@
   let leaving = false;
 
   const slot: Slot = {
+    // svelte-ignore state_referenced_locally
+    kind: kind ?? null,
     grant: () => {
       visible = true;
     },
@@ -178,7 +194,9 @@
 </script>
 
 {#if visible}
-  <div class="scrim" {@attach layer}>
+  <!-- 막(바깥) 누름은 닫지 않고 포커스도 대화상자 안에 남긴다(DC-73): 막 위의 mousedown이 포커스를 body로 옮기지 않게 막는다 -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="scrim" {@attach layer} onmousedown={(e) => e.target === e.currentTarget && e.preventDefault()}>
     <div
       class="dialog"
       role="dialog"

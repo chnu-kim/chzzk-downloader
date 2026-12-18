@@ -203,7 +203,40 @@ test('D7 토스트가 사는 동안 계정이 바뀌면 보내지 않는다', as
   expect(await cmdCount(app, 'editors_remove')).toBe(0);
 });
 
-test('D8 편집자 그만두기: 보내고 토스트, 행과 머리 행이 사라진다', async ({ app }) => {
+test('T54.4 편집자 그만두기 확인: Enter·Esc 뒤 호출 0, 막 누름 뒤 열린 채·포커스 안, 실행 단추 danger·공통 확인 키 아님', async ({ app }) => {
+  const { page } = app;
+  await app.open({
+    auth: withDelegated,
+    editors: editorsDto({ editors: [], delegatedChannels: [{ channelId: C3, channelName: '맡긴 채널', since: NOW - 13 * 86400 }] }),
+  });
+  await openSettings(page);
+  const rowBtn = page.getByRole('button', { name: t('a11y.leaveDelegation', { name: '맡긴 채널' }) });
+  const dialog = page.getByRole('dialog', { name: t('dialog.leave.title', { name: '맡긴 채널' }) });
+  await rowBtn.click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: t('dialog.leave.keep') })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await rowBtn.click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  expect(await cmdCount(app, 'delegations_leave')).toBe(0);
+  await rowBtn.click();
+  await expect(dialog).toBeVisible();
+  const box = (await dialog.boundingBox())!;
+  const vp = page.viewportSize()!;
+  await page.mouse.click(box.x > 4 ? 2 : vp.width - 2, vp.height - 2);
+  await expect(dialog).toBeVisible();
+  expect(await page.evaluate(() => !!document.activeElement?.closest('[aria-modal="true"]'))).toBe(true);
+  const go = dialog.getByRole('button', { name: t('delegated.leave') });
+  await expect(go).toHaveClass(/tone-danger/);
+  expect(t('delegated.leave')).not.toBe(t('common.close'));
+  expect(await cmdCount(app, 'delegations_leave')).toBe(0);
+  await app.axe('그만두기 확인');
+});
+
+test('D8 편집자 그만두기: 확인 뒤 보내고 토스트, 행과 머리 행이 사라진다', async ({ app }) => {
   const { page } = app;
   await app.open({
     auth: withDelegated,
@@ -212,6 +245,7 @@ test('D8 편집자 그만두기: 보내고 토스트, 행과 머리 행이 사�
   await openSettings(page);
   await expect(page.getByText(t('delegated.title'), { exact: true })).toBeVisible();
   await page.getByRole('button', { name: t('a11y.leaveDelegation', { name: '맡긴 채널' }) }).click();
+  await page.getByRole('dialog').getByRole('button', { name: t('delegated.leave') }).click();
   await expect.poll(async () => app.args('delegations_leave')).toEqual([{ channelId: C3 }]);
   await expect(page.locator('.notice-toast').getByText(t('toast.delegationLeft', { name: '맡긴 채널' }))).toBeVisible();
   await expect(page.locator('[data-delegated]')).toHaveCount(0);

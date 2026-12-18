@@ -338,21 +338,49 @@ export const EXTRA_SCENES: VScene[] = [
     drive: openSettings,
     ready: (p) => p.getByText(t('editors.loadFailed'), { exact: true }),
   },
-  // ── DF-X13(다크에서 카드 위 토스트 경계) ──
-  // 복사 성공은 이제 토스트가 아니라 낭독뿐이다(DC-16 T16.2). 예전에도 정보 토스트는 다음 토스트가 바로 대체해 보이는 것은 지우기 토스트였다
+  // ── DF-X13(다크에서 카드 위 토스트 경계)·UI 개편 M9 DC-60(동시 표시) ──
+  // 복사 실패(danger, 닫을 때까지) → 지우기([되돌리기], 닫을 때까지): 두 장이 16px 띄워 쌓인다. 좁은 레이아웃(320×231 아주 크게)은
+  // 보이는 장 상한이 1이라 둘째가 보이고 첫째는 보류된다(T60.13)
   {
-    id: '토스트 두 장(복사 성공 → 지우기)',
+    id: '토스트 두 장(복사 실패 → 지우기 되돌리기)',
     slug: 'x-toast-stack',
-    ref: 'DF-X13',
+    ref: 'DF-X13 (DC-60)',
     scenario: () => ({ jobs: [done(1, '받은 영상 하나'), done(2, '받은 영상 둘')] }),
     drive: async (app) => {
-      await fixClipboard(app, true);
+      await fixClipboard(app, false);
       await openMenu(app, '받은 영상 하나');
       await app.page.getByRole('menuitem', { name: t('action.copyUrl') }).click();
       await openMenu(app, '받은 영상 둘');
       await app.page.getByRole('menuitem', { name: t('action.remove') }).click();
     },
+    ready: (p) => toast(p).last(),
+  },
+  // ── UI 개편 M9 DC-62(T62.2): 40자소 넘는 제목을 지운 토스트(제목 40자소 자름, 두 줄) ──
+  {
+    id: '토스트(긴 제목 지우기: 두 줄)',
+    slug: 'x-toast-long',
+    ref: 'DC-62',
+    scenario: () => ({ jobs: [done(1, `합성 긴 제목 ${'가나다라마바사아자차'.repeat(5)}`), done(2, '받은 영상 둘')] }),
+    drive: async (app) => {
+      await openMenu(app, `합성 긴 제목 ${'가나다라마바사아자차'.repeat(5)}`);
+      await app.page.getByRole('menuitem', { name: t('action.remove') }).click();
+    },
     ready: (p) => toast(p).first(),
+  },
+  // ── UI 개편 M9 DC-54(T54.4): 편집자 그만두기 확인 대화상자 ──
+  {
+    id: '설정(편집자 그만두기 확인)',
+    slug: 'x-settings-delegation-leave-confirm',
+    ref: 'DC-54',
+    scenario: (_e, now) => ({
+      auth: { ...SIGNED_IN, delegatedChannels: [{ channelId: EDITOR_ID, channelName: '맡긴 채널' }] },
+      editors: { editors: [], delegatedChannels: [{ channelId: EDITOR_ID, channelName: '맡긴 채널', since: now - 13 * 86400 }], pendingInviteUntil: null, editorsMax: 10, delegationsMax: 20 },
+    }),
+    drive: async (app) => {
+      await openSettings(app);
+      await btn(app.page, t('a11y.leaveDelegation', { name: '맡긴 채널' })).click();
+    },
+    ready: (p) => p.getByRole('dialog', { name: t('dialog.leave.title', { name: '맡긴 채널' }) }),
   },
   {
     id: '홈 빈 상태 → 불러오는 중(상태 칸 밀림)',

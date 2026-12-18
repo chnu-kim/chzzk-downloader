@@ -5,6 +5,15 @@ import * as api from '../api';
 import type { CrashNoticeDto } from '../bindings';
 import { settings } from './settings.svelte';
 
+/**
+ * B6 본문 갈래(C-f1-2): 문장이 이 기록의 송신 사실과 맞게 고른다(앱 설계 구현 중 변경 404, 403 ④를 고침).
+ * 참 = (나) "보내요": 이미 보냈거나(`sent`), 자동 보내기가 켜져 있고 셸이 이 기록을 자동 규칙으로 보내는 동안(`autoEligible`).
+ * 거짓 = (가) "보내지 않았어요": 안 보냄·건별 실패·실패 상한·Worker 없는 빌드·자동 꺼짐.
+ */
+export function crashBodyAuto(notice: Pick<CrashNoticeDto, 'send' | 'autoEligible'>, crashReportAuto: boolean): boolean {
+  return notice.send === 'sent' || (crashReportAuto && notice.autoEligible);
+}
+
 class CrashStore {
   /** 이번 실행에서 [×]를 눌렀다 */
   dismissed = $state(false);
@@ -18,6 +27,12 @@ class CrashStore {
   get showBanner(): boolean {
     const n = this.notice;
     return n !== null && !n.acknowledged && !this.dismissed;
+  }
+
+  /** B6 본문이 (나)인가(`crashBodyAuto`). 기록이 없으면 거짓 */
+  get bodyAuto(): boolean {
+    const n = this.notice;
+    return n !== null && crashBodyAuto(n, settings.info?.crashReportAuto ?? false);
   }
 
   /** B6 [×]. 곧바로 숨기고 확인 표시를 쓴다. 실패는 알리지 않는다(다음 실행에 다시 보인다) */

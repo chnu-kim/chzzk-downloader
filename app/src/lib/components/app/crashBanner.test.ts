@@ -29,7 +29,7 @@ const { settings } = await import('../../stores/settings.svelte');
 const { auth } = await import('../../stores/auth.svelte');
 const { update } = await import('../../stores/update.svelte');
 const { toasts } = await import('../../stores/toast.svelte');
-const { crash } = await import('../../stores/crash.svelte');
+const { crash, crashBodyAuto } = await import('../../stores/crash.svelte');
 const { buildCrashReport, buildAboutReport } = await import('../../report');
 const { aboutReportInput } = await import('../../aboutInput');
 const { whenText } = await import('../../when');
@@ -41,6 +41,7 @@ const PANIC: CrashNoticeDto = {
   crash: { exit: 'panic', panickedAt: AT, location: 'crates/shell/src/app.rs:42' },
   acknowledged: false,
   send: 'pending',
+  autoEligible: true,
 };
 
 const dto = {
@@ -148,6 +149,30 @@ describe('B6 모양(DC-F1.4, M-1 톤 info)', () => {
     render(AppBanners);
     expect(screen.getByText(t('crash.banner.body.auto'))).toBeInTheDocument();
     expect(screen.queryByText(t('crash.banner.body.local'))).toBeNull();
+  });
+
+  // 리뷰 D1(구현 중 변경 404): 본문은 설정이 아니라 이 기록의 송신 사실과 맞아야 한다(C-f1-2 "보내지 않았다는/보냈다는 사실")
+  describe('본문 갈래 = 송신 사실(C-f1-2, 리뷰 D1)', () => {
+    const rows: [string, CrashNoticeDto['send'], boolean, boolean, 'auto' | 'local'][] = [
+      // 설명, 송신 상태, autoEligible, 자동 켬, 본문
+      ['자동 꺼짐·미정', 'pending', true, false, 'local'],
+      ['자동 켬·자동 대기', 'pending', true, true, 'auto'],
+      ['자동 켬·자동 재시도 대기', 'failed', true, true, 'auto'],
+      ['자동 꺼짐·이번 건만 보냄(D10)', 'sent', false, false, 'auto'],
+      ['자동 켬·보냄', 'sent', false, true, 'auto'],
+      ['안 보냄 고른 뒤 자동을 켬', 'declined', false, true, 'local'],
+      ['자동 켬·실패 상한을 넘음', 'failed', false, true, 'local'],
+      ['자동 켬·이번 건 고른 뒤 대기(no_auto) 또는 Worker 없는 빌드', 'pending', false, true, 'local'],
+      ['자동 꺼짐·건별 실패', 'failed', false, false, 'local'],
+    ];
+    it.each(rows)('%s → %s', (_name, send, autoEligible, auto, want) => {
+      expect(crashBodyAuto({ send, autoEligible }, auto)).toBe(want === 'auto');
+      settings.info = info({ crashReportAuto: auto, crashNotice: { ...PANIC, send, autoEligible } });
+      const r = render(AppBanners);
+      expect(screen.getByText(t(`crash.banner.body.${want}`))).toBeInTheDocument();
+      expect(screen.queryByText(t(`crash.banner.body.${want === 'auto' ? 'local' : 'auto'}`))).toBeNull();
+      r.unmount();
+    });
   });
 
   it('기록 없음·확인한 기록 → B6 없음(빈 상태)', () => {

@@ -46,6 +46,6 @@ legacyCandidate: LegacyCandidate | null,
 crashReportAuto: boolean, 
 /**
  * 남아 있는 크래시 기록(f1 [사양 보충 S-1], 7일·확인과 무관). B6 배너·설정 › 정보 흔적 줄·보고 크래시 줄이 읽는다.
- * 이 OS의 B6 켬 표지가 꺼져 있으면(실기 전, DC-F1.3) 기록이 있어도 null이다(앱 설계 구현 중 변경 403)
+ * 이 OS의 B6 켬 표지가 꺼져 있으면(실기 전, DC-F1.3) 기록이 있어도 null이다(앱 설계 구현 중 변경 403·404)
  */
 crashNotice: CrashNoticeDto | null, };

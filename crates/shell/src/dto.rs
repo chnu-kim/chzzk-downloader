@@ -337,7 +337,7 @@ pub struct AppInfo {
     /// `resolve_crash_report`로만 바꾼다(두 설정 키는 `SettingsDto`·`SettingsPatch`에 없다)
     pub crash_report_auto: bool,
     /// 남아 있는 크래시 기록(f1 [사양 보충 S-1], 7일·확인과 무관). B6 배너·설정 › 정보 흔적 줄·보고 크래시 줄이 읽는다.
-    /// 이 OS의 B6 켬 표지가 꺼져 있으면(실기 전, DC-F1.3) 기록이 있어도 null이다(앱 설계 구현 중 변경 403)
+    /// 이 OS의 B6 켬 표지가 꺼져 있으면(실기 전, DC-F1.3) 기록이 있어도 null이다(앱 설계 구현 중 변경 403·404)
     pub crash_notice: Option<CrashNoticeDto>,
 }
 
@@ -350,6 +350,10 @@ pub struct CrashNoticeDto {
     /// 사용자가 B6 [×]로 확인했다(DC-F1.5). 참이면 B6는 다시 보이지 않고 흔적 줄은 남는다
     pub acknowledged: bool,
     pub send: CrashSendDto,
+    /// 자동 보내기가 켜져 있으면 이 기록을 자동 규칙으로 보낸다(또는 다음 실행에 다시 보낸다): 건별 선택·철회로 빠지지 않았고,
+    /// 미정이거나 실패가 상한 아래이며, 이 빌드·OS가 보낼 수 있다(Worker 있음, 보고를 만들 수 있는 OS).
+    /// 자동 보내기 설정 자체는 보지 않는다(`AppInfo.crashReportAuto`와 함께 B6 본문 갈래를 고른다, 앱 설계 구현 중 변경 404)
+    pub auto_eligible: bool,
 }
 
 /// 크래시 종류와 시각(unix 초). 필드 이름은 `kind`가 아니다(DC-F1.6, C-f1-9).
@@ -379,8 +383,9 @@ pub enum CrashSendDto {
     Failed,
 }
 
-impl From<&crate::crash::CrashRecord> for CrashNoticeDto {
-    fn from(r: &crate::crash::CrashRecord) -> Self {
+impl CrashNoticeDto {
+    /// 기록을 프런트 모양으로. `auto_eligible`은 송신기가 정한다([`CrashNoticeDto::auto_eligible`])
+    pub fn from_record(r: &crate::crash::CrashRecord, auto_eligible: bool) -> Self {
         use crate::crash::{CrashExit, SendState};
         let crash = match &r.exit {
             CrashExit::Panic {
@@ -404,6 +409,7 @@ impl From<&crate::crash::CrashRecord> for CrashNoticeDto {
             crash,
             acknowledged: r.acknowledged,
             send,
+            auto_eligible,
         }
     }
 }

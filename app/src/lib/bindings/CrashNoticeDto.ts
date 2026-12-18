@@ -13,4 +13,10 @@ crash: CrashExitDto,
 /**
  * 사용자가 B6 [×]로 확인했다(DC-F1.5). 참이면 B6는 다시 보이지 않고 흔적 줄은 남는다
  */
-acknowledged: boolean, send: CrashSendDto, };
+acknowledged: boolean, send: CrashSendDto, 
+/**
+ * 자동 보내기가 켜져 있으면 이 기록을 자동 규칙으로 보낸다(또는 다음 실행에 다시 보낸다): 건별 선택·철회로 빠지지 않았고,
+ * 미정이거나 실패가 상한 아래이며, 이 빌드·OS가 보낼 수 있다(Worker 있음, 보고를 만들 수 있는 OS).
+ * 자동 보내기 설정 자체는 보지 않는다(`AppInfo.crashReportAuto`와 함께 B6 본문 갈래를 고른다, 앱 설계 구현 중 변경 404)
+ */
+autoEligible: boolean, };

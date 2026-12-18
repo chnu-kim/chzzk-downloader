@@ -431,7 +431,8 @@ export function install(scenario: Scenario = {}): E2EController {
       crashReportAuto,
       crashNotice,
     }),
-    // 셸 흉내(CrashSender::acknowledge): 기록이 있으면 확인 표시를 쓴다. 송신기가 없는 실행(기록 없음)도 오류 없이 지나간다
+    // 셸 흉내(CrashSender::acknowledge): 기록이 있으면 확인 표시를 쓰고, 기록이 없으면 아무것도 안 쓰고 지나간다(송신기가 있는 실행.
+    // 실제 셸은 송신기가 없는 실행이면 invalidInput이지만 그 실행은 crashNotice가 늘 null이라 B6가 부르지 않는다)
     acknowledge_crash: () => {
       if (crashNotice) {
         crashNotice = { ...crashNotice, acknowledged: true };

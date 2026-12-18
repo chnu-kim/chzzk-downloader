@@ -2193,6 +2193,7 @@ fn resolve_crash_report_round_trip() {
         None,
         run.finisher(),
         Box::new(|| false),
+        true,
     ))));
     // 자동 판 [보내지 않기] → 꺼진 채
     let r = invoke(
@@ -2244,25 +2245,22 @@ fn resolve_crash_report_round_trip() {
 }
 
 /// B6·흔적 줄의 기록(f1 [사양 보충 S-1])과 [×] 확인(`acknowledge_crash`, DC-F1.5): 송신기가 없는 실행은 안내 없음·invalidInput,
-/// 있으면 켬 표지가 켜진 OS에서만 기록을 싣고, [×]가 확인 표시를 써 다음 `app_info`와 파일에 남는다.
-/// 지금 세 OS 모두 표지가 꺼져 있어(실기 전) 실제 `app_info`는 늘 null이다
+/// 있으면 켬 표지가 켜진 송신기만 기록을 싣고, [×]가 확인 표시를 써 다음 `app_info`와 파일에 남는다.
+/// 지금 세 OS 모두 표지가 꺼져 있어(실기 전) 실제 앱이 만드는 송신기는 늘 null을 싣는다(구현 중 변경 403·404)
 #[test]
 fn crash_notice_and_acknowledge() {
-    use chzzk_app_lib::{CrashReports, crash_notice_for};
+    use chzzk_app_lib::CrashReports;
     use chzzk_shell::crash::{
-        CRASH_NOTICE_VERIFIED_OS, CRASH_RECORD_FILE, CrashExit, CrashRecord, CrashRun, CrashStore,
-        SendState,
+        CRASH_RECORD_FILE, CrashExit, CrashRecord, CrashRun, CrashStore, SendState,
     };
     use chzzk_shell::crash_send::{CrashSender, ReportEnv};
 
+    let notice =
+        |f: &Fixture| invoke(&f.main, "app_info", json!({})).unwrap()["crashNotice"].clone();
     let f = fixture();
-    assert_eq!(
-        invoke(&f.main, "app_info", json!({})).unwrap()["crashNotice"],
-        json!(null)
-    );
+    assert_eq!(notice(&f), json!(null));
     let e = invoke(&f.main, "acknowledge_crash", json!({})).unwrap_err();
     assert_eq!(e["code"], json!("invalidInput"));
-    assert_eq!(crash_notice_for(f.main.app_handle(), true), None);
 
     let data = f.dir.path().join("data");
     std::fs::create_dir_all(&data).unwrap();
@@ -2283,38 +2281,40 @@ fn crash_notice_and_acknowledge() {
         serde_json::to_vec(&rec).unwrap(),
     )
     .unwrap();
-    f.app.manage(CrashReports(Arc::new(CrashSender::new(
-        CrashStore::new(&data),
-        ReportEnv::current("0.3.0"),
-        None,
-        run.finisher(),
-        Box::new(|| false),
-    ))));
-    let h = f.main.app_handle();
-    let notice = serde_json::to_value(crash_notice_for(h, true).unwrap()).unwrap();
+    let sender = |verified| {
+        CrashReports(Arc::new(CrashSender::new(
+            CrashStore::new(&data),
+            ReportEnv::current("0.3.0"),
+            None,
+            run.finisher(),
+            Box::new(|| false),
+            verified,
+        )))
+    };
+    // 표지가 꺼진 송신기(지금 세 OS) → 기록이 있어도 없음
+    let off = fixture();
+    off.app.manage(sender(false));
+    assert_eq!(notice(&off), json!(null), "표지 꺼짐 → 없음");
+
+    f.app.manage(sender(true));
     assert_eq!(
-        notice,
+        notice(&f),
         json!({
             "crash": { "exit": "panic", "panickedAt": 1_900_000_000u64, "location": "crates/shell/src/app.rs:7" },
             "acknowledged": false,
             "send": "pending",
+            // Worker 없는 송신기라 자동 규칙으로도 보내지 않는다(B6 본문 (가))
+            "autoEligible": false,
         })
     );
-    assert_eq!(crash_notice_for(h, false), None, "표지 꺼짐 → 없음");
-    // 실제 app_info는 이 OS 표지를 따른다
-    let shown = invoke(&f.main, "app_info", json!({})).unwrap()["crashNotice"].clone();
-    if CRASH_NOTICE_VERIFIED_OS.contains(&std::env::consts::OS) {
-        assert_eq!(shown, notice);
-    } else {
-        assert_eq!(shown, json!(null));
-    }
     // [×]
     assert_eq!(
         invoke(&f.main, "acknowledge_crash", json!({})).unwrap(),
         json!(null)
     );
-    assert!(
-        crash_notice_for(h, true).unwrap().acknowledged,
+    assert_eq!(
+        notice(&f)["acknowledged"],
+        json!(true),
         "확인 뒤 다시 읽으면 확인됨"
     );
     let saved = CrashStore::new(&data).record().unwrap();

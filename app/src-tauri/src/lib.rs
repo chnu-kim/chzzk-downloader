@@ -85,22 +85,9 @@ pub fn spawn_crash_flush<R: Runtime>(h: &AppHandle<R>) {
 }
 
 /// `AppInfo.crashNotice`(f1 [사양 보충 S-1]): 이 OS의 B6 켬 표지가 켜져 있고(DC-F1.3) 기록이 있을 때만.
-/// 표지가 꺼진 OS는 B6만이 아니라 흔적 줄·보고 크래시 줄도 없다(실기 전 판정은 로그아웃을 크래시로 셀 수 있다, 구현 중 변경 403)
+/// 표지가 꺼진 OS는 B6만이 아니라 흔적 줄·보고 크래시 줄도 없고 송신도 없다(실기 전 판정은 로그아웃을 크래시로 셀 수
+/// 있다, 구현 중 변경 403·404). 표지는 송신기가 만들 때 받는다([`manage_crash_reports`])
 pub fn crash_notice<R: Runtime>(h: &AppHandle<R>) -> Option<chzzk_shell::dto::CrashNoticeDto> {
-    crash_notice_for(
-        h,
-        chzzk_shell::crash::crash_notice_enabled(std::env::consts::OS),
-    )
-}
-
-/// [`crash_notice`]의 몸통. `enabled` = 이 OS의 B6 켬 표지(시험이 켠 OS를 흉내 낸다)
-pub fn crash_notice_for<R: Runtime>(
-    h: &AppHandle<R>,
-    enabled: bool,
-) -> Option<chzzk_shell::dto::CrashNoticeDto> {
-    if !enabled {
-        return None;
-    }
     h.try_state::<CrashReports>()?.0.notice()
 }
 
@@ -119,6 +106,7 @@ fn manage_crash_reports<R: Runtime>(app: &tauri::App<R>, version: &str) {
             h.try_state::<Quitting>()
                 .is_some_and(|q| q.0.load(Ordering::SeqCst))
         }),
+        chzzk_shell::crash::crash_notice_enabled(std::env::consts::OS),
     );
     app.manage(CrashReports(Arc::new(sender)));
 }

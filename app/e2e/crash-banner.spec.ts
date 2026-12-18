@@ -27,6 +27,7 @@ const PANIC: CrashNoticeDto = {
   crash: { exit: 'panic', panickedAt: AT, location: 'crates/shell/src/app.rs:42' },
   acknowledged: false,
   send: 'pending',
+  autoEligible: true,
 };
 
 const title = (p: Page) => p.getByText(t('crash.banner.title'), { exact: true });

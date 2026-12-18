@@ -176,7 +176,7 @@ function endNames(): string[] {
 // AC-F1-11 마지막 행(DC-F1.4 후보 조건 4): 로그인 화면이 열린 동안 B6는 없고, 로그인하면 본문 열 첫 요소로 나온다
 describe('B6 비정상 종료 안내와 로그인 화면', () => {
   it('로그인 화면 → B6 0, 로그인 뒤 → B6', async () => {
-    crashNotice = { crash: { exit: 'unknown', detectedAt: 1_767_322_800 }, acknowledged: false, send: 'pending' };
+    crashNotice = { crash: { exit: 'unknown', detectedAt: 1_767_322_800 }, acknowledged: false, send: 'pending', autoEligible: false };
     start(dto({ state: 'signedOut' }));
     render(App);
     await screen.findByRole('heading', { name: t('auth.signedOut.title') });

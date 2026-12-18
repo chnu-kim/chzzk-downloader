@@ -666,7 +666,7 @@ export const SCREENS: Screen[] = [
     slug: 'banner-b6',
     scenario: (_env, now) => ({
       auth: SIGNED_IN,
-      info: { crashNotice: { crash: { exit: 'panic', panickedAt: now - 3600, location: 'crates/shell/src/app.rs:42' }, acknowledged: false, send: 'pending' } },
+      info: { crashNotice: { crash: { exit: 'panic', panickedAt: now - 3600, location: 'crates/shell/src/app.rs:42' }, acknowledged: false, send: 'pending', autoEligible: true } },
     }),
     ready: (p) => p.getByText(t('crash.banner.title'), { exact: true }),
     aligned: ['입력줄 왼쪽', '배너 왼쪽', '배너 오른쪽'],

@@ -47,11 +47,11 @@
     /** 실패 배너에 [다시 시도]가 있는가 */
     updateRetry: boolean;
     resumableCount: number;
-    /** B6 본문 갈래: 크래시 보고 자동 보내기가 켜져 있다(C-f1-2 (나)) */
+    /** B6 본문 갈래: 이 기록을 보냈거나 자동 보내기로 보낸다(C-f1-2 (나), `crash.bodyAuto`) */
     crashAuto: boolean;
   }
 
-  /** B6 본문(C-f1-2): 자동 보내기가 꺼져 있으면 (가) 이 컴퓨터에만 있음, 켜져 있으면 (나) 보냄 */
+  /** B6 본문(C-f1-2): `auto` = `crash.bodyAuto`(송신 사실). 거짓이면 (가) 이 컴퓨터에만 있음, 참이면 (나) 보냄 */
   export function crashBodyText(auto: boolean): string {
     return t(auto ? 'crash.banner.body.auto' : 'crash.banner.body.local');
   }
@@ -199,7 +199,7 @@
       updateFailure: update.failure,
       updateRetry: update.failure === 'failed' && !!update.available,
       resumableCount: jobs.resumableCount,
-      crashAuto: settings.info?.crashReportAuto ?? false,
+      crashAuto: crash.bodyAuto,
     }),
   );
   let spokenKey: string | null = null;
@@ -280,7 +280,7 @@
     actions={[{ id: 'copyCrash', label: t('action.copyReport'), copied: crashCopied.on, onclick: () => void copyCrash() }]}
     onclose={() => void crash.acknowledge()}
   >
-    {crashBodyText(settings.info?.crashReportAuto ?? false)}
+    {crashBodyText(crash.bodyAuto)}
   </Notice>
 {/if}
 </div>

@@ -138,16 +138,18 @@ describe('지연 빼기(EZ1~EZ4)', () => {
     expect(api.editorsRemove).toHaveBeenCalledTimes(1);
   });
 
-  it('EZ4 둘째 빼기는 첫 토스트가 닫힌 뒤에 순서대로 보인다', async () => {
+  it('EZ4 둘째 빼기는 함께 쌓여 보이고(DC-60) 장마다 TOAST_MS에 보낸다(DC-61 예외: 편집자 빼기는 시간으로 닫힌다)', async () => {
     await open();
     const [first, second] = editors.editors;
     editors.remove(first);
+    await vi.advanceTimersByTimeAsync(1000);
     editors.remove(second);
+    expect(toasts.visible).toHaveLength(2);
     expect(api.editorsRemove).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(TOAST_MS + 10);
+    await vi.advanceTimersByTimeAsync(TOAST_MS - 1000 + 10);
     expect(api.editorsRemove).toHaveBeenCalledTimes(1);
     expect(api.editorsRemove).toHaveBeenLastCalledWith(B);
-    await vi.advanceTimersByTimeAsync(TOAST_MS + 10);
+    await vi.advanceTimersByTimeAsync(1000);
     expect(api.editorsRemove).toHaveBeenCalledTimes(2);
     expect(api.editorsRemove).toHaveBeenLastCalledWith(D);
   });

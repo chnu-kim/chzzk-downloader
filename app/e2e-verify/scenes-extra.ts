@@ -13,6 +13,7 @@ import { CHECK_DEBOUNCE_MS, t } from '../e2e/copy';
 import type { App } from '../e2e/fixtures';
 import type { Scenario } from '../e2e/mock/backend';
 import type { Env } from '../e2e/screens-data';
+import { jobRowName } from '../src/test/jobRow';
 import type { Hook } from './ipc-hook';
 import { CLOCK_START_MS, CLOCK_YEAR_END_MS } from './flows';
 
@@ -375,21 +376,66 @@ export const EXTRA_SCENES: VScene[] = [
     drive: openSettings,
     ready: (p) => p.getByText(t('editors.loadFailed'), { exact: true }),
   },
-  // ── DF-X13(다크에서 카드 위 토스트 경계) ──
-  // 복사 성공은 이제 토스트가 아니라 낭독뿐이다(DC-16 T16.2). 예전에도 정보 토스트는 다음 토스트가 바로 대체해 보이는 것은 지우기 토스트였다
+  // ── DF-X13(다크에서 카드 위 토스트 경계)·UI 개편 M9 DC-60(동시 표시) ──
+  // 복사 실패(danger, 닫을 때까지) → 지우기([되돌리기], 닫을 때까지): 두 장이 16px 띄워 쌓인다. 좁은 레이아웃(320×231 아주 크게)은
+  // 보이는 장 상한이 1이라 둘째가 보이고 첫째는 보류된다(T60.13)
   {
-    id: '토스트 두 장(복사 성공 → 지우기)',
+    id: '토스트 두 장(복사 실패 → 지우기 되돌리기)',
     slug: 'x-toast-stack',
-    ref: 'DF-X13',
+    ref: 'DF-X13 (DC-60)',
     scenario: () => ({ jobs: [done(1, '받은 영상 하나'), done(2, '받은 영상 둘')] }),
     drive: async (app) => {
-      await fixClipboard(app, true);
+      await fixClipboard(app, false);
       await openMenu(app, '받은 영상 하나');
       await app.page.getByRole('menuitem', { name: t('action.copyUrl') }).click();
       await openMenu(app, '받은 영상 둘');
       await app.page.getByRole('menuitem', { name: t('action.remove') }).click();
     },
+    ready: (p) => toast(p).last(),
+  },
+  // ── UI 개편 M9 DC-62(T62.2): 40자소 넘는 제목을 지운 토스트(제목 40자소 자름, 두 줄) ──
+  {
+    id: '토스트(긴 제목 지우기: 두 줄)',
+    slug: 'x-toast-long',
+    ref: 'DC-62',
+    scenario: () => ({ jobs: [done(1, `합성 긴 제목 ${'가나다라마바사아자차'.repeat(5)}`), done(2, '받은 영상 둘')] }),
+    drive: async (app) => {
+      await openMenu(app, `합성 긴 제목 ${'가나다라마바사아자차'.repeat(5)}`);
+      await app.page.getByRole('menuitem', { name: t('action.remove') }).click();
+    },
     ready: (p) => toast(p).first(),
+  },
+  // ── UI 개편 M9 DC-61(T61.2·T61.3·T61.7, M9 리뷰 D4): 영상 카드가 열린 채 토스트. 목록에서 지운 뒤([되돌리기], 닫을 때까지)
+  //    주소를 불러와 카드를 연다. 720×520 등에서 카드 바닥 줄이 고정돼 붙으면 묶음이 그 줄 위로 올라간다(toast/covers-footer),
+  //    1366은 카드 끝이 화면 안이라 --edge 자리. 다크 조건은 카드 면 위 토스트 경계(DF-X13) 원본이다
+  {
+    id: '카드 + 토스트(지우기 되돌리기 뒤 카드 열기)',
+    slug: 'x-card-toast',
+    ref: 'DC-61 (DF-X13)',
+    scenario: () => ({ auth: SIGNED_IN, resolve: { [R.url]: R }, jobs: [done(1, '받은 영상 하나'), done(2, '받은 영상 둘')] }),
+    drive: async (app, env) => {
+      await app.page.getByRole('article', { name: jobRowName('받은 영상 둘') }).evaluate((el) => (el as HTMLElement).focus());
+      await app.page.keyboard.press('Delete');
+      await toast(app.page).first().waitFor();
+      await loadCard(app, R.url);
+      await env.tick?.(CHECK_DEBOUNCE_MS + 50);
+    },
+    ready: (p) => p.getByRole('region', { name: R.meta.title }),
+  },
+  // ── UI 개편 M9 DC-54(T54.4): 편집자 그만두기 확인 대화상자 ──
+  {
+    id: '설정(편집자 그만두기 확인)',
+    slug: 'x-settings-delegation-leave-confirm',
+    ref: 'DC-54',
+    scenario: (_e, now) => ({
+      auth: { ...SIGNED_IN, delegatedChannels: [{ channelId: EDITOR_ID, channelName: '맡긴 채널' }] },
+      editors: { editors: [], delegatedChannels: [{ channelId: EDITOR_ID, channelName: '맡긴 채널', since: now - 13 * 86400 }], pendingInviteUntil: null, editorsMax: 10, delegationsMax: 20 },
+    }),
+    drive: async (app) => {
+      await openSettings(app);
+      await btn(app.page, t('a11y.leaveDelegation', { name: '맡긴 채널' })).click();
+    },
+    ready: (p) => p.getByRole('dialog', { name: t('dialog.leave.title', { name: '맡긴 채널' }) }),
   },
   {
     id: '홈 빈 상태 → 불러오는 중(상태 칸 밀림)',

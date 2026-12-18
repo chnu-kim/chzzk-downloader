@@ -577,7 +577,7 @@ describe('로그인 대기 화면', () => {
     await screen.findByRole('button', { name: '로그인 주소 복사' });
     vi.mocked(api.authCopyLoginUrl).mockResolvedValue(false);
     await fireEvent.click(screen.getByRole('button', { name: '로그인 주소 복사' }));
-    await waitFor(() => expect(toasts.items.map((i) => i.message)).toContain(t('toast.copyFailed')));
+    await waitFor(() => expect(toasts.items.map((i) => i.message)).toContain(t('toast.copyFailed.loginUrl')));
     vi.mocked(api.authCancel).mockResolvedValue(authDto({ state: 'signedOut' }));
     await fireEvent.click(screen.getByRole('button', { name: '취소' }));
     await screen.findByRole('heading', { name: '로그인이 필요해요' });

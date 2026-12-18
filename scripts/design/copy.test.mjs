@@ -20,6 +20,8 @@ import {
   quotedForeignName,
   tokenize,
   linkParticleIssues,
+  toastTargetIssues,
+  TOAST_TARGET_TEST,
 } from './copy.mjs';
 
 const REAL_TERMS = readFileSync(join(ROOT, 'design/copy/terms.json'), 'utf8');
@@ -565,4 +567,16 @@ test('DC11 잠자기 방지 표시 줄의 주어는 설정 토글의 주어와 �
   assert.equal(has(good, 'DC11', 'power.keepingAwake'), false);
   const bad = run(ko(`${toggle}\n  'power.keepingAwake': '받는 동안 화면이 잠들지 않아요',`));
   assert.equal(has(bad, 'DC11', 'power.keepingAwake'), true);
+});
+
+test('DC14 토스트 대상 자리: 맨 앞 ‘{…}’, 40자소 시험값으로 60자소 이하(DC-62, T62.1)', () => {
+  assert.deepEqual(toastTargetIssues('toast.removed', '‘{title}’ 항목을 목록에서 지웠어요'), []);
+  assert.deepEqual(toastTargetIssues('toast.removedMany', '파일은 그대로 두고 항목 {n}개를 목록에서 지웠어요'), []);
+  // 대상 자리가 맨 앞이 아니다
+  assert.match(toastTargetIssues('toast.x', '목록에서 ‘{title}’ 항목을 지웠어요')[0], /맨 앞/);
+  // 40자소 대상을 넣으면 60자소를 넘는다
+  assert.match(toastTargetIssues('toast.x', '‘{title}’ 항목을 목록에서 지웠고 파일은 그대로 두었어요 다시 받을 수 있어요')[0], /상한 60/);
+  // 토스트 키가 아니면 보지 않는다
+  assert.deepEqual(toastTargetIssues('dialog.x', '목록에서 ‘{title}’'), []);
+  assert.equal([...new Intl.Segmenter('ko', { granularity: 'grapheme' }).segment(TOAST_TARGET_TEST)].length, 40);
 });

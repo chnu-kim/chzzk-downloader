@@ -416,12 +416,12 @@
             }
           }
         ],
-        "$description": "토스트",
+        "$description": "토스트. 다크의 안쪽 1px 고리는 border-strong 값(카드 면과 3:1, DC-61 DF-X13)",
         "$extensions": {
           "io.github.chnu-kim.chzzk": {
             "dark": [
               {
-                "color": "{ref.white-a8}",
+                "color": "{ref.gray.620}",
                 "offsetX": {
                   "value": 0,
                   "unit": "px"

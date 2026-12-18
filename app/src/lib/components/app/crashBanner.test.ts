@@ -258,11 +258,11 @@ describe('B6 복사(DC-F1.6·F1.7)', () => {
     expect(toasts.current).toBeNull();
   });
 
-  it('복사에 실패하면 toast.copyFailed(danger), 라벨은 그대로', async () => {
+  it('복사에 실패하면 toast.copyFailed.report(danger), 라벨은 그대로', async () => {
     writeText.mockRejectedValue(new Error('denied'));
     render(AppBanners);
     await userWithClipboard().click(copyButton());
-    expect(toasts.current?.message).toBe(t('toast.copyFailed'));
+    expect(toasts.current?.message).toBe(t('toast.copyFailed.report'));
     expect(toasts.current?.kind).toBe('danger');
     expect(copyButton().querySelector('.off')?.textContent).toBe(t('action.copied'));
   });

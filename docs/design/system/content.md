@@ -559,13 +559,13 @@
 | `action.openCookieSettings` | 네이버 로그인 정보 설정 | **네이버 로그인 정보 넣기…** | §5.2 |
 | `action.reenterCookies` | 로그인 정보 다시 넣기 | **네이버 로그인 정보 다시 넣기…** | `G-PRIVACY-R22`, §5.2 |
 | `toast.completed` | '{title}' 다운로드를 마쳤어요 | **‘{title}’ 다운로드를 마쳤어요** | §6.4 |
-| (신설) `toast.removed`·`toast.removedMany`·`toast.signedIn` | 목록에서 지웠어요. 파일은 그대로예요 | **목록에서 지웠어요** [되돌리기] / **완료 항목 {n}개를 목록에서 지웠어요** [되돌리기] / **‘{channelName}’ 채널로 로그인했어요** | §3.2(토스트 한 문장. "파일은 그대로"는 `list.clearFinished.help`에) |
+| (신설) `toast.removed`·`toast.removedMany`·`toast.signedIn` | 목록에서 지웠어요. 파일은 그대로예요 | **‘{title}’ 항목을 목록에서 지웠어요** [되돌리기] / **파일은 그대로 두고 항목 {n}개를 목록에서 지웠어요** [되돌리기] / **‘{channelName}’ 채널로 로그인했어요** | §3.2(토스트 한 문장. 대상 자리는 맨 앞, 제목은 40자소에서 자른다, ADR-0067) |
 | (신설) `common.cancel`·`action.copyReport`·`filename.reset`·`url.dropHere`·`url.clipboard.title` | — | **취소**(대기 항목, 말줄임 없음) / **문제 보고용 정보 복사** / **원래 이름으로** / **여기에 놓으면 불러와요** / **복사한 주소가 있어요** | §5.2, §8(콜론 후치), `patterns.md` |
 | (신설, deck에 두지 않음) 종류 차단 B5 문구·연속 실패 차단 문구 | — | **지금 받을 수 없는 종류예요: {kind}** / **치지직이 바뀐 것 같아요 · 영상 {n}개를 연달아 읽지 못했어요** | 기능(종류 차단·`CIRCUIT_FAILURES`)이 (f) 이후라 키 이름을 정하지 않는다. 그때 §2 이름 규칙으로 정해 deck에 둔다 |
 | (신설) `dialog.overwrite.*`·`dialog.metered.*` | — | §5.3 표 D7·D6 | §5.3 |
 | (신설) `quality.sizeUnknown`·`filename.reason.cleaned`·`filename.reason.truncated`, (기존, 자리만 적음) `badge.adult.label` | — | **크기 모름** / **쓸 수 없는 글자를 바꿨어요.** / **이름이 길어 뒷부분을 잘랐어요.**(숫자 없음) / **연령 제한**(성인 배지 접근 이름) | UI 개편 DC-40·DC-41·DC-20, app.md 구현 중 변경 157 |
 | `toast.copied` | 복사했어요 | `action.copied` **복사했어요**(버튼 라벨 전환) | D37 |
-| `toast.copyFailed` | 복사하지 못했어요. 다시 시도해 주세요. | **복사하지 못했어요** | §3.2, §9.2-2 |
+| `toast.copyFailed.report`·`.about`·`.url`·`.loginUrl`·`.invite` | 복사하지 못했어요. 다시 시도해 주세요. | **문제 보고용 정보를 복사하지 못했어요** / **앱 정보를 복사하지 못했어요** / **영상 주소를 복사하지 못했어요** / **로그인 주소를 복사하지 못했어요** / **초대 주소를 복사하지 못했어요** | §3.2, §9.2-2(무엇을 복사하지 못했는지, ADR-0067) |
 | `banner.interrupted` | 지난번에 받다가 멈춘 다운로드가 {n}개 있어요. | **지난번에 받다 만 영상이 {n}개 있어요.** | §4 |
 | `banner.resumeNeedsLogin` | …멈춘 다운로드가 {n}개 있어요. 로그인하면… | **지난번에 받다 만 영상이 {n}개 있어요. 로그인하면 이어받을 수 있어요.** | §4 |
 | `dialog.close.title` | 다운로드를 멈추고 닫을까요? | **받는 중인 영상을 일시정지하고 닫을까요?** | §4·§5.3 |

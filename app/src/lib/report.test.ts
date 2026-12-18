@@ -123,7 +123,7 @@ describe('copyReport', () => {
   it('클립보드 쓰기가 막히면 실패를 알린다', async () => {
     stubClipboard(() => Promise.reject(new Error('denied')));
     expect(await copyReport(err, null)).toBe(false);
-    expect(toasts.items.map((i) => [i.kind, i.message])).toEqual([['danger', t('toast.copyFailed')]]);
+    expect(toasts.items.map((i) => [i.kind, i.message])).toEqual([['danger', t('toast.copyFailed.report')]]);
   });
 
   it('클립보드에는 오류 보고 빌더의 출력이 그대로 간다', async () => {
@@ -145,7 +145,7 @@ describe('copyAboutReport(설정 > 정보)', () => {
   it('클립보드 쓰기가 막히면 실패를 알린다', async () => {
     stubClipboard(() => Promise.reject(new Error('denied')));
     await copyAboutReport(aboutOf(info));
-    expect(toasts.items.map((i) => [i.kind, i.message])).toEqual([['danger', t('toast.copyFailed')]]);
+    expect(toasts.items.map((i) => [i.kind, i.message])).toEqual([['danger', t('toast.copyFailed.about')]]);
   });
 });
 

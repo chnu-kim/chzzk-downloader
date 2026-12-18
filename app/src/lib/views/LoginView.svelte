@@ -67,7 +67,8 @@
     await tick();
     if (!failed || !reopenEl || document.activeElement !== reopenEl || !document.querySelector('[data-login-result="reopen"]')) return;
     setTimeout(() => {
-      if (copyEl && reopenEl && document.activeElement === reopenEl) copyEl.focus();
+      // 그 사이 결과 줄이 걷혔으면(상태·대기가 바뀌었거나 다시 열기가 성공했다) 옮기지 않는다
+      if (copyEl && reopenEl && document.activeElement === reopenEl && auth.reopenFailed) copyEl.focus();
     }, FOCUS_AFTER_ALERT_MS);
   }
 

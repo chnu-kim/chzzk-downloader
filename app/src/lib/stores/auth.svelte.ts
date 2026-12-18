@@ -212,12 +212,12 @@ export class AuthStore {
     return failed;
   }
 
-  /** 성공하면 `true`(성공 피드백은 누른 단추의 라벨 전환, 토스트 없음, DC-16). 실패는 `toast.copyFailed` */
+  /** 성공하면 `true`(성공 피드백은 누른 단추의 라벨 전환, 토스트 없음, DC-16). 실패는 `toast.copyFailed.loginUrl`(DC-62) */
   async copyLoginUrl(): Promise<boolean> {
     let ok = false;
     await this.#run('copy', async () => {
       ok = await api.authCopyLoginUrl().catch(() => false);
-      if (!ok) toasts.push(t('toast.copyFailed'), 'danger');
+      if (!ok) toasts.push(t('toast.copyFailed.loginUrl'), 'danger');
     });
     return ok;
   }

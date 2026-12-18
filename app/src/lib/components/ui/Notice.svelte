@@ -51,6 +51,7 @@
   import IconButton from './IconButton.svelte';
   import Link from './Link.svelte';
   import { enterMotion } from './focus';
+  import { applyToastFit } from './toastFit';
 
   let {
     variant = 'inline',
@@ -76,6 +77,16 @@
   // 라이브 영역은 inline에만 둔다(글자 요소에만, 동작 버튼은 밖). toast·banner는 시각용이고 낭독은 상주 LiveAnnouncer가 한다:
   // 그때그때 끼워 넣는 영역은 일부 조합에서 읽히지 않는다(ADR-0033). row는 원래 role이 없다(patterns.md §1.5)
   const role = $derived(variant === 'inline' ? (tone === 'danger' ? 'alert' : 'status') : undefined);
+
+  /** 토스트: 아이콘·글(12글자)·동작·[✕]가 한 줄에 안 들어가면 동작 줄만 아래로(DC-60 ⑬). 갤러리 견본도 같은 판정을 받는다 */
+  function toastFit(box: HTMLElement) {
+    const update = () => applyToastFit(box);
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(update);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }
 </script>
 
 {#snippet statusIcon(st: NoticeActionStatus)}<span class="status-icon tone-{st.tone}"><Icon name={TONE_ICON[st.tone]} size="sm" /></span>{/snippet}
@@ -85,13 +96,15 @@
     class="notice notice-{variant} tone-{tone} {variant === 'banner' ? '' : klass}"
     {...variant === 'banner' ? {} : rest}
     {@attach variant === 'toast' ? enterMotion : undefined}
+    {@attach variant === 'toast' ? toastFit : undefined}
   >
     {#if variant === 'row'}<Icon name={iconName} size="sm" />{:else}<Icon name={iconName} size="md" />{/if}
     <div class="notice-text" {role} aria-atomic={role ? 'true' : undefined}>
       {#if title}<p class="notice-title" id={titleId}>{title}</p>{/if}
       <div id={bodyId}>{@render children()}</div>
     </div>
-    {#if shownActions.length > 0 || onclose}
+    <!-- 토스트의 [✕]는 동작 줄 밖 자기 자리다: 동작 단추만 글 아래 줄로 내려가도 [✕]는 첫 줄 끝에 남는다(DC-60 ⑬) -->
+    {#if shownActions.length > 0 || (onclose && variant !== 'toast')}
       <div class="notice-actions">
         {#each shownActions as a (a.id)}
           <Button
@@ -113,9 +126,10 @@
             <span class="notice-action-status" role="status">{#if a.status}{@render statusIcon(a.status)}{a.status.text}{/if}</span>
           {/if}
         {/each}
-        {#if onclose}<IconButton icon="x" size="sm" label={t('common.close')} onclick={onclose} />{/if}
+        {#if onclose && variant !== 'toast'}<IconButton icon="x" size="sm" label={t('common.close')} onclick={onclose} />{/if}
       </div>
     {/if}
+    {#if onclose && variant === 'toast'}<IconButton class="notice-close" icon="x" size="sm" label={t('common.close')} onclick={onclose} />{/if}
     {#if details}
       <!-- 접는 보충 줄(업데이트 바뀐 점 등). inline이면 라이브 영역(notice-text) 밖이라 낭독에 섞이지 않는다 -->
       <div class="notice-details">{@render details()}</div>

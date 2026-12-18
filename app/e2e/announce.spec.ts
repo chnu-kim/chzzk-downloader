@@ -18,7 +18,7 @@ test('키보드로 지운 되돌리기 토스트는 시간이 지나도 남고 C
   await page.keyboard.press('Delete');
   await expect(row).toBeHidden();
   const toast = page.locator('.notice-toast');
-  await expect(toast).toContainText(t('toast.removed'));
+  await expect(toast).toContainText(t('toast.removed', { title: TITLE }));
   await page.mouse.move(0, 0);
   await page.clock.runFor(TOAST_MS * 2);
   await expect(toast).toBeVisible();
@@ -30,7 +30,7 @@ test('키보드로 지운 되돌리기 토스트는 시간이 지나도 남고 C
   await app.axe('되돌리기 뒤');
 });
 
-test('포인터로 지우면 기존대로 TOAST_MS 뒤에 확정한다', async ({ app }) => {
+test('포인터로 지워도 되돌리기 토스트는 닫을 때까지 남고(DC-61), [✕]로 닫으면 확정한다', async ({ app }) => {
   const { page } = app;
   await page.clock.install();
   await app.open(scenario);
@@ -39,9 +39,27 @@ test('포인터로 지우면 기존대로 TOAST_MS 뒤에 확정한다', async (
   await page.getByRole('menuitem', { name: t('action.remove') }).click();
   await expect(row).toBeHidden();
   await page.mouse.move(0, 0);
-  await page.clock.runFor(TOAST_MS + 100);
+  await page.clock.runFor(TOAST_MS * 3);
+  await expect(page.locator('.notice-toast')).toBeVisible();
+  expect(await app.args('remove_job')).toEqual([]);
+  await page.locator('.notice-toast').getByRole('button', { name: t('common.close') }).click();
   await expect(page.locator('.notice-toast')).toHaveCount(0);
   await expect.poll(() => app.args('remove_job')).toEqual([{ id: 1 }]);
+});
+
+test('T61.12: 토스트 안 Esc는 그 토스트만 닫고(=[✕]) 포커스는 사건 전 자리로 간다', async ({ app }) => {
+  const { page } = app;
+  await app.open(scenario);
+  const row = page.getByRole('article', { name: jobRowName(TITLE) });
+  await row.focus();
+  await page.keyboard.press('Delete');
+  const toast = page.locator('.notice-toast');
+  await toast.getByRole('button', { name: t('action.undo') }).focus();
+  await page.keyboard.press('Escape');
+  await expect(toast).toHaveCount(0);
+  await expect.poll(() => app.args('remove_job')).toEqual([{ id: 1 }]);
+  await expect(page.locator('body')).not.toBeFocused();
+  expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
 });
 
 test('상주 라이브 영역 둘이 먼저 있고, 토스트 요소에는 role이 없다', async ({ app }) => {
@@ -79,7 +97,7 @@ test('입력칸 안의 Ctrl+Z는 앱이 가로채지 않는다', async ({ app })
   await input.fill('abc');
   await input.press('Control+z');
   await expect(row).toBeHidden();
-  await expect(page.locator('.notice-toast')).toContainText(t('toast.removed'));
+  await expect(page.locator('.notice-toast')).toContainText(t('toast.removed', { title: TITLE }));
 });
 
 // UI 개편 DC-83 T83.4: 로그인 대기 90초 안내는 라이브 영역(role=status·alert·aria-live) 글에 정확히 한 번 나온다

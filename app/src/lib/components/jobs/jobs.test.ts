@@ -438,7 +438,7 @@ describe('지우기와 되돌리기(지연 삭제)', () => {
     await pickMenu(user, item, '완료 하나', t('action.remove'));
     expect(screen.queryByRole('article', { name: jobRowName('완료 하나') })).toBeNull();
     expect(api.removeJob).not.toHaveBeenCalled();
-    expect(toasts.items.map((i) => [i.message, i.action?.label])).toEqual([[t('toast.removed'), t('action.undo')]]);
+    expect(toasts.items.map((i) => [i.message, i.action?.label])).toEqual([[t('toast.removed', { title: '완료 하나' }), t('action.undo')]]);
     toasts.runAction(toasts.items[0].id);
     expect(await screen.findByRole('article', { name: jobRowName('완료 하나') })).toBeInTheDocument();
     expect(api.removeJob).not.toHaveBeenCalled();
@@ -464,14 +464,45 @@ describe('지우기와 되돌리기(지연 삭제)', () => {
     expect(toasts.items).toHaveLength(1);
   });
 
-  it('둘째 지우기 토스트가 와도 첫 삭제는 먼저 확정되지 않는다', async () => {
+  it('둘째 지우기는 보이는 되돌리기 토스트에 합쳐지고 첫 삭제는 먼저 확정되지 않는다(DC-61, T61.5)', async () => {
     await load([job(1, { status: 'completed' }), job(2, { status: 'completed' })]);
     const user = userEvent.setup();
     render(JobList);
     await pickMenu(user, screen.getByRole('article', { name: jobRowName('영상 1') }), '영상 1', t('action.remove'));
     await pickMenu(user, screen.getByRole('article', { name: jobRowName('영상 2') }), '영상 2', t('action.remove'));
-    expect(toasts.items).toHaveLength(2);
+    expect(toasts.items.map((i) => i.message)).toEqual([t('toast.removedMany', { n: 2 })]);
     expect(api.removeJob).not.toHaveBeenCalled();
+    toasts.runAction(toasts.items[0].id);
+    expect(await screen.findByRole('article', { name: jobRowName('영상 1') })).toBeInTheDocument();
+    expect(screen.getByRole('article', { name: jobRowName('영상 2') })).toBeInTheDocument();
+  });
+
+  it('T54.1: 숨긴 집합 = 누른 순간의 지울 수 있는 항목, 되돌리면 원래 순서로 돌아오고 대화상자는 없다', async () => {
+    await load([
+      job(1, { status: 'completed', createdAt: 4 }),
+      job(2, { status: 'skipped', createdAt: 3 }),
+      job(3, { status: 'completed', createdAt: 2 }),
+      job(4, { status: 'running', progress: prog(), createdAt: 1 }),
+    ]);
+    const user = userEvent.setup();
+    render(JobList);
+    const titles = ['영상 1', '영상 2', '영상 3', '영상 4'];
+    // 보이는 행 제목을 DOM 순서대로
+    const order = () => {
+      const arts = screen.getAllByRole('article');
+      return titles
+        .map((n) => [n, screen.queryByRole('article', { name: jobRowName(n) })] as const)
+        .filter(([, el]) => el)
+        .sort((x, y) => arts.indexOf(x[1]!) - arts.indexOf(y[1]!))
+        .map(([n]) => n);
+    };
+    const before = order();
+    await user.click(screen.getByRole('button', { name: t('list.clearFinished') }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(order()).toEqual(['영상 4']);
+    expect(toasts.items.map((i) => i.message)).toEqual([t('toast.removedMany', { n: 3 })]);
+    toasts.runAction(toasts.items[0].id);
+    await waitFor(() => expect(order()).toEqual(before));
   });
 
   it('[완료 항목 지우기]: 완료·건너뜀을 숨기고 개수 토스트, 도움말은 sr-only 설명, 닫히면 숨긴 id마다 remove_job', async () => {

@@ -517,6 +517,8 @@ export function installHelpers2(): void {
       const cs = getComputedStyle(el);
       if (!(cs.overflowY === 'auto' || cs.overflowY === 'scroll')) continue;
       if (!shown(el) || el.clientHeight < vh * 0.25) continue;
+      // 토스트 묶음(넘칠 때만 스크롤, 높이 상한 B)은 내용 스크롤 영역이 아니다: toast/* 점검이 본다(DC-60 ⑭)
+      if (el.closest('.toaster')) continue;
       out.push(el);
     }
     out.push(document.scrollingElement ?? document.documentElement);
@@ -663,7 +665,17 @@ export function installHelpers2(): void {
     }
     let n = 0;
     try {
-      const trs = toasts.map((t) => t.getBoundingClientRect());
+      // 묶음이 스크롤하면(DC-60 ⑭) 장의 보이는 부분은 묶음 상자 안뿐이다
+      const trs = toasts
+        .map((t) => {
+          const r = t.getBoundingClientRect();
+          const b = t.closest('.toast-band')?.getBoundingClientRect();
+          if (!b) return r;
+          const top = Math.max(r.top, b.top);
+          const bottom = Math.min(r.bottom, b.bottom);
+          return new DOMRect(r.left, top, r.width, Math.max(0, bottom - top));
+        })
+        .filter((r) => r.height > 0);
       const hits = new Set<Element>();
       const consider = (el: Element) => {
         if (isToast(el) || behindModal(el) || !shown(el) || srOnly(el)) return;
@@ -1576,6 +1588,94 @@ export function installHelpers2(): void {
     out.notes.push(`frame: 본문 한 줄 최대 글자 수(추정) ${maxChars}, 창 ${vw}`);
   };
 
+  // ───────── toast 자리·묶음(UI 개편 M9, DC-61 T61.3·T61.8·T61.9, DC-60 T60.20) ─────────
+  //   toast/place          장 가운데 x = 열(.toaster > .col) 안쪽 가운데 ±1, 장 폭 ≤ 열 안쪽 폭 + 1
+  //   toast/close-row      [✕] 위끝 − 장 위끝 ≤ 장 위 안쪽 여백 + 1(둘째 줄로 밀리지 않음)
+  //   toast/band           묶음 위끝 − 툴바 아래끝 ≥ --control-h − 1(툴바 아래 한 줄 높이는 비운다)
+  //   toast/covers-toolbar 묶음과 툴바(header.toolbar) 겹침 0
+  //   toast/covers-footer  고정(sticky) 카드 바닥 줄이 보이면 묶음 아래끝 ≤ 그 줄 위끝 + 1(T61.3 "바닥 줄 위로", M9 리뷰 D4)
+  //   toast/clip-edge      묶음이 넘치지 않는데 스크롤 영역(overflow ≠ visible)이라 맨 아래 장 테두리·그림자를 자름(M9 리뷰 D3)
+  const toastGeometry = (out: Static2Result) => {
+    const all = [...document.querySelectorAll('.notice-toast')].filter((t) => shown(t) && !t.closest('[data-leaving], [aria-hidden="true"]'));
+    if (!all.length) return;
+    // 자리·묶음은 띄운 토스트(.toaster 안)만, [✕] 줄은 갤러리 견본까지
+    const cards = all.filter((t) => t.closest('.toaster'));
+    let n = 0;
+    const col = document.querySelector('.toaster > .col');
+    if (col && cards.length) {
+      const cs = getComputedStyle(col);
+      const cr = col.getBoundingClientRect();
+      const left = cr.left + parseFloat(cs.paddingLeft);
+      const right = cr.right - parseFloat(cs.paddingRight);
+      for (const t of cards) {
+        n++;
+        const r = t.getBoundingClientRect();
+        const dx = Math.abs((r.left + r.right) / 2 - (left + right) / 2);
+        if (dx > 1 || r.width > right - left + 1) out.findings.push({ check: 'toast', kind: 'place', sc: '1.4.10', selector: sel(t), name: name(t), value: `장 ${Math.round(r.left)}~${Math.round(r.right)}, 열 안쪽 ${Math.round(left)}~${Math.round(right)}` });
+      }
+    }
+    for (const t of all) {
+      const x = t.querySelector('.notice-close');
+      if (!x) continue;
+      n++;
+      // 위 안쪽 여백 = 테두리 + 위 패딩(forced는 테두리가 굵다)
+      const tcs = getComputedStyle(t);
+      const pad = (parseFloat(tcs.paddingTop) || 0) + (parseFloat(tcs.borderTopWidth) || 0);
+      const d = x.getBoundingClientRect().top - t.getBoundingClientRect().top;
+      if (d > pad + 1) out.findings.push({ check: 'toast', kind: 'close-row', sc: '1.3.2', selector: sel(x), name: name(t), value: `[✕] 위끝이 장 위끝에서 ${Math.round(d)}px(위 안쪽 여백 ${Math.round(pad)})` });
+    }
+    const band = cards[0]?.closest('.toast-band');
+    const bar = document.querySelector('header.toolbar');
+    if (band && bar && shown(bar)) {
+      n++;
+      const br = band.getBoundingClientRect();
+      const tr = bar.getBoundingClientRect();
+      const probe = document.createElement('div');
+      probe.style.cssText = 'position:absolute;visibility:hidden;height:var(--control-h, 0px)';
+      document.body.append(probe);
+      const ch = probe.getBoundingClientRect().height;
+      probe.remove();
+      const ox = Math.min(br.right, tr.right) - Math.max(br.left, tr.left);
+      const oy = Math.min(br.bottom, tr.bottom) - Math.max(br.top, tr.top);
+      if (ox > 0 && oy > 0) out.findings.push({ check: 'toast', kind: 'covers-toolbar', sc: '1.4.10', selector: sel(band), name: '', value: `묶음 ${Math.round(br.top)}~${Math.round(br.bottom)}가 툴바 ${Math.round(tr.top)}~${Math.round(tr.bottom)}와 겹침` });
+      else if (br.top - tr.bottom < ch - 1) out.findings.push({ check: 'toast', kind: 'band', sc: '1.4.10', selector: sel(band), name: '', value: `묶음 위끝 − 툴바 아래끝 ${Math.round(br.top - tr.bottom)} < --control-h ${Math.round(ch)}` });
+    }
+    if (band) {
+      n++;
+      const bcs = getComputedStyle(band);
+      const kids = [...band.children] as HTMLElement[];
+      const content = kids.reduce((s, k) => s + k.offsetHeight, 0) + (parseFloat(bcs.rowGap) || 0) * Math.max(0, kids.length - 1);
+      if (bcs.overflowY !== 'visible' && content <= (band as HTMLElement).clientHeight + 1)
+        out.findings.push({ check: 'toast', kind: 'clip-edge', sc: '1.4.11', selector: sel(band), name: '', value: `넘치지 않는 묶음(내용 ${Math.round(content)} ≤ ${(band as HTMLElement).clientHeight})이 overflow-y ${bcs.overflowY}라 장 가장자리를 자름` });
+      const foot = document.querySelector('.main .card-footer');
+      if (foot && shown(foot) && getComputedStyle(foot).position === 'sticky') {
+        const fr = foot.getBoundingClientRect();
+        const br = band.getBoundingClientRect();
+        const vh = document.documentElement.clientHeight;
+        const ox = Math.min(br.right, fr.right) - Math.max(br.left, fr.left);
+        if (fr.top < vh && fr.bottom > 0 && ox > 0 && br.bottom > fr.top + 1 && br.top < fr.bottom)
+          out.findings.push({ check: 'toast', kind: 'covers-footer', sc: '1.4.10', selector: sel(band), name: '', value: `묶음 아래끝 ${Math.round(br.bottom)}가 고정 바닥 줄 ${Math.round(fr.top)}~${Math.round(fr.bottom)}에 걸침` });
+      }
+    }
+    out.examined['toast-geometry'] = n;
+  };
+
+  // ───────── 대화상자 하나·뷰포트 안(UI 개편 M9, DC-73 T73.4·T73.5) ─────────
+  //   dialog/single-modal  보이는 [aria-modal=true]가 둘 이상
+  //   dialog/geometry      대화상자 상자의 네 변이 뷰포트 밖(±1)
+  const dialogs = (out: Static2Result) => {
+    const modals = [...document.querySelectorAll('[aria-modal="true"]')].filter((d) => shown(d));
+    if (!modals.length) return;
+    if (modals.length > 1) out.findings.push({ check: 'dialog', kind: 'single-modal', sc: '2.4.3', selector: modals.map((d) => sel(d)).join(' | '), name: '', value: `aria-modal 동시 ${modals.length}개` });
+    const vw = document.documentElement.clientWidth;
+    const vh = document.documentElement.clientHeight;
+    for (const d of modals) {
+      const r = d.getBoundingClientRect();
+      if (r.left < -1 || r.top < -1 || r.right > vw + 1 || r.bottom > vh + 1) out.findings.push({ check: 'dialog', kind: 'geometry', sc: '1.4.10', selector: sel(d), name: name(d), value: `상자 ${Math.round(r.left)},${Math.round(r.top)}~${Math.round(r.right)},${Math.round(r.bottom)} / 뷰포트 ${vw}×${vh}` });
+    }
+    out.examined['dialog-geometry'] = modals.length;
+  };
+
   const run = (opts: { targets: string; regions?: { name: string; inside: string; outside: string; row?: string }[] }): Static2Result => {
     const out: Static2Result = { findings: [], examined: {}, notes: [] };
     const texts = visibleText();
@@ -1592,6 +1692,8 @@ export function installHelpers2(): void {
     regions(out, opts.regions ?? []);
     overlay(out, texts);
     frame(out);
+    toastGeometry(out);
+    dialogs(out);
     // 토스트 가림은 스크롤을 바꾸므로 맨 끝에(되돌린다)
     toastCover(out, opts.targets);
     return out;

@@ -742,6 +742,25 @@ export function quotedForeignName(val, at, len) {
 }
 
 /** 키 없는 리터럴과 키 있는 리터럴 모두에 적용하는 글자 규칙 */
+/** 토스트 대상 자리 시험값(DC-62): 40자소 이름 */
+export const TOAST_TARGET_TEST = '가'.repeat(40);
+/** 토스트 본문 상한(자소, DC-62) */
+export const TOAST_MAX_GRAPHEMES = 60;
+
+/**
+ * DC14 토스트 대상 자리(DC-62): `toast.*` 값에 ‘{…}’ 대상 자리가 있으면 글 맨 앞이고(따옴표째), 대상 자리를 40자소 시험값으로,
+ * 나머지 변수를 세 자리 수로 채운 글이 60자소 이하다(40자소 제목이 든 두 줄 토스트). 변수 뒤 조사는 DC3가 본다
+ */
+export function toastTargetIssues(key, val) {
+  if (!key.startsWith('toast.') || !val.includes('‘{')) return [];
+  const out = [];
+  if (!val.startsWith('‘{')) out.push(`DC14 토스트 대상 자리 ‘{…}’는 글 맨 앞이다: ${key}`);
+  const filled = val.replace(/‘\{[^}]+\}’/g, `‘${TOAST_TARGET_TEST}’`).replace(/\{[^}]+\}/g, '999');
+  const n = [...new Intl.Segmenter('ko', { granularity: 'grapheme' }).segment(filled)].length;
+  if (n > TOAST_MAX_GRAPHEMES) out.push(`DC14 40자소 대상을 넣은 토스트가 ${n}자소다(상한 ${TOAST_MAX_GRAPHEMES}): ${key}`);
+  return out;
+}
+
 function literalViolations(deck, lit, ctx) {
   const out = [];
   const val = lit.v;
@@ -838,6 +857,7 @@ function literalViolations(deck, lit, ctx) {
   }
   // 번호 박힌 문자열 외에 DC12(접근성·로그인 키)
   if (key !== undefined) {
+    if (deck.kind === 'ko') for (const msg of toastTargetIssues(key, val)) out.push({ rule: 'DC14', file: deck.rel, line: lit.line, text: key, msg });
     if (key.startsWith('a11y.') && !val.startsWith('‘{')) {
       const word = val.split(' ')[0];
       if (!allowed(ctx.terms, key, word)) {

@@ -212,6 +212,19 @@ test('md가 부분집합 밖이면 1(--write도 실패)', () => {
   }
 });
 
+// UI 개편 DC-27: 도움말 주제 안 절(h3)의 id는 /help 한 쪽의 앵커다. 다른 주제 id·다른 주제의 절 id와 겹치면 1, 링크는 닿는다
+test('도움말 절 h3: /help#절id 링크가 닿고, 주제 사이 id가 겹치면 1', () => {
+  const ok = mk({ 'help/b.md': '# 둘째\n\n[연락](/help#a-one-contact)\n\n### 연락 {#b-contact}\n\n문단.\n', 'help/a-one.md': '# 첫째\n\n문단.\n\n### 연락 {#a-one-contact}\n\n문단.\n' }, { gen: false });
+  writeFileSync(join(ok, PATHS.ids), JSON.stringify({ ids: ['a-one', 'b'], retired: [] }));
+  const r = cli(ok, '--write', 'help');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const dup = mk({ 'help/b.md': '# 둘째\n\n문단.\n\n### 연락 {#a-one}\n\n문단.\n' }, { gen: false });
+  writeFileSync(join(dup, PATHS.ids), JSON.stringify({ ids: ['a-one', 'b'], retired: [] }));
+  const r2 = cli(dup, '--write', 'help');
+  assert.equal(r2.status, 1);
+  assert.match(r2.stderr, /a-one가 \/help 안에 두 번/);
+});
+
 test('ids 누락: md가 ids.json에 없거나 ids의 md가 없으면 1', () => {
   const d = mk();
   const ids = join(d, PATHS.ids);

@@ -467,20 +467,29 @@ const META = {
  */
 export function readSite(root) {
   const figures = figureSizes(root);
-  const parse = (rel, kind) => parseMarkdown(readText(root, rel), rel, { headings: kind !== 'help', meta: META[kind], figures });
+  const parse = (rel, kind) => parseMarkdown(readText(root, rel), rel, { headings: kind === 'help' ? 'h3' : true, meta: META[kind], figures });
   const help = helpSource(root).map((id) => ({ id, rel: `${PATHS.helpDir}/${id}.md`, ...parse(`${PATHS.helpDir}/${id}.md`, 'help') }));
   const docs = existsSync(join(root, PATHS.docsDir)) ? mdNames(root, PATHS.docsDir).map((slug) => ({ slug, rel: `${PATHS.docsDir}/${slug}.md`, ...parse(`${PATHS.docsDir}/${slug}.md`, 'docs') })) : [];
   const legal = PATHS.legal.filter((slug) => existsSync(join(root, PATHS.legalDir, `${slug}.md`))).map((slug) => ({ slug, rel: `${PATHS.legalDir}/${slug}.md`, ...parse(`${PATHS.legalDir}/${slug}.md`, 'legal') }));
   for (const d of docs) if (!ID_RE.test(d.slug)) throw new GenError(`${d.rel}: 파일 이름(slug)이 ^[a-z0-9-]+$가 아니다`);
   const paths = new Set(['/', '/download', '/me', '/docs', '/help', '/licenses', ...docs.map((d) => `/docs/${d.slug}`), ...legal.map((l) => `/${l.slug}`)]);
   const anchors = new Map([
-    ['/help', new Set(help.map((h) => h.id))],
+    // /help는 한 쪽이다: 주제 id(h2)와 주제 안 절 id(h3)가 한 앵커 집합이다(UI 개편 DC-27 연락 절)
+    ['/help', new Set(help.flatMap((h) => [h.id, ...h.ids]))],
     ['/licenses', new Set(PATHS.licenseAnchors)],
     ...docs.map((d) => [`/docs/${d.slug}`, new Set(d.ids)]),
     ...legal.map((l) => [`/${l.slug}`, new Set(l.ids)]),
   ]);
   const errs = [];
   for (const h of help) errs.push(...linkErrors(h.rel, '/help', h.links, paths, anchors));
+  // 주제 안 절 id는 /help 한 쪽 안에서 하나여야 한다(다른 주제 id·다른 주제의 절 id와 겹치지 않는다)
+  const helpIds = new Map();
+  for (const h of help) {
+    for (const id of [h.id, ...h.ids]) {
+      if (helpIds.has(id)) errs.push(`${h.rel}: id ${id}가 /help 안에 두 번 있다(${helpIds.get(id)})`);
+      helpIds.set(id, h.rel);
+    }
+  }
   for (const d of docs) {
     errs.push(...linkErrors(d.rel, `/docs/${d.slug}`, d.links, paths, anchors));
     for (const r of d.related) if (!docs.some((x) => x.slug === r) || r === d.slug) errs.push(`${d.rel}: 관련:의 ${r}이(가) 다른 문서 slug가 아니다`);

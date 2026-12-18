@@ -135,7 +135,7 @@ interface Row {
   actions: ActionId[];
   detail: string | null;
   rows?: string[];
-  helpId?: 'editors';
+  helpId?: 'editors' | 'report';
 }
 
 const PART_KEPT = '받은 부분은 그대로 있어요.';
@@ -168,6 +168,7 @@ const GOLDEN: Row[] = [
     body: `잠시 뒤 다시 시도해 주세요. ${IF_PERSISTS}`,
     actions: ['retry', 'copyReport'],
     detail: `치지직 응답: ${API_MSG}\n치지직 응답 코드: 9`,
+    helpId: 'report',
   },
   {
     name: 'api D .part: 받은 부분 문장이 본문 끝에',
@@ -177,6 +178,7 @@ const GOLDEN: Row[] = [
     body: `잠시 뒤 다시 시도해 주세요. ${IF_PERSISTS} ${PART_KEPT}`,
     actions: ['resume', 'copyReport'],
     detail: '치지직 응답 코드: 9',
+    helpId: 'report',
   },
   {
     name: 'http 404',
@@ -231,6 +233,7 @@ const GOLDEN: Row[] = [
     body: `잠시 뒤 다시 시도해 주세요. ${IF_PERSISTS}`,
     actions: ['retry', 'copyReport'],
     detail: '오류 코드: http-503',
+    helpId: 'report',
   },
   {
     name: 'http 403은 같은 요청이 끝내 실패한다: 받은 부분 문장이 없다',
@@ -240,6 +243,7 @@ const GOLDEN: Row[] = [
     body: `잠시 뒤 다시 시도해 주세요. ${IF_PERSISTS}`,
     actions: ['resume', 'copyReport'],
     detail: '오류 코드: http-403',
+    helpId: 'report',
   },
   {
     name: 'authRequired download',
@@ -272,7 +276,7 @@ const GOLDEN: Row[] = [
     name: 'authRequired 쿠키 꺼짐',
     error: AUTH(null),
     ctx: { ...R, cookiesEnabled: false },
-    title: '네이버 로그인이 필요한 영상이에요',
+    title: '네이버 로그인 정보가 필요한 영상이에요',
     body: '연령 제한이나 구독자 전용 영상이에요. 설정에서 네이버 로그인 정보를 넣으면 받을 수 있어요.',
     actions: ['openCookieSettings'],
     detail: null,
@@ -281,7 +285,7 @@ const GOLDEN: Row[] = [
     name: 'authRequired 저장됨·꺼짐',
     error: AUTH(null),
     ctx: { ...R, cookiesEnabled: false, naverCookiesSaved: true },
-    title: '네이버 로그인이 필요한 영상이에요',
+    title: '네이버 로그인 정보가 필요한 영상이에요',
     body: '연령 제한이나 구독자 전용 영상이에요. 저장한 네이버 로그인 정보를 켜면 받을 수 있어요.',
     actions: ['enableCookies'],
     detail: null,
@@ -290,7 +294,7 @@ const GOLDEN: Row[] = [
     name: 'authRequired 저장됨·꺼짐 D',
     error: AUTH('resolve'),
     ctx: { ...D, naverCookiesSaved: true },
-    title: '네이버 로그인이 필요한 영상이에요',
+    title: '네이버 로그인 정보가 필요한 영상이에요',
     body: '연령 제한이나 구독자 전용 영상이에요. 저장한 네이버 로그인 정보를 켜면 받을 수 있어요.',
     actions: ['enableCookies'],
     detail: null,
@@ -308,8 +312,8 @@ const GOLDEN: Row[] = [
     name: 'authRequired 꺼진 채 실패한 뒤 켬 R',
     error: AUTH(null),
     ctx: { ...R, cookiesEnabled: true, naverCookiesSaved: true, cookiesAtFailure: false },
-    title: '네이버 로그인이 필요한 영상이에요',
-    body: '네이버 로그인 정보를 켰어요. 다시 시도해 주세요.',
+    title: '네이버 로그인 정보를 켰어요',
+    body: '켠 네이버 로그인 정보로 다시 불러와 주세요.',
     actions: ['retry'],
     detail: null,
   },
@@ -317,8 +321,8 @@ const GOLDEN: Row[] = [
     name: 'authRequired 꺼진 채 실패한 뒤 켬 D',
     error: AUTH('resolve'),
     ctx: { ...D, cookiesEnabled: true, naverCookiesSaved: true, cookiesAtFailure: false },
-    title: '네이버 로그인이 필요한 영상이에요',
-    body: '네이버 로그인 정보를 켰어요. 다시 시도해 주세요.',
+    title: '네이버 로그인 정보를 켰어요',
+    body: '켠 네이버 로그인 정보로 다시 불러와 주세요.',
     actions: ['reresolve'],
     detail: null,
   },
@@ -335,8 +339,8 @@ const GOLDEN: Row[] = [
     name: 'noPlayback adult 꺼진 채 실패한 뒤 켬',
     error: ADULT,
     ctx: { ...R, cookiesEnabled: true, naverCookiesSaved: true, cookiesAtFailure: false },
-    title: '성인 인증이 필요한 영상이에요',
-    body: '네이버 로그인 정보를 켰어요. 다시 시도해 주세요.',
+    title: '네이버 로그인 정보를 켰어요',
+    body: '켠 네이버 로그인 정보로 다시 불러와 주세요.',
     actions: ['retry'],
     detail: null,
   },
@@ -344,7 +348,7 @@ const GOLDEN: Row[] = [
     name: 'noPlayback adult 저장됨·꺼짐',
     error: ADULT,
     ctx: { ...R, cookiesEnabled: false, naverCookiesSaved: true },
-    title: '성인 인증이 필요한 영상이에요',
+    title: '성인 인증한 네이버 로그인 정보가 필요한 영상이에요',
     body: '저장한 네이버 로그인 정보를 켜면 받을 수 있어요.',
     actions: ['enableCookies'],
     detail: null,
@@ -371,7 +375,7 @@ const GOLDEN: Row[] = [
     name: 'noPlayback adult 쿠키 꺼짐',
     error: ADULT,
     ctx: { ...R, cookiesEnabled: false },
-    title: '성인 인증이 필요한 영상이에요',
+    title: '성인 인증한 네이버 로그인 정보가 필요한 영상이에요',
     body: '네이버 로그인 정보가 있어야 받을 수 있어요.',
     actions: ['openCookieSettings'],
     detail: null,
@@ -528,6 +532,7 @@ const GOLDEN: Row[] = [
     body: SEND,
     actions: ['copyReport'],
     detail: RAW,
+    helpId: 'report',
   },
   {
     name: 'parse',
@@ -537,6 +542,7 @@ const GOLDEN: Row[] = [
     body: '치지직이 바뀌었을 수 있어요. 잠시 뒤 다시 시도하고, 계속되면 문제 보고용 정보를 복사해 관리자에게 보내 주세요.',
     actions: ['retry', 'copyReport'],
     detail: RAW,
+    helpId: 'report',
   },
   {
     name: 'lengthMismatch D',
@@ -816,6 +822,7 @@ const GOLDEN: Row[] = [
     body: '앱을 다시 시작해 주세요. 계속되면 문제 보고용 정보를 복사해 관리자에게 보내 주세요.',
     actions: ['copyReport'],
     detail: RAW,
+    helpId: 'report',
   },
   {
     name: 'jobNotFound는 internal과 같다',
@@ -825,6 +832,7 @@ const GOLDEN: Row[] = [
     body: '앱을 다시 시작해 주세요. 계속되면 문제 보고용 정보를 복사해 관리자에게 보내 주세요.',
     actions: ['copyReport'],
     detail: RAW,
+    helpId: 'report',
   },
   {
     name: 'cancelled는 프런트에 오면 internal이다',
@@ -834,6 +842,7 @@ const GOLDEN: Row[] = [
     body: '앱을 다시 시작해 주세요. 계속되면 문제 보고용 정보를 복사해 관리자에게 보내 주세요.',
     actions: ['copyReport'],
     detail: RAW,
+    helpId: 'report',
   },
 ];
 
@@ -1024,16 +1033,90 @@ describe('도움말 L2 링크', () => {
     expect(helpLinkLabel('editors')).toBe('도움말 보기: 다른 채널의 영상 받기');
   });
 
-  it('helpId는 편집자 안내가 있는 카드(R)의 notOwnContent에만 붙는다', () => {
+  it('helpId: editors는 편집자 안내가 있는 카드(R)의 notOwnContent에만, report는 관리자에게 보내라는 갈래에만 붙는다', () => {
     const places: ErrorPlace[] = ['resolve', 'job', 'cookie', 'other'];
     for (const code of ERROR_CODES) {
       for (const place of places) {
         for (const delegatedLive of [false, true]) {
-          const c = errorCopy(err(code), { place, delegatedLive });
-          const want = code === 'notOwnContent' && place === 'resolve' && !delegatedLive ? 'editors' : null;
+          const c = errorCopy(sample(code), { place, delegatedLive });
+          const want = code === 'notOwnContent' && place === 'resolve' && !delegatedLive ? 'editors' : c.body.includes('관리자에게') ? 'report' : null;
           expect(c.helpId, `${code} ${place} live=${delegatedLive}`).toBe(want);
         }
       }
+    }
+  });
+
+  it('새 주제 둘의 링크 글자(DC-27): 문제 보고·로그인 거부', () => {
+    expect(helpLinkLabel('report')).toBe('도움말 보기: 문제를 보고할 때');
+    expect(helpLinkLabel('login-denied')).toBe('도움말 보기: 로그인이 거부될 때');
+  });
+});
+
+// T27.1(DC-27): 사용자를 관리자에게 보내는 모든 갈래에 같은 화면 안 다음 행동이 있다 — L0 [문제 보고용 정보 복사] + L2 report 링크.
+// 코드 33개 × 자리 넷 × 진단 셋 × 받은 부분 유무 × 쿠키 갈래 넷 × stage 전부를 돈다
+describe('T27.1 관리자 연락 경로', () => {
+  const STAGES: (Stage | null)[] = [null, 'resolve', 'download'];
+  const COOKIES: Partial<ErrorContext>[] = [
+    { cookiesEnabled: false },
+    { cookiesEnabled: false, naverCookiesSaved: true },
+    { cookiesEnabled: true, naverCookiesSaved: true, cookiesAtFailure: false },
+    { cookiesEnabled: true },
+  ];
+  it('본문에 "관리자에게"가 들면 helpId === report이고 동작에 copyReport가 있다. 그 역도 성립한다', () => {
+    let admin = 0;
+    for (const code of ERROR_CODES)
+      for (const stage of STAGES)
+        for (const place of PLACES)
+          for (const diagnosis of DIAGNOSES)
+            for (const partialBytes of [0, 1024])
+              for (const ck of COOKIES) {
+                const c = errorCopy(sample(code, stage), { place, diagnosis, partialBytes, ...ck });
+                const at = `${code} ${stage} ${place} ${diagnosis} part=${partialBytes} ${JSON.stringify(ck)}`;
+                if (c.body.includes('관리자에게')) {
+                  admin++;
+                  expect(c.helpId, at).toBe('report');
+                  expect(c.actions, at).toContain('copyReport');
+                } else {
+                  expect(c.helpId, at).not.toBe('report');
+                }
+              }
+    // 빈 채로 통과하지 않는다: api·http·unsupported·parse·internal 갈래가 실제로 돌았다
+    expect(admin).toBeGreaterThan(100);
+  });
+});
+
+// T28.2(DC-28): 쿠키가 필요한 오류 갈래의 제목은 같은 알림 단추와 같은 대상 이름('네이버 로그인 정보')을 쓰고,
+// 막 켠 갈래(justEnabled)의 제목은 켜기 전 갈래(none·savedOff)의 제목과 다른 문자열이다
+describe('T28.2 쿠키 오류 갈래 제목', () => {
+  const NONE: ErrorContext = { place: 'resolve', cookiesEnabled: false };
+  const SAVED_OFF: ErrorContext = { place: 'resolve', cookiesEnabled: false, naverCookiesSaved: true };
+  const JUST: ErrorContext = { place: 'resolve', cookiesEnabled: true, naverCookiesSaved: true, cookiesAtFailure: false };
+  const branches = [
+    { name: 'authRequired none', e: AUTH(null), ctx: NONE, action: 'openCookieSettings' },
+    { name: 'authRequired savedOff', e: AUTH(null), ctx: SAVED_OFF, action: 'enableCookies' },
+    { name: 'authRequired justEnabled', e: AUTH(null), ctx: JUST, action: 'retry' },
+    { name: 'noPlayback adult none', e: ADULT, ctx: NONE, action: 'openCookieSettings' },
+    { name: 'noPlayback adult savedOff', e: ADULT, ctx: SAVED_OFF, action: 'enableCookies' },
+    { name: 'noPlayback adult justEnabled', e: ADULT, ctx: JUST, action: 'retry' },
+  ] as const;
+
+  it('갈래 여섯을 열거한다(갈래가 늘거나 줄면 이 표를 고친다)', () => {
+    expect(branches.map((b) => [b.name, errorCopy(b.e, b.ctx).actions])).toEqual(branches.map((b) => [b.name, [b.action]]));
+  });
+
+  it('제목은 단추의 대상 이름 "네이버 로그인 정보"를 담고, 쿠키 단추의 라벨도 같은 이름을 담는다', () => {
+    for (const b of branches) {
+      const c = errorCopy(b.e, b.ctx);
+      expect(c.title, b.name).toContain('네이버 로그인 정보');
+      for (const a of c.actions) if (a !== 'retry') expect(actionLabel(a), b.name).toContain('네이버 로그인 정보');
+    }
+  });
+
+  it('justEnabled 제목 ≠ none·savedOff 제목(인증 필요·성인 인증 모두)', () => {
+    const title = (e: AppError, ctx: ErrorContext) => errorCopy(e, ctx).title;
+    for (const e of [AUTH(null), ADULT]) {
+      expect(title(e, JUST)).not.toBe(title(e, NONE));
+      expect(title(e, JUST)).not.toBe(title(e, SAVED_OFF));
     }
   });
 });

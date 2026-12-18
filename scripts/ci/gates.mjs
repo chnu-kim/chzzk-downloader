@@ -220,6 +220,8 @@ export const GATES = {
       { cmd: ['pnpm', 'check'], cwd: 'app' },
       { cmd: ['pnpm', 'test'], cwd: 'app' },
       { cmd: ['pnpm', 'build'], cwd: 'app' },
+      // 앱 번들에 연락처(mailto·전화)·저장소 주소가 0(UI 개편 DC-27 T27.6, app.md 구현 중 변경 72)
+      { cmd: ['node', S('bundle-contact.mjs'), 'app/dist'] },
     ],
   },
   // Cloudflare Worker(docs/design/worker.md §13.2, cicd.md 구현 중 변경 83·85·86). frontend와 같은 모양(pnpm, cwd worker)이고

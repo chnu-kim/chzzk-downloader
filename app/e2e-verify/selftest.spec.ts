@@ -752,6 +752,32 @@ test('Notice: 톤 아이콘이 없거나 둘이면 잡고, 하나면 잡지 않�
   expect(r.examined.notice).toBe(4);
 });
 
+// UI 개편 M12(DC-27 T27.4): 거부 화면의 도움말 링크가 정해진 상대 순서를 벗어나거나 빠지면 잡고, 순서를 지킨 쌍둥이는 잡지 않는다
+test('도움말 링크 자리: 단추 뒤로 간 링크·빠진 링크를 잡고, 제목 → 본문 → 힌트 → 링크 → 단추 쌍둥이는 잡지 않는다', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 520 });
+  const part = (p: string, txt: string) => `<p data-login-part="${p}">${txt}</p>`;
+  const panel = (cls: string, state: string, inner: string) => `<section class="${cls}" data-login-state="${state}">${inner}</section>`;
+  const r = await run2(
+    page,
+    [
+      panel('bad-after', 'denied', part('title', '제목') + part('body', '본문') + '<div data-login-part="buttons"><button>다시 시도</button></div>' + part('help', '도움말 보기')),
+      panel('bad-missing', 'denied', part('title', '제목') + part('body', '본문') + '<div data-login-part="buttons"><button>다시 시도</button></div>'),
+      panel('bad-gap', 'denied', part('title', '제목') + part('help', '도움말 보기') + part('other', '다른 계정') ),
+      panel('good-denied', 'denied', part('title', '제목') + part('body', '본문') + part('hint', '힌트') + part('help', '도움말 보기') + '<div data-login-part="buttons"><button>다시 시도</button></div>' + part('other', '다른 계정')),
+      panel('good-blocked', 'denied', part('title', '제목') + part('body', '본문') + part('help', '도움말 보기') + part('condition', '조건') + '<div data-login-part="buttons"><button>다른 계정으로 로그인</button></div>'),
+      panel('good-other', 'error', part('title', '제목') + part('body', '본문') + '<div data-login-part="buttons"><button>다시 시도</button></div>'),
+    ].join(''),
+  );
+  expect(hit(r, 'help', 'consistent-order', /bad-after/)).toBe(true);
+  expect(hit(r, 'help', 'consistent-order', /bad-missing/)).toBe(true);
+  expect(hit(r, 'help', 'consistent-order', /bad-gap/)).toBe(true);
+  expect(hit(r, 'help', 'consistent-order', /good-denied/)).toBe(false);
+  expect(hit(r, 'help', 'consistent-order', /good-blocked/)).toBe(false);
+  expect(hit(r, 'help', 'consistent-order', /good-other/)).toBe(false);
+  // 거부 다섯을 쟀고, 링크 없는 오류 화면은 대상이 아니다
+  expect(r.examined.help).toBe(5);
+});
+
 // UI 개편 M3: 행 안 알림의 단추는 알림 내용 상자가 열이다(행 끝선에서 알림 패딩만큼 안쪽이어도 어긋남이 아니다). 행에 바로 놓인 단추는 그대로 잡는다
 test('정렬선: 행 안 알림의 단추는 알림 내용 상자에 맞추고, 행에 바로 8px 들여 놓인 단추는 잡는다', async ({ page }) => {
   await page.setViewportSize({ width: 720, height: 520 });

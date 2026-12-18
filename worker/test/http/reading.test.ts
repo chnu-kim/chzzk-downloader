@@ -164,7 +164,9 @@ describe("/help", () => {
     expect(t).not.toContain("<details");
     // id는 절 h2, 차례 이름(help-toc-title·toc-묶음), 표 caption(<id>-table-N)에만 있다(본문 안내에 id가 새지 않는다)
     const main = /<main [^>]*>([\s\S]*)<\/main>/.exec(t)?.[1] ?? "";
-    const allowed = new Set([...HELP.map((a) => a.id), "toc-title", ...HELP_GROUPS.map((g) => `toc-${g.key}`)]);
+    // 주제 안 절(h3, UI 개편 DC-27 연락 절)의 영구 앵커도 원천 {#id} 그대로다
+    const h3Ids = HELP.flatMap((a) => a.blocks.flatMap((b) => (b.t === "h3" ? [b.id] : [])));
+    const allowed = new Set([...HELP.map((a) => a.id), ...h3Ids, "toc-title", ...HELP_GROUPS.map((g) => `toc-${g.key}`)]);
     for (const m of main.matchAll(/<(\w+)[^>]* id="([^"]+)"/g)) {
       const id = m[2] ?? "";
       if (/^[a-z0-9-]+-table-\d+$/.test(id)) continue;
@@ -193,6 +195,42 @@ describe("/help", () => {
     expect(body).toContain('<a href="/docs/faq">');
     expect(body).toContain('<a href="/docs">');
     expect(body).toContain("쿠키나 비밀번호를 절대 묻지 않습니다");
+  });
+
+  // T27.3(UI 개편 DC-27): 앱이 L2 링크를 거는 로그인 거부 상태(허가 없음·차단·허가 취소·하루 상한)마다 login-denied 항목이 하나씩 있다
+  it("로그인 거부 절: 링크를 거는 상태 넷마다 목록 항목이 정확히 하나(굵은 머리로 가른다)", () => {
+    const topic = HELP.find((a) => a.id === "login-denied");
+    expect(topic).toBeDefined();
+    const lists = (topic?.blocks ?? []).flatMap((b) => (b.t === "ul" ? [b] : []));
+    expect(lists).toHaveLength(1);
+    const heads = (lists[0]?.items ?? []).map((it) => it.c.flatMap((x) => (typeof x !== "string" && "b" in x ? [x.b] : []))[0]);
+    // 상태 → 항목 머리(앱 화면 상태와 짝: dailyLimit·denied·blocked·removedFromAllowlist)
+    const STATES = { dailyLimit: "오늘은 새로 시작할 수 없다는 안내", denied: "사용 허가가 없다는 안내", blocked: "사용이 막혔다는 안내", removedFromAllowlist: "사용 허가가 더 이상 없다는 안내" };
+    for (const [state, head] of Object.entries(STATES)) expect(heads.filter((h) => h === head), state).toHaveLength(1);
+    expect(heads).toHaveLength(Object.keys(STATES).length);
+  });
+
+  // T27.3·T27.4: 두 쪽(로그인 거부·문제 보고)에 같은 이름의 연락 절이 같은 자리(주제의 마지막 절)에 있다
+  it("연락 절: 로그인 거부·문제 보고 두 절에 같은 이름 h3 '관리자 연락처'가 마지막 절로 하나씩, 그 안에 메일 링크", async () => {
+    const t = await helpText();
+    const tails: string[][] = [];
+    for (const id of ["login-denied", HELP_REPORT_ID]) {
+      const topic = HELP.find((a) => a.id === id);
+      const blocks = topic?.blocks ?? [];
+      const h3 = blocks.flatMap((b, i) => (b.t === "h3" ? [{ b, i }] : []));
+      expect(h3.map((x) => x.b.t === "h3" && x.b.text), id).toEqual(["관리자 연락처"]);
+      // 마지막 절: h3 뒤에는 문단 하나뿐이고 그 문단이 메일 링크를 담는다
+      const after = blocks.slice((h3[0]?.i ?? 0) + 1);
+      expect(after.map((b) => b.t), id).toEqual(["p"]);
+      tails.push(blocks.slice(-2).map((b) => b.t));
+      const body = sectionOf(t, id);
+      const h3At = body.indexOf(`<h3 id="${id}-contact">관리자 연락처</h3>`);
+      expect(h3At, id).toBeGreaterThan(0);
+      expect(body.indexOf(`<a href="mailto:${COPY.contactEmail}">`, h3At), id).toBeGreaterThan(h3At);
+      // 연락 절 다음은 절 끝 링크(문제 보고 링크·차례로 돌아가기)뿐이다
+      expect(body.slice(h3At).match(/<h[23] /g), id).toHaveLength(1);
+    }
+    expect(tails[0]).toEqual(tails[1]);
   });
 
   it("편집자·명령줄 절은 요약이고 문서 장으로 잇는다(spec-ia §3.3-2)", async () => {

@@ -69,7 +69,7 @@ const NOTE_TONES = { 정보: 'info', 주의: 'warning' };
 
 /**
  * 원천 한 장을 읽는다.
- * opts: { headings: boolean(h2·h3 허용), meta: { summary?, updated?, effective?, related? } 각 'required'|'optional'(없으면 금지),
+ * opts: { headings: boolean(h2·h3 허용) | 'h3'(h3만: 도움말 주제 제목 h2는 렌더러가 붙이므로 주제 안 절은 h3다, UI 개편 DC-27), meta: { summary?, updated?, effective?, related? } 각 'required'|'optional'(없으면 금지),
  *         figures: Map<이름, {w,h}>, consts: 이름 배열(기본 CONST_NAMES) }
  * → { title, summary, updated, effective, related, blocks, links: [{ href, line }] }. 링크의 대상 확인은 부르는 쪽이 모든 장을 읽은 뒤 한다
  */
@@ -249,7 +249,8 @@ export function parseMarkdown(src, where, opts = {}) {
       if (!m) fail(no, '제목은 `## `·`### `만(첫 줄 말고 `# `는 없다)');
       if (!opts.headings) fail(no, '이 원천에서는 절 제목을 쓰지 않는다');
       const level = m[1].length;
-      if (level === 3 && !blocks.some((b) => b.t === 'h2')) fail(no, '### 앞에 ## 가 있어야 한다');
+      if (opts.headings === 'h3' && level === 2) fail(no, '이 원천의 절 제목은 ### 만 쓴다(주제 제목 h2는 렌더러가 붙인다)');
+      if (level === 3 && opts.headings !== 'h3' && !blocks.some((b) => b.t === 'h2')) fail(no, '### 앞에 ## 가 있어야 한다');
       const { text, id } = anchor(m[2], no);
       blocks.push({ t: level === 2 ? 'h2' : 'h3', id, text });
       i++;

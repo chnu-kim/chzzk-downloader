@@ -1332,6 +1332,32 @@ export function installHelpers2(): void {
     out.examined.notice = n;
   };
 
+  // ---------- 도움말 링크 자리(UI 개편 M12, DC-27 T27.4·DC-84 ③) ----------
+  // consistent-order  로그인 패널(section[data-login-state])의 보이는 부분([data-login-part])이 정해진 상대 순서
+  //                   (제목 → 본문 → 채널 행 → 힌트 → 도움말 링크 → 조건 문장 → 단추 묶음 → 다른 계정 줄)를 벗어났거나,
+  //                   거부(denied) 화면에 도움말 링크가 없거나, 도움말 링크 바로 다음이 조건 문장·단추 묶음이 아니다.
+  //                   네 거부 화면이 같은 순서를 지켜야 위치로 링크를 찾는다(3.2.6 Consistent Help)
+  const helpOrder = (out: Static2Result) => {
+    const ORDER = ['title', 'body', 'channel', 'hint', 'help', 'condition', 'buttons', 'other'];
+    let n = 0;
+    for (const panel of document.querySelectorAll('section[data-login-state]')) {
+      if (!shown(panel)) continue;
+      const parts = [...panel.querySelectorAll('[data-login-part]')].filter((e) => shown(e));
+      const names = parts.map((e) => e.getAttribute('data-login-part') ?? '');
+      const helpAt = names.indexOf('help');
+      const denied = panel.getAttribute('data-login-state') === 'denied';
+      if (!denied && helpAt < 0) continue;
+      n++;
+      const push = (value: string) => out.findings.push({ check: 'help', kind: 'consistent-order', sc: '3.2.6', selector: sel(panel), name: name(panel), value });
+      const idx = names.map((x) => ORDER.indexOf(x));
+      const bad = idx.findIndex((v, i) => v < 0 || (i > 0 && v <= idx[i - 1]));
+      if (bad >= 0) push(`부분 순서 ${names.join(' → ')}(${names[bad]} 자리가 어긋남)`);
+      if (denied && helpAt < 0) push(`거부 화면에 도움말 링크 없음: ${names.join(' → ')}`);
+      if (helpAt >= 0 && !['condition', 'buttons'].includes(names[helpAt + 1] ?? '')) push(`도움말 링크 다음이 ${names[helpAt + 1] ?? '없음'}(조건 문장·단추 묶음이어야)`);
+    }
+    out.examined.help = n;
+  };
+
   const regions = (out: Static2Result, pairs: { name: string; inside: string; outside: string; row?: string }[]) => {
     let n = 0;
     for (const p of pairs) {
@@ -1465,6 +1491,7 @@ export function installHelpers2(): void {
     placeholders(out);
     variants(out);
     notices(out);
+    helpOrder(out);
     regions(out, opts.regions ?? []);
     overlay(out, texts);
     frame(out);

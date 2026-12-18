@@ -148,6 +148,7 @@ const SHAPES = {
 const READ_WAIVERS = {
   'scripts/ci/gates.mjs': {
     'worker/deploy': 'worker·advisories gate의 cwd(표 정의일 뿐 app 작업은 그 gate를 실행하지 않는다)',
+    'app/dist': 'frontend gate의 번들 연락처 검사(bundle-contact.mjs) 인자일 뿐이다. worker 작업은 frontend gate를 실행하지 않는다(T27.6)',
     'Cargo.toml': 'gates.mjs가 import할 때 msrv()로 읽는다(모든 run.mjs 호출). 깨지면 늘 도는 lint가 같은 import에서 실패하므로 worker 영역을 켤 필요가 없다',
   },
   'scripts/ci/measure.mjs': {

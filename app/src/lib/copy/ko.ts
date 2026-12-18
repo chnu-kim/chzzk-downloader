@@ -472,6 +472,8 @@ export const ko = {
   // 오류 L2 도움말 링크(patterns.md §10.1, content.md §9.1): 주제 이름은 `help/<id>.md`의 제목 그대로다
   'help.link.label': '도움말 보기: {topic}',
   'help.editors.title': '다른 채널의 영상 받기',
+  'help.report.title': '문제를 보고할 때',
+  'help.loginDenied.title': '로그인이 거부될 때',
 
   'update.banner': '새 버전이 있어요: {version}',
   'update.install': '지금 업데이트',

@@ -84,6 +84,9 @@ export interface ErrorCopy {
  */
 const HELP_TOPIC = {
   editors: 'help.editors.title',
+  // 관리자에게 보내는 오류 갈래와 로그인 거부 네 화면의 다음 행동(UI 개편 DC-27): 같은 화면 안 L2 링크
+  report: 'help.report.title',
+  'login-denied': 'help.loginDenied.title',
 } as const satisfies Partial<Record<HelpId, CopyKey>>;
 export type LinkedHelpId = keyof typeof HELP_TOPIC;
 /** 링크가 있는 주제 전부(테스트가 `help/<id>.md` 제목과 대조한다) */
@@ -266,8 +269,17 @@ export function errorCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
   return d;
 }
 
-/** 꺼진 채 실패한 뒤 사용자가 켜고 돌아온 행의 본문. 같은 값을 다시 넣으라고 하지 않고 다시 시도하게 한다 */
-const JUST_ENABLED_BODY = '네이버 로그인 정보를 켰어요. 다시 시도해 주세요.';
+/**
+ * 꺼진 채 실패한 뒤 사용자가 켜고 돌아온 행의 제목·본문(DC-28 C-28 쿠키 오류 제목 2). 같은 값을 다시 넣으라고 하지 않고 [다시 불러오기]로 이끈다.
+ * 제목은 켜기 전 갈래(none·savedOff)의 제목과 다른 문자열이다: 켠 뒤에도 같은 제목이면 켠 일이 반영되지 않은 것처럼 읽힌다
+ */
+const JUST_ENABLED_TITLE = '네이버 로그인 정보를 켰어요';
+const JUST_ENABLED_BODY = '켠 네이버 로그인 정보로 다시 불러와 주세요.';
+/** 쿠키가 필요한 영상의 제목(none·savedOff): 대상 이름은 같은 알림의 단추([네이버 로그인 정보 넣기…]·[… 켜기…])와 같다(DC-28) */
+const COOKIE_NEEDED_TITLE = '네이버 로그인 정보가 필요한 영상이에요';
+const ADULT_COOKIE_NEEDED_TITLE = '성인 인증한 네이버 로그인 정보가 필요한 영상이에요';
+/** 관리자에게 보내라는 오류 갈래의 L2 링크(DC-27): 본문이 '관리자에게'를 말하면 [문제 보고용 정보 복사] + 이 주제 */
+const REPORT_HELP: LinkedHelpId = 'report';
 
 type CookieMode = 'expired' | 'justEnabled' | 'savedOff' | 'none';
 
@@ -311,6 +323,8 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
         withPart(e, '잠시 뒤 다시 시도해 주세요. 계속되면 문제 보고용 정보를 복사해 관리자에게 보내 주세요.', ctx),
         [again, 'copyReport'],
         apiDetail(e),
+        [],
+        REPORT_HELP,
       );
 
     case 'http': {
@@ -339,6 +353,8 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
         withPart(e, '잠시 뒤 다시 시도해 주세요. 계속되면 문제 보고용 정보를 복사해 관리자에게 보내 주세요.', ctx),
         [again, 'copyReport'],
         httpDetail(status),
+        [],
+        REPORT_HELP,
       );
     }
 
@@ -357,16 +373,16 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
             ['reenterCookies'],
           );
         case 'justEnabled':
-          return copy('네이버 로그인이 필요한 영상이에요', JUST_ENABLED_BODY, [reload]);
+          return copy(JUST_ENABLED_TITLE, JUST_ENABLED_BODY, [reload]);
         case 'savedOff':
           return copy(
-            '네이버 로그인이 필요한 영상이에요',
+            COOKIE_NEEDED_TITLE,
             '연령 제한이나 구독자 전용 영상이에요. 저장한 네이버 로그인 정보를 켜면 받을 수 있어요.',
             ['enableCookies'],
           );
         default:
           return copy(
-            '네이버 로그인이 필요한 영상이에요',
+            COOKIE_NEEDED_TITLE,
             '연령 제한이나 구독자 전용 영상이에요. 설정에서 네이버 로그인 정보를 넣으면 받을 수 있어요.',
             ['openCookieSettings'],
           );
@@ -382,11 +398,11 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
               ['reenterCookies'],
             );
           case 'justEnabled':
-            return copy('성인 인증이 필요한 영상이에요', JUST_ENABLED_BODY, [reload]);
+            return copy(JUST_ENABLED_TITLE, JUST_ENABLED_BODY, [reload]);
           case 'savedOff':
-            return copy('성인 인증이 필요한 영상이에요', '저장한 네이버 로그인 정보를 켜면 받을 수 있어요.', ['enableCookies']);
+            return copy(ADULT_COOKIE_NEEDED_TITLE, '저장한 네이버 로그인 정보를 켜면 받을 수 있어요.', ['enableCookies']);
           default:
-            return copy('성인 인증이 필요한 영상이에요', '네이버 로그인 정보가 있어야 받을 수 있어요.', ['openCookieSettings']);
+            return copy(ADULT_COOKIE_NEEDED_TITLE, '네이버 로그인 정보가 있어야 받을 수 있어요.', ['openCookieSettings']);
         }
       }
       return copy(
@@ -469,6 +485,8 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
         '문제 보고용 정보를 복사해 관리자에게 보내 주세요.',
         ['copyReport'],
         rawOf(e),
+        [],
+        REPORT_HELP,
       );
 
     case 'parse':
@@ -481,6 +499,8 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
         ),
         [again, 'copyReport'],
         rawOf(e),
+        [],
+        REPORT_HELP,
       );
 
     case 'lengthMismatch':
@@ -628,6 +648,8 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
         '앱을 다시 시작해 주세요. 계속되면 문제 보고용 정보를 복사해 관리자에게 보내 주세요.',
         ['copyReport'],
         rawOf(e),
+        [],
+        REPORT_HELP,
       );
   }
 }

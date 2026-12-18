@@ -441,6 +441,47 @@ describe('AuthGate 화면', () => {
     expect(api.authLogin).toHaveBeenCalledTimes(1);
   });
 
+  // T27.2·T27.4(DC-27, DC-84 ③): 거부 네 화면에 대화형 요소가 있고, L2 도움말 링크가 네 화면 모두 같은 상대 순서
+  // (제목 → 본문 → 채널 행 → 힌트 → 도움말 링크 → [차단: 조건 문장] → 단추 묶음 → [다른 계정 줄])에 있으며 누르면 웹 도움말 login-denied를 연다
+  it.each([
+    ['허가 없음', null],
+    ['차단', 'blocked'],
+    ['허가 취소', 'removedFromAllowlist'],
+    ['하루 상한', 'dailyLimit'],
+  ] as const)('T27.2 거부 화면(%s): 대화형 요소 ≥ 1, 도움말 링크 자리·동작', async (_name, reason) => {
+    const user = userEvent.setup();
+    vi.mocked(api.openWebPage).mockResolvedValue(undefined);
+    start(authDto({ state: 'denied', reason, channelName: '테스트 채널' }));
+    render(App);
+    const panel = await waitFor(() => {
+      const p = document.querySelector<HTMLElement>('.login .panel');
+      expect(p?.querySelector('[data-login-part="buttons"]')).toBeTruthy();
+      return p!;
+    });
+    const interactive = panel.querySelectorAll('button, [role="link"], a[href]');
+    expect(interactive.length).toBeGreaterThanOrEqual(1);
+    const link = within(panel).getByRole('link', { name: t('help.link.label', { topic: t('help.loginDenied.title') }) });
+    expect(link.closest('[data-login-part="help"]')).not.toBeNull();
+    // 상대 순서: 문서 순서대로 놓인 부분 이름이 정해진 순서의 부분열이다
+    const ORDER = ['title', 'body', 'channel', 'hint', 'help', 'condition', 'buttons', 'other'];
+    const parts = [...panel.querySelectorAll('[data-login-part]')].map((e) => e.getAttribute('data-login-part')!);
+    expect(parts.map((p) => ORDER.indexOf(p))).toEqual(parts.map((p) => ORDER.indexOf(p)).sort((a, b) => a - b));
+    expect(parts.slice(0, 2)).toEqual(['title', 'body']);
+    expect(parts).toContain('help');
+    // 도움말 링크 바로 뒤는 차단이면 조건 문장, 나머지는 단추 묶음
+    expect(parts[parts.indexOf('help') + 1]).toBe(reason === 'blocked' ? 'condition' : 'buttons');
+    await user.click(link);
+    expect(api.openWebPage).toHaveBeenCalledWith('help', 'login-denied');
+  });
+
+  it('T27.2: 거부가 아닌 결과 화면(만료·오류)에는 도움말 링크가 없다', async () => {
+    start(authDto({ state: 'error', reason: 'network' }));
+    render(App);
+    await screen.findByRole('heading', { name: t('auth.network.title') });
+    expect(document.querySelector('[data-login-part="help"]')).toBeNull();
+    expect(screen.queryByRole('link', { name: /도움말 보기/ })).toBeNull();
+  });
+
   it('R84-6·C-84-4: 두 동작이 함께면 [다시 연결] 도움말 줄이 단추 묶음 뒤 첫 비-Notice 형제, 한쪽만이면 없다', async () => {
     start(authDto({ state: 'expired', reason: 'sessionExpired', canReconnect: true }));
     render(App);

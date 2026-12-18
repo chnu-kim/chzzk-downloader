@@ -231,6 +231,25 @@ describe('DC-84 결과 화면 단추 규칙(상태 × 사유 × canReconnect 전
   });
 });
 
+// T27.2(DC-27): 관리자에게 보내는 거부 네 화면(허가 없음·차단·허가 취소·하루 상한)만 L2 도움말 링크 login-denied가 있다. 그 밖은 null
+describe('DC-27 거부 화면의 도움말 링크', () => {
+  it('거부(denied) 화면은 사유·canReconnect와 관계없이 help = login-denied, 그 밖의 화면은 null', () => {
+    let denied = 0;
+    for (const s of ALL_STATUSES) {
+      const sc = loginScreen(s, 0);
+      if (!sc) continue;
+      if (s.state === 'denied') denied++;
+      expect(sc.help, tag(s)).toBe(s.state === 'denied' ? 'login-denied' : null);
+    }
+    expect(denied).toBeGreaterThanOrEqual(8);
+  });
+
+  it('링크를 거는 상태는 넷(허가 없음·차단·허가 취소·하루 상한)이고 login-denied.md 항목 넷과 짝이다(worker reading 시험이 항목 쪽을 본다)', () => {
+    const four = [null, 'blocked', 'removedFromAllowlist', 'dailyLimit'] as const;
+    expect(four.map((r) => loginScreen(st('denied', r), 0)!.help)).toEqual(['login-denied', 'login-denied', 'login-denied', 'login-denied']);
+  });
+});
+
 describe('stuck 경계', () => {
   it('남은 511초는 false, 510초는 true, pending이 아니면 늘 false', () => {
     expect(PENDING_STUCK_REMAINING_SECS).toBe(510);

@@ -1912,6 +1912,21 @@ Var CUI_AppClosed ; 1이면 이번 실행의 앱 닫기 단계가 실행 중이�
     ${If} $NoShortcutMode = 1
       StrCpy $1 "$1 /NS"
     ${EndIf}
+    !ifdef CUI_TEST
+      ; 시험: 흉내(/CUISIM)를 다시 띄운 프로세스에도 넘긴다(/CUISIM=…,retrykeep:1일 때만). 옛 MSI가 실제로 남아 있는
+      ; 상황(msi:1602 흉내)을 [다시 시도] 뒤에도 이어 가야 'msi 단계를 다시 부른다'를 하네스가 볼 수 있다
+      ; (v19 리뷰 harness/flow-passive-msi-declined/retry-drops-cuisim). 실행 중에 덧붙인 값이 아니라 명령줄 원문을 넘긴다.
+      ; 대체 경로는 플러그인을 못 불렀을 수 있어(cui::Opt) 넘기지 않는다
+      ${GetOptions} $CMDLINE "/CUISIM=" $2
+      ${IfNot} ${Errors}
+      ${AndIf} $CUI_Plain <> 1
+        cui::Opt "$2" "retrykeep"
+        Pop $3
+        ${If} $3 != ""
+          StrCpy $1 "$1 /CUISIM=$2"
+        ${EndIf}
+      ${EndIf}
+    !endif
     Exec '"$EXEPATH"$1 /CUIRETRY /CUISC=$CUI_Shortcut /CUILA=$CUI_Launch /D=$INSTDIR'
   FunctionEnd
 

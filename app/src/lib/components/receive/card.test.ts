@@ -13,7 +13,7 @@ import {
   ownershipBlocks,
   pathFileName,
 } from '../../receive';
-import { cutShift, nextSticky, STICKY_RELEASE, STICKY_RESTORE, topPadding } from '../../stickyBars';
+import { ALIGN_PASSES, alignLoop, alignTarget, cutShift, nextSticky, pointerPress, STICKY_RELEASE, STICKY_RESTORE, topPadding } from '../../stickyBars';
 import Badge from '../ui/Badge.svelte';
 import ConflictNotice from './ConflictNotice.svelte';
 import FilenameField from './FilenameField.svelte';
@@ -79,6 +79,105 @@ describe('걸친 줄 옮기기(cutShift)', () => {
     expect(cutShift(80, [{ top: 81, bottom: 100 }, { top: 40, bottom: 79 }], null, 520, 100, 400)).toBe(0);
     expect(cutShift(80, [{ top: 78.5, bottom: 100 }], null, 520, 100, 400)).toBe(0);
     expect(cutShift(80, [{ top: 50, bottom: 100 }], null, 520, 10, 10)).toBe(0);
+  });
+});
+
+// 쉼 자리 맞추기의 대상·고리·포인터 누름(UI 개편 MG1 리뷰 결함 1·2): 문서가 약속한 제외 조건을 하나씩 깬다
+describe('쉼 자리 맞추기 대상(alignTarget)·고리(alignLoop)·포인터 누름(pointerPress)', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+  function page(barPosition = 'sticky') {
+    document.body.innerHTML = `<main class="main">
+      <div class="urlbar" style="position:${barPosition}"><input id="url"></div>
+      <section><input id="name"><div role="menu"><button id="mi">항목</button></div><div role="dialog"><button id="dl">닫기</button></div><div popover><button id="po">팝</button></div></section>
+      <div class="card-footer"><button id="get">받기</button></div>
+    </main><input id="outside">`;
+    const q = (s: string) => document.querySelector<HTMLElement>(s)!;
+    return { main: q('.main'), bar: q('.urlbar'), footer: q('.card-footer'), q };
+  }
+  const keyboardFocus = (el: HTMLElement) => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' }));
+    el.focus();
+  };
+
+  it('본문의 키보드 포커스·고정 주소 줄이면 대상이다(대조군)', () => {
+    const { main, bar, footer, q } = page();
+    keyboardFocus(q('#name'));
+    expect(alignTarget(main, bar, footer, q('#name'), false)).toBe(true);
+  });
+  it('포인터를 누르는 동안 생긴 포커스는 대상 밖이다(텍스트 칸은 마우스로 눌러도 :focus-visible이다, 결함 1)', () => {
+    const { main, bar, footer, q } = page();
+    keyboardFocus(q('#name'));
+    expect(alignTarget(main, bar, footer, q('#name'), true)).toBe(false);
+  });
+  it('주소 줄 안·바닥 줄 안·메뉴·대화상자·popover 안·.main 밖은 대상 밖이다', () => {
+    const { main, bar, footer, q } = page();
+    for (const id of ['#url', '#get', '#mi', '#dl', '#po', '#outside']) {
+      keyboardFocus(q(id));
+      expect(alignTarget(main, bar, footer, q(id), false), id).toBe(false);
+    }
+  });
+  it(':focus-visible이 아닌 포커스는 대상 밖이다(직전 입력이 키보드여도 브라우저가 링을 그리지 않는 포커스)', () => {
+    const { main, bar, footer, q } = page();
+    const name = q('#name');
+    keyboardFocus(name);
+    // jsdom은 포커스면 늘 :focus-visible이라 그 판단만 거짓으로 둔다
+    Object.defineProperty(name, 'matches', { value: (s: string) => (s === ':focus-visible' ? false : Element.prototype.matches.call(name, s)) });
+    expect(alignTarget(main, bar, footer, name, false)).toBe(false);
+  });
+  it('지금 포커스가 아닌 요소·주소 줄이 없거나 고정이 풀린 경우는 대상 밖이다', () => {
+    let p = page();
+    keyboardFocus(p.q('#url'));
+    expect(alignTarget(p.main, p.bar, p.footer, p.q('#name'), false)).toBe(false);
+    keyboardFocus(p.q('#name'));
+    expect(alignTarget(p.main, null, p.footer, p.q('#name'), false)).toBe(false);
+    p = page('static');
+    keyboardFocus(p.q('#name'));
+    expect(alignTarget(p.main, p.bar, p.footer, p.q('#name'), false)).toBe(false);
+  });
+
+  it('고리는 이동량이 0이면 멈추고, 아니면 옮긴 뒤 다시 재며 ALIGN_PASSES번에서 멈춘다', () => {
+    const applied: number[] = [];
+    const seq = [-24, 6, 0, 9];
+    expect(alignLoop(() => seq.shift() ?? 0, (d) => applied.push(d))).toBe(2);
+    expect(applied).toEqual([-24, 6]);
+    // 주소 줄이 붙지 않음(scrollTop ≤ 0)은 step이 0을 낸다: 한 번도 옮기지 않는다
+    expect(alignLoop(() => 0, (d) => applied.push(d))).toBe(0);
+    // 끝없이 걸치는 경우(수렴하지 않음)도 ALIGN_PASSES번에서 멈춘다
+    let calls = 0;
+    expect(ALIGN_PASSES).toBe(4);
+    expect(
+      alignLoop(
+        () => {
+          calls++;
+          return 3;
+        },
+        () => {},
+      ),
+    ).toBe(ALIGN_PASSES);
+    expect(calls).toBe(ALIGN_PASSES);
+  });
+
+  it('포인터 누름: 처음은 아님, pointerdown부터 pointerup·pointercancel·키 누름까지, 버린 뒤에는 듣지 않는다', () => {
+    const m = pointerPress(document);
+    const fire = (type: string) => document.body.dispatchEvent(new Event(type, { bubbles: true }));
+    expect(m.pressed()).toBe(false);
+    for (const end of ['pointerup', 'pointercancel', 'keydown']) {
+      fire('pointerdown');
+      expect(m.pressed(), end).toBe(true);
+      fire(end);
+      expect(m.pressed(), end).toBe(false);
+    }
+    // 잡는 단계라 본문 처리기가 전파를 막아도 놓치지 않는다
+    const stop = (e: Event) => e.stopPropagation();
+    document.body.addEventListener('pointerdown', stop);
+    fire('pointerdown');
+    expect(m.pressed()).toBe(true);
+    document.body.removeEventListener('pointerdown', stop);
+    m.destroy();
+    fire('pointerup');
+    expect(m.pressed()).toBe(true);
   });
 });
 

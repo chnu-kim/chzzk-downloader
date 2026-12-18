@@ -68,6 +68,66 @@ export function cutShift(edge: number, items: readonly Span[], keep: Span | null
   return 0;
 }
 
+/** 쉼 자리 맞추기를 다시 재는 최대 횟수(한 번 옮기면 다른 열의 줄이 새로 걸칠 수 있다) */
+export const ALIGN_PASSES = 4;
+
+/**
+ * 쉼 자리 맞추기 고리(UI 개편 MG1). step이 이번 이동량(0이면 끝: 걸침 없음·옮길 수 없음·주소 줄이 붙지 않음)을 내고, 0이 아니면 apply로 옮긴 뒤 다시 잰다.
+ * ALIGN_PASSES번까지. 실제로 옮긴 횟수를 낸다
+ */
+export function alignLoop(step: () => number, apply: (d: number) => void): number {
+  let moved = 0;
+  for (let i = 0; i < ALIGN_PASSES; i++) {
+    const d = step();
+    if (!d) break;
+    apply(d);
+    moved++;
+  }
+  return moved;
+}
+
+/**
+ * 포커스가 간 요소가 쉼 자리 맞추기 대상인가(UI 개편 MG1 리뷰 결함 1·2). 대상 밖: 포인터를 누르는 동안 생긴 포커스(pressed. 누른 칸이
+ * 포인터 밑에서 움직이면 이어 끌어 고르기가 어긋난다. 텍스트 칸은 마우스로 눌러도 `:focus-visible`이라 그것만으로는 가려지지 않는다),
+ * `:focus-visible`이 아님, 지금 포커스가 아님, `.main` 밖, 주소 줄·바닥 줄 안, 메뉴·대화상자·popover 안, 주소 줄이 고정이 아님(풀렸다)
+ */
+export function alignTarget(main: HTMLElement, bar: HTMLElement | null, footer: HTMLElement | null, target: HTMLElement, pressed: boolean): boolean {
+  if (pressed || !bar) return false;
+  if (document.activeElement !== target || !main.contains(target) || bar.contains(target) || footer?.contains(target)) return false;
+  if (!target.matches(':focus-visible')) return false;
+  if (target.closest('[role="menu"], [role="dialog"], [popover]')) return false;
+  return stuck(bar);
+}
+
+/**
+ * 포인터를 누르고 있는가: pointerdown부터 pointerup·pointercancel까지. 마우스로 누른 칸의 포커스는 이 사이(pointerdown의 기본 동작)에 생긴다.
+ * 뗀 뒤 클릭 처리기가 옮긴 포커스(라벨·단추가 칸으로 보냄)는 누름 밖이라 `:focus-visible` 판단에 맡긴다: 그때는 끌기가 끝나 내용이 움직여도
+ * 고르기가 어긋나지 않는다. 터치는 손을 뗀 뒤 포커스가 생겨 누름 밖이다. 창 밖에서 떼어 pointerup을 놓쳐도 키를 누르면 풀린다.
+ * 잡는 단계(capture)에서 문서에 걸어 다른 처리기가 전파를 막아도 놓치지 않는다
+ */
+export function pointerPress(doc: Document = document) {
+  let pressed = false;
+  const down = () => {
+    pressed = true;
+  };
+  const up = () => {
+    pressed = false;
+  };
+  const events = [
+    ['pointerdown', down],
+    ['pointerup', up],
+    ['pointercancel', up],
+    ['keydown', up],
+  ] as const;
+  for (const [type, fn] of events) doc.addEventListener(type, fn, true);
+  return {
+    pressed: () => pressed,
+    destroy() {
+      for (const [type, fn] of events) doc.removeEventListener(type, fn, true);
+    },
+  };
+}
+
 /**
  * `.main`에 거는 동작. 머리·주소 줄·바닥 줄의 크기와 창 크기가 바뀔 때마다 다시 재고, 스크롤 때 경계선만 고친다.
  * 카드가 열리고 닫히면(자식이 바뀌면) 지켜볼 요소를 다시 찾는다
@@ -78,6 +138,7 @@ export function stickyBars(main: HTMLElement) {
   let frame = 0;
   let watched: Element[] = [];
   const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => schedule());
+  const press = pointerPress();
 
   function parts() {
     return {
@@ -130,7 +191,7 @@ export function stickyBars(main: HTMLElement) {
   // 키보드 포커스가 옮긴 스크롤의 쉼 자리에서 붙은 주소 줄 아랫변이 줄을 반쯤 가리지 않게(DF-31, UI 개편 MG1).
   // 브라우저 포커스 스크롤(scroll-padding을 지킨 최소 이동)은 포커스 요소만 보고 위쪽 줄은 아무 데서나 자른다. 문서 끝에서
   // 스크롤이 멈추는 짧은 목록(720×520 카드)에서 그 자리가 화질 줄·구간 줄 가운데였다. 포커스 스크롤 뒤 프레임에서 걸친 줄을
-  // 다 보이거나 다 숨기는 쪽으로 조금 옮긴다(cutShift). 포인터 포커스(:focus-visible 아님)·주소 줄·바닥 줄·메뉴·대화상자 안은 대상 밖
+  // 다 보이거나 다 숨기는 쪽으로 조금 옮긴다(cutShift). 포인터를 누르는 동안 생긴 포커스·주소 줄·바닥 줄·메뉴·대화상자 안은 대상 밖(alignTarget)
   let alignFrame = 0;
   const CONTROLS = 'button, a[href], input, select, textarea, [role="radio"], [tabindex]';
 
@@ -154,39 +215,41 @@ export function stickyBars(main: HTMLElement) {
     return out;
   }
 
-  function alignCut(target: HTMLElement) {
+  function alignCut(target: HTMLElement, pressed: boolean) {
     const bar = main.querySelector<HTMLElement>('.urlbar');
-    if (!bar || document.activeElement !== target || !main.contains(target) || bar.contains(target)) return;
-    if (target.closest('[role="menu"], [role="dialog"], [popover]')) return;
-    if (getComputedStyle(bar).position !== 'sticky') return;
     const footer = main.querySelector<HTMLElement>('.card-footer');
-    if (footer?.contains(target)) return;
-    // 한 번 옮기면 다른 열의 줄이 새로 걸칠 수 있어 몇 번 다시 잰다
-    for (let i = 0; i < 4; i++) {
-      const mr = main.getBoundingClientRect();
-      const br = bar.getBoundingClientRect();
-      // 붙어 있을 때만(아직 안 붙었으면 내용이 그 밑으로 들어가지 않았다)
-      if (main.scrollTop <= 0 || Math.abs(br.top - mr.top) >= 1) return;
-      const edge = br.bottom;
-      let bandBottom = mr.bottom;
-      if (footer && getComputedStyle(footer).position === 'sticky') {
-        const fr = footer.getBoundingClientRect();
-        if (fr.bottom >= mr.bottom - 1) bandBottom = Math.min(bandBottom, fr.top);
-      }
-      const tr = target.getBoundingClientRect();
-      const d = cutShift(edge, cutItems(edge, bar, footer), { top: tr.top, bottom: tr.bottom }, bandBottom, main.scrollTop, main.scrollHeight - main.clientHeight);
-      if (!d) return;
-      main.scrollTop += d;
-    }
+    if (!bar || !alignTarget(main, bar, footer, target, pressed)) return;
+    alignLoop(
+      () => {
+        const mr = main.getBoundingClientRect();
+        const br = bar.getBoundingClientRect();
+        // 붙어 있을 때만(아직 안 붙었으면 내용이 그 밑으로 들어가지 않았다)
+        if (main.scrollTop <= 0 || Math.abs(br.top - mr.top) >= 1) return 0;
+        const edge = br.bottom;
+        let bandBottom = mr.bottom;
+        if (footer && getComputedStyle(footer).position === 'sticky') {
+          const fr = footer.getBoundingClientRect();
+          if (fr.bottom >= mr.bottom - 1) bandBottom = Math.min(bandBottom, fr.top);
+        }
+        const tr = target.getBoundingClientRect();
+        return cutShift(edge, cutItems(edge, bar, footer), { top: tr.top, bottom: tr.bottom }, bandBottom, main.scrollTop, main.scrollHeight - main.clientHeight);
+      },
+      (d) => {
+        main.scrollTop += d;
+      },
+    );
   }
 
   function onFocusIn(e: FocusEvent) {
     const target = e.target;
-    if (!(target instanceof HTMLElement) || !target.matches(':focus-visible')) return;
+    if (!(target instanceof HTMLElement)) return;
+    // 포커스 순간의 누름을 붙잡는다(다음 프레임 전에 떼어도 이 포커스는 누름으로 생긴 것). 대상 판단은 alignTarget 한 곳
+    const pressed = press.pressed();
+    if (pressed) return;
     if (alignFrame) cancelAnimationFrame(alignFrame);
     alignFrame = requestAnimationFrame(() => {
       alignFrame = 0;
-      alignCut(target);
+      alignCut(target, pressed);
     });
   }
 
@@ -210,6 +273,7 @@ export function stickyBars(main: HTMLElement) {
       if (frame) cancelAnimationFrame(frame);
       if (alignFrame) cancelAnimationFrame(alignFrame);
       main.removeEventListener('focusin', onFocusIn);
+      press.destroy();
       ro?.disconnect();
       mo.disconnect();
       attrs.disconnect();

@@ -141,7 +141,7 @@ if (fs.existsSync(vocabPath)) {
   else {
     const inCode = new Set([...vm[1].matchAll(/'([^']+)'/g)].map((m) => m[1]));
     const cell = row.split(' | ')[1] ?? '';
-    const inDoc = new Set([...cell.matchAll(/`([a-z][a-z0-9-]*)`/g)].map((m) => m[1]).filter((n) => n !== 'aria-label'));
+    const inDoc = new Set([...cell.matchAll(/`([a-z][a-z0-9-]*)`/g)].map((m) => m[1]).filter((n) => !n.startsWith('aria-'))); // 표 칸이 함께 적는 ARIA 속성 이름(aria-label·aria-pressed)은 아이콘이 아니다
     for (const n of inDoc) if (!inCode.has(n)) warn('app/src/lib/components/ui/vocab.ts', 1, `ICON_BUTTON_ICONS에 없는 아이콘 ${n}(foundations §9 표에는 있다)`);
     for (const n of inCode) if (!inDoc.has(n)) warn('foundations.md', 1, `§9 표에 없는 아이콘 ${n}(vocab.ts ICON_BUTTON_ICONS에는 있다)`);
   }

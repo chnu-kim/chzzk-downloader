@@ -2257,7 +2257,6 @@ export function installHelpers2(): void {
     out.examined['action-anchor'] = nr;
   };
 
-  const run = (opts: { targets: string; regions?: { name: string; inside: string; outside: string; row?: string }[] }): Static2Result => {
   // ───────── 배너 ↔ 첫 내용 간격(UI 개편 M14, DC-64 ② DF-55, T64.11) ─────────
   //   layout/banner-gap  배너 자리([data-banner-slot]) 아래끝에서 그 다음 형제(뷰 뿌리) 안 첫 보이는 내용 위끝까지가
   //                      절 사이 간격(뷰 뿌리의 row-gap, 없으면 --space-24) − 1px보다 좁다

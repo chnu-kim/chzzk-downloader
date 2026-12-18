@@ -1053,6 +1053,8 @@ test('구간 끝: 카드 구간 줄 끝과 저장될 이름 끝이 다르면 잡
   const good = await run2(page, card('(0.10.00~3.12.45)'));
   expect(good.findings.filter((f) => f.check === 'range')).toEqual([]);
   expect(good.examined.timeline).toBeGreaterThan(0);
+});
+
 // ───────── UI 개편 M9b: 토스트 쌓기 단언(T60.11·T60.12, x-toast-stack-next)·열린 메뉴 항목 가림(개정 13 ①) ─────────
 const stackPage = (o: { gap: number; shift?: number; reverse?: boolean; room?: number; lift?: number }) => `
   <div class="main"><div class="toast-room" style="height:${o.room ?? 120 + 2 * o.gap + (o.shift ?? 0) + (o.lift ?? 0)}px"></div></div>

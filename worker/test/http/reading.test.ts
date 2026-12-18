@@ -233,9 +233,12 @@ describe("/help", () => {
       const topic = HELP.find((a) => a.id === id);
       const blocks = topic?.blocks ?? [];
       const h3 = blocks.flatMap((b, i) => (b.t === "h3" ? [{ b, i }] : []));
-      expect(h3.map((x) => x.b.t === "h3" && x.b.text), id).toEqual(["관리자 연락처"]);
+      // 문제 보고 주제에는 앞 절(앱이 갑자기 꺼졌을 때 등, UI 개편 F2-M2)이 있어 연락 절은 그 이름으로 하나, 맨 끝이다
+      const names = h3.map((x) => (x.b.t === "h3" ? x.b.text : ""));
+      expect(names.filter((n) => n === "관리자 연락처"), id).toHaveLength(1);
+      expect(names.at(-1), id).toBe("관리자 연락처");
       // 마지막 절: h3 뒤에는 문단 하나뿐이고 그 문단이 메일 링크를 담는다
-      const after = blocks.slice((h3[0]?.i ?? 0) + 1);
+      const after = blocks.slice((h3.at(-1)?.i ?? 0) + 1);
       expect(after.map((b) => b.t), id).toEqual(["p"]);
       tails.push(blocks.slice(-2).map((b) => b.t));
       const body = sectionOf(t, id);

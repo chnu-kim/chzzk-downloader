@@ -922,3 +922,51 @@ test('대화상자: aria-modal 둘·뷰포트 밖 상자를 잡고, 하나만 �
   const good = await run2(page, box('only', 'left:10px;top:10px;width:300px;height:200px'));
   expect(good.findings.filter((f) => f.check === 'dialog')).toEqual([]);
 });
+
+// ───────── UI 개편 M9b: 토스트 쌓기 단언(T60.11·T60.12, x-toast-stack-next)·열린 메뉴 항목 가림(개정 13 ①) ─────────
+const stackPage = (o: { gap: number; shift?: number; reverse?: boolean; room?: number; lift?: number }) => `
+  <div class="main"><div class="toast-room" style="height:${o.room ?? 120 + 2 * o.gap + (o.shift ?? 0) + (o.lift ?? 0)}px"></div></div>
+  <div class="toaster" style="position:fixed;left:0;right:0;bottom:${8 + (o.lift ?? 0)}px;${o.lift ? `--p:${o.lift}px` : ''}">
+    <div class="col toast-band" style="display:flex;flex-direction:${o.reverse ? 'column-reverse' : 'column'};gap:${o.gap}px;padding:0 16px">
+      <div class="toast-card"><div class="notice notice-toast tone-danger" style="height:40px;box-sizing:border-box;background:#fff;border:1px solid #888">앞 장</div></div>
+      <div class="toast-card" style="margin-top:${o.shift ?? 0}px"><div class="notice notice-toast tone-success" style="height:40px;box-sizing:border-box;background:#fff;border:1px solid #888">새 장</div></div>
+      <div class="toast-card" data-leaving><div class="notice notice-toast" style="height:40px;box-sizing:border-box;background:#fff">나가는 장</div></div>
+    </div>
+  </div>`;
+const stackHits = (r: Static2Result) => r.findings.filter((f) => f.check === 'toast' && f.kind.startsWith('stack-')).map((f) => f.kind).sort();
+
+test('토스트 쌓기: 새 장이 위·간격 어긋남·겹침·여백 ≠ 묶음 높이를 잡고, 16px 아래로 쌓은 쌍둥이(나가는 장·올림 포함)는 잡지 않는다(T60.11·T60.12)', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 520 });
+  // 여백 기본값 = 실제 묶음 높이(장 셋 120 + 사이 둘, 나가는 장 자리 포함) + 올림
+  const good = await run2(page, stackPage({ gap: 16 }));
+  expect(stackHits(good)).toEqual([]);
+  expect(good.examined['toast-stack']).toBe(2);
+  expect(stackHits(await run2(page, stackPage({ gap: 16, lift: 30 })))).toEqual([]);
+  expect(stackHits(await run2(page, stackPage({ gap: 24 })))).toEqual(['stack-gap']);
+  expect(stackHits(await run2(page, stackPage({ gap: 16, shift: -26 })))).toEqual(['stack-overlap']);
+  expect(stackHits(await run2(page, stackPage({ gap: 16, reverse: true })))).toEqual(['stack-order']);
+  expect(stackHits(await run2(page, stackPage({ gap: 16, room: 132 })))).toEqual(['stack-room']);
+});
+
+const menuPage = (menuZ: number) => `
+  <button class="under-menu" style="position:absolute;left:60px;top:75px;width:100px;height:24px">아래 행 단추</button>
+  <div style="position:relative;margin:40px 0 0 40px;display:inline-block"><button aria-haspopup="menu">더 보기</button>
+    <div role="menu" style="position:absolute;top:100%;left:0;z-index:${menuZ};background:#fff;padding:6px;border:1px solid #888;width:180px">
+      <button role="menuitem" class="item-top" style="display:block;width:100%;height:28px">영상 주소 복사</button>
+      <button role="menuitem" class="item-low" style="display:block;width:100%;height:28px">목록에서 지우기</button>
+    </div></div>
+  <div class="toaster" style="position:fixed;left:0;right:0;top:100px;z-index:40;pointer-events:none">
+    <div class="notice notice-toast" style="pointer-events:auto;height:60px;margin:0 16px;background:#333;color:#fff">항목을 목록에서 지웠어요</div></div>`;
+
+test('메뉴 가림: 토스트가 열린 메뉴 아래 항목을 덮으면 잡고(위 항목은 아님), 메뉴가 토스트 위인 쌍둥이는 잡지 않는다(개정 13 ①)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 231 });
+  const bad = await run2(page, menuPage(20));
+  expect(hit(bad, 'menu', 'covered', /item-low/)).toBe(true);
+  expect(hit(bad, 'menu', 'covered', /item-top/)).toBe(false);
+  const good = await run2(page, menuPage(45));
+  expect(good.findings.filter((f) => f.check === 'menu')).toEqual([]);
+  expect(good.examined['menu-cover']).toBe(2);
+  // 열린 메뉴가 아래 행 단추를 덮는 것은 겹침(overlap)으로 세지 않는다(떠 있는 층의 뜻)
+  expect(hit(good, 'overlap', 'control-covered', /under-menu/)).toBe(false);
+  expect(good.findings.filter((f) => f.check === 'overlap' && /under-menu/.test(f.selector))).toEqual([]);
+});

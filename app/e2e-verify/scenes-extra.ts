@@ -393,6 +393,54 @@ export const EXTRA_SCENES: VScene[] = [
     },
     ready: (p) => toast(p).last(),
   },
+  // ── UI 개편 M9b DC-60 T60.12(개정 13 ③): 대기 뒤 다음 장이 보이는 상태. 복사 실패 둘(danger) + 지우기 되돌리기로 상한을 채우고
+  //    (좁은 레이아웃은 n = 1이라 앞 장이 보류된다), 설정으로 가 받던 영상을 끝내 완료(정보) 토스트를 기다리게 한 뒤, 맨 위 장을 [✕]로
+  //    닫아 기다리던 장(1366은 완료, 좁은 레이아웃은 보류된 복사 실패)이 자리를 받는다. toast/stack-*(T60.11 단언)이 이 상태를 잰다 ──
+  {
+    id: '토스트 대기 뒤 다음 장(세 장 + 기다림 → 하나 닫기)',
+    slug: 'x-toast-stack-next',
+    ref: 'DC-60 T60.12',
+    scenario: () => ({ jobs: [done(1, '받은 영상 하나'), done(2, '받은 영상 둘'), done(3, '받은 영상 셋'), job(4, { title: '받는 영상 넷', status: 'running', createdAt: 0 })] }),
+    drive: async (app) => {
+      const { page } = app;
+      await fixClipboard(app, false);
+      for (const title of ['받은 영상 하나', '받은 영상 셋']) {
+        await openMenu(app, title);
+        await page.getByRole('menuitem', { name: t('action.copyUrl') }).click();
+        await toast(page).filter({ hasText: t('toast.copyFailed.url') }).first().waitFor();
+      }
+      await page.getByRole('article', { name: jobRowName('받은 영상 둘') }).evaluate((el) => (el as HTMLElement).focus());
+      await page.keyboard.press('Delete');
+      await openSettings(app);
+      await app.ctl((c, id) => c.complete(id, 10), 4);
+      // 완료 토스트가 도착(낭독)했지만 1366에서는 상한 3이 차 기다린다
+      const ids = () => [...document.querySelectorAll('.toast-card:not([data-leaving]) [data-toast]')].map((e) => e.getAttribute('data-toast') ?? '');
+      const before = await page.evaluate(ids);
+      await page.locator('.toast-card:not([data-leaving]) .notice-close').first().click();
+      // 닫은 장 자리를 기다리던 장이 받는다: 닫기 전에 없던 장(id)이 보이고 나가는 장이 떨어질 때까지
+      await page.waitForFunction(
+        ([src, b]) => document.querySelectorAll('.toast-card[data-leaving]').length === 0 && (0, eval)(src)().some((x: string) => !b.includes(x)),
+        [ids.toString(), before] as const,
+      );
+      await page.mouse.move(0, 0);
+    },
+    ready: (p) => toast(p).last(),
+  },
+  // ── UI 개편 M9b(개정 13 ①): 토스트가 떠 있는 동안 연 메뉴. 메뉴가 토스트 위(--z-toast < --z-menu)라 항목이 덮이지 않는다(menu/covered).
+  //    맨 아래 행의 [⋯] 메뉴를 열어 토스트 묶음과 가장 가깝게 둔다 ──
+  {
+    id: '토스트 + 열린 행 메뉴(지우기 되돌리기 뒤)',
+    slug: 'x-toast-menu',
+    ref: 'DC-60 (개정 13 ①)',
+    scenario: () => ({ jobs: [done(1, '받은 영상 하나'), done(2, '받은 영상 둘'), done(3, '받은 영상 셋')] }),
+    drive: async (app) => {
+      await app.page.getByRole('article', { name: jobRowName('받은 영상 하나') }).evaluate((el) => (el as HTMLElement).focus());
+      await app.page.keyboard.press('Delete');
+      await toast(app.page).first().waitFor();
+      await openMenu(app, '받은 영상 셋');
+    },
+    ready: (p) => p.getByRole('menu'),
+  },
   // ── UI 개편 M9 DC-62(T62.2): 40자소 넘는 제목을 지운 토스트(제목 40자소 자름, 두 줄) ──
   {
     id: '토스트(긴 제목 지우기: 두 줄)',

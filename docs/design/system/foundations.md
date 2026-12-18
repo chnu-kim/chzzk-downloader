@@ -583,9 +583,9 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 | 토큰 | 값 | 주인 |
 |---|---|---|
 | `--z-sticky` | 10 | sticky 주소 입력줄(툴바는 스크롤 영역 `.main` 밖이라 층이 없다, `platform.md` §5) |
-| `--z-menu` | 20 | 메뉴·팝업 목록 |
 | `--z-drop` | 30 | 드롭 오버레이 |
 | `--z-toast` | 40 | 토스트 |
+| `--z-menu` | 45 | 메뉴·팝업 목록. 토스트 위다: 사용자가 방금 연 표면이 비모달 알림에 덮여 항목을 누를 수 없으면 안 된다(WCAG 2.4.11, UI 개편 개정 13 ①, app.md 구현 중 변경 401). 하네스 `menu/covered` |
 | `--z-dialog` | 50 | 대화상자 + scrim(가장 위. 모달 중 토스트는 scrim 뒤에 남고 오류 토스트는 닫을 때까지 남으므로 유실되지 않는다) |
 
 강제 `design-lint`(`z-index` 리터럴 금지) + `design-tokens`(각 토큰 사용처 정확히 1개 컴포넌트).
@@ -819,7 +819,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
   --progress-tween: 250ms;
 
   /* 층 */
-  --z-sticky: 10; --z-menu: 20; --z-drop: 30; --z-toast: 40; --z-dialog: 50;
+  --z-sticky: 10; --z-menu: 45; --z-drop: 30; --z-toast: 40; --z-dialog: 50;
 }
 
 /* sys: 다크. 생성기가 같은 내용을

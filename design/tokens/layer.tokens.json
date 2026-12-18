@@ -5,11 +5,6 @@
       "$value": 10,
       "$description": "sticky 주소 입력줄"
     },
-    "z-menu": {
-      "$type": "number",
-      "$value": 20,
-      "$description": "메뉴·팝업 목록"
-    },
     "z-drop": {
       "$type": "number",
       "$value": 30,
@@ -19,6 +14,11 @@
       "$type": "number",
       "$value": 40,
       "$description": "토스트"
+    },
+    "z-menu": {
+      "$type": "number",
+      "$value": 45,
+      "$description": "메뉴·팝업 목록(토스트 위, 개정 13 ①)"
     },
     "z-dialog": {
       "$type": "number",

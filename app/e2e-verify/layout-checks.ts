@@ -399,6 +399,9 @@ export function installHelpers2(): void {
     };
     const relevant = (target: Element, cov: Element) => {
       if (isToast(cov) && !isToast(target)) return false;
+      // 사용자가 연 메뉴(role=menu)가 아래 행을 덮는 것은 떠 있는 층의 뜻이다(닫으면 돌아온다). 메뉴 쪽 가림은 menu/covered가 본다(UI 개편 M9b)
+      const menu = cov.closest('[role="menu"]');
+      if (menu && !menu.contains(target)) return false;
       const bar = barOf(cov);
       if (bar && !bar.contains(target)) return false;
       return true;
@@ -1660,6 +1663,83 @@ export function installHelpers2(): void {
     out.examined['toast-geometry'] = n;
   };
 
+  // ───────── toast 쌓기(UI 개편 M9b, DC-60 T60.11·T60.12: 하네스 장면 x-toast-stack-next에서 같은 단언) ─────────
+  //   toast/stack-order    새 장(아래 것)의 아래끝이 앞 장 아래끝보다 아래가 아님(새 것이 아래 가장자리, DC-60 ②)
+  //   toast/stack-gap      이웃 장 사이 간격이 16 ± 1px 밖(장끼리 겹치면 stack-overlap)
+  //   toast/stack-overlap  이웃 장이 겹침
+  //   toast/stack-room     스크롤 영역 아래 여백(.toast-room) ≠ 묶음 높이 + 바닥 줄 위로 올린 높이(± 1px, DC-60 ⑧)
+  //   들어오고 나가는 장(data-leaving)은 빼고 잰다. 묶음이 넘쳐 스크롤해도 이웃 장 사이 거리는 같다
+  const toastStack = (out: Static2Result) => {
+    const toaster = document.querySelector('.toaster');
+    const band = toaster?.querySelector('.toast-band');
+    if (!toaster || !band) return;
+    const cards = [...band.querySelectorAll(':scope > .toast-card:not([data-leaving]) .notice-toast')].filter((t) => shown(t));
+    if (!cards.length) return;
+    let n = 0;
+    const gapPx = 16;
+    for (let i = 1; i < cards.length; i++) {
+      n++;
+      const a = cards[i - 1].getBoundingClientRect();
+      const b = cards[i].getBoundingClientRect();
+      const nm = name(cards[i]);
+      if (b.bottom <= a.bottom) {
+        // 순서가 뒤집혔으면 간격·겹침은 뜻이 없다(같은 결함을 두 번 세지 않는다)
+        out.findings.push({ check: 'toast', kind: 'stack-order', sc: '1.3.2', selector: sel(cards[i]), name: nm, value: `새 장 아래끝 ${Math.round(b.bottom)} ≤ 앞 장 아래끝 ${Math.round(a.bottom)}` });
+        continue;
+      }
+      const gap = b.top - a.bottom;
+      if (gap < -0.5) out.findings.push({ check: 'toast', kind: 'stack-overlap', sc: '1.4.10', selector: sel(cards[i]), name: nm, value: `앞 장과 ${Math.round(-gap)}px 겹침` });
+      else if (Math.abs(gap - gapPx) > 1) out.findings.push({ check: 'toast', kind: 'stack-gap', sc: '1.3.2', selector: sel(cards[i]), name: nm, value: `앞 장과 사이 ${gap.toFixed(1)}px(16 ± 1이어야)` });
+    }
+    const room = document.querySelector('.toast-room');
+    if (room) {
+      n++;
+      const lift = parseFloat(getComputedStyle(toaster).getPropertyValue('--p')) || 0;
+      const want = band.getBoundingClientRect().height + lift;
+      const got = room.getBoundingClientRect().height;
+      if (Math.abs(got - want) > 1) out.findings.push({ check: 'toast', kind: 'stack-room', sc: '1.4.10', selector: sel(room), name: '', value: `아래 여백 ${got.toFixed(1)} ≠ 묶음 높이 + 올림 ${want.toFixed(1)}` });
+    }
+    out.examined['toast-stack'] = n;
+  };
+
+  // ───────── 열린 메뉴 항목 가림(UI 개편 M9b, 개정 13 ①: 메뉴가 토스트 위) ─────────
+  //   menu/covered  열린 메뉴(role=menu)의 항목이 다른 층(토스트 등)에 덮이거나 포인터가 닿지 않는다(가운데, 또는 모서리 안쪽 5점 가운데 2점 이상).
+  //                 덮임은 칠(withHitTesting으로 pointer-events: none 층까지)과 실제 포인터 판정(elementFromPoint) 둘 다 본다.
+  //                 뷰포트 밖 점은 재지 않는다(창 밖은 다른 점검 몫). 대화상자 뒤 메뉴는 보지 않는다
+  const menuCover = (out: Static2Result) => {
+    const items = [...document.querySelectorAll('[role="menu"] [role="menuitem"], [role="menu"] [role="menuitemradio"], [role="menu"] [role="menuitemcheckbox"]')].filter(
+      (e) => shown(e) && !behindModal(e) && !e.closest('[inert]'),
+    );
+    let n = 0;
+    for (const el of items) {
+      const r = el.getBoundingClientRect();
+      if (r.width < 4 || r.height < 4) continue;
+      n++;
+      const i = 2;
+      const pts: [number, number][] = [
+        [(r.left + r.right) / 2, (r.top + r.bottom) / 2],
+        [r.left + i, r.top + i],
+        [r.right - i, r.top + i],
+        [r.left + i, r.bottom - i],
+        [r.right - i, r.bottom - i],
+      ];
+      const covs: string[] = [];
+      let center = false;
+      pts.forEach(([x, y], k) => {
+        if (x < 0 || y < 0 || x >= vw || y >= vh) return;
+        const painted = withHitTesting(() => coverAt(el, x, y));
+        const hit = document.elementFromPoint(x, y);
+        const blocked = hit && hit !== el && !el.contains(hit) ? hit : null;
+        const c = painted ?? blocked;
+        if (!c) return;
+        covs.push(short(c));
+        if (k === 0) center = true;
+      });
+      if (center || covs.length >= 2) out.findings.push({ check: 'menu', kind: 'covered', sc: '2.4.11/2.5.8', selector: sel(el), name: name(el), value: `열린 메뉴 항목이 ${covs.length}/5점에서 다른 층에 덮임: ${[...new Set(covs)].join(' | ')}` });
+    }
+    out.examined['menu-cover'] = n;
+  };
+
   // ───────── 대화상자 하나·뷰포트 안(UI 개편 M9, DC-73 T73.4·T73.5) ─────────
   //   dialog/single-modal  보이는 [aria-modal=true]가 둘 이상
   //   dialog/geometry      대화상자 상자의 네 변이 뷰포트 밖(±1)
@@ -1693,6 +1773,8 @@ export function installHelpers2(): void {
     overlay(out, texts);
     frame(out);
     toastGeometry(out);
+    toastStack(out);
+    menuCover(out);
     dialogs(out);
     // 토스트 가림은 스크롤을 바꾸므로 맨 끝에(되돌린다)
     toastCover(out, opts.targets);

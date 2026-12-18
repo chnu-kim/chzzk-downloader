@@ -87,7 +87,7 @@
 | 닫기 | 모든 토스트에 [×](`IconButton`) | `G-INTER-NT5` |
 | 길이 | 제목 한 문장, 동작 하나, 동작 라벨 2단어 이하. 외부 문자열은 `clipGraphemes` | Carbon(`E-KO-31`), `content.md` §3.2·§13 |
 | 모션 | 등장 `--motion-base` `--ease-out`(opacity + 아래에서 `--space-8` 이동), 퇴장 `--motion-base` `--ease-in`(opacity만). reduce: 이동 없이 opacity만 | foundations §7.1 |
-| 층 | `--z-toast` 40. 모달이 열리면 scrim 뒤에 남고 오류 토스트는 닫을 때까지 남는다 | foundations §7.2 |
+| 층 | `--z-toast` 40. 모달이 열리면 scrim 뒤에 남고 오류 토스트는 닫을 때까지 남는다. 열린 메뉴(`--z-menu` 45)는 토스트 위다(UI 개편 개정 13 ①) | foundations §7.2 |
 | 포커스 | 가져가지 않는다. 되돌리기는 Mod+Z로도 닿는다(D70) | `G-INTER-FC3` |
 | 낭독 | 보이게 될 때 한 번 상주 LiveAnnouncer(오류는 assertive). 토스트 요소에는 role이 없다 | MDN live regions, WCAG 4.1.3, ADR-0033 |
 | 목록 가림 | 토스트가 떠 있는 동안 `.main` 바닥에 `calc(var(--row-h) + 2 * var(--edge))` 여백(시각·포커스 모두) | `A-VIS-32`, WCAG 2.4.11 |

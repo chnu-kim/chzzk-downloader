@@ -499,3 +499,14 @@ test('실제 Worker CSS: 뺀 클래스가 화면 코드에 없고 크기 상한 
   // 배포 CSS에는 절 표지 말고 주석이 없다
   assert.equal((css.match(/\/\*/g) ?? []).length, (css.match(/^\/\* \[[a-z0-9-]+\] .*\*\/$/gm) ?? []).length);
 });
+
+// UI 개편 M9b(개정 13 ①): 층 순서. 열린 메뉴는 토스트 위(토스트가 방금 연 메뉴 항목을 덮어 누를 수 없으면 안 된다, WCAG 2.4.11),
+// 대화상자·scrim은 그대로 가장 위다
+test('층 순서: --z-sticky < --z-drop < --z-toast < --z-menu < --z-dialog', () => {
+  const layer = JSON.parse(readFileSync(join(ROOT, 'design/tokens/layer.tokens.json'), 'utf8')).layer;
+  const v = (k) => layer[k].$value;
+  assert.ok(v('z-sticky') < v('z-drop'));
+  assert.ok(v('z-drop') < v('z-toast'));
+  assert.ok(v('z-toast') < v('z-menu'), '메뉴가 토스트 위여야 한다');
+  assert.ok(v('z-menu') < v('z-dialog'), '대화상자가 가장 위여야 한다');
+});

@@ -41,7 +41,9 @@ export type CheckId =
   | 'focus'
   | 'time'
   // UI 개편 M3(DC-16): Notice 톤 아이콘
-  | 'notice';
+  | 'notice'
+  // UI 개편 M9b(개정 13 ①): 열린 메뉴 항목 가림
+  | 'menu';
 
 export interface Finding {
   check: CheckId;

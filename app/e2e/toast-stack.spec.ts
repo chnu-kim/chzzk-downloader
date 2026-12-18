@@ -18,10 +18,43 @@ async function twoToasts(app: App) {
   });
   await page.getByRole('button', { name: t('a11y.more', { title: A }) }).click();
   await page.getByRole('menuitem', { name: t('action.copyUrl') }).click();
-  // 둘째는 키보드 Delete: 좁은 창에서는 떠 있는 첫 토스트가 메뉴 아래쪽 항목을 덮는다(--z-menu < --z-toast)
-  await page.getByRole('article', { name: jobRowName(B) }).focus();
-  await page.keyboard.press('Delete');
+  // 둘째도 메뉴를 포인터로 누른다: 메뉴가 토스트 위라(--z-toast < --z-menu, M9b 개정 13 ①) 좁은 창(320×231 아주 크게, T60.13)에서도
+  // 떠 있는 첫 토스트가 열린 메뉴 아래쪽 항목을 덮지 않는다. 덮이면 Playwright click이 "다른 요소가 포인터를 가로챔"으로 실패한다
+  await page.getByRole('button', { name: t('a11y.more', { title: B }) }).click();
+  await page.getByRole('menuitem', { name: t('action.remove') }).click();
 }
+
+test('M9b(개정 13 ①): 토스트가 떠 있어도 열린 메뉴 항목은 토스트에 덮이지 않는다(320×231 아주 크게, 가운데 점이 그 항목)', async ({ app }) => {
+  const { page } = app;
+  await page.setViewportSize({ width: 320, height: 231 });
+  await app.open({ jobs: [done(1, A), done(2, B), done(3, '받은 영상 셋')], settings: { textScale: 'x-large' } });
+  await page.getByRole('article', { name: jobRowName(A) }).focus();
+  await page.keyboard.press('Delete');
+  await page.locator('.notice-toast').first().waitFor();
+  await page.getByRole('button', { name: t('a11y.more', { title: '받은 영상 셋' }) }).click();
+  const items = page.getByRole('menuitem');
+  await expect(items.first()).toBeVisible();
+  const covered = await items.evaluateAll((els) =>
+    els
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        const x = (r.left + r.right) / 2;
+        const y = (r.top + r.bottom) / 2;
+        if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return null;
+        const hit = document.elementFromPoint(x, y);
+        return hit && !el.contains(hit) ? (el.textContent ?? '') : null;
+      })
+      .filter(Boolean),
+  );
+  expect(covered).toEqual([]);
+  // 토스트와 메뉴가 실제로 겹치는 자리여야 시험이 뜻이 있다
+  const overlap = await page.evaluate(() => {
+    const m = document.querySelector('[role="menu"]')!.getBoundingClientRect();
+    const b = document.querySelector('.toast-band')!.getBoundingClientRect();
+    return Math.min(m.bottom, b.bottom) - Math.max(m.top, b.top) > 0 && Math.min(m.right, b.right) - Math.max(m.left, b.left) > 0;
+  });
+  expect(overlap).toBe(true);
+});
 
 const geometry = (app: App) =>
   app.page.evaluate(() => {

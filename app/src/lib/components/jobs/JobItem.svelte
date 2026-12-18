@@ -309,7 +309,7 @@
     font-weight: var(--weight-regular);
   }
 
-  /* 상태 줄: 명사형 조각, 말줄임 */
+  /* 상태 줄·오류 제목·막힌 이유: 줄을 바꾸고 말줄임하지 않는다(DC-56 R56-1, 상한 없음. 툴팁을 전체 글의 유일한 길로 쓰지 않는다) */
   .job-line {
     margin: 0;
     line-height: var(--leading-body);
@@ -317,9 +317,7 @@
   .job-status {
     display: block;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
     color: var(--fg-muted);
   }
 

@@ -272,6 +272,7 @@ export const ko = {
   'toast.browserOpenFailed': '브라우저를 열지 못했어요',
   'toast.reportHasPath': '복사한 정보에 파일 경로가 들어 있어요',
   'toast.editorRemoved': '‘{name}’ 편집자를 뺐어요',
+  'toast.editorRemovedMany': '편집자 {n}명을 뺐어요',
   'toast.delegationLeft': '‘{name}’ 채널의 편집자를 그만뒀어요',
 
   'banner.interrupted': '지난번에 받다 만 영상이 {n}개 있어요.',

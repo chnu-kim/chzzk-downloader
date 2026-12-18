@@ -7,6 +7,7 @@ import type { AppError, AuthStatusDto, ChannelRefDto, DelegatedChannelDto, Edito
 import { toAppError } from '../copy/errors';
 import { t, type CopyKey } from '../copy/ko';
 import { cleanDisplayText, clipGraphemes } from '../format/display';
+import { formatCount } from '../format/duration';
 import { NOTIFY_TITLE_MAX_GRAPHEMES } from '../timing';
 import { announcer } from './announce.svelte';
 import { auth } from './auth.svelte';
@@ -18,6 +19,9 @@ const lc = (s: string) => s.toLowerCase();
 
 /** 토스트·접근 이름 안의 외부 이름: 위생 처리 뒤 자소 경계로 자른다 */
 export const shownName = (s: string) => clipGraphemes(cleanDisplayText(s), NOTIFY_TITLE_MAX_GRAPHEMES);
+
+/** 편집자를 둘 이상 뺀 뒤 합친 토스트 글(copy-table E-1, DC-61 합치기) */
+export const editorRemovedManyText = (n: number) => t('toast.editorRemovedMany', { n: formatCount(n) });
 
 /** 지금 같은 계정인가(보내기 직전 대조). checking 등 signedIn이 아니면 null */
 function ownerOf(s: AuthStatusDto | null): string | null {
@@ -186,6 +190,9 @@ export class EditorsStore {
       undo: true,
       // DC-61 예외: 동작이 있어도 TOAST_MS에 닫혀 회수를 확정한다(올려 두기·포커스 동안은 멈춘다)
       timed: true,
+      // 되돌리기 토스트가 보이는 동안 또 빼면 한 장으로 합쳐 개수 글로 바꾸고 [되돌리기]·Mod+Z는 합친 빼기를 모두 되돌린다(DC-61, E-1).
+      // 합친 장은 처음 장의 시간을 그대로 센다: 빼기마다 시간을 새로 걸면 앞 빼기의 회수가 6000ms를 넘겨 밀린다(app.md 구현 중 변경 401 ②)
+      merge: { key: 'editors.remove', count: 1, message: editorRemovedManyText },
       action: {
         label: t('action.undo'),
         run: () => {

@@ -195,7 +195,8 @@ export interface E2EController {
   progress(id: number, bytes: number, totalBytes: number, phase?: ProgressDto['phase']): void;
   /** 작업을 완료로 바꾼다. 생방송은 끝난 이유·놓친 조각(`liveEnd`)을 줄 수 있다(없으면 null) */
   complete(id: number, finalBytes: number, liveEnd?: LiveEndDto | null): void;
-  fail(id: number, error: AppError, partialBytes?: number | null): void;
+  /** `partialTotalBytes`는 셸이 `.part`·sidecar로 아는 총량(M8b, 모르면 null) */
+  fail(id: number, error: AppError, partialBytes?: number | null, partialTotalBytes?: number | null): void;
   /** Rust가 보내는 앱 이벤트(close-requested 등) */
   emit(event: string, payload: unknown): Promise<void>;
   job(id: number): JobDto | undefined;
@@ -661,6 +662,7 @@ export function install(scenario: Scenario = {}): E2EController {
         progress: null,
         error: null,
         partialBytes: null,
+        partialTotalBytes: null,
         finalBytes: null,
         missing: false,
         createdAt: clock++,
@@ -712,7 +714,8 @@ export function install(scenario: Scenario = {}): E2EController {
       if (j.playbackKind === 'live') throw err('invalidInput');
       // 실제 매니저는 pausing을 거쳐 paused가 된다(코어가 `.part`를 정리할 때까지)
       put({ ...j, status: 'pausing' });
-      put({ ...j, status: 'paused', partialBytes: j.progress?.bytes ?? 0 });
+      // 셸 흉내(M8b): 멈춘 뒤 `.part`·sidecar로 받은 양과 총량을 다시 읽는다
+      put({ ...j, status: 'paused', partialBytes: j.progress?.bytes ?? 0, partialTotalBytes: j.progress?.totalBytes ?? null });
       return null;
     },
     resume_job: (a) => {
@@ -729,7 +732,7 @@ export function install(scenario: Scenario = {}): E2EController {
       if (a.restart && requeueable && j.playbackKind === 'live' && (j.partialBytes ?? 0) > 0) throw err('invalidInput');
       // 셸 흉내(DC-55 (4)): 완료는 파일이 없고 "처음부터"일 때만 다시 줄 선다(생방송 제외). 그 밖 완료는 invalidInput
       if (j.status === 'completed' && !(a.restart && j.playbackKind !== 'live' && fileOf(j.id) !== 'present')) throw err('invalidInput');
-      put({ ...j, status: 'queued', error: null, missing: false, partialBytes: a.restart ? null : j.partialBytes });
+      put({ ...j, status: 'queued', error: null, missing: false, partialBytes: a.restart ? null : j.partialBytes, partialTotalBytes: a.restart ? null : j.partialTotalBytes });
       return null;
     },
     remove_job: (a) => {
@@ -798,8 +801,8 @@ export function install(scenario: Scenario = {}): E2EController {
     complete(id, finalBytes, liveEnd = null) {
       put({ ...must(id), status: 'completed', progress: null, finalBytes, finishedAt: clock++, liveEnd });
     },
-    fail(id, error, partialBytes = null) {
-      put({ ...must(id), status: 'failed', progress: null, error, partialBytes, finishedAt: clock++ });
+    fail(id, error, partialBytes = null, partialTotalBytes = null) {
+      put({ ...must(id), status: 'failed', progress: null, error, partialBytes, partialTotalBytes: partialBytes == null ? null : partialTotalBytes, finishedAt: clock++ });
     },
     emit: (event, payload) => emit(event, payload),
     job: (id) => jobs.get(id),

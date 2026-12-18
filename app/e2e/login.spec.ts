@@ -567,3 +567,18 @@ test('T81.1: 720×520 기본 글자에서 첫 화면 다섯 요소가 뷰포트 
     expect(Math.abs(g.left - g.right)).toBeLessThanOrEqual(1);
   }
 });
+
+// UI 개편 M8b(DF-M11-1): 저장 세션은 있지만 아직 확인하지 않은 채(확인 중에) 로그인을 시작했다가 취소하면 앞 상태인 확인 중으로
+// 돌아간다(셸 `cancel_end` 넷째 갈래). 유예 끝 화면으로 가지 않는다. 앱 [취소]와 브라우저 쪽 취소가 같다(DC-84 ⑨)
+for (const how of ['app', 'browser'] as const)
+  test(`M8b: 확인 중에 시작한 로그인을 ${how === 'app' ? '앱 [취소]' : '브라우저 쪽 취소'}로 그만두면 확인 중 화면이다`, async ({ app }) => {
+    const { page } = app;
+    await app.open({
+      auth: auth({ state: 'pending', pending: { expiresAt: Math.floor(Date.now() / 1000) + 590 } }),
+      authHeld: auth({ state: 'checking' }),
+    });
+    if (how === 'app') await page.getByRole('button', { name: t('common.cancel') }).click();
+    else await app.ctl((c) => c.browserCancel(), null);
+    await expect(page.getByRole('heading', { name: t('auth.checking') })).toBeVisible();
+    await expect(page.getByRole('heading', { name: t('auth.graceExpired.title') })).toHaveCount(0);
+  });

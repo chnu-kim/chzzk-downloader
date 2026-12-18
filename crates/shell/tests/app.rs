@@ -493,6 +493,7 @@ fn open_with_completed(root: &Path, server: &MockServer, output: &Path) -> App {
         discard_on_start: false,
         output_replaced: false,
         partial_bytes: None,
+        partial_total_bytes: None,
         missing: false,
         live_end: None,
         chat: None,

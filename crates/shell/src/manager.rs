@@ -55,9 +55,7 @@ use crate::dto::{
 };
 use crate::error::{AppError, Stage};
 use crate::events::EventSink;
-use crate::jobs::{
-    JOBS_VERSION, JobRecord, JobStore, JobsFile, now_secs, partial_bytes, reconcile,
-};
+use crate::jobs::{JOBS_VERSION, JobRecord, JobStore, JobsFile, now_secs, reconcile};
 use crate::output::{OutputQuery, check_output};
 use crate::volume;
 use crate::writer::{Flusher, JobsWriter};
@@ -400,9 +398,10 @@ fn refresh_siblings(st: &mut State, rec: &JobRecord) {
         {
             continue;
         }
-        let now = partial_bytes(&j.rec);
-        let mut touched = now != j.rec.partial_bytes;
-        j.rec.partial_bytes = now;
+        let before = j.rec.partial_bytes;
+        j.rec.refresh_partial();
+        let now = j.rec.partial_bytes;
+        let mut touched = now != before;
         if saved && now.is_none() && j.rec.on_existing == OnExisting::Overwrite {
             j.rec.on_existing = OnExisting::Skip;
             touched = true;
@@ -645,6 +644,7 @@ impl<B: Backend> DownloadManager<B> {
             discard_on_start: req.restart,
             output_replaced: false,
             partial_bytes: None,
+            partial_total_bytes: None,
             missing: false,
         };
         let seq = st.seq();
@@ -726,7 +726,7 @@ impl<B: Backend> DownloadManager<B> {
             }
             JobStatus::Queued => {
                 job.rec.set_status(JobStatus::Paused, now_secs());
-                job.rec.partial_bytes = partial_bytes(&job.rec);
+                job.rec.refresh_partial();
             }
             _ => return Ok(()),
         }
@@ -1369,7 +1369,7 @@ impl<B: Backend> DownloadManager<B> {
                         // 태스크 종료를 기다리지 못한 경우(런타임 종료). 멈춘 것으로 둔다
                         job.rec.set_status(JobStatus::Paused, now_secs());
                     }
-                    job.rec.partial_bytes = partial_bytes(&job.rec);
+                    job.rec.refresh_partial();
                     // 멈춘 채팅은 일시정지로 남기고 받은 부분을 다시 센다(지우기를 다시 누를 수 있다)
                     let video_no = video_no_of(&job.rec.content);
                     // 대기 중이던 채팅도 위에서 줄에서 뺐으니 일시정지로 둔다(대기로 남으면 영영 돌지 않는다, Codex PR #141 2차 ④)
@@ -1510,7 +1510,7 @@ impl<B: Backend> DownloadManager<B> {
             for job in st.jobs.values_mut() {
                 if job.busy() && !job.removing {
                     job.rec.set_status(JobStatus::Interrupted, now_secs());
-                    job.rec.partial_bytes = partial_bytes(&job.rec);
+                    job.rec.refresh_partial();
                     // 태스크가 아직 돈다: 그 `finish`가 올 때까지 슬롯·경로를 차지하고 새로 시작하지 않는다(80).
                     // 핸들을 돌려줘 `remove`가 옛 태스크의 끝을 기다린 뒤 `.part`를 지우게 한다
                     job.detached = Some(job.run);
@@ -1653,7 +1653,7 @@ impl<B: Backend> Inner<B> {
         }
         if restart {
             r.discard_on_start = true;
-            r.partial_bytes = None;
+            r.clear_partial();
             job.last_progress = None;
             // 처음부터: 받다 만 채팅도 버린다(시작 때 `run_download`가 지운다). 완성된 채팅 파일은 건드리지 않는다(§4.3)
             if let Some(c) = &mut r.chat {
@@ -1735,7 +1735,7 @@ impl<B: Backend> Inner<B> {
         r.finished_at = None;
         r.final_bytes = None;
         r.live_end = None; // 다시 줄 선 작업이 옛 끝 정보를 들고 다니지 않게(방어, 완료 작업은 resume이 거부한다)
-        r.partial_bytes = None;
+        r.clear_partial();
         r.missing = false;
         job.stop = None;
         let cancel = CancellationToken::new();
@@ -1867,7 +1867,7 @@ impl<B: Backend> Inner<B> {
                     r.final_bytes = Some(bytes);
                     r.live_end = live.map(LiveEndDto::from);
                     r.finished_at = Some(now_secs());
-                    r.partial_bytes = None;
+                    r.clear_partial();
                     job.last_progress = None;
                     // 영상이 끝났다: 기다리던 채팅을 줄 세운다(U1, chat.md §4.2). 생방송·클립은 `chat`이 늘 없다
                     queue_chat = r
@@ -1886,7 +1886,7 @@ impl<B: Backend> Inner<B> {
                         r.chat = None;
                     }
                     // 받는 동안 같은 이름의 파일이 생겼으면 코어가 `.part`를 남긴다("덮어쓰고 받기"로 이어받는다).
-                    r.partial_bytes = partial_bytes(r);
+                    r.refresh_partial();
                     job.last_progress = None;
                 }
                 End::Cancelled => match stop {
@@ -1901,28 +1901,28 @@ impl<B: Backend> Inner<B> {
                             },
                             now,
                         );
-                        r.partial_bytes = partial_bytes(r);
+                        r.refresh_partial();
                     }
                     Some(StopReason::Quit) => {
                         r.set_status(JobStatus::Interrupted, now);
-                        r.partial_bytes = partial_bytes(r);
+                        r.refresh_partial();
                     }
                     Some(StopReason::Remove) | None => {
                         r.set_status(JobStatus::Failed, now);
                         r.last_error = Some(AppError::internal("멈춘 이유 없이 취소되었습니다"));
-                        r.partial_bytes = partial_bytes(r);
+                        r.refresh_partial();
                     }
                 },
                 End::Error(e) => {
                     let stage = stage_of(job.last_progress.as_ref());
                     r.set_status(JobStatus::Failed, now);
                     r.last_error = Some(AppError::from(&e).at(stage));
-                    r.partial_bytes = partial_bytes(r);
+                    r.refresh_partial();
                 }
                 End::Failed(e) => {
                     r.set_status(JobStatus::Failed, now);
                     r.last_error = Some(e);
-                    r.partial_bytes = partial_bytes(r);
+                    r.refresh_partial();
                 }
             }
             let dto = job.dto();

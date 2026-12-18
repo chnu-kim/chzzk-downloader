@@ -229,6 +229,7 @@ function leakyJob(i: number, status: JobStatus): JobDto {
     progress: null,
     error: { code: 'internal', message: `${MARK} ${PATHS[i % 3]}`, stage: null, resumable: false, payload: null },
     partialBytes: null,
+    partialTotalBytes: null,
     finalBytes: null,
     missing: false,
     createdAt: 0,

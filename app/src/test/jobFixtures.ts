@@ -66,6 +66,7 @@ export function job(id: number, over: Partial<JobDto> = {}): JobDto {
     progress: null,
     error: null,
     partialBytes: null,
+    partialTotalBytes: null,
     finalBytes: null,
     missing: false,
     createdAt: id,

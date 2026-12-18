@@ -37,6 +37,7 @@ function job(id: number, over: Partial<JobDto> = {}): JobDto {
     progress: null,
     error: null,
     partialBytes: null,
+    partialTotalBytes: null,
     finalBytes: null,
     missing: false,
     createdAt: 1,
@@ -90,6 +91,12 @@ describe('applyEvent', () => {
     let s = fromSnapshot([job(2, { status: 'running' })]);
     s = applyEvent(s, { type: 'status', job: job(2, { status: 'paused', progress: progress(400), partialBytes: 400 }) });
     expect(s.progress.get(2)?.bytes).toBe(400);
+  });
+
+  it('UI 개편 M8b: 재시작 뒤 스냅숏의 멈춘 행은 진행률이 없어도 받은 양·총량으로 퍼센트 바닥을 잡는다', () => {
+    const s = fromSnapshot([job(3, { status: 'interrupted', progress: null, partialBytes: 250, partialTotalBytes: 1000 })]);
+    expect(s.progress.has(3)).toBe(false);
+    expect(s.percent.get(3)).toBe(25);
   });
 
   it('모르는 id의 progress·removed는 버리고 같은 객체를 돌려준다', () => {

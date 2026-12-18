@@ -112,6 +112,38 @@ test.describe('실패 행 원문 펼침(DC-55 (3), T55.4)', () => {
   });
 });
 
+test.describe('재시작 뒤 멈춘·실패 행의 받은 만큼 막대(UI 개편 M8b, DC-55 (2))', () => {
+  const GiB = 1_073_741_824;
+  // 앱을 다시 연 뒤의 스냅숏: 진행률(progress)이 없고 셸이 `.part`에서 읽은 받은 양·총량만 있다
+  const jobs = [
+    job(1, { title: '다시 연 뒤 실패한 영상', status: 'failed', error: err('network', { resumable: true }), progress: null, partialBytes: GiB, partialTotalBytes: 4 * GiB }),
+    job(2, { title: '다시 연 뒤 일시정지한 영상', status: 'paused', progress: null, partialBytes: 3 * GiB, partialTotalBytes: 4 * GiB }),
+    job(3, { title: '총량을 모르는 영상', status: 'interrupted', progress: null, partialBytes: GiB, partialTotalBytes: null }),
+  ];
+
+  test('진행률이 없어도 막대·퍼센트가 남고, aria-valuenow = .job-pct, 총량을 모르면 막대가 없다', async ({ app }) => {
+    await app.open({ jobs });
+    for (const [title, pct] of [
+      ['다시 연 뒤 실패한 영상', 25],
+      ['다시 연 뒤 일시정지한 영상', 75],
+    ] as const) {
+      const item = row(app.page, title);
+      const bar = item.getByRole('progressbar');
+      await expect(bar).toHaveAttribute('aria-valuenow', String(pct));
+      await expect(item.locator('.job-pct')).toHaveText(`${pct}%`);
+    }
+    await expect(row(app.page, '총량을 모르는 영상').getByRole('progressbar')).toHaveCount(0);
+  });
+
+  test('같은 세션에서 일시정지해도 셸 흉내가 받은 양·총량을 남긴다', async ({ app }) => {
+    await app.open({ jobs: [job(4, { title: '받는 중인 영상', status: 'running', progress: prog({ bytes: GiB, totalBytes: 4 * GiB }) })] });
+    await app.ctl((c, g) => c.fail(4, { code: 'network', message: 'network', stage: null, resumable: true, payload: null }, g, 4 * g), GiB);
+    const item = row(app.page, '받는 중인 영상');
+    await expect(item.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '25');
+    await expect(item.locator('.job-pct')).toHaveText('25%');
+  });
+});
+
 test.describe('파일 없음(DC-55 (4), T55.4)', () => {
   const done = job(1, { title: '옮겨진 파일', status: 'completed', finalBytes: 1_048_576, finishedAt: 1_767_322_800 });
 

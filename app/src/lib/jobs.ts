@@ -148,12 +148,24 @@ export function progressFraction(job: JobDto, p: ProgressDto | null | undefined)
 }
 
 /**
+ * 진행률이 없는 멈춘 작업(앱을 다시 연 뒤의 일시정지·중단·실패)의 받은 비율. 셸이 `.part`에서 읽은 받은 양(`partialBytes`)과
+ * 총량(`partialTotalBytes`)으로 센다(UI 개편 M8b, DC-55 (2) 재시작 경우). 생방송·총량 모름·받은 것 없음은 `null`
+ */
+export function stoppedFraction(job: JobDto): number | null {
+  if (job.playbackKind === 'live') return null;
+  if (job.status !== 'paused' && job.status !== 'interrupted' && job.status !== 'failed') return null;
+  const done = job.partialBytes;
+  const total = job.partialTotalBytes;
+  if (!done || done <= 0 || !total || total <= 0) return null;
+  return Math.min(1, Math.max(0, done / total));
+}
+
+/**
  * 막대 오른쪽에 보일 퍼센트(정수, 내림). 100%는 완료 행에서만 보이므로(P-6) 완료 전에는 99에서 멈춘다:
  * 마무리 중(`finalizing`)에 받은 양이 총량과 같아져도 99%다. 준비 중이거나 총량을 모르면 `null`(P-1).
  */
 export function displayPercent(job: JobDto, p: ProgressDto | null | undefined): number | null {
-  if (!p || p.phase === 'resolving') return null;
-  const f = progressFraction(job, p);
+  const f = p ? (p.phase === 'resolving' ? null : progressFraction(job, p)) : stoppedFraction(job);
   return f == null ? null : Math.min(99, Math.floor(f * 100));
 }
 
@@ -178,7 +190,8 @@ export function barView(job: JobDto, p: ProgressDto | null | undefined, floor = 
   if (job.playbackKind === 'live') return null;
   const s = job.status;
   if (s === 'queued' || s === 'completed' || s === 'skipped') return null;
-  if ((s === 'paused' || s === 'interrupted' || s === 'failed') && !p) return null;
+  // 진행률이 없는 멈춘 작업은 셸이 `.part`로 아는 받은 비율이 있을 때만 막대를 남긴다(M8b)
+  if ((s === 'paused' || s === 'interrupted' || s === 'failed') && !p && stoppedFraction(job) == null) return null;
   if (s === 'failed' && !(job.partialBytes && job.partialBytes > 0)) return null;
   const raw = displayPercent(job, p);
   const value = raw == null ? null : Math.min(99, Math.max(raw, floor));

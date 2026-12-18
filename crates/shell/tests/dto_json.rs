@@ -203,6 +203,7 @@ fn job(status: JobStatus) -> JobDto {
         progress: None,
         error: None,
         partial_bytes: None,
+        partial_total_bytes: None,
         final_bytes: None,
         missing: false,
         created_at: 1_759_650_000,
@@ -240,6 +241,8 @@ fn job_event_status_snapshot() {
     j.error =
         Some(AppError::from(chzzk_core::Error::NoPlayback { adult: false }).at(Stage::Resolve));
     j.partial_bytes = Some(1_234_567);
+    // 재시작 뒤 막대용 총량(UI 개편 M8b): camelCase 키 `partialTotalBytes`
+    j.partial_total_bytes = Some(4_938_268);
     j.finished_at = Some(1_759_650_100);
     assert_eq!(
         to_json(&JobEvent::Status { job: j }),
@@ -266,6 +269,7 @@ fn job_event_status_snapshot() {
                     "payload": {"type": "noPlayback", "adult": false}
                 },
                 "partialBytes": 1_234_567,
+                "partialTotalBytes": 4_938_268,
                 "finalBytes": null,
                 "missing": false,
                 "createdAt": 1_759_650_000u64,

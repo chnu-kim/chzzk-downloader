@@ -4174,6 +4174,7 @@ impl Ui {
         let refs: Vec<(&str, f64)> = plan.iter().map(|(a, b)| (a.as_str(), *b)).collect();
         self.prog.plan = fmt::normalize(&refs);
         let mut need_rebuild = false;
+        let mut announce_cancelling = false;
         // 단추를 살릴 단계(결정 35)는 `cancel_allowed` 한 곳이 정한다
         let msi_done = plan.iter().any(|(s, _)| s == "msi");
         let cancel_now = cancel_allowed(&stage, self.kind, msi_done, cancel, closed);
@@ -4216,7 +4217,11 @@ impl Ui {
                 self.prog.cancelling = true;
                 let status = self.str("cuiStepCancelling");
                 self.prog.status = status.clone();
-                self.set_status(&status, true);
+                // [취소]가 사라지는 같은 갱신에서 포커스가 진행 막대로 옮겨진다. 알림을 먼저 보내면 Narrator가 뒤이은
+                // FocusChanged를 읽으며 알림을 버린다(N22 낭독 재측정 7회 중 1회만 들림, `entry_announce`와 같은 꼴).
+                // 그래서 포커스를 옮긴 뒤에 알린다
+                announce_cancelling = need_rebuild && self.screen == Screen::Progress;
+                self.set_status(&status, !announce_cancelling);
             }
         } else {
             let status = self.stage_status(&stage, done, total);
@@ -4234,6 +4239,9 @@ impl Ui {
                 if let Some(k) = self.initial_focus() {
                     self.focus(k);
                 }
+            }
+            if announce_cancelling {
+                self.announce_key("prog.status");
             }
         }
         // 끝을 모르는 단계는 작업 표시줄도 값 없는 막대(가짜 값 금지)

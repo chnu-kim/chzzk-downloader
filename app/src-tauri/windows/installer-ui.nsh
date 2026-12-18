@@ -478,7 +478,12 @@ Var CUI_POkH
     StrCpy $CUI_PJnl "bad"
   ${Else}
     FileSeek $R7 0 END
+    ; 쓰기 실패(디스크 가득 등)도 기록을 믿을 수 없다는 표시로 남긴다
+    ClearErrors
     FileWriteUTF16LE $R7 "${kind}|${path}$\r$\n"
+    ${If} ${Errors}
+      StrCpy $CUI_PJnl "bad"
+    ${EndIf}
     FileClose $R7
     ${If} $CUI_PJnl == ""
       StrCpy $CUI_PJnl 1
@@ -1580,6 +1585,12 @@ Var CUI_POkH
         !insertmacro CUI_FAIL "file-locked" "rename $R9"
       ${Else}
         !insertmacro CUI_PJNL "1" "$R9"
+        ; 기록을 남기지 못했으면 되돌리기가 이 파일을 모른다: 방금 비켜 둔 옛 파일을 바로 제자리로 돌리고 실패로 보낸다.
+        ; 기록이 bad라 CUI.PlainRestore는 $CUI_Rb = partial로 두어 실패 화면이 '되돌렸다'고 말하지 않는다
+        ${If} $CUI_PJnl == "bad"
+          Rename "$R9.cui-old" "$R9"
+          !insertmacro CUI_FAIL "file-locked" "journal $R9"
+        ${EndIf}
       ${EndIf}
     ${Else}
       !insertmacro CUI_PJNL "0" "$R9"
@@ -2095,9 +2106,12 @@ Var CUI_POkH
   FunctionEnd
 
   Function un.onUninstSuccess
+    ; 조용한 제거(/S)와 passive(/P) 모두 실패를 종료 코드로 알린다(passive만 0으로 끝나던 회귀)
     ${If} $CUI_Err != ""
-    ${AndIf} ${Silent}
-      Call un.CUI.SilentFail
+      ${If} ${Silent}
+      ${OrIf} $PassiveMode = 1
+        Call un.CUI.SilentFail
+      ${EndIf}
     ${EndIf}
   FunctionEnd
 

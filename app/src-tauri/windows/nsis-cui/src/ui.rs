@@ -6280,6 +6280,111 @@ mod tests {
         assert!(exit.contains("$0 == \"webview2-install-stopped\""));
     }
 
+    /// 설치 스크립트 두 파일(템플릿 installer.nsi·installer-ui.nsh)
+    fn scripts() -> (String, String) {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
+        let nsi = std::fs::read_to_string(format!("{dir}/installer.nsi")).expect("installer.nsi");
+        let nsh =
+            std::fs::read_to_string(format!("{dir}/installer-ui.nsh")).expect("installer-ui.nsh");
+        (nsi, nsh)
+    }
+
+    /// `Function <name>`부터 그 FunctionEnd까지
+    fn nsis_fn<'a>(src: &'a str, name: &str) -> &'a str {
+        let start = src
+            .find(&format!("Function {name}\n"))
+            .or_else(|| src.find(&format!("Function {name}\r\n")))
+            .unwrap_or_else(|| panic!("Function {name} 없음"));
+        let end = start + src[start..].find("FunctionEnd").expect("FunctionEnd");
+        &src[start..end]
+    }
+
+    /// passive(/P) 제거 실패도 조용한 제거(/S)처럼 종료 코드를 낸다(0으로 끝나던 회귀)
+    #[test]
+    fn passive_uninstall_failure_sets_exit_code() {
+        let (_, nsh) = scripts();
+        let body = nsis_fn(&nsh, "un.onUninstSuccess");
+        assert!(body.contains("$CUI_Err != \"\""));
+        assert!(body.contains("${If} ${Silent}"));
+        assert!(body.contains("${OrIf} $PassiveMode = 1"));
+        assert!(body.contains("Call un.CUI.SilentFail"));
+        assert!(!body.contains("${AndIf} ${Silent}"));
+    }
+
+    /// 제거기는 교체 사본(.cui-old)을 와일드카드가 아니라 설치가 비켜 두는 파일 이름 그대로 지운다.
+    /// 이름 목록은 설치 Section의 CUI_REPLACE 대상과 같다
+    #[test]
+    fn uninstall_deletes_exact_cui_old_names() {
+        let (nsi, _) = scripts();
+        assert!(!nsi.contains("\\*.cui-old"));
+        let replaced: Vec<&str> = nsi
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("!insertmacro CUI_REPLACE "))
+            .map(|t| t.trim().trim_matches('"'))
+            .collect();
+        assert_eq!(
+            replaced,
+            [
+                "$INSTDIR\\${MAINBINARYNAME}.exe",
+                "$INSTDIR\\\\{{this.[1]}}",
+                "$INSTDIR\\\\{{this}}",
+                "$INSTDIR\\uninstall.exe",
+            ]
+        );
+        for t in replaced {
+            let del = format!("Delete \"{t}.cui-old\"");
+            assert!(nsi.contains(&del), "{del} 없음");
+        }
+    }
+
+    /// 대체 경로 기록 한 줄을 쓰지 못하면(FileWriteUTF16LE 오류) 기록을 bad로 두고, 파일 교체는 방금 비켜 둔
+    /// 옛 파일을 제자리로 돌린 뒤 기존 실패(file-locked)로 간다. 기록은 Rename 뒤에 쓴다(순서 유지)
+    #[test]
+    fn plain_journal_write_failure_restores_and_fails() {
+        let (_, nsh) = scripts();
+        let start = nsh.find("!macro CUI_PJNL").expect("CUI_PJNL");
+        let mac = &nsh[start..start + nsh[start..].find("!macroend").unwrap()];
+        let w = mac.find("FileWriteUTF16LE").expect("쓰기");
+        let clear = mac[..w].rfind("ClearErrors").expect("쓰기 전 ClearErrors");
+        assert!(
+            mac[clear..w].lines().count() <= 3,
+            "ClearErrors가 쓰기 바로 앞이 아니다"
+        );
+        let after = &mac[w..];
+        let err = after.find("${If} ${Errors}").expect("쓰기 오류 확인");
+        assert!(after[err..].contains("StrCpy $CUI_PJnl \"bad\""));
+        let body = nsis_fn(&nsh, "CUI.PlainReplace");
+        let rename = body
+            .find("Rename \"$R9\" \"$R9.cui-old\"")
+            .expect("비켜 두기");
+        let jnl = body.find("!insertmacro CUI_PJNL \"1\"").expect("기록");
+        assert!(rename < jnl, "기록은 Rename 뒤");
+        let bad = body[jnl..].find("$CUI_PJnl == \"bad\"").expect("bad 확인") + jnl;
+        let back = body[bad..]
+            .find("Rename \"$R9.cui-old\" \"$R9\"")
+            .expect("제자리로")
+            + bad;
+        assert!(body[back..].contains("!insertmacro CUI_FAIL \"file-locked\""));
+    }
+
+    /// WebView2 부트스트래퍼는 공용 $TEMP가 아니라 이 설치기의 $PLUGINSDIR에 둔다
+    #[test]
+    fn webview2_bootstrapper_in_pluginsdir() {
+        let (nsi, _) = scripts();
+        assert!(!nsi.contains("$TEMP\\MicrosoftEdgeWebview2Setup.exe"));
+        let n = nsi
+            .matches("StrCpy $6 \"$PLUGINSDIR\\MicrosoftEdgeWebview2Setup.exe\"")
+            .count();
+        assert_eq!(n, 2);
+        for (i, _) in nsi.match_indices("StrCpy $6 \"$PLUGINSDIR\\") {
+            let before = nsi[..i].trim_end();
+            assert!(
+                before.ends_with("InitPluginsDir"),
+                "InitPluginsDir 뒤가 아니다"
+            );
+        }
+    }
+
     /// 템플릿 installer.nsi와 installer-ui.nsh의 판(CUI_TEMPLATE_REV)이 같고, 템플릿 Section이 대체 경로
     /// 되돌리기 함수를 부르는지(v15 리뷰 plain/silent-failed/rollback: 예전 생성물 installer.nsi로 만든 시험 설치 파일이
     /// CUI.PlainRestore를 부르지 않아 쓴 파일이 남았다). 되돌리기는 지우기·제자리로를 다시 해 본다(CUI_UNDEL과 같은 25번)

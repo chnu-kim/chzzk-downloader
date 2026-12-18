@@ -608,7 +608,9 @@ Section WebView2
   ${EndIf}
 
   !if "${INSTALLWEBVIEW2MODE}" == "downloadBootstrapper"
-    StrCpy $6 "$TEMP\MicrosoftEdgeWebview2Setup.exe"
+    ; 받은 부트스트래퍼는 이 설치기만 쓰는 임시 폴더에 둔다(공용 $TEMP는 다른 프로세스가 같은 이름을 바꿔 둘 수 있다)
+    InitPluginsDir
+    StrCpy $6 "$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe"
     Delete "$6"
     !insertmacro CUI_STAGE wv2-get
     StrCpy $7 "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
@@ -657,7 +659,8 @@ Section WebView2
   !endif
 
   !if "${INSTALLWEBVIEW2MODE}" == "embedBootstrapper"
-    StrCpy $6 "$TEMP\MicrosoftEdgeWebview2Setup.exe"
+    InitPluginsDir
+    StrCpy $6 "$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe"
     Delete "$6"
     File "/oname=$6" "${WEBVIEW2BOOTSTRAPPERPATH}"
   !endif
@@ -1163,8 +1166,16 @@ Section Uninstall
 
   ; Delete uninstaller
   Delete "$INSTDIR\uninstall.exe"
-  ; (installer-ui.nsh) 지난 설치가 지우지 못하고 남긴 교체 사본
-  Delete "$INSTDIR\*.cui-old"
+  ; (installer-ui.nsh) 지난 설치가 지우지 못하고 남긴 교체 사본. 설치 Section이 CUI_REPLACE로 비켜 두는 파일만
+  ; 이름 그대로 지운다(와일드카드는 사용자가 둔 같은 꼴의 파일까지 지운다)
+  Delete "$INSTDIR\${MAINBINARYNAME}.exe.cui-old"
+  {{#each resources}}
+  Delete "$INSTDIR\\{{this.[1]}}.cui-old"
+  {{/each}}
+  {{#each binaries}}
+  Delete "$INSTDIR\\{{this}}.cui-old"
+  {{/each}}
+  Delete "$INSTDIR\uninstall.exe.cui-old"
 
   {{#each resources_ancestors}}
   RMDir /REBOOTOK "$INSTDIR\\{{this}}"

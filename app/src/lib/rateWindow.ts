@@ -2,7 +2,7 @@
 // (같은 표 시험), 셸이 합계 knob을 바꾸는 것과 같은 현지 오프셋(`localOffsetMin`, 셸에 보내는 값)으로 "적용 중"을 판정한다.
 // 시각 칸은 설정 › 받기의 시(24)·분(00·15·30·45) Select 두 개씩이다(DC-F7.11과 같은 꼴, 새 시각 피커 없음).
 import type { RateWindowDto } from './bindings';
-import type { CopyKey } from './copy/ko';
+import { t, type CopyKey } from './copy/ko';
 import { formatTimeOfDay } from './format/date';
 
 /** 하루(분) */
@@ -22,6 +22,20 @@ export function inWindow(start: number, end: number, minute: number): boolean {
 export function localMinuteOfDay(nowMs: number, offsetMin: number): number {
   const m = Math.floor(nowMs / 60_000) + offsetMin;
   return ((m % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
+}
+
+/**
+ * 마지막 낱말을 앞 낱말과 묶는다(마지막 띄어쓰기 하나를 줄바꿈 없는 공백으로). 아주 크게·좁은 폭에서 짧은 끝말(`적용 중`의 '중')이
+ * 한 글자만 다음 줄로 떨어지지 않게 한다. 문구 값은 그대로이고 그리는 쪽만 바꾼다(띄어쓰기가 없으면 그대로)
+ */
+export function glueLastWord(s: string): string {
+  const i = s.lastIndexOf(' ');
+  return i < 0 ? s : `${s.slice(0, i)}\u00a0${s.slice(i + 1)}`;
+}
+
+/** 적용 중 한 줄(C-f7-10)을 그리는 글. 설정 값 행 설명과 받는 중 그룹 머리가 같은 글을 쓴다 */
+export function rateWindowNote(): string {
+  return glueLastWord(t('job.group.rateWindowActive'));
 }
 
 /**

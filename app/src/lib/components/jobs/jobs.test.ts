@@ -41,7 +41,7 @@ const { resolver } = await import('../../stores/resolve.svelte');
 const { toasts } = await import('../../stores/toast.svelte');
 const { default: JobList } = await import('./JobList.svelte');
 const { power } = await import('../../stores/power.svelte');
-const { localMinuteOfDay } = await import('../../rateWindow');
+const { localMinuteOfDay, rateWindowNote } = await import('../../rateWindow');
 const { default: GlobalShortcuts } = await import('../app/GlobalShortcuts.svelte');
 const { AUTH_DISABLED } = await import('../../stores/auth.svelte');
 const { setInputModality } = await import('../../inputModality');
@@ -1720,6 +1720,8 @@ describe('받는 중 그룹 머리: 시간대 속도 제한 적용 중', () => {
     render(JobList);
     const el = screen.getByText(t('job.group.rateWindowActive'));
     expect(el).toHaveClass('group-note');
+    // '적용 중'은 줄바꿈 없는 공백으로 묶여 있다(아주 크게에서 '중'만 다음 줄로 떨어지지 않게)
+    expect(el.textContent).toBe(rateWindowNote());
     expect(el.closest('.group-head')?.querySelector('.group-title')).toHaveTextContent(t('list.group.running', { n: '1' }));
     expect(el.closest('[aria-live],[role=status],[role=alert],button,a')).toBeNull();
   });
@@ -1748,6 +1750,6 @@ describe('받는 중 그룹 머리: 시간대 속도 제한 적용 중', () => {
     await load([job(1, { status: 'running', progress: prog() })]);
     render(JobList);
     expect(document.querySelectorAll('.group-head .group-note')).toHaveLength(1);
-    expect(note()?.textContent).toBe(`${t('power.keepingAwake')}\u00a0· ${t('job.group.rateWindowActive')}`);
+    expect(note()?.textContent).toBe(`${t('power.keepingAwake')}\u00a0· ${rateWindowNote()}`);
   });
 });

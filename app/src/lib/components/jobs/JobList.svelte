@@ -16,7 +16,7 @@
     spaceAction,
     type JobAction,
   } from '../../jobs';
-  import { rateWindowActive } from '../../rateWindow';
+  import { rateWindowActive, rateWindowNote } from '../../rateWindow';
   import { auth } from '../../stores/auth.svelte';
   import { clock } from '../../stores/clock.svelte';
   import { jobs } from '../../stores/jobs.svelte';
@@ -344,7 +344,7 @@
               {#if group.id === 'running'}
                 {@const notes = [
                   power.keepingAwake ? t('power.keepingAwake') : null,
-                  windowActive && throttled(group.jobs) ? t('job.group.rateWindowActive') : null,
+                  windowActive && throttled(group.jobs) ? rateWindowNote() : null,
                 ].filter((n) => n != null)}
                 {#if notes.length}<span class="group-note">{notes.join('\u00a0· ')}</span>{/if}
               {/if}

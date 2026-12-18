@@ -27,7 +27,7 @@
   import { sizeBaseOf } from '../format/bytes';
   import { revealLabel } from '../platform';
   import { rateLimitFromStored, rateLimitOptions, rateLimitToStored } from '../rateLimit';
-  import { rateWindowActive, timeOptions } from '../rateWindow';
+  import { rateWindowActive, rateWindowNote, timeOptions } from '../rateWindow';
   import { clock } from '../stores/clock.svelte';
   import { localOffsetMin } from '../when';
   import { platform } from '../stores/platform.svelte';
@@ -242,7 +242,7 @@
           {/snippet}
         </SettingsRow>
         <!-- 적용 중이면 이 행 아래 한 줄(C-f7-10, 값 칸의 aria-describedby). 저장값과 다른 값이 쓰이는 이유가 이 행이다 -->
-        <SettingsRow label={t('settings.rateWindow.limit')} help={windowActive ? t('job.group.rateWindowActive') : undefined}>
+        <SettingsRow label={t('settings.rateWindow.limit')} help={windowActive ? rateWindowNote() : undefined}>
           {#snippet control({ labelId, helpId })}
             <Select
               value={rateLimitFromStored(w.totalRateLimit)}

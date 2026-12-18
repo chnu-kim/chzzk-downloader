@@ -10,7 +10,7 @@ import { t } from '../../copy/ko';
 import { revealLabel } from '../../platform';
 import { sizeBaseOf } from '../../format/bytes';
 import { rateLimitOptions } from '../../rateLimit';
-import { hourLabel as hourLabelOf, localMinuteOfDay } from '../../rateWindow';
+import { hourLabel as hourLabelOf, localMinuteOfDay, rateWindowNote } from '../../rateWindow';
 import { LOADER_DELAY_MS } from '../../timing';
 
 vi.mock('../../api', () => ({
@@ -1252,8 +1252,9 @@ describe('설정: 시간대별 속도 제한', () => {
     settings.dto = { ...base, rateWindow: inside };
     const { unmount } = render(SettingsView);
     const limit = screen.getByRole('combobox', { name: t('settings.rateWindow.limit') });
-    expect(limit).toHaveAccessibleDescription(t('job.group.rateWindowActive'));
+    expect(limit).toHaveAccessibleDescription(rateWindowNote());
     expect(screen.getByText(t('job.group.rateWindowActive'))).toHaveClass('row-help');
+    expect(screen.getByText(t('job.group.rateWindowActive')).textContent).toBe(rateWindowNote());
     unmount();
 
     // 밖: 지금보다 두 시간 뒤부터 한 시간

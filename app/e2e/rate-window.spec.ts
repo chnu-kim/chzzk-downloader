@@ -108,3 +108,56 @@ test('시간대 밖이면 받는 중 그룹 머리에 적용 중 한 줄이 없�
   await expect(page.getByRole('heading', { name: t('list.group.running', { n: '1' }) })).toBeVisible();
   await expect(page.getByText(t('job.group.rateWindowActive'))).toHaveCount(0);
 });
+
+// 경계 통과(F7-M5 리뷰 D1): 설정 값은 그대로 두고 시간만 흘러 시간대에 들어가고 나갈 때 표시·낭독이 바뀌는가(DC-F7.3 "경계 뒤 2초 안",
+// knob 표 "경계 통과 | 낭독 C-f7-14"). 세 곳(App 낭독·설정 값 행 설명·받는 중 그룹 머리)이 앱 공용 분 시계(clock.now)를 읽어야
+// 지나간다 — 한 곳이라도 Date.now()를 직접 읽거나 $derived 의존을 잃으면 이 시험이 실패한다. 시계는 경계 30초 전에 두고
+// 경계 + 2초까지만 흘려 "2초 안"도 함께 본다(분 시계는 경계 + 50ms에 깬다).
+const WINDOW = { enabled: true, start: 23 * 60, end: 6 * 60, totalRateLimit: 2_000_000 };
+const BEFORE_START = kstMs(2026, 12, 17, 22, 59) + 30_000;
+/** 지금부터 경계 + 2초까지(경계는 BEFORE_START + 30초, 끝 경계는 그 뒤 7시간) */
+const TO_START = 32_000;
+const START_TO_END = 7 * 3600_000;
+
+test('시간이 흘러 시작 경계를 지나면 설정 값 행에 적용 중이 붙고 낭독하며, 끝 경계를 지나면 사라지고 끝났다고 읽는다', async ({ app }) => {
+  const { page } = app;
+  await page.clock.install({ time: BEFORE_START });
+  await app.open({ platform: 'macos', settings: { rateWindow: WINDOW } });
+  await openSettings(page);
+  const limit = sel(page, t('settings.rateWindow.limit'));
+  await expect(limit).toBeVisible();
+  // 22:59:30: 밖이라 표시 없음, 처음 판정은 읽지 않는다
+  await expect(limit).not.toHaveAccessibleDescription(t('job.group.rateWindowActive'));
+  await expect(polite(page)).not.toHaveText(t('a11y.rateWindow.on'));
+
+  // 23:00:02: 설정을 바꾸지 않고 시간만 흘렀다
+  await page.clock.runFor(TO_START);
+  await expect(limit).toHaveAccessibleDescription(t('job.group.rateWindowActive'));
+  await expect(page.locator('.row-help', { hasText: t('job.group.rateWindowActive') })).toBeVisible();
+  await expect(polite(page)).toHaveText(t('a11y.rateWindow.on'));
+
+  // 06:00:02: 끝 경계(끝 제외)
+  await page.clock.fastForward(START_TO_END);
+  await expect(limit).not.toHaveAccessibleDescription(t('job.group.rateWindowActive'));
+  await expect(page.getByText(t('job.group.rateWindowActive'))).toHaveCount(0);
+  await expect(polite(page)).toHaveText(t('a11y.rateWindow.off'));
+  // 설정 값은 하나도 보내지 않았다(바뀐 것은 시간뿐)
+  expect(await app.args('update_settings')).toEqual([]);
+});
+
+test('시간이 흘러 경계를 지나면 받는 중 그룹 머리의 적용 중 한 줄이 나타나고 사라진다', async ({ app }) => {
+  const { page } = app;
+  await page.clock.install({ time: BEFORE_START });
+  const running = [job(1, { title: '받는 중인 영상', status: 'running', progress: prog() })];
+  await app.open({ jobs: running, settings: { rateWindow: WINDOW } });
+  await expect(page.getByRole('heading', { name: t('list.group.running', { n: '1' }) })).toBeVisible();
+  await expect(page.getByText(t('job.group.rateWindowActive'))).toHaveCount(0);
+
+  await page.clock.runFor(TO_START);
+  await expect(page.locator('.group-head .group-note')).toHaveText(t('job.group.rateWindowActive'));
+  await expect(polite(page)).toHaveText(t('a11y.rateWindow.on'));
+
+  await page.clock.fastForward(START_TO_END);
+  await expect(page.getByText(t('job.group.rateWindowActive'))).toHaveCount(0);
+  await expect(polite(page)).toHaveText(t('a11y.rateWindow.off'));
+});

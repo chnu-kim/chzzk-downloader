@@ -3,7 +3,9 @@
 import { describe, expect, it } from 'vitest';
 import type { RateWindowDto } from './bindings';
 import { formatTimeOfDay } from './format/date';
+import { t } from './copy/ko';
 import {
+  glueLastWord,
   hourLabel,
   inWindow,
   localMinuteOfDay,
@@ -11,6 +13,7 @@ import {
   minuteLabel,
   rateWindowActive,
   RateWindowAnnouncer,
+  rateWindowNote,
   timeOptions,
 } from './rateWindow';
 
@@ -146,5 +149,20 @@ describe('RateWindowAnnouncer(C-f7-14 낭독 시점)', () => {
     expect(a.next(null)).toBeNull(); // 설정을 잠시 모름: 앞 판정은 그대로 둔다
     expect(a.next(false)).toBeNull();
     expect(a.next(true)).toBe('a11y.rateWindow.on');
+  });
+});
+
+describe('적용 중 한 줄의 끝말 묶기(F7-M5 화면 리뷰: 아주 크게에서 "중" 한 글자만 다음 줄)', () => {
+  it('마지막 띄어쓰기만 줄바꿈 없는 공백으로 바꾸고 나머지 띄어쓰기는 둔다', () => {
+    expect(glueLastWord('가 나 다')).toBe('가 나\u00a0다');
+    expect(glueLastWord('한낱말')).toBe('한낱말');
+    expect(glueLastWord('')).toBe('');
+  });
+
+  it('C-f7-10 글자는 그대로이고 "적용 중" 사이만 묶인다', () => {
+    const note = rateWindowNote();
+    expect(note.replace(/\u00a0/g, ' ')).toBe(t('job.group.rateWindowActive'));
+    expect(note.endsWith('적용\u00a0중')).toBe(true);
+    expect(note.match(/\u00a0/g)).toHaveLength(1);
   });
 });

@@ -346,7 +346,7 @@
 |---|---|---|---|
 | 자리 | 합성 문장은 deck의 `a11y.*` 키다. 템플릿 안 `"{t(...)}: {title}"` 합성 금지 | brief §6.10-7, a-copy §3 끝·§8 | `design-lint`(템플릿 안 `aria-label={`…`}` 리터럴 조합 금지), `design-copy` |
 | 어순 | **대상 먼저, 동작 뒤**: ‘{title}’ 더 보기, ‘{title}’ 받기 취소, ‘{title}’ 다시 열기. 한국어 어순(목적어-동사) | a-copy §3(앞/뒤 혼재) | `design-copy`(`a11y.*` 값이 ‘{…}’로 시작) |
-| 상태 낭독 | `aria-valuetext`는 완결 문장 하나: `a11y.progress` "{percent}퍼센트 받았어요. {remaining}"(예: "58퍼센트 받았어요. 약 14분 남아요."). 이 값이 골든이고 다른 문서는 가리키기만 한다. 단위는 한글(§7). 25% 문턱과 상태 전이에만 live로 알린다(문턱은 내림으로 재고 읽는 숫자는 화면 값, 틱 문장 `a11y.jobProgress`, ADR-0301) | brief §6.9-4 | `frontend`(ProgressBar valuetext 골든), `design-gallery`(axe) |
+| 상태 낭독 | 값을 아는 진행 막대는 `aria-valuenow`(화면 퍼센트 정수)만 읽힌다. `aria-valuetext`는 값을 모를 때만이고 상태 낱말 하나(`statusWord`, 예: "준비 중")다(UI 개편 DC-19 ⑤, ADR-0307: 확정 막대의 완결 문장 키는 지웠다, C-19-3). 단위는 한글(§7). 25% 문턱과 상태 전이에만 live로 알린다(문턱은 내림으로 재고 읽는 숫자는 화면 값, 틱 문장 `a11y.jobProgress`, ADR-0301) | brief §6.9-4 | `frontend`(ProgressBar valuetext는 값 모름만), `design-gallery`(axe) |
 | 쉼표 join 금지 | 조각을 `join(', ')`하지 않는다. 문장을 deck이 만든다 | a-copy §4.5 | `design-lint` |
 | 아이콘 버튼 이름 | 글자 버튼의 라벨과 같은 말: 닫기, 설정, 더 보기, 뒤로, 값 보기/값 가리기. 허용 목록은 foundations §9 표 | foundations §9, NN/g 아이콘 라벨 | `design-icons` DI7(IconButton `label` 필수) |
 | 배지 | "19" → 접근 이름 "연령 제한". 종류 배지는 글자 그대로 | D10 | `frontend` |
@@ -464,6 +464,7 @@
 | `list.empty.body` | 위에 치지직 영상 주소를 붙여넣으세요 | `list.empty.title` **아직 받은 영상이 없어요** / `list.empty.scope` **내 채널의 영상과 클립을 받을 수 있어요** + `ol`: `list.empty.step1` **치지직에서 영상 주소를 복사해 주세요** / `step2` **위 칸에 붙여넣어 주세요** / `step3` **화질을 고르고 받아 주세요**. 비운 뒤는 `list.cleared` **다운로드 목록이 비어 있어요** | judgment §2.3-3, §3.1-1, §2 ol, 검토 U-27 |
 | `list.group.queued` | 대기 {n} | **대기 중 {n}** | §3 상태 조각 통일 |
 | `list.group.running`·`list.group.stopped`·`list.group.completed` | 받는 중 {n} / 멈춤 {n} / 완료 {n} | **받는 중 {n}** / **받다 만 {n}** [잠정] / **완료 {n}** | §4 |
+| `list.group.hiddenCount` | — | **{n}개 더 보기** | UI 개편 DC-53 R53-3(C-53-1). 접힌 완료 그룹 펼침 단추 안, 제목과 다른 요소. 열리면 뺀다 |
 | `job.queued`·`job.queuedNext` | 대기 중 · 앞에 {n}개 / 대기 중 · 곧 시작해요 | **대기 중 · 앞에 {n}개** / **대기 중 · 곧 시작** | §3.1-2 |
 | `job.word.*`·`job.pausedNoBytes`·`job.interruptedNoBytes` | — | `job.status.queued` 대기 중 / `job.status.resolving` 준비 중 / `job.status.finalizing` 마무리 중 / `job.status.paused` 일시정지됨 / `job.status.completed` 완료 / `job.status.skipped` **받지 않음** | §2 키 |
 | `job.phase.reresolving` | 영상 링크를 새로 받는 중이에요 | **주소를 새로 받는 중** | §3.1-2, foundations §9.1 |
@@ -522,6 +523,7 @@
 | `job.phase.recording` | — | **녹화 중** | ADR-0025. 낭독용 낱말(`statusWord`) |
 | `job.live.running` | — | **녹화 중 · {span} · {received}** | ADR-0025. 길이를 모르므로 막대·퍼센트·남은 시간이 없다. `{span}`은 `formatSpan` |
 | `job.live.gaps` | — | **놓친 조각 {n}** | ADR-0025. 있을 때만 상태 줄 끝에 |
+| `job.live.gaps.help` | — | **연결이 끊긴 동안의 방송 일부가 녹화에서 빠졌어요.** | UI 개편 DC-19 ⑦(C-19-1). 녹화 중 행 본문 줄, 놓친 조각 ≥ 1일 때만(연결 대기 다음·회복 직후 앞) |
 | `job.live.stopping` | — | **녹화를 마치는 중** | ADR-0025 |
 | `job.live.partial.body` | — | **방송이 끊겨 이어 붙일 수 없어요. 이어받기를 누르면 받은 부분까지 저장해요.** | ADR-0025. 받다 만 생방송의 본문 줄 |
 | `job.live.interrupted` | — | **녹화 끊김** | 생방송에는 일시정지가 없다. 끊겨 멈춘(paused·interrupted) 녹화의 상태 조각, 받은 것 없음 |
@@ -549,7 +551,7 @@
 | `job.eta` | {t} 남음 | 삭제(`formatRemaining`이 "약 14분 남음" 전체를 낸다) | §7 |
 | `job.otherChannel` | 다른 채널로 로그인해 이어받을 수 없어요 | `job.otherChannel.body` **지금 로그인한 채널로는 이어받을 수 없는 영상이에요. 이 영상의 채널로 로그인하거나 그 채널의 편집자여야 해요.** | §9 |
 | `job.resumedFrom` | {size}부터 이어받음 | 유지, 괄호 없이 조각으로 결합(`jobs.ts:233` 괄호 제거) | §6.5 |
-| `job.percent` | {n}퍼센트 | `a11y.progress` **{percent}퍼센트 받았어요. {remaining}** (`{remaining}`은 "약 14분 남아요"/"남은 시간을 계산하고 있어요") | §10 |
+| `job.percent` | {n}퍼센트 | 삭제: 확정 막대는 `aria-valuenow`만 읽는다(UI 개편 DC-19 ⑤, C-19-3. 한때 쓰던 완결 문장 키도 지웠다) | §10 |
 | `job.more` | {title} 더 보기 | `a11y.more` **‘{title}’ 더 보기** | §10 |
 | `job.status` | {title}: {status} | `a11y.jobStatus` **‘{title}’: {status}** | §10 |
 | `job.failed` | '{title}' 다운로드에 실패했어요 | Rust 상수 `NOTIFY_FAILED_TITLE` **다운로드를 마치지 못했어요**(본문 = 제목) | §14 |

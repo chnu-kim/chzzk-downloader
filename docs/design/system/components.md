@@ -339,9 +339,13 @@ type DisclosureProps = {
 
 Worker: 같은 마크업. 랜딩 "다른 운영체제"·"파일 확인(선택)" 접힘(README D53).
 
+**group 변형(UI 개편 DC-22·DC-53, ADR-0310)**: 앱의 접는 그룹 머리(완료 그룹)는 `details`가 아니라 제목 요소(`h2`/`h3`) 안 `<button aria-expanded aria-controls>` + 영역 `<div hidden>`이다. 닫힌 동안 영역은 DOM에 있지만 `hidden`이라 접근 트리·화면에 없다(22-1, "접힌 동안에도 children을 그린다"를 이 모양으로 뒤집었다). 단추 안은 제목 글 `.disclosure-title` + 선택 꼬리 `.disclosure-note`(`note` prop, 숨은 개수 `list.group.hiddenCount`, 제목과 다른 요소, 줄바꿈 없음·regular). 단추는 `flex-wrap`이라 좁은 폭에서 꼬리가 다음 줄로 내려간다. `frame?: Snippet<[Snippet]>`을 주면 호출부가 영역을 자기 상자 안(미리보기 행 다음)에 놓는다. 삼각형 방향은 현행(1a). forced-colors 테두리는 section 하나만이고 inline에는 0이다(22-2, 겹 테두리 없음).
+
 ### 2.9 Menu
 
 **해부**: 트리거 + 떠 있는 패널 `<div role="menu">`(면 `--raised`, `--shadow-menu`, 반경 `--radius-overlay`, 패딩 `--space-6`) + 항목 `<button role="menuitem">`(아이콘 16 + 글자). 트리거는 `trigger="icon"`(IconButton `ellipsis`·`settings`) 하나다(글자 트리거는 UI 개편 DC-03에서 없앴다: 툴바 계정 자리는 메뉴가 아니라 계정 단추, §2.28·ADR-0059). `aria-haspopup="menu"` `aria-expanded`. 위험 항목은 맨 아래, 위에 1px `--separator`.
+
+**지우는 동작 묶음(UI 개편 DC-52, ADR-0309)**: 항목에 `separated`를 주면(또는 `danger`) 그 항목들은 메뉴 끝으로 모이고 첫 항목 앞에 구분선 `hr.menu-separator` 하나가 선다. 작업 행 메뉴는 보기 → 복사 → 구분선 → 지우는 동작 순서이고 항목에 아이콘이 없다. 색은 [처음부터 다시 받기]만 `danger`, [목록에서 지우기]는 neutral이다. 패널은 트리거 오른쪽 끝에 맞추되, 왼쪽 변이 창 밖으로 나가면 창 가장자리 8px 안으로 민다(오른쪽 여백 8px을 넘지 않는 만큼, 아주 크게 320).
 
 **API**
 ```ts
@@ -477,9 +481,10 @@ type ErrorAlertProps = { error: ErrorCopy /* { title, body, actions: NoticeActio
 **API**
 ```ts
 type EmptyStateProps = {
-  variant?: 'inline' | 'panel' | 'page';
+  variant?: 'inline' | 'panel';  // page는 UI 개편 DC-23 23-1에서 지웠다(ADR-0308)
   title?: string;                 // inline에는 없다(타입)
-  children: Snippet;              // 본문 한두 문장
+  heading?: 'h2' | 'h3';         // panel 제목 요소(기본 h2). 홈 목록은 목록 제목(h2) 아래라 h3
+  children?: Snippet;             // 본문 한두 문장. 없으면 <p>를 두지 않는다(범위 줄을 모를 때)
   steps?: string[];               // 번호는 <ol>이 붙인다. 문자열에 ① ② 금지(design-copy)
   action?: NoticeAction;          // Button secondary md. primary 금지(채움은 창에 하나)
 };
@@ -489,9 +494,10 @@ type EmptyStateProps = {
 |---|---|---|---|---|
 | `inline` | — | `--text-body` `--fg-muted` 한 줄(12px 단독 금지, brief §6.4-3; `fg-faint` 힌트 결함 `A-FEAT-S2`) | `var(--space-6) 0` | 최근 목록 비었을 때 |
 | `panel` | `--text-display`/`--leading-display` 굵기 600 `--fg` | `--leading-read` `--fg-muted` | `var(--space-32) var(--edge)` | 그룹 상자 안(다운로드 목록 비었을 때, 3단계 안내 judgment §2.3-3) |
-| `page` | 같음 | 같음 | 열 세로 가운데 | 로그인 첫 화면(패턴은 `patterns.md`) |
 
-높이는 내용대로다. "남는 높이를 다 쓰되 최소 160"(`A-FEAT-S1`·`A-FEAT-F4`)은 부모 flex가 정하고 EmptyState는 모른다. 스켈레톤과 동시에 보이지 않는다(brief §6.9-5, `frontend`). 제목 요소는 `<h2>`(`<p>`·`<h2>` 혼용 E5 해소).
+높이는 내용대로다. "남는 높이를 다 쓰되 최소 160"(`A-FEAT-S1`·`A-FEAT-F4`)은 부모 flex가 정하고 EmptyState는 모른다. 스켈레톤과 동시에 보이지 않는다(brief §6.9-5, `frontend`). 제목 요소는 `heading`(기본 `<h2>`, `<p>`·`<h2>` 혼용 E5 해소), 클래스 `.empty-title`.
+
+**3단계 배치(UI 개편 DC-23 23-3)**: 단계 `<ol>`은 한 줄에 다 들어가면 가로(`data-layout="row"`, 줄바꿈 없음), 아니면 세로 한 열(`data-layout="column"`, 폭은 내용·가운데)이다. 컴포넌트가 폭·글꼴 준비·항목 크기 변화를 재어 정한다. 항목 안 글은 시작 정렬이고 번호 동그라미는 줄지 않는다(`flex: none`, DF-M01).
 
 ### 2.16 Surface
 
@@ -547,14 +553,14 @@ type BadgeProps = { kind: 'vod' | 'clip' | 'rewind' | 'adult' };
 
 ### 2.20 ProgressBar
 
-**앱 전용**이다(Worker 페이지에는 진행 표시가 없다). **해부**: 트랙 `<div role="progressbar">` + 채움 `.fill`. 채움은 `width: 100%; transform-origin: left; transform: scaleX(var(--p))`, `--p`는 컴포넌트가 Svelte `style:--p={value / 100}` **디렉티브**(CSSOM 설정, CSP `style-src 'self'`에 걸리지 않는다. 속성 문자열 `style="--p: …"`는 CSP가 막으므로 쓰지 않는다)로 쓰는 **허용된 컴포넌트 커스텀 프로퍼티**(foundations 머리글, `design-lint` DL7·DS2. 구간 막대 §2.30도 같은 이름·방식으로 쓴다, ADR-0028). 막대는 `--surface` 위에만 놓는다(다크 `--bg` 위에서는 트랙 `--track`이 보이지 않는다, foundations §2.3).
+**앱 전용**이다(Worker 페이지에는 진행 표시가 없다). **해부**: 트랙 `<div role="progressbar">` + 채움 `.fill`. 채움은 `width: calc(var(--p, 0) * 100%)`(UI 개편 DC-19, 트랙 테두리 안 폭 기준. 전에는 `scaleX`), `--p`는 컴포넌트가 Svelte `style:--p={value / 100}` **디렉티브**(CSSOM 설정, CSP `style-src 'self'`에 걸리지 않는다. 속성 문자열 `style="--p: …"`는 CSP가 막으므로 쓰지 않는다)로 쓰는 **허용된 컴포넌트 커스텀 프로퍼티**(foundations 머리글, `design-lint` DL7·DS2. 구간 막대 §2.30도 같은 이름·방식으로 쓴다, ADR-0028). 막대는 `--surface` 위에만 놓는다(다크 `--bg` 위에서는 트랙 `--track`이 보이지 않는다, foundations §2.3).
 
 **API**
 ```ts
 type ProgressBarProps = NameProps & {
-  value: number | null;            // 0~100 정수(내림). null = 총량 모름
-  state?: 'active' | 'paused' | 'failed' | 'waiting';   // 기본 active
-  valuetext: string;               // 완결 문장. content.md §10의 a11y.progress가 만든다
+  value: number | null;            // 0~100 정수(내림). null = 값 모름
+  state?: 'active' | 'paused' | 'failed';   // 기본 active. waiting은 UI 개편 DC-19에서 지웠다(ADR-0307)
+  valuetext?: string;              // 값 모름(null)일 때만 쓰는 상태 낱말. 확정 막대에는 달지 않는다
 };
 ```
 
@@ -563,12 +569,11 @@ type ProgressBarProps = NameProps & {
 | `active` | `--accent` | 전환 `transform var(--progress-tween) linear`(이징 `linear`는 `ui.css` 글자 상수, foundations §7.1). 값이 **줄면** 전환 없이 즉시(`transition: none` 토글, README D23) |
 | `paused` | `--border-strong`(track 위 3.22 / 4.53) | 일시정지(앱 종료로 멈춘 것도 같다) |
 | `failed` | `--danger`(track 위 4.79 / 3.22) | 실패. 테두리·면을 더 붉히지 않는다(`A-VIS-20` 5겹 → 막대·아이콘·글자 3겹) |
-| `waiting` | `--accent` 줄무늬: `repeating-linear-gradient(-45deg, var(--accent) 0 var(--space-4), transparent var(--space-4) var(--space-8))`, 정지 | 연결 대기·주소 재취득(README D40). 퍼센트 유지, 빨강 없음. 이 값이 원천이고 `patterns.md`는 가리키기만 |
-| `value: null` | 트랙 전체에 같은 줄무늬, 정지 | 총량 모름. "정지가 기본"이라 이동 애니메이션은 없다(P5). 진행 중임은 상태 글자가 말한다 |
+| `value: null`(값 모름) | 트랙 전체에 상태 색 사선 줄무늬 `repeating-linear-gradient(-45deg, <상태 색> 0 var(--space-4), transparent var(--space-4) var(--space-8))`, 정지. active = `--accent`, paused = `--border-strong`, failed = `--danger` | 준비 중 등 값을 모를 때만. "정지가 기본"이라 이동 애니메이션은 없다(P5). 연결 대기·주소 재취득은 값을 알므로 확정 막대 `active`다(README D40을 UI 개편 DC-19 19-1이 대체, ADR-0307). 이 값이 원천이고 `patterns.md`는 가리키기만 |
 
-**치수**: 높이 `--progress-h` 6 [취향], 반경 `--radius-pill`, 트랙 `--track`, `overflow: hidden`, `flex: 1`. `prefers-contrast: more`: `border: 1px solid var(--fg)`(box-sizing으로 높이 유지, foundations §2.5). reduce: `--progress-tween` 1ms(토큰). 막대를 `display: none`으로 숨기지 않는다(`A-PRIM-P3`). forced-colors 매핑(실패 `CanvasText`, 일시정지 `GrayText` [잠정])은 foundations §2.7·§3.
+**치수**: 바깥 높이 `--progress-h` 6 [취향](테두리 포함, `box-sizing: border-box`), 트랙 1px `--border-strong` 테두리(채움은 그 안 4, UI 개편 DC-19 19-2), 반경 `--radius-pill`, 트랙 `--track`, `overflow: hidden`, `flex: 1`. `prefers-contrast: more`: `border: 1px solid var(--fg)`(box-sizing으로 높이 유지, foundations §2.5). reduce: `--progress-tween` 1ms(토큰). 막대를 `display: none`으로 숨기지 않는다(`A-PRIM-P3`). forced-colors 매핑(실패 `CanvasText`, 일시정지 `GrayText` [잠정])은 foundations §2.7·§3.
 
-**접근성**: `aria-valuemin="0" aria-valuemax="100" aria-valuenow={value}`(null이면 생략) `aria-valuetext`. 이름 필수(`A-PRIM-P1` P0). 퍼센트 글자는 막대 바깥 `--pct-w` 칸이 `.num`으로 늘 보인다(C5, `patterns.md` §3.2).
+**접근성**: `aria-valuemin="0" aria-valuemax="100" aria-valuenow={value}`(null이면 생략). `aria-valuetext`는 값 모름일 때만 상태 낱말(UI 개편 DC-19 19-4: 확정 막대는 `aria-valuenow` = 화면 퍼센트만 읽힌다). 이름 필수(`A-PRIM-P1` P0). 퍼센트 글자는 막대 바깥 `--pct-w` 칸이 `.num`으로 늘 보인다(C5, `patterns.md` §3.2).
 ### 2.21 Spinner
 
 **해부**: `<svg aria-hidden="true">` 원 호(3/4) `stroke: currentColor; stroke-width: var(--icon-stroke)` + `vector-effect: non-scaling-stroke`, 회전 `var(--motion-spin) linear infinite`(유일한 `@keyframes`, foundations §7.1). reduce: `@media (prefers-reduced-motion: reduce) { .spinner { animation: none } }`로 회전을 멈추고 정지 호가 남는다(정보 유지, brief §6.6-4).
@@ -791,7 +796,7 @@ Worker: `<a href>`(사이트 링크 규칙, web.md).
 | RadioGroup | 선택 행 `outline: 1px solid Highlight`, 점 `CanvasText` 테두리, 선택 점 `CanvasText` | `--separator`→`--fg` | — |
 | Disclosure·Menu·Dialog·Toast·Surface | 그룹·행 `1px solid CanvasText`, 떠 있는 것(`Menu`·`Dialog`·`Toast`) `2px solid CanvasText`(그림자는 사라진다) | — | 등장·퇴장 1ms(토큰) |
 | Notice | `1px solid CanvasText`, 아이콘은 톤 색을 남기지 않고 `color: inherit`로 곁 글자와 같은 시스템 색(토스트 포함, DC-12 12.1). 톤은 아이콘 모양(ⓘ·⚠·⊗)이 전한다 | 면 유지, 글자 `--fg` | — |
-| ProgressBar | 트랙 `1px solid CanvasText`, 채움 `Highlight`, `paused` 채움 `GrayText` + 오른쪽 `2px solid CanvasText` [잠정], `failed` 채움 `CanvasText`(+ 행의 ⊗), `waiting`·null 줄무늬는 `1px dashed CanvasText` 테두리로 대체(gradient none) | `1px solid var(--fg)` 테두리 | `--progress-tween` 1ms |
+| ProgressBar | 트랙 `1px solid CanvasText`, 채움 `Highlight`, `paused` 채움 `GrayText` + 오른쪽 `2px solid CanvasText` [잠정], `failed` 채움 `CanvasText`(+ 행의 ⊗), 값 모름(null) 무늬는 `forced-color-adjust: none` + `repeating-linear-gradient(-45deg, CanvasText …, Canvas …)`로 시스템 색 줄무늬를 그리고 트랙 테두리는 0(UI 개편 DC-19 19-3, `design-lint` DL8 예외 선택자) | `1px solid var(--fg)` 테두리 | `--progress-tween` 1ms |
 | 토글 단추(`aria-pressed="true"`) | 면 `Highlight` + 글자·아이콘 `HighlightText`(hover·active 포함, 라벨 상자는 primary와 같은 `none` + 시스템 색, ADR-0055). 토글 아이콘 단추(SecretField 보기)는 면·테두리 `Highlight` + 아이콘 `HighlightText`. 보통 모드의 토글 아이콘 단추도 `.btn` 토글처럼 눌림 면 + 1px `--border-strong` 테두리다(꺼짐은 투명 테두리 자리, 두 단서, T11.4) | — | — |
 | 막힌 TextField·Select·꺼진 묶음의 라디오 | 테두리 `GrayText`, 선택 라디오 윤곽·점도 `GrayText`(켜진 것과 경계가 달라야 한다, DC-13 ④) | — | — |
 | Badge·Kbd·FieldRow 라벨 | `1px solid CanvasText`(배지·kbd), 라벨은 `CanvasText` | — | — |

@@ -2,7 +2,7 @@
 // 파일 없음 → 행 글자·단추·처음부터 다시 받는 길, 잠자기 방지 줄. 데이터는 모두 합성이다(jobFixtures).
 import type { Page } from '@playwright/test';
 import type { AuthStatusDto } from '../src/lib/bindings';
-import { err, job, jobStateSet, prog, SAME_PREFIX_TITLES } from '../src/test/jobFixtures';
+import { err, finishedSet, job, jobStateSet, prog, SAME_PREFIX_TITLES } from '../src/test/jobFixtures';
 import { jobRowName } from '../src/test/jobRow';
 import { revealLabel, t } from './copy';
 import { expect, test } from './fixtures';
@@ -221,4 +221,64 @@ test('받는 중 행의 퍼센트 칸은 진행 이벤트를 따라가고 행 �
   await expect(item.locator('.job-pct')).toHaveText('63%');
   await expect(item.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '63');
   expect(await item.getAttribute('aria-label')).toBe(before);
+});
+
+// UI 개편 M17(DC-19·DC-22·DC-52·DC-53·DC-56): 실제 배치에서 본다. 데이터는 합성이다
+test.describe('UI 개편 M17 작업 목록', () => {
+  test('T22.1·T53.5 접힌 완료 그룹: 영역 hidden·미리보기 5행만 보임, 펼치면 전부, 숨은 개수는 단추 안 따로', async ({ app }) => {
+    await app.page.setViewportSize({ width: 1366, height: 900 });
+    await app.open({ jobs: finishedSet(12) });
+    const toggle = app.page.getByRole('button', { name: t('list.group.finished', { n: 12 }) });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle.locator('.disclosure-note')).toHaveText(t('list.group.hiddenCount', { n: 7 }));
+    const panel = app.page.locator(`[id="${await toggle.getAttribute('aria-controls')}"]`);
+    await expect(panel).toBeHidden();
+    await expect(app.page.getByRole('article')).toHaveCount(5);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(panel).toBeVisible();
+    await expect(app.page.getByRole('article')).toHaveCount(12);
+    await expect(toggle.locator('.disclosure-note')).toHaveCount(0);
+  });
+
+  test('T19.7 막대: 값을 알면 valuetext 없음, 값 모름은 상태 낱말, 연결 대기·링크 갱신은 확정 active', async ({ app }) => {
+    await app.page.setViewportSize({ width: 1366, height: 900 });
+    await app.open({ jobs: jobStateSet(false) });
+    for (const title of ['링크를 새로 받는 영상', '연결을 기다리는 영상']) {
+      const bar = row(app.page, title).getByRole('progressbar');
+      await expect(bar).toHaveAttribute('data-state', 'active');
+      await expect(bar).toHaveAttribute('aria-valuenow', /\d+/);
+      await expect(bar).not.toHaveAttribute('aria-valuetext');
+    }
+    const unknown = row(app.page, '준비 중인 영상').getByRole('progressbar');
+    await expect(unknown).not.toHaveAttribute('aria-valuenow');
+    await expect(unknown).toHaveAttribute('aria-valuetext', t('job.status.resolving'));
+  });
+
+  test('T52.6 실패 행: [목록에서 지우기]는 [⋯] 바로 왼쪽 단추, 메뉴는 구분선 하나 뒤 지우는 동작, 아이콘 0', async ({ app }) => {
+    await app.page.setViewportSize({ width: 720, height: 520 });
+    await app.open({ jobs: [job(1, { title: '디스크', status: 'failed', partialBytes: 5, error: err('diskFull') })] });
+    const r = row(app.page, '디스크');
+    const buttons = r.locator('.job-actions button');
+    await expect(buttons.nth(-2)).toHaveText(t('action.remove'));
+    await expect(r.locator('.job-actions button svg')).toHaveCount(1); // [⋯] 아이콘 하나뿐
+    await r.getByRole('button', { name: t('a11y.more', { title: '디스크' }) }).click();
+    const menu = app.page.getByRole('menu');
+    await expect(menu.locator('hr')).toHaveCount(1);
+    await expect(menu.getByRole('menuitem').last()).toHaveText(t('action.restartFresh'));
+    await expect(menu.locator('svg')).toHaveCount(0);
+  });
+
+  test('T56.3 메타 줄: 배지·화질은 제목 아래 줄, 320에서도 제목 칸이 행 폭을 쓴다', async ({ app }) => {
+    await app.page.setViewportSize({ width: 320, height: 640 });
+    const long = '메타 줄 아래로 배지가 내려간 긴 제목 영상';
+    await app.open({ jobs: [job(1, { title: long, status: 'completed', finalBytes: 1 })] });
+    const r = row(app.page, long);
+    const title = await r.locator('.job-title').boundingBox();
+    const meta = await r.locator('.job-meta').boundingBox();
+    const head = await r.locator('.job-head').boundingBox();
+    expect(meta!.y).toBeGreaterThanOrEqual(title!.y + title!.height - 1);
+    // 제목 칸이 배지·화질에 눌리지 않는다(carryover 30: 전에는 17px)
+    expect(title!.width).toBeGreaterThan(head!.width * 0.8);
+  });
 });

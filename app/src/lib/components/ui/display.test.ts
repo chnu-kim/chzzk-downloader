@@ -12,6 +12,7 @@ import SettingsRow from './SettingsRow.svelte';
 import Skeleton from './Skeleton.svelte';
 import Surface from './Surface.svelte';
 import Toolbar from './Toolbar.svelte';
+import { EMPTY_STATE_VARIANT } from './vocab';
 
 const text = (s: string) => createRawSnippet(() => ({ render: () => `<span>${s}</span>` }));
 
@@ -19,18 +20,21 @@ afterEach(() => vi.restoreAllMocks());
 
 describe('ProgressBar', () => {
   it('0~100 정수를 aria-valuenow로, 소수는 내리고, null이면 생략한다', () => {
-    const { unmount } = render(ProgressBar, { value: 58.7, valuetext: '58퍼센트', label: '진행' });
+    const { unmount } = render(ProgressBar, { value: 58.7, valuetext: '받는 중', label: '진행' });
     const bar = screen.getByRole('progressbar', { name: '진행' });
     expect(bar).toHaveAttribute('aria-valuenow', '58');
-    expect(bar).toHaveAttribute('aria-valuetext', '58퍼센트');
+    // 값을 아는 막대는 valuetext가 없다(aria-valuenow만, UI 개편 DC-19 ⑤ T19.3)
+    expect(bar).not.toHaveAttribute('aria-valuetext');
     expect(bar).toHaveAttribute('aria-valuemin', '0');
     expect(bar).toHaveAttribute('aria-valuemax', '100');
     expect(bar).toHaveAttribute('data-state', 'active');
     expect(bar.querySelector<HTMLElement>('.fill')!.style.getPropertyValue('--p')).toBe('0.58');
     unmount();
-    render(ProgressBar, { value: null, valuetext: '총량을 몰라요', label: '진행' });
+    render(ProgressBar, { value: null, valuetext: '준비 중', label: '진행' });
     const unknown = screen.getByRole('progressbar');
     expect(unknown).not.toHaveAttribute('aria-valuenow');
+    // 값 모름은 상태 낱말을 valuetext로
+    expect(unknown).toHaveAttribute('aria-valuetext', '준비 중');
     expect(unknown.querySelector<HTMLElement>('.fill')!.style.getPropertyValue('--p')).toBe('');
   });
 
@@ -125,7 +129,6 @@ describe('EmptyState', () => {
     });
     const root = container.querySelector('.empty')!;
     expect(root).not.toHaveClass('empty-inline');
-    expect(root).not.toHaveClass('empty-page');
     expect(screen.getByRole('heading', { level: 2, name: '제목' })).toBeInTheDocument();
     expect(within(root as HTMLElement).getByText('본문')).toBeInTheDocument();
     const items = within(container.querySelector('ol.steps') as HTMLElement).getAllByRole('listitem');
@@ -136,9 +139,27 @@ describe('EmptyState', () => {
     expect(onclick).toHaveBeenCalledOnce();
   });
 
+  // T23.1(UI 개편 DC-23 23-1): 변형은 inline·panel 둘, page는 타입 오류
+  it('변형은 inline·panel 둘이고 page는 컴파일되지 않는다', () => {
+    expect(EMPTY_STATE_VARIANT).toEqual(['inline', 'panel']);
+    // @ts-expect-error page 변형은 없다
+    const { unmount } = render(EmptyState, { variant: 'page', title: 't', children: text('b') });
+    unmount();
+  });
+
+  it('panel 제목 단계는 heading으로 준다(홈 목록은 h3)', () => {
+    render(EmptyState, { title: '제목', heading: 'h3', children: text('b') });
+    expect(screen.getByRole('heading', { level: 3, name: '제목' })).toBeInTheDocument();
+  });
+
+  it('본문이 없으면 문단을 그리지 않는다', () => {
+    const { container } = render(EmptyState, { title: '제목', steps: ['하나'] });
+    expect(container.querySelector('.empty > p')).toBeNull();
+  });
+
   it('variant 클래스를 붙이고 steps·action이 없으면 그리지 않는다', () => {
-    const { container, unmount } = render(EmptyState, { variant: 'page', title: 't', children: text('b') });
-    expect(container.querySelector('.empty')).toHaveClass('empty-page');
+    const { container, unmount } = render(EmptyState, { variant: 'panel', title: 't', children: text('b') });
+    expect(container.querySelector('.empty')).toHaveClass('empty-panel');
     expect(container.querySelector('ol')).toBeNull();
     expect(screen.queryByRole('button')).toBeNull();
     unmount();

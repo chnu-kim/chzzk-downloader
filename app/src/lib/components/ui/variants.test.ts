@@ -55,7 +55,7 @@ const GHOST_ALLOWED: Record<string, [number, string]> = {
   'lib/components/receive/RangeEditor.svelte': [1, '도구 줄 토글 [구간 반복하기](aria-pressed)'],
   'lib/components/receive/RecentList.svelte': [1, '최근 목록 행 [다시 열기](목록 행 동작, X1)'],
   'lib/components/jobs/JobList.svelte': [1, '작업 목록 머리 [완료 항목 지우기](목록 전체 동작 = 도구 줄, X1)'],
-  'lib/components/jobs/JobItem.svelte': [2, '작업 행 동작 묶음(상태별 동작·[취소])'],
+  'lib/components/jobs/JobItem.svelte': [3, '작업 행 동작 묶음(상태별 동작·나가기 [취소]·[목록에서 지우기], UI 개편 DC-52)'],
 };
 
 describe('단추 변형(T14.7)', () => {
@@ -125,12 +125,16 @@ describe('단추 변형(T14.7)', () => {
     expect(read('lib/components/jobs/JobList.svelte')).toMatch(/secondary=\{\{ id: 'confirm', label: t\('dialog\.cancel\.confirm'\), tone: 'danger'/);
   });
 
-  it('작업 행 [취소]는 tone을 받지 않는다(neutral, 개정 4). 메뉴 [목록에서 지우기] danger는 DC-52로 넘김', () => {
+  it('작업 행 [취소]·[목록에서 지우기]는 tone을 받지 않고(neutral, 개정 4), 메뉴 톤은 jobActionTone 한 곳이 정한다(DC-52 ⑦)', () => {
     const item = read('lib/components/jobs/JobItem.svelte');
     const cancel = openTags(item, 'Button').find((a) => /onaction\('cancel'\)/.test(a));
-    expect(cancel).toBeDefined();
-    expect(cancel).not.toMatch(/\btone=/);
-    // 넘김 표시: 메뉴 항목 하나만 남아 있다(DC-52가 지운다)
-    expect(item.match(/'danger' as const/g) ?? []).toHaveLength(1);
+    const remove = openTags(item, 'Button').find((a) => /onaction\('remove'\)/.test(a));
+    for (const tag of [cancel, remove]) {
+      expect(tag).toBeDefined();
+      expect(tag).not.toMatch(/\btone=/);
+    }
+    // 메뉴 [목록에서 지우기] danger(옛 'danger' as const)는 없어졌다
+    expect(item).not.toMatch(/'danger' as const/);
+    expect(item).toMatch(/tone: jobActionTone\(a\)/);
   });
 });

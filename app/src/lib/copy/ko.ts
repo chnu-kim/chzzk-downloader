@@ -168,6 +168,8 @@ export const ko = {
   'list.group.queued': '대기 중 {n}',
   'list.group.stopped': '받다 만 {n}',
   'list.group.finished': '완료 {n}',
+  // 접힌 완료 그룹 펼침 단추의 숨은 개수(접힌 동안만, UI 개편 DC-53 R53-3 C-53-1)
+  'list.group.hiddenCount': '{n}개 더 보기',
   // 주어 낱말은 `settings.keepAwake`와 같은 '컴퓨터'(UI 개편 DC-58, design-copy가 확인한다)
   'power.keepingAwake': '다운로드하는 동안 컴퓨터가 잠들지 않아요',
 
@@ -205,6 +207,8 @@ export const ko = {
   'job.phase.recording': '녹화 중',
   'job.live.running': '녹화 중 · {span} · {received}',
   'job.live.gaps': '놓친 조각 {n}',
+  // 놓친 조각 풀이(녹화 행 본문 줄, 놓친 조각 ≥ 1일 때만, UI 개편 DC-19 ⑦ C-19-1)
+  'job.live.gaps.help': '연결이 끊긴 동안의 방송 일부가 녹화에서 빠졌어요.',
   'job.live.stopping': '녹화를 마치는 중',
   'job.live.partial.body': '방송이 끊겨 이어 붙일 수 없어요. 이어받기를 누르면 받은 부분까지 저장해요.',
   'job.live.end.ended.body': '방송이 끝나 녹화를 마쳤어요.',
@@ -223,7 +227,6 @@ export const ko = {
   'job.resumedFrom': '{size}부터 이어받음',
 
   // 접근성 라벨 합성(content.md §10): 대상 먼저, 동작 뒤. 템플릿 안 합성 금지
-  'a11y.progress': '{percent}퍼센트 받았어요. {remaining}',
   'a11y.more': '‘{title}’ 더 보기',
   'a11y.jobStatus': '‘{title}’: {status}',
   'a11y.jobProgress': '‘{title}’: {status}, {percent}퍼센트',

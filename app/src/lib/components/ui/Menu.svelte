@@ -6,8 +6,13 @@
     id: string;
     label: string;
     icon?: IconName;
-    /** danger: 파괴 동작("목록에서 지우기"). 글자가 danger이고 맨 아래, 위에 선 */
+    /** danger: 확인 없이 되돌릴 수 없는 동작("처음부터 다시 받기"). 글자가 danger이고 지우는 동작 묶음에 든다 */
     tone?: 'neutral' | 'danger';
+    /**
+     * 지우는 동작 묶음(UI 개편 DC-52 ⑤): 맨 아래에 모이고 묶음 위에 구분선 하나. danger 항목은 늘 이 묶음이다.
+     * 톤과 따로인 까닭: [목록에서 지우기]는 neutral(확인·되돌리기가 있다)이어도 지우는 동작이다
+     */
+    separated?: boolean;
     disabled?: boolean;
     onclick: () => void;
   }
@@ -51,11 +56,9 @@
   let list: HTMLElement | null = $state(null);
   let placement = $state<'bottom' | 'top'>('bottom');
 
-  // 위험 항목은 맨 아래로(components.md §2.9)
-  const ordered = $derived([
-    ...items.filter((i) => i.tone !== 'danger'),
-    ...items.filter((i) => i.tone === 'danger'),
-  ]);
+  // 지우는 동작 묶음은 맨 아래로(components.md §2.9, DC-52 ⑤). 묶음 안 순서는 받은 그대로
+  const grouped = (i: MenuItem) => i.separated === true || i.tone === 'danger';
+  const ordered = $derived([...items.filter((i) => !grouped(i)), ...items.filter(grouped)]);
 
   function entries(): HTMLElement[] {
     return list ? [...list.querySelectorAll<HTMLElement>('[role="menuitem"]')] : [];
@@ -119,11 +122,18 @@
     }
   }
 
+  /** 메뉴 패널이 창 가장자리와 띄울 최소 간격(px, --space-8과 같은 값) */
+  const MENU_VIEW_MARGIN = 8;
+
   // 창 밖으로 나가면 위로 뒤집는다(JS 측정). 등장 전환은 enterMotion
   function place(panel: HTMLElement) {
     const rect = panel.getBoundingClientRect();
     const triggerRect = el?.getBoundingClientRect();
     if (triggerRect && rect.bottom > window.innerHeight && triggerRect.top - rect.height >= 0) placement = 'top';
+    // 트리거 오른쪽 끝에 맞춘 패널이 창 왼쪽 밖으로 나가면(아주 크게 320, carryover 45) 창 안으로 민다.
+    // 오른쪽 여백을 넘지 않는 만큼만 민다. CSSOM 직접 설정이라 CSP style-src에 걸리지 않는다(EditorTimeline과 같은 방식)
+    const shift = Math.min(MENU_VIEW_MARGIN - rect.left, window.innerWidth - MENU_VIEW_MARGIN - rect.right);
+    if (rect.left < MENU_VIEW_MARGIN && shift > 0) panel.style.right = `${-shift}px`;
     return enterMotion(panel);
   }
 
@@ -165,7 +175,7 @@
       {@attach place}
     >
       {#each ordered as item, i (item.id)}
-        {#if item.tone === 'danger' && i > 0 && ordered[i - 1].tone !== 'danger'}
+        {#if grouped(item) && i > 0 && !grouped(ordered[i - 1])}
           <hr class="menu-separator" />
         {/if}
         <button

@@ -700,7 +700,8 @@
   margin-top: var(--gap-label);
   padding: 0;
 }
-/* group: 목록 그룹 머리(caption 600 muted, 상자 없음). 머리 줄이 토글이고 삼각형은 왼쪽. 패널은 호출부의 그룹 상자다 */
+/* group: 목록 그룹 머리(caption 600 muted, 상자 없음). 머리 줄이 토글이고 삼각형은 왼쪽. 패널은 호출부의 그룹 상자다.
+   닫히면 패널은 hidden이다(UI 개편 DC-22 22-1). 덧붙임 글(숨은 개수)은 제목과 다른 요소라 좁으면 통째로 다음 줄로 간다(DC-53) */
 .disclosure-group > .disclosure-head {
   margin: 0;
   font-size: var(--text-caption);
@@ -711,8 +712,11 @@
 }
 .disclosure-toggle {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-4);
+  gap: 0 var(--space-4);
+  max-width: 100%;
+  text-align: start;
   min-height: var(--control-h-sm);
   padding: 0;
   border: 0;
@@ -730,8 +734,14 @@
 .disclosure-toggle:active {
   color: var(--fg);
 }
-.disclosure-group-panel {
+.disclosure-group > .disclosure-head + * {
   margin-top: var(--gap-label);
+}
+.disclosure-note {
+  white-space: nowrap;
+  font-weight: var(--weight-regular);
+  /* 제목 끝 숫자(완료 12)와 숨은 개수(7개 더 보기)가 "127개"로 붙어 읽히지 않게 띄운다(아주 크게 320 캡처) */
+  margin-inline-start: var(--space-4);
 }
 
 /* ---------- 메뉴 ---------- */
@@ -1094,7 +1104,7 @@
 .empty {
   text-align: center;
 }
-.empty > h2 {
+.empty > .empty-title {
   margin: 0;
   font-size: var(--text-display);
   line-height: var(--leading-display);
@@ -1109,8 +1119,7 @@
 .empty > .btn {
   margin-top: var(--space-16);
 }
-.empty-panel,
-.empty-page {
+.empty-panel {
   padding: var(--space-32) var(--edge);
 }
 .empty-inline {
@@ -1131,14 +1140,35 @@
   list-style: none;
   counter-reset: step;
 }
+/* 3단계(UI 개편 DC-23 23-3): 한 줄에 다 들어가면 가로 한 줄, 아니면 세로 한 열(2+1 금지). EmptyState가 재서 data-layout을 붙인다.
+   세로일 때 덩어리는 가운데, 항목은 왼쪽 정렬이고 읽는 순서는 1→2→3 그대로다 */
+.empty > .steps[data-layout="row"] {
+  flex-wrap: nowrap;
+}
+.empty > .steps[data-layout="row"] > li {
+  flex: none;
+  white-space: nowrap;
+}
+.empty > .steps[data-layout="column"] {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+}
 .empty > .steps > li {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-6);
+  min-width: 0;
+  text-align: start;
   counter-increment: step;
 }
+/* 번호 배지는 줄지 않고 첫 줄 위에 붙는다(DF-M01: 아주 크게 320에서 눌려 타원이 되고 여러 줄 가운데에 붙었다) */
 .empty > .steps > li::before {
   content: counter(step);
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1422,22 +1452,24 @@
   visibility: hidden;
 }
 
+/* 진행 막대(UI 개편 DC-19): 트랙은 1px --border-strong 테두리 상자이고 바깥 높이가 --progress-h다(③). 채움은 테두리 안쪽
+   (높이 = --progress-h − 2px)이고 폭이 값이다: scaleX로 그리면 끝 테두리·무늬까지 눌린다(DF-80). 색은 작업 상태(②).
+   글자 크기를 키워도 두께는 그대로다(개정 9) */
 .progress {
   box-sizing: border-box;
   flex: 1 1 auto;
   min-width: 0;
   height: var(--progress-h);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-pill);
   background: var(--track);
   overflow: hidden;
 }
 .progress > .fill {
-  width: 100%;
+  width: calc(var(--p, 0) * 100%);
   height: 100%;
   background: var(--accent);
-  transform-origin: left;
-  transform: scaleX(var(--p, 0));
-  transition: transform var(--progress-tween) linear;
+  transition: width var(--progress-tween) linear;
 }
 .progress[data-instant] > .fill {
   transition: none;
@@ -1448,12 +1480,17 @@
 .progress[data-state="failed"] > .fill {
   background: var(--danger);
 }
-.progress[data-state="waiting"] > .fill {
-  background: repeating-linear-gradient(-45deg, var(--accent) 0 var(--space-4), transparent var(--space-4) var(--space-8));
-}
+/* 값 모름(①): 움직이지 않는 사선 무늬, 폭 전체, 상태 색 */
 .progress:not([aria-valuenow]) > .fill {
+  width: 100%;
   background: repeating-linear-gradient(-45deg, var(--accent) 0 var(--space-4), transparent var(--space-4) var(--space-8));
-  transform: none;
+  transition: none;
+}
+.progress[data-state="paused"]:not([aria-valuenow]) > .fill {
+  background: repeating-linear-gradient(-45deg, var(--border-strong) 0 var(--space-4), transparent var(--space-4) var(--space-8));
+}
+.progress[data-state="failed"]:not([aria-valuenow]) > .fill {
+  background: repeating-linear-gradient(-45deg, var(--danger) 0 var(--space-4), transparent var(--space-4) var(--space-8));
 }
 @media (prefers-contrast: more) {
   .progress {
@@ -1707,6 +1744,11 @@
   .notice {
     border: 1px solid CanvasText;
   }
+  /* 펼침 테두리는 section 변형에만(UI 개편 DC-22 22-2): inline은 어느 모드에서도 상자가 없다. 테두리를 두면 안쪽 미리보기 상자와
+     이중선이 되고 '자세히' 글자가 왼쪽 변에 붙었다(DF-05) */
+  .disclosure-inline {
+    border: 0;
+  }
   .notice-row {
     border: 0;
   }
@@ -1788,10 +1830,13 @@
   .progress[data-state="failed"] > .fill {
     background: CanvasText;
   }
-  .progress[data-state="waiting"] > .fill,
+  /* 값 모름 무늬(DC-19 ④): 강제 색이 사선을 지우지 않게 이 채움만 작성자 색을 남기고 시스템 색 줄·바탕으로 그린다 */
   .progress:not([aria-valuenow]) > .fill {
-    background: Canvas;
-    border: 1px dashed CanvasText;
+    forced-color-adjust: none;
+    /* none인 상자에 작성자 글자색이 남지 않게 시스템 색으로(forced-text/system-only) */
+    color: CanvasText;
+    background: repeating-linear-gradient(-45deg, CanvasText 0 var(--space-4), Canvas var(--space-4) var(--space-8));
+    border: 0;
   }
   /* Skeleton은 테두리 상자가 아니라 채운 면이다(DC-24 24-1): GrayText 테두리는 꺼진 컨트롤로, CanvasText 테두리는 입력칸으로 읽힌다.
      작성자가 준 시스템 색은 forced에서도 그대로라 forced-color-adjust 없이 채운다(DL8·G-A11Y-OS3, 스위치 손잡이와 같은 방식) */

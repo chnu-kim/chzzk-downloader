@@ -1,6 +1,6 @@
 <script lang="ts">
   // 다운로드 목록 행(docs/design/system/patterns.md §3.2·§10.3·§14.3). `job`과 `progress`만 보고 그리고, 동작은 전부 `onaction`으로 올린다.
-  // 세로로 제목 줄 · 막대 줄 · 상태 줄(명사형 조각) · 본문 줄(해요체 한 문장) · 동작 줄이 쌓인다. 상태 레일은 없다(ADR-0003):
+  // 세로로 제목 줄 · 메타 줄(종류 배지 · 화질) · 막대 줄 · 상태 줄(명사형 조각) · 본문 줄(해요체 한 문장) · 동작 줄이 쌓인다(UI 개편 DC-51·DC-56). 상태 레일은 없다(ADR-0003):
   // 상태는 막대 색 + 아이콘 + 글자 세 겹으로 말한다(색만으로 말하지 않는다).
   import type { JobDto, ProgressDto } from '../../bindings';
   import { t } from '../../copy/ko';
@@ -11,8 +11,9 @@
     bodyLine,
     cancelLabel,
     failedCopy,
-    jobActionIcon,
     jobActionLabel,
+    jobActionTone,
+    MENU_DESTRUCTIVE,
     jobButtons,
     isWaitingNetwork,
     jobSpeech,
@@ -23,6 +24,7 @@
     type JobAction,
     type JobBlock,
   } from '../../jobs';
+  import { jobs } from '../../stores/jobs.svelte';
   import { kindTone } from '../../receive';
   import { auth } from '../../stores/auth.svelte';
   import { platform } from '../../stores/platform.svelte';
@@ -34,7 +36,6 @@
   import Menu from '../ui/Menu.svelte';
   import Notice from '../ui/Notice.svelte';
   import ProgressBar from '../ui/ProgressBar.svelte';
-  import type { ProgressState } from '../ui/vocab';
 
   interface Props {
     job: JobDto;
@@ -106,10 +107,39 @@
     return () => clearInterval(timer);
   });
   const base = $derived(sizeBaseOf(platform.os));
+  // 남은 양 다시 맞춤 중이면 크기 글은 받은 양 한 값만이다(DC-19 ⑥)
+  const calibrating = $derived(jobs.state.calib.has(job.id));
   const parts = $derived(
-    statusParts(job, progress, { ahead, runStartedAt, base, waitingSince, now: waiting ? now : undefined }),
+    statusParts(job, progress, { ahead, runStartedAt, base, waitingSince, now: waiting ? now : undefined, calibrating }),
   );
-  const buttons = $derived(jobButtons(job, progress, cookiesEnabled, block, naverCookiesSaved, cookiesAtFailure));
+  /**
+   * 제목이 실제로 잘렸는가(DC-56 R56-2): 기본 배율에서 2줄 말줄임이 걸렸을 때만 포인터 툴팁과 [⋯] › [제목 전체 보기]가 있다.
+   * 창·글자 크기가 바뀌면 다시 잰다(글자 크게·아주 크게는 줄 제한이 없어 잘리지 않는다)
+   */
+  let titleTruncated = $state(false);
+  function measureTitle(el: HTMLElement) {
+    // 툴팁(title)은 잘렸을 때만 DOM에 직접 단다(clipTitle과 같은 규칙: 포인터 편의뿐, 글은 이미 화면·접근 이름에 있다)
+    const check = () => {
+      titleTruncated = el.scrollHeight > el.clientHeight + 1;
+      if (titleTruncated) el.setAttribute('title', el.textContent?.trim() ?? '');
+      else el.removeAttribute('title');
+    };
+    check();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }
+  const buttons = $derived(
+    jobButtons(job, progress, cookiesEnabled, block, naverCookiesSaved, cookiesAtFailure, titleTruncated),
+  );
+  // 잘림이 풀리면 펼친 전체 제목도 걷는다(메뉴에 닫을 길이 없어진다)
+  $effect(() => {
+    if (!titleTruncated) titleOpen = false;
+  });
+  /** 다시 줄 세우는 중(DF-X16): 그 단추는 눌린 채 막힌다 */
+  const requeueing = $derived(jobs.requeueing.has(job.id));
+  const REQUEUE: readonly JobAction[] = ['resume', 'retry', 'restartFresh', 'overwrite'];
   const cancel = $derived(cancelLabel(job, progress));
   // notOwnContent 제목은 맡은 채널 수로 넓어진다(카드와 같은 규칙, content.md §15.2)
   const err = $derived(
@@ -133,19 +163,17 @@
     if (!err) detailOpen = false;
   });
 
+  // 메뉴 항목: 아이콘 없음(DC-52 ⑥), 보기 → 복사 → 구분선 → 지우는 동작(⑤), [처음부터 다시 받기]만 danger(⑦)
   const menuItems = $derived(
     buttons.menu.map((a) => ({
       id: a,
       label: jobActionLabel(a, platform.os),
-      icon: jobActionIcon(a),
-      tone: a === 'remove' ? ('danger' as const) : ('neutral' as const),
+      tone: jobActionTone(a),
+      separated: MENU_DESTRUCTIVE.includes(a),
+      disabled: REQUEUE.includes(a) && requeueing,
       onclick: () =>
         a === 'showTitle' ? (titleOpen = !titleOpen) : a === 'showDetail' ? (detailOpen = !detailOpen) : onaction(a),
     })),
-  );
-  // barView는 tone·striped로 말한다. ProgressBar는 state 넷이다.
-  const barState = $derived<ProgressState>(
-    !bar ? 'active' : bar.striped ? 'waiting' : bar.tone === 'danger' ? 'failed' : bar.tone === 'muted' ? 'paused' : 'active',
   );
 
   // IME 조합 중의 키는 항목이 받지 않는다(DX6). 안쪽 버튼·메뉴의 키는 목록이 걸러 낸다
@@ -177,16 +205,20 @@
   onfocusin={onfocus}
   onpointerdown={onpointer}
 >
+  <!-- 제목 줄은 제목만(DC-56 R56-3). 잘렸을 때만 포인터 툴팁이 전체 제목이다(R56-2) -->
   <div class="job-head">
-    <span class="job-title">{job.title}</span>
-    <Badge kind={tone} />
-    <span class="job-quality num ellipsis">{qualityText(job)}</span>
+    <span class="job-title clamp-2" {@attach measureTitle}>{job.title}</span>
   </div>
+  <!-- 메타 줄: 종류 배지 → 화질(· 구간 또는 오디오만). 모든 상태에서 같은 자리, 좁으면 줄을 바꾼다(말줄임 없음) -->
+  <p class="job-meta">
+    <Badge kind={tone} />
+    <span class="job-quality num">{qualityText(job)}</span>
+  </p>
 
   {#if bar}
     <div class="job-bar">
       <!-- 준비 중은 value = null 막대다(행 안에는 스피너를 두지 않는다, P-8) -->
-      <ProgressBar value={bar.value} state={barState} valuetext={bar.valueText} label={job.title} />
+      <ProgressBar value={bar.value} state={bar.state} valuetext={bar.valueText ?? undefined} label={job.title} />
       <span class="job-pct num">{bar.percent ?? ''}</span>
     </div>
   {/if}
@@ -225,13 +257,20 @@
 
   <!-- fit-row: 라벨이 줄 폭보다 긴 단추는 라벨 안에서 줄을 바꾼다. 아주 크게 320 원문 펼친 행의 [문제 보고용 정보 복사]가
        행 왼쪽 변 밖으로 나갔다(M8 리뷰 D5 촬영, ui.css .fit-row) -->
+  <!-- 동작 줄(DC-52): 오른쪽 끝부터 [⋯] → 나가기([취소]·[목록에서 지우기]) → 고정 동작 → 조건 동작(맨 왼쪽). 아이콘 없음(⑥) -->
   <div class="job-actions fit-row">
     {#each buttons.primary as a (a)}
-      <Button variant="ghost" size="sm" icon={jobActionIcon(a)} tabindex={innerTab} onclick={() => onaction(a)}>
+      <Button
+        variant="ghost"
+        size="sm"
+        tabindex={innerTab}
+        loading={REQUEUE.includes(a) && requeueing}
+        onclick={() => onaction(a)}
+      >
         {#if a === 'copyReport'}<CopyLabel label={jobActionLabel(a, platform.os)} copied={reportCopied} />{:else}{jobActionLabel(a, platform.os)}{/if}
       </Button>
     {/each}
-    {#if buttons.cancel}
+    {#if buttons.exit === 'cancel'}
       <Button
         variant="ghost"
         size="sm"
@@ -240,6 +279,10 @@
         onclick={() => onaction('cancel')}
       >
         {cancel.label}
+      </Button>
+    {:else if buttons.exit === 'remove'}
+      <Button variant="ghost" size="sm" tabindex={innerTab} onclick={() => onaction('remove')}>
+        {jobActionLabel('remove', platform.os)}
       </Button>
     {/if}
     <span class="job-more">
@@ -268,29 +311,29 @@
   }
 
   .job-head {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-4);
     min-width: 0;
   }
-  /* 제목은 2줄까지 보여 끝에서 갈리는 "1부/2부"를 구별한다. 종류 배지는 제목 뒤 */
+  /* 제목은 기본 배율에서 2줄까지 보여 끝에서 갈리는 "1부/2부"를 구별한다(.clamp-2: 글자 크게·아주 크게는 제한 없음, DC-56 R56-2).
+     제목 폭 = 행 내용 폭(배지·화질은 메타 줄로 내려갔다) */
   .job-title {
-    display: -webkit-box;
-    flex: 0 1 auto;
     min-width: 0;
-    overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
     overflow-wrap: anywhere;
     line-height: var(--leading-body);
   }
-  .job-quality {
-    flex: none;
-    max-width: 50%;
-    margin-inline-start: auto;
-    padding-inline-start: var(--space-8);
+  /* 메타 줄(DC-56 R56-3): 배지 → 화질, 흐린 글자, 좁으면 줄바꿈(말줄임 없음) */
+  .job-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-4) var(--space-8);
+    margin: 0;
+    min-width: 0;
     color: var(--fg-muted);
+    line-height: var(--leading-body);
+  }
+  /* 화질·구간 표기는 한 덩어리 숫자(하네스 ONE_LINE span.num): 메타 줄 안에서 배지 다음 줄로 내려갈 뿐 안에서 감기지 않는다 */
+  .job-quality {
+    white-space: nowrap;
   }
 
   .job-bar {
@@ -309,7 +352,7 @@
     font-weight: var(--weight-regular);
   }
 
-  /* 상태 줄: 명사형 조각, 말줄임 */
+  /* 상태 줄·오류 제목·막힌 이유: 줄을 바꾸고 말줄임하지 않는다(DC-56 R56-1, 상한 없음. 툴팁을 전체 글의 유일한 길로 쓰지 않는다) */
   .job-line {
     margin: 0;
     line-height: var(--leading-body);
@@ -317,9 +360,7 @@
   .job-status {
     display: block;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
     color: var(--fg-muted);
   }
 

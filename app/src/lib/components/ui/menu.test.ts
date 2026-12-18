@@ -134,6 +134,26 @@ describe('Menu 위치', () => {
     expect(screen.getByRole('menu')).not.toHaveAttribute('data-placement');
     spy.mockRestore();
   });
+
+  // carryover 45: 아주 크게 320에서 패널 왼쪽 변이 창 밖(x<0)으로 나갔다
+  it('왼쪽 창 밖으로 나가면 오른쪽 여백을 넘지 않는 만큼 창 안으로 민다, 들어가면 그대로', async () => {
+    const box = (left: number, width: number) => ({ top: 0, bottom: 10, height: 10, left, right: left + width, width, x: left, y: 0, toJSON: () => ({}) }) as DOMRect;
+    const w = window.innerWidth;
+    let panel = box(-10, w - 18);
+    const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return this.getAttribute('role') === 'menu' ? panel : box(w - 40, 24);
+    });
+    const user = userEvent.setup();
+    render(Menu, { label: '더 보기', items: [{ id: 'a', label: 'a', onclick: () => {} }] });
+    await user.click(screen.getByRole('button', { name: '더 보기' }));
+    // 왼쪽 -10 → 8로 18 민다(오른쪽 끝 w - 28 + 18 = w - 10 ≤ w - 8)
+    expect(screen.getByRole('menu').style.right).toBe('-18px');
+    await user.keyboard('{Escape}');
+    panel = box(20, 100);
+    await user.click(screen.getByRole('button', { name: '더 보기' }));
+    expect(screen.getByRole('menu').style.right).toBe('');
+    spy.mockRestore();
+  });
 });
 
 describe('Menu 스크롤', () => {

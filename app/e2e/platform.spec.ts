@@ -89,7 +89,7 @@ test('연결 대기: 줄무늬 막대·퍼센트 유지·경과 시간, 1분 넘
 
   await app.ctl((c, gb) => c.progress(1, 2 * gb, 4 * gb, 'waitingNetwork'), GB);
   await expect(item.getByText(t('job.waitingNetwork.body'))).toBeVisible();
-  await expect(item.getByRole('progressbar')).toHaveAttribute('data-state', 'waiting');
+  await expect(item.getByRole('progressbar')).toHaveAttribute('data-state', 'active');
   // 퍼센트는 뒤로 가지 않는다(P-4): 처음 보인 57%가 바닥이라 2GiB/4GiB(50%)로 줄어도 57%를 유지한다
   await expect(item).toContainText('57%');
   await expect(item).not.toContainText(/\/s|남음/);

@@ -509,7 +509,7 @@
 | (신설, RE-3) `rangeEditor.uncoupled.body` | — | `rangeEditor.uncoupled.body` **이 영상은 타임라인과 칸으로만 구간을 고를 수 있어요.** | 네이티브 m3u8·mp4 대체 경로 안내(안내 줄 자리). W1: 화면의 이름은 "타임라인"이고 "막대"는 쓰지 않는다 |
 | (신설, RE-3) `rangeEditor.noLength.body` | — | `rangeEditor.noLength.body` **영상 길이를 몰라 타임라인을 그릴 수 없어요. 영상을 보면 타임라인이 나와요.** | meta 길이를 모르고 영상이 아직 붙기 전의 한 줄 |
 | (신설, RE-4) `rangeEditor.timeline.help` | — | `rangeEditor.timeline.help` **휠로 앞뒤로 움직이고 {mod}+휠로 확대해요.** | 타임라인 안내 줄 첫 문장. `{mod}`는 `shortcutText(os, 'zoomMod')`(macOS ⌘, 그 밖 Ctrl, DC9: 기호를 deck에 박지 않는다). 둘째 문장은 기존 `range.help`를 따로 붙인다(조각 결합이 아니라 두 문장) |
-| (신설, RE-4) `rangeEditor.timeline.keys` | — | `rangeEditor.timeline.keys` **{zoomIn}·{zoomOut} 키나 눈금 두 번 누르기로 확대·축소하고 {fit} 키로 전체를 봐요.** | 안내 줄 셋째 문장(확대 키를 찾을 길). 키 글자는 `platform.ts` `EDITOR_KEYS` 상수를 자리표시로 넣는다(DC9). 좁은 레이아웃에서도 숨기지 않는다 |
+| (신설, RE-4) `rangeEditor.timeline.keys` | — | `rangeEditor.timeline.keys` **{zoomIn} 키나 눈금 두 번 누르기로 확대하고, {zoomOut} 키로 축소하고, {fit} 키로 전체를 봐요.** | 안내 줄 셋째 문장(확대 키를 찾을 길). 키 글자는 `platform.ts` `EDITOR_KEYS` 상수를 자리표시로 넣고 키마다 kbd 칩 하나로 그린다(DC9, UI 개편 M15 C-47-2·DF-27: '+·-' 붙은 표기를 키마다 따로). 좁은 레이아웃에서도 숨기지 않는다 |
 | (신설, RE-4) `rangeEditor.track.video.label` / `rangeEditor.track.audio.label` | — | **영상** / **소리** | 타임라인 이름 칸(장식, `aria-hidden`) |
 | (신설, RE-4) `rangeEditor.fit.label` | — | `rangeEditor.fit.label` **전체 보기** | 확대했을 때만 있는 아이콘 단추의 이름. 툴팁은 `shortcut.hint.label`로 "전체 보기(0)" |
 | (신설, RE-4) `rangeEditor.viewport.label` / `rangeEditor.viewport.value.label` | — | **보이는 범위** / **{from}부터 {to}까지** | 범위 막대(`role="scrollbar"`)의 이름과 `aria-valuetext` |
@@ -518,6 +518,7 @@
 | (신설, RE-5) `rangeEditor.toStart.label` / `rangeEditor.toEnd.label` | — | **구간 처음으로 가기** / **구간 끝으로 가기** | 아이콘 단추의 이름·툴팁. 기본형 "-기"(§5.1, 시안의 "구간 처음으로"를 고침). 단축키 없음 |
 | (신설, RE-5) `rangeEditor.back.label` / `rangeEditor.forward.label` | — | **{n}초 뒤로 가기** / **{n}초 앞으로 가기** | 아이콘 단추. 숫자는 `{n}`(W5, `SEEK_STEP_SECS` 5). 툴팁은 `shortcut.hint.label`로 "5초 뒤로 가기(←)" |
 | (신설, RE-5) `rangeEditor.now.label` | — | `rangeEditor.now.label` **지금 위치: {time}** | 조작 줄 왼쪽 칸의 숨은 글자(`.sr-only`). 보이는 시각은 `aria-hidden`이다 |
+| (신설, UI 개편 M15 C-44-1) `rangeEditor.mute.label` | — | `rangeEditor.mute.label` **소리 끄기** | 조작 줄 음소거 토글의 이름·툴팁(새 용어, c§5.1 기본형 `-기`). 상태와 무관한 고정 라벨이고 켜짐·꺼짐은 `aria-pressed`가 말한다(DC-44) |
 | (신설, RE-4) `shortcut.hint.label` | — | `shortcut.hint.label` **{label}({key})** | 단축키가 있는 아이콘 단추의 툴팁. 괄호는 앞말에 붙인다(§6.5) |
 | `job.phase.recording` | — | **녹화 중** | ADR-0025. 낭독용 낱말(`statusWord`) |
 | `job.live.running` | — | **녹화 중 · {span} · {received}** | ADR-0025. 길이를 모르므로 막대·퍼센트·남은 시간이 없다. `{span}`은 `formatSpan` |

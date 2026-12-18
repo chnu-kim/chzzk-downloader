@@ -695,6 +695,8 @@ type EditorTimelineProps = {
 
 **forced-colors**: foundations §2.7. **치수**: foundations §13 `--timeline-*`, 대비 쌍은 §2.4. **움직임**: 쪽 넘김·`reveal`은 전환 없이 바로 옮긴다.
 
+**빈 트랙 모드(UI 개편 M15, DC-50, ADR-0081)**: prop `empty?: { id, text } | null`. 길이를 모르면 부모가 `length=0`·`empty`로 같은 격자를 그린다: 이름 칸·트랙 두 칸은 같은 높이, 문장(`rangeEditor.noLength.body`, 본문 글자 `--fg`)은 두 트랙에 걸쳐 가운데, 손잡이·눈금·범위 막대·위치선 없음, group `aria-describedby`에 문장 id를 더하고 `aria-keyshortcuts`는 없다. forced-colors에서 두 트랙은 1px CanvasText 테두리.
+
 Worker: 없다.
 
 ---
@@ -718,7 +720,9 @@ type RangeEditorProps = {
 
 **규칙**: ① [구간 적용하기]·Mod+Enter는 `applyDraft`로 검증한다. 통과하면 `onapply`, 실패하면 화면은 열린 채 그 칸 아래 오류(Notice `role=alert`)·`aria-invalid`·`aria-describedby`·포커스(IME 조합이 아니면 전체 선택)이고 초안은 지우지 않는다. ② [닫기]·Esc는 확인 없이 초안을 버린다. ③ 편집 화면 [구간 지우기]는 초안만 지우고 단추는 늘 있다(포커스가 그 자리에 남는다). ④ 열면 포커스는 h1, 닫으면 [구간 편집…]이다(연 단추가 사라졌으면 입력줄). ⑤ 세션은 [영상 보기]를 눌렀을 때만 연다(열기만으로는 요청 0). ⑥ 열린 동안 `ui.rangeEditorOpen`이 true라 창 수준 처리기가 거른다. ⑦ Esc 순서(첫 줄 `isImeKey`): `e.repeat`면 거르기만, 영상이 전체 화면이면 전파만 막고, 아니면 닫는다. 포커스가 body로 떨어져도 Esc 사다리 맨 안쪽 처리기가 같은 규칙으로 받는다. ⑧ 키는 뿌리 하나가 받는다: Esc → Mod+Enter → Tab 순환(`trapTab`) → 편집 키(I/O·Space·←/→, 손잡이·입력칸이 먼저 처리한 키와 IME는 거른다). ⑨ 칸 ↑/↓ ±1초, 칸을 고치고 빠져나가면 영상 탐색(PVU10, 포커스가 타임라인 영역 `data-timeline`·손잡이로 가면 탐색하지 않는다). ⑩ 알림(적용·지우기)은 레이어가 떨어진 뒤 카드가 announcer로 한다(시트 안은 LiveAnnouncer가 inert 아래다).
 
-**치수**: 영상 상자는 `--watch-max-h`를 쓰지 않고 `monitorSize`(`rangeView.ts`)가 모니터 크기에서 16:9로 계산한다(`ResizeObserver`가 없으면 CSS가 폭 100%·16:9). 조작 줄 폭 = 영상 폭과 `controlsMinW(--control-h)`(7×`--control-h` + 184 = 380, coarse 464) 중 큰 쪽(좁은 레이아웃은 모니터 폭). 영상 최소 높이 `VIDEO_MIN_H` 90. 모자라면 몸통이 세로 스크롤된다. 좁은 레이아웃 신호는 `layout.css`가 `block`으로 바꾸는 보이지 않는 표지 `.fullsheet-probe`다(폭 쿼리는 `layout.css`에만, DL13). 머리 줄은 스크롤 밖의 고정 줄이다(sticky 아님). 움직임: 전환 없음.
+**UI 개편 M15(DC-44·DC-45·DC-47·DC-49·DC-50, ADR-0080·ADR-0081)**: ① hls.js 경로는 `controls` 없음·`tabindex=-1`, 조작 줄 오른쪽 끝 소리 끄기 `IconButton`(`volume-2`↔`volume-x`, 이름 고정 `rangeEditor.mute.label`, `aria-pressed` = muted). ② 찍기 둘은 `Button` ghost + 깃발 아이콘 + 보이는 글자, 이웃과 간격 +8(`.editor-mark-start`·`-end`), `.editor-cluster`는 감긴다. ③ 안내는 제목 줄 아래 `.help` 블록(문장마다 `<p>`, 키는 `Kbd` 칩, `tParts`로 나눔), 타임라인 group의 describedby = 그 블록, 시작·끝 칸에는 칸 왼쪽 보이는 라벨(`labelledby`). ④ 크기는 아래 치수의 M15 규칙. ⑤ 길이를 모르면 타임라인 빈 트랙 모드(§2.30), 안내 문장은 길이를 알 때와 같다.
+
+**치수**: (M15부터) 영상 높이 = `max(VIDEO_MIN_H 70, 몸통 − 패널 최대 높이 − 조작 줄 − 여백)`(좁은 레이아웃은 `min(폭 16:9, max(70, round(창 높이 × 0.4)))`), 패널 최대 높이는 창 조건이 같으면 누적 최댓값이라 상태가 바뀌어도 영상 상자가 그대로다. `controlsMinW = 5 × control-h + 찍기 실측 폭 + 16 + 184`. 아래는 그 전 기록이다. 영상 상자는 `--watch-max-h`를 쓰지 않고 `monitorSize`(`rangeView.ts`)가 모니터 크기에서 16:9로 계산한다(`ResizeObserver`가 없으면 CSS가 폭 100%·16:9). 조작 줄 폭 = 영상 폭과 `controlsMinW(--control-h)`(7×`--control-h` + 184 = 380, coarse 464) 중 큰 쪽(좁은 레이아웃은 모니터 폭). 영상 최소 높이 `VIDEO_MIN_H` 90. 모자라면 몸통이 세로 스크롤된다. 좁은 레이아웃 신호는 `layout.css`가 `block`으로 바꾸는 보이지 않는 표지 `.fullsheet-probe`다(폭 쿼리는 `layout.css`에만, DL13). 머리 줄은 스크롤 밖의 고정 줄이다(sticky 아님). 움직임: 전환 없음.
 
 Worker: 없다.
 

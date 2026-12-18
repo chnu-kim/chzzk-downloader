@@ -52,7 +52,7 @@ const read = (r: string) => readFileSync(join(SRC, r), 'utf8');
  */
 const GHOST_ALLOWED: Record<string, [number, string]> = {
   'lib/components/ui/Menu.svelte': [1, '메뉴 트리거(글자형)'],
-  'lib/components/receive/RangeEditor.svelte': [1, '도구 줄 토글 [구간 반복하기](aria-pressed)'],
+  'lib/components/receive/RangeEditor.svelte': [3, '도구 줄 토글 [구간 반복하기](aria-pressed) + 찍기 둘(아이콘 + 글자 ghost, UI 개편 M15 DC-45)'],
   'lib/components/receive/RecentList.svelte': [1, '최근 목록 행 [다시 열기](목록 행 동작, X1)'],
   'lib/components/jobs/JobList.svelte': [1, '작업 목록 머리 [완료 항목 지우기](목록 전체 동작 = 도구 줄, X1)'],
   'lib/components/jobs/JobItem.svelte': [2, '작업 행 동작 묶음(상태별 동작·[취소])'],
@@ -69,7 +69,11 @@ describe('단추 변형(T14.7)', () => {
   });
 
   it('도구 줄 토글로 허용한 ghost는 정말 토글(aria-pressed)이다', () => {
-    const tags = openTags(read('lib/components/receive/RangeEditor.svelte'), 'Button').filter((a) => /\bvariant="ghost"/.test(a));
+    const ghosts = openTags(read('lib/components/receive/RangeEditor.svelte'), 'Button').filter((a) => /\bvariant="ghost"/.test(a));
+    // 찍기 둘(DC-45)은 토글이 아니라 조작 줄의 글자 단추다: class editor-mark로 가른다
+    const marks = ghosts.filter((a) => /\beditor-mark\b/.test(a));
+    const tags = ghosts.filter((a) => !/\beditor-mark\b/.test(a));
+    expect(marks).toHaveLength(2);
     expect(tags).toHaveLength(1);
     expect(tags[0]).toMatch(/\baria-pressed=/);
   });

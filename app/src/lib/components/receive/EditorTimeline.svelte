@@ -62,6 +62,11 @@
     ondrag?: (active: boolean) => void;
     /** 끌기를 Esc로 취소했을 때(부모가 누르기 전 초안으로 되돌린다) */
     oncancel?: () => void;
+    /**
+     * 길이를 모를 때(UI 개편 M15 DC-50): 같은 높이의 빈 트랙 면만 그리고 그 안 세로 가운데에 이 문장을 한 번 둔다.
+     * 눈금·띠·손잡이·위치선·범위 막대는 그리지 않는다(slider 0). group의 aria-describedby가 이 문장 id도 가리킨다
+     */
+    empty?: { id: string; text: string } | null;
   }
 
   let {
@@ -82,6 +87,7 @@
     onfollow,
     ondrag,
     oncancel,
+    empty = null,
   }: Props = $props();
 
   const uid = $props.id();
@@ -95,6 +101,8 @@
   let tickProbe: HTMLSpanElement | null = $state(null);
 
   const isZoomed = $derived(zoomed(view, length));
+  /** 그릴 손잡이. 길이를 모를 때는 없다(DC-50 ③: slider 0) */
+  const handles = $derived<Handle[]>(empty ? [] : ['start', 'end']);
   const sel = $derived({ start, end, band });
   const bounds = $derived({
     start: handleBounds('start', sel, length),
@@ -456,8 +464,8 @@
   role="group"
   id={groupId}
   aria-label={t('rangeEditor.timeline.title')}
-  aria-describedby={describedby}
-  aria-keyshortcuts="Plus Minus 0"
+  aria-describedby={empty ? [describedby, empty.id].filter(Boolean).join(' ') : describedby}
+  aria-keyshortcuts={empty ? undefined : 'Plus Minus 0'}
   tabindex="-1"
   data-timeline
   bind:this={el}
@@ -471,7 +479,7 @@
 
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="track" bind:this={trackEl} onpointerdown={trackDown}>
-    {#if isZoomed}
+    {#if isZoomed && !empty}
       <!-- 보이는 범위 막대: 엄지 몸통 = 끌어 이동, 양 끝 8px = 끌어 폭 조절 -->
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <div
@@ -504,15 +512,20 @@
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="ruler" aria-hidden="true" ondblclick={rulerDbl}>
         <!-- 눈금 글자 폭 표지(보이지 않음): 가장 긴 눈금 글자로 잰다 -->
-        <span class="tick-label tick-probe" bind:this={tickProbe}>{formatClock(Math.max(length, 0))}</span>
-        {#each tickList as s (s)}
-          <span class="tick" style:--p={xOfSecs(s, 1, view)}><span class="tick-label">{formatClock(s)}</span></span>
-        {/each}
+        {#if !empty}
+          <span class="tick-label tick-probe" bind:this={tickProbe}>{formatClock(Math.max(length, 0))}</span>
+          {#each tickList as s (s)}
+            <span class="tick" style:--p={xOfSecs(s, 1, view)}><span class="tick-label">{formatClock(s)}</span></span>
+          {/each}
+        {/if}
       </div>
-      <div class="lanes">
+      <div class={['lanes', empty && 'lanes-empty']}>
         <div class="lane lane-video" data-lane="video" aria-hidden="true"></div>
         <div class="lane lane-audio" data-lane="audio" aria-hidden="true"></div>
-        {#if band}
+        {#if empty}
+          <!-- 길이 모름(DC-50 ②): 빈 트랙 자리 안 세로 가운데에 한 번. 넘치면 트랙 칸이 문장 높이까지 늘어난다 -->
+          <p id={empty.id} class="lack">{empty.text}</p>
+        {:else if band}
           <!-- 흐림은 트랙 줄에만(눈금 줄은 덮지 않는다), 띠는 구간의 위아래 -->
           <div class="shade" aria-hidden="true">
             <span class="dim dim-before" style:--p={bandA}></span>
@@ -522,10 +535,10 @@
           </div>
         {/if}
         <!-- 지금 위치선: 흐림·띠 위, 손잡이 아래(DOM 순서가 쌓임 순서다). 눈금 줄까지 닿도록 위로 --hit-min만큼 뻗는다 -->
-        {#if coupled && position != null && placement(position, view) === 'inside'}
+        {#if !empty && coupled && position != null && placement(position, view) === 'inside'}
           <div class="position" aria-hidden="true" style:--p={xOfSecs(position, 1, view)}></div>
         {/if}
-        {#each ['start', 'end'] as const as h (h)}
+        {#each handles as h (h)}
           {@const place = placeOf(h)}
           {@const stack = stackOf(h)}
           <div class={['anchor', `anchor-${h}`, place !== 'inside' && `pinned pinned-${place}`, stack && `stack-${stack}`]} style:--p={fraction(valueOf(h))}>
@@ -685,6 +698,35 @@
   }
   .lanes {
     position: relative;
+  }
+  /* 길이 모름(DC-50): 트랙 두 칸 높이는 그대로이고, 문장이 넘치면(아주 크게·좁은 폭) 칸이 문장 높이까지 늘어난다 */
+  .lanes-empty {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(var(--timeline-lane-h), auto) minmax(var(--timeline-lane-sm-h), auto);
+  }
+  .lanes-empty > .lane {
+    grid-column: 1;
+    height: auto;
+  }
+  .lanes-empty > .lane-video {
+    grid-row: 1;
+  }
+  .lanes-empty > .lane-audio {
+    grid-row: 2;
+  }
+  /* 타임라인이 없는 까닭을 말하는 유일한 글자라 12px --fg-muted가 아니라 본문 크기 --fg다(foundations §3) */
+  .lack {
+    position: relative;
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    align-self: center;
+    margin: 0;
+    padding: var(--space-4) var(--space-8);
+    font-size: var(--text-body);
+    line-height: var(--leading-body);
+    color: var(--fg);
+    text-align: center;
   }
   .lane {
     width: 100%;

@@ -691,6 +691,26 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   font-weight: var(--weight-regular);
 }
 
+.editor-mark-start {
+  margin-inline-end: var(--space-8);
+}
+.editor-mark-end {
+  margin-inline-start: var(--space-8);
+}
+.editor-now,
+.editor-total-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
+  font-variant-numeric: tabular-nums;
+}
+.editor-total-text {
+  color: var(--fg-muted);
+  text-align: end;
+}
+
 @media (forced-colors: active) {
   .urlbar {
     border-bottom-color: Canvas;
@@ -2532,4 +2552,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "cfbe7e458e6e8c7e";
+export const SITE_CSS_HASH = "d66f100a483eee87";

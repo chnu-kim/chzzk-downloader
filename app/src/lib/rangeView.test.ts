@@ -9,6 +9,9 @@ import {
   fullView,
   controlsMinW,
   monitorSize,
+  NARROW_VIDEO_RATIO,
+  panelBudget,
+  reserveErrorRow,
   VIDEO_MIN_H,
   panBy,
   placement,
@@ -276,66 +279,131 @@ describe('wheelIntent / zoomFactor (§7.3)', () => {
   });
 });
 
-describe('controlsMinW (§6.2: 7 × --control-h + 184)', () => {
+describe('controlsMinW (DC-45 (5): 5 × --control-h + 찍기 둘 잰 폭 + 덤 간격 2×8 + 184)', () => {
   it.each([
-    [28, 380],
-    [40, 464],
-    [0, 380],
-    [Number.NaN, 380],
-    [-5, 380],
-  ])('control-h %s → %s', (h, want) => {
-    expect(controlsMinW(h)).toBe(want);
+    [28, undefined, 5 * 28 + 2 * 28 + 16 + 184],
+    [40, undefined, 5 * 40 + 2 * 40 + 16 + 184],
+    [0, undefined, 5 * 28 + 2 * 28 + 16 + 184],
+    [Number.NaN, undefined, 5 * 28 + 2 * 28 + 16 + 184],
+    [-5, undefined, 5 * 28 + 2 * 28 + 16 + 184],
+    [28, 180, 5 * 28 + 180 + 16 + 184],
+    [40, 230, 5 * 40 + 230 + 16 + 184],
+    [28, 0, 5 * 28 + 2 * 28 + 16 + 184],
+  ])('control-h %s · 찍기 폭 %s → %s', (h, marks, want) => {
+    expect(controlsMinW(h, marks)).toBe(want);
   });
-  it('영상 상자 최소 높이는 90', () => {
-    expect(VIDEO_MIN_H).toBe(90);
+  it('찍기 폭이 클수록(글자 배율) 최소 폭도 커진다', () => {
+    expect(controlsMinW(28, 260)).toBeGreaterThan(controlsMinW(28, 180));
+  });
+  it('영상 상자 최소 높이는 측정값(64 ≤ 값, 짝수, R49-3)', () => {
+    expect(VIDEO_MIN_H).toBeGreaterThanOrEqual(64);
+    expect(VIDEO_MIN_H % 2).toBe(0);
+  });
+  it('좁은 레이아웃 상한 비율은 0.3 ≤ r ≤ 0.4(R49-4)', () => {
+    expect(NARROW_VIDEO_RATIO).toBeGreaterThanOrEqual(0.3);
+    expect(NARROW_VIDEO_RATIO).toBeLessThanOrEqual(0.4);
   });
 });
 
-describe('monitorSize (§6.2)', () => {
-  const base = { videoMinH: 90, controlsMinW: 380, padTop: 16, narrow: false };
-  it('960×700 전체 보기 → 702×395', () => {
-    const r = monitorSize({ ...base, stageW: 960, stageH: 455, controlsH: 44 });
+describe('monitorSize (§6.2, UI 개편 M15 DC-49)', () => {
+  // 몸통 bodyH에서 패널 최대 높이·조작 줄·여백을 뺀 자리가 영상 높이다
+  const base = { videoMinH: 90, controlsMinW: 380, padY: 24, narrow: false, viewportH: 700, controlsH: 44 };
+  it('960 폭, 영상 자리 395 → 702×395(조작 줄 = 영상 폭)', () => {
+    const r = monitorSize({ ...base, stageW: 960, bodyH: 663, panelMaxH: 200 });
     expect(r).toMatchObject({ videoW: 702, videoH: 395, rowW: 702 });
   });
-  it('960×700 확대 → 660×371', () => {
-    const r = monitorSize({ ...base, stageW: 960, stageH: 431, controlsH: 44 });
-    expect(r).toMatchObject({ videoW: 660, videoH: 371 });
-  });
-  it('720×520 전체 보기 → 382×215, 조작 줄 382', () => {
-    const r = monitorSize({ ...base, stageW: 720, stageH: 275, controlsH: 44 });
-    expect(r).toMatchObject({ videoW: 382, videoH: 215, rowW: 382 });
-  });
-  it('720×520 확대: 조작 줄이 영상보다 넓다(380)', () => {
-    const r = monitorSize({ ...base, stageW: 720, stageH: 251, controlsH: 44 });
+  it('조작 줄이 영상보다 넓으면 조작 줄 폭은 controlsMinW', () => {
+    const r = monitorSize({ ...base, stageW: 720, bodyH: 459, panelMaxH: 200 });
     expect(r).toMatchObject({ videoW: 340, videoH: 191, rowW: 380 });
   });
   it('coarse: controlsMinW 464', () => {
-    const r = monitorSize({ ...base, controlsMinW: 464, stageW: 720, stageH: 251, controlsH: 56 });
+    const r = monitorSize({ ...base, controlsMinW: 464, controlsH: 56, stageW: 720, bodyH: 459, panelMaxH: 200 });
     expect(r).toMatchObject({ videoW: 318, videoH: 179, rowW: 464 });
   });
-  it('좁은 레이아웃: 폭에서만 정한다(stageH가 달라도 같다)', () => {
-    const a = monitorSize({ ...base, narrow: true, stageW: 320, stageH: 100, controlsH: 44 });
-    const b = monitorSize({ ...base, narrow: true, stageW: 320, stageH: 900, controlsH: 44 });
+  it('T49.2: 입력은 panelMaxH·viewportH뿐이고 지금 패널 높이는 없다 — 같은 입력이면 출력이 같다(상태 불변)', () => {
+    const a = monitorSize({ ...base, stageW: 960, bodyH: 663, panelMaxH: 230 });
+    const b = monitorSize({ ...base, stageW: 960, bodyH: 663, panelMaxH: 230 });
     expect(a).toEqual(b);
+    expect(Object.keys(base)).not.toContain('panelH');
+  });
+  it('T49.2: 패널 상태(확대·오류)만 바뀌어도 패널 최대 높이가 같으면 영상 상자가 같다', () => {
+    // 같은 창에서 확대 전(범위 막대 없음)과 확대 뒤(있음): panelBudget이 둘 다 범위 막대 줄을 넣은 최대 높이를 낸다
+    const idle = panelBudget({ panelH: 200, scrollbarShown: false, scrollbarH: 24, errorShown: false, errorShownDeltaH: 0, lengthLineMissingH: 0, errorDeltaH: 20 });
+    const zoomedB = panelBudget({ panelH: 224, scrollbarShown: true, scrollbarH: 24, errorShown: false, errorShownDeltaH: 0, lengthLineMissingH: 0, errorDeltaH: 20 });
+    const withErr = panelBudget({ panelH: 244, scrollbarShown: true, scrollbarH: 24, errorShown: true, errorShownDeltaH: 20, lengthLineMissingH: 0, errorDeltaH: 20 });
+    expect(idle).toEqual(zoomedB);
+    expect(idle).toEqual(withErr);
+    const s = (h: number) => monitorSize({ ...base, stageW: 960, bodyH: 663, panelMaxH: h });
+    expect(s(idle.baseH)).toEqual(s(zoomedB.baseH));
+    expect(s(idle.withErrorH)).toEqual(s(withErr.withErrorH));
+  });
+  it('기본 레이아웃 영상 자리가 모자라면 VIDEO_MIN_H(하한)', () => {
+    const r = monitorSize({ ...base, stageW: 960, bodyH: 300, panelMaxH: 250 });
+    expect(r.videoH).toBe(90);
+    expect(r.videoW).toBe(160);
+  });
+  it('좁은 레이아웃(R49-4): min(폭 16:9, max(VIDEO_MIN_H, 뷰포트 × r)) — 몸통·패널 높이를 쓰지 않는다', () => {
+    const a = monitorSize({ ...base, narrow: true, stageW: 320, bodyH: 100, panelMaxH: 0, viewportH: 1000 });
+    const b = monitorSize({ ...base, narrow: true, stageW: 320, bodyH: 900, panelMaxH: 500, viewportH: 1000 });
+    expect(a).toEqual(b);
+    // 폭 320 → 16:9 높이 180이 상한 400(1000 × 0.4)보다 작다
     expect(a).toMatchObject({ videoW: 320, videoH: 180, rowW: 320 });
   });
-  it('좁은 레이아웃에서 영상이 VIDEO_MIN_H보다 낮아지지 않는다', () => {
-    const r = monitorSize({ ...base, narrow: true, stageW: 100, stageH: 0, controlsH: 44 });
-    expect(r.videoH).toBe(90);
-    expect(r.videoW).toBe(100);
+  it('T49.4: 좁은 레이아웃 아주 크게 1366×768 → 높이 상한 round(768 × r), 폭은 16:9로 줄고 조작 줄은 모니터 폭', () => {
+    const r = monitorSize({ ...base, narrow: true, stageW: 1334, bodyH: 0, panelMaxH: 0, viewportH: 768 });
+    const cap = Math.round(768 * NARROW_VIDEO_RATIO);
+    expect(r.videoH).toBe(cap);
+    expect(r.videoW).toBe(Math.round((cap * 16) / 9));
+    expect(r.rowW).toBe(1334);
   });
-  it('폭·높이가 0·음수·NaN이면 영상 폭 0, 높이 VIDEO_MIN_H, 조작 줄 0', () => {
+  it('T49.4·T49.9: 320×231 → 영상 높이 ≤ max(VIDEO_MIN_H, 92)', () => {
+    const r = monitorSize({ ...base, videoMinH: VIDEO_MIN_H, narrow: true, stageW: 288, bodyH: 0, panelMaxH: 0, viewportH: 231 });
+    expect(r.videoH).toBeLessThanOrEqual(Math.max(VIDEO_MIN_H, 92));
+    expect(r.videoH).toBe(Math.max(VIDEO_MIN_H, Math.round(231 * NARROW_VIDEO_RATIO)));
+  });
+  it('T49.4: 좁은 레이아웃 하한은 VIDEO_MIN_H(폭이 허락하면)', () => {
+    const r = monitorSize({ ...base, narrow: true, stageW: 600, bodyH: 0, panelMaxH: 0, viewportH: 100 });
+    expect(r.videoH).toBe(90);
+  });
+  it('T49.15: 열 때 길이를 아는 영상은 길이 모름 증가분이 없고, 모르는 영상은 증가분 포함 — 모름 → 앎 전후 상자 ±0.5px', () => {
+    // 아주 크게 320은 좁은 레이아웃이라 패널 높이가 영상 상자에 들어가지 않는다: 길이 모름 증가분과 무관하게 같다
+    const known = monitorSize({ ...base, narrow: true, stageW: 288, bodyH: 0, panelMaxH: 300, viewportH: 231 });
+    const unknown = monitorSize({ ...base, narrow: true, stageW: 288, bodyH: 0, panelMaxH: 300 + 120, viewportH: 231 });
+    expect(Math.abs(known.videoH - unknown.videoH)).toBeLessThanOrEqual(0.5);
+    // 기본 레이아웃: 길이를 모르는 채 연 영상은 열 때의 (늘어난) 패널 최대 높이를 지켜 앎 뒤에도 같은 입력이다
+    const opened = panelBudget({ panelH: 330, scrollbarShown: false, scrollbarH: 24, errorShown: false, errorShownDeltaH: 0, lengthLineMissingH: 0, errorDeltaH: 20 });
+    const s = monitorSize({ ...base, stageW: 960, bodyH: 900, panelMaxH: opened.baseH });
+    expect(s).toEqual(monitorSize({ ...base, stageW: 960, bodyH: 900, panelMaxH: opened.baseH }));
+  });
+  it('폭이 0·음수·NaN이면 영상 폭 0, 높이 VIDEO_MIN_H, 조작 줄 0', () => {
     for (const narrow of [true, false]) {
       for (const w of [0, -5, NaN]) {
-        const r = monitorSize({ ...base, narrow, stageW: w, stageH: 300, controlsH: 44 });
+        const r = monitorSize({ ...base, narrow, stageW: w, bodyH: 300, panelMaxH: 100 });
         expect(r).toEqual({ videoW: 0, videoH: 90, rowW: 0 });
       }
     }
   });
-  it('stageH가 작으면 VIDEO_MIN_H', () => {
-    const r = monitorSize({ ...base, stageW: 960, stageH: 100, controlsH: 44 });
-    expect(r.videoH).toBe(90);
-    expect(r.videoW).toBe(160);
+});
+
+describe('오류 줄 예약(R49-2, T49.3)', () => {
+  const base = { videoMinH: 72, controlsMinW: 380, padY: 24, narrow: false, viewportH: 768, controlsH: 44, stageW: 1334 };
+  it('예약하고도 영상 ≥ VIDEO_MIN_H면 예약한다(1366처럼 높은 창)', () => {
+    expect(reserveErrorRow({ ...base, bodyH: 690 }, 300)).toBe(true);
+  });
+  it('예약하면 영상이 하한 밑이면 예약하지 않는다(720×520처럼 낮은 창)', () => {
+    // 몸통 440 − 패널 300 − 조작 줄 44 − 여백 24 = 72 → 오류 줄 20을 더하면 52 < 72
+    expect(reserveErrorRow({ ...base, bodyH: 440 }, 320)).toBe(false);
+    expect(reserveErrorRow({ ...base, bodyH: 440 }, 300)).toBe(true);
+  });
+  it('좁은 레이아웃은 예약하지 않는다(패널 높이를 쓰지 않는다)', () => {
+    expect(reserveErrorRow({ ...base, narrow: true, bodyH: 5000 }, 100)).toBe(false);
+  });
+  it('panelBudget: 지금 오류 줄 몫은 빼고 오류 없는 높이 + 예약분을 낸다', () => {
+    const b = panelBudget({ panelH: 260, scrollbarShown: true, scrollbarH: 24, errorShown: true, errorShownDeltaH: 30, lengthLineMissingH: 0, errorDeltaH: 28 });
+    expect(b).toEqual({ baseH: 230, withErrorH: 258 });
+    // 오류로 길이 줄이 빠져 있으면 그 줄을 다시 넣는다(오류 없는 상태가 최대 높이의 바탕이다)
+    const c = panelBudget({ panelH: 244, scrollbarShown: true, scrollbarH: 24, errorShown: true, errorShownDeltaH: 34, lengthLineMissingH: 20, errorDeltaH: 40 });
+    expect(c).toEqual({ baseH: 230, withErrorH: 270 });
   });
 });
 

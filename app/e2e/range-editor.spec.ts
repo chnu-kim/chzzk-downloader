@@ -492,7 +492,8 @@ test('조작 줄: 툴팁 "{이름}({키})", Space·I·O·←·→·+ 한 흐름,
   holdPlaylist(app.page);
   const card = await openCard(app);
   await openPlayer(app, card);
-  await expect(controls(app).getByRole('button')).toHaveCount(7);
+  // 단추 일곱 + 소리 끄기(UI 개편 M15 DC-44)
+  await expect(controls(app).getByRole('button')).toHaveCount(8);
   await loadedAt(app, 600.7, DURATION);
 
   await expect(markStart(app)).toHaveAttribute('title', t('shortcut.hint.label', { label: t('watch.mark.start'), key: 'I' }));
@@ -502,7 +503,7 @@ test('조작 줄: 툴팁 "{이름}({키})", Space·I·O·←·→·+ 한 흐름,
   await expect(ctl(app, t('rangeEditor.toStart.label'))).toHaveAttribute('title', t('rangeEditor.toStart.label'));
   await app.axe('구간 편집(조작 줄)');
 
-  // 영상에 포커스가 있을 때 I/O는 찍기다(영상 위의 Space·←/→는 네이티브 몫이라 여기서는 누르지 않는다)
+  // 영상에 포커스가 있을 때 I/O는 찍기다(hls.js 영상은 Tab 정지점이 아니지만 열릴 때 포커스를 받을 수 있다, DC-44)
   await videoOf(app).focus();
   await app.page.keyboard.press('i');
   await expect(start(app)).toHaveValue('0:10:00');
@@ -571,7 +572,7 @@ for (const [label, coarse] of [
   ['720×520 확대', false],
   ['720×520 확대 coarse(40px)', true],
 ] as const) {
-  test(`${label}에서 조작 줄이 넘치지 않는다(최소 폭 380·464)`, async ({ app }) => {
+  test(`${label}에서 조작 줄이 넘치지 않는다(최소 폭 controlsMinW)`, async ({ app }) => {
     await app.page.setViewportSize({ width: 720, height: 520 });
     const card = await openCard(app);
     await editBtn(card).scrollIntoViewIfNeeded();
@@ -591,7 +592,9 @@ for (const [label, coarse] of [
     await expect(scrollbar(app)).toBeVisible();
     await noHorizontalScroll(app);
     const row = (await controls(app).boundingBox())!;
-    expect(row.width).toBeGreaterThanOrEqual(coarse ? 463 : 379); // controlsMinW = 7×--control-h + 184 (464·380), ±1
+    // controlsMinW = 5×--control-h + 찍기 둘 잰 폭 + 덤 간격 2×8 + 184(DC-45 (5)), ±1
+    const marksW = (await markStart(app).boundingBox())!.width + (await markEnd(app).boundingBox())!.width;
+    expect(row.width).toBeGreaterThanOrEqual(5 * (coarse ? 40 : 28) + marksW + 16 + 184 - 1);
     const cluster = (await controls(app).locator('.editor-cluster').boundingBox())!;
     expect(cluster.x).toBeGreaterThanOrEqual(row.x);
     expect(cluster.x + cluster.width).toBeLessThanOrEqual(row.x + row.width + 1);

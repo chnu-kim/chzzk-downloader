@@ -109,7 +109,7 @@ export const ko = {
   'rangeEditor.apply.label': '구간 적용하기',
   'rangeEditor.timeline.title': '타임라인',
   'rangeEditor.timeline.help': '휠로 앞뒤로 움직이고 {mod}+휠로 확대해요.',
-  'rangeEditor.timeline.keys': '{zoomIn}·{zoomOut} 키나 눈금 두 번 누르기로 확대·축소하고 {fit} 키로 전체를 봐요.',
+  'rangeEditor.timeline.keys': '{zoomIn} 키나 눈금 두 번 누르기로 확대하고, {zoomOut} 키로 축소하고, {fit} 키로 전체를 봐요.',
   'rangeEditor.track.video.label': '영상',
   'rangeEditor.track.audio.label': '소리',
   'rangeEditor.fit.label': '전체 보기',
@@ -122,6 +122,7 @@ export const ko = {
   'rangeEditor.back.label': '{n}초 뒤로 가기',
   'rangeEditor.forward.label': '{n}초 앞으로 가기',
   'rangeEditor.now.label': '지금 위치: {time}',
+  'rangeEditor.mute.label': '소리 끄기',
   'shortcut.hint.label': '{label}({key})',
   'rangeEditor.uncoupled.body': '이 영상은 타임라인과 칸으로만 구간을 고를 수 있어요.',
   'rangeEditor.noLength.body': '영상 길이를 몰라 타임라인을 그릴 수 없어요. 영상을 보면 타임라인이 나와요.',
@@ -517,6 +518,32 @@ export const ko = {
 
 export type CopyKey = keyof typeof ko;
 export type CopyVars = Record<string, string | number>;
+
+/** 문구를 자리표시 경계에서 나눈 조각. `slot`이 있으면 그 자리의 값이다(호출부가 kbd 칩 같은 요소로 그린다) */
+export interface CopyPart {
+  text: string;
+  slot?: string;
+}
+
+/**
+ * `t`와 같은 치환을 하되 결과를 조각으로 돌려준다(UI 개편 M15 DC-47 ④: 키 이름마다 kbd 칩 하나).
+ * 조각의 글자를 이으면 `t(key, vars)`와 같다. 값이 없는 자리표시는 글자 그대로 남는다
+ */
+export function tParts(key: CopyKey, vars: CopyVars): CopyPart[] {
+  const s: string = ko[key];
+  const out: CopyPart[] = [];
+  let last = 0;
+  for (const m of s.matchAll(/\{(\w+)\}/g)) {
+    const name = m[1];
+    if (!(name in vars)) continue;
+    const at = m.index ?? 0;
+    if (at > last) out.push({ text: s.slice(last, at) });
+    out.push({ text: String(vars[name]), slot: name });
+    last = at + m[0].length;
+  }
+  if (last < s.length) out.push({ text: s.slice(last) });
+  return out;
+}
 
 /** 문구를 꺼내 `{name}` 자리를 채운다. 값이 없는 자리는 그대로 둔다(빠진 값이 눈에 띄게). */
 export function t(key: CopyKey, vars?: CopyVars): string {

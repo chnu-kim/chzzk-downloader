@@ -11,7 +11,7 @@
   import * as api from '../../api';
   import type { AppError, ResolvedDto, TimeRangeDto } from '../../bindings';
   import { errorCopy, errorTone } from '../../copy/errors';
-  import { t, type CopyKey } from '../../copy/ko';
+  import { t, tParts, type CopyKey, type CopyPart } from '../../copy/ko';
   import { formatClock } from '../../format/duration';
   import { EDITOR_ARIA_KEYS, EDITOR_KEYS, ariaShortcut, shortcutText, shortcutTitle } from '../../platform';
   import {
@@ -39,6 +39,8 @@
     follow,
     fullView,
     monitorSize,
+    panelBudget,
+    reserveErrorRow,
     retargetView,
     reveal,
     zoomAnchor,
@@ -63,6 +65,7 @@
   import Button from '../ui/Button.svelte';
   import FieldRow from '../ui/FieldRow.svelte';
   import IconButton from '../ui/IconButton.svelte';
+  import Kbd from '../ui/Kbd.svelte';
   import { editable, focusables, isImeKey, trapTab } from '../ui/focus';
   import Notice from '../ui/Notice.svelte';
   import { noticeHelp } from '../../help';
@@ -110,6 +113,11 @@
   const uncoupledId = `${uid}-uncoupled`;
   const startFieldId = `${uid}-start`;
   const endFieldId = `${uid}-end`;
+  /** 시작·끝 칸의 보이는 라벨(DC-47 ⑦): 칸의 접근 이름이 이 글자다 */
+  const startLabelId = `${uid}-start-label`;
+  const endLabelId = `${uid}-end-label`;
+  /** 길이 모름 안내 문장(DC-50 ⑤): 시간 영역 group이 설명으로 가리킨다 */
+  const noLengthId = `${uid}-no-length`;
 
   let rootEl: HTMLDivElement | null = $state(null);
   let probeEl: HTMLElement | null = $state(null);
@@ -117,6 +125,11 @@
   let h1El: HTMLHeadingElement | null = $state(null);
   let monitorEl: HTMLElement | null = $state(null);
   let controlsEl: HTMLDivElement | null = $state(null);
+  let markStartEl: HTMLButtonElement | null = $state(null);
+  let markEndEl: HTMLButtonElement | null = $state(null);
+  let panelEl: HTMLElement | null = $state(null);
+  let bodyEl: HTMLDivElement | null = $state(null);
+  let rangeErrorEl: HTMLDivElement | null = $state(null);
   let uncoupledEl: HTMLParagraphElement | null = $state(null);
   let startEl: HTMLButtonElement | null = $state(null);
   let timelineEl: HTMLElement | null = $state(null);
@@ -136,6 +149,8 @@
   let loop = $state(false);
   /** 지금 보는 중인가(play/pause/ended 이벤트로 따라간다). 보기 ↔ 일시정지 단추의 아이콘·이름을 정한다 */
   let playing = $state(false);
+  /** 영상 소리가 꺼져 있는가(volumechange로 따라간다). 소리 끄기 토글의 aria-pressed다(DC-44 ①) */
+  let muted = $state(false);
   /** 우리가 currentTime을 쓴 목표(다음 seeked가 byUs인지 가린다)와 우리가 부른 pause 깃발. 한 번 쓰고 버린다 */
   let pendingSeek: number | null = null;
   let pausedByUs = false;
@@ -149,6 +164,15 @@
     pendingSeek = null;
     pausedByUs = false;
     position = 0;
+    muted = false;
+  }
+
+  /** 소리 끄기 토글(DC-44 ①): 영상 요소의 muted를 뒤집는다. 화면 상태는 volumechange가 따라간다 */
+  function toggleMute() {
+    const v = videoEl;
+    if (!v || !coupled) return;
+    v.muted = !v.muted;
+    muted = v.muted;
   }
 
   function reportDuration(secs: number | null) {
@@ -288,15 +312,14 @@
   /** 네이티브 m3u8·mp4 대체 경로: 영상 탐색 없이 타임라인과 칸만 쓴다 */
   const uncoupledNote = $derived(session.phase === 'ready' && !session.usingHls);
   /**
-   * 안내 줄 문장들(§11): 휠·확대 방법 + 앞뒤 도움말 + 확대 키. 대체 경로는 휠 문장 없이 나머지만이다:
-   * 대체 경로 안내(`rangeEditor.uncoupled.body`)는 조작 줄이 꺼진 이유라 조작 줄 바로 아래로 옮겼다(DC-13 ⑤, DF-28).
-   * 앞뒤 도움말(`range.help`)은 타임라인이 없거나 대체 경로여도 늘 있다(RE-3까지 칸 도움말이었다)
+   * 안내 블록 문장들(§11, UI 개편 M15 DC-47): 휠·확대 방법 + 앞뒤 도움말 + 확대 키, 문장마다 자기 줄이고 키 이름은 키마다 kbd 칩 하나다.
+   * 대체 경로는 휠 문장 없이 나머지만이다: 대체 경로 안내(`rangeEditor.uncoupled.body`)는 조작 줄이 꺼진 이유라 조작 줄 바로 아래로
+   * 옮겼다(DC-13 ⑤, DF-28). 길이를 모를 때도 같은 문장을 둔다(DC-50 ④: 길이를 알게 되어도 안내 블록 높이가 같다 — '같은 문장 유지')
    */
-  const helpLines = $derived.by((): { text: string; id?: string }[] => {
-    const rangeHelp = { text: t('range.help'), id: rangeHelpId };
-    const keys = { text: t('rangeEditor.timeline.keys', EDITOR_KEYS) };
-    const lead = { text: t('rangeEditor.timeline.help', { mod: shortcutText(platform.os, 'zoomMod') }) };
-    if (!barShown) return [rangeHelp];
+  const helpLines = $derived.by((): { key: string; parts: CopyPart[]; id?: string }[] => {
+    const rangeHelp = { key: 'range', parts: [{ text: t('range.help') }], id: rangeHelpId };
+    const keys = { key: 'keys', parts: tParts('rangeEditor.timeline.keys', EDITOR_KEYS) };
+    const lead = { key: 'lead', parts: tParts('rangeEditor.timeline.help', { mod: shortcutText(platform.os, 'zoomMod') }) };
     return uncoupledNote ? [rangeHelp, keys] : [lead, rangeHelp, keys];
   });
   /** 시각 칸이 가리키는 설명: range.help 문장만 */
@@ -408,6 +431,12 @@
     const el = e.field === 'start' ? startField : endField;
     el?.focus();
     if (!composingNow) el?.select();
+    // 새로 나타난 오류 Notice도 보이는 곳으로(R49-5, 가장 가까운 쪽으로만). 그 뒤 포커스한 칸을 다시 가장 가까운 쪽으로:
+    // 좁은 창(320×231 아주 크게)에서 Notice가 길면 칸이 뷰포트 위로 밀려 나가지 않게 칸이 이긴다
+    void tick().then(() => {
+      rangeErrorEl?.scrollIntoView?.({ block: 'nearest' });
+      el?.scrollIntoView?.({ block: 'nearest' });
+    });
   });
 
   /** [구간 적용하기]·Mod+Enter (RE3) */
@@ -764,10 +793,8 @@
       mark(e.code === 'KeyI' ? 'start' : 'end');
       return;
     }
-    if (el === v || command) {
-      // 영상 위는 네이티브 몫. 단추(반복 토글 포함)에서는 화살표만 우리 몫이다
-      if (el === v || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
-    }
+    // 결합된 hls.js 영상에는 네이티브 controls가 없어(DC-44) 영상 위 키도 편집 화면 몫이다. 단추(반복 토글 포함)에서는 화살표만 우리 몫이다
+    if (command && e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     if (e.key === ' ' && !e.shiftKey) {
       e.preventDefault();
       togglePlay();
@@ -817,14 +844,20 @@
     return Number.isFinite(n) ? n : fallback;
   }
 
+  /**
+   * 패널 최대 높이의 창 조건 열쇠(R49-2): 창 크기·글자 배율·포인터·레이아웃이 같으면 그동안 잰 최댓값을 지킨다.
+   * 편집 화면 안 상태(확대·오류·반복·재생 단계·길이 모름 → 앎)로는 영상 상자가 줄지 않게 하는 안전판이다
+   */
+  let budgetKey = '';
+  let budgetMax = 0;
+
   function measure() {
     const stage = monitorEl;
-    if (!stage) return;
+    const body = bodyEl;
+    if (!stage || !body) return;
     const ss = getComputedStyle(stage);
-    const padTop = px(ss.paddingTop, 0);
-    const padBottom = px(ss.paddingBottom, 0);
+    const padY = px(ss.paddingTop, 0) + px(ss.paddingBottom, 0);
     const stageW = stage.clientWidth - px(ss.paddingLeft, 0) - px(ss.paddingRight, 0);
-    const stageH = stage.clientHeight - padBottom;
     // 대체 경로 이유 줄(조작 줄 바로 아래)도 조작 줄 높이에 넣는다: 영상 상자가 그만큼 줄어 모니터가 넘치지 않는다
     const noteH = uncoupledEl ? uncoupledEl.offsetHeight + px(getComputedStyle(uncoupledEl).marginTop, 0) : 0;
     const controlsH = (controlsEl?.offsetHeight ?? 0) + noteH;
@@ -832,33 +865,85 @@
     const narrow = !!probeEl && getComputedStyle(probeEl).display === 'block';
     narrowNow = narrow;
     const controlH = px(ss.getPropertyValue('--control-h'), 28);
-    const m = monitorSize({ stageW, stageH, controlsH, padTop, narrow, videoMinH: VIDEO_MIN_H, controlsMinW: controlsMinW(controlH) });
-    // 좁은 레이아웃은 폭에서 정한 영상 높이를 바닥으로, 그 밖은 하한만 바닥으로 둔다: 이보다 모자라면 몸통이 스크롤된다
-    sizes = { ...m, floor: (narrow ? m.videoH : VIDEO_MIN_H) + controlsH + padTop + padBottom };
+    // 찍기 둘의 실제 폭(글자 배율 반영, DC-45 (5))
+    const marksW = (markStartEl?.offsetWidth ?? 0) + (markEndEl?.offsetWidth ?? 0);
+    const viewportH = window.innerHeight;
+    // 패널 최대 높이(R49-2): 지금 높이에서 지금 상태 몫(오류 줄)을 빼고 닿을 수 있는 범위 막대 줄을 더한다
+    const leadingBody = px(ss.getPropertyValue('--leading-body'), 16);
+    const space4 = px(ss.getPropertyValue('--space-4'), 4);
+    const lengthLineH = space4 + leadingBody;
+    const errorRowH = space4 + 2 * px(ss.getPropertyValue('--space-8'), 8) + Math.max(px(ss.getPropertyValue('--leading-read'), 20), px(ss.getPropertyValue('--icon-md'), 20));
+    const canZoom = !len || len.secs >= MIN_VIEW_SECS;
+    const b = panelBudget({
+      panelH: panelEl?.offsetHeight ?? 0,
+      scrollbarShown: fitShown,
+      scrollbarH: canZoom ? px(ss.getPropertyValue('--hit-min'), 24) : 0,
+      errorShown: !!rangeErrorEl,
+      errorShownDeltaH: rangeErrorEl ? rangeErrorEl.offsetHeight + space4 : 0,
+      lengthLineMissingH: lengthText ? 0 : lengthLineH,
+      errorDeltaH: errorRowH,
+    });
+    // 같은 창 조건이면 그동안의 최댓값을 지킨다(길이 모름 문장이 넘쳐 늘어난 트랙 칸도 열 때의 상태로 남는다, DC-50 ②·Z8)
+    const key = `${window.innerWidth}x${viewportH}|${document.documentElement.dataset.textScale ?? ''}|${controlH}|${narrow}`;
+    if (key !== budgetKey) {
+      budgetKey = key;
+      budgetMax = 0;
+    }
+    budgetMax = Math.max(budgetMax, b.baseH);
+    const base = {
+      stageW,
+      bodyH: body.clientHeight,
+      viewportH,
+      controlsH,
+      padY,
+      narrow,
+      videoMinH: VIDEO_MIN_H,
+      controlsMinW: controlsMinW(controlH, marksW),
+    };
+    // 오류 줄은 그것을 넣고도 영상이 하한 이상일 때만 예약한다(R49-2·T49.3)
+    const withError = budgetMax + (b.withErrorH - b.baseH);
+    const panelMaxH = reserveErrorRow(base, withError) ? withError : budgetMax;
+    const m = monitorSize({ ...base, panelMaxH });
+    // 영상 상자 + 조작 줄 + 여백이 모니터의 바닥 높이다: 이보다 모자라면 몸통(좁은 레이아웃은 레이어)이 스크롤된다
+    sizes = { ...m, floor: m.videoH + controlsH + padY };
   }
 
   $effect(() => {
     if (typeof ResizeObserver === 'undefined' || !monitorEl) return;
     const ro = new ResizeObserver(() => measure());
     ro.observe(monitorEl);
+    if (bodyEl) ro.observe(bodyEl);
+    if (panelEl) ro.observe(panelEl);
     if (controlsEl) ro.observe(controlsEl);
     if (uncoupledEl) ro.observe(uncoupledEl);
-    measure();
+    if (markStartEl) ro.observe(markStartEl);
+    if (rootEl) ro.observe(rootEl);
+    untrack(measure);
     return () => ro.disconnect();
   });
 
   $effect(() => {
     const m = sizes;
-    // 실패 알림은 영상 상자(16:9)에 끼우지 않는다: 720×520에서 상자가 160×90이 되어 알림 제목·동작·도움말이 상자 밖으로 밀렸다
-    // (리뷰 M3 D5, 하네스 layout/squeezed). 알림이면 모니터 폭을 다 쓰고 높이는 내용만큼이다(CSS .videobox.failed)
-    const sized = m && session.phase !== 'failed';
-    // 모니터 바닥 높이도 영상 상자 기준이라 알림일 때는 두지 않는다(모니터가 알림 높이만큼 자라 아래 패널과 겹치지 않게)
-    if (monitorEl) monitorEl.style.minHeight = sized ? `${m.floor}px` : '';
+    // 실패 알림(R49-6): 영상 상자 상태 불변의 예외다. 폭 = 조작 줄 폭, 높이 = max(영상, 알림), 글자는 자르지 않는다(DF-20)
+    const failed = session.phase === 'failed';
+    if (monitorEl) monitorEl.style.minHeight = m && !failed ? `${m.floor}px` : '';
     if (videoboxEl) {
-      videoboxEl.style.width = sized ? `${m.videoW}px` : '';
-      videoboxEl.style.height = sized ? `${m.videoH}px` : '';
+      videoboxEl.style.width = m ? `${failed ? m.rowW : m.videoW}px` : '';
+      videoboxEl.style.height = m && !failed ? `${m.videoH}px` : '';
+      videoboxEl.style.minHeight = m && failed ? `${m.videoH}px` : '';
     }
     if (controlsEl) controlsEl.style.width = m ? `${m.rowW}px` : '';
+    // 크기를 쓴 뒤 편집 화면 안(머리 밖)의 포커스가 밀려 뷰포트 밖으로 나갔으면 가장 가까운 쪽으로 되돌린다(R49-5, T49.10:
+    // 영상 높이가 ResizeObserver 뒤에 정해져 칸이 아래로 밀리는 경우)
+    if (m) {
+      const ae = document.activeElement as HTMLElement | null;
+      if (ae && rootEl?.contains(ae) && !ae.closest('.head') && ae !== rootEl) {
+        void tick().then(() => {
+          const r = ae.getBoundingClientRect();
+          if (r.bottom > window.innerHeight || r.top < 0) ae.scrollIntoView?.({ block: 'nearest' });
+        });
+      }
+    }
   });
 
   onDestroy(() => session.destroy());
@@ -886,7 +971,7 @@
   <!-- 몸통: 머리 줄은 늘 보이고 이 안만 스크롤된다(VIDEO_MIN_H에 닿은 뒤).
        좁은 레이아웃(폭 600 미만·아주 크게)에서는 머리도 고정을 풀고 레이어 전체가 스크롤된다(UI 개편 Y4: 아주 크게 320×231에서
        두 줄 부제 + 두 단추 줄의 머리가 높이를 다 먹어 몸통이 0이 됐다) -->
-  <div class="body" class:flow={narrowNow}>
+  <div class="body" class:flow={narrowNow} bind:this={bodyEl}>
     <span class="fullsheet-probe" aria-hidden="true" bind:this={probeEl}></span>
 
   <section class="monitor" class:failed={session.phase === 'failed'} aria-label={t('rangeEditor.track.video.label')} bind:this={monitorEl}>
@@ -918,11 +1003,13 @@
           {/if}
         </div>
       {:else if session.phase === 'ready'}
+        <!-- hls.js 경로는 네이티브 controls 없이 앱 조작 줄 하나만이고 영상은 Tab 정지점이 아니다(UI 개편 M15 DC-44).
+             controls 여부는 usingHls로만 정한다(세션 동안 불변). 네이티브 m3u8 대체 경로(RE8)는 controls를 남긴다 -->
         <!-- svelte-ignore a11y_media_has_caption -->
         <video
           class="player"
-          controls
-          tabindex="0"
+          controls={!session.usingHls}
+          tabindex={session.usingHls ? -1 : 0}
           preload="metadata"
           playsinline
           bind:this={videoEl}
@@ -936,6 +1023,7 @@
           {onplay}
           {onpause}
           {onended}
+          onvolumechange={() => (muted = !!videoEl?.muted)}
         ></video>
       {/if}
     </div>
@@ -954,14 +1042,17 @@
         {/if}
       </span>
       <span class="editor-cluster">
-        <IconButton
+        <!-- 찍기 둘은 아이콘 + 보이는 글자 ghost(DC-45). 접근 이름 = 보이는 글자, 툴팁은 단축키 알림이다. 이웃과는 간격 +8px로 뗀다 -->
+        <Button
+          variant="ghost"
           icon="flag-triangle-left"
-          label={t('watch.mark.start')}
-          hint={shortcutHint(t('watch.mark.start'), EDITOR_KEYS.markIn)}
+          class="editor-mark editor-mark-start"
+          title={shortcutHint(t('watch.mark.start'), EDITOR_KEYS.markIn)}
           aria-keyshortcuts={EDITOR_ARIA_KEYS.markIn}
           disabled={!coupled} aria-describedby={uncoupledNote ? uncoupledId : undefined}
-          onclick={() => mark('start')}
-        />
+          bind:el={markStartEl}
+          onclick={() => mark('start')}>{t('watch.mark.start')}</Button
+        >
         <IconButton icon="skip-back" label={t('rangeEditor.toStart.label')} disabled={!coupled || !sel} aria-describedby={uncoupledNote ? uncoupledId : undefined} onclick={toStart} />
         <IconButton
           icon="rewind"
@@ -988,19 +1079,31 @@
           onclick={() => stepBy(SEEK_STEP_SECS)}
         />
         <IconButton icon="skip-forward" label={t('rangeEditor.toEnd.label')} disabled={!coupled || !sel} aria-describedby={uncoupledNote ? uncoupledId : undefined} onclick={toEnd} />
-        <IconButton
+        <Button
+          variant="ghost"
           icon="flag-triangle-right"
-          label={t('watch.mark.end')}
-          hint={shortcutHint(t('watch.mark.end'), EDITOR_KEYS.markOut)}
+          class="editor-mark editor-mark-end"
+          title={shortcutHint(t('watch.mark.end'), EDITOR_KEYS.markOut)}
           aria-keyshortcuts={EDITOR_ARIA_KEYS.markOut}
           disabled={!coupled} aria-describedby={uncoupledNote ? uncoupledId : undefined}
-          onclick={() => mark('end')}
-        />
+          bind:el={markEndEl}
+          onclick={() => mark('end')}>{t('watch.mark.end')}</Button
+        >
       </span>
       <span class="editor-total">
+        <!-- 소리 끄기 토글(DC-44 ①): 전체 길이 앞. 이름은 고정이고 켜짐(소리 꺼짐)은 aria-pressed + 눌림 면 + 아이콘 모양이 말한다 -->
+        <IconButton
+          icon={muted ? 'volume-x' : 'volume-2'}
+          label={t('rangeEditor.mute.label')}
+          aria-pressed={muted}
+          disabled={!coupled}
+          onclick={toggleMute}
+        />
         {#if len}
-          <span aria-hidden="true">{formatClock(Math.floor(len.secs))}</span>
-          <span class="sr-only">{t('range.wholeLength.label', { length: formatClock(Math.floor(len.secs)) })}</span>
+          <span class="editor-total-text">
+            <span aria-hidden="true">{formatClock(Math.floor(len.secs))}</span>
+            <span class="sr-only">{t('range.wholeLength.label', { length: formatClock(Math.floor(len.secs)) })}</span>
+          </span>
         {/if}
       </span>
     </div>
@@ -1010,15 +1113,9 @@
     {/if}
   </section>
 
-  <section class="panel" aria-labelledby={panelTitleId}>
+  <section class="panel" aria-labelledby={panelTitleId} bind:this={panelEl}>
     <div class="panel-head">
       <h2 id={panelTitleId} class="panel-title">{t('rangeEditor.timeline.title')}</h2>
-      {#if helpLines.length > 0}
-        <!-- 안내 줄: 시간 영역의 설명이다. 문장마다 따로 둔다(조각 결합이 아니라 deck 문장 셋) -->
-        <p id={helpId} class="note">
-          {#each helpLines as line (line.text)}<span id={line.id}>{line.text}</span>{' '}{/each}
-        </p>
-      {/if}
       {#if fitShown}
         <span class="fit" bind:this={fitEl}>
           <IconButton
@@ -1034,6 +1131,15 @@
       <span class="loop">
         <Button variant="ghost" size="sm" icon="repeat" aria-pressed={loop} onclick={toggleLoop}>{t('watch.range.loop.label')}</Button>
       </span>
+    </div>
+    <!-- 안내 블록(DC-47 ①~⑤): 제목 줄 바로 아래 늘 보이는 글, 문장마다 자기 줄, 키 이름은 키마다 kbd 칩 하나.
+         시간 영역 group이 이 블록 전체를, 시각 칸이 range.help 문장만 설명으로 가리킨다 -->
+    <div id={helpId} class="help">
+      {#each helpLines as line (line.key)}
+        <p id={line.id} class="help-line">
+          {#each line.parts as part, i (i)}{#if part.slot}<span class="key"><Kbd>{part.text}</Kbd></span>{:else}{part.text}{/if}{/each}
+        </p>
+      {/each}
     </div>
     {#if barShown && len && sel}
       <div class="timeline">
@@ -1062,7 +1168,25 @@
         />
       </div>
     {:else}
-      <p class="lack">{t('rangeEditor.noLength.body')}</p>
+      <!-- 길이 모름(DC-50): 타임라인 자리를 같은 높이의 빈 트랙 면으로 남기고 그 안에 안내 문장을 둔다(slider 0) -->
+      <div class="timeline">
+        <EditorTimeline
+          bind:el={timelineEl}
+          length={0}
+          start={0}
+          end={0}
+          band={false}
+          position={null}
+          coupled={false}
+          narrow={narrowNow}
+          view={{ start: 0, span: 0 }}
+          describedby={helpId}
+          empty={{ id: noLengthId, text: t('rangeEditor.noLength.body') }}
+          onmove={() => {}}
+          onseek={() => {}}
+          onview={() => {}}
+        />
+      </div>
     {/if}
 
     <div class="range" role="group" aria-label={t('range.label')}>
@@ -1072,9 +1196,11 @@
             <!-- 시작 칸과 `~`는 한 묶음이라 좁은 폭에서도 떨어지지 않는다(PVU-5 V23) -->
             <span class="group">
               <span class="clock">
+                <label id={startLabelId} class="clock-label" for={startFieldId}>{t('range.start')}</label>
+                <span class="clock-input">
                 <TextField
                   id={startFieldId}
-                  label={t('range.start')}
+                  labelledby={startLabelId}
                   bind:value={draft.start}
                   bind:el={startField}
                   placeholder={t('range.fromBegin')}
@@ -1087,14 +1213,17 @@
                   onkeyup={(e) => fieldKeyUp('start', e)}
                   aria-keyshortcuts="ArrowUp ArrowDown"
                 />
+                </span>
               </span>
               <span aria-hidden="true">~</span>
             </span>
             <span class="group">
               <span class="clock">
+                <label id={endLabelId} class="clock-label" for={endFieldId}>{t('range.end')}</label>
+                <span class="clock-input">
                 <TextField
                   id={endFieldId}
-                  label={t('range.end')}
+                  labelledby={endLabelId}
                   bind:value={draft.end}
                   bind:el={endField}
                   placeholder={t('range.toEnd')}
@@ -1107,6 +1236,7 @@
                   onkeyup={(e) => fieldKeyUp('end', e)}
                   aria-keyshortcuts="ArrowUp ArrowDown"
                 />
+                </span>
               </span>
             </span>
           </span>
@@ -1120,7 +1250,7 @@
         <p class="range-length">{lengthText}</p>
       {/if}
       {#if draftErr}
-        <div class="range-error">
+        <div class="range-error" bind:this={rangeErrorEl}>
           <Notice id={errorId} variant="inline" tone="danger">{errorText}</Notice>
         </div>
       {/if}
@@ -1173,7 +1303,10 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: var(--space-16) var(--space-16) var(--space-8);
+    /* 영상 상자는 상태로 바뀌지 않는다(R49-2): 남는 높이는 영상 둘레 여백이고 영상은 가운데다 */
+    justify-content: center;
+    /* 위 여백은 8(R49-1 ②: 720×520에서 빈 간격부터 줄인다, 글·단추·대상 크기는 그대로) */
+    padding: var(--space-8) var(--space-16);
   }
   /* 영상 자리는 자르지 않는다(overflow 없음): 안의 영상·자리(.stage)가 포커스를 받으면 링(바깥 2px)이 상자 밖에 온전히 그려진다
      (DC-09 09.2). 모서리는 안의 요소가 반경을 물려받아 둥글게 한다 */
@@ -1197,6 +1330,8 @@
     height: auto;
     overflow: visible;
   }
+  /* 넘침은 보이게 둔다(UI 개편 M15): 좁은 레이아웃 영상 상자(320×231 아주 크게 164px)보다 [영상 보기]가 조금 넓어도
+     가로 스크롤을 만들지 않고 상자 양옆으로 몇 px 나온다(글자를 자르지 않는다) */
   .stage {
     border-radius: inherit;
     display: flex;
@@ -1204,7 +1339,7 @@
     justify-content: center;
     width: 100%;
     height: 100%;
-    overflow: auto;
+    overflow: visible;
   }
   .player {
     border-radius: inherit;
@@ -1223,15 +1358,18 @@
   }
   .panel {
     flex: none;
-    padding: var(--space-8) var(--space-16) var(--space-16);
+    /* 아래 여백 16 → 8(R49-1 ②) */
+    padding: var(--space-8) var(--space-16);
     background: var(--surface);
     border-top: 1px solid var(--separator);
   }
+  /* 제목 줄 높이는 [전체 보기](아이콘 단추 --control-h)가 나타나도 같다(R49-2: 확대해도 패널 높이·영상 상자가 그대로) */
   .panel-head {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-8);
+    min-height: var(--control-h);
   }
   /* 확대했을 때만 있는 [전체 보기]는 머리 오른쪽 끝에 둔다 */
   .fit {
@@ -1243,13 +1381,6 @@
     line-height: var(--leading-body);
     font-weight: var(--weight-strong);
   }
-  /* 타임라인이 없는 까닭을 말하는 유일한 글자라 12px --fg-muted가 아니라 본문 크기 --fg다(foundations §3) */
-  .lack {
-    margin: 0;
-    font-size: var(--text-body);
-    line-height: var(--leading-body);
-    color: var(--fg);
-  }
   /* 대체 경로 이유(DC-13 ⑤): 조작 줄 바로 아래 가운데, 본문 크기 --fg(이유는 보조 글이 아니다, rb-D-61). 줄 사이 4 ≤ --space-8 */
   .uncoupled {
     flex: none;
@@ -1260,20 +1391,34 @@
     color: var(--fg);
     text-align: center;
   }
-  .note {
-    flex: 1 1 auto;
-    min-width: 0;
+  /* 좁은 레이아웃(UI 개편 M15): 꺼진 이유 문장을 조작 줄 위로 올린다. 줄이 2~3줄로 감기면 문장이 뷰포트 아래로 밀려
+     꺼진 단추만 보이고 이유는 안 보였다(DC-13 ③, 하네스 sticky/reason-hidden 320×231) */
+  .flow .uncoupled {
+    order: 1;
+  }
+  .flow .editor-controls {
+    order: 2;
+  }
+  /* 안내 블록(DC-47): 제목 줄 바로 아래, 문장마다 자기 줄(블록). 늘 보이고 접거나 숨기지 않는다 */
+  .help {
+    margin-top: var(--space-4);
+  }
+  .help-line {
     margin: 0;
     font-size: var(--text-caption);
     line-height: var(--leading-caption);
     color: var(--fg-muted);
   }
+  /* 키 칩과 문장부호·글자 사이 2px(DC-47 ④) */
+  .key {
+    padding-inline: var(--space-2);
+  }
   /* 손잡이의 누름 영역은 EditorTimeline 안에서 안쪽으로 들였다(몸통이 가로로 스크롤되지 않게) */
   .timeline {
-    margin-top: var(--space-8);
+    margin-top: var(--space-4);
   }
   .range {
-    margin-top: var(--space-12);
+    margin-top: var(--space-8);
   }
   /* 시작 묶음과 끝 묶음은 좁은 폭에서 두 줄로 접힌다(PVU-5 V23) */
   .groups {
@@ -1293,12 +1438,26 @@
     gap: var(--space-8);
     min-width: 0;
   }
+  /* 시작·끝 칸의 보이는 라벨(DC-47 ⑦): 칸 바로 왼쪽 같은 줄(위에 두면 720×520 높이 예산에서 한 줄을 더 먹는다, DC-49) */
+  .clock-label {
+    flex: none;
+    white-space: nowrap;
+    color: var(--fg);
+  }
   .range-length {
     margin: var(--space-4) 0 0;
     color: var(--fg-muted);
   }
-  /* 줄 바꿈 판정은 min-width 기준(basis 0)이라 5글자 폭으로 한 줄에 들고, 남는 만큼 6글자까지 늘어난다 */
+  /* 라벨 + 칸. 좁으면 칸이 라벨 아래 줄로 간다 */
   .clock {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-4) var(--space-8);
+    min-width: 0;
+  }
+  /* 줄 바꿈 판정은 min-width 기준(basis 0)이라 5글자 폭으로 한 줄에 들고, 남는 만큼 6글자까지 늘어난다 */
+  .clock-input {
     flex: 1 1 0;
     min-width: calc(5 * var(--text-body));
     max-width: calc(6 * var(--text-body));

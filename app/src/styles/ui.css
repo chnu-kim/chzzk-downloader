@@ -1603,18 +1603,31 @@
   width: 100%;
   max-width: 100%;
   display: grid;
-  grid-template-columns: minmax(var(--timeline-label-w), 1fr) auto minmax(var(--timeline-label-w), 1fr);
+  /* 양끝 칸은 내용 폭 아래로 줄지 않는다(UI 개편 M15: 오른쪽 칸에 소리 끄기 + 전체 길이가 들어 64px 칸이 넘쳤다). 모자라면 가운데 묶음이 감긴다 */
+  grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
   align-items: center;
   column-gap: var(--space-8);
-  padding: var(--space-8) 0;
+  /* 위아래 4(R49-1 ②: 빈 간격을 줄인다, 단추 크기는 그대로) */
+  padding: var(--space-4) 0;
 }
+/* 단추 묶음은 줄 폭이 모자라면 감긴다(UI 개편 M15 DC-45: 찍기 글자를 숨기지 않고 줄을 바꾼다, 보이는 순서 = DOM 순서) */
 .editor-cluster {
   display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
   gap: var(--space-4);
+  min-width: 0;
+}
+/* 찍기 둘(아이콘 + 글자 ghost)은 이웃 아이콘 단추와 간격 + 8px로 뗀다(DC-45 [우리 값]) */
+.editor-mark-start {
+  margin-inline-end: var(--space-8);
+}
+.editor-mark-end {
+  margin-inline-start: var(--space-8);
 }
 .editor-now,
-.editor-total {
+.editor-total-text {
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -1622,12 +1635,20 @@
   line-height: var(--leading-caption);
   font-variant-numeric: tabular-nums;
 }
+/* 오른쪽 칸: 소리 끄기 토글(DC-44 ①) · 전체 길이 */
+.editor-total {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-8);
+}
 .editor-now {
   color: var(--accent-ink);
   font-weight: var(--weight-strong);
   text-align: start;
 }
-.editor-total {
+.editor-total-text {
   color: var(--fg-muted);
   text-align: end;
 }
@@ -1712,6 +1733,13 @@
     background: Highlight;
     border-color: Highlight;
     color: HighlightText;
+  }
+  /* 꺼진 켜진 토글 아이콘 단추(결합 전 소리 끄기, UI 개편 M15): 꺼짐 색 GrayText 면 + Canvas 테두리·아이콘. 꺼진 안 켜진 쪽(Canvas 면 +
+     GrayText 테두리)과 면·테두리 둘이 다르다(DC-11 ② T11.4) */
+  .icon-btn[aria-pressed="true"]:is([disabled], [aria-disabled="true"]) {
+    background: GrayText;
+    border-color: Canvas;
+    color: Canvas;
   }
   .btn-primary[aria-disabled="true"]:not([aria-busy="true"]) {
     background: Canvas;

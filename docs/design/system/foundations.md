@@ -616,7 +616,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 | 선 굵기 | `--icon-stroke: 1.5px`를 CSS `stroke-width: var(--icon-stroke)` + `vector-effect: non-scaling-stroke`(path마다)로 화면 px 고정(16·20 공통) **[잠정]**. SVG 속성 `stroke-width="1.5"` 리터럴은 쓰지 않는다(앱·Worker 모두 CSS) | HIG "옆 글자 굵기에 맞춘다"(`E-APPLE-31`). 13px 400 한글 줄기 ≈ 1.1px, 600은 WKWebView 1.24px(`E-ID-K28b`). `G-ICON-4` 범위 16px 1.2 / 20px 1.25~1.5의 위쪽(뒤집음: 한 값). 16px·DPR1 번짐이 알려진 한계(`G-ICON-5`). 확인: `icons-blur.mjs` 측정("16·20px 수평선 최대 농도 ≥ .5, 두께합 ≥ 1.0")을 `design-gallery`에 넣고, 실패하면 16px만 1.25로 내린다 | `design-icons` DI3(stroke가 CSS 토큰이고 `size/24` 비례가 아님), `design-lint` DL14 예외(`--icon-stroke` 정의) |
 | 색 | `currentColor`만. fill 없음 | `G-A11Y-OS5` | `design-icons` |
 | 광학 보정 | 에셋 좌표 안에서(`download`·`play`·`chevron-*`). CSS `translate` 금지 | HIG icons(`E-APPLE-31`), g-icon §8.3 | `design-lint` + 리뷰 `R5` |
-| 글자 없는 아이콘 버튼 | 허용 목록(19개, 이 표가 유일한 원천): `x`(닫기) · `ellipsis`(더 보기) · `chevron-down` `chevron-up` `chevron-left` `chevron-right`(펼침·방향) · `eye` `eye-off`(값 보기 토글) · `arrow-left`(뒤로) · `settings`(툴바 톱니) · `scan`(구간 편집 타임라인 [전체 보기], D67). 구간 편집 화면의 미디어 조작 묶음(RE-5, D67): `flag-triangle-left` `flag-triangle-right`(시작 찍기·끝 찍기, In/Out 표시) · `skip-back` `skip-forward`(구간 처음으로·구간 끝으로 가기) · `rewind` `fast-forward`(N초 뒤로·앞으로 가기) · `play` `pause`(영상 보기 ↔ 일시정지, 한 단추에서 바뀐다). 반복 토글의 반복 아이콘은 글자가 있는 Button의 아이콘이라 이 목록에 없다(아래 은유 표). 모두 `aria-label` + 툴팁 | NN/g icon usability, Lucide 접근성 문서(`G-ICON-6`) | `design-icons` DI7(IconButton `icon` prop 허용 목록) |
+| 글자 없는 아이콘 버튼 | 허용 목록(19개, 이 표가 유일한 원천): `x`(닫기) · `ellipsis`(더 보기) · `chevron-down` `chevron-up` `chevron-left` `chevron-right`(펼침·방향) · `eye` `eye-off`(값 보기 토글) · `arrow-left`(뒤로) · `settings`(툴바 톱니) · `scan`(구간 편집 타임라인 [전체 보기], D67). 구간 편집 화면의 미디어 조작 묶음(RE-5, D67): `skip-back` `skip-forward`(구간 처음으로·구간 끝으로 가기) · `rewind` `fast-forward`(N초 뒤로·앞으로 가기) · `play` `pause`(영상 보기 ↔ 일시정지, 한 단추에서 바뀐다) · `volume-2` `volume-x`(소리 끄기 토글, `aria-pressed`에 따라 모양이 바뀌고 이름은 고정, UI 개편 M15 DC-44). 시작 찍기·끝 찍기의 깃발은 보이는 글자가 있는 Button의 아이콘이라 이 목록에 없다(DC-45). 반복 토글의 반복 아이콘은 글자가 있는 Button의 아이콘이라 이 목록에 없다(아래 은유 표). 모두 `aria-label` + 툴팁 | NN/g icon usability, Lucide 접근성 문서(`G-ICON-6`) | `design-icons` DI7(IconButton `icon` prop 허용 목록) |
 
 ### 9.1 은유 표
 
@@ -632,7 +632,8 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 | 작업 취소 | 없음(쓰면 `circle-x`) | [취소] 글자 **필수** | 데이터를 지울 수 있다. 닫기 `x`와 겸용 금지 |
 | 닫기 | `x` | `aria-label` | 허용 목록 |
 | 전체 보기(타임라인 확대 해제) | `scan` | `aria-label` + 툴팁 "전체 보기(0)" | 허용 목록(D67). 확대했을 때만 있다 |
-| 시작 찍기 · 끝 찍기 | `flag-triangle-left` · `flag-triangle-right` | `aria-label` + 툴팁 "시작 찍기(I)" · "끝 찍기(O)" | 허용 목록(D67, RE-5). 구간 편집 화면 조작 줄, In/Out 표시 |
+| 시작 찍기 · 끝 찍기 | `flag-triangle-left` · `flag-triangle-right` | [시작 찍기] · [끝 찍기] 글자 + 툴팁 "시작 찍기(I)" · "끝 찍기(O)" | Button 아이콘(허용 목록 밖, UI 개편 M15 DC-45: 아이콘 + 보이는 글자 ghost). 구간 편집 화면 조작 줄, In/Out 표시 |
+| 소리 끄기(토글) | `volume-2` ↔ `volume-x` | `aria-label` + 툴팁 "소리 끄기" + `aria-pressed` | 허용 목록(UI 개편 M15 DC-44). 켜짐(소리 꺼짐)은 `volume-x` + 중립 눌림 면 + 1px 테두리, 이름은 상태와 무관 |
 | 구간 처음으로 가기 · 구간 끝으로 가기 | `skip-back` · `skip-forward` | `aria-label` + 툴팁(키 없음) | 허용 목록(D67, RE-5). 막대+삼각 |
 | N초 뒤로 가기 · N초 앞으로 가기 | `rewind` · `fast-forward` | `aria-label` + 툴팁 "5초 뒤로 가기(←)" · "5초 앞으로 가기(→)" | 허용 목록(D67, RE-5). 이중 삼각 |
 | 영상 보기 ↔ 일시정지 | `play` ↔ `pause` | `aria-label` + 툴팁 "영상 보기(Space)" ↔ "일시정지(Space)" | 허용 목록(D67, RE-5). 한 단추에서 아이콘과 이름이 함께 바뀐다. `play`는 [이어받기]에도 쓰이지만 같은 "이어서 보기·받기"의 뜻이다 |

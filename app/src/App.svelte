@@ -172,16 +172,18 @@
 
   // 로그인 성공 토스트(patterns.md §13-7): 이 실행에서 브라우저 로그인(pending)을 거쳐 signedIn이 됐을 때 한 번만.
   // 시작할 때의 저장 세션 확인(checking → signedIn)이나 [다시 연결]은 로그인이 아니라 알리지 않는다.
+  // 로그인을 그만두면(셸 cancel_end) 로그인은 끝났다: 앞 상태인 확인 중으로 돌아가 그 확인이 성공해도(UI 개편 M8b), 유예 안
+  // 오프라인 기록으로 signedIn(오프라인)이 돼도 로그인이 아니다. 로그인 성공은 늘 새 세션이라 오프라인 기록이 없다
   let loginInFlight = false;
   $effect(() => {
     const st = auth.status;
     if (!st) return;
     untrack(() => {
       if (st.state === 'pending') loginInFlight = true;
-      else if (st.state === 'signedIn') {
-        if (loginInFlight && st.channelName) toasts.push(t('toast.signedIn', { channelName: st.channelName }), 'success');
+      else {
+        if (st.state === 'signedIn' && loginInFlight && st.offline == null && st.channelName) toasts.push(t('toast.signedIn', { channelName: st.channelName }), 'success');
         loginInFlight = false;
-      } else if (st.state !== 'checking') loginInFlight = false;
+      }
     });
   });
 

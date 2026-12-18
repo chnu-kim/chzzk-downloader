@@ -567,3 +567,43 @@ test('T81.1: 720×520 기본 글자에서 첫 화면 다섯 요소가 뷰포트 
     expect(Math.abs(g.left - g.right)).toBeLessThanOrEqual(1);
   }
 });
+
+// UI 개편 M8b(DF-M11-1): 저장 세션은 있지만 아직 확인하지 않은 채(확인 중에) 로그인을 시작했다가 취소하면 앞 상태인 확인 중으로
+// 돌아간다(셸 `cancel_end` 넷째 갈래). 유예 끝 화면으로 가지 않는다. 앱 [취소]와 브라우저 쪽 취소가 같다(DC-84 ⑨)
+for (const how of ['app', 'browser'] as const)
+  test(`M8b: 확인 중에 시작한 로그인을 ${how === 'app' ? '앱 [취소]' : '브라우저 쪽 취소'}로 그만두면 확인 중 화면이다`, async ({ app }) => {
+    const { page } = app;
+    await app.open({
+      auth: auth({ state: 'pending', pending: { expiresAt: Math.floor(Date.now() / 1000) + 590 } }),
+      authHeld: auth({ state: 'checking' }),
+    });
+    if (how === 'app') await page.getByRole('button', { name: t('common.cancel') }).click();
+    else await app.ctl((c) => c.browserCancel(), null);
+    await expect(page.getByRole('heading', { name: t('auth.checking') })).toBeVisible();
+    await expect(page.getByRole('heading', { name: t('auth.graceExpired.title') })).toHaveCount(0);
+  });
+
+// M8b 리뷰(전후 캡처 판정): 로그인을 그만둔 뒤에는 로그인 성공 토스트가 없다(patterns.md §13-7 "로그인 직후 한 번").
+// 확인 중으로 돌아가 그 확인이 성공해도(셸 driver tick → signedIn), 유예 안 오프라인 기록으로 signedIn(오프라인)이 돼도 로그인이 아니다
+test('M8b 리뷰: 로그인을 그만둔 뒤 확인 끝·오프라인 signedIn은 로그인 성공 토스트를 내지 않는다', async ({ app }) => {
+  const { page } = app;
+  const now = Math.floor(Date.now() / 1000);
+  await app.open({ auth: auth({ state: 'pending', pending: { expiresAt: now + 590 } }), authHeld: auth({ state: 'checking' }) });
+  await page.getByRole('button', { name: t('common.cancel') }).click();
+  await expect(page.getByRole('heading', { name: t('auth.checking') })).toBeVisible();
+  await app.ctl((c, s) => c.setAuth(s), auth({ state: 'signedIn', channelName: '테스트 채널', verifiedAt: now }));
+  await expect(page.getByLabel(t('url.label'))).toBeVisible();
+  await expect(page.getByRole('button', { name: '테스트 채널' })).toBeVisible();
+  await expect(page.locator('.notice-toast').getByText(t('toast.signedIn', { channelName: '테스트 채널' }))).toHaveCount(0);
+});
+
+test('M8b 리뷰: 유예 안 오프라인 기록이 있을 때 로그인을 그만두면 signedIn(오프라인)이고 로그인 성공 토스트가 없다', async ({ app }) => {
+  const { page } = app;
+  const now = Math.floor(Date.now() / 1000);
+  const offline = auth({ state: 'signedIn', channelName: '테스트 채널', reason: 'network', verifiedAt: now - 3600, offline: { since: now - 3600, graceUntil: now + 86_400 } });
+  await app.open({ auth: auth({ state: 'pending', pending: { expiresAt: now + 590 } }), authHeld: offline });
+  await page.getByRole('button', { name: t('common.cancel') }).click();
+  await expect(page.getByLabel(t('url.label'))).toBeVisible();
+  await expect(page.locator('header [data-account-button]')).toBeVisible();
+  await expect(page.locator('.notice-toast').getByText(t('toast.signedIn', { channelName: '테스트 채널' }))).toHaveCount(0);
+});

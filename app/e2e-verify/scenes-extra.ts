@@ -195,6 +195,26 @@ export const EXTRA_SCENES: VScene[] = [
     }),
     ready: (p) => p.getByRole('article', { name: /실패한 영상 network/ }),
   },
+  // ── UI 개편 M8b(DC-55 (2) 재시작 경우): 앱을 다시 연 뒤 진행률 없이 받은 양·총량만 있는 실패·일시정지·중단 행의 막대,
+  // 총량을 모르는 행(막대 없음). 강제 색 채움 대비(nontext/progress-fill)가 이 막대를 잰다 ──
+  {
+    id: '목록(다시 연 뒤 멈춘 행의 받은 만큼 막대)',
+    slug: 'x-jobs-restart-bars',
+    ref: 'DC-55',
+    scenario: () => {
+      const GiB = 1_073_741_824;
+      return {
+        auth: SIGNED_IN,
+        jobs: [
+          job(1, { title: '다시 연 뒤 실패한 영상', status: 'failed', error: appError('network', { resumable: true }), progress: null, partialBytes: GiB, partialTotalBytes: 4 * GiB, finishedAt: 1_767_322_000 }),
+          job(2, { title: '다시 연 뒤 일시정지한 영상', status: 'paused', progress: null, partialBytes: 3 * GiB, partialTotalBytes: 4 * GiB }),
+          job(3, { title: '다시 연 뒤 중단된 영상', status: 'interrupted', progress: null, partialBytes: 2 * GiB, partialTotalBytes: 4 * GiB }),
+          job(4, { title: '총량을 모르는 영상', status: 'interrupted', progress: null, partialBytes: GiB, partialTotalBytes: null }),
+        ],
+      };
+    },
+    ready: (p) => p.getByRole('article', { name: /다시 연 뒤 실패한 영상/ }).getByRole('progressbar'),
+  },
   // ── DF-06(끌어 놓기 덮개가 헤더·빈 상태 문구와 겹침) ──
   {
     id: '홈(끌어 놓기 덮개)',
@@ -365,6 +385,18 @@ export const EXTRA_SCENES: VScene[] = [
       await btn(app.page, t('auth.reopen')).click();
     },
     ready: (p) => p.locator('[data-login-result="reopen"] + [data-login-stuck]'),
+  },
+  // ── UI 개편 M8b(DF-M11-1): 확인 중에 시작한 로그인을 앱 [취소]로 그만두면 앞 상태인 확인 중 화면(유예 끝 아님).
+  // 가짜 백엔드 auth_cancel은 저장 세션(authHeld)으로 돌아간다. 셸 갈래는 auth_service g7c~g7f가 본다 ──
+  {
+    id: '로그인 대기 → 앱 [취소] → 확인 중(M8b)',
+    slug: 'x-login-cancel-checking',
+    ref: 'DF-M11-1',
+    scenario: (_env, now) => ({ auth: loginAuth({ state: 'pending', pending: { expiresAt: now + 590 } }), authHeld: loginAuth({ state: 'checking' }) }),
+    drive: async (app) => {
+      await btn(app.page, t('common.cancel')).click();
+    },
+    ready: (p) => p.getByRole('heading', { name: t('auth.checking'), level: 2 }),
   },
   {
     id: '로그인 유예 끝([다시 연결] 실패 결과 줄)',

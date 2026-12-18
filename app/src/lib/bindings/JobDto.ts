@@ -34,6 +34,11 @@ error: AppError | null,
  */
 partialBytes: number | null, 
 /**
+ * `partialBytes`가 있을 때 그 `.part`가 채울 전체 크기(sidecar로 아는 만큼, 빠른 다시보기는 조각 수 비율 추정).
+ * 모르면 null. 재시작 뒤 진행률이 없는 멈춘 행의 막대·퍼센트가 쓴다(UI 개편 M8b, DC-55 (2))
+ */
+partialTotalBytes: number | null, 
+/**
  * completed
  */
 finalBytes: number | null, 

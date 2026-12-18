@@ -272,6 +272,7 @@ mod tests {
             progress: None,
             error: None,
             partial_bytes: None,
+            partial_total_bytes: None,
             final_bytes: None,
             missing: false,
             created_at: 0,

@@ -16,6 +16,7 @@ import {
   cancelLabel,
   deleteAction,
   displayPercent,
+  stoppedFraction,
   jobActionIcon,
   jobActionLabel,
   enterAction,
@@ -1324,6 +1325,42 @@ describe('UI 개편 DC-55 T55.2: 실패 + 받은 부분', () => {
   it('.part가 없으면 막대가 없다', () => {
     const j = job(1, { status: 'failed', error: err('network'), partialBytes: null, progress: prog() });
     expect(barView(j, j.progress, 0)).toBeNull();
+  });
+});
+
+describe('UI 개편 M8b(DC-55 (2) 재시작 경우): 진행률이 없는 멈춘 행은 셸의 받은 양·총량으로 막대를 남긴다', () => {
+  const GiB = 1_073_741_824;
+  it.each([
+    ['failed', 'danger'],
+    ['paused', 'muted'],
+    ['interrupted', 'muted'],
+  ] as const)('%s + progress 없음 + partialBytes/partialTotalBytes → 막대·퍼센트(%s)', (status, tone) => {
+    const j = job(1, { status, error: status === 'failed' ? err('network') : null, progress: null, partialBytes: GiB, partialTotalBytes: 4 * GiB });
+    expect(stoppedFraction(j)).toBe(0.25);
+    expect(displayPercent(j, null)).toBe(25);
+    const bar = barView(j, null, 0);
+    expect(bar).toMatchObject({ value: 25, percent: '25%', tone, striped: false });
+    // aria-valuetext도 같은 정수(DC-57 T57.3)
+    expect(bar!.valueText).toContain('25퍼센트');
+  });
+  it('총량을 모르거나 받은 것이 없으면 지금처럼 막대가 없다', () => {
+    expect(barView(job(1, { status: 'paused', partialBytes: GiB, partialTotalBytes: null }), null)).toBeNull();
+    expect(barView(job(1, { status: 'interrupted', partialBytes: null, partialTotalBytes: GiB }), null)).toBeNull();
+    expect(barView(job(1, { status: 'failed', error: err('network'), partialBytes: 0, partialTotalBytes: GiB }), null)).toBeNull();
+  });
+  it('생방송·받는 중·대기·완료는 이 값을 쓰지 않는다', () => {
+    expect(barView(job(1, { status: 'interrupted', kind: 'live', playbackKind: 'live', partialBytes: GiB, partialTotalBytes: 4 * GiB }), null)).toBeNull();
+    expect(stoppedFraction(job(1, { status: 'running', partialBytes: GiB, partialTotalBytes: 4 * GiB }))).toBeNull();
+    expect(barView(job(1, { status: 'queued', partialBytes: GiB, partialTotalBytes: 4 * GiB }), null)).toBeNull();
+    expect(barView(job(1, { status: 'completed', partialBytes: GiB, partialTotalBytes: 4 * GiB }), null)).toBeNull();
+  });
+  it('진행률이 있으면(같은 세션) 진행률이 먼저다', () => {
+    const p = prog({ bytes: 3 * GiB, totalBytes: 4 * GiB });
+    const j = job(1, { status: 'paused', progress: p, partialBytes: GiB, partialTotalBytes: 4 * GiB });
+    expect(barView(j, p)?.value).toBe(75);
+  });
+  it('받은 양이 총량 이상이어도 99%에서 멈춘다(P-6)', () => {
+    expect(barView(job(1, { status: 'paused', partialBytes: 5 * GiB, partialTotalBytes: 4 * GiB }), null)?.percent).toBe('99%');
   });
 });
 

@@ -169,6 +169,10 @@ struct Inner {
     admin_verified: bool,
     /// D10: 메모리 held가 파일보다 새롭다
     dirty: bool,
+    /// 마지막 확인(refresh)이 held를 "유예 끝(Grace::Over + 일시 오류)"으로 판정했다(`Next::Expired{delete_file: false}`).
+    /// 로그인 중(Pending)에 나온 판정도 남는다. 새 확인을 시작하거나 세션이 바뀌면 지운다. 로그인 취소의 끝 상태가 쓴다
+    /// (UI 개편 M8b, DF-M11-1: 확인하지 않은 세션을 유예 끝이라 말하지 않는다)
+    grace_over_seen: bool,
     /// D11: logout·로그인 ok 때 +1
     session_epoch: u64,
     /// single-flight: refresh가 끝날 때마다 +1
@@ -464,6 +468,7 @@ impl<A: WorkerApi, C: Clock> AuthService<A, C> {
             me_try_gen: 0,
             me_gen: 0,
             last_me: None,
+            grace_over_seen: false,
         };
         match store.load() {
             LoadOutcome::Loaded(s) => {
@@ -561,6 +566,7 @@ impl<A: WorkerApi, C: Clock> AuthService<A, C> {
             }
         }
         i.held = Some(new);
+        i.grace_over_seen = false;
         i.admin_verified = true;
         i.delegations_verified = true;
         i.offline = None;
@@ -580,6 +586,7 @@ impl<A: WorkerApi, C: Clock> AuthService<A, C> {
             warn!(op = e.op, "session.json을 지우지 못함");
         }
         i.held = None;
+        i.grace_over_seen = false;
         i.admin_verified = false;
         i.delegations_verified = false;
         i.last_me_at = None;
@@ -698,6 +705,8 @@ impl<A: WorkerApi, C: Clock> AuthService<A, C> {
             }
             let started = self.clock.now();
             i.last_attempt = Some(started);
+            // 새 확인이 시작됐다: 앞 판정(유예 끝)은 이 확인의 결과가 대신한다
+            i.grace_over_seen = false;
             self.publish(i);
             (sess, epoch, started)
         };
@@ -811,6 +820,7 @@ impl<A: WorkerApi, C: Clock> AuthService<A, C> {
                 t.cause = cause;
                 t.failures += 1;
                 t.next_retry_at = now + retry_delay(t.failures);
+                i.grace_over_seen = false;
                 if !pending {
                     i.phase = AuthPhase::SignedIn;
                     i.reason = Some(cause_reason(cause));
@@ -837,6 +847,7 @@ impl<A: WorkerApi, C: Clock> AuthService<A, C> {
                 delete_file: false,
             } => {
                 i.offline = None;
+                i.grace_over_seen = true;
                 if !pending {
                     i.phase = AuthPhase::Expired;
                     i.reason = Some(reason);
@@ -867,6 +878,9 @@ impl<A: WorkerApi, C: Clock> AuthService<A, C> {
                 (AuthPhase::SignedIn, Some(h), None) => {
                     now >= refresh_due_at(h.verified_at, h.access_expires_at)
                 }
+                // 확인하지 않은 세션(로그인 취소로 돌아온 확인 중, UI 개편 M8b): 확인한다. 진행 중인 확인이 있으면
+                // `refresh_bound`의 single-flight가 네트워크 없이 그 결과를 준다
+                (AuthPhase::Checking, Some(_), _) => true,
                 (AuthPhase::SignedIn, Some(_), Some(t)) => {
                     now >= t.grace_until
                         || match trigger {
@@ -887,10 +901,14 @@ impl<A: WorkerApi, C: Clock> AuthService<A, C> {
     }
 
     /// 다음에 `tick`을 부를 시각. SignedIn 온라인: `refresh_due_at`, 오프라인: `min(next_retry_at, grace_until)`,
-    /// 시계가 되돌려졌으면 지금, 그 밖 None
+    /// 시계가 되돌려졌거나 저장 세션을 확인 중(Checking)이면 지금, 그 밖 None
     pub fn next_wake(&self) -> Option<OffsetDateTime> {
         let now = self.clock.now();
         let i = self.lock();
+        if i.phase == AuthPhase::Checking && i.held.is_some() {
+            // 확인 중이면 지금(`tick`이 확인한다, UI 개편 M8b)
+            return Some(now);
+        }
         if i.phase != AuthPhase::SignedIn {
             return None;
         }
@@ -1293,7 +1311,8 @@ impl<A: WorkerApi, C: Clock> AuthService<A, C> {
         }
     }
 
-    /// 로그인 취소(D17): 저장 세션이 없으면 `SignedOut`, 유예 안 오프라인이면 `SignedIn`, 아니면 `Expired{GraceExpired}`
+    /// 로그인 취소(D17): 끝 상태는 `cancel_end`(세션 없음 `SignedOut`·유예 안 오프라인 `SignedIn`·유예 끝 `Expired{GraceExpired}`·
+    /// 확인하지 않은 세션 `Checking`)
     pub fn cancel_login(&self) -> AuthStatus {
         let now = self.clock.now();
         let mut i = self.lock();
@@ -1311,15 +1330,20 @@ impl<A: WorkerApi, C: Clock> AuthService<A, C> {
     }
 
     /// 로그인을 취소한 뒤의 상태(앱 [취소]·브라우저 쪽 취소가 함께 쓴다, D17·UI 개편 DC-84 ⑨):
-    /// 저장 세션이 없으면 `SignedOut`, 유예 안 오프라인이면 `SignedIn`, 그 밖(저장 세션 있음 + 오프라인 아님 포함)은
-    /// `Expired{GraceExpired}`. 세 번째 갈래가 오프라인이 아닐 때도 유예 끝 화면인 것은 기존 동작의 한계다
+    /// 저장 세션이 없으면 `SignedOut`, 유예 안 오프라인이면 `SignedIn`, 유예가 지난 오프라인이거나 마지막 확인이 유예 끝이라고
+    /// 판정했으면 `Expired{GraceExpired}`. 저장 세션은 있지만 아직 확인하지 않았으면(확인 중에 로그인을 시작) 앞 상태인
+    /// `Checking`으로 돌아간다(UI 개편 M8b, DF-M11-1). 진행 중인 확인이 결과를 쓰고, 없으면 driver가 `tick`으로 확인한다
     fn cancel_end(i: &Inner, now: OffsetDateTime) -> (AuthPhase, Option<AuthReason>) {
         match (&i.held, &i.offline) {
             (None, _) => (AuthPhase::SignedOut, None),
             (Some(_), Some(t)) if now < t.grace_until => {
                 (AuthPhase::SignedIn, Some(cause_reason(t.cause)))
             }
-            (Some(_), _) => (AuthPhase::Expired, Some(AuthReason::GraceExpired)),
+            (Some(_), Some(_)) => (AuthPhase::Expired, Some(AuthReason::GraceExpired)),
+            (Some(_), None) if i.grace_over_seen => {
+                (AuthPhase::Expired, Some(AuthReason::GraceExpired))
+            }
+            (Some(_), None) => (AuthPhase::Checking, None),
         }
     }
 
@@ -1329,6 +1353,7 @@ impl<A: WorkerApi, C: Clock> AuthService<A, C> {
         let (held, cleared) = {
             let mut i = self.lock();
             let held = i.held.take();
+            i.grace_over_seen = false;
             i.admin_verified = false;
             i.delegations_verified = false;
             i.last_me_at = None;

@@ -209,7 +209,7 @@ export const ICON_BUTTON_ICONS = ['x', 'ellipsis', 'chevron-down', 'chevron-up',
 | DC10 | 문서 패리티: `content.md` §15 표의 "새 키·문구" 열(키 + 굵은 값)이 deck의 키·값과 같고, `patterns.md`·`web.md`가 백틱 안에 적은 `영역.대상.역할` 꼴 키가 deck에 있다. 와이어프레임 안의 글자는 보지 않는다 | README §2 소유권(문구는 content.md에만) |
 | DC11 | 키 규칙: 역할 접미는 `title`·`body`·`help`·`label`·`a11y`만, 값이 같은 키 둘 이상 금지, 값이 식별자·확장자만인 키 금지, 쉼표·구분자로 시작하는 값 금지, 미참조 키 0, 복합어 띄어쓰기 변형(`이어 받기`·`붙여 넣기`) 금지, 잠자기 방지 줄 `power.keepingAwake`의 주어 낱말 = `settings.keepAwake`의 주어(ADR-0302), 도움말 원천 `help/*.md`도 DC1·DC2·DC5 대상 | content.md §2·§6.6·§12 |
 | DC13 | 링크 조사: 마크다운 원천(`help/*.md`·`site/**/*.md`)의 `[글](주소)` 바로 뒤 조사(을/를·은/는·이/가·와/과·으로/로)가 글 끝 음절의 받침과 맞는다. 끝 글자가 한글이 아니면 보지 않는다(사이트 개편 5회차) | content.md 문법 |
-| DC14 | 로그인 용어 쌍 `term/login-pair`(UI 개편 DC-28): 쿠키 기능은 늘 "네이버 로그인 정보", 앱 로그인은 "로그인"·"로그인 상태" — 단독 "로그인 정보"와 "정보"가 붙지 않은 "네이버 로그인"이 0. 범위는 `ko.ts`·`errors.ts`·Worker `copy.ts`·`help/*.md`·Rust 문자열 리터럴(`crates/core`·`crates/shell`·`app/src-tauri`의 `src`, 주석 제외). 허용은 `terms.json` `loginPair`의 키 이름(`keys`)·파일 경로(`files`)로만 | content.md §4 네이버 쿠키·앱 로그인 행 |
+| DC14 | 로그인 용어 쌍 `term/login-pair`(UI 개편 DC-28): 쿠키 기능은 늘 "네이버 로그인 정보", 앱 로그인은 "로그인"·"로그인 상태" — 단독 "로그인 정보"와 "정보"가 붙지 않은 "네이버 로그인"이 0. 범위는 `ko.ts`·`errors.ts`·Worker `copy.ts`·`help/*.md`·웹 문서 `site/docs/*.md`(Worker `/docs`, 법률 원천 `site/legal/`은 빼고, app.md 구현 중 변경 301)·Rust 문자열 리터럴(`crates/core`·`crates/shell`·`app/src-tauri`의 `src`, 주석 제외). 허용은 `terms.json` `loginPair`의 키 이름(`keys`)·파일 경로(`files`)로만 | content.md §4 네이버 쿠키·앱 로그인 행 |
 | DC12 | 접근성·로그인 키: `a11y.*` 값은 ‘{…}’로 시작(대상 먼저), `auth.*`에 "로그인 정보" 0개, `auth.revoked.*`·`auth.reuse.*`에 "관리자" 0개 | content.md §10·§9.2-8 |
 
 ### 2.5 `design-icons`

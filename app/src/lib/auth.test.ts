@@ -161,6 +161,17 @@ describe('DC-84 결과 화면 단추 규칙(상태 × 사유 × canReconnect 전
     }
   });
 
+  it('E-2(M12 리뷰 D8): 차단 화면에서 [다른 계정으로 로그인]을 부르는 글은 단추와 그 조건 문장 둘뿐(본문은 원인과 관리자에게 알리기만)', () => {
+    for (const canReconnect of [false, true]) {
+      const s = loginScreen({ ...st('denied', 'blocked', '테스트 채널'), canReconnect })!;
+      const texts = [s.title, s.body, s.channelRow, s.hint, ko['auth.otherAccount.help'], ...s.buttons.map((b) => b.label)];
+      expect(texts.filter((x) => x?.includes('다른 계정')).length).toBe(2);
+      expect(s.body).toBe(ko['auth.blocked.body']);
+      expect(s.body).not.toContain('다른 계정');
+      expect(s.body).toContain('관리자에게 채널 이름을 알려 주세요');
+    }
+  });
+
   it('R84-2: 허가 없음·허가 취소·하루 상한 buttons[0] = [다시 시도] primary + 링크형 다른 계정 줄', () => {
     for (const reason of [null, 'removedFromAllowlist', 'dailyLimit'] as const)
       for (const canReconnect of [false, true]) {

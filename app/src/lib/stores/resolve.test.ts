@@ -149,7 +149,7 @@ describe('ResolveStore 오류 상태의 쿠키 기록', () => {
 });
 
 describe('ResolveStore 쿠키 기록은 요청을 보낸 때의 값', () => {
-  it('꺼진 채 보낸 요청이 도는 동안 켜도 실패는 "안 보냈다"로 적고 다시 시도 길을 보인다', async () => {
+  it('꺼진 채 보낸 요청이 도는 동안 켜도 실패는 "안 보냈다"로 적고 다시 불러오기 길을 보인다', async () => {
     const { settings } = await import('./settings.svelte');
     const d = deferred<ResolvedDto>();
     vi.mocked(api.resolve).mockReset().mockReturnValueOnce(d.promise);
@@ -169,7 +169,7 @@ describe('ResolveStore 쿠키 기록은 요청을 보낸 때의 값', () => {
       naverCookiesSaved: settings.naverCookiesSaved,
       cookiesAtFailure: s.state.cookiesAtFailure,
     });
-    expect(c.actions).toContain('retry');
+    expect(c.actions).toContain('reresolve'); // 막 켠 갈래의 [다시 불러오기](M12 리뷰 D3)
     expect(c.actions).not.toContain('reenterCookies');
     settings.dto = null;
   });

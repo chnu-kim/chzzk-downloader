@@ -6,7 +6,7 @@ import type { JobDto, JobEvent, SettingsDto } from '../../bindings';
 import { err, job, liveProg, prog, signedInAs } from '../../../test/jobFixtures';
 import { t } from '../../copy/ko';
 import { failedCopy, jobActionLabel, qualityText } from '../../jobs';
-import { errorCopy } from '../../copy/errors';
+import { errorCopy, helpLinkLabel } from '../../copy/errors';
 import { formatFileSize } from '../../format/bytes';
 import { COMPLETED_FOLD_AT, RECOVERY_NOTICE_MS, RECOVERY_SILENT_MS } from '../../timing';
 import { jobRowName } from '../../../test/jobRow';
@@ -27,6 +27,7 @@ vi.mock('../../api', () => ({
   revealOutput: vi.fn(),
   openAppFolder: vi.fn(),
   resolve: vi.fn(),
+  openWebPage: vi.fn(),
 }));
 
 const api = await import('../../api');
@@ -610,6 +611,61 @@ describe('[⋯] › 제목 전체 보기', () => {
     expect(item.querySelector('.job-title')).not.toHaveAttribute('title');
     await user.click(screen.getByRole('button', { name: t('a11y.more', { title: '대기' }) }));
     expect((await screen.findAllByRole('menuitem')).map((m) => m.textContent?.trim())).toEqual([t('action.copyUrl')]);
+  });
+});
+
+// DC-27(M12 리뷰 D1): 관리자에게 보내라는 갈래는 행에서도 L0 [문제 보고용 정보 복사] + L2 report 링크다
+describe('작업 행 L2 도움말 링크', () => {
+  beforeEach(() => vi.mocked(api.openWebPage).mockReset().mockResolvedValue(undefined as never));
+
+  it('관리자 갈래 실패 행: 본문 다음·동작 줄 앞의 따로인 줄에 [도움말 보기: 문제를 보고할 때], 누르면 report 주제를 연다', async () => {
+    await load([job(1, { status: 'failed', title: '보고', error: err('unsupported', { message: '원문' }) })]);
+    const user = userEvent.setup();
+    render(JobList);
+    const item = screen.getByRole('article', { name: jobRowName('보고') });
+    expect(errorCopy(err('unsupported'), { place: 'job' }).body).toContain('관리자에게');
+    const link = within(item).getByRole('link', { name: helpLinkLabel('report') });
+    expect(within(item).getByRole('button', { name: t('action.copyReport') })).toBeInTheDocument();
+    const help = link.closest('.job-help')!;
+    expect(help.previousElementSibling).toHaveClass('job-body');
+    expect(help.nextElementSibling).toHaveClass('job-actions');
+    await user.click(link);
+    expect(api.openWebPage).toHaveBeenCalledWith('help', 'report');
+  });
+
+  it('펼친 원문(자세히)은 본문 바로 아래 그대로이고 링크는 그 다음이다(DC-55 (3))', async () => {
+    await load([job(1, { status: 'failed', title: '보고', error: err('unsupported', { message: '원문' }) })]);
+    const user = userEvent.setup();
+    render(JobList);
+    const item = screen.getByRole('article', { name: jobRowName('보고') });
+    await pickMenu(user, item, '보고', t('common.details'));
+    const detail = item.querySelector('.job-detail')!;
+    expect(detail.previousElementSibling).toHaveClass('job-body');
+    expect(detail.nextElementSibling).toHaveClass('job-help');
+  });
+
+  it('도움말 주제가 없는 실패(network)·실패가 아닌 행에는 링크가 없다', async () => {
+    await load([job(1, { status: 'failed', title: '네트워크', error: err('network') }), job(2, { status: 'queued', title: '대기' })]);
+    render(JobList);
+    expect(screen.queryAllByRole('link')).toEqual([]);
+  });
+
+  it('roving: 현재 행이 아닌 행의 링크는 탭 정지가 아니고(-1), ↑↓는 링크에서도 이웃 행으로 간다', async () => {
+    await load([
+      job(1, { status: 'failed', title: '첫째', error: err('unsupported') }),
+      job(2, { status: 'failed', title: '둘째', error: err('unsupported') }),
+    ]);
+    render(JobList);
+    const rows = screen.getAllByRole('article');
+    const links = rows.map((r) => within(r).getByRole('link', { name: helpLinkLabel('report') }));
+    const current = rows.findIndex((r) => r.tabIndex === 0);
+    expect(current).toBeGreaterThanOrEqual(0);
+    expect(links.map((l) => l.tabIndex)).toEqual(rows.map((_, i) => (i === current ? 0 : -1)));
+    const other = 1 - current;
+    links[current].focus();
+    await fireEvent.keyDown(links[current], { key: current === 0 ? 'ArrowDown' : 'ArrowUp' });
+    await tick();
+    expect(document.activeElement).toBe(rows[other]);
   });
 });
 

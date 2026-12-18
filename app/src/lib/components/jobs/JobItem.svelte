@@ -24,6 +24,7 @@
     type JobAction,
     type JobBlock,
   } from '../../jobs';
+  import { noticeHelp } from '../../help';
   import { jobs } from '../../stores/jobs.svelte';
   import { kindTone } from '../../receive';
   import { auth } from '../../stores/auth.svelte';
@@ -33,6 +34,7 @@
   import Badge from '../ui/Badge.svelte';
   import Button from '../ui/Button.svelte';
   import { isImeKey } from '../ui/focus';
+  import Link from '../ui/Link.svelte';
   import Menu from '../ui/Menu.svelte';
   import Notice from '../ui/Notice.svelte';
   import ProgressBar from '../ui/ProgressBar.svelte';
@@ -251,6 +253,12 @@
     <p class="job-body" class:indent={job.status === 'completed' || !!err}>{body}</p>
   {/if}
 
+  {#if err?.helpId && !block}
+    <!-- L2 도움말 링크(patterns.md §10.1, UI 개편 DC-27): 오류 글(본문·펼친 원문·멈춘 지 30일 줄) 다음, 동작 줄과 분리된 줄. 관리자에게 보내는 갈래는 [문제 보고용 정보 복사](동작 줄) + 이 링크다(M12 리뷰 D1) -->
+    {@const help = noticeHelp(err.helpId)!}
+    <p class="job-help indent"><Link variant="web" label={help.label} onclick={help.onclick} tabindex={innerTab ?? 0} /></p>
+  {/if}
+
   {#if block}
     <Notice variant="row" tone="warning" id="{uid}-blocked">{@render statusText(t(blockCopyKey(block)))}</Notice>
   {/if}
@@ -372,8 +380,14 @@
     color: var(--fg-muted);
     line-height: var(--leading-read);
   }
-  .job-body.indent {
+  .job-body.indent,
+  .job-help.indent {
     padding-inline-start: calc(var(--icon-sm) + var(--space-8));
+  }
+  /* L2 링크 줄: 본문과 같은 들여쓰기(x 차 0), 링크 글자는 본문 줄 높이 */
+  .job-help {
+    margin: 0;
+    line-height: var(--leading-read);
   }
 
   /* 동작 줄: 자기 줄이라 폭이 좁아도 접히지 않는다. [⋯]는 오른쪽 끝(edge-end 보정) */

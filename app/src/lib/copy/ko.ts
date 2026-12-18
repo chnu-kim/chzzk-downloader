@@ -418,7 +418,7 @@ export const ko = {
   'auth.dailyLimit.body': '오늘의 하루 자동 허가 수가 다 찼어요. 한국 시간 자정이 지난 뒤 [다시 시도]를 눌러 주세요.',
   'auth.dailyLimit.editorHint': '초대 주소를 열었다면 다음에 로그인할 때 편집자가 돼요.',
   'auth.blocked.title': '사용이 막힌 채널이에요',
-  'auth.blocked.body': '관리자가 이 채널의 사용을 막았어요. 다른 계정으로 로그인하거나 관리자에게 채널 이름을 알려 주세요.',
+  'auth.blocked.body': '관리자가 이 채널의 사용을 막았어요. 관리자에게 채널 이름을 알려 주세요.',
   'auth.removed.title': '사용 허가가 더 이상 없어요',
   'auth.removed.body': '계속 쓰려면 관리자에게 문의해 주세요.',
   'auth.loginTimeout.title': '로그인 시간이 지났어요',

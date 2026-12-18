@@ -275,6 +275,11 @@ export function errorCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
  */
 const JUST_ENABLED_TITLE = '네이버 로그인 정보를 켰어요';
 const JUST_ENABLED_BODY = '켠 네이버 로그인 정보로 다시 불러와 주세요.';
+/**
+ * 막 켠 갈래의 단추는 본문이 부르는 이름 [다시 불러오기]다(content.md §15.2 justEnabled 행, 본문 동사와 단추 이름을 맞춘다).
+ * R 자리에서도 reresolve다: 같은 주소를 다시 불러온다(소유권 확인 못 함과 같은 처리, M12 리뷰 D3)
+ */
+const JUST_ENABLED_ACTION: ActionId = 'reresolve';
 /** 쿠키가 필요한 영상의 제목(none·savedOff): 대상 이름은 같은 알림의 단추([네이버 로그인 정보 넣기…]·[… 켜기…])와 같다(DC-28) */
 const COOKIE_NEEDED_TITLE = '네이버 로그인 정보가 필요한 영상이에요';
 const ADULT_COOKIE_NEEDED_TITLE = '성인 인증한 네이버 로그인 정보가 필요한 영상이에요';
@@ -373,7 +378,7 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
             ['reenterCookies'],
           );
         case 'justEnabled':
-          return copy(JUST_ENABLED_TITLE, JUST_ENABLED_BODY, [reload]);
+          return copy(JUST_ENABLED_TITLE, JUST_ENABLED_BODY, [JUST_ENABLED_ACTION]);
         case 'savedOff':
           return copy(
             COOKIE_NEEDED_TITLE,
@@ -398,7 +403,7 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
               ['reenterCookies'],
             );
           case 'justEnabled':
-            return copy(JUST_ENABLED_TITLE, JUST_ENABLED_BODY, [reload]);
+            return copy(JUST_ENABLED_TITLE, JUST_ENABLED_BODY, [JUST_ENABLED_ACTION]);
           case 'savedOff':
             return copy(ADULT_COOKIE_NEEDED_TITLE, '저장한 네이버 로그인 정보를 켜면 받을 수 있어요.', ['enableCookies']);
           default:

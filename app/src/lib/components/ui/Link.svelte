@@ -13,9 +13,11 @@
     variant: LinkVariant;
     onclick: () => void;
     label: string;
+    /** 탭 정지. roving tabindex 목록(작업 행)의 현재 행이 아니면 -1을 준다. 없으면 0 */
+    tabindex?: 0 | -1;
   };
 
-  let { variant, onclick, label, class: klass = '', ...rest }: Props = $props();
+  let { variant, onclick, label, tabindex = 0, class: klass = '', ...rest }: Props = $props();
 
   // 웹 링크: 마지막 공백까지(head)와 마지막 낱말(tail)로 나눈다. tail + 아이콘은 줄바꿈 없는 묶음이라 감겨도 아이콘이 홀로
   // 다음 줄로 떨어지지 않는다(한글 뒤 원자 인라인 앞은 줄바꿈 자리다: M2 리뷰 D4, 아주 크게 320 로그인 [개인정보 처리방침])
@@ -28,7 +30,7 @@
   }
 </script>
 
-<span {...rest} class={['text-link', klass]} role="link" tabindex="0" onclick={() => onclick()} {onkeydown}>
+<span {...rest} class={['text-link', klass]} role="link" {tabindex} onclick={() => onclick()} {onkeydown}>
   <!-- 바깥 아이콘은 라벨 글자 흐름 안(공백 없이 마지막 낱말 뒤)에 두고 마지막 낱말과 한 묶음(.text-link-tail)으로 줄을 바꾸지 않는다:
        감겨도 마지막 줄 글자에 붙고 밑줄은 받지 않는다 -->
   <span class="text-link-label">{label.slice(0, cut)}{#if variant === 'web'}<span class="text-link-tail">{label.slice(cut)}<Icon name="external-link" size="sm" /></span>{/if}</span>

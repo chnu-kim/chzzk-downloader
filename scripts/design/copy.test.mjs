@@ -603,6 +603,16 @@ test('DC14 term/login-pair: 앱 deck·errors·Worker deck·help·Rust 리터럴�
   assert.deepEqual(v2.map((x) => x.file).sort(), ['app/src/lib/copy/errors.ts', 'help/report.md', 'worker/src/http/copy.ts']);
 });
 
+// M12 리뷰 D4: Worker가 /docs로 내보내는 웹 문서(site/docs)도 'Worker 사용자 문구'다. 법률 원천(site/legal)은 용어 층이 달라 보지 않는다
+test('DC14 term/login-pair: site/docs는 보고 site/legal은 건너뛴다', () => {
+  const bad = {
+    'site/docs/account.md': '# 계정\n\n복사한 내용에는 채널 이름이나 로그인 정보가 들어가지 않습니다.\n',
+    'site/legal/terms.md': '# 이용약관\n\n다른 사람의 로그인 정보를 쓰는 행위\n',
+  };
+  const v = run(bad).filter((x) => x.rule === 'DC14');
+  assert.deepEqual(v.map((x) => [x.file, x.line]), [['site/docs/account.md', 3]]);
+});
+
 test('DC14 rustStrings: 일반·raw·이어진 문자열과 줄 번호, 주석·문자 리터럴은 빼낸다', () => {
   const src = 'let a = "하나";\n// "주석"\nlet b = r#"둘 "따옴표""#;\nlet c = \'"\';\nlet d = "셋\\\n    넷";\n/* "블록" */ let e = "다섯";\n';
   assert.deepEqual(rustStrings(src).map((s) => [s.line, s.v]), [[1, '하나'], [3, '둘 "따옴표"'], [5, '셋넷'], [7, '다섯']]);

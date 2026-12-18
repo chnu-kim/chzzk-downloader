@@ -4,11 +4,13 @@
   // 타이핑 중에는 CHECK_DEBOUNCE_MS 뒤 예시 이름만 갱신한다(읽을 수 없으면 예시 줄을 비운다, 오류는 보이지 않는다).
   // 검증과 예시는 Rust `preview_file_name_template` 한 곳이 한다(정리 규칙을 TS로 옮기지 않는다, T7).
   // 한글을 치는 칸이라 Enter에 동작을 달지 않는다.
-  import { tick } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import * as api from '../../api';
   import type { AppError, TemplateErrorDto } from '../../bindings';
   import { errorCopy } from '../../copy/errors';
   import { t, type CopyKey } from '../../copy/ko';
+  import { CopiedLabel } from '../../copyFeedback.svelte';
+  import { noticeHelp, reportActions } from '../../help';
   import { DEFAULT_FILE_NAME_TEMPLATE } from '../../fileNameTemplate';
   import { CHECK_DEBOUNCE_MS } from '../../receive';
   import { settings } from '../../stores/settings.svelte';
@@ -68,6 +70,14 @@
   const notDefault = $derived(draft.trim() !== DEFAULT_FILE_NAME_TEMPLATE);
   // `settings`(설정 파일을 못 씀)는 B2 배너가 알린다
   const failCopy = $derived(failure && failure.code !== 'settings' ? errorCopy(failure, { place: 'other' }) : null);
+  // 관리자에게 보내는 갈래(DC-27): [문제 보고용 정보 복사] + L2 report 링크(M12 리뷰 D2). 오류가 바뀌면 라벨을 되돌린다
+  const reportCopied = new CopiedLabel();
+  onDestroy(() => reportCopied.dispose());
+  $effect(() => {
+    void failure;
+    reportCopied.reset();
+  });
+  const failActions = $derived(reportActions(failCopy, failure, settings.info, reportCopied));
 
   const ERROR_KEY = {
     unbalancedBrace: 'settings.fileNameTemplate.error.brace',
@@ -162,7 +172,7 @@
     </div>
   {:else if failCopy}
     <div class="below">
-      <Notice variant="inline" tone="danger" title={failCopy.title} details={failCopy.detail ? errorDetails : undefined}>
+      <Notice variant="inline" tone="danger" title={failCopy.title} actions={failActions} help={noticeHelp(failCopy.helpId)} details={failCopy.detail ? errorDetails : undefined}>
         {#if failCopy.body}<p class="line">{failCopy.body}</p>{/if}
       </Notice>
     </div>

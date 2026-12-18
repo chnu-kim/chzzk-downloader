@@ -314,7 +314,7 @@ const GOLDEN: Row[] = [
     ctx: { ...R, cookiesEnabled: true, naverCookiesSaved: true, cookiesAtFailure: false },
     title: '네이버 로그인 정보를 켰어요',
     body: '켠 네이버 로그인 정보로 다시 불러와 주세요.',
-    actions: ['retry'],
+    actions: ['reresolve'],
     detail: null,
   },
   {
@@ -341,7 +341,7 @@ const GOLDEN: Row[] = [
     ctx: { ...R, cookiesEnabled: true, naverCookiesSaved: true, cookiesAtFailure: false },
     title: '네이버 로그인 정보를 켰어요',
     body: '켠 네이버 로그인 정보로 다시 불러와 주세요.',
-    actions: ['retry'],
+    actions: ['reresolve'],
     detail: null,
   },
   {
@@ -1094,10 +1094,10 @@ describe('T28.2 쿠키 오류 갈래 제목', () => {
   const branches = [
     { name: 'authRequired none', e: AUTH(null), ctx: NONE, action: 'openCookieSettings' },
     { name: 'authRequired savedOff', e: AUTH(null), ctx: SAVED_OFF, action: 'enableCookies' },
-    { name: 'authRequired justEnabled', e: AUTH(null), ctx: JUST, action: 'retry' },
+    { name: 'authRequired justEnabled', e: AUTH(null), ctx: JUST, action: 'reresolve' },
     { name: 'noPlayback adult none', e: ADULT, ctx: NONE, action: 'openCookieSettings' },
     { name: 'noPlayback adult savedOff', e: ADULT, ctx: SAVED_OFF, action: 'enableCookies' },
-    { name: 'noPlayback adult justEnabled', e: ADULT, ctx: JUST, action: 'retry' },
+    { name: 'noPlayback adult justEnabled', e: ADULT, ctx: JUST, action: 'reresolve' },
   ] as const;
 
   it('갈래 여섯을 열거한다(갈래가 늘거나 줄면 이 표를 고친다)', () => {
@@ -1108,7 +1108,17 @@ describe('T28.2 쿠키 오류 갈래 제목', () => {
     for (const b of branches) {
       const c = errorCopy(b.e, b.ctx);
       expect(c.title, b.name).toContain('네이버 로그인 정보');
-      for (const a of c.actions) if (a !== 'retry') expect(actionLabel(a), b.name).toContain('네이버 로그인 정보');
+      for (const a of c.actions) if (a !== 'reresolve') expect(actionLabel(a), b.name).toContain('네이버 로그인 정보');
+    }
+  });
+
+  // M12 리뷰 D3: 본문이 '다시 불러와 주세요'면 단추도 R·D 어느 자리에서나 [다시 불러오기]다(본문 동사 = 단추 이름)
+  it.each(['resolve', 'job'] as const)('justEnabled 단추는 본문 동사와 같은 [다시 불러오기](%s 자리)', (place) => {
+    for (const e of [AUTH(place === 'job' ? 'resolve' : null), ADULT]) {
+      const c = errorCopy(e, { ...JUST, place });
+      expect(c.body).toContain('다시 불러와');
+      expect(c.actions.map((a) => actionLabel(a))).toEqual([t('action.reresolve')]);
+      expect(t('action.reresolve')).toBe('다시 불러오기');
     }
   });
 

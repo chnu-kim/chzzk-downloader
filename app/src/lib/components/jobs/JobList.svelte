@@ -190,13 +190,14 @@
   const NAV_KEYS = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End']);
 
   /**
-   * 행 안에서 온 키 중 행 이동으로 받을 것: 단추·IconButton·메뉴 트리거에서 누른 ↑↓·Home·End.
+   * 행 안에서 온 키 중 행 이동으로 받을 것: 단추·IconButton·메뉴 트리거·도움말 링크에서 누른 ↑↓·Home·End.
    * 펼친 메뉴 안(메뉴가 자기 ↑↓를 쓴다)·글 입력칸·이미 처리된 키는 받지 않는다. ←·→는 어디서도 무동작이다
    */
   function innerNav(e: KeyboardEvent): boolean {
     const el = e.target as HTMLElement | null;
     if (!NAV_KEYS.has(e.key) || e.defaultPrevented || !el) return false;
-    return el.tagName === 'BUTTON' && !el.closest('[role="menu"]');
+    // 행 안 L2 도움말 링크(role=link, M12 리뷰 D1)도 단추와 같이 ↑↓로 이웃 행에 간다
+    return (el.tagName === 'BUTTON' || el.getAttribute('role') === 'link') && !el.closest('[role="menu"]');
   }
 
   function onkeydown(e: KeyboardEvent, job: JobDto) {

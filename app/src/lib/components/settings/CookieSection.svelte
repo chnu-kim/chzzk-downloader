@@ -1,10 +1,12 @@
 <script lang="ts">
   // 고급: 네이버 로그인 정보(patterns.md §14.4). 쿠키 입력은 사용자가 펼쳤을 때만 DOM에 있다. 저장된 쿠키 값은 Rust가 다시 보내지 않으므로 입력칸은 늘
   // 비어서 시작하고, 저장·지우기 뒤에도 비운다. "저장됨 / 저장된 값 없음"만 보인다.
-  import { tick } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import type { AppError } from '../../bindings';
   import { errorCopy } from '../../copy/errors';
   import { t } from '../../copy/ko';
+  import { CopiedLabel } from '../../copyFeedback.svelte';
+  import { noticeHelp, reportActions } from '../../help';
   import { shortcutText } from '../../platform';
   import { platform } from '../../stores/platform.svelte';
   import { settings } from '../../stores/settings.svelte';
@@ -40,6 +42,14 @@
   const enabled = $derived(settings.dto?.useNaverCookies ?? false);
   // `settings`(설정 파일을 못 씀)는 B2 배너가 알리고 다시 보낸다(46). 여기서 또 보이면 B2로 고친 뒤에도 남는다.
   const errCopy = $derived(error && error.code !== 'settings' ? errorCopy(error, { place: 'cookie' }) : null);
+  // 관리자에게 보내는 갈래(DC-27): [문제 보고용 정보 복사] + L2 report 링크(M12 리뷰 D2). 오류가 바뀌면 라벨을 되돌린다
+  const reportCopied = new CopiedLabel();
+  onDestroy(() => reportCopied.dispose());
+  $effect(() => {
+    void error;
+    reportCopied.reset();
+  });
+  const errActions = $derived(reportActions(errCopy, error, settings.info, reportCopied));
   const steps = $derived([
     t('settings.cookie.howto.step1'),
     t('settings.cookie.howto.step2', { devtools: shortcutText(platform.os, 'devtools') }),
@@ -133,7 +143,7 @@
         {#if missing}
           <Notice id="cookie-missing" tone="danger">{t('settings.cookie.bothRequired')}</Notice>
         {:else if errCopy}
-          <Notice tone="danger" title={errCopy.title} details={errCopy.detail ? errorDetails : undefined}>
+          <Notice tone="danger" title={errCopy.title} actions={errActions} help={noticeHelp(errCopy.helpId)} details={errCopy.detail ? errorDetails : undefined}>
             {#if errCopy.body}<p class="line">{errCopy.body}</p>{/if}
           </Notice>
         {/if}

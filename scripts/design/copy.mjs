@@ -1144,8 +1144,8 @@ export function rustStrings(src) {
 }
 
 /**
- * DC14 검사. 범위(DC-28): 앱 deck(`ko.ts`·`errors.ts`)·Worker deck(`copy.ts`)·도움말 원천(`help/*.md`)·Rust 문자열 리터럴.
- * 웹 문서(`site/`)와 법률 원천은 범위 밖이다. 허용은 terms.json `loginPair`의 키 이름(`keys`)·파일 경로(`files`)로만 한다
+ * DC14 검사. 범위(DC-28): 앱 deck(`ko.ts`·`errors.ts`)·Worker deck(`copy.ts`)·도움말 원천(`help/*.md`)·웹 문서(`site/docs/`, Worker가 `/docs`로
+ * 내보내는 사용자 글이라 'Worker 사용자 문구'다: M12 리뷰 D4)·Rust 문자열 리터럴. 법률 원천(`site/legal/`)은 용어가 다른 층이라 범위 밖이다. 허용은 terms.json `loginPair`의 키 이름(`keys`)·파일 경로(`files`)로만 한다
  */
 function loginPairViolations(root, decks, terms) {
   const out = [];
@@ -1156,7 +1156,7 @@ function loginPairViolations(root, decks, terms) {
     for (const x of issues) out.push({ rule: 'DC14', file: rel, line, text, msg: `DC14 ${x.msg}` });
   };
   for (const deck of decks) {
-    if (deck.kind === 'site' || fileOk(deck.rel)) continue;
+    if (deck.legal || fileOk(deck.rel)) continue;
     for (const lit of deck.literals) {
       if (keyOk(lit.entryKey)) continue;
       push(deck.rel, lit.line, lit.v, loginPairIssues(lit.v));

@@ -135,6 +135,51 @@ describe('Menu 위치', () => {
     expect(screen.getByRole('menu')).not.toHaveAttribute('data-placement');
     spy.mockRestore();
   });
+
+  // 세 레인 합친 뒤 menu/covered(320×231 목록 행 메뉴): 위로 뒤집은 첫 항목이 스크롤 영역 윗변 밖(툴바 밑)으로 잘렸다
+  it('위로 뒤집어도 자르는 스크롤 조상 윗변 위로 나가면 뒤집지 않고, 그 안에 들어오면 뒤집는다', async () => {
+    const rect = (top: number, bottom: number) =>
+      ({ top, bottom, height: bottom - top, left: 0, right: 0, width: 0, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+    const scroller = document.createElement('div');
+    scroller.style.overflowY = 'auto';
+    document.body.append(scroller);
+    let clip = 350;
+    const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      if (this === scroller) return rect(clip, window.innerHeight);
+      // 패널 높이 100, 트리거 윗변 400: 위로 뒤집으면 윗변이 300
+      return this.getAttribute('role') === 'menu' ? rect(window.innerHeight - 20, window.innerHeight + 80) : rect(400, 428);
+    });
+    const user = userEvent.setup();
+    render(Menu, { target: scroller, props: { label: '더 보기', items: [{ id: 'a', label: 'a', onclick: () => {} }] } });
+    await user.click(screen.getByRole('button', { name: '더 보기' }));
+    expect(screen.getByRole('menu')).not.toHaveAttribute('data-placement');
+    await user.keyboard('{Escape}');
+    clip = 280;
+    await user.click(screen.getByRole('button', { name: '더 보기' }));
+    expect(screen.getByRole('menu')).toHaveAttribute('data-placement', 'top');
+    spy.mockRestore();
+    scroller.remove();
+  });
+
+  // carryover 45: 아주 크게 320에서 패널 왼쪽 변이 창 밖(x<0)으로 나갔다
+  it('왼쪽 창 밖으로 나가면 오른쪽 여백을 넘지 않는 만큼 창 안으로 민다, 들어가면 그대로', async () => {
+    const box = (left: number, width: number) => ({ top: 0, bottom: 10, height: 10, left, right: left + width, width, x: left, y: 0, toJSON: () => ({}) }) as DOMRect;
+    const w = window.innerWidth;
+    let panel = box(-10, w - 18);
+    const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return this.getAttribute('role') === 'menu' ? panel : box(w - 40, 24);
+    });
+    const user = userEvent.setup();
+    render(Menu, { label: '더 보기', items: [{ id: 'a', label: 'a', onclick: () => {} }] });
+    await user.click(screen.getByRole('button', { name: '더 보기' }));
+    // 왼쪽 -10 → 8로 18 민다(오른쪽 끝 w - 28 + 18 = w - 10 ≤ w - 8)
+    expect(screen.getByRole('menu').style.right).toBe('-18px');
+    await user.keyboard('{Escape}');
+    panel = box(20, 100);
+    await user.click(screen.getByRole('button', { name: '더 보기' }));
+    expect(screen.getByRole('menu').style.right).toBe('');
+    spy.mockRestore();
+  });
 });
 
 describe('Menu 스크롤', () => {

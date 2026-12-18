@@ -343,21 +343,40 @@ fn clock_dots(ms: u64) -> String {
 ///
 /// 끝 시각을 지어내 찍지 않는다. `~`·`.`·괄호는 어느 OS에서도 금지 문자가 아니고, 번호 이름의 ` (2)`와
 /// 모양이 겹치지 않는다(`제목 (0.10.00~0.20.00) (2)`).
-pub fn range_suffix(r: &TimeRange) -> String {
+///
+/// 끝 숫자는 카드 구간 줄 끝과 같다(UI 개편 DC-42, 공유 벡터 `testdata/range-name-end-vectors.json`): 이름 끝 =
+/// `min(end, floor(duration_secs))` 초 내림, 그 값이 시작 이하이면 `end_ms` 그대로, 길이를 모르면 `end_ms`.
+/// 실제 요청 범위(`end_ms`, 영상 끝까지 받는 올림 끝)는 바꾸지 않는다(range-editor.md A21). 이 함수가 이름 끝 규칙의 원천이다.
+pub fn range_suffix(r: &TimeRange, duration_secs: Option<f64>) -> String {
     format!(
         " ({}~{})",
         clock_dots(r.start_ms),
-        r.end_ms.map(clock_dots).unwrap_or_default()
+        name_end_ms(r, duration_secs)
+            .map(clock_dots)
+            .unwrap_or_default()
     )
+}
+
+/// 이름 표기용 끝(ms). `range_suffix` 설명의 규칙.
+fn name_end_ms(r: &TimeRange, duration_secs: Option<f64>) -> Option<u64> {
+    let end = r.end_ms?;
+    let Some(d) = duration_secs.filter(|d| d.is_finite() && *d > 0.0) else {
+        return Some(end);
+    };
+    // 길이는 초 단위 실수다. 내림한 초 × 1000(음수·NaN은 위에서 걸렀다)
+    let floor_ms = (d.floor() as u64).saturating_mul(1000);
+    let shown = end.min(floor_ms) / 1000 * 1000;
+    // 시작이 내림 길이와 올림 길이 사이이면 길이 0 구간이 되므로 올림 끝을 그대로 보인다(카드와 같다)
+    Some(if shown <= r.start_ms { end } else { shown })
 }
 
 /// 구간 받기 파일 이름(확장자 제외): `{제목}{접미사}`.
 ///
 /// 제목은 `sanitize_filename`을 거치고, `.mp4`까지 `MAX_FILENAME_BYTES`를 넘지 않도록 **제목 쪽을 줄인다**.
 /// `output_path`는 이름 끝부터 자르므로 접미사가 붙은 채로 넘기면 접미사가 잘려, 다른 구간이 같은 경로가 된다.
-/// 이 함수의 결과를 `output_path`에 넘기면 더 자르지 않는다.
-pub fn range_stem(title: &str, r: &TimeRange, p: Platform) -> String {
-    let suffix = range_suffix(r);
+/// 이 함수의 결과를 `output_path`에 넘기면 더 자르지 않는다. `duration_secs`는 접미사 끝 숫자에만 쓴다(`range_suffix`).
+pub fn range_stem(title: &str, r: &TimeRange, duration_secs: Option<f64>, p: Platform) -> String {
+    let suffix = range_suffix(r, duration_secs);
     let title = match title.len().checked_sub(EXT.len()) {
         Some(i) if title.is_char_boundary(i) && title[i..].eq_ignore_ascii_case(EXT) => &title[..i],
         _ => title,
@@ -1309,25 +1328,76 @@ mod tests {
     #[test]
     fn range_suffix_shape() {
         assert_eq!(
-            range_suffix(&tr(600_000, Some(1_200_000))),
+            range_suffix(&tr(600_000, Some(1_200_000)), None),
             " (0.10.00~0.20.00)"
         );
         assert_eq!(
-            range_suffix(&tr(3_723_999, Some(7_200_000))),
+            range_suffix(&tr(3_723_999, Some(7_200_000)), None),
             " (1.02.03~2.00.00)"
         );
         // 끝을 모르면 끝 시각을 지어내지 않는다
-        assert_eq!(range_suffix(&tr(600_000, None)), " (0.10.00~)");
-        assert!(!range_suffix(&tr(1, None)).contains(':'));
+        assert_eq!(range_suffix(&tr(600_000, None), None), " (0.10.00~)");
+        assert!(!range_suffix(&tr(1, None), None).contains(':'));
+    }
+
+    /// 공유 벡터(DC-42, app `receive.test.ts`가 같은 파일을 읽는다). 행마다 접미사와 `range_stem` 끝이 같은 숫자다
+    fn range_name_end_vectors() -> Vec<(TimeRange, Option<f64>, String)> {
+        let v: serde_json::Value =
+            serde_json::from_str(include_str!("../testdata/range-name-end-vectors.json")).unwrap();
+        v["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| {
+                (
+                    tr(r["startMs"].as_u64().unwrap(), r["endMs"].as_u64()),
+                    r["durationSecs"].as_f64(),
+                    r["suffix"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn range_suffix_matches_shared_vectors() {
+        let rows = range_name_end_vectors();
+        assert!(rows.len() >= 6);
+        for (r, d, want) in rows {
+            assert_eq!(range_suffix(&r, d), want, "{r:?} {d:?}");
+            assert!(
+                range_stem("제목", &r, d, Linux).ends_with(&want),
+                "{r:?} {d:?}"
+            );
+        }
+    }
+
+    /// 이름 끝만 내린다: 실제 요청 범위(`TimeRange`)는 그대로다(A21). 길이 없음·NaN·0은 `end_ms` 그대로
+    #[test]
+    fn range_suffix_name_end_only() {
+        let r = tr(600_000, Some(5_401_000));
+        assert_eq!(range_suffix(&r, Some(5400.4)), " (0.10.00~1.30.00)");
+        assert_eq!(r.end_ms, Some(5_401_000));
+        assert_eq!(range_suffix(&r, None), " (0.10.00~1.30.01)");
+        assert_eq!(range_suffix(&r, Some(f64::NAN)), " (0.10.00~1.30.01)");
+        assert_eq!(range_suffix(&r, Some(0.0)), " (0.10.00~1.30.01)");
+        assert_eq!(range_suffix(&r, Some(-3.0)), " (0.10.00~1.30.01)");
+        // 길이보다 이른 끝은 그대로(초 내림)
+        assert_eq!(
+            range_suffix(&tr(0, Some(2_400_900)), Some(5400.0)),
+            " (0.00.00~0.40.00)"
+        );
     }
 
     #[test]
     fn range_stem_short_names_keep_title() {
         let r = tr(0, Some(10_000));
         for p in ALL {
-            assert_eq!(range_stem("짧은", &r, p), "짧은 (0.00.00~0.00.10)");
+            assert_eq!(range_stem("짧은", &r, None, p), "짧은 (0.00.00~0.00.10)");
             // 끝의 `.mp4`는 한 번만 뗀다
-            assert_eq!(range_stem("짧은.MP4", &r, p), "짧은 (0.00.00~0.00.10)");
+            assert_eq!(
+                range_stem("짧은.MP4", &r, None, p),
+                "짧은 (0.00.00~0.00.10)"
+            );
         }
     }
 
@@ -1335,14 +1405,14 @@ mod tests {
     #[test]
     fn range_stem_sanitizes_title_only() {
         let r = tr(600_000, None);
-        assert_eq!(range_stem("a:b", &r, Windows), "a_b (0.10.00~)");
-        assert_eq!(range_stem("a:b", &r, MacOs), "a_b (0.10.00~)");
-        assert_eq!(range_stem("a:b", &r, Linux), "a:b (0.10.00~)");
-        assert_eq!(range_stem("a?*b", &r, Windows), "a__b (0.10.00~)");
+        assert_eq!(range_stem("a:b", &r, None, Windows), "a_b (0.10.00~)");
+        assert_eq!(range_stem("a:b", &r, None, MacOs), "a_b (0.10.00~)");
+        assert_eq!(range_stem("a:b", &r, None, Linux), "a:b (0.10.00~)");
+        assert_eq!(range_stem("a?*b", &r, None, Windows), "a__b (0.10.00~)");
         // Windows 예약어 제목은 `_`를 붙인다
-        assert_eq!(range_stem("CON", &r, Windows), "CON_ (0.10.00~)");
+        assert_eq!(range_stem("CON", &r, None, Windows), "CON_ (0.10.00~)");
         // 제목이 비면 `_`
-        assert_eq!(range_stem("", &r, Linux), "_ (0.10.00~)");
+        assert_eq!(range_stem("", &r, None, Linux), "_ (0.10.00~)");
     }
 
     /// 긴 제목은 제목 쪽을 자르고 접미사는 남는다. 최종 경로도 200바이트 안이고, 구간이 다르면 경로도 다르다.
@@ -1359,8 +1429,8 @@ mod tests {
                 format!("{}. 끝", "a".repeat(177)),
                 format!("{}....", "a".repeat(190)),
             ] {
-                let pa = super::output_path(dir, &range_stem(&long, &a, p), p);
-                let pb = super::output_path(dir, &range_stem(&long, &b, p), p);
+                let pa = super::output_path(dir, &range_stem(&long, &a, None, p), p);
+                let pb = super::output_path(dir, &range_stem(&long, &b, None, p), p);
                 let na = pa.file_name().unwrap().to_str().unwrap();
                 let nb = pb.file_name().unwrap().to_str().unwrap();
                 assert!(na.ends_with(" (0.00.00~0.00.10).mp4"), "{p:?} {na}");
@@ -1368,7 +1438,7 @@ mod tests {
                 assert!(na.len() <= MAX_FILENAME_BYTES, "{p:?} {}", na.len());
                 assert_ne!(pa, pb);
                 // 이름이 이미 자른 결과라 `output_path`가 한 번 더 다듬어도 같다(멱등)
-                let stem = range_stem(&long, &a, p);
+                let stem = range_stem(&long, &a, None, p);
                 assert_eq!(sanitize_filename(&stem, p), stem, "{p:?}");
             }
         }
@@ -1379,9 +1449,9 @@ mod tests {
     fn range_stem_windows_trims_cut_edge() {
         let r = tr(0, None);
         let title = format!("{}. 끝", "a".repeat(180));
-        let room = MAX_FILENAME_BYTES - EXT.len() - range_suffix(&r).len();
-        let stem = range_stem(&title, &r, Windows);
-        let head = stem.strip_suffix(&range_suffix(&r)).unwrap();
+        let room = MAX_FILENAME_BYTES - EXT.len() - range_suffix(&r, None).len();
+        let stem = range_stem(&title, &r, None, Windows);
+        let head = stem.strip_suffix(&range_suffix(&r, None)).unwrap();
         assert!(head.len() <= room);
         assert!(!head.ends_with(['.', ' ']), "{head:?}");
     }
@@ -1922,7 +1992,7 @@ mod tests {
         let name = render_with("{date}_{title}", &m, Linux);
         let stem = name.strip_suffix(".mp4").unwrap();
         assert_eq!(
-            range_stem(stem, &tr(0, Some(10_000)), Linux),
+            range_stem(stem, &tr(0, Some(10_000)), None, Linux),
             "240102_제목 (0.00.00~0.00.10)"
         );
     }

@@ -42,6 +42,7 @@ fn check(folder: &Path, name: &str, quality_id: &str) -> chzzk_shell::dto::Outpu
             kind: PlaybackKind::Progressive,
             platform: Platform::current(),
             range: None,
+            duration_secs: None,
             chat: None,
         },
         &none,
@@ -382,6 +383,7 @@ fn roundtrip(h: &Harness, name: &str, quality_id: &str) -> (chzzk_shell::dto::Ou
             &CONTENT,
             quality_id,
             PlaybackKind::Progressive,
+            None,
             None,
             None,
         )

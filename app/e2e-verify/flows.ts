@@ -151,7 +151,10 @@ const relative = (clockAt: (now: number) => number = () => Date.now(), focusSel?
       page.evaluate(
         ([src, flags]) => {
           const re = new RegExp(src, flags);
+          // 상주 라이브 영역(LiveAnnouncer)은 이미 읽은 문장을 담아 둘 뿐 화면의 시각 표기가 아니다: 표본에서 뺀다.
+          // 합치기 전에는 흐름 점검이 낭독 프레임보다 먼저 돌아 비어 있었고, 제목 메뉴 점검(M17h)이 앞에 들어오며 채워졌다
           return [...document.querySelectorAll('body *')]
+            .filter((e) => !e.closest('[data-live-announcer]'))
             .filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && re.test(n.textContent ?? '')))
             .map((e) => ({ sel: window.__vf.sel(e), text: e.textContent?.trim() ?? '' }));
         },

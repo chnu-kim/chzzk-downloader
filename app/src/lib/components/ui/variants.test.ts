@@ -52,10 +52,10 @@ const read = (r: string) => readFileSync(join(SRC, r), 'utf8');
  */
 const GHOST_ALLOWED: Record<string, [number, string]> = {
   'lib/components/app/AccountSlot.svelte': [1, '툴바의 뷰 이동 단추 [계정 단추](DC-03 ③, ADR-0066. 글자 메뉴 트리거는 없앴다)'],
-  'lib/components/receive/RangeEditor.svelte': [1, '도구 줄 토글 [구간 반복하기](aria-pressed)'],
+  'lib/components/receive/RangeEditor.svelte': [3, '도구 줄 토글 [구간 반복하기](aria-pressed) + 찍기 둘(아이콘 + 글자 ghost, UI 개편 M15 DC-45)'],
   'lib/components/receive/RecentList.svelte': [1, '최근 목록 행 [다시 열기](목록 행 동작, X1)'],
   'lib/components/jobs/JobList.svelte': [1, '작업 목록 머리 [완료 항목 지우기](목록 전체 동작 = 도구 줄, X1)'],
-  'lib/components/jobs/JobItem.svelte': [2, '작업 행 동작 묶음(상태별 동작·[취소])'],
+  'lib/components/jobs/JobItem.svelte': [3, '작업 행 동작 묶음(상태별 동작·나가기 [취소]·[목록에서 지우기], UI 개편 DC-52)'],
 };
 
 describe('단추 변형(T14.7)', () => {
@@ -69,7 +69,11 @@ describe('단추 변형(T14.7)', () => {
   });
 
   it('도구 줄 토글로 허용한 ghost는 정말 토글(aria-pressed)이다', () => {
-    const tags = openTags(read('lib/components/receive/RangeEditor.svelte'), 'Button').filter((a) => /\bvariant="ghost"/.test(a));
+    const ghosts = openTags(read('lib/components/receive/RangeEditor.svelte'), 'Button').filter((a) => /\bvariant="ghost"/.test(a));
+    // 찍기 둘(DC-45)은 토글이 아니라 조작 줄의 글자 단추다: class editor-mark로 가른다
+    const marks = ghosts.filter((a) => /\beditor-mark\b/.test(a));
+    const tags = ghosts.filter((a) => !/\beditor-mark\b/.test(a));
+    expect(marks).toHaveLength(2);
     expect(tags).toHaveLength(1);
     expect(tags[0]).toMatch(/\baria-pressed=/);
   });
@@ -127,12 +131,29 @@ describe('단추 변형(T14.7)', () => {
     expect(read('lib/components/jobs/JobList.svelte')).toMatch(/secondary=\{\{ id: 'confirm', label: t\('dialog\.cancel\.confirm'\), tone: 'danger'/);
   });
 
-  it('작업 행 [취소]는 tone을 받지 않는다(neutral, 개정 4). 메뉴 [목록에서 지우기] danger는 DC-52로 넘김', () => {
+  // UI 개편 DC-42 (4)·T42.8: [구간 지우기](카드·편집 화면)는 카드 세션 값 두 개만 지운다(잃는 사용자 데이터 없음, 개정 4 danger 조건 밖) — neutral 제외 행
+  it('[구간 지우기] 두 자리는 tone·variant 없는 secondary sm(neutral, 같은 라벨)', () => {
+    const at = (file: string) => openTags(read(file), 'Button').filter((a) => /onclick=\{(clear|clearDraft)\}/.test(a));
+    for (const file of ['lib/components/receive/RangeSummary.svelte', 'lib/components/receive/RangeEditor.svelte']) {
+      const tags = at(file);
+      expect(tags, file).toHaveLength(1);
+      expect(tags[0]).not.toMatch(/\btone=/);
+      expect(tags[0]).not.toMatch(/\bvariant=/);
+      expect(tags[0]).toMatch(/\bsize="sm"/);
+      expect(read(file)).toMatch(/<Button size="sm"[^>]*onclick=\{(clear|clearDraft)\}>\{t\('range\.clear\.label'\)\}<\/Button>/);
+    }
+  });
+
+  it('작업 행 [취소]·[목록에서 지우기]는 tone을 받지 않고(neutral, 개정 4), 메뉴 톤은 jobActionTone 한 곳이 정한다(DC-52 ⑦)', () => {
     const item = read('lib/components/jobs/JobItem.svelte');
     const cancel = openTags(item, 'Button').find((a) => /onaction\('cancel'\)/.test(a));
-    expect(cancel).toBeDefined();
-    expect(cancel).not.toMatch(/\btone=/);
-    // 넘김 표시: 메뉴 항목 하나만 남아 있다(DC-52가 지운다)
-    expect(item.match(/'danger' as const/g) ?? []).toHaveLength(1);
+    const remove = openTags(item, 'Button').find((a) => /onaction\('remove'\)/.test(a));
+    for (const tag of [cancel, remove]) {
+      expect(tag).toBeDefined();
+      expect(tag).not.toMatch(/\btone=/);
+    }
+    // 메뉴 [목록에서 지우기] danger(옛 'danger' as const)는 없어졌다
+    expect(item).not.toMatch(/'danger' as const/);
+    expect(item).toMatch(/tone: jobActionTone\(a\)/);
   });
 });

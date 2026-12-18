@@ -417,6 +417,7 @@ impl App {
         quality_id: &str,
         kind: PlaybackKind,
         range: Option<TimeRangeDto>,
+        duration_secs: Option<f64>,
         chat: ChatCheck,
     ) -> Result<OutputCheck, AppError> {
         let defaults = self.settings.job_defaults();
@@ -432,6 +433,7 @@ impl App {
             quality_id,
             kind,
             range,
+            duration_secs,
             chat,
         )
     }
@@ -856,7 +858,7 @@ impl App {
         a.logout()
             .await
             .map(|s| AuthStatusDto::from_status(&s))
-            .map_err(|e| AppError::internal(format!("로그인 정보를 지우지 못했습니다({})", e.op)))
+            .map_err(|e| AppError::internal(format!("로그인 상태를 지우지 못했습니다({})", e.op)))
     }
 }
 

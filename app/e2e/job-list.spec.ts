@@ -2,7 +2,8 @@
 // 파일 없음 → 행 글자·단추·처음부터 다시 받는 길, 잠자기 방지 줄. 데이터는 모두 합성이다(jobFixtures).
 import type { Page } from '@playwright/test';
 import type { AuthStatusDto } from '../src/lib/bindings';
-import { err, job, jobStateSet, prog, SAME_PREFIX_TITLES } from '../src/test/jobFixtures';
+import { resolved } from '../src/test/fixtures';
+import { err, finishedSet, job, jobStateSet, prog, SAME_PREFIX_TITLES } from '../src/test/jobFixtures';
 import { jobRowName } from '../src/test/jobRow';
 import { revealLabel, t } from './copy';
 import { expect, test } from './fixtures';
@@ -221,4 +222,340 @@ test('받는 중 행의 퍼센트 칸은 진행 이벤트를 따라가고 행 �
   await expect(item.locator('.job-pct')).toHaveText('63%');
   await expect(item.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '63');
   expect(await item.getAttribute('aria-label')).toBe(before);
+});
+
+// UI 개편 M17(DC-19·DC-22·DC-52·DC-53·DC-56): 실제 배치에서 본다. 데이터는 합성이다
+test.describe('UI 개편 M17 작업 목록', () => {
+  test('T22.1·T53.5 접힌 완료 그룹: 영역 hidden·미리보기 5행만 보임, 펼치면 전부, 숨은 개수는 단추 안 따로', async ({ app }) => {
+    await app.page.setViewportSize({ width: 1366, height: 900 });
+    await app.open({ jobs: finishedSet(12) });
+    const toggle = app.page.getByRole('button', { name: t('list.group.finished', { n: 12 }) });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle.locator('.disclosure-note')).toHaveText(t('list.group.hiddenCount', { n: 7 }));
+    const panel = app.page.locator(`[id="${await toggle.getAttribute('aria-controls')}"]`);
+    await expect(panel).toBeHidden();
+    await expect(app.page.getByRole('article')).toHaveCount(5);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(panel).toBeVisible();
+    await expect(app.page.getByRole('article')).toHaveCount(12);
+    await expect(toggle.locator('.disclosure-note')).toHaveCount(0);
+  });
+
+  test('T19.7 막대: 값을 알면 valuetext 없음, 값 모름은 상태 낱말, 연결 대기·링크 갱신은 확정 active', async ({ app }) => {
+    await app.page.setViewportSize({ width: 1366, height: 900 });
+    await app.open({ jobs: jobStateSet(false) });
+    for (const title of ['링크를 새로 받는 영상', '연결을 기다리는 영상']) {
+      const bar = row(app.page, title).getByRole('progressbar');
+      await expect(bar).toHaveAttribute('data-state', 'active');
+      await expect(bar).toHaveAttribute('aria-valuenow', /\d+/);
+      await expect(bar).not.toHaveAttribute('aria-valuetext');
+    }
+    const unknown = row(app.page, '준비 중인 영상').getByRole('progressbar');
+    await expect(unknown).not.toHaveAttribute('aria-valuenow');
+    await expect(unknown).toHaveAttribute('aria-valuetext', t('job.status.resolving'));
+  });
+
+  test('T52.1·T52.2 실패 행(실제 배치): [목록에서 지우기]는 [⋯] 바로 왼쪽 단추, 메뉴는 구분선 하나 뒤 지우는 동작, 아이콘 0', async ({ app }) => {
+    await app.page.setViewportSize({ width: 720, height: 520 });
+    await app.open({ jobs: [job(1, { title: '디스크', status: 'failed', partialBytes: 5, error: err('diskFull') })] });
+    const r = row(app.page, '디스크');
+    const buttons = r.locator('.job-actions button');
+    await expect(buttons.nth(-2)).toHaveText(t('action.remove'));
+    await expect(r.locator('.job-actions button svg')).toHaveCount(1); // [⋯] 아이콘 하나뿐
+    await r.getByRole('button', { name: t('a11y.more', { title: '디스크' }) }).click();
+    const menu = app.page.getByRole('menu');
+    await expect(menu.locator('hr')).toHaveCount(1);
+    await expect(menu.getByRole('menuitem').last()).toHaveText(t('action.restartFresh'));
+    await expect(menu.locator('svg')).toHaveCount(0);
+  });
+
+  test('T56.3 메타 줄: 배지·화질은 제목 아래 줄, 320에서도 제목 칸이 행 폭을 쓴다', async ({ app }) => {
+    await app.page.setViewportSize({ width: 320, height: 640 });
+    const long = '메타 줄 아래로 배지가 내려간 긴 제목 영상';
+    await app.open({ jobs: [job(1, { title: long, status: 'completed', finalBytes: 1 })] });
+    const r = row(app.page, long);
+    const title = await r.locator('.job-title').boundingBox();
+    const meta = await r.locator('.job-meta').boundingBox();
+    const head = await r.locator('.job-head').boundingBox();
+    expect(meta!.y).toBeGreaterThanOrEqual(title!.y + title!.height - 1);
+    // 제목 칸이 배지·화질에 눌리지 않는다(carryover 30: 전에는 17px)
+    expect(title!.width).toBeGreaterThan(head!.width * 0.8);
+  });
+});
+
+// UI 개편 M17 리뷰(D1·D2·D3): 받아들임 기준 중 시험이 없던 것(T19.4·T19.11·T23.3·T23.5·T23.7 일부·T52.6·T56.3 일부)과
+// 고친 퇴행(아주 크게 3단계 가운데 정렬, 이어받기 뒤 값 모름 막대)을 실제 배치에서 본다. 데이터는 합성이다
+test.describe('UI 개편 M17 리뷰', () => {
+  /** 빈 상태 3단계의 배치(배지 = li::before 자리는 li 왼쪽 변) */
+  const stepsGeo = (page: Page) =>
+    page.locator('.empty > ol.steps').evaluate((ol) => {
+      const lis = [...ol.children].map((li) => li.getBoundingClientRect());
+      const box = ol.getBoundingClientRect();
+      const panel = (ol.parentElement as HTMLElement).getBoundingClientRect();
+      return {
+        layout: (ol as HTMLElement).dataset.layout,
+        alignItems: getComputedStyle(ol).alignItems,
+        lefts: lis.map((r) => r.left),
+        tops: lis.map((r) => Math.round(r.top)),
+        blockCenter: box.left + box.width / 2,
+        panelCenter: panel.left + panel.width / 2,
+      };
+    });
+
+  // T23.7(세로일 때 배지 왼쪽 변 차 ≤ 1px·덩어리 가운데 ≤ 2px), M17 리뷰 D1: layout.css의 아주 크게 규칙이 가운데 정렬로 이겼다
+  for (const c of [
+    { name: '아주 크게 1366', vp: { width: 1366, height: 768 }, scale: 'x-large' as const },
+    { name: '아주 크게 320', vp: { width: 320, height: 640 }, scale: 'x-large' as const },
+    { name: '기본 720', vp: { width: 720, height: 520 }, scale: 'default' as const },
+    { name: '기본 320', vp: { width: 320, height: 640 }, scale: 'default' as const },
+  ]) {
+    test(`T23.7 빈 상태 3단계 세로 한 열: 항목 왼쪽 정렬·덩어리 가운데(${c.name})`, async ({ app }) => {
+      await app.page.setViewportSize(c.vp);
+      await app.open({ settings: { textScale: c.scale } });
+      await expect(app.page.getByText(t('list.empty.title'))).toBeVisible();
+      await expect(app.page.locator('.empty > ol.steps')).toHaveAttribute('data-layout', 'column');
+      const g = await stepsGeo(app.page);
+      expect(g.alignItems).toBe('flex-start');
+      expect(Math.max(...g.lefts) - Math.min(...g.lefts)).toBeLessThanOrEqual(1);
+      expect(Math.abs(g.blockCenter - g.panelCenter)).toBeLessThanOrEqual(2);
+      // 읽는 순서 1 → 2 → 3(위에서 아래)
+      expect([...g.tops].sort((a, b) => a - b)).toEqual(g.tops);
+      expect(new Set(g.tops).size).toBe(3);
+    });
+  }
+
+  test('T23.7 1366 기본: 세 항목이 한 줄에 들어가면 가로 한 줄(윗변 하나)', async ({ app }) => {
+    await app.page.setViewportSize({ width: 1366, height: 768 });
+    await app.open();
+    await expect(app.page.locator('.empty > ol.steps')).toHaveAttribute('data-layout', 'row');
+    expect(new Set((await stepsGeo(app.page)).tops).size).toBe(1);
+  });
+
+  test('T23.3 로그인 상태가 500ms 늦게 와도 범위 줄은 한 번 정해지고 바뀌지 않는다', async ({ app }) => {
+    await app.page.setViewportSize({ width: 1366, height: 768 });
+    await app.open({ authStatusDelay: 500 });
+    const empty = app.page.locator('.empty').filter({ has: app.page.locator('ol.steps') });
+    await expect(empty.locator('ol.steps > li')).toHaveCount(3);
+    // 범위 줄 <p>의 글자를 변화마다 적는다(나타남 = 처음 한 번)
+    await empty.evaluate((el) => {
+      const seen: (string | null)[] = [];
+      (window as unknown as { __scope: (string | null)[] }).__scope = seen;
+      const read = () => el.querySelector(':scope > p')?.textContent ?? null;
+      seen.push(read());
+      new MutationObserver(() => {
+        const v = read();
+        if (seen[seen.length - 1] !== v) seen.push(v);
+      }).observe(el, { subtree: true, childList: true, characterData: true });
+    });
+    await expect(empty.locator(':scope > p')).toHaveText(t('list.empty.scope'));
+    // 같은 화면에 있는 동안 맡은 채널이 생겨도(확인 중 → 로그인됨) 범위 줄은 그대로다(다음 진입 때 바뀜)
+    await app.ctl(
+      (c) =>
+        c.setAuth({
+          state: 'signedIn',
+          channelId: null,
+          channelName: '합성 채널',
+          reason: null,
+          pending: null,
+          offline: null,
+          verifiedAt: 1,
+          canReconnect: false,
+          isAdmin: false,
+          delegatedChannels: [{ channelId: 'c-synthetic', channelName: '맡은 합성 채널' }],
+          delegationsCheckedAt: 1,
+        }),
+      null,
+    );
+    // auth-changed가 반영될 틈(이벤트 → 스토어 → 렌더)
+    await app.page.waitForTimeout(300);
+    await expect(empty.locator(':scope > p')).toHaveText(t('list.empty.scope'));
+    const seen = await app.page.evaluate(() => (window as unknown as { __scope: (string | null)[] }).__scope);
+    // 없음 → 범위 줄 한 번뿐(글자가 바뀐 적 0)
+    expect(seen.filter((v) => v !== null)).toEqual([t('list.empty.scope')]);
+  });
+
+  // T23.3 '응답 없음': 홈은 로그인 상태를 안 뒤에만 열린다(auth.unlocked = status !== null, 응답 오류는 'error'로 잠겨 로그인 화면).
+  // 그래서 범위 줄이 없는 홈은 앱에서 나오지 않고, 그 렌더(children 없음 → <p> 0)는 컴포넌트 시험(components/jobs/jobs.test.ts)이 본다.
+  // app.md 구현 중 변경 176
+  test('T23.3 로그인 상태 응답이 끝내 없으면 홈(빈 상태)을 그리지 않는다', async ({ app }) => {
+    await app.page.setViewportSize({ width: 1366, height: 768 });
+    await app.open({ authStatusDelay: 'never' });
+    await expect(app.page.getByRole('main')).toBeVisible();
+    await app.page.waitForTimeout(700);
+    await expect(app.page.locator('.empty')).toHaveCount(0);
+    await expect(app.page.getByLabel(t('url.label'))).toHaveCount(0);
+  });
+
+  test('T23.5 붙여넣기 → 카드 → 닫기 왕복: (a) 3단계 → (b) 한 줄 → (a) 3단계', async ({ app }) => {
+    const r = resolved();
+    await app.page.setViewportSize({ width: 1366, height: 768 });
+    await app.open({ resolve: { [r.url]: r } });
+    const steps = app.page.locator('.empty > ol.steps');
+    const cleared = app.page.locator('.empty-inline', { hasText: t('list.cleared') });
+    await expect(steps).toBeVisible();
+    await expect(cleared).toHaveCount(0);
+    await app.page.getByLabel(t('url.label')).fill(r.url);
+    await app.page.getByRole('button', { name: t('common.load') }).click();
+    const card = app.page.getByRole('region', { name: r.meta.title });
+    await expect(card).toBeVisible();
+    await expect(steps).toHaveCount(0);
+    await expect(cleared).toBeVisible();
+    await card.getByRole('button', { name: t('common.close') }).first().click();
+    await expect(card).toBeHidden();
+    await expect(steps).toBeVisible();
+    await expect(steps.locator('li')).toHaveCount(3);
+    await expect(cleared).toHaveCount(0);
+  });
+
+  // T19.4(바깥 = --progress-h, 채움 = −2px)·T19.11(아주 크게 1366·320에서 바깥 6·채움 4)
+  for (const c of [
+    { name: '기본 1366', vp: { width: 1366, height: 768 }, scale: 'default' as const, px: null },
+    { name: '아주 크게 1366', vp: { width: 1366, height: 768 }, scale: 'x-large' as const, px: 6 },
+    { name: '아주 크게 320', vp: { width: 320, height: 640 }, scale: 'x-large' as const, px: 6 },
+  ]) {
+    test(`T19.4·T19.11 막대 박스: 바깥 = --progress-h, 채움 = 바깥 − 2px, 값 모름도 같다(${c.name})`, async ({ app }) => {
+      await app.page.setViewportSize(c.vp);
+      await app.open({ jobs: jobStateSet(false), settings: { textScale: c.scale } });
+      await expect(row(app.page, '준비 중인 영상')).toBeVisible();
+      const boxes = await app.page.locator('article .progress').evaluateAll((els) =>
+        els.map((el) => ({
+          outer: el.getBoundingClientRect().height,
+          fill: (el.querySelector('.fill') as HTMLElement).getBoundingClientRect().height,
+          token: parseFloat(getComputedStyle(el).getPropertyValue('--progress-h')),
+          unknown: !el.hasAttribute('aria-valuenow'),
+        })),
+      );
+      expect(boxes.length).toBeGreaterThan(3);
+      expect(boxes.some((b) => b.unknown)).toBe(true);
+      for (const b of boxes) {
+        expect(b.outer).toBeCloseTo(b.token, 2);
+        expect(b.fill).toBeCloseTo(b.outer - 2, 2);
+        if (c.px != null) {
+          expect(b.outer).toBeCloseTo(c.px, 2);
+          expect(b.fill).toBeCloseTo(c.px - 2, 2);
+        }
+      }
+    });
+  }
+
+  test('값 모름 행도 막대 줄 높이가 같아 준비 중 → 받는 중에 행이 뛰지 않는다', async ({ app }) => {
+    await app.page.setViewportSize({ width: 1366, height: 768 });
+    await app.open({ jobs: [job(1, { title: '준비하는 영상', status: 'running', progress: prog({ phase: 'resolving', bytes: 0, totalBytes: null }) })] });
+    const item = row(app.page, '준비하는 영상');
+    await expect(item.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow');
+    const before = { bar: (await item.locator('.job-bar').boundingBox())!.height, row: (await item.boundingBox())!.height };
+    await app.ctl((c) => c.progress(1, 2, 4), null);
+    await expect(item.locator('.job-pct')).toHaveText('50%');
+    expect((await item.locator('.job-bar').boundingBox())!.height).toBe(before.bar);
+    expect((await item.boundingBox())!.height).toBe(before.row);
+  });
+
+  // M17 리뷰 D2(DC-19 ①·⑥): 이어받기는 받은 부분을 이어 쓰므로 바닥이 남아 준비 중 막대도 바닥값 확정이다
+  test('받은 부분이 있는 작업을 이어받으면 준비 중에도 막대가 바닥값(값 모름 무늬로 돌아가지 않음)', async ({ app }) => {
+    await app.page.setViewportSize({ width: 1366, height: 768 });
+    await app.open({ jobs: [job(1, { title: '멈춘 영상', status: 'paused', progress: null, partialBytes: 3, partialTotalBytes: 4 })] });
+    const item = row(app.page, '멈춘 영상');
+    await expect(item.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '75');
+    await item.getByRole('button', { name: t('action.resume') }).click();
+    await expect.poll(() => app.ctl((c) => c.job(1)?.status, null)).toBe('queued');
+    await app.ctl((c) => c.progress(1, 0, 0, 'resolving'), null);
+    const bar = item.getByRole('progressbar');
+    await expect(bar).toHaveAttribute('aria-valuenow', '75');
+    await expect(bar).not.toHaveAttribute('aria-valuetext');
+    await expect(item.locator('.job-pct')).toHaveText('75%');
+  });
+
+  test('처음부터 다시 받기는 바닥을 지워 준비 중 막대가 값 모름이다', async ({ app }) => {
+    await app.page.setViewportSize({ width: 1366, height: 768 });
+    await app.open({ jobs: [job(1, { title: '멈춘 영상', status: 'paused', progress: null, partialBytes: 3, partialTotalBytes: 4 })] });
+    const item = row(app.page, '멈춘 영상');
+    await item.getByRole('button', { name: t('a11y.more', { title: '멈춘 영상' }) }).click();
+    await app.page.getByRole('menuitem', { name: t('action.restartFresh') }).click();
+    await expect.poll(() => app.args('resume_job')).toEqual([{ id: 1, restart: true }]);
+    await app.ctl((c) => c.progress(1, 0, 0, 'resolving'), null);
+    const bar = item.getByRole('progressbar');
+    await expect(bar).not.toHaveAttribute('aria-valuenow');
+    await expect(bar).toHaveAttribute('aria-valuetext', t('job.status.resolving'));
+  });
+
+  test('T52.6 받는 중 phase를 바꿔도 동작 줄 높이가 같고, 행에 포인터를 올려도 동작 줄 계산 스타일이 같다', async ({ app }) => {
+    await app.page.setViewportSize({ width: 1366, height: 768 });
+    await app.open({ jobs: [job(1, { title: '단계가 바뀌는 영상', status: 'running', progress: prog() })] });
+    const item = row(app.page, '단계가 바뀌는 영상');
+    await expect(item).toBeVisible();
+    const actions = item.locator('.job-actions');
+    const frame = () => app.page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const seen: { status: string; h: number }[] = [];
+    for (const phase of ['resolving', 'downloading', 'waitingNetwork', 'reresolving', 'finalizing', 'downloading'] as const) {
+      await app.ctl((c, ph) => c.progress(1, 2, 4, ph), phase);
+      await frame();
+      seen.push({ status: (await item.locator('.job-status').textContent()) ?? '', h: (await actions.boundingBox())!.height });
+    }
+    // phase가 실제로 그려졌다(상태 줄 글자가 바뀜)
+    expect(new Set(seen.map((s) => s.status)).size).toBeGreaterThanOrEqual(4);
+    expect(new Set(seen.map((s) => s.h)).size).toBe(1);
+
+    const style = () =>
+      actions.evaluate((el) =>
+        [el, ...el.querySelectorAll('button')].map((e) => {
+          const cs = getComputedStyle(e);
+          const r = e.getBoundingClientRect();
+          return [cs.visibility, cs.opacity, cs.display, r.width, r.height].join('|');
+        }),
+      );
+    await app.page.mouse.move(1, 1);
+    await frame();
+    const off = await style();
+    await item.locator('.job-title').hover();
+    await frame();
+    expect(await style()).toEqual(off);
+  });
+
+  test('T56.3 제목은 잘렸을 때만 title·[제목 전체 보기], 창 폭이 바뀌면 다시 잰다. 상태 줄은 감긴다', async ({ app }) => {
+    const long = '창 폭이 좁아지면 두 줄을 넘어 잘리는 아주 긴 합성 제목입니다 '.repeat(2).trim();
+    await app.page.setViewportSize({ width: 1366, height: 768 });
+    await app.open({ jobs: [job(1, { title: long, status: 'failed', partialBytes: 5, error: err('network') })] });
+    const item = row(app.page, long);
+    const title = item.locator('.job-title');
+    const more = item.getByRole('button', { name: t('a11y.more', { title: long }) });
+    const menuHasShowTitle = async () => {
+      await more.click();
+      const menu = app.page.getByRole('menu');
+      await expect(menu).toBeVisible();
+      const n = await menu.getByRole('menuitem', { name: t('action.showTitle') }).count();
+      await app.page.keyboard.press('Escape');
+      await expect(menu).toBeHidden();
+      return n;
+    };
+    await expect(title).not.toHaveAttribute('title');
+    expect(await menuHasShowTitle()).toBe(0);
+    // 좁히면 2줄을 넘어 잘린다 → 툴팁·메뉴 항목이 생긴다
+    await app.page.setViewportSize({ width: 320, height: 640 });
+    await expect(title).toHaveAttribute('title', long);
+    expect(await menuHasShowTitle()).toBe(1);
+    // 다시 넓히면 걷힌다
+    await app.page.setViewportSize({ width: 1366, height: 768 });
+    await expect(title).not.toHaveAttribute('title');
+    expect(await menuHasShowTitle()).toBe(0);
+    // 상태 줄: 줄바꿈 허용·말줄임 없음
+    const st = await item.locator('.job-status').evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return { ws: cs.whiteSpace, to: cs.textOverflow, clipped: el.scrollWidth > el.clientWidth + 1 };
+    });
+    expect(st.ws).not.toBe('nowrap');
+    expect(st.to).not.toBe('ellipsis');
+    expect(st.clipped).toBe(false);
+  });
+
+  test('T56.3 아주 크게는 제목 줄 제한이 없어 320에서도 잘리지 않는다(title 없음)', async ({ app }) => {
+    const long = '창 폭이 좁아지면 두 줄을 넘어 잘리는 아주 긴 합성 제목입니다 '.repeat(2).trim();
+    await app.page.setViewportSize({ width: 320, height: 640 });
+    await app.open({ jobs: [job(1, { title: long, status: 'completed', finalBytes: 1 })], settings: { textScale: 'x-large' } });
+    const title = row(app.page, long).locator('.job-title');
+    await expect(title).toBeVisible();
+    const h = await title.evaluate((el) => ({ sh: el.scrollHeight, ch: el.clientHeight }));
+    expect(h.sh).toBeLessThanOrEqual(h.ch + 1);
+    await expect(title).not.toHaveAttribute('title');
+  });
 });

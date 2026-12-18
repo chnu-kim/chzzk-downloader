@@ -164,7 +164,7 @@ export const MENU = {
 
 export const PROGRESS = {
   label: '받는 정도',
-  values: [0, 42, 100] as const,
+  values: [0, 42, 99] as const,
   valuetext: (v: number | null) => (v == null ? '진행 정도를 알 수 없어요' : `${v}퍼센트 받았어요`),
 } as const;
 
@@ -240,14 +240,14 @@ export const ICON_LABELS: Record<(typeof ICON_BUTTON_ICONS)[number], string> = {
   'arrow-left': '뒤로 가기',
   settings: '설정 열기',
   scan: '전체 보기',
-  'flag-triangle-left': '시작 찍기',
-  'flag-triangle-right': '끝 찍기',
   'skip-back': '구간 처음으로 가기',
   'skip-forward': '구간 끝으로 가기',
   rewind: '5초 뒤로 가기',
   'fast-forward': '5초 앞으로 가기',
   play: '영상 보기',
   pause: '일시정지',
+  'volume-2': '소리 끄기',
+  'volume-x': '소리 끄기',
 };
 
 export const KBD = 'Esc';

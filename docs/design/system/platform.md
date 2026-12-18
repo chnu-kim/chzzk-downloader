@@ -241,7 +241,7 @@ app.md 52행 "작업 표시줄 진행률은 없다"를 바꾸는 결정이다(ap
 
 - 데스크톱 알림 플러그인은 권한을 묻지 않고 늘 Granted를 돌려준다. 그룹·액션 옵션은 무시된다. 클릭 콜백이 없다(OS 기본 = 앱 활성화). 실패는 조용히 버려진다.
 - macOS는 deprecated `NSUserNotification` 경로다. **서명 없는 현재 배포에서 실제로 뜨는지 [미확인]**(README §6-11). Windows는 설치본만 제 이름·아이콘(개발 실행은 PowerShell 이름). Linux는 알림 헤더가 실행 파일 이름 `chzzk-app`이 될 수 있다.
-- **알림 센터에서 지우기 API(UI 개편 DC-63 ⑤): 실효 없음.** `tauri-plugin-notification` 2.8.1의 `remove_active`·`remove_all_active`는 macOS·Windows에서 아무것도 하지 않고(notify-rust가 띄운 알림을 지울 수 없다), Linux는 동작 리스너가 있던 동안 띄운 알림만 닫는다. 이 앱은 리스너를 두지 않으므로 창이 포커스를 얻어도 보낸 완료 알림을 지우지 않는다(app.md 구현 중 변경 404 ⑤).
+- **알림 센터에서 지우기 API(UI 개편 DC-63 ⑤): 실효 없음.** `tauri-plugin-notification` 2.8.1의 `remove_active`·`remove_all_active`는 macOS·Windows에서 아무것도 하지 않고(notify-rust가 띄운 알림을 지울 수 없다), Linux는 동작 리스너가 있던 동안 띄운 알림만 닫는다. 이 앱은 리스너를 두지 않으므로 창이 포커스를 얻어도 보낸 완료 알림을 지우지 않는다(app.md 구현 중 변경 184 ⑤).
 - **갈래 판정(UI 개편 DC-63 ①)**: 셸이 묶음 창(`NOTIFY_BATCH_MS`)이 닫힐 때 포커스를 한 번 본다. 포커스가 없으면 OS 알림(켠 종류)·주의 요청 묶음당 ≤ 1, 있으면 완료만 `completion-batch` 이벤트로 앱에 넘긴다(토스트 또는 홈의 라이브 한 줄). 같은 완료가 두 갈래에 나오지 않는다. OS 알림 한 건 본문은 정리만 하고 자르지 않으며, 묶음 본문은 첫 제목만 자른다.
 
 ### 9.2 형식

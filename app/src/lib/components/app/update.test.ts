@@ -4,6 +4,7 @@ import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppError, AuthStatusDto, JobDto, SettingsDto, UpdateInfoDto } from '../../bindings';
 import { t } from '../../copy/ko';
+import { keepSepWithPrev } from '../../format/display';
 import { job, liveProg } from '../../../test/jobFixtures';
 import { fromSnapshot } from '../../stores/jobs.apply';
 import { noticeSpeech } from '../../spoken';
@@ -468,6 +469,8 @@ describe('AppBanners 순서', () => {
     render(AppBanners);
     // 화면은 정확한 45%, 읽히는 글은 처음 본 화면 값 그대로(25% 내림 숫자를 읽지 않는다, UI 개편 DC-57)
     expect(bannerText()).toHaveTextContent(t('update.downloading', { percent: '45%' }));
+    // 보이는 진행 글은 가운뎃점을 앞 조각에 붙인다(감길 때 '· 45%'가 줄 앞에 오지 않게, MG1). 막대 값 글은 원래 문구
+    expect(document.querySelector('.progress-text')?.textContent).toBe('업데이트 받는 중\u00a0· 45%');
     expect(screen.queryByRole('button', { name: /이어받기/ })).toBeNull();
     update.total = null;
     update.received = 2048;
@@ -934,7 +937,7 @@ describe('T64.1~T64.3(DC-64 ①): 받는 중·설치 중 배너의 진행 막대
     expect(progressbar()).toHaveLength(1);
     const bar = progressbar()[0] as HTMLElement;
     const nameId = bar.getAttribute('aria-labelledby')!;
-    expect(document.getElementById(nameId)?.textContent).toBe(t('update.downloading', { percent: '45%' }));
+    expect(document.getElementById(nameId)?.textContent).toBe(keepSepWithPrev(t('update.downloading', { percent: '45%' })));
     update.phase = 'installing';
     await tick();
     expect(progressbar()).toHaveLength(1);
@@ -987,7 +990,7 @@ describe('T64.1~T64.3(DC-64 ①): 받는 중·설치 중 배너의 진행 막대
     expect(slot.querySelector('svg.spinner, .spinner')).toBeNull();
     expect(slot.querySelector('[aria-busy="true"]')).toBeNull();
     const desc = btn.getAttribute('aria-describedby')!;
-    expect(document.getElementById(desc)?.textContent).toBe(t('update.downloading', { percent: '10%' }));
+    expect(document.getElementById(desc)?.textContent).toBe(keepSepWithPrev(t('update.downloading', { percent: '10%' })));
     expect(within(slot).queryByRole('button', { name: t('common.close') })).toBeNull();
     await user.click(btn);
     expect(api.updateInstall).toHaveBeenCalledTimes(1);
@@ -1041,7 +1044,7 @@ describe('T64.4·T64.5·T64.6·T64.9(DC-64 ②)', () => {
     const aboutText = document.getElementById(btn.getAttribute('aria-describedby')!)?.textContent;
     const bannerBar = progressbar()[0] as HTMLElement;
     const bannerTextNow = document.getElementById(bannerBar.getAttribute('aria-labelledby')!)?.textContent;
-    expect(aboutText).toBe(t('update.downloading', { percent: '33%' }));
+    expect(aboutText).toBe(keepSepWithPrev(t('update.downloading', { percent: '33%' })));
     expect(aboutText).toBe(bannerTextNow);
     expect(btn).toHaveAttribute('aria-disabled', 'true');
     const status = document.querySelector('.status[role="status"]') as HTMLElement;

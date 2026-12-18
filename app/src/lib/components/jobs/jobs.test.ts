@@ -6,9 +6,10 @@ import type { JobDto, JobEvent, SettingsDto } from '../../bindings';
 import { err, job, liveProg, prog, signedInAs } from '../../../test/jobFixtures';
 import { t } from '../../copy/ko';
 import { failedCopy, jobActionLabel, qualityText } from '../../jobs';
-import { errorCopy } from '../../copy/errors';
+import { errorCopy, helpLinkLabel } from '../../copy/errors';
 import { formatFileSize } from '../../format/bytes';
 import { COMPLETED_FOLD_AT, RECOVERY_NOTICE_MS, RECOVERY_SILENT_MS } from '../../timing';
+import { keepSepWithPrev } from '../../format/display';
 import { jobRowName } from '../../../test/jobRow';
 
 class FakeChannel {
@@ -27,6 +28,7 @@ vi.mock('../../api', () => ({
   revealOutput: vi.fn(),
   openAppFolder: vi.fn(),
   resolve: vi.fn(),
+  openWebPage: vi.fn(),
 }));
 
 const api = await import('../../api');
@@ -35,6 +37,7 @@ const { auth } = await import('../../stores/auth.svelte');
 const { settings } = await import('../../stores/settings.svelte');
 const { platform } = await import('../../stores/platform.svelte');
 const { ui } = await import('../../stores/ui.svelte');
+const { resolver } = await import('../../stores/resolve.svelte');
 const { toasts } = await import('../../stores/toast.svelte');
 const { default: JobList } = await import('./JobList.svelte');
 const { default: GlobalShortcuts } = await import('../app/GlobalShortcuts.svelte');
@@ -103,14 +106,18 @@ beforeEach(() => {
 
 afterEach(() => {
   auth.status = null;
+  resolver.state = { kind: 'idle' };
   settings.dto = null;
   platform.set('linux');
 });
 
 describe('빈 상태 두 종류(J13)', () => {
-  it('기록이 없으면 첫 실행 안내: 제목·범위·3단계 ol, 완료 항목 지우기 버튼 없음', async () => {
+  it('기록이 없으면 첫 실행 안내: 제목(h3)·범위·3단계 ol, 완료 항목 지우기 버튼 없음', async () => {
+    auth.status = signedInAs('a1');
     await load([]);
     render(JobList);
+    // 목록 제목(h2) 아래 패널 제목은 h3(UI 개편 DC-23 23-1)
+    expect(screen.getByRole('heading', { level: 3, name: t('list.empty.title') })).toBeInTheDocument();
     expect(screen.getByText(t('list.empty.title'))).toBeInTheDocument();
     expect(screen.getByText(t('list.empty.scope'))).toBeInTheDocument();
     const steps = screen.getAllByRole('listitem').map((li) => li.textContent);
@@ -126,6 +133,45 @@ describe('빈 상태 두 종류(J13)', () => {
     render(JobList);
     expect(screen.getByText(t('list.empty.scopeDelegated'))).toBeInTheDocument();
     expect(screen.queryByText(t('list.empty.scope'))).toBeNull();
+  });
+
+  // T23.2(UI 개편 DC-23 23-2): 범위 줄은 로그인 상태를 처음 안 렌더에 한 번 정하고, 끝내 모르면 없다
+  it('로그인 상태를 모르면 범위 줄이 없고 제목·단계는 있다', async () => {
+    await load([]);
+    const { container } = render(JobList);
+    expect(screen.getByText(t('list.empty.title'))).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    expect(container.querySelector('.empty > p')).toBeNull();
+  });
+
+  it('범위 줄은 처음 안 값으로 고정된다(확인 중 → 맡은 채널이 생겨도 같은 화면에서는 바뀌지 않는다)', async () => {
+    await load([]);
+    auth.status = { ...signedInAs('a1'), state: 'checking' };
+    render(JobList);
+    await tick();
+    expect(screen.getByText(t('list.empty.scope'))).toBeInTheDocument();
+    auth.status = { ...signedInAs('a1'), delegatedChannels: [{ channelId: 'c3', channelName: '맡긴 채널' }] };
+    await tick();
+    expect(screen.getByText(t('list.empty.scope'))).toBeInTheDocument();
+    expect(screen.queryByText(t('list.empty.scopeDelegated'))).toBeNull();
+  });
+
+  it('카드·불러오는 중·불러오기 오류가 떠 있으면 기록이 없어도 한 줄(b), 닫으면 첫 실행 안내(a)로', async () => {
+    auth.status = signedInAs('a1');
+    await load([]);
+    render(JobList);
+    expect(screen.getByText(t('list.empty.title'))).toBeInTheDocument();
+    resolver.state = { kind: 'loading', gen: 1, url: 'https://chzzk.naver.com/video/1' };
+    await tick();
+    expect(screen.getByText(t('list.cleared'))).toBeInTheDocument();
+    expect(screen.queryByRole('list')).toBeNull();
+    resolver.state = { kind: 'error', gen: 1, url: 'x', error: err('network'), cookiesAtFailure: false };
+    await tick();
+    expect(screen.getByText(t('list.cleared'))).toBeInTheDocument();
+    resolver.state = { kind: 'idle' };
+    await tick();
+    expect(screen.getByText(t('list.empty.title'))).toBeInTheDocument();
+    expect(screen.queryByText(t('list.cleared'))).toBeNull();
   });
 
   it('맡은 채널이 없으면 기존 범위 문장이다', async () => {
@@ -188,13 +234,16 @@ describe('JobList', () => {
     expect(bar).toHaveAttribute('aria-valuemax', '100');
     expect(bar).toHaveAttribute('aria-valuenow', '57');
     expect(bar).toHaveAttribute('data-state', 'active');
-    expect(bar).toHaveAttribute('aria-valuetext', '57퍼센트 받았어요. 약 2분 남아요');
+    // 값을 아는 막대는 valuetext 없이 aria-valuenow만(UI 개편 DC-19 ⑤)
+    expect(bar).not.toHaveAttribute('aria-valuetext');
     // 퍼센트 칸은 막대 오른쪽에 늘 있다(P-2)
     expect(running.querySelector('.job-pct')).toHaveTextContent('57%');
     // 상태 줄은 조각을 ` · `로 잇는다
     const status = running.querySelector('.job-status')?.textContent ?? '';
     // 기본 OS(linux)는 1000 진법이다
-    expect(status).toBe('받는 중 · 2.5GB / 4.3GB · 13.0MB/s · 약 2분 남음');
+    // 보이는 상태 줄은 가운뎃점을 앞 조각에 붙인다(U+00A0, UI 개편 MG1)
+    expect(status).toBe(keepSepWithPrev('받는 중 · 2.5GB / 4.3GB · 13.0MB/s · 약 2분 남음'));
+    expect(status).toBe('받는 중\u00a0· 2.5GB / 4.3GB\u00a0· 13.0MB/s\u00a0· 약 2분 남음');
     await user.click(within(running).getByRole('button', { name: t('action.pause') }));
     expect(api.pauseJob).toHaveBeenCalledWith(1);
 
@@ -213,7 +262,7 @@ describe('JobList', () => {
     expect(within(done).getByRole('button', { name: t('platform.mac.reveal') })).toBeInTheDocument();
   });
 
-  it('동작 줄은 자기 줄이고 버튼은 글자(취소는 글자뿐) ghost sm, [⋯]는 오른쪽 끝', async () => {
+  it('동작 줄은 자기 줄이고 버튼은 글자뿐(아이콘 0, DC-52 ⑥) ghost sm, [⋯]는 오른쪽 끝', async () => {
     await load([job(1, { status: 'running', progress: prog(), title: '금요 방송' })]);
     render(JobList);
     const row = screen.getByRole('article', { name: jobRowName('금요 방송') });
@@ -225,8 +274,8 @@ describe('JobList', () => {
       expect(b).toHaveClass('btn-ghost');
       expect(b).toHaveClass('btn-sm');
     }
-    // 일시정지는 글자 + 아이콘, 취소는 글자뿐(foundations §9.1)
-    expect(buttons[0].querySelector('svg')).not.toBeNull();
+    // 행 동작 단추에 아이콘이 없다([⋯] 트리거만 예외)
+    expect(buttons[0].querySelector('svg')).toBeNull();
     expect(buttons[1].querySelector('svg')).toBeNull();
     expect(buttons[2]).toHaveAttribute('aria-label', t('a11y.more', { title: '금요 방송' }));
     // 레일·행 안 스피너 없음
@@ -315,7 +364,7 @@ describe('JobList', () => {
     await load([job(1, { status: 'completed', finalBytes: 1024, title: '시각 없음' })]);
     render(JobList);
     const status = screen.getByRole('article', { name: jobRowName('시각 없음') }).querySelector('.job-status')?.textContent;
-    expect(status).toBe(t('job.completedNoTime', { size: '1.02KB' }));
+    expect(status).toBe(keepSepWithPrev(t('job.completedNoTime', { size: '1.02KB' })));
   });
 
   it('완료 행에는 막대와 퍼센트가 없다', async () => {
@@ -411,7 +460,7 @@ describe('취소(D2): .part가 있으면 크기와 무관하게 묻는다', () =
     expect(document.querySelector('article[data-job-id]')).toHaveClass('failed');
   });
 
-  it('진행 막대 state: 링크 갱신 waiting, 멈춤 paused, 실패 failed', async () => {
+  it('진행 막대 state: 링크 갱신 active(DC-19 ①), 멈춤 paused, 실패 failed', async () => {
     await load([
       job(1, { status: 'running', progress: prog({ phase: 'reresolving' }), title: '갱신' }),
       job(2, { status: 'paused', progress: prog(), title: '멈춤' }),
@@ -419,7 +468,7 @@ describe('취소(D2): .part가 있으면 크기와 무관하게 묻는다', () =
     ]);
     render(JobList);
     const state = (name: string) => within(screen.getByRole('article', { name: jobRowName(name) })).getByRole('progressbar').getAttribute('data-state');
-    expect(state('갱신')).toBe('waiting');
+    expect(state('갱신')).toBe('active');
     expect(state('멈춤')).toBe('paused');
     expect(state('실패')).toBe('failed');
     // 멈춤·실패에도 퍼센트가 남는다(P-2)
@@ -561,28 +610,96 @@ describe('건너뜀 행의 [덮어쓰고 받기…](D7)', () => {
 });
 
 describe('[⋯] › 제목 전체 보기', () => {
-  it('행 아래에 전체 제목을 펼친다(다시 누르면 접힌다)', async () => {
+  /** jsdom은 배치를 하지 않는다: 제목 칸이 잘린 것처럼(내용 높이 > 칸 높이) 보이게 한다 */
+  function truncateTitles() {
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('job-title') ? 72 : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('job-title') ? 48 : 0;
+    });
+  }
+  afterEach(() => vi.restoreAllMocks());
+
+  it('잘린 제목: 행 아래에 전체 제목을 펼친다(다시 누르면 접힌다), 포인터 툴팁 = 전체 제목', async () => {
+    truncateTitles();
     const title = '아주 긴 제목 '.repeat(12).trim();
     await load([job(1, { status: 'completed', title })]);
     const user = userEvent.setup();
     render(JobList);
     const item = screen.getByRole('article', { name: jobRowName(title) });
     expect(item.querySelector('.job-fulltitle')).toBeNull();
+    expect(item.querySelector('.job-title')).toHaveAttribute('title', title);
     await pickMenu(user, item, title, t('action.showTitle'));
     expect(item.querySelector('.job-fulltitle')).toHaveTextContent(title);
     await pickMenu(user, item, title, t('action.showTitle'));
     expect(item.querySelector('.job-fulltitle')).toBeNull();
   });
 
-  it('메뉴는 제목 전체 보기와 주소 복사를 늘 갖는다(항목 하나짜리 메뉴가 되지 않는다)', async () => {
+  // T56.1(UI 개편 DC-56 R56-2): 안 잘린 제목에는 [제목 전체 보기]·툴팁이 없다
+  it('안 잘린 제목: 메뉴에 제목 전체 보기가 없고 title 툴팁도 없다', async () => {
     await load([job(1, { title: '대기' })]);
     const user = userEvent.setup();
     render(JobList);
+    const item = screen.getByRole('article', { name: jobRowName('대기') });
+    expect(item.querySelector('.job-title')).not.toHaveAttribute('title');
     await user.click(screen.getByRole('button', { name: t('a11y.more', { title: '대기' }) }));
-    expect((await screen.findAllByRole('menuitem')).map((m) => m.textContent?.trim())).toEqual([
-      t('action.showTitle'),
-      t('action.copyUrl'),
+    expect((await screen.findAllByRole('menuitem')).map((m) => m.textContent?.trim())).toEqual([t('action.copyUrl')]);
+  });
+});
+
+// DC-27(M12 리뷰 D1): 관리자에게 보내라는 갈래는 행에서도 L0 [문제 보고용 정보 복사] + L2 report 링크다
+describe('작업 행 L2 도움말 링크', () => {
+  beforeEach(() => vi.mocked(api.openWebPage).mockReset().mockResolvedValue(undefined as never));
+
+  it('관리자 갈래 실패 행: 본문 다음·동작 줄 앞의 따로인 줄에 [도움말 보기: 문제를 보고할 때], 누르면 report 주제를 연다', async () => {
+    await load([job(1, { status: 'failed', title: '보고', error: err('unsupported', { message: '원문' }) })]);
+    const user = userEvent.setup();
+    render(JobList);
+    const item = screen.getByRole('article', { name: jobRowName('보고') });
+    expect(errorCopy(err('unsupported'), { place: 'job' }).body).toContain('관리자에게');
+    const link = within(item).getByRole('link', { name: helpLinkLabel('report') });
+    expect(within(item).getByRole('button', { name: t('action.copyReport') })).toBeInTheDocument();
+    const help = link.closest('.job-help')!;
+    expect(help.previousElementSibling).toHaveClass('job-body');
+    expect(help.nextElementSibling).toHaveClass('job-actions');
+    await user.click(link);
+    expect(api.openWebPage).toHaveBeenCalledWith('help', 'report');
+  });
+
+  it('펼친 원문(자세히)은 본문 바로 아래 그대로이고 링크는 그 다음이다(DC-55 (3))', async () => {
+    await load([job(1, { status: 'failed', title: '보고', error: err('unsupported', { message: '원문' }) })]);
+    const user = userEvent.setup();
+    render(JobList);
+    const item = screen.getByRole('article', { name: jobRowName('보고') });
+    await pickMenu(user, item, '보고', t('common.details'));
+    const detail = item.querySelector('.job-detail')!;
+    expect(detail.previousElementSibling).toHaveClass('job-body');
+    expect(detail.nextElementSibling).toHaveClass('job-help');
+  });
+
+  it('도움말 주제가 없는 실패(network)·실패가 아닌 행에는 링크가 없다', async () => {
+    await load([job(1, { status: 'failed', title: '네트워크', error: err('network') }), job(2, { status: 'queued', title: '대기' })]);
+    render(JobList);
+    expect(screen.queryAllByRole('link')).toEqual([]);
+  });
+
+  it('roving: 현재 행이 아닌 행의 링크는 탭 정지가 아니고(-1), ↑↓는 링크에서도 이웃 행으로 간다', async () => {
+    await load([
+      job(1, { status: 'failed', title: '첫째', error: err('unsupported') }),
+      job(2, { status: 'failed', title: '둘째', error: err('unsupported') }),
     ]);
+    render(JobList);
+    const rows = screen.getAllByRole('article');
+    const links = rows.map((r) => within(r).getByRole('link', { name: helpLinkLabel('report') }));
+    const current = rows.findIndex((r) => r.tabIndex === 0);
+    expect(current).toBeGreaterThanOrEqual(0);
+    expect(links.map((l) => l.tabIndex)).toEqual(rows.map((_, i) => (i === current ? 0 : -1)));
+    const other = 1 - current;
+    links[current].focus();
+    await fireEvent.keyDown(links[current], { key: current === 0 ? 'ArrowDown' : 'ArrowUp' });
+    await tick();
+    expect(document.activeElement).toBe(rows[other]);
   });
 });
 
@@ -615,21 +732,37 @@ describe('[⋯] › 자세히', () => {
     }
   });
 
-  it('메뉴 순서: 제목 전체 보기 · 주소 복사 · 처음부터 다시 받기 · 자세히 · 문제 보고용 정보 복사 · 목록에서 지우기', async () => {
+  // T52.2(UI 개편 DC-52 ⑤⑥⑦): 보기 → 복사 → 구분선 하나 → 지우는 동작, 메뉴 항목 아이콘 0, [처음부터 다시 받기]만 danger.
+  // 실패 행의 [목록에서 지우기]는 메뉴가 아니라 나가기 자리 단추다(⑧)
+  it('메뉴 순서: 자세히 · 주소 복사 · 문제 보고용 정보 복사 · ─ · 처음부터 다시 받기', async () => {
     await load([
       job(1, { status: 'failed', title: '디스크', partialBytes: 5, error: err('diskFull', { payload: { type: 'path', path: '/v' } }) }),
     ]);
     const user = userEvent.setup();
     render(JobList);
     await user.click(screen.getByRole('button', { name: t('a11y.more', { title: '디스크' }) }));
-    expect((await screen.findAllByRole('menuitem')).map((m) => m.textContent?.trim())).toEqual([
-      t('action.showTitle'),
-      t('action.copyUrl'),
-      t('action.restartFresh'),
-      t('common.details'),
-      t('action.copyReport'),
-      t('action.remove'),
-    ]);
+    const items = await screen.findAllByRole('menuitem');
+    expect(items.map((m) => m.textContent?.trim())).toEqual([t('common.details'), t('action.copyUrl'), t('action.copyReport'), t('action.restartFresh')]);
+    const menu = screen.getByRole('menu');
+    expect(menu.querySelectorAll('hr.menu-separator')).toHaveLength(1);
+    expect(menu.querySelector('hr.menu-separator')!.nextElementSibling).toBe(items[3]);
+    for (const m of items) expect(m.querySelector('svg')).toBeNull();
+    expect(items.filter((m) => m.classList.contains('tone-danger'))).toEqual([items[3]]);
+    // 나가기 자리: [목록에서 지우기] 단추, [⋯] 바로 왼쪽
+    const row = screen.getByRole('article', { name: jobRowName('디스크') });
+    const btns = within(row.querySelector('.job-actions') as HTMLElement).getAllByRole('button');
+    expect(btns.at(-2)).toHaveTextContent(t('action.remove'));
+  });
+
+  it('완료 행 메뉴: 주소 복사 · ─ · 목록에서 지우기(neutral)', async () => {
+    await load([job(1, { status: 'completed', title: '완료', finalBytes: 1 })]);
+    const user = userEvent.setup();
+    render(JobList);
+    await user.click(screen.getByRole('button', { name: t('a11y.more', { title: '완료' }) }));
+    const items = await screen.findAllByRole('menuitem');
+    expect(items.map((m) => m.textContent?.trim())).toEqual([t('action.copyUrl'), t('action.remove')]);
+    expect(screen.getByRole('menu').querySelectorAll('hr.menu-separator')).toHaveLength(1);
+    expect(items[1]).not.toHaveClass('tone-danger');
   });
 
   it('재시도로 실패를 벗어나면 펼친 자세히가 사라진다', async () => {
@@ -671,13 +804,21 @@ describe('완료 그룹 접힘', () => {
     expect(screen.getByRole('heading', { name: t('list.group.finished', { n: COMPLETED_FOLD_AT - 1 }) })).toBeInTheDocument();
   });
 
+  // T53.4(UI 개편 DC-53 R53-3·DC-22 22-1): 닫힘/열림 행 수·aria-expanded·aria-controls·hidden, 숨은 개수는 .group-title 밖 별도 요소
   it(`${COMPLETED_FOLD_AT}개부터 기본 접힘: 머리 + 최신 5개, 펼치면 전부, 다시 접힌다`, async () => {
     await load(finished(COMPLETED_FOLD_AT));
     const user = userEvent.setup();
-    render(JobList);
-    const head = screen.getByRole('heading', { name: t('list.group.finished', { n: COMPLETED_FOLD_AT }) });
+    const { container } = render(JobList);
+    const hidden = t('list.group.hiddenCount', { n: COMPLETED_FOLD_AT - 5 });
+    const head = screen.getByRole('heading', { name: `${t('list.group.finished', { n: COMPLETED_FOLD_AT })} ${hidden}` });
     const toggle = within(head).getByRole('button');
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle.querySelector('.disclosure-note')).toHaveTextContent(hidden);
+    expect(toggle.querySelector('.disclosure-title')).toHaveTextContent(t('list.group.finished', { n: COMPLETED_FOLD_AT }));
+    const panel = container.querySelector<HTMLElement>(`#${CSS.escape(toggle.getAttribute('aria-controls')!)}`)!;
+    expect(panel.hidden).toBe(true);
+    // 미리 보이는 5행은 영역 밖, 나머지가 영역 안
+    expect(panel.querySelectorAll('article')).toHaveLength(COMPLETED_FOLD_AT - 5);
     // 머리 줄 자체가 토글이고 미리보기는 같은 그룹 상자 안이다(details 상자 없음)
     expect(head.closest('details')).toBeNull();
     expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label')?.replace(/^‘(.*)’: .*$/, '$1'))).toEqual([
@@ -690,8 +831,15 @@ describe('완료 그룹 접힘', () => {
     await user.click(toggle);
     await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(COMPLETED_FOLD_AT));
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(panel.hidden).toBe(false);
+    // 열리면 숨은 개수를 뺀다
+    expect(toggle.querySelector('.disclosure-note')).toBeNull();
+    expect(toggle).toHaveAccessibleName(t('list.group.finished', { n: COMPLETED_FOLD_AT }));
+    // 화면 순서 = 키보드 순서
+    expect(jobs.order).toEqual(screen.getAllByRole('article').map((a) => Number(a.dataset.jobId)));
     await user.click(toggle);
     await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(5));
+    expect(panel.hidden).toBe(true);
   });
 
   it('접힌 동안 ↓는 미리 보이는 5개 안에서만 움직인다', async () => {
@@ -961,14 +1109,14 @@ describe('막힌 작업(A5)', () => {
 describe('연결 대기·회복·멈춘 지 30일 행(patterns.md §3.2)', () => {
   const WAIT = prog({ phase: 'waitingNetwork', speedBps: null, etaSecs: null });
 
-  it('연결 대기: 줄무늬 막대·퍼센트 유지, 속도·남은 시간 없음, 본문 한 줄, [일시정지]danger [취소], 오류 모양 없음', async () => {
+  it('연결 대기: 확정 막대(active)·퍼센트 유지, 속도·남은 시간 없음, 본문 한 줄, [일시정지] [취소], 오류 모양 없음', async () => {
     await load([job(1, { title: '끊긴 영상', status: 'running', progress: WAIT })]);
     render(JobList);
     const item = screen.getByRole('article', { name: jobRowName('끊긴 영상') });
     expect(within(item).getByText(/^연결 대기 중 · 1분째 · /)).toBeInTheDocument();
     expect(within(item).queryByText(/\/s|남음/)).toBeNull();
     expect(within(item).getByText(t('job.waitingNetwork.body'))).toBeInTheDocument();
-    expect(within(item).getByRole('progressbar')).toHaveAttribute('data-state', 'waiting');
+    expect(within(item).getByRole('progressbar')).toHaveAttribute('data-state', 'active');
     expect(item.querySelector('.job-pct')).toHaveTextContent('57%');
     expect(within(item).getByRole('button', { name: t('action.pause') })).toBeInTheDocument();
     expect(within(item).getByRole('button', { name: t('a11y.cancelJob', { title: '끊긴 영상' }) })).toBeInTheDocument();
@@ -1030,7 +1178,7 @@ describe('생방송 행(ADR-0025)', () => {
     // 길이를 모르므로 막대·퍼센트가 없다
     expect(within(row).queryByRole('progressbar')).toBeNull();
     expect(row.querySelector('.job-pct')).toBeNull();
-    expect(row.querySelector('.job-status')?.textContent).toBe('녹화 중 · 1시간 2분 · 3.65GB');
+    expect(row.querySelector('.job-status')?.textContent).toBe(keepSepWithPrev('녹화 중 · 1시간 2분 · 3.65GB'));
     // 일시정지는 없다
     expect(within(row).queryByRole('button', { name: t('action.pause') })).toBeNull();
     await user.click(within(row).getByRole('button', { name: t('action.stopRecording') }));
@@ -1134,7 +1282,7 @@ describe('생방송 행(ADR-0025)', () => {
     await load([liveJob({ progress: liveProg({ liveGaps: 2 }) })]);
     render(JobList);
     const row = screen.getByRole('article', { name: jobRowName('오늘 방송') });
-    expect(row.querySelector('.job-status')?.textContent).toBe(`녹화 중 · 1시간 2분 · 3.65GB · ${t('job.live.gaps', { n: 2 })}`);
+    expect(row.querySelector('.job-status')?.textContent).toBe(keepSepWithPrev(`녹화 중 · 1시간 2분 · 3.65GB · ${t('job.live.gaps', { n: 2 })}`));
   });
 
   it('녹화 중 [취소]는 녹화한 부분이 지워진다고 묻는다(안전한 쪽은 [계속 받기])', async () => {
@@ -1166,10 +1314,32 @@ describe('생방송 행(ADR-0025)', () => {
     render(JobList);
     const row = screen.getByRole('article', { name: jobRowName('오늘 방송') });
     expect(within(row).getByText(t('job.live.end.restarted.body'))).toBeInTheDocument();
-    expect(row.querySelector('.job-status')?.textContent?.endsWith(` · ${t('job.live.gaps', { n: 2 })}`)).toBe(true);
+    expect(row.querySelector('.job-status')?.textContent?.endsWith(`\u00a0· ${t('job.live.gaps', { n: 2 })}`)).toBe(true);
     await user.click(within(row).getByRole('button', { name: t('action.recordAgain') }));
     expect(api.resolve).toHaveBeenCalledWith(url);
     expect(api.resumeJob).not.toHaveBeenCalled();
+  });
+
+  it('동작 줄 묶음(T52.5): 앞 묶음은 조건 동작 [다시 녹화]뿐, 고정 동작은 끝 묶음, 나가기·[⋯]는 끝 묶음 안 한 덩어리(M17h 리뷰 D1)', async () => {
+    await load([
+      liveJob({ id: 1, status: 'completed', progress: null, finalBytes: 1, finishedAt: 1_759_668_060, liveEnd: { reason: 'restarted', gaps: 0 } }),
+      job(2, { title: '잠긴 파일', status: 'failed', partialBytes: 1024, error: err('fileLocked') }),
+    ]);
+    render(JobList);
+    const acts = (name: string) => {
+      const row = screen.getByRole('article', { name: jobRowName(name) });
+      const names = (q: string) => [...row.querySelectorAll(`${q} [data-action]`)].map((b) => b.getAttribute('data-action'));
+      return { lead: names('.job-actions-lead'), fixed: names('.job-actions-end >'), tail: row.querySelector('.job-actions-end > .job-actions-tail') };
+    };
+    const live = acts('오늘 방송');
+    expect(live.lead).toEqual(['recordAgain']);
+    expect(live.fixed).toEqual(['openFile', 'openFolder']);
+    expect(live.tail?.querySelector('[aria-haspopup="menu"]')).not.toBeNull();
+    // 실패 행: 오류 표가 준 두 동작이 끝 묶음에 함께, 앞 묶음 없음, [목록에서 지우기]는 나가기 덩어리
+    const locked = acts('잠긴 파일');
+    expect(locked.lead).toEqual([]);
+    expect(locked.fixed).toEqual(['resume', 'openFolder']);
+    expect(locked.tail?.querySelector('[data-action="remove"]')).not.toBeNull();
   });
 
   it('끝난 이유 본문 줄은 ✓ 상태 줄 밑이라 아이콘 폭만큼 들여쓴다(§10.3)', async () => {
@@ -1470,5 +1640,73 @@ describe('UI 개편 DC-59 T59.1: 목록 키보드(roving + 행 안 단추에서 
     // 행 안 단추의 Space·Delete는 행이 받지 않는다(두 번 돌지 않게)
     await fireEvent.keyDown(btn, { key: 'Delete' });
     expect(jobs.confirm).toBeNull();
+  });
+});
+
+describe('UI 개편 M17: 행 글(DC-56)·녹화 행(DC-19)·두 번 실행 막기(DF-X16)', () => {
+  // T56.2: 제목 줄 자식 = 제목 글 하나, 메타 줄 = 제목 상자 바로 다음 형제, 첫 자식 배지 → qualityText
+  it('제목 줄에는 제목만, 바로 아래 메타 줄이 배지 → 화질', async () => {
+    const j = job(1, { status: 'failed', title: '긴 제목', error: err('network'), range: { startMs: 600000, endMs: 1200000 } });
+    await load([j]);
+    render(JobList);
+    const row = screen.getByRole('article', { name: jobRowName('긴 제목') });
+    const head = row.querySelector('.job-head')!;
+    expect([...head.children].map((c) => c.className)).toEqual([expect.stringContaining('job-title')]);
+    const meta = head.nextElementSibling!;
+    expect(meta).toHaveClass('job-meta');
+    expect(meta.children[0]).toHaveClass('badge');
+    expect(meta.children[1]).toHaveTextContent(qualityText(j));
+    // 상태 줄(오류 제목)은 말줄임 클래스 없이 줄을 바꾼다(R56-1)
+    expect(row.querySelector('.job-status')).not.toHaveClass('ellipsis');
+  });
+
+  it('T19.3 녹화 행: progressbar 0, 놓친 조각 ≥ 1이면 풀이 본문 한 줄', async () => {
+    await load([
+      job(1, { kind: 'live', playbackKind: 'live', status: 'running', title: '녹화', progress: liveProg({ liveGaps: 2 }) }),
+      job(2, { kind: 'live', playbackKind: 'live', status: 'running', title: '녹화 0', progress: liveProg({ liveGaps: 0 }), createdAt: 0 }),
+    ]);
+    render(JobList);
+    const a = screen.getByRole('article', { name: jobRowName('녹화') });
+    expect(within(a).queryByRole('progressbar')).toBeNull();
+    expect(within(a).getAllByText(t('job.live.gaps.help'))).toHaveLength(1);
+    const b = screen.getByRole('article', { name: jobRowName('녹화 0') });
+    expect(within(b).queryByText(t('job.live.gaps.help'))).toBeNull();
+  });
+
+  it('DF-X16 [이어받기]를 두 번 눌러도 셸 호출은 한 번, 도는 동안 단추는 aria-busy·aria-disabled', async () => {
+    let done!: () => void;
+    vi.mocked(api.resumeJob).mockImplementation(() => new Promise<void>((r) => (done = r)));
+    await load([job(1, { status: 'paused', partialBytes: 5, title: '멈춤' })]);
+    const user = userEvent.setup();
+    render(JobList);
+    const btn = screen.getByRole('button', { name: t('action.resume') });
+    await user.click(btn);
+    await tick();
+    expect(btn).toHaveAttribute('aria-busy', 'true');
+    expect(btn).toHaveAttribute('aria-disabled', 'true');
+    await user.click(btn);
+    expect(api.resumeJob).toHaveBeenCalledTimes(1);
+    done();
+    await vi.waitFor(() => expect(btn).not.toHaveAttribute('aria-busy'));
+  });
+
+  it('DF-X16 모두 이어받기가 도는 동안 차례를 기다리는 행의 [이어받기]는 막힌다', async () => {
+    const pending: (() => void)[] = [];
+    vi.mocked(api.resumeJob).mockImplementation(() => new Promise<void>((r) => pending.push(r)));
+    await load([job(1, { status: 'interrupted', partialBytes: 5, title: '하나' }), job(2, { status: 'interrupted', partialBytes: 5, title: '둘' })]);
+    const user = userEvent.setup();
+    render(JobList);
+    const all = jobs.resumeAllInterrupted();
+    await tick();
+    const two = screen.getByRole('article', { name: jobRowName('둘') });
+    const btn = within(two).getByRole('button', { name: t('action.resume') });
+    expect(btn).toHaveAttribute('aria-disabled', 'true');
+    await user.click(btn);
+    expect(api.resumeJob).toHaveBeenCalledTimes(1);
+    pending.shift()!();
+    await vi.waitFor(() => expect(api.resumeJob).toHaveBeenCalledTimes(2));
+    pending.shift()!();
+    await all;
+    expect(jobs.requeueing.size).toBe(0);
   });
 });

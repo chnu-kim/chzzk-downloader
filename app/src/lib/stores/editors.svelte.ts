@@ -192,7 +192,7 @@ export class EditorsStore {
       timed: true,
       // 되돌리기 토스트가 보이는 동안 또 빼면 한 장으로 합쳐 개수 글로 바꾸고 [되돌리기]·Mod+Z는 합친 빼기를 모두 되돌린다(DC-61, E-1).
       // 합쳐도 빼기마다 제 TOAST_MS에 확정한다(T61.6): 앞 빼기의 회수를 늦추지 않고 뒤 빼기의 되돌리기 창도 줄이지 않는다.
-      // 앞 빼기가 확정되면 글이 남은 수로 줄고, 장은 마지막 빼기가 확정될 때 닫힌다(app.md 구현 중 변경 401 ⑥)
+      // 앞 빼기가 확정되면 글이 남은 수로 줄고, 장은 마지막 빼기가 확정될 때 닫힌다(app.md 구현 중 변경 181 ⑥)
       merge: { key: 'editors.remove', count: 1, message: editorRemovedManyText },
       action: {
         label: t('action.undo'),

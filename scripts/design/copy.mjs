@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// design-copy gate(docs/design/system/governance.md §2.4, DC1~DC13).
+// design-copy gate(docs/design/system/governance.md §2.4, DC1~DC14).
 // 문구 원천(copy deck)인 app/src/lib/copy/ko.ts·errors.ts, worker/src/http/copy.ts와 help/*.md·site/**/*.md를 읽어
 // 용어집·어미·조사·구두점·키 규칙을 검사한다. deck은 둘이다(ADR-0034): 앱 deck(ko.ts·errors.ts, 해요체)과
 // 웹 deck(copy.ts·help·site, 본문 합쇼체·요청만 ~하세요·제목 명사형). terms.json rules의 deck 값이 규칙을 한쪽에만 건다. 기계 원천은 design/copy/terms.json이고,
@@ -645,6 +645,12 @@ export function loadTerms(root) {
     for (const l of t.legal) if (typeof l.word !== 'string' || l.word === '' || typeof l.reason !== 'string' || l.reason.trim().length < 4) bad('legal 항목은 { word, reason(4자 이상) } 이어야 한다');
   }
   for (const r of t.rules) if (r.deck !== undefined && r.deck !== 'app' && r.deck !== 'web') bad(`rules ${r.id}의 deck은 app·web 중 하나다`);
+  if (t.loginPair !== undefined) {
+    const lp = t.loginPair;
+    if (!lp || !Array.isArray(lp.keys) || !Array.isArray(lp.files)) bad('loginPair는 { keys: [], files: [] } 이어야 한다');
+    for (const a of lp.keys) if (typeof a.key !== 'string' || typeof a.reason !== 'string' || a.reason.trim().length < 4) bad('loginPair.keys 항목은 { key, reason(4자 이상) } 이어야 한다');
+    for (const a of lp.files) if (typeof a.file !== 'string' || typeof a.reason !== 'string' || a.reason.trim().length < 4) bad('loginPair.files 항목은 { file, reason(4자 이상) } 이어야 한다');
+  }
   for (const a of t.allow) {
     if (typeof a.key !== 'string' || typeof a.word !== 'string' || typeof a.reason !== 'string' || a.reason.trim().length < 4) {
       bad('allow 항목은 { key, word, reason(4자 이상) } 이어야 한다');
@@ -1099,6 +1105,121 @@ function linkParticleViolations(root) {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// DC14 term/login-pair(UI 개편 DC-28): 로그인 용어 둘을 서로의 자리에 쓰지 않는다
+// ---------------------------------------------------------------------------
+
+/** 규칙 이름(출력 머리). 규칙 번호는 허용 목록 꼴(DCn)을 따른다 */
+export const LOGIN_PAIR = 'term/login-pair';
+/** Rust 사용자 문구 원천(문자열 리터럴만 본다. 주석·식별자는 보지 않는다) */
+export const RUST_DIRS = ['crates/core/src', 'crates/shell/src', 'app/src-tauri/src'];
+
+/**
+ * 글자 하나의 위반. 쿠키 기능은 늘 "네이버 로그인 정보"(content.md §4 네이버 쿠키 행), 앱 로그인은 "로그인"·"로그인 상태"(앱 로그인 행)다.
+ * ① "네이버"가 붙지 않은 "로그인 정보": 두 뜻(쿠키·앱 로그인)으로 읽힌다(content.md §18 4번)
+ * ② "정보"가 붙지 않은 "네이버 로그인": 쿠키 기능을 앱 로그인처럼 부른다(쿠키 오류 제목, DC-28)
+ */
+export function loginPairIssues(val) {
+  const out = [];
+  for (const m of val.matchAll(/(?<!네이버 )로그인 정보/gu)) out.push({ at: m.index, msg: `${LOGIN_PAIR}: "로그인 정보"는 늘 "네이버 로그인 정보"(쿠키 기능)다. 앱 로그인은 "로그인 상태"` });
+  for (const m of val.matchAll(/네이버 로그인(?! 정보)/gu)) out.push({ at: m.index, msg: `${LOGIN_PAIR}: 쿠키 기능은 "네이버 로그인 정보"로 부른다("네이버 로그인" 금지)` });
+  return out;
+}
+
+/** Rust 원천에서 사용자에게 갈 수 있는 문자열 리터럴(주석 밖)을 줄 번호와 함께 꺼낸다. 일반·raw 문자열을 읽고 문자 리터럴은 건너뛴다 */
+export function rustStrings(src) {
+  const out = [];
+  let i = 0;
+  let line = 1;
+  const n = src.length;
+  while (i < n) {
+    const c = src[i];
+    if (c === '\n') {
+      line++;
+      i++;
+    } else if (c === '/' && src[i + 1] === '/') {
+      while (i < n && src[i] !== '\n') i++;
+    } else if (c === '/' && src[i + 1] === '*') {
+      const end = src.indexOf('*/', i + 2);
+      const stop = end < 0 ? n : end + 2;
+      for (; i < stop; i++) if (src[i] === '\n') line++;
+    } else if (c === "'") {
+      // 문자 리터럴('"'·'\'' 등)만 건너뛴다. 수명('a)은 한 글자씩 지나간다
+      if (src[i + 1] === '\\') {
+        const end = src.indexOf("'", i + 2);
+        i = end < 0 ? n : end + 1;
+      } else if (src[i + 2] === "'") i += 3;
+      else i++;
+    } else if (c === 'r' && /^r#*"/.test(src.slice(i, i + 10)) && !/[A-Za-z0-9_]/.test(src[i - 1] ?? '')) {
+      const hashes = /^r(#*)"/.exec(src.slice(i))[1];
+      const close = `"${hashes}`;
+      const start = i + 2 + hashes.length;
+      const end = src.indexOf(close, start);
+      const stop = end < 0 ? n : end;
+      out.push({ v: src.slice(start, stop), line });
+      for (let k = i; k < stop; k++) if (src[k] === '\n') line++;
+      i = stop + close.length;
+    } else if (c === '"') {
+      let j = i + 1;
+      let v = '';
+      const at = line;
+      while (j < n && src[j] !== '"') {
+        if (src[j] === '\\') {
+          // 줄 이음(\ + 줄바꿈)은 다음 줄 앞 공백까지 지운다
+          if (src[j + 1] === '\n') {
+            line++;
+            j += 2;
+            while (j < n && /\s/.test(src[j])) {
+              if (src[j] === '\n') line++;
+              j++;
+            }
+            continue;
+          }
+          v += src[j + 1] === 'n' ? '\n' : src[j + 1];
+          j += 2;
+          continue;
+        }
+        if (src[j] === '\n') line++;
+        v += src[j];
+        j++;
+      }
+      out.push({ v, line: at });
+      i = j + 1;
+    } else i++;
+  }
+  return out;
+}
+
+/**
+ * DC14 검사. 범위(DC-28): 앱 deck(`ko.ts`·`errors.ts`)·Worker deck(`copy.ts`)·도움말 원천(`help/*.md`)·웹 문서(`site/docs/`, Worker가 `/docs`로
+ * 내보내는 사용자 글이라 'Worker 사용자 문구'다: M12 리뷰 D4)·Rust 문자열 리터럴. 법률 원천(`site/legal/`)은 용어가 다른 층이라 범위 밖이다. 허용은 terms.json `loginPair`의 키 이름(`keys`)·파일 경로(`files`)로만 한다
+ */
+function loginPairViolations(root, decks, terms) {
+  const out = [];
+  const allow = terms.loginPair ?? { keys: [], files: [] };
+  const keyOk = (key) => key !== undefined && allow.keys.some((a) => a.key === key);
+  const fileOk = (rel) => allow.files.some((a) => a.file === rel);
+  const push = (rel, line, text, issues) => {
+    for (const x of issues) out.push({ rule: 'DC14', file: rel, line, text, msg: `DC14 ${x.msg}` });
+  };
+  for (const deck of decks) {
+    if (deck.legal || fileOk(deck.rel)) continue;
+    for (const lit of deck.literals) {
+      if (keyOk(lit.entryKey)) continue;
+      push(deck.rel, lit.line, lit.v, loginPairIssues(lit.v));
+    }
+  }
+  for (const base of RUST_DIRS) {
+    const dir = join(root, base);
+    for (const p of walk(dir, (n) => n.endsWith('.rs')).sort()) {
+      const rel = `${base}/${p.slice(dir.length + 1).split('\\').join('/')}`;
+      if (fileOk(rel)) continue;
+      for (const s of rustStrings(readFileSync(p, 'utf8').replace(/\r\n/g, '\n'))) push(rel, s.line, s.v, loginPairIssues(s.v));
+    }
+  }
+  return out;
+}
+
 function docViolations(root, decks) {
   const out = [];
   const deckKeys = new Map();
@@ -1239,6 +1360,7 @@ export function check(root = ROOT, { checkRefs = true } = {}) {
   out.push(...sharedViolations(decks));
   out.push(...docViolations(root, decks));
   out.push(...linkParticleViolations(root));
+  out.push(...loginPairViolations(root, decks, terms));
   // 같은 (규칙, 파일, 줄, 글자)는 하나로 합친다
   const seen = new Set();
   const uniq = [];

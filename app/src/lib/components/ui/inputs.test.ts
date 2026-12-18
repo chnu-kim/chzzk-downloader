@@ -241,7 +241,8 @@ describe('Disclosure', () => {
     expect(container.querySelector('.disclosure-panel')).toHaveTextContent('안쪽 내용');
   });
 
-  it('group은 상자 없는 머리 줄 토글(aria-expanded)이고 접힌 동안에도 children이 그려진다', async () => {
+  // T22.4(UI 개편 DC-22 22-1): 닫힌 group은 다루는 영역을 그리지 않는다(패널 hidden), 클릭 한 번에 aria-expanded와 hidden이 함께 바뀐다
+  it('group은 제목 요소 안 토글(aria-expanded + aria-controls)이고 닫히면 패널이 hidden이다', async () => {
     const user = userEvent.setup();
     const onchange = vi.fn();
     const { container } = render(Disclosure, { variant: 'group', title: '완료 12', heading: 'h3', onchange, children: body });
@@ -249,11 +250,25 @@ describe('Disclosure', () => {
     const toggle = screen.getByRole('button', { name: '완료 12' });
     expect(toggle.closest('h3')).not.toBeNull();
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(container.querySelector('.disclosure-group-panel')).toHaveTextContent('안쪽 내용');
-    expect(toggle).toHaveAttribute('aria-controls', container.querySelector('.disclosure-group-panel')!.id);
+    const panel = container.querySelector<HTMLElement>('.disclosure-group-panel')!;
+    expect(toggle).toHaveAttribute('aria-controls', panel.id);
+    expect(container.querySelectorAll(`#${CSS.escape(panel.id)}`)).toHaveLength(1);
+    expect(panel.hidden).toBe(true);
     await user.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(panel.hidden).toBe(false);
+    expect(panel).toHaveTextContent('안쪽 내용');
     expect(onchange).toHaveBeenLastCalledWith(true);
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(panel.hidden).toBe(true);
+  });
+
+  it('group의 덧붙임 글(note)은 제목과 다른 요소로 단추 안에 들어 접근 이름에 함께 든다', () => {
+    render(Disclosure, { variant: 'group', title: '완료 12', heading: 'h3', note: '7개 더 보기', children: body });
+    const toggle = screen.getByRole('button', { name: '완료 12 7개 더 보기' });
+    expect(toggle.querySelector('.disclosure-title')).toHaveTextContent('완료 12');
+    expect(toggle.querySelector('.disclosure-note')).toHaveTextContent('7개 더 보기');
   });
 
   it('열면 onchange(true), open prop으로 시작할 수 있다', async () => {

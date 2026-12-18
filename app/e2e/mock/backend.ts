@@ -76,14 +76,18 @@ export function suggestedNameFor(template: string, meta: TemplateMeta): string {
   if (!hit) throw new Error(`가짜 백엔드 골든(design/naming/template.json cases)에 없는 규칙·영상: ${JSON.stringify(template)} ${meta.title}`);
   return hit.out!.replace(/\.mp4$/, '');
 }
-
-/** 파일 이름에 쓰는 `H.MM.SS`(셸 `naming::range_suffix`와 같은 모양, 끝을 모르면 `~` 뒤가 빈다) */
-function rangeSuffix(r: TimeRangeDto): string {
+/** 셸 `naming::range_suffix(r, duration_secs)` 흉내(UI 개편 DC-42): 이름 끝 = min(끝, 내림 길이) 초 내림, 그 값 ≤ 시작이면 끝 그대로, 길이 없으면 끝 */
+function rangeSuffix(r: TimeRangeDto, durationSecs: number | null | undefined): string {
   const dots = (ms: number) => {
     const s = Math.floor(ms / 1000);
     return `${Math.floor(s / 3600)}.${String(Math.floor(s / 60) % 60).padStart(2, '0')}.${String(s % 60).padStart(2, '0')}`;
   };
-  return ` (${dots(r.startMs)}~${r.endMs == null ? '' : dots(r.endMs)})`;
+  let end = r.endMs;
+  if (end != null && durationSecs != null && Number.isFinite(durationSecs) && durationSecs > 0) {
+    const shown = Math.floor(Math.min(end, Math.floor(durationSecs) * 1000) / 1000) * 1000;
+    if (shown > r.startMs) end = shown;
+  }
+  return ` (${dots(r.startMs)}~${end == null ? '' : dots(end)})`;
 }
 
 /** 셸 `MediaExt::for_quality` 흉내: 화질 키가 `audio`면 `.m4a`, 그 밖은 `.mp4` */
@@ -147,6 +151,8 @@ export type Scenario = {
    * 없으면 저장 세션이 없는 것으로 보고 취소는 `signedOut`이다(셸 `cancel_login`)
    */
   authHeld?: AuthStatusDto;
+  /** auth_status 응답을 이만큼(ms) 늦춘다. 'never'면 끝내 답하지 않는다(UI 개편 DC-23 23-2 범위 줄, T23.3). 없으면 바로 */
+  authStatusDelay?: number | 'never';
   /** auth_reopen이 열지 못한다(false). 기본은 대기 중이면 true(브라우저 다시 열기 실패 알림 확인용) */
   authOpenFails?: boolean;
   /** 업데이트(update_* command). 없으면 새 버전 없음 */
@@ -584,7 +590,11 @@ export function install(scenario: Scenario = {}): E2EController {
     },
     pick_folder: () => picked,
     preview_file_name_template: (a) => previewTemplate(a.template as string),
-    auth_status: () => auth,
+    auth_status: () => {
+      const d = scenario.authStatusDelay;
+      if (d === 'never') return new Promise<never>(() => {});
+      return d == null ? auth : new Promise((r) => setTimeout(() => r(auth), d));
+    },
     auth_login: () =>
       auth.state === 'disabled' || auth.state === 'signedIn' || auth.state === 'pending'
         ? auth
@@ -684,7 +694,7 @@ export function install(scenario: Scenario = {}): E2EController {
       const range = a.range as TimeRangeDto | null | undefined;
       const ext0 = extFor(a.qualityId as string);
       const cleanedName = fileName.trim().replace(/[\\/:*?"<>|]/g, '_');
-      const suffix = range ? rangeSuffix(range) : '';
+      const suffix = range ? rangeSuffix(range, a.durationSecs as number | null | undefined) : '';
       const enc = new TextEncoder();
       let head = cleanedName;
       while (enc.encode(head + suffix + ext0).length > 200) head = Array.from(head).slice(0, -1).join('');

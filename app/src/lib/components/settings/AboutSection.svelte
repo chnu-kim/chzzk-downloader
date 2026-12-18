@@ -21,6 +21,7 @@
   import { platform } from '../../stores/platform.svelte';
   import { updateProgressText } from '../../banners';
   import { formatFileSize, formatPercent, sizeBaseOf } from '../../format/bytes';
+  import { keepSepWithPrev } from '../../format/display';
   import { useDelayedLoading } from '../../useDelayedLoading.svelte';
   import AppMark from '../ui/AppMark.svelte';
   import Button from '../ui/Button.svelte';
@@ -179,7 +180,8 @@
       >
       {#if showInstall}
         <span class="row-help update-line" data-about-update>
-          {#if progressText}<span id={progressId}>{progressText}</span>{/if}
+          <!-- 배너 진행 글과 같은 글자(가운뎃점을 앞 조각에 붙임, MG1) -->
+          {#if progressText}<span id={progressId}>{keepSepWithPrev(progressText)}</span>{/if}
           <Button
             size="sm"
             aria-disabled={update.busy || update.pending ? 'true' : undefined}

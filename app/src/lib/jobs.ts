@@ -12,8 +12,8 @@ import {
   formatSpeed,
   type SizeBase,
 } from './format/bytes';
-import { formatCount, formatElapsed, formatRemaining, formatSpan, formatSpokenRemaining } from './format/duration';
-import type { IconName } from './components/ui/icons';
+import { formatCount, formatElapsed, formatRemaining, formatSpan } from './format/duration';
+import type { ProgressState } from './components/ui/vocab';
 import { COMPLETED_FOLD_AT, RECOVERY_SILENT_MS, STALE_DAYS } from './timing';
 import { localOffsetMin, whenText } from './when';
 
@@ -62,8 +62,17 @@ export function shownJobs(group: JobGroup, open: boolean): JobDto[] {
   return group.foldable && !open ? group.jobs.slice(0, FOLD_PREVIEW_COUNT) : group.jobs;
 }
 
-/** 진행 중 → 대기 → 일시정지·중단·실패 → 완료·건너뜀. 같은 그룹 안에서는 최신이 위(§8.5). 빈 그룹은 뺀다. */
-export function groupJobs(jobs: Iterable<JobDto>): JobGroup[] {
+/** 접힌 완료 그룹에서 숨은 항목 수(n − `FOLD_PREVIEW_COUNT`). 접을 수 없거나 펼쳐 있으면 0(UI 개편 DC-53 R53-3) */
+export function hiddenCount(group: JobGroup, open: boolean): number {
+  return group.foldable && !open ? Math.max(0, group.jobs.length - FOLD_PREVIEW_COUNT) : 0;
+}
+
+/**
+ * 진행 중 → 대기 → 일시정지·중단·실패 → 완료·건너뜀(그룹 넷, 실패는 '받다 만', UI 개편 DC-53 R53-1). 빈 그룹은 뺀다.
+ * 대기 그룹은 매니저가 시작할 추정 순서(`queueOrder`, `nextQueueOrder`) 그대로라 맨 위가 '곧 시작', i번째가 '앞에 i개'다(R53-2).
+ * 나머지 세 그룹은 최신이 위(`createdAt` 내림, 같으면 id 내림, §8.5). 순서에 없는 대기 작업은 id 순으로 뒤에 둔다
+ */
+export function groupJobs(jobs: Iterable<JobDto>, queueOrder: readonly JobId[] = []): JobGroup[] {
   const by = new Map<JobGroupId, JobDto[]>();
   for (const j of jobs) {
     const g = groupOf(j.status);
@@ -75,7 +84,13 @@ export function groupJobs(jobs: Iterable<JobDto>): JobGroup[] {
   for (const id of GROUP_ORDER) {
     const list = by.get(id);
     if (!list?.length) continue;
-    list.sort((a, b) => b.createdAt - a.createdAt || b.id - a.id);
+    if (id === 'queued') {
+      const at = new Map(queueOrder.map((q, i) => [q, i]));
+      const pos = (j: JobDto) => at.get(j.id) ?? Number.MAX_SAFE_INTEGER;
+      list.sort((a, b) => pos(a) - pos(b) || a.id - b.id);
+    } else {
+      list.sort((a, b) => b.createdAt - a.createdAt || b.id - a.id);
+    }
     out.push({
       id,
       label: t(GROUP_LABEL[id], { n: formatCount(list.length) }),
@@ -170,41 +185,87 @@ export function displayPercent(job: JobDto, p: ProgressDto | null | undefined): 
 }
 
 export interface BarView {
-  /** 0~100 정수. 모르면 `null`(줄무늬 막대) */
+  /** 0~100 정수. 모르면 `null`(값 모름 막대: 정지 사선 무늬) */
   value: number | null;
-  tone: 'accent' | 'muted' | 'danger';
-  striped: boolean;
-  /** 막대 오른쪽 칸 `58%`. 총량을 모르면 `null`(칸은 비워 두고 폭은 유지한다) */
+  /** 채움 색 = 작업 상태(UI 개편 DC-19 ②). 연결 대기·새로 받기·마무리도 받는 중(`active`)이다 */
+  state: ProgressState;
+  /** 막대 오른쪽 칸 `58%`. 값을 모르면 `null`(칸은 비워 두고 폭은 유지한다) */
   percent: string | null;
-  /** 스크린 리더 문장: "58퍼센트 받았어요. 약 14분 남아요" */
-  valueText: string;
+  /** 값을 모를 때만 상태 낱말(`aria-valuetext`, DC-19 ⑤). 값을 아는 막대는 `null`(`aria-valuenow`만 읽힌다) */
+  valueText: string | null;
 }
 
+/** 마무리 중에 보이는 퍼센트(DC-19 ①: 마무리는 99% 확정. 100%는 완료 행에서만, P-6) */
+export const FINALIZING_PERCENT = 99;
+
 /**
- * 진행 막대(patterns.md §3.1 P-2·P-4·P-6, §3.2 표). 받는 중·멈추는 중·멈춘 작업·실패 모두 퍼센트를 가진다.
- * 대기·완료·건너뜀과 진행률이 없는 멈춤·`.part` 없는 실패에는 막대가 없다. 준비 중은 `value = null`(스피너 없음).
- * `floor`는 이 작업이 지금까지 보인 가장 큰 퍼센트다: 코어 값이 줄어도 표시는 뒤로 가지 않는다(P-4).
+ * 진행 막대(patterns.md §3.1 P-1·P-2·P-4·P-6, §3.2 표, UI 개편 DC-19). 받는 중·멈추는 중·멈춘 작업·실패 모두 퍼센트를 가진다.
+ * 대기·완료·건너뜀과 진행률이 없는 멈춤·`.part` 없는 실패에는 막대가 없다. 생방송 녹화 행도 막대가 없다(ADR-0025).
+ * `floor`는 이 작업이 지금까지 보인 퍼센트(바닥, 보정 중이면 보정 값)다: 코어 값이 줄어도 표시는 뒤로 가지 않는다(P-4).
+ * 값 모름은 이 작업에 퍼센트가 한 번도 정해진 적 없을 때만이다: 바닥이 있으면 준비 중도 바닥값 확정 막대다(①, 한 방향).
  */
 export function barView(job: JobDto, p: ProgressDto | null | undefined, floor = 0): BarView | null {
-  // 생방송은 막대·퍼센트·남은 시간이 없다. 상태 줄 글자만 말한다(ADR-0025)
+  // 생방송은 막대·퍼센트·남은 시간이 없다. 상태 줄 글자만 말한다(ADR-0025, DC-19 ⑦)
   if (job.playbackKind === 'live') return null;
   const s = job.status;
   if (s === 'queued' || s === 'completed' || s === 'skipped') return null;
   // 진행률이 없는 멈춘 작업은 셸이 `.part`로 아는 받은 비율이 있을 때만 막대를 남긴다(M8b)
   if ((s === 'paused' || s === 'interrupted' || s === 'failed') && !p && stoppedFraction(job) == null) return null;
   if (s === 'failed' && !(job.partialBytes && job.partialBytes > 0)) return null;
-  const raw = displayPercent(job, p);
-  const value = raw == null ? null : Math.min(99, Math.max(raw, floor));
-  const tone: BarView['tone'] = s === 'failed' ? 'danger' : s === 'running' ? 'accent' : 'muted';
-  // 낭독 문장은 deck의 `a11y.progress` 하나다(조각을 쉼표로 잇지 않는다). 받는 중에는 남은 시간을, 그 밖에는 상태 낱말을 잇는다
-  const remaining = s === 'running' && p?.phase === 'downloading' ? formatSpokenRemaining(p.etaSecs) : statusWord(job, p);
+  const raw = s === 'running' && p?.phase === 'finalizing' ? FINALIZING_PERCENT : displayPercent(job, p);
+  const value = raw == null ? (floor > 0 ? Math.min(99, floor) : null) : Math.min(99, Math.max(raw, floor));
+  const state: ProgressState = s === 'failed' ? 'failed' : s === 'running' ? 'active' : 'paused';
   return {
     value,
-    tone,
-    striped: s === 'running' && (p?.phase === 'reresolving' || p?.phase === 'waitingNetwork'),
+    state,
     percent: value == null ? null : formatPercent(value, 100),
-    valueText: value == null ? remaining : t('a11y.progress', { percent: value, remaining }),
+    valueText: value == null ? statusWord(job, p) : null,
   };
+}
+
+// ───────────────────────── 남은 양 다시 맞춤(P-4 보완, DC-19 ⑥) ─────────────────────────
+
+/** 보정 상태: 다시 맞춘 시점의 표시값 f₀와 남은 양 R₀(작업 종류가 퍼센트를 세는 단위: 바이트 또는 재생 초) */
+export interface Calib {
+  f0: number;
+  r0: number;
+}
+
+/**
+ * 표시 퍼센트를 계산한 단위로 센 남은 양. 빠른 다시보기는 재생 시간(초), 그 밖은 바이트(`progressFraction`과 같은 단위).
+ * 모르면 `null`
+ */
+export function remainingAmount(job: JobDto, p: ProgressDto | null | undefined): number | null {
+  if (!p || job.playbackKind === 'live') return null;
+  if (job.playbackKind === 'liveRewindHls') {
+    if (p.mediaSecsDone == null || !p.mediaSecsTotal || p.mediaSecsTotal <= 0) return null;
+    return Math.max(0, p.mediaSecsTotal - p.mediaSecsDone);
+  }
+  if (!p.totalBytes || p.totalBytes <= 0) return null;
+  return Math.max(0, p.totalBytes - p.bytes);
+}
+
+/**
+ * 표시 퍼센트의 다음 값(DC-19 ⑥). `shown`은 지금 화면 값(없으면 `undefined`), `core`는 코어 값으로 센 퍼센트, `remaining`은 남은 양이다.
+ * - 코어 값이 화면 값 이상이면 코어 값을 쓰고 보정을 끈다(c).
+ * - 코어 값이 화면 값보다 작아지면(재추정으로 총량이 늘었다) 되감지 않고 그 순간의 화면 값 f₀·남은 양 R₀에서
+ *   표시 = f₀ + (99 − f₀) × (R₀ − R) / R₀ (내림, 99 상한, 단조)로 남은 양에 맞춘다.
+ * - 보정 중 R > R₀이면(또 재추정) 그 순간 표시값을 새 f₀, 그 R을 새 R₀로 다시 고정한다(a).
+ */
+export function nextShown(
+  shown: number | undefined,
+  calib: Calib | undefined,
+  core: number | null,
+  remaining: number | null,
+): { shown: number | undefined; calib: Calib | undefined } {
+  if (core == null) return { shown, calib };
+  if (shown === undefined || core >= shown) return { shown: core, calib: undefined };
+  // 코어 값 < 화면 값: 다시 맞춘다. 남은 양을 모르면 화면 값을 지킨다(P-4)
+  if (remaining == null) return { shown, calib };
+  let c = calib;
+  if (!c || remaining > c.r0) c = { f0: shown, r0: remaining };
+  const v = c.r0 <= 0 ? 99 : Math.floor(c.f0 + ((99 - c.f0) * (c.r0 - remaining)) / c.r0);
+  return { shown: Math.min(99, Math.max(shown, v)), calib: c };
 }
 
 /** 상태를 한 낱말로(스크린 리더·알림) */
@@ -256,6 +317,11 @@ export interface StatusContext {
   offsetMin?: number;
   /** 이 작업이 연결 대기(`waitingNetwork`)로 들어온 것을 처음 본 시각(ms). 경과 시간 `{elapsed}`의 기준 */
   waitingSince?: number | null;
+  /**
+   * 남은 양 다시 맞춤 중인가(UI 개편 DC-19 ⑥). 그동안 크기 글은 받은 양 한 값만이다: '/' 뒤 총량이 화면 퍼센트와 맞지 않는다
+   * (총량 없는 줄 키 `job.runningNoTotal`·`job.runningSegmentedNoTotal`, 문구표 C-19-2)
+   */
+  calibrating?: boolean;
 }
 
 /** 진행 "받은 양 / 전체"의 두 값. 빠른 다시보기의 전체는 예상치라 `약 …`이다. 전체를 모르면 `total`이 null */
@@ -276,8 +342,9 @@ function liveLine(p: ProgressDto, base: SizeBase): string {
 }
 
 /** 받는 중 상태 줄 하나(조각 결합도 deck이 한다, content.md §15.1 `job.running`) */
-function runningLine(job: JobDto, p: ProgressDto, base: SizeBase): string {
-  const size = sizeParts(job, p, base);
+function runningLine(job: JobDto, p: ProgressDto, base: SizeBase, calibrating = false): string {
+  // 보정 중은 총량 모름 갈래와 같이 받은 양 자기 값으로 단위를 정한다(사양 2부 notes (a)-2)
+  const size = calibrating ? formatProgressSize(p.bytes, null, base) : sizeParts(job, p, base);
   const vars: Record<string, string | number> = {
     received: size.received,
     total: size.total ?? '',
@@ -324,9 +391,9 @@ export function statusParts(job: JobDto, p: ProgressDto | null | undefined, ctx:
           ? t('job.phase.reresolving')
           : job.playbackKind === 'live'
             ? liveLine(p, base)
-            : runningLine(job, p, base),
+            : runningLine(job, p, base, ctx.calibrating),
       ];
-      if (job.playbackKind === 'live' && p.phase !== 'reresolving' && (p.liveGaps ?? 0) > 0) {
+      if (liveGapsShown(job, p)) {
         parts.push(t('job.live.gaps', { n: formatCount(p.liveGaps ?? 0) }));
       }
       const now = ctx.now ?? Date.now();
@@ -404,7 +471,12 @@ export function bodyKey(job: JobDto): CopyKey | null {
   return null;
 }
 
-/** 연결 대기 중인가(막대 줄무늬·본문·진입 알림의 기준) */
+/** 녹화 중 상태 줄에 '놓친 조각 N'이 보이는가(N ≥ 1, 새로 받는 동안은 상태 조각 하나만이라 없다) */
+export function liveGapsShown(job: JobDto, p: ProgressDto | null | undefined): boolean {
+  return job.status === 'running' && job.playbackKind === 'live' && !!p && p.phase !== 'resolving' && p.phase !== 'finalizing' && p.phase !== 'waitingNetwork' && p.phase !== 'reresolving' && (p.liveGaps ?? 0) > 0;
+}
+
+/** 연결 대기 중인가(본문·진입 알림의 기준) */
 export function isWaitingNetwork(job: JobDto, p: ProgressDto | null | undefined): boolean {
   return job.status === 'running' && p?.phase === 'waitingNetwork';
 }
@@ -439,6 +511,8 @@ export interface BodyContext {
  */
 export function bodyLine(job: JobDto, p: ProgressDto | null | undefined, ctx: BodyContext = {}): string | null {
   if (isWaitingNetwork(job, p)) return t('job.waitingNetwork.body');
+  // 녹화 중 '놓친 조각 N'(N ≥ 1, 상태 줄)의 풀이(UI 개편 DC-19 ⑦, C-19-1). 연결 대기 다음·회복 직후 앞(DC-56). 상태 줄 조각과 같은 조건이다
+  if (liveGapsShown(job, p)) return t('job.live.gaps.help');
   if (job.status === 'running' && ctx.recovered) return t('job.recovered.body');
   const days = staleDays(job, ctx.now);
   if (days != null) {
@@ -487,13 +561,33 @@ export type JobAction =
   /** 실패 오류의 L1 "자세히"를 행 아래에 펼친다(화면 안의 일이라 셸 command가 없다) */
   | 'showDetail';
 
+/** 행을 목록에서 내보내는 동작(나가기 자리, UI 개편 DC-52 ③): [취소] 또는 [목록에서 지우기] */
+export type JobExit = 'cancel' | 'remove';
+
 export interface JobButtons {
-  /** 동작 줄의 기본 버튼(0~3개) */
+  /**
+   * 동작 줄의 글자 단추(0~3개), 왼쪽부터 화면 순서: 조건 동작(맨 왼쪽, 재시작으로 끝난 녹화의 [다시 녹화]) → 그 상태의 고정 동작.
+   * 첫째가 Enter 기본 동작이다(`enterAction`)
+   */
   primary: JobAction[];
-  /** [취소](= remove_job, §6.3). 라벨·확인은 `cancelLabel`·`removeRoute` */
-  cancel: boolean;
-  /** […] 메뉴 */
+  /** 나가기 자리(오른쪽 끝 [⋯] 바로 왼쪽, ≤ 1). 라벨·확인은 `cancelLabel`·`removeRoute` */
+  exit: JobExit | null;
+  /** [⋯] 메뉴, 화면 순서: 보기 → 복사 → (구분선) → 지우는 동작(`MENU_DESTRUCTIVE`). 행 단추에 이미 있는 동작은 없다 */
   menu: JobAction[];
+}
+
+/** 메뉴의 지우는 동작 집합(DC-52 ⑤): 구분선 하나 뒤에만 온다 */
+export const MENU_DESTRUCTIVE: readonly JobAction[] = ['restartFresh', 'remove'];
+
+/** 메뉴 순서(DC-52 ⑤): 보기 → 복사 → 지우는 동작 */
+const MENU_ORDER: readonly JobAction[] = ['showTitle', 'showDetail', 'copyUrl', 'copyReport', 'restartFresh', 'remove'];
+
+/**
+ * 행 단추·메뉴 항목의 톤(DC-52 ⑦, 개정 4 DC-14.3). [처음부터 다시 받기]만 danger다: 확인 없이 곧바로 받은 부분을 지운다.
+ * [취소]·[목록에서 지우기]는 neutral이다(받은 부분이 있으면 D2를 열고 빨강은 D2 실행 단추 한 곳)
+ */
+export function jobActionTone(a: JobAction): 'neutral' | 'danger' {
+  return a === 'restartFresh' ? 'danger' : 'neutral';
 }
 
 const FROM_ERROR: Partial<Record<ActionId, JobAction>> = {
@@ -538,12 +632,14 @@ function keepsRecording(job: JobDto): boolean {
 }
 
 /**
- * 상태별 버튼(patterns.md §3.2 표가 app.md §8.5보다 우선한다).
- * - 받는 중: [일시정지][취소] / 준비 중: [취소] / 마무리 중·멈추는 중: 없음
+ * 상태별 버튼(patterns.md §3.2 표가 app.md §8.5보다 우선한다, 자리·개수·순서는 UI 개편 DC-52).
+ * - 받는 중: [일시정지][취소] / 준비 중: [취소] / 마무리 중·멈추는 중: 없음. 생방송은 [녹화 마치기][취소](R69-2: [취소]보다 앞, ⋯ 밖)
  * - 대기: [취소] / 일시정지·중단: [이어받기][취소](영상 조각이 없는 생방송은 [다시 녹화][취소])
- * - 실패: 오류 표(§9)의 동작 / 완료: [파일 열기][폴더에서 보기](파일이 없으면 [폴더에서 보기]), 재시작으로 끝난 녹화는 끝에 [다시 녹화] / 건너뜀: [파일 열기][덮어쓰고 받기…]
- * 메뉴: 제목 전체 보기(늘), 주소 복사(늘), 처음부터 다시 받기(`.part`가 있을 때, 받다 만 녹화는 빼고. 또 파일 없음 완료 행, 생방송 제외 — UI 개편 DC-55 (4)), 자세히(실패, detail이 있을 때), 문제 보고용 정보 복사(실패),
- * 목록에서 지우기(끝난 항목). 기본 버튼에 이미 있는 동작은 메뉴에 다시 넣지 않는다.
+ * - 실패: 오류 표(§9)의 동작 + 나가기 자리 [목록에서 지우기](모든 실패 행, ⑧) / 완료: [파일 열기][폴더에서 보기](파일이 없으면 [폴더에서 보기]),
+ *   재시작으로 끝난 녹화는 맨 왼쪽에 [다시 녹화](조건 동작, ④) / 건너뜀: [파일 열기][덮어쓰고 받기…]
+ * 메뉴(보기 → 복사 → 구분선 → 지우는 동작): 제목 전체 보기(제목이 실제로 잘렸을 때만, DC-56 R56-2), 자세히(실패, detail이 있을 때),
+ * 주소 복사(늘), 문제 보고용 정보 복사(실패), 처음부터 다시 받기(`.part`가 있을 때, 받다 만 녹화는 빼고. 또 파일 없음 완료 행,
+ * 생방송 제외 — DC-55 (4)), 목록에서 지우기(끝난 항목, 실패는 단추라 빠진다). 행 단추에 이미 있는 동작은 메뉴에 다시 넣지 않는다.
  */
 export function jobButtons(
   job: JobDto,
@@ -552,21 +648,22 @@ export function jobButtons(
   block: JobBlock | null = null,
   naverCookiesSaved = false,
   cookiesAtFailure?: boolean,
+  titleTruncated = false,
 ): JobButtons {
   let primary: JobAction[] = [];
-  let cancel = false;
+  let exit: JobExit | null = null;
   let failDetail: string | null = null;
   let freshMissing = false;
   // 받다 만 녹화는 다시 받을 수 없다: [처음부터 다시 받기]로 확인 없이 지우지 않는다(core.md 61). 지우려면 [취소]·[목록에서 지우기]다
   const kept = keepsRecording(job);
   switch (job.status) {
     case 'queued':
-      cancel = true;
+      exit = 'cancel';
       break;
     case 'running': {
       const phase = p?.phase ?? 'resolving';
       if (phase === 'finalizing') break;
-      cancel = true;
+      exit = 'cancel';
       if (phase === 'downloading' || phase === 'reresolving' || phase === 'waitingNetwork') {
         // 생방송은 일시정지가 없다: 받은 만큼 마무리하는 [녹화 마치기]다(ADR-0025)
         primary = [job.playbackKind === 'live' ? 'stop' : 'pause'];
@@ -580,19 +677,21 @@ export function jobButtons(
       // 영상 조각이 없는 생방송은 이어받을 녹화가 없다: [이어받기]는 지금 켜진(다른) 방송을 옛 제목·시각의 파일로
       // 녹화한다(셸 자동 이어받기가 같은 이유로 뺀다, manager `auto_resume_video`). 새 녹화는 [다시 녹화]로 카드를 거친다(ADR-0031)
       primary = job.playbackKind === 'live' && !kept ? ['recordAgain'] : ['resume'];
-      cancel = true;
+      exit = 'cancel';
       break;
     case 'failed': {
       const c = failedCopy(job, cookiesEnabled, 0, naverCookiesSaved, cookiesAtFailure);
       failDetail = c?.detail ?? null;
+      // 오류 표가 준 `remove`는 나가기 자리에만 둔다(고정 동작 자리 0, ③). 실패 행은 늘 [목록에서 지우기]가 단추다(⑧)
       primary = (c?.actions ?? ['retry'])
         .map((a) => FROM_ERROR[a])
-        .filter((a): a is JobAction => !!a);
+        .filter((a): a is JobAction => !!a && a !== 'remove');
       // 받다 만 녹화는 [처음부터 다시 받기]로 지우지 않는다(core.md 61). 받은 부분 저장은 어떤 오류든 [이어받기]다(D8):
       // 코어는 녹화를 남기고 다음 실행이 조회 없이 받은 만큼 마무리한다. 오류가 고른 다른 동작은 그 뒤에 둔다
       if (kept) {
         primary = ['resume', ...primary.filter((a) => a !== 'restartFresh' && a !== 'resume')];
       }
+      exit = 'remove';
       break;
     }
     case 'completed':
@@ -600,22 +699,38 @@ export function jobButtons(
       // 파일 없음(UI 개편 DC-55 (4)): 폴더까지 없으면 [폴더에서 보기]도 실패한다. 처음부터 다시 받는 길을 메뉴에 둔다.
       // 셸은 최종 파일이 없는 완료 작업만 처음부터 다시 줄 세운다(생방송은 지난 방송을 다시 받을 수 없어 뺀다)
       if (job.missing && job.playbackKind !== 'live') freshMissing = true;
-      // 스트림이 다시 시작되어 끝난 녹화: 같은 채널을 새로 녹화하는 길(카드의 [받기]를 거친다, R12)
-      if (job.liveEnd?.reason === 'restarted') primary.push('recordAgain');
+      // 스트림이 다시 시작되어 끝난 녹화: 같은 채널을 새로 녹화하는 길(카드의 [받기]를 거친다, R12). 조건 동작이라 맨 왼쪽(DC-52 ④)
+      if (job.liveEnd?.reason === 'restarted') primary.unshift('recordAgain');
       break;
     case 'skipped':
       primary = ['openFile', 'overwrite'];
       break;
   }
-  const menu: JobAction[] = ['showTitle', 'copyUrl'];
+  const menu = new Set<JobAction>(['copyUrl']);
+  if (titleTruncated) menu.add('showTitle');
   const stopped = job.status === 'paused' || job.status === 'interrupted' || job.status === 'failed';
-  if ((stopped && (job.partialBytes ?? 0) > 0 && !kept) || freshMissing) menu.push('restartFresh');
-  if (job.status === 'failed' && failDetail != null) menu.push('showDetail');
-  if (job.status === 'failed') menu.push('copyReport');
-  if (job.status === 'completed' || job.status === 'skipped' || job.status === 'failed') menu.push('remove');
+  if ((stopped && (job.partialBytes ?? 0) > 0 && !kept) || freshMissing) menu.add('restartFresh');
+  if (job.status === 'failed' && failDetail != null) menu.add('showDetail');
+  if (job.status === 'failed') menu.add('copyReport');
+  if (job.status === 'completed' || job.status === 'skipped') menu.add('remove');
   const open = (a: JobAction) => !block || !RESUMING.includes(a);
   primary = primary.filter(open);
-  return { primary, cancel, menu: menu.filter((a) => open(a) && !primary.includes(a)) };
+  return {
+    primary,
+    exit,
+    menu: MENU_ORDER.filter((a) => menu.has(a) && open(a) && !primary.includes(a) && a !== exit),
+  };
+}
+
+/**
+ * 동작 줄의 두 갈래(DC-52 ③·④, T52.5): 조건 동작(맨 왼쪽, 재시작으로 끝난 녹화의 [다시 녹화])과 그 상태의 고정 동작.
+ * 실패 행의 고정 동작은 오류 표가 고른 동작 전부다(T52.1 상태 × 오류 코드). 화면 순서는 `lead` → `fixed`로 `primary`와 같다.
+ * `JobItem`은 `lead`만 앞 묶음에 두고 `fixed`는 나가기·[⋯]와 함께 끝 묶음에 둔다: 줄을 바꿔도 고정 동작이 한 덩어리로
+ * 같은 자리에 남는다(app.md 구현 중 변경 180)
+ */
+export function actionGroups(job: JobDto, b: Pick<JobButtons, 'primary'>): { lead: JobAction[]; fixed: JobAction[] } {
+  const n = job.status === 'completed' && b.primary[0] === 'recordAgain' ? 1 : 0;
+  return { lead: b.primary.slice(0, n), fixed: b.primary.slice(n) };
 }
 
 // ───────────────────────── 막힌 작업(A5) ─────────────────────────
@@ -680,25 +795,10 @@ const ACTION_LABEL: Record<Exclude<JobAction, 'openFolder'>, CopyKey> = {
   openConfigFolder: 'common.openConfigFolder',
 };
 
-const ACTION_ICON: Partial<Record<JobAction, IconName>> = {
-  pause: 'pause',
-  resume: 'play',
-  retry: 'play',
-  restartFresh: 'rotate-cw',
-  openFile: 'file-video',
-  openFolder: 'folder',
-  remove: 'trash-2',
-  copyUrl: 'copy',
-  copyReport: 'copy',
-};
-
 export function jobActionLabel(a: JobAction, os: Os): string {
   return a === 'openFolder' ? actionLabel('openFolder', os) : t(ACTION_LABEL[a]);
 }
 
-export function jobActionIcon(a: JobAction): IconName | undefined {
-  return ACTION_ICON[a];
-}
 
 // ───────────────────────── 취소·지우기 확인(D2·지연 삭제) ─────────────────────────
 
@@ -754,7 +854,7 @@ export function outputFileName(output: string): string {
 // ───────────────────────── 키보드 ─────────────────────────
 
 /** Space: 일시정지·이어받기(§10 단축키). 없으면 `null` */
-export function spaceAction(b: JobButtons): JobAction | null {
+export function spaceAction(b: Pick<JobButtons, 'primary'>): JobAction | null {
   if (b.primary.includes('pause')) return 'pause';
   if (b.primary.includes('resume')) return 'resume';
   return null;
@@ -770,7 +870,7 @@ export function enterAction(job: JobDto, b: JobButtons): JobAction | null {
 
 /** Delete: 끝난 항목은 지우기, 진행 항목은 취소(D2 규칙을 거친다) */
 export function deleteAction(job: JobDto, b: JobButtons): JobAction | null {
-  if (b.cancel) return 'cancel';
+  if (b.exit) return b.exit;
   if (job.status === 'completed' || job.status === 'skipped' || job.status === 'failed') return 'remove';
   return null;
 }

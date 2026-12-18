@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppError, AppInfo, AuthStatusDto, FileNameTemplatePreview, Os, SettingsDto } from '../../bindings';
 import { DEFAULT_FILE_NAME_TEMPLATE } from '../../fileNameTemplate';
-import { errorCopy } from '../../copy/errors';
+import { errorCopy, helpLinkLabel } from '../../copy/errors';
 import { HLSJS_VERSION } from '../../licenses';
 import { ICON_SET_VERSION } from '../ui/icons';
 import { t } from '../../copy/ko';
@@ -1026,5 +1026,70 @@ describe('설정: 불러오는 중 자리 표시', () => {
     answer(previewFor(DEFAULT_FILE_NAME_TEMPLATE));
     expect(await screen.findByText(t('settings.fileNameTemplate.preview', { name: '[261018] 채널이름 - 저녁 방송.mp4' }))).toBeInTheDocument();
     expect(container.querySelector('.preview-reserve')).toBeNull();
+  });
+});
+
+// DC-27(M12 리뷰 D2): 설정 화면의 오류 Notice도 본문이 '관리자에게 보내 주세요'면 같은 Notice 안에 [문제 보고용 정보 복사] + [도움말 보기: 문제를 보고할 때]
+describe('설정 오류 Notice의 관리자 연락 경로', () => {
+  const ADMIN = appError('internal', { message: '합성 내부 오류' });
+
+  async function expectReportPath(user: ReturnType<typeof userEvent.setup>) {
+    const title = await screen.findByText(errorCopy(ADMIN, { place: 'other' }).title);
+    const notice = title.closest('.notice') as HTMLElement;
+    expect(notice).toHaveTextContent('관리자에게');
+    const copy = within(notice).getByRole('button', { name: t('action.copyReport') });
+    const link = within(notice).getByRole('link', { name: helpLinkLabel('report') });
+    vi.mocked(api.openWebPage).mockResolvedValue(undefined as never);
+    await user.click(link);
+    expect(api.openWebPage).toHaveBeenCalledWith('help', 'report');
+    await user.click(copy);
+    await waitFor(() => expect(copy).toHaveTextContent(t('action.copied')));
+    expect(await navigator.clipboard.readText()).toContain('code: internal');
+  }
+
+  it('네이버 로그인 정보 저장 실패(internal)', async () => {
+    vi.mocked(api.setNaverCookies).mockRejectedValueOnce(ADMIN);
+    const user = userEvent.setup();
+    render(SettingsView);
+    await openCookies(user);
+    await user.type(screen.getByLabelText('NID_AUT', { selector: 'input' }), 'A');
+    await user.type(screen.getByLabelText('NID_SES', { selector: 'input' }), 'B');
+    await user.click(screen.getByRole('button', { name: t('common.save') }));
+    await expectReportPath(user);
+  });
+
+  it('옛 설정 가져오기 실패(internal)', async () => {
+    vi.mocked(api.pickFolder).mockResolvedValue('/old');
+    vi.mocked(api.importLegacy).mockRejectedValueOnce(ADMIN);
+    const user = userEvent.setup();
+    render(SettingsView);
+    await user.click(screen.getByRole('button', { name: t('settings.legacy.pick') }));
+    await expectReportPath(user);
+  });
+
+  it('파일 이름 규칙 저장 실패(internal)', async () => {
+    vi.mocked(api.updateSettings).mockRejectedValueOnce(ADMIN);
+    const user = userEvent.setup();
+    render(SettingsView);
+    const field = screen.getByRole('textbox', { name: t('settings.fileNameTemplate') });
+    await user.clear(field);
+    await user.paste('{date}_{title}');
+    await user.click(screen.getByRole('button', { name: t('common.save') }));
+    await expectReportPath(user);
+  });
+
+  it('관리자에게 보내지 않는 오류(invalidInput)에는 복사 단추·도움말 링크가 없다', async () => {
+    vi.mocked(api.updateSettings).mockRejectedValueOnce(appError('invalidInput'));
+    const user = userEvent.setup();
+    render(SettingsView);
+    const field = screen.getByRole('textbox', { name: t('settings.fileNameTemplate') });
+    await user.clear(field);
+    await user.paste('{date}_{title}');
+    await user.click(screen.getByRole('button', { name: t('common.save') }));
+    const alert = await screen.findByRole('alert');
+    expect(errorCopy(appError('invalidInput'), { place: 'other' }).body ?? '').not.toContain('관리자에게');
+    const notice = alert.closest('.notice') as HTMLElement;
+    expect(within(notice).queryByRole('button', { name: t('action.copyReport') })).toBeNull();
+    expect(within(notice).queryByRole('link')).toBeNull();
   });
 });

@@ -115,7 +115,7 @@
 | 빠른 다시보기의 받을 구간을 고르는 화면 | **구간 편집**: 화면 제목 "구간 편집", 진입 단추 [구간 편집…] | 트리밍, 자르기, 잘라내기 | D67. "자르기·잘라내기"는 파일을 자르는 것으로 읽힌다(앱은 받을 범위를 정할 뿐 받은 파일을 자르지 않는다). 다른 화면을 여는 단추라 말줄임(§5.2) |
 | 파일 위치 보기 | macOS **Finder에서 보기** / 그 외 **폴더에서 보기** | 폴더 열기, 탐색기에서 보기, 파일 위치 | D39·D43, `G-HANDOFF-H1`. 문자열은 `platform.md` 분기 표에만(D2) |
 | `.part` | 파일을 가리키면 **받다 만 파일**, 양을 가리키면 **받은 부분** | 받던 부분, 임시 파일, 조각 파일, `.part`(문구에) | D43 + judgment §2.3-1("받은 부분은 그대로 있어요"). a-copy §2.7(4종). 두 말은 뜻이 다르다(파일/양) |
-| 네이버 쿠키 | **네이버 로그인 정보**(늘 "네이버"를 붙인다) | 로그인 정보(단독), 쿠키(두 곳 밖), 값(단독, 입력칸 라벨 밖) | `G-PRIVACY-R22`. "쿠키"는 설정의 도움말 본문과 처리방침 두 곳에서만(`G-PRIVACY-R23`) |
+| 네이버 쿠키 | **네이버 로그인 정보**(늘 "네이버"를 붙인다) | 로그인 정보(단독), 쿠키(두 곳 밖), 값(단독, 입력칸 라벨 밖) | `G-PRIVACY-R22`. "쿠키"는 설정의 도움말 본문과 처리방침 두 곳에서만(`G-PRIVACY-R23`). 강제 `design-copy` DC14 `term/login-pair`(단독 "로그인 정보"·"정보" 없는 "네이버 로그인" 0, 범위 앱·Worker deck·`help/*.md`·`site/docs/*.md`·Rust 문자열, UI 개편 DC-28) |
 | 앱 로그인(치지직 계정) | **로그인**, **계정**, "로그인 상태" | 로그인 정보(앱 로그인에), 세션, 인증, 연결(로그인 뜻으로) | `G-PRIVACY-R22`(`auth.*` 키에 "로그인 정보" 금지). a-copy §2.4 |
 | 사용 허가 | **허가**: "허가받은 채널", "허가받은 채널이에요", [허가], "허가 목록", "자동 허가" | 허용, 허용목록, 화이트리스트, 승인, "허가된", "이용 허가" | D43·D54(Worker도 같다). 약관·처리방침도 ‘사용 허가’다(‘이용 허가’는 이용 계약과 헷갈려 사이트 개편 4회차에 거뒀다). `A-COPY` §2.5(사용자 `허가`·관리자 `허용`). 관리자가 허가를 거두는 동작은 아래 **차단**이다("자동 허가"는 처음 로그인한 채널이 저절로 허가되는 일, allowlist-open.md) |
 | 관리자가 채널의 사용을 막는 동작 | **[차단…]** "차단한 채널", "사용이 막힌 채널이에요" | 블록, 밴 | allowlist-open.md §2.2 B1·B2("허가 빼기"를 대신한다: 빼도 다음 로그인에 자동 허가로 돌아오므로 막는다는 뜻을 라벨에 둔다). 풀기는 [허가] 하나(해제·차단 풀기 버튼은 두지 않는다) |
@@ -243,8 +243,8 @@
 
 | 기호 | 쓰임 | 모양 | 근거 |
 |---|---|---|---|
-| 조각 구분 | 상태 줄의 조각 사이, 작업 행 1줄 화질 칸의 조각 사이(구간 작업 `1080p · 0:10:00~0:20:00`) | ` · `(U+00B7, 양쪽 공백) | a-copy §4.5(이미 일관) |
-| 범위 | 시각 두 개 사이 | `~`(붙임, 공백 없음): `0:10:00~0:20:00`, 끝을 모르면 `0:10:00~`. 파일 이름 접미사 ` (H.MM.SS~H.MM.SS)`와 모양을 맞춘다. DC9의 `~` 금지는 홈 경로 표기용이라 `range.chip`·`range.chipToEnd`만 `terms.json` allow로 예외다 | `docs/design/features/range.md` §5.4·R2, 근거 조사 없음 |
+| 조각 구분 | 상태 줄의 조각 사이, 작업 행 1줄 화질 칸의 조각 사이(구간 작업 `1080p · 0:10:00~0:20:00`) | ` · `(U+00B7, 양쪽 공백). 문구 원천은 양쪽 보통 공백이고, 화면에 그릴 때 감길 수 있는 글(업데이트 진행 글·작업 행 상태 줄)은 앞 공백을 줄바꿈 없는 공백(U+00A0)으로 바꿔 가운뎃점이 앞 조각 끝에 붙는다(줄 앞에 오지 않는다, `keepSepWithPrev`, 하네스 `layout/sep-line-start`, app.md 구현 중 변경 410) | a-copy §4.5(이미 일관) |
+| 범위 | 시각 두 개 사이 | `~`(붙임, 공백 없음): `0:10:00~0:20:00`, 끝을 모르면 `0:10:00~`. 파일 이름 접미사 ` (H.MM.SS~H.MM.SS)`와 모양을 맞추고, 끝 숫자도 같다(카드 구간 줄 끝 = 저장될 이름·파일 이름 끝 = MP4 제목 끝, 길이로 내린 끝, UI 개편 DC-42, 공유 벡터 `crates/core/testdata/range-name-end-vectors.json`). DC9의 `~` 금지는 홈 경로 표기용이라 `range.chip`·`range.chipToEnd`만 `terms.json` allow로 예외다 | `docs/design/features/range.md` §5.4·R2, 근거 조사 없음 |
 | 열거 | 낱말 나열 | `·`(붙임): macOS·Windows, Debian·Ubuntu | a-copy §4.5 |
 | 라벨: 값 | 값 앞 | `: `(콜론 + 공백) 둘 다 있거나 둘 다 없다(`채널: {name} · 채널 ID: {id}`) | a-copy §4.4(wk:58 비대칭) |
 | 쉼표 | 문장 안 | ASCII `,` + 공백. **문자열 `join(', ')`에 쓰지 않는다** | a-copy §4.5(`jobs.ts:158`) |
@@ -323,7 +323,7 @@
 4. **"업데이트해 주세요"는 새 버전이 있을 때만** 쓴다(g-outage, brief §6.10-4). `parse`의 "계속되면 앱을 업데이트해 주세요"는 "문제 보고용 정보를 복사해 관리자에게 보내 주세요"로 바꾼다.
 5. **현우의 질문에 먼저 답한다**: 받은 부분이 남는지. 이어받을 수 있는 실패에는 본문 끝에 "받은 부분은 그대로 있어요."를, 지웠으면 "받다 만 파일은 지웠어요."를 붙인다(judgment §2.3-1, users 페르소나 현우). 강제 `frontend`(`resumable` 코드의 body에 두 문장 중 하나 포함 골든).
 6. **우회 방법을 쓰지 않는다**(`encrypted`에 쿠키·도구 안내 금지, app.md §9 유지).
-7. **보고 대상은 "관리자"** 하나다(개발자 아님, `G-PRIVACY-R16`). "문제 보고용 정보를 복사해 관리자에게 보내 주세요."가 공통 문장이고, 이 문장이 있는 오류는 L0 동작 줄에 [문제 보고용 정보 복사]가 있다(본문이 시키는 버튼이 접힌 곳에 있으면 안 된다, C6). 관리자에게 닿는 길은 랜딩 "막히면" 절의 연락 수단(`landing.contact`, 자리표시 — 출시 전 사람이 채운다, `web.md` §5.1-10)과 도움말 끝 문장이다.
+7. **보고 대상은 "관리자"** 하나다(개발자 아님, `G-PRIVACY-R16`). "문제 보고용 정보를 복사해 관리자에게 보내 주세요."가 공통 문장이고, 이 문장이 있는 오류는 L0 동작 줄에 [문제 보고용 정보 복사]가 있다(본문이 시키는 버튼이 접힌 곳에 있으면 안 된다, C6). 관리자에게 닿는 길은 랜딩 "막히면" 절의 연락 수단(`landing.contact`, 자리표시 — 출시 전 사람이 채운다, `web.md` §5.1-10)과 웹 도움말 두 절(문제를 보고할 때·로그인이 거부될 때)의 같은 이름 연락 절(`관리자 연락처`)이다. 이 문장이 있는 오류는 L0 [문제 보고용 정보 복사]에 더해 L2 링크 `report`(도움말 보기: 문제를 보고할 때)를 달고, 관리자에게 보내는 로그인 거부 네 화면(허가 없음·차단·허가 취소·하루 상한)은 L2 링크 `login-denied`를 같은 자리(힌트 다음·단추 묶음 앞)에 단다(UI 개편 DC-27). 연락처 값은 앱 번들에 넣지 않는다(`bundle-contact` 검사).
 8. 로그인 거부·끊김은 **상태만** 말한다. "관리자가 끊었어요"는 허가 목록에서 빠진 경우(`auth.removed`)에만 근거가 있다(`G-PRIVACY-R10`). 강제 `design-copy`(`auth.revoked.*`·`auth.reuse.*`에 "관리자" 0개).
 9. Worker 오류 페이지의 제목은 **상태별**이다("안내" 금지): 로그인 주소가 만료됐어요 / 이미 사용한 로그인 주소예요 / 요청을 확인할 수 없어요 / 요청이 너무 많아요. 검증 오류 요약은 "확인해 주세요", 페이지 `title`은 "오류: {제목}"로 시작한다(brief §6.13-3, GOV.UK). 강제 `worker`(폼 테스트).
 10. 자리에 따른 조합(R 카드 / D 행 / T 토스트)은 `errorCopy(code, ctx)` 한 함수가 한다. 토스트에는 제목만 나가므로 제목이 혼자 서야 한다(a-copy §6.4).
@@ -346,7 +346,7 @@
 |---|---|---|---|
 | 자리 | 합성 문장은 deck의 `a11y.*` 키다. 템플릿 안 `"{t(...)}: {title}"` 합성 금지 | brief §6.10-7, a-copy §3 끝·§8 | `design-lint`(템플릿 안 `aria-label={`…`}` 리터럴 조합 금지), `design-copy` |
 | 어순 | **대상 먼저, 동작 뒤**: ‘{title}’ 더 보기, ‘{title}’ 받기 취소, ‘{title}’ 다시 열기. 한국어 어순(목적어-동사) | a-copy §3(앞/뒤 혼재) | `design-copy`(`a11y.*` 값이 ‘{…}’로 시작) |
-| 상태 낭독 | `aria-valuetext`는 완결 문장 하나: `a11y.progress` "{percent}퍼센트 받았어요. {remaining}"(예: "58퍼센트 받았어요. 약 14분 남아요."). 이 값이 골든이고 다른 문서는 가리키기만 한다. 단위는 한글(§7). 25% 문턱과 상태 전이에만 live로 알린다(문턱은 내림으로 재고 읽는 숫자는 화면 값, 틱 문장 `a11y.jobProgress`, ADR-0069) | brief §6.9-4 | `frontend`(ProgressBar valuetext 골든), `design-gallery`(axe) |
+| 상태 낭독 | 값을 아는 진행 막대는 `aria-valuenow`(화면 퍼센트 정수)만 읽힌다. `aria-valuetext`는 값을 모를 때만이고 상태 낱말 하나(`statusWord`, 예: "준비 중")다(UI 개편 DC-19 ⑤, ADR-0083: 확정 막대의 완결 문장 키는 지웠다, C-19-3). 단위는 한글(§7). 25% 문턱과 상태 전이에만 live로 알린다(문턱은 내림으로 재고 읽는 숫자는 화면 값, 틱 문장 `a11y.jobProgress`, ADR-0069) | brief §6.9-4 | `frontend`(ProgressBar valuetext는 값 모름만), `design-gallery`(axe) |
 | 쉼표 join 금지 | 조각을 `join(', ')`하지 않는다. 문장을 deck이 만든다 | a-copy §4.5 | `design-lint` |
 | 아이콘 버튼 이름 | 글자 버튼의 라벨과 같은 말: 닫기, 설정, 더 보기, 뒤로, 값 보기/값 가리기. 허용 목록은 foundations §9 표 | foundations §9, NN/g 아이콘 라벨 | `design-icons` DI7(IconButton `label` 필수) |
 | 배지 | "19" → 접근 이름 "연령 제한". 종류 배지는 글자 그대로 | D10 | `frontend` |
@@ -373,7 +373,7 @@
 | 범위 고지 | **받을 수 있는 영상은 내 채널과 맡은 채널의 영상이에요.**(`auth.intro` 뒤 문장, 앞 문장은 허용목록 자동 허가로 "치지직 계정으로 로그인하면 쓸 수 있어요."가 됐다) / 설정 계정 행 `account.scope` **허가받은 채널이에요** / 홈 빈 상태 `list.empty.scope` **내 채널의 영상과 클립을 받을 수 있어요** / 맡은 채널이 있으면 `list.empty.scopeDelegated` **내 채널과 맡은 채널의 영상과 클립을 받을 수 있어요** | 로그인 화면, 설정, 홈 | C8, judgment §2.2-7·§2.3-3 |
 | 쿠키 사칭 경고 | **개발자나 관리자는 이 값을 묻지 않아요. 보내 달라는 메시지를 받으면 사기예요.** | 설정 › 네이버 로그인 정보 | g-privacy §1.4·`G-PRIVACY-R16` |
 | xattr 안내 | **이 명령은 ‘인터넷에서 받은 파일’ 표시만 지워요. 이 명령 말고 다른 명령을 붙여넣으라고 하지 않아요. 그런 안내를 받았다면 사기예요.** | 랜딩 설치 안내 | D52, g-privacy G1 |
-| 문제가 있을 때 | **앱에서 [문제 보고용 정보 복사]를 누른 뒤 관리자에게 보내 주세요. 복사한 내용에는 채널 이름이나 로그인 정보가 들어가지 않아요. 관리자는 쿠키나 비밀번호를 절대 묻지 않아요.** + 연락 수단 `landing.contact`(자리표시) | 랜딩 "막히면" 절, 도움말 끝 | `G-PRIVACY-R16`, g-help D8 |
+| 문제가 있을 때 | **앱에서 [문제 보고용 정보 복사]를 누른 뒤 관리자에게 보내 주세요. 복사한 내용에는 채널 이름이나 네이버 로그인 정보가 들어가지 않아요. 관리자는 쿠키나 비밀번호를 절대 묻지 않아요.** + 연락 수단 `landing.contact`(자리표시) | 랜딩 "막히면" 절, 도움말 끝 | `G-PRIVACY-R16`, g-help D8 |
 
 규칙: 고지는 상수에서 가져오고 두 deck이 같다. 화면은 상수를 그대로 쓴다(앱 로그인 화면이 다른 문장을 쓰던 초안 결함, 검토 U-05). 오류 화면에는 고지를 붙이지 않는다(brief §6.14-1). "자동 업데이트"를 약속하지 않고 보관 기한을 추정하지 않는다("올린 지 {n}일"만, D39·D53). 금지어 **공식·인증·파트너·제공**(네이버가 제공)을 deck 전체에서 검사한다(C2. "공식"은 `(?<!비)공식`으로 "비공식"을 빼고 본다). 강제 `design-copy` DC1·DC6(금지어, 두 deck 동일), `frontend`(로그인 화면 Notice 텍스트 = `NOTICE_SHORT`), `worker`(랜딩 고지 위치 테스트), `scan`.
 
@@ -466,6 +466,7 @@
 | `list.empty.body` | 위에 치지직 영상 주소를 붙여넣으세요 | `list.empty.title` **아직 받은 영상이 없어요** / `list.empty.scope` **내 채널의 영상과 클립을 받을 수 있어요** + `ol`: `list.empty.step1` **치지직에서 영상 주소를 복사해 주세요** / `step2` **위 칸에 붙여넣어 주세요** / `step3` **화질을 고르고 받아 주세요**. 비운 뒤는 `list.cleared` **다운로드 목록이 비어 있어요** | judgment §2.3-3, §3.1-1, §2 ol, 검토 U-27 |
 | `list.group.queued` | 대기 {n} | **대기 중 {n}** | §3 상태 조각 통일 |
 | `list.group.running`·`list.group.stopped`·`list.group.completed` | 받는 중 {n} / 멈춤 {n} / 완료 {n} | **받는 중 {n}** / **받다 만 {n}** [잠정] / **완료 {n}** | §4 |
+| `list.group.hiddenCount` | — | **{n}개 더 보기** | UI 개편 DC-53 R53-3(C-53-1). 접힌 완료 그룹 펼침 단추 안, 제목과 다른 요소. 열리면 뺀다 |
 | `job.queued`·`job.queuedNext` | 대기 중 · 앞에 {n}개 / 대기 중 · 곧 시작해요 | **대기 중 · 앞에 {n}개** / **대기 중 · 곧 시작** | §3.1-2 |
 | `job.word.*`·`job.pausedNoBytes`·`job.interruptedNoBytes` | — | `job.status.queued` 대기 중 / `job.status.resolving` 준비 중 / `job.status.finalizing` 마무리 중 / `job.status.paused` 일시정지됨 / `job.status.completed` 완료 / `job.status.skipped` **받지 않음** | §2 키 |
 | `job.phase.reresolving` | 영상 링크를 새로 받는 중이에요 | **주소를 새로 받는 중** | §3.1-2, foundations §9.1 |
@@ -496,7 +497,7 @@
 | (신설, PS-3) `range.fromBegin` | — | `range.fromBegin` **처음부터** | 시작 칸 placeholder. 칸이 비면 0초부터 받는다(PS10). 쓰지 않는 말 "처음부터 받기"는 문구 전체가 대상이라 부딪히지 않는다 |
 | (신설, PS-3) `range.wholeLength.label` / `range.wholeLengthSize.label` | — | `range.wholeLength.label` **전체 길이: {length}** / `range.wholeLengthSize.label` **전체 길이: {length} · {size}** | 받을 구간이 전체일 때 구간 줄 안 길이 줄(칸이 비었거나 전체를 덮을 때). `{size}`는 "약"을 품는다. `·` 결합은 deck 문자열 하나로(DS6). `range.length.*`와 짝 |
 | (신설, PS-3) `range.whole.label` | — | `range.whole.label` **전체 구간** | 전체를 받는데 영상 길이를 모를 때 길이 줄 |
-| (신설) `range.help` | — | `range.help` **앞뒤로 몇 초 더 받을 수 있어요.** | 도움말 마침표(DC5). 조각 경계로 넓힌다(range.md §1.2) |
+| (신설, UI 개편 C-47-3·E-5) `range.help` / `range.help.unknown` | — | `range.help` **앞뒤로 {margin}쯤 더 다운로드될 수 있어요.** / `range.help.unknown` **앞뒤로 몇 초 더 다운로드될 수 있어요.** | 도움말 마침표(DC5). 조각 경계로 넓힌다(range.md §1.2). `{margin}`은 미리보기 hls.js의 media playlist `targetduration`을 `formatSpan`으로(W5), 값을 모르면(미리보기 전·HLS 아님) `.unknown`(app.md 구현 중 변경 174 ⑥) |
 | (신설) `range.chip` / `range.chipToEnd` | — | `range.chip` **{start}~{end}** / `range.chipToEnd` **{start}~** | 작업 행 1줄 조각, §6.5 범위 기호 |
 | (신설) `range.error.format` | — | `range.error.format` **시각은 {example}처럼 적어 주세요.** | 인라인 오류. `{example}`은 `formatClock`(W5) |
 | (신설) `range.error.order` / `range.error.beyond` | — | `range.error.order` **끝 시각이 시작 시각보다 뒤여야 해요.** / `range.error.beyond` **시작 시각이 영상 길이보다 뒤예요.** | 인라인 오류(patterns §6.1). 끝이 길이를 넘는 것은 오류가 아니다(자른다) |
@@ -511,7 +512,7 @@
 | (신설, RE-3) `rangeEditor.uncoupled.body` | — | `rangeEditor.uncoupled.body` **이 영상은 타임라인과 칸으로만 구간을 고를 수 있어요.** | 네이티브 m3u8·mp4 대체 경로 안내(안내 줄 자리). W1: 화면의 이름은 "타임라인"이고 "막대"는 쓰지 않는다 |
 | (신설, RE-3) `rangeEditor.noLength.body` | — | `rangeEditor.noLength.body` **영상 길이를 몰라 타임라인을 그릴 수 없어요. 영상을 보면 타임라인이 나와요.** | meta 길이를 모르고 영상이 아직 붙기 전의 한 줄 |
 | (신설, RE-4) `rangeEditor.timeline.help` | — | `rangeEditor.timeline.help` **휠로 앞뒤로 움직이고 {mod}+휠로 확대해요.** | 타임라인 안내 줄 첫 문장. `{mod}`는 `shortcutText(os, 'zoomMod')`(macOS ⌘, 그 밖 Ctrl, DC9: 기호를 deck에 박지 않는다). 둘째 문장은 기존 `range.help`를 따로 붙인다(조각 결합이 아니라 두 문장) |
-| (신설, RE-4) `rangeEditor.timeline.keys` | — | `rangeEditor.timeline.keys` **{zoomIn}·{zoomOut} 키나 눈금 두 번 누르기로 확대·축소하고 {fit} 키로 전체를 봐요.** | 안내 줄 셋째 문장(확대 키를 찾을 길). 키 글자는 `platform.ts` `EDITOR_KEYS` 상수를 자리표시로 넣는다(DC9). 좁은 레이아웃에서도 숨기지 않는다 |
+| (신설, RE-4) `rangeEditor.timeline.keys` | — | `rangeEditor.timeline.keys` **{zoomIn} 키나 눈금 두 번 누르기로 확대하고, {zoomOut} 키로 축소하고, {fit} 키로 전체를 봐요.** | 안내 줄 셋째 문장(확대 키를 찾을 길). 키 글자는 `platform.ts` `EDITOR_KEYS` 상수를 자리표시로 넣고 키마다 kbd 칩 하나로 그린다(DC9, UI 개편 M15 C-47-2·DF-27: '+·-' 붙은 표기를 키마다 따로). 좁은 레이아웃에서도 숨기지 않는다 |
 | (신설, RE-4) `rangeEditor.track.video.label` / `rangeEditor.track.audio.label` | — | **영상** / **소리** | 타임라인 이름 칸(장식, `aria-hidden`) |
 | (신설, RE-4) `rangeEditor.fit.label` | — | `rangeEditor.fit.label` **전체 보기** | 확대했을 때만 있는 아이콘 단추의 이름. 툴팁은 `shortcut.hint.label`로 "전체 보기(0)" |
 | (신설, RE-4) `rangeEditor.viewport.label` / `rangeEditor.viewport.value.label` | — | **보이는 범위** / **{from}부터 {to}까지** | 범위 막대(`role="scrollbar"`)의 이름과 `aria-valuetext` |
@@ -520,10 +521,13 @@
 | (신설, RE-5) `rangeEditor.toStart.label` / `rangeEditor.toEnd.label` | — | **구간 처음으로 가기** / **구간 끝으로 가기** | 아이콘 단추의 이름·툴팁. 기본형 "-기"(§5.1, 시안의 "구간 처음으로"를 고침). 단축키 없음 |
 | (신설, RE-5) `rangeEditor.back.label` / `rangeEditor.forward.label` | — | **{n}초 뒤로 가기** / **{n}초 앞으로 가기** | 아이콘 단추. 숫자는 `{n}`(W5, `SEEK_STEP_SECS` 5). 툴팁은 `shortcut.hint.label`로 "5초 뒤로 가기(←)" |
 | (신설, RE-5) `rangeEditor.now.label` | — | `rangeEditor.now.label` **지금 위치: {time}** | 조작 줄 왼쪽 칸의 숨은 글자(`.sr-only`). 보이는 시각은 `aria-hidden`이다 |
+| (신설, UI 개편 M15 C-44-1) `rangeEditor.mute.label` | — | `rangeEditor.mute.label` **소리 끄기** | 조작 줄 음소거 토글의 이름·툴팁(새 용어, c§5.1 기본형 `-기`). 상태와 무관한 고정 라벨이고 켜짐·꺼짐은 `aria-pressed`가 말한다(DC-44) |
+| (신설, UI 개편 M15 E-3·C-44-2) `rangeEditor.position.label` / `rangeEditor.position.value` | — | **지금 위치** / **{current} / {total}** | 타임라인 지금 위치 slider의 이름과 `aria-valuetext`(DC-44 ②). 이름은 같은 화면 `rangeEditor.now.label`과 같은 명사이고 값은 넣지 않는다. 둘 다 `formatClockLong`, 슬래시 앞뒤 띄움(§6.5) |
 | (신설, RE-4) `shortcut.hint.label` | — | `shortcut.hint.label` **{label}({key})** | 단축키가 있는 아이콘 단추의 툴팁. 괄호는 앞말에 붙인다(§6.5) |
 | `job.phase.recording` | — | **녹화 중** | ADR-0025. 낭독용 낱말(`statusWord`) |
 | `job.live.running` | — | **녹화 중 · {span} · {received}** | ADR-0025. 길이를 모르므로 막대·퍼센트·남은 시간이 없다. `{span}`은 `formatSpan` |
 | `job.live.gaps` | — | **놓친 조각 {n}** | ADR-0025. 있을 때만 상태 줄 끝에 |
+| `job.live.gaps.help` | — | **연결이 끊긴 동안의 방송 일부가 녹화에서 빠졌어요.** | UI 개편 DC-19 ⑦(C-19-1). 녹화 중 행 본문 줄, 놓친 조각 ≥ 1일 때만(연결 대기 다음·회복 직후 앞) |
 | `job.live.stopping` | — | **녹화를 마치는 중** | ADR-0025 |
 | `job.live.partial.body` | — | **방송이 끊겨 이어 붙일 수 없어요. 이어받기를 누르면 받은 부분까지 저장해요.** | ADR-0025. 받다 만 생방송의 본문 줄 |
 | `job.live.interrupted` | — | **녹화 끊김** | 생방송에는 일시정지가 없다. 끊겨 멈춘(paused·interrupted) 녹화의 상태 조각, 받은 것 없음 |
@@ -551,7 +555,7 @@
 | `job.eta` | {t} 남음 | 삭제(`formatRemaining`이 "약 14분 남음" 전체를 낸다) | §7 |
 | `job.otherChannel` | 다른 채널로 로그인해 이어받을 수 없어요 | `job.otherChannel.body` **지금 로그인한 채널로는 이어받을 수 없는 영상이에요. 이 영상의 채널로 로그인하거나 그 채널의 편집자여야 해요.** | §9 |
 | `job.resumedFrom` | {size}부터 이어받음 | 유지, 괄호 없이 조각으로 결합(`jobs.ts:233` 괄호 제거) | §6.5 |
-| `job.percent` | {n}퍼센트 | `a11y.progress` **{percent}퍼센트 받았어요. {remaining}** (`{remaining}`은 "약 14분 남아요"/"남은 시간을 계산하고 있어요") | §10 |
+| `job.percent` | {n}퍼센트 | 삭제: 확정 막대는 `aria-valuenow`만 읽는다(UI 개편 DC-19 ⑤, C-19-3. 한때 쓰던 완결 문장 키도 지웠다) | §10 |
 | `job.more` | {title} 더 보기 | `a11y.more` **‘{title}’ 더 보기** | §10 |
 | `job.status` | {title}: {status} | `a11y.jobStatus` **‘{title}’: {status}** | §10 |
 | `job.failed` | '{title}' 다운로드에 실패했어요 | Rust 상수 `NOTIFY_FAILED_TITLE` **다운로드를 마치지 못했어요**(본문 = 제목) | §14 |
@@ -568,7 +572,7 @@
 | (신설) `quality.sizeUnknown`·`filename.reason.cleaned`·`filename.reason.truncated`, (기존, 자리만 적음) `badge.adult.label` | — | **크기 모름** / **쓸 수 없는 글자를 바꿨어요.** / **이름이 길어 뒷부분을 잘랐어요.**(숫자 없음) / **연령 제한**(성인 배지 접근 이름) | UI 개편 DC-40·DC-41·DC-20, app.md 구현 중 변경 157 |
 | `toast.copied` | 복사했어요 | `action.copied` **복사했어요**(버튼 라벨 전환) | D37 |
 | `toast.copyFailed.report`·`.about`·`.url`·`.loginUrl`·`.invite` | 복사하지 못했어요. 다시 시도해 주세요. | **문제 보고용 정보를 복사하지 못했어요** / **앱 정보를 복사하지 못했어요** / **영상 주소를 복사하지 못했어요** / **로그인 주소를 복사하지 못했어요** / **초대 주소를 복사하지 못했어요** | §3.2, §9.2-2(무엇을 복사하지 못했는지, ADR-0077) |
-| `banner.interrupted` → `banner.resumable` | 지난번에 받다가 멈춘 다운로드가 {n}개 있어요. | **이어서 다운로드할 수 있는 영상이 {n}개 있어요.**(UI 개편 DC-33 C-33-1, app.md 구현 중 변경 402. 단추는 n = 1이면 `action.resume`, 둘 이상이면 `banner.resumeAll`) | §4 |
+| `banner.interrupted` → `banner.resumable` | 지난번에 받다가 멈춘 다운로드가 {n}개 있어요. | **이어서 다운로드할 수 있는 영상이 {n}개 있어요.**(UI 개편 DC-33 C-33-1, app.md 구현 중 변경 182. 단추는 n = 1이면 `action.resume`, 둘 이상이면 `banner.resumeAll`) | §4 |
 | `banner.resumeNeedsLogin` | …멈춘 다운로드가 {n}개 있어요. 로그인하면… | **지난번에 받다 만 영상이 {n}개 있어요. 로그인하면 이어받을 수 있어요.** | §4 |
 | `dialog.close.title` | 다운로드를 멈추고 닫을까요? | **받는 중인 영상을 일시정지하고 닫을까요?** | §4·§5.3 |
 | `dialog.close.confirm` | 닫기 | **일시정지하고 닫기** | §5.3 |
@@ -661,9 +665,10 @@
 | `http` 그 밖(진단 unknown) | 치지직 응답을 받지 못했어요 | 잠시 뒤 다시 시도해 주세요. 계속되면 문제 보고용 정보를 복사해 관리자에게 보내 주세요. | 다시 시도 · 문제 보고용 정보 복사 | HTTP {status} |
 | `authRequired` download | 영상 서버가 접근을 막았어요 | 주소를 새로 받아도 계속 거절돼요. (받다 만 파일 없음) 받다 만 파일은 지웠어요. / (받다 만 파일 있음, 생방송 녹화) 받은 부분은 그대로 있어요. | 처음부터 다시 받기 / 이어받기 | — |
 | `authRequired` 쿠키 켜짐 | 네이버 로그인 정보가 만료됐어요 | 브라우저에서 네이버에 다시 로그인한 뒤 새 값을 넣어 주세요. | 네이버 로그인 정보 다시 넣기… | — |
-| `authRequired` 쿠키 꺼짐 | 네이버 로그인이 필요한 영상이에요 | 연령 제한이나 구독자 전용 영상이에요. 설정에서 네이버 로그인 정보를 넣으면 받을 수 있어요. | 네이버 로그인 정보 넣기… | — |
-| `authRequired` 저장됨·꺼짐 | 네이버 로그인이 필요한 영상이에요 | 연령 제한이나 구독자 전용 영상이에요. 저장한 네이버 로그인 정보를 켜면 받을 수 있어요. | 네이버 로그인 정보 켜기… | — |
-| `noPlayback` adult | 성인 인증이 필요한 영상이에요 | (켜짐) 성인 인증한 계정의 네이버 로그인 정보인지 확인해 주세요. / (저장됨·꺼짐) 저장한 네이버 로그인 정보를 켜면 받을 수 있어요. / (없음) 네이버 로그인 정보가 있어야 받을 수 있어요. | 네이버 로그인 정보 (다시) 넣기… / 켜기… | — |
+| `authRequired` 쿠키 꺼짐 | 네이버 로그인 정보가 필요한 영상이에요 | 연령 제한이나 구독자 전용 영상이에요. 설정에서 네이버 로그인 정보를 넣으면 받을 수 있어요. | 네이버 로그인 정보 넣기… | — |
+| `authRequired` 저장됨·꺼짐 | 네이버 로그인 정보가 필요한 영상이에요 | 연령 제한이나 구독자 전용 영상이에요. 저장한 네이버 로그인 정보를 켜면 받을 수 있어요. | 네이버 로그인 정보 켜기… | — |
+| `noPlayback` adult | (켜짐) 성인 인증이 필요한 영상이에요 / (저장됨·꺼짐·없음) 성인 인증한 네이버 로그인 정보가 필요한 영상이에요 | (켜짐) 성인 인증한 계정의 네이버 로그인 정보인지 확인해 주세요. / (저장됨·꺼짐) 저장한 네이버 로그인 정보를 켜면 받을 수 있어요. / (없음) 네이버 로그인 정보가 있어야 받을 수 있어요. | 네이버 로그인 정보 (다시) 넣기… / 켜기… | — |
+| `authRequired`·`noPlayback` adult 꺼진 채 실패한 뒤 켬(justEnabled) | 네이버 로그인 정보를 켰어요 | 켠 네이버 로그인 정보로 다시 불러와 주세요. | 다시 불러오기 | — |
 | `noPlayback` | 아직 받을 수 없는 영상이에요 | 방송 직후라 처리 중이거나 다시보기가 꺼져 있을 수 있어요. | 다시 불러오기 | — |
 | `notLive` | 지금 방송 중이 아니에요 | 방송이 시작된 뒤 다시 시도해 주세요. | 다시 시도 / 이어받기 | — |
 | `nothingRecorded` | 녹화된 내용이 없어요 | 방송 영상이 오기 전에 마쳤어요. 방송 중일 때 다시 시도해 주세요. | 다시 시도 | — |
@@ -746,7 +751,7 @@
 | (신설, 적용 단계 (e)) 골격·안내: `siteNav`·`reloadAdmin`·`inAppHint`·`helpTitle`·`privacyTitle`·`licensesTitle`·`loginLink`·`ogDescription` | — | `siteNav` **사이트**(헤더 `nav`의 `aria-label`) / `reloadAdmin` **관리 화면 새로 열기**(csrf·Origin 거절 페이지의 링크. 위 "오류 페이지 본문" 행의 같은 말에 키를 붙였다) / `inAppHint` **카카오톡 안에서 연 화면에서는 로그인이 끊길 수 있어요. 기본 브라우저에서 이 주소를 다시 열어 주세요.**(웹 흐름의 실패 × 카카오톡 인앱에서만 덧붙이는 한 단락, 막지 않고 실패 뒤에만 보충한다) / `helpTitle` **도움말** / `privacyTitle` **개인정보 처리방침** / `licensesTitle` **오픈소스 라이선스** / `loginLink` **로그인**(헤더 nav·바닥글·읽기 페이지 제목이 같은 키를 쓴다, §19-14) / `ogDescription` **내 치지직 다시보기와 클립을 내 컴퓨터에 받아요. 네이버·치지직과 무관한 비공식 도구예요.**(§11 og:description과 같은 값) | `web.md` §3·§6.1·§9.2. `siteNav`·`inAppHint`는 (e) 묶음 B가 지었다(§19-21) |
 | (신설, (e)) 랜딩 설치: `getFor`·`metaLine`·`warnPreview`·`otherOs`·`colOs`·`colMinVersion`·`filesCaption`·`fileCheck`·`fileCheckLead`·`installTitle`·`savedFile` | — | `getFor` **{os}용 받기**(함수 값, 큰 버튼 라벨) / `metaLine` **버전 {v} · {d} · {minOs} 이상**(함수 값. 날짜를 모르면 가운데 항목을 뺀다. `{d}`는 D49 형식 "2026. 10. 3.") / `warnPreview` **처음 열 때 경고가 나올 수 있어요. 앱이 문제라는 뜻이 아니에요.** / `otherOs` **다른 운영체제** / `colOs` **운영체제** / `colMinVersion` **최소 버전** / `filesCaption` **설치 파일(버전 {v})**(함수 값, 표 `caption`) / `fileCheck` **파일 확인(선택)** / `fileCheckLead` **받은 파일이 올바른지 확인하려면 아래 SHA-256 값과 비교할 수 있어요.** / `installTitle` **설치하기** / `savedFile` **파일이름**(버전을 모를 때 Linux 명령에 넣는 자리표시. 공백이 없어야 한다) | `web.md` §5.1. `warnPreview`·`fileCheckLead`는 (e) 묶음 C가 지었다(§19-21). 의무 어미는 "…비교할 수 있어요."(DC2가 "보세요"를 막는다) |
 | (신설, (e)) 설치 단계: `macOpenAnyway`·`linuxAppImage`·`linuxDeb` | — | `macOpenAnyway` **처음 열 때 경고가 나오면 시스템 설정 › 개인정보 보호 및 보안에서 ‘그래도 열기’를 눌러 주세요. 그 단추가 없으면 다음 단계로 넘어가 주세요.**[잠정] / `linuxAppImage` **AppImage는 libfuse2(Ubuntu 24.04는 libfuse2t64)를 설치한 뒤 아래 명령으로 실행 권한을 주고 열어 주세요.** / `linuxDeb` **deb는 아래 명령으로 설치해요. 관리자 권한이 필요할 수 있어요.** | `web.md` §5.1-7, §14-1. `macOpenAnyway`의 [잠정]은 실기 전까지 조건문으로 두는 것이다 — 확인: README §6-11 macOS 실기(ad-hoc 서명). 세 문구는 (e) 묶음 C가 지었다 |
-| (신설, (e)) 랜딩 절: `loginSectionTitle`·`loginSectionBody`·`helpSectionTitle`·`reportHelp`·`pageAddress`·`mobileHint` | — | `loginSectionTitle` **처음 열면 로그인해요** / `loginSectionBody` **앱에서 [치지직으로 로그인]을 누르면 브라우저가 열려요. 받는 것은 채널 이름과 채널 ID뿐이고 네이버 비밀번호는 받지 않아요. 로그인할 수 없으면 이유와 다음에 할 일을 앱이 알려 줘요.** / `helpSectionTitle` **막히면** / `reportHelp` **앱에서 [문제 보고용 정보 복사]를 누른 뒤 관리자에게 보내 주세요. 복사한 내용에는 채널 이름이나 로그인 정보가 들어가지 않아요. 관리자는 쿠키나 비밀번호를 절대 묻지 않아요.**(§11 "문제가 있을 때"와 같은 값) / `pageAddress` **이 페이지 주소**(휴대폰 블록의 읽기 전용 칸 라벨) / `mobileHint` **이 주소를 카카오톡 ‘나와의 채팅’에 붙여넣어 컴퓨터에서 열어도 돼요.** | `web.md` §5.1. `loginSectionBody`는 목업 문장에서 `sameAccount` 부분을 뺐고 `mobileHint`와 함께 (e) 묶음 C가 지었다 |
+| (신설, (e)) 랜딩 절: `loginSectionTitle`·`loginSectionBody`·`helpSectionTitle`·`reportHelp`·`pageAddress`·`mobileHint` | — | `loginSectionTitle` **처음 열면 로그인해요** / `loginSectionBody` **앱에서 [치지직으로 로그인]을 누르면 브라우저가 열려요. 받는 것은 채널 이름과 채널 ID뿐이고 네이버 비밀번호는 받지 않아요. 로그인할 수 없으면 이유와 다음에 할 일을 앱이 알려 줘요.** / `helpSectionTitle` **막히면** / `reportHelp` **앱에서 [문제 보고용 정보 복사]를 누른 뒤 관리자에게 보내 주세요. 복사한 내용에는 채널 이름이나 네이버 로그인 정보가 들어가지 않아요. 관리자는 쿠키나 비밀번호를 절대 묻지 않아요.**(§11 "문제가 있을 때"와 같은 값) / `pageAddress` **이 페이지 주소**(휴대폰 블록의 읽기 전용 칸 라벨) / `mobileHint` **이 주소를 카카오톡 ‘나와의 채팅’에 붙여넣어 컴퓨터에서 열어도 돼요.** | `web.md` §5.1. `loginSectionBody`는 목업 문장에서 `sameAccount` 부분을 뺐고 `mobileHint`와 함께 (e) 묶음 C가 지었다 |
 | (신설, (e)) 읽기 페이지: `helpIntro`·`helpToc` | — | `helpIntro` **화면이 앱과 다르면 앱을 업데이트해 주세요.**(`/help` 첫 문단, 웹이 앱보다 새로울 수 있다) / `helpToc` **차례**(절 목록 `nav`의 이름) | `web.md` §10 |
 | (신설, (e)) `/privacy` 본문(옛 deck 키 privacy.*) — **사이트 개편으로 deck에서 지웠다**: 본문 원천은 `site/legal/privacy.md`(합쇼체, 절 앵커, 기간 숫자는 `{{상수}}` 자리표시를 생성기가 `markup.ts` `CONSTS`로 채운다, ADR-0034·0039). 운영 주체는 ‘개인 개발자’, 연락처는 메일(ADR-0041) | — | (원천 파일 참조) | `web.md` §10, `G-PRIVACY-R17`, vitest `reading.test.ts`가 "화면 숫자 = 상수"를 본다 |
 | (신설, ①-3) 편집자 위임 Worker 문구(`delegation.md` §5·§7.3) | — | `myChannel` **내 채널** / `leaveDelegation` **편집자 그만두기** / `invite.title` **‘{owner}’ 채널이 영상 받기를 맡기려고 해요** / `invite.body` **치지직으로 로그인하면 이 채널의 편집자가 되고, 앱에서 이 채널의 영상과 클립을 받을 수 있어요. 받은 영상은 내 컴퓨터에만 저장돼요.** / `invite.consent.use` **허가 확인과 ‘내 기기’ 표시, ‘{owner}’ 채널의 편집자 목록에만 써요.** / `invite.scope.revoke`(사이트 개편에서 옮김) **편집자는 언제든 그만둘 수 있고, 채널 주인도 언제든 뺄 수 있어요.** / `invite.confirm.title` **‘{owner}’ 채널의 편집자가 될까요?** / `invite.confirm.owner` **맡기는 채널** / `invite.confirm.body` **편집자가 되면 앱에서 ‘{owner}’ 채널의 영상과 클립을 받을 수 있어요.** / `invite.confirm.body2` **내 채널 이름이 ‘{owner}’ 채널의 편집자 목록에 보여요. 언제든 그만둘 수 있어요.** / `invite.accept` **편집자 되기** / `invite.own.title` **내 채널의 초대 주소예요** · `invite.own.body` **이 주소는 편집자에게 보내 주세요.** / `invite.gone.title` **초대 주소가 만료됐어요** · `invite.gone.body` **채널 주인에게 새 초대 주소를 받아 주세요.** / `invite.full.title` **지금은 더 맡을 수 없어요** · `invite.full.body` **채널 주인이나 관리자에게 알려 주세요.** / `inviteDone.title` **‘{owner}’ 채널의 편집자가 됐어요** / `inviteDone.body` **이제 앱에서 ‘{owner}’ 채널의 영상 주소를 붙여넣으면 받을 수 있어요.** / `inviteDone.refresh` **앱이 이미 열려 있다면 영상 카드의 [다시 불러오기]를 눌러 주세요.** / `inviteDone.desktop` **앱은 컴퓨터에서 설치해요.** / `inviteDone.otherAccount` **다른 계정으로 하려 했다면 아래에서 그만둔 뒤 처음 화면과 네이버에서 로그아웃하고, 채널 주인에게 새 초대 주소를 받아 주세요.** / flash `delegationLeft` **편집자를 그만뒀어요. 받던 영상은 끝까지 받아요.** · `inviteOwn` **내 채널의 초대 주소예요. 편집자에게 보내 주세요.** · `inviteFull` **지금은 더 맡을 수 없어요. 채널 주인이나 관리자에게 알려 주세요.** · `inviteGone` **초대 주소가 만료됐어요. 채널 주인에게 새 초대 주소를 받아 주세요.** · `alreadyEditor` **이미 이 초대를 보낸 채널의 편집자예요.** / 거부 페이지 `doneDenied.invite` **초대는 기록해 뒀어요. 관리자가 허가하면 ‘{owner}’ 채널의 편집자가 돼요.** / 관리 꼬리표 `invitedBy` **초대 받음 · ‘{owner}’** / 처리방침 편집자 절(옛 privacy.editors.*)은 `site/legal/privacy.md` `{#editors}`로 옮겼다 / (Codex 반영, worker.md 106 (차)) 거부 페이지 옛 `doneDenied.cancelHint`(사이트 개편 5회차에 `doneDenied.wrongAccount.*` 순서 묶음 **다른 채널로 로그인했다면** → 초대 취소 · 네이버 로그아웃 · 새 초대 주소로 바꿨다. 이유별 초대 줄 `doneDenied.inviteDaily`·`.inviteBlocked`) · 버튼 `cancelInvite` **초대 취소**(테두리) / flash `inviteCancelled` **초대를 취소했어요. 채널 주인에게 새 초대 주소를 받아 주세요.** / `invite.unavailable.title` **지금은 초대 주소를 열 수 없어요**(본문 `retryLater.body`, 배포 창) | §3.1·§6.4·§8(변수 뒤 조사 없음), §19-26 |
@@ -863,3 +868,4 @@
 29. **사이트 개편 2회차 Worker 문구(web.md §15-47).** 지운 키: `helpToc`(목차 제목은 `tocTitle` 하나), `winSmartScreen`(Windows 단계는 도움말 원천 `help/install-windows.md`의 번호 목록을 그대로 그린다). 바뀐 값: `licensesTitle` ‘라이선스’(앱 자체는 오픈소스가 아니라 ‘오픈소스 라이선스’라 부르지 않는다), `licenseLabel` ‘적용 라이선스’(DC11: 제목과 같은 값), `auditTitle` ‘관리 기록’, `confirmDisallow.title` ‘채널 차단 확인’·`invite.confirm.title` 명사형, `channelIdHelp`·`badChannelId`는 `~` 없이 ‘숫자와 영문 소문자 a·b·c·d·e·f’, `consent.terms`는 시행일을 받는 함수, `invitedBy` ‘초대받음’, `savedFile` ‘파일_이름’. 새 키: `none`·`flashRegion` ‘알림’·`noticeRegion` ‘공지’·`adminRevokeA11y`·`meAccess`·`meDelete`(본인 확인은 ‘확인 값’, DC8 ‘코드’ 금지)·`meEditors.colSince`·`landing.faqMore` ‘답 전체 보기’·`afterInstallOpen`·`osCardsTitle` ‘운영체제 고르기’·`confirmDisallow.eraseTitle`·`eraseKept`·`eraseLink`·`doneDenied.auto`·`autoLink`. 웹 본문의 요청 끝맺음 `주세요`는 모두 `~하세요`로 맞췄다(D44).
 30. **사이트 개편 3회차 Worker 문구(web.md §15-48).** 바뀐 값: `autoCapLabel`·`badCap` ‘하루 자동 허가 수’, `deniedTitle`·`deniedEmpty` ‘거부 기록’, `meDelete.effect`는 남는 차단 기록을 약관·처리방침·문서와 같은 문장(copy.ts의 상수 ERASE_KEEPS가 원천이 아니라 문장 일치를 `reading.test`가 본다)으로, `invite` 완료 제목 ‘‘X’ 채널의 편집자 등록 완료’, `tocBack` ‘목차 보기’, `ogDescription`·바닥글 비공식 표기 ‘네이버·치지직이 만들거나 보증하지 않은’, `licensesIntro`. 새 키: `thirdPartyTitle`·`thirdPartyIntro`·`thirdPartySynthNote`·`thirdPartySynth`·`thirdPartyOther`·`thirdPartySummary`(/licenses의 앱에 들어간 그 밖의 오픈소스). 지운 키: `macXattr`(설치 명령은 도움말 원천 한 곳).
 31. **로그인 화면 문구(UI 개편 M11, DC-83·DC-84, ADR-0073·ADR-0074, app.md 구현 중 변경 164).** 지운 키: `auth.pending.remaining`(남은 시간 줄 삭제 — 2026-10-10에 받아들인 문구 여덟 중 하나였지만 문구 모양만 받아들였고 상시 표시 결정은 아니었다), `auth.relogin.help`(60일 만료는 본문 없음, `loginLost`는 새 키 `auth.lost.body`), `auth.cancelled.title`(브라우저 쪽 취소는 첫 화면). 바뀐 값(확정 문구표 C-84-1·3·5·6·8): `auth.dailyLimit.title`·`.body`(하루 자동 허가 수, 다운로드로 읽히는 '받는 수' 제거 — 용어집 '하루에 새로 자동 허가하는 채널 수' 행), `auth.receiver.body`(내부 동작 설명 제거), `auth.reconnectFailed`(시도 시각 `{time}`, 패널 안 warning Notice 본문), `auth.blocked.body`('다른 채널로' → '다른 계정으로', 단추 `auth.otherAccount`와 같은 명사), `auth.revoked.body`·`auth.loginTimeout.body`(끝 문장 ' 다시 로그인해 주세요.' 삭제). 새 키: `auth.lost.body`(C-84-2), `auth.reconnect.help`(C-84-4). `toast.browserOpenFailed`는 문자열 그대로 패널 안 danger Notice 본문으로 쓴다(키 접두는 결정 없음, 2부 M27-3). 강제: `design-copy` DC12(C-84-1 `auth.dailyLimit.*`에 '받'·'다운로드' 0, C-84-6 `auth.*`에 '다른 채널로 로그인' 0).
+32. **차단 화면 본문(UI 개편 M12 리뷰, 문구표 부록 E-2, app.md 구현 중 변경 178).** 바뀐 값: `auth.blocked.body` **관리자가 이 채널의 사용을 막았어요. 관리자에게 채널 이름을 알려 주세요.** — 다른 계정이라는 길은 바로 아래 단추 `auth.otherAccount`와 그 조건 문장 `auth.otherAccount.help`가 말하므로 본문은 원인과 단추로 할 수 없는 길(관리자에게 알리기)만 둔다(한 화면에 「다른 계정으로 로그인」 세 번 → 두 번). 31의 C-84-6('다른 계정으로', 단추와 같은 명사)은 본문에서 그 말이 빠지며 거둬진다. 강제: `auth.test` E-2(차단 화면에서 '다른 계정'을 담은 글 = 단추 + 조건 문장 둘).

@@ -19,5 +19,6 @@ import { t, type CopyKey, type CopyVars } from '../src/lib/copy/ko';
 export function tRegex(key: CopyKey, vars: CopyVars = {}): RegExp {
   const text = t(key, vars);
   const escaped = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\\\{\w+\\\}/g, '.+?');
-  return new RegExp(escaped);
+  // 화면은 조각 구분 ' · '의 앞 공백을 U+00A0으로 그린다(keepSepWithPrev, UI 개편 MG1): 그 자리는 공백 종류를 가리지 않는다
+  return new RegExp(escaped.replace(/ · /g, '\\s· '));
 }

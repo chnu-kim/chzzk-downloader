@@ -11,7 +11,7 @@
   // 새 버전(UI 개편 DC-64 ②): [지금 업데이트] + [×](이번 실행만), [나중에] 없음. 바뀐 점은 기본 접힘(DC-22).
   // 실패(UI 개편 DC-65 R65-1·R65-2): 두 칸(제목 + 본문 `common.keepUsing`) + 해결 동작 하나 + [×]. 서명 확인 실패는 danger(낭독은 alert).
   import { t } from '../../copy/ko';
-  import { updateNoteLines } from '../../format/display';
+  import { keepSepWithPrev, updateNoteLines } from '../../format/display';
   import Notice from '../ui/Notice.svelte';
   import ProgressBar from '../ui/ProgressBar.svelte';
   import UpdateNotes from './UpdateNotes.svelte';
@@ -67,7 +67,8 @@
   {#if failedMode}
     {t('common.keepUsing')}
   {:else if mode === 'progress'}
-    <span id={progressId} class="progress-text">{progressText}</span>
+    <!-- 가운뎃점을 앞 조각에 붙여 그린다(감길 때 줄 앞에 오지 않게, MG1). 막대 valuetext·라이브 영역은 원래 글 -->
+    <span id={progressId} class="progress-text">{progressText == null ? null : keepSepWithPrev(progressText)}</span>
     <div class="update-progress"><ProgressBar value={progressValue} valuetext={progressValue === null ? (progressText ?? undefined) : undefined} labelledby={progressId} /></div>
   {:else}
     {t('update.banner', { version })}

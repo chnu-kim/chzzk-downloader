@@ -279,7 +279,8 @@ describe('UrlBar', () => {
     expect(screen.queryByText(/만료됐어요/)).toBeNull();
   });
 
-  it('불러오기 오류는 꺼진 채 실패한 뒤 켜도 만료됐다고 하지 않고 [다시 시도]를 낸다', async () => {
+  // M12 리뷰 D3: 본문 '켠 네이버 로그인 정보로 다시 불러와 주세요.'와 같은 이름의 [다시 불러오기]이고, 누르면 같은 주소를 다시 불러온다
+  it('불러오기 오류는 꺼진 채 실패한 뒤 켜도 만료됐다고 하지 않고 [다시 불러오기]를 낸다', async () => {
     settings.dto = { ...settingsDto, naverCookiesSaved: true, useNaverCookies: false };
     vi.mocked(api.resolve).mockRejectedValue(appError('authRequired', { stage: 'resolve' }));
     const user = userEvent.setup();
@@ -287,8 +288,13 @@ describe('UrlBar', () => {
     await user.type(urlInput(), 'https://chzzk.naver.com/video/1234567{Enter}');
     await screen.findByRole('alert');
     settings.dto = { ...settingsDto, naverCookiesSaved: true, useNaverCookies: true };
-    await waitFor(() => expect(screen.getByRole('button', { name: t('action.retry') })).toBeInTheDocument());
+    const again = await screen.findByRole('button', { name: t('action.reresolve') });
+    expect(screen.queryByRole('button', { name: t('action.retry') })).toBeNull();
     expect(screen.queryByText(/만료됐어요/)).toBeNull();
+    expect(api.resolve).toHaveBeenCalledTimes(1);
+    await user.click(again);
+    await waitFor(() => expect(api.resolve).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.resolve).mock.calls[1][0]).toBe(vi.mocked(api.resolve).mock.calls[0][0]);
   });
 
   it('불러오기 오류의 detail은 자세히 안에 접혀 있고 알림 낭독에 섞이지 않는다', async () => {
@@ -1013,6 +1019,7 @@ describe('구간 받기(ResolveCard, range-editor.md)', () => {
     await waitFor(() => expect(api.enqueue).toHaveBeenCalledTimes(1));
     expect('range' in lastEnqueueArg()).toBe(false);
     expect('range' in lastCheckArg()).toBe(false);
+    expect('durationSecs' in lastCheckArg()).toBe(false);
   });
 
   it('구간을 적용하면 checkOutput과 enqueue가 같은 range를 쓰고 카드 구간 줄이 값을 보인다', async () => {
@@ -1021,6 +1028,8 @@ describe('구간 받기(ResolveCard, range-editor.md)', () => {
     expect(editButton().closest('.fieldrow')).toHaveTextContent(`0:10:00~0:20:00 · 길이 0:10:00`);
     expect(rangeClearButton()).toBeInTheDocument();
     await waitFor(() => expect(lastCheckArg().range).toEqual({ startMs: 600000, endMs: 1200000 }));
+    // DC-42 T42.4: 구간이면 셸이 이름 끝을 같은 길이로 내리도록 meta 길이를 함께 보낸다(구간 없으면 보내지 않는다, 위 시험)
+    expect(lastCheckArg().durationSecs).toBe(resolved().meta.durationSecs);
     await settle();
     await user.click(await downloadButton());
     await waitFor(() => expect(api.enqueue).toHaveBeenCalledTimes(1));
@@ -1110,6 +1119,10 @@ describe('구간 받기(ResolveCard, range-editor.md)', () => {
     expect(editButton()).toHaveFocus();
     expect(editButton().closest('.fieldrow')).toHaveTextContent(t('range.summaryWhole.label'));
     expect(say).toHaveBeenCalledWith(t('range.cleared.body'));
+    // T42.3: 알림 1회·확인 대화상자 0(neutral, 되돌리기 없음)
+    expect(say.mock.calls.filter((c) => c[0] === t('range.cleared.body'))).toHaveLength(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     await waitFor(() => expect('range' in lastCheckArg()).toBe(false));
     await settle();
     await user.click(await downloadButton());
@@ -2362,7 +2375,7 @@ describe('구간 편집 흐름(ResolveCard + RangeEditor 통합, range-editor.md
     await openRewindPlayer({ meta: { ...base.meta, durationSecs: null } });
     expect(screen.queryAllByRole('slider')).toHaveLength(0);
     await loadMeta(599.6);
-    expect(screen.getAllByRole('slider')).toHaveLength(2);
+    expect(screen.getAllByRole('slider').filter((e) => e.hasAttribute('data-side'))).toHaveLength(2);
     await key(thumb(t('range.start')), 'ArrowRight');
     await key(thumb(t('range.end')), 'End');
     expect(rangeEndInput()).toHaveValue('');

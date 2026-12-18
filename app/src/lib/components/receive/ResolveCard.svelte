@@ -281,7 +281,7 @@
           content: view.content,
           qualityId: q.id,
           expectedKind: view.playbackKind,
-          ...(r ? { range: r } : {}),
+          ...(r ? { range: r, durationSecs: view.meta.durationSecs } : {}),
         });
         if (latestKey !== k) return;
         check = c;

@@ -172,7 +172,7 @@ test.describe('T18.5 앱 화면(forced): 뒤집기 글자 자리·오류 글 간
     expect(r.dy).toBeLessThanOrEqual(0.5);
     // 오류 동안 띠 없음·도움말 남음(DC-18 ④)
     await expect(dialog.locator('.band')).toHaveCount(0);
-    await expect(dialog.getByText(t('range.help'))).toBeVisible();
+    await expect(dialog.getByText(t('range.help.unknown'))).toBeVisible();
   });
 });
 

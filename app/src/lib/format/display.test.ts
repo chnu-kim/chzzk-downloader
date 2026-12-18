@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanDisplayText, clipGraphemes, updateNoteLines } from './display';
+import { cleanDisplayText, clipGraphemes, keepSepWithPrev, updateNoteLines } from './display';
 
 describe('cleanDisplayText: 외부 이름 위생', () => {
   it('방향 제어(RLO)·ZWSP·BOM·소프트하이픈을 지운다', () => {
@@ -57,5 +57,16 @@ describe('updateNoteLines: 업데이트 바뀐 점(셸 clean_notes와 같은 순
     expect(updateNoteLines('\uFEFFa\u202Eb\u200Bc\u00ADd\t')).toEqual(['abcd']);
     expect(updateNoteLines('a\tb')).toEqual(['a b']);
     expect(updateNoteLines('<b>x</b>\n[a](https://x.invalid)')).toEqual(['<b>x</b>', '[a](https://x.invalid)']);
+  });
+});
+
+describe('keepSepWithPrev: 조각 구분 가운뎃점을 앞 조각에 붙인다(UI 개편 MG1)', () => {
+  it('가운뎃점 앞 공백만 줄바꿈 없는 공백으로, 뒤 공백은 그대로(줄은 뒤에서 바뀐다)', () => {
+    expect(keepSepWithPrev('업데이트 받는 중 · 45%')).toBe('업데이트 받는 중\u00a0· 45%');
+    expect(keepSepWithPrev('받는 중 · 1.0GB / 2.0GB · 약 3분 남음')).toBe('받는 중\u00a0· 1.0GB / 2.0GB\u00a0· 약 3분 남음');
+  });
+  it('조각 구분이 아닌 붙여 쓴 가운뎃점·구분 없는 글은 바꾸지 않는다', () => {
+    expect(keepSepWithPrev('네이버·치지직')).toBe('네이버·치지직');
+    expect(keepSepWithPrev('설치하고 다시 시작하는 중')).toBe('설치하고 다시 시작하는 중');
   });
 });

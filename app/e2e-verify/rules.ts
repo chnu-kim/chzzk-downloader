@@ -13,7 +13,7 @@ import { tRegex } from '../e2e/copy';
  *   숫자를 품은 문장·행이라 좁은 폭에서 감기는 것이 정상이다(코드 확인: LoginView·AboutSection)
  * - 말줄임(text-overflow: ellipsis)이 걸린 요소는 의도한 잘림(foundations §3.5)이라 잘림·넘침을 세지 않는다(감김만 본다).
  *   1차 실행 표본: 작업 행 상태 줄 `span.job-status.num`(nowrap + ellipsis)이 spill로 잡혔다 → 오탐
- * - 작업 행 상태 줄 `span.job-status.num`은 빼낸다: UI 개편 DC-56 R56-1로 상태 줄·막힌 이유는 말줄임 없이 줄을 바꾸는 것이 명세다(ADR-0311)
+ * - 작업 행 상태 줄 `span.job-status.num`은 빼낸다: UI 개편 DC-56 R56-1로 상태 줄·막힌 이유는 말줄임 없이 줄을 바꾸는 것이 명세다(ADR-0087)
  * - `.editor-now`·`.editor-total`·`.tick-label`: 편집기 시각 표기(nowrap 규칙, ui.css)
  * - `[role=menuitem]`·`[role=tab]`: 메뉴 항목·탭 라벨
  */
@@ -44,9 +44,9 @@ export const TARGETS = [
 ].join(', ');
 
 /**
- * 속성이 아니라 영역으로 나뉘는 상태(state/region-same). inside·outside 가운데 점의 실제 칠한 면 색이 1.1:1 미만이면 구별 안 됨.
+ * 속성이 아니라 영역으로 나뉘는 상태(state/region-same). inside·outside 가운데 점의 실제 칠한 면 색이 1.1:1(forced는 3:1, UI 개편 M16 T46.1) 미만이면 구별 안 됨.
  * row가 있으면 세로 위치는 그 줄의 가운데다(inside·outside는 가로 범위만 준다).
- * - 타임라인 고른 구간: 안쪽은 트랙(.lane) 그대로, 밖은 흐림 막(.dim)이 덮는다(EditorTimeline.svelte). DF-23
+ * - 타임라인 고른 구간: 안쪽은 트랙(.lane) 그대로, 밖은 흐림 막(.dim)이 덮는다(EditorTimeline.svelte). forced는 흐림 대신 안쪽 칠(.fill-in Highlight)·바깥 Canvas(DC-46 ①). DF-23
  */
 /**
  * 화면에 한 번만 보여야 하는 문구(copy/dup-visible, UI 개편 M14 DC-04 ④ T04.9). 근거: DC-04 ④ "보이는 account.offline은 화면에 1개 이하"(DF-48 두 번).
@@ -100,3 +100,12 @@ export function applyAllow(f: Finding, scene: string, cond: string): Finding {
   );
   return hit ? { ...f, allowed: hit.reason } : f;
 }
+
+/** axe best-practice `heading-order`를 더 켜는 장면(UI 개편 DC-23 T23.4: 빈 상태 panel 제목 단계 = 담은 섹션 + 1) */
+export const HEADING_ORDER_SCENES = ['home-first', 'home-cleared'];
+
+/**
+ * 카드·불러오는 중·불러오기 오류가 떠 있고 목록이 빈 장면: 빈 상태는 (b) inline 한 줄이고 3단계(ol.steps)가 없어야 한다
+ * (UI 개편 DC-23 23-2 (b), T23.6). 장면 단언 layout/empty-kind
+ */
+export const EMPTY_B_SCENES = ['card-watch-idle', 'card-worst', 'home-loading'];

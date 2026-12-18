@@ -12,7 +12,8 @@ export const NOTICE_VARIANT = ['inline', 'banner', 'row', 'toast'] as const;
 export const SURFACE_VARIANT = ['group', 'card'] as const;
 export const DISCLOSURE_VARIANT = ['section', 'inline', 'group'] as const;
 export const RADIO_GROUP_VARIANT = ['list', 'inline'] as const;
-export const EMPTY_STATE_VARIANT = ['inline', 'panel', 'page'] as const;
+/** 빈 상태 변형 둘(UI 개편 DC-23 23-1: 쓰는 곳 없던 page를 뺐다) */
+export const EMPTY_STATE_VARIANT = ['inline', 'panel'] as const;
 export const SKELETON_VARIANT = ['line', 'title', 'control', 'row', 'select', 'switch'] as const;
 export const PAGE_CONTAINER_VARIANT = ['content', 'reading'] as const;
 /** Menu 트리거 모양(prop 이름은 trigger). 글자 트리거('text')는 계정 메뉴와 함께 없앴다(DC-03 ⑤) */
@@ -25,7 +26,8 @@ export const DIALOG_OPENER = ['user', 'app'] as const;
 export const TONE = ['info', 'success', 'warning', 'danger'] as const;
 export const SIZE = ['sm', 'md', 'lg'] as const;
 export const KIND = ['vod', 'clip', 'rewind', 'live', 'adult'] as const;
-export const PROGRESS_STATE = ['active', 'paused', 'failed', 'waiting'] as const;
+/** 진행 막대 채움 색 = 작업 상태(UI 개편 DC-19 ②). 연결 대기·새로 받기는 받는 중(active)이다: 단계는 상태 줄 글이 가른다(① waiting 폐지) */
+export const PROGRESS_STATE = ['active', 'paused', 'failed'] as const;
 // 배너 자리 모양(UI 개편 DC-25 ③): 톤-동작 수(link = 도움말 링크 하나)-✕ 유무. AppBanners가 실제로 쓰는 모양만(`bannerShape`, lib/banners.ts).
 // 갤러리 견본이 값마다 하나씩 있다(design-gallery)
 export const BANNER_SHAPE = ['danger-2-close', 'danger-1-close', 'warning-1-close', 'warning-1-noclose', 'warning-link-close', 'info-1-close', 'info-1-noclose'] as const;
@@ -35,7 +37,7 @@ export type BannerShape = (typeof BANNER_SHAPE)[number];
 export const BOOLEAN_PROPS = ['disabled', 'open', 'loading', 'required', 'readonly', 'invalid'] as const;
 
 /** 글자 없는 아이콘 버튼에 쓸 수 있는 모양(foundations §9 표가 원천, DX23·DI7·DP5) */
-export const ICON_BUTTON_ICONS = ['x', 'ellipsis', 'chevron-down', 'chevron-up', 'chevron-left', 'chevron-right', 'eye', 'eye-off', 'arrow-left', 'settings', 'scan', 'flag-triangle-left', 'flag-triangle-right', 'skip-back', 'skip-forward', 'rewind', 'fast-forward', 'play', 'pause'] as const;
+export const ICON_BUTTON_ICONS = ['x', 'ellipsis', 'chevron-down', 'chevron-up', 'chevron-left', 'chevron-right', 'eye', 'eye-off', 'arrow-left', 'settings', 'scan', 'skip-back', 'skip-forward', 'rewind', 'fast-forward', 'play', 'pause', 'volume-2', 'volume-x'] as const;
 
 export type ButtonVariant = (typeof BUTTON_VARIANT)[number];
 export type LinkVariant = (typeof LINK_VARIANT)[number];

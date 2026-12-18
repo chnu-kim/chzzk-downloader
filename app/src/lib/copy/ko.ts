@@ -85,7 +85,8 @@ export const ko = {
   'range.end': '끝 시각',
   'range.fromBegin': '처음부터',
   'range.toEnd': '끝까지',
-  'range.help': '앞뒤로 몇 초 더 받을 수 있어요.',
+  'range.help': '앞뒤로 {margin}쯤 더 다운로드될 수 있어요.',
+  'range.help.unknown': '앞뒤로 몇 초 더 다운로드될 수 있어요.',
   'range.chip': '{start}~{end}',
   'range.chipToEnd': '{start}~',
   'range.length.label': '구간 길이: {length}',
@@ -109,7 +110,7 @@ export const ko = {
   'rangeEditor.apply.label': '구간 적용하기',
   'rangeEditor.timeline.title': '타임라인',
   'rangeEditor.timeline.help': '휠로 앞뒤로 움직이고 {mod}+휠로 확대해요.',
-  'rangeEditor.timeline.keys': '{zoomIn}·{zoomOut} 키나 눈금 두 번 누르기로 확대·축소하고 {fit} 키로 전체를 봐요.',
+  'rangeEditor.timeline.keys': '{zoomIn} 키나 눈금 두 번 누르기로 확대하고, {zoomOut} 키로 축소하고, {fit} 키로 전체를 봐요.',
   'rangeEditor.track.video.label': '영상',
   'rangeEditor.track.audio.label': '소리',
   'rangeEditor.fit.label': '전체 보기',
@@ -122,6 +123,9 @@ export const ko = {
   'rangeEditor.back.label': '{n}초 뒤로 가기',
   'rangeEditor.forward.label': '{n}초 앞으로 가기',
   'rangeEditor.now.label': '지금 위치: {time}',
+  'rangeEditor.mute.label': '소리 끄기',
+  'rangeEditor.position.label': '지금 위치',
+  'rangeEditor.position.value': '{current} / {total}',
   'shortcut.hint.label': '{label}({key})',
   'rangeEditor.uncoupled.body': '이 영상은 타임라인과 칸으로만 구간을 고를 수 있어요.',
   'rangeEditor.noLength.body': '영상 길이를 몰라 타임라인을 그릴 수 없어요. 영상을 보면 타임라인이 나와요.',
@@ -171,6 +175,8 @@ export const ko = {
   'list.group.queued': '대기 중 {n}',
   'list.group.stopped': '받다 만 {n}',
   'list.group.finished': '완료 {n}',
+  // 접힌 완료 그룹 펼침 단추의 숨은 개수(접힌 동안만, UI 개편 DC-53 R53-3 C-53-1)
+  'list.group.hiddenCount': '{n}개 더 보기',
   // 주어 낱말은 `settings.keepAwake`와 같은 '컴퓨터'(UI 개편 DC-58, design-copy가 확인한다)
   'power.keepingAwake': '다운로드하는 동안 컴퓨터가 잠들지 않아요',
 
@@ -208,6 +214,8 @@ export const ko = {
   'job.phase.recording': '녹화 중',
   'job.live.running': '녹화 중 · {span} · {received}',
   'job.live.gaps': '놓친 조각 {n}',
+  // 놓친 조각 풀이(녹화 행 본문 줄, 놓친 조각 ≥ 1일 때만, UI 개편 DC-19 ⑦ C-19-1)
+  'job.live.gaps.help': '연결이 끊긴 동안의 방송 일부가 녹화에서 빠졌어요.',
   'job.live.stopping': '녹화를 마치는 중',
   'job.live.partial.body': '방송이 끊겨 이어 붙일 수 없어요. 이어받기를 누르면 받은 부분까지 저장해요.',
   'job.live.end.ended.body': '방송이 끝나 녹화를 마쳤어요.',
@@ -226,7 +234,6 @@ export const ko = {
   'job.resumedFrom': '{size}부터 이어받음',
 
   // 접근성 라벨 합성(content.md §10): 대상 먼저, 동작 뒤. 템플릿 안 합성 금지
-  'a11y.progress': '{percent}퍼센트 받았어요. {remaining}',
   'a11y.more': '‘{title}’ 더 보기',
   'a11y.jobStatus': '‘{title}’: {status}',
   'a11y.jobProgress': '‘{title}’: {status}, {percent}퍼센트',
@@ -439,7 +446,7 @@ export const ko = {
   'auth.dailyLimit.body': '오늘의 하루 자동 허가 수가 다 찼어요. 한국 시간 자정이 지난 뒤 [다시 시도]를 눌러 주세요.',
   'auth.dailyLimit.editorHint': '초대 주소를 열었다면 다음에 로그인할 때 편집자가 돼요.',
   'auth.blocked.title': '사용이 막힌 채널이에요',
-  'auth.blocked.body': '관리자가 이 채널의 사용을 막았어요. 다른 계정으로 로그인하거나 관리자에게 채널 이름을 알려 주세요.',
+  'auth.blocked.body': '관리자가 이 채널의 사용을 막았어요. 관리자에게 채널 이름을 알려 주세요.',
   'auth.removed.title': '사용 허가가 더 이상 없어요',
   'auth.removed.body': '계속 쓰려면 관리자에게 문의해 주세요.',
   'auth.loginTimeout.title': '로그인 시간이 지났어요',
@@ -495,6 +502,8 @@ export const ko = {
   'help.editors.title': '다른 채널의 영상 받기',
   // 엔진 오래됨 배너의 도움말 주제(UI 개편 DC-66 ①, 문구표 C-66-3)
   'help.engine.title': '화면 일부가 다르게 보일 때',
+  'help.report.title': '문제를 보고할 때',
+  'help.loginDenied.title': '로그인이 거부될 때',
 
   'update.banner': '새 버전이 있어요: {version}',
   'update.install': '지금 업데이트',
@@ -534,6 +543,32 @@ export const ko = {
 
 export type CopyKey = keyof typeof ko;
 export type CopyVars = Record<string, string | number>;
+
+/** 문구를 자리표시 경계에서 나눈 조각. `slot`이 있으면 그 자리의 값이다(호출부가 kbd 칩 같은 요소로 그린다) */
+export interface CopyPart {
+  text: string;
+  slot?: string;
+}
+
+/**
+ * `t`와 같은 치환을 하되 결과를 조각으로 돌려준다(UI 개편 M15 DC-47 ④: 키 이름마다 kbd 칩 하나).
+ * 조각의 글자를 이으면 `t(key, vars)`와 같다. 값이 없는 자리표시는 글자 그대로 남는다
+ */
+export function tParts(key: CopyKey, vars: CopyVars): CopyPart[] {
+  const s: string = ko[key];
+  const out: CopyPart[] = [];
+  let last = 0;
+  for (const m of s.matchAll(/\{(\w+)\}/g)) {
+    const name = m[1];
+    if (!(name in vars)) continue;
+    const at = m.index ?? 0;
+    if (at > last) out.push({ text: s.slice(last, at) });
+    out.push({ text: String(vars[name]), slot: name });
+    last = at + m[0].length;
+  }
+  if (last < s.length) out.push({ text: s.slice(last) });
+  return out;
+}
 
 /** 문구를 꺼내 `{name}` 자리를 채운다. 값이 없는 자리는 그대로 둔다(빠진 값이 눈에 띄게). */
 export function t(key: CopyKey, vars?: CopyVars): string {

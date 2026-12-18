@@ -3,20 +3,23 @@
   // 키보드: 행 사이 위·아래(roving tabindex), Space 일시정지·이어받기, Enter 기본 동작, Delete 지우기·취소(§8 단축키).
   import { onDestroy, tick, untrack } from 'svelte';
   import type { JobDto, JobId } from '../../bindings';
-  import { t } from '../../copy/ko';
+  import { t, type CopyKey } from '../../copy/ko';
+  import { formatCount } from '../../format/duration';
   import {
     deleteAction,
     enterAction,
+    FOLD_PREVIEW_COUNT,
+    hiddenCount,
     jobBlock,
     jobButtons,
     queueAhead,
-    shownJobs,
     spaceAction,
     type JobAction,
   } from '../../jobs';
   import { auth } from '../../stores/auth.svelte';
   import { jobs } from '../../stores/jobs.svelte';
   import { power } from '../../stores/power.svelte';
+  import { resolver } from '../../stores/resolve.svelte';
   import { settings } from '../../stores/settings.svelte';
   import OverwriteDialog from '../app/OverwriteDialog.svelte';
   import Button from '../ui/Button.svelte';
@@ -47,13 +50,27 @@
   );
 
   /**
-   * 빈 상태 두 종류(J13). 기록이 없으면 첫 실행 안내, 있으면(비운 뒤) 한 줄이다: 비운 뒤에 첫 실행 안내를
-   * 되풀이하면 거짓이 된다(patterns.md §2.4). 설정을 아직 모르면 아무것도 그리지 않는다(로딩 중에 "없음"을 먼저 보이지 않는다).
+   * 빈 상태 종류(J13, UI 개편 DC-23 23-2). (a) 기록이 없으면 첫 실행 안내(제목 + 범위 줄 + 3단계), (c) 있으면(비운 뒤) 한 줄이다:
+   * 비운 뒤에 첫 실행 안내를 되풀이하면 거짓이 된다(patterns.md §2.4). (b) 카드·불러오는 중·불러오기 오류가 떠 있으면 기록이 없어도
+   * 한 줄이다: 바로 위에서 받기가 진행 중인데 "주소를 복사해 주세요"부터 다시 말하지 않는다. 카드를 닫고 기록이 없으면 (a)로 돌아간다.
+   * 설정을 아직 모르면 아무것도 그리지 않는다(로딩 중에 "없음"을 먼저 보이지 않는다).
    */
   const emptyKind = $derived.by(() => {
     const dto = settings.dto;
     if (!jobs.ready || jobs.groups.length > 0 || !dto) return null;
+    if (!resolver.idle) return 'cleared';
     return dto.recentVods.length === 0 && dto.lastUrl == null ? 'first' : 'cleared';
+  });
+
+  /**
+   * 첫 실행 안내의 범위 줄(DC-23 23-2 (d)). 로그인 상태를 처음 안 렌더(`auth.status !== null`, 상태 종류 무관)의 맡은 채널 유무로
+   * 한 번 정하고 이 화면에 있는 동안 바꾸지 않는다(확인 중 → 로그인됨 변화는 다음 진입 때). 끝내 모르면 범위 줄이 없다
+   */
+  let scopeKey = $state<CopyKey | null>(null);
+  $effect.pre(() => {
+    const status = auth.status;
+    if (status == null || untrack(() => scopeKey) != null) return;
+    scopeKey = status.delegatedChannels.length > 0 ? 'list.empty.scopeDelegated' : 'list.empty.scope';
   });
 
   function itemEl(id: JobId): HTMLElement | null {
@@ -173,13 +190,14 @@
   const NAV_KEYS = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End']);
 
   /**
-   * 행 안에서 온 키 중 행 이동으로 받을 것: 단추·IconButton·메뉴 트리거에서 누른 ↑↓·Home·End.
+   * 행 안에서 온 키 중 행 이동으로 받을 것: 단추·IconButton·메뉴 트리거·도움말 링크에서 누른 ↑↓·Home·End.
    * 펼친 메뉴 안(메뉴가 자기 ↑↓를 쓴다)·글 입력칸·이미 처리된 키는 받지 않는다. ←·→는 어디서도 무동작이다
    */
   function innerNav(e: KeyboardEvent): boolean {
     const el = e.target as HTMLElement | null;
     if (!NAV_KEYS.has(e.key) || e.defaultPrevented || !el) return false;
-    return el.tagName === 'BUTTON' && !el.closest('[role="menu"]');
+    // 행 안 L2 도움말 링크(role=link, M12 리뷰 D1)도 단추와 같이 ↑↓로 이웃 행에 간다
+    return (el.tagName === 'BUTTON' || el.getAttribute('role') === 'link') && !el.closest('[role="menu"]');
   }
 
   function onkeydown(e: KeyboardEvent, job: JobDto) {
@@ -225,8 +243,10 @@
   }
 </script>
 
-{#snippet rows(list: readonly JobDto[])}
-  <ul class="job-list">
+{#snippet scopeLine()}{scopeKey ? t(scopeKey) : ''}{/snippet}
+
+{#snippet rows(list: readonly JobDto[], rest = false)}
+  <ul class={['job-list', rest && 'job-list-rest']}>
     {#each list as job (job.id)}
       <li>
         <JobItem
@@ -274,12 +294,13 @@
 
   {#if emptyKind === 'first'}
     <Surface variant="group">
+      <!-- 목록 제목(h2) 아래라 h3(DC-23 23-1). 범위 줄을 모르면(로그인 상태를 끝내 모름) 본문 문단이 없다 -->
       <EmptyState
         title={t('list.empty.title')}
+        heading="h3"
         steps={[t('list.empty.step1'), t('list.empty.step2'), t('list.empty.step3')]}
-      >
-        {(auth.status?.delegatedChannels.length ?? 0) > 0 ? t('list.empty.scopeDelegated') : t('list.empty.scope')}
-      </EmptyState>
+        children={scopeKey ? scopeLine : undefined}
+      />
     </Surface>
   {:else if emptyKind === 'cleared'}
     <EmptyState variant="inline">{t('list.cleared')}</EmptyState>
@@ -288,9 +309,23 @@
       {#each jobs.groups as group (group.id)}
         <section class="job-group" aria-labelledby={group.foldable ? undefined : `${uid}-${group.id}`}>
           {#if group.foldable}
-            <!-- 완료 11개부터 기본 접힘. 머리 줄이 토글이고, 접힌 동안은 최신 5개만, 펼치면 전부 같은 그룹 상자 안에 보인다 -->
-            <Disclosure variant="group" title={group.label} heading="h3" bind:open={jobs.finishedOpen}>
-              <Surface variant="group">{@render rows(shownJobs(group, jobs.finishedOpen))}</Surface>
+            <!-- 완료 11개부터 기본 접힘(DC-53 R53-3). 머리 줄이 토글이고 접힌 동안은 숨은 개수를 단추에 더한다. 최신 5개는 늘 보이는 줄이라
+                 펼침이 다루는 영역 밖이고, 나머지가 aria-controls 영역이다(닫히면 hidden, DC-22 22-1). 둘은 같은 그룹 상자 안에 있다 -->
+            {@const hidden = hiddenCount(group, jobs.finishedOpen)}
+            <Disclosure
+              variant="group"
+              title={group.label}
+              heading="h3"
+              note={hidden > 0 ? t('list.group.hiddenCount', { n: formatCount(hidden) }) : undefined}
+              bind:open={jobs.finishedOpen}
+            >
+              {#snippet frame(panel)}
+                <Surface variant="group">
+                  {@render rows(group.jobs.slice(0, FOLD_PREVIEW_COUNT))}
+                  {@render panel()}
+                </Surface>
+              {/snippet}
+              {@render rows(group.jobs.slice(FOLD_PREVIEW_COUNT), true)}
             </Disclosure>
           {:else}
             <div class="group-head">
@@ -396,12 +431,16 @@
   .job-list > li + li {
     border-top: 1px solid var(--separator);
   }
-  .job-list > li:first-child {
+  .job-list:not(.job-list-rest) > li:first-child {
     border-top-left-radius: var(--radius-group);
     border-top-right-radius: var(--radius-group);
   }
   .job-list > li:last-child {
     border-bottom-left-radius: var(--radius-group);
     border-bottom-right-radius: var(--radius-group);
+  }
+  /* 접힌 완료 그룹의 나머지 행(펼침 영역): 앞 목록의 마지막 행과도 1px 선으로 나뉜다 */
+  .job-list-rest > li:first-child {
+    border-top: 1px solid var(--separator);
   }
 </style>

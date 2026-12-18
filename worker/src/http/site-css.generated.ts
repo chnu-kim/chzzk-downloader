@@ -492,6 +492,11 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
 .disclosure-panel {
   padding: 0 var(--space-12) var(--space-12);
 }
+.disclosure-note {
+  white-space: nowrap;
+  font-weight: var(--weight-regular);
+  margin-inline-start: var(--space-4);
+}
 
 .actions {
   display: flex;
@@ -575,7 +580,7 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
 .empty {
   text-align: center;
 }
-.empty > h2 {
+.empty > .empty-title {
   margin: 0;
   font-size: var(--text-display);
   line-height: var(--leading-display);
@@ -600,14 +605,32 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   list-style: none;
   counter-reset: step;
 }
+.empty > .steps[data-layout="row"] {
+  flex-wrap: nowrap;
+}
+.empty > .steps[data-layout="row"] > li {
+  flex: none;
+  white-space: nowrap;
+}
+.empty > .steps[data-layout="column"] {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+}
 .empty > .steps > li {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-6);
+  min-width: 0;
+  text-align: start;
   counter-increment: step;
 }
 .empty > .steps > li::before {
   content: counter(step);
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -707,6 +730,26 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   font-size: var(--text-caption);
   line-height: var(--leading-caption);
   font-weight: var(--weight-regular);
+}
+
+.editor-mark-start {
+  margin-inline-end: var(--space-8);
+}
+.editor-mark-end {
+  margin-inline-start: var(--space-8);
+}
+.editor-now,
+.editor-total-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
+  font-variant-numeric: tabular-nums;
+}
+.editor-total-text {
+  color: var(--fg-muted);
+  text-align: end;
 }
 
 @media (forced-colors: active) {
@@ -2550,4 +2593,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "332366b7438f4ebd";
+export const SITE_CSS_HASH = "7192c2d119c7eded";

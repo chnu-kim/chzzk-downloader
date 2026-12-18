@@ -158,6 +158,83 @@ test.describe('고정 줄(DC-34)', () => {
     expect(await app.page.evaluate(() => document.querySelector<HTMLElement>('.main')!.style.getPropertyValue('scroll-padding-bottom'))).toBe('');
   });
 
+  // DF-31·T34.1(UI 개편 MG1): 키보드 포커스 스크롤이 문서 끝에서 멈춘 짧은 목록(빈 목록 한 줄)에서도 쉼 자리의 주소 줄 아랫변이
+  // 글자 줄·조작 요소를 가로지르지 않는다(걸친 줄은 다 보이거나 다 숨는다). 포커스 요소는 띠 안에 다 보인다
+  for (const slug of ['x-card-name-empty', 'x-card-name-edited', 'x-card-truncated', 'x-card-exists-overwrite', 'x-card-partial-other-fresh']) {
+    test(`MG1 ${slug}(720×520): 키보드 포커스 뒤 주소 줄 아랫변이 줄을 가로지르지 않는다`, async ({ app }) => {
+      await openScene(app, slug, W720);
+      const r = await app.page.evaluate(() => {
+        const main = document.querySelector<HTMLElement>('.main')!;
+        const bar = document.querySelector<HTMLElement>('.urlbar')!;
+        const edge = bar.getBoundingClientRect().bottom;
+        const cut: string[] = [];
+        // 글자 줄은 하네스 sticky/cut과 같은 2px 오차, 조작 요소는 반올림 오차만(누를 자리가 조금이라도 가리면 걸침, axe target-size)
+        const crosses = (q: DOMRect, slack = 2) => q.width > 1 && q.height > 1 && q.top < edge - slack && q.bottom > edge + slack;
+        const w = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+        const rg = document.createRange();
+        for (let n = w.nextNode(); n; n = w.nextNode()) {
+          if (!n.textContent?.trim() || bar.contains(n)) continue;
+          rg.selectNodeContents(n);
+          if ([...rg.getClientRects()].some(crosses)) cut.push(n.textContent.trim().slice(0, 20));
+        }
+        for (const el of main.querySelectorAll('button, a[href], input, [role="radio"]')) if (!bar.contains(el) && crosses(el.getBoundingClientRect(), 0.5)) cut.push(el.outerHTML.slice(0, 40));
+        const f = document.activeElement!.getBoundingClientRect();
+        return { pos: getComputedStyle(bar).position, top: main.scrollTop, cut, focusIn: f.top >= edge - 0.5 && f.bottom <= main.getBoundingClientRect().bottom + 0.5 };
+      });
+      expect(r.pos).toBe('sticky');
+      expect(r.top).toBeGreaterThan(0);
+      expect(r.cut).toEqual([]);
+      expect(r.focusIn).toBe(true);
+    });
+  }
+
+  // MG1 리뷰 결함 1: 텍스트 칸은 마우스로 눌러도 Chromium·WebKit에서 :focus-visible이다. 직전 입력이 포인터면 쉼 자리를 옮기지 않는다
+  // (누른 칸이 포인터 밑에서 움직이면 이어 끌어 고르기가 어긋난다). 같은 자리에서 키보드 포커스는 옮긴다(대조군)
+  test('MG1 x-card-name-edited(720×520): 마우스로 누른 이름 칸은 옮기지 않고, 같은 자리의 키보드 포커스는 옮긴다', async ({ app }) => {
+    await openScene(app, 'x-card-name-edited', W720);
+    const page = app.page;
+    // 문서 끝(고치기 전 쉼 자리)으로 되돌려 [구간 편집…]이 주소 줄 아랫변에 걸치게 둔다
+    const place = () =>
+      page.evaluate(() => {
+        (document.activeElement as HTMLElement | null)?.blur();
+        const main = document.querySelector<HTMLElement>('.main')!;
+        main.scrollTop = main.scrollHeight - main.clientHeight;
+        return main.scrollTop;
+      });
+    const look = () =>
+      page.evaluate(() => {
+        const main = document.querySelector<HTMLElement>('.main')!;
+        const edge = document.querySelector('.urlbar')!.getBoundingClientRect().bottom;
+        const cut = [...main.querySelectorAll('button, input, [role="radio"]')].filter((el) => {
+          const q = el.getBoundingClientRect();
+          return !el.closest('.urlbar') && q.width > 1 && q.top < edge - 0.5 && q.bottom > edge + 0.5;
+        }).length;
+        const a = document.activeElement as HTMLElement;
+        return { top: main.scrollTop, cut, focusVisible: a.matches(':focus-visible') };
+      });
+    const field = page.getByRole('textbox', { name: t('filename.label') });
+
+    const start = await place();
+    await frames(page);
+    expect((await look()).cut, '되돌린 자리에서 걸친 조작 요소가 있어야 시험이 뜻이 있다').toBeGreaterThan(0);
+    const box = (await field.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await frames(page);
+    await frames(page);
+    const pointer = await look();
+    expect(pointer.focusVisible, '텍스트 칸은 마우스로 눌러도 :focus-visible(브라우저 휴리스틱)').toBe(true);
+    expect(pointer.top).toBe(start);
+
+    expect(await place()).toBe(start);
+    await page.keyboard.press('Shift');
+    await field.evaluate((el) => (el as HTMLElement).focus());
+    await frames(page);
+    await frames(page);
+    const keyboard = await look();
+    expect(keyboard.top).not.toBe(start);
+    expect(keyboard.cut).toBe(0);
+  });
+
   for (const slug of BLOCKED) {
     test(`T34.4 ${slug}(720×520): 바닥 줄 이유 요소 ≤ 1, 보이고, 막힌 바닥 줄 단추가 모두 그 id를 가리킨다`, async ({ app }) => {
       await openScene(app, slug, W720);

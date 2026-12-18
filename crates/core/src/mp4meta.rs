@@ -99,7 +99,8 @@ impl TagInput {
             None
         } else if let Some(r) = &self.range {
             // 접미사가 잘리지 않게 제목 쪽을 줄인다(파일 이름과 같은 규칙)
-            let suffix = range_suffix(r);
+            // 끝 숫자는 파일 이름·카드 구간 줄과 같다(DC-42: 길이로 내린 이름 끝)
+            let suffix = range_suffix(r, m.duration_secs);
             let head = truncate_utf8(title, MAX_ATOM_BYTES.saturating_sub(suffix.len())).trim_end();
             Some(format!("{head}{suffix}"))
         } else {

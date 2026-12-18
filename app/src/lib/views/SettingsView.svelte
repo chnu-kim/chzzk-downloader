@@ -97,7 +97,7 @@
   {/if}
 {/snippet}
 
-<div class="settings">
+<div class="settings" data-settings-root>
   {#if errCopy}
     <Notice tone="danger" title={errCopy.title} details={errCopy.detail ? errorDetails : undefined}>
       {#if errCopy.body}<p class="line">{errCopy.body}</p>{/if}

@@ -40,7 +40,9 @@ fn internal(what: &str, e: impl std::fmt::Display) -> AppError {
 
 #[tauri::command]
 pub async fn app_info<R: Runtime>(app: AppHandle<R>, state: State<'_, App>) -> Res<AppInfo> {
-    Ok(state.info(&app.package_info().version.to_string()))
+    let mut info = state.info(&app.package_info().version.to_string());
+    info.crash_notice = crate::crash_notice(&app);
+    Ok(info)
 }
 
 #[tauri::command]
@@ -68,6 +70,17 @@ pub async fn resolve_crash_report<R: Runtime>(
     let r = sender.resolve(&state.settings, decision).await?;
     crate::spawn_crash_flush(&app);
     Ok(r)
+}
+
+/// B6 [×](f1 DC-F1.5, AF-04): 크래시 기록의 확인 표시를 쓴다. 크래시 감지를 하지 않는 실행이면 invalidInput,
+/// 쓰기에 실패하면 그 오류(프런트는 이번 실행 동안만 숨긴다, [사양 보충 S-2])
+#[tauri::command]
+pub async fn acknowledge_crash<R: Runtime>(app: AppHandle<R>) -> Res<()> {
+    let sender = app
+        .try_state::<crate::CrashReports>()
+        .map(|c| c.0.clone())
+        .ok_or_else(|| AppError::invalid_input("크래시 기록을 다루지 않는 실행입니다"))?;
+    sender.acknowledge()
 }
 
 /// 프런트의 현지 오프셋(분, 현지 − UTC). 시간대별 속도 제한 판정에 쓴다(f7 DC-F7.10). 로그인 없이 부른다(`OPEN_COMMANDS`)

@@ -84,13 +84,14 @@ test('다른 채널의 멈춘 작업은 이어받을 수 없고 B1이 세지 않
       job(2, { status: 'interrupted', title: '남의 작업', channelId: C3 }),
     ],
   });
-  await expect(page.locator('.notice-banner').getByText(t('banner.interrupted', { n: 1 }))).toBeVisible();
+  await expect(page.locator('.notice-banner').getByText(t('banner.resumable', { n: 1 }))).toBeVisible();
   const other = page.getByRole('article', { name: jobRowName('남의 작업') });
   await expect(other.getByText(t('job.otherChannel.body'))).toBeVisible();
   await expect(other.getByRole('button', { name: t('action.resume') })).toHaveCount(0);
   await app.axe('다른 채널 작업');
 
-  await page.getByRole('button', { name: t('banner.resumeAll') }).click();
+  // 이어받을 영상이 하나라 B1 단추는 [이어받기](UI 개편 DC-33 ②)
+  await page.locator('[data-banner-slot]').getByRole('button', { name: t('action.resume') }).click();
   await expect.poll(async () => (await app.args('resume_job')).length).toBe(1);
   expect(await app.args('resume_job')).toEqual([{ id: 1, restart: false }]);
 });

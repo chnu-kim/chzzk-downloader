@@ -7,6 +7,7 @@ import type {
   AppFolder,
   AppInfo,
   CloseRequestedPayload,
+  CompletionBatchDto,
   EditorsDto,
   EngineProbe,
   HelpId,
@@ -75,6 +76,8 @@ export const setLocalOffset = (minutes: number) => call<null>('set_local_offset'
 /** D10 크래시 보고 동의 결과·설정 스위치 끔(f2 DC-F2.5). 자동 보내기 설정 두 키는 이 command로만 바뀐다 */
 export const resolveCrashReport = (decision: CrashReportDecision) =>
   call<CrashReportResolved>('resolve_crash_report', { decision });
+/** B6 [×](f1 DC-F1.5): 크래시 기록의 확인 표시를 쓴다. 재시작해도 B6가 다시 보이지 않는다 */
+export const acknowledgeCrash = () => call<null>('acknowledge_crash');
 export const setNaverCookies = (nidAut: string, nidSes: string) =>
   call<SettingsDto>('set_naver_cookies', { nidAut, nidSes });
 export const clearNaverCookies = () => call<SettingsDto>('clear_naver_cookies');
@@ -201,3 +204,11 @@ export const onUpdateProgress = (cb: (e: UpdateProgressEvent) => void): Promise<
   listen<UpdateProgressEvent>(UPDATE_PROGRESS, (e) => cb(e.payload));
 
 export { Channel };
+
+/** 재시작 뒤 자동 이어받기 시도가 끝났다(본문 없음, UI 개편 DC-33 ⑥). `AppInfo.autoResumeSettling`이 참인 동안 B1을 그리지 않는다 */
+export const AUTO_RESUME_SETTLED = 'auto-resume-settled';
+export const onAutoResumeSettled = (cb: () => void): Promise<UnlistenFn> => listen(AUTO_RESUME_SETTLED, () => cb());
+/** 묶음 창이 닫힐 때 창에 포커스가 있어 앱 안에서 알릴 완료(UI 개편 DC-63 ①, 갈래 판정은 셸) */
+export const COMPLETION_BATCH = 'completion-batch';
+export const onCompletionBatch = (cb: (b: CompletionBatchDto) => void): Promise<UnlistenFn> =>
+  listen<CompletionBatchDto>(COMPLETION_BATCH, (e) => cb(e.payload));

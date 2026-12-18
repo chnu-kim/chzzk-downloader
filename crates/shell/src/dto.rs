@@ -232,11 +232,13 @@ pub enum HelpId {
     Cli,
     /// 키보드 단축키 절(DC-08 ②). 앱이 링크하지 않아도 `ids.json`과 같은 닫힌 집합이다
     Shortcuts,
+    /// 웹 구성요소(엔진) 오래됨(UI 개편 DC-66 ①): 엔진 경고 배너의 도움말 링크
+    Engine,
 }
 
 impl HelpId {
     /// 모든 주제(`ids.json` 대조용)
-    pub const ALL: [HelpId; 11] = [
+    pub const ALL: [HelpId; 12] = [
         HelpId::Cookie,
         HelpId::DiskFull,
         HelpId::InstallMac,
@@ -248,6 +250,7 @@ impl HelpId {
         HelpId::LoginDenied,
         HelpId::Cli,
         HelpId::Shortcuts,
+        HelpId::Engine,
     ];
 
     /// 앵커 글자(= serde 값). 주소의 `#` 뒤에 그대로 붙는다
@@ -264,6 +267,7 @@ impl HelpId {
             HelpId::LoginDenied => "login-denied",
             HelpId::Cli => "cli",
             HelpId::Shortcuts => "shortcuts",
+            HelpId::Engine => "engine",
         }
     }
 }
@@ -336,6 +340,85 @@ pub struct AppInfo {
     /// 크래시 보고 자동 보내기 유효 여부(f2 DC-F2.5: 켜짐 + 지금 고지 판에 동의). 설정 스위치는 이 값을 읽고
     /// `resolve_crash_report`로만 바꾼다(두 설정 키는 `SettingsDto`·`SettingsPatch`에 없다)
     pub crash_report_auto: bool,
+    /// 남아 있는 크래시 기록(f1 [사양 보충 S-1], 7일·확인과 무관). B6 배너·설정 › 정보 흔적 줄·보고 크래시 줄이 읽는다.
+    /// 이 OS의 B6 켬 표지가 꺼져 있으면(실기 전, DC-F1.3) 기록이 있어도 null이다(앱 설계 구현 중 변경 170·171)
+    pub crash_notice: Option<CrashNoticeDto>,
+    /// 재시작 뒤 자동 이어받기 시도가 아직 끝나지 않았다(UI 개편 DC-33 ⑥). 참이면 프런트는 `auto-resume-settled` 이벤트를
+    /// 받을 때까지 B1 배너를 그리지 않는다(`App::auto_resume_settling`)
+    pub auto_resume_settling: bool,
+}
+
+/// 크래시 기록 중 프런트에 싣는 것(f1 [사양 보충 S-1]): 종류·시각·정규화 위치·확인·송신 상태. 경로·payload·실행 ID 없음.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CrashNoticeDto {
+    /// 종류·시각·위치(셸 기록 `crash_record.json`과 같은 필드 이름, C-f1-9)
+    pub crash: CrashExitDto,
+    /// 사용자가 B6 [×]로 확인했다(DC-F1.5). 참이면 B6는 다시 보이지 않고 흔적 줄은 남는다
+    pub acknowledged: bool,
+    pub send: CrashSendDto,
+    /// 자동 보내기가 켜져 있으면 이 기록을 자동 규칙으로 보낸다(또는 다음 실행에 다시 보낸다): 건별 선택·철회로 빠지지 않았고,
+    /// 미정이거나 실패가 상한 아래이며, 이 빌드·OS가 보낼 수 있다(Worker 있음, 보고를 만들 수 있는 OS).
+    /// 자동 보내기 설정 자체는 보지 않는다(`AppInfo.crashReportAuto`와 함께 B6 본문 갈래를 고른다, 앱 설계 구현 중 변경 171)
+    pub auto_eligible: bool,
+}
+
+/// 크래시 종류와 시각(unix 초). 필드 이름은 `kind`가 아니다(DC-F1.6, C-f1-9).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(
+    tag = "exit",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum CrashExitDto {
+    Panic {
+        panicked_at: u64,
+        location: Option<String>,
+    },
+    Unknown {
+        detected_at: u64,
+    },
+}
+
+/// f2 송신 상태(DC-F1.11). 실패 횟수는 화면이 쓰지 않아 싣지 않는다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum CrashSendDto {
+    Pending,
+    Sent,
+    Declined,
+    Failed,
+}
+
+impl CrashNoticeDto {
+    /// 기록을 프런트 모양으로. `auto_eligible`은 송신기가 정한다([`CrashNoticeDto::auto_eligible`])
+    pub fn from_record(r: &crate::crash::CrashRecord, auto_eligible: bool) -> Self {
+        use crate::crash::{CrashExit, SendState};
+        let crash = match &r.exit {
+            CrashExit::Panic {
+                panicked_at,
+                location,
+            } => CrashExitDto::Panic {
+                panicked_at: *panicked_at,
+                location: location.clone(),
+            },
+            CrashExit::Unknown { detected_at } => CrashExitDto::Unknown {
+                detected_at: *detected_at,
+            },
+        };
+        let send = match r.send {
+            SendState::Pending => CrashSendDto::Pending,
+            SendState::Sent => CrashSendDto::Sent,
+            SendState::Declined => CrashSendDto::Declined,
+            SendState::Failed(_) => CrashSendDto::Failed,
+        };
+        CrashNoticeDto {
+            crash,
+            acknowledged: r.acknowledged,
+            send,
+            auto_eligible,
+        }
+    }
 }
 
 /// `resolve_crash_report` 입력(f2 D10 결과·설정 스위치 끔, DC-F2.4·F2.5, [사양 보충 S-5b]).
@@ -1047,6 +1130,9 @@ pub struct JobDto {
     pub error: Option<AppError>,
     /// 작업이 멈춘 뒤 `.part`를 실제로 확인한 값(sidecar `committed_len`)
     pub partial_bytes: Option<u64>,
+    /// `partialBytes`가 있을 때 그 `.part`가 채울 전체 크기(sidecar로 아는 만큼, 빠른 다시보기는 조각 수 비율 추정).
+    /// 모르면 null. 재시작 뒤 진행률이 없는 멈춘 행의 막대·퍼센트가 쓴다(UI 개편 M8b, DC-55 (2))
+    pub partial_total_bytes: Option<u64>,
     /// completed
     pub final_bytes: Option<u64>,
     /// completed인데 파일이 없다(reconcile)
@@ -1207,6 +1293,16 @@ pub struct CloseRequestedPayload {
 #[serde(rename_all = "camelCase")]
 pub struct WindowFocusPayload {
     pub focused: bool,
+}
+
+/// `completion-batch` 이벤트(UI 개편 DC-63 ①): 묶음 창(`NOTIFY_BATCH_MS`)이 닫힐 때 창에 포커스가 있었으면 그 묶음의 완료를
+/// 앱 안에서 한 번 알린다(홈이 아니면 토스트 하나, 홈이면 라이브 영역 한 줄). 갈래 판정은 셸 한 곳이고 프런트는 화면만 고른다.
+/// `title`은 첫 완료의 정리한 제목(자르지 않음, 토스트가 자소 상한으로 자른다)
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CompletionBatchDto {
+    pub count: u32,
+    pub title: String,
 }
 
 /// `keep-awake` 이벤트: 잠자기 방지를 **실제로 얻었을 때만** `active: true`(platform §10).

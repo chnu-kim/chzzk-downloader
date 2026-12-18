@@ -51,3 +51,8 @@ pub const DELEGATION_RECHECK_MIN_GAP_MS: u64 = 300_000;
 pub const CLI_PROGRESS_STEP_PERCENT: u64 = 10;
 /// 명령줄 받기의 진행 줄 간격(비TTY): 이 초마다 한 줄. [잠정]
 pub const CLI_PROGRESS_STEP_SECS: u64 = 30;
+
+/// 모두 받은 뒤 절전·끄기 카운트다운(초, DC-F6.5). 보인 누적 시간으로 센다
+pub const SHUTDOWN_COUNTDOWN_SECS: u64 = 30;
+/// 카운트다운 중 잠에서 깼다고 보는 틱 사이 벽시계 경과(또는 벽시계−단조 차)의 문턱(초, DC-F6.14). [잠정]
+pub const WAKE_JUMP_THRESHOLD_SECS: u64 = 10;

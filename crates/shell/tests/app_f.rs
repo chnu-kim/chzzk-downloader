@@ -143,6 +143,7 @@ fn record(id: u64, status: JobStatus, stopped_at: Option<u64>) -> JobRecord {
         discard_on_start: false,
         output_replaced: false,
         partial_bytes: None,
+        partial_total_bytes: None,
         missing: false,
         live_end: None,
         chat: None,

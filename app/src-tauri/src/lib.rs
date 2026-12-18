@@ -57,6 +57,13 @@ pub const UPDATE_AVAILABLE: &str = "update-available";
 /// 설치 중 진행 이벤트 이름(`UpdateProgressEvent`)
 pub const UPDATE_PROGRESS: &str = "update-progress";
 
+/// 재시작 뒤 자동 이어받기 시도가 끝났을 때 프런트로 가는 이벤트 이름(본문 없음, UI 개편 DC-33 ⑥). 프런트는 `AppInfo.autoResumeSettling`이
+/// 참이면 이 이벤트를 받을 때까지 B1 배너를 그리지 않는다. 시도 중이 아닐 때 상태가 바뀔 때마다 보내도 된다(멱등)
+pub const AUTO_RESUME_SETTLED: &str = "auto-resume-settled";
+
+/// 묶음 창이 닫혔을 때 창에 포커스가 있어 앱 안에서 알릴 완료(`CompletionBatchDto`, UI 개편 DC-63 ①: 갈래 판정 주체는 셸 하나)
+pub const COMPLETION_BATCH: &str = "completion-batch";
+
 /// main 창이 포커스를 얻거나 잃을 때마다 프런트로 가는 이벤트 이름(`WindowFocusPayload`, system/platform.md 비활성 창)
 pub const WINDOW_FOCUS: &str = "window-focus";
 
@@ -84,6 +91,13 @@ pub fn spawn_crash_flush<R: Runtime>(h: &AppHandle<R>) {
     });
 }
 
+/// `AppInfo.crashNotice`(f1 [사양 보충 S-1]): 이 OS의 B6 켬 표지가 켜져 있고(DC-F1.3) 기록이 있을 때만.
+/// 표지가 꺼진 OS는 B6만이 아니라 흔적 줄·보고 크래시 줄도 없고 송신도 없다(실기 전 판정은 로그아웃을 크래시로 셀 수
+/// 있다, 구현 중 변경 170·171). 표지는 송신기가 만들 때 받는다([`manage_crash_reports`])
+pub fn crash_notice<R: Runtime>(h: &AppHandle<R>) -> Option<chzzk_shell::dto::CrashNoticeDto> {
+    h.try_state::<CrashReports>()?.0.notice()
+}
+
 /// 크래시 보고 송신기를 만든다. 종료 중 표시는 `Quitting`(quit·업데이트 설치 대기)이고, 끝 표지가 쓰인 뒤에도 보내지 않는다
 fn manage_crash_reports<R: Runtime>(app: &tauri::App<R>, version: &str) {
     let (Some(run), Some(state)) = (app.try_state::<CrashRun>(), app.try_state::<App>()) else {
@@ -99,6 +113,7 @@ fn manage_crash_reports<R: Runtime>(app: &tauri::App<R>, version: &str) {
             h.try_state::<Quitting>()
                 .is_some_and(|q| q.0.load(Ordering::SeqCst))
         }),
+        chzzk_shell::crash::crash_notice_enabled(std::env::consts::OS),
     );
     app.manage(CrashReports(Arc::new(sender)));
 }
@@ -211,6 +226,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
             commands::open_content_page,
             commands::set_local_offset,
             commands::resolve_crash_report,
+            commands::acknowledge_crash,
         ]);
     move |invoke: Invoke<R>| {
         let verdict = {
@@ -253,9 +269,11 @@ pub fn spawn_auth_tasks<R: Runtime>(handle: AppHandle<R>, auth: Arc<AppAuth>) {
     tauri::async_runtime::spawn(forward_status(auth.subscribe(), move |st| {
         // 세션 확인이 처음 성공한 직후 한 번만 업데이트를 확인한다(D8). 상태 전달 뒤에 띄운다
         let mut delegated = false;
+        let mut settled = false;
         let auto = h.try_state::<App>().is_some_and(|app| {
             app.on_auth_status(&st);
             delegated = app.take_delegated_resume(&st);
+            settled = !app.auto_resume_settling();
             app.take_auto_update_check(&st)
         });
         if delegated {
@@ -265,8 +283,13 @@ pub fn spawn_auth_tasks<R: Runtime>(handle: AppHandle<R>, auth: Arc<AppAuth>) {
             tauri::async_runtime::spawn(async move {
                 if let Some(app) = h2.try_state::<App>() {
                     app.resume_delegated_interrupted(&list).await;
+                    if !app.auto_resume_settling() {
+                        emit_auto_resume_settled(&h2);
+                    }
                 }
             });
+        } else if settled {
+            emit_auto_resume_settled(&h);
         }
         if let Err(e) = h.emit_to("main", AUTH_CHANGED, AuthStatusDto::from_status(&st)) {
             tracing::warn!(error = %e, "auth-changed를 보내지 못함");
@@ -283,6 +306,13 @@ pub fn spawn_auth_tasks<R: Runtime>(handle: AppHandle<R>, auth: Arc<AppAuth>) {
         }
     }));
     tauri::async_runtime::spawn(run_driver(auth));
+}
+
+/// 자동 이어받기 시도가 끝났음을 main 창에 알린다(DC-33 ⑥). 줄 세운 작업의 상태 이벤트는 이미 Channel로 갔다
+fn emit_auto_resume_settled<R: Runtime>(h: &AppHandle<R>) {
+    if let Err(e) = h.emit_to("main", AUTO_RESUME_SETTLED, ()) {
+        tracing::warn!(error = %e, "auto-resume-settled를 보내지 못함");
+    }
 }
 
 /// 세션 확인 성공 직후 한 번(D8): 찾으면 캐시하고 `update-available`을 main 창에 보낸다. 찾았으면 그 정보.

@@ -296,6 +296,70 @@ async fn resume_edge_states() {
     }
 }
 
+/// 파일 없는 완료(UI 개편 DC-55 (4)): "처음부터"만 다시 줄 세운다. 파일이 있으면·처음부터가 아니면 그대로 `invalidInput`.
+#[tokio::test(start_paused = true)]
+async fn restart_completed_only_when_file_missing() {
+    let h = Harness::new(1);
+    let done = h.enqueue("d").id;
+    until("완료", || h.status(done) == JobStatus::Completed).await;
+    let out = h.output("d");
+    // 파일이 있으면 처음부터도 거부한다
+    std::fs::create_dir_all(out.parent().unwrap()).unwrap();
+    std::fs::write(&out, b"x").unwrap();
+    assert_eq!(h.mgr.requeue_content(done, true).unwrap(), None);
+    assert_eq!(
+        h.mgr.resume(done, true).unwrap_err().code,
+        ErrorCode::InvalidInput
+    );
+    // 파일이 없어도 처음부터가 아니면 거부한다
+    std::fs::remove_file(&out).unwrap();
+    h.mgr.set_missing(done, true);
+    assert_eq!(h.mgr.requeue_content(done, false).unwrap(), None);
+    assert_eq!(
+        h.mgr.resume(done, false).unwrap_err().code,
+        ErrorCode::InvalidInput
+    );
+    // 파일이 없고 처음부터: 다시 줄 서서 받는다. 줄 선 작업은 파일 없음 표시를 들고 다니지 않는다
+    assert!(h.mgr.requeue_content(done, true).unwrap().is_some());
+    h.mgr.resume(done, true).unwrap();
+    assert!(!h.job(done).missing);
+    until("다시 완료", || h.status(done) == JobStatus::Completed).await;
+    assert_eq!(h.fake.download_requests().len(), 2);
+}
+
+/// `set_missing`(DC-55 (4)): 완료 작업만, 값이 바뀔 때만 작업 이벤트 1회. 저장하지 않는다.
+#[tokio::test(start_paused = true)]
+async fn set_missing_emits_once_per_change() {
+    let h = Harness::new(1);
+    let done = h.enqueue("d").id;
+    until("완료", || h.status(done) == JobStatus::Completed).await;
+    let before = h.rec.trace(done).len();
+    h.mgr.set_missing(done, true);
+    h.mgr.set_missing(done, true);
+    assert!(h.job(done).missing);
+    assert_eq!(h.rec.trace(done).len(), before + 1, "바뀔 때만 한 번");
+    h.mgr.set_missing(done, false);
+    assert!(!h.job(done).missing);
+    assert_eq!(h.rec.trace(done).len(), before + 2);
+    h.mgr.set_missing(done, true);
+    h.mgr.flush();
+    assert!(
+        !h.jobs_json().to_string().contains("missing"),
+        "missing은 jobs.json에 쓰지 않는다"
+    );
+    // 완료가 아니면 아무것도 하지 않는다
+    h.fake
+        .script_for(h.output("r"), Script::new().wait_cancel());
+    let run = h.enqueue("r").id;
+    settle().await;
+    let n = h.rec.trace(run).len();
+    h.mgr.set_missing(run, true);
+    assert!(!h.job(run).missing);
+    assert_eq!(h.rec.trace(run).len(), n);
+    // 없는 작업도 조용히 넘어간다
+    h.mgr.set_missing(JobId(999), true);
+}
+
 /// 다시 시작한 작업은 줄 맨 뒤에 선다(FIFO는 id가 아니라 줄 선 순서).
 #[tokio::test(start_paused = true)]
 async fn resumed_job_goes_to_back_of_queue() {
@@ -961,7 +1025,10 @@ async fn resume_checked_runs_check_only_when_requeuing() {
     checkpoint(&out, 150, 128);
     h.mgr.pause(a).unwrap();
     until("paused", || h.status(a) == JobStatus::Paused).await;
-    assert_eq!(h.mgr.requeue_content(a).unwrap(), Some(content.clone()));
+    assert_eq!(
+        h.mgr.requeue_content(a, false).unwrap(),
+        Some(content.clone())
+    );
 
     let seen = std::sync::Mutex::new(Vec::new());
     let e = h
@@ -982,7 +1049,7 @@ async fn resume_checked_runs_check_only_when_requeuing() {
         .unwrap();
     assert_ne!(h.status(a), JobStatus::Paused);
     assert_eq!(h.job(a).channel_id.as_deref(), Some("verified"));
-    assert_eq!(h.mgr.requeue_content(a).unwrap(), None);
+    assert_eq!(h.mgr.requeue_content(a, false).unwrap(), None);
 
     // queued·running 작업에는 check를 부르지 않는다
     let calls = std::sync::atomic::AtomicUsize::new(0);
@@ -994,7 +1061,7 @@ async fn resume_checked_runs_check_only_when_requeuing() {
         .unwrap();
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
     assert_eq!(
-        h.mgr.requeue_content(JobId(999)).unwrap_err().code,
+        h.mgr.requeue_content(JobId(999), false).unwrap_err().code,
         ErrorCode::JobNotFound
     );
 }

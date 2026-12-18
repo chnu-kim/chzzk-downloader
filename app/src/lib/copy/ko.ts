@@ -40,8 +40,8 @@ export const ko = {
   'platform.other.settings': 'Ctrl+,',
   // 웹 구성요소(엔진)가 오래됐을 때 고치는 법(platform.md §5): OS마다 방법이 달라 이 문구만 세 갈래다(`lib/platform.ts` `engineFixText`)
   'platform.mac.engineFix': 'macOS를 최신 버전으로 업데이트해 주세요.',
-  'platform.windows.engineFix': 'Windows 업데이트에서 Microsoft Edge WebView2를 업데이트해 주세요.',
-  'platform.linux.engineFix': '터미널에서 sudo apt upgrade를 실행해 주세요.',
+  'platform.windows.engineFix': '앱을 다시 시작하고, 그래도 같으면 Microsoft Edge WebView2를 업데이트해 주세요.',
+  'platform.linux.engineFix': '업데이트하는 방법은 도움말에 있어요.',
 
   // 비공식 고지(content.md §11, design-copy DC6: Worker copy.ts와 바이트까지 같다)
   'notice.short': '비공식 도구예요 · 네이버·치지직과 제휴하거나 보증받지 않았어요',
@@ -175,7 +175,8 @@ export const ko = {
   'list.group.queued': '대기 중 {n}',
   'list.group.stopped': '받다 만 {n}',
   'list.group.finished': '완료 {n}',
-  'power.keepingAwake': '받는 동안 잠들지 않아요',
+  // 주어 낱말은 `settings.keepAwake`와 같은 '컴퓨터'(UI 개편 DC-58, design-copy가 확인한다)
+  'power.keepingAwake': '다운로드하는 동안 컴퓨터가 잠들지 않아요',
 
   // 상태 어휘 두 층(content.md §3.1-2): 상태 줄은 명사형 조각(job.status.*), 사건 설명은 본문 줄(*.body)
   'job.queued': '대기 중 · 앞에 {n}개',
@@ -195,6 +196,8 @@ export const ko = {
   'job.completedNoTime': '완료 · {size}',
   'job.completedMissing': '완료 · 파일 없음',
   'job.completedMissing.body': '파일을 옮기거나 지웠을 수 있어요.',
+  // 실패 행 [⋯] › 자세히로 펼친 원문 앞 이름표(C-55-3)
+  'job.error.rawLabel': '오류 원문',
   'job.skipped.body': '같은 이름의 파일이 이미 있어요.',
   'job.skippedMeanwhile.body': '받는 동안 같은 이름의 파일이 생겼어요.',
   'job.phase.downloading': '받는 중',
@@ -262,6 +265,8 @@ export const ko = {
   'action.changeFolder': '저장 폴더 변경…',
 
   'toast.completed': '‘{title}’ 다운로드를 마쳤어요',
+  // 앱 안 완료 묶음 토스트(UI 개편 DC-63 ④, 문구표 C-63-1): 한 묶음 창(NOTIFY_BATCH_MS)에 둘 이상 끝났을 때 하나
+  'toast.completedMany': '다운로드 {n}개를 마쳤어요',
   'toast.removed': '‘{title}’ 항목을 목록에서 지웠어요',
   'toast.removedMany': '파일은 그대로 두고 항목 {n}개를 목록에서 지웠어요',
   'toast.signedIn': '‘{channelName}’ 채널로 로그인했어요',
@@ -273,13 +278,20 @@ export const ko = {
   'toast.browserOpenFailed': '브라우저를 열지 못했어요',
   'toast.reportHasPath': '복사한 정보에 파일 경로가 들어 있어요',
   'toast.editorRemoved': '‘{name}’ 편집자를 뺐어요',
+  'toast.editorRemovedMany': '편집자 {n}명을 뺐어요',
   'toast.delegationLeft': '‘{name}’ 채널의 편집자를 그만뒀어요',
 
-  'banner.interrupted': '지난번에 받다 만 영상이 {n}개 있어요.',
+  // B1 본문(UI 개편 DC-33 ④, 문구표 C-33-1): 셈 대상은 단추가 실제로 이어받을 작업뿐이라 '받다 만'(그룹 라벨의 집합)을 쓰지 않는다
+  'banner.resumable': '이어서 다운로드할 수 있는 영상이 {n}개 있어요.',
   'banner.resumeAll': '모두 이어받기',
   'banner.settingsError': '설정을 저장하지 못했어요. 디스크 공간과 권한을 확인해 주세요.',
   'engine.old.title': '이 컴퓨터의 웹 구성요소가 오래됐어요',
   'engine.old.body': '{fix} 앱은 그대로 쓸 수 있지만 화면 일부가 다르게 보일 수 있어요.',
+  // 비정상 종료 안내 B6(f1, 문구표 C-f1-1·C-f1-2·C-f1-7)
+  'crash.banner.title': '지난번에 앱이 갑자기 꺼졌어요',
+  'crash.banner.body.local': '기록은 이 컴퓨터에만 있고 보내지 않았어요. 문제 보고용 정보를 복사해 관리자에게 보내 주세요.',
+  'crash.banner.body.auto': '자동 보내기가 켜져 있어 이 기록을 관리자에게 보내요.',
+  'crash.trace': '앱이 갑자기 꺼진 시각: {time}',
   'banner.resumeNeedsLogin': '지난번에 받다 만 영상이 {n}개 있어요. 로그인하면 이어받을 수 있어요.',
 
   // 대화상자 7종(content.md §5.3 표가 유일한 원천). 안전 쪽 라벨은 현재 상태를 이어 가는 말이다
@@ -395,7 +407,12 @@ export const ko = {
   'settings.about.checking': '업데이트 확인 중',
   'settings.about.upToDate': '최신 버전이에요',
   'settings.about.checkFailed': '업데이트를 확인하지 못했어요',
+  // 확인 결과 출처 불일치(UI 개편 DC-65 R65-4, 문구표 C-65-1): 배너 제목 update.untrusted를 빌리지 않는다
+  'settings.about.checkUntrusted': '새 버전 정보를 확인할 수 없어요',
   'settings.about.checkOffline': '로그인 서버에 연결할 수 없어 확인하지 못했어요',
+  // 정보 절 [문제 보고용 정보 복사] 아래 펼침(F3 C-f3-2·C-f3-3, DC-F3.3)
+  'about.preview.title': '복사할 내용',
+  'about.preview.caption': '저장 폴더 경로, 영상 주소, 최근 영상 목록, 네이버 로그인 정보는 넣지 않아요.',
 
   'auth.signedOut.title': '로그인이 필요해요',
   'auth.consent':
@@ -404,14 +421,13 @@ export const ko = {
   'auth.intro': '치지직 계정으로 로그인하면 쓸 수 있어요. 받을 수 있는 영상은 내 채널과 맡은 채널의 영상이에요.',
   'auth.login': '치지직으로 로그인',
   'auth.relogin': '다시 로그인',
-  'auth.relogin.help': '다시 로그인해 주세요.',
   'auth.reconnect': '다시 연결',
-  'auth.reconnectFailed': '아직 연결되지 않았어요. 잠시 뒤 다시 연결해 주세요.',
+  'auth.reconnectFailed': '{time}에 다시 연결했지만 아직 연결되지 않았어요. 잠시 뒤 다시 연결해 주세요.',
+  'auth.reconnect.help': '[다시 연결]은 지금 로그인을 그대로 두고 로그인 서버에 다시 연결해요.',
   'auth.checking': '로그인 상태 확인 중',
   'auth.checking.body': '최대 {secs}초쯤 걸려요.',
   'auth.pending.title': '브라우저에서 로그인해 주세요',
   'auth.pending.body': '브라우저에서 치지직 로그인을 마치면 자동으로 넘어가요.',
-  'auth.pending.remaining': '남은 시간 {mmss}',
   'auth.pending.sameDevice': '로그인 주소는 이 컴퓨터의 브라우저에서 열어 주세요.',
   'auth.pending.stuck': '브라우저에 연결할 수 없다는 오류가 보이면 다시 로그인해 주세요.',
   'auth.reopen': '브라우저 다시 열기',
@@ -423,22 +439,21 @@ export const ko = {
   'auth.denied.title': '사용 허가가 없는 채널이에요',
   'auth.denied.body': '허가를 받으려면 관리자에게 채널 이름을 알려 주세요. 허가를 받은 뒤 [다시 시도]를 눌러 주세요.',
   'auth.denied.editorHint': '초대 주소를 열었다면 관리자가 허가할 때 편집자가 돼요.',
-  'auth.dailyLimit.title': '오늘은 새로 시작할 수 없어요',
-  'auth.dailyLimit.body': '새로 쓰는 채널은 하루에 받는 수가 정해져 있어요. 한국 시간 자정이 지난 뒤 [다시 시도]를 눌러 주세요.',
+  'auth.dailyLimit.title': '오늘은 이 채널로 시작할 수 없어요',
+  'auth.dailyLimit.body': '오늘의 하루 자동 허가 수가 다 찼어요. 한국 시간 자정이 지난 뒤 [다시 시도]를 눌러 주세요.',
   'auth.dailyLimit.editorHint': '초대 주소를 열었다면 다음에 로그인할 때 편집자가 돼요.',
   'auth.blocked.title': '사용이 막힌 채널이에요',
-  'auth.blocked.body': '관리자가 이 채널의 사용을 막았어요. 다른 채널로 로그인하거나 관리자에게 채널 이름을 알려 주세요.',
+  'auth.blocked.body': '관리자가 이 채널의 사용을 막았어요. 다른 계정으로 로그인하거나 관리자에게 채널 이름을 알려 주세요.',
   'auth.removed.title': '사용 허가가 더 이상 없어요',
   'auth.removed.body': '계속 쓰려면 관리자에게 문의해 주세요.',
   'auth.loginTimeout.title': '로그인 시간이 지났어요',
-  'auth.loginTimeout.body': '로그인은 {mins}분 안에 마쳐야 해요. 다시 로그인해 주세요.',
+  'auth.loginTimeout.body': '로그인은 {mins}분 안에 마쳐야 해요.',
   'auth.sessionExpired.title': '로그인이 만료됐어요',
   'auth.revoked.title': '다시 로그인이 필요해요',
-  'auth.revoked.body': '이 기기의 로그인이 더 이상 유효하지 않아요. 다시 로그인해 주세요.',
+  'auth.revoked.body': '이 기기의 로그인이 더 이상 유효하지 않아요.',
   'auth.reuse.body': '보안을 위해 다시 로그인해 주세요.',
   'auth.graceExpired.title': '로그인 서버에 한동안 연결하지 못했어요',
   'auth.graceExpired.body': '인터넷 연결을 확인한 뒤 다시 연결해 주세요. 받는 중인 영상은 계속 받아요.',
-  'auth.cancelled.title': '로그인을 취소했어요',
   'auth.network.title': '로그인 서버에 연결하지 못했어요',
   'auth.network.body': '인터넷 연결을 확인한 뒤 다시 시도해 주세요.',
   'auth.server.title': '로그인 요청을 처리하지 못했어요',
@@ -446,12 +461,12 @@ export const ko = {
   'auth.unknown.title': '로그인 상태를 확인하지 못했어요',
   'auth.unknown.body': '잠시 뒤 다시 로그인해 주세요.',
   'auth.lost.title': '로그인을 마무리하지 못했어요',
+  'auth.lost.body': '[다시 로그인]을 누르면 처음부터 다시 로그인할 수 있어요.',
   'auth.receiver.title': '로그인을 준비하지 못했어요',
-  'auth.receiver.body': '앱이 로그인 결과를 받을 준비를 하지 못했어요. 다시 로그인해 주세요.',
+  'auth.receiver.body': '[다시 로그인]을 눌러 주세요. 계속되면 앱을 다시 시작해 주세요.',
   'auth.runningNote':
     '받는 중이거나 대기 중인 영상 {n}개는 계속 받아요. 일시정지하려면 앱을 닫아 주세요. 다음에 로그인하면 이어받을 수 있어요.',
 
-  'account.menu': '계정 메뉴',
   'account.scope': '허가받은 채널이에요',
   'account.lastSeen': '마지막 확인 {time}',
   'account.offline': '오프라인 · {until}까지 사용 가능',
@@ -482,6 +497,8 @@ export const ko = {
   // 오류 L2 도움말 링크(patterns.md §10.1, content.md §9.1): 주제 이름은 `help/<id>.md`의 제목 그대로다
   'help.link.label': '도움말 보기: {topic}',
   'help.editors.title': '다른 채널의 영상 받기',
+  // 엔진 오래됨 배너의 도움말 주제(UI 개편 DC-66 ①, 문구표 C-66-3)
+  'help.engine.title': '화면 일부가 다르게 보일 때',
 
   'update.banner': '새 버전이 있어요: {version}',
   'update.install': '지금 업데이트',

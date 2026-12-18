@@ -66,14 +66,14 @@ export function formatMonthDay(w: Wall, now: Wall): string {
   return w.y === now.y ? `${w.mo}월 ${w.d}일` : `${w.y}년 ${w.mo}월 ${w.d}일`;
 }
 
-/** 12시간 `오후 9:00`(0시는 오전 12:00, 12시는 오후 12:00) */
-function timeOfDay(w: Wall): string {
+/** 12시간 `오후 9:00`(0시는 오전 12:00, 12시는 오후 12:00). 날짜 없는 시도 시각(`auth.reconnectFailed`의 `{time}`, DC-84 C-84-5) */
+export function formatTimeOfDay(w: Wall): string {
   return `${w.h < 12 ? '오전' : '오후'} ${w.h % 12 || 12}:${String(w.mi).padStart(2, '0')}`;
 }
 
 /** `2026. 10. 3. 오후 9:00` */
 export function formatDateTime(w: Wall): string {
-  return `${formatDate(w)} ${timeOfDay(w)}`;
+  return `${formatDate(w)} ${formatTimeOfDay(w)}`;
 }
 
 /**
@@ -89,8 +89,8 @@ export function formatWhen(w: Wall, now: Wall): string {
     if (minDiff < 60) return `${minDiff}분 전`;
     return `${Math.floor(minDiff / 60)}시간 전`;
   }
-  if (dayDiff === 1) return `어제 ${timeOfDay(w)}`;
-  return `${w.mo}월 ${w.d}일 ${timeOfDay(w)}`;
+  if (dayDiff === 1) return `어제 ${formatTimeOfDay(w)}`;
+  return `${w.mo}월 ${w.d}일 ${formatTimeOfDay(w)}`;
 }
 
 /** 짧은 상대 시각: `방금` `N분 전` `N시간 전`(하루 넘게는 호출부가 `formatWhen`). */

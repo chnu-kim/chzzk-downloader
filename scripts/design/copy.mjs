@@ -728,8 +728,23 @@ function allowed(terms, key, word, val = '') {
 /** 문서가 ‘ ’로 부르는 다른 프로그램의 창 이름(웹·앱 deck에 없다): Windows SmartScreen 경고 창 */
 export const FOREIGN_SCREENS = ['PC 보호'];
 
+/**
+ * 문서가 `›` 경로로 부르는 운영체제 설정 화면(다른 프로그램의 화면 이름이라 용어집 대상이 아니다). 경로 전체가 글자 그대로
+ * 나온 자리 안의 낱말만 건너뛴다: macOS ‘소프트웨어 업데이트’(help/engine.md macOS 절, UI 개편 문구표 E-4)
+ */
+export const FOREIGN_SETTING_PATHS = ['시스템 설정 › 일반 › 소프트웨어 업데이트'];
+
+/** val의 [at, at+len) 글자가 FOREIGN_SETTING_PATHS 경로 하나 안에 있는가 */
+export function inForeignSettingPath(val, at, len) {
+  for (const p of FOREIGN_SETTING_PATHS) {
+    for (let i = val.indexOf(p); i !== -1; i = val.indexOf(p, i + 1)) if (at >= i && at + len <= i + p.length) return true;
+  }
+  return false;
+}
+
 /** 설정 › 정보 [업데이트 확인] 결과 줄의 키 넷(DC-35 C-35-3: 같은 자리 같은 규칙, 마침표 없음) */
-export const UPDATE_RESULT_KEYS = ['settings.about.upToDate', 'settings.about.checkFailed', 'settings.about.checkOffline', 'update.untrusted'];
+// 확인 불가 결과 줄은 배너 제목(update.untrusted)을 빌리지 않고 제 키를 쓴다(UI 개편 DC-65 R65-4). 배너 제목도 마침표 없이 둔다
+export const UPDATE_RESULT_KEYS = ['settings.about.upToDate', 'settings.about.checkFailed', 'settings.about.checkOffline', 'settings.about.checkUntrusted', 'update.untrusted'];
 
 /** val의 [at, at+len) 글자를 품은 ‘…(영문)’ 꼴 인용(다른 프로그램의 화면 이름)이면 따옴표까지의 인용 글자, 아니면 null */
 export function quotedForeignName(val, at, len) {
@@ -782,6 +797,7 @@ function literalViolations(deck, lit, ctx) {
     if (r.glossary && deck.help) {
       const quote = quotedForeignName(val, m.index, m[0].length);
       if (quote !== null && ctx.terms.allow.some((a) => a.word === m[0] && (ctx.appEntries?.get(a.key) ?? '').includes(quote))) continue;
+      if (inForeignSettingPath(val, m.index, m[0].length)) continue;
     }
     // 웹 질문형 제목(확인 페이지)은 아래 "?" 규칙과 허용 키가 맡는다
     if (r.deck === 'web' && key !== undefined && /\.title$/.test(key) && /[?？]\s*$/.test(val)) continue;
@@ -870,6 +886,14 @@ function literalViolations(deck, lit, ctx) {
     if ((key.startsWith('auth.revoked.') || key.startsWith('auth.reuse.')) && val.includes('관리자')) {
       out.push({ rule: 'DC12', file: deck.rel, line: lit.line, text: key, msg: `DC12 ${key}는 상태만 말한다("관리자" 금지)` });
     }
+    // UI 개편 DC-84 C-84-1: 하루 상한은 하루에 새로 허가되는 채널 수다. 다운로드 횟수로 읽히는 낱말('받'·'다운로드')을 쓰지 않는다(DF-63)
+    if (key.startsWith('auth.dailyLimit.') && !key.endsWith('.editorHint') && /받|다운로드/.test(val)) {
+      out.push({ rule: 'DC12', file: deck.rel, line: lit.line, text: key, msg: `DC12 ${key}는 하루 자동 허가 수를 말한다(다운로드로 읽히는 '받'·'다운로드' 금지, C-84-1)` });
+    }
+    // DC-84 C-84-6: 다른 길로 로그인하는 대상은 단추 [다른 계정으로 로그인]과 같은 명사 '계정'이다('다른 채널로 로그인' 금지)
+    if (key.startsWith('auth.') && /다른 채널로 로그인/.test(val)) {
+      out.push({ rule: 'DC12', file: deck.rel, line: lit.line, text: key, msg: `DC12 ${key}: 로그인 대상은 '다른 계정'이다(단추 auth.otherAccount와 같은 명사, C-84-6)` });
+    }
   }
   return out;
 }
@@ -949,6 +973,35 @@ function keyViolations(deck, ctx) {
     for (const e of list.slice(1)) v(e, `DC11 값이 같은 키가 둘 이상이다(${list[0].key}와 같다): ${e.key}`);
   }
   return out;
+}
+
+/**
+ * 잠자기 방지 표시 줄의 주어(UI 개편 DC-58 T58.2, ADR-0070): `power.keepingAwake`는 설정 토글 `settings.keepAwake`가 부르는
+ * 주어 낱말(‘X가/이 잠들지’의 X)을 그대로 쓴다. 토글은 ‘컴퓨터’인데 표시 줄이 ‘PC’·‘화면’이면 같은 기능으로 읽히지 않는다
+ */
+export function keepAwakeSubjectViolations(deck) {
+  const one = (k) => {
+    const es = deck.entries.filter((e) => e.key === k && !e.synthetic);
+    return es.length === 1 ? es[0] : null;
+  };
+  const toggle = one('settings.keepAwake');
+  const line = one('power.keepingAwake');
+  if (!toggle || !line) return [];
+  const m = /(\S+?)[이가] 잠들/u.exec(toggle.value);
+  if (!m) return [];
+  if (line.value.includes(`${m[1]}가 잠들`) || line.value.includes(`${m[1]}이 잠들`)) return [];
+  return [{ rule: 'DC11', file: deck.rel, line: line.line, text: line.key, msg: `DC11 잠자기 방지 표시 줄의 주어가 설정 토글(‘${m[1]}’)과 다르다(DC-58 T58.2): ${line.key}` }];
+}
+
+/**
+ * 엔진 경고 Linux 문장(UI 개편 DC-66 ② T66.2): 배너 한 문장에 배포판 명령을 넣지 않는다(명령은 도움말 `help/engine.md` 코드 블록).
+ * `platform.linux.engineFix`에 패키지 관리자·sudo 낱말이 있으면 위반이다
+ */
+export const ENGINE_FIX_COMMANDS = /\b(apt|apt-get|dnf|yum|pacman|zypper|sudo)\b/;
+export function engineFixViolations(deck) {
+  return deck.entries
+    .filter((e) => e.key === 'platform.linux.engineFix' && ENGINE_FIX_COMMANDS.test(e.value))
+    .map((e) => ({ rule: 'DC11', file: deck.rel, line: e.line, text: e.key, msg: `DC11 엔진 경고 Linux 문장에 배포판 명령이 있다(DC-66 T66.2, 명령은 help/engine.md로): ${e.key}` }));
 }
 
 function loadDecks(root) {
@@ -1180,6 +1233,7 @@ export function check(root = ROOT, { checkRefs = true } = {}) {
   for (const deck of decks) {
     for (const lit of deck.literals) out.push(...literalViolations(deck, lit, ctx));
     if (deck.kind === 'ko' || deck.kind === 'worker') out.push(...keyViolations(deck, ctx));
+    if (deck.kind === 'ko') out.push(...keepAwakeSubjectViolations(deck), ...engineFixViolations(deck));
     if (!deck.help) out.push(...sourceViolations(deck));
   }
   out.push(...sharedViolations(decks));

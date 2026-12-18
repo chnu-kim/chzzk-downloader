@@ -94,7 +94,7 @@ const MSG = {
   DX10: '로딩 표시는 useDelayedLoading 경유, setTimeout에 숫자 리터럴 금지',
   DX11: '조사 선택 함수 금지',
   DX12: 'role="alert" 리터럴은 Notice.svelte에만',
-  DX13: '오버레이에 color-mix(… transparent) 금지',
+  DX13: '끌어 놓기 덮개의 color-mix(… transparent)는 막(.drop-overlay background) 하나만(DC-32 32-2, 흐림은 DL8이 막는다)',
   DL16: 'forced-colors 블록 안 색은 시스템 색 키워드만(작성자 색 var(--…) 금지, DC-11 T11.8)',
 };
 
@@ -564,7 +564,8 @@ function checkCss(rel, css, startLine, add) {
       if (rel === UI_CSS && TEXT_CONTROLS.has(sel.replace(/\s+/g, ' ').trim()) && /^padding(?:-block(?:-start|-end)?|-top|-bottom)?$/.test(prop) && !(prop === 'padding-block' && TEXT_CONTROL_PADDING.test(value))) at('DL15');
 
       // DX13
-      if (dropOverlay && /color-mix\(.*transparent/i.test(value)) at('DX13');
+      // 반투명 막(단색 + 알파)은 .drop-overlay의 background 하나다. 알약·점선 등 그 밖의 덮개 요소는 불투명이다(DC-32 32-2)
+      if (dropOverlay && /color-mix\(.*transparent/i.test(value) && !(sel.trim() === '.drop-overlay' && prop === 'background')) at('DX13');
     }
   }
 

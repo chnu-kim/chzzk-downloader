@@ -9,6 +9,9 @@
 //! - 자동 동의 보고만 다음 실행에서 다시 보낸다: 실행마다 한 번, 실패가 [`AUTO_MAX_FAILURES`]번 쌓이면 대기열에서 빠진다.
 //!   건별 동의(D10 "이번 건", 확인란 해제)는 그 실행 안에서만 한 번 보내고, 실패하면 다시 보내지 않는다(DC-F2.7).
 //!   철회(설정 스위치 끔)는 즉시 대기열을 0으로 만든다.
+//! - 이 OS의 B6 켬 표지(`crash::crash_notice_enabled`, DC-F1.3)가 꺼져 있으면 안내(`notice`)·미리 보기·송신이 모두 없다.
+//!   실기 전 판정은 로그아웃을 크래시로 셀 수 있고, 화면에서 볼 자리(흔적 줄·그 아래 미리 보기, M-4) 없이 기록이
+//!   앱 밖으로 나가지 않게 한다(앱 설계 구현 중 변경 171).
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -18,7 +21,7 @@ use crate::auth::{AuthService, Clock, CrashSendOutcome, WorkerApi};
 use crate::crash::{
     CrashExit, CrashFinisher, CrashRecord, CrashStore, EXTERNAL_LOCATION, SendState,
 };
-use crate::dto::{CrashReportDecision, CrashReportResolved};
+use crate::dto::{CrashNoticeDto, CrashReportDecision, CrashReportResolved};
 use crate::error::AppError;
 use crate::services::SettingsService;
 use crate::system_info;
@@ -273,6 +276,8 @@ pub struct CrashSender<A: WorkerApi, C: Clock> {
     auth: Option<Arc<AuthService<A, C>>>,
     finisher: CrashFinisher,
     closing: ClosingFn,
+    /// 이 OS의 B6 켬 표지(DC-F1.3). 거짓이면 안내·미리 보기·송신이 없다(구현 중 변경 171)
+    verified: bool,
     run: Mutex<RunQueue>,
 }
 
@@ -280,18 +285,21 @@ impl<A: WorkerApi, C: Clock> std::fmt::Debug for CrashSender<A, C> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CrashSender")
             .field("auth", &self.auth.is_some())
+            .field("verified", &self.verified)
             .finish_non_exhaustive()
     }
 }
 
 impl<A: WorkerApi, C: Clock> CrashSender<A, C> {
-    /// `store`는 이 실행의 데이터 폴더, `finisher`는 이 실행의 끝 표지 손잡이(쓰였으면 종료 중으로 본다).
+    /// `store`는 이 실행의 데이터 폴더, `finisher`는 이 실행의 끝 표지 손잡이(쓰였으면 종료 중으로 본다),
+    /// `verified`는 이 OS의 B6 켬 표지(`crash::crash_notice_enabled`, 시험은 켠 OS를 흉내 낸다).
     pub fn new(
         store: CrashStore,
         env: ReportEnv,
         auth: Option<Arc<AuthService<A, C>>>,
         finisher: CrashFinisher,
         closing: ClosingFn,
+        verified: bool,
     ) -> Self {
         CrashSender {
             store,
@@ -299,13 +307,47 @@ impl<A: WorkerApi, C: Clock> CrashSender<A, C> {
             auth,
             finisher,
             closing,
+            verified,
             run: Mutex::new(RunQueue::default()),
         }
     }
 
+    /// 안내·미리 보기·송신이 볼 기록. 켬 표지가 꺼진 OS는 없다(구현 중 변경 171)
+    fn record(&self) -> Option<CrashRecord> {
+        if !self.verified {
+            return None;
+        }
+        self.store.record()
+    }
+
     /// 지금 기록을 보낸다면 보낼 본문(D10 펼침·정보 절 자동 판 미리 보기, DC-F2.12). 기록이 없으면 `None`.
     pub fn preview(&self) -> Option<String> {
-        self.store.record().and_then(|r| report_body(&r, &self.env))
+        self.record().and_then(|r| report_body(&r, &self.env))
+    }
+
+    /// 지금 기록을 프런트 모양으로(`AppInfo.crashNotice`, f1 [사양 보충 S-1]). 기록이 없거나 켬 표지가 꺼진 OS면 `None`.
+    /// 파일에서 읽으므로 확인·송신 상태가 바뀐 뒤의 값이다.
+    pub fn notice(&self) -> Option<CrashNoticeDto> {
+        self.record()
+            .map(|r| CrashNoticeDto::from_record(&r, self.auto_eligible(&r)))
+    }
+
+    /// 자동 보내기가 켜져 있다면 이 기록을 자동 규칙으로 보내는가(설정은 보지 않는다, B6 본문 갈래, 구현 중 변경 171).
+    /// [`claim`](Self::claim)이 자동 건을 고르는 조건에서 설정·이 실행의 시도 여부만 뺀 것이다
+    fn auto_eligible(&self, rec: &CrashRecord) -> bool {
+        self.auth.is_some() && auto_queued(rec, true) && report_body(rec, &self.env).is_some()
+    }
+
+    /// B6 [×]: 기록의 확인 표시를 참으로 쓴다(DC-F1.5, AF-04). 기록이 없거나 이미 확인했으면 아무것도 하지 않는다.
+    /// 송신 결과 쓰기와 같은 대기열 잠금 안에서 읽고 써 송신 상태를 덮지 않는다. 쓰기에 실패하면 오류
+    /// (프런트는 이번 실행 동안만 숨긴다, [사양 보충 S-2])
+    pub fn acknowledge(&self) -> Result<(), AppError> {
+        let _q = lock(&self.run);
+        if let Some(mut rec) = self.store.record().filter(|r| !r.acknowledged) {
+            rec.acknowledged = true;
+            self.store.save_record(&rec)?;
+        }
+        Ok(())
     }
 
     fn closing(&self) -> bool {
@@ -367,7 +409,7 @@ impl<A: WorkerApi, C: Clock> CrashSender<A, C> {
             return None;
         }
         self.auth.as_ref()?;
-        let rec = self.store.record()?;
+        let rec = self.record()?;
         let once = q.once && rec.no_auto && rec.send == SendState::Pending;
         let auto = !once && !q.auto_tried && auto_queued(&rec, settings.crash_report_auto());
         if !once && !auto {

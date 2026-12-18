@@ -1089,7 +1089,7 @@ fn gated_commands_reject_before_sign_in() {
         let e = invoke(&f.main, name, json!({})).unwrap_err();
         assert_eq!(e, want, "{name}");
     }
-    assert_eq!(n, 34); // 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)·크래시 보고 결정(f2)도 허용 목록 밖이다
+    assert_eq!(n, 35); // 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)·크래시 보고 결정(f2)·B6 확인(f1)도 허용 목록 밖이다
 }
 
 /// 앱 상태가 없을 때(시작 실패, worker.md 구현 중 변경 55): 허용 목록 밖은 처리기 전에 notLoggedIn(fail closed)
@@ -1115,7 +1115,7 @@ fn gate_without_app_state_fails_closed() {
         n += 1;
         assert_eq!(invoke(&main, name, json!({})).unwrap_err(), want, "{name}");
     }
-    assert_eq!(n, 34); // 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)·크래시 보고 결정(f2)도 허용 목록 밖이다
+    assert_eq!(n, 35); // 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)·크래시 보고 결정(f2)·B6 확인(f1)도 허용 목록 밖이다
     // 허용 목록은 게이트를 지나 처리기로 간다(상태가 없어 처리기 쪽 오류일 수는 있어도 notLoggedIn은 아니다)
     for name in ["app_info", "auth_status", "list_jobs"] {
         if let Err(e) = invoke(&main, name, json!({})) {
@@ -2193,6 +2193,7 @@ fn resolve_crash_report_round_trip() {
         None,
         run.finisher(),
         Box::new(|| false),
+        true,
     ))));
     // 자동 판 [보내지 않기] → 꺼진 채
     let r = invoke(
@@ -2241,4 +2242,87 @@ fn resolve_crash_report_round_trip() {
             .to_string();
         assert!(e.contains("decision"), "{e}");
     }
+}
+
+/// B6·흔적 줄의 기록(f1 [사양 보충 S-1])과 [×] 확인(`acknowledge_crash`, DC-F1.5): 송신기가 없는 실행은 안내 없음·invalidInput,
+/// 있으면 켬 표지가 켜진 송신기만 기록을 싣고, [×]가 확인 표시를 써 다음 `app_info`와 파일에 남는다.
+/// 지금 세 OS 모두 표지가 꺼져 있어(실기 전) 실제 앱이 만드는 송신기는 늘 null을 싣는다(구현 중 변경 170·171)
+#[test]
+fn crash_notice_and_acknowledge() {
+    use chzzk_app_lib::CrashReports;
+    use chzzk_shell::crash::{
+        CRASH_RECORD_FILE, CrashExit, CrashRecord, CrashRun, CrashStore, SendState,
+    };
+    use chzzk_shell::crash_send::{CrashSender, ReportEnv};
+
+    let notice =
+        |f: &Fixture| invoke(&f.main, "app_info", json!({})).unwrap()["crashNotice"].clone();
+    let f = fixture();
+    assert_eq!(notice(&f), json!(null));
+    let e = invoke(&f.main, "acknowledge_crash", json!({})).unwrap_err();
+    assert_eq!(e["code"], json!("invalidInput"));
+
+    let data = f.dir.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let rec = CrashRecord {
+        exit: CrashExit::Panic {
+            panicked_at: 1_900_000_000,
+            location: Some("crates/shell/src/app.rs:7".into()),
+        },
+        run_id: "cd".repeat(16),
+        acknowledged: false,
+        send: SendState::Pending,
+        no_auto: false,
+    };
+    let marker = tempfile::tempdir().unwrap();
+    let run = CrashRun::begin(marker.path(), 1_900_000_000);
+    std::fs::write(
+        data.join(CRASH_RECORD_FILE),
+        serde_json::to_vec(&rec).unwrap(),
+    )
+    .unwrap();
+    let sender = |verified| {
+        CrashReports(Arc::new(CrashSender::new(
+            CrashStore::new(&data),
+            ReportEnv::current("0.3.0"),
+            None,
+            run.finisher(),
+            Box::new(|| false),
+            verified,
+        )))
+    };
+    // 표지가 꺼진 송신기(지금 세 OS) → 기록이 있어도 없음
+    let off = fixture();
+    off.app.manage(sender(false));
+    assert_eq!(notice(&off), json!(null), "표지 꺼짐 → 없음");
+
+    f.app.manage(sender(true));
+    assert_eq!(
+        notice(&f),
+        json!({
+            "crash": { "exit": "panic", "panickedAt": 1_900_000_000u64, "location": "crates/shell/src/app.rs:7" },
+            "acknowledged": false,
+            "send": "pending",
+            // Worker 없는 송신기라 자동 규칙으로도 보내지 않는다(B6 본문 (가))
+            "autoEligible": false,
+        })
+    );
+    // [×]
+    assert_eq!(
+        invoke(&f.main, "acknowledge_crash", json!({})).unwrap(),
+        json!(null)
+    );
+    assert_eq!(
+        notice(&f)["acknowledged"],
+        json!(true),
+        "확인 뒤 다시 읽으면 확인됨"
+    );
+    let saved = CrashStore::new(&data).record().unwrap();
+    assert_eq!(
+        saved,
+        CrashRecord {
+            acknowledged: true,
+            ..rec
+        }
+    );
 }

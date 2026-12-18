@@ -1,62 +1,74 @@
 <script lang="ts">
   // 업데이트 배너(B4, system/patterns.md §12, worker.md §11.6). 표시 전용이다: 배선은 AppBanners와 update store가 한다.
-  // 새 버전: [지금 업데이트] 하나와 [×](이번 실행 동안 숨김). [나중에]는 [×]와 같은 일이라 두지 않는다(patterns.md §17-18).
-  // `status`가 있으면(받는 중·설치 중) 본문이 그 문구로 바뀌고 [×]가 없어진다. 배너와 [지금 업데이트]는 같은 노드로 남는다
-  // (누른 버튼의 포커스와 라이브 영역이 끊기지 않게, worker.md 77). 이때 버튼은 `loading`(aria-disabled·aria-busy)이다.
-  // 실패(`failed`)도 같은 노드다: tone warning·제목 `update.failed`·본문 `common.keepUsing`, 버튼은 [다시 시도](같은 id라 같은 노드),
-  // [×]는 실패만 닫는다(app.md 129).
-  // 받는 중 문구는 진행 정도까지 deck 한 줄이다(`update.downloading`, content.md §15.1). 화면에는 정확한 퍼센트(`shown`)가
-  // 보이고(스크린 리더에게는 숨김), AppBanners가 LiveAnnouncer로 읽는 `status`는 25% 단위로만 바뀐다(1%마다 다시 읽지 않게, content.md §10).
+  // 새 버전·받는 중·설치 중·실패(다시 받을 새 버전이 있을 때 [다시 시도], 없거나 서명 확인 실패면 [업데이트 확인])가 모두 이 한 노드다.
+  // 동작 단추의 id가 늘 같아 같은 단추 노드로 남는다: 누른 단추의 포커스와 라이브 영역이 끊기지 않는다(worker.md 77, app.md 129,
+  // UI 개편 DC-65 R65-5: 실패 배너에서 [업데이트 확인] → 새 버전이면 포커스가 그 주 단추에 그대로 있다).
+  //
+  // 받는 중·설치 중(UI 개편 DC-64 ①): 본문 글 아래 진행 막대 하나(같은 노드, 받는 중 → 설치 중에도 바뀌지 않는다). 총량을 알면 값 = 화면
+  // 퍼센트 정수, 모르거나 설치 중이면 값 모름(정지 무늬, valuetext = 화면 글). 막대 이름은 진행 글(aria-labelledby).
+  // [지금 업데이트]는 라벨 글자를 그대로 보이고 회전 표시 없이 aria-disabled이며 진행 글을 가리킨다(aria-describedby). [×] 없음.
+  // 낭독은 AppBanners가 상주 LiveAnnouncer로 25% 문턱마다 한다(DC-57): 이 노드에는 라이브 영역이 없다.
+  // 새 버전(UI 개편 DC-64 ②): [지금 업데이트] + [×](이번 실행만), [나중에] 없음. 바뀐 점은 기본 접힘(DC-22).
+  // 실패(UI 개편 DC-65 R65-1·R65-2): 두 칸(제목 + 본문 `common.keepUsing`) + 해결 동작 하나 + [×]. 서명 확인 실패는 danger(낭독은 alert).
   import { t } from '../../copy/ko';
   import { updateNoteLines } from '../../format/display';
   import Notice from '../ui/Notice.svelte';
+  import ProgressBar from '../ui/ProgressBar.svelte';
   import UpdateNotes from './UpdateNotes.svelte';
 
+  type Mode = 'available' | 'progress' | 'failed' | 'untrusted';
+
   interface Props {
+    mode: Mode;
     version: string;
-    /** 설치 요청 중·받는 중: [지금 업데이트]가 눌리지 않는다(aria-disabled라 포커스는 남는다) */
-    busy?: boolean;
-    /** 진행 단계 문구(스크린 리더가 읽는 글). 있으면 [×]가 없다 */
-    status?: string | null;
-    /** 화면에 보이는 정확한 진행 문구. 있으면 `aria-hidden`으로 보이고 `status`는 읽기 전용(sr-only)으로 둔다 */
-    shown?: string | null;
-    /** latest.json의 바뀐 점(서명되지 않는 일반 텍스트). 새 버전을 알릴 때(`status === null`)만 접는 줄로 보인다 */
+    /** 진행 글(받는 중·설치 중, 배너·설정 결과 줄 같은 문자열). progress에서만 */
+    progressText?: string | null;
+    /** 진행 막대 값(0~99 정수). null이면 값 모름(총량 모름·설치 중) */
+    progressValue?: number | null;
+    /** latest.json의 바뀐 점(서명되지 않는 일반 텍스트). 새 버전을 알릴 때만 접는 줄로 보인다 */
     notes?: string | null;
-    oninstall: () => void;
-    onlater: () => void;
-    /** 설치가 실패했다(B4 실패, warning, patterns.md §12). 같은 배너·같은 버튼 노드로 그려 [다시 시도]를 눌러도 포커스가 남는다(app.md 구현 중 변경 129) */
-    failed?: boolean;
-    /** 실패 배너 [×]: 실패만 닫는다(새 버전 배너가 같은 노드로 뒤를 잇는다) */
-    ondismiss?: () => void;
-    /** [다시 시도]로 시작한 요청이 첫 진행 이벤트·결과 전이다: 실패 배너의 글·제목을 그대로 두고 [×]·바뀐 점만 감춘다(라이브 영역에 엉뚱한 문장이 읽히지 않게, app.md 129) */
-    retrying?: boolean;
+    /** 동작 단추 라벨: [지금 업데이트]·[다시 시도]·[업데이트 확인] */
+    actionLabel: string;
+    /** 동작이 진행 중이라 다시 누를 수 없다([업데이트 확인] 확인 중, R65-5) — 눌린 채 회전 */
+    actionLoading?: boolean;
+    /** 설치 요청 중·받는 중·설치 중: [지금 업데이트]가 라벨 그대로 눌리지 않는다(회전 없음) */
+    actionBlocked?: boolean;
+    onaction: () => void;
+    /** [×]. 없으면 [×]를 그리지 않는다(받는 중·설치 중) */
+    onclose?: () => void;
   }
 
-  let { version, busy = false, status = null, shown = null, notes = null, oninstall, onlater, failed = false, ondismiss, retrying = false }: Props = $props();
+  let { mode, version, progressText = null, progressValue = null, notes = null, actionLabel, actionLoading = false, actionBlocked = false, onaction, onclose }: Props = $props();
 
-  // 다시 시도 요청 중(진행 문구가 아직 없을 때)은 실패 모양을 유지한다
-  const asFailed = $derived(failed || (retrying && status === null));
-  const off = $derived(busy || status !== null);
+  const uid = $props.id();
+  const progressId = `${uid}-progress`;
+  const failedMode = $derived(mode === 'failed' || mode === 'untrusted');
   // 정리 뒤 남는 줄이 있을 때만 슬롯을 넘긴다(빈 자기 줄이 생기지 않게)
   const hasNotes = $derived(updateNoteLines(notes).length > 0);
 </script>
 
 <Notice
   variant="banner"
-  tone={asFailed ? 'warning' : 'info'}
-  title={asFailed ? t('update.failed') : undefined}
-  actions={[{ id: 'install', label: asFailed ? t('action.retry') : t('update.install'), loading: off, onclick: oninstall }]}
-  onclose={failed ? ondismiss : retrying || status !== null ? undefined : onlater}
-  details={!asFailed && status === null && hasNotes ? details : undefined}
+  tone={mode === 'untrusted' ? 'danger' : mode === 'failed' ? 'warning' : 'info'}
+  title={mode === 'untrusted' ? t('update.untrusted') : mode === 'failed' ? t('update.failed') : undefined}
+  actions={[
+    {
+      id: 'install',
+      label: actionLabel,
+      loading: actionLoading,
+      blocked: actionBlocked,
+      describedby: mode === 'progress' ? progressId : undefined,
+      onclick: onaction,
+    },
+  ]}
+  {onclose}
+  details={mode === 'available' && hasNotes ? details : undefined}
 >
-  {#if asFailed}
+  {#if failedMode}
     {t('common.keepUsing')}
-  {:else if status !== null}
-    {#if shown}
-      <span aria-hidden="true">{shown}</span><span class="sr-only">{status}</span>
-    {:else}
-      {status}
-    {/if}
+  {:else if mode === 'progress'}
+    <span id={progressId} class="progress-text">{progressText}</span>
+    <div class="update-progress"><ProgressBar value={progressValue} valuetext={progressValue === null ? (progressText ?? undefined) : undefined} labelledby={progressId} /></div>
   {:else}
     {t('update.banner', { version })}
   {/if}
@@ -65,3 +77,14 @@
 {#snippet details()}
   <UpdateNotes {notes} />
 {/snippet}
+
+<style>
+  /* 진행 글 아래 막대(글 줄과 같은 폭, 위 간격 8) */
+  .progress-text {
+    display: block;
+  }
+  .update-progress {
+    display: block;
+    margin-top: var(--space-8);
+  }
+</style>

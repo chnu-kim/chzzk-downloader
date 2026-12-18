@@ -9,6 +9,7 @@ import {
   SETTINGS_REPORT_CLASS,
   buildAboutReport,
   buildErrorReport,
+  stampReportTime,
   type AboutReportInput,
   type SettingsReportTable,
 } from './report';
@@ -25,6 +26,8 @@ const info: AppInfo = {
   features: { auth: true },
   legacyCandidate: null,
   crashReportAuto: false,
+  crashNotice: null,
+  autoResumeSettling: false,
   platform: 'windows',
   osVersion: '10.0.26100',
   arch: 'x86_64',
@@ -229,6 +232,7 @@ function leakyJob(i: number, status: JobStatus): JobDto {
     progress: null,
     error: { code: 'internal', message: `${MARK} ${PATHS[i % 3]}`, stage: null, resumable: false, payload: null },
     partialBytes: null,
+    partialTotalBytes: null,
     finalBytes: null,
     missing: false,
     createdAt: 0,
@@ -395,5 +399,14 @@ describe('크래시 기록 있음 골든(M-9, AC-F3-03 둘째 골든)', () => {
     const text = buildAboutReport({ ...full, crash: { exit: 'panic', panickedAt: 1_790_000_000, location: `${path}\\x.rs:3` } }, now);
     expect(text).not.toContain(MARK);
     expect(text.split('\n').at(-2)).toBe('location: unknown');
+  });
+});
+
+describe('stampReportTime(미리 보기 블록의 시각 줄, F3-M4 리뷰 D1)', () => {
+  it('시각 줄만 바꾼 결과가 그 시각의 빌더 출력과 바이트 같다(크래시 줄 있음·없음)', () => {
+    const later = new Date('2027-03-04T05:06:07.890Z');
+    for (const input of [empty, full, withPanic]) {
+      expect(stampReportTime(buildAboutReport(input, new Date(0)), later)).toBe(buildAboutReport(input, later));
+    }
   });
 });

@@ -204,6 +204,7 @@ mod tests {
             progress: None,
             error: None,
             partial_bytes: None,
+            partial_total_bytes: None,
             final_bytes: None,
             missing: false,
             created_at: 0,
@@ -279,6 +280,7 @@ mod tests {
         let jobs = [
             JobDto {
                 partial_bytes: Some(500),
+                partial_total_bytes: None,
                 ..job(1, JobStatus::Paused)
             },
             job(2, JobStatus::Interrupted),
@@ -460,6 +462,7 @@ mod tests {
             running(1, 500, 1000),
             JobDto {
                 partial_bytes: Some(900),
+                partial_total_bytes: None,
                 ..job(2, JobStatus::Paused)
             },
         ];

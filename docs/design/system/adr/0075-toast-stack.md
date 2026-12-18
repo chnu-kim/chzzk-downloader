@@ -1,4 +1,4 @@
-# 0065 토스트 동시 표시: 최대 3장(정보 ≤ 1), 새 것 아래·16px, 보이는 장 수는 높이 예산으로
+# 0075 토스트 동시 표시: 최대 3장(정보 ≤ 1), 새 것 아래·16px, 보이는 장 수는 높이 예산으로
 
 상태: 채택(잠정)   날짜: 2026-12-18   관련: D37, ADR-0033, ADR-0056, patterns.md §5, components.md §2.10
 
@@ -19,7 +19,7 @@
 최고 등급: E1 / 결정 영향: 중간 / 판정: 채택(잠정).
 ## 결과
 - 코드: `stores/toast.svelte.ts`, `app/Toaster.svelte`, `ui/Toast.svelte`·`ui/toastFit.ts`·`ui/Notice.svelte`, 원천 `design/ui.css`.
-- 문서: app.md 구현 중 변경 160.
+- 문서: app.md 구현 중 변경 172.
 - 검사: vitest `toast.test.ts`·`feedback.test.ts`, e2e `toast-stack.spec.ts`·`announce.spec.ts`, 하네스 `toast/*`(selftest 양성·음성).
 ### 재검증 조건
 Windows VM 실기에서 NVDA가 대기열 낭독을 두 번 읽거나, 아주 크게 1366에서 보류가 잦으면 다시 본다.

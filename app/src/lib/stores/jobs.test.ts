@@ -167,79 +167,78 @@ describe('JobsStore 구독', () => {
     expect([...s.state.jobs.keys()]).toEqual([5, 6]);
   });
 
-  it('완료 토스트는 완료로 바뀌는 status 이벤트에서만(스냅샷·added의 완료 항목은 알리지 않는다)', async () => {
+  it('T63.2(DC-63 ①): 완료로 바뀌는 status 이벤트는 토스트도 낭독도 하지 않는다(갈래는 셸이 묶음 창 끝에 정해 completion-batch로 보낸다)', async () => {
+    const say = vi.spyOn(announcer, 'say');
+    ui.view = 'settings';
+    ui.windowFocused = true;
     const s = new JobsStore();
     const b = begin(s);
     b.snapshot([job(1, { status: 'completed' }), job(2, { status: 'running' })]);
     await b.started;
+    say.mockClear();
     b.send({ type: 'added', job: job(3, { status: 'completed' }) });
+    b.send({ type: 'status', job: job(2, { status: 'completed', title: '금요 방송' }) });
     expect(toasts.items).toHaveLength(0);
-    b.send({ type: 'status', job: job(2, { status: 'completed', title: '금요 방송' }) });
-    expect(toasts.items.map((i) => i.message)).toEqual([t('toast.completed', { title: '금요 방송' })]);
-    b.send({ type: 'status', job: job(2, { status: 'completed', title: '금요 방송' }) });
-    expect(toasts.items).toHaveLength(1);
+    expect(say).not.toHaveBeenCalled();
+    say.mockRestore();
   });
 
-  describe('완료 토스트 조건(J12): 홈 밖이고 창이 활성일 때만', () => {
-    async function finishOne() {
-      const s = new JobsStore();
-      const b = begin(s);
-      b.snapshot([job(2, { status: 'running' })]);
-      await b.started;
-      b.send({ type: 'status', job: job(2, { status: 'completed', title: '금요 방송' }) });
-    }
+  describe('완료 알림(completion-batch, DC-63 ①④): 셸이 포커스를 보고 보낸 묶음을 지금 화면으로 나눈다', () => {
+    const one = (title: string) => ({ count: 1, title });
 
-    it('설정 화면 + 창 활성 → 토스트', async () => {
+    it('T63.1: 설정 화면 → 토스트 하나(제목)', () => {
       ui.view = 'settings';
-      ui.windowFocused = true;
-      await finishOne();
+      new JobsStore().notifyCompleted(one('금요 방송'));
       expect(toasts.items.map((i) => i.message)).toEqual([t('toast.completed', { title: '금요 방송' })]);
     });
 
-    it('M9 리뷰 D6: 긴 제목은 40자소로 잘라 본문이 60자소를 넘지 않는다(DC-62, toast.removed와 같은 방식)', async () => {
+    it('T63.1: 묶음 둘 이상 → 토스트 하나(toast.completedMany, C-63-1)', () => {
       ui.view = 'settings';
-      ui.windowFocused = true;
+      new JobsStore().notifyCompleted({ count: 3, title: '첫 영상' });
+      expect(toasts.items.map((i) => i.message)).toEqual([t('toast.completedMany', { n: 3 })]);
+    });
+
+    it('M9 리뷰 D6: 긴 제목은 40자소로 잘라 본문이 60자소를 넘지 않는다(DC-62, toast.removed와 같은 방식)', () => {
+      ui.view = 'settings';
       const long = '가'.repeat(70);
-      const s = new JobsStore();
-      const b = begin(s);
-      b.snapshot([job(2, { status: 'running' })]);
-      await b.started;
-      b.send({ type: 'status', job: job(2, { status: 'completed', title: long }) });
+      new JobsStore().notifyCompleted(one(long));
       const msg = toasts.items[0]?.message ?? '';
       expect(msg).toBe(t('toast.completed', { title: clipGraphemes(long, 40) }));
       expect(msg).not.toContain('가'.repeat(41));
       expect([...new Intl.Segmenter('ko', { granularity: 'grapheme' }).segment(msg)].length).toBeLessThanOrEqual(60);
     });
 
-    it('홈 → 토스트 없이 행 상태만(라이브 영역이 한 줄 읽는다)', async () => {
+    it('T63.1: 홈 → 토스트 없이 라이브 영역이 한 줄 읽는다(하나면 a11y.jobStatus, 여럿이면 묶음 글)', () => {
       ui.view = 'home';
-      ui.windowFocused = true;
       const say = vi.spyOn(announcer, 'say');
-      await finishOne();
+      const s = new JobsStore();
+      s.notifyCompleted(one('금요 방송'));
+      s.notifyCompleted({ count: 2, title: '금요 방송' });
       expect(toasts.items).toHaveLength(0);
-      expect(say).toHaveBeenCalledWith(t('a11y.jobStatus', { title: '금요 방송', status: t('job.status.completed') }));
+      expect(say.mock.calls.map((c) => c[0])).toEqual([
+        t('a11y.jobStatus', { title: '금요 방송', status: t('job.status.completed') }),
+        t('toast.completedMany', { n: 2 }),
+      ]);
       say.mockRestore();
     });
 
     // AC-F4-04(DC-F4.3): OS 알림 두 스위치는 앱 안 완료 토스트에 닿지 않는다
-    it('알림 두 설정 끔 + 홈 밖 + 창 활성 → 완료 토스트 1', async () => {
+    it('알림 두 설정 끔 + 홈 밖 → 완료 토스트 1', async () => {
       const { settings } = await import('./settings.svelte');
       const before = settings.dto;
       settings.dto = { ...(before ?? {}), notifyCompleted: false, notifyProblems: false } as never;
       ui.view = 'settings';
-      ui.windowFocused = true;
       try {
-        await finishOne();
+        new JobsStore().notifyCompleted(one('금요 방송'));
         expect(toasts.items.map((i) => i.message)).toEqual([t('toast.completed', { title: '금요 방송' })]);
       } finally {
         settings.dto = before;
       }
     });
 
-    it('창 비활성 → 토스트 없음(OS 알림은 Rust가 보낸다)', async () => {
+    it('count 0은 무시한다', () => {
       ui.view = 'settings';
-      ui.windowFocused = false;
-      await finishOne();
+      new JobsStore().notifyCompleted({ count: 0, title: '' });
       expect(toasts.items).toHaveLength(0);
     });
   });
@@ -741,7 +740,7 @@ describe('연결 대기·회복 추적(patterns.md §3.2·§1.2)', () => {
   });
 });
 
-describe('25% 낭독(patterns.md P-9)', () => {
+describe('25% 문턱 낭독(patterns.md P-9, UI 개편 DC-57: 읽는 숫자는 화면 값)', () => {
   const TOTAL = 4_294_967_296;
   const at = (pct: number, over: Partial<ReturnType<typeof prog>> = {}) => prog({ bytes: Math.round((TOTAL * pct) / 100), ...over });
   const tick = (title: string, pct: number) => jobSpeech(title, t('job.phase.downloading'), pct);
@@ -771,12 +770,26 @@ describe('25% 낭독(patterns.md P-9)', () => {
     spy.mockRestore();
   });
 
+  it('T57.1: 문턱을 넘는 순간 읽는 숫자는 내린 단위가 아니라 화면 .job-pct 정수다', async () => {
+    const spy = vi.spyOn(announcer, 'say').mockImplementation(() => {});
+    const { s, send } = await running();
+    const shown: number[] = [];
+    for (const p of [38, 63, 97]) {
+      send({ type: 'progress', id: 1, progress: at(p) });
+      shown.push(s.state.percent.get(1)!);
+    }
+    // 화면 값(바닥 = 지금까지 보인 가장 큰 퍼센트, 행 .job-pct와 같은 수)과 같은 숫자다. 25·50·75로 내린 숫자는 어디에도 없다
+    expect(shown.every((v) => v % 25 !== 0)).toBe(true);
+    expect(calls(spy)).toEqual(shown.map((v) => tick('영상', v)));
+    spy.mockRestore();
+  });
+
   it('P-4: 값이 줄었다 다시 올라도 같은 단위를 다시 읽지 않는다', async () => {
     const spy = vi.spyOn(announcer, 'say').mockImplementation(() => {});
     const { send } = await running();
     for (const p of [52, 48, 51]) send({ type: 'progress', id: 1, progress: at(p) });
-    // 52에서 50 하나만 읽는다(25는 건너뛰었으므로 가장 큰 단위 하나)
-    expect(calls(spy)).toEqual([tick('영상', 50)]);
+    // 52에서 한 번만 읽는다(25 문턱은 건너뛰었으므로 가장 큰 문턱 하나). 숫자는 그 순간 화면 값 52
+    expect(calls(spy)).toEqual([tick('영상', 52)]);
     spy.mockRestore();
   });
 
@@ -817,27 +830,7 @@ describe('25% 낭독(patterns.md P-9)', () => {
     spy.mockRestore();
   });
 
-  it('포커스가 행 자체에 있으면 틱은 읽지 않는다(행 이름이 같은 문장으로 바뀐다)', async () => {
-    const spy = vi.spyOn(announcer, 'say').mockImplementation(() => {});
-    const row = document.createElement('div');
-    row.setAttribute('data-job-id', '1');
-    row.tabIndex = 0;
-    document.body.append(row);
-    row.focus();
-    const { send } = await running();
-    send({ type: 'progress', id: 1, progress: at(25) });
-    expect(spy).not.toHaveBeenCalled();
-    // 기준은 올라가 있으므로 포커스를 떠난 뒤에도 같은 단위를 다시 읽지 않는다
-    row.blur();
-    send({ type: 'progress', id: 1, progress: at(30) });
-    expect(spy).not.toHaveBeenCalled();
-    send({ type: 'progress', id: 1, progress: at(50) });
-    expect(calls(spy)).toEqual([tick('영상', 50)]);
-    row.remove();
-    spy.mockRestore();
-  });
-
-  it('포커스가 행 안의 버튼에 있으면 틱을 읽는다(바뀌는 것은 조상 행의 이름뿐이라 보조 기술이 알리지 않는다)', async () => {
+  it('포커스가 행 자체에 있어도 틱을 읽는다(행 이름에 퍼센트가 없어 이름이 바뀌지 않는다, DC-57)', async () => {
     const spy = vi.spyOn(announcer, 'say').mockImplementation(() => {});
     const row = document.createElement('article');
     row.setAttribute('data-job-id', '1');
@@ -845,19 +838,13 @@ describe('25% 낭독(patterns.md P-9)', () => {
     const btn = document.createElement('button');
     row.append(btn);
     document.body.append(row);
-    btn.focus();
+    row.focus();
     const { send } = await running();
     send({ type: 'progress', id: 1, progress: at(25) });
     expect(calls(spy)).toEqual([tick('영상', 25)]);
-    // 행 자체로 옮기면 그다음 단위는 행 이름이 대신 알린다
-    spy.mockClear();
-    row.focus();
-    send({ type: 'progress', id: 1, progress: at(50) });
-    expect(spy).not.toHaveBeenCalled();
-    // 다시 버튼으로 와도 행 이름으로 이미 알린 50은 다시 읽지 않는다
     btn.focus();
-    send({ type: 'progress', id: 1, progress: at(55) });
-    expect(spy).not.toHaveBeenCalled();
+    send({ type: 'progress', id: 1, progress: at(51) });
+    expect(calls(spy)).toEqual([tick('영상', 25), tick('영상', 51)]);
     row.remove();
     spy.mockRestore();
   });
@@ -959,30 +946,12 @@ describe('키보드로 지운 되돌리기 토스트는 닫을 때까지 둔다(
     expect(api.removeJob).not.toHaveBeenCalled();
   });
 
-  it('완료 전이(홈 아님)는 토스트 하나만 읽는다. 홈이면 토스트 없이 a11y.jobStatus 한 번', async () => {
+  it('완료 알림(홈 아님)은 토스트 하나만 읽는다(토스트 store가 상주 영역으로 읽고 jobs는 따로 읽지 않는다)', () => {
     const say = vi.spyOn(announcer, 'say');
-    const done = job(1, { title: '영상', status: 'completed', finalBytes: 10 });
     ui.view = 'settings';
-    // 이벤트는 begin이 만든 Channel로 들어온다: 다시 구독해 send를 얻는다
-    const s2 = new JobsStore();
-    const h = begin(s2);
-    h.snapshot([job(1, { title: '영상', status: 'running', progress: prog() })]);
-    await h.started;
-    say.mockClear();
-    h.send({ type: 'status', job: done });
+    new JobsStore().notifyCompleted({ count: 1, title: '영상' });
     expect(toasts.current?.message).toBe(t('toast.completed', { title: '영상' }));
     expect(say.mock.calls.map((c) => c[0])).toEqual([t('toast.completed', { title: '영상' })]);
-
-    toasts.clear();
-    say.mockClear();
-    ui.view = 'home';
-    const s3 = new JobsStore();
-    const h3 = begin(s3);
-    h3.snapshot([job(1, { title: '영상', status: 'running', progress: prog() })]);
-    await h3.started;
-    h3.send({ type: 'status', job: done });
-    expect(toasts.items).toHaveLength(0);
-    expect(say.mock.calls.map((c) => c[0])).toEqual([t('a11y.jobStatus', { title: '영상', status: t('job.status.completed') })]);
     say.mockRestore();
   });
 });

@@ -106,6 +106,10 @@ pub struct JobRecord {
     /// 멈춘 뒤 실제 `.part`·sidecar로 확인한 바이트. 저장하지 않고 시작 때 reconcile이 다시 채운다
     #[serde(skip)]
     pub partial_bytes: Option<u64>,
+    /// 그 `.part`가 채울 전체 크기(sidecar로 아는 만큼, `partial_total_bytes`). 재시작 뒤 진행률이 없는 멈춘 행의 막대가 쓴다
+    /// (UI 개편 M8b, DC-55 (2)). 저장하지 않고 `partial_bytes`와 함께 다시 채운다
+    #[serde(skip)]
+    pub partial_total_bytes: Option<u64>,
     /// completed인데 파일이 없다. 저장하지 않고 reconcile이 채운다
     #[serde(skip)]
     pub missing: bool,
@@ -130,6 +134,18 @@ fn lenient_chat<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<ChatSta
 }
 
 impl JobRecord {
+    /// 받은 부분과 그 총량을 `.part`·sidecar에서 다시 읽는다(`partial_bytes`·`partial_total_bytes`)
+    pub fn refresh_partial(&mut self) {
+        self.partial_bytes = partial_bytes(self);
+        self.partial_total_bytes = self.partial_bytes.and_then(|_| partial_total_bytes(self));
+    }
+
+    /// 받은 부분이 없다고 둔다(받기 시작·처음부터·완료)
+    pub fn clear_partial(&mut self) {
+        self.partial_bytes = None;
+        self.partial_total_bytes = None;
+    }
+
     /// 코어 다운로드 요청.
     pub fn to_request(&self) -> DownloadRequest {
         DownloadRequest {
@@ -176,6 +192,7 @@ impl JobRecord {
             progress,
             error: self.last_error.clone(),
             partial_bytes: self.partial_bytes,
+            partial_total_bytes: self.partial_bytes.and(self.partial_total_bytes),
             final_bytes: self.final_bytes,
             missing: self.missing,
             created_at: self.created_at,
@@ -377,11 +394,11 @@ pub fn reconcile(file: &mut JobsFile) {
             // 이미 있으면(일시정지 중 앱이 꺼진 pausing 등) 처음 멈춘 시각을 지킨다
             j.stopped_at.get_or_insert_with(now_secs);
         }
-        j.partial_bytes = None;
+        j.clear_partial();
         j.missing = false;
         match j.status {
             JobStatus::Paused | JobStatus::Interrupted | JobStatus::Failed | JobStatus::Skipped => {
-                j.partial_bytes = partial_bytes(j);
+                j.refresh_partial();
             }
             JobStatus::Completed => j.missing = !j.output.exists(),
             _ => {}
@@ -454,6 +471,34 @@ pub fn partial_bytes(j: &JobRecord) -> Option<u64> {
     // `committed_len`보다 짧은 `.part`는 이 sidecar의 파일이 아니다(코어 `resume`이 둘 다 지우고 새로 시작한다, `Sidecar::describes`)
     (sc.owned_by(&j.owner()) && !live_without_media && sc.describes(part_len))
         .then_some(sc.committed_len)
+}
+
+/// 받은 부분(`partial_bytes`)이 있을 때 그 `.part`가 채울 전체 크기(UI 개편 M8b, DC-55 (2)). 재시작 뒤에는 진행률이 없어
+/// 멈춘 행이 이 값으로 받은 만큼 막대를 남긴다.
+/// - progressive: sidecar의 `progressive.totalLen`(서버가 길이를 주지 않았으면 모름).
+/// - 빠른 다시보기(HLS): 받은 바이트를 받은 조각 수 비율로 늘린 추정(코어 `total_bytes_estimate`가 길이 비율로 하는 것과 같은
+///   방식이다. sidecar에는 조각 길이가 없어 조각 수를 쓴다). 받은 조각이 없으면 모름.
+/// - 생방송·받은 부분 없음·sidecar를 읽지 못함: 모름(`None`)
+pub fn partial_total_bytes(j: &JobRecord) -> Option<u64> {
+    let committed = partial_bytes(j)?;
+    let sc = read_sidecar_checked(&j.output).ok()??;
+    match sc.kind {
+        PlaybackKind::Progressive => sc.progressive.and_then(|p| p.total_len),
+        PlaybackKind::LiveRewindHls => {
+            let h = sc.hls?;
+            let (first, last) = h
+                .range
+                .map_or((0, h.segment_count), |r| (r.first, r.last_excl));
+            let done = h.next_index.checked_sub(first)?;
+            let total = last.checked_sub(first)?;
+            if done == 0 || total == 0 || done > total {
+                return None;
+            }
+            let est = u128::from(committed) * u128::from(total) / u128::from(done);
+            u64::try_from(est).ok()
+        }
+        PlaybackKind::Live => None,
+    }
 }
 
 /// 생방송 작업의 `.part`에 마무리할 영상 조각이 있는가(이 작업의 sidecar, init만이 아님). 자동 이어받기가 쓴다(core.md 61 M3).

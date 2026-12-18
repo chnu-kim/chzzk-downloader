@@ -74,6 +74,13 @@
     leftList = false;
   }
 
+  // 행 안을 누르면 포커스가 오지 않아도(macOS WebKit은 누른 단추에 포커스를 주지 않는다) 그 행을 현재 행으로 삼는다(M8 리뷰 D4).
+  // 포커스 기억(lastFocusedEl·leftList)은 건드리지 않는다: 실제 포커스가 오면 onfocus가 적는다
+  function onpoint(job: JobDto) {
+    focusedId = job.id;
+    focusedIndex = jobs.order.indexOf(job.id);
+  }
+
   // 목록 밖 요소로 포커스가 나가면 잊는다(나중에 그 행이 지워져도 포커스를 빼앗지 않게).
   // relatedTarget이 없으면 셋 중 하나다: ① 포커스를 가진 노드가 다시 그려져 DOM에서 빠졌다(기억한다, 아래 effect가 되돌린다)
   // ② 창이 포커스를 잃었다(activeElement는 그대로라 아무것도 하지 않는다) ③ 포인터로 빈 곳을 눌러 body로 갔다(떠났다고 적는다).
@@ -162,10 +169,23 @@
     jobs.cancelOverwrite();
   });
 
+  /** 행 이동 키(↑↓·Home·End). 행 안 단추에 포커스가 있어도 이웃 행으로 옮긴다(UI 개편 DC-59) */
+  const NAV_KEYS = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End']);
+
+  /**
+   * 행 안에서 온 키 중 행 이동으로 받을 것: 단추·IconButton·메뉴 트리거에서 누른 ↑↓·Home·End.
+   * 펼친 메뉴 안(메뉴가 자기 ↑↓를 쓴다)·글 입력칸·이미 처리된 키는 받지 않는다. ←·→는 어디서도 무동작이다
+   */
+  function innerNav(e: KeyboardEvent): boolean {
+    const el = e.target as HTMLElement | null;
+    if (!NAV_KEYS.has(e.key) || e.defaultPrevented || !el) return false;
+    return el.tagName === 'BUTTON' && !el.closest('[role="menu"]');
+  }
+
   function onkeydown(e: KeyboardEvent, job: JobDto) {
     if (isImeKey(e)) return;
-    // 행 안 버튼·메뉴의 키는 그쪽이 받는다(Space·Enter가 두 번 돌지 않게)
-    if (e.target !== e.currentTarget) return;
+    // 행 안 단추·메뉴의 Space·Enter·Delete는 그쪽이 받는다(두 번 돌지 않게). ↑↓·Home·End만 행 이동으로 받는다(DC-59)
+    if (e.target !== e.currentTarget && !innerNav(e)) return;
     const order = jobs.order;
     const i = order.indexOf(job.id);
     const b = jobButtons(job, jobs.state.progress.get(job.id), settings.cookiesEnabled, jobBlock(job, auth.status), settings.naverCookiesSaved, jobs.cookiesAtFailure.get(job.id));
@@ -227,6 +247,7 @@
           onaction={(a) => void jobs.request(job.id, a)}
           onkeydown={(e) => onkeydown(e, job)}
           onfocus={() => onfocus(job)}
+          onpointer={() => onpoint(job)}
         />
       </li>
     {/each}
@@ -342,23 +363,23 @@
   .job-group + .job-group {
     margin-top: var(--space-16);
   }
+  /* 좁은 창·큰 글자에서는 잠자기 방지 줄이 그룹 이름을 누르지 않고 다음 줄로 내려가 감긴다(UI 개편 DC-58, M8 캡처 XL320) */
   .group-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: var(--space-8);
+    column-gap: var(--space-8);
     margin: 0 0 var(--gap-label);
     min-width: 0;
   }
   .group-note {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
     font-size: var(--text-caption);
     line-height: var(--leading-caption);
     color: var(--fg-muted);
   }
   .group-title {
+    flex: none;
     margin: 0;
     font-size: var(--text-caption);
     line-height: var(--leading-caption);

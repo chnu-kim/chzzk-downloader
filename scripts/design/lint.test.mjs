@@ -279,10 +279,15 @@ test('DL15: 글자를 품은 컨트롤의 위아래 여백은 높이 토큰 계�
   assert.deepEqual(decl('padding: 0', COMP, '.btn'), []);
 });
 
-test('DX13: 오버레이에 color-mix(… transparent) 금지', () => {
-  assert.deepEqual(decl('background: color-mix(in srgb, var(--scrim) 50%, transparent)', 'design/ui.css', '.drop-overlay'), [
-    'DX13 background: color-mix(in srgb, var(--scrim) 50%, transparent)',
+test('DX13: 덮개의 color-mix(… transparent)는 막(.drop-overlay background)만, 흐림은 계속 금지(DC-32 T32.7)', () => {
+  assert.deepEqual(decl('background: color-mix(in srgb, var(--bg) 80%, transparent)', 'design/ui.css', '.drop-overlay'), []);
+  assert.deepEqual(decl('background: color-mix(in srgb, var(--raised) 50%, transparent)', 'design/ui.css', '.drop-label'), [
+    'DX13 background: color-mix(in srgb, var(--raised) 50%, transparent)',
   ]);
+  assert.deepEqual(decl('border-color: color-mix(in srgb, var(--fg) 50%, transparent)', 'design/ui.css', '.drop-overlay'), [
+    'DX13 border-color: color-mix(in srgb, var(--fg) 50%, transparent)',
+  ]);
+  assert.ok(decl('backdrop-filter: blur(4px)', 'design/ui.css', '.drop-overlay').includes('DL8 backdrop-filter: blur(4px)'));
   assert.deepEqual(decl('background: color-mix(in srgb, var(--scrim) 50%, transparent)', 'design/ui.css', '.other'), []);
   assert.deepEqual(decl('background: var(--scrim)', 'design/ui.css', '.drop-overlay'), []);
 });

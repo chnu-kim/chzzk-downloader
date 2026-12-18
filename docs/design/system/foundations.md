@@ -544,14 +544,14 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 | 눌림·채움 `--surface-2` | `#E8E8E8` | `#3A3A3A` | — |
 | 떠 있는 것 `--raised` | `#FFFFFF` | `#333333` | 그림자(§6.4). 다크는 안쪽 1px 흰 α.08~.10 선이 경계 |
 
-다크 계단은 L 0.24 → 0.29 → 0.32 → 0.35다(간격 0.03~0.05). 흰 면 = "만질 수 있는 것"이므로 입력칸·버튼은 bg 위에 직접 놓지 않고 `--surface` 면 위에 둔다(`A-DRIFT-D2`). 반투명·블러는 쓰지 않는다. `prefers-reduced-transparency`가 WebKit에 없다(`E-APPLE-14`. 강제 `design-lint`: `backdrop-filter` 0개).
+다크 계단은 L 0.24 → 0.29 → 0.32 → 0.35다(간격 0.03~0.05). 흰 면 = "만질 수 있는 것"이므로 입력칸·버튼은 bg 위에 직접 놓지 않고 `--surface` 면 위에 둔다(`A-DRIFT-D2`). 반투명·블러는 쓰지 않는다(예외: 끌어 놓기 덮개의 단색 막 하나, 흐림 없음, ADR-0068). `prefers-reduced-transparency`가 WebKit에 없다(`E-APPLE-14`. 강제 `design-lint`: `backdrop-filter` 0개).
 
 ### 6.4 그림자(떠 있는 것만)
 
 | 토큰 | 라이트 | 다크 | 쓰는 곳 |
 |---|---|---|---|
 | `--shadow-menu` | `0 0 0 1px rgba(0,0,0,.08), 0 4px 12px rgba(0,0,0,.14)` | `inset 0 0 0 1px rgba(255,255,255,.08), 0 4px 12px rgba(0,0,0,.40)` | 메뉴·팝업 목록 |
-| `--shadow-toast` | `0 0 0 1px rgba(0,0,0,.08), 0 6px 20px rgba(0,0,0,.16)` | `inset 0 0 0 1px var(--ref-gray-620), 0 6px 20px rgba(0,0,0,.45)` | 토스트(다크 안쪽 고리 = 다크 `--border-strong` 값, 3:1, ADR-0065) |
+| `--shadow-toast` | `0 0 0 1px rgba(0,0,0,.08), 0 6px 20px rgba(0,0,0,.16)` | `inset 0 0 0 1px var(--ref-gray-620), 0 6px 20px rgba(0,0,0,.45)` | 토스트(다크 안쪽 고리 = 다크 `--border-strong` 값, 3:1, ADR-0075) |
 | `--shadow-dialog` | `0 0 0 1px rgba(0,0,0,.10), 0 16px 40px rgba(0,0,0,.22)` | `inset 0 0 0 1px rgba(255,255,255,.10), 0 16px 40px rgba(0,0,0,.55)` | 대화상자 |
 
 세 단(menu < toast < dialog)이고 수치는 **[취향]**(ADR-0009. Fluent 2겹 ambient+key 구조를 따랐다, `E-SCALE-B*`). 그림자는 이 세 토큰 외에 없다(C3 "그림자는 떠 있는 것에만", K10. 강제 `design-lint`: `box-shadow` 선언은 `var(--shadow-*)`와 라디오 안쪽 고리 `inset 0 0 0 4px var(--surface)` 하나만 허용).
@@ -566,7 +566,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 
 | 토큰 | 값 | 쓰는 곳 | 근거 |
 |---|---|---|---|
-| `--motion-fast` | 100ms | 눌림·호버 채움, 스위치 손잡이 | NN/g 단순 피드백 약 100(`E-KO-B2`) |
+| `--motion-fast` | 100ms | 눌림·호버 채움, 스위치 손잡이, 끌어 놓기 덮개 등장·퇴장(불투명도만, 줄이기 설정에서도 같다, ADR-0068) | NN/g 단순 피드백 약 100(`E-KO-B2`) |
 | `--motion-base` | 200ms | 메뉴·토스트 등장, 토스트 퇴장(`--ease-in`), 대화상자 퇴장 | NN/g 큰 변화 200~300, 퇴장 ≤ 등장. 메뉴 퇴장은 즉시(전환 없음) |
 | `--motion-slow` | 300ms | 대화상자 등장(scrim opacity + 상자 scale .98→1) | 팝업 300 / 퇴장 200~250(confirmed) |
 | `--ease-out` | `cubic-bezier(.2, 0, 0, 1)` | 등장 | 등장 ease-out(NN/g), Fluent decelerateMid = M3 standard-decelerate(confirmed) |
@@ -583,9 +583,9 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 | 토큰 | 값 | 주인 |
 |---|---|---|
 | `--z-sticky` | 10 | sticky 주소 입력줄(툴바는 스크롤 영역 `.main` 밖이라 층이 없다, `platform.md` §5) |
-| `--z-menu` | 20 | 메뉴·팝업 목록 |
 | `--z-drop` | 30 | 드롭 오버레이 |
 | `--z-toast` | 40 | 토스트 |
+| `--z-menu` | 45 | 메뉴·팝업 목록. 토스트 위다: 사용자가 방금 연 표면이 비모달 알림에 덮여 항목을 누를 수 없으면 안 된다(WCAG 2.4.11, UI 개편 개정 13 ①, app.md 구현 중 변경 401). 하네스 `menu/covered` |
 | `--z-dialog` | 50 | 대화상자 + scrim(가장 위. 모달 중 토스트는 scrim 뒤에 남고 오류 토스트는 닫을 때까지 남으므로 유실되지 않는다) |
 
 강제 `design-lint`(`z-index` 리터럴 금지) + `design-tokens`(각 토큰 사용처 정확히 1개 컴포넌트).
@@ -820,7 +820,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
   --progress-tween: 250ms;
 
   /* 층 */
-  --z-sticky: 10; --z-menu: 20; --z-drop: 30; --z-toast: 40; --z-dialog: 50;
+  --z-sticky: 10; --z-menu: 45; --z-drop: 30; --z-toast: 40; --z-dialog: 50;
 }
 
 /* sys: 다크. 생성기가 같은 내용을
@@ -920,8 +920,8 @@ JS 타이머·Rust 셸이 쓰는 값이다. 이름과 값의 단일 원천은 �
 | `LINE_PX` / `KEY_ZOOM_FACTOR` | 16 / 2 | [잠정] | `rangeView.ts` | 휠 `deltaMode` 줄 단위의 px 환산, 키 `+`·`-`의 확대 배율(휠은 `exp(−dy × 0.002)`, 한 이벤트당 [0.5, 2]) | D67, §7.2·§7.3. M-RE-3(트랙패드 연속 이벤트) |
 | `EDITOR_KEYS` | `+` `-` `0` | 고정 | `app/src/lib/platform.ts` | 구간 편집 화면 확대·축소·전체 보기 키 글자. OS와 무관한 코드 상수라 deck 문자열이 아니다(DC9는 deck만 본다). 문구는 `{zoomIn}`·`{zoomOut}`·`{fit}` 자리표시로 받는다 | D67, range-editor.md §11. RE-5가 나머지 키(I·O·Space·←·→)를 더한다 |
 | `TOAST_MS` | 6000 | [취향] | `timing.ts` | 정보 토스트 수명 = [되돌리기] 지연 삭제 창(README D37) | D62 V8 |
-| `TOAST_MAX` / `TOAST_KEPT_FLOOR` | 3 / 2 | [잠정] | `app/src/lib/stores/toast.svelte.ts` | 토스트 묶음에 보이는 장 수 상한, 기본 레이아웃에서 동작·danger 장의 보이는 수 하한(그 두 장이 높이 상한 B 안일 때만. 좁은 레이아웃은 하한 1) | ADR-0065, DC-60 ①·③ |
-| `TOAST_GAP` | 16 | [잠정] | `app/src/lib/stores/toast.svelte.ts` | 쌓인 토스트 장 사이 간격(px). CSS는 `.toast-band`의 `gap: var(--space-16)`이고 store가 묶음 높이를 계산할 때 같은 값을 쓴다 | ADR-0065, DC-60 ② |
+| `TOAST_MAX` / `TOAST_KEPT_FLOOR` | 3 / 2 | [잠정] | `app/src/lib/stores/toast.svelte.ts` | 토스트 묶음에 보이는 장 수 상한, 기본 레이아웃에서 동작·danger 장의 보이는 수 하한(그 두 장이 높이 상한 B 안일 때만. 좁은 레이아웃은 하한 1) | ADR-0075, DC-60 ①·③ |
+| `TOAST_GAP` | 16 | [잠정] | `app/src/lib/stores/toast.svelte.ts` | 쌓인 토스트 장 사이 간격(px). CSS는 `.toast-band`의 `gap: var(--space-16)`이고 store가 묶음 높이를 계산할 때 같은 값을 쓴다 | ADR-0075, DC-60 ② |
 | `QUIT_FLUSH_MS` | 5000 | [잠정] | `timing.ts` | D1 [닫기]가 남은 토스트의 지연 삭제 요청(작업 `remove_job`·편집자 `editors_remove`)을 기다리는 상한. 넘기면 기다리지 않고 종료한다(D70, ADR-0033) | 근거 없음. Worker 요청이 멈춰도 종료가 묶이지 않게. ADR-0009 묶음 |
 | `HIGHLIGHT_MS` | 1000 | [취향] | `timing.ts` | 새 항목 `--accent-soft` 강조(`patterns.md` §1.2) | app.md §8.10 |
 | `COPIED_LABEL_MS` | 2000 | [취향] | `timing.ts` | "복사했어요" 라벨 전환 | D37 |
@@ -929,12 +929,15 @@ JS 타이머·Rust 셸이 쓰는 값이다. 이름과 값의 단일 원천은 �
 | `ETA_REFRESH_MS` | 1000 | [취향] | `timing.ts` | 속도·남은 시간 갱신 | D50 |
 | `LOCAL_OFFSET_RESEND_MS` | 60000 | [잠정] | `timing.ts` | 현지 시간대 오프셋을 셸에 다시 보내는 주기(시작·`visibilitychange`와 함께, 시간대별 속도 제한 판정, f7 DC-F7.10) | 근거 없음. 서머타임 전환 뒤 늦어도 이 시간 안에 판정이 맞는다. ADR-0009 묶음(AF-16) |
 | `AUTH_CHECK_TIMEOUT_MS` | 40000 | [잠정] | `timing.ts` + Rust | 로그인 상태 확인 상한(`auth.checking.body`의 `{secs}`) | 현재 코드 값. `patterns.md` §13 |
+| `SPINNER_STOP_MS` | 5000 | 고정 | `timing.ts` | 저절로 시작한 진행 회전(로그인 대기 제목 옆·확인 중)이 멈추는 시간. 멈춘 뒤 3/4 호 모양은 남는다(`components.md` §2.21 `.spinner-still`) | WCAG 2.2 SC 2.2.2(5초 넘게 움직이면 멈춤 수단). UI 개편 DC-83 83-1·DC-84 ⑩, ADR-0073 |
 | `DELEGATION_RECHECK_MIN_GAP_MS` | 300000 | [잠정] | Rust | 맡은 채널 판정 직전 자동 확인 간격(`delegation.md` §9.4) | 근거 없음. ADR-0009 묶음 |
+| `SHUTDOWN_COUNTDOWN_SECS` | 30 | 고정 | Rust | 모두 받은 뒤 절전·끄기 카운트다운 D9의 길이(초). D9가 실제로 보인 누적 시간으로 세고 [연장]은 30으로 되돌린다(UI 개편 기능 F6, DC-F6.5) | DC-F6.5(사용자 결정 f6, 근거 rc-f6-15 · 1a). AF-16 |
+| `WAKE_JUMP_THRESHOLD_SECS` | 10 | [잠정] | Rust | 카운트다운 중 1초 틱 사이 벽시계 경과(또는 벽시계 − 단조 경과의 차)가 이 값을 넘으면 잠에서 깬 것으로 보고 닫는다(DC-F6.14) | 근거 없음. 틱 1초의 배수이고 짧은 실행 지연(틱 몇 번 밀림)을 깸으로 보지 않을 만큼. ADR-0009 묶음(AF-16) |
 | `PENDING_STUCK_REMAINING_SECS` | 510 | 기존 코드 | 지금 `app/src/lib/auth.ts`(DT15 대상 밖). 적용 단계 (a)에서 다른 §14 상수와 함께 `timing.ts`로 옮긴다 | 로그인 대기 화면의 stuck 안내·[다시 로그인]이 나오는 남은 시간(10분 기한에서 90초 지남, `patterns.md` §13) | `app.md` 구현 중 변경 65 (라)·66 (나), `worker.md` 88 (바) |
 | `SHOW_DEADLINE_MS` | 1500 | [제안] | Rust | 첫 창 안전장치(`platform.md` §2.2) | `G-LAUNCH-R2`, 실측 뒤 조정 |
 | `COLD_SHOW_BUDGET_MS` / `WARM_SHOW_BUDGET_MS` | 1000 / 400 | [제안] | ratchet(`ci/ratchet.json`) | 아이콘 클릭 → 창 보임(`platform.md` §14) | Nielsen 1초·Doherty. 관찰 뒤 승격 |
 | `DOCK_PROGRESS_MIN_INTERVAL_MS` | 1000 | [취향] | Rust | Dock·작업 표시줄 호출 빈도(`platform.md` §8) | g-shell G13 |
-| `NOTIFY_BATCH_MS` | 3000 | [취향] | Rust | OS 알림 묶음 창(`platform.md` §9) | 보고서 3초는 근거 없음(`X-DESK-N45`) → 취향으로 같은 값을 채택 |
+| `NOTIFY_BATCH_MS` | 3000 | [취향] | `timing.ts` + Rust | OS 알림·앱 안 완료 묶음 창(`platform.md` §9, UI 개편 DC-63 ①. 가짜 백엔드가 앱 안 묶음을 같은 값으로 흉내 낸다) | 보고서 3초는 근거 없음(`X-DESK-N45`) → 취향으로 같은 값을 채택 |
 | `NOTIFY_TITLE_MAX_GRAPHEMES` | 40 | [취향] | Rust + `timing.ts`(`clipGraphemes`) | OS 알림 본문·대화상자 제목·토스트 안 외부 문자열 절단(`content.md` §13) | README D38 |
 | `UPDATE_NOTES_MAX_LINES` / `UPDATE_NOTES_LINE_MAX_GRAPHEMES` | 5 / 80 | [잠정] | Rust + `timing.ts` + xtask 작성 검사(`manifest.rs`) | 업데이트 노트(바뀐 점) 줄 수·줄당 자소 수 상한(D69) | 근거 없음. ADR-0032 |
 | `NETWORK_PATIENCE_MS` / `RETRY_BACKOFF_MAX_MS` | 1800000 / 30000 | [잠정] | Rust(core) | 재시도 인내(`platform.md` §15) | `G-POWER-R8`, `platform.md` §21 M23 |

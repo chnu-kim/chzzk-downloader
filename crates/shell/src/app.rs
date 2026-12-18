@@ -91,6 +91,8 @@ pub enum LoginWait {
     Disabled,
     /// 로그인 주소를 브라우저로 열지 못해 로그인을 그만두었다
     OpenFailed,
+    /// 브라우저 결과 페이지의 [취소]로 끝났다(끝 상태는 앱 [취소]와 같아 상태로는 가를 수 없다, DC-84 ⑨)
+    Cancelled,
     /// 로그인이 끝난 상태(성공·거부·시간 초과·오류, 시작 실패 포함, 이미 로그인된 경우)
     Done(AuthStatusDto),
 }
@@ -113,6 +115,8 @@ pub struct App {
     auto_resume_pending: AtomicBool,
     /// 맡은 채널 작업의 자동 이어받기: 이번 실행에서 서버가 맡은 채널을 확인한 뒤의 첫 SignedIn에서만(delegation.md §9.3)
     auto_resume_delegated_pending: AtomicBool,
+    /// 맡은 채널 자동 이어받기(둘째 깃발)가 깃발을 쓴 뒤 컨텐츠 재판정을 하는 중(UI 개편 DC-33 ⑥ '시도 끝' 신호)
+    auto_resume_delegated_running: AtomicBool,
     /// 로그인 폴링 태스크를 띄울 런타임
     runtime: Handle,
     /// 웹뷰 버전(앱 셸이 시작 때 한 번 넣는다, DC-F3.5). 안 넣었거나 얻지 못했으면 `None`
@@ -264,6 +268,7 @@ impl App {
             updates: Updates::default(),
             auto_resume_pending: AtomicBool::new(defer),
             auto_resume_delegated_pending: AtomicBool::new(defer),
+            auto_resume_delegated_running: AtomicBool::new(false),
             runtime,
             webview_version: OnceLock::new(),
         })
@@ -290,7 +295,19 @@ impl App {
             text_scale,
             theme,
             crash_report_auto: self.settings.crash_report_auto(),
+            // 크래시 기록은 앱 셸이 채운다(송신기가 기록을 쥔다, `app_info` command)
+            crash_notice: None,
+            auto_resume_settling: self.auto_resume_settling(),
         }
+    }
+
+    /// 재시작 뒤 자동 이어받기 시도가 아직 끝나지 않았는가(UI 개편 DC-33 ⑥). 로그인 뒤로 미룬 본인 채널 시도가 남았거나
+    /// 맡은 채널 시도(둘째 깃발)가 컨텐츠를 다시 판정하는 중이면 참이다. 이 동안 프런트는 B1 배너를 그리지 않고, 끝나면
+    /// 남은 이어받을 작업 수로 그린다(셸은 판정·조회 실패를 줄 세우지 않아 남는 작업이 생긴다). 서버가 맡은 채널을 확인하지
+    /// 못한 둘째 깃발(쓰지 않은 채 남음)은 기다리지 않는다: 그 작업은 사용자가 배너·행에서 이어받는다
+    pub fn auto_resume_settling(&self) -> bool {
+        self.auto_resume_pending.load(Ordering::SeqCst)
+            || self.auto_resume_delegated_running.load(Ordering::SeqCst)
     }
 
     /// 웹뷰 버전을 넣는다(앱 셸이 Tauri `webview_version()` 결과로 시작 때 한 번). 정제(ASCII 인쇄 문자·64자)를 거치고,
@@ -480,7 +497,7 @@ impl App {
         if !self.gate.is_enabled() {
             return self.manager.resume(id, restart);
         }
-        let Some(content) = self.manager.requeue_content(id)? else {
+        let Some(content) = self.manager.requeue_content(id, restart)? else {
             // 대기·받는 중·지우는 중은 아무것도 하지 않고, 완료는 invalidInput(매니저 규칙). 판정이 필요 없다
             return self.manager.resume_checked(id, restart, |_| {
                 // 위에서 본 뒤 상태가 바뀌어 다시 줄 세울 상태가 됐다: 판정 없이 줄 세우지 않는다
@@ -493,9 +510,14 @@ impl App {
     }
 
     /// `open_output`이 열 파일. 최종 파일이 없으면 `fileMissing`.
+    ///
+    /// 본 결과를 작업에 적는다(UI 개편 DC-55 (4)): 파일이 없으면 그 행이 곧바로 "완료 · 파일 없음"(`missing = true` + 작업 이벤트 1회),
+    /// 있으면 `missing = false`(옮긴 파일을 되돌려 놓은 경우).
     pub fn open_target(&self, id: JobId) -> Result<PathBuf, AppError> {
         let (path, _) = self.manager.output_of(id)?;
-        if path.is_file() {
+        let found = path.is_file();
+        self.manager.set_missing(id, !found);
+        if found {
             Ok(path)
         } else {
             Err(AppError::file_missing(&path))
@@ -503,11 +525,15 @@ impl App {
     }
 
     /// `reveal_output`: 파일이 있으면 파일을, 없으면 폴더를 보여 준다. 폴더도 없으면 `fileMissing`(폴더 경로).
+    ///
+    /// `open_target`과 같이 본 결과를 적는다: `Reveal::Item`이면 `missing = false`, `Reveal::Folder`·폴더 없음이면 `missing = true`(DC-55 (4)).
     pub fn reveal_target(&self, id: JobId) -> Result<Reveal, AppError> {
         let (path, _) = self.manager.output_of(id)?;
         if path.is_file() {
+            self.manager.set_missing(id, false);
             return Ok(Reveal::Item(path));
         }
+        self.manager.set_missing(id, true);
         match path.parent() {
             Some(dir) if dir.is_dir() => Ok(Reveal::Folder(dir.to_path_buf())),
             Some(dir) => Err(AppError::file_missing(dir)),
@@ -577,6 +603,12 @@ impl App {
             && self
                 .auto_resume_delegated_pending
                 .swap(false, Ordering::SeqCst)
+            && {
+                // 깃발을 쓴 순간부터 재판정이 끝날 때까지 '시도 중'(DC-33 ⑥). 끝은 `resume_delegated_interrupted`가 적는다
+                self.auto_resume_delegated_running
+                    .store(true, Ordering::SeqCst);
+                true
+            }
     }
 
     /// 맡은 채널의 멈춘 작업을 자동으로 이어받는다(둘째 깃발, PR 리뷰 P2). 기록의 `channelId`는 후보를 고르는 데만 쓰고,
@@ -630,12 +662,14 @@ impl App {
             count = n,
             "로그인 뒤 맡은 채널의 멈춘 작업을 자동으로 이어받는다"
         );
+        self.auto_resume_delegated_running
+            .store(false, Ordering::SeqCst);
         n
     }
 
     /// 맡은 채널 영상 하나: `resume_job`과 같은 판정 뒤, 잠금 안에서 아직 `interrupted` 후보일 때만 줄 세운다
     async fn resume_delegated_job(&self, id: JobId) -> Result<bool, AppError> {
-        let Some(content) = self.manager.requeue_content(id)? else {
+        let Some(content) = self.manager.requeue_content(id, false)? else {
             return Ok(false);
         };
         let owner = self.admit_job(id, &content).await?;
@@ -699,7 +733,8 @@ impl App {
         };
         let waiter = {
             let a = auth.clone();
-            self.runtime.spawn(async move { a.run_login_wait().await })
+            self.runtime
+                .spawn(async move { a.run_login_wait_end().await })
         };
         if !open(ticket.login_url.expose()) {
             tracing::warn!(result = "open_failed", "로그인 주소를 브라우저로 열지 못함");
@@ -708,7 +743,8 @@ impl App {
             return LoginWait::OpenFailed;
         }
         match waiter.await {
-            Ok(st) => LoginWait::Done(AuthStatusDto::from_status(&st)),
+            Ok(end) if end.browser_cancelled => LoginWait::Cancelled,
+            Ok(end) => LoginWait::Done(AuthStatusDto::from_status(&end.status)),
             // 대기 태스크가 패닉했다: 현재 상태를 돌려준다(취소로 닫힌 경우도 같다)
             Err(_) => LoginWait::Done(AuthStatusDto::from_status(&auth.status())),
         }

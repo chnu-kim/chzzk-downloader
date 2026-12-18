@@ -43,8 +43,15 @@ export interface RowSnap {
   selector: string;
 }
 
+/** 2차 점검 입력. `dupVisible`: 화면에 한 번만 보여야 하는 문구(키 이름·정규식 원문, copy/dup-visible, UI 개편 M14) */
+export interface Static2Opts {
+  targets: string;
+  regions?: { name: string; inside: string; outside: string; row?: string }[];
+  dupVisible?: { key: string; source: string }[];
+}
+
 export interface VF2 {
-  run(opts: { targets: string; regions?: { name: string; inside: string; outside: string; row?: string }[] }): Static2Result;
+  run(opts: Static2Opts): Static2Result;
   rows(): RowSnap[];
 }
 
@@ -373,6 +380,19 @@ export function installHelpers2(): void {
     return r - l > 1 && b - t > 1 ? new DOMRect(l, t, r - l, b - t) : null;
   };
 
+  // ───────── 반투명 덮개 막(DC-32) ─────────
+  /** 뷰포트를 덮는 고정 층이 반투명 면(막)이면 그 면 색(알파 포함), 불투명이거나 면이 없으면 null */
+  const scrimOf = (layer: Element): number[] | null => {
+    const c = rgba(getComputedStyle(layer).backgroundColor);
+    return c[3] > 0.05 && c[3] < 0.999 ? c : null;
+  };
+  /** 막(scrim)을 지난 아래 글자 줄의 대비: 글자색·뒤 색에 막을 덮어 잰다 */
+  const underScrim = (p: Element, scrim: number[]): number => {
+    const bg = backdrop(p);
+    const fg = over(rgba(getComputedStyle(p).color), bg);
+    return ratio(over(scrim, fg), over(scrim, bg));
+  };
+
   // ───────── overlap ─────────
   const overlap = (out: Static2Result, targets: string, texts: { t: Text; p: Element; rects: DOMRect[] }[]) => {
     let n = 0;
@@ -386,6 +406,9 @@ export function installHelpers2(): void {
     };
     const relevant = (target: Element, cov: Element) => {
       if (isToast(cov) && !isToast(target)) return false;
+      // 사용자가 연 메뉴(role=menu)가 아래 행을 덮는 것은 떠 있는 층의 뜻이다(닫으면 돌아온다). 메뉴 쪽 가림은 menu/covered가 본다(UI 개편 M9b)
+      const menu = cov.closest('[role="menu"]');
+      if (menu && !menu.contains(target)) return false;
       const bar = barOf(cov);
       if (bar && !bar.contains(target)) return false;
       return true;
@@ -470,7 +493,18 @@ export function installHelpers2(): void {
         }
         if (!covs.size) continue;
         const k = [...covs.values()].reduce((a, b) => a + b, 0);
-        if (k === total && [...covs.keys()].every((c) => overlayOf(c))) continue;
+        if (k === total && [...covs.keys()].every((c) => overlayOf(c))) {
+          // 허용 ⑧: 뷰포트를 덮는 불투명 덮개가 통째로 덮은 글자는 의도한 덮개다.
+          // 허용 ⑨(DC-32 T32.2): 반투명 막 아래 글자 줄을 막·덮개 자식(알약·점선)이 덮었으면, 그 줄이 막을 지나 2:1 이하일 때만 허용한다
+          const layer = overlayOf([...covs.keys()][0])!;
+          const scrim = scrimOf(layer);
+          if (!scrim) continue;
+          const u = underScrim(p, scrim);
+          if (u <= 2) continue;
+          reported.add(p);
+          out.findings.push({ check: 'overlap', kind: 'text-covered', sc: '1.4.10/1.3.2', selector: sel(p), name: name(p), value: `반투명 막 아래 글자 줄이 막을 지나 ${u.toFixed(2)}:1(2:1 초과, 허용 ⑨ 밖): ${[...covs.keys()].map(short).join(' | ')}` });
+          break;
+        }
         reported.add(p);
         out.findings.push({
           check: 'overlap',
@@ -1481,6 +1515,98 @@ export function installHelpers2(): void {
     out.examined.regions = n;
   };
 
+  // ───────── overlay(DC-32 끌어 놓기 덮개) ─────────
+  //   underlay-contrast  반투명 막 아래 본문 글자 줄이 막을 지나 2:1 초과(라이트·다크만, forced는 결정 밖)  T32.5
+  //   dash-inset         덮개 점선 바깥 변이 창 가장자리에서 4~8px(±1) 밖                                    T32.3
+  //   pill-edge          알약이 창 네 변에서 8px 안으로 들어옴                                                 T32.6
+  //   nontext/pill-edge  알약 경계(면·테두리) 대비 < 3:1(forced 포함)                                          T32.4
+  const overlay = (out: Static2Result, texts: { t: Text; p: Element; rects: DOMRect[] }[]) => {
+    let n = 0;
+    for (const ov of document.querySelectorAll('.drop-overlay')) {
+      if (!shown(ov)) continue;
+      const scrim = scrimOf(ov);
+      if (scrim && !forced) {
+        for (const { p } of texts) {
+          if (ov.contains(p) || behindModal(p)) continue;
+          n++;
+          const u = underScrim(p, scrim);
+          if (u > 2) out.findings.push({ check: 'overlay', kind: 'underlay-contrast', sc: '1.4.3', selector: sel(p), name: name(p), value: `막 아래 글자 대비 ${u.toFixed(2)}:1(2:1 이하여야)` });
+        }
+      }
+      const c = getComputedStyle(ov, '::before');
+      if (c.content !== 'none' && c.content !== 'normal') {
+        n++;
+        const bad = ([['위', c.top], ['오른쪽', c.right], ['아래', c.bottom], ['왼쪽', c.left]] as const).filter(([, v]) => !(parseFloat(v) >= 3 && parseFloat(v) <= 9));
+        if (bad.length) out.findings.push({ check: 'overlay', kind: 'dash-inset', sc: '1.4.10', selector: sel(ov), name: '', value: `점선 안쪽 거리 4~8px 밖: ${bad.map(([k, v]) => `${k} ${v}`).join(', ')}` });
+      }
+      const pill = ov.querySelector('.drop-label');
+      if (pill && shown(pill)) {
+        n++;
+        const r = pill.getBoundingClientRect();
+        const gaps = { 위: r.top, 오른쪽: vw - r.right, 아래: vh - r.bottom, 왼쪽: r.left };
+        const near = Object.entries(gaps).filter(([, g]) => g < 8 - 0.5);
+        if (near.length) out.findings.push({ check: 'overlay', kind: 'pill-edge', sc: '1.4.10', selector: sel(pill), name: name(pill), value: `알약이 창 가장자리에서 8px 안: ${near.map(([k, g]) => `${k} ${g.toFixed(1)}px`).join(', ')}` });
+        const cs = getComputedStyle(pill);
+        const outside = backdrop(ov);
+        const b = bordered(pill);
+        const borders = [cs.borderTopColor, cs.borderRightColor, cs.borderBottomColor, cs.borderLeftColor].filter((_, i) => b[i]).map((x) => ratio(over(rgba(x), outside), outside));
+        const fill = ratio(over(rgba(cs.backgroundColor), outside), outside);
+        const best = Math.max(fill, borders.length ? Math.min(...borders) : 1);
+        if (best < 3) out.findings.push({ check: 'nontext', kind: 'pill-edge', sc: '1.4.11', selector: sel(pill), name: name(pill), value: `알약 경계 대비 ${best.toFixed(2)}:1(면 ${fill.toFixed(2)}, 테두리 ${borders.length ? Math.min(...borders).toFixed(2) : '없음'}, 뒤 ${hex(outside)})` });
+      }
+    }
+    out.examined.overlay = n;
+  };
+
+  // ───────── frame(DC-01·DC-02 앱 틀) ─────────
+  //   layout/column-align  툴바 .col과 본문 열(PageContainer .col)의 왼쪽·오른쪽 변 차 > 1px   T02.1
+  //   a11y/app-name        툴바 접근 트리에 앱 이름이 두 번 이상(마크는 장식이라 한 번)        T01.4
+  //   기록(notes): [←]·앱 이름 시작 x, 본문 한 줄 최대 글자 수(T02.3, 실패 아님)
+  const frame = (out: Static2Result) => {
+    const bar = document.querySelector('header.toolbar > .col');
+    const col = document.querySelector('main.main .col');
+    if (!bar || !col || !shown(bar) || !shown(col)) return;
+    const a = bar.getBoundingClientRect();
+    const b = col.getBoundingClientRect();
+    const bs = getComputedStyle(bar);
+    const cs = getComputedStyle(col);
+    // 열 안쪽 변(padding 안) 끼리 비교한다: 툴바 글자 x = 본문 글자 x
+    const inner = (r: DOMRect, st: CSSStyleDeclaration) => [r.left + parseFloat(st.paddingLeft), r.right - parseFloat(st.paddingRight)];
+    const [al, ar] = inner(a, bs);
+    const [bl, br] = inner(b, cs);
+    // 본문 열에 세로 스크롤 막대가 있으면 그 폭만큼 오른쪽 변이 안쪽이다(스크롤 막대는 대상에서 뺀다)
+    const main = document.querySelector('main.main') as HTMLElement;
+    const sb = main.offsetWidth - main.clientWidth;
+    const dl = Math.abs(al - bl);
+    const dr = Math.abs(ar - br) - sb;
+    out.examined['column-align'] = 1;
+    if (dl > 1 || dr > 1) out.findings.push({ check: 'layout', kind: 'column-align', sc: '1.3.2', selector: sel(bar), name: '', value: `툴바 열 ${al.toFixed(1)}~${ar.toFixed(1)} / 본문 열 ${bl.toFixed(1)}~${br.toFixed(1)}(스크롤 막대 ${sb}px)` });
+    const title = document.querySelector('header.toolbar')?.textContent ?? '';
+    const appName = document.querySelector('header.toolbar .app-name')?.textContent?.trim();
+    if (appName) {
+      const count = title.split(appName).length - 1 + [...document.querySelectorAll('header.toolbar [aria-label], header.toolbar img[alt]')].filter((e) => (e.getAttribute('aria-label') ?? e.getAttribute('alt')) === appName).length;
+      if (count !== 1) out.findings.push({ check: 'a11y', kind: 'app-name', sc: '1.1.1', selector: 'header.toolbar', name: appName, value: `툴바에 앱 이름 ${count}회` });
+    }
+    const start = bar.querySelector('.edge-start, .app-name');
+    if (start) out.notes.push(`frame: 툴바 시작 x ${start.getBoundingClientRect().left.toFixed(1)}(${start.classList.contains('app-name') ? '앱 이름' : '[←]'}), 창 ${vw}`);
+    // 본문 한 줄 최대 글자 수(T02.3 기록, 실패 아님): 본문 열의 보이는 글자 노드마다 줄 상자(Range.getClientRects) 폭을
+    // 그 노드의 평균 글자 폭으로 나눈 값의 최댓값. 글자 폭 평균으로 센 추정치다(수치 추론)
+    let maxChars = 0;
+    const walker = document.createTreeWalker(col, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const len = (n.textContent ?? '').trim().length;
+      if (len < 2) continue;
+      const r = document.createRange();
+      r.selectNodeContents(n);
+      const rects = [...r.getClientRects()].filter((x) => x.width > 0 && x.height > 0);
+      const total = rects.reduce((sum, x) => sum + x.width, 0);
+      if (!total) continue;
+      const perChar = total / len;
+      for (const x of rects) maxChars = Math.max(maxChars, Math.round(x.width / perChar));
+    }
+    out.notes.push(`frame: 본문 한 줄 최대 글자 수(추정) ${maxChars}, 창 ${vw}`);
+  };
+
   // ───────── toast 자리·묶음(UI 개편 M9, DC-61 T61.3·T61.8·T61.9, DC-60 T60.20) ─────────
   //   toast/place          장 가운데 x = 열(.toaster > .col) 안쪽 가운데 ±1, 장 폭 ≤ 열 안쪽 폭 + 1
   //   toast/close-row      [✕] 위끝 − 장 위끝 ≤ 장 위 안쪽 여백 + 1(둘째 줄로 밀리지 않음)
@@ -1551,6 +1677,83 @@ export function installHelpers2(): void {
       }
     }
     out.examined['toast-geometry'] = n;
+  };
+
+  // ───────── toast 쌓기(UI 개편 M9b, DC-60 T60.11·T60.12: 하네스 장면 x-toast-stack-next에서 같은 단언) ─────────
+  //   toast/stack-order    새 장(아래 것)의 아래끝이 앞 장 아래끝보다 아래가 아님(새 것이 아래 가장자리, DC-60 ②)
+  //   toast/stack-gap      이웃 장 사이 간격이 16 ± 1px 밖(장끼리 겹치면 stack-overlap)
+  //   toast/stack-overlap  이웃 장이 겹침
+  //   toast/stack-room     스크롤 영역 아래 여백(.toast-room) ≠ 묶음 높이 + 바닥 줄 위로 올린 높이(± 1px, DC-60 ⑧)
+  //   들어오고 나가는 장(data-leaving)은 빼고 잰다. 묶음이 넘쳐 스크롤해도 이웃 장 사이 거리는 같다
+  const toastStack = (out: Static2Result) => {
+    const toaster = document.querySelector('.toaster');
+    const band = toaster?.querySelector('.toast-band');
+    if (!toaster || !band) return;
+    const cards = [...band.querySelectorAll(':scope > .toast-card:not([data-leaving]) .notice-toast')].filter((t) => shown(t));
+    if (!cards.length) return;
+    let n = 0;
+    const gapPx = 16;
+    for (let i = 1; i < cards.length; i++) {
+      n++;
+      const a = cards[i - 1].getBoundingClientRect();
+      const b = cards[i].getBoundingClientRect();
+      const nm = name(cards[i]);
+      if (b.bottom <= a.bottom) {
+        // 순서가 뒤집혔으면 간격·겹침은 뜻이 없다(같은 결함을 두 번 세지 않는다)
+        out.findings.push({ check: 'toast', kind: 'stack-order', sc: '1.3.2', selector: sel(cards[i]), name: nm, value: `새 장 아래끝 ${Math.round(b.bottom)} ≤ 앞 장 아래끝 ${Math.round(a.bottom)}` });
+        continue;
+      }
+      const gap = b.top - a.bottom;
+      if (gap < -0.5) out.findings.push({ check: 'toast', kind: 'stack-overlap', sc: '1.4.10', selector: sel(cards[i]), name: nm, value: `앞 장과 ${Math.round(-gap)}px 겹침` });
+      else if (Math.abs(gap - gapPx) > 1) out.findings.push({ check: 'toast', kind: 'stack-gap', sc: '1.3.2', selector: sel(cards[i]), name: nm, value: `앞 장과 사이 ${gap.toFixed(1)}px(16 ± 1이어야)` });
+    }
+    const room = document.querySelector('.toast-room');
+    if (room) {
+      n++;
+      const lift = parseFloat(getComputedStyle(toaster).getPropertyValue('--p')) || 0;
+      const want = band.getBoundingClientRect().height + lift;
+      const got = room.getBoundingClientRect().height;
+      if (Math.abs(got - want) > 1) out.findings.push({ check: 'toast', kind: 'stack-room', sc: '1.4.10', selector: sel(room), name: '', value: `아래 여백 ${got.toFixed(1)} ≠ 묶음 높이 + 올림 ${want.toFixed(1)}` });
+    }
+    out.examined['toast-stack'] = n;
+  };
+
+  // ───────── 열린 메뉴 항목 가림(UI 개편 M9b, 개정 13 ①: 메뉴가 토스트 위) ─────────
+  //   menu/covered  열린 메뉴(role=menu)의 항목이 다른 층(토스트 등)에 덮이거나 포인터가 닿지 않는다(가운데, 또는 모서리 안쪽 5점 가운데 2점 이상).
+  //                 덮임은 칠(withHitTesting으로 pointer-events: none 층까지)과 실제 포인터 판정(elementFromPoint) 둘 다 본다.
+  //                 뷰포트 밖 점은 재지 않는다(창 밖은 다른 점검 몫). 대화상자 뒤 메뉴는 보지 않는다
+  const menuCover = (out: Static2Result) => {
+    const items = [...document.querySelectorAll('[role="menu"] [role="menuitem"], [role="menu"] [role="menuitemradio"], [role="menu"] [role="menuitemcheckbox"]')].filter(
+      (e) => shown(e) && !behindModal(e) && !e.closest('[inert]'),
+    );
+    let n = 0;
+    for (const el of items) {
+      const r = el.getBoundingClientRect();
+      if (r.width < 4 || r.height < 4) continue;
+      n++;
+      const i = 2;
+      const pts: [number, number][] = [
+        [(r.left + r.right) / 2, (r.top + r.bottom) / 2],
+        [r.left + i, r.top + i],
+        [r.right - i, r.top + i],
+        [r.left + i, r.bottom - i],
+        [r.right - i, r.bottom - i],
+      ];
+      const covs: string[] = [];
+      let center = false;
+      pts.forEach(([x, y], k) => {
+        if (x < 0 || y < 0 || x >= vw || y >= vh) return;
+        const painted = withHitTesting(() => coverAt(el, x, y));
+        const hit = document.elementFromPoint(x, y);
+        const blocked = hit && hit !== el && !el.contains(hit) ? hit : null;
+        const c = painted ?? blocked;
+        if (!c) return;
+        covs.push(short(c));
+        if (k === 0) center = true;
+      });
+      if (center || covs.length >= 2) out.findings.push({ check: 'menu', kind: 'covered', sc: '2.4.11/2.5.8', selector: sel(el), name: name(el), value: `열린 메뉴 항목이 ${covs.length}/5점에서 다른 층에 덮임: ${[...new Set(covs)].join(' | ')}` });
+    }
+    out.examined['menu-cover'] = n;
   };
 
   // ───────── 대화상자 하나·뷰포트 안(UI 개편 M9, DC-73 T73.4·T73.5) ─────────
@@ -1760,6 +1963,60 @@ export function installHelpers2(): void {
   };
 
   const run = (opts: { targets: string; regions?: { name: string; inside: string; outside: string; row?: string }[] }): Static2Result => {
+  // ───────── 배너 ↔ 첫 내용 간격(UI 개편 M14, DC-64 ② DF-55, T64.11) ─────────
+  //   layout/banner-gap  배너 자리([data-banner-slot]) 아래끝에서 그 다음 형제(뷰 뿌리) 안 첫 보이는 내용 위끝까지가
+  //                      절 사이 간격(뷰 뿌리의 row-gap, 없으면 --space-24) − 1px보다 좁다
+  const bannerGap = (out: Static2Result) => {
+    const slot = document.querySelector('[data-banner-slot]');
+    if (!slot || !shown(slot) || behindModal(slot)) return;
+    const next = slot.nextElementSibling;
+    if (!next || !shown(next)) return;
+    const rootGap = parseFloat(getComputedStyle(next).rowGap);
+    const fallback = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--space-24')) || 24;
+    const want = rootGap > 0 ? rootGap : fallback;
+    // 첫 보이는 내용: 높이가 있는 첫 후손 가운데 제 글자·조작 요소·테두리·배경이 있는 것(빈 감싸개는 건너뛴다)
+    let target: Element = next;
+    for (const el of next.querySelectorAll('*')) {
+      if (!shown(el)) continue;
+      if (el.getBoundingClientRect().height < 1) continue;
+      const cs = getComputedStyle(el);
+      const ownText = [...el.childNodes].some((c) => c.nodeType === Node.TEXT_NODE && (c.textContent ?? '').trim() !== '');
+      const boxed = parseFloat(cs.borderTopWidth) > 0 || rgba(cs.backgroundColor)[3] > 0;
+      if (ownText || boxed || el.matches('input, button, select, textarea')) {
+        target = el;
+        break;
+      }
+    }
+    const gap = target.getBoundingClientRect().top - slot.getBoundingClientRect().bottom;
+    out.examined['banner-gap'] = 1;
+    if (gap < want - 1) out.findings.push({ check: 'layout', kind: 'banner-gap', sc: '1.3.1', selector: sel(target), name: name(target), value: `배너 아래 ${gap.toFixed(1)}px < 절 간격 ${want}px − 1` });
+  };
+
+  // ───────── 같은 문구 두 번(UI 개편 M14, DC-04 ④ T04.9) ─────────
+  //   copy/dup-visible  지정한 문구(정규식)와 맞는 보이는 글 덩어리가 화면에 둘 이상. 덩어리 = 글자 노드를 품은 가장 가까운 블록 요소의 글.
+  //                     sr-only 글은 보이지 않으므로 세지 않는다(visibleText가 이미 거른다)
+  const dupVisible = (out: Static2Result, keys: { key: string; source: string }[]) => {
+    if (!keys.length) return;
+    const texts = visibleText();
+    let n = 0;
+    for (const { key, source } of keys) {
+      const re = new RegExp(source);
+      const hosts = new Set<Element>();
+      for (const { p } of texts) {
+        if (behindModal(p)) continue;
+        let h: Element = p;
+        while (h.parentElement && getComputedStyle(h).display.startsWith('inline')) h = h.parentElement;
+        if (re.test((h.textContent ?? '').replace(/\s+/g, ' '))) hosts.add(h);
+      }
+      // 조상·후손이 함께 걸리면 가장 안쪽만 센다
+      const inner = [...hosts].filter((h) => ![...hosts].some((o) => o !== h && h.contains(o)));
+      n += inner.length;
+      if (inner.length > 1) out.findings.push({ check: 'copy', kind: 'dup-visible', sc: '—', selector: inner.map((h) => sel(h)).join(' | '), name: key, value: `보이는 '${key}' ${inner.length}개(1개 이하여야)` });
+    }
+    out.examined['dup-visible'] = n;
+  };
+
+  const run = (opts: Static2Opts): Static2Result => {
     const out: Static2Result = { findings: [], examined: {}, notes: [] };
     const texts = visibleText();
     withHitTesting(() => overlap(out, opts.targets, texts));
@@ -1774,8 +2031,14 @@ export function installHelpers2(): void {
     notices(out);
     regions(out, opts.regions ?? []);
     timeline(out);
+    overlay(out, texts);
+    frame(out);
     toastGeometry(out);
+    toastStack(out);
+    menuCover(out);
     dialogs(out);
+    bannerGap(out);
+    dupVisible(out, opts.dupVisible ?? []);
     // 토스트 가림은 스크롤을 바꾸므로 맨 끝에(되돌린다)
     toastCover(out, opts.targets);
     return out;

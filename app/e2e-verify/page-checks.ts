@@ -35,11 +35,20 @@ export type CheckId =
   | 'link'
   // UI 개편 M4(DC-24): 불러오는 중(aria-busy) 구조
   | 'a11y'
+  // UI 개편 M5: 끌어 놓기 덮개(DC-32), 설정 왕복 복원(DC-06·DC-07), 포커스 잃음(DC-07 ⑤), 떠 있는 시각 표기(DC-05)
+  | 'overlay'
+  | 'flow'
+  | 'focus'
+  | 'time'
   // UI 개편 M3(DC-16): Notice 톤 아이콘
   | 'notice'
   // UI 개편 M16(DC-46·DC-42): 타임라인 자리(눈금 줄·위치선 머리·화면 밖 칩·손잡이 겹침)와 구간 끝 표기
   | 'timeline'
-  | 'range';
+  | 'range'
+  // UI 개편 M9b(개정 13 ①): 열린 메뉴 항목 가림
+  | 'menu'
+  // UI 개편 M14(DC-04 T04.9): 같은 문구가 화면에 둘 이상 보임
+  | 'copy';
 
 export interface Finding {
   check: CheckId;
@@ -299,6 +308,14 @@ export function installHelpers(): void {
       const cs = getComputedStyle(el);
       // 의도한 말줄임(foundations §3.5)은 잘림으로 세지 않는다
       if (cs.textOverflow === 'ellipsis') continue;
+      // 글 전체를 품은 안쪽 상자가 말줄임이고 그 상자가 대상 상자 안이면 같은 뜻이다(계정 단추의 .account-text, UI 개편 M5)
+      const inner = [...el.querySelectorAll('*')].find((d) => {
+        const dc = getComputedStyle(d);
+        if (dc.textOverflow !== 'ellipsis' || dc.overflowX === 'visible') return false;
+        const dr = d.getBoundingClientRect();
+        return d.textContent?.trim() === el.textContent?.trim() && dr.left >= er.left - 1 && dr.right <= er.right + 1;
+      });
+      if (inner) continue;
       if (right > er.right + 1 || left < er.left - 1) {
         out.findings.push({ ...base, kind: 'spill', value: `글자 ${left.toFixed(0)}~${right.toFixed(0)} > 상자 ${er.left.toFixed(0)}~${er.right.toFixed(0)}` });
       } else if (cs.overflowX !== 'visible' && el.scrollWidth > el.clientWidth + 1) {

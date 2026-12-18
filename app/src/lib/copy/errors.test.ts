@@ -665,6 +665,16 @@ const GOLDEN: Row[] = [
     detail: '경로: D:\\영상',
   },
   {
+    // 행(D): 폴더를 고친 뒤 그 작업을 다시 받는 길(M8 리뷰 D1)
+    name: 'settings D: [설정 폴더 열기][다시 시도]',
+    error: PATHED('settings'),
+    ctx: D,
+    title: '설정을 저장하지 못했어요',
+    body: '설정 폴더에 쓸 수 없어요. 디스크 공간과 권한을 확인해 주세요.',
+    actions: ['openConfigFolder', 'retry'],
+    detail: '경로: D:\\영상',
+  },
+  {
     name: 'duplicateOutput',
     error: err('duplicateOutput', { type: 'duplicateOutput', jobId: 7 }),
     ctx: R,
@@ -716,6 +726,25 @@ const GOLDEN: Row[] = [
     title: '로그인이 필요해요',
     body: '치지직 계정으로 로그인한 뒤 다시 시도해 주세요.',
     actions: ['login'],
+    detail: null,
+  },
+  {
+    // 행(D): 로그인한 뒤 그 작업을 다시 받는 길(M8 리뷰 D1). 받은 부분이 있으면 이어받기다
+    name: 'notLoggedIn D: [로그인][다시 시도]',
+    error: err('notLoggedIn'),
+    ctx: D,
+    title: '로그인이 필요해요',
+    body: '치지직 계정으로 로그인한 뒤 다시 시도해 주세요.',
+    actions: ['login', 'retry'],
+    detail: null,
+  },
+  {
+    name: 'notLoggedIn D(.part): [로그인][이어받기]',
+    error: err('notLoggedIn'),
+    ctx: DP,
+    title: '로그인이 필요해요',
+    body: '치지직 계정으로 로그인한 뒤 다시 시도해 주세요.',
+    actions: ['login', 'resume'],
     detail: null,
   },
   {
@@ -909,7 +938,9 @@ describe('errorCopy 규칙', () => {
   it('D에서 "다시 시도"와 "이어받기"는 .part 유무로만 갈린다', () => {
     expect(errorCopy(err('network'), D).actions).toEqual(['retry']);
     expect(errorCopy(err('network'), DP).actions).toEqual(['resume']);
-    expect(errorCopy(DISK, D).actions).toEqual(['retry', 'changeFolder']);
+    // 행에는 [저장 폴더 변경…]이 없다: 다시 시도가 새 폴더를 쓰지 않는다(셸 retry_keeps_output_after_folder_change, DC-55 (1))
+    expect(errorCopy(DISK, D).actions).toEqual(['retry']);
+    expect(errorCopy(DISK, R).actions).toEqual(['retry', 'changeFolder']);
     expect(errorCopy(DISK, DP).actions).toEqual(['resume', 'openFolder']);
   });
 });
@@ -986,6 +1017,28 @@ describe('도움말 L2 링크', () => {
       const h1 = readFileSync(repo(`help/${id}.md`), 'utf8').split('\n')[0];
       expect(h1, id).toBe(`# ${helpTopic(id)}`);
     }
+  });
+
+  // T66.4(UI 개편 DC-66): OS 절 셋, Windows = 다시 시작 → 내려받기 링크 하나 순서, macOS = 문구표 E-4,
+  // Linux = 배포판 명령 코드 블록 + AppImage 갈래(T66.8: AppImage는 웹 구성요소를 품어 시스템 갱신으로 바뀌지 않는다). M14 리뷰 D3·D4
+  it('help/engine.md: OS 절 셋과 절마다 고치는 길(T66.4·T66.8)', () => {
+    const md = readFileSync(repo('help/engine.md'), 'utf8').replace(/\r\n/g, '\n');
+    const sections = md.split(/^## /m).slice(1);
+    const heads = sections.map((x) => x.split('\n')[0]);
+    expect(heads).toEqual(['Windows {#engine-windows}', 'macOS {#engine-macos}', 'Linux {#engine-linux}']);
+    const [win, mac, linux] = sections;
+    const links = [...win.matchAll(/\]\((https:[^)]+)\)/g)];
+    expect(links).toHaveLength(1);
+    expect(win).toMatch(/^1\. 앱을 닫았다가 다시 여세요\.$/m);
+    expect(win.indexOf('1. ')).toBeLessThan(win.indexOf(links[0][0]));
+    expect(win.indexOf('2. ')).toBeLessThan(win.indexOf(links[0][0]));
+    expect(mac).toContain('앱 화면은 Safari와 같은 웹 구성요소로 그립니다. 시스템 설정 › 일반 › 소프트웨어 업데이트에서 macOS를 최신으로 업데이트하세요.');
+    const blocks = [...linux.matchAll(/```\n([^`]+)```/g)].map((m) => m[1].trim());
+    expect(blocks).toEqual(['sudo apt upgrade', 'sudo dnf upgrade', 'sudo pacman -Syu']);
+    expect(linux).toMatch(/^deb 패키지로 설치했다면 /m);
+    const appimage = linux.split('\n').find((l) => l.startsWith('AppImage'));
+    expect(appimage).toBeDefined();
+    expect(appimage).toContain(`[${t('settings.about.checkUpdate')}]`);
   });
 
   it('링크 글자는 "도움말 보기: {주제}"다', () => {

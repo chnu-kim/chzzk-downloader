@@ -201,16 +201,16 @@ export const ICON_BUTTON_ICONS = ['x', 'ellipsis', 'chevron-down', 'chevron-up',
 | DC2 | 어미(deck별, ADR-0034). **앱 deck**(`ko.ts`·`errors.ts`): 합니다체 종결(`습니다`·`니다`·`시오`) 0개. 요청은 "해 주세요" 하나(`하세요`·`해주세요`(붙임)·`하십시오` 금지, `마세요`만 허용). "다시 시도해 주세요"가 문장 단독으로 끝나는 문자열 금지(어떻게·왜가 붙어야 한다). 상태 키(`*.status.*`·`list.group.*`)의 값에 `어요` 0개(예외 D50 `곧 끝나요`). **웹 deck**(`worker/src/http/copy.ts`·`help/*.md`·`site/**.md`): 해요체 종결(`요`, `필요`·`중요` 등 낱말 제외)·`시오` 0개, 본문은 합쇼체, 요청은 `~하세요`. 웹 제목·라벨 키와 md 제목 줄은 명사형(‘다’·‘요’로 끝나면 DC5). `site/legal/`은 용어집 `legal` 낱말(제3자 제공·제공·운영자·탈퇴·처리정지·토큰·갱신 토큰·중단) 예외 | D44, ADR-0034, `E-KO-A1`(앱인토스 해요체), content.md §3.1 |
 | DC3 | 변수 뒤 조사 금지: `\{\w+\}[’”]?(이\|가\|을\|를\|은\|는\|과\|와\|으?로\|의\|이?에요\|예요)` 패턴(닫는 따옴표가 끼어도 잡는다), `을(를)`·`이(가)`·`은(는)` 이중 표기 | D46, `A-COPY-P0-1`, 검토 U-06 |
 | DC4 | 숫자+단위 직접 문자열 금지: 문자열 안에 `\d+(\.\d+)?\s?(KB\|MB\|GB\|MB/s\|%\|초\|분)` 또는 `\d+분 남음`이 글자로 박혀 있으면 실패(format 함수 자리표시 `{size}`·`{remaining}`·`{secs}`만). `toLocaleString` 직접 호출 금지 | D47·D48·D50(골든은 `rust`·`frontend`) |
-| DC5 | 구두점(역할 접미 기준, content.md §6): `...`(세 점) 금지(U+2026만); `…`는 `action.*`·`*.label` 끝(`terms.json`의 `opensWindow` 목록: 취소·덮어쓰고 받기·변경·로그아웃·폴더 고르기·차단·네이버 로그인 정보 넣기·네이버 로그인 정보 켜기)과 `url.*` 안에만; 접미 `title`·`label`·`toast.*`·`*.status.*` 값은 끝 `.` 없음·안에 `. ` 없음; 접미 `body`·`help`·`errors.ts` `body`는 끝 `.` 필수; `?`는 `dialog.*.title`에만; `!` 0개; 따옴표는 ‘’(U+2018/2019)만(`'`·`"`·`“”` 금지, 쉘 명령 상수 제외); ` > `·` → `·`join(', ')`·괄호 앞 공백 0개 | D45, content.md §6.1~§6.5 |
+| DC5 | 구두점(역할 접미 기준, content.md §6): `...`(세 점) 금지(U+2026만); `…`는 `action.*`·`*.label` 끝(`terms.json`의 `opensWindow` 목록: 취소·덮어쓰고 받기·변경·로그아웃·폴더 고르기·차단·네이버 로그인 정보 넣기·네이버 로그인 정보 켜기·관리자에게 보내기)과 `url.*` 안에만; 접미 `title`·`label`·`toast.*`·`*.status.*` 값은 끝 `.` 없음·안에 `. ` 없음; 접미 `body`·`help`·`errors.ts` `body`는 끝 `.` 필수; `?`는 `dialog.*.title`에만; `!` 0개; 따옴표는 ‘’(U+2018/2019)만(`'`·`"`·`“”` 금지, 쉘 명령 상수 제외); ` > `·` → `·`join(', ')`·괄호 앞 공백 0개 | D45, content.md §6.1~§6.5 |
 | DC6 | 공유 상수: `skipLink`·저작권 줄·앱 이름은 `ko.ts`와 Worker `copy.ts`의 값이 바이트 동일. 사실 상수 `NOTICE_UNOFFICIAL`·`NOTICE_SHORT`는 두 deck에 같은 키가 있고 사실 낱말(앱 이름·네이버·치지직·NAVER Corp.·비공식)의 있고 없음이 같다(문체는 deck마다, ADR-0034) | D34, ADR-0034 |
 | DC7 | 번호 박힌 문자열 금지(`^[①②③1-9][.)]?\s`로 시작하는 문자열. 단계는 `<ol>`로) | D44(도움말 문체), content.md §2 |
 | DC8 | 오류 코드·HTTP 상태 번호(`\b[45]\d\d\b`, `코드`, `0x`, `E\d{3,}`, `ErrorCode` 이름)가 `title`·`body`에 없음(L1 "자세히"에만). `errors.ts`의 `apiMessage`가 title·body 인자로 들어가지 않음 | D51(L0~L3) |
 | DC9 | OS별 문자열(`Finder`·`탐색기`·`⌘`·`⌥`·`Ctrl`·`F12`·`~`·`\`)은 `ko.ts`의 `platform` 분기 객체 안에만. `{paste}`·`{devtools}` 자리표시는 그 객체에서 채운다 | D2, `platform.md` §20 |
 | DC10 | 문서 패리티: `content.md` §15 표의 "새 키·문구" 열(키 + 굵은 값)이 deck의 키·값과 같고, `patterns.md`·`web.md`가 백틱 안에 적은 `영역.대상.역할` 꼴 키가 deck에 있다. 와이어프레임 안의 글자는 보지 않는다 | README §2 소유권(문구는 content.md에만) |
-| DC11 | 키 규칙: 역할 접미는 `title`·`body`·`help`·`label`·`a11y`만, 값이 같은 키 둘 이상 금지, 값이 식별자·확장자만인 키 금지, 쉼표·구분자로 시작하는 값 금지, 미참조 키 0, 복합어 띄어쓰기 변형(`이어 받기`·`붙여 넣기`) 금지, 도움말 원천 `help/*.md`도 DC1·DC2·DC5 대상 | content.md §2·§6.6·§12 |
+| DC11 | 키 규칙: 역할 접미는 `title`·`body`·`help`·`label`·`a11y`만, 값이 같은 키 둘 이상 금지, 값이 식별자·확장자만인 키 금지, 쉼표·구분자로 시작하는 값 금지, 미참조 키 0, 복합어 띄어쓰기 변형(`이어 받기`·`붙여 넣기`) 금지, 잠자기 방지 줄 `power.keepingAwake`의 주어 낱말 = `settings.keepAwake`의 주어(ADR-0070), 도움말 원천 `help/*.md`도 DC1·DC2·DC5 대상 | content.md §2·§6.6·§12 |
 | DC13 | 링크 조사: 마크다운 원천(`help/*.md`·`site/**/*.md`)의 `[글](주소)` 바로 뒤 조사(을/를·은/는·이/가·와/과·으로/로)가 글 끝 음절의 받침과 맞는다. 끝 글자가 한글이 아니면 보지 않는다(사이트 개편 5회차) | content.md 문법 |
 | DC12 | 접근성·로그인 키: `a11y.*` 값은 ‘{…}’로 시작(대상 먼저), `auth.*`에 "로그인 정보" 0개, `auth.revoked.*`·`auth.reuse.*`에 "관리자" 0개 | content.md §10·§9.2-8 |
-| DC14 | 토스트 대상 자리: `toast.*` 값에 ‘{…}’ 대상 자리가 있으면 글 맨 앞이고, 대상 자리를 40자소 시험값으로·나머지 변수를 세 자리 수로 채운 글이 60자소 이하(UI 개편 M9, DC-62 T62.1, ADR-0067) | content.md §3.2 |
+| DC14 | 토스트 대상 자리: `toast.*` 값에 ‘{…}’ 대상 자리가 있으면 글 맨 앞이고, 대상 자리를 40자소 시험값으로·나머지 변수를 세 자리 수로 채운 글이 60자소 이하(UI 개편 M9, DC-62 T62.1, ADR-0077) | content.md §3.2 |
 
 ### 2.5 `design-icons`
 
@@ -291,7 +291,7 @@ export const ICON_BUTTON_ICONS = ['x', 'ellipsis', 'chevron-down', 'chevron-up',
 | DX10 | `design-lint` | 로딩 표시(Spinner·Skeleton)는 `useDelayedLoading` 훅 경유(`setTimeout(…, 숫자)` 금지, 상수 import만) | patterns §2.2, platform §14 |
 | DX11 | `design-lint` | `josa`·`particle` 같은 조사 선택 함수 금지 | content §8 |
 | DX12 | `design-lint` | `role="alert"` 리터럴은 `Notice.svelte`에만(DS1에 포함) | components §2.12 |
-| DX13 | `design-lint` | 오버레이(`DropOverlay`)에 `backdrop-filter`·`color-mix(… transparent)` 금지 | patterns §7 |
+| DX13 | `design-lint` | 오버레이(`DropOverlay`)에 `backdrop-filter` 금지, `color-mix(… transparent)`는 `.drop-overlay`의 `background`(막) 하나만(ADR-0068) | patterns §7 |
 | DX14 | `release-hygiene` | 전원 금지 심볼 0개: `PreventSystemSleep`·`ES_AWAYMODE_REQUIRED`·`ES_DISPLAY_REQUIRED`·`PreventUserIdleDisplaySleep`·`handle-lid-switch`·`disablesleep` | platform §15.2 |
 | DX15 | `release-hygiene` | OS 전원 심볼은 `crates/shell/src/power*`·`app/src-tauri/src/power*`에만 | platform §15.2 |
 | DX16 | `release-hygiene` | `WEBKIT_DISABLE_*`·`__NV_DISABLE_*` 무조건 설정 0개 | platform §13 |

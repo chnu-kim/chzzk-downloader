@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AuthStatusDto, ChannelRefDto, Os, SettingsDto } from '../../bindings';
+import type { AuthStatusDto, ChannelRefDto, CrashNoticeDto, Os, SettingsDto } from '../../bindings';
 import { t } from '../../copy/ko';
 import { job, prog } from '../../../test/jobFixtures';
 import { jobRowName } from '../../../test/jobRow';
@@ -45,6 +45,7 @@ const settingsDto: SettingsDto = {
 };
 
 let os: Os = 'windows';
+let crashNotice: CrashNoticeDto | null = null;
 const info = () => ({
   version: '0.1.0',
   coreVersion: '0.1.0',
@@ -61,6 +62,8 @@ const info = () => ({
   theme: 'system',
   legacyCandidate: null,
   crashReportAuto: false,
+  crashNotice,
+  autoResumeSettling: false,
 });
 
 vi.mock('../../api', () => ({
@@ -82,6 +85,8 @@ vi.mock('../../api', () => ({
   onMenuSettings: vi.fn(),
   onMenuAbout: vi.fn(),
   onKeepAwake: vi.fn(),
+  onAutoResumeSettled: vi.fn(async () => () => {}),
+  onCompletionBatch: vi.fn(),
   onCloseRequested: vi.fn(),
   openWebPage: vi.fn(),
   importLegacy: vi.fn(),
@@ -107,6 +112,7 @@ let focusCb: (focused: boolean) => void = () => {};
 let menuSettingsCb: () => void = () => {};
 let menuAboutCb: () => void = () => {};
 let keepAwakeCb: (active: boolean) => void = () => {};
+let completionCb: (b: { count: number; title: string }) => void = () => {};
 
 function start(status: AuthStatusDto) {
   vi.mocked(api.authStatus).mockImplementation(() => Promise.resolve(status));
@@ -114,6 +120,7 @@ function start(status: AuthStatusDto) {
 
 beforeEach(() => {
   os = 'windows';
+  crashNotice = null;
   auth.reset();
   ui.goHome();
   ui.logoutConfirm = false;
@@ -128,6 +135,7 @@ beforeEach(() => {
   menuSettingsCb = () => {};
   menuAboutCb = () => {};
   keepAwakeCb = () => {};
+  completionCb = () => {};
   vi.mocked(api.onAuthChanged).mockImplementation(async (cb) => {
     emit = cb;
     return () => {};
@@ -146,6 +154,11 @@ beforeEach(() => {
   });
   vi.mocked(api.onKeepAwake).mockImplementation(async (cb) => {
     keepAwakeCb = cb;
+    return () => {};
+  });
+  vi.mocked(api.onAutoResumeSettled).mockResolvedValue(() => {});
+  vi.mocked(api.onCompletionBatch).mockImplementation(async (cb) => {
+    completionCb = cb;
     return () => {};
   });
   vi.mocked(api.getSettings).mockResolvedValue(settingsDto);
@@ -169,6 +182,21 @@ function endNames(): string[] {
     .queryAllByRole('button')
     .map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim() ?? '');
 }
+
+// AC-F1-11 마지막 행(DC-F1.4 후보 조건 4): 로그인 화면이 열린 동안 B6는 없고, 로그인하면 본문 열 첫 요소로 나온다
+describe('B6 비정상 종료 안내와 로그인 화면', () => {
+  it('로그인 화면 → B6 0, 로그인 뒤 → B6', async () => {
+    crashNotice = { crash: { exit: 'unknown', detectedAt: 1_767_322_800 }, acknowledged: false, send: 'pending', autoEligible: false };
+    start(dto({ state: 'signedOut' }));
+    render(App);
+    await screen.findByRole('heading', { name: t('auth.signedOut.title') });
+    expect(screen.queryByText(t('crash.banner.title'))).toBeNull();
+    emit(dto({ state: 'signedIn', channelName: '테스트 채널' }));
+    const title = await screen.findByText(t('crash.banner.title'));
+    const col = screen.getByRole('main').firstElementChild as HTMLElement;
+    expect(col.firstElementChild).toContainElement(title);
+  });
+});
 
 describe('열과 스크롤 영역', () => {
   it('<main class="main">이 스크롤 영역이고 열(.col)은 App이 소유하며 배너는 열의 첫 요소다', async () => {
@@ -259,8 +287,14 @@ describe('좁은 창·큰 글자(UI 개편 Y4)', () => {
     expect(rule(ui, '.toolbar-end')).toMatch(/min-width:\s*0/);
     const name = rule(ui, '.app-name');
     for (const d of [/min-width:\s*0/, /overflow:\s*hidden/, /text-overflow:\s*ellipsis/, /white-space:\s*nowrap/]) expect(name).toMatch(d);
+    // 앱 이름 자리는 남는 폭만 받는 크기 컨테이너이고, 너무 좁으면 이름을 그리지 않는다(잘린 한 글자 금지, M5 리뷰 10)
+    const box = rule(ui, '.app-name-box');
+    for (const d of [/flex:\s*1 1 0/, /min-width:\s*0/, /container:\s*app-name \/ inline-size/]) expect(box).toMatch(d);
+    expect(layout).toMatch(/@container app-name \(max-width: [^)]+\) \{\s*\.app-name \{\s*clip-path: inset\(50%\);/);
     expect(rule(ui, '.toolbar-title')).toMatch(/flex:\s*none/);
-    expect(rule(ui, '.menu-text')).toMatch(/text-overflow:\s*ellipsis/);
+    // 계정 단추(DC-03): 단추는 줄 수 있고 보이는 글은 말줄임
+    expect(rule(ui, '.account-btn')).toMatch(/min-width:\s*0/);
+    expect(rule(ui, '.account-text')).toMatch(/text-overflow:\s*ellipsis/);
   });
 
   it('좁은 레이아웃 두 블록 모두 주소 입력줄·카드 바닥 줄 고정을 풀고 편집 화면 레이어가 스크롤되며 폼 행 동작은 줄을 바꾼다', () => {
@@ -487,7 +521,15 @@ describe('잠자기 방지 표시(platform.md §15)', () => {
     await screen.findByRole('article', { name: jobRowName('영상 1') });
     expect(screen.queryByText(t('power.keepingAwake'))).toBeNull();
     keepAwakeCb(true);
-    expect(await screen.findByText(t('power.keepingAwake'))).toBeInTheDocument();
+    const note = await screen.findByText(t('power.keepingAwake'));
+    expect(note).toBeInTheDocument();
+    // T58.1(UI 개편 DC-58): '받는 중' 그룹 머리 옆 글 한 줄 .group-note, 누를 수 없고 라이브 영역이 아니다
+    expect(note).toHaveClass('group-note');
+    expect(note.closest('.group-head')?.querySelector('.group-title')).not.toBeNull();
+    expect(note.closest('[aria-live],[role=status],[role=alert],button,a')).toBeNull();
+    // 주어 낱말은 설정 스위치 라벨과 같은 '컴퓨터'(T58.2는 design-copy가 원천 값으로 본다)
+    expect(t('power.keepingAwake')).toContain('컴퓨터');
+    // 스위치를 끄면 셸이 보호를 풀고 false를 보낸다: 그 이벤트로 사라진다
     keepAwakeCb(false);
     await waitFor(() => expect(screen.queryByText(t('power.keepingAwake'))).toBeNull());
   });

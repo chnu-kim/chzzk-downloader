@@ -8,6 +8,7 @@
   import { noticeHelp } from '../../help';
   import { BLOCK_REASON_ID } from '../../receive';
   import { auth } from '../../stores/auth.svelte';
+  import { clock } from '../../stores/clock.svelte';
   import { resolver } from '../../stores/resolve.svelte';
   import { whenText } from '../../when';
   import Notice from '../ui/Notice.svelte';
@@ -80,7 +81,7 @@
     <p id={BLOCK_REASON_ID.ownership} class="line">{copy.body}</p>
     {#each copy.rows as row (row)}<p class="line">{row}</p>{/each}
     {#if ownership === 'notOwn' && !delegatedLive && checkedAt != null}
-      <p class="line muted">{t('account.lastSeen', { time: whenText(checkedAt, Date.now()) })}</p>
+      <p class="line muted">{t('account.lastSeen', { time: whenText(checkedAt, clock.now) })}</p>
     {/if}
   </Notice>
 {/if}

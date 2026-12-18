@@ -6,7 +6,7 @@
 // ui/ 컴포넌트를 상태 매트릭스로 그린 것이라(Gallery.svelte 머리 주석) 컴포넌트 상태 구별·비텍스트 대비를 한 화면에서 모두 잴 수 있다.
 // 갤러리 고유 배치(g-*, 섹션 제목·견본 틀)는 앱 화면이 아니므로 rules.ts 허용 목록에서 갤러리 장면만 좁게 거른다.
 import type { Locator, Page } from '@playwright/test';
-import type { AppError, AuthStatusDto, ErrorCode, JobDto, Os, ResolvedDto } from '../src/lib/bindings';
+import type { AppError, AuthStatusDto, ErrorCode, JobDto, Os, ResolvedDto, UpdateInfoDto } from '../src/lib/bindings';
 import { liveResolved, resolved, vodResolved } from '../src/test/fixtures';
 import { job, MY_CHANNEL_ID, OTHER_CHANNEL_ID, SAME_PREFIX_TITLES } from '../src/test/jobFixtures';
 import { CHECK_DEBOUNCE_MS, t } from '../e2e/copy';
@@ -15,6 +15,7 @@ import type { Scenario } from '../e2e/mock/backend';
 import { zoomEditor, type Env } from '../e2e/screens-data';
 import { jobRowName } from '../src/test/jobRow';
 import type { Hook } from './ipc-hook';
+import { CLOCK_START_MS, CLOCK_YEAR_END_MS } from './flows';
 
 export interface VScene {
   id: string;
@@ -39,6 +40,8 @@ export interface VScene {
    * 기다려 다시 잰다. 정적 점검은 그 뒤 상태(불러오는 중)에서 돈다
    */
   shift?: { slot: string; act(app: App, env: Env): Promise<void>; ready(page: Page): Locator };
+  /** 앱을 열기 전에 건다(addInitScript, UI 개편 M14: 엔진 프로브 흉내) */
+  init?(page: Page): Promise<void>;
 }
 
 const SIGNED_IN: AuthStatusDto = {
@@ -124,6 +127,18 @@ const cardScene = (slug: string, id: string, ref: string, r: ResolvedDto, extra:
   ready: (p) => (readyFor ? p.locator(`[aria-describedby="${readyFor}"]`) : p.getByRole('region', { name: r.meta.title })),
 });
 
+/** 로그인 화면 장면(UI 개편 M11 DC-82·DC-84). 잠긴 상태라 홈 대신 로그인 패널이 준비 표지다 */
+const LOGIN_EMPTY: Omit<AuthStatusDto, 'state'> = { channelId: null, channelName: null, reason: null, pending: null, offline: null, verifiedAt: null, canReconnect: false, isAdmin: false, delegatedChannels: [], delegationsCheckedAt: null };
+const loginAuth = (o: Partial<AuthStatusDto> & Pick<AuthStatusDto, 'state'>): AuthStatusDto => ({ ...LOGIN_EMPTY, ...o });
+const loginScene = (slug: string, id: string, ref: string, a: AuthStatusDto, title: string, extra: Partial<VScene> = {}): VScene => ({
+  id,
+  slug,
+  ref,
+  scenario: () => ({ auth: a }),
+  ready: (p) => p.getByRole('heading', { name: title, level: 2 }),
+  ...extra,
+});
+
 // ── 홈 입력(UI 개편 M6, DC-29·DC-30·DC-31) ──
 const SLOW_URL = 'https://chzzk.naver.com/video/7777777';
 const CLIP_URL = 'https://chzzk.naver.com/video/9999999';
@@ -144,6 +159,24 @@ const startSlow = {
 };
 
 const DUP: Partial<Scenario> = { jobs: [job(1, { title: R.meta.title, status: 'queued', output: `/e2e/videos/${R.suggestedFileName}.mp4` })] };
+
+
+const AVAILABLE: UpdateInfoDto = { version: '9.9.9', current: '0.0.0-e2e', notes: null, pubDate: null };
+/** 엔진 오래됨 장면(UI 개편 M14 DC-66): oklch 프로브를 거짓으로 만들어 배너를 띄운다(1단계 캡처 장면과 같은 방법) */
+const engineScene = (os: Os): VScene => ({
+  id: `웹 구성요소(엔진) 오래됨 경고(${os})`,
+  slug: `x-engine-old-${os}`,
+  ref: 'DC-66',
+  os,
+  scenario: () => ({ auth: SIGNED_IN }),
+  init: async (page) => {
+    await page.addInitScript(() => {
+      const supports = CSS.supports.bind(CSS);
+      CSS.supports = ((a: string, b?: string) => (String(b ?? a).includes('oklch') ? false : b === undefined ? supports(a) : supports(a, b))) as typeof CSS.supports;
+    });
+  },
+  ready: (p) => p.locator('[data-banner-slot]').getByText(t('engine.old.title')),
+});
 
 export const EXTRA_SCENES: VScene[] = [
   // ── DF-07(720에서 받기가 막힌 이유가 바닥 고정 줄 아래로 숨음)·DF-13(macOS ⌘⏎ 배지) ──
@@ -227,6 +260,26 @@ export const EXTRA_SCENES: VScene[] = [
     }),
     ready: (p) => p.getByRole('article', { name: /실패한 영상 network/ }),
   },
+  // ── UI 개편 M8b(DC-55 (2) 재시작 경우): 앱을 다시 연 뒤 진행률 없이 받은 양·총량만 있는 실패·일시정지·중단 행의 막대,
+  // 총량을 모르는 행(막대 없음). 강제 색 채움 대비(nontext/progress-fill)가 이 막대를 잰다 ──
+  {
+    id: '목록(다시 연 뒤 멈춘 행의 받은 만큼 막대)',
+    slug: 'x-jobs-restart-bars',
+    ref: 'DC-55',
+    scenario: () => {
+      const GiB = 1_073_741_824;
+      return {
+        auth: SIGNED_IN,
+        jobs: [
+          job(1, { title: '다시 연 뒤 실패한 영상', status: 'failed', error: appError('network', { resumable: true }), progress: null, partialBytes: GiB, partialTotalBytes: 4 * GiB, finishedAt: 1_767_322_000 }),
+          job(2, { title: '다시 연 뒤 일시정지한 영상', status: 'paused', progress: null, partialBytes: 3 * GiB, partialTotalBytes: 4 * GiB }),
+          job(3, { title: '다시 연 뒤 중단된 영상', status: 'interrupted', progress: null, partialBytes: 2 * GiB, partialTotalBytes: 4 * GiB }),
+          job(4, { title: '총량을 모르는 영상', status: 'interrupted', progress: null, partialBytes: GiB, partialTotalBytes: null }),
+        ],
+      };
+    },
+    ready: (p) => p.getByRole('article', { name: /다시 연 뒤 실패한 영상/ }).getByRole('progressbar'),
+  },
   // ── DF-06(끌어 놓기 덮개가 헤더·빈 상태 문구와 겹침) ──
   {
     id: '홈(끌어 놓기 덮개)',
@@ -243,6 +296,10 @@ export const EXTRA_SCENES: VScene[] = [
       });
     },
     ready: (p) => p.getByText(t('url.dropHere')),
+    // 등장 전환(--motion-fast 100ms)이 끝난 뒤 찍는다(DC-32 T32.11)
+    settle: async (p) => {
+      await p.waitForTimeout(120);
+    },
   },
   // ── DF-41(토스트가 맨 아래 내용을 덮음) ──
   {
@@ -389,6 +446,54 @@ export const EXTRA_SCENES: VScene[] = [
     },
     ready: (p) => toast(p).last(),
   },
+  // ── UI 개편 M9b DC-60 T60.12(개정 13 ③): 대기 뒤 다음 장이 보이는 상태. 복사 실패 둘(danger) + 지우기 되돌리기로 상한을 채우고
+  //    (좁은 레이아웃은 n = 1이라 앞 장이 보류된다), 설정으로 가 받던 영상을 끝내 완료(정보) 토스트를 기다리게 한 뒤, 맨 위 장을 [✕]로
+  //    닫아 기다리던 장(1366은 완료, 좁은 레이아웃은 보류된 복사 실패)이 자리를 받는다. toast/stack-*(T60.11 단언)이 이 상태를 잰다 ──
+  {
+    id: '토스트 대기 뒤 다음 장(세 장 + 기다림 → 하나 닫기)',
+    slug: 'x-toast-stack-next',
+    ref: 'DC-60 T60.12',
+    scenario: () => ({ jobs: [done(1, '받은 영상 하나'), done(2, '받은 영상 둘'), done(3, '받은 영상 셋'), job(4, { title: '받는 영상 넷', status: 'running', createdAt: 0 })] }),
+    drive: async (app) => {
+      const { page } = app;
+      await fixClipboard(app, false);
+      for (const title of ['받은 영상 하나', '받은 영상 셋']) {
+        await openMenu(app, title);
+        await page.getByRole('menuitem', { name: t('action.copyUrl') }).click();
+        await toast(page).filter({ hasText: t('toast.copyFailed.url') }).first().waitFor();
+      }
+      await page.getByRole('article', { name: jobRowName('받은 영상 둘') }).evaluate((el) => (el as HTMLElement).focus());
+      await page.keyboard.press('Delete');
+      await openSettings(app);
+      await app.ctl((c, id) => c.complete(id, 10), 4);
+      // 완료 토스트가 도착(낭독)했지만 1366에서는 상한 3이 차 기다린다
+      const ids = () => [...document.querySelectorAll('.toast-card:not([data-leaving]) [data-toast]')].map((e) => e.getAttribute('data-toast') ?? '');
+      const before = await page.evaluate(ids);
+      await page.locator('.toast-card:not([data-leaving]) .notice-close').first().click();
+      // 닫은 장 자리를 기다리던 장이 받는다: 닫기 전에 없던 장(id)이 보이고 나가는 장이 떨어질 때까지
+      await page.waitForFunction(
+        ([src, b]) => document.querySelectorAll('.toast-card[data-leaving]').length === 0 && (0, eval)(src)().some((x: string) => !b.includes(x)),
+        [ids.toString(), before] as const,
+      );
+      await page.mouse.move(0, 0);
+    },
+    ready: (p) => toast(p).last(),
+  },
+  // ── UI 개편 M9b(개정 13 ①): 토스트가 떠 있는 동안 연 메뉴. 메뉴가 토스트 위(--z-toast < --z-menu)라 항목이 덮이지 않는다(menu/covered).
+  //    맨 아래 행의 [⋯] 메뉴를 열어 토스트 묶음과 가장 가깝게 둔다 ──
+  {
+    id: '토스트 + 열린 행 메뉴(지우기 되돌리기 뒤)',
+    slug: 'x-toast-menu',
+    ref: 'DC-60 (개정 13 ①)',
+    scenario: () => ({ jobs: [done(1, '받은 영상 하나'), done(2, '받은 영상 둘'), done(3, '받은 영상 셋')] }),
+    drive: async (app) => {
+      await app.page.getByRole('article', { name: jobRowName('받은 영상 하나') }).evaluate((el) => (el as HTMLElement).focus());
+      await app.page.keyboard.press('Delete');
+      await toast(app.page).first().waitFor();
+      await openMenu(app, '받은 영상 셋');
+    },
+    ready: (p) => p.getByRole('menu'),
+  },
   // ── UI 개편 M9 DC-62(T62.2): 40자소 넘는 제목을 지운 토스트(제목 40자소 자름, 두 줄) ──
   {
     id: '토스트(긴 제목 지우기: 두 줄)',
@@ -472,4 +577,199 @@ export const EXTRA_SCENES: VScene[] = [
     scenario: () => ({}),
     ready: (p) => p.locator('section[data-gallery="icons"]'),
   },
+  // ── UI 개편 M5: 앱 틀(DC-03 계정 단추·DC-05 떠 있는 시각·DC-06 왕복·DC-07 포커스). 흐름 점검은 flows.ts가 slug로 붙는다 ──
+  {
+    id: '홈 툴바 계정 단추(긴 채널 이름)',
+    slug: 'x-account-button',
+    ref: 'DF-57',
+    scenario: () => ({ auth: { ...SIGNED_IN, channelName: '아주아주 긴 채널 이름을 가진 테스트 채널입니다' } }),
+    ready: (p) => p.locator('header [data-account-button]'),
+  },
+  {
+    id: '오프라인(툴바 계정 자리)',
+    slug: 'x-offline',
+    ref: 'DC-05',
+    // 해 마지막 날 자정 전 시계(flows.ts): 유예 끝이 다음 해라 연도가 붙었다가 자정 뒤 빠진다(DC-05 다시 계산 표본)
+    scenario: () => ({ auth: { ...SIGNED_IN, verifiedAt: Math.floor(CLOCK_YEAR_END_MS / 1000) - 30, offline: { since: Math.floor(CLOCK_YEAR_END_MS / 1000) - 30, graceUntil: Math.floor(CLOCK_YEAR_END_MS / 1000) + 2 * 86400 } } }),
+    ready: (p) => p.locator('header [data-account-button]'),
+  },
+  {
+    id: '설정 계정 절(계정 단추로 진입, 마지막 확인 방금)',
+    slug: 'settings-account',
+    ref: 'DC-05',
+    scenario: () => ({ auth: { ...SIGNED_IN, verifiedAt: Math.floor(CLOCK_START_MS / 1000) - 30 } }),
+    drive: async (app) => {
+      await app.page.locator('header [data-account-button]').click();
+    },
+    ready: (p) => p.getByRole('heading', { name: t('settings.account'), level: 2 }),
+  },
+  {
+    id: '설정 ↔ 홈 왕복(작업 여럿)',
+    slug: 'x-flow-restore',
+    ref: 'DC-06',
+    scenario: () => ({ auth: SIGNED_IN, jobs: Array.from({ length: 16 }, (_, i) => job(i + 1, { title: `기다리는 영상 ${i + 1}`, status: 'queued' })) }),
+    ready: (p) => p.getByLabel(t('url.label'), { exact: true }),
+  },
+  {
+    id: '받다 만 배너(둘) — [모두 이어받기] 키보드 실행',
+    slug: 'x-banner-resume',
+    ref: 'DC-07',
+    scenario: () => ({ auth: SIGNED_IN, jobs: [job(1, { title: '멈춘 영상 하나', status: 'interrupted', partialBytes: 1024 }), job(2, { title: '멈춘 영상 둘', status: 'interrupted', partialBytes: 1024 })] }),
+    ready: (p) => p.getByRole('button', { name: t('banner.resumeAll') }),
+  },
+  // ── UI 개편 M11: 로그인 문제 분류(DC-82 T82.2)·결과 화면 단추·결과 줄(DC-84 T84.8·T84.9·T84.12·T84.13) ──
+  loginScene('x-login-expired-loginTimeout', '로그인 만료(10분 기한 끝, 문제 아님)', 'DC-82', loginAuth({ state: 'expired', reason: 'loginTimeout' }), t('auth.loginTimeout.title')),
+  loginScene('x-login-expired-graceExpired', '로그인 만료(유예 끝, 문제 아님)', 'DC-82', loginAuth({ state: 'expired', reason: 'graceExpired' }), t('auth.graceExpired.title')),
+  // 브라우저 쪽 취소는 첫 화면이다(DC-84 ⑨). DTO에 남은 cancelled가 와도 '로그인을 취소했어요' 화면이 나오지 않는 회귀 장면
+  loginScene('x-login-cancelled', '로그인 취소(첫 화면으로)', 'DC-84', loginAuth({ state: 'cancelled' }), t('auth.signedOut.title')),
+  loginScene('x-login-removed', '로그인 거부(허가 취소)', 'DC-84', loginAuth({ state: 'denied', reason: 'removedFromAllowlist', channelName: '테스트 채널' }), t('auth.removed.title')),
+  loginScene('x-login-blocked-reconnect', '로그인 거부(차단 + 저장 세션)', 'DC-84', loginAuth({ state: 'denied', reason: 'blocked', channelName: '테스트 채널', canReconnect: true }), t('auth.blocked.title')),
+  loginScene('x-login-canreconnect', '로그인 만료(60일 + 저장 세션, 두 동작)', 'DC-84', loginAuth({ state: 'expired', reason: 'sessionExpired', canReconnect: true }), t('auth.sessionExpired.title')),
+  loginScene('x-login-error-network', '로그인 오류(네트워크)', 'DC-84', loginAuth({ state: 'error', reason: 'network' }), t('auth.network.title')),
+  {
+    id: '로그인 대기(브라우저 다시 열기 실패)',
+    slug: 'x-login-reopen-failed',
+    ref: 'DC-84',
+    scenario: (_env, now) => ({ auth: loginAuth({ state: 'pending', pending: { expiresAt: now + 590 } }), authOpenFails: true }),
+    drive: async (app) => {
+      await btn(app.page, t('auth.reopen')).click();
+    },
+    ready: (p) => p.locator('[data-login-result="reopen"]'),
+  },
+  {
+    id: '로그인 대기 지연(브라우저 다시 열기 실패 + 90초 안내)',
+    slug: 'x-login-stuck-reopen-failed',
+    ref: 'DC-84',
+    scenario: (_env, now) => ({ auth: loginAuth({ state: 'pending', pending: { expiresAt: now + 500 } }), authOpenFails: true }),
+    drive: async (app) => {
+      await btn(app.page, t('auth.reopen')).click();
+    },
+    ready: (p) => p.locator('[data-login-result="reopen"] + [data-login-stuck]'),
+  },
+  // ── UI 개편 M8b(DF-M11-1): 확인 중에 시작한 로그인을 앱 [취소]로 그만두면 앞 상태인 확인 중 화면(유예 끝 아님).
+  // 가짜 백엔드 auth_cancel은 저장 세션(authHeld)으로 돌아간다. 셸 갈래는 auth_service g7c~g7f가 본다 ──
+  {
+    id: '로그인 대기 → 앱 [취소] → 확인 중(M8b)',
+    slug: 'x-login-cancel-checking',
+    ref: 'DF-M11-1',
+    scenario: (_env, now) => ({ auth: loginAuth({ state: 'pending', pending: { expiresAt: now + 590 } }), authHeld: loginAuth({ state: 'checking' }) }),
+    drive: async (app) => {
+      await btn(app.page, t('common.cancel')).click();
+    },
+    ready: (p) => p.getByRole('heading', { name: t('auth.checking'), level: 2 }),
+  },
+  {
+    id: '로그인 유예 끝([다시 연결] 실패 결과 줄)',
+    slug: 'x-login-reconnect-failed',
+    ref: 'DC-84',
+    scenario: () => ({ auth: loginAuth({ state: 'expired', reason: 'graceExpired' }) }),
+    drive: async (app) => {
+      await btn(app.page, t('auth.reconnect')).click();
+    },
+    ready: (p) => p.locator('[data-login-result="reconnect"]').filter({ hasText: /\S/ }),
+  },
+  // ── UI 개편 M14(§21): 배너·업데이트 장면. 1단계 캡처 장면(e2e-capture/scenes.ts)을 옮겨 판정 대상으로 둔다(T64.10·T66.6·T04.5·T33.2) ──
+  {
+    id: '오프라인 배너(홈)',
+    slug: 'x-offline-banner',
+    ref: 'DC-04',
+    scenario: (_env, now) => ({ auth: { ...SIGNED_IN, offline: { since: now - 600, graceUntil: now + 3 * 86400 } } }),
+    ready: (p) => p.locator('[data-banner-slot]').getByRole('button', { name: t('auth.reconnect') }),
+  },
+  {
+    id: '설정 계정 절(오프라인, 배너 보임)',
+    slug: 'x-settings-account-offline',
+    ref: 'DC-04',
+    scenario: (_env, now) => ({ auth: { ...SIGNED_IN, offline: { since: now - 60, graceUntil: now + 86400 } } }),
+    drive: async (app) => {
+      await openSettings(app);
+    },
+    ready: (p) => p.getByRole('heading', { name: t('settings.account'), level: 2 }),
+  },
+  {
+    id: '설정 계정 절(오프라인, 배너 닫음 → 계정 행에 유예 끝 시각)',
+    slug: 'x-settings-account-offline-dismissed',
+    ref: 'DC-04',
+    scenario: (_env, now) => ({ auth: { ...SIGNED_IN, offline: { since: now - 60, graceUntil: now + 86400 } } }),
+    drive: async (app) => {
+      await app.page.locator('[data-banner-slot]').getByRole('button', { name: t('common.close') }).click();
+      await openSettings(app);
+    },
+    ready: (p) => p.getByRole('heading', { name: t('settings.account'), level: 2 }),
+  },
+  {
+    id: '받다 만 배너(하나)',
+    slug: 'x-banner-interrupted-1',
+    ref: 'DC-33',
+    scenario: () => ({ auth: SIGNED_IN, jobs: [job(1, { title: '멈춘 영상 하나', status: 'interrupted', partialBytes: 1024 })] }),
+    ready: (p) => p.locator('[data-banner-slot]').getByRole('button', { name: t('action.resume') }),
+  },
+  {
+    id: 'B4 업데이트 받는 중(총량 앎)',
+    slug: 'x-update-downloading',
+    ref: 'DC-64',
+    scenario: () => ({ auth: SIGNED_IN, update: { available: AVAILABLE } }),
+    drive: async (app) => {
+      await app.ctl((c) => c.emit('update-progress', { type: 'started', total: 1000 }), null);
+      await app.ctl((c) => c.emit('update-progress', { type: 'chunk', received: 450, total: 1000 }), null);
+    },
+    ready: (p) => p.locator('[data-banner-slot] [role=progressbar]'),
+  },
+  {
+    id: 'B4 업데이트 받는 중(총량 모름, 바이트)',
+    slug: 'x-update-downloading-bytes',
+    ref: 'DC-64',
+    scenario: () => ({ auth: SIGNED_IN, update: { available: AVAILABLE } }),
+    drive: async (app) => {
+      await app.ctl((c) => c.emit('update-progress', { type: 'started', total: null }), null);
+      await app.ctl((c) => c.emit('update-progress', { type: 'chunk', received: 31_457_280, total: null }), null);
+    },
+    ready: (p) => p.locator('[data-banner-slot] [role=progressbar]'),
+  },
+  {
+    id: 'B4 설치 중',
+    slug: 'x-update-installing',
+    ref: 'DC-64',
+    scenario: () => ({ auth: SIGNED_IN, update: { available: AVAILABLE } }),
+    drive: async (app) => {
+      await btn(app.page, t('update.install')).click();
+    },
+    ready: (p) => p.locator('[data-banner-slot]').getByText(t('update.installing')),
+  },
+  {
+    id: '설정 › 정보 [업데이트 확인] → 새 버전(결과 줄 [지금 업데이트])',
+    slug: 'x-settings-update-check-available',
+    ref: 'DC-64',
+    scenario: () => ({ auth: SIGNED_IN, update: { check: { result: 'available', info: AVAILABLE } } }),
+    drive: async (app) => {
+      await openSettings(app);
+      const b = btn(app.page, t('settings.about.checkUpdate'));
+      await b.scrollIntoViewIfNeeded();
+      await b.click();
+    },
+    ready: (p) => p.locator('[data-settings-root]').getByRole('button', { name: t('update.install') }),
+  },
+  {
+    id: 'B4 설치 실패와 [다시 시도]',
+    slug: 'x-update-failed',
+    ref: 'DC-65',
+    scenario: () => ({ auth: SIGNED_IN, update: { available: AVAILABLE, install: 'failed' } }),
+    drive: async (app) => {
+      await btn(app.page, t('update.install')).click();
+    },
+    ready: (p) => p.locator('[data-banner-slot]').getByRole('button', { name: t('action.retry') }),
+  },
+  {
+    id: 'B4 서명 확인 실패(untrusted)와 [업데이트 확인]',
+    slug: 'x-update-untrusted',
+    ref: 'DC-65',
+    scenario: () => ({ auth: SIGNED_IN, update: { available: AVAILABLE, install: 'untrusted' } }),
+    drive: async (app) => {
+      await btn(app.page, t('update.install')).click();
+    },
+    ready: (p) => p.locator('[data-banner-slot]').getByRole('button', { name: t('settings.about.checkUpdate') }),
+  },
+  engineScene('macos'),
+  engineScene('windows'),
+  engineScene('linux'),
 ];

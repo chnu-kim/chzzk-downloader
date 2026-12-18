@@ -203,6 +203,7 @@ fn job(status: JobStatus) -> JobDto {
         progress: None,
         error: None,
         partial_bytes: None,
+        partial_total_bytes: None,
         final_bytes: None,
         missing: false,
         created_at: 1_759_650_000,
@@ -240,6 +241,8 @@ fn job_event_status_snapshot() {
     j.error =
         Some(AppError::from(chzzk_core::Error::NoPlayback { adult: false }).at(Stage::Resolve));
     j.partial_bytes = Some(1_234_567);
+    // 재시작 뒤 막대용 총량(UI 개편 M8b): camelCase 키 `partialTotalBytes`
+    j.partial_total_bytes = Some(4_938_268);
     j.finished_at = Some(1_759_650_100);
     assert_eq!(
         to_json(&JobEvent::Status { job: j }),
@@ -266,6 +269,7 @@ fn job_event_status_snapshot() {
                     "payload": {"type": "noPlayback", "adult": false}
                 },
                 "partialBytes": 1_234_567,
+                "partialTotalBytes": 4_938_268,
                 "finalBytes": null,
                 "missing": false,
                 "createdAt": 1_759_650_000u64,
@@ -874,6 +878,8 @@ fn app_info_json_carries_platform_and_appearance() {
         theme,
         legacy_candidate: None,
         crash_report_auto: true,
+        crash_notice: None,
+        auto_resume_settling: true,
     };
     let v = to_json(&info(OsDto::Macos, TextScale::XLarge, Theme::Dark));
     assert_eq!(v["platform"], "macos");
@@ -885,6 +891,8 @@ fn app_info_json_carries_platform_and_appearance() {
     assert_eq!(v["theme"], "dark");
     // 크래시 보고 자동 보내기 유효값(f2 DC-F2.5)
     assert_eq!(v["crashReportAuto"], true);
+    // 자동 이어받기 시도 중 표지(UI 개편 DC-33 ⑥ T33.4): camelCase 불리언
+    assert_eq!(v["autoResumeSettling"], true);
     let v = to_json(&info(OsDto::Windows, TextScale::Large, Theme::Light));
     assert_eq!(
         (

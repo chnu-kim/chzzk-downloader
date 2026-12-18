@@ -36,6 +36,8 @@ import type {
   UpdateInfoDto,
 } from '../../src/lib/bindings';
 import templateGolden from '../../../design/naming/template.json';
+import { NOTIFY_BATCH_MS } from '../../src/lib/timing';
+import { cleanDisplayText } from '../../src/lib/format/display';
 
 /** 기본 파일 이름 규칙(코어 `naming::DEFAULT_TEMPLATE`) */
 const DEFAULT_TEMPLATE = '{prefix} {channel} - {title}';
@@ -166,6 +168,8 @@ export type Scenario = {
   platform?: Os;
   /** app_info의 나머지 필드 덮어쓰기(D3 이전 설정 찾음 `legacyCandidate` 등). `platform`·`textScale`·`theme`은 위 필드와 설정이 이긴다 */
   info?: Partial<AppInfo>;
+  /** 완료 묶음 창(ms). 없으면 셸과 같은 `NOTIFY_BATCH_MS`. 묶음과 무관한 시험이 3초를 기다리지 않게 줄인다 */
+  notifyBatchMs?: number;
   /**
    * check_output 결과 덮어쓰기(파일 이름 → 바꿀 필드). 같은 이름 파일(`exists`+`freeFileName`)·받다 만 파일(`partial`)
    * 카드 안내와 D7 덮어쓰기를 그린다. 없는 이름은 충돌 없음이다
@@ -173,9 +177,19 @@ export type Scenario = {
   outputs?: Record<string, Partial<OutputCheck>>;
   /** pick_folder(폴더 선택 창)가 돌려줄 값. 없으면 `null`(창 취소). 시험 중에는 `setPickFolder`로 바꾼다(f5) */
   pickFolder?: string | null;
+  /**
+   * 작업 id → 최종 파일 상태(open_output·reveal_output 흉내, UI 개편 DC-55 (4)). 없는 id는 파일이 있다.
+   * gone = 파일만 없음(폴더는 있다), folderGone = 폴더까지 없음. 시험 중에는 `setFile`로 바꾼다
+   */
+  files?: Record<number, FileState>;
+  /** frontend_ready 때 보낼 `keep-awake` 값(셸이 잠자기 방지를 실제로 얻었는가, DC-58). 없으면 보내지 않는다 */
+  keepAwake?: boolean;
   /** clipboard_link(창 포커스 때 클립보드의 치지직 주소)가 돌려줄 값. 없으면 `null`(제안 없음). 시험 중에는 `setClipboardLink`로 바꾼다(DC-31) */
   clipboardLink?: string | null;
 };
+
+/** 완료 작업의 최종 파일 상태(가짜 백엔드 흉내) */
+export type FileState = 'present' | 'gone' | 'folderGone';
 
 export type Call = { cmd: string; args: unknown };
 
@@ -191,7 +205,8 @@ export interface E2EController {
   progress(id: number, bytes: number, totalBytes: number, phase?: ProgressDto['phase']): void;
   /** 작업을 완료로 바꾼다. 생방송은 끝난 이유·놓친 조각(`liveEnd`)을 줄 수 있다(없으면 null) */
   complete(id: number, finalBytes: number, liveEnd?: LiveEndDto | null): void;
-  fail(id: number, error: AppError, partialBytes?: number | null): void;
+  /** `partialTotalBytes`는 셸이 `.part`·sidecar로 아는 총량(M8b, 모르면 null) */
+  fail(id: number, error: AppError, partialBytes?: number | null, partialTotalBytes?: number | null): void;
   /** Rust가 보내는 앱 이벤트(close-requested 등) */
   emit(event: string, payload: unknown): Promise<void>;
   job(id: number): JobDto | undefined;
@@ -201,6 +216,11 @@ export interface E2EController {
   releaseHold(url: string): void;
   /** 로그인 상태를 바꾸고 auth-changed를 보낸다 */
   setAuth(s: AuthStatusDto): Promise<void>;
+  /**
+   * 브라우저 쪽 취소(Worker 결과 페이지의 [취소], 셸 `Final::Cancelled`)를 흉내 낸다. 끝 상태는 앱 [취소](auth_cancel)와 같다:
+   * 저장 세션(authHeld)이 있으면 그것, 없으면 signedOut(UI 개편 DC-84 ⑨). '로그인을 취소했어요'(cancelled)로 끝나지 않는다
+   */
+  browserCancel(): Promise<void>;
   /** 맡은 채널을 바꾸고 auth-changed를 보낸다(셸의 /api/me 성공을 흉내) */
   setDelegated(channels: ChannelRefDto[]): Promise<void>;
   /** 다음 한 번의 그 command를 실패시킨다 */
@@ -215,6 +235,10 @@ export interface E2EController {
   setClipboardLink(link: string | null): void;
   /** 다음 update_check 결과를 바꾼다(scenario.update.check와 같은 모양, 결과 넷을 한 화면에서 차례로 볼 때) */
   setUpdateCheck(check: UpdateCheckDto): void;
+  /** 셸 흉내(UI 개편 DC-33 ⑥): 재시작 뒤 자동 이어받기 시도가 끝났다(`auto-resume-settled`). 뒤의 app_info는 settling=false */
+  settleAutoResume(): Promise<void>;
+  /** 작업의 최종 파일 상태를 바꾼다(scenario.files와 같은 모양) */
+  setFile(id: number, state: FileState): void;
 }
 
 declare global {
@@ -261,6 +285,8 @@ export const INFO: AppInfo = {
   textScale: 'default',
   theme: 'system',
   crashReportAuto: false,
+  crashNotice: null,
+  autoResumeSettling: false,
 };
 
 export const SETTINGS: SettingsDto = {
@@ -332,6 +358,11 @@ export function install(scenario: Scenario = {}): E2EController {
   let settings: SettingsDto = { ...SETTINGS, ...scenario.settings };
   // 크래시 보고 자동 보내기 유효값(f2 DC-F2.5). 설정 패치가 아니라 resolve_crash_report로만 바뀐다
   let crashReportAuto = scenario.info?.crashReportAuto ?? INFO.crashReportAuto;
+  // 크래시 기록(f1 S-1)은 `scenario.info.crashNotice`로 넣는다. 셸은 [×] 확인을 파일에 쓰므로 새로고침 뒤에도 남는다:
+  // 가짜 백엔드는 새로고침마다 시나리오로 다시 시작해 확인 표시만 sessionStorage에 남긴다(AC-F1-12)
+  const crashAckKey = 'e2e.crashAcknowledged';
+  let crashNotice = scenario.info?.crashNotice ?? null;
+  if (crashNotice && sessionStorage.getItem(crashAckKey) === '1') crashNotice = { ...crashNotice, acknowledged: true };
   let picked: string | null = scenario.pickFolder ?? null;
   let clip: string | null = scenario.clipboardLink ?? null;
   const jobs = new Map<number, JobDto>((scenario.jobs ?? []).map((j) => [j.id, j]));
@@ -367,14 +398,40 @@ export function install(scenario: Scenario = {}): E2EController {
       { index: index++, message },
     );
   };
+  // 셸 흉내(sink.rs, UI 개편 DC-63 ①): 완료를 묶음 창(NOTIFY_BATCH_MS)에 모았다가 창이 닫힐 때 포커스를 한 번 보고
+  // 포커스가 있으면 `completion-batch`(앱 안 갈래)를 보낸다. 포커스가 없으면 OS 알림 갈래라 앱에는 아무것도 오지 않는다
+  let focused = true;
+  let batch: { count: number; title: string } | null = null;
+  const noteCompleted = (j: JobDto) => {
+    if (batch) {
+      batch.count += 1;
+      return;
+    }
+    batch = { count: 1, title: cleanDisplayText(j.title) };
+    setTimeout(() => {
+      const b = batch;
+      batch = null;
+      if (b && focused) void emit('completion-batch', b);
+    }, scenario.notifyBatchMs ?? NOTIFY_BATCH_MS);
+  };
   const put = (j: JobDto, type: 'added' | 'status' = 'status') => {
+    const before = jobs.get(j.id)?.status;
     jobs.set(j.id, j);
     send({ type, job: j });
+    if (j.status === 'completed' && before !== undefined && before !== 'completed') noteCompleted(j);
   };
   /** 채팅 하위 상태만 바꾸고 `chat` 이벤트를 보낸다(셸 `JobEvent::Chat`) */
   const setChat = (j: JobDto, chat: ChatStateDto) => {
     jobs.set(j.id, { ...j, chat });
     send({ type: 'chat', id: j.id, chat });
+  };
+  const files: Record<number, FileState> = { ...scenario.files };
+  const fileOf = (id: number): FileState => files[id] ?? 'present';
+  /** 셸 `DownloadManager::set_missing` 흉내: 완료 작업만, 값이 바뀔 때만 status 이벤트 한 번 */
+  const markMissing = (id: number, missing: boolean) => {
+    const j = must(id);
+    if (j.status !== 'completed' || j.missing === missing) return;
+    put({ ...j, missing });
   };
   const must = (id: number): JobDto => {
     const j = jobs.get(id);
@@ -426,7 +483,17 @@ export function install(scenario: Scenario = {}): E2EController {
       textScale: settings.textScale,
       theme: settings.theme,
       crashReportAuto,
+      crashNotice,
     }),
+    // 셸 흉내(CrashSender::acknowledge): 기록이 있으면 확인 표시를 쓰고, 기록이 없으면 아무것도 안 쓰고 지나간다(송신기가 있는 실행.
+    // 실제 셸은 송신기가 없는 실행이면 invalidInput이지만 그 실행은 crashNotice가 늘 null이라 B6가 부르지 않는다)
+    acknowledge_crash: () => {
+      if (crashNotice) {
+        crashNotice = { ...crashNotice, acknowledged: true };
+        sessionStorage.setItem(crashAckKey, '1');
+      }
+      return null;
+    },
     // 셸 흉내(App::web_page_url): 앵커는 도움말에만 붙는다. 다른 페이지에 붙이면 invalidInput
     open_web_page: (a) => {
       if (a.anchor != null && a.page !== 'help') throw err('invalidInput');
@@ -538,8 +605,24 @@ export function install(scenario: Scenario = {}): E2EController {
     clipboard_link: () => clip,
     open_app_folder: () => null,
     frontend_ready: () => null,
-    open_output: () => null,
-    reveal_output: () => null,
+    // 셸 흉내(UI 개편 DC-55 (4), App::open_target·reveal_target): 본 결과를 완료 작업의 `missing`에 적고 바뀔 때만 status 1회
+    open_output: (a) => {
+      const id = a.id as number;
+      const state = fileOf(id);
+      markMissing(id, state !== 'present');
+      if (state !== 'present') throw err('fileMissing', { payload: { type: 'path', path: must(id).output } });
+      return null;
+    },
+    reveal_output: (a) => {
+      const id = a.id as number;
+      const state = fileOf(id);
+      markMissing(id, state !== 'present');
+      if (state === 'folderGone') {
+        const out = must(id).output;
+        throw err('fileMissing', { payload: { type: 'path', path: out.slice(0, out.lastIndexOf('/')) } });
+      }
+      return null;
+    },
     quit: () => null,
     resolve: (a) => resolveUrl(a),
     // 편집자 위임(①-4 command, ①-5 화면): 셸 command 이름·모양만 흉내 낸다
@@ -659,6 +742,7 @@ export function install(scenario: Scenario = {}): E2EController {
         progress: null,
         error: null,
         partialBytes: null,
+        partialTotalBytes: null,
         finalBytes: null,
         missing: false,
         createdAt: clock++,
@@ -681,6 +765,9 @@ export function install(scenario: Scenario = {}): E2EController {
     subscribe_jobs: (a) => {
       channel = a.onEvent as { id: number };
       index = 0;
+      // 셸 흉내: 보호를 실제로 얻었으면 지금 값을 보낸다(셸은 frontend_ready 뒤 한 번 보낸다, commands.rs ④). 가짜는 듣기 등록이
+      // 끝난 뒤가 확실한 구독 다음 차례에 보낸다(App이 power.start를 jobs.start보다 먼저 부른다)
+      if (scenario.keepAwake != null) setTimeout(() => void emit('keep-awake', { active: scenario.keepAwake }), 0);
       return [...jobs.values()];
     },
     // 셸 흉내: 생방송 녹화를 멈추고 받은 만큼 마무리한다(running → pausing → completed). 생방송이 아니면 invalidInput
@@ -707,7 +794,8 @@ export function install(scenario: Scenario = {}): E2EController {
       if (j.playbackKind === 'live') throw err('invalidInput');
       // 실제 매니저는 pausing을 거쳐 paused가 된다(코어가 `.part`를 정리할 때까지)
       put({ ...j, status: 'pausing' });
-      put({ ...j, status: 'paused', partialBytes: j.progress?.bytes ?? 0 });
+      // 셸 흉내(M8b): 멈춘 뒤 `.part`·sidecar로 받은 양과 총량을 다시 읽는다
+      put({ ...j, status: 'paused', partialBytes: j.progress?.bytes ?? 0, partialTotalBytes: j.progress?.totalBytes ?? null });
       return null;
     },
     resume_job: (a) => {
@@ -722,7 +810,9 @@ export function install(scenario: Scenario = {}): E2EController {
       // 셸 흉내(core.md 61): 받다 만 녹화는 "처음부터"로 지우지 않는다
       const requeueable = ['paused', 'failed', 'interrupted', 'skipped'].includes(j.status);
       if (a.restart && requeueable && j.playbackKind === 'live' && (j.partialBytes ?? 0) > 0) throw err('invalidInput');
-      put({ ...j, status: 'queued', error: null, partialBytes: a.restart ? null : j.partialBytes });
+      // 셸 흉내(DC-55 (4)): 완료는 파일이 없고 "처음부터"일 때만 다시 줄 선다(생방송 제외). 그 밖 완료는 invalidInput
+      if (j.status === 'completed' && !(a.restart && j.playbackKind !== 'live' && fileOf(j.id) !== 'present')) throw err('invalidInput');
+      put({ ...j, status: 'queued', error: null, missing: false, partialBytes: a.restart ? null : j.partialBytes, partialTotalBytes: a.restart ? null : j.partialTotalBytes });
       return null;
     },
     remove_job: (a) => {
@@ -791,8 +881,8 @@ export function install(scenario: Scenario = {}): E2EController {
     complete(id, finalBytes, liveEnd = null) {
       put({ ...must(id), status: 'completed', progress: null, finalBytes, finishedAt: clock++, liveEnd });
     },
-    fail(id, error, partialBytes = null) {
-      put({ ...must(id), status: 'failed', progress: null, error, partialBytes, finishedAt: clock++ });
+    fail(id, error, partialBytes = null, partialTotalBytes = null) {
+      put({ ...must(id), status: 'failed', progress: null, error, partialBytes, partialTotalBytes: partialBytes == null ? null : partialTotalBytes, finishedAt: clock++ });
     },
     emit: (event, payload) => emit(event, payload),
     job: (id) => jobs.get(id),
@@ -808,6 +898,9 @@ export function install(scenario: Scenario = {}): E2EController {
       auth = s;
       return emit('auth-changed', s);
     },
+    async browserCancel() {
+      if (auth.state === 'pending') await setAuth(scenario.authHeld ?? { ...AUTH_DISABLED, state: 'signedOut' });
+    },
     setDelegated(channels) {
       auth = { ...auth, delegatedChannels: channels, delegationsCheckedAt: clock };
       const e = editorsNow();
@@ -817,7 +910,10 @@ export function install(scenario: Scenario = {}): E2EController {
     failNext(cmd, error) {
       failures[cmd] = error;
     },
-    windowFocus: (focused) => emit('window-focus', { focused }),
+    windowFocus: (f) => {
+      focused = f;
+      return emit('window-focus', { focused: f });
+    },
     setOutput(fileName, over) {
       outputs[fileName] = over;
     },
@@ -829,6 +925,13 @@ export function install(scenario: Scenario = {}): E2EController {
     },
     setUpdateCheck(check) {
       scenario.update = { ...scenario.update, check };
+    },
+    settleAutoResume() {
+      scenario.info = { ...scenario.info, autoResumeSettling: false };
+      return emit('auto-resume-settled', null);
+    },
+    setFile(id, state) {
+      files[id] = state;
     },
   };
   window.__e2e = ctl;

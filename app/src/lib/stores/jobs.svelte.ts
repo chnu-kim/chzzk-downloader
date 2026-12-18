@@ -2,7 +2,7 @@
 // 상태 판단은 Rust가 하고 여기서는 받은 레코드를 갈아 끼운 뒤(`applyEvent`), 버튼을 command로 잇는다.
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import * as api from '../api';
-import type { AppError, JobDto, JobEvent, JobId } from '../bindings';
+import type { AppError, CompletionBatchDto, JobDto, JobEvent, JobId } from '../bindings';
 import { actionLabel, errorCopy } from '../copy/errors';
 import { t } from '../copy/ko';
 import { formatFileSize, sizeBaseOf } from '../format/bytes';
@@ -95,6 +95,12 @@ export class JobsStore {
   finishedOpen = $state(false);
   /** B1을 이번 실행 동안 닫았는가 */
   bannerDismissed = $state(false);
+  /** 셸이 자동 이어받기 시도 끝을 알렸다(`auto-resume-settled`). 시작 때 `AppInfo.autoResumeSettling`이 참이면 이것이 올 때까지 B1을 그리지 않는다 */
+  autoResumeSettled = $state(false);
+  /** 자동 이어받기 시도 중(DC-33 ⑥): 시도 동안 B1을 그리면 셸이 곧 이어받을 작업을 세어 깜빡인다 */
+  get autoResumeSettling(): boolean {
+    return !this.autoResumeSettled && settings.info?.autoResumeSettling === true;
+  }
   /** 연결 대기(`waitingNetwork`)에 들어온 것을 처음 본 시각(ms). 상태 줄의 `{elapsed}`와 회복 판단의 기준(patterns.md §3.2) */
   waitingSince = new SvelteMap<JobId, number>();
   /** 연결 대기에서 막 풀려 회복 줄(`job.recovered.body`)을 `RECOVERY_NOTICE_MS` 동안 보이는 작업 */
@@ -133,7 +139,7 @@ export class JobsStore {
   /** "완료 항목 지우기"가 지울 것이 있는가. 받은 `.part`가 남은 건너뜀은 셸이 남긴다(manager `Job::clearable`). */
   hasFinished = $derived([...this.state.jobs.values()].some((j) => !this.hidden.has(j.id) && isClearable(j)));
   /** B1을 보일까: 이어받을 수 있는 중단 작업이 있고 닫지 않았다 */
-  showInterruptedBanner = $derived(this.resumableCount > 0 && !this.bannerDismissed);
+  showInterruptedBanner = $derived(this.resumableCount > 0 && !this.bannerDismissed && !this.autoResumeSettling);
 
   #gen = 0;
   #focusN = 0;
@@ -226,15 +232,9 @@ export class JobsStore {
       setTimeout(() => this.highlight.delete(job.id), HIGHLIGHT_MS);
       return;
     }
-    // 완료는 상태가 완료로 바뀌는 순간만(복원된 완료 항목·스냅샷은 알리지 않는다, Rust `completed_title`과 같다).
-    // 1차 표시는 행 상태이고(토스트는 토스트 store가 상주 영역으로 읽는다, ADR-0033), 토스트는 홈이 아닌 화면에서 창이 활성일 때만이다. 창이 비활성이면 OS 알림이 알린다
-    // (Rust `should_notify`). 홈에서는 토스트가 없는 대신 라이브 영역이 한 줄 읽는다(patterns.md §1.1-1).
-    if (job.status === 'completed' && prev?.status !== 'completed') {
-      // 제목은 40자소로 자른다(DC-62 본문 상한 60자소, toast.removed와 같은 방식. M9 리뷰 D6)
-      if (ui.view !== 'home' && ui.windowFocused) toasts.push(t('toast.completed', { title: clipGraphemes(job.title, TOAST_TITLE_GRAPHEMES) }), 'success');
-      else announcer.say(t('a11y.jobStatus', { title: job.title, status: t('job.status.completed') }));
-      return;
-    }
+    // 완료는 여기서 알리지 않는다(1차 표시는 행 상태): 셸이 묶음 창(NOTIFY_BATCH_MS)이 닫힐 때 포커스를 한 번 보고 갈래 하나를 정한다
+    // (UI 개편 DC-63 ①). 포커스가 있었으면 `completion-batch`로 오고(`notifyCompleted`), 없었으면 OS 알림이 알린다
+    if (job.status === 'completed') return;
     const say = transitionAnnouncement(prev, job);
     if (say) announcer.say(say);
   }
@@ -247,22 +247,20 @@ export class JobsStore {
   }
 
   /**
-   * 진행 25% 단위 낭독(patterns.md P-9, platform.md §12.2). 받는 중(`downloading`)일 때 단위를 처음 넘으면 polite 한 번.
-   * 문장은 행 접근 이름과 같다(`jobSpeech`). 바닥(`state.percent`, P-4)을 쓰므로 값이 줄었다 다시 올라도 다시 읽지 않는다.
+   * 진행 25% 문턱 낭독(patterns.md P-9, platform.md §12.2). 받는 중(`downloading`)일 때 문턱을 처음 넘으면 polite 한 번.
+   * 읽는 숫자는 그 순간 화면 `.job-pct` 정수다(UI 개편 DC-57: 25% 내림 숫자를 어디서도 읽지 않는다). 바닥(`state.percent`, P-4)을
+   * 쓰므로 값이 줄었다 다시 올라도 다시 읽지 않는다. 행 접근 이름에는 퍼센트가 없어(DC-57) 포커스가 행에 있어도 이름이 바뀌지 않으므로
+   * 틱을 건너뛰지 않는다(이중 낭독이 없다).
    * 한계: `announcer.say`는 프레임 안 마지막 문장만 남아 같은 프레임의 다른 polite 낭독과 겹치면 하나가 빠진다
    */
   #tickPercent(job: JobDto) {
     const p = this.state.progress.get(job.id);
     if (job.status !== 'running' || p?.phase !== 'downloading') return;
-    // 포커스가 행(article) 자체에 있으면 25%마다 그 접근 이름이 같은 문장으로 바뀌어 보조 기술이 알리므로 틱은 건너뛴다
-    // (이중 낭독 방지, ADR-0033). 행 안의 버튼에 포커스가 있으면 바뀌는 것은 조상의 이름뿐이라 알리지 않으므로 읽는다
-    const skipSay = document.activeElement?.getAttribute('data-job-id') === String(job.id);
-    const step = spokenPercent(this.state.percent.get(job.id));
-    if (step == null || step <= (this.#spokenStep.get(job.id) ?? 0)) return;
-    // 건너뛴 경우에도 단위를 올린다: 그 단위는 행 이름이 이미 알렸고, 올리지 않으면 포커스가 떠난 뒤 지난 단위를 늦게 읽는다
+    const shown = this.state.percent.get(job.id);
+    const step = spokenPercent(shown);
+    if (shown == null || step == null || step <= (this.#spokenStep.get(job.id) ?? 0)) return;
     this.#spokenStep.set(job.id, step);
-    if (skipSay) return;
-    announcer.say(jobSpeech(job.title, statusWord(job, p), step));
+    announcer.say(jobSpeech(job.title, statusWord(job, p), Math.min(99, shown)));
   }
 
   /**
@@ -412,6 +410,14 @@ export class JobsStore {
         case 'enableCookies':
           ui.goSettings({ cookies: 'switch' });
           break;
+        case 'login':
+          // notLoggedIn 실패의 해결 동작(UI 개편 DC-55 (1)): 로그인을 시작한다. 로그인 뒤에는 같은 행의 [다시 시도]·[이어받기]로 다시 받는다(M8 리뷰 D1)
+          void auth.login();
+          break;
+        case 'openConfigFolder':
+          // settings 실패의 해결 동작(DC-55 (1)): 설정 폴더를 연다
+          await api.openAppFolder('config');
+          break;
         case 'showTitle':
         case 'showDetail':
           // 행이 스스로 펼친다(셸에 보낼 일이 없다)
@@ -552,6 +558,26 @@ export class JobsStore {
 
   dismissBanner() {
     this.bannerDismissed = true;
+  }
+
+  /**
+   * 셸이 정한 앱 안 완료 갈래(UI 개편 DC-63 ①④): 묶음 하나에 한 번. 홈이 아니면 토스트 하나(둘 이상이면 개수 토스트),
+   * 홈이면 토스트 없이 라이브 영역 한 줄(patterns.md §1.1-1). 화면은 알리는 그 순간의 것이다(창 동안 홈으로 가면 토스트 0).
+   * 포커스를 다시 얻는 것으로는 아무것도 다시 띄우지 않는다(③)
+   */
+  notifyCompleted(b: CompletionBatchDto) {
+    if (b.count < 1) return;
+    const text =
+      b.count === 1
+        ? t('toast.completed', { title: clipGraphemes(b.title, TOAST_TITLE_GRAPHEMES) })
+        : t('toast.completedMany', { n: b.count });
+    if (ui.view !== 'home') toasts.push(text, 'success');
+    else announcer.say(b.count === 1 ? t('a11y.jobStatus', { title: b.title, status: t('job.status.completed') }) : text);
+  }
+
+  /** 재시작 뒤 자동 이어받기 시도가 끝났다(셸 `auto-resume-settled`, UI 개편 DC-33 ⑥) */
+  markAutoResumeSettled() {
+    this.autoResumeSettled = true;
   }
 
   async #copy(text: string) {

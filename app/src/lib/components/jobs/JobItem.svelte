@@ -17,7 +17,6 @@
     isWaitingNetwork,
     jobSpeech,
     qualityText,
-    spokenPercent,
     statusLine,
     statusParts,
     statusWord,
@@ -64,6 +63,11 @@
     onaction: (a: JobAction) => void;
     onkeydown: (e: KeyboardEvent) => void;
     onfocus: () => void;
+    /**
+     * 행 안을 눌렀다: 포커스와 상관없이 이 행을 현재 행(tabindex 0)으로 삼는다. macOS WebKit은 누른 `<button>`에 포커스를 주지 않아
+     * focusin이 나지 않는다(M8 리뷰 D4, DC-59)
+     */
+    onpointer?: () => void;
     el?: HTMLElement | null;
   }
 
@@ -85,6 +89,7 @@
     onaction,
     onkeydown,
     onfocus,
+    onpointer,
     el = $bindable(null),
   }: Props = $props();
 
@@ -112,10 +117,13 @@
   );
   const body = $derived(bodyLine(job, progress, { base, recovered }));
   const missing = $derived(job.status === 'completed' && job.missing);
-  // 행 접근 이름(patterns.md §14.3, content.md §10): 상태 줄 전체가 아니라 **바뀌지 않는 조각**만 쓴다.
-  // 상태 줄의 속도·남은 시간(`runningLine`)·상대 시각(`whenText`)은 매초 바뀌어 포커스 둔 행의 이름이 계속 바뀐다(K6, ADR-0033)
+  // 행 접근 이름(patterns.md §14.3, content.md §10): `‘제목’: 상태`. 상태 줄 전체가 아니라 **바뀌지 않는 조각**만 쓴다.
+  // 상태 줄의 속도·남은 시간(`runningLine`)·상대 시각(`whenText`)은 매초 바뀌어 포커스 둔 행의 이름이 계속 바뀐다(K6, ADR-0033).
+  // 퍼센트도 넣지 않는다: 진행 퍼센트는 행 안 progressbar(`aria-valuenow` = 화면 `.job-pct`)가 맡는다(UI 개편 DC-57)
   const rowStatus = $derived(err ? err.title : missing ? t('job.completedMissing') : statusWord(job, progress));
-  const rowLabel = $derived(jobSpeech(job.title, rowStatus, bar && bar.value != null ? spokenPercent(Math.min(99, floor)) : null));
+  const rowLabel = $derived(jobSpeech(job.title, rowStatus, null));
+  // roving(DC-59): 탭 정지는 현재 행(article) + 그 행 안의 단추들뿐이다. 다른 행의 단추·[⋯]는 -1
+  const innerTab = $derived(tabbable ? undefined : -1);
   /** 제목 전체 보기(행 아래 인라인 펼침). 잘린 제목에 키보드·터치로 닿는 길이다 */
   let titleOpen = $state(false);
   /** 오류 원문(L1 "자세히", 행 아래 인라인 펼침). 재시도로 실패를 벗어나면 err가 null이라 사라진다 */
@@ -152,8 +160,9 @@
 {/snippet}
 
 <!-- 항목은 버튼이 아니라 키보드 이동 대상이다(roving tabindex: 위·아래·Space·Enter·Delete).
-     포커스 모드 role(listbox·grid)이 없는 예외다: 행 안에 버튼이 있어 listbox는 axe nested-interactive 위반이고
-     grid 전환은 실기(platform.md §21 M26) 뒤 ADR로 정한다(platform.md §12.2). 비대화형 요소의 tabindex·keydown 경고는 그래서 끈다. -->
+     포커스 모드 role(listbox·grid)을 쓰지 않는다(ADR-0071, UI 개편 DC-59): 행 안에 버튼이 있어 listbox는 axe nested-interactive 위반이고,
+     grid는 2차원 방향키를 기대하게 하는데 열이 맞지 않는다. 탭 정지는 현재 행 + 그 행 안 단추들, ↑↓·Home·End는 행 안 단추에서도 이웃 행으로.
+     비대화형 요소의 tabindex·keydown 경고는 그래서 끈다. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <article
   bind:this={el}
@@ -166,6 +175,7 @@
   tabindex={tabbable ? 0 : -1}
   onkeydown={handleKeydown}
   onfocusin={onfocus}
+  onpointerdown={onpointer}
 >
   <div class="job-head">
     <span class="job-title">{job.title}</span>
@@ -196,6 +206,13 @@
     <!-- 막힌 작업은 다시 시도할 버튼이 없으므로 '다시 시도해 주세요' 같은 본문을 숨기고 막힌 이유만 둔다(app.md 구현 중 변경 63) -->
     {#if err.body}<p class="job-body indent">{err.body}</p>{/if}
   {/if}
+  {#if detailOpen && err?.detail}
+    <!-- 오류 원문(L1, [⋯] › 자세히): 오류 본문 바로 아래·동작 줄 위, 본문과 같은 들여쓰기 + 이름표(UI 개편 DC-55 (3), C-55-3) -->
+    <div class="job-detail">
+      <p class="job-detail-label">{t('job.error.rawLabel')}</p>
+      <p class="job-detail-text selectable"><bdi>{err.detail}</bdi></p>
+    </div>
+  {/if}
   <!-- 본문 줄: 연결 대기 · 회복 직후 · 멈춘 지 30일 · 완료(파일 없음) · 끝난 생방송 녹화(끝난 이유) · 건너뜀. 실패 작업은 위 오류 본문 아래에 멈춘 지 30일 줄만 더한다.
        완료 행은 상태 줄에 늘 아이콘(✓ 또는 ⚠)이 있으므로 들여쓴다 -->
   {#if body}
@@ -206,9 +223,11 @@
     <Notice variant="row" tone="warning" id="{uid}-blocked">{@render statusText(t(blockCopyKey(block)))}</Notice>
   {/if}
 
-  <div class="job-actions">
+  <!-- fit-row: 라벨이 줄 폭보다 긴 단추는 라벨 안에서 줄을 바꾼다. 아주 크게 320 원문 펼친 행의 [문제 보고용 정보 복사]가
+       행 왼쪽 변 밖으로 나갔다(M8 리뷰 D5 촬영, ui.css .fit-row) -->
+  <div class="job-actions fit-row">
     {#each buttons.primary as a (a)}
-      <Button variant="ghost" size="sm" icon={jobActionIcon(a)} onclick={() => onaction(a)}>
+      <Button variant="ghost" size="sm" icon={jobActionIcon(a)} tabindex={innerTab} onclick={() => onaction(a)}>
         {#if a === 'copyReport'}<CopyLabel label={jobActionLabel(a, platform.os)} copied={reportCopied} />{:else}{jobActionLabel(a, platform.os)}{/if}
       </Button>
     {/each}
@@ -216,6 +235,7 @@
       <Button
         variant="ghost"
         size="sm"
+        tabindex={innerTab}
         aria-label={t('a11y.cancelJob', { title: job.title })}
         onclick={() => onaction('cancel')}
       >
@@ -223,15 +243,12 @@
       </Button>
     {/if}
     <span class="job-more">
-      <Menu size="sm" label={t('a11y.more', { title: job.title })} items={menuItems} />
+      <Menu size="sm" label={t('a11y.more', { title: job.title })} items={menuItems} tabindex={innerTab} arrowOpens={false} />
     </span>
   </div>
 
   {#if titleOpen}
     <p class="job-fulltitle selectable">{job.title}</p>
-  {/if}
-  {#if detailOpen && err?.detail}
-    <p class="job-detail selectable"><bdi>{err.detail}</bdi></p>
   {/if}
 </article>
 
@@ -292,7 +309,7 @@
     font-weight: var(--weight-regular);
   }
 
-  /* 상태 줄: 명사형 조각, 말줄임 */
+  /* 상태 줄·오류 제목·막힌 이유: 줄을 바꾸고 말줄임하지 않는다(DC-56 R56-1, 상한 없음. 툴팁을 전체 글의 유일한 길로 쓰지 않는다) */
   .job-line {
     margin: 0;
     line-height: var(--leading-body);
@@ -300,9 +317,7 @@
   .job-status {
     display: block;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
     color: var(--fg-muted);
   }
 
@@ -329,7 +344,21 @@
     margin-inline-end: calc(0px - var(--space-4));
   }
 
+  /* 오류 원문 상자: 들여쓰기는 .job-body.indent와 같은 값(본문과 x 차 0) */
   .job-detail {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding-inline-start: calc(var(--icon-sm) + var(--space-8));
+  }
+  .job-detail-label {
+    margin: 0;
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    font-weight: var(--weight-strong);
+    color: var(--fg-muted);
+  }
+  .job-detail-text {
     margin: 0;
     font-family: var(--font-mono);
     font-size: var(--text-caption);

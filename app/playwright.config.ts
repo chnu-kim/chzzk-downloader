@@ -8,7 +8,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const OUT = '../target/e2e-web';
-const PORT = 4319;
+const PORT = Number(process.env.CHZZK_E2E_WEB_PORT ?? 4319); // 작업 트리 둘에서 동시에 돌릴 때 바꾼다(기본값 그대로)
 
 export default defineConfig({
   testDir: 'e2e',

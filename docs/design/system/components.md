@@ -128,7 +128,7 @@ type ButtonProps = HTMLButtonAttributes & {
 
 **규칙**
 - 채움(`primary`)은 **포커스할 수 있는 층마다 하나**다([받기]·랜딩 CTA·대화상자의 오른쪽 버튼·로그인 화면의 주 버튼). 대화상자가 열려 뒤가 `inert`면 뒤의 [받기]는 셈에서 빠진다. 홈의 [불러오기]는 같은 층에 다른 채움이 없으면(카드 없는 홈) `primary`, 카드가 [받기]를 보이면 `secondary`, 불러오는 중 300ms가 지나면 늘 `secondary`다(같은 요소의 class만 바뀐다: DOM·포커스·폭 그대로, DC-14 14.2). 강제: `design-gallery`(`inert`가 아닌 요소 중 `.btn-primary` ≤ 1), `frontend`, 검증 하네스 `variant/primary-count`.
-- **변형 자리(ADR-0049)**: 테두리(`secondary`)는 행 끝·카드 줄 끝·절 안 단독 **동작** 단추 전부다([변경…]·[폴더에서 보기]·[로그아웃…]·[편집자 빼기]·[편집자 그만두기]·[문제 보고용 정보 복사]·[업데이트 확인]·[기본값으로]·[로그인 주소 복사]). 카드 줄 끝은 모두 `secondary sm`이고 한 줄 끝 묶음에 변형을 섞지 않는다(하네스 `variant/row-mix`). 유령(`ghost`)은 **메뉴 트리거·도구 줄 토글·목록 행 동작 묶음**만이다. 목록 행 동작은 반복되는 목록의 행마다 같은 자리에 붙는 동작이고 행에 하나뿐이어도 든다(최근 목록 [다시 열기]), 목록 머리의 목록 전체 동작은 도구 줄로 본다([완료 항목 지우기]). 강제: `frontend` 정적 시험 `ui/variants.test.ts`(허용 컴포넌트를 이름과 개수로). 이동은 Link(§2.34)다. 폴더 열기는 OS 파일 관리자를 여는 것이면 링크, 같은 행에 [변경…]과 짝이면 `secondary`.
+- **변형 자리(ADR-0049)**: 테두리(`secondary`)는 행 끝·카드 줄 끝·절 안 단독 **동작** 단추 전부다([변경…]·[폴더에서 보기]·[로그아웃…]·[편집자 빼기]·[편집자 그만두기]·[문제 보고용 정보 복사]·[업데이트 확인]·[기본값으로]·[로그인 주소 복사]). 카드 줄 끝은 모두 `secondary sm`이고 한 줄 끝 묶음에 변형을 섞지 않는다(하네스 `variant/row-mix`). 유령(`ghost`)은 **메뉴 트리거·도구 줄 토글·목록 행 동작 묶음·툴바 뷰 이동 단추**만이다(툴바 뷰 이동 단추 = 설정 › 계정 절로 가는 계정 단추, UI 개편 DC-03 ②·AD-54). 목록 행 동작은 반복되는 목록의 행마다 같은 자리에 붙는 동작이고 행에 하나뿐이어도 든다(최근 목록 [다시 열기]), 목록 머리의 목록 전체 동작은 도구 줄로 본다([완료 항목 지우기]). 강제: `frontend` 정적 시험 `ui/variants.test.ts`(허용 컴포넌트를 이름과 개수로). 이동은 Link(§2.34)다. 폴더 열기는 OS 파일 관리자를 여는 것이면 링크, 같은 행에 [변경…]과 짝이면 `secondary`.
 - **빨강(DC-14 14.3, 개정 4)**: `tone="danger"`는 누르면 **확인 없이 곧바로** 사용자 데이터를 되돌릴 수 없게 잃는 단추에만 쓴다(쿠키 [지우기]). 확인 대화상자를 거치면 여는 단추는 `neutral`이고 빨강은 대화상자 안 실행 단추 한 곳이다(D36: D2·D7·그만두기 확인). 되돌리기 토스트가 있거나 잃는 데이터가 없으면 `neutral`(작업 행 [취소], [로그아웃…]·[편집자 빼기]·[편집자 그만두기]). OS 분기 없음. 채움 빨강 버튼은 없다(`E-APPLE-21`, `foundations.md §2.3` `--danger` 쓰지 않는 곳).
 - 다른 창을 여는 버튼은 라벨 끝에 `…`(U+2026)다([변경…] [로그아웃…], README D45. `design-copy`).
 - Do: `<Button variant="secondary" tone="danger">취소하고 지우기</Button>` / Don't: `<Button variant="danger">`(의미와 외형을 한 축에, N1).
@@ -343,13 +343,13 @@ Worker: 같은 마크업. 랜딩 "다른 운영체제"·"파일 확인(선택)" 
 
 ### 2.9 Menu
 
-**해부**: 트리거 + 떠 있는 패널 `<div role="menu">`(면 `--raised`, `--shadow-menu`, 반경 `--radius-overlay`, 패딩 `--space-6`) + 항목 `<button role="menuitem">`(아이콘 16 + 글자). 트리거는 둘 중 하나: `trigger="icon"`(IconButton `ellipsis`·`settings`) 또는 `trigger="text"`(유령 버튼 글자 + `chevron-down` 16, 툴바의 [채널이름 ▾] 계정 메뉴). 둘 다 `aria-haspopup="menu"` `aria-expanded`. 위험 항목은 맨 아래, 위에 1px `--separator`.
+**해부**: 트리거 + 떠 있는 패널 `<div role="menu">`(면 `--raised`, `--shadow-menu`, 반경 `--radius-overlay`, 패딩 `--space-6`) + 항목 `<button role="menuitem">`(아이콘 16 + 글자). 트리거는 `trigger="icon"`(IconButton `ellipsis`·`settings`) 하나다(글자 트리거는 UI 개편 DC-03에서 없앴다: 툴바 계정 자리는 메뉴가 아니라 계정 단추, §2.28·ADR-0066). `aria-haspopup="menu"` `aria-expanded`. 위험 항목은 맨 아래, 위에 1px `--separator`.
 
 **API**
 ```ts
 interface MenuItem { id: string; label: string; icon?: IconName; tone?: 'neutral' | 'danger'; disabled?: boolean; onclick: () => void; }
 type MenuProps = { label: string; items: MenuItem[]; size?: 'sm' | 'md'; el?: HTMLButtonElement | null; }
-  & ({ trigger?: 'icon'; icon?: 'ellipsis' | 'settings' } | { trigger: 'text'; text: string });   // text 트리거는 보이는 글자가 이름(label은 aria-label 보강)
+  & { trigger?: 'icon'; icon?: 'ellipsis' | 'settings' };
 ```
 
 **매트릭스(항목)**
@@ -448,14 +448,14 @@ Worker: `<div class="notice tone-warning" role="status"><svg class="icon icon-md
 
 ### 2.13 Toast
 
-**해부**: Notice `variant="toast"` 하나를 Toaster가 본문 열 하단에 띄운다. **최대 3장이 쌓여 보이고(새 것 아래, 장 사이 `--space-16`, 정보 톤 ≤ 1) 넘치면 FIFO 대기열**(ADR-0065). 정보 토스트는 새 정보 토스트에만 대체된다. 보이는 장 수는 높이 예산 B로 정하고, 밀려난 장은 보류됐다가 id 순서 자리로 돌아온다. [✕]는 첫 줄 끝, 동작 줄은 좁을 때만 아래 줄(`toastFit.ts`). 토스트 안 Esc는 그 토스트만 닫는다.
+**해부**: Notice `variant="toast"` 하나를 Toaster가 본문 열 하단에 띄운다. **최대 3장이 쌓여 보이고(새 것 아래, 장 사이 `--space-16`, 정보 톤 ≤ 1) 넘치면 FIFO 대기열**(ADR-0075). 정보 토스트는 새 정보 토스트에만 대체된다. 보이는 장 수는 높이 예산 B로 정하고, 밀려난 장은 보류됐다가 id 순서 자리로 돌아온다. [✕]는 첫 줄 끝, 동작 줄은 좁을 때만 아래 줄(`toastFit.ts`). 토스트 안 Esc는 그 토스트만 닫는다.
 
 **API**
 ```ts
 interface ToastItem { id: string; kind: 'danger' | 'info' | 'success'; message: string; action?: NoticeAction; sticky?: boolean; undo?: boolean; }   // kind가 곧 Notice tone(copied 없음, ADR-0056)
 type ToastProps = { item: ToastItem; onclose: () => void; };
 ```
-지속: `danger`이거나 `action`이 있으면 닫을 때까지(입력 방식과 상관없이, ADR-0066). 그 밖과 `timed` 동작 토스트(편집자 빼기)는 장마다 `TOAST_MS`(6초 [취향], foundations §14, ADR-0009), 묶음에 올려 두거나 포커스가 있는 동안 정지, 떠나면 처음부터 다시(`G-INTER-NT5`·`G-INTER-NT6`, Carbon). 같은 `merge` 키의 동작 토스트가 보이는 동안 또 오면 한 장으로 합친다. 지연 삭제의 확정이 비동기면 `onclose`가 그 Promise를 돌려주고, `clear()`는 그것들이 끝나면(실패 포함) 풀리는 Promise를 돌려준다(D1 [닫기]가 `QUIT_FLUSH_MS` 상한으로 기다린다). 어느 쪽이든 지연 삭제는 토스트가 닫힐 때(타이머·[×]·[되돌리기]·Mod+Z·비움) 확정된다(`patterns.md` §4, D70). 포커스를 가져가지 않는다. `action`의 동작은 다른 곳(행 버튼·메뉴)에서도 할 수 있어야 한다(`G-INTER-NT7`, 리뷰 `R7`). 되돌리기는 창 단축키 Mod+Z(가장 최근에 올린 되돌리기 토스트)가 다른 길이다. 토스트는 도착할 때 한 번 상주 영역으로 읽는다(대기열에 들어가도 도착 때, ADR-0065). 동작이 있으면 그 이름을 함께 읽는다(`a11y.noticeAction`·`a11y.noticeUndo`). 복사 확인은 토스트가 아니라 버튼 라벨 전환 "복사했어요"다(D37, ADR-0056: 토스트 kind `copied`를 없앴다. 라벨을 바꿀 단추가 없는 작업 행 메뉴 항목은 낭독만 한다). 메시지 안 외부 문자열은 `clipGraphemes`로 자른다(`content.md` §13).
+지속: `danger`이거나 `action`이 있으면 닫을 때까지(입력 방식과 상관없이, ADR-0076). 그 밖과 `timed` 동작 토스트(편집자 빼기)는 `TOAST_MS`(합친 `timed` 장은 몫마다: 몫마다 제 시간에 그 몫만 확정하고 글을 남은 수로 줄이며, 마지막 몫에서 장이 닫힌다, app.md 구현 중 변경 401 ⑥)(6초 [취향], foundations §14, ADR-0009), 묶음에 올려 두거나 포커스가 있는 동안 정지, 떠나면 처음부터 다시(`G-INTER-NT5`·`G-INTER-NT6`, Carbon). 같은 `merge` 키의 동작 토스트가 보이는 동안 또 오면 한 장으로 합친다. 지연 삭제의 확정이 비동기면 `onclose`가 그 Promise를 돌려주고, `clear()`는 그것들이 끝나면(실패 포함) 풀리는 Promise를 돌려준다(D1 [닫기]가 `QUIT_FLUSH_MS` 상한으로 기다린다). 어느 쪽이든 지연 삭제는 토스트가 닫힐 때(타이머·[×]·[되돌리기]·Mod+Z·비움) 확정된다(`patterns.md` §4, D70). 포커스를 가져가지 않는다. `action`의 동작은 다른 곳(행 버튼·메뉴)에서도 할 수 있어야 한다(`G-INTER-NT7`, 리뷰 `R7`). 되돌리기는 창 단축키 Mod+Z(가장 최근에 올린 되돌리기 토스트)가 다른 길이다. 토스트는 도착할 때 한 번 상주 영역으로 읽는다(대기열에 들어가도 도착 때, ADR-0075). 동작이 있으면 그 이름을 함께 읽는다(`a11y.noticeAction`·`a11y.noticeUndo`). 복사 확인은 토스트가 아니라 버튼 라벨 전환 "복사했어요"다(D37, ADR-0056: 토스트 kind `copied`를 없앴다. 라벨을 바꿀 단추가 없는 작업 행 메뉴 항목은 낭독만 한다). 메시지 안 외부 문자열은 `clipGraphemes`로 자른다(`content.md` §13).
 
 **치수**: Toaster는 `position: fixed; bottom: var(--edge); left: 0; right: 0; z-index: var(--z-toast)`인 띠이고 그 안에 `.col`(PageContainer와 같은 클래스: `max-width: var(--content-max); margin: 0 auto; padding: 0 var(--edge)`)을 두어 토스트 폭이 **열 안쪽 폭**(`--content-max` − 2·`--edge`, 960 창에서 760, 720 창에서 680)이 된다(`A-VIS-32` 해소. `--content-max`의 사용처는 여전히 `.col`뿐이다, §2.18). `min-height: var(--row-h)`. 등장 `opacity 0→1` + `translateY(var(--space-8))→0` `--motion-base var(--ease-out)`, 퇴장 `opacity` `--motion-base var(--ease-in)`(foundations §7.1). 토스트가 떠 있는 동안 `.main`에 `padding-bottom`·`scroll-padding-bottom: calc(var(--row-h) + 2 * var(--edge))`를 더해 마지막 행의 버튼이 가려지지 않는다(WCAG 2.4.11, `E-KO-19`; 시각 가림도 함께 푼다).
 
@@ -578,8 +578,9 @@ type ProgressBarProps = NameProps & {
 **해부**: `<svg aria-hidden="true">` 원 호(3/4) `stroke: currentColor; stroke-width: var(--icon-stroke)` + `vector-effect: non-scaling-stroke`, 회전 `var(--motion-spin) linear infinite`(유일한 `@keyframes`, foundations §7.1). reduce: `@media (prefers-reduced-motion: reduce) { .spinner { animation: none } }`로 회전을 멈추고 정지 호가 남는다(정보 유지, brief §6.6-4).
 
 ```ts
-type SpinnerProps = { size?: 'sm' | 'md' };   // 16 / 20
+type SpinnerProps = { size?: 'sm' | 'md'; stopAfterMs?: number };   // 16 / 20
 ```
+**저절로 시작한 회전은 5초 안에 멈춘다**(WCAG 2.2.2, UI 개편 DC-83 83-1·DC-84 ⑩, ADR-0073): 다른 내용과 함께 보이며 사용자가 시작하지 않은 회전(로그인 대기 제목 옆·확인 중)은 `stopAfterMs={SPINNER_STOP_MS}`(foundations §14)를 주고, 그 시간 뒤 `.spinner-still`(`animation: none`)로 회전만 끄며 3/4 호는 남는다. 다시 돌리려면 호출부가 `{#key}`로 새로 그린다(새 대기). 버튼 `loading` 안 스피너처럼 사용자가 누른 동작의 짧은 진행에는 주지 않는다. 강제: `frontend`(가짜 시계로 `SPINNER_STOP_MS` 뒤 `.spinner-still`·호 남음), `e2e-web`(`getAnimations()` 0).
 Spinner는 **장식**이다. `role`·`label`이 없고 뜻은 옆 글자(`resolve.loading` "영상 정보를 불러오는 중")나 Button `loading`의 `aria-busy`가 전한다(`A-PRIM-SP1`: 글자 없는 `role=status`는 읽히지 않는다). 같은 사건에 스피너를 둘 두지 않는다(버튼 `loading` 안의 스피너가 있으면 옆 줄에는 글자만, `patterns.md` §14.2). 띄우는 시점은 `LOADER_DELAY_MS`·`LOADER_MIN_MS`(foundations §14, `patterns.md` §2.2)이고 컴포넌트는 모른다. 강제: `design-lint` DS1(Spinner에 `role`·`aria-label` 속성 0개), 리뷰 `R1`(Spinner 옆에 글자가 있는지), `frontend`(지연 훅 가짜 타이머).
 ### 2.22 Skeleton
 
@@ -618,7 +619,7 @@ Icon은 늘 장식이다. `label` prop이 없고 뜻은 인접 글자가 전한�
 
 ### 2.25 AppMark(앱 마크 자리)
 
-툴바 왼쪽 `[마크 20×20][이름 "VOD 클립 다운로더" 13/600]`의 마크 자리다. D33 결과물이 나오기 전까지 `AppMark`는 **빈 요소를 그리지 않고 없다**(이름만, README D26·사용자 결정 2). 나오면 `<svg aria-hidden="true" class="mark">` 20×20, 색은 자기 색(플레이트 `--accent` 하나), 이름과 gap `--space-8`. 마크의 모티프(아래 화살표)는 UI 아이콘으로 쓰지 않는다(`foundations.md §9.1`, `A-VIS-23`). Worker 헤더도 같은 자리에 같은 마크 + 이름 + 배지 "비공식 도구"(Badge 모양, 반경 4, `web.md` §3.1). 강제: `design-icons`(`mark.ts` 하나, 앱·Worker 동일 해시), `R2`.
+툴바 왼쪽 `[마크 20×20][이름 "VOD 클립 다운로더" 13/600]`의 마크 자리다(홈·로그인, 설정 화면은 [←] 자리). **UI 개편 DC-01(ADR-0065)**: 원천 `app/src-tauri/icons/icon-source.svg`(D5 파랑 `#0067DF` 판, 획 96/1024. 모양은 원천(설치기 브랜치) 그대로, 색만 D5. 모양 변경은 #297 범위 밖)를 `<img alt="" aria-hidden="true" class="mark">`로 그린다(`--icon-md` 20, 이름과 gap `--space-8`). 설정 › 정보 절 첫 행 머리에 64px(`.mark-about`) 한 번 더, 로그인 패널·대화상자에는 없다. 장식이라 툴바 접근 트리의 앱 이름은 한 번이다(하네스 `a11y/app-name`). 마크의 모티프(아래 화살표)는 UI 아이콘으로 쓰지 않는다(`foundations.md §9.1`, `A-VIS-23`). Worker 헤더도 같은 자리에 같은 마크 + 이름 + 배지 "비공식 도구"(Badge 모양, 반경 4, `web.md` §3.1). 강제: `design-icons`(`mark.ts` 하나, 앱·Worker 동일 해시), `R2`.
 
 ### 2.26 FieldRow
 
@@ -636,11 +637,11 @@ Worker: 없다(폼 라벨은 위, `web.md` §7.1).
 
 ### 2.27 DropOverlay
 
-**해부**: `--z-drop` 층의 창 전체 요소. 면은 투명(반투명 덮개 없음, `A-FEAT-S4`), 창 안쪽 `--edge` 자리에 `2px dashed var(--accent-ink)` 테두리, 가운데 라벨(`--raised` + `--shadow-toast`, 패딩 `var(--space-12) var(--space-20)`, `download` 20 + body 13 600 `url.dropHere`). 드래그 중 `text/uri-list`·`text/plain`이 있을 때만 뜨고 `drop`·`dragleave`에서 사라진다(`platform.md` §17.3). forced-colors: `2px dashed CanvasText`. 전환 없음. 강제: `design-lint`(오버레이에 `backdrop-filter`·`color-mix(… transparent)` 금지), `design-gallery`, `e2e-web`(`DataTransfer` 합성).
+**해부**(UI 개편 DC-32, ADR-0068): `--z-drop` 층의 창 전체 요소(툴바 포함). 면은 단색 막 `color-mix(in srgb, var(--bg) 80%, transparent)`(흐림·그림자 없음, 막 아래 본문 글자 ≤ 2:1), 창 가장자리 안쪽 `--space-6`에 `2px dashed var(--accent-ink)` 점선(반지름 `--radius-group`), 가운데 알약(불투명 `--raised` + 1px `--border-strong` + `--shadow-toast`, 패딩 `var(--space-12) var(--space-20)`, `download` 20 + body 13 600 `url.dropHere`, 글은 감김, 덮개 안쪽 여백 `--space-8`이라 창 네 변에서 8px 이상). 드래그 중 `text/uri-list`·`text/plain`이 있을 때만 뜨고 `drop`(즉시)·`dragleave`(전환)에서 사라진다(`platform.md` §17.3). 전환은 불투명도만 0↔1 `--motion-fast`(줄이기 설정에서도 같다), scale·translate 없음. forced-colors: `2px dashed CanvasText`(막은 결정 없음). 강제: `design-lint` DX13(흐림 금지, `color-mix(… transparent)`는 `.drop-overlay` background 하나), `design-gallery`, `e2e-web`(`DataTransfer` 합성, `appframe.spec.ts` T32.8~T32.10), 하네스 허용 ⑨·`overlay/*`·`nontext/pill-edge`.
 
 ### 2.28 Toolbar
 
-**해부**: 네이티브 타이틀바 아래 `--toolbar-h` 44 띠(`--bg`, 아래 1px `--separator`). 스크롤 영역 `.main` **밖**이라 층이 없다. 안쪽은 PageContainer와 같은 `.col`이라 왼쪽 글자 x·오른쪽 아이콘 상자 x가 열 안쪽 x와 같다(README D24). 왼쪽: `AppMark`? + 앱 이름(body 13 600 `--fg`) 또는 설정 화면의 [←](IconButton md, `.edge-start`) + 화면 제목(display 17 600, [←]와 `--gap-sibling`). 오른쪽: 계정 Menu(`trigger="text"`: `‘{channelName}’` ▾, 글자 `--fg`) + [⚙](IconButton md `settings`, `.edge-end`; 설정 화면에서는 `aria-current="page"`로 남아 자리가 흔들리지 않는다, `A-FEAT-A3`·`A6`). 로그인 화면에서는 오른쪽이 비어 있다. 강제: `frontend`(화면별 구성 표), `design-gallery`(툴바 첫·끝 요소 상자 x = 열 안쪽 x ± 2px).
+**해부**: 네이티브 타이틀바 아래 `--toolbar-h` 44 띠(`--bg`, 아래 1px `--separator`). 스크롤 영역 `.main` **밖**이라 층이 없다. 안쪽은 PageContainer와 같은 `.col`이라 왼쪽 글자 x·오른쪽 아이콘 상자 x가 열 안쪽 x와 같다(README D24). 왼쪽: `AppMark`? + 앱 이름(body 13 600 `--fg`) 또는 설정 화면의 [←](IconButton md, `.edge-start`) + 화면 제목(display 17 600, [←]와 `--gap-sibling`). 오른쪽: 계정 단추(ghost `Button`, 보이는 글 = 채널 이름 또는 '계정', 말줄임, ▾·팝업 없음, 누르면 설정 › 계정 절, ADR-0066) + [⚙](IconButton md `settings`, `.edge-end`; 설정 화면에서는 `aria-current="page"`로 남아 자리가 흔들리지 않는다, `A-FEAT-A3`·`A6`). 로그인 화면에서는 오른쪽이 비어 있다. 강제: `frontend`(화면별 구성 표), `design-gallery`(툴바 첫·끝 요소 상자 x = 열 안쪽 x ± 2px).
 
 ### 2.29 WatchPanel (기능 컴포넌트)
 
@@ -790,6 +791,28 @@ type LinkProps = HTMLAttributes<HTMLSpanElement> & {
 
 Worker: `<a href>`(사이트 링크 규칙, web.md).
 
+### 2.35 ReportBlock (`ui/ReportBlock.svelte`, 고정폭 보고 블록)
+
+**해부**: `<pre class="report-block selectable">` 하나. 복사될 보고 글(빌더 출력)을 그대로 보이는 읽기 전용 블록이다. 무엇을 넣을지와 설명 caption은 호출부가 정하고, caption은 블록 바로 앞 형제 DOM에 둔다(설명 연결 대신 읽는 순서, DC-F3.3). 쓰는 곳: 설정 › 정보 [복사할 내용] 펼침(F3), F2 D10 크래시 보고 동의가 자기 caption으로 재사용(DC-F3.11).
+
+```ts
+type ReportBlockProps = {
+  text: string;   // 보일 글 그대로(앞 공백·줄바꿈 포함). 변형·크기·상태 prop이 없다
+};
+```
+
+| 상태 | rest | forced | contrast: more | reduce |
+|---|---|---|---|---|
+| (하나뿐) | 고정폭 `--font-mono` `--text-caption`/`--leading-caption`, 글자 `--fg-muted`, 면·테두리·안쪽 여백 없음(AF-09: 오류 행 "자세히" 원문 줄 `.job-detail-text`와 같은 글자) | 글자 `CanvasText`, 상자 없음 | 토큰이 처리 | 움직임 없음 |
+
+**규칙**(app.md 구현 중 변경 168, F3-M4 리뷰 고침 402)
+- 포커스를 받지 않는다(Tab 정지 없음, `tabindex` 없음). 선택은 포인터·OS 선택 키로 한다(`.selectable`).
+- 긴 줄은 블록 안에서 감는다(`white-space: pre-wrap` + `overflow-wrap: anywhere`, 앞 공백 유지). 가로 스크롤 영역으로 두지 않는다: 포커스를 받지 않는 스크롤 영역은 axe `scrollable-region-focusable`에 걸린다. 감긴 글을 복사해도 원래 줄 그대로다.
+- 보이는 동안 글이 바뀌면 선택이 풀린다. 호출부는 뜻이 같은 갱신(진행 이벤트마다 바뀌는 시각 줄 등)으로 `text`를 바꾸지 않는다(정보 절은 시각을 고정한 본문이 바뀔 때만 시각을 다시 찍는다, `report.ts` `stampReportTime`).
+- 진입 심사(governance §5 단계 2): 두 곳(F3 정보 절·F2 D10)에서 쓰고, 기존 Notice·Disclosure는 고정폭 읽기 전용 글 상자를 그리지 않는다.
+
+Worker: 없다.
+
 ## 3. forced-colors · 대비 증가 · 움직임 줄이기 종합표
 
 `foundations.md §2.7`의 매핑을 컴포넌트별로 내린 것이다. 표에 없는 컴포넌트를 더하면 §2.7과 이 표에 행을 더한다(`R9`). 강제: `design-gallery`(`forcedColors: 'active'`·`prefers-contrast: more`·`reduce` 에뮬레이션 axe + 스냅).
@@ -800,13 +823,14 @@ Worker: `<a href>`(사이트 링크 규칙, web.md).
 | Button secondary·ghost, IconButton, Select, TextField, SecretField | `1px solid CanvasText`, 글자 `ButtonText`/`CanvasText`, 비활성 `GrayText`(단추·아이콘 단추는 꺼짐·잠깐 막힘의 테두리도 `GrayText`, 불러오는 중은 테두리 유지, ADR-0049). IconButton도 테두리가 있다(옆 버튼과 같은 모양) | `--border-strong`→`--fg` | — |
 | Switch | 켜짐 트랙 `Highlight` + 손잡이 `Canvas`, 꺼짐 트랙 `Canvas` + 1px `CanvasText` + 손잡이 `CanvasText`. Windows 상태 글자 `CanvasText`, 비활성일 때만 `GrayText`(ADR-0052) | — | 손잡이 이동 `--motion-fast` 유지(피드백) |
 | RadioGroup | 선택 행 `outline: 1px solid Highlight`, 점 `CanvasText` 테두리, 선택 점 `CanvasText` | `--separator`→`--fg` | — |
-| Disclosure·Menu·Dialog·Toast·Surface | 그룹·행 `1px solid CanvasText`, 떠 있는 것(`Menu`·`Dialog`·`Toast`) `2px solid CanvasText`(그림자는 사라진다) | — | 등장·퇴장 1ms(토큰) |
+| Disclosure·Menu·Dialog·Toast·Surface | 그룹·행 `1px solid CanvasText`, 떠 있는 것(`Menu`·`Dialog`·`Toast`) `2px solid CanvasText`(그림자는 사라진다). Disclosure `inline`은 보통 때처럼 상자가 없다(`.disclosure-inline { border: 0 }`, 오류 "자세히"·업데이트 새 기능 펼침·정보 절 [복사할 내용] 모두, app.md 구현 중 변경 168 ⑥) | — | 등장·퇴장 1ms(토큰) |
 | Notice | `1px solid CanvasText`, 아이콘은 톤 색을 남기지 않고 `color: inherit`로 곁 글자와 같은 시스템 색(토스트 포함, DC-12 12.1). 톤은 아이콘 모양(ⓘ·⚠·⊗)이 전한다 | 면 유지, 글자 `--fg` | — |
 | ProgressBar | 트랙 `1px solid CanvasText`, 채움 `Highlight`, `paused` 채움 `GrayText` + 오른쪽 `2px solid CanvasText` [잠정], `failed` 채움 `CanvasText`(+ 행의 ⊗), `waiting`·null 줄무늬는 `1px dashed CanvasText` 테두리로 대체(gradient none) | `1px solid var(--fg)` 테두리 | `--progress-tween` 1ms |
 | 토글 단추(`aria-pressed="true"`) | 면 `Highlight` + 글자·아이콘 `HighlightText`(hover·active 포함, 라벨 상자는 primary와 같은 `none` + 시스템 색, ADR-0055). 토글 아이콘 단추(SecretField 보기)는 면·테두리 `Highlight` + 아이콘 `HighlightText`. 보통 모드의 토글 아이콘 단추도 `.btn` 토글처럼 눌림 면 + 1px `--border-strong` 테두리다(꺼짐은 투명 테두리 자리, 두 단서, T11.4) | — | — |
 | 막힌 TextField·Select·꺼진 묶음의 라디오 | 테두리 `GrayText`, 선택 라디오 윤곽·점도 `GrayText`(켜진 것과 경계가 달라야 한다, DC-13 ④) | — | — |
 | 오류 TextField·SecretField·Select(`aria-invalid="true"`) | 굵기로 가른다(DC-18 ①): 오류 `2px solid CanvasText`(늘어난 1px만큼 안쪽 여백 −1px, 글자 자리 ±0.5px) · 보통 1px `CanvasText` · 꺼짐 1px `GrayText`. 그림자·outline을 쓰지 않는다(포커스 링과 겹친다): 포커스된 오류 칸은 2px 테두리와 2px offset 링이 둘 다 보인다. 자리 글은 시스템 관례대로 `GrayText`(꺼진 칸 글자와 같은 색이라 경계 색이 둘을 가른다, DF-M04, `app.md` 구현 중 변경 159) | — | — |
 | Badge·Kbd·FieldRow 라벨 | `1px solid CanvasText`(배지·kbd), 라벨은 `CanvasText` | — | — |
+| ReportBlock | 글자 `CanvasText`, 상자 없음 | 토큰이 처리 | 움직임 없음 |
 | Spinner·Icon·DropOverlay | `currentColor`, 오버레이 `2px dashed CanvasText` | — | Spinner `animation: none`, 호 유지 |
 | Skeleton·Toolbar | Skeleton은 테두리 없는 `CanvasText` 채움(ADR-0053, 꺼진 컨트롤·입력칸과 구별), 툴바 아래 `1px solid CanvasText` | — | 애니메이션이 없다 |
 | WatchPanel 화면 | `1px solid CanvasText` 윤곽(`<video>`·열리는 중 자리) | — | 애니메이션이 없다 |
@@ -952,7 +976,7 @@ Worker: `<a href>`(사이트 링크 규칙, web.md).
 | G4 상태 아이콘 일부만 | | → `patterns.md`(행 상태 어휘, 아이콘 슬롯 고정) |
 | G5 크기 규칙표 | | 해소 §1.2 |
 | G6 `x` 겸용 | | 해소 §2.2 |
-| G7 계정 메뉴 아이콘 | | 해소 §2.9(`trigger="text"`)·§2.28 |
+| G7 계정 메뉴 아이콘 | | 해소 §2.28(UI 개편 DC-03: 계정 메뉴를 없애고 ghost 계정 단추로 바꿨다. 옛 해소 §2.9 `trigger="text"`는 삭제) |
 | R1~R9 반응 | | → `patterns.md`·`foundations.md §8`(분기 600 하나). R4·R5 해소 §2.17·§2.12(wrap) |
 | H1 미정의 토큰 | | → `design-tokens`(미정의 0) |
 | H2·H3 리터럴 | | 해소 §0.2(ui.css 리터럴 0) + `patterns.md` |
@@ -1027,3 +1051,5 @@ Worker: `<a href>`(사이트 링크 규칙, web.md).
 39. **(D69, 앱 app.md 구현 중 변경 128) Notice에 `details` 슬롯을 더했다.** 새 버전 배너가 "이번 버전에서 바뀐 점" 접는 목록을 동작 줄 아래에 두는 자리다. `details`가 있으면 Notice 루트의 `.notice-actions` 뒤·`.notice-help` 앞 자식 `div.notice-details`(`flex: 1 0 100%`, `help`와 같이 본문 열에 맞춘 `padding-inline-start`)에 그린다. 라이브 영역(`.notice-text`) 밖이라 펼치고 접어도 알림이 다시 읽히지 않고, `row`에는 타입으로 없다. 원천은 `design/ui.css`의 `.notice-details`다. forced-colors는 기존 Disclosure 행(§3)이 덮는다.
 40. **(UI 개편 M1, DC-09·DC-12) 대화상자 첫 포커스 링과 forced 막.** Dialog에 `opener`(`DIALOG_OPENER` = `user`·`app`)를 더했다. 앱이 연 대화상자(CloseGuard D1·LegacyFound D3)는 첫 포커스에 `data-focus-ring`을 달아 링을 강제한다(표식 이름은 구현이 정했다. 불리언 prop은 DP2가 막아 어휘 prop으로 했다). forced에서 `.scrim`은 칠하지 않는다(`background: transparent`, 알파 0). 대화상자 2px `CanvasText` 테두리와 뒤 `inert`는 이미 있었다. 상태 아이콘은 forced에서 `.notice > .icon { color: inherit }`. 갤러리 대화상자 줄은 `DIALOG_OPENER:user`·`app` 두 줄로 나뉘고 [진행 중 대화상자](창 닫기 꼴)가 `app` 예다.
 41. **(UI 개편 M1, DC-86) 글자를 품은 컨트롤의 위아래 여백.** `.btn`·`.btn-sm`·`.btn-lg`·`.field`·`.field-wrap > input`·`.select`의 `padding-block`은 `calc((높이 토큰 - 행간 토큰) / 4)`이다(foundations §5.1·§12-30, DL15). `.field-wrap`은 테두리 상자에 [보기] 아이콘 단추(`--control-h-sm`)가 들어 있어 상자 대신 안의 입력칸이 여백을 갖는다(상자에 두면 단추 때문에 기본 높이가 28을 넘는다). `.select-wrap`이 부모에 늘어나면 `.select`도 따라 는다(`flex: 1 1 auto`, 화살표가 상자 밖에 남던 하네스 `layout/select-arrow`). `.select` 오른쪽 여백은 화살표 아이콘 토큰으로 잰다(`calc(8 + --icon-sm + 8)`, 기본 32 그대로): 아이콘이 글자 크기를 따라 커지므로 고정 32면 큰 글자에서 화살표가 글자 자리에 들어온다. 카드 제목은 `app.css` `.clamp-2`로 두 줄이고 큰 글자에서 풀린다(ADR-0048).
+42. **(UI 개편 F3-M4, DC-F3.3·DC-F3.11, app.md 구현 중 변경 168·169) 새 부품 ReportBlock과 forced의 inline 펼침.** §2.35를 더했다(문자열 하나만 받는 읽기 전용 고정폭 블록, 갤러리 섹션 `report-block`). forced-colors에서 `.disclosure` 전부에 주던 1px 테두리를 `inline` 변형에서는 뺐다(보통 때 상자가 없는데 forced에서만 상자가 되어 글자가 왼쪽 변에 닿았다, 하네스 `text-inset/touch`). 이 레인의 지시로 ADR 대신 app.md 구현 중 변경에 적었다(AF-06~AF-09). 갤러리 `disclosure-forced`·`report-block-*` 기준선은 Linux CI에서 받는다.
+43. **(UI 개편 M14, DC-64·DC-25, app.md 구현 중 변경 403·405) Notice 동작 `blocked`·`describedby`, ProgressBar `valuetext` 선택, 배너 모양 어휘.** `NoticeAction`에 `blocked`(라벨 그대로 `aria-disabled`, 회전·`aria-busy` 없음, DC-13 ① 흐린 모양)과 `describedby`(`aria-describedby`)를 더했다: 받는 중 [지금 업데이트]가 쓴다. `loading`은 눌린 동작이 진행 중일 때만(회전). ProgressBar `valuetext`는 값을 알고 이름이 그 값을 말하면 뺄 수 있다(§2.20, T64.2). `vocab.ts`에 배너 모양 배열(톤-동작 수(link = 도움말 링크)-✕ 유무)를 더하고 갤러리 `notice` 절이 값마다 견본 하나를 둔다. 같은 절에 `ui/Toast` 견본(완료·오류·긴 이름, 흐름 안·움직임 0), `toolbar` 절에 세 구성(홈·설정·로그인) × 계정 이름 짧은·긴 것을 더했다. 기준선은 Linux CI에서 받는다.

@@ -335,3 +335,75 @@ describe('install', () => {
     expect(update.total).toBeNull();
   });
 });
+
+// T65.1(UI 개편 DC-65 M65-3′): 확인 결과와 실패 상태의 표 8행
+describe('T65.1 확인 결과 × 실패 상태(R65-3′)', () => {
+  const check = (r: UpdateCheckDto) => {
+    vi.mocked(api.updateCheck).mockResolvedValueOnce(r);
+    return update.checkNow();
+  };
+
+  it('(failed, available≠null) → upToDate → failure=null·배너 0', async () => {
+    update.available = info('0.2.0');
+    update.failure = 'failed';
+    await check({ result: 'upToDate' });
+    expect(update.failure).toBeNull();
+    expect(update.available).toBeNull();
+    expect(update.showBanner).toBe(false);
+  });
+
+  it('(failed, available≠null) → untrusted → failure=null·배너 0·결과는 untrusted(설정 결과 줄 새 키)', async () => {
+    update.available = info('0.2.0');
+    update.failure = 'failed';
+    await check({ result: 'untrusted' });
+    expect(update.failure).toBeNull();
+    expect(update.showBanner).toBe(false);
+    expect(update.check).toBe('untrusted');
+  });
+
+  it('(null) → untrusted → 배너 0(확인은 실패 배너를 만들지 않는다)', async () => {
+    await check({ result: 'untrusted' });
+    expect(update.failure).toBeNull();
+    expect(update.showBanner).toBe(false);
+  });
+
+  it('(untrusted) → untrusted → untrusted 유지', async () => {
+    update.failure = 'untrusted';
+    await check({ result: 'untrusted' });
+    expect(update.failure).toBe('untrusted');
+  });
+
+  it('(untrusted) → failed·offline → untrusted 유지', async () => {
+    update.failure = 'untrusted';
+    await check({ result: 'failed' });
+    expect(update.failure).toBe('untrusted');
+    await check({ result: 'offline' });
+    expect(update.failure).toBe('untrusted');
+  });
+
+  it('(failed) → failed·offline → failed·available 유지(① 배너 그대로)', async () => {
+    update.available = info('0.2.0');
+    update.failure = 'failed';
+    await check({ result: 'failed' });
+    await check({ result: 'offline' });
+    expect(update.failure).toBe('failed');
+    expect(update.available).toEqual(info('0.2.0'));
+  });
+
+  it('sync()가 null을 받으면 failure=null', async () => {
+    update.available = info('0.2.0');
+    update.failure = 'failed';
+    vi.mocked(api.updateAvailable).mockResolvedValueOnce(null);
+    await update.start();
+    await update.sync();
+    expect(update.failure).toBeNull();
+  });
+
+  it('(untrusted) → available → failure=null·새 버전 배너', async () => {
+    update.failure = 'untrusted';
+    await check({ result: 'available', info: info('0.3.0') });
+    expect(update.failure).toBeNull();
+    expect(update.showBanner).toBe(true);
+    expect(update.available).toEqual(info('0.3.0'));
+  });
+});

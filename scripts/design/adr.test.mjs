@@ -51,9 +51,14 @@ export function checkAdrs(adrs, docs = []) {
     nums.push(Number(file.slice(0, 4)));
   }
   const sorted = [...nums].sort((a, b) => a - b);
+  // 병렬 작업 줄(레인)의 임시 번호 묶음: 0001부터의 연속 뒤에 N01(N ≥ 1)에서 다시 시작하는 묶음을 허용한다.
+  // 묶음 안은 연속이어야 하고 합칠 때 다시 매긴다(UI 개편 레인 B, app.md 구현 중 변경 160).
+  let expect = 1;
   sorted.forEach((n, i) => {
-    if (i > 0 && n === sorted[i - 1]) warn(String(n).padStart(4, '0'), 'DA1', '번호가 중복이다');
-    if (n !== i + 1 && !(i > 0 && n === sorted[i - 1])) warn(String(n).padStart(4, '0'), 'DA1', `번호가 0001부터 연속이 아니다(${i + 1}번이 비었다)`);
+    if (i > 0 && n === sorted[i - 1]) { warn(String(n).padStart(4, '0'), 'DA1', '번호가 중복이다'); return; }
+    if (n !== expect && n > expect && n % 100 === 1 && n > 100) expect = n;
+    if (n !== expect) warn(String(n).padStart(4, '0'), 'DA1', `번호가 0001부터 연속이 아니다(${expect}번이 비었다)`);
+    expect = n + 1;
   });
 
   for (const { file, text } of adrs) {
@@ -221,6 +226,14 @@ test('음성 씨앗: DA1 번호 빈칸·중복', () => {
   assert.ok(checkAdrs(two).some((x) => x.includes('DA1:')));
   const dup = [{ file: '0001-a.md', text: GOOD }, { file: '0001-b.md', text: GOOD }];
   assert.ok(checkAdrs(dup).some((x) => x.includes('중복')));
+});
+
+test('DA1 레인 묶음: N01부터 연속인 묶음은 통과하고, 묶음 안 빈칸·N01이 아닌 도약은 잡는다', () => {
+  const at = (n) => ({ file: `${String(n).padStart(4, '0')}-x.md`, text: GOOD.replace('# 0001', `# ${String(n).padStart(4, '0')}`) });
+  assert.deepEqual(checkAdrs([at(1), at(2), at(301), at(302)]).filter((x) => x.includes('DA1:')), []);
+  assert.ok(checkAdrs([at(1), at(301), at(303)]).some((x) => x.includes('DA1:')));
+  assert.ok(checkAdrs([at(1), at(300)]).some((x) => x.includes('DA1:')));
+  assert.ok(checkAdrs([at(1), at(101), at(102), at(301)]).filter((x) => x.includes('DA1:')).length === 0);
 });
 
 test('양성 씨앗: [취향] 표시에 같은 줄 "확인:"이 있으면 통과, 채택은 E4면 통과', () => {

@@ -1,0 +1,409 @@
+//! 모두 받은 뒤 동작(아무것도 안 함·절전·끄기)의 발동 판정과 카운트다운 상태 기계(UI 개편 기능 F6-M2,
+//! 결정 DC-F6.2·F6.3·F6.5·F6.6·F6.14·F6.15).
+//!
+//! 이 모듈은 순수하다: 시계를 읽지 않고, OS를 부르지 않고, 저장하지 않는다(DC-F6.3: 선택은 이 실행에만).
+//! 앱 셸이 1초 틱마다 작업 목록과 시계 읽기를 넘기고, 돌려받은 [`AfterActionEvent`]대로 창을 띄우고
+//! 대화상자 D9를 열고 `PowerAction`을 부른다(그 배선은 F6-M3·M4).
+//!
+//! - **발동 판정**([`should_fire`]): 남은 일 = queued(예약 포함) + running(연결 대기·생방송 녹화 포함) + pausing +
+//!   영상이 끝난 뒤 기다리거나 받는 중인 채팅. 선택이 켜진 동안 남은 일이 1 이상 → 0이 되는 가장자리에서,
+//!   빠진 작업이 모두 끝 상태(completed·skipped·failed, 채팅은 completed·conflict·failed)로 빠졌을 때만 발동한다.
+//!   일시정지·종료(interrupted)·지우기(목록에서 사라짐)·예약 놓침(paused)으로 하나라도 빠지면 발동하지 않는다.
+//! - **카운트다운**: 발동 → 준비(D9 열기 요청, 셈 없음) → 프런트가 "D9가 실제로 보임"을 알리면 셈 시작.
+//!   보이는 동안의 단조 시계 경과만 더한다(다른 모달 뒤 대기열에 있는 동안은 세지 않는다, DC-73).
+//!   누적 [`SHUTDOWN_COUNTDOWN_SECS`]초에 실행. [연장]은 누적을 0으로 되돌린다(횟수 무제한).
+//! - **잠에서 깸**(DC-F6.14): 셈 중 틱마다 벽시계와 단조 시계의 경과를 함께 보고, 벽시계 경과 또는 두 경과의
+//!   차가 [`WAKE_JUMP_THRESHOLD_SECS`]초를 넘으면 닫고 선택을 "아무것도 안 함"으로 되돌린다. 단조 시계가 잠든
+//!   시간을 세는지는 OS마다 달라(Windows는 세고 Linux·macOS는 세지 않는다) 두 값을 함께 본다.
+//! - **선택 되돌림**(DC-F6.3): 실행(성공·실패)·[취소]·Esc·잠에서 깸 뒤 "아무것도 안 함". [연장]·자동 중지
+//!   (남은 일이 다시 생김) 뒤에는 유지.
+
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant, SystemTime};
+
+use crate::chat::ChatPhase;
+pub use crate::consts::{SHUTDOWN_COUNTDOWN_SECS, WAKE_JUMP_THRESHOLD_SECS};
+use crate::dto::{JobDto, JobId, JobStatus};
+use crate::power_action::{PowerCapabilities, PowerOp, UnavailableReason};
+
+/// 목록 머리 선택(C-f6-1). 기본은 아무것도 안 함이다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AfterAction {
+    #[default]
+    Nothing,
+    Sleep,
+    ShutDown,
+}
+
+impl AfterAction {
+    /// OS에 요청할 동작. 아무것도 안 함이면 없음.
+    pub fn op(self) -> Option<PowerOp> {
+        match self {
+            AfterAction::Nothing => None,
+            AfterAction::Sleep => Some(PowerOp::Sleep),
+            AfterAction::ShutDown => Some(PowerOp::ShutDown),
+        }
+    }
+}
+
+/// 판정에 필요한 작업 한 줄의 모양. `JobDto`에서 만들거나 테스트가 직접 만든다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct JobView {
+    pub id: JobId,
+    pub status: JobStatus,
+    /// 채팅 함께 받기의 단계(채팅을 고르지 않은 작업은 없음)
+    pub chat: Option<ChatPhase>,
+}
+
+impl From<&JobDto> for JobView {
+    fn from(j: &JobDto) -> Self {
+        JobView {
+            id: j.id,
+            status: j.status,
+            chat: j.chat.as_ref().map(|c| c.phase),
+        }
+    }
+}
+
+impl JobView {
+    /// 남은 일인가(DC-F6.2). 생방송 녹화는 running이라 여기 든다. 채팅은 영상이 끝난 뒤 기다리거나 받는 중일
+    /// 때만 남은 일이다(영상이 끝나지 않은 작업은 영상 상태가 정한다, `manager` `collects_chat`과 같은 선).
+    pub fn is_remaining(&self) -> bool {
+        match self.status {
+            JobStatus::Queued | JobStatus::Running | JobStatus::Pausing => true,
+            JobStatus::Completed => {
+                matches!(self.chat, Some(ChatPhase::Waiting | ChatPhase::Running))
+            }
+            JobStatus::Paused | JobStatus::Interrupted | JobStatus::Skipped | JobStatus::Failed => {
+                false
+            }
+        }
+    }
+
+    /// 남은 일에서 빠졌을 때 끝 상태로 빠졌는가. 실패·건너뜀은 채팅과 무관하게 끝이다(건너뛴 영상은 기다리던
+    /// 채팅을 떼고, 실패한 영상의 기다리는 채팅은 돌지 않는다). 완료는 채팅이 없거나 채팅도 끝났을 때만 끝이다
+    /// (채팅 일시정지·종료는 사용자 동작).
+    fn ended_terminally(&self) -> bool {
+        match self.status {
+            JobStatus::Skipped | JobStatus::Failed => true,
+            JobStatus::Completed => matches!(
+                self.chat,
+                None | Some(ChatPhase::Completed | ChatPhase::Conflict | ChatPhase::Failed)
+            ),
+            _ => false,
+        }
+    }
+}
+
+/// 발동 판정(셸 순수 함수, DC-F6.2). `before`는 직전 틱의 목록, `after`는 지금 목록이다.
+///
+/// 앞에 남은 일이 하나 이상 있었고 지금 0이며, 앞의 남은 일이 모두 끝 상태로 빠졌을 때만 참이다.
+/// 선택이 켜져 있는지는 부르는 쪽이 본다.
+pub fn should_fire(before: &[JobView], after: &[JobView]) -> bool {
+    if after.iter().any(JobView::is_remaining) {
+        return false;
+    }
+    let now: BTreeMap<JobId, &JobView> = after.iter().map(|j| (j.id, j)).collect();
+    let mut left = 0usize;
+    for j in before.iter().filter(|j| j.is_remaining()) {
+        left += 1;
+        // 목록에서 사라졌다 = 지우기(사용자 동작)
+        match now.get(&j.id) {
+            Some(n) if n.ended_terminally() => {}
+            _ => return false,
+        }
+    }
+    left > 0
+}
+
+/// 틱 하나의 시계 읽기. 벽시계(`SystemTime`)와 단조 시계(`Instant`)를 같은 순간에 읽는다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClockRead {
+    pub wall: SystemTime,
+    pub mono: Instant,
+}
+
+impl ClockRead {
+    /// 지금 시계(앱 셸이 쓴다. 테스트는 가짜 값을 만든다).
+    pub fn now() -> Self {
+        ClockRead {
+            wall: SystemTime::now(),
+            mono: Instant::now(),
+        }
+    }
+}
+
+/// 대화상자를 닫는 이유(C-f6-15 낭독 자리를 고르는 근거. 문구는 F6-M4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseReason {
+    /// [취소]·Enter·Esc. 선택은 아무것도 안 함으로.
+    Cancelled,
+    /// 남은 일이 다시 생겼다(새 받기·예약 시작·재시도). 선택 유지.
+    AutoStopped,
+    /// 잠에서 깼다(벽시계 점프). 선택은 아무것도 안 함으로.
+    WokeUp,
+}
+
+/// 상태 기계가 앱 셸에 시키는 일.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AfterActionEvent {
+    /// 발동: 창 복원·표시·주의 요청·항상 위, 창 비활성이면 OS 알림, D9 열기 요청(F6-M3·M4)
+    Prepare(PowerOp),
+    /// 누적 30초: 종료 처리를 하고 `PowerAction`을 부른 뒤 [`AfterActionMachine::execution_done`]을 부른다(F6-M3)
+    Execute(PowerOp),
+    /// D9를 닫는다(실행 0)
+    Closed(CloseReason),
+    /// 실행이 실패했다: 앱 유지, 실패 안내(C-f6-13)
+    ExecutionFailed(PowerOp),
+}
+
+/// 선택을 바꿀 수 없는 이유.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetChoiceError {
+    /// 이 OS·환경에서 고를 수 없는 항목이다(Select의 `<option disabled>`를 건너온 요청)
+    Unavailable(UnavailableReason),
+    /// 카운트다운이 진행 중이다(D9가 모달이라 정상 경로로는 오지 않는다)
+    Busy,
+}
+
+/// 카운트다운 단계.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    /// 발동 대기
+    Idle,
+    /// 발동했고 D9가 아직 보이지 않는다(열리는 중이거나 다른 모달 뒤 대기열). 세지 않는다
+    Pending(PowerOp),
+    /// 셈. `elapsed`는 보인 누적 시간, `last`는 마지막으로 센(또는 보임이 바뀐) 틱의 시계 읽기
+    Counting {
+        op: PowerOp,
+        elapsed: Duration,
+        visible: bool,
+        last: ClockRead,
+    },
+    /// 실행을 요청했고 결과를 기다린다
+    Executing(PowerOp),
+}
+
+/// 화면(F6-M4)과 시험이 읽는 지금 상태.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CountdownView {
+    Idle,
+    /// D9를 열어 달라고 했고 아직 보이지 않는다
+    Pending(PowerOp),
+    /// 셈 중. 남은 초는 올림(30 → … → 1)
+    Counting {
+        op: PowerOp,
+        remaining_secs: u64,
+        visible: bool,
+    },
+    Executing(PowerOp),
+}
+
+/// 끝난 뒤 동작의 상태 기계. 앱 재시작마다 새로 만든다(저장 안 함, DC-F6.3).
+#[derive(Debug)]
+pub struct AfterActionMachine {
+    choice: AfterAction,
+    phase: Phase,
+    /// 직전 틱의 작업 목록(가장자리 판정용)
+    prev: Vec<JobView>,
+}
+
+impl Default for AfterActionMachine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn limit() -> Duration {
+    Duration::from_secs(SHUTDOWN_COUNTDOWN_SECS)
+}
+
+/// 두 시각 사이 벽시계 경과(ms, 거꾸로 가면 음수)
+fn wall_delta_ms(from: SystemTime, to: SystemTime) -> i128 {
+    match to.duration_since(from) {
+        Ok(d) => d.as_millis() as i128,
+        Err(e) => -(e.duration().as_millis() as i128),
+    }
+}
+
+/// 잠에서 깼다고 볼 만큼 시계가 뛰었는가(DC-F6.14).
+pub fn woke_up(last: ClockRead, now: ClockRead) -> bool {
+    let threshold = (WAKE_JUMP_THRESHOLD_SECS as i128) * 1000;
+    let wall = wall_delta_ms(last.wall, now.wall);
+    let mono = now.mono.saturating_duration_since(last.mono).as_millis() as i128;
+    wall > threshold || (wall - mono).abs() > threshold
+}
+
+impl AfterActionMachine {
+    pub fn new() -> Self {
+        AfterActionMachine {
+            choice: AfterAction::Nothing,
+            phase: Phase::Idle,
+            prev: Vec::new(),
+        }
+    }
+
+    pub fn choice(&self) -> AfterAction {
+        self.choice
+    }
+
+    /// 지금 카운트다운 상태.
+    pub fn view(&self) -> CountdownView {
+        match self.phase {
+            Phase::Idle => CountdownView::Idle,
+            Phase::Pending(op) => CountdownView::Pending(op),
+            Phase::Counting {
+                op,
+                elapsed,
+                visible,
+                ..
+            } => {
+                let left = limit().saturating_sub(elapsed);
+                CountdownView::Counting {
+                    op,
+                    remaining_secs: left.as_millis().div_ceil(1000) as u64,
+                    visible,
+                }
+            }
+            Phase::Executing(op) => CountdownView::Executing(op),
+        }
+    }
+
+    /// 목록 머리 Select의 값 바꾸기(DC-F6.1). 고를 수 없는 항목과 카운트다운 중의 변경은 거부한다.
+    pub fn set_choice(
+        &mut self,
+        choice: AfterAction,
+        caps: PowerCapabilities,
+    ) -> Result<(), SetChoiceError> {
+        if self.phase != Phase::Idle {
+            return Err(SetChoiceError::Busy);
+        }
+        if let Some(op) = choice.op()
+            && let crate::power_action::Availability::Unavailable(r) = caps.of(op)
+        {
+            return Err(SetChoiceError::Unavailable(r));
+        }
+        self.choice = choice;
+        Ok(())
+    }
+
+    /// 틱마다 지금 작업 목록을 넘긴다. 발동하면 `Prepare`, 카운트다운 중 남은 일이 다시 생기면 `Closed(AutoStopped)`.
+    pub fn observe(&mut self, jobs: &[JobView]) -> Option<AfterActionEvent> {
+        let fired = should_fire(&self.prev, jobs);
+        let remaining = jobs.iter().any(JobView::is_remaining);
+        self.prev = jobs.to_vec();
+        match self.phase {
+            Phase::Idle => {
+                let op = self.choice.op()?;
+                fired.then(|| {
+                    self.phase = Phase::Pending(op);
+                    AfterActionEvent::Prepare(op)
+                })
+            }
+            Phase::Pending(_) | Phase::Counting { .. } if remaining => {
+                // 저절로 멈춤: 실행 0, 선택 유지 → 다음 가장자리에서 다시 발동(DC-F6.15)
+                self.phase = Phase::Idle;
+                Some(AfterActionEvent::Closed(CloseReason::AutoStopped))
+            }
+            _ => None,
+        }
+    }
+
+    /// 프런트가 D9가 실제로 보이는지(대기열 맨 앞이고 모달이 D9 하나) 알린다. 처음 보이면 셈을 시작하고,
+    /// 가려지면 멈춘다. 보인 누적 시간만 센다(DC-F6.6, DC-73).
+    pub fn set_visible(&mut self, visible: bool, now: ClockRead) -> Option<AfterActionEvent> {
+        match self.phase {
+            Phase::Pending(op) if visible => {
+                self.phase = Phase::Counting {
+                    op,
+                    elapsed: Duration::ZERO,
+                    visible: true,
+                    last: now,
+                };
+                None
+            }
+            Phase::Counting { visible: was, .. } if was == visible => None,
+            Phase::Counting { .. } => {
+                // 바뀌는 순간까지 센 다음 보임 여부를 바꾼다
+                let ev = self.tick(now);
+                if let Phase::Counting {
+                    visible: v, last, ..
+                } = &mut self.phase
+                {
+                    *v = visible;
+                    *last = now;
+                }
+                ev
+            }
+            _ => None,
+        }
+    }
+
+    /// 1초 틱의 시계 읽기. 셈 중이면 잠에서 깸을 보고, 보이는 동안의 단조 경과를 더해 30초면 `Execute`.
+    pub fn tick(&mut self, now: ClockRead) -> Option<AfterActionEvent> {
+        let Phase::Counting {
+            op,
+            elapsed,
+            visible,
+            last,
+        } = self.phase
+        else {
+            return None;
+        };
+        if woke_up(last, now) {
+            self.phase = Phase::Idle;
+            self.choice = AfterAction::Nothing;
+            return Some(AfterActionEvent::Closed(CloseReason::WokeUp));
+        }
+        let elapsed = if visible {
+            elapsed + now.mono.saturating_duration_since(last.mono)
+        } else {
+            elapsed
+        };
+        if elapsed >= limit() {
+            self.phase = Phase::Executing(op);
+            return Some(AfterActionEvent::Execute(op));
+        }
+        self.phase = Phase::Counting {
+            op,
+            elapsed,
+            visible,
+            last: now,
+        };
+        None
+    }
+
+    /// [연장]: 남은 시간을 30초로 되돌린다(셈 중에만, 횟수 무제한). 되돌렸으면 참.
+    pub fn extend(&mut self, now: ClockRead) -> bool {
+        match &mut self.phase {
+            Phase::Counting { elapsed, last, .. } => {
+                *elapsed = Duration::ZERO;
+                *last = now;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// [취소]·Enter·Esc: 닫고 선택을 아무것도 안 함으로(실행 0). 준비·셈 중에만.
+    pub fn cancel(&mut self) -> Option<AfterActionEvent> {
+        match self.phase {
+            Phase::Pending(_) | Phase::Counting { .. } => {
+                self.phase = Phase::Idle;
+                self.choice = AfterAction::Nothing;
+                Some(AfterActionEvent::Closed(CloseReason::Cancelled))
+            }
+            _ => None,
+        }
+    }
+
+    /// 실행 결과. 성공·실패 모두 선택은 아무것도 안 함으로 돌아가고, 실패면 `ExecutionFailed`(앱 유지·안내).
+    pub fn execution_done(&mut self, ok: bool) -> Option<AfterActionEvent> {
+        let Phase::Executing(op) = self.phase else {
+            return None;
+        };
+        self.phase = Phase::Idle;
+        self.choice = AfterAction::Nothing;
+        (!ok).then_some(AfterActionEvent::ExecutionFailed(op))
+    }
+}

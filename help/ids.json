@@ -10,7 +10,8 @@
     "editors",
     "login-denied",
     "cli",
-    "shortcuts"
+    "shortcuts",
+    "engine"
   ],
   "retired": []
 }

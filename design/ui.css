@@ -28,6 +28,12 @@
   height: var(--icon-md);
   flex: none;
 }
+/* 설정 › 정보 절 머리 마크 64px(DC-01). 행 안 첫 칸, 이름·버전 묶음과 세로 가운데 */
+.mark-about {
+  width: var(--space-64);
+  height: var(--space-64);
+  align-self: center;
+}
 
 .spinner {
   width: var(--icon-md);
@@ -45,6 +51,10 @@
 .spinner-sm {
   width: var(--icon-sm);
   height: var(--icon-sm);
+}
+/* 저절로 시작한 회전은 SPINNER_STOP_MS 뒤 멈추고 호 모양만 남긴다(WCAG 2.2.2, components.md §2.21) */
+.spinner-still {
+  animation: none;
 }
 @keyframes spin {
   to {
@@ -731,20 +741,6 @@
   display: inline-flex;
   min-width: 0;
 }
-/* 글자 메뉴 단추(계정 메뉴): 자리가 모자라면 글자만 말줄임으로 줄고 ▾와 높이는 그대로다(UI 개편 Y4).
-   단추의 이름은 글자 전체라 낭독은 줄지 않는다 */
-.menu-wrap > .btn {
-  flex-shrink: 1;
-  min-width: 0;
-}
-.menu-wrap > .btn > .btn-label {
-  min-width: 0;
-}
-.menu-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .menu {
   position: absolute;
   top: calc(100% + var(--space-4));
@@ -1427,6 +1423,29 @@
   color: var(--fg);
   font-weight: var(--weight-strong);
 }
+/* 앱 이름 자리(M5 리뷰 10): 남는 폭만 받는 상자(기준 0)라 계정 단추가 먼저 제 폭을 갖고 앱 이름이 먼저 준다(Y4-1).
+   상자가 글자 둘과 말줄임표보다 좁아지면 이름을 그리지 않는다: 'V'처럼 잘린 한 글자가 내용으로 보이지 않게.
+   숨김 규칙은 폭 쿼리라 layout.css에 있다(DL13). 접근 트리에는 남는다(clip-path만, 마크는 장식이라 이름은 이 한 번, T01.4) */
+.app-name-box {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  container: app-name / inline-size;
+}
+/* 툴바 계정 단추(DC-03 ②, 설정 › 계정 절로 가는 ghost 단추): 자리가 모자라면 글자만 말줄임으로 줄고 높이는 그대로다(UI 개편 Y4-1).
+   단추의 이름은 글자 전체라 낭독은 줄지 않는다 */
+.account-btn {
+  flex-shrink: 1;
+  min-width: 0;
+}
+.account-btn > .btn-label {
+  min-width: 0;
+}
+.account-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .toolbar-title {
   flex: none;
   white-space: nowrap;
@@ -1566,18 +1585,28 @@
 
 /* ---------- 드롭 오버레이 ---------- */
 
+/* 끌어 놓기 덮개(DC-32, components.md §2.27). 창 전체(툴바 포함)를 덮는 반투명 막(단색 + 알파, 그림자·흐림 없음) 위에
+   창 가장자리 안쪽 --space-6의 점선과 가운데 불투명 알약. 막은 아래 본문 글자를 2:1 이하로 누른다(라이트·다크 바탕색 80%).
+   등장·퇴장은 불투명도만 --motion-fast(줄이기 설정에서도 같다), 놓으면 바로 사라진다(사용처가 data-shown과 마운트를 맡는다) */
 .drop-overlay {
   position: fixed;
   inset: 0;
   z-index: var(--z-drop);
   display: grid;
   place-items: center;
+  padding: var(--space-8);
+  background: color-mix(in srgb, var(--bg) 80%, transparent);
+  opacity: 0;
+  transition: opacity var(--motion-fast) linear;
   pointer-events: none;
+}
+.drop-overlay[data-shown] {
+  opacity: 1;
 }
 .drop-overlay::before {
   content: "";
   position: absolute;
-  inset: var(--edge);
+  inset: var(--space-6);
   border: 2px dashed var(--accent-ink);
   border-radius: var(--radius-group);
 }
@@ -1585,7 +1614,9 @@
   display: flex;
   align-items: center;
   gap: var(--space-8);
+  max-width: 100%;
   padding: var(--space-12) var(--space-20);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-overlay);
   background: var(--raised);
   color: var(--fg);
@@ -1807,6 +1838,10 @@
     border: 1px solid CanvasText;
   }
   .notice-row {
+    border: 0;
+  }
+  /* inline 펼침은 보통 때도 상자가 없다(글자 줄 하나): forced에서도 상자를 그리지 않는다(F3-M4, 하네스 text-inset) */
+  .disclosure-inline {
     border: 0;
   }
   /* summary는 forced-colors에서 LinkText로 나올 수 있다: 버튼 글자색으로 고정한다 */

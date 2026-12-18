@@ -68,6 +68,8 @@ vi.mock('./lib/api', () => ({
     features: { auth: false },
     legacyCandidate: null,
     crashReportAuto: false,
+    crashNotice: null,
+    autoResumeSettling: false,
   })),
   subscribeJobs: vi.fn(async () => [
     job(1, { status: 'running', progress: prog() }),
@@ -82,6 +84,8 @@ vi.mock('./lib/api', () => ({
   onMenuSettings: vi.fn(async () => () => {}),
   onMenuAbout: vi.fn(async () => () => {}),
   onKeepAwake: vi.fn(async () => () => {}),
+  onAutoResumeSettled: vi.fn(async () => () => {}),
+  onCompletionBatch: vi.fn(async () => () => {}),
   updateCheck: vi.fn(),
   updateAvailable: vi.fn(async () => null),
   updateInstall: vi.fn(),
@@ -133,18 +137,19 @@ describe('접근성', () => {
     }
   });
 
-  it('뷰가 바뀌면 포커스가 body로 떨어지지 않는다: 설정은 제목, 홈은 입력줄', async () => {
+  it('뷰가 바뀌면 포커스가 body로 떨어지지 않는다: 설정은 첫 조작 요소(DC-07 ②), 홈은 입력줄', async () => {
     const user = userEvent.setup();
     render(App);
     await user.click(await screen.findByRole('button', { name: '설정' }));
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: '설정' })).toHaveFocus());
+    const firstControl = () => document.querySelector('[data-settings-root]')?.querySelector('a[href], button, input:not([type="hidden"]), select, textarea');
+    await waitFor(() => expect(firstControl()).toHaveFocus());
     // [⚙]은 설정 화면에도 남아 현재 쪽임을 알린다
     expect(screen.getByRole('button', { name: '설정' })).toHaveAttribute('aria-current', 'page');
     await user.click(screen.getByRole('button', { name: '뒤로' }));
     await waitFor(() => expect(screen.getByLabelText('영상 주소')).toHaveFocus());
     // Esc로 돌아와도
     await user.click(screen.getByRole('button', { name: '설정' }));
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: '설정' })).toHaveFocus());
+    await waitFor(() => expect(firstControl()).toHaveFocus());
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.getByLabelText('영상 주소')).toHaveFocus());
   });
@@ -176,7 +181,7 @@ describe('접근성', () => {
     const done = screen.getByRole('article', { name: jobRowName('영상 3') });
     expect(within(done).getByText(t('job.status.completed'), { exact: false })).toBeInTheDocument();
     // 재시작 직후 배너(B1)는 열의 첫 요소
-    expect(screen.getByText(t('banner.interrupted', { n: 1 }))).toBeInTheDocument();
+    expect(screen.getByText(t('banner.resumable', { n: 1 }))).toBeInTheDocument();
   });
 
   it('로그인 화면에도 main 랜드마크가 있고 모든 버튼에 이름이 있다', async () => {

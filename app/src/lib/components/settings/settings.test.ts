@@ -1,4 +1,5 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppError, AppInfo, AuthStatusDto, FileNameTemplatePreview, Os, SettingsDto } from '../../bindings';
@@ -74,6 +75,8 @@ const info: AppInfo = {
   features: { auth: false },
   legacyCandidate: null,
   crashReportAuto: false,
+  crashNotice: null,
+  autoResumeSettling: false,
   platform: 'macos',
   osVersion: '15.1.0',
   arch: 'aarch64',
@@ -403,11 +406,30 @@ describe('설정: 보기·계정·정보', () => {
     expect(ui.logoutConfirm).toBe(true);
   });
 
-  it('오프라인이면 마지막 확인 대신 오프라인 안내', () => {
+  it('T04.4(DC-04 ④): 오프라인 배너가 보이면 계정 행은 account.scope · account.offline.help, 안 보이면(✕·더 높은 배너) account.offline 1', async () => {
+    const { banners } = await import('../../stores/banners.svelte');
+    banners.reset();
     auth.apply({ ...signedIn, offline: { since: 1_760_000_000, graceUntil: 1_760_100_000 } });
     render(SettingsView);
-    expect(screen.getByText(new RegExp(t('account.offline', { until: '.+' }).split('.+')[0]))).toBeInTheDocument();
+    const offlineRe = new RegExp(t('account.offline', { until: '.+' }).split('.+')[0]);
+    expect(banners.offlineShown).toBe(true);
+    expect(screen.getByText(new RegExp(t('account.offline.help')))).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(t('account.scope')))).toBeInTheDocument();
+    expect(screen.queryByText(offlineRe)).toBeNull();
     expect(screen.queryByText(new RegExp(t('account.lastSeen', { time: '.+' })))).toBeNull();
+    // ✕ → 계정 행이 유예 끝 시각을 말한다
+    banners.dismissOffline();
+    await tick();
+    expect(screen.getAllByText(offlineRe)).toHaveLength(1);
+    expect(screen.queryByText(new RegExp(t('account.offline.help')))).toBeNull();
+    // 더 높은 배너(설정 저장 실패)가 자리를 차지해도 같다
+    banners.reset();
+    settings.saveError = { code: 'io', message: '합성', stage: null, resumable: false, payload: null } as never;
+    await tick();
+    expect(banners.offlineShown).toBe(false);
+    expect(screen.getAllByText(offlineRe)).toHaveLength(1);
+    settings.saveError = null;
+    banners.reset();
   });
 
   // DC-80·T80.1: [오픈소스 라이선스] 링크는 [개인정보 처리방침]과 같은 표시 조건(features.auth)이고 누르면 openWebPage(licenses) 1회

@@ -9,6 +9,7 @@
   import { t } from '../../copy/ko';
   import { CopiedLabel } from '../../copyFeedback.svelte';
   import { noticeHelp, reportActions } from '../../help';
+  import { revealFromHead } from '../../reveal';
   import { shortcutText } from '../../platform';
   import { platform } from '../../stores/platform.svelte';
   import { settings } from '../../stores/settings.svelte';
@@ -37,6 +38,8 @@
   const uid = $props.id();
   /** 머리의 상태 글(저장됨·저장된 값 없음) id: 사용 스위치의 설명 */
   const statusId = `${uid}-status`;
+  /** 저장·지우기 오류 Notice id(입력 누락은 입력칸 설명이라 고정 id `cookie-missing`) */
+  const errorId = `${uid}-error`;
 
   /** 입력칸 오류 표시는 설명 요소(`cookie-missing`)가 반드시 있어야 한다(InvalidProps) */
   function invalidProps(bad: boolean): { invalid: true; 'aria-describedby': string } | { invalid?: false } {
@@ -85,10 +88,20 @@
     });
   });
 
+  /**
+   * 방금 생긴 오류를 보인다(decisions.md 개정 17): 펼침 행 머리(비활성 스위치의 이유 글)부터 오류·포커스까지가 한 화면에
+   * 들어가면 머리를 맞추고, 안 들어가면 오류를 우선한다. 오류가 없으면(성공) 아무것도 하지 않는다
+   */
+  async function revealError() {
+    await tick();
+    const err = root?.querySelector<HTMLElement>(`#cookie-missing, #${errorId}`);
+    if (root && err) revealFromHead(root, err, document.activeElement);
+  }
+
   async function save() {
     missing = !nidAut.trim() || !nidSes.trim();
     error = null;
-    if (missing) return;
+    if (missing) return revealError();
     busy = true;
     error = await settings.setCookies(nidAut, nidSes);
     busy = false;
@@ -97,6 +110,7 @@
       nidAut = '';
       nidSes = '';
     }
+    await revealError();
   }
 
   async function clear() {
@@ -106,6 +120,7 @@
     busy = false;
     nidAut = '';
     nidSes = '';
+    await revealError();
   }
 
   async function toggle(on: boolean) {
@@ -155,7 +170,7 @@
       {#if missing}
         <Notice id="cookie-missing" tone="danger">{t('settings.cookie.bothRequired')}</Notice>
       {:else if errCopy}
-        <Notice tone="danger" title={errCopy.title} actions={errActions} help={noticeHelp(errCopy.helpId)} details={errCopy.detail ? errorDetails : undefined}>
+        <Notice id={errorId} tone="danger" title={errCopy.title} actions={errActions} help={noticeHelp(errCopy.helpId)} details={errCopy.detail ? errorDetails : undefined}>
           {#if errCopy.body}<p class="line">{errCopy.body}</p>{/if}
         </Notice>
       {/if}

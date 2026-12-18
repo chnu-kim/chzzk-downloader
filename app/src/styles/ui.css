@@ -763,6 +763,16 @@
 .disclosure-row > summary:active {
   background: var(--surface-2);
 }
+/* 그룹 상자의 첫 행·마지막(닫힌) 행이면 summary 모서리를 상자 모서리에 맞춘다: 포커스 링(outline은 border-radius를 따른다)과
+   누름 배경이 둥근 상자 모서리 위로 각지게 나가지 않게(M10 리뷰 D3 캡처) */
+.surface-group > .disclosure-row:first-child > summary {
+  border-start-start-radius: var(--radius-group);
+  border-start-end-radius: var(--radius-group);
+}
+.surface-group > .disclosure-row:last-child:not([open]) > summary {
+  border-end-start-radius: var(--radius-group);
+  border-end-end-radius: var(--radius-group);
+}
 .disclosure-row > .disclosure-panel {
   padding: 0 var(--space-12) var(--space-12);
 }

@@ -385,3 +385,25 @@ test('DC-74: disabled에서 불러오기 오류 [네이버 로그인 정보 넣�
   await row.locator('> summary').click();
   await expanded(cookie, false);
 });
+
+test('개정 17: 720×520에서 [저장]이 두 값을 모두 넣으라고 하면 펼침 행 머리(비활성 스위치의 이유)·스위치·오류·[저장]이 한 화면에 보인다', async ({ app }) => {
+  const { page } = app;
+  await page.setViewportSize({ width: 720, height: 520 });
+  await app.open();
+  await page.getByRole('button', { name: t('header.settings') }).click();
+  const row = page.locator('details', { has: page.locator('summary', { hasText: t('dialog.legacy.item.cookies') }) });
+  await row.locator('> summary').click();
+  await page.getByLabel('NID_AUT', { exact: true }).fill('e2e');
+  const save = page.getByRole('button', { name: t('common.save'), exact: true });
+  await save.click();
+  const err = page.getByText(t('settings.cookie.bothRequired'));
+  await expect(err).toBeVisible();
+  // 스위치의 설명(aria-describedby) = 머리 상태 글. 그 글과 스위치·오류·포커스([저장])가 모두 화면 안
+  const sw = page.getByRole('switch', { name: t('settings.cookie.use') });
+  await expect(sw).toBeDisabled();
+  const reasonId = await sw.getAttribute('aria-describedby');
+  const reason = page.locator(`[id="${reasonId}"]`);
+  await expect(reason).toHaveText(t('settings.cookie.notSaved'));
+  for (const l of [reason, sw, err, save]) await expect(l).toBeInViewport({ ratio: 1 });
+  await expect(save).toBeFocused();
+});

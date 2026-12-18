@@ -1,6 +1,6 @@
-# 0311 작업 행 글: 제목 기본 2줄 + 잘렸을 때만 전체 보기, 메타 줄(배지 + 화질), 상태·막힌 이유 줄바꿈
+# 0087 작업 행 글: 제목 기본 2줄 + 잘렸을 때만 전체 보기, 메타 줄(배지 + 화질), 상태·막힌 이유 줄바꿈
 
-상태: 채택(잠정)   날짜: 2026-12-18   관련: ADR-0303, components.md §2 JobItem
+상태: 채택(잠정)   날짜: 2026-12-18   관련: ADR-0071, components.md §2 JobItem
 
 ## 맥락
 제목 줄에 배지·화질이 같이 있어 좁은 폭에서 제목이 몇 글자로 눌렸고(carryover 30: XL 320에서 제목 17px), 상태 줄·막힌 이유가 말줄임으로 잘려 이유를 읽을 수 없었다. [제목 전체 보기]가 잘리지 않은 제목에도 있었다(DF-32·DF-35·DF-40). UI 개편 DC-56(AD-51).
@@ -16,7 +16,7 @@
 
 최고 등급: E1 / 결정 영향: 작음 / 판정: 채택(잠정).
 ## 결과
-- 문서: components.md §2 JobItem, app.md 구현 중 변경 307.
+- 문서: components.md §2 JobItem, app.md 구현 중 변경 175.
 - 코드: `jobs/JobItem.svelte`(`measureTitle`·`.job-meta`), `jobs.ts` jobButtons `titleTruncated`.
 - 검사: `jobs.test.ts`(T56.1), `components/jobs/jobs.test.ts`(T56.1·T56.2).
 ### 재검증 조건

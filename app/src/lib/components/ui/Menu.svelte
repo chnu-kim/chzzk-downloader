@@ -138,7 +138,7 @@
   }
 
   // 바깥을 누르면 닫는다. 끌기가 창에 들어와도 닫는다: 다른 앱으로 갔다(웹뷰에 pointerdown이 오지 않는다) 주소를 끌어 오면
-  // 메뉴(--z-menu 45)가 드롭 덮개(--z-drop 30) 위에 남기 때문이다(app.md 구현 중 변경 401 ⑥, 리뷰 M9b D2)
+  // 메뉴(--z-menu 45)가 드롭 덮개(--z-drop 30) 위에 남기 때문이다(app.md 구현 중 변경 181 ⑥, 리뷰 M9b D2)
   $effect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => {

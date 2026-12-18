@@ -377,7 +377,7 @@ test.describe('UI 개편 M17 리뷰', () => {
 
   // T23.3 '응답 없음': 홈은 로그인 상태를 안 뒤에만 열린다(auth.unlocked = status !== null, 응답 오류는 'error'로 잠겨 로그인 화면).
   // 그래서 범위 줄이 없는 홈은 앱에서 나오지 않고, 그 렌더(children 없음 → <p> 0)는 컴포넌트 시험(components/jobs/jobs.test.ts)이 본다.
-  // app.md 구현 중 변경 308
+  // app.md 구현 중 변경 176
   test('T23.3 로그인 상태 응답이 끝내 없으면 홈(빈 상태)을 그리지 않는다', async ({ app }) => {
     await app.page.setViewportSize({ width: 1366, height: 768 });
     await app.open({ authStatusDelay: 'never' });

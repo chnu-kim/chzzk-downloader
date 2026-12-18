@@ -341,13 +341,13 @@ type DisclosureProps = {
 
 Worker: 같은 마크업. 랜딩 "다른 운영체제"·"파일 확인(선택)" 접힘(README D53).
 
-**group 변형(UI 개편 DC-22·DC-53, ADR-0310)**: 앱의 접는 그룹 머리(완료 그룹)는 `details`가 아니라 제목 요소(`h2`/`h3`) 안 `<button aria-expanded aria-controls>` + 영역 `<div hidden>`이다. 닫힌 동안 영역은 DOM에 있지만 `hidden`이라 접근 트리·화면에 없다(22-1, "접힌 동안에도 children을 그린다"를 이 모양으로 뒤집었다). 단추 안은 제목 글 `.disclosure-title` + 선택 꼬리 `.disclosure-note`(`note` prop, 숨은 개수 `list.group.hiddenCount`, 제목과 다른 요소, 줄바꿈 없음·regular). 단추는 `flex-wrap`이라 좁은 폭에서 꼬리가 다음 줄로 내려간다. `frame?: Snippet<[Snippet]>`을 주면 호출부가 영역을 자기 상자 안(미리보기 행 다음)에 놓는다. 삼각형 방향은 현행(1a). forced-colors 테두리는 section 하나만이고 inline에는 0이다(22-2, 겹 테두리 없음).
+**group 변형(UI 개편 DC-22·DC-53, ADR-0086)**: 앱의 접는 그룹 머리(완료 그룹)는 `details`가 아니라 제목 요소(`h2`/`h3`) 안 `<button aria-expanded aria-controls>` + 영역 `<div hidden>`이다. 닫힌 동안 영역은 DOM에 있지만 `hidden`이라 접근 트리·화면에 없다(22-1, "접힌 동안에도 children을 그린다"를 이 모양으로 뒤집었다). 단추 안은 제목 글 `.disclosure-title` + 선택 꼬리 `.disclosure-note`(`note` prop, 숨은 개수 `list.group.hiddenCount`, 제목과 다른 요소, 줄바꿈 없음·regular). 단추는 `flex-wrap`이라 좁은 폭에서 꼬리가 다음 줄로 내려간다. `frame?: Snippet<[Snippet]>`을 주면 호출부가 영역을 자기 상자 안(미리보기 행 다음)에 놓는다. 삼각형 방향은 현행(1a). forced-colors 테두리는 section 하나만이고 inline에는 0이다(22-2, 겹 테두리 없음).
 
 ### 2.9 Menu
 
 **해부**: 트리거 + 떠 있는 패널 `<div role="menu">`(면 `--raised`, `--shadow-menu`, 반경 `--radius-overlay`, 패딩 `--space-6`) + 항목 `<button role="menuitem">`(아이콘 16 + 글자). 트리거는 `trigger="icon"`(IconButton `ellipsis`·`settings`) 하나다(글자 트리거는 UI 개편 DC-03에서 없앴다: 툴바 계정 자리는 메뉴가 아니라 계정 단추, §2.28·ADR-0066). `aria-haspopup="menu"` `aria-expanded`. 위험 항목은 맨 아래, 위에 1px `--separator`.
 
-**지우는 동작 묶음(UI 개편 DC-52, ADR-0309)**: 항목에 `separated`를 주면(또는 `danger`) 그 항목들은 메뉴 끝으로 모이고 첫 항목 앞에 구분선 `hr.menu-separator` 하나가 선다. 작업 행 메뉴는 보기 → 복사 → 구분선 → 지우는 동작 순서이고 항목에 아이콘이 없다. 색은 [처음부터 다시 받기]만 `danger`, [목록에서 지우기]는 neutral이다. 패널은 트리거 오른쪽 끝에 맞추되, 왼쪽 변이 창 밖으로 나가면 창 가장자리 8px 안으로 민다(오른쪽 여백 8px을 넘지 않는 만큼, 아주 크게 320).
+**지우는 동작 묶음(UI 개편 DC-52, ADR-0085)**: 항목에 `separated`를 주면(또는 `danger`) 그 항목들은 메뉴 끝으로 모이고 첫 항목 앞에 구분선 `hr.menu-separator` 하나가 선다. 작업 행 메뉴는 보기 → 복사 → 구분선 → 지우는 동작 순서이고 항목에 아이콘이 없다. 색은 [처음부터 다시 받기]만 `danger`, [목록에서 지우기]는 neutral이다. 패널은 트리거 오른쪽 끝에 맞추되, 왼쪽 변이 창 밖으로 나가면 창 가장자리 8px 안으로 민다(오른쪽 여백 8px을 넘지 않는 만큼, 아주 크게 320).
 
 **API**
 ```ts
@@ -459,7 +459,7 @@ Worker: `<div class="notice tone-warning" role="status"><svg class="icon icon-md
 interface ToastItem { id: string; kind: 'danger' | 'info' | 'success'; message: string; action?: NoticeAction; sticky?: boolean; undo?: boolean; }   // kind가 곧 Notice tone(copied 없음, ADR-0056)
 type ToastProps = { item: ToastItem; onclose: () => void; };
 ```
-지속: `danger`이거나 `action`이 있으면 닫을 때까지(입력 방식과 상관없이, ADR-0076). 그 밖과 `timed` 동작 토스트(편집자 빼기)는 `TOAST_MS`(합친 `timed` 장은 몫마다: 몫마다 제 시간에 그 몫만 확정하고 글을 남은 수로 줄이며, 마지막 몫에서 장이 닫힌다, app.md 구현 중 변경 401 ⑥)(6초 [취향], foundations §14, ADR-0009), 묶음에 올려 두거나 포커스가 있는 동안 정지, 떠나면 처음부터 다시(`G-INTER-NT5`·`G-INTER-NT6`, Carbon). 같은 `merge` 키의 동작 토스트가 보이는 동안 또 오면 한 장으로 합친다. 지연 삭제의 확정이 비동기면 `onclose`가 그 Promise를 돌려주고, `clear()`는 그것들이 끝나면(실패 포함) 풀리는 Promise를 돌려준다(D1 [닫기]가 `QUIT_FLUSH_MS` 상한으로 기다린다). 어느 쪽이든 지연 삭제는 토스트가 닫힐 때(타이머·[×]·[되돌리기]·Mod+Z·비움) 확정된다(`patterns.md` §4, D70). 포커스를 가져가지 않는다. `action`의 동작은 다른 곳(행 버튼·메뉴)에서도 할 수 있어야 한다(`G-INTER-NT7`, 리뷰 `R7`). 되돌리기는 창 단축키 Mod+Z(가장 최근에 올린 되돌리기 토스트)가 다른 길이다. 토스트는 도착할 때 한 번 상주 영역으로 읽는다(대기열에 들어가도 도착 때, ADR-0075). 동작이 있으면 그 이름을 함께 읽는다(`a11y.noticeAction`·`a11y.noticeUndo`). 복사 확인은 토스트가 아니라 버튼 라벨 전환 "복사했어요"다(D37, ADR-0056: 토스트 kind `copied`를 없앴다. 라벨을 바꿀 단추가 없는 작업 행 메뉴 항목은 낭독만 한다). 메시지 안 외부 문자열은 `clipGraphemes`로 자른다(`content.md` §13).
+지속: `danger`이거나 `action`이 있으면 닫을 때까지(입력 방식과 상관없이, ADR-0076). 그 밖과 `timed` 동작 토스트(편집자 빼기)는 `TOAST_MS`(합친 `timed` 장은 몫마다: 몫마다 제 시간에 그 몫만 확정하고 글을 남은 수로 줄이며, 마지막 몫에서 장이 닫힌다, app.md 구현 중 변경 181 ⑥)(6초 [취향], foundations §14, ADR-0009), 묶음에 올려 두거나 포커스가 있는 동안 정지, 떠나면 처음부터 다시(`G-INTER-NT5`·`G-INTER-NT6`, Carbon). 같은 `merge` 키의 동작 토스트가 보이는 동안 또 오면 한 장으로 합친다. 지연 삭제의 확정이 비동기면 `onclose`가 그 Promise를 돌려주고, `clear()`는 그것들이 끝나면(실패 포함) 풀리는 Promise를 돌려준다(D1 [닫기]가 `QUIT_FLUSH_MS` 상한으로 기다린다). 어느 쪽이든 지연 삭제는 토스트가 닫힐 때(타이머·[×]·[되돌리기]·Mod+Z·비움) 확정된다(`patterns.md` §4, D70). 포커스를 가져가지 않는다. `action`의 동작은 다른 곳(행 버튼·메뉴)에서도 할 수 있어야 한다(`G-INTER-NT7`, 리뷰 `R7`). 되돌리기는 창 단축키 Mod+Z(가장 최근에 올린 되돌리기 토스트)가 다른 길이다. 토스트는 도착할 때 한 번 상주 영역으로 읽는다(대기열에 들어가도 도착 때, ADR-0075). 동작이 있으면 그 이름을 함께 읽는다(`a11y.noticeAction`·`a11y.noticeUndo`). 복사 확인은 토스트가 아니라 버튼 라벨 전환 "복사했어요"다(D37, ADR-0056: 토스트 kind `copied`를 없앴다. 라벨을 바꿀 단추가 없는 작업 행 메뉴 항목은 낭독만 한다). 메시지 안 외부 문자열은 `clipGraphemes`로 자른다(`content.md` §13).
 
 **치수**: Toaster는 `position: fixed; bottom: var(--edge); left: 0; right: 0; z-index: var(--z-toast)`인 띠이고 그 안에 `.col`(PageContainer와 같은 클래스: `max-width: var(--content-max); margin: 0 auto; padding: 0 var(--edge)`)을 두어 토스트 폭이 **열 안쪽 폭**(`--content-max` − 2·`--edge`, 960 창에서 760, 720 창에서 680)이 된다(`A-VIS-32` 해소. `--content-max`의 사용처는 여전히 `.col`뿐이다, §2.18). `min-height: var(--row-h)`. 등장 `opacity 0→1` + `translateY(var(--space-8))→0` `--motion-base var(--ease-out)`, 퇴장 `opacity` `--motion-base var(--ease-in)`(foundations §7.1). 토스트가 떠 있는 동안 `.main`에 `padding-bottom`·`scroll-padding-bottom: calc(var(--row-h) + 2 * var(--edge))`를 더해 마지막 행의 버튼이 가려지지 않는다(WCAG 2.4.11, `E-KO-19`; 시각 가림도 함께 푼다).
 
@@ -483,7 +483,7 @@ type ErrorAlertProps = { error: ErrorCopy /* { title, body, actions: NoticeActio
 **API**
 ```ts
 type EmptyStateProps = {
-  variant?: 'inline' | 'panel';  // page는 UI 개편 DC-23 23-1에서 지웠다(ADR-0308)
+  variant?: 'inline' | 'panel';  // page는 UI 개편 DC-23 23-1에서 지웠다(ADR-0084)
   title?: string;                 // inline에는 없다(타입)
   heading?: 'h2' | 'h3';         // panel 제목 요소(기본 h2). 홈 목록은 목록 제목(h2) 아래라 h3
   children?: Snippet;             // 본문 한두 문장. 없으면 <p>를 두지 않는다(범위 줄을 모를 때)
@@ -563,7 +563,7 @@ type BadgeProps = { kind: 'vod' | 'clip' | 'rewind' | 'adult' };
 ```ts
 type ProgressBarProps = NameProps & {
   value: number | null;            // 0~100 정수(내림). null = 값 모름
-  state?: 'active' | 'paused' | 'failed';   // 기본 active. waiting은 UI 개편 DC-19에서 지웠다(ADR-0307)
+  state?: 'active' | 'paused' | 'failed';   // 기본 active. waiting은 UI 개편 DC-19에서 지웠다(ADR-0083)
   valuetext?: string;              // 값 모름(null)일 때만 쓰는 상태 낱말. 확정 막대에는 달지 않는다
 };
 ```
@@ -573,7 +573,7 @@ type ProgressBarProps = NameProps & {
 | `active` | `--accent` | 전환 `transform var(--progress-tween) linear`(이징 `linear`는 `ui.css` 글자 상수, foundations §7.1). 값이 **줄면** 전환 없이 즉시(`transition: none` 토글, README D23) |
 | `paused` | `--border-strong`(track 위 3.22 / 4.53) | 일시정지(앱 종료로 멈춘 것도 같다) |
 | `failed` | `--danger`(track 위 4.79 / 3.22) | 실패. 테두리·면을 더 붉히지 않는다(`A-VIS-20` 5겹 → 막대·아이콘·글자 3겹) |
-| `value: null`(값 모름) | 트랙 전체에 상태 색 사선 줄무늬 `repeating-linear-gradient(-45deg, <상태 색> 0 var(--space-4), transparent var(--space-4) var(--space-8))`, 정지. active = `--accent`, paused = `--border-strong`, failed = `--danger` | 준비 중 등 값을 모를 때만. "정지가 기본"이라 이동 애니메이션은 없다(P5). 연결 대기·주소 재취득은 값을 알므로 확정 막대 `active`다(README D40을 UI 개편 DC-19 19-1이 대체, ADR-0307). 이 값이 원천이고 `patterns.md`는 가리키기만 |
+| `value: null`(값 모름) | 트랙 전체에 상태 색 사선 줄무늬 `repeating-linear-gradient(-45deg, <상태 색> 0 var(--space-4), transparent var(--space-4) var(--space-8))`, 정지. active = `--accent`, paused = `--border-strong`, failed = `--danger` | 준비 중 등 값을 모를 때만. "정지가 기본"이라 이동 애니메이션은 없다(P5). 연결 대기·주소 재취득은 값을 알므로 확정 막대 `active`다(README D40을 UI 개편 DC-19 19-1이 대체, ADR-0083). 이 값이 원천이고 `patterns.md`는 가리키기만 |
 
 **치수**: 바깥 높이 `--progress-h` 6 [취향](테두리 포함, `box-sizing: border-box`), 트랙 1px `--border-strong` 테두리(채움은 그 안 4, UI 개편 DC-19 19-2), 반경 `--radius-pill`, 트랙 `--track`, `overflow: hidden`, `flex: 1`. `prefers-contrast: more`: `border: 1px solid var(--fg)`(box-sizing으로 높이 유지, foundations §2.5). reduce: `--progress-tween` 1ms(토큰). 막대를 `display: none`으로 숨기지 않는다(`A-PRIM-P3`). forced-colors 매핑(실패 `CanvasText`, 일시정지 `GrayText` [잠정])은 foundations §2.7·§3.
 
@@ -1020,7 +1020,7 @@ Worker: 없다.
 3. **속성 훅 두 개.** `.progress[data-instant]`는 값이 줄 때 전환을 끈다(D23). `.menu[data-placement="top"]`는 메뉴를 위로 뒤집는다(M3). 진행 막대 상태는 `.fill.paused` 클래스 대신 `.progress[data-state=…]`로, 총량 모름(null)은 `:not([aria-valuenow])`로 읽는다. `--p`는 `var(--p, 0)` 폴백을 둔다.
 4. **SecretField의 안쪽 입력칸은 `outline: none`을 못 쓰므로** `outline-color: transparent`로 이중 링을 막고 링은 `.field-wrap:has(input:focus-visible)`에 그린다.
 5. **스위치 비활성 테두리는 box-shadow가 아니라 `::before`의 1px `--separator`**로 그린다(DL9가 box-shadow를 막는다). forced-colors도 같은 `::before`를 쓴다. 라디오 선택 행의 forced-colors 윤곽은 `Highlight` 1px이고 포커스 윤곽 2px 규칙을 뒤에 다시 선언한다. Spinner는 `--motion-spin` + `linear infinite`, reduce에서 `animation: none`이다.
-6. **`.empty .steps`의 세로 배치는 컴포넌트 측정(`data-layout`)으로** 정한다(폭 `@media`·`layout.css` 규칙 없음, UI 개편 DC-23 23-3·app.md 구현 중 변경 308). 대화상자는 flex 열이고 본문만 스크롤되며(`max-height: calc(100% - 2 * var(--edge))`) 위험 secondary는 `margin-inline-end: auto`로 왼쪽 끝에 간다. `.card-footer`는 `position: sticky; bottom: 0`에 면(`--surface`)과 아래 모서리 반경을 준다(foundations §8, 520 높이).
+6. **`.empty .steps`의 세로 배치는 컴포넌트 측정(`data-layout`)으로** 정한다(폭 `@media`·`layout.css` 규칙 없음, UI 개편 DC-23 23-3·app.md 구현 중 변경 176). 대화상자는 flex 열이고 본문만 스크롤되며(`max-height: calc(100% - 2 * var(--edge))`) 위험 secondary는 `margin-inline-end: auto`로 왼쪽 끝에 간다. `.card-footer`는 `position: sticky; bottom: 0`에 면(`--surface`)과 아래 모서리 반경을 준다(foundations §8, 520 높이).
 7. **클래스 표에 없는 `.row-main`(라벨과 도움말을 묶는 칸)과 `.choice-description`을 더했다.** 마크업상 필요하다. Notice 톤 색은 `:where(.notice).tone-*`로 특이도를 낮추고 `.notice-row`·`.notice-toast`를 뒤에 둬서 이기게 했다.
 8. **`ui.css`에 넣지 않은 것**(feature 몫): `.btn-block`·`.login-*`·`.job*`·`.urlbar`·`.section-head`·`.group-head`·`.segment`·`.code`·`.percent`와 Worker 전용 규칙(`.site-*`·`.cta` 등)은 (c)·(e)의 몫이다. 전역 규칙(`box-sizing`·`html { font-size: 16px }`·`body`·`body.web`·마진 리셋·`font: inherit`·`:focus-visible` 전역 한 줄·글자 유틸·`.sr-only`)과 `cursor`·`user-select` 선언 전부(DX2)도 넣지 않았다. (b)의 `app.css`가 가져가야 하고 `.field`·`.select`의 텍스트 커서와 선택 가능 여부도 거기서 정한다.
 9. **hover는 유령 버튼·아이콘 버튼·메뉴 항목에만 있다.** 옛 참조의 `.row-recent:hover`·`.disclosure-inline > summary:hover`·`.site-nav a:hover`는 뺐다. 아이콘 버튼 열림 상태는 `aria-pressed`·`aria-expanded`·`aria-current="page"` 셋 모두 `--surface-2`다.
@@ -1057,4 +1057,4 @@ Worker: 없다.
 40. **(UI 개편 M1, DC-09·DC-12) 대화상자 첫 포커스 링과 forced 막.** Dialog에 `opener`(`DIALOG_OPENER` = `user`·`app`)를 더했다. 앱이 연 대화상자(CloseGuard D1·LegacyFound D3)는 첫 포커스에 `data-focus-ring`을 달아 링을 강제한다(표식 이름은 구현이 정했다. 불리언 prop은 DP2가 막아 어휘 prop으로 했다). forced에서 `.scrim`은 칠하지 않는다(`background: transparent`, 알파 0). 대화상자 2px `CanvasText` 테두리와 뒤 `inert`는 이미 있었다. 상태 아이콘은 forced에서 `.notice > .icon { color: inherit }`. 갤러리 대화상자 줄은 `DIALOG_OPENER:user`·`app` 두 줄로 나뉘고 [진행 중 대화상자](창 닫기 꼴)가 `app` 예다.
 41. **(UI 개편 M1, DC-86) 글자를 품은 컨트롤의 위아래 여백.** `.btn`·`.btn-sm`·`.btn-lg`·`.field`·`.field-wrap > input`·`.select`의 `padding-block`은 `calc((높이 토큰 - 행간 토큰) / 4)`이다(foundations §5.1·§12-30, DL15). `.field-wrap`은 테두리 상자에 [보기] 아이콘 단추(`--control-h-sm`)가 들어 있어 상자 대신 안의 입력칸이 여백을 갖는다(상자에 두면 단추 때문에 기본 높이가 28을 넘는다). `.select-wrap`이 부모에 늘어나면 `.select`도 따라 는다(`flex: 1 1 auto`, 화살표가 상자 밖에 남던 하네스 `layout/select-arrow`). `.select` 오른쪽 여백은 화살표 아이콘 토큰으로 잰다(`calc(8 + --icon-sm + 8)`, 기본 32 그대로): 아이콘이 글자 크기를 따라 커지므로 고정 32면 큰 글자에서 화살표가 글자 자리에 들어온다. 카드 제목은 `app.css` `.clamp-2`로 두 줄이고 큰 글자에서 풀린다(ADR-0048).
 42. **(UI 개편 F3-M4, DC-F3.3·DC-F3.11, app.md 구현 중 변경 168·169) 새 부품 ReportBlock과 forced의 inline 펼침.** §2.35를 더했다(문자열 하나만 받는 읽기 전용 고정폭 블록, 갤러리 섹션 `report-block`). forced-colors에서 `.disclosure` 전부에 주던 1px 테두리를 `inline` 변형에서는 뺐다(보통 때 상자가 없는데 forced에서만 상자가 되어 글자가 왼쪽 변에 닿았다, 하네스 `text-inset/touch`). 이 레인의 지시로 ADR 대신 app.md 구현 중 변경에 적었다(AF-06~AF-09). 갤러리 `disclosure-forced`·`report-block-*` 기준선은 Linux CI에서 받는다.
-43. **(UI 개편 M14, DC-64·DC-25, app.md 구현 중 변경 403·405) Notice 동작 `blocked`·`describedby`, ProgressBar `valuetext` 선택, 배너 모양 어휘.** `NoticeAction`에 `blocked`(라벨 그대로 `aria-disabled`, 회전·`aria-busy` 없음, DC-13 ① 흐린 모양)과 `describedby`(`aria-describedby`)를 더했다: 받는 중 [지금 업데이트]가 쓴다. `loading`은 눌린 동작이 진행 중일 때만(회전). ProgressBar `valuetext`는 값을 알고 이름이 그 값을 말하면 뺄 수 있다(§2.20, T64.2). `vocab.ts`에 배너 모양 배열(톤-동작 수(link = 도움말 링크)-✕ 유무)를 더하고 갤러리 `notice` 절이 값마다 견본 하나를 둔다. 같은 절에 `ui/Toast` 견본(완료·오류·긴 이름, 흐름 안·움직임 0), `toolbar` 절에 세 구성(홈·설정·로그인) × 계정 이름 짧은·긴 것을 더했다. 기준선은 Linux CI에서 받는다.
+43. **(UI 개편 M14, DC-64·DC-25, app.md 구현 중 변경 183·185) Notice 동작 `blocked`·`describedby`, ProgressBar `valuetext` 선택, 배너 모양 어휘.** `NoticeAction`에 `blocked`(라벨 그대로 `aria-disabled`, 회전·`aria-busy` 없음, DC-13 ① 흐린 모양)과 `describedby`(`aria-describedby`)를 더했다: 받는 중 [지금 업데이트]가 쓴다. `loading`은 눌린 동작이 진행 중일 때만(회전). ProgressBar `valuetext`는 값을 알고 이름이 그 값을 말하면 뺄 수 있다(§2.20, T64.2). `vocab.ts`에 배너 모양 배열(톤-동작 수(link = 도움말 링크)-✕ 유무)를 더하고 갤러리 `notice` 절이 값마다 견본 하나를 둔다. 같은 절에 `ui/Toast` 견본(완료·오류·긴 이름, 흐름 안·움직임 0), `toolbar` 절에 세 구성(홈·설정·로그인) × 계정 이름 짧은·긴 것을 더했다. 기준선은 Linux CI에서 받는다.

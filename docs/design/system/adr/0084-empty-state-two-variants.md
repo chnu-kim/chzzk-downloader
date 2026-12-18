@@ -1,6 +1,6 @@
-# 0308 빈 상태 변형 둘(inline·panel), 홈 제목 h3, 범위 줄 한 번, 3단계 한 줄/세로 한 열
+# 0084 빈 상태 변형 둘(inline·panel), 홈 제목 h3, 범위 줄 한 번, 3단계 한 줄/세로 한 열
 
-상태: 채택(잠정)   날짜: 2026-12-18   관련: ADR-0303, components.md §2.15, patterns.md §2.4
+상태: 채택(잠정)   날짜: 2026-12-18   관련: ADR-0071, components.md §2.15, patterns.md §2.4
 
 ## 맥락
 빈 상태에 `page` 변형이 쓰이지 않은 채 남아 있었고, 홈 목록의 첫 실행 안내 제목이 h2라 목록 제목(h2)과 같은 단계였다. 로그인 상태가 늦게 오면 범위 줄이 바뀌며 깜빡였고, 3단계가 좁은 폭에서 어긋나게 꺾였다(DF-M01). UI 개편 DC-23(AD-32).
@@ -16,7 +16,7 @@
 
 최고 등급: E1 / 결정 영향: 작음 / 판정: 채택(잠정).
 ## 결과
-- 문서: components.md §2.15, patterns.md §2.4, app.md 구현 중 변경 307.
+- 문서: components.md §2.15, patterns.md §2.4, app.md 구현 중 변경 175.
 - 코드: `ui/EmptyState.svelte`(`heading`·`fitSteps`), `jobs/JobList.svelte`(`emptyKind`·`scopeKey`), `design/ui.css` `.empty-steps[data-layout]`.
 - 검사: `ui/display.test.ts`(T23.1), `components/jobs/jobs.test.ts`(T23.2).
 ### 재검증 조건

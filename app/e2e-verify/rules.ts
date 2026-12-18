@@ -13,7 +13,7 @@ import { tRegex } from '../e2e/copy';
  *   숫자를 품은 문장·행이라 좁은 폭에서 감기는 것이 정상이다(코드 확인: LoginView·AboutSection)
  * - 말줄임(text-overflow: ellipsis)이 걸린 요소는 의도한 잘림(foundations §3.5)이라 잘림·넘침을 세지 않는다(감김만 본다).
  *   1차 실행 표본: 작업 행 상태 줄 `span.job-status.num`(nowrap + ellipsis)이 spill로 잡혔다 → 오탐
- * - 작업 행 상태 줄 `span.job-status.num`은 빼낸다: UI 개편 DC-56 R56-1로 상태 줄·막힌 이유는 말줄임 없이 줄을 바꾸는 것이 명세다(ADR-0311)
+ * - 작업 행 상태 줄 `span.job-status.num`은 빼낸다: UI 개편 DC-56 R56-1로 상태 줄·막힌 이유는 말줄임 없이 줄을 바꾸는 것이 명세다(ADR-0087)
  * - `.editor-now`·`.editor-total`·`.tick-label`: 편집기 시각 표기(nowrap 규칙, ui.css)
  * - `[role=menuitem]`·`[role=tab]`: 메뉴 항목·탭 라벨
  */

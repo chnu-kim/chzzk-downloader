@@ -258,7 +258,7 @@ for (const screen of ALL) {
     }
     // 카드·불러오는 중이 떠 있는 빈 목록은 (b) inline 한 줄, 3단계 없음(UI 개편 DC-23 T23.6)
     if (EMPTY_B_SCENES.includes(screen.slug) && driven) {
-      // 목록에 행이 있는 장면(card-worst: 받다 만 작업 하나)은 빈 상태가 아예 없어야 한다(app.md 구현 중 변경 310 ⑤)
+      // 목록에 행이 있는 장면(card-worst: 받다 만 작업 하나)은 빈 상태가 아예 없어야 한다(app.md 구현 중 변경 179 ⑤)
       const ek = await emptyKind(page);
       examined['empty-kind'] = 1;
       if (ek) add(ek, 'base');

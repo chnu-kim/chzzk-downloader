@@ -249,7 +249,7 @@ export async function titleMenu(page: Page, showTitleLabel: string, limit = 8): 
 
 /**
  * 카드·불러오는 중이 떠 있는 목록의 빈 상태 종류(UI 개편 DC-23 T23.6): 행이 없으면 (b) inline 한 줄 하나, 행이 있으면 빈 상태 0,
- * 둘 다 패널·3단계 0(app.md 구현 중 변경 310 ⑤). 장면 단언이지만 selftest 쌍둥이가 재도록 함수로 둔다(M17h 리뷰 D4)
+ * 둘 다 패널·3단계 0(app.md 구현 중 변경 179 ⑤). 장면 단언이지만 selftest 쌍둥이가 재도록 함수로 둔다(M17h 리뷰 D4)
  */
 export async function emptyKind(page: Page): Promise<Finding | null> {
   const ek = await page.evaluate(() => {

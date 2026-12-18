@@ -1,6 +1,6 @@
-# 0307 진행 막대 모양 둘(확정·값 모름), waiting 폐지, valuetext는 값 모름만, 남은 양 다시 맞춤
+# 0083 진행 막대 모양 둘(확정·값 모름), waiting 폐지, valuetext는 값 모름만, 남은 양 다시 맞춤
 
-상태: 채택(잠정)   날짜: 2026-12-18   관련: D40, ADR-0301, components.md §2.20·§3, patterns.md §3.1 P-4·§3.2, content.md §10
+상태: 채택(잠정)   날짜: 2026-12-18   관련: D40, ADR-0069, components.md §2.20·§3, patterns.md §3.1 P-4·§3.2, content.md §10
 
 ## 맥락
 진행 막대에 상태가 넷(active·waiting·paused·failed)이고 연결 대기·링크 갱신이 값을 아는데도 줄무늬로 그려 "값 모름"과 구분이 안 됐다. 확정 막대에도 완결 문장 `aria-valuetext`를 달아 화면 퍼센트와 낭독이 따로 놀았다. 총량 재추정(HLS 길이·바이트 총량이 커짐)이면 퍼센트가 뒤로 갔다(DF-37·DF-80·DF-81). UI 개편 DC-19(AD-55).
@@ -20,7 +20,7 @@
 
 최고 등급: E1 / 결정 영향: 중간 / 판정: 채택(잠정).
 ## 결과
-- 문서: components.md §2.20·§3, patterns.md §3.1 P-4·§3.2·§2.6 표, content.md §10, app.md 구현 중 변경 307.
+- 문서: components.md §2.20·§3, patterns.md §3.1 P-4·§3.2·§2.6 표, content.md §10, app.md 구현 중 변경 175.
 - 코드: `ui/ProgressBar.svelte`, `design/ui.css` `.progress`, `jobs.ts`(`barView`·`nextShown`·`remainingAmount`·`liveGapsShown`), `stores/jobs.apply.ts`(`calib`).
 - 검사: `jobs.test.ts`(T19.1~T19.3), `ui/display.test.ts`(valuetext), `components/jobs/jobs.test.ts`, `design-lint` DL8 예외 하나.
 ### 재검증 조건

@@ -1,6 +1,6 @@
-# 0310 작업 그룹 넷 유지, 대기 = 줄 선 순서, 완료 접힘 11/5 + 숨은 개수 펼침 단추
+# 0086 작업 그룹 넷 유지, 대기 = 줄 선 순서, 완료 접힘 11/5 + 숨은 개수 펼침 단추
 
-상태: 채택(잠정)   날짜: 2026-12-18   관련: ADR-0303, components.md §2.8, patterns.md §14.3
+상태: 채택(잠정)   날짜: 2026-12-18   관련: ADR-0071, components.md §2.8, patterns.md §14.3
 
 ## 맥락
 대기 그룹이 만든 시각 순으로 그려져 실제 시작 순서와 행이 말하는 순번이 달랐다. 접힌 완료 그룹은 몇 개가 숨었는지 말하지 않았고, 펼침 영역이 닫힌 동안에도 안쪽을 그려 접근 트리에 남았다(DF-05). UI 개편 DC-53(AD-50)·DC-22(AD-31).
@@ -19,7 +19,7 @@
 
 최고 등급: E1 / 결정 영향: 중간 / 판정: 채택(잠정).
 ## 결과
-- 문서: components.md §2.8, patterns.md §14.3, app.md 구현 중 변경 307.
+- 문서: components.md §2.8, patterns.md §14.3, app.md 구현 중 변경 175.
 - 코드: `jobs.ts`(`groupJobs(jobs, queueOrder)`·`hiddenCount`), `stores/jobs.svelte.ts`, `ui/Disclosure.svelte`(`note`·`frame`), `jobs/JobList.svelte`.
 - 검사: `jobs.test.ts`(T53.1~T53.3), `ui/inputs.test.ts`(T22.4), `components/jobs/jobs.test.ts`(T53.4).
 ### 재검증 조건

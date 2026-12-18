@@ -101,6 +101,9 @@ const { toasts } = await import('../../stores/toast.svelte');
 const { ui } = await import('../../stores/ui.svelte');
 const { power } = await import('../../stores/power.svelte');
 const { update } = await import('../../stores/update.svelte');
+const { settings } = await import('../../stores/settings.svelte');
+const { announcer } = await import('../../stores/announce.svelte');
+const { localMinuteOfDay } = await import('../../rateWindow');
 
 let emit: (s: AuthStatusDto) => void = () => {};
 let focusCb: (focused: boolean) => void = () => {};
@@ -526,5 +529,31 @@ describe('현지 오프셋 전송(f7 DC-F7.10)', () => {
     unmount();
     document.dispatchEvent(new Event('visibilitychange'));
     expect(api.setLocalOffset).toHaveBeenCalledTimes(1);
+  });
+});
+
+// f7 F7-M5(DC-F7.3, 문구표 C-f7-14): 적용 제한이 바뀌면 polite 한 번, 처음 판정은 읽지 않는다
+describe('시간대별 속도 제한 낭독', () => {
+  it('뜰 때 이미 적용 중이면 읽지 않고, 끄면 끝났어요·다시 켜면 적용했어요를 읽는다', async () => {
+    const from = Math.floor(localMinuteOfDay(Date.now(), -new Date().getTimezoneOffset()) / 15) * 15;
+    const inside = { enabled: true, start: from, end: (from + 60) % 1440, totalRateLimit: null };
+    vi.mocked(api.getSettings).mockResolvedValue({ ...settingsDto, rateWindow: inside });
+    start(dto({ state: 'disabled' }));
+    announcer.message = '';
+    // 앱이 막 뜬 상태: 설정을 아직 모른다(앞 시험이 남긴 값을 지운다)
+    settings.dto = null;
+    render(App);
+    await waitFor(() => expect(settings.dto?.rateWindow.enabled).toBe(true));
+    await new Promise((r) => requestAnimationFrame(() => r(null)));
+    expect(announcer.message).not.toBe(t('a11y.rateWindow.on'));
+    settings.dto = { ...settings.dto!, rateWindow: { ...inside, enabled: false } };
+    await waitFor(() => expect(announcer.message).toBe(t('a11y.rateWindow.off')));
+    settings.dto = { ...settings.dto!, rateWindow: inside };
+    await waitFor(() => expect(announcer.message).toBe(t('a11y.rateWindow.on')));
+    // 바뀌지 않은 설정 저장(다른 칸)은 읽지 않는다
+    announcer.message = '';
+    settings.dto = { ...settings.dto!, keepAwake: false };
+    await new Promise((r) => requestAnimationFrame(() => r(null)));
+    expect(announcer.message).toBe('');
   });
 });

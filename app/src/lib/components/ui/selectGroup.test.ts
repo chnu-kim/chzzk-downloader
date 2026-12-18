@@ -23,6 +23,14 @@ describe('selectRuns', () => {
     ]);
   });
 
+  it('data-select-pass 행은 묶음을 끊지도 들지도 않는다(받기 절 시간대 스위치·시각 행, f7 S-10)', () => {
+    const pass = (ctl: string) => row(ctl).replace('<div class="row">', '<div class="row" data-select-pass>');
+    const root = mount(
+      row(sel('a')) + row(sel('b')) + pass('<button>스위치</button>') + pass(sel('h1') + sel('m1')) + pass(sel('only')) + row(sel('c')) + row('<button>끊음</button>') + row(sel('d')),
+    );
+    expect(selectRuns(root).map((r) => r.map((e) => e.id))).toEqual([['a', 'b', 'c']]);
+  });
+
   it('혼자 놓인 칸·같은 칸에 단추가 함께 있는 행은 묶지 않는다, 불러오는 중 자리 표시도 고르는 칸으로 친다', () => {
     const root = mount(row(sel('a')) + row(sel('b') + '<button>더</button>') + row('<span class="skeleton skeleton-select" id="s1"></span>') + row('<span class="skeleton skeleton-select" id="s2"></span>'));
     expect(selectRuns(root).map((r) => r.map((e) => e.id))).toEqual([['s1', 's2']]);

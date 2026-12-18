@@ -1039,6 +1039,16 @@
       "reason": "Mod+Z 결과를 읽는 대상 없는 낭독 문장이다(content.md §10, 구현 기록 27, ADR-0033)"
     },
     {
+      "key": "a11y.rateWindow.on",
+      "word": "시간대",
+      "reason": "시간대별 속도 제한 적용이 바뀐 것을 읽는 대상 없는 낭독 문장이다(행·작업 대상이 없다, UI 개편 문구표 C-f7-14)"
+    },
+    {
+      "key": "a11y.rateWindow.off",
+      "word": "시간대",
+      "reason": "시간대별 속도 제한 적용이 끝난 것을 읽는 대상 없는 낭독 문장이다(행·작업 대상이 없다, UI 개편 문구표 C-f7-14)"
+    },
+    {
       "key": "settings.cookie.howto.step3",
       "word": "애플리케이션",
       "reason": "다른 프로그램(브라우저 개발자 도구)의 탭 이름을 ‘ ’로 인용한 것이다(content.md §12-5, §15.1)"

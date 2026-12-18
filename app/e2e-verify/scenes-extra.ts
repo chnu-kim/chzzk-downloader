@@ -597,4 +597,38 @@ export const EXTRA_SCENES: VScene[] = [
     },
     ready: (p) => p.locator('#conflict-in-queue'),
   },
+  // ── f7 F7-M5(DC-F7.2·F7.3, 사양 features.md §8.3 settings-rate-window): 시간대 켬·적용 중 표시 ──
+  // 하네스는 시계를 고정하지 않으므로 지금(KST, 하네스 timezoneId)이 드는 시간대를 장면마다 만든다
+  {
+    id: '설정(시간대별 속도 제한 켬·적용 중)',
+    slug: 'x-settings-rate-window',
+    ref: 'DC-F7.2·F7.3',
+    scenario: () => ({ auth: SIGNED_IN, settings: { rateWindow: windowAroundNow() } }),
+    // 시작 시 칸에 키보드 포커스(포커스 링): 스위치에서 Tab으로 들어온다
+    drive: async (app) => {
+      await openSettings(app);
+      await app.page.getByRole('switch', { name: t('settings.rateWindow') }).focus();
+      await app.page.keyboard.press('Tab');
+    },
+    ready: (p) => p.getByText(t('job.group.rateWindowActive'), { exact: true }),
+  },
+  {
+    id: '목록(시간대 속도 제한 적용 중 + 잠자기 방지)',
+    slug: 'x-jobs-rate-window',
+    ref: 'DC-F7.3',
+    scenario: () => ({
+      auth: SIGNED_IN,
+      keepAwake: true,
+      settings: { rateWindow: windowAroundNow() },
+      jobs: [job(1, { title: '받는 영상', status: 'running', progress: prog() }), job(2, { title: '두 번째 영상', status: 'running', progress: prog() })],
+    }),
+    ready: (p) => p.locator('.group-head .group-note', { hasText: t('job.group.rateWindowActive') }),
+  },
 ];
+
+/** 지금(KST)이 든 세 시간 시간대(시작은 15분 칸, 한 시간 앞), 값 5MB/s. 장면을 여는 순간에 만든다 */
+function windowAroundNow() {
+  const kstMinute = (Math.floor(Date.now() / 60_000) + 540) % 1440;
+  const start = (Math.floor(kstMinute / 15) * 15 - 60 + 1440) % 1440;
+  return { enabled: true, start, end: (start + 180) % 1440, totalRateLimit: 5_000_000 };
+}

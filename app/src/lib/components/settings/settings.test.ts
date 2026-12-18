@@ -10,6 +10,7 @@ import { t } from '../../copy/ko';
 import { revealLabel } from '../../platform';
 import { sizeBaseOf } from '../../format/bytes';
 import { rateLimitOptions } from '../../rateLimit';
+import { hourLabel as hourLabelOf, localMinuteOfDay } from '../../rateWindow';
 import { LOADER_DELAY_MS } from '../../timing';
 
 vi.mock('../../api', () => ({
@@ -88,7 +89,10 @@ function appError(code: AppError['code'], over: Partial<AppError> = {}): AppErro
 
 beforeEach(() => {
   for (const f of Object.values(api)) vi.mocked(f as () => unknown).mockReset();
-  vi.mocked(api.updateSettings).mockImplementation(async (p) => ({ ...settings.dto!, ...(p as object) }) as SettingsDto);
+  // 셸 흉내: 시간대(rateWindow) 패치는 칸마다 합친다(f7 DC-F7.2)
+  vi.mocked(api.updateSettings).mockImplementation(
+    async (p) => ({ ...settings.dto!, ...(p as object), rateWindow: { ...settings.dto!.rateWindow, ...(p.rateWindow ?? {}) } }) as SettingsDto,
+  );
   vi.mocked(api.openAppFolder).mockResolvedValue();
   vi.mocked(api.previewFileNameTemplate).mockImplementation(async (tpl) => previewFor(tpl));
   settings.dto = { ...base };
@@ -924,8 +928,8 @@ describe('설정: 불러오는 중 자리 표시', () => {
     const { container } = render(SettingsView);
     // 지연 표시(LOADER_DELAY_MS) 뒤에 나타난다
     await waitFor(() => expect(container.querySelectorAll('.skeleton-select')).toHaveLength(4));
-    // 스위치 넷: 받을 때마다 묻기(저장 위치, f5) + 받기 절 셋
-    expect(container.querySelectorAll('.skeleton-switch')).toHaveLength(4);
+    // 스위치 다섯: 받을 때마다 묻기(저장 위치, f5) + 시간대별 속도 제한(f7, 켜기 전이라 시각·값 행은 없다) + 받기 절 셋
+    expect(container.querySelectorAll('.skeleton-switch')).toHaveLength(5);
     // 고르는 칸 자리 표시는 같은 선택지의 꺼진 Select를 숨겨 그려 폭을 잡는다(M4 리뷰 D4: 네이티브 내용 폭·테두리까지 같다)
     const ghosts = [...container.querySelectorAll('.skeleton-select')].map((sk) => sk.querySelector<HTMLSelectElement>('.skeleton-ghost select')!);
     expect(ghosts.map((g) => [...g.options].map((o) => o.text))).toEqual([
@@ -940,7 +944,7 @@ describe('설정: 불러오는 중 자리 표시', () => {
     }
     // Windows는 스위치 왼쪽 상태 글자 칸까지 자리를 잡는다(글자는 숨김)
     const reserved = container.querySelectorAll('.switch-field .skeleton-switch');
-    expect(reserved).toHaveLength(os === 'windows' ? 4 : 0);
+    expect(reserved).toHaveLength(os === 'windows' ? 5 : 0);
     // 파일 이름 규칙 = 전폭 입력 + 예시 줄
     const tpl = container.querySelector('.template-pending')!;
     expect(tpl.querySelector('.row-stack .skeleton-control')).not.toBeNull();
@@ -960,7 +964,7 @@ describe('설정: 불러오는 중 자리 표시', () => {
     settings.dto = { ...base };
     await waitFor(() => expect(container.querySelectorAll('[aria-busy="true"]')).toHaveLength(0));
     expect(container.querySelectorAll('.skeleton')).toHaveLength(0);
-    expect(screen.getAllByRole('switch')).toHaveLength(4);
+    expect(screen.getAllByRole('switch')).toHaveLength(5);
   });
 
   // M4 리뷰 D5: 읽기가 실패해 끝나면 불러오는 중이 아니다. aria-busy·자리 표시가 풀리고, 설정 화면에 다시 들어오면 다시 읽는다
@@ -979,7 +983,7 @@ describe('설정: 불러오는 중 자리 표시', () => {
     expect(surfaceOf(t('card.download'))).toHaveAttribute('aria-busy', 'true');
     answer({ ...base });
     await waitFor(() => expect(container.querySelectorAll('[aria-busy="true"]')).toHaveLength(0));
-    expect(screen.getAllByRole('switch')).toHaveLength(4);
+    expect(screen.getAllByRole('switch')).toHaveLength(5);
   });
 
   it('다시 읽기도 실패하면 바쁨이 남지 않고 자리 표시도 그리지 않는다', async () => {
@@ -1167,3 +1171,103 @@ describe('설정 구조(DC-74)', () => {
     expect(Math.max(...all.map(depth))).toBe(2);
   });
 });
+
+// f7 F7-M5(DC-F7.2·F7.3, AC-F7-06·07 [frontend] 몫, 사양 S-10): 받기 절 전체 속도 행 바로 아래 시간대 묶음
+describe('설정: 시간대별 속도 제한', () => {
+  /** 지금 현지 분(시험 환경 시간대 그대로, 화면과 같은 오프셋) */
+  const nowMinute = () => localMinuteOfDay(Date.now(), -new Date().getTimezoneOffset());
+  const win = (over: Partial<SettingsDto['rateWindow']> = {}) => ({ ...base.rateWindow, ...over });
+  const name = (row: string, unit: 'hour' | 'minute') => `${t(row as 'range.start')} ${t(`schedule.${unit}`)}`;
+
+  it('스위치는 전체 속도 행 바로 아래·도움말 describedby·기본 꺼짐이고, 꺼진 동안 시각·값 행이 없다', async () => {
+    const user = userEvent.setup();
+    render(SettingsView);
+    const sw = screen.getByRole('switch', { name: t('settings.rateWindow') });
+    expect(sw).toHaveAttribute('aria-checked', 'false');
+    expect(sw).toHaveAccessibleDescription(t('settings.rateWindow.help'));
+    const row = sw.closest('.row') as HTMLElement;
+    expect((row.previousElementSibling as HTMLElement).querySelector('.row-label')).toHaveTextContent(t('settings.totalRate'));
+    expect(row.closest('.settings-section')?.querySelector('h2')).toHaveTextContent(t('card.download'));
+    expect(screen.queryByText(t('range.start'))).toBeNull();
+    expect(screen.queryByRole('combobox', { name: t('settings.rateWindow.limit') })).toBeNull();
+    await user.click(sw);
+    // 켜기는 enabled만 보낸다(시각·값을 지우거나 새로 쓰지 않는다, DC-F7.2)
+    expect(api.updateSettings).toHaveBeenLastCalledWith({ rateWindow: { enabled: true } });
+  });
+
+  it('켜져 있으면 시작·끝(시·분)·이 시간대의 최대 속도 행이 저장값으로 보인다', () => {
+    settings.dto = { ...base, rateWindow: win({ enabled: true, start: 23 * 60 + 30, end: 6 * 60, totalRateLimit: 5_000_000 }) };
+    render(SettingsView);
+    expect(screen.getByRole('combobox', { name: name('range.start', 'hour') })).toHaveDisplayValue('오후 11');
+    expect(screen.getByRole('combobox', { name: name('range.start', 'minute') })).toHaveDisplayValue('30');
+    expect(screen.getByRole('combobox', { name: name('range.end', 'hour') })).toHaveDisplayValue('오전 6');
+    expect(screen.getByRole('combobox', { name: name('range.end', 'minute') })).toHaveDisplayValue('00');
+    const limit = screen.getByRole('combobox', { name: t('settings.rateWindow.limit') });
+    expect(limit).toHaveDisplayValue('5.0MB/s');
+    // 같은 rateLimitOptions(DC-75): 전체 속도 칸과 선택지가 같다
+    const opts = (el: HTMLElement) => within(el).getAllByRole('option').map((o) => o.textContent);
+    expect(opts(limit)).toEqual(opts(screen.getByRole('combobox', { name: t('settings.totalRate') })));
+    // 단위 글자 '시'·'분'은 보이는 라벨이다
+    expect(screen.getAllByText(t('schedule.hour'), { selector: '.time-unit' })).toHaveLength(2);
+    expect(screen.getAllByText(t('schedule.minute'), { selector: '.time-unit' })).toHaveLength(2);
+  });
+
+  it('시각·값을 고르면 그 칸만 패치하고, 시작 칸에서 끝과 같아지는 선택지는 막혀 있다(AC-F7-06)', async () => {
+    settings.dto = { ...base, rateWindow: win({ enabled: true, start: 480, end: 1200 }) };
+    const user = userEvent.setup();
+    render(SettingsView);
+    const sh = screen.getByRole('combobox', { name: name('range.start', 'hour') });
+    // 끝 20:00과 같아지는 시작 시 20은 막혀 있다. 끝 칸에서는 시작 08:00과 같아지는 8이 막혀 있다
+    expect(within(sh).getByRole('option', { name: hourLabelOf(20) })).toBeDisabled();
+    expect(within(sh).getAllByRole('option').filter((o) => (o as HTMLOptionElement).disabled)).toHaveLength(1);
+    const eh = screen.getByRole('combobox', { name: name('range.end', 'hour') });
+    expect(within(eh).getByRole('option', { name: hourLabelOf(8) })).toBeDisabled();
+    await user.selectOptions(sh, '22');
+    expect(api.updateSettings).toHaveBeenLastCalledWith({ rateWindow: { start: 22 * 60 } });
+    await user.selectOptions(screen.getByRole('combobox', { name: name('range.end', 'minute') }), '45');
+    expect(api.updateSettings).toHaveBeenLastCalledWith({ rateWindow: { end: 20 * 60 + 45 } });
+    await user.selectOptions(screen.getByRole('combobox', { name: t('settings.rateWindow.limit') }), '10000000');
+    expect(api.updateSettings).toHaveBeenLastCalledWith({ rateWindow: { totalRateLimit: 10_000_000 } });
+    await user.selectOptions(screen.getByRole('combobox', { name: t('settings.rateWindow.limit') }), '0');
+    expect(api.updateSettings).toHaveBeenLastCalledWith({ rateWindow: { totalRateLimit: null } });
+    // 어느 패치도 시작 == 끝을 만들지 않았다
+    for (const [p] of vi.mocked(api.updateSettings).mock.calls) {
+      const w = { ...base.rateWindow, start: 480, end: 1200, ...(p.rateWindow ?? {}) };
+      expect(w.start).not.toBe(w.end);
+    }
+  });
+
+  it('끄면 enabled만 보내고 시각·값 행이 사라진다(저장값은 그대로, 다시 켜면 같은 값)', async () => {
+    settings.dto = { ...base, rateWindow: win({ enabled: true, start: 60, end: 120, totalRateLimit: 2_000_000 }) };
+    const user = userEvent.setup();
+    render(SettingsView);
+    await user.click(screen.getByRole('switch', { name: t('settings.rateWindow') }));
+    expect(api.updateSettings).toHaveBeenLastCalledWith({ rateWindow: { enabled: false } });
+  });
+
+  it('적용 중(켬 + 지금 시간대 안)이면 값 행 아래에 C-f7-10 한 줄이 값 칸의 설명으로 붙고, 밖이거나 꺼짐이면 없다(AC-F7-07)', () => {
+    const m = nowMinute();
+    const start = Math.floor(m / 15) * 15;
+    const inside = win({ enabled: true, start, end: (start + 60) % 1440 });
+    settings.dto = { ...base, rateWindow: inside };
+    const { unmount } = render(SettingsView);
+    const limit = screen.getByRole('combobox', { name: t('settings.rateWindow.limit') });
+    expect(limit).toHaveAccessibleDescription(t('job.group.rateWindowActive'));
+    expect(screen.getByText(t('job.group.rateWindowActive'))).toHaveClass('row-help');
+    unmount();
+
+    // 밖: 지금보다 두 시간 뒤부터 한 시간
+    const later = (start + 120) % 1440;
+    settings.dto = { ...base, rateWindow: win({ enabled: true, start: later, end: (later + 60) % 1440 }) };
+    const r2 = render(SettingsView);
+    expect(screen.getByRole('combobox', { name: t('settings.rateWindow.limit') })).not.toHaveAccessibleDescription();
+    expect(screen.queryByText(t('job.group.rateWindowActive'))).toBeNull();
+    r2.unmount();
+
+    // 꺼짐: 값 행 자체가 없고 표시도 없다
+    settings.dto = { ...base, rateWindow: { ...inside, enabled: false } };
+    render(SettingsView);
+    expect(screen.queryByText(t('job.group.rateWindowActive'))).toBeNull();
+  });
+});
+

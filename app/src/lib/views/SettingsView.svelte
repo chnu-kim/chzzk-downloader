@@ -27,6 +27,9 @@
   import { sizeBaseOf } from '../format/bytes';
   import { revealLabel } from '../platform';
   import { rateLimitFromStored, rateLimitOptions, rateLimitToStored } from '../rateLimit';
+  import { rateWindowActive, timeOptions } from '../rateWindow';
+  import { clock } from '../stores/clock.svelte';
+  import { localOffsetMin } from '../when';
   import { platform } from '../stores/platform.svelte';
   import { settings } from '../stores/settings.svelte';
   import { useDelayedLoading } from '../useDelayedLoading.svelte';
@@ -43,6 +46,12 @@
   const sizeBase = $derived(sizeBaseOf(platform.os));
   const totalRateOptions = $derived(rateLimitOptions(sizeBase, dto?.totalRateLimit ?? null, t('settings.rateLimit.off')));
   const jobRateOptions = $derived(rateLimitOptions(sizeBase, dto?.jobRateLimit ?? null, t('settings.rateLimit.off')));
+  // 시간대별 속도 제한(f7 DC-F7.2): 시간대 안 값도 같은 `rateLimitOptions`(DC-75). 시각 칸은 상대 값과 같은 선택지를 막는다
+  const windowRateOptions = $derived(
+    rateLimitOptions(sizeBase, dto?.rateWindow.totalRateLimit ?? null, t('settings.rateLimit.off')),
+  );
+  // 적용 중(DC-F7.3): 켬이고 현지 시각이 시간대 안. 앱 공용 분 시계로 경계를 지나면 다시 판정한다(경계는 분 단위)
+  const windowActive = $derived(rateWindowActive(dto?.rateWindow, clock.now, localOffsetMin()));
   // 설정을 아직 못 읽었으면 값 자리는 가짜 기본값이 아니라 Skeleton이다(지연 표시). 자리 표시는 칸마다 불러온 뒤 컨트롤과
   // 같은 자리·높이다(DC-24 24-2): 고르는 칸은 묶음 폭(가장 넓은 기본 선택지 글자), 스위치는 스위치 크기, 파일 이름 규칙은 전폭 입력 + 예시 줄.
   // 값 칸을 담는 절은 불러오는 동안 aria-busy다(제목 h2는 절 밖)
@@ -83,6 +92,21 @@
       {#snippet ghost()}<Select value={options[0].value} {options} labelledby={labelId} disabled tabindex={-1} />{/snippet}
     </Skeleton>
   {/if}
+{/snippet}
+<!-- 시각 칸(f7 DC-F7.11 꼴): 시 Select + '시' + 분 Select + '분'. 칸 이름 = 행 라벨 + 단위 라벨(`시작 시각 시`).
+     상대 값과 같아지는 선택지는 disabled라 시작 == 끝이 되는 패치가 없다(DC-F7.2) -->
+{#snippet timeControl(labelId: string, value: number, other: number, onpick: (minutes: number) => void)}
+  {@const opts = timeOptions(value, other)}
+  {@const h = Math.floor(value / 60)}
+  {@const mi = value % 60}
+  <span class="time-field">
+    <Select value={h} options={opts.hours} labelledby="{labelId} {labelId}-h" onchange={(v) => onpick(v * 60 + mi)} />
+    <span class="time-unit" id="{labelId}-h">{t('schedule.hour')}</span>
+  </span>
+  <span class="time-field">
+    <Select value={mi} options={opts.minutes} labelledby="{labelId} {labelId}-m" onchange={(v) => onpick(h * 60 + v)} />
+    <span class="time-unit" id="{labelId}-m">{t('schedule.minute')}</span>
+  </span>
 {/snippet}
 {#snippet pendingSwitch()}
   {#if loading.visible}
@@ -189,6 +213,47 @@
           {/if}
         {/snippet}
       </SettingsRow>
+      <!-- 시간대별 속도 제한(f7, 사양 S-10: 전체 속도 행 바로 아래). 끄기는 값을 지우지 않는다: 켜면 시각·값 행이 저장값으로 다시 보인다.
+           스위치·시각 행은 받기 절 Select 묶음을 끊지 않는다(data-select-pass, selectGroup.ts): 위아래 속도 칸 폭이 같게 남는다 -->
+      <SettingsRow label={t('settings.rateWindow')} help={t('settings.rateWindow.help')} data-select-pass>
+        {#snippet control({ labelId, helpId })}
+          {#if dto}
+            <Switch
+              value={dto.rateWindow.enabled}
+              labelledby={labelId}
+              aria-describedby={helpId}
+              onchange={(on) => save({ rateWindow: { enabled: on } })}
+            />
+          {:else}
+            {@render pendingSwitch()}
+          {/if}
+        {/snippet}
+      </SettingsRow>
+      {#if dto?.rateWindow.enabled}
+        {@const w = dto.rateWindow}
+        <SettingsRow label={t('range.start')} data-select-pass>
+          {#snippet control({ labelId })}
+            {@render timeControl(labelId, w.start, w.end, (v) => save({ rateWindow: { start: v } }))}
+          {/snippet}
+        </SettingsRow>
+        <SettingsRow label={t('range.end')} data-select-pass>
+          {#snippet control({ labelId })}
+            {@render timeControl(labelId, w.end, w.start, (v) => save({ rateWindow: { end: v } }))}
+          {/snippet}
+        </SettingsRow>
+        <!-- 적용 중이면 이 행 아래 한 줄(C-f7-10, 값 칸의 aria-describedby). 저장값과 다른 값이 쓰이는 이유가 이 행이다 -->
+        <SettingsRow label={t('settings.rateWindow.limit')} help={windowActive ? t('job.group.rateWindowActive') : undefined}>
+          {#snippet control({ labelId, helpId })}
+            <Select
+              value={rateLimitFromStored(w.totalRateLimit)}
+              options={windowRateOptions}
+              labelledby={labelId}
+              aria-describedby={helpId}
+              onchange={(v) => save({ rateWindow: { totalRateLimit: rateLimitToStored(v) } })}
+            />
+          {/snippet}
+        </SettingsRow>
+      {/if}
       <SettingsRow label={t('settings.jobRate')} help={t('settings.jobRate.help')}>
         {#snippet control({ labelId, helpId })}
           {#if dto}
@@ -298,6 +363,16 @@
   }
   .path {
     color: var(--fg-muted);
+  }
+  /* 시각 칸 하나 = Select + 단위 글자. 좁은 폭에서 줄이 바뀌어도 칸과 단위는 떨어지지 않는다 */
+  .time-field {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+  .time-unit {
+    color: var(--fg);
   }
   .line {
     margin: 0;

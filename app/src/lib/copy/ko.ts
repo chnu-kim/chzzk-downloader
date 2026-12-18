@@ -174,6 +174,8 @@ export const ko = {
   'list.group.hiddenCount': '{n}개 더 보기',
   // 주어 낱말은 `settings.keepAwake`와 같은 '컴퓨터'(UI 개편 DC-58, design-copy가 확인한다)
   'power.keepingAwake': '다운로드하는 동안 컴퓨터가 잠들지 않아요',
+  // 시간대별 속도 제한이 지금 합계 상한일 때 받는 중 그룹 머리 옆 한 줄과 설정 행(f7 DC-F7.3, 문구표 C-f7-10)
+  'job.group.rateWindowActive': '시간대 속도 제한 적용 중',
 
   // 상태 어휘 두 층(content.md §3.1-2): 상태 줄은 명사형 조각(job.status.*), 사건 설명은 본문 줄(*.body)
   'job.queued': '대기 중 · 앞에 {n}개',
@@ -232,6 +234,9 @@ export const ko = {
   'a11y.more': '‘{title}’ 더 보기',
   'a11y.jobStatus': '‘{title}’: {status}',
   'a11y.jobProgress': '‘{title}’: {status}, {percent}퍼센트',
+  // 적용 제한이 바뀐 낭독(f7 DC-F7.3, 문구표 C-f7-14)
+  'a11y.rateWindow.on': '시간대 속도 제한을 적용했어요',
+  'a11y.rateWindow.off': '시간대 속도 제한이 끝났어요',
   'a11y.cancelJob': '‘{title}’ 받기 취소',
   'a11y.reopen': '‘{title}’ 다시 열기',
   'a11y.resolved': '‘{title}’ 영상 정보를 불러왔어요',
@@ -333,6 +338,14 @@ export const ko = {
   'settings.jobRate': '영상 하나의 최대 속도',
   'settings.jobRate.help': '영상마다 이 속도를 넘지 않아요. 받는 중인 영상에도 바로 적용돼요.',
   'settings.rateLimit.off': '제한 없음',
+  // 시간대별 속도 제한(f7 DC-F7.2, 문구표 C-f7-1~4). 전체 속도 행 바로 아래(사양 S-10). 시작·끝 라벨(C-f7-2)은 값이 같은
+  // 구간 편집의 range.start·range.end를 쓴다(DC11 같은 값 한 키)
+  'settings.rateWindow': '시간대별 속도 제한',
+  'settings.rateWindow.help': '앱이 켜져 있을 때만 적용돼요. 컴퓨터가 잠들어 있으면 예약한 다운로드도 시작하지 못할 수 있어요.',
+  'settings.rateWindow.limit': '이 시간대의 최대 속도',
+  // 시각 칸의 시·분 라벨(문구표 C-f7-2, 카드 예약 펼침과 같은 키)
+  'schedule.hour': '시',
+  'schedule.minute': '분',
   'settings.autoResume': '앱을 열면 받다 만 영상을 자동으로 이어받기',
   'settings.autoResume.help': '꺼져 있으면 위쪽 안내 줄에서 직접 이어받아요.',
   'settings.keepAwake': '받는 동안 컴퓨터가 잠들지 않게 하기',

@@ -1,5 +1,6 @@
 // 로그인 화면의 순수 판단(worker.md 구현 중 변경 62 (나)). 상태·사유 → 제목·설명·버튼 표 하나.
 import type { AuthStatusDto } from './bindings';
+import type { LinkedHelpId } from './copy/errors';
 import { t } from './copy/ko';
 import { AUTH_CHECK_TIMEOUT_MS, PENDING_STUCK_REMAINING_SECS } from './timing';
 
@@ -26,6 +27,11 @@ export interface LoginScreen {
   channelRow: string | null;
   /** 거부 화면의 편집자 안내 한 줄(delegation.md §5.4). 없으면 null */
   hint: string | null;
+  /**
+   * 같은 화면 안 다음 행동인 L2 도움말 링크의 주제(UI 개편 DC-27). 관리자에게 보내는 거부 네 화면(허가 없음·차단·허가 취소·하루 상한)만
+   * `login-denied`이고 그 밖은 null. 자리는 네 화면 모두 힌트 다음·[차단: 조건 문장]·단추 묶음 앞이다(DC-84 ③, 3.2.6 같은 상대 순서)
+   */
+  help: LinkedHelpId | null;
   /**
    * '문제' 화면이면 true(빨간 ⊗ + 본문 role=alert, DC-82): 사용자가 하지 않은 일로 이미 생긴 실패·거부.
    * 만료 중 60일 만료·10분 기한 끝·오프라인 유예 끝은 문제가 아니다(시각으로 정해진 종결)
@@ -67,7 +73,7 @@ function message(
   channelRow: string | null = null,
   hint: string | null = null,
 ): LoginScreen {
-  return { kind: 'message', title: t(title), body, channelRow, hint, problem, buttons, otherAccount, buttonsHelp: null, stuck: false };
+  return { kind: 'message', title: t(title), body, channelRow, hint, help: null, problem, buttons, otherAccount, buttonsHelp: null, stuck: false };
 }
 
 /** 두 동작([다시 로그인] 계열·[다시 연결])이 함께 보이면 [다시 연결] 도움말 줄을 단다(DC-84 ⑥) */
@@ -113,6 +119,7 @@ function baseScreen(s: AuthStatusDto, nowMs: number): LoginScreen | null {
         body: t('auth.checking.body', { secs: AUTH_CHECK_TIMEOUT_MS / 1000 }),
         channelRow: null,
         hint: null,
+        help: null,
         problem: false,
         buttons: [login('auth.relogin', 'secondary')],
         otherAccount: null,
@@ -130,6 +137,7 @@ function baseScreen(s: AuthStatusDto, nowMs: number): LoginScreen | null {
         body: null,
         channelRow: null,
         hint: null,
+        help: null,
         problem: false,
         buttons: [],
         otherAccount: null,
@@ -137,21 +145,8 @@ function baseScreen(s: AuthStatusDto, nowMs: number): LoginScreen | null {
         stuck: remainingSecs(s.pending.expiresAt, nowMs) <= PENDING_STUCK_REMAINING_SECS,
       };
     case 'denied':
-      // 거부된 사람 대부분은 자기 채널로 허가를 받으려 한다: 허가를 받은 뒤 누를 [다시 시도]가 주 버튼이다
-      // 채널 이름은 문장 안이 아니라 `라벨: 값` 행으로 따로 보인다(content.md §6.4)
-      if (s.reason === 'removedFromAllowlist') {
-        return message('auth.removed.title', t('auth.removed.body'), true, [login('action.retry', 'primary')], 'link', channelRow(name));
-      }
-      // 거부 이유가 있으면 이유별 화면(허용목록 자동 허가 명세 §5.1): 상한은 자정 뒤 다시, 차단은 다른 채널이나 관리자에게. 이유가 없으면(부트스트랩·상한 0·옛 Worker) 지금 안내
-      if (s.reason === 'dailyLimit') {
-        return message('auth.dailyLimit.title', t('auth.dailyLimit.body'), true, [login('action.retry', 'primary')], 'link', channelRow(name), t('auth.dailyLimit.editorHint'));
-      }
-      if (s.reason === 'blocked') {
-        // 차단은 다시 해도 같은 결과다: [다시 시도]를 두지 않고 대안 길 [다른 계정으로 로그인]을 채운다(DC-84 ①).
-        // 조건(네이버 로그아웃 먼저)은 단추 바로 앞 문장이고 단추의 aria-describedby다
-        return message('auth.blocked.title', t('auth.blocked.body'), true, [login('auth.otherAccount', 'primary')], 'condition', channelRow(name));
-      }
-      return message('auth.denied.title', t('auth.denied.body'), true, [login('action.retry', 'primary')], 'link', channelRow(name), t('auth.denied.editorHint'));
+      // 관리자에게 보내는 거부 네 화면은 모두 같은 자리에 L2 도움말 링크를 단다(DC-27)
+      return { ...deniedScreen(s.reason, name), help: 'login-denied' };
     case 'expired':
       switch (s.reason) {
         case 'loginTimeout':
@@ -187,6 +182,25 @@ function baseScreen(s: AuthStatusDto, nowMs: number): LoginScreen | null {
           return message('auth.unknown.title', t('auth.unknown.body'), true, [login('auth.relogin', 'primary')]);
       }
   }
+}
+
+/** 거부(denied) 화면: 사유별 제목·본문·단추(DC-84 ①②) */
+function deniedScreen(reason: AuthStatusDto['reason'], name: string | null): LoginScreen {
+  // 거부된 사람 대부분은 자기 채널로 허가를 받으려 한다: 허가를 받은 뒤 누를 [다시 시도]가 주 버튼이다
+  // 채널 이름은 문장 안이 아니라 `라벨: 값` 행으로 따로 보인다(content.md §6.4)
+  if (reason === 'removedFromAllowlist') {
+    return message('auth.removed.title', t('auth.removed.body'), true, [login('action.retry', 'primary')], 'link', channelRow(name));
+  }
+  // 거부 이유가 있으면 이유별 화면(허용목록 자동 허가 명세 §5.1): 상한은 자정 뒤 다시, 차단은 다른 채널이나 관리자에게. 이유가 없으면(부트스트랩·상한 0·옛 Worker) 지금 안내
+  if (reason === 'dailyLimit') {
+    return message('auth.dailyLimit.title', t('auth.dailyLimit.body'), true, [login('action.retry', 'primary')], 'link', channelRow(name), t('auth.dailyLimit.editorHint'));
+  }
+  if (reason === 'blocked') {
+    // 차단은 다시 해도 같은 결과다: [다시 시도]를 두지 않고 대안 길 [다른 계정으로 로그인]을 채운다(DC-84 ①).
+    // 조건(네이버 로그아웃 먼저)은 단추 바로 앞 문장이고 단추의 aria-describedby다
+    return message('auth.blocked.title', t('auth.blocked.body'), true, [login('auth.otherAccount', 'primary')], 'condition', channelRow(name));
+  }
+  return message('auth.denied.title', t('auth.denied.body'), true, [login('action.retry', 'primary')], 'link', channelRow(name), t('auth.denied.editorHint'));
 }
 
 /** `로그인한 채널: ‘이름’` 행. 이름을 모르면 null */

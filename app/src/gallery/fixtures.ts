@@ -164,7 +164,7 @@ export const MENU = {
 
 export const PROGRESS = {
   label: '받는 정도',
-  values: [0, 42, 100] as const,
+  values: [0, 42, 99] as const,
   valuetext: (v: number | null) => (v == null ? '진행 정도를 알 수 없어요' : `${v}퍼센트 받았어요`),
 } as const;
 

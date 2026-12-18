@@ -1,15 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import type { AppError, JobDto, JobStatus } from './bindings';
+import type { AppError, JobDto, JobStatus, ProgressDto } from './bindings';
+import { applyEvent, fromSnapshot } from './stores/jobs.apply';
 import { t } from './copy/ko';
 import { rangeChip } from './receive';
 import { ERROR_CODES, errorCopy, type ErrorContext } from './copy/errors';
 import { COMPLETED_FOLD_AT, RECOVERY_SILENT_MS, STALE_DAYS } from './timing';
-import { ICONS } from './components/ui/icons';
 import { err, hlsProg, job, liveProg, prog, signedInAs } from '../test/jobFixtures';
 import {
   FOLD_PREVIEW_COUNT,
+  actionGroups,
   RESUMED_NOTE_MS,
   barView,
+  hiddenCount,
+  jobActionTone,
+  MENU_DESTRUCTIVE,
+  nextShown,
+  remainingAmount,
+  type Calib,
+  type JobAction,
   blockCopyKey,
   bodyKey,
   bodyLine,
@@ -17,7 +25,6 @@ import {
   deleteAction,
   displayPercent,
   stoppedFraction,
-  jobActionIcon,
   jobActionLabel,
   enterAction,
   failedCopy,
@@ -58,85 +65,85 @@ function line(j: JobDto, p = j.progress, ctx = {}): string {
 
 describe('jobButtons: 상태별 버튼 표(patterns.md §2·§14.3)', () => {
   const MiB = 1024 * 1024;
-  const table: [string, JobDto, { primary: string[]; cancel: boolean; menu: string[] }][] = [
-    ['대기', job(1), { primary: [], cancel: true, menu: ['showTitle', 'copyUrl'] }],
+  const table: [string, JobDto, { primary: string[]; exit: 'cancel' | 'remove' | null; menu: string[] }][] = [
+    ['대기', job(1), { primary: [], exit: 'cancel', menu: ['copyUrl'] }],
     [
       '준비 중(진행률 없음)',
       job(1, { status: 'running' }),
-      { primary: [], cancel: true, menu: ['showTitle', 'copyUrl'] },
+      { primary: [], exit: 'cancel', menu: ['copyUrl'] },
     ],
     [
       '준비 중(resolving)',
       job(1, { status: 'running', progress: prog({ phase: 'resolving' }) }),
-      { primary: [], cancel: true, menu: ['showTitle', 'copyUrl'] },
+      { primary: [], exit: 'cancel', menu: ['copyUrl'] },
     ],
     [
       '받는 중',
       job(1, { status: 'running', progress: prog() }),
-      { primary: ['pause'], cancel: true, menu: ['showTitle', 'copyUrl'] },
+      { primary: ['pause'], exit: 'cancel', menu: ['copyUrl'] },
     ],
     [
       '링크 갱신',
       job(1, { status: 'running', progress: prog({ phase: 'reresolving' }) }),
-      { primary: ['pause'], cancel: true, menu: ['showTitle', 'copyUrl'] },
+      { primary: ['pause'], exit: 'cancel', menu: ['copyUrl'] },
     ],
     [
       '마무리 중',
       job(1, { status: 'running', progress: prog({ phase: 'finalizing' }) }),
-      { primary: [], cancel: false, menu: ['showTitle', 'copyUrl'] },
+      { primary: [], exit: null, menu: ['copyUrl'] },
     ],
-    ['멈추는 중', job(1, { status: 'pausing', progress: prog() }), { primary: [], cancel: false, menu: ['showTitle', 'copyUrl'] }],
+    ['멈추는 중', job(1, { status: 'pausing', progress: prog() }), { primary: [], exit: null, menu: ['copyUrl'] }],
     [
       '일시정지(.part 있음)',
       job(1, { status: 'paused', partialBytes: 5 * MiB }),
-      { primary: ['resume'], cancel: true, menu: ['showTitle', 'copyUrl', 'restartFresh'] },
+      { primary: ['resume'], exit: 'cancel', menu: ['copyUrl', 'restartFresh'] },
     ],
-    ['일시정지(.part 없음)', job(1, { status: 'paused' }), { primary: ['resume'], cancel: true, menu: ['showTitle', 'copyUrl'] }],
+    ['일시정지(.part 없음)', job(1, { status: 'paused' }), { primary: ['resume'], exit: 'cancel', menu: ['copyUrl'] }],
     [
       '중단',
       job(1, { status: 'interrupted', partialBytes: 5 * MiB }),
-      { primary: ['resume'], cancel: true, menu: ['showTitle', 'copyUrl', 'restartFresh'] },
+      { primary: ['resume'], exit: 'cancel', menu: ['copyUrl', 'restartFresh'] },
     ],
     [
       '실패: 디스크 부족(.part 있음)',
       job(1, { status: 'failed', partialBytes: 5 * MiB, error: err('diskFull', { payload: { type: 'path', path: '/v' } }) }),
-      { primary: ['resume', 'openFolder'], cancel: false, menu: ['showTitle', 'copyUrl', 'restartFresh', 'showDetail', 'copyReport', 'remove'] },
+      { primary: ['resume', 'openFolder'], exit: 'remove', menu: ['showDetail', 'copyUrl', 'copyReport', 'restartFresh'] },
     ],
     [
       '실패: 원본 바뀜(.part 없음)',
       job(1, { status: 'failed', error: err('sourceChanged') }),
-      { primary: ['restartFresh'], cancel: false, menu: ['showTitle', 'copyUrl', 'copyReport', 'remove'] },
+      { primary: ['restartFresh'], exit: 'remove', menu: ['copyUrl', 'copyReport'] },
     ],
     [
       '실패: 네트워크(.part 없음) → 다시 시도',
       job(1, { status: 'failed', error: err('network', { resumable: true }) }),
-      { primary: ['retry'], cancel: false, menu: ['showTitle', 'copyUrl', 'copyReport', 'remove'] },
+      { primary: ['retry'], exit: 'remove', menu: ['copyUrl', 'copyReport'] },
     ],
     [
       '실패: 화질 없음 → 다시 불러오기',
       job(1, { status: 'failed', error: err('qualityNotFound') }),
-      { primary: ['reresolve'], cancel: false, menu: ['showTitle', 'copyUrl', 'copyReport', 'remove'] },
+      { primary: ['reresolve'], exit: 'remove', menu: ['copyUrl', 'copyReport'] },
     ],
     [
       '실패: 지원하지 않음 → 보고 복사가 기본',
       job(1, { status: 'failed', error: err('unsupported') }),
-      { primary: ['copyReport'], cancel: false, menu: ['showTitle', 'copyUrl', 'showDetail', 'remove'] },
+      { primary: ['copyReport'], exit: 'remove', menu: ['showDetail', 'copyUrl'] },
     ],
     [
       '완료',
       job(1, { status: 'completed', finalBytes: 10 }),
-      { primary: ['openFile', 'openFolder'], cancel: false, menu: ['showTitle', 'copyUrl', 'remove'] },
+      { primary: ['openFile', 'openFolder'], exit: null, menu: ['copyUrl', 'remove'] },
     ],
     [
       '완료(파일 없음)',
       job(1, { status: 'completed', missing: true }),
       // 폴더까지 없으면 [폴더에서 보기]도 실패한다: 처음부터 다시 받는 길(UI 개편 DC-55 (4))
-      { primary: ['openFolder'], cancel: false, menu: ['showTitle', 'copyUrl', 'restartFresh', 'remove'] },
+      { primary: ['openFolder'], exit: null, menu: ['copyUrl', 'restartFresh', 'remove'] },
     ],
     [
       '건너뜀',
       job(1, { status: 'skipped' }),
-      { primary: ['openFile', 'overwrite'], cancel: false, menu: ['showTitle', 'copyUrl', 'remove'] },
+      { primary: ['openFile', 'overwrite'], exit: null, menu: ['copyUrl', 'remove'] },
     ],
   ];
   it.each(table)('%s', (_, j, want) => {
@@ -318,21 +325,19 @@ describe('작업 행 진행 영역 표(patterns.md §3.2): 상태마다 막대·
   type Row = {
     name: string;
     job: JobDto;
-    bar: null | { state: 'accent' | 'muted' | 'danger'; value: number | null; percent: string | null };
+    bar: null | { state: 'active' | 'paused' | 'failed'; value: number | null; percent: string | null };
     line: string;
     body: string | null;
     primary: string[];
     cancel: ReturnType<typeof cancelLabel>['label'] | null;
     /** 상태 줄·본문 줄에 더 주는 문맥(연결 대기 시작 시각·회복 중) */
     ctx?: { waitingSince?: number; recovered?: boolean };
-    /** 막대가 줄무늬(waiting)인가. 기본 false */
-    striped?: boolean;
   };
   const rows: Row[] = [
     {
       name: '받는 중(일반 VOD·클립)',
       job: job(1, { status: 'running', progress: prog() }),
-      bar: { state: 'accent', value: 57, percent: '57%' },
+      bar: { state: 'active', value: 57, percent: '57%' },
       line: '받는 중 · 2.3GB / 4.0GB · 12.4MB/s · 약 2분 남음',
       body: null,
       primary: ['pause'],
@@ -341,7 +346,7 @@ describe('작업 행 진행 영역 표(patterns.md §3.2): 상태마다 막대·
     {
       name: '받는 중(빠른 다시보기)',
       job: job(1, { status: 'running', playbackKind: 'liveRewindHls', progress: hlsProg() }),
-      bar: { state: 'accent', value: 21, percent: '21%' },
+      bar: { state: 'active', value: 21, percent: '21%' },
       line: '받는 중 · 1.2GB / 약 5.1GB · 조각 1,210/5,580 · 8.1MB/s · 약 14분 남음',
       body: null,
       primary: ['pause'],
@@ -350,27 +355,25 @@ describe('작업 행 진행 영역 표(patterns.md §3.2): 상태마다 막대·
     {
       name: '준비 중: value null, 퍼센트 칸 비움, 취소는 즉시',
       job: job(1, { status: 'running', progress: prog({ phase: 'resolving', bytes: 0 }) }),
-      bar: { state: 'accent', value: null, percent: null },
+      bar: { state: 'active', value: null, percent: null },
       line: t('job.status.resolving'),
       body: null,
       primary: [],
       cancel: t('common.cancel'),
     },
     {
-      name: '주소 재취득: 줄무늬(waiting), 퍼센트 유지',
+      name: '주소 재취득: 확정 막대(active, DC-19 ①), 퍼센트 유지',
       job: job(1, { status: 'running', progress: prog({ phase: 'reresolving' }) }),
-      bar: { state: 'accent', value: 57, percent: '57%' },
-      striped: true,
+      bar: { state: 'active', value: 57, percent: '57%' },
       line: t('job.phase.reresolving'),
       body: null,
       primary: ['pause'],
       cancel: t('common.cancel'),
     },
     {
-      name: '연결 대기: 줄무늬, 퍼센트 유지, 속도·남은 시간 숨김, 빨강·오류 문구 없음, 본문 한 줄',
+      name: '연결 대기: 확정 막대(active), 퍼센트 유지, 속도·남은 시간 숨김, 빨강·오류 문구 없음, 본문 한 줄',
       job: job(1, { status: 'running', progress: prog({ phase: 'waitingNetwork', speedBps: null, etaSecs: null }) }),
-      bar: { state: 'accent', value: 57, percent: '57%' },
-      striped: true,
+      bar: { state: 'active', value: 57, percent: '57%' },
       ctx: { waitingSince: CTX.now - 125_000 },
       line: '연결 대기 중 · 2분째 · 2.30GB 받음',
       body: t('job.waitingNetwork.body'),
@@ -380,7 +383,7 @@ describe('작업 행 진행 영역 표(patterns.md §3.2): 상태마다 막대·
     {
       name: '회복 직후(1분 넘긴 단절): 상태 줄 그대로, 본문 job.recovered.body',
       job: job(1, { status: 'running', progress: prog() }),
-      bar: { state: 'accent', value: 57, percent: '57%' },
+      bar: { state: 'active', value: 57, percent: '57%' },
       ctx: { recovered: true },
       line: '받는 중 · 2.3GB / 4.0GB · 12.4MB/s · 약 2분 남음',
       body: t('job.recovered.body'),
@@ -390,7 +393,7 @@ describe('작업 행 진행 영역 표(patterns.md §3.2): 상태마다 막대·
     {
       name: '멈춘 지 30일 넘음(일시정지): 상태 줄 그대로, 본문 job.stale.body',
       job: job(1, { status: 'paused', partialBytes: 5 * MiB, progress: prog({ bytes: 5 * MiB }), stoppedAt: CTX.now / 1000 - 31 * 86400 - 5 }),
-      bar: { state: 'muted', value: 0, percent: '0%' },
+      bar: { state: 'paused', value: 0, percent: '0%' },
       line: t('job.paused', { bytes: '5.00MB' }),
       body: t('job.stale.body', { days: 31, size: '5.00MB' }),
       primary: ['resume'],
@@ -399,7 +402,7 @@ describe('작업 행 진행 영역 표(patterns.md §3.2): 상태마다 막대·
     {
       name: '마무리 중: 마지막 값, 100%를 보이지 않는다, 동작 없음',
       job: job(1, { status: 'running', progress: prog({ phase: 'finalizing', bytes: 4_294_967_296 }) }),
-      bar: { state: 'accent', value: 99, percent: '99%' },
+      bar: { state: 'active', value: 99, percent: '99%' },
       line: t('job.status.finalizing'),
       body: null,
       primary: [],
@@ -417,7 +420,7 @@ describe('작업 행 진행 영역 표(patterns.md §3.2): 상태마다 막대·
     {
       name: '일시정지하는 중: 마지막 값 유지, 동작 없음',
       job: job(1, { status: 'pausing', progress: prog() }),
-      bar: { state: 'muted', value: 57, percent: '57%' },
+      bar: { state: 'paused', value: 57, percent: '57%' },
       line: t('job.pausing'),
       body: null,
       primary: [],
@@ -426,7 +429,7 @@ describe('작업 행 진행 영역 표(patterns.md §3.2): 상태마다 막대·
     {
       name: '일시정지(.part 있음)',
       job: job(1, { status: 'paused', partialBytes: 5 * MiB, progress: prog({ bytes: 5 * MiB }) }),
-      bar: { state: 'muted', value: 0, percent: '0%' },
+      bar: { state: 'paused', value: 0, percent: '0%' },
       line: t('job.paused', { bytes: '5.00MB' }),
       body: null,
       primary: ['resume'],
@@ -435,7 +438,7 @@ describe('작업 행 진행 영역 표(patterns.md §3.2): 상태마다 막대·
     {
       name: '중단(앱 종료)도 일시정지 어휘',
       job: job(1, { status: 'interrupted', partialBytes: 5 * MiB, progress: prog() }),
-      bar: { state: 'muted', value: 57, percent: '57%' },
+      bar: { state: 'paused', value: 57, percent: '57%' },
       line: t('job.paused', { bytes: '5.00MB' }),
       body: null,
       primary: ['resume'],
@@ -449,7 +452,7 @@ describe('작업 행 진행 영역 표(patterns.md §3.2): 상태마다 막대·
         progress: prog(),
         error: err('diskFull', { payload: { type: 'path', path: '/v' } }),
       }),
-      bar: { state: 'danger', value: 57, percent: '57%' },
+      bar: { state: 'failed', value: 57, percent: '57%' },
       // 실패 행의 상태 조각은 오류 제목 하나다(행에서는 오류 Notice가 그린다, DC-51 T51.1)
       line: '저장 공간이 부족해요',
       body: null,
@@ -509,22 +512,24 @@ describe('작업 행 진행 영역 표(patterns.md §3.2): 상태마다 막대·
     const bar = barView(j, p);
     if (row.bar === null) expect(bar).toBeNull();
     else {
-      expect(bar).toMatchObject({ value: row.bar.value, percent: row.bar.percent, tone: row.bar.state });
+      expect(bar).toMatchObject({ value: row.bar.value, percent: row.bar.percent, state: row.bar.state });
+      // 줄무늬 필드는 없다(DC-19 ①)
+      expect(bar).not.toHaveProperty('striped');
     }
-    expect(bar?.striped ?? false).toBe(row.striped ?? false);
     const ctx = { ...CTX, waitingSince: row.ctx?.waitingSince };
     expect(statusLine(statusParts(j, p, ctx))).toBe(row.line);
     expect(bodyLine(j, p, { now: CTX.now, base: CTX.base, recovered: row.ctx?.recovered })).toBe(row.body);
     const b = jobButtons(j, p);
     expect(b.primary).toEqual(row.primary);
-    expect(b.cancel ? cancelLabel(j, p).label : null).toBe(row.cancel);
+    expect(b.exit === 'cancel' ? cancelLabel(j, p).label : null).toBe(row.cancel);
   });
 
   it('퍼센트는 늘 100 미만이다(P-6): 완료 행에서만 100%', () => {
     const done = job(1, { status: 'running', progress: prog({ bytes: 4_294_967_296 }) });
     expect(displayPercent(done, done.progress)).toBe(99);
     expect(barView(done, done.progress)?.percent).toBe('99%');
-    expect(barView(done, done.progress)?.valueText).toContain('99퍼센트');
+    // 값을 아는 막대에는 valuetext가 없다(aria-valuenow만, DC-19 ⑤)
+    expect(barView(done, done.progress)?.valueText).toBeNull();
   });
 
   it('퍼센트는 뒤로 가지 않는다(P-4): 바닥보다 작은 값은 바닥을 보인다', () => {
@@ -532,16 +537,15 @@ describe('작업 행 진행 영역 표(patterns.md §3.2): 상태마다 막대·
     expect(barView(j, j.progress)?.percent).toBe('25%');
     expect(barView(j, j.progress, 60)).toMatchObject({ value: 60, percent: '60%' });
     expect(barView(j, j.progress, 10)?.percent).toBe('25%');
-    // 준비 중이면 바닥이 있어도 값이 없다(가짜 퍼센트를 만들지 않는다)
-    expect(barView(job(1, { status: 'running' }), null, 60)).toMatchObject({ value: null, percent: null });
+    // 준비 중이어도 바닥이 있으면 바닥값 확정 막대다(값 모름 → 확정 한 방향, DC-19 ①)
+    expect(barView(job(1, { status: 'running' }), null, 60)).toMatchObject({ value: 60, percent: '60%', valueText: null });
   });
 });
 
 describe('진행 막대', () => {
   it('progressive는 바이트, HLS는 재생 시간 비율', () => {
     const a = job(1, { status: 'running', progress: prog() });
-    expect(barView(a, a.progress)).toMatchObject({ percent: '57%', value: 57, tone: 'accent', striped: false });
-    expect(barView(a, a.progress)?.valueText).toBe('57퍼센트 받았어요. 약 2분 남아요');
+    expect(barView(a, a.progress)).toMatchObject({ percent: '57%', value: 57, state: 'active', valueText: null });
     const h = job(2, { status: 'running', playbackKind: 'liveRewindHls', progress: hlsProg() });
     expect(barView(h, h.progress)?.percent).toBe('21%');
   });
@@ -552,10 +556,35 @@ describe('진행 막대', () => {
     expect(barView(job(1, { status: 'running' }), null)).toMatchObject({ value: null, valueText: t('job.status.resolving') });
   });
 
-  it('링크 갱신은 줄무늬, 멈춤은 회색, 실패(.part 있음)는 빨강', () => {
-    expect(barView(job(1, { status: 'running' }), prog({ phase: 'reresolving' }))?.striped).toBe(true);
-    expect(barView(job(1, { status: 'paused' }), prog())?.tone).toBe('muted');
-    expect(barView(job(1, { status: 'failed', partialBytes: 5 }), prog())?.tone).toBe('danger');
+  it('링크 갱신은 받는 중 확정 막대, 멈춤은 paused, 실패(.part 있음)는 failed(DC-19 ①②)', () => {
+    expect(barView(job(1, { status: 'running' }), prog({ phase: 'reresolving' }))?.state).toBe('active');
+    expect(barView(job(1, { status: 'paused' }), prog())?.state).toBe('paused');
+    expect(barView(job(1, { status: 'failed', partialBytes: 5 }), prog())?.state).toBe('failed');
+  });
+
+  // T19.1 barView 진리표(UI 개편 DC-19)
+  it.each([
+    ['running+resolving, 바닥 0 → 값 모름', job(1, { status: 'running' }), prog({ phase: 'resolving', bytes: 0 }), 0, { value: null, state: 'active' }],
+    ['running+resolving, 바닥 57 → 57 확정', job(1, { status: 'running' }), prog({ phase: 'resolving', bytes: 0 }), 57, { value: 57, state: 'active' }],
+    ['waitingNetwork → max(raw, floor) · active', job(1, { status: 'running' }), prog({ phase: 'waitingNetwork' }), 60, { value: 60, state: 'active' }],
+    ['waitingNetwork raw > floor', job(1, { status: 'running' }), prog({ phase: 'waitingNetwork' }), 10, { value: 57, state: 'active' }],
+    ['reresolving → max(raw, floor) · active', job(1, { status: 'running' }), prog({ phase: 'reresolving' }), 70, { value: 70, state: 'active' }],
+    ['finalizing → 99', job(1, { status: 'running' }), prog({ phase: 'finalizing', bytes: 1 }), 0, { value: 99, state: 'active' }],
+    ['pausing → paused', job(1, { status: 'pausing' }), prog(), 0, { value: 57, state: 'paused' }],
+    ['paused → paused', job(1, { status: 'paused', partialBytes: 5 }), prog(), 0, { value: 57, state: 'paused' }],
+    ['interrupted → paused', job(1, { status: 'interrupted', partialBytes: 5 }), prog(), 0, { value: 57, state: 'paused' }],
+    ['failed(partial > 0) → failed', job(1, { status: 'failed', partialBytes: 5 }), prog(), 0, { value: 57, state: 'failed' }],
+  ] as const)('T19.1 %s', (_n, j, p, floor, want) => {
+    const bar = barView(j, p, floor);
+    expect(bar).toMatchObject(want);
+    expect(Object.keys(bar!)).not.toContain('striped');
+    // valuetext는 값 모름일 때만 상태 낱말이다(⑤)
+    expect(bar!.valueText).toBe(want.value == null ? statusWord(j, p) : null);
+  });
+
+  it('T19.1 failed(partial 0)·live에는 막대가 없다', () => {
+    expect(barView(job(1, { status: 'failed', partialBytes: 0 }), prog())).toBeNull();
+    expect(barView(job(1, { kind: 'live', playbackKind: 'live', status: 'running' }), liveProg())).toBeNull();
   });
 
   it('대기·완료·건너뜀, 진행률 없는 멈춤, .part 없는 실패에는 막대가 없다', () => {
@@ -796,8 +825,8 @@ describe('막힌 작업(A5)', () => {
     const interrupted = job(1, { status: 'interrupted', channelId: C3, partialBytes: 5 });
     expect(jobButtons(interrupted, null, false, 'otherChannel')).toEqual({
       primary: [],
-      cancel: true,
-      menu: ['showTitle', 'copyUrl'],
+      exit: 'cancel',
+      menu: ['copyUrl'],
     });
     const skipped = job(2, { status: 'skipped', channelId: C3 });
     expect(jobButtons(skipped, null, false, 'otherChannel').primary).toEqual(['openFile']);
@@ -817,7 +846,7 @@ describe('막힌 작업(A5)', () => {
 });
 
 describe('jobButtons: 자세히(L1, D51)', () => {
-  it('자세히는 실패이고 detail이 있을 때만, 처음부터 다시 받기 뒤·보고 복사 앞', () => {
+  it('자세히는 실패이고 detail이 있을 때만, 보기 묶음(복사 앞), 처음부터 다시 받기는 지우는 동작이라 맨 뒤(DC-52 ⑤)', () => {
     const q = job(1, { status: 'failed', error: err('qualityNotFound', { payload: { type: 'qualityNotFound', requested: '1080p', available: ['720p'] } }) });
     expect(jobButtons(q, null).menu).toContain('showDetail');
     const none = job(1, { status: 'failed', error: err('qualityNotFound') });
@@ -827,8 +856,8 @@ describe('jobButtons: 자세히(L1, D51)', () => {
     expect(jobButtons(q, null, false, 'otherChannel').menu).toContain('showDetail');
     const disk = job(1, { status: 'failed', partialBytes: 5, error: err('diskFull', { payload: { type: 'path', path: '/v' } }) });
     const m = jobButtons(disk, null).menu;
-    expect(m.indexOf('restartFresh')).toBeLessThan(m.indexOf('showDetail'));
     expect(m.indexOf('showDetail')).toBeLessThan(m.indexOf('copyReport'));
+    expect(m.indexOf('copyReport')).toBeLessThan(m.indexOf('restartFresh'));
   });
 
   it('jobActionLabel(showDetail)은 common.details', () => {
@@ -843,26 +872,6 @@ describe('동작 라벨', () => {
     expect(jobActionLabel('openFolder', 'linux')).toBe(t('platform.other.reveal'));
     expect(jobActionLabel('showTitle', 'linux')).toBe(t('action.showTitle'));
     expect(jobActionLabel('overwrite', 'linux')).toBe(t('action.overwriteAndDownload'));
-  });
-});
-
-describe('동작 아이콘 이름(Lucide 28개 안에 있다)', () => {
-  it('취소는 아이콘이 없다(글자뿐, foundations §9.1)', () => {
-    expect(jobActionIcon('cancel')).toBeUndefined();
-  });
-
-  it('옛 이름(restart·file-play·trash)이 새 이름으로 바뀌었다', () => {
-    expect(jobActionIcon('restartFresh')).toBe('rotate-cw');
-    expect(jobActionIcon('openFile')).toBe('file-video');
-    expect(jobActionIcon('remove')).toBe('trash-2');
-  });
-
-  it('모든 동작의 아이콘이 아이콘 집합에 있다', () => {
-    const all = ['pause', 'resume', 'retry', 'restartFresh', 'openFile', 'openFolder', 'remove', 'copyUrl', 'copyReport'] as const;
-    for (const a of all) {
-      const name = jobActionIcon(a);
-      expect(name && name in ICONS).toBe(true);
-    }
   });
 });
 
@@ -888,10 +897,10 @@ describe('연결 대기·회복·멈춘 지 30일 판단(patterns.md §3.2)', ()
 
   it('연결 대기 문구에는 빨강·오류 어조가 없고 퍼센트는 유지된다', () => {
     const b = barView(waitingJob, waitingJob.progress)!;
-    expect(b.tone).toBe('accent');
-    expect(b.striped).toBe(true);
+    expect(b.state).toBe('active');
     expect(b.percent).toBe('57%');
-    expect(b.valueText).toContain(t('job.phase.waitingNetwork'));
+    // 단계는 상태 줄 글이 가른다(DC-19 ①): 확정 막대라 valuetext가 없다
+    expect(b.valueText).toBeNull();
     const all = line(waitingJob, waitingJob.progress) + t('job.waitingNetwork.body');
     expect(all).not.toMatch(/실패|오류|못했/);
   });
@@ -929,7 +938,7 @@ describe('연결 대기·회복·멈춘 지 30일 판단(patterns.md §3.2)', ()
   it('연결 대기 동작: 일시정지와 취소(취소는 .part가 있어 danger [취소])', () => {
     const b = jobButtons(waitingJob, waitingJob.progress);
     expect(b.primary).toEqual(['pause']);
-    expect(b.cancel).toBe(true);
+    expect(b.exit).toBe('cancel');
   });
 
   it('낭독 낱말: 연결 대기 중', () => {
@@ -970,11 +979,11 @@ describe('생방송 녹화(ADR-0025): 막대·남은 시간 없이 글자만', (
     const j = live();
     const b = jobButtons(j, j.progress);
     expect(b.primary).toEqual(['stop']);
-    expect(b.cancel).toBe(true);
+    expect(b.exit).toBe('cancel');
     expect(jobActionLabel('stop', 'macos')).toBe(t('action.stopRecording'));
     // 준비 중은 취소만, 마무리 중·마치는 중은 없다
     expect(jobButtons(live({ progress: prog({ phase: 'resolving' }) }), prog({ phase: 'resolving' })).primary).toEqual([]);
-    expect(jobButtons(live({ status: 'pausing' }), null)).toEqual({ primary: [], cancel: false, menu: ['showTitle', 'copyUrl'] });
+    expect(jobButtons(live({ status: 'pausing' }), null)).toEqual({ primary: [], exit: null, menu: ['copyUrl'] });
   });
 
   it('Space·Enter는 녹화를 마치지 않는다(되돌릴 수 없는 일이라 버튼으로만)', () => {
@@ -1017,9 +1026,10 @@ describe('생방송 녹화(ADR-0025): 막대·남은 시간 없이 글자만', (
 
     it('재시작으로 끝난 녹화만 [다시 녹화]', () => {
       const restarted = done({ liveEnd: { reason: 'restarted', gaps: 0 } });
-      expect(jobButtons(restarted, null).primary).toEqual(['openFile', 'openFolder', 'recordAgain']);
+      // [다시 녹화]는 조건 동작이라 맨 왼쪽(DC-52 ④)
+      expect(jobButtons(restarted, null).primary).toEqual(['recordAgain', 'openFile', 'openFolder']);
       const missing = done({ liveEnd: { reason: 'restarted', gaps: 0 }, missing: true });
-      expect(jobButtons(missing, null).primary).toEqual(['openFolder', 'recordAgain']);
+      expect(jobButtons(missing, null).primary).toEqual(['recordAgain', 'openFolder']);
       expect(bodyLine(missing, null, CTX)).toBe(t('job.completedMissing.body'));
       expect(statusParts(missing, null, CTX)).toEqual([t('job.completedMissing')]);
       for (const reason of ['ended', 'stopped', 'other'] as const) {
@@ -1027,7 +1037,6 @@ describe('생방송 녹화(ADR-0025): 막대·남은 시간 없이 글자만', (
         expect(jobButtons(j, null).primary, reason).toEqual(['openFile', 'openFolder']);
       }
       expect(jobActionLabel('recordAgain', 'macos')).toBe(t('action.recordAgain'));
-      expect(jobActionIcon('recordAgain')).toBeUndefined();
       expect(enterAction(restarted, jobButtons(restarted, null))).toBe('openFile');
     });
 
@@ -1071,7 +1080,7 @@ describe('생방송 녹화(ADR-0025): 막대·남은 시간 없이 글자만', (
         const j = live({ status, partialBytes, progress: null });
         const b = jobButtons(j, null);
         expect(b.primary, `${status} ${partialBytes}`).toEqual(['recordAgain']);
-        expect(b.cancel).toBe(true);
+        expect(b.exit).toBe('cancel');
       }
     }
     // 일반 작업은 그대로 [이어받기]
@@ -1107,7 +1116,9 @@ describe('생방송 녹화(ADR-0025): 막대·남은 시간 없이 글자만', (
     const bare = live({ status: 'failed', error: err('notLive'), partialBytes: null, progress: null });
     const b = jobButtons(bare, null);
     expect(b.primary).toEqual(['recordAgain']);
-    expect(b.menu).toContain('remove');
+    // 실패 행의 [목록에서 지우기]는 나가기 자리 단추다(DC-52 ⑧)
+    expect(b.exit).toBe('remove');
+    expect(b.menu).not.toContain('remove');
     expect(jobButtons(bare, null).primary).not.toContain('retry');
     const kept = live({ status: 'failed', error: err('notLive'), partialBytes: 1000, progress: null });
     expect(jobButtons(kept, null).primary).toEqual(['resume', 'recordAgain']);
@@ -1248,7 +1259,7 @@ describe('UI 개편 DC-51 T51.1: 상태 9종 × barView·statusParts', () => {
 describe('UI 개편 DC-55 T55.1: ERROR_CODES × place job 오류 동작 = 행 단추', () => {
   const DIAG = ['local', 'service', 'unknown'] as const;
   type ActionsOf = (e: AppError, ctx: ErrorContext) => readonly string[];
-  type ButtonsOf = (...a: Parameters<typeof jobButtons>) => { primary: readonly string[]; menu: readonly string[] };
+  type ButtonsOf = (...a: Parameters<typeof jobButtons>) => { primary: readonly string[]; exit?: string | null; menu: readonly string[] };
   // 행에 보이는 단추로 잇지 않는 동작은 place job 분기에서 빠져 있어야 한다(둘 다 아닌 동작 0). 빠진 동작을 "코드 동작" 꼴로 모은다
   function rowMisses(actionsOf: ActionsOf, buttonsOf: ButtonsOf): string[] {
     const misses: string[] = [];
@@ -1268,7 +1279,7 @@ describe('UI 개편 DC-55 T55.1: ERROR_CODES × place job 오류 동작 = 행 �
                   });
                   const actions = actionsOf(e, { place: 'job', partialBytes, cookiesEnabled, naverCookiesSaved, diagnosis, keptRecording: live && !!partialBytes });
                   const b = buttonsOf(j, null, cookiesEnabled, null, naverCookiesSaved);
-                  const shown = new Set<string>([...b.primary, ...b.menu]);
+                  const shown = new Set<string>([...b.primary, ...b.menu, ...(b.exit ? [b.exit] : [])]);
                   for (const a of actions) if (!shown.has(a)) misses.push(`${code} ${a}`);
                 }
               }
@@ -1289,7 +1300,7 @@ describe('UI 개편 DC-55 T55.1: ERROR_CODES × place job 오류 동작 = 행 �
     const oldButtons: ButtonsOf = (...a) => {
       const b = jobButtons(...a);
       const gone = (x: string) => x !== 'login' && x !== 'openConfigFolder';
-      return { primary: b.primary.filter(gone), menu: b.menu.filter(gone) };
+      return { primary: b.primary.filter(gone), exit: b.exit, menu: b.menu.filter(gone) };
     };
     // M8 전 place job의 diskFull(.part 없음)은 [저장 위치 바꾸기]를 골랐다
     const oldActions: ActionsOf = (e, ctx) =>
@@ -1320,7 +1331,7 @@ describe('UI 개편 DC-55 T55.2: 실패 + 받은 부분', () => {
     expect(bar).not.toBeNull();
     expect(bar!.value).toBe(25);
     expect(bar!.percent).toBe('25%');
-    expect(bar!.tone).toBe('danger');
+    expect(bar!.state).toBe('failed');
   });
   it('.part가 없으면 막대가 없다', () => {
     const j = job(1, { status: 'failed', error: err('network'), partialBytes: null, progress: prog() });
@@ -1331,17 +1342,17 @@ describe('UI 개편 DC-55 T55.2: 실패 + 받은 부분', () => {
 describe('UI 개편 M8b(DC-55 (2) 재시작 경우): 진행률이 없는 멈춘 행은 셸의 받은 양·총량으로 막대를 남긴다', () => {
   const GiB = 1_073_741_824;
   it.each([
-    ['failed', 'danger'],
-    ['paused', 'muted'],
-    ['interrupted', 'muted'],
-  ] as const)('%s + progress 없음 + partialBytes/partialTotalBytes → 막대·퍼센트(%s)', (status, tone) => {
+    ['failed', 'failed'],
+    ['paused', 'paused'],
+    ['interrupted', 'paused'],
+  ] as const)('%s + progress 없음 + partialBytes/partialTotalBytes → 막대·퍼센트(%s)', (status, state) => {
     const j = job(1, { status, error: status === 'failed' ? err('network') : null, progress: null, partialBytes: GiB, partialTotalBytes: 4 * GiB });
     expect(stoppedFraction(j)).toBe(0.25);
     expect(displayPercent(j, null)).toBe(25);
     const bar = barView(j, null, 0);
-    expect(bar).toMatchObject({ value: 25, percent: '25%', tone, striped: false });
-    // aria-valuetext도 같은 정수(DC-57 T57.3)
-    expect(bar!.valueText).toContain('25퍼센트');
+    expect(bar).toMatchObject({ value: 25, percent: '25%', state });
+    // 확정 막대라 valuetext가 없다(aria-valuenow = 화면 정수, DC-19 ⑤·DC-57 T57.3)
+    expect(bar!.valueText).toBeNull();
   });
   it('총량을 모르거나 받은 것이 없으면 지금처럼 막대가 없다', () => {
     expect(barView(job(1, { status: 'paused', partialBytes: GiB, partialTotalBytes: null }), null)).toBeNull();
@@ -1371,5 +1382,273 @@ describe('UI 개편 DC-55 (4): 파일 없는 완료 행의 처음부터 다시 �
     expect(
       jobButtons(job(1, { status: 'completed', missing: true, kind: 'live', playbackKind: 'live' }), null).menu,
     ).not.toContain('restartFresh');
+  });
+});
+
+// ───────────────────────── UI 개편 M17(DC-19·DC-52·DC-53·DC-56) ─────────────────────────
+
+describe('UI 개편 DC-19 ⑥ T19.2: 남은 양 다시 맞춤(감소 0·값 모름으로 돌아감 0)', () => {
+  const G = 1_000_000_000;
+  /** 코어 이벤트 열을 표시 값 열로(jobs.apply의 withPercent와 같은 셈: core·remaining → nextShown) */
+  function run(steps: { bytes: number; total: number }[]) {
+    let shown: number | undefined;
+    let calib: Calib | undefined;
+    const out: { shown: number | undefined; calibrating: boolean }[] = [];
+    for (const s of steps) {
+      const j = job(1, { status: 'running', progress: prog({ bytes: s.bytes, totalBytes: s.total }) });
+      const next = nextShown(shown, calib, displayPercent(j, j.progress), remainingAmount(j, j.progress));
+      shown = next.shown;
+      calib = next.calib;
+      out.push({ shown, calibrating: !!calib });
+    }
+    return out;
+  }
+  const nonDecreasing = (xs: (number | undefined)[]) => xs.every((v, i) => i === 0 || (v ?? 0) >= (xs[i - 1] ?? 0));
+
+  it('[2.47G/4.3G 고정 → 4.3G → 6.0G 재추정]: 감소 0, 99 도달', () => {
+    const steps = [
+      { bytes: 2.47 * G, total: 4.3 * G },
+      { bytes: 2.47 * G, total: 6.0 * G },
+      { bytes: 4.3 * G, total: 6.0 * G },
+      { bytes: 6.0 * G, total: 6.0 * G },
+    ];
+    const r = run(steps);
+    expect(r[0]).toEqual({ shown: 57, calibrating: false });
+    expect(r[1]).toEqual({ shown: 57, calibrating: true });
+    expect(nonDecreasing(r.map((x) => x.shown))).toBe(true);
+    expect(r.at(-1)!.shown).toBe(99);
+  });
+
+  it('[4.3G → 6.0G → 7.5G 두 번 재추정]: R > R₀이면 그 순간 값으로 다시 고정, 감소 0·99 도달', () => {
+    const steps = [
+      { bytes: 2.47 * G, total: 4.3 * G },
+      { bytes: 2.47 * G, total: 6.0 * G },
+      { bytes: 3.5 * G, total: 6.0 * G },
+      { bytes: 3.5 * G, total: 7.5 * G },
+      { bytes: 5.5 * G, total: 7.5 * G },
+      { bytes: 7.5 * G, total: 7.5 * G },
+    ];
+    const r = run(steps);
+    expect(nonDecreasing(r.map((x) => x.shown))).toBe(true);
+    expect(r[3].calibrating).toBe(true);
+    expect(r.at(-1)!.shown).toBe(99);
+  });
+
+  it('[6.0G → 4.3G 줄어듦]: 코어 값이 화면 값 이상으로 돌아오면 보정을 끄고 코어 값', () => {
+    const r = run([
+      { bytes: 2.47 * G, total: 4.3 * G },
+      { bytes: 2.47 * G, total: 6.0 * G },
+      { bytes: 2.6 * G, total: 4.3 * G },
+    ]);
+    expect(nonDecreasing(r.map((x) => x.shown))).toBe(true);
+    expect(r[2]).toEqual({ shown: 60, calibrating: false });
+  });
+
+  it('보정 중 크기 글은 받은 양 한 값(총량 없는 줄 키, "/" 0)', () => {
+    const j = job(1, { status: 'running', progress: prog({ bytes: 2.47 * G, totalBytes: 6.0 * G }) });
+    const calibrating = statusLine(statusParts(j, j.progress, { ...CTX, calibrating: true }));
+    // '받은 양 / 전체'의 ' / '가 없다(속도 단위 MB/s의 '/'는 별개)
+    expect(calibrating).not.toContain(' / ');
+    expect(calibrating.split(' · ')).toHaveLength(4);
+    const plain = statusLine(statusParts(j, j.progress, CTX));
+    expect(plain).toContain(' / ');
+  });
+
+  it('새 실행(대기로 다시 줄 섬)은 바닥·보정을 지운다', () => {
+    let s = fromSnapshot([job(1, { status: 'running', progress: prog({ bytes: 2.47 * G, totalBytes: 4.3 * G }) })]);
+    s = applyEvent(s, { type: 'progress', id: 1, progress: prog({ bytes: 2.47 * G, totalBytes: 6.0 * G }) });
+    expect(s.calib.has(1)).toBe(true);
+    expect(s.percent.get(1)).toBe(57);
+    s = applyEvent(s, { type: 'status', job: job(1, { status: 'queued' }) });
+    expect(s.calib.has(1)).toBe(false);
+    expect(s.percent.has(1)).toBe(false);
+  });
+
+  // M17 리뷰 D2: 셸 requeue(restart = false)는 받은 부분을 남긴 채 대기로 줄 세운다. 바닥이 지워지면 준비 중 막대가 값 모름 무늬로 돌아간다
+  it('이어받기(받은 부분 있는 대기)는 바닥·보정을 남기고, 준비 중 막대는 바닥값 확정이다(① 한 방향)', () => {
+    const paused = job(1, { status: 'paused', progress: null, partialBytes: 3, partialTotalBytes: 4 });
+    let s = fromSnapshot([paused]);
+    expect(s.percent.get(1)).toBe(75);
+    // [이어받기] → 대기(받은 부분 그대로) → 시작(준비 중)
+    s = applyEvent(s, { type: 'status', job: { ...paused, status: 'queued' } });
+    expect(s.percent.get(1)).toBe(75);
+    const running = job(1, { status: 'running', progress: prog({ phase: 'resolving', bytes: 0, totalBytes: null }) });
+    s = applyEvent(s, { type: 'status', job: running });
+    const bar = barView(running, s.progress.get(1), s.percent.get(1));
+    expect(bar?.value).toBe(75);
+    expect(bar?.percent).toBe('75%');
+    expect(bar?.valueText).toBeNull();
+  });
+
+  it('보정 중 이어받기도 보정 상태를 남긴다', () => {
+    let s = fromSnapshot([job(1, { status: 'running', progress: prog({ bytes: 2.47 * G, totalBytes: 4.3 * G }) })]);
+    s = applyEvent(s, { type: 'progress', id: 1, progress: prog({ bytes: 2.47 * G, totalBytes: 6.0 * G }) });
+    const calib = s.calib.get(1);
+    expect(calib).toBeDefined();
+    s = applyEvent(s, { type: 'status', job: job(1, { status: 'queued', partialBytes: 2.47 * G }) });
+    expect(s.calib.get(1)).toBe(calib);
+    expect(s.percent.get(1)).toBe(57);
+  });
+
+  it('처음부터 다시 받기(받은 부분 0으로 대기)는 이어받기 뒤에도 바닥을 지운다', () => {
+    let s = fromSnapshot([job(1, { status: 'paused', progress: null, partialBytes: 3, partialTotalBytes: 4 })]);
+    s = applyEvent(s, { type: 'status', job: job(1, { status: 'queued', partialBytes: 0 }) });
+    expect(s.percent.has(1)).toBe(false);
+    const running = job(1, { status: 'running', progress: prog({ phase: 'resolving', bytes: 0, totalBytes: null }) });
+    s = applyEvent(s, { type: 'status', job: running });
+    expect(barView(running, s.progress.get(1), s.percent.get(1) ?? 0)?.value).toBeNull();
+  });
+});
+
+describe('UI 개편 DC-19 ⑦ T19.3: 녹화 행 놓친 조각 풀이(본문 줄)', () => {
+  const live = (over: Partial<ProgressDto> = {}) => {
+    const p = liveProg(over);
+    return [job(1, { kind: 'live', playbackKind: 'live', status: 'running', progress: p }), p] as const;
+  };
+  it('놓친 조각 ≥ 1일 때만 풀이 한 줄, 0이면 없음', () => {
+    const [a, pa] = live({ liveGaps: 2 });
+    expect(bodyLine(a, pa)).toBe(t('job.live.gaps.help'));
+    const [b, pb] = live({ liveGaps: 0 });
+    expect(bodyLine(b, pb)).toBeNull();
+  });
+  it('우선순위: 연결 대기 다음, 회복 직후 앞', () => {
+    const [w, pw] = live({ liveGaps: 2, phase: 'waitingNetwork' });
+    expect(bodyLine(w, pw)).toBe(t('job.waitingNetwork.body'));
+    const [r, pr] = live({ liveGaps: 2 });
+    expect(bodyLine(r, pr, { recovered: true })).toBe(t('job.live.gaps.help'));
+    const [r0, pr0] = live({ liveGaps: 0 });
+    expect(bodyLine(r0, pr0, { recovered: true })).toBe(t('job.recovered.body'));
+  });
+});
+
+describe('UI 개편 DC-52 T52.1·T52.2: 동작 줄 정적 표 전수', () => {
+  const STATUSES: JobStatus[] = ['queued', 'running', 'pausing', 'paused', 'interrupted', 'failed', 'completed', 'skipped'];
+  const PHASES = [null, 'resolving', 'downloading', 'waitingNetwork', 'reresolving', 'finalizing'] as const;
+  function* cases() {
+    for (const status of STATUSES)
+      for (const live of [false, true])
+        for (const partialBytes of [null, 1024])
+          for (const phase of status === 'running' ? PHASES : [null])
+            for (const block of [null, 'otherChannel'] as const)
+              for (const code of status === 'failed' ? ERROR_CODES : [null])
+                for (const restarted of status === 'completed' && live ? [false, true] : [false])
+                  for (const missing of status === 'completed' ? [false, true] : [false])
+                    for (const truncated of [false, true]) {
+                      const p = phase ? (live ? liveProg({ phase }) : prog({ phase })) : null;
+                      const j = job(1, {
+                        status,
+                        partialBytes,
+                        progress: p,
+                        error: code ? err(code) : null,
+                        missing,
+                        liveEnd: restarted ? { reason: 'restarted', gaps: 0 } : null,
+                        ...(live ? { kind: 'live', playbackKind: 'live' } : {}),
+                      });
+                      yield { name: `${status}/${live ? 'live' : 'vod'}/${partialBytes ?? 0}/${phase}/${block}/${code}/${restarted}/${missing}/${truncated}`, j, p, block, truncated, status, live, partialBytes };
+                    }
+  }
+
+  it('글자 단추 ≤ 3 + 나가기 ≤ 1, remove는 나가기 자리만, 실패 행 [목록에서 지우기] 단추 1·메뉴 0, 순서·메뉴 순서·톤', () => {
+    let n = 0;
+    for (const c of cases()) {
+      n++;
+      const b = jobButtons(c.j, c.p, false, c.block, false, undefined, c.truncated);
+      expect(b.primary.length, c.name).toBeLessThanOrEqual(3);
+      expect(b.primary, c.name).not.toContain('remove');
+      expect(b.primary, c.name).not.toContain('cancel');
+      if (c.status === 'failed') {
+        expect(b.exit, c.name).toBe('remove');
+        expect(b.menu, c.name).not.toContain('remove');
+      }
+      // 조건 동작 [다시 녹화](완료 행)는 맨 왼쪽(④)
+      if (c.status === 'completed' && b.primary.includes('recordAgain')) expect(b.primary[0], c.name).toBe('recordAgain');
+      // 생방송 받는 중: [녹화 마치기]는 ⋯ 밖, [취소]와 같은 줄·앞(R69-2)
+      if (b.primary.includes('stop')) expect(b.exit, c.name).toBe('cancel');
+      // 메뉴: 보기 → 복사 → 지우는 동작(⑤), 행 단추와 겹침 0
+      const rank = (a: string) => (['showTitle', 'showDetail'].includes(a) ? 0 : ['copyUrl', 'copyReport'].includes(a) ? 1 : 2);
+      expect(b.menu.map(rank), c.name).toEqual([...b.menu.map(rank)].sort());
+      expect(b.menu.filter((a) => MENU_DESTRUCTIVE.includes(a)).every((a, i, all) => b.menu.indexOf(a) === b.menu.length - all.length + i), c.name).toBe(true);
+      for (const a of b.menu) expect(b.primary, c.name).not.toContain(a);
+      // 제목 전체 보기는 잘렸을 때만(DC-56 R56-2, T56.1)
+      expect(b.menu.includes('showTitle'), c.name).toBe(c.truncated);
+    }
+    expect(n).toBeGreaterThan(500);
+  });
+
+  it('동작 줄 갈래(T52.5): 앞 묶음은 조건 동작(완료 녹화 [다시 녹화])뿐, 고정 동작은 순서째 끝 묶음, 이어 붙이면 primary', () => {
+    for (const c of cases()) {
+      const b = jobButtons(c.j, c.p, false, c.block, false, undefined, c.truncated);
+      const g = actionGroups(c.j, b);
+      expect([...g.lead, ...g.fixed], c.name).toEqual(b.primary);
+      expect(g.lead, c.name).toEqual(c.status === 'completed' && b.primary.includes('recordAgain') ? ['recordAgain'] : []);
+    }
+    // 같은 상태의 고정 동작 목록은 조건 동작 유무와 상관없이 같다(완료 녹화: [열기][폴더에서 보기])
+    const restarted = job(1, { status: 'completed', kind: 'live', playbackKind: 'live', liveEnd: { reason: 'restarted', gaps: 0 } });
+    const ended = job(2, { status: 'completed', kind: 'live', playbackKind: 'live', liveEnd: { reason: 'ended', gaps: 0 } });
+    expect(actionGroups(restarted, jobButtons(restarted, null))).toEqual({ lead: ['recordAgain'], fixed: ['openFile', 'openFolder'] });
+    expect(actionGroups(ended, jobButtons(ended, null)).fixed).toEqual(['openFile', 'openFolder']);
+    // 실패 행은 오류 표가 고른 동작 전부가 고정 동작이다: [이어받기][폴더에서 보기]가 갈라지지 않는다
+    const locked = job(3, { status: 'failed', error: err('fileLocked') });
+    const g = actionGroups(locked, jobButtons(locked, null));
+    expect(g.lead).toEqual([]);
+    expect(g.fixed).toEqual(jobButtons(locked, null).primary);
+    // 일시정지된 생방송(영상 조각 없음)의 [다시 녹화]는 그 상태의 고정 동작이다
+    const pausedLive = job(4, { status: 'paused', kind: 'live', playbackKind: 'live' });
+    expect(actionGroups(pausedLive, jobButtons(pausedLive, null))).toEqual({ lead: [], fixed: ['recordAgain'] });
+  });
+
+  it('톤 표(⑦): [처음부터 다시 받기]만 danger, 나머지 neutral', () => {
+    const all: JobAction[] = ['pause', 'stop', 'resume', 'retry', 'restartFresh', 'cancel', 'openFile', 'openFolder', 'remove', 'copyUrl', 'copyReport', 'reresolve', 'recordAgain', 'overwrite', 'showTitle', 'showDetail', 'login', 'openConfigFolder'];
+    expect(all.filter((a) => jobActionTone(a) === 'danger')).toEqual(['restartFresh']);
+    expect(MENU_DESTRUCTIVE).toEqual(['restartFresh', 'remove']);
+  });
+
+  it('Delete는 나가기 동작(실패 행은 [목록에서 지우기]와 같다, ⑧)', () => {
+    const f = job(1, { status: 'failed', error: err('network') });
+    expect(deleteAction(f, jobButtons(f, null))).toBe('remove');
+  });
+});
+
+describe('UI 개편 DC-53 T53.1~T53.3: 그룹·대기 순서·접힘', () => {
+  it('T53.1 같은 jobs에 순서 배열만 바꾸면 대기 순서만 바뀐다, 0번째 행이 곧 시작, 다른 그룹은 최신 위', () => {
+    const list = [
+      job(1, { createdAt: 10 }),
+      job(2, { createdAt: 30 }),
+      job(3, { createdAt: 20 }),
+      job(4, { status: 'completed', createdAt: 5 }),
+      job(5, { status: 'completed', createdAt: 50 }),
+    ];
+    const a = groupJobs(list, [2, 1, 3]);
+    const b = groupJobs(list, [3, 2, 1]);
+    const q = (g: ReturnType<typeof groupJobs>) => g.find((x) => x.id === 'queued')!.jobs.map((j) => j.id);
+    expect(q(a)).toEqual([2, 1, 3]);
+    expect(q(b)).toEqual([3, 2, 1]);
+    expect(a.find((x) => x.id === 'finished')!.jobs.map((j) => j.id)).toEqual([5, 4]);
+    expect(b.find((x) => x.id === 'finished')).toEqual(a.find((x) => x.id === 'finished'));
+    // 보이는 순서와 행이 말하는 순번이 같다
+    const order = [3, 2, 1];
+    q(b).forEach((id, i) => {
+      expect(statusParts(list.find((j) => j.id === id)!, null, { ahead: queueAhead(order, id) })).toEqual([i === 0 ? t('job.queuedNext') : t('job.queued', { n: String(i) })]);
+    });
+  });
+
+  it('T53.2 그룹 넷과 순서 불변, failed는 받다 만, 빈 그룹 0', () => {
+    const list = [job(1, { status: 'failed' }), job(2, { status: 'completed' })];
+    const g = groupJobs(list);
+    expect(g.map((x) => x.id)).toEqual(['stopped', 'finished']);
+    expect(groupJobs([]).length).toBe(0);
+  });
+
+  it.each([
+    [10, false, 0],
+    [11, true, 6],
+    [12, true, 7],
+  ])('T53.3 완료 %i개: 접을 수 있음 %s, 숨은 개수 %i(열리면 0)', (n, foldable, hidden) => {
+    const list = Array.from({ length: n }, (_, i) => job(i + 1, { status: 'completed', createdAt: i }));
+    const g = groupJobs(list)[0];
+    expect(g.foldable).toBe(foldable);
+    expect(hiddenCount(g, false)).toBe(hidden);
+    expect(hiddenCount(g, true)).toBe(0);
+    expect(n >= COMPLETED_FOLD_AT).toBe(foldable);
   });
 });

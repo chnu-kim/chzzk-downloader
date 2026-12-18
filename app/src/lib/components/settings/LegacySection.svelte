@@ -1,10 +1,13 @@
 <script lang="ts">
   // 이전 버전(patterns.md §14.4): 폴더를 골라 예전 명령줄 버전의 설정·최근 VOD를 가져온다. 경고(평문 쿠키 등)는
   // 사용자가 행동해야 하는 내용이라 토스트가 아니라 여기 Notice로 남긴다(patterns.md §1.2).
+  import { onDestroy } from 'svelte';
   import * as api from '../../api';
   import type { AppError } from '../../bindings';
   import { errorCopy } from '../../copy/errors';
   import { t } from '../../copy/ko';
+  import { CopiedLabel } from '../../copyFeedback.svelte';
+  import { noticeHelp, reportActions } from '../../help';
   import { settings } from '../../stores/settings.svelte';
   import { toasts } from '../../stores/toast.svelte';
   import Button from '../ui/Button.svelte';
@@ -16,6 +19,14 @@
   let busy = $state(false);
   let error = $state<AppError | null>(null);
   const errCopy = $derived(error ? errorCopy(error, { place: 'other' }) : null);
+  // 관리자에게 보내는 갈래(DC-27): [문제 보고용 정보 복사] + L2 report 링크(M12 리뷰 D2). 오류가 바뀌면 라벨을 되돌린다
+  const reportCopied = new CopiedLabel();
+  onDestroy(() => reportCopied.dispose());
+  $effect(() => {
+    void error;
+    reportCopied.reset();
+  });
+  const errActions = $derived(reportActions(errCopy, error, settings.info, reportCopied));
   const last = $derived(settings.dto?.importedFrom ?? null);
 
   async function pick() {
@@ -49,7 +60,7 @@
   {#if errCopy}
     <div class="row">
       <div class="slot">
-        <Notice tone="danger" title={errCopy.title} details={errCopy.detail ? errorDetails : undefined}>
+        <Notice tone="danger" title={errCopy.title} actions={errActions} help={noticeHelp(errCopy.helpId)} details={errCopy.detail ? errorDetails : undefined}>
           {#if errCopy.body}<p class="msg">{errCopy.body}</p>{/if}
         </Notice>
       </div>

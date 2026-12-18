@@ -100,3 +100,12 @@ export function applyAllow(f: Finding, scene: string, cond: string): Finding {
   );
   return hit ? { ...f, allowed: hit.reason } : f;
 }
+
+/** axe best-practice `heading-order`를 더 켜는 장면(UI 개편 DC-23 T23.4: 빈 상태 panel 제목 단계 = 담은 섹션 + 1) */
+export const HEADING_ORDER_SCENES = ['home-first', 'home-cleared'];
+
+/**
+ * 카드·불러오는 중·불러오기 오류가 떠 있고 목록이 빈 장면: 빈 상태는 (b) inline 한 줄이고 3단계(ol.steps)가 없어야 한다
+ * (UI 개편 DC-23 23-2 (b), T23.6). 장면 단언 layout/empty-kind
+ */
+export const EMPTY_B_SCENES = ['card-watch-idle', 'card-worst', 'home-loading'];

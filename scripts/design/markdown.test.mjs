@@ -181,3 +181,12 @@ test('linkErrors: 경로 표와 앵커 표로 확인하고 #id는 자기 장을 
   assert.match(errs[0], /a\.md:4: 사이트에 없는 경로다: \/nope/);
   assert.match(errs[1], /a\.md:5: \/help에 #z 앵커가 없다/);
 });
+
+// UI 개편 DC-27: 도움말 원천은 주제 안 절 h3만 쓴다(주제 제목 h2는 렌더러가 붙인다). h2·절 제목 끔은 그대로 거부한다
+test("headings 'h3': ###만 허용하고 ##는 거부, h2 없이도 ###를 쓴다, false면 둘 다 거부", () => {
+  const r = parse('# 주제\n\n문단.\n\n### 관리자 연락처 {#x-contact}\n\n본문.\n', { headings: 'h3' });
+  assert.deepEqual(r.blocks.slice(1), [{ t: 'h3', id: 'x-contact', text: '관리자 연락처' }, { t: 'p', c: ['본문.'] }]);
+  assert.deepEqual(r.ids, ['x-contact']);
+  throws('# 주제\n\n## 절 {#a}\n\n문단.\n', /### 만 쓴다/, { headings: 'h3' });
+  throws('# 주제\n\n### 절 {#a}\n\n문단.\n', /절 제목을 쓰지 않는다/, { headings: false });
+});

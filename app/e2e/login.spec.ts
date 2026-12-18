@@ -327,7 +327,7 @@ const panelIndex = (page: import('@playwright/test').Page, sel: string) =>
     return el ? [...panel.children].findIndex((k) => k === el || k.contains(el)) : -1;
   }, sel);
 
-test('T84.8: 거부 네 화면의 DOM 순서(제목 → 본문 → 채널 행 → 힌트 → [차단: 조건 문장] → 단추 묶음 → [나머지: 다른 계정 줄]), 채널 행 1', async ({ app }) => {
+test('T84.8·T27.2: 거부 네 화면의 DOM 순서(제목 → 본문 → 채널 행 → 힌트 → 도움말 링크 → [차단: 조건 문장] → 단추 묶음 → [나머지: 다른 계정 줄]), 채널 행 1', async ({ app }) => {
   const { page } = app;
   await app.open({ auth: auth({ state: 'denied', channelName: '테스트 채널' }) });
   const screens = [
@@ -353,8 +353,10 @@ test('T84.8: 거부 네 화면의 DOM 순서(제목 → 본문 → 채널 행 �
           hint: hint ? text(hint) : null,
           cond: text(cond),
           buttons: at((k) => k.classList.contains('buttons')),
+          // L2 도움말 링크(UI 개편 DC-27): 네 화면 같은 자리
+          help: at((k) => k.hasAttribute('data-login-help')),
           // 다른 계정 줄: 안내 문장 뒤 sm 단추 줄
-          other: at((k) => k.classList.contains('link') && !!k.querySelector('.btn')),
+          other: at((k) => k.classList.contains('link') && !k.hasAttribute('data-login-help') && !!k.querySelector('.btn')),
         };
       },
       { body: t(sc.body), row: channelRow('테스트 채널')!, hint: sc.hint ? t(sc.hint) : null, cond: t('auth.otherAccount.help') },
@@ -364,7 +366,8 @@ test('T84.8: 거부 네 화면의 DOM 순서(제목 → 본문 → 채널 행 �
     expect(order.body, where).toBeGreaterThan(order.head);
     expect(order.row, where).toBeGreaterThan(order.body);
     if (order.hint !== null) expect(order.hint, where).toBeGreaterThan(order.row);
-    const before = order.hint ?? order.row;
+    expect(order.help, where).toBe((order.hint ?? order.row) + 1);
+    const before = order.help;
     if (sc.blocked) {
       expect(order.cond, where).toBe(before + 1);
       expect(order.buttons, where).toBe(order.cond + 1);

@@ -5,11 +5,12 @@
   import { onDestroy, tick } from 'svelte';
   import * as api from '../api';
   import { loginScreen } from '../auth';
-  import { errorCopy, toAppError } from '../copy/errors';
+  import { errorCopy, helpLinkLabel, toAppError } from '../copy/errors';
   import { t } from '../copy/ko';
   import CopyLabel from '../components/app/CopyLabel.svelte';
   import Button from '../components/ui/Button.svelte';
   import { CopiedLabel } from '../copyFeedback.svelte';
+  import { openHelp } from '../help';
   import Link from '../components/ui/Link.svelte';
   import Icon from '../components/ui/Icon.svelte';
   import Notice from '../components/ui/Notice.svelte';
@@ -99,9 +100,9 @@
 
 {#if screen}
   <div class="login">
-    <section class="surface panel" aria-labelledby="login-title">
+    <section class="surface panel" aria-labelledby="login-title" data-login-state={status?.state}>
       <div class="head">
-        <h2 id="login-title" class="title" tabindex="-1" data-focus-container data-view-heading>
+        <h2 id="login-title" class="title" tabindex="-1" data-focus-container data-view-heading data-login-part="title">
           {#if screen.problem}<span class="alert"><Icon name="circle-x" /></span>{/if}
           <!-- 제목 글자가 상태를 말한다(Spinner는 글자가 없다, aria-hidden). 회전은 SPINNER_STOP_MS 뒤 멈추고 호가 남는다(DC-83 83-1·DC-84 ⑩).
                대기는 지연 없이, 새 대기(기한이 바뀜)면 다시 돈다. 확인 중은 300ms 지연 뒤(patterns.md §2.2).
@@ -147,9 +148,17 @@
         </div>
         <p class="help">{t('auth.pending.sameDevice')}</p>
       {:else}
-        {#if screen.body}<p class="body" role={screen.problem ? 'alert' : undefined}>{screen.body}</p>{/if}
-        {#if screen.channelRow}<p class="help">{screen.channelRow}</p>{/if}
-        {#if screen.hint}<p class="help">{screen.hint}</p>{/if}
+        <!-- data-login-part: 거부 네 화면의 상대 순서(제목 → 본문 → 채널 행 → 힌트 → 도움말 링크 → [조건] → 단추 묶음 → [다른 계정 줄])를
+             하네스 help/consistent-order가 잰다(DC-27 T27.4·DC-84 ③) -->
+        {#if screen.body}<p class="body" role={screen.problem ? 'alert' : undefined} data-login-part="body">{screen.body}</p>{/if}
+        {#if screen.channelRow}<p class="help" data-login-part="channel">{screen.channelRow}</p>{/if}
+        {#if screen.hint}<p class="help" data-login-part="hint">{screen.hint}</p>{/if}
+        {#if screen.help}
+          <!-- 같은 화면 안 다음 행동(UI 개편 DC-27): 거부 네 화면 모두 힌트 다음·[차단: 조건 문장]·단추 묶음 앞의 같은 자리(DC-84 ③, 3.2.6) -->
+          <div class="link" data-login-help="" data-login-part="help">
+            <Link variant="web" onclick={() => screen?.help && void openHelp(screen.help)} label={helpLinkLabel(screen.help)} />
+          </div>
+        {/if}
         {#if idle}
           <!-- 비공식 고지: 받는 것·받지 않는 것: 끊는 길이 스크롤 없이 720×520 안에 든다 -->
           <Notice tone="info">{t('notice.short')}</Notice>
@@ -157,12 +166,12 @@
         {/if}
         {#if screen.otherAccount === 'condition'}
           <!-- 차단: 조건 문장은 단추 묶음 바로 앞이고 채운 단추가 이 문장으로 설명된다(DC-84 ①③) -->
-          <p class="help" id={conditionId}>{t('auth.otherAccount.help')}</p>
+          <p class="help" id={conditionId} data-login-part="condition">{t('auth.otherAccount.help')}</p>
         {/if}
         {#if screen.buttons.length > 0}
           <!-- 처음 로그인의 주 버튼은 전폭(stack)이라 fit-row를 두지 않는다: 아주 크게 320에서 라벨이 안쪽 여백에 1~2px 닿을 뿐인데
                줄을 바꾸면 두 줄 단추가 된다(테두리 밖으로 나가는 것은 fit-row 줄의 secondary다, M2 리뷰 D3) -->
-          <div class={['buttons', idle ? 'stack' : 'fit-row']}>
+          <div class={['buttons', idle ? 'stack' : 'fit-row']} data-login-part="buttons">
             {#each screen.buttons as b (b.action + b.label)}
               {#if b.variant === 'primary'}
                 <Button
@@ -192,7 +201,7 @@
 
       {#if screen.otherAccount === 'link'}
         <!-- 완결 문장 하나 + 따로 선 단추(로그인 동작이라 링크가 아니다, DC-14 14.1·DC-15. 단추 글자가 문장의 일부가 되지 않는다, content.md §2) -->
-        <p class="help">{t('auth.otherAccount.help')}</p>
+        <p class="help" data-login-part="other">{t('auth.otherAccount.help')}</p>
         <div class="link fit-row">
           <Button size="sm" disabled={auth.isBusy('login')} onclick={() => run('login')}>
             {t('auth.otherAccount')}

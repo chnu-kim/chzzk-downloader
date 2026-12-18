@@ -354,8 +354,11 @@ const NAMED_COLORS = new Set(
     'aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen'
   ).split(' '),
 );
-/** DL8 예외: forced 블록 안에서 `forced-color-adjust: none`을 둘 수 있는 선택자(design/ui.css만). 받침(backplate)을 없앨 글자 상자뿐(DC-11 ①, AD-30) */
-const FORCED_ADJUST_SELECTORS = new Set(['.btn-label']);
+/**
+ * DL8 예외: forced 블록 안에서 `forced-color-adjust: none`을 둘 수 있는 선택자(design/ui.css만). 받침(backplate)을 없앨 글자 상자(DC-11 ①, AD-30)와
+ * 값 모름 진행 막대 무늬(UI 개편 DC-19 ④: 강제 색이 사선 무늬를 지우지 않게 시스템 색 CanvasText 줄·Canvas 바탕으로 그린다)
+ */
+const FORCED_ADJUST_SELECTORS = new Set(['.btn-label', '.progress:not([aria-valuenow]) > .fill']);
 /** CSS 시스템 색 키워드(DL16) */
 const SYSTEM_COLOR_RE = /\b(?:Canvas|CanvasText|LinkText|VisitedText|ActiveText|ButtonFace|ButtonText|ButtonBorder|Field|FieldText|Highlight|HighlightText|SelectedItem|SelectedItemText|Mark|MarkText|GrayText|AccentColor|AccentColorText)\b/;
 /** 색 이름 낱말을 볼 속성(다른 속성의 값 낱말이 색 이름과 겹치는 오탐을 피한다). */

@@ -1,17 +1,18 @@
 <script lang="ts">
   // 진행 막대(docs/design/system/components.md §2.20). 앱 전용.
-  // 채움은 ui.css가 scaleX(var(--p))로 그린다. --p는 style: 디렉티브로만 쓴다(CSP style-src 'self').
+  // 모양은 둘(UI 개편 DC-19 ①): 값을 아는 막대(채움 폭 = --p) / 값을 모르는 막대(움직이지 않는 사선 무늬, 폭 전체).
+  // 채움 색은 작업 상태(state)다. --p는 style: 디렉티브로만 쓴다(CSP style-src 'self').
   import type { HTMLAttributes } from 'svelte/elements';
   import type { NameProps, ProgressState } from './vocab';
 
   type Props = Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'role'> &
     NameProps & {
-      /** 0~100(소수는 내림). null이면 총량을 모른다(aria-valuenow 생략, 줄무늬) */
+      /** 0~100(소수는 내림). null이면 값을 모른다(aria-valuenow 생략, 정지 사선 무늬) */
       value: number | null;
       state?: ProgressState;
       /**
-       * 스크린 리더가 읽을 완결 문장. 값을 알고 이름(진행 글)이 이미 그 값을 말하면 빼도 된다(업데이트 배너, UI 개편 DC-64 T64.2:
-       * 값 앎 → valuetext 없음, 값 모름 → 화면 글)
+       * 값을 모를 때 스크린 리더가 읽을 상태 낱말(DC-19 ⑤). 값을 아는 막대에는 붙이지 않는다:
+       * 그때는 `aria-valuenow`(화면 퍼센트 정수)만 읽힌다
        */
       valuetext?: string;
     };
@@ -44,7 +45,7 @@
   aria-valuemin="0"
   aria-valuemax="100"
   aria-valuenow={percent ?? undefined}
-  aria-valuetext={valuetext}
+  aria-valuetext={percent == null ? valuetext : undefined}
   aria-label={label}
   aria-labelledby={labelledby}
 >

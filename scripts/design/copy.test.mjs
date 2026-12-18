@@ -24,6 +24,8 @@ import {
   toastTargetIssues,
   TOAST_TARGET_TEST,
   engineFixViolations,
+  loginPairIssues,
+  rustStrings,
 } from './copy.mjs';
 
 const REAL_TERMS = readFileSync(join(ROOT, 'design/copy/terms.json'), 'utf8');
@@ -599,4 +601,57 @@ test('엔진 경고 Linux 문장(DC-66 T66.2): apt·dnf·pacman·zypper·sudo가
   assert.equal(engineFixViolations(deck('업데이트하는 방법은 도움말에 있어요.')).length, 0);
   const real = deckEntries(readFileSync(join(ROOT, 'app/src/lib/copy/ko.ts'), 'utf8'));
   assert.equal(engineFixViolations({ rel: 'ko.ts', entries: real }).length, 0);
+});
+
+// UI 개편 DC-28 T28.1: term/login-pair(DC14). 쿠키 기능 = "네이버 로그인 정보", 앱 로그인 = "로그인"·"로그인 상태".
+// 범위는 앱 deck·Worker deck·help 원천·Rust 문자열 리터럴이고 허용은 키 이름·파일 경로로만 한다
+test('DC14 term/login-pair: 글자 규칙(단독 "로그인 정보"·"정보" 없는 "네이버 로그인")', () => {
+  assert.equal(loginPairIssues('로그인 정보를 저장하는 중이에요.').length, 1);
+  assert.equal(loginPairIssues('네이버 로그인이 필요한 영상이에요').length, 1);
+  assert.deepEqual(loginPairIssues('네이버 로그인 정보가 필요한 영상이에요'), []);
+  assert.deepEqual(loginPairIssues('성인 인증한 네이버 로그인 정보가 필요한 영상이에요'), []);
+  assert.deepEqual(loginPairIssues('로그인 상태를 지우지 못했습니다'), []);
+  assert.deepEqual(loginPairIssues('브라우저에서 네이버에 다시 로그인한 뒤'), []);
+});
+
+test('DC14 term/login-pair: 앱 deck·errors·Worker deck·help·Rust 리터럴을 보고, 허용 키·파일은 건너뛴다', () => {
+  const bad = {
+    ...ko("  'auth.x.body': '설명이에요',\n  'cookie.x.body': '로그인 정보를 넣어 주세요.',"),
+    'app/src/lib/copy/errors.ts': "export function f() { return copy('네이버 로그인이 필요한 영상이에요', '', []); }\n",
+    'worker/src/http/copy.ts': "export const COPY = {\n  contact: '채널 이름이나 로그인 정보가 들어가지 않습니다.',\n} as const;\n",
+    'help/report.md': '# 문제를 보고할 때\n\n채널 이름이나 로그인 정보는 들어가지 않습니다.\n',
+    'crates/shell/src/cli/copy.rs': '// 로그인 정보(주석은 보지 않는다)\npub const A: &str = "로그인 정보를 저장하는 중이에요.";\npub const C: char = \'"\';\npub const B: &str = r#"네이버 로그인 정보"#;\n',
+  };
+  const v = run(bad).filter((x) => x.rule === 'DC14');
+  assert.deepEqual(v.map((x) => x.file).sort(), ['app/src/lib/copy/errors.ts', 'app/src/lib/copy/ko.ts', 'crates/shell/src/cli/copy.rs', 'help/report.md', 'worker/src/http/copy.ts']);
+  const rs = v.find((x) => x.file.endsWith('.rs'));
+  assert.equal(rs.line, 2);
+  assert.match(rs.msg, /term\/login-pair/);
+  // 허용: 키 이름과 파일 경로로만
+  const terms = JSON.parse(REAL_TERMS);
+  terms.loginPair = {
+    keys: [{ key: 'cookie.x.body', reason: '시험용 허용 키' }],
+    files: [{ file: 'crates/shell/src/cli/copy.rs', reason: '시험용 허용 파일' }],
+  };
+  const v2 = run({ ...bad, 'design/copy/terms.json': JSON.stringify(terms) }).filter((x) => x.rule === 'DC14');
+  assert.deepEqual(v2.map((x) => x.file).sort(), ['app/src/lib/copy/errors.ts', 'help/report.md', 'worker/src/http/copy.ts']);
+});
+
+// M12 리뷰 D4: Worker가 /docs로 내보내는 웹 문서(site/docs)도 'Worker 사용자 문구'다. 법률 원천(site/legal)은 용어 층이 달라 보지 않는다
+test('DC14 term/login-pair: site/docs는 보고 site/legal은 건너뛴다', () => {
+  const bad = {
+    'site/docs/account.md': '# 계정\n\n복사한 내용에는 채널 이름이나 로그인 정보가 들어가지 않습니다.\n',
+    'site/legal/terms.md': '# 이용약관\n\n다른 사람의 로그인 정보를 쓰는 행위\n',
+  };
+  const v = run(bad).filter((x) => x.rule === 'DC14');
+  assert.deepEqual(v.map((x) => [x.file, x.line]), [['site/docs/account.md', 3]]);
+});
+
+test('DC14 rustStrings: 일반·raw·이어진 문자열과 줄 번호, 주석·문자 리터럴은 빼낸다', () => {
+  const src = 'let a = "하나";\n// "주석"\nlet b = r#"둘 "따옴표""#;\nlet c = \'"\';\nlet d = "셋\\\n    넷";\n/* "블록" */ let e = "다섯";\n';
+  assert.deepEqual(rustStrings(src).map((s) => [s.line, s.v]), [[1, '하나'], [3, '둘 "따옴표"'], [5, '셋넷'], [7, '다섯']]);
+});
+
+test('저장소: DC14 위반 0(적용 전 세 자리 — 명령줄 FINISHING_REFRESH, 로그아웃 실패 원문, 도움말 끝 문단 — 를 고친 뒤 켰다)', () => {
+  assert.deepEqual(check(ROOT, { checkRefs: false }).filter((x) => x.rule === 'DC14'), []);
 });

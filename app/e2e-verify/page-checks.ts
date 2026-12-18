@@ -45,10 +45,16 @@ export type CheckId =
   // UI 개편 M16(DC-46·DC-42): 타임라인 자리(눈금 줄·위치선 머리·화면 밖 칩·손잡이 겹침)와 구간 끝 표기
   | 'timeline'
   | 'range'
-  // UI 개편 M9b(개정 13 ①): 열린 메뉴 항목 가림
+  // UI 개편 M9b(개정 13 ①): 열린 메뉴 항목 가림. M17h(DC-22): 메뉴 글자 시작
   | 'menu'
   // UI 개편 M14(DC-04 T04.9): 같은 문구가 화면에 둘 이상 보임
-  | 'copy';
+  | 'copy'
+  // UI 개편 M12(DC-27): 거부 화면의 도움말 링크 자리
+  | 'help'
+  // UI 개편 M17h(DC-22·DC-52·DC-56): 닫힌 펼침, 강제 색 이중선, 작업 행 동작 자리·제목 메뉴
+  | 'disclosure'
+  | 'forced'
+  | 'row';
 
 export interface Finding {
   check: CheckId;

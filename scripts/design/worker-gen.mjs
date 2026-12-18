@@ -474,6 +474,7 @@ export function readSite(root) {
   for (const d of docs) if (!ID_RE.test(d.slug)) throw new GenError(`${d.rel}: 파일 이름(slug)이 ^[a-z0-9-]+$가 아니다`);
   const paths = new Set(['/', '/download', '/me', '/docs', '/help', '/licenses', ...docs.map((d) => `/docs/${d.slug}`), ...legal.map((l) => `/${l.slug}`)]);
   const anchors = new Map([
+    // /help는 한 쪽이다: 주제 id(h2)와 주제 안 절 id(h3)가 한 앵커 집합이다(UI 개편 DC-27 연락 절)
     ['/help', new Set(help.flatMap((h) => [h.id, ...h.ids]))],
     ['/licenses', new Set(PATHS.licenseAnchors)],
     ...docs.map((d) => [`/docs/${d.slug}`, new Set(d.ids)]),

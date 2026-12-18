@@ -279,7 +279,8 @@ describe('UrlBar', () => {
     expect(screen.queryByText(/만료됐어요/)).toBeNull();
   });
 
-  it('불러오기 오류는 꺼진 채 실패한 뒤 켜도 만료됐다고 하지 않고 [다시 시도]를 낸다', async () => {
+  // M12 리뷰 D3: 본문 '켠 네이버 로그인 정보로 다시 불러와 주세요.'와 같은 이름의 [다시 불러오기]이고, 누르면 같은 주소를 다시 불러온다
+  it('불러오기 오류는 꺼진 채 실패한 뒤 켜도 만료됐다고 하지 않고 [다시 불러오기]를 낸다', async () => {
     settings.dto = { ...settingsDto, naverCookiesSaved: true, useNaverCookies: false };
     vi.mocked(api.resolve).mockRejectedValue(appError('authRequired', { stage: 'resolve' }));
     const user = userEvent.setup();
@@ -287,8 +288,13 @@ describe('UrlBar', () => {
     await user.type(urlInput(), 'https://chzzk.naver.com/video/1234567{Enter}');
     await screen.findByRole('alert');
     settings.dto = { ...settingsDto, naverCookiesSaved: true, useNaverCookies: true };
-    await waitFor(() => expect(screen.getByRole('button', { name: t('action.retry') })).toBeInTheDocument());
+    const again = await screen.findByRole('button', { name: t('action.reresolve') });
+    expect(screen.queryByRole('button', { name: t('action.retry') })).toBeNull();
     expect(screen.queryByText(/만료됐어요/)).toBeNull();
+    expect(api.resolve).toHaveBeenCalledTimes(1);
+    await user.click(again);
+    await waitFor(() => expect(api.resolve).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.resolve).mock.calls[1][0]).toBe(vi.mocked(api.resolve).mock.calls[0][0]);
   });
 
   it('불러오기 오류의 detail은 자세히 안에 접혀 있고 알림 낭독에 섞이지 않는다', async () => {

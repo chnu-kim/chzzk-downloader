@@ -123,8 +123,13 @@ export class JobsStore {
    */
   reportCopied = new CopiedLabel();
   reportCopiedId: JobId | null = $state(null);
+  /**
+   * 다시 줄 세우는 중인 작업(이어받기·다시 시도·처음부터 다시 받기·덮어쓰기 호출이 끝나기 전, [모두 이어받기]가 돌고 있는 동안 포함).
+   * 그동안 같은 행의 그 단추는 눌린 채 막히고(`aria-busy`·`aria-disabled`, DC-13) 다시 눌러도 셸을 부르지 않는다(DF-X16)
+   */
+  requeueing = new SvelteSet<JobId>();
 
-  groups = $derived(groupJobs([...this.state.jobs.values()].filter((j) => !this.hidden.has(j.id))));
+  groups = $derived(groupJobs([...this.state.jobs.values()].filter((j) => !this.hidden.has(j.id)), this.queueOrder));
   /** 화면에 그려진 순서(숨긴 항목과 접힌 완료 항목은 없다). 키보드 이동·포커스 복귀의 기준 */
   order = $derived(visibleOrder(this.groups, this.finishedOpen));
   interruptedCount = $derived([...this.state.jobs.values()].filter((j) => j.status === 'interrupted').length);
@@ -364,11 +369,15 @@ export class JobsStore {
         case 'resume':
         case 'retry':
         case 'overwrite':
-          // `.part`가 있으면 이어받기, 없으면 다시 시도. 건너뜀은 매니저가 덮어쓰기로 바꾼다(§4)
-          await api.resumeJob(id, false);
-          break;
         case 'restartFresh':
-          await api.resumeJob(id, true);
+          // `.part`가 있으면 이어받기, 없으면 다시 시도. 건너뜀은 매니저가 덮어쓰기로 바꾼다(§4). 이미 줄 세우는 중이면 다시 부르지 않는다(DF-X16)
+          if (this.requeueing.has(id)) break;
+          this.requeueing.add(id);
+          try {
+            await api.resumeJob(id, action === 'restartFresh');
+          } finally {
+            this.requeueing.delete(id);
+          }
           break;
         case 'cancel':
         case 'remove':
@@ -547,11 +556,16 @@ export class JobsStore {
    * 하나가 거부돼도(`duplicateOutput` 등) 나머지는 계속한다.
    */
   async resumeAllInterrupted() {
-    for (const id of this.resumableIds) {
+    // 돌기 전에 대상 전부를 막는다: 차례를 기다리는 행의 [이어받기]를 눌러 같은 작업을 두 번 줄 세우지 않게(DF-X16)
+    const ids = this.resumableIds.filter((id) => !this.requeueing.has(id));
+    for (const id of ids) this.requeueing.add(id);
+    for (const id of ids) {
       try {
         await api.resumeJob(id, false);
       } catch (e) {
         this.#toastError(e as AppError);
+      } finally {
+        this.requeueing.delete(id);
       }
     }
   }

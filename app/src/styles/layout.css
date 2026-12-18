@@ -45,11 +45,6 @@
     flex-wrap: wrap;
     margin-top: var(--gap-label);
   }
-  /* 빈 상태 3단계는 세로로 */
-  .empty > .steps {
-    flex-direction: column;
-    align-items: center;
-  }
   /* 카드 바닥 버튼 줄은 다음 줄로 접는다. 주소 입력줄·카드 바닥 줄은 고정을 풀고 내용과 함께 흐른다(UI 개편 Y4:
      좁은 창·아주 크게에서는 툴바 + 두 고정 줄이 높이를 먹고 큰 내용이 그 밑에 반쯤 가린다. 툴바는 한 줄로 남는다) */
   .card-footer {
@@ -102,10 +97,6 @@
 :root[data-text-scale="x-large"] .fieldrow-actions {
   flex-wrap: wrap;
   margin-top: var(--gap-label);
-}
-:root[data-text-scale="x-large"] .empty > .steps {
-  flex-direction: column;
-  align-items: center;
 }
 :root[data-text-scale="x-large"] .card-footer {
   flex-wrap: wrap;

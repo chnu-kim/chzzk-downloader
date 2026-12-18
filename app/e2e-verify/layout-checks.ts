@@ -406,7 +406,8 @@ export function installHelpers2(): void {
     };
     const relevant = (target: Element, cov: Element) => {
       if (isToast(cov) && !isToast(target)) return false;
-      // 사용자가 연 메뉴(role=menu)가 아래 행을 덮는 것은 떠 있는 층의 뜻이다(닫으면 돌아온다). 메뉴 쪽 가림은 menu/covered가 본다(UI 개편 M9b)
+      // 사용자가 연 메뉴(role=menu)가 아래 행을 덮는 것은 떠 있는 층의 뜻이다(Esc·바깥 누름으로 닫히면 돌아온다, 1.4.13).
+      // 메뉴 안끼리만 본다. 메뉴 쪽 가림은 menu/covered가 본다(UI 개편 M9b, M17h가 같은 제외를 따로 넣었던 것을 하나로 합침)
       const menu = cov.closest('[role="menu"]');
       if (menu && !menu.contains(target)) return false;
       const bar = barOf(cov);
@@ -914,14 +915,28 @@ export function installHelpers2(): void {
       const rr = ratio(over([c[0], c[1], c[2], c[3] * parseFloat(getComputedStyle(svg).opacity)], bg), bg);
       if (rr < 3) push('icon', btn, `아이콘 ${hex(c)} / 뒤 ${hex(bg)} 대비 ${rr.toFixed(2)}:1`);
     }
-    // 진행 막대: 트랙 경계(뒤 대비)와 채움(트랙 대비)
+    // 진행 막대: 트랙 경계(뒤 대비)와 채움(트랙 대비). 트랙은 테두리가 경계라 채움 유무와 상관없이 본다(UI 개편 DC-19 ③, 오탐 표 ⑩ 갱신 T19.5)
     for (const pb of document.querySelectorAll('[role="progressbar"]')) {
       if (!shown(pb) || behindModal(pb)) continue;
       n++;
       const b = boundary(pb);
-      const filled = [...pb.children].some((c) => shown(c) && c.getBoundingClientRect().width > 2);
-      if (!filled && b.best < 3) push('progress-track', pb, `트랙 경계 대비 ${b.best.toFixed(2)}:1(테두리 ${b.border?.toFixed(2) ?? '없음'}, 면 ${b.fill.toFixed(2)}, 뒤 ${hex(b.outside)})`);
+      if (b.best < 3) push('progress-track', pb, `트랙 경계 대비 ${b.best.toFixed(2)}:1(테두리 ${b.border?.toFixed(2) ?? '없음'}, 면 ${b.fill.toFixed(2)}, 뒤 ${hex(b.outside)})`);
       const fill = [...pb.children].find((c) => shown(c) && c.getBoundingClientRect().width > 2);
+      // 값 모름(aria-valuenow 없음): 무늬 색 대 트랙 ≥ 3:1, 움직임 없음(DC-19 ①, T19.6·T19.5). 강제 색 픽셀 줄 수는 pixel-checks.ts
+      if (!pb.hasAttribute('aria-valuenow')) {
+        const fcs = fill ? getComputedStyle(fill) : null;
+        const track = backdrop(pb);
+        const stops = (fcs?.backgroundImage.match(/rgba?\([^)]*\)/g) ?? []).map(rgba).filter((c) => c[3] > 0.3);
+        if (!fill || !stops.length) push('progress-indeterminate', pb, `값 모름 막대에 무늬가 없음(채움 ${fill ? 'background-image ' + fcs!.backgroundImage.slice(0, 40) : '없음'})`);
+        else {
+          // 무늬 색 = 트랙과 가장 먼 색 띠(강제 색은 CanvasText 줄 + Canvas 바탕 두 띠다)
+          const rr = Math.max(...stops.map((c) => ratio(over(c, track), track)));
+          if (rr < 3) push('progress-indeterminate', pb, `값 모름 무늬 ${hex(stops[0])} / 트랙 ${hex(track)} 대비 ${rr.toFixed(2)}:1`);
+        }
+        const anim = [pb, ...pb.querySelectorAll('*')].map((e) => getComputedStyle(e).animationName).filter((a) => a && a !== 'none');
+        if (anim.length) push('progress-indeterminate', pb, `값 모름 막대가 움직임(animation-name ${anim.join(', ')})`);
+        continue;
+      }
       if (fill) {
         const fcs = getComputedStyle(fill);
         const track = backdrop(pb);
@@ -1374,8 +1389,9 @@ export function installHelpers2(): void {
     }
 
     const kindOf = (b: Element) => (b.classList.contains('btn-primary') ? 'primary' : b.classList.contains('btn-ghost') ? 'ghost' : 'secondary');
-    for (const g of vis('.row-control, .fieldrow-actions')) {
-      const bs = [...g.querySelectorAll('.btn')].filter((b) => shown(b) && b.parentElement?.closest('.row-control, .fieldrow-actions') === g);
+    // 작업 행 동작 줄(.job-actions)도 한 줄 끝 묶음이다(UI 개편 DC-52 T52.5, 1부 이름 재사용)
+    for (const g of vis('.row-control, .fieldrow-actions, .job-actions')) {
+      const bs = [...g.querySelectorAll('.btn')].filter((b) => shown(b) && b.parentElement?.closest('.row-control, .fieldrow-actions, .job-actions') === g);
       if (bs.length < 2) continue;
       counts.variant++;
       const kinds = [...new Set(bs.map(kindOf))];
@@ -1476,6 +1492,32 @@ export function installHelpers2(): void {
       if (icons.length !== 1) out.findings.push({ check: 'notice', kind: 'icon-missing', sc: '1.4.1', selector: sel(el), name: name(el), value: `톤 아이콘 ${icons.length}개(정확히 1개여야 한다)` });
     }
     out.examined.notice = n;
+  };
+
+  // ---------- 도움말 링크 자리(UI 개편 M12, DC-27 T27.4·DC-84 ③) ----------
+  // consistent-order  로그인 패널(section[data-login-state])의 보이는 부분([data-login-part])이 정해진 상대 순서
+  //                   (제목 → 본문 → 채널 행 → 힌트 → 도움말 링크 → 조건 문장 → 단추 묶음 → 다른 계정 줄)를 벗어났거나,
+  //                   거부(denied) 화면에 도움말 링크가 없거나, 도움말 링크 바로 다음이 조건 문장·단추 묶음이 아니다.
+  //                   네 거부 화면이 같은 순서를 지켜야 위치로 링크를 찾는다(3.2.6 Consistent Help)
+  const helpOrder = (out: Static2Result) => {
+    const ORDER = ['title', 'body', 'channel', 'hint', 'help', 'condition', 'buttons', 'other'];
+    let n = 0;
+    for (const panel of document.querySelectorAll('section[data-login-state]')) {
+      if (!shown(panel)) continue;
+      const parts = [...panel.querySelectorAll('[data-login-part]')].filter((e) => shown(e));
+      const names = parts.map((e) => e.getAttribute('data-login-part') ?? '');
+      const helpAt = names.indexOf('help');
+      const denied = panel.getAttribute('data-login-state') === 'denied';
+      if (!denied && helpAt < 0) continue;
+      n++;
+      const push = (value: string) => out.findings.push({ check: 'help', kind: 'consistent-order', sc: '3.2.6', selector: sel(panel), name: name(panel), value });
+      const idx = names.map((x) => ORDER.indexOf(x));
+      const bad = idx.findIndex((v, i) => v < 0 || (i > 0 && v <= idx[i - 1]));
+      if (bad >= 0) push(`부분 순서 ${names.join(' → ')}(${names[bad]} 자리가 어긋남)`);
+      if (denied && helpAt < 0) push(`거부 화면에 도움말 링크 없음: ${names.join(' → ')}`);
+      if (helpAt >= 0 && !['condition', 'buttons'].includes(names[helpAt + 1] ?? '')) push(`도움말 링크 다음이 ${names[helpAt + 1] ?? '없음'}(조건 문장·단추 묶음이어야)`);
+    }
+    out.examined.help = n;
   };
 
   const regions = (out: Static2Result, pairs: { name: string; inside: string; outside: string; row?: string }[]) => {
@@ -1962,6 +2004,259 @@ export function installHelpers2(): void {
     out.examined.timeline = n;
   };
 
+  // ───────── UI 개편 M17h(DC-19·DC-22·DC-23·DC-52·DC-53): 펼침·강제 색 이중선·3단계 배치·메뉴 글자 시작·행 동작 자리 ─────────
+  //   disclosure/closed-visible  닫힌 펼침(aria-expanded="false" 단추·닫힌 details)이 다루는 영역의 자손이 그려지거나(상자가 보임)
+  //                              접근성 트리에 남음(hidden·display none·inert·aria-hidden 없이 0 크기·투명으로만 숨김), 펼침 단추의
+  //                              aria-controls id가 가리키는 요소가 정확히 1개가 아님. 메뉴 단추(aria-haspopup)는 대상 밖   T22.2·T53.6
+  //   disclosure/forced-border   forced에서 inline 펼침 테두리 > 0, section 펼침 테두리 ≠ 1px, section 패널 글자 잉크 − 테두리 < 11px   T22.7
+  //   forced/double-border       forced에서 서로 다른 두 상자의 같은 방향 테두리 띠가 0~3px 틈을 두고 24px 넘게 나란히 감(이중선)   T22.6
+  //   layout/orphan-wrap         빈 상태 3단계(ol.steps) 항목 윗변 개수 ∉ {1, 항목 수}(2+1), 가로에 다 들어가는데 세로,
+  //                              세로일 때 항목(= 번호 배지) 왼쪽 변 차 > 1px·덩어리 가운데 차 > 2px   T23.7
+  //   menu/text-start            열린 메뉴 항목 글자 시작 x 차 > 1px   T52.4
+  //   row/action-anchor          같은 상태·같은 나가기·같은 고정 동작 목록인 작업 행끼리 고정 동작마다(조건 동작 = 완료 행 recordAgain 제외) 행 오른쪽 변까지 거리 차 > 1px   T52.5
+  const m17h = (out: Static2Result) => {
+    const push = (check: 'disclosure' | 'forced' | 'layout' | 'menu' | 'row', kind: string, el: Element, value: string, sc: string) =>
+      out.findings.push({ check, kind, sc, selector: sel(el), name: name(el), value });
+    const exposed = (e: Element, stop: Element): boolean => {
+      for (let a: Element | null = e; a; a = a.parentElement) {
+        if (a.hasAttribute('hidden') || a.getAttribute('aria-hidden') === 'true' || a.hasAttribute('inert')) return false;
+        const cs = getComputedStyle(a);
+        if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+        if (a === stop) break;
+      }
+      return true;
+    };
+    // 그린 상자: 크기가 있고 브라우저가 그리는(닫힌 details 안·content-visibility로 건너뛴 내용이 아닌) 자손
+    // 패널 안 조상의 overflow 자르기(0 크기 패널)도 본다: 잘려 안 보이면 그린 것이 아니다(접근성 트리 쪽에서 센다)
+    const drawn = (e: Element, panel: Element) => {
+      const r0 = e.getBoundingClientRect();
+      if (!(r0.width > 0 && r0.height > 0) || !e.checkVisibility({ visibilityProperty: true, opacityProperty: true } as CheckVisibilityOptions)) return false;
+      let [l, t, rr, b] = [r0.left, r0.top, r0.right, r0.bottom];
+      for (let a: Element | null = e.parentElement; a; a = a.parentElement) {
+        const cs = getComputedStyle(a);
+        if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
+          const ar = a.getBoundingClientRect();
+          [l, t, rr, b] = [Math.max(l, ar.left), Math.max(t, ar.top), Math.min(rr, ar.right), Math.min(b, ar.bottom)];
+          if (rr - l <= 0 || b - t <= 0) return false;
+        }
+        if (a === panel) break;
+      }
+      return true;
+    };
+    let nd = 0;
+    for (const btn of document.querySelectorAll('[aria-expanded][aria-controls]:not([aria-haspopup])')) {
+      if (behindModal(btn) || !shown(btn)) continue;
+      nd++;
+      const ids = (btn.getAttribute('aria-controls') ?? '').split(/\s+/).filter(Boolean);
+      for (const id of ids) {
+        const hits = document.querySelectorAll(`[id="${CSS.escape(id)}"]`).length;
+        if (hits !== 1) push('disclosure', 'closed-visible', btn, `aria-controls "${id}"가 가리키는 요소 ${hits}개(1개여야 한다)`, '4.1.2');
+      }
+      if (btn.getAttribute('aria-expanded') !== 'false') continue;
+      for (const id of ids) {
+        const panel = document.getElementById(id);
+        if (!panel) continue;
+        const all = [panel, ...panel.querySelectorAll('*')];
+        const seen = all.find((e) => drawn(e, panel));
+        if (seen) push('disclosure', 'closed-visible', btn, `닫혔는데 다루는 영역 자손이 그려짐: ${short(seen)}`, '1.3.1/4.1.2');
+        else if (exposed(panel, panel) && all.some((e) => textNodes(e).length > 0)) push('disclosure', 'closed-visible', btn, `닫혔는데 다루는 영역이 접근성 트리에 남음(hidden·display none 없이 숨김): ${short(panel)}`, '1.3.1/4.1.2');
+      }
+    }
+    for (const d of document.querySelectorAll('details:not([open])')) {
+      if (behindModal(d) || !shown(d)) continue;
+      nd++;
+      const seen = [...d.querySelectorAll('*')].find((e) => !e.closest('summary') && drawn(e, d));
+      if (seen) push('disclosure', 'closed-visible', d, `닫힌 details의 영역 자손이 그려짐: ${short(seen)}`, '1.3.1');
+    }
+    if (forced) {
+      for (const d of document.querySelectorAll('details.disclosure')) {
+        if (behindModal(d) || !shown(d)) continue;
+        nd++;
+        const cs = getComputedStyle(d);
+        const ws = [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].map((w) => parseFloat(w));
+        const styles = [cs.borderTopStyle, cs.borderRightStyle, cs.borderBottomStyle, cs.borderLeftStyle];
+        const eff = ws.map((w, i) => (styles[i] === 'none' || styles[i] === 'hidden' ? 0 : w));
+        if (d.classList.contains('disclosure-inline')) {
+          if (eff.some((w) => w > 0)) push('disclosure', 'forced-border', d, `inline 펼침 테두리 ${eff.join('/')}px(0이어야 한다)`, '1.4.11');
+          continue;
+        }
+        if (eff.some((w) => Math.abs(w - 1) > 0.01)) push('disclosure', 'forced-border', d, `section 펼침 테두리 ${eff.join('/')}px(1px이어야 한다)`, '1.4.11');
+        const panel = d.querySelector(':scope > .disclosure-panel');
+        if (!panel || !(d as HTMLDetailsElement).open) continue;
+        const dr = d.getBoundingClientRect();
+        const left = dr.left + eff[3];
+        const right = dr.right - eff[1];
+        let worst: number | null = null;
+        for (const t of textNodes(panel)) {
+          if (!shown(t.parentElement!)) continue;
+          for (const r of lineRects(t)) {
+            const g = Math.min(r.left - left, right - r.right);
+            if (worst === null || g < worst) worst = g;
+          }
+        }
+        if (worst !== null && worst < 11) push('disclosure', 'forced-border', d, `section 패널 글자와 테두리 사이 ${worst.toFixed(1)}px(12 − 1px 이상)`, '1.4.12');
+      }
+    }
+    out.examined.disclosure = nd;
+
+    // 강제 색 이중선
+    let nf = 0;
+    if (forced) {
+      type Strip = { el: Element; o: 'h' | 'v'; a: number; b: number; s: number; e: number };
+      const strips: Strip[] = [];
+      for (const el of document.body.querySelectorAll('*')) {
+        if (behindModal(el) || el.closest('[inert]')) continue;
+        const b = bordered(el);
+        if (!b.some(Boolean) || !shown(el)) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width < 24 && r.height < 24) continue;
+        const cs = getComputedStyle(el);
+        const w = [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].map((x) => parseFloat(x));
+        // 보이는 부분만: 스크롤 영역·잘림 조상 밖으로 나간 띠는 그려지지 않는다(설정 행 윗변이 스크롤 영역 위 끝에서 잘려 툴바 단추와 겹쳐 잡혔다)
+        const vr = visibleRect(el);
+        if (!vr) continue;
+        const add = (o: 'h' | 'v', a0: number, b0: number, s0: number, e0: number) => {
+          const [lo, hi] = o === 'h' ? [vr.top, vr.bottom] : [vr.left, vr.right];
+          const [s1, e1] = o === 'h' ? [Math.max(s0, vr.left), Math.min(e0, vr.right)] : [Math.max(s0, vr.top), Math.min(e0, vr.bottom)];
+          if (b0 <= lo + 0.01 || a0 >= hi - 0.01 || e1 - s1 <= 0) return;
+          strips.push({ el, o, a: a0, b: b0, s: s1, e: e1 });
+        };
+        if (b[0]) add('h', r.top, r.top + w[0], r.left, r.right);
+        if (b[2]) add('h', r.bottom - w[2], r.bottom, r.left, r.right);
+        if (b[3]) add('v', r.left, r.left + w[3], r.top, r.bottom);
+        if (b[1]) add('v', r.right - w[1], r.right, r.top, r.bottom);
+      }
+      nf = strips.length;
+      const seen = new Set<string>();
+      for (let i = 0; i < strips.length; i++) {
+        for (let j = i + 1; j < strips.length; j++) {
+          const p = strips[i];
+          const q = strips[j];
+          if (p.o !== q.o || p.el === q.el) continue;
+          // 다른 층(고정·sticky 줄과 그 밑으로 스크롤된 내용)은 겹쳐 지나갈 뿐 나란한 테두리가 아니다
+          if (posLayer(p.el)?.el !== posLayer(q.el)?.el) continue;
+          const gap = Math.max(q.a - p.b, p.a - q.b);
+          if (gap <= 0.25 || gap > 3) continue;
+          const run = Math.min(p.e, q.e) - Math.max(p.s, q.s);
+          if (run <= 24) continue;
+          // 안쪽 상자(나중에 그려지는 쪽)를 발견 자리로
+          const inner = p.el.contains(q.el) ? q.el : q.el.contains(p.el) ? p.el : q.el;
+          const other = inner === p.el ? q.el : p.el;
+          const key = `${sel(inner)}|${sel(other)}|${p.o}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          push('forced', 'double-border', inner, `${p.o === 'h' ? '가로' : '세로'} 테두리 두 줄이 ${gap.toFixed(1)}px 틈으로 ${Math.round(run)}px 나란함: ${short(inner)} ↔ ${short(other)}`, '1.4.11');
+        }
+      }
+    }
+    out.examined['forced-double'] = nf;
+
+    // 빈 상태 3단계 배치
+    let ns = 0;
+    for (const ol of document.querySelectorAll('ol.steps')) {
+      if (!shown(ol) || behindModal(ol)) continue;
+      const items = [...ol.children].filter((li) => shown(li));
+      if (items.length < 2) continue;
+      ns++;
+      const rs = items.map((li) => li.getBoundingClientRect());
+      const tops: number[] = [];
+      for (const r of rs) if (!tops.some((t) => Math.abs(t - r.top) <= 2)) tops.push(r.top);
+      if (tops.length !== 1 && tops.length !== items.length) push('layout', 'orphan-wrap', ol, `항목 ${items.length}개가 ${tops.length}줄(한 줄 또는 항목마다 한 줄이어야 한다, 2+1 금지)`, '1.3.2');
+      // 가용 폭 = 담은 상자의 내용 폭. 항목의 최대 내용 폭은 잠깐 max-content로 재고 되돌린다
+      const host = ol.parentElement!;
+      const hcs = getComputedStyle(host);
+      const avail = host.clientWidth - parseFloat(hcs.paddingLeft) - parseFloat(hcs.paddingRight);
+      const saved = items.map((li) => (li as HTMLElement).style.cssText);
+      const need0 = items.map((li) => {
+        (li as HTMLElement).style.width = 'max-content';
+        (li as HTMLElement).style.flex = 'none';
+        (li as HTMLElement).style.maxWidth = 'none';
+        return li.getBoundingClientRect().width;
+      });
+      items.forEach((li, i) => ((li as HTMLElement).style.cssText = saved[i]));
+      const gap = parseFloat(getComputedStyle(ol).columnGap) || 0;
+      const need = need0.reduce((a, b) => a + b, 0) + gap * (items.length - 1);
+      if (need <= avail - 0.5 && tops.length !== 1) push('layout', 'orphan-wrap', ol, `가로 한 줄에 들어가는데(필요 ${need.toFixed(1)} ≤ 가용 ${avail.toFixed(1)}px) ${tops.length}줄`, '1.3.2');
+      if (tops.length === items.length) {
+        const lefts = rs.map((r) => r.left);
+        const dl = Math.max(...lefts) - Math.min(...lefts);
+        if (dl > 1) push('layout', 'orphan-wrap', ol, `세로 배치 항목 왼쪽 변 차 ${dl.toFixed(1)}px(> 1px)`, '1.3.2');
+        const bl = Math.min(...rs.map((r) => r.left));
+        const br = Math.max(...rs.map((r) => r.right));
+        const hr = host.getBoundingClientRect();
+        const hc = hr.left + parseFloat(hcs.borderLeftWidth) + parseFloat(hcs.paddingLeft) + avail / 2;
+        const dc = Math.abs((bl + br) / 2 - hc);
+        if (dc > 2) push('layout', 'orphan-wrap', ol, `세로 배치 덩어리 가운데가 ${dc.toFixed(1)}px 벗어남(> 2px)`, '1.3.2');
+      }
+    }
+    out.examined['orphan-wrap'] = ns;
+
+    // 메뉴 항목 글자 시작
+    let nm = 0;
+    for (const menu of document.querySelectorAll('[role="menu"]')) {
+      if (!shown(menu)) continue;
+      const starts: [Element, number][] = [];
+      for (const it of menu.querySelectorAll('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]')) {
+        if (!shown(it)) continue;
+        const t = textNodes(it).find((x) => shown(x.parentElement!) && !srOnly(x.parentElement!));
+        const r = t ? lineRects(t)[0] : null;
+        if (r) starts.push([it, r.left]);
+      }
+      if (starts.length < 2) continue;
+      nm++;
+      const xs = starts.map(([, x]) => x);
+      const d = Math.max(...xs) - Math.min(...xs);
+      if (d > 1) push('menu', 'text-start', menu, `메뉴 항목 글자 시작 x 차 ${d.toFixed(1)}px: ${starts.map(([e, x]) => `${name(e)} ${x.toFixed(1)}`).join(' · ')}`, '1.3.2');
+    }
+    out.examined['menu-text'] = nm;
+
+    // 작업 행 고정 동작 자리: 행마다 고정 동작 **모두**(조건 동작과 나가기를 뺀 `data-action` 단추)를 잰다. 조건 동작은 사양이 정한
+    // 이름(DC-52 ④: 완료 행의 [다시 녹화])으로 고르고 마크업 묶음(class)에 기대지 않는다: 묶음을 잘못 나눈 구현도 잡아야 한다.
+    // 같은 상태·같은 나가기·같은 고정 동작 목록인 행끼리 동작마다 행 오른쪽 변까지 거리를 맞춘다(M17h 리뷰 D2: 마지막
+    // 동작 하나만 재고 그 이름으로 무리를 나눠, 조건 동작 때문에 줄이 갈린 행의 앞쪽 고정 동작 어긋남을 못 봤다)
+    const CONDITIONAL: Record<string, string[]> = { completed: ['recordAgain'] };
+    let nr = 0;
+    const groups = new Map<string, [Element[], number[]][]>();
+    for (const row of document.querySelectorAll('article.item[data-status]')) {
+      if (!shown(row) || behindModal(row)) continue;
+      const acts = row.querySelector('.job-actions');
+      if (!acts) continue;
+      const exit = acts.querySelector('[data-action="cancel"], [data-action="remove"]');
+      const fixed = [...acts.querySelectorAll('[data-action]')].filter(
+        (b) =>
+          b !== exit &&
+          shown(b) &&
+          !(CONDITIONAL[row.getAttribute('data-status') ?? ''] ?? []).includes(b.getAttribute('data-action') ?? '') &&
+          b.getAttribute('data-action') !== 'cancel' &&
+          b.getAttribute('data-action') !== 'remove',
+      );
+      if (!fixed.length) continue;
+      const rr = row.getBoundingClientRect();
+      const rcs = getComputedStyle(row);
+      const right = rr.right - parseFloat(rcs.paddingRight) - parseFloat(rcs.borderRightWidth);
+      const key = `${row.getAttribute('data-status')}|${exit?.getAttribute('data-action') ?? '-'}|${exit ? (exit.textContent ?? '').trim() : ''}|${fixed.map((b) => b.getAttribute('data-action')).join(',')}`;
+      groups.set(key, [...(groups.get(key) ?? []), [fixed, fixed.map((b) => right - b.getBoundingClientRect().right)]]);
+    }
+    for (const [key, list] of groups) {
+      if (list.length < 2) continue;
+      nr++;
+      // 고정 동작마다 어긋남을 재고, 가장 크게 어긋난 동작 하나를 낸다(한 행 무리에 결과 하나)
+      let worst: { spread: number; i: number } | null = null;
+      for (let i = 0; i < list[0][0].length; i++) {
+        const ds = list.map(([, d]) => d[i]);
+        const spread = Math.max(...ds) - Math.min(...ds);
+        if (spread > 1 && (!worst || spread > worst.spread)) worst = { spread, i };
+      }
+      if (worst) {
+        const { i, spread } = worst;
+        const ds = list.map(([, d]) => d[i]);
+        const far = list.reduce((a, b) => (Math.abs(b[1][i] - ds[0]) > Math.abs(a[1][i] - ds[0]) ? b : a));
+        push('row', 'action-anchor', far[0][i], `같은 상태 행(${key})의 고정 동작 ${far[0][i].getAttribute('data-action')} 오른쪽 거리 차 ${spread.toFixed(1)}px: ${ds.map((d) => d.toFixed(1)).join(' · ')}`, '3.2.4');
+      }
+    }
+    out.examined['action-anchor'] = nr;
+  };
+
   const run = (opts: { targets: string; regions?: { name: string; inside: string; outside: string; row?: string }[] }): Static2Result => {
   // ───────── 배너 ↔ 첫 내용 간격(UI 개편 M14, DC-64 ② DF-55, T64.11) ─────────
   //   layout/banner-gap  배너 자리([data-banner-slot]) 아래끝에서 그 다음 형제(뷰 뿌리) 안 첫 보이는 내용 위끝까지가
@@ -2029,6 +2324,7 @@ export function installHelpers2(): void {
     placeholders(out);
     variants(out);
     notices(out);
+    helpOrder(out);
     regions(out, opts.regions ?? []);
     timeline(out);
     overlay(out, texts);
@@ -2039,6 +2335,7 @@ export function installHelpers2(): void {
     dialogs(out);
     bannerGap(out);
     dupVisible(out, opts.dupVisible ?? []);
+    m17h(out);
     // 토스트 가림은 스크롤을 바꾸므로 맨 끝에(되돌린다)
     toastCover(out, opts.targets);
     return out;

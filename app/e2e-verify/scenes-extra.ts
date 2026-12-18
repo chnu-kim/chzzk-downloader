@@ -8,7 +8,7 @@
 import type { Locator, Page } from '@playwright/test';
 import type { AppError, AuthStatusDto, ErrorCode, JobDto, Os, ResolvedDto, UpdateInfoDto } from '../src/lib/bindings';
 import { liveResolved, resolved, vodResolved } from '../src/test/fixtures';
-import { job, MY_CHANNEL_ID, OTHER_CHANNEL_ID, SAME_PREFIX_TITLES } from '../src/test/jobFixtures';
+import { job, liveProg, MY_CHANNEL_ID, OTHER_CHANNEL_ID, prog, SAME_PREFIX_TITLES } from '../src/test/jobFixtures';
 import { CHECK_DEBOUNCE_MS, t } from '../e2e/copy';
 import type { App } from '../e2e/fixtures';
 import type { Scenario } from '../e2e/mock/backend';
@@ -157,6 +157,21 @@ const startSlow = {
   },
   ready: (p: Page) => p.locator('#url-status').filter({ hasText: t('resolve.loading') }),
 };
+
+// ── UI 개편 M17h 목록 장면 재료(1단계 e2e-capture/scenes.ts와 같은 합성 값) ──
+const ALL_CODES: ErrorCode[] = [
+  'invalidUrl', 'api', 'http', 'authRequired', 'noPlayback', 'notLive', 'nothingRecorded', 'encrypted', 'noQualities', 'qualityNotFound',
+  'playbackChanged', 'sourceChanged', 'rangeOutOfBounds', 'refreshExhausted', 'unsupported', 'parse', 'lengthMismatch', 'network', 'diskFull',
+  'fileTooLarge', 'fileLocked', 'partialRecording', 'io', 'settings', 'cancelled', 'jobNotFound', 'duplicateOutput', 'invalidInput', 'fileMissing',
+  'notLoggedIn', 'notOwnContent', 'ownershipUnknown', 'internal',
+];
+const JOB_CODES = ALL_CODES.filter((c) => c !== 'network' && c !== 'diskFull');
+const chunk = <T,>(a: T[], n: number) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
+const failedJob = (id: number, code: ErrorCode, over: Partial<JobDto> = {}) =>
+  job(id, { title: `실패한 영상 ${code}`, status: 'failed', error: appError(code, { resumable: true }), partialBytes: 1_000_000, finishedAt: 1_767_322_000, ...over });
+const liveJob = (id: number, over: Partial<JobDto> = {}) => job(id, { title: `녹화 ${id}`, kind: 'live', playbackKind: 'live', url: `https://chzzk.naver.com/live/${'0'.repeat(31)}${id}`, ...over });
+const LONG_TITLE_1 = '아주 긴 제목 - 금요 저녁 방송 신작 게임 첫 플레이 전체 다시보기 모음 오프닝부터 엔딩까지 쉬지 않고 달린 날의 기록 (2부)';
+const LONG_TITLE = `${LONG_TITLE_1} · ${LONG_TITLE_1}`;
 
 const DUP: Partial<Scenario> = { jobs: [job(1, { title: R.meta.title, status: 'queued', output: `/e2e/videos/${R.suggestedFileName}.mp4` })] };
 
@@ -772,4 +787,78 @@ export const EXTRA_SCENES: VScene[] = [
   engineScene('macos'),
   engineScene('windows'),
   engineScene('linux'),
+  // ── UI 개편 M17h(DC-19·DC-23·DC-52·DC-56): 1단계 보충 장면(e2e-capture/scenes.ts)을 옮겼다(장면 이동, 신설 아님).
+  // 데이터는 1단계와 같은 합성 값이고, 로그인한 상태로 연다(잠긴 홈에서는 목록이 그려지지 않는다) ──
+  {
+    id: '홈(빈 목록: 맡은 채널 있음)',
+    slug: 'x-home-delegated-empty',
+    ref: 'DC-23 T23.6',
+    scenario: () => ({ auth: { ...SIGNED_IN, delegatedChannels: [{ channelId: OTHER_CHANNEL_ID, channelName: '맡긴 채널' }] } }),
+    ready: (p) => p.getByText(t('list.empty.scopeDelegated')),
+  },
+  ...chunk(JOB_CODES, 6)
+    .map((codes, i): VScene => ({
+      id: `목록(실패 오류 코드별 행 ${i + 1}: ${codes.join(', ')})`,
+      slug: `x-jobs-errors-${i + 1}`,
+      ref: 'DC-52 T52.3',
+      scenario: () => ({ auth: SIGNED_IN, jobs: codes.map((c, k) => failedJob(k + 1, c)) }),
+      ready: (p) => p.getByRole('article', { name: new RegExp(`실패한 영상 ${codes[0]}`) }),
+    }))
+    .filter((s) => s.slug === 'x-jobs-errors-4' || s.slug === 'x-jobs-errors-5'),
+  {
+    id: '목록(생방송 녹화 중, 놓친 조각 3)',
+    slug: 'x-jobs-live-recording',
+    ref: 'DC-19 T19.5·DC-52 T52.3',
+    scenario: () => ({ auth: SIGNED_IN, jobs: [liveJob(1, { status: 'running', progress: liveProg({ liveGaps: 3 }) })] }),
+    ready: (p) => p.getByRole('article', { name: /녹화 1/ }),
+  },
+  {
+    id: '목록(끊긴 녹화: 받은 부분 있음·없음, 멈춘 녹화)',
+    slug: 'x-jobs-live-cut',
+    ref: 'DC-19 T19.5',
+    scenario: () => ({
+      auth: SIGNED_IN,
+      jobs: [
+        liveJob(1, { title: '끊긴 녹화 받은 부분 있음', status: 'interrupted', partialBytes: 1_288_490_189, progress: liveProg() }),
+        liveJob(2, { title: '끊긴 녹화 받은 부분 없음', status: 'interrupted', partialBytes: null }),
+        liveJob(3, { title: '멈춘 녹화', status: 'paused', partialBytes: 2_000_000_000, progress: liveProg() }),
+      ],
+    }),
+    ready: (p) => p.getByRole('article', { name: /멈춘 녹화/ }),
+  },
+  {
+    id: '목록(끝난 녹화 4갈래)',
+    slug: 'x-jobs-live-ended',
+    ref: 'DC-52 T52.3',
+    scenario: () => ({
+      auth: SIGNED_IN,
+      jobs: (['ended', 'stopped', 'restarted', 'other'] as const).map((reason, i) =>
+        liveJob(i + 1, { title: `끝난 녹화 ${reason}`, status: 'completed', finalBytes: 3_000_000_000, finishedAt: 1_767_322_000 + i, liveEnd: { reason, gaps: i === 0 ? 2 : 0 } }),
+      ),
+    }),
+    ready: (p) => p.getByRole('article', { name: /끝난 녹화 other/ }),
+  },
+  {
+    id: '목록(실패 행 [⋯] 메뉴 열림)',
+    slug: 'x-jobs-row-menu',
+    ref: 'DC-52 T52.3·T52.4',
+    scenario: () => ({ auth: SIGNED_IN, jobs: [failedJob(1, 'io'), job(2, { title: '받는 영상', status: 'running', progress: prog() })] }),
+    drive: (app) => openMenu(app, '실패한 영상 io'),
+    ready: (p) => p.getByRole('menu'),
+  },
+  {
+    // 기본 배율에서 2줄을 넘는 합성 제목(1366·1920에서도 잘리게 1단계 제목을 두 번 잇는다). 글자 크게·아주 크게는 줄 제한이 없어
+    // 잘리지 않으므로 메뉴에 [제목 전체 보기]가 없다: 그때는 메뉴만 닫는다
+    id: '목록(잘린 제목 → [⋯] › 제목 전체 보기)',
+    slug: 'x-jobs-full-title',
+    ref: 'DC-56 T56.5·T56.6',
+    scenario: () => ({ auth: SIGNED_IN, jobs: [job(1, { title: LONG_TITLE, status: 'completed', finalBytes: 3_000_000_000, finishedAt: 1_767_322_000 })] }),
+    drive: async (app) => {
+      await openMenu(app, LONG_TITLE);
+      const item = app.page.getByRole('menuitem', { name: t('action.showTitle') });
+      if (await item.count()) await item.click();
+      else await app.page.keyboard.press('Escape');
+    },
+    ready: (p) => p.getByRole('article', { name: new RegExp(LONG_TITLE.slice(0, 10)) }),
+  },
 ];

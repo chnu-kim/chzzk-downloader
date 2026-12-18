@@ -2,7 +2,8 @@
 //! 결정 DC-F6.2·F6.3·F6.5·F6.6·F6.14·F6.15).
 //!
 //! 이 모듈은 순수하다: 시계를 읽지 않고, OS를 부르지 않고, 저장하지 않는다(DC-F6.3: 선택은 이 실행에만).
-//! 앱 셸이 1초 틱마다 작업 목록과 시계 읽기를 넘기고, 돌려받은 [`AfterActionEvent`]대로 창을 띄우고
+//! 앱 셸이 1초 틱마다 작업 목록과 시계 읽기를 넘기고(`observe` 다음 `tick` 순서: 같은 틱에 남은 일이 다시 생기면
+//! 실행보다 자동 중지가 먼저다), 돌려받은 [`AfterActionEvent`]대로 창을 띄우고
 //! 대화상자 D9를 열고 `PowerAction`을 부른다(그 배선은 F6-M3·M4).
 //!
 //! - **발동 판정**([`should_fire`]): 남은 일 = queued(예약 포함) + running(연결 대기·생방송 녹화 포함) + pausing +
@@ -14,7 +15,8 @@
 //!   누적 [`SHUTDOWN_COUNTDOWN_SECS`]초에 실행. [연장]은 누적을 0으로 되돌린다(횟수 무제한).
 //! - **잠에서 깸**(DC-F6.14): 셈 중 틱마다 벽시계와 단조 시계의 경과를 함께 보고, 벽시계 경과 또는 두 경과의
 //!   차가 [`WAKE_JUMP_THRESHOLD_SECS`]초를 넘으면 닫고 선택을 "아무것도 안 함"으로 되돌린다. 단조 시계가 잠든
-//!   시간을 세는지는 OS마다 달라(Windows는 세고 Linux·macOS는 세지 않는다) 두 값을 함께 본다.
+//!   시간을 세는지는 OS·버전마다 다를 수 있어(Rust `Instant`가 보장하지 않는다) 두 값을 함께 본다.
+//!   [연장]도 기준점을 옮기기 전에 깸을 본다.
 //! - **선택 되돌림**(DC-F6.3): 실행(성공·실패)·[취소]·Esc·잠에서 깸 뒤 "아무것도 안 함". [연장]·자동 중지
 //!   (남은 일이 다시 생김) 뒤에는 유지.
 
@@ -270,10 +272,15 @@ impl AfterActionMachine {
     }
 
     /// 목록 머리 Select의 값 바꾸기(DC-F6.1). 고를 수 없는 항목과 카운트다운 중의 변경은 거부한다.
+    ///
+    /// `current`는 바꾸는 순간의 작업 목록이다. 아무것도 안 함에서 켜면 이것을 가장자리의 기준점으로 삼아,
+    /// 켜기 전에 이미 0이 된 가장자리(직전 틱과 켠 순간 사이에 끝난 작업)로는 발동하지 않는다("빈 대기열에서
+    /// 선택을 켬 → 0"). 켠 순간 남은 일이 있으면 그 뒤의 끝남은 발동한다.
     pub fn set_choice(
         &mut self,
         choice: AfterAction,
         caps: PowerCapabilities,
+        current: &[JobView],
     ) -> Result<(), SetChoiceError> {
         if self.phase != Phase::Idle {
             return Err(SetChoiceError::Busy);
@@ -282,6 +289,9 @@ impl AfterActionMachine {
             && let crate::power_action::Availability::Unavailable(r) = caps.of(op)
         {
             return Err(SetChoiceError::Unavailable(r));
+        }
+        if self.choice == AfterAction::Nothing && choice != AfterAction::Nothing {
+            self.prev = current.to_vec();
         }
         self.choice = choice;
         Ok(())
@@ -373,16 +383,25 @@ impl AfterActionMachine {
         None
     }
 
-    /// [연장]: 남은 시간을 30초로 되돌린다(셈 중에만, 횟수 무제한). 되돌렸으면 참.
-    pub fn extend(&mut self, now: ClockRead) -> bool {
-        match &mut self.phase {
-            Phase::Counting { elapsed, last, .. } => {
-                *elapsed = Duration::ZERO;
-                *last = now;
-                true
-            }
-            _ => false,
+    /// [연장]: 남은 시간을 30초로 되돌린다(셈 중에만, 횟수 무제한). 셈 중이 아니면 아무것도 하지 않는다.
+    ///
+    /// 기준점을 덮어쓰기 전에 잠에서 깸을 먼저 본다(DC-F6.14): 깬 뒤 첫 틱보다 [연장]이 먼저 와도
+    /// 닫히고(`Closed(WokeUp)`) 선택은 아무것도 안 함으로 돌아간다. 누적이 30초에 닿았어도 실행하지 않고
+    /// 되돌린다(사용자가 [연장]을 눌렀다).
+    pub fn extend(&mut self, now: ClockRead) -> Option<AfterActionEvent> {
+        let Phase::Counting { last, .. } = self.phase else {
+            return None;
+        };
+        if woke_up(last, now) {
+            self.phase = Phase::Idle;
+            self.choice = AfterAction::Nothing;
+            return Some(AfterActionEvent::Closed(CloseReason::WokeUp));
         }
+        if let Phase::Counting { elapsed, last, .. } = &mut self.phase {
+            *elapsed = Duration::ZERO;
+            *last = now;
+        }
+        None
     }
 
     /// [취소]·Enter·Esc: 닫고 선택을 아무것도 안 함으로(실행 0). 준비·셈 중에만.

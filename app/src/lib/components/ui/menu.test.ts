@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { tick } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { ko } from '../../copy/ko';
 import Menu from './Menu.svelte';
@@ -148,5 +149,20 @@ describe('Menu 스크롤', () => {
     expect(call).toBeGreaterThanOrEqual(0);
     expect(focus.mock.calls[call][0]).toEqual({ preventScroll: true });
     focus.mockRestore();
+  });
+});
+
+describe('Menu 끌기(리뷰 M9b D2)', () => {
+  it('열린 메뉴는 창에 끌기가 들어오면 닫힌다(드롭 덮개보다 높은 층에 남지 않게), 포커스는 옮기지 않는다', async () => {
+    const user = userEvent.setup();
+    render(Menu, { label: '더 보기', items: [{ id: 'copy', label: '주소 복사', onclick: () => {} }] });
+    const trigger = screen.getByRole('button', { name: '더 보기' });
+    await user.click(trigger);
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    // 다른 앱에서 끌어 온 끌기: 창 안 pointerdown 없이 dragenter만 온다
+    document.body.dispatchEvent(new Event('dragenter', { bubbles: true }));
+    await tick();
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
   });
 });

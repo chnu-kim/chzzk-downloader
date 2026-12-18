@@ -15,6 +15,9 @@
 //   (보류된 장은 보이지 않으므로 멈추지 않는다).
 // - 합치기(DC-61): 되돌리기 토스트가 보이는 동안 같은 `merge.key`의 지우기가 또 오면 한 장으로 합친다. 글은 합친 개수로 바뀌고,
 //   [되돌리기]·Mod+Z는 합친 지우기를 모두 되돌린다(각 동작과 각 onclose('action')을 부른다).
+//   합친 몫(part)은 저마다 수명 타이머를 갖는다: 시간 장(`timed`)에 합친 빼기는 각자 TOAST_MS에 그 몫만 확정되고(onclose('timeout')),
+//   남은 몫의 수로 글이 바뀐다(한 몫이면 그 몫의 처음 글). 장은 마지막 몫이 확정될 때 닫힌다(T61.6 "빼기마다 6000±100ms",
+//   앞 빼기의 회수를 늦추지 않고 뒤 빼기의 되돌리기 창도 줄이지 않는다, app.md 구현 중 변경 401 ⑥).
 // - 지연 삭제의 확정(`onclose`)은 Promise를 돌려줄 수 있고 `clear()`가 그것들을 모아 기다린다(종료 전 비움, CloseGuard).
 // - `undo`: 이 동작이 방금 한 일을 되돌린다. 보이는 되돌리기 가운데 가장 최근 것이 창 단축키 Mod+Z의 대상이다(DC-60 ⑥, DC-08 ④).
 // - 낭독: 토스트는 role 없이 그려지고, 도착할 때 한 번 상주 LiveAnnouncer로 읽는다(오류는 assertive). 기다렸다 보일 때·보류에서
@@ -91,8 +94,17 @@ export function isKept(i: ToastItem): boolean {
 
 interface Merge {
   key: string;
-  count: number;
   message: (n: number) => string;
+}
+
+/** 한 장에 든 몫 하나(합치지 않은 장은 몫 하나). 시간 장이면 몫마다 따로 센다 */
+interface Part {
+  count: number;
+  /** 이 몫만 남았을 때의 글(push 때 받은 글) */
+  message: string;
+  run?: () => void;
+  onclose?: (reason: ToastCloseReason) => unknown;
+  timer?: ReturnType<typeof setTimeout>;
 }
 
 export class ToastStore {
@@ -114,9 +126,7 @@ export class ToastStore {
 
   #next = 1;
   #timeouts = new Map<number, number>();
-  #timers = new Map<number, ReturnType<typeof setTimeout>>();
-  #onclose = new Map<number, ((reason: ToastCloseReason) => unknown)[]>();
-  #runs = new Map<number, (() => void)[]>();
+  #parts = new Map<number, Part[]>();
   #merge = new Map<number, Merge>();
   #held = false;
 
@@ -139,17 +149,16 @@ export class ToastStore {
     // 합치기: 같은 종류의 되돌리기 토스트가 보이고 있다
     if (merge) {
       const host = this.visible.find((i) => this.#merge.get(i.id)?.key === merge.key);
-      if (host) return this.#mergeInto(host, merge, action, onclose);
+      if (host) return this.#mergeInto(host, merge, message, action, onclose);
     }
     const id = this.#next++;
     const item: ToastItem = { id, kind, message };
     if (action) item.action = { label: action.label, run: () => this.#runAll(id) };
-    if (action) this.#runs.set(id, [action.run]);
     if (kind === 'danger' || (action && !timed)) item.sticky = true;
     if (undo) item.undo = true;
     this.#timeouts.set(id, timeout);
-    if (onclose) this.#onclose.set(id, [onclose]);
-    if (merge) this.#merge.set(id, { ...merge });
+    this.#parts.set(id, [{ count: merge?.count ?? 1, message, run: action?.run, onclose }]);
+    if (merge) this.#merge.set(id, { key: merge.key, message: merge.message });
     this.#speak(item);
 
     if (!isKept(item)) {
@@ -226,7 +235,7 @@ export class ToastStore {
    */
   clear(): Promise<void> {
     const ids = this.items.map((i) => i.id);
-    for (const id of [...this.#timers.keys()]) this.#disarm(id);
+    for (const id of [...this.#parts.keys()]) this.#disarm(id);
     this.visible = [];
     this.queue = [];
     const pending = ids.map((id) => this.#closed(id, 'clear'));
@@ -234,20 +243,54 @@ export class ToastStore {
     return Promise.allSettled(pending).then(() => {});
   }
 
-  #mergeInto(host: ToastItem, merge: ToastOptions['merge'] & object, action?: ToastAction, onclose?: ToastOptions['onclose']): number {
-    const m = this.#merge.get(host.id)!;
-    m.count += merge.count;
-    m.message = merge.message;
-    if (action) this.#runs.get(host.id)?.push(action.run);
-    if (onclose) this.#onclose.set(host.id, [...(this.#onclose.get(host.id) ?? []), onclose]);
-    const next: ToastItem = { ...host, message: merge.message(m.count) };
-    this.visible = this.visible.map((i) => (i.id === host.id ? next : i));
+  #mergeInto(
+    host: ToastItem,
+    merge: ToastOptions['merge'] & object,
+    message: string,
+    action?: ToastAction,
+    onclose?: ToastOptions['onclose'],
+  ): number {
+    this.#merge.get(host.id)!.message = merge.message;
+    this.#parts.get(host.id)!.push({ count: merge.count, message, run: action?.run, onclose });
+    const next = this.#retext(host.id)!;
     this.#speak(next);
+    // 새 몫의 타이머만 건다(앞 몫은 제 시간을 그대로 센다). 멈춘 동안·sticky면 걸지 않는다
+    this.#arm(next);
     return host.id;
   }
 
+  /** 남은 몫으로 글을 다시 쓴다(여럿이면 합친 개수 글, 하나면 그 몫의 글). 바뀐 장을 돌려준다 */
+  #retext(id: number): ToastItem | null {
+    const parts = this.#parts.get(id) ?? [];
+    const m = this.#merge.get(id);
+    const n = parts.reduce((s, p) => s + p.count, 0);
+    const message = parts.length === 1 || !m ? (parts[0]?.message ?? '') : m.message(n);
+    let next: ToastItem | null = null;
+    const swap = (i: ToastItem) => (i.id === id ? (next = { ...i, message }) : i);
+    this.visible = this.visible.map(swap);
+    this.queue = this.queue.map(swap);
+    return next;
+  }
+
+  /** 몫 하나의 시간이 다 됐다: 마지막 몫이면 장을 닫고, 아니면 그 몫만 확정하고 글을 줄인다 */
+  #expire(id: number, part: Part) {
+    part.timer = undefined;
+    const parts = this.#parts.get(id);
+    if (!parts) return;
+    if (parts.length <= 1) {
+      this.dismiss(id, 'timeout');
+      return;
+    }
+    this.#parts.set(
+      id,
+      parts.filter((p) => p !== part),
+    );
+    this.#retext(id);
+    part.onclose?.('timeout');
+  }
+
   #runAll(id: number) {
-    for (const run of this.#runs.get(id) ?? []) run();
+    for (const p of this.#parts.get(id) ?? []) p.run?.();
   }
 
   /** 장 하나의 높이 */
@@ -318,10 +361,9 @@ export class ToastStore {
   #closed(id: number, reason: ToastCloseReason): unknown {
     this.#disarm(id);
     this.#timeouts.delete(id);
-    this.#runs.delete(id);
     this.#merge.delete(id);
-    const cbs = this.#onclose.get(id) ?? [];
-    this.#onclose.delete(id);
+    const cbs = (this.#parts.get(id) ?? []).flatMap((p) => (p.onclose ? [p.onclose] : []));
+    this.#parts.delete(id);
     const results = cbs.map((cb) => cb(reason));
     const promises = results.filter((r): r is Promise<unknown> => r instanceof Promise);
     if (promises.length === 0) return results[0];
@@ -329,22 +371,20 @@ export class ToastStore {
   }
 
   #disarm(id: number) {
-    const h = this.#timers.get(id);
-    if (h) clearTimeout(h);
-    this.#timers.delete(id);
+    for (const p of this.#parts.get(id) ?? []) {
+      if (p.timer) clearTimeout(p.timer);
+      p.timer = undefined;
+    }
   }
 
-  /** 보이는 장의 수명 타이머를 건다(danger·sticky·멈춤 중에는 걸지 않는다) */
+  /** 보이는 장의 수명 타이머를 몫마다 건다(danger·sticky·멈춤 중에는 걸지 않는다. 이미 걸린 몫은 그대로 센다) */
   #arm(item: ToastItem) {
-    if (item.sticky || this.#held || this.#timers.has(item.id)) return;
+    if (item.sticky || this.#held) return;
     const id = item.id;
-    this.#timers.set(
-      id,
-      setTimeout(() => {
-        this.#timers.delete(id);
-        this.dismiss(id, 'timeout');
-      }, this.#timeouts.get(id) ?? TOAST_MS),
-    );
+    const ms = this.#timeouts.get(id) ?? TOAST_MS;
+    for (const p of this.#parts.get(id) ?? []) {
+      if (!p.timer) p.timer = setTimeout(() => this.#expire(id, p), ms);
+    }
   }
 
   /** 도착할 때 한 번 상주 라이브 영역으로 읽는다(ADR-0033, DC-60 ④) */

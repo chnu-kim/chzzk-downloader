@@ -12,6 +12,9 @@
   import CopyLabel from '../app/CopyLabel.svelte';
   import { onDestroy } from 'svelte';
   import { auth } from '../../stores/auth.svelte';
+  import { clock } from '../../stores/clock.svelte';
+  import { crash } from '../../stores/crash.svelte';
+  import { whenText } from '../../when';
   import { settings } from '../../stores/settings.svelte';
   import { ui } from '../../stores/ui.svelte';
   import { update } from '../../stores/update.svelte';
@@ -62,6 +65,13 @@
   });
 
   const info = $derived(settings.info);
+
+  // 비정상 종료 흔적 한 줄(f1 C-f1-7): 기록이 있는 동안(확인과 무관, 7일까지). 시각은 when.ts 표기, 분 시계를 따른다
+  const crashAt = $derived.by(() => {
+    const c = crash.notice?.crash;
+    if (!c) return null;
+    return c.exit === 'panic' ? c.panickedAt : c.detectedAt;
+  });
   // 라이선스 행: 이름 버전 (라이선스) · …(항목 집합은 Worker /licenses와 맞춘다, DC-80 T80.2)
   const licenseRow = aboutLicenseRow({ Lucide: ICON_SET_VERSION, 'hls.js': HLSJS_VERSION });
   const loading = useDelayedLoading(() => !settings.info);
@@ -155,6 +165,13 @@
       >
     {/if}
   </div>
+
+  {#if crashAt !== null}
+    <!-- 비정상 종료 흔적(f1 DC-F1.4): 이 줄이 있는 동안 [복사]·[복사할 내용]에 크래시 줄이 함께 실린다(DC-F3.4) -->
+    <div class="row crash-trace">
+      <p class="read">{t('crash.trace', { time: whenText(crashAt, clock.now) })}</p>
+    </div>
+  {/if}
 
   <!-- 복사할 내용 펼침(F3 DC-F3.3): caption은 블록 바로 앞 DOM(설명 연결 대신 순서로 읽힌다). 블록은 Tab을 받지 않는다 -->
   <div class="row preview-row">

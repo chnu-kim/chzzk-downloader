@@ -272,6 +272,11 @@ export const ko = {
   'banner.settingsError': '설정을 저장하지 못했어요. 디스크 공간과 권한을 확인해 주세요.',
   'engine.old.title': '이 컴퓨터의 웹 구성요소가 오래됐어요',
   'engine.old.body': '{fix} 앱은 그대로 쓸 수 있지만 화면 일부가 다르게 보일 수 있어요.',
+  // 비정상 종료 안내 B6(f1, 문구표 C-f1-1·C-f1-2·C-f1-7)
+  'crash.banner.title': '지난번에 앱이 갑자기 꺼졌어요',
+  'crash.banner.body.local': '기록은 이 컴퓨터에만 있고 보내지 않았어요. 문제 보고용 정보를 복사해 관리자에게 보내 주세요.',
+  'crash.banner.body.auto': '자동 보내기가 켜져 있어 이 기록을 관리자에게 보내요.',
+  'crash.trace': '앱이 갑자기 꺼진 시각: {time}',
   'banner.resumeNeedsLogin': '지난번에 받다 만 영상이 {n}개 있어요. 로그인하면 이어받을 수 있어요.',
 
   // 대화상자 7종(content.md §5.3 표가 유일한 원천). 안전 쪽 라벨은 현재 상태를 이어 가는 말이다

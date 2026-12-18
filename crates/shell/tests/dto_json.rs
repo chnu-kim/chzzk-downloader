@@ -874,6 +874,7 @@ fn app_info_json_carries_platform_and_appearance() {
         theme,
         legacy_candidate: None,
         crash_report_auto: true,
+        crash_notice: None,
     };
     let v = to_json(&info(OsDto::Macos, TextScale::XLarge, Theme::Dark));
     assert_eq!(v["platform"], "macos");

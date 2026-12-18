@@ -18,7 +18,7 @@ use crate::auth::{AuthService, Clock, CrashSendOutcome, WorkerApi};
 use crate::crash::{
     CrashExit, CrashFinisher, CrashRecord, CrashStore, EXTERNAL_LOCATION, SendState,
 };
-use crate::dto::{CrashReportDecision, CrashReportResolved};
+use crate::dto::{CrashNoticeDto, CrashReportDecision, CrashReportResolved};
 use crate::error::AppError;
 use crate::services::SettingsService;
 use crate::system_info;
@@ -306,6 +306,24 @@ impl<A: WorkerApi, C: Clock> CrashSender<A, C> {
     /// 지금 기록을 보낸다면 보낼 본문(D10 펼침·정보 절 자동 판 미리 보기, DC-F2.12). 기록이 없으면 `None`.
     pub fn preview(&self) -> Option<String> {
         self.store.record().and_then(|r| report_body(&r, &self.env))
+    }
+
+    /// 지금 기록을 프런트 모양으로(`AppInfo.crashNotice`, f1 [사양 보충 S-1]). 기록이 없으면 `None`.
+    /// 파일에서 읽으므로 확인·송신 상태가 바뀐 뒤의 값이다.
+    pub fn notice(&self) -> Option<CrashNoticeDto> {
+        self.store.record().as_ref().map(CrashNoticeDto::from)
+    }
+
+    /// B6 [×]: 기록의 확인 표시를 참으로 쓴다(DC-F1.5, AF-04). 기록이 없거나 이미 확인했으면 아무것도 하지 않는다.
+    /// 송신 결과 쓰기와 같은 대기열 잠금 안에서 읽고 써 송신 상태를 덮지 않는다. 쓰기에 실패하면 오류
+    /// (프런트는 이번 실행 동안만 숨긴다, [사양 보충 S-2])
+    pub fn acknowledge(&self) -> Result<(), AppError> {
+        let _q = lock(&self.run);
+        if let Some(mut rec) = self.store.record().filter(|r| !r.acknowledged) {
+            rec.acknowledged = true;
+            self.store.save_record(&rec)?;
+        }
+        Ok(())
     }
 
     fn closing(&self) -> bool {

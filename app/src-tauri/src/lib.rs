@@ -84,6 +84,26 @@ pub fn spawn_crash_flush<R: Runtime>(h: &AppHandle<R>) {
     });
 }
 
+/// `AppInfo.crashNotice`(f1 [사양 보충 S-1]): 이 OS의 B6 켬 표지가 켜져 있고(DC-F1.3) 기록이 있을 때만.
+/// 표지가 꺼진 OS는 B6만이 아니라 흔적 줄·보고 크래시 줄도 없다(실기 전 판정은 로그아웃을 크래시로 셀 수 있다, 구현 중 변경 403)
+pub fn crash_notice<R: Runtime>(h: &AppHandle<R>) -> Option<chzzk_shell::dto::CrashNoticeDto> {
+    crash_notice_for(
+        h,
+        chzzk_shell::crash::crash_notice_enabled(std::env::consts::OS),
+    )
+}
+
+/// [`crash_notice`]의 몸통. `enabled` = 이 OS의 B6 켬 표지(시험이 켠 OS를 흉내 낸다)
+pub fn crash_notice_for<R: Runtime>(
+    h: &AppHandle<R>,
+    enabled: bool,
+) -> Option<chzzk_shell::dto::CrashNoticeDto> {
+    if !enabled {
+        return None;
+    }
+    h.try_state::<CrashReports>()?.0.notice()
+}
+
 /// 크래시 보고 송신기를 만든다. 종료 중 표시는 `Quitting`(quit·업데이트 설치 대기)이고, 끝 표지가 쓰인 뒤에도 보내지 않는다
 fn manage_crash_reports<R: Runtime>(app: &tauri::App<R>, version: &str) {
     let (Some(run), Some(state)) = (app.try_state::<CrashRun>(), app.try_state::<App>()) else {
@@ -211,6 +231,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
             commands::open_content_page,
             commands::set_local_offset,
             commands::resolve_crash_report,
+            commands::acknowledge_crash,
         ]);
     move |invoke: Invoke<R>| {
         let verdict = {

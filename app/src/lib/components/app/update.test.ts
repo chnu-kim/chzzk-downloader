@@ -169,10 +169,11 @@ describe('배너 우선순위 표(patterns.md §1.4)', () => {
     updateBusy: false,
     engineOld: false,
     interrupted: false,
+    crash: false,
     updateAvailable: false,
   };
 
-  // B2 → B4 실패 → B4 진행 → (B5 자리) → 엔진 미달 경고 → B1 → B4 새 버전. 켜진 조합 전부에서 하나만 고른다
+  // B2 → B4 실패 → B4 진행 → (B5 자리) → 엔진 미달 경고 → B1 → B6(f1) → B4 새 버전. 켜진 조합 전부에서 하나만 고른다
   it('아무것도 없으면 null, 하나만 켜지면 그 배너', () => {
     expect(pickBanner(none)).toBeNull();
     expect(pickBanner({ ...none, settingsError: true })).toBe('settings');
@@ -180,6 +181,7 @@ describe('배너 우선순위 표(patterns.md §1.4)', () => {
     expect(pickBanner({ ...none, updateBusy: true })).toBe('update');
     expect(pickBanner({ ...none, engineOld: true })).toBe('engine');
     expect(pickBanner({ ...none, interrupted: true })).toBe('interrupted');
+    expect(pickBanner({ ...none, crash: true })).toBe('crash');
     expect(pickBanner({ ...none, updateAvailable: true })).toBe('update');
   });
 
@@ -190,6 +192,7 @@ describe('배너 우선순위 표(patterns.md §1.4)', () => {
       ['updateBusy', 'update'],
       ['engineOld', 'engine'],
       ['interrupted', 'interrupted'],
+      ['crash', 'crash'],
       ['updateAvailable', 'update'],
     ];
     const keys = order.map(([k]) => k);
@@ -661,6 +664,7 @@ describe('bannerSpeech(ADR-0033)', () => {
     updateFailure: null,
     updateRetry: false,
     resumableCount: 0,
+    crashAuto: false,
   } as const;
   type In = Parameters<typeof bannerSpeech>[0];
   const speech = (over: Partial<In>) => bannerSpeech({ ...base, ...over } as In);

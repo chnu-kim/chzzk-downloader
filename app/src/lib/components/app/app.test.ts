@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AuthStatusDto, ChannelRefDto, Os, SettingsDto } from '../../bindings';
+import type { AuthStatusDto, ChannelRefDto, CrashNoticeDto, Os, SettingsDto } from '../../bindings';
 import { t } from '../../copy/ko';
 import { job, prog } from '../../../test/jobFixtures';
 import { jobRowName } from '../../../test/jobRow';
@@ -45,6 +45,7 @@ const settingsDto: SettingsDto = {
 };
 
 let os: Os = 'windows';
+let crashNotice: CrashNoticeDto | null = null;
 const info = () => ({
   version: '0.1.0',
   coreVersion: '0.1.0',
@@ -61,6 +62,7 @@ const info = () => ({
   theme: 'system',
   legacyCandidate: null,
   crashReportAuto: false,
+  crashNotice,
 });
 
 vi.mock('../../api', () => ({
@@ -114,6 +116,7 @@ function start(status: AuthStatusDto) {
 
 beforeEach(() => {
   os = 'windows';
+  crashNotice = null;
   auth.reset();
   ui.goHome();
   ui.logoutConfirm = false;
@@ -169,6 +172,21 @@ function endNames(): string[] {
     .queryAllByRole('button')
     .map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim() ?? '');
 }
+
+// AC-F1-11 마지막 행(DC-F1.4 후보 조건 4): 로그인 화면이 열린 동안 B6는 없고, 로그인하면 본문 열 첫 요소로 나온다
+describe('B6 비정상 종료 안내와 로그인 화면', () => {
+  it('로그인 화면 → B6 0, 로그인 뒤 → B6', async () => {
+    crashNotice = { crash: { exit: 'unknown', detectedAt: 1_767_322_800 }, acknowledged: false, send: 'pending' };
+    start(dto({ state: 'signedOut' }));
+    render(App);
+    await screen.findByRole('heading', { name: t('auth.signedOut.title') });
+    expect(screen.queryByText(t('crash.banner.title'))).toBeNull();
+    emit(dto({ state: 'signedIn', channelName: '테스트 채널' }));
+    const title = await screen.findByText(t('crash.banner.title'));
+    const col = screen.getByRole('main').firstElementChild as HTMLElement;
+    expect(col.firstElementChild).toContainElement(title);
+  });
+});
 
 describe('열과 스크롤 영역', () => {
   it('<main class="main">이 스크롤 영역이고 열(.col)은 App이 소유하며 배너는 열의 첫 요소다', async () => {

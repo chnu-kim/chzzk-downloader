@@ -3,10 +3,11 @@
   import { noticeSpeech, ThresholdText } from '../../spoken';
   // 배너 우선순위(system/patterns.md §1.4): 한 번에 하나만 보이고 오류가 먼저다.
   //   ① B2 설정 저장 실패 → ② B4 업데이트 실패 → ③ B4 진행(받는 중·설치 중) → (④ B5 서비스 공지 block·warn: 자리만) →
-  //   ⑤ 웹 구성요소 미달 경고(platform.md §5, 이번 실행만 닫을 수 있다) → ⑥ B1 받다 만 영상 → ⑦ B4 새 버전 → (⑧ B5 info: 자리만)
+  //   ⑤ 웹 구성요소 미달 경고(platform.md §5, 이번 실행만 닫을 수 있다) → ⑥ B1 받다 만 영상 → ⑦ B6 비정상 종료 안내(f1) →
+  //   ⑧ B4 새 버전 → (⑨ B5 info: 자리만). B6는 B1 바로 다음이라 B1을 닫거나 대상이 없어지면 보인다(DC-F1.9, AF-03)
   // B5(서비스 공지)는 Worker `/notice`가 생기는 단계(e)에서 이 표에 들어온다(앱에 공지 데이터가 아직 없다).
   // B4 진행·새 버전·실패(다시 받을 새 버전이 있을 때)는 같은 배너 노드('update' 분기)로 그려진다: 버튼을 눌러도 포커스·라이브 영역이 끊기지 않게(worker.md 77, app.md 129).
-  export type BannerKind = 'settings' | 'updateFailed' | 'update' | 'engine' | 'interrupted';
+  export type BannerKind = 'settings' | 'updateFailed' | 'update' | 'engine' | 'interrupted' | 'crash';
 
   export interface BannerState {
     /** 설정 저장 실패(B2) */
@@ -19,6 +20,8 @@
     engineOld: boolean;
     /** 재시작 직후 중단된 작업이 있고 닫지 않았다(B1) */
     interrupted: boolean;
+    /** 확인하지 않은 크래시 기록이 있고 이번 실행에 닫지 않았다(B6, f1 DC-F1.4·F1.5) */
+    crash: boolean;
     /** 새 버전이 있고 닫지 않았다(B4 새 버전) */
     updateAvailable: boolean;
   }
@@ -30,6 +33,7 @@
     if (s.updateBusy) return 'update';
     if (s.engineOld) return 'engine';
     if (s.interrupted) return 'interrupted';
+    if (s.crash) return 'crash';
     if (s.updateAvailable) return 'update';
     return null;
   }
@@ -43,6 +47,13 @@
     /** 실패 배너에 [다시 시도]가 있는가 */
     updateRetry: boolean;
     resumableCount: number;
+    /** B6 본문 갈래: 크래시 보고 자동 보내기가 켜져 있다(C-f1-2 (나)) */
+    crashAuto: boolean;
+  }
+
+  /** B6 본문(C-f1-2): 자동 보내기가 꺼져 있으면 (가) 이 컴퓨터에만 있음, 켜져 있으면 (나) 보냄 */
+  export function crashBodyText(auto: boolean): string {
+    return t(auto ? 'crash.banner.body.auto' : 'crash.banner.body.local');
   }
 
   /** 업데이트 실패 배너를 읽을 글. 서명 확인 실패는 본문 한 문장, 그 밖은 제목 `update.failed` + 본문 `common.keepUsing`(화면과 같은 두 문장) */
@@ -84,14 +95,20 @@
           text: noticeSpeech(t('banner.interrupted', { n: s.resumableCount }), t('banner.resumeAll')),
           urgent: false,
         };
+      case 'crash':
+        // 동작이 둘 이상이 될 수 있어(f2 보내기 단추) 동작 이름은 함께 읽지 않는다(patterns.md §1.4 낭독)
+        return { key: `crash:${s.crashAuto}`, text: `${t('crash.banner.title')}. ${crashBodyText(s.crashAuto)}`, urgent: false };
     }
   }
 </script>
 
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import * as api from '../../api';
+  import { CopiedLabel } from '../../copyFeedback.svelte';
   import { formatFileSize, formatPercent, sizeBaseOf } from '../../format/bytes';
+  import { copyCrashReport } from '../../report';
+  import { crash } from '../../stores/crash.svelte';
   import { engineFixText } from '../../platform';
   import { engine } from '../../stores/engine.svelte';
   import { jobs } from '../../stores/jobs.svelte';
@@ -109,6 +126,14 @@
   function install() {
     retrying = update.failure === 'failed';
     void update.install().finally(() => (retrying = false));
+  }
+
+  // B6 [문제 보고용 정보 복사]: 성공하면 라벨이 2초 `action.copied`(토스트 0, DC-F1.7). 복사는 확인이 아니라 B6는 남는다(DC-F1.5)
+  const crashCopied = new CopiedLabel();
+  onDestroy(() => crashCopied.dispose());
+  async function copyCrash() {
+    const n = crash.notice;
+    if (n && (await copyCrashReport(n.crash, settings.info))) crashCopied.flash();
   }
 
   async function resumeAll() {
@@ -129,6 +154,7 @@
       updateBusy: update.busy || update.pending,
       engineOld: engine.showBanner,
       interrupted: jobs.showInterruptedBanner,
+      crash: crash.showBanner,
       updateAvailable: update.showBanner,
     }),
   );
@@ -173,6 +199,7 @@
       updateFailure: update.failure,
       updateRetry: update.failure === 'failed' && !!update.available,
       resumableCount: jobs.resumableCount,
+      crashAuto: settings.info?.crashReportAuto ?? false,
     }),
   );
   let spokenKey: string | null = null;
@@ -243,6 +270,17 @@
     onclose={() => jobs.dismissBanner()}
   >
     {t('banner.interrupted', { n: jobs.resumableCount })}
+  </Notice>
+{:else if which === 'crash'}
+  <!-- B6 비정상 종료 안내(f1, 톤 info). 이어받기 단추 없음(DC-F1.9). [×] = 확인(재시작해도 다시 안 보임, AF-04) -->
+  <Notice
+    variant="banner"
+    tone="info"
+    title={t('crash.banner.title')}
+    actions={[{ id: 'copyCrash', label: t('action.copyReport'), copied: crashCopied.on, onclick: () => void copyCrash() }]}
+    onclose={() => void crash.acknowledge()}
+  >
+    {crashBodyText(settings.info?.crashReportAuto ?? false)}
   </Notice>
 {/if}
 </div>

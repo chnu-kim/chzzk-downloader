@@ -292,6 +292,8 @@ impl App {
             text_scale,
             theme,
             crash_report_auto: self.settings.crash_report_auto(),
+            // 크래시 기록은 앱 셸이 채운다(송신기가 기록을 쥔다, `app_info` command)
+            crash_notice: None,
         }
     }
 

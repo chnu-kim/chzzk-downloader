@@ -72,7 +72,7 @@
 | 자리 | 문장 수 | 근거 |
 |---|---|---|
 | 토스트 | 제목 한 문장. 할 일이 있으면 본문이 아니라 **버튼**으로. 외부 문자열은 `clipGraphemes`(§13) | brief §6.10-3(토스트는 제목만 보인다), Carbon 3줄 이하(`E-KO-31`) |
-| 배너 | 본문 1~2문장 + 버튼 하나. 접는 줄 안의 목록은 문장 수에 세지 않는다(D69) | GOV.UK(`E-KO-32`) |
+| 배너 | 본문 1~2문장 + 버튼 하나. 예외 하나: B6(비정상 종료 안내)만 조건부 둘째 단추까지([×] 포함 3 이하, AF-03, `app.md` 구현 중 변경 403). 접는 줄 안의 목록은 문장 수에 세지 않는다(D69) | GOV.UK(`E-KO-32`). 버튼 수 근거는 문장 수뿐이고 InfoBar는 동작 단추 수를 하나로 묶지 않는다(rb-C-45) |
 | 대화상자 | 제목 = 질문 한 문장(대상 이름 포함), 본문 = 결과 1~2문장, 버튼 = 결과 동사(§5.3) | brief §6.9-8, NN/g 확인 대화상자(`E-KO-30`) |
 | 행 본문 | 한 문장. 둘째 문장은 "자세히"로 | §9 |
 
@@ -643,6 +643,7 @@
 | (신설, D70) `a11y.jobProgress` | — | `a11y.jobProgress` **‘{title}’: {status}, {percent}퍼센트** | §10 |
 | (신설, D70) 알림 낭독 | — | `a11y.noticeAction` **{message}. ‘{action}’ 버튼이 있어요** / `a11y.noticeUndo` **{message}. {shortcut} 키로 되돌릴 수 있어요** / `a11y.undone` **되돌렸어요** | §10, ADR-0033 |
 | (신설, D70) `platform.mac.undo`·`platform.other.undo` | — | **⌘Z** / **Ctrl+Z**(`a11y.noticeUndo`의 `{shortcut}`) | DC9 |
+| (신설, UI 개편 F1-M4) 비정상 종료 안내 B6·정보 절 흔적 줄 | — | `crash.banner.title` **지난번에 앱이 갑자기 꺼졌어요** / `crash.banner.body.local` **기록은 이 컴퓨터에만 있고 보내지 않았어요. 문제 보고용 정보를 복사해 관리자에게 보내 주세요.** / `crash.banner.body.auto` **자동 보내기가 켜져 있어 이 기록을 관리자에게 보내요.** / `crash.trace` **앱이 갑자기 꺼진 시각: {time}**(복사 단추는 `action.copyReport`, [×]는 `common.close` 재사용) | §3.2(B6 예외, AF-03), §6.5 `라벨: 값`, `app.md` 구현 중 변경 403 |
 | 지운 키(단계 (c)) | `url.hintExample` `conflict.partial` `list.empty.body` `job.word.*` `job.phase.resolving`·`finalizing` `job.pausedNoBytes` `job.interruptedNoBytes` `job.interrupted` `job.skipped` `job.skippedMeanwhile` `action.openFolder` `auth.offline.badge` `account.lastVerified` `auth.logout` `update.later` `card.close` `card.cancel` `filename.ext` | 새 키로 옮기고 참조가 사라져 지웠다(`design-copy` DC11) | 위 행들 |
 
 ### 15.2 `errors.ts`(코드별 L0, L1)

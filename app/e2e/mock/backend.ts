@@ -268,6 +268,7 @@ export const INFO: AppInfo = {
   textScale: 'default',
   theme: 'system',
   crashReportAuto: false,
+  crashNotice: null,
 };
 
 export const SETTINGS: SettingsDto = {
@@ -339,6 +340,11 @@ export function install(scenario: Scenario = {}): E2EController {
   let settings: SettingsDto = { ...SETTINGS, ...scenario.settings };
   // 크래시 보고 자동 보내기 유효값(f2 DC-F2.5). 설정 패치가 아니라 resolve_crash_report로만 바뀐다
   let crashReportAuto = scenario.info?.crashReportAuto ?? INFO.crashReportAuto;
+  // 크래시 기록(f1 S-1)은 `scenario.info.crashNotice`로 넣는다. 셸은 [×] 확인을 파일에 쓰므로 새로고침 뒤에도 남는다:
+  // 가짜 백엔드는 새로고침마다 시나리오로 다시 시작해 확인 표시만 sessionStorage에 남긴다(AC-F1-12)
+  const crashAckKey = 'e2e.crashAcknowledged';
+  let crashNotice = scenario.info?.crashNotice ?? null;
+  if (crashNotice && sessionStorage.getItem(crashAckKey) === '1') crashNotice = { ...crashNotice, acknowledged: true };
   let picked: string | null = scenario.pickFolder ?? null;
   const jobs = new Map<number, JobDto>((scenario.jobs ?? []).map((j) => [j.id, j]));
   let nextId = Math.max(0, ...jobs.keys()) + 1;
@@ -423,7 +429,16 @@ export function install(scenario: Scenario = {}): E2EController {
       textScale: settings.textScale,
       theme: settings.theme,
       crashReportAuto,
+      crashNotice,
     }),
+    // 셸 흉내(CrashSender::acknowledge): 기록이 있으면 확인 표시를 쓴다. 송신기가 없는 실행(기록 없음)도 오류 없이 지나간다
+    acknowledge_crash: () => {
+      if (crashNotice) {
+        crashNotice = { ...crashNotice, acknowledged: true };
+        sessionStorage.setItem(crashAckKey, '1');
+      }
+      return null;
+    },
     // 셸 흉내(App::web_page_url): 앵커는 도움말에만 붙는다. 다른 페이지에 붙이면 invalidInput
     open_web_page: (a) => {
       if (a.anchor != null && a.page !== 'help') throw err('invalidInput');

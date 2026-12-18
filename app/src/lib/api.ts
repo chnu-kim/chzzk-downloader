@@ -73,6 +73,8 @@ export const setLocalOffset = (minutes: number) => call<null>('set_local_offset'
 /** D10 크래시 보고 동의 결과·설정 스위치 끔(f2 DC-F2.5). 자동 보내기 설정 두 키는 이 command로만 바뀐다 */
 export const resolveCrashReport = (decision: CrashReportDecision) =>
   call<CrashReportResolved>('resolve_crash_report', { decision });
+/** B6 [×](f1 DC-F1.5): 크래시 기록의 확인 표시를 쓴다. 재시작해도 B6가 다시 보이지 않는다 */
+export const acknowledgeCrash = () => call<null>('acknowledge_crash');
 export const setNaverCookies = (nidAut: string, nidSes: string) =>
   call<SettingsDto>('set_naver_cookies', { nidAut, nidSes });
 export const clearNaverCookies = () => call<SettingsDto>('clear_naver_cookies');

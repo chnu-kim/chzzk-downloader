@@ -789,3 +789,72 @@ fn no_auto_field_shape() {
     );
     assert_eq!(serde_json::from_str::<CrashRecord>(&text).unwrap(), marked);
 }
+
+/// B6·흔적 줄이 읽는 모양(f1 [사양 보충 S-1]): 종류·시각·위치·확인·송신 상태만, 경로·실행 ID·대기열 표시 없음.
+/// 확인·송신 상태가 바뀐 뒤 다시 읽으면 바뀐 값이다(파일에서 읽는다)
+#[tokio::test(start_paused = true)]
+async fn notice_shape_follows_record() {
+    let e = Env::signed_out();
+    let r = e.run();
+    assert_eq!(r.sender.notice(), None, "기록 없음 → 안내 없음");
+    e.seed(&record(SendState::Pending));
+    let v = serde_json::to_value(r.sender.notice().unwrap()).unwrap();
+    assert_eq!(
+        v,
+        serde_json::json!({
+            "crash": { "exit": "panic", "panickedAt": T, "location": "crates/shell/src/app.rs:42" },
+            "acknowledged": false,
+            "send": "pending",
+        })
+    );
+    e.seed(&CrashRecord {
+        exit: CrashExit::Unknown { detected_at: T },
+        no_auto: true,
+        ..record(SendState::Failed(2))
+    });
+    let v = serde_json::to_value(r.sender.notice().unwrap()).unwrap();
+    assert_eq!(
+        v,
+        serde_json::json!({
+            "crash": { "exit": "unknown", "detectedAt": T },
+            "acknowledged": false,
+            "send": "failed",
+        })
+    );
+    for (s, want) in [(SendState::Sent, "sent"), (SendState::Declined, "declined")] {
+        e.seed(&record(s));
+        assert_eq!(
+            serde_json::to_value(r.sender.notice().unwrap()).unwrap()["send"],
+            want
+        );
+    }
+}
+
+/// B6 [×](DC-F1.5, AF-04): 확인 표시만 참이 되고 송신 상태·대기열 표시는 그대로, 다음 실행도 확인된 채다.
+/// 기록이 없으면 아무것도 쓰지 않는다. 쓰기 실패 뒤 이번 실행만 숨기는 것([사양 보충 S-2])은 프런트 시험이 본다
+#[tokio::test(start_paused = true)]
+async fn acknowledge_keeps_send_state() {
+    let e = Env::signed_out();
+    let r = e.run();
+    r.sender.acknowledge().unwrap();
+    assert!(e.store().record().is_none(), "기록 없음 → 파일 없음");
+    let before = CrashRecord {
+        no_auto: true,
+        ..record(SendState::Failed(1))
+    };
+    e.seed(&before);
+    r.sender.acknowledge().unwrap();
+    assert_eq!(
+        e.rec(),
+        CrashRecord {
+            acknowledged: true,
+            ..before.clone()
+        }
+    );
+    // 다음 실행(같은 데이터 폴더, 새 송신기)
+    let next = e.run();
+    assert!(next.sender.notice().unwrap().acknowledged);
+    // 두 번 눌러도 같다
+    next.sender.acknowledge().unwrap();
+    assert!(e.rec().acknowledged);
+}

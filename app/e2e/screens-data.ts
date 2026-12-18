@@ -660,6 +660,17 @@ export const SCREENS: Screen[] = [
     ready: (p) => p.locator('pre.report-block'),
     settle: settleAbout,
   },
+  // B6 비정상 종료 안내(f1 F1-M4, AC-F1-15: 하네스 banner-b6의 axe·one-line/wrap·target-size). 보내기 단추(C-f1-10)는 F2-M4가 더한다
+  {
+    id: '비정상 종료 안내(B6)',
+    slug: 'banner-b6',
+    scenario: (_env, now) => ({
+      auth: SIGNED_IN,
+      info: { crashNotice: { crash: { exit: 'panic', panickedAt: now - 3600, location: 'crates/shell/src/app.rs:42' }, acknowledged: false, send: 'pending' } },
+    }),
+    ready: (p) => p.getByText(t('crash.banner.title'), { exact: true }),
+    aligned: ['입력줄 왼쪽', '배너 왼쪽', '배너 오른쪽'],
+  },
   {
     id: '로그인 처음',
     slug: 'login-idle',

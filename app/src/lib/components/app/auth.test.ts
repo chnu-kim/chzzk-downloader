@@ -59,6 +59,7 @@ const info = (legacy: boolean) => ({
   theme: 'system',
   legacyCandidate: legacy ? { dir: '/old', recentCount: 2, hasCookies: false, cookiesOff: false } : null,
   crashReportAuto: false,
+  crashNotice: null,
 });
 
 vi.mock('../../api', () => ({

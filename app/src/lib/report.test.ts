@@ -72,6 +72,7 @@ const info: AppInfo = {
   features: { auth: false },
   legacyCandidate: null,
   crashReportAuto: false,
+  crashNotice: null,
   platform: 'macos',
   osVersion: '15.1.0',
   arch: 'aarch64',

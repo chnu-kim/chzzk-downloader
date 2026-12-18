@@ -4,6 +4,7 @@
 //! `bindings::export`가 `app/src/lib/bindings`에 만든다(`tests/bindings.rs`가 최신인지 검사한다).
 //! 앱 로그인(Worker 세션)은 `auth`에 있다(docs/design/worker.md §11).
 
+pub mod after_action;
 pub mod app;
 pub mod auth;
 pub mod backend;

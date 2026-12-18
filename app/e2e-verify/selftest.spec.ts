@@ -1084,8 +1084,8 @@ const menuPage = (menuZ: number) => `
   <button class="under-menu" style="position:absolute;left:60px;top:75px;width:100px;height:24px">아래 행 단추</button>
   <div style="position:relative;margin:40px 0 0 40px;display:inline-block"><button aria-haspopup="menu">더 보기</button>
     <div role="menu" style="position:absolute;top:100%;left:0;z-index:${menuZ};background:#fff;padding:6px;border:1px solid #888;width:180px">
-      <button role="menuitem" class="item-top" style="display:block;width:100%;height:28px">영상 주소 복사</button>
-      <button role="menuitem" class="item-low" style="display:block;width:100%;height:28px">목록에서 지우기</button>
+      <button role="menuitem" class="item-top" style="display:block;width:100%;height:28px;text-align:start">영상 주소 복사</button>
+      <button role="menuitem" class="item-low" style="display:block;width:100%;height:28px;text-align:start">목록에서 지우기</button>
     </div></div>
   <div class="toaster" style="position:fixed;left:0;right:0;top:100px;z-index:40;pointer-events:none">
     <div class="notice notice-toast" style="pointer-events:auto;height:60px;margin:0 16px;background:#333;color:#fff">항목을 목록에서 지웠어요</div></div>`;

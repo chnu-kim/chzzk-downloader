@@ -92,6 +92,25 @@ export const ALLOW: Allow[] = [
     scene: /^editor-native$/,
     reason: '네이티브 m3u8 경로는 hls.js가 없는 웹뷰(WebKit) 흉내다. Tab 순회가 Chromium 내장 영상 컨트롤 안에서 끝나 그 컨트롤이 Esc를 먹는다(탐침: 영상 호스트에서 누른 Esc는 편집 화면을 닫는다). 실제 대상 웹뷰의 내장 컨트롤은 다르므로 자동 판정 밖, 실기 확인 몫',
   },
+  // 세 레인 합친 뒤(레인 B DC-23 (b): 카드가 떠 있으면 빈 목록이 한 줄): 720×520에서 문서가 짧아져 키보드 포커스 스크롤이 맨 끝(최대 scrollTop)에 멈춘다.
+  // 그 자리에서 주소 입력줄 아랫변이 위쪽 줄(화질 줄·구간 줄 단추)을 우연히 가로지른다. 장면이 고르는 요소(라디오·이름 칸)는 띠 안에 다 보이고,
+  // 사용자가 더 올리면 다 보인다. 탐침: 장면 끝 scrollTop/최대 = 이름 고침 224/224, 이름 비움 224/244·긴 이름 224/316(포커스 뒤 이유 줄이 붙어 늚), 충돌 336/364(Space 뒤 보충 문장이 붙어 늚, 포커스 때 끝이었다고 추정)
+  {
+    check: 'sticky',
+    kind: 'cut',
+    selector: /choice-/,
+    scene: /^x-card-(exists-overwrite|partial-other-fresh)$/,
+    cond: /^w720-s1(\.5)?-(light|dark)$/,
+    reason: '스크롤이 문서 끝에 멈춘 자리에서 주소 입력줄 아랫변이 화질 줄을 가로지르는 위치 우연(위 주석의 탐침). 고른 라디오·보충 문장은 띠 안에 다 보인다',
+  },
+  {
+    check: 'axe',
+    kind: 'target-size',
+    selector: /fieldrow-actions/,
+    scene: /^x-card-(name-edited|name-empty|truncated)$/,
+    cond: /^w720-s1(\.5)?-(light|dark)$/,
+    reason: '스크롤이 문서 끝에 멈춘 자리에서 카드 구간 줄 [구간 편집…]이 주소 입력줄 밑으로 10px만 남은 위치 우연(위 주석의 탐침). 이름 칸·[원래 이름으로]는 띠 안에 다 보인다',
+  },
 ];
 
 export function applyAllow(f: Finding, scene: string, cond: string): Finding {

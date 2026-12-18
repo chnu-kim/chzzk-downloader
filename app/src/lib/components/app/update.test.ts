@@ -293,6 +293,34 @@ describe('B4 실패 배너', () => {
     await waitFor(() => expect(screen.getAllByText(/받는 중/).length).toBeGreaterThan(0));
     expect(btn.isConnected).toBe(true);
     expect(btn).toHaveFocus();
+    // 받는 중에는 [다시 시도]로 시작했어도 [지금 업데이트]가 라벨 그대로 막힌다(T64.3): aria-disabled, 회전 없음(M14 리뷰 D1)
+    expect(btn).toHaveAccessibleName(t('update.install'));
+    expect(btn).toHaveAttribute('aria-disabled', 'true');
+    expect(btn).not.toHaveAttribute('aria-busy');
+    update.phase = 'installing';
+    await tick();
+    expect(btn).toHaveAttribute('aria-disabled', 'true');
+    expect(btn).not.toHaveAttribute('aria-busy');
+  });
+
+  it('[다시 시도] 요청 중 배너 모양 어휘는 실제 모양(warning·회전·✕ 없음)이고 BANNER_SHAPE에 있다(DC-25 ③, M14 리뷰 D2)', async () => {
+    const { BANNER_SHAPE } = await import('../ui/vocab');
+    const user = userEvent.setup();
+    vi.mocked(api.updateInstall).mockReturnValue(new Promise(() => {}));
+    update.available = info('0.2.0');
+    update.failure = 'failed';
+    const { container } = render(AppBanners);
+    const slot = () => container.querySelector('[data-banner-slot]')!;
+    expect(slot().getAttribute('data-banner-shape')).toBe('warning-1-close');
+    await user.click(screen.getByRole('button', { name: t('action.retry') }));
+    expect(container.querySelector('.notice-banner')).toHaveClass('tone-warning');
+    expect(screen.queryByRole('button', { name: t('common.close') })).toBeNull();
+    expect(slot().getAttribute('data-banner-shape')).toBe('warning-1-noclose');
+    expect(BANNER_SHAPE).toContain('warning-1-noclose');
+    update.phase = 'downloading';
+    await tick();
+    expect(container.querySelector('.notice-banner')).toHaveClass('tone-info');
+    expect(slot().getAttribute('data-banner-shape')).toBe('info-1-noclose');
   });
 
   it('[다시 시도] 요청 중(진행 문구 전)에는 라이브 영역이 새 버전 문장으로 바뀌지 않고 [×]·바뀐 점이 없다', async () => {

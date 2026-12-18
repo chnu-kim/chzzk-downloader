@@ -18,6 +18,7 @@ import {
   parseNewCopyPairs,
   mdLiteral,
   quotedForeignName,
+  inForeignSettingPath,
   tokenize,
   linkParticleIssues,
   toastTargetIssues,
@@ -416,6 +417,16 @@ test('문서 원천의 앱 버튼 인용: 말줄임 라벨([변경…])은 통�
   assert.deepEqual(at(5), []);
   // 인용 밖의 말줄임은 여전히 DC5다
   assert.deepEqual(at(6), ['DC5']);
+});
+
+test('문서 원천의 운영체제 설정 경로(FOREIGN_SETTING_PATHS) 안 낱말만 용어집을 건너뛴다(UI 개편 E-4, M14 리뷰 D3)', () => {
+  const path = '시스템 설정 › 일반 › 소프트웨어 업데이트';
+  assert.equal(inForeignSettingPath(`${path}에서 여세요`, path.indexOf('소프트웨어'), 5), true);
+  assert.equal(inForeignSettingPath('소프트웨어를 지우세요', 0, 5), false);
+  const v = run({ 'help/e.md': `# 엔진\n\n${path}에서 macOS를 최신으로 업데이트하세요.\n\n다른 소프트웨어를 닫으세요.\n` });
+  const at = (line) => v.filter((x) => x.file === 'help/e.md' && x.line === line).map((x) => x.rule);
+  assert.deepEqual(at(3), []);
+  assert.deepEqual(at(5), ['DC1']);
 });
 
 test('문서 원천이 다른 프로그램 화면 이름을 ‘한국어(영문)’으로 인용하면 앱 허용 항목과 같은 글자일 때만 용어집을 건너뛴다', () => {

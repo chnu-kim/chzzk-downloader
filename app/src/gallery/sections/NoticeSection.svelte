@@ -30,7 +30,9 @@
     const p: NoticeProps = { variant: 'banner', tone };
     if (acts === 'link') p.help = { label: BANNER.help, onclick: noop };
     else if (acts === '2') p.actions = [one[0], { id: 'more', label: NOTICE.action2, onclick: noop }];
-    // 막힌 동작(받는 중의 [지금 업데이트]): 라벨 그대로 aria-disabled, 회전 없음(DC-64 ①)
+    // ✕ 없는 info = 막힌 동작(받는 중의 [지금 업데이트]): 라벨 그대로 aria-disabled, 회전 없음(DC-64 ①).
+    // ✕ 없는 warning = 요청 중인 동작(실패 배너 [다시 시도]를 누르고 첫 진행 이벤트 전): 눌린 채 회전
+    else if (close === 'noclose' && tone === 'warning') p.actions = [{ id: 'act', label: NOTICE.action1, loading: true, onclick: noop }];
     else p.actions = [{ id: 'act', label: close === 'noclose' ? BANNER.blocked : NOTICE.action1, blocked: close === 'noclose', onclick: noop }];
     if (close === 'close') p.onclose = noop;
     return p;

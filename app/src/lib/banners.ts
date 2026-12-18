@@ -68,9 +68,10 @@ export function bannerTone(which: BannerKind, failure: 'failed' | 'untrusted' | 
 
 /**
  * 배너 모양(UI 개편 DC-25 ③, vocab `BANNER_SHAPE`): 톤 × 동작 수 × ✕. 갤러리 견본이 이 값마다 하나씩 있다.
- * B2 = 동작 둘, 엔진 = 도움말 링크, B4 진행(받는 중·설치 중·설치 요청 중) = 막힌 동작 하나에 ✕ 없음, 나머지 = 동작 하나 + ✕
+ * B2 = 동작 둘, 엔진 = 도움말 링크, B4 진행(받는 중·설치 중·설치 요청 중) = 막힌 동작 하나에 ✕ 없음, 나머지 = 동작 하나 + ✕.
+ * `retryPending`: [다시 시도]로 시작한 요청이 첫 진행 이벤트 전이라 B4가 실패 모양(warning, 회전하는 [다시 시도], ✕ 없음)으로 남은 때
  */
-export function bannerShape(which: BannerKind, failure: 'failed' | 'untrusted' | null, progress: boolean): BannerShape {
+export function bannerShape(which: BannerKind, failure: 'failed' | 'untrusted' | null, progress: boolean, retryPending = false): BannerShape {
   switch (which) {
     case 'settings':
       return 'danger-2-close';
@@ -81,6 +82,7 @@ export function bannerShape(which: BannerKind, failure: 'failed' | 'untrusted' |
     case 'engine':
       return 'warning-link-close';
     case 'update':
+      if (retryPending) return 'warning-1-noclose';
       return progress ? 'info-1-noclose' : 'info-1-close';
     case 'interrupted':
     case 'crash':

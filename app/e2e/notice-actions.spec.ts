@@ -244,7 +244,8 @@ test('업데이트 확인 결과 넷: 아이콘·아이콘 색·글자색 --fg',
     [{ result: 'upToDate' }, t('settings.about.upToDate'), '--fg-muted'],
     [{ result: 'failed' }, t('settings.about.checkFailed'), '--danger-ink'],
     [{ result: 'offline' }, t('settings.about.checkOffline'), '--warning-ink'],
-    [{ result: 'untrusted' }, t('update.untrusted'), '--danger-ink'],
+    // 확인 불가 결과 줄은 배너 제목을 빌리지 않는다(UI 개편 DC-65 R65-4, C-65-1)
+    [{ result: 'untrusted' }, t('settings.about.checkUntrusted'), '--danger-ink'],
   ];
   for (const [check, text, iconVar] of cases) {
     await app.ctl((c, x) => c.setUpdateCheck(x), check);

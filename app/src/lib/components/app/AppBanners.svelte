@@ -116,6 +116,8 @@
           ? 'failed'
           : 'available',
   );
+  // 동작 단추 상태: 받는 중·설치 중이면 [다시 시도]로 시작했어도 막힌다(aria-disabled, T64.3).
+  // [다시 시도] 요청 중(첫 진행 이벤트 전)만 회전하고, [지금 업데이트] 요청 중(pending)은 회전 없이 막힌다
   /** 동작 라벨: 새 버전·진행은 [지금 업데이트](받는 중에도 라벨 그대로, DC-64 ①), 실패는 [다시 시도](다시 받을 새 버전이 있을 때) 또는 [업데이트 확인] */
   const updateAction = $derived(
     updateMode === 'available' || updateMode === 'progress' ? t('update.install') : canRetry || retrying ? t('action.retry') : t('settings.about.checkUpdate'),
@@ -157,7 +159,7 @@
 
 {#if which !== null}
 <!-- 톤은 갈래마다 글자로 둔다(T16.1 정적 검사가 읽는다). 표는 bannerTone(lib/banners.ts, T60.10)과 같다 -->
-<div class="banner-slot" data-banner-slot data-banner-kind={which} data-banner-shape={bannerShape(which, update.failure, update.busy || update.pending || retrying)}>
+<div class="banner-slot" data-banner-slot data-banner-kind={which} data-banner-shape={bannerShape(which, update.failure, update.busy || update.pending || retrying, which === 'update' && updateMode === 'failed')}>
 {#if which === 'update' || which === 'updateFailed'}
   <!-- B4 새 버전·진행·실패는 같은 노드다: 누른 버튼의 포커스와 라이브 영역이 끊기지 않게(worker.md 77 (가), app.md 129, DC-65 R65-5) -->
   <UpdateBanner
@@ -168,7 +170,7 @@
     notes={update.available?.notes ?? null}
     actionLabel={updateAction}
     actionLoading={(update.check === 'checking' && which === 'updateFailed' && !canRetry) || (retrying && !update.busy)}
-    actionBlocked={!retrying && (update.busy || update.pending)}
+    actionBlocked={update.busy || (!retrying && update.pending)}
     onaction={which === 'updateFailed' && !canRetry ? () => void recheckUpdate() : install}
     onclose={which === 'updateFailed' ? () => update.dismissFailure() : updateMode === 'available' && !retrying && !update.pending ? () => update.later() : undefined}
   />

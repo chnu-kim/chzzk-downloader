@@ -728,8 +728,23 @@ function allowed(terms, key, word, val = '') {
 /** 문서가 ‘ ’로 부르는 다른 프로그램의 창 이름(웹·앱 deck에 없다): Windows SmartScreen 경고 창 */
 export const FOREIGN_SCREENS = ['PC 보호'];
 
+/**
+ * 문서가 `›` 경로로 부르는 운영체제 설정 화면(다른 프로그램의 화면 이름이라 용어집 대상이 아니다). 경로 전체가 글자 그대로
+ * 나온 자리 안의 낱말만 건너뛴다: macOS ‘소프트웨어 업데이트’(help/engine.md macOS 절, UI 개편 문구표 E-4)
+ */
+export const FOREIGN_SETTING_PATHS = ['시스템 설정 › 일반 › 소프트웨어 업데이트'];
+
+/** val의 [at, at+len) 글자가 FOREIGN_SETTING_PATHS 경로 하나 안에 있는가 */
+export function inForeignSettingPath(val, at, len) {
+  for (const p of FOREIGN_SETTING_PATHS) {
+    for (let i = val.indexOf(p); i !== -1; i = val.indexOf(p, i + 1)) if (at >= i && at + len <= i + p.length) return true;
+  }
+  return false;
+}
+
 /** 설정 › 정보 [업데이트 확인] 결과 줄의 키 넷(DC-35 C-35-3: 같은 자리 같은 규칙, 마침표 없음) */
-export const UPDATE_RESULT_KEYS = ['settings.about.upToDate', 'settings.about.checkFailed', 'settings.about.checkOffline', 'update.untrusted'];
+// 확인 불가 결과 줄은 배너 제목(update.untrusted)을 빌리지 않고 제 키를 쓴다(UI 개편 DC-65 R65-4). 배너 제목도 마침표 없이 둔다
+export const UPDATE_RESULT_KEYS = ['settings.about.upToDate', 'settings.about.checkFailed', 'settings.about.checkOffline', 'settings.about.checkUntrusted', 'update.untrusted'];
 
 /** val의 [at, at+len) 글자를 품은 ‘…(영문)’ 꼴 인용(다른 프로그램의 화면 이름)이면 따옴표까지의 인용 글자, 아니면 null */
 export function quotedForeignName(val, at, len) {
@@ -782,6 +797,7 @@ function literalViolations(deck, lit, ctx) {
     if (r.glossary && deck.help) {
       const quote = quotedForeignName(val, m.index, m[0].length);
       if (quote !== null && ctx.terms.allow.some((a) => a.word === m[0] && (ctx.appEntries?.get(a.key) ?? '').includes(quote))) continue;
+      if (inForeignSettingPath(val, m.index, m[0].length)) continue;
     }
     // 웹 질문형 제목(확인 페이지)은 아래 "?" 규칙과 허용 키가 맡는다
     if (r.deck === 'web' && key !== undefined && /\.title$/.test(key) && /[?？]\s*$/.test(val)) continue;

@@ -1019,6 +1019,28 @@ describe('도움말 L2 링크', () => {
     }
   });
 
+  // T66.4(UI 개편 DC-66): OS 절 셋, Windows = 다시 시작 → 내려받기 링크 하나 순서, macOS = 문구표 E-4,
+  // Linux = 배포판 명령 코드 블록 + AppImage 갈래(T66.8: AppImage는 웹 구성요소를 품어 시스템 갱신으로 바뀌지 않는다). M14 리뷰 D3·D4
+  it('help/engine.md: OS 절 셋과 절마다 고치는 길(T66.4·T66.8)', () => {
+    const md = readFileSync(repo('help/engine.md'), 'utf8').replace(/\r\n/g, '\n');
+    const sections = md.split(/^## /m).slice(1);
+    const heads = sections.map((x) => x.split('\n')[0]);
+    expect(heads).toEqual(['Windows {#engine-windows}', 'macOS {#engine-macos}', 'Linux {#engine-linux}']);
+    const [win, mac, linux] = sections;
+    const links = [...win.matchAll(/\]\((https:[^)]+)\)/g)];
+    expect(links).toHaveLength(1);
+    expect(win).toMatch(/^1\. 앱을 닫았다가 다시 여세요\.$/m);
+    expect(win.indexOf('1. ')).toBeLessThan(win.indexOf(links[0][0]));
+    expect(win.indexOf('2. ')).toBeLessThan(win.indexOf(links[0][0]));
+    expect(mac).toContain('앱 화면은 Safari와 같은 웹 구성요소로 그립니다. 시스템 설정 › 일반 › 소프트웨어 업데이트에서 macOS를 최신으로 업데이트하세요.');
+    const blocks = [...linux.matchAll(/```\n([^`]+)```/g)].map((m) => m[1].trim());
+    expect(blocks).toEqual(['sudo apt upgrade', 'sudo dnf upgrade', 'sudo pacman -Syu']);
+    expect(linux).toMatch(/^deb 패키지로 설치했다면 /m);
+    const appimage = linux.split('\n').find((l) => l.startsWith('AppImage'));
+    expect(appimage).toBeDefined();
+    expect(appimage).toContain(`[${t('settings.about.checkUpdate')}]`);
+  });
+
   it('링크 글자는 "도움말 보기: {주제}"다', () => {
     expect(helpLinkLabel('editors')).toBe(t('help.link.label', { topic: t('help.editors.title') }));
     expect(helpLinkLabel('editors')).toBe('도움말 보기: 다른 채널의 영상 받기');

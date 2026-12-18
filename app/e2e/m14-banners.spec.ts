@@ -23,11 +23,13 @@ const offline: AuthStatusDto = { ...signedIn, offline: { since: 1_767_322_000, g
 const available: UpdateInfoDto = { version: '9.9.9', current: '0.0.0-e2e', notes: null, pubDate: null };
 const next: UpdateInfoDto = { version: '9.9.10', current: '0.0.0-e2e', notes: null, pubDate: null };
 
+/** `auth.reconnectFailed`는 시도 시각({time})으로 시작한다(C-84-5, login.spec.ts와 같은 식) */
+const RECONNECT_FAILED = new RegExp(`(오전|오후) \\d{1,2}:\\d\\d${t('auth.reconnectFailed').replace('{time}', '').replace(/[.]/g, '\\.')}`);
 const slot = (p: Page) => p.locator('[data-banner-slot]');
 /** 화면에 보이는 유예 끝 글자(상주 낭독 영역 .sr-only는 화면에 보이지 않아 세지 않는다) */
 const offlineText = (p: Page) => p.getByText(tRegex('account.offline')).filter({ visible: true }).and(p.locator(':not(.sr-only)'));
 
-test('T04.3·T04.5·T04.6·T04.7: 오프라인 배너 하나(툴바 글자 0), ✕ 뒤 같은 오프라인 0·계정 행이 시각, 새로고침이면 다시', async ({ app }) => {
+test('T04.3·T04.5·T04.6·T04.7: 오프라인 배너 하나(툴바 글자 0), ✕ 뒤 같은 오프라인 0([다시 연결] 실패에도)·계정 행이 시각, 새로고침이면 다시', async ({ app }) => {
   const { page } = app;
   await app.open({ auth: offline, update: { check: { result: 'offline' } } });
   await expect(slot(page)).toHaveAttribute('data-banner-kind', 'offline');
@@ -53,9 +55,18 @@ test('T04.3·T04.5·T04.6·T04.7: 오프라인 배너 하나(툴바 글자 0), �
   await expect(slot(page)).toHaveCount(0);
   await expect(offlineText(page)).toHaveCount(1);
   await expect(page.getByText(t('account.offline.help'))).toHaveCount(0);
-  // 같은 오프라인 동안 [다시 연결]이 실패해도 배너 0
+  // 같은 오프라인 동안 [다시 연결]이 실패해도 배너 0(계정 행의 [다시 연결]: 로그인된 채 오프라인이면 실패는 토스트로 알린다). 홈으로 돌아가도 0
+  const settingsRoot = page.locator('[data-settings-root]');
+  await settingsRoot.getByRole('button', { name: t('auth.reconnect') }).click();
+  await expect(page.locator('.notice-toast').filter({ hasText: RECONNECT_FAILED })).toHaveCount(1);
+  await expect(slot(page)).toHaveCount(0);
   await page.getByRole('button', { name: t('header.back') }).click();
   await expect(slot(page)).toHaveCount(0);
+  // 새로고침(= 재시작과 같은 메모리 초기화)이면 같은 오프라인이어도 배너가 다시 하나(T04.6: ✕ 기억은 이번 실행만)
+  await page.reload();
+  await page.waitForFunction(() => window.__e2e?.subscribed() === true);
+  await expect(slot(page)).toHaveAttribute('data-banner-kind', 'offline');
+  await expect(offlineText(page)).toHaveCount(1);
   // 온라인 → 배너 0, 다시 오프라인(새 시작 시각) → 1
   await app.ctl((c, s) => c.setAuth(s), signedIn);
   await expect(slot(page)).toHaveCount(0);

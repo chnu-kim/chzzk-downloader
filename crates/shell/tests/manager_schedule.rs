@@ -6,6 +6,7 @@ mod common;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use chzzk_core::{ContentKind, ContentMeta, ContentRef, Resolved, Source};
 use chzzk_shell::after_action::{JobView, should_fire};
 use chzzk_shell::consts::SCHEDULE_GRACE_MS;
 use chzzk_shell::dto::{EnqueueRequest, JobDto, JobStatus};
@@ -37,7 +38,7 @@ fn counting_check(n: &Arc<AtomicUsize>, reject: Option<AppError>) -> StartCheck 
     Arc::new(move |_content| {
         n.fetch_add(1, Ordering::SeqCst);
         let r = reject.clone();
-        Box::pin(async move { r.map_or(Ok(()), Err) })
+        Box::pin(async move { r.map_or(Ok(None), Err) })
     })
 }
 
@@ -355,6 +356,66 @@ async fn scheduled_start_rechecks_once() {
     assert_eq!(n.load(Ordering::SeqCst), 2);
     settle().await;
     let _ = plain;
+}
+
+/// 판정이 방금 조회한 결과(`Resolved`)를 돌려주는 시작 판정.
+fn prefetching_check(n: &Arc<AtomicUsize>) -> StartCheck {
+    let n = n.clone();
+    Arc::new(move |content: ContentRef| {
+        n.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async move {
+            Ok(Some(Resolved {
+                thumbnail_url: None,
+                content,
+                meta: ContentMeta {
+                    kind: ContentKind::Video,
+                    title: "t".into(),
+                    channel_name: "c".into(),
+                    channel_id: Some("ch".into()),
+                    live_open_date: None,
+                    publish_date: None,
+                    adult: false,
+                    duration_secs: None,
+                },
+                source: Source::Progressive { reps: vec![] },
+            }))
+        })
+    })
+}
+
+/// AC-F7-16 셸 몫(개정 18, app.md 구현 중 변경 412): 시작 판정이 조회한 결과를 돌려주면 같은 태스크가 그 결과를
+/// `download_resolved`로 받기에 넘긴다(받기가 다시 조회하지 않는다). 판정이 결과를 주지 않으면(캐시 적중) 보통 `download`.
+/// 결과는 `jobs.json`에 들어가지 않는다.
+#[tokio::test(start_paused = true)]
+async fn start_check_result_is_handed_to_the_download() {
+    let h = Harness::new(2);
+    let n = Arc::new(AtomicUsize::new(0));
+    h.mgr.set_start_check(prefetching_check(&n));
+    let at = now_secs() + MIN;
+    enqueue_at(&h, "s", at);
+    h.mgr.tick_schedules_at(at);
+    until("예약 시작", || h.fake.download_calls().len() == 1).await;
+    assert_eq!(n.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        h.fake.prefetched_downloads(),
+        vec![(h.output("s"), ContentRef::Video { video_no: 1 })]
+    );
+    // 예약 없이 줄 선 작업은 판정도 넘김도 없다
+    h.enqueue("plain");
+    until("보통 시작", || h.fake.download_calls().len() == 2).await;
+    assert_eq!(h.fake.prefetched_downloads().len(), 1);
+    assert_eq!(h.fake.resolve_count(), 0, "셸이 따로 조회했다");
+    settle().await;
+
+    // 캐시 적중(판정이 결과를 주지 않음): 보통 받기
+    let h = Harness::new(1);
+    h.mgr.set_start_check(counting_check(&n, None));
+    let at = now_secs() + MIN;
+    enqueue_at(&h, "hit", at);
+    h.mgr.tick_schedules_at(at);
+    until("예약 시작", || h.fake.download_calls().len() == 1).await;
+    assert!(h.fake.prefetched_downloads().is_empty());
+    settle().await;
 }
 
 /// 시작 판정이 거부하면(세션 만료 등) 받기를 부르지 않고 일반 실패 행이다(DC-F7.14).

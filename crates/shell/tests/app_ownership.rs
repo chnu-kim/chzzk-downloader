@@ -1958,12 +1958,19 @@ fn info_requests(reqs: &[wiremock::Request]) -> usize {
     reqs.iter().filter(|r| r.url.path() == p).count()
 }
 
+/// MPD 요청 수(resolve 한 번 = info 1 + MPD 1)
+fn mpd_requests(reqs: &[wiremock::Request]) -> usize {
+    let p = format!("/neonplayer/vodplay/v2/playback/{VOD_VIDEO_ID}");
+    reqs.iter().filter(|r| r.url.path() == p).count()
+}
+
 fn media_requests(reqs: &[wiremock::Request]) -> usize {
     reqs.iter().filter(|r| r.url.path() == MEDIA_PATH).count()
 }
 
 /// F7-M2 리뷰 D2(DC-F7.14, AC-F7-16): 앱이 넣는 실제 시작 판정(`app.rs` `start_check`)이 로그인한 본인 영상을 통과시켜
-/// 받기까지 이어진다. resolve 수(app.md 410 ④): 판정 캐시가 비면 판정 1 + 코어 1, 캐시에 있으면 코어 1뿐이다.
+/// 받기까지 이어진다. resolve 수(AC-F7-16, 개정 18·app.md 412): 판정 캐시가 비면 판정이 조회한 결과를 받기가 그대로 써서
+/// 1, 캐시에 있으면 판정은 조회하지 않고 코어 1이다. 두 경로 모두 시작 때 resolve(info + MPD) 1회다.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn scheduled_start_admits_own_video_and_counts_resolves() {
     let api = mock_api(None).await;
@@ -1984,11 +1991,16 @@ async fn scheduled_start_admits_own_video_and_counts_resolves() {
     assert_eq!(status_of(&app, 1), JobStatus::Queued);
     assert!(api.received_requests().await.unwrap().is_empty());
 
-    // 앱을 다시 켠 뒤라 판정 캐시가 비었다: 판정이 resolve로 채널을 얻고 코어가 다시 resolve한다
+    // 앱을 다시 켠 뒤라 판정 캐시가 비었다: 판정이 resolve로 채널을 얻고 그 결과를 받기에 넘긴다(개정 18, 412)
     assert_eq!(app.manager.tick_schedules_at(at), vec![JobId(1)]);
     wait_for(&app, 1, JobStatus::Completed).await;
     let reqs = api.received_requests().await.unwrap();
-    assert_eq!(info_requests(&reqs), 2, "캐시 미스: 판정 1 + 코어 1");
+    assert_eq!(
+        info_requests(&reqs),
+        1,
+        "캐시 미스: 판정 1, 코어는 넘겨받은 결과"
+    );
+    assert_eq!(mpd_requests(&reqs), 1);
     assert_eq!(media_requests(&reqs), 1);
     assert_eq!(status_of(&app, 2), JobStatus::Queued);
 
@@ -1996,7 +2008,8 @@ async fn scheduled_start_admits_own_video_and_counts_resolves() {
     assert_eq!(app.manager.tick_schedules_at(at + 3600), vec![JobId(2)]);
     wait_for(&app, 2, JobStatus::Completed).await;
     let reqs = api.received_requests().await.unwrap();
-    assert_eq!(info_requests(&reqs), 3, "캐시 적중: 코어 1");
+    assert_eq!(info_requests(&reqs), 2, "캐시 적중: 코어 1");
+    assert_eq!(mpd_requests(&reqs), 2);
     assert_eq!(media_requests(&reqs), 2);
     app.manager.quit(Duration::from_secs(3)).await;
 }

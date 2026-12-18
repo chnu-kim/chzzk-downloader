@@ -336,6 +336,8 @@ pub struct FakeBackend {
     chat_requests: Mutex<Vec<ChatRequest>>,
     chat_active: AtomicUsize,
     chat_max_active: AtomicUsize,
+    /// `download_resolved`가 받은 (출력 경로, 넘겨받은 결과의 컨텐츠)(호출 순서)
+    prefetched: Mutex<Vec<(PathBuf, ContentRef)>>,
 }
 
 impl FakeBackend {
@@ -431,6 +433,11 @@ impl FakeBackend {
                 Call::Resolve(_) | Call::Chat(_) => None,
             })
             .collect()
+    }
+
+    /// `download_resolved`로 넘겨받은 조회 결과가 있던 받기의 (출력 경로, 컨텐츠)(호출 순서, app.md 구현 중 변경 412).
+    pub fn prefetched_downloads(&self) -> Vec<(PathBuf, ContentRef)> {
+        self.prefetched.lock().unwrap().clone()
     }
 
     /// `download`가 받은 요청 전체(호출 순서). `DownloadRequest`는 `PartialEq`가 아니라 `Call`과 따로 둔다.
@@ -552,6 +559,20 @@ impl Backend for FakeBackend {
                 detail: "대본에 없는 watch_bytes".into(),
             }))
         })
+    }
+
+    async fn download_resolved(
+        &self,
+        req: DownloadRequest,
+        resolved: Resolved,
+        cancel: CancellationToken,
+        on_progress: &(dyn Fn(Progress) + Send + Sync),
+    ) -> Result<DownloadOutcome, Error> {
+        self.prefetched
+            .lock()
+            .unwrap()
+            .push((req.output.clone(), resolved.content));
+        self.download(req, cancel, on_progress).await
     }
 
     async fn download(

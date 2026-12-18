@@ -41,7 +41,7 @@ use chzzk_core::mpd::AUDIO_QUALITY_ID;
 use chzzk_core::naming::{MediaExt, output_path_ext};
 use chzzk_core::{
     CancellationToken, ContentRef, Discarded, DownloadOutcome, DownloadRequest, Error, Phase,
-    PlaybackKind, Progress, RateKnob, Throttle, Throttles, TimeRange, discard_partial,
+    PlaybackKind, Progress, RateKnob, Resolved, Throttle, Throttles, TimeRange, discard_partial,
 };
 use std::time::Duration;
 use tokio::runtime::Handle;
@@ -69,10 +69,14 @@ use crate::writer::{Flusher, JobsWriter};
 pub type ClientFn<B> = Arc<dyn Fn() -> Arc<B> + Send + Sync>;
 
 /// 예약 작업이 시작할 때 다시 하는 판정(f7 DC-F7.14: 시작 때 `OwnershipGate::admit`을 다시 탄다). 앱이 `set_start_check`로
-/// 넣는다. 거부(세션 만료·남의 영상 등)면 그 오류로 일반 실패 행이 된다. 받기 자체의 `resolve`는 코어 `download`가 한다
-/// (서명 주소·세션을 미리 저장하지 않는다)
+/// 넣는다. 거부(세션 만료·남의 영상 등)면 그 오류로 일반 실패 행이 된다. 판정이 채널을 얻으려 컨텐츠를 방금 `resolve`했으면
+/// 그 결과를 `Some`으로 돌려주고, 같은 태스크가 메모리로 받기(`Backend::download_resolved`)에 넘겨 다시 조회하지 않는다
+/// (시작 때 resolve 1회, f7 AC-F7-16·app.md 구현 중 변경 412). 캐시 적중이면 `None`이고 받기의 `resolve`가 그 1회다.
+/// 서명 주소·세션은 디스크·`jobs.json`에 저장하지 않는다
 pub type StartCheck = Arc<
-    dyn Fn(ContentRef) -> Pin<Box<dyn Future<Output = Result<(), AppError>> + Send>> + Send + Sync,
+    dyn Fn(ContentRef) -> Pin<Box<dyn Future<Output = Result<Option<Resolved>, AppError>> + Send>>
+        + Send
+        + Sync,
 >;
 
 /// 완료·건너뜀을 남기는 개수. 넘으면 오래된 것부터 지운다.
@@ -2445,6 +2449,8 @@ async fn run_download<B: Backend>(
     cancel: CancellationToken,
     client: Arc<B>,
 ) -> End {
+    // 시작 판정이 방금 조회한 결과: 이 태스크 안 메모리로만 받기에 넘긴다(app.md 구현 중 변경 412)
+    let mut prefetched = None;
     if let Some(check) = admit {
         // 판정은 `.part`를 건드리기 전에 한다: 거부된 시작이 받은 부분을 지우지 않게(일반 실패 행, DC-F7.14)
         let verdict = tokio::select! {
@@ -2452,8 +2458,9 @@ async fn run_download<B: Backend>(
             _ = cancel.cancelled() => return End::Cancelled,
             v = check(req.content.clone()) => v,
         };
-        if let Err(e) = verdict {
-            return End::Failed(e);
+        match verdict {
+            Ok(r) => prefetched = r,
+            Err(e) => return End::Failed(e),
         }
     }
     if let Some(flusher) = confirm {
@@ -2492,7 +2499,15 @@ async fn run_download<B: Backend>(
     }
     let cb = Arc::clone(&inner);
     let on_progress = move |p: Progress| cb.on_progress(id, run, &p);
-    match client.download(req, cancel, &on_progress).await {
+    let outcome = match prefetched {
+        Some(resolved) => {
+            client
+                .download_resolved(req, resolved, cancel, &on_progress)
+                .await
+        }
+        None => client.download(req, cancel, &on_progress).await,
+    };
+    match outcome {
         Ok(o) => End::Done(o),
         Err(Error::Cancelled) => End::Cancelled,
         Err(e) => End::Error(e),

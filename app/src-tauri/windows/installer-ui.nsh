@@ -75,6 +75,8 @@ Var CUI_PAct      ; 결과 페이지에서 누른 실행 단추(retry | open | �
 Var CUI_PState    ; 지금 상태 줄 창(앱 열기 실패를 그 자리에 쓴다)
 Var CUI_PCopy     ; [문제 보고용 정보 복사] 창
 Var CUI_PJnl      ; 파일 교체 기록: 빈 값 = 아직 아무것도 쓰지 않음 · 1 = 기록 중 · bad = 기록을 쓰지 못함
+Var CUI_PFont     ; 대체 경로 본문 글꼴(Segoe UI 9pt, CUI.PlainFont)
+Var CUI_PFontB    ; 대체 경로 머리글 제목 글꼴(굵게)
 Var CUI_AppClosed ; 1이면 이번 실행의 앱 닫기 단계가 실행 중이던 앱을 닫았다(설치 창 [취소] 뒤 다시 연다)
 
 ; 플러그인 호출이 실제로 됐는지(백신이 %TEMP% DLL을 막는 경우 등) 확인하며 부른다.
@@ -1006,6 +1008,43 @@ Var CUI_AppClosed ; 1이면 이번 실행의 앱 닫기 단계가 실행 중이�
     Pop $0
   FunctionEnd
 
+  ; 대체 경로 창 글꼴: 템플릿 대화상자 글꼴(MS Shell Dlg)은 한국어 Windows에서 굴림으로 대체돼, 플러그인 화면(Segoe UI +
+  ; 한글은 글꼴 연결로 맑은 고딕)과 글자 모양이 다르고 경로의 역슬래시가 '₩'로 보였다(C:₩Users…, 경로 오독). 템플릿
+  ; SetFont는 플러그인 경로의 대화상자 단위까지 바꾸므로 쓰지 않고, 이 페이지가 보이기 직전에 바깥 창 자식(머리글·
+  ; 표준 단추)과 안쪽 페이지 자식에만 WM_SETFONT로 같은 크기(9pt)의 Segoe UI를 준다. 머리글 제목(1037)만 굵게.
+  ; 칸 크기는 대화상자 단위 그대로라 줄 높이가 맞는지는 VM 캡처로 본다(v19 리뷰 plain/all/font-gulim-won-path)
+  Function ${un}CUI.PlainFont
+    Push $0
+    Push $1
+    ${If} $CUI_PFont == ""
+      CreateFont $CUI_PFont "Segoe UI" 9
+      CreateFont $CUI_PFontB "Segoe UI" 9 700
+    ${EndIf}
+    StrCpy $0 0
+    ${Do}
+      FindWindow $0 "" "" $HWNDPARENT $0
+      ${If} $0 = 0
+        ${ExitDo}
+      ${EndIf}
+      SendMessage $0 ${WM_SETFONT} $CUI_PFont 1
+    ${Loop}
+    FindWindow $1 "#32770" "" $HWNDPARENT
+    ${If} $1 <> 0
+      StrCpy $0 0
+      ${Do}
+        FindWindow $0 "" "" $1 $0
+        ${If} $0 = 0
+          ${ExitDo}
+        ${EndIf}
+        SendMessage $0 ${WM_SETFONT} $CUI_PFont 1
+      ${Loop}
+    ${EndIf}
+    GetDlgItem $0 $HWNDPARENT 1037
+    SendMessage $0 ${WM_SETFONT} $CUI_PFontB 1
+    Pop $1
+    Pop $0
+  FunctionEnd
+
   ; 실패 화면 본문. 위에서부터 원인 · 할 일 · 지금 상태(참일 때만) · 단추 줄([문제 보고용 정보 복사] [다시 시도]|[앱 열기]) ·
   ; 오류 코드 줄(보조, 맨 아래), 아래 표준 단추는 [닫기]만. 단추 순서는 실행 단추 왼쪽·안전한 [닫기] 맨 오른쪽(결정 39),
   ; 첫 포커스·Enter는 원인별 단추 표의 기본 단추(결정 3: [다시 시도]·[앱 열기], 없으면 [닫기])
@@ -1088,6 +1127,7 @@ Var CUI_AppClosed ; 1이면 이번 실행의 앱 닫기 단계가 실행 중이�
     ; 대화상자 관리자로 포커스를 옮긴다(누름 단추면 기본 단추 테두리도 따라간다)
     SendMessage $HWNDPARENT ${WM_NEXTDLGCTL} $5 1
     !insertmacro CUI_PLOG "plain-page btn=$CUI_PBtn"
+    Call ${un}CUI.PlainFont
     nsDialogs::Show
   FunctionEnd
 !macroend
@@ -1302,6 +1342,7 @@ Var CUI_AppClosed ; 1이면 이번 실행의 앱 닫기 단계가 실행 중이�
       Pop $1
       GetDlgItem $1 $HWNDPARENT 1
       SendMessage $1 ${WM_SETTEXT} 0 "STR:$(cuiInstall)"
+      Call CUI.PlainFont
     ${Else}
       cui::Show first
       Pop $1
@@ -1344,6 +1385,7 @@ Var CUI_AppClosed ; 1이면 이번 실행의 앱 닫기 단계가 실행 중이�
       ShowWindow $0 ${SW_HIDE}
       GetDlgItem $0 $HWNDPARENT 1
       ShowWindow $0 ${SW_HIDE}
+      Call CUI.PlainFont
       Return
     ${EndIf}
     StrCpy $1 ""
@@ -2041,6 +2083,7 @@ Var CUI_AppClosed ; 1이면 이번 실행의 앱 닫기 단계가 실행 중이�
       Pop $CUI_Removed
       GetDlgItem $1 $HWNDPARENT 1
       SendMessage $1 ${WM_SETTEXT} 0 "STR:$(cuiUnRemove)"
+      Call un.CUI.PlainFont
     ${Else}
       cui::Show unconfirm
       Pop $1
@@ -2081,6 +2124,7 @@ Var CUI_AppClosed ; 1이면 이번 실행의 앱 닫기 단계가 실행 중이�
       ShowWindow $0 ${SW_HIDE}
       GetDlgItem $0 $HWNDPARENT 1
       ShowWindow $0 ${SW_HIDE}
+      Call un.CUI.PlainFont
       Return
     ${EndIf}
     StrCpy $1 ""

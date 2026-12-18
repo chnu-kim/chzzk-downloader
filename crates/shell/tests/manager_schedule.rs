@@ -288,7 +288,7 @@ async fn start_now_without_a_slot_stays_queued() {
     until("s 시작", || h.fake.download_calls().len() == 2).await;
 }
 
-/// 놓친 예약의 [이어받기]는 예약을 지우고 받는다(DC-F7.7). 사용자가 일시정지한 예약은 예약을 지운다(놓친 예약과 구별, app.md 410 ③).
+/// 놓친 예약의 [이어받기]는 예약을 지우고 받는다(DC-F7.7). 사용자가 일시정지한 예약은 예약을 지운다(놓친 예약과 구별, app.md 190 ③).
 #[tokio::test(start_paused = true)]
 async fn resume_and_pause_clear_the_schedule() {
     let h = Harness::new(2);
@@ -383,7 +383,7 @@ fn prefetching_check(n: &Arc<AtomicUsize>) -> StartCheck {
     })
 }
 
-/// AC-F7-16 셸 몫(개정 18, app.md 구현 중 변경 412): 시작 판정이 조회한 결과를 돌려주면 같은 태스크가 그 결과를
+/// AC-F7-16 셸 몫(개정 18, app.md 구현 중 변경 192): 시작 판정이 조회한 결과를 돌려주면 같은 태스크가 그 결과를
 /// `download_resolved`로 받기에 넘긴다(받기가 다시 조회하지 않는다). 판정이 결과를 주지 않으면(캐시 적중) 보통 `download`.
 /// 결과는 `jobs.json`에 들어가지 않는다.
 #[tokio::test(start_paused = true)]

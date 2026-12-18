@@ -60,7 +60,7 @@ async fn recheck_auth(auth: Option<&AppAuth>) {
 
 /// 예약 작업이 시작할 때의 판정(f7 DC-F7.14): enqueue·`resume_job`과 같은 `OwnershipGate::admit`. 캐시에 그 컨텐츠의
 /// 채널이 없으면 다시 resolve해 채널을 얻고, 허용이면 그 결과를 돌려줘 받기가 다시 조회하지 않게 한다(시작 때 resolve
-/// 1회, AC-F7-16·app.md 구현 중 변경 412). 생방송은 컨텐츠의 채널로 판정한다(`App::admit_job`과 같다, app.md 127).
+/// 1회, AC-F7-16·app.md 구현 중 변경 192). 생방송은 컨텐츠의 채널로 판정한다(`App::admit_job`과 같다, app.md 127).
 /// 로그인을 쓰지 않는 빌드는 게이트가 꺼져 있어 곧바로 통과한다(네트워크 없음)
 fn start_check(
     gate: &Arc<OwnershipGate>,

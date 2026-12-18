@@ -71,7 +71,7 @@ pub type ClientFn<B> = Arc<dyn Fn() -> Arc<B> + Send + Sync>;
 /// 예약 작업이 시작할 때 다시 하는 판정(f7 DC-F7.14: 시작 때 `OwnershipGate::admit`을 다시 탄다). 앱이 `set_start_check`로
 /// 넣는다. 거부(세션 만료·남의 영상 등)면 그 오류로 일반 실패 행이 된다. 판정이 채널을 얻으려 컨텐츠를 방금 `resolve`했으면
 /// 그 결과를 `Some`으로 돌려주고, 같은 태스크가 메모리로 받기(`Backend::download_resolved`)에 넘겨 다시 조회하지 않는다
-/// (시작 때 resolve 1회, f7 AC-F7-16·app.md 구현 중 변경 412). 캐시 적중이면 `None`이고 받기의 `resolve`가 그 1회다.
+/// (시작 때 resolve 1회, f7 AC-F7-16·app.md 구현 중 변경 192). 캐시 적중이면 `None`이고 받기의 `resolve`가 그 1회다.
 /// 서명 주소·세션은 디스크·`jobs.json`에 저장하지 않는다
 pub type StartCheck = Arc<
     dyn Fn(ContentRef) -> Pin<Box<dyn Future<Output = Result<Option<Resolved>, AppError>> + Send>>
@@ -171,7 +171,7 @@ struct Job {
     /// 저장하지 않는다(재시작 뒤 풀리는 예약은 그 틱이 다시 켠다)
     admit_on_start: bool,
     /// 앱을 열 때 reconcile이 유예 안(`Release`)으로 본 예약(F7-M2 리뷰 D3, DC-F7.7 "처음 관찰 때"). reconcile은 명령줄이
-    /// 남의 예약을 시작하지 않게 그 자리에서 풀지 않으므로(app.md 410 ②), 첫 틱이 그때의 시각으로 다시 판정하면 열 때
+    /// 남의 예약을 시작하지 않게 그 자리에서 풀지 않으므로(app.md 190 ②), 첫 틱이 그때의 시각으로 다시 판정하면 열 때
     /// 유예 안이던 예약이 틱까지의 몇 초 사이에 놓친 예약이 될 수 있다. 이 표시가 있으면 첫 틱은 시각과 상관없이 푼다.
     /// 저장하지 않는다(다음 실행은 다시 연 순간으로 판정한다)
     released_at_open: bool,
@@ -855,7 +855,7 @@ impl<B: Backend> DownloadManager<B> {
             }
             JobStatus::Queued => {
                 job.rec.set_status(JobStatus::Paused, now_secs());
-                // 사용자가 멈춘 예약은 놓친 예약("예약 시각 지남" = paused + 예약 시각)과 구별되게 예약을 지운다(app.md 410 ③)
+                // 사용자가 멈춘 예약은 놓친 예약("예약 시각 지남" = paused + 예약 시각)과 구별되게 예약을 지운다(app.md 190 ③)
                 job.rec.scheduled_at = None;
                 job.admit_on_start = false;
                 job.rec.refresh_partial();
@@ -2451,7 +2451,7 @@ async fn run_download<B: Backend>(
     cancel: CancellationToken,
     client: Arc<B>,
 ) -> End {
-    // 시작 판정이 방금 조회한 결과: 이 태스크 안 메모리로만 받기에 넘긴다(app.md 구현 중 변경 412)
+    // 시작 판정이 방금 조회한 결과: 이 태스크 안 메모리로만 받기에 넘긴다(app.md 구현 중 변경 192)
     let mut prefetched = None;
     if let Some(check) = admit {
         // 판정은 `.part`를 건드리기 전에 한다: 거부된 시작이 받은 부분을 지우지 않게(일반 실패 행, DC-F7.14)

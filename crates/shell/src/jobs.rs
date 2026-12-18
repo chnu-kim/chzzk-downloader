@@ -396,11 +396,11 @@ fn parse(bytes: &[u8]) -> Result<JobsFile, String> {
 /// | 예약 | 결과 |
 /// |---|---|
 /// | 시각 전(`Wait`) | `queued` + `scheduled_at` 그대로 |
-/// | 지났고 유예 안(`Release`) | `queued` + `scheduled_at` 그대로. 매니저가 열 때 같은 시각으로 표시해 두고 첫 1초 틱이 그 관찰대로 풀어 시작한다(그 틱에 지움, app.md 411 ①) |
+/// | 지났고 유예 안(`Release`) | `queued` + `scheduled_at` 그대로. 매니저가 열 때 같은 시각으로 표시해 두고 첫 1초 틱이 그 관찰대로 풀어 시작한다(그 틱에 지움, app.md 191 ①) |
 /// | 유예를 넘음(`Missed`) | `paused` + `scheduled_at` 유지("예약 시각 지남") |
 ///
 /// 유예 안의 예약을 여기서 풀지 않는 것은 틱이 없는 명령줄(CLI)이 같은 `jobs.json`을 열어 남의 예약을 시작하지 않게 하려는 것이다
-/// (app.md 구현 중 변경 410 ②).
+/// (app.md 구현 중 변경 190 ②).
 pub fn reconcile(file: &mut JobsFile) {
     reconcile_at(file, now_secs());
 }

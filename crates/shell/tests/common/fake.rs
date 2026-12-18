@@ -435,7 +435,7 @@ impl FakeBackend {
             .collect()
     }
 
-    /// `download_resolved`로 넘겨받은 조회 결과가 있던 받기의 (출력 경로, 컨텐츠)(호출 순서, app.md 구현 중 변경 412).
+    /// `download_resolved`로 넘겨받은 조회 결과가 있던 받기의 (출력 경로, 컨텐츠)(호출 순서, app.md 구현 중 변경 192).
     pub fn prefetched_downloads(&self) -> Vec<(PathBuf, ContentRef)> {
         self.prefetched.lock().unwrap().clone()
     }

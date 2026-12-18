@@ -30,7 +30,7 @@ pub trait Backend: Send + Sync + 'static {
     ) -> impl Future<Output = Result<DownloadOutcome, Error>> + Send;
 
     /// `download`와 같되, 방금 같은 컨텐츠를 `resolve`한 결과를 첫 조회 대신 쓴다(예약 시작 판정이 조회한 결과를 받기에
-    /// 메모리로 넘긴다, f7 AC-F7-16·app.md 구현 중 변경 412, 코어는 core.md 구현 중 변경 88). 결과는 저장하지 않는다.
+    /// 메모리로 넘긴다, f7 AC-F7-16·app.md 구현 중 변경 192, 코어는 core.md 구현 중 변경 88). 결과는 저장하지 않는다.
     fn download_resolved(
         &self,
         req: DownloadRequest,

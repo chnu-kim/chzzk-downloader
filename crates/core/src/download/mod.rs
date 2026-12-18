@@ -374,7 +374,7 @@ impl Chzzk {
 
     /// `download`와 같되, 호출자가 방금 같은 컨텐츠를 `resolve`한 결과를 첫 조회 대신 쓴다(core.md 구현 중 변경 88).
     /// 셸의 예약 시작 판정이 채널을 얻으려 조회한 결과를 받기에 넘겨 시작 때 조회를 한 번으로 줄인다(app.md 구현 중
-    /// 변경 412). 결과는 메모리로만 넘기고 저장하지 않는다(서명 주소가 신선할 때, 수 초 안에 쓴다). `resolved.content`가
+    /// 변경 192). 결과는 메모리로만 넘기고 저장하지 않는다(서명 주소가 신선할 때, 수 초 안에 쓴다). `resolved.content`가
     /// 요청과 다르면 버리고 조회한다. 방식 확인(`PlaybackChanged`)·재조회(403 만료)는 `download`와 같다.
     pub async fn download_resolved(
         &self,

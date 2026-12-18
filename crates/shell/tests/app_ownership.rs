@@ -1969,7 +1969,7 @@ fn media_requests(reqs: &[wiremock::Request]) -> usize {
 }
 
 /// F7-M2 리뷰 D2(DC-F7.14, AC-F7-16): 앱이 넣는 실제 시작 판정(`app.rs` `start_check`)이 로그인한 본인 영상을 통과시켜
-/// 받기까지 이어진다. resolve 수(AC-F7-16, 개정 18·app.md 412): 판정 캐시가 비면 판정이 조회한 결과를 받기가 그대로 써서
+/// 받기까지 이어진다. resolve 수(AC-F7-16, 개정 18·app.md 192): 판정 캐시가 비면 판정이 조회한 결과를 받기가 그대로 써서
 /// 1, 캐시에 있으면 판정은 조회하지 않고 코어 1이다. 두 경로 모두 시작 때 resolve(info + MPD) 1회다.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn scheduled_start_admits_own_video_and_counts_resolves() {

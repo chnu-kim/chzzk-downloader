@@ -272,7 +272,7 @@ app.md 52행 "작업 표시줄 진행률은 없다"를 바꾸는 결정이다(ap
 | Linux만 선택 | 설정 › 보기 › 모양(시스템/밝게/어둡게) → `:root[data-theme]`. macOS·Windows에는 이 행이 **없다** | GTK3 빌드의 `prefers-color-scheme`은 `gtk-application-prefer-dark-theme` 또는 테마 이름 `-dark` 휴리스틱(g-a11y §2.1 [소스]), Yaak 등 Tauri 앱의 같은 보고 | `frontend`(플랫폼별 행 노출 골든) |
 | 첫 프레임 배경 | §2.1(Linux 선택값 우선) | — | `tauri` |
 | 전달 신뢰도 | macOS·Windows(`PreferredColorScheme` AUTO)는 OS 추종이 문서로 확인됨. Linux는 [미확인] → §21 M14 기록 | g-a11y §2.1 | — |
-| 실행 중 바뀜(Windows·macOS) | OS 앱 모드를 바꾸면 **1초 안에** 앱 배경 토큰과 창 배경(셸이 정한 색)이 바뀌어야 한다. **Windows는 출시 조건**. 실기에서 실패하면 셸이 OS 테마 변경 이벤트를 받아 고친다(모양 행을 다시 넣지 않는다). OS를 모르는 동안은 모양 행을 그리지 않는다 | UI 개편 DC-77, ADR-0313 | §21 M30(T77.3·T77.5) |
+| 실행 중 바뀜(Windows·macOS) | OS 앱 모드를 바꾸면 **1초 안에** 앱 배경 토큰과 창 배경(셸이 정한 색)이 바뀌어야 한다. **Windows는 출시 조건**. 실기에서 실패하면 셸이 OS 테마 변경 이벤트를 받아 고친다(모양 행을 다시 넣지 않는다). OS를 모르는 동안은 모양 행을 그리지 않는다 | UI 개편 DC-77, ADR-0092 | §21 M30(T77.3·T77.5) |
 
 ### 10.2 forced-colors(Windows 대비 테마)
 
@@ -306,7 +306,7 @@ app.md 52행 "작업 표시줄 진행률은 없다"를 바꾸는 결정이다(ap
 | 앱 안 글자 크기 | `:root[data-text-scale="large"|"x-large"]`가 글자·행간 토큰과 글자를 품은 컨트롤·아이콘·라디오·스위치·배지·퍼센트 칸 크기 토큰을 재정의(×1.3 / ×2.0, foundations §3.2·§5.1 [잠정], ADR-0047). Windows OS 텍스트 크기(아래 행)는 WebView2가 래스터 배율로 컨트롤·아이콘까지 키우므로 두 설정의 결과를 맞춘 것이다 | 설정 › 보기 › 글자 크기(기본/크게/아주 크게). 웹뷰 줌 대신 이것이 WCAG 1.4.4 수단 | D28, macOS에 Dynamic Type 없음(`E-APPLE-08`), g-input(크기 토큰은 글자와 분리) | `design-tokens`, `design-gallery`(x-large 720×520 리플로우) |
 | Windows 설정 › 텍스트 크기(최대 225%) | WebView2 래스터 배율 = DPI × 텍스트 배율. **CSS 뷰포트가 줄어든다**(폭·높이 모두). Tauri `LogicalSize`는 이를 반영하지 않는다(#5437 계획 없음) | 최소 창 720×520이 225%에서 CSS 약 **320×231** [추정]. 그 안에서 가로 스크롤 없이 모든 기능이 되게 한다(WCAG 1.4.10). 좁은 레이아웃은 `layout.css`의 두 블록(`max-width: 599px` + `x-large`, foundations §8)이 덮고 대화상자는 `max-height` + 본문 스크롤(`components.md` §2.10) | `G-A11Y-OS13`·`OS14`, foundations §8 | `design-gallery`(320×231 리플로우), §21 M16(실기 100·150·225%) |
 | Windows 디스플레이 배율 | `devicePixelRatio` | 선 1·2px, outline 포커스(foundations §6.2). 스냅샷은 `--force-device-scale-factor` | g-scale §2 실측 | `design-shots`(DPR 1·2) |
-| Windows 텍스트 150% 본문 | [미확인] | 본문 계산값이 19.5px(±1) 미만이면 앱이 OS 배율을 `data-text-scale` 배율에 곱한다(측정 뒤에만 구현) | UI 개편 DC-77, ADR-0313 | §21 M31(T77.4) |
+| Windows 텍스트 150% 본문 | [미확인] | 본문 계산값이 19.5px(±1) 미만이면 앱이 OS 배율을 `data-text-scale` 배율에 곱한다(측정 뒤에만 구현) | UI 개편 DC-77, ADR-0092 | §21 M31(T77.4) |
 | macOS | 시스템 "큰 텍스트" 설정이 없다 | 앱 안 설정이 유일한 수단 | g-a11y §4.1 | — |
 | GNOME 큰 글자(`text-scaling-factor`) | WebKitGTK가 `gtk-xft-dpi`를 읽지만 CSS `px`에 미치는 영향 [미확인] | 루트 16px 고정(D4)을 유지하고 실기로 본다 | g-a11y §4.4 | §21 M17 |
 | 레이아웃 | 모든 OS | 글자를 고정 `px` 높이에 가두지 않는다(`min-height`만) | `G-A11Y-OS11`, `G-INPUT-IN5` | `design-lint`(컨트롤 `height` 리터럴 금지) |
@@ -385,7 +385,7 @@ app.md 52행 "작업 표시줄 진행률은 없다"를 바꾸는 결정이다(ap
 |---|---|---|---|
 | 재시도 인내 | 서버가 거절하지 않은 실패(연결·timeout·reset·조기 EOF)는 **진전 없는 시간 `NETWORK_PATIENCE_MS`**(30분 [잠정])까지 기다리며 재시도, 대기 간격 상한 `RETRY_BACKOFF_MAX_MS`(30초 [잠정])(foundations §14). 5xx·429는 현행 5회. `resolve`·`reresolve`·시작 조회도 같은 예산. 깨어남·연결 복구 신호를 받으면 예산을 처음부터 센다(잠든 시간을 세는 시계에 의존하지 않는다) | `G-POWER-R8`·`G-POWER-R13`(`Instant`가 잠자기를 세는지 OS마다 다름). 잠자기 방지보다 이것이 먼저다 | `rust`(wiremock + `tokio::time::pause`: 29분 단절 뒤 완료, 31분은 `Err(Network)`, 5xx 5회, 403 뒤 `reresolve` 중 단절도 복구) |
 | 연결 대기 상태 | 상태 머신은 바꾸지 않는다. `running`의 `phase = WaitingNetwork`. 막대 줄무늬(`components.md` §2.20 `waiting`), 퍼센트 유지, 속도·남은 시간 숨김, 빨강·실패 문구 없음. 문구 `job.status.waitingNetwork` + `job.waitingNetwork.body`(`content.md` §15.1) | D40, brief §6.9-7(대기는 오류가 아님), `reresolving` 선례(app.md §8.11) | `rust`(phase 방출 순서), `frontend`, `design-copy`(대기 조각에 해요체·오류 어조 금지어 없음) |
-| 잠자기 방지 범위 | **유휴 잠자기만.** 화면 끄기 요청(`PreventUserIdleDisplaySleep`·`ES_DISPLAY_REQUIRED`·display 억제)과 잠자기를 강제로 막는 요청(`PreventSystemSleep`·`ES_AWAYMODE_REQUIRED`·`handle-lid-switch`·`sleep` 잠금·`pmset disablesleep`)을 만들지 않는다. 사용자가 고른 절전 요청(아래 "끝난 뒤 동작" 행)은 이 금지 대상이 아니다(ADR-0402) | Apple 헤더·QA1340, Microsoft "덮개·전원 버튼 기대를 존중", Transmission 선례(g-power §5) | `release-hygiene`(금지 심볼 grep, `keepawake` 빌더에 `display(false)`·`sleep(false)` 명시, 확장 요청 §22) |
+| 잠자기 방지 범위 | **유휴 잠자기만.** 화면 끄기 요청(`PreventUserIdleDisplaySleep`·`ES_DISPLAY_REQUIRED`·display 억제)과 잠자기를 강제로 막는 요청(`PreventSystemSleep`·`ES_AWAYMODE_REQUIRED`·`handle-lid-switch`·`sleep` 잠금·`pmset disablesleep`)을 만들지 않는다. 사용자가 고른 절전 요청(아래 "끝난 뒤 동작" 행)은 이 금지 대상이 아니다(ADR-0090) | Apple 헤더·QA1340, Microsoft "덮개·전원 버튼 기대를 존중", Transmission 선례(g-power §5) | `release-hygiene`(금지 심볼 grep, `keepawake` 빌더에 `display(false)`·`sleep(false)` 명시, 확장 요청 §22) |
 | 시점 | `running`(또는 `pausing`)이고 연결 대기 상한을 넘기지 않은 작업이 있을 때만 잡고, 그 밖(대기·일시정지·실패·완료·종료)에서 해제. 0↔1 전이에서만 호출 | Transmission "활성이고 멈추지 않은 전송만"(g-power §5) | `rust`(가짜 `SleepGuard` 생명주기 테스트) |
 | 기본값·설정 | 기본 **켬**. 설정 토글 `settings.keepAwake` + `settings.keepAwake.help`(`content.md` §15.1). 배터리 하한 자동 해제는 v1.1 | 사용자는 걸어 두고 자리를 뜬다(현우). 명사 "잠자기/절전"을 피하고 동사형으로 세 OS를 덮는다(`G-POWER-R15`) | `frontend`(설정 행), `design-copy`(명사 금지어) |
 | 표시 | 보호를 **실제로 얻었을 때만** '받는 중' 그룹 머리 안 제목 옆 글 한 줄 `power.keepingAwake`(누를 수 없음, 라이브 영역 아님). 주어 낱말은 `settings.keepAwake`와 같다(‘컴퓨터’, `design-copy` DC11). 끄는 길은 설정 › 받기 스위치 하나. 못 얻으면 숨기고 로그만. 보호 실패는 다운로드를 멈추지 않는다 | `G-POWER-R15`, ADR-0070 | `rust`(획득 `Err` → 작업 정상 완료·표시 false) |
@@ -395,7 +395,7 @@ app.md 52행 "작업 표시줄 진행률은 없다"를 바꾸는 결정이다(ap
 | 복구 신호 | 힌트로만. 신호가 있다고 성공으로 보지 않고, 없다고 시도를 멈추지 않는다 | 캡티브 포털·VPN 경로(g-power §3) | `rust` |
 | 알림 | `RECOVERY_SILENT_MS`(1분 [취향]) 안에 회복한 단절은 알리지 않는다. 그 이상이면 행 본문 줄 `job.recovered.body`를 `RECOVERY_NOTICE_MS`(10초 [취향]) 동안. OS 알림은 완료와 `notify.stalled`(상한 초과)만 | `G-POWER-R11`, §9 | `frontend`, `rust` |
 | 데이터 요금 연결 | v1.1: `METERED_CONFIRM_BYTES`(1GB [취향]) 넘는 작업 추가 때 D6 한 번 확인, 막지 않음. v1은 감지 없음 | Windows 비용 API 지침 "사용자 시작 동작은 정상 진행"(`G-POWER-R3`) | ADR(후속) |
-| 끝난 뒤 동작(절전·끄기) | 사용자가 작업 목록 머리에서 고른 실행에만(기본 아무것도 안 함, 저장 안 함). 남은 일이 끝 상태로 0이 되면 D9 카운트다운 `SHUTDOWN_COUNTDOWN_SECS`(30초, 보인 시간만 셈) 뒤 요청. **강제 없음**: 다른 앱을 강제로 닫지 않는다(Windows `EWX_POWEROFF` 한 비트, 강제 계열 이름 금지). 관리자 승격 없음. OS 전원 심볼은 `power*` 파일에만(`crates/shell/src/power_action.rs`). 격리 실행(스모크·E2E)은 Noop, 명령줄 모드에는 없음. 끄기 순서: 작업 flush → 잠자기 방지 해제 → 로그 flush → 종료 표지 `clean` → 요청 → 성공이면 종료 / 실패면 표지를 되돌리고 앱 유지. 절전: flush → 요청 → 앱 계속. 창 닫기 확인(D1)·보내기 없음. 발동 때 창 복원·표시·항상 위·주의 요청, 창 비활성이면 OS 알림(C-f6-12, 스위치 밖) | UI 개편 f6 DC-F6.7·F6.8·F6.9, ADR-0402 | `rust`(가짜 `PowerAction` 순서·실패 분기), `tauri`(`ipc.rs` D1 0·Worker 요청 0·1Hz 발동 1회), `release-hygiene` DX14·DX15 |
+| 끝난 뒤 동작(절전·끄기) | 사용자가 작업 목록 머리에서 고른 실행에만(기본 아무것도 안 함, 저장 안 함). 남은 일이 끝 상태로 0이 되면 D9 카운트다운 `SHUTDOWN_COUNTDOWN_SECS`(30초, 보인 시간만 셈) 뒤 요청. **강제 없음**: 다른 앱을 강제로 닫지 않는다(Windows `EWX_POWEROFF` 한 비트, 강제 계열 이름 금지). 관리자 승격 없음. OS 전원 심볼은 `power*` 파일에만(`crates/shell/src/power_action.rs`). 격리 실행(스모크·E2E)은 Noop, 명령줄 모드에는 없음. 끄기 순서: 작업 flush → 잠자기 방지 해제 → 로그 flush → 종료 표지 `clean` → 요청 → 성공이면 종료 / 실패면 표지를 되돌리고 앱 유지. 절전: flush → 요청 → 앱 계속. 창 닫기 확인(D1)·보내기 없음. 발동 때 창 복원·표시·항상 위·주의 요청, 창 비활성이면 OS 알림(C-f6-12, 스위치 밖) | UI 개편 f6 DC-F6.7·F6.8·F6.9, ADR-0090 | `rust`(가짜 `PowerAction` 순서·실패 분기), `tauri`(`ipc.rs` D1 0·Worker 요청 0·1Hz 발동 1회), `release-hygiene` DX14·DX15 |
 | 종료·패닉 | 보호가 남지 않는다(drop 해제) | `G-POWER-R14` | `rust`(quit 경로 테스트), §21 M19(`kill -9` 뒤 `pmset -g assertions`) |
 
 ---
@@ -628,8 +628,8 @@ OS별로 **달라지는 모든 것**은 이 표에 있다. 여기 없는 것은 
 | M27 | 화면 낭독기(VoiceOver / NVDA·Narrator + WebView2 / Orca)로 설정 화면에 있는 동안 완료 토스트, 키보드 Delete 뒤 되돌리기 토스트(‘되돌리기’ 버튼·Ctrl+Z 안내), 새 버전 배너·업데이트 받는 중(25% 단위), 설정 저장 실패(assertive)가 한 번씩 읽히는지. Delete 뒤 6초가 지나도 토스트가 남는지, 입력칸 밖 Mod+Z가 되돌리는지, 입력칸 안 Mod+Z는 글 되돌리기인지. 대화상자·구간 편집 화면이 열린 동안에도 25% 틱·토스트·배너가 읽히는지(상주 영역은 inert 밖). **macOS: 기본 메뉴 "실행 취소"(⌘Z)가 있는 상태에서 입력칸 밖 ⌘Z가 웹뷰 keydown에 닿는지**(닿으면 macOS도 `a11y.noticeUndo`를 켠다) | ○ | ○ | ○ | §4.3·§12, D70 |
 | M28 | 포커스를 둔 받는 중 행이 25%·50%를 넘을 때 행 이름 변경과 25% 틱 낭독이 두 번 들리는지(VoiceOver·NVDA). 두 번이면 README §6-20의 조치 | ○ | ○ | △ | §12.2, D70 |
 | M29 | macOS 비활성 창 라이트·다크 캡처: 선택 면만 회색이고 채운 단추·링·라디오 점·링크는 그대로(UI 개편 T10.3), 포커스 링·대화상자 첫 포커스(키보드·포인터·앱이 연 D1) WebKit에서 1회(T09.6) | ○ | — | — | §20, patterns §9 F-11 |
-| M30 | OS 앱 모드(밝게 ↔ 어둡게)를 앱이 떠 있는 채 바꿀 때 1초 안에 앱 배경과 창 배경(창 가장자리·크기 바꿀 때 드러나는 면)이 바뀌는지 화면 녹화로 잰다. Windows는 출시 조건, 결과를 ROADMAP에(UI 개편 T77.3·T77.5) | ○ | ○ | — | §10.1, ADR-0313 |
-| M31 | Windows 텍스트 크기 150%에서 본문 `getComputedStyle` 글자 크기 ≥ 19.5px(UI 개편 T77.4). 미만이면 §11의 배율 곱하기를 구현 | — | ○ | — | §11, ADR-0313 |
+| M30 | OS 앱 모드(밝게 ↔ 어둡게)를 앱이 떠 있는 채 바꿀 때 1초 안에 앱 배경과 창 배경(창 가장자리·크기 바꿀 때 드러나는 면)이 바뀌는지 화면 녹화로 잰다. Windows는 출시 조건, 결과를 ROADMAP에(UI 개편 T77.3·T77.5) | ○ | ○ | — | §10.1, ADR-0092 |
+| M31 | Windows 텍스트 크기 150%에서 본문 `getComputedStyle` 글자 크기 ≥ 19.5px(UI 개편 T77.4). 미만이면 §11의 배율 곱하기를 구현 | — | ○ | — | §11, ADR-0092 |
 
 ---
 

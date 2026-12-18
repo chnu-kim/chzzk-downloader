@@ -848,7 +848,7 @@ export function install(scenario: Scenario = {}): E2EController {
       if (j.playbackKind === 'live') throw err('invalidInput');
       // 실제 매니저는 pausing을 거쳐 paused가 된다(코어가 `.part`를 정리할 때까지)
       put({ ...j, status: 'pausing' });
-      // 셸 흉내(f7, app.md 410 ③): 사용자가 멈춘 예약은 예약을 지운다(놓친 예약과 구별)
+      // 셸 흉내(f7, app.md 190 ③): 사용자가 멈춘 예약은 예약을 지운다(놓친 예약과 구별)
       // 셸 흉내(M8b): 멈춘 뒤 `.part`·sidecar로 받은 양과 총량을 다시 읽는다
       put({ ...j, status: 'paused', scheduledAt: null, partialBytes: j.progress?.bytes ?? 0, partialTotalBytes: j.progress?.totalBytes ?? null });
       return null;

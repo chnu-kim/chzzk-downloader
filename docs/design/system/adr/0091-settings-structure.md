@@ -1,6 +1,6 @@
-# 0312 설정 구조: 절마다 h2 + 그룹 하나, '고급' 절을 없애고 네이버 로그인 정보는 계정 절의 마지막 펼침 행
+# 0091 설정 구조: 절마다 h2 + 그룹 하나, '고급' 절을 없애고 네이버 로그인 정보는 계정 절의 마지막 펼침 행
 
-상태: 채택(잠정)   날짜: 2026-12-18   관련: ADR-0310, patterns.md §14.4, components.md §2.8, app.md 구현 중 변경 312
+상태: 채택(잠정)   날짜: 2026-12-18   관련: ADR-0086, patterns.md §14.4, components.md §2.8, app.md 구현 중 변경 194
 
 ## 맥락
 설정에서 '고급'만 h2 절 제목 없이 펼침 카드였고 안에 쿠키 하나뿐이었다(DF-54). 쿠키 행은 '저장됨' 글자가 꺼진 스위치 바로 왼쪽에 붙어 켜진 것처럼 읽혔다(DF-56). 앱 로그인을 쓰지 않는 상태(`disabled`)에서는 계정 절이 아예 없었다. 기능 사양 f4가 '알림' 절을 더한다(Q-f4-6). UI 개편 DC-74·DC-79(AD-23).
@@ -21,7 +21,7 @@
 
 최고 등급: E3 / 결정 영향: 작음 / 판정: 채택(잠정).
 ## 결과
-- 문서: patterns.md §14.4(그림·섹션 순서·고급 행 → 네이버 로그인 정보 행), components.md §2.8(row 변형·중첩 ≤ 2), content.md(`settings.advanced` 삭제), app.md 구현 중 변경 312.
+- 문서: patterns.md §14.4(그림·섹션 순서·고급 행 → 네이버 로그인 정보 행), components.md §2.8(row 변형·중첩 ≤ 2), content.md(`settings.advanced` 삭제), app.md 구현 중 변경 194.
 - 코드: `settings/AccountSection.svelte`(절은 늘, 행은 signedIn만, 마지막 `CookieSection`), `settings/CookieSection.svelte`(펼침 행, 상태 글 머리 한 곳), `ui/Disclosure.svelte`·`vocab.ts`(`row`), `design/ui.css`(`.disclosure-row`), `views/SettingsView.svelte`.
 - 검사: `settings.test.ts` "설정 구조(DC-74)"·상태 글 한 곳(T74.1·T79.1 단위), `e2e/settings.spec.ts` DC-74(T74.2·T74.3), 하네스 `settings/section-shape`·`settings/expander-depth`·`settings/cookie-*`(장면 `x-settings-cookie-saved-off`)·`text-inset/tight`(T79.2).
 ### 재검증 조건

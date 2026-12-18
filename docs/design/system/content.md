@@ -243,7 +243,7 @@
 
 | 기호 | 쓰임 | 모양 | 근거 |
 |---|---|---|---|
-| 조각 구분 | 상태 줄의 조각 사이, 작업 행 1줄 화질 칸의 조각 사이(구간 작업 `1080p · 0:10:00~0:20:00`) | ` · `(U+00B7, 양쪽 공백). 문구 원천은 양쪽 보통 공백이고, 화면에 그릴 때 감길 수 있는 글(업데이트 진행 글·작업 행 상태 줄)은 앞 공백을 줄바꿈 없는 공백(U+00A0)으로 바꿔 가운뎃점이 앞 조각 끝에 붙는다(줄 앞에 오지 않는다, `keepSepWithPrev`, 하네스 `layout/sep-line-start`, app.md 구현 중 변경 410) | a-copy §4.5(이미 일관) |
+| 조각 구분 | 상태 줄의 조각 사이, 작업 행 1줄 화질 칸의 조각 사이(구간 작업 `1080p · 0:10:00~0:20:00`) | ` · `(U+00B7, 양쪽 공백). 문구 원천은 양쪽 보통 공백이고, 화면에 그릴 때 감길 수 있는 글(업데이트 진행 글·작업 행 상태 줄)은 앞 공백을 줄바꿈 없는 공백(U+00A0)으로 바꿔 가운뎃점이 앞 조각 끝에 붙는다(줄 앞에 오지 않는다, `keepSepWithPrev`, 하네스 `layout/sep-line-start`, app.md 구현 중 변경 193) | a-copy §4.5(이미 일관) |
 | 범위 | 시각 두 개 사이 | `~`(붙임, 공백 없음): `0:10:00~0:20:00`, 끝을 모르면 `0:10:00~`. 파일 이름 접미사 ` (H.MM.SS~H.MM.SS)`와 모양을 맞추고, 끝 숫자도 같다(카드 구간 줄 끝 = 저장될 이름·파일 이름 끝 = MP4 제목 끝, 길이로 내린 끝, UI 개편 DC-42, 공유 벡터 `crates/core/testdata/range-name-end-vectors.json`). DC9의 `~` 금지는 홈 경로 표기용이라 `range.chip`·`range.chipToEnd`만 `terms.json` allow로 예외다 | `docs/design/features/range.md` §5.4·R2, 근거 조사 없음 |
 | 열거 | 낱말 나열 | `·`(붙임): macOS·Windows, Debian·Ubuntu | a-copy §4.5 |
 | 라벨: 값 | 값 앞 | `: `(콜론 + 공백) 둘 다 있거나 둘 다 없다(`채널: {name} · 채널 ID: {id}`) | a-copy §4.4(wk:58 비대칭) |
@@ -419,12 +419,12 @@
 | 실패 | `notify.failed` | **다운로드를 마치지 못했어요** | 정리된 영상 제목 | 문제 |
 | 실패 묶음 | `notify.many` | 다운로드를 마치지 못했어요 | {첫 제목} 외 {n}개 | 문제 |
 | 받기가 멈춤(연결 대기 상한 초과) | `notify.stalled` | **받기가 멈췄어요** | 정리된 영상 제목 | 문제 |
-| 모두 받은 뒤 잠재우기 카운트다운 시작(창 비활성일 때만, C-f6-12) | Rust 상수 `NOTIFY_AFTER_DONE_SLEEP_TITLE`(deck 키 없음) | **잠시 뒤 컴퓨터를 잠재워요** | 없음 | **예외**(스위치 밖, ADR-0401) |
-| 모두 받은 뒤 끄기 카운트다운 시작(창 비활성일 때만, C-f6-12) | Rust 상수 `NOTIFY_AFTER_DONE_SHUTDOWN_TITLE`(deck 키 없음) | **잠시 뒤 컴퓨터를 꺼요** | 없음 | **예외**(스위치 밖, ADR-0401) |
+| 모두 받은 뒤 잠재우기 카운트다운 시작(창 비활성일 때만, C-f6-12) | Rust 상수 `NOTIFY_AFTER_DONE_SLEEP_TITLE`(deck 키 없음) | **잠시 뒤 컴퓨터를 잠재워요** | 없음 | **예외**(스위치 밖, ADR-0089) |
+| 모두 받은 뒤 끄기 카운트다운 시작(창 비활성일 때만, C-f6-12) | Rust 상수 `NOTIFY_AFTER_DONE_SHUTDOWN_TITLE`(deck 키 없음) | **잠시 뒤 컴퓨터를 꺼요** | 없음 | **예외**(스위치 밖, ADR-0089) |
 | 전원 사유(OS 전원 관리 화면에만) | `power.reason` | — | 치지직 영상 {n}개 받는 중 | —(OS 알림 아님) |
 
 완료와 실패가 한 묶음 창에 섞이면 **두 알림**(완료 묶음 + 실패 묶음)을 낸다(한 제목에 두 사건을 넣지 않는다). 실패 본문에 원인을 넣지 않는다(원인은 앱 안 행 본문). 묶음 창은 `NOTIFY_BATCH_MS`(foundations §14).
-**따르는 f4 스위치**(기능 f4, DC-F4.1·F4.7): OS 알림 행마다 설정 스위치 "완료"·"문제"(실패 + 받기 멈춤) 중 무엇을 따르는지 적는다. 새 OS 알림은 맞는 종류를 따르고, 맞는 종류가 없으면 더하지 않는 것이 기본이다. 어느 스위치도 따르지 않는 **예외**는 f6 카운트다운 경고(C-f6-12, 동작별 제목 둘)뿐이다: 묶음 대기 없이 바로 나가고 두 스위치를 모두 꺼도 나간다. OS 알림은 전달 보장이 없으므로 앱 안 D9와 함께만 쓴다(ADR-0401, UI 개편 F6-M3). 셸의 같은 표는 `crates/shell/src/notify.rs`의 제목 ↔ 스위치 표(예외 목록 포함)이고, 묶음을 다 모은 뒤 그 시점 값으로 꺼진 종류를 빼며 "외 {n}개"에도 세지 않는다. 앱 안 완료 토스트는 스위치 밖이다(DC-F4.3).
+**따르는 f4 스위치**(기능 f4, DC-F4.1·F4.7): OS 알림 행마다 설정 스위치 "완료"·"문제"(실패 + 받기 멈춤) 중 무엇을 따르는지 적는다. 새 OS 알림은 맞는 종류를 따르고, 맞는 종류가 없으면 더하지 않는 것이 기본이다. 어느 스위치도 따르지 않는 **예외**는 f6 카운트다운 경고(C-f6-12, 동작별 제목 둘)뿐이다: 묶음 대기 없이 바로 나가고 두 스위치를 모두 꺼도 나간다. OS 알림은 전달 보장이 없으므로 앱 안 D9와 함께만 쓴다(ADR-0089, UI 개편 F6-M3). 셸의 같은 표는 `crates/shell/src/notify.rs`의 제목 ↔ 스위치 표(예외 목록 포함)이고, 묶음을 다 모은 뒤 그 시점 값으로 꺼진 종류를 빼며 "외 {n}개"에도 세지 않는다. 앱 안 완료 토스트는 스위치 밖이다(DC-F4.3).
 앱 이름을 제목에 넣지 않는다(OS가 붙인다). 앱이 앞에 있으면 OS 알림 대신 행 상태만 바뀐다. 이 표가 OS 알림 문자열의 유일한 원천이고 `platform.md` §9는 형식 규칙만 적는다. 근거 HIG 알림(`E-DESK-N34`), D38. 강제 `tauri`(Rust 상수가 deck 값과 같고 금지 항목이 없음).
 
 ---
@@ -635,7 +635,7 @@
 | (신설, 단계 (f)) `engine.old.title`·`engine.old.body` | — | `engine.old.title` **이 컴퓨터의 웹 구성요소가 오래됐어요** / `engine.old.body` **{fix} 앱은 그대로 쓸 수 있지만 화면 일부가 다르게 보일 수 있어요.**(웹뷰 엔진 프로브가 하나라도 false일 때의 경고 배너, 앱을 막지 않는다) | `platform.md` §5, `G-ENGINE-R10` |
 | (신설, 단계 (f)) `platform.mac.engineFix`·`platform.windows.engineFix`·`platform.linux.engineFix` | — | **macOS를 최신 버전으로 업데이트해 주세요.** / **Windows 업데이트에서 Microsoft Edge WebView2를 업데이트해 주세요.** / **터미널에서 sudo apt upgrade를 실행해 주세요.**(`engine.old.body`의 `{fix}`, `engineFixText(os)`) | `platform.md` §5·§20, DC9 |
 | (신설, 단계 (c)) `action.undo`·`action.showTitle` | — | **되돌리기**(지연 삭제 토스트) / **제목 전체 보기**(작업 행 [⋯] 메뉴) | `patterns.md` §4·§3.2 |
-| (신설, 단계 (c)) `settings.view`·`settings.textScale`·`settings.theme`·`settings.account`·~~`settings.advanced`~~ | — | **보기** / **글자 크기** / **모양** / **계정** / ~~**고급**~~(UI 개편 DC-74로 삭제, ADR-0312) | `patterns.md` §14.4 |
+| (신설, 단계 (c)) `settings.view`·`settings.textScale`·`settings.theme`·`settings.account`·~~`settings.advanced`~~ | — | **보기** / **글자 크기** / **모양** / **계정** / ~~**고급**~~(UI 개편 DC-74로 삭제, ADR-0091) | `patterns.md` §14.4 |
 | (신설, 단계 (c)) `settings.textScale.default`·`settings.textScale.large`·`settings.textScale.xLarge` | — | **기본** / **크게** / **아주 크게** | ADR-0019 |
 | (신설, 단계 (c)) `settings.theme.system`·`settings.theme.light`·`settings.theme.dark` | — | **시스템** / **밝게** / **어둡게**(Linux만) | `platform.md` §11 |
 | (신설, ①-5) 편집자 위임 | — | `editors.title` **편집자** / `editors.empty` **영상 받기를 맡긴 사람이 없어요.** / `editors.help` **맡긴 사람은 내 채널의 영상과 클립을 받을 수 있어요.** / `editors.pending` **보낸 초대 주소가 있어요 · {date}까지** / `editors.limit` **편집자는 {n}명까지 맡길 수 있어요.** / `editors.offline` **로그인 서버에 연결되면 초대 주소를 만들 수 있어요.** / `editors.loadFailed` **편집자 목록을 불러오지 못했어요.**(목록 자리 오류 알림, 할 일은 [다시 시도] 단추가 말한다: C-35-2, DC-35) / `editors.notReady` **로그인 서버가 아직 이 기능을 준비하지 못했어요. 잠시 뒤 다시 시도해 주세요.** / `editors.since` **{date}부터** / `editors.waiting` **관리자 확인 기다리는 중 · {date}에 초대를 열었어요** / `editors.invite.make` **초대 주소 만들기** / `editors.invite.label` **초대 주소** / `editors.invite.help` **편집자에게 보내 주세요. 주소를 연 사람이 편집자가 되니 다른 사람에게는 보내지 마세요. 한 번만 쓸 수 있고 {days}일 뒤 사라져요.** / `editors.invite.made` **초대 주소를 만들었어요** / `editors.invite.failed` **초대 주소를 만들지 못했어요. 잠시 뒤 다시 시도해 주세요.** / `editors.remove` **편집자 빼기** / `editors.remove.failed` **편집자를 빼지 못했어요. 잠시 뒤 다시 시도해 주세요.** / `delegated.title` **맡은 채널** / `delegated.help` **맡은 채널의 영상과 클립도 받을 수 있어요.** / `delegated.leave` **편집자 그만두기** / `delegated.leave.failed` **편집자를 그만두지 못했어요. 잠시 뒤 다시 시도해 주세요.** / `toast.editorRemoved` **‘{name}’ 편집자를 뺐어요** / `toast.editorRemovedMany` **편집자 {n}명을 뺐어요**(둘 이상 잇달아 뺀 뒤 합친 토스트, DC-61, UI 개편 M9b) / `toast.delegationLeft` **‘{name}’ 채널의 편집자를 그만뒀어요** / `a11y.removeEditor` **‘{name}’ 편집자 빼기** / `a11y.leaveDelegation` **‘{name}’ 채널의 편집자 그만두기** / `receive.recheck.offline` **로그인 서버에 연결하지 못했어요. 연결되면 다시 불러와 주세요.** / `list.empty.scopeDelegated` **내 채널과 맡은 채널의 영상과 클립을 받을 수 있어요** / `auth.denied.editorHint` **초대 주소를 열었다면 관리자가 허가할 때 편집자가 돼요.** | delegation.md §4·§5·§7, ADR-0026 |
@@ -691,12 +691,12 @@
 | `fileLocked` | 다른 프로그램이 파일을 쓰고 있어요 | 이 파일을 연 플레이어나 백신 검사가 끝난 뒤 다시 시도해 주세요. | 다시 시도 · 폴더에서 보기 | 경로: {path} |
 | `partialRecording` | 같은 이름으로 받다 만 녹화가 있어요 | 녹화는 다시 받을 수 없어 그 파일을 지우지 않았어요. 다시 불러와 다른 이름으로 받아 주세요. | 다시 불러오기 | 경로: {path} |
 | `io` | 파일을 저장하지 못했어요 | 폴더에 쓸 권한이 있는지 확인해 주세요. | 다시 시도 · 폴더에서 보기 | 경로: {path} / 원문 |
-| `settings` | 설정을 저장하지 못했어요 | 설정 폴더에 쓸 수 없어요. 디스크 공간과 권한을 확인해 주세요. | 설정 폴더 열기 (작업 행은 뒤에 다시 시도·이어받기, app.md 302) | 경로 |
+| `settings` | 설정을 저장하지 못했어요 | 설정 폴더에 쓸 수 없어요. 디스크 공간과 권한을 확인해 주세요. | 설정 폴더 열기 (작업 행은 뒤에 다시 시도·이어받기, app.md 163) | 경로 |
 | `duplicateOutput` | 이미 다운로드 목록에 있는 영상이에요 | 같은 파일 이름으로 받는 중이거나 대기 중이에요. | 목록에서 보기 | — |
 | `fileMissing` | 파일을 찾을 수 없어요 | 옮기거나 지웠을 수 있어요. | 폴더에서 보기 · 처음부터 다시 받기 | 경로: {path} |
 | `invalidInput` 쿠키 | 두 값을 모두 넣어 주세요 | — | 없음(입력칸이 행동) | — |
 | `invalidInput` 그 밖 | 입력한 값을 쓸 수 없어요 | 다른 값을 넣어 주세요. | 없음(입력칸이 행동) | 원문 |
-| `notLoggedIn` | 로그인이 필요해요 | 치지직 계정으로 로그인한 뒤 다시 시도해 주세요. | 치지직으로 로그인 (작업 행은 뒤에 다시 시도·이어받기, app.md 302) | — |
+| `notLoggedIn` | 로그인이 필요해요 | 치지직 계정으로 로그인한 뒤 다시 시도해 주세요. | 치지직으로 로그인 (작업 행은 뒤에 다시 시도·이어받기, app.md 163) | — |
 | `notOwnContent` | 내 채널의 영상만 받을 수 있어요 / (맡은 채널 ≥ 1) 내 채널이나 맡은 채널의 영상만 받을 수 있어요 | (R) 이 영상은 다른 채널의 영상이에요. 이 채널의 편집자라면 채널 주인에게 초대 주소를 받아 열어 주세요. / (D) 이 영상은 다른 채널의 영상이에요. + 행 **영상의 채널**: ‘{channelName}’ / **로그인한 채널**: ‘{myChannel}’ | (R) 다시 불러오기 · 닫기 / (D) 목록에서 지우기 | — · L2(R만) `editors` **도움말 보기: 다른 채널의 영상 받기** |
 | `notOwnContent` 맡은 채널 생방송(`delegatedLive`) | 맡은 채널의 생방송은 녹화할 수 없어요 | 방송이 끝나고 영상이 올라오면 받을 수 있어요. + 행 **영상의 채널**: ‘{channelName}’ | 닫기 / 목록에서 지우기 | — |
 | `ownershipUnknown` | 영상의 채널을 확인하지 못했어요 | 내 채널의 영상인지 확인해야 받을 수 있어요. 다시 불러와 주세요. | 다시 불러오기 | 원문 |

@@ -224,7 +224,7 @@ pub fn handle_event<R: Runtime>(app: &AppHandle<R>, st: &AfterActionState, ev: A
 }
 
 /// 로그인이 풀렸다(로그아웃·세션 만료: 로그인 상태 전달과 틱이 부른다). 로그인 화면은 D9를 그리지 않고 D9 command는
-/// gate에 막히므로 셈을 닫고 선택을 되돌린다(F6-M3 리뷰 D1, app.md 구현 중 변경 409). 처리한 사건.
+/// gate에 막히므로 셈을 닫고 선택을 되돌린다(F6-M3 리뷰 D1, app.md 구현 중 변경 189). 처리한 사건.
 pub fn on_signed_out<R: Runtime>(app: &AppHandle<R>) -> Option<AfterActionEvent> {
     let st = app.try_state::<AfterActionState>()?.inner().clone();
     let ev = st.with_machine(|m| m.signed_out())?;
@@ -314,7 +314,7 @@ impl<R: Runtime> ExecSteps for AppSteps<'_, R> {
 }
 
 /// 한 틱: 이 목록을 관찰하고(`observe`) 시계를 넘긴 뒤(`tick`) 사건을 처리한다. 같은 틱에 남은 일이 다시 생기면 실행보다
-/// 자동 중지가 먼저다(F6-M2 구현 중 변경 407 ②). 카운트다운 중이면 남은 초가 바뀌므로 상태를 보낸다. 처리한 사건을 돌려준다.
+/// 자동 중지가 먼저다(F6-M2 구현 중 변경 187 ②). 카운트다운 중이면 남은 초가 바뀌므로 상태를 보낸다. 처리한 사건을 돌려준다.
 pub fn tick_with<R: Runtime>(
     app: &AppHandle<R>,
     jobs: &[JobView],

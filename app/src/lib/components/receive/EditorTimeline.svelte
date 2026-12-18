@@ -1057,11 +1057,25 @@
     .sb-sel-in {
       background: Highlight;
     }
+    /* 칠이 두 트랙의 경계선(CanvasText)을 덮으므로 칠 안에서는 같은 자리에 HighlightText 선을 다시 긋는다(M16 리뷰 캡처 D1:
+       칠 안에서 영상·소리 트랙이 한 면으로 합쳐졌다) */
+    .fill-in {
+      position: relative;
+    }
+    .fill-in::after {
+      content: '';
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: calc(var(--timeline-lane-h) - var(--timeline-band-w) / 2);
+      height: var(--timeline-band-w);
+      background: HighlightText;
+    }
     .band-in {
       background: CanvasText;
     }
     /* 손잡이 몸통은 칠(Highlight)과 맞닿으므로 Highlight·CanvasText 몸통을 쓰지 않는다(흰 고대비에서 칠과 약 1.4:1).
-       ButtonFace 몸통 + ButtonText 2px 테두리(짝 규칙 rb-D-25). 화면 밖 칩도 칠 위에 올 수 있어 같은 짝이다 */
+       ButtonFace 몸통 + ButtonText 2px 테두리(짝 규칙 rb-D-25). 한쪽만 밖인 칩은 칠 위에 오므로(구간이 가장자리까지 칠해진다) 같은 짝이다 */
     .thumb {
       background: ButtonFace;
       border: 2px solid ButtonText;
@@ -1071,6 +1085,13 @@
     }
     .pinned .thumb {
       color: ButtonText;
+    }
+    /* 같은 쪽 밖 칩 둘(DC-46 ② 조건별 표 forced "현행 색"): 구간이 통째로 화면 밖이라 칠이 없고 칩은 Canvas 트랙 위에 온다.
+       현행대로 Highlight 몸통 + CanvasText 테두리 + HighlightText chevron(고른 구간의 끝이라는 표시) */
+    .pinned:is(.pair-edge, .pair-next) .thumb {
+      background: Highlight;
+      border-color: CanvasText;
+      color: HighlightText;
     }
     /* 위치선: CanvasText 심 + 양옆 Canvas 1px 테두리(칠 안·밖 어디서나 바로 옆 면과 대비, DC-46 ①) */
     .position {

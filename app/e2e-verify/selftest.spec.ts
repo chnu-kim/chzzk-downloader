@@ -840,7 +840,7 @@ test('대화상자: aria-modal 둘·뷰포트 밖 상자를 잡고, 하나만 �
 
 // ── UI 개편 M16(DC-46·DC-42): 타임라인 자리·대비와 구간 끝 표기 ──
 // 합성 타임라인: 눈금 줄(글자 16px 줄 + 아래 8px 머리 자리) + 트랙. 위치선 머리의 자리·화면 밖 칩 배치·forced 칠을 바꿔 가며 본다
-const tl = (o: { rulerH: number; posTop: number; pins?: string; fill?: string; posOutline?: string; thumbBg?: string }) => `
+const tl = (o: { rulerH: number; posTop: number; pins?: string; fill?: string; posOutline?: string; thumbBg?: string; divider?: string }) => `
   <div data-timeline style="width:600px;margin:40px">
     <div class="track" style="position:relative">
       <div class="ruler" style="position:relative;height:${o.rulerH}px">
@@ -854,7 +854,7 @@ const tl = (o: { rulerH: number; posTop: number; pins?: string; fill?: string; p
           <span class="band" style="position:absolute;top:0;left:200px;width:200px;height:2px"><span class="band-in" style="display:block;width:100%;height:100%;background:CanvasText"></span></span>
         </div>
         <div class="position" style="position:absolute;top:${o.posTop}px;bottom:0;left:104px;width:0;border-left:2px solid CanvasText;${o.posOutline ?? ''}"></div>
-        <style>.position::before{content:'';position:absolute;top:0;left:-6px;width:12px;height:8px;background:CanvasText}</style>
+        <style>.position::before{content:'';position:absolute;top:0;left:-6px;width:12px;height:8px;background:CanvasText}${o.divider === 'none' ? '' : `.fill-in{position:relative}.fill-in::after{content:'';position:absolute;left:0;right:0;top:47px;height:2px;background:${o.divider ?? 'HighlightText'}}`}</style>
         <div class="anchor anchor-start" style="position:absolute;top:0;bottom:0;left:200px;width:0"><div class="thumb" role="slider" tabindex="0" aria-label="시작" data-side="start" data-placement="inside" style="position:absolute;top:0;bottom:0;right:0;width:12px;box-sizing:border-box;background:${o.thumbBg ?? 'ButtonFace'};border:2px solid ButtonText"></div></div>
         ${o.pins ?? ''}
       </div>
@@ -902,6 +902,35 @@ test('타임라인 forced: 안쪽 칠이 없거나 위치선·손잡이가 칠�
   // 손잡이가 칠 안으로 들어오면 가로 겹침으로 잡는다
   const inside = await run2(page, tl({ rulerH: 24, posTop: -8, fill: 'Highlight', posOutline: 'outline:1px solid Canvas' }).replace('left:200px;width:0"><div class="thumb"', 'left:212px;width:0"><div class="thumb"'));
   expect(hit(inside, 'timeline', 'handle-overlap', /thumb/)).toBe(true);
+  await page.emulateMedia({ forcedColors: 'none' });
+});
+
+test('타임라인 forced: 칠 안 두 트랙 경계선이 없거나 칠과 같은 색이면 잡고, HighlightText 선은 잡지 않는다(M16 리뷰 캡처 D1)', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 400 });
+  await page.emulateMedia({ forcedColors: 'active' });
+  const base = { rulerH: 24, posTop: -8, fill: 'Highlight', posOutline: 'outline:1px solid Canvas' };
+  expect(hit(await run2(page, tl({ ...base, divider: 'none' })), 'nontext', 'timeline-divider', /fill-in/)).toBe(true);
+  expect(hit(await run2(page, tl({ ...base, divider: 'Highlight' })), 'nontext', 'timeline-divider', /fill-in/)).toBe(true);
+  const good = await run2(page, tl(base));
+  expect(good.findings.filter((f) => f.kind === 'timeline-divider')).toEqual([]);
+  await page.emulateMedia({ forcedColors: 'none' });
+});
+
+test('타임라인 forced 화면 밖 칩: 같은 쪽 둘이 현행 색(Highlight)이 아니면·칠 위 칩이 칠과 같은 색이면 잡고, 짝이 맞으면 잡지 않는다(M16 리뷰 D3)', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 400 });
+  await page.emulateMedia({ forcedColors: 'active' });
+  const noStart = (h: string) => h.replace(/<div class="anchor anchor-start"[\s\S]*?<\/div><\/div>/, '');
+  const chip = (side: string, left: number, bg: string, pair: string | null) =>
+    `<div class="anchor pinned" style="position:absolute;top:0;bottom:0;left:0;width:0"><div class="thumb" role="slider" tabindex="0" aria-label="${side}" data-side="${side}" data-placement="before"${pair ? ` data-pair="${pair}"` : ''} style="position:absolute;box-sizing:border-box;width:32px;left:${left}px;top:8px;height:64px;background:${bg};border:2px solid CanvasText"></div></div>`;
+  // 같은 쪽 둘: 칠 없음(fill 투명). ButtonFace면 잡고 Highlight면 잡지 않는다
+  const pair = (bg: string) => noStart(tl({ rulerH: 24, posTop: -8, posOutline: 'outline:1px solid Canvas', pins: chip('start', 0, bg, 'edge') + chip('end', 32, bg, 'next') }));
+  expect(hit(await run2(page, pair('ButtonFace')), 'nontext', 'timeline-chip', /thumb/)).toBe(true);
+  expect((await run2(page, pair('Highlight'))).findings.filter((f) => f.kind === 'timeline-chip')).toEqual([]);
+  // 한쪽만 밖이고 칠 위(칠 x 200~400에 칩 x 200~232): Highlight면 칠과 1:1로 잡고 ButtonFace면 잡지 않는다
+  const one = (bg: string) =>
+    tl({ rulerH: 24, posTop: -8, fill: 'Highlight', posOutline: 'outline:1px solid Canvas', pins: chip('end', 200, bg, null).replace('data-placement="before"', 'data-placement="after"') });
+  expect(hit(await run2(page, one('Highlight')), 'nontext', 'timeline-chip', /thumb/)).toBe(true);
+  expect((await run2(page, one('ButtonFace'))).findings.filter((f) => f.kind === 'timeline-chip')).toEqual([]);
   await page.emulateMedia({ forcedColors: 'none' });
 });
 

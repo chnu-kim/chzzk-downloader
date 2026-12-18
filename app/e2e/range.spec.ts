@@ -98,6 +98,38 @@ test('카드의 [구간 지우기]는 곧바로 전체로 되돌린다', async (
   expect('range' in reqs[0]).toBe(false);
 });
 
+test('T42.9: 카드 [구간 지우기] → 포커스 → 편집 화면 열기·닫기 왕복에서 지운 값이 되살아나지 않고 포커스가 돌아온다', async ({ app }) => {
+  const r = resolved();
+  const card = await openCard(app, r);
+  await setRange(app, card, '0:10:00', '0:20:00');
+  await clearBtn(card).click();
+  await expect(editBtn(card)).toBeFocused();
+  // 키보드로 편집 화면을 연다: 지운 구간이 초안으로 돌아오지 않는다(두 칸 비어 전체)
+  await app.page.keyboard.press('Enter');
+  await expect(dialog(app)).toBeVisible();
+  await expect(start(app)).toHaveValue('');
+  await expect(end(app)).toHaveValue('');
+  // Esc로 닫으면 [구간 편집…]으로 돌아오고 카드는 그대로 전체
+  await app.page.keyboard.press('Escape');
+  await expect(dialog(app)).toBeHidden();
+  await expect(editBtn(card)).toBeFocused();
+  await expect(card.getByText(t('range.summaryWhole.label'))).toBeVisible();
+  await expect(clearBtn(card)).toHaveCount(0);
+  // 지운 구간의 이름 접미사가 남지 않는다(구간 없는 이름은 "저장될 이름" 줄이 없다)
+  await expect(card.getByText(/\(0\.10\.00~0\.20\.00\)/)).toHaveCount(0);
+  // 다시 열어 [닫기]로 닫아도 같다(두 번째 왕복)
+  await editBtn(card).click();
+  await expect(start(app)).toHaveValue('');
+  await dialog(app).getByRole('button', { name: t('common.close') }).click();
+  await expect(dialog(app)).toBeHidden();
+  await expect(editBtn(card)).toBeFocused();
+  await expect(clearBtn(card)).toHaveCount(0);
+  // 왕복 뒤에도 새 구간을 고를 수 있다
+  await setRange(app, card, '0:05:00', '0:06:00');
+  await expect(clearBtn(card)).toHaveCount(1);
+  await expect(card.getByText(t('filename.willSaveAs', { name: `${r.suggestedFileName} (0.05.00~0.06.00).mp4` }))).toBeVisible();
+});
+
 test('형식이 틀리면 [구간 적용하기] 때 칸 아래에 알리고 입력을 지우지 않는다. 화면은 열린 채다', async ({ app }) => {
   const card = await openCard(app);
   await editBtn(card).click();

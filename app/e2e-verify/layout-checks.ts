@@ -1580,6 +1580,8 @@ export function installHelpers2(): void {
   //   nontext/timeline-band   forced: 띠 선 ≠ CanvasText / 보통: 띠 선 ↔ 안쪽 면·흐린 면 < 3                        (T46.3·T46.5)
   //   nontext/timeline-position forced: 위치선 심 ↔ 바로 옆(윤곽이 있으면 윤곽, 없으면 칠·바깥 면) < 3, 칠 안·밖 각각   (T46.3)
   //   nontext/timeline-handle forced: 안쪽 손잡이 몸통 ↔ 칠 < 3                                                       (T46.4)
+  //   nontext/timeline-chip   forced 화면 밖 칩: 같은 쪽 둘이면 몸통 ≠ Highlight(현행 색), 한쪽만 밖이고 칠 위면 몸통 ↔ 칠 < 3 (M16 리뷰 D3)
+  //   nontext/timeline-divider forced: 칠 안 두 트랙 경계선(.fill-in::after)이 없거나 칠과 대비 < 3                  (M16 리뷰 캡처 D1)
   //   nontext/timeline-sb     범위 막대: forced 엄지 테두리 ↔ 바로 옆(윤곽 또는 구간 표시) < 3, 보통 엄지 테두리·구간 표시 ↔ 레일 < 3 (T46.4·T46.5)
   //   range/end-mismatch      카드 구간 줄 끝(H:MM:SS)과 저장될 이름 끝(H.MM.SS)이 다른 시각                         (T42.6)
   const timeline = (out: Static2Result) => {
@@ -1666,6 +1668,11 @@ export function installHelpers2(): void {
             const hl = systemColor('Highlight');
             const cv = canvasColor;
             if (hex(fc) !== hex(hl) || hex(laneBg) !== hex(cv) || ratio(fc, laneBg) < 3) push('nontext', 'timeline-fill', fillIn, `칠 ${hex(fc)}(Highlight ${hex(hl)}) / 바깥 ${hex(laneBg)}(Canvas ${hex(cv)}) 대비 ${ratio(fc, laneBg).toFixed(2)}:1`);
+            {
+              const ac = getComputedStyle(fillIn, '::after');
+              const dc = ac.content && ac.content !== 'none' && parseFloat(ac.height) >= 1 ? rgba(ac.backgroundColor) : null;
+              if (!dc || dc[3] < 0.05 || ratio(dc, fc) < 3) push('nontext', 'timeline-divider', fillIn, dc ? `칠 안 경계선 ${hex(dc)} / 칠 ${hex(fc)} 대비 ${ratio(dc, fc).toFixed(2)}:1` : '칠 안에 두 트랙 경계선이 없다');
+            }
             if (bandIn) {
               const bc = rgba(getComputedStyle(bandIn).backgroundColor);
               if (hex(bc) !== hex(systemColor('CanvasText'))) push('nontext', 'timeline-band', bandIn, `띠 선 ${hex(bc)} ≠ CanvasText`);
@@ -1687,6 +1694,21 @@ export function installHelpers2(): void {
               const ox = Math.min(tr.right, fr!.right) - Math.max(tr.left, fr!.left);
               if (ox > 0.5) push('timeline', 'handle-overlap', t, `손잡이 몸통과 칠 가로 겹침 ${ox.toFixed(1)}px`);
             }
+          }
+          // 화면 밖 칩(M16 리뷰 D3): 같은 쪽 둘이면 칠이 없어 현행 색(Highlight 몸통), 한쪽만 밖이라 칠 위에 오면 몸통 ↔ 칠 3:1
+          for (const t of thumbs) {
+            if (t.dataset.placement === 'inside' || !shown(t)) continue;
+            n++;
+            const body = rgba(getComputedStyle(t).backgroundColor);
+            if (t.dataset.pair) {
+              const hl = systemColor('Highlight');
+              if (hex(body) !== hex(hl)) push('nontext', 'timeline-chip', t, `같은 쪽 밖 칩 몸통 ${hex(body)} ≠ Highlight ${hex(hl)}(현행 색)`);
+              continue;
+            }
+            if (!fc || !fr) continue;
+            const tr = t.getBoundingClientRect();
+            const ox = Math.min(tr.right, fr.right) - Math.max(tr.left, fr.left);
+            if (ox > 0.5 && ratio(body, fc) < 3) push('nontext', 'timeline-chip', t, `칠 위 칩 몸통 ${hex(body)} / 칠 ${hex(fc)} 대비 ${ratio(body, fc).toFixed(2)}:1`);
           }
           if (sbThumb && sbSel && shown(sbThumb) && sbSel.getBoundingClientRect().width > 2) {
             n++;

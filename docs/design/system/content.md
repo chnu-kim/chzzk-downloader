@@ -494,7 +494,7 @@
 | (신설, PS-3) `range.fromBegin` | — | `range.fromBegin` **처음부터** | 시작 칸 placeholder. 칸이 비면 0초부터 받는다(PS10). 쓰지 않는 말 "처음부터 받기"는 문구 전체가 대상이라 부딪히지 않는다 |
 | (신설, PS-3) `range.wholeLength.label` / `range.wholeLengthSize.label` | — | `range.wholeLength.label` **전체 길이: {length}** / `range.wholeLengthSize.label` **전체 길이: {length} · {size}** | 받을 구간이 전체일 때 구간 줄 안 길이 줄(칸이 비었거나 전체를 덮을 때). `{size}`는 "약"을 품는다. `·` 결합은 deck 문자열 하나로(DS6). `range.length.*`와 짝 |
 | (신설, PS-3) `range.whole.label` | — | `range.whole.label` **전체 구간** | 전체를 받는데 영상 길이를 모를 때 길이 줄 |
-| (신설) `range.help` | — | `range.help` **앞뒤로 몇 초 더 받을 수 있어요.** | 도움말 마침표(DC5). 조각 경계로 넓힌다(range.md §1.2) |
+| (신설, UI 개편 C-47-3·E-5) `range.help` / `range.help.unknown` | — | `range.help` **앞뒤로 {margin}쯤 더 다운로드될 수 있어요.** / `range.help.unknown` **앞뒤로 몇 초 더 다운로드될 수 있어요.** | 도움말 마침표(DC5). 조각 경계로 넓힌다(range.md §1.2). `{margin}`은 미리보기 hls.js의 media playlist `targetduration`을 `formatSpan`으로(W5), 값을 모르면(미리보기 전·HLS 아님) `.unknown`(app.md 구현 중 변경 174 ⑥) |
 | (신설) `range.chip` / `range.chipToEnd` | — | `range.chip` **{start}~{end}** / `range.chipToEnd` **{start}~** | 작업 행 1줄 조각, §6.5 범위 기호 |
 | (신설) `range.error.format` | — | `range.error.format` **시각은 {example}처럼 적어 주세요.** | 인라인 오류. `{example}`은 `formatClock`(W5) |
 | (신설) `range.error.order` / `range.error.beyond` | — | `range.error.order` **끝 시각이 시작 시각보다 뒤여야 해요.** / `range.error.beyond` **시작 시각이 영상 길이보다 뒤예요.** | 인라인 오류(patterns §6.1). 끝이 길이를 넘는 것은 오류가 아니다(자른다) |

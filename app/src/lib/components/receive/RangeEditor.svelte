@@ -12,7 +12,7 @@
   import type { AppError, ResolvedDto, TimeRangeDto } from '../../bindings';
   import { errorCopy, errorTone } from '../../copy/errors';
   import { t, tParts, type CopyKey, type CopyPart } from '../../copy/ko';
-  import { formatClock } from '../../format/duration';
+  import { formatClock, formatSpan } from '../../format/duration';
   import { EDITOR_ARIA_KEYS, EDITOR_KEYS, ariaShortcut, shortcutText, shortcutTitle } from '../../platform';
   import {
     consumeOwnSeek,
@@ -317,7 +317,10 @@
    * 옮겼다(DC-13 ⑤, DF-28). 길이를 모를 때도 같은 문장을 둔다(DC-50 ④: 길이를 알게 되어도 안내 블록 높이가 같다 — '같은 문장 유지')
    */
   const helpLines = $derived.by((): { key: string; parts: CopyPart[]; id?: string }[] => {
-    const rangeHelp = { key: 'range', parts: [{ text: t('range.help') }], id: rangeHelpId };
+    // C-47-3 여유 값(개정 15): 미리보기 hls.js의 targetduration. 모르면(미리보기 전·HLS 아님) E-5 문장. 정적 안내라 낭독하지 않는다
+    const margin = session.targetDuration;
+    const helpText = margin != null ? t('range.help', { margin: formatSpan(margin) }) : t('range.help.unknown');
+    const rangeHelp = { key: 'range', parts: [{ text: helpText }], id: rangeHelpId };
     const keys = { key: 'keys', parts: tParts('rangeEditor.timeline.keys', EDITOR_KEYS) };
     const lead = { key: 'lead', parts: tParts('rangeEditor.timeline.help', { mod: shortcutText(platform.os, 'zoomMod') }) };
     return uncoupledNote ? [rangeHelp, keys] : [lead, rangeHelp, keys];

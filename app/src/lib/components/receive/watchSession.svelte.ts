@@ -37,6 +37,11 @@ export class WatchSession {
   gateError: AppError | null = $state(null);
   /** hls.js로 붙었는가(찍기 버튼의 조건). 닫거나 실패하면 내린다 */
   usingHls = $state(false);
+  /**
+   * 미리보기 hls.js가 읽은 media playlist의 EXT-X-TARGETDURATION(초, UI 개편 개정 15 C-47-3의 여유 값). 첫 level을 읽기 전·
+   * HLS가 아닌 경로·닫은 뒤에는 null이다(안내 문장은 그때 E-5 대체 문장). 이 값을 위해 따로 요청하지 않는다
+   */
+  targetDuration: number | null = $state(null);
 
   /** 지금 열려 있는 세션 ID. 닫을 때 한 번만 쓰고 비운다 */
   #sessionId: string | null = null;
@@ -177,6 +182,12 @@ export class WatchSession {
     player.on(Ctor.Events.ERROR, (_event, data) => {
       if (data.fatal) this.videoFailed();
     });
+    // 여유 값: 조각 최대 길이(초). 다른 level을 읽으면 그 값으로 바꾼다. 닫은 뒤 늦게 온 이벤트는 버린다
+    player.on(Ctor.Events.LEVEL_LOADED, (_event, data) => {
+      if (this.#hls !== player) return;
+      const d = data.details?.targetduration;
+      this.targetDuration = typeof d === 'number' && Number.isFinite(d) && d > 0 ? d : null;
+    });
     player.loadSource(dto.src);
     player.attachMedia(video);
     void this.#ready(mine);
@@ -187,6 +198,7 @@ export class WatchSession {
     this.#hls?.destroy();
     this.#hls = null;
     this.usingHls = false;
+    this.targetDuration = null;
     this.#opts.onclosed?.();
     const id = this.#sessionId;
     this.#sessionId = null;

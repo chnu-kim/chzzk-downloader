@@ -5,7 +5,7 @@
 ## 맥락
 고대비(forced-colors)에서 흐림(`--range-dim`)이 그려지지 않아 고른 구간 안과 밖이 같은 Canvas 면이었다(하네스 `state/region-same`, forced 두 조건 × 편집 장면 넷). 같은 쪽 밖 손잡이 둘을 위아래 반씩(32×32) 쌓아 칩이 작고 순서가 세로였다. 지금 위치선 머리가 눈금 줄 위끝에 있어 머리·선이 눈금 글자를 덮었다(하네스 `overlap/text-covered` 편집 장면 셋 39건). 카드 구간 줄의 끝은 길이로 내렸는데 저장될 이름·파일 이름·MP4 제목 태그의 끝은 올림 끝이라 1초 달랐다. UI 개편 DC-46·DC-42(I-64·I-65·I-66·I-74).
 ## 결정
-- **forced 칠(DC-46 ①)**: 고른 구간 안쪽 트랙 면(영상·소리, 눈금 줄 제외) `Highlight`, 바깥 `Canvas`, 위아래 띠 선 `CanvasText`. 칠 옆 요소는 시스템 색 짝: 손잡이(화면 밖 칩 포함) `ButtonFace` 몸통 + `ButtonText` 2px 테두리·그립·chevron, 지금 위치선 `CanvasText` 심 + `Canvas` 1px 윤곽, 범위 막대 엄지 `CanvasText` 테두리 + `Canvas` 1px 윤곽. 손잡이는 구간 바깥쪽(현행). 보통·다크는 흐림 + `--accent-ink` 띠 그대로이고 띠 선 ↔ 안쪽 면·흐린 면 3:1을 요구로 고정한다.
+- **forced 칠(DC-46 ①)**: 고른 구간 안쪽 트랙 면(영상·소리, 눈금 줄 제외) `Highlight`, 바깥 `Canvas`, 위아래 띠 선 `CanvasText`. 칠 옆 요소는 시스템 색 짝: 손잡이(한쪽만 밖인 칩 포함, 같은 쪽 밖 둘은 칠이 없어 현행 `Highlight` 몸통 + `CanvasText` 테두리 + `HighlightText` chevron) `ButtonFace` 몸통 + `ButtonText` 2px 테두리·그립·chevron, 지금 위치선 `CanvasText` 심 + `Canvas` 1px 윤곽, 범위 막대 엄지 `CanvasText` 테두리 + `Canvas` 1px 윤곽. 손잡이는 구간 바깥쪽(현행). 보통·다크는 흐림 + `--accent-ink` 띠 그대로이고 띠 선 ↔ 안쪽 면·흐린 면 3:1을 요구로 고정한다.
 - **같은 쪽 밖 둘(DC-46 ②)**: RE12의 위아래 쌓기를 버리고 시간 순서대로 가로로 나란히 각 32×64. 앞쪽이면 시작 칩이 가장자리·끝 칩이 그 오른쪽, 뒤쪽이면 끝 칩이 오른쪽 가장자리·시작 칩이 그 왼쪽. 탭 순서 시작 → 끝.
 - **위치선 머리(DC-46 ③)**: 눈금 줄 높이 = max(`--hit-min`, 눈금 글자 줄 + `--space-8`) = 24·28·38(coarse 40). 머리 12×8은 눈금 줄 아랫변(글자 칸 아래)에 붙고 선은 머리 윗변에서 시작한다.
 - **구간 이름 끝(DC-42)**: 끝 = `min(끝, 내림 길이)`의 초 내림, 그 값이 시작 이하이면 끝 그대로, 길이가 없으면 끝 그대로. 원천은 Rust `naming::range_suffix(r, duration_secs)` 하나이고 카드 줄·이름 검사(`check_output`)·CLI·MP4 `©nam`이 같은 값을 쓴다. 실제 요청 범위는 올림 끝 그대로(range-editor.md A21).

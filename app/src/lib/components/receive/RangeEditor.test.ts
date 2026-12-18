@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppError, TimeRangeDto, WatchOpenDto } from '../../bindings';
 import { resolved } from '../../../test/fixtures';
 import { t } from '../../copy/ko';
+import { formatSpan } from '../../format/duration';
 import { kindLabel } from '../../receive';
 import { platform } from '../../stores/platform.svelte';
 import { ui } from '../../stores/ui.svelte';
@@ -29,7 +30,7 @@ const hlsMock = vi.hoisted(() => {
   class FakeHls {
     static supported = true;
     static isSupported = () => FakeHls.supported;
-    static Events = { ERROR: 'hlsError' };
+    static Events = { ERROR: 'hlsError', LEVEL_LOADED: 'hlsLevelLoaded' };
     handlers = new Map<string, (event: string, data: unknown) => void>();
     loadSource = vi.fn();
     attachMedia = vi.fn();
@@ -361,7 +362,7 @@ describe('초안·적용(RE2~RE6)', () => {
     expect(sv).toBeLessThan(ev);
     if (field === 'start') expect(sv).toBe(60);
     else expect(ev).toBe(180);
-    expect(screen.getByText(t('range.help'))).toBeVisible();
+    expect(screen.getByText(t('range.help.unknown'))).toBeVisible();
   });
 
   it('형식이 맞고 순서만 틀린 입력도 적용 전부터 띠가 없다(오류 입력)', async () => {
@@ -2151,11 +2152,11 @@ describe('타임라인 패널(RE-4)', () => {
     const help = document.getElementById(g.getAttribute('aria-describedby') ?? '')!;
     expect(help).not.toBeNull();
     expect(help).toHaveTextContent(t('rangeEditor.timeline.help', { mod: 'Ctrl' }));
-    expect(help).toHaveTextContent(t('range.help'));
+    expect(help).toHaveTextContent(t('range.help.unknown'));
     expect(help).toHaveTextContent(t('rangeEditor.timeline.keys', { zoomIn: '+', zoomOut: '-', fit: '0' }));
-    expect(screen.getAllByText(t('range.help'))).toHaveLength(1);
+    expect(screen.getAllByText(t('range.help.unknown'))).toHaveLength(1);
     // 시각 칸은 이 안내 줄 안의 range.help 문장을 가리킨다
-    const rangeHelp = screen.getByText(t('range.help'));
+    const rangeHelp = screen.getByText(t('range.help.unknown'));
     expect(help).toContainElement(rangeHelp);
     expect((startInput().getAttribute('aria-describedby') ?? '').split(' ')).toContain(rangeHelp.id);
   });
@@ -2499,7 +2500,7 @@ describe('리뷰 반영(RE-4)', () => {
     await press(layer(), '+');
     await waitFor(() => expect(sbar()).not.toBeNull());
   }
-  const helpEl = () => screen.getByText(t('range.help'));
+  const helpEl = () => screen.getByText(t('range.help.unknown'));
 
   it('[전체 보기]를 누르면 단추가 사라져도 포커스가 시간 영역으로 간다(body로 떨어지지 않는다)', async () => {
     mount();
@@ -2537,9 +2538,24 @@ describe('리뷰 반영(RE-4)', () => {
     expect(document.activeElement).toBe(h1());
   });
 
+  it('C-47-3: 미리보기가 media playlist를 읽으면 여유 값(targetduration) 문장이 되고, 같은 자리·같은 id에 낭독 없이 바뀐다(개정 15)', async () => {
+    await openEditor();
+    const before = helpEl();
+    const id = before.id;
+    expect(before.closest('[aria-live]')).toBeNull();
+    lastHls().handlers.get('hlsLevelLoaded')?.('hlsLevelLoaded', { details: { targetduration: 6 } });
+    const withMargin = await screen.findByText(t('range.help', { margin: formatSpan(6) }));
+    expect(withMargin.id).toBe(id);
+    expect(screen.queryByText(t('range.help.unknown'))).toBeNull();
+    expect((startInput().getAttribute('aria-describedby') ?? '').split(' ')).toContain(id);
+    // 값이 아니면(0) 다시 모름 문장(세션을 닫을 때 null로 돌리는 것은 watchSession.test)
+    lastHls().handlers.get('hlsLevelLoaded')?.('hlsLevelLoaded', { details: { targetduration: 0 } });
+    await screen.findByText(t('range.help.unknown'));
+  });
+
   it('길이를 모르는 영상에도 앞뒤 도움말(range.help)이 구간 줄에 남고 시각 칸이 가리킨다', () => {
     mount({ view: noLengthView });
-    expect(screen.getAllByText(t('range.help'))).toHaveLength(1);
+    expect(screen.getAllByText(t('range.help.unknown'))).toHaveLength(1);
     expect((startInput().getAttribute('aria-describedby') ?? '').split(' ')).toContain(helpEl().id);
   });
 
@@ -2581,7 +2597,7 @@ describe('리뷰 반영(RE-4)', () => {
     const m = mockVideo();
     await fireEvent(m.v, new Event('loadedmetadata'));
     await screen.findByText(t('rangeEditor.uncoupled.body'));
-    expect(screen.getAllByText(t('range.help'))).toHaveLength(1);
+    expect(screen.getAllByText(t('range.help.unknown'))).toHaveLength(1);
   });
 
   it('끌기 중 타임라인이 사라져도(치명 오류로 길이를 잃음) 확대 키가 영구히 꺼지지 않는다', async () => {
@@ -2748,7 +2764,7 @@ describe('편집 화면 틀(UI 개편 M15: DC-43·44·45·47·50)', () => {
     for (const input of [startInput(), endInput()]) {
       const d = (input.getAttribute('aria-describedby') ?? '').split(' ');
       expect(d).toHaveLength(1);
-      expect(document.getElementById(d[0])).toHaveTextContent(t('range.help'));
+      expect(document.getElementById(d[0])).toHaveTextContent(t('range.help.unknown'));
     }
   });
 

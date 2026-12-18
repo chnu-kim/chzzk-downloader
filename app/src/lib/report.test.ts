@@ -73,6 +73,7 @@ const info: AppInfo = {
   legacyCandidate: null,
   crashReportAuto: false,
   crashNotice: null,
+  autoResumeSettling: false,
   platform: 'macos',
   osVersion: '15.1.0',
   arch: 'aarch64',

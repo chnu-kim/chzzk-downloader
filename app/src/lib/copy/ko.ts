@@ -40,8 +40,8 @@ export const ko = {
   'platform.other.settings': 'Ctrl+,',
   // 웹 구성요소(엔진)가 오래됐을 때 고치는 법(platform.md §5): OS마다 방법이 달라 이 문구만 세 갈래다(`lib/platform.ts` `engineFixText`)
   'platform.mac.engineFix': 'macOS를 최신 버전으로 업데이트해 주세요.',
-  'platform.windows.engineFix': 'Windows 업데이트에서 Microsoft Edge WebView2를 업데이트해 주세요.',
-  'platform.linux.engineFix': '터미널에서 sudo apt upgrade를 실행해 주세요.',
+  'platform.windows.engineFix': '앱을 다시 시작하고, 그래도 같으면 Microsoft Edge WebView2를 업데이트해 주세요.',
+  'platform.linux.engineFix': '업데이트하는 방법은 도움말에 있어요.',
 
   // 비공식 고지(content.md §11, design-copy DC6: Worker copy.ts와 바이트까지 같다)
   'notice.short': '비공식 도구예요 · 네이버·치지직과 제휴하거나 보증받지 않았어요',
@@ -261,6 +261,8 @@ export const ko = {
   'action.changeFolder': '저장 폴더 변경…',
 
   'toast.completed': '‘{title}’ 다운로드를 마쳤어요',
+  // 앱 안 완료 묶음 토스트(UI 개편 DC-63 ④, 문구표 C-63-1): 한 묶음 창(NOTIFY_BATCH_MS)에 둘 이상 끝났을 때 하나
+  'toast.completedMany': '다운로드 {n}개를 마쳤어요',
   'toast.removed': '‘{title}’ 항목을 목록에서 지웠어요',
   'toast.removedMany': '파일은 그대로 두고 항목 {n}개를 목록에서 지웠어요',
   'toast.signedIn': '‘{channelName}’ 채널로 로그인했어요',
@@ -275,7 +277,8 @@ export const ko = {
   'toast.editorRemovedMany': '편집자 {n}명을 뺐어요',
   'toast.delegationLeft': '‘{name}’ 채널의 편집자를 그만뒀어요',
 
-  'banner.interrupted': '지난번에 받다 만 영상이 {n}개 있어요.',
+  // B1 본문(UI 개편 DC-33 ④, 문구표 C-33-1): 셈 대상은 단추가 실제로 이어받을 작업뿐이라 '받다 만'(그룹 라벨의 집합)을 쓰지 않는다
+  'banner.resumable': '이어서 다운로드할 수 있는 영상이 {n}개 있어요.',
   'banner.resumeAll': '모두 이어받기',
   'banner.settingsError': '설정을 저장하지 못했어요. 디스크 공간과 권한을 확인해 주세요.',
   'engine.old.title': '이 컴퓨터의 웹 구성요소가 오래됐어요',
@@ -400,6 +403,8 @@ export const ko = {
   'settings.about.checking': '업데이트 확인 중',
   'settings.about.upToDate': '최신 버전이에요',
   'settings.about.checkFailed': '업데이트를 확인하지 못했어요',
+  // 확인 결과 출처 불일치(UI 개편 DC-65 R65-4, 문구표 C-65-1): 배너 제목 update.untrusted를 빌리지 않는다
+  'settings.about.checkUntrusted': '새 버전 정보를 확인할 수 없어요',
   'settings.about.checkOffline': '로그인 서버에 연결할 수 없어 확인하지 못했어요',
   // 정보 절 [문제 보고용 정보 복사] 아래 펼침(F3 C-f3-2·C-f3-3, DC-F3.3)
   'about.preview.title': '복사할 내용',
@@ -488,6 +493,8 @@ export const ko = {
   // 오류 L2 도움말 링크(patterns.md §10.1, content.md §9.1): 주제 이름은 `help/<id>.md`의 제목 그대로다
   'help.link.label': '도움말 보기: {topic}',
   'help.editors.title': '다른 채널의 영상 받기',
+  // 엔진 오래됨 배너의 도움말 주제(UI 개편 DC-66 ①, 문구표 C-66-3)
+  'help.engine.title': '화면 일부가 다르게 보일 때',
 
   'update.banner': '새 버전이 있어요: {version}',
   'update.install': '지금 업데이트',

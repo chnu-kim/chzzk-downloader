@@ -111,6 +111,8 @@
             variant="secondary"
             size="sm"
             loading={a.loading}
+            aria-disabled={a.blocked ? 'true' : undefined}
+            aria-describedby={a.describedby}
             title={a.shortcut?.title}
             aria-keyshortcuts={a.shortcut?.aria}
             onclick={a.onclick}

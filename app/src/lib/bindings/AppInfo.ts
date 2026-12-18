@@ -48,4 +48,9 @@ crashReportAuto: boolean,
  * 남아 있는 크래시 기록(f1 [사양 보충 S-1], 7일·확인과 무관). B6 배너·설정 › 정보 흔적 줄·보고 크래시 줄이 읽는다.
  * 이 OS의 B6 켬 표지가 꺼져 있으면(실기 전, DC-F1.3) 기록이 있어도 null이다(앱 설계 구현 중 변경 170·171)
  */
-crashNotice: CrashNoticeDto | null, };
+crashNotice: CrashNoticeDto | null, 
+/**
+ * 재시작 뒤 자동 이어받기 시도가 아직 끝나지 않았다(UI 개편 DC-33 ⑥). 참이면 프런트는 `auto-resume-settled` 이벤트를
+ * 받을 때까지 B1 배너를 그리지 않는다(`App::auto_resume_settling`)
+ */
+autoResumeSettling: boolean, };

@@ -27,6 +27,7 @@ const info: AppInfo = {
   legacyCandidate: null,
   crashReportAuto: false,
   crashNotice: null,
+  autoResumeSettling: false,
   platform: 'windows',
   osVersion: '10.0.26100',
   arch: 'x86_64',

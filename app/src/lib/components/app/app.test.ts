@@ -63,6 +63,7 @@ const info = () => ({
   legacyCandidate: null,
   crashReportAuto: false,
   crashNotice,
+  autoResumeSettling: false,
 });
 
 vi.mock('../../api', () => ({
@@ -84,6 +85,8 @@ vi.mock('../../api', () => ({
   onMenuSettings: vi.fn(),
   onMenuAbout: vi.fn(),
   onKeepAwake: vi.fn(),
+  onAutoResumeSettled: vi.fn(async () => () => {}),
+  onCompletionBatch: vi.fn(),
   onCloseRequested: vi.fn(),
   openWebPage: vi.fn(),
   importLegacy: vi.fn(),
@@ -109,6 +112,7 @@ let focusCb: (focused: boolean) => void = () => {};
 let menuSettingsCb: () => void = () => {};
 let menuAboutCb: () => void = () => {};
 let keepAwakeCb: (active: boolean) => void = () => {};
+let completionCb: (b: { count: number; title: string }) => void = () => {};
 
 function start(status: AuthStatusDto) {
   vi.mocked(api.authStatus).mockImplementation(() => Promise.resolve(status));
@@ -131,6 +135,7 @@ beforeEach(() => {
   menuSettingsCb = () => {};
   menuAboutCb = () => {};
   keepAwakeCb = () => {};
+  completionCb = () => {};
   vi.mocked(api.onAuthChanged).mockImplementation(async (cb) => {
     emit = cb;
     return () => {};
@@ -149,6 +154,11 @@ beforeEach(() => {
   });
   vi.mocked(api.onKeepAwake).mockImplementation(async (cb) => {
     keepAwakeCb = cb;
+    return () => {};
+  });
+  vi.mocked(api.onAutoResumeSettled).mockResolvedValue(() => {});
+  vi.mocked(api.onCompletionBatch).mockImplementation(async (cb) => {
+    completionCb = cb;
     return () => {};
   });
   vi.mocked(api.getSettings).mockResolvedValue(settingsDto);

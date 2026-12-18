@@ -115,6 +115,8 @@ pub struct App {
     auto_resume_pending: AtomicBool,
     /// 맡은 채널 작업의 자동 이어받기: 이번 실행에서 서버가 맡은 채널을 확인한 뒤의 첫 SignedIn에서만(delegation.md §9.3)
     auto_resume_delegated_pending: AtomicBool,
+    /// 맡은 채널 자동 이어받기(둘째 깃발)가 깃발을 쓴 뒤 컨텐츠 재판정을 하는 중(UI 개편 DC-33 ⑥ '시도 끝' 신호)
+    auto_resume_delegated_running: AtomicBool,
     /// 로그인 폴링 태스크를 띄울 런타임
     runtime: Handle,
     /// 웹뷰 버전(앱 셸이 시작 때 한 번 넣는다, DC-F3.5). 안 넣었거나 얻지 못했으면 `None`
@@ -266,6 +268,7 @@ impl App {
             updates: Updates::default(),
             auto_resume_pending: AtomicBool::new(defer),
             auto_resume_delegated_pending: AtomicBool::new(defer),
+            auto_resume_delegated_running: AtomicBool::new(false),
             runtime,
             webview_version: OnceLock::new(),
         })
@@ -294,7 +297,17 @@ impl App {
             crash_report_auto: self.settings.crash_report_auto(),
             // 크래시 기록은 앱 셸이 채운다(송신기가 기록을 쥔다, `app_info` command)
             crash_notice: None,
+            auto_resume_settling: self.auto_resume_settling(),
         }
+    }
+
+    /// 재시작 뒤 자동 이어받기 시도가 아직 끝나지 않았는가(UI 개편 DC-33 ⑥). 로그인 뒤로 미룬 본인 채널 시도가 남았거나
+    /// 맡은 채널 시도(둘째 깃발)가 컨텐츠를 다시 판정하는 중이면 참이다. 이 동안 프런트는 B1 배너를 그리지 않고, 끝나면
+    /// 남은 이어받을 작업 수로 그린다(셸은 판정·조회 실패를 줄 세우지 않아 남는 작업이 생긴다). 서버가 맡은 채널을 확인하지
+    /// 못한 둘째 깃발(쓰지 않은 채 남음)은 기다리지 않는다: 그 작업은 사용자가 배너·행에서 이어받는다
+    pub fn auto_resume_settling(&self) -> bool {
+        self.auto_resume_pending.load(Ordering::SeqCst)
+            || self.auto_resume_delegated_running.load(Ordering::SeqCst)
     }
 
     /// 웹뷰 버전을 넣는다(앱 셸이 Tauri `webview_version()` 결과로 시작 때 한 번). 정제(ASCII 인쇄 문자·64자)를 거치고,
@@ -588,6 +601,12 @@ impl App {
             && self
                 .auto_resume_delegated_pending
                 .swap(false, Ordering::SeqCst)
+            && {
+                // 깃발을 쓴 순간부터 재판정이 끝날 때까지 '시도 중'(DC-33 ⑥). 끝은 `resume_delegated_interrupted`가 적는다
+                self.auto_resume_delegated_running
+                    .store(true, Ordering::SeqCst);
+                true
+            }
     }
 
     /// 맡은 채널의 멈춘 작업을 자동으로 이어받는다(둘째 깃발, PR 리뷰 P2). 기록의 `channelId`는 후보를 고르는 데만 쓰고,
@@ -641,6 +660,8 @@ impl App {
             count = n,
             "로그인 뒤 맡은 채널의 멈춘 작업을 자동으로 이어받는다"
         );
+        self.auto_resume_delegated_running
+            .store(false, Ordering::SeqCst);
         n
     }
 

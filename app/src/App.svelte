@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
   import { firstControl } from './lib/components/ui/focus';
-  import { onMenuAbout, onMenuSettings, onWindowFocus, setLocalOffset } from './lib/api';
+  import { onAutoResumeSettled, onCompletionBatch, onMenuAbout, onMenuSettings, onWindowFocus, setLocalOffset } from './lib/api';
   import { applyWindowActive } from './lib/appearance';
   import AppBanners from './lib/components/app/AppBanners.svelte';
   import AppHeader from './lib/components/app/AppHeader.svelte';
@@ -114,8 +114,11 @@
     // 로그인 상태는 먼저 듣고 그다음 묻는다(auth.start). 작업 구독은 게이트 허용 목록이라 바로 한다.
     let off: (() => void) | null = null;
     let gone = false;
-    // OS·저장된 글자 크기·모양은 로그인 전에도 필요하다(app_info는 gate 허용 목록)
-    void settings.loadInfo();
+    // OS·저장된 글자 크기·모양은 로그인 전에도 필요하다(app_info는 gate 허용 목록).
+    // 자동 이어받기 끝 신호(UI 개편 DC-33 ⑥)를 먼저 듣고 묻는다: 묻는 사이에 끝나 이벤트를 놓치면 B1이 영영 숨는다.
+    // 듣기를 못 해도 정보는 읽는다(그 경우 `autoResumeSettling`이 참이면 B1은 다음 정보 읽기까지 숨는다)
+    const offSettled = onAutoResumeSettled(() => jobs.markAutoResumeSettled());
+    void offSettled.catch(() => {}).finally(() => void settings.loadInfo());
     // 비활성 창(platform.md §3): Rust `window-focus` → <html data-window-active>(macOS만)
     ui.windowFocused = document.hasFocus();
     let offFocus: (() => void) | null = null;
@@ -137,6 +140,9 @@
     // 구간 편집 화면이 열려 있는 동안은 무시한다: 설정으로 가면 카드가 언마운트되어 초안이 사라진다(range-editor.md RE15)
     listen(onMenuSettings(() => !ui.rangeEditorOpen && ui.goSettings()));
     listen(onMenuAbout(() => !ui.rangeEditorOpen && ui.goSettings({ about: true })));
+    listen(offSettled.catch(() => () => {}));
+    // 완료 알림의 앱 안 갈래(UI 개편 DC-63 ①): 셸이 묶음 창 끝에 포커스를 보고 정한 것만 온다
+    listen(onCompletionBatch((b) => jobs.notifyCompleted(b)));
     // 잠자기 방지 표시(platform.md §15): 보호를 실제로 얻었을 때만 true
     listen(power.start());
     void auth.start().then((f) => {

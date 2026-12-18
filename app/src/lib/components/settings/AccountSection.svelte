@@ -23,6 +23,7 @@
   import Skeleton from '../ui/Skeleton.svelte';
   import TextField from '../ui/TextField.svelte';
   import SettingsSection from './SettingsSection.svelte';
+  import { banners } from '../../stores/banners.svelte';
 
   const uid = $props.id();
   const accountHelpId = `${uid}-account-help`;
@@ -30,9 +31,13 @@
   const edHelpId = `${uid}-ed-help`;
 
   const status = $derived(auth.status);
+  // 오프라인(UI 개편 DC-04 ④): 오프라인 배너가 보이면 유예 끝 시각은 배너에 있으니 계정 행은 풀이(`account.offline.help`),
+  // 배너가 안 보이면(닫음·더 높은 배너) 계정 행이 시각을 말한다. 보이는 `account.offline`은 화면에 하나 이하
   const stateText = $derived(
     status?.offline
-      ? t('account.offline', { until: whenText(status.offline.graceUntil, clock.now) })
+      ? banners.offlineShown
+        ? t('account.offline.help')
+        : t('account.offline', { until: whenText(status.offline.graceUntil, clock.now) })
       : status?.verifiedAt != null
         ? t('account.lastSeen', { time: whenText(status.verifiedAt, clock.now) })
         : '',

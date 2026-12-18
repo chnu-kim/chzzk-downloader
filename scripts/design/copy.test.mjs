@@ -22,6 +22,7 @@ import {
   linkParticleIssues,
   toastTargetIssues,
   TOAST_TARGET_TEST,
+  engineFixViolations,
 } from './copy.mjs';
 
 const REAL_TERMS = readFileSync(join(ROOT, 'design/copy/terms.json'), 'utf8');
@@ -579,4 +580,12 @@ test('DC14 토스트 대상 자리: 맨 앞 ‘{…}’, 40자소 시험값으�
   // 토스트 키가 아니면 보지 않는다
   assert.deepEqual(toastTargetIssues('dialog.x', '목록에서 ‘{title}’'), []);
   assert.equal([...new Intl.Segmenter('ko', { granularity: 'grapheme' }).segment(TOAST_TARGET_TEST)].length, 40);
+});
+
+test('엔진 경고 Linux 문장(DC-66 T66.2): apt·dnf·pacman·zypper·sudo가 있으면 위반, 지금 deck은 0', () => {
+  const deck = (v) => ({ rel: 'ko.ts', entries: [{ key: 'platform.linux.engineFix', value: v, line: 1 }] });
+  for (const bad of ['sudo apt upgrade로 업데이트해 주세요.', 'dnf upgrade', 'pacman -Syu', 'zypper up']) assert.equal(engineFixViolations(deck(bad)).length, 1, bad);
+  assert.equal(engineFixViolations(deck('업데이트하는 방법은 도움말에 있어요.')).length, 0);
+  const real = deckEntries(readFileSync(join(ROOT, 'app/src/lib/copy/ko.ts'), 'utf8'));
+  assert.equal(engineFixViolations({ rel: 'ko.ts', entries: real }).length, 0);
 });

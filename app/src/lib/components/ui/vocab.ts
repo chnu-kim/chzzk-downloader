@@ -26,6 +26,10 @@ export const TONE = ['info', 'success', 'warning', 'danger'] as const;
 export const SIZE = ['sm', 'md', 'lg'] as const;
 export const KIND = ['vod', 'clip', 'rewind', 'live', 'adult'] as const;
 export const PROGRESS_STATE = ['active', 'paused', 'failed', 'waiting'] as const;
+// 배너 자리 모양(UI 개편 DC-25 ③): 톤-동작 수(link = 도움말 링크 하나)-✕ 유무. AppBanners가 실제로 쓰는 모양만(`bannerShape`, lib/banners.ts).
+// 갤러리 견본이 값마다 하나씩 있다(design-gallery)
+export const BANNER_SHAPE = ['danger-2-close', 'danger-1-close', 'warning-1-close', 'warning-link-close', 'info-1-close', 'info-1-noclose'] as const;
+export type BannerShape = (typeof BANNER_SHAPE)[number];
 
 /** ui/ 컴포넌트가 가질 수 있는 불리언 prop 전부(DP2). HTML·ARIA 상태와 같은 뜻만 */
 export const BOOLEAN_PROPS = ['disabled', 'open', 'loading', 'required', 'readonly', 'invalid'] as const;
@@ -85,6 +89,13 @@ export type NoticeAction = Action & {
    * 값이 있으면 실패 아이콘과 글을 그 안에 그린다. 키가 없으면(`undefined`) 자리도 없다
    */
   status?: NoticeActionStatus | null;
+  /**
+   * 라벨을 그대로 보이며 눌리지 않게(`aria-disabled`, 회전 표시 없음, DC-13 ① 흐린 모양) — 받는 중·설치 중 [지금 업데이트](UI 개편 DC-64 ①).
+   * `loading`(눌린 채 회전)과 다르다: 진행은 같은 면의 막대·글이 보인다
+   */
+  blocked?: boolean;
+  /** 막힌 이유·진행 글 요소 id(`aria-describedby`, DC-13 ③) */
+  describedby?: string;
 };
 /** 동작 단추 뒤 결과 글. 톤이 아이콘 모양을 정한다(warning = 연결하지 못함, danger = 그 밖의 실패) */
 export type NoticeActionStatus = { tone: 'warning' | 'danger'; text: string };

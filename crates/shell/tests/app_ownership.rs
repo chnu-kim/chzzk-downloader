@@ -1145,21 +1145,30 @@ async fn a8_delegated_flag_waits_for_server() {
     let worker = MockServer::start().await;
     let t = TempDir::new().unwrap();
     let app = delegated_flag_app(&t, &api, &worker).await;
+    // 시도 끝 신호(UI 개편 DC-33 ⑥ T33.4): 로그인 뒤로 미룬 본인 시도가 남아 있는 동안 참
+    assert!(app.auto_resume_settling());
+    assert!(app.info("0").auto_resume_settling);
     // 서버 확인 전: 본인 작업만 줄 세우고 둘째 깃발은 쓰지 않는다
     let st = delegated_status(false, &[OWN]);
     assert_eq!(app.on_auth_status(&st), 1);
     assert!(!app.take_delegated_resume(&st));
+    // 본인 시도가 끝났고 둘째 깃발은 서버 확인 전이라 기다리지 않는다
+    assert!(!app.auto_resume_settling());
     assert_ne!(status_of(&app, 1), JobStatus::Interrupted);
     assert_eq!(status_of(&app, 2), JobStatus::Interrupted);
     // 서버가 확인한 뒤 맡은 채널 작업을 줄 세운다
     let st = delegated_status(true, &[OWN]);
     assert_eq!(app.on_auth_status(&st), 0);
     assert!(app.take_delegated_resume(&st));
+    // 둘째 깃발을 쓴 뒤 재판정이 끝날 때까지 다시 '시도 중'
+    assert!(app.auto_resume_settling());
     assert_eq!(
         app.resume_delegated_interrupted(&st.delegated_channels)
             .await,
         1
     );
+    assert!(!app.auto_resume_settling());
+    assert!(!app.info("0").auto_resume_settling);
     assert_ne!(status_of(&app, 2), JobStatus::Interrupted);
     // 한 번뿐
     assert!(!app.take_delegated_resume(&st));

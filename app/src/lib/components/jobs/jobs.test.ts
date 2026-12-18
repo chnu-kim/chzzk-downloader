@@ -895,16 +895,16 @@ describe('B1 배너', () => {
     await load([job(1, { status: 'interrupted' }), job(2, { status: 'interrupted' }), job(3)]);
     const user = userEvent.setup();
     render(AppBanners);
-    expect(screen.getByText(t('banner.interrupted', { n: 2 }))).toBeInTheDocument();
+    expect(screen.getByText(t('banner.resumable', { n: 2 }))).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '모두 이어받기' }));
     expect(vi.mocked(api.resumeJob).mock.calls).toEqual([
       [1, false],
       [2, false],
     ]);
     send({ type: 'status', job: job(1) });
-    expect(await screen.findByText(t('banner.interrupted', { n: 1 }))).toBeInTheDocument();
+    expect(await screen.findByText(t('banner.resumable', { n: 1 }))).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: t('common.close') }));
-    expect(screen.queryByText(t('banner.interrupted', { n: 1 }))).toBeNull();
+    expect(screen.queryByText(t('banner.resumable', { n: 1 }))).toBeNull();
   });
 });
 

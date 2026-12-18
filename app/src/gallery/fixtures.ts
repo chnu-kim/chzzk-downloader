@@ -122,6 +122,22 @@ export const NOTICE = {
   notes: '첫째 바뀐 점이에요\n둘째 바뀐 점이에요\n셋째 바뀐 점이에요',
 } as const;
 
+/** 배너 모양 견본(UI 개편 DC-25 ③, BANNER_SHAPE): 합성 문구. 어느 상태에서 어떤 배너가 뜨는지는 앱 장면(x-*)이 원천이다 */
+export const BANNER = {
+  heading: '배너 모양',
+  body: '배너 견본 본문이에요.',
+  help: '도움말 보기: 견본 주제',
+  blocked: '진행 중인 동작',
+} as const;
+
+/** 토스트 견본(UI 개편 DC-25 ②): ui/Toast가 Notice에 더하는 모양. 타이머·애니메이션 없이 흐름 안에 그린다 */
+export const TOAST = {
+  heading: '토스트',
+  completed: '견본 영상을 마쳤어요',
+  error: '견본 동작을 하지 못했어요',
+  long: `‘${'아주 긴 견본 영상 이름이 이어져요 '.repeat(3).trim()}’ 영상을 마쳤어요`,
+} as const;
+
 export const DIALOG = {
   confirmTitle: '이 동작을 할까요?',
   confirmBody: '되돌릴 수 없는 동작이 아니에요. 필요하면 다시 할 수 있어요.',
@@ -178,6 +194,13 @@ export const TOOLBAR = {
   app: '앱 이름',
   back: '뒤로',
   settings: '설정',
+  /** 세 구성(UI 개편 DC-25 ④): 홈·설정·로그인 */
+  home: '홈',
+  settingsView: '설정 화면',
+  login: '로그인 화면',
+  heading: '설정',
+  account: '견본 채널',
+  accountLong: '아주아주 긴 견본 채널 이름이 이어지는 채널',
   dropToggle: '끌어 놓기 안내 보기',
 } as const;
 

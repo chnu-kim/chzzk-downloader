@@ -106,11 +106,11 @@ test('AC-F1-13: 비정상 기록 + interrupted 2 → B1 먼저, B1 닫으면 B6'
     info: { crashNotice: PANIC },
     jobs: [job(1, { status: 'interrupted', title: '하나', partialBytes: 1024 }), job(2, { status: 'interrupted', title: '둘', partialBytes: 1024 })],
   });
-  await expect(banner(page).getByText(t('banner.interrupted', { n: 2 }), { exact: true })).toBeVisible();
+  await expect(banner(page).getByText(t('banner.resumable', { n: 2 }), { exact: true })).toBeVisible();
   await expect(title(page)).toHaveCount(0);
   await close(page).click();
   await expect(title(page)).toBeVisible();
-  await expect(banner(page).getByText(t('banner.interrupted', { n: 2 }), { exact: true })).toHaveCount(0);
+  await expect(banner(page).getByText(t('banner.resumable', { n: 2 }), { exact: true })).toHaveCount(0);
   // B1 [×]는 B6 확인이 아니다
   expect(await app.cmds()).not.toContain('acknowledge_crash');
 });

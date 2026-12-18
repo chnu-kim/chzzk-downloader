@@ -6,7 +6,7 @@
 // ui/ 컴포넌트를 상태 매트릭스로 그린 것이라(Gallery.svelte 머리 주석) 컴포넌트 상태 구별·비텍스트 대비를 한 화면에서 모두 잴 수 있다.
 // 갤러리 고유 배치(g-*, 섹션 제목·견본 틀)는 앱 화면이 아니므로 rules.ts 허용 목록에서 갤러리 장면만 좁게 거른다.
 import type { Locator, Page } from '@playwright/test';
-import type { AppError, AuthStatusDto, ErrorCode, JobDto, Os, ResolvedDto } from '../src/lib/bindings';
+import type { AppError, AuthStatusDto, ErrorCode, JobDto, Os, ResolvedDto, UpdateInfoDto } from '../src/lib/bindings';
 import { liveResolved, resolved, vodResolved } from '../src/test/fixtures';
 import { job, MY_CHANNEL_ID, OTHER_CHANNEL_ID, SAME_PREFIX_TITLES } from '../src/test/jobFixtures';
 import { CHECK_DEBOUNCE_MS, t } from '../e2e/copy';
@@ -40,6 +40,8 @@ export interface VScene {
    * 기다려 다시 잰다. 정적 점검은 그 뒤 상태(불러오는 중)에서 돈다
    */
   shift?: { slot: string; act(app: App, env: Env): Promise<void>; ready(page: Page): Locator };
+  /** 앱을 열기 전에 건다(addInitScript, UI 개편 M14: 엔진 프로브 흉내) */
+  init?(page: Page): Promise<void>;
 }
 
 const SIGNED_IN: AuthStatusDto = {
@@ -155,6 +157,24 @@ const startSlow = {
 };
 
 const DUP: Partial<Scenario> = { jobs: [job(1, { title: R.meta.title, status: 'queued', output: `/e2e/videos/${R.suggestedFileName}.mp4` })] };
+
+
+const AVAILABLE: UpdateInfoDto = { version: '9.9.9', current: '0.0.0-e2e', notes: null, pubDate: null };
+/** 엔진 오래됨 장면(UI 개편 M14 DC-66): oklch 프로브를 거짓으로 만들어 배너를 띄운다(1단계 캡처 장면과 같은 방법) */
+const engineScene = (os: Os): VScene => ({
+  id: `웹 구성요소(엔진) 오래됨 경고(${os})`,
+  slug: `x-engine-old-${os}`,
+  ref: 'DC-66',
+  os,
+  scenario: () => ({ auth: SIGNED_IN }),
+  init: async (page) => {
+    await page.addInitScript(() => {
+      const supports = CSS.supports.bind(CSS);
+      CSS.supports = ((a: string, b?: string) => (String(b ?? a).includes('oklch') ? false : b === undefined ? supports(a) : supports(a, b))) as typeof CSS.supports;
+    });
+  },
+  ready: (p) => p.locator('[data-banner-slot]').getByText(t('engine.old.title')),
+});
 
 export const EXTRA_SCENES: VScene[] = [
   // ── DF-07(720에서 받기가 막힌 이유가 바닥 고정 줄 아래로 숨음)·DF-13(macOS ⌘⏎ 배지) ──
@@ -615,4 +635,108 @@ export const EXTRA_SCENES: VScene[] = [
     },
     ready: (p) => p.locator('[data-login-result="reconnect"]').filter({ hasText: /\S/ }),
   },
+  // ── UI 개편 M14(§21): 배너·업데이트 장면. 1단계 캡처 장면(e2e-capture/scenes.ts)을 옮겨 판정 대상으로 둔다(T64.10·T66.6·T04.5·T33.2) ──
+  {
+    id: '오프라인 배너(홈)',
+    slug: 'x-offline-banner',
+    ref: 'DC-04',
+    scenario: (_env, now) => ({ auth: { ...SIGNED_IN, offline: { since: now - 600, graceUntil: now + 3 * 86400 } } }),
+    ready: (p) => p.locator('[data-banner-slot]').getByRole('button', { name: t('auth.reconnect') }),
+  },
+  {
+    id: '설정 계정 절(오프라인, 배너 보임)',
+    slug: 'x-settings-account-offline',
+    ref: 'DC-04',
+    scenario: (_env, now) => ({ auth: { ...SIGNED_IN, offline: { since: now - 60, graceUntil: now + 86400 } } }),
+    drive: async (app) => {
+      await openSettings(app);
+    },
+    ready: (p) => p.getByRole('heading', { name: t('settings.account'), level: 2 }),
+  },
+  {
+    id: '설정 계정 절(오프라인, 배너 닫음 → 계정 행에 유예 끝 시각)',
+    slug: 'x-settings-account-offline-dismissed',
+    ref: 'DC-04',
+    scenario: (_env, now) => ({ auth: { ...SIGNED_IN, offline: { since: now - 60, graceUntil: now + 86400 } } }),
+    drive: async (app) => {
+      await app.page.locator('[data-banner-slot]').getByRole('button', { name: t('common.close') }).click();
+      await openSettings(app);
+    },
+    ready: (p) => p.getByRole('heading', { name: t('settings.account'), level: 2 }),
+  },
+  {
+    id: '받다 만 배너(하나)',
+    slug: 'x-banner-interrupted-1',
+    ref: 'DC-33',
+    scenario: () => ({ auth: SIGNED_IN, jobs: [job(1, { title: '멈춘 영상 하나', status: 'interrupted', partialBytes: 1024 })] }),
+    ready: (p) => p.locator('[data-banner-slot]').getByRole('button', { name: t('action.resume') }),
+  },
+  {
+    id: 'B4 업데이트 받는 중(총량 앎)',
+    slug: 'x-update-downloading',
+    ref: 'DC-64',
+    scenario: () => ({ auth: SIGNED_IN, update: { available: AVAILABLE } }),
+    drive: async (app) => {
+      await app.ctl((c) => c.emit('update-progress', { type: 'started', total: 1000 }), null);
+      await app.ctl((c) => c.emit('update-progress', { type: 'chunk', received: 450, total: 1000 }), null);
+    },
+    ready: (p) => p.locator('[data-banner-slot] [role=progressbar]'),
+  },
+  {
+    id: 'B4 업데이트 받는 중(총량 모름, 바이트)',
+    slug: 'x-update-downloading-bytes',
+    ref: 'DC-64',
+    scenario: () => ({ auth: SIGNED_IN, update: { available: AVAILABLE } }),
+    drive: async (app) => {
+      await app.ctl((c) => c.emit('update-progress', { type: 'started', total: null }), null);
+      await app.ctl((c) => c.emit('update-progress', { type: 'chunk', received: 31_457_280, total: null }), null);
+    },
+    ready: (p) => p.locator('[data-banner-slot] [role=progressbar]'),
+  },
+  {
+    id: 'B4 설치 중',
+    slug: 'x-update-installing',
+    ref: 'DC-64',
+    scenario: () => ({ auth: SIGNED_IN, update: { available: AVAILABLE } }),
+    drive: async (app) => {
+      await btn(app.page, t('update.install')).click();
+    },
+    ready: (p) => p.locator('[data-banner-slot]').getByText(t('update.installing')),
+  },
+  {
+    id: '설정 › 정보 [업데이트 확인] → 새 버전(결과 줄 [지금 업데이트])',
+    slug: 'x-settings-update-check-available',
+    ref: 'DC-64',
+    scenario: () => ({ auth: SIGNED_IN, update: { check: { result: 'available', info: AVAILABLE } } }),
+    drive: async (app) => {
+      await openSettings(app);
+      const b = btn(app.page, t('settings.about.checkUpdate'));
+      await b.scrollIntoViewIfNeeded();
+      await b.click();
+    },
+    ready: (p) => p.locator('[data-settings-root]').getByRole('button', { name: t('update.install') }),
+  },
+  {
+    id: 'B4 설치 실패와 [다시 시도]',
+    slug: 'x-update-failed',
+    ref: 'DC-65',
+    scenario: () => ({ auth: SIGNED_IN, update: { available: AVAILABLE, install: 'failed' } }),
+    drive: async (app) => {
+      await btn(app.page, t('update.install')).click();
+    },
+    ready: (p) => p.locator('[data-banner-slot]').getByRole('button', { name: t('action.retry') }),
+  },
+  {
+    id: 'B4 서명 확인 실패(untrusted)와 [업데이트 확인]',
+    slug: 'x-update-untrusted',
+    ref: 'DC-65',
+    scenario: () => ({ auth: SIGNED_IN, update: { available: AVAILABLE, install: 'untrusted' } }),
+    drive: async (app) => {
+      await btn(app.page, t('update.install')).click();
+    },
+    ready: (p) => p.locator('[data-banner-slot]').getByRole('button', { name: t('settings.about.checkUpdate') }),
+  },
+  engineScene('macos'),
+  engineScene('windows'),
+  engineScene('linux'),
 ];

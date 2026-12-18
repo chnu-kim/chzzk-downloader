@@ -23,7 +23,7 @@ import { forcedStateChecks } from './forced-states';
 import { installHelpers, type Finding, type StaticResult } from './page-checks';
 import { installHook } from './ipc-hook';
 import { clampFree, installHelpers2, loadShift, shiftSlot, slotSnap, type Static2Result } from './layout-checks';
-import { applyAllow, CLAMP_FREE, ONE_LINE, REGIONS, TARGETS } from './rules';
+import { applyAllow, CLAMP_FREE, DUP_VISIBLE, ONE_LINE, REGIONS, TARGETS } from './rules';
 import { EXTRA_SCENES, type VScene } from './scenes-extra';
 import { FLOWS } from './flows';
 
@@ -103,6 +103,7 @@ type AnyScene = Pick<Screen, 'id' | 'slug' | 'scenario' | 'os' | 'drive' | 'sett
   release?: VScene['release'];
   neverRows?: VScene['neverRows'];
   shift?: VScene['shift'];
+  init?: VScene['init'];
 };
 const ALL: AnyScene[] = [...SCREENS, ...EXTRA_SCENES.map((x) => ({ ...x, ready: x.ready ?? ((p: Page) => p.locator('body')) }))];
 const dup = ALL.map((s) => s.slug).filter((s, i, a) => a.indexOf(s) !== i);
@@ -132,6 +133,7 @@ for (const screen of ALL) {
     const flow = FLOWS[screen.slug];
     if (flow?.clockAt) await page.clock.install({ time: flow.clockAt(Math.floor(Date.now() / 1000)) });
     if (screen.hook) await installHook(page, screen.hook);
+    if (screen.init) await screen.init(page);
     // 나타나면 안 되는 행(라벨 글자)이 한 번이라도 붙으면 기록한다(장면 전 과정, 문서가 생기기 전부터)
     if (screen.neverRows) {
       await page.addInitScript((labels: string[]) => {
@@ -204,7 +206,7 @@ for (const screen of ALL) {
     // 2) 정적 + 2차 점검(겹침·고정 줄·토스트·잘림·글자 여백·비텍스트 대비·상태 구별) + axe
     for (const f of st.findings) add(f, 'base');
     await page.evaluate(installHelpers2);
-    const st2: Static2Result = await page.evaluate(([targets, regions]) => window.__vf2.run({ targets, regions }), [TARGETS, REGIONS] as const);
+    const st2: Static2Result = await page.evaluate(([targets, regions, dupVisible]) => window.__vf2.run({ targets, regions, dupVisible }), [TARGETS, REGIONS, DUP_VISIBLE] as const);
     for (const [k, v] of Object.entries(st2.examined)) examined[k] = v;
     for (const f of st2.findings) add(f, 'base');
     notes.push(...st2.notes);
@@ -323,7 +325,7 @@ for (const screen of ALL) {
         // 토스트 전과 같은 발견(점검·종류·선택자)은 다시 세지 않는다
         const key = (f: Finding) => `${f.check}|${f.kind}|${f.selector}`;
         const known = new Set(findings.map(key));
-        const t3: Static2Result = await page.evaluate(([targets, regions]) => window.__vf2.run({ targets, regions }), [TARGETS, REGIONS] as const);
+        const t3: Static2Result = await page.evaluate(([targets, regions, dupVisible]) => window.__vf2.run({ targets, regions, dupVisible }), [TARGETS, REGIONS, DUP_VISIBLE] as const);
         for (const f of [...t2.findings, ...t3.findings]) if (!known.has(key(f))) add(f, 'toast');
         if (findings.slice(before).some((f) => !f.allowed)) {
           const p = await shot(page, join(OUT, 'png', `${tag}__toast.png`));

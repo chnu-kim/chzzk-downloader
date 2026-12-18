@@ -83,6 +83,7 @@ const info = (over: Partial<AppInfo> = {}): AppInfo => ({
   legacyCandidate: null,
   crashReportAuto: false,
   crashNotice: PANIC,
+  autoResumeSettling: false,
   platform: 'linux',
   osVersion: '6.8.0',
   arch: 'x86_64',
@@ -186,7 +187,7 @@ describe('B6 모양(DC-F1.4, M-1 톤 info)', () => {
   });
 
   it('낭독: 제목 + 본문, 동작 이름은 읽지 않는다', () => {
-    const s = bannerSpeech({ which: 'crash', updateVersion: '', updateStatus: null, updateFailure: null, updateRetry: false, resumableCount: 0, crashAuto: false });
+    const s = bannerSpeech({ which: 'crash', updateVersion: '', updateStatus: null, updateFailure: null, updateFailedAction: '', updateRecheck: 0, resumableCount: 0, resumeLabel: '', offlineText: '', crashAuto: false });
     expect(s).toEqual({ key: 'crash:false', text: `${t('crash.banner.title')}. ${t('crash.banner.body.local')}`, urgent: false });
     expect(s?.text).not.toContain(t('action.copyReport'));
   });
@@ -197,7 +198,7 @@ describe('AC-F1-11 배너 순위', () => {
     auth.apply({ state: 'disabled', channelId: null, channelName: null, reason: null, pending: null, offline: null, verifiedAt: null, canReconnect: false, isAdmin: false, delegatedChannels: [], delegationsCheckedAt: null });
     await loadJobs([job(1, { status: 'interrupted' }), job(2, { status: 'interrupted' })]);
     render(AppBanners);
-    expect(screen.getByText(t('banner.interrupted', { n: 2 }))).toBeInTheDocument();
+    expect(screen.getByText(t('banner.resumable', { n: 2 }))).toBeInTheDocument();
     expect(b6()).toBeNull();
     await userEvent.setup().click(screen.getByRole('button', { name: t('common.close') }));
     expect(await screen.findByText(t('crash.banner.title'))).toBeInTheDocument();

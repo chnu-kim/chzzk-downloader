@@ -9,8 +9,11 @@
       /** 0~100(소수는 내림). null이면 총량을 모른다(aria-valuenow 생략, 줄무늬) */
       value: number | null;
       state?: ProgressState;
-      /** 스크린 리더가 읽을 완결 문장 */
-      valuetext: string;
+      /**
+       * 스크린 리더가 읽을 완결 문장. 값을 알고 이름(진행 글)이 이미 그 값을 말하면 빼도 된다(업데이트 배너, UI 개편 DC-64 T64.2:
+       * 값 앎 → valuetext 없음, 값 모름 → 화면 글)
+       */
+      valuetext?: string;
     };
 
   let { value, state: progressState = 'active', valuetext, label, labelledby, class: klass, ...rest }: Props = $props();

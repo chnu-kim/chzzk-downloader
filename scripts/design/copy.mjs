@@ -977,6 +977,17 @@ export function keepAwakeSubjectViolations(deck) {
   return [{ rule: 'DC11', file: deck.rel, line: line.line, text: line.key, msg: `DC11 잠자기 방지 표시 줄의 주어가 설정 토글(‘${m[1]}’)과 다르다(DC-58 T58.2): ${line.key}` }];
 }
 
+/**
+ * 엔진 경고 Linux 문장(UI 개편 DC-66 ② T66.2): 배너 한 문장에 배포판 명령을 넣지 않는다(명령은 도움말 `help/engine.md` 코드 블록).
+ * `platform.linux.engineFix`에 패키지 관리자·sudo 낱말이 있으면 위반이다
+ */
+export const ENGINE_FIX_COMMANDS = /\b(apt|apt-get|dnf|yum|pacman|zypper|sudo)\b/;
+export function engineFixViolations(deck) {
+  return deck.entries
+    .filter((e) => e.key === 'platform.linux.engineFix' && ENGINE_FIX_COMMANDS.test(e.value))
+    .map((e) => ({ rule: 'DC11', file: deck.rel, line: e.line, text: e.key, msg: `DC11 엔진 경고 Linux 문장에 배포판 명령이 있다(DC-66 T66.2, 명령은 help/engine.md로): ${e.key}` }));
+}
+
 function loadDecks(root) {
   const decks = [];
   for (const [kind, rel] of Object.entries(FILES)) {
@@ -1206,7 +1217,7 @@ export function check(root = ROOT, { checkRefs = true } = {}) {
   for (const deck of decks) {
     for (const lit of deck.literals) out.push(...literalViolations(deck, lit, ctx));
     if (deck.kind === 'ko' || deck.kind === 'worker') out.push(...keyViolations(deck, ctx));
-    if (deck.kind === 'ko') out.push(...keepAwakeSubjectViolations(deck));
+    if (deck.kind === 'ko') out.push(...keepAwakeSubjectViolations(deck), ...engineFixViolations(deck));
     if (!deck.help) out.push(...sourceViolations(deck));
   }
   out.push(...sharedViolations(decks));

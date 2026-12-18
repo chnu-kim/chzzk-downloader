@@ -60,6 +60,7 @@ const info = (legacy: boolean) => ({
   legacyCandidate: legacy ? { dir: '/old', recentCount: 2, hasCookies: false, cookiesOff: false } : null,
   crashReportAuto: false,
   crashNotice: null,
+  autoResumeSettling: false,
 });
 
 vi.mock('../../api', () => ({
@@ -81,6 +82,8 @@ vi.mock('../../api', () => ({
   onMenuSettings: vi.fn(async () => () => {}),
   onMenuAbout: vi.fn(async () => () => {}),
   onKeepAwake: vi.fn(async () => () => {}),
+  onAutoResumeSettled: vi.fn(async () => () => {}),
+  onCompletionBatch: vi.fn(async () => () => {}),
   openWebPage: vi.fn(),
   onCloseRequested: vi.fn(),
   importLegacy: vi.fn(),
@@ -901,32 +904,14 @@ describe('AccountSlot', () => {
     go.mockRestore();
   });
 
-  it('오프라인이면 account.offline 글자가 보이고 [다시 연결]은 여기 없다(계정 행으로 옮겼다, DC-03 ④)', () => {
-    render(AccountSlot, { status: offlineDto });
-    expect(screen.getByText(t('account.offline', { until: whenText(1_767_582_000, Date.now()) }), { exact: false })).toBeInTheDocument();
+  it('T04.3(DC-04 ①): 오프라인이어도 툴바 계정 자리에는 account.offline·account.offline.help 글자가 없고 .slot .offline도 없다([다시 연결]도 없다)', () => {
+    const { container } = render(AccountSlot, { status: offlineDto });
+    const slot = container.querySelector('.slot') as HTMLElement;
+    expect(slot.textContent).not.toContain(t('account.offline', { until: '' }).split('·')[0].trim());
+    expect(slot.textContent).not.toContain(t('account.offline.help'));
+    expect(container.querySelector('.slot .offline')).toBeNull();
     expect(screen.queryByRole('button', { name: t('auth.reconnect') })).toBeNull();
-  });
-
-  it('오프라인 글자는 분 시계(clock.now)로 다시 계산된다: 해가 바뀌면 유예 끝의 연도 표기가 빠진다(DC-05, M5 리뷰 4)', async () => {
-    const { clock } = await import('../../stores/clock.svelte');
-    // KST 2026-12-31 23:59:30. 유예 끝은 이틀 뒤(다음 해)
-    const start = Date.UTC(2026, 11, 31, 14, 59, 30);
-    const grace = Math.floor(start / 1000) + 2 * 86400;
-    vi.useFakeTimers({ now: start });
-    const stop = clock.start();
-    try {
-      render(AccountSlot, { status: { ...offlineDto, offline: { since: Math.floor(start / 1000) - 30, graceUntil: grace } } });
-      const el = document.querySelector('.offline') as HTMLElement;
-      const before = whenText(grace, start);
-      expect(el.textContent).toContain(t('account.offline', { until: before }));
-      await vi.advanceTimersByTimeAsync(61_000);
-      const after = whenText(grace, start + 61_000);
-      expect(after).not.toBe(before);
-      await waitFor(() => expect(el.textContent).toContain(t('account.offline', { until: after })));
-    } finally {
-      stop();
-      vi.useRealTimers();
-    }
+    expect(screen.getByRole('button', { name: '테스트 채널' })).toBeInTheDocument();
   });
 });
 
@@ -1005,38 +990,6 @@ describe('App 업데이트 배선', () => {
     render(App);
     await screen.findByLabelText('영상 주소');
     expect(api.updateAvailable).not.toHaveBeenCalled();
-  });
-});
-
-describe('UpdateBanner', () => {
-  it('[지금 업데이트]와 [×]만 있다([나중에]는 [×]와 같은 일이라 두지 않는다)', async () => {
-    const oninstall = vi.fn();
-    const onlater = vi.fn();
-    render(UpdateBanner, { version: '0.1.1', oninstall, onlater });
-    expect(screen.getByText(t('update.banner', { version: '0.1.1' }))).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: t('common.later') })).toBeNull();
-    await fireEvent.click(screen.getByRole('button', { name: t('update.install') }));
-    expect(oninstall).toHaveBeenCalledOnce();
-    await fireEvent.click(screen.getByRole('button', { name: t('common.close') }));
-    expect(onlater).toHaveBeenCalledOnce();
-  });
-
-  it('busy·진행 중이면 같은 버튼이 loading(aria-disabled·aria-busy)으로 남고 눌러도 설치하지 않으며 [×]가 없다(77)', async () => {
-    const oninstall = vi.fn();
-    const { rerender } = render(UpdateBanner, { version: '0.1.1', oninstall, onlater: () => {} });
-    const install = screen.getByRole('button', { name: t('update.install') });
-    expect(install).not.toHaveAttribute('aria-disabled');
-    await rerender({ version: '0.1.1', busy: true, oninstall, onlater: () => {} });
-    // 포커스를 잃지 않게 disabled 없이 같은 버튼 노드가 남는다
-    const same = screen.getByRole('button', { name: t('update.install') });
-    expect(same).toBe(install);
-    expect(same).toHaveAttribute('aria-disabled', 'true');
-    expect(same).toHaveAttribute('aria-busy', 'true');
-    await fireEvent.click(same);
-    expect(oninstall).not.toHaveBeenCalled();
-    await rerender({ version: '0.1.1', status: t('update.downloading', { percent: '42%' }), oninstall, onlater: () => {} });
-    expect(screen.getByText(t('update.downloading', { percent: '42%' }))).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: t('common.close') })).toBeNull();
   });
 });
 

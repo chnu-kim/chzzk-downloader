@@ -62,6 +62,8 @@ export const EXTERNAL = [
   'https://www.cloudflare.com/gdpr/subprocessors/',
   // 네이버 개인정보 처리방침(처리방침 머리말·제5조, 사이트 개편 5회차 privacy-naver-policy-unlinked)
   'https://policy.naver.com/policy/privacy.html',
+  // Microsoft Edge WebView2 내려받기 쪽(도움말 engine Windows 절 (2), UI 개편 DC-66 ③ — 엔진 갱신이 막힌 사용자를 보내는 공식 쪽)
+  'https://developer.microsoft.com/microsoft-edge/webview2/',
 ];
 /** 원천에 쓸 수 있는 메일 주소(문의 한 곳) */
 export const MAILTO = ['chanuuuu@naver.com'];

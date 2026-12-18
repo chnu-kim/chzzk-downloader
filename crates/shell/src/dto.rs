@@ -232,11 +232,13 @@ pub enum HelpId {
     Cli,
     /// 키보드 단축키 절(DC-08 ②). 앱이 링크하지 않아도 `ids.json`과 같은 닫힌 집합이다
     Shortcuts,
+    /// 웹 구성요소(엔진) 오래됨(UI 개편 DC-66 ①): 엔진 경고 배너의 도움말 링크
+    Engine,
 }
 
 impl HelpId {
     /// 모든 주제(`ids.json` 대조용)
-    pub const ALL: [HelpId; 11] = [
+    pub const ALL: [HelpId; 12] = [
         HelpId::Cookie,
         HelpId::DiskFull,
         HelpId::InstallMac,
@@ -248,6 +250,7 @@ impl HelpId {
         HelpId::LoginDenied,
         HelpId::Cli,
         HelpId::Shortcuts,
+        HelpId::Engine,
     ];
 
     /// 앵커 글자(= serde 값). 주소의 `#` 뒤에 그대로 붙는다
@@ -264,6 +267,7 @@ impl HelpId {
             HelpId::LoginDenied => "login-denied",
             HelpId::Cli => "cli",
             HelpId::Shortcuts => "shortcuts",
+            HelpId::Engine => "engine",
         }
     }
 }
@@ -339,6 +343,9 @@ pub struct AppInfo {
     /// 남아 있는 크래시 기록(f1 [사양 보충 S-1], 7일·확인과 무관). B6 배너·설정 › 정보 흔적 줄·보고 크래시 줄이 읽는다.
     /// 이 OS의 B6 켬 표지가 꺼져 있으면(실기 전, DC-F1.3) 기록이 있어도 null이다(앱 설계 구현 중 변경 170·171)
     pub crash_notice: Option<CrashNoticeDto>,
+    /// 재시작 뒤 자동 이어받기 시도가 아직 끝나지 않았다(UI 개편 DC-33 ⑥). 참이면 프런트는 `auto-resume-settled` 이벤트를
+    /// 받을 때까지 B1 배너를 그리지 않는다(`App::auto_resume_settling`)
+    pub auto_resume_settling: bool,
 }
 
 /// 크래시 기록 중 프런트에 싣는 것(f1 [사양 보충 S-1]): 종류·시각·정규화 위치·확인·송신 상태. 경로·payload·실행 ID 없음.
@@ -1286,6 +1293,16 @@ pub struct CloseRequestedPayload {
 #[serde(rename_all = "camelCase")]
 pub struct WindowFocusPayload {
     pub focused: bool,
+}
+
+/// `completion-batch` 이벤트(UI 개편 DC-63 ①): 묶음 창(`NOTIFY_BATCH_MS`)이 닫힐 때 창에 포커스가 있었으면 그 묶음의 완료를
+/// 앱 안에서 한 번 알린다(홈이 아니면 토스트 하나, 홈이면 라이브 영역 한 줄). 갈래 판정은 셸 한 곳이고 프런트는 화면만 고른다.
+/// `title`은 첫 완료의 정리한 제목(자르지 않음, 토스트가 자소 상한으로 자른다)
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CompletionBatchDto {
+    pub count: u32,
+    pub title: String,
 }
 
 /// `keep-awake` 이벤트: 잠자기 방지를 **실제로 얻었을 때만** `active: true`(platform §10).

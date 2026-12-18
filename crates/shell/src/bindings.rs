@@ -12,11 +12,12 @@ use ts_rs::{Config, TS};
 
 use crate::chat::ChatOutputCheck;
 use crate::dto::{
-    AppFolder, AppInfo, AuthStatusDto, CloseRequestedPayload, CrashReportDecision,
-    CrashReportResolved, EditorsDto, EngineProbe, EnqueueRequest, FileNameTemplatePreview, HelpId,
-    InviteDto, JobDto, JobEvent, KeepAwakePayload, LegacyImportDto, OutputCheck, ResolvedDto,
-    SettingsDto, SettingsPatch, UpdateCheckDto, UpdateInfoDto, UpdateInstallDto,
-    UpdateProgressEvent, WatchOpenDto, WebPage, WindowFocusPayload,
+    AppFolder, AppInfo, AuthStatusDto, CloseRequestedPayload, CompletionBatchDto,
+    CrashReportDecision, CrashReportResolved, EditorsDto, EngineProbe, EnqueueRequest,
+    FileNameTemplatePreview, HelpId, InviteDto, JobDto, JobEvent, KeepAwakePayload,
+    LegacyImportDto, OutputCheck, ResolvedDto, SettingsDto, SettingsPatch, UpdateCheckDto,
+    UpdateInfoDto, UpdateInstallDto, UpdateProgressEvent, WatchOpenDto, WebPage,
+    WindowFocusPayload,
 };
 use crate::error::AppError;
 
@@ -67,6 +68,7 @@ pub fn export(dir: &Path) -> io::Result<()> {
     WebPage::export_all(&cfg).map_err(ts_err)?;
     HelpId::export_all(&cfg).map_err(ts_err)?;
     WindowFocusPayload::export_all(&cfg).map_err(ts_err)?;
+    CompletionBatchDto::export_all(&cfg).map_err(ts_err)?;
     EngineProbe::export_all(&cfg).map_err(ts_err)?;
     KeepAwakePayload::export_all(&cfg).map_err(ts_err)?;
     ChatOutputCheck::export_all(&cfg).map_err(ts_err)?;

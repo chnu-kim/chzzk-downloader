@@ -43,7 +43,9 @@ export type CheckId =
   // UI 개편 M3(DC-16): Notice 톤 아이콘
   | 'notice'
   // UI 개편 M9b(개정 13 ①): 열린 메뉴 항목 가림
-  | 'menu';
+  | 'menu'
+  // UI 개편 M14(DC-04 T04.9): 같은 문구가 화면에 둘 이상 보임
+  | 'copy';
 
 export interface Finding {
   check: CheckId;

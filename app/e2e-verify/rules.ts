@@ -1,6 +1,7 @@
 // 점검 대상 목록과 허용 목록. 허용은 가장 좁게(점검·종류·선택자 정규식, 필요하면 장면·조건까지) 쓰고 근거를 단다.
 // 허용에 걸린 발견도 결과 JSON에 `allowed`와 함께 남는다(실패로 세지 않을 뿐).
 import type { CheckId, Finding } from './page-checks';
+import { tRegex } from '../e2e/copy';
 
 /**
  * 한 줄이어야 하는 요소. 근거:
@@ -47,6 +48,12 @@ export const TARGETS = [
  * row가 있으면 세로 위치는 그 줄의 가운데다(inside·outside는 가로 범위만 준다).
  * - 타임라인 고른 구간: 안쪽은 트랙(.lane) 그대로, 밖은 흐림 막(.dim)이 덮는다(EditorTimeline.svelte). DF-23
  */
+/**
+ * 화면에 한 번만 보여야 하는 문구(copy/dup-visible, UI 개편 M14 DC-04 ④ T04.9). 근거: DC-04 ④ "보이는 account.offline은 화면에 1개 이하"(DF-48 두 번).
+ * 키 목록이라 다음 문구는 여기에 더한다
+ */
+export const DUP_VISIBLE = [{ key: 'account.offline', source: tRegex('account.offline').source }];
+
 export const REGIONS = [{ name: '타임라인 고른 구간 안 vs 밖', inside: '[data-timeline] .band-in', outside: '[data-timeline] .dim', row: '[data-timeline] .lane-video' }];
 
 export interface Allow {

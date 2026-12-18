@@ -5,7 +5,7 @@ import { listTabStops, walkFocus } from './focus-walk';
 import { forcedStateChecks } from './forced-states';
 import { installHelpers, type Finding, type StaticResult } from './page-checks';
 import { clampFree, installHelpers2, loadShift, shiftSlot, slotSnap, type Static2Result } from './layout-checks';
-import { CLAMP_FREE, ONE_LINE, TARGETS } from './rules';
+import { CLAMP_FREE, DUP_VISIBLE, ONE_LINE, TARGETS } from './rules';
 
 // 이 파일의 시험은 한 worker에서 차례로 돈다: 4 worker로 나눠 돌리면 포커스(:focus-visible)·비텍스트 시험이 가끔 다르게 나왔다(2026-12-16, 3/27 실패 → 다시 돌리면 통과)
 test.describe.configure({ mode: 'default' });
@@ -969,4 +969,38 @@ test('메뉴 가림: 토스트가 열린 메뉴 아래 항목을 덮으면 잡�
   // 열린 메뉴가 아래 행 단추를 덮는 것은 겹침(overlap)으로 세지 않는다(떠 있는 층의 뜻)
   expect(hit(good, 'overlap', 'control-covered', /under-menu/)).toBe(false);
   expect(good.findings.filter((f) => f.check === 'overlap' && /under-menu/.test(f.selector))).toEqual([]);
+});
+
+// ───────── UI 개편 M14: 배너 ↔ 첫 절 간격(T64.11)·같은 문구 두 번(T04.9) ─────────
+const gapPage = (margin: number) => `
+  <div class="col">
+    <div data-banner-slot style="margin-bottom:${margin}px"><section class="notice notice-banner" style="height:40px;background:#eef;border:1px solid #88a">새 버전이 있어요</section></div>
+    <div class="view" style="display:flex;flex-direction:column;gap:24px"><div><h2 class="first">저장 위치</h2></div><div>둘째 절</div></div>
+  </div>`;
+
+test('배너 간격: 배너 아래가 절 간격(24) − 1보다 좁으면(11px) 잡고, 27px 쌍둥이는 잡지 않는다(T64.11)', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const css = 'h2{margin:0;font-size:16px}';
+  const bad = await run2(page, gapPage(11), css);
+  expect(hit(bad, 'layout', 'banner-gap', /first/)).toBe(true);
+  const good = await run2(page, gapPage(27), css);
+  expect(good.findings.filter((f) => f.kind === 'banner-gap')).toEqual([]);
+  expect(good.examined['banner-gap']).toBe(1);
+});
+
+const dupPage = (both: boolean) => `
+  <div data-banner-slot><section class="notice notice-banner"><p>오프라인 · 오후 3:00까지 사용 가능</p></section></div>
+  <div class="row"><span class="row-help">${both ? '오프라인 · 오후 3:00까지 사용 가능' : '허가받은 채널이에요'}</span></div>
+  <span class="sr" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">오프라인 · 오후 3:00까지 사용 가능</span>`;
+
+test('같은 문구 두 번: 보이는 account.offline이 둘이면 잡고, 하나(+ 숨긴 낭독 글)인 쌍둥이는 잡지 않는다(T04.9)', async ({ page }) => {
+  const runDup = async (html: string) => {
+    await run2(page, html);
+    return page.evaluate((d) => window.__vf2.run({ targets: 'button', dupVisible: d }), DUP_VISIBLE);
+  };
+  const bad = await runDup(dupPage(true));
+  expect(bad.findings.filter((f) => f.check === 'copy' && f.kind === 'dup-visible').length).toBe(1);
+  const good = await runDup(dupPage(false));
+  expect(good.findings.filter((f) => f.check === 'copy')).toEqual([]);
+  expect(good.examined['dup-visible']).toBe(1);
 });

@@ -84,6 +84,7 @@ export interface ErrorCopy {
  */
 const HELP_TOPIC = {
   editors: 'help.editors.title',
+  engine: 'help.engine.title',
 } as const satisfies Partial<Record<HelpId, CopyKey>>;
 export type LinkedHelpId = keyof typeof HELP_TOPIC;
 /** 링크가 있는 주제 전부(테스트가 `help/<id>.md` 제목과 대조한다) */

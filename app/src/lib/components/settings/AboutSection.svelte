@@ -18,6 +18,9 @@
   import { settings } from '../../stores/settings.svelte';
   import { ui } from '../../stores/ui.svelte';
   import { update } from '../../stores/update.svelte';
+  import { platform } from '../../stores/platform.svelte';
+  import { updateProgressText } from '../../banners';
+  import { formatFileSize, formatPercent, sizeBaseOf } from '../../format/bytes';
   import { useDelayedLoading } from '../../useDelayedLoading.svelte';
   import AppMark from '../ui/AppMark.svelte';
   import Button from '../ui/Button.svelte';
@@ -88,7 +91,8 @@
       case 'offline':
         return t('settings.about.checkOffline');
       case 'untrusted':
-        return t('update.untrusted');
+        // 배너 제목(update.untrusted)을 빌리지 않는다(UI 개편 DC-65 R65-4)
+        return t('settings.about.checkUntrusted');
       case 'available':
         // 설치 결과 등으로 available이 비었으면 줄을 숨긴다(빈 버전을 보이지 않게)
         return update.available ? t('update.banner', { version: update.available.version }) : '';
@@ -110,6 +114,16 @@
           ? 'danger'
           : null,
   );
+
+  // 결과 줄 [지금 업데이트](UI 개편 DC-64 ②, DF-45): 결과가 새 버전이면 그 줄에서 바로 설치한다(배너와 같은 `update.install()`).
+  // 받는 중·설치 중에는 라벨 그대로 aria-disabled이고, 배너와 같은 함수가 만든 진행 글을 옆에 보이며 그 글을 가리킨다.
+  // 진행 글은 결과 줄의 라이브 영역(role=status) 밖이다: 낭독은 배너 쪽 하나(T64.4)
+  const aboutUid = $props.id();
+  const progressId = `${aboutUid}-update-progress`;
+  const progressText = $derived(
+    updateProgressText({ phase: update.phase, received: update.received, total: update.total }, (n) => formatFileSize(n, sizeBaseOf(platform.os)), formatPercent),
+  );
+  const showInstall = $derived(update.check === 'available' && (update.available !== null || update.busy));
 
   /** 확인 실패 줄 아래 한 줄: 지금 버전은 계속 쓸 수 있다는 안내(`update.failed`의 도움말과 같은 키) */
   const checkHelp = $derived(update.check === 'failed' ? t('common.keepUsing') : '');
@@ -163,6 +177,17 @@
             ><span class="status-icon tone-{checkTone}"><Icon name={TONE_ICON[checkTone]} size="sm" /></span><span>{checkText}</span></span
           >{:else}{checkText}{/if}{#if checkHelp}<span class="status-help">{checkHelp}</span>{/if}</span
       >
+      {#if showInstall}
+        <span class="row-help update-line" data-about-update>
+          {#if progressText}<span id={progressId}>{progressText}</span>{/if}
+          <Button
+            size="sm"
+            aria-disabled={update.busy || update.pending ? 'true' : undefined}
+            aria-describedby={progressText ? progressId : undefined}
+            onclick={() => void update.install()}>{t('update.install')}</Button
+          >
+        </span>
+      {/if}
     {/if}
   </div>
 
@@ -206,6 +231,15 @@
   /* 결과 글자는 본문 색(DC-35 T35.6: 결과 넷이 회색 하나로 묻히지 않게). 도움말 줄(status-help)은 회색 그대로 */
   .status {
     flex: 1 1 100%;
+    color: var(--fg);
+  }
+  /* 결과 줄 [지금 업데이트]와 진행 글(DC-64 ②): 결과 줄 바로 아래 한 줄, 좁으면 단추가 다음 줄로 */
+  .update-line {
+    flex: 1 1 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8);
     color: var(--fg);
   }
   .status-line {

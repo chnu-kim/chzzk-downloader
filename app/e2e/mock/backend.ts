@@ -36,6 +36,8 @@ import type {
   UpdateInfoDto,
 } from '../../src/lib/bindings';
 import templateGolden from '../../../design/naming/template.json';
+import { NOTIFY_BATCH_MS } from '../../src/lib/timing';
+import { cleanDisplayText } from '../../src/lib/format/display';
 
 /** 기본 파일 이름 규칙(코어 `naming::DEFAULT_TEMPLATE`) */
 const DEFAULT_TEMPLATE = '{prefix} {channel} - {title}';
@@ -162,6 +164,8 @@ export type Scenario = {
   platform?: Os;
   /** app_info의 나머지 필드 덮어쓰기(D3 이전 설정 찾음 `legacyCandidate` 등). `platform`·`textScale`·`theme`은 위 필드와 설정이 이긴다 */
   info?: Partial<AppInfo>;
+  /** 완료 묶음 창(ms). 없으면 셸과 같은 `NOTIFY_BATCH_MS`. 묶음과 무관한 시험이 3초를 기다리지 않게 줄인다 */
+  notifyBatchMs?: number;
   /**
    * check_output 결과 덮어쓰기(파일 이름 → 바꿀 필드). 같은 이름 파일(`exists`+`freeFileName`)·받다 만 파일(`partial`)
    * 카드 안내와 D7 덮어쓰기를 그린다. 없는 이름은 충돌 없음이다
@@ -227,6 +231,8 @@ export interface E2EController {
   setClipboardLink(link: string | null): void;
   /** 다음 update_check 결과를 바꾼다(scenario.update.check와 같은 모양, 결과 넷을 한 화면에서 차례로 볼 때) */
   setUpdateCheck(check: UpdateCheckDto): void;
+  /** 셸 흉내(UI 개편 DC-33 ⑥): 재시작 뒤 자동 이어받기 시도가 끝났다(`auto-resume-settled`). 뒤의 app_info는 settling=false */
+  settleAutoResume(): Promise<void>;
   /** 작업의 최종 파일 상태를 바꾼다(scenario.files와 같은 모양) */
   setFile(id: number, state: FileState): void;
 }
@@ -276,6 +282,7 @@ export const INFO: AppInfo = {
   theme: 'system',
   crashReportAuto: false,
   crashNotice: null,
+  autoResumeSettling: false,
 };
 
 export const SETTINGS: SettingsDto = {
@@ -387,9 +394,27 @@ export function install(scenario: Scenario = {}): E2EController {
       { index: index++, message },
     );
   };
+  // 셸 흉내(sink.rs, UI 개편 DC-63 ①): 완료를 묶음 창(NOTIFY_BATCH_MS)에 모았다가 창이 닫힐 때 포커스를 한 번 보고
+  // 포커스가 있으면 `completion-batch`(앱 안 갈래)를 보낸다. 포커스가 없으면 OS 알림 갈래라 앱에는 아무것도 오지 않는다
+  let focused = true;
+  let batch: { count: number; title: string } | null = null;
+  const noteCompleted = (j: JobDto) => {
+    if (batch) {
+      batch.count += 1;
+      return;
+    }
+    batch = { count: 1, title: cleanDisplayText(j.title) };
+    setTimeout(() => {
+      const b = batch;
+      batch = null;
+      if (b && focused) void emit('completion-batch', b);
+    }, scenario.notifyBatchMs ?? NOTIFY_BATCH_MS);
+  };
   const put = (j: JobDto, type: 'added' | 'status' = 'status') => {
+    const before = jobs.get(j.id)?.status;
     jobs.set(j.id, j);
     send({ type, job: j });
+    if (j.status === 'completed' && before !== undefined && before !== 'completed') noteCompleted(j);
   };
   /** 채팅 하위 상태만 바꾸고 `chat` 이벤트를 보낸다(셸 `JobEvent::Chat`) */
   const setChat = (j: JobDto, chat: ChatStateDto) => {
@@ -881,7 +906,10 @@ export function install(scenario: Scenario = {}): E2EController {
     failNext(cmd, error) {
       failures[cmd] = error;
     },
-    windowFocus: (focused) => emit('window-focus', { focused }),
+    windowFocus: (f) => {
+      focused = f;
+      return emit('window-focus', { focused: f });
+    },
     setOutput(fileName, over) {
       outputs[fileName] = over;
     },
@@ -893,6 +921,10 @@ export function install(scenario: Scenario = {}): E2EController {
     },
     setUpdateCheck(check) {
       scenario.update = { ...scenario.update, check };
+    },
+    settleAutoResume() {
+      scenario.info = { ...scenario.info, autoResumeSettling: false };
+      return emit('auto-resume-settled', null);
     },
     setFile(id, state) {
       files[id] = state;

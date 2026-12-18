@@ -43,8 +43,15 @@ export interface RowSnap {
   selector: string;
 }
 
+/** 2차 점검 입력. `dupVisible`: 화면에 한 번만 보여야 하는 문구(키 이름·정규식 원문, copy/dup-visible, UI 개편 M14) */
+export interface Static2Opts {
+  targets: string;
+  regions?: { name: string; inside: string; outside: string; row?: string }[];
+  dupVisible?: { key: string; source: string }[];
+}
+
 export interface VF2 {
-  run(opts: { targets: string; regions?: { name: string; inside: string; outside: string; row?: string }[] }): Static2Result;
+  run(opts: Static2Opts): Static2Result;
   rows(): RowSnap[];
 }
 
@@ -1756,7 +1763,60 @@ export function installHelpers2(): void {
     out.examined['dialog-geometry'] = modals.length;
   };
 
-  const run = (opts: { targets: string; regions?: { name: string; inside: string; outside: string; row?: string }[] }): Static2Result => {
+  // ───────── 배너 ↔ 첫 내용 간격(UI 개편 M14, DC-64 ② DF-55, T64.11) ─────────
+  //   layout/banner-gap  배너 자리([data-banner-slot]) 아래끝에서 그 다음 형제(뷰 뿌리) 안 첫 보이는 내용 위끝까지가
+  //                      절 사이 간격(뷰 뿌리의 row-gap, 없으면 --space-24) − 1px보다 좁다
+  const bannerGap = (out: Static2Result) => {
+    const slot = document.querySelector('[data-banner-slot]');
+    if (!slot || !shown(slot) || behindModal(slot)) return;
+    const next = slot.nextElementSibling;
+    if (!next || !shown(next)) return;
+    const rootGap = parseFloat(getComputedStyle(next).rowGap);
+    const fallback = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--space-24')) || 24;
+    const want = rootGap > 0 ? rootGap : fallback;
+    // 첫 보이는 내용: 높이가 있는 첫 후손 가운데 제 글자·조작 요소·테두리·배경이 있는 것(빈 감싸개는 건너뛴다)
+    let target: Element = next;
+    for (const el of next.querySelectorAll('*')) {
+      if (!shown(el)) continue;
+      if (el.getBoundingClientRect().height < 1) continue;
+      const cs = getComputedStyle(el);
+      const ownText = [...el.childNodes].some((c) => c.nodeType === Node.TEXT_NODE && (c.textContent ?? '').trim() !== '');
+      const boxed = parseFloat(cs.borderTopWidth) > 0 || rgba(cs.backgroundColor)[3] > 0;
+      if (ownText || boxed || el.matches('input, button, select, textarea')) {
+        target = el;
+        break;
+      }
+    }
+    const gap = target.getBoundingClientRect().top - slot.getBoundingClientRect().bottom;
+    out.examined['banner-gap'] = 1;
+    if (gap < want - 1) out.findings.push({ check: 'layout', kind: 'banner-gap', sc: '1.3.1', selector: sel(target), name: name(target), value: `배너 아래 ${gap.toFixed(1)}px < 절 간격 ${want}px − 1` });
+  };
+
+  // ───────── 같은 문구 두 번(UI 개편 M14, DC-04 ④ T04.9) ─────────
+  //   copy/dup-visible  지정한 문구(정규식)와 맞는 보이는 글 덩어리가 화면에 둘 이상. 덩어리 = 글자 노드를 품은 가장 가까운 블록 요소의 글.
+  //                     sr-only 글은 보이지 않으므로 세지 않는다(visibleText가 이미 거른다)
+  const dupVisible = (out: Static2Result, keys: { key: string; source: string }[]) => {
+    if (!keys.length) return;
+    const texts = visibleText();
+    let n = 0;
+    for (const { key, source } of keys) {
+      const re = new RegExp(source);
+      const hosts = new Set<Element>();
+      for (const { p } of texts) {
+        if (behindModal(p)) continue;
+        let h: Element = p;
+        while (h.parentElement && getComputedStyle(h).display.startsWith('inline')) h = h.parentElement;
+        if (re.test((h.textContent ?? '').replace(/\s+/g, ' '))) hosts.add(h);
+      }
+      // 조상·후손이 함께 걸리면 가장 안쪽만 센다
+      const inner = [...hosts].filter((h) => ![...hosts].some((o) => o !== h && h.contains(o)));
+      n += inner.length;
+      if (inner.length > 1) out.findings.push({ check: 'copy', kind: 'dup-visible', sc: '—', selector: inner.map((h) => sel(h)).join(' | '), name: key, value: `보이는 '${key}' ${inner.length}개(1개 이하여야)` });
+    }
+    out.examined['dup-visible'] = n;
+  };
+
+  const run = (opts: Static2Opts): Static2Result => {
     const out: Static2Result = { findings: [], examined: {}, notes: [] };
     const texts = visibleText();
     withHitTesting(() => overlap(out, opts.targets, texts));
@@ -1776,6 +1836,8 @@ export function installHelpers2(): void {
     toastStack(out);
     menuCover(out);
     dialogs(out);
+    bannerGap(out);
+    dupVisible(out, opts.dupVisible ?? []);
     // 토스트 가림은 스크롤을 바꾸므로 맨 끝에(되돌린다)
     toastCover(out, opts.targets);
     return out;

@@ -566,7 +566,7 @@
 | (신설) `quality.sizeUnknown`·`filename.reason.cleaned`·`filename.reason.truncated`, (기존, 자리만 적음) `badge.adult.label` | — | **크기 모름** / **쓸 수 없는 글자를 바꿨어요.** / **이름이 길어 뒷부분을 잘랐어요.**(숫자 없음) / **연령 제한**(성인 배지 접근 이름) | UI 개편 DC-40·DC-41·DC-20, app.md 구현 중 변경 157 |
 | `toast.copied` | 복사했어요 | `action.copied` **복사했어요**(버튼 라벨 전환) | D37 |
 | `toast.copyFailed.report`·`.about`·`.url`·`.loginUrl`·`.invite` | 복사하지 못했어요. 다시 시도해 주세요. | **문제 보고용 정보를 복사하지 못했어요** / **앱 정보를 복사하지 못했어요** / **영상 주소를 복사하지 못했어요** / **로그인 주소를 복사하지 못했어요** / **초대 주소를 복사하지 못했어요** | §3.2, §9.2-2(무엇을 복사하지 못했는지, ADR-0077) |
-| `banner.interrupted` | 지난번에 받다가 멈춘 다운로드가 {n}개 있어요. | **지난번에 받다 만 영상이 {n}개 있어요.** | §4 |
+| `banner.interrupted` → `banner.resumable` | 지난번에 받다가 멈춘 다운로드가 {n}개 있어요. | **이어서 다운로드할 수 있는 영상이 {n}개 있어요.**(UI 개편 DC-33 C-33-1, app.md 구현 중 변경 402. 단추는 n = 1이면 `action.resume`, 둘 이상이면 `banner.resumeAll`) | §4 |
 | `banner.resumeNeedsLogin` | …멈춘 다운로드가 {n}개 있어요. 로그인하면… | **지난번에 받다 만 영상이 {n}개 있어요. 로그인하면 이어받을 수 있어요.** | §4 |
 | `dialog.close.title` | 다운로드를 멈추고 닫을까요? | **받는 중인 영상을 일시정지하고 닫을까요?** | §4·§5.3 |
 | `dialog.close.confirm` | 닫기 | **일시정지하고 닫기** | §5.3 |

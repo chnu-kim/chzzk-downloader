@@ -80,8 +80,8 @@ describe('Notice 톤 표(T16.1)', () => {
     const reviewed = [
       /^errorTone\(/, // 코드마다 톤 하나(errorTone)
       /^item\.kind$/, // 토스트: 올린 쪽이 고른 종류
-      /^update\.failure === 'untrusted' \? 'danger' : 'warning'$/, // 업데이트 실패 배너: 갈래마다 다른 본문 키
-      /^asFailed \? 'warning' : 'info'$/, // 업데이트 배너: 갈래마다 다른 제목·본문
+      // 업데이트 배너 한 노드(UI 개편 DC-65): 서명 확인 실패·설치 실패·새 버전·진행이 갈래마다 다른 제목 키(제목은 식)
+      /^mode === 'untrusted' \? 'danger' : mode === 'failed' \? 'warning' : 'info'$/,
     ];
     const offenders: string[] = [];
     for (const f of svelteFiles(join(ROOT, 'lib'))) {

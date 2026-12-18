@@ -278,8 +278,8 @@ export const GENERATED_MD_EXPORTS = {
 };
 // 링크 주소: 사이트 안 경로(//로 시작하지 않는다)·같은 페이지 앵커·운영자 메일만(ADR-0039·0041, 저장소·외부 주소 없음)
 const MD_HREF = /^(?:\/(?!\/)[a-z0-9/_.-]*(?:#[a-z0-9-]+)?|#[a-z0-9-]+|mailto:chanuuuu@naver\.com)$/;
-// 바깥 주소: 처리방침의 침해 구제 기관과 국외 이전 수탁자 정책만(원천 검사기 scripts/design/markdown.mjs EXTERNAL과 같은 목록, 저장소 주소 없음)
-const MD_EXTERNAL = ['https://www.kopico.go.kr/', 'https://privacy.kisa.or.kr/', 'https://www.spo.go.kr/', 'https://ecrm.police.go.kr/', 'https://www.cloudflare.com/privacypolicy/', 'https://www.cloudflare.com/gdpr/subprocessors/', 'https://policy.naver.com/policy/privacy.html'];
+// 바깥 주소: 처리방침의 침해 구제 기관과 국외 이전 수탁자 정책, 도움말 engine의 WebView2 쪽(UI 개편 DC-66)만(원천 검사기 scripts/design/markdown.mjs EXTERNAL과 같은 목록, 저장소 주소 없음)
+const MD_EXTERNAL = ['https://www.kopico.go.kr/', 'https://privacy.kisa.or.kr/', 'https://www.spo.go.kr/', 'https://ecrm.police.go.kr/', 'https://www.cloudflare.com/privacypolicy/', 'https://www.cloudflare.com/gdpr/subprocessors/', 'https://policy.naver.com/policy/privacy.html', 'https://developer.microsoft.com/microsoft-edge/webview2/'];
 const MD_ID = /^[a-z0-9][a-z0-9-]*$/;
 const MD_ASSET = /^[a-z0-9][a-z0-9.-]*\.(?:png|webp)$/;
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);

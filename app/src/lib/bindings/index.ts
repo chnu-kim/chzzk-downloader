@@ -11,6 +11,7 @@ export type * from "./ChatOutputCheck";
 export type * from "./ChatPhase";
 export type * from "./ChatStateDto";
 export type * from "./CloseRequestedPayload";
+export type * from "./CompletionBatchDto";
 export type * from "./ContentKind";
 export type * from "./ContentMetaDto";
 export type * from "./ContentRef";

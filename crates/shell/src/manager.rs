@@ -58,7 +58,7 @@ use crate::dto::{
 use crate::error::{AppError, Stage};
 use crate::events::EventSink;
 use crate::jobs::{
-    JOBS_VERSION, JobRecord, JobStore, JobsFile, ScheduleVerdict, now_secs, reconcile,
+    JOBS_VERSION, JobRecord, JobStore, JobsFile, ScheduleVerdict, now_secs, reconcile_at,
     schedule_verdict,
 };
 use crate::output::{OutputQuery, check_output};
@@ -166,6 +166,11 @@ struct Job {
     /// 예약이 풀려 줄 선 작업(틱·[지금 받기]): 다음 시작 때 `StartCheck`를 먼저 부른다(f7 DC-F7.14). 시작하면 끈다.
     /// 저장하지 않는다(재시작 뒤 풀리는 예약은 그 틱이 다시 켠다)
     admit_on_start: bool,
+    /// 앱을 열 때 reconcile이 유예 안(`Release`)으로 본 예약(F7-M2 리뷰 D3, DC-F7.7 "처음 관찰 때"). reconcile은 명령줄이
+    /// 남의 예약을 시작하지 않게 그 자리에서 풀지 않으므로(app.md 410 ②), 첫 틱이 그때의 시각으로 다시 판정하면 열 때
+    /// 유예 안이던 예약이 틱까지의 몇 초 사이에 놓친 예약이 될 수 있다. 이 표시가 있으면 첫 틱은 시각과 상관없이 푼다.
+    /// 저장하지 않는다(다음 실행은 다시 연 순간으로 판정한다)
+    released_at_open: bool,
 }
 
 impl Job {
@@ -184,6 +189,7 @@ impl Job {
             detached: None,
             chat_alive: false,
             admit_on_start: false,
+            released_at_open: false,
         }
     }
 
@@ -500,8 +506,14 @@ fn clamp_parallel(n: u8) -> usize {
 impl<B: Backend> DownloadManager<B> {
     /// `jobs.json`을 읽고 reconcile한 뒤 저장한다. 작업은 시작하지 않는다(`interrupted`로 복원).
     pub fn open(cfg: ManagerConfig<B>) -> Result<Self, AppError> {
+        Self::open_at(cfg, now_secs())
+    }
+
+    /// [`open`]을 시각 `now`(unix 초)로 한다(시험이 연 순간의 벽시계를 주입한다). reconcile과 "열 때 유예 안" 표시가 같은
+    /// 시각을 쓴다.
+    pub fn open_at(cfg: ManagerConfig<B>, now: u64) -> Result<Self, AppError> {
         let mut file = cfg.store.load().map_err(AppError::from)?.file;
-        reconcile(&mut file);
+        reconcile_at(&mut file, now);
         let mut st = State {
             jobs: BTreeMap::new(),
             next_id: file.next_id,
@@ -515,7 +527,14 @@ impl<B: Backend> DownloadManager<B> {
         };
         for rec in file.jobs {
             let seq = st.seq();
-            st.jobs.insert(rec.id, Job::new(rec, seq));
+            // reconcile 뒤에도 `queued` + 예약인 작업은 시각 전(Wait)이거나 유예 안(Release)이다(넘은 것은 paused)
+            let released_at_open = rec.status == JobStatus::Queued
+                && rec
+                    .scheduled_at
+                    .is_some_and(|at| schedule_verdict(at, now) == ScheduleVerdict::Release);
+            let mut job = Job::new(rec, seq);
+            job.released_at_open = released_at_open;
+            st.jobs.insert(job.rec.id, job);
         }
         let total_knob = RateKnob::new(rate_value(cfg.total_rate_limit));
         let inner = Arc::new(Inner {
@@ -612,7 +631,13 @@ impl<B: Backend> DownloadManager<B> {
             let Some(at) = job.rec.scheduled_at else {
                 continue;
             };
-            match schedule_verdict(at, now) {
+            // 열 때 유예 안이던 예약은 그 관찰대로 푼다(DC-F7.7 "처음 관찰 때", 리뷰 D3). 표시는 첫 판정에서 지운다
+            let verdict = if std::mem::take(&mut job.released_at_open) {
+                ScheduleVerdict::Release
+            } else {
+                schedule_verdict(at, now)
+            };
+            match verdict {
                 ScheduleVerdict::Wait => continue,
                 ScheduleVerdict::Release => {
                     job.rec.scheduled_at = None;

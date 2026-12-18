@@ -190,6 +190,55 @@ async fn restart_applies_the_same_judgement() {
     m2.flush();
 }
 
+/// F7-M2 리뷰 D3(DC-F7.7 "처음 관찰 때"): 열 때 유예 경계 안(늦음 = 정확히 15분)이던 예약은 첫 틱이 그 뒤 시각에
+/// 와도(늦음 > 15분) 놓친 예약이 아니라 시작한다. 열 때 이미 유예를 넘은 예약은 열 때 paused, 열 때 시각 전이던 예약은
+/// 첫 틱의 시각으로 판정한다(표시가 없다).
+#[tokio::test(start_paused = true)]
+async fn restart_keeps_the_first_observation_at_the_grace_edge() {
+    let h = Harness::new(3);
+    let base = now_secs();
+    let grace = SCHEDULE_GRACE_MS / 1000;
+    let edge = enqueue_at(&h, "edge", base + 3600);
+    let over = enqueue_at(&h, "over", base + 3600 - 1);
+    let later = enqueue_at(&h, "later", base + 3600 + grace + 1);
+    settle().await;
+    assert!(h.fake.download_calls().is_empty());
+
+    // 연 순간: edge는 늦음 = 유예(Release), over는 유예 + 1초(Missed), later는 시각 전(Wait)
+    let opened = base + 3600 + grace;
+    let m2 = h.reopen_at(3, opened);
+    let get = |id| m2.list().into_iter().find(|j| j.id == id).unwrap();
+    assert_eq!(get(edge.id).status, JobStatus::Queued);
+    assert_eq!(get(over.id).status, JobStatus::Paused);
+    assert_eq!(get(later.id).status, JobStatus::Queued);
+
+    // 첫 틱이 1초 늦게 와도(edge 늦음 = 유예 + 1초) 열 때 관찰대로 푼다. later는 그 틱의 시각으로 판정(늦음 0 → 시작)
+    let released = m2.tick_schedules_at(opened + 1);
+    assert_eq!(released, vec![edge.id, later.id]);
+    assert_eq!(get(edge.id).scheduled_at, None);
+    until("edge·later 시작", || h.fake.download_calls().len() == 2).await;
+    assert_eq!(get(over.id).status, JobStatus::Paused);
+    m2.flush();
+}
+
+/// 열 때 시각 전이던 예약은 표시가 없어, 첫 틱이 유예를 넘긴 뒤에 오면 그 시각대로 놓친 예약이다(표시가 판정을 넓히지 않는다).
+#[tokio::test(start_paused = true)]
+async fn restart_wait_then_late_first_tick_is_missed() {
+    let h = Harness::new(1);
+    let base = now_secs();
+    let at = base + 3600;
+    let s = enqueue_at(&h, "s", at);
+    let m2 = h.reopen_at(1, at - 1);
+    let grace = SCHEDULE_GRACE_MS / 1000;
+    assert!(m2.tick_schedules_at(at + grace + 1).is_empty());
+    let j = m2.list().into_iter().find(|j| j.id == s.id).unwrap();
+    assert_eq!(j.status, JobStatus::Paused);
+    assert_eq!(j.scheduled_at, Some(at));
+    settle().await;
+    assert!(h.fake.download_calls().is_empty());
+    m2.flush();
+}
+
 /// AC-F7-05: [지금 받기] = 1 command로 예약을 지우고(`queued` 유지) 곧바로 `pump`. 예약 없는 작업·다른 상태는 그대로.
 #[tokio::test(start_paused = true)]
 async fn start_now_clears_the_schedule_and_starts() {

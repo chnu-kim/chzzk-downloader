@@ -101,6 +101,18 @@ impl Harness {
         open(self.dir.path(), &self.fake, parallel)
     }
 
+    /// `reopen`과 같고 연 순간의 벽시계를 `now`(unix 초)로 준다(`DownloadManager::open_at`).
+    pub fn reopen_at(&self, parallel: u8, now: u64) -> DownloadManager<FakeBackend> {
+        self.mgr.flush();
+        open_store_at(
+            JobStore::new(self.dir.path().join("data")),
+            &self.fake,
+            parallel,
+            false,
+            Some(now),
+        )
+    }
+
     pub fn downloads(&self) -> PathBuf {
         self.dir.path().join("downloads")
     }
@@ -172,9 +184,20 @@ pub fn open_store(
     parallel: u8,
     auto_resume: bool,
 ) -> DownloadManager<FakeBackend> {
+    open_store_at(store, fake, parallel, auto_resume, None)
+}
+
+/// `open_store`와 같고 `now`가 있으면 그 시각으로 연다(`DownloadManager::open_at`).
+pub fn open_store_at(
+    store: JobStore,
+    fake: &Arc<FakeBackend>,
+    parallel: u8,
+    auto_resume: bool,
+    now: Option<u64>,
+) -> DownloadManager<FakeBackend> {
     let f = Arc::clone(fake);
     let client: ClientFn<FakeBackend> = Arc::new(move || Arc::clone(&f));
-    let mgr = DownloadManager::open(ManagerConfig {
+    let cfg = ManagerConfig {
         client,
         store,
         runtime: tokio::runtime::Handle::current(),
@@ -182,7 +205,11 @@ pub fn open_store(
         auto_resume,
         total_rate_limit: None,
         job_rate_limit: None,
-    })
+    };
+    let mgr = match now {
+        Some(now) => DownloadManager::open_at(cfg, now),
+        None => DownloadManager::open(cfg),
+    }
     .unwrap();
     mgr.flush();
     mgr

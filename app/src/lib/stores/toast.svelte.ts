@@ -5,14 +5,15 @@
 // - `sticky`: 키보드(또는 보조 기술 클릭)로 지운 작업 목록 되돌리기 토스트는 닫을 때까지 둔다(WCAG 2.2.1·2.1.1, ADR-0033).
 //   편집자 내보내기(권한 회수)는 쓰지 않는다: 회수가 닫을 때까지 밀리면 안 된다.
 // - 지연 삭제의 확정(`onclose`)은 Promise를 돌려줄 수 있고 `clear()`가 그것들을 모아 기다린다(종료 전 비움, CloseGuard).
-// - `undo`: 이 동작이 방금 한 일을 되돌린다. 창 단축키 Mod+Z의 대상이고 낭독에 단축키를 안내한다.
+// - `undo`: 이 동작이 방금 한 일을 되돌린다. 보이는 동안 창 단축키 Mod+Z의 대상이고(대기열은 아님) 낭독에 단축키를 안내한다.
 // - 낭독: 토스트는 role 없이 그려지고, 보이게 될 때 한 번 상주 LiveAnnouncer로 읽는다(오류는 assertive).
 import { toastSpeech } from '../spoken';
 import { TOAST_MS } from '../timing';
 import { announcer } from './announce.svelte';
 import { platform } from './platform.svelte';
 
-export type ToastKind = 'success' | 'copied' | 'danger' | 'info';
+/** 토스트 종류 = Notice 톤(DC-16): 복사 성공은 토스트가 아니라 단추 라벨 전환이다(patterns.md §1.2, 토스트 0) */
+export type ToastKind = 'success' | 'danger' | 'info';
 
 /** 토스트 안의 버튼 하나(예: `fileMissing`의 [폴더 열기]). 누르면 실행하고 토스트를 닫는다 */
 export interface ToastAction {
@@ -57,6 +58,11 @@ function isKept(i: ToastItem): boolean {
 export class ToastStore {
   /** 지금 보이는 것 + 대기열, 보일 순서대로(items[0]이 보이는 것). 대체된 정보 토스트는 빠진다 */
   items: ToastItem[] = $state([]);
+  /**
+   * 보이는 토스트의 실제 높이(px, Toaster가 잰다). 토스트가 떠 있는 동안 스크롤 영역 아래에 이만큼 자리를 비워
+   * 마지막 행이 토스트에 가리지 않게 한다(DC-61 "아래 여백은 실제 토스트 높이", Y4: 큰 글자·좁은 창에서 토스트가 여러 줄)
+   */
+  height = $state(0);
   #next = 1;
   #timeouts = new Map<number, number>();
   #onclose = new Map<number, (reason: ToastCloseReason) => unknown>();
@@ -113,16 +119,15 @@ export class ToastStore {
   }
 
   /**
-   * Mod+Z: 가장 나중에 올린 되돌리기(`undo`) 토스트의 동작을 실행한다. 보이는 토스트 뒤 대기열에 더 최근 것이 있으면 그쪽이 먼저다
-   * (가장 최근 일부터 되돌린다). 실행할 것이 없으면 `false`
+   * Mod+Z: 보이는 되돌리기(`undo`) 토스트의 동작을 실행한다(DC-08 ④, AD-29). 지금은 한 장만 보이므로 대상은 `items[0]` 하나다.
+   * 대기열 안 토스트는 보이지 않는 단추라 되돌리지 않고, 닫혀 확정된 것도 되돌리지 않는다. 보이는 토스트가 되돌리기가 아니면 `false`
+   * (동시 표시가 생기면 "보이는 되돌리기 가운데 가장 최근 것"으로 바뀐다, DC-60 ⑥·T08.9 둘째 단계)
    */
   undoLatest(): boolean {
-    for (let i = this.items.length - 1; i >= 0; i--) {
-      if (!this.items[i].undo) continue;
-      this.runAction(this.items[i].id);
-      return true;
-    }
-    return false;
+    const cur = this.current;
+    if (!cur?.undo) return false;
+    this.runAction(cur.id);
+    return true;
   }
 
   /** 올려 둔 동안 수명 타이머를 멈춘다(보이는 토스트만 타이머가 있다) */

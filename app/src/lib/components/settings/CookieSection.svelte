@@ -15,6 +15,7 @@
   import ErrorDetails from '../app/ErrorDetails.svelte';
   import Notice from '../ui/Notice.svelte';
   import SecretField from '../ui/SecretField.svelte';
+  import SettingsRow from '../ui/SettingsRow.svelte';
   import Switch from '../ui/Switch.svelte';
 
   /** 네이버 로그인 쿠키 이름(문구가 아니라 코드 상수, content.md §2 기술 상수) */
@@ -106,10 +107,13 @@
         <Notice tone="warning">{t('settings.cookie.help')}</Notice>
 
         {#key settings.revision}
+          <!-- 스위치는 SettingsRow 안에서만(DC-21 21-5, M4 리뷰 D3): 저장 상태 글은 라벨 아래 도움말 자리이고 스위치의 설명이다 -->
           <div class="use">
-            <span class="use-label" id="l-cookie-use">{t('settings.cookie.use')}</span>
-            <span class="use-state" id="cookie-use-state">{saved ? t('settings.cookie.saved') : t('settings.cookie.notSaved')}</span>
-            <Switch value={enabled && saved} labelledby="l-cookie-use" aria-describedby="cookie-use-state" disabled={!saved || busy} onchange={toggle} bind:el={switchEl} />
+            <SettingsRow label={t('settings.cookie.use')} help={saved ? t('settings.cookie.saved') : t('settings.cookie.notSaved')}>
+              {#snippet control({ labelId, helpId })}
+                <Switch value={enabled && saved} labelledby={labelId} aria-describedby={helpId} disabled={!saved || busy} onchange={toggle} bind:el={switchEl} />
+              {/snippet}
+            </SettingsRow>
           </div>
         {/key}
 
@@ -136,7 +140,8 @@
 
         <div class="acts">
           <Button loading={busy} onclick={save}>{t('common.save')}</Button>
-          <Button variant="ghost" icon="trash-2" disabled={busy || !saved} onclick={clear}>{t('settings.cookie.clear')}</Button>
+          <!-- 확인 없이 곧바로 저장된 자격 증명을 지운다: danger(DC-14 14.3). 같은 줄 [저장]과 같은 secondary -->
+          <Button tone="danger" icon="trash-2" disabled={busy || !saved} onclick={clear}>{t('settings.cookie.clear')}</Button>
           <span class="howto">
             <Disclosure title={t('settings.cookie.howto')} variant="inline">
               <ol class="steps">
@@ -169,18 +174,9 @@
     color: var(--fg-muted);
     line-height: var(--leading-read);
   }
+  /* 펼침 안 다른 줄(제목·Notice·입력 칸)과 같은 왼쪽·오른쪽 변: 설정 행의 좌우 안쪽 여백(12)만큼 바깥으로 넓힌다 */
   .use {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--gap-sibling);
-  }
-  .use-label {
-    flex: 1;
-    color: var(--fg);
-  }
-  .use-state {
-    color: var(--fg-muted);
+    margin-inline: calc(-1 * var(--space-12));
   }
   .acts {
     display: flex;

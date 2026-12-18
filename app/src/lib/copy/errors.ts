@@ -256,10 +256,14 @@ export function errorCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
   const c = codeCopy(raw, ctx);
   // 받다 만 녹화는 남는다. 이미 받은 부분을 말했거나(withPart) 파일을 지웠다고 말하는 본문(녹화에는 오지 않는
   // VOD 전용 코드)에는 붙이지 않는다
-  if (ctx.place === 'job' && ctx.keptRecording && !c.body.includes(PART_KEPT) && !/지웠|지우고/.test(c.body)) {
-    return { ...c, body: withKept(c.body) };
+  // 받다 만 녹화는 [처음부터 다시 받기]로 지우지 않는다(core.md 61): 행에 그 단추가 없으므로 동작에서도 뺀다(UI 개편 DC-55 (1)).
+  // 받은 부분 저장은 행의 [이어받기]가 맡는다(jobButtons)
+  const kept = ctx.place === 'job' && !!ctx.keptRecording;
+  const d = kept ? { ...c, actions: c.actions.filter((a) => a !== 'restartFresh') } : c;
+  if (kept && !d.body.includes(PART_KEPT) && !/지웠|지우고/.test(d.body)) {
+    return { ...d, body: withKept(d.body) };
   }
-  return c;
+  return d;
 }
 
 /** 꺼진 채 실패한 뒤 사용자가 켜고 돌아온 행의 본문. 같은 값을 다시 넣으라고 하지 않고 다시 시도하게 한다 */
@@ -514,7 +518,9 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
             ['resume', 'openFolder'],
             detail,
           )
-        : copy('저장 공간이 부족해요', '공간을 비운 뒤 다시 시도해 주세요.', ['retry', 'changeFolder'], detail);
+        : // 행(D)에는 [저장 폴더 변경…]이 없다: 작업의 출력 경로는 추가할 때 정해져 다시 시도가 새 폴더를 쓰지 않는다
+          // (셸 시험 `retry_keeps_output_after_folder_change`, UI 개편 DC-55 (1))
+          copy('저장 공간이 부족해요', '공간을 비운 뒤 다시 시도해 주세요.', job ? ['retry'] : ['retry', 'changeFolder'], detail);
     }
 
     case 'fileTooLarge':
@@ -555,12 +561,14 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
       return copy(
         '설정을 저장하지 못했어요',
         '설정 폴더에 쓸 수 없어요. 디스크 공간과 권한을 확인해 주세요.',
-        ['openConfigFolder'],
+        // 행(D)에서는 폴더를 고친 뒤 그 작업을 다시 받을 길을 함께 둔다(M8 리뷰 D1, DC-55 (1))
+        job ? ['openConfigFolder', again] : ['openConfigFolder'],
         pathLine('경로', pathOf(e)),
       );
 
     case 'duplicateOutput':
-      return copy(t('conflict.inQueue'), '같은 파일 이름으로 받는 중이거나 대기 중이에요.', ['showInList']);
+      // 행(D)에서는 [목록에서 보기]를 뺀다: 이미 그 목록 안이다(UI 개편 DC-55 (1))
+      return copy(t('conflict.inQueue'), '같은 파일 이름으로 받는 중이거나 대기 중이에요.', job ? [] : ['showInList']);
 
     case 'fileMissing':
       // 완료 항목의 [열기]에서 나온다(토스트·항목). 폴더는 그 작업의 폴더다.
@@ -579,7 +587,8 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
 
     case 'notLoggedIn':
       // 로그인 화면이 막는 게이트 뒤의 command가 로그인 전에 불렸을 때(드물다)
-      return copy('로그인이 필요해요', '치지직 계정으로 로그인한 뒤 다시 시도해 주세요.', ['login']);
+      // 행(D)에서는 로그인한 뒤 그 작업을 다시 받을 길을 함께 둔다(M8 리뷰 D1, DC-55 (1)): 본문의 "다시 시도"가 가리키는 단추다
+      return copy('로그인이 필요해요', '치지직 계정으로 로그인한 뒤 다시 시도해 주세요.', job ? ['login', again] : ['login']);
 
     case 'notOwnContent': {
       // 맡은 채널의 생방송(L-D1 (A)): 이미 편집자라 초대 안내와 다시 불러오기는 막다른 길이다. [닫기]만
@@ -605,7 +614,8 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
       return copy(
         '영상의 채널을 확인하지 못했어요',
         '내 채널의 영상인지 확인해야 받을 수 있어요. 다시 불러와 주세요.',
-        [reload],
+        // 본문이 시키는 동작과 같은 [다시 불러오기](c§9.1, DC-35). R에서도 reresolve다: 열린 카드의 같은 주소를 다시 불러온다
+        ['reresolve'],
         rawOf(e),
       );
 
@@ -638,7 +648,8 @@ const ACTION_LABEL: Record<Exclude<ActionId, 'openFolder'>, CopyKey> = {
   copyReport: 'action.copyReport',
   openConfigFolder: 'common.openConfigFolder',
   showInList: 'common.showInList',
-  changeFolder: 'folder.change',
+  // 오류 Notice 안에서는 앞 문맥(설정 행 라벨)이 없어 바꿀 대상을 라벨에 담는다(C-35-1, DF-17)
+  changeFolder: 'action.changeFolder',
   login: 'auth.login',
 };
 
@@ -650,3 +661,41 @@ const ACTION_LABEL: Record<Exclude<ActionId, 'openFolder'>, CopyKey> = {
 export function actionLabel(a: ActionId, os: Os = 'linux'): string {
   return a === 'openFolder' ? revealLabel(os) : t(ACTION_LABEL[a]);
 }
+
+/**
+ * 소유권 재확인([다시 불러오기] = `recheck`) 실패의 결과 글(DC-35, DF-15). 누른 단추 바로 뒤 결과 자리(Notice 동작 `status`)에 그린다:
+ * 로그인 서버에 닿지 못함 = 경고 아이콘 + `receive.recheck.offline`, 그 밖 = 오류 아이콘 + 그 오류의 제목. 실패가 없으면 `null`(빈 자리)
+ */
+export function recheckStatus(failure: AppError | null): { tone: 'warning' | 'danger'; text: string } | null {
+  if (!failure) return null;
+  return failure.code === 'network'
+    ? { tone: 'warning', text: t('receive.recheck.offline') }
+    : { tone: 'danger', text: errorCopy(failure, { place: 'other' }).title };
+}
+
+/**
+ * 35-R1(DC-35, ADR-0057)의 예외: 불러오기 자리(R) 오류·경고 Notice에 해결 수단(단추 = `actions` − `close`, 또는 L2 도움말 링크)이
+ * 하나도 없어도 되는 코드와 그 까닭. 이 밖의 코드는 수단이 하나 이상이어야 한다(`errors.test.ts` 표 시험, e2e `notice-actions.spec.ts`).
+ * ① 입력칸에 묶인 검증 오류: 칸이 동작이고 칸의 `aria-describedby`가 Notice를 가리킨다.
+ * ② 앱 안에서 풀 길이가 없는 막힘(rb-C-44 "must"에서 벗어남, 다룰 도움말 주제가 생기면 L2 링크를 붙여 이 줄을 지운다).
+ *    맡은 채널의 생방송(`notOwnContent` + `delegatedLive`)과 암호화 VOD(`encrypted`, 설계 §11 지원 안 함)가 여기다.
+ * 닿지 않음: R 자리의 `fileMissing`은 셸이 `open_output`·`reveal_output`에서만 낸다(✕만 받는다)
+ */
+export const NO_ACTION_EXCEPTIONS = {
+  invalidUrl: '①',
+  invalidInput: '①',
+  encrypted: '②',
+  delegatedLive: '②',
+  fileMissing: '닿지 않음',
+} as const;
+
+/**
+ * 불러오기 자리(R) 오류 Notice의 톤(DC-16 톤 표·R16-3 "키 하나에 톤 하나"): 이미 일어난 오류는 danger, 막힘은 warning이다.
+ * `duplicateOutput`의 제목은 카드 충돌 안내 `conflict.inQueue`와 같은 키라 같은 warning이다. 소유권 둘(`notOwnContent`·`ownershipUnknown`)은
+ * [받기]를 막는 이유(DC-34·DC-39)이고 막힌 카드의 소유권 알림·미리보기 게이트 거부 알림과 같은 제목이라 모두 warning이다(리뷰 M3 D6)
+ */
+export function errorTone(code: ErrorCode): 'warning' | 'danger' {
+  return WARNING_CODES.has(code) ? 'warning' : 'danger';
+}
+
+const WARNING_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>(['duplicateOutput', 'notOwnContent', 'ownershipUnknown']);

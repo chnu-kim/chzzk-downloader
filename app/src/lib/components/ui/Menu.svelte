@@ -16,14 +16,20 @@
     items: MenuItem[];
     size?: Exclude<Size, 'lg'>;
     el?: HTMLButtonElement | null;
-  } & (
-      | { trigger?: 'icon'; icon?: 'ellipsis' | 'settings'; text?: never }
-      | { trigger: 'text'; text: string; icon?: never }
-    );
+    /** 트리거 모양은 아이콘 하나뿐이다(MENU_TRIGGER, DC-03 ⑤: 글자 트리거는 계정 메뉴와 함께 없앴다) */
+    trigger?: 'icon';
+    icon?: 'ellipsis' | 'settings';
+    /** 트리거의 tabindex. 작업 행처럼 roving 목록 안의 트리거는 현재 행이 아니면 -1이다(UI 개편 DC-59) */
+    tabindex?: number;
+    /**
+     * 트리거에서 ↑↓가 메뉴를 여는가(기본 참). 작업 행은 ↑↓를 이웃 행 이동에 쓰므로 끈다(DC-59).
+     * 끄면 ↑↓는 트리거가 받지 않고 위로 올라간다. Enter·Space·누름으로는 그대로 연다
+     */
+    arrowOpens?: boolean;
+  };
 </script>
 
 <script lang="ts">
-  import Button from './Button.svelte';
   import Icon from './Icon.svelte';
   import IconButton from './IconButton.svelte';
   import { enterMotion, isImeKey } from './focus';
@@ -33,9 +39,9 @@
     items,
     size = 'md',
     el = $bindable(null),
-    trigger = 'icon',
     icon = 'ellipsis',
-    text = '',
+    tabindex,
+    arrowOpens = true,
   }: MenuProps = $props();
 
   const uid = $props.id();
@@ -79,10 +85,10 @@
 
   function onTriggerKey(e: KeyboardEvent) {
     if (isImeKey(e)) return;
-    if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
+    if (e.key === 'Enter' || e.key === ' ' || (arrowOpens && e.key === 'ArrowDown')) {
       e.preventDefault();
       show(0);
-    } else if (e.key === 'ArrowUp') {
+    } else if (arrowOpens && e.key === 'ArrowUp') {
       e.preventDefault();
       show(-1);
     }
@@ -134,34 +140,18 @@
 </script>
 
 <span class="menu-wrap">
-  {#if trigger === 'text'}
-    <!-- 보이는 글자가 이름이다. 패널 이름은 label -->
-    <Button
-      bind:el
-      variant="ghost"
-      {size}
-      aria-haspopup="menu"
-      aria-expanded={open}
-      aria-controls={panelId}
-      onclick={() => (open ? hide() : show(0))}
-      onkeydown={onTriggerKey}
-    >
-      {text}
-      <Icon name="chevron-down" size="sm" />
-    </Button>
-  {:else}
     <IconButton
       bind:el
       {icon}
       {label}
       {size}
+      {tabindex}
       aria-haspopup="menu"
       aria-expanded={open}
       aria-controls={panelId}
       onclick={() => (open ? hide() : show(0))}
       onkeydown={onTriggerKey}
     />
-  {/if}
   {#if open}
     <div
       id={panelId}

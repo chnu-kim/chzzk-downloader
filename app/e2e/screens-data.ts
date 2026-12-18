@@ -223,7 +223,12 @@ export const SCREENS: Screen[] = [
     drive: async (app, env) => {
       await loadCard(app, VOD.url);
       // 오디오만 행을 고른 모습: 이름 칸 확장자가 .m4a, 꼬리표는 비디오 행에만
-      await app.page.locator('label').filter({ hasText: t('quality.audioOnly') }).click();
+      // 그 행이 바닥 고정 줄 위로 올라올 만큼만 내린 뒤 누른다(audio.spec과 같은 이유: 자동 스크롤은 가운데로 끌어온다)
+      const audio = app.page.locator('label').filter({ hasText: t('quality.audioOnly') });
+      await audio.evaluate((el) => el.scrollIntoView({ block: 'nearest' }));
+      await audio.click();
+      // 고른 뒤에는 다른 카드 장면처럼 맨 위(카드 머리)에서 잰다: 스크롤 중간 위치는 장면마다 달라 고정 줄 가림 판정이 흔들린다
+      await app.page.locator('main.main').evaluate((el) => el.scrollTo(0, 0));
       await env.tick?.(CHECK_DEBOUNCE_MS + 50);
     },
     // 이름 칸 확장자가 바뀌고 검사가 끝나 [받기]가 켜진 뒤(비활성 면의 대비는 잴 대상이 아니다)
@@ -514,7 +519,8 @@ export const SCREENS: Screen[] = [
   {
     id: '작업 목록(상태 전부)',
     slug: 'jobs-all',
-    scenario: (_env, now) => ({ auth: SIGNED_IN, jobs: jobStateSet(true, now) }),
+    // 잠자기 방지 줄(UI 개편 DC-58)도 이 장면에서 본다: 셸이 보호를 얻은 상태(keep-awake true)
+    scenario: (_env, now) => ({ auth: SIGNED_IN, jobs: jobStateSet(true, now), keepAwake: true }),
     ready: (p) => p.getByRole('article', { name: jobRowName(SAME_PREFIX_TITLES[0]) }),
     aligned: ['배너 왼쪽', '배너 오른쪽', '툴바 끝 요소'],
   },
@@ -538,11 +544,11 @@ export const SCREENS: Screen[] = [
     slug: 'jobs-toast',
     scenario: (_env, now) => ({ jobs: jobStateSet(false, now) }),
     ready: (p) => p.getByRole('article', { name: jobRowName(SAME_PREFIX_TITLES[0]) }),
-    // 첫 행의 [⋯] › 주소 복사 → 토스트 하나(목록을 지우지 않는다)
+    // 첫 행의 [⋯] › 주소 복사 → 토스트 하나(목록을 지우지 않는다). 복사 성공은 토스트가 없으므로(DC-16 T16.2) 실패 토스트(danger)를 띄운다
     toastAction: async (app) => {
-      // 클립보드 권한은 러너마다 달라 성공·실패 토스트가 갈린다: 쓰기를 늘 성공으로 고정해 촬영을 결정적으로 만든다
+      // 클립보드 권한은 러너마다 다르다: 쓰기를 늘 실패로 고정해 촬영을 결정적으로 만든다
       await app.page.evaluate(() => {
-        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.resolve() } });
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('합성 거부')) } });
       });
       await app.page.getByRole('button', { name: t('a11y.more', { title: SAME_PREFIX_TITLES[0] }) }).click();
       await app.page.getByRole('menuitem', { name: t('action.copyUrl') }).click();
@@ -711,8 +717,9 @@ export const SCREENS: Screen[] = [
     slug: 'dialog-d4',
     scenario: (_env, now) => ({ auth: SIGNED_IN }),
     drive: async (app) => {
-      await open(app.page, '테스트 채널').click();
-      await app.page.getByRole('menuitem', { name: t('account.logout') }).click();
+      // 로그아웃은 설정 › 계정 절 한 곳(DC-03, ADR-0059): 툴바 계정 단추로 간다
+      await app.page.locator('header [data-account-button]').click();
+      await app.page.getByRole('button', { name: t('account.logout') }).click();
     },
     ready: (p) => p.getByRole('dialog', { name: t('dialog.logout.title') }),
     dialog: true,

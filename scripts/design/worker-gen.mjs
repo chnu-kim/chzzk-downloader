@@ -78,6 +78,7 @@ export const PATHS = {
   appPackage: 'app/package.json',
   helpDir: 'help',
   ids: 'help/ids.json',
+  patterns: 'docs/design/system/patterns.md',
   /** 사용자 문서(ADR-0039): 장마다 md 하나 + 목록 묶음 index.json */
   docsDir: 'site/docs',
   docsIndex: 'site/docs/index.json',
@@ -360,6 +361,62 @@ function mdNames(root, dir) {
     .map((n) => n.slice(0, -3));
 }
 
+// ───────────────────────── /help 키보드 단축키 절(DC-08 ②, T08.10) ─────────────────────────
+
+/** 단축키 절의 도움말 주제 id */
+export const SHORTCUTS_ID = 'shortcuts';
+/** patterns.md §8 표에서 `/help` 절에 싣는 행의 표지(비고 칸) */
+export const SHORTCUT_ROW_MARK = '`/help` 행';
+
+/** 키 칸 글자 → 비교용 키 표기: 앞의 "목록: "·"구간 편집 화면: " 같은 자리 말, 뒤 괄호 설명, [[ ]]·공백을 걷어 낸다 */
+export function normalizeKeys(cell) {
+  return cell
+    .replace(/^[가-힣 ]+:\s*/, '')
+    .replace(/\([^)]*\)/g, '')
+    .replace(/\[\[|\]\]/g, '')
+    .replace(/\s+/g, '');
+}
+
+/** patterns.md 본문 → §8 표에서 표지가 붙은 행의 키 표기 배열(순서대로) */
+export function patternShortcutKeys(md) {
+  const hit = /(?:^|\n)## 8\. /.exec(md);
+  if (!hit) return null;
+  const start = hit.index;
+  const end = md.indexOf('\n## ', start + 1);
+  const sec = md.slice(start, end < 0 ? undefined : end);
+  const out = [];
+  for (const line of sec.split('\n')) {
+    if (!line.startsWith('| ') || line.startsWith('| 키') || !line.includes(SHORTCUT_ROW_MARK)) continue;
+    out.push(normalizeKeys(line.slice(2).split(' | ')[0]));
+  }
+  return out;
+}
+
+/**
+ * /help 단축키 절(help/shortcuts.md의 첫 표) ↔ patterns.md §8 표지 행: 행 수·순서·키 표기가 같고, 두 OS 표기(⌘ / Ctrl)가 있는 행은 둘 다 적는다
+ * → 위반 메시지 배열. patterns.md가 없는 뿌리(생성기 시험의 임시 뿌리)는 표 모양만 본다
+ */
+export function shortcutTableErrors(page, patternsMd) {
+  const where = `${PATHS.helpDir}/${SHORTCUTS_ID}.md`;
+  const table = page.blocks.find((b) => b.t === 'table');
+  if (!table) return [`${where}: 단축키 표가 없다`];
+  const cellText = (c) => c.map((x) => (typeof x === 'string' ? x : 'kbd' in x ? `[[${x.kbd}]]` : '')).join('');
+  const keys = table.rows.map((r) => normalizeKeys(cellText(r[r.length - 1])));
+  const errs = [];
+  keys.forEach((k, i) => {
+    if (/⌘/.test(k) !== /Ctrl/.test(k)) errs.push(`${where}: ${i + 1}번째 행 키 "${k}"는 macOS(⌘)와 그 밖(Ctrl) 두 표기를 함께 적는다`);
+  });
+  if (patternsMd === null) return errs;
+  const want = patternShortcutKeys(patternsMd);
+  if (!want) return [...errs, `${PATHS.patterns}: §8 표를 찾지 못했다`];
+  if (want.length !== keys.length) errs.push(`${where}: 행 수 ${keys.length} ≠ ${PATHS.patterns} §8 표의 ${SHORTCUT_ROW_MARK} ${want.length}`);
+  else
+    want.forEach((k, i) => {
+      if (k !== keys[i]) errs.push(`${where}: ${i + 1}번째 행 키 "${keys[i]}" ≠ ${PATHS.patterns} §8 "${k}"`);
+    });
+  return errs;
+}
+
 /** help/*.md 이름 목록(id) */
 function helpSource(root) {
   return mdNames(root, PATHS.helpDir);
@@ -468,6 +525,11 @@ export function buildHelp(root, { ids = readIds(root), mdIds = helpSource(root) 
   const errs = idsErrors(ids, mdIds);
   if (errs.length) throw new GenError(errs.join('\n'));
   const site = readSite(root);
+  const sc = site.help.find((h) => h.id === SHORTCUTS_ID);
+  if (sc) {
+    const e2 = shortcutTableErrors(sc, existsSync(join(root, PATHS.patterns)) ? readText(root, PATHS.patterns) : null);
+    if (e2.length) throw new GenError(e2.join('\n'));
+  }
   const items = ids.ids
     .filter((id) => mdIds.includes(id))
     .map((id) => {

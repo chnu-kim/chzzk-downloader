@@ -94,6 +94,24 @@ describe('Skeleton', () => {
     const half = render(Skeleton, { variant: 'row', width: 'half' });
     expect(half.container.querySelector('.skeleton')).toHaveClass('skeleton-row', 'skeleton-half');
   });
+
+  // DC-24 24-2: 고르는 칸·스위치 자리 표시와 크기를 정하는 보이지 않는 컨트롤(ghost). 고르는 칸도 ghost로 잡는다(M4 리뷰 D4)
+  it('select·라디오 줄은 ghost(보이지 않는 컨트롤)로 크기를 잡는다(aria-hidden 안)', () => {
+    const sel = render(Skeleton, { variant: 'select', ghost: text('제한 없음') });
+    const el = sel.container.querySelector('.skeleton')!;
+    expect(el).toHaveClass('skeleton-select', 'skeleton-fit');
+    expect(el.querySelector('.skeleton-ghost')?.textContent).toBe('제한 없음');
+    expect(el).toHaveAttribute('aria-hidden', 'true');
+    sel.unmount();
+    const sw = render(Skeleton, { variant: 'switch' });
+    expect(sw.container.querySelector('.skeleton')).toHaveClass('skeleton-switch');
+    expect(sw.container.querySelector('.skeleton')!.childElementCount).toBe(0);
+    sw.unmount();
+    const g = render(Skeleton, { variant: 'control', ghost: text('선택지 셋') });
+    const ge = g.container.querySelector('.skeleton')!;
+    expect(ge).toHaveClass('skeleton-control', 'skeleton-fit');
+    expect(ge.querySelector('.skeleton-ghost')?.textContent).toBe('선택지 셋');
+  });
 });
 
 describe('EmptyState', () => {

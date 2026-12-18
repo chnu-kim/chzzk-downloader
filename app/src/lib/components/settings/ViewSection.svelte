@@ -1,5 +1,6 @@
 <script lang="ts">
   // 보기: 글자 크기(모든 OS)와 모양(Linux만). 세그먼트 없이 RadioGroup이다(patterns.md §6.3, platform.md §11).
+  // OS를 모르는 동안은 모양 행을 그리지 않는다(DC-24 24-3·DC-77: 처음 값 linux로 그렸다가 Windows·macOS에서 사라지지 않게).
   // 값을 바꾸면 `settings.patch`가 저장하고 `<html data-text-scale>`·`data-theme`은 settings store가 붙인다.
   import type { SettingsPatch, TextScale, Theme } from '../../bindings';
   import { t, type CopyKey } from '../../copy/ko';
@@ -11,7 +12,7 @@
   import Skeleton from '../ui/Skeleton.svelte';
   import SettingsSection from './SettingsSection.svelte';
 
-  let { save }: { save: (p: SettingsPatch) => Promise<void> } = $props();
+  let { save, busy = false }: { save: (p: SettingsPatch) => Promise<void>; busy?: boolean } = $props();
 
   // 값 → copy 키는 리터럴 표로 고른다(키를 조립하지 않는다)
   const TEXT_SCALE_LABEL = {
@@ -37,10 +38,11 @@
   }));
 
   const dto = $derived(settings.dto);
-  const loading = useDelayedLoading(() => !settings.dto);
+  // 읽기가 실패해 끝났으면 자리 표시를 그리지 않는다(M4 리뷰 D5, SettingsView와 같은 조건)
+  const loading = useDelayedLoading(() => !settings.dto && !settings.loadFailed);
 </script>
 
-<SettingsSection title={t('settings.view')}>
+<SettingsSection title={t('settings.view')} {busy}>
   {#key settings.revision}
     <SettingsRow label={t('settings.textScale')}>
       {#snippet control({ labelId })}
@@ -54,11 +56,14 @@
             onchange={(v) => void save({ textScale: v })}
           />
         {:else if loading.visible}
-          <span class="pending"><Skeleton variant="control" /></span>
+          <!-- 자리 표시 = 불러온 뒤 선택지 묶음의 자리·크기(DC-24 24-2): 같은 묶음을 보이지 않게 그려 잰다 -->
+          <Skeleton variant="control">
+            {#snippet ghost()}<RadioGroup variant="inline" name="text-scale-pending" label={t('settings.textScale')} value={'default' as TextScale} options={textScaleOptions} disabled />{/snippet}
+          </Skeleton>
         {/if}
       {/snippet}
     </SettingsRow>
-    {#if platform.os === 'linux'}
+    {#if platform.known === 'linux'}
       <SettingsRow label={t('settings.theme')}>
         {#snippet control({ labelId })}
           {#if dto}
@@ -71,16 +76,12 @@
               onchange={(v) => void save({ theme: v })}
             />
           {:else if loading.visible}
-            <span class="pending"><Skeleton variant="control" /></span>
+            <Skeleton variant="control">
+              {#snippet ghost()}<RadioGroup variant="inline" name="theme-pending" label={t('settings.theme')} value={'system' as Theme} options={themeOptions} disabled />{/snippet}
+            </Skeleton>
           {/if}
         {/snippet}
       </SettingsRow>
     {/if}
   {/key}
 </SettingsSection>
-
-<style>
-  .pending {
-    width: var(--label-w);
-  }
-</style>

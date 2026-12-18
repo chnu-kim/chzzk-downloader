@@ -110,7 +110,10 @@ test('게이트가 거부하면 받기와 같은 오류 문구를 보인다', as
   await canPlay(app.page, 'maybe');
   const card = await openCard(app, VOD, { watch: 'denied' });
   await openWatch(card);
-  await expect(card.getByRole('alert')).toContainText(errorCopy({ code: 'notOwnContent' } as never, { place: 'resolve' }).title);
+  // 소유권 거부는 막힘이라 warning(role=status)이다(DC-16 톤 표, 리뷰 M3 D6)
+  const title = errorCopy({ code: 'notOwnContent' } as never, { place: 'resolve' }).title;
+  await expect(card.getByRole('status').filter({ hasText: title }).first()).toBeVisible();
+  await expect(card.getByRole('alert')).toHaveCount(0);
   await app.axe('미리보기 게이트 거부');
 });
 

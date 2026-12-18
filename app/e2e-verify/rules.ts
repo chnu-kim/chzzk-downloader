@@ -15,7 +15,7 @@ import type { CheckId, Finding } from './page-checks';
  * - `.editor-now`·`.editor-total`·`.tick-label`: 편집기 시각 표기(nowrap 규칙, ui.css)
  * - `[role=menuitem]`·`[role=tab]`: 메뉴 항목·탭 라벨
  */
-export const ONE_LINE = ['.btn', '.badge', '.kbd', '.job-pct', 'span.num:not(.row-help)', '.group-title', '.editor-now', '.editor-total', '.tick-label', '[role="menuitem"]', '[role="tab"]'];
+export const ONE_LINE = ['.btn', '.badge', '.kbd', '.kbd-hint', '.job-pct', 'span.num:not(.row-help)', '.group-title', '.editor-now', '.editor-total', '.tick-label', '[role="menuitem"]', '[role="tab"]'];
 
 /** 2.5.8 대상: 포인터로 누르는 것 */
 export const TARGETS = [
@@ -57,8 +57,20 @@ export const ALLOW: Allow[] = [
   {
     check: 'one-line',
     kind: 'wrap',
-    selector: /div\.notice-help(:nth-of-type\(\d+\))? > button\.btn/,
-    reason: '오류 Notice 도움말 링크 버튼은 주제 이름이 길어 좁은 창·큰 글자에서 줄을 바꾸도록 정했다(ui.css .notice-help > .btn white-space: normal, 가로 스크롤 0 우선). 1차 실행 표본: card-not-own 320',
+    selector: /div\.(notice-)?actions(:nth-of-type\(\d+\))? > button\.btn/,
+    reason: '버튼 줄(.actions·.notice-actions) 단추 라벨이 줄 폭보다 길면 줄을 바꾸도록 정했다(ui.css .actions > .btn·.notice-actions > .btn white-space: normal, 가로 스크롤 0 우선, .notice-help와 같은 예외, UI 개편 Y4). 표본: D5 [업데이트하고 다시 시작]·[네이버 로그인 정보 넣기…]·[구간 적용하기 Ctrl+Enter] 아주 크게 320×231',
+  },
+  {
+    check: 'one-line',
+    kind: 'wrap',
+    selector: /div\.(?:[\w-]+\.)*(?:row-control|fit-row)(?:\.[\w-]+)*(:nth-of-type\(\d+\))? > button\.btn/,
+    reason: '설정 행 조작 칸(.row-control)과 로그인 화면 단추 줄(.fit-row)의 단추도 위 버튼 줄과 같은 규칙이다(ui.css .row-control > .btn·.fit-row > .btn white-space: normal). 감지 않으면 테두리가 카드 밖으로 나갔다(M2 리뷰 D3, app.md 구현 중 변경 150 ⑮). 표본: [문제 보고용 정보 복사]·[다른 계정으로 로그인]·[브라우저 다시 열기] 아주 크게 320×231',
+  },
+  {
+    check: 'variant',
+    selector: /./,
+    scene: /^gallery$/,
+    reason: '갤러리는 모든 변형·크기·상태 조합을 한 판에 늘어놓은 견본이라 층마다 채움 하나·줄 끝 묶음 한 변형 규칙(DC-14 14.1·14.2)의 대상이 아니다. 실제 화면 장면이 이 규칙을 본다(UI 개편 M2)',
   },
   {
     check: 'dialog',

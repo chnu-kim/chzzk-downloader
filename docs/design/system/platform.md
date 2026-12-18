@@ -76,9 +76,9 @@
 |---|---|---|---|
 | 타이틀바 | **네이티브.** `titleBarStyle`·`hiddenTitle`·`data-tauri-drag-region`을 쓰지 않는다 | HIG "커스텀 창 UI 금지"(`E-APPLE-15`), 커스텀 타이틀바는 macOS 창 동작 일부를 잃는다(Tauri 문서, `G-SHELL-H10`), Windows Snap Layout 보존(v-desk §2.2 타이틀바 규칙). desktop 보고서의 Overlay 권고는 judgment §2.4가 A(네이티브)로 판정 | `tauri`(키 없음), `design-lint`(`data-tauri-drag-region` 0개) |
 | 창 제목 | `VOD 클립 다운로더`. 부제·"비공식"·버전을 붙이지 않는다. 작업 수·퍼센트를 제목에 넣지 않는다 | g-id §2(창 제목은 짧게, 고지는 정보 화면), 제목 진행 표시는 브라우저 탭 관습이고 OS에는 Dock·작업 표시줄이 있다(§8) | `tauri`(`title` 고정) |
-| 툴바 | `components.md` §2.28 Toolbar: 높이 `--toolbar-h`(44px [취향], ADR-0009), 스크롤 영역 밖. 왼쪽 [마크(`--icon-md` 20) + "VOD 클립 다운로더"(`--text-body` 13px, `--weight-strong` 600)], 오른쪽 [계정 ▾]·[설정]. 마크는 D33 결과물이 나오기 전까지 **이름만**. 설정 화면에서도 [설정] 자리를 비우지 않는다(`aria-current="page"`) | 사용자 결정 2(README §3-5). 이름을 그리는 이유: Linux 일부 창 관리자·전체 화면에서 타이틀바가 숨으면 앱 이름이 어디에도 없다(`J-Q2`). HIG 툴바 "앱 이름 금지"(`E-APPLE-25`)는 **창 제목이 있는 전제**라 Linux 사례에는 맞지 않는다고 판단했다 → README P1 예외로 ADR-0001 §결정에 기록, D62 과업 V5 | `frontend`(툴바 이름 렌더·화면별 구성), `design-gallery` |
+| 툴바 | `components.md` §2.28 Toolbar: 높이 `--toolbar-h`(44px [취향], ADR-0009), 스크롤 영역 밖. 왼쪽 [마크(`--icon-md` 20) + "VOD 클립 다운로더"(`--text-body` 13px, `--weight-strong` 600)], 오른쪽 [계정 단추](채널 이름, 누르면 설정 › 계정 절. 메뉴 아님, UI 개편 DC-03 ②)·[설정]. 마크는 앱 아이콘 원천 그대로(`AppMark`, DC-01). 설정 화면에서도 [설정] 자리를 비우지 않는다(`aria-current="page"`) | 사용자 결정 2(README §3-5). 이름을 그리는 이유: Linux 일부 창 관리자·전체 화면에서 타이틀바가 숨으면 앱 이름이 어디에도 없다(`J-Q2`). HIG 툴바 "앱 이름 금지"(`E-APPLE-25`)는 **창 제목이 있는 전제**라 Linux 사례에는 맞지 않는다고 판단했다 → README P1 예외로 ADR-0001 §결정에 기록, D62 과업 V5 | `frontend`(툴바 이름 렌더·화면별 구성), `design-gallery` |
 | 툴바 안쪽 정렬 | 본문 열(`--content-max`)과 같은 기준선 | foundations §8 "열 기준" | `R1` |
-| 비활성 창 | macOS에서 창이 비활성이면 `html[data-window-active="false"]`. 토큰 재정의는 foundations §10 한 줄뿐(`--accent-soft` → `--surface-2`, selector `:root:where(…)`) | HIG 비활성 창 선택 회색(`E-APPLE-13`) | `frontend`(속성 토글), `tauri`(Focused 이벤트 → 속성) |
+| 비활성 창 | macOS에서 창이 비활성이면 `html[data-window-active="false"]`. 토큰 재정의는 foundations §10 한 줄뿐(`--accent-soft` → `--surface-2`, selector `:root:where(…)`). 채운 주 단추·스위치·링·라디오 점·링크 색은 그대로이고 새 항목 강조(`.item.new`)도 같은 토큰이라 회색이 된다(UI 개편 DC-10 현행 유지) | HIG 비활성 창 선택 회색(`E-APPLE-13`). AppKit `NSColor.unemphasizedSelectedContentBackgroundColor`(macOS 10.14+) 원문 1차 확인(2026-12-17): "The color to use for selected and unemphasized content … when the window containing the content is not key" — 비활성 창에서 바뀌는 것이 선택 면이라는 근거 | `frontend`(속성 토글), `tauri`(Focused 이벤트 → 속성) |
 | 창 그림자·투명·vibrancy | 쓰지 않는다. `transparent`·`windowEffects`·window-vibrancy 금지 | `transparent`는 macOS private API, vibrancy는 Linux 미지원(v-desk §2.4), 콘텐츠 층에 Liquid Glass 금지(`E-APPLE-15`) | `tauri`(키 없음), `deny`/`machete`(크레이트 없음) |
 
 ---
@@ -169,7 +169,7 @@
 | `Mod` | macOS `Cmd`(⌘), Windows·Linux `Ctrl` | app.md §10, HIG 표준 단축키(v-desk §2.3) | `frontend`(플랫폼 인자 골든) |
 | 표기(macOS) | 기호만, 더하기 없음: `⌘V` `⌘↩` `⌘,` `⇧⌘Z` `⌃⌘F`. 수식 순서 ⌃ ⌥ ⇧ ⌘ | HIG keyboards 표준 표기(v-desk §2.3 "⌘Q, ⌘W, ⌘M, ⌘H, ⌥⌘H, ⌘,, ⌘Z, ⇧⌘Z, ⌘?, ⌃⌘F") | `frontend`(`formatShortcut` 골든) |
 | 표기(Windows·Linux) | 이름 + `+`: `Ctrl+V` `Ctrl+Enter` `Ctrl+,` `Ctrl+Shift+Z` [잠정] 확인: Microsoft 스타일 가이드 원문(이번 조사에서 열람 없음) | Windows 관례(판단). 틀리면 `formatShortcut` 한 곳만 바뀐다 | `frontend` 골든 |
-| 위치 | 단축키 표기는 **보조 힌트**다. `<kbd>`(`--text-caption` 12px, `--radius-badge`)로 버튼 라벨 옆이나 힌트 문장 안에 두고 `aria-hidden`으로 감싼다(버튼 이름이 "받기"로 남게) | brief §6.7-7, app.md 구현 중 변경 44(라) | `frontend`(접근 이름 테스트) |
+| 위치 | 단축키 표기는 **보조 힌트**다. `<kbd>`(`--text-caption` 12px, `--radius-badge`)를 단추 **밖** 바로 뒤 형제(`.kbd-hint`, `aria-hidden`)나 힌트 문장 안에 둔다(버튼 이름이 "받기"로 남는다). 단추에는 툴팁 `{label}({key})`(`shortcut.hint.label`)와 `aria-keyshortcuts`(`Control+Enter`/`Meta+Enter` 꼴)를 단다. 도움말 `/help#shortcuts`가 전체 표다(DC-08, ADR-0054) | brief §6.7-7, app.md 구현 중 변경 44(라)·152 | `frontend`(접근 이름·골든 3 OS 테스트) |
 | 힌트 문장 | `url.pasteHint` "{paste}로 붙여넣으면 바로 불러와요"의 `{paste}`를 §20 표의 표기(`⌘V` / `Ctrl+V`)로 채운다. 쿠키 안내의 `{devtools}`도 같다(`⌥⌘I` / `F12`) | judgment §2.2-2, `content.md` §15.1 | `design-copy` DC9(OS 문자열은 분기 객체에만) |
 | macOS 메뉴 가속키 | 메뉴에 `⌘,`가 있으면 AppKit이 먼저 소비해 웹뷰 `keydown`이 오지 않는다 → 설정은 `on_menu_event` → 프런트 이벤트 경로. Windows·Linux는 `keydown`. 두 경로가 동시에 오지 않는다 [잠정] 확인: §21 M8 | g-shell §4.3 | `tauri`(IPC: 메뉴 이벤트 → `menu-settings`) |
 | IME 중 키 | 모든 창·문서 수준 `keydown`은 첫 줄에서 `isImeKey(e)`를 본다(§17) | `G-IME-R4` | `frontend`, `design-lint`(확장 요청) |
@@ -278,6 +278,7 @@ app.md 52행 "작업 표시줄 진행률은 없다"를 바꾸는 결정이다(ap
 | 규칙 | 근거 | 강제 |
 |---|---|---|
 | 포커스는 `outline`이므로 자동으로 살아 있다(D20). `box-shadow` 링은 사라진다(현재 코드가 그렇다, P0 F1) | `E-KO-B6` 실측, g-a11y §3.3 | `design-lint`, `design-gallery`(forced 에뮬레이션 axe) |
+| 상태 아이콘은 곁 글자와 같은 시스템 색(작성자 색 없음), 대화상자 막은 칠하지 않는다(알파 0, 대화상자 2px `CanvasText` 테두리 + 뒤 `inert`). 매핑은 foundations §2.7 | DC-12, rb-A-67~69(고대비 표에 오류용 시스템 색 없음) | 하네스(추가 예정 `forced-icon/author-color`·`forced-scrim/fill`), §21 M15 |
 | `GrayText`는 비활성 전용. 보조 글자는 `CanvasText` | Microsoft 금지 목록(g-a11y §3.2) | `design-lint`(forced 블록 grep) |
 | `forced-color-adjust: none` 금지 | `G-A11Y-OS3`(텍스트 backplate까지 끈다) | `design-lint` |
 | Windows 대비 테마 4종(Aquatic·Desert·Dusk·Night sky)에서 사람이 한 번 본다 | 에뮬레이션은 팔레트가 하나 | §21 M15 |
@@ -299,7 +300,7 @@ app.md 52행 "작업 표시줄 진행률은 없다"를 바꾸는 결정이다(ap
 
 | OS 설정 | 웹뷰 반영 | 우리 규칙 | 근거 | 강제 |
 |---|---|---|---|---|
-| 앱 안 글자 크기 | `:root[data-text-scale="large"|"x-large"]`가 글자·행간 토큰만 재정의(×1.3 / ×2.0, foundations §3.2 [잠정]). 컨트롤은 `min-height`라 따라 늘어난다 | 설정 › 보기 › 글자 크기(기본/크게/아주 크게). 웹뷰 줌 대신 이것이 WCAG 1.4.4 수단 | D28, macOS에 Dynamic Type 없음(`E-APPLE-08`), g-input(크기 토큰은 글자와 분리) | `design-tokens`, `design-gallery`(x-large 720×520 리플로우) |
+| 앱 안 글자 크기 | `:root[data-text-scale="large"|"x-large"]`가 글자·행간 토큰과 글자를 품은 컨트롤·아이콘·라디오·스위치·배지·퍼센트 칸 크기 토큰을 재정의(×1.3 / ×2.0, foundations §3.2·§5.1 [잠정], ADR-0047). Windows OS 텍스트 크기(아래 행)는 WebView2가 래스터 배율로 컨트롤·아이콘까지 키우므로 두 설정의 결과를 맞춘 것이다 | 설정 › 보기 › 글자 크기(기본/크게/아주 크게). 웹뷰 줌 대신 이것이 WCAG 1.4.4 수단 | D28, macOS에 Dynamic Type 없음(`E-APPLE-08`), g-input(크기 토큰은 글자와 분리) | `design-tokens`, `design-gallery`(x-large 720×520 리플로우) |
 | Windows 설정 › 텍스트 크기(최대 225%) | WebView2 래스터 배율 = DPI × 텍스트 배율. **CSS 뷰포트가 줄어든다**(폭·높이 모두). Tauri `LogicalSize`는 이를 반영하지 않는다(#5437 계획 없음) | 최소 창 720×520이 225%에서 CSS 약 **320×231** [추정]. 그 안에서 가로 스크롤 없이 모든 기능이 되게 한다(WCAG 1.4.10). 좁은 레이아웃은 `layout.css`의 두 블록(`max-width: 599px` + `x-large`, foundations §8)이 덮고 대화상자는 `max-height` + 본문 스크롤(`components.md` §2.10) | `G-A11Y-OS13`·`OS14`, foundations §8 | `design-gallery`(320×231 리플로우), §21 M16(실기 100·150·225%) |
 | Windows 디스플레이 배율 | `devicePixelRatio` | 선 1·2px, outline 포커스(foundations §6.2). 스냅샷은 `--force-device-scale-factor` | g-scale §2 실측 | `design-shots`(DPR 1·2) |
 | macOS | 시스템 "큰 텍스트" 설정이 없다 | 앱 안 설정이 유일한 수단 | g-a11y §4.1 | — |
@@ -328,7 +329,7 @@ app.md 52행 "작업 표시줄 진행률은 없다"를 바꾸는 결정이다(ap
 | 진행 막대는 이름(`aria-label`)과 `aria-valuetext`(완결 문장)를 항상 가진다. 총량을 모르면 `aria-valuenow` 생략 | 일부 스크린리더는 `valuetext`가 있으면 숫자를 읽지 않는다(g-a11y §5.2) | `frontend`(필수 prop 타입), `design-gallery`(axe `aria-progressbar-name`) |
 | 보조기술용 문장의 단위는 한글: `58퍼센트`, `7.8기가바이트`. 골든 문장은 `content.md` §10 `a11y.progress`("{percent}퍼센트 받았어요. {remaining}") 하나 | 한국어 TTS 단위 읽기 사례(`G-A11Y-OS16`) | `frontend`(골든), `design-copy` |
 | 대화상자: `role=dialog` + 배경 `inert` + 닫으면 여는 요소로 포커스 복귀. `<dialog>`+`showModal()` 전환은 `components.md`가 정한다 | `G-A11Y-OS15` | `frontend`(`inert` 상태 테스트), `design-gallery`(axe) |
-| roving tabindex 위젯은 포커스 모드로 전환되는 role(`radiogroup`·`listbox`·`toolbar`)을 가진다. **예외: 작업 목록**(`ul > li > article` roving, patterns §14.3). 행 안에 버튼이 있어 `listbox`는 axe nested-interactive·aria-required-children 위반이고, `grid`/`row`/`gridcell`은 2차원 탐색 기대를 만들어 ↑↓만 있는 지금 모델과 어긋날 수 있어 §21 M26 실측 뒤 ADR로 정한다. 그동안 브라우즈 모드 사용자는 가상 커서로 행·버튼에 닿고 지름길(↑↓·Space·Enter·Delete)만 막힌다(D70) | NVDA·JAWS 브라우즈 모드가 방향키를 가로챈다(g-a11y §5.4 [추정]) | `frontend`(role 테스트, 작업 목록은 포커스 모드 role이 없음을 고정) |
+| roving tabindex 위젯은 포커스 모드로 전환되는 role(`radiogroup`·`listbox`·`toolbar`)을 가진다. **예외: 작업 목록**(`ul > li > article` roving, patterns §14.3, ADR-0303: 탭 정지는 현재 행 + 그 행 단추, ↑↓·Home·End는 행 안 단추에서도 행으로). 행 안에 버튼이 있어 `listbox`는 axe nested-interactive·aria-required-children 위반이고, `grid`/`row`/`gridcell`은 2차원 탐색 기대를 만들어 ↑↓만 있는 지금 모델과 어긋날 수 있어 §21 M26 실측 뒤 ADR로 정한다. 그동안 브라우즈 모드 사용자는 가상 커서로 행·버튼에 닿고 지름길(↑↓·Space·Enter·Delete)만 막힌다(D70) | NVDA·JAWS 브라우즈 모드가 방향키를 가로챈다(g-a11y §5.4 [추정]) | `frontend`(role 테스트, 작업 목록은 포커스 모드 role이 없음을 고정) |
 | 세 엔진에서 따로 확인한다. 한 엔진의 합격은 다른 엔진의 합격이 아니다 | `G-A11Y-OS16` | §21 M18(7단계 시나리오) |
 
 ---
@@ -383,7 +384,7 @@ app.md 52행 "작업 표시줄 진행률은 없다"를 바꾸는 결정이다(ap
 | 잠자기 방지 범위 | **유휴 잠자기만.** 화면 끄기 요청(`PreventUserIdleDisplaySleep`·`ES_DISPLAY_REQUIRED`·display 억제)과 강제 잠자기 요청(`PreventSystemSleep`·`ES_AWAYMODE_REQUIRED`·`handle-lid-switch`·`sleep` 잠금·`pmset disablesleep`)을 만들지 않는다 | Apple 헤더·QA1340, Microsoft "덮개·전원 버튼 기대를 존중", Transmission 선례(g-power §5) | `release-hygiene`(금지 심볼 grep, `keepawake` 빌더에 `display(false)`·`sleep(false)` 명시, 확장 요청 §22) |
 | 시점 | `running`(또는 `pausing`)이고 연결 대기 상한을 넘기지 않은 작업이 있을 때만 잡고, 그 밖(대기·일시정지·실패·완료·종료)에서 해제. 0↔1 전이에서만 호출 | Transmission "활성이고 멈추지 않은 전송만"(g-power §5) | `rust`(가짜 `SleepGuard` 생명주기 테스트) |
 | 기본값·설정 | 기본 **켬**. 설정 토글 `settings.keepAwake` + `settings.keepAwake.help`(`content.md` §15.1). 배터리 하한 자동 해제는 v1.1 | 사용자는 걸어 두고 자리를 뜬다(현우). 명사 "잠자기/절전"을 피하고 동사형으로 세 OS를 덮는다(`G-POWER-R15`) | `frontend`(설정 행), `design-copy`(명사 금지어) |
-| 표시 | 보호를 **실제로 얻었을 때만** 목록 그룹 헤더 옆 한 줄 "받는 동안 잠들지 않아요". 못 얻으면 숨기고 로그만. 보호 실패는 다운로드를 멈추지 않는다 | `G-POWER-R15` | `rust`(획득 `Err` → 작업 정상 완료·표시 false) |
+| 표시 | 보호를 **실제로 얻었을 때만** '받는 중' 그룹 머리 안 제목 옆 글 한 줄 `power.keepingAwake`(누를 수 없음, 라이브 영역 아님). 주어 낱말은 `settings.keepAwake`와 같다(‘컴퓨터’, `design-copy` DC11). 끄는 길은 설정 › 받기 스위치 하나. 못 얻으면 숨기고 로그만. 보호 실패는 다운로드를 멈추지 않는다 | `G-POWER-R15`, ADR-0302 | `rust`(획득 `Err` → 작업 정상 완료·표시 false) |
 | OS 사유 문자열 | `power.reason`(`content.md` §14: "치지직 영상 {n}개 받는 중"). macOS `SLEEP_REASON_MAX` 128자. 비어 있거나 코드명이면 안 된다 | QA1340(사유는 사용자에게 보이는 설명), `powercfg /requests`·`gnome-session-inhibit --list` | `rust`(길이·치환 테스트) |
 | App Nap(macOS) | `running` 작업이 있는 동안 끈다(`NSProcessInfo` 사용자 시작 활동, 잠자기는 허용 수준). 설정으로 노출하지 않는다 | Apple 에너지 가이드(g-power §2.1). 효과는 §21 M19 | `rust`(가짜) |
 | 구현 위치 | 코어에 OS 의존 없음. `crates/shell::power`(`SleepGuard` trait, `keepawake` 0.6.1 구현, 전용 스레드 소유), `app/src-tauri` 전원·네트워크 이벤트(깨어남·연결 복구 → 재시도 앞당김 힌트) | `G-POWER-R13`, `ES_CONTINUOUS` 스레드 귀속 위험(g-power §4) | `release-hygiene`(OS 전원 심볼 위치 제한) |
@@ -497,7 +498,7 @@ D33은 별도 과제(ADR)다. 이 절은 그 과제의 **규격**이다. 결과�
 |---|---|---|
 | 치지직 로고·사선 키 비주얼·LIVE 링과 다른 고유 모티프. 치지직·NAVER 색(`#03C75A` 포함, C1 범위)과 다름. 플레이트는 D5 파랑 하나 | NAVER 브랜드 가이드 "자기 아이콘에 사용 금지·제휴 오인 금지"(g-id §1.1), C1 | `design-tokens`(에셋 색 C1 스캔), `R2` |
 | 글자(`<text>`) 없음. SF Symbols·Segoe 글리프 path를 따라 그리지 않는다 | Windows 아이콘 지침 "타이포그래피 금지", SF Symbols 약관(brief §2.7) | `design-icons`(SVG `<text>` 0개, 세트 이름 문자열 금지) |
-| 16px에서 선 2px 이상, 흑백에서 식별, 라이트(`#F3F3F3`)·다크(`#1F1F1F`) 바탕 위 플레이트 대비 ≥ 3:1, 글리프 대 플레이트 ≥ 4.5:1 | Windows "절반 이상 3:1", 현재 아이콘은 다크 작업 표시줄 2.98(경계, g-id §4.2) | `design-icons`(축소 렌더 대비·알파 계산) |
+| 16px에서 선 2px 이상(UI 개편 DC-01: 모양은 원천(설치기 브랜치) 그대로, 색만 D5. 모양 변경은 #297 범위 밖, ADR-0058), 흑백에서 식별, 라이트(`#F3F3F3`)·다크(`#1F1F1F`) 바탕 위 플레이트 대비 ≥ 3:1, 글리프 대 플레이트 ≥ 4.5:1 | Windows "절반 이상 3:1", 현재 아이콘은 다크 작업 표시줄 2.98(경계, g-id §4.2) | `design-icons`(축소 렌더 대비·알파 계산) |
 | 다운로드 화살표 모티프는 범용 기호라 구별성이 낮다. 구별은 색·플레이트 비율·이름과의 동반 노출로. 앱 UI 안에서 같은 모티프를 쓰지 않는다 | g-id §6.1, foundations §9.1("받기" 아이콘은 앱 마크가 독점) | `design-icons`(은유 표) |
 | 5초 시험: 비기술자 포함 5명에게 16·32px을 보여 "무슨 앱 같아요?" | NN/g 아이콘 시험 변형(g-id §6.2) | `R10`(D62 항목) |
 
@@ -556,6 +557,8 @@ OS별로 **달라지는 모든 것**은 이 표에 있다. 여기 없는 것은 
 | 로그 폴더 | `~/Library/Logs/io.github.chnu-kim.chzzk-downloader` | `%LOCALAPPDATA%\…\logs` [잠정] | `~/.local/share/…/logs` [잠정] | app.md 구현 중 변경 10(macOS 실측) | `rust` |
 | `Mod` 키·표기, `{paste}` | ⌘, 기호 표기(`⌘V`) | Ctrl, `Ctrl+V` | Ctrl, `Ctrl+V` | §6 | `frontend` 골든 |
 | 타임라인 확대 수식 키 `{mod}`(구간 편집 화면 안내 줄, RE-4) | `⌘`(⌘+휠) | `Ctrl`(Ctrl+휠) | `Ctrl` | §20, range-editor.md §7.3 | `frontend` 골든(`platform.test.ts`) |
+| 스위치 상태 글자 `켬`/`끔`(스위치 왼쪽, `aria-hidden`) | 없음 | **있음** | 없음 | DC-21 21-5, ADR-0052(Windows 설정 토글 실물. Linux GNOME은 1a 미조사) | `frontend`(`inputs.test.ts`), `e2e-web`(`forms.spec.ts`) |
+| 플랫폼을 모를 때(첫 `app_info` 전) | OS 전용 행·글자를 그리지 않는다(자리도 없음) | 같음 | 같음 | DC-24 24-3, ADR-0053 | `frontend`(`settings.test.ts`), 하네스 `layout/os-row` |
 | `{devtools}`(쿠키 안내) | `⌥⌘I` | `F12` | `F12` | `content.md` §15.1 `settings.cookie.howto.step2` | `frontend` 골든, `design-copy` DC9 |
 | 메뉴 막대 | 있음, Apple 한국어 용어(§7) | 없음 | 없음 | §7 | `tauri` |
 | 메뉴 용어 vs 본문 용어 | 메뉴만 "윈도우"·"오려두기" | — | — | §7.1 | `tauri`, `design-copy`(본문에 "윈도우" 금지) |
@@ -610,6 +613,7 @@ OS별로 **달라지는 모든 것**은 이 표에 있다. 여기 없는 것은 
 | M26 | NVDA·JAWS(+ 센스리더 가능하면) 브라우즈 모드에서 작업 목록 행 ↑↓·Space·Enter·Delete가 roving 처리기에 닿는지, 포커스 모드로 바꿨을 때는 닿는지. 행 이름 "‘제목’: 상태, N퍼센트"가 읽히는지. grid 전환이 필요한지 기록 | — | ○ | — | §12.2, D70 |
 | M27 | 화면 낭독기(VoiceOver / NVDA·Narrator + WebView2 / Orca)로 설정 화면에 있는 동안 완료 토스트, 키보드 Delete 뒤 되돌리기 토스트(‘되돌리기’ 버튼·Ctrl+Z 안내), 새 버전 배너·업데이트 받는 중(25% 단위), 설정 저장 실패(assertive)가 한 번씩 읽히는지. Delete 뒤 6초가 지나도 토스트가 남는지, 입력칸 밖 Mod+Z가 되돌리는지, 입력칸 안 Mod+Z는 글 되돌리기인지. 대화상자·구간 편집 화면이 열린 동안에도 25% 틱·토스트·배너가 읽히는지(상주 영역은 inert 밖). **macOS: 기본 메뉴 "실행 취소"(⌘Z)가 있는 상태에서 입력칸 밖 ⌘Z가 웹뷰 keydown에 닿는지**(닿으면 macOS도 `a11y.noticeUndo`를 켠다) | ○ | ○ | ○ | §4.3·§12, D70 |
 | M28 | 포커스를 둔 받는 중 행이 25%·50%를 넘을 때 행 이름 변경과 25% 틱 낭독이 두 번 들리는지(VoiceOver·NVDA). 두 번이면 README §6-20의 조치 | ○ | ○ | △ | §12.2, D70 |
+| M29 | macOS 비활성 창 라이트·다크 캡처: 선택 면만 회색이고 채운 단추·링·라디오 점·링크는 그대로(UI 개편 T10.3), 포커스 링·대화상자 첫 포커스(키보드·포인터·앱이 연 D1) WebKit에서 1회(T09.6) | ○ | — | — | §20, patterns §9 F-11 |
 
 ---
 

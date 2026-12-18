@@ -132,7 +132,6 @@ export const DIALOG = {
 
 export const MENU = {
   label: '더 보기',
-  text: '계정 메뉴',
   items: ['폴더 열기', '주소 복사', '목록에서 지우기', '지금은 쓸 수 없음'],
 } as const;
 

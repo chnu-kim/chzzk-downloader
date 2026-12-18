@@ -18,6 +18,13 @@
 //                  그 자리에서 잠깐 뒤집어 계산 스타일 서명이 같으면 실패(상태가 겉모습으로 구별되지 않음). forced에서 비활성은 경계
 //                  (테두리·윤곽·면)도 달라져야 한다(Windows 고대비 관례: GrayText). 비활성 단추 안 컬러 글리프(글자색을 따르지 않음)
 //                  1.4.1·1.4.11·4.1.2 (DF-04·DF-29·DF-77·DF-82·DF-13)
+//   layout         (UI 개편 M4, DC-21·DC-24 추가) label-above: 카드 폼 행(.fieldrow) 라벨이 컨트롤 위가 아니다, choice-hang: 선택지 라벨 둘째 줄이
+//                  첫 줄 시작 x에서 시작하지 않거나(매달린 들여쓰기) trailing 윗변이 라벨 첫 줄 윗변과 2px 넘게 다르다  1.3.2/1.4.10 (DF-78·DF-83)
+//   state          (UI 개편 M4, DC-24) placeholder-like-disabled: forced에서 자리 표시(.skeleton)가 테두리 상자라 꺼진 컨트롤(GrayText)이나
+//                  입력칸(CanvasText)으로 읽힌다(채운 면이어야 한다)  1.4.11 (I-28)
+//   a11y           (UI 개편 M4, DC-24) busy: aria-busy="true" 영역 안에 제목(h2·h3)이 있다(불러오는 동안 구조를 숨긴다)  1.3.1·4.1.3
+//   variant·align·link  단추 변형(층마다 채움 하나·줄 끝 묶음 한 변형)·줄 시작 링크 잉크와 테두리 단추 변이 열 정렬선에·링크는 상자 없이 16px 띄움
+//                  (UI 개편 M2, DC-14·DC-15, 아래 variants 머리 주석) 1.3.1·1.3.2·1.4.1 (DF-30·DF-49·DF-51·DF-52)
 import type { Finding } from './page-checks';
 
 export interface Static2Result {
@@ -26,8 +33,40 @@ export interface Static2Result {
   notes: string[];
 }
 
+/** 불러오기 전후 비교용 행 위치(layout/load-shift). key = 행 라벨 글자(없으면 순번) */
+export interface RowSnap {
+  key: string;
+  top: number;
+  height: number;
+  selector: string;
+}
+
 export interface VF2 {
   run(opts: { targets: string; regions?: { name: string; inside: string; outside: string; row?: string }[] }): Static2Result;
+  rows(): RowSnap[];
+}
+
+/**
+ * layout/load-shift(DC-24 24-2, T24.2): 응답을 잡아 둔 자리 표시 상태(before)와 놓은 뒤(after)의 설정 행을 라벨로 짝지어
+ * 행 높이 차 > 2px 또는 윗변 차 > 1px이면 실패. 짝이 없는 행(생기거나 사라진 행)도 실패다(자리 표시가 행을 빼먹었다).
+ * 노드 쪽 순수 함수(직렬화하지 않는다)
+ */
+export function loadShift(before: RowSnap[], after: RowSnap[]): Finding[] {
+  const out: Finding[] = [];
+  const a = new Map(after.map((r) => [r.key, r]));
+  const b = new Map(before.map((r) => [r.key, r]));
+  for (const r of before) {
+    const x = a.get(r.key);
+    if (!x) {
+      out.push({ check: 'layout', kind: 'load-shift', sc: '-', selector: r.selector, name: r.key, value: '불러온 뒤 이 행이 없다(자리 표시만 있던 행)' });
+      continue;
+    }
+    const dh = Math.abs(x.height - r.height);
+    const dt = Math.abs(x.top - r.top);
+    if (dh > 2 || dt > 1) out.push({ check: 'layout', kind: 'load-shift', sc: '-', selector: x.selector, name: r.key, value: `불러오기 전 높이 ${r.height.toFixed(1)}·윗변 ${r.top.toFixed(1)} → 뒤 ${x.height.toFixed(1)}·${x.top.toFixed(1)}(차 ${dh.toFixed(1)}·${dt.toFixed(1)}px)` });
+  }
+  for (const r of after) if (!b.has(r.key)) out.push({ check: 'layout', kind: 'load-shift', sc: '-', selector: r.selector, name: r.key, value: '불러온 뒤 새로 생긴 행(자리 표시 때 없던 행)' });
+  return out;
 }
 
 declare global {
@@ -250,6 +289,19 @@ export function installHelpers2(): void {
     return r - l > 1 && b - t > 1 ? new DOMRect(l, t, r - l, b - t) : null;
   };
 
+  // ───────── 반투명 덮개 막(DC-32) ─────────
+  /** 뷰포트를 덮는 고정 층이 반투명 면(막)이면 그 면 색(알파 포함), 불투명이거나 면이 없으면 null */
+  const scrimOf = (layer: Element): number[] | null => {
+    const c = rgba(getComputedStyle(layer).backgroundColor);
+    return c[3] > 0.05 && c[3] < 0.999 ? c : null;
+  };
+  /** 막(scrim)을 지난 아래 글자 줄의 대비: 글자색·뒤 색에 막을 덮어 잰다 */
+  const underScrim = (p: Element, scrim: number[]): number => {
+    const bg = backdrop(p);
+    const fg = over(rgba(getComputedStyle(p).color), bg);
+    return ratio(over(scrim, fg), over(scrim, bg));
+  };
+
   // ───────── overlap ─────────
   const overlap = (out: Static2Result, targets: string, texts: { t: Text; p: Element; rects: DOMRect[] }[]) => {
     let n = 0;
@@ -343,7 +395,18 @@ export function installHelpers2(): void {
         }
         if (!covs.size) continue;
         const k = [...covs.values()].reduce((a, b) => a + b, 0);
-        if (k === total && [...covs.keys()].every((c) => overlayOf(c))) continue;
+        if (k === total && [...covs.keys()].every((c) => overlayOf(c))) {
+          // 허용 ⑧: 뷰포트를 덮는 불투명 덮개가 통째로 덮은 글자는 의도한 덮개다.
+          // 허용 ⑨(DC-32 T32.2): 반투명 막 아래 글자 줄을 막·덮개 자식(알약·점선)이 덮었으면, 그 줄이 막을 지나 2:1 이하일 때만 허용한다
+          const layer = overlayOf([...covs.keys()][0])!;
+          const scrim = scrimOf(layer);
+          if (!scrim) continue;
+          const u = underScrim(p, scrim);
+          if (u <= 2) continue;
+          reported.add(p);
+          out.findings.push({ check: 'overlap', kind: 'text-covered', sc: '1.4.10/1.3.2', selector: sel(p), name: name(p), value: `반투명 막 아래 글자 줄이 막을 지나 ${u.toFixed(2)}:1(2:1 초과, 허용 ⑨ 밖): ${[...covs.keys()].map(short).join(' | ')}` });
+          break;
+        }
         reported.add(p);
         out.findings.push({
           check: 'overlap',
@@ -392,14 +455,37 @@ export function installHelpers2(): void {
     for (const s of scrollers()) {
       if (s !== document.scrollingElement && !root.contains(s)) continue;
       const isDoc = s === document.scrollingElement || s === document.documentElement;
-      const sr = isDoc ? new DOMRect(0, 0, vw, vh) : s.getBoundingClientRect();
+      let sr = isDoc ? new DOMRect(0, 0, vw, vh) : s.getBoundingClientRect();
       if (!isDoc && s.scrollHeight <= s.clientHeight + 1) continue;
+      // 바깥 스크롤 영역이 아직 더 내려가면, 안쪽 영역은 그만큼 위로 올라와 띠가 넓어진다(머리째 스크롤하는 좁은 편집 화면의 .stage:
+      // 머리가 낮아져 .stage 윗부분이 뷰포트에 걸려도 사용자는 바깥을 내려 띠를 넓힌다). 바깥을 끝까지 내린 자리에서 잰다
+      if (!isDoc && (sr.top >= vh || sr.bottom <= 0)) continue;
+      let shift = 0;
+      if (!isDoc) {
+        for (let a = s.parentElement; a; a = a.parentElement) {
+          const root = a === document.scrollingElement || a === document.documentElement;
+          const acs = getComputedStyle(a);
+          if (!root && !(acs.overflowY === 'auto' || acs.overflowY === 'scroll')) continue;
+          const rem = a.scrollHeight - a.clientHeight - a.scrollTop;
+          if (rem >= 1) {
+            const aTop = root ? 0 : Math.max(a.getBoundingClientRect().top, 0);
+            shift = Math.min(rem, Math.max(0, sr.top - aTop));
+            break;
+          }
+          if (root) break;
+        }
+        if (shift > 0) sr = new DOMRect(sr.x, sr.y - shift, sr.width, sr.height);
+      }
+      // 뷰포트 밖(바깥 스크롤 영역을 내려야 보이는) 안쪽 스크롤 영역은 지금 띠가 없다: 바깥 영역을 스크롤해 닿는다(아주 크게 320 편집 화면의 .stage)
       if (isDoc && (document.scrollingElement?.scrollHeight ?? 0) <= vh + 1) continue;
       n++;
       let top = Math.max(sr.top, 0);
       let bottom = Math.min(sr.bottom, vh);
       const used: string[] = [];
-      for (const b of bars) {
+      if (shift > 0) used.push(`바깥 스크롤 ${Math.round(shift)}px 뒤`);
+      for (const b0 of bars) {
+        // 안쪽 영역에 붙은 줄은 영역과 함께 올라온다
+        const b = shift > 0 && s.contains(b0.el) ? { ...b0, r: new DOMRect(b0.r.x, b0.r.y - shift, b0.r.width, b0.r.height) } : b0;
         if (b.r.right < sr.left + 8 || b.r.left > sr.right - 8) continue;
         if (!isDoc && !s.contains(b.el) && getComputedStyle(b.el).position === 'sticky') continue;
         if (b.edge === 'top' && b.r.top <= top + 24 && b.r.bottom > top) {
@@ -678,6 +764,13 @@ export function installHelpers2(): void {
       const b = boundary(vis);
       if (b.best < 3) push('indicator', vis, `표시 경계 대비 ${b.best.toFixed(2)}:1(테두리 ${b.border?.toFixed(2) ?? '없음'}, 면 ${b.fill.toFixed(2)}, 뒤 ${hex(b.outside)})`);
     }
+    // 켜진 토글 단추(aria-pressed="true"): 켜짐을 그리는 면·테두리의 경계 대비(DC-11 ② T11.5)
+    for (const btn of document.querySelectorAll('.btn[aria-pressed="true"]')) {
+      if ((btn as HTMLButtonElement).disabled || btn.getAttribute('aria-disabled') === 'true' || !shown(btn) || behindModal(btn)) continue;
+      n++;
+      const b = boundary(btn);
+      if (b.best < 3) push('indicator', btn, `켜진 토글 경계 대비 ${b.best.toFixed(2)}:1(테두리 ${b.border?.toFixed(2) ?? '없음'}, 면 ${b.fill.toFixed(2)}, 뒤 ${hex(b.outside)})`);
+    }
     // 아이콘만 있는 단추: 아이콘 잉크 대비
     for (const btn of document.querySelectorAll('button, [role="button"], a[href]')) {
       if ((btn as HTMLButtonElement).disabled || btn.getAttribute('aria-disabled') === 'true' || !shown(btn) || behindModal(btn)) continue;
@@ -842,6 +935,38 @@ export function installHelpers2(): void {
           undo();
           for (const [r, c] of group) (r as HTMLInputElement).checked = c;
         }
+        // 눌림 토글: 글자·아이콘 색 말고도 두 가지 이상이 달라야 한다(DC-11 ② T11.4: 면·테두리 등. 색 하나만 바뀌면 forced·색각에서 약하다)
+        if (s.attr === 'aria-pressed' && on.all !== off.all) {
+          const a = on.all.split('|');
+          const b = off.all.split('|');
+          const changed = new Set<string>();
+          a.forEach((v, i) => {
+            if (v === b[i]) return;
+            const key = v.slice(0, v.indexOf('=')).replace(/^\d+(::\w+)?\./, '');
+            if (key !== 'color' && key !== 'fill' && key !== 'stroke') changed.add(key);
+          });
+          if (changed.size < 2)
+            out.findings.push({ check: 'state', kind: 'pressed-weak', sc: '1.4.1/1.4.11', selector: sel(el), name: name(el), value: `${s.label}: 글자·아이콘 색 말고 달라진 속성 ${changed.size}개(${[...changed].join(', ') || '없음'}) < 2` });
+        }
+        // 막힘 쌍 비교(DC-13 ① T13.1): aria-disabled 서명 = 같은 요소를 disabled로 바꾼 서명(아이콘·유령 단추 포함, busy 제외)
+        if (s.attr === 'aria-disabled' && (el instanceof HTMLButtonElement || el instanceof HTMLInputElement || el instanceof HTMLSelectElement)) {
+          el.removeAttribute('aria-disabled');
+          const was = el.disabled;
+          el.disabled = true;
+          let dis: { all: string; bound: string };
+          try {
+            dis = signature(vset);
+          } finally {
+            el.disabled = was;
+            el.setAttribute('aria-disabled', 'true');
+          }
+          if (dis.all !== on.all) {
+            const a = on.all.split('|');
+            const b = dis.all.split('|');
+            const diff = a.filter((v, i) => v !== b[i]).slice(0, 3);
+            out.findings.push({ check: 'state', kind: 'disabled-pair', sc: '1.4.1', selector: sel(el), name: name(el), value: `aria-disabled 서명 ≠ disabled 서명: ${diff.join(' / ').slice(0, 200)}` });
+          }
+        }
         if (on.all === off.all) {
           out.findings.push({ check: 'state', kind: 'same', sc: '1.4.1/1.4.11', selector: sel(el), name: name(el), value: `${s.label}: 계산 스타일이 같음(겉모습으로 구별 안 됨)` });
           continue;
@@ -944,6 +1069,13 @@ export function installHelpers2(): void {
       for (const k of kids.slice(1)) {
         const b = k.getBoundingClientRect();
         if (b.top < a.bottom - 1) continue; // 옆에 놓인 것(가로 배치)
+        // 줄 시작만 본다: 같은 줄 왼쪽에 다른 칸이 있으면 그 줄의 들여쓰기가 아니다(링크 줄 .link-row처럼 칸 여럿이 흘러 감기는 행, UI 개편 M2)
+        const midLine = kids.some((o) => {
+          if (o === k) return false;
+          const r = o.getBoundingClientRect();
+          return Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top) > Math.min(r.height, b.height) / 2 && r.right <= b.left + 1;
+        });
+        if (midLine) continue;
         n++;
         // 오른쪽 정렬: 칸이 행 내용 오른쪽 끝에 붙고 왼쪽에 행 폭의 25% 넘게 비어 있으면 누가 봐도 오른쪽 정렬이라 뺀다
         // (ui.css .row-control의 margin-inline-start: auto. 넓은 창 아주 큰 글자에서 [변경…][폴더에서 보기]가 줄을 바꿔 오른쪽에 붙는 것).
@@ -980,7 +1112,86 @@ export function installHelpers2(): void {
         if (ih < fs * 0.75) push('fixed-icon', icon, `아이콘·표시 높이 ${ih.toFixed(0)}px < 옆 글자 ${fs.toFixed(0)}px의 0.75배(글자만 커지고 아이콘은 고정)`, '1.4.4');
       }
     }
+    // label-above: 카드 폼 행 라벨은 모든 폭에서 컨트롤 위(DC-21 21-1). 라벨 아랫변 ≤ 값 칸 윗변, 왼쪽 변 같음(±1)
+    for (const fr of document.querySelectorAll('.fieldrow')) {
+      if (!shown(fr) || behindModal(fr)) continue;
+      const lab = fr.querySelector(':scope > .fieldrow-label');
+      const val = fr.querySelector(':scope > .fieldrow-value');
+      if (!lab || !val || !shown(lab) || !shown(val)) continue;
+      n++;
+      const lr = lab.getBoundingClientRect();
+      const vr = val.getBoundingClientRect();
+      if (lr.bottom > vr.top + 1 || Math.abs(lr.left - vr.left) > 1) push('label-above', lab, `라벨 ${Math.round(lr.left)},${Math.round(lr.top)}~${Math.round(lr.bottom)} · 값 칸 ${Math.round(vr.left)},${Math.round(vr.top)}(라벨이 위에 있지 않음)`);
+    }
+    // choice-hang: 선택지 라벨이 감기면 둘째 줄부터 첫 줄 시작 x(±2)에서, trailing 윗변 = 라벨 첫 줄 윗변(±2)(DC-21 21-3)
+    for (const ch of document.querySelectorAll('label.choice, .choice')) {
+      if (!shown(ch) || behindModal(ch)) continue;
+      const lab = ch.querySelector('.choice-label');
+      if (!lab || !shown(lab)) continue;
+      const first = textNodes(lab).find((t) => shown(t.parentElement!) && !srOnly(t.parentElement!));
+      const rs = first ? lineRects(first) : [];
+      if (!rs.length) continue;
+      n++;
+      const x0 = rs[0].left;
+      const off = rs.slice(1).find((r) => Math.abs(r.left - x0) > 2);
+      if (off) push('choice-hang', ch, `라벨 첫 줄 x ${Math.round(x0)} · 다른 줄 x ${Math.round(off.left)}(매달린 들여쓰기 아님)`);
+      const tr = ch.querySelector('.choice-trailing');
+      if (tr && shown(tr)) {
+        const top = Math.min(...rs.map((r) => r.top));
+        const lt = lab.getBoundingClientRect().top;
+        const ref = Math.min(lt, top);
+        const trr = tr.getBoundingClientRect();
+        const tt = trr.top;
+        const lb = lab.getBoundingClientRect().bottom;
+        // 좁은 레이아웃은 trailing을 라벨 아래 줄로 내린다(layout.css 두 블록): 그때는 시작 x가 라벨 첫 줄 x(±2)여야 한다
+        if (tt >= lb - 1) {
+          if (Math.abs(trr.left - x0) > 2) push('choice-hang', tr, `아래 줄 trailing x ${Math.round(trr.left)} · 라벨 첫 줄 x ${Math.round(x0)}(시작이 맞지 않음)`);
+        } else if (Math.abs(tt - ref) > 2) push('choice-hang', tr, `trailing 윗변 ${Math.round(tt)} · 라벨 첫 줄 윗변 ${Math.round(ref)}(차 ${Math.round(tt - ref)}px)`);
+      }
+    }
     out.examined.layout = n;
+  };
+
+  // ───────── 자리 표시·불러오는 중(UI 개편 M4, DC-24) ─────────
+  // placeholder-like-disabled: forced에서 Skeleton이 테두리 상자(채움 없음)면 꺼진 컨트롤·입력칸으로 읽힌다
+  // busy: aria-busy="true" 안에 제목 h2·h3
+  const placeholders = (out: Static2Result) => {
+    let n = 0;
+    if (forced) {
+      for (const sk of document.querySelectorAll('.skeleton')) {
+        if (!shown(sk) || behindModal(sk)) continue;
+        n++;
+        const cs = getComputedStyle(sk);
+        const sides = (['Top', 'Right', 'Bottom', 'Left'] as const).filter((d) => parseFloat(cs.getPropertyValue(`border-${d.toLowerCase()}-width`)) > 0 && cs.getPropertyValue(`border-${d.toLowerCase()}-style`) !== 'none' && rgba(cs.getPropertyValue(`border-${d.toLowerCase()}-color`))[3] > 0.01);
+        const fill = rgba(cs.backgroundColor);
+        const filled = fill[3] > 0.5 && ratio(over(fill, canvasColor), canvasColor) >= 1.5;
+        if (sides.length || !filled) {
+          const why = [sides.length ? `테두리 ${sides.length}변(${cs.borderTopColor})` : '', filled ? '' : '채운 면 없음'].filter(Boolean).join(', ');
+          out.findings.push({ check: 'state', kind: 'placeholder-like-disabled', sc: '1.4.11', selector: sel(sk), name: name(sk), value: `forced 자리 표시가 테두리 상자: ${why}(꺼진 컨트롤·입력칸으로 읽힘, 채운 면이어야 함)` });
+        }
+      }
+    }
+    out.examined.placeholders = n;
+    let b = 0;
+    for (const z of document.querySelectorAll('[aria-busy="true"]')) {
+      b++;
+      for (const h of z.querySelectorAll('h2, h3')) out.findings.push({ check: 'a11y', kind: 'busy', sc: '1.3.1/4.1.3', selector: sel(h), name: name(h), value: `aria-busy 영역 ${short(z)} 안의 제목(불러오는 동안 구조가 숨는다)` });
+    }
+    out.examined.busy = b;
+  };
+
+  /** 설정 행(.row)의 윗변·높이(layout/load-shift). 문서 스크롤 기준이 아니라 화면 기준(같은 스크롤에서 비교한다) */
+  const rows = (): RowSnap[] => {
+    const seen = new Map<string, number>();
+    return [...document.querySelectorAll('.row')]
+      .filter((r) => shown(r) && !behindModal(r))
+      .map((r) => {
+        const base = (r.querySelector('.row-label')?.textContent ?? '').trim() || '(라벨 없음)';
+        const k = seen.get(base) ?? 0;
+        seen.set(base, k + 1);
+        const rr = r.getBoundingClientRect();
+        return { key: k ? `${base}#${k}` : base, top: rr.top, height: rr.height, selector: sel(r) };
+      });
   };
 
   // ───────── 영역 쌍(상태 구별, 속성이 아닌 영역으로 나뉘는 상태) ─────────
@@ -994,6 +1205,133 @@ export function installHelpers2(): void {
       }
       return acc;
     });
+  // ───────── 단추 변형·정렬·링크(UI 개편 M2, DC-14·DC-15) ─────────
+  // primary-count  한 층(대화상자·시트·토스트 줄, 그 밖은 화면 하나)에 보이는 채움 단추(.btn-primary)가 둘 이상  (DC-14 14.1, T14.1)
+  // row-mix        행 끝·카드 줄 끝 묶음(.row-control·.fieldrow-actions) 안의 단추 변형(primary·secondary·ghost)이 섞였다  (14.2·14.4, DF-30, T14.2)
+  // edge-inline    줄 시작 링크의 글자 잉크 x, 테두리 단추(secondary)의 상자 왼쪽·오른쪽 변이 열 정렬선(가장 가까운 행·알림 도움말 줄·
+  //                카드 폼 행·로그인 패널의 내용 변)에서 1px 넘게 어긋났다. 12px 넘게 떨어진 것은 줄 시작·끝이 아니라(앞뒤에 다른 것) 보지 않는다
+  //                (14.5, DF-52, T14.3)
+  // forced-box     링크에 상자(보이는 테두리·면)가 있다. 링크는 글자색 + 밑줄뿐이다(DC-15, DF-51, T15.3)
+  // gap            같은 줄의 이웃 링크 사이가 16px 미만(DC-15 [우리 값], T15.3)
+  const variants = (out: Static2Result) => {
+    const counts = { variant: 0, align: 0, link: 0 };
+    const push = (check: 'variant' | 'align' | 'link', kind: string, el: Element, value: string, sc = '1.3.1') =>
+      out.findings.push({ check, kind, sc, selector: sel(el), name: name(el), value });
+    const vis = (q: string) => [...document.querySelectorAll(q)].filter((e) => shown(e) && !srOnly(e) && !behindModal(e) && !e.closest('[inert]'));
+    const layerOf = (el: Element) => el.closest('[aria-modal="true"], dialog[open], [role="dialog"], [role="alertdialog"], .toaster') ?? document.body;
+
+    const byLayer = new Map<Element, Element[]>();
+    for (const b of vis('.btn-primary')) byLayer.set(layerOf(b), [...(byLayer.get(layerOf(b)) ?? []), b]);
+    for (const bs of byLayer.values()) {
+      counts.variant++;
+      if (bs.length > 1) for (const b of bs.slice(1)) push('variant', 'primary-count', b, `한 층에 채움 단추 ${bs.length}개(${bs.map((x) => name(x)).join(' · ')})`);
+    }
+
+    const kindOf = (b: Element) => (b.classList.contains('btn-primary') ? 'primary' : b.classList.contains('btn-ghost') ? 'ghost' : 'secondary');
+    for (const g of vis('.row-control, .fieldrow-actions')) {
+      const bs = [...g.querySelectorAll('.btn')].filter((b) => shown(b) && b.parentElement?.closest('.row-control, .fieldrow-actions') === g);
+      if (bs.length < 2) continue;
+      counts.variant++;
+      const kinds = [...new Set(bs.map(kindOf))];
+      if (kinds.length > 1) push('variant', 'row-mix', g, `한 줄 끝 묶음의 단추 변형이 섞임: ${bs.map((b) => `${name(b)}=${kindOf(b)}`).join(' · ')}`);
+    }
+
+    // 알림(.notice) 안 단추의 열은 그 알림의 내용 상자다(알림 패딩 12px 안쪽이 정렬선, UI 개편 M3: 행 안 오류 알림의 [다시 시도])
+    const COLUMN = '.notice-help, .notice, .fieldrow, .row, .login .panel';
+    const contentBox = (c: Element) => {
+      const r = c.getBoundingClientRect();
+      const cs = getComputedStyle(c);
+      return {
+        left: r.left + parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth),
+        right: r.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth),
+      };
+    };
+    const inkLeft = (el: Element): number | null => {
+      const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let t = w.nextNode(); t; t = w.nextNode()) {
+        const s = t.textContent ?? '';
+        const i = s.search(/\S/);
+        if (i < 0) continue;
+        const rg = document.createRange();
+        rg.setStart(t, i);
+        rg.setEnd(t, i + 1);
+        const rr = rg.getBoundingClientRect();
+        if (rr.width > 0) return rr.left;
+      }
+      return null;
+    };
+    const LINKS = '.text-link, [role="link"], a[href]';
+    for (const el of vis(`${LINKS}, .btn:not(.btn-ghost):not(.btn-primary)`)) {
+      const c = el.parentElement?.closest(COLUMN);
+      if (!c) continue;
+      const box = contentBox(c);
+      const r = el.getBoundingClientRect();
+      const isLink = !el.classList.contains('btn');
+      const x = isLink ? inkLeft(el) : r.left;
+      if (x == null) continue;
+      counts.align++;
+      const dl = x - box.left;
+      if (Math.abs(dl) > 1 && Math.abs(dl) <= 12)
+        push('align', 'edge-inline', el, `${isLink ? '링크 글자 잉크' : '테두리 단추 상자 왼쪽 변'} x ${x.toFixed(1)} · 열 시작선 ${box.left.toFixed(1)}(차이 ${dl.toFixed(1)}px)`, '1.3.2');
+      // 단추 묶음이 열 시작선에서 시작하면(좁은 창에서 조작 칸이 아래 줄로 내려와 라벨과 같은 왼쪽 변에 선 것, DC-14 14.5) 그 줄은 왼쪽 정렬이라
+      // 마지막 단추의 오른쪽 변은 정렬선이 아니다(라벨 길이·창 폭에 따라 우연히 끝선 근처에 올 뿐)
+      // 알림 동작 줄(.notice-actions)도 같다: 좁아서 글 아래로 내려오면 알림 내용 시작선에서 시작하는 왼쪽 정렬 줄이다
+      const group = el.closest('.row-control, .fieldrow-actions, .notice-actions');
+      const leftAligned = group != null && group !== c && Math.abs(group.getBoundingClientRect().left - box.left) <= 1;
+      if (!isLink && !leftAligned) {
+        const dr = box.right - r.right;
+        if (Math.abs(dr) > 1 && Math.abs(dr) <= 12)
+          push('align', 'edge-inline', el, `테두리 단추 상자 오른쪽 변 ${r.right.toFixed(1)} · 열 끝선 ${box.right.toFixed(1)}(차이 ${dr.toFixed(1)}px)`, '1.3.2');
+      }
+    }
+
+    const links = vis(LINKS);
+    for (const el of links) {
+      counts.link++;
+      const cs = getComputedStyle(el);
+      const sides = ['Top', 'Right', 'Bottom', 'Left'] as const;
+      const border = sides.some((s) => {
+        const k = s as 'Top';
+        return parseFloat(cs[`border${k}Width`]) > 0 && cs[`border${k}Style`] !== 'none' && cs[`border${k}Style`] !== 'hidden' && rgba(cs[`border${k}Color`])[3] > 0.01;
+      });
+      const bg = rgba(cs.backgroundColor);
+      const fill = bg[3] > 0.01 && hex(over(bg, backdrop(el.parentElement))) !== hex(backdrop(el.parentElement));
+      if (border || fill) push('link', 'forced-box', el, `링크에 상자: ${border ? `테두리 ${cs.borderTopWidth} ${cs.borderTopStyle} ${cs.borderTopColor}` : ''}${border && fill ? ' · ' : ''}${fill ? `면 ${cs.backgroundColor}` : ''}`, '1.4.1');
+    }
+    for (const a of links) {
+      const ra = a.getBoundingClientRect();
+      let best: { b: Element; gap: number } | null = null;
+      for (const b of links) {
+        if (b === a || b.parentElement !== a.parentElement) continue;
+        const rb = b.getBoundingClientRect();
+        const overlapY = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
+        if (overlapY < Math.min(ra.height, rb.height) / 2) continue; // 다른 줄
+        const gap = rb.left - ra.right;
+        if (gap < -1) continue; // 왼쪽 이웃(그쪽에서 본다)
+        if (!best || gap < best.gap) best = { b, gap };
+      }
+      if (best && best.gap < 15.5) push('link', 'gap', best.b, `이웃 링크 ${name(a)}와 사이 ${best.gap.toFixed(1)}px(< 16)`, '2.5.8');
+    }
+    out.examined.variant = counts.variant;
+    out.examined.align = counts.align;
+    out.examined.link = counts.link;
+  };
+
+  // ---------- Notice 톤 아이콘(UI 개편 M3, DC-16 R16-1, T16.4) ----------
+  // icon-missing  보이는 .notice(inline·banner·row·toast)의 바로 아래 자식에 보이는 아이콘(svg.icon)이 정확히 하나가 아니다.
+  //               톤마다 아이콘이 하나로 정해져 있다(info=info, success=circle-check, warning=triangle-alert, danger=circle-x,
+  //               예외 clipboard-paste). 아이콘이 없으면 톤이 색 하나로만 전해진다(1.4.1)
+  const notices = (out: Static2Result) => {
+    let n = 0;
+    for (const el of document.querySelectorAll('.notice')) {
+      if (!shown(el) || srOnly(el) || el.closest('[inert]')) continue;
+      n++;
+      const icons = [...el.children].filter((c) => c.matches('svg.icon, .icon') && shown(c));
+      if (icons.length !== 1) out.findings.push({ check: 'notice', kind: 'icon-missing', sc: '1.4.1', selector: sel(el), name: name(el), value: `톤 아이콘 ${icons.length}개(정확히 1개여야 한다)` });
+    }
+    out.examined.notice = n;
+  };
+
   const regions = (out: Static2Result, pairs: { name: string; inside: string; outside: string; row?: string }[]) => {
     let n = 0;
     for (const p of pairs) {
@@ -1022,6 +1360,98 @@ export function installHelpers2(): void {
     out.examined.regions = n;
   };
 
+  // ───────── overlay(DC-32 끌어 놓기 덮개) ─────────
+  //   underlay-contrast  반투명 막 아래 본문 글자 줄이 막을 지나 2:1 초과(라이트·다크만, forced는 결정 밖)  T32.5
+  //   dash-inset         덮개 점선 바깥 변이 창 가장자리에서 4~8px(±1) 밖                                    T32.3
+  //   pill-edge          알약이 창 네 변에서 8px 안으로 들어옴                                                 T32.6
+  //   nontext/pill-edge  알약 경계(면·테두리) 대비 < 3:1(forced 포함)                                          T32.4
+  const overlay = (out: Static2Result, texts: { t: Text; p: Element; rects: DOMRect[] }[]) => {
+    let n = 0;
+    for (const ov of document.querySelectorAll('.drop-overlay')) {
+      if (!shown(ov)) continue;
+      const scrim = scrimOf(ov);
+      if (scrim && !forced) {
+        for (const { p } of texts) {
+          if (ov.contains(p) || behindModal(p)) continue;
+          n++;
+          const u = underScrim(p, scrim);
+          if (u > 2) out.findings.push({ check: 'overlay', kind: 'underlay-contrast', sc: '1.4.3', selector: sel(p), name: name(p), value: `막 아래 글자 대비 ${u.toFixed(2)}:1(2:1 이하여야)` });
+        }
+      }
+      const c = getComputedStyle(ov, '::before');
+      if (c.content !== 'none' && c.content !== 'normal') {
+        n++;
+        const bad = ([['위', c.top], ['오른쪽', c.right], ['아래', c.bottom], ['왼쪽', c.left]] as const).filter(([, v]) => !(parseFloat(v) >= 3 && parseFloat(v) <= 9));
+        if (bad.length) out.findings.push({ check: 'overlay', kind: 'dash-inset', sc: '1.4.10', selector: sel(ov), name: '', value: `점선 안쪽 거리 4~8px 밖: ${bad.map(([k, v]) => `${k} ${v}`).join(', ')}` });
+      }
+      const pill = ov.querySelector('.drop-label');
+      if (pill && shown(pill)) {
+        n++;
+        const r = pill.getBoundingClientRect();
+        const gaps = { 위: r.top, 오른쪽: vw - r.right, 아래: vh - r.bottom, 왼쪽: r.left };
+        const near = Object.entries(gaps).filter(([, g]) => g < 8 - 0.5);
+        if (near.length) out.findings.push({ check: 'overlay', kind: 'pill-edge', sc: '1.4.10', selector: sel(pill), name: name(pill), value: `알약이 창 가장자리에서 8px 안: ${near.map(([k, g]) => `${k} ${g.toFixed(1)}px`).join(', ')}` });
+        const cs = getComputedStyle(pill);
+        const outside = backdrop(ov);
+        const b = bordered(pill);
+        const borders = [cs.borderTopColor, cs.borderRightColor, cs.borderBottomColor, cs.borderLeftColor].filter((_, i) => b[i]).map((x) => ratio(over(rgba(x), outside), outside));
+        const fill = ratio(over(rgba(cs.backgroundColor), outside), outside);
+        const best = Math.max(fill, borders.length ? Math.min(...borders) : 1);
+        if (best < 3) out.findings.push({ check: 'nontext', kind: 'pill-edge', sc: '1.4.11', selector: sel(pill), name: name(pill), value: `알약 경계 대비 ${best.toFixed(2)}:1(면 ${fill.toFixed(2)}, 테두리 ${borders.length ? Math.min(...borders).toFixed(2) : '없음'}, 뒤 ${hex(outside)})` });
+      }
+    }
+    out.examined.overlay = n;
+  };
+
+  // ───────── frame(DC-01·DC-02 앱 틀) ─────────
+  //   layout/column-align  툴바 .col과 본문 열(PageContainer .col)의 왼쪽·오른쪽 변 차 > 1px   T02.1
+  //   a11y/app-name        툴바 접근 트리에 앱 이름이 두 번 이상(마크는 장식이라 한 번)        T01.4
+  //   기록(notes): [←]·앱 이름 시작 x, 본문 한 줄 최대 글자 수(T02.3, 실패 아님)
+  const frame = (out: Static2Result) => {
+    const bar = document.querySelector('header.toolbar > .col');
+    const col = document.querySelector('main.main .col');
+    if (!bar || !col || !shown(bar) || !shown(col)) return;
+    const a = bar.getBoundingClientRect();
+    const b = col.getBoundingClientRect();
+    const bs = getComputedStyle(bar);
+    const cs = getComputedStyle(col);
+    // 열 안쪽 변(padding 안) 끼리 비교한다: 툴바 글자 x = 본문 글자 x
+    const inner = (r: DOMRect, st: CSSStyleDeclaration) => [r.left + parseFloat(st.paddingLeft), r.right - parseFloat(st.paddingRight)];
+    const [al, ar] = inner(a, bs);
+    const [bl, br] = inner(b, cs);
+    // 본문 열에 세로 스크롤 막대가 있으면 그 폭만큼 오른쪽 변이 안쪽이다(스크롤 막대는 대상에서 뺀다)
+    const main = document.querySelector('main.main') as HTMLElement;
+    const sb = main.offsetWidth - main.clientWidth;
+    const dl = Math.abs(al - bl);
+    const dr = Math.abs(ar - br) - sb;
+    out.examined['column-align'] = 1;
+    if (dl > 1 || dr > 1) out.findings.push({ check: 'layout', kind: 'column-align', sc: '1.3.2', selector: sel(bar), name: '', value: `툴바 열 ${al.toFixed(1)}~${ar.toFixed(1)} / 본문 열 ${bl.toFixed(1)}~${br.toFixed(1)}(스크롤 막대 ${sb}px)` });
+    const title = document.querySelector('header.toolbar')?.textContent ?? '';
+    const appName = document.querySelector('header.toolbar .app-name')?.textContent?.trim();
+    if (appName) {
+      const count = title.split(appName).length - 1 + [...document.querySelectorAll('header.toolbar [aria-label], header.toolbar img[alt]')].filter((e) => (e.getAttribute('aria-label') ?? e.getAttribute('alt')) === appName).length;
+      if (count !== 1) out.findings.push({ check: 'a11y', kind: 'app-name', sc: '1.1.1', selector: 'header.toolbar', name: appName, value: `툴바에 앱 이름 ${count}회` });
+    }
+    const start = bar.querySelector('.edge-start, .app-name');
+    if (start) out.notes.push(`frame: 툴바 시작 x ${start.getBoundingClientRect().left.toFixed(1)}(${start.classList.contains('app-name') ? '앱 이름' : '[←]'}), 창 ${vw}`);
+    // 본문 한 줄 최대 글자 수(T02.3 기록, 실패 아님): 본문 열의 보이는 글자 노드마다 줄 상자(Range.getClientRects) 폭을
+    // 그 노드의 평균 글자 폭으로 나눈 값의 최댓값. 글자 폭 평균으로 센 추정치다(수치 추론)
+    let maxChars = 0;
+    const walker = document.createTreeWalker(col, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const len = (n.textContent ?? '').trim().length;
+      if (len < 2) continue;
+      const r = document.createRange();
+      r.selectNodeContents(n);
+      const rects = [...r.getClientRects()].filter((x) => x.width > 0 && x.height > 0);
+      const total = rects.reduce((sum, x) => sum + x.width, 0);
+      if (!total) continue;
+      const perChar = total / len;
+      for (const x of rects) maxChars = Math.max(maxChars, Math.round(x.width / perChar));
+    }
+    out.notes.push(`frame: 본문 한 줄 최대 글자 수(추정) ${maxChars}, 창 ${vw}`);
+  };
+
   const run = (opts: { targets: string; regions?: { name: string; inside: string; outside: string; row?: string }[] }): Static2Result => {
     const out: Static2Result = { findings: [], examined: {}, notes: [] };
     const texts = visibleText();
@@ -1032,11 +1462,16 @@ export function installHelpers2(): void {
     nontext(out);
     state(out);
     layout(out, texts);
+    placeholders(out);
+    variants(out);
+    notices(out);
     regions(out, opts.regions ?? []);
+    overlay(out, texts);
+    frame(out);
     // 토스트 가림은 스크롤을 바꾸므로 맨 끝에(되돌린다)
     toastCover(out, opts.targets);
     return out;
   };
 
-  window.__vf2 = { run };
+  window.__vf2 = { run, rows };
 }

@@ -49,9 +49,11 @@
         onchange={() => choose(option)}
       />
       <span class="radio" aria-hidden="true"></span>
-      <span class="choice-label">{option.label}{#if tail}<span class="choice-tail">{@render tail(option)}</span>{/if}</span>
+      <span class="choice-main">
+        <span class="choice-label">{option.label}{#if tail}<span class="choice-tail">{@render tail(option)}</span>{/if}</span>
+        {#if trailing}<span class="choice-trailing">{@render trailing(option)}</span>{/if}
+      </span>
       {#if option.description}<span class="choice-description">{option.description}</span>{/if}
-      {#if trailing}<span class="choice-trailing">{@render trailing(option)}</span>{/if}
     </label>
   {/each}
 </fieldset>

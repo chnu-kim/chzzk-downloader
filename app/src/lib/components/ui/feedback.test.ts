@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TOAST_MS } from '../../timing';
 import { toasts } from '../../stores/toast.svelte';
@@ -8,7 +10,12 @@ import ConfirmDialog from './ConfirmDialog.svelte';
 import { leaveMotion } from './focus';
 import DialogHarness from './test/DialogHarness.svelte';
 import NoticeHarness from './test/NoticeHarness.svelte';
+import Icon from './Icon.svelte';
+import { TONE_ICON } from './Notice.svelte';
+import { TONE } from './vocab';
 import Toast from './Toast.svelte';
+
+const SRC = join(__dirname, '..', '..', '..');
 
 /** inert가 아닌 층(대화상자가 열린 동안 사용자가 닿는 곳) */
 function liveLayer(): HTMLElement {
@@ -70,6 +77,34 @@ describe('Dialog', () => {
     expect(returnFocus).toHaveBeenCalledTimes(1);
     expect(stay).toHaveFocus();
     stay.remove();
+  });
+
+  it('opener="app"이면 첫 포커스에 링 표식을 달고 포커스가 떠나면 뗀다, 기본(user)은 표식이 없다(DC-09 09.4)', async () => {
+    const base = { title: '확인', body: '본문', primary: { id: 'ok', label: '확인', onclick: () => {} }, secondary: { id: 'run', label: '실행', onclick: () => {} }, onclose: () => {} };
+    const app = render(ConfirmDialog, { ...base, open: true, opener: 'app' });
+    const ok = screen.getByRole('button', { name: '확인' });
+    await waitFor(() => expect(ok).toHaveFocus());
+    expect(ok).toHaveAttribute('data-focus-ring');
+    screen.getByRole('button', { name: '실행' }).focus();
+    expect(ok).not.toHaveAttribute('data-focus-ring');
+    ok.focus();
+    expect(ok).not.toHaveAttribute('data-focus-ring');
+    await app.rerender({ ...base, open: false, opener: 'app' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    app.unmount();
+
+    const user = render(ConfirmDialog, { ...base, open: true });
+    await waitFor(() => expect(screen.getByRole('button', { name: '확인' })).toHaveFocus());
+    expect(screen.getByRole('button', { name: '확인' })).not.toHaveAttribute('data-focus-ring');
+    await user.rerender({ ...base, open: false });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    user.unmount();
+  });
+
+  it('앱이 스스로 여는 대화상자(D1 창 닫기·D3 이전 설정)는 opener="app"이다', () => {
+    const src = (rel: string) => readFileSync(join(SRC, rel), 'utf8');
+    expect(src('lib/components/app/CloseGuard.svelte')).toMatch(/<ConfirmDialog[^>]*\sopener="app"/);
+    expect(src('lib/components/settings/LegacyFound.svelte')).toMatch(/<Dialog[^>]*\sopener="app"/);
   });
 
   it('inert 아닌 층에 .btn-primary가 정확히 1개이고 DOM 마지막 버튼이다', async () => {
@@ -264,7 +299,7 @@ describe('leaveMotion', () => {
 
 describe('Notice', () => {
   // tone × variant → role (라이브 영역은 inline에만, 나머지는 role 없음: 낭독은 상주 LiveAnnouncer, ADR-0033)
-  const tones = ['neutral', 'info', 'warning', 'danger'] as const;
+  const tones = TONE;
   const variants = ['inline', 'banner', 'toast', 'row'] as const;
   const cases = tones.flatMap((tone) => variants.map((variant) => [tone, variant] as const));
 
@@ -281,23 +316,29 @@ describe('Notice', () => {
     expect(container.querySelector('.notice')).toHaveClass(`notice-${variant}`, `tone-${tone}`);
   });
 
-  it.each([
-    ['info', 'info'],
-    ['warning', 'triangle-alert'],
-    ['danger', 'circle-x'],
-  ] as const)('tone=%s는 아이콘 %s', (tone, icon) => {
-    const { container } = render(NoticeHarness, { tone });
-    expect(container.querySelectorAll('.notice > svg.icon')).toHaveLength(1);
-    // 같은 모양의 아이콘을 직접 그린 것과 path가 같다
-    const ref = render(NoticeHarness, { tone: 'neutral', icon });
-    const a = container.querySelector('.notice > svg')?.innerHTML;
-    const b = ref.container.querySelector('.notice > svg')?.innerHTML;
-    expect(a).toBe(b);
+  // T16.1(DC-16): 톤은 넷뿐이고 톤마다 아이콘이 하나로 정해져 있다. 렌더된 모든 .notice에 아이콘이 정확히 하나
+  it('톤 어휘는 info·success·warning·danger 넷이고 neutral이 없다', () => {
+    expect([...TONE].sort()).toEqual(['danger', 'info', 'success', 'warning']);
+    expect(TONE_ICON).toEqual({ info: 'info', success: 'circle-check', warning: 'triangle-alert', danger: 'circle-x' });
   });
 
-  it('neutral은 icon이 없으면 아이콘이 없고, row의 아이콘은 sm이다', () => {
-    const { container } = render(NoticeHarness, { tone: 'neutral' });
-    expect(container.querySelector('.notice > svg')).toBeNull();
+  it.each(cases)('tone=%s variant=%s에 톤 아이콘이 정확히 하나', (tone, variant) => {
+    const { container } = render(NoticeHarness, { tone, variant });
+    const icons = container.querySelectorAll('.notice > svg.icon');
+    expect(icons).toHaveLength(1);
+    // 같은 모양의 아이콘을 직접 그린 것과 path가 같다
+    const ref = render(Icon, { name: TONE_ICON[tone] });
+    expect(icons[0].innerHTML).toBe(ref.container.querySelector('svg')?.innerHTML);
+  });
+
+  it('클립보드 제안 예외(glyph)만 info 톤에서 다른 아이콘을 쓴다', () => {
+    const { container } = render(NoticeHarness, { glyph: 'clipboard-paste' });
+    expect(container.querySelector('.notice')).toHaveClass('tone-info');
+    const ref = render(Icon, { name: 'clipboard-paste' });
+    expect(container.querySelector('.notice > svg')?.innerHTML).toBe(ref.container.querySelector('svg')?.innerHTML);
+  });
+
+  it('row의 아이콘은 sm이다', () => {
     const row = render(NoticeHarness, { tone: 'info', variant: 'row' });
     const svg = row.container.querySelector('.notice > svg') as SVGElement;
     expect(svg).not.toHaveClass('icon-md');
@@ -361,7 +402,7 @@ describe('Notice', () => {
     expect(run).not.toHaveBeenCalled();
   });
 
-  it('help는 동작 줄·라이브 영역과 분리된 줄의 링크형 버튼 하나이고 누르면 실행한다(L2)', async () => {
+  it('help는 동작 줄·라이브 영역과 분리된 줄의 웹 링크 하나이고 누르면 실행한다(L2, DC-15)', async () => {
     const user = userEvent.setup();
     const open = vi.fn();
     const { container } = render(NoticeHarness, {
@@ -370,8 +411,10 @@ describe('Notice', () => {
       help: { label: '도움말 보기: 주제', onclick: open },
     });
     const line = container.querySelector('.notice > .notice-help') as HTMLElement;
-    const link = within(line).getByRole('button', { name: '도움말 보기: 주제' });
-    expect(link).toHaveClass('btn-ghost', 'btn-sm', 'btn-inline', 'edge-start');
+    const link = within(line).getByRole('link', { name: '도움말 보기: 주제' });
+    expect(link).toHaveClass('text-link');
+    // 웹 링크라 바깥 아이콘이 글자 뒤에 있다(이름에는 들지 않는다)
+    expect(link.querySelector('svg.icon')).not.toBeNull();
     expect(container.querySelector('.notice-actions')?.contains(link)).toBe(false);
     expect(container.querySelector('.notice-text')?.contains(link)).toBe(false);
     // 동작 줄 뒤에 온다
@@ -429,7 +472,28 @@ describe('Toast', () => {
     render(Toast, { item: { id: 2, kind: 'success', message: '완료' }, onclose });
     expect(document.querySelector('.notice-toast')).toHaveTextContent('완료');
     expect(document.querySelector('[role="alert"],[role="status"]')).toBeNull();
-    expect(document.querySelector('.notice-toast')).toHaveClass('tone-neutral');
+    // 완료 = success 톤(체크 아이콘, DC-16·DF-X17)
+    expect(document.querySelector('.notice-toast')).toHaveClass('tone-success');
+  });
+
+  it('되돌리기 토스트의 [되돌리기]만 Mod+Z를 툴팁·aria-keyshortcuts로 알린다(T08.8·T08.9, Z 키 요소 ≤ 1)', async () => {
+    const { platform } = await import('../../stores/platform.svelte');
+    for (const os of ['windows', 'macos', 'linux'] as const) {
+      platform.set(os);
+      const mac = os === 'macos';
+      const { unmount } = render(Toast, {
+        item: { id: 1, kind: 'info', message: '목록에서 지웠어요', undo: true, action: { label: '되돌리기', run: () => {} } },
+        onclose: () => {},
+      });
+      const btn = screen.getByRole('button', { name: '되돌리기' });
+      expect(btn).toHaveAttribute('aria-keyshortcuts', mac ? 'Meta+Z' : 'Control+Z');
+      expect(btn).toHaveAttribute('title', mac ? '되돌리기(⌘Z)' : '되돌리기(Ctrl+Z)');
+      unmount();
+    }
+    // undo가 아닌 동작은 단축키를 달지 않는다
+    render(Toast, { item: { id: 2, kind: 'danger', message: '없어요', action: { label: '폴더 열기', run: () => {} } }, onclose: () => {} });
+    expect(screen.getByRole('button', { name: '폴더 열기' })).not.toHaveAttribute('aria-keyshortcuts');
+    expect(screen.getByRole('button', { name: '폴더 열기' })).not.toHaveAttribute('title');
   });
 
   it('올려 두면 멈추고 떠나면 처음부터 다시 센다', async () => {
@@ -460,6 +524,14 @@ describe('Toaster', () => {
     toasts.clear();
   });
 
+  it('되돌리기 토스트 둘(하나는 대기열): Z 키 aria-keyshortcuts 요소는 보이는 [되돌리기] 하나다(T08.9)', async () => {
+    toasts.push('A 지웠어요', 'info', { sticky: true, undo: true, action: { label: '되돌리기', run: () => {} } });
+    toasts.push('B 지웠어요', 'info', { sticky: true, undo: true, action: { label: '되돌리기', run: () => {} } });
+    render(Toaster);
+    await waitFor(() => expect(document.querySelector('.notice-toast')).toHaveTextContent('A 지웠어요'));
+    expect(document.querySelectorAll('[aria-keyshortcuts$="+Z"]')).toHaveLength(1);
+  });
+
   it('한 번에 하나만 보이고, 닫으면 대기열의 다음이 뜬다', async () => {
     const user = userEvent.setup();
     toasts.push('첫째 오류', 'danger');
@@ -477,8 +549,8 @@ describe('Toaster', () => {
 
   it('정보 토스트는 새 토스트가 오면 바로 대체된다', async () => {
     const { container } = render(Toaster);
-    toasts.push('복사했어요', 'copied');
-    await waitFor(() => expect(container.querySelector('.notice-toast')).toHaveTextContent('복사했어요'));
+    toasts.push('가져왔어요', 'success');
+    await waitFor(() => expect(container.querySelector('.notice-toast')).toHaveTextContent('가져왔어요'));
     toasts.push('저장했어요', 'info');
     await waitFor(() => expect(container.querySelector('.notice-toast')).toHaveTextContent('저장했어요'));
     expect(container.querySelectorAll('.notice-toast')).toHaveLength(1);

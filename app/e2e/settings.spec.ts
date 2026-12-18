@@ -165,7 +165,7 @@ test('로그인한 빌드의 설정: 계정 행의 [로그아웃…]은 확인(D
   await app.open({ auth: signedIn });
   await page.getByRole('button', { name: t('header.settings') }).click();
   await expect(page.getByText(t('account.scope'))).toBeVisible();
-  await page.getByRole('button', { name: t('auth.privacy') }).click();
+  await page.getByRole('link', { name: t('auth.privacy') }).click();
   await expect.poll(() => app.args('open_web_page')).toEqual([{ page: 'privacy' }]);
 
   await page.getByRole('main').getByRole('button', { name: t('account.logout') }).click();
@@ -278,4 +278,61 @@ test('파일 이름 규칙: 기본 문자열 · 예시 · 저장 때만 오류 �
   await expect(field).toHaveValue('{prefix} {channel} - {title}');
   await expect(reset).toHaveCount(0);
   expect((await app.args('update_settings')).at(-1)).toEqual({ patch: { fileNameTemplate: null } });
+});
+
+// DC-15·DC-80(T15.4·T80.1): 정보 절 링크는 role=link(href 없음)이고 Enter로 실행한다. 웹뷰 주소는 그대로이고 열기 command는 한 번.
+// [오픈소스 라이선스]는 [개인정보 처리방침]과 같은 표시 조건(features.auth)이고 open_web_page(licenses)를 부른다
+test('정보 절 링크: Enter·클릭이 열기 command를 한 번씩 부르고 웹뷰 안에서 이동하지 않는다', async ({ app }) => {
+  const { page } = app;
+  await app.open({ auth: signedIn });
+  await page.getByRole('button', { name: t('header.settings') }).click();
+  const href = page.url();
+  const licenses = page.getByRole('link', { name: t('settings.about.licenses') });
+  await expect(licenses).toHaveAttribute('tabindex', '0');
+  await expect(licenses).not.toHaveAttribute('href');
+  await licenses.focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => app.args('open_web_page')).toEqual([{ page: 'licenses' }]);
+  // Space는 링크를 실행하지 않는다
+  await page.keyboard.press('Space');
+  await page.getByRole('link', { name: t('settings.about.openLogs') }).click();
+  await expect.poll(() => app.args('open_app_folder')).toEqual([{ kind: 'logs' }]);
+  expect(await app.args('open_web_page')).toEqual([{ page: 'licenses' }]);
+  expect(page.url()).toBe(href);
+  await app.axe('설정 정보 절 링크');
+});
+
+test('로그인 기능이 없는 빌드에는 처리방침·라이선스 링크가 없고 폴더 링크만 있다', async ({ app }) => {
+  const { page } = app;
+  await app.open({});
+  await page.getByRole('button', { name: t('header.settings') }).click();
+  await expect(page.getByRole('link', { name: t('common.openConfigFolder') })).toBeVisible();
+  await expect(page.getByRole('link', { name: t('auth.privacy') })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: t('settings.about.licenses') })).toHaveCount(0);
+});
+
+// M2 리뷰 D3: 아주 크게 320에서 정보 절 조작 칸 단추([업데이트 확인]·[문제 보고용 정보 복사])가 카드(그룹 상자) 오른쪽 변 밖으로
+// 나가지 않는다. 라벨이 칸보다 길면 단추 안에서 줄을 바꾼다
+test('아주 크게 320: 설정 행 조작 칸 단추는 그룹 상자 안에 있다', async ({ app }) => {
+  const { page } = app;
+  await page.setViewportSize({ width: 320, height: 640 });
+  await app.open({ auth: signedIn });
+  await page.evaluate(() => (document.documentElement.dataset.textScale = 'x-large'));
+  await page.getByRole('button', { name: t('header.settings') }).click();
+  const copy = page.getByRole('button', { name: t('action.copyReport') });
+  await copy.scrollIntoViewIfNeeded();
+  await page.evaluate(() => document.fonts.ready);
+  const over = await page.evaluate(() =>
+    [...document.querySelectorAll('.settings-section .row-control > .btn')].flatMap((b) => {
+      const box = b.closest('.settings-section')!.lastElementChild!.getBoundingClientRect();
+      const r = b.getBoundingClientRect();
+      return r.right > box.right + 0.5 || r.left < box.left - 0.5 ? [`${b.textContent?.trim()} ${r.left}..${r.right} / ${box.left}..${box.right}`] : [];
+    }),
+  );
+  expect(over).toEqual([]);
+  // 그 단추가 이 조건에서 실제로 줄을 바꿨는지(한 줄로 들어가면 시험이 아무것도 보지 않는다)
+  const h = (await copy.boundingBox())!.height;
+  const one = await copy.evaluate((b) => parseFloat(getComputedStyle(b).lineHeight));
+  expect(h).toBeGreaterThan(one * 1.5);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });

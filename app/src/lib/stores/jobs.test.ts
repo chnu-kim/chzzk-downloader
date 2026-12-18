@@ -710,7 +710,7 @@ describe('연결 대기·회복 추적(patterns.md §3.2·§1.2)', () => {
   });
 });
 
-describe('25% 낭독(patterns.md P-9)', () => {
+describe('25% 문턱 낭독(patterns.md P-9, UI 개편 DC-57: 읽는 숫자는 화면 값)', () => {
   const TOTAL = 4_294_967_296;
   const at = (pct: number, over: Partial<ReturnType<typeof prog>> = {}) => prog({ bytes: Math.round((TOTAL * pct) / 100), ...over });
   const tick = (title: string, pct: number) => jobSpeech(title, t('job.phase.downloading'), pct);
@@ -740,12 +740,26 @@ describe('25% 낭독(patterns.md P-9)', () => {
     spy.mockRestore();
   });
 
+  it('T57.1: 문턱을 넘는 순간 읽는 숫자는 내린 단위가 아니라 화면 .job-pct 정수다', async () => {
+    const spy = vi.spyOn(announcer, 'say').mockImplementation(() => {});
+    const { s, send } = await running();
+    const shown: number[] = [];
+    for (const p of [38, 63, 97]) {
+      send({ type: 'progress', id: 1, progress: at(p) });
+      shown.push(s.state.percent.get(1)!);
+    }
+    // 화면 값(바닥 = 지금까지 보인 가장 큰 퍼센트, 행 .job-pct와 같은 수)과 같은 숫자다. 25·50·75로 내린 숫자는 어디에도 없다
+    expect(shown.every((v) => v % 25 !== 0)).toBe(true);
+    expect(calls(spy)).toEqual(shown.map((v) => tick('영상', v)));
+    spy.mockRestore();
+  });
+
   it('P-4: 값이 줄었다 다시 올라도 같은 단위를 다시 읽지 않는다', async () => {
     const spy = vi.spyOn(announcer, 'say').mockImplementation(() => {});
     const { send } = await running();
     for (const p of [52, 48, 51]) send({ type: 'progress', id: 1, progress: at(p) });
-    // 52에서 50 하나만 읽는다(25는 건너뛰었으므로 가장 큰 단위 하나)
-    expect(calls(spy)).toEqual([tick('영상', 50)]);
+    // 52에서 한 번만 읽는다(25 문턱은 건너뛰었으므로 가장 큰 문턱 하나). 숫자는 그 순간 화면 값 52
+    expect(calls(spy)).toEqual([tick('영상', 52)]);
     spy.mockRestore();
   });
 
@@ -786,27 +800,7 @@ describe('25% 낭독(patterns.md P-9)', () => {
     spy.mockRestore();
   });
 
-  it('포커스가 행 자체에 있으면 틱은 읽지 않는다(행 이름이 같은 문장으로 바뀐다)', async () => {
-    const spy = vi.spyOn(announcer, 'say').mockImplementation(() => {});
-    const row = document.createElement('div');
-    row.setAttribute('data-job-id', '1');
-    row.tabIndex = 0;
-    document.body.append(row);
-    row.focus();
-    const { send } = await running();
-    send({ type: 'progress', id: 1, progress: at(25) });
-    expect(spy).not.toHaveBeenCalled();
-    // 기준은 올라가 있으므로 포커스를 떠난 뒤에도 같은 단위를 다시 읽지 않는다
-    row.blur();
-    send({ type: 'progress', id: 1, progress: at(30) });
-    expect(spy).not.toHaveBeenCalled();
-    send({ type: 'progress', id: 1, progress: at(50) });
-    expect(calls(spy)).toEqual([tick('영상', 50)]);
-    row.remove();
-    spy.mockRestore();
-  });
-
-  it('포커스가 행 안의 버튼에 있으면 틱을 읽는다(바뀌는 것은 조상 행의 이름뿐이라 보조 기술이 알리지 않는다)', async () => {
+  it('포커스가 행 자체에 있어도 틱을 읽는다(행 이름에 퍼센트가 없어 이름이 바뀌지 않는다, DC-57)', async () => {
     const spy = vi.spyOn(announcer, 'say').mockImplementation(() => {});
     const row = document.createElement('article');
     row.setAttribute('data-job-id', '1');
@@ -814,19 +808,13 @@ describe('25% 낭독(patterns.md P-9)', () => {
     const btn = document.createElement('button');
     row.append(btn);
     document.body.append(row);
-    btn.focus();
+    row.focus();
     const { send } = await running();
     send({ type: 'progress', id: 1, progress: at(25) });
     expect(calls(spy)).toEqual([tick('영상', 25)]);
-    // 행 자체로 옮기면 그다음 단위는 행 이름이 대신 알린다
-    spy.mockClear();
-    row.focus();
-    send({ type: 'progress', id: 1, progress: at(50) });
-    expect(spy).not.toHaveBeenCalled();
-    // 다시 버튼으로 와도 행 이름으로 이미 알린 50은 다시 읽지 않는다
     btn.focus();
-    send({ type: 'progress', id: 1, progress: at(55) });
-    expect(spy).not.toHaveBeenCalled();
+    send({ type: 'progress', id: 1, progress: at(51) });
+    expect(calls(spy)).toEqual([tick('영상', 25), tick('영상', 51)]);
     row.remove();
     spy.mockRestore();
   });
@@ -913,7 +901,7 @@ describe('키보드로 지운 되돌리기 토스트는 닫을 때까지 둔다(
     expect(api.removeJob).toHaveBeenCalledExactlyOnceWith(1);
   });
 
-  it('키보드로 연달아 지워도 첫 삭제가 먼저 확정되지 않고, undoLatest는 나중 것부터 되돌린다', async () => {
+  it('키보드로 연달아 지워도 첫 삭제가 먼저 확정되지 않고, undoLatest는 보이는 것(먼저 지운 것)을 되돌린다(T08.9)', async () => {
     vi.useFakeTimers();
     const s = await loaded([job(1, { status: 'completed' }), job(2, { status: 'completed' })]);
     setInputModality('keyboard');
@@ -922,8 +910,8 @@ describe('키보드로 지운 되돌리기 토스트는 닫을 때까지 둔다(
     vi.advanceTimersByTime(TOAST_MS * 3);
     expect(api.removeJob).not.toHaveBeenCalled();
     expect(toasts.undoLatest()).toBe(true);
-    expect(s.hidden.has(2)).toBe(false);
-    expect(s.hidden.has(1)).toBe(true);
+    expect(s.hidden.has(1)).toBe(false);
+    expect(s.hidden.has(2)).toBe(true);
     expect(toasts.current?.message).toBe(t('toast.removed'));
     expect(api.removeJob).not.toHaveBeenCalled();
   });

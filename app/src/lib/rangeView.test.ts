@@ -420,6 +420,18 @@ describe('visibleTicks (눈금 글자가 트랙 오른쪽 밖으로 나가지 �
     expect(got).not.toContain(600);
     expect(got).toContain(480);
   });
+  it('글자 폭을 넘기면(큰 글자) 그 폭으로 자르고 칸도 글자 폭 + 24 이상으로 넓힌다, 상수 이하면 기본과 같다(Y4)', () => {
+    const view = fullView(5400);
+    expect(ticks(view, 860, TICK_LABEL_PX)).toEqual(ticks(view, 860));
+    expect(visibleTicks(view, 860, TICK_LABEL_PX)).toEqual(visibleTicks(view, 860));
+    const wide = 104;
+    const t = ticks(view, 300, wide);
+    for (let i = 1; i < t.length; i++) expect(((t[i] - t[i - 1]) / view.span) * 300).toBeGreaterThanOrEqual(wide + 24);
+    expect(t.length).toBeLessThan(ticks(view, 300).length);
+    const vis = visibleTicks(view, 300, wide);
+    for (const x of vis) expect((x / view.span) * 300 + wide).toBeLessThanOrEqual(300);
+    expect(vis).toEqual(t.filter((x) => (x / view.span) * 300 + wide <= 300));
+  });
   it('폭이 모자라 하나도 못 들어가면 빈 배열이고, 폭 0이면 빈 배열이다', () => {
     expect(visibleTicks(v(0, 600), 0)).toEqual([]);
     expect(visibleTicks(v(1, 20), 50)).toEqual([]);

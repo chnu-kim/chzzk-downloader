@@ -17,8 +17,8 @@
 <div role="group" aria-label={t('url.clipboard.title')}>
   <Notice
     variant="inline"
-    tone="neutral"
-    icon="clipboard-paste"
+    tone="info"
+    glyph="clipboard-paste"
     actions={[{ id: 'load', label: t('common.load'), onclick: onload }]}
     onclose={ondismiss}
   >

@@ -136,7 +136,7 @@ OKLCH로 설계하고 sRGB hex로 커밋한다(brief §6.1-3, `G-ENGINE-R4`). he
 
 ### 2.4 대비 계산값
 
-편집 때 쓴 대조 스크립트(단계 (a)에서 `scripts/design/contrast.mjs`)가 WCAG 2.x 상대 휘도로 계산했다(라이트 52쌍·다크 52쌍 판정 모두 PASS, 테마마다 참고값 4행. 바탕 이름 `a+b`는 알파 색 b를 a 위에 합성한 불투명 색이다). `design-tokens` DT8은 같은 쌍 목록을 `design/tokens/contrast.tokens.json`에서 읽어 다시 계산한다. 쌍 목록을 줄이는 변경은 ADR이 필요하다.
+편집 때 쓴 대조 스크립트(단계 (a)에서 `scripts/design/contrast.mjs`)가 WCAG 2.x 상대 휘도로 계산했다(라이트 54쌍·다크 54쌍 판정 모두 PASS, 테마마다 참고값 4행. 바탕 이름 `a+b`는 알파 색 b를 a 위에 합성한 불투명 색이다). `design-tokens` DT8은 같은 쌍 목록을 `design/tokens/contrast.tokens.json`에서 읽어 다시 계산한다. 쌍 목록을 줄이는 변경은 ADR이 필요하다.
 
 주석:
 - 채움 `--accent`·`--danger`를 **상태 표시**(진행 채움·스위치 트랙)로 쓰는 바탕은 `bg`·`surface`·`track`뿐이다. `surface-2`·`raised`·`accent-soft` 위의 작은 표시(라디오 점·선택 ✓)는 `--accent-ink`로 그린다(다크 `accent / surface-2` 2.48, `/ raised` 2.76이라 3:1 미달). 강제 `design-gallery`(forced·다크 axe) + `R1`.
@@ -144,6 +144,7 @@ OKLCH로 설계하고 sRGB hex로 커밋한다(brief §6.1-3, `G-ENGINE-R4`). he
 - 선택된 라디오의 상태 표시는 점(`--accent-ink`) ↔ 안쪽 고리(`--surface`)다(라이트 6.18·다크 6.11, `accent-ink / surface` 행). 고리 바깥 테두리 ↔ `--accent-soft` 면은 윤곽이라 요구가 없다.
 - 눌림 면(`--surface-pressed`) 위에는 `--fg` 글자와 `--fg-muted` 아이콘만 놓인다(위험 톤의 눌림 면은 `--danger-soft`라 기존 쌍이 덮는다).
 - 구간 편집 타임라인(`receive/EditorTimeline.svelte`, D67, 이전 구간 막대 D65를 대체)의 손잡이·띠는 `--accent-ink`다(`--accent`는 다크 회색 트랙 위 3:1 미달). 트랙 면 `surface-pressed`·`surface-2`와 그 위 흐림(`surface-pressed+range-dim`·`surface-2+range-dim`) 위에서 모두 3:1이다. 손잡이 테두리·그립 `--surface`는 `accent-ink` 면 위 3:1 쌍이다. 지금 위치선 `--fg`는 트랙·흐림 위 쌍이 판정하고, 띠 위 2px 교차점과 손잡이 위에는 쌍을 요구하지 않는다(라이트 2.79·다크 1.89라 3:1에 못 미친다): 선은 손잡이보다 아래에 그려 겹치지 않고, 띠 줄(2px 높이)은 선이 가로지르는 장식 경계라 선의 식별은 트랙 위 대비와 눈금 줄 위 머리(12×8) 모양이 맡는다(WCAG 1.4.1: 색만이 아니다). 손잡이 눌림 면 `--accent-pressed`는 다크에서 `--surface` 위 2.29라 눌린 순간의 대비가 3:1 아래다. 눌림은 포인터를 쥔 동안만의 일시 상태이고 위치는 모양·테두리로 남으므로 참고값 행으로만 적는다.
+- Notice 아이콘(DC-16, ADR-0056)은 톤마다 정해진 색이 면 위 3:1 이상이어야 한다(WCAG 1.4.11). 쌍 목록은 `scripts/design/tokens.mjs` `NOTICE_ICON_PAIRS`이고, 판정 목록에서 빠지거나 최소가 3보다 낮으면 `design-tokens`가 모델 오류로 멈춘다(T16.5).
 - `--fg-disabled`는 1.4.3 비활성 예외라 참고값만 적었다. 면 단계(`surface / bg`, `surface-2 / surface`)는 장식이고 의미를 싣지 않는다.
 
 #### 라이트
@@ -192,6 +193,8 @@ OKLCH로 설계하고 sRGB hex로 커밋한다(brief §6.1-3, `G-ENGINE-R4`). he
 | `--danger` #C51E21 | `--track` #E8E8E8 | 4.79 | 3 | PASS | 실패 채움/트랙 |
 | `--accent-ink` #085DC7 | `--danger-soft` #FFE7E4 | 5.23 | 4.5 | PASS | 글자(면 위) |
 | `--accent-ink` #085DC7 | `--warning-soft` #FFF0D4 | 5.49 | 4.5 | PASS | 글자(면 위) |
+| `--warning-ink` #945500 | `--danger-soft` #FFE7E4 | 5.00 | 3 | PASS | 아이콘(다른 톤 Notice 안 동작 결과, DC-35) |
+| `--danger-ink` #BE2323 | `--warning-soft` #FFF0D4 | 5.40 | 3 | PASS | 아이콘(다른 톤 Notice 안 동작 결과, DC-35) |
 | `--fg` #1B1B1B | `--surface-pressed` #DBDBDB | 12.44 | 4.5 | PASS | 글자(눌림 면) |
 | `--fg-muted` #5D5D5D | `--surface-pressed` #DBDBDB | 4.76 | 3 | PASS | 아이콘(눌림 면) |
 | `--border-strong` #808080 | `--track` #E8E8E8 | 3.22 | 3 | PASS | 일시정지 채움/트랙 |
@@ -256,6 +259,8 @@ separator `rgba(0,0,0,.10)` 합성값: bg 위 `#DBDBDB`(1.25:1), surface 위 `#E
 | `--danger` #CC3430 | `--track` #1F1F1F | 3.22 | 3 | PASS | 실패 채움/트랙 |
 | `--accent-ink` #70ADFB | `--danger-soft` #502824 | 5.42 | 4.5 | PASS | 글자(면 위) |
 | `--accent-ink` #70ADFB | `--warning-soft` #433215 | 5.31 | 4.5 | PASS | 글자(면 위) |
+| `--warning-ink` #E8AA4E | `--danger-soft` #502824 | 6.16 | 3 | PASS | 아이콘(다른 톤 Notice 안 동작 결과, DC-35) |
+| `--danger-ink` #FA8880 | `--warning-soft` #433215 | 5.22 | 3 | PASS | 아이콘(다른 톤 Notice 안 동작 결과, DC-35) |
 | `--fg` #E8E8E8 | `--surface-pressed` #484848 | 7.46 | 4.5 | PASS | 글자(눌림 면) |
 | `--fg-muted` #A4A4A4 | `--surface-pressed` #484848 | 3.67 | 3 | PASS | 아이콘(눌림 면) |
 | `--border-strong` #868686 | `--track` #1F1F1F | 4.53 | 3 | PASS | 일시정지 채움/트랙 |
@@ -299,14 +304,15 @@ macOS "대비 증가"와 GNOME 고대비는 `forced-colors`가 아니라 이 쿼
 |---|---|---|
 | `--bg` `--surface` `--surface-2` `--raised` `--track` | `Canvas` | 면 단계가 사라지므로 아래 경계 규칙이 위계를 대신한다 |
 | `--fg` `--fg-muted` | `CanvasText` | 보조 글자도 `CanvasText`다. `GrayText`를 보조 글자에 쓰지 않는다(R-OS-4) |
-| `--fg-disabled` | `GrayText` | 비활성에만 |
+| `--fg-disabled` | `GrayText` | 비활성에만. 막힌 단추·칸·선택지는 경계(테두리·윤곽)도 `GrayText`다(DC-13 ④) |
 | `--separator` `--border-strong` | `CanvasText` | 모든 경계가 같은 색이 된다 |
-| `--accent`(채움) + `--on-accent` | `Highlight` + `HighlightText` | 주 버튼·스위치 켜짐·진행 채움 |
+| `--accent`(채움) + `--on-accent` | `Highlight` + `HighlightText` | 주 버튼·토글 켜짐·스위치 켜짐·진행 채움. `Highlight` 면 위 글자는 받침(Canvas 사각형)을 피하려 라벨 상자만 `forced-color-adjust: none` + `color: inherit`(DC-11 ①, ADR-0055). forced 블록 안 색 값은 시스템 색 키워드만(`design-lint` DL16) |
 | `--accent-soft`(선택 행) | `Highlight` 면 + `HighlightText` 글자, 또는 `outline: 1px solid Highlight` | 둘 중 하나. components.md가 컴포넌트별로 정한다 |
 | `--accent-ink` 작은 표시 | `CanvasText`(라디오 점·✓), 웹 링크는 `LinkText` | — |
 | `--danger-ink` `--warning-ink` | `CanvasText` | 색이 사라지므로 아이콘 모양(⊗·⚠)과 글자가 뜻을 전한다(§9 은유 표) |
-| `--focus` | UA가 `outline`을 시스템 색으로 그린다 | `outline` 기반이므로 자동으로 살아 있다(D20). box-shadow 링은 사라진다 |
-| `--scrim` | `transparent` | — |
+| 상태 아이콘(문제·경고·정보·성공, Notice·토스트·패널 제목) | 곁 글자와 같은 시스템 색(`CanvasText`·`ButtonText`·`HighlightText`) | 작성자 색을 남기지 않는다. svg는 forced에서 부모 색만 물려받으므로(Chromium `preserve-parent-color`) 톤 색을 단 아이콘은 forced 블록에서 `color: inherit`로 글자 색을 따른다. 같은 아이콘은 놓인 곳과 무관하게 같은 색(DC-12 12.1) |
+| `--focus` | `Highlight`(app.css·ui.css forced 블록이 `outline-color: Highlight`로 명시, 2px·offset 2px) | `outline` 기반이므로 살아 있다(D20). box-shadow 링은 사라진다. 작성자 var 색은 forced에서 강제되므로 시스템 색 키워드로 적는다(DC-11 ②) |
+| `--scrim` | `transparent` | 막을 칠하지 않는다(알파 0). Chromium은 forced에서 배경 알파를 남기므로 `ui.css` forced 블록이 `.scrim { background: transparent }`를 둔다. 대화상자는 네 변 2px `CanvasText`, 뒤는 `inert`(DC-12 12.2) |
 | `--shadow-*` | `none`(자동) | 대신 대화상자·메뉴·토스트에 `2px solid CanvasText` 테두리 |
 | 입력칸·버튼·배지·팝업 | `1px solid CanvasText` 테두리 | 면으로 구분하던 것을 선으로 |
 | 진행 트랙 / 채움 / 일시정지 / 실패 | 트랙 `1px solid CanvasText`, 채움 `Highlight`, 일시정지 채움 `GrayText` + 오른쪽 `2px solid CanvasText` [잠정], 실패 채움 `CanvasText` + ⊗ 아이콘 | 형태 단서(brief §6.6-2, `G-A11Y-OS6`). 일시정지에 `GrayText`를 쓰는 것은 "멈춘 것"이 비활성에 가깝다는 판단이고 `platform.md` §21 M15에서 본다 |
@@ -365,7 +371,7 @@ macOS 텍스트 스타일 표를 그대로 가져왔다(`E-APPLE-02`: 17/22, 15/
 - 최소 글자 크기는 **12px**이다. 11px은 쓰지 않는다(`G-SCALE-7`: Windows 캡션 12와 같은 하한, 100% 배율 Linux가 가장 취약. 강제 `design-tokens` DT5: 모든 `--text-*` ≥ 12, `design-lint` DL5: `font-size` 리터럴 금지). **12px `--fg-muted` 글자 하나만으로 의미를 전하지 않는다**(brief §6.4-3. 리뷰 `R1`). 허용 목록(다른 단서와 겹치거나 보조이기 때문): 그룹 머리의 개수(행이 셀 수 있다), 설정·입력 도움말(라벨이 뜻을 가진다), 붙여넣기 힌트, Worker 표 둘째 줄, kbd, 구간 편집 타임라인의 눈금 글자와 트랙 이름(시각은 손잡이 `aria-valuetext`·시각 칸·조작 줄의 시각이 전하고, 트랙 이름은 `aria-hidden` 장식이라 정보가 아니다, D67). 배지는 글자가 `--fg`이고(§2.3), "가장 좋은 화질" 꼬리표는 13px `--fg-muted`다.
 - 섹션 제목(13/600) < 카드 제목(15) < 화면 제목(17)으로 역전이 없다(`A-VIS-17` 해소).
 - 본문 13은 **[잠정]**이다(사용자 결정 4). 근거는 macOS 기본 13(`E-APPLE-01`), C3 "12~14", 치지직 웹 12~14(비공식). 반례는 데스크톱 수렴 14(bigtech confirmed). **Windows 실기(맑은 고딕 13px 판독, 600 렌더, tnum)에서 작으면 `--text-body`·`--leading-body` 두 줄을 14/18로 바꾼다.** 컨트롤 28은 14/18에서도 상하 5px 여유가 있어 연쇄 변경이 없다. 그 외 토큰은 건드리지 않는다. 확인 방법은 README §6-1.
-- 앱 안 "글자 크기" 설정(D28)은 `:root[data-text-scale]`가 글자·행간 토큰만 재정의한다. 컨트롤 높이는 `min-height`라 따라 늘어난다(g-input: 크기 토큰은 글자와 분리).
+- 앱 안 "글자 크기" 설정(D28)은 `:root[data-text-scale]`가 글자·행간 토큰과 **글자를 품은 컨트롤과 그 옆 아이콘·표시의 크기 토큰 열 개**(`--control-h-sm`·`--control-h`·`--icon-sm`·`--icon-md`·`--radio-size`·`--switch-w`·`--switch-h`·`--switch-knob`·`--badge-h`·`--pct-w`)를 재정의한다(DC-86, ADR-0047. 옛 "글자·행간만"은 큰 글자에서 컨트롤·아이콘이 그대로라 1.4.4 "controls and containers must also resize"를 어겼다). `--toolbar-h`·`--row-h`·`--control-h-lg`·`--hit-min`은 배율을 따르지 않고, 툴바·행은 `height`가 아니라 `min-height`로 써서 내용을 따라 늘어난다(자리표시 `.skeleton-row`만 `height`).
 
 | `data-text-scale` | caption | body | title | display | read | 근거 |
 |---|---|---|---|---|---|---|
@@ -373,7 +379,7 @@ macOS 텍스트 스타일 표를 그대로 가져왔다(`E-APPLE-02`: 17/22, 15/
 | `large` | 16/20 | 17/22 | 20/26 | 22/28 | 26 | ×1.3 [잠정] |
 | `x-large` | 24/30 | 26/34 | 30/38 | 34/44 | 40 | ×2.0 = WCAG 1.4.4 200%(`E-APPLE-08`) [잠정]. 720×520에서 리플로우가 깨지지 않아야 한다(`design-gallery` x-large 스냅) |
 
-유도 규칙(생성기가 계산하고 원천에는 기본값과 배율 1.3·2.0만 둔다. 그래서 `--text-body`를 14로 바꾸면 이 블록도 따라온다, README D11): 크기 = round(기본 × 배율), 행간 = 크기 × 1.25 이상인 가장 작은 짝수, 읽기 행간 = round(20 × 배율). 강제 `design-tokens` DT11(블록 값이 이 식과 같다).
+유도 규칙(생성기가 계산하고 원천에는 기본값과 배율 1.3·2.0만 둔다. 그래서 `--text-body`를 14로 바꾸면 이 블록도 따라온다, README D11): 크기 = round(기본 × 배율), 행간 = 크기 × 1.25 이상인 가장 작은 짝수, 읽기 행간 = round(20 × 배율). 배율을 따르는 크기 토큰(원천 `size.tokens.json`의 확장 키 `textScale: true`)은 기본 × 배율에 가장 가까운 짝수 px다(아래 §5.1 표). 터치 블록과 겹치면 실제 값 = max(터치 값, 배율 값)이고, 배율 값이 큰 것만 생성기가 coarse 블록 뒤 `text-scale-coarse` 절에 다시 쓴다. 강제 `design-tokens` DT11(블록 값이 이 식과 같고, 캐스케이드 결과가 배율·터치 네 조합에서 max 규칙과 같다).
 
 ### 3.3 Worker 읽기 척도
 
@@ -410,6 +416,7 @@ macOS 텍스트 스타일 표를 그대로 가져왔다(`E-APPLE-02`: 17/22, 15/
 | 경로 | `overflow-wrap: anywhere` + 가운데 말줄임은 JS(`g-save`) | brief §6.12-2 | copy/format 테스트 |
 | 해시·코드 | `word-break: break-all` | brief §6.4-5 | — |
 | 한 줄 말줄임 유틸 | `.ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }`(`app.css`·`site.css`에만) + 전체 제목에 닿는 키보드 경로(작업 행은 2줄 `-webkit-line-clamp`, `patterns.md` §14.3) | brief §6.4-5·§6.11-4 | `design-lint`: `title=` 허용 목록(`G-INPUT-IN2`) |
+| 두 줄 제한 유틸 | `.clamp-2`(`app.css`, `-webkit-line-clamp: 2`). 글자 크기 크게·아주 크게(`:root[data-text-scale]`)에서는 줄 제한을 풀고(`display: block`) `title` 툴팁을 달지 않는다. 카드 제목이 쓴다(DC-86 86-4, ADR-0048) | DC-86, rb-X-03(200%에서 잘림은 1.4.4 실패) | 하네스 `clip/clamp`(추가 예정) |
 | 고정 폭에 글자 폭 맞추기 | 하지 않는다. Chromium·WebKit 줄 수가 다를 수 있고 Linux 100%는 폭이 정수 반올림된다 | `E-KO-A6`, g-scale | 리뷰 `R1`(720 스크린샷) |
 | `line-height` | `var(--leading-*)`만. `normal`·비율 리터럴 금지 | `E-KO-B7`, `E-DESK-E33` | `design-lint` |
 | 외부 문자열 | `<bdi>` 격리, `cleanDisplayText` 한 곳, `{@html}` 금지 | g-ugt §5·§7 | `design-lint`(`{@html}` 0개) + `frontend` 단위 테스트 |
@@ -465,6 +472,20 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 | `--toolbar-h` | **44px** | 44px | 앱 툴바(네이티브 타이틀바 아래) | [취향] A. Windows 타이틀바 32·검색 포함 48 사이 |
 | `--hit-min` | **24px** | 40px | 모든 대화형 요소의 최소 폭·높이 | WCAG 2.5.8 AA |
 
+글자 크기 설정(§3.2)에서는 배율을 따른다(가장 가까운 짝수, [계산]은 이 규칙을 적용한 값):
+
+| 토큰 | 기본 | 크게 ×1.3 | 아주 크게 ×2.0 | 터치 | 터치 + 크게 | 터치 + 아주 크게 |
+|---|---|---|---|---|---|---|
+| `--control-h-sm` | 24 | 32 | 48 | 40 | 40 | 48 |
+| `--control-h` | 28 | 36 | 56 | 40 | 40 | 56 |
+| `--icon-sm` · `--icon-md` | 16 · 20 | 20 · 26 | 32 · 40 | 16 · 20 | 20 · 26 | 32 · 40 |
+| `--radio-size` | 16 | 20 | 32 | 16 | 20 | 32 |
+| `--switch-w` · `--switch-h` · `--switch-knob` | 54 · 24 · 20 | 70 · 32 · 26 | 108 · 48 · 40 | 같음 | 70 · 32 · 26 | 108 · 48 · 40 |
+| `--badge-h` | 18 | 24 | 36 | 18 | 24 | 36 |
+| `--pct-w` | 40 | 52 | 80 | 40 | 52 | 80 |
+
+글자를 품은 컨트롤(`.btn`·입력칸 `.field`·`.field-wrap`·`.select`)의 위아래 여백은 리터럴이 아니라 높이 토큰에서 만든다: `padding-block: calc((높이 토큰 - 행간 토큰) / 4)`(DC-86 86-2, `design-lint` DL15). 한 줄일 때 높이는 `min-height`가 정하고 글자는 가운데라 잉크-테두리 여백은 (높이 − 2 − 행간) / 2 + 반행간이다(기본 28에서 5 + α). 여백은 글자가 높이를 넘어 줄이 늘 때의 바닥이다. 나누기 4인 이유는 §12-30.
+
 터치 값은 `tokens.css`의 `@media (any-pointer: coarse)` 블록 **한 곳**에만 있다(`G-INPUT-IN5`·`G-INPUT-IN6`: `hover: none`·`pointer: coarse` 분기 금지, 시작 때 JS 판정 금지). 강제 `design-tokens`(coarse 블록 존재·값) + `design-lint`(컴포넌트 CSS 안 `@media (pointer`·`hover` 금지) + `design-gallery`(`availablePointerTypes` 흉내로 40·44 검사).
 
 ### 5.2 그 밖의 크기
@@ -475,10 +496,10 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 | `--switch-w` / `--switch-h` / `--switch-knob` | 54px / 24px / 20px | AppKit regular 스위치 54×24(`E-APPLE-19` 실측). 높이 24로 2.5.8 충족 |
 | `--radio-size` | 16px | AppKit regular 라디오·체크박스 16(확정 19) |
 | `--progress-h` | 6px | **[취향]**(A). AppKit 막대 상자 20 안의 실제 두께를 재지 않았다. 다크 720에서 트랙과 채움 구분(B의 4px은 가늘다, `J-F-B8`). 확인: 첫 시험 때 D62 "진행을 읽는가" |
-| `--badge-h` | 18px | 캡션 행간 16 + 상하 1. 종류 배지·"19"·kbd. `min-height`라 큰 글자에서 늘어난다 |
+| `--badge-h` | 18px | 캡션 행간 16 + 상하 1. 종류 배지·"19"·kbd. 글자 크기 설정에서 배율을 따른다(§5.1 표) |
 | `--dialog-w` | 440px | **[취향]**(A, ADR-0009). 대화상자와 로그인 패널. 720 창에서 좌우 140(열 안쪽 680 기준 120) |
-| `--label-w` | 80px | 카드 폼(FieldRow)의 라벨 열 폭 **[취향]**(A, ADR-0009). 4글자 라벨 + 여유. 좁은 레이아웃에서는 1열이라 쓰이지 않는다 |
-| `--pct-w` | 40px | 작업 행 퍼센트 칸 폭 **[취향]**(A, ADR-0009). "100%" 네 글자 tabular 13px이 글꼴마다 달라 토큰으로 고정한다 |
+| `--label-w` | 80px | Worker 관리 페이지의 라벨 열 폭 **[취향]**(A, ADR-0009). 앱 카드 폼(FieldRow)은 UI 개편 DC-21 21-1로 라벨이 늘 위라 쓰지 않는다(ADR-0051). 토큰은 Worker `site.css`가 쓰므로 남긴다 |
+| `--pct-w` | 40px | 작업 행 퍼센트 칸 폭 **[취향]**(A, ADR-0009). "100%" 네 글자 tabular 13px이 글꼴마다 달라 토큰으로 고정한다. 글자 크기 설정에서 52·80(§5.1 표, DC-86 86-3)이고 칸 안 글자는 한 줄(`white-space: nowrap`)이다 |
 | `--timeline-label-w` / `--timeline-lane-h` / `--timeline-lane-sm-h` | 64px / 48px / 32px | 구간 편집 타임라인의 이름 칸 폭, 영상 트랙·소리 트랙 높이 **[잠정]**(D67). 이름 칸은 좁은 레이아웃에서 접힌다(트랙 이름은 장식) |
 | `--timeline-handle-w` / `--timeline-band-w` | 12px / 2px | 손잡이의 보이는 폭(누름 폭은 `--hit-min`), 구간 띠 두께 **[잠정]**(D67). 대비 증가에서는 띠가 ×1.5(3px)로 굵어진다(`--range-dim`의 α는 그대로) |
 | `--control-h-xl` / `--site-header-h` | 48px / 56px | 웹 전용(ADR-0036): 랜딩 히어로 주 버튼 하나, 웹 머리글 최소 높이 |
@@ -523,7 +544,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 | 눌림·채움 `--surface-2` | `#E8E8E8` | `#3A3A3A` | — |
 | 떠 있는 것 `--raised` | `#FFFFFF` | `#333333` | 그림자(§6.4). 다크는 안쪽 1px 흰 α.08~.10 선이 경계 |
 
-다크 계단은 L 0.24 → 0.29 → 0.32 → 0.35다(간격 0.03~0.05). 흰 면 = "만질 수 있는 것"이므로 입력칸·버튼은 bg 위에 직접 놓지 않고 `--surface` 면 위에 둔다(`A-DRIFT-D2`). 반투명·블러는 쓰지 않는다. `prefers-reduced-transparency`가 WebKit에 없다(`E-APPLE-14`. 강제 `design-lint`: `backdrop-filter` 0개).
+다크 계단은 L 0.24 → 0.29 → 0.32 → 0.35다(간격 0.03~0.05). 흰 면 = "만질 수 있는 것"이므로 입력칸·버튼은 bg 위에 직접 놓지 않고 `--surface` 면 위에 둔다(`A-DRIFT-D2`). 반투명·블러는 쓰지 않는다(예외: 끌어 놓기 덮개의 단색 막 하나, 흐림 없음, ADR-0061). `prefers-reduced-transparency`가 WebKit에 없다(`E-APPLE-14`. 강제 `design-lint`: `backdrop-filter` 0개).
 
 ### 6.4 그림자(떠 있는 것만)
 
@@ -545,7 +566,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 
 | 토큰 | 값 | 쓰는 곳 | 근거 |
 |---|---|---|---|
-| `--motion-fast` | 100ms | 눌림·호버 채움, 스위치 손잡이 | NN/g 단순 피드백 약 100(`E-KO-B2`) |
+| `--motion-fast` | 100ms | 눌림·호버 채움, 스위치 손잡이, 끌어 놓기 덮개 등장·퇴장(불투명도만, 줄이기 설정에서도 같다, ADR-0061) | NN/g 단순 피드백 약 100(`E-KO-B2`) |
 | `--motion-base` | 200ms | 메뉴·토스트 등장, 토스트 퇴장(`--ease-in`), 대화상자 퇴장 | NN/g 큰 변화 200~300, 퇴장 ≤ 등장. 메뉴 퇴장은 즉시(전환 없음) |
 | `--motion-slow` | 300ms | 대화상자 등장(scrim opacity + 상자 scale .98→1) | 팝업 300 / 퇴장 200~250(confirmed) |
 | `--ease-out` | `cubic-bezier(.2, 0, 0, 1)` | 등장 | 등장 ease-out(NN/g), Fluent decelerateMid = M3 standard-decelerate(confirmed) |
@@ -709,6 +730,8 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 27. **§14 상수의 코드 자리.** "파일" 칸에 `timing.ts`가 있는 행은 `app/src/lib/timing.ts`로, `Rust`(뒤에 `(`가 붙지 않은 것)가 있는 행은 `crates/shell/src/consts.rs`(`pub mod consts`의 `pub const`라 dead_code 경고가 없다)로 간다. `Rust(core)`·`Rust(core naming)`·`Rust(v1.1)`·ratchet·Worker 단독 행은 DT15 대상 밖이다. `PENDING_STUCK_REMAINING_SECS`는 `timing.ts`로 옮기고 `auth.ts`가 import해 같은 이름으로 다시 export한다(`auth.test.ts`가 `./auth`에서 import한다). 상수는 아직 어디서도 읽지 않는다. 적용 단계 (a).
 28. **(c) 좁은 레이아웃의 대상 범위.** `app/src/styles/layout.css`는 같은 선언을 `@media (max-width: 599px)`와 `:root[data-text-scale="x-large"]` 두 블록에 쓴다(DL13이 두 블록의 선택자·선언 동일성을 본다). 대상은 `ui.css`의 클래스뿐이다: `.fieldrow` 1열(라벨이 컨트롤 위로)·`.fieldrow-actions`·`.fieldrow-help`, 빈 상태 `.empty > .steps` 세로, 카드 바닥 `.card-footer` 줄 바꿈. 기능 컴포넌트는 폭 미디어 쿼리를 쓰지 않고 `flex-wrap`·`min-width: 0`으로 접는다. `main.ts`가 `ui.css` 다음에 import한다. 폭 쿼리는 이 파일과 `tokens.css`·Worker `site.css`에만 있다(§8).
 29. **(c) 18·25의 legacy 별칭 블록을 지웠다.** 옛 토큰 이름이 `app/src`에서 0개가 되어 `legacy` 절과 `scripts/design/legacy.mjs`가 사라졌고 `tokens.css`에는 `legacy` 절 표지가 없다(governance §12 (c) 8). `--pct-w`(작업 행 퍼센트 칸)와 `--z-sticky`(입력줄)는 사용처가 생겨 DT3·DT13 허용 항목이 사라졌다.
+30. **글자 크기 설정이 컨트롤·아이콘 크기 토큰 열 개를 배율에서 유도한다**(UI 개편 M1, DC-86, ADR-0047). 원천은 `size.tokens.json`의 확장 키 `textScale: true`(size 파일 px 치수에만, 생성기 검사)이고 값은 가장 가까운 짝수다. 터치와 겹치는 둘(`--control-h-sm`·`--control-h`)은 max 규칙을 앱 전용 절 `text-scale-coarse`(coarse 뒤, `:where` 특이도 유지)로 만든다. coarse 절 자체를 고치면 Worker와 바이트가 같아야 하는 공통 절이 달라지므로 따로 둔다. 컨트롤 위아래 여백 `calc((높이 - 행간) / 4)`의 나누기 4는 고른 값이다: 정확한 `(높이 - 행간) / 2 - 1px`(테두리)는 DL11(`calc(… - 1px)` 금지)에 걸리고, 테두리를 빼지 않은 `/ 2`는 기본 단추를 30px로 키워 86-5(기본 컨트롤 28 유지)를 어긴다. `/ 4`는 모든 조합(기본·크게·아주 크게 × 마우스·터치, sm 포함)에서 한 줄 높이가 `min-height` 그대로다(높이 − 행간 ≥ 8). 새 `padding-block` 토큰은 만들지 않는다(DC-86 기각안).
+31. **좁은 레이아웃은 고정 줄을 풀고 툴바는 한 줄로 남긴다**(UI 개편 Y4, 30의 후속). 30이 컨트롤을 56px로 키우자 아주 크게 320×231에서 툴바(앱 이름이 한 글자씩 세로로 쌓임)·주소 입력줄·카드 바닥 줄이 높이를 다 먹었다. `layout.css` 두 블록에 `.urlbar`·`.card-footer` `position: static`, `.fullsheet` `overflow: auto`(구간 편집 화면은 몸통 대신 레이어가 머리째 스크롤), `.fieldrow-actions` `flex-wrap: wrap`. 이를 위해 `.urlbar` 모양을 `UrlBar.svelte`에서 `ui.css`로 옮겼다(layout.css는 ui.css 클래스만 고친다). 툴바는 모든 레이아웃에서 `.toolbar > .col`·`.toolbar-end` `min-width: 0`, `.app-name` 말줄임(줄 우선, 창 제목 줄에 같은 이름), 계정 메뉴 글자 `.menu-text` 말줄임, `.toolbar-title` `flex: none`. 대화상자 층 `.scrim`에 `grid-template: minmax(0, 1fr) / minmax(0, 1fr)`(auto 칸이 내용 폭으로 늘어 `max-width`가 창이 아닌 칸에 풀리던 DF-X01 원인). `.select` 폭 하한 `calc(2 * (var(--space-8) + var(--icon-sm)) + var(--space-4))`(커진 화살표가 한 글자 값 상자의 가운데를 덮지 않게, 기본 52). 좁은 레이아웃의 대화상자는 `.dialog` `overflow-y: auto`·`.dialog-body` `flex: none`으로 상자 전체가 스크롤된다(아주 크게 320×231에서 두세 줄 제목 + 두 줄 단추가 상자 높이를 넘어 본문이 0이 되고 주 단추가 상자 밖에 잘렸다), 버튼 줄(`.actions`·`.notice-actions`) 단추는 라벨이 줄 폭보다 길 때만 `white-space: normal`로 줄을 바꾼다(`.notice-help > .btn`과 같은 예외). `--p`는 `app.css`에서 `@property --p { inherits: false }`로 등록해 요소 하나의 값으로만 쓴다(`.main`이 토스트 높이를 받아 포커스 여백에 쓴다). 구간 편집 타임라인 눈금은 간격 상수(80·56) 대신 잰 눈금 글자 폭으로 칸(글자 폭 + 24 이상)과 오른쪽 끝 자르기를 정한다(`--text-caption`이 글자 크기 설정을 따라 커져 아주 크게에서 눈금 글자가 겹쳤다, 기본 글자 크기는 그대로). 높이 520·기본 글자의 고정 줄은 그대로다(§8 "520 높이" 행). 근거: WCAG 1.4.10 Understanding "It is strongly suggested that at smaller viewport sizes that such components are modified to have static positioning", Apple HIG Toolbars "Items on the trailing edge remain visible at all window sizes", 낮은 창 실물은 모두 머리 한 줄만 고정.
 
 ---
 
@@ -846,10 +869,14 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 :root:where([data-text-scale="large"]) {
   --text-caption: 16px; --leading-caption: 20px; --text-body: 17px; --leading-body: 22px;
   --text-title: 20px; --leading-title: 26px; --text-display: 22px; --leading-display: 28px; --leading-read: 26px;
+  --control-h-sm: 32px; --control-h: 36px; --icon-sm: 20px; --icon-md: 26px;
+  --switch-w: 70px; --switch-h: 32px; --switch-knob: 26px; --radio-size: 20px; --badge-h: 24px; --pct-w: 52px;
 }
 :root:where([data-text-scale="x-large"]) {
   --text-caption: 24px; --leading-caption: 30px; --text-body: 26px; --leading-body: 34px;
   --text-title: 30px; --leading-title: 38px; --text-display: 34px; --leading-display: 44px; --leading-read: 40px;
+  --control-h-sm: 48px; --control-h: 56px; --icon-sm: 32px; --icon-md: 40px;
+  --switch-w: 108px; --switch-h: 48px; --switch-knob: 40px; --radio-size: 32px; --badge-h: 36px; --pct-w: 80px;
 }
 
 /* 대비 증가. 다크 블록 뒤라 다크에서도 이긴다 */
@@ -862,13 +889,18 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
   :root:where(*) { --control-h-sm: 40px; --control-h: 40px; --control-h-lg: 44px; --row-h: 44px; --hit-min: 40px; }
 }
 
+/* 글자 크기 × 터치(앱 생성물에만): 둘 다 바꾸는 토큰은 큰 값. coarse 뒤라 같은 특이도에서 이긴다(§5.1) */
+@media (any-pointer: coarse) {
+  :root:where([data-text-scale="x-large"]) { --control-h-sm: 48px; --control-h: 56px; }
+}
+
 /* 움직임 줄이기: 이동·크기는 1ms, 눌림 피드백·불투명도·스피너 토큰은 남긴다(스피너는 ui.css가 animation: none) */
 @media (prefers-reduced-motion: reduce) {
   :root:where(*) { --motion-base: 1ms; --motion-slow: 1ms; --progress-tween: 1ms; }
 }
 ```
 
-`--ref-black-a8: rgba(0, 0, 0, 0.08)`은 그림자 전용 ref이고 위 ref 알파 줄에 함께 생성된다(그림자 토큰이 리터럴 대신 ref를 참조하므로 `--ref-white-a8`도 쓰인다). 웹 전용 토큰(ADR-0036: `--text-section`·`--text-sub`·`--text-lead`·`--text-small`과 짝 행간, `--space-48`·`--space-64`·`--space-96`·`--section-gap`, 셸 폭 여섯, `--control-h-xl`·`--site-header-h`·`--frame-edge`)은 두 생성물의 `:root`에 함께 생기지만 미사용 판정(DT3)은 Worker 소스만 센다(`check-tokens.mjs`의 Worker 전용 이름 목록). `--text-hero`·`--leading-hero`는 reading 블록에서만 정의된다(앱에서는 미정의 토큰이므로 앱 컴포넌트가 쓰면 `design-tokens`가 막는다). 생성기는 reading 블록을 Worker 생성물에만, `data-text-scale` 블록을 앱 생성물에만 포함한다. 그 둘을 뺀 나머지는 두 생성물에서 바이트까지 같다. 단계 (a)의 `/* legacy */` 별칭 블록은 앱 생성물 끝에만 있고 검사에서 뺀다(§12-18).
+`--ref-black-a8: rgba(0, 0, 0, 0.08)`은 그림자 전용 ref이고 위 ref 알파 줄에 함께 생성된다(그림자 토큰이 리터럴 대신 ref를 참조하므로 `--ref-white-a8`도 쓰인다). 웹 전용 토큰(ADR-0036: `--text-section`·`--text-sub`·`--text-lead`·`--text-small`과 짝 행간, `--space-48`·`--space-64`·`--space-96`·`--section-gap`, 셸 폭 여섯, `--control-h-xl`·`--site-header-h`·`--frame-edge`)은 두 생성물의 `:root`에 함께 생기지만 미사용 판정(DT3)은 Worker 소스만 센다(`check-tokens.mjs`의 Worker 전용 이름 목록). `--text-hero`·`--leading-hero`는 reading 블록에서만 정의된다(앱에서는 미정의 토큰이므로 앱 컴포넌트가 쓰면 `design-tokens`가 막는다). 생성기는 reading 블록을 Worker 생성물에만, `data-text-scale` 블록과 글자 크기 × 터치 블록(`text-scale-coarse`)을 앱 생성물에만 포함한다. 그 둘을 뺀 나머지는 두 생성물에서 바이트까지 같다. 단계 (a)의 `/* legacy */` 별칭 블록은 앱 생성물 끝에만 있고 검사에서 뺀다(§12-18).
 
 ---
 
@@ -893,6 +925,7 @@ JS 타이머·Rust 셸이 쓰는 값이다. 이름과 값의 단일 원천은 �
 | `ETA_REFRESH_MS` | 1000 | [취향] | `timing.ts` | 속도·남은 시간 갱신 | D50 |
 | `LOCAL_OFFSET_RESEND_MS` | 60000 | [잠정] | `timing.ts` | 현지 시간대 오프셋을 셸에 다시 보내는 주기(시작·`visibilitychange`와 함께, 시간대별 속도 제한 판정, f7 DC-F7.10) | 근거 없음. 서머타임 전환 뒤 늦어도 이 시간 안에 판정이 맞는다. ADR-0009 묶음(AF-16) |
 | `AUTH_CHECK_TIMEOUT_MS` | 40000 | [잠정] | `timing.ts` + Rust | 로그인 상태 확인 상한(`auth.checking.body`의 `{secs}`) | 현재 코드 값. `patterns.md` §13 |
+| `SPINNER_STOP_MS` | 5000 | 고정 | `timing.ts` | 저절로 시작한 진행 회전(로그인 대기 제목 옆·확인 중)이 멈추는 시간. 멈춘 뒤 3/4 호 모양은 남는다(`components.md` §2.21 `.spinner-still`) | WCAG 2.2 SC 2.2.2(5초 넘게 움직이면 멈춤 수단). UI 개편 DC-83 83-1·DC-84 ⑩, ADR-0305 |
 | `DELEGATION_RECHECK_MIN_GAP_MS` | 300000 | [잠정] | Rust | 맡은 채널 판정 직전 자동 확인 간격(`delegation.md` §9.4) | 근거 없음. ADR-0009 묶음 |
 | `PENDING_STUCK_REMAINING_SECS` | 510 | 기존 코드 | 지금 `app/src/lib/auth.ts`(DT15 대상 밖). 적용 단계 (a)에서 다른 §14 상수와 함께 `timing.ts`로 옮긴다 | 로그인 대기 화면의 stuck 안내·[다시 로그인]이 나오는 남은 시간(10분 기한에서 90초 지남, `patterns.md` §13) | `app.md` 구현 중 변경 65 (라)·66 (나), `worker.md` 88 (바) |
 | `SHOW_DEADLINE_MS` | 1500 | [제안] | Rust | 첫 창 안전장치(`platform.md` §2.2) | `G-LAUNCH-R2`, 실측 뒤 조정 |

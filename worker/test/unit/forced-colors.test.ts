@@ -22,8 +22,10 @@ function forcedBlocks(css: string): string {
 describe("강제 색상", () => {
   const f = forcedBlocks(SITE_CSS);
   it("채움 버튼은 면을 ButtonText로 뒤집지 않는다(글자 받침 때문에 흰 사각형이 된다, K2)", () => {
-    const m = /\.btn-primary,[^{]*\{([^}]*)\}/.exec(f);
-    expect(m).not.toBeNull();
+    // 마지막(=cascade에서 이기는) .btn-primary 묶음 규칙: 앱 공통 ui.css의 Highlight 규칙 뒤에 site.css가 다시 적는다
+    const all = [...f.matchAll(/\.btn-primary,[^{]*\{([^}]*)\}/g)];
+    const m = all.at(-1);
+    expect(m).toBeDefined();
     const body = m?.[1] ?? "";
     expect(body).toContain("background: ButtonFace");
     expect(body).toContain("color: ButtonText");

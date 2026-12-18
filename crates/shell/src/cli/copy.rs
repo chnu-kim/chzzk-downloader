@@ -56,7 +56,7 @@ pub const APP_TITLE: &str = "VOD 클립 다운로더";
 /// `auth.denied.title`
 pub const AUTH_DENIED: &str = "사용 허가가 없는 채널이에요";
 /// `auth.dailyLimit.title`
-pub const AUTH_DAILY_LIMIT: &str = "오늘은 새로 시작할 수 없어요";
+pub const AUTH_DAILY_LIMIT: &str = "오늘은 이 채널로 시작할 수 없어요";
 /// `auth.network.title`
 pub const AUTH_NETWORK: &str = "로그인 서버에 연결하지 못했어요";
 /// `auth.server.title`

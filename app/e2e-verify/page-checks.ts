@@ -3,6 +3,8 @@
 //
 // 판정 근거(WCAG 2.2):
 //   overflow     1.4.10 Reflow — 문서·고정 층·요소가 뷰포트 밖으로 가로로 나가거나, 고정 층이 세로로 잘려 스크롤로도 닿지 않는다
+//   dialog       1.4.10·1.4.4 — 대화상자 안 글자·컨트롤이 상자 밖으로 나가는데 상자가 스크롤되지 않는다(child-outside), 상자 안 스크롤 영역이
+//                내용이 있는데 한 줄도 안 보일 만큼 눌렸다(scroll-collapsed). 아주 크게 320×231 D3 사례(UI 개편 Y4)
 //   one-line     1.4.4 Resize Text·1.4.10 — 한 줄이어야 하는 요소(숫자·퍼센트·버튼 라벨·배지·단축키)가 감기거나 넘치거나 잘린다
 //   forced-text  1.4.3/1.4.11(+ Windows 고대비 계약) — forced-colors에서 글자 색이 글자 받침(backplate = Canvas) 또는 배경과 같아 안 보인다
 //   target-size  2.5.8 Target Size (Minimum) — 24×24 CSS px 하한(간격·인라인 예외를 적용)
@@ -26,7 +28,20 @@ export type CheckId =
   | 'text-inset'
   | 'nontext'
   | 'state'
-  | 'layout';
+  | 'layout'
+  // UI 개편 M2(DC-14·DC-15): 단추 변형·정렬선·링크
+  | 'variant'
+  | 'align'
+  | 'link'
+  // UI 개편 M4(DC-24): 불러오는 중(aria-busy) 구조
+  | 'a11y'
+  // UI 개편 M5: 끌어 놓기 덮개(DC-32), 설정 왕복 복원(DC-06·DC-07), 포커스 잃음(DC-07 ⑤), 떠 있는 시각 표기(DC-05)
+  | 'overlay'
+  | 'flow'
+  | 'focus'
+  | 'time'
+  // UI 개편 M3(DC-16): Notice 톤 아이콘
+  | 'notice';
 
 export interface Finding {
   check: CheckId;
@@ -70,6 +85,8 @@ export interface VF {
   name(el: Element): string;
   staticChecks(opts: { oneLine: string[]; targets: string }): StaticResult;
   focusInfo(): FocusInfo;
+  /** forced 조건: data-vf-st 단추에 상태를 강제한 뒤 T11.2 규칙과 Highlight 면 서명을 본다(forced-states.ts가 부른다) */
+  forcedStateCheck(state: string): { findings: Finding[]; examined: Record<string, number> };
   modal(): string | null;
 }
 
@@ -284,6 +301,14 @@ export function installHelpers(): void {
       const cs = getComputedStyle(el);
       // 의도한 말줄임(foundations §3.5)은 잘림으로 세지 않는다
       if (cs.textOverflow === 'ellipsis') continue;
+      // 글 전체를 품은 안쪽 상자가 말줄임이고 그 상자가 대상 상자 안이면 같은 뜻이다(계정 단추의 .account-text, UI 개편 M5)
+      const inner = [...el.querySelectorAll('*')].find((d) => {
+        const dc = getComputedStyle(d);
+        if (dc.textOverflow !== 'ellipsis' || dc.overflowX === 'visible') return false;
+        const dr = d.getBoundingClientRect();
+        return d.textContent?.trim() === el.textContent?.trim() && dr.left >= er.left - 1 && dr.right <= er.right + 1;
+      });
+      if (inner) continue;
       if (right > er.right + 1 || left < er.left - 1) {
         out.findings.push({ ...base, kind: 'spill', value: `글자 ${left.toFixed(0)}~${right.toFixed(0)} > 상자 ${er.left.toFixed(0)}~${er.right.toFixed(0)}` });
       } else if (cs.overflowX !== 'visible' && el.scrollWidth > el.clientWidth + 1) {
@@ -296,6 +321,8 @@ export function installHelpers(): void {
   // ───────── (c) forced-colors 글자 ─────────
   const forcedText = (out: StaticResult) => {
     if (!matchMedia('(forced-colors: active)').matches) return;
+    // 진행 중인 색 전환(막힘이 막 풀린 [받기]의 Canvas → Highlight 등, --motion-fast)은 끝난 상태로 잰다: 전환 중간 색을 결함으로 잡지 않게
+    for (const an of document.getAnimations()) if (an instanceof CSSTransition) an.finish();
     const canvas = systemColor('Canvas');
     const done = new Set<Element>();
     let n = 0;
@@ -328,6 +355,129 @@ export function installHelpers(): void {
       }
     }
     out.examined['forced-text'] = n;
+    forcedSystemOnly(out);
+    forcedPrimary(out);
+  };
+
+  // (c-2) forced-color-adjust: none인 요소의 색은 시스템 색뿐(DC-11 ① T11.2). 받침을 없애려고 none을 준 라벨 상자 안에
+  // 작성자 토큰 색(--accent-pressed·--surface-2·--focus 등)이 새면 고대비 테마와 무관한 색이 그려진다.
+  // 여기서는 지금 상태(rest·aria-disabled·aria-busy·aria-pressed는 장면·갤러리에 있는 그대로)를 본다.
+  // hover·active·focus-visible은 forced 조건에서 verify.spec이 CDP로 단추마다 강제한 뒤 forcedStateCheck로 같은 규칙을 다시 본다(M2b 리뷰 D4)
+  const SYSTEM_KEYWORDS = ['Canvas', 'CanvasText', 'LinkText', 'VisitedText', 'ActiveText', 'ButtonFace', 'ButtonText', 'ButtonBorder', 'Field', 'FieldText', 'Highlight', 'HighlightText', 'SelectedItem', 'SelectedItemText', 'Mark', 'MarkText', 'GrayText'];
+  /** forced-color-adjust: none 요소 하나의 작성자 색 목록(시스템 색이 아닌 색 속성). 대상이 아니면 null */
+  const systemOnlyBad = (el: Element, sys: Set<string>): string[] | null => {
+    const cs = getComputedStyle(el);
+    if (cs.forcedColorAdjust !== 'none' || !shown(el) || srOnly(el)) return null;
+    const bad: string[] = [];
+    const look = (label: string, v: string, drawn = true) => {
+      if (!drawn) return;
+      const c = rgba(v);
+      if (c[3] < 0.01) return;
+      if (!sys.has(hex(c))) bad.push(`${label} ${hex(c)}`);
+    };
+    look('color', cs.color, !(el instanceof SVGElement));
+    look('background', cs.backgroundColor);
+    const sides: [string, string, string][] = [
+      [cs.borderTopWidth, cs.borderTopStyle, cs.borderTopColor],
+      [cs.borderRightWidth, cs.borderRightStyle, cs.borderRightColor],
+      [cs.borderBottomWidth, cs.borderBottomStyle, cs.borderBottomColor],
+      [cs.borderLeftWidth, cs.borderLeftStyle, cs.borderLeftColor],
+    ];
+    sides.forEach(([w, st, c], k) => look(`border${k}`, c, parseFloat(w) > 0 && st !== 'none' && st !== 'hidden'));
+    look('outline', cs.outlineColor, cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0);
+    if (el instanceof SVGElement) {
+      if (cs.fill !== 'none') look('fill', cs.fill);
+      if (cs.stroke !== 'none') look('stroke', cs.stroke);
+    }
+    return bad;
+  };
+  const forcedSystemOnly = (out: StaticResult) => {
+    const sys = new Set(SYSTEM_KEYWORDS.map((k) => hex(systemColor(k))));
+    let n = 0;
+    for (const el of document.querySelectorAll('body *')) {
+      // 탐침 자신(systemColor가 잠깐 붙이는 div)은 이미 떼었다. 조상이 none이라 물려받은 요소도 본다
+      const bad = systemOnlyBad(el, sys);
+      if (!bad) continue;
+      n++;
+      if (bad.length)
+        out.findings.push({ check: 'forced-text', kind: 'system-only', sc: '1.4.3/1.4.11', selector: sel(el), name: name(el).slice(0, 30), value: `forced-color-adjust: none 요소의 작성자 색: ${bad.join(', ')}` });
+    }
+    out.examined['forced-system-only'] = n;
+  };
+
+  // (c-2′) 상태 강제 뒤 같은 규칙(T11.2 "상태 전부", M2b 리뷰 D4): verify.spec이 data-vf-st를 단 단추마다 :hover·:active·:focus-visible을
+  // CDP로 강제한 뒤 부른다. ① 단추와 그 안의 none 요소 색 = 시스템 색 ② Highlight 면 단추(주 단추·켜진 토글, 막히지 않음)는 그 상태에서도
+  // 면 Highlight·글자(라벨 상자 또는 아이콘) HighlightText(불러오는 중 주 단추는 면만). 보통 hover 규칙이 면을 Canvas로 바꿔 HighlightText 아이콘이
+  // 면에 묻히는 일(리뷰 D1)을 잡는다
+  const forcedStateCheck = (state: string): { findings: Finding[]; examined: Record<string, number> } => {
+    const out = { findings: [] as Finding[], examined: {} as Record<string, number> };
+    const sys = new Set(SYSTEM_KEYWORDS.map((k) => hex(systemColor(k))));
+    const c = (k: string) => hex(systemColor(k));
+    let n = 0;
+    let faces = 0;
+    for (const el of document.querySelectorAll('[data-vf-st]')) {
+      // 상태를 바꾸며 시작한 색 전환은 끝난 값으로 잰다(끝없는 애니메이션은 건드리지 않는다)
+      for (const a of el.getAnimations({ subtree: true })) {
+        if (a.effect?.getComputedTiming().iterations !== Infinity) a.finish();
+      }
+      for (const e of [el, ...el.querySelectorAll('*')]) {
+        const bad = systemOnlyBad(e, sys);
+        if (!bad) continue;
+        n++;
+        if (bad.length)
+          out.findings.push({ check: 'forced-text', kind: 'system-only', sc: '1.4.3/1.4.11', selector: sel(e), name: name(e).slice(0, 30), value: `[${state}] forced-color-adjust: none 요소의 작성자 색: ${bad.join(', ')}` });
+      }
+      if (!shown(el)) continue;
+      const busy = el.getAttribute('aria-busy') === 'true';
+      const off = (el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true';
+      const primary = el.classList.contains('btn-primary');
+      const pressed = el.getAttribute('aria-pressed') === 'true';
+      if (!((primary || pressed) && (!off || (primary && busy)))) continue;
+      faces++;
+      const fgEl = el.querySelector('.btn-label') ?? el;
+      const got = { bg: hex(rgba(getComputedStyle(el).backgroundColor)), fg: hex(rgba(getComputedStyle(fgEl).color)) };
+      const want: Partial<typeof got> = busy ? { bg: c('Highlight') } : { bg: c('Highlight'), fg: c('HighlightText') };
+      const miss = Object.entries(want).filter(([k, v]) => got[k as keyof typeof got] !== v);
+      if (miss.length)
+        out.findings.push({
+          check: 'forced-text',
+          kind: 'state-signature',
+          sc: '1.4.11',
+          selector: sel(el),
+          name: name(el).slice(0, 30),
+          value: `[${state}] ${primary ? '주 단추' : '켜진 토글'} Highlight 면: ${miss.map(([k, v]) => `${k} ${got[k as keyof typeof got]} ≠ ${v}`).join(', ')}`,
+        });
+    }
+    out.examined[`forced-state-${state}`] = n;
+    out.examined[`forced-state-face-${state}`] = faces;
+    return out;
+  };
+
+  // (c-3) 주 단추 forced 서명(DC-11 ③ T11.7): 막힘(불러오는 중 아님) = 면 Canvas·테두리 GrayText·글자 GrayText, 불러오는 중 = 면 Highlight,
+  // 켜짐 = 면 Highlight·글자 HighlightText
+  const forcedPrimary = (out: StaticResult) => {
+    const c = (k: string) => hex(systemColor(k));
+    let n = 0;
+    for (const el of document.querySelectorAll('.btn-primary')) {
+      if (!shown(el)) continue;
+      n++;
+      const cs = getComputedStyle(el);
+      const busy = el.getAttribute('aria-busy') === 'true';
+      const blocked = !busy && el.getAttribute('aria-disabled') === 'true';
+      const got = { bg: hex(rgba(cs.backgroundColor)), border: hex(rgba(cs.borderTopColor)), fg: hex(rgba(cs.color)) };
+      const want = blocked ? { bg: c('Canvas'), border: c('GrayText'), fg: c('GrayText') } : busy ? { bg: c('Highlight') } : { bg: c('Highlight'), fg: c('HighlightText') };
+      const off = Object.entries(want).filter(([k, v]) => got[k as keyof typeof got] !== v);
+      if (off.length)
+        out.findings.push({
+          check: 'forced-text',
+          kind: 'primary-signature',
+          sc: '1.4.11',
+          selector: sel(el),
+          name: name(el).slice(0, 30),
+          value: `${blocked ? '막힌' : busy ? '불러오는 중' : '켜진'} 주 단추: ${off.map(([k, v]) => `${k} ${got[k as keyof typeof got]} ≠ ${v}`).join(', ')}`,
+        });
+    }
+    out.examined['forced-primary'] = n;
   };
 
   // ───────── (g) 대상 크기 ─────────
@@ -374,6 +524,50 @@ export function installHelpers(): void {
     out.examined['target-size'] = list.length;
   };
 
+  // ───────── (a2) 대화상자 상자 ─────────
+  const dialogBox = (out: StaticResult) => {
+    let n = 0;
+    const scrollsY = (cs: CSSStyleDeclaration) => cs.overflowY === 'auto' || cs.overflowY === 'scroll';
+    const focusable = 'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
+    for (const d of document.querySelectorAll('[role="dialog"], [role="alertdialog"], dialog[open]')) {
+      if (!shown(d) || srOnly(d)) continue;
+      const dr = d.getBoundingClientRect();
+      const boxScrolls = scrollsY(getComputedStyle(d));
+      const reported: Element[] = [];
+      for (const el of d.querySelectorAll('*')) {
+        if (!shown(el) || srOnly(el)) continue;
+        if (el.closest('svg')) continue;
+        const ownText = [...el.childNodes].some((c) => c.nodeType === Node.TEXT_NODE && c.textContent?.trim());
+        if (!el.matches(focusable) && !ownText) continue;
+        n++;
+        if (boxScrolls || reported.some((r) => r.contains(el))) continue;
+        // 상자와 이 요소 사이 조상이 자르거나 스크롤하면 그 조상의 일이다(아래 scroll-collapsed·clip이 본다)
+        let inner = false;
+        for (let a = el.parentElement; a && a !== d; a = a.parentElement) if (clips(getComputedStyle(a), 'y') || clips(getComputedStyle(a), 'x')) inner = true;
+        if (inner) continue;
+        const r = el.getBoundingClientRect();
+        const outBy = Math.max(dr.top - r.top, r.bottom - dr.bottom, dr.left - r.left, r.right - dr.right);
+        if (outBy <= 1) continue;
+        reported.push(el);
+        out.findings.push({ check: 'dialog', kind: 'child-outside', sc: '1.4.10/1.4.4', selector: sel(el), name: name(el).slice(0, 30), value: `대화상자 상자(${Math.round(dr.top)}~${Math.round(dr.bottom)}) 밖으로 ${Math.round(outBy)}px(요소 ${Math.round(r.top)}~${Math.round(r.bottom)}), 상자는 스크롤되지 않음` });
+      }
+      for (const s of [d, ...d.querySelectorAll('*')]) {
+        const cs = getComputedStyle(s);
+        if (!scrollsY(cs) && cs.overflowY !== 'hidden') continue;
+        // 화면 읽기 전용(.sr-only: 1×1px·clip)은 일부러 눌린 것이다. srOnly()는 높이만 0인 것도 거르므로 여기서는 두 변 모두·clip으로 본다
+        if (!s.textContent?.trim() || !s.isConnected) continue;
+        const sr = s.getBoundingClientRect();
+        if ((sr.width <= 2 && sr.height <= 2) || cs.clip.startsWith('rect') || (cs.clipPath !== 'none' && cs.clipPath !== '')) continue;
+        n++;
+        const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2;
+        if (s.scrollHeight > s.clientHeight + 1 && s.clientHeight < lh) {
+          out.findings.push({ check: 'dialog', kind: 'scroll-collapsed', sc: '1.4.10/1.4.4', selector: sel(s), name: name(s).slice(0, 30), value: `대화상자 안 ${cs.overflowY} 영역 높이 ${s.clientHeight}px < 한 줄 ${Math.round(lh)}px인데 내용 ${s.scrollHeight}px` });
+        }
+      }
+    }
+    out.examined.dialog = n;
+  };
+
   const staticChecks = (opts: { oneLine: string[]; targets: string }): StaticResult => {
     const out: StaticResult = {
       findings: [],
@@ -389,6 +583,7 @@ export function installHelpers(): void {
       },
     };
     overflow(out);
+    dialogBox(out);
     oneLine(out, opts.oneLine);
     forcedText(out);
     targetSize(out, opts.targets);
@@ -444,6 +639,12 @@ export function installHelpers(): void {
           const own = rgba(cs.backgroundColor);
           if (own[3] >= 0.5 && ratio(oc, own) < 3) info.problems.push({ kind: 'ring-low-contrast', sc: '1.4.11', value: `링 ${hex(oc)} / 요소 면 ${hex(own)} 대비 ${ratio(oc, own).toFixed(2)}:1 < 3(offset 0)` });
         }
+        // forced: 링은 시스템 색(CanvasText·Highlight), 2px 이상·간격 2px 이상으로 채운 면과 떨어진다(DC-11 ② T11.6)
+        if (forced) {
+          const okColor = [systemColor('CanvasText'), systemColor('Highlight')].some((k) => hex(k) === hex(oc));
+          if (!okColor || ow < 2 || parseFloat(cs.outlineOffset) < 2)
+            info.problems.push({ kind: 'forced-ring', sc: '2.4.7', value: `forced 링 ${hex(oc)} ${ow}px offset ${cs.outlineOffset}(CanvasText·Highlight, 2px·2px 이상이어야)` });
+        }
         // 링이 자르는 조상(overflow ≠ visible) 안에서 네 변 모두 잘리면 안 보인다
         const ext = parseFloat(cs.outlineOffset) + ow;
         const r = c.getBoundingClientRect();
@@ -497,5 +698,5 @@ export function installHelpers(): void {
     return info;
   };
 
-  window.__vf = { sel, name, staticChecks, focusInfo, modal: () => (modalEl() ? sel(modalEl()!) : null) };
+  window.__vf = { sel, name, staticChecks, focusInfo, forcedStateCheck, modal: () => (modalEl() ? sel(modalEl()!) : null) };
 }

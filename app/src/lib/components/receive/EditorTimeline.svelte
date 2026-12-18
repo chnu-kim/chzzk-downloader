@@ -10,6 +10,7 @@
   import { clampHandle, handleBounds, handleKey, type Handle } from '../../rangeEdit';
   import {
     MIN_VIEW_SECS,
+    TICK_LABEL_PX,
     dragViewEdge,
     panBy,
     placement,
@@ -89,6 +90,9 @@
   let trackEl: HTMLDivElement | null = $state(null);
   /** 트랙 칸 폭(px). 눈금 간격 계산용. 첫 측정 전에는 0이라 눈금이 없다 */
   let trackW = $state(0);
+  /** 눈금 글자 한 개가 차지하는 폭(선에서 글자 끝까지, px). 글자 크기 설정을 따라 커진다(Y4). 첫 측정 전·jsdom은 상수 */
+  let tickLabelW = $state(TICK_LABEL_PX);
+  let tickProbe: HTMLSpanElement | null = $state(null);
 
   const isZoomed = $derived(zoomed(view, length));
   const sel = $derived({ start, end, band });
@@ -96,7 +100,7 @@
     start: handleBounds('start', sel, length),
     end: handleBounds('end', sel, length),
   });
-  const tickList = $derived(visibleTicks(view, trackW));
+  const tickList = $derived(visibleTicks(view, trackW, tickLabelW));
 
   /** 띠·흐림의 보이는 범위 안 비율(0..1로 자른다) */
   const fraction = (secs: number) => Math.min(1, Math.max(0, xOfSecs(secs, 1, view)));
@@ -125,6 +129,9 @@
 
   function measure() {
     if (trackEl) trackW = trackEl.getBoundingClientRect().width;
+    // 선에서 글자 끝까지 = 표지의 눈금 칸 기준 왼쪽(--space-4) + 폭(정수로 반올림되므로 1을 더한다).
+    // 상수보다 좁으면 상수(기본 글자 크기의 간격 그대로). jsdom은 둘 다 0이라 상수
+    if (tickProbe) tickLabelW = Math.max(TICK_LABEL_PX, tickProbe.offsetLeft + tickProbe.offsetWidth + 1);
   }
   $effect(() => {
     if (!trackEl) return;
@@ -132,6 +139,8 @@
     if (typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(measure);
     ro.observe(trackEl);
+    // 글자 크기 설정이 바뀌면 표지 글자 폭이 바뀐다
+    if (tickProbe) ro.observe(tickProbe);
     return () => ro.disconnect();
   });
 
@@ -494,6 +503,8 @@
     <div class="axis">
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="ruler" aria-hidden="true" ondblclick={rulerDbl}>
+        <!-- 눈금 글자 폭 표지(보이지 않음): 가장 긴 눈금 글자로 잰다 -->
+        <span class="tick-label tick-probe" bind:this={tickProbe}>{formatClock(Math.max(length, 0))}</span>
         {#each tickList as s (s)}
           <span class="tick" style:--p={xOfSecs(s, 1, view)}><span class="tick-label">{formatClock(s)}</span></span>
         {/each}
@@ -668,6 +679,9 @@
     line-height: var(--leading-caption);
     color: var(--fg-muted);
     white-space: nowrap;
+  }
+  .tick-probe {
+    visibility: hidden;
   }
   .lanes {
     position: relative;

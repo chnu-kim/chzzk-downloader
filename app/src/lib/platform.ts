@@ -20,6 +20,8 @@ const SHORTCUT = {
   undo: { mac: 'platform.mac.undo', other: 'platform.other.undo' },
   /** 구간 편집 타임라인 확대 수식 키(휠과 함께, range-editor.md §7.3): macOS ⌘, 그 밖 Ctrl */
   zoomMod: { mac: 'platform.mac.zoomMod', other: 'platform.other.zoomMod' },
+  /** 설정 톱니 툴팁의 `{key}`, Mod+,(DC-08 ①) */
+  settings: { mac: 'platform.mac.settings', other: 'platform.other.settings' },
 } as const satisfies Record<string, Record<OsFamily, CopyKey>>;
 
 export type Shortcut = keyof typeof SHORTCUT;
@@ -50,6 +52,30 @@ export const EDITOR_ARIA_KEYS = {
 
 export function shortcutText(os: Os, s: Shortcut): string {
   return t(SHORTCUT[s][osFamily(os)]);
+}
+
+/**
+ * 창 전체 Mod 단축키의 `aria-keyshortcuts` 값(ARIA 키 이름, DC-08 ①·R08-3). macOS는 `Meta`, 그 밖은 `Control`.
+ * 보이는 표기(`shortcutText`)와 같은 키다. 주소 칸(Mod+L)은 툴팁 없이 이 값만 단다
+ */
+const ARIA_MOD_KEY = { submit: 'Enter', settings: ',', undo: 'Z', focusUrl: 'L' } as const;
+export type ModShortcut = keyof typeof ARIA_MOD_KEY;
+
+export function ariaShortcut(os: Os, s: ModShortcut): string {
+  return `${os === 'macos' ? 'Meta' : 'Control'}+${ARIA_MOD_KEY[s]}`;
+}
+
+/** 단축키가 있는 단추의 툴팁 "{이름}({키})"(`shortcut.hint.label`, DC-08 ①) */
+export function shortcutTitle(os: Os, s: Shortcut, label: string): string {
+  return t('shortcut.hint.label', { label, key: shortcutText(os, s) });
+}
+
+/**
+ * 보이는 단축키 힌트의 글자(DC-08 ③ R08-5): macOS ⌘·↩·⌥·⇧는 컬러 이모지 글꼴로 그려지지 않게 텍스트 표현 선택자(U+FE0E)를 붙인다
+ * (꺼진 [받기] 안 ↩만 파랑이던 DF-13). 문구(deck 값)는 바꾸지 않고 그릴 때만 붙인다
+ */
+export function textGlyphs(s: string): string {
+  return s.replace(/[\u2318\u21a9\u2325\u21e7](?!\ufe0e)/g, (c) => `${c}\ufe0e`);
 }
 
 /** 완료 행·설정의 폴더 보기 버튼 라벨(D39): macOS [Finder에서 보기] / 그 밖 [폴더에서 보기] */

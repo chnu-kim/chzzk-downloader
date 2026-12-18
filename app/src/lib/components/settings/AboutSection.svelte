@@ -7,13 +7,20 @@
   import { t } from '../../copy/ko';
   import { aboutReportInput } from '../../aboutInput';
   import { copyAboutReport } from '../../report';
+  import { CopiedLabel } from '../../copyFeedback.svelte';
+  import CopyLabel from '../app/CopyLabel.svelte';
+  import { onDestroy } from 'svelte';
   import { auth } from '../../stores/auth.svelte';
   import { settings } from '../../stores/settings.svelte';
   import { ui } from '../../stores/ui.svelte';
   import { update } from '../../stores/update.svelte';
   import { useDelayedLoading } from '../../useDelayedLoading.svelte';
+  import AppMark from '../ui/AppMark.svelte';
   import Button from '../ui/Button.svelte';
-  import { HLSJS_VERSION } from '../../licenses';
+  import Icon from '../ui/Icon.svelte';
+  import Link from '../ui/Link.svelte';
+  import { TONE_ICON } from '../ui/Notice.svelte';
+  import { HLSJS_VERSION, aboutLicenseRow } from '../../licenses';
   import { ICON_SET_VERSION } from '../ui/icons';
   import SettingsRow from '../ui/SettingsRow.svelte';
   import Skeleton from '../ui/Skeleton.svelte';
@@ -22,6 +29,13 @@
   let { onerror }: { onerror: (e: AppError) => void } = $props();
 
   let headingEl: HTMLHeadingElement | null = $state(null);
+
+  // [문제 보고용 정보 복사]: 성공하면 라벨이 "복사했어요"로 2초 바뀐다(토스트 없음, DC-F3.2·DC-16)
+  const reportCopied = new CopiedLabel();
+  onDestroy(() => reportCopied.dispose());
+  async function copyAbout() {
+    if (await copyAboutReport(aboutReportInput())) reportCopied.flash();
+  }
 
   // macOS 메뉴 "…에 관하여"(`menu-about`): 설정 화면이 열리면 이 절 제목으로 포커스를 옮기고 보이는 곳으로 스크롤한다.
   // 요청은 한 번 쓰고 비운다(남겨 두면 설정을 다시 열 때마다 이 절로 끌려온다)
@@ -36,6 +50,8 @@
   });
 
   const info = $derived(settings.info);
+  // 라이선스 행: 이름 버전 (라이선스) · …(항목 집합은 Worker /licenses와 맞춘다, DC-80 T80.2)
+  const licenseRow = aboutLicenseRow({ Lucide: ICON_SET_VERSION, 'hls.js': HLSJS_VERSION });
   const loading = useDelayedLoading(() => !settings.info);
 
   /** [업데이트 확인] 결과 한 줄 */
@@ -59,6 +75,20 @@
     }
   });
 
+  /**
+   * 결과 넷의 아이콘(DC-35, DF-44): 최신 = 체크(성공색 없음, D10), 확인 실패·확인 불가 = 오류, 오프라인 = 경고. 톤 아이콘은 Notice와 같다.
+   * 확인 중·새 버전 있음은 결과 아이콘이 없다
+   */
+  const checkTone = $derived<'success' | 'warning' | 'danger' | null>(
+    update.check === 'upToDate'
+      ? 'success'
+      : update.check === 'offline'
+        ? 'warning'
+        : update.check === 'failed' || update.check === 'untrusted'
+          ? 'danger'
+          : null,
+  );
+
   /** 확인 실패 줄 아래 한 줄: 지금 버전은 계속 쓸 수 있다는 안내(`update.failed`의 도움말과 같은 키) */
   const checkHelp = $derived(update.check === 'failed' ? t('common.keepUsing') : '');
 
@@ -70,9 +100,10 @@
     }
   }
 
-  async function openPrivacy() {
+  /** 웹 링크(개인정보 처리방침·오픈소스 라이선스): Worker 페이지를 외부 브라우저로 연다(DC-15·DC-80) */
+  async function openPage(page: 'privacy' | 'licenses') {
     try {
-      await api.openWebPage('privacy');
+      await api.openWebPage(page);
     } catch (e) {
       onerror(e as AppError);
     }
@@ -81,7 +112,9 @@
 
 <SettingsSection title={t('settings.about.title')} focusable bind:headingEl>
   <!-- 이름·버전·동작과 업데이트 결과 줄. 결과 줄이 role=status라 SettingsRow 대신 같은 클래스로 직접 짠다 -->
-  <div class="row">
+  <div class="row about-head">
+    <!-- 정보 절 머리 마크 64px(DC-01, 장식) -->
+    <AppMark place="about" />
     <div class="row-main">
       <span class="row-label">{t('app.title')}</span>
       <span class="row-help num">
@@ -94,28 +127,34 @@
     </div>
     <div class="row-control">
       {#if auth.signedIn}
-        <Button variant="ghost" size="sm" disabled={update.check === 'checking'} onclick={() => void update.checkNow()}>
+        <Button size="sm" disabled={update.check === 'checking'} onclick={() => void update.checkNow()}>
           {t('settings.about.checkUpdate')}
         </Button>
       {/if}
-      <Button variant="ghost" size="sm" class="edge-end" onclick={() => void copyAboutReport(aboutReportInput())}>
-        {t('action.copyReport')}
+      <Button size="sm" onclick={() => void copyAbout()}>
+        <CopyLabel label={t('action.copyReport')} copied={reportCopied.on} />
       </Button>
     </div>
     {#if auth.signedIn}
-      <span class="row-help status" role="status">{checkText}{#if checkHelp}<span class="status-help">{checkHelp}</span>{/if}</span>
+      <span class="row-help status" role="status"
+        >{#if checkTone && checkText}<span class="status-line"
+            ><span class="status-icon tone-{checkTone}"><Icon name={TONE_ICON[checkTone]} size="sm" /></span><span>{checkText}</span></span
+          >{:else}{checkText}{/if}{#if checkHelp}<span class="status-help">{checkHelp}</span>{/if}</span
+      >
     {/if}
   </div>
 
-  <div class="row links">
+  <!-- 링크 줄(DC-15·DC-80): 웹 페이지 둘은 [개인정보 처리방침]과 같은 표시 조건(features.auth, 릴리스는 늘 보임), 폴더 둘은 늘 -->
+  <div class="row link-row">
     {#if info?.features.auth}
-      <Button variant="ghost" size="sm" class="edge-start" onclick={() => void openPrivacy()}>{t('auth.privacy')}</Button>
+      <Link variant="web" onclick={() => void openPage('privacy')} label={t('auth.privacy')} />
+      <Link variant="web" onclick={() => void openPage('licenses')} label={t('settings.about.licenses')} />
     {/if}
-    <Button variant="ghost" size="sm" onclick={() => void openFolder('config')}>{t('common.openConfigFolder')}</Button>
-    <Button variant="ghost" size="sm" onclick={() => void openFolder('logs')}>{t('settings.about.openLogs')}</Button>
+    <Link variant="folder" onclick={() => void openFolder('config')} label={t('common.openConfigFolder')} />
+    <Link variant="folder" onclick={() => void openFolder('logs')} label={t('settings.about.openLogs')} />
   </div>
 
-  <SettingsRow label={t('settings.about.licenses')} value={`Lucide ${ICON_SET_VERSION} (ISC) · hls.js ${HLSJS_VERSION} (Apache-2.0)`} class="num" />
+  <SettingsRow label={t('settings.about.licenses')} value={licenseRow} class="num" />
 
   <div class="row">
     <p class="read">{t('notice.unofficial')}</p>
@@ -123,8 +162,25 @@
 </SettingsSection>
 
 <style>
+  /* 결과 글자는 본문 색(DC-35 T35.6: 결과 넷이 회색 하나로 묻히지 않게). 도움말 줄(status-help)은 회색 그대로 */
   .status {
     flex: 1 1 100%;
+    color: var(--fg);
+  }
+  .status-line {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-4);
+  }
+  .status-help {
+    color: var(--fg-muted);
+  }
+  /* 마크(64px)가 든 머리 행(M5 리뷰 3): 이름·버전 묶음은 글자 6자 폭(6em)에서 시작해 남는 폭을 받는다.
+     공통 기준 50%면 720 창에서 마크 + 50% + 단추 둘이 행 폭을 넘겨 단추가 다음 줄로 내려가고(DC-01 "720×520: 같음"),
+     글 전체 폭(auto)이면 좁은 창에서 이름이 마크 옆을 떠나고, 가장 긴 낱말 폭(min-content)이면 아주 크게 720에서 이름이
+     음절마다 꺾인다. 6em이면 기본 720은 한 줄, 아주 크게 720·320은 단추 묶음이 먼저 다음 줄로 감기고 이름은 마크 옆에 남는다 */
+  .about-head .row-main {
+    flex-basis: 6em;
   }
   /* 결과가 없으면 줄이 없는 것처럼 접는다(role=status 자리는 늘 있어야 알림이 읽힌다) */
   .status-help {
@@ -132,9 +188,6 @@
   }
   .status:empty {
     margin-block-start: calc(0px - var(--gap-sibling));
-  }
-  .links {
-    gap: var(--space-4);
   }
   .read {
     margin: 0;

@@ -317,6 +317,14 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   height: var(--icon-md);
   flex: none;
 }
+.mark-about {
+  width: var(--space-64);
+  height: var(--space-64);
+  align-self: center;
+}
+.spinner-still {
+  animation: none;
+}
 @keyframes spin {
   to {
     transform: rotate(360deg);
@@ -332,7 +340,8 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   flex: none;
   min-height: var(--control-h);
   min-width: var(--hit-min);
-  padding: 0 var(--space-12);
+  padding-block: calc((var(--control-h) - var(--leading-body)) / 4);
+  padding-inline: var(--space-12);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-control);
   background: var(--surface);
@@ -347,11 +356,13 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
 }
 .btn-sm {
   min-height: var(--control-h-sm);
-  padding: 0 var(--space-8);
+  padding-block: calc((var(--control-h-sm) - var(--leading-body)) / 4);
+  padding-inline: var(--space-8);
 }
 .btn-lg {
   min-height: var(--control-h-lg);
-  padding: 0 var(--space-20);
+  padding-block: calc((var(--control-h-lg) - var(--leading-title)) / 4);
+  padding-inline: var(--space-20);
   font-size: var(--text-title);
   line-height: var(--leading-title);
   font-weight: var(--weight-strong);
@@ -371,9 +382,6 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   color: var(--fg);
 }
 
-.btn-ghost:not([disabled], [aria-disabled="true"]):hover {
-  background: var(--surface-2);
-}
 .btn:not([disabled], [aria-disabled="true"]):active {
   background: var(--surface-2);
 }
@@ -383,12 +391,6 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
 .btn-primary:not([disabled], [aria-disabled="true"]):active {
   background: var(--accent-pressed);
   border-color: var(--accent-pressed);
-}
-.btn-ghost:not([disabled], [aria-disabled="true"]):active {
-  background: var(--surface-pressed);
-}
-.btn-ghost.tone-danger:not([disabled], [aria-disabled="true"]):active {
-  background: var(--danger-soft);
 }
 
 .btn[disabled],
@@ -419,7 +421,8 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   width: 100%;
   min-width: 0;
   min-height: var(--control-h);
-  padding: 0 var(--space-8);
+  padding-block: calc((var(--control-h) - var(--leading-body)) / 4);
+  padding-inline: var(--space-8);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-control);
   background: var(--surface);
@@ -448,15 +451,6 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
 }
 .field[disabled]::placeholder {
   color: var(--fg-disabled);
-}
-
-.radio {
-  flex: none;
-  width: var(--radio-size);
-  height: var(--radio-size);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-pill);
-  background: var(--surface);
 }
 
 .disclosure {
@@ -533,6 +527,11 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
 }
 .notice-title {
   font-weight: var(--weight-strong);
+}
+.actions > .btn,
+.notice-actions > .btn {
+  max-width: 100%;
+  white-space: normal;
 }
 :where(.notice).tone-warning {
   background: var(--warning-soft);
@@ -617,6 +616,19 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   padding-top: 0;
   padding-bottom: 0;
 }
+.urlbar {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  display: flex;
+  gap: var(--gap-sibling);
+  padding-bottom: var(--space-8);
+  background: var(--bg);
+}
+.urlbar-field {
+  flex: 1;
+  min-width: 0;
+}
 
 .row {
   display: flex;
@@ -625,6 +637,22 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   gap: var(--gap-sibling);
   min-height: var(--row-h);
   padding: var(--space-6) var(--space-12);
+}
+
+.app-name-box {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  container: app-name / inline-size;
+}
+.account-btn {
+  flex-shrink: 1;
+  min-width: 0;
+}
+.account-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .badge {
@@ -655,11 +683,6 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   line-height: var(--leading-caption);
   font-weight: var(--weight-regular);
 }
-.btn-primary .kbd {
-  background: transparent;
-  border: 1px solid var(--on-accent);
-  color: var(--on-accent);
-}
 
 @media (forced-colors: active) {
   .btn,
@@ -676,31 +699,42 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   .field-wrap > input {
     color: CanvasText;
   }
-  .btn[aria-pressed="true"] {
+  .btn-primary,
+  .btn-primary:not([disabled], [aria-disabled="true"]):active,
+  .btn-primary[aria-busy="true"][aria-disabled="true"],
+  .btn[aria-pressed="true"],
+  .btn[aria-pressed="true"]:not([disabled], [aria-disabled="true"]):hover,
+  .btn[aria-pressed="true"]:not([disabled], [aria-disabled="true"]):active {
     background: Highlight;
     color: HighlightText;
   }
-  .btn[aria-pressed="true"] .icon,
-  .btn-ghost[aria-pressed="true"] .icon {
-    color: HighlightText;
+  .btn-primary[aria-disabled="true"]:not([aria-busy="true"]) {
+    background: Canvas;
+    border-color: GrayText;
+    color: GrayText;
   }
-  .btn-primary {
-    background: Highlight;
-    color: HighlightText;
-  }
-  .btn-primary .kbd {
-    border-color: HighlightText;
-    color: HighlightText;
+  .btn[disabled],
+  .btn[aria-disabled="true"]:not([aria-busy="true"]),
+  .icon-btn[disabled],
+  .icon-btn[aria-disabled="true"] {
+    border-color: GrayText;
   }
   .btn[disabled],
   .btn[aria-disabled="true"],
+  .btn.btn-ghost:is([disabled], [aria-disabled="true"]):not([aria-busy="true"]),
   .icon-btn[disabled],
+  .icon-btn[aria-disabled="true"],
   .field[disabled],
   .field-wrap > input:disabled,
   .select[disabled],
   .menu-item[aria-disabled="true"],
   .choice:has(input:disabled) {
     color: GrayText;
+  }
+  .field[disabled],
+  .field-wrap:has(> input:disabled),
+  .select[disabled] {
+    border-color: GrayText;
   }
   .badge,
   .kbd,
@@ -716,8 +750,8 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   .disclosure-toggle {
     color: ButtonText;
   }
-  .radio {
-    border-color: CanvasText;
+  .notice > .icon {
+    color: inherit;
   }
 }
 
@@ -2476,4 +2510,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "c4bb4b12bb7b6d9b";
+export const SITE_CSS_HASH = "1847bb4978976c8e";

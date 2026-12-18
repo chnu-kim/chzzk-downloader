@@ -18,6 +18,9 @@ export type ResolveState =
       cookiesAtFailure: boolean;
     };
 
+/** `ResolveStore.recheck`의 결과 */
+export type RecheckOutcome = 'changed' | 'same' | 'failed' | 'skipped';
+
 export class ResolveStore {
   /** URL 입력줄의 글. 최근 VOD·드롭·클립보드 제안·붙여넣기가 함께 쓴다 */
   input = $state('');
@@ -49,6 +52,11 @@ export class ResolveStore {
     }
   }
 
+  /** 열린 카드의 주소를 다시 불러온다(소유권 확인 못 함 Notice의 [다시 불러오기], DC-35). 카드가 없으면 아무것도 하지 않는다 */
+  reload(): Promise<void> {
+    return this.state.kind === 'ready' ? this.load(this.state.view.url) : Promise.resolve();
+  }
+
   get rechecking(): boolean {
     return this.state.kind === 'ready' && this.recheckGen === this.state.gen;
   }
@@ -60,23 +68,27 @@ export class ResolveStore {
   /**
    * 막힌 카드의 [다시 불러오기](delegation.md §5.1): 셸이 맡은 채널을 서버에 묻고 같은 주소를 다시 불러온다.
    * 판정이 같으면 카드를 그대로 둔다(caption "마지막 확인"만 auth-changed로 바뀐다). 바뀌면 새 카드로 다시 그린다
-   * ({#key gen}: 제목 포커스·a11y.resolved 낭독은 카드가 한다). 카드 하나에 한 번에 하나(single-flight)
+   * ({#key gen}: 제목 포커스·a11y.resolved 낭독은 카드가 한다). 카드 하나에 한 번에 하나(single-flight).
+   * 결과: `changed` 새 카드, `same` 판정이 같아 카드를 그대로 둠, `failed` 실패 글(recheckFailure), `skipped` 부르지 않았거나 버린 응답.
+   * 미리보기 게이트 거부 알림은 `same`이면 미리보기를 다시 연다(카드가 그대로라 알림이 다시 그려지지 않는다, 리뷰 M3 D8)
    */
-  async recheck(): Promise<void> {
+  async recheck(): Promise<RecheckOutcome> {
     // 카드(gen)마다 한 번에 하나: 앞 카드의 늦은 요청이 새 카드의 누름을 막지 않는다(늦은 응답은 gen이 달라 버린다)
-    if (this.state.kind !== 'ready' || this.recheckGen === this.state.gen) return;
+    if (this.state.kind !== 'ready' || this.recheckGen === this.state.gen) return 'skipped';
     const { gen, view } = this.state;
     this.recheckGen = gen;
     this.#recheckError = null;
     try {
       const next = await api.ownershipRecheck(view.url);
-      if (gen !== this.#gen) return;
-      if (next.ownership !== view.ownership) {
-        const g = ++this.#gen;
-        this.state = { kind: 'ready', gen: g, view: next };
-      }
+      if (gen !== this.#gen) return 'skipped';
+      if (next.ownership === view.ownership) return 'same';
+      const g = ++this.#gen;
+      this.state = { kind: 'ready', gen: g, view: next };
+      return 'changed';
     } catch (e) {
-      if (gen === this.#gen) this.#recheckError = { gen, error: toAppError(e) };
+      if (gen !== this.#gen) return 'skipped';
+      this.#recheckError = { gen, error: toAppError(e) };
+      return 'failed';
     } finally {
       if (this.recheckGen === gen) this.recheckGen = null;
     }

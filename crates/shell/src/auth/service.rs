@@ -54,6 +54,24 @@ pub struct OfflineInfo {
     pub cause: Cause,
 }
 
+/// 로그인 기다림의 끝(`run_login_wait_end`)
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LoginEnd {
+    /// 끝난 상태
+    pub status: AuthStatus,
+    /// 브라우저 결과 페이지의 [취소]로 끝났다(수령 응답이 cancelled)
+    pub browser_cancelled: bool,
+}
+
+impl LoginEnd {
+    fn plain(status: AuthStatus) -> Self {
+        LoginEnd {
+            status,
+            browser_cancelled: false,
+        }
+    }
+}
+
 /// 화면·command가 보는 상태 한 장(비밀 없음 → Debug 파생 가능)
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AuthStatus {
@@ -1115,8 +1133,11 @@ impl<A: WorkerApi, C: Clock> AuthService<A, C> {
                 ReceiverPage::Denied
             }
             Final::Cancelled => {
+                // 브라우저 쪽 취소도 앱 [취소](`cancel_login`)와 같은 끝 상태로 간다(UI 개편 DC-84 ⑨).
+                // '로그인을 취소했어요' 화면은 없다. `AuthPhase::Cancelled`는 DTO에 남지만 여기서 만들지 않는다
                 info!(result = "cancelled", "로그인 끝");
-                Self::end_login(&mut i, AuthPhase::Cancelled, None);
+                let (phase, reason) = Self::cancel_end(&i, now);
+                Self::end_login(&mut i, phase, reason);
                 ReceiverPage::Cancelled
             }
             Final::Failed(code) => {
@@ -1142,16 +1163,22 @@ impl<A: WorkerApi, C: Clock> AuthService<A, C> {
     /// 로그인이 끝날 때까지 grant를 기다렸다가 수령한다(앱이 spawn). 끝난 상태를 돌려준다.
     /// grant 줄은 한 번만 가져간다(두 번째 호출이나 옛 세대는 아무것도 받지 않는다)
     pub async fn run_login_wait(&self) -> AuthStatus {
+        self.run_login_wait_end().await.status
+    }
+
+    /// `run_login_wait`와 같지만 브라우저 결과 페이지의 [취소]로 끝났는지도 돌려준다.
+    /// DC-84 ⑨ 뒤로 그 끝 상태는 앱 [취소]와 같아(SignedOut·SignedIn·Expired) 상태만으로는 취소를 알 수 없다(명령줄 `login` 결과 표)
+    pub async fn run_login_wait_end(&self) -> LoginEnd {
         let (seq, mut rx) = {
             let mut i = self.lock();
             let Some(seq) = i.login.as_ref().map(|l| l.seq) else {
-                return status_of(&i);
+                return LoginEnd::plain(status_of(&i));
             };
             if !matches!(&i.pending_rx, Some((s, _)) if *s == seq) {
-                return status_of(&i);
+                return LoginEnd::plain(status_of(&i));
             }
             let Some((_, rx)) = i.pending_rx.take() else {
-                return status_of(&i);
+                return LoginEnd::plain(status_of(&i));
             };
             (seq, rx)
         };
@@ -1159,11 +1186,11 @@ impl<A: WorkerApi, C: Clock> AuthService<A, C> {
             tokio::select! {
                 d = rx.recv() => match d {
                     Some(d) => break d,
-                    None => return self.receiver_gone(seq),
+                    None => return LoginEnd::plain(self.receiver_gone(seq)),
                 },
                 () = tokio::time::sleep(WALL_TICK) => {
                     if let Some(st) = self.check_deadline(seq) {
-                        return st;
+                        return LoginEnd::plain(st);
                     }
                 }
             }
@@ -1171,7 +1198,7 @@ impl<A: WorkerApi, C: Clock> AuthService<A, C> {
         self.redeem_grant(seq, d).await
     }
 
-    async fn redeem_grant(&self, seq: u64, d: Delivery) -> AuthStatus {
+    async fn redeem_grant(&self, seq: u64, d: Delivery) -> LoginEnd {
         let received = self.clock.now();
         let (secret, deadline) = {
             let i = self.lock();
@@ -1181,7 +1208,7 @@ impl<A: WorkerApi, C: Clock> AuthService<A, C> {
                     let st = status_of(&i);
                     drop(i);
                     d.reply(ReceiverPage::Pending);
-                    return st;
+                    return LoginEnd::plain(st);
                 }
             }
         };
@@ -1194,17 +1221,18 @@ impl<A: WorkerApi, C: Clock> AuthService<A, C> {
                     let st = status_of(&i);
                     drop(i);
                     d.reply(ReceiverPage::Pending);
-                    return st;
+                    return LoginEnd::plain(st);
                 }
             }
             let res = self.api.redeem(d.grant(), &secret).await;
             attempts += 1;
             let cause = match classify_redeem(res) {
                 Step::Final(fin) => {
+                    let cancelled = matches!(fin, Final::Cancelled);
                     let Some((st, page, old)) = self.apply_final(seq, fin, attempts > 1) else {
                         let st = self.status();
                         d.reply(ReceiverPage::Pending);
-                        return st;
+                        return LoginEnd::plain(st);
                     };
                     d.reply(page);
                     if let Some(o) = old {
@@ -1218,7 +1246,10 @@ impl<A: WorkerApi, C: Clock> AuthService<A, C> {
                             "옛 세션 서버 로그아웃"
                         );
                     }
-                    return st;
+                    return LoginEnd {
+                        status: st,
+                        browser_cancelled: cancelled,
+                    };
                 }
                 Step::Transient(c) => c,
             };
@@ -1231,7 +1262,7 @@ impl<A: WorkerApi, C: Clock> AuthService<A, C> {
             let wait = REDEEM_BACKOFF_SECS[(attempts - 1).min(REDEEM_BACKOFF_SECS.len() - 1)];
             let wait_td = time::Duration::seconds(wait as i64);
             if attempts >= REDEEM_MAX_ATTEMPTS || self.clock.now() + wait_td > window_end {
-                return self.give_up_redeem(seq, d, cause);
+                return LoginEnd::plain(self.give_up_redeem(seq, d, cause));
             }
             let mut left = std::time::Duration::from_secs(wait);
             while !left.is_zero() {
@@ -1239,13 +1270,13 @@ impl<A: WorkerApi, C: Clock> AuthService<A, C> {
                 tokio::time::sleep(piece).await;
                 left -= piece;
                 if self.clock.now() >= window_end {
-                    return self.give_up_redeem(seq, d, cause);
+                    return LoginEnd::plain(self.give_up_redeem(seq, d, cause));
                 }
                 let gone = !Self::login_alive(&self.lock(), seq);
                 if gone {
                     let st = self.status();
                     d.reply(ReceiverPage::Pending);
-                    return st;
+                    return LoginEnd::plain(st);
                 }
             }
         }
@@ -1273,16 +1304,23 @@ impl<A: WorkerApi, C: Clock> AuthService<A, C> {
         }
         i.login = None;
         i.pending_rx = None;
-        let (phase, reason) = match (&i.held, &i.offline) {
+        let (phase, reason) = Self::cancel_end(&i, now);
+        i.phase = phase;
+        i.reason = reason;
+        self.publish(i)
+    }
+
+    /// 로그인을 취소한 뒤의 상태(앱 [취소]·브라우저 쪽 취소가 함께 쓴다, D17·UI 개편 DC-84 ⑨):
+    /// 저장 세션이 없으면 `SignedOut`, 유예 안 오프라인이면 `SignedIn`, 그 밖(저장 세션 있음 + 오프라인 아님 포함)은
+    /// `Expired{GraceExpired}`. 세 번째 갈래가 오프라인이 아닐 때도 유예 끝 화면인 것은 기존 동작의 한계다
+    fn cancel_end(i: &Inner, now: OffsetDateTime) -> (AuthPhase, Option<AuthReason>) {
+        match (&i.held, &i.offline) {
             (None, _) => (AuthPhase::SignedOut, None),
             (Some(_), Some(t)) if now < t.grace_until => {
                 (AuthPhase::SignedIn, Some(cause_reason(t.cause)))
             }
             (Some(_), _) => (AuthPhase::Expired, Some(AuthReason::GraceExpired)),
-        };
-        i.phase = phase;
-        i.reason = reason;
-        self.publish(i)
+        }
     }
 
     /// 로그아웃(D12): 로컬 먼저, 서버는 그 다음(실패 무시). 파일을 지우지도 비우지도 못했으면 Err

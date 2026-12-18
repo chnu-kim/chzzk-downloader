@@ -11,37 +11,53 @@
   display: none;
 }
 
+/* 툴바 앱 이름(M5 리뷰 10): 이름 자리(ui.css .app-name-box, 크기 컨테이너)가 글자 둘과 말줄임표보다 좁으면 그리지 않는다.
+   'V'처럼 잘린 한 글자가 내용으로 보이지 않게. clip-path만 써서 접근 트리에는 남는다. 뷰포트가 아니라 이름 자리의 폭이라
+   600 분기 두 블록과 따로다 */
+@container app-name (max-width: 3em) {
+  .app-name {
+    clip-path: inset(50%);
+  }
+}
+
 @media (max-width: 599px) {
   .fullsheet-probe {
     display: block;
   }
-  /* FieldRow: 라벨이 컨트롤 위로(1열). 도움말·동작 칸도 같은 열 */
-  .fieldrow {
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: var(--gap-label);
+  /* 대화상자: 상자 전체가 스크롤된다(본문만 스크롤하면 큰 글자에서 두 줄 제목 + 두 줄 단추가 상자 높이를 넘어
+     본문이 0이 되고 단추가 상자 밖으로 나간다, Y4). 열릴 때 주 단추 focus()가 그 단추를 보이는 곳으로 스크롤한다 */
+  .dialog {
+    overflow-y: auto;
   }
+  .dialog-body {
+    flex: none;
+    overflow-y: visible;
+  }
+  /* 구간 편집 화면: 머리째 레이어 전체가 스크롤된다(머리 고정 해제, Y4). 두 축 auto = 옛 몸통 스크롤 영역과 같음(가로 hidden이면 가장자리 글자가 잘린 것으로 보인다) */
+  .fullsheet {
+    overflow: auto;
+  }
+  /* FieldRow: 라벨은 모든 폭에서 위(ui.css, DC-21 21-1). 좁으면 동작 칸도 값 아래 줄로 */
   .fieldrow:has(> .fieldrow-actions) {
     grid-template-columns: minmax(0, 1fr);
-    row-gap: var(--gap-label);
-  }
-  .fieldrow-label {
-    min-height: 0;
   }
   .fieldrow-actions {
-    margin-inline-start: 0;
-  }
-  .fieldrow-help {
-    grid-column: 1 / -1;
-    margin-top: 0;
+    flex-wrap: wrap;
+    margin-top: var(--gap-label);
   }
   /* 빈 상태 3단계는 세로로 */
   .empty > .steps {
     flex-direction: column;
     align-items: center;
   }
-  /* 카드 바닥 버튼 줄은 다음 줄로 접는다 */
+  /* 카드 바닥 버튼 줄은 다음 줄로 접는다. 주소 입력줄·카드 바닥 줄은 고정을 풀고 내용과 함께 흐른다(UI 개편 Y4:
+     좁은 창·아주 크게에서는 툴바 + 두 고정 줄이 높이를 먹고 큰 내용이 그 밑에 반쯤 가린다. 툴바는 한 줄로 남는다) */
   .card-footer {
     flex-wrap: wrap;
+    position: static;
+  }
+  .urlbar {
+    position: static;
   }
   /* 구간 편집 조작 줄: 첫 줄은 지금 시각 ↔ 전체 길이, 둘째 줄은 단추 일곱(coarse 40이면 두 줄로 접힌다) */
   .editor-controls {
@@ -70,23 +86,22 @@
 :root[data-text-scale="x-large"] .fullsheet-probe {
   display: block;
 }
-:root[data-text-scale="x-large"] .fieldrow {
-  grid-template-columns: minmax(0, 1fr);
-  row-gap: var(--gap-label);
+:root[data-text-scale="x-large"] .dialog {
+  overflow-y: auto;
+}
+:root[data-text-scale="x-large"] .dialog-body {
+  flex: none;
+  overflow-y: visible;
+}
+:root[data-text-scale="x-large"] .fullsheet {
+  overflow: auto;
 }
 :root[data-text-scale="x-large"] .fieldrow:has(> .fieldrow-actions) {
   grid-template-columns: minmax(0, 1fr);
-  row-gap: var(--gap-label);
-}
-:root[data-text-scale="x-large"] .fieldrow-label {
-  min-height: 0;
 }
 :root[data-text-scale="x-large"] .fieldrow-actions {
-  margin-inline-start: 0;
-}
-:root[data-text-scale="x-large"] .fieldrow-help {
-  grid-column: 1 / -1;
-  margin-top: 0;
+  flex-wrap: wrap;
+  margin-top: var(--gap-label);
 }
 :root[data-text-scale="x-large"] .empty > .steps {
   flex-direction: column;
@@ -94,6 +109,10 @@
 }
 :root[data-text-scale="x-large"] .card-footer {
   flex-wrap: wrap;
+  position: static;
+}
+:root[data-text-scale="x-large"] .urlbar {
+  position: static;
 }
 
 :root[data-text-scale="x-large"] .fullsheet-context {

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
+  import { firstControl } from './lib/components/ui/focus';
   import { onMenuAbout, onMenuSettings, onWindowFocus, setLocalOffset } from './lib/api';
   import { applyWindowActive } from './lib/appearance';
   import AppBanners from './lib/components/app/AppBanners.svelte';
@@ -14,6 +15,7 @@
   import PageContainer from './lib/components/ui/PageContainer.svelte';
   import { t } from './lib/copy/ko';
   import { auth } from './lib/stores/auth.svelte';
+  import { clock } from './lib/stores/clock.svelte';
   import { editors } from './lib/stores/editors.svelte';
   import { jobs } from './lib/stores/jobs.svelte';
   import { platform } from './lib/stores/platform.svelte';
@@ -31,20 +33,79 @@
   // 뷰는 둘(home·settings)이다. 로그인 화면은 뷰가 아니라 게이트 분기다(worker.md 구현 중 변경 62):
   // 로그인 상태가 잠겨 있으면 뷰와 무관하게 LoginView만 그린다(단축키·Esc로 둘러 갈 수 없다).
 
-  // 뷰가 바뀌면 누르던 버튼(뒤로)이 사라져 포커스가 body로 떨어진다. 설정 [⚙]은 설정 화면에도 남아
-  // (aria-current="page") 포커스를 쥐고 있으니 그 경우도 같다. 설정은 제목, 홈은 입력줄로 옮긴다
-  // (§10 접근성: 포커스 복귀). 다른 곳(쿠키 섹션 펼치기 등)이 이미 포커스를 옮겼으면 그대로 둔다.
+  // 뷰 진입 포커스(DC-07, patterns.md §9 포커스 관리). 뷰가 바뀌면 누르던 버튼([←]·[⚙])이 사라지거나 뷰 밖이라 포커스를 옮긴다.
+  //   ① 홈 진입(설정 [←]·Esc): 주소 칸. 다른 곳이 이미 포커스를 가졌으면(쿠키 절 펼침 등) 그대로
+  //   ② 설정 진입: 목표 절이 없으면(⚙·Mod+,·macOS '설정…') 설정 뷰 첫 조작 요소, 그것이 아직 꺼져 있으면(설정을 못 읽음) 툴바 h1이고
+  //      뒤에 켜져도 옮기지 않는다. 목표 절(정보·쿠키·계정)이 있으면 그 절이 자기 규칙으로 옮긴다
+  // 홈 스크롤(DC-06): 홈을 떠날 때 .main의 scrollTop을 적고 돌아오면 되돌린다. 설정은 늘 맨 위에서 연다.
+  // 포커스는 preventScroll 없이 준다: 주소 줄 고정이 풀리는 좁은 레이아웃에서는 포커스가 스크롤을 옮기는 쪽이 이긴다(개정 10 Z6).
+  let mainEl: HTMLElement | null = $state(null);
   let lastView = ui.view;
+  let homeScroll = 0;
+  $effect.pre(() => {
+    // DOM이 바뀌기 전(홈이 아직 붙어 있을 때) 홈 스크롤을 적는다
+    const v = ui.view;
+    if (v !== lastView && lastView === 'home' && mainEl) homeScroll = untrack(() => mainEl!.scrollTop);
+  });
   $effect(() => {
     const v = ui.view;
     if (v === lastView) return;
     lastView = v;
+    const target = untrack(() => ui.settingsTarget);
+    if (mainEl) mainEl.scrollTop = v === 'home' ? homeScroll : 0;
     void tick().then(() => {
       const a = document.activeElement;
       if (a && a !== document.body && !a.hasAttribute('data-view-trigger')) return;
-      if (v === 'home') ui.urlTarget?.focus();
-      else document.querySelector<HTMLElement>('[data-view-heading]')?.focus();
+      if (v === 'home') {
+        ui.urlTarget?.focus();
+        // 주소 줄이 위에 붙는(sticky) 넓은 레이아웃: 칸은 늘 보이는데 Chromium은 붙기 전 자리로 스크롤을 옮긴다.
+        // 그 자리에서는 복원한 스크롤을 다시 쓴다(T06.2 ±1px). 좁은 레이아웃(sticky 풀림)은 포커스가 옮긴 스크롤을 따른다(Z6)
+        const bar = document.querySelector('.urlbar');
+        if (mainEl && bar && getComputedStyle(bar).position === 'sticky') mainEl.scrollTop = homeScroll;
+      } else if (!target) settingsEntryTarget()?.focus();
     });
+  });
+
+  /** ② 목표 절 없는 설정 진입의 포커스 대상: 설정 뷰 안 DOM 순서 첫 조작 요소, 그것이 꺼져 있으면 툴바 h1(T07.1) */
+  function settingsEntryTarget(): HTMLElement | null {
+    const root = document.querySelector<HTMLElement>('[data-settings-root]');
+    const first = root ? firstControl(root) : null;
+    return first && !first.matches(':disabled') ? first : document.querySelector<HTMLElement>('[data-view-heading]');
+  }
+
+  // 포커스 잃음 금지(DC-07 ⑤(c)): 포커스가 배너 안에 있었는데 배너가 사라지면(B1 0, 배너 ✕, 오프라인 풀림) 배너 자리 다음 첫 조작 요소로
+  // (홈 = 주소 칸, 설정 = ②의 첫 조작 요소). MutationObserver는 그리기 전에 불리므로 body로 떨어진 프레임이 남지 않는다
+  let lastFocus: Element | null = null;
+  let lastInBanner = false;
+  $effect(() => {
+    const onIn = (e: FocusEvent) => {
+      lastFocus = e.target as Element;
+      lastInBanner = !!lastFocus.closest?.('[data-banner-slot]');
+    };
+    // 배너 안 포커스가 사용자 조작(빈 곳 클릭·창 전환 등)으로 빠지면 더는 '배너 안'이 아니다(DC-07 ⑤(c) "배너 안에 있었을 때만").
+    // 배너가 사라져서 빠진 경우(대상이 문서에서 떨어짐)는 그대로 두어 관찰자가 옮긴다. 판단은 DOM 변경이 끝난 뒤(microtask)에 한다
+    const onOut = (e: FocusEvent) => {
+      const t = e.target as Element;
+      queueMicrotask(() => {
+        if (lastFocus === t && t.isConnected) lastInBanner = false;
+      });
+    };
+    document.addEventListener('focusin', onIn);
+    document.addEventListener('focusout', onOut);
+    const mo = new MutationObserver(() => {
+      if (!lastInBanner || !lastFocus || lastFocus.isConnected) return;
+      const a = document.activeElement;
+      if (a && a !== document.body) return;
+      lastInBanner = false;
+      if (ui.view === 'home') ui.urlTarget?.focus();
+      else settingsEntryTarget()?.focus();
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      document.removeEventListener('focusin', onIn);
+      document.removeEventListener('focusout', onOut);
+      mo.disconnect();
+    };
   });
 
   onMount(() => {
@@ -90,9 +151,12 @@
     void jobs.start();
     // 시간대별 속도 제한(f7 DC-F7.10): 셸이 현지 시각을 알도록 오프셋을 보낸다(게이트 허용 목록이라 로그인 전에도)
     const offOffset = syncLocalOffset(setLocalOffset);
+    // 떠 있는 상대·날짜 표기를 분마다 다시 계산한다(DC-05)
+    const offClock = clock.start();
     return () => {
       gone = true;
       offOffset();
+      offClock();
       off?.();
       offUpdate?.();
       offFocus?.();
@@ -131,7 +195,6 @@
   // 잠기면 다시 열릴 때 홈부터 보이게 한다. 잠금이 풀리면(로그인 성공) 누르던 로그인 화면이 사라져
   // 포커스가 body로 떨어지니 홈 입력줄로 옮긴다(뷰 전환과 같은 규칙: 이미 다른 곳에 있으면 그대로).
   let wasUnlocked = false;
-  let wasLocked = false;
   $effect(() => {
     const u = auth.unlocked;
     const l = auth.locked;
@@ -145,15 +208,15 @@
         ui.logoutConfirm = false;
       });
     }
-    if (u && wasLocked) {
+    // ① 홈 진입: 잠기지 않은 앱 시작과 잠김 풀림 모두 주소 칸(DC-07). 이미 다른 곳에 있으면 그대로
+    if (u && !wasUnlocked) {
       void tick().then(() => {
         const a = document.activeElement;
         if (a && a !== document.body) return;
-        ui.urlTarget?.focus();
+        if (ui.view === 'home') ui.urlTarget?.focus();
       });
     }
     wasUnlocked = u;
-    wasLocked = l;
   });
 </script>
 
@@ -161,7 +224,7 @@
   <AppHeader view={ui.view} locked={!auth.unlocked} onsettings={() => ui.goSettings()} onback={() => ui.goHome()} />
   <!-- .main이 스크롤 영역이고 열(PageContainer)은 App이 소유한다: 뷰는 자기 열·좌우 패딩을 두지 않는다.
        카드까지 이 사이 어떤 조상에도 overflow를 두지 않는다(sticky 입력줄·카드 바닥이 깨진다, patterns.md §9 F-7) -->
-  <main class="main" class:has-toast={toasts.current !== null} class:has-card={ui.view === 'home' && resolver.state.kind === 'ready'}>
+  <main class="main" bind:this={mainEl} class:has-toast={toasts.current !== null} style:--p="{toasts.height}px" class:has-card={ui.view === 'home' && resolver.state.kind === 'ready'}>
     <PageContainer>
       <!-- 배너는 열의 첫 요소. 로그인 화면이 열린 동안은 꺼진다(patterns.md §1.4) -->
       {#if auth.unlocked}<AppBanners />{/if}
@@ -175,6 +238,9 @@
         <HomeView />
       {/if}
     </PageContainer>
+    <!-- 토스트가 떠 있는 동안 그 실제 높이만큼 바닥을 비운다: 큰 글자·좁은 창에서 여러 줄이 된 토스트도
+         마지막 행을 가리지 않는다(DC-61, Y4). 높이는 Toaster가 잰다 -->
+    {#if toasts.current !== null}<div class="toast-room" aria-hidden="true" style:--p="{toasts.height}px"></div>{/if}
   </main>
 </div>
 <!-- 대화상자: D1(창 닫기)·D3(이전 설정 찾음)·D4(로그아웃)·D5(업데이트)는 여기, D2(취소 확인)·D7(덮어쓰기)는 목록·카드 -->
@@ -204,13 +270,18 @@
   .main.has-card {
     scroll-padding-bottom: calc(var(--control-h) + 2 * var(--space-12) + var(--space-4));
   }
-  /* 토스트가 떠 있는 동안 마지막 행의 버튼이 가려지지 않게 바닥 여백(시각·포커스 모두) */
+  /* 토스트가 떠 있는 동안 마지막 행의 버튼이 가려지지 않게 바닥 여백(시각·포커스 모두).
+     시각 여백은 .toast-room(실제 토스트 높이) + 토스트 아래·위 가장자리 둘이다. 포커스 여백(Tab으로 옮길 때 남기는 자리)은
+     잰 토스트 높이(--p, 재기 전·jsdom은 0이라 한 줄 토스트 --row-h가 바닥)와 가장자리 둘(2.4.11, 여러 줄 토스트가 포커스를 통째로 덮었다) */
   .main.has-toast {
-    padding-bottom: calc(var(--row-h) + 2 * var(--edge));
-    scroll-padding-bottom: calc(var(--row-h) + 2 * var(--edge));
+    padding-bottom: calc(2 * var(--edge));
+    scroll-padding-bottom: calc(max(var(--row-h), var(--p)) + 2 * var(--edge));
+  }
+  .toast-room {
+    height: var(--p);
   }
   /* 둘이 함께면 더한다(has-toast의 값을 덮어쓰지 않는다) */
   .main.has-card.has-toast {
-    scroll-padding-bottom: calc(var(--row-h) + 2 * var(--edge) + var(--control-h) + 2 * var(--space-12) + var(--space-4));
+    scroll-padding-bottom: calc(max(var(--row-h), var(--p)) + 2 * var(--edge) + var(--control-h) + 2 * var(--space-12) + var(--space-4));
   }
 </style>

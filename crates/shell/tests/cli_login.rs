@@ -287,7 +287,7 @@ async fn denied_variants_exit_3() {
         ),
         (
             Some("daily_limit"),
-            "오늘은 새로 시작할 수 없어요",
+            "오늘은 이 채널로 시작할 수 없어요",
             "다음 날 다시 `login`을 실행해 주세요.",
         ),
     ] {
@@ -401,6 +401,35 @@ async fn ctrl_c_cancels_and_closes_the_receiver() {
     assert!(refused(port_of(&seen)).await, "수신기가 열려 있다");
     assert!(!t.path().join("config/session.json").exists());
     assert_eq!(count(&worker, "/auth/redeem").await, 0);
+}
+
+/// 브라우저 결과 페이지에서 [취소]: Ctrl+C와 같은 "그만뒀어요"·코드 130(M11 리뷰 D1).
+/// 끝 상태가 SignedOut(DC-84 ⑨)이어도 "상태를 확인하지 못했어요"·코드 1로 나오지 않는다
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn browser_cancel_reports_cancelled() {
+    let api = mock_api(None, false).await;
+    let worker = MockServer::start().await;
+    let seen = mock_start(&worker, time::Duration::minutes(10)).await;
+    mock_redeem(&worker, serde_json::json!({"status": "cancelled"})).await;
+    let t = TempDir::new().unwrap();
+    let app = open_cli(t.path(), &api, Some(&worker));
+    let log: Arc<Mutex<Vec<String>>> = Arc::default();
+    let (_tx, mut rx) = ctrl();
+    let r = run_with(
+        &app,
+        &["login"],
+        t.path(),
+        &mut rx,
+        Some(delivering_open(seen, log)),
+        None,
+    )
+    .await;
+    assert_eq!(r.code, exit::INTERRUPTED, "{r:?}");
+    assert!(r.err.contains("로그인을 그만뒀어요"), "{r:?}");
+    assert!(!r.err.contains("확인하지 못했어요"), "{r:?}");
+    assert_eq!(app.auth_status().state, AuthState::SignedOut);
+    assert!(!t.path().join("config/session.json").exists());
+    assert_eq!(count(&worker, "/auth/redeem").await, 1);
 }
 
 /// 로그인을 쓰지 않는 빌드는 안내만 하고 브라우저를 열지 않는다(코드 0)

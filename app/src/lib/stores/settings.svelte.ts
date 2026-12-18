@@ -18,6 +18,8 @@ export class SettingsStore {
   legacyWarnings: string[] = $state([]);
   /** 첫 실행 가져오기 후보(D3)를 이번 실행에서 처리했는가(가져오기·나중에) */
   legacyPromptDone = $state(false);
+  /** 마지막 `load`가 설정을 읽지 못하고 끝났다(불러오는 중이 아니다: aria-busy·자리 표시를 푼다, M4 리뷰 D5) */
+  loadFailed = $state(false);
   #failedPatch: SettingsPatch | null = null;
 
   /** 네이버 로그인 정보를 실제로 쓰고 있는가(오류 문구 분기, §9) */
@@ -48,9 +50,20 @@ export class SettingsStore {
   }
 
   async load(): Promise<void> {
+    this.loadFailed = false;
     const [dto, info] = await Promise.allSettled([api.getSettings(), api.appInfo()]);
     if (info.status === 'fulfilled') this.#setInfo(info.value);
     if (dto.status === 'fulfilled') this.#setDto(dto.value);
+    else this.loadFailed = true;
+  }
+
+  /**
+   * 설정 화면에 들어올 때 부른다: 앞선 읽기가 실패했으면 설정을 다시 읽고, 설정은 있는데 OS를 아직 모르면(`app_info`가
+   * 두 번 다 실패) 앱 정보만 다시 묻는다. 모르는 채로 끝나 OS 전용 행이 영영 없지 않게 한다(M4 리뷰 D5·D6)
+   */
+  async retryMissing(): Promise<void> {
+    if (this.loadFailed) await this.load();
+    else if (this.dto && !platform.known) await this.loadInfo();
   }
 
   async refresh(): Promise<void> {
@@ -71,6 +84,7 @@ export class SettingsStore {
 
   #setDto(dto: SettingsDto) {
     this.dto = dto;
+    this.loadFailed = false;
     this.#apply(dto);
   }
 

@@ -143,13 +143,15 @@ W3C Design Tokens Community Group Format Module **2025.10**(https://www.designto
 | DL5 | `font-size`·`font-weight`·`line-height`·`border-radius`·`letter-spacing`·`font-family` 값은 `var(--…)`만. `letter-spacing`·`-webkit-font-smoothing` 선언 자체 금지. `line-height: normal` 금지(네이티브 `<select>`도 `var(--leading-body)`) | `font-family`는 `var(--font-sans)`·`var(--font-mono)`, `html { font-size: 16px }`(`app.css`·`site.css`, DT4) | foundations §3.4·§3.5(`E-KO-B7`, `E-DESK-E33`) |
 | DL6 | `--ref-*` 직접 사용 금지(컴포넌트는 sys만) | 생성물 | foundations §1 규칙 3 |
 | DL7 | 컴포넌트 안 `--` 선언 금지 | `--p` 하나(components.md §2.20·§2.30) | foundations 머리(comp 층 비움) |
-| DL8 | `!important`, `transition: all`, `outline: none`·`outline: 0`(예외 `[data-focus-container]:focus-visible` 한 규칙), `forced-color-adjust`, `backdrop-filter`, `text-wrap`, `break-word`, `text-align: justify`, `cursor: pointer`(앱 소스만. Worker `site.css`는 허용) | — | foundations §11 표, D25, components §0.3 |
+| DL8 | `!important`, `transition: all`, `outline: none`·`outline: 0`(예외 `[data-focus-container]:focus-visible` 한 규칙), `forced-color-adjust`(예외 `design/ui.css` forced 블록 안 `.btn-label { forced-color-adjust: none }` 하나, ADR-0055), `backdrop-filter`, `text-wrap`, `break-word`, `text-align: justify`, `cursor: pointer`(앱 소스만. Worker `site.css`는 허용) | — | foundations §11 표, D25, components §0.3 |
 | DL9 | `:focus-visible`·`:focus` 규칙 안의 `box-shadow` 금지, `box-shadow` 값은 `var(--shadow-*)` 또는 `inset 0 0 0 4px var(--surface)`(라디오 고리)만 | — | foundations §6.2·§6.4, D20 |
 | DL10 | 하한 밖 기능: `light-dark(`, `linear(`, `@starting-style`, `view-transition`, `scrollbar-gutter`, `scrollbar-width`, `accent-color`, `field-sizing`, `popover`(속성), `from ` 상대 색 문법, `@scope`, `anchor-name`, `interpolate-size`, `corner-shape`, `::-webkit-scrollbar`, `AccentColor` 키워드 | — | foundations §11, D1·D8 |
 | DL11 | `calc(… - 1px)`·`calc(… + 1px)`, `translate(-50%`, 정지 상태 글자 요소의 `transform`(selector에 `:active`·`:hover`·`[open]`·`[aria-expanded="true"]` 같은 의사 클래스·속성 상태가 없고 선언에 `transform`이 있으면). `ui.css` selector에 상태 클래스(`.is-`·`.active`·`.open`) 금지 | 진행 막대 `scaleX`, Disclosure `[open]` 화살표 회전, Spinner | foundations §6.2 금지 행(`G-SCALE-*`), components §0.2 |
 | DL12 | `:hover` 규칙이 `display`·`visibility`·`opacity`·`width`·`height`·`min-*`·`max-*`를 바꾸지 않음(`G-INPUT-IN1`) | — | D21 |
 | DL13 | 컴포넌트 CSS 안 `@media (pointer`·`(hover`·`(any-pointer`·`(width`·`(min-width`·`(max-width` 금지. 폭 쿼리는 허용 파일(앱 `app/src/styles/tokens.css`·`app/src/styles/layout.css`, Worker `worker/src/http/site.css`·생성물)만. `layout.css`의 `@media (max-width: 599px)` 블록과 `:root[data-text-scale="x-large"]` 접두 블록은 선언이 같아야 한다(foundations §8) | 허용 파일 | foundations §5.1(`G-INPUT-IN5`·`G-INPUT-IN6`)·§8 |
 | DL14 | 선 굵기: `border*`·`outline*`의 길이는 `1px`·`2px`·`0`만(`0.5px`·`1.5px`·`3px` 금지). 예외: `--icon-stroke: 1.5px` 정의(생성물) | — | foundations §6.2·§9 |
+| DL15 | 글자를 품은 컨트롤(`design/ui.css`의 `.btn`·`.btn-sm`·`.btn-lg`·`.btn.btn-ghost`·`.field`·`.field-wrap > input`·`.select`)의 위아래 여백: `padding` 단축·`padding-top/bottom` 금지, `padding-block`은 `calc((var(--control-h*) - var(--leading-*)) / n)`만 | — | foundations §5.1·§12-30, DC-86 86-2 |
+| DL16 | `@media (forced-colors: active)` 블록 안 색 속성(`color`·`background-color`·`border*-color`·`outline-color`·`fill`·`stroke` 등)에 `var(` 금지: 시스템 색 키워드만. 줄임 속성(`background`·`border`·`outline`)은 시스템 색이 없을 때만 본다 | — | foundations §2.7, ADR-0055 |
 
 **(나) 소스 스캔** — 마크업·스크립트:
 
@@ -164,6 +166,7 @@ W3C Design Tokens Community Group Format Module **2025.10**(https://www.designto
 | DS7 | `title=` 속성은 허용 목록(`G-INPUT-IN2`: 말줄임된 제목의 전체 글자, 아이콘 버튼의 툴팁, 바이트 원값)만 | 허용 목록 | foundations §3.5 |
 | DS8 | `cursor: pointer`가 앱 소스에 없음(DL8과 같은 규칙, 마크업 `style`까지) | Worker | D25 |
 | DS9 | Worker: `worker/src/http/*.ts`의 HTML 템플릿에 `<style`·`style=`·`<script`·`onclick=` 0개(기존 `worker-config.mjs` 검사와 중복이지만 같은 출력 형식으로 한 번 더 본다. 중복 이유: `worker-config`는 `worker` gate라 `lint` 작업에서는 돌지 않는다) | — | brief §2.2, worker.md 구현 중 변경 39 |
+| DS10 | `btn-inline` 클래스 0개(`design/ui.css` 선택자, 앱 소스). 이동은 Link 요소, 동작은 Button(ADR-0050, DC-15) | — | ADR-0049, ADR-0050 |
 
 **(다) prop 어휘** — `app/src/lib/components/ui/vocab.ts`가 유일한 원천이다:
 
@@ -204,7 +207,7 @@ export const ICON_BUTTON_ICONS = ['x', 'ellipsis', 'chevron-down', 'chevron-up',
 | DC8 | 오류 코드·HTTP 상태 번호(`\b[45]\d\d\b`, `코드`, `0x`, `E\d{3,}`, `ErrorCode` 이름)가 `title`·`body`에 없음(L1 "자세히"에만). `errors.ts`의 `apiMessage`가 title·body 인자로 들어가지 않음 | D51(L0~L3) |
 | DC9 | OS별 문자열(`Finder`·`탐색기`·`⌘`·`⌥`·`Ctrl`·`F12`·`~`·`\`)은 `ko.ts`의 `platform` 분기 객체 안에만. `{paste}`·`{devtools}` 자리표시는 그 객체에서 채운다 | D2, `platform.md` §20 |
 | DC10 | 문서 패리티: `content.md` §15 표의 "새 키·문구" 열(키 + 굵은 값)이 deck의 키·값과 같고, `patterns.md`·`web.md`가 백틱 안에 적은 `영역.대상.역할` 꼴 키가 deck에 있다. 와이어프레임 안의 글자는 보지 않는다 | README §2 소유권(문구는 content.md에만) |
-| DC11 | 키 규칙: 역할 접미는 `title`·`body`·`help`·`label`·`a11y`만, 값이 같은 키 둘 이상 금지, 값이 식별자·확장자만인 키 금지, 쉼표·구분자로 시작하는 값 금지, 미참조 키 0, 복합어 띄어쓰기 변형(`이어 받기`·`붙여 넣기`) 금지, 도움말 원천 `help/*.md`도 DC1·DC2·DC5 대상 | content.md §2·§6.6·§12 |
+| DC11 | 키 규칙: 역할 접미는 `title`·`body`·`help`·`label`·`a11y`만, 값이 같은 키 둘 이상 금지, 값이 식별자·확장자만인 키 금지, 쉼표·구분자로 시작하는 값 금지, 미참조 키 0, 복합어 띄어쓰기 변형(`이어 받기`·`붙여 넣기`) 금지, 잠자기 방지 줄 `power.keepingAwake`의 주어 낱말 = `settings.keepAwake`의 주어(ADR-0302), 도움말 원천 `help/*.md`도 DC1·DC2·DC5 대상 | content.md §2·§6.6·§12 |
 | DC13 | 링크 조사: 마크다운 원천(`help/*.md`·`site/**/*.md`)의 `[글](주소)` 바로 뒤 조사(을/를·은/는·이/가·와/과·으로/로)가 글 끝 음절의 받침과 맞는다. 끝 글자가 한글이 아니면 보지 않는다(사이트 개편 5회차) | content.md 문법 |
 | DC12 | 접근성·로그인 키: `a11y.*` 값은 ‘{…}’로 시작(대상 먼저), `auth.*`에 "로그인 정보" 0개, `auth.revoked.*`·`auth.reuse.*`에 "관리자" 0개 | content.md §10·§9.2-8 |
 
@@ -287,7 +290,7 @@ export const ICON_BUTTON_ICONS = ['x', 'ellipsis', 'chevron-down', 'chevron-up',
 | DX10 | `design-lint` | 로딩 표시(Spinner·Skeleton)는 `useDelayedLoading` 훅 경유(`setTimeout(…, 숫자)` 금지, 상수 import만) | patterns §2.2, platform §14 |
 | DX11 | `design-lint` | `josa`·`particle` 같은 조사 선택 함수 금지 | content §8 |
 | DX12 | `design-lint` | `role="alert"` 리터럴은 `Notice.svelte`에만(DS1에 포함) | components §2.12 |
-| DX13 | `design-lint` | 오버레이(`DropOverlay`)에 `backdrop-filter`·`color-mix(… transparent)` 금지 | patterns §7 |
+| DX13 | `design-lint` | 오버레이(`DropOverlay`)에 `backdrop-filter` 금지, `color-mix(… transparent)`는 `.drop-overlay`의 `background`(막) 하나만(ADR-0061) | patterns §7 |
 | DX14 | `release-hygiene` | 전원 금지 심볼 0개: `PreventSystemSleep`·`ES_AWAYMODE_REQUIRED`·`ES_DISPLAY_REQUIRED`·`PreventUserIdleDisplaySleep`·`handle-lid-switch`·`disablesleep` | platform §15.2 |
 | DX15 | `release-hygiene` | OS 전원 심볼은 `crates/shell/src/power*`·`app/src-tauri/src/power*`에만 | platform §15.2 |
 | DX16 | `release-hygiene` | `WEBKIT_DISABLE_*`·`__NV_DISABLE_*` 무조건 설정 0개 | platform §13 |

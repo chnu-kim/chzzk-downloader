@@ -2,7 +2,7 @@
   // 입력 영역(system/patterns.md §14.1·§14.2): 입력줄(sticky) · 붙여넣기 힌트 · 클립보드 제안 · 불러오는 중 한 줄 ·
   // 영상 카드 · 최근 영상 · 드롭. 래퍼 요소를 두지 않는다: 입력줄의 sticky가 이 아래의 목록까지 붙어 있으려면
   // 입력줄의 부모가 목록과 같은 열이어야 해서다(HomeView가 이 컴포넌트와 목록을 같은 열에 둔다).
-  import { onMount, tick, untrack } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import * as api from '../../api';
   import type { AppError } from '../../bindings';
@@ -10,6 +10,7 @@
   import { t } from '../../copy/ko';
   import type { ActionId } from '../../copy/errors';
   import { copyReport } from '../../report';
+  import { CopiedLabel } from '../../copyFeedback.svelte';
   import { shortcutText } from '../../platform';
   import { shouldSuggestClipboard } from '../../receive';
   import { platform } from '../../stores/platform.svelte';
@@ -33,6 +34,13 @@
   let { onshowjob = () => {} }: Props = $props();
 
   let suggestion: string | null = $state(null);
+  const reportCopied = new CopiedLabel();
+  onDestroy(() => reportCopied.dispose());
+  // 불러오기 오류가 바뀌면(다시 시도·새 주소) 라벨을 곧바로 되돌린다: 새 알림의 단추가 처음부터 '복사했어요'로 나오지 않게
+  $effect(() => {
+    void (resolver.state.kind === 'error' ? resolver.state.gen : null);
+    untrack(() => reportCopied.reset());
+  });
   /** 닫았거나 이미 불러온 주소는 다시 제안하지 않는다 */
   const dismissed = new SvelteSet<string>();
 
@@ -128,6 +136,11 @@
         void resolver.load(s.kind === 'error' ? s.url : resolver.input);
         break;
       }
+      case 'reresolve':
+        // 소유권 확인 못 함의 [다시 불러오기](카드 오류 알림): 열린 카드의 같은 주소를 다시 불러온다(T35.4). 카드가 없으면 retry와 같다
+        if (resolver.state.kind === 'ready') void resolver.reload();
+        else void resolver.load(resolver.state.kind === 'error' ? resolver.state.url : resolver.input);
+        break;
       case 'close':
         close();
         break;
@@ -139,7 +152,8 @@
         ui.goSettings({ cookies: 'switch' });
         break;
       case 'copyReport':
-        void copyReport(err, settings.info);
+        // 성공 피드백은 누른 단추의 라벨 전환(토스트 없음, DC-16)
+        void copyReport(err, settings.info).then((ok) => ok && reportCopied.flash());
         break;
       case 'showInList':
         if (err.payload?.type === 'duplicateOutput') onshowjob(err.payload.jobId);
@@ -180,6 +194,7 @@
       cookiesEnabled={settings.cookiesEnabled}
       naverCookiesSaved={settings.naverCookiesSaved}
       cookiesAtFailure={resolver.state.cookiesAtFailure}
+      reportCopied={reportCopied.on}
       onaction={(a) => resolver.state.kind === 'error' && onaction(a, resolver.state.error)}
     />
   {/if}
@@ -195,7 +210,7 @@
   {#if loading && loadingLine.visible}
     <Notice
       variant="inline"
-      tone="neutral"
+      tone="info"
       actions={[{ id: 'cancel', label: t('common.cancel'), onclick: cancel }]}
     >
       {t('resolve.loading')}

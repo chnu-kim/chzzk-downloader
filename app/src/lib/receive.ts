@@ -376,6 +376,9 @@ export function qualityRowLabel(q: Pick<QualityDto, 'audioOnly' | 'label'>): str
 export type BlockReason = 'ownership' | 'emptyName' | 'duplicate' | 'noFreeName';
 
 /** 사유 문장 요소의 id. ConflictNotice·OwnershipNotice·FilenameField가 달고 [받기]의 aria-describedby가 가리킨다 */
+/** 사유 없이 저장 위치 검사가 실패해 [받기]가 막혔을 때 그 단추가 가리키는 오류 Notice의 id(T13.4) */
+export const CHECK_ERROR_ID = 'card-check-error';
+
 export const BLOCK_REASON_ID = {
   ownership: 'ownership-notice',
   emptyName: 'filename-empty',

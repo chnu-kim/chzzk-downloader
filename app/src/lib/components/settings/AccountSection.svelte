@@ -2,9 +2,10 @@
   // 계정: 채널 이름 / 허가 범위·마지막 확인(또는 오프라인) / [로그아웃…] 다음에 편집자 머리 행·편집자 행들·맡은 채널 행들
   // (patterns.md §14.4, delegation.md §4·§5.6). 로그아웃 확인(D4)은 App의 LogoutDialog가 맡고, 여기서는 요청 플래그만 올린다.
   // 편집자 빼기는 지연 회수: 행을 숨기고 토스트 [되돌리기], 토스트가 닫힐 때 보낸다(stores/editors.svelte.ts).
-  import { onDestroy, onMount, tick } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import type { EditorDto } from '../../bindings';
   import { announcer } from '../../stores/announce.svelte';
+  import { clock } from '../../stores/clock.svelte';
   import { t } from '../../copy/ko';
   import { cleanDisplayText } from '../../format/display';
   import { useDelayedLoading } from '../../useDelayedLoading.svelte';
@@ -14,6 +15,7 @@
   import { ui } from '../../stores/ui.svelte';
   import { COPIED_LABEL_MS } from '../../timing';
   import { dayText, whenText } from '../../when';
+  import CopyLabel from '../app/CopyLabel.svelte';
   import Button from '../ui/Button.svelte';
   import FieldRow from '../ui/FieldRow.svelte';
   import Notice from '../ui/Notice.svelte';
@@ -29,9 +31,9 @@
   const status = $derived(auth.status);
   const stateText = $derived(
     status?.offline
-      ? t('account.offline', { until: whenText(status.offline.graceUntil, Date.now()) })
+      ? t('account.offline', { until: whenText(status.offline.graceUntil, clock.now) })
       : status?.verifiedAt != null
-        ? t('account.lastSeen', { time: whenText(status.verifiedAt, Date.now()) })
+        ? t('account.lastSeen', { time: whenText(status.verifiedAt, clock.now) })
         : '',
   );
 
@@ -39,16 +41,31 @@
   const offline = $derived(status?.offline != null);
   const full = $derived(dto != null && dto.editors.length >= dto.editorsMax);
   const blocked = $derived(offline || full);
-  const loading = useDelayedLoading(() => dto == null && editors.load === 'loading');
+  // 목록 읽기 실패(DC-35, DF-43): 목록 자리의 오류 Notice + [다시 시도]. 다시 읽는 동안에도 Notice는 남고 단추가 바쁨이다
+  let retrying = $state(false);
+  const loadFailed = $derived(dto == null && (editors.load === 'failed' || retrying));
+  async function retryEditors() {
+    retrying = true;
+    try {
+      await editors.openView();
+    } finally {
+      retrying = false;
+    }
+    // 성공하면 포커스를 가진 [다시 시도]가 든 알림이 사라진다: body로 떨어지지 않게 같은 머리 행의 [초대 주소 만들기]로 옮긴다
+    // (2부 DC-07 ⑤, 리뷰 M3 D9). 사용자가 그 사이 다른 곳으로 옮겼으면 건드리지 않는다
+    await tick();
+    if (!loadFailed && (document.activeElement == null || document.activeElement === document.body)) makeBtn?.focus();
+  }
+  const loading = useDelayedLoading(() => dto == null && editors.load === 'loading' && !retrying);
 
   /** 머리 행 도움말: 위에서 먼저 맞는 것 하나(delegation.md §4.3). 처음 읽는 중이면 빈 문자열 */
   const help = $derived.by(() => {
     if (offline) return t('editors.offline');
     if (dto && full) return t('editors.limit', { n: dto.editorsMax });
-    if (dto?.pendingInviteUntil != null) return t('editors.pending', { date: dayText(dto.pendingInviteUntil, Date.now()) });
+    if (dto?.pendingInviteUntil != null) return t('editors.pending', { date: dayText(dto.pendingInviteUntil, clock.now) });
     if (editors.editors.length >= 1) return t('editors.help');
     if (dto) return t('editors.empty');
-    if (editors.load === 'failed') return t('editors.loadFailed');
+    // 읽기 실패는 머리 행 도움말이 아니라 목록 자리의 오류 Notice다(DC-35)
     return '';
   });
 
@@ -160,10 +177,23 @@
   });
 
   const name = (s: string) => cleanDisplayText(s);
+
+  // 툴바 계정 단추(DC-03 ②): 이 절 제목으로 포커스를 옮기고 보이는 곳으로 스크롤한다. 첫 포커스를 [로그아웃…]에 두지 않는다.
+  // 요청은 한 번 쓰고 비운다(정보 절의 focusAbout과 같은 모양)
+  let headingEl: HTMLHeadingElement | null = $state(null);
+  $effect(() => {
+    if (!ui.focusAccount || !headingEl) return;
+    const el = headingEl;
+    untrack(() => (ui.focusAccount = false));
+    void tick().then(() => {
+      el.focus();
+      el.scrollIntoView?.({ block: 'start' });
+    });
+  });
 </script>
 
 {#if auth.signedIn}
-  <SettingsSection title={t('settings.account')}>
+  <SettingsSection title={t('settings.account')} focusable bind:headingEl>
     <!-- 도움말이 "범위 · 마지막 확인" 두 조각이라 SettingsRow의 문자열 help 대신 같은 클래스로 짠다 -->
     <div class="row">
       <div class="row-main">
@@ -174,7 +204,11 @@
         </span>
       </div>
       <div class="row-control">
-        <Button variant="ghost" size="sm" class="edge-end" aria-describedby="l-account" onclick={() => (ui.logoutConfirm = true)}>
+        <!-- [다시 연결]은 오프라인일 때만, [로그아웃…]보다 앞(DC-03 ④). 온라인 [다시 연결]은 셸이 무시한다(61) -->
+        {#if offline}
+          <Button size="sm" aria-describedby="l-account" onclick={() => void auth.reconnect()}>{t('auth.reconnect')}</Button>
+        {/if}
+        <Button size="sm" aria-describedby="l-account" onclick={() => (ui.logoutConfirm = true)}>
           {t('account.logout')}
         </Button>
       </div>
@@ -192,7 +226,6 @@
         <Button
           variant="secondary"
           size="sm"
-          class="edge-end"
           bind:el={makeBtn}
           loading={editors.inviting}
           aria-disabled={blocked ? 'true' : undefined}
@@ -214,10 +247,7 @@
               {/snippet}
               {#snippet actions()}
                 <Button variant="secondary" size="sm" onclick={() => void copyInvite()}>
-                  <span class="swap">
-                    <span class:off={copied}>{t('action.copyUrl')}</span>
-                    <span class:off={!copied}>{t('action.copied')}</span>
-                  </span>
+                  <CopyLabel label={t('action.copyUrl')} {copied} />
                 </Button>
               {/snippet}
             </FieldRow>
@@ -226,6 +256,20 @@
       {/if}
     </div>
 
+    {#if loadFailed}
+      <div class="row">
+        <div class="row-extra">
+          <Notice
+            variant="inline"
+            tone="danger"
+            actions={[{ id: 'retry', label: t('action.retry'), loading: retrying, onclick: () => void retryEditors() }]}
+          >
+            {t('editors.loadFailed')}
+          </Notice>
+        </div>
+      </div>
+    {/if}
+
     {#each editors.editors as ed (ed.channelId)}
       {@const id = `${uid}-e-${ed.channelId}`}
       <div class="row" data-editor={ed.channelId}>
@@ -233,15 +277,13 @@
           <span class="row-label" id="{id}-l"><bdi>{name(ed.channelName)}</bdi></span>
           <span class="row-help" id="{id}-h">
             {ed.status === 'pending'
-              ? t('editors.waiting', { date: dayText(ed.since, Date.now()) })
-              : t('editors.since', { date: dayText(ed.since, Date.now()) })}
+              ? t('editors.waiting', { date: dayText(ed.since, clock.now) })
+              : t('editors.since', { date: dayText(ed.since, clock.now) })}
           </span>
         </div>
         <div class="row-control">
           <Button
-            variant="ghost"
             size="sm"
-            class="edge-end"
             loading={editors.removing.has(ed.channelId.toLowerCase())}
             aria-label={t('a11y.removeEditor', { name: shownName(ed.channelName) })}
             aria-disabled={offline ? 'true' : undefined}
@@ -272,14 +314,12 @@
           <div class="row-main">
             <span class="row-label" id="{id}-l"><bdi>{name(ch.channelName)}</bdi></span>
             {#if ch.since != null}
-              <span class="row-help" id="{id}-h">{t('editors.since', { date: dayText(ch.since, Date.now()) })}</span>
+              <span class="row-help" id="{id}-h">{t('editors.since', { date: dayText(ch.since, clock.now) })}</span>
             {/if}
           </div>
           <div class="row-control">
             <Button
-              variant="ghost"
               size="sm"
-              class="edge-end"
               loading={editors.leaving.has(ch.channelId.toLowerCase())}
               aria-label={t('a11y.leaveDelegation', { name: shownName(ch.channelName) })}
               aria-disabled={offline ? 'true' : undefined}
@@ -306,14 +346,5 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-8);
-  }
-  .swap {
-    display: inline-grid;
-  }
-  .swap > span {
-    grid-area: 1 / 1;
-  }
-  .swap > .off {
-    visibility: hidden;
   }
 </style>

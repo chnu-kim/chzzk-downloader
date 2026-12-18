@@ -5,6 +5,8 @@
 //   4) Tab 순회: 포커스마다 보이는 표시·가려짐, 대화상자면 밖으로 새지 않음(가둠). Shift+Tab 한 번도 안에 머묾
 //   5) 대화상자: Esc로 닫히고 포커스가 body로 떨어지지 않음
 //   6) 토스트 장면: 토스트를 띄운 뒤 정적 점검을 다시
+//   7) 붙든 응답 장면(release): 붙든 command를 놓고 행 높이·윗변이 그대로인지(layout/load-shift), aria-busy가 풀렸는지(a11y/busy-stuck),
+//      처음부터 끝까지 나타나면 안 되는 행이 한 번도 붙지 않았는지(layout/os-row, MutationObserver) 본다(UI 개편 M4, DC-24)
 // 발견은 VERIFY_OUT/raw/<조건>__<장면>.json, 실패가 있으면 같은 이름 PNG. 허용 목록(rules.ts)에 없는 발견이 있으면 테스트 실패.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -16,12 +18,14 @@ import { MOCK_BUNDLE } from '../e2e/global-setup';
 import type { E2EController, Scenario } from '../e2e/mock/backend';
 import { SCREENS, scenarioFor, type Env, type Screen } from '../e2e/screens-data';
 import type { Cond } from './conditions';
-import { focusLogInit, walkFocus } from './focus-walk';
+import { focusLogInit, listTabStops, walkFocus } from './focus-walk';
+import { forcedStateChecks } from './forced-states';
 import { installHelpers, type Finding, type StaticResult } from './page-checks';
 import { installHook } from './ipc-hook';
-import { installHelpers2, type Static2Result } from './layout-checks';
+import { installHelpers2, loadShift, type Static2Result } from './layout-checks';
 import { applyAllow, ONE_LINE, REGIONS, TARGETS } from './rules';
 import { EXTRA_SCENES, type VScene } from './scenes-extra';
+import { FLOWS } from './flows';
 
 const require = createRequire(import.meta.url);
 const AXE = require.resolve('axe-core/axe.min.js');
@@ -91,7 +95,14 @@ async function shot(page: Page, file: string): Promise<string | null> {
 }
 
 /** 커밋 장면(SCREENS) + 이 하네스의 장면(scenes-extra.ts). 같은 모양으로 맞춘다 */
-type AnyScene = Pick<Screen, 'id' | 'slug' | 'scenario' | 'os' | 'drive' | 'settle' | 'toastAction'> & { ready(page: Page): ReturnType<Screen['ready']>; url?: string; hook?: VScene['hook']; ref?: string };
+type AnyScene = Pick<Screen, 'id' | 'slug' | 'scenario' | 'os' | 'drive' | 'settle' | 'toastAction'> & {
+  ready(page: Page): ReturnType<Screen['ready']>;
+  url?: string;
+  hook?: VScene['hook'];
+  ref?: string;
+  release?: VScene['release'];
+  neverRows?: VScene['neverRows'];
+};
 const ALL: AnyScene[] = [...SCREENS, ...EXTRA_SCENES.map((x) => ({ ...x, ready: x.ready ?? ((p: Page) => p.locator('body')) }))];
 const dup = ALL.map((s) => s.slug).filter((s, i, a) => a.indexOf(s) !== i);
 if (dup.length) throw new Error(`장면 slug 중복: ${dup.join(', ')}`);
@@ -116,7 +127,25 @@ for (const screen of ALL) {
     sc.settings = { ...sc.settings, textScale: c.textScale ?? 'default' };
     let driven = true;
     await page.addInitScript(focusLogInit);
+    // 흐름 점검(flows.ts, UI 개편 M5): 시간 흐름 장면은 열기 전에 가짜 시계를 건다
+    const flow = FLOWS[screen.slug];
+    if (flow?.clockAt) await page.clock.install({ time: flow.clockAt(Math.floor(Date.now() / 1000)) });
     if (screen.hook) await installHook(page, screen.hook);
+    // 나타나면 안 되는 행(라벨 글자)이 한 번이라도 붙으면 기록한다(장면 전 과정, 문서가 생기기 전부터)
+    if (screen.neverRows) {
+      await page.addInitScript((labels: string[]) => {
+        const w = window as unknown as { __rowSeen: string[] };
+        w.__rowSeen = [];
+        const look = (n: Node) => {
+          if (!(n instanceof Element)) return;
+          for (const l of [n, ...n.querySelectorAll('.row-label')]) {
+            const txt = l.classList?.contains('row-label') ? (l.textContent ?? '').trim() : '';
+            if (txt && labels.includes(txt) && !w.__rowSeen.includes(txt)) w.__rowSeen.push(txt);
+          }
+        };
+        new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach(look))).observe(document, { childList: true, subtree: true });
+      }, screen.neverRows);
+    }
     if (screen.url) {
       // 갤러리: 가짜 백엔드 없이 연다. 글자 크기는 앱 설정 대신 같은 속성(data-text-scale)을 직접 건다
       await page.goto(screen.url);
@@ -171,6 +200,23 @@ for (const screen of ALL) {
     for (const p of rest?.problems.filter((q) => q.sc === '2.4.11') ?? []) {
       add({ check: 'focus-obscured', kind: `${p.kind}-at-rest`, sc: p.sc, selector: rest!.selector, name: rest!.name, value: `장면 끝의 포커스: ${p.value}` }, 'rest');
     }
+    // 2′) forced 조건: 단추마다 :hover·:active·:focus-visible을 강제해 T11.2 시스템 색·Highlight 면 서명을 다시 본다(M2b 리뷰 D4).
+    // 같은 발견(점검·종류·선택자)이 지금 상태에서 이미 나왔으면 다시 세지 않는다
+    if (c.forced && driven) {
+      try {
+        const fs2 = await forcedStateChecks(page);
+        Object.assign(examined, fs2.examined);
+        const key = (f: Finding) => `${f.check}|${f.kind}|${f.selector}`;
+        const known = new Set(findings.map(key));
+        for (const f of fs2.findings) {
+          if (known.has(key(f))) continue;
+          known.add(key(f));
+          add(f, 'state');
+        }
+      } catch (e) {
+        notes.push(`상태 강제 점검 실패: ${(e as Error).message.split('\n')[0]}`);
+      }
+    }
     try {
       for (const f of await runAxe(page)) add(f, 'base');
     } catch (e) {
@@ -181,6 +227,28 @@ for (const screen of ALL) {
       if (p) pngs.push(p);
     }
 
+    // 7) 붙든 응답을 놓는다(자리 표시 → 실제 값). 순회 전에 해서 순회는 불러온 화면을 돈다
+    if (screen.release && driven) {
+      try {
+        const before = await page.evaluate(() => window.__vf2.rows());
+        for (const cmd of screen.release) await page.evaluate((c) => (window as unknown as { __cap: { release(x: string): void } }).__cap.release(c), cmd);
+        await page.waitForFunction(() => ![...document.querySelectorAll('[aria-busy="true"]')].some((e) => !e.matches('button, .btn')), null, { timeout: 5_000 }).catch(() => {});
+        await page.evaluate(() => document.fonts.ready);
+        await settleAnimations(page);
+        const after = await page.evaluate(() => window.__vf2.rows());
+        examined['load-shift'] = before.length;
+        for (const f of loadShift(before, after)) add(f, 'release');
+        const stuck = await page.evaluate(() => [...document.querySelectorAll('[aria-busy="true"]')].filter((e) => !e.matches('button, .btn')).map((e) => window.__vf.sel(e)));
+        for (const sl of stuck) add({ check: 'a11y', kind: 'busy-stuck', sc: '4.1.3', selector: sl, name: '', value: '응답을 놓은 뒤에도 aria-busy="true"' }, 'release');
+        if (screen.neverRows) {
+          const seen = await page.evaluate(() => (window as unknown as { __rowSeen: string[] }).__rowSeen);
+          for (const l of seen) add({ check: 'layout', kind: 'os-row', sc: '-', selector: '.row-label', name: l, value: '이 OS에서(또는 OS를 모르는 동안) 그리면 안 되는 행이 한 번 붙었다' }, 'release');
+        }
+      } catch (e) {
+        notes.push(`놓기 단계 실패: ${(e as Error).message.split('\n')[0]}`);
+      }
+    }
+
     // 3)~5) 대화상자 첫 포커스·Tab 순회(표시·가려짐·가둠)·Esc
     const walk = await walkFocus(page, async () => {
       const p = await shot(page, join(OUT, 'png', `${tag}__focus.png`));
@@ -189,6 +257,10 @@ for (const screen of ALL) {
     for (const f of walk.findings) findings.push(applyAllow(f, screen.slug, c.name));
     notes.push(...walk.notes);
     examined['focus-stops'] = walk.stops;
+    // 작업 목록 Tab 정지점(UI 개편 DC-59 T59.2): 현재 행 + 그 행 단추만
+    const lts = await listTabStops(page);
+    for (const f of lts.findings) findings.push(applyAllow(f, screen.slug, c.name));
+    examined['list-tab-stops'] = lts.examined;
 
     // 6) 토스트 장면
     if (screen.toastAction && driven) {
@@ -210,6 +282,18 @@ for (const screen of ALL) {
         }
       } catch (e) {
         notes.push(`토스트 단계 실패: ${(e as Error).message.split('\n')[0]}`);
+      }
+    }
+
+    // 8) 흐름 점검(왕복·시간·포커스 잃음). 화면 상태를 바꾸므로 맨 끝에 돈다
+    if (flow && driven) {
+      try {
+        const got = await flow.run(app, env);
+        for (const f of got) add(f, 'flow');
+        notes.push(`흐름 점검 돎: 발견 ${got.length}`);
+      } catch (e) {
+        notes.push(`흐름 점검 실패: ${(e as Error).message.split('\n')[0]}`);
+        add({ check: 'flow', kind: 'error', sc: '-', selector: screen.slug, name: '', value: (e as Error).message.split('\n')[0].slice(0, 200) }, 'flow');
       }
     }
 

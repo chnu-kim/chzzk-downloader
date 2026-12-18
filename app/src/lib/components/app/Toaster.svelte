@@ -33,6 +33,20 @@
   });
 
   $effect(() => () => cancelLeave?.());
+
+  // 보이는 토스트의 실제 높이를 store에 둔다: App이 스크롤 영역 끝을 그만큼 비운다(DC-61, Y4).
+  // ResizeObserver가 없으면(jsdom) 재지 않는다(0, 바닥 여백은 가장자리 둘만)
+  $effect(() => {
+    const el = wrap;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => (toasts.height = el.offsetHeight));
+    ro.observe(el);
+    toasts.height = el.offsetHeight;
+    return () => {
+      ro.disconnect();
+      toasts.height = 0;
+    };
+  });
 </script>
 
 <div class="toaster">

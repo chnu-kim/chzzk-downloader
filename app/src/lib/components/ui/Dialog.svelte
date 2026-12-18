@@ -1,6 +1,6 @@
 <script lang="ts" module>
   import type { Snippet } from 'svelte';
-  import type { DialogAction } from './vocab';
+  import type { DialogAction, DialogOpener } from './vocab';
 
   export interface DialogProps {
     open: boolean;
@@ -13,6 +13,12 @@
     onclose: () => void;
     /** 연 요소가 닫힐 때 사라졌으면 포커스를 둘 곳(F-4). 없으면 그대로 둔다(공용 modalLayer의 `returnFocus`) */
     returnFocus?: () => void;
+    /**
+     * 연 쪽(DC-09 09.4). `user`(기본): 첫 포커스 링은 UA 휴리스틱을 따른다(키보드로 열면 보임, 포인터로 열면 안 보임).
+     * `app`: 사람의 동작 없이 앱이 연 대화상자(D1 창 닫기 요청·D3 이전 설정 등). 첫 포커스에 표식 `data-focus-ring`을 달아
+     * 휴리스틱과 무관하게 링을 그리고(app.css), 포커스가 떠나면 뗀다
+     */
+    opener?: DialogOpener;
     children?: Snippet;
   }
 
@@ -48,7 +54,7 @@
   import { enterMotion, isImeKey, leaveMotion, trapTab } from './focus';
   import { modalLayer } from './modalLayer';
 
-  let { open, title, primary, secondary, onclose, returnFocus, children }: DialogProps = $props();
+  let { open, title, primary, secondary, onclose, returnFocus, opener = 'user', children }: DialogProps = $props();
 
   const uid = $props.id();
   const titleId = `${uid}-title`;
@@ -132,8 +138,11 @@
     // opener는 넘기지 않는다(기본 = 붙을 때의 activeElement). returnFocus는 닫힐 때의 최신 prop을 읽는다
     const stopLayer = modalLayer(el, { returnFocus: () => returnFocus?.() });
     const stopEnter = enterMotion(el);
-    // 열리면 늘 primary에 포커스(:focus-visible 휴리스틱에 맡긴다)
-    queueMicrotask(() => (primaryEl ?? box)?.focus());
+    // 열리면 늘 primary에 포커스. 사람이 열었으면 링은 :focus-visible 휴리스틱에 맡기고, 앱이 열었으면 표식으로 링을 강제한다
+    queueMicrotask(() => {
+      if (opener === 'app' && primaryEl) markRing(primaryEl);
+      (primaryEl ?? box)?.focus();
+    });
     return () => {
       stopEnter();
       stopLayer();
@@ -142,6 +151,12 @@
       held = false;
       release(slot);
     };
+  }
+
+  /** 첫 포커스 링 표식(app.css `[data-focus-ring]:focus`). 포커스가 떠나면 떼어 다음부터는 휴리스틱을 따른다 */
+  function markRing(el: HTMLElement) {
+    el.setAttribute('data-focus-ring', '');
+    el.addEventListener('blur', () => el.removeAttribute('data-focus-ring'), { once: true });
   }
 
   function onkeydown(e: KeyboardEvent) {

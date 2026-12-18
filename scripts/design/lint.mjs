@@ -75,6 +75,7 @@ const MSG = {
   DS7: 'title= 속성은 허용 목록에 이유와 함께만',
   DS8: 'cursor: pointer가 앱 소스에 있다',
   DS9: 'Worker HTML 템플릿에 <style·style=·<script·onclick= 금지',
+  DS10: 'btn-inline 금지(이동은 Link 요소, 동작은 Button, DC-15)',
   DP1: 'vocab.ts 없음 또는 prop 값이 어휘 밖',
   DP2: 'ui/ 컴포넌트의 불리언 prop은 BOOLEAN_PROPS만',
   DP3: '이벤트 prop은 on + 소문자 동사 하나, 같은 뜻 둘 금지',
@@ -89,10 +90,12 @@ const MSG = {
   DX7: 'navigator.clipboard.readText( 금지',
   DX8: 'prefers-contrast: less·custom 금지',
   DX9: '컨트롤에 height 선언 금지(min-height만)',
+  DL15: '글자를 품은 컨트롤의 위아래 여백은 높이 토큰 계산 calc((var(--control-h*) - var(--leading-*)) / n)만(padding 단축·리터럴 금지)',
   DX10: '로딩 표시는 useDelayedLoading 경유, setTimeout에 숫자 리터럴 금지',
   DX11: '조사 선택 함수 금지',
   DX12: 'role="alert" 리터럴은 Notice.svelte에만',
-  DX13: '오버레이에 color-mix(… transparent) 금지',
+  DX13: '끌어 놓기 덮개의 color-mix(… transparent)는 막(.drop-overlay background) 하나만(DC-32 32-2, 흐림은 DL8이 막는다)',
+  DL16: 'forced-colors 블록 안 색은 시스템 색 키워드만(작성자 색 var(--…) 금지, DC-11 T11.8)',
 };
 
 // ---------------------------------------------------------------------------
@@ -351,6 +354,10 @@ const NAMED_COLORS = new Set(
     'aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen'
   ).split(' '),
 );
+/** DL8 예외: forced 블록 안에서 `forced-color-adjust: none`을 둘 수 있는 선택자(design/ui.css만). 받침(backplate)을 없앨 글자 상자뿐(DC-11 ①, AD-30) */
+const FORCED_ADJUST_SELECTORS = new Set(['.btn-label']);
+/** CSS 시스템 색 키워드(DL16) */
+const SYSTEM_COLOR_RE = /\b(?:Canvas|CanvasText|LinkText|VisitedText|ActiveText|ButtonFace|ButtonText|ButtonBorder|Field|FieldText|Highlight|HighlightText|SelectedItem|SelectedItemText|Mark|MarkText|GrayText|AccentColor|AccentColorText)\b/;
 /** 색 이름 낱말을 볼 속성(다른 속성의 값 낱말이 색 이름과 겹치는 오탐을 피한다). */
 const COLOR_PROP_RE = /color|^(?:background|border|outline|fill|stroke|box-shadow|text-shadow|text-decoration|column-rule|filter)(?:-|$)|^(?:background|border|outline|fill|stroke|box-shadow|text-shadow|text-decoration|column-rule|filter)$/;
 
@@ -381,6 +388,9 @@ function calcSpans(value) {
 }
 
 const RADIO_RING = 'inset 0 0 0 4px var(--surface)';
+/** DL15: 글자를 품은 컨트롤의 기본 규칙 selector(design/ui.css). 상태 규칙은 여백을 바꾸지 않는다 */
+const TEXT_CONTROLS = new Set(['.btn', '.btn-sm', '.btn-lg', '.btn.btn-ghost', '.field', '.field-wrap > input', '.select']);
+const TEXT_CONTROL_PADDING = /^calc\(\(var\(--control-h(?:-sm|-lg)?\) - var\(--leading-[a-z]+\)\) \/ [1-9]\d*\)$/;
 const STATE_SELECTOR_RE = /:(?:active|hover|focus|focus-visible|checked|disabled)(?![\w-])|\[(?:open|aria-[\w-]+|disabled|data-)/;
 const HOVER_RE = /:hover(?![\w-])/;
 const FOCUS_RE = /:focus(?:-visible)?(?![\w-])/;
@@ -413,12 +423,14 @@ function checkCss(rel, css, startLine, add) {
 
     // --- selector 수준
     if (/::-webkit-scrollbar|\[popover\]|:popover-open|::view-transition/.test(sel)) add('DL10', rule.line, sel);
+    if (/\.btn-inline(?![\w-])/.test(sel)) add('DS10', rule.line, '.btn-inline');
     if (rel === UI_CSS && /\.(?:is-[\w-]+|active|open)(?![\w-])/.test(sel)) add('DL11', rule.line, sel);
     const controlSel = sel.split(',').some((p) => CONTROL_RE.test(p) && !CONTROL_EXEMPT_RE.test(p));
     const hoverSel = HOVER_RE.test(sel);
     const focusSel = FOCUS_RE.test(sel);
     const stateSel = STATE_SELECTOR_RE.test(sel);
     const inKeyframes = rule.media.some((m) => /^@(?:-webkit-)?keyframes\b/.test(m));
+    const inForced = rule.media.some((m) => /forced-colors\s*:\s*active/.test(m));
     const dropOverlay = /DropOverlay/.test(rel) || /drop/i.test(sel);
 
     for (const d of rule.decls) {
@@ -516,7 +528,7 @@ function checkCss(rel, css, startLine, add) {
       if (
         ((prop === 'transition' || prop === 'transition-property') && /(?:^|[\s,])all(?=[\s,]|$)/.test(value)) ||
         (prop === 'outline' && /^(?:none|0|0px)(?:\s|$)/.test(value) && sel !== '[data-focus-container]:focus-visible') ||
-        prop === 'forced-color-adjust' ||
+        (prop === 'forced-color-adjust' && !(inForced && rel === UI_CSS && FORCED_ADJUST_SELECTORS.has(sel.replace(/\s+/g, ' ').trim()) && value === 'none')) ||
         /^(?:-webkit-)?backdrop-filter$/.test(prop) ||
         /^text-wrap(?:-[a-z]+)?$/.test(prop) ||
         /\bbreak-word\b/.test(clean) ||
@@ -524,6 +536,13 @@ function checkCss(rel, css, startLine, add) {
         (prop === 'cursor' && value === 'pointer' && !isWorker)
       ) {
         at('DL8');
+      }
+
+      // DL16: forced 블록 안 색 속성에 작성자 색(var) 금지. 선 굵기·반경 같은 값의 var는 색이 아니라 보지 않는다
+      if (inForced && /var\(/.test(value)) {
+        const colorOnly = /^(?:color|background-color|fill|stroke|caret-color|accent-color)$|-color$/.test(prop);
+        const shorthand = /^(?:background|border(?:-(?:top|right|bottom|left|block|inline)(?:-(?:start|end))?)?|outline|text-decoration|column-rule|box-shadow)$/.test(prop);
+        if (colorOnly || (shorthand && !SYSTEM_COLOR_RE.test(value))) at('DL16');
       }
 
       // DL9
@@ -541,8 +560,12 @@ function checkCss(rel, css, startLine, add) {
       // DX9
       if (prop === 'height' && controlSel) at('DX9');
 
+      // DL15: 글자를 품은 컨트롤(.btn·입력칸·Select)의 위아래 여백은 높이 토큰에서 만든다(DC-86 86-2, foundations §5.1)
+      if (rel === UI_CSS && TEXT_CONTROLS.has(sel.replace(/\s+/g, ' ').trim()) && /^padding(?:-block(?:-start|-end)?|-top|-bottom)?$/.test(prop) && !(prop === 'padding-block' && TEXT_CONTROL_PADDING.test(value))) at('DL15');
+
       // DX13
-      if (dropOverlay && /color-mix\(.*transparent/i.test(value)) at('DX13');
+      // 반투명 막(단색 + 알파)은 .drop-overlay의 background 하나다. 알약·점선 등 그 밖의 덮개 요소는 불투명이다(DC-32 32-2)
+      if (dropOverlay && /color-mix\(.*transparent/i.test(value) && !(sel.trim() === '.drop-overlay' && prop === 'background')) at('DX13');
     }
   }
 
@@ -653,6 +676,7 @@ function checkSource(rel, src, add, { vocab }) {
   for (const p of allPieces) {
     scan(p.text, p.startLine, /data-tauri-drag-region|titleBarStyle|hiddenTitle/, (m, ln) => add('DX1', ln, m[0]));
     scan(p.text, p.startLine, /cursor\s*:\s*pointer/, (m, ln) => add('DS8', ln, 'cursor: pointer'));
+    scan(p.text, p.startLine, /(?<![\w-])btn-inline(?![\w-])/, (m, ln) => add('DS10', ln, 'btn-inline'));
     scan(p.text, p.startLine, /navigator\s*\.\s*clipboard\s*\.\s*readText\s*\(/, (m, ln) => add('DX7', ln, 'navigator.clipboard.readText('));
     scan(p.text, p.startLine, /matchMedia\(\s*['"`]\s*\((?:any-)?pointer/, (m, ln) => add('DX5', ln, 'matchMedia((pointer'));
     scan(p.text, p.startLine, /maxTouchPoints|navigator\s*\.\s*platform|navigator\s*\.\s*userAgent/, (m, ln) => add('DX5', ln, m[0].replace(/\s+/g, '')));

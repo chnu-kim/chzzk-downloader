@@ -58,6 +58,41 @@ describe('UiStore 요청 플래그', () => {
     expect(ui.cookieFocus).toBe('switch');
   });
 
+  it('goSettings({ account: true }) 한 번에 계정 절 포커스 요청 1회, 목표 절은 account(T03.2·DC-07 ②)', () => {
+    const ui = new UiStore();
+    ui.goSettings({ account: true });
+    expect(ui.view).toBe('settings');
+    expect(ui.focusAccount).toBe(true);
+    expect(ui.focusAbout).toBe(false);
+    expect(ui.settingsTarget).toBe('account');
+    // 설정 안에서 다시 누르면 뷰는 그대로, 요청만 다시 올린다(목표 절은 진입 때 값 그대로)
+    ui.focusAccount = false;
+    ui.goSettings({ account: true });
+    expect(ui.view).toBe('settings');
+    expect(ui.focusAccount).toBe(true);
+    // 홈으로 가면 요청·목표 절을 접는다
+    ui.goHome();
+    expect(ui.focusAccount).toBe(false);
+    expect(ui.settingsTarget).toBeNull();
+  });
+
+  it('목표 절 없는 진입(⚙·Mod+,)은 settingsTarget null, 정보·쿠키는 about·cookies. 설정에서 ⚙(goSettings())는 아무것도 바꾸지 않는다(DC-06)', () => {
+    const ui = new UiStore();
+    ui.goSettings();
+    expect(ui.settingsTarget).toBeNull();
+    const before = { view: ui.view, about: ui.focusAbout, account: ui.focusAccount, cookie: ui.openCookieSection };
+    ui.goSettings();
+    expect({ view: ui.view, about: ui.focusAbout, account: ui.focusAccount, cookie: ui.openCookieSection }).toEqual(before);
+    ui.goHome();
+    ui.goSettings({ about: true });
+    expect(ui.settingsTarget).toBe('about');
+    ui.escape();
+    expect(ui.view).toBe('home');
+    expect(ui.settingsTarget).toBeNull();
+    ui.goSettings({ cookies: true });
+    expect(ui.settingsTarget).toBe('cookies');
+  });
+
   it('D4 로그아웃 요청과 창 포커스의 처음 값', () => {
     const ui = new UiStore();
     expect(ui.logoutConfirm).toBe(false);
@@ -108,7 +143,7 @@ describe('ToastStore', () => {
 
   it('한 번에 하나만 보이고, 정보·완료 토스트는 새 토스트가 오면 대체되어 items에서 빠진다', () => {
     const s = new ToastStore();
-    s.push('복사했어요', 'copied');
+    s.push('가져왔어요', 'success');
     const b = s.push('저장했어요', 'info');
     expect(s.items.map((i) => i.id)).toEqual([b]);
     expect(s.current?.id).toBe(b);
@@ -123,7 +158,7 @@ describe('ToastStore', () => {
     const act = s.push('지웠어요', 'info', { action: { label: '되돌리기', run: () => {} } });
     expect(s.items.map((i) => i.id)).toEqual([d1, d2, act]);
     expect(s.current?.id).toBe(d1);
-    s.push('복사했어요', 'copied');
+    s.push('가져왔어요', 'success');
     expect(s.items.slice(0, 3).map((i) => i.id)).toEqual([d1, d2, act]); // 오류는 하나도 잃지 않는다
     s.dismiss(d1);
     expect(s.current?.id).toBe(d2);

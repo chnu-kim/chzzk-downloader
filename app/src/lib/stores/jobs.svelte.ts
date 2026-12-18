@@ -27,6 +27,7 @@ import {
   type JobAction,
 } from '../jobs';
 import { copyReport } from '../report';
+import { CopiedLabel, announceCopied } from '../copyFeedback.svelte';
 import { HIGHLIGHT_MS, RECOVERY_NOTICE_MS } from '../timing';
 import { announcer } from './announce.svelte';
 import { auth } from './auth.svelte';
@@ -104,6 +105,12 @@ export class JobsStore {
   #spokenStep = new Map<JobId, number>();
   /** [목록에서 보기]·추가 뒤 그 항목으로 포커스를 옮겨 달라는 요청. `n`은 같은 id를 다시 부를 때 바뀐다 */
   focusRequest: { id: JobId; n: number } | null = $state(null);
+  /**
+   * [문제 보고용 정보 복사]의 라벨 상태(DC-16 T16.2): 실패 행의 주 단추일 때 그 단추가 '복사했어요'로 바뀐다. 메뉴 항목에서 누르면
+   * 메뉴가 닫혀 라벨을 바꿀 단추가 없으니 낭독만 남는다(같은 flash가 낭독한다). 마지막으로 복사한 작업 하나만 기억한다
+   */
+  reportCopied = new CopiedLabel();
+  reportCopiedId: JobId | null = $state(null);
 
   groups = $derived(groupJobs([...this.state.jobs.values()].filter((j) => !this.hidden.has(j.id))));
   /** 화면에 그려진 순서(숨긴 항목과 접힌 완료 항목은 없다). 키보드 이동·포커스 복귀의 기준 */
@@ -233,22 +240,20 @@ export class JobsStore {
   }
 
   /**
-   * 진행 25% 단위 낭독(patterns.md P-9, platform.md §12.2). 받는 중(`downloading`)일 때 단위를 처음 넘으면 polite 한 번.
-   * 문장은 행 접근 이름과 같다(`jobSpeech`). 바닥(`state.percent`, P-4)을 쓰므로 값이 줄었다 다시 올라도 다시 읽지 않는다.
+   * 진행 25% 문턱 낭독(patterns.md P-9, platform.md §12.2). 받는 중(`downloading`)일 때 문턱을 처음 넘으면 polite 한 번.
+   * 읽는 숫자는 그 순간 화면 `.job-pct` 정수다(UI 개편 DC-57: 25% 내림 숫자를 어디서도 읽지 않는다). 바닥(`state.percent`, P-4)을
+   * 쓰므로 값이 줄었다 다시 올라도 다시 읽지 않는다. 행 접근 이름에는 퍼센트가 없어(DC-57) 포커스가 행에 있어도 이름이 바뀌지 않으므로
+   * 틱을 건너뛰지 않는다(이중 낭독이 없다).
    * 한계: `announcer.say`는 프레임 안 마지막 문장만 남아 같은 프레임의 다른 polite 낭독과 겹치면 하나가 빠진다
    */
   #tickPercent(job: JobDto) {
     const p = this.state.progress.get(job.id);
     if (job.status !== 'running' || p?.phase !== 'downloading') return;
-    // 포커스가 행(article) 자체에 있으면 25%마다 그 접근 이름이 같은 문장으로 바뀌어 보조 기술이 알리므로 틱은 건너뛴다
-    // (이중 낭독 방지, ADR-0033). 행 안의 버튼에 포커스가 있으면 바뀌는 것은 조상의 이름뿐이라 알리지 않으므로 읽는다
-    const skipSay = document.activeElement?.getAttribute('data-job-id') === String(job.id);
-    const step = spokenPercent(this.state.percent.get(job.id));
-    if (step == null || step <= (this.#spokenStep.get(job.id) ?? 0)) return;
-    // 건너뛴 경우에도 단위를 올린다: 그 단위는 행 이름이 이미 알렸고, 올리지 않으면 포커스가 떠난 뒤 지난 단위를 늦게 읽는다
+    const shown = this.state.percent.get(job.id);
+    const step = spokenPercent(shown);
+    if (shown == null || step == null || step <= (this.#spokenStep.get(job.id) ?? 0)) return;
     this.#spokenStep.set(job.id, step);
-    if (skipSay) return;
-    announcer.say(jobSpeech(job.title, statusWord(job, p), step));
+    announcer.say(jobSpeech(job.title, statusWord(job, p), Math.min(99, shown)));
   }
 
   /**
@@ -377,7 +382,11 @@ export class JobsStore {
           await this.#copy(job.url);
           break;
         case 'copyReport':
-          if (job.error) await copyReport(job.error, settings.info);
+          // 성공 = 누른 단추의 라벨 전환 + 낭독(토스트 0, DC-16). 메뉴 항목이면 단추가 닫혀 낭독만 들린다
+          if (job.error && (await copyReport(job.error, settings.info))) {
+            this.reportCopiedId = id;
+            this.reportCopied.flash();
+          }
           break;
         case 'recordAgain':
         case 'reresolve':
@@ -393,6 +402,14 @@ export class JobsStore {
           break;
         case 'enableCookies':
           ui.goSettings({ cookies: 'switch' });
+          break;
+        case 'login':
+          // notLoggedIn 실패의 해결 동작(UI 개편 DC-55 (1)): 로그인을 시작한다. 로그인 뒤에는 같은 행의 [다시 시도]·[이어받기]로 다시 받는다(M8 리뷰 D1)
+          void auth.login();
+          break;
+        case 'openConfigFolder':
+          // settings 실패의 해결 동작(DC-55 (1)): 설정 폴더를 연다
+          await api.openAppFolder('config');
           break;
         case 'showTitle':
         case 'showDetail':
@@ -489,7 +506,8 @@ export class JobsStore {
    */
   #deferRemove(ids: readonly JobId[], message: string) {
     for (const id of ids) this.hidden.add(id);
-    toasts.push(message, 'info', {
+    // 사용자가 시킨 일의 완료(DC-16): success
+    toasts.push(message, 'success', {
       undo: true,
       sticky: lastInputWasKeyboard(),
       action: {
@@ -537,7 +555,8 @@ export class JobsStore {
   async #copy(text: string) {
     try {
       await navigator.clipboard.writeText(text);
-      toasts.push(t('action.copied'), 'copied');
+      // 메뉴 항목은 닫혀 라벨을 바꿀 단추가 없다: 성공은 낭독만(토스트 0, DC-16)
+      announceCopied();
     } catch {
       toasts.push(t('toast.copyFailed'), 'danger');
     }

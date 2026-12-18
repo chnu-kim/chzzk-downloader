@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { createRawSnippet } from 'svelte';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import Disclosure from './Disclosure.svelte';
 import RadioGroup from './RadioGroup.svelte';
 import SecretField from './SecretField.svelte';
@@ -9,6 +9,8 @@ import Select from './Select.svelte';
 import Switch from './Switch.svelte';
 import TextField from './TextField.svelte';
 import RadioHarness from './test/RadioHarness.svelte';
+import { t } from '../../copy/ko';
+import { platform } from '../../stores/platform.svelte';
 
 const body = createRawSnippet(() => ({ render: () => `<p>안쪽 내용</p>` }));
 
@@ -142,6 +144,42 @@ describe('Switch', () => {
     const sw = screen.getByRole('switch', { name: '잠김' });
     expect(sw).toBeDisabled();
     expect(sw).toHaveAttribute('aria-checked', 'true');
+  });
+
+  // DC-21 21-5(T21.6): Windows만 왼쪽에 켬/끔 상태 글자(aria-hidden, 두 낱말이 한 칸에 겹쳐 지금 아닌 쪽은 숨김),
+  // macOS·Linux·OS 모름은 글자 없음. 접근 이름·상태는 세 OS 모두 스위치가 말하고 글자가 이름에 섞이지 않는다
+  describe('OS별 상태 글자', () => {
+    afterEach(() => platform.set(null));
+    it.each([
+      ['windows', true],
+      ['macos', false],
+      ['linux', false],
+      [null, false],
+    ] as const)('%s: 상태 글자 %s, 접근 이름 그대로', async (os, has) => {
+      platform.set(os);
+      const user = userEvent.setup();
+      const { container } = render(Switch, { value: false, label: '자동으로 이어받기' });
+      const sw = screen.getByRole('switch', { name: '자동으로 이어받기' });
+      const state = container.querySelector('.switch-state');
+      expect(state !== null).toBe(has);
+      if (state) {
+        expect(state).toHaveAttribute('aria-hidden', 'true');
+        // 스위치 왼쪽(앞 형제)이고 두 낱말 모두 있다(칸 폭 = 넓은 쪽)
+        expect(state.nextElementSibling).toBe(sw);
+        const [on, off] = [...state.children];
+        expect(on.textContent).toBe(t('switch.state.on'));
+        expect(off.textContent).toBe(t('switch.state.off'));
+        expect(on).toHaveClass('switch-state-idle');
+        expect(off).not.toHaveClass('switch-state-idle');
+      }
+      await user.click(sw);
+      expect(screen.getByRole('switch', { name: '자동으로 이어받기' })).toHaveAttribute('aria-checked', 'true');
+      if (state) {
+        const [on, off] = [...state.children];
+        expect(on).not.toHaveClass('switch-state-idle');
+        expect(off).toHaveClass('switch-state-idle');
+      }
+    });
   });
 });
 

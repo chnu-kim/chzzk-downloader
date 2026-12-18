@@ -25,6 +25,8 @@
 - 바뀌는 곳: `core settings.rs`(`TextScale`), 셸 DTO(`AppInfo`·`SettingsDto`·`SettingsPatch`), `appearance.ts`, `ViewSection.svelte`, `layout.css`, 생성 `tokens.css`의 `text-scale` 절.
 - gate: `design-tokens` DT11(블록 값이 유도 식과 같다), `design-gallery`와 `e2e-web`(x-large 행렬: axe 0·가로 스크롤 0), `rust`(왕복·모르는 값 → 기본).
 
+- (2026-12-17 보충, ADR-0047) 단계마다 글자·행간뿐 아니라 글자를 품은 컨트롤과 그 옆 아이콘·표시의 크기 토큰 열 개도 같은 배율을 따른다. 단계 자체(×1·×1.3·×2.0)는 그대로다.
+
 ### 재검증 조건
 
 - 사용자 시험(D62)에서 ×1.3이 쓸모없거나 ×2.0에서 리플로우가 깨진다는 관찰. 320×231·가장 큰 글자에서 `Dialog` 본문 스크롤 초점과 일부 행의 넘침이 열려 있다(components §7-34). 단계 값은 foundations §3.2 원천에서만 바꾼다.

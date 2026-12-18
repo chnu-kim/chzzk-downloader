@@ -16,7 +16,7 @@
   <Toolbar>
     {#snippet start()}
       <IconButton class="edge-start" icon="arrow-left" label={TOOLBAR.back} />
-      <span class="app-name">{TOOLBAR.app}</span>
+      <span class="app-name-box"><span class="app-name">{TOOLBAR.app}</span></span>
     {/snippet}
     {#snippet end()}
       <IconButton class="edge-end" icon="settings" label={TOOLBAR.settings} />

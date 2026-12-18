@@ -350,8 +350,11 @@ export function statusParts(job: JobDto, p: ProgressDto | null | undefined, ctx:
     }
     case 'skipped':
       return [t('job.status.skipped')];
-    case 'failed':
-      return [];
+    case 'failed': {
+      // 실패 행은 오류 Notice가 상태 줄을 그린다(JobItem). 조각으로는 오류 제목 하나다: 막대가 남은 실패도 상태 조각이 있다(UI 개편 DC-51 T51.1)
+      const word = statusWord(job, p);
+      return word ? [word] : [];
+    }
   }
 }
 
@@ -462,6 +465,10 @@ export type JobAction =
   | 'openCookieSettings'
   | 'reenterCookies'
   | 'enableCookies'
+  /** 치지직 로그인을 시작한다(notLoggedIn 실패의 해결 동작, UI 개편 DC-55 (1)) */
+  | 'login'
+  /** 설정 폴더를 연다(settings 실패의 해결 동작, DC-55 (1)) */
+  | 'openConfigFolder'
   /** 제목 전체를 행 아래에 펼친다(화면 안의 일이라 셸 command가 없다) */
   | 'showTitle'
   /** 실패 오류의 L1 "자세히"를 행 아래에 펼친다(화면 안의 일이라 셸 command가 없다) */
@@ -488,6 +495,8 @@ const FROM_ERROR: Partial<Record<ActionId, JobAction>> = {
   recordAgain: 'recordAgain',
   copyReport: 'copyReport',
   openFolder: 'openFolder',
+  login: 'login',
+  openConfigFolder: 'openConfigFolder',
 };
 
 /** 실패 항목의 오류 줄과 버튼(§9 D 열) */
@@ -520,7 +529,7 @@ function keepsRecording(job: JobDto): boolean {
  * - 받는 중: [일시정지][취소] / 준비 중: [취소] / 마무리 중·멈추는 중: 없음
  * - 대기: [취소] / 일시정지·중단: [이어받기][취소](영상 조각이 없는 생방송은 [다시 녹화][취소])
  * - 실패: 오류 표(§9)의 동작 / 완료: [파일 열기][폴더에서 보기](파일이 없으면 [폴더에서 보기]), 재시작으로 끝난 녹화는 끝에 [다시 녹화] / 건너뜀: [파일 열기][덮어쓰고 받기…]
- * 메뉴: 제목 전체 보기(늘), 주소 복사(늘), 처음부터 다시 받기(`.part`가 있을 때, 받다 만 녹화는 빼고), 자세히(실패, detail이 있을 때), 문제 보고용 정보 복사(실패),
+ * 메뉴: 제목 전체 보기(늘), 주소 복사(늘), 처음부터 다시 받기(`.part`가 있을 때, 받다 만 녹화는 빼고. 또 파일 없음 완료 행, 생방송 제외 — UI 개편 DC-55 (4)), 자세히(실패, detail이 있을 때), 문제 보고용 정보 복사(실패),
  * 목록에서 지우기(끝난 항목). 기본 버튼에 이미 있는 동작은 메뉴에 다시 넣지 않는다.
  */
 export function jobButtons(
@@ -534,6 +543,7 @@ export function jobButtons(
   let primary: JobAction[] = [];
   let cancel = false;
   let failDetail: string | null = null;
+  let freshMissing = false;
   // 받다 만 녹화는 다시 받을 수 없다: [처음부터 다시 받기]로 확인 없이 지우지 않는다(core.md 61). 지우려면 [취소]·[목록에서 지우기]다
   const kept = keepsRecording(job);
   switch (job.status) {
@@ -574,6 +584,9 @@ export function jobButtons(
     }
     case 'completed':
       primary = job.missing ? ['openFolder'] : ['openFile', 'openFolder'];
+      // 파일 없음(UI 개편 DC-55 (4)): 폴더까지 없으면 [폴더에서 보기]도 실패한다. 처음부터 다시 받는 길을 메뉴에 둔다.
+      // 셸은 최종 파일이 없는 완료 작업만 처음부터 다시 줄 세운다(생방송은 지난 방송을 다시 받을 수 없어 뺀다)
+      if (job.missing && job.playbackKind !== 'live') freshMissing = true;
       // 스트림이 다시 시작되어 끝난 녹화: 같은 채널을 새로 녹화하는 길(카드의 [받기]를 거친다, R12)
       if (job.liveEnd?.reason === 'restarted') primary.push('recordAgain');
       break;
@@ -583,7 +596,7 @@ export function jobButtons(
   }
   const menu: JobAction[] = ['showTitle', 'copyUrl'];
   const stopped = job.status === 'paused' || job.status === 'interrupted' || job.status === 'failed';
-  if (stopped && (job.partialBytes ?? 0) > 0 && !kept) menu.push('restartFresh');
+  if ((stopped && (job.partialBytes ?? 0) > 0 && !kept) || freshMissing) menu.push('restartFresh');
   if (job.status === 'failed' && failDetail != null) menu.push('showDetail');
   if (job.status === 'failed') menu.push('copyReport');
   if (job.status === 'completed' || job.status === 'skipped' || job.status === 'failed') menu.push('remove');
@@ -650,6 +663,8 @@ const ACTION_LABEL: Record<Exclude<JobAction, 'openFolder'>, CopyKey> = {
   enableCookies: 'action.enableCookies',
   showTitle: 'action.showTitle',
   showDetail: 'common.details',
+  login: 'auth.login',
+  openConfigFolder: 'common.openConfigFolder',
 };
 
 const ACTION_ICON: Partial<Record<JobAction, IconName>> = {
@@ -694,11 +709,12 @@ export function needsStopConfirm(job: JobDto, p: ProgressDto | null | undefined)
   return receivedBytes(job, p) > 0 && (p?.liveRecordedSecs == null || p.liveRecordedSecs > 0);
 }
 
-/** 취소 버튼: 라벨은 늘 [취소]다. D2를 여는 쪽은 danger 글자, 즉시 지우는 쪽은 neutral로만 갈린다 */
-export function cancelLabel(job: JobDto, p: ProgressDto | null | undefined): { label: string; tone: 'danger' | 'neutral' } {
-  return needsCancelConfirm(job, p)
-    ? { label: t('common.cancel'), tone: 'danger' }
-    : { label: t('common.cancel'), tone: 'neutral' };
+/**
+ * 취소 버튼: 라벨은 늘 [취소]이고 늘 neutral이다(DC-14 14.3 개정 4). 받은 부분이 있으면 D2를 열고 빨강은 D2 실행 단추 한 곳,
+ * 받은 부분이 없으면 잃을 것이 없다. 확인 여부는 `needsCancelConfirm`·`removeRoute`가 정한다
+ */
+export function cancelLabel(_job: JobDto, _p: ProgressDto | null | undefined): { label: string; tone: 'neutral' } {
+  return { label: t('common.cancel'), tone: 'neutral' };
 }
 
 export type RemoveRoute = 'confirm' | 'defer' | 'now';
@@ -748,12 +764,12 @@ export function deleteAction(job: JobDto, b: JobButtons): JobAction | null {
 
 // ───────────────────────── 읽어 주기 ─────────────────────────
 
-/** 낭독 퍼센트 단위(patterns.md P-9 "25% 단위"). 업데이트 배너(`AppBanners.svelte`)와 같은 값이다 */
-const SPOKEN_PERCENT_STEP = 25;
+/** 낭독 틱 문턱(patterns.md P-9 "25% 문턱"). 업데이트 배너(`AppBanners.svelte`)와 같은 값이다 */
+export const SPOKEN_PERCENT_STEP = 25;
 
 /**
- * 낭독용 퍼센트(25% 단위로 내림). 행 접근 이름과 25% 틱이 같이 쓴다(둘의 단위가 같아야 한다, ADR-0033).
- * 모르거나 25 미만이면 `null`("0퍼센트"를 읽지 않는다). 표시 퍼센트가 99에서 멈추므로(P-6) 최대 75다.
+ * 25% 틱의 **문턱**(25% 단위로 내림). 언제 읽을지만 정하고, 읽는 숫자는 화면 값이다(UI 개편 DC-57: 내린 숫자를 어디서도 읽지 않는다).
+ * 모르거나 25 미만이면 `null`. 표시 퍼센트가 99에서 멈추므로(P-6) 최대 75다.
  */
 export function spokenPercent(value: number | null | undefined): number | null {
   if (value == null) return null;
@@ -761,7 +777,10 @@ export function spokenPercent(value: number | null | undefined): number | null {
   return step >= SPOKEN_PERCENT_STEP ? step : null;
 }
 
-/** 작업 하나를 읽는 문장: `‘제목’: 상태` 또는 `‘제목’: 상태, N퍼센트`(content.md §10 작업 행) */
+/**
+ * 작업 하나를 읽는 문장: `‘제목’: 상태` 또는 `‘제목’: 상태, N퍼센트`(content.md §10). 행 접근 이름은 퍼센트 없이(`null`) 부르고,
+ * 25% 틱만 퍼센트를 준다. 그 숫자는 화면 `.job-pct` 정수다(DC-57)
+ */
 export function jobSpeech(title: string, status: string, percent: number | null): string {
   return percent == null ? t('a11y.jobStatus', { title, status }) : t('a11y.jobProgress', { title, status, percent });
 }

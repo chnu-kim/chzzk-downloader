@@ -23,7 +23,8 @@ test('불러오기 오류: 모든 코드의 Notice가 copy deck대로 그려진�
     await input.fill(urlFor(i));
     await input.press('Enter');
     const want = errorCopy(err(code, 'resolve'), { place: 'resolve', cookiesEnabled: false });
-    const alert = page.getByRole('alert').filter({ hasText: want.title });
+    // 톤은 키마다 하나다(DC-16 R16-3): 이미 일어난 오류는 danger(alert), 카드 충돌과 같은 제목의 duplicateOutput은 warning(status)
+    const alert = page.locator('[role="alert"], [role="status"]').filter({ hasText: want.title });
     await expect(alert, code).toBeVisible();
     if (want.body) await expect(alert, code).toContainText(want.body);
     // role=alert는 .notice-text에만 있고 동작 버튼은 그 바깥(.notice-actions)이다: 알림 전체는 alert를 품은 .notice
@@ -36,6 +37,7 @@ test('불러오기 오류: 모든 코드의 Notice가 copy deck대로 그려진�
       await expect(raw, `${code} 원문 접힘`).toBeHidden();
       await expect(alert, `${code} 낭독`).not.toContainText(want.detail.split('\n')[0]);
     }
+    // 닫기는 ✕ 아이콘 단추 하나다(DC-35 35-R2): 이름이 같은 '닫기'라 이 줄이 ✕를 확인한다
     for (const a of want.actions) await expect(notice.getByRole('button', { name: actionLabel(a), exact: true }), `${code} ${a}`).toBeVisible();
     if (i === 0) await app.axe(`불러오기 오류 ${code}`);
   }

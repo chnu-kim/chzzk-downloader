@@ -192,7 +192,7 @@ describe('열과 스크롤 영역', () => {
     await screen.findByLabelText(t('url.label'));
     const main = screen.getByRole('main');
     expect(main).not.toHaveClass('has-toast');
-    toasts.push(t('action.copied'), 'copied');
+    toasts.push(t('legacy.done'), 'success');
     await waitFor(() => expect(main).toHaveClass('has-toast'));
     toasts.clear();
     await waitFor(() => expect(main).not.toHaveClass('has-toast'));
@@ -217,6 +217,98 @@ describe('열과 스크롤 영역', () => {
     const footer = 'var(--control-h) + 2 * var(--space-12) + var(--space-4)';
     expect(css).toMatch(new RegExp(String.raw`\.main\.has-card\s*\{[^}]*scroll-padding-bottom:\s*calc\(${footer.replace(/[()+*]/g, '\\$&')}\)`));
     expect(css).toMatch(/\.main\.has-card\.has-toast\s*\{[^}]*scroll-padding-bottom:\s*calc\([^;]*var\(--row-h\)[^;]*var\(--control-h\)/);
+  });
+
+  it('토스트가 떠 있는 동안 .main 끝에 실제 토스트 높이만큼의 빈 자리가 있다(DC-61·Y4)', async () => {
+    start(dto({ state: 'disabled' }));
+    render(App);
+    await screen.findByLabelText(t('url.label'));
+    const main = screen.getByRole('main');
+    expect(main.querySelector('.toast-room')).toBeNull();
+    toasts.push(t('legacy.done'), 'success');
+    await waitFor(() => expect(main.querySelector('.toast-room')).not.toBeNull());
+    const room = main.querySelector<HTMLElement>('.toast-room')!;
+    // 열(.col) 뒤 마지막 자식이고 보조 기술에 읽히지 않는다
+    expect(main.firstElementChild).toHaveClass('col');
+    expect(main.lastElementChild).toBe(room);
+    expect(room).toHaveAttribute('aria-hidden', 'true');
+    // 높이는 Toaster가 잰 값(jsdom에서는 0)을 --p로 받는다
+    toasts.height = 87;
+    await waitFor(() => expect(room.style.getPropertyValue('--p')).toBe('87px'));
+    // 포커스 여백도 같은 높이를 쓴다: .main이 --p로 받고(물려주지 않는 @property) scroll-padding이 max(한 줄, 잰 높이)
+    expect(main.style.getPropertyValue('--p')).toBe('87px');
+    const css = readFileSync(resolve(__dirname, '../../../App.svelte'), 'utf8');
+    expect(css).toMatch(/\.main\.has-toast\s*\{[^}]*scroll-padding-bottom:\s*calc\(max\(var\(--row-h\), var\(--p\)\) \+ 2 \* var\(--edge\)\)/);
+    const app = readFileSync(resolve(__dirname, '../../../app.css'), 'utf8');
+    expect(app).toMatch(/@property --p \{\s*syntax: "\*";\s*inherits: false;\s*\}/);
+    toasts.clear();
+    await waitFor(() => expect(main.querySelector('.toast-room')).toBeNull());
+  });
+});
+
+describe('좁은 창·큰 글자(UI 개편 Y4)', () => {
+  const ui = readFileSync(resolve(__dirname, '../../../styles/ui.css'), 'utf8');
+  const layout = readFileSync(resolve(__dirname, '../../../styles/layout.css'), 'utf8');
+  const rule = (css: string, sel: string) => {
+    const at = css.indexOf(`${sel} {`);
+    expect(at, sel).toBeGreaterThanOrEqual(0);
+    return css.slice(at, css.indexOf('}', at));
+  };
+
+  it('툴바는 한 줄: 열·끝 칸이 줄 수 있고 앱 이름은 말줄임, 제목 "설정"은 줄지 않는다', () => {
+    expect(rule(ui, '.toolbar > .col')).toMatch(/min-width:\s*0/);
+    expect(rule(ui, '.toolbar-end')).toMatch(/min-width:\s*0/);
+    const name = rule(ui, '.app-name');
+    for (const d of [/min-width:\s*0/, /overflow:\s*hidden/, /text-overflow:\s*ellipsis/, /white-space:\s*nowrap/]) expect(name).toMatch(d);
+    // 앱 이름 자리는 남는 폭만 받는 크기 컨테이너이고, 너무 좁으면 이름을 그리지 않는다(잘린 한 글자 금지, M5 리뷰 10)
+    const box = rule(ui, '.app-name-box');
+    for (const d of [/flex:\s*1 1 0/, /min-width:\s*0/, /container:\s*app-name \/ inline-size/]) expect(box).toMatch(d);
+    expect(layout).toMatch(/@container app-name \(max-width: [^)]+\) \{\s*\.app-name \{\s*clip-path: inset\(50%\);/);
+    expect(rule(ui, '.toolbar-title')).toMatch(/flex:\s*none/);
+    // 계정 단추(DC-03): 단추는 줄 수 있고 보이는 글은 말줄임
+    expect(rule(ui, '.account-btn')).toMatch(/min-width:\s*0/);
+    expect(rule(ui, '.account-text')).toMatch(/text-overflow:\s*ellipsis/);
+  });
+
+  it('좁은 레이아웃 두 블록 모두 주소 입력줄·카드 바닥 줄 고정을 풀고 편집 화면 레이어가 스크롤되며 폼 행 동작은 줄을 바꾼다', () => {
+    const narrow = layout.slice(layout.indexOf('@media (max-width: 599px)'), layout.indexOf(':root[data-text-scale="x-large"]'));
+    expect(narrow).toMatch(/\.urlbar \{\s*position: static;/);
+    expect(narrow).toMatch(/\.card-footer \{[^}]*position: static;/);
+    expect(narrow).toMatch(/\.fullsheet \{\s*overflow: auto;/);
+    expect(narrow).toMatch(/\.fieldrow-actions \{[^}]*flex-wrap: wrap;/);
+    expect(rule(layout, ':root[data-text-scale="x-large"] .urlbar')).toMatch(/position: static/);
+    expect(rule(layout, ':root[data-text-scale="x-large"] .card-footer')).toMatch(/position: static/);
+    expect(rule(layout, ':root[data-text-scale="x-large"] .fullsheet')).toMatch(/overflow: auto/);
+    expect(rule(layout, ':root[data-text-scale="x-large"] .fieldrow-actions')).toMatch(/flex-wrap: wrap/);
+    // 기본 레이아웃은 그대로 고정
+    expect(rule(ui, '.urlbar')).toMatch(/position: sticky/);
+    expect(rule(ui, '.card-footer')).toMatch(/position: sticky/);
+  });
+
+  it('좁은 레이아웃 두 블록 모두 대화상자 상자 전체가 스크롤되고 본문은 흐름 안이다, 기본은 본문만 스크롤(Y4 D3)', () => {
+    const narrow = layout.slice(layout.indexOf('@media (max-width: 599px)'), layout.indexOf(':root[data-text-scale="x-large"]'));
+    expect(narrow).toMatch(/\.dialog \{\s*overflow-y: auto;/);
+    expect(narrow).toMatch(/\.dialog-body \{\s*flex: none;\s*overflow-y: visible;/);
+    expect(rule(layout, ':root[data-text-scale="x-large"] .dialog')).toMatch(/overflow-y: auto/);
+    expect(rule(layout, ':root[data-text-scale="x-large"] .dialog-body')).toMatch(/flex: none;\s*overflow-y: visible/);
+    expect(rule(ui, '.dialog-body')).toMatch(/overflow-y: auto/);
+    // 상자보다 긴 단추 라벨은 줄을 바꾼다(가로 스크롤 0)
+    const btn = rule(ui, '.actions > .btn,\n.notice-actions > .btn');
+    expect(btn).toMatch(/white-space: normal/);
+    expect(btn).toMatch(/max-width: 100%/);
+  });
+
+  it('작업 목록 머리 줄은 줄을 바꾸고 제목은 낱말 가운데서 끊지 않는다("다운/로드", Y4)', () => {
+    const css = readFileSync(resolve(__dirname, '../jobs/JobList.svelte'), 'utf8');
+    expect(rule(css, '  .list-head')).toMatch(/flex-wrap: wrap/);
+    expect(rule(css, '  .list-title')).toMatch(/white-space: nowrap/);
+    // 내려간 버튼도 끝에 붙는다
+    expect(rule(css, '  .list-head')).toMatch(/justify-content: flex-end/);
+    expect(rule(css, '  .list-title')).toMatch(/margin-inline-end: auto/);
+  });
+
+  it('대화상자 층(.scrim)의 칸은 창 크기에 묶인다(대화상자 max-width·max-height가 창 기준)', () => {
+    expect(rule(ui, '.scrim')).toMatch(/grid-template:\s*minmax\(0, 1fr\) \/ minmax\(0, 1fr\)/);
   });
 });
 
@@ -250,6 +342,23 @@ describe('툴바 구성 표', () => {
     // 눌러도 아무 일이 없다
     await user.click(within(bar).getByRole('button', { name: t('header.settings') }));
     expect(ui.view).toBe('settings');
+  });
+
+  it('단축키 노출(T08.8, DC-08 ①): [⚙] 툴팁 "설정(Ctrl+,)"·aria-keyshortcuts, 주소 칸은 aria-keyshortcuts만(title 없음). macOS는 ⌘·Meta', async () => {
+    for (const o of ['windows', 'macos'] as const) {
+      os = o;
+      start(signedIn);
+      const { unmount } = render(App);
+      const input = await screen.findByLabelText(t('url.label'));
+      await waitFor(() => expect(platform.os).toBe(o));
+      const gear = screen.getByRole('button', { name: t('header.settings') });
+      const mac = o === 'macos';
+      expect(gear).toHaveAttribute('aria-keyshortcuts', mac ? 'Meta+,' : 'Control+,');
+      expect(gear).toHaveAttribute('title', t('shortcut.hint.label', { label: t('header.settings'), key: t(mac ? 'platform.mac.settings' : 'platform.other.settings') }));
+      expect(input).toHaveAttribute('aria-keyshortcuts', mac ? 'Meta+L' : 'Control+L');
+      expect(input).not.toHaveAttribute('title');
+      unmount();
+    }
   });
 
   it('로그인을 쓰지 않는 빌드(disabled): 계정 Menu 없이 [⚙]만', async () => {
@@ -383,7 +492,15 @@ describe('잠자기 방지 표시(platform.md §15)', () => {
     await screen.findByRole('article', { name: jobRowName('영상 1') });
     expect(screen.queryByText(t('power.keepingAwake'))).toBeNull();
     keepAwakeCb(true);
-    expect(await screen.findByText(t('power.keepingAwake'))).toBeInTheDocument();
+    const note = await screen.findByText(t('power.keepingAwake'));
+    expect(note).toBeInTheDocument();
+    // T58.1(UI 개편 DC-58): '받는 중' 그룹 머리 옆 글 한 줄 .group-note, 누를 수 없고 라이브 영역이 아니다
+    expect(note).toHaveClass('group-note');
+    expect(note.closest('.group-head')?.querySelector('.group-title')).not.toBeNull();
+    expect(note.closest('[aria-live],[role=status],[role=alert],button,a')).toBeNull();
+    // 주어 낱말은 설정 스위치 라벨과 같은 '컴퓨터'(T58.2는 design-copy가 원천 값으로 본다)
+    expect(t('power.keepingAwake')).toContain('컴퓨터');
+    // 스위치를 끄면 셸이 보호를 풀고 false를 보낸다: 그 이벤트로 사라진다
     keepAwakeCb(false);
     await waitFor(() => expect(screen.queryByText(t('power.keepingAwake'))).toBeNull());
   });

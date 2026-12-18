@@ -3,6 +3,7 @@
   // 열(폭·좌우 여백)은 App의 PageContainer가 소유한다. 이 뷰는 구역을 세로로 쌓기만 한다.
   // 즉시 저장 방식이다. 컨트롤은 저장된 값(`settings.dto`)을 읽기만 하고 바꾸면 패치를 보낸다. 저장이 실패하면
   // `settings.revision`이 올라 `{#key}`가 컨트롤을 저장된 값으로 되돌린다.
+  import { onMount } from 'svelte';
   import * as api from '../api';
   import type { AppError, SettingsPatch } from '../bindings';
   import AboutSection from '../components/settings/AboutSection.svelte';
@@ -13,6 +14,7 @@
   import SettingsSection from '../components/settings/SettingsSection.svelte';
   import ViewSection from '../components/settings/ViewSection.svelte';
   import Button from '../components/ui/Button.svelte';
+  import { clipTitle } from '../components/ui/clipTitle';
   import ErrorDetails from '../components/app/ErrorDetails.svelte';
   import Notice from '../components/ui/Notice.svelte';
   import Select from '../components/ui/Select.svelte';
@@ -40,8 +42,16 @@
   const sizeBase = $derived(sizeBaseOf(platform.os));
   const totalRateOptions = $derived(rateLimitOptions(sizeBase, dto?.totalRateLimit ?? null, t('settings.rateLimit.off')));
   const jobRateOptions = $derived(rateLimitOptions(sizeBase, dto?.jobRateLimit ?? null, t('settings.rateLimit.off')));
-  // 설정을 아직 못 읽었으면 값 자리는 가짜 기본값이 아니라 Skeleton이다(지연 표시)
-  const loading = useDelayedLoading(() => !settings.dto);
+  // 설정을 아직 못 읽었으면 값 자리는 가짜 기본값이 아니라 Skeleton이다(지연 표시). 자리 표시는 칸마다 불러온 뒤 컨트롤과
+  // 같은 자리·높이다(DC-24 24-2): 고르는 칸은 묶음 폭(가장 넓은 기본 선택지 글자), 스위치는 스위치 크기, 파일 이름 규칙은 전폭 입력 + 예시 줄.
+  // 값 칸을 담는 절은 불러오는 동안 aria-busy다(제목 h2는 절 밖)
+  // 읽기가 실패해 끝났으면(settings.loadFailed) 더는 불러오는 중이 아니다: aria-busy·자리 표시를 풀고 값 칸은 비운다(M4 리뷰 D5)
+  const pending = $derived(!settings.dto && !settings.loadFailed);
+  const loading = useDelayedLoading(() => pending);
+  const busy = $derived(pending);
+
+  // 앞선 읽기가 실패했거나 OS를 모르면 들어올 때마다 다시 묻는다(M4 리뷰 D5·D6)
+  onMount(() => void settings.retryMissing());
 
   async function save(p: SettingsPatch) {
     error = await settings.patch(p);
@@ -65,36 +75,56 @@
   }
 </script>
 
-{#snippet pending()}
-  {#if loading.visible}<span class="pending"><Skeleton variant="control" /></span>{/if}
+{#snippet pendingSelect(options: ReadonlyArray<{ value: number; label: string }>, labelId: string)}
+  {#if loading.visible}
+    <!-- 같은 선택지의 꺼진 Select를 숨겨 그려 폭·테두리를 불러온 칸과 맞춘다(M4 리뷰 D4). 포커스·접근성 트리 밖(visibility hidden·aria-hidden·tabindex -1) -->
+    <Skeleton variant="select">
+      {#snippet ghost()}<Select value={options[0].value} {options} labelledby={labelId} disabled tabindex={-1} />{/snippet}
+    </Skeleton>
+  {/if}
+{/snippet}
+{#snippet pendingSwitch()}
+  {#if loading.visible}
+    {#if platform.known === 'windows'}
+      <!-- Windows 스위치는 왼쪽에 상태 글자 칸이 있다(Switch.svelte): 그 폭까지 같은 자리를 잡는다(글자는 보이지 않음) -->
+      <span class="switch-field" aria-hidden="true">
+        <span class="switch-state"><span class="switch-state-idle">{t('switch.state.on')}</span><span class="switch-state-idle">{t('switch.state.off')}</span></span>
+        <Skeleton variant="switch" />
+      </span>
+    {:else}
+      <Skeleton variant="switch" />
+    {/if}
+  {/if}
 {/snippet}
 
-<div class="settings">
+<div class="settings" data-settings-root>
   {#if errCopy}
     <Notice tone="danger" title={errCopy.title} details={errCopy.detail ? errorDetails : undefined}>
       {#if errCopy.body}<p class="line">{errCopy.body}</p>{/if}
     </Notice>
   {/if}
 
-  <SettingsSection title={t('settings.storage')}>
+  <SettingsSection title={t('settings.storage')} {busy}>
     <SettingsRow label={t('settings.defaultFolder')}>
       {#snippet control({ labelId })}
         {#if dto}
-          <span class="path selectable ellipsis">{dto.effectiveDownloadFolder}</span>
-        {:else}
-          {@render pending()}
+          <!-- 경로가 실제로 잘렸을 때만 포인터 툴팁(DC-14 14.6) -->
+          <span class="path selectable ellipsis" use:clipTitle>{dto.effectiveDownloadFolder}</span>
+        {:else if loading.visible}
+          <span class="pending-path"><Skeleton variant="line" /></span>
         {/if}
-        <Button variant="ghost" size="sm" disabled={!dto} aria-describedby={labelId} onclick={changeFolder}>
+        <!-- 같은 행에 [변경…]과 짝인 폴더 열기는 링크가 아니라 secondary sm(DC-14 14.1·14.6) -->
+        <Button size="sm" disabled={!dto} aria-describedby={labelId} onclick={changeFolder}>
           {t('folder.change')}
         </Button>
-        <Button variant="ghost" size="sm" class="edge-end" disabled={!dto} aria-describedby={labelId} onclick={revealDownloads}>
+        <Button size="sm" disabled={!dto} aria-describedby={labelId} onclick={revealDownloads}>
           {revealLabel(platform.os)}
         </Button>
       {/snippet}
     </SettingsRow>
   </SettingsSection>
 
-  <SettingsSection title={t('card.download')}>
+  <SettingsSection title={t('card.download')} {busy}>
     {#key settings.revision}
       <SettingsRow label={t('settings.parallel')} help={t('settings.parallel.help')}>
         {#snippet control({ labelId, helpId })}
@@ -107,7 +137,7 @@
               onchange={(n) => save({ maxParallelDownloads: n })}
             />
           {:else}
-            {@render pending()}
+            {@render pendingSelect(PARALLEL, labelId)}
           {/if}
         {/snippet}
       </SettingsRow>
@@ -122,7 +152,7 @@
               onchange={(n) => save({ segmentConcurrency: n })}
             />
           {:else}
-            {@render pending()}
+            {@render pendingSelect(SEGMENTS, labelId)}
           {/if}
         {/snippet}
       </SettingsRow>
@@ -137,7 +167,7 @@
               onchange={(v) => save({ totalRateLimit: rateLimitToStored(v) })}
             />
           {:else}
-            {@render pending()}
+            {@render pendingSelect(totalRateOptions, labelId)}
           {/if}
         {/snippet}
       </SettingsRow>
@@ -152,7 +182,7 @@
               onchange={(v) => save({ jobRateLimit: rateLimitToStored(v) })}
             />
           {:else}
-            {@render pending()}
+            {@render pendingSelect(jobRateOptions, labelId)}
           {/if}
         {/snippet}
       </SettingsRow>
@@ -166,7 +196,7 @@
               onchange={(on) => save({ autoResumeInterrupted: on })}
             />
           {:else}
-            {@render pending()}
+            {@render pendingSwitch()}
           {/if}
         {/snippet}
       </SettingsRow>
@@ -180,7 +210,7 @@
               onchange={(on) => save({ keepAwake: on })}
             />
           {:else}
-            {@render pending()}
+            {@render pendingSwitch()}
           {/if}
         {/snippet}
       </SettingsRow>
@@ -194,7 +224,7 @@
               onchange={(on) => save({ embedMetadata: on })}
             />
           {:else}
-            {@render pending()}
+            {@render pendingSwitch()}
           {/if}
         {/snippet}
       </SettingsRow>
@@ -203,15 +233,19 @@
     {#if dto}
       <FileNameTemplateRow />
     {:else}
-      <SettingsRow label={t('settings.fileNameTemplate')} help={t('settings.fileNameTemplate.help')}>
-        {#snippet control()}
-          {@render pending()}
-        {/snippet}
-      </SettingsRow>
+      <!-- FileNameTemplateRow와 같은 뼈대: 쌓은 행(전폭 입력) + 예시 줄 -->
+      <div class="template-pending">
+        <SettingsRow class="row-stack" label={t('settings.fileNameTemplate')} help={t('settings.fileNameTemplate.help')}>
+          {#snippet control()}
+            {#if loading.visible}<Skeleton variant="control" />{/if}
+          {/snippet}
+        </SettingsRow>
+        {#if loading.visible}<span class="preview-pending"><Skeleton variant="line" width="half" /></span>{/if}
+      </div>
     {/if}
   </SettingsSection>
 
-  <ViewSection {save} />
+  <ViewSection {save} {busy} />
 
   <AccountSection />
 
@@ -230,8 +264,21 @@
     flex-direction: column;
     gap: var(--space-24);
   }
-  .pending {
-    width: var(--label-w);
+  /* 경로 글자 자리: 길이를 모르니 짧은 막대 하나(높이 = 글자 줄) */
+  .pending-path {
+    width: calc(10 * var(--space-8));
+  }
+  /* FileNameTemplateRow .template·.preview와 같은 선·여백·줄 높이 */
+  .template-pending {
+    border-top: 1px solid var(--separator);
+    padding-bottom: var(--space-6);
+  }
+  /* 예시 줄 높이(caption 줄)에 맞춰 막대를 자른다 */
+  .preview-pending {
+    display: block;
+    height: var(--leading-caption);
+    overflow: hidden;
+    padding: 0 var(--space-12);
   }
   .path {
     color: var(--fg-muted);

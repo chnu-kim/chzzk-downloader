@@ -14,6 +14,7 @@ import type { App } from '../e2e/fixtures';
 import type { Scenario } from '../e2e/mock/backend';
 import type { Env } from '../e2e/screens-data';
 import type { Hook } from './ipc-hook';
+import { CLOCK_START_MS, CLOCK_YEAR_END_MS } from './flows';
 
 export interface VScene {
   id: string;
@@ -29,6 +30,10 @@ export interface VScene {
   ready?(page: Page): Locator;
   settle?(page: Page, env: Env): Promise<void>;
   toastAction?(app: App): Promise<void>;
+  /** 장면이 준비된 뒤 놓을 붙든 command(hook.hold). 놓기 전후 행을 비교한다(layout/load-shift, UI 개편 M4) */
+  release?: string[];
+  /** 장면 내내 한 번도 붙으면 안 되는 설정 행 라벨(layout/os-row) */
+  neverRows?: string[];
 }
 
 const SIGNED_IN: AuthStatusDto = {
@@ -47,6 +52,7 @@ const SIGNED_IN: AuthStatusDto = {
 const EDITOR_ID = '000000000000000000000000000000b2';
 const R = resolved();
 const VOD = vodResolved();
+const OWN_UNKNOWN = vodResolved({ ownership: 'unknown' });
 const LIVE = liveResolved();
 const RESOLVE_ERR_URL = 'https://chzzk.naver.com/video/5555555';
 const appError = (code: ErrorCode, over: Partial<AppError> = {}): AppError => ({ code, message: `합성 오류 ${code}`, stage: null, resumable: false, payload: null, ...over });
@@ -92,6 +98,18 @@ const cardScene = (slug: string, id: string, ref: string, r: ResolvedDto, extra:
   },
   // 막힌 이유가 이어질 때까지(디바운스 뒤 파일 확인 → [받기]의 aria-describedby). 없으면 카드만
   ready: (p) => (readyFor ? p.locator(`[aria-describedby="${readyFor}"]`) : p.getByRole('region', { name: r.meta.title })),
+});
+
+/** 로그인 화면 장면(UI 개편 M11 DC-82·DC-84). 잠긴 상태라 홈 대신 로그인 패널이 준비 표지다 */
+const LOGIN_EMPTY: Omit<AuthStatusDto, 'state'> = { channelId: null, channelName: null, reason: null, pending: null, offline: null, verifiedAt: null, canReconnect: false, isAdmin: false, delegatedChannels: [], delegationsCheckedAt: null };
+const loginAuth = (o: Partial<AuthStatusDto> & Pick<AuthStatusDto, 'state'>): AuthStatusDto => ({ ...LOGIN_EMPTY, ...o });
+const loginScene = (slug: string, id: string, ref: string, a: AuthStatusDto, title: string, extra: Partial<VScene> = {}): VScene => ({
+  id,
+  slug,
+  ref,
+  scenario: () => ({ auth: a }),
+  ready: (p) => p.getByRole('heading', { name: title, level: 2 }),
+  ...extra,
 });
 
 const DUP: Partial<Scenario> = { jobs: [job(1, { title: R.meta.title, status: 'queued', output: `/e2e/videos/${R.suggestedFileName}.mp4` })] };
@@ -193,6 +211,10 @@ export const EXTRA_SCENES: VScene[] = [
       });
     },
     ready: (p) => p.getByText(t('url.dropHere')),
+    // 등장 전환(--motion-fast 100ms)이 끝난 뒤 찍는다(DC-32 T32.11)
+    settle: async (p) => {
+      await p.waitForTimeout(120);
+    },
   },
   // ── DF-41(토스트가 맨 아래 내용을 덮음) ──
   {
@@ -222,7 +244,36 @@ export const EXTRA_SCENES: VScene[] = [
       await app.page.getByRole('button', { name: t('common.save'), exact: true }).last().click();
     },
   },
+  // ── DF-X12·DC-24(설정 불러오는 중 자리 표시 = 컨트롤 자리·높이, OS 모르는 동안 OS 전용 행 없음) ──
+  // OS(app_info)와 설정(get_settings)을 둘 다 붙든 채 설정을 열고, OS만 먼저 놓아 Windows로 정한 뒤 자리 표시를 본다.
+  // 하네스가 설정을 놓아 행 높이·윗변(load-shift)·aria-busy 풀림을 재고, 모양 행(Linux 전용)이 한 번도 붙지 않았는지 본다
+  {
+    id: '설정 불러오는 중(Windows)',
+    slug: 'x-settings-loading-windows',
+    ref: 'DF-X12',
+    os: 'windows',
+    hook: { hold: ['app_info', 'get_settings'] },
+    scenario: () => ({ auth: SIGNED_IN }),
+    drive: async (app) => {
+      await openSettings(app);
+      await app.page.evaluate(() => (window as unknown as { __cap: { release(x: string): void } }).__cap.release('app_info'));
+    },
+    ready: (p) => p.locator('.skeleton-select'),
+    release: ['get_settings'],
+    neverRows: [t('settings.theme')],
+  },
+  // ── UI 개편 M3(DC-35 T35.8): 소유권 확인 못 함 카드([다시 시도])·편집자 목록 실패(목록 자리 danger + [다시 시도]) ──
+  cardScene('x-card-own-unknown', '카드(소유권 확인 못 함)', 'DF-09', OWN_UNKNOWN),
+  {
+    id: '설정(편집자 목록 불러오기 실패)',
+    slug: 'x-settings-editors-loadfail',
+    ref: 'DF-43',
+    scenario: () => ({ auth: SIGNED_IN, fail: { editors_list: appError('network') } }),
+    drive: openSettings,
+    ready: (p) => p.getByText(t('editors.loadFailed'), { exact: true }),
+  },
   // ── DF-X13(다크에서 카드 위 토스트 경계) ──
+  // 복사 성공은 이제 토스트가 아니라 낭독뿐이다(DC-16 T16.2). 예전에도 정보 토스트는 다음 토스트가 바로 대체해 보이는 것은 지우기 토스트였다
   {
     id: '토스트 두 장(복사 성공 → 지우기)',
     slug: 'x-toast-stack',
@@ -245,5 +296,84 @@ export const EXTRA_SCENES: VScene[] = [
     url: '/gallery.html',
     scenario: () => ({}),
     ready: (p) => p.locator('section[data-gallery="icons"]'),
+  },
+  // ── UI 개편 M5: 앱 틀(DC-03 계정 단추·DC-05 떠 있는 시각·DC-06 왕복·DC-07 포커스). 흐름 점검은 flows.ts가 slug로 붙는다 ──
+  {
+    id: '홈 툴바 계정 단추(긴 채널 이름)',
+    slug: 'x-account-button',
+    ref: 'DF-57',
+    scenario: () => ({ auth: { ...SIGNED_IN, channelName: '아주아주 긴 채널 이름을 가진 테스트 채널입니다' } }),
+    ready: (p) => p.locator('header [data-account-button]'),
+  },
+  {
+    id: '오프라인(툴바 계정 자리)',
+    slug: 'x-offline',
+    ref: 'DC-05',
+    // 해 마지막 날 자정 전 시계(flows.ts): 유예 끝이 다음 해라 연도가 붙었다가 자정 뒤 빠진다(DC-05 다시 계산 표본)
+    scenario: () => ({ auth: { ...SIGNED_IN, verifiedAt: Math.floor(CLOCK_YEAR_END_MS / 1000) - 30, offline: { since: Math.floor(CLOCK_YEAR_END_MS / 1000) - 30, graceUntil: Math.floor(CLOCK_YEAR_END_MS / 1000) + 2 * 86400 } } }),
+    ready: (p) => p.locator('header [data-account-button]'),
+  },
+  {
+    id: '설정 계정 절(계정 단추로 진입, 마지막 확인 방금)',
+    slug: 'settings-account',
+    ref: 'DC-05',
+    scenario: () => ({ auth: { ...SIGNED_IN, verifiedAt: Math.floor(CLOCK_START_MS / 1000) - 30 } }),
+    drive: async (app) => {
+      await app.page.locator('header [data-account-button]').click();
+    },
+    ready: (p) => p.getByRole('heading', { name: t('settings.account'), level: 2 }),
+  },
+  {
+    id: '설정 ↔ 홈 왕복(작업 여럿)',
+    slug: 'x-flow-restore',
+    ref: 'DC-06',
+    scenario: () => ({ auth: SIGNED_IN, jobs: Array.from({ length: 16 }, (_, i) => job(i + 1, { title: `기다리는 영상 ${i + 1}`, status: 'queued' })) }),
+    ready: (p) => p.getByLabel(t('url.label'), { exact: true }),
+  },
+  {
+    id: '받다 만 배너(둘) — [모두 이어받기] 키보드 실행',
+    slug: 'x-banner-resume',
+    ref: 'DC-07',
+    scenario: () => ({ auth: SIGNED_IN, jobs: [job(1, { title: '멈춘 영상 하나', status: 'interrupted', partialBytes: 1024 }), job(2, { title: '멈춘 영상 둘', status: 'interrupted', partialBytes: 1024 })] }),
+    ready: (p) => p.getByRole('button', { name: t('banner.resumeAll') }),
+  },
+  // ── UI 개편 M11: 로그인 문제 분류(DC-82 T82.2)·결과 화면 단추·결과 줄(DC-84 T84.8·T84.9·T84.12·T84.13) ──
+  loginScene('x-login-expired-loginTimeout', '로그인 만료(10분 기한 끝, 문제 아님)', 'DC-82', loginAuth({ state: 'expired', reason: 'loginTimeout' }), t('auth.loginTimeout.title')),
+  loginScene('x-login-expired-graceExpired', '로그인 만료(유예 끝, 문제 아님)', 'DC-82', loginAuth({ state: 'expired', reason: 'graceExpired' }), t('auth.graceExpired.title')),
+  // 브라우저 쪽 취소는 첫 화면이다(DC-84 ⑨). DTO에 남은 cancelled가 와도 '로그인을 취소했어요' 화면이 나오지 않는 회귀 장면
+  loginScene('x-login-cancelled', '로그인 취소(첫 화면으로)', 'DC-84', loginAuth({ state: 'cancelled' }), t('auth.signedOut.title')),
+  loginScene('x-login-removed', '로그인 거부(허가 취소)', 'DC-84', loginAuth({ state: 'denied', reason: 'removedFromAllowlist', channelName: '테스트 채널' }), t('auth.removed.title')),
+  loginScene('x-login-blocked-reconnect', '로그인 거부(차단 + 저장 세션)', 'DC-84', loginAuth({ state: 'denied', reason: 'blocked', channelName: '테스트 채널', canReconnect: true }), t('auth.blocked.title')),
+  loginScene('x-login-canreconnect', '로그인 만료(60일 + 저장 세션, 두 동작)', 'DC-84', loginAuth({ state: 'expired', reason: 'sessionExpired', canReconnect: true }), t('auth.sessionExpired.title')),
+  loginScene('x-login-error-network', '로그인 오류(네트워크)', 'DC-84', loginAuth({ state: 'error', reason: 'network' }), t('auth.network.title')),
+  {
+    id: '로그인 대기(브라우저 다시 열기 실패)',
+    slug: 'x-login-reopen-failed',
+    ref: 'DC-84',
+    scenario: (_env, now) => ({ auth: loginAuth({ state: 'pending', pending: { expiresAt: now + 590 } }), authOpenFails: true }),
+    drive: async (app) => {
+      await btn(app.page, t('auth.reopen')).click();
+    },
+    ready: (p) => p.locator('[data-login-result="reopen"]'),
+  },
+  {
+    id: '로그인 대기 지연(브라우저 다시 열기 실패 + 90초 안내)',
+    slug: 'x-login-stuck-reopen-failed',
+    ref: 'DC-84',
+    scenario: (_env, now) => ({ auth: loginAuth({ state: 'pending', pending: { expiresAt: now + 500 } }), authOpenFails: true }),
+    drive: async (app) => {
+      await btn(app.page, t('auth.reopen')).click();
+    },
+    ready: (p) => p.locator('[data-login-result="reopen"] + [data-login-stuck]'),
+  },
+  {
+    id: '로그인 유예 끝([다시 연결] 실패 결과 줄)',
+    slug: 'x-login-reconnect-failed',
+    ref: 'DC-84',
+    scenario: () => ({ auth: loginAuth({ state: 'expired', reason: 'graceExpired' }) }),
+    drive: async (app) => {
+      await btn(app.page, t('auth.reconnect')).click();
+    },
+    ready: (p) => p.locator('[data-login-result="reconnect"]').filter({ hasText: /\S/ }),
   },
 ];

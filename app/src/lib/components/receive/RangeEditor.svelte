@@ -10,10 +10,10 @@
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import * as api from '../../api';
   import type { ResolvedDto, TimeRangeDto } from '../../bindings';
-  import { errorCopy } from '../../copy/errors';
+  import { errorCopy, errorTone } from '../../copy/errors';
   import { t, type CopyKey } from '../../copy/ko';
   import { formatClock } from '../../format/duration';
-  import { EDITOR_ARIA_KEYS, EDITOR_KEYS, shortcutText } from '../../platform';
+  import { EDITOR_ARIA_KEYS, EDITOR_KEYS, ariaShortcut, shortcutText, shortcutTitle } from '../../platform';
   import {
     consumeOwnSeek,
     mark as markFields,
@@ -64,6 +64,8 @@
   import IconButton from '../ui/IconButton.svelte';
   import { editable, focusables, isImeKey, trapTab } from '../ui/focus';
   import Notice from '../ui/Notice.svelte';
+  import { noticeHelp } from '../../help';
+  import { gateActions } from './gateActions';
   import Sheet from '../ui/Sheet.svelte';
   import TextField from '../ui/TextField.svelte';
   import EditorTimeline from './EditorTimeline.svelte';
@@ -99,6 +101,8 @@
   const helpId = `${uid}-help`;
   /** 안내 줄 안의 range.help 문장 id: 시각 칸이 이 문장만 설명으로 가리킨다 */
   const rangeHelpId = `${uid}-range-help`;
+  /** 대체 경로에서 조작 줄이 꺼진 이유(DC-13 ⑤): 조작 줄 바로 다음 형제 */
+  const uncoupledId = `${uid}-uncoupled`;
   const startFieldId = `${uid}-start`;
   const endFieldId = `${uid}-end`;
 
@@ -108,6 +112,7 @@
   let h1El: HTMLHeadingElement | null = $state(null);
   let monitorEl: HTMLElement | null = $state(null);
   let controlsEl: HTMLDivElement | null = $state(null);
+  let uncoupledEl: HTMLParagraphElement | null = $state(null);
   let startEl: HTMLButtonElement | null = $state(null);
   let timelineEl: HTMLElement | null = $state(null);
   let tl: EditorTimeline | null = $state(null);
@@ -249,17 +254,16 @@
   /** 네이티브 m3u8·mp4 대체 경로: 영상 탐색 없이 타임라인과 칸만 쓴다 */
   const uncoupledNote = $derived(session.phase === 'ready' && !session.usingHls);
   /**
-   * 안내 줄 문장들(§11): 휠·확대 방법 + 앞뒤 도움말 + 확대 키. 대체 경로는 첫 문장 대신 안내 하나.
+   * 안내 줄 문장들(§11): 휠·확대 방법 + 앞뒤 도움말 + 확대 키. 대체 경로는 휠 문장 없이 나머지만이다:
+   * 대체 경로 안내(`rangeEditor.uncoupled.body`)는 조작 줄이 꺼진 이유라 조작 줄 바로 아래로 옮겼다(DC-13 ⑤, DF-28).
    * 앞뒤 도움말(`range.help`)은 타임라인이 없거나 대체 경로여도 늘 있다(RE-3까지 칸 도움말이었다)
    */
   const helpLines = $derived.by((): { text: string; id?: string }[] => {
     const rangeHelp = { text: t('range.help'), id: rangeHelpId };
     const keys = { text: t('rangeEditor.timeline.keys', EDITOR_KEYS) };
-    const lead = {
-      text: uncoupledNote ? t('rangeEditor.uncoupled.body') : t('rangeEditor.timeline.help', { mod: shortcutText(platform.os, 'zoomMod') }),
-    };
-    if (!barShown) return uncoupledNote ? [lead, rangeHelp] : [rangeHelp];
-    return [lead, rangeHelp, keys];
+    const lead = { text: t('rangeEditor.timeline.help', { mod: shortcutText(platform.os, 'zoomMod') }) };
+    if (!barShown) return [rangeHelp];
+    return uncoupledNote ? [rangeHelp, keys] : [lead, rangeHelp, keys];
   });
   /** 시각 칸이 가리키는 설명: range.help 문장만 */
   const fieldHelpId = rangeHelpId;
@@ -786,7 +790,9 @@
     const padBottom = px(ss.paddingBottom, 0);
     const stageW = stage.clientWidth - px(ss.paddingLeft, 0) - px(ss.paddingRight, 0);
     const stageH = stage.clientHeight - padBottom;
-    const controlsH = controlsEl?.offsetHeight ?? 0;
+    // 대체 경로 이유 줄(조작 줄 바로 아래)도 조작 줄 높이에 넣는다: 영상 상자가 그만큼 줄어 모니터가 넘치지 않는다
+    const noteH = uncoupledEl ? uncoupledEl.offsetHeight + px(getComputedStyle(uncoupledEl).marginTop, 0) : 0;
+    const controlsH = (controlsEl?.offsetHeight ?? 0) + noteH;
     // 좁은 레이아웃 신호는 layout.css가 표지(.fullsheet-probe)를 block으로 바꾸는 것이다(폭 쿼리는 layout.css에만, DL13)
     const narrow = !!probeEl && getComputedStyle(probeEl).display === 'block';
     narrowNow = narrow;
@@ -801,16 +807,21 @@
     const ro = new ResizeObserver(() => measure());
     ro.observe(monitorEl);
     if (controlsEl) ro.observe(controlsEl);
+    if (uncoupledEl) ro.observe(uncoupledEl);
     measure();
     return () => ro.disconnect();
   });
 
   $effect(() => {
     const m = sizes;
-    if (monitorEl) monitorEl.style.minHeight = m ? `${m.floor}px` : '';
+    // 실패 알림은 영상 상자(16:9)에 끼우지 않는다: 720×520에서 상자가 160×90이 되어 알림 제목·동작·도움말이 상자 밖으로 밀렸다
+    // (리뷰 M3 D5, 하네스 layout/squeezed). 알림이면 모니터 폭을 다 쓰고 높이는 내용만큼이다(CSS .videobox.failed)
+    const sized = m && session.phase !== 'failed';
+    // 모니터 바닥 높이도 영상 상자 기준이라 알림일 때는 두지 않는다(모니터가 알림 높이만큼 자라 아래 패널과 겹치지 않게)
+    if (monitorEl) monitorEl.style.minHeight = sized ? `${m.floor}px` : '';
     if (videoboxEl) {
-      videoboxEl.style.width = m ? `${m.videoW}px` : '';
-      videoboxEl.style.height = m ? `${m.videoH}px` : '';
+      videoboxEl.style.width = sized ? `${m.videoW}px` : '';
+      videoboxEl.style.height = sized ? `${m.videoH}px` : '';
     }
     if (controlsEl) controlsEl.style.width = m ? `${m.rowW}px` : '';
   });
@@ -824,18 +835,26 @@
       <h1 id={titleId} class="title" tabindex="-1" data-focus-container bind:this={h1El}>{t('rangeEditor.title')}</h1>
       <p id={subId} class="fullsheet-context">{t('rangeEditor.context.label', { kind: kindLabel('rewind'), title: view.meta.title })}</p>
     </div>
-    <div class="acts">
+    <div class="actions">
       <Button onclick={onclose}>{t('common.close')}</Button>
-      <Button variant="primary" kbd={shortcutText(platform.os, 'submit')} onclick={applyNow}>{t('rangeEditor.apply.label')}</Button>
+      <Button
+        variant="primary"
+        kbd={shortcutText(platform.os, 'submit')}
+        title={shortcutTitle(platform.os, 'submit', t('rangeEditor.apply.label'))}
+        aria-keyshortcuts={ariaShortcut(platform.os, 'submit')}
+        onclick={applyNow}>{t('rangeEditor.apply.label')}</Button
+      >
     </div>
   </header>
-  <!-- 몸통: 머리 줄은 늘 보이고 이 안만 스크롤된다(VIDEO_MIN_H에 닿은 뒤·좁은 레이아웃) -->
-  <div class="body">
+  <!-- 몸통: 머리 줄은 늘 보이고 이 안만 스크롤된다(VIDEO_MIN_H에 닿은 뒤).
+       좁은 레이아웃(폭 600 미만·아주 크게)에서는 머리도 고정을 풀고 레이어 전체가 스크롤된다(UI 개편 Y4: 아주 크게 320×231에서
+       두 줄 부제 + 두 단추 줄의 머리가 높이를 다 먹어 몸통이 0이 됐다) -->
+  <div class="body" class:flow={narrowNow}>
     <span class="fullsheet-probe" aria-hidden="true" bind:this={probeEl}></span>
 
-  <section class="monitor" aria-label={t('rangeEditor.track.video.label')} bind:this={monitorEl}>
+  <section class="monitor" class:failed={session.phase === 'failed'} aria-label={t('rangeEditor.track.video.label')} bind:this={monitorEl}>
     <!-- 영상 자리: 표지 자리+[영상 보기] | <video controls> | 실패 Notice. 크기는 monitorSize가 정한다 -->
-    <div class="videobox" bind:this={videoboxEl}>
+    <div class="videobox" class:failed={session.phase === 'failed'} bind:this={videoboxEl}>
       {#if session.phase === 'idle' || session.phase === 'opening'}
         <div class="stage">
           <Button icon="play" loading={session.phase === 'opening'} bind:el={startEl} aria-label={t('watch.start.a11y', { title: view.meta.title })} onclick={() => void session.start()}>
@@ -845,7 +864,7 @@
       {:else if session.phase === 'failed'}
         <div class="stage" data-retry-stage>
           {#if gateCopy}
-            <Notice variant="inline" tone="danger" title={gateCopy.title}>
+            <Notice variant="inline" tone={errorTone(session.gateError?.code ?? 'internal')} title={gateCopy.title} actions={gateActions(gateCopy, () => void retry())} help={noticeHelp(gateCopy.helpId)}>
               {#if gateCopy.body}<p class="line">{gateCopy.body}</p>{/if}
             </Notice>
           {:else}
@@ -884,7 +903,13 @@
       {/if}
     </div>
     <!-- 조작 줄(role=group, RE18): 늘 그린다(배치가 흔들리지 않게). 결합 전에는 모두 disabled다. 3칸: 지금 시각 · 단추 일곱 · 전체 길이 -->
-    <div class="editor-controls" role="group" aria-label={t('rangeEditor.controls.label')} bind:this={controlsEl}>
+    <div
+      class="editor-controls"
+      role="group"
+      aria-label={t('rangeEditor.controls.label')}
+      aria-describedby={uncoupledNote ? uncoupledId : undefined}
+      bind:this={controlsEl}
+    >
       <span class="editor-now">
         {#if coupled}
           <span aria-hidden="true">{formatClock(Math.floor(position))}</span>
@@ -897,16 +922,16 @@
           label={t('watch.mark.start')}
           hint={shortcutHint(t('watch.mark.start'), EDITOR_KEYS.markIn)}
           aria-keyshortcuts={EDITOR_ARIA_KEYS.markIn}
-          disabled={!coupled}
+          disabled={!coupled} aria-describedby={uncoupledNote ? uncoupledId : undefined}
           onclick={() => mark('start')}
         />
-        <IconButton icon="skip-back" label={t('rangeEditor.toStart.label')} disabled={!coupled || !sel} onclick={toStart} />
+        <IconButton icon="skip-back" label={t('rangeEditor.toStart.label')} disabled={!coupled || !sel} aria-describedby={uncoupledNote ? uncoupledId : undefined} onclick={toStart} />
         <IconButton
           icon="rewind"
           label={backLabel}
           hint={shortcutHint(backLabel, EDITOR_KEYS.back)}
           aria-keyshortcuts={EDITOR_ARIA_KEYS.back}
-          disabled={!coupled}
+          disabled={!coupled} aria-describedby={uncoupledNote ? uncoupledId : undefined}
           onclick={() => stepBy(-SEEK_STEP_SECS)}
         />
         <IconButton
@@ -914,7 +939,7 @@
           label={playLabel}
           hint={shortcutHint(playLabel, EDITOR_KEYS.play)}
           aria-keyshortcuts={EDITOR_ARIA_KEYS.play}
-          disabled={!coupled}
+          disabled={!coupled} aria-describedby={uncoupledNote ? uncoupledId : undefined}
           onclick={togglePlay}
         />
         <IconButton
@@ -922,16 +947,16 @@
           label={forwardLabel}
           hint={shortcutHint(forwardLabel, EDITOR_KEYS.forward)}
           aria-keyshortcuts={EDITOR_ARIA_KEYS.forward}
-          disabled={!coupled}
+          disabled={!coupled} aria-describedby={uncoupledNote ? uncoupledId : undefined}
           onclick={() => stepBy(SEEK_STEP_SECS)}
         />
-        <IconButton icon="skip-forward" label={t('rangeEditor.toEnd.label')} disabled={!coupled || !sel} onclick={toEnd} />
+        <IconButton icon="skip-forward" label={t('rangeEditor.toEnd.label')} disabled={!coupled || !sel} aria-describedby={uncoupledNote ? uncoupledId : undefined} onclick={toEnd} />
         <IconButton
           icon="flag-triangle-right"
           label={t('watch.mark.end')}
           hint={shortcutHint(t('watch.mark.end'), EDITOR_KEYS.markOut)}
           aria-keyshortcuts={EDITOR_ARIA_KEYS.markOut}
-          disabled={!coupled}
+          disabled={!coupled} aria-describedby={uncoupledNote ? uncoupledId : undefined}
           onclick={() => mark('end')}
         />
       </span>
@@ -942,6 +967,10 @@
         {/if}
       </span>
     </div>
+    {#if uncoupledNote}
+      <!-- 조작 줄이 꺼진 이유(DC-13 ③·⑤): 묶음 바로 뒤 형제, 본문 크기 --fg(고대비 CanvasText). 꺼진 단추 일곱에 aria-describedby로 잇는다 -->
+      <p id={uncoupledId} class="uncoupled" bind:this={uncoupledEl}>{t('rangeEditor.uncoupled.body')}</p>
+    {/if}
   </section>
 
   <section class="panel" aria-labelledby={panelTitleId}>
@@ -1084,6 +1113,11 @@
     flex-direction: column;
     overflow-y: auto;
   }
+  /* 좁은 레이아웃: 몸통은 스크롤 영역이 아니다. 레이어(.fullsheet, layout.css)가 머리째 스크롤한다 */
+  .body.flow {
+    flex: none;
+    overflow-y: visible;
+  }
   .titles {
     min-width: 0;
     flex: 1 1 auto;
@@ -1093,11 +1127,6 @@
     font-size: var(--text-title);
     line-height: var(--leading-title);
     font-weight: var(--weight-strong);
-  }
-  .acts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--gap-sibling);
   }
   /* 모니터: 남는 높이를 가져가고, 모자라면 레이어가 스크롤된다. 바닥 높이는 monitorSize가 inline min-height로 준다 */
   .monitor {
@@ -1109,15 +1138,30 @@
     align-items: center;
     padding: var(--space-16) var(--space-16) var(--space-8);
   }
+  /* 영상 자리는 자르지 않는다(overflow 없음): 안의 영상·자리(.stage)가 포커스를 받으면 링(바깥 2px)이 상자 밖에 온전히 그려진다
+     (DC-09 09.2). 모서리는 안의 요소가 반경을 물려받아 둥글게 한다 */
   .videobox {
     flex: none;
     width: 100%;
     aspect-ratio: 16 / 9;
     border-radius: var(--radius-control);
     background: var(--surface-2);
-    overflow: hidden;
+  }
+  /* 실패 알림이면 모니터는 내용 높이다(flex-basis 0이면 알림이 아래 패널 위로 넘친다, 리뷰 M3 D5) */
+  .monitor.failed {
+    flex: none;
+  }
+  /* 실패 알림 자리: 16:9 상자를 풀고 모니터 폭 전체에 알림 높이만큼(리뷰 M3 D5). 면 색은 두지 않는다(알림이 자기 면을 갖는다) */
+  .videobox.failed {
+    aspect-ratio: auto;
+    background: none;
+  }
+  .videobox.failed .stage {
+    height: auto;
+    overflow: visible;
   }
   .stage {
+    border-radius: inherit;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1126,6 +1170,7 @@
     overflow: auto;
   }
   .player {
+    border-radius: inherit;
     display: block;
     width: 100%;
     height: 100%;
@@ -1167,6 +1212,16 @@
     font-size: var(--text-body);
     line-height: var(--leading-body);
     color: var(--fg);
+  }
+  /* 대체 경로 이유(DC-13 ⑤): 조작 줄 바로 아래 가운데, 본문 크기 --fg(이유는 보조 글이 아니다, rb-D-61). 줄 사이 4 ≤ --space-8 */
+  .uncoupled {
+    flex: none;
+    max-width: 100%;
+    margin: var(--space-4) 0 0;
+    font-size: var(--text-body);
+    line-height: var(--leading-body);
+    color: var(--fg);
+    text-align: center;
   }
   .note {
     flex: 1 1 auto;
@@ -1220,6 +1275,10 @@
   @media (forced-colors: active) {
     .videobox {
       border: 1px solid CanvasText;
+    }
+    /* 실패 알림은 자기 테두리가 있다: 빈 영상 상자 테두리를 겹쳐 그리지 않는다 */
+    .videobox.failed {
+      border: none;
     }
   }
 </style>

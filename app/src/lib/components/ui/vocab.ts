@@ -6,18 +6,23 @@ import type { IconName } from './icons';
 
 // ---- 외형(variant): 컴포넌트마다 따로. design-lint DP1은 `<컴포넌트 variant=…>`를 그 컴포넌트의 배열로 본다
 export const BUTTON_VARIANT = ['primary', 'secondary', 'ghost'] as const;
+/** 링크 종류(DC-15): 웹 페이지(바깥 아이콘, 외부 브라우저로 넘긴다) · OS 폴더 열기(아이콘 없음) */
+export const LINK_VARIANT = ['web', 'folder'] as const;
 export const NOTICE_VARIANT = ['inline', 'banner', 'row', 'toast'] as const;
 export const SURFACE_VARIANT = ['group', 'card'] as const;
 export const DISCLOSURE_VARIANT = ['section', 'inline', 'group'] as const;
 export const RADIO_GROUP_VARIANT = ['list', 'inline'] as const;
 export const EMPTY_STATE_VARIANT = ['inline', 'panel', 'page'] as const;
-export const SKELETON_VARIANT = ['line', 'title', 'control', 'row'] as const;
+export const SKELETON_VARIANT = ['line', 'title', 'control', 'row', 'select', 'switch'] as const;
 export const PAGE_CONTAINER_VARIANT = ['content', 'reading'] as const;
-/** Menu 트리거 모양(prop 이름은 trigger) */
-export const MENU_TRIGGER = ['icon', 'text'] as const;
+/** Menu 트리거 모양(prop 이름은 trigger). 글자 트리거('text')는 계정 메뉴와 함께 없앴다(DC-03 ⑤) */
+export const MENU_TRIGGER = ['icon'] as const;
+/** 대화상자를 연 쪽(Dialog prop opener, DC-09 09.4): 사람의 동작(user) 또는 앱 스스로(app: 창 닫기 요청·시작 때 찾은 것 등) */
+export const DIALOG_OPENER = ['user', 'app'] as const;
 
 // ---- 의미·크기·종류·진행 상태
-export const TONE = ['neutral', 'info', 'warning', 'danger'] as const;
+/** Notice 톤(DC-16, ADR-0056): Windows InfoBar 심각도 넷이고 톤마다 아이콘이 하나로 정해져 있다. Button·Menu·Dialog 단추의 tone은 따로 'neutral'·'danger'다 */
+export const TONE = ['info', 'success', 'warning', 'danger'] as const;
 export const SIZE = ['sm', 'md', 'lg'] as const;
 export const KIND = ['vod', 'clip', 'rewind', 'live', 'adult'] as const;
 export const PROGRESS_STATE = ['active', 'paused', 'failed', 'waiting'] as const;
@@ -29,6 +34,7 @@ export const BOOLEAN_PROPS = ['disabled', 'open', 'loading', 'required', 'readon
 export const ICON_BUTTON_ICONS = ['x', 'ellipsis', 'chevron-down', 'chevron-up', 'chevron-left', 'chevron-right', 'eye', 'eye-off', 'arrow-left', 'settings', 'scan', 'flag-triangle-left', 'flag-triangle-right', 'skip-back', 'skip-forward', 'rewind', 'fast-forward', 'play', 'pause'] as const;
 
 export type ButtonVariant = (typeof BUTTON_VARIANT)[number];
+export type LinkVariant = (typeof LINK_VARIANT)[number];
 export type NoticeVariant = (typeof NOTICE_VARIANT)[number];
 export type SurfaceVariant = (typeof SURFACE_VARIANT)[number];
 export type DisclosureVariant = (typeof DISCLOSURE_VARIANT)[number];
@@ -37,6 +43,7 @@ export type EmptyStateVariant = (typeof EMPTY_STATE_VARIANT)[number];
 export type SkeletonVariant = (typeof SKELETON_VARIANT)[number];
 export type PageContainerVariant = (typeof PAGE_CONTAINER_VARIANT)[number];
 export type MenuTrigger = (typeof MENU_TRIGGER)[number];
+export type DialogOpener = (typeof DIALOG_OPENER)[number];
 export type Tone = (typeof TONE)[number];
 export type Size = (typeof SIZE)[number];
 export type Kind = (typeof KIND)[number];
@@ -67,6 +74,20 @@ export interface Action {
 }
 export type DialogAction = Action;
 /** Notice 동작은 진행 중(`loading`)을 보일 수 있다: 누른 버튼이 눌린 채 `aria-disabled`로 남아 포커스가 끊기지 않는다(components.md §7-29) */
-export type NoticeAction = Action & { loading?: boolean };
+export type NoticeAction = Action & {
+  loading?: boolean;
+  /** 창 단축키가 이 동작을 부르면(되돌리기 토스트의 Mod+Z, DC-08 ①): 단추의 aria-keyshortcuts와 툴팁 "{이름}({키})" */
+  shortcut?: { aria: string; title: string };
+  /** 복사 단추: 참이면 라벨 자리에 `action.copied`를 보이고, 단추 폭은 두 라벨 가운데 긴 쪽으로 둔다(patterns.md §1.2 복사 완료, DC-16) */
+  copied?: boolean;
+  /**
+   * 단추 바로 뒤(다음 형제)의 결과 자리(DC-35 재확인 실패). 키가 있으면 `role="status"` 요소가 처음부터 빈 채로 있고,
+   * 값이 있으면 실패 아이콘과 글을 그 안에 그린다. 키가 없으면(`undefined`) 자리도 없다
+   */
+  status?: NoticeActionStatus | null;
+};
+/** 동작 단추 뒤 결과 글. 톤이 아이콘 모양을 정한다(warning = 연결하지 못함, danger = 그 밖의 실패) */
+export type NoticeActionStatus = { tone: 'warning' | 'danger'; text: string };
 /** Notice의 도움말 링크(오류 L2, patterns.md §10.1): 버튼이 아니라 동작 줄과 분리된 줄의 텍스트 링크 하나 */
 export type NoticeHelp = { label: string; onclick: () => void };
+// (DC-15) NoticeHelp는 웹 링크(도움말 페이지)라 Notice가 <Link variant="web">로 그린다

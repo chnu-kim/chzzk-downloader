@@ -15,7 +15,7 @@ const SELF = fileURLToPath(new URL('./lint.mjs', import.meta.url));
 const VOCAB = parseVocab(`
 export const BUTTON_VARIANT = ['primary', 'secondary', 'ghost'] as const;
 export const NOTICE_VARIANT = ['inline', 'banner', 'row', 'toast'] as const;
-export const TONE = ['neutral', 'info', 'warning', 'danger'] as const;
+export const TONE = ['info', 'success', 'warning', 'danger'] as const;
 export const SIZE = ['sm', 'md', 'lg'] as const;
 export const KIND = ['vod', 'clip', 'rewind', 'adult'] as const;
 export const PROGRESS_STATE = ['active', 'paused', 'failed', 'waiting'] as const;
@@ -166,6 +166,22 @@ test('DL8: !important, transition: all, outline: none, forced-color-adjust, back
   assert.deepEqual(decl('word-break: keep-all; overflow-wrap: anywhere'), []);
 });
 
+test('DL8 예외·DL16: forced 블록의 라벨 상자 forced-color-adjust: none만, forced 블록 안 작성자 색 0(DC-11 T11.8)', () => {
+  const forced = (body, rel = 'design/ui.css') => got(rel, `@media (forced-colors: active) { ${body} }`);
+  assert.deepEqual(forced('.btn-label { forced-color-adjust: none; }'), []);
+  assert.deepEqual(forced('.btn { forced-color-adjust: none; }'), ['DL8 forced-color-adjust: none'], '단추 상자 전체는 아니다');
+  assert.deepEqual(forced('.btn-label { forced-color-adjust: none; }', 'app/src/app.css'), ['DL8 forced-color-adjust: none'], 'design/ui.css만');
+  assert.deepEqual(decl('forced-color-adjust: none', 'design/ui.css', '.btn-label'), ['DL8 forced-color-adjust: none'], 'forced 블록 밖은 금지');
+  assert.deepEqual(forced('.btn-label { forced-color-adjust: preserve-parent-color; }'), ['DL8 forced-color-adjust: preserve-parent-color']);
+  assert.deepEqual(forced('.x { color: var(--fg); }'), ['DL16 color: var(--fg)']);
+  assert.deepEqual(forced('.x { background: var(--surface-2); }'), ['DL16 background: var(--surface-2)']);
+  assert.deepEqual(forced('.x { border-color: var(--border-strong); }'), ['DL16 border-color: var(--border-strong)']);
+  assert.deepEqual(forced('.x { outline: 2px solid var(--focus); }'), ['DL16 outline: 2px solid var(--focus)']);
+  assert.deepEqual(forced('.x { color: GrayText; background: Highlight; border: 1px solid CanvasText; outline-color: Highlight; }'), []);
+  assert.deepEqual(forced('.x { border-radius: var(--radius-pill); outline-offset: var(--space-2); }'), []);
+  assert.deepEqual(decl('color: var(--fg)'), [], 'forced 블록 밖은 토큰 색이 맞다');
+});
+
 test('DL9: box-shadow는 --shadow-*와 라디오 고리만, :focus 규칙 안은 금지', () => {
   assert.deepEqual(decl('box-shadow: var(--shadow-menu)'), []);
   assert.deepEqual(decl('box-shadow: 0 1px var(--fg)'), ['DL9 box-shadow: 0 1px var(--fg)', 'DL2 box-shadow: 0 1px var(--fg)'].sort());
@@ -250,10 +266,28 @@ test('DX9: 컨트롤에는 height 대신 min-height', () => {
   assert.deepEqual(decl('height: var(--row-h)', 'design/ui.css', '.row'), ['DX9 height: var(--row-h)']);
 });
 
-test('DX13: 오버레이에 color-mix(… transparent) 금지', () => {
-  assert.deepEqual(decl('background: color-mix(in srgb, var(--scrim) 50%, transparent)', 'design/ui.css', '.drop-overlay'), [
-    'DX13 background: color-mix(in srgb, var(--scrim) 50%, transparent)',
+test('DL15: 글자를 품은 컨트롤의 위아래 여백은 높이 토큰 계산만', () => {
+  assert.deepEqual(decl('padding: 0 var(--space-12)', 'design/ui.css', '.btn'), ['DL15 padding: 0 var(--space-12)']);
+  assert.deepEqual(decl('padding-block: 0', 'design/ui.css', '.select'), ['DL15 padding-block: 0']);
+  assert.deepEqual(decl('padding-block: var(--space-4)', 'design/ui.css', '.field'), ['DL15 padding-block: var(--space-4)']);
+  assert.deepEqual(decl('padding-top: var(--space-4)', 'design/ui.css', '.field-wrap > input'), ['DL15 padding-top: var(--space-4)']);
+  assert.deepEqual(decl('padding-block: calc((var(--control-h) - var(--leading-body)) / 4)', 'design/ui.css', '.btn'), []);
+  assert.deepEqual(decl('padding-block: calc((var(--control-h-sm) - var(--leading-body)) / 4)', 'design/ui.css', '.btn-sm'), []);
+  assert.deepEqual(decl('padding-inline: var(--space-12)', 'design/ui.css', '.btn'), []);
+  // 다른 클래스·컴포넌트 파일은 대상 밖
+  assert.deepEqual(decl('padding: 0', 'design/ui.css', '.icon-btn'), []);
+  assert.deepEqual(decl('padding: 0', COMP, '.btn'), []);
+});
+
+test('DX13: 덮개의 color-mix(… transparent)는 막(.drop-overlay background)만, 흐림은 계속 금지(DC-32 T32.7)', () => {
+  assert.deepEqual(decl('background: color-mix(in srgb, var(--bg) 80%, transparent)', 'design/ui.css', '.drop-overlay'), []);
+  assert.deepEqual(decl('background: color-mix(in srgb, var(--raised) 50%, transparent)', 'design/ui.css', '.drop-label'), [
+    'DX13 background: color-mix(in srgb, var(--raised) 50%, transparent)',
   ]);
+  assert.deepEqual(decl('border-color: color-mix(in srgb, var(--fg) 50%, transparent)', 'design/ui.css', '.drop-overlay'), [
+    'DX13 border-color: color-mix(in srgb, var(--fg) 50%, transparent)',
+  ]);
+  assert.ok(decl('backdrop-filter: blur(4px)', 'design/ui.css', '.drop-overlay').includes('DL8 backdrop-filter: blur(4px)'));
   assert.deepEqual(decl('background: color-mix(in srgb, var(--scrim) 50%, transparent)', 'design/ui.css', '.other'), []);
   assert.deepEqual(decl('background: var(--scrim)', 'design/ui.css', '.drop-overlay'), []);
 });
@@ -346,6 +380,16 @@ test('DS8: 앱 소스의 cursor: pointer(마크업·스크립트·ts)', () => {
   assert.deepEqual(got('app/src/lib/x.ts', "const s = 'cursor:pointer';"), ['DS8 cursor: pointer']);
 });
 
+// T15.1(UI 개편 M2, DC-15): 밑줄 글자형 단추(btn-inline)는 없앴다. 이동은 Link, 동작은 Button
+test('DS10: btn-inline은 마크업·스크립트·ui.css 선택자 어디에도 없다(비슷한 이름은 잡지 않는다)', () => {
+  assert.deepEqual(got(COMP, svelte('<Button class="edge-start btn-inline" variant="ghost">a</Button>')), ['DS10 btn-inline']);
+  assert.deepEqual(got('app/src/lib/x.ts', "const c = ['btn', 'btn-inline'];"), ['DS10 btn-inline']);
+  assert.deepEqual(decl('text-decoration: underline', 'design/ui.css', '.btn.btn-inline'), ['DS10 .btn-inline']);
+  // 음성 대조: 다른 이름
+  assert.deepEqual(got(COMP, svelte('<span class="btn-inline-x my-btn-inline2">a</span>')), []);
+  assert.deepEqual(decl('text-decoration: underline', 'design/ui.css', '.text-link'), []);
+});
+
 test('DS9·DS2: Worker HTML 템플릿', () => {
   const rel = 'worker/src/http/pages.ts';
   assert.deepEqual(got(rel, 'export const a = `<style>x</style><div style="a"></div><script>1</script><a onclick="f()">`;'), [
@@ -366,7 +410,10 @@ test('DS9·DS2: Worker HTML 템플릿', () => {
 test('DP1: 사용처의 variant·tone·size·kind·state 글자 값은 어휘 안', () => {
   assert.deepEqual(got(COMP, svelte('<Button variant="primary" size="md">x</Button><Notice tone="info" variant="toast" />')), []);
   assert.deepEqual(got(COMP, svelte('<Button variant="link">x</Button>')), ['DP1 variant="link"']);
-  assert.deepEqual(got(COMP, svelte('<Notice tone="success" />')), ['DP1 tone="success"']);
+  // DC-16 T16.3: Notice 톤은 info·success·warning·danger 넷이고 neutral은 어휘 밖이다
+  assert.deepEqual(got(COMP, svelte('<Notice tone="success" />')), []);
+  assert.deepEqual(got(COMP, svelte('<Notice tone="neutral" />')), ['DP1 tone="neutral"']);
+  assert.deepEqual(got(COMP, svelte('<Notice tone="error" />')), ['DP1 tone="error"']);
   assert.deepEqual(got(COMP, svelte('<Badge kind="live" />')), ['DP1 kind="live"']);
   assert.deepEqual(got(COMP, svelte('<ProgressBar state="stuck" />')), ['DP1 state="stuck"']);
   assert.deepEqual(got(COMP, svelte('<Button size={s}>x</Button>')), [], '동적 값은 타입이 막는다');

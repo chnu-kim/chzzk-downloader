@@ -395,9 +395,9 @@ describe('AppBanners 순서', () => {
     update.total = 200;
     update.received = 90;
     render(AppBanners);
-    // 화면은 정확한 45%, 읽히는 글은 25% 단위
+    // 화면은 정확한 45%, 읽히는 글은 처음 본 화면 값 그대로(25% 내림 숫자를 읽지 않는다, UI 개편 DC-57)
     expect(bannerText()).toHaveTextContent(t('update.downloading', { percent: '45%' }));
-    expect(bannerText().querySelector('.sr-only')).toHaveTextContent(t('update.downloading', { percent: '25%' }));
+    expect(bannerText().querySelector('.sr-only')).toHaveTextContent(t('update.downloading', { percent: '45%' }));
     expect(screen.queryByRole('button', { name: '모두 이어받기' })).toBeNull();
     update.total = null;
     update.received = 2048;
@@ -590,7 +590,7 @@ describe('SettingsView 업데이트 확인', () => {
 
     vi.mocked(api.updateCheck).mockResolvedValueOnce({ result: 'offline' });
     await user.click(screen.getByRole('button', { name: '업데이트 확인' }));
-    expect(await screen.findByText('로그인 서버에 연결할 수 없어 확인하지 못했어요.')).toBeInTheDocument();
+    expect(await screen.findByText(t('settings.about.checkOffline'))).toBeInTheDocument();
 
     vi.mocked(api.updateCheck).mockResolvedValueOnce({ result: 'available', info: info('0.2.0') });
     await user.click(screen.getByRole('button', { name: '업데이트 확인' }));
@@ -603,6 +603,31 @@ describe('SettingsView 업데이트 확인', () => {
     vi.mocked(api.updateCheck).mockResolvedValueOnce({ result: 'untrusted' });
     await user.click(screen.getByRole('button', { name: '업데이트 확인' }));
     expect(await screen.findByText(t('update.untrusted'))).toBeInTheDocument();
+  });
+
+  // T35.6(DC-35, DF-44·46): 결과 넷마다 아이콘, 최신만 모양이 다르다(성공 체크), 결과 자리는 같은 요소, 넷 다 마침표 없음
+  it('결과 넷은 같은 결과 자리 안에 톤 아이콘과 함께 나오고 마침표가 없다', async () => {
+    const user = userEvent.setup();
+    auth.apply(authDto('signedIn'));
+    const { container } = render(SettingsView);
+    const status = container.querySelector('.status[role="status"]') as HTMLElement;
+    expect(status).not.toBeNull();
+    const cases = [
+      ['upToDate', 'settings.about.upToDate', 'success'],
+      ['failed', 'settings.about.checkFailed', 'danger'],
+      ['offline', 'settings.about.checkOffline', 'warning'],
+      ['untrusted', 'update.untrusted', 'danger'],
+    ] as const;
+    for (const [result, key, tone] of cases) {
+      vi.mocked(api.updateCheck).mockResolvedValueOnce({ result });
+      await user.click(screen.getByRole('button', { name: '업데이트 확인' }));
+      await waitFor(() => expect(status).toHaveTextContent(t(key)));
+      expect(container.querySelector('.status[role="status"]')).toBe(status);
+      const icon = status.querySelector('.status-icon') as HTMLElement;
+      expect(icon).toHaveClass(`tone-${tone}`);
+      expect(icon.querySelectorAll('svg.icon')).toHaveLength(1);
+      expect(t(key).endsWith('.')).toBe(false);
+    }
   });
 
   it('확인 결과가 available인데 값이 비었으면 줄을 숨긴다', () => {
@@ -742,7 +767,7 @@ describe('AppBanners 낭독(ADR-0033)', () => {
     expect(alert).toHaveBeenCalledTimes(2);
   });
 
-  it('업데이트 받는 중: 25% 단위 문구가 바뀔 때만 읽는다', async () => {
+  it('업데이트 받는 중: 25% 문턱을 넘을 때만 읽고, 읽는 숫자는 그 순간 화면 값이다(DC-57)', async () => {
     update.available = info('0.2.0');
     update.installVersion = '0.2.0';
     update.phase = 'downloading';
@@ -751,7 +776,7 @@ describe('AppBanners 낭독(ADR-0033)', () => {
     render(AppBanners);
     await tick();
     const calls = () => say.mock.calls.map((c: unknown[]) => c[0]);
-    expect(calls()).toEqual([t('update.downloading', { percent: '25%' })]);
+    expect(calls()).toEqual([t('update.downloading', { percent: '45%' })]);
     update.received = 49;
     await tick();
     expect(say).toHaveBeenCalledTimes(1);
@@ -759,6 +784,43 @@ describe('AppBanners 낭독(ADR-0033)', () => {
     await tick();
     update.received = 70;
     await tick();
-    expect(calls()).toEqual([t('update.downloading', { percent: '25%' }), t('update.downloading', { percent: '50%' })]);
+    expect(calls()).toEqual([t('update.downloading', { percent: '45%' }), t('update.downloading', { percent: '60%' })]);
+  });
+
+  it('T57.2: pct 20 → 60 한 번 갱신이면 라이브 글 숫자 = 60, 61 → 70이면 라이브 글 그대로(60)', async () => {
+    update.available = info('0.2.0');
+    update.installVersion = '0.2.0';
+    update.phase = 'downloading';
+    update.total = 100;
+    update.received = 20;
+    render(AppBanners);
+    await tick();
+    const live = () => bannerText().querySelector('.sr-only')?.textContent ?? '';
+    expect(live()).toContain('20%');
+    update.received = 60;
+    await tick();
+    expect(live()).toContain('60%');
+    update.received = 61;
+    await tick();
+    expect(live()).toContain('60%');
+    update.received = 70;
+    await tick();
+    expect(live()).toContain('60%');
+    expect(bannerText()).toHaveTextContent(t('update.downloading', { percent: '70%' }));
+    // 크기를 모르면 100MB 문턱: 처음 값 그대로, 문턱을 넘으면 그 순간 화면 값
+    update.phase = 'installing';
+    await tick();
+    update.phase = 'downloading';
+    update.total = null;
+    update.received = 50_000_000;
+    await tick();
+    const first = live();
+    update.received = 90_000_000;
+    await tick();
+    expect(live()).toBe(first);
+    update.received = 130_000_000;
+    await tick();
+    expect(live()).not.toBe(first);
+    expect(live()).toBe(bannerText().querySelector('[aria-hidden="true"]')?.textContent?.trim());
   });
 });

@@ -96,3 +96,67 @@ export async function walkFocus(page: Page, onFirstFail?: () => Promise<void>): 
   }
   return { findings, notes, stops };
 }
+
+/**
+ * (UI 개편 DC-59 T59.2) 작업 목록 Tab 정지점 수: 목록(`.groups`) 바로 앞에 임시 정지점을 끼워 거기서 Tab을 눌러 목록 안에 머무는 정지점을 센다.
+ * 기대 = 현재 행(article 하나) 1 + 그 행 안 보이는 단추 수 + 행 밖 그룹 머리 토글(접힘 Disclosure) 수. 다른 행의 단추·[⋯]는
+ * `tabindex=-1`이어야 한다(roving). 목록이 없거나 대화상자가 열린 장면은 건너뛴다(examined 0). 끝나면 임시 정지점을 떼고 앞 포커스로 되돌린다
+ * (뒤의 흐름 점검이 포커스·스크롤 상태를 본다).
+ */
+export async function listTabStops(page: Page): Promise<{ findings: Finding[]; examined: number }> {
+  const findings: Finding[] = [];
+  const setup = await page.evaluate(() => {
+    if (document.querySelector('[aria-modal="true"], dialog[open]')) return null;
+    const list = [...document.querySelectorAll<HTMLElement>('.groups')].find((l) => l.querySelector('article[data-job-id]'));
+    if (!list) return null;
+    const shown = (e: HTMLElement) => {
+      const r = e.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden';
+    };
+    const zero = [...list.querySelectorAll<HTMLElement>('article[data-job-id]')].filter((a) => a.tabIndex === 0);
+    const cur = zero[0];
+    const rowButtons = cur ? [...cur.querySelectorAll<HTMLButtonElement>('button')].filter((b) => !b.disabled && shown(b) && !b.closest('[role="menu"]')).length : 0;
+    const toggles = [...list.querySelectorAll<HTMLButtonElement>('button')].filter((b) => !b.closest('article') && !b.disabled && shown(b)).length;
+    const w = window as unknown as { __vfPrevFocus?: Element | null; __vfScroll?: [Element, number][] };
+    w.__vfPrevFocus = document.activeElement;
+    w.__vfScroll = [...document.querySelectorAll('*')].filter((e) => e.scrollTop > 0).map((e) => [e, e.scrollTop] as [Element, number]);
+    const sentinel = document.createElement('span');
+    sentinel.tabIndex = 0;
+    sentinel.dataset.vfSentinel = '';
+    list.before(sentinel);
+    sentinel.focus({ preventScroll: true });
+    return { zero: zero.length, expected: 1 + rowButtons + toggles };
+  });
+  if (!setup) return { findings, examined: 0 };
+  if (setup.zero !== 1) {
+    findings.push({ check: 'focus', kind: 'list-tab-stops', sc: '2.4.3', selector: '.groups', name: '', value: `tabindex 0인 행 ${setup.zero}개(하나여야 함)`, phase: 'focus' });
+  }
+  let inside = 0;
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.press('Tab');
+    const inList = await page.evaluate(() => !!document.activeElement?.closest('.groups'));
+    if (!inList) break;
+    inside++;
+  }
+  if (inside !== setup.expected) {
+    findings.push({
+      check: 'focus',
+      kind: 'list-tab-stops',
+      sc: '2.4.3',
+      selector: '.groups',
+      name: '',
+      value: `목록 Tab 정지점 ${inside}개, 기대 ${setup.expected}(현재 행 1 + 그 행 단추 + 그룹 토글)`,
+      phase: 'focus',
+    });
+  }
+  await page.evaluate(() => {
+    document.querySelector('[data-vf-sentinel]')?.remove();
+    const w = window as unknown as { __vfPrevFocus?: Element | null; __vfScroll?: [Element, number][] };
+    const prev = w.__vfPrevFocus as HTMLElement | null | undefined;
+    if (prev && prev !== document.body && prev.isConnected) prev.focus({ preventScroll: true });
+    else (document.activeElement as HTMLElement | null)?.blur();
+    for (const [e, top] of w.__vfScroll ?? []) e.scrollTop = top;
+    for (const e of document.querySelectorAll('*')) if (e.scrollTop > 0 && !(w.__vfScroll ?? []).some(([x]) => x === e)) e.scrollTop = 0;
+  });
+  return { findings, examined: 1 };
+}

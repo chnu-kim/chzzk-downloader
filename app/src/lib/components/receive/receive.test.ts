@@ -8,8 +8,8 @@ import { signedInAs } from '../../../test/jobFixtures';
 import { actionLabel, errorCopy, helpLinkLabel } from '../../copy/errors';
 import { t } from '../../copy/ko';
 import { shortcutText } from '../../platform';
-import { BLOCK_REASON_ID, CHECK_DEBOUNCE_MS, qualitySize } from '../../receive';
-import { LOADER_DELAY_MS } from '../../timing';
+import { BLOCK_REASON_ID, CHECK_DEBOUNCE_MS, CHECK_ERROR_ID, qualitySize } from '../../receive';
+import { LOADER_DELAY_MS, LOADER_MIN_MS } from '../../timing';
 
 vi.mock('../../api', () => ({
   resolve: vi.fn(),
@@ -358,6 +358,70 @@ describe('ResolveCard', () => {
     await waitFor(() => expect(urlInput()).toHaveFocus());
   });
 
+  it('[받기] 단축키(T08.5·T08.7·T08.8): 툴팁·aria-keyshortcuts는 단추에, 힌트는 단추 밖 형제이고 막힌 동안 숨는다', async () => {
+    await openCard();
+    const btn = screen.getByRole('button', { name: downloadName() });
+    expect(btn).toHaveAccessibleName(t('card.download'));
+    expect(btn).toHaveAttribute('aria-keyshortcuts', 'Control+Enter');
+    expect(btn).toHaveAttribute('title', t('shortcut.hint.label', { label: t('card.download'), key: t('platform.other.submit') }));
+    expect(btn.querySelector('kbd')).toBeNull();
+    const hint = btn.nextElementSibling as HTMLElement;
+    expect(hint).toHaveClass('kbd-hint');
+    expect(hint).toHaveAttribute('aria-hidden', 'true');
+    // 검사 전(aria-disabled) → 힌트는 보이지 않되 자리는 남는다(data-blocked = visibility: hidden, 구현 중 변경 153), 받을 수 있게 되면 보인다
+    if (btn.getAttribute('aria-disabled') === 'true') expect(hint).toHaveAttribute('data-blocked');
+    await downloadButton();
+    await waitFor(() => expect(hint).not.toHaveAttribute('data-blocked'));
+    expect(hint.hidden).toBe(false);
+    // 파일 이름을 비우면(이유 있는 막힘) 다시 숨는다(자리는 그대로: [닫기]·[받기]가 가로로 뛰지 않는다, M2b 리뷰 D2)
+    const user = userEvent.setup();
+    await user.clear(screen.getByRole('textbox', { name: t('filename.label') }));
+    await waitFor(() => expectBlocked(btn));
+    expect(hint).toHaveAttribute('data-blocked');
+    expect(hint.hidden).toBe(false);
+  });
+
+  /** 막힌 [받기]의 이유(T13.4 렌더 검사): aria-describedby가 있으면 가리키는 요소가 문서에 있고 글이 있다 */
+  function describedText(btn: HTMLElement): string | null {
+    const ids = btn.getAttribute('aria-describedby');
+    if (!ids) return null;
+    return ids
+      .split(/\s+/)
+      .map((id) => document.getElementById(id))
+      .map((el) => {
+        expect(el, `aria-describedby 대상 ${ids}`).not.toBeNull();
+        return el!.textContent!.trim();
+      })
+      .join(' ');
+  }
+
+  it('막힌 [받기]는 이유를 가리킨다(T13.4 렌더): 사유·검사 실패는 그 문장을, 남는 것은 검사가 돌아오기 전뿐이다(M2b 리뷰 D6)', async () => {
+    // ① 검사가 돌아오기 전(디바운스·응답 대기): 사유 없는 잠깐 막힘 — 구현 중 변경 153이 이름으로 남긴 유일한 자리
+    let answer!: (c: OutputCheck) => void;
+    vi.mocked(api.checkOutput).mockImplementation(() => new Promise<OutputCheck>((r) => (answer = r)));
+    const user = await openCard();
+    const btn = screen.getByRole('button', { name: downloadName() });
+    await waitFor(() => expect(api.checkOutput).toHaveBeenCalled());
+    expectBlocked(btn);
+    expect(btn).not.toHaveAttribute('aria-describedby');
+    // 돌아오면 풀린다(막힘이 남지 않는다)
+    answer(check());
+    await waitFor(() => expect(btn).not.toHaveAttribute('aria-disabled'));
+    // ② 이유 있는 막힘(빈 이름): 그 문장
+    const field = screen.getByRole('textbox', { name: t('filename.label') });
+    await user.clear(field);
+    await waitFor(() => expectBlocked(btn));
+    expect(describedText(btn)).toBeTruthy();
+    expect(btn).toHaveAttribute('aria-describedby', BLOCK_REASON_ID.emptyName);
+    // ③ 검사 실패(사유 없음): 보이는 오류 Notice를 가리킨다(이전에는 aria-describedby 없이 막혔다)
+    vi.mocked(api.checkOutput).mockRejectedValue(appError('io'));
+    await user.type(field, 'x');
+    await waitFor(() => expect(btn).toHaveAttribute('aria-describedby', CHECK_ERROR_ID));
+    expectBlocked(btn);
+    const reason = describedText(btn)!;
+    expect(reason).toContain(errorCopy(appError('io'), { place: 'resolve', cookiesEnabled: false }).title);
+  });
+
   it('머리는 h2 `card.title`, 영상 제목은 h3이고 열리면 영상 제목에 포커스', async () => {
     await openCard();
     expect(cardHeader().getByRole('heading', { level: 2, name: t('card.title') })).toBeInTheDocument();
@@ -380,7 +444,9 @@ describe('ResolveCard', () => {
     await user.clear(name);
     await user.type(name, '새 이름');
     const btn = reset()!;
-    expect(btn).toHaveClass('btn-ghost', 'btn-sm', 'edge-end');
+    // 카드 줄 끝 단추는 모두 secondary sm(DC-14 14.4)
+    expect(btn).toHaveClass('btn', 'btn-sm');
+    expect(btn).not.toHaveClass('btn-ghost');
     await user.click(btn);
     expect(name.value).toBe(original);
     expect(reset()).toBeNull();
@@ -1263,8 +1329,8 @@ describe('남의 영상 안내(A5)', () => {
     const btn = screen.getByRole('button', { name: downloadName() });
     expectBlocked(btn);
     expect(document.getElementById(btn.getAttribute('aria-describedby') as string)).toHaveTextContent(copy.title);
-    // 본인 영상이 아님은 막힌 것이라 danger다
-    expect(screen.getByText(copy.title).closest('.notice')).toHaveClass('tone-danger');
+    // 본인 영상이 아님은 [받기]를 막는 이유라 warning이다(DC-16 톤 표 "막힘 = warning", 리뷰 M3 D6)
+    expect(screen.getByText(copy.title).closest('.notice')).toHaveClass('tone-warning');
   });
 
   it('본인 영상이 아니고 이름도 비면 [받기]는 소유권 사유를 잇고 이름 칸 help는 그대로 보인다', async () => {
@@ -1356,10 +1422,10 @@ describe('막힌 카드의 [다시 불러오기](R)', () => {
     const copy = errorCopy(appError('notOwnContent'), { place: 'resolve', channelName: '다른 채널', myChannel: '내 채널' });
     expect(copy.helpId).toBe('editors');
     const notice = screen.getByText(copy.title).closest('.notice') as HTMLElement;
-    const link = within(notice).getByRole('button', { name: helpLinkLabel('editors') });
+    const link = within(notice).getByRole('link', { name: helpLinkLabel('editors') });
     expect(link).toHaveTextContent('도움말 보기: 다른 채널의 영상 받기');
-    // 버튼이 아니라 링크 모양(유령 + 밑줄)이고, 동작 줄·라이브 영역 밖의 자기 줄이다
-    expect(link).toHaveClass('btn-ghost', 'btn-inline');
+    // 버튼이 아니라 링크 요소(DC-15: 웹 페이지)이고, 동작 줄·라이브 영역 밖의 자기 줄이다
+    expect(link).toHaveClass('text-link');
     expect(link.closest('.notice-help')).not.toBeNull();
     expect(link.closest('.notice-actions')).toBeNull();
     expect(link.closest('.notice-text')).toBeNull();
@@ -1434,7 +1500,7 @@ describe('막힌 카드의 [다시 불러오기](R)', () => {
     expect(screen.getByText('내 채널이나 맡은 채널의 영상만 받을 수 있어요')).toBeInTheDocument();
   });
 
-  it('RV8 받기가 notOwnContent로 실패하면 오류 Notice에는 [다시 불러오기]와 [닫기]가 모두 있고 누르면 다시 묻는다', async () => {
+  it('RV8 받기가 notOwnContent로 실패하면 오류 Notice에는 [다시 불러오기]만 있고(카드 안 닫기 없음, 35-R2) 누르면 다시 묻는다', async () => {
     vi.mocked(api.enqueue).mockRejectedValue(appError('notOwnContent'));
     vi.mocked(api.ownershipRecheck).mockResolvedValue(resolved());
     const user = await openCard();
@@ -1444,9 +1510,9 @@ describe('막힌 카드의 [다시 불러오기](R)', () => {
     const labels = within(notice.querySelector('.notice-actions') as HTMLElement)
       .getAllByRole('button')
       .map((b) => b.textContent?.trim());
-    expect(labels).toEqual([t('action.reresolve'), t('common.close')]);
+    expect(labels).toEqual([t('action.reresolve')]);
     // 받기 실패 Notice도 같은 L2 링크를 단다
-    expect(within(notice).getByRole('button', { name: helpLinkLabel('editors') })).toBeInTheDocument();
+    expect(within(notice).getByRole('link', { name: helpLinkLabel('editors') })).toBeInTheDocument();
     await user.click(within(notice).getByRole('button', { name: t('action.reresolve') }));
     await waitFor(() => expect(api.ownershipRecheck).toHaveBeenCalledTimes(1));
   });
@@ -1590,6 +1656,44 @@ describe('불러오는 중 한 줄', () => {
     fireEvent.click(within(line).getByRole('button', { name: t('common.cancel') }));
     expect(resolver.state.kind).toBe('idle');
     expect(screen.queryByText(t('resolve.loading'))).toBeNull();
+  });
+
+  // DC-14 14.2·T14.8(M2 몫): 카드 없는 홈은 primary, 300ms 뒤 스피너가 뜨면 secondary(층의 채움 0), 카드가 [받기]를 보이면 secondary,
+  // 카드를 닫으면 primary로 돌아온다. 같은 DOM 요소의 class만 바뀐다. ([취소] 라벨 전환은 DC-29 M6 몫)
+  it('[불러오기]는 빈 홈 primary → 300ms 뒤 secondary(같은 요소, 채움 0) → 카드에서 secondary → 닫으면 primary', async () => {
+    vi.useFakeTimers();
+    let done: (v: ReturnType<typeof resolved>) => void = () => {};
+    vi.mocked(api.resolve).mockReturnValue(new Promise((r) => (done = r)));
+    setCheck();
+    const { container } = render(InputPanel);
+    const load = screen.getByRole('button', { name: t('common.load') });
+    const primaries = () => container.querySelectorAll('.btn-primary').length;
+    expect(load).toHaveClass('btn-primary');
+    expect(primaries()).toBe(1);
+    void resolver.load('https://chzzk.naver.com/video/1');
+    await vi.advanceTimersByTimeAsync(LOADER_DELAY_MS - 1);
+    // 300ms 안에는 모양을 바꾸지 않는다
+    expect(load).toHaveClass('btn-primary');
+    await vi.advanceTimersByTimeAsync(2);
+    const busy = screen.getByRole('button', { name: t('common.load') });
+    expect(busy).toBe(load);
+    expect(busy).toHaveAttribute('aria-busy', 'true');
+    expect(busy).not.toHaveClass('btn-primary');
+    expect(primaries()).toBe(0);
+    done(resolved());
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.waitFor(() => expect(resolver.state.kind).toBe('ready'));
+    await tick();
+    // 카드가 [받기](primary)를 보이면 [불러오기]는 secondary: 층의 채움은 [받기] 하나
+    expect(screen.getByRole('button', { name: t('common.load') })).toBe(load);
+    expect(load).not.toHaveClass('btn-primary');
+    expect(primaries()).toBe(1);
+    expect(container.querySelector('.btn-primary')).toHaveTextContent(t('card.download'));
+    resolver.close();
+    // 스피너의 최소 유지 시간(LOADER_MIN_MS)이 지나면 카드 없는 홈의 primary로 돌아온다
+    await vi.advanceTimersByTimeAsync(LOADER_MIN_MS);
+    expect(load).toHaveClass('btn-primary');
+    expect(primaries()).toBe(1);
   });
 
   it('LOADER_DELAY_MS 안에 끝나면 한 줄도 스피너도 한 번도 보이지 않는다', async () => {
@@ -2075,5 +2179,48 @@ describe('미리보기 섹션 열림(일반 VOD, preview-ux2 PS-3 + range-editor
     expect(screen.getByText(t('rangeEditor.noLength.body'))).toBeInTheDocument();
     expect(rangeStartInput()).toBeInTheDocument();
     expect(screen.getByText(t('range.whole.label'))).toBeInTheDocument();
+  });
+});
+
+// 리뷰 M3 D1·D2·D4: 카드 오류 알림의 해결 동작은 라벨만이 아니라 누른 결과까지 본다
+describe('카드 오류 알림의 동작(리뷰 M3)', () => {
+  it('D1 diskFull의 [저장 폴더 변경…]은 폴더 고르기 창을 열고, 고른 폴더로 다시 검사한다', async () => {
+    vi.mocked(api.checkOutput).mockRejectedValue(appError('diskFull'));
+    vi.mocked(api.pickFolder).mockResolvedValue('/Volumes/외장/영상');
+    vi.mocked(api.updateSettings).mockResolvedValue({ ...settingsDto, downloadFolder: '/Volumes/외장/영상' });
+    const user = await openCard();
+    const btn = await screen.findByRole('button', { name: actionLabel('changeFolder') });
+    setCheck();
+    await user.click(btn);
+    expect(api.pickFolder).toHaveBeenCalledOnce();
+    await waitFor(() => expect(vi.mocked(api.checkOutput).mock.lastCall?.[0]).toMatchObject({ folder: '/Volumes/외장/영상' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: actionLabel('changeFolder') })).toBeNull());
+  });
+
+  it('D1 fileTooLarge는 [저장 폴더 변경…] 하나이고 누르면 폴더 고르기 창이 열린다', async () => {
+    vi.mocked(api.checkOutput).mockRejectedValue(appError('fileTooLarge'));
+    vi.mocked(api.pickFolder).mockResolvedValue(null);
+    const user = await openCard();
+    await user.click(await screen.findByRole('button', { name: actionLabel('changeFolder') }));
+    expect(api.pickFolder).toHaveBeenCalledOnce();
+  });
+
+  it('D2 internal의 [문제 보고용 정보 복사]는 성공하면 그 단추 라벨이 "복사했어요"로 바뀐다', async () => {
+    vi.mocked(api.checkOutput).mockRejectedValue(appError('internal'));
+    const user = await openCard();
+    const btn = await screen.findByRole('button', { name: t('action.copyReport') });
+    await user.click(btn);
+    await waitFor(() => expect(btn).toHaveTextContent(t('action.copied')));
+    // 보이는 라벨은 하나(다른 쪽은 aria-hidden)이고 단추 이름은 바뀐 라벨이다
+    expect(screen.getByRole('button', { name: t('action.copied') })).toBe(btn);
+  });
+
+  it('D4 소유권 확인 못 함 카드의 단추는 본문 "다시 불러와 주세요"와 같은 [다시 불러오기]이고 같은 주소를 다시 부른다', async () => {
+    const user = await openCard({ ownership: 'unknown' });
+    expect(screen.queryByRole('button', { name: t('action.retry') })).toBeNull();
+    const calls = vi.mocked(api.resolve).mock.calls.length;
+    await user.click(screen.getByRole('button', { name: t('action.reresolve') }));
+    await waitFor(() => expect(vi.mocked(api.resolve).mock.calls.length).toBe(calls + 1));
+    expect(vi.mocked(api.resolve).mock.lastCall?.[0]).toBe(vi.mocked(api.resolve).mock.calls[0][0]);
   });
 });

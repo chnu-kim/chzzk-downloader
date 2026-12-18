@@ -170,6 +170,10 @@ const KBD_NAMES: Readonly<Record<string, string>> = {
   "↓": "아래쪽 화살표",
   "⌘": "Command",
   "⌘↩": "Command+Return",
+  "⌘L": "Command+L",
+  "⌘V": "Command+V",
+  "⌘Z": "Command+Z",
+  "⌘,": "Command+,",
 };
 
 /**

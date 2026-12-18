@@ -8,6 +8,9 @@ import { HLSJS_VERSION } from '../../licenses';
 import { ICON_SET_VERSION } from '../ui/icons';
 import { t } from '../../copy/ko';
 import { revealLabel } from '../../platform';
+import { sizeBaseOf } from '../../format/bytes';
+import { rateLimitOptions } from '../../rateLimit';
+import { LOADER_DELAY_MS } from '../../timing';
 
 vi.mock('../../api', () => ({
   getSettings: vi.fn(),
@@ -29,6 +32,7 @@ const { platform } = await import('../../stores/platform.svelte');
 const { ui } = await import('../../stores/ui.svelte');
 const { toasts } = await import('../../stores/toast.svelte');
 const { default: SettingsView } = await import('../../views/SettingsView.svelte');
+const { default: ViewSection } = await import('./ViewSection.svelte');
 const { default: AppBanners } = await import('../app/AppBanners.svelte');
 const { default: LegacyFound } = await import('./LegacyFound.svelte');
 
@@ -92,6 +96,7 @@ beforeEach(() => {
   settings.saveError = null;
   settings.legacyWarnings = [];
   settings.legacyPromptDone = false;
+  settings.loadFailed = false;
   ui.openCookieSection = false;
   ui.cookieFocus = 'input';
   ui.logoutConfirm = false;
@@ -303,9 +308,22 @@ describe('설정: 즉시 저장', () => {
     render(SettingsView);
     expect(screen.getByText('/Users/me/Movies/VOD Clip Downloader')).toBeInTheDocument();
     expect(screen.getByText(t('settings.about.version', { app: '0.1.0' }))).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: revealLabel('macos') }));
-    await user.click(screen.getByRole('button', { name: t('common.openConfigFolder') }));
-    await user.click(screen.getByRole('button', { name: t('settings.about.openLogs') }));
+    // DC-14·DC-15(T14.7): 저장 폴더 열기는 [변경…]과 짝이라 secondary 단추, 설정·로그 폴더 열기는 폴더 링크(바깥 아이콘 없음)
+    const reveal = screen.getByRole('button', { name: revealLabel('macos') });
+    expect(reveal).toHaveClass('btn', 'btn-sm');
+    expect(reveal).not.toHaveClass('btn-ghost');
+    expect(screen.getByRole('button', { name: t('folder.change') })).not.toHaveClass('btn-ghost');
+    await user.click(reveal);
+    const config = screen.getByRole('link', { name: t('common.openConfigFolder') });
+    const logs = screen.getByRole('link', { name: t('settings.about.openLogs') });
+    for (const l of [config, logs]) {
+      expect(l).toHaveClass('text-link');
+      expect(l.querySelector('svg')).toBeNull();
+    }
+    await user.click(config);
+    // 키보드: 링크는 Enter로 실행한다
+    logs.focus();
+    await user.keyboard('{Enter}');
     expect(vi.mocked(api.openAppFolder).mock.calls).toEqual([['downloads'], ['config'], ['logs']]);
   });
 });
@@ -320,6 +338,27 @@ describe('설정: 보기·계정·정보', () => {
     render(SettingsView);
     expect(screen.getByRole('radiogroup', { name: t('settings.textScale') })).toBeInTheDocument();
     expect(screen.queryByRole('radiogroup', { name: t('settings.theme') }) !== null).toBe(has);
+  });
+
+  // DC-24 24-3·DC-77(T24.4): OS를 모르는 동안(처음 값) 모양 행을 그리지 않는다. 보기 절 행 수: 모름 1 · linux 2 · macOS 1 · Windows 1
+  it.each([
+    [null, 1],
+    ['linux', 2],
+    ['macos', 1],
+    ['windows', 1],
+  ] as const)('보기 절 행 수: OS %s → %i', (os, rows) => {
+    platform.set(os);
+    render(ViewSection, { save: async () => {} });
+    const section = screen.getByRole('heading', { name: t('settings.view') }).parentElement!;
+    expect(section.querySelectorAll('.row')).toHaveLength(rows);
+  });
+
+  it('OS가 정해지기 전에는 모양 행이 없다가 Linux로 정해지면 생긴다(처음 값 모름)', async () => {
+    platform.set(null);
+    render(ViewSection, { save: async () => {} });
+    expect(screen.queryByText(t('settings.theme'), { exact: true })).toBeNull();
+    platform.set('linux');
+    expect(await screen.findByText(t('settings.theme'), { exact: true })).toBeInTheDocument();
   });
 
   it('폴더 보기 버튼 이름은 OS를 따른다', () => {
@@ -371,16 +410,26 @@ describe('설정: 보기·계정·정보', () => {
     expect(screen.queryByText(new RegExp(t('account.lastSeen', { time: '.+' })))).toBeNull();
   });
 
-  it('개인정보 처리방침 링크는 로그인 기능이 있는 빌드에서만 있고 웹 페이지를 연다', async () => {
+  // DC-80·T80.1: [오픈소스 라이선스] 링크는 [개인정보 처리방침]과 같은 표시 조건(features.auth)이고 누르면 openWebPage(licenses) 1회
+  it('개인정보 처리방침·오픈소스 라이선스 링크는 로그인 기능이 있는 빌드에서만 있고 웹 페이지를 연다', async () => {
     vi.mocked(api.openWebPage).mockResolvedValue();
     const user = userEvent.setup();
     const view = render(SettingsView);
-    expect(screen.queryByRole('button', { name: t('auth.privacy') })).toBeNull();
+    expect(screen.queryByRole('link', { name: t('auth.privacy') })).toBeNull();
+    expect(screen.queryByRole('link', { name: t('settings.about.licenses') })).toBeNull();
     view.unmount();
     settings.info = { ...info, features: { auth: true } };
     render(SettingsView);
-    await user.click(screen.getByRole('button', { name: t('auth.privacy') }));
-    expect(api.openWebPage).toHaveBeenCalledWith('privacy');
+    const privacy = screen.getByRole('link', { name: t('auth.privacy') });
+    const licenses = screen.getByRole('link', { name: t('settings.about.licenses') });
+    // 웹 링크는 바깥 아이콘이 있다
+    expect(privacy.querySelector('svg')).not.toBeNull();
+    expect(licenses.querySelector('svg')).not.toBeNull();
+    await user.click(privacy);
+    expect(api.openWebPage).toHaveBeenCalledExactlyOnceWith('privacy');
+    vi.mocked(api.openWebPage).mockClear();
+    await user.click(licenses);
+    expect(api.openWebPage).toHaveBeenCalledExactlyOnceWith('licenses');
   });
 
   it('정보: 오픈소스 라이선스 행이 Lucide와 hls.js(Apache-2.0)를 함께 보인다', () => {
@@ -560,6 +609,19 @@ describe('설정: 네이버 로그인 정보', () => {
     await waitFor(() =>
       expect(screen.getByRole('switch', { name: t('settings.cookie.use') })).toHaveAccessibleDescription(t('settings.cookie.notSaved')),
     );
+  });
+
+  // DC-21 21-5(M4 리뷰 D3): 스위치는 SettingsRow 안에서만. 라벨·상태 글은 라벨 묶음, 스위치는 조작 칸
+  it('사용 스위치는 설정 행의 조작 칸에 있고 저장 상태 글은 라벨 아래 도움말 자리다', async () => {
+    const user = userEvent.setup();
+    settings.dto = { ...base, naverCookiesSaved: true };
+    render(SettingsView);
+    await openCookies(user);
+    const sw = screen.getByRole('switch', { name: t('settings.cookie.use') });
+    const row = sw.closest('.row')!;
+    expect(sw.closest('.row-control')).not.toBeNull();
+    expect(row.querySelector('.row-main .row-label')).toHaveTextContent(t('settings.cookie.use'));
+    expect(row.querySelector('.row-main .row-help')).toHaveTextContent(t('settings.cookie.saved'));
   });
 
   it('처음 저장하면 스위치가 켜진 채 보인다', async () => {
@@ -806,5 +868,123 @@ describe('설정: 파일 이름 규칙', () => {
     await user.click(saveButton()!);
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(field()).toHaveValue('{date}_{title}');
+  });
+});
+
+// DC-24 24-2(T24.2·T24.3의 단위 몫): 불러오는 중 자리 표시는 칸마다 불러온 뒤 컨트롤의 모양을 따르고,
+// 값 칸을 담는 면만 aria-busy(제목 h2는 면 밖), 불러오면 풀린다. 픽셀 높이·윗변은 하네스 layout/load-shift가 본다
+/** 저장 값이 없을 때(기본) 속도 제한 선택지 글자: 불러온 화면의 고르는 칸과 같아야 한다 */
+function rateLabels(): string[] {
+  return rateLimitOptions(sizeBaseOf(platform.os), null, t('settings.rateLimit.off')).map((o) => o.label);
+}
+
+describe('설정: 불러오는 중 자리 표시', () => {
+  const surfaceOf = (title: string) => screen.getByRole('heading', { name: title, level: 2 }).nextElementSibling as HTMLElement;
+
+  it.each(['windows', 'macos'] as const)('%s: 칸마다 컨트롤 모양의 자리 표시, 절 단위 aria-busy, 불러오면 풀린다', async (os) => {
+    platform.set(os);
+    settings.dto = null;
+    const { container } = render(SettingsView);
+    // 지연 표시(LOADER_DELAY_MS) 뒤에 나타난다
+    await waitFor(() => expect(container.querySelectorAll('.skeleton-select')).toHaveLength(4));
+    expect(container.querySelectorAll('.skeleton-switch')).toHaveLength(3);
+    // 고르는 칸 자리 표시는 같은 선택지의 꺼진 Select를 숨겨 그려 폭을 잡는다(M4 리뷰 D4: 네이티브 내용 폭·테두리까지 같다)
+    const ghosts = [...container.querySelectorAll('.skeleton-select')].map((sk) => sk.querySelector<HTMLSelectElement>('.skeleton-ghost select')!);
+    expect(ghosts.map((g) => [...g.options].map((o) => o.text))).toEqual([
+      ['1', '2', '3'],
+      ['1', '2', '3', '4', '5', '6', '7', '8'],
+      ...[0, 1].map(() => [...rateLabels()]),
+    ]);
+    for (const g of ghosts) {
+      expect(g.disabled).toBe(true);
+      expect(g.tabIndex).toBe(-1);
+      expect(g.closest('[aria-hidden="true"]')).not.toBeNull();
+    }
+    // Windows는 스위치 왼쪽 상태 글자 칸까지 자리를 잡는다(글자는 숨김)
+    const reserved = container.querySelectorAll('.switch-field .skeleton-switch');
+    expect(reserved).toHaveLength(os === 'windows' ? 3 : 0);
+    // 파일 이름 규칙 = 전폭 입력 + 예시 줄
+    const tpl = container.querySelector('.template-pending')!;
+    expect(tpl.querySelector('.row-stack .skeleton-control')).not.toBeNull();
+    expect(tpl.querySelector('.preview-pending .skeleton-line')).not.toBeNull();
+    // 글자 크기 자리 표시는 실제 선택지 묶음을 보이지 않게 그려 크기를 잡는다(포커스·접근성 트리에 없음)
+    const ghost = container.querySelector('.skeleton-fit .skeleton-ghost')!;
+    expect(ghost.closest('[aria-hidden="true"]')).not.toBeNull();
+    expect([...ghost.querySelectorAll('input')].every((i) => i.disabled)).toBe(true);
+    // 라벨·도움말·절 제목은 진짜 글자
+    expect(screen.getByText(t('settings.parallel'))).toBeInTheDocument();
+    expect(screen.getByText(t('settings.parallel.help'))).toBeInTheDocument();
+    for (const title of [t('settings.storage'), t('card.download'), t('settings.view')]) {
+      const surface = surfaceOf(title);
+      expect(surface).toHaveAttribute('aria-busy', 'true');
+      expect(surface.querySelectorAll('h2, h3')).toHaveLength(0);
+    }
+    settings.dto = { ...base };
+    await waitFor(() => expect(container.querySelectorAll('[aria-busy="true"]')).toHaveLength(0));
+    expect(container.querySelectorAll('.skeleton')).toHaveLength(0);
+    expect(screen.getAllByRole('switch')).toHaveLength(3);
+  });
+
+  // M4 리뷰 D5: 읽기가 실패해 끝나면 불러오는 중이 아니다. aria-busy·자리 표시가 풀리고, 설정 화면에 다시 들어오면 다시 읽는다
+  it('설정을 못 읽으면 aria-busy와 자리 표시를 풀고, 화면에 다시 들어오면 다시 읽는다', async () => {
+    settings.dto = null;
+    vi.mocked(api.getSettings).mockRejectedValue(appError('internal'));
+    vi.mocked(api.appInfo).mockResolvedValue({ ...info });
+    await settings.load();
+    expect(settings.loadFailed).toBe(true);
+    // 다시 들어와 다시 읽는 동안은 불러오는 중이다(실패 뒤에는 다시 풀린다)
+    let answer: (v: SettingsDto) => void = () => {};
+    vi.mocked(api.getSettings).mockReset();
+    vi.mocked(api.getSettings).mockImplementationOnce(() => new Promise((res) => (answer = res)));
+    const { container } = render(SettingsView);
+    await waitFor(() => expect(api.getSettings).toHaveBeenCalledTimes(1));
+    expect(surfaceOf(t('card.download'))).toHaveAttribute('aria-busy', 'true');
+    answer({ ...base });
+    await waitFor(() => expect(container.querySelectorAll('[aria-busy="true"]')).toHaveLength(0));
+    expect(screen.getAllByRole('switch')).toHaveLength(3);
+  });
+
+  it('다시 읽기도 실패하면 바쁨이 남지 않고 자리 표시도 그리지 않는다', async () => {
+    settings.dto = null;
+    vi.mocked(api.getSettings).mockRejectedValue(appError('internal'));
+    vi.mocked(api.appInfo).mockResolvedValue({ ...info });
+    await settings.load();
+    const { container } = render(SettingsView);
+    await waitFor(() => expect(api.getSettings).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(settings.loadFailed).toBe(true));
+    // 지연 표시 시간이 지나도 자리 표시가 나타나지 않는다
+    await new Promise((r) => setTimeout(r, LOADER_DELAY_MS + 300));
+    expect(container.querySelectorAll('[aria-busy="true"]')).toHaveLength(0);
+    expect(container.querySelectorAll('.skeleton')).toHaveLength(0);
+  });
+
+  // M4 리뷰 D6: app_info가 두 번 다 실패해 OS를 모르는 채로 설정만 읽혔으면, 설정 화면에 들어올 때 앱 정보를 다시 묻는다
+  it('OS를 모르면 설정 화면에 들어올 때 앱 정보를 다시 물어 Linux 모양 행을 그린다', async () => {
+    platform.set(null);
+    vi.mocked(api.appInfo).mockResolvedValue({ ...info, platform: 'linux' });
+    render(SettingsView);
+    expect(await screen.findByRole('radiogroup', { name: t('settings.theme') })).toBeInTheDocument();
+    expect(api.appInfo).toHaveBeenCalledTimes(1);
+    expect(platform.known).toBe('linux');
+  });
+
+  it('OS를 이미 알면 앱 정보를 다시 묻지 않는다', async () => {
+    render(SettingsView);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(api.appInfo).not.toHaveBeenCalled();
+    expect(api.getSettings).not.toHaveBeenCalled();
+  });
+
+  it('불러온 직후 첫 예시 이름이 오기 전에도 예시 줄 자리를 비워 둔다(행이 줄었다 느는 것을 막음)', async () => {
+    let answer: (v: FileNameTemplatePreview) => void = () => {};
+    vi.mocked(api.previewFileNameTemplate).mockImplementation(() => new Promise((res) => (answer = res)));
+    const { container } = render(SettingsView);
+    const reserve = container.querySelector('.preview-reserve');
+    expect(reserve).not.toBeNull();
+    expect(reserve).toHaveAttribute('aria-hidden', 'true');
+    await waitFor(() => expect(api.previewFileNameTemplate).toHaveBeenCalled());
+    answer(previewFor(DEFAULT_FILE_NAME_TEMPLATE));
+    expect(await screen.findByText(t('settings.fileNameTemplate.preview', { name: '[261018] 채널이름 - 저녁 방송.mp4' }))).toBeInTheDocument();
+    expect(container.querySelector('.preview-reserve')).toBeNull();
   });
 });

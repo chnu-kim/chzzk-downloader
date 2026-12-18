@@ -14,6 +14,13 @@ export function focusables(root: HTMLElement): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => !el.hidden && !el.closest('[inert]'));
 }
 
+/** `root` 안 DOM 순서 첫 조작 요소(꺼진 것 포함, 숨김·`inert` 제외). 뷰 진입 포커스가 "첫 컨트롤이 꺼져 있으면" 판정에 쓴다(DC-07 ②) */
+export function firstControl(root: HTMLElement): HTMLElement | null {
+  const all = root.querySelectorAll<HTMLElement>('a[href], button, input:not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])');
+  for (const el of all) if (!el.hidden && !el.closest('[inert], [hidden]')) return el;
+  return null;
+}
+
 /** IME 조합 중의 keydown이면 true. Esc·Enter·화살표 처리기는 먼저 이것을 거른다(G-IME-R4) */
 export function isImeKey(e: KeyboardEvent): boolean {
   return e.isComposing || e.keyCode === 229;

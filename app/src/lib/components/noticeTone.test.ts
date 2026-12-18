@@ -29,10 +29,10 @@ function notices(): { file: string; tone: string | null; keys: string[] }[] {
   return out;
 }
 
-/** 톤 표(DC-16 ①, ui-part1 §6): 정보 = info, 막힘·지우는 조건 = warning, 이미 일어난 오류 = danger, 끝남 = success */
+/** 톤 표(DC-16 ①, ui-part1 §6): 정보 = info, 막힘·지우는 조건 = warning, 이미 일어난 오류 = danger, 끝남 = success.
+ *  `resolve.loading`은 Notice가 아니라 홈 상태 칸의 글이 됐다(DC-29, ADR-0058) */
 const TONE_TABLE: Record<string, 'info' | 'success' | 'warning' | 'danger'> = {
   'notice.short': 'info',
-  'resolve.loading': 'info',
   'card.live.body': 'info',
   'conflict.inQueue': 'warning',
   'conflict.partialOther': 'warning',
@@ -80,8 +80,8 @@ describe('Notice 톤 표(T16.1)', () => {
     const reviewed = [
       /^errorTone\(/, // 코드마다 톤 하나(errorTone)
       /^item\.kind$/, // 토스트: 올린 쪽이 고른 종류
-      /^update\.failure === 'untrusted' \? 'danger' : 'warning'$/, // 업데이트 실패 배너: 갈래마다 다른 본문 키
-      /^asFailed \? 'warning' : 'info'$/, // 업데이트 배너: 갈래마다 다른 제목·본문
+      // 업데이트 배너 한 노드(UI 개편 DC-65): 서명 확인 실패·설치 실패·새 버전·진행이 갈래마다 다른 제목 키(제목은 식)
+      /^mode === 'untrusted' \? 'danger' : mode === 'failed' \? 'warning' : 'info'$/,
     ];
     const offenders: string[] = [];
     for (const f of svelteFiles(join(ROOT, 'lib'))) {

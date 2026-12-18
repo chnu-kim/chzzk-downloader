@@ -771,6 +771,20 @@ async fn rt3_retry_offline_calls_before_next_retry() {
     assert_eq!(e.api.refresh_calls().len(), n + 1);
 }
 
+/// 같은 오프라인 동안 [다시 연결]이 실패해도 오프라인 시작 시각(since)은 그대로다: 앱은 닫은 오프라인 배너를
+/// since로 기억하므로(UI 개편 DC-04 ③) since가 바뀌면 닫은 배너가 다시 뜬다(M14 리뷰 D5)
+#[tokio::test(start_paused = true)]
+async fn rt3b_retry_offline_failure_keeps_since() {
+    let e = Env::optimistic();
+    let since = e.now();
+    e.refresh_fail_all();
+    e.svc.startup().await;
+    e.clock.advance(mins(5));
+    let s = e.svc.retry().await;
+    assert_offline(&s, Cause::Network);
+    assert_eq!(s.offline.unwrap().since, since);
+}
+
 #[tokio::test(start_paused = true)]
 async fn rt4_retry_checking_calls() {
     let e = Env::checking();

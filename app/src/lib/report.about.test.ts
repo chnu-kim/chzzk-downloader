@@ -9,6 +9,7 @@ import {
   SETTINGS_REPORT_CLASS,
   buildAboutReport,
   buildErrorReport,
+  stampReportTime,
   type AboutReportInput,
   type SettingsReportTable,
 } from './report';
@@ -25,6 +26,8 @@ const info: AppInfo = {
   features: { auth: true },
   legacyCandidate: null,
   crashReportAuto: false,
+  crashNotice: null,
+  autoResumeSettling: false,
   platform: 'windows',
   osVersion: '10.0.26100',
   arch: 'x86_64',
@@ -238,8 +241,12 @@ function leakyJob(i: number, status: JobStatus): JobDto {
     range: null,
     liveEnd: null,
     chat: null,
+    // 예약 시각(f7): 진단에 싣지 않는다(DC-F7.14 deny). 본문에서 찾을 수 있게 다른 숫자와 겹치지 않는 값
+    scheduledAt: SCHEDULE_MARK + i,
   };
 }
+
+const SCHEDULE_MARK = 1_777_777_000;
 
 describe('누출 표지(AC-F3-01, DC-F3.1·F3.7)', () => {
   it.each(PATHS)('경로·주소·제목·채널 이름 어느 것도 본문에 나오지 않는다(%s)', (path) => {
@@ -277,6 +284,8 @@ describe('누출 표지(AC-F3-01, DC-F3.1·F3.7)', () => {
       now,
     );
     expect(text).not.toContain(MARK);
+    // 예약 시각(scheduledAt)도 싣지 않는다(DC-F7.14, AC-F7-16 진단 몫)
+    expect(text).not.toMatch(/1777777|scheduled/i);
     checkShape(text);
     // 경로 설정은 기본 여부만
     expect(text).toContain('  downloadFolder: custom');
@@ -396,5 +405,14 @@ describe('크래시 기록 있음 골든(M-9, AC-F3-03 둘째 골든)', () => {
     const text = buildAboutReport({ ...full, crash: { exit: 'panic', panickedAt: 1_790_000_000, location: `${path}\\x.rs:3` } }, now);
     expect(text).not.toContain(MARK);
     expect(text.split('\n').at(-2)).toBe('location: unknown');
+  });
+});
+
+describe('stampReportTime(미리 보기 블록의 시각 줄, F3-M4 리뷰 D1)', () => {
+  it('시각 줄만 바꾼 결과가 그 시각의 빌더 출력과 바이트 같다(크래시 줄 있음·없음)', () => {
+    const later = new Date('2027-03-04T05:06:07.890Z');
+    for (const input of [empty, full, withPanic]) {
+      expect(stampReportTime(buildAboutReport(input, new Date(0)), later)).toBe(buildAboutReport(input, later));
+    }
   });
 });

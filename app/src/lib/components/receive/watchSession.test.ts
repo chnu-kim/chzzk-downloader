@@ -13,7 +13,7 @@ const hlsMock = vi.hoisted(() => {
   class FakeHls {
     static supported = true;
     static isSupported = () => FakeHls.supported;
-    static Events = { ERROR: 'hlsError' };
+    static Events = { ERROR: 'hlsError', LEVEL_LOADED: 'hlsLevelLoaded' };
     handlers = new Map<string, (event: string, data: unknown) => void>();
     loadSource = vi.fn();
     attachMedia = vi.fn(() => void log.push('attach'));
@@ -239,6 +239,36 @@ describe('WatchSession', () => {
     expect(onfailed).toHaveBeenCalledWith(false, 'video');
   });
 
+  it('C-47-3 여유 값: level을 읽기 전 null → targetduration → 접으면 null, 닫은 옛 재생기의 늦은 이벤트는 버린다(개정 15)', async () => {
+    vi.mocked(api.watchOpen).mockResolvedValue(opened({ kind: 'hls', src: HLS_SRC }));
+    const s = make();
+    expect(s.targetDuration).toBeNull();
+    await s.start();
+    await settle();
+    expect(s.targetDuration).toBeNull();
+    const old = hlsMock.instances[0];
+    const loaded = (h: typeof old, d: unknown) => h.handlers.get('hlsLevelLoaded')?.('hlsLevelLoaded', { details: { targetduration: d } });
+    loaded(old, 6);
+    expect(s.targetDuration).toBe(6);
+    // 값이 아닌 것은 모름으로
+    loaded(old, 0);
+    expect(s.targetDuration).toBeNull();
+    loaded(old, Number.NaN);
+    expect(s.targetDuration).toBeNull();
+    loaded(old, 4);
+    s.collapse();
+    expect(s.targetDuration).toBeNull();
+    loaded(old, 8);
+    expect(s.targetDuration).toBeNull();
+    // 다시 열면 새 재생기 값만 받는다
+    await s.start();
+    await settle();
+    loaded(old, 9);
+    expect(s.targetDuration).toBeNull();
+    loaded(hlsMock.instances[1], 2);
+    expect(s.targetDuration).toBe(2);
+  });
+
   it('hls fatal 오류도 같은 실패 경로', async () => {
     vi.mocked(api.watchOpen).mockResolvedValue(opened({ kind: 'hls', src: HLS_SRC }));
     const s = make();
@@ -322,15 +352,15 @@ describe('WatchSession', () => {
     // 공개 이름은 허용 목록과 정확히 같다(새 공개 필드는 이 시험을 고쳐야 들어온다)
     const proto = Object.getOwnPropertyNames(Object.getPrototypeOf(s)).filter((k) => k !== 'constructor');
     expect([...proto].sort()).toEqual(
-      ['collapse', 'destroy', 'expand', 'gateError', 'phase', 'src', 'start', 'usingHls', 'videoFailed'].sort(),
+      ['collapse', 'destroy', 'expand', 'gateError', 'phase', 'src', 'start', 'targetDuration', 'usingHls', 'videoFailed'].sort(),
     );
     // 읽기 값(getter)을 문자열로 만들어도 src 밖에는 세션 ID가 없다
-    for (const k of ['phase', 'gateError', 'usingHls']) {
+    for (const k of ['phase', 'gateError', 'usingHls', 'targetDuration']) {
       expect(JSON.stringify((s as unknown as Record<string, unknown>)[k] ?? null)).not.toContain(SID);
     }
     // 타입 수준: 공개 키 집합 고정
     expectTypeOf<keyof InstanceType<typeof WatchSession>>().toEqualTypeOf<
-      'phase' | 'src' | 'gateError' | 'usingHls' | 'start' | 'expand' | 'collapse' | 'videoFailed' | 'destroy'
+      'phase' | 'src' | 'gateError' | 'usingHls' | 'targetDuration' | 'start' | 'expand' | 'collapse' | 'videoFailed' | 'destroy'
     >();
   });
 });

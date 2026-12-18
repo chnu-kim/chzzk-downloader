@@ -68,6 +68,8 @@ vi.mock('./lib/api', () => ({
     features: { auth: false },
     legacyCandidate: null,
     crashReportAuto: false,
+    crashNotice: null,
+    autoResumeSettling: false,
   })),
   subscribeJobs: vi.fn(async () => [
     job(1, { status: 'running', progress: prog() }),
@@ -82,6 +84,8 @@ vi.mock('./lib/api', () => ({
   onMenuSettings: vi.fn(async () => () => {}),
   onMenuAbout: vi.fn(async () => () => {}),
   onKeepAwake: vi.fn(async () => () => {}),
+  onAutoResumeSettled: vi.fn(async () => () => {}),
+  onCompletionBatch: vi.fn(async () => () => {}),
   updateCheck: vi.fn(),
   updateAvailable: vi.fn(async () => null),
   updateInstall: vi.fn(),
@@ -177,7 +181,7 @@ describe('접근성', () => {
     const done = screen.getByRole('article', { name: jobRowName('영상 3') });
     expect(within(done).getByText(t('job.status.completed'), { exact: false })).toBeInTheDocument();
     // 재시작 직후 배너(B1)는 열의 첫 요소
-    expect(screen.getByText(t('banner.interrupted', { n: 1 }))).toBeInTheDocument();
+    expect(screen.getByText(t('banner.resumable', { n: 1 }))).toBeInTheDocument();
   });
 
   it('로그인 화면에도 main 랜드마크가 있고 모든 버튼에 이름이 있다', async () => {

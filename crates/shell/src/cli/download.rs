@@ -119,6 +119,8 @@ impl Run<'_, '_> {
             &quality.0,
             resolved.playback_kind,
             self.args.range,
+            // 이름 끝은 앱 카드와 같은 길이로 내린다(UI 개편 DC-42)
+            resolved.meta.duration_secs,
             ChatCheck::default(),
         ) {
             Ok(c) => c,
@@ -174,6 +176,7 @@ impl Run<'_, '_> {
                 OnExisting::Skip
             };
             let req = EnqueueRequest {
+                scheduled_at: None,
                 url: resolved.url.clone(),
                 content: resolved.content.clone(),
                 title: resolved.meta.title.clone(),

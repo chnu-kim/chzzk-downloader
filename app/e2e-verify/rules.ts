@@ -1,6 +1,7 @@
 // 점검 대상 목록과 허용 목록. 허용은 가장 좁게(점검·종류·선택자 정규식, 필요하면 장면·조건까지) 쓰고 근거를 단다.
 // 허용에 걸린 발견도 결과 JSON에 `allowed`와 함께 남는다(실패로 세지 않을 뿐).
 import type { CheckId, Finding } from './page-checks';
+import { tRegex } from '../e2e/copy';
 
 /**
  * 한 줄이어야 하는 요소. 근거:
@@ -12,11 +13,16 @@ import type { CheckId, Finding } from './page-checks';
  *   숫자를 품은 문장·행이라 좁은 폭에서 감기는 것이 정상이다(코드 확인: LoginView·AboutSection)
  * - 말줄임(text-overflow: ellipsis)이 걸린 요소는 의도한 잘림(foundations §3.5)이라 잘림·넘침을 세지 않는다(감김만 본다).
  *   1차 실행 표본: 작업 행 상태 줄 `span.job-status.num`(nowrap + ellipsis)이 spill로 잡혔다 → 오탐
- * - 작업 행 상태 줄 `span.job-status.num`은 빼낸다: UI 개편 DC-56 R56-1로 상태 줄·막힌 이유는 말줄임 없이 줄을 바꾸는 것이 명세다(ADR-0311)
+ * - 작업 행 상태 줄 `span.job-status.num`은 빼낸다: UI 개편 DC-56 R56-1로 상태 줄·막힌 이유는 말줄임 없이 줄을 바꾸는 것이 명세다(ADR-0087)
  * - `.editor-now`·`.editor-total`·`.tick-label`: 편집기 시각 표기(nowrap 규칙, ui.css)
  * - `[role=menuitem]`·`[role=tab]`: 메뉴 항목·탭 라벨
  */
 export const ONE_LINE = ['.btn', '.badge', '.kbd', '.kbd-hint', '.job-pct', 'span.num:not(.row-help):not(.job-status)', '.group-title', '.editor-now', '.editor-total', '.tick-label', '[role="menuitem"]', '[role="tab"]'];
+
+/**
+ * 글자 크게·아주 크게에서 줄 수 제한이 풀려야 하는 제목(clip/clamp). 근거: DC-86 86-4(카드 제목), DC-30(최근 목록 제목, 같은 규칙)
+ */
+export const CLAMP_FREE = ['.video-title', '.recent-title'];
 
 /** 2.5.8 대상: 포인터로 누르는 것 */
 export const TARGETS = [
@@ -38,10 +44,16 @@ export const TARGETS = [
 ].join(', ');
 
 /**
- * 속성이 아니라 영역으로 나뉘는 상태(state/region-same). inside·outside 가운데 점의 실제 칠한 면 색이 1.1:1 미만이면 구별 안 됨.
+ * 속성이 아니라 영역으로 나뉘는 상태(state/region-same). inside·outside 가운데 점의 실제 칠한 면 색이 1.1:1(forced는 3:1, UI 개편 M16 T46.1) 미만이면 구별 안 됨.
  * row가 있으면 세로 위치는 그 줄의 가운데다(inside·outside는 가로 범위만 준다).
- * - 타임라인 고른 구간: 안쪽은 트랙(.lane) 그대로, 밖은 흐림 막(.dim)이 덮는다(EditorTimeline.svelte). DF-23
+ * - 타임라인 고른 구간: 안쪽은 트랙(.lane) 그대로, 밖은 흐림 막(.dim)이 덮는다(EditorTimeline.svelte). forced는 흐림 대신 안쪽 칠(.fill-in Highlight)·바깥 Canvas(DC-46 ①). DF-23
  */
+/**
+ * 화면에 한 번만 보여야 하는 문구(copy/dup-visible, UI 개편 M14 DC-04 ④ T04.9). 근거: DC-04 ④ "보이는 account.offline은 화면에 1개 이하"(DF-48 두 번).
+ * 키 목록이라 다음 문구는 여기에 더한다
+ */
+export const DUP_VISIBLE = [{ key: 'account.offline', source: tRegex('account.offline').source }];
+
 export const REGIONS = [{ name: '타임라인 고른 구간 안 vs 밖', inside: '[data-timeline] .band-in', outside: '[data-timeline] .dim', row: '[data-timeline] .lane-video' }];
 
 export interface Allow {

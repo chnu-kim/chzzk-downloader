@@ -467,7 +467,7 @@ const META = {
  */
 export function readSite(root) {
   const figures = figureSizes(root);
-  const parse = (rel, kind) => parseMarkdown(readText(root, rel), rel, { headings: kind === 'help' ? 'h3' : true, meta: META[kind], figures });
+  const parse = (rel, kind) => parseMarkdown(readText(root, rel), rel, { headings: kind === 'help' ? 'sub' : true, meta: META[kind], figures });
   const help = helpSource(root).map((id) => ({ id, rel: `${PATHS.helpDir}/${id}.md`, ...parse(`${PATHS.helpDir}/${id}.md`, 'help') }));
   const docs = existsSync(join(root, PATHS.docsDir)) ? mdNames(root, PATHS.docsDir).map((slug) => ({ slug, rel: `${PATHS.docsDir}/${slug}.md`, ...parse(`${PATHS.docsDir}/${slug}.md`, 'docs') })) : [];
   const legal = PATHS.legal.filter((slug) => existsSync(join(root, PATHS.legalDir, `${slug}.md`))).map((slug) => ({ slug, rel: `${PATHS.legalDir}/${slug}.md`, ...parse(`${PATHS.legalDir}/${slug}.md`, 'legal') }));
@@ -481,15 +481,22 @@ export function readSite(root) {
     ...legal.map((l) => [`/${l.slug}`, new Set(l.ids)]),
   ]);
   const errs = [];
-  for (const h of help) errs.push(...linkErrors(h.rel, '/help', h.links, paths, anchors));
-  // 주제 안 절 id는 /help 한 쪽 안에서 하나여야 한다(다른 주제 id·다른 주제의 절 id와 겹치지 않는다)
+  // 도움말 소제목 id는 /help 한 페이지에 모이므로 장 id를 접두로 둔다(장 id·다른 장의 소제목과 겹치지 않는다)
+  for (const h of help) for (const id of h.ids) if (!id.startsWith(`${h.id}-`)) errs.push(`${h.rel}: 소제목 id ${id}는 ${h.id}-로 시작해야 한다`);
+  // 접두만으로는 겹침이 막히지 않는다(장 login의 소제목 login-denied ↔ 장 login-denied, 소제목 report-table-1 ↔ 표 이름 id). 그래서 /help 한
+  // 페이지에 생기는 id(장 id·소제목 id·reading-view가 renderBlocks(blocks, 장 id)로 만드는 표 이름 id `${장 id}-table-${n}`)를 모두 모아 겹침을 본다
   const helpIds = new Map();
+  const claim = (id, rel, what) => {
+    const prev = helpIds.get(id);
+    if (prev === undefined) helpIds.set(id, `${rel}의 ${what}`);
+    else errs.push(`${rel}: ${what} id ${id}가 /help에서 ${prev}와 겹친다`);
+  };
+  for (const h of help) claim(h.id, h.rel, '장');
   for (const h of help) {
-    for (const id of [h.id, ...h.ids]) {
-      if (helpIds.has(id)) errs.push(`${h.rel}: id ${id}가 /help 안에 두 번 있다(${helpIds.get(id)})`);
-      helpIds.set(id, h.rel);
-    }
+    for (const id of h.ids) claim(id, h.rel, '소제목');
+    h.blocks.filter((b) => b.t === 'table').forEach((_, i) => claim(`${h.id}-table-${i + 1}`, h.rel, '표 이름'));
   }
+  for (const h of help) errs.push(...linkErrors(h.rel, '/help', h.links, paths, anchors));
   for (const d of docs) {
     errs.push(...linkErrors(d.rel, `/docs/${d.slug}`, d.links, paths, anchors));
     for (const r of d.related) if (!docs.some((x) => x.slug === r) || r === d.slug) errs.push(`${d.rel}: 관련:의 ${r}이(가) 다른 문서 slug가 아니다`);

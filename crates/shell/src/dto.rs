@@ -232,11 +232,13 @@ pub enum HelpId {
     Cli,
     /// 키보드 단축키 절(DC-08 ②). 앱이 링크하지 않아도 `ids.json`과 같은 닫힌 집합이다
     Shortcuts,
+    /// 웹 구성요소(엔진) 오래됨(UI 개편 DC-66 ①): 엔진 경고 배너의 도움말 링크
+    Engine,
 }
 
 impl HelpId {
     /// 모든 주제(`ids.json` 대조용)
-    pub const ALL: [HelpId; 11] = [
+    pub const ALL: [HelpId; 12] = [
         HelpId::Cookie,
         HelpId::DiskFull,
         HelpId::InstallMac,
@@ -248,6 +250,7 @@ impl HelpId {
         HelpId::LoginDenied,
         HelpId::Cli,
         HelpId::Shortcuts,
+        HelpId::Engine,
     ];
 
     /// 앵커 글자(= serde 값). 주소의 `#` 뒤에 그대로 붙는다
@@ -264,6 +267,7 @@ impl HelpId {
             HelpId::LoginDenied => "login-denied",
             HelpId::Cli => "cli",
             HelpId::Shortcuts => "shortcuts",
+            HelpId::Engine => "engine",
         }
     }
 }
@@ -336,6 +340,85 @@ pub struct AppInfo {
     /// 크래시 보고 자동 보내기 유효 여부(f2 DC-F2.5: 켜짐 + 지금 고지 판에 동의). 설정 스위치는 이 값을 읽고
     /// `resolve_crash_report`로만 바꾼다(두 설정 키는 `SettingsDto`·`SettingsPatch`에 없다)
     pub crash_report_auto: bool,
+    /// 남아 있는 크래시 기록(f1 [사양 보충 S-1], 7일·확인과 무관). B6 배너·설정 › 정보 흔적 줄·보고 크래시 줄이 읽는다.
+    /// 이 OS의 B6 켬 표지가 꺼져 있으면(실기 전, DC-F1.3) 기록이 있어도 null이다(앱 설계 구현 중 변경 170·171)
+    pub crash_notice: Option<CrashNoticeDto>,
+    /// 재시작 뒤 자동 이어받기 시도가 아직 끝나지 않았다(UI 개편 DC-33 ⑥). 참이면 프런트는 `auto-resume-settled` 이벤트를
+    /// 받을 때까지 B1 배너를 그리지 않는다(`App::auto_resume_settling`)
+    pub auto_resume_settling: bool,
+}
+
+/// 크래시 기록 중 프런트에 싣는 것(f1 [사양 보충 S-1]): 종류·시각·정규화 위치·확인·송신 상태. 경로·payload·실행 ID 없음.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CrashNoticeDto {
+    /// 종류·시각·위치(셸 기록 `crash_record.json`과 같은 필드 이름, C-f1-9)
+    pub crash: CrashExitDto,
+    /// 사용자가 B6 [×]로 확인했다(DC-F1.5). 참이면 B6는 다시 보이지 않고 흔적 줄은 남는다
+    pub acknowledged: bool,
+    pub send: CrashSendDto,
+    /// 자동 보내기가 켜져 있으면 이 기록을 자동 규칙으로 보낸다(또는 다음 실행에 다시 보낸다): 건별 선택·철회로 빠지지 않았고,
+    /// 미정이거나 실패가 상한 아래이며, 이 빌드·OS가 보낼 수 있다(Worker 있음, 보고를 만들 수 있는 OS).
+    /// 자동 보내기 설정 자체는 보지 않는다(`AppInfo.crashReportAuto`와 함께 B6 본문 갈래를 고른다, 앱 설계 구현 중 변경 171)
+    pub auto_eligible: bool,
+}
+
+/// 크래시 종류와 시각(unix 초). 필드 이름은 `kind`가 아니다(DC-F1.6, C-f1-9).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(
+    tag = "exit",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum CrashExitDto {
+    Panic {
+        panicked_at: u64,
+        location: Option<String>,
+    },
+    Unknown {
+        detected_at: u64,
+    },
+}
+
+/// f2 송신 상태(DC-F1.11). 실패 횟수는 화면이 쓰지 않아 싣지 않는다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum CrashSendDto {
+    Pending,
+    Sent,
+    Declined,
+    Failed,
+}
+
+impl CrashNoticeDto {
+    /// 기록을 프런트 모양으로. `auto_eligible`은 송신기가 정한다([`CrashNoticeDto::auto_eligible`])
+    pub fn from_record(r: &crate::crash::CrashRecord, auto_eligible: bool) -> Self {
+        use crate::crash::{CrashExit, SendState};
+        let crash = match &r.exit {
+            CrashExit::Panic {
+                panicked_at,
+                location,
+            } => CrashExitDto::Panic {
+                panicked_at: *panicked_at,
+                location: location.clone(),
+            },
+            CrashExit::Unknown { detected_at } => CrashExitDto::Unknown {
+                detected_at: *detected_at,
+            },
+        };
+        let send = match r.send {
+            SendState::Pending => CrashSendDto::Pending,
+            SendState::Sent => CrashSendDto::Sent,
+            SendState::Declined => CrashSendDto::Declined,
+            SendState::Failed(_) => CrashSendDto::Failed,
+        };
+        CrashNoticeDto {
+            crash,
+            acknowledged: r.acknowledged,
+            send,
+            auto_eligible,
+        }
+    }
 }
 
 /// `resolve_crash_report` 입력(f2 D10 결과·설정 스위치 끔, DC-F2.4·F2.5, [사양 보충 S-5b]).
@@ -842,11 +925,12 @@ pub struct OutputCheck {
     pub file_name: String,
     /// 최종 경로
     pub path: String,
-    /// 입력과 `file_name`이 다르다(잘림·정리·구간 접미사)
-    pub truncated: bool,
+    /// 저장될 이름이 입력과 달라진 원인(정리·절단·구간 접미사, 순서 고정). 비면 입력 그대로다(UI 개편 DC-41).
+    /// 붙여 넣은 확장자를 뗀 것(`a.mp4` → `a`)은 원인이 아니다(저장되는 이름이 입력과 같다)
+    pub name_changes: Vec<NameChange>,
     /// 완성 파일이 있다
     pub exists: bool,
-    /// `exists`일 때 비어 있는 이름("이름 (2)")
+    /// `exists`이거나 조건이 다른 `.part`(받다 만 녹화 포함, `partial.same_job = false`)가 있을 때 비어 있는 이름("이름 (2)")
     pub free_file_name: Option<String>,
     /// `.part`가 있다
     pub partial: Option<PartialInfo>,
@@ -854,6 +938,18 @@ pub struct OutputCheck {
     pub duplicate_job_id: Option<JobId>,
     /// 실제로 덮어쓸 파일 이름 전부(채팅을 함께 받으면 자막 → 기록 → 영상 순, chat.md §4.4). 비면 겹치는 파일이 없다
     pub conflict_names: Vec<String>,
+}
+
+/// `check_output`이 이름을 바꾼 원인 하나(DC-41-2). 카드는 정리·절단만 이유 문장으로 보이고 구간 접미사는 보이지 않는다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum NameChange {
+    /// 쓸 수 없는 글자를 바꾸거나 앞뒤 공백·끝 점을 지웠다(`sanitize_filename`)
+    Cleaned,
+    /// 200바이트 상한으로 뒷부분을 잘랐다
+    Truncated,
+    /// 구간 받기 접미사를 붙였다
+    Range,
 }
 
 /// 받다 만 `.part` 정보.
@@ -959,6 +1055,11 @@ pub struct EnqueueRequest {
     #[serde(default)]
     #[ts(as = "Option<bool>", optional)]
     pub save_chat: bool,
+    /// 예약 받기(f7 DC-F7.1·F7.14): 이 시각(UTC unix 초)이 될 때까지 시작하지 않는다. 없으면 바로 줄 선다.
+    /// 시각이 지나 있으면 다음 1초 틱이 유예 판정(DC-F7.7)으로 가른다
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub scheduled_at: Option<u64>,
 }
 
 /// 완성 파일이 이미 있을 때.
@@ -1053,6 +1154,9 @@ pub struct JobDto {
     pub live_end: Option<LiveEndDto>,
     /// 채팅 함께 받기의 하위 상태(chat.md §4.1). 채팅을 고르지 않은 작업·생방송·클립은 null
     pub chat: Option<ChatStateDto>,
+    /// 예약 받기의 시작 시각(UTC unix 초, f7 DC-F7.5). `queued`면 예약 대기, `paused`면 놓친 예약("예약 시각 지남").
+    /// 예약이 없으면 null. 표시만 현지 시각으로 바꾼다(D49)
+    pub scheduled_at: Option<u64>,
 }
 
 /// 웹뷰 엔진 기능 검사(platform §5, `frontend_ready`의 인자). 하나라도 false면 프런트가 경고 배너를 띄운다.
@@ -1199,11 +1303,195 @@ pub struct WindowFocusPayload {
     pub focused: bool,
 }
 
+/// `completion-batch` 이벤트(UI 개편 DC-63 ①): 묶음 창(`NOTIFY_BATCH_MS`)이 닫힐 때 창에 포커스가 있었으면 그 묶음의 완료를
+/// 앱 안에서 한 번 알린다(홈이 아니면 토스트 하나, 홈이면 라이브 영역 한 줄). 갈래 판정은 셸 한 곳이고 프런트는 화면만 고른다.
+/// `title`은 첫 완료의 정리한 제목(자르지 않음, 토스트가 자소 상한으로 자른다)
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CompletionBatchDto {
+    pub count: u32,
+    pub title: String,
+}
+
 /// `keep-awake` 이벤트: 잠자기 방지를 **실제로 얻었을 때만** `active: true`(platform §10).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct KeepAwakePayload {
     pub active: bool,
+}
+
+// ---------------------------------------------------------------------------
+// 모두 받은 뒤 동작(UI 개편 f6, F6-M3 배선: command·이벤트 `after-action`, 저장하지 않음 DC-F6.3)
+// ---------------------------------------------------------------------------
+
+/// 목록 머리 Select 값(C-f6-1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum AfterActionChoice {
+    Nothing,
+    Sleep,
+    ShutDown,
+}
+
+impl From<crate::after_action::AfterAction> for AfterActionChoice {
+    fn from(a: crate::after_action::AfterAction) -> Self {
+        use crate::after_action::AfterAction as A;
+        match a {
+            A::Nothing => AfterActionChoice::Nothing,
+            A::Sleep => AfterActionChoice::Sleep,
+            A::ShutDown => AfterActionChoice::ShutDown,
+        }
+    }
+}
+
+impl From<AfterActionChoice> for crate::after_action::AfterAction {
+    fn from(c: AfterActionChoice) -> Self {
+        use crate::after_action::AfterAction as A;
+        match c {
+            AfterActionChoice::Nothing => A::Nothing,
+            AfterActionChoice::Sleep => A::Sleep,
+            AfterActionChoice::ShutDown => A::ShutDown,
+        }
+    }
+}
+
+/// OS에 요청하는 동작(절전·끄기).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum PowerOpDto {
+    Sleep,
+    ShutDown,
+}
+
+impl From<crate::power_action::PowerOp> for PowerOpDto {
+    fn from(op: crate::power_action::PowerOp) -> Self {
+        match op {
+            crate::power_action::PowerOp::Sleep => PowerOpDto::Sleep,
+            crate::power_action::PowerOp::ShutDown => PowerOpDto::ShutDown,
+        }
+    }
+}
+
+/// 한 동작을 고를 수 있는지(못 하면 이유 갈래, 이유 한 줄 C-f6-6을 고르는 근거).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum PowerAvailabilityDto {
+    Available,
+    /// 실측 전(macOS)
+    NotVerified,
+    /// OS가 이 사용자에게 허락하지 않음
+    NotPermitted,
+    /// 이 환경에서 쓸 수 없음
+    NotSupported,
+}
+
+impl From<crate::power_action::Availability> for PowerAvailabilityDto {
+    fn from(a: crate::power_action::Availability) -> Self {
+        use crate::power_action::{Availability, UnavailableReason as R};
+        match a {
+            Availability::Available => PowerAvailabilityDto::Available,
+            Availability::Unavailable(R::NotVerified) => PowerAvailabilityDto::NotVerified,
+            Availability::Unavailable(R::NotPermitted) => PowerAvailabilityDto::NotPermitted,
+            Availability::Unavailable(R::NotSupported) => PowerAvailabilityDto::NotSupported,
+        }
+    }
+}
+
+/// 카운트다운 단계. `pending`은 D9를 열어 달라는 요청이다(아직 보이지 않아 세지 않음).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(
+    tag = "phase",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum CountdownDto {
+    Idle,
+    Pending {
+        op: PowerOpDto,
+    },
+    Counting {
+        op: PowerOpDto,
+        /// 남은 초(올림, 30 → 1)
+        remaining_secs: u64,
+        /// 프런트가 마지막으로 알린 보임
+        visible: bool,
+    },
+    Executing {
+        op: PowerOpDto,
+    },
+}
+
+impl From<crate::after_action::CountdownView> for CountdownDto {
+    fn from(v: crate::after_action::CountdownView) -> Self {
+        use crate::after_action::CountdownView as V;
+        match v {
+            V::Idle => CountdownDto::Idle,
+            V::Pending(op) => CountdownDto::Pending { op: op.into() },
+            V::Counting {
+                op,
+                remaining_secs,
+                visible,
+            } => CountdownDto::Counting {
+                op: op.into(),
+                remaining_secs,
+                visible,
+            },
+            V::Executing(op) => CountdownDto::Executing { op: op.into() },
+        }
+    }
+}
+
+/// D9가 실행 없이 닫힌 이유(낭독 C-f6-15 자리를 고르는 근거).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum CountdownClosedDto {
+    /// [취소]·Enter·Esc
+    Cancelled,
+    /// 남은 일이 다시 생김(선택 유지)
+    AutoStopped,
+    /// 잠에서 깸
+    WokeUp,
+}
+
+impl From<crate::after_action::CloseReason> for CountdownClosedDto {
+    fn from(r: crate::after_action::CloseReason) -> Self {
+        use crate::after_action::CloseReason as C;
+        match r {
+            C::Cancelled => CountdownClosedDto::Cancelled,
+            C::AutoStopped => CountdownClosedDto::AutoStopped,
+            C::WokeUp => CountdownClosedDto::WokeUp,
+        }
+    }
+}
+
+/// `after_action_state`·`set_after_action`의 답과 이벤트 `after-action`의 값. `closed`·`failed`는 그 일을 알리는
+/// 이벤트 한 번에만 실린다(상태 읽기에는 없음).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AfterActionDto {
+    pub choice: AfterActionChoice,
+    pub sleep: PowerAvailabilityDto,
+    pub shut_down: PowerAvailabilityDto,
+    pub countdown: CountdownDto,
+    pub closed: Option<CountdownClosedDto>,
+    /// 실행이 실패했다(앱 유지, 실패 안내 C-f6-13)
+    pub failed: Option<PowerOpDto>,
+}
+
+impl AfterActionDto {
+    pub fn of(
+        m: &crate::after_action::AfterActionMachine,
+        caps: crate::power_action::PowerCapabilities,
+    ) -> Self {
+        AfterActionDto {
+            choice: m.choice().into(),
+            sleep: caps.sleep.into(),
+            shut_down: caps.shut_down.into(),
+            countdown: m.view().into(),
+            closed: None,
+            failed: None,
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

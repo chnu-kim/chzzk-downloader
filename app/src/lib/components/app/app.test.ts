@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AuthStatusDto, ChannelRefDto, Os, SettingsDto } from '../../bindings';
+import type { AuthStatusDto, ChannelRefDto, CrashNoticeDto, Os, SettingsDto } from '../../bindings';
 import { t } from '../../copy/ko';
 import { job, prog } from '../../../test/jobFixtures';
 import { jobRowName } from '../../../test/jobRow';
@@ -45,6 +45,7 @@ const settingsDto: SettingsDto = {
 };
 
 let os: Os = 'windows';
+let crashNotice: CrashNoticeDto | null = null;
 const info = () => ({
   version: '0.1.0',
   coreVersion: '0.1.0',
@@ -61,6 +62,8 @@ const info = () => ({
   theme: 'system',
   legacyCandidate: null,
   crashReportAuto: false,
+  crashNotice,
+  autoResumeSettling: false,
 });
 
 vi.mock('../../api', () => ({
@@ -82,6 +85,8 @@ vi.mock('../../api', () => ({
   onMenuSettings: vi.fn(),
   onMenuAbout: vi.fn(),
   onKeepAwake: vi.fn(),
+  onAutoResumeSettled: vi.fn(async () => () => {}),
+  onCompletionBatch: vi.fn(),
   onCloseRequested: vi.fn(),
   openWebPage: vi.fn(),
   importLegacy: vi.fn(),
@@ -110,6 +115,7 @@ let focusCb: (focused: boolean) => void = () => {};
 let menuSettingsCb: () => void = () => {};
 let menuAboutCb: () => void = () => {};
 let keepAwakeCb: (active: boolean) => void = () => {};
+let completionCb: (b: { count: number; title: string }) => void = () => {};
 
 function start(status: AuthStatusDto) {
   vi.mocked(api.authStatus).mockImplementation(() => Promise.resolve(status));
@@ -117,6 +123,7 @@ function start(status: AuthStatusDto) {
 
 beforeEach(() => {
   os = 'windows';
+  crashNotice = null;
   auth.reset();
   ui.goHome();
   ui.logoutConfirm = false;
@@ -131,6 +138,7 @@ beforeEach(() => {
   menuSettingsCb = () => {};
   menuAboutCb = () => {};
   keepAwakeCb = () => {};
+  completionCb = () => {};
   vi.mocked(api.onAuthChanged).mockImplementation(async (cb) => {
     emit = cb;
     return () => {};
@@ -149,6 +157,11 @@ beforeEach(() => {
   });
   vi.mocked(api.onKeepAwake).mockImplementation(async (cb) => {
     keepAwakeCb = cb;
+    return () => {};
+  });
+  vi.mocked(api.onAutoResumeSettled).mockResolvedValue(() => {});
+  vi.mocked(api.onCompletionBatch).mockImplementation(async (cb) => {
+    completionCb = cb;
     return () => {};
   });
   vi.mocked(api.getSettings).mockResolvedValue(settingsDto);
@@ -172,6 +185,21 @@ function endNames(): string[] {
     .queryAllByRole('button')
     .map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim() ?? '');
 }
+
+// AC-F1-11 마지막 행(DC-F1.4 후보 조건 4): 로그인 화면이 열린 동안 B6는 없고, 로그인하면 본문 열 첫 요소로 나온다
+describe('B6 비정상 종료 안내와 로그인 화면', () => {
+  it('로그인 화면 → B6 0, 로그인 뒤 → B6', async () => {
+    crashNotice = { crash: { exit: 'unknown', detectedAt: 1_767_322_800 }, acknowledged: false, send: 'pending', autoEligible: false };
+    start(dto({ state: 'signedOut' }));
+    render(App);
+    await screen.findByRole('heading', { name: t('auth.signedOut.title') });
+    expect(screen.queryByText(t('crash.banner.title'))).toBeNull();
+    emit(dto({ state: 'signedIn', channelName: '테스트 채널' }));
+    const title = await screen.findByText(t('crash.banner.title'));
+    const col = screen.getByRole('main').firstElementChild as HTMLElement;
+    expect(col.firstElementChild).toContainElement(title);
+  });
+});
 
 describe('열과 스크롤 영역', () => {
   it('<main class="main">이 스크롤 영역이고 열(.col)은 App이 소유하며 배너는 열의 첫 요소다', async () => {
@@ -215,11 +243,10 @@ describe('열과 스크롤 영역', () => {
     await waitFor(() => expect(main).not.toHaveClass('has-card'));
   });
 
-  it('has-card의 scroll-padding-bottom은 sticky 바닥 줄 높이이고 토스트와는 더한다(덮어쓰지 않는다)', () => {
+  it('카드 바닥 줄 포커스 여백은 stickyBars가 CSS 값 위에 더한다: App.svelte에 잰 값 변수가 없다(DC-34, DT2)', () => {
     const css = readFileSync(resolve(__dirname, '../../../App.svelte'), 'utf8');
-    const footer = 'var(--control-h) + 2 * var(--space-12) + var(--space-4)';
-    expect(css).toMatch(new RegExp(String.raw`\.main\.has-card\s*\{[^}]*scroll-padding-bottom:\s*calc\(${footer.replace(/[()+*]/g, '\\$&')}\)`));
-    expect(css).toMatch(/\.main\.has-card\.has-toast\s*\{[^}]*scroll-padding-bottom:\s*calc\([^;]*var\(--row-h\)[^;]*var\(--control-h\)/);
+    expect(css).not.toMatch(/--footer-h/);
+    expect(css).toMatch(/<main class="main" use:stickyBars/);
   });
 
   it('토스트가 떠 있는 동안 .main 끝에 실제 토스트 높이만큼의 빈 자리가 있다(DC-61·Y4)', async () => {
@@ -285,7 +312,9 @@ describe('좁은 창·큰 글자(UI 개편 Y4)', () => {
     expect(rule(layout, ':root[data-text-scale="x-large"] .fieldrow-actions')).toMatch(/flex-wrap: wrap/);
     // 기본 레이아웃은 그대로 고정
     expect(rule(ui, '.urlbar')).toMatch(/position: sticky/);
-    expect(rule(ui, '.card-footer')).toMatch(/position: sticky/);
+    expect(rule(ui, '\n.card-footer')).toMatch(/position: sticky/);
+    // 고정 줄 예산(DC-34): stickyBars가 뿌리에 data-sticky="off"를 달면 둘 다 푼다
+    expect(ui).toMatch(/:root\[data-sticky="off"\] \.urlbar,\s*:root\[data-sticky="off"\] \.card-footer \{\s*position: static;/);
   });
 
   it('좁은 레이아웃 두 블록 모두 대화상자 상자 전체가 스크롤되고 본문은 흐름 안이다, 기본은 본문만 스크롤(Y4 D3)', () => {

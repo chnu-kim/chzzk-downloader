@@ -142,6 +142,7 @@ async fn check_output_rejects_range_enqueue_would_reject() {
             kind,
             Some(r),
             None,
+            None,
         )
     };
     let e = check(PlaybackKind::Progressive, dto(5_000, Some(10_000))).unwrap_err();

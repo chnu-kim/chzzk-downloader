@@ -7,6 +7,8 @@
 //!   `partial_bytes`(같은 작업의 sidecar가 있을 때만)와 규칙이 다르다. 여기서는 "무언가 남아 있다"를 보여 주는 것이 목적이다.
 //! - 녹화 `.part`(sidecar `kind = live`)가 있으면 완성 파일이 없어도 번호 이름을 준다. 녹화는 다시 받을 수 없어 이 이름으로
 //!   받지 않는다(`partial.recording`, core.md 61).
+//! - 조건이 다른 `.part`(`same_job = false`)도 번호 이름을 준다: 카드의 기본 선택은 그 `.part`를 지우지 않고 번호 이름으로
+//!   받는 것이다(UI 개편 DC-17, app.md 구현 중 변경 158). 같은 작업의 `.part`는 이어받으므로 주지 않는다.
 //! - sidecar는 잠그지 않고 읽기만 한다.
 
 use std::path::{Path, PathBuf};
@@ -17,10 +19,11 @@ use chzzk_core::download::part::part_path;
 use chzzk_core::naming::sibling_path;
 use chzzk_core::naming::{
     MAX_FILENAME_BYTES, MediaExt, output_file_name_ext, output_path_ext, range_stem, range_suffix,
+    sanitize_filename,
 };
 use chzzk_core::{ContentRef, Platform, PlaybackKind, TimeRange};
 
-use crate::dto::{JobId, OutputCheck, PartialInfo};
+use crate::dto::{JobId, NameChange, OutputCheck, PartialInfo};
 use crate::jobs::read_sidecar;
 
 /// 번호 이름을 찾는 상한. 넘으면 `free_file_name = None`.
@@ -36,6 +39,8 @@ pub struct OutputQuery<'a> {
     pub platform: Platform,
     /// 구간 받기의 요청 구간. 있으면 이름 끝에 접미사를 붙이고 `.part`의 구간도 비교한다
     pub range: Option<TimeRange>,
+    /// 영상 길이(초, `meta.durationSecs`). 구간 접미사 끝 숫자만 이 값으로 내린다(UI 개편 DC-42, `range_suffix`). 모르면 `None`
+    pub duration_secs: Option<f64>,
     /// 채팅을 함께 받으면 그 자막 형식(`None` 형식은 기록만). 채팅 파일도 충돌·번호 이름 판정에 넣는다(chat.md §4.4)
     pub chat: Option<SubtitleFormat>,
 }
@@ -45,23 +50,27 @@ pub fn check_output(q: &OutputQuery<'_>, active: &dyn Fn(&Path) -> Option<JobId>
     // 구간 접미사는 이 함수 한 곳에서만 붙인다. `enqueue`는 돌려준 이름을 그대로 쓴다(range.md §4.2).
     // 접미사가 붙은 이름은 이미 200바이트 안이라 `output_path`가 더 자르지 않는다(제목 쪽이 줄어든다)
     let named = match &q.range {
-        Some(r) => range_stem(q.file_name, r, q.platform),
+        Some(r) => range_stem(q.file_name, r, q.duration_secs, q.platform),
         None => q.file_name.to_string(),
     };
     // 확장자는 화질 키로 정한다(오디오만 받기 `.m4a`). 웹뷰가 따로 보낸 플래그는 믿지 않는다(audio-only.md A5)
     let ext = MediaExt::for_quality(q.quality_id);
     let path = output_path_ext(q.folder, &named, ext, q.platform);
     let file_name = entered_name(&named, ext, q.platform);
-    let truncated = file_name != q.file_name;
+    let name_changes = name_changes(q, ext);
     let conflict_names = conflict_names(&path, q.chat);
     let exists = !conflict_names.is_empty();
     let partial = partial_info(&path, q.content, q.quality_id, q.kind, q.range);
-    let free_file_name = if exists || partial.is_some_and(|p| p.recording) {
+    let free_file_name = if exists || partial.is_some_and(|p| !p.same_job) {
         free_name(
             q.folder,
             &file_name,
             ext,
-            q.range.as_ref(),
+            // 접미사는 `range_stem`이 붙인 것과 같은 끝 숫자다(같은 길이로 만든다, DC-42)
+            q.range
+                .as_ref()
+                .map(|r| range_suffix(r, q.duration_secs))
+                .as_deref(),
             q.chat,
             q.platform,
             active,
@@ -72,12 +81,56 @@ pub fn check_output(q: &OutputQuery<'_>, active: &dyn Fn(&Path) -> Option<JobId>
     OutputCheck {
         file_name,
         path: path.to_string_lossy().into_owned(),
-        truncated,
+        name_changes,
         exists,
         free_file_name,
         partial,
         duplicate_job_id: active(&path),
         conflict_names,
+    }
+}
+
+/// 저장될 이름이 입력과 달라진 원인(DC-41-2). 순서는 정리 → 절단 → 구간이다.
+///
+/// - 정리: `sanitize_filename`이 입력을 바꿨다(쓸 수 없는 글자·앞뒤 공백·Windows 끝 점·예약어). 구간이면 그 함수가 떼는 `.mp4`를 뗀 제목으로 본다
+/// - 절단: 정리한 이름이 확장자(구간이면 접미사까지)와 함께 `MAX_FILENAME_BYTES`를 넘었다(`range_stem`·`output_file_name_ext`가 자르는 조건과 같다)
+/// - 구간: 구간 받기라 접미사를 붙였다
+fn name_changes(q: &OutputQuery<'_>, ext: MediaExt) -> Vec<NameChange> {
+    let mut out = Vec::new();
+    let (title, room) = match &q.range {
+        Some(r) => (
+            strip_mp4(q.file_name),
+            MAX_FILENAME_BYTES.saturating_sub(
+                MediaExt::Mp4.as_str().len() + range_suffix(r, q.duration_secs).len(),
+            ),
+        ),
+        None => (q.file_name, MAX_FILENAME_BYTES),
+    };
+    let clean = sanitize_filename(title, q.platform);
+    if clean != title {
+        out.push(NameChange::Cleaned);
+    }
+    // 구간이면 room이 이미 확장자를 뺐고, 아니면 확장자로 끝나지 않을 때만 붙는다
+    let len = if q.range.is_some() || clean.to_ascii_lowercase().ends_with(ext.as_str()) {
+        clean.len()
+    } else {
+        clean.len() + ext.as_str().len()
+    };
+    if len > room {
+        out.push(NameChange::Truncated);
+    }
+    if q.range.is_some() {
+        out.push(NameChange::Range);
+    }
+    out
+}
+
+/// `range_stem`처럼 끝의 `.mp4`(대소문자 무시)를 뗀 제목.
+fn strip_mp4(title: &str) -> &str {
+    let ext = MediaExt::Mp4.as_str();
+    match title.len().checked_sub(ext.len()) {
+        Some(i) if title.is_char_boundary(i) && title[i..].eq_ignore_ascii_case(ext) => &title[..i],
+        _ => title,
     }
 }
 
@@ -136,22 +189,19 @@ fn free_name(
     folder: &Path,
     name: &str,
     ext: MediaExt,
-    range: Option<&TimeRange>,
+    range_tail: Option<&str>,
     chat: Option<SubtitleFormat>,
     p: Platform,
     active: &dyn Fn(&Path) -> Option<JobId>,
 ) -> Option<String> {
-    let range_tail = range.map(range_suffix).unwrap_or_default();
-    let title = name.strip_suffix(range_tail.as_str()).unwrap_or(name);
+    let is_range = range_tail.is_some();
+    let range_tail = range_tail.unwrap_or_default();
+    let title = name.strip_suffix(range_tail).unwrap_or(name);
     for n in 2..=MAX_NUMBERED {
         let number = format!(" ({n})");
         let room = MAX_FILENAME_BYTES - ext.as_str().len() - number.len() - range_tail.len();
         let base = truncate_utf8(title, room);
-        let base = if range.is_some() {
-            base.trim_end()
-        } else {
-            base
-        };
+        let base = if is_range { base.trim_end() } else { base };
         let entered = format!("{base}{range_tail}{number}");
         let candidate: PathBuf = output_path_ext(folder, &entered, ext, p);
         // 채팅을 함께 받으면 그 번호의 채팅 파일(과 받다 만 기록)도 비어 있어야 한다: 세 이름이 모두 빈 번호

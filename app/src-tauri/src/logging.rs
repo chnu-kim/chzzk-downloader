@@ -2,11 +2,12 @@
 //! 기본 필터 `info,chzzk_shell=debug,chzzk_core=debug`, `RUST_LOG`로 덮어쓴다. 패닉도 로그에 남긴다(위치는 정규화한 값,
 //! payload는 `&'static str`일 때만, DC-F1.6). 패닉 기록 훅(`chzzk_shell::crash`)은 이 초기화와 무관하게 `run`이 먼저 건다.
 
-use std::path::Path;
-use std::sync::Mutex;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, RwLock};
 
-use tracing_appender::non_blocking::WorkerGuard;
-use tracing_appender::rolling::{Builder, Rotation};
+use tracing_appender::non_blocking::{NonBlocking, WorkerGuard};
+use tracing_appender::rolling::{Builder, RollingFileAppender, Rotation};
+use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{EnvFilter, fmt};
@@ -17,16 +18,63 @@ pub const DEFAULT_FILTER: &str = "info,chzzk_shell=debug,chzzk_core=debug,chzzk_
 /// 보관하는 로그 파일 수.
 pub const MAX_LOG_FILES: usize = 7;
 
+/// 바꿔 끼울 수 있는 파일 쓰기 손잡이. 파일 층이 줄마다 지금 손잡이를 복제해 쓴다([`LogGuard::flush`]가 바꾼다).
+#[derive(Clone)]
+struct SwapWriter(Arc<RwLock<NonBlocking>>);
+
+impl<'a> MakeWriter<'a> for SwapWriter {
+    type Writer = NonBlocking;
+
+    fn make_writer(&'a self) -> Self::Writer {
+        self.0.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
 /// 로그 파일 쓰기 스레드의 guard. 앱이 살아 있는 동안 들고 있어야 밀린 로그가 버려지지 않는다.
-pub struct LogGuard(Mutex<Option<WorkerGuard>>);
+pub struct LogGuard {
+    guard: Mutex<Option<WorkerGuard>>,
+    writer: SwapWriter,
+    dir: PathBuf,
+}
 
 impl LogGuard {
     /// 밀린 로그를 파일에 쓰고 쓰기 스레드를 닫는다(`WorkerGuard`는 drop할 때만 flush한다). 뒤 로그는 버려진다.
     /// 소멸자가 돌지 않는 종료(Windows 업데이트 설치의 `std::process::exit(0)`) 직전에 부른다(worker.md 구현 중 변경 81).
     pub fn close(&self) {
-        let g = self.0.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let g = self.guard.lock().unwrap_or_else(|e| e.into_inner()).take();
         drop(g);
     }
+
+    /// 밀린 로그를 파일에 쓰고 **계속 쓴다**: 새 쓰기 스레드로 바꿔 끼운 뒤 옛 guard를 놓는다(놓을 때 옛 스레드가 밀린
+    /// 줄을 다 쓰고 끝난다). f6 끄기 요청 직전에 부른다: 요청이 실패하면 앱이 계속 돌므로 로그를 닫지 않는다(DC-F6.7).
+    /// 새 파일을 열지 못하면 [`LogGuard::close`]와 같다(밀린 줄은 쓰고 뒤 로그는 버려진다). 이미 닫혔으면 아무것도 하지 않는다.
+    pub fn flush(&self) {
+        let mut slot = self.guard.lock().unwrap_or_else(|e| e.into_inner());
+        if slot.is_none() {
+            return;
+        }
+        let old = match appender(&self.dir) {
+            Ok(a) => {
+                let (w, g) = tracing_appender::non_blocking(a);
+                *self.writer.0.write().unwrap_or_else(|e| e.into_inner()) = w;
+                slot.replace(g)
+            }
+            Err(_) => slot.take(),
+        };
+        drop(slot);
+        drop(old);
+    }
+}
+
+/// 로그 파일 appender(하루 단위, 7개).
+fn appender(dir: &Path) -> Result<RollingFileAppender, String> {
+    Builder::new()
+        .rotation(Rotation::DAILY)
+        .filename_prefix("chzzk-downloader")
+        .filename_suffix("log")
+        .max_log_files(MAX_LOG_FILES)
+        .build(dir)
+        .map_err(|e| e.to_string())
 }
 
 /// 전역 subscriber를 건다. 파일을 열지 못하면 stdout만(개발 빌드) 쓰고 `None`이다.
@@ -41,21 +89,18 @@ pub fn init_with(dir: &Path, stdout: bool) -> Option<LogGuard> {
     // 폴더가 없으면 appender가 오래된 파일 정리 중 오류를 찍는다.
     let file = std::fs::create_dir_all(dir)
         .map_err(|e| e.to_string())
-        .and_then(|()| {
-            Builder::new()
-                .rotation(Rotation::DAILY)
-                .filename_prefix("chzzk-downloader")
-                .filename_suffix("log")
-                .max_log_files(MAX_LOG_FILES)
-                .build(dir)
-                .map_err(|e| e.to_string())
-        });
+        .and_then(|()| appender(dir));
     let (file_layer, guard) = match file {
         Ok(appender) => {
             let (w, guard) = tracing_appender::non_blocking(appender);
+            let writer = SwapWriter(Arc::new(RwLock::new(w)));
             (
-                Some(fmt::layer().with_ansi(false).with_writer(w)),
-                Some(LogGuard(Mutex::new(Some(guard)))),
+                Some(fmt::layer().with_ansi(false).with_writer(writer.clone())),
+                Some(LogGuard {
+                    guard: Mutex::new(Some(guard)),
+                    writer,
+                    dir: dir.to_path_buf(),
+                }),
             )
         }
         Err(e) => {
@@ -202,6 +247,16 @@ mod tests {
         );
     }
 
+    /// `flush`는 밀린 줄을 파일에 쓰고 뒤 로그도 계속 쓴다(f6 끄기 요청 직전, DC-F6.7). `close` 뒤 `flush`는 아무것도 안 한다
+    #[test]
+    fn flush_writes_pending_lines_and_keeps_logging() {
+        let t = tempfile::tempdir().unwrap();
+        let o = spawn("flush", t.path());
+        let (stdout, stderr) = out(&o);
+        assert!(o.status.success(), "{stdout}{stderr}");
+        assert!(stdout.contains(ALIVE), "{stdout}{stderr}");
+    }
+
     /// 자식 진입점. `SCENARIO`가 없으면(보통 시험 실행) 바로 통과한다.
     #[test]
     fn child() {
@@ -224,6 +279,25 @@ mod tests {
                 assert!(!note.is_empty());
                 assert!(std::panic::catch_unwind(|| panic!("정적 패닉 메시지")).is_err());
                 guard.close();
+                println!("{ALIVE}");
+            }
+            "flush" => {
+                let log_dir = dir.join("log");
+                let guard = super::init(&log_dir).expect("로그 파일");
+                tracing::info!("flush-before-line");
+                guard.flush();
+                // guard를 놓지 않았는데 이미 파일에 있다
+                assert!(logs(&log_dir).contains("flush-before-line"));
+                tracing::info!("flush-after-line");
+                guard.flush();
+                assert!(
+                    logs(&log_dir).contains("flush-after-line"),
+                    "flush 뒤에도 쓴다"
+                );
+                guard.close();
+                tracing::info!("after-close-line");
+                guard.flush();
+                assert!(!logs(&log_dir).contains("after-close-line"));
                 println!("{ALIVE}");
             }
             "nolog" => {

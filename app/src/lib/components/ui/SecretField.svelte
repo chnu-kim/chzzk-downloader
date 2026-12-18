@@ -14,6 +14,8 @@
       placeholder?: string;
       name?: string;
       'aria-describedby'?: string;
+      /** 꼭 채워야 하는 칸(DC-18 ②): 필수 표시(`*`·네이티브 required) 없이 보조 기술에만 알린다 */
+      'aria-required'?: 'true';
       el?: HTMLInputElement | null;
     };
 
@@ -28,6 +30,7 @@
     placeholder,
     name,
     'aria-describedby': describedby,
+    'aria-required': ariaRequired,
     el = $bindable(null),
   }: Props = $props();
 
@@ -56,6 +59,7 @@
     aria-label={label}
     aria-labelledby={labelledby}
     aria-describedby={describedby}
+    aria-required={ariaRequired}
     aria-invalid={invalid ? 'true' : undefined}
     oninput={handleInput}
     oncompositionend={(e) => onchange?.(e.currentTarget.value)}

@@ -235,6 +235,9 @@ pub(crate) struct Job<'a> {
     /// 마무리에서 mp4에 넣을 태그의 재료. 첫 `resolve` 결과로 정한다(재조회로 바꾸지 않는다). `embed_metadata`가 꺼져
     /// 있거나 resolve 전에 마무리하는 끊긴 생방송이면 `None`이다.
     pub(crate) tags: Option<TagInput>,
+    /// 호출자가 방금 조회해 넘긴 첫 `resolve` 결과(`Chzzk::download_resolved`, core.md 구현 중 변경 88). 첫 조회 한 번만
+    /// 네트워크 대신 쓰고 비운다. 재조회(403 만료)는 늘 네트워크로 한다.
+    prefetched: Option<Resolved>,
 }
 
 impl Job<'_> {
@@ -288,6 +291,14 @@ impl Job<'_> {
     /// 연결 계열 실패는 빠른 재시도(조용히) 뒤 인내 모드로 기다린다. 홈 카드의 대화형 `Chzzk::resolve`는
     /// 이 경로를 타지 않는다(사용자가 30분을 기다리면 안 된다).
     async fn resolve(&mut self) -> Result<Resolved, Error> {
+        // 넘겨받은 결과는 같은 컨텐츠일 때만 쓴다(다르면 버리고 조회한다). 방식 확인은 조회한 결과와 같다
+        if let Some(r) = self
+            .prefetched
+            .take()
+            .filter(|r| r.content == self.req.content)
+        {
+            return self.check_kind(r);
+        }
         let policy = self.chzzk.config().retry;
         let mut quick = 0u32;
         let mut patience = Patience::default();
@@ -317,6 +328,11 @@ impl Job<'_> {
                 return Err(e);
             }
         };
+        self.check_kind(r)
+    }
+
+    /// 조회 결과의 방식이 요청과 같은지 본다(다르면 `PlaybackChanged`).
+    fn check_kind(&self, r: Resolved) -> Result<Resolved, Error> {
         let now = r.kind();
         if now != self.req.expected_kind {
             return Err(Error::PlaybackChanged {
@@ -350,6 +366,31 @@ impl Chzzk {
     pub async fn download(
         &self,
         req: DownloadRequest,
+        cancel: CancellationToken,
+        on_progress: &(dyn Fn(Progress) + Send + Sync),
+    ) -> Result<DownloadOutcome, Error> {
+        self.download_inner(req, None, cancel, on_progress).await
+    }
+
+    /// `download`와 같되, 호출자가 방금 같은 컨텐츠를 `resolve`한 결과를 첫 조회 대신 쓴다(core.md 구현 중 변경 88).
+    /// 셸의 예약 시작 판정이 채널을 얻으려 조회한 결과를 받기에 넘겨 시작 때 조회를 한 번으로 줄인다(app.md 구현 중
+    /// 변경 192). 결과는 메모리로만 넘기고 저장하지 않는다(서명 주소가 신선할 때, 수 초 안에 쓴다). `resolved.content`가
+    /// 요청과 다르면 버리고 조회한다. 방식 확인(`PlaybackChanged`)·재조회(403 만료)는 `download`와 같다.
+    pub async fn download_resolved(
+        &self,
+        req: DownloadRequest,
+        resolved: Resolved,
+        cancel: CancellationToken,
+        on_progress: &(dyn Fn(Progress) + Send + Sync),
+    ) -> Result<DownloadOutcome, Error> {
+        self.download_inner(req, Some(resolved), cancel, on_progress)
+            .await
+    }
+
+    async fn download_inner(
+        &self,
+        req: DownloadRequest,
+        prefetched: Option<Resolved>,
         cancel: CancellationToken,
         on_progress: &(dyn Fn(Progress) + Send + Sync),
     ) -> Result<DownloadOutcome, Error> {
@@ -390,6 +431,7 @@ impl Chzzk {
             refreshes: 0,
             keep_partial: false,
             tags: None,
+            prefetched,
         };
         let resumed_from = part.as_ref().map_or(0, PartFile::written);
         job.report.p.resumed_from = resumed_from;

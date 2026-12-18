@@ -38,6 +38,7 @@
   import Link from '../ui/Link.svelte';
   import Menu from '../ui/Menu.svelte';
   import Notice from '../ui/Notice.svelte';
+  import { keepSepWithPrev } from '../../format/display';
   import ProgressBar from '../ui/ProgressBar.svelte';
 
   interface Props {
@@ -189,11 +190,12 @@
 </script>
 
 {#snippet statusText(text: string)}
-  <span class="job-status num">{text}</span>
+  <!-- 조각 구분 가운뎃점을 앞 조각에 붙여 그린다(감길 때 줄 앞에 오지 않게, UI 개편 MG1) -->
+  <span class="job-status num">{keepSepWithPrev(text)}</span>
 {/snippet}
 
 <!-- 항목은 버튼이 아니라 키보드 이동 대상이다(roving tabindex: 위·아래·Space·Enter·Delete).
-     포커스 모드 role(listbox·grid)을 쓰지 않는다(ADR-0303, UI 개편 DC-59): 행 안에 버튼이 있어 listbox는 axe nested-interactive 위반이고,
+     포커스 모드 role(listbox·grid)을 쓰지 않는다(ADR-0071, UI 개편 DC-59): 행 안에 버튼이 있어 listbox는 axe nested-interactive 위반이고,
      grid는 2차원 방향키를 기대하게 하는데 열이 맞지 않는다. 탭 정지는 현재 행 + 그 행 안 단추들, ↑↓·Home·End는 행 안 단추에서도 이웃 행으로.
      비대화형 요소의 tabindex·keydown 경고는 그래서 끈다. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -273,7 +275,7 @@
   <!-- 동작 줄(DC-52): 오른쪽 끝부터 [⋯] → 나가기([취소]·[목록에서 지우기]) → 고정 동작 → 조건 동작(맨 왼쪽). 아이콘 없음(⑥).
        묶음 둘: 앞 묶음(조건 동작)과 끝 묶음(고정 동작 단추들 + 나가기·[⋯] 덩어리). 좁아서 줄을 바꾸면 앞 묶음째 위 줄에 남고
        끝 묶음이 아래 줄 오른쪽에 붙어, 같은 상태·같은 고정 동작 행끼리 고정 동작의 자리가 같다(T52.5). 끝 묶음 안은 앞에서부터
-       채우고, 나가기와 [⋯]은 한 덩어리라 [⋯]만 홀로 줄을 바꾸지 않는다(app.md 구현 중 변경 310 ②·311 ①) -->
+       채우고, 나가기와 [⋯]은 한 덩어리라 [⋯]만 홀로 줄을 바꾸지 않는다(app.md 구현 중 변경 179 ②·180 ①) -->
   {#snippet actionButton(a: JobAction)}
     <Button
       variant="ghost"
@@ -420,7 +422,7 @@
     min-height: var(--control-h-sm);
   }
   /* 묶음·덩어리는 각자 안에서도 줄을 바꾼다(아주 크게 320: 단추 하나가 줄 폭보다 길 때, .fit-row가 라벨 감김을 맡는다).
-     끝 묶음은 고정 동작 단추와 나가기·[⋯] 덩어리를 앞에서부터 채운다(구현 중 변경 311 ①) */
+     끝 묶음은 고정 동작 단추와 나가기·[⋯] 덩어리를 앞에서부터 채운다(구현 중 변경 180 ①) */
   .job-actions-lead,
   .job-actions-end,
   .job-actions-tail {

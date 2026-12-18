@@ -1,7 +1,7 @@
 // 보고 글(§9 "문제 보고용 정보 복사")은 이 파일의 빌더 하나가 만든다(DC-F1.12·DC-F3.9, content.md §15.4).
 // 줄 순서: `kind` → `app`·`os`·`webview` → 종류별 줄 → `time`. 비밀 값은 들어가지 않는다
 // (AppError.message는 코어 불변식상 비밀이 없다). 오류 보고에는 경로가 들어갈 수 있어 복사 때 토스트로 알린다.
-import type { AppError, AppInfo, JobDto, JobStatus, SettingsDto, UpdateInfoDto } from './bindings';
+import type { AppError, AppInfo, CrashExitDto, JobDto, JobStatus, SettingsDto, UpdateInfoDto } from './bindings';
 import { t } from './copy/ko';
 import { toasts } from './stores/toast.svelte';
 import type { CheckState } from './stores/update.svelte';
@@ -45,13 +45,13 @@ export function reportHasPath(err: AppError): boolean {
 /**
  * 사용자 제스처(버튼 클릭) 안에서 부른다. 복사에 성공하면 `true`: 성공 피드백은 누른 단추의 라벨 전환이고 토스트는 없다
  * (DC-16, `copyFeedback.svelte.ts`). 경로가 들어 있다는 경고(`toast.reportHasPath`)는 성공 피드백과 다른 사건이라 토스트로 남는다(DC-F3.2).
- * 실패하면 `toast.copyFailed`(danger)를 띄우고 `false`
+ * 실패하면 `toast.copyFailed.report`(danger, 대상 종류별 키 DC-62)를 띄우고 `false`
  */
 export async function copyReport(err: AppError, info: AppInfo | null): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(buildErrorReport(err, info));
   } catch {
-    toasts.push(t('toast.copyFailed'), 'danger');
+    toasts.push(t('toast.copyFailed.report'), 'danger');
     return false;
   }
   if (reportHasPath(err)) toasts.push(t('toast.reportHasPath'), 'info');
@@ -140,10 +140,8 @@ const JOB_STATUS_ORDER: Record<JobStatus, true> = {
 // `panickedAt`(패닉 시각) 또는 `detectedAt`(`unknown`은 끝난 시각을 몰라 다음 실행이 감지한 시각, 사양 보충 S-12),
 // `location`(정규화한 패닉 위치). payload·로그·덤프·실행 ID는 싣지 않는다.
 
-/** 크래시 기록 중 보고에 싣는 필드. 시각은 unix 초(셸 기록과 같다). 셸 `CrashExit`의 JSON 모양을 따른다 */
-export type CrashReportInput =
-  | { exit: 'panic'; panickedAt: number; location: string | null }
-  | { exit: 'unknown'; detectedAt: number };
+/** 크래시 기록 중 보고에 싣는 필드. 시각은 unix 초(셸 기록과 같다). `AppInfo.crashNotice.crash`(셸 `CrashExitDto`) 그대로다 */
+export type CrashReportInput = CrashExitDto;
 
 /**
  * 셸 `normalize_panic_location`(crates/shell/src/crash.rs)이 내는 값 + `:<줄>`의 모양(DC-F1.6).
@@ -183,6 +181,17 @@ export const CRASH_LINE_COUNT = 3;
  */
 export function buildCrashReport(crash: CrashReportInput, info: AppInfo | null, now = new Date()): string {
   return buildReport('crash', info, crashLines(crash), now);
+}
+
+/** B6 [문제 보고용 정보 복사]. 성공하면 `true`(라벨 전환, 토스트 없음, DC-F1.7), 실패하면 `toast.copyFailed.report`(danger, DC-62)와 `false` */
+export async function copyCrashReport(crash: CrashReportInput, info: AppInfo | null): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(buildCrashReport(crash, info));
+    return true;
+  } catch {
+    toasts.push(t('toast.copyFailed.report'), 'danger');
+    return false;
+  }
 }
 
 /** 진단 본문이 읽는 값. 모두 이미 가진 앱 정보·스토어 값이다(네트워크·command 없음, DC-F3.3 R13) */
@@ -283,13 +292,22 @@ export function buildAboutReport(input: AboutReportInput, now = new Date()): str
   return lines.map((l, i) => (i === locationAt ? l : aboutSafe(l))).join('\n');
 }
 
-/** 복사에 성공하면 `true`(성공 피드백은 단추 라벨 전환, 토스트 없음). 실패하면 `toast.copyFailed`(danger)와 `false` */
+/**
+ * 빌더 출력의 마지막 `time` 줄만 `now`로 바꾼다: `stampReportTime(buildAboutReport(x, a), b) === buildAboutReport(x, b)`.
+ * 미리 보기 블록이 시각을 고정한 본문으로 바뀜을 가린 뒤 시각만 찍는 데 쓴다(F3-M4 리뷰 D1)
+ */
+export function stampReportTime(report: string, now: Date): string {
+  const at = report.lastIndexOf('\ntime: ');
+  return `${report.slice(0, at)}\ntime: ${now.toISOString()}`;
+}
+
+/** 복사에 성공하면 `true`(성공 피드백은 단추 라벨 전환, 토스트 없음). 실패하면 `toast.copyFailed.about`(danger, DC-62)와 `false` */
 export async function copyAboutReport(input: AboutReportInput): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(buildAboutReport(input));
     return true;
   } catch {
-    toasts.push(t('toast.copyFailed'), 'danger');
+    toasts.push(t('toast.copyFailed.about'), 'danger');
     return false;
   }
 }

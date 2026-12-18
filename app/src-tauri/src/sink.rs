@@ -10,14 +10,14 @@
 use chzzk_shell::ErrorCode;
 use chzzk_shell::EventSink;
 use chzzk_shell::consts::NOTIFY_BATCH_MS;
-use chzzk_shell::dto::{JobEvent, JobStatus};
+use chzzk_shell::dto::{CompletionBatchDto, JobEvent, JobStatus};
 use chzzk_shell::notify::{
     NOTIFY_COMPLETED_TITLE, NOTIFY_FAILED_TITLE, NOTIFY_STALLED_TITLE, NotifyPrefs,
-    escape_linux_markup, many_body, notify_title_text, switch_of,
+    clean_display_text, escape_linux_markup, many_body, notify_title_text, switch_of,
 };
 use std::time::Duration;
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager, Runtime, UserAttentionType};
+use tauri::{AppHandle, Emitter, Manager, Runtime, UserAttentionType};
 use tauri_plugin_notification::NotificationExt;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
@@ -54,7 +54,8 @@ impl Notice {
 pub type Toast = (&'static str, String);
 
 /// 한 묶음 창에 모인 알릴 일을 알림으로 만든다. 완료·실패·멈춤은 따로 묶어 각각 한 건이다(섞이면 이 순서로 최대
-/// 세 건). 본문은 정리·절단한 영상 제목뿐이고, 둘 이상이면 "{첫 제목} 외 {n}개"다(D38).
+/// 세 건). 본문은 영상 제목뿐이고, 둘 이상이면 "{첫 제목} 외 {n}개"다(D38). 한 건 본문은 정리만 하고 자르지 않는다
+/// (OS가 뒤쪽을 자른다, UI 개편 DC-63 ⑥). 묶음은 개수 조각이 OS 절단에 잘리지 않게 첫 제목만 `NOTIFY_TITLE_MAX_GRAPHEMES`로 자른다.
 /// `prefs`가 끈 종류(제목이 따르는 스위치, 셸 표)는 내지 않고 "외 n개"에도 세지 않는다(DC-F4.9). 표에 없는 제목은 내지 않는다.
 pub fn plan(notices: &[Notice], prefs: NotifyPrefs) -> Vec<Toast> {
     let mut out = Vec::new();
@@ -66,16 +67,16 @@ pub fn plan(notices: &[Notice], prefs: NotifyPrefs) -> Vec<Toast> {
         if !switch_of(title).is_some_and(|s| prefs.allows(s)) {
             continue;
         }
-        let t: Vec<String> = notices
+        let t: Vec<&str> = notices
             .iter()
             .map(Notice::parts)
             .filter(|(k, _)| *k == kind)
-            .map(|(_, text)| notify_title_text(text))
+            .map(|(_, text)| text)
             .collect();
         match t.as_slice() {
             [] => {}
-            [one] => out.push((title, one.clone())),
-            [first, ..] => out.push((title, many_body(first, t.len() - 1))),
+            [one] => out.push((title, clean_display_text(one).trim().to_string())),
+            [first, ..] => out.push((title, many_body(&notify_title_text(first), t.len() - 1))),
         }
     }
     out
@@ -113,15 +114,20 @@ pub async fn next_batch(
     Some((batch, prefs()))
 }
 
-/// 묶음 하나로 할 일: 주의 요청(작업 표시줄·Dock)을 할지와 OS 알림 목록.
+/// 묶음 하나로 할 일: 주의 요청(작업 표시줄·Dock)을 할지, OS 알림 목록, 앱 안에서 알릴 완료(포커스가 있을 때).
 #[derive(Debug, PartialEq, Eq)]
 pub struct Dispatch {
     pub attention: bool,
     pub toasts: Vec<Toast>,
+    /// 창에 포커스가 있어 앱 안(토스트 또는 홈의 라이브 영역 한 줄)으로 알릴 완료. 완료가 없으면 `None`
+    pub in_app: Option<CompletionBatchDto>,
 }
 
-/// 묶음 하나의 판정. 창 조건(`should_notify`)이 거짓이면 아무것도 하지 않고, 참이면 켠 종류의 알림을 내며
-/// 나가는 알림이 한 건 이상일 때만 주의 요청을 묶음당 1회 한다(DC-F4.2).
+/// 묶음 하나의 판정(UI 개편 DC-63 ①: 갈래 판정은 묶음 창이 닫히는 순간 한 번, 셸 한 주체).
+/// 창 조건(`should_notify`)이 참(포커스 없음)이면 켠 종류의 OS 알림을 내며 나가는 알림이 한 건 이상일 때만 주의 요청을
+/// 묶음당 1회 한다(DC-F4.2). 거짓이고 main 창이 있으면(포커스 있음) 완료만 앱 안 갈래로 넘긴다(스위치와 무관, DC-F4.3).
+/// 그래서 같은 완료가 두 갈래에 나오지 않고, 갈래 0은 (포커스 없음 ∧ '완료' 끔)일 때와 창이 없을 때뿐이다.
+/// 실패·멈춤은 포커스가 있으면 목록의 오류 줄로 충분하다.
 pub fn dispatch(
     batch: &[Notice],
     prefs: NotifyPrefs,
@@ -129,15 +135,31 @@ pub fn dispatch(
     focused: Option<bool>,
 ) -> Dispatch {
     if !should_notify(has_main, focused) {
+        let done: Vec<&str> = batch
+            .iter()
+            .filter_map(|n| match n {
+                Notice::Completed(t) => Some(t.as_str()),
+                _ => None,
+            })
+            .collect();
+        let in_app = match (has_main, done.first()) {
+            (true, Some(first)) => Some(CompletionBatchDto {
+                count: done.len() as u32,
+                title: clean_display_text(first).trim().to_string(),
+            }),
+            _ => None,
+        };
         return Dispatch {
             attention: false,
             toasts: Vec::new(),
+            in_app,
         };
     }
     let toasts = plan(batch, prefs);
     Dispatch {
         attention: !toasts.is_empty(),
         toasts,
+        in_app: None,
     }
 }
 
@@ -229,6 +251,11 @@ pub fn spawn_notifier<R: Runtime>(app: AppHandle<R>, mut rx: UnboundedReceiver<N
             let focused = w.as_ref().and_then(|w| w.is_focused().ok());
             let d = dispatch(&batch, prefs, w.is_some(), focused);
             let Some(w) = w else { continue };
+            if let Some(c) = &d.in_app
+                && let Err(e) = w.emit(crate::COMPLETION_BATCH, c)
+            {
+                tracing::warn!(error = %e, "completion-batch를 보내지 못함");
+            }
             if d.attention
                 && let Err(e) = w.request_user_attention(Some(UserAttentionType::Informational))
             {
@@ -258,6 +285,7 @@ mod tests {
 
     fn job(status: JobStatus) -> JobDto {
         JobDto {
+            scheduled_at: None,
             id: JobId(1),
             url: "https://chzzk.naver.com/video/1".into(),
             title: "제목".into(),
@@ -433,16 +461,105 @@ mod tests {
         );
     }
 
+    // UI 개편 DC-63 ⑥ T63.7: 한 건 본문은 정리만(앱이 자르지 않음, OS가 자른다), 묶음은 첫 제목만 잘라 개수 조각을 끝에 남긴다
     #[test]
-    fn body_is_cleaned_clipped_and_has_no_app_name() {
+    fn single_body_is_cleaned_not_clipped_batch_clips_first_title_only() {
         let long = format!("\u{202E}{}", "제".repeat(80));
         for (title, body) in plan_on(&[done(&long), fail(&long)]) {
             assert!(!title.contains("치지직"), "{title}");
             assert!(!body.contains('\u{202E}'), "{body}");
-            assert!(chzzk_shell::notify::grapheme_count(&body) <= 40, "{body}");
-            assert!(body.ends_with('…'), "{body}");
+            assert_eq!(chzzk_shell::notify::grapheme_count(&body), 80, "{body}");
+            assert!(!body.contains('…'), "{body}");
             assert!(!body.contains('\'') && !body.contains('‘'), "{body}");
         }
+        // 묶음 셋: 80자소 첫 제목은 40자소로 잘리고 끝 조각은 개수 자리다
+        let batch = [done(&long), done("둘"), done("셋")];
+        let [(_, body)] = plan_on(&batch).try_into().unwrap();
+        assert!(body.ends_with(" 외 2개"), "{body}");
+        let first = body.trim_end_matches(" 외 2개");
+        assert_eq!(chzzk_shell::notify::grapheme_count(first), 40, "{first}");
+        assert!(first.ends_with('…'), "{first}");
+    }
+
+    // UI 개편 DC-63 ① T63.6: 묶음 하나에 갈래 ≤ 1(포커스 × '완료' 스위치 4조합). 포커스 있음 → 앱 안 하나(스위치 무관),
+    // 포커스 없음 → OS 알림(켬) 또는 0(끔). 같은 완료가 두 갈래에 나오지 않는다
+    #[test]
+    fn one_branch_per_batch() {
+        let batch = [done("가"), fail("나"), done("다")];
+        for completed in [true, false] {
+            let p = prefs(completed, true);
+            let focused = dispatch(&batch, p, true, Some(true));
+            assert!(focused.toasts.is_empty() && !focused.attention);
+            assert_eq!(
+                focused.in_app,
+                Some(CompletionBatchDto {
+                    count: 2,
+                    title: "가".into()
+                })
+            );
+            let away = dispatch(&batch, p, true, Some(false));
+            assert_eq!(away.in_app, None);
+            let os_done = away
+                .toasts
+                .iter()
+                .filter(|(t, _)| *t == NOTIFY_COMPLETED_TITLE)
+                .count();
+            assert_eq!(os_done, usize::from(completed), "완료 켬={completed}");
+        }
+        // 완료가 없는 묶음은 포커스가 있어도 앱 안 갈래가 없다(실패는 목록의 오류 줄)
+        assert_eq!(
+            dispatch(&[fail("나")], NotifyPrefs::ALL_ON, true, Some(true)).in_app,
+            None
+        );
+        // 창이 없으면 어떤 갈래도 없다
+        let none = dispatch(&batch, NotifyPrefs::ALL_ON, false, None);
+        assert!(none.in_app.is_none() && none.toasts.is_empty());
+    }
+
+    // UI 개편 DC-63 ①④ T63.1·T63.2·T63.4: 묶음 창 안 완료 셋은 묶음 하나(앱 안 갈래 하나, 개수 3)이고, 포커스는 창이
+    // 닫힐 때 한 번만 읽는다(창 안에서 포커스가 바뀌어도 갈래는 하나). 창이 닫힌 뒤의 넷째는 새 묶음이다.
+    // 포커스 없이 끝난 묶음은 OS 알림이고, 뒤에 포커스를 얻어도 앱 안 갈래가 다시 생기지 않는다(③: dispatch는 묶음당 한 번).
+    #[tokio::test]
+    async fn batch_window_reads_focus_once() {
+        use std::sync::{Arc, Mutex};
+        let (n, mut rx) = Notifier::new();
+        n.push(done("가"));
+        n.push(done("나"));
+        n.push(done("다"));
+        let (batch, p) = next_batch(&mut rx, Duration::from_millis(30), || NotifyPrefs::ALL_ON)
+            .await
+            .unwrap();
+        assert_eq!(batch.len(), 3);
+        // 포커스 시계: 창 안에서 잃었다 얻은 것과 무관하게 창 끝 값 하나로 판정한다
+        let reads = Arc::new(Mutex::new(0usize));
+        let focus_at_end = |v: bool| {
+            *reads.lock().unwrap() += 1;
+            Some(v)
+        };
+        for end in [true, false] {
+            let d = dispatch(&batch, p, true, focus_at_end(end));
+            let branches = usize::from(d.in_app.is_some()) + usize::from(!d.toasts.is_empty());
+            assert_eq!(branches, 1, "창 끝 포커스={end}");
+            if end {
+                assert_eq!(
+                    d.in_app,
+                    Some(CompletionBatchDto {
+                        count: 3,
+                        title: "가".into()
+                    })
+                );
+            }
+        }
+        assert_eq!(*reads.lock().unwrap(), 2);
+        // 창이 닫힌 뒤의 완료는 새 묶음(앱 안 토스트 1 더)
+        n.push(done("라"));
+        let (b2, _) = next_batch(&mut rx, Duration::from_millis(30), || NotifyPrefs::ALL_ON)
+            .await
+            .unwrap();
+        assert_eq!(b2, vec![done("라")]);
+        // '완료' 끔 + 포커스 없음만 갈래 0
+        let off = dispatch(&batch, prefs(false, true), true, Some(false));
+        assert!(off.in_app.is_none() && off.toasts.is_empty() && !off.attention);
     }
 
     #[test]
@@ -527,7 +644,8 @@ mod tests {
             d,
             Dispatch {
                 attention: false,
-                toasts: vec![]
+                toasts: vec![],
+                in_app: None,
             }
         );
         // 둘 다 끔 → 어떤 묶음도 0·0
@@ -554,6 +672,8 @@ mod tests {
         for (has_main, focused) in [(true, Some(true)), (false, None)] {
             let d = dispatch(&mixed, NotifyPrefs::ALL_ON, has_main, focused);
             assert!(!d.attention && d.toasts.is_empty());
+            // 포커스가 있으면 완료는 앱 안 갈래 하나(DC-63)
+            assert_eq!(d.in_app.is_some(), has_main);
         }
     }
 

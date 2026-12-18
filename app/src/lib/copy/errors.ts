@@ -84,6 +84,7 @@ export interface ErrorCopy {
  */
 const HELP_TOPIC = {
   editors: 'help.editors.title',
+  engine: 'help.engine.title',
   // 관리자에게 보내는 오류 갈래와 로그인 거부 네 화면의 다음 행동(UI 개편 DC-27): 같은 화면 안 L2 링크
   report: 'help.report.title',
   'login-denied': 'help.loginDenied.title',

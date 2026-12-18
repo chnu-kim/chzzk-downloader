@@ -925,3 +925,24 @@ fn huge_free_after_moov_is_not_absorbed() {
         [(i64::from(CHUNK_OFFSET) + delta) as u64]
     );
 }
+
+/// 제목 태그 끝 = 파일 이름 끝 = 카드 구간 줄 끝(UI 개편 DC-42, 공유 벡터). 길이는 `meta.duration_secs`에서 온다
+#[test]
+fn tags_name_range_end_matches_shared_vectors() {
+    let v: serde_json::Value =
+        serde_json::from_str(include_str!("../../testdata/range-name-end-vectors.json")).unwrap();
+    let rows = v["rows"].as_array().unwrap();
+    assert!(rows.len() >= 6);
+    for row in rows {
+        let d = row["durationSecs"].as_f64();
+        let mut i = input(ContentKind::Video, |m| m.duration_secs = d);
+        i.range = Some(TimeRange {
+            start_ms: row["startMs"].as_u64().unwrap(),
+            end_ms: row["endMs"].as_u64(),
+        });
+        let want = format!("제목{}", row["suffix"].as_str().unwrap());
+        assert_eq!(i.tags().name.as_deref(), Some(want.as_str()), "{row}");
+        // 요청 범위는 그대로다(A21)
+        assert_eq!(i.range.unwrap().end_ms, row["endMs"].as_u64());
+    }
+}

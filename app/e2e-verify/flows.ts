@@ -151,7 +151,10 @@ const relative = (clockAt: (now: number) => number = () => Date.now(), focusSel?
       page.evaluate(
         ([src, flags]) => {
           const re = new RegExp(src, flags);
+          // 상주 라이브 영역(LiveAnnouncer)은 이미 읽은 문장을 담아 둘 뿐 화면의 시각 표기가 아니다: 표본에서 뺀다.
+          // 합치기 전에는 흐름 점검이 낭독 프레임보다 먼저 돌아 비어 있었고, 제목 메뉴 점검(M17h)이 앞에 들어오며 채워졌다
           return [...document.querySelectorAll('body *')]
+            .filter((e) => !e.closest('[data-live-announcer]'))
             .filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && re.test(n.textContent ?? '')))
             .map((e) => ({ sel: window.__vf.sel(e), text: e.textContent?.trim() ?? '' }));
         },
@@ -187,7 +190,7 @@ const bannerResume: Flow = {
 export const FLOWS: Record<string, Flow> = {
   'x-flow-restore': restore,
   // home-recent(T05.3이 적은 장면)는 빠졌다: 최근 영상 둘째 줄은 방송 날짜 절대 표기(recentSecondLine, now와 무관)라 떠 있는 시각 표기가 없다.
-  // 표본 0을 time/no-sample이 19조건 모두에서 보였다(M5 리뷰 4, app.md 구현 중 변경 157 ⑤)
+  // 표본 0을 time/no-sample이 19조건 모두에서 보였다(M5 리뷰 4, app.md 구현 중 변경 161 ⑤)
   'settings-account': relative(() => CLOCK_START_MS, '[data-settings-root] button'),
   // 툴바 오프라인 글자(유예 끝 = 미래 시각)는 해가 바뀔 때 연도 표기가 빠진다: 해 마지막 날 자정 전 시계로 그 글자만 표본으로 삼는다
   'x-offline': relative(() => CLOCK_YEAR_END_MS, 'header [data-account-button]', /까지 사용 가능/),

@@ -171,6 +171,16 @@ export const ICONS = {
     'm7 22-4-4 4-4',
     'M21 13v1a4 4 0 0 1-4 4H3',
   ] },
+  'volume-2': { set: 'lucide', name: 'volume-2', version: '1.48.0', paths: [
+    'M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z',
+    'M16 9a5 5 0 0 1 0 6',
+    'M19.364 18.364a9 9 0 0 0 0-12.728',
+  ] },
+  'volume-x': { set: 'lucide', name: 'volume-x', version: '1.48.0', paths: [
+    'M11 4.702a.7.7 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.7.7 0 0 0 11 19.298z',
+    'm16.5 14.5 5-5',
+    'm16.5 9.5 5 5',
+  ] },
 } as const satisfies Record<string, IconDef>;
 
 export type IconName = keyof typeof ICONS;

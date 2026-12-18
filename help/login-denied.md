@@ -14,6 +14,6 @@
 
 다른 계정으로 로그인하려면 네이버에서 먼저 로그아웃하세요.
 
-### 관리자 연락처 {#login-denied-contact}
+## 관리자 연락처 {#login-denied-contact}
 
 관리자에게는 [chanuuuu@naver.com](mailto:chanuuuu@naver.com)으로 메일을 보내세요. 채널 이름만 적으면 됩니다.

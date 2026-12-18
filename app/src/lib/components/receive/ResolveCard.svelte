@@ -7,6 +7,9 @@
   // 일반 VOD·클립은 지금처럼 "미리보기" 섹션(WatchPanel)이 있다(RE14).
   // 영역(region)의 이름은 영상 제목이다(h3). 머리 h2는 섹션 제목 급의 `card.title`.
   // 카드와 `.main` 사이 어떤 조상에도 overflow를 두지 않는다: 바닥 줄(.card-footer)이 sticky라서다.
+  // 바닥 줄(DC-34·DC-36): [취소] 다음 [받기]. [받기]가 이유 있는 비활성이면 바닥 줄 시작 쪽에 그 이유 한 줄(FOOTER_REASON_ID)을 두고
+  // 막힌 바닥 줄 단추가 그 id를 가리킨다. 소유권으로 막힌 카드(DC-39)는 소유권 알림을 메타 줄 바로 아래에 두고 받기 전용 입력을 disabled로
+  // (값 유지, 충돌 검사 생략) 둔다. 미리보기·구간 편집의 게이트 거부는 카드의 소유권 상태를 갱신한다(deniedOwnership).
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import * as api from '../../api';
   import type { AppError, OutputCheck, ResolvedDto, TimeRangeDto } from '../../bindings';
@@ -20,6 +23,7 @@
   import {
     BLOCK_REASON_ID,
     CHECK_ERROR_ID,
+    FOOTER_REASON_ID,
     CHECK_DEBOUNCE_MS,
     DEFAULT_CHOICES,
     askFolderBeforeDownload,
@@ -30,6 +34,9 @@
     canDownload,
     checkKey,
     downloadBlock,
+    footerReasonText,
+    ownershipBlocks,
+    pathFileName,
     kindTone,
     metaParts,
     notices,
@@ -46,6 +53,7 @@
   import { resolver } from '../../stores/resolve.svelte';
   import { settings } from '../../stores/settings.svelte';
   import { modKey, ui } from '../../stores/ui.svelte';
+  import { settleCut } from '../../stickyBars';
   import OverwriteDialog from '../app/OverwriteDialog.svelte';
   import Badge from '../ui/Badge.svelte';
   import Button from '../ui/Button.svelte';
@@ -75,6 +83,35 @@
   }
 
   let { view, onclose, onadded, onaction, onshowjob }: Props = $props();
+
+  /**
+   * 미리보기·구간 편집의 게이트 거부(notOwnContent·ownershipUnknown)로 알게 된 소유권(DC-39). 불러올 때의 판정보다 앞선다.
+   * 카드는 불러올 때마다 새로 만들어져(부모 {#key}) 다음 영상으로 넘어가지 않는다
+   */
+  let deniedOwnership: 'notOwn' | 'unknown' | null = $state(null);
+  const ownership = $derived(deniedOwnership ?? view.ownership);
+  /** 소유권 알림 제목(바닥 줄 이유가 그대로 쓴다) */
+  let ownershipTitle: string | null = $state(null);
+  async function denied(code: AppError['code']) {
+    if (code === 'notOwnContent') deniedOwnership = 'notOwn';
+    else if (code === 'ownershipUnknown') deniedOwnership = 'unknown';
+    else return;
+    // 미리보기 섹션이 사라지며 그 안에 있던 포커스([영상 보기]·줄 머리)가 body로 떨어지면 새로 생긴 소유권 알림으로 옮긴다
+    // (그 알림의 첫 동작, 없으면 카드 제목. M7 리뷰 D4). 편집 화면이 열려 있으면 그 층이 포커스를 쥐고 있어 건드리지 않는다
+    await tick();
+    const a = document.activeElement;
+    if (editorOpen || (a && a !== document.body && a.isConnected)) return;
+    const card = titleEl?.closest<HTMLElement>('.card');
+    const target = card?.querySelector<HTMLElement>('.ownership button:not([disabled]), .ownership a[href]') ?? titleEl;
+    target?.focus();
+  }
+  /**
+   * 소유권이 다시 허락됐다(M7 리뷰 D5): 편집 화면의 미리보기가 열렸거나, 소유권 알림 [다시 불러오기]의 판정이 불러올 때와 같다(`same`).
+   * 거부로 갱신한 막힘을 풀어 불러올 때의 판정으로 돌아간다(미리보기 섹션이 다시 생기고 게이트가 다시 판정한다, 리뷰 M3 D8과 같은 뜻)
+   */
+  function allowed() {
+    deniedOwnership = null;
+  }
 
   // 카드는 불러올 때마다 새로 만들어지므로(부모가 {#key}) 처음 값만 쓴다.
   const initial = untrack(() => ({
@@ -131,10 +168,12 @@
    * tone이 아니라 재생 방식으로 판정한다(클립은 재생 방식과 무관하게 tone이 clip이다)
    */
   const watchable = $derived(
-    (view.playbackKind === 'progressive' || view.playbackKind === 'liveRewindHls') && view.ownership !== 'notOwn' && view.ownership !== 'unknown',
+    (view.playbackKind === 'progressive' || view.playbackKind === 'liveRewindHls') && !ownershipBlocks(ownership),
   );
   /** 구간은 받을 수 있는 빠른 다시보기에서만 고른다(R3·PS15: 그 밖의 카드에는 구간 줄이 없다) */
   const rangeApplies = $derived(tone === 'rewind' && watchable);
+  /** 소유권으로 막힌 빠른 다시보기도 구간 줄은 숨기지 않고 꺼진 채 보인다(DC-39, README D67). 그때 구간은 늘 null(전체)이다 */
+  const rangeShown = $derived(tone === 'rewind' && (view.playbackKind === 'liveRewindHls' || watchable));
   const range = $derived(rangeApplies ? applied : null);
   const key = $derived(checkKey(folder, fileName, quality?.id ?? '', range));
   /** 화질 행 "약 N GB"의 길이: 칸이 파싱될 때만 구간 기준(조용한 미리보기) */
@@ -145,12 +184,12 @@
   const askOnce = $derived(askHeld != null && folder === askHeld && askHeld !== defaultFolder);
   const ready = $derived(
     !!quality &&
-      canDownload({ fileName, check, checkedKey, currentKey: key, busy, ownership: view.ownership, choices }),
+      canDownload({ fileName, check, checkedKey, currentKey: key, busy, ownership, choices }),
   );
   /** 이 검사 결과가 지금 입력의 것인가(낡은 결과의 충돌 안내·사유를 보이지 않는다) */
   const fresh = $derived(check != null && checkedKey === key);
   /** [받기]를 막는 사유(없으면 null). 사유가 있으면 그 문장 요소를 aria-describedby로 잇는다 */
-  const blocked = $derived(downloadBlock({ ownership: view.ownership, fileName, check: fresh ? check : null, choices }));
+  const blocked = $derived(downloadBlock({ ownership, fileName, check: fresh ? check : null, choices }));
   /**
    * 막힌 [받기]가 가리킬 이유 요소 id(T13.4): 사유가 있으면 그 문장, 사유 없이 검사가 실패해 못 받으면 보이는 오류 Notice.
    * 남는 것은 검사가 돌아오기 전(디바운스·응답 대기)과 큐에 넣는 중의 잠깐뿐이다(구현 중 변경 153, 문구 작업 C-13-1에 넘김)
@@ -178,6 +217,12 @@
         })
       : null,
   );
+  /** 바닥 줄 이유 글(DC-34): 막힌 동안만. 막힌 바닥 줄 단추([받기])의 aria-describedby는 이 글 하나다 */
+  const footerReason = $derived(
+    reasonId == null || ready
+      ? null
+      : footerReasonText(blocked, { ownership: ownershipTitle, checkError: reasonId === CHECK_ERROR_ID ? (errCopy?.title ?? null) : null }),
+  );
   // 카드 안 Notice는 닫기 수단이 없다(35-R2, DC-35): [닫기](close)는 카드 바닥 줄이 맡아 그리지 않고 나머지는 모두 그린다(35-R1).
   // [다시 불러오기](recheck)의 실패 글은 단추 바로 뒤 결과 자리다(DF-15). 막힌 카드면 OwnershipNotice가 같은 결과 자리를 갖는다
   // 카드 오류 알림 [문제 보고용 정보 복사]의 라벨 상태. 보이는 오류가 바뀌면 곧바로 되돌린다(새 알림의 단추가 '복사했어요'로 나오지 않게)
@@ -198,7 +243,7 @@
         ...(a === 'recheck'
           ? {
               loading: resolver.rechecking,
-              status: view.ownership === 'notOwn' || view.ownership === 'unknown' ? null : recheckStatus(resolver.recheckFailure),
+              status: ownershipBlocks(ownership) ? null : recheckStatus(resolver.recheckFailure),
             }
           : {}),
         onclick: () => onErrorAction(a),
@@ -224,13 +269,13 @@
   }
 
   /** 소유권으로 막힌 카드: 생방송 안내("받기를 누르면 녹화가 시작돼요")가 막힘 안내와 반대 말을 하지 않게 그리지 않는다 */
-  const ownershipBlocked = $derived(view.ownership === 'notOwn' || view.ownership === 'unknown');
+  const ownershipBlocked = $derived(ownershipBlocks(ownership));
 
   /** 카드 안 경고가 하나라도 있는가(없으면 간격도 두지 않는다) */
   const hasWarnings = $derived.by(() => {
     const n = fresh && check ? notices(check, choices) : null;
     const conflict = !!n && (n.duplicate || n.exists || n.partialSame != null || n.partialOther || n.partialRecording);
-    return conflict || view.ownership === 'notOwn' || view.ownership === 'unknown' || view.ownership === 'adminOverride' || !!shownError;
+    return conflict || !!shownError;
   });
   // 가장 최근에 요청한 열쇠. 늦게 온 결과는 이것과 다르면 버린다.
   let latestKey = '';
@@ -243,7 +288,8 @@
     const r = range;
     void recheck;
     latestKey = k;
-    if (!q || !name.trim()) {
+    // 소유권으로 막힌 카드는 충돌 검사를 하지 않는다(DC-39: 받을 수 없는 이름의 충돌 안내는 뜻이 없다)
+    if (!q || !name.trim() || ownershipBlocks(ownership)) {
       check = null;
       checkedKey = null;
       return;
@@ -258,7 +304,7 @@
           content: view.content,
           qualityId: q.id,
           expectedKind: view.playbackKind,
-          ...(r ? { range: r } : {}),
+          ...(r ? { range: r, durationSecs: view.meta.durationSecs } : {}),
         });
         if (latestKey !== k) return;
         check = c;
@@ -276,10 +322,33 @@
   });
 
   onMount(() => {
-    // 불러오기가 끝나면 카드 제목으로 포커스(patterns.md §9 F-6)
-    titleEl?.focus();
+    // 불러오기가 끝나면 카드 제목으로 포커스(patterns.md §9 F-6). 스크롤은 아래 정렬이 정한다
+    titleEl?.focus({ preventScroll: true });
+    // 고정 줄 예산(stickyBars)이 새 바닥 줄을 잰 다음 그리기 뒤에 맞춘다(그 사이 고정이 풀릴 수 있다)
+    requestAnimationFrame(() => requestAnimationFrame(alignCardTop));
     announcer.say(t('a11y.resolved', { title: view.meta.title }));
   });
+
+  /**
+   * 카드를 열면(DC-34) 주소 줄이 위에 붙어 있으면 카드 위변을 주소 줄 바로 밑(카드 자리 위 여백만큼)에 맞추고, 고정이 풀려 있으면 스크롤 0으로 둔다
+   * (풀린 상태에서는 주소 줄이 흐름 안에 있어 맨 위에서 둘 다 보인다)
+   */
+  function alignCardTop() {
+    const card = titleEl?.closest<HTMLElement>('.card');
+    const main = card?.closest<HTMLElement>('.main');
+    if (!card || !main) return;
+    // 그 사이 사용자가 포커스를 옮겼으면(입력칸 등) 그 자리를 보이게 둔 스크롤을 빼앗지 않는다
+    if (document.activeElement !== titleEl) return;
+    const bar = main.querySelector<HTMLElement>('.urlbar');
+    if (!bar || getComputedStyle(bar).position !== 'sticky') {
+      main.scrollTop = 0;
+      return;
+    }
+    // 카드 자리의 위 여백(섹션 간격)은 남긴다: 맨 위에서 열면 그대로(스크롤 0, T39.4), 아래에 열리면 그만큼만 올린다(T34.3 ≤ 24px)
+    const keep = parseFloat(getComputedStyle(card.parentElement ?? card).marginTop) || 0;
+    const gap = card.getBoundingClientRect().top - bar.getBoundingClientRect().bottom;
+    if (gap > keep) main.scrollTop += gap - keep;
+  }
 
   async function changeFolder() {
     let picked: string | null;
@@ -339,6 +408,10 @@
     // 창 높이의 절반을 넘으면(고정 주소 줄·바닥 줄 사이에 다 들어가지 않는다: 아주 크게 + 낮은 창) 머리(제목)부터 보이게 맞춘다
     if (!target) return;
     target.scrollIntoView?.({ block: target.getBoundingClientRect().height > window.innerHeight / 2 ? 'start' : 'nearest' });
+    // 맞춘 자리에서 붙은 주소 줄 아랫변이 위쪽 줄(구간 줄 [구간 편집…] 등)을 반쯤 가리지 않게 키보드 포커스 스크롤과 같은 쉼 자리 맞추기를 한다.
+    // 포커스([받기])가 바닥 줄 안이라 stickyBars의 focusin 맞추기 대상 밖이다(UI 개편 MG1, 세 레인 합치기 뒤 x-card-ask-stopped)
+    const main = el.closest<HTMLElement>('.main');
+    if (main) settleCut(main, target);
     // 둘이 한 화면에 안 들어가면(좁은 레이아웃은 바닥 줄이 sticky가 아니다) 포커스가 이긴다: 포커스를 화면 밖에 두지 않는다(2.4.11, reveal.ts와 같은 순서)
     const b = el.getBoundingClientRect();
     if (b.top < 0 || b.bottom > window.innerHeight) el.scrollIntoView?.({ block: 'nearest' });
@@ -490,33 +563,53 @@
   </div>
   <h3 id="card-title" class="video-title clamp-2" tabindex="-1" data-focus-container bind:this={titleEl}>{view.meta.title}</h3>
   <p class="meta">
+    <!-- 조각 안 낱말(숫자 묶음)은 감기지 않고 낱말 사이에서만 줄을 바꾼다: 아주 크게 320에서 날짜 조각이 카드 폭을 넘어도 숫자가
+         쪼개지거나(M3 넘김 "카드 메타", 하네스 one-line) 가로로 넘치지 않는다 -->
     {#each metaParts(view) as part, i (i)}
-      {#if i > 0}<span aria-hidden="true">·</span>{/if}<span class="num">{part}</span>
+      {#if i > 0}<span aria-hidden="true">·</span>{/if}<span class="part">{#each part.split(' ') as word, j (j)}{#if j > 0}{' '}{/if}<span class="num">{word}</span>{/each}</span>
     {/each}
   </p>
 
-  {#if rangeApplies}
-    <!-- 빠른 다시보기: 구간 줄 하나. 구간은 창 전체 편집 화면에서 고른다 -->
+  {#if ownership === 'notOwn' || ownership === 'unknown' || ownership === 'adminOverride'}
+    <!-- 소유권 알림은 메타 줄 바로 아래·입력칸 위(DC-39) -->
+    <div class="ownership">
+      <OwnershipNotice
+        {ownership}
+        channelName={view.meta.channelName}
+        channelId={view.meta.channelId}
+        live={view.meta.kind === 'live'}
+        channelKnown={!!view.meta.channelId}
+        bind:title={ownershipTitle}
+        onsame={deniedOwnership ? allowed : undefined}
+      />
+    </div>
+  {/if}
+
+  {#if rangeShown}
+    <!-- 빠른 다시보기: 구간 줄 하나. 구간은 창 전체 편집 화면에서 고른다. 소유권으로 막혔으면 꺼진 채 보인다(DC-39) -->
     <RangeSummary
       {applied}
       durationSecs={view.meta.durationSecs}
-      busy={busy}
+      busy={busy || ownershipBlocked}
       onedit={() => (editorOpen = true)}
       onclear={clearRange}
       bind:editEl={editBtn}
     />
   {:else if watchable}
-    <WatchPanel {view} />
+    <WatchPanel {view} ondenied={denied} />
   {/if}
 
-  <div class="fields">
-    <QualityPicker qualities={view.qualities} durationSecs={sizeSecs} bind:selected={qualityIndex} />
-    <FolderField path={folderPath} onchange={changeFolder} disabled={busy} help={askOnce ? t('card.askFolder.once') : undefined} />
+  <!-- 막힌 카드(DC-39): 받기 전용 입력은 숨기지 않고 네이티브 disabled(값 유지, 풀리면 그대로 켜짐). 묶음 설명 = 소유권 알림 본문.
+       받기 요청 중에도 입력을 막는다(DF-X11) -->
+  <div class="fields" role={ownershipBlocked ? 'group' : undefined} aria-describedby={ownershipBlocked ? BLOCK_REASON_ID.ownership : undefined}>
+    <QualityPicker qualities={view.qualities} durationSecs={sizeSecs} disabled={busy || ownershipBlocked} bind:selected={qualityIndex} />
+    <FolderField path={folderPath} onchange={changeFolder} disabled={busy || ownershipBlocked} help={askOnce ? t('card.askFolder.once') : undefined} />
     <FilenameField
       bind:value={fileName}
       suggested={view.suggestedFileName}
-      willSaveAs={fresh && check?.truncated ? check.fileName : null}
-      disabled={busy}
+      savedName={fresh && check && check.nameChanges.length > 0 ? pathFileName(check.path, platform.os) : null}
+      changes={fresh && check ? check.nameChanges : []}
+      disabled={busy || ownershipBlocked}
       {ext}
     />
   </div>
@@ -531,13 +624,6 @@
       {#if check && fresh}
         <ConflictNotice {check} bind:choices onshowinlist={() => check?.duplicateJobId != null && onshowjob(check.duplicateJobId)} />
       {/if}
-      <OwnershipNotice
-        ownership={view.ownership}
-        channelName={view.meta.channelName}
-        channelId={view.meta.channelId}
-        live={view.meta.kind === 'live'}
-        channelKnown={!!view.meta.channelId}
-      />
       {#if errCopy}
         <Notice id={checkError && !enqueueError ? CHECK_ERROR_ID : undefined} variant="inline" tone={errorTone(shownError?.code ?? 'internal')} title={errCopy.title} actions={errActions} help={noticeHelp(errCopy.helpId)} details={errCopy.detail ? errorDetails : undefined}>
           {#if errCopy.body}<p class="line">{errCopy.body}</p>{/if}
@@ -547,7 +633,9 @@
   {/if}
 
   {#snippet footer()}
-    <Button onclick={onclose}>{t('common.close')}</Button>
+    {#if footerReason}<p id={FOOTER_REASON_ID} class="footer-reason">{footerReason}</p>{/if}
+    <!-- [취소](DC-36): ✕·Esc와 같은 일(카드 닫기, 고른 값 버림). 어떤 막힘에서도 꺼지지 않는다 -->
+    <Button onclick={onclose}>{t('common.cancel')}</Button>
     <!-- primary에는 disabled가 없다(타입). 못 받는 동안은 aria-disabled이고 download()가 ready를 다시 본다.
          사유가 있으면(본인 영상 아님·빈 이름·목록에 있음·빈 번호 이름 없음) 그 문장을 aria-describedby로 잇는다(patterns.md §6.4) -->
     <!-- 단축키(DC-08 ①·③): 툴팁 "{이름}({키})"·aria-keyshortcuts는 단추에, 보이는 힌트는 단추 밖(막히면 숨김) -->
@@ -557,8 +645,8 @@
       title={shortcutTitle(platform.os, 'submit', t('card.download'))}
       aria-keyshortcuts={ariaShortcut(platform.os, 'submit')}
       aria-disabled={ready || askable ? undefined : 'true'}
-      aria-describedby={reasonId}
-      loading={asking}
+      aria-describedby={footerReason ? FOOTER_REASON_ID : undefined}
+      loading={busy}
       bind:el={downloadEl}
       onclick={(e: MouseEvent) => download(e.detail === 0)}
     >
@@ -568,7 +656,7 @@
 </Surface>
 
 {#if editorOpen}
-  <RangeEditor {view} {applied} {sizeOf} opener={editBtn} onapply={applyRange} onclose={() => (editorOpen = false)} />
+  <RangeEditor {view} {applied} {sizeOf} opener={editBtn} onapply={applyRange} onclose={() => (editorOpen = false)} ondenied={denied} onallowed={allowed} />
 {/if}
 
 <OverwriteDialog
@@ -601,8 +689,23 @@
     margin: var(--space-4) 0 0;
     color: var(--fg-muted);
   }
+  .meta .num {
+    white-space: nowrap;
+  }
   .fields {
     margin-top: var(--space-16);
+  }
+  .ownership {
+    margin-top: var(--space-12);
+  }
+  /* 바닥 줄 시작 쪽 이유 한 줄(DC-34). 단추는 끝 쪽에 남고 긴 이유는 감긴다. 기준 폭은 글 폭이라 바닥 줄이 접히는
+     좁은 레이아웃(layout.css flex-wrap)에서는 이유가 자기 줄을 갖고 단추가 다음 줄 끝으로 간다 */
+  .footer-reason {
+    flex: 1 1 auto;
+    min-width: 0;
+    align-self: center;
+    margin: 0;
+    color: var(--fg-muted);
   }
   .warnings {
     display: flex;

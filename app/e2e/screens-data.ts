@@ -129,6 +129,11 @@ const settleCardTop = async (page: Page, env: Env) => {
   if (env.vp.height < 400) await page.locator('.video-card').evaluate((el) => el.scrollIntoView({ block: 'start' }));
 };
 
+/** 설정 › 정보 절 머리를 화면 위로(F3-M4 장면): 절 제목이 뷰포트 맨 위에 오게 스크롤한다 */
+const settleAbout = async (page: Page) => {
+  await page.getByRole('heading', { name: t('settings.about.title'), level: 2 }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
+};
+
 /** 구간 편집 화면(range-editor.md, D67): 카드를 불러와 [구간 편집…]을 눌러 연다. 편집 화면은 body 직속 모달 층이다 */
 const editorDialog = (page: Page) => page.getByRole('dialog', { name: t('rangeEditor.title') });
 const openEditorScene = async (app: App, env: Env, url: string) => {
@@ -154,7 +159,7 @@ const loadEditorMeta = (page: Page, time: number) =>
     }, time);
 
 /** 타임라인을 Ctrl+휠로 확대한다(트랙 칸의 `at` 비율 x가 중심). 실제 휠 대신 이벤트를 쏜다: 스냅샷이 마우스 위치에 기대지 않게 */
-const zoomEditor = (page: Page, at: number, deltaY = -900) =>
+export const zoomEditor = (page: Page, at: number, deltaY = -900) =>
   editorDialog(page)
     .locator('.track')
     .evaluate(
@@ -433,10 +438,10 @@ export const SCREENS: Screen[] = [
       await openEditorScene(app, env, R.url);
       await app.page.getByRole('textbox', { name: t('range.start') }).fill('0:10:00');
       await app.page.getByRole('textbox', { name: t('range.end') }).fill('0:40:00');
-      // 오른쪽 끝을 중심으로 확대하면 두 손잡이가 모두 왼쪽 밖이라 세로로 반씩 쌓인다
+      // 오른쪽 끝을 중심으로 확대하면 두 손잡이가 모두 왼쪽 밖이라 시간 순서대로 가로로 나란히 선다(DC-46 ②: 시작 칩이 가장자리)
       await zoomEditor(app.page, 0.98, -1200);
     },
-    ready: (p) => editorDialog(p).getByRole('slider', { name: t('range.start') }).and(p.locator('[data-stack="top"]')),
+    ready: (p) => editorDialog(p).getByRole('slider', { name: t('range.start') }).and(p.locator('[data-pair="edge"]')),
   },
   {
     id: '구간 편집 화면(적용 오류)',
@@ -544,14 +549,22 @@ export const SCREENS: Screen[] = [
     slug: 'jobs-toast',
     scenario: (_env, now) => ({ jobs: jobStateSet(false, now) }),
     ready: (p) => p.getByRole('article', { name: jobRowName(SAME_PREFIX_TITLES[0]) }),
-    // 첫 행의 [⋯] › 주소 복사 → 토스트 하나(목록을 지우지 않는다). 복사 성공은 토스트가 없으므로(DC-16 T16.2) 실패 토스트(danger)를 띄운다
+    // 목록 맨 위 행의 [⋯] › 주소 복사 → 토스트 하나(목록을 지우지 않는다). 복사 성공은 토스트가 없으므로(DC-16 T16.2) 실패 토스트(danger)를 띄운다
     toastAction: async (app) => {
       // 클립보드 권한은 러너마다 다르다: 쓰기를 늘 실패로 고정해 촬영을 결정적으로 만든다
       await app.page.evaluate(() => {
         Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('합성 거부')) } });
       });
-      await app.page.getByRole('button', { name: t('a11y.more', { title: SAME_PREFIX_TITLES[0] }) }).click();
+      // 전에는 첫 화면 아래에 있는 행(SAME_PREFIX_TITLES[0], 목록 맨 끝)의 [⋯]를 눌렀다. Playwright click의 자체 스크롤
+      // (scrollIntoViewIfNeeded)이 앞 단계가 남긴 자리에 따라 멈추는 곳이 달라 sticky/cut이 3~13으로 흔들렸다(M2b 리뷰 넘김).
+      // 목록 맨 위 행의 [⋯]를 사용자 Tab과 같은 브라우저 포커스 스크롤로 보이게 한 뒤 누른다(보이면 스크롤 0). 그 뒤 메뉴 닫힘·포커스 복귀·
+      // 토스트 바닥 여백이 만든 목록 자리는 되돌리지 않고 그대로 잰다(M9 리뷰 D8: 결과를 지우면 토스트 때문에 목록이 튀는 퇴행을 못 본다)
+      const moreName = new RegExp(`${t('a11y.more', { title: '\u0000' }).split('\u0000')[1]}$`);
+      const more = app.page.locator('.job-list > li').first().getByRole('button', { name: moreName });
+      await more.evaluate((el) => (el as HTMLElement).focus());
+      await more.click();
       await app.page.getByRole('menuitem', { name: t('action.copyUrl') }).click();
+      await app.page.locator('.notice-toast').first().waitFor();
     },
     alignedToast: ['토스트 왼쪽', '토스트 오른쪽'],
   },
@@ -633,6 +646,39 @@ export const SCREENS: Screen[] = [
     },
     ready: (p) => p.getByLabel('NID_AUT', { exact: true }),
     only: ['라이트 720', '다크 960', '아주 크게 320 다크'],
+  },
+  // 설정 › 정보 [복사할 내용] 펼침(F3-M4, DC-F3.3 AC-F3-07): 접힘·펼침 두 장면. 정보 절을 화면 위로 올려 잰다
+  {
+    id: '설정 정보(복사할 내용 접힘)',
+    slug: 'about-diag',
+    scenario: (_env, now) => ({ auth: SIGNED_IN }),
+    drive: async (app) => {
+      await open(app.page, t('header.settings')).click();
+    },
+    ready: (p) => p.locator('summary', { hasText: t('about.preview.title') }),
+    settle: settleAbout,
+  },
+  {
+    id: '설정 정보(복사할 내용 펼침)',
+    slug: 'about-diag-open',
+    scenario: (_env, now) => ({ auth: SIGNED_IN }),
+    drive: async (app) => {
+      await open(app.page, t('header.settings')).click();
+      await app.page.locator('summary', { hasText: t('about.preview.title') }).click();
+    },
+    ready: (p) => p.locator('pre.report-block'),
+    settle: settleAbout,
+  },
+  // B6 비정상 종료 안내(f1 F1-M4, AC-F1-15: 하네스 banner-b6의 axe·one-line/wrap·target-size). 보내기 단추(C-f1-10)는 F2-M4가 더한다
+  {
+    id: '비정상 종료 안내(B6)',
+    slug: 'banner-b6',
+    scenario: (_env, now) => ({
+      auth: SIGNED_IN,
+      info: { crashNotice: { crash: { exit: 'panic', panickedAt: now - 3600, location: 'crates/shell/src/app.rs:42' }, acknowledged: false, send: 'pending', autoEligible: true } },
+    }),
+    ready: (p) => p.getByText(t('crash.banner.title'), { exact: true }),
+    aligned: ['입력줄 왼쪽', '배너 왼쪽', '배너 오른쪽'],
   },
   {
     id: '로그인 처음',
@@ -718,7 +764,7 @@ export const SCREENS: Screen[] = [
     slug: 'dialog-d4',
     scenario: (_env, now) => ({ auth: SIGNED_IN }),
     drive: async (app) => {
-      // 로그아웃은 설정 › 계정 절 한 곳(DC-03, ADR-0059): 툴바 계정 단추로 간다
+      // 로그아웃은 설정 › 계정 절 한 곳(DC-03, ADR-0066): 툴바 계정 단추로 간다
       await app.page.locator('header [data-account-button]').click();
       await app.page.getByRole('button', { name: t('account.logout') }).click();
     },

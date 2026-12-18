@@ -93,7 +93,8 @@ async function checkAlignment(page: Page, label: string, expected: string[]) {
       const px = parseFloat(getComputedStyle(el)[prop]);
       if (Math.abs(px - want) > 0.5) out.push(`${name} ${px} (기대 ${want})`);
     };
-    margin('배너 아래 간격', '.banner-slot', 'marginBottom', 8);
+    // 배너 ↔ 첫 내용 = 절 사이 간격(UI 개편 DC-64 ② DF-55, AppBanners .banner-slot --space-24)
+    margin('배너 아래 간격', '.banner-slot', 'marginBottom', 24);
     margin('입력줄 카드 간격', '.card-slot', 'marginTop', 24);
     return { misses: out, checked };
   });

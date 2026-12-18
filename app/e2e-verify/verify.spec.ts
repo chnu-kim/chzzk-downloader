@@ -22,10 +22,9 @@ import { focusLogInit, listTabStops, walkFocus } from './focus-walk';
 import { forcedStateChecks } from './forced-states';
 import { installHelpers, type Finding, type StaticResult } from './page-checks';
 import { installHook } from './ipc-hook';
-import { installHelpers2, loadShift, type Static2Result } from './layout-checks';
-import { applyAllow, COOKIE_PROBE_SCENES, EMPTY_B_SCENES, HEADING_ORDER_SCENES, ONE_LINE, REGIONS, TARGETS } from './rules';
+import { clampFree, installHelpers2, loadShift, shiftSlot, slotSnap, type SettingsShape, type Static2Result } from './layout-checks';
+import { applyAllow, CLAMP_FREE, COOKIE_PROBE_SCENES, DUP_VISIBLE, EMPTY_B_SCENES, HEADING_ORDER_SCENES, ONE_LINE, REGIONS, TARGETS } from './rules';
 import { cookieProbe, emptyKind, progressStripes, restoreScroll, saveScroll, titleMenu } from './pixel-checks';
-import type { SettingsShape } from './layout-checks';
 import { EXTRA_SCENES, type VScene } from './scenes-extra';
 import { FLOWS } from './flows';
 
@@ -115,6 +114,8 @@ type AnyScene = Pick<Screen, 'id' | 'slug' | 'scenario' | 'os' | 'drive' | 'sett
   ref?: string;
   release?: VScene['release'];
   neverRows?: VScene['neverRows'];
+  shift?: VScene['shift'];
+  init?: VScene['init'];
 };
 const ALL: AnyScene[] = [...SCREENS, ...EXTRA_SCENES.map((x) => ({ ...x, ready: x.ready ?? ((p: Page) => p.locator('body')) }))];
 const dup = ALL.map((s) => s.slug).filter((s, i, a) => a.indexOf(s) !== i);
@@ -144,6 +145,7 @@ for (const screen of ALL) {
     const flow = FLOWS[screen.slug];
     if (flow?.clockAt) await page.clock.install({ time: flow.clockAt(Math.floor(Date.now() / 1000)) });
     if (screen.hook) await installHook(page, screen.hook);
+    if (screen.init) await screen.init(page);
     // 나타나면 안 되는 행(라벨 글자)이 한 번이라도 붙으면 기록한다(장면 전 과정, 문서가 생기기 전부터)
     if (screen.neverRows) {
       await page.addInitScript((labels: string[]) => {
@@ -175,6 +177,22 @@ for (const screen of ALL) {
       notes.push(`장면 준비 실패: ${(e as Error).message.split('\n')[0]}`);
     }
 
+    // 8) 상태 칸 밀림(UI 개편 M6, DC-29 T29.1): 재고 → 불러오기 시작 → 불러오는 중 글까지 기다려 다시 잰다. 정적 점검은 그 뒤 상태에서
+    if (screen.shift && driven) {
+      try {
+        const sh = screen.shift;
+        const before = await page.evaluate(slotSnap, sh.slot);
+        await sh.act(app, env);
+        await sh.ready(page).first().waitFor({ timeout: LOADER_DELAY_MS + 5_000 });
+        await settleAnimations(page);
+        const after = await page.evaluate(slotSnap, sh.slot);
+        examined['shift-slot'] = 1;
+        for (const f of shiftSlot(before, after, sh.slot)) add(f, 'shift');
+      } catch (e) {
+        driven = false;
+        notes.push(`밀림 단계 실패: ${(e as Error).message.split('\n')[0]}`);
+      }
+    }
     await page.evaluate(installHelpers);
     // 탐침(조사용): VERIFY_PROBE=<js 파일>이면 장면이 준비된 순간 그 식을 평가해 probe/<태그>.json과 PNG를 남긴다(판정에는 안 쓴다)
     if (process.env.VERIFY_PROBE) {
@@ -200,10 +218,14 @@ for (const screen of ALL) {
     // 2) 정적 + 2차 점검(겹침·고정 줄·토스트·잘림·글자 여백·비텍스트 대비·상태 구별) + axe
     for (const f of st.findings) add(f, 'base');
     await page.evaluate(installHelpers2);
-    const st2: Static2Result = await page.evaluate(([targets, regions, settings]) => window.__vf2.run({ targets, regions, settings }), [TARGETS, REGIONS, SETTINGS_SHAPE] as const);
+    const st2: Static2Result = await page.evaluate(([targets, regions, dupVisible, settings]) => window.__vf2.run({ targets, regions, dupVisible, settings }), [TARGETS, REGIONS, DUP_VISIBLE, SETTINGS_SHAPE] as const);
     for (const [k, v] of Object.entries(st2.examined)) examined[k] = v;
     for (const f of st2.findings) add(f, 'base');
     notes.push(...st2.notes);
+    // clip/clamp(T86.5·T30.2): 글자를 키운 배율에서 줄 제한이 없어야 하는 제목
+    const cf = await page.evaluate(clampFree, CLAMP_FREE);
+    examined['clamp-free'] = cf.examined;
+    for (const f of cf.findings) add(f, 'base');
     // 2.4.11: 장면이 끝난 뒤 지금 포커스(키보드 포커스 표시가 뜨는 것)가 화면 밖이거나 덮였는가(DF-21: 확대 뒤 '끝 시각' 칸이 화면 밖)
     const rest = await page.evaluate(() => {
       const el = document.activeElement;
@@ -242,7 +264,7 @@ for (const screen of ALL) {
     }
     // 카드·불러오는 중이 떠 있는 빈 목록은 (b) inline 한 줄, 3단계 없음(UI 개편 DC-23 T23.6)
     if (EMPTY_B_SCENES.includes(screen.slug) && driven) {
-      // 목록에 행이 있는 장면(card-worst: 받다 만 작업 하나)은 빈 상태가 아예 없어야 한다(app.md 구현 중 변경 310 ⑤)
+      // 목록에 행이 있는 장면(card-worst: 받다 만 작업 하나)은 빈 상태가 아예 없어야 한다(app.md 구현 중 변경 179 ⑤)
       const ek = await emptyKind(page);
       examined['empty-kind'] = 1;
       if (ek) add(ek, 'base');
@@ -285,6 +307,32 @@ for (const screen of ALL) {
       }
     }
 
+    // 2.5) 막 누름(UI 개편 M9, DC-73 T73.3): 대화상자가 떠 있으면 상자 밖 막을 눌러도 열린 채이고 포커스가 상자 안에 남아야 한다
+    try {
+      const spot = await page.evaluate(() => {
+        const d = [...document.querySelectorAll('[aria-modal="true"]')].find((x) => x.getBoundingClientRect().width > 0);
+        if (!d) return null;
+        const r = d.getBoundingClientRect();
+        const vw = document.documentElement.clientWidth;
+        const vh = document.documentElement.clientHeight;
+        const pts: [number, number][] = [[2, vh - 2], [vw - 2, vh - 2], [2, 2], [vw - 2, 2]];
+        const p = pts.find(([x, y]) => x < r.left - 1 || x > r.right + 1 || y < r.top - 1 || y > r.bottom + 1);
+        return p ? { x: p[0], y: p[1], sel: window.__vf.sel(d) } : null;
+      });
+      if (spot) {
+        await page.mouse.click(spot.x, spot.y);
+        await settleAnimations(page);
+        const st = await page.evaluate((s) => {
+          const d = document.querySelector(s);
+          return { open: !!d && d.getBoundingClientRect().width > 0, inside: !!d && d.contains(document.activeElement) };
+        }, spot.sel);
+        examined['scrim-click'] = 1;
+        if (!st.open || !st.inside) add({ check: 'dialog', kind: 'scrim-click', sc: '2.4.3', selector: spot.sel, name: '', value: !st.open ? '막을 누르자 대화상자가 닫혔다' : '막을 누르자 포커스가 대화상자 밖으로 나갔다' }, 'base');
+      }
+    } catch (e) {
+      notes.push(`막 누름 단계 실패: ${(e as Error).message.split('\n')[0]}`);
+    }
+
     // 3)~5) 대화상자 첫 포커스·Tab 순회(표시·가려짐·가둠)·Esc
     const walk = await walkFocus(page, async () => {
       const p = await shot(page, join(OUT, 'png', `${tag}__focus.png`));
@@ -300,6 +348,8 @@ for (const screen of ALL) {
     // 6) 토스트 장면
     if (screen.toastAction && driven) {
       try {
+        // 앞 단계(포커스 순회)가 남긴 스크롤 자리는 실행마다 달라 sticky/cut이 3~13으로 흔들렸다(M2b 리뷰 넘김): 맨 위에서 시작한다
+        await page.evaluate(() => document.querySelectorAll('*').forEach((e) => e.scrollTop > 0 && (e.scrollTop = 0)));
         await page.mouse.move(0, 0);
         await screen.toastAction(app);
         await page.locator('.notice-toast').first().waitFor();
@@ -309,7 +359,7 @@ for (const screen of ALL) {
         // 토스트 전과 같은 발견(점검·종류·선택자)은 다시 세지 않는다
         const key = (f: Finding) => `${f.check}|${f.kind}|${f.selector}`;
         const known = new Set(findings.map(key));
-        const t3: Static2Result = await page.evaluate(([targets, regions, settings]) => window.__vf2.run({ targets, regions, settings }), [TARGETS, REGIONS, SETTINGS_SHAPE] as const);
+        const t3: Static2Result = await page.evaluate(([targets, regions, dupVisible, settings]) => window.__vf2.run({ targets, regions, dupVisible, settings }), [TARGETS, REGIONS, DUP_VISIBLE, SETTINGS_SHAPE] as const);
         for (const f of [...t2.findings, ...t3.findings]) if (!known.has(key(f))) add(f, 'toast');
         if (findings.slice(before).some((f) => !f.allowed)) {
           const p = await shot(page, join(OUT, 'png', `${tag}__toast.png`));

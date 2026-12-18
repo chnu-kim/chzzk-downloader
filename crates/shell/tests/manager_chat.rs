@@ -671,6 +671,7 @@ async fn check_output_counts_chat_files() {
                 "720p",
                 PlaybackKind::LiveRewindHls,
                 None,
+                None,
                 chat,
             )
             .unwrap()
@@ -801,6 +802,7 @@ async fn running_chat_reserves_output_against_other_video() {
             &other.content,
             "720p",
             PlaybackKind::LiveRewindHls,
+            None,
             None,
             None,
         )

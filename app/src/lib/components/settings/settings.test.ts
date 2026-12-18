@@ -1,4 +1,5 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppError, AppInfo, AuthStatusDto, FileNameTemplatePreview, Os, SettingsDto } from '../../bindings';
@@ -75,6 +76,8 @@ const info: AppInfo = {
   features: { auth: false },
   legacyCandidate: null,
   crashReportAuto: false,
+  crashNotice: null,
+  autoResumeSettling: false,
   platform: 'macos',
   osVersion: '15.1.0',
   arch: 'aarch64',
@@ -428,11 +431,30 @@ describe('설정: 보기·계정·정보', () => {
     expect(ui.logoutConfirm).toBe(true);
   });
 
-  it('오프라인이면 마지막 확인 대신 오프라인 안내', () => {
+  it('T04.4(DC-04 ④): 오프라인 배너가 보이면 계정 행은 account.scope · account.offline.help, 안 보이면(✕·더 높은 배너) account.offline 1', async () => {
+    const { banners } = await import('../../stores/banners.svelte');
+    banners.reset();
     auth.apply({ ...signedIn, offline: { since: 1_760_000_000, graceUntil: 1_760_100_000 } });
     render(SettingsView);
-    expect(screen.getByText(new RegExp(t('account.offline', { until: '.+' }).split('.+')[0]))).toBeInTheDocument();
+    const offlineRe = new RegExp(t('account.offline', { until: '.+' }).split('.+')[0]);
+    expect(banners.offlineShown).toBe(true);
+    expect(screen.getByText(new RegExp(t('account.offline.help')))).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(t('account.scope')))).toBeInTheDocument();
+    expect(screen.queryByText(offlineRe)).toBeNull();
     expect(screen.queryByText(new RegExp(t('account.lastSeen', { time: '.+' })))).toBeNull();
+    // ✕ → 계정 행이 유예 끝 시각을 말한다
+    banners.dismissOffline();
+    await tick();
+    expect(screen.getAllByText(offlineRe)).toHaveLength(1);
+    expect(screen.queryByText(new RegExp(t('account.offline.help')))).toBeNull();
+    // 더 높은 배너(설정 저장 실패)가 자리를 차지해도 같다
+    banners.reset();
+    settings.saveError = { code: 'io', message: '합성', stage: null, resumable: false, payload: null } as never;
+    await tick();
+    expect(banners.offlineShown).toBe(false);
+    expect(screen.getAllByText(offlineRe)).toHaveLength(1);
+    settings.saveError = null;
+    banners.reset();
   });
 
   // DC-80·T80.1: [오픈소스 라이선스] 링크는 [개인정보 처리방침]과 같은 표시 조건(features.auth)이고 누르면 openWebPage(licenses) 1회
@@ -548,6 +570,20 @@ describe('설정: 네이버 로그인 정보', () => {
     expect(api.setNaverCookies).not.toHaveBeenCalled();
     expect(screen.getByText(t('settings.cookie.bothRequired'))).toBeInTheDocument();
     expect(screen.getByLabelText('NID_SES', { selector: 'input' })).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  // T18.3(DC-18 ②): 쿠키 두 칸은 필수 표시(* · 네이티브 required) 없이 aria-required만
+  it('쿠키 두 칸은 aria-required="true"이고 네이티브 required·라벨 *가 없다', async () => {
+    const user = userEvent.setup();
+    render(SettingsView);
+    await openCookies(user);
+    for (const name of ['NID_AUT', 'NID_SES']) {
+      const input = screen.getByLabelText(name, { selector: 'input' });
+      expect(input).toHaveAttribute('aria-required', 'true');
+      expect(input).not.toHaveAttribute('required');
+      expect(input).toBeRequired();
+    }
+    expect(screen.queryByText(/\*/)).toBeNull();
   });
 
   it('값을 찾는 방법은 단계 목록(ol)이고 개발자 도구 키는 OS 표기, 쿠키 이름은 코드 상수다', async () => {
@@ -834,6 +870,10 @@ describe('설정: 파일 이름 규칙', () => {
     expect(field()).toHaveFocus();
     // 입력은 지우지 않는다
     expect(field()).toHaveValue('{foo}');
+    // 오류 글은 칸 바로 다음, [저장]보다 앞이다(DC-18 ①: 단추 줄 아래가 아니라 칸 바로 아래, M4b 리뷰 D3)
+    const follows = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    expect(follows(field(), alert)).toBe(true);
+    expect(follows(alert, saveButton()!)).toBe(true);
 
     // 다시 고치기 시작하면 오류가 걷힌다
     await user.paste('x');
@@ -1167,7 +1207,10 @@ describe('설정 구조(DC-74)', () => {
       return n;
     };
     const all = [...document.querySelectorAll('[data-settings-root] details')];
-    expect(all.length).toBe(2);
+    // 쿠키 행 안에는 [값을 찾는 방법] 하나뿐이다. 다른 절의 펼침(정보 절 '복사할 내용', 셸 F3-M4)은 1단이다
+    const cookie = all.find((d) => d.querySelector(':scope > summary')?.textContent?.includes(t('dialog.legacy.item.cookies')));
+    expect(cookie?.querySelectorAll('details').length).toBe(1);
+    expect(all.filter((d) => d !== cookie && !cookie?.contains(d)).every((d) => depth(d) === 1)).toBe(true);
     expect(Math.max(...all.map(depth))).toBe(2);
   });
 });

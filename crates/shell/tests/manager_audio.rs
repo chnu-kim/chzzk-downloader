@@ -42,6 +42,7 @@ fn check(folder: &Path, name: &str, quality_id: &str) -> chzzk_shell::dto::Outpu
             kind: PlaybackKind::Progressive,
             platform: Platform::current(),
             range: None,
+            duration_secs: None,
             chat: None,
         },
         &none,
@@ -66,8 +67,8 @@ fn check_output_uses_m4a_for_audio() {
         Path::new(&c.path),
         dir.path().join("[251003] 채널 - 제목.m4a")
     );
-    // 이름이 바뀌지 않았으니 줄었다고 표시하지 않는다(`.m4a`를 떼지 못하면 `truncated`가 된다)
-    assert!(!c.truncated && !c.exists);
+    // 이름이 바뀌지 않았으니 원인이 없다(`.m4a`를 떼지 못하면 저장 이름이 `.m4a.m4a`가 된다)
+    assert!(c.name_changes.is_empty() && !c.exists);
     // 비디오 화질은 그대로 `.mp4`
     let c = check(dir.path(), "[251003] 채널 - 제목", "PD_720P");
     assert_eq!(
@@ -113,7 +114,7 @@ fn check_output_truncates_long_audio_name() {
     let dir = tempfile::tempdir().unwrap();
     let long = "가".repeat(100);
     let c = check(dir.path(), &long, AUDIO_QUALITY_ID);
-    assert!(c.truncated);
+    assert_eq!(c.name_changes, [chzzk_shell::dto::NameChange::Truncated]);
     assert!(c.file_name.len() + ".m4a".len() <= chzzk_core::naming::MAX_FILENAME_BYTES);
     assert!(Path::new(&c.path).to_string_lossy().ends_with(".m4a"));
     // 번호 이름도 상한 안이다
@@ -130,7 +131,8 @@ fn check_output_strips_pasted_m4a() {
     let dir = tempfile::tempdir().unwrap();
     let c = check(dir.path(), "a.m4a", AUDIO_QUALITY_ID);
     assert_eq!(c.file_name, "a");
-    assert!(c.truncated);
+    // 저장되는 이름(a.m4a)이 입력과 같아 원인이 아니다(DC-41-2)
+    assert!(c.name_changes.is_empty());
     assert_eq!(Path::new(&c.path), dir.path().join("a.m4a"));
 }
 
@@ -381,6 +383,7 @@ fn roundtrip(h: &Harness, name: &str, quality_id: &str) -> (chzzk_shell::dto::Ou
             &CONTENT,
             quality_id,
             PlaybackKind::Progressive,
+            None,
             None,
             None,
         )

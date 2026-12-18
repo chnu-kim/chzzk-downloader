@@ -46,6 +46,7 @@ function job(id: number, over: Partial<JobDto> = {}): JobDto {
     range: null,
     liveEnd: null,
     chat: null,
+    scheduledAt: null,
     ...over,
   };
 }

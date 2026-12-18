@@ -11,6 +11,8 @@
 //   toast          토스트 가림 — 토스트가 떠 있을 때 스크롤 영역을 끝까지 내려도 내용(상호작용 요소·글자)이 토스트 밑에 남는다  1.4.10 (DF-41)
 //   clip           잘림 — 읽기 전용 칸의 값이 말줄임 없이 잘림, 글자 줄이 overflow: hidden/clip 조상이나 키보드로 스크롤할 수 없는
 //                  스크롤 영역에 반쯤 잘림(말줄임·line-clamp는 의도)   1.4.4·1.4.10 (DF-59·DF-20)
+//                  (clamp) 글자 크게·아주 크게에서 줄 제한이 없어야 하는 제목(rules.ts CLAMP_FREE)이 잘림   1.4.4 (DF-X06, T86.5·T30.2)
+//   layout/shift-slot 불러오기 시작 전후로 상태 칸 다음 첫 요소의 윗변이 1px 넘게 움직임(장면 shift, DC-29 T29.1, DF-19)
 //   text-inset     글자-테두리 여백 — 테두리가 보이는 상자 안 글자 줄이 테두리 안쪽 변에 닿거나 넘는다(여백 < 1px)  1.4.4·1.4.12 (DF-50·DF-X05·DF-05)
 //                  tight: 글자를 품은 컨트롤(단추·summary·입력칸·Select)의 잉크와 테두리 안쪽 변 사이가 4px 미만(UI 개편 DC-86 86-2 [우리 값],
 //                  DC-79 T79.2 [값을 찾는 방법])
@@ -53,8 +55,16 @@ export interface RowSnap {
   selector: string;
 }
 
+/** 2차 점검 입력. `dupVisible`: 화면에 한 번만 보여야 하는 문구(키 이름·정규식 원문, copy/dup-visible, UI 개편 M14) */
+export interface Static2Opts {
+  targets: string;
+  regions?: { name: string; inside: string; outside: string; row?: string }[];
+  dupVisible?: { key: string; source: string }[];
+  settings?: SettingsShape;
+}
+
 export interface VF2 {
-  run(opts: { targets: string; regions?: { name: string; inside: string; outside: string; row?: string }[]; settings?: SettingsShape }): Static2Result;
+  run(opts: Static2Opts): Static2Result;
   rows(): RowSnap[];
 }
 
@@ -79,6 +89,88 @@ export function loadShift(before: RowSnap[], after: RowSnap[]): Finding[] {
   }
   for (const r of after) if (!b.has(r.key)) out.push({ check: 'layout', kind: 'load-shift', sc: '-', selector: r.selector, name: r.key, value: '불러온 뒤 새로 생긴 행(자리 표시 때 없던 행)' });
   return out;
+}
+
+/** 상태 칸 다음 요소의 자리(UI 개편 M6, DC-29 T29.1) */
+export interface SlotSnap {
+  /** 상태 칸 높이 */
+  slot: number;
+  /** 칸 다음에 오는 첫 보이는 요소(칸 밖)의 문서 기준 윗변 */
+  top: number;
+  /** 그 요소 */
+  selector: string;
+}
+
+/**
+ * 페이지 안에서 돈다(직렬화, 바깥 이름을 쓰지 않는다). `slotSel` 칸 다음 첫 보이는 요소에 표시(data-vf-shift)를 남겨
+ * 두 번째 부름이 같은 요소를 재게 한다. 칸이 없으면 null
+ */
+export function slotSnap(slotSel: string): SlotSnap | null {
+  const slot = document.querySelector(slotSel);
+  if (!slot) return null;
+  let el = document.querySelector('[data-vf-shift]') as HTMLElement | null;
+  if (!el) {
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
+    w.currentNode = slot;
+    let n: Node | null;
+    while ((n = w.nextNode())) {
+      const e = n as HTMLElement;
+      if (slot.contains(e)) continue;
+      const r = e.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden') {
+        el = e;
+        break;
+      }
+    }
+    if (!el) return null;
+    el.setAttribute('data-vf-shift', '');
+  }
+  const scrollTop = document.scrollingElement?.scrollTop ?? 0;
+  const desc = (e: Element) => e.tagName.toLowerCase() + (e.id ? `#${e.id}` : '') + [...e.classList].filter((c) => !c.startsWith('svelte-')).map((c) => `.${c}`).join('');
+  return { slot: slot.getBoundingClientRect().height, top: el.getBoundingClientRect().top + scrollTop, selector: `${desc(el.parentElement ?? el)} > ${desc(el)}` };
+}
+
+/**
+ * 상태 칸 밀림(T29.1): 칸 다음 첫 요소의 윗변이 1px 넘게 움직이면 실패. 칸이 사라졌거나(전후 어느 쪽이든) 다음 요소를 못 찾아도 실패다.
+ * 노드 쪽 순수 함수
+ */
+export function shiftSlot(before: SlotSnap | null, after: SlotSnap | null, slotSel: string): Finding[] {
+  if (!before || !after) {
+    return [{ check: 'layout', kind: 'shift-slot', sc: '-', selector: slotSel, name: '', value: `상태 칸 또는 그 다음 요소가 없다(전 ${before ? '있음' : '없음'} · 뒤 ${after ? '있음' : '없음'})` }];
+  }
+  const dy = Math.abs(after.top - before.top);
+  if (dy <= 1) return [];
+  return [{ check: 'layout', kind: 'shift-slot', sc: '-', selector: after.selector, name: '', value: `불러오기 시작 전후로 상태 칸 아래 첫 요소가 ${dy.toFixed(1)}px 움직였다(칸 높이 ${before.slot.toFixed(1)} → ${after.slot.toFixed(1)})` }];
+}
+
+/**
+ * 줄 제한 없는 제목(T86.5·T30.2, `clip/clamp`): 글자 크게·아주 크게(data-text-scale)에서 `sels` 요소가 줄 수 제한·말줄임으로
+ * 잘리면 실패. 기본 배율은 2줄 제한이 규칙이라 보지 않는다. 페이지 안에서 돈다(window.__vf 필요)
+ */
+export function clampFree(sels: string[]): { findings: Finding[]; examined: number } {
+  const findings: Finding[] = [];
+  if (!document.documentElement.hasAttribute('data-text-scale')) return { findings, examined: 0 };
+  let examined = 0;
+  for (const el of document.querySelectorAll<HTMLElement>(sels.join(', '))) {
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) continue;
+    examined++;
+    const cs = getComputedStyle(el);
+    const clamp = cs.getPropertyValue('-webkit-line-clamp');
+    const cutY = el.scrollHeight > el.clientHeight + 1;
+    const cutX = el.scrollWidth > el.clientWidth + 1 && cs.textOverflow === 'ellipsis';
+    if (cutY || cutX) {
+      findings.push({
+        check: 'clip',
+        kind: 'clamp',
+        sc: '1.4.4',
+        selector: window.__vf.sel(el),
+        name: window.__vf.name(el).slice(0, 30),
+        value: `글자를 키운 배율에서 제목이 잘렸다(line-clamp ${clamp || 'none'}, 세로 ${el.scrollHeight}/${el.clientHeight}, 가로 ${el.scrollWidth}/${el.clientWidth})`,
+      });
+    }
+  }
+  return { findings, examined };
 }
 
 declare global {
@@ -327,8 +419,10 @@ export function installHelpers2(): void {
     };
     const relevant = (target: Element, cov: Element) => {
       if (isToast(cov) && !isToast(target)) return false;
-      // 열린 팝업 메뉴는 누른 단추 곁에 잠깐 떠 밑을 덮는 층이다(Esc·바깥 누름으로 닫힌다, 1.4.13). 메뉴 안끼리만 본다(UI 개편 M17h)
-      if (cov.closest('[role="menu"]') && !target.closest('[role="menu"]')) return false;
+      // 사용자가 연 메뉴(role=menu)가 아래 행을 덮는 것은 떠 있는 층의 뜻이다(Esc·바깥 누름으로 닫히면 돌아온다, 1.4.13).
+      // 메뉴 안끼리만 본다. 메뉴 쪽 가림은 menu/covered가 본다(UI 개편 M9b, M17h가 같은 제외를 따로 넣었던 것을 하나로 합침)
+      const menu = cov.closest('[role="menu"]');
+      if (menu && !menu.contains(target)) return false;
       const bar = barOf(cov);
       if (bar && !bar.contains(target)) return false;
       return true;
@@ -387,6 +481,10 @@ export function installHelpers2(): void {
       for (const lr0 of rects) {
         const lr = vr ? clampTo(lr0, vr) : null;
         if (!lr) continue;
+        // 스크롤 영역 위·아래 가장자리에 일부만 남은 줄은 스크롤 상태다(위 컨트롤의 "통째로 보이는 것만"과 같은 까닭, UI 개편 M4b).
+        // 남은 얇은 띠에 표본을 몰면 줄 간격이 촘촘한 줄의 글자 상자(content area)가 다음 줄과 겹친 자리만 재게 된다.
+        // 고정 줄 밑을 지나는 줄은 자르는 조상이 아니라 덮는 요소라 여기서 빠지지 않는다(그대로 잰다)
+        if (lr.height < lr0.height - 1) continue;
         n++;
         const covs = new Map<Element, number>();
         let total = 0;
@@ -443,6 +541,8 @@ export function installHelpers2(): void {
       const cs = getComputedStyle(el);
       if (!(cs.overflowY === 'auto' || cs.overflowY === 'scroll')) continue;
       if (!shown(el) || el.clientHeight < vh * 0.25) continue;
+      // 토스트 묶음(넘칠 때만 스크롤, 높이 상한 B)은 내용 스크롤 영역이 아니다: toast/* 점검이 본다(DC-60 ⑭)
+      if (el.closest('.toaster')) continue;
       out.push(el);
     }
     out.push(document.scrollingElement ?? document.documentElement);
@@ -589,7 +689,17 @@ export function installHelpers2(): void {
     }
     let n = 0;
     try {
-      const trs = toasts.map((t) => t.getBoundingClientRect());
+      // 묶음이 스크롤하면(DC-60 ⑭) 장의 보이는 부분은 묶음 상자 안뿐이다
+      const trs = toasts
+        .map((t) => {
+          const r = t.getBoundingClientRect();
+          const b = t.closest('.toast-band')?.getBoundingClientRect();
+          if (!b) return r;
+          const top = Math.max(r.top, b.top);
+          const bottom = Math.min(r.bottom, b.bottom);
+          return new DOMRect(r.left, top, r.width, Math.max(0, bottom - top));
+        })
+        .filter((r) => r.height > 0);
       const hits = new Set<Element>();
       const consider = (el: Element) => {
         if (isToast(el) || behindModal(el) || !shown(el) || srOnly(el)) return;
@@ -622,6 +732,19 @@ export function installHelpers2(): void {
   };
 
   // ───────── clip ─────────
+  // 읽기 전용 칸 값 끝에 caret으로 닿는지: Tab으로 포커스되는 칸(꺼지지 않음·tabindex ≥ 0·inert 아님·덮개 앞)이고,
+  // caret이 끝에 있을 때 칸이 보일 자리(가로 스크롤 끝)가 값 끝을 보이는지 잰다(스크롤이 막힌 칸이면 끝에 못 간다).
+  // 실제로 포커스하지 않는다: 재는 동안 옮긴 포커스가 장면 끝의 포커스 점검을 흔든다(caret 스크롤은 다음 그리기에 일어나 동기 검사로는 보이지 않기도 한다). 스크롤은 되돌린다
+  const caretReaches = (el: HTMLInputElement | HTMLTextAreaElement): boolean => {
+    if (el.disabled || el.tabIndex < 0 || el.closest('[inert]') || behindModal(el)) return false;
+    const l0 = el.scrollLeft;
+    try {
+      el.scrollLeft = el.scrollWidth;
+      return el.scrollLeft + el.clientWidth >= el.scrollWidth - 1;
+    } finally {
+      el.scrollLeft = l0;
+    }
+  };
   const clip = (out: Static2Result, texts: { t: Text; p: Element; rects: DOMRect[] }[]) => {
     let n = 0;
     for (const el of document.querySelectorAll('input[readonly], input[aria-readonly="true"], textarea[readonly]')) {
@@ -629,7 +752,11 @@ export function installHelpers2(): void {
       n++;
       const cs = getComputedStyle(el);
       if (cs.textOverflow === 'ellipsis') continue;
-      if (el.scrollWidth > el.clientWidth + 1) out.findings.push({ check: 'clip', kind: 'input-value', sc: '1.4.10', selector: sel(el), name: name(el) || (el as HTMLInputElement).value.slice(0, 30), value: `값 폭 ${el.scrollWidth} > 칸 ${el.clientWidth}(말줄임 없음)` });
+      if (el.scrollWidth <= el.clientWidth + 1) continue;
+      // 포커스할 수 있는 읽기 전용 칸은 caret을 끝으로 옮겨 값 끝이 보이면 닿는 값이다(개정 12 ①, 1.4.10은 내용에 닿으면 된다).
+      // 포커스가 없는 칸(tabindex=-1·inert·덮개 뒤)이나 caret을 옮겨도 끝이 안 보이는 칸은 그대로 잡는다
+      if (caretReaches(el as HTMLInputElement | HTMLTextAreaElement)) continue;
+      out.findings.push({ check: 'clip', kind: 'input-value', sc: '1.4.10', selector: sel(el), name: name(el) || (el as HTMLInputElement).value.slice(0, 30), value: `값 폭 ${el.scrollWidth} > 칸 ${el.clientWidth}(말줄임 없음)` });
     }
     // 말줄임으로 잘린 이유·상태 문장: 다른 요소가 aria-describedby로 잇는 글(막힌 이유 등)이거나 알림 줄(.notice·role=status|alert)인데
     // 말줄임이 실제로 걸려 끝을 읽을 수 없고, 전문을 볼 길(title)이 없다. 제목·파일 이름의 말줄임은 의도(foundations §3.5)라 보지 않는다
@@ -925,7 +1052,7 @@ export function installHelpers2(): void {
     });
     return { all: all.join('|'), bound: bound.join('|') };
   };
-  const STATES: { attr: string; label: string; match: string; flip: (e: Element) => () => void; disabled?: boolean }[] = [
+  const STATES: { attr: string; label: string; match: string; flip: (e: Element) => () => void; disabled?: boolean; when?: (e: Element) => boolean }[] = [
     { attr: 'aria-invalid', label: '오류 ↔ 보통', match: '[aria-invalid="true"]', flip: (e) => (e.removeAttribute('aria-invalid'), () => e.setAttribute('aria-invalid', 'true')) },
     // 불러오는 중(aria-busy)도 aria-disabled를 달지만 상태는 회전 표시가 전한다(ui.css .btn[aria-busy][aria-disabled]가 흐림을 되돌림): 뺀다
     { attr: 'aria-disabled', label: '잠깐 막힘(aria-disabled) ↔ 켜짐', match: '[aria-disabled="true"]:not([aria-busy="true"])', disabled: true, flip: (e) => (e.removeAttribute('aria-disabled'), () => e.setAttribute('aria-disabled', 'true')) },
@@ -934,6 +1061,24 @@ export function installHelpers2(): void {
     { attr: 'aria-checked', label: '켜짐 ↔ 꺼짐(aria-checked)', match: '[aria-checked="true"], [aria-checked="false"]', flip: (e) => { const v = e.getAttribute('aria-checked')!; e.setAttribute('aria-checked', v === 'true' ? 'false' : 'true'); return () => e.setAttribute('aria-checked', v); } },
     { attr: 'checked', label: '선택 ↔ 비선택(checked)', match: 'input[type="radio"]:checked, input[type="checkbox"]', flip: (e) => { const i = e as HTMLInputElement; const v = i.checked; i.checked = !v; return () => (i.checked = v); } },
     { attr: 'aria-selected', label: '선택 ↔ 비선택(aria-selected)', match: '[aria-selected="true"]', flip: (e) => (e.setAttribute('aria-selected', 'false'), () => e.setAttribute('aria-selected', 'true')) },
+    // 자리표시 ↔ 꺼짐(DF-M04, UI 개편 M4b): 자리 글이 보이는 빈 칸(켜짐)을 꺼진 칸으로 바꿔 본다. 자리 글과 꺼진 칸 글자는 forced에서 둘 다
+    // GrayText라(시스템 관례) 겉모습이 같으면 안 되고, forced에서는 경계(테두리)도 달라야 한다(아래 disabled-boundary). 포커스가 있었으면 되돌린다
+    {
+      attr: 'placeholder',
+      label: '자리표시 ↔ 꺼짐',
+      match: 'input.field[placeholder]:not(:disabled), .field-wrap > input[placeholder]:not(:disabled)',
+      disabled: true,
+      when: (e) => (e as HTMLInputElement).value === '' && (e as HTMLInputElement).placeholder !== '',
+      flip: (e) => {
+        const i = e as HTMLInputElement;
+        const had = document.activeElement === i;
+        i.disabled = true;
+        return () => {
+          i.disabled = false;
+          if (had) i.focus({ preventScroll: true });
+        };
+      },
+    },
     { attr: 'aria-current', label: '지금 항목 ↔ 아님(aria-current)', match: '[aria-current]:not([aria-current="false"])', flip: (e) => { const v = e.getAttribute('aria-current')!; e.removeAttribute('aria-current'); return () => e.setAttribute('aria-current', v); } },
   ];
   const state = (out: Static2Result) => {
@@ -952,6 +1097,7 @@ export function installHelpers2(): void {
     let n = 0;
     for (const s of STATES) {
       for (const el of document.querySelectorAll(s.match)) {
+        if (s.when && !s.when(el)) continue;
         const vset = visualSet(el);
         if (!vset.length || !vset.some((e) => shown(e) && !srOnly(e)) || behindModal(el)) continue;
         // 포인터가 올라가 있는 요소는 :hover 면이 상태 면을 덮어 두 상태가 같게 나온다(장면이 톱니를 눌러 설정으로 와서 포인터가 톱니 위에 남음).
@@ -1404,7 +1550,14 @@ export function installHelpers2(): void {
       const rowEl0 = p.row ? [...document.querySelectorAll(p.row)].find((e) => shown(e)) : null;
       if (!a || (!b && !rowEl0)) continue;
       n++;
-      const ar = a.getBoundingClientRect();
+      const ar0 = a.getBoundingClientRect();
+      // 안 점의 가로 범위는 row(트랙)와 겹치는 부분만 본다: 고른 구간이 통째로 보이는 범위 밖이면(같은 쪽 밖 손잡이 둘, UI 개편 M16) 안쪽 면이 화면에 없다
+      const rowBox = rowEl0?.getBoundingClientRect();
+      const ar = rowBox ? new DOMRect(Math.max(ar0.left, rowBox.left), ar0.top, Math.min(ar0.right, rowBox.right) - Math.max(ar0.left, rowBox.left), ar0.height) : ar0;
+      if (rowBox && ar.width < 4) {
+        out.notes.push(`regions ${p.name}: 안쪽이 보이는 범위 밖이라 건너뜀`);
+        continue;
+      }
       // 밖 점: outside 요소가 있으면 그 가운데, 없으면(forced에서 흐림 막을 숨김) row 안에서 inside 가로 범위 밖의 가운데
       const rr0 = rowEl0?.getBoundingClientRect();
       const br = b ? b.getBoundingClientRect() : ar.left - rr0!.left > 8 ? new DOMRect(rr0!.left, rr0!.top, ar.left - rr0!.left, rr0!.height) : new DOMRect(ar.right, rr0!.top, rr0!.right - ar.right, rr0!.height);
@@ -1419,7 +1572,9 @@ export function installHelpers2(): void {
       const ca = paintedAt((ar.left + ar.right) / 2, ry ?? (ar.top + ar.bottom) / 2);
       const cb = paintedAt((br.left + br.right) / 2, ry ?? (br.top + br.bottom) / 2);
       const rr = ratio(ca, cb);
-      if (rr < 1.1) out.findings.push({ check: 'state', kind: 'region-same', sc: '1.4.1/1.4.11', selector: sel(a), name: p.name, value: `${p.name}: 안 ${hex(ca)} / 밖 ${hex(cb)} 대비 ${rr.toFixed(2)}:1(면으로 구별 안 됨)` });
+      // 기준: 보통 1.1:1(면이 다르다), forced는 3:1(UI 개편 M16 DC-46 ① T46.1: 안 Highlight·밖 Canvas 칠은 비텍스트 대비로 구별)
+      const min = forced ? 3 : 1.1;
+      if (rr < min) out.findings.push({ check: 'state', kind: 'region-same', sc: '1.4.1/1.4.11', selector: sel(a), name: p.name, value: `${p.name}: 안 ${hex(ca)} / 밖 ${hex(cb)} 대비 ${rr.toFixed(2)}:1(기준 ${min}:1, 면으로 구별 안 됨)` });
     }
     out.examined.regions = n;
   };
@@ -1514,6 +1669,361 @@ export function installHelpers2(): void {
       for (const x of rects) maxChars = Math.max(maxChars, Math.round(x.width / perChar));
     }
     out.notes.push(`frame: 본문 한 줄 최대 글자 수(추정) ${maxChars}, 창 ${vw}`);
+  };
+
+  // ───────── toast 자리·묶음(UI 개편 M9, DC-61 T61.3·T61.8·T61.9, DC-60 T60.20) ─────────
+  //   toast/place          장 가운데 x = 열(.toaster > .col) 안쪽 가운데 ±1, 장 폭 ≤ 열 안쪽 폭 + 1
+  //   toast/close-row      [✕] 위끝 − 장 위끝 ≤ 장 위 안쪽 여백 + 1(둘째 줄로 밀리지 않음)
+  //   toast/band           묶음 위끝 − 툴바 아래끝 ≥ --control-h − 1(툴바 아래 한 줄 높이는 비운다)
+  //   toast/covers-toolbar 묶음과 툴바(header.toolbar) 겹침 0
+  //   toast/covers-footer  고정(sticky) 카드 바닥 줄이 보이면 묶음 아래끝 ≤ 그 줄 위끝 + 1(T61.3 "바닥 줄 위로", M9 리뷰 D4)
+  //   toast/clip-edge      묶음이 넘치지 않는데 스크롤 영역(overflow ≠ visible)이라 맨 아래 장 테두리·그림자를 자름(M9 리뷰 D3)
+  const toastGeometry = (out: Static2Result) => {
+    const all = [...document.querySelectorAll('.notice-toast')].filter((t) => shown(t) && !t.closest('[data-leaving], [aria-hidden="true"]'));
+    if (!all.length) return;
+    // 자리·묶음은 띄운 토스트(.toaster 안)만, [✕] 줄은 갤러리 견본까지
+    const cards = all.filter((t) => t.closest('.toaster'));
+    let n = 0;
+    const col = document.querySelector('.toaster > .col');
+    if (col && cards.length) {
+      const cs = getComputedStyle(col);
+      const cr = col.getBoundingClientRect();
+      const left = cr.left + parseFloat(cs.paddingLeft);
+      const right = cr.right - parseFloat(cs.paddingRight);
+      for (const t of cards) {
+        n++;
+        const r = t.getBoundingClientRect();
+        const dx = Math.abs((r.left + r.right) / 2 - (left + right) / 2);
+        if (dx > 1 || r.width > right - left + 1) out.findings.push({ check: 'toast', kind: 'place', sc: '1.4.10', selector: sel(t), name: name(t), value: `장 ${Math.round(r.left)}~${Math.round(r.right)}, 열 안쪽 ${Math.round(left)}~${Math.round(right)}` });
+      }
+    }
+    for (const t of all) {
+      const x = t.querySelector('.notice-close');
+      if (!x) continue;
+      n++;
+      // 위 안쪽 여백 = 테두리 + 위 패딩(forced는 테두리가 굵다)
+      const tcs = getComputedStyle(t);
+      const pad = (parseFloat(tcs.paddingTop) || 0) + (parseFloat(tcs.borderTopWidth) || 0);
+      const d = x.getBoundingClientRect().top - t.getBoundingClientRect().top;
+      if (d > pad + 1) out.findings.push({ check: 'toast', kind: 'close-row', sc: '1.3.2', selector: sel(x), name: name(t), value: `[✕] 위끝이 장 위끝에서 ${Math.round(d)}px(위 안쪽 여백 ${Math.round(pad)})` });
+    }
+    const band = cards[0]?.closest('.toast-band');
+    const bar = document.querySelector('header.toolbar');
+    if (band && bar && shown(bar)) {
+      n++;
+      const br = band.getBoundingClientRect();
+      const tr = bar.getBoundingClientRect();
+      const probe = document.createElement('div');
+      probe.style.cssText = 'position:absolute;visibility:hidden;height:var(--control-h, 0px)';
+      document.body.append(probe);
+      const ch = probe.getBoundingClientRect().height;
+      probe.remove();
+      const ox = Math.min(br.right, tr.right) - Math.max(br.left, tr.left);
+      const oy = Math.min(br.bottom, tr.bottom) - Math.max(br.top, tr.top);
+      if (ox > 0 && oy > 0) out.findings.push({ check: 'toast', kind: 'covers-toolbar', sc: '1.4.10', selector: sel(band), name: '', value: `묶음 ${Math.round(br.top)}~${Math.round(br.bottom)}가 툴바 ${Math.round(tr.top)}~${Math.round(tr.bottom)}와 겹침` });
+      else if (br.top - tr.bottom < ch - 1) out.findings.push({ check: 'toast', kind: 'band', sc: '1.4.10', selector: sel(band), name: '', value: `묶음 위끝 − 툴바 아래끝 ${Math.round(br.top - tr.bottom)} < --control-h ${Math.round(ch)}` });
+    }
+    if (band) {
+      n++;
+      const bcs = getComputedStyle(band);
+      const kids = [...band.children] as HTMLElement[];
+      const content = kids.reduce((s, k) => s + k.offsetHeight, 0) + (parseFloat(bcs.rowGap) || 0) * Math.max(0, kids.length - 1);
+      if (bcs.overflowY !== 'visible' && content <= (band as HTMLElement).clientHeight + 1)
+        out.findings.push({ check: 'toast', kind: 'clip-edge', sc: '1.4.11', selector: sel(band), name: '', value: `넘치지 않는 묶음(내용 ${Math.round(content)} ≤ ${(band as HTMLElement).clientHeight})이 overflow-y ${bcs.overflowY}라 장 가장자리를 자름` });
+      const foot = document.querySelector('.main .card-footer');
+      if (foot && shown(foot) && getComputedStyle(foot).position === 'sticky') {
+        const fr = foot.getBoundingClientRect();
+        const br = band.getBoundingClientRect();
+        const vh = document.documentElement.clientHeight;
+        const ox = Math.min(br.right, fr.right) - Math.max(br.left, fr.left);
+        if (fr.top < vh && fr.bottom > 0 && ox > 0 && br.bottom > fr.top + 1 && br.top < fr.bottom)
+          out.findings.push({ check: 'toast', kind: 'covers-footer', sc: '1.4.10', selector: sel(band), name: '', value: `묶음 아래끝 ${Math.round(br.bottom)}가 고정 바닥 줄 ${Math.round(fr.top)}~${Math.round(fr.bottom)}에 걸침` });
+      }
+    }
+    out.examined['toast-geometry'] = n;
+  };
+
+  // ───────── toast 쌓기(UI 개편 M9b, DC-60 T60.11·T60.12: 하네스 장면 x-toast-stack-next에서 같은 단언) ─────────
+  //   toast/stack-order    새 장(아래 것)의 아래끝이 앞 장 아래끝보다 아래가 아님(새 것이 아래 가장자리, DC-60 ②)
+  //   toast/stack-gap      이웃 장 사이 간격이 16 ± 1px 밖(장끼리 겹치면 stack-overlap)
+  //   toast/stack-overlap  이웃 장이 겹침
+  //   toast/stack-room     스크롤 영역 아래 여백(.toast-room) ≠ 묶음 높이 + 바닥 줄 위로 올린 높이(± 1px, DC-60 ⑧)
+  //   들어오고 나가는 장(data-leaving)은 빼고 잰다. 묶음이 넘쳐 스크롤해도 이웃 장 사이 거리는 같다
+  const toastStack = (out: Static2Result) => {
+    const toaster = document.querySelector('.toaster');
+    const band = toaster?.querySelector('.toast-band');
+    if (!toaster || !band) return;
+    const cards = [...band.querySelectorAll(':scope > .toast-card:not([data-leaving]) .notice-toast')].filter((t) => shown(t));
+    if (!cards.length) return;
+    let n = 0;
+    const gapPx = 16;
+    for (let i = 1; i < cards.length; i++) {
+      n++;
+      const a = cards[i - 1].getBoundingClientRect();
+      const b = cards[i].getBoundingClientRect();
+      const nm = name(cards[i]);
+      if (b.bottom <= a.bottom) {
+        // 순서가 뒤집혔으면 간격·겹침은 뜻이 없다(같은 결함을 두 번 세지 않는다)
+        out.findings.push({ check: 'toast', kind: 'stack-order', sc: '1.3.2', selector: sel(cards[i]), name: nm, value: `새 장 아래끝 ${Math.round(b.bottom)} ≤ 앞 장 아래끝 ${Math.round(a.bottom)}` });
+        continue;
+      }
+      const gap = b.top - a.bottom;
+      if (gap < -0.5) out.findings.push({ check: 'toast', kind: 'stack-overlap', sc: '1.4.10', selector: sel(cards[i]), name: nm, value: `앞 장과 ${Math.round(-gap)}px 겹침` });
+      else if (Math.abs(gap - gapPx) > 1) out.findings.push({ check: 'toast', kind: 'stack-gap', sc: '1.3.2', selector: sel(cards[i]), name: nm, value: `앞 장과 사이 ${gap.toFixed(1)}px(16 ± 1이어야)` });
+    }
+    const room = document.querySelector('.toast-room');
+    if (room) {
+      n++;
+      const lift = parseFloat(getComputedStyle(toaster).getPropertyValue('--p')) || 0;
+      const want = band.getBoundingClientRect().height + lift;
+      const got = room.getBoundingClientRect().height;
+      if (Math.abs(got - want) > 1) out.findings.push({ check: 'toast', kind: 'stack-room', sc: '1.4.10', selector: sel(room), name: '', value: `아래 여백 ${got.toFixed(1)} ≠ 묶음 높이 + 올림 ${want.toFixed(1)}` });
+    }
+    out.examined['toast-stack'] = n;
+  };
+
+  // ───────── 열린 메뉴 항목 가림(UI 개편 M9b, 개정 13 ①: 메뉴가 토스트 위) ─────────
+  //   menu/covered  열린 메뉴(role=menu)의 항목이 다른 층(토스트 등)에 덮이거나 포인터가 닿지 않는다(가운데, 또는 모서리 안쪽 5점 가운데 2점 이상).
+  //                 덮임은 칠(withHitTesting으로 pointer-events: none 층까지)과 실제 포인터 판정(elementFromPoint) 둘 다 본다.
+  //                 뷰포트 밖 점은 재지 않는다(창 밖은 다른 점검 몫). 대화상자 뒤 메뉴는 보지 않는다
+  const menuCover = (out: Static2Result) => {
+    const items = [...document.querySelectorAll('[role="menu"] [role="menuitem"], [role="menu"] [role="menuitemradio"], [role="menu"] [role="menuitemcheckbox"]')].filter(
+      (e) => shown(e) && !behindModal(e) && !e.closest('[inert]'),
+    );
+    let n = 0;
+    for (const el of items) {
+      const r = el.getBoundingClientRect();
+      if (r.width < 4 || r.height < 4) continue;
+      n++;
+      const i = 2;
+      const pts: [number, number][] = [
+        [(r.left + r.right) / 2, (r.top + r.bottom) / 2],
+        [r.left + i, r.top + i],
+        [r.right - i, r.top + i],
+        [r.left + i, r.bottom - i],
+        [r.right - i, r.bottom - i],
+      ];
+      const covs: string[] = [];
+      let center = false;
+      pts.forEach(([x, y], k) => {
+        if (x < 0 || y < 0 || x >= vw || y >= vh) return;
+        const painted = withHitTesting(() => coverAt(el, x, y));
+        const hit = document.elementFromPoint(x, y);
+        const blocked = hit && hit !== el && !el.contains(hit) ? hit : null;
+        const c = painted ?? blocked;
+        if (!c) return;
+        covs.push(short(c));
+        if (k === 0) center = true;
+      });
+      if (center || covs.length >= 2) out.findings.push({ check: 'menu', kind: 'covered', sc: '2.4.11/2.5.8', selector: sel(el), name: name(el), value: `열린 메뉴 항목이 ${covs.length}/5점에서 다른 층에 덮임: ${[...new Set(covs)].join(' | ')}` });
+    }
+    out.examined['menu-cover'] = n;
+  };
+
+  // ───────── 대화상자 하나·뷰포트 안(UI 개편 M9, DC-73 T73.4·T73.5) ─────────
+  //   dialog/single-modal  보이는 [aria-modal=true]가 둘 이상
+  //   dialog/geometry      대화상자 상자의 네 변이 뷰포트 밖(±1)
+  const dialogs = (out: Static2Result) => {
+    const modals = [...document.querySelectorAll('[aria-modal="true"]')].filter((d) => shown(d));
+    if (!modals.length) return;
+    if (modals.length > 1) out.findings.push({ check: 'dialog', kind: 'single-modal', sc: '2.4.3', selector: modals.map((d) => sel(d)).join(' | '), name: '', value: `aria-modal 동시 ${modals.length}개` });
+    const vw = document.documentElement.clientWidth;
+    const vh = document.documentElement.clientHeight;
+    for (const d of modals) {
+      const r = d.getBoundingClientRect();
+      if (r.left < -1 || r.top < -1 || r.right > vw + 1 || r.bottom > vh + 1) out.findings.push({ check: 'dialog', kind: 'geometry', sc: '1.4.10', selector: sel(d), name: name(d), value: `상자 ${Math.round(r.left)},${Math.round(r.top)}~${Math.round(r.right)},${Math.round(r.bottom)} / 뷰포트 ${vw}×${vh}` });
+    }
+    out.examined['dialog-geometry'] = modals.length;
+  };
+
+  // ───────── 타임라인 그리기·구간 끝(UI 개편 M16, DC-46·DC-42) ─────────
+  //   timeline/ruler-h        눈금 줄 높이 < 눈금 글자 줄 높이 + 8(−0.5)                                          (T46.9·T46.10)
+  //   timeline/head-place     위치선 머리 아랫변 ≠ 눈금 줄 아랫변 ±0.5                                            (T46.9)
+  //   timeline/head-tick      위치선 머리·세로선 rect가 보이는 눈금 글자 rect와 겹친다(> 0.5px)                      (T46.9, DF-25)
+  //   timeline/offscreen-pair 같은 쪽 밖 칩 둘: 앞쪽 start.left = 트랙 left·end.left = start.right, 뒤쪽 end.right = 트랙 right·
+  //                           start.right = end.left(±0.5), 각 32×64(±0.5), 겹침 0, 탭 순서 시작 → 끝                  (T46.7)
+  //   timeline/handle-overlap forced에서 안쪽 손잡이 몸통 rect와 칠 rect의 가로 겹침 > 0.5px                            (T46.4)
+  //   nontext/timeline-fill   forced: 칠 ≠ Highlight·바깥 ≠ Canvas·둘 대비 < 3                                       (T46.3)
+  //   nontext/timeline-band   forced: 띠 선 ≠ CanvasText / 보통: 띠 선 ↔ 안쪽 면·흐린 면 < 3                        (T46.3·T46.5)
+  //   nontext/timeline-position forced: 위치선 심 ↔ 바로 옆(윤곽이 있으면 윤곽, 없으면 칠·바깥 면) < 3, 칠 안·밖 각각   (T46.3)
+  //   nontext/timeline-handle forced: 안쪽 손잡이 몸통 ↔ 칠 < 3                                                       (T46.4)
+  //   nontext/timeline-chip   forced 화면 밖 칩: 같은 쪽 둘이면 몸통 ≠ Highlight(현행 색), 한쪽만 밖이고 칠 위면 몸통 ↔ 칠 < 3 (M16 리뷰 D3)
+  //   nontext/timeline-divider forced: 칠 안 두 트랙 경계선(.fill-in::after)이 없거나 칠과 대비 < 3                  (M16 리뷰 캡처 D1)
+  //   nontext/timeline-sb     범위 막대: forced 엄지 테두리 ↔ 바로 옆(윤곽 또는 구간 표시) < 3, 보통 엄지 테두리·구간 표시 ↔ 레일 < 3 (T46.4·T46.5)
+  //   range/end-mismatch      카드 구간 줄 끝(H:MM:SS)과 저장될 이름 끝(H.MM.SS)이 다른 시각                         (T42.6)
+  const timeline = (out: Static2Result) => {
+    let n = 0;
+    const push = (check: 'timeline' | 'nontext' | 'range', kind: string, el: Element, value: string, sc = '1.4.11') => out.findings.push({ check, kind, sc, selector: sel(el), name: name(el), value });
+    const area = [...document.querySelectorAll('[data-timeline]')].find((e) => shown(e) && !behindModal(e));
+    if (area) {
+      const ruler = area.querySelector('.ruler');
+      const lanes = area.querySelector('.lanes');
+      if (ruler && lanes && shown(ruler)) {
+        n++;
+        const rr = ruler.getBoundingClientRect();
+        const lr = lanes.getBoundingClientRect();
+        const probe = ruler.querySelector('.tick-label');
+        const lh = probe ? parseFloat(getComputedStyle(probe).lineHeight) : NaN;
+        if (Number.isFinite(lh) && rr.height < lh + 8 - 0.5) push('timeline', 'ruler-h', ruler, `눈금 줄 ${rr.height.toFixed(1)} < 글자 줄 ${lh} + 8`, '1.4.10');
+        const labels = [...ruler.querySelectorAll('.tick-label:not(.tick-probe)')].filter((e) => shown(e)).map((e) => ({ e, r: e.getBoundingClientRect() }));
+        // 머리·세로선 rect(가상 요소는 rect가 없어 계산 스타일로 만든다)
+        const heads: { el: Element; head: DOMRect; line: DOMRect | null }[] = [];
+        const pos = area.querySelector('.position');
+        if (pos && shown(pos)) {
+          const pr = pos.getBoundingClientRect();
+          const b = getComputedStyle(pos, '::before');
+          const w = parseFloat(b.width);
+          const h = parseFloat(b.height);
+          heads.push({ el: pos, head: new DOMRect(pr.left + parseFloat(b.left), pr.top + parseFloat(b.top), w, h), line: pr });
+        }
+        const knob = area.querySelector('.pos-pinned .pos-knob');
+        if (knob && shown(knob)) {
+          const kr = knob.getBoundingClientRect();
+          const b = getComputedStyle(knob, '::before');
+          const h = parseFloat(b.height);
+          heads.push({ el: knob, head: new DOMRect(kr.left + parseFloat(b.left), kr.bottom - h, parseFloat(b.width), h), line: null });
+        }
+        for (const hd of heads) {
+          if (Math.abs(hd.head.bottom - rr.bottom) > 0.5) push('timeline', 'head-place', hd.el, `머리 아랫변 ${hd.head.bottom.toFixed(1)} ≠ 눈금 줄 아랫변 ${rr.bottom.toFixed(1)}`, '1.4.10');
+          for (const { e, r } of labels)
+            for (const [what, x] of [['머리', hd.head], ['세로선', hd.line]] as const) {
+              if (!x) continue;
+              const ox = Math.min(x.right, r.right) - Math.max(x.left, r.left);
+              const oy = Math.min(x.bottom, r.bottom) - Math.max(x.top, r.top);
+              if (ox > 0.5 && oy > 0.5) push('timeline', 'head-tick', e, `${what} ${Math.round(x.left)},${Math.round(x.top)}~${Math.round(x.right)},${Math.round(x.bottom)}이 눈금 글자와 ${ox.toFixed(1)}×${oy.toFixed(1)} 겹침`, '1.4.10/1.3.2');
+            }
+        }
+        // 같은 쪽 밖 칩 둘
+        const thumbs = [...area.querySelectorAll('.thumb[role="slider"]')] as HTMLElement[];
+        const st = thumbs.find((t) => t.dataset.side === 'start');
+        const en = thumbs.find((t) => t.dataset.side === 'end');
+        if (st && en && st.dataset.placement !== 'inside' && st.dataset.placement === en.dataset.placement) {
+          n++;
+          const s = st.getBoundingClientRect();
+          const e = en.getBoundingClientRect();
+          const bad: string[] = [];
+          const near = (a: number, b: number) => Math.abs(a - b) <= 0.5;
+          if (st.dataset.placement === 'before') {
+            if (!near(s.left, lr.left)) bad.push(`시작 칩 left ${s.left.toFixed(1)} ≠ 트랙 left ${lr.left.toFixed(1)}`);
+            if (!near(e.left, s.right)) bad.push(`끝 칩 left ${e.left.toFixed(1)} ≠ 시작 칩 right ${s.right.toFixed(1)}`);
+          } else {
+            if (!near(e.right, lr.right)) bad.push(`끝 칩 right ${e.right.toFixed(1)} ≠ 트랙 right ${lr.right.toFixed(1)}`);
+            if (!near(s.right, e.left)) bad.push(`시작 칩 right ${s.right.toFixed(1)} ≠ 끝 칩 left ${e.left.toFixed(1)}`);
+          }
+          for (const [k, r] of [['시작', s], ['끝', e]] as const) if (!near(r.width, 32) || !near(r.height, 64)) bad.push(`${k} 칩 ${r.width.toFixed(1)}×${r.height.toFixed(1)} ≠ 32×64`);
+          const ox = Math.min(s.right, e.right) - Math.max(s.left, e.left);
+          const oy = Math.min(s.bottom, e.bottom) - Math.max(s.top, e.top);
+          if (ox > 0.5 && oy > 0.5) bad.push(`두 칩 겹침 ${ox.toFixed(1)}×${oy.toFixed(1)}`);
+          if (st.tabIndex !== 0 || en.tabIndex !== 0 || !(st.compareDocumentPosition(en) & Node.DOCUMENT_POSITION_FOLLOWING)) bad.push('탭 순서가 시작 → 끝이 아님');
+          if (bad.length) push('timeline', 'offscreen-pair', st, bad.join('; '), '1.4.10/2.4.3');
+        }
+        // 대비
+        const video = area.querySelector('.lane-video');
+        const laneBg = video ? backdrop(video) : canvasColor;
+        const fillIn = area.querySelector('.fill-in');
+        const bandIn = [...area.querySelectorAll('.band-in')].find((e) => shown(e) && e.getBoundingClientRect().width > 2);
+        const sbThumb = area.querySelector('.sb-thumb');
+        const sbSel = area.querySelector('.sb-sel-in');
+        const outlineOf = (cs: CSSStyleDeclaration) => (cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) >= 1 ? rgba(cs.outlineColor) : null);
+        if (forced) {
+          const fr = fillIn && shown(fillIn) ? fillIn.getBoundingClientRect() : null;
+          const fc0 = fillIn && fr && fr.width > 2 ? rgba(getComputedStyle(fillIn).backgroundColor) : null;
+          const fc = fc0 && fc0[3] > 0.05 ? fc0 : null;
+          if (bandIn && !fc) push('nontext', 'timeline-fill', bandIn, '구간이 있는데 안쪽 칠이 없다(forced)');
+          if (fc && fillIn) {
+            n++;
+            const hl = systemColor('Highlight');
+            const cv = canvasColor;
+            if (hex(fc) !== hex(hl) || hex(laneBg) !== hex(cv) || ratio(fc, laneBg) < 3) push('nontext', 'timeline-fill', fillIn, `칠 ${hex(fc)}(Highlight ${hex(hl)}) / 바깥 ${hex(laneBg)}(Canvas ${hex(cv)}) 대비 ${ratio(fc, laneBg).toFixed(2)}:1`);
+            {
+              const ac = getComputedStyle(fillIn, '::after');
+              const dc = ac.content && ac.content !== 'none' && parseFloat(ac.height) >= 1 ? rgba(ac.backgroundColor) : null;
+              if (!dc || dc[3] < 0.05 || ratio(dc, fc) < 3) push('nontext', 'timeline-divider', fillIn, dc ? `칠 안 경계선 ${hex(dc)} / 칠 ${hex(fc)} 대비 ${ratio(dc, fc).toFixed(2)}:1` : '칠 안에 두 트랙 경계선이 없다');
+            }
+            if (bandIn) {
+              const bc = rgba(getComputedStyle(bandIn).backgroundColor);
+              if (hex(bc) !== hex(systemColor('CanvasText'))) push('nontext', 'timeline-band', bandIn, `띠 선 ${hex(bc)} ≠ CanvasText`);
+            }
+            if (pos && shown(pos)) {
+              const cs = getComputedStyle(pos);
+              const core = rgba(cs.borderLeftColor);
+              const ol = outlineOf(cs);
+              for (const [k, surf] of [['칠 안', fc], ['칠 밖', laneBg]] as const) {
+                const nb = ol ?? surf;
+                if (ratio(core, nb) < 3) push('nontext', 'timeline-position', pos, `${k}: 위치선 ${hex(core)} / 바로 옆 ${hex(nb)} 대비 ${ratio(core, nb).toFixed(2)}:1`);
+              }
+            }
+            for (const t of thumbs) {
+              if (t.dataset.placement !== 'inside' || !shown(t)) continue;
+              const body = rgba(getComputedStyle(t).backgroundColor);
+              if (ratio(body, fc) < 3) push('nontext', 'timeline-handle', t, `손잡이 몸통 ${hex(body)} / 칠 ${hex(fc)} 대비 ${ratio(body, fc).toFixed(2)}:1`);
+              const tr = t.getBoundingClientRect();
+              const ox = Math.min(tr.right, fr!.right) - Math.max(tr.left, fr!.left);
+              if (ox > 0.5) push('timeline', 'handle-overlap', t, `손잡이 몸통과 칠 가로 겹침 ${ox.toFixed(1)}px`);
+            }
+          }
+          // 화면 밖 칩(M16 리뷰 D3): 같은 쪽 둘이면 칠이 없어 현행 색(Highlight 몸통), 한쪽만 밖이라 칠 위에 오면 몸통 ↔ 칠 3:1
+          for (const t of thumbs) {
+            if (t.dataset.placement === 'inside' || !shown(t)) continue;
+            n++;
+            const body = rgba(getComputedStyle(t).backgroundColor);
+            if (t.dataset.pair) {
+              const hl = systemColor('Highlight');
+              if (hex(body) !== hex(hl)) push('nontext', 'timeline-chip', t, `같은 쪽 밖 칩 몸통 ${hex(body)} ≠ Highlight ${hex(hl)}(현행 색)`);
+              continue;
+            }
+            if (!fc || !fr) continue;
+            const tr = t.getBoundingClientRect();
+            const ox = Math.min(tr.right, fr.right) - Math.max(tr.left, fr.left);
+            if (ox > 0.5 && ratio(body, fc) < 3) push('nontext', 'timeline-chip', t, `칠 위 칩 몸통 ${hex(body)} / 칠 ${hex(fc)} 대비 ${ratio(body, fc).toFixed(2)}:1`);
+          }
+          if (sbThumb && sbSel && shown(sbThumb) && sbSel.getBoundingClientRect().width > 2) {
+            n++;
+            const cs = getComputedStyle(sbThumb);
+            const bc = rgba(cs.borderTopColor);
+            const nb = outlineOf(cs) ?? rgba(getComputedStyle(sbSel).backgroundColor);
+            if (ratio(bc, nb) < 3) push('nontext', 'timeline-sb', sbThumb, `엄지 테두리 ${hex(bc)} / 바로 옆 ${hex(nb)} 대비 ${ratio(bc, nb).toFixed(2)}:1`);
+          }
+        } else {
+          if (bandIn && video) {
+            n++;
+            const bc = over(rgba(getComputedStyle(bandIn).backgroundColor), laneBg);
+            // 면 색은 계산으로 만든다(점 표본은 그 자리의 손잡이·화면 밖 칩을 잡는다): 안쪽 = 영상 트랙 면, 흐린 면 = 흐림 막을 그 위에 겹친 색
+            const inside = laneBg;
+            const dim = [...area.querySelectorAll('.dim')].find((e) => shown(e) && e.getBoundingClientRect().width > 4);
+            const dimmed = dim ? over(rgba(getComputedStyle(dim).backgroundColor), laneBg) : null;
+            for (const [k, s] of [['안쪽 면', inside], ['흐린 면', dimmed]] as const) {
+              if (!s) continue;
+              if (ratio(bc, s) < 3) push('nontext', 'timeline-band', bandIn, `띠 선 ${hex(bc)} / ${k} ${hex(s)} 대비 ${ratio(bc, s).toFixed(2)}:1`);
+            }
+          }
+          const rail = area.querySelector('.sb-rail');
+          if (sbThumb && rail && shown(sbThumb)) {
+            n++;
+            const railC = over(rgba(getComputedStyle(rail).backgroundColor), backdrop(rail.parentElement));
+            const tb = rgba(getComputedStyle(sbThumb).borderTopColor);
+            if (ratio(tb, railC) < 3) push('nontext', 'timeline-sb', sbThumb, `엄지 테두리 ${hex(tb)} / 레일 ${hex(railC)} 대비 ${ratio(tb, railC).toFixed(2)}:1`);
+            if (sbSel && sbSel.getBoundingClientRect().width > 2) {
+              const sc = over(rgba(getComputedStyle(sbSel).backgroundColor), railC);
+              if (ratio(sc, railC) < 3) push('nontext', 'timeline-sb', sbSel, `구간 표시 ${hex(sc)} / 레일 ${hex(railC)} 대비 ${ratio(sc, railC).toFixed(2)}:1`);
+            }
+          }
+        }
+      }
+    }
+    // 카드 구간 줄 끝 = 저장될 이름 끝(T42.6)
+    for (const card of document.querySelectorAll('.video-card')) {
+      if (!shown(card) || behindModal(card)) continue;
+      const v = card.querySelector('.summary .value');
+      const m1 = v ? /~(\d+):(\d\d):(\d\d)/.exec(v.textContent ?? '') : null;
+      const m2 = /\((\d+)\.(\d\d)\.(\d\d)~(\d+)\.(\d\d)\.(\d\d)\)/.exec((card as HTMLElement).innerText ?? '');
+      if (!m1 || !m2) continue;
+      n++;
+      const a = `${Number(m1[1])}:${m1[2]}:${m1[3]}`;
+      const b = `${Number(m2[4])}:${m2[5]}:${m2[6]}`;
+      if (a !== b) push('range', 'end-mismatch', v!, `카드 구간 줄 끝 ${a} ≠ 저장될 이름 끝 ${b}`, '3.2.4');
+    }
+    out.examined.timeline = n;
   };
 
   // ───────── UI 개편 M17h(DC-19·DC-22·DC-23·DC-52·DC-53): 펼침·강제 색 이중선·3단계 배치·메뉴 글자 시작·행 동작 자리 ─────────
@@ -1611,6 +2121,22 @@ export function installHelpers2(): void {
     }
     out.examined.disclosure = nd;
 
+    /** 가장 가까운 스크롤 영역(내용이 넘쳐 스크롤되는 조상). 없으면 null */
+    const scroller = (el: Element): Element | null => {
+      for (let e = el.parentElement; e; e = e.parentElement) {
+        const cs = getComputedStyle(e);
+        if (/(auto|scroll)/.test(cs.overflowY + cs.overflowX) && (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1)) return e;
+      }
+      return null;
+    };
+    /** 두 상자가 서로 다른 스크롤 영역에 있고, 한쪽만 품은 영역이 그 방향(가로 줄 = 세로 스크롤)으로 스크롤돼 있다 */
+    const scrolledApart = (a: Element, b: Element, o: 'h' | 'v') => {
+      const sa = scroller(a);
+      const sb = scroller(b);
+      if (sa === sb) return false;
+      const moved = (sc: Element | null, other: Element) => !!sc && !sc.contains(other) && (o === 'h' ? sc.scrollTop : sc.scrollLeft) > 0;
+      return moved(sa, b) || moved(sb, a);
+    };
     // 강제 색 이중선
     let nf = 0;
     if (forced) {
@@ -1647,6 +2173,8 @@ export function installHelpers2(): void {
           if (p.o !== q.o || p.el === q.el) continue;
           // 다른 층(고정·sticky 줄과 그 밑으로 스크롤된 내용)은 겹쳐 지나갈 뿐 나란한 테두리가 아니다
           if (posLayer(p.el)?.el !== posLayer(q.el)?.el) continue;
+          // 같은 까닭으로 스크롤된 스크롤 영역 안의 상자와 그 영역 밖의 상자(.main 밖 툴바)도 서로 움직여 지나갈 뿐이다. 스크롤하지 않은(0) 자리의 붙은 두 줄은 그대로 잡는다
+          if (scrolledApart(p.el, q.el, p.o)) continue;
           const gap = Math.max(q.a - p.b, p.a - q.b);
           if (gap <= 0.25 || gap > 3) continue;
           const run = Math.min(p.e, q.e) - Math.max(p.s, q.s);
@@ -1769,6 +2297,108 @@ export function installHelpers2(): void {
     out.examined['action-anchor'] = nr;
   };
 
+  // ───────── 배너 ↔ 첫 내용 간격(UI 개편 M14, DC-64 ② DF-55, T64.11) ─────────
+  //   layout/banner-gap  배너 자리([data-banner-slot]) 아래끝에서 그 다음 형제(뷰 뿌리) 안 첫 보이는 내용 위끝까지가
+  //                      절 사이 간격(뷰 뿌리의 row-gap, 없으면 --space-24) − 1px보다 좁다
+  const bannerGap = (out: Static2Result) => {
+    const slot = document.querySelector('[data-banner-slot]');
+    if (!slot || !shown(slot) || behindModal(slot)) return;
+    const next = slot.nextElementSibling;
+    if (!next || !shown(next)) return;
+    const rootGap = parseFloat(getComputedStyle(next).rowGap);
+    const fallback = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--space-24')) || 24;
+    const want = rootGap > 0 ? rootGap : fallback;
+    // 첫 보이는 내용: 높이가 있는 첫 후손 가운데 제 글자·조작 요소·테두리·배경이 있는 것(빈 감싸개는 건너뛴다)
+    let target: Element = next;
+    for (const el of next.querySelectorAll('*')) {
+      if (!shown(el)) continue;
+      if (el.getBoundingClientRect().height < 1) continue;
+      const cs = getComputedStyle(el);
+      const ownText = [...el.childNodes].some((c) => c.nodeType === Node.TEXT_NODE && (c.textContent ?? '').trim() !== '');
+      const boxed = parseFloat(cs.borderTopWidth) > 0 || rgba(cs.backgroundColor)[3] > 0;
+      if (ownText || boxed || el.matches('input, button, select, textarea')) {
+        target = el;
+        break;
+      }
+    }
+    const gap = target.getBoundingClientRect().top - slot.getBoundingClientRect().bottom;
+    out.examined['banner-gap'] = 1;
+    if (gap < want - 1) out.findings.push({ check: 'layout', kind: 'banner-gap', sc: '1.3.1', selector: sel(target), name: name(target), value: `배너 아래 ${gap.toFixed(1)}px < 절 간격 ${want}px − 1` });
+  };
+
+  // ───────── 같은 문구 두 번(UI 개편 M14, DC-04 ④ T04.9) ─────────
+  //   copy/dup-visible  지정한 문구(정규식)와 맞는 보이는 글 덩어리가 화면에 둘 이상. 덩어리 = 글자 노드를 품은 가장 가까운 블록 요소의 글.
+  //                     sr-only 글은 보이지 않으므로 세지 않는다(visibleText가 이미 거른다)
+  const dupVisible = (out: Static2Result, keys: { key: string; source: string }[]) => {
+    if (!keys.length) return;
+    const texts = visibleText();
+    let n = 0;
+    for (const { key, source } of keys) {
+      const re = new RegExp(source);
+      const hosts = new Set<Element>();
+      for (const { p } of texts) {
+        if (behindModal(p)) continue;
+        let h: Element = p;
+        while (h.parentElement && getComputedStyle(h).display.startsWith('inline')) h = h.parentElement;
+        if (re.test((h.textContent ?? '').replace(/\s+/g, ' '))) hosts.add(h);
+      }
+      // 조상·후손이 함께 걸리면 가장 안쪽만 센다
+      const inner = [...hosts].filter((h) => ![...hosts].some((o) => o !== h && h.contains(o)));
+      n += inner.length;
+      if (inner.length > 1) out.findings.push({ check: 'copy', kind: 'dup-visible', sc: '—', selector: inner.map((h) => sel(h)).join(' | '), name: key, value: `보이는 '${key}' ${inner.length}개(1개 이하여야)` });
+    }
+    out.examined['dup-visible'] = n;
+  };
+
+  // ───────── UI 개편 MG1: 조각 구분 가운뎃점이 줄 맨 앞 ─────────
+  //   layout/sep-line-start  ` · `(content.md §16 조각 구분)로 이은 글이 감길 때 가운뎃점이 새 줄 맨 앞에 옴(앞 조각과 다른 줄).
+  //                          가운뎃점은 앞 조각 끝에 붙고 줄은 그 뒤 공백에서 바뀌어야 한다(아주 크게 320 업데이트 배너 '· 45%').
+  //                          앞 글자가 다른 글자 노드에 있어도(조각을 span으로 나눈 줄) 같은 블록 안이면 잰다
+  const sepLineStart = (out: Static2Result, texts: { t: Text; p: Element; rects: DOMRect[] }[]) => {
+    const block = (e: Element) => {
+      let h: Element = e;
+      while (h.parentElement && getComputedStyle(h).display.startsWith('inline')) h = h.parentElement;
+      return h;
+    };
+    const charRect = (t: Text, i: number): DOMRect | null => {
+      const rg = document.createRange();
+      rg.setStart(t, i);
+      rg.setEnd(t, i + 1);
+      const rs = [...rg.getClientRects()].filter((r) => r.height > 1);
+      return rs.length ? rs[rs.length - 1] : null;
+    };
+    let n = 0;
+    const done = new Set<Element>();
+    // 직전 글자 노드의 마지막 보이는 글자(같은 블록일 때만 이어 본다)
+    let last: { t: Text; i: number; host: Element; space: boolean } | null = null;
+    for (const { t, p } of texts) {
+      const s = t.data;
+      const host = block(p);
+      const skip = behindModal(p) || done.has(host);
+      for (let i = s.indexOf('·'); i >= 0 && !skip; i = s.indexOf('·', i + 1)) {
+        // 조각 구분만 본다(앞이 공백): '네이버·치지직'처럼 붙여 쓴 가운뎃점은 대상 밖
+        if (i > 0 ? !/\s/.test(s[i - 1]) : !(last && last.host === host && last.space)) continue;
+        let j = i - 1;
+        while (j >= 0 && /\s/.test(s[j])) j--;
+        const prev = j >= 0 ? { t, i: j } : last && last.host === host ? last : null;
+        if (!prev) continue;
+        const dot = charRect(t, i);
+        const pr = charRect(prev.t, prev.i);
+        if (!dot || !pr) continue;
+        n++;
+        if (dot.top >= pr.bottom - 2) {
+          done.add(host);
+          out.findings.push({ check: 'layout', kind: 'sep-line-start', sc: '—', selector: sel(host), name: name(host), value: `가운뎃점이 줄 맨 앞(앞 글자 줄 ${Math.round(pr.top)}~${Math.round(pr.bottom)}, 가운뎃점 줄 ${Math.round(dot.top)}~${Math.round(dot.bottom)}): '${(host.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 40)}'` });
+          break;
+        }
+      }
+      let k = s.length - 1;
+      while (k >= 0 && /\s/.test(s[k])) k--;
+      if (k >= 0) last = { t, i: k, host, space: k < s.length - 1 };
+    }
+    out.examined['sep-line-start'] = n;
+  };
+
   // ───────── settings(UI 개편 M10, DC-74) ─────────
   /** 펼침 컨트롤: details(summary)와 aria-expanded 단추(메뉴 단추 aria-haspopup 제외) */
   const isExpander = (e: Element) => e.matches('details') || e.matches('[aria-expanded][aria-controls]:not([aria-haspopup])');
@@ -1827,7 +2457,7 @@ export function installHelpers2(): void {
     out.examined['expander-depth'] = nd;
   };
 
-  const run = (opts: { targets: string; regions?: { name: string; inside: string; outside: string; row?: string }[]; settings?: SettingsShape }): Static2Result => {
+  const run = (opts: Static2Opts): Static2Result => {
     const out: Static2Result = { findings: [], examined: {}, notes: [] };
     const texts = visibleText();
     withHitTesting(() => overlap(out, opts.targets, texts));
@@ -1842,9 +2472,17 @@ export function installHelpers2(): void {
     notices(out);
     helpOrder(out);
     regions(out, opts.regions ?? []);
+    timeline(out);
     overlay(out, texts);
     frame(out);
+    toastGeometry(out);
+    toastStack(out);
+    menuCover(out);
+    dialogs(out);
+    bannerGap(out);
+    dupVisible(out, opts.dupVisible ?? []);
     m17h(out);
+    sepLineStart(out, texts);
     settingsShape(out, opts.settings);
     // 토스트 가림은 스크롤을 바꾸므로 맨 끝에(되돌린다)
     toastCover(out, opts.targets);

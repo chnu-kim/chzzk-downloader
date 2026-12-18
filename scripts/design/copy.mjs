@@ -734,8 +734,23 @@ function allowed(terms, key, word, val = '') {
 /** 문서가 ‘ ’로 부르는 다른 프로그램의 창 이름(웹·앱 deck에 없다): Windows SmartScreen 경고 창 */
 export const FOREIGN_SCREENS = ['PC 보호'];
 
+/**
+ * 문서가 `›` 경로로 부르는 운영체제 설정 화면(다른 프로그램의 화면 이름이라 용어집 대상이 아니다). 경로 전체가 글자 그대로
+ * 나온 자리 안의 낱말만 건너뛴다: macOS ‘소프트웨어 업데이트’(help/engine.md macOS 절, UI 개편 문구표 E-4)
+ */
+export const FOREIGN_SETTING_PATHS = ['시스템 설정 › 일반 › 소프트웨어 업데이트'];
+
+/** val의 [at, at+len) 글자가 FOREIGN_SETTING_PATHS 경로 하나 안에 있는가 */
+export function inForeignSettingPath(val, at, len) {
+  for (const p of FOREIGN_SETTING_PATHS) {
+    for (let i = val.indexOf(p); i !== -1; i = val.indexOf(p, i + 1)) if (at >= i && at + len <= i + p.length) return true;
+  }
+  return false;
+}
+
 /** 설정 › 정보 [업데이트 확인] 결과 줄의 키 넷(DC-35 C-35-3: 같은 자리 같은 규칙, 마침표 없음) */
-export const UPDATE_RESULT_KEYS = ['settings.about.upToDate', 'settings.about.checkFailed', 'settings.about.checkOffline', 'update.untrusted'];
+// 확인 불가 결과 줄은 배너 제목(update.untrusted)을 빌리지 않고 제 키를 쓴다(UI 개편 DC-65 R65-4). 배너 제목도 마침표 없이 둔다
+export const UPDATE_RESULT_KEYS = ['settings.about.upToDate', 'settings.about.checkFailed', 'settings.about.checkOffline', 'settings.about.checkUntrusted', 'update.untrusted'];
 
 /** val의 [at, at+len) 글자를 품은 ‘…(영문)’ 꼴 인용(다른 프로그램의 화면 이름)이면 따옴표까지의 인용 글자, 아니면 null */
 export function quotedForeignName(val, at, len) {
@@ -748,6 +763,25 @@ export function quotedForeignName(val, at, len) {
 }
 
 /** 키 없는 리터럴과 키 있는 리터럴 모두에 적용하는 글자 규칙 */
+/** 토스트 대상 자리 시험값(DC-62): 40자소 이름 */
+export const TOAST_TARGET_TEST = '가'.repeat(40);
+/** 토스트 본문 상한(자소, DC-62) */
+export const TOAST_MAX_GRAPHEMES = 60;
+
+/**
+ * DC14 토스트 대상 자리(DC-62): `toast.*` 값에 ‘{…}’ 대상 자리가 있으면 글 맨 앞이고(따옴표째), 대상 자리를 40자소 시험값으로,
+ * 나머지 변수를 세 자리 수로 채운 글이 60자소 이하다(40자소 제목이 든 두 줄 토스트). 변수 뒤 조사는 DC3가 본다
+ */
+export function toastTargetIssues(key, val) {
+  if (!key.startsWith('toast.') || !val.includes('‘{')) return [];
+  const out = [];
+  if (!val.startsWith('‘{')) out.push(`DC14 토스트 대상 자리 ‘{…}’는 글 맨 앞이다: ${key}`);
+  const filled = val.replace(/‘\{[^}]+\}’/g, `‘${TOAST_TARGET_TEST}’`).replace(/\{[^}]+\}/g, '999');
+  const n = [...new Intl.Segmenter('ko', { granularity: 'grapheme' }).segment(filled)].length;
+  if (n > TOAST_MAX_GRAPHEMES) out.push(`DC14 40자소 대상을 넣은 토스트가 ${n}자소다(상한 ${TOAST_MAX_GRAPHEMES}): ${key}`);
+  return out;
+}
+
 function literalViolations(deck, lit, ctx) {
   const out = [];
   const val = lit.v;
@@ -769,6 +803,7 @@ function literalViolations(deck, lit, ctx) {
     if (r.glossary && deck.help) {
       const quote = quotedForeignName(val, m.index, m[0].length);
       if (quote !== null && ctx.terms.allow.some((a) => a.word === m[0] && (ctx.appEntries?.get(a.key) ?? '').includes(quote))) continue;
+      if (inForeignSettingPath(val, m.index, m[0].length)) continue;
     }
     // 웹 질문형 제목(확인 페이지)은 아래 "?" 규칙과 허용 키가 맡는다
     if (r.deck === 'web' && key !== undefined && /\.title$/.test(key) && /[?？]\s*$/.test(val)) continue;
@@ -844,6 +879,7 @@ function literalViolations(deck, lit, ctx) {
   }
   // 번호 박힌 문자열 외에 DC12(접근성·로그인 키)
   if (key !== undefined) {
+    if (deck.kind === 'ko') for (const msg of toastTargetIssues(key, val)) out.push({ rule: 'DC14', file: deck.rel, line: lit.line, text: key, msg });
     if (key.startsWith('a11y.') && !val.startsWith('‘{')) {
       const word = val.split(' ')[0];
       if (!allowed(ctx.terms, key, word)) {
@@ -946,7 +982,7 @@ function keyViolations(deck, ctx) {
 }
 
 /**
- * 잠자기 방지 표시 줄의 주어(UI 개편 DC-58 T58.2, ADR-0302): `power.keepingAwake`는 설정 토글 `settings.keepAwake`가 부르는
+ * 잠자기 방지 표시 줄의 주어(UI 개편 DC-58 T58.2, ADR-0070): `power.keepingAwake`는 설정 토글 `settings.keepAwake`가 부르는
  * 주어 낱말(‘X가/이 잠들지’의 X)을 그대로 쓴다. 토글은 ‘컴퓨터’인데 표시 줄이 ‘PC’·‘화면’이면 같은 기능으로 읽히지 않는다
  */
 export function keepAwakeSubjectViolations(deck) {
@@ -961,6 +997,17 @@ export function keepAwakeSubjectViolations(deck) {
   if (!m) return [];
   if (line.value.includes(`${m[1]}가 잠들`) || line.value.includes(`${m[1]}이 잠들`)) return [];
   return [{ rule: 'DC11', file: deck.rel, line: line.line, text: line.key, msg: `DC11 잠자기 방지 표시 줄의 주어가 설정 토글(‘${m[1]}’)과 다르다(DC-58 T58.2): ${line.key}` }];
+}
+
+/**
+ * 엔진 경고 Linux 문장(UI 개편 DC-66 ② T66.2): 배너 한 문장에 배포판 명령을 넣지 않는다(명령은 도움말 `help/engine.md` 코드 블록).
+ * `platform.linux.engineFix`에 패키지 관리자·sudo 낱말이 있으면 위반이다
+ */
+export const ENGINE_FIX_COMMANDS = /\b(apt|apt-get|dnf|yum|pacman|zypper|sudo)\b/;
+export function engineFixViolations(deck) {
+  return deck.entries
+    .filter((e) => e.key === 'platform.linux.engineFix' && ENGINE_FIX_COMMANDS.test(e.value))
+    .map((e) => ({ rule: 'DC11', file: deck.rel, line: e.line, text: e.key, msg: `DC11 엔진 경고 Linux 문장에 배포판 명령이 있다(DC-66 T66.2, 명령은 help/engine.md로): ${e.key}` }));
 }
 
 function loadDecks(root) {
@@ -1307,7 +1354,7 @@ export function check(root = ROOT, { checkRefs = true } = {}) {
   for (const deck of decks) {
     for (const lit of deck.literals) out.push(...literalViolations(deck, lit, ctx));
     if (deck.kind === 'ko' || deck.kind === 'worker') out.push(...keyViolations(deck, ctx));
-    if (deck.kind === 'ko') out.push(...keepAwakeSubjectViolations(deck));
+    if (deck.kind === 'ko') out.push(...keepAwakeSubjectViolations(deck), ...engineFixViolations(deck));
     if (!deck.help) out.push(...sourceViolations(deck));
   }
   out.push(...sharedViolations(decks));

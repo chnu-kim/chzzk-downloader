@@ -40,8 +40,8 @@ export const ko = {
   'platform.other.settings': 'Ctrl+,',
   // 웹 구성요소(엔진)가 오래됐을 때 고치는 법(platform.md §5): OS마다 방법이 달라 이 문구만 세 갈래다(`lib/platform.ts` `engineFixText`)
   'platform.mac.engineFix': 'macOS를 최신 버전으로 업데이트해 주세요.',
-  'platform.windows.engineFix': 'Windows 업데이트에서 Microsoft Edge WebView2를 업데이트해 주세요.',
-  'platform.linux.engineFix': '터미널에서 sudo apt upgrade를 실행해 주세요.',
+  'platform.windows.engineFix': '앱을 다시 시작하고, 그래도 같으면 Microsoft Edge WebView2를 업데이트해 주세요.',
+  'platform.linux.engineFix': '업데이트하는 방법은 도움말에 있어요.',
 
   // 비공식 고지(content.md §11, design-copy DC6: Worker copy.ts와 바이트까지 같다)
   'notice.short': '비공식 도구예요 · 네이버·치지직과 제휴하거나 보증받지 않았어요',
@@ -79,13 +79,15 @@ export const ko = {
   'quality.title': '화질',
   'quality.best': '가장 좋은 화질',
   'quality.audioOnly': '오디오만',
+  'quality.sizeUnknown': '크기 모름',
 
   'range.label': '구간',
   'range.start': '시작 시각',
   'range.end': '끝 시각',
   'range.fromBegin': '처음부터',
   'range.toEnd': '끝까지',
-  'range.help': '앞뒤로 몇 초 더 받을 수 있어요.',
+  'range.help': '앞뒤로 {margin}쯤 더 다운로드될 수 있어요.',
+  'range.help.unknown': '앞뒤로 몇 초 더 다운로드될 수 있어요.',
   'range.chip': '{start}~{end}',
   'range.chipToEnd': '{start}~',
   'range.length.label': '구간 길이: {length}',
@@ -109,7 +111,7 @@ export const ko = {
   'rangeEditor.apply.label': '구간 적용하기',
   'rangeEditor.timeline.title': '타임라인',
   'rangeEditor.timeline.help': '휠로 앞뒤로 움직이고 {mod}+휠로 확대해요.',
-  'rangeEditor.timeline.keys': '{zoomIn}·{zoomOut} 키나 눈금 두 번 누르기로 확대·축소하고 {fit} 키로 전체를 봐요.',
+  'rangeEditor.timeline.keys': '{zoomIn} 키나 눈금 두 번 누르기로 확대하고, {zoomOut} 키로 축소하고, {fit} 키로 전체를 봐요.',
   'rangeEditor.track.video.label': '영상',
   'rangeEditor.track.audio.label': '소리',
   'rangeEditor.fit.label': '전체 보기',
@@ -122,6 +124,9 @@ export const ko = {
   'rangeEditor.back.label': '{n}초 뒤로 가기',
   'rangeEditor.forward.label': '{n}초 앞으로 가기',
   'rangeEditor.now.label': '지금 위치: {time}',
+  'rangeEditor.mute.label': '소리 끄기',
+  'rangeEditor.position.label': '지금 위치',
+  'rangeEditor.position.value': '{current} / {total}',
   'shortcut.hint.label': '{label}({key})',
   'rangeEditor.uncoupled.body': '이 영상은 타임라인과 칸으로만 구간을 고를 수 있어요.',
   'rangeEditor.noLength.body': '영상 길이를 몰라 타임라인을 그릴 수 없어요. 영상을 보면 타임라인이 나와요.',
@@ -143,6 +148,8 @@ export const ko = {
   'filename.reset': '원래 이름으로',
   'filename.willSaveAs': '저장될 이름: {name}',
   'filename.empty.help': '파일 이름을 넣으면 받을 수 있어요.',
+  'filename.reason.cleaned': '쓸 수 없는 글자를 바꿨어요.',
+  'filename.reason.truncated': '이름이 길어 뒷부분을 잘랐어요.',
 
   'conflict.exists': '같은 이름의 파일이 이미 있어요',
   'conflict.number': '번호를 붙여 받기',
@@ -150,7 +157,7 @@ export const ko = {
   'conflict.partial.title': '받다 만 파일이 있어요',
   'conflict.partial.body': '{size}까지 받았어요. 이어받으면 받던 곳부터 이어가요.',
   'conflict.partial.freshChosen': '받다 만 파일을 지우고 처음부터 받아요.',
-  'conflict.partialOther': '조건이 다른 받다 만 파일이 있어요. 지우고 처음부터 받아요.',
+  'conflict.partialOther': '조건이 다른 받다 만 파일이 있어요.',
   'conflict.partialRecording.title': '같은 이름으로 받다 만 녹화가 있어요',
   'conflict.partialRecording.body': '녹화는 다시 받을 수 없어 그 파일은 그대로 두고, 이번에는 ‘{name}’ 이름으로 받아요.',
   'conflict.noFreeName.body': '번호를 붙일 수 있는 이름이 남아 있지 않아요. 파일 이름을 바꿔 주세요.',
@@ -268,20 +275,33 @@ export const ko = {
   'action.changeFolder': '저장 폴더 변경…',
 
   'toast.completed': '‘{title}’ 다운로드를 마쳤어요',
-  'toast.removed': '목록에서 지웠어요',
-  'toast.removedMany': '완료 항목 {n}개를 목록에서 지웠어요',
+  // 앱 안 완료 묶음 토스트(UI 개편 DC-63 ④, 문구표 C-63-1): 한 묶음 창(NOTIFY_BATCH_MS)에 둘 이상 끝났을 때 하나
+  'toast.completedMany': '다운로드 {n}개를 마쳤어요',
+  'toast.removed': '‘{title}’ 항목을 목록에서 지웠어요',
+  'toast.removedMany': '파일은 그대로 두고 항목 {n}개를 목록에서 지웠어요',
   'toast.signedIn': '‘{channelName}’ 채널로 로그인했어요',
-  'toast.copyFailed': '복사하지 못했어요',
+  'toast.copyFailed.report': '문제 보고용 정보를 복사하지 못했어요',
+  'toast.copyFailed.about': '앱 정보를 복사하지 못했어요',
+  'toast.copyFailed.url': '영상 주소를 복사하지 못했어요',
+  'toast.copyFailed.loginUrl': '로그인 주소를 복사하지 못했어요',
+  'toast.copyFailed.invite': '초대 주소를 복사하지 못했어요',
   'toast.browserOpenFailed': '브라우저를 열지 못했어요',
   'toast.reportHasPath': '복사한 정보에 파일 경로가 들어 있어요',
   'toast.editorRemoved': '‘{name}’ 편집자를 뺐어요',
+  'toast.editorRemovedMany': '편집자 {n}명을 뺐어요',
   'toast.delegationLeft': '‘{name}’ 채널의 편집자를 그만뒀어요',
 
-  'banner.interrupted': '지난번에 받다 만 영상이 {n}개 있어요.',
+  // B1 본문(UI 개편 DC-33 ④, 문구표 C-33-1): 셈 대상은 단추가 실제로 이어받을 작업뿐이라 '받다 만'(그룹 라벨의 집합)을 쓰지 않는다
+  'banner.resumable': '이어서 다운로드할 수 있는 영상이 {n}개 있어요.',
   'banner.resumeAll': '모두 이어받기',
   'banner.settingsError': '설정을 저장하지 못했어요. 디스크 공간과 권한을 확인해 주세요.',
   'engine.old.title': '이 컴퓨터의 웹 구성요소가 오래됐어요',
   'engine.old.body': '{fix} 앱은 그대로 쓸 수 있지만 화면 일부가 다르게 보일 수 있어요.',
+  // 비정상 종료 안내 B6(f1, 문구표 C-f1-1·C-f1-2·C-f1-7)
+  'crash.banner.title': '지난번에 앱이 갑자기 꺼졌어요',
+  'crash.banner.body.local': '기록은 이 컴퓨터에만 있고 보내지 않았어요. 문제 보고용 정보를 복사해 관리자에게 보내 주세요.',
+  'crash.banner.body.auto': '자동 보내기가 켜져 있어 이 기록을 관리자에게 보내요.',
+  'crash.trace': '앱이 갑자기 꺼진 시각: {time}',
   'banner.resumeNeedsLogin': '지난번에 받다 만 영상이 {n}개 있어요. 로그인하면 이어받을 수 있어요.',
 
   // 대화상자 7종(content.md §5.3 표가 유일한 원천). 안전 쪽 라벨은 현재 상태를 이어 가는 말이다
@@ -315,6 +335,9 @@ export const ko = {
   'dialog.logout.body': '받는 중인 영상은 계속 받아요. 다시 쓰려면 치지직으로 다시 로그인해야 해요.',
   'dialog.logout.confirm': '로그아웃',
   'dialog.logout.keep': '로그인 유지',
+  'dialog.leave.title': '‘{name}’ 채널의 편집자를 그만둘까요?',
+  'dialog.leave.body': '그만두면 이 채널의 영상을 다운로드할 수 없어요. 다시 편집자가 되려면 채널 주인에게 새 초대 주소를 받아야 해요.',
+  'dialog.leave.keep': '편집자 유지',
   'dialog.update.title': '업데이트하고 다시 시작할까요?',
   'dialog.update.body': '받는 중인 영상 {n}개는 일시정지돼요. 다시 시작한 뒤 [이어받기]로 이어받을 수 있어요.',
   'dialog.updateLive.body': '받는 중인 영상이 {n}개 있어요. 녹화 중인 방송은 지금까지 받은 만큼 저장하고, 나머지는 일시정지돼요. 다시 시작한 뒤 [이어받기]로 이어받을 수 있어요.',
@@ -403,7 +426,12 @@ export const ko = {
   'settings.about.checking': '업데이트 확인 중',
   'settings.about.upToDate': '최신 버전이에요',
   'settings.about.checkFailed': '업데이트를 확인하지 못했어요',
+  // 확인 결과 출처 불일치(UI 개편 DC-65 R65-4, 문구표 C-65-1): 배너 제목 update.untrusted를 빌리지 않는다
+  'settings.about.checkUntrusted': '새 버전 정보를 확인할 수 없어요',
   'settings.about.checkOffline': '로그인 서버에 연결할 수 없어 확인하지 못했어요',
+  // 정보 절 [문제 보고용 정보 복사] 아래 펼침(F3 C-f3-2·C-f3-3, DC-F3.3)
+  'about.preview.title': '복사할 내용',
+  'about.preview.caption': '저장 폴더 경로, 영상 주소, 최근 영상 목록, 네이버 로그인 정보는 넣지 않아요.',
 
   'auth.signedOut.title': '로그인이 필요해요',
   'auth.consent':
@@ -488,6 +516,8 @@ export const ko = {
   // 오류 L2 도움말 링크(patterns.md §10.1, content.md §9.1): 주제 이름은 `help/<id>.md`의 제목 그대로다
   'help.link.label': '도움말 보기: {topic}',
   'help.editors.title': '다른 채널의 영상 받기',
+  // 엔진 오래됨 배너의 도움말 주제(UI 개편 DC-66 ①, 문구표 C-66-3)
+  'help.engine.title': '화면 일부가 다르게 보일 때',
   'help.report.title': '문제를 보고할 때',
   'help.loginDenied.title': '로그인이 거부될 때',
 
@@ -529,6 +559,32 @@ export const ko = {
 
 export type CopyKey = keyof typeof ko;
 export type CopyVars = Record<string, string | number>;
+
+/** 문구를 자리표시 경계에서 나눈 조각. `slot`이 있으면 그 자리의 값이다(호출부가 kbd 칩 같은 요소로 그린다) */
+export interface CopyPart {
+  text: string;
+  slot?: string;
+}
+
+/**
+ * `t`와 같은 치환을 하되 결과를 조각으로 돌려준다(UI 개편 M15 DC-47 ④: 키 이름마다 kbd 칩 하나).
+ * 조각의 글자를 이으면 `t(key, vars)`와 같다. 값이 없는 자리표시는 글자 그대로 남는다
+ */
+export function tParts(key: CopyKey, vars: CopyVars): CopyPart[] {
+  const s: string = ko[key];
+  const out: CopyPart[] = [];
+  let last = 0;
+  for (const m of s.matchAll(/\{(\w+)\}/g)) {
+    const name = m[1];
+    if (!(name in vars)) continue;
+    const at = m.index ?? 0;
+    if (at > last) out.push({ text: s.slice(last, at) });
+    out.push({ text: String(vars[name]), slot: name });
+    last = at + m[0].length;
+  }
+  if (last < s.length) out.push({ text: s.slice(last) });
+  return out;
+}
 
 /** 문구를 꺼내 `{name}` 자리를 채운다. 값이 없는 자리는 그대로 둔다(빠진 값이 눈에 띄게). */
 export function t(key: CopyKey, vars?: CopyVars): string {

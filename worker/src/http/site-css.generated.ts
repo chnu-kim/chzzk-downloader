@@ -133,7 +133,7 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   --badge-h: 18px;
   --label-w: 80px;
   --pct-w: 40px;
-  --watch-max-h: 360px;
+  --watch-max-h: 216px;
   --timeline-label-w: 64px;
   --timeline-lane-h: 48px;
   --timeline-lane-sm-h: 32px;
@@ -155,9 +155,9 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
   --progress-tween: 250ms;
   --z-sticky: 10;
-  --z-menu: 20;
   --z-drop: 30;
   --z-toast: 40;
+  --z-menu: 45;
   --z-dialog: 50;
 }
 
@@ -188,7 +188,7 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
     --scrim: var(--ref-black-a50);
     --range-dim: var(--ref-black-a45);
     --shadow-menu: inset 0 0 0 1px var(--ref-white-a8), 0 4px 12px rgba(0, 0, 0, 0.40);
-    --shadow-toast: inset 0 0 0 1px var(--ref-white-a8), 0 6px 20px rgba(0, 0, 0, 0.45);
+    --shadow-toast: inset 0 0 0 1px var(--ref-gray-620), 0 6px 20px rgba(0, 0, 0, 0.45);
     --shadow-dialog: inset 0 0 0 1px var(--ref-white-a10), 0 16px 40px rgba(0, 0, 0, 0.55);
   }
 }
@@ -219,7 +219,7 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   --scrim: var(--ref-black-a50);
   --range-dim: var(--ref-black-a45);
   --shadow-menu: inset 0 0 0 1px var(--ref-white-a8), 0 4px 12px rgba(0, 0, 0, 0.40);
-  --shadow-toast: inset 0 0 0 1px var(--ref-white-a8), 0 6px 20px rgba(0, 0, 0, 0.45);
+  --shadow-toast: inset 0 0 0 1px var(--ref-gray-620), 0 6px 20px rgba(0, 0, 0, 0.45);
   --shadow-dialog: inset 0 0 0 1px var(--ref-white-a10), 0 16px 40px rgba(0, 0, 0, 0.55);
 }
 
@@ -560,6 +560,23 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   height: var(--icon-sm);
 }
 
+.toast-band {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  max-height: var(--p, none);
+}
+.toast-band[data-overflow] {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+}
+.toast-probe {
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
 .empty {
   text-align: center;
 }
@@ -645,8 +662,16 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   z-index: var(--z-sticky);
   display: flex;
   gap: var(--gap-sibling);
-  padding-bottom: var(--space-8);
+  padding-bottom: calc(var(--space-8) - 1px);
+  border-bottom: 1px solid transparent;
   background: var(--bg);
+}
+.urlbar[data-under] {
+  border-bottom-color: var(--separator);
+}
+:root[data-sticky="off"] .urlbar,
+:root[data-sticky="off"] .card-footer {
+  position: static;
 }
 .urlbar-field {
   flex: 1;
@@ -707,7 +732,33 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   font-weight: var(--weight-regular);
 }
 
+.editor-mark-start {
+  margin-inline-end: var(--space-8);
+}
+.editor-mark-end {
+  margin-inline-start: var(--space-8);
+}
+.editor-now,
+.editor-total-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
+  font-variant-numeric: tabular-nums;
+}
+.editor-total-text {
+  color: var(--fg-muted);
+  text-align: end;
+}
+
 @media (forced-colors: active) {
+  .urlbar {
+    border-bottom-color: Canvas;
+  }
+  .urlbar[data-under] {
+    border-bottom-color: CanvasText;
+  }
   .btn,
   .btn.btn-ghost,
   .icon-btn,
@@ -758,6 +809,15 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   .field-wrap:has(> input:disabled),
   .select[disabled] {
     border-color: GrayText;
+  }
+  .field[aria-invalid="true"],
+  .field-wrap:has(input[aria-invalid="true"]),
+  .select[aria-invalid="true"] {
+    border-width: 2px;
+    border-color: CanvasText;
+  }
+  .field[aria-invalid="true"] {
+    padding-inline: calc(var(--space-8) - 1px);
   }
   .badge,
   .kbd,
@@ -2533,4 +2593,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "d4ced897b9adc093";
+export const SITE_CSS_HASH = "7192c2d119c7eded";

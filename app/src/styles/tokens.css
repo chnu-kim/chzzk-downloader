@@ -133,7 +133,7 @@
   --badge-h: 18px;
   --label-w: 80px;
   --pct-w: 40px;
-  --watch-max-h: 360px;
+  --watch-max-h: 216px;
   --timeline-label-w: 64px;
   --timeline-lane-h: 48px;
   --timeline-lane-sm-h: 32px;
@@ -155,9 +155,9 @@
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
   --progress-tween: 250ms;
   --z-sticky: 10;
-  --z-menu: 20;
   --z-drop: 30;
   --z-toast: 40;
+  --z-menu: 45;
   --z-dialog: 50;
 }
 
@@ -188,7 +188,7 @@
     --scrim: var(--ref-black-a50);
     --range-dim: var(--ref-black-a45);
     --shadow-menu: inset 0 0 0 1px var(--ref-white-a8), 0 4px 12px rgba(0, 0, 0, 0.40);
-    --shadow-toast: inset 0 0 0 1px var(--ref-white-a8), 0 6px 20px rgba(0, 0, 0, 0.45);
+    --shadow-toast: inset 0 0 0 1px var(--ref-gray-620), 0 6px 20px rgba(0, 0, 0, 0.45);
     --shadow-dialog: inset 0 0 0 1px var(--ref-white-a10), 0 16px 40px rgba(0, 0, 0, 0.55);
   }
 }
@@ -219,7 +219,7 @@
   --scrim: var(--ref-black-a50);
   --range-dim: var(--ref-black-a45);
   --shadow-menu: inset 0 0 0 1px var(--ref-white-a8), 0 4px 12px rgba(0, 0, 0, 0.40);
-  --shadow-toast: inset 0 0 0 1px var(--ref-white-a8), 0 6px 20px rgba(0, 0, 0, 0.45);
+  --shadow-toast: inset 0 0 0 1px var(--ref-gray-620), 0 6px 20px rgba(0, 0, 0, 0.45);
   --shadow-dialog: inset 0 0 0 1px var(--ref-white-a10), 0 16px 40px rgba(0, 0, 0, 0.55);
 }
 

@@ -229,7 +229,7 @@ test('키보드로 일시정지·이어받기해도 포커스가 그 행에 남�
 
 // DC-14 14.2·T14.8(M2 몫): [불러오기]는 카드 없는 홈 primary → 300ms 뒤 스피너가 뜨면 secondary(층의 채움 0, 같은 요소·같은 폭)
 // → 끝나면 복귀, 카드가 [받기]를 보이면 secondary. ([취소] 라벨 전환은 DC-29 M6 몫이라 여기서는 Esc로 취소한다)
-test('[불러오기] 변형: 빈 홈 primary → 불러오는 중 secondary(같은 요소·폭) → 취소하면 primary → 카드에서 secondary', async ({ app }) => {
+test('[불러오기] 변형: 빈 홈 primary → 불러오는 중 [취소] secondary(같은 요소·폭, DC-29) → 취소하면 primary → 카드에서 secondary', async ({ app }) => {
   const r = resolved();
   const held = 'https://chzzk.naver.com/video/999999';
   const { page } = app;
@@ -243,10 +243,13 @@ test('[불러오기] 변형: 빈 홈 primary → 불러오는 중 secondary(같�
   await page.getByLabel(t('url.label')).fill(held);
   const w0 = (await load.boundingBox())!.width;
   await load.click();
-  await expect(load).toHaveAttribute('aria-busy', 'true');
-  await expect(load).not.toHaveClass(/btn-primary/);
+  // 300ms 뒤 같은 단추가 [취소](secondary, 빨강 아님)가 된다. 단추 안 스피너는 없다(불러오는 중 글은 상태 칸, DC-29)
+  const cancel = page.getByRole('button', { name: t('common.cancel') });
+  await expect(cancel).toBeVisible();
+  await expect(cancel).not.toHaveClass(/btn-primary|tone-danger/);
+  await expect(cancel.locator('.spinner')).toHaveCount(0);
   expect(await primaries()).toBe(0);
-  expect((await load.boundingBox())!.width).toBe(w0);
+  expect((await cancel.boundingBox())!.width).toBe(w0);
   expect(await page.evaluate(() => document.querySelector('form.urlbar button') === (window as unknown as { __loadBtn: Element | null }).__loadBtn)).toBe(true);
   await page.keyboard.press('Escape');
   await expect(load).toHaveClass(/btn-primary/);

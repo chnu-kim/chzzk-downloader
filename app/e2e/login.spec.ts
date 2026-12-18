@@ -144,10 +144,11 @@ test('오프라인 배지와 로그아웃', async ({ app }) => {
       offline: { since: 1_767_322_800, graceUntil },
     }),
   });
-  await expect(page.getByText(t('account.offline', { until: whenText(graceUntil, Date.now(), KST_OFFSET_MIN) }))).toBeVisible();
+  // 오프라인은 툴바 글자가 아니라 오프라인 배너 하나다(UI 개편 DC-04 ①)
+  await expect(page.locator('[data-banner-slot]').getByText(t('account.offline', { until: whenText(graceUntil, Date.now(), KST_OFFSET_MIN) }))).toBeVisible();
   // 계정 단추는 설정 › 계정 절로 간다(DC-03). [다시 연결]·[로그아웃…]은 그 절의 계정 행에 있다
   await page.getByRole('button', { name: '테스트 채널' }).click();
-  await expect(page.getByRole('button', { name: t('auth.reconnect') })).toBeVisible();
+  await expect(page.locator('[data-settings-root]').getByRole('button', { name: t('auth.reconnect') })).toBeVisible();
   await page.getByRole('button', { name: t('account.logout') }).click();
   const dialog = page.getByRole('dialog', { name: t('dialog.logout.title') });
   await expect(dialog).toBeVisible();

@@ -726,7 +726,7 @@ export function jobButtons(
  * 동작 줄의 두 갈래(DC-52 ③·④, T52.5): 조건 동작(맨 왼쪽, 재시작으로 끝난 녹화의 [다시 녹화])과 그 상태의 고정 동작.
  * 실패 행의 고정 동작은 오류 표가 고른 동작 전부다(T52.1 상태 × 오류 코드). 화면 순서는 `lead` → `fixed`로 `primary`와 같다.
  * `JobItem`은 `lead`만 앞 묶음에 두고 `fixed`는 나가기·[⋯]와 함께 끝 묶음에 둔다: 줄을 바꿔도 고정 동작이 한 덩어리로
- * 같은 자리에 남는다(app.md 구현 중 변경 311)
+ * 같은 자리에 남는다(app.md 구현 중 변경 180)
  */
 export function actionGroups(job: JobDto, b: Pick<JobButtons, 'primary'>): { lead: JobAction[]; fixed: JobAction[] } {
   const n = job.status === 'completed' && b.primary[0] === 'recordAgain' ? 1 : 0;

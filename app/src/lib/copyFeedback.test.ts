@@ -35,11 +35,26 @@ describe('T16.2 복사 성공 토스트 0', () => {
     expect(m?.[1].split('|').map((x) => x.trim().replace(/'/g, '')).sort()).toEqual(['danger', 'info', 'success']);
   });
 
-  // 복사 성공 경로 넷: 오류 보고·정보 보고(report.ts), 로그인 주소(auth), 작업 주소(jobs). 실패 토스트(copyFailed, danger)만 남는다
+  // 복사 성공 경로 넷: 오류 보고·정보 보고(report.ts), 로그인 주소(auth), 작업 주소(jobs). 실패 토스트(대상 종류별 copyFailed.*, danger)만 남는다
   it.each(['lib/report.ts', 'lib/stores/auth.svelte.ts', 'lib/stores/jobs.svelte.ts'])('%s는 action.copied를 토스트로 올리지 않는다', (rel) => {
     const src = read(rel);
     expect(src).not.toMatch(/toasts\.push\(\s*t\('action\.copied'\)/);
-    expect(src).toContain(`toasts.push(t('toast.copyFailed'), 'danger')`);
+    expect(src).toMatch(/toasts\.push\(t\('toast\.copyFailed\.\w+'\), 'danger'\)/);
+  });
+
+  // T62.2: 복사 실패 5곳은 각각 다른 키(대상 종류별, DC-62)
+  it('복사 실패 5곳이 각각 다른 대상 키를 쓴다(T62.2)', () => {
+    const sites: [string, string][] = [
+      ['lib/report.ts', 'toast.copyFailed.report'],
+      ['lib/report.ts', 'toast.copyFailed.about'],
+      ['lib/stores/jobs.svelte.ts', 'toast.copyFailed.url'],
+      ['lib/stores/auth.svelte.ts', 'toast.copyFailed.loginUrl'],
+      ['lib/components/settings/AccountSection.svelte', 'toast.copyFailed.invite'],
+    ];
+    for (const [rel, key] of sites) expect(read(rel)).toContain(`toasts.push(t('${key}'), 'danger')`);
+    expect(new Set(sites.map(([, k]) => t(k as Parameters<typeof t>[0]))).size).toBe(5);
+    // 옛 공용 키는 없다
+    for (const [rel] of sites) expect(read(rel)).not.toContain(`t('toast.copyFailed')`);
   });
 });
 

@@ -18,8 +18,12 @@ import {
   parseNewCopyPairs,
   mdLiteral,
   quotedForeignName,
+  inForeignSettingPath,
   tokenize,
   linkParticleIssues,
+  toastTargetIssues,
+  TOAST_TARGET_TEST,
+  engineFixViolations,
   loginPairIssues,
   rustStrings,
 } from './copy.mjs';
@@ -417,6 +421,16 @@ test('문서 원천의 앱 버튼 인용: 말줄임 라벨([변경…])은 통�
   assert.deepEqual(at(6), ['DC5']);
 });
 
+test('문서 원천의 운영체제 설정 경로(FOREIGN_SETTING_PATHS) 안 낱말만 용어집을 건너뛴다(UI 개편 E-4, M14 리뷰 D3)', () => {
+  const path = '시스템 설정 › 일반 › 소프트웨어 업데이트';
+  assert.equal(inForeignSettingPath(`${path}에서 여세요`, path.indexOf('소프트웨어'), 5), true);
+  assert.equal(inForeignSettingPath('소프트웨어를 지우세요', 0, 5), false);
+  const v = run({ 'help/e.md': `# 엔진\n\n${path}에서 macOS를 최신으로 업데이트하세요.\n\n다른 소프트웨어를 닫으세요.\n` });
+  const at = (line) => v.filter((x) => x.file === 'help/e.md' && x.line === line).map((x) => x.rule);
+  assert.deepEqual(at(3), []);
+  assert.deepEqual(at(5), ['DC1']);
+});
+
 test('문서 원천이 다른 프로그램 화면 이름을 ‘한국어(영문)’으로 인용하면 앱 허용 항목과 같은 글자일 때만 용어집을 건너뛴다', () => {
   assert.equal(quotedForeignName('‘애플리케이션(Application)’ › ‘쿠키’', 1, 6), '‘애플리케이션(Application)’');
   assert.equal(quotedForeignName('애플리케이션을 여세요', 0, 6), null);
@@ -567,6 +581,26 @@ test('DC11 잠자기 방지 표시 줄의 주어는 설정 토글의 주어와 �
   assert.equal(has(good, 'DC11', 'power.keepingAwake'), false);
   const bad = run(ko(`${toggle}\n  'power.keepingAwake': '받는 동안 화면이 잠들지 않아요',`));
   assert.equal(has(bad, 'DC11', 'power.keepingAwake'), true);
+});
+
+test('DC14 토스트 대상 자리: 맨 앞 ‘{…}’, 40자소 시험값으로 60자소 이하(DC-62, T62.1)', () => {
+  assert.deepEqual(toastTargetIssues('toast.removed', '‘{title}’ 항목을 목록에서 지웠어요'), []);
+  assert.deepEqual(toastTargetIssues('toast.removedMany', '파일은 그대로 두고 항목 {n}개를 목록에서 지웠어요'), []);
+  // 대상 자리가 맨 앞이 아니다
+  assert.match(toastTargetIssues('toast.x', '목록에서 ‘{title}’ 항목을 지웠어요')[0], /맨 앞/);
+  // 40자소 대상을 넣으면 60자소를 넘는다
+  assert.match(toastTargetIssues('toast.x', '‘{title}’ 항목을 목록에서 지웠고 파일은 그대로 두었어요 다시 받을 수 있어요')[0], /상한 60/);
+  // 토스트 키가 아니면 보지 않는다
+  assert.deepEqual(toastTargetIssues('dialog.x', '목록에서 ‘{title}’'), []);
+  assert.equal([...new Intl.Segmenter('ko', { granularity: 'grapheme' }).segment(TOAST_TARGET_TEST)].length, 40);
+});
+
+test('엔진 경고 Linux 문장(DC-66 T66.2): apt·dnf·pacman·zypper·sudo가 있으면 위반, 지금 deck은 0', () => {
+  const deck = (v) => ({ rel: 'ko.ts', entries: [{ key: 'platform.linux.engineFix', value: v, line: 1 }] });
+  for (const bad of ['sudo apt upgrade로 업데이트해 주세요.', 'dnf upgrade', 'pacman -Syu', 'zypper up']) assert.equal(engineFixViolations(deck(bad)).length, 1, bad);
+  assert.equal(engineFixViolations(deck('업데이트하는 방법은 도움말에 있어요.')).length, 0);
+  const real = deckEntries(readFileSync(join(ROOT, 'app/src/lib/copy/ko.ts'), 'utf8'));
+  assert.equal(engineFixViolations({ rel: 'ko.ts', entries: real }).length, 0);
 });
 
 // UI 개편 DC-28 T28.1: term/login-pair(DC14). 쿠키 기능 = "네이버 로그인 정보", 앱 로그인 = "로그인"·"로그인 상태".

@@ -90,7 +90,7 @@ describe('D1 창 닫기 확인', () => {
 
   it('[닫기]는 quit 전에 남은 토스트를 비워 지연 삭제를 확정한다(ADR-0033)', async () => {
     const closed: string[] = [];
-    toasts.push('지웠어요', 'info', { sticky: true, onclose: (r) => closed.push(r) });
+    toasts.push('지웠어요', 'success', { action: { label: t('action.undo'), run: () => {} }, onclose: (r) => closed.push(r) });
     vi.mocked(api.quit).mockImplementation(async () => {
       expect(closed).toEqual(['clear']);
     });
@@ -105,7 +105,7 @@ describe('D1 창 닫기 확인', () => {
 
   it('[닫기]는 지연 삭제의 확정이 끝나기 전에는 quit을 부르지 않는다(실패해도 종료한다)', async () => {
     let finish!: (e: unknown) => void;
-    toasts.push('지웠어요', 'info', { sticky: true, onclose: () => new Promise((_, j) => (finish = j)) });
+    toasts.push('지웠어요', 'success', { action: { label: t('action.undo'), run: () => {} }, onclose: () => new Promise((_, j) => (finish = j)) });
     const user = userEvent.setup();
     await mounted();
     fire(1);
@@ -120,7 +120,7 @@ describe('D1 창 닫기 확인', () => {
   it('확정이 끝나지 않으면 QUIT_FLUSH_MS 뒤에 quit한다', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
-      toasts.push('지웠어요', 'info', { sticky: true, onclose: () => new Promise(() => {}) });
+      toasts.push('지웠어요', 'success', { action: { label: t('action.undo'), run: () => {} }, onclose: () => new Promise(() => {}) });
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       await mounted();
       fire(1);

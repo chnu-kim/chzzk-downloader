@@ -119,8 +119,13 @@ impl Env {
         self.store().record().expect("기록")
     }
 
-    /// 이 실행의 송신기(끝 표지 손잡이는 따로 연 실행의 것, 종료 중 표시는 `closing`)
+    /// 이 실행의 송신기(끝 표지 손잡이는 따로 연 실행의 것, 종료 중 표시는 `closing`). B6 켬 표지가 켜진 OS를 흉내 낸다
     fn run(&self) -> Run {
+        self.run_with(true, true)
+    }
+
+    /// `verified` = 이 OS의 B6 켬 표지, `worker` = Worker 있는 빌드(아니면 송신기의 로그인 서비스가 없다)
+    fn run_with(&self, verified: bool, worker: bool) -> Run {
         let marker_dir = tempfile::tempdir().unwrap();
         let crash = CrashRun::begin(marker_dir.path(), T);
         let closing = Arc::new(AtomicBool::new(false));
@@ -128,9 +133,10 @@ impl Env {
         let sender = CrashSender::new(
             self.store(),
             env(),
-            Some(self.svc.clone()),
+            worker.then(|| self.svc.clone()),
             crash.finisher(),
             Box::new(move || c.load(Ordering::SeqCst)),
+            verified,
         );
         Run {
             _marker_dir: marker_dir,
@@ -788,4 +794,142 @@ fn no_auto_field_shape() {
         "{text}"
     );
     assert_eq!(serde_json::from_str::<CrashRecord>(&text).unwrap(), marked);
+}
+
+/// B6·흔적 줄이 읽는 모양(f1 [사양 보충 S-1]): 종류·시각·위치·확인·송신 상태만, 경로·실행 ID·대기열 표시 없음.
+/// 확인·송신 상태가 바뀐 뒤 다시 읽으면 바뀐 값이다(파일에서 읽는다)
+#[tokio::test(start_paused = true)]
+async fn notice_shape_follows_record() {
+    let e = Env::signed_out();
+    let r = e.run();
+    assert_eq!(r.sender.notice(), None, "기록 없음 → 안내 없음");
+    e.seed(&record(SendState::Pending));
+    let v = serde_json::to_value(r.sender.notice().unwrap()).unwrap();
+    assert_eq!(
+        v,
+        serde_json::json!({
+            "crash": { "exit": "panic", "panickedAt": T, "location": "crates/shell/src/app.rs:42" },
+            "acknowledged": false,
+            "send": "pending",
+            "autoEligible": true,
+        })
+    );
+    e.seed(&CrashRecord {
+        exit: CrashExit::Unknown { detected_at: T },
+        no_auto: true,
+        ..record(SendState::Failed(2))
+    });
+    let v = serde_json::to_value(r.sender.notice().unwrap()).unwrap();
+    assert_eq!(
+        v,
+        serde_json::json!({
+            "crash": { "exit": "unknown", "detectedAt": T },
+            "acknowledged": false,
+            "send": "failed",
+            "autoEligible": false,
+        })
+    );
+    for (s, want) in [(SendState::Sent, "sent"), (SendState::Declined, "declined")] {
+        e.seed(&record(s));
+        assert_eq!(
+            serde_json::to_value(r.sender.notice().unwrap()).unwrap()["send"],
+            want
+        );
+    }
+}
+
+/// B6 [×](DC-F1.5, AF-04): 확인 표시만 참이 되고 송신 상태·대기열 표시는 그대로, 다음 실행도 확인된 채다.
+/// 기록이 없으면 아무것도 쓰지 않는다. 쓰기 실패 뒤 이번 실행만 숨기는 것([사양 보충 S-2])은 프런트 시험이 본다
+#[tokio::test(start_paused = true)]
+async fn acknowledge_keeps_send_state() {
+    let e = Env::signed_out();
+    let r = e.run();
+    r.sender.acknowledge().unwrap();
+    assert!(e.store().record().is_none(), "기록 없음 → 파일 없음");
+    let before = CrashRecord {
+        no_auto: true,
+        ..record(SendState::Failed(1))
+    };
+    e.seed(&before);
+    r.sender.acknowledge().unwrap();
+    assert_eq!(
+        e.rec(),
+        CrashRecord {
+            acknowledged: true,
+            ..before.clone()
+        }
+    );
+    // 다음 실행(같은 데이터 폴더, 새 송신기)
+    let next = e.run();
+    assert!(next.sender.notice().unwrap().acknowledged);
+    // 두 번 눌러도 같다
+    next.sender.acknowledge().unwrap();
+    assert!(e.rec().acknowledged);
+}
+
+/// B6 본문 갈래의 재료(리뷰 D1, 구현 중 변경 171): 자동 보내기가 켜져 있다면 이 기록을 자동 규칙으로 보내는가.
+/// 건별 선택(`no_auto`)·실패 상한·보냄·안 보냄·Worker 없는 빌드는 거짓이다. 설정 자체는 보지 않는다(켜고 끄는 것은 프런트가 함께 본다)
+#[tokio::test(start_paused = true)]
+async fn notice_auto_eligible_table() {
+    let e = Env::signed_out();
+    let r = e.run();
+    let eligible = |rec: CrashRecord| {
+        e.seed(&rec);
+        r.sender.notice().unwrap().auto_eligible
+    };
+    let no_auto = |s| CrashRecord {
+        no_auto: true,
+        ..record(s)
+    };
+    let table = [
+        (record(SendState::Pending), true),
+        (record(SendState::Failed(1)), true),
+        (record(SendState::Failed(AUTO_MAX_FAILURES - 1)), true),
+        (record(SendState::Failed(AUTO_MAX_FAILURES)), false),
+        (record(SendState::Sent), false),
+        (record(SendState::Declined), false),
+        (no_auto(SendState::Pending), false),
+        (no_auto(SendState::Failed(1)), false),
+    ];
+    for (rec, want) in table {
+        assert_eq!(eligible(rec.clone()), want, "{rec:?}");
+    }
+    assert!(!e.auto(), "설정과 무관");
+    // Worker 없는 빌드는 보내지 않는다
+    e.seed(&record(SendState::Pending));
+    assert!(
+        !e.run_with(true, false)
+            .sender
+            .notice()
+            .unwrap()
+            .auto_eligible
+    );
+}
+
+/// 켬 표지가 꺼진 OS(리뷰 D2, 구현 중 변경 171): 자동 보내기가 켜져 있고 세션이 서 있어도 기록을 보내지 않고
+/// 안내·미리 보기도 없다(볼 자리 없이 앱 밖으로 나가지 않는다). 같은 폴더를 표지가 켜진 실행이 열면 그때 보낸다
+#[tokio::test(start_paused = true)]
+async fn unverified_os_shows_and_sends_nothing() {
+    let e = Env::signed_in().await;
+    e.seed(&record(SendState::Pending));
+    let r = e.run_with(false, true);
+    assert!(
+        resolve(&e, &r, CrashReportDecision::Auto { send: true })
+            .await
+            .crash_report_auto
+    );
+    assert_eq!(r.sender.notice(), None);
+    assert_eq!(r.sender.preview(), None);
+    assert_eq!(r.sender.flush(&e.settings).await, None);
+    assert_eq!(e.crash_calls(), 0);
+    assert_eq!(e.rec().send, SendState::Pending, "기록은 그대로");
+    // 대조군: 표지가 켜진 실행
+    let v = e.run();
+    let preview = v.sender.preview().expect("미리 보기");
+    e.api.push_crash(Reply::Now(Ok(())));
+    assert_eq!(
+        v.sender.flush(&e.settings).await,
+        Some(CrashSendOutcome::Sent)
+    );
+    assert_eq!(e.api.crash_bodies(), [preview]);
 }

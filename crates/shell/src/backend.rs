@@ -29,6 +29,16 @@ pub trait Backend: Send + Sync + 'static {
         on_progress: &(dyn Fn(Progress) + Send + Sync),
     ) -> impl Future<Output = Result<DownloadOutcome, Error>> + Send;
 
+    /// `download`와 같되, 방금 같은 컨텐츠를 `resolve`한 결과를 첫 조회 대신 쓴다(예약 시작 판정이 조회한 결과를 받기에
+    /// 메모리로 넘긴다, f7 AC-F7-16·app.md 구현 중 변경 192, 코어는 core.md 구현 중 변경 88). 결과는 저장하지 않는다.
+    fn download_resolved(
+        &self,
+        req: DownloadRequest,
+        resolved: Resolved,
+        cancel: CancellationToken,
+        on_progress: &(dyn Fn(Progress) + Send + Sync),
+    ) -> impl Future<Output = Result<DownloadOutcome, Error>> + Send;
+
     /// 영상 옆에 채팅 기록(과 자막)을 받는다(chat.md §3.2). `.part` 이어받기·재시도·요청 간격은 코어가 한다.
     fn collect_chat(
         &self,
@@ -66,6 +76,16 @@ impl Backend for Chzzk {
         on_progress: &(dyn Fn(Progress) + Send + Sync),
     ) -> impl Future<Output = Result<DownloadOutcome, Error>> + Send {
         Chzzk::download(self, req, cancel, on_progress)
+    }
+
+    fn download_resolved(
+        &self,
+        req: DownloadRequest,
+        resolved: Resolved,
+        cancel: CancellationToken,
+        on_progress: &(dyn Fn(Progress) + Send + Sync),
+    ) -> impl Future<Output = Result<DownloadOutcome, Error>> + Send {
+        Chzzk::download_resolved(self, req, resolved, cancel, on_progress)
     }
 
     fn collect_chat(

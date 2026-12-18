@@ -18,6 +18,7 @@
     "pause_job",
     "stop_job",
     "resume_job",
+    "start_scheduled_now",
     "remove_job",
     "clear_finished",
     "open_output",
@@ -50,4 +51,10 @@
     "open_content_page",
     "set_local_offset",
     "resolve_crash_report",
+    "acknowledge_crash",
+    "after_action_state",
+    "set_after_action",
+    "extend_countdown",
+    "cancel_countdown",
+    "countdown_visible",
 ]

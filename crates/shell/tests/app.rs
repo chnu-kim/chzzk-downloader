@@ -288,6 +288,7 @@ async fn check_output_defaults_to_settings_folder() {
             "720p",
             PlaybackKind::LiveRewindHls,
             None,
+            None,
             Default::default(),
         )
         .unwrap();
@@ -301,6 +302,7 @@ async fn check_output_defaults_to_settings_folder() {
             &ContentRef::Video { video_no: 1 },
             "720p",
             PlaybackKind::LiveRewindHls,
+            None,
             None,
             Default::default(),
         )
@@ -468,6 +470,7 @@ fn open_with_completed(root: &Path, server: &MockServer, output: &Path) -> App {
     use chzzk_shell::dto::{ContentKindDto, OnExisting};
     use chzzk_shell::jobs::{JOBS_FILE, JOBS_VERSION, JobRecord, JobStore, JobsFile};
     let rec = JobRecord {
+        scheduled_at: None,
         embed_metadata: true,
         id: JobId(1),
         url: "https://chzzk.naver.com/video/1".into(),

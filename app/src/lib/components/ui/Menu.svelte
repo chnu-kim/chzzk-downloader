@@ -125,11 +125,21 @@
   /** 메뉴 패널이 창 가장자리와 띄울 최소 간격(px, --space-8과 같은 값) */
   const MENU_VIEW_MARGIN = 8;
 
-  // 창 밖으로 나가면 위로 뒤집는다(JS 측정). 등장 전환은 enterMotion
+  /** 패널을 자르는 가장 가까운 스크롤 조상의 윗변(없으면 창 윗변 0). 스크롤 영역 위의 툴바 밑으로 뒤집지 않게 쓴다 */
+  function clipTop(from: Element | null): number {
+    for (let e = from?.parentElement ?? null; e; e = e.parentElement) {
+      if (/auto|scroll|hidden|clip/.test(getComputedStyle(e).overflowY)) return Math.max(0, e.getBoundingClientRect().top);
+    }
+    return 0;
+  }
+
+  // 창 밖으로 나가면 위로 뒤집는다(JS 측정). 위로 뒤집어도 자르는 스크롤 영역 윗변 안에 다 들어올 때만 뒤집는다:
+  // 320×231에서 위로 뒤집은 목록 행 메뉴의 첫 항목이 스크롤 영역 밖(툴바 밑)으로 잘려 누를 수 없었다(세 레인 합친 뒤 menu/covered).
+  // 등장 전환은 enterMotion
   function place(panel: HTMLElement) {
     const rect = panel.getBoundingClientRect();
     const triggerRect = el?.getBoundingClientRect();
-    if (triggerRect && rect.bottom > window.innerHeight && triggerRect.top - rect.height >= 0) placement = 'top';
+    if (triggerRect && rect.bottom > window.innerHeight && triggerRect.top - rect.height >= clipTop(el)) placement = 'top';
     // 트리거 오른쪽 끝에 맞춘 패널이 창 왼쪽 밖으로 나가면(아주 크게 320, carryover 45) 창 안으로 민다.
     // 오른쪽 여백을 넘지 않는 만큼만 민다. CSSOM 직접 설정이라 CSP style-src에 걸리지 않는다(EditorTimeline과 같은 방식)
     const shift = Math.min(MENU_VIEW_MARGIN - rect.left, window.innerWidth - MENU_VIEW_MARGIN - rect.right);
@@ -137,15 +147,21 @@
     return enterMotion(panel);
   }
 
-  // 바깥을 누르면 닫는다
+  // 바깥을 누르면 닫는다. 끌기가 창에 들어와도 닫는다: 다른 앱으로 갔다(웹뷰에 pointerdown이 오지 않는다) 주소를 끌어 오면
+  // 메뉴(--z-menu 45)가 드롭 덮개(--z-drop 30) 위에 남기 때문이다(app.md 구현 중 변경 181 ⑥, 리뷰 M9b D2)
   $effect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => {
       const target = e.target as Node;
       if (!list?.contains(target) && !el?.contains(target)) hide(false);
     };
+    const onDrag = () => hide(false);
     window.addEventListener('pointerdown', onDown, true);
-    return () => window.removeEventListener('pointerdown', onDown, true);
+    window.addEventListener('dragenter', onDrag, true);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('dragenter', onDrag, true);
+    };
   });
 </script>
 

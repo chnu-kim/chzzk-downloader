@@ -160,6 +160,12 @@ test('원천 전체 규칙: <·탭·CR·끝 줄바꿈·첫 줄 제목·도움말
   throws('# t\n\n### 작은 {#a}\n', /## 가 있어야/);
 });
 
+test("headings 'sub'(도움말, UI 개편 F2-M2): ## 는 h3 블록, ### 는 오류", () => {
+  assert.deepEqual(blocks('문단.\n\n## 소제목 {#a-b}\n\n둘째.\n', { headings: 'sub' }).slice(1, 2), [{ t: 'h3', id: 'a-b', text: '소제목' }]);
+  throws('# t\n\n### 작은 {#a}\n', /소제목은 `## `만/, { headings: 'sub' });
+  throws('# t\n\n## 절\n', /\{#id\}/, { headings: 'sub' });
+});
+
 test('linkErrors: 경로 표와 앵커 표로 확인하고 #id는 자기 장을 본다', () => {
   const paths = new Set(['/help', '/docs/a']);
   const anchors = new Map([['/help', new Set(['x'])], ['/docs/a', new Set(['y'])]]);
@@ -174,13 +180,4 @@ test('linkErrors: 경로 표와 앵커 표로 확인하고 #id는 자기 장을 
   assert.equal(errs.length, 2);
   assert.match(errs[0], /a\.md:4: 사이트에 없는 경로다: \/nope/);
   assert.match(errs[1], /a\.md:5: \/help에 #z 앵커가 없다/);
-});
-
-// UI 개편 DC-27: 도움말 원천은 주제 안 절 h3만 쓴다(주제 제목 h2는 렌더러가 붙인다). h2·절 제목 끔은 그대로 거부한다
-test("headings 'h3': ###만 허용하고 ##는 거부, h2 없이도 ###를 쓴다, false면 둘 다 거부", () => {
-  const r = parse('# 주제\n\n문단.\n\n### 관리자 연락처 {#x-contact}\n\n본문.\n', { headings: 'h3' });
-  assert.deepEqual(r.blocks.slice(1), [{ t: 'h3', id: 'x-contact', text: '관리자 연락처' }, { t: 'p', c: ['본문.'] }]);
-  assert.deepEqual(r.ids, ['x-contact']);
-  throws('# 주제\n\n## 절 {#a}\n\n문단.\n', /### 만 쓴다/, { headings: 'h3' });
-  throws('# 주제\n\n### 절 {#a}\n\n문단.\n', /절 제목을 쓰지 않는다/, { headings: false });
 });

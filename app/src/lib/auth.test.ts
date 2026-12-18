@@ -197,7 +197,7 @@ describe('DC-84 결과 화면 단추 규칙(상태 × 사유 × canReconnect 전
   });
 
   it('R84-5: 단추 라벨을 담은 본문 문장마다 조건절·이유절이 있다(허용 7키는 문장 고정), 60일 만료 본문 없음, auth.relogin.help 키 없음', () => {
-    // 허용(문장 고정): 결정 행의 7키 + C-84-3(`auth.receiver.body`, 확정 문구표가 정한 문장. 구현 중 변경 303)
+    // 허용(문장 고정): 결정 행의 7키 + C-84-3(`auth.receiver.body`, 확정 문구표가 정한 문장. 구현 중 변경 164)
     const FIXED = ['auth.denied.body', 'auth.dailyLimit.body', 'auth.graceExpired.body', 'auth.network.body', 'auth.server.body', 'auth.unknown.body', 'auth.reuse.body', 'auth.receiver.body'];
     const LABEL = /다시 (시도|로그인|연결)/;
     const COND = /(뒤|면|위해|잠시 뒤)/;

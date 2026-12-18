@@ -29,7 +29,7 @@ use crate::dto::{
 use crate::error::{AppError, ErrorCode};
 use crate::gate;
 use crate::jobs::JobStore;
-use crate::manager::{DownloadManager, ManagerConfig};
+use crate::manager::{DownloadManager, ManagerConfig, StartCheck};
 use crate::ownership::{OwnershipGate, SignedInChannel};
 use crate::services::{self, AppPaths, PROGRESS_INTERVAL, SettingsService};
 use crate::system_info;
@@ -56,6 +56,41 @@ async fn recheck_auth(auth: Option<&AppAuth>) {
         }
         let _ = a.check_delegations(false).await;
     }
+}
+
+/// 예약 작업이 시작할 때의 판정(f7 DC-F7.14): enqueue·`resume_job`과 같은 `OwnershipGate::admit`. 캐시에 그 컨텐츠의
+/// 채널이 없으면 다시 resolve해 채널을 얻고, 허용이면 그 결과를 돌려줘 받기가 다시 조회하지 않게 한다(시작 때 resolve
+/// 1회, AC-F7-16·app.md 구현 중 변경 192). 생방송은 컨텐츠의 채널로 판정한다(`App::admit_job`과 같다, app.md 127).
+/// 로그인을 쓰지 않는 빌드는 게이트가 꺼져 있어 곧바로 통과한다(네트워크 없음)
+fn start_check(
+    gate: &Arc<OwnershipGate>,
+    settings: &SettingsService,
+    auth: Option<Arc<AppAuth>>,
+) -> StartCheck {
+    let gate = gate.clone();
+    let client = settings.client_fn();
+    Arc::new(move |content: ContentRef| {
+        let (gate, client, auth) = (gate.clone(), client.clone(), auth.clone());
+        Box::pin(async move {
+            // 판정이 조회한 결과(캐시 미스일 때만). 거부면 버린다
+            let mut resolved = None;
+            let (slot, target, client) = (&mut resolved, &content, &client);
+            let fetch = move || async move {
+                match target {
+                    ContentRef::Live { channel_id } => Ok(Some(channel_id.clone())),
+                    _ => {
+                        let r = client().resolve(target).await?;
+                        let channel = r.meta.channel_id.clone();
+                        *slot = Some(r);
+                        Ok(channel)
+                    }
+                }
+            };
+            gate.admit_checked(&content, fetch, || recheck_auth(auth.as_deref()))
+                .await?;
+            Ok(resolved)
+        })
+    })
 }
 
 /// 로그인 설정. 릴리스는 늘 Enabled(build.rs), debug는 주소가 있을 때만
@@ -115,6 +150,8 @@ pub struct App {
     auto_resume_pending: AtomicBool,
     /// 맡은 채널 작업의 자동 이어받기: 이번 실행에서 서버가 맡은 채널을 확인한 뒤의 첫 SignedIn에서만(delegation.md §9.3)
     auto_resume_delegated_pending: AtomicBool,
+    /// 맡은 채널 자동 이어받기(둘째 깃발)가 깃발을 쓴 뒤 컨텐츠 재판정을 하는 중(UI 개편 DC-33 ⑥ '시도 끝' 신호)
+    auto_resume_delegated_running: AtomicBool,
     /// 로그인 폴링 태스크를 띄울 런타임
     runtime: Handle,
     /// 웹뷰 버전(앱 셸이 시작 때 한 번 넣는다, DC-F3.5). 안 넣었거나 얻지 못했으면 `None`
@@ -255,6 +292,7 @@ impl App {
             })
         };
         let watch = WatchService::new(settings.client_fn(), gate.clone(), recheck);
+        manager.set_start_check(start_check(&gate, &settings, auth.clone()));
         Ok(App {
             settings,
             manager,
@@ -266,6 +304,7 @@ impl App {
             updates: Updates::default(),
             auto_resume_pending: AtomicBool::new(defer),
             auto_resume_delegated_pending: AtomicBool::new(defer),
+            auto_resume_delegated_running: AtomicBool::new(false),
             runtime,
             webview_version: OnceLock::new(),
         })
@@ -292,7 +331,19 @@ impl App {
             text_scale,
             theme,
             crash_report_auto: self.settings.crash_report_auto(),
+            // 크래시 기록은 앱 셸이 채운다(송신기가 기록을 쥔다, `app_info` command)
+            crash_notice: None,
+            auto_resume_settling: self.auto_resume_settling(),
         }
+    }
+
+    /// 재시작 뒤 자동 이어받기 시도가 아직 끝나지 않았는가(UI 개편 DC-33 ⑥). 로그인 뒤로 미룬 본인 채널 시도가 남았거나
+    /// 맡은 채널 시도(둘째 깃발)가 컨텐츠를 다시 판정하는 중이면 참이다. 이 동안 프런트는 B1 배너를 그리지 않고, 끝나면
+    /// 남은 이어받을 작업 수로 그린다(셸은 판정·조회 실패를 줄 세우지 않아 남는 작업이 생긴다). 서버가 맡은 채널을 확인하지
+    /// 못한 둘째 깃발(쓰지 않은 채 남음)은 기다리지 않는다: 그 작업은 사용자가 배너·행에서 이어받는다
+    pub fn auto_resume_settling(&self) -> bool {
+        self.auto_resume_pending.load(Ordering::SeqCst)
+            || self.auto_resume_delegated_running.load(Ordering::SeqCst)
     }
 
     /// 웹뷰 버전을 넣는다(앱 셸이 Tauri `webview_version()` 결과로 시작 때 한 번). 정제(ASCII 인쇄 문자·64자)를 거치고,
@@ -341,6 +392,16 @@ impl App {
         self.settings.apply_rate_limits(&self.manager)
     }
 
+    /// 예약 판정 틱(f7 DC-F7.1·F7.7): 앱 셸이 `RATE_WINDOW_TICK`(1초)마다 부른다. 풀린 작업 id를 돌려준다.
+    pub fn tick_schedules(&self) -> Vec<JobId> {
+        self.manager.tick_schedules()
+    }
+
+    /// `start_scheduled_now`: 예약 행 [지금 받기](f7 DC-F7.4). 로그인 gate 뒤의 작업 command다(DC-F7.14).
+    pub fn start_scheduled_now(&self, id: JobId) -> Result<(), AppError> {
+        self.manager.start_scheduled_now(id)
+    }
+
     /// `preview_file_name_template`.
     pub fn preview_file_name_template(&self, template: &str) -> FileNameTemplatePreview {
         self.settings.preview_file_name_template(template)
@@ -356,6 +417,7 @@ impl App {
         quality_id: &str,
         kind: PlaybackKind,
         range: Option<TimeRangeDto>,
+        duration_secs: Option<f64>,
         chat: ChatCheck,
     ) -> Result<OutputCheck, AppError> {
         let defaults = self.settings.job_defaults();
@@ -371,6 +433,7 @@ impl App {
             quality_id,
             kind,
             range,
+            duration_secs,
             chat,
         )
     }
@@ -586,6 +649,12 @@ impl App {
             && self
                 .auto_resume_delegated_pending
                 .swap(false, Ordering::SeqCst)
+            && {
+                // 깃발을 쓴 순간부터 재판정이 끝날 때까지 '시도 중'(DC-33 ⑥). 끝은 `resume_delegated_interrupted`가 적는다
+                self.auto_resume_delegated_running
+                    .store(true, Ordering::SeqCst);
+                true
+            }
     }
 
     /// 맡은 채널의 멈춘 작업을 자동으로 이어받는다(둘째 깃발, PR 리뷰 P2). 기록의 `channelId`는 후보를 고르는 데만 쓰고,
@@ -639,6 +708,8 @@ impl App {
             count = n,
             "로그인 뒤 맡은 채널의 멈춘 작업을 자동으로 이어받는다"
         );
+        self.auto_resume_delegated_running
+            .store(false, Ordering::SeqCst);
         n
     }
 

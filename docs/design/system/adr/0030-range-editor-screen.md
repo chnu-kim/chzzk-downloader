@@ -44,6 +44,7 @@
 - 코드: `ui/modalLayer.ts`·`ui/Sheet.svelte`(새), `Dialog.svelte`(`modalLayer` 사용·`e.repeat` Esc), `receive/RangeEditor.svelte`·`RangeSummary.svelte`(새), `ResolveCard.svelte`(`applied`·`editorOpen`), `WatchPanel.svelte`(일반 VOD·클립 전용), `RangeField.svelte`(삭제), `rangeEdit.ts`(`open`·`begin`·`initialEnd` 삭제), `stores/ui.svelte.ts`(`rangeEditorOpen`), `GlobalShortcuts`·`InputPanel`·`App`(거름), `layout.css`(`.fullsheet-probe`), `ui.css`(`.fullsheet`). command·DTO·bindings는 바뀌지 않는다.
 - 알려진 한계: RE-3은 타임라인이 옛 막대(`RangeTimeline`), 조작 줄이 옛 글자 단추였다. RE-4가 타임라인(`EditorTimeline`, ADR-0028 폐기)을 바꿨고, RE-5가 조작 줄·키·아이콘 단추를 바꾼다. 갤러리 기준선은 Linux CI에서 받는다.
 - 카드 높이: 빠른 다시보기 카드는 섹션이 없어져 약 1000 → 약 546이 된다(patterns §15).
+- **구현 중 변경(UI 개편 M15, DC-45·DC-49)**: 조작 줄 최소 폭은 `controlsMinW = 5 × control-h + 찍기 둘 실측 폭 + 16 + 184`(아이콘 단추 다섯, 찍기 둘은 아이콘 + 글자 ghost라 실측)로 바뀌었고, `VIDEO_MIN_H`는 90 → 70(R49-0), 영상 높이는 패널 최대 높이를 뺀 나머지다. hls.js 경로의 `controls`는 끈다. 자세한 것은 ADR-0080·ADR-0081, range-editor.md §22.
 - gate: `frontend`, `e2e-web`, `design-tokens`, `design-copy`, `design-lint`, `design-icons`, `scripts-test`(`spec-check.test.mjs`·`adr.test.mjs`), `design-shots`(관찰), `coverage`, `scan`.
 
 ### 재검증 조건

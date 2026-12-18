@@ -1,24 +1,34 @@
 <script lang="ts">
   // 정보 7요소(patterns.md §14.4): 앱 이름 · 버전 · [정보 복사] · 비공식 고지 · 처리방침 · 오픈소스 라이선스, [업데이트 확인] + 결과 한 줄.
+  // [정보 복사] 아래에 복사될 글을 미리 보는 펼침 하나(F3 DC-F3.3, AF-07).
   // 저작권 줄은 그리지 않는다(소유자 문구가 정해지지 않았다).
   import { tick, untrack } from 'svelte';
   import * as api from '../../api';
   import type { AppError, AppFolder } from '../../bindings';
   import { t } from '../../copy/ko';
   import { aboutReportInput } from '../../aboutInput';
-  import { copyAboutReport } from '../../report';
+  import { buildAboutReport, copyAboutReport, stampReportTime } from '../../report';
   import { CopiedLabel } from '../../copyFeedback.svelte';
   import CopyLabel from '../app/CopyLabel.svelte';
   import { onDestroy } from 'svelte';
   import { auth } from '../../stores/auth.svelte';
+  import { clock } from '../../stores/clock.svelte';
+  import { crash } from '../../stores/crash.svelte';
+  import { whenText } from '../../when';
   import { settings } from '../../stores/settings.svelte';
   import { ui } from '../../stores/ui.svelte';
   import { update } from '../../stores/update.svelte';
+  import { platform } from '../../stores/platform.svelte';
+  import { updateProgressText } from '../../banners';
+  import { formatFileSize, formatPercent, sizeBaseOf } from '../../format/bytes';
+  import { keepSepWithPrev } from '../../format/display';
   import { useDelayedLoading } from '../../useDelayedLoading.svelte';
   import AppMark from '../ui/AppMark.svelte';
   import Button from '../ui/Button.svelte';
+  import Disclosure from '../ui/Disclosure.svelte';
   import Icon from '../ui/Icon.svelte';
   import Link from '../ui/Link.svelte';
+  import ReportBlock from '../ui/ReportBlock.svelte';
   import { TONE_ICON } from '../ui/Notice.svelte';
   import { HLSJS_VERSION, aboutLicenseRow } from '../../licenses';
   import { ICON_SET_VERSION } from '../ui/icons';
@@ -37,6 +47,15 @@
     if (await copyAboutReport(aboutReportInput())) reportCopied.flash();
   }
 
+  // [복사할 내용] 펼침(DC-F3.3): 기본 접힘이고 열림 상태를 저장하지 않는다(화면을 떠났다 오거나 새로고침하면 접힘).
+  // 펼친 동안 블록 = 지금 복사하면 들어갈 글(같은 빌더, 이미 가진 스토어 값만 읽어 네트워크·command 0, R13).
+  // 시각 줄(`time`)은 펼친 때 또는 다른 값이 바뀐 때의 시각이다. 받는 중에는 진행 이벤트(250ms)마다 jobs 스토어가 새 객체가
+  // 되어 빌더가 다시 돈다: 시각을 고정한 본문이 같으면 글을 바꾸지 않아 선택이 풀리지 않는다(F3-M4 리뷰 D1)
+  const PREVIEW_EPOCH = new Date(0);
+  let previewOpen = $state(false);
+  const previewBody = $derived(previewOpen ? buildAboutReport(aboutReportInput(), PREVIEW_EPOCH) : '');
+  const previewText = $derived(previewBody === '' ? '' : stampReportTime(previewBody, new Date()));
+
   // macOS 메뉴 "…에 관하여"(`menu-about`): 설정 화면이 열리면 이 절 제목으로 포커스를 옮기고 보이는 곳으로 스크롤한다.
   // 요청은 한 번 쓰고 비운다(남겨 두면 설정을 다시 열 때마다 이 절로 끌려온다)
   $effect(() => {
@@ -50,6 +69,13 @@
   });
 
   const info = $derived(settings.info);
+
+  // 비정상 종료 흔적 한 줄(f1 C-f1-7): 기록이 있는 동안(확인과 무관, 7일까지). 시각은 when.ts 표기, 분 시계를 따른다
+  const crashAt = $derived.by(() => {
+    const c = crash.notice?.crash;
+    if (!c) return null;
+    return c.exit === 'panic' ? c.panickedAt : c.detectedAt;
+  });
   // 라이선스 행: 이름 버전 (라이선스) · …(항목 집합은 Worker /licenses와 맞춘다, DC-80 T80.2)
   const licenseRow = aboutLicenseRow({ Lucide: ICON_SET_VERSION, 'hls.js': HLSJS_VERSION });
   const loading = useDelayedLoading(() => !settings.info);
@@ -66,7 +92,8 @@
       case 'offline':
         return t('settings.about.checkOffline');
       case 'untrusted':
-        return t('update.untrusted');
+        // 배너 제목(update.untrusted)을 빌리지 않는다(UI 개편 DC-65 R65-4)
+        return t('settings.about.checkUntrusted');
       case 'available':
         // 설치 결과 등으로 available이 비었으면 줄을 숨긴다(빈 버전을 보이지 않게)
         return update.available ? t('update.banner', { version: update.available.version }) : '';
@@ -88,6 +115,16 @@
           ? 'danger'
           : null,
   );
+
+  // 결과 줄 [지금 업데이트](UI 개편 DC-64 ②, DF-45): 결과가 새 버전이면 그 줄에서 바로 설치한다(배너와 같은 `update.install()`).
+  // 받는 중·설치 중에는 라벨 그대로 aria-disabled이고, 배너와 같은 함수가 만든 진행 글을 옆에 보이며 그 글을 가리킨다.
+  // 진행 글은 결과 줄의 라이브 영역(role=status) 밖이다: 낭독은 배너 쪽 하나(T64.4)
+  const aboutUid = $props.id();
+  const progressId = `${aboutUid}-update-progress`;
+  const progressText = $derived(
+    updateProgressText({ phase: update.phase, received: update.received, total: update.total }, (n) => formatFileSize(n, sizeBaseOf(platform.os)), formatPercent),
+  );
+  const showInstall = $derived(update.check === 'available' && (update.available !== null || update.busy));
 
   /** 확인 실패 줄 아래 한 줄: 지금 버전은 계속 쓸 수 있다는 안내(`update.failed`의 도움말과 같은 키) */
   const checkHelp = $derived(update.check === 'failed' ? t('common.keepUsing') : '');
@@ -141,7 +178,38 @@
             ><span class="status-icon tone-{checkTone}"><Icon name={TONE_ICON[checkTone]} size="sm" /></span><span>{checkText}</span></span
           >{:else}{checkText}{/if}{#if checkHelp}<span class="status-help">{checkHelp}</span>{/if}</span
       >
+      {#if showInstall}
+        <span class="row-help update-line" data-about-update>
+          <!-- 배너 진행 글과 같은 글자(가운뎃점을 앞 조각에 붙임, MG1) -->
+          {#if progressText}<span id={progressId}>{keepSepWithPrev(progressText)}</span>{/if}
+          <Button
+            size="sm"
+            aria-disabled={update.busy || update.pending ? 'true' : undefined}
+            aria-describedby={progressText ? progressId : undefined}
+            onclick={() => void update.install()}>{t('update.install')}</Button
+          >
+        </span>
+      {/if}
     {/if}
+  </div>
+
+  {#if crashAt !== null}
+    <!-- 비정상 종료 흔적(f1 DC-F1.4): 이 줄이 있는 동안 [복사]·[복사할 내용]에 크래시 줄이 함께 실린다(DC-F3.4) -->
+    <div class="row crash-trace">
+      <p class="read">{t('crash.trace', { time: whenText(crashAt, clock.now) })}</p>
+    </div>
+  {/if}
+
+  <!-- 복사할 내용 펼침(F3 DC-F3.3): caption은 블록 바로 앞 DOM(설명 연결 대신 순서로 읽힌다). 블록은 Tab을 받지 않는다 -->
+  <div class="row preview-row">
+    <div class="preview">
+      <Disclosure variant="inline" title={t('about.preview.title')} bind:open={previewOpen}>
+        {#if previewOpen}
+          <p class="preview-caption">{t('about.preview.caption')}</p>
+          <ReportBlock text={previewText} />
+        {/if}
+      </Disclosure>
+    </div>
   </div>
 
   <!-- 링크 줄(DC-15·DC-80): 웹 페이지 둘은 [개인정보 처리방침]과 같은 표시 조건(features.auth, 릴리스는 늘 보임), 폴더 둘은 늘 -->
@@ -167,6 +235,15 @@
     flex: 1 1 100%;
     color: var(--fg);
   }
+  /* 결과 줄 [지금 업데이트]와 진행 글(DC-64 ②): 결과 줄 바로 아래 한 줄, 좁으면 단추가 다음 줄로 */
+  .update-line {
+    flex: 1 1 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8);
+    color: var(--fg);
+  }
   .status-line {
     display: flex;
     align-items: flex-start;
@@ -188,6 +265,17 @@
   }
   .status:empty {
     margin-block-start: calc(0px - var(--gap-sibling));
+  }
+  /* 펼침이 행 폭 전체를 쓴다(블록의 긴 줄은 블록 안에서 감긴다) */
+  .preview {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .preview-caption {
+    margin: 0 0 var(--gap-label);
+    color: var(--fg-muted);
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
   }
   .read {
     margin: 0;

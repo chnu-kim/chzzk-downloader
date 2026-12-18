@@ -93,7 +93,8 @@ test('로그아웃 대화상자를 여는 조작은 앱 전체에 하나(설정 
   const order = await page.evaluate((names) => [...document.querySelectorAll('[data-settings-root] button')].map((b) => b.textContent?.trim()).filter((x) => names.includes(x!)), [t('auth.reconnect'), t('account.logout')]);
   expect(order).toEqual([t('auth.reconnect'), t('account.logout')]);
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('button', { name: t('auth.reconnect') })).toBeFocused();
+  // 오프라인 배너에도 [다시 연결]이 있다(UI 개편 DC-04): 계정 행의 단추로 좁힌다
+  await expect(page.locator('[data-settings-root]').getByRole('button', { name: t('auth.reconnect') })).toBeFocused();
   await page.getByRole('button', { name: t('account.logout') }).click();
   await expect(page.getByRole('dialog', { name: t('dialog.logout.title') })).toBeVisible();
 });
@@ -228,13 +229,15 @@ test('B1 [모두 이어받기] — 하나 실패로 배너가 남으면 단추 �
   await btn.focus();
   const frames = await bodyFrames(page, () => page.keyboard.press('Enter'));
   expect(frames).toBe(0);
-  await expect(btn).toBeFocused();
+  // 하나가 남으면 같은 단추 노드가 [이어받기]가 된다(UI 개편 DC-33 ②: 누르는 동안은 라벨 그대로, 끝난 뒤 n = 1)
+  await expect(page.locator('[data-banner-slot]').getByRole('button', { name: t('action.resume') })).toBeFocused();
 });
 
 test('배너 밖에 포커스가 있었으면 배너가 사라져도 포커스를 옮기지 않는다: 주소 칸 · 배너에서 빈 곳 클릭(body)(T07.4 후반, DC-07 ⑤(c))', async ({ app }) => {
   const { page } = app;
   const interrupted = () => [job(1, { status: 'interrupted', title: '하나', partialBytes: 1024 })];
-  const btn = page.getByRole('button', { name: t('banner.resumeAll') });
+  // 이어받을 영상이 하나면 B1 단추는 행 단추와 같은 [이어받기](UI 개편 DC-33 ②): 배너 안으로 좁힌다
+  const btn = page.locator('[data-banner-slot]').getByRole('button', { name: t('action.resume') });
   // 행에서 이어받기처럼 배너 밖의 경로로 배너를 없앤다(중단 작업이 다시 받는 중이 된다)
   const dropBanner = async () => {
     await app.ctl((c) => c.progress(1, 2048, 4096), null);

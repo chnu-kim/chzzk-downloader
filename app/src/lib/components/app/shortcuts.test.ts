@@ -185,17 +185,16 @@ describe('Mod+Z: 가장 최근 되돌리기 토스트(ADR-0033)', () => {
     expect(say).toHaveBeenLastCalledWith(t('a11y.undone'));
   });
 
-  it('다음 토스트가 있으면 "되돌렸어요"가 다음 토스트의 낭독을 덮어쓰지 않고 한 문장으로 읽는다', async () => {
+  it('같은 프레임에 다른 토스트가 도착하면 "되돌렸어요"가 그 낭독을 덮어쓰지 않고 한 문장으로 읽는다', async () => {
     say.mockRestore();
     vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
     try {
       toasts.clear();
       toasts.push('A를 지웠어요', 'info', { undo: true, action: { label: t('action.undo'), run } });
-      // 되돌리기 토스트 뒤에 줄을 선 다른 토스트: A가 닫히면 보여 읽힌다
-      toasts.push('가져왔어요', 'success');
       vi.advanceTimersToNextFrame();
       render(GlobalShortcuts);
-      // A를 되돌리면 대기열의 토스트가 보이게 되어 읽힌다
+      // 같은 프레임에 도착한 다른 토스트(도착 때 한 번 읽힌다, DC-60 ④)
+      toasts.push('가져왔어요', 'success');
       await fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
       vi.advanceTimersToNextFrame();
       expect(announcer.message).toContain(t('a11y.undone'));

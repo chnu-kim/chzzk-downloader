@@ -4,8 +4,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { listTabStops, walkFocus } from './focus-walk';
 import { forcedStateChecks } from './forced-states';
 import { installHelpers, type Finding, type StaticResult } from './page-checks';
-import { installHelpers2, loadShift, type SettingsShape, type Static2Result } from './layout-checks';
-import { ONE_LINE, TARGETS } from './rules';
+import { clampFree, installHelpers2, loadShift, shiftSlot, slotSnap, type SettingsShape, type Static2Result } from './layout-checks';
+import { CLAMP_FREE, DUP_VISIBLE, ONE_LINE, TARGETS } from './rules';
 import { cookieProbe, countSwitches, emptyKind, progressStripes, restoreScroll, saveScroll, titleMenu } from './pixel-checks';
 
 // 이 파일의 시험은 한 worker에서 차례로 돈다: 4 worker로 나눠 돌리면 포커스(:focus-visible)·비텍스트 시험이 가끔 다르게 나왔다(2026-12-16, 3/27 실패 → 다시 돌리면 통과)
@@ -261,6 +261,24 @@ test('겹침: 위치선(pointer-events: none)이 글자를 덮거나 상자가 �
   expect(r.findings.some((f) => f.check === 'overlap' && /good-/.test(f.selector))).toBe(false);
 });
 
+test('겹침: 스크롤 영역 가장자리에 일부만 남은 줄은 재지 않고, 스크롤 영역 안에서 통째로 보이는 줄은 잰다', async ({ page }) => {
+  // 줄 간격 10px에 16px 글자: 글자 상자가 다음 줄과 겹친다. 위로 7px 밀린 첫 줄(clip-top)은 스크롤 상태라 재지 않는다.
+  // 쌍둥이(covered): 같은 스크롤 영역 안에서 통째로 보이는 줄을 위치 지정 상자가 덮으면 그대로 잡는다
+  const tight = '<p style="margin:0;font:16px/10px system-ui;width:60px"><span class="clip-top">첫째줄</span><br><span>둘째줄</span><br><span>셋째줄</span></p>';
+  await run2(
+    page,
+    `<div class="sc-a" style="height:60px;overflow:auto;margin-bottom:8px">${tight}<div style="height:200px"></div></div>` +
+      `<div style="height:60px;overflow:auto;position:relative"><p style="margin:0"><span class="covered">덮이는 글자 줄</span></p>` +
+      `<div style="position:absolute;left:4px;top:0;width:40px;height:20px;background:#fff"></div><div style="height:200px"></div></div>`,
+  );
+  await page.evaluate(() => {
+    (document.querySelector('.sc-a') as HTMLElement).scrollTop = 7;
+  });
+  const r = await page.evaluate((targets) => window.__vf2.run({ targets }), TARGETS);
+  expect(hit(r, 'overlap', 'text-covered', /clip-top/)).toBe(false);
+  expect(hit(r, 'overlap', 'text-covered', /covered/)).toBe(true);
+});
+
 test('겹침: 뷰포트를 덮는 덮개가 통째로 덮은 것은 세지 않고, 덮개의 점선이 가로지른 글자는 잡는다', async ({ page }) => {
   const r = await run2(
     page,
@@ -324,14 +342,32 @@ test('토스트: 끝까지 내려도 토스트 밑에 남는 단추는 잡고, �
 
 test('잘림: 말줄임 없는 읽기 전용 칸 값과 overflow: hidden에 반쯤 잘린 글자를 잡고, 말줄임·line-clamp 쌍둥이는 잡지 않는다', async ({ page }) => {
   const long = 'https://example.invalid/'.padEnd(120, 'x');
+  // 포커스가 없는 읽기 전용 칸(tabindex=-1)은 caret으로도 값 끝에 닿지 못한다(개정 12 ①)
   const r = await run2(page, `
-    <input readonly class="bad-in" style="width:120px" value="${long}">
+    <input readonly tabindex="-1" class="bad-in" style="width:120px" value="${long}">
     <input readonly class="good-in" style="width:120px;text-overflow:ellipsis" value="${long}">
     <div style="height:30px;overflow:hidden;width:200px"><p class="bad-p" style="margin:0;line-height:20px">첫 줄 글자<br>둘째 줄 글자</p></div>
     <div style="height:40px;overflow:hidden;width:200px"><p class="good-p" style="margin:0;line-height:20px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">첫 줄 글자<br>둘째 줄 글자<br>셋째 줄</p></div>`);
   expect(hit(r, 'clip', 'input-value', /bad-in/)).toBe(true);
   expect(hit(r, 'clip', 'text', /bad-p/)).toBe(true);
   expect(r.findings.some((f) => f.check === 'clip' && /good-/.test(f.selector))).toBe(false);
+});
+
+test('잘림: 포커스할 수 있는 읽기 전용 칸은 caret을 끝으로 옮겨 값 끝이 보이면 잡지 않고, 포커스가 없거나 덮개 뒤면 잡는다(개정 12 ①)', async ({ page }) => {
+  const long = 'https://example.invalid/'.padEnd(120, 'x');
+  const r = await run2(page, `
+    <input readonly class="good-reach" style="width:120px" value="${long}">
+    <div inert><input readonly class="bad-inert" style="width:120px" value="${long}"></div>
+    <input readonly tabindex="-1" class="bad-tab" style="width:120px" value="${long}">
+    <button class="keep">포커스</button>`);
+  expect(hit(r, 'clip', 'input-value', /good-reach/)).toBe(false);
+  expect(hit(r, 'clip', 'input-value', /bad-inert/)).toBe(true);
+  expect(hit(r, 'clip', 'input-value', /bad-tab/)).toBe(true);
+  // 재는 동안 포커스를 옮기지 않고 스크롤은 되돌린다
+  await page.locator('.keep').focus();
+  await page.evaluate((targets) => window.__vf2.run({ targets }), TARGETS);
+  expect(await page.evaluate(() => document.activeElement?.className)).toBe('keep');
+  expect(await page.locator('.good-reach').evaluate((e: HTMLInputElement) => e.scrollLeft)).toBe(0);
 });
 
 test('글자 여백: 테두리 있는 단추의 글자가 변에 닿으면 잡고, 안쪽 여백이 있는 쌍둥이는 잡지 않는다', async ({ page }) => {
@@ -404,6 +440,23 @@ test('상태 구별: forced에서 비활성 단추가 글자색만 바뀌고 테
   );
   expect(hit(r, 'state', 'disabled-boundary', /\.bad/)).toBe(true);
   expect(hit(r, 'state', 'disabled-boundary', /\.good/)).toBe(false);
+});
+
+test('상태 구별(DF-M04): forced에서 자리 글이 보이는 빈 칸과 꺼진 칸의 경계가 같으면 잡고, 꺼진 칸 테두리가 GrayText인 쌍둥이는 잡지 않는다', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  const r = await run2(
+    page,
+    `<input class="field bad-ph" aria-label="a" placeholder="여기에 입력해요"><input class="field good-ph" aria-label="b" placeholder="여기에 입력해요">
+     <input class="field filled" aria-label="c" placeholder="여기에 입력해요" value="값">`,
+    `.field{border:1px solid CanvasText;color:CanvasText;background:Canvas}
+     .field::placeholder{color:GrayText}
+     .field:disabled{color:GrayText}
+     .good-ph:disabled{border-color:GrayText}`,
+  );
+  expect(hit(r, 'state', 'disabled-boundary', /bad-ph/)).toBe(true);
+  expect(hit(r, 'state', 'disabled-boundary', /good-ph/)).toBe(false);
+  // 값이 있는 칸은 자리 글이 없어 비교하지 않는다
+  expect(r.findings.some((f) => f.check === 'state' && /filled/.test(f.selector))).toBe(false);
 });
 
 test('상태 구별: 눌림 토글이 글자색만 바뀌면 잡고, 면·테두리도 바뀌는 쌍둥이는 잡지 않는다(T11.4). 켜진 토글 경계가 흐리면 잡는다(T11.5)', async ({ page }) => {
@@ -814,6 +867,276 @@ test('목록 Tab 정지점: 다른 행 단추가 탭 순서에 새면 잡고, ro
   expect(good.findings).toEqual([]);
 });
 
+// UI 개편 M6(DC-29 T29.1): 불러오기를 시작하며 칸 높이가 바뀌어 아래가 밀리면 잡고, 겹친 글로 높이를 잡아 둔 쌍둥이는 잡지 않는다
+test('상태 칸 밀림: 힌트 → 더 큰 불러오는 중 상자로 바뀌어 아래가 밀리면 잡고, 높이를 고정한 쌍둥이는 잡지 않는다', async ({ page }) => {
+  const html = (fixed: boolean) => `<div class="slot" style="${fixed ? 'display:grid' : ''}"><p class="a" style="margin:0;grid-area:1/1">힌트</p>${fixed ? '<p style="margin:0;grid-area:1/1;visibility:hidden">불러오는 중</p>' : ''}<p class="b" style="margin:0;grid-area:1/1"></p></div><section class="next" style="height:40px">목록</section>`;
+  const go = async (fixed: boolean) => {
+    await run2(page, html(fixed));
+    const before = await page.evaluate(slotSnap, '.slot');
+    await page.evaluate((f) => {
+      const a = document.querySelector('.a') as HTMLElement;
+      if (f) a.style.visibility = 'hidden';
+      else a.remove();
+      // 고정 안 된 쪽은 테두리 있는 알림 상자(옛 Notice)처럼 더 높다
+      (document.querySelector('.b') as HTMLElement).outerHTML = f ? '<p class="b" style="margin:0;grid-area:1/1">불러오는 중</p>' : '<p class="b" style="margin:0;padding:12px;border:1px solid">불러오는 중</p>';
+    }, fixed);
+    return shiftSlot(before, await page.evaluate(slotSnap, '.slot'), '.slot');
+  };
+  expect((await go(false)).some((f) => f.check === 'layout' && f.kind === 'shift-slot' && /section\.next/.test(f.selector))).toBe(true);
+  expect(await go(true)).toEqual([]);
+  // 칸이 사라지면(전후 어느 쪽이든) 실패
+  expect(shiftSlot(null, { slot: 20, top: 0, selector: 'x' }, '.slot').length).toBe(1);
+});
+
+// UI 개편 M6(DC-30 T30.2 · DC-86 T86.5): 글자를 키운 배율에서 제목이 두 줄 제한으로 잘리면 잡고, 제한을 푼 쌍둥이·기본 배율은 잡지 않는다
+test('줄 제한 제목: 크게에서 line-clamp로 잘린 .recent-title·.video-title을 잡고, 풀린 쌍둥이와 기본 배율은 잡지 않는다', async ({ page }) => {
+  const long = '금요 저녁 방송 - 신작 게임 첫 플레이 전체 다시보기 모음 오프닝부터 엔딩까지 쉬지 않고 달린 날 (1부)';
+  const clamp = 'display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden';
+  await run2(page, `<div style="width:200px"><span class="recent-title bad-r" style="${clamp}">${long}</span><h3 class="video-title bad-v" style="${clamp}">${long}</h3><span class="recent-title good-r" style="display:block">${long}</span></div>`);
+  // 기본 배율(data-text-scale 없음)은 두 줄 제한이 규칙이라 보지 않는다
+  expect((await page.evaluate(clampFree, CLAMP_FREE)).findings).toEqual([]);
+  await page.evaluate(() => document.documentElement.setAttribute('data-text-scale', 'x-large'));
+  const r = await page.evaluate(clampFree, CLAMP_FREE);
+  expect(r.examined).toBe(3);
+  expect(r.findings.some((f) => f.check === 'clip' && f.kind === 'clamp' && /bad-r/.test(f.selector))).toBe(true);
+  expect(r.findings.some((f) => /bad-v/.test(f.selector))).toBe(true);
+  expect(r.findings.some((f) => /good-r/.test(f.selector))).toBe(false);
+});
+
+// ───────── UI 개편 M9: 토스트 자리·묶음(T60.20)·대화상자 하나·뷰포트 안(T73.4·T73.5) ─────────
+const toastPage = (o: { bandBottom: number; closeSecondRow: boolean; offCenter?: boolean; scrollBand?: boolean; footer?: boolean }) => `
+  <header class="toolbar" style="position:fixed;top:0;left:0;right:0;height:56px;background:#eee">툴바</header>
+  ${o.footer ? '<div class="main" style="position:fixed;left:0;right:0;bottom:0;height:60px;overflow:auto"><div class="card-footer" style="position:sticky;bottom:0;height:60px;background:#ddd">받기</div></div>' : ''}
+  <div class="toaster" style="position:fixed;left:0;right:0;bottom:${o.bandBottom}px">
+    <div class="col" style="max-width:600px;margin:0 auto;padding:0 16px">
+      <div class="toast-band" style="display:flex;flex-direction:column;gap:16px;${o.scrollBand ? 'overflow-y:auto' : ''}">
+        <div class="notice notice-toast" style="padding:12px;background:#fff;border:1px solid #888;${o.offCenter ? 'margin-left:40px;' : ''}display:${o.closeSecondRow ? 'block' : 'flex'};gap:8px">
+          <span class="notice-text" style="flex:1">항목을 목록에서 지웠어요</span><button class="notice-close" style="width:32px;height:32px;${o.closeSecondRow ? 'display:block' : ''}">✕</button>
+        </div>
+      </div>
+    </div>
+  </div>`;
+const tcss = ':root{--control-h:40px}';
+
+test('토스트: 툴바를 덮는 묶음·[✕] 둘째 줄·열 가운데를 벗어난 장을 잡고, 한 줄 토스트 쌍둥이는 잡지 않는다(T60.20)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 231 });
+  const bad = await run2(page, toastPage({ bandBottom: 150, closeSecondRow: true, offCenter: true }), tcss);
+  expect(hit(bad, 'toast', 'covers-toolbar', /toast-band/)).toBe(true);
+  expect(hit(bad, 'toast', 'close-row', /notice-close/)).toBe(true);
+  expect(hit(bad, 'toast', 'place', /notice-toast/)).toBe(true);
+  // 툴바와는 안 겹치지만 툴바 아래 한 줄 높이를 비우지 않음
+  const tight = await run2(page, toastPage({ bandBottom: 105, closeSecondRow: false }), tcss);
+  expect(hit(tight, 'toast', 'band', /toast-band/)).toBe(true);
+  const good = await run2(page, toastPage({ bandBottom: 12, closeSecondRow: false }), tcss);
+  expect(good.findings.filter((f) => f.check === 'toast')).toEqual([]);
+  expect(good.examined['toast-geometry']).toBeGreaterThan(0);
+});
+
+test('토스트: 넘치지 않는 묶음의 스크롤 영역(가장자리 잘림)·고정 바닥 줄에 걸친 묶음을 잡고, 바닥 줄 위 쌍둥이는 잡지 않는다(M9 리뷰 D3·D4)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 231 });
+  const bad = await run2(page, toastPage({ bandBottom: 20, closeSecondRow: false, scrollBand: true, footer: true }), tcss);
+  expect(hit(bad, 'toast', 'clip-edge', /toast-band/)).toBe(true);
+  expect(hit(bad, 'toast', 'covers-footer', /toast-band/)).toBe(true);
+  const good = await run2(page, toastPage({ bandBottom: 70, closeSecondRow: false, footer: true }), tcss);
+  expect(good.findings.filter((f) => f.check === 'toast')).toEqual([]);
+});
+
+test('대화상자: aria-modal 둘·뷰포트 밖 상자를 잡고, 하나만 안에 있는 쌍둥이는 잡지 않는다(T73.4·T73.5)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 231 });
+  const box = (cls: string, style: string) => `<div class="${cls}" role="dialog" aria-modal="true" style="position:fixed;${style};background:#fff;border:1px solid #888">상자</div>`;
+  const bad = await run2(page, box('one', 'left:10px;top:10px;width:200px;height:100px') + box('two', 'left:-20px;top:120px;width:360px;height:140px'));
+  expect(hit(bad, 'dialog', 'single-modal', /one/)).toBe(true);
+  expect(hit(bad, 'dialog', 'geometry', /two/)).toBe(true);
+  const good = await run2(page, box('only', 'left:10px;top:10px;width:300px;height:200px'));
+  expect(good.findings.filter((f) => f.check === 'dialog')).toEqual([]);
+});
+
+// ── UI 개편 M16(DC-46·DC-42): 타임라인 자리·대비와 구간 끝 표기 ──
+// 합성 타임라인: 눈금 줄(글자 16px 줄 + 아래 8px 머리 자리) + 트랙. 위치선 머리의 자리·화면 밖 칩 배치·forced 칠을 바꿔 가며 본다
+const tl = (o: { rulerH: number; posTop: number; pins?: string; fill?: string; posOutline?: string; thumbBg?: string; divider?: string }) => `
+  <div data-timeline style="width:600px;margin:40px">
+    <div class="track" style="position:relative">
+      <div class="ruler" style="position:relative;height:${o.rulerH}px">
+        <span class="tick" style="position:absolute;left:100px;top:0;bottom:0"><span class="tick-label" style="position:absolute;top:0;left:4px;font:12px/16px monospace;white-space:nowrap">0:10:00</span></span>
+      </div>
+      <div class="lanes" style="position:relative">
+        <div class="lane lane-video" style="height:48px;background:Canvas"></div>
+        <div class="lane lane-audio" style="height:32px;background:Canvas"></div>
+        <div class="shade" style="position:absolute;inset:0">
+          <span class="fill" style="position:absolute;top:0;bottom:0;left:200px;width:200px"><span class="fill-in" style="display:block;width:100%;height:100%;background:${o.fill ?? 'transparent'}"></span></span>
+          <span class="band" style="position:absolute;top:0;left:200px;width:200px;height:2px"><span class="band-in" style="display:block;width:100%;height:100%;background:CanvasText"></span></span>
+        </div>
+        <div class="position" style="position:absolute;top:${o.posTop}px;bottom:0;left:104px;width:0;border-left:2px solid CanvasText;${o.posOutline ?? ''}"></div>
+        <style>.position::before{content:'';position:absolute;top:0;left:-6px;width:12px;height:8px;background:CanvasText}${o.divider === 'none' ? '' : `.fill-in{position:relative}.fill-in::after{content:'';position:absolute;left:0;right:0;top:47px;height:2px;background:${o.divider ?? 'HighlightText'}}`}</style>
+        <div class="anchor anchor-start" style="position:absolute;top:0;bottom:0;left:200px;width:0"><div class="thumb" role="slider" tabindex="0" aria-label="시작" data-side="start" data-placement="inside" style="position:absolute;top:0;bottom:0;right:0;width:12px;box-sizing:border-box;background:${o.thumbBg ?? 'ButtonFace'};border:2px solid ButtonText"></div></div>
+        ${o.pins ?? ''}
+      </div>
+    </div>
+  </div>`;
+
+test('타임라인: 위치선 머리가 눈금 글자를 덮으면·눈금 줄 아랫변에 없으면·눈금 줄이 낮으면 잡고, 글자 칸 아래 머리는 잡지 않는다(T46.9)', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 400 });
+  // 옛 모양: 눈금 줄 24, 머리가 눈금 줄 위끝(선이 눈금 줄 높이만큼 위로)
+  const bad = await run2(page, tl({ rulerH: 20, posTop: -20 }));
+  expect(hit(bad, 'timeline', 'head-tick', /tick-label/)).toBe(true);
+  expect(hit(bad, 'timeline', 'head-place', /position/)).toBe(true);
+  expect(hit(bad, 'timeline', 'ruler-h', /ruler/)).toBe(true);
+  const good = await run2(page, tl({ rulerH: 24, posTop: -8 }));
+  expect(good.findings.filter((f) => f.check === 'timeline' && /head|ruler/.test(f.kind))).toEqual([]);
+  expect(good.examined.timeline).toBeGreaterThan(0);
+});
+
+test('타임라인: 같은 쪽 밖 칩 둘이 위아래로 쌓이면 잡고, 시간 순서대로 가로로 나란히면 잡지 않는다(T46.7)', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 400 });
+  const chip = (side: string, css: string) =>
+    `<div class="anchor pinned" style="position:absolute;top:0;bottom:0;left:0;width:0"><div class="thumb" role="slider" tabindex="0" aria-label="${side}" data-side="${side}" data-placement="before" style="position:absolute;box-sizing:border-box;width:32px;${css}"></div></div>`;
+  const noStart = (h: string) => h.replace(/<div class="anchor anchor-start"[\s\S]*?<\/div><\/div>/, '');
+  const stacked = noStart(tl({ rulerH: 24, posTop: -8, pins: chip('start', 'left:0;top:8px;height:32px') + chip('end', 'left:0;top:40px;height:32px') }));
+  const bad = await run2(page, stacked);
+  expect(hit(bad, 'timeline', 'offscreen-pair', /thumb/)).toBe(true);
+  const row = noStart(tl({ rulerH: 24, posTop: -8, pins: chip('start', 'left:0;top:8px;height:64px') + chip('end', 'left:32px;top:8px;height:64px') }));
+  const good = await run2(page, row);
+  expect(good.findings.filter((f) => f.kind === 'offscreen-pair')).toEqual([]);
+  // 순서가 뒤바뀐(끝 칩이 가장자리) 앞쪽 배치도 잡는다
+  const swapped = noStart(tl({ rulerH: 24, posTop: -8, pins: chip('start', 'left:32px;top:8px;height:64px') + chip('end', 'left:0;top:8px;height:64px') }));
+  expect(hit(await run2(page, swapped), 'timeline', 'offscreen-pair', /thumb/)).toBe(true);
+});
+
+test('타임라인 forced: 안쪽 칠이 없거나 위치선·손잡이가 칠과 짝이 아니면 잡고, Highlight 칠 + Canvas 윤곽 + ButtonFace 몸통은 잡지 않는다(T46.3·T46.4)', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 400 });
+  await page.emulateMedia({ forcedColors: 'active' });
+  const none = await run2(page, tl({ rulerH: 24, posTop: -8 }));
+  expect(hit(none, 'nontext', 'timeline-fill', /band-in/)).toBe(true);
+  // 칠은 있으나 손잡이 몸통이 Highlight(칠과 1:1), 위치선 윤곽 없음(Highlight 칠과 CanvasText 심은 테마에 따라 약 1.4:1 — 이 브라우저의 값으로 계산)
+  const pairBad = await run2(page, tl({ rulerH: 24, posTop: -8, fill: 'Highlight', thumbBg: 'Highlight' }));
+  expect(hit(pairBad, 'nontext', 'timeline-handle', /thumb/)).toBe(true);
+  const good = await run2(page, tl({ rulerH: 24, posTop: -8, fill: 'Highlight', posOutline: 'outline:1px solid Canvas' }));
+  expect(good.findings.filter((f) => /^timeline-|^handle-overlap$/.test(f.kind))).toEqual([]);
+  // 손잡이가 칠 안으로 들어오면 가로 겹침으로 잡는다
+  const inside = await run2(page, tl({ rulerH: 24, posTop: -8, fill: 'Highlight', posOutline: 'outline:1px solid Canvas' }).replace('left:200px;width:0"><div class="thumb"', 'left:212px;width:0"><div class="thumb"'));
+  expect(hit(inside, 'timeline', 'handle-overlap', /thumb/)).toBe(true);
+  await page.emulateMedia({ forcedColors: 'none' });
+});
+
+test('타임라인 forced: 칠 안 두 트랙 경계선이 없거나 칠과 같은 색이면 잡고, HighlightText 선은 잡지 않는다(M16 리뷰 캡처 D1)', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 400 });
+  await page.emulateMedia({ forcedColors: 'active' });
+  const base = { rulerH: 24, posTop: -8, fill: 'Highlight', posOutline: 'outline:1px solid Canvas' };
+  expect(hit(await run2(page, tl({ ...base, divider: 'none' })), 'nontext', 'timeline-divider', /fill-in/)).toBe(true);
+  expect(hit(await run2(page, tl({ ...base, divider: 'Highlight' })), 'nontext', 'timeline-divider', /fill-in/)).toBe(true);
+  const good = await run2(page, tl(base));
+  expect(good.findings.filter((f) => f.kind === 'timeline-divider')).toEqual([]);
+  await page.emulateMedia({ forcedColors: 'none' });
+});
+
+test('타임라인 forced 화면 밖 칩: 같은 쪽 둘이 현행 색(Highlight)이 아니면·칠 위 칩이 칠과 같은 색이면 잡고, 짝이 맞으면 잡지 않는다(M16 리뷰 D3)', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 400 });
+  await page.emulateMedia({ forcedColors: 'active' });
+  const noStart = (h: string) => h.replace(/<div class="anchor anchor-start"[\s\S]*?<\/div><\/div>/, '');
+  const chip = (side: string, left: number, bg: string, pair: string | null) =>
+    `<div class="anchor pinned" style="position:absolute;top:0;bottom:0;left:0;width:0"><div class="thumb" role="slider" tabindex="0" aria-label="${side}" data-side="${side}" data-placement="before"${pair ? ` data-pair="${pair}"` : ''} style="position:absolute;box-sizing:border-box;width:32px;left:${left}px;top:8px;height:64px;background:${bg};border:2px solid CanvasText"></div></div>`;
+  // 같은 쪽 둘: 칠 없음(fill 투명). ButtonFace면 잡고 Highlight면 잡지 않는다
+  const pair = (bg: string) => noStart(tl({ rulerH: 24, posTop: -8, posOutline: 'outline:1px solid Canvas', pins: chip('start', 0, bg, 'edge') + chip('end', 32, bg, 'next') }));
+  expect(hit(await run2(page, pair('ButtonFace')), 'nontext', 'timeline-chip', /thumb/)).toBe(true);
+  expect((await run2(page, pair('Highlight'))).findings.filter((f) => f.kind === 'timeline-chip')).toEqual([]);
+  // 한쪽만 밖이고 칠 위(칠 x 200~400에 칩 x 200~232): Highlight면 칠과 1:1로 잡고 ButtonFace면 잡지 않는다
+  const one = (bg: string) =>
+    tl({ rulerH: 24, posTop: -8, fill: 'Highlight', posOutline: 'outline:1px solid Canvas', pins: chip('end', 200, bg, null).replace('data-placement="before"', 'data-placement="after"') });
+  expect(hit(await run2(page, one('Highlight')), 'nontext', 'timeline-chip', /thumb/)).toBe(true);
+  expect((await run2(page, one('ButtonFace'))).findings.filter((f) => f.kind === 'timeline-chip')).toEqual([]);
+  await page.emulateMedia({ forcedColors: 'none' });
+});
+
+test('구간 끝: 카드 구간 줄 끝과 저장될 이름 끝이 다르면 잡고, 같으면 잡지 않는다(T42.6)', async ({ page }) => {
+  const card = (name: string) => `<section class="video-card"><div class="summary"><span class="value">0:10:00~3:12:45 · 길이 3:02:45</span></div><p>저장될 이름: 제목 ${name}</p></section>`;
+  expect(hit(await run2(page, card('(0.10.00~3.12.46)')), 'range', 'end-mismatch', /value/)).toBe(true);
+  const good = await run2(page, card('(0.10.00~3.12.45)'));
+  expect(good.findings.filter((f) => f.check === 'range')).toEqual([]);
+  expect(good.examined.timeline).toBeGreaterThan(0);
+});
+
+// ───────── UI 개편 M9b: 토스트 쌓기 단언(T60.11·T60.12, x-toast-stack-next)·열린 메뉴 항목 가림(개정 13 ①) ─────────
+const stackPage = (o: { gap: number; shift?: number; reverse?: boolean; room?: number; lift?: number }) => `
+  <div class="main"><div class="toast-room" style="height:${o.room ?? 120 + 2 * o.gap + (o.shift ?? 0) + (o.lift ?? 0)}px"></div></div>
+  <div class="toaster" style="position:fixed;left:0;right:0;bottom:${8 + (o.lift ?? 0)}px;${o.lift ? `--p:${o.lift}px` : ''}">
+    <div class="col toast-band" style="display:flex;flex-direction:${o.reverse ? 'column-reverse' : 'column'};gap:${o.gap}px;padding:0 16px">
+      <div class="toast-card"><div class="notice notice-toast tone-danger" style="height:40px;box-sizing:border-box;background:#fff;border:1px solid #888">앞 장</div></div>
+      <div class="toast-card" style="margin-top:${o.shift ?? 0}px"><div class="notice notice-toast tone-success" style="height:40px;box-sizing:border-box;background:#fff;border:1px solid #888">새 장</div></div>
+      <div class="toast-card" data-leaving><div class="notice notice-toast" style="height:40px;box-sizing:border-box;background:#fff">나가는 장</div></div>
+    </div>
+  </div>`;
+const stackHits = (r: Static2Result) => r.findings.filter((f) => f.check === 'toast' && f.kind.startsWith('stack-')).map((f) => f.kind).sort();
+
+test('토스트 쌓기: 새 장이 위·간격 어긋남·겹침·여백 ≠ 묶음 높이를 잡고, 16px 아래로 쌓은 쌍둥이(나가는 장·올림 포함)는 잡지 않는다(T60.11·T60.12)', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 520 });
+  // 여백 기본값 = 실제 묶음 높이(장 셋 120 + 사이 둘, 나가는 장 자리 포함) + 올림
+  const good = await run2(page, stackPage({ gap: 16 }));
+  expect(stackHits(good)).toEqual([]);
+  expect(good.examined['toast-stack']).toBe(2);
+  expect(stackHits(await run2(page, stackPage({ gap: 16, lift: 30 })))).toEqual([]);
+  expect(stackHits(await run2(page, stackPage({ gap: 24 })))).toEqual(['stack-gap']);
+  expect(stackHits(await run2(page, stackPage({ gap: 16, shift: -26 })))).toEqual(['stack-overlap']);
+  expect(stackHits(await run2(page, stackPage({ gap: 16, reverse: true })))).toEqual(['stack-order']);
+  expect(stackHits(await run2(page, stackPage({ gap: 16, room: 132 })))).toEqual(['stack-room']);
+});
+
+const menuPage = (menuZ: number) => `
+  <button class="under-menu" style="position:absolute;left:60px;top:75px;width:100px;height:24px">아래 행 단추</button>
+  <div style="position:relative;margin:40px 0 0 40px;display:inline-block"><button aria-haspopup="menu">더 보기</button>
+    <div role="menu" style="position:absolute;top:100%;left:0;z-index:${menuZ};background:#fff;padding:6px;border:1px solid #888;width:180px">
+      <button role="menuitem" class="item-top" style="display:block;width:100%;height:28px;text-align:start">영상 주소 복사</button>
+      <button role="menuitem" class="item-low" style="display:block;width:100%;height:28px;text-align:start">목록에서 지우기</button>
+    </div></div>
+  <div class="toaster" style="position:fixed;left:0;right:0;top:100px;z-index:40;pointer-events:none">
+    <div class="notice notice-toast" style="pointer-events:auto;height:60px;margin:0 16px;background:#333;color:#fff">항목을 목록에서 지웠어요</div></div>`;
+
+test('메뉴 가림: 토스트가 열린 메뉴 아래 항목을 덮으면 잡고(위 항목은 아님), 메뉴가 토스트 위인 쌍둥이는 잡지 않는다(개정 13 ①)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 231 });
+  const bad = await run2(page, menuPage(20));
+  expect(hit(bad, 'menu', 'covered', /item-low/)).toBe(true);
+  expect(hit(bad, 'menu', 'covered', /item-top/)).toBe(false);
+  const good = await run2(page, menuPage(45));
+  expect(good.findings.filter((f) => f.check === 'menu')).toEqual([]);
+  expect(good.examined['menu-cover']).toBe(2);
+  // 열린 메뉴가 아래 행 단추를 덮는 것은 겹침(overlap)으로 세지 않는다(떠 있는 층의 뜻)
+  expect(hit(good, 'overlap', 'control-covered', /under-menu/)).toBe(false);
+  expect(good.findings.filter((f) => f.check === 'overlap' && /under-menu/.test(f.selector))).toEqual([]);
+});
+
+// ───────── UI 개편 M14: 배너 ↔ 첫 절 간격(T64.11)·같은 문구 두 번(T04.9) ─────────
+const gapPage = (margin: number) => `
+  <div class="col">
+    <div data-banner-slot style="margin-bottom:${margin}px"><section class="notice notice-banner" style="height:40px;background:#eef;border:1px solid #88a">새 버전이 있어요</section></div>
+    <div class="view" style="display:flex;flex-direction:column;gap:24px"><div><h2 class="first">저장 위치</h2></div><div>둘째 절</div></div>
+  </div>`;
+
+test('배너 간격: 배너 아래가 절 간격(24) − 1보다 좁으면(11px) 잡고, 27px 쌍둥이는 잡지 않는다(T64.11)', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const css = 'h2{margin:0;font-size:16px}';
+  const bad = await run2(page, gapPage(11), css);
+  expect(hit(bad, 'layout', 'banner-gap', /first/)).toBe(true);
+  const good = await run2(page, gapPage(27), css);
+  expect(good.findings.filter((f) => f.kind === 'banner-gap')).toEqual([]);
+  expect(good.examined['banner-gap']).toBe(1);
+});
+
+const dupPage = (both: boolean) => `
+  <div data-banner-slot><section class="notice notice-banner"><p>오프라인 · 오후 3:00까지 사용 가능</p></section></div>
+  <div class="row"><span class="row-help">${both ? '오프라인 · 오후 3:00까지 사용 가능' : '허가받은 채널이에요'}</span></div>
+  <span class="sr" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">오프라인 · 오후 3:00까지 사용 가능</span>`;
+
+test('같은 문구 두 번: 보이는 account.offline이 둘이면 잡고, 하나(+ 숨긴 낭독 글)인 쌍둥이는 잡지 않는다(T04.9)', async ({ page }) => {
+  const runDup = async (html: string) => {
+    await run2(page, html);
+    return page.evaluate((d) => window.__vf2.run({ targets: 'button', dupVisible: d }), DUP_VISIBLE);
+  };
+  const bad = await runDup(dupPage(true));
+  expect(bad.findings.filter((f) => f.check === 'copy' && f.kind === 'dup-visible').length).toBe(1);
+  const good = await runDup(dupPage(false));
+  expect(good.findings.filter((f) => f.check === 'copy')).toEqual([]);
+  expect(good.examined['dup-visible']).toBe(1);
+});
+
 // ───────── UI 개편 M17h(DC-19·DC-22·DC-23·DC-52·DC-56): 새 점검 일곱 + 진행 막대 트랙·무늬 ─────────
 
 test('펼침: 닫힌 group 패널이 그려지거나 0 크기로만 숨어 접근성 트리에 남으면 잡고, hidden 쌍둥이는 잡지 않는다(T22.2 쌍 1)', async ({ page }) => {
@@ -878,6 +1201,32 @@ test('강제 색 이중선: 테두리 상자 안에 2px 틈으로 붙은 테두�
   await page.emulateMedia({ forcedColors: 'none' });
   const plain = await run2(page, html);
   expect(plain.findings.filter((f) => f.check === 'forced')).toEqual([]);
+});
+
+test('강제 색 이중선: 스크롤 영역 밖 툴바 아랫변 바로 밑으로 스크롤된 내용 테두리는 잡지 않고, 스크롤하지 않은 같은 자리 쌍둥이는 잡는다(T22.6, 세 레인 합치기 뒤)', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 520 });
+  // 툴바(높이 44, 아랫변 1px) 밑 스크롤 영역. 안쪽 칸 아랫변이 툴바 아랫변 1px 밑에 오도록 둔다
+  const page2 = (cls: string, top: number) =>
+    `<div style="height:44px;box-sizing:border-box;border-bottom:1px solid CanvasText">툴바</div>
+     <div class="sc ${cls}" style="height:300px;overflow:auto"><div style="height:${Math.max(top, 0)}px"></div><input class="field-${cls}" style="display:block;margin-top:${top < 0 ? top : 0}px;box-sizing:border-box;width:600px;height:36px;border:1px solid CanvasText"><div style="height:900px"></div></div>`;
+  await page.emulateMedia({ forcedColors: 'active' });
+  // 스크롤해서 그 자리에 온 칸(아랫변 띠가 툴바 아랫변 1px 밑): 잡지 않는다(서로 움직여 지나감)
+  await run2(page, page2('moved', 200));
+  await page.evaluate(() => {
+    const sc = document.querySelector('.sc')!;
+    const f = document.querySelector('.field-moved')!;
+    sc.scrollTop = f.getBoundingClientRect().bottom - sc.getBoundingClientRect().top - 2;
+  });
+  const moved: Static2Result = await page.evaluate((targets) => window.__vf2.run({ targets }), TARGETS);
+  const bottom = await page.evaluate(() => document.querySelector('.field-moved')!.getBoundingClientRect().bottom);
+  expect(bottom).toBe(46);
+  expect(moved.findings.filter((f) => f.kind === 'double-border' && /field-moved/.test(f.selector))).toEqual([]);
+  expect(moved.examined['forced-double']).toBeGreaterThan(0);
+  // 스크롤 없이 늘 그 자리인 칸(위로 당겨 아랫변 띠가 툴바 아랫변 1px 밑): 잡는다
+  const still = await run2(page, page2('still', -34));
+  expect(await page.evaluate(() => document.querySelector('.field-still')!.getBoundingClientRect().bottom)).toBe(46);
+  expect(hit(still, 'forced', 'double-border', /field-still/)).toBe(true);
+  await page.emulateMedia({ forcedColors: 'none' });
 });
 
 const stepsHtml = (cls: string, olStyle: string, items = ['치지직에서 영상 주소를 복사해 주세요', '위 칸에 붙여넣어 주세요', '화질을 고르고 받아 주세요']) =>
@@ -1168,6 +1517,23 @@ test('강제 색 이중선: 스크롤 영역 위 끝에서 잘려 안 보이는 
   );
   // 잘린 띠(37.5~38.5)와 툴바 단추 아랫변(35~36)은 1.5px 틈이지만 띠가 스크롤 영역(40~) 밖이라 그려지지 않는다
   expect(r.findings.filter((f) => f.check === 'forced')).toEqual([]);
+});
+
+test('조각 구분: 감긴 줄 맨 앞의 가운뎃점을 잡고, 가운뎃점을 앞 조각에 붙인 쌍둥이·붙여 쓴 가운뎃점은 잡지 않는다(MG1)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 231 });
+  const box = 'style="width:192px;font-size:24px;line-height:32px"';
+  const r = await run2(
+    page,
+    `<p class="sep-bad" ${box}>업데이트 받는 중 · 45%</p>
+     <p class="sep-span-bad" ${box}><span>업데이트 받는 중</span><span aria-hidden="true"> · </span><span>45%</span></p>
+     <p class="sep-good" ${box}>업데이트 받는 중\u00a0· 45%</p>
+     <p class="sep-joined" style="width:130px;font-size:24px;line-height:32px">네이버·치지직과 제휴</p>`,
+  );
+  expect(hit(r, 'layout', 'sep-line-start', /sep-bad/)).toBe(true);
+  expect(hit(r, 'layout', 'sep-line-start', /sep-span-bad/)).toBe(true);
+  expect(hit(r, 'layout', 'sep-line-start', /sep-good/)).toBe(false);
+  expect(hit(r, 'layout', 'sep-line-start', /sep-joined/)).toBe(false);
+  expect(r.examined['sep-line-start']).toBeGreaterThanOrEqual(3);
 });
 
 // ───────── UI 개편 M10(DC-74·DC-79·DC-86) ─────────

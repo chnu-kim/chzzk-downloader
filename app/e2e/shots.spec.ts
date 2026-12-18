@@ -17,6 +17,7 @@ const SECTIONS = [
   'switches',
   'radio',
   'disclosure',
+  'report-block',
   'notice',
   'dialog',
   'menu',

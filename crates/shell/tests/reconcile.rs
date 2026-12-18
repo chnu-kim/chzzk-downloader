@@ -11,6 +11,7 @@ use chzzk_shell::jobs::{JobRecord, JobsFile, partial_bytes, reconcile};
 
 fn record(id: u64, status: JobStatus, output: PathBuf) -> JobRecord {
     JobRecord {
+        scheduled_at: None,
         embed_metadata: true,
         id: JobId(id),
         url: "u".into(),
@@ -434,4 +435,68 @@ fn live_partial_has_no_total() {
     let got = run(vec![r]);
     assert_eq!(got[0].partial_bytes, Some(5000));
     assert_eq!(got[0].partial_total_bytes, None);
+}
+
+/// AC-F7-03(f7 DC-F7.6·F7.7): 예약의 reconcile 표(합성 시각). 시각 전 → queued + 예약 그대로, 유예 안 → queued + 예약
+/// 그대로(첫 틱이 푼다), 유예 넘음 → paused + 예약 유지, 예약 없는 queued → 현행 interrupted. 놓친 예약(paused + 예약)은
+/// 그대로이고, 그 밖 상태에 남은 예약(손으로 고친 파일)은 지운다.
+#[test]
+fn scheduled_rows() {
+    use chzzk_shell::jobs::{ScheduleVerdict, reconcile_at, schedule_verdict};
+    let dir = tempfile::tempdir().unwrap();
+    let now: u64 = 1_800_000_000;
+    let min = 60;
+    let row = |id, status, at: Option<u64>| {
+        let mut r = record(id, status, dir.path().join(format!("{id}.mp4")));
+        r.scheduled_at = at;
+        r
+    };
+    let mut f = JobsFile {
+        v: 1,
+        next_id: 100,
+        jobs: vec![
+            row(1, JobStatus::Queued, Some(now + 1)),
+            row(2, JobStatus::Queued, Some(now)),
+            row(3, JobStatus::Queued, Some(now - 13 * min)),
+            row(4, JobStatus::Queued, Some(now - 15 * min)),
+            row(5, JobStatus::Queued, Some(now - 16 * min)),
+            row(6, JobStatus::Queued, None),
+            row(7, JobStatus::Paused, Some(now - 3 * 3600)),
+            row(8, JobStatus::Failed, Some(now - 3 * 3600)),
+            row(9, JobStatus::Running, Some(now + 60)),
+        ],
+    };
+    reconcile_at(&mut f, now);
+    let got: Vec<(JobStatus, Option<u64>, Option<u64>)> = f
+        .jobs
+        .iter()
+        .map(|j| (j.status, j.scheduled_at, j.stopped_at))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            (JobStatus::Queued, Some(now + 1), None),
+            (JobStatus::Queued, Some(now), None),
+            (JobStatus::Queued, Some(now - 13 * min), None),
+            (JobStatus::Queued, Some(now - 15 * min), None),
+            (JobStatus::Paused, Some(now - 16 * min), Some(now)),
+            (JobStatus::Interrupted, None, Some(now)),
+            (JobStatus::Paused, Some(now - 3 * 3600), None),
+            (JobStatus::Failed, None, None),
+            (JobStatus::Interrupted, None, Some(now)),
+        ]
+    );
+    // 틱과 reconcile이 같은 함수로 가른다: 경계 표
+    for (at, want) in [
+        (now + 1, ScheduleVerdict::Wait),
+        (now, ScheduleVerdict::Release),
+        (now - 13 * min, ScheduleVerdict::Release),
+        (now - 15 * min, ScheduleVerdict::Release),
+        (now - 15 * min - 1, ScheduleVerdict::Missed),
+        (now - 16 * min, ScheduleVerdict::Missed),
+    ] {
+        assert_eq!(schedule_verdict(at, now), want, "{at}");
+    }
+    // 아주 먼 과거(0)에서도 넘치지 않는다
+    assert_eq!(schedule_verdict(0, u64::MAX), ScheduleVerdict::Missed);
 }

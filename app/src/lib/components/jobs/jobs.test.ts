@@ -9,6 +9,7 @@ import { failedCopy, jobActionLabel, qualityText } from '../../jobs';
 import { errorCopy, helpLinkLabel } from '../../copy/errors';
 import { formatFileSize } from '../../format/bytes';
 import { COMPLETED_FOLD_AT, RECOVERY_NOTICE_MS, RECOVERY_SILENT_MS } from '../../timing';
+import { keepSepWithPrev } from '../../format/display';
 import { jobRowName } from '../../../test/jobRow';
 
 class FakeChannel {
@@ -243,7 +244,9 @@ describe('JobList', () => {
     // 상태 줄은 조각을 ` · `로 잇는다
     const status = running.querySelector('.job-status')?.textContent ?? '';
     // 기본 OS(linux)는 1000 진법이다
-    expect(status).toBe('받는 중 · 2.5GB / 4.3GB · 13.0MB/s · 약 2분 남음');
+    // 보이는 상태 줄은 가운뎃점을 앞 조각에 붙인다(U+00A0, UI 개편 MG1)
+    expect(status).toBe(keepSepWithPrev('받는 중 · 2.5GB / 4.3GB · 13.0MB/s · 약 2분 남음'));
+    expect(status).toBe('받는 중\u00a0· 2.5GB / 4.3GB\u00a0· 13.0MB/s\u00a0· 약 2분 남음');
     await user.click(within(running).getByRole('button', { name: t('action.pause') }));
     expect(api.pauseJob).toHaveBeenCalledWith(1);
 
@@ -364,7 +367,7 @@ describe('JobList', () => {
     await load([job(1, { status: 'completed', finalBytes: 1024, title: '시각 없음' })]);
     render(JobList);
     const status = screen.getByRole('article', { name: jobRowName('시각 없음') }).querySelector('.job-status')?.textContent;
-    expect(status).toBe(t('job.completedNoTime', { size: '1.02KB' }));
+    expect(status).toBe(keepSepWithPrev(t('job.completedNoTime', { size: '1.02KB' })));
   });
 
   it('완료 행에는 막대와 퍼센트가 없다', async () => {
@@ -487,7 +490,7 @@ describe('지우기와 되돌리기(지연 삭제)', () => {
     await pickMenu(user, item, '완료 하나', t('action.remove'));
     expect(screen.queryByRole('article', { name: jobRowName('완료 하나') })).toBeNull();
     expect(api.removeJob).not.toHaveBeenCalled();
-    expect(toasts.items.map((i) => [i.message, i.action?.label])).toEqual([[t('toast.removed'), t('action.undo')]]);
+    expect(toasts.items.map((i) => [i.message, i.action?.label])).toEqual([[t('toast.removed', { title: '완료 하나' }), t('action.undo')]]);
     toasts.runAction(toasts.items[0].id);
     expect(await screen.findByRole('article', { name: jobRowName('완료 하나') })).toBeInTheDocument();
     expect(api.removeJob).not.toHaveBeenCalled();
@@ -513,14 +516,45 @@ describe('지우기와 되돌리기(지연 삭제)', () => {
     expect(toasts.items).toHaveLength(1);
   });
 
-  it('둘째 지우기 토스트가 와도 첫 삭제는 먼저 확정되지 않는다', async () => {
+  it('둘째 지우기는 보이는 되돌리기 토스트에 합쳐지고 첫 삭제는 먼저 확정되지 않는다(DC-61, T61.5)', async () => {
     await load([job(1, { status: 'completed' }), job(2, { status: 'completed' })]);
     const user = userEvent.setup();
     render(JobList);
     await pickMenu(user, screen.getByRole('article', { name: jobRowName('영상 1') }), '영상 1', t('action.remove'));
     await pickMenu(user, screen.getByRole('article', { name: jobRowName('영상 2') }), '영상 2', t('action.remove'));
-    expect(toasts.items).toHaveLength(2);
+    expect(toasts.items.map((i) => i.message)).toEqual([t('toast.removedMany', { n: 2 })]);
     expect(api.removeJob).not.toHaveBeenCalled();
+    toasts.runAction(toasts.items[0].id);
+    expect(await screen.findByRole('article', { name: jobRowName('영상 1') })).toBeInTheDocument();
+    expect(screen.getByRole('article', { name: jobRowName('영상 2') })).toBeInTheDocument();
+  });
+
+  it('T54.1: 숨긴 집합 = 누른 순간의 지울 수 있는 항목, 되돌리면 원래 순서로 돌아오고 대화상자는 없다', async () => {
+    await load([
+      job(1, { status: 'completed', createdAt: 4 }),
+      job(2, { status: 'skipped', createdAt: 3 }),
+      job(3, { status: 'completed', createdAt: 2 }),
+      job(4, { status: 'running', progress: prog(), createdAt: 1 }),
+    ]);
+    const user = userEvent.setup();
+    render(JobList);
+    const titles = ['영상 1', '영상 2', '영상 3', '영상 4'];
+    // 보이는 행 제목을 DOM 순서대로
+    const order = () => {
+      const arts = screen.getAllByRole('article');
+      return titles
+        .map((n) => [n, screen.queryByRole('article', { name: jobRowName(n) })] as const)
+        .filter(([, el]) => el)
+        .sort((x, y) => arts.indexOf(x[1]!) - arts.indexOf(y[1]!))
+        .map(([n]) => n);
+    };
+    const before = order();
+    await user.click(screen.getByRole('button', { name: t('list.clearFinished') }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(order()).toEqual(['영상 4']);
+    expect(toasts.items.map((i) => i.message)).toEqual([t('toast.removedMany', { n: 3 })]);
+    toasts.runAction(toasts.items[0].id);
+    await waitFor(() => expect(order()).toEqual(before));
   });
 
   it('[완료 항목 지우기]: 완료·건너뜀을 숨기고 개수 토스트, 도움말은 sr-only 설명, 닫히면 숨긴 id마다 remove_job', async () => {
@@ -1012,16 +1046,16 @@ describe('B1 배너', () => {
     await load([job(1, { status: 'interrupted' }), job(2, { status: 'interrupted' }), job(3)]);
     const user = userEvent.setup();
     render(AppBanners);
-    expect(screen.getByText(t('banner.interrupted', { n: 2 }))).toBeInTheDocument();
+    expect(screen.getByText(t('banner.resumable', { n: 2 }))).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '모두 이어받기' }));
     expect(vi.mocked(api.resumeJob).mock.calls).toEqual([
       [1, false],
       [2, false],
     ]);
     send({ type: 'status', job: job(1) });
-    expect(await screen.findByText(t('banner.interrupted', { n: 1 }))).toBeInTheDocument();
+    expect(await screen.findByText(t('banner.resumable', { n: 1 }))).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: t('common.close') }));
-    expect(screen.queryByText(t('banner.interrupted', { n: 1 }))).toBeNull();
+    expect(screen.queryByText(t('banner.resumable', { n: 1 }))).toBeNull();
   });
 });
 
@@ -1147,7 +1181,7 @@ describe('생방송 행(ADR-0025)', () => {
     // 길이를 모르므로 막대·퍼센트가 없다
     expect(within(row).queryByRole('progressbar')).toBeNull();
     expect(row.querySelector('.job-pct')).toBeNull();
-    expect(row.querySelector('.job-status')?.textContent).toBe('녹화 중 · 1시간 2분 · 3.65GB');
+    expect(row.querySelector('.job-status')?.textContent).toBe(keepSepWithPrev('녹화 중 · 1시간 2분 · 3.65GB'));
     // 일시정지는 없다
     expect(within(row).queryByRole('button', { name: t('action.pause') })).toBeNull();
     await user.click(within(row).getByRole('button', { name: t('action.stopRecording') }));
@@ -1251,7 +1285,7 @@ describe('생방송 행(ADR-0025)', () => {
     await load([liveJob({ progress: liveProg({ liveGaps: 2 }) })]);
     render(JobList);
     const row = screen.getByRole('article', { name: jobRowName('오늘 방송') });
-    expect(row.querySelector('.job-status')?.textContent).toBe(`녹화 중 · 1시간 2분 · 3.65GB · ${t('job.live.gaps', { n: 2 })}`);
+    expect(row.querySelector('.job-status')?.textContent).toBe(keepSepWithPrev(`녹화 중 · 1시간 2분 · 3.65GB · ${t('job.live.gaps', { n: 2 })}`));
   });
 
   it('녹화 중 [취소]는 녹화한 부분이 지워진다고 묻는다(안전한 쪽은 [계속 받기])', async () => {
@@ -1283,7 +1317,7 @@ describe('생방송 행(ADR-0025)', () => {
     render(JobList);
     const row = screen.getByRole('article', { name: jobRowName('오늘 방송') });
     expect(within(row).getByText(t('job.live.end.restarted.body'))).toBeInTheDocument();
-    expect(row.querySelector('.job-status')?.textContent?.endsWith(` · ${t('job.live.gaps', { n: 2 })}`)).toBe(true);
+    expect(row.querySelector('.job-status')?.textContent?.endsWith(`\u00a0· ${t('job.live.gaps', { n: 2 })}`)).toBe(true);
     await user.click(within(row).getByRole('button', { name: t('action.recordAgain') }));
     expect(api.resolve).toHaveBeenCalledWith(url);
     expect(api.resumeJob).not.toHaveBeenCalled();

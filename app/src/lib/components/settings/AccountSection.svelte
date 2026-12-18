@@ -19,12 +19,14 @@
   import { dayText, whenText } from '../../when';
   import CopyLabel from '../app/CopyLabel.svelte';
   import Button from '../ui/Button.svelte';
+  import ConfirmDialog from '../ui/ConfirmDialog.svelte';
   import FieldRow from '../ui/FieldRow.svelte';
   import Notice from '../ui/Notice.svelte';
   import Skeleton from '../ui/Skeleton.svelte';
   import TextField from '../ui/TextField.svelte';
   import CookieSection from './CookieSection.svelte';
   import SettingsSection from './SettingsSection.svelte';
+  import { banners } from '../../stores/banners.svelte';
 
   const uid = $props.id();
   const accountHelpId = `${uid}-account-help`;
@@ -32,9 +34,13 @@
   const edHelpId = `${uid}-ed-help`;
 
   const status = $derived(auth.status);
+  // 오프라인(UI 개편 DC-04 ④): 오프라인 배너가 보이면 유예 끝 시각은 배너에 있으니 계정 행은 풀이(`account.offline.help`),
+  // 배너가 안 보이면(닫음·더 높은 배너) 계정 행이 시각을 말한다. 보이는 `account.offline`은 화면에 하나 이하
   const stateText = $derived(
     status?.offline
-      ? t('account.offline', { until: whenText(status.offline.graceUntil, clock.now) })
+      ? banners.offlineShown
+        ? t('account.offline.help')
+        : t('account.offline', { until: whenText(status.offline.graceUntil, clock.now) })
       : status?.verifiedAt != null
         ? t('account.lastSeen', { time: whenText(status.verifiedAt, clock.now) })
         : '',
@@ -104,7 +110,7 @@
     try {
       await navigator.clipboard.writeText(url);
     } catch {
-      toasts.push(t('toast.copyFailed'), 'danger');
+      toasts.push(t('toast.copyFailed.invite'), 'danger');
       return;
     }
     // 기다리는 사이 주소가 바뀌었으면(앞 주소는 무효) 틀린 내용을 알리지 않는다
@@ -164,6 +170,21 @@
   async function leave(ch: { channelId: string; channelName: string }) {
     const next = nextOf(editors.delegated, ch.channelId);
     if (await editors.leave(ch)) await settle('data-delegated', ch.channelId, next);
+  }
+
+  // ── 편집자 그만두기 확인(DC-54): 되돌릴 수 없고 위임 청구를 지우므로 확인 대화상자를 거친다 ──
+  // 오른쪽 끝 = 안전([편집자 유지], 채움·Enter·Esc·첫 포커스), 왼쪽 = 실행([편집자 그만두기], secondary danger). 막 누름은 닫지 않는다(DC-73)
+  let leaveAsk = $state<{ channelId: string; channelName: string } | null>(null);
+  // 닫힌 뒤에도 퇴장 전환 동안 제목이 비지 않게 마지막 대상을 둔다
+  let leaveShown = $state<{ channelId: string; channelName: string } | null>(null);
+  function askLeave(ch: { channelId: string; channelName: string }) {
+    leaveAsk = ch;
+    leaveShown = ch;
+  }
+  function confirmLeave() {
+    const ch = leaveAsk;
+    leaveAsk = null;
+    if (ch) void leave(ch);
   }
 
   // [되돌리기]로 행이 돌아오면(토스트 안에 있던 포커스가 body로 떨어진다) 그 행의 버튼으로 옮긴다
@@ -327,7 +348,7 @@
               aria-label={t('a11y.leaveDelegation', { name: shownName(ch.channelName) })}
               aria-disabled={offline ? 'true' : undefined}
               aria-describedby={offline ? accountHelpId : ch.since != null ? `${id}-h` : undefined}
-              onclick={() => void leave(ch)}
+              onclick={() => askLeave(ch)}
             >
               {t('delegated.leave')}
             </Button>
@@ -343,6 +364,17 @@
   {/if}
   <CookieSection />
 </SettingsSection>
+{#if auth.signedIn}
+  <ConfirmDialog
+    open={leaveAsk !== null}
+    title={t('dialog.leave.title', { name: shownName(leaveShown?.channelName ?? '') })}
+    body={t('dialog.leave.body')}
+    onclose={() => (leaveAsk = null)}
+    returnFocus={() => makeBtn?.focus()}
+    primary={{ id: 'keep', label: t('dialog.leave.keep'), onclick: () => (leaveAsk = null) }}
+    secondary={{ id: 'leave', tone: 'danger', label: t('delegated.leave'), onclick: confirmLeave }}
+  />
+{/if}
 
 <style>
   .row-extra {

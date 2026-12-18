@@ -157,6 +157,13 @@
           oncompositionend={() => (composing = false)}
         />
       </span>
+      <!-- 형식 오류 글은 칸 바로 아래(DC-18 ①): 칸 아랫변 → 오류 글 윗변 --space-8(행 조작 칸의 gap). [저장]·[기본값으로]는 그 아래 줄이다.
+           행 밖(.below)에 두면 단추 줄을 건너 46px 아래였다(M4b 리뷰 D3) -->
+      {#if invalid}
+        <div class="field-error">
+          <Notice id={errorId} variant="inline" tone="danger">{invalidText}</Notice>
+        </div>
+      {/if}
       <!-- 이미 같은 값이면 할 일이 없어 그리지 않는다(사유 없는 비활성은 두지 않는다, patterns.md §6.4) -->
       {#if changed}
         <Button size="sm" loading={busy} onclick={save}>{t('common.save')}</Button>
@@ -166,11 +173,7 @@
       {/if}
     {/snippet}
   </SettingsRow>
-  {#if invalid}
-    <div class="below">
-      <Notice id={errorId} variant="inline" tone="danger">{invalidText}</Notice>
-    </div>
-  {:else if failCopy}
+  {#if !invalid && failCopy}
     <div class="below">
       <Notice variant="inline" tone="danger" title={failCopy.title} actions={failActions} help={noticeHelp(failCopy.helpId)} details={failCopy.detail ? errorDetails : undefined}>
         {#if failCopy.body}<p class="line">{failCopy.body}</p>{/if}
@@ -196,6 +199,10 @@
   }
   /* 전역 .field(ui.css)는 TextField의 테두리 클래스다. 감싸는 칸에 같은 이름을 쓰면 테두리가 겹으로 그려진다 */
   .input {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .field-error {
     flex: 1 1 100%;
     min-width: 0;
   }

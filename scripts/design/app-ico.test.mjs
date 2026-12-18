@@ -21,7 +21,7 @@ test('저장소 icon.ico는 설치기 머리·배율 층을 모두 가진다(결
   assert.deepEqual(sizes(readFileSync(ICO)), SIZES);
 });
 
-// ── T01.2(UI 개편 DC-01, ADR-0058): 16px 층 검사. 모양은 원천 그대로라 원천과 같은지를 본다 ──
+// ── T01.2(UI 개편 DC-01, ADR-0065): 16px 층 검사. 모양은 원천 그대로라 원천과 같은지를 본다 ──
 // PNG(8bit RGBA, 비월) 하나를 풀어 RGBA 바이트를 돌려준다
 function decodePng(buf) {
   let p = 8;

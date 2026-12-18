@@ -200,6 +200,7 @@ fn v070_live_record(out: &std::path::Path, status: JobStatus) -> chzzk_shell::jo
     use chzzk_core::{ContentRef, PlaybackKind};
     use chzzk_shell::dto::{ContentKindDto, OnExisting};
     chzzk_shell::jobs::JobRecord {
+        scheduled_at: None,
         embed_metadata: true,
         id: chzzk_shell::JobId(1),
         url: "u".into(),

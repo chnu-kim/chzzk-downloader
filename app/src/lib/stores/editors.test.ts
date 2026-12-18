@@ -138,18 +138,19 @@ describe('지연 빼기(EZ1~EZ4)', () => {
     expect(api.editorsRemove).toHaveBeenCalledTimes(1);
   });
 
-  it('EZ4 둘째 빼기는 첫 토스트가 닫힌 뒤에 순서대로 보인다', async () => {
+  it('EZ4 둘째 빼기는 보이는 되돌리기 토스트에 합쳐지고(M9b, DC-61·E-1) 빼기마다 제 TOAST_MS에 보낸다(DC-61 예외: 편집자 빼기는 시간으로 닫힌다, 리뷰 M9b D1)', async () => {
     await open();
     const [first, second] = editors.editors;
     editors.remove(first);
+    await vi.advanceTimersByTimeAsync(1000);
     editors.remove(second);
+    expect(toasts.visible).toHaveLength(1);
     expect(api.editorsRemove).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(TOAST_MS + 10);
-    expect(api.editorsRemove).toHaveBeenCalledTimes(1);
-    expect(api.editorsRemove).toHaveBeenLastCalledWith(B);
-    await vi.advanceTimersByTimeAsync(TOAST_MS + 10);
-    expect(api.editorsRemove).toHaveBeenCalledTimes(2);
-    expect(api.editorsRemove).toHaveBeenLastCalledWith(D);
+    await vi.advanceTimersByTimeAsync(TOAST_MS - 1000 + 10);
+    expect(vi.mocked(api.editorsRemove).mock.calls.map((c) => c[0])).toEqual([B]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(vi.mocked(api.editorsRemove).mock.calls.map((c) => c[0])).toEqual([B, D]);
+    expect(toasts.items).toHaveLength(0);
   });
 
   it('EZ10 기다리는(pending) 편집자는 되돌리기 없이 곧바로 보낸다', async () => {
@@ -454,5 +455,80 @@ describe('화면 수명과 늦은 응답(EZ19~EZ22, 리뷰 반영)', () => {
     await p;
     expect(editors.load).toBe('ready');
     expect(editors.delegated).toEqual([]);
+  });
+});
+
+describe('편집자 여러 명 빼기 합친 토스트(UI 개편 M9b, DC-61 합치기, copy-table E-1)', () => {
+  it('되돌리기 토스트가 보이는 동안 또 빼면 한 장으로 합쳐 "편집자 {n}명을 뺐어요", [되돌리기] 한 번이 둘 다 되돌리고 보내지 않는다', async () => {
+    await open();
+    editors.remove(editors.editors[0]);
+    editors.remove(editors.editors[0]);
+    expect(editors.hidden.has(B) && editors.hidden.has(D)).toBe(true);
+    expect(toasts.items).toHaveLength(1);
+    expect(toasts.current?.message).toBe(t('toast.editorRemovedMany', { n: 2 }));
+    expect(toasts.current?.undo).toBe(true);
+    expect(toasts.undoLatest()).toBe(true);
+    expect(editors.hidden.size).toBe(0);
+    await vi.advanceTimersByTimeAsync(TOAST_MS * 3);
+    expect(api.editorsRemove).not.toHaveBeenCalled();
+    expect(editors.editors).toHaveLength(2);
+  });
+
+  it('합쳐도 빼기마다 제 시간(6000±100ms)에 확정한다: 앞 빼기만 먼저 보내고 글은 남은 한 명으로, 뒤 빼기는 제 6초 동안 되돌릴 수 있다(T61.6, 리뷰 M9b D1)', async () => {
+    await open();
+    editors.remove(editors.editors[0]); // B, t = 0
+    await vi.advanceTimersByTimeAsync(TOAST_MS - 50);
+    editors.remove(editors.editors[0]); // D, t = 5950
+    expect(toasts.current?.message).toBe(t('toast.editorRemovedMany', { n: 2 }));
+    // 앞 빼기는 늦추지 않는다: t = 6000(+100 안)에 B만 보낸다
+    await vi.advanceTimersByTimeAsync(50 + 100);
+    expect(vi.mocked(api.editorsRemove).mock.calls.map((c) => c[0])).toEqual([B]);
+    expect(toasts.items).toHaveLength(1);
+    expect(toasts.current?.message).toBe(t('toast.editorRemoved', { name: '편집자 둘' }));
+    // 뒤 빼기는 아직 되돌릴 수 있다(t = 6100, 회수된 지 50ms가 아니다)
+    expect(toasts.undoLatest()).toBe(true);
+    expect(editors.editors.map((e) => e.channelId)).toEqual([D]);
+    await vi.advanceTimersByTimeAsync(TOAST_MS * 2);
+    expect(api.editorsRemove).toHaveBeenCalledTimes(1);
+  });
+
+  it('뒤 빼기는 제 6000±100ms에 확정되고 그때 장이 닫힌다', async () => {
+    await open();
+    editors.remove(editors.editors[0]);
+    await vi.advanceTimersByTimeAsync(3000);
+    editors.remove(editors.editors[0]);
+    await vi.advanceTimersByTimeAsync(TOAST_MS - 3000 + 100);
+    expect(api.editorsRemove).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(3000 - 200);
+    expect(api.editorsRemove).toHaveBeenCalledTimes(1);
+    expect(toasts.items).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(vi.mocked(api.editorsRemove).mock.calls.map((c) => c[0]).sort()).toEqual([B, D].sort());
+    expect(toasts.current).toBeNull();
+  });
+
+  it('합친 장에 올려 두는 동안은 어느 빼기도 확정하지 않고, 풀리면 몫마다 처음부터 센다(T61.6 멈춤)', async () => {
+    await open();
+    editors.remove(editors.editors[0]);
+    await vi.advanceTimersByTimeAsync(4000);
+    editors.remove(editors.editors[0]);
+    toasts.hold(true);
+    await vi.advanceTimersByTimeAsync(TOAST_MS * 3);
+    expect(api.editorsRemove).not.toHaveBeenCalled();
+    toasts.hold(false);
+    await vi.advanceTimersByTimeAsync(TOAST_MS - 100);
+    expect(api.editorsRemove).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(api.editorsRemove).toHaveBeenCalledTimes(2);
+  });
+
+  it('[×]로 닫아도 합친 빼기를 모두 보낸다, 한 명이면 이름 글 그대로', async () => {
+    await open();
+    editors.remove(editors.editors[0]);
+    expect(toasts.current?.message).toBe(t('toast.editorRemoved', { name: '편집자 하나' }));
+    editors.remove(editors.editors[0]);
+    toasts.dismiss(toasts.current!.id);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.editorsRemove).toHaveBeenCalledTimes(2);
   });
 });

@@ -54,6 +54,13 @@ async function show(d: EditorsDto = list()) {
 }
 
 const makeButton = () => screen.getByRole('button', { name: t('editors.invite.make') });
+
+/** 행의 [편집자 그만두기] → 확인 대화상자(DC-54)의 실행 단추 */
+async function leaveVia(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(screen.getByRole('button', { name: t('a11y.leaveDelegation', { name }) }));
+  const d = await screen.findByRole('dialog', { name: t('dialog.leave.title', { name }) });
+  await user.click(within(d).getByRole('button', { name: t('delegated.leave') }));
+}
 const helpOf = (el: HTMLElement) => el.getAttribute('aria-describedby');
 
 beforeEach(() => {
@@ -191,14 +198,53 @@ describe('빼기·그만두기', () => {
     expect(screen.queryByText(t('delegated.title'))).toBeNull();
   });
 
-  it('EV9 [편집자 그만두기]는 보내고 토스트를 띄운다', async () => {
+  it('T54.2·T54.4: [편집자 그만두기]는 확인 대화상자를 먼저 연다 — 첫 포커스·Enter·Esc = [편집자 유지], 막 누름은 닫지 않음, 확정 전 호출 0', async () => {
+    await show(list({ delegatedChannels: [{ channelId: C, channelName: '맡긴 채널', since: SINCE }] }));
+    const user = userEvent.setup();
+    const rowBtn = screen.getByRole('button', { name: t('a11y.leaveDelegation', { name: '맡긴 채널' }) });
+    await user.click(rowBtn);
+    const d = await screen.findByRole('dialog', { name: t('dialog.leave.title', { name: '맡긴 채널' }) });
+    expect(d).toHaveAccessibleDescription(t('dialog.leave.body'));
+    const keep = within(d).getByRole('button', { name: t('dialog.leave.keep') });
+    const go = within(d).getByRole('button', { name: t('delegated.leave') });
+    // 안전 쪽 = 오른쪽 끝 채움(primary)·첫 포커스, 실행 = 왼쪽 secondary danger
+    await waitFor(() => expect(keep).toHaveFocus());
+    expect(keep).toHaveClass('btn-primary');
+    expect(go).not.toHaveClass('btn-primary');
+    expect(go).toHaveClass('tone-danger');
+    expect(go.compareDocumentPosition(keep) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // 실행 단추 이름은 공통 확인 키가 아니다
+    expect(t('delegated.leave')).not.toBe(t('common.close'));
+    // Enter(첫 포커스) = 유지
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.delegationsLeave).not.toHaveBeenCalled();
+    await waitFor(() => expect(rowBtn).toHaveFocus());
+    // Esc = 유지
+    await user.click(rowBtn);
+    await screen.findByRole('dialog');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.delegationsLeave).not.toHaveBeenCalled();
+    // 막(바깥) 누름은 닫지 않고 포커스는 대화상자 안에
+    await user.click(rowBtn);
+    const d2 = await screen.findByRole('dialog');
+    await user.click(document.querySelector('.scrim') as HTMLElement);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(d2.contains(document.activeElement)).toBe(true);
+    expect(api.delegationsLeave).not.toHaveBeenCalled();
+    await user.click(within(d2).getByRole('button', { name: t('delegated.leave') }));
+    await waitFor(() => expect(api.delegationsLeave).toHaveBeenCalledExactlyOnceWith(C));
+  });
+
+  it('EV9 [편집자 그만두기]는 확인 뒤 보내고 토스트를 띄운다', async () => {
     await show(list({ delegatedChannels: [{ channelId: C, channelName: '맡긴 채널', since: SINCE }] }));
     signIn({ delegatedChannels: [{ channelId: C, channelName: '맡긴 채널' }] });
     expect(screen.getByText(t('delegated.title'))).toBeInTheDocument();
     expect(screen.getByText(t('delegated.help'))).toBeInTheDocument();
     const row = document.querySelector(`[data-delegated="${C}"]`) as HTMLElement;
     expect(within(row).getByText(t('editors.since', { date: dayText(SINCE, Date.now()) }))).toBeInTheDocument();
-    await userEvent.setup().click(screen.getByRole('button', { name: t('a11y.leaveDelegation', { name: '맡긴 채널' }) }));
+    await leaveVia(userEvent.setup(), '맡긴 채널');
     await waitFor(() => expect(api.delegationsLeave).toHaveBeenCalledWith(C));
     await waitFor(() => expect(toasts.current?.message).toBe(t('toast.delegationLeft', { name: '맡긴 채널' })));
     await waitFor(() => expect(document.querySelector(`[data-delegated="${C}"]`)).toBeNull());
@@ -292,7 +338,7 @@ describe('화면 수명·포커스(EV12~EV15, 리뷰 반영)', () => {
     const h = held<void>();
     vi.mocked(api.delegationsLeave).mockReturnValueOnce(h.promise);
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: t('a11y.leaveDelegation', { name: '채널 엑스' }) }));
+    await leaveVia(user, '채널 엑스');
     makeButton().focus(); // Tab으로 다른 곳에 갔다
     h.resolve();
     await waitFor(() => expect(document.querySelector(`[data-delegated="${C}"]`)).toBeNull());
@@ -310,7 +356,7 @@ describe('화면 수명·포커스(EV12~EV15, 리뷰 반영)', () => {
         ],
       }),
     );
-    await userEvent.setup().click(screen.getByRole('button', { name: t('a11y.leaveDelegation', { name: '채널 엑스' }) }));
+    await leaveVia(userEvent.setup(), '채널 엑스');
     await waitFor(() =>
       expect(screen.getByRole('button', { name: t('a11y.leaveDelegation', { name: '채널 와이' }) })).toHaveFocus(),
     );
@@ -328,7 +374,7 @@ describe('화면 수명·포커스(EV12~EV15, 리뷰 반영)', () => {
     await waitFor(() => expect(editors.load).toBe('failed'));
     expect(editors.dto).toBeNull();
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: t('a11y.leaveDelegation', { name: '채널 엑스' }) }));
+    await leaveVia(user, '채널 엑스');
     await waitFor(() => expect(api.delegationsLeave).toHaveBeenCalledWith(C));
     await waitFor(() => expect(toasts.current?.message).toBe(t('toast.delegationLeft', { name: '채널 엑스' })));
     await tickAll();
@@ -350,7 +396,7 @@ describe('화면 수명·포커스(EV12~EV15, 리뷰 반영)', () => {
     vi.mocked(api.editorsList).mockRejectedValue(appError('network'));
     render(AccountSection);
     await waitFor(() => expect(editors.load).toBe('failed'));
-    await userEvent.setup().click(screen.getByRole('button', { name: t('a11y.leaveDelegation', { name: '채널 엑스' }) }));
+    await leaveVia(userEvent.setup(), '채널 엑스');
     await waitFor(() => expect(toasts.current?.message).toBe(t('toast.delegationLeft', { name: '채널 엑스' })));
     await tickAll();
     makeButton().focus();

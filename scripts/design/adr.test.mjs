@@ -52,7 +52,7 @@ export function checkAdrs(adrs, docs = []) {
   }
   const sorted = [...nums].sort((a, b) => a - b);
   // 병렬 작업 줄(레인)의 임시 번호 묶음: 0001부터의 연속 뒤에 N01(N ≥ 1)에서 다시 시작하는 묶음을 허용한다.
-  // 묶음 안은 연속이어야 하고 합칠 때 다시 매긴다(UI 개편 레인 B, app.md 구현 중 변경 156).
+  // 묶음 안은 연속이어야 하고 합칠 때 다시 매긴다(UI 개편 레인 B, app.md 구현 중 변경 160).
   let expect = 1;
   sorted.forEach((n, i) => {
     if (i > 0 && n === sorted[i - 1]) { warn(String(n).padStart(4, '0'), 'DA1', '번호가 중복이다'); return; }

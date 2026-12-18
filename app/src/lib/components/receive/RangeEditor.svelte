@@ -1196,7 +1196,7 @@
             <!-- 시작 칸과 `~`는 한 묶음이라 좁은 폭에서도 떨어지지 않는다(PVU-5 V23) -->
             <span class="group">
               <span class="clock">
-                <label id={startLabelId} class="clock-label" for={startFieldId}>{t('range.start')}</label>
+                <label id={startLabelId} class="clock-label" for={startFieldId}><span>{t('range.start')}</span><span class="clock-sizer" aria-hidden="true">{t('range.start')}</span><span class="clock-sizer" aria-hidden="true">{t('range.end')}</span></label>
                 <span class="clock-input">
                 <TextField
                   id={startFieldId}
@@ -1219,7 +1219,7 @@
             </span>
             <span class="group">
               <span class="clock">
-                <label id={endLabelId} class="clock-label" for={endFieldId}>{t('range.end')}</label>
+                <label id={endLabelId} class="clock-label" for={endFieldId}><span>{t('range.end')}</span><span class="clock-sizer" aria-hidden="true">{t('range.start')}</span><span class="clock-sizer" aria-hidden="true">{t('range.end')}</span></label>
                 <span class="clock-input">
                 <TextField
                   id={endFieldId}
@@ -1326,7 +1326,15 @@
     aspect-ratio: auto;
     background: none;
   }
+  /* 알림은 상자 폭(= 조작 줄 폭, R49-6) 전체를 쓰고, 상자가 영상 높이보다 높으면 세로 가운데에 둔다(M15 리뷰: 알림이 내용 폭으로 줄어
+     조작 줄과 폭·가운데가 어긋났다) */
+  .videobox.failed {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
   .videobox.failed .stage {
+    display: block;
     height: auto;
     overflow: visible;
   }
@@ -1429,12 +1437,14 @@
     gap: var(--gap-sibling);
     min-width: 0;
   }
+  /* 묶음 안은 감기지 않는다: 칸이 좁아지면 .clock 안에서 칸이 라벨 아래로 가고, `~`는 칸 글자 줄(마지막 기준선)에 붙어 남는다.
+     감기게 두면 보이는 라벨이 들어온 뒤(DC-47 ⑦) 아주 크게 320에서 `~`가 혼자 한 줄을 차지했다(M15 리뷰 D3) */
   .group {
     flex: 0 1 auto;
     max-width: 100%;
     display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
+    flex-wrap: nowrap;
+    align-items: last baseline;
     gap: var(--space-8);
     min-width: 0;
   }
@@ -1443,6 +1453,18 @@
     flex: none;
     white-space: nowrap;
     color: var(--fg);
+    /* 두 라벨 폭을 긴 쪽에 맞춘다(보이지 않는 두 글자를 같은 칸에 겹쳐 둔다): 두 줄로 감겨도 시작·끝 칸 왼쪽 끝이 맞는다 */
+    display: inline-grid;
+  }
+  .clock-label > span {
+    grid-area: 1 / 1;
+  }
+  /* 보이는 라벨은 칸 쪽(끝)에 붙인다: 한 줄일 때 남는 폭이 라벨과 칸 사이가 아니라 앞(`~` 쪽)에 생긴다 */
+  .clock-label > span:first-child {
+    justify-self: end;
+  }
+  .clock-sizer {
+    visibility: hidden;
   }
   .range-length {
     margin: var(--space-4) 0 0;

@@ -3,7 +3,7 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { t } from '../../copy/ko';
-import { formatClock } from '../../format/duration';
+import { formatClock, formatClockLong } from '../../format/duration';
 import { MIN_VIEW_SECS, fullView, reveal, scrollThumb, visibleTicks, zoomAt, zoomFactor, type View } from '../../rangeView';
 import { platform } from '../../stores/platform.svelte';
 import EditorTimeline from './EditorTimeline.svelte';
@@ -121,7 +121,7 @@ describe('구조(시험 1)', () => {
     const { track } = setup({ start: 90, end: 60, band: false });
     expect(track.querySelector('.dim')).toBeNull();
     expect(track.querySelector('.band')).toBeNull();
-    expect(screen.getAllByRole('slider')).toHaveLength(2);
+    expect(screen.getAllByRole('slider').filter((e) => e.hasAttribute('data-side'))).toHaveLength(2);
   });
 });
 
@@ -164,7 +164,7 @@ describe('눈금(시험 2)', () => {
 describe('손잡이 ARIA(시험 3)', () => {
   it('두 slider가 이름과 값을 가진다', () => {
     setup();
-    expect(screen.getAllByRole('slider')).toHaveLength(2);
+    expect(screen.getAllByRole('slider').filter((e) => e.hasAttribute('data-side'))).toHaveLength(2);
     expect(startThumb()).toHaveAttribute('aria-valuenow', '60');
     expect(startThumb()).toHaveAttribute('aria-valuetext', '1분');
     expect(endThumb()).toHaveAttribute('aria-valuenow', '90');
@@ -196,7 +196,7 @@ describe('손잡이 ARIA(시험 3)', () => {
 
   it('Tab 순서는 DOM 순서(시작 → 끝)이고 뒤집혀도 같다', () => {
     const { container } = setup({ start: 90, end: 60, band: false });
-    const order = [...container.querySelectorAll('[role="slider"]')].map((e) => e.getAttribute('data-side'));
+    const order = [...container.querySelectorAll('[role="slider"][data-side]')].map((e) => e.getAttribute('data-side'));
     expect(order).toEqual(['start', 'end']);
   });
 });
@@ -363,7 +363,7 @@ describe('끌기(시험 4·5)', () => {
 describe('화면 밖 손잡이(시험 6, RE12)', () => {
   it('보이는 범위 밖이어도 DOM에 slider로 남고 가장자리에 붙는다', () => {
     setup({ view: ZOOMED, start: 60, end: 90 });
-    expect(screen.getAllByRole('slider')).toHaveLength(2);
+    expect(screen.getAllByRole('slider').filter((e) => e.hasAttribute('data-side'))).toHaveLength(2);
     expect(startThumb()).toHaveAttribute('data-placement', 'before');
     expect(endThumb()).toHaveAttribute('data-placement', 'before');
     expect(startThumb()).toHaveAttribute('aria-valuenow', '60');
@@ -749,6 +749,66 @@ describe('트랙 누름·지금 위치선(시험 10)', () => {
     expect((a.container.querySelector('.position') as HTMLElement).style.getPropertyValue('--p')).toBe('0.5');
     a.unmount();
     expect(setup({ view: ZOOMED, position: 50 }).container.querySelector('.position')).toBeNull();
+  });
+});
+
+// ---- 지금 위치 slider(UI 개편 M15 DC-44 ②, 리뷰 D1) ----
+describe('지금 위치 slider', () => {
+  const pos = () => screen.getByRole('slider', { name: t('rangeEditor.position.label') });
+
+  it('결합 중(position 있음)에만 하나: 값·범위·valuetext(현재 / 전체)', () => {
+    const a = setup({ position: 75 });
+    expect(screen.getAllByRole('slider')).toHaveLength(3);
+    expect(pos()).toHaveAttribute('aria-valuemin', '0');
+    expect(pos()).toHaveAttribute('aria-valuemax', '600');
+    expect(pos()).toHaveAttribute('aria-valuenow', '75');
+    expect(pos()).toHaveAttribute('aria-valuetext', t('rangeEditor.position.value', { current: formatClockLong(75), total: formatClockLong(600) }));
+    expect(pos()).toHaveAttribute('tabindex', '0');
+    a.unmount();
+    setup({ position: null });
+    expect(screen.queryByRole('slider', { name: t('rangeEditor.position.label') })).toBeNull();
+  });
+
+  it('결합 전·길이 모름에는 없다', () => {
+    const a = setup({ position: 30, coupled: false });
+    expect(screen.queryByRole('slider', { name: t('rangeEditor.position.label') })).toBeNull();
+    a.unmount();
+  });
+
+  it('←/→ = ∓SEEK_STEP_SECS, Home/End = 처음/끝(onseek). 수식 키는 처리하지 않는다', async () => {
+    const { onseek } = setup({ position: 100 });
+    await key(pos(), 'ArrowRight');
+    expect(onseek).toHaveBeenLastCalledWith(105);
+    await key(pos(), 'ArrowLeft');
+    expect(onseek).toHaveBeenLastCalledWith(95);
+    await key(pos(), 'Home');
+    expect(onseek).toHaveBeenLastCalledWith(0);
+    await key(pos(), 'End');
+    expect(onseek).toHaveBeenLastCalledWith(600);
+    onseek.mockClear();
+    await key(pos(), 'ArrowRight', { ctrlKey: true });
+    await key(pos(), 'ArrowRight', { shiftKey: true });
+    expect(onseek).not.toHaveBeenCalled();
+  });
+
+  it('처음보다 앞·끝보다 뒤로는 자른다', async () => {
+    const { onseek } = setup({ position: 2 });
+    await key(pos(), 'ArrowLeft');
+    expect(onseek).toHaveBeenLastCalledWith(0);
+  });
+
+  it('확대해 범위 밖이면 가장자리에 남고(포커스를 잃지 않게), 키로 옮기면 그 자리가 보이게 범위를 옮긴다', async () => {
+    const { onview, onseek } = setup({ view: ZOOMED, position: 50 });
+    expect(pos()).toHaveAttribute('data-placement', 'before');
+    await key(pos(), 'End');
+    expect(onseek).toHaveBeenLastCalledWith(600);
+    expect(lastView(onview)).toEqual(reveal(ZOOMED, 600, 600));
+  });
+
+  it('손잡이는 위치선보다 뒤(위), 시작·끝 손잡이보다 앞이다(Tab 순서: 지금 위치 → 시작 → 끝)', () => {
+    const { container } = setup({ position: 150 });
+    const order = [...container.querySelectorAll('[role="slider"]')].map((e) => e.getAttribute('aria-label'));
+    expect(order).toEqual([t('rangeEditor.position.label'), t('range.start'), t('range.end')]);
   });
 });
 

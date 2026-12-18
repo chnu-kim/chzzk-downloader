@@ -33,6 +33,8 @@ export const NARROW_VIDEO_RATIO = 0.4;
  * 단추는 아이콘 단추 다섯(`--control-h` 정사각)과 글자가 있는 찍기 둘(잰 폭)이다(DC-45)
  */
 export const CONTROLS_EXTRA_W = 184;
+/** 그 가운데 좌우 시각 칸 몫(64×2 + 칸 간격 2×8). 좁은 레이아웃은 시각 칸이 윗줄로 접혀 묶음 줄에서 빠진다 */
+export const CONTROLS_SIDES_W = 144;
 export const CONTROLS_ICON_BUTTONS = 5;
 /** 찍기 단추와 이웃 아이콘 단추 사이에 더하는 간격(px, DC-45 [우리 값]). 두 곳 */
 export const MARK_GAP_EXTRA = 8;
@@ -208,6 +210,8 @@ export interface MonitorInput {
  * 편집 화면 안 상태(확대·범위 막대·오류·반복·재생 단계)가 바뀌어도 입력이 같으면 출력이 같다(R49-2).
  * - 기본 레이아웃: 영상 높이 = 몸통 − 패널 최대 높이 − 조작 줄 − 여백, 하한 `videoMinH`. 폭은 16:9, 모니터 폭을 넘지 않는다
  * - 좁은 레이아웃(R49-4): 영상 높이 = min(폭 16:9 높이, max(`videoMinH`, round(뷰포트 높이 × r)))
+ *   조작 줄 폭 = max(영상 폭, 단추 묶음 한 줄 폭)(모니터 폭 상한). 시각 칸은 윗줄로 접히므로 묶음 몫만 잡는다.
+ *   모니터 폭 전체로 두면 영상이 높이 상한으로 좁아진 아주 크게 1366에서 시각·전체 길이가 영상과 390px 넘게 떨어졌다(M15 리뷰)
  */
 export function monitorSize(i: MonitorInput): { videoW: number; videoH: number; rowW: number } {
   // 첫 측정 전(0)이나 이상한 폭은 영상 폭 0, 높이 하한, 조작 줄 0
@@ -218,7 +222,7 @@ export function monitorSize(i: MonitorInput): { videoW: number; videoH: number; 
     const vh = Number.isFinite(i.viewportH) && i.viewportH > 0 ? i.viewportH : 0;
     const videoH = Math.min(byW, Math.max(i.videoMinH, Math.round(vh * r)));
     const videoW = Math.min(i.stageW, Math.round((videoH * 16) / 9));
-    return { videoW, videoH, rowW: i.stageW };
+    return { videoW, videoH, rowW: Math.min(i.stageW, Math.max(videoW, i.controlsMinW - CONTROLS_SIDES_W)) };
   }
   const room = (Number.isFinite(i.bodyH) ? i.bodyH : 0) - (Number.isFinite(i.panelMaxH) ? i.panelMaxH : 0) - i.controlsH - i.padY;
   const h = Math.max(i.videoMinH, room);

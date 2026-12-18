@@ -123,6 +123,8 @@ export const ko = {
   'rangeEditor.forward.label': '{n}초 앞으로 가기',
   'rangeEditor.now.label': '지금 위치: {time}',
   'rangeEditor.mute.label': '소리 끄기',
+  'rangeEditor.position.label': '지금 위치',
+  'rangeEditor.position.value': '{current} / {total}',
   'shortcut.hint.label': '{label}({key})',
   'rangeEditor.uncoupled.body': '이 영상은 타임라인과 칸으로만 구간을 고를 수 있어요.',
   'rangeEditor.noLength.body': '영상 길이를 몰라 타임라인을 그릴 수 없어요. 영상을 보면 타임라인이 나와요.',

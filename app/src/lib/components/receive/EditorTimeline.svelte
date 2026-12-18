@@ -7,7 +7,7 @@
   import { onDestroy } from 'svelte';
   import { t } from '../../copy/ko';
   import { formatClock, formatClockLong } from '../../format/duration';
-  import { clampHandle, handleBounds, handleKey, type Handle } from '../../rangeEdit';
+  import { clampHandle, handleBounds, handleKey, seekKey, type Handle } from '../../rangeEdit';
   import {
     MIN_VIEW_SECS,
     TICK_LABEL_PX,
@@ -283,6 +283,65 @@
     }
   }
 
+  // ---- 지금 위치 slider(UI 개편 M15 DC-44 ②, APG Media Seek Slider) ----
+  // 결합된 동안 하나. 보이는 선(.position)은 장식(aria-hidden)이고, 눈금 줄 높이의 --hit-min 정사각 손잡이가 slider다.
+  // 보이는 범위 밖이면 그쪽 가장자리에 붙는다(포커스가 있는 채로 확대해도 요소가 사라지지 않게)
+  const posShown = $derived(!empty && coupled && position != null);
+  const posPlace = $derived(position == null ? 'inside' : placement(Math.min(length, Math.max(0, position)), view));
+  const posNow = $derived(position == null ? 0 : Math.min(Math.floor(length), Math.max(0, Math.floor(position))));
+  const posText = $derived(
+    t('rangeEditor.position.value', { current: formatClockLong(posNow), total: formatClockLong(Math.floor(length)) }),
+  );
+
+  /** 키로 옮긴 위치가 보이게 범위를 옮긴다(조작 줄 [N초 뒤로·앞으로]처럼 따라가기를 켠다) */
+  function posSeek(secs: number) {
+    const v = Math.min(length, Math.max(0, secs));
+    onseek(v);
+    onfollow?.(true);
+    setView(reveal(view, v, length));
+  }
+
+  function posKey(e: KeyboardEvent) {
+    if (isImeKey(e)) return;
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const step = seekKey(e.key, { shift: false, alt: false, ctrl: false, meta: false });
+    const target = step != null ? (position ?? 0) + step : e.key === 'Home' ? 0 : e.key === 'End' ? length : null;
+    if (target == null) return;
+    // 뿌리 처리기는 slider 위의 ←/→를 탐색하지 않는다(두 번 옮기지 않는다)
+    e.preventDefault();
+    posSeek(target);
+  }
+
+  /** 손잡이 끌기 = 탐색(보이는 범위 안으로 자른다). 누르기만 하면 옮기지 않는다 */
+  let posDrag: { pointerId: number; node: HTMLElement } | null = null;
+  function posDown(e: PointerEvent) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const node = e.currentTarget as HTMLElement;
+    node.focus();
+    posDrag = { pointerId: e.pointerId, node };
+    try {
+      node.setPointerCapture?.(e.pointerId);
+    } catch {
+      // 캡처를 못 잡아도 손잡이 위 움직임으로 이어진다
+    }
+  }
+  function posMove(e: PointerEvent) {
+    if (!posDrag || e.pointerId !== posDrag.pointerId) return;
+    const r = trackRect();
+    const v = secsAtX(e.clientX - r.left, r.width, view);
+    onseek(Math.min(view.start + view.span, Math.max(view.start, v)));
+  }
+  function posUp() {
+    const d = posDrag;
+    posDrag = null;
+    try {
+      d?.node.releasePointerCapture?.(d.pointerId);
+    } catch {
+      // 이미 놓였다
+    }
+  }
+
   // ---- 트랙 ----
   function trackDown(e: PointerEvent) {
     if (e.button !== 0 || !coupled) return;
@@ -537,6 +596,26 @@
         <!-- 지금 위치선: 흐림·띠 위, 손잡이 아래(DOM 순서가 쌓임 순서다). 눈금 줄까지 닿도록 위로 --hit-min만큼 뻗는다 -->
         {#if !empty && coupled && position != null && placement(position, view) === 'inside'}
           <div class="position" aria-hidden="true" style:--p={xOfSecs(position, 1, view)}></div>
+        {/if}
+        {#if posShown}
+          <div class={['pos-anchor', posPlace !== 'inside' && `pos-pinned pos-pinned-${posPlace}`]} style:--p={fraction(position ?? 0)}>
+            <div
+              class="pos-knob"
+              role="slider"
+              tabindex="0"
+              data-placement={posPlace}
+              aria-label={t('rangeEditor.position.label')}
+              aria-valuemin="0"
+              aria-valuemax={Math.floor(length)}
+              aria-valuenow={posNow}
+              aria-valuetext={posText}
+              onpointerdown={posDown}
+              onpointermove={posMove}
+              onpointerup={posUp}
+              onpointercancel={posUp}
+              onkeydown={posKey}
+            ></div>
+          </div>
         {/if}
         {#each handles as h (h)}
           {@const place = placeOf(h)}
@@ -806,6 +885,43 @@
     border-bottom-right-radius: var(--radius-badge);
   }
 
+  /* 지금 위치 slider: 눈금 줄 높이의 --hit-min 정사각(≥ 24×24, coarse 40), 위치선 머리가 가운데 위에 온다.
+     면은 투명이고 보이는 것은 위치선과 머리다(포커스 링은 전역 :focus-visible) */
+  .pos-anchor {
+    position: absolute;
+    top: 0;
+    left: calc(var(--p) * 100%);
+    width: 0;
+    height: 0;
+  }
+  .pos-anchor.pos-pinned-before {
+    left: 0;
+  }
+  .pos-anchor.pos-pinned-after {
+    left: 100%;
+  }
+  .pos-knob {
+    position: absolute;
+    top: calc(0px - var(--hit-min));
+    left: calc(0px - var(--hit-min) / 2);
+    width: var(--hit-min);
+    height: var(--hit-min);
+    border-radius: var(--radius-badge);
+    touch-action: none;
+  }
+  /* 보이는 범위 밖이면 위치선이 없으므로 가장자리 손잡이에 머리만 그린다 */
+  .pos-pinned .pos-knob::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: calc(50% - var(--space-6));
+    width: var(--space-12);
+    height: var(--space-8);
+    background: var(--fg);
+    border-bottom-left-radius: var(--radius-badge);
+    border-bottom-right-radius: var(--radius-badge);
+  }
+
   /* 손잡이 앵커: 너비 0, 구간 바깥쪽으로 12px 몸통과 24px 누름 영역 */
   .anchor {
     position: absolute;
@@ -910,6 +1026,12 @@
     .dim {
       display: none;
     }
+    /* 길이 모름 문장은 두 트랙 경계에 걸친다: 고대비에서는 경계선(CanvasText)이 글자 밑을 가로질러 밑줄처럼 보이므로
+       글자 상자만 Canvas로 덮는다(M15 리뷰 처리 캡처 nolen-F1366) */
+    .lack {
+      justify-self: center;
+      background: Canvas;
+    }
     .band-in,
     .sb-sel-in {
       background: Highlight;
@@ -927,7 +1049,8 @@
     .position {
       border-inline-start-color: CanvasText;
     }
-    .position::before {
+    .position::before,
+    .pos-pinned .pos-knob::before {
       background: CanvasText;
     }
     .sb-thumb {

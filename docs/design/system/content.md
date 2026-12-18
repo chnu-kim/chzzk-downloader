@@ -519,6 +519,7 @@
 | (신설, RE-5) `rangeEditor.back.label` / `rangeEditor.forward.label` | — | **{n}초 뒤로 가기** / **{n}초 앞으로 가기** | 아이콘 단추. 숫자는 `{n}`(W5, `SEEK_STEP_SECS` 5). 툴팁은 `shortcut.hint.label`로 "5초 뒤로 가기(←)" |
 | (신설, RE-5) `rangeEditor.now.label` | — | `rangeEditor.now.label` **지금 위치: {time}** | 조작 줄 왼쪽 칸의 숨은 글자(`.sr-only`). 보이는 시각은 `aria-hidden`이다 |
 | (신설, UI 개편 M15 C-44-1) `rangeEditor.mute.label` | — | `rangeEditor.mute.label` **소리 끄기** | 조작 줄 음소거 토글의 이름·툴팁(새 용어, c§5.1 기본형 `-기`). 상태와 무관한 고정 라벨이고 켜짐·꺼짐은 `aria-pressed`가 말한다(DC-44) |
+| (신설, UI 개편 M15 E-3·C-44-2) `rangeEditor.position.label` / `rangeEditor.position.value` | — | **지금 위치** / **{current} / {total}** | 타임라인 지금 위치 slider의 이름과 `aria-valuetext`(DC-44 ②). 이름은 같은 화면 `rangeEditor.now.label`과 같은 명사이고 값은 넣지 않는다. 둘 다 `formatClockLong`, 슬래시 앞뒤 띄움(§6.5) |
 | (신설, RE-4) `shortcut.hint.label` | — | `shortcut.hint.label` **{label}({key})** | 단축키가 있는 아이콘 단추의 툴팁. 괄호는 앞말에 붙인다(§6.5) |
 | `job.phase.recording` | — | **녹화 중** | ADR-0025. 낭독용 낱말(`statusWord`) |
 | `job.live.running` | — | **녹화 중 · {span} · {received}** | ADR-0025. 길이를 모르므로 막대·퍼센트·남은 시간이 없다. `{span}`은 `formatSpan` |

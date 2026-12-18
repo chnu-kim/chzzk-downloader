@@ -67,7 +67,8 @@ const startBtn = () => screen.getByRole('button', { name: t('watch.start.a11y', 
 const videoEl = () => document.querySelector('video') as HTMLVideoElement | null;
 const startInput = () => screen.getByRole('textbox', { name: t('range.start' as const) }) as HTMLInputElement;
 const endInput = () => screen.getByRole('textbox', { name: t('range.end') }) as HTMLInputElement;
-const sliders = () => screen.queryAllByRole('slider');
+// 손잡이 둘(시작·끝). 결합된 동안 생기는 지금 위치 slider(DC-44 ②)는 data-side가 없어 빠진다
+const sliders = () => screen.queryAllByRole('slider').filter((e) => e.hasAttribute('data-side'));
 const slider = (name: string) => screen.getByRole('slider', { name });
 const markS = () => inControls(t('watch.mark.start'));
 const markE = () => inControls(t('watch.mark.end'));
@@ -690,6 +691,23 @@ describe('결합(RE8)', () => {
     expect(markS()).toBeEnabled();
     expect(markE()).toBeEnabled();
     expect(loopSwitch()).toBeEnabled();
+  });
+
+  it('T44.4: 결합된 동안 지금 위치 slider 하나(결합 전 0). ←/→·Home/End로 영상을 옮기고 뿌리 처리기가 두 번 옮기지 않는다', async () => {
+    await openEditor();
+    const pos = () => screen.queryByRole('slider', { name: t('rangeEditor.position.label') });
+    expect(pos()).toBeNull();
+    const m = await ready(600, 100);
+    expect(pos()).not.toBeNull();
+    expect(screen.getAllByRole('slider')).toHaveLength(3);
+    await fireEvent.keyDown(pos()!, { key: 'ArrowRight' });
+    expect(m.v.currentTime).toBe(105);
+    await fireEvent.keyDown(pos()!, { key: 'ArrowLeft' });
+    expect(m.v.currentTime).toBe(100);
+    await fireEvent.keyDown(pos()!, { key: 'Home' });
+    expect(m.v.currentTime).toBe(0);
+    await fireEvent.keyDown(pos()!, { key: 'End' });
+    expect(m.v.currentTime).toBe(600);
   });
 
   it('메타데이터 전에 durationchange만 와도 조작 줄은 켜지지 않는다', async () => {

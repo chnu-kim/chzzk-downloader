@@ -2,6 +2,7 @@
 // 실제 배치(chromium, 프로덕션 dist + 가짜 백엔드)에서 잰다. 하네스 제안 점검(H+ 탐침)의 몫을 이 시험이 맡는다(구현 중 변경 참조).
 // 화면 글자는 모두 e2e/copy.ts(copy deck)에서 가져온다. 예시 값은 모두 가짜다.
 import type { Locator, Page } from '@playwright/test';
+import { formatClockLong } from '../src/lib/format/duration';
 import { resolved } from '../src/test/fixtures';
 import { t } from './copy';
 import { expect, test, type App } from './fixtures';
@@ -426,7 +427,8 @@ for (const [label, w, h, scale] of [
     const before = await snap();
     await expect(dialog(app).getByRole('slider')).toHaveCount(0);
     await loadedAt(app, 10, 600);
-    await expect(dialog(app).getByRole('slider')).toHaveCount(2);
+    // 손잡이 둘 + 결합된 동안의 지금 위치 slider 하나(DC-44 ②)
+    await expect(dialog(app).getByRole('slider')).toHaveCount(3);
     await settle(app.page);
     const after = await snap();
     if (scale === 'default') {
@@ -460,6 +462,21 @@ test('T50.7: forced-colors에서 빈 트랙 칸은 1px CanvasText 테두리', as
     return c;
   });
   for (const b of borders) expect(b).toEqual({ w: '1px', style: 'solid', color: canvasText });
+  // 문장은 두 트랙 경계에 걸치므로 글자 상자가 Canvas 면으로 경계선을 덮는다(밑줄처럼 보이지 않게, M15 리뷰 처리). 상자는 글자 폭만이라 경계선은 양옆에 남는다
+  const lack = await dialog(app).locator('.lack').evaluate((p) => {
+    const lanes = p.parentElement!.getBoundingClientRect();
+    return { bg: getComputedStyle(p).backgroundColor, w: p.getBoundingClientRect().width, lanesW: lanes.width };
+  });
+  const canvas = await app.page.evaluate(() => {
+    const p = document.createElement('span');
+    p.style.backgroundColor = 'Canvas';
+    document.body.append(p);
+    const c = getComputedStyle(p).backgroundColor;
+    p.remove();
+    return c;
+  });
+  expect(lack.bg).toBe(canvas);
+  expect(lack.w).toBeLessThan(lack.lanesW - 1);
 });
 
 test('T45.9(자동 부분): Tab으로 찍기 단추에 닿아 Enter로 찍는다', async ({ app }) => {
@@ -476,4 +493,221 @@ test('T45.9(자동 부분): Tab으로 찍기 단추에 닿아 Enter로 찍는다
   await loadedAt(app, 50);
   await app.page.keyboard.press('Enter');
   await expect(end(app)).toHaveValue('0:00:50');
+});
+
+// ---- M15 리뷰 처리 ----
+
+/** 페이지 안 대비 계산(WCAG 상대 휘도). 칠한 면은 투명이 아닐 때까지 위로 올라가 찾는다 */
+const CONTRAST_SRC = `(() => {
+  const parse = (c) => { const m = c.match(/[\\d.]+/g).map(Number); return { r: m[0], g: m[1], b: m[2], a: m.length > 3 ? m[3] : 1 }; };
+  const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  const lum = (c) => 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+  const ratio = (a, b) => { const x = lum(parse(a)), y = lum(parse(b)); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const bg = (el) => { for (let e = el; e; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; if (parse(c).a > 0.99) return c; } return 'rgb(255, 255, 255)'; };
+  return { ratio, bg, parse };
+})()`;
+
+test('T44.4: 결합된 동안 지금 위치 slider 하나 — 값·이름·키(←/→·Home/End)·크기 ≥ 24×24', async ({ app }) => {
+  const card = await openCard(app);
+  await openEditor(app, card);
+  await openPlayer(app);
+  // 결합 전에는 없다(손잡이 둘뿐)
+  await expect(dialog(app).getByRole('slider')).toHaveCount(2);
+  const L = REWIND.meta.durationSecs ?? 600;
+  await loadedAt(app, 75, L);
+  const pos = dialog(app).getByRole('slider', { name: t('rangeEditor.position.label'), exact: true });
+  await expect(pos).toHaveCount(1);
+  await expect(dialog(app).getByRole('slider')).toHaveCount(3);
+  await expect(pos).toHaveAttribute('aria-valuemin', '0');
+  await expect(pos).toHaveAttribute('aria-valuenow', '75');
+  await expect(pos).toHaveAttribute('aria-valuetext', t('rangeEditor.position.value', { current: formatClockLong(75), total: formatClockLong(L) }));
+  await expect(pos).toHaveAttribute('aria-valuemax', String(L));
+  // 이름이 손잡이와 다르다
+  expect(t('rangeEditor.position.label')).not.toBe(t('range.start'));
+  expect(t('rangeEditor.position.label')).not.toBe(t('range.end'));
+  const b = await rectOf(pos);
+  expect(b.width).toBeGreaterThanOrEqual(24);
+  expect(b.height).toBeGreaterThanOrEqual(24);
+  const now = () => videoOf(app).evaluate((v: HTMLVideoElement) => v.currentTime);
+  await pos.focus();
+  await app.page.keyboard.press('ArrowRight');
+  expect(await now()).toBe(80);
+  await app.page.keyboard.press('ArrowLeft');
+  await app.page.keyboard.press('ArrowLeft');
+  expect(await now()).toBe(70);
+  await app.page.keyboard.press('Home');
+  expect(await now()).toBe(0);
+  await app.page.keyboard.press('End');
+  expect(await now()).toBe(L);
+  await expect(pos).toBeFocused();
+  // Tab 정지점이다(손잡이 둘 앞)
+  await dialog(app).getByRole('heading', { name: t('rangeEditor.title') }).focus();
+  const order: string[] = [];
+  for (let i = 0; i < 40; i += 1) {
+    await app.page.keyboard.press('Tab');
+    const n = await app.page.evaluate(() => (document.activeElement?.getAttribute('role') === 'slider' ? document.activeElement.getAttribute('aria-label') : null));
+    if (n && !order.includes(n)) order.push(n);
+  }
+  expect(order).toEqual([t('rangeEditor.position.label'), t('range.start'), t('range.end')]);
+  await app.axe('구간 편집(지금 위치 slider)');
+});
+
+test('T44.4: 확대해 지금 위치가 보이는 범위 밖이어도 slider는 남고(가장자리), 키로 옮기면 범위가 따라간다', async ({ app }) => {
+  const card = await openCard(app);
+  await openEditor(app, card);
+  await openPlayer(app);
+  await loadedAt(app, 0, REWIND.meta.durationSecs ?? 600);
+  await zoomIn(app);
+  const pos = dialog(app).getByRole('slider', { name: t('rangeEditor.position.label'), exact: true });
+  await pos.focus();
+  await app.page.keyboard.press('End');
+  await expect(pos).toHaveCount(1);
+  await expect(pos).toBeFocused();
+  await expect(pos).toHaveAttribute('data-placement', 'inside');
+});
+
+for (const mode of ['light', 'dark', 'forced'] as const) {
+  test(`T44.7 ${mode}: 소리 끄기 켜짐·꺼짐 — 아이콘 모양이 다르고 아이콘·눌림 테두리가 이웃 면과 ≥ 3:1`, async ({ app }) => {
+    await app.page.emulateMedia(mode === 'forced' ? { forcedColors: 'active' } : { colorScheme: mode });
+    const card = await openCard(app);
+    await openEditor(app, card);
+    await openPlayer(app);
+    await loadedAt(app, 10, 600);
+    const mute = controls(app).getByRole('button', { name: t('rangeEditor.mute.label') });
+    await expect(mute).toBeEnabled();
+    // 면 전환(transition)이 끝난 뒤 잰다
+    const look = () =>
+      mute.evaluate(async (b, src) => {
+        await Promise.all(b.getAnimations().map((a) => a.finished));
+        const c = (0, eval)(src);
+        const svg = b.querySelector('svg') as SVGElement;
+        const s = getComputedStyle(b);
+        const face = c.bg(b);
+        const outside = c.bg(b.parentElement);
+        const bw = Number.parseFloat(s.borderTopWidth);
+        return {
+          shape: svg.innerHTML,
+          pressed: b.getAttribute('aria-pressed'),
+          icon: c.ratio(getComputedStyle(svg).color, face),
+          border: bw > 0 && s.borderTopStyle !== 'none' && c.parse(s.borderTopColor).a > 0 ? c.ratio(s.borderTopColor, outside) : null,
+        };
+      }, CONTRAST_SRC);
+    await app.page.mouse.move(0, 0);
+    const off = await look();
+    await mute.click();
+    await app.page.mouse.move(0, 0);
+    const on = await look();
+    expect(off.pressed).toBe('false');
+    expect(on.pressed).toBe('true');
+    expect(on.shape).not.toBe(off.shape);
+    expect(off.icon, 'off icon').toBeGreaterThanOrEqual(3);
+    expect(on.icon, 'on icon').toBeGreaterThanOrEqual(3);
+    if (on.border != null) expect(on.border, 'on border').toBeGreaterThanOrEqual(3);
+  });
+}
+
+for (const [w, h] of [
+  [1366, 768],
+  [720, 520],
+  [320, 231],
+] as const) {
+  test(`T43.1 ${w}×${h}: 편집 층 상자 = 뷰포트(±0px), 배경 alpha 1, 층 아래 요소가 elementFromPoint로 잡히는 점 0`, async ({ app }) => {
+    await app.page.setViewportSize({ width: w, height: h });
+    const card = await openCard(app);
+    await openEditor(app, card);
+    await settle(app.page);
+    const r = await dialog(app).evaluate((d, src) => {
+      const c = (0, eval)(src);
+      const b = d.getBoundingClientRect();
+      const leaks: string[] = [];
+      for (let x = 1; x < innerWidth; x += Math.max(8, Math.floor(innerWidth / 40)))
+        for (let y = 1; y < innerHeight; y += Math.max(8, Math.floor(innerHeight / 30))) {
+          const e = document.elementFromPoint(x, y);
+          if (e && !d.contains(e)) leaks.push(`${x},${y}:${e.tagName}.${e.className}`);
+        }
+      return { b: [b.left, b.top, b.width, b.height], vp: [0, 0, innerWidth, innerHeight], alpha: c.parse(getComputedStyle(d).backgroundColor).a, leaks: leaks.slice(0, 5) };
+    }, CONTRAST_SRC);
+    expect(r.b, `${w}×${h}`).toEqual(r.vp);
+    expect(r.alpha, `${w}×${h}`).toBe(1);
+    expect(r.leaks, `${w}×${h}`).toEqual([]);
+  });
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`T47.10 ${scheme}: 시작·끝 칸 자리표시 글자 대비 ≥ 4.5:1`, async ({ app }) => {
+    await app.page.emulateMedia({ colorScheme: scheme });
+    const card = await openCard(app);
+    await openEditor(app, card);
+    for (const f of [start(app), end(app)]) {
+      const ratio = await f.evaluate((i, src) => {
+        const c = (0, eval)(src);
+        return c.ratio(getComputedStyle(i, '::placeholder').color, c.bg(i));
+      }, CONTRAST_SRC);
+      expect(ratio).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+}
+
+/** 칸·`~`·라벨 상자들(기준선 맞춤 판정용) */
+async function rangeRow(app: App) {
+  return dialog(app).locator('.groups').evaluate((g) => {
+    const box = (e: Element) => {
+      const r = e.getBoundingClientRect();
+      return { x: r.left, y: r.top, r: r.right, b: r.bottom };
+    };
+    const [s, e] = [...g.querySelectorAll('input')].map(box);
+    const tilde = box([...g.querySelectorAll('[aria-hidden="true"]')].find((x) => x.textContent === '~')!);
+    return { s, e, tilde };
+  });
+}
+
+for (const [label, vp, scale] of [
+  ['아주 크게 320×520', { width: 320, height: 520 }, 'x-large'],
+  ['기본 320×231', { width: 320, height: 231 }, 'default'],
+  ['아주 크게 720×520', { width: 720, height: 520 }, 'x-large'],
+] as const) {
+  test(`구간 칸(M15 리뷰 D3) ${label}: \`~\`는 시작 칸과 같은 줄에 붙고, 감기면 시작·끝 칸 왼쪽 끝이 맞는다`, async ({ app }) => {
+    await app.page.setViewportSize(vp);
+    const card = await openCard(app, REWIND, scale);
+    await openEditor(app, card);
+    await settle(app.page);
+    const r = await rangeRow(app);
+    // `~`가 시작 칸 줄 안(세로로 겹침)이고 시작 칸 오른쪽에 있다
+    expect(r.tilde.y).toBeGreaterThanOrEqual(r.s.y - 0.5);
+    expect(r.tilde.b).toBeLessThanOrEqual(r.s.b + 0.5);
+    expect(r.tilde.x).toBeGreaterThanOrEqual(r.s.r - 0.5);
+    // 끝 칸이 다음 줄로 감겼으면 두 칸 왼쪽 끝이 같다
+    if (r.e.y >= r.s.b - 0.5) expect(Math.abs(r.e.x - r.s.x)).toBeLessThanOrEqual(1);
+  });
+}
+
+test('좁은 레이아웃 조작 줄(M15 리뷰): 아주 크게 1366에서 시각·전체 길이가 영상 상자와 묶음 폭 밖으로 떨어지지 않는다', async ({ app }) => {
+  const card = await openCard(app, REWIND, 'x-large');
+  await openEditor(app, card);
+  await settle(app.page);
+  const v = await rectOf(videobox(app));
+  const row = await rectOf(controls(app));
+  const cl = await rectOf(controls(app).locator('.editor-cluster'));
+  const lo = Math.min(v.x, cl.x);
+  const hi = Math.max(v.x + v.width, cl.x + cl.width);
+  expect(row.x).toBeGreaterThanOrEqual(lo - 1);
+  expect(row.x + row.width).toBeLessThanOrEqual(hi + 1);
+  // 영상 상자와 가운데가 같다
+  expect(Math.abs(row.x + row.width / 2 - (v.x + v.width / 2))).toBeLessThanOrEqual(1);
+});
+
+test('T49.11(보이는 알림): 실패 알림 상자 자체의 폭이 조작 줄 폭과 같고 가운데가 맞는다(720×520)', async ({ app }) => {
+  await app.page.setViewportSize({ width: 720, height: 520 });
+  await app.open({ resolve: { [REWIND.url]: REWIND }, watch: 'error' });
+  await app.page.getByLabel(t('url.label')).fill(REWIND.url);
+  await app.page.getByRole('button', { name: t('common.load') }).click();
+  const card = app.page.getByRole('region', { name: REWIND.meta.title });
+  await openEditor(app, card);
+  await dialog(app).locator('.stage').getByRole('button', { name: t('watch.start.label') }).click();
+  await expect(dialog(app).getByText(t('watch.error.body'))).toBeVisible();
+  await settle(app.page);
+  const n = await rectOf(videobox(app).locator('.notice').first());
+  const row = await rectOf(controls(app));
+  expect(Math.abs(n.width - row.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(n.x - row.x)).toBeLessThanOrEqual(1);
 });

@@ -2362,7 +2362,7 @@ describe('구간 편집 흐름(ResolveCard + RangeEditor 통합, range-editor.md
     await openRewindPlayer({ meta: { ...base.meta, durationSecs: null } });
     expect(screen.queryAllByRole('slider')).toHaveLength(0);
     await loadMeta(599.6);
-    expect(screen.getAllByRole('slider')).toHaveLength(2);
+    expect(screen.getAllByRole('slider').filter((e) => e.hasAttribute('data-side'))).toHaveLength(2);
     await key(thumb(t('range.start')), 'ArrowRight');
     await key(thumb(t('range.end')), 'End');
     expect(rangeEndInput()).toHaveValue('');

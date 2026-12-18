@@ -9,6 +9,7 @@ import {
   fullView,
   controlsMinW,
   monitorSize,
+  CONTROLS_SIDES_W,
   NARROW_VIDEO_RATIO,
   panelBudget,
   reserveErrorRow,
@@ -349,12 +350,24 @@ describe('monitorSize (§6.2, UI 개편 M15 DC-49)', () => {
     // 폭 320 → 16:9 높이 180이 상한 400(1000 × 0.4)보다 작다
     expect(a).toMatchObject({ videoW: 320, videoH: 180, rowW: 320 });
   });
-  it('T49.4: 좁은 레이아웃 아주 크게 1366×768 → 높이 상한 round(768 × r), 폭은 16:9로 줄고 조작 줄은 모니터 폭', () => {
+  it('좁은 레이아웃 조작 줄 폭 = max(영상 폭, 묶음 한 줄 폭), 모니터 폭 상한(M15 리뷰: 시각 칸이 영상과 떨어짐)', () => {
+    // 영상(546)이 묶음(800 − 144 = 656)보다 좁으면 묶음 폭
+    const a = monitorSize({ ...base, controlsMinW: 800, narrow: true, stageW: 1334, bodyH: 0, panelMaxH: 0, viewportH: 768 });
+    expect(a.rowW).toBe(800 - CONTROLS_SIDES_W);
+    expect(a.rowW).toBeLessThan(1334);
+    // 묶음이 영상보다 좁으면 영상 폭
+    const b = monitorSize({ ...base, controlsMinW: 300, narrow: true, stageW: 1334, bodyH: 0, panelMaxH: 0, viewportH: 768 });
+    expect(b.rowW).toBe(b.videoW);
+    // 모니터보다 넓으면 모니터 폭(묶음이 감긴다)
+    const c = monitorSize({ ...base, controlsMinW: 900, narrow: true, stageW: 288, bodyH: 0, panelMaxH: 0, viewportH: 231 });
+    expect(c.rowW).toBe(288);
+  });
+  it('T49.4: 좁은 레이아웃 아주 크게 1366×768 → 높이 상한 round(768 × r), 폭은 16:9로 줄고 조작 줄은 영상 폭(묶음이 더 좁을 때)', () => {
     const r = monitorSize({ ...base, narrow: true, stageW: 1334, bodyH: 0, panelMaxH: 0, viewportH: 768 });
     const cap = Math.round(768 * NARROW_VIDEO_RATIO);
     expect(r.videoH).toBe(cap);
     expect(r.videoW).toBe(Math.round((cap * 16) / 9));
-    expect(r.rowW).toBe(1334);
+    expect(r.rowW).toBe(r.videoW);
   });
   it('T49.4·T49.9: 320×231 → 영상 높이 ≤ max(VIDEO_MIN_H, 92)', () => {
     const r = monitorSize({ ...base, videoMinH: VIDEO_MIN_H, narrow: true, stageW: 288, bodyH: 0, panelMaxH: 0, viewportH: 231 });

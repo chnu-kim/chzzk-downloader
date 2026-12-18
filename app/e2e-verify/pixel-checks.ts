@@ -259,3 +259,89 @@ export async function emptyKind(page: Page): Promise<Finding | null> {
   if (ek.inline === (ek.rows ? 0 : 1) && ek.panel === 0 && ek.steps === 0) return null;
   return { check: 'layout', kind: 'empty-kind', sc: '-', selector: '.empty', name: '', value: `카드 화면의 빈 상태가 (b) 한 줄이 아님(행 ${ek.rows}): inline ${ek.inline}·panel ${ek.panel}·3단계 ${ek.steps}` };
 }
+
+/** 쿠키 펼침 행 탐침의 기대 글자(UI 개편 DC-79 T79.1) */
+export interface CookieProbeText {
+  /** 펼침 행 머리 라벨(네이버 로그인 정보) */
+  label: string;
+  saved: string;
+  notSaved: string;
+}
+
+/**
+ * settings/cookie-*(UI 개편 DC-79 T79.1): 펼친 네이버 로그인 정보 행에서
+ *   (switch-text)   사용 스위치 왼쪽 24px 띠 안(스위치와 세로로 겹치는 줄)에 스위치 자신의 켬/끔(.switch-state)이 아닌 글자 노드 0
+ *   (status-place)  상태 글 시작 x = 머리 라벨 시작 x ±1px, 상태 글 윗변 ≥ 머리 라벨 아랫변
+ *   (status-count)  저장됨·저장된 값 없음 글자 노드 수 = 1(펼친 상태 포함, 문서 전체)
+ *   (field-width)   비밀값 입력칸(칸 상자 .field-wrap) 폭 = 그 FieldRow 내용 폭 ±1px
+ * 행이 없거나 닫혀 있으면 (row) 하나를 낸다. 브라우저 안 계산만 쓴다(page.evaluate)
+ */
+export async function cookieProbe(page: Page, want: CookieProbeText): Promise<{ findings: Finding[]; examined: number }> {
+  const got = await page.evaluate((w) => {
+    const out: { kind: string; selector: string; value: string }[] = [];
+    const details = [...document.querySelectorAll('details')].find((d) => (d.querySelector(':scope > summary .row-label')?.textContent ?? '').trim() === w.label);
+    if (!details || !details.open) return { out: [{ kind: 'cookie-row', selector: 'details', value: details ? '펼침 행이 닫혀 있다' : `"${w.label}" 펼침 행이 없다` }], n: 0 };
+    let n = 0;
+    const textNodes = (root: Node) => {
+      const it = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      const res: Text[] = [];
+      for (let t = it.nextNode() as Text | null; t; t = it.nextNode() as Text | null) {
+        if (!(t.textContent ?? '').trim()) continue;
+        const p = t.parentElement;
+        if (!p || !p.checkVisibility({ visibilityProperty: true, opacityProperty: true } as CheckVisibilityOptions)) continue;
+        res.push(t);
+      }
+      return res;
+    };
+    const rectsOf = (t: Text) => {
+      const r = document.createRange();
+      r.selectNodeContents(t);
+      return [...r.getClientRects()].filter((q) => q.width > 0 && q.height > 0);
+    };
+    // (status-count)
+    n++;
+    const status = textNodes(document.body).filter((t) => [w.saved, w.notSaved].includes((t.textContent ?? '').trim()));
+    if (status.length !== 1) out.push({ kind: 'cookie-status-count', selector: 'body', value: `저장 상태 글자 노드 ${status.length}개(1개여야 한다)` });
+    // (status-place)
+    const label = details.querySelector(':scope > summary .row-label');
+    const help = details.querySelector(':scope > summary .row-help');
+    n++;
+    if (!label || !help) out.push({ kind: 'cookie-status-place', selector: 'summary', value: '머리에 라벨·설명 자리가 없다' });
+    else {
+      const lr = label.getBoundingClientRect();
+      const hr = help.getBoundingClientRect();
+      const lt = rectsOf(label.firstChild as Text)[0] ?? lr;
+      const ht = rectsOf(help.firstChild as Text)[0] ?? hr;
+      if (Math.abs(ht.left - lt.left) > 1) out.push({ kind: 'cookie-status-place', selector: 'summary .row-help', value: `상태 글 시작 x ${ht.left.toFixed(1)} ≠ 라벨 시작 x ${lt.left.toFixed(1)}` });
+      if (hr.top < lr.bottom - 0.5) out.push({ kind: 'cookie-status-place', selector: 'summary .row-help', value: `상태 글 윗변 ${hr.top.toFixed(1)} < 라벨 아랫변 ${lr.bottom.toFixed(1)}` });
+      if (!status.length || !help.contains(status[0])) out.push({ kind: 'cookie-status-place', selector: 'summary .row-help', value: '저장 상태 글이 머리 설명 자리에 없다' });
+    }
+    // (switch-text)
+    const sw = details.querySelector('[role="switch"]');
+    n++;
+    if (!sw) out.push({ kind: 'cookie-switch-text', selector: 'details', value: '사용 스위치가 없다' });
+    else {
+      const sr = sw.getBoundingClientRect();
+      const own = sw.closest('.switch-field');
+      const near = textNodes(details).filter((t) => {
+        if (own && own.contains(t)) return false;
+        return rectsOf(t).some((q) => q.right > sr.left - 24 && q.left < sr.left && q.bottom > sr.top && q.top < sr.bottom);
+      });
+      if (near.length) out.push({ kind: 'cookie-switch-text', selector: '[role="switch"]', value: `스위치 왼쪽 24px 안 글자: ${near.map((t) => (t.textContent ?? '').trim()).join(' · ')}` });
+    }
+    // (field-width)
+    for (const inp of details.querySelectorAll('input')) {
+      if (inp.type !== 'password' && inp.type !== 'text') continue;
+      const row = inp.closest('.fieldrow');
+      const box = inp.closest('.field-wrap') ?? inp;
+      if (!row) continue;
+      n++;
+      const cs = getComputedStyle(row);
+      const content = row.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth);
+      const bw = box.getBoundingClientRect().width;
+      if (Math.abs(bw - content) > 1) out.push({ kind: 'cookie-field-width', selector: `input[aria-labelledby="${inp.getAttribute('aria-labelledby')}"]`, value: `입력칸 폭 ${bw.toFixed(1)} ≠ 행 내용 폭 ${content.toFixed(1)}` });
+    }
+    return { out, n };
+  }, want);
+  return { findings: got.out.map((f) => ({ check: 'settings' as const, kind: f.kind, sc: '1.3.1/3.3.2', selector: f.selector, name: '', value: f.value })), examined: got.n };
+}

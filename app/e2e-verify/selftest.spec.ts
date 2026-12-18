@@ -4,9 +4,9 @@ import { expect, test, type Page } from '@playwright/test';
 import { listTabStops, walkFocus } from './focus-walk';
 import { forcedStateChecks } from './forced-states';
 import { installHelpers, type Finding, type StaticResult } from './page-checks';
-import { clampFree, installHelpers2, loadShift, shiftSlot, slotSnap, type Static2Result } from './layout-checks';
+import { clampFree, installHelpers2, loadShift, shiftSlot, slotSnap, type SettingsShape, type Static2Result } from './layout-checks';
 import { CLAMP_FREE, DUP_VISIBLE, ONE_LINE, TARGETS } from './rules';
-import { countSwitches, emptyKind, progressStripes, restoreScroll, saveScroll, titleMenu } from './pixel-checks';
+import { cookieProbe, countSwitches, emptyKind, progressStripes, restoreScroll, saveScroll, titleMenu } from './pixel-checks';
 
 // 이 파일의 시험은 한 worker에서 차례로 돈다: 4 worker로 나눠 돌리면 포커스(:focus-visible)·비텍스트 시험이 가끔 다르게 나왔다(2026-12-16, 3/27 실패 → 다시 돌리면 통과)
 test.describe.configure({ mode: 'default' });
@@ -1508,4 +1508,93 @@ test('조각 구분: 감긴 줄 맨 앞의 가운뎃점을 잡고, 가운뎃점�
   expect(hit(r, 'layout', 'sep-line-start', /sep-good/)).toBe(false);
   expect(hit(r, 'layout', 'sep-line-start', /sep-joined/)).toBe(false);
   expect(r.examined['sep-line-start']).toBeGreaterThanOrEqual(3);
+});
+
+// ───────── UI 개편 M10(DC-74·DC-79·DC-86) ─────────
+test('글자 여백 tight: 컨트롤 잉크-테두리 4px 미만(2px)을 잡고, 6px 쌍둥이·0px(닿음은 touch)은 tight로 잡지 않는다(T86.4·T79.2)', async ({ page }) => {
+  const r = await run2(page, `
+    <button class="t-bad" style="border:1px solid #000;padding:10px 2px;font-size:20px;line-height:1;background:#fff">값을 찾는 방법</button>
+    <button class="t-good" style="border:1px solid #000;padding:10px 6px;font-size:20px;line-height:1;background:#fff">값을 찾는 방법</button>
+    <button class="t-touch" style="border:1px solid #000;padding:10px 0;font-size:20px;line-height:1;background:#fff">값을 찾는 방법</button>
+    <div class="t-box" style="border:1px solid #000;padding:10px 2px">상자 글은 컨트롤이 아니다</div>`);
+  expect(hit(r, 'text-inset', 'tight', /t-bad/)).toBe(true);
+  expect(hit(r, 'text-inset', 'tight', /t-good/)).toBe(false);
+  expect(hit(r, 'text-inset', 'tight', /t-touch/)).toBe(false);
+  expect(hit(r, 'text-inset', 'touch', /t-touch/)).toBe(true);
+  expect(hit(r, 'text-inset', 'tight', /t-box/)).toBe(false);
+});
+
+const SHAPE: SettingsShape = { order: ['저장 위치', '받기', '계정', '정보'], cookie: '네이버 로그인 정보', account: '계정' };
+const sec = (id: string, title: string, body = '<div class="row">행</div>') =>
+  `<div class="settings-section"><h2 id="${id}">${title}</h2><div class="surface surface-group" role="group" aria-labelledby="${id}">${body}</div></div>`;
+const cookieRowHtml = `<details class="disclosure-row"><summary class="row"><span class="row-main"><span class="row-label">네이버 로그인 정보</span><span class="row-help">저장됨</span></span></summary><div>안</div></details>`;
+const runShape = async (page: Page, html: string) => {
+  await page.setContent(`<!doctype html><html><body><div class="settings" data-settings-root>${html}</div></body></html>`);
+  await page.evaluate(installHelpers);
+  await page.evaluate(installHelpers2);
+  return page.evaluate(([targets, settings]) => window.__vf2.run({ targets, settings }), [TARGETS, SHAPE] as const);
+};
+
+test('설정 구조: h2 없는 최상위 펼침·순서 어긋남·쿠키 행이 계정 마지막이 아님·쿠키 행 둘을 잡고, 맞는 쌍둥이는 잡지 않는다(T74.1·T74.3)', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 520 });
+  const good = sec('a', '저장 위치') + sec('b', '받기') + sec('c', '계정', `<div class="row">채널</div>${cookieRowHtml}`) + sec('d', '정보');
+  const ok = await runShape(page, `<div class="notice">저장 오류</div>${good}`);
+  expect(ok.findings.filter((f) => f.check === 'settings')).toEqual([]);
+  expect(ok.examined['settings-shape']).toBe(4);
+  // 옛 모양: '고급' 펼침 카드(h2 없음)에 쿠키
+  const old = await runShape(page, sec('a', '저장 위치') + sec('b', '받기') + sec('c', '계정') + `<details class="disclosure"><summary><span class="row-label">네이버 로그인 정보</span></summary></details>` + sec('d', '정보'));
+  expect(old.findings.some((f) => f.check === 'settings' && f.kind === 'section-shape' && /최상위 펼침/.test(f.value))).toBe(true);
+  expect(old.findings.some((f) => f.check === 'settings' && /마지막 행이 아니다/.test(f.value))).toBe(true);
+  // 순서가 다름
+  const order = await runShape(page, sec('b', '받기') + sec('a', '저장 위치') + sec('c', '계정', cookieRowHtml) + sec('d', '정보'));
+  expect(order.findings.some((f) => f.check === 'settings' && /절 순서/.test(f.value))).toBe(true);
+  // 쿠키 행이 계정 그룹 가운데, 그룹이 h2로 이름 붙지 않음
+  const mid = await runShape(page, sec('a', '저장 위치') + sec('b', '받기') + sec('c', '계정', `${cookieRowHtml}<div class="row">채널</div>`) + `<div class="settings-section"><h2 id="d">정보</h2><div role="group">행</div></div>`);
+  expect(mid.findings.some((f) => f.check === 'settings' && /마지막 행이 아니다/.test(f.value))).toBe(true);
+  expect(mid.findings.some((f) => f.check === 'settings' && /labelledby된 그룹 0개/.test(f.value))).toBe(true);
+  // 쿠키 행 둘
+  const two = await runShape(page, sec('a', '저장 위치') + sec('b', '받기') + sec('c', '계정', cookieRowHtml + cookieRowHtml) + sec('d', '정보'));
+  expect(two.findings.some((f) => f.check === 'settings' && /펼침 행 2개/.test(f.value))).toBe(true);
+});
+
+test('펼침 깊이: details 셋 겹침과 aria-expanded 영역 안 details 둘을 잡고, 두 단은 잡지 않는다(T74.3)', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 520 });
+  const d = (inner: string) => `<details open><summary>머리</summary>${inner}</details>`;
+  const ok = await runShape(page, sec('a', '저장 위치', d(d('끝'))));
+  expect(ok.findings.filter((f) => f.kind === 'expander-depth')).toEqual([]);
+  expect(ok.examined['expander-depth']).toBe(2);
+  const deep = await runShape(page, sec('a', '저장 위치', d(d(d('끝')))));
+  expect(deep.findings.filter((f) => f.kind === 'expander-depth')).toHaveLength(1);
+  const mixed = await runShape(page, sec('a', '저장 위치', `<button aria-expanded="true" aria-controls="p">머리</button><div id="p">${d(d('끝'))}</div>`));
+  expect(mixed.findings.filter((f) => f.kind === 'expander-depth')).toHaveLength(1);
+});
+
+// 쿠키 펼침 행 탐침(T79.1): 고친 모양(상태 글은 머리 라벨 아래 한 곳, 스위치 옆 글자 없음, 칸 전폭)과 옛 모양(DF-56: 스위치 왼쪽 '저장됨', 칸 고정 폭)
+const cookieDom = (fixed: boolean) => `<div style="width:600px;font:13px/20px sans-serif">
+  <details open class="disclosure-row"><summary class="row" style="display:flex;padding:6px 12px"><span class="row-main" style="display:flex;flex-direction:column;flex:1"><span class="row-label">네이버 로그인 정보</span>${fixed ? '<span class="row-help">저장됨</span>' : ''}</span></summary>
+    <div style="padding:0 12px 12px">
+      <div class="row" style="display:flex;align-items:center"><span class="row-main" style="flex:1"><span class="row-label">사용</span></span>
+        <span class="row-control" style="display:flex;align-items:center;gap:4px">${fixed ? '' : '<span>저장됨</span>'}<button role="switch" aria-checked="false" style="width:40px;height:20px"></button></span></div>
+      <div class="fieldrow" style="display:grid;grid-template-columns:minmax(0,1fr)"><span>NID_AUT</span><div><div class="field-wrap" style="${fixed ? '' : 'width:186px'}"><input type="password" aria-labelledby="l1" style="width:100%;box-sizing:border-box"></div></div></div>
+    </div></details></div>`;
+
+test('쿠키 행 탐침: 옛 모양의 스위치 옆 상태 글·머리에 없는 상태 글·고정 폭 칸을 잡고, 고친 모양은 잡지 않는다(T79.1)', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 520 });
+  const want = { label: '네이버 로그인 정보', saved: '저장됨', notSaved: '저장된 값 없음' };
+  await page.setContent(`<!doctype html><html><body>${cookieDom(true)}</body></html>`);
+  const ok = await cookieProbe(page, want);
+  expect(ok.findings).toEqual([]);
+  expect(ok.examined).toBeGreaterThanOrEqual(4);
+  await page.setContent(`<!doctype html><html><body>${cookieDom(false)}</body></html>`);
+  const bad = await cookieProbe(page, want);
+  const kinds = bad.findings.map((f) => f.kind);
+  expect(kinds).toContain('cookie-switch-text');
+  expect(kinds).toContain('cookie-status-place');
+  expect(kinds).toContain('cookie-field-width');
+  // 닫힌 행은 준비 실패로
+  await page.setContent(`<!doctype html><html><body>${cookieDom(true).replace('<details open', '<details')}</body></html>`);
+  expect((await cookieProbe(page, want)).findings.map((f) => f.kind)).toEqual(['cookie-row']);
+  // 상태 글이 둘이면
+  await page.setContent(`<!doctype html><html><body>${cookieDom(true)}<p>저장됨</p></body></html>`);
+  expect((await cookieProbe(page, want)).findings.map((f) => f.kind)).toContain('cookie-status-count');
 });

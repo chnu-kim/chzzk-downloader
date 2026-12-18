@@ -26,6 +26,9 @@
     FOOTER_REASON_ID,
     CHECK_DEBOUNCE_MS,
     DEFAULT_CHOICES,
+    askFolderBeforeDownload,
+    askBypassesBlock,
+    askStartFolder,
     fileExt,
     buildEnqueueRequest,
     canDownload,
@@ -41,6 +44,7 @@
     qualitySize,
     savedFileName,
     usesFreeName,
+    type AskOutcome,
     type CardChoices,
   } from '../../receive';
   import { announcer } from '../../stores/announce.svelte';
@@ -139,6 +143,16 @@
   let confirmOverwrite = $state(false);
   /** 같은 입력으로 다시 검사하고 싶을 때 올린다 */
   let recheck = $state(0);
+  /** f5: 묻기 폴더 창이 열려 있다(카드 busy, [받기] aria-busy, 이중 입력 0, DC-F5.6) */
+  let asking = $state(false);
+  /** f5: 이 카드에서 묻기로 마지막에 고른 폴더(다음 묻기 창의 시작 폴더 (가), DC-F5.5) */
+  let askPicked: string | null = $state(null);
+  /** f5: 묻기로 고른 폴더를 들고 멈췄다(그 폴더). [변경…]으로 폴더를 바꾸면 놓는다 */
+  let askHeld: string | null = $state(null);
+  /** [받기]: 묻기 창 취소·멈춤 뒤 포커스가 돌아온다(DC-F5.6) */
+  let downloadEl: HTMLButtonElement | null = $state(null);
+  /** 카드 안내 묶음(충돌·소유권·오류). 묻기로 멈춘 뒤 화면에 맞춘다 */
+  let warningsEl: HTMLDivElement | null = $state(null);
 
   function wantsOverwrite(c: OutputCheck | null, ch: CardChoices): boolean {
     return !!c && c.exists && ch.existing === 'overwrite' && !usesFreeName(c, ch);
@@ -163,9 +177,10 @@
   const key = $derived(checkKey(folder, fileName, quality?.id ?? '', range));
   /** 화질 행 "약 N GB"의 길이: 칸이 파싱될 때만 구간 기준(조용한 미리보기) */
   const sizeSecs = $derived(rangeSecs(range, view.meta.durationSecs));
-  const folderPath = $derived(
-    folder ?? settings.dto?.effectiveDownloadFolder ?? settings.info?.defaultDownloadFolder ?? '',
-  );
+  const defaultFolder = $derived(settings.dto?.effectiveDownloadFolder ?? settings.info?.defaultDownloadFolder ?? '');
+  const folderPath = $derived(folder ?? defaultFolder);
+  /** "이번 한 건만" caption(C-f5-4, DC-F5.2): 카드가 묻기로 고른 폴더를 들고 멈췄고 그 폴더가 기본 저장 폴더가 아닐 때 */
+  const askOnce = $derived(askHeld != null && folder === askHeld && askHeld !== defaultFolder);
   const ready = $derived(
     !!quality &&
       canDownload({ fileName, check, checkedKey, currentKey: key, busy, ownership, choices }),
@@ -179,6 +194,13 @@
    * 남는 것은 검사가 돌아오기 전(디바운스·응답 대기)과 큐에 넣는 중의 잠깐뿐이다(구현 중 변경 153, 문구 작업 C-13-1에 넘김)
    */
   const reasonId = $derived(blocked ? BLOCK_REASON_ID[blocked] : !ready && checkError && !enqueueError ? CHECK_ERROR_ID : undefined);
+  /**
+   * f5 묻기가 켜져 있으면 폴더에 묶인 막힘(목록에 있음·빈 번호 이름 없음)은 [받기]를 막지 않는다: 폴더 창에서 다른 폴더를 골라
+   * 이번 한 건만 받는 길이다(DC-F5.1 "재검사·D7보다 먼저", F5-M2 리뷰 D1). 소유권·빈 이름·검사 전·바쁨은 지금처럼 막는다
+   */
+  const askable = $derived(
+    !!settings.dto?.askDownloadFolder && !!quality && !busy && fresh && blocked != null && askBypassesBlock(blocked),
+  );
   /** 같은 이름의 파일을 지우고 받는다: 확인(D7)을 거친다. 저장될 이름은 검사가 정리한 이름이다 */
   const overwriting = $derived(fresh && wantsOverwrite(check, choices));
   const shownError: AppError | null = $derived<AppError | null>(enqueueError ?? checkError);
@@ -338,28 +360,141 @@
     }
     if (!picked) return;
     folder = picked;
+    // [변경…]은 기본도 바꾼다(DC-F5.2): 묻기로 든 폴더가 아니다
+    askHeld = null;
     // 앞 폴더로 받기를 누르다 난 오류(diskFull 등)는 새 폴더와 상관없다: 새 폴더의 검사 결과가 대신한다
     enqueueError = null;
     // 카드에서 바꾼 폴더는 다음에도 기본값이 된다(patterns.md §6.5, "마지막 화질"과 같은 기억 방식)
     void settings.patch({ downloadFolder: picked });
   }
 
-  /** [받기]·Mod+Enter: 덮어쓰기면 확인을 먼저 묻고, 아니면 곧바로 등록한다 */
-  function download() {
-    if (!quality) return;
+  /**
+   * [받기]·Mod+Enter: 받을 때마다 묻기(f5)가 켜져 있으면 폴더 창을 먼저 열고, 아니면(또는 고른 폴더가 카드 폴더면)
+   * 덮어쓰기면 확인을 먼저 묻고 아니면 곧바로 등록한다
+   */
+  /** `byKey`: 키보드로 눌렀다(Mod+Enter, 단추에서 Enter·Space). 묻기 뒤 돌아온 포커스의 링을 보일지 정한다 */
+  function download(byKey = false) {
+    if (!quality || asking) return;
     // 구간은 적용할 때 검증됐다(`applied`). 편집 화면이 열려 있는 동안은 Mod+Enter가 그쪽 [구간 적용하기]다
-    if (!ready || !check) return;
+    if (!check || !(ready || askable)) return;
+    if (settings.dto?.askDownloadFolder) void askThenDownload(byKey);
+    else proceed();
+  }
+
+  /** 지금 카드 폴더로 이어 간다: D7은 같은 폴더이고 덮어쓰기일 때만(DC-F5.1) */
+  function proceed() {
     if (overwriting) confirmOverwrite = true;
     else void enqueueNow();
   }
 
+  /**
+   * 묻기 창 취소·멈춤·실패 뒤 포커스는 [받기](DC-F5.6). 포커스 스크롤은 쓰지 않는다: 바닥 줄이 sticky라 Chromium이 [받기]의
+   * 흐름 자리로 문서를 끌어내려 카드 머리가 고정 주소 줄 밑으로 들어간다(키보드로 멈춘 장면, F5-M2 리뷰 D2). [받기]는 화면 밖일 때만 맞춘다.
+   * `reveal`(멈춤·재검사 실패·창 열기 실패)이면 새로 생긴 안내를 화면에 맞춘다: [받기]가 이유와 함께 막혀 있으면 그 이유
+   * (sticky/reason-hidden, decisions.md 개정 17과 같은 방향), 아니면 안내 묶음(.warnings: 새 폴더의 충돌 안내)
+   */
+  async function focusDownload(byKey: boolean, reveal = false) {
+    await tick();
+    const el = downloadEl;
+    if (!el) return;
+    // 키보드로 시작한 묻기면 링을 보인다: Chromium은 수정 키(Mod+Enter) 누름을 키보드 조작으로 치지 않아 코드로 옮긴 포커스에
+    // :focus-visible을 켜지 않는다(F5-M2 리뷰 D2 캡처). focusVisible을 모르는 엔진은 이 값을 무시하고 지금 규칙대로다
+    el.focus({ preventScroll: true, focusVisible: byKey });
+    const r = el.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > window.innerHeight) el.scrollIntoView?.({ block: 'nearest' }); // jsdom에는 없다
+    if (!reveal) return;
+    const target = (!ready && reasonId ? document.getElementById(reasonId) : null) ?? warningsEl;
+    // 창 높이의 절반을 넘으면(고정 주소 줄·바닥 줄 사이에 다 들어가지 않는다: 아주 크게 + 낮은 창) 머리(제목)부터 보이게 맞춘다
+    if (!target) return;
+    target.scrollIntoView?.({ block: target.getBoundingClientRect().height > window.innerHeight / 2 ? 'start' : 'nearest' });
+    // 둘이 한 화면에 안 들어가면(좁은 레이아웃은 바닥 줄이 sticky가 아니다) 포커스가 이긴다: 포커스를 화면 밖에 두지 않는다(2.4.11, reveal.ts와 같은 순서)
+    const b = el.getBoundingClientRect();
+    if (b.top < 0 || b.bottom > window.innerHeight) el.scrollIntoView?.({ block: 'nearest' });
+  }
+
+  /** f5 묻기(DC-F5.1·F5.2·F5.5·F5.6). 묻기 함수(`askFolderBeforeDownload`)의 결과대로 이어 가거나·등록하거나·멈춘다 */
+  async function askThenDownload(byKey: boolean) {
+    const before = check;
+    const q = quality;
+    if (!before || !q) return;
+    const r = range;
+    const name = fileName;
+    const ch = choices;
+    asking = true;
+    busy = true;
+    let out: AskOutcome;
+    try {
+      out = await askFolderBeforeDownload({
+        start: askStartFolder(askPicked, settings.dto?.lastAskFolder ?? null, folderPath),
+        cardFolder: folderPath,
+        before,
+        choices: ch,
+        pick: (initial) => api.pickFolder(initial, t('pickFolder.askTitle')),
+        recheck: (f) =>
+          api.checkOutput({ folder: f, fileName: name, content: view.content, qualityId: q.id, expectedKind: view.playbackKind, ...(r ? { range: r } : {}) }),
+      });
+    } catch (e) {
+      // 폴더 창을 열지 못함: 카드 [변경…]과 같은 오류 경로(사양 보충 S-7), 등록 0
+      asking = false;
+      busy = false;
+      checkError = e as AppError;
+      errorSent = settings.cookiesEnabled;
+      await focusDownload(byKey, true);
+      return;
+    }
+    asking = false;
+    busy = false;
+    if (out.kind === 'cancelled') {
+      await focusDownload(byKey);
+      return;
+    }
+    askPicked = out.folder;
+    // 다음 묻기 창의 시작 폴더 (나). 기본 저장 폴더(`downloadFolder`)는 바꾸지 않는다(DC-F5.2)
+    void settings.patch({ lastAskFolder: out.folder });
+    if (out.kind === 'same') {
+      // 막힌 채 물었는데 같은 폴더를 골랐다: 막힘은 그대로이니 등록 0, 포커스만 [받기]로(F5-M2 리뷰 D1)
+      if (!ready) await focusDownload(byKey);
+      else proceed();
+      return;
+    }
+    // 이 카드는 이제 고른 폴더를 든다(등록이 실패해도 그 폴더의 오류다)
+    folder = out.folder;
+    askHeld = out.folder;
+    enqueueError = null;
+    choices = { ...DEFAULT_CHOICES };
+    if (out.kind === 'go') {
+      check = out.check;
+      checkedKey = checkKey(out.folder, name, q.id, r);
+      await submit(out.folder, out.check, choices);
+      return;
+    }
+    if (out.kind === 'stop') {
+      // 등록 0: 새 폴더의 안내를 보이고 선택은 기본값(아무것도 지우지 않는 쪽)이다
+      check = out.check;
+      checkedKey = checkKey(out.folder, name, q.id, r);
+      checkError = null;
+    } else {
+      // 재검사 실패: 지금의 재검사 오류 표시, 등록 0
+      check = null;
+      checkedKey = null;
+      checkError = out.error as AppError;
+      errorSent = settings.cookiesEnabled;
+    }
+    await focusDownload(byKey, true);
+  }
+
   async function enqueueNow() {
     if (!ready || !check || !quality) return;
+    await submit(folder, check, choices);
+  }
+
+  async function submit(f: string | null, c: OutputCheck, ch: CardChoices) {
+    if (!quality) return;
     busy = true;
     enqueueError = null;
     const sent = settings.cookiesEnabled;
     try {
-      await api.enqueue(buildEnqueueRequest(view, quality, folder, check, choices, range));
+      await api.enqueue(buildEnqueueRequest(view, quality, f, c, ch, range));
       announcer.say(t('card.added'));
       void settings.refresh(); // 최근 VOD·마지막 화질이 바뀌었다
       onadded();
@@ -402,7 +537,7 @@
     // 길게 눌러 반복되는 키(repeat)는 받지 않는다: 적용 직후 레이어가 떨어진 뒤 이어지는 반복이 [받기]가 되지 않게(RE16)
     if (e.key === 'Enter' && modKey(e) && !e.repeat && !e.defaultPrevented && !ui.rangeEditorOpen && !confirmOverwrite) {
       e.preventDefault();
-      download();
+      download(true);
     }
   }
 </script>
@@ -463,7 +598,7 @@
        받기 요청 중에도 입력을 막는다(DF-X11) -->
   <div class="fields" role={ownershipBlocked ? 'group' : undefined} aria-describedby={ownershipBlocked ? BLOCK_REASON_ID.ownership : undefined}>
     <QualityPicker qualities={view.qualities} durationSecs={sizeSecs} disabled={busy || ownershipBlocked} bind:selected={qualityIndex} />
-    <FolderField path={folderPath} onchange={changeFolder} disabled={busy || ownershipBlocked} />
+    <FolderField path={folderPath} onchange={changeFolder} disabled={busy || ownershipBlocked} help={askOnce ? t('card.askFolder.once') : undefined} />
     <FilenameField
       bind:value={fileName}
       suggested={view.suggestedFileName}
@@ -480,7 +615,7 @@
   {/if}
 
   {#if hasWarnings}
-    <div class="warnings">
+    <div class="warnings" bind:this={warningsEl}>
       {#if check && fresh}
         <ConflictNotice {check} bind:choices onshowinlist={() => check?.duplicateJobId != null && onshowjob(check.duplicateJobId)} />
       {/if}
@@ -504,10 +639,11 @@
       kbd={shortcutText(platform.os, 'submit')}
       title={shortcutTitle(platform.os, 'submit', t('card.download'))}
       aria-keyshortcuts={ariaShortcut(platform.os, 'submit')}
-      aria-disabled={ready ? undefined : 'true'}
+      aria-disabled={ready || askable ? undefined : 'true'}
       aria-describedby={footerReason ? FOOTER_REASON_ID : undefined}
       loading={busy}
-      onclick={download}
+      bind:el={downloadEl}
+      onclick={(e: MouseEvent) => download(e.detail === 0)}
     >
       {t('card.download')}
     </Button>

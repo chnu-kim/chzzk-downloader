@@ -176,11 +176,15 @@ export type Scenario = {
   notifyBatchMs?: number;
   /**
    * check_output 결과 덮어쓰기(파일 이름 → 바꿀 필드). 같은 이름 파일(`exists`+`freeFileName`)·받다 만 파일(`partial`)
-   * 카드 안내와 D7 덮어쓰기를 그린다. 없는 이름은 충돌 없음이다
+   * 카드 안내와 D7 덮어쓰기를 그린다. 없는 이름은 충돌 없음이다. 열쇠가 `{폴더}/{이름}`이면 그 폴더의 검사에만 쓴다(f5)
    */
   outputs?: Record<string, Partial<OutputCheck>>;
   /** pick_folder(폴더 선택 창)가 돌려줄 값. 없으면 `null`(창 취소). 시험 중에는 `setPickFolder`로 바꾼다(f5) */
   pickFolder?: string | null;
+  /** pick_folder가 돌아오지 않는다(폴더 창이 열린 채인 모습, f5 묻는 중 [받기] 바쁨 장면) */
+  pickFolderPending?: boolean;
+  /** check_output을 이 오류로 늘 실패시킨다(열쇠 `{폴더}/{이름}`, f5 묻기 폴더 재검사 실패 장면) */
+  outputErrors?: Record<string, AppError>;
   /**
    * 작업 id → 최종 파일 상태(open_output·reveal_output 흉내, UI 개편 DC-55 (4)). 없는 id는 파일이 있다.
    * gone = 파일만 없음(폴더는 있다), folderGone = 폴더까지 없음. 시험 중에는 `setFile`로 바꾼다
@@ -359,7 +363,18 @@ export function install(scenario: Scenario = {}): E2EController {
             ? r.content.channelId === c.channelId
             : r.content.kind === 'clip' && c.kind === 'clip' && r.content.clipId === c.clipId),
     );
-  let settings: SettingsDto = { ...SETTINGS, ...scenario.settings };
+  // 셸처럼 저장한 설정은 새로고침 뒤에도 남는다(f5 AC-F5-12 마지막 폴더 유지): 패치가 한 번이라도 저장되면 이 탭의
+  // sessionStorage에 두고 다시 읽는다. 저장 전(시나리오 그대로)에는 시나리오 값이다. 시험마다 새 브라우저 문맥이라 섞이지 않는다
+  const SAVED_SETTINGS = '__e2e.settings';
+  const savedSettings = (() => {
+    try {
+      const raw = sessionStorage.getItem(SAVED_SETTINGS);
+      return raw ? (JSON.parse(raw) as SettingsDto) : null;
+    } catch {
+      return null;
+    }
+  })();
+  let settings: SettingsDto = savedSettings ?? { ...SETTINGS, ...scenario.settings };
   // 크래시 보고 자동 보내기 유효값(f2 DC-F2.5). 설정 패치가 아니라 resolve_crash_report로만 바뀐다
   let crashReportAuto = scenario.info?.crashReportAuto ?? INFO.crashReportAuto;
   // 크래시 기록(f1 S-1)은 `scenario.info.crashNotice`로 넣는다. 셸은 [×] 확인을 파일에 쓰므로 새로고침 뒤에도 남는다:
@@ -569,6 +584,11 @@ export function install(scenario: Scenario = {}): E2EController {
         // 셸과 같게: 기본 저장 폴더가 실제로 바뀌면 묻기 창 마지막 폴더를 비운다. 같은 패치가 준 값은 남는다(DC-F5.5)
         if (settings.effectiveDownloadFolder !== before && !('lastAskFolder' in patch)) settings.lastAskFolder = null;
       }
+      try {
+        sessionStorage.setItem(SAVED_SETTINGS, JSON.stringify(settings));
+      } catch {
+        // 저장소를 못 쓰는 문맥(갤러리 등)은 새로고침 유지만 없다
+      }
       return settings;
     },
     // 셸과 같게: 저장된 값이 없던 상태의 처음 저장만 사용도 켠다(app.md 구현 중 변경 130)
@@ -588,7 +608,7 @@ export function install(scenario: Scenario = {}): E2EController {
       else if (d.kind === 'auto' ? d.send : d.send && d.autoFuture) crashReportAuto = true;
       return { crashReportAuto };
     },
-    pick_folder: () => picked,
+    pick_folder: () => (scenario.pickFolderPending ? new Promise<never>(() => {}) : picked),
     preview_file_name_template: (a) => previewTemplate(a.template as string),
     auth_status: () => {
       const d = scenario.authStatusDelay;
@@ -706,7 +726,10 @@ export function install(scenario: Scenario = {}): E2EController {
       const ext = extFor(a.qualityId as string);
       const path = `${folder}/${finalName}${ext}`;
       const dup = [...jobs.values()].find((j) => j.output === path && ['queued', 'running', 'pausing', 'paused'].includes(j.status));
-      const over = outputs[fileName];
+      // 폴더를 붙인 열쇠(`{폴더}/{이름}`)가 있으면 그 폴더에서만 그 결과다(f5 묻기 폴더의 재검사), 없으면 이름 열쇠
+      const failed = scenario.outputErrors?.[`${folder}/${fileName}`];
+      if (failed) throw failed;
+      const over = outputs[`${folder}/${fileName}`] ?? outputs[fileName];
       const r: OutputCheck = {
         fileName: finalName,
         path,

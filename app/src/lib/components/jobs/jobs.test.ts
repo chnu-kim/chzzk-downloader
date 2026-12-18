@@ -27,6 +27,7 @@ vi.mock('../../api', () => ({
   openOutput: vi.fn(),
   revealOutput: vi.fn(),
   openAppFolder: vi.fn(),
+  pickFolder: vi.fn(),
   resolve: vi.fn(),
   openWebPage: vi.fn(),
 }));
@@ -1708,5 +1709,26 @@ describe('UI 개편 M17: 행 글(DC-56)·녹화 행(DC-19)·두 번 실행 막�
     pending.shift()!();
     await all;
     expect(jobs.requeueing.size).toBe(0);
+  });
+});
+
+// f5 AC-F5-05(DC-F5.4): 받을 때마다 묻기가 켜져 있어도 행 [이어받기]·[다시 시작]은 폴더를 묻지 않는다(`rec.output` 그대로)
+describe('f5 묻기 켬: 행 동작은 묻지 않는다', () => {
+  it('실패 행 [이어받기]·완료(파일 없음) 행 [처음부터 다시 받기]는 pickFolder 0', async () => {
+    settings.dto = { ...baseSettings, askDownloadFolder: true };
+    vi.mocked(api.pickFolder).mockReset().mockResolvedValue('/다른 폴더');
+    await load([
+      job(3, { status: 'failed', partialBytes: 100, error: err('network', { resumable: true }) }),
+      job(1, { status: 'completed', title: '없는 파일', finalBytes: 10, missing: true }),
+    ]);
+    const user = userEvent.setup();
+    render(JobList);
+    const failed = screen.getByRole('article', { name: jobRowName('영상 3') });
+    await user.click(within(failed).getByRole('button', { name: t('action.resume') }));
+    expect(api.resumeJob).toHaveBeenCalledWith(3, false);
+    const gone = screen.getByRole('article', { name: jobRowName('없는 파일') });
+    await pickMenu(user, gone, '없는 파일', t('action.restartFresh'));
+    expect(api.resumeJob).toHaveBeenCalledWith(1, true);
+    expect(api.pickFolder).not.toHaveBeenCalled();
   });
 });

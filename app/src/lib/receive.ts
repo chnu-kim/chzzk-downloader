@@ -536,3 +536,73 @@ export function pathFileName(path: string, os: Os): string {
   const i = os === 'windows' ? Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) : path.lastIndexOf('/');
   return i < 0 ? path : path.slice(i + 1);
 }
+
+// ── f5 받을 때마다 저장 폴더 묻기(DC-F5.1·F5.5, patterns.md §6.5) ──
+
+/**
+ * 묻기 창의 시작 폴더(DC-F5.5): (가) 이 카드에서 묻기로 고른 폴더 → (나) 묻기 창 마지막 폴더(`lastAskFolder`) →
+ * (다) 카드가 보이는 저장 폴더(기본은 `effectiveDownloadFolder`). 빈 값은 건너뛴다. 셸이 `initial`이 있는 폴더인지 다시 보고
+ * 아니면 기본 저장 폴더로 연다(F5-M1)
+ */
+export function askStartFolder(cardPicked: string | null, lastAsk: string | null, fallback: string): string | undefined {
+  return cardPicked || lastAsk || fallback || undefined;
+}
+
+/**
+ * 묻기(f5)가 켜져 있을 때 [받기]를 막지 않는 사유인가: 폴더에 묶인 막힘(`duplicate`·`noFreeName`)은 다른 폴더를 고르면 풀린다.
+ * 소유권·빈 이름은 폴더와 상관없으니 지금처럼 막는다(DC-F5.1, F5-M2 리뷰 D1)
+ */
+export function askBypassesBlock(reason: BlockReason): boolean {
+  return reason === 'duplicate' || reason === 'noFreeName';
+}
+
+/** 이 검사·선택으로 실제로 저장될 정리된 이름(번호 이름이면 `freeFileName`, `buildEnqueueRequest`와 같은 규칙) */
+export function plannedFileName(check: OutputCheck, choices: CardChoices): string {
+  return usesFreeName(check, choices) ? (check.freeFileName as string) : check.fileName;
+}
+
+/**
+ * 묻기로 고른 다른 폴더에서 등록하지 않고 카드에 멈출까(DC-F5.1): 새 폴더 재검사에 충돌 안내
+ * (`duplicate`·`exists`·`partialSame`·`partialOther`·`partialRecording`)가 하나라도 있거나(선택은 기본값으로 본다),
+ * 정리된 이름이 묻기 전과 다르면(`truncated`와 무관) 멈춘다
+ */
+export function askStops(before: OutputCheck, beforeChoices: CardChoices, after: OutputCheck): boolean {
+  const n = notices(after, DEFAULT_CHOICES);
+  if (n.duplicate || n.exists || n.partialSame != null || n.partialOther || n.partialRecording) return true;
+  return plannedFileName(after, DEFAULT_CHOICES) !== plannedFileName(before, beforeChoices);
+}
+
+/** 묻기 결과. `same` = 고른 폴더가 카드 폴더라 지금처럼 이어 간다, `go` = 새 폴더로 이번 한 건만 등록, `stop` = 멈춤 */
+export type AskOutcome =
+  | { kind: 'cancelled' }
+  | { kind: 'same'; folder: string }
+  | { kind: 'go'; folder: string; check: OutputCheck }
+  | { kind: 'stop'; folder: string; check: OutputCheck }
+  | { kind: 'checkFailed'; folder: string; error: unknown };
+
+/**
+ * [받기]·Mod+Enter 직후의 폴더 묻기(DC-F5.1). 재검사·D7보다 먼저 폴더 창을 연다. 묻기 함수는 이것 하나이고
+ * [받기]와 예약 등록(f7, DC-F5.8)이 함께 쓴다. 창 열기 실패는 던진다(호출처의 기존 `pick_folder` 오류 경로, 사양 보충 S-7).
+ * 고른 폴더는 `downloadFolder`를 바꾸지 않는다(DC-F5.2): 저장은 호출처가 마지막 폴더(`lastAskFolder`)만 한다
+ */
+export async function askFolderBeforeDownload(a: {
+  start: string | undefined;
+  /** 카드가 지금 보이는 저장 폴더 */
+  cardFolder: string;
+  /** 묻기 전 카드의 검사 결과·선택 */
+  before: OutputCheck;
+  choices: CardChoices;
+  pick: (initial: string | undefined) => Promise<string | null>;
+  recheck: (folder: string) => Promise<OutputCheck>;
+}): Promise<AskOutcome> {
+  const picked = await a.pick(a.start);
+  if (!picked) return { kind: 'cancelled' };
+  if (picked === a.cardFolder) return { kind: 'same', folder: picked };
+  let after: OutputCheck;
+  try {
+    after = await a.recheck(picked);
+  } catch (error) {
+    return { kind: 'checkFailed', folder: picked, error };
+  }
+  return askStops(a.before, a.choices, after) ? { kind: 'stop', folder: picked, check: after } : { kind: 'go', folder: picked, check: after };
+}

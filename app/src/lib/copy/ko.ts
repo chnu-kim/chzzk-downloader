@@ -63,6 +63,7 @@ export const ko = {
   'card.title': '불러온 영상',
   'card.download': '받기',
   'card.added': '다운로드 목록에 넣었어요',
+  'card.askFolder.once': '이번 다운로드만 이 폴더에 저장해요.',
   'card.live.body': '지금 방송 중이에요. 받기를 누르면 녹화가 시작돼요. 방송이 끝나거나 녹화 마치기를 누를 때까지 받아요.',
 
   'kind.liveRewind': '빠른 다시보기',
@@ -141,6 +142,7 @@ export const ko = {
   'watch.range.loop.label': '구간 반복하기',
 
   'folder.change': '변경…',
+  'pickFolder.askTitle': '저장 폴더 고르기',
 
   'filename.label': '파일 이름',
   'filename.reset': '원래 이름으로',
@@ -319,7 +321,7 @@ export const ko = {
   'dialog.legacy.item.folder': '저장 폴더',
   'dialog.legacy.item.recent': '최근 영상 {n}개',
   'dialog.legacy.item.cookies': '네이버 로그인 정보',
-  'dialog.legacy.cookiesOff.help': '네이버 로그인 정보는 꺼진 채로 가져와요. 설정의 고급에서 켤 수 있어요.',
+  'dialog.legacy.cookiesOff.help': '네이버 로그인 정보는 꺼진 채로 가져와요. 설정 › 계정의 네이버 로그인 정보에서 켤 수 있어요.',
   'dialog.legacy.import': '가져오기',
   'dialog.overwrite.title': '‘{name}’ 파일을 덮어쓸까요?',
   'dialog.overwrite.body': '지금 있는 파일을 지우고 새로 받아요. 되돌릴 수 없어요.',
@@ -342,6 +344,8 @@ export const ko = {
 
   'settings.storage': '저장 위치',
   'settings.defaultFolder': '기본 저장 폴더',
+  'settings.askFolder': '다운로드할 때마다 저장 폴더 묻기',
+  'settings.askFolder.help': '카드에서 다운로드를 누를 때만 물어요. 고른 폴더는 그 다운로드에만 쓰고 기본 저장 폴더는 바뀌지 않아요.',
   'settings.parallel': '동시에 받는 영상 수',
   'settings.parallel.help': '둘 이상이면 빨라질 수 있지만 인터넷을 더 많이 써요.',
   'settings.segments': '한 번에 받는 조각 수',
@@ -379,7 +383,6 @@ export const ko = {
   'settings.theme.light': '밝게',
   'settings.theme.dark': '어둡게',
   'settings.account': '계정',
-  'settings.advanced': '고급',
 
   'settings.cookie.body':
     '연령 제한이나 구독자 전용 영상은 네이버에 로그인한 상태여야 받을 수 있어요. 브라우저에서 복사한 네이버 로그인 쿠키 두 개를 넣으면 이 컴퓨터의 설정 폴더에만 저장하고, 치지직 영상 정보를 불러올 때만 써요.',

@@ -14,6 +14,11 @@
 //                  (clamp) 글자 크게·아주 크게에서 줄 제한이 없어야 하는 제목(rules.ts CLAMP_FREE)이 잘림   1.4.4 (DF-X06, T86.5·T30.2)
 //   layout/shift-slot 불러오기 시작 전후로 상태 칸 다음 첫 요소의 윗변이 1px 넘게 움직임(장면 shift, DC-29 T29.1, DF-19)
 //   text-inset     글자-테두리 여백 — 테두리가 보이는 상자 안 글자 줄이 테두리 안쪽 변에 닿거나 넘는다(여백 < 1px)  1.4.4·1.4.12 (DF-50·DF-X05·DF-05)
+//                  tight: 글자를 품은 컨트롤(단추·summary·입력칸·Select)의 잉크와 테두리 안쪽 변 사이가 4px 미만(UI 개편 DC-86 86-2 [우리 값],
+//                  DC-79 T79.2 [값을 찾는 방법])
+//   settings       (UI 개편 M10, DC-74) section-shape: 설정 뿌리 바로 아래 절이 h2 하나 + 그 h2로 aria-labelledby된 그룹 하나가 아니거나,
+//                  h2 없는 최상위 펼침이 있거나, 절 순서가 기대 목록과 다르거나, 네이버 로그인 정보 펼침 행이 하나가 아니거나 계정 그룹의
+//                  마지막 행이 아니다. expander-depth: 펼침 안 펼침 깊이 > 2(details·aria-expanded 단추 모두)  1.3.1·2.4.6
 //   nontext        비텍스트 대비 1.4.11 — 입력 칸 경계·라디오/체크/스위치 표시·아이콘만 있는 단추의 아이콘·진행 막대 트랙과 채움·
 //                  떠 있는 층(토스트) 가장자리의 대비 < 3:1 (DF-81·DF-37·DF-X13). forced-colors에서도 같은 계산(강제된 시스템 색으로)
 //   state          상태 구별 — 상태 속성(aria-invalid·aria-disabled·disabled·aria-pressed·aria-checked·checked·aria-selected·aria-current)을
@@ -35,6 +40,13 @@ export interface Static2Result {
   notes: string[];
 }
 
+/** 설정 구조 점검의 기대값(UI 개편 DC-74): 절 제목 순서와 쿠키 펼침 행 라벨, 그 행이 들어갈 절 제목 */
+export interface SettingsShape {
+  order: string[];
+  cookie: string;
+  account: string;
+}
+
 /** 불러오기 전후 비교용 행 위치(layout/load-shift). key = 행 라벨 글자(없으면 순번) */
 export interface RowSnap {
   key: string;
@@ -48,6 +60,7 @@ export interface Static2Opts {
   targets: string;
   regions?: { name: string; inside: string; outside: string; row?: string }[];
   dupVisible?: { key: string; source: string }[];
+  settings?: SettingsShape;
 }
 
 export interface VF2 {
@@ -795,6 +808,8 @@ export function installHelpers2(): void {
   };
 
   // ───────── text-inset ─────────
+  /** 글자를 품은 컨트롤 상자(tight 대상, DC-86 86-2): 단추·펼침 머리·입력칸·고르는 칸 */
+  const CONTROL_BOX = 'button, .btn, summary, input, select, textarea, [role="button"], .field-wrap, .select-wrap';
   const bordered = (e: Element) => {
     const cs = getComputedStyle(e);
     const vis = (w: string, st: string, c: string) => parseFloat(w) >= 1 && st !== 'none' && st !== 'hidden' && rgba(c)[3] > 0.3;
@@ -847,6 +862,13 @@ export function installHelpers2(): void {
         ['아래', inner.b - B, sides[2]],
       ];
       const touch = gaps.filter(([, g, s]) => s && g < 1);
+      // 글자를 품은 컨트롤은 잉크-테두리 4px 이상(DC-86 86-2 [우리 값]). 닿음(< 1)은 touch가 먼저 센다
+      const tight = box.matches(CONTROL_BOX) ? gaps.filter(([, g, s]) => s && g >= 1 && g < 4) : [];
+      if (!touch.length && tight.length) {
+        done.add(box);
+        out.findings.push({ check: 'text-inset', kind: 'tight', sc: '1.4.4/1.4.12', selector: sel(box), name: name(box), value: `글자와 테두리 사이 4px 미만: ${tight.map(([k, g]) => `${k} ${g.toFixed(1)}px`).join(', ')}` });
+        continue;
+      }
       if (!touch.length) continue;
       done.add(box);
       out.findings.push({ check: 'text-inset', kind: 'touch', sc: '1.4.4/1.4.12', selector: sel(box), name: name(box), value: `글자가 테두리에 닿음: ${touch.map(([k, g]) => `${k} ${g.toFixed(1)}px`).join(', ')}` });
@@ -2359,6 +2381,64 @@ export function installHelpers2(): void {
     out.examined['sep-line-start'] = n;
   };
 
+  // ───────── settings(UI 개편 M10, DC-74) ─────────
+  /** 펼침 컨트롤: details(summary)와 aria-expanded 단추(메뉴 단추 aria-haspopup 제외) */
+  const isExpander = (e: Element) => e.matches('details') || e.matches('[aria-expanded][aria-controls]:not([aria-haspopup])');
+  /** e가 속한 펼침 영역의 수: details 조상 + aria-expanded 단추가 aria-controls로 가리키는 영역 조상 */
+  const expanderDepth = (e: Element) => {
+    const panels = new Set<Element>();
+    for (const b of document.querySelectorAll('[aria-expanded][aria-controls]:not([aria-haspopup])')) {
+      for (const id of (b.getAttribute('aria-controls') ?? '').split(/\s+/).filter(Boolean)) {
+        const p = document.getElementById(id);
+        if (p) panels.add(p);
+      }
+    }
+    let n = 1;
+    for (let a: Element | null = e.parentElement; a; a = a.parentElement) {
+      if (a.matches('details') || panels.has(a)) n++;
+    }
+    return n;
+  };
+  const settingsShape = (out: Static2Result, want: SettingsShape | undefined) => {
+    const root = document.querySelector('[data-settings-root]');
+    if (!root || behindModal(root)) return;
+    const push = (kind: string, el: Element, value: string, sc = '1.3.1') => out.findings.push({ check: 'settings', kind, sc, selector: sel(el), name: name(el), value });
+    let n = 0;
+    const titles: string[] = [];
+    let accountGroup: Element | null = null;
+    for (const sec of root.children) {
+      // 화면 머리의 저장 오류 Notice는 절이 아니다
+      if (sec.matches('.notice')) continue;
+      n++;
+      if (isExpander(sec) || sec.querySelector(':scope > details, :scope > [aria-expanded]')) push('section-shape', sec, 'h2 없는 최상위 펼침');
+      const h2s = sec.querySelectorAll('h2');
+      if (h2s.length !== 1) {
+        push('section-shape', sec, `절의 h2 ${h2s.length}개(1개여야 한다)`);
+        continue;
+      }
+      const h2 = h2s[0];
+      const title = (h2.textContent ?? '').trim();
+      titles.push(title);
+      const groups = h2.id ? sec.querySelectorAll(`[aria-labelledby="${CSS.escape(h2.id)}"]`) : [];
+      if (groups.length !== 1) push('section-shape', sec, `h2 "${title}"로 aria-labelledby된 그룹 ${groups.length}개(1개여야 한다)`);
+      if (want && title === want.account && groups.length === 1) accountGroup = groups[0];
+    }
+    if (want) {
+      if (titles.join(' | ') !== want.order.join(' | ')) push('section-shape', root, `절 순서 ${titles.join(' → ')} ≠ 기대 ${want.order.join(' → ')}`);
+      const cookies = [...root.querySelectorAll('details')].filter((d) => (d.querySelector(':scope > summary .row-label')?.textContent ?? '').trim() === want.cookie);
+      if (cookies.length !== 1) push('section-shape', root, `"${want.cookie}" 펼침 행 ${cookies.length}개(1개여야 한다)`);
+      else if (!accountGroup || accountGroup.lastElementChild !== cookies[0]) push('section-shape', cookies[0], `"${want.cookie}" 펼침 행이 "${want.account}" 그룹의 마지막 행이 아니다`);
+    }
+    out.examined['settings-shape'] = n;
+    let nd = 0;
+    for (const e of root.querySelectorAll('details, [aria-expanded][aria-controls]:not([aria-haspopup])')) {
+      nd++;
+      const d = expanderDepth(e);
+      if (d > 2) push('expander-depth', e, `펼침 중첩 깊이 ${d}(2 이하여야 한다)`);
+    }
+    out.examined['expander-depth'] = nd;
+  };
+
   const run = (opts: Static2Opts): Static2Result => {
     const out: Static2Result = { findings: [], examined: {}, notes: [] };
     const texts = visibleText();
@@ -2385,6 +2465,7 @@ export function installHelpers2(): void {
     dupVisible(out, opts.dupVisible ?? []);
     m17h(out);
     sepLineStart(out, texts);
+    settingsShape(out, opts.settings);
     // 토스트 가림은 스크롤을 바꾸므로 맨 끝에(되돌린다)
     toastCover(out, opts.targets);
     return out;

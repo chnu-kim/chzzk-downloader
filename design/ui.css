@@ -348,7 +348,9 @@
 }
 
 /* 상자가 테두리와 면을 갖고 안의 입력칸은 테두리가 없다. 포커스 링은 상자에 그린다 */
+/* 상자 폭은 .field(입력칸 하나)와 같이 놓인 칸 전폭(UI 개편 DC-79: 쿠키 값 칸이 입력 기본 폭에 머물렀다) */
 .field-wrap {
+  width: 100%;
   display: flex;
   align-items: center;
   min-width: 0;
@@ -742,6 +744,37 @@
   font-weight: var(--weight-regular);
   /* 제목 끝 숫자(완료 12)와 숨은 개수(7개 더 보기)가 "127개"로 붙어 읽히지 않게 띄운다(아주 크게 320 캡처) */
   margin-inline-start: var(--space-4);
+}
+/* row: 설정 그룹 상자 안 펼침 행(UI 개편 DC-74, Expander). summary가 설정 행(.row)이고 라벨·설명은 다른 행과 같은 x·글꼴이다
+   (상자·제목 요소 없음). 삼각형은 조작 칸 자리(오른쪽 끝), 닫힘 → 오른쪽·열림 → 아래(DC-22 현행 회전). 패널은 행 좌우 여백과 같은 12 */
+.disclosure-row > summary {
+  list-style: none;
+}
+.disclosure-row > summary::-webkit-details-marker {
+  display: none;
+}
+.disclosure-row > summary .icon {
+  color: var(--fg-muted);
+  transition: transform var(--motion-fast) var(--ease-out);
+}
+.disclosure-row[open] > summary .icon {
+  transform: rotate(90deg);
+}
+.disclosure-row > summary:active {
+  background: var(--surface-2);
+}
+/* 그룹 상자의 첫 행·마지막(닫힌) 행이면 summary 모서리를 상자 모서리에 맞춘다: 포커스 링(outline은 border-radius를 따른다)과
+   누름 배경이 둥근 상자 모서리 위로 각지게 나가지 않게(M10 리뷰 D3 캡처) */
+.surface-group > .disclosure-row:first-child > summary {
+  border-start-start-radius: var(--radius-group);
+  border-start-end-radius: var(--radius-group);
+}
+.surface-group > .disclosure-row:last-child:not([open]) > summary {
+  border-end-start-radius: var(--radius-group);
+  border-end-end-radius: var(--radius-group);
+}
+.disclosure-row > .disclosure-panel {
+  padding: 0 var(--space-12) var(--space-12);
 }
 
 /* ---------- 메뉴 ---------- */
@@ -1267,7 +1300,9 @@
   border: 1px solid var(--separator);
   border-radius: var(--radius-group);
 }
-.surface-group > .row + .row {
+.surface-group > .row + .row,
+.surface-group > .row + .disclosure-row,
+.surface-group > .disclosure-row + .row {
   border-top: 1px solid var(--separator);
 }
 .card-header {
@@ -1341,7 +1376,10 @@
   flex: 1 1 50%;
   flex-direction: column;
   gap: var(--space-4);
-  min-width: 0;
+  /* 라벨 묶음이 본문 글자 8자 폭보다 좁아지면 조작 칸이 아래 줄로 내려간다(자연 줄바꿈, components.md §2.17).
+     아주 크게 + 320에서 스위치 옆 글 칸이 140px까지 줄어 한 어절('다운로드에만')이 어절 안에서 꺾이던 것(F5-M2 화면 리뷰).
+     보통·크게 글자에서는 이 하한에 닿지 않는다 */
+  min-width: min(100%, calc(var(--text-body) * 8));
 }
 .row-label {
   color: var(--fg);
@@ -1889,6 +1927,12 @@
   /* summary는 forced-colors에서 LinkText로 나올 수 있다: 버튼 글자색으로 고정한다 */
   .disclosure > summary,
   .disclosure-toggle {
+    color: ButtonText;
+  }
+  /* 펼침 행(DC-74)도 같다. 상자 테두리는 없다: 행은 그룹 상자 안의 한 줄이고 바깥 그룹 상자가 테두리를 갖는다(22-2와 같은 이중선 방지) */
+  /* 안쪽 라벨·설명(.row-label·.row-help)은 작성자 색이 있으면 Chromium이 LinkText로 바꾼다(실측): 함께 버튼 글자색 */
+  .disclosure-row > summary,
+  .disclosure-row > summary * {
     color: ButtonText;
   }
   .menu,

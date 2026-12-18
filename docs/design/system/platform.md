@@ -272,6 +272,7 @@ app.md 52행 "작업 표시줄 진행률은 없다"를 바꾸는 결정이다(ap
 | Linux만 선택 | 설정 › 보기 › 모양(시스템/밝게/어둡게) → `:root[data-theme]`. macOS·Windows에는 이 행이 **없다** | GTK3 빌드의 `prefers-color-scheme`은 `gtk-application-prefer-dark-theme` 또는 테마 이름 `-dark` 휴리스틱(g-a11y §2.1 [소스]), Yaak 등 Tauri 앱의 같은 보고 | `frontend`(플랫폼별 행 노출 골든) |
 | 첫 프레임 배경 | §2.1(Linux 선택값 우선) | — | `tauri` |
 | 전달 신뢰도 | macOS·Windows(`PreferredColorScheme` AUTO)는 OS 추종이 문서로 확인됨. Linux는 [미확인] → §21 M14 기록 | g-a11y §2.1 | — |
+| 실행 중 바뀜(Windows·macOS) | OS 앱 모드를 바꾸면 **1초 안에** 앱 배경 토큰과 창 배경(셸이 정한 색)이 바뀌어야 한다. **Windows는 출시 조건**. 실기에서 실패하면 셸이 OS 테마 변경 이벤트를 받아 고친다(모양 행을 다시 넣지 않는다). OS를 모르는 동안은 모양 행을 그리지 않는다 | UI 개편 DC-77, ADR-0313 | §21 M30(T77.3·T77.5) |
 
 ### 10.2 forced-colors(Windows 대비 테마)
 
@@ -305,6 +306,7 @@ app.md 52행 "작업 표시줄 진행률은 없다"를 바꾸는 결정이다(ap
 | 앱 안 글자 크기 | `:root[data-text-scale="large"|"x-large"]`가 글자·행간 토큰과 글자를 품은 컨트롤·아이콘·라디오·스위치·배지·퍼센트 칸 크기 토큰을 재정의(×1.3 / ×2.0, foundations §3.2·§5.1 [잠정], ADR-0047). Windows OS 텍스트 크기(아래 행)는 WebView2가 래스터 배율로 컨트롤·아이콘까지 키우므로 두 설정의 결과를 맞춘 것이다 | 설정 › 보기 › 글자 크기(기본/크게/아주 크게). 웹뷰 줌 대신 이것이 WCAG 1.4.4 수단 | D28, macOS에 Dynamic Type 없음(`E-APPLE-08`), g-input(크기 토큰은 글자와 분리) | `design-tokens`, `design-gallery`(x-large 720×520 리플로우) |
 | Windows 설정 › 텍스트 크기(최대 225%) | WebView2 래스터 배율 = DPI × 텍스트 배율. **CSS 뷰포트가 줄어든다**(폭·높이 모두). Tauri `LogicalSize`는 이를 반영하지 않는다(#5437 계획 없음) | 최소 창 720×520이 225%에서 CSS 약 **320×231** [추정]. 그 안에서 가로 스크롤 없이 모든 기능이 되게 한다(WCAG 1.4.10). 좁은 레이아웃은 `layout.css`의 두 블록(`max-width: 599px` + `x-large`, foundations §8)이 덮고 대화상자는 `max-height` + 본문 스크롤(`components.md` §2.10) | `G-A11Y-OS13`·`OS14`, foundations §8 | `design-gallery`(320×231 리플로우), §21 M16(실기 100·150·225%) |
 | Windows 디스플레이 배율 | `devicePixelRatio` | 선 1·2px, outline 포커스(foundations §6.2). 스냅샷은 `--force-device-scale-factor` | g-scale §2 실측 | `design-shots`(DPR 1·2) |
+| Windows 텍스트 150% 본문 | [미확인] | 본문 계산값이 19.5px(±1) 미만이면 앱이 OS 배율을 `data-text-scale` 배율에 곱한다(측정 뒤에만 구현) | UI 개편 DC-77, ADR-0313 | §21 M31(T77.4) |
 | macOS | 시스템 "큰 텍스트" 설정이 없다 | 앱 안 설정이 유일한 수단 | g-a11y §4.1 | — |
 | GNOME 큰 글자(`text-scaling-factor`) | WebKitGTK가 `gtk-xft-dpi`를 읽지만 CSS `px`에 미치는 영향 [미확인] | 루트 16px 고정(D4)을 유지하고 실기로 본다 | g-a11y §4.4 | §21 M17 |
 | 레이아웃 | 모든 OS | 글자를 고정 `px` 높이에 가두지 않는다(`min-height`만) | `G-A11Y-OS11`, `G-INPUT-IN5` | `design-lint`(컨트롤 `height` 리터럴 금지) |
@@ -431,6 +433,15 @@ app.md 52행 "작업 표시줄 진행률은 없다"를 바꾸는 결정이다(ap
 | 길이 불변식: 최종 이름 ≤ `FILENAME_MAX_BYTES` 200(기존), 보조 파일 `이름.part.json.XXXXXX.tmp` ≤ 221바이트 | B9·B11, eCryptfs 143자는 지원 밖 | `rust`(속성 테스트), `fuzz`(naming target 후보) |
 | `remove_stale_temps`는 NFD로 나열된 이름도 찾는다 | macOS FAT32·exFAT는 `listdir`가 NFD(E4), 현재 바이트 비교(X5). 이 함수가 `read_dir`하는 폴더가 TCC 보호 폴더면 동의 창을 일으킨다(C2·C3) | `rust`(가짜 `read_dir` NFD 주입) |
 | `io` 오류를 원인별로 나눈다: `EACCES`/5, `EROFS`/19, `ENOENT`·`EIO`/21·3(`volumeGone`), `ENAMETOOLONG`/206, `EFBIG`/223, `ENOSPC`/39·112 | Chromium 분류 선례(B12), 현재 모두 "권한 확인"(X12) | `rust`(매핑 표 테스트, 기존 `is_disk_full` 옆) |
+
+### 16.3a 받을 때마다 묻는 폴더 창(f5)
+
+| 규칙 | 근거 | 강제 |
+|---|---|---|
+| 폴더만 묻는다(`pick_folder` 재사용, OS 저장 창 아님). 이름은 카드 칸 그대로 | DC-F5.3, §16.3(이름 규칙은 앱이 정한다) | `tauri` `ipc.rs` `every_command_is_wired` |
+| 창의 부모 = 호출한 앱 창: Windows는 앱 창을 막는 모달, macOS는 창에 붙은 시트(제목 `pickFolder.askTitle`은 시트의 안내 글 `setMessage`), Linux(GTK)는 부모 위 모달이라 다시 누를 수 없다. 웹뷰 쪽은 창이 열린 동안 카드가 바쁨이라 OS와 무관하게 이중 입력 0 | DC-F5.6, rfd 0.17.2 `panel_ffi.rs`(macOS)·gtk 제목줄 | `frontend`(이중 입력), `[VM-4]`·`[R-4]` 실기 |
+| 시작 폴더(`initial`)가 지금 없는 폴더면(지운 폴더·빠진 외장 디스크) 셸이 기본 저장 폴더로 연다. 확인은 창 스레드(`spawn_blocking`) 안에서 한다 | DC-F5.5, rfd가 잘못된 경로를 조용히 무시 | `rust`(`folder_dialog_start`) |
+| macOS 보호 폴더(다운로드·문서·데스크탑·외장)를 고르면 §16.5처럼 TCC 동의 창이 뜰 수 있다 | §16.5 | `[R-4]` |
 
 ### 16.4 경로 표시
 
@@ -617,6 +628,8 @@ OS별로 **달라지는 모든 것**은 이 표에 있다. 여기 없는 것은 
 | M27 | 화면 낭독기(VoiceOver / NVDA·Narrator + WebView2 / Orca)로 설정 화면에 있는 동안 완료 토스트, 키보드 Delete 뒤 되돌리기 토스트(‘되돌리기’ 버튼·Ctrl+Z 안내), 새 버전 배너·업데이트 받는 중(25% 단위), 설정 저장 실패(assertive)가 한 번씩 읽히는지. Delete 뒤 6초가 지나도 토스트가 남는지, 입력칸 밖 Mod+Z가 되돌리는지, 입력칸 안 Mod+Z는 글 되돌리기인지. 대화상자·구간 편집 화면이 열린 동안에도 25% 틱·토스트·배너가 읽히는지(상주 영역은 inert 밖). **macOS: 기본 메뉴 "실행 취소"(⌘Z)가 있는 상태에서 입력칸 밖 ⌘Z가 웹뷰 keydown에 닿는지**(닿으면 macOS도 `a11y.noticeUndo`를 켠다) | ○ | ○ | ○ | §4.3·§12, D70 |
 | M28 | 포커스를 둔 받는 중 행이 25%·50%를 넘을 때 행 이름 변경과 25% 틱 낭독이 두 번 들리는지(VoiceOver·NVDA). 두 번이면 README §6-20의 조치 | ○ | ○ | △ | §12.2, D70 |
 | M29 | macOS 비활성 창 라이트·다크 캡처: 선택 면만 회색이고 채운 단추·링·라디오 점·링크는 그대로(UI 개편 T10.3), 포커스 링·대화상자 첫 포커스(키보드·포인터·앱이 연 D1) WebKit에서 1회(T09.6) | ○ | — | — | §20, patterns §9 F-11 |
+| M30 | OS 앱 모드(밝게 ↔ 어둡게)를 앱이 떠 있는 채 바꿀 때 1초 안에 앱 배경과 창 배경(창 가장자리·크기 바꿀 때 드러나는 면)이 바뀌는지 화면 녹화로 잰다. Windows는 출시 조건, 결과를 ROADMAP에(UI 개편 T77.3·T77.5) | ○ | ○ | — | §10.1, ADR-0313 |
+| M31 | Windows 텍스트 크기 150%에서 본문 `getComputedStyle` 글자 크기 ≥ 19.5px(UI 개편 T77.4). 미만이면 §11의 배율 곱하기를 구현 | — | ○ | — | §11, ADR-0313 |
 
 ---
 

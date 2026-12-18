@@ -187,4 +187,21 @@ describe('접근성', () => {
     expect(screen.getByRole('main')).toBeInTheDocument();
     for (const el of screen.getAllByRole('button')) expect(nameOf(el), el.outerHTML).not.toBe('');
   });
+
+  // f5 AC-F5-11(DC-F5.7): 묻기 스위치의 aria-describedby가 가리키는 요소가 있고 그 글이 도움말(C-f5-2)이다.
+  // 설정 화면의 aria-describedby 대상도 모두 있다(빈 id를 가리키지 않는다)
+  it('설정의 aria-describedby 대상이 모두 있고, 묻기 스위치는 도움말을 가리킨다', async () => {
+    const user = userEvent.setup();
+    render(App);
+    await user.click(await screen.findByRole('button', { name: t('header.settings') }));
+    const sw = await screen.findByRole('switch', { name: t('settings.askFolder') });
+    const ids = (sw.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean);
+    expect(ids.length).toBeGreaterThan(0);
+    expect(ids.map((id) => document.getElementById(id)?.textContent?.trim()).join(' ')).toBe(t('settings.askFolder.help'));
+    for (const el of document.querySelectorAll('[data-settings-root] [aria-describedby]')) {
+      for (const id of (el.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean)) {
+        expect(document.getElementById(id), `${el.outerHTML.slice(0, 120)} → #${id}`).not.toBeNull();
+      }
+    }
+  });
 });

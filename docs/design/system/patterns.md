@@ -413,10 +413,23 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 |---|---|---|
 | 화질 | 라디오 행 3~5개: `1080p` `60fps` … `약 7.8GB`. 꼬리표는 늘 가장 높은 화질 행. 기본 선택 = 마지막에 고른 화질이 이 영상에 있으면 그 행, 없으면 가장 높은 화질(기억된 낮은 화질이 조용히 기본이 되지만 꼬리표가 더 좋은 행을 가리킨다 [잠정] — D62 UT4에서 "가장 높은 화질"을 찾는지 본다). **오디오만 행**(`quality.audioOnly`)은 일반 VOD에 서버 오디오 트랙이 있을 때만 맨 끝에 오는 행 하나다: 크기(`약 57.6MB`)만 있고 fps·꼬리표 `quality.best`는 없으며(꼬리표 후보와 행 수 세기에서 빠진다), 기본 선택이 되지 않고 "마지막 화질"로 기억하지 않는다(한 번 골랐다고 모든 영상이 오디오로 시작하면 안 된다). 고르면 파일 이름 행의 확장자 라벨이 `.m4a`가 된다. 클립·빠른 다시보기·생방송 카드에는 그리지 않는다 | `G-REPEAT-R6`, `components.md` §2.7, `docs/design/features/audio-only.md` §6 |
 | 구간(빠른 다시보기만) | **구간 줄 하나**(`RangeSummary`, 메타 줄과 화질 사이, D67): FieldRow `range.label` "구간" + 값 글자(확정값이 없으면 "전체", 있으면 "0:10:00~0:40:00 · 길이 0:30:00", 끝을 모르면 "0:10:00~") + [구간 편집…](secondary sm, 다른 화면을 여는 단추라 말줄임) + 구간이 있을 때만 [구간 지우기](secondary sm). 구간은 창 전체 **구간 편집 화면**(`RangeEditor`, components §2.31)에서 고른다. 칸은 카드마다 "전체"로 시작하고(확정값 `applied` = null), 검사 열쇠·요청·화질 크기·저장될 이름은 확정값 하나만 읽는다. [구간 지우기]는 확정값을 곧바로 지우고 포커스를 [구간 편집…]으로 옮긴다. 받기 요청 중에는 두 단추를 막는다. 일반 VOD·클립에는 지금처럼 "미리보기" 섹션(WatchPanel)이 있다. 생방송, 소유 판정이 `notOwn`·`unknown`인 카드에는 구간 줄이 없다 | `docs/design/features/range-editor.md` RE5, `range.md` §5, decisions R3, `preview-ux2.md` PS15 |
-| 저장 폴더 | 값(경로, muted, selectable) + [변경…] | 바꾸면 설정의 기본 폴더도 바뀐다(`app.md` §8.3) |
+| 저장 폴더 | 값(경로, muted, selectable) + [변경…]. 받을 때마다 묻기(f5)로 고른 폴더를 든 채 멈췄고 그 폴더 ≠ 기본 저장 폴더면 행 아래 caption `card.askFolder.once` | [변경…]으로 바꾸면 설정의 기본 폴더도 바뀐다(`app.md` §8.3). 묻기로 고른 폴더는 이번 한 건만이고 기본을 바꾸지 않는다(f5 DC-F5.2) |
 | 파일 이름 | 입력칸(`--fg`) + ".mp4" 라벨(오디오만 행을 고르면 ".m4a") + [원래 이름으로](ghost sm, `filename.reset` — "되돌리기"는 목록 지우기 토스트의 말이라 쓰지 않는다, W1). 150ms 디바운스로 `check_output`. 최종 이름이 입력과 다를 때(잘림·정리·구간 접미사) 아래 `filename.willSaveAs`(caption muted). 이름이 비면(공백만 포함) 같은 자리에 `filename.empty.help`(caption muted)이고 [받기] 비활성 + 사유(§6.4, 오류 표시 없음 §6.1) | `app.md` §8.3. 한글을 치는 칸이라 Enter에 동작을 달지 않고 Mod+Enter도 IME 가드(§8) |
 | 카드 안 경고 | 해당 행 **아래** `Notice variant=inline`: 같은 이름 파일(warning + 라디오 `conflict.number`/`conflict.overwrite`, 덮어쓰기를 고르면 [받기]가 D7을 연다), 받다 만 파일(neutral `conflict.partial.*` + [처음부터 다시 받기]), 조건(화질·구간)이 다른 `.part`(neutral `conflict.partialOther`), 받다 만 녹화(neutral `conflict.partialRecording.*`, 버튼 없음. 늘 번호 이름 `freeFileName`으로 받고 `restart = false`, `onExisting = skip`이며 그때는 같은 이름 파일 안내·라디오를 띄우지 않고 "처음부터"·"이어받기"도 없다. 빈 번호 이름이 없으면 [받기] 비활성 + 사유 `conflict.noFreeName.body`(녹화 안내 본문 자리, 같은 이름 파일 + 번호 붙이기면 라디오 아래). 근거 `core.md` 61·`app.md` 78), 이미 목록에 있음(neutral `conflict.inQueue` + [목록에서 보기], [받기] 비활성 + 사유), 본인 영상 아님(danger `notOwnContent`, [받기] 비활성 + 사유), 종류 차단 B5(warning "지금 받을 수 없는 종류예요: {kind}", [받기] 비활성). 본인 영상 아님(danger)은 둘째 문장(편집자 안내)·두 채널 행·caption `account.lastSeen`·Notice 안 [다시 불러오기] 하나(바닥 [닫기]와 겹치는 [닫기]는 없다). 맡은 채널 영상은 경고 없이 메타 조각 `delegated.title`만 | `app.md` §6.4, README D41, `G-OUTAGE-R12` |
 | 바닥 | [닫기](secondary) [받기](primary, 층의 유일한 채움) + 단추 밖 바로 뒤 보조 힌트 ⌘↩(같은 줄에 들어갈 때만, DC-08 ③). `position: sticky; bottom: 0`(카드가 길어도 보인다, foundations §8) | README D42(불러오기는 테두리), `A-FEAT-D11` |
+
+**받을 때마다 저장 폴더 묻기(f5, 기본 꺼짐, 설정 › 저장 위치 §14.4).** 켜져 있으면 [받기]·Mod+Enter가 재검사·D7보다 먼저 폴더 창(`pick_folder`, 제목 `pickFolder.askTitle`, 부모 = 앱 창)을 연다. 묻기 함수는 하나(`receive.ts` `askFolderBeforeDownload`)이고 [받기]와 예약 등록이 함께 쓴다. 행 [이어받기]·[다시 시작]·모아 받기·명령줄·예약 시작은 묻지 않는다(DC-F5.4).
+
+| 고른 결과 | 동작 |
+|---|---|
+| 창 취소 | 끝(등록 0), 포커스 [받기] |
+| 창을 열지 못함 | 카드 [변경…]과 같은 카드 안 오류 알림, 등록 0 |
+| 카드 폴더와 같음 | 지금처럼 이어 간다(덮어쓰기를 골랐으면 D7, 아니면 등록) |
+| 다름 + 새 폴더 재검사에 충돌 안내(목록에 있음·같은 이름 파일·받다 만 파일·조건이 다른 `.part`·받다 만 녹화) 또는 저장될 이름이 묻기 전과 다름 | **등록 0**, 카드가 고른 폴더를 들고 멈춰 새 폴더의 안내 + caption을 보이고 선택은 기본값(아무것도 지우지 않는 쪽). 포커스 [받기]. 다시 [받기]면 다시 묻는다 |
+| 다름 + 충돌·이름 변경 없음 | 그 폴더로 이번 한 건만 등록(기본 저장 폴더 불변, D7 없음) |
+| 다름 + 재검사 실패 | 카드가 고른 폴더를 들고 지금의 재검사 오류 표시, 등록 0 |
+
+창이 열린 동안 카드는 바쁨([받기] `aria-busy`·입력 칸 꺼짐, 두 번 눌러도 창은 하나). 창의 시작 폴더는 이 카드에서 고른 폴더 → 묻기 창 마지막 폴더(`lastAskFolder`, 기본 저장 폴더가 바뀌면 비움) → 카드 폴더. [받기]가 막혀 있으면(사유·검사 전) 묻지 않는다. 강제: `frontend`(`receive.test.ts`), `e2e-web`(`ask-folder.spec.ts`).
 
 ---
 
@@ -792,6 +805,8 @@ Worker 쪽 확인 페이지(`loginWarning` + [계속], 확인 코드 없음)와 
 │  저장 위치                                                                 │ settings.storage 13/600
 │  ┌────────────────────────────────────────────────────────────────────┐    │
 │  │ 기본 저장 폴더        ~/Movies/치지직          [변경…] [Finder에서 보기] │ 36 │ 라벨 fg · 값 muted · secondary sm 둘(ADR-0049), 경로는 잘렸을 때만 툴팁
+│  │ 다운로드할 때마다 저장 폴더 묻기                            [ ○ ]   │ 36 │ Switch(f5, 기본 꺼짐) settings.askFolder, 바로 위 행 아래
+│  │ 카드에서 다운로드를 누를 때만 물어요. …                              │    │ settings.askFolder.help caption muted(aria-describedby)
 │  └────────────────────────────────────────────────────────────────────┘    │
 │  24                                                                        │
 │  받기                                                                      │ settings.download

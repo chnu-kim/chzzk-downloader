@@ -166,7 +166,7 @@ export type Scenario = {
   info?: Partial<AppInfo>;
   /**
    * check_output 결과 덮어쓰기(파일 이름 → 바꿀 필드). 같은 이름 파일(`exists`+`freeFileName`)·받다 만 파일(`partial`)
-   * 카드 안내와 D7 덮어쓰기를 그린다. 없는 이름은 충돌 없음이다
+   * 카드 안내와 D7 덮어쓰기를 그린다. 없는 이름은 충돌 없음이다. 열쇠가 `{폴더}/{이름}`이면 그 폴더의 검사에만 쓴다(f5)
    */
   outputs?: Record<string, Partial<OutputCheck>>;
   /** pick_folder(폴더 선택 창)가 돌려줄 값. 없으면 `null`(창 취소). 시험 중에는 `setPickFolder`로 바꾼다(f5) */
@@ -339,7 +339,18 @@ export function install(scenario: Scenario = {}): E2EController {
             ? r.content.channelId === c.channelId
             : r.content.kind === 'clip' && c.kind === 'clip' && r.content.clipId === c.clipId),
     );
-  let settings: SettingsDto = { ...SETTINGS, ...scenario.settings };
+  // 셸처럼 저장한 설정은 새로고침 뒤에도 남는다(f5 AC-F5-12 마지막 폴더 유지): 패치가 한 번이라도 저장되면 이 탭의
+  // sessionStorage에 두고 다시 읽는다. 저장 전(시나리오 그대로)에는 시나리오 값이다. 시험마다 새 브라우저 문맥이라 섞이지 않는다
+  const SAVED_SETTINGS = '__e2e.settings';
+  const savedSettings = (() => {
+    try {
+      const raw = sessionStorage.getItem(SAVED_SETTINGS);
+      return raw ? (JSON.parse(raw) as SettingsDto) : null;
+    } catch {
+      return null;
+    }
+  })();
+  let settings: SettingsDto = savedSettings ?? { ...SETTINGS, ...scenario.settings };
   // 크래시 보고 자동 보내기 유효값(f2 DC-F2.5). 설정 패치가 아니라 resolve_crash_report로만 바뀐다
   let crashReportAuto = scenario.info?.crashReportAuto ?? INFO.crashReportAuto;
   let picked: string | null = scenario.pickFolder ?? null;
@@ -477,6 +488,11 @@ export function install(scenario: Scenario = {}): E2EController {
         // 셸과 같게: 기본 저장 폴더가 실제로 바뀌면 묻기 창 마지막 폴더를 비운다. 같은 패치가 준 값은 남는다(DC-F5.5)
         if (settings.effectiveDownloadFolder !== before && !('lastAskFolder' in patch)) settings.lastAskFolder = null;
       }
+      try {
+        sessionStorage.setItem(SAVED_SETTINGS, JSON.stringify(settings));
+      } catch {
+        // 저장소를 못 쓰는 문맥(갤러리 등)은 새로고침 유지만 없다
+      }
       return settings;
     },
     // 셸과 같게: 저장된 값이 없던 상태의 처음 저장만 사용도 켠다(app.md 구현 중 변경 130)
@@ -603,7 +619,8 @@ export function install(scenario: Scenario = {}): E2EController {
       const ext = extFor(a.qualityId as string);
       const path = `${folder}/${finalName}${ext}`;
       const dup = [...jobs.values()].find((j) => j.output === path && ['queued', 'running', 'pausing', 'paused'].includes(j.status));
-      const over = outputs[fileName];
+      // 폴더를 붙인 열쇠(`{폴더}/{이름}`)가 있으면 그 폴더에서만 그 결과다(f5 묻기 폴더의 재검사), 없으면 이름 열쇠
+      const over = outputs[`${folder}/${fileName}`] ?? outputs[fileName];
       const r: OutputCheck = {
         fileName: finalName,
         path,

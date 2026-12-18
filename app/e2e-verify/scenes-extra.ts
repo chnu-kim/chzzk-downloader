@@ -127,6 +127,9 @@ const liveJob = (id: number, over: Partial<JobDto> = {}) => job(id, { title: `�
 const LONG_TITLE_1 = '아주 긴 제목 - 금요 저녁 방송 신작 게임 첫 플레이 전체 다시보기 모음 오프닝부터 엔딩까지 쉬지 않고 달린 날의 기록 (2부)';
 const LONG_TITLE = `${LONG_TITLE_1} · ${LONG_TITLE_1}`;
 
+/** f5 묻기 창이 돌려줄 합성 폴더(기본 저장 폴더 /e2e/videos와 다르다) */
+const ASK_FOLDER = '/e2e/외장 디스크/다른 폴더';
+
 const DUP: Partial<Scenario> = { jobs: [job(1, { title: R.meta.title, status: 'queued', output: `/e2e/videos/${R.suggestedFileName}.mp4` })] };
 
 export const EXTRA_SCENES: VScene[] = [
@@ -509,5 +512,34 @@ export const EXTRA_SCENES: VScene[] = [
       else await app.page.keyboard.press('Escape');
     },
     ready: (p) => p.getByRole('article', { name: new RegExp(LONG_TITLE.slice(0, 10)) }),
+  },
+  // ── f5 F5-M2(DC-F5.1·F5.2·F5.7, 사양 features.md §8.3 settings-ask-folder·card-ask-stopped) ──
+  {
+    id: '설정(받을 때마다 저장 폴더 묻기 켬)',
+    slug: 'x-settings-ask-folder',
+    ref: 'DC-F5.7',
+    scenario: () => ({ auth: SIGNED_IN, settings: { askDownloadFolder: true } }),
+    drive: openSettings,
+    ready: (p) => p.getByRole('switch', { name: t('settings.askFolder') }),
+  },
+  // 묻기로 다른 폴더를 골랐는데 그 폴더에 같은 이름 파일이 있다 → 등록하지 않고 멈춘 카드(충돌 안내 + "이번 한 건만" caption)
+  {
+    id: '카드(묻기 뒤 멈춤: 다른 폴더에 같은 이름 파일)',
+    slug: 'x-card-ask-stopped',
+    ref: 'DC-F5.1·F5.2',
+    scenario: () => ({
+      auth: SIGNED_IN,
+      resolve: { [R.url]: R },
+      settings: { askDownloadFolder: true },
+      pickFolder: ASK_FOLDER,
+      outputs: { [`${ASK_FOLDER}/${R.suggestedFileName}`]: { exists: true, freeFileName: `${R.suggestedFileName} (1)` } },
+    }),
+    drive: async (app, env) => {
+      await loadCard(app, R.url);
+      await env.tick?.(CHECK_DEBOUNCE_MS + 50);
+      await btn(app.page, t('card.download')).click();
+      await env.tick?.(CHECK_DEBOUNCE_MS + 50);
+    },
+    ready: (p) => p.getByText(t('card.askFolder.once'), { exact: true }),
   },
 ];

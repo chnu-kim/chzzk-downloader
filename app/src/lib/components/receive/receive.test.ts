@@ -2230,3 +2230,252 @@ describe('카드 오류 알림의 동작(리뷰 M3)', () => {
     expect(vi.mocked(api.resolve).mock.lastCall?.[0]).toBe(vi.mocked(api.resolve).mock.calls[0][0]);
   });
 });
+
+// f5 받을 때마다 저장 폴더 묻기(features.md §F5 (4) AC-F5-01~04·08·09, DC-F5.1·F5.2·F5.5·F5.6)
+describe('f5 받을 때마다 저장 폴더 묻기', () => {
+  const DEFAULT = settingsDto.effectiveDownloadFolder;
+  const ASK = '/Volumes/외장/영상';
+  /** 폴더별 검사 결과(없는 폴더는 충돌 없음). 기본 폴더 요청은 folder null이다 */
+  function checkByFolder(map: Record<string, Partial<OutputCheck>>) {
+    vi.mocked(api.checkOutput).mockImplementation(async (req) => check(map[req.folder ?? DEFAULT] ?? {}));
+  }
+  function ask(over: Partial<SettingsDto> = {}) {
+    const dto = { ...settingsDto, askDownloadFolder: true, ...over };
+    settings.dto = dto;
+    vi.mocked(api.getSettings).mockResolvedValue(dto);
+  }
+  const caption = () => screen.queryByText(t('card.askFolder.once'));
+  const radio = (label: string) => screen.getByRole('radio', { name: label });
+  /** 등록 0을 확인하려고 비동기 꼬리(재검사 디바운스)까지 흘려보낸다 */
+  const settle = () => new Promise((r) => setTimeout(r, CHECK_DEBOUNCE_MS + 30));
+
+  beforeEach(() => {
+    vi.mocked(api.updateSettings).mockImplementation(async (p) => ({ ...(settings.dto as SettingsDto), ...p }) as SettingsDto);
+  });
+
+  it('AC-F5-01 켜짐이면 [받기]가 폴더 창을 한 번 열고(묻기 제목), 꺼짐이면 열지 않는다', async () => {
+    const user = await openCard();
+    await user.click(await downloadButton());
+    expect(api.pickFolder).not.toHaveBeenCalled();
+    expect(api.enqueue).toHaveBeenCalledOnce();
+  });
+
+  it('AC-F5-01 켜짐: 폴더 창 1회, 제목은 pickFolder.askTitle', async () => {
+    ask();
+    vi.mocked(api.pickFolder).mockResolvedValue(null);
+    const user = await openCard();
+    await user.click(await downloadButton());
+    expect(api.pickFolder).toHaveBeenCalledOnce();
+    expect(vi.mocked(api.pickFolder).mock.calls[0][1]).toBe(t('pickFolder.askTitle'));
+    expect(api.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('AC-F5-01 Mod+Enter도 같은 묻기를 거친다', async () => {
+    ask();
+    vi.mocked(api.pickFolder).mockResolvedValue(null);
+    const user = await openCard();
+    await downloadButton();
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    expect(api.pickFolder).toHaveBeenCalledOnce();
+  });
+
+  for (const [name, over] of [
+    ['조건이 다른 받다 만 파일(partial sameJob false)', { partial: { bytes: 10, sameJob: false, recording: false } }],
+    ['같은 이름 파일(exists)', { exists: true, freeFileName: '[251003] 채널이름 - 금요 노가리 방송 (1)' }],
+    ['다른 정리된 이름(fileName)', { fileName: '[251003] 채널이름 - 금요 노가리' }],
+  ] as const) {
+    it(`AC-F5-02 다른 폴더에 ${name}: 등록 0, 카드에 멈추고 새 폴더 안내를 보인다`, async () => {
+      ask();
+      checkByFolder({ [ASK]: over as Partial<OutputCheck> });
+      vi.mocked(api.pickFolder).mockResolvedValue(ASK);
+      const user = await openCard();
+      await user.click(await downloadButton());
+      expect(await screen.findByText(ASK)).toBeInTheDocument();
+      expect(caption()).toBeInTheDocument();
+      await settle();
+      expect(api.enqueue).not.toHaveBeenCalled();
+      expect(vi.mocked(api.checkOutput).mock.calls.some(([a]) => a.folder === ASK)).toBe(true);
+    });
+  }
+
+  it('AC-F5-02 멈추면 선택(choices)이 기본값으로 돌아간다', async () => {
+    ask();
+    const exists = { exists: true, freeFileName: '[251003] 채널이름 - 금요 노가리 방송 (1)' };
+    checkByFolder({ [DEFAULT]: exists, [ASK]: exists });
+    vi.mocked(api.pickFolder).mockResolvedValue(ASK);
+    const user = await openCard();
+    await user.click(await screen.findByRole('radio', { name: t('conflict.overwrite') }));
+    expect(radio(t('conflict.overwrite'))).toBeChecked();
+    await user.click(await downloadButton());
+    await waitFor(() => expect(caption()).toBeInTheDocument());
+    expect(radio(t('conflict.number'))).toBeChecked();
+    expect(api.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('AC-F5-02 다른 폴더에 충돌·이름 변경이 없으면 그 폴더로 한 번 등록한다(이름은 카드 칸)', async () => {
+    ask();
+    vi.mocked(api.pickFolder).mockResolvedValue(ASK);
+    const user = await openCard();
+    await user.click(await downloadButton());
+    await waitFor(() => expect(api.enqueue).toHaveBeenCalledOnce());
+    expect(vi.mocked(api.enqueue).mock.calls[0][0]).toMatchObject({ folder: ASK, fileName: check().fileName, onExisting: 'skip' });
+  });
+
+  it('AC-F5-03 D7은 같은 폴더 + 덮어쓰기일 때만 연다', async () => {
+    ask();
+    const exists = { exists: true, freeFileName: '[251003] 채널이름 - 금요 노가리 방송 (1)' };
+    checkByFolder({ [DEFAULT]: exists });
+    vi.mocked(api.pickFolder).mockResolvedValue(DEFAULT);
+    const user = await openCard();
+    await user.click(await screen.findByRole('radio', { name: t('conflict.overwrite') }));
+    await user.click(await downloadButton());
+    expect(await screen.findByRole('dialog', { name: t('dialog.overwrite.title', { name: `${check().fileName}.mp4` }) })).toBeInTheDocument();
+    expect(api.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('AC-F5-03 다른 폴더(충돌 없음)는 덮어쓰기를 골라 두었어도 D7 없이 등록한다', async () => {
+    ask();
+    checkByFolder({ [DEFAULT]: { exists: true, freeFileName: '[251003] 채널이름 - 금요 노가리 방송 (1)' } });
+    vi.mocked(api.pickFolder).mockResolvedValue(ASK);
+    const user = await openCard();
+    await user.click(await screen.findByRole('radio', { name: t('conflict.overwrite') }));
+    // 묻기 전 이름(덮어쓰기 = 원래 이름)과 새 폴더 이름이 같아 멈추지 않는다
+    await user.click(await downloadButton());
+    await waitFor(() => expect(api.enqueue).toHaveBeenCalledOnce());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(vi.mocked(api.enqueue).mock.calls[0][0]).toMatchObject({ folder: ASK, onExisting: 'skip' });
+  });
+
+  it('AC-F5-04 고른 폴더는 기본 저장 폴더를 바꾸지 않는다(패치는 마지막 폴더만)', async () => {
+    ask();
+    vi.mocked(api.pickFolder).mockResolvedValue(ASK);
+    const user = await openCard();
+    await user.click(await downloadButton());
+    await waitFor(() => expect(api.enqueue).toHaveBeenCalledOnce());
+    const patches = vi.mocked(api.updateSettings).mock.calls.map(([p]) => p);
+    expect(patches).toContainEqual({ lastAskFolder: ASK });
+    expect(patches.every((p) => !('downloadFolder' in p))).toBe(true);
+  });
+
+  it('AC-F5-04 caption: 같은 폴더면 없음, 다른 폴더에서 멈추면 있음, 멈춘 폴더가 기본 저장 폴더면 없음', async () => {
+    ask();
+    const exists = { exists: true, freeFileName: '[251003] 채널이름 - 금요 노가리 방송 (1)' };
+    checkByFolder({ [ASK]: exists, [DEFAULT]: { fileName: '다른 이름' } });
+    // ① 묻기 전(카드 폴더 = 기본): caption 없음. 같은 폴더를 고르는 경우는 아래 시험(등록돼 카드가 닫힌다)
+    const user = await openCard();
+    await downloadButton();
+    expect(caption()).toBeNull();
+    // ② 다른 폴더에서 멈춤: caption
+    vi.mocked(api.pickFolder).mockResolvedValueOnce(ASK);
+    await user.click(await downloadButton());
+    await waitFor(() => expect(caption()).toBeInTheDocument());
+    const help = caption() as HTMLElement;
+    expect(help.closest('.fieldrow')).toHaveTextContent(ASK);
+    // ③ 다시 물어 기본 저장 폴더를 골랐는데(카드 폴더 ASK와 다름) 이름이 달라 멈춤: 기본과 같으니 caption 없음
+    vi.mocked(api.pickFolder).mockResolvedValueOnce(DEFAULT);
+    await user.click(await downloadButton());
+    await waitFor(() => expect(screen.getByText(DEFAULT)).toBeInTheDocument());
+    await settle();
+    expect(caption()).toBeNull();
+    expect(api.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('AC-F5-04 같은 폴더를 고르면 지금처럼 등록하고 caption은 없다', async () => {
+    ask();
+    vi.mocked(api.pickFolder).mockResolvedValue(DEFAULT);
+    const user = await openCard();
+    await user.click(await downloadButton());
+    await waitFor(() => expect(api.enqueue).toHaveBeenCalledOnce());
+    expect(vi.mocked(api.enqueue).mock.calls[0][0]).toMatchObject({ folder: null });
+    expect(caption()).toBeNull();
+  });
+
+  it('AC-F5-08 시작 폴더 (다): 마지막 폴더가 없으면 기본 저장 폴더', async () => {
+    ask();
+    vi.mocked(api.pickFolder).mockResolvedValue(null);
+    const user = await openCard();
+    await user.click(await downloadButton());
+    expect(vi.mocked(api.pickFolder).mock.lastCall?.[0]).toBe(DEFAULT);
+  });
+
+  it('AC-F5-08 시작 폴더 (나): 묻기 창 마지막 폴더', async () => {
+    ask({ lastAskFolder: '/Volumes/지난번' });
+    vi.mocked(api.pickFolder).mockResolvedValue(null);
+    const user = await openCard();
+    await user.click(await downloadButton());
+    expect(vi.mocked(api.pickFolder).mock.lastCall?.[0]).toBe('/Volumes/지난번');
+  });
+
+  it('AC-F5-08 시작 폴더 (가): 멈춘 카드에서 다시 [받기]면 이 카드에서 방금 고른 폴더(마지막 폴더보다 먼저)', async () => {
+    ask({ lastAskFolder: '/Volumes/지난번' });
+    checkByFolder({ [ASK]: { partial: { bytes: 10, sameJob: false, recording: false } } });
+    vi.mocked(api.pickFolder).mockResolvedValueOnce(ASK);
+    const user = await openCard();
+    await user.click(await downloadButton());
+    await waitFor(() => expect(caption()).toBeInTheDocument());
+    // 고른 폴더를 마지막 폴더로 저장했다(다음 카드의 (나))
+    expect(api.updateSettings).toHaveBeenCalledWith({ lastAskFolder: ASK });
+    // (가)와 (나)를 가르려고 마지막 폴더를 다른 값으로 되돌려 둔다
+    settings.dto = { ...(settings.dto as SettingsDto), lastAskFolder: '/Volumes/지난번' };
+    vi.mocked(api.pickFolder).mockResolvedValueOnce(null);
+    await user.click(await downloadButton());
+    expect(vi.mocked(api.pickFolder).mock.lastCall?.[0]).toBe(ASK);
+  });
+
+  it('AC-F5-09 창이 열린 동안 [받기]는 aria-busy이고 두 번 눌러도 창은 한 번, 취소 뒤 포커스는 [받기]', async () => {
+    ask();
+    let answer: (v: string | null) => void = () => {};
+    vi.mocked(api.pickFolder).mockImplementation(() => new Promise((r) => (answer = r)));
+    const user = await openCard();
+    const btn = await downloadButton();
+    await user.click(btn);
+    expect(btn).toHaveAttribute('aria-busy', 'true');
+    await user.click(btn);
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    expect(api.pickFolder).toHaveBeenCalledOnce();
+    btn.blur();
+    answer(null);
+    await waitFor(() => expect(btn).not.toHaveAttribute('aria-busy'));
+    await waitFor(() => expect(document.activeElement).toBe(btn));
+    expect(api.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('AC-F5-09 멈춘 뒤 포커스는 [받기]', async () => {
+    ask();
+    checkByFolder({ [ASK]: { exists: true, freeFileName: '[251003] 채널이름 - 금요 노가리 방송 (1)' } });
+    let answer: (v: string | null) => void = () => {};
+    vi.mocked(api.pickFolder).mockImplementation(() => new Promise((r) => (answer = r)));
+    const user = await openCard();
+    const btn = await downloadButton();
+    await user.click(btn);
+    btn.blur();
+    answer(ASK);
+    await waitFor(() => expect(caption()).toBeInTheDocument());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: downloadName() })));
+  });
+
+  it('사양 보충 S-7 폴더 창을 열지 못하면 카드 [변경…]과 같은 오류 알림이고 등록 0', async () => {
+    ask();
+    vi.mocked(api.pickFolder).mockRejectedValue(appError('io'));
+    const user = await openCard();
+    await user.click(await downloadButton());
+    const title = errorCopy(appError('io'), { place: 'resolve', cookiesEnabled: false }).title;
+    expect(await screen.findByText(title)).toBeInTheDocument();
+    expect(api.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('새 폴더 재검사가 실패하면 그 오류를 보이고 등록 0', async () => {
+    ask();
+    vi.mocked(api.checkOutput).mockImplementation(async (req) => {
+      if (req.folder === ASK) throw appError('io');
+      return check();
+    });
+    vi.mocked(api.pickFolder).mockResolvedValue(ASK);
+    const user = await openCard();
+    await user.click(await downloadButton());
+    const title = errorCopy(appError('io'), { place: 'resolve', cookiesEnabled: false }).title;
+    expect(await screen.findByText(title)).toBeInTheDocument();
+    await settle();
+    expect(api.enqueue).not.toHaveBeenCalled();
+  });
+});

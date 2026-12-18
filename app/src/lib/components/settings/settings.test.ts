@@ -148,6 +148,23 @@ async function openCookies(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('설정: 즉시 저장', () => {
+  // f5 AC-F5-11(DC-F5.7): 저장 위치 절의 기본 저장 폴더 행 바로 아래, 기본 꺼짐, 도움말이 설명으로 이어진다
+  it('f5 받을 때마다 묻기 스위치: 기본 저장 폴더 행 바로 아래, 기본 꺼짐, 켜면 askDownloadFolder 패치(기본 폴더 불변)', async () => {
+    const user = userEvent.setup();
+    render(SettingsView);
+    const sw = screen.getByRole('switch', { name: t('settings.askFolder') });
+    expect(sw).toHaveAttribute('aria-checked', 'false');
+    expect(sw).toHaveAccessibleDescription(t('settings.askFolder.help'));
+    const row = sw.closest('.row') as HTMLElement;
+    const prev = row.previousElementSibling as HTMLElement;
+    expect(prev.querySelector('.row-label')).toHaveTextContent(t('settings.defaultFolder'));
+    // 같은 절(저장 위치) 안이다(섹션 이름 유지, DC-F5.7)
+    expect(row.closest('.settings-section')?.querySelector('h2')).toHaveTextContent(t('settings.storage'));
+    await user.click(sw);
+    expect(api.updateSettings).toHaveBeenLastCalledWith({ askDownloadFolder: true });
+    expect(vi.mocked(api.updateSettings).mock.calls.every(([p]) => !('downloadFolder' in p))).toBe(true);
+  });
+
   it('동시에 받는 영상 수·연결 수·자동 이어받기를 바꾸면 바로 저장한다', async () => {
     const user = userEvent.setup();
     render(SettingsView);
@@ -907,7 +924,8 @@ describe('설정: 불러오는 중 자리 표시', () => {
     const { container } = render(SettingsView);
     // 지연 표시(LOADER_DELAY_MS) 뒤에 나타난다
     await waitFor(() => expect(container.querySelectorAll('.skeleton-select')).toHaveLength(4));
-    expect(container.querySelectorAll('.skeleton-switch')).toHaveLength(3);
+    // 스위치 넷: 받을 때마다 묻기(저장 위치, f5) + 받기 절 셋
+    expect(container.querySelectorAll('.skeleton-switch')).toHaveLength(4);
     // 고르는 칸 자리 표시는 같은 선택지의 꺼진 Select를 숨겨 그려 폭을 잡는다(M4 리뷰 D4: 네이티브 내용 폭·테두리까지 같다)
     const ghosts = [...container.querySelectorAll('.skeleton-select')].map((sk) => sk.querySelector<HTMLSelectElement>('.skeleton-ghost select')!);
     expect(ghosts.map((g) => [...g.options].map((o) => o.text))).toEqual([
@@ -922,7 +940,7 @@ describe('설정: 불러오는 중 자리 표시', () => {
     }
     // Windows는 스위치 왼쪽 상태 글자 칸까지 자리를 잡는다(글자는 숨김)
     const reserved = container.querySelectorAll('.switch-field .skeleton-switch');
-    expect(reserved).toHaveLength(os === 'windows' ? 3 : 0);
+    expect(reserved).toHaveLength(os === 'windows' ? 4 : 0);
     // 파일 이름 규칙 = 전폭 입력 + 예시 줄
     const tpl = container.querySelector('.template-pending')!;
     expect(tpl.querySelector('.row-stack .skeleton-control')).not.toBeNull();
@@ -942,7 +960,7 @@ describe('설정: 불러오는 중 자리 표시', () => {
     settings.dto = { ...base };
     await waitFor(() => expect(container.querySelectorAll('[aria-busy="true"]')).toHaveLength(0));
     expect(container.querySelectorAll('.skeleton')).toHaveLength(0);
-    expect(screen.getAllByRole('switch')).toHaveLength(3);
+    expect(screen.getAllByRole('switch')).toHaveLength(4);
   });
 
   // M4 리뷰 D5: 읽기가 실패해 끝나면 불러오는 중이 아니다. aria-busy·자리 표시가 풀리고, 설정 화면에 다시 들어오면 다시 읽는다
@@ -961,7 +979,7 @@ describe('설정: 불러오는 중 자리 표시', () => {
     expect(surfaceOf(t('card.download'))).toHaveAttribute('aria-busy', 'true');
     answer({ ...base });
     await waitFor(() => expect(container.querySelectorAll('[aria-busy="true"]')).toHaveLength(0));
-    expect(screen.getAllByRole('switch')).toHaveLength(3);
+    expect(screen.getAllByRole('switch')).toHaveLength(4);
   });
 
   it('다시 읽기도 실패하면 바쁨이 남지 않고 자리 표시도 그리지 않는다', async () => {

@@ -645,6 +645,7 @@
 | (신설, D70) `a11y.jobProgress` | — | `a11y.jobProgress` **‘{title}’: {status}, {percent}퍼센트** | §10 |
 | (신설, D70) 알림 낭독 | — | `a11y.noticeAction` **{message}. ‘{action}’ 버튼이 있어요** / `a11y.noticeUndo` **{message}. {shortcut} 키로 되돌릴 수 있어요** / `a11y.undone` **되돌렸어요** | §10, ADR-0033 |
 | (신설, D70) `platform.mac.undo`·`platform.other.undo` | — | **⌘Z** / **Ctrl+Z**(`a11y.noticeUndo`의 `{shortcut}`) | DC9 |
+| (신설, f5 F5-M2) 받을 때마다 저장 폴더 묻기 | — | `settings.askFolder` **다운로드할 때마다 저장 폴더 묻기** / `settings.askFolder.help` **카드에서 다운로드를 누를 때만 물어요. 고른 폴더는 그 다운로드에만 쓰고 기본 저장 폴더는 바뀌지 않아요.** / `pickFolder.askTitle` **저장 폴더 고르기**(묻기 폴더 창 제목, macOS는 안내 글) / `card.askFolder.once` **이번 다운로드만 이 폴더에 저장해요.**(묻기로 고른 폴더를 든 채 멈춘 카드, 그 폴더 ≠ 기본 저장 폴더일 때 폴더 줄 아래) | `patterns.md` §6.5·§14.4, `platform.md` §16, UI 개편 문구표 C-f5-1~4 |
 | 지운 키(단계 (c)) | `url.hintExample` `conflict.partial` `list.empty.body` `job.word.*` `job.phase.resolving`·`finalizing` `job.pausedNoBytes` `job.interruptedNoBytes` `job.interrupted` `job.skipped` `job.skippedMeanwhile` `action.openFolder` `auth.offline.badge` `account.lastVerified` `auth.logout` `update.later` `card.close` `card.cancel` `filename.ext` | 새 키로 옮기고 참조가 사라져 지웠다(`design-copy` DC11) | 위 행들 |
 
 ### 15.2 `errors.ts`(코드별 L0, L1)

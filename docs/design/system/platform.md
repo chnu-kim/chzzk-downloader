@@ -431,6 +431,15 @@ app.md 52행 "작업 표시줄 진행률은 없다"를 바꾸는 결정이다(ap
 | `remove_stale_temps`는 NFD로 나열된 이름도 찾는다 | macOS FAT32·exFAT는 `listdir`가 NFD(E4), 현재 바이트 비교(X5). 이 함수가 `read_dir`하는 폴더가 TCC 보호 폴더면 동의 창을 일으킨다(C2·C3) | `rust`(가짜 `read_dir` NFD 주입) |
 | `io` 오류를 원인별로 나눈다: `EACCES`/5, `EROFS`/19, `ENOENT`·`EIO`/21·3(`volumeGone`), `ENAMETOOLONG`/206, `EFBIG`/223, `ENOSPC`/39·112 | Chromium 분류 선례(B12), 현재 모두 "권한 확인"(X12) | `rust`(매핑 표 테스트, 기존 `is_disk_full` 옆) |
 
+### 16.3a 받을 때마다 묻는 폴더 창(f5)
+
+| 규칙 | 근거 | 강제 |
+|---|---|---|
+| 폴더만 묻는다(`pick_folder` 재사용, OS 저장 창 아님). 이름은 카드 칸 그대로 | DC-F5.3, §16.3(이름 규칙은 앱이 정한다) | `tauri` `ipc.rs` `every_command_is_wired` |
+| 창의 부모 = 호출한 앱 창: Windows는 앱 창을 막는 모달, macOS는 창에 붙은 시트(제목 `pickFolder.askTitle`은 시트의 안내 글 `setMessage`), Linux(GTK)는 부모 위 모달이라 다시 누를 수 없다. 웹뷰 쪽은 창이 열린 동안 카드가 바쁨이라 OS와 무관하게 이중 입력 0 | DC-F5.6, rfd 0.17.2 `panel_ffi.rs`(macOS)·gtk 제목줄 | `frontend`(이중 입력), `[VM-4]`·`[R-4]` 실기 |
+| 시작 폴더(`initial`)가 지금 없는 폴더면(지운 폴더·빠진 외장 디스크) 셸이 기본 저장 폴더로 연다. 확인은 창 스레드(`spawn_blocking`) 안에서 한다 | DC-F5.5, rfd가 잘못된 경로를 조용히 무시 | `rust`(`folder_dialog_start`) |
+| macOS 보호 폴더(다운로드·문서·데스크탑·외장)를 고르면 §16.5처럼 TCC 동의 창이 뜰 수 있다 | §16.5 | `[R-4]` |
+
 ### 16.4 경로 표시
 
 | 규칙 | 값 | 근거 | 강제 |

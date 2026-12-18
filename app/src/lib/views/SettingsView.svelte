@@ -123,6 +123,23 @@
         </Button>
       {/snippet}
     </SettingsRow>
+    <!-- f5(DC-F5.7): 기본 저장 폴더 행 바로 아래, 기본 꺼짐. 도움말이 묻지 않는 경로와 "기본은 바뀌지 않음"을 말한다 -->
+    {#key settings.revision}
+      <SettingsRow label={t('settings.askFolder')} help={t('settings.askFolder.help')}>
+        {#snippet control({ labelId, helpId })}
+          {#if dto}
+            <Switch
+              value={dto.askDownloadFolder}
+              labelledby={labelId}
+              aria-describedby={helpId}
+              onchange={(on) => save({ askDownloadFolder: on })}
+            />
+          {:else}
+            {@render pendingSwitch()}
+          {/if}
+        {/snippet}
+      </SettingsRow>
+    {/key}
   </SettingsSection>
 
   <SettingsSection title={t('card.download')} {busy}>

@@ -203,3 +203,61 @@ test('T18.7 x-resolve-error-auth: 주소 칸 aria-invalid 없음·aria-described
   // 상태 칸은 주소 칸 바로 아래 한 자리(DC-29)다: 오류 알림을 품는다
   await expect(slot.getByRole('alert').or(slot.getByRole('status')).first()).toBeVisible();
 });
+
+/** 칸(들)의 아랫변 중 가장 아래 → 오류 글(Notice) 윗변. 칸 둘이 한 행이면 행 아래에서 잰다(사양 모순 절 1) */
+async function gapBelow(fields: Locator[], notice: Locator) {
+  const bottoms = await Promise.all(fields.map((f) => f.evaluate((e) => (e.parentElement?.classList.contains('field-wrap') ? e.parentElement : e).getBoundingClientRect().bottom)));
+  const top = await notice.evaluate((e) => e.getBoundingClientRect().top);
+  const space8 = await notice.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--space-8')));
+  return { gap: top - Math.max(...bottoms), space8 };
+}
+
+test.describe('T18.5 오류 글 간격: 칸 아랫변 → 오류 글 윗변 ≤ --space-8(M4b 리뷰 D3)', () => {
+  test('쿠키 칸 둘 다 필요: NID_SES 칸 아래 오류 글', async ({ app }) => {
+    await app.open({});
+    await app.page.getByRole('button', { name: t('header.settings'), exact: true }).click();
+    await app.page.locator('summary', { hasText: t('settings.advanced') }).click();
+    await app.page.getByLabel('NID_AUT', { exact: true }).fill('합성값');
+    await app.page.getByRole('button', { name: t('common.save'), exact: true }).last().click();
+    const notice = app.page.locator('#cookie-missing');
+    await expect(notice).toBeVisible();
+    const g = await gapBelow([app.page.getByLabel('NID_SES', { exact: true })], notice);
+    expect(g.space8).toBe(8);
+    expect(g.gap).toBeGreaterThanOrEqual(0);
+    expect(g.gap).toBeLessThanOrEqual(g.space8);
+  });
+
+  test('파일 이름 규칙: 칸 아래 오류 글', async ({ app }) => {
+    await app.open({});
+    await app.page.getByRole('button', { name: t('header.settings'), exact: true }).click();
+    const field = app.page.getByRole('textbox', { name: t('settings.fileNameTemplate') });
+    await field.fill('{foo}');
+    await app.page.getByRole('button', { name: t('common.save'), exact: true }).first().click();
+    await expect(field).toHaveAttribute('aria-invalid', 'true');
+    // 오류 글 = 칸의 aria-describedby 첫 id(알림 상자 .notice의 윗변에서 잰다. role=alert는 안쪽 글 상자라 패딩만큼 아래다)
+    const errorId = (await field.getAttribute('aria-describedby'))!.split(' ')[0];
+    const notice = app.page.locator(`[id="${errorId}"]`);
+    await expect(notice).toHaveClass(/(^|\s)notice(\s|$)/);
+    await expect(notice).toContainText(t('settings.fileNameTemplate.error.unknown', { token: '{foo}' }));
+    const g = await gapBelow([field], notice);
+    expect(g.gap).toBeGreaterThanOrEqual(0);
+    expect(g.gap).toBeLessThanOrEqual(g.space8);
+  });
+
+  test('구간 칸: 칸 행 아래 오류 글', async ({ app }) => {
+    const R = resolved();
+    await app.open({ resolve: { [R.url]: R } });
+    await load(app, R.url);
+    await app.page.getByRole('button', { name: t('range.edit.label') }).click();
+    const dialog = app.page.getByRole('dialog', { name: t('rangeEditor.title') });
+    await dialog.waitFor();
+    const start = dialog.getByRole('textbox', { name: t('range.start') });
+    const end = dialog.getByRole('textbox', { name: t('range.end') });
+    await start.fill('열시');
+    await dialog.getByRole('button', { name: new RegExp(t('rangeEditor.apply.label')) }).click();
+    await expect(start).toHaveAttribute('aria-invalid', 'true');
+    const g = await gapBelow([start, end], dialog.locator('.range-error .notice'));
+    expect(g.gap).toBeGreaterThanOrEqual(0);
+    expect(g.gap).toBeLessThanOrEqual(g.space8);
+  });
+});

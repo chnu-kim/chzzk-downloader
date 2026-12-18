@@ -807,6 +807,10 @@ describe('설정: 파일 이름 규칙', () => {
     expect(field()).toHaveFocus();
     // 입력은 지우지 않는다
     expect(field()).toHaveValue('{foo}');
+    // 오류 글은 칸 바로 다음, [저장]보다 앞이다(DC-18 ①: 단추 줄 아래가 아니라 칸 바로 아래, M4b 리뷰 D3)
+    const follows = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    expect(follows(field(), alert)).toBe(true);
+    expect(follows(alert, saveButton()!)).toBe(true);
 
     // 다시 고치기 시작하면 오류가 걷힌다
     await user.paste('x');

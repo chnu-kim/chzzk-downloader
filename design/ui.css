@@ -1693,10 +1693,9 @@
   .field[aria-invalid="true"] {
     padding-inline: calc(var(--space-8) - 1px);
   }
-  .select[aria-invalid="true"] {
-    padding-inline-start: calc(var(--space-8) - 1px);
-  }
-  /* 겉 상자(SecretField): 글자 앞 여백은 안 입력칸이 갖는다(겉 상자 시작 여백 0) */
+  /* Select는 시작 여백만(끝은 펼침 화살표 자리). 겉 상자(SecretField)는 글자 앞 여백을 안 입력칸이 갖는다(겉 상자 시작 여백 0).
+     한 규칙으로 묶는다: 허용 목록 항목 하나가 위반 한 줄에만 맞게(scripts/design/allow.json) */
+  .select[aria-invalid="true"],
   .field-wrap > input[aria-invalid="true"] {
     padding-inline-start: calc(var(--space-8) - 1px);
   }

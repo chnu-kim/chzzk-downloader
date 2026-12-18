@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clipGraphemes } from '../format/display';
 import type { JobDto, JobEvent } from '../bindings';
 import { err, job, liveProg, prog, signedInAs } from '../../test/jobFixtures';
 import { errorCopy } from '../copy/errors';
@@ -193,6 +194,21 @@ describe('JobsStore 구독', () => {
       ui.windowFocused = true;
       await finishOne();
       expect(toasts.items.map((i) => i.message)).toEqual([t('toast.completed', { title: '금요 방송' })]);
+    });
+
+    it('M9 리뷰 D6: 긴 제목은 40자소로 잘라 본문이 60자소를 넘지 않는다(DC-62, toast.removed와 같은 방식)', async () => {
+      ui.view = 'settings';
+      ui.windowFocused = true;
+      const long = '가'.repeat(70);
+      const s = new JobsStore();
+      const b = begin(s);
+      b.snapshot([job(2, { status: 'running' })]);
+      await b.started;
+      b.send({ type: 'status', job: job(2, { status: 'completed', title: long }) });
+      const msg = toasts.items[0]?.message ?? '';
+      expect(msg).toBe(t('toast.completed', { title: clipGraphemes(long, 40) }));
+      expect(msg).not.toContain('가'.repeat(41));
+      expect([...new Intl.Segmenter('ko', { granularity: 'grapheme' }).segment(msg)].length).toBeLessThanOrEqual(60);
     });
 
     it('홈 → 토스트 없이 행 상태만(라이브 영역이 한 줄 읽는다)', async () => {

@@ -230,7 +230,8 @@ export class JobsStore {
     // 1차 표시는 행 상태이고(토스트는 토스트 store가 상주 영역으로 읽는다, ADR-0033), 토스트는 홈이 아닌 화면에서 창이 활성일 때만이다. 창이 비활성이면 OS 알림이 알린다
     // (Rust `should_notify`). 홈에서는 토스트가 없는 대신 라이브 영역이 한 줄 읽는다(patterns.md §1.1-1).
     if (job.status === 'completed' && prev?.status !== 'completed') {
-      if (ui.view !== 'home' && ui.windowFocused) toasts.push(t('toast.completed', { title: job.title }), 'success');
+      // 제목은 40자소로 자른다(DC-62 본문 상한 60자소, toast.removed와 같은 방식. M9 리뷰 D6)
+      if (ui.view !== 'home' && ui.windowFocused) toasts.push(t('toast.completed', { title: clipGraphemes(job.title, TOAST_TITLE_GRAPHEMES) }), 'success');
       else announcer.say(t('a11y.jobStatus', { title: job.title, status: t('job.status.completed') }));
       return;
     }

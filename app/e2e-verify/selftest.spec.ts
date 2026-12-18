@@ -791,11 +791,12 @@ test('줄 제한 제목: 크게에서 line-clamp로 잘린 .recent-title·.video
 });
 
 // ───────── UI 개편 M9: 토스트 자리·묶음(T60.20)·대화상자 하나·뷰포트 안(T73.4·T73.5) ─────────
-const toastPage = (o: { bandBottom: number; closeSecondRow: boolean; offCenter?: boolean }) => `
+const toastPage = (o: { bandBottom: number; closeSecondRow: boolean; offCenter?: boolean; scrollBand?: boolean; footer?: boolean }) => `
   <header class="toolbar" style="position:fixed;top:0;left:0;right:0;height:56px;background:#eee">툴바</header>
+  ${o.footer ? '<div class="main" style="position:fixed;left:0;right:0;bottom:0;height:60px;overflow:auto"><div class="card-footer" style="position:sticky;bottom:0;height:60px;background:#ddd">받기</div></div>' : ''}
   <div class="toaster" style="position:fixed;left:0;right:0;bottom:${o.bandBottom}px">
     <div class="col" style="max-width:600px;margin:0 auto;padding:0 16px">
-      <div class="toast-band" style="display:flex;flex-direction:column;gap:16px">
+      <div class="toast-band" style="display:flex;flex-direction:column;gap:16px;${o.scrollBand ? 'overflow-y:auto' : ''}">
         <div class="notice notice-toast" style="padding:12px;background:#fff;border:1px solid #888;${o.offCenter ? 'margin-left:40px;' : ''}display:${o.closeSecondRow ? 'block' : 'flex'};gap:8px">
           <span class="notice-text" style="flex:1">항목을 목록에서 지웠어요</span><button class="notice-close" style="width:32px;height:32px;${o.closeSecondRow ? 'display:block' : ''}">✕</button>
         </div>
@@ -816,6 +817,15 @@ test('토스트: 툴바를 덮는 묶음·[✕] 둘째 줄·열 가운데를 벗
   const good = await run2(page, toastPage({ bandBottom: 12, closeSecondRow: false }), tcss);
   expect(good.findings.filter((f) => f.check === 'toast')).toEqual([]);
   expect(good.examined['toast-geometry']).toBeGreaterThan(0);
+});
+
+test('토스트: 넘치지 않는 묶음의 스크롤 영역(가장자리 잘림)·고정 바닥 줄에 걸친 묶음을 잡고, 바닥 줄 위 쌍둥이는 잡지 않는다(M9 리뷰 D3·D4)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 231 });
+  const bad = await run2(page, toastPage({ bandBottom: 20, closeSecondRow: false, scrollBand: true, footer: true }), tcss);
+  expect(hit(bad, 'toast', 'clip-edge', /toast-band/)).toBe(true);
+  expect(hit(bad, 'toast', 'covers-footer', /toast-band/)).toBe(true);
+  const good = await run2(page, toastPage({ bandBottom: 70, closeSecondRow: false, footer: true }), tcss);
+  expect(good.findings.filter((f) => f.check === 'toast')).toEqual([]);
 });
 
 test('대화상자: aria-modal 둘·뷰포트 밖 상자를 잡고, 하나만 안에 있는 쌍둥이는 잡지 않는다(T73.4·T73.5)', async ({ page }) => {

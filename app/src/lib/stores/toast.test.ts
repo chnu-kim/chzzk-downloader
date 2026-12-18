@@ -228,6 +228,44 @@ describe('쌓기·교체·보류(DC-60)', () => {
     s.clear();
   });
 
+  it('M9 리뷰 D2: 보류된 편집자 빼기(timed) 토스트도 TOAST_MS에 닫혀 회수를 확정한다(danger가 닫히기를 기다리지 않음)', () => {
+    const s = new ToastStore();
+    s.space = { narrow: true, band: 98, limit: 98 };
+    s.measure = () => 64;
+    const closed: string[] = [];
+    const e = s.push('편집자를 뺐어요', 'success', { timed: true, undo: true, action: undoAction(), onclose: (r) => closed.push(r) });
+    vi.advanceTimersByTime(TOAST_MS / 2);
+    const d = s.push('초대 주소를 복사하지 못했어요', 'danger');
+    expect(ids(s.visible)).toEqual([d]);
+    expect(ids(s.queue)).toEqual([e]);
+    expect(closed).toEqual([]);
+    // 남은 절반이 지나면 대기열에서 바로 닫히며 확정(onclose('timeout'))한다. danger는 그대로
+    vi.advanceTimersByTime(TOAST_MS / 2 - 100);
+    expect(closed).toEqual([]);
+    vi.advanceTimersByTime(200);
+    expect(closed).toEqual(['timeout']);
+    expect(ids(s.items)).toEqual([d]);
+    s.clear();
+  });
+
+  it('M9 리뷰 D2: 묶음을 멈춘 동안(hold) 보류에서 돌아온 timed 장은 확정하지 않고, 풀리면 다시 센다', () => {
+    const s = new ToastStore();
+    s.space = { narrow: true, band: 98, limit: 98 };
+    s.measure = () => 64;
+    const closed: string[] = [];
+    const e = s.push('편집자를 뺐어요', 'success', { timed: true, undo: true, action: undoAction(), onclose: (r) => closed.push(r) });
+    const d = s.push('오류', 'danger');
+    s.hold(true);
+    s.dismiss(d);
+    expect(ids(s.visible)).toEqual([e]);
+    vi.advanceTimersByTime(TOAST_MS * 2);
+    expect(closed).toEqual([]);
+    s.hold(false);
+    vi.advanceTimersByTime(TOAST_MS + 100);
+    expect(closed).toEqual(['timeout']);
+    s.clear();
+  });
+
   it('T60.18: 상한이 찬 뒤 danger → 보이는 정보 장이 있으면 그 장 replaced, 없으면 가장 오래 보인 동작 장 보류', () => {
     const s = new ToastStore();
     const closed: string[] = [];

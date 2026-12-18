@@ -1477,6 +1477,8 @@ export function installHelpers2(): void {
   //   toast/close-row      [✕] 위끝 − 장 위끝 ≤ 장 위 안쪽 여백 + 1(둘째 줄로 밀리지 않음)
   //   toast/band           묶음 위끝 − 툴바 아래끝 ≥ --control-h − 1(툴바 아래 한 줄 높이는 비운다)
   //   toast/covers-toolbar 묶음과 툴바(header.toolbar) 겹침 0
+  //   toast/covers-footer  고정(sticky) 카드 바닥 줄이 보이면 묶음 아래끝 ≤ 그 줄 위끝 + 1(T61.3 "바닥 줄 위로", M9 리뷰 D4)
+  //   toast/clip-edge      묶음이 넘치지 않는데 스크롤 영역(overflow ≠ visible)이라 맨 아래 장 테두리·그림자를 자름(M9 리뷰 D3)
   const toastGeometry = (out: Static2Result) => {
     const all = [...document.querySelectorAll('.notice-toast')].filter((t) => shown(t) && !t.closest('[data-leaving], [aria-hidden="true"]'));
     if (!all.length) return;
@@ -1521,6 +1523,23 @@ export function installHelpers2(): void {
       const oy = Math.min(br.bottom, tr.bottom) - Math.max(br.top, tr.top);
       if (ox > 0 && oy > 0) out.findings.push({ check: 'toast', kind: 'covers-toolbar', sc: '1.4.10', selector: sel(band), name: '', value: `묶음 ${Math.round(br.top)}~${Math.round(br.bottom)}가 툴바 ${Math.round(tr.top)}~${Math.round(tr.bottom)}와 겹침` });
       else if (br.top - tr.bottom < ch - 1) out.findings.push({ check: 'toast', kind: 'band', sc: '1.4.10', selector: sel(band), name: '', value: `묶음 위끝 − 툴바 아래끝 ${Math.round(br.top - tr.bottom)} < --control-h ${Math.round(ch)}` });
+    }
+    if (band) {
+      n++;
+      const bcs = getComputedStyle(band);
+      const kids = [...band.children] as HTMLElement[];
+      const content = kids.reduce((s, k) => s + k.offsetHeight, 0) + (parseFloat(bcs.rowGap) || 0) * Math.max(0, kids.length - 1);
+      if (bcs.overflowY !== 'visible' && content <= (band as HTMLElement).clientHeight + 1)
+        out.findings.push({ check: 'toast', kind: 'clip-edge', sc: '1.4.11', selector: sel(band), name: '', value: `넘치지 않는 묶음(내용 ${Math.round(content)} ≤ ${(band as HTMLElement).clientHeight})이 overflow-y ${bcs.overflowY}라 장 가장자리를 자름` });
+      const foot = document.querySelector('.main .card-footer');
+      if (foot && shown(foot) && getComputedStyle(foot).position === 'sticky') {
+        const fr = foot.getBoundingClientRect();
+        const br = band.getBoundingClientRect();
+        const vh = document.documentElement.clientHeight;
+        const ox = Math.min(br.right, fr.right) - Math.max(br.left, fr.left);
+        if (fr.top < vh && fr.bottom > 0 && ox > 0 && br.bottom > fr.top + 1 && br.top < fr.bottom)
+          out.findings.push({ check: 'toast', kind: 'covers-footer', sc: '1.4.10', selector: sel(band), name: '', value: `묶음 아래끝 ${Math.round(br.bottom)}가 고정 바닥 줄 ${Math.round(fr.top)}~${Math.round(fr.bottom)}에 걸침` });
+      }
     }
     out.examined['toast-geometry'] = n;
   };

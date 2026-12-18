@@ -563,6 +563,8 @@ describe('Toast', () => {
 describe('Toaster', () => {
   afterEach(() => {
     toasts.clear();
+    toasts.space = null;
+    toasts.measure = null;
   });
 
   it('되돌리기 토스트 둘이 보이면 Z 키 aria-keyshortcuts 요소는 가장 최근 [되돌리기] 하나다(T08.9 둘째 단계, T60.6)', async () => {
@@ -618,6 +620,42 @@ describe('Toaster', () => {
     } finally {
       before.remove();
     }
+  });
+
+  it('M9 리뷰 D1: store가 교체로 뺀 정보 장 안의 포커스도 body로 떨어지지 않는다(남은 장의 닫기로)', async () => {
+    const before = document.createElement('button');
+    before.textContent = '앞 자리';
+    document.body.append(before);
+    try {
+      toasts.push('오류', 'danger');
+      toasts.push('최신 버전이에요', 'info');
+      const { container } = render(Toaster);
+      await waitFor(() => expect(container.querySelectorAll('.notice-toast')).toHaveLength(2));
+      const closes = screen.getAllByRole('button', { name: '닫기' });
+      closes[1].focus();
+      expect(document.activeElement?.closest('.notice-toast')).toHaveTextContent('최신 버전이에요');
+      // 받던 영상이 끝나 새 정보 토스트가 옛 것을 교체한다(사용자는 아무것도 누르지 않음)
+      toasts.push('받기를 마쳤어요', 'success');
+      await waitFor(() => expect(container.querySelectorAll('.toast-card[data-leaving]')).toHaveLength(0));
+      await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+      expect(document.activeElement).toHaveClass('notice-close');
+      expect(document.activeElement?.closest('.toast-card')?.hasAttribute('inert')).toBe(false);
+    } finally {
+      before.remove();
+    }
+  });
+
+  it('M9 리뷰 D1: 보류로 빠진 장 안의 포커스는 새로 보인 장으로 간다(좁은 레이아웃 n = 1)', async () => {
+    const { container } = render(Toaster);
+    toasts.space = { narrow: true, band: 98, limit: 98 };
+    toasts.measure = () => 64;
+    toasts.push('지웠어요', 'success', { undo: true, action: { label: '되돌리기', run: () => {} } });
+    await waitFor(() => expect(container.querySelectorAll('.notice-toast')).toHaveLength(1));
+    screen.getByRole('button', { name: /되돌리기/ }).focus();
+    toasts.push('복사하지 못했어요', 'danger');
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+    expect(document.activeElement?.closest('.notice-toast')).toHaveTextContent('복사하지 못했어요');
+    expect(document.activeElement).toHaveClass('notice-close');
   });
 
   it('정보 토스트는 새 정보 토스트가 오면 바로 대체된다', async () => {

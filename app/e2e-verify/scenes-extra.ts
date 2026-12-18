@@ -13,6 +13,7 @@ import { CHECK_DEBOUNCE_MS, t } from '../e2e/copy';
 import type { App } from '../e2e/fixtures';
 import type { Scenario } from '../e2e/mock/backend';
 import type { Env } from '../e2e/screens-data';
+import { jobRowName } from '../src/test/jobRow';
 import type { Hook } from './ipc-hook';
 
 export interface VScene {
@@ -366,6 +367,23 @@ export const EXTRA_SCENES: VScene[] = [
       await app.page.getByRole('menuitem', { name: t('action.remove') }).click();
     },
     ready: (p) => toast(p).first(),
+  },
+  // ── UI 개편 M9 DC-61(T61.2·T61.3·T61.7, M9 리뷰 D4): 영상 카드가 열린 채 토스트. 목록에서 지운 뒤([되돌리기], 닫을 때까지)
+  //    주소를 불러와 카드를 연다. 720×520 등에서 카드 바닥 줄이 고정돼 붙으면 묶음이 그 줄 위로 올라간다(toast/covers-footer),
+  //    1366은 카드 끝이 화면 안이라 --edge 자리. 다크 조건은 카드 면 위 토스트 경계(DF-X13) 원본이다
+  {
+    id: '카드 + 토스트(지우기 되돌리기 뒤 카드 열기)',
+    slug: 'x-card-toast',
+    ref: 'DC-61 (DF-X13)',
+    scenario: () => ({ auth: SIGNED_IN, resolve: { [R.url]: R }, jobs: [done(1, '받은 영상 하나'), done(2, '받은 영상 둘')] }),
+    drive: async (app, env) => {
+      await app.page.getByRole('article', { name: jobRowName('받은 영상 둘') }).evaluate((el) => (el as HTMLElement).focus());
+      await app.page.keyboard.press('Delete');
+      await toast(app.page).first().waitFor();
+      await loadCard(app, R.url);
+      await env.tick?.(CHECK_DEBOUNCE_MS + 50);
+    },
+    ready: (p) => p.getByRole('region', { name: R.meta.title }),
   },
   // ── UI 개편 M9 DC-54(T54.4): 편집자 그만두기 확인 대화상자 ──
   {

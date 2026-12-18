@@ -3,13 +3,16 @@
 // - 정보·완료 토스트(danger 아님, action 없음)는 묶음 안에 최대 1장이다. 새 정보·완료 토스트가 오면 옛 것(보이든 기다리든)은
 //   `replaced`로 닫힌다(교체 계기는 새 정보·완료 토스트뿐, DC-60 ①).
 // - danger·동작 토스트(되돌리기 포함)는 대체되지 않고 1000ms 안에 보인다(DC-61): 자리가 없으면 보이는 정보 장을 `replaced`로
-//   닫아 자리를 만들고, 그것도 없으면 가장 오래 보인 동작·danger 장을 보류(대기열 맨 앞, onclose·확정·타이머 없음)로 돌린다(DC-60 ⑯).
+//   닫아 자리를 만들고, 그것도 없으면 가장 오래 보인 동작·danger 장을 보류(대기열 맨 앞, onclose·확정 없음)로 돌린다(DC-60 ⑯).
+//   보류된 장의 수명 타이머는 멈추지 않는다: 시간으로 닫히는 장(`timed`, 편집자 빼기)은 보류 중에도 제때 닫혀 회수를 확정한다
+//   (DC-61 예외 "회수가 닫을 때까지 밀리면 안 된다"가 ⑯ "보류 = 타이머 없음"보다 앞선다, app.md 구현 중 변경 160 ⑱). 닫을 때까지 남는 장은 원래 타이머가 없다.
 // - 보이는 장 수 상한 n(DC-60 ③·⑮): 묶음 높이(장 높이 합 + 사이 16px)가 `space.limit` 안에 드는 가장 큰 수(1 ≤ n ≤ 3).
 //   기본 레이아웃에서 동작·danger의 보이는 수 하한은 2(그 두 장 높이가 `space.band` 안일 때만). n은 새로 보일 장에만 적용하고
 //   이미 보이는 장은 창이 줄어도 숨기지 않는다. 높이는 Toaster가 잰다(`measure`). 재지 못하면(jsdom) 높이 0으로 본다.
 // - 수명(DC-61): 동작 없는 정보·완료는 TOAST_MS. 동작이 있으면(되돌리기 포함) 입력 방식과 상관없이 닫을 때까지.
 //   예외 `timed`(편집자 빼기 하나): 동작이 있어도 TOAST_MS에 닫히며 회수를 확정한다. danger는 닫을 때까지.
-//   타이머는 장마다 따로이고, 포인터가 묶음 위이거나 포커스가 묶음 안이면(`hold`) 보이는 모든 장이 멈추고 풀리면 각자 처음부터 센다.
+//   타이머는 장마다 따로이고, 포인터가 묶음 위이거나 포커스가 묶음 안이면(`hold`) 보이는 모든 장이 멈추고 풀리면 각자 처음부터 센다
+//   (보류된 장은 보이지 않으므로 멈추지 않는다).
 // - 합치기(DC-61): 되돌리기 토스트가 보이는 동안 같은 `merge.key`의 지우기가 또 오면 한 장으로 합친다. 글은 합친 개수로 바뀌고,
 //   [되돌리기]·Mod+Z는 합친 지우기를 모두 되돌린다(각 동작과 각 onclose('action')을 부른다).
 // - 지연 삭제의 확정(`onclose`)은 Promise를 돌려줄 수 있고 `clear()`가 그것들을 모아 기다린다(종료 전 비움, CloseGuard).
@@ -207,7 +210,8 @@ export class ToastStore {
   hold(on: boolean) {
     if (on === this.#held) return;
     this.#held = on;
-    if (on) for (const id of [...this.#timers.keys()]) this.#disarm(id);
+    // 보이는 장만 멈춘다: 보류된 시간 장(`timed`)은 보이지 않는 동안에도 제때 닫혀야 한다(⑱)
+    if (on) for (const i of this.visible) this.#disarm(i.id);
     else for (const i of this.visible) this.#arm(i);
   }
 
@@ -283,9 +287,11 @@ export class ToastStore {
     return true;
   }
 
-  /** 보류(DC-60 ⑯): 대기열 맨 앞으로. onclose·확정·타이머 없음, 다시 보일 때 다시 읽지 않는다 */
+  /**
+   * 보류(DC-60 ⑯): 대기열 맨 앞으로. onclose·확정 없음, 다시 보일 때 다시 읽지 않는다.
+   * 타이머는 끄지 않는다(⑱): 시간 장(`timed`)은 보류 중에 시간이 다 되면 대기열에서 바로 닫혀 확정한다. 다시 보이면 남은 시간을 이어 센다
+   */
   #hold(item: ToastItem) {
-    this.#disarm(item.id);
     this.visible = this.visible.filter((i) => i.id !== item.id);
     this.queue = [item, ...this.queue];
   }
@@ -294,7 +300,9 @@ export class ToastStore {
   #show(item: ToastItem) {
     const at = this.visible.findIndex((i) => i.id > item.id);
     this.visible = at < 0 ? [...this.visible, item] : [...this.visible.slice(0, at), item, ...this.visible.slice(at)];
-    this.#arm(item);
+    // 묶음이 멈춘 동안 돌아온 보류 장은 남은 타이머도 멈춘다(올려 두기·포커스 동안 확정 안 됨, DC-61)
+    if (this.#held) this.#disarm(item.id);
+    else this.#arm(item);
   }
 
   /** 자리가 나면 기다리는 장을 앞에서부터 띄운다(보일 때 다시 읽지 않는다) */

@@ -31,6 +31,7 @@ const { jobs } = await import('../../stores/jobs.svelte');
 const { settings } = await import('../../stores/settings.svelte');
 const { auth } = await import('../../stores/auth.svelte');
 const { update } = await import('../../stores/update.svelte');
+const { engine } = await import('../../stores/engine.svelte');
 const { toasts } = await import('../../stores/toast.svelte');
 const { default: UpdateBanner } = await import('./UpdateBanner.svelte');
 const { default: UpdateDialog } = await import('./UpdateDialog.svelte');
@@ -199,6 +200,74 @@ describe('배너 우선순위 표(patterns.md §1.4)', () => {
       const first = order.find(([k]) => on.includes(k))!;
       expect(pickBanner(state), on.join('+')).toBe(first[1]);
     }
+  });
+});
+
+describe('T60.9·T60.10(M9 리뷰 D10): 가려진 배너의 닫힘 상태·배너 톤 표(오프라인 갈래는 DC-04 때 더한다)', () => {
+  afterEach(() => {
+    engine.old = false;
+    engine.dismissed = false;
+  });
+
+  it('T60.9: 위 배너가 B1을 가려도 B1의 닫힘 상태는 그대로이고, 위 배너가 끝나면 B1이 그대로 보인다', async () => {
+    await loadJobs([job(1, { status: 'interrupted' })]);
+    render(AppBanners);
+    expect(screen.getByText(t('banner.interrupted', { n: 1 }))).toBeInTheDocument();
+    // 위 배너(설치 실패, 새 버전 없음)가 온다 → B1은 가려질 뿐 닫히지 않는다
+    update.failure = 'failed';
+    await tick();
+    expect(screen.queryByText(t('banner.interrupted', { n: 1 }))).toBeNull();
+    expect(jobs.bannerDismissed).toBe(false);
+    expect(jobs.showInterruptedBanner).toBe(true);
+    // 위 배너를 닫으면 B1이 다시 보인다(닫힘 상태 불변)
+    update.dismissFailure();
+    await tick();
+    expect(screen.getByText(t('banner.interrupted', { n: 1 }))).toBeInTheDocument();
+  });
+
+  it('T60.9: 닫은 B1은 위 배너가 오고 가도 다시 나오지 않는다', async () => {
+    await loadJobs([job(1, { status: 'interrupted' })]);
+    render(AppBanners);
+    jobs.dismissBanner();
+    engine.old = true;
+    await tick();
+    expect(screen.getByText(t('engine.old.title'))).toBeInTheDocument();
+    engine.dismiss();
+    await tick();
+    expect(screen.queryByText(t('banner.interrupted', { n: 1 }))).toBeNull();
+  });
+
+  it('T60.10: 배너 톤 표(설정 저장 실패 danger·업데이트 실패 warning·서명 실패 danger·진행 info·웹 구성요소 warning·B1 info·새 버전 info), 톤마다 아이콘이 다르고 같은 톤은 같다', async () => {
+    const cases: [string, 'danger' | 'warning' | 'info', () => Promise<void> | void][] = [
+      ['settings', 'danger', () => { settings.saveError = { code: 'io', message: '합성', stage: null, resumable: false, payload: null } as AppError; }],
+      ['updateFailed', 'warning', () => { update.failure = 'failed'; }],
+      ['untrusted', 'danger', () => { update.failure = 'untrusted'; }],
+      ['busy', 'info', () => { update.available = info('0.2.0'); update.phase = 'downloading'; }],
+      ['engine', 'warning', () => { engine.old = true; }],
+      ['interrupted', 'info', async () => { await loadJobs([job(1, { status: 'interrupted' })]); }],
+      ['available', 'info', () => { update.available = info('0.2.0'); }],
+    ];
+    const icons = new Map<string, Set<string>>();
+    for (const [name, tone, set] of cases) {
+      update.reset();
+      settings.saveError = null;
+      engine.old = false;
+      await loadJobs([]);
+      await set();
+      const { container, unmount } = render(AppBanners);
+      await tick();
+      const box = container.querySelector('.notice-banner');
+      expect(box, name).not.toBeNull();
+      expect(box, name).toHaveClass(`tone-${tone}`);
+      const svg = box!.querySelector(':scope > .icon')?.innerHTML ?? '';
+      expect(svg, name).not.toBe('');
+      icons.set(tone, (icons.get(tone) ?? new Set()).add(svg));
+      unmount();
+    }
+    // 같은 톤은 같은 아이콘 하나, 톤끼리는 다른 아이콘
+    for (const [tone, set] of icons) expect(set.size, tone).toBe(1);
+    const per = [...icons.values()].map((v) => [...v][0]);
+    expect(new Set(per).size).toBe(per.length);
   });
 });
 

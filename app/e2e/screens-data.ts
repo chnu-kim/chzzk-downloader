@@ -543,33 +543,22 @@ export const SCREENS: Screen[] = [
     slug: 'jobs-toast',
     scenario: (_env, now) => ({ jobs: jobStateSet(false, now) }),
     ready: (p) => p.getByRole('article', { name: jobRowName(SAME_PREFIX_TITLES[0]) }),
-    // 첫 행의 [⋯] › 주소 복사 → 토스트 하나(목록을 지우지 않는다). 복사 성공은 토스트가 없으므로(DC-16 T16.2) 실패 토스트(danger)를 띄운다
+    // 목록 맨 위 행의 [⋯] › 주소 복사 → 토스트 하나(목록을 지우지 않는다). 복사 성공은 토스트가 없으므로(DC-16 T16.2) 실패 토스트(danger)를 띄운다
     toastAction: async (app) => {
       // 클립보드 권한은 러너마다 다르다: 쓰기를 늘 실패로 고정해 촬영을 결정적으로 만든다
       await app.page.evaluate(() => {
         Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('합성 거부')) } });
       });
-      // 메뉴를 여닫고 토스트가 뜨는 동안(클릭 스크롤·포커스 복귀·토스트 바닥 여백) 목록이 실행마다 다른 몇 px만큼 내려가
-      // 고정 줄 아래에 글자 줄이 반쯤 걸린 채 남았다(sticky/cut 3~13 흔들림, M2b 리뷰 넘김). 이 장면이 보려는 것은 토스트이므로
-      // 토스트가 자리 잡은 뒤 누르기 전 스크롤 자리(맨 위)로 되돌린다
-      const atTop = await app.page.evaluate(() => [...document.querySelectorAll('*')].every((e) => e.scrollTop === 0));
-      await app.page.getByRole('button', { name: t('a11y.more', { title: SAME_PREFIX_TITLES[0] }) }).click();
+      // 전에는 첫 화면 아래에 있는 행(SAME_PREFIX_TITLES[0], 목록 맨 끝)의 [⋯]를 눌렀다. Playwright click의 자체 스크롤
+      // (scrollIntoViewIfNeeded)이 앞 단계가 남긴 자리에 따라 멈추는 곳이 달라 sticky/cut이 3~13으로 흔들렸다(M2b 리뷰 넘김).
+      // 목록 맨 위 행의 [⋯]를 사용자 Tab과 같은 브라우저 포커스 스크롤로 보이게 한 뒤 누른다(보이면 스크롤 0). 그 뒤 메뉴 닫힘·포커스 복귀·
+      // 토스트 바닥 여백이 만든 목록 자리는 되돌리지 않고 그대로 잰다(M9 리뷰 D8: 결과를 지우면 토스트 때문에 목록이 튀는 퇴행을 못 본다)
+      const moreName = new RegExp(`${t('a11y.more', { title: '\u0000' }).split('\u0000')[1]}$`);
+      const more = app.page.locator('.job-list > li').first().getByRole('button', { name: moreName });
+      await more.evaluate((el) => (el as HTMLElement).focus());
+      await more.click();
       await app.page.getByRole('menuitem', { name: t('action.copyUrl') }).click();
       await app.page.locator('.notice-toast').first().waitFor();
-      // 스크롤은 메뉴가 닫히며 포커스가 돌아올 때·토스트 바닥 여백이 붙을 때 몇 프레임에 걸쳐 일어난다: 30프레임 동안 되돌리며 기다린다
-      if (atTop)
-        await app.page.evaluate(
-          () =>
-            new Promise<void>((r) => {
-              let n = 0;
-              const step = () => {
-                document.querySelectorAll('*').forEach((e) => e.scrollTop > 0 && (e.scrollTop = 0));
-                if (++n >= 30) r();
-                else requestAnimationFrame(step);
-              };
-              step();
-            }),
-        );
     },
     alignedToast: ['토스트 왼쪽', '토스트 오른쪽'],
   },

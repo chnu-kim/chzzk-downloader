@@ -1,4 +1,4 @@
-# 0067 토스트 문구: 대상 자리는 맨 앞, 40자소로 자르고, 복사 실패는 무엇을 복사하지 못했는지
+# 0077 토스트 문구: 대상 자리는 맨 앞, 40자소로 자르고, 복사 실패는 무엇을 복사하지 못했는지
 
 상태: 채택(잠정)   날짜: 2026-12-18   관련: D37, content.md §3.2
 
@@ -16,7 +16,7 @@
 최고 등급: E1 / 결정 영향: 작음 / 판정: 채택(잠정).
 ## 결과
 - 코드: `copy/ko.ts`, `stores/jobs.svelte.ts`, `report.ts`, `stores/auth.svelte.ts`, `settings/AccountSection.svelte`, `scripts/design/copy.mjs`(DC14).
-- 문서: content.md §15, app.md 구현 중 변경 160.
+- 문서: content.md §15, app.md 구현 중 변경 172.
 ### 재검증 조건
 제목이 긴 영상이 많아 잘린 이름으로 구별이 안 된다는 보고가 오면 다시 본다.
 ## 대안과 버린 이유

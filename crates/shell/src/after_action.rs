@@ -426,3 +426,63 @@ impl AfterActionMachine {
         (!ok).then_some(AfterActionEvent::ExecutionFailed(op))
     }
 }
+
+/// 실행(누적 30초) 때 앱 자신이 하는 정리 한 걸음씩(DC-F6.7, F6-M3). 앱 셸이 실제 상태로 구현하고 시험은 순서를 적는다.
+///
+/// 보내기(f2 크래시 보고 등 네트워크)는 걸음에 없다: 종료 경로 송신 0(DC-F2.14). 창 닫기 확인(D1)도 거치지 않는다.
+pub trait ExecSteps {
+    /// 작업 목록(`jobs.json`)을 디스크에 닿게 한다.
+    fn flush_jobs(&self);
+    /// 잠자기 방지를 지금 쥐고 있는가.
+    fn keep_awake_active(&self) -> bool;
+    /// 잠자기 방지를 놓는다.
+    fn release_keep_awake(&self);
+    /// 밀린 로그를 파일에 쓴다(뒤 로그도 계속 쓴다: 끄기가 실패하면 앱이 계속 돈다).
+    fn flush_log(&self);
+    /// f1 종료 표지 `clean`(경로 `PowerOff`)을 쓴다.
+    fn mark_clean(&self);
+    /// 끄기 요청이 실패했다: 표지를 실행 중으로 되돌린다.
+    fn unmark(&self);
+    /// 앱을 끝낸다(`exit(0)`).
+    fn exit(&self);
+}
+
+/// 종료 처리 순서대로 실행한다(DC-F6.7·F1.13·F6.15).
+///
+/// - 끄기: 작업 flush → 잠자기 방지 해제 → 로그 flush → 표지 `clean` → OS 요청 → 성공이면 `exit` / 실패면 표지를
+///   되돌리고 앱 유지(오류를 돌려준다, 부르는 쪽이 실패 안내 C-f6-13).
+/// - 절전: 작업 flush → (잠자기 방지가 남아 있으면 놓음: 절전 전 가드 해제 단언) → OS 요청 → 앱 계속.
+///
+/// 결과는 [`AfterActionMachine::execution_done`]에 `is_ok()`로 넘긴다.
+pub fn run_execution(
+    op: PowerOp,
+    power: &dyn crate::power_action::PowerAction,
+    steps: &dyn ExecSteps,
+) -> Result<(), crate::power_action::PowerActionError> {
+    steps.flush_jobs();
+    match op {
+        PowerOp::ShutDown => {
+            steps.release_keep_awake();
+            steps.flush_log();
+            steps.mark_clean();
+            match power.request(op) {
+                Ok(()) => {
+                    steps.exit();
+                    Ok(())
+                }
+                Err(e) => {
+                    steps.unmark();
+                    Err(e)
+                }
+            }
+        }
+        PowerOp::Sleep => {
+            // 남은 일이 0이라 1Hz 상태 틱이 이미 놓았어야 한다(DC-F6.15 단언). 틱 순서에 따라 아직이면 여기서 놓는다
+            if steps.keep_awake_active() {
+                tracing::warn!("절전 직전 잠자기 방지가 남아 있어 놓음");
+                steps.release_keep_awake();
+            }
+            power.request(op)
+        }
+    }
+}

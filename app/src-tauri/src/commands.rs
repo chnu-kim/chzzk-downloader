@@ -8,13 +8,15 @@ use std::sync::atomic::Ordering;
 
 use chzzk_core::chat::SubtitleFormat;
 use chzzk_core::{ContentRef, PlaybackKind};
+use chzzk_shell::after_action::{ClockRead, SetChoiceError};
 use chzzk_shell::app::{ChatCheck, Reveal, chzzk_link, content_page_url};
 use chzzk_shell::chat::ChatOutputCheck;
 use chzzk_shell::dto::{
-    AppFolder, AppInfo, AuthStatusDto, CrashReportDecision, CrashReportResolved, EditorsDto,
-    EngineProbe, EnqueueRequest, FileNameTemplatePreview, HelpId, InviteDto, JobDto, JobEvent,
-    LegacyImportDto, OnExisting, OutputCheck, ResolvedDto, SettingsDto, SettingsPatch,
-    TimeRangeDto, UpdateCheckDto, UpdateInfoDto, UpdateInstallDto, WatchOpenDto, WebPage,
+    AfterActionChoice, AfterActionDto, AppFolder, AppInfo, AuthStatusDto, CrashReportDecision,
+    CrashReportResolved, EditorsDto, EngineProbe, EnqueueRequest, FileNameTemplatePreview, HelpId,
+    InviteDto, JobDto, JobEvent, LegacyImportDto, OnExisting, OutputCheck, ResolvedDto,
+    SettingsDto, SettingsPatch, TimeRangeDto, UpdateCheckDto, UpdateInfoDto, UpdateInstallDto,
+    WatchOpenDto, WebPage,
 };
 use chzzk_shell::manager::QUIT_TIMEOUT;
 use chzzk_shell::{App, AppError, JobId};
@@ -25,6 +27,7 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::Quitting;
+use crate::after_action::{AfterActionState, emit_state, handle_event, job_views};
 use crate::auth_io::AuthIoState;
 use crate::show::{ShowGate, elapsed_ms, show_main};
 use crate::sink::{ChannelSink, Notifier};
@@ -598,6 +601,91 @@ pub async fn delegations_leave(state: State<'_, App>, channel_id: String) -> Res
 #[tauri::command]
 pub async fn ownership_recheck(state: State<'_, App>, url: String) -> Res<ResolvedDto> {
     state.ownership_recheck(&url).await
+}
+
+// ---------------------------------------------------------------------------
+// 모두 받은 뒤 동작(UI 개편 f6, F6-M3 배선, [사양 보충 S-6]). 모두 로그인 gate 뒤다(허용 목록 밖)
+// ---------------------------------------------------------------------------
+
+/// 지금 상태(선택·카운트다운·고를 수 있는지). 처음 부를 때 OS에 고를 수 있는지 묻는다(Linux D-Bus, 블로킹 스레드).
+#[tauri::command]
+pub async fn after_action_state(st: State<'_, AfterActionState>) -> Res<AfterActionDto> {
+    let st = st.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        st.caps();
+        st.snapshot()
+    })
+    .await
+    .map_err(|e| internal("끝난 뒤 동작 상태", e))
+}
+
+/// 목록 머리 Select의 값 바꾸기(DC-F6.1). 켤 때 OS에 다시 묻고(DC-F6.11) 고를 수 없는 항목·카운트다운 중이면 거부한다.
+/// 바꾼 상태를 돌려주고 이벤트로도 보낸다.
+#[tauri::command]
+pub async fn set_after_action<R: Runtime>(
+    app: AppHandle<R>,
+    st: State<'_, AfterActionState>,
+    choice: AfterActionChoice,
+) -> Res<AfterActionDto> {
+    let st = st.inner().clone();
+    let st2 = st.clone();
+    let caps = tauri::async_runtime::spawn_blocking(move || match choice {
+        AfterActionChoice::Nothing => st2.caps(),
+        _ => st2.refresh_caps(),
+    })
+    .await
+    .map_err(|e| internal("끝난 뒤 동작 확인", e))?;
+    let jobs = job_views(&app).unwrap_or_default();
+    st.with_machine(|m| m.set_choice(choice.into(), caps, &jobs))
+        .map_err(|e| match e {
+            SetChoiceError::Unavailable(_) => AppError::invalid_input("이 항목은 고를 수 없음"),
+            SetChoiceError::Busy => AppError::invalid_input("카운트다운 중"),
+        })?;
+    let dto = st.snapshot();
+    emit_state(&app, dto);
+    Ok(dto)
+}
+
+/// D9 [연장](역할 이름, DC-F6.5): 남은 시간을 30초로. 셈 중이 아니면 아무것도 하지 않는다.
+#[tauri::command]
+pub async fn extend_countdown<R: Runtime>(
+    app: AppHandle<R>,
+    st: State<'_, AfterActionState>,
+) -> Res<()> {
+    let st = st.inner().clone();
+    match st.with_machine(|m| m.extend(ClockRead::now())) {
+        Some(ev) => handle_event(&app, &st, ev),
+        None => emit_state(&app, st.snapshot()),
+    }
+    Ok(())
+}
+
+/// D9 [취소]·Enter·Esc(DC-F6.3·F6.13): 닫고 선택을 아무것도 안 함으로.
+#[tauri::command]
+pub async fn cancel_countdown<R: Runtime>(
+    app: AppHandle<R>,
+    st: State<'_, AfterActionState>,
+) -> Res<()> {
+    let st = st.inner().clone();
+    if let Some(ev) = st.with_machine(|m| m.cancel()) {
+        handle_event(&app, &st, ev);
+    }
+    Ok(())
+}
+
+/// 프런트가 D9가 실제로 보이는지(대기열 맨 앞이고 `[aria-modal=true]`가 D9 하나) 알린다(DC-F6.6·DC-73). 보인 누적 시간만 센다.
+#[tauri::command]
+pub async fn countdown_visible<R: Runtime>(
+    app: AppHandle<R>,
+    st: State<'_, AfterActionState>,
+    visible: bool,
+) -> Res<()> {
+    let st = st.inner().clone();
+    match st.with_machine(|m| m.set_visible(visible, ClockRead::now())) {
+        Some(ev) => handle_event(&app, &st, ev),
+        None => emit_state(&app, st.snapshot()),
+    }
+    Ok(())
 }
 
 #[cfg(test)]

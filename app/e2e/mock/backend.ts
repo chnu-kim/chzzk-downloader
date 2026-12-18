@@ -9,6 +9,8 @@
 import { emit } from '@tauri-apps/api/event';
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import type {
+  AfterActionChoice,
+  AfterActionDto,
   AppError,
   AppInfo,
   AuthStatusDto,
@@ -470,7 +472,28 @@ export function install(scenario: Scenario = {}): E2EController {
     return r;
   };
 
+  // 모두 받은 뒤 동작(f6 F6-M3): 셸 흉내는 선택만 기억한다(저장 안 함, 카운트다운 흉내는 화면이 생기는 F6-M4)
+  let afterChoice: AfterActionChoice = 'nothing';
+  const afterState = (): AfterActionDto => ({
+    choice: afterChoice,
+    sleep: 'available',
+    shutDown: 'available',
+    countdown: { phase: 'idle' },
+    closed: null,
+    failed: null,
+  });
+
   const handlers: Record<string, (a: Record<string, unknown>) => unknown> = {
+    after_action_state: () => afterState(),
+    set_after_action: (a) => {
+      afterChoice = a.choice as AfterActionChoice;
+      const s = afterState();
+      void emit('after-action', s);
+      return s;
+    },
+    extend_countdown: () => null,
+    cancel_countdown: () => null,
+    countdown_visible: () => null,
     app_info: (): AppInfo => ({
       ...INFO,
       ...scenario.info,

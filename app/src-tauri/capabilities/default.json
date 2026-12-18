@@ -55,6 +55,11 @@
     "allow-open-content-page",
     "allow-set-local-offset",
     "allow-resolve-crash-report",
-    "allow-acknowledge-crash"
+    "allow-acknowledge-crash",
+    "allow-after-action-state",
+    "allow-set-after-action",
+    "allow-extend-countdown",
+    "allow-cancel-countdown",
+    "allow-countdown-visible"
   ]
 }

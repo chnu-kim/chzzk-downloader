@@ -2,6 +2,7 @@
 //! 플러그인, setup(경로·로그·상태), command, 창 닫기·앱 종료 처리, 완료 알림, 첫 프레임(`show`), macOS 메뉴(`menu`),
 //! Dock·작업 표시줄 진행과 잠자기 방지(`status`), Windows WebView2 보강(`webview_win`).
 
+pub mod after_action;
 pub mod auth_io;
 pub mod cli;
 mod cli_copy;
@@ -227,6 +228,11 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
             commands::set_local_offset,
             commands::resolve_crash_report,
             commands::acknowledge_crash,
+            commands::after_action_state,
+            commands::set_after_action,
+            commands::extend_countdown,
+            commands::cancel_countdown,
+            commands::countdown_visible,
         ]);
     move |invoke: Invoke<R>| {
         let verdict = {
@@ -796,6 +802,15 @@ fn setup<R: Runtime>(
     };
     app.manage(StatusState::new(guard));
     spawn_status(app.handle().clone());
+    // 모두 받은 뒤 동작(f6, 1Hz). 격리 실행은 OS를 부르지 않는 Noop이다(DC-F6.9). 선택은 저장하지 않는다(DC-F6.3)
+    let power: Arc<dyn chzzk_shell::power_action::PowerAction> = Arc::from(
+        chzzk_shell::power_action::system_power_action(isolated || smoke.is_some()),
+    );
+    app.manage(after_action::AfterActionState::new(
+        power,
+        Arc::new(after_action::TauriHost(app.handle().clone())),
+    ));
+    after_action::spawn_after_action(app.handle().clone());
     // 시간대별 속도 제한: 경계를 지나면 합계 상한을 다시 맞춘다(f7 DC-F7.3 "2초 안")
     spawn_rate_window(app.handle().clone());
     // Windows 릴리스: WebView2 브라우저 단축키·자동완성을 끈다(debug는 건너뛴다)

@@ -337,8 +337,18 @@ impl CrashFinisher {
     /// 실행의 표지를 `running`으로 되돌리고 잠금을 푼다. 그러지 않으면 계속 도는 이 실행의 크래시를 다음 실행이 보지
     /// 못한다. 표지를 쓴 경로가 [`ExitPath::UpdateInstall`]일 때만 하고(세션 종료 등은 그대로) 되돌렸으면 `true`.
     pub fn rearm_after_failed_install(&self) -> bool {
+        self.rearm_after_failed(ExitPath::UpdateInstall)
+    }
+
+    /// f6 끄기 요청이 실패했을 때(DC-F6.7 "실패면 표지 지우고 앱 유지") 표지를 `running`으로 되돌린다. 표지를 쓴 경로가
+    /// [`ExitPath::PowerOff`]일 때만 하고(그 사이 세션 종료가 먼저 썼으면 그대로) 되돌렸으면 `true`.
+    pub fn rearm_after_failed_power_off(&self) -> bool {
+        self.rearm_after_failed(ExitPath::PowerOff)
+    }
+
+    fn rearm_after_failed(&self, path: ExitPath) -> bool {
         let mut done = self.0.done.lock().unwrap_or_else(|e| e.into_inner());
-        if *done != Some(ExitPath::UpdateInstall) {
+        if *done != Some(path) {
             return false;
         }
         let marker = ExitMarker {
@@ -349,7 +359,7 @@ impl CrashFinisher {
             tracing::warn!(error = %e, "종료 표지를 쓰지 못함");
         }
         *done = None;
-        tracing::info!("업데이트 설치 실패: 종료 표지를 실행 중으로 되돌림");
+        tracing::info!(path = ?path, "종료가 이뤄지지 않음: 종료 표지를 실행 중으로 되돌림");
         true
     }
 
@@ -422,6 +432,11 @@ impl CrashRun {
     /// 실패한 업데이트 설치의 표지를 되돌린다([`CrashFinisher::rearm_after_failed_install`]).
     pub fn rearm_after_failed_install(&self) -> bool {
         self.finisher.rearm_after_failed_install()
+    }
+
+    /// 실패한 f6 끄기 요청의 표지를 되돌린다([`CrashFinisher::rearm_after_failed_power_off`]).
+    pub fn rearm_after_failed_power_off(&self) -> bool {
+        self.finisher.rearm_after_failed_power_off()
     }
 }
 
@@ -895,6 +910,32 @@ mod tests {
             CrashStore::new(t.path()).marker().unwrap().state,
             ExitState::SessionEnd
         );
+    }
+
+    /// f6 끄기 요청이 실패하면 표지를 `running`으로 되돌린다(DC-F6.7, AC-F6-09 실패 분기). 업데이트 되돌리기와 경로를
+    /// 섞지 않고, 끄기 표지 뒤 세션 종료가 먼저 썼으면(처음 쓴 것이 남음) 끄기 표지만 되돌린다
+    #[test]
+    fn failed_power_off_rearms_marker() {
+        let t = tempfile::tempdir().unwrap();
+        let s = CrashStore::new(t.path());
+        let run = CrashRun::begin(t.path(), T0);
+        assert!(!run.rearm_after_failed_power_off(), "아직 표지 없음");
+        assert!(run.finish(ExitPath::PowerOff));
+        assert_eq!(s.marker().unwrap().state, ExitState::Clean);
+        assert!(!run.rearm_after_failed_install(), "업데이트 경로가 아님");
+        assert_eq!(s.marker().unwrap().state, ExitState::Clean);
+        assert!(run.rearm_after_failed_power_off());
+        assert_eq!(s.marker().unwrap().state, ExitState::Running);
+        assert_eq!(run.finisher().finished(), None);
+        // 되돌린 뒤 다시 끄기를 시도할 수 있다
+        assert!(run.finish(ExitPath::PowerOff));
+        assert_eq!(s.marker().unwrap().state, ExitState::Clean);
+        // 업데이트 표지는 끄기 되돌리기가 건드리지 않는다
+        let t = tempfile::tempdir().unwrap();
+        let run = CrashRun::begin(t.path(), T0);
+        assert!(run.finish(ExitPath::UpdateInstall));
+        assert!(!run.rearm_after_failed_power_off());
+        assert_eq!(run.finisher().finished(), Some(ExitState::Clean));
     }
 
     /// OS별 B6 켬 표지(DC-F1.3): 실기 통과 전이라 세 OS 모두 끔. 끈 OS에서도 기록은 남고 B6 후보만 없다

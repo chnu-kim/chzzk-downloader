@@ -1,0 +1,366 @@
+//! 모두 받은 뒤 동작(아무것도 안 함·절전·끄기)의 앱 배선(UI 개편 기능 F6-M3, 결정 DC-F6.6·F6.7·F6.15·F1.13·F2.14).
+//!
+//! 셸의 순수 상태 기계(`chzzk_shell::after_action`)를 1초 틱으로 돌리고, 돌려받은 사건대로 창을 앞으로 가져오고
+//! (복원·표시·항상 위·주의 요청), 창이 비활성이면 OS 알림(C-f6-12, f4 스위치 밖)을 바로 내고, 30초가 차면 종료 처리
+//! 순서([`chzzk_shell::after_action::run_execution`])를 실제 상태로 밟는다. 화면(D9·Select)은 F6-M4다: 프런트는
+//! 이벤트 [`AFTER_ACTION`]으로 상태를 받고 command 다섯(`after_action_state`·`set_after_action`·`extend_countdown`·
+//! `cancel_countdown`·`countdown_visible`)으로 알린다. 선택은 저장하지 않는다(DC-F6.3).
+//!
+//! 창·알림·종료는 [`AfterActionHost`] 뒤에 둔다(mock 런타임 시험이 호출을 적는다). 종료 처리 걸음에는 보내기(f2)도
+//! 창 닫기 확인(D1)도 없다.
+
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+use chzzk_shell::App;
+use chzzk_shell::after_action::{
+    AfterActionEvent, AfterActionMachine, ClockRead, ExecSteps, JobView, run_execution,
+};
+use chzzk_shell::crash::{CrashRun, ExitPath};
+use chzzk_shell::dto::{AfterActionDto, CountdownClosedDto, PowerOpDto};
+use chzzk_shell::notify::{NotifyPrefs, after_done_title, switch_of};
+use chzzk_shell::power_action::{PowerAction, PowerCapabilities, PowerOp};
+
+use tauri::{AppHandle, Emitter, Manager, Runtime, UserAttentionType};
+use tauri_plugin_notification::NotificationExt;
+
+use crate::logging::LogGuard;
+use crate::sink::should_notify;
+use crate::status::{StatusState, emit_keep_awake};
+
+/// main 창에 가는 상태 이벤트(`AfterActionDto`).
+pub const AFTER_ACTION: &str = "after-action";
+
+/// 틱 간격(셈은 단조 시계 경과로 하므로 틱은 화면 갱신과 판정 빈도다).
+pub const AFTER_ACTION_TICK: Duration = Duration::from_secs(1);
+
+/// 창·OS 알림·앱 종료. 앱은 [`TauriHost`], 시험은 기록하는 가짜를 쓴다.
+pub trait AfterActionHost: Send + Sync {
+    /// 발동: main 창을 복원·표시하고 항상 위에 두고 주의를 요청한다(DC-F6.6).
+    fn bring_forward(&self);
+    /// 카운트다운이 끝났다(닫힘·실행·실패): 항상 위를 푼다.
+    fn release_on_top(&self);
+    /// (main 창이 있는가, 포커스). 포커스를 묻지 못하면 `None`.
+    fn window_focus(&self) -> (bool, Option<bool>);
+    /// OS 알림(제목만).
+    fn notify(&self, title: &'static str);
+    /// 앱을 끝낸다(`exit(0)`, 끄기 요청 성공 뒤).
+    fn exit(&self);
+}
+
+/// 실제 창·알림 플러그인·`AppHandle::exit`.
+pub struct TauriHost<R: Runtime>(pub AppHandle<R>);
+
+impl<R: Runtime> AfterActionHost for TauriHost<R> {
+    fn bring_forward(&self) {
+        let Some(w) = self.0.get_webview_window("main") else {
+            return;
+        };
+        let _ = w.unminimize();
+        let _ = w.show();
+        if let Err(e) = w.set_always_on_top(true) {
+            tracing::debug!(error = %e, "항상 위 실패");
+        }
+        // 완료 알림(D38)과 같은 종류. 포커스는 빼앗지 않는다(다른 앱에서 치던 글이 대화상자로 가지 않게)
+        if let Err(e) = w.request_user_attention(Some(UserAttentionType::Informational)) {
+            tracing::debug!(error = %e, "주의 요청 실패");
+        }
+    }
+
+    fn release_on_top(&self) {
+        if let Some(w) = self.0.get_webview_window("main") {
+            let _ = w.set_always_on_top(false);
+        }
+    }
+
+    fn window_focus(&self) -> (bool, Option<bool>) {
+        let w = self.0.get_webview_window("main");
+        let focused = w.as_ref().and_then(|w| w.is_focused().ok());
+        (w.is_some(), focused)
+    }
+
+    fn notify(&self, title: &'static str) {
+        if let Err(e) = self.0.notification().builder().title(title).show() {
+            tracing::warn!(error = %e, "알림을 띄우지 못함");
+        }
+    }
+
+    fn exit(&self) {
+        self.0.exit(0);
+    }
+}
+
+/// 관리 상태(앱 재시작마다 새로 만든다: 선택은 아무것도 안 함, DC-F6.3). 복제는 같은 상태를 가리킨다.
+#[derive(Clone)]
+pub struct AfterActionState {
+    machine: Arc<Mutex<AfterActionMachine>>,
+    power: Arc<dyn PowerAction>,
+    host: Arc<dyn AfterActionHost>,
+    /// 마지막으로 읽은 `capabilities()`(처음 읽기 전에는 없음)
+    caps: Arc<Mutex<Option<PowerCapabilities>>>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl AfterActionState {
+    pub fn new(power: Arc<dyn PowerAction>, host: Arc<dyn AfterActionHost>) -> Self {
+        AfterActionState {
+            machine: Arc::new(Mutex::new(AfterActionMachine::new())),
+            power,
+            host,
+            caps: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    /// 고를 수 있는지(처음 한 번 OS에 묻고 기억한다). Linux는 D-Bus를 부르므로 command는 블로킹 스레드에서 부른다.
+    pub fn caps(&self) -> PowerCapabilities {
+        if let Some(c) = *lock(&self.caps) {
+            return c;
+        }
+        self.refresh_caps()
+    }
+
+    /// OS에 다시 묻는다(선택을 켤 때, DC-F6.11 "켤 때 확인").
+    pub fn refresh_caps(&self) -> PowerCapabilities {
+        let c = self.power.capabilities();
+        *lock(&self.caps) = Some(c);
+        c
+    }
+
+    /// 지금 상태(사건 없음).
+    pub fn snapshot(&self) -> AfterActionDto {
+        let caps = lock(&self.caps).unwrap_or(PowerCapabilities::ALL_AVAILABLE);
+        AfterActionDto::of(&lock(&self.machine), caps)
+    }
+
+    /// 상태 기계를 잠그고 다룬다(command·시험).
+    pub fn with_machine<T>(&self, f: impl FnOnce(&mut AfterActionMachine) -> T) -> T {
+        f(&mut lock(&self.machine))
+    }
+}
+
+/// 매니저의 지금 목록을 판정 입력으로. 셸 상태가 없으면 없음.
+pub fn job_views<R: Runtime>(app: &AppHandle<R>) -> Option<Vec<JobView>> {
+    let shell = app.try_state::<App>()?;
+    Some(shell.manager.list().iter().map(JobView::from).collect())
+}
+
+/// 창이 비활성일 때 낼 카운트다운 경고 제목(C-f6-12). 창 조건은 완료 알림과 같고(`should_notify`), 스위치는 표가
+/// 정한다: 두 경고는 스위치 밖이라 알림 종류를 모두 꺼도 나간다(DC-F4.7·F6.15).
+pub fn warning_title(
+    op: PowerOp,
+    has_main: bool,
+    focused: Option<bool>,
+    prefs: NotifyPrefs,
+) -> Option<&'static str> {
+    let title = after_done_title(op);
+    (should_notify(has_main, focused) && switch_of(title).is_some_and(|s| prefs.allows(s)))
+        .then_some(title)
+}
+
+fn current_prefs<R: Runtime>(app: &AppHandle<R>) -> NotifyPrefs {
+    app.try_state::<App>()
+        .map(|s| NotifyPrefs::of(&s.settings.settings()))
+        .unwrap_or(NotifyPrefs::ALL_ON)
+}
+
+/// 상태 이벤트를 main 창에 보낸다.
+pub fn emit_state<R: Runtime>(app: &AppHandle<R>, dto: AfterActionDto) {
+    if let Err(e) = app.emit_to("main", AFTER_ACTION, dto) {
+        tracing::warn!(error = %e, "after-action을 보내지 못함");
+    }
+}
+
+/// 사건 하나를 처리한다(창·알림·이벤트·실행). 실행은 블로킹 스레드에서 돈다(Windows 절전은 깨어난 뒤에야 돌아온다).
+pub fn handle_event<R: Runtime>(app: &AppHandle<R>, st: &AfterActionState, ev: AfterActionEvent) {
+    let mut dto = st.snapshot();
+    match ev {
+        AfterActionEvent::Prepare(op) => {
+            st.host.bring_forward();
+            let (has_main, focused) = st.host.window_focus();
+            // 묶음 대기 없이 바로(DC-F6.6)
+            if let Some(t) = warning_title(op, has_main, focused, current_prefs(app)) {
+                st.host.notify(t);
+            }
+            tracing::info!(op = ?op, "끝난 뒤 동작 발동: 카운트다운 준비");
+        }
+        AfterActionEvent::Closed(r) => {
+            st.host.release_on_top();
+            dto.closed = Some(CountdownClosedDto::from(r));
+            tracing::info!(reason = ?r, "카운트다운 닫힘(실행 없음)");
+        }
+        AfterActionEvent::Execute(op) => {
+            let h = app.clone();
+            let st2 = st.clone();
+            tauri::async_runtime::spawn_blocking(move || execute(&h, &st2, op));
+        }
+        AfterActionEvent::ExecutionFailed(op) => {
+            st.host.release_on_top();
+            dto.failed = Some(PowerOpDto::from(op));
+        }
+    }
+    emit_state(app, dto);
+}
+
+/// 실행(누적 30초): 항상 위를 풀고 종료 처리 순서를 밟은 뒤 결과를 상태 기계에 넘긴다. 실패면 실패 안내 사건을
+/// 처리한다(앱 유지). 끄기 성공이면 `exit`가 이미 불렸다.
+pub fn execute<R: Runtime>(app: &AppHandle<R>, st: &AfterActionState, op: PowerOp) {
+    st.host.release_on_top();
+    tracing::info!(op = ?op, "끝난 뒤 동작 실행");
+    let steps = AppSteps {
+        app,
+        host: st.host.as_ref(),
+    };
+    let r = run_execution(op, st.power.as_ref(), &steps);
+    if let Err(e) = &r {
+        // 글은 호출 이름과 오류 코드뿐이다(`PowerActionError` 약속)
+        tracing::warn!(op = ?op, error = %e, "끝난 뒤 동작 실패: 앱 유지");
+    }
+    match st.with_machine(|m| m.execution_done(r.is_ok())) {
+        Some(ev) => handle_event(app, st, ev),
+        None => emit_state(app, st.snapshot()),
+    }
+}
+
+/// 종료 처리 걸음의 실제 구현(DC-F6.7). 보내기·D1이 없다.
+struct AppSteps<'a, R: Runtime> {
+    app: &'a AppHandle<R>,
+    host: &'a dyn AfterActionHost,
+}
+
+impl<R: Runtime> ExecSteps for AppSteps<'_, R> {
+    fn flush_jobs(&self) {
+        if let Some(s) = self.app.try_state::<App>() {
+            s.manager.flush();
+        }
+    }
+
+    fn keep_awake_active(&self) -> bool {
+        self.app
+            .try_state::<StatusState>()
+            .is_some_and(|s| s.keep_awake_active())
+    }
+
+    fn release_keep_awake(&self) {
+        if let Some(s) = self.app.try_state::<StatusState>() {
+            let was = s.keep_awake_active();
+            s.shutdown();
+            if was {
+                emit_keep_awake(self.app, false);
+            }
+        }
+    }
+
+    fn flush_log(&self) {
+        if let Some(g) = self.app.try_state::<LogGuard>() {
+            g.flush();
+        }
+    }
+
+    fn mark_clean(&self) {
+        if let Some(run) = self.app.try_state::<CrashRun>() {
+            run.finish(ExitPath::PowerOff);
+        }
+    }
+
+    fn unmark(&self) {
+        if let Some(run) = self.app.try_state::<CrashRun>() {
+            run.rearm_after_failed_power_off();
+        }
+    }
+
+    fn exit(&self) {
+        self.host.exit();
+    }
+}
+
+/// 한 틱: 이 목록을 관찰하고(`observe`) 시계를 넘긴 뒤(`tick`) 사건을 처리한다. 같은 틱에 남은 일이 다시 생기면 실행보다
+/// 자동 중지가 먼저다(F6-M2 구현 중 변경 407 ②). 카운트다운 중이면 남은 초가 바뀌므로 상태를 보낸다. 처리한 사건을 돌려준다.
+pub fn tick_with<R: Runtime>(
+    app: &AppHandle<R>,
+    jobs: &[JobView],
+    now: ClockRead,
+) -> Vec<AfterActionEvent> {
+    let Some(st) = app.try_state::<AfterActionState>() else {
+        return Vec::new();
+    };
+    let st = st.inner().clone();
+    let (evs, busy) = st.with_machine(|m| {
+        let evs: Vec<AfterActionEvent> = [m.observe(jobs), m.tick(now)]
+            .into_iter()
+            .flatten()
+            .collect();
+        let busy = !matches!(m.view(), chzzk_shell::after_action::CountdownView::Idle);
+        (evs, busy)
+    });
+    for ev in &evs {
+        handle_event(app, &st, *ev);
+    }
+    if evs.is_empty() && busy {
+        emit_state(app, st.snapshot());
+    }
+    evs
+}
+
+/// 매니저 목록으로 한 틱.
+pub fn tick_once<R: Runtime>(app: &AppHandle<R>) -> Vec<AfterActionEvent> {
+    match job_views(app) {
+        Some(jobs) => tick_with(app, &jobs, ClockRead::now()),
+        None => Vec::new(),
+    }
+}
+
+/// 1초마다 `tick_once`를 돌리는 태스크. `App`·[`AfterActionState`]가 관리된 뒤에 띄운다.
+pub fn spawn_after_action<R: Runtime>(app: AppHandle<R>) {
+    tauri::async_runtime::spawn(async move {
+        let mut iv = tokio::time::interval(AFTER_ACTION_TICK);
+        iv.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            iv.tick().await;
+            tick_once(&app);
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 창 비활성 경고(C-f6-12): 포커스가 없거나 묻지 못하면 1, 포커스가 있거나 창이 없으면 0. 알림 종류를 모두 꺼도
+    /// 나간다(DC-F4.7·F6.15, AC-F6-15 셸 몫)
+    #[test]
+    fn warning_goes_out_only_without_focus_and_ignores_switches() {
+        let off = NotifyPrefs {
+            completed: false,
+            problems: false,
+        };
+        for prefs in [NotifyPrefs::ALL_ON, off] {
+            for op in [PowerOp::Sleep, PowerOp::ShutDown] {
+                let t = after_done_title(op);
+                assert_eq!(warning_title(op, true, Some(false), prefs), Some(t));
+                assert_eq!(warning_title(op, true, None, prefs), Some(t));
+                assert_eq!(warning_title(op, true, Some(true), prefs), None);
+                assert_eq!(warning_title(op, false, None, prefs), None);
+            }
+        }
+    }
+
+    /// 종료 처리 구현에 보내기·D1 길이 없다(DC-F2.14·F6.7): 이 파일에서 f2 송신·창 닫기 가드를 부르지 않는다
+    #[test]
+    fn exec_path_never_sends_or_guards_close() {
+        let src = include_str!("after_action.rs");
+        let body = &src[..src.find("#[cfg(test)]").unwrap()];
+        for needle in [
+            "spawn_crash_flush",
+            "CrashReports",
+            "crash_send",
+            "guard_close",
+            "CLOSE_REQUESTED",
+            "request_quit",
+        ] {
+            assert!(!body.contains(needle), "{needle}");
+        }
+    }
+}

@@ -890,10 +890,13 @@ Section Install
 
   ; (installer-ui.nsh) 복사 단계의 [취소](결정 35, Win10 VM 실측 p90 약 5초). 여기가 되돌림 끝 지점이다:
   ; 그 전에 눌렀으면 아래에서 쓴 파일을 모두 되돌리고(옛 파일은 .cui-old에서 제자리로) 1602로 닫는다.
-  ; 지나면 플러그인이 [취소]를 닫는다(같은 잠금 안에서 판정, ui.rs cancel_point·request_cancel)
+  ; 지나면 플러그인이 [취소]를 닫는다(같은 잠금 안에서 판정, ui.rs cancel_point·request_cancel).
+  ; 옛 MSI 이전(WixMode)은 msi 단계가 옛 앱을 이미 지워 되돌릴 수 없으므로 복사 단계에 [취소]가 없다(ui.rs
+  ; cancel_allowed의 msi_done). 여기서도 받지 않는다(v18 리뷰 progress/copy-cancel/wix-not-reversible)
   ${If} $CUI_Err == ""
   ${AndIf} $CUI_Plain <> 1
   ${AndIf} $PassiveMode <> 1
+  ${AndIf} $WixMode <> 1
     cui::CancelPoint
     Pop $0
     ${If} $0 == "cancel"
@@ -901,6 +904,16 @@ Section Install
       StrCpy $CUI_Raw "cancelled during copy"
     ${EndIf}
   ${EndIf}
+  !ifdef CUI_TEST
+    ; 시험: 되돌림 끝 지점을 지난 뒤 멈춘다(/CUISIM=holdpost:<ms>). 이때 [취소]가 사라지고 포커스가 진행 막대로 가며,
+    ; 늦게 누른 Esc를 받지 않고 설치가 끝나는지 본다(하네스 흐름 cancel)
+    cui::Opt "$CUI_Sim" "holdpost"
+    Pop $0
+    ${If} $0 != ""
+    ${AndIf} $CUI_Err == ""
+      Sleep $0
+    ${EndIf}
+  !endif
 
   ${If} $CUI_Err != ""
     ${If} $CUI_Plain <> 1

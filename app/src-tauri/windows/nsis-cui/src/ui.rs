@@ -4175,7 +4175,8 @@ impl Ui {
         self.prog.plan = fmt::normalize(&refs);
         let mut need_rebuild = false;
         // 단추를 살릴 단계(결정 35)는 `cancel_allowed` 한 곳이 정한다
-        let cancel_now = cancel_allowed(&stage, self.kind, cancel, closed);
+        let msi_done = plan.iter().any(|(s, _)| s == "msi");
+        let cancel_now = cancel_allowed(&stage, self.kind, msi_done, cancel, closed);
         let dropped = self.prog.cancel && !cancel_now;
         if cancel_now != self.prog.cancel {
             self.prog.cancel = cancel_now;
@@ -5780,14 +5781,26 @@ pub(crate) fn passive_fail_desc(kind: Kind, lines: &[String]) -> Option<String> 
 /// 최대 6~8.8초, win10/findings 5판·w10-v30 cuilog)이 Win32 Progress Bars의 '몇 초 넘게 걸리면 멈출 단추를 둔다'에 들어
 /// [취소]를 둔다. 복사는 옛 파일을 비켜 두고 쓰므로(`sys::replace`) 처음 설치·다시 설치·업데이트 모두 `cui::Restore`가
 /// 원래대로 돌린다(그래서 [중지]가 아니다). 되돌림 끝 지점(`cui::CancelPoint`)을 지나면 `closed`라 더 받지 않는다.
-/// 업데이트 창(passive)은 단추가 없다(결정 8)
-pub(crate) fn cancel_allowed(stage: &str, kind: Kind, pressed: bool, closed: bool) -> bool {
+/// 업데이트 창(passive)은 단추가 없다(결정 8).
+/// 옛 MSI 이전(진행 계획에 `msi` 단계가 있음, `msi_done`)은 복사 앞의 msi 단계가 옛 앱을 이미 지웠다. `cui::Restore`는
+/// 우리가 쓴 파일만 되돌리므로 거기서 멈추면 옛 앱도 새 앱도 없이 남는다(되돌릴 수 없는 부분 결과). 그래서 그 복사
+/// 단계에는 [취소]를 두지 않는다(v18 리뷰 progress/copy-cancel/wix-not-reversible: 결정 35 '부분 결과가 남는 지점
+/// 이후', Win32 Progress Bars 'Cancel은 이전 상태로 돌아갈 때만'). [중지]로 바꾸지 않는 까닭: 복사는 몇 초이고,
+/// 멈춰서 남는 것은 앱이 없는 상태뿐이라 사용자에게 쓸모 있는 부분 결과가 없다
+pub(crate) fn cancel_allowed(
+    stage: &str,
+    kind: Kind,
+    msi_done: bool,
+    pressed: bool,
+    closed: bool,
+) -> bool {
     if pressed || closed {
         return false;
     }
     match stage {
         "wv2-get" => true,
-        "wv2-install" | "copy" => kind != Kind::Passive,
+        "wv2-install" => kind != Kind::Passive,
+        "copy" => kind != Kind::Passive && !msi_done,
         _ => false,
     }
 }
@@ -6447,13 +6460,43 @@ mod tests {
     fn copy_stage_cancel_rule() {
         // 결정 35: 복사는 되돌릴 수 있어 [취소](설치 창), 업데이트 창은 단추 없음(결정 8). 누른 뒤·되돌림 끝 지점
         // 뒤에는 단추를 치운다. 다른 단계는 예전 규칙 그대로
-        assert!(cancel_allowed("copy", Kind::Install, false, false));
-        assert!(!cancel_allowed("copy", Kind::Passive, false, false));
-        assert!(!cancel_allowed("copy", Kind::Install, true, false));
-        assert!(!cancel_allowed("copy", Kind::Install, false, true));
-        assert!(cancel_allowed("wv2-get", Kind::Passive, false, false));
-        assert!(cancel_allowed("wv2-install", Kind::Install, false, false));
-        assert!(!cancel_allowed("wv2-install", Kind::Passive, false, false));
+        assert!(cancel_allowed("copy", Kind::Install, false, false, false));
+        assert!(!cancel_allowed("copy", Kind::Passive, false, false, false));
+        assert!(!cancel_allowed("copy", Kind::Install, false, true, false));
+        assert!(!cancel_allowed("copy", Kind::Install, false, false, true));
+        // 옛 MSI 이전: msi 단계가 옛 앱을 이미 지웠으니 복사 단계에 [취소]가 없다(되돌릴 수 없음, v18 리뷰)
+        assert!(!cancel_allowed("copy", Kind::Install, true, false, false));
+        assert!(!cancel_allowed("copy", Kind::Passive, true, false, false));
+        // WebView2 단계는 msi 단계보다 앞이라 이전 여부와 상관없다
+        assert!(cancel_allowed(
+            "wv2-get",
+            Kind::Passive,
+            false,
+            false,
+            false
+        ));
+        assert!(cancel_allowed("wv2-get", Kind::Install, true, false, false));
+        assert!(cancel_allowed(
+            "wv2-install",
+            Kind::Install,
+            false,
+            false,
+            false
+        ));
+        assert!(cancel_allowed(
+            "wv2-install",
+            Kind::Install,
+            true,
+            false,
+            false
+        ));
+        assert!(!cancel_allowed(
+            "wv2-install",
+            Kind::Passive,
+            false,
+            false,
+            false
+        ));
         for s in [
             "close-app",
             "msi",
@@ -6463,7 +6506,10 @@ mod tests {
             "un-data",
             "",
         ] {
-            assert!(!cancel_allowed(s, Kind::Install, false, false), "{s}");
+            assert!(
+                !cancel_allowed(s, Kind::Install, false, false, false),
+                "{s}"
+            );
         }
     }
 
@@ -6484,6 +6530,33 @@ mod tests {
         assert!(cancel_point());
         reset();
         sys::CANCEL.store(false, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn copy_cancel_returns_to_previous_state() {
+        // v18 리뷰: 복사 단계 [취소]는 이전 상태로 돌아갈 때만 둔다. 옛 MSI 이전(WixMode)은 되돌림 끝 지점을 부르지
+        // 않고(단추도 없다, cancel_allowed의 msi_done), 취소 결과는 이번 실행이 닫은 앱을 다시 연다
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
+        let nsi = std::fs::read_to_string(format!("{dir}/installer.nsi")).expect("installer.nsi");
+        let nsh =
+            std::fs::read_to_string(format!("{dir}/installer-ui.nsh")).expect("installer-ui.nsh");
+        let cp = nsi.find("cui::CancelPoint").unwrap();
+        let cond = &nsi[nsi[..cp].rfind("${If} $CUI_Err == \"\"").unwrap()..cp];
+        assert!(cond.contains("${AndIf} $WixMode <> 1"), "{cond}");
+        assert!(cond.contains("${AndIf} $PassiveMode <> 1"), "{cond}");
+        // 진행 계획의 msi 단계 = WixMode(플러그인이 이것으로 msi_done을 안다)
+        assert!(nsh.contains("${If} $WixMode = 1\n      StrCpy $1 \"$1msi:10|\""));
+        // 앱 닫기 단계가 닫았을 때만 표시하고, 취소 결과가 그 표시로 다시 연다
+        let close = &nsh[nsh.find("Function ${un}CUI.CloseApp").unwrap()..];
+        let close = &close[..close.find("FunctionEnd").unwrap()];
+        let ok = close.find("${ElseIf} $0 != \"ok\"").unwrap();
+        assert!(close[ok..].contains("StrCpy $CUI_AppClosed 1"));
+        let res = &nsh[nsh.find("Function CUI.Result").unwrap()..];
+        let cancel = &res[res.find("${If} $CUI_Err == \"cancel\"").unwrap()..];
+        let cancel = &cancel[..cancel.find("Call CUI.Quit").unwrap()];
+        assert!(cancel.contains("StrCpy $CUI_Exit 1602"));
+        assert!(cancel.contains("${If} $CUI_AppClosed = 1"));
+        assert!(cancel.contains("Call CUI.Reopen"));
     }
 
     #[test]

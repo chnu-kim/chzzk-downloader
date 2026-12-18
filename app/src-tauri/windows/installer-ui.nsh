@@ -75,6 +75,7 @@ Var CUI_PAct      ; 결과 페이지에서 누른 실행 단추(retry | open | �
 Var CUI_PState    ; 지금 상태 줄 창(앱 열기 실패를 그 자리에 쓴다)
 Var CUI_PCopy     ; [문제 보고용 정보 복사] 창
 Var CUI_PJnl      ; 파일 교체 기록: 빈 값 = 아직 아무것도 쓰지 않음 · 1 = 기록 중 · bad = 기록을 쓰지 못함
+Var CUI_AppClosed ; 1이면 이번 실행의 앱 닫기 단계가 실행 중이던 앱을 닫았다(설치 창 [취소] 뒤 다시 연다)
 
 ; 플러그인 호출이 실제로 됐는지(백신이 %TEMP% DLL을 막는 경우 등) 확인하며 부른다.
 ; NSIS는 인자를 Push한 뒤 DLL을 부르므로 불러오기에 실패하면 인자 "1048576"이 스택에 그대로 남고 오류 플래그가 선다.
@@ -730,6 +731,8 @@ Var CUI_PJnl      ; 파일 교체 기록: 빈 값 = 아직 아무것도 쓰지 �
       !insertmacro CUI_FAIL "app-elevated" "RmShutdown: elevated process"
     ${ElseIf} $0 != "ok"
       !insertmacro CUI_FAIL "app-close-failed" "RmShutdown: $0"
+    ${Else}
+      StrCpy $CUI_AppClosed 1
     ${EndIf}
   FunctionEnd
 
@@ -1368,6 +1371,13 @@ Var CUI_PJnl      ; 파일 교체 기록: 빈 값 = 아직 아무것도 쓰지 �
     ${EndIf}
     ${If} $CUI_Err == "cancel"
       StrCpy $CUI_Exit 1602
+      ; [취소]는 이전 상태로 돌아가는 일이다(Win32 Progress Bars). 복사 단계 취소는 파일을 모두 되돌린 뒤에만 여기 온다
+      ; (일부만 되돌렸으면 Section이 unknown 실패로 바꾼다). [앱을 닫고 …]로 이번 실행이 닫은 앱이면 되돌린 지금 버전을
+      ; 다시 연다(업데이트 창 /R의 CUI.Reopen과 같은 함수, v18 리뷰 progress/copy/cancel-after-close-app)
+      ${If} $CUI_AppClosed = 1
+      ${AndIf} $CUI_Rb != "partial"
+        Call CUI.Reopen
+      ${EndIf}
       Call CUI.Quit
     ${EndIf}
     ${If} $CUI_Plain = 1

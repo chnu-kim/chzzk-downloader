@@ -44,16 +44,56 @@ describe('timelineLength', () => {
 describe('selection', () => {
   it.each([
     ['열림 정상', open('0:01:00', '0:05:00'), 600, { start: 60, end: 300, band: true }],
-    ['못 읽는 시작은 0', open('abc', '0:05:00'), 600, { start: 0, end: 300, band: true }],
-    ['못 읽는 끝은 길이', open('0:01:00', 'abc'), 600, { start: 60, end: 600, band: true }],
+    // 직전 유효 값이 없으면 틀린 칸 손잡이는 처음 끝값(시작 0·끝 길이), 띠 없음(DC-18 ④)
+    ['못 읽는 시작은 0, 띠 없음', open('abc', '0:05:00'), 600, { start: 0, end: 300, band: false }],
+    ['못 읽는 끝은 길이, 띠 없음', open('0:01:00', 'abc'), 600, { start: 60, end: 600, band: false }],
     ['빈 끝은 길이', open('0:01:00', ''), 600, { start: 60, end: 600, band: true }],
-    ['순서 뒤집힘은 띠 없음', open('0:05:30', '0:01:05'), 600, { start: 330, end: 65, band: false }],
-    ['같은 값도 띠 없음', open('0:01:00', '0:01:00'), 600, { start: 60, end: 60, band: false }],
-    ['둘 다 길이 넘음', open('0:12:00', '0:13:00'), 600, { start: 600, end: 600, band: false }],
-    ['시작이 길이와 같음', open('0:10:00', ''), 600, { start: 600, end: 600, band: false }],
+    ['빈 시작은 0', open('', '0:05:00'), 600, { start: 0, end: 300, band: true }],
+    ['끝이 길이를 넘으면 자른다(오류 아님)', open('0:01:00', '0:13:00'), 600, { start: 60, end: 600, band: true }],
+    ['순서 뒤집힘: 틀린 칸(끝)만 처음 값, 띠 없음', open('0:05:30', '0:01:05'), 600, { start: 330, end: 600, band: false }],
+    ['같은 값도 순서 오류', open('0:01:00', '0:01:00'), 600, { start: 60, end: 600, band: false }],
+    ['둘 다 길이 넘음: 시작이 틀린 칸', open('0:12:00', '0:13:00'), 600, { start: 0, end: 600, band: false }],
+    ['시작이 길이와 같음: 시작이 틀린 칸', open('0:10:00', ''), 600, { start: 0, end: 600, band: false }],
     ['소수 길이는 내림', open('0:00:10', ''), 599.6, { start: 10, end: 599, band: true }],
   ] as [string, Fields, number, ReturnType<typeof selection>][])('%s', (_n, f, len, want) => {
     expect(selection(f, len)).toEqual(want);
+  });
+
+  // T18.4(DC-18 ④, DF-24): 오류 입력은 띠 없음·두 손잡이 교차 0·틀린 칸 손잡이 = 직전 유효 값
+  describe('오류 입력(직전 유효 값 있음)', () => {
+    const LAST = { start: 60, end: 300 };
+    it.each([
+      ['시작 형식 오류 → 시작 = 직전 시작', open('열시', '0:04:00'), { start: 60, end: 240, band: false }],
+      ['끝 형식 오류 → 끝 = 직전 끝', open('0:02:00', '열시'), { start: 120, end: 300, band: false }],
+      ['둘 다 형식 오류 → 둘 다 직전 값', open('가', '나'), { start: 60, end: 300, band: false }],
+      ['시작이 길이 넘음 → 시작 = 직전 시작', open('0:12:00', '0:13:00'), { start: 60, end: 600, band: false }],
+      ['순서 오류 → 끝 = 직전 끝', open('0:02:00', '0:01:00'), { start: 120, end: 300, band: false }],
+      ['순서 오류인데 직전 끝이 지금 시작보다 앞 → 둘 다 직전 값', open('0:08:00', '0:01:00'), { start: 60, end: 300, band: false }],
+      ['시작 오류인데 직전 시작이 지금 끝 뒤 → 둘 다 직전 값', open('열시', '0:00:30'), { start: 60, end: 300, band: false }],
+    ] as [string, Fields, ReturnType<typeof selection>][])('%s', (_n, f, want) => {
+      const sel = selection(f, 600, LAST);
+      expect(sel).toEqual(want);
+      expect(sel.start).toBeLessThan(sel.end);
+    });
+
+    it('유효한 입력은 직전 값과 상관없이 칸 값 그대로, 띠 있음', () => {
+      expect(selection(open('0:02:00', '0:04:00'), 600, LAST)).toEqual({ start: 120, end: 240, band: true });
+    });
+
+    it('직전 값이 지금 길이를 넘으면 잘라 쓴다(잘라 순서가 깨지면 처음 끝값 0·길이)', () => {
+      expect(selection(open('열시', '0:00:30'), 200, { start: 60, end: 300 })).toEqual({ start: 60, end: 200, band: false });
+      expect(selection(open('열시', '0:00:30'), 50, { start: 60, end: 300 })).toEqual({ start: 0, end: 30, band: false });
+    });
+
+    it('어떤 오류 입력에서도 두 손잡이가 겹치거나 엇갈리지 않는다(표본 전수)', () => {
+      const texts = ['', '열시', '0:00:00', '0:00:30', '0:01:00', '0:05:00', '0:09:59', '0:10:00', '0:12:00'];
+      for (const a of texts)
+        for (const b of texts)
+          for (const last of [null, LAST, { start: 590, end: 600 }]) {
+            const sel = selection(open(a, b), 600, last);
+            expect(sel.start, `${a}|${b}`).toBeLessThan(sel.end);
+          }
+    });
   });
 });
 

@@ -11,6 +11,8 @@
 //   toast          토스트 가림 — 토스트가 떠 있을 때 스크롤 영역을 끝까지 내려도 내용(상호작용 요소·글자)이 토스트 밑에 남는다  1.4.10 (DF-41)
 //   clip           잘림 — 읽기 전용 칸의 값이 말줄임 없이 잘림, 글자 줄이 overflow: hidden/clip 조상이나 키보드로 스크롤할 수 없는
 //                  스크롤 영역에 반쯤 잘림(말줄임·line-clamp는 의도)   1.4.4·1.4.10 (DF-59·DF-20)
+//                  (clamp) 글자 크게·아주 크게에서 줄 제한이 없어야 하는 제목(rules.ts CLAMP_FREE)이 잘림   1.4.4 (DF-X06, T86.5·T30.2)
+//   layout/shift-slot 불러오기 시작 전후로 상태 칸 다음 첫 요소의 윗변이 1px 넘게 움직임(장면 shift, DC-29 T29.1, DF-19)
 //   text-inset     글자-테두리 여백 — 테두리가 보이는 상자 안 글자 줄이 테두리 안쪽 변에 닿거나 넘는다(여백 < 1px)  1.4.4·1.4.12 (DF-50·DF-X05·DF-05)
 //   nontext        비텍스트 대비 1.4.11 — 입력 칸 경계·라디오/체크/스위치 표시·아이콘만 있는 단추의 아이콘·진행 막대 트랙과 채움·
 //                  떠 있는 층(토스트) 가장자리의 대비 < 3:1 (DF-81·DF-37·DF-X13). forced-colors에서도 같은 계산(강제된 시스템 색으로)
@@ -67,6 +69,88 @@ export function loadShift(before: RowSnap[], after: RowSnap[]): Finding[] {
   }
   for (const r of after) if (!b.has(r.key)) out.push({ check: 'layout', kind: 'load-shift', sc: '-', selector: r.selector, name: r.key, value: '불러온 뒤 새로 생긴 행(자리 표시 때 없던 행)' });
   return out;
+}
+
+/** 상태 칸 다음 요소의 자리(UI 개편 M6, DC-29 T29.1) */
+export interface SlotSnap {
+  /** 상태 칸 높이 */
+  slot: number;
+  /** 칸 다음에 오는 첫 보이는 요소(칸 밖)의 문서 기준 윗변 */
+  top: number;
+  /** 그 요소 */
+  selector: string;
+}
+
+/**
+ * 페이지 안에서 돈다(직렬화, 바깥 이름을 쓰지 않는다). `slotSel` 칸 다음 첫 보이는 요소에 표시(data-vf-shift)를 남겨
+ * 두 번째 부름이 같은 요소를 재게 한다. 칸이 없으면 null
+ */
+export function slotSnap(slotSel: string): SlotSnap | null {
+  const slot = document.querySelector(slotSel);
+  if (!slot) return null;
+  let el = document.querySelector('[data-vf-shift]') as HTMLElement | null;
+  if (!el) {
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
+    w.currentNode = slot;
+    let n: Node | null;
+    while ((n = w.nextNode())) {
+      const e = n as HTMLElement;
+      if (slot.contains(e)) continue;
+      const r = e.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden') {
+        el = e;
+        break;
+      }
+    }
+    if (!el) return null;
+    el.setAttribute('data-vf-shift', '');
+  }
+  const scrollTop = document.scrollingElement?.scrollTop ?? 0;
+  const desc = (e: Element) => e.tagName.toLowerCase() + (e.id ? `#${e.id}` : '') + [...e.classList].filter((c) => !c.startsWith('svelte-')).map((c) => `.${c}`).join('');
+  return { slot: slot.getBoundingClientRect().height, top: el.getBoundingClientRect().top + scrollTop, selector: `${desc(el.parentElement ?? el)} > ${desc(el)}` };
+}
+
+/**
+ * 상태 칸 밀림(T29.1): 칸 다음 첫 요소의 윗변이 1px 넘게 움직이면 실패. 칸이 사라졌거나(전후 어느 쪽이든) 다음 요소를 못 찾아도 실패다.
+ * 노드 쪽 순수 함수
+ */
+export function shiftSlot(before: SlotSnap | null, after: SlotSnap | null, slotSel: string): Finding[] {
+  if (!before || !after) {
+    return [{ check: 'layout', kind: 'shift-slot', sc: '-', selector: slotSel, name: '', value: `상태 칸 또는 그 다음 요소가 없다(전 ${before ? '있음' : '없음'} · 뒤 ${after ? '있음' : '없음'})` }];
+  }
+  const dy = Math.abs(after.top - before.top);
+  if (dy <= 1) return [];
+  return [{ check: 'layout', kind: 'shift-slot', sc: '-', selector: after.selector, name: '', value: `불러오기 시작 전후로 상태 칸 아래 첫 요소가 ${dy.toFixed(1)}px 움직였다(칸 높이 ${before.slot.toFixed(1)} → ${after.slot.toFixed(1)})` }];
+}
+
+/**
+ * 줄 제한 없는 제목(T86.5·T30.2, `clip/clamp`): 글자 크게·아주 크게(data-text-scale)에서 `sels` 요소가 줄 수 제한·말줄임으로
+ * 잘리면 실패. 기본 배율은 2줄 제한이 규칙이라 보지 않는다. 페이지 안에서 돈다(window.__vf 필요)
+ */
+export function clampFree(sels: string[]): { findings: Finding[]; examined: number } {
+  const findings: Finding[] = [];
+  if (!document.documentElement.hasAttribute('data-text-scale')) return { findings, examined: 0 };
+  let examined = 0;
+  for (const el of document.querySelectorAll<HTMLElement>(sels.join(', '))) {
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) continue;
+    examined++;
+    const cs = getComputedStyle(el);
+    const clamp = cs.getPropertyValue('-webkit-line-clamp');
+    const cutY = el.scrollHeight > el.clientHeight + 1;
+    const cutX = el.scrollWidth > el.clientWidth + 1 && cs.textOverflow === 'ellipsis';
+    if (cutY || cutX) {
+      findings.push({
+        check: 'clip',
+        kind: 'clamp',
+        sc: '1.4.4',
+        selector: window.__vf.sel(el),
+        name: window.__vf.name(el).slice(0, 30),
+        value: `글자를 키운 배율에서 제목이 잘렸다(line-clamp ${clamp || 'none'}, 세로 ${el.scrollHeight}/${el.clientHeight}, 가로 ${el.scrollWidth}/${el.clientWidth})`,
+      });
+    }
+  }
+  return { findings, examined };
 }
 
 declare global {
@@ -373,6 +457,10 @@ export function installHelpers2(): void {
       for (const lr0 of rects) {
         const lr = vr ? clampTo(lr0, vr) : null;
         if (!lr) continue;
+        // 스크롤 영역 위·아래 가장자리에 일부만 남은 줄은 스크롤 상태다(위 컨트롤의 "통째로 보이는 것만"과 같은 까닭, UI 개편 M4b).
+        // 남은 얇은 띠에 표본을 몰면 줄 간격이 촘촘한 줄의 글자 상자(content area)가 다음 줄과 겹친 자리만 재게 된다.
+        // 고정 줄 밑을 지나는 줄은 자르는 조상이 아니라 덮는 요소라 여기서 빠지지 않는다(그대로 잰다)
+        if (lr.height < lr0.height - 1) continue;
         n++;
         const covs = new Map<Element, number>();
         let total = 0;
@@ -608,6 +696,19 @@ export function installHelpers2(): void {
   };
 
   // ───────── clip ─────────
+  // 읽기 전용 칸 값 끝에 caret으로 닿는지: Tab으로 포커스되는 칸(꺼지지 않음·tabindex ≥ 0·inert 아님·덮개 앞)이고,
+  // caret이 끝에 있을 때 칸이 보일 자리(가로 스크롤 끝)가 값 끝을 보이는지 잰다(스크롤이 막힌 칸이면 끝에 못 간다).
+  // 실제로 포커스하지 않는다: 재는 동안 옮긴 포커스가 장면 끝의 포커스 점검을 흔든다(caret 스크롤은 다음 그리기에 일어나 동기 검사로는 보이지 않기도 한다). 스크롤은 되돌린다
+  const caretReaches = (el: HTMLInputElement | HTMLTextAreaElement): boolean => {
+    if (el.disabled || el.tabIndex < 0 || el.closest('[inert]') || behindModal(el)) return false;
+    const l0 = el.scrollLeft;
+    try {
+      el.scrollLeft = el.scrollWidth;
+      return el.scrollLeft + el.clientWidth >= el.scrollWidth - 1;
+    } finally {
+      el.scrollLeft = l0;
+    }
+  };
   const clip = (out: Static2Result, texts: { t: Text; p: Element; rects: DOMRect[] }[]) => {
     let n = 0;
     for (const el of document.querySelectorAll('input[readonly], input[aria-readonly="true"], textarea[readonly]')) {
@@ -615,7 +716,11 @@ export function installHelpers2(): void {
       n++;
       const cs = getComputedStyle(el);
       if (cs.textOverflow === 'ellipsis') continue;
-      if (el.scrollWidth > el.clientWidth + 1) out.findings.push({ check: 'clip', kind: 'input-value', sc: '1.4.10', selector: sel(el), name: name(el) || (el as HTMLInputElement).value.slice(0, 30), value: `값 폭 ${el.scrollWidth} > 칸 ${el.clientWidth}(말줄임 없음)` });
+      if (el.scrollWidth <= el.clientWidth + 1) continue;
+      // 포커스할 수 있는 읽기 전용 칸은 caret을 끝으로 옮겨 값 끝이 보이면 닿는 값이다(개정 12 ①, 1.4.10은 내용에 닿으면 된다).
+      // 포커스가 없는 칸(tabindex=-1·inert·덮개 뒤)이나 caret을 옮겨도 끝이 안 보이는 칸은 그대로 잡는다
+      if (caretReaches(el as HTMLInputElement | HTMLTextAreaElement)) continue;
+      out.findings.push({ check: 'clip', kind: 'input-value', sc: '1.4.10', selector: sel(el), name: name(el) || (el as HTMLInputElement).value.slice(0, 30), value: `값 폭 ${el.scrollWidth} > 칸 ${el.clientWidth}(말줄임 없음)` });
     }
     // 말줄임으로 잘린 이유·상태 문장: 다른 요소가 aria-describedby로 잇는 글(막힌 이유 등)이거나 알림 줄(.notice·role=status|alert)인데
     // 말줄임이 실제로 걸려 끝을 읽을 수 없고, 전문을 볼 길(title)이 없다. 제목·파일 이름의 말줄임은 의도(foundations §3.5)라 보지 않는다
@@ -888,7 +993,7 @@ export function installHelpers2(): void {
     });
     return { all: all.join('|'), bound: bound.join('|') };
   };
-  const STATES: { attr: string; label: string; match: string; flip: (e: Element) => () => void; disabled?: boolean }[] = [
+  const STATES: { attr: string; label: string; match: string; flip: (e: Element) => () => void; disabled?: boolean; when?: (e: Element) => boolean }[] = [
     { attr: 'aria-invalid', label: '오류 ↔ 보통', match: '[aria-invalid="true"]', flip: (e) => (e.removeAttribute('aria-invalid'), () => e.setAttribute('aria-invalid', 'true')) },
     // 불러오는 중(aria-busy)도 aria-disabled를 달지만 상태는 회전 표시가 전한다(ui.css .btn[aria-busy][aria-disabled]가 흐림을 되돌림): 뺀다
     { attr: 'aria-disabled', label: '잠깐 막힘(aria-disabled) ↔ 켜짐', match: '[aria-disabled="true"]:not([aria-busy="true"])', disabled: true, flip: (e) => (e.removeAttribute('aria-disabled'), () => e.setAttribute('aria-disabled', 'true')) },
@@ -897,6 +1002,24 @@ export function installHelpers2(): void {
     { attr: 'aria-checked', label: '켜짐 ↔ 꺼짐(aria-checked)', match: '[aria-checked="true"], [aria-checked="false"]', flip: (e) => { const v = e.getAttribute('aria-checked')!; e.setAttribute('aria-checked', v === 'true' ? 'false' : 'true'); return () => e.setAttribute('aria-checked', v); } },
     { attr: 'checked', label: '선택 ↔ 비선택(checked)', match: 'input[type="radio"]:checked, input[type="checkbox"]', flip: (e) => { const i = e as HTMLInputElement; const v = i.checked; i.checked = !v; return () => (i.checked = v); } },
     { attr: 'aria-selected', label: '선택 ↔ 비선택(aria-selected)', match: '[aria-selected="true"]', flip: (e) => (e.setAttribute('aria-selected', 'false'), () => e.setAttribute('aria-selected', 'true')) },
+    // 자리표시 ↔ 꺼짐(DF-M04, UI 개편 M4b): 자리 글이 보이는 빈 칸(켜짐)을 꺼진 칸으로 바꿔 본다. 자리 글과 꺼진 칸 글자는 forced에서 둘 다
+    // GrayText라(시스템 관례) 겉모습이 같으면 안 되고, forced에서는 경계(테두리)도 달라야 한다(아래 disabled-boundary). 포커스가 있었으면 되돌린다
+    {
+      attr: 'placeholder',
+      label: '자리표시 ↔ 꺼짐',
+      match: 'input.field[placeholder]:not(:disabled), .field-wrap > input[placeholder]:not(:disabled)',
+      disabled: true,
+      when: (e) => (e as HTMLInputElement).value === '' && (e as HTMLInputElement).placeholder !== '',
+      flip: (e) => {
+        const i = e as HTMLInputElement;
+        const had = document.activeElement === i;
+        i.disabled = true;
+        return () => {
+          i.disabled = false;
+          if (had) i.focus({ preventScroll: true });
+        };
+      },
+    },
     { attr: 'aria-current', label: '지금 항목 ↔ 아님(aria-current)', match: '[aria-current]:not([aria-current="false"])', flip: (e) => { const v = e.getAttribute('aria-current')!; e.removeAttribute('aria-current'); return () => e.setAttribute('aria-current', v); } },
   ];
   const state = (out: Static2Result) => {
@@ -915,6 +1038,7 @@ export function installHelpers2(): void {
     let n = 0;
     for (const s of STATES) {
       for (const el of document.querySelectorAll(s.match)) {
+        if (s.when && !s.when(el)) continue;
         const vset = visualSet(el);
         if (!vset.length || !vset.some((e) => shown(e) && !srOnly(e)) || behindModal(el)) continue;
         // 포인터가 올라가 있는 요소는 :hover 면이 상태 면을 덮어 두 상태가 같게 나온다(장면이 톱니를 눌러 설정으로 와서 포인터가 톱니 위에 남음).

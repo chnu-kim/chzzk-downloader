@@ -457,7 +457,7 @@
 | `conflict.partial` | 이전에 받다 만 파일이 있어요 ({size}). 이어서 받아요. | `conflict.partial.title` **받다 만 파일이 있어요** / `conflict.partial.body` **{size}까지 받았어요. 이어받으면 받던 곳부터 이어가요.** | §6.5 괄호, §3.2 |
 | `conflict.partial.continue` | 이어서 받기 | **이어받기** | §4 |
 | `conflict.partial.fresh` | 처음부터 받기 | **처음부터 다시 받기** | §4 |
-| `conflict.partialOther` | 다른 화질로 받다 만 파일이 있어요. 처음부터 받아요. | **조건이 다른 받다 만 파일이 있어요. 지우고 처음부터 받아요.**(화질뿐 아니라 구간이 달라도 이 안내가 뜬다, range.md R4) | §3.1-4 |
+| `conflict.partialOther` | 다른 화질로 받다 만 파일이 있어요. 처음부터 받아요. | **조건이 다른 받다 만 파일이 있어요.**(화질뿐 아니라 구간이 달라도 이 안내가 뜬다, range.md R4). 둘째 문장(지우고 처음부터 받아요)은 뺐다: 지울지는 알림 안 라디오(`conflict.number` 기본 / `conflict.partial.fresh` 키 `action.restartFresh`)가 정하고, 처음부터를 고르면 보충 문장 `dialog.overwrite.body`가 details 자리에 나온다(UI 개편 DC-17, 문구표 부록 D-1~D-4, app.md 구현 중 변경 158) | §3.1-4 |
 | (신설) `conflict.partialRecording.title` / `conflict.partialRecording.body` | — | `title` **같은 이름으로 받다 만 녹화가 있어요** / `body` **녹화는 다시 받을 수 없어 그 파일은 그대로 두고, 이번에는 ‘{name}’ 이름으로 받아요.** | core.md 61·app.md 78. 녹화 `.part`는 지우지 않고 번호 이름으로 받는다 |
 | `conflict.inQueue` | 이 파일은 이미 다운로드 목록에 있어요. | **이미 다운로드 목록에 있는 영상이에요**(제목) | §6.1, §9 |
 | (신설) `list.clearFinished.help` | — | **목록에서만 지워요. 파일은 그대로 있어요.** | g-repeat |
@@ -563,6 +563,7 @@
 | (신설) `common.cancel`·`action.copyReport`·`filename.reset`·`url.dropHere`·`url.clipboard.title` | — | **취소**(대기 항목, 말줄임 없음) / **문제 보고용 정보 복사** / **원래 이름으로** / **여기에 놓으면 불러와요** / **복사한 주소가 있어요** | §5.2, §8(콜론 후치), `patterns.md` |
 | (신설, deck에 두지 않음) 종류 차단 B5 문구·연속 실패 차단 문구 | — | **지금 받을 수 없는 종류예요: {kind}** / **치지직이 바뀐 것 같아요 · 영상 {n}개를 연달아 읽지 못했어요** | 기능(종류 차단·`CIRCUIT_FAILURES`)이 (f) 이후라 키 이름을 정하지 않는다. 그때 §2 이름 규칙으로 정해 deck에 둔다 |
 | (신설) `dialog.overwrite.*`·`dialog.metered.*` | — | §5.3 표 D7·D6 | §5.3 |
+| (신설) `quality.sizeUnknown`·`filename.reason.cleaned`·`filename.reason.truncated`, (기존, 자리만 적음) `badge.adult.label` | — | **크기 모름** / **쓸 수 없는 글자를 바꿨어요.** / **이름이 길어 뒷부분을 잘랐어요.**(숫자 없음) / **연령 제한**(성인 배지 접근 이름) | UI 개편 DC-40·DC-41·DC-20, app.md 구현 중 변경 157 |
 | `toast.copied` | 복사했어요 | `action.copied` **복사했어요**(버튼 라벨 전환) | D37 |
 | `toast.copyFailed` | 복사하지 못했어요. 다시 시도해 주세요. | **복사하지 못했어요** | §3.2, §9.2-2 |
 | `banner.interrupted` | 지난번에 받다가 멈춘 다운로드가 {n}개 있어요. | **지난번에 받다 만 영상이 {n}개 있어요.** | §4 |

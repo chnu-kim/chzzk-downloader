@@ -111,7 +111,7 @@ describe('buildEnqueueRequest (§6.4 표)', () => {
       onExisting: 'skip',
       restart: false,
     });
-    expect(buildEnqueueRequest(r, q, '/v', c, { existing: 'overwrite', partialFresh: false })).toMatchObject({
+    expect(buildEnqueueRequest(r, q, '/v', c, { existing: 'overwrite', partialFresh: false, partialOtherFresh: false })).toMatchObject({
       fileName: c.fileName,
       onExisting: 'overwrite',
       restart: false,
@@ -120,7 +120,7 @@ describe('buildEnqueueRequest (§6.4 표)', () => {
 
   it('덮어쓰기는 완성 파일이 있을 때 직접 고른 경우에만', () => {
     // 파일이 없으면 덮어쓰기 선택이 남아 있어도(이전 입력) skip이다.
-    expect(buildEnqueueRequest(r, q, null, check(), { existing: 'overwrite', partialFresh: false }).onExisting).toBe('skip');
+    expect(buildEnqueueRequest(r, q, null, check(), { existing: 'overwrite', partialFresh: false, partialOtherFresh: false }).onExisting).toBe('skip');
     // 같은 작업의 .part만 있을 때도 skip(이어받아 마무리할 때 그사이 생긴 파일을 덮어쓰지 않는다).
     const p = check({ partial: { bytes: 5, sameJob: true, recording: false } });
     expect(buildEnqueueRequest(r, q, null, p, DEFAULT_CHOICES).onExisting).toBe('skip');
@@ -129,17 +129,17 @@ describe('buildEnqueueRequest (§6.4 표)', () => {
   it('같은 작업의 .part: 이어받기 false / 처음부터 true', () => {
     const c = check({ partial: { bytes: 1_288_490_188, sameJob: true, recording: false } });
     expect(buildEnqueueRequest(r, q, null, c, DEFAULT_CHOICES).restart).toBe(false);
-    expect(buildEnqueueRequest(r, q, null, c, { existing: 'number', partialFresh: true }).restart).toBe(true);
+    expect(buildEnqueueRequest(r, q, null, c, { existing: 'number', partialFresh: true, partialOtherFresh: false }).restart).toBe(true);
   });
 
   it('다른 .part는 안내만: restart=false', () => {
     const c = check({ partial: { bytes: 10, sameJob: false, recording: false } });
-    expect(buildEnqueueRequest(r, q, null, c, { existing: 'number', partialFresh: true }).restart).toBe(false);
+    expect(buildEnqueueRequest(r, q, null, c, { existing: 'number', partialFresh: true, partialOtherFresh: false }).restart).toBe(false);
   });
 
   it('번호 붙인 새 이름에는 .part 선택이 해당하지 않는다', () => {
     const c = check({ exists: true, freeFileName: '이름 (2)', partial: { bytes: 5, sameJob: true, recording: false } });
-    expect(buildEnqueueRequest(r, q, null, c, { existing: 'number', partialFresh: true })).toMatchObject({
+    expect(buildEnqueueRequest(r, q, null, c, { existing: 'number', partialFresh: true, partialOtherFresh: false })).toMatchObject({
       fileName: '이름 (2)',
       restart: false,
     });
@@ -148,10 +148,11 @@ describe('buildEnqueueRequest (§6.4 표)', () => {
       exists: true,
       partialSame: null,
       partialOther: false,
+      partialOtherChoice: false,
       partialRecording: false,
     });
     // 덮어쓰기를 고르면 그 이름의 .part 안내가 다시 나온다
-    expect(notices(c, { existing: 'overwrite', partialFresh: false }).partialSame).toBe(5);
+    expect(notices(c, { existing: 'overwrite', partialFresh: false, partialOtherFresh: false }).partialSame).toBe(5);
   });
 });
 
@@ -167,12 +168,13 @@ describe('받다 만 녹화 .part (core.md 61)', () => {
     });
 
   it('안내만 띄우고 같은 이름 파일·받다 만 안내는 숨긴다', () => {
-    const n = notices(rec(), { existing: 'overwrite', partialFresh: true });
+    const n = notices(rec(), { existing: 'overwrite', partialFresh: true, partialOtherFresh: false });
     expect(n).toEqual({
       duplicate: false,
       exists: false,
       partialSame: null,
       partialOther: false,
+      partialOtherChoice: false,
       partialRecording: true,
     });
     // 완성 파일이 없는 이름이어도 같다
@@ -183,8 +185,8 @@ describe('받다 만 녹화 .part (core.md 61)', () => {
     for (const exists of [true, false]) {
       const c = rec({ exists });
       for (const existing of ['number', 'overwrite'] as const) {
-        expect(usesFreeName(c, { existing, partialFresh: true })).toBe(true);
-        expect(buildEnqueueRequest(r, q, null, c, { existing, partialFresh: true })).toMatchObject({
+        expect(usesFreeName(c, { existing, partialFresh: true, partialOtherFresh: false })).toBe(true);
+        expect(buildEnqueueRequest(r, q, null, c, { existing, partialFresh: true, partialOtherFresh: false })).toMatchObject({
           fileName: '이름 (2)',
           restart: false,
           onExisting: 'skip',
@@ -230,14 +232,14 @@ describe('canDownload', () => {
     expect(canDownload({ ...base, check: check({ duplicateJobId: 4 }) })).toBe(false);
     expect(canDownload({ ...base, check: check({ exists: true, freeFileName: null }) })).toBe(false);
     expect(
-      canDownload({ ...base, check: check({ exists: true }), choices: { existing: 'overwrite', partialFresh: false } }),
+      canDownload({ ...base, check: check({ exists: true }), choices: { existing: 'overwrite', partialFresh: false, partialOtherFresh: false } }),
     ).toBe(true);
     expect(canDownload({ ...base, ownership: 'notOwn' })).toBe(false);
     expect(canDownload({ ...base, ownership: 'unknown' })).toBe(false);
   });
 
   it('사유가 있으면 늘 받을 수 없다(downloadBlock과 어긋나지 않는다)', () => {
-    const overwrite = { existing: 'overwrite', partialFresh: false } as const;
+    const overwrite = { existing: 'overwrite', partialFresh: false, partialOtherFresh: false } as const;
     const rec = { bytes: 10, sameJob: false, recording: true };
     const cases = [
       { ownership: 'notOwn' as const, fileName: 'a', check: check(), choices: DEFAULT_CHOICES },
@@ -375,7 +377,7 @@ describe('downloadBlock', () => {
   });
 
   it('빈 번호 이름이 없으면 noFreeName: 번호를 골랐을 때와 받다 만 녹화', () => {
-    const overwrite = { existing: 'overwrite', partialFresh: false } as const;
+    const overwrite = { existing: 'overwrite', partialFresh: false, partialOtherFresh: false } as const;
     const noFree = check({ exists: true, freeFileName: null });
     expect(blk('own', 'a', noFree)).toBe('noFreeName');
     expect(blk('own', 'a', noFree, overwrite)).toBeNull();

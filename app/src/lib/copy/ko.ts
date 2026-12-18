@@ -78,6 +78,7 @@ export const ko = {
   'quality.title': '화질',
   'quality.best': '가장 좋은 화질',
   'quality.audioOnly': '오디오만',
+  'quality.sizeUnknown': '크기 모름',
 
   'range.label': '구간',
   'range.start': '시작 시각',
@@ -141,6 +142,8 @@ export const ko = {
   'filename.reset': '원래 이름으로',
   'filename.willSaveAs': '저장될 이름: {name}',
   'filename.empty.help': '파일 이름을 넣으면 받을 수 있어요.',
+  'filename.reason.cleaned': '쓸 수 없는 글자를 바꿨어요.',
+  'filename.reason.truncated': '이름이 길어 뒷부분을 잘랐어요.',
 
   'conflict.exists': '같은 이름의 파일이 이미 있어요',
   'conflict.number': '번호를 붙여 받기',
@@ -148,7 +151,7 @@ export const ko = {
   'conflict.partial.title': '받다 만 파일이 있어요',
   'conflict.partial.body': '{size}까지 받았어요. 이어받으면 받던 곳부터 이어가요.',
   'conflict.partial.freshChosen': '받다 만 파일을 지우고 처음부터 받아요.',
-  'conflict.partialOther': '조건이 다른 받다 만 파일이 있어요. 지우고 처음부터 받아요.',
+  'conflict.partialOther': '조건이 다른 받다 만 파일이 있어요.',
   'conflict.partialRecording.title': '같은 이름으로 받다 만 녹화가 있어요',
   'conflict.partialRecording.body': '녹화는 다시 받을 수 없어 그 파일은 그대로 두고, 이번에는 ‘{name}’ 이름으로 받아요.',
   'conflict.noFreeName.body': '번호를 붙일 수 있는 이름이 남아 있지 않아요. 파일 이름을 바꿔 주세요.',

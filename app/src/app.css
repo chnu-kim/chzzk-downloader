@@ -129,6 +129,13 @@ button {
   overflow: visible;
 }
 
+/* 클립보드 제안 띠의 주소(ClipboardSuggestion): 글자 크게·아주 크게에서는 말줄임으로 자르지 않고 감는다(DC-86 86-4와 같은 뜻, UI 개편 M6) */
+:root[data-text-scale] .suggest-link {
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+
 /* 화면에는 없고 스크린 리더만 읽는 글. 1px 리터럴 대신 2px 토큰 상자를 잘라 숨긴다(design-lint DL2) */
 .sr-only {
   position: absolute;

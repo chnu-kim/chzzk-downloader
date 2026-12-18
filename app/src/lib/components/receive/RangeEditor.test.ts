@@ -337,6 +337,42 @@ describe('초안·적용(RE2~RE6)', () => {
     expect(document.querySelector('.fullsheet')).not.toBeNull();
   });
 
+  // T18.4(DC-18 ④, DF-24): 오류 동안 띠 없음·두 손잡이 교차 0·틀린 칸 손잡이 = 직전 유효 값·range.help 보임
+  it.each([
+    ['형식(시작)', 'abc', '0:05:00', 'start', 'range.error.format'],
+    ['순서(끝)', '0:08:00', '0:05:00', 'end', 'range.error.order'],
+    ['길이 넘음(시작)', '4:00:00', '0:05:00', 'start', 'range.error.beyond'],
+    ['둘 다 길이 넘음(시작)', '0:12:00', '0:13:00', 'start', 'range.error.beyond'],
+  ] as const)('오류 %s: 띠 없음·손잡이 교차 0·틀린 칸 손잡이 = 직전 유효 값·도움말 보임', async (_n, s, e, field, key) => {
+    const { user } = mount();
+    // 직전 유효 선택 1:00 ~ 3:00
+    await user.type(startInput(), '0:01:00');
+    await user.type(endInput(), '0:03:00');
+    expect(document.querySelectorAll('.band')).not.toHaveLength(0);
+    // 한 번에 바꾼다(글자마다 치면 중간 값이 유효한 선택이 되어 직전 값이 바뀐다)
+    await fireEvent.input(startInput(), { target: { value: s } });
+    await fireEvent.input(endInput(), { target: { value: e } });
+    await user.click(applyBtn());
+    expect(await screen.findByRole('alert')).toHaveTextContent(t(key, { example: '0:10:00' }));
+    expect(document.querySelectorAll('.band')).toHaveLength(0);
+    const sv = Number(slider(t('range.start')).getAttribute('aria-valuenow'));
+    const ev = Number(slider(t('range.end')).getAttribute('aria-valuenow'));
+    expect(sv).toBeLessThan(ev);
+    if (field === 'start') expect(sv).toBe(60);
+    else expect(ev).toBe(180);
+    expect(screen.getByText(t('range.help'))).toBeVisible();
+  });
+
+  it('형식이 맞고 순서만 틀린 입력도 적용 전부터 띠가 없다(오류 입력)', async () => {
+    const { user } = mount();
+    await user.type(startInput(), '0:08:00');
+    await user.type(endInput(), '0:05:00');
+    expect(document.querySelectorAll('.band')).toHaveLength(0);
+    const sv = Number(slider(t('range.start')).getAttribute('aria-valuenow'));
+    const ev = Number(slider(t('range.end')).getAttribute('aria-valuenow'));
+    expect(sv).toBeLessThan(ev);
+  });
+
   it('조합 중에는 오류 칸을 전체 선택하지 않는다', async () => {
     const { user } = mount();
     await user.type(startInput(), 'abc');

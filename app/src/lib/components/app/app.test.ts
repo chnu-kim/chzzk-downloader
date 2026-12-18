@@ -230,11 +230,10 @@ describe('열과 스크롤 영역', () => {
     await waitFor(() => expect(main).not.toHaveClass('has-card'));
   });
 
-  it('has-card의 scroll-padding-bottom은 sticky 바닥 줄 높이이고 토스트와는 더한다(덮어쓰지 않는다)', () => {
+  it('카드 바닥 줄 포커스 여백은 stickyBars가 CSS 값 위에 더한다: App.svelte에 잰 값 변수가 없다(DC-34, DT2)', () => {
     const css = readFileSync(resolve(__dirname, '../../../App.svelte'), 'utf8');
-    const footer = 'var(--control-h) + 2 * var(--space-12) + var(--space-4)';
-    expect(css).toMatch(new RegExp(String.raw`\.main\.has-card\s*\{[^}]*scroll-padding-bottom:\s*calc\(${footer.replace(/[()+*]/g, '\\$&')}\)`));
-    expect(css).toMatch(/\.main\.has-card\.has-toast\s*\{[^}]*scroll-padding-bottom:\s*calc\([^;]*var\(--row-h\)[^;]*var\(--control-h\)/);
+    expect(css).not.toMatch(/--footer-h/);
+    expect(css).toMatch(/<main class="main" use:stickyBars/);
   });
 
   it('토스트가 떠 있는 동안 .main 끝에 실제 토스트 높이만큼의 빈 자리가 있다(DC-61·Y4)', async () => {
@@ -300,7 +299,9 @@ describe('좁은 창·큰 글자(UI 개편 Y4)', () => {
     expect(rule(layout, ':root[data-text-scale="x-large"] .fieldrow-actions')).toMatch(/flex-wrap: wrap/);
     // 기본 레이아웃은 그대로 고정
     expect(rule(ui, '.urlbar')).toMatch(/position: sticky/);
-    expect(rule(ui, '.card-footer')).toMatch(/position: sticky/);
+    expect(rule(ui, '\n.card-footer')).toMatch(/position: sticky/);
+    // 고정 줄 예산(DC-34): stickyBars가 뿌리에 data-sticky="off"를 달면 둘 다 푼다
+    expect(ui).toMatch(/:root\[data-sticky="off"\] \.urlbar,\s*:root\[data-sticky="off"\] \.card-footer \{\s*position: static;/);
   });
 
   it('좁은 레이아웃 두 블록 모두 대화상자 상자 전체가 스크롤되고 본문은 흐름 안이다, 기본은 본문만 스크롤(Y4 D3)', () => {

@@ -8,7 +8,7 @@
 import type { Locator, Page } from '@playwright/test';
 import type { AppError, AuthStatusDto, ErrorCode, JobDto, Os, ResolvedDto } from '../src/lib/bindings';
 import { liveResolved, resolved, vodResolved } from '../src/test/fixtures';
-import { job, MY_CHANNEL_ID, OTHER_CHANNEL_ID } from '../src/test/jobFixtures';
+import { job, MY_CHANNEL_ID, OTHER_CHANNEL_ID, SAME_PREFIX_TITLES } from '../src/test/jobFixtures';
 import { CHECK_DEBOUNCE_MS, t } from '../e2e/copy';
 import type { App } from '../e2e/fixtures';
 import type { Scenario } from '../e2e/mock/backend';
@@ -34,6 +34,11 @@ export interface VScene {
   release?: string[];
   /** 장면 내내 한 번도 붙으면 안 되는 설정 행 라벨(layout/os-row) */
   neverRows?: string[];
+  /**
+   * 상태 칸 밀림(layout/shift-slot, UI 개편 M6 T29.1): 장면이 준비된 뒤 `slot` 다음 첫 요소를 재고 `act`(불러오기 시작) 뒤 `ready`까지
+   * 기다려 다시 잰다. 정적 점검은 그 뒤 상태(불러오는 중)에서 돈다
+   */
+  shift?: { slot: string; act(app: App, env: Env): Promise<void>; ready(page: Page): Locator };
 }
 
 const SIGNED_IN: AuthStatusDto = {
@@ -84,6 +89,23 @@ const fixClipboard = (app: App, ok: boolean) =>
 const toast = (p: Page) => p.locator('.notice-toast');
 const done = (id: number, title: string): JobDto => job(id, { title, status: 'completed', finalBytes: 3_000_000_000, finishedAt: 1_767_322_000 + id });
 
+/**
+ * 입력칸에 사용자처럼 포커스를 준다(Tab·클릭과 같은 브라우저 포커스 스크롤: `.main`의 scroll-padding을 지킨다).
+ * Playwright `fill`만 쓰면 그 자체의 스크롤(프로토콜 scrollIntoViewIfNeeded)이 scroll-padding을 보지 않아, 칸이 고정 바닥 줄 밑에
+ * 걸치고 카드 머리 ✕가 주소 줄 밑에 몇 px만 남는 사용자에게 없는 자리에서 멈췄다(M7 리뷰 D1·D7, 탐침 기록은 app.md 구현 중 변경 158).
+ * 포커스로 이미 보이면 뒤의 `fill`은 스크롤하지 않는다
+ */
+async function focusLikeKeyboard(field: Locator) {
+  await field.evaluate((el) => (el as HTMLElement).focus());
+}
+
+/** 라디오를 키보드처럼 고른다: focus()로 scroll-padding을 지켜 스크롤한 뒤 Space */
+async function selectRadioLikeKeyboard(app: App, name: string) {
+  const radio = app.page.locator('.video-card').getByRole('radio', { name });
+  await focusLikeKeyboard(radio);
+  await app.page.keyboard.press('Space');
+}
+
 /** 카드 불러오기 장면(1단계 cardScene과 같은 강제) */
 const cardScene = (slug: string, id: string, ref: string, r: ResolvedDto, extra: Partial<Scenario> = {}, os?: Os, after?: (app: App, env: Env) => Promise<void>, readyFor?: string): VScene => ({
   id,
@@ -112,13 +134,33 @@ const loginScene = (slug: string, id: string, ref: string, a: AuthStatusDto, tit
   ...extra,
 });
 
+// ── 홈 입력(UI 개편 M6, DC-29·DC-30·DC-31) ──
+const SLOW_URL = 'https://chzzk.naver.com/video/7777777';
+const CLIP_URL = 'https://chzzk.naver.com/video/9999999';
+const RECENT_ROWS = [
+  { url: 'https://chzzk.naver.com/video/1111111', title: SAME_PREFIX_TITLES[0], kind: 'rewind' as const, date: '2026-10-03 21:00:00' },
+  { url: 'https://chzzk.naver.com/video/2222222', title: SAME_PREFIX_TITLES[1], kind: 'vod' as const, date: '2026-10-02 20:00:00' },
+  { url: 'https://chzzk.naver.com/clips/3333333', title: '짧은 클립', kind: 'clip' as const, date: null },
+  { url: 'https://chzzk.naver.com/video/4444444', title: '옛 항목(종류 없음)', kind: null, date: null },
+];
+const STATUS_SLOT = '.status-slot';
+const startSlow = {
+  slot: STATUS_SLOT,
+  act: async (app: App) => {
+    await app.page.getByLabel(t('url.label')).fill(SLOW_URL);
+    await btn(app.page, t('common.load')).click();
+  },
+  ready: (p: Page) => p.locator('#url-status').filter({ hasText: t('resolve.loading') }),
+};
+
 const DUP: Partial<Scenario> = { jobs: [job(1, { title: R.meta.title, status: 'queued', output: `/e2e/videos/${R.suggestedFileName}.mp4` })] };
 
 export const EXTRA_SCENES: VScene[] = [
   // ── DF-07(720에서 받기가 막힌 이유가 바닥 고정 줄 아래로 숨음)·DF-13(macOS ⌘⏎ 배지) ──
-  cardScene('x-card-dup-job', '카드(충돌: 이미 목록에 있음)', 'DF-07', R, DUP, undefined, undefined, 'conflict-in-queue'),
-  cardScene('x-card-dup-job-macos', '카드(충돌: 이미 목록에 있음, macOS 표기)', 'DF-13', R, DUP, 'macos', undefined, 'conflict-in-queue'),
+  cardScene('x-card-dup-job', '카드(충돌: 이미 목록에 있음)', 'DF-07', R, DUP, undefined, undefined, 'card-footer-reason'),
+  cardScene('x-card-dup-job-macos', '카드(충돌: 이미 목록에 있음, macOS 표기)', 'DF-13', R, DUP, 'macos', undefined, 'card-footer-reason'),
   cardScene('x-card-name-empty', '카드(이름 비움 → [받기] 막힘)', 'DF-07', R, {}, undefined, async (app, env) => {
+    await focusLikeKeyboard(app.page.getByRole('textbox', { name: t('filename.label') }));
     await app.page.getByRole('textbox', { name: t('filename.label') }).fill('');
     await env.tick?.(CHECK_DEBOUNCE_MS + 50);
     // 이름 검사(디바운스)가 끝나 [받기]가 막힐 때까지
@@ -126,7 +168,7 @@ export const EXTRA_SCENES: VScene[] = [
   }),
   cardScene('x-card-partial-recording-nofree', '카드(충돌: 받다 만 녹화, 번호 이름 없음)', 'DF-07', LIVE, {
     outputs: { [LIVE.suggestedFileName]: { partial: { bytes: 1_288_490_189, sameJob: false, recording: true }, freeFileName: null } },
-  }, undefined, undefined, 'conflict-no-free-name'),
+  }, undefined, undefined, 'card-footer-reason'),
   // ── DF-05(고대비 펼침 이중선) ──
   cardScene('x-card-watch-denied', '카드(미리보기 거부 + 펼침)', 'DF-05', VOD, { watch: 'denied' }, undefined, async (app) => {
     await app.page.getByRole('button', { name: t('watch.start.label') }).click();
@@ -284,6 +326,47 @@ export const EXTRA_SCENES: VScene[] = [
   },
   // ── UI 개편 M3(DC-35 T35.8): 소유권 확인 못 함 카드([다시 시도])·편집자 목록 실패(목록 자리 danger + [다시 시도]) ──
   cardScene('x-card-own-unknown', '카드(소유권 확인 못 함)', 'DF-09', OWN_UNKNOWN),
+  // ── UI 개편 M7(DC-41 T41.9·DC-39 T39.5): 이름 칸 두 상태·저장될 이름 + 이유 둘, 막힌 빠른 다시보기의 꺼진 구간 줄 ──
+  cardScene('x-card-name-edited', '카드(이름을 고쳐 [원래 이름으로]가 보임)', 'DF-16', R, {}, undefined, async (app, env) => {
+    const field = app.page.getByRole('textbox', { name: t('filename.label') });
+    await field.focus();
+    await app.page.keyboard.press('End');
+    await app.page.keyboard.press('Backspace');
+    await env.tick?.(CHECK_DEBOUNCE_MS + 50);
+    await btn(app.page, t('filename.reset')).waitFor();
+  }),
+  cardScene('x-card-truncated', '카드(쓸 수 없는 글자 + 긴 이름: 저장될 이름과 이유 둘)', 'DF-16', R, {}, undefined, async (app, env) => {
+    // 합성 이름: Windows 금지 글자(정리) + 200바이트 넘는 길이(절단). 가짜 백엔드 check_output이 원인 집합을 돌려준다
+    await focusLikeKeyboard(app.page.getByRole('textbox', { name: t('filename.label') }));
+    await app.page.getByRole('textbox', { name: t('filename.label') }).fill(`합성:이름 ${'가'.repeat(80)}`);
+    await env.tick?.(CHECK_DEBOUNCE_MS + 50);
+    await app.page.getByText(t('filename.reason.truncated')).waitFor();
+  }),
+  cardScene('x-card-rewind-not-own', '카드(남의 빠른 다시보기: 구간 줄 꺼짐)', 'DF-08', resolved({ ownership: 'notOwn' })),
+  // ── DC-17 충돌 라디오(M7 리뷰 D2·D9): 조건이 다른 .part(기본 번호 붙이기), 같은 작업의 .part(기본 이어받기), 같은 이름 파일 + 덮어쓰기(보충 문장) ──
+  cardScene('x-card-partial-other', '카드(충돌: 조건이 다른 받다 만 파일, 번호 붙이기 기본)', 'DF-10', R, {
+    outputs: { [R.suggestedFileName]: { partial: { bytes: 1_288_490_189, sameJob: false, recording: false }, freeFileName: `${R.suggestedFileName} (2)` } },
+  }, undefined, async (app) => {
+    await app.page.getByRole('radiogroup', { name: t('conflict.partialOther') }).waitFor();
+  }),
+  cardScene('x-card-partial-other-fresh', '카드(충돌: 조건이 다른 받다 만 파일, 처음부터 고름 → 보충 문장)', 'DF-10', R, {
+    outputs: { [R.suggestedFileName]: { partial: { bytes: 1_288_490_189, sameJob: false, recording: false }, freeFileName: `${R.suggestedFileName} (2)` } },
+  }, undefined, async (app) => {
+    // 사용자가 Tab으로 라디오에 와서 고르는 것처럼(Playwright click 스크롤은 scroll-padding을 무시해 위 고정 줄에 글자가 걸린다)
+    await selectRadioLikeKeyboard(app, t('action.restartFresh'));
+    await app.page.getByText(t('dialog.overwrite.body')).waitFor();
+  }),
+  cardScene('x-card-partial-same', '카드(충돌: 같은 작업의 받다 만 파일, 이어받기 기본)', 'DF-10', R, {
+    outputs: { [R.suggestedFileName]: { partial: { bytes: 1_288_490_189, sameJob: true, recording: false } } },
+  }, undefined, async (app) => {
+    await app.page.getByRole('radiogroup', { name: t('conflict.partial.title') }).waitFor();
+  }),
+  cardScene('x-card-exists-overwrite', '카드(충돌: 같은 이름 파일, 덮어쓰기 고름 → 보충 문장)', 'DF-10', R, {
+    outputs: { [R.suggestedFileName]: { exists: true, freeFileName: `${R.suggestedFileName} (2)` } },
+  }, undefined, async (app) => {
+    await selectRadioLikeKeyboard(app, t('conflict.overwrite'));
+    await app.page.getByText(t('dialog.overwrite.body')).waitFor();
+  }),
   {
     id: '설정(편집자 목록 불러오기 실패)',
     slug: 'x-settings-editors-loadfail',
@@ -307,6 +390,36 @@ export const EXTRA_SCENES: VScene[] = [
       await app.page.getByRole('menuitem', { name: t('action.remove') }).click();
     },
     ready: (p) => toast(p).first(),
+  },
+  {
+    id: '홈 빈 상태 → 불러오는 중(상태 칸 밀림)',
+    slug: 'x-home-first-loading',
+    ref: 'DF-19 (DC-29 T29.1)',
+    scenario: () => ({ resolveHold: [SLOW_URL] }),
+    ready: (p) => p.getByText(t('list.empty.title')),
+    shift: startSlow,
+  },
+  {
+    id: '홈 최근 영상 → 불러오는 중(목록 있는 불러오는 중, 상태 칸 밀림)',
+    slug: 'x-home-recent-loading',
+    ref: 'DF-19 (DC-29 T29.1·DC-30 T30.5)',
+    scenario: () => ({ resolveHold: [SLOW_URL], settings: { recentVods: RECENT_ROWS } }),
+    ready: (p) => p.getByRole('heading', { name: t('recent.title') }),
+    shift: startSlow,
+  },
+  {
+    id: '홈 클립보드 제안 띠',
+    slug: 'x-home-clipboard',
+    ref: 'DC-31 T31.1',
+    scenario: () => ({ clipboardLink: CLIP_URL }),
+    ready: (p) => p.getByRole('group', { name: t('url.clipboard.title') }),
+  },
+  {
+    id: '홈 최근 영상 + 클립보드 제안 띠(띠가 목록 위)',
+    slug: 'x-home-recent-clipboard',
+    ref: 'DC-31 T31.1',
+    scenario: () => ({ clipboardLink: CLIP_URL, settings: { recentVods: RECENT_ROWS } }),
+    ready: (p) => p.getByRole('group', { name: t('url.clipboard.title') }),
   },
   // ── 갤러리(DF-77·78·79·81·82·83·84·85) ──
   {

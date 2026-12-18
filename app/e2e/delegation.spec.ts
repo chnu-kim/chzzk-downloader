@@ -79,13 +79,15 @@ test('D2 남의 영상은 막히고, 맡은 채널이 된 뒤 [다시 불러오�
   await loadUrl(page, r.url);
   const card = page.getByRole('region', { name: '남의 방송' });
   const why = notOwnCopy();
-  await expect(card.getByText(why.title, { exact: true })).toBeVisible();
+  await expect(card.locator('.ownership').getByText(why.title, { exact: true })).toBeVisible();
   await expect(card.getByText(why.body as string, { exact: true })).toBeVisible();
   await expect(card.getByText('영상의 채널: ‘맡긴 채널’')).toBeVisible();
   await expect(card.getByText(new RegExp(t('account.lastSeen', { time: '.+' })))).toBeVisible();
   const download = card.getByRole('button', { name: t('card.download'), exact: true });
   await expect(download).toHaveAttribute('aria-disabled', 'true');
-  await expect(download).toHaveAccessibleDescription(`${why.title} ${why.body}`);
+  // [받기]의 설명은 바닥 줄 이유 한 줄(DC-34), 막힌 입력 묶음의 설명은 알림 본문(DC-39)
+  await expect(download).toHaveAccessibleDescription(why.title);
+  await expect(card.locator('.fields')).toHaveAccessibleDescription(why.body as string);
   await app.axe('막힌 카드');
 
   await app.ctl((c, a) => c.setResolve(a.url, a.next), { url: r.url, next: other({ ownership: 'delegated' }) });
@@ -118,7 +120,7 @@ test('D4 맡은 채널의 생방송은 막다른 길이라 버튼 없이 이유�
   await loadUrl(page, live.url);
   const card = page.getByRole('region', { name: live.meta.title });
   const copy = errorCopy({ code: 'notOwnContent', message: '', stage: null, resumable: false, payload: null }, { place: 'resolve', channelName: '맡긴 채널', delegatedLive: true });
-  await expect(card.getByText(copy.title, { exact: true })).toBeVisible();
+  await expect(card.locator('.ownership').getByText(copy.title, { exact: true })).toBeVisible();
   await expect(card.getByText(copy.body as string, { exact: true })).toBeVisible();
   await expect(card.locator('.notice-actions')).toHaveCount(0);
   // "받기를 누르면 녹화가 시작돼요"는 막힌 카드와 반대 말이라 그리지 않는다(patterns.md §1.1 규칙 1)

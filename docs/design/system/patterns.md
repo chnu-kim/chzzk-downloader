@@ -159,7 +159,7 @@
 |---|---|---|
 | 0~100ms | 눌림 상태만(`:active`). 다른 표시 없음 | NN/g 0.1초(`E-KO-B1`), RAIL 100ms(g-launch §2.3) |
 | ~300ms | **아무것도 보이지 않는다.** 로딩 표시를 띄우지 않는다 | 디자인 시스템 수렴값 200~300ms(g-launch §2.2, 관행이지 표준이 아님) [잠정] |
-| 300ms 넘음 | 로딩 표시 시작. 한 번 뜨면 **400ms 이상** 유지(깜박임 방지) | 같은 문서 R4 [잠정] |
+| 300ms 넘음 | 로딩 표시 시작. 한 번 뜨면 **400ms 이상** 유지(깜박임 방지). 예외: 홈 상태 칸의 불러오는 중 글과 [불러오기] → [취소]는 끝나면 곧바로 거둔다(아무 일도 하지 않는 [취소]가 남지 않게, ADR-0058) | 같은 문서 R4 [잠정] |
 | 1초 넘음 | 무엇을 하는지 반드시 보인다("영상 정보를 불러오는 중이에요…") | NN/g 1초 |
 | 10초 넘을 것으로 예상 | 퍼센트·남은 시간·[취소] | NN/g 10초, C5 |
 | 1초 미만에 끝남 | 로딩 표시를 한 번도 보이지 않은 것이 정상 | NN/g 스켈레톤 표 "1초 미만은 표시 없음" |
@@ -171,8 +171,8 @@
 | 화면·영역 | empty | loading | partial | error | success | stale |
 |---|---|---|---|---|---|---|
 | 홈 · 다운로드 목록 | 빈 상태 그룹(§14.1) | 첫 그림은 `jobs.json`을 읽어 **즉시** 그린다. `LOADER_DELAY_MS` 넘게 비어 있으면 행 모양 스켈레톤 3개(제목 줄 + 상태 줄, `--surface-2` 막대) | 완료인데 파일 없음(`missing`): ✓ 대신 `triangle-alert` `--warning-ink` + `job.completedMissing`("완료 · 파일 없음") + 본문 `job.completedMissing.body` + [폴더에서 보기] [처음부터 다시 받기] | 행 실패(§10.3) | 행 상태 `job.status.completed` | 앱 시작·창 포커스 때 `missing`을 다시 확인한다(`G-REPEAT-R5`) |
-| 홈 · 최근 영상 | 힌트 한 줄만(목록 없음) | 없음(로컬 값) | — | — | — | — |
-| 홈 · 영상 정보(불러오기) | 카드 없음 | [불러오기] 버튼이 `loading`(안에 스피너, 폭 유지) + 입력 잠금 + 입력줄 아래 한 줄 `resolve.loading`("영상 정보를 불러오는 중", 스피너 없음 — 한 사건에 스피너 하나) [취소](§14.2). **스켈레톤 카드는 쓰지 않는다**(§17-2) | 카드 안 경고(같은 이름·받다 만 파일·본인 영상 아님) | 입력줄 아래 인라인(§10.2) | 카드 열림, 포커스는 카드 제목 | — |
+| 홈 · 최근 영상 | 힌트 한 줄만(목록 없음) | 없음(로컬 값). 영상을 불러오는 동안 같은 자리·같은 높이, [다시 열기] `aria-disabled`(ADR-0059) | — | — | — | — |
+| 홈 · 영상 정보(불러오기) | 카드 없음 | 입력 잠금. `LOADER_DELAY_MS` 뒤 [불러오기] 단추 자리가 같은 폭의 [취소](secondary, 빨강 금지)로 바뀌고 상태 칸(주소 칸 바로 아래 한 자리)에 `resolve.loading`("영상 정보를 불러오는 중", `role=status`) 글. 스피너 없음. 상태 칸 높이는 힌트와 같은 자리라 아래가 밀리지 않는다(§14.2, ADR-0058). **스켈레톤 카드는 쓰지 않는다**(§17-2) | 카드 안 경고(같은 이름·받다 만 파일·본인 영상 아님) | 상태 칸에서 힌트를 대신하는 인라인(§10.2) | 카드 열림(상태 칸은 빠진다), 포커스는 카드 제목 | — |
 | 설정 | — | 값 자리 스켈레톤(`--surface-2` 막대, 컨트롤 폭) + 컨트롤 비활성. **가짜 기본값을 보이지 않는다** | 쿠키 "저장된 값 없음"은 partial이 아니라 정상 값 | 저장 실패 → B2 배너(저장이 즉시 저장이라 행 아래 둘 수 없다). 쿠키 저장 실패 → [저장] 아래 인라인 | 쿠키 "저장됨" + 토스트 한 번 | 정보 "마지막 확인 {time}" |
 | 로그인(§13) | idle | `checking`(최대 `AUTH_CHECK_TIMEOUT_MS`, foundations §14) → 스피너 + `auth.checking`("로그인 상태 확인 중") | — | denied·expired·revoked·network·server | 홈으로 전환 + `toast.signedIn`("‘{channelName}’ 채널로 로그인했어요") 한 번 | 유예 중 `account.offline`("오프라인 · {until}까지 사용 가능") 배지(계정 슬롯) |
 | 업데이트(§12) | 배너 없음 | 배너 B4 진행 `update.downloading`("업데이트 받는 중 · 42%") | — | 배너 warning `update.failed` + `common.keepUsing` | 재시작 | 설정 › 정보 "마지막 확인 {time}" |
@@ -365,7 +365,8 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 | 언제 | 제출(Enter·[불러오기])·붙여넣기·드롭 때 **한 번만**. 타이핑 중·blur에는 하지 않는다 | NN/g forms(g-ime §6.4), brief §6.7-5 | `frontend`(타이핑 중 오류 없음) |
 | 어디 | 오류를 일으킨 컨트롤 **바로 아래** 인라인(`Notice form=inline tone=danger`, `role="alert"`), 컨트롤에 `aria-invalid="true"` + `aria-describedby` | NN/g(원인 가까이), `A-FEAT-F5`(오류 위치 6종 → 하나) | `frontend`, `design-gallery`(axe) |
 | 입력 보존 | 오류 뒤 입력을 지우지 않는다. 다시 붙여넣기 쉽게 전체 선택(`select()`)하되 IME 조합이 끝난 뒤에만 | C6, `G-IME-R3` | `frontend`(조합 중 `select()` 미호출) |
-| 오류 테두리 | `aria-invalid`면 `--danger-ink` 1px. hover가 덮지 않는다 | `A-PRIM-T1`(hover가 invalid를 덮던 특이도 버그), README D21 | `frontend`(hover + invalid → danger 테두리 유지), `design-gallery` |
+| 오류 테두리 | `aria-invalid`면 `--danger-ink` 1px. hover가 덮지 않는다. **forced에서는 굵기로 가른다**: 오류 2px CanvasText(테두리 2px + 안쪽 여백 −1px 보정, 안쪽 글자 자리 ±0.5px) · 보통 1px CanvasText · 꺼짐 1px GrayText. 그림자는 forced에서 none이라 쓰지 않고, outline으로 그리지 않는다(포커스 링과 겹친다 — 포커스된 오류 칸은 2px 테두리와 2px offset 링이 둘 다 보인다). 오류 글은 칸 아랫변에서 `--space-8` 안에서 시작한다(DC-18 ①, UI 개편 M4b) | `A-PRIM-T1`(hover가 invalid를 덮던 특이도 버그), README D21, DC-18(rb-A-64 forced 그림자 none) | `frontend`(hover + invalid → danger 테두리 유지), `design-gallery`, e2e-web `field-errors.spec.ts`(T18.5), 하네스 `state/same` |
+| 필수 표시 | 없다: 선택 칸이 섞인 양식이 없다. 꼭 채워야 하는 쿠키 두 칸은 `aria-required="true"`만(네이티브 `required`·라벨 `*` 없음). 선택 칸이 섞이는 양식이 생기면 라벨 `*`(DC-18 ②) | DC-18 | `frontend`(`required.test.ts` 정적 검사, T18.3) |
 | 입력칸 속성 | `type="text" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off"`. `type="url"` 금지 | `G-IME-R10` | `frontend`(TextField 속성 단언) |
 | Enter | 텍스트 입력의 Enter는 `<form>` 제출에 맡긴다. 입력칸에 직접 Enter keydown을 달지 않는다 | 같은 문서 R3·R5(IME 옛 순서) | `design-lint`(입력칸 `onkeydown`에서 `Enter` 분기 금지 grep) |
 | 설정 저장 | 즉시 저장. 쿠키와 파일 이름 규칙만 [저장](파일 이름 규칙은 입력 중 오류가 없고 [저장] 때 inline 오류) | K14, `app.md` §8.7·구현 중 변경 95 | `frontend` |
@@ -411,10 +412,12 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 | 구간(빠른 다시보기만) | **구간 줄 하나**(`RangeSummary`, 메타 줄과 화질 사이, D67): FieldRow `range.label` "구간" + 값 글자(확정값이 없으면 "전체", 있으면 "0:10:00~0:40:00 · 길이 0:30:00", 끝을 모르면 "0:10:00~") + [구간 편집…](secondary sm, 다른 화면을 여는 단추라 말줄임) + 구간이 있을 때만 [구간 지우기](secondary sm). 구간은 창 전체 **구간 편집 화면**(`RangeEditor`, components §2.31)에서 고른다. 칸은 카드마다 "전체"로 시작하고(확정값 `applied` = null), 검사 열쇠·요청·화질 크기·저장될 이름은 확정값 하나만 읽는다. [구간 지우기]는 확정값을 곧바로 지우고 포커스를 [구간 편집…]으로 옮긴다. 받기 요청 중에는 두 단추를 막는다. 일반 VOD·클립에는 지금처럼 "미리보기" 섹션(WatchPanel)이 있다. 생방송, 소유 판정이 `notOwn`·`unknown`인 카드에는 구간 줄이 없다 | `docs/design/features/range-editor.md` RE5, `range.md` §5, decisions R3, `preview-ux2.md` PS15 |
 | 저장 폴더 | 값(경로, muted, selectable) + [변경…] | 바꾸면 설정의 기본 폴더도 바뀐다(`app.md` §8.3) |
 | 파일 이름 | 입력칸(`--fg`) + ".mp4" 라벨(오디오만 행을 고르면 ".m4a") + [원래 이름으로](ghost sm, `filename.reset` — "되돌리기"는 목록 지우기 토스트의 말이라 쓰지 않는다, W1). 150ms 디바운스로 `check_output`. 최종 이름이 입력과 다를 때(잘림·정리·구간 접미사) 아래 `filename.willSaveAs`(caption muted). 이름이 비면(공백만 포함) 같은 자리에 `filename.empty.help`(caption muted)이고 [받기] 비활성 + 사유(§6.4, 오류 표시 없음 §6.1) | `app.md` §8.3. 한글을 치는 칸이라 Enter에 동작을 달지 않고 Mod+Enter도 IME 가드(§8) |
-| 카드 안 경고 | 해당 행 **아래** `Notice variant=inline`: 같은 이름 파일(warning + 라디오 `conflict.number`/`conflict.overwrite`, 덮어쓰기를 고르면 [받기]가 D7을 연다), 받다 만 파일(neutral `conflict.partial.*` + [처음부터 다시 받기]), 조건(화질·구간)이 다른 `.part`(neutral `conflict.partialOther`), 받다 만 녹화(neutral `conflict.partialRecording.*`, 버튼 없음. 늘 번호 이름 `freeFileName`으로 받고 `restart = false`, `onExisting = skip`이며 그때는 같은 이름 파일 안내·라디오를 띄우지 않고 "처음부터"·"이어받기"도 없다. 빈 번호 이름이 없으면 [받기] 비활성 + 사유 `conflict.noFreeName.body`(녹화 안내 본문 자리, 같은 이름 파일 + 번호 붙이기면 라디오 아래). 근거 `core.md` 61·`app.md` 78), 이미 목록에 있음(neutral `conflict.inQueue` + [목록에서 보기], [받기] 비활성 + 사유), 본인 영상 아님(danger `notOwnContent`, [받기] 비활성 + 사유), 종류 차단 B5(warning "지금 받을 수 없는 종류예요: {kind}", [받기] 비활성). 본인 영상 아님(danger)은 둘째 문장(편집자 안내)·두 채널 행·caption `account.lastSeen`·Notice 안 [다시 불러오기] 하나(바닥 [닫기]와 겹치는 [닫기]는 없다). 맡은 채널 영상은 경고 없이 메타 조각 `delegated.title`만 | `app.md` §6.4, README D41, `G-OUTAGE-R12` |
+| 카드 안 경고 | 해당 행 **아래** `Notice variant=inline`: 같은 이름 파일(warning + 라디오 `conflict.number`/`conflict.overwrite`, 덮어쓰기를 고르면 [받기]가 D7을 연다), 받다 만 파일(neutral `conflict.partial.*` + [처음부터 다시 받기]), 조건(화질·구간)이 다른 `.part`(warning `conflict.partialOther` + 라디오 `conflict.number`(기본, 원 `.part`를 두고 `freeFileName`으로 받는다)/`action.restartFresh`(고르면 보충 문장 `dialog.overwrite.body`, 그 이름 그대로 `restart = false`라 코어가 지우고 새로 받는다). 같은 이름 파일이 함께 있으면 라디오 없이 안내만이고 이름은 그쪽 선택이 정한다. 번호 이름이 없으면 번호 쪽은 막힘 `conflict.noFreeName.body`. UI 개편 DC-17, app.md 구현 중 변경 158), 받다 만 녹화(neutral `conflict.partialRecording.*`, 버튼 없음. 늘 번호 이름 `freeFileName`으로 받고 `restart = false`, `onExisting = skip`이며 그때는 같은 이름 파일 안내·라디오를 띄우지 않고 "처음부터"·"이어받기"도 없다. 빈 번호 이름이 없으면 [받기] 비활성 + 사유 `conflict.noFreeName.body`(녹화 안내 본문 자리, 같은 이름 파일 + 번호 붙이기면 라디오 아래). 근거 `core.md` 61·`app.md` 78), 이미 목록에 있음(neutral `conflict.inQueue` + [목록에서 보기], [받기] 비활성 + 사유), 본인 영상 아님(danger `notOwnContent`, [받기] 비활성 + 사유), 종류 차단 B5(warning "지금 받을 수 없는 종류예요: {kind}", [받기] 비활성). 본인 영상 아님(danger)은 둘째 문장(편집자 안내)·두 채널 행·caption `account.lastSeen`·Notice 안 [다시 불러오기] 하나(바닥 [닫기]와 겹치는 [닫기]는 없다). 맡은 채널 영상은 경고 없이 메타 조각 `delegated.title`만 | `app.md` §6.4, README D41, `G-OUTAGE-R12` |
 | 바닥 | [닫기](secondary) [받기](primary, 층의 유일한 채움) + 단추 밖 바로 뒤 보조 힌트 ⌘↩(같은 줄에 들어갈 때만, DC-08 ③). `position: sticky; bottom: 0`(카드가 길어도 보인다, foundations §8) | README D42(불러오기는 테두리), `A-FEAT-D11` |
 
 ---
+
+**카드 UI 개편 M7(app.md 구현 중 변경 157)**: 충돌은 카드 안 라디오(기본은 아무것도 지우지 않는 쪽, 주 단추는 늘 [받기], ADR-0061). 바닥 줄은 [취소] 다음 [받기]이고 머리 ✕와 함께 어떤 막힘에서도 켜진다(ADR-0062). [받기]가 막히면 바닥 줄 시작 쪽에 이유 한 줄(ADR-0060). 소유권으로 막힌 카드는 소유권 알림을 메타 줄 바로 아래에 두고 받기 입력을 숨기지 않고 `disabled`로 둔다(게이트 거부도 같다, ADR-0063). 파일 이름 행은 저장될 이름(확장자까지) 줄과 이름이 바뀐 이유 줄(정리·절단마다)을 도움말로 보이고 [원래 이름으로] 자리를 늘 잡는다(components.md §2.26).
 
 ## 7. 붙여넣기 · 드롭 · 클립보드 제안
 
@@ -426,6 +429,8 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 | 드롭 | 창 어디든(툴바 포함). 드래그 중에는 종류(`text/uri-list`·`text/plain`, `Files` 없음)만 보고 `DropOverlay`(`components.md` §2.27, 반투명 막 + 안쪽 점선, ADR-0061)를 띄우고 `drop`에서 추출 | `G-IME-R8`, `app.md` 구현 중 변경 42 |
 | 클립보드 제안 | 창이 **블러 뒤 첫 포커스**를 받을 때 Rust가 클립보드를 읽어 치지직 주소면 입력줄 아래 `Notice variant=inline tone=neutral icon=clipboard-paste`(`url.clipboard.title` + 주소 + [불러오기] secondary sm + [×]). macOS는 `accessBehavior == alwaysAllow`일 때만, 아니면 끔. 같은 값은 한 번만 | README D56, `G-IME-R6` |
 | 최근 영상 [다시 열기] | 곧바로 불러온다 | `app.md` §8.10 |
+
+클립보드 제안 띠는 창 포커스가 포인터 누름 동안 생기면 그 누름의 `pointerup`·`click` 처리가 끝난 뒤에 들어간다(누름과 뗌 사이에 끼어 뗀 자리가 바뀌지 않게). 키보드·Alt+Tab 포커스는 곧바로. 자리는 상태 칸 아래·최근 목록 위다(ADR-0023 보충, DC-31).
 
 규칙:
 1. **다섯 경로는 한 추출기를 거친다.** 앞뒤 글·줄바꿈·괄호·따옴표·끝 구두점·붙은 조사를 견디고, 판정은 코어 `parse_content_url`이 한다. 추출에 성공하면 입력칸을 정리된 주소로 바꾼다. 실패하면 "글에서 치지직 주소를 찾지 못했어요"(인라인, 입력 보존)(`G-IME-R1`·`G-IME-R2`). 강제: `rust`·`frontend`(같은 골든 JSON `testdata/synthetic/url-extract.json`).
@@ -519,7 +524,7 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 
 | 오류 | 자리 |
 |---|---|
-| 주소 잘못됨·불러오기 실패(API·치지직·네트워크) | 입력줄 아래 인라인 |
+| 주소 잘못됨·불러오기 실패(API·치지직·네트워크) | 입력줄 아래 인라인(상태 칸, §14.2). 주소 칸을 지목하는(`aria-invalid`·오류 테두리·포커스·전체 선택) 것은 주소 형식 오류(`invalidUrl`)뿐이고 다른 불러오기 오류는 값·포커스를 그대로 둔다. 주소 칸의 `aria-describedby`는 오류가 있든 없든 상태 칸 전체(`url-status-slot`)다(DC-18 ③, `app.md` 구현 중 변경 159) |
 | 받기 등록 실패(`enqueue`·`check_output`) | 카드 바닥 버튼 줄 **위** 인라인 |
 | 작업 실패 | 행 안(§10.3) |
 | 쿠키 저장 실패 | [저장] 버튼 아래 |
@@ -698,15 +703,17 @@ Worker 쪽 확인 페이지(`loginWarning` + [계속], 확인 코드 없음)와 
 | 툴바 안쪽 정렬 | 툴바의 왼쪽 글자 x와 오른쪽 아이콘 상자 x(끝자리 보정 뒤)는 열의 안쪽 x와 같다. 960 창에서 열이 가운데(좌우 80)면 툴바 내용도 그 열 안에 든다 | README D24 "툴바 안쪽·배너·토스트·대화상자 같은 열 기준"(`A-VIS-02`~`A-VIS-04`) |
 | 열 | `--content-max` 800(가장자리 20 포함, 안쪽 760), 가운데. 위 `--space-16`, 아래 `--space-32` | README D24(사용자 결정 5), ADR-0001 |
 | 입력줄 | `TextField` 28 + [불러오기](secondary 28, `loading` 가능), 사이 `--gap-sibling` 8. 스크롤 영역 `.main` 안 열 위에서 `position: sticky; top: 0`, 배경 `--bg`, 아래 `--space-8` 패딩, `--z-sticky` | foundations §7.2(sticky 주소 입력줄), `A-FEAT-R2`(520 높이에서 입력줄이 밀려 나감) |
-| 힌트 | `url.pasteHint` caption 12 `--fg-muted`, 입력줄 아래 `--gap-label` 6. placeholder는 `url.placeholder`("치지직 영상 주소")라 힌트와 같은 말을 되풀이하지 않는다. 카드가 열리면 숨김 | §2.4, §15(520 예산) |
+| 상태 칸(힌트) | 입력줄 바로 아래 한 자리(ADR-0058). idle은 `url.pasteHint` caption 12 `--fg-muted`, 불러오는 중은 `resolve.loading`(같은 모양, `role=status` 안), 오류는 힌트를 대신하는 인라인 알림. 높이는 두 글 가운데 긴 쪽(겹쳐 둔 안 보이는 글). placeholder는 `url.placeholder`("치지직 영상 주소")라 힌트와 같은 말을 되풀이하지 않는다. 카드가 열리면 칸째 빠진다 | §2.4, §15(520 예산), DC-29 |
 | 섹션 | 섹션 제목 body 13 600 `--fg`(h2), 오른쪽 보조 동작 ghost 24(`.edge-end`). 섹션 사이 `--space-24`, 제목↔그룹 `--gap-label` 6 | foundations §3.2(섹션 13·600 < 카드 15 < 화면 17), `A-FEAT-E3`(최근 영상 13/500 muted → 섹션 제목과 같은 급) |
 | 그룹 머리(`list.group.running`·`queued`·`stopped`·`completed`: 받는 중 {n} · 대기 중 {n} · 받다 만 {n} · 완료 {n}) | caption 12 600 `--fg-muted`(h3), 숫자 tabular. 위 `--space-16` 아래 `--gap-label` 6. 첫 그룹은 위 0 | foundations §3.2(그룹 머리 600, 개수는 12px 보조색 허용 목록) |
 | 그룹 상자 | `--surface`, `1px solid --separator`, `--radius-group` 10. 안의 행 사이 `1px solid --separator` | foundations §6.3 |
-| 최근 영상 | 행 `--row-h` 36, 제목 body 13 말줄임 + 둘째 줄 caption `--fg-muted` "{kind} · {date}"(같은 이름의 회차 구별) + [다시 열기](ghost 24, `.edge-end`). 최대 `RECENT_MAX` 5개. hover `--surface-2`, 눌림 `--surface-pressed` | judgment §2.2-1(B의 T7), README D21, `G-REPEAT-R9` |
+| 최근 영상 | 행 `--row-h` 36, 제목 body 13 기본 배율 두 줄 + 끝 말줄임(잘렸을 때만 포인터 툴팁, 큰 글자는 줄 제한 없음·툴팁 없음, ADR-0059) + 둘째 줄 caption `--fg-muted` "{kind} · {date}"(같은 이름의 회차 구별) + [다시 열기](ghost 24, `.edge-end`). 최대 `RECENT_MAX` 5개. hover `--surface-2`, 눌림 `--surface-pressed` | judgment §2.2-1(B의 T7), README D21, `G-REPEAT-R9` |
 | 완료 그룹 접힘 | 완료 11개부터 기본 접힘(`Disclosure`, 삼각형 왼쪽), 머리에 "완료 23" + 최근 5개 미리보기 | README D39 |
 | 가로 스크롤 | 어디에도 없다 | `design-gallery` |
 
 강제: `design-gallery`(720×520·960×700 네 화면 스냅, 가로 스크롤 0, 정렬선 x 동일, 툴바 첫·끝 요소 상자 x), `design-lint` DL13(열 폭 미디어 쿼리는 허용 파일만), `frontend`(헤더 구성 표: 홈·설정·로그인), `R1`.
+
+**고정 줄 예산(UI 개편 DC-34, ADR-0060)**: 툴바 + 주소 줄 + 카드 바닥 줄 합이 창 높이 × 0.50을 넘으면 주소 줄·바닥 줄 고정을 둘 다 풀고(`data-sticky="off"`), × 0.45 이하로 돌아와야 다시 고정한다. 주소 줄 아래 경계선은 내용이 그 밑으로 들어갔을 때만. 카드를 열면 고정 상태에서는 카드 위변을 주소 줄 밑에 맞추고 풀린 상태는 스크롤 0.
 
 ### 14.2 홈의 세 모습
 
@@ -727,10 +734,10 @@ Worker 쪽 확인 페이지(`loginWarning` + [계속], 확인 코드 없음)와 
   └──────────────────────────────────────────────────────────────────┘
   목록을 비운 뒤에는 한 줄만: "다운로드 목록이 비어 있어요"(list.cleared)
 
-(b) 불러오는 중 — 입력 잠금, 버튼 loading, 아래 한 줄
-┌─ https://chzzk.naver.com/video/1234567 ──────────────── [ ◌ ] ┐ 28   [불러오기] loading(폭 유지)
-  영상 정보를 불러오는 중                                    [취소]     resolve.loading, Notice inline neutral(스피너 없음), LOADER_DELAY_MS 뒤 등장
-  (최근 영상은 숨김)
+(b) 불러오는 중 — 입력 잠금, [불러오기] 자리가 [취소], 상태 칸에 한 줄(ADR-0058)
+┌─ https://chzzk.naver.com/video/1234567 ──────────────── [ 취소 ] ┐ 28   같은 단추, 같은 폭, secondary(빨강 금지), LOADER_DELAY_MS 뒤
+  영상 정보를 불러오는 중                                                   상태 칸 role=status, resolve.loading caption muted(스피너 없음)
+  (최근 영상은 같은 자리·같은 높이, [다시 열기] aria-disabled)
 
 (c) 영상 카드 — 그룹 상자, 열 안쪽 760
 ┌──────────────────────────────────────────────────────────────────────┐
@@ -764,7 +771,7 @@ Worker 쪽 확인 페이지(`loginWarning` + [계속], 확인 코드 없음)와 
 
 - 종류 배지·"19"는 중립 면 + 12px 600 `--fg` 글자(README D10). 카드 상단 "불러온 영상"은 섹션 제목 급(13/600)이고 `h2`, 영상 제목은 `h3`(`A-FEAT-E5`·`E6`).
 - 날짜·길이·크기 형식은 `content.md` §7(README D47~D50).
-- (b)의 스켈레톤 카드 폐기 이유: NN/g "단일 모듈은 스피너", `A-VIS-19`(125px → 380px 점프). §17-2. 스피너는 버튼 안 하나뿐이다(한 사건 한 수단).
+- (b)의 스켈레톤 카드 폐기 이유: NN/g "단일 모듈은 스피너", `A-VIS-19`(125px → 380px 점프). §17-2. 불러오는 중 표시는 상태 칸 글 하나뿐이다(한 사건 한 수단, 단추 안 스피너 없음, ADR-0058). 불러오는 동안 [취소] 누름 = 취소(입력 보존), 주소 칸 Enter = 아무 일 없음.
 
 ---
 ### 14.3 작업 목록

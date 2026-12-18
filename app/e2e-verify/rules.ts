@@ -17,6 +17,11 @@ import type { CheckId, Finding } from './page-checks';
  */
 export const ONE_LINE = ['.btn', '.badge', '.kbd', '.kbd-hint', '.job-pct', 'span.num:not(.row-help)', '.group-title', '.editor-now', '.editor-total', '.tick-label', '[role="menuitem"]', '[role="tab"]'];
 
+/**
+ * 글자 크게·아주 크게에서 줄 수 제한이 풀려야 하는 제목(clip/clamp). 근거: DC-86 86-4(카드 제목), DC-30(최근 목록 제목, 같은 규칙)
+ */
+export const CLAMP_FREE = ['.video-title', '.recent-title'];
+
 /** 2.5.8 대상: 포인터로 누르는 것 */
 export const TARGETS = [
   'a[href]',

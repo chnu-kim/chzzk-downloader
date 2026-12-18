@@ -526,6 +526,20 @@ describe('설정: 네이버 로그인 정보', () => {
     expect(screen.getByLabelText('NID_SES', { selector: 'input' })).toHaveAttribute('aria-invalid', 'true');
   });
 
+  // T18.3(DC-18 ②): 쿠키 두 칸은 필수 표시(* · 네이티브 required) 없이 aria-required만
+  it('쿠키 두 칸은 aria-required="true"이고 네이티브 required·라벨 *가 없다', async () => {
+    const user = userEvent.setup();
+    render(SettingsView);
+    await openCookies(user);
+    for (const name of ['NID_AUT', 'NID_SES']) {
+      const input = screen.getByLabelText(name, { selector: 'input' });
+      expect(input).toHaveAttribute('aria-required', 'true');
+      expect(input).not.toHaveAttribute('required');
+      expect(input).toBeRequired();
+    }
+    expect(screen.queryByText(/\*/)).toBeNull();
+  });
+
   it('값을 찾는 방법은 단계 목록(ol)이고 개발자 도구 키는 OS 표기, 쿠키 이름은 코드 상수다', async () => {
     const user = userEvent.setup();
     platform.set('macos');
@@ -794,6 +808,10 @@ describe('설정: 파일 이름 규칙', () => {
     expect(field()).toHaveFocus();
     // 입력은 지우지 않는다
     expect(field()).toHaveValue('{foo}');
+    // 오류 글은 칸 바로 다음, [저장]보다 앞이다(DC-18 ①: 단추 줄 아래가 아니라 칸 바로 아래, M4b 리뷰 D3)
+    const follows = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    expect(follows(field(), alert)).toBe(true);
+    expect(follows(alert, saveButton()!)).toBe(true);
 
     // 다시 고치기 시작하면 오류가 걷힌다
     await user.paste('x');

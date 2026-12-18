@@ -1,0 +1,270 @@
+// 영상 카드 M7(UI 개편 DC-34·DC-17·DC-40·DC-20·DC-41): 순수 판단과 카드 하위 컴포넌트 단위 시험.
+// 카드 전체 흐름(바닥 줄 이유·막힌 카드·[취소])은 receive.test.ts, 좌표는 웹 E2E card.spec.ts가 본다.
+import { render, screen, within } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { NameChange, QualityDto } from '../../bindings';
+import { check } from '../../../test/fixtures';
+import { t } from '../../copy/ko';
+import {
+  BLOCK_REASON_ID,
+  DEFAULT_CHOICES,
+  footerReasonText,
+  ownershipBlocks,
+  pathFileName,
+} from '../../receive';
+import { nextSticky, STICKY_RELEASE, STICKY_RESTORE, topPadding } from '../../stickyBars';
+import Badge from '../ui/Badge.svelte';
+import ConflictNotice from './ConflictNotice.svelte';
+import FilenameField from './FilenameField.svelte';
+import QualityPicker from './QualityPicker.svelte';
+
+describe('고정 줄 예산 이력(DC-34, T34.2 판정)', () => {
+  it('상수는 0.50·0.45다', () => {
+    expect(STICKY_RELEASE).toBe(0.5);
+    expect(STICKY_RESTORE).toBe(0.45);
+  });
+
+  it('고정 중에는 합 > 0.50 × 높이에서만 풀고, 풀린 뒤에는 ≤ 0.45 × 높이에서만 다시 고정한다', () => {
+    const sum = 200;
+    // 창 높이를 1px씩 줄이다가 늘린다: 전환은 방향마다 한 번
+    let sticky = true;
+    const changes: Array<[number, boolean]> = [];
+    const step = (h: number) => {
+      const next = nextSticky(sticky, sum, h);
+      if (next !== sticky) changes.push([h, next]);
+      sticky = next;
+    };
+    for (let h = 460; h >= 380; h--) step(h);
+    for (let h = 380; h <= 460; h++) step(h);
+    // 400 × 0.5 = 200(같으면 그대로), 399에서 풀림 / 444 × 0.45 = 199.8 < 200, 445 × 0.45 = 200.25에서 다시 고정
+    expect(changes).toEqual([
+      [399, false],
+      [445, true],
+    ]);
+  });
+
+  it('높이를 모르면(0) 그대로다', () => {
+    expect(nextSticky(true, 100, 0)).toBe(true);
+    expect(nextSticky(false, 100, 0)).toBe(false);
+  });
+});
+
+// 위쪽 scroll-padding(DC-34 개정 11 ①): .main 안에 고정된 머리 + 고정 상태 주소 줄 실제 높이, 풀리면 0
+describe('위쪽 scroll-padding(topPadding)', () => {
+  const box = (tag: string, height: number, position: string) => {
+    const el = document.createElement(tag);
+    el.style.position = position;
+    el.getBoundingClientRect = () => ({ height, width: 0, top: 0, left: 0, right: 0, bottom: height, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    return el;
+  };
+  afterEach(() => document.body.replaceChildren());
+
+  it('주소 줄이 고정이면 잰 높이(올림), .main 밖 머리는 더하지 않는다', () => {
+    const main = document.createElement('main');
+    const head = box('div', 48, 'sticky');
+    const bar = box('form', 40.4, 'sticky');
+    main.append(bar);
+    document.body.append(head, main);
+    expect(topPadding(main, head, bar)).toBe(41);
+  });
+
+  it('.main 안에 고정된 머리는 더한다', () => {
+    const main = document.createElement('main');
+    const head = box('div', 48, 'sticky');
+    const bar = box('form', 40, 'sticky');
+    main.append(head, bar);
+    document.body.append(main);
+    expect(topPadding(main, head, bar)).toBe(88);
+  });
+
+  it('주소 줄이 풀렸거나(static) 없으면 0', () => {
+    const main = document.createElement('main');
+    const bar = box('form', 40, 'static');
+    main.append(bar);
+    document.body.append(main);
+    expect(topPadding(main, null, bar)).toBe(0);
+    expect(topPadding(main, null, null)).toBe(0);
+  });
+});
+
+describe('바닥 줄 이유 글(DC-34·DC-39)', () => {
+  it('새 문장 없이 본문 이유를 그대로 쓴다', () => {
+    const titles = { ownership: '소유권 제목', checkError: '검사 실패 제목' };
+    expect(footerReasonText('ownership', titles)).toBe('소유권 제목');
+    expect(footerReasonText('emptyName', titles)).toBe(t('filename.empty.help'));
+    expect(footerReasonText('duplicate', titles)).toBe(t('conflict.inQueue'));
+    expect(footerReasonText('noFreeName', titles)).toBe(t('conflict.noFreeName.body'));
+    expect(footerReasonText(null, titles)).toBe('검사 실패 제목');
+    expect(footerReasonText(null, { ownership: null, checkError: null })).toBeNull();
+  });
+
+  it('소유권으로 막는 것은 notOwn·unknown뿐이다', () => {
+    expect(ownershipBlocks('notOwn')).toBe(true);
+    expect(ownershipBlocks('unknown')).toBe(true);
+    for (const o of ['own', 'unchecked', 'delegated', 'adminOverride'] as const) expect(ownershipBlocks(o)).toBe(false);
+  });
+});
+
+describe('충돌 선택 기본값(DC-17, T17.1)', () => {
+  it('기본은 늘 아무것도 지우지 않는 쪽: 같은 이름 파일 = 번호 붙이기, 같은 작업의 .part = 이어받기', () => {
+    // 조건이 다른 .part도 번호 붙이기(지우지 않는 쪽)가 기본이다(M7 리뷰 D2)
+    expect(DEFAULT_CHOICES).toEqual({ existing: 'number', partialFresh: false, partialOtherFresh: false });
+  });
+
+  it('조건이 다른 .part 알림: warning, 번호 붙이기·처음부터 다시 받기 라디오, 기본 번호 붙이기(문구표 부록 D)', () => {
+    const choices = { ...DEFAULT_CHOICES };
+    render(ConflictNotice, {
+      props: { check: check({ partial: { bytes: 10, sameJob: false, recording: false }, freeFileName: 'x (2)' }), choices, onshowinlist: () => {} },
+    });
+    const group = screen.getByRole('radiogroup', { name: t('conflict.partialOther') });
+    expect(group.closest('.notice')).toHaveClass('tone-warning');
+    expect(within(group).getByRole('radio', { name: t('conflict.number') })).toBeChecked();
+    expect(within(group).getByRole('radio', { name: t('action.restartFresh') })).not.toBeChecked();
+  });
+
+  it('같은 작업의 .part 알림: 이어받기·처음부터 다시 받기 라디오, 기본 이어받기', () => {
+    const choices = { ...DEFAULT_CHOICES };
+    render(ConflictNotice, {
+      props: { check: check({ partial: { bytes: 10, sameJob: true, recording: false } }), choices, onshowinlist: () => {} },
+    });
+    const group = screen.getByRole('radiogroup', { name: t('conflict.partial.title') });
+    expect(within(group).getByRole('radio', { name: t('action.resume') })).toBeChecked();
+    expect(within(group).getByRole('radio', { name: t('action.restartFresh') })).not.toBeChecked();
+  });
+});
+
+describe('화질 크기 모름(DC-40, T40.1)', () => {
+  const q = (id: string, bandwidth: number | null): QualityDto =>
+    ({ id, label: id, resolution: 720, bandwidth, frameRate: null, audioOnly: false }) as QualityDto;
+
+  it('모든 행의 크기 칸이 비어 있지 않고 셀 수 없는 행은 "크기 모름"(같은 열, 라벨 안)', () => {
+    render(QualityPicker, { props: { qualities: [q('720p', 5_000_000), q('480p', null)], durationSecs: 600, selected: 0 } });
+    const rows = [...document.querySelectorAll<HTMLElement>('.choice')];
+    expect(rows).toHaveLength(2);
+    for (const row of rows) expect(row.querySelector('.choice-trailing')?.textContent?.trim()).toBeTruthy();
+    const unknown = rows[1].querySelector('.choice-trailing [data-size-unknown]');
+    expect(unknown).toHaveTextContent(t('quality.sizeUnknown'));
+    // 라벨 안이라 이름에 한 번 들어가고 설명은 더하지 않는다
+    const radio = screen.getByRole('radio', { name: new RegExp(t('quality.sizeUnknown')) });
+    expect(radio).not.toHaveAttribute('aria-describedby');
+    // 길이를 모르면 모든 행이 "크기 모름"(이웃 화질로 추정하지 않는다)
+  });
+
+  it('길이를 모르면 모든 행이 "크기 모름"이다(추정하지 않는다)', () => {
+    render(QualityPicker, { props: { qualities: [q('720p', 5_000_000), q('480p', 2_000_000)], durationSecs: null, selected: 0 } });
+    expect(document.querySelectorAll('[data-size-unknown]')).toHaveLength(2);
+  });
+
+  it('막히면 값은 그대로 두고 라디오가 disabled다(DC-39·DF-X11)', () => {
+    render(QualityPicker, { props: { qualities: [q('720p', 1), q('480p', 1)], durationSecs: 10, selected: 1, disabled: true } });
+    for (const r of screen.getAllByRole('radio')) expect(r).toBeDisabled();
+    expect(screen.getByRole('radio', { name: /480p/ })).toBeChecked();
+  });
+});
+
+describe('종류 배지(DC-20, T20.1)', () => {
+  it('다섯 종류가 같은 모양(클래스 하나·아이콘 없음)이고 성인 배지 접근 이름은 "19"가 아니다', () => {
+    const kinds = ['vod', 'clip', 'rewind', 'live', 'adult'] as const;
+    const signatures = kinds.map((kind) => {
+      const { container, unmount } = render(Badge, { props: { kind } });
+      const el = container.querySelector('.badge') as HTMLElement;
+      const sig = { cls: el.className, svg: el.querySelector('svg') == null, children: el.children.length };
+      if (kind === 'adult') {
+        expect(el).toHaveAttribute('role', 'img');
+        expect(el).toHaveAccessibleName(t('badge.adult.label'));
+        expect(t('badge.adult.label')).not.toBe('19');
+        expect(el).toHaveTextContent('19');
+      }
+      unmount();
+      return sig;
+    });
+    expect(new Set(signatures.map((s) => JSON.stringify(s))).size).toBe(1);
+  });
+});
+
+describe('이름 칸(DC-41)', () => {
+  const PATH = '/Movies/x/[251003] 채널 - 제목_.mp4';
+
+  function renderField(over: { value?: string; savedName?: string | null; changes?: NameChange[] } = {}) {
+    return render(FilenameField, {
+      props: {
+        value: over.value ?? '제목',
+        suggested: '제목',
+        savedName: over.savedName ?? null,
+        changes: over.changes ?? [],
+        ext: '.mp4',
+      },
+    });
+  }
+  const slot = () => document.querySelector('.fieldrow-actions .reset') as HTMLElement;
+
+  it('T41.1 상태 둘: 값 = 제안이면 단추 자리는 비고(보이지 않음·탭 순서 밖), 다르면 단추가 탭 순서에 있다', async () => {
+    const user = userEvent.setup();
+    renderField();
+    const input = screen.getByRole('textbox', { name: t('filename.label') });
+    expect(slot()).toHaveAttribute('data-vacant');
+    expect(slot().querySelector('button')).toHaveAttribute('tabindex', '-1');
+    await user.type(input, 'x');
+    expect(slot()).not.toHaveAttribute('data-vacant');
+    const btn = within(slot()).getByRole('button', { name: t('filename.reset') });
+    expect(btn).not.toHaveAttribute('tabindex');
+    // 탭 순서: 입력칸 → [원래 이름으로]
+    input.focus();
+    await user.tab();
+    expect(btn).toHaveFocus();
+    await user.click(btn);
+    expect(input).toHaveValue('제목');
+    expect(slot()).toHaveAttribute('data-vacant');
+  });
+
+  it('T41.2 이름 줄 글자 = 경로의 파일 이름 성분(확장자 포함)', () => {
+    expect(pathFileName(PATH, 'macos')).toBe('[251003] 채널 - 제목_.mp4');
+    expect(pathFileName('C:\\Users\\a\\Videos\\b.m4a', 'windows')).toBe('b.m4a');
+    expect(pathFileName('c.mp4', 'windows')).toBe('c.mp4');
+    renderField({ savedName: pathFileName(PATH, 'macos'), changes: ['cleaned'] });
+    expect(screen.getByText(t('filename.willSaveAs', { name: '[251003] 채널 - 제목_.mp4' }))).toBeInTheDocument();
+  });
+
+  it('T41.2 macOS·Linux는 이름 안의 역슬래시를 구분자로 보지 않는다(코어는 Windows에서만 바꾼다, M7 리뷰 D6)', () => {
+    const mac = '/Users/a/Movies/[251003] 채널 - A\\B 방송 (0.10.00~0.20.00).mp4';
+    expect(pathFileName(mac, 'macos')).toBe('[251003] 채널 - A\\B 방송 (0.10.00~0.20.00).mp4');
+    expect(pathFileName('/home/a/Videos/x\\y.m4a', 'linux')).toBe('x\\y.m4a');
+    // Windows 셸이 준 경로는 두 구분자 모두
+    expect(pathFileName('C:/Users/a\\Videos/b.mp4', 'windows')).toBe('b.mp4');
+  });
+
+  it.each<[string, NameChange[], string[]]>([
+    ['정리만', ['cleaned'], ['filename.reason.cleaned']],
+    ['절단만', ['truncated'], ['filename.reason.truncated']],
+    ['구간만', ['range'], []],
+    ['정리 + 절단', ['cleaned', 'truncated'], ['filename.reason.cleaned', 'filename.reason.truncated']],
+    ['셋 다', ['cleaned', 'truncated', 'range'], ['filename.reason.cleaned', 'filename.reason.truncated']],
+  ])('T41.3 이유 자리 수 = 원인 ∩ {정리, 절단}: %s', (_name, changes, keys) => {
+    renderField({ savedName: 'a.mp4', changes });
+    const lines = [...document.querySelectorAll('.fieldrow-help')].map((e) => e.textContent);
+    // 이름 줄 하나 + 이유 줄
+    expect(lines).toEqual([t('filename.willSaveAs', { name: 'a.mp4' }), ...keys.map((k) => t(k as 'filename.reason.cleaned'))]);
+  });
+
+  it('T41.3 원인 집합이 비면 줄이 없다', () => {
+    renderField({ savedName: null, changes: [] });
+    expect(document.querySelectorAll('.fieldrow-help')).toHaveLength(0);
+  });
+
+  it('T41.4 입력칸 설명에 최종 이름과 이유가 모두 들고 절단 이유에 숫자가 없다', () => {
+    renderField({ savedName: '긴 이름.mp4', changes: ['cleaned', 'truncated'] });
+    const input = screen.getByRole('textbox', { name: t('filename.label') });
+    expect(input).toHaveAccessibleDescription(
+      `${t('filename.willSaveAs', { name: '긴 이름.mp4' })} ${t('filename.reason.cleaned')} ${t('filename.reason.truncated')}`,
+    );
+    expect(t('filename.reason.truncated')).not.toMatch(/\d/);
+  });
+
+  it('빈 이름이면 빈 이름 이유가 자리를 쓴다(이름 줄·이유 없음)', () => {
+    renderField({ value: '', savedName: 'a.mp4', changes: ['cleaned'] });
+    const lines = [...document.querySelectorAll('.fieldrow-help')].map((e) => e.textContent);
+    expect(lines).toEqual([t('filename.empty.help')]);
+    expect(document.getElementById(BLOCK_REASON_ID.emptyName)).toBeNull();
+  });
+});

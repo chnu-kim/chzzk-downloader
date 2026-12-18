@@ -47,15 +47,19 @@ test('남의 영상은 카드에서 막히고, 본인 영상은 받는다', asyn
   const card = page.getByRole('region', { name: '남의 방송' });
   await expect(card).toBeVisible();
   const why = notOwn('다른 채널');
-  await expect(card.getByText(why.title, { exact: true })).toBeVisible();
-  // [받기]의 설명용 숨은 요소(제목 + 본문)가 같은 글자를 품으므로 본문 요소만 정확히 고른다
+  await expect(card.locator('.ownership').getByText(why.title, { exact: true })).toBeVisible();
   await expect(card.getByText(why.body as string, { exact: true })).toBeVisible();
-  // 못 받는 이유가 있으면 [받기]는 aria-disabled이고 그 문장이 설명이다
+  // 못 받는 이유가 있으면 [받기]는 aria-disabled이다
   const download = card.getByRole('button', { name: t('card.download'), exact: true });
   await expect(download).toHaveAttribute('aria-disabled', 'true');
-  await expect(download).toHaveAccessibleDescription(`${why.title} ${why.body}`);
+  // [받기]의 설명은 바닥 줄 이유 한 줄(DC-34), 막힌 입력 묶음의 설명은 알림 본문(DC-39)
+  await expect(download).toHaveAccessibleDescription(why.title);
+  await expect(card.locator('.fields')).toHaveAccessibleDescription(why.body as string);
   await download.click({ force: true });
   expect(await app.cmds()).not.toContain('enqueue');
+  // force 클릭은 고정 바닥 줄을 `scrollIntoView`해 영역을 맨 아래로 내린다(도구 동작). 그러면 메타 줄 아래로 옮긴 소유권 알림(DC-39)의
+  // 도움말 링크가 고정 주소 줄 밑을 지나 axe target-size가 가림으로 센다. 카드를 연 처음 자리(맨 위)에서 잰다
+  await page.locator('.main').evaluate((m) => (m.scrollTop = 0));
   await app.axe('남의 영상 카드');
   // L2 도움말 링크: 웹 도움말의 그 주제(`/help#editors`)를 연다(app.md 구현 중 변경 84)
   await card.getByRole('link', { name: helpLinkLabel('editors') }).click();

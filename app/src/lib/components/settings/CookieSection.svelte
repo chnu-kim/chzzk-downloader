@@ -117,26 +117,29 @@
           </div>
         {/key}
 
-        <div class="fields">
-          <FieldRow label={COOKIE_A}>
-            {#snippet control({ labelId })}
-              <SecretField labelledby={labelId} bind:value={nidAut} {...invalidProps(missing && !nidAut.trim())} disabled={busy} />
-            {/snippet}
-          </FieldRow>
-          <FieldRow label={COOKIE_B}>
-            {#snippet control({ labelId })}
-              <SecretField labelledby={labelId} bind:value={nidSes} {...invalidProps(missing && !nidSes.trim())} disabled={busy} />
-            {/snippet}
-          </FieldRow>
-        </div>
+        <!-- 칸 둘과 그 아래 오류 글은 한 묶음이다: 칸 아랫변 → 오류 글 윗변 --space-8(DC-18 ①, T18.5). 묶음 밖 줄 사이는 --space-12 -->
+        <div class="fields-err">
+          <div class="fields">
+            <FieldRow label={COOKIE_A}>
+              {#snippet control({ labelId })}
+                <SecretField labelledby={labelId} bind:value={nidAut} {...invalidProps(missing && !nidAut.trim())} aria-required="true" disabled={busy} />
+              {/snippet}
+            </FieldRow>
+            <FieldRow label={COOKIE_B}>
+              {#snippet control({ labelId })}
+                <SecretField labelledby={labelId} bind:value={nidSes} {...invalidProps(missing && !nidSes.trim())} aria-required="true" disabled={busy} />
+              {/snippet}
+            </FieldRow>
+          </div>
 
-        {#if missing}
-          <Notice id="cookie-missing" tone="danger">{t('settings.cookie.bothRequired')}</Notice>
-        {:else if errCopy}
-          <Notice tone="danger" title={errCopy.title} details={errCopy.detail ? errorDetails : undefined}>
-            {#if errCopy.body}<p class="line">{errCopy.body}</p>{/if}
-          </Notice>
-        {/if}
+          {#if missing}
+            <Notice id="cookie-missing" tone="danger">{t('settings.cookie.bothRequired')}</Notice>
+          {:else if errCopy}
+            <Notice tone="danger" title={errCopy.title} details={errCopy.detail ? errorDetails : undefined}>
+              {#if errCopy.body}<p class="line">{errCopy.body}</p>{/if}
+            </Notice>
+          {/if}
+        </div>
 
         <div class="acts">
           <Button loading={busy} onclick={save}>{t('common.save')}</Button>
@@ -162,6 +165,11 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-12);
+  }
+  .fields-err {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
   }
   h3 {
     margin: 0;

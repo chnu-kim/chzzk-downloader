@@ -37,3 +37,23 @@ describe('clipTitle', () => {
     expect(e).not.toHaveAttribute('title');
   });
 });
+
+describe('clipTitle: 두 줄 제한(line-clamp, DC-30 T30.3)', () => {
+  const clamp = (scrollHeight: number, clientHeight: number) => {
+    const e = el('금요 저녁 방송 (1부)', 200, 200);
+    Object.defineProperty(e, 'scrollHeight', { configurable: true, get: () => scrollHeight });
+    Object.defineProperty(e, 'clientHeight', { configurable: true, get: () => clientHeight });
+    clipTitle(e);
+    e.dispatchEvent(new Event('pointerenter'));
+    return e;
+  };
+
+  it('세로로 잘렸으면(셋째 줄부터 말줄임) title = 전체 제목', () => {
+    expect(clamp(60, 40)).toHaveAttribute('title', '금요 저녁 방송 (1부)');
+  });
+
+  it('두 줄 안이거나 줄 제한이 풀렸으면(글자 크게·아주 크게) title 없음', () => {
+    expect(clamp(40, 40)).not.toHaveAttribute('title');
+    expect(clamp(41, 40)).not.toHaveAttribute('title');
+  });
+});

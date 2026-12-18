@@ -32,7 +32,7 @@
   );
 </script>
 
-<!-- UrlBar의 입력칸이 aria-describedby로 이 id를 가리킨다(invalid 입력은 오류 설명 요소가 필수) -->
+<!-- 오류 알림 자리. 주소 칸은 이 알림을 품은 상태 칸 전체(URL_STATUS_SLOT_ID)를 aria-describedby로 가리킨다(DC-18 ③) -->
 <div id="resolve-error">
   <Notice tone={errorTone(error.code)} title={copy.title} {actions} onclose={() => onaction('close')} help={noticeHelp(copy.helpId)} details={copy.detail ? errorDetails : undefined}>
     {#if copy.body}<p class="line">{copy.body}</p>{/if}

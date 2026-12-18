@@ -40,6 +40,7 @@ export type * from "./LegacyCandidate";
 export type * from "./LegacyImportDto";
 export type * from "./LiveEndDto";
 export type * from "./LiveEndReason";
+export type * from "./NameChange";
 export type * from "./OfflineDto";
 export type * from "./OnExisting";
 export type * from "./Os";

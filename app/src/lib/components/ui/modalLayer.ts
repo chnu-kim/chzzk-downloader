@@ -61,8 +61,11 @@ export function modalLayer(el: HTMLElement, opts: ModalLayerOptions = {}): () =>
     el.remove();
     recompute();
     // opener가 body면 연 요소가 없는 것과 같다: WKWebView는 마우스로 누른 버튼이 포커스를 받지 않아 activeElement가 body로 남는다
-    if (opener?.isConnected && (opener !== document.body || !opts.returnFocus)) opener.focus();
-    else opts.returnFocus?.();
+    if (opener?.isConnected && (opener !== document.body || !opts.returnFocus)) {
+      opener.focus();
+      // 연 요소가 그 사이 꺼졌으면(막힌 카드의 [구간 편집…], DC-39) 포커스를 받지 못해 body로 떨어진다. 그때는 대체 자리로
+      if (document.activeElement !== opener) opts.returnFocus?.();
+    } else opts.returnFocus?.();
   };
 }
 

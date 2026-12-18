@@ -4,8 +4,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { listTabStops, walkFocus } from './focus-walk';
 import { forcedStateChecks } from './forced-states';
 import { installHelpers, type Finding, type StaticResult } from './page-checks';
-import { installHelpers2, loadShift, type Static2Result } from './layout-checks';
-import { ONE_LINE, TARGETS } from './rules';
+import { clampFree, installHelpers2, loadShift, shiftSlot, slotSnap, type Static2Result } from './layout-checks';
+import { CLAMP_FREE, ONE_LINE, TARGETS } from './rules';
 
 // 이 파일의 시험은 한 worker에서 차례로 돈다: 4 worker로 나눠 돌리면 포커스(:focus-visible)·비텍스트 시험이 가끔 다르게 나왔다(2026-12-16, 3/27 실패 → 다시 돌리면 통과)
 test.describe.configure({ mode: 'default' });
@@ -260,6 +260,24 @@ test('겹침: 위치선(pointer-events: none)이 글자를 덮거나 상자가 �
   expect(r.findings.some((f) => f.check === 'overlap' && /good-/.test(f.selector))).toBe(false);
 });
 
+test('겹침: 스크롤 영역 가장자리에 일부만 남은 줄은 재지 않고, 스크롤 영역 안에서 통째로 보이는 줄은 잰다', async ({ page }) => {
+  // 줄 간격 10px에 16px 글자: 글자 상자가 다음 줄과 겹친다. 위로 7px 밀린 첫 줄(clip-top)은 스크롤 상태라 재지 않는다.
+  // 쌍둥이(covered): 같은 스크롤 영역 안에서 통째로 보이는 줄을 위치 지정 상자가 덮으면 그대로 잡는다
+  const tight = '<p style="margin:0;font:16px/10px system-ui;width:60px"><span class="clip-top">첫째줄</span><br><span>둘째줄</span><br><span>셋째줄</span></p>';
+  await run2(
+    page,
+    `<div class="sc-a" style="height:60px;overflow:auto;margin-bottom:8px">${tight}<div style="height:200px"></div></div>` +
+      `<div style="height:60px;overflow:auto;position:relative"><p style="margin:0"><span class="covered">덮이는 글자 줄</span></p>` +
+      `<div style="position:absolute;left:4px;top:0;width:40px;height:20px;background:#fff"></div><div style="height:200px"></div></div>`,
+  );
+  await page.evaluate(() => {
+    (document.querySelector('.sc-a') as HTMLElement).scrollTop = 7;
+  });
+  const r = await page.evaluate((targets) => window.__vf2.run({ targets }), TARGETS);
+  expect(hit(r, 'overlap', 'text-covered', /clip-top/)).toBe(false);
+  expect(hit(r, 'overlap', 'text-covered', /covered/)).toBe(true);
+});
+
 test('겹침: 뷰포트를 덮는 덮개가 통째로 덮은 것은 세지 않고, 덮개의 점선이 가로지른 글자는 잡는다', async ({ page }) => {
   const r = await run2(
     page,
@@ -323,14 +341,32 @@ test('토스트: 끝까지 내려도 토스트 밑에 남는 단추는 잡고, �
 
 test('잘림: 말줄임 없는 읽기 전용 칸 값과 overflow: hidden에 반쯤 잘린 글자를 잡고, 말줄임·line-clamp 쌍둥이는 잡지 않는다', async ({ page }) => {
   const long = 'https://example.invalid/'.padEnd(120, 'x');
+  // 포커스가 없는 읽기 전용 칸(tabindex=-1)은 caret으로도 값 끝에 닿지 못한다(개정 12 ①)
   const r = await run2(page, `
-    <input readonly class="bad-in" style="width:120px" value="${long}">
+    <input readonly tabindex="-1" class="bad-in" style="width:120px" value="${long}">
     <input readonly class="good-in" style="width:120px;text-overflow:ellipsis" value="${long}">
     <div style="height:30px;overflow:hidden;width:200px"><p class="bad-p" style="margin:0;line-height:20px">첫 줄 글자<br>둘째 줄 글자</p></div>
     <div style="height:40px;overflow:hidden;width:200px"><p class="good-p" style="margin:0;line-height:20px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">첫 줄 글자<br>둘째 줄 글자<br>셋째 줄</p></div>`);
   expect(hit(r, 'clip', 'input-value', /bad-in/)).toBe(true);
   expect(hit(r, 'clip', 'text', /bad-p/)).toBe(true);
   expect(r.findings.some((f) => f.check === 'clip' && /good-/.test(f.selector))).toBe(false);
+});
+
+test('잘림: 포커스할 수 있는 읽기 전용 칸은 caret을 끝으로 옮겨 값 끝이 보이면 잡지 않고, 포커스가 없거나 덮개 뒤면 잡는다(개정 12 ①)', async ({ page }) => {
+  const long = 'https://example.invalid/'.padEnd(120, 'x');
+  const r = await run2(page, `
+    <input readonly class="good-reach" style="width:120px" value="${long}">
+    <div inert><input readonly class="bad-inert" style="width:120px" value="${long}"></div>
+    <input readonly tabindex="-1" class="bad-tab" style="width:120px" value="${long}">
+    <button class="keep">포커스</button>`);
+  expect(hit(r, 'clip', 'input-value', /good-reach/)).toBe(false);
+  expect(hit(r, 'clip', 'input-value', /bad-inert/)).toBe(true);
+  expect(hit(r, 'clip', 'input-value', /bad-tab/)).toBe(true);
+  // 재는 동안 포커스를 옮기지 않고 스크롤은 되돌린다
+  await page.locator('.keep').focus();
+  await page.evaluate((targets) => window.__vf2.run({ targets }), TARGETS);
+  expect(await page.evaluate(() => document.activeElement?.className)).toBe('keep');
+  expect(await page.locator('.good-reach').evaluate((e: HTMLInputElement) => e.scrollLeft)).toBe(0);
 });
 
 test('글자 여백: 테두리 있는 단추의 글자가 변에 닿으면 잡고, 안쪽 여백이 있는 쌍둥이는 잡지 않는다', async ({ page }) => {
@@ -402,6 +438,23 @@ test('상태 구별: forced에서 비활성 단추가 글자색만 바뀌고 테
   );
   expect(hit(r, 'state', 'disabled-boundary', /\.bad/)).toBe(true);
   expect(hit(r, 'state', 'disabled-boundary', /\.good/)).toBe(false);
+});
+
+test('상태 구별(DF-M04): forced에서 자리 글이 보이는 빈 칸과 꺼진 칸의 경계가 같으면 잡고, 꺼진 칸 테두리가 GrayText인 쌍둥이는 잡지 않는다', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  const r = await run2(
+    page,
+    `<input class="field bad-ph" aria-label="a" placeholder="여기에 입력해요"><input class="field good-ph" aria-label="b" placeholder="여기에 입력해요">
+     <input class="field filled" aria-label="c" placeholder="여기에 입력해요" value="값">`,
+    `.field{border:1px solid CanvasText;color:CanvasText;background:Canvas}
+     .field::placeholder{color:GrayText}
+     .field:disabled{color:GrayText}
+     .good-ph:disabled{border-color:GrayText}`,
+  );
+  expect(hit(r, 'state', 'disabled-boundary', /bad-ph/)).toBe(true);
+  expect(hit(r, 'state', 'disabled-boundary', /good-ph/)).toBe(false);
+  // 값이 있는 칸은 자리 글이 없어 비교하지 않는다
+  expect(r.findings.some((f) => f.check === 'state' && /filled/.test(f.selector))).toBe(false);
 });
 
 test('상태 구별: 눌림 토글이 글자색만 바뀌면 잡고, 면·테두리도 바뀌는 쌍둥이는 잡지 않는다(T11.4). 켜진 토글 경계가 흐리면 잡는다(T11.5)', async ({ page }) => {
@@ -784,4 +837,40 @@ test('목록 Tab 정지점: 다른 행 단추가 탭 순서에 새면 잡고, ro
   const good = await listTabStops(page);
   expect(good.examined).toBe(1);
   expect(good.findings).toEqual([]);
+});
+
+// UI 개편 M6(DC-29 T29.1): 불러오기를 시작하며 칸 높이가 바뀌어 아래가 밀리면 잡고, 겹친 글로 높이를 잡아 둔 쌍둥이는 잡지 않는다
+test('상태 칸 밀림: 힌트 → 더 큰 불러오는 중 상자로 바뀌어 아래가 밀리면 잡고, 높이를 고정한 쌍둥이는 잡지 않는다', async ({ page }) => {
+  const html = (fixed: boolean) => `<div class="slot" style="${fixed ? 'display:grid' : ''}"><p class="a" style="margin:0;grid-area:1/1">힌트</p>${fixed ? '<p style="margin:0;grid-area:1/1;visibility:hidden">불러오는 중</p>' : ''}<p class="b" style="margin:0;grid-area:1/1"></p></div><section class="next" style="height:40px">목록</section>`;
+  const go = async (fixed: boolean) => {
+    await run2(page, html(fixed));
+    const before = await page.evaluate(slotSnap, '.slot');
+    await page.evaluate((f) => {
+      const a = document.querySelector('.a') as HTMLElement;
+      if (f) a.style.visibility = 'hidden';
+      else a.remove();
+      // 고정 안 된 쪽은 테두리 있는 알림 상자(옛 Notice)처럼 더 높다
+      (document.querySelector('.b') as HTMLElement).outerHTML = f ? '<p class="b" style="margin:0;grid-area:1/1">불러오는 중</p>' : '<p class="b" style="margin:0;padding:12px;border:1px solid">불러오는 중</p>';
+    }, fixed);
+    return shiftSlot(before, await page.evaluate(slotSnap, '.slot'), '.slot');
+  };
+  expect((await go(false)).some((f) => f.check === 'layout' && f.kind === 'shift-slot' && /section\.next/.test(f.selector))).toBe(true);
+  expect(await go(true)).toEqual([]);
+  // 칸이 사라지면(전후 어느 쪽이든) 실패
+  expect(shiftSlot(null, { slot: 20, top: 0, selector: 'x' }, '.slot').length).toBe(1);
+});
+
+// UI 개편 M6(DC-30 T30.2 · DC-86 T86.5): 글자를 키운 배율에서 제목이 두 줄 제한으로 잘리면 잡고, 제한을 푼 쌍둥이·기본 배율은 잡지 않는다
+test('줄 제한 제목: 크게에서 line-clamp로 잘린 .recent-title·.video-title을 잡고, 풀린 쌍둥이와 기본 배율은 잡지 않는다', async ({ page }) => {
+  const long = '금요 저녁 방송 - 신작 게임 첫 플레이 전체 다시보기 모음 오프닝부터 엔딩까지 쉬지 않고 달린 날 (1부)';
+  const clamp = 'display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden';
+  await run2(page, `<div style="width:200px"><span class="recent-title bad-r" style="${clamp}">${long}</span><h3 class="video-title bad-v" style="${clamp}">${long}</h3><span class="recent-title good-r" style="display:block">${long}</span></div>`);
+  // 기본 배율(data-text-scale 없음)은 두 줄 제한이 규칙이라 보지 않는다
+  expect((await page.evaluate(clampFree, CLAMP_FREE)).findings).toEqual([]);
+  await page.evaluate(() => document.documentElement.setAttribute('data-text-scale', 'x-large'));
+  const r = await page.evaluate(clampFree, CLAMP_FREE);
+  expect(r.examined).toBe(3);
+  expect(r.findings.some((f) => f.check === 'clip' && f.kind === 'clamp' && /bad-r/.test(f.selector))).toBe(true);
+  expect(r.findings.some((f) => /bad-v/.test(f.selector))).toBe(true);
+  expect(r.findings.some((f) => /good-r/.test(f.selector))).toBe(false);
 });

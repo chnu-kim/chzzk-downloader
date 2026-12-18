@@ -1,4 +1,23 @@
 {
   "$comment": "디자인 gate 넷의 허용 목록(governance.md §2.0·§2.3). 항목 수는 ci/ratchet.json design.allow_entries(늘면 실패). 항목은 위반 하나(규칙·파일·글자)에만 맞고, 맞는 위반이 없어진 항목은 gate가 실패시킨다(지운다).",
-  "entries": []
+  "entries": [
+    {
+      "rule": "DL11",
+      "file": "design/ui.css",
+      "pattern": "^padding-bottom: calc\\(var\\(--space-8\\) - 1px\\)$",
+      "reason": "주소 줄(.urlbar) 아래 여백: DC-34가 늘 두는 1px 경계선 자리를 빼야 주소 칸 아랫변 → 상태 칸 오류 글이 --space-8이다(DC-18 ①, T18.5, app.md 구현 중 변경 159 ④)"
+    },
+    {
+      "rule": "DL11",
+      "file": "design/ui.css",
+      "pattern": "^padding-inline-start: calc\\(var\\(--space-8\\) - 1px\\)$",
+      "reason": "forced 오류 칸(Select·SecretField 안 입력칸) 테두리 2px + 패딩 −1px 보정은 사양 문언이다(DC-18 ①, 글자 자리 ±0.5px, T18.5). forced-colors 블록 안에만 있다"
+    },
+    {
+      "rule": "DL11",
+      "file": "design/ui.css",
+      "pattern": "^padding-inline: calc\\(var\\(--space-8\\) - 1px\\)$",
+      "reason": "forced 오류 칸(TextField) 테두리 2px + 패딩 −1px 보정은 사양 문언이다(DC-18 ①, 글자 자리 ±0.5px, T18.5). forced-colors 블록 안에만 있다"
+    }
+  ]
 }

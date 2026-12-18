@@ -27,6 +27,7 @@
   import { update } from './lib/stores/update.svelte';
   import HomeView from './lib/views/HomeView.svelte';
   import { syncLocalOffset } from './lib/when';
+  import { stickyBars } from './lib/stickyBars';
   import LoginView from './lib/views/LoginView.svelte';
   import SettingsView from './lib/views/SettingsView.svelte';
 
@@ -226,7 +227,7 @@
   <AppHeader view={ui.view} locked={!auth.unlocked} onsettings={() => ui.goSettings()} onback={() => ui.goHome()} />
   <!-- .main이 스크롤 영역이고 열(PageContainer)은 App이 소유한다: 뷰는 자기 열·좌우 패딩을 두지 않는다.
        카드까지 이 사이 어떤 조상에도 overflow를 두지 않는다(sticky 입력줄·카드 바닥이 깨진다, patterns.md §9 F-7) -->
-  <main class="main" bind:this={mainEl} class:has-toast={toasts.current !== null} style:--p="{toasts.height}px" class:has-card={ui.view === 'home' && resolver.state.kind === 'ready'}>
+  <main class="main" bind:this={mainEl} use:stickyBars class:has-toast={toasts.current !== null} style:--p="{toasts.height}px" class:has-card={ui.view === 'home' && resolver.state.kind === 'ready'}>
     <PageContainer>
       <!-- 배너는 열의 첫 요소. 로그인 화면이 열린 동안은 꺼진다(patterns.md §1.4) -->
       {#if auth.unlocked}<AppBanners />{/if}
@@ -260,17 +261,13 @@
     flex-direction: column;
     height: 100vh;
   }
+  /* 영상 카드가 열려 있는 동안 sticky 바닥 줄이 Tab으로 닿는 포커스를 가리지 않게 하는 바닥 여백은 stickyBars.ts가
+     잰 바닥 줄 높이를 여기 CSS 값(토스트 자리) 위에 인라인으로 더한다(DC-34, 고정이 풀리면 더하지 않는다) */
   .main {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    /* sticky 입력줄이 포커스를 가리지 않게(툴바는 이 영역 밖이라 계산에 없다) */
-    scroll-padding-top: calc(var(--control-h) + var(--space-8));
-  }
-  /* 영상 카드가 열려 있는 동안 sticky 바닥 줄(.card-footer: 버튼 + 위아래 패딩 + 윗줄 1px)이 Tab으로 닿는 포커스를 가리지 않게.
-     1px 계산은 DL11이 막아 윗줄과 포커스 링 몫을 --space-4로 잡는다 */
-  .main.has-card {
-    scroll-padding-bottom: calc(var(--control-h) + 2 * var(--space-12) + var(--space-4));
+    /* 위쪽 scroll-padding은 stickyBars.ts가 고정 상태 주소 줄의 실제 높이로 인라인으로 단다(풀리면 0, DC-34 개정 11 ①) */
   }
   /* 토스트가 떠 있는 동안 마지막 행의 버튼이 가려지지 않게 바닥 여백(시각·포커스 모두).
      시각 여백은 .toast-room(실제 토스트 높이) + 토스트 아래·위 가장자리 둘이다. 포커스 여백(Tab으로 옮길 때 남기는 자리)은
@@ -281,9 +278,5 @@
   }
   .toast-room {
     height: var(--p);
-  }
-  /* 둘이 함께면 더한다(has-toast의 값을 덮어쓰지 않는다) */
-  .main.has-card.has-toast {
-    scroll-padding-bottom: calc(max(var(--row-h), var(--p)) + 2 * var(--edge) + var(--control-h) + 2 * var(--space-12) + var(--space-4));
   }
 </style>

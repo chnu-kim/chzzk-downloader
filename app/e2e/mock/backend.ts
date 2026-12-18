@@ -131,7 +131,7 @@ export type UpdateScenario = {
 export type Scenario = {
   /** resolve가 돌려줄 결과(주소 → DTO 또는 오류). 없는 주소는 invalidUrl */
   resolve?: Record<string, ResolvedDto | { error: AppError }>;
-  /** 이 주소들의 resolve는 끝내 답하지 않는다("불러오는 중" 화면을 붙잡아 두는 용도) */
+  /** 이 주소들의 resolve는 releaseHold 전까지 답하지 않는다("불러오는 중" 화면을 붙잡아 두는 용도) */
   resolveHold?: string[];
   /** 시작할 때 이미 있는 작업(스냅샷) */
   jobs?: JobDto[];
@@ -176,6 +176,8 @@ export type Scenario = {
   files?: Record<number, FileState>;
   /** frontend_ready 때 보낼 `keep-awake` 값(셸이 잠자기 방지를 실제로 얻었는가, DC-58). 없으면 보내지 않는다 */
   keepAwake?: boolean;
+  /** clipboard_link(창 포커스 때 클립보드의 치지직 주소)가 돌려줄 값. 없으면 `null`(제안 없음). 시험 중에는 `setClipboardLink`로 바꾼다(DC-31) */
+  clipboardLink?: string | null;
 };
 
 /** 완료 작업의 최종 파일 상태(가짜 백엔드 흉내) */
@@ -202,6 +204,8 @@ export interface E2EController {
   job(id: number): JobDto | undefined;
   /** 그 주소의 다음 resolve 결과를 바꾼다 */
   setResolve(url: string, r: ResolvedDto | { error: AppError }): void;
+  /** resolveHold로 붙잡아 둔 그 주소의 resolve에 지금 답한다(resolve 표대로. 없으면 invalidUrl) */
+  releaseHold(url: string): void;
   /** 로그인 상태를 바꾸고 auth-changed를 보낸다 */
   setAuth(s: AuthStatusDto): Promise<void>;
   /**
@@ -219,6 +223,8 @@ export interface E2EController {
   setOutput(fileName: string, over: Partial<OutputCheck>): void;
   /** 다음 pick_folder 결과를 바꾼다(`null` = 창 취소, scenario.pickFolder와 같은 모양) */
   setPickFolder(path: string | null): void;
+  /** 다음 clipboard_link 결과를 바꾼다(scenario.clipboardLink와 같은 모양) */
+  setClipboardLink(link: string | null): void;
   /** 다음 update_check 결과를 바꾼다(scenario.update.check와 같은 모양, 결과 넷을 한 화면에서 차례로 볼 때) */
   setUpdateCheck(check: UpdateCheckDto): void;
   /** 작업의 최종 파일 상태를 바꾼다(scenario.files와 같은 모양) */
@@ -347,6 +353,7 @@ export function install(scenario: Scenario = {}): E2EController {
   let crashNotice = scenario.info?.crashNotice ?? null;
   if (crashNotice && sessionStorage.getItem(crashAckKey) === '1') crashNotice = { ...crashNotice, acknowledged: true };
   let picked: string | null = scenario.pickFolder ?? null;
+  let clip: string | null = scenario.clipboardLink ?? null;
   const jobs = new Map<number, JobDto>((scenario.jobs ?? []).map((j) => [j.id, j]));
   let nextId = Math.max(0, ...jobs.keys()) + 1;
   // 가짜 시계: 작업 생성·완료 시각은 실제 시각이 아니라 고정 값이다(화면의 "완료 · … · 시각"이 실행마다 같게)
@@ -411,9 +418,26 @@ export function install(scenario: Scenario = {}): E2EController {
     return s;
   };
 
-  const resolveUrl = (a: Record<string, unknown>) => {
-    if (scenario.resolveHold?.includes(a.url as string)) return new Promise<never>(() => {});
-    const r = resolveTable[a.url as string];
+  /** 붙잡아 둔 resolve의 마저 답하기(releaseHold가 부른다) */
+  const held = new Map<string, (() => void)[]>();
+  const resolveUrl = (a: Record<string, unknown>): unknown => {
+    const url = a.url as string;
+    if (scenario.resolveHold?.includes(url)) {
+      return new Promise((res, rej) => {
+        const go = () => {
+          try {
+            res(answerResolve(url));
+          } catch (e) {
+            rej(e);
+          }
+        };
+        held.set(url, [...(held.get(url) ?? []), go]);
+      });
+    }
+    return answerResolve(url);
+  };
+  const answerResolve = (url: string) => {
+    const r = resolveTable[url];
     if (!r) throw err('invalidUrl');
     if ('error' in r) throw r.error;
     // 파일 이름 규칙이 있으면 카드의 제안 이름은 그 규칙을 불러온 영상의 메타에 적용한 이름이다(셸 `ResolvedDto::new` 흉내)
@@ -549,7 +573,7 @@ export function install(scenario: Scenario = {}): E2EController {
       }
       return { result: 'restarting' };
     },
-    clipboard_link: () => null,
+    clipboard_link: () => clip,
     open_app_folder: () => null,
     frontend_ready: () => null,
     // 셸 흉내(UI 개편 DC-55 (4), App::open_target·reveal_target): 본 결과를 완료 작업의 `missing`에 적고 바뀔 때만 status 1회
@@ -607,9 +631,20 @@ export function install(scenario: Scenario = {}): E2EController {
     check_output: (a): OutputCheck => {
       const folder = (a.folder as string | null) ?? settings.effectiveDownloadFolder;
       const fileName = a.fileName as string;
-      // 셸 흉내(range.md §4.2): 구간이 있으면 이름 끝에 ` (H.MM.SS~H.MM.SS)`를 붙이고 `truncated`가 true다(번호 이름은 흉내 내지 않는다)
+      // 셸 흉내(range.md §4.2·DC-41-2): 쓸 수 없는 글자(Windows 금지 글자)·앞뒤 공백을 고치면 정리, 확장자까지 200바이트를 넘으면
+      // 뒤를 잘라 절단, 구간이 있으면 이름 끝에 ` (H.MM.SS~H.MM.SS)`를 붙여 구간이 원인 집합에 든다(번호 이름은 흉내 내지 않는다)
       const range = a.range as TimeRangeDto | null | undefined;
-      const finalName = range ? `${fileName}${rangeSuffix(range)}` : fileName;
+      const ext0 = extFor(a.qualityId as string);
+      const cleanedName = fileName.trim().replace(/[\\/:*?"<>|]/g, '_');
+      const suffix = range ? rangeSuffix(range) : '';
+      const enc = new TextEncoder();
+      let head = cleanedName;
+      while (enc.encode(head + suffix + ext0).length > 200) head = Array.from(head).slice(0, -1).join('');
+      const nameChanges: OutputCheck['nameChanges'] = [];
+      if (cleanedName !== fileName) nameChanges.push('cleaned');
+      if (head !== cleanedName) nameChanges.push('truncated');
+      if (range) nameChanges.push('range');
+      const finalName = head + suffix;
       const ext = extFor(a.qualityId as string);
       const path = `${folder}/${finalName}${ext}`;
       const dup = [...jobs.values()].find((j) => j.output === path && ['queued', 'running', 'pausing', 'paused'].includes(j.status));
@@ -617,7 +652,7 @@ export function install(scenario: Scenario = {}): E2EController {
       const r: OutputCheck = {
         fileName: finalName,
         path,
-        truncated: finalName !== fileName,
+        nameChanges,
         exists: false,
         freeFileName: null,
         partial: null,
@@ -825,6 +860,11 @@ export function install(scenario: Scenario = {}): E2EController {
     setResolve(url, r) {
       resolveTable[url] = r;
     },
+    releaseHold(url) {
+      const list = held.get(url) ?? [];
+      held.delete(url);
+      for (const go of list) go();
+    },
     setAuth(s) {
       auth = s;
       return emit('auth-changed', s);
@@ -847,6 +887,9 @@ export function install(scenario: Scenario = {}): E2EController {
     },
     setPickFolder(path) {
       picked = path;
+    },
+    setClipboardLink(link) {
+      clip = link;
     },
     setUpdateCheck(check) {
       scenario.update = { ...scenario.update, check };

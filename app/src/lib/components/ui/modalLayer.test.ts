@@ -1,6 +1,6 @@
 // 공용 모달 층(range-editor.md RE1, RE-3 시험 4): 층 스택 + "맨 위 층 말고 body의 모든 자식은 inert"를 매번 다시 계산한다.
 // 저장값 복원 방식이면 층이 생긴 역순으로 닫히지 않을 때 앱 전체가 inert로 남는다. 그 순서를 여기서 고정한다.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { modalLayer, modalLayerDepth } from './modalLayer';
 
 let app: HTMLElement;
@@ -161,5 +161,25 @@ describe('modalLayer', () => {
     expect(fresh).toHaveAttribute('inert');
     offB();
     expect(fresh).not.toHaveAttribute('inert');
+  });
+
+  it('연 요소가 그 사이 꺼져 포커스를 받지 못하면 returnFocus로 간다(막힌 카드의 [구간 편집…], DC-39)', () => {
+    const opener = document.createElement('button');
+    app.append(opener);
+    const returnFocus = vi.fn();
+    const off = modalLayer(layer('sheet'), { opener, returnFocus });
+    opener.disabled = true;
+    off();
+    expect(returnFocus).toHaveBeenCalledTimes(1);
+  });
+
+  it('연 요소가 켜져 있으면 그리로 돌아가고 returnFocus는 부르지 않는다', () => {
+    const opener = document.createElement('button');
+    app.append(opener);
+    const returnFocus = vi.fn();
+    const off = modalLayer(layer('sheet'), { opener, returnFocus });
+    off();
+    expect(document.activeElement).toBe(opener);
+    expect(returnFocus).not.toHaveBeenCalled();
   });
 });

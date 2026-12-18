@@ -43,7 +43,12 @@ export type CheckId =
   // UI 개편 M3(DC-16): Notice 톤 아이콘
   | 'notice'
   // UI 개편 M12(DC-27): 거부 화면의 도움말 링크 자리
-  | 'help';
+  | 'help'
+  // UI 개편 M17h(DC-22·DC-52·DC-56): 닫힌 펼침, 강제 색 이중선, 메뉴 글자 시작, 작업 행 동작 자리·제목 메뉴
+  | 'disclosure'
+  | 'forced'
+  | 'menu'
+  | 'row';
 
 export interface Finding {
   check: CheckId;

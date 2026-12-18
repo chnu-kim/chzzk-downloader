@@ -200,6 +200,7 @@
   class:new={highlighted}
   class:failed={job.status === 'failed'}
   data-job-id={job.id}
+  data-status={job.status}
   aria-label={rowLabel}
   aria-describedby={block ? `${uid}-blocked` : undefined}
   tabindex={tabbable ? 0 : -1}
@@ -265,37 +266,50 @@
 
   <!-- fit-row: 라벨이 줄 폭보다 긴 단추는 라벨 안에서 줄을 바꾼다. 아주 크게 320 원문 펼친 행의 [문제 보고용 정보 복사]가
        행 왼쪽 변 밖으로 나갔다(M8 리뷰 D5 촬영, ui.css .fit-row) -->
-  <!-- 동작 줄(DC-52): 오른쪽 끝부터 [⋯] → 나가기([취소]·[목록에서 지우기]) → 고정 동작 → 조건 동작(맨 왼쪽). 아이콘 없음(⑥) -->
-  <div class="job-actions fit-row">
-    {#each buttons.primary as a (a)}
-      <Button
-        variant="ghost"
-        size="sm"
-        tabindex={innerTab}
-        loading={REQUEUE.includes(a) && requeueing}
-        onclick={() => onaction(a)}
-      >
-        {#if a === 'copyReport'}<CopyLabel label={jobActionLabel(a, platform.os)} copied={reportCopied} />{:else}{jobActionLabel(a, platform.os)}{/if}
-      </Button>
-    {/each}
-    {#if buttons.exit === 'cancel'}
-      <Button
-        variant="ghost"
-        size="sm"
-        tabindex={innerTab}
-        aria-label={t('a11y.cancelJob', { title: job.title })}
-        onclick={() => onaction('cancel')}
-      >
-        {cancel.label}
-      </Button>
-    {:else if buttons.exit === 'remove'}
-      <Button variant="ghost" size="sm" tabindex={innerTab} onclick={() => onaction('remove')}>
-        {jobActionLabel('remove', platform.os)}
-      </Button>
+  <!-- data-action·article data-status는 같은 상태 행끼리 고정 동작 자리를 재는 하네스 점검(row/action-anchor, T52.5)과 시험이 쓴다 -->
+  <!-- 동작 줄(DC-52): 오른쪽 끝부터 [⋯] → 나가기([취소]·[목록에서 지우기]) → 고정 동작 → 조건 동작(맨 왼쪽). 아이콘 없음(⑥).
+       묶음 둘: 앞 묶음(조건 동작과 앞쪽 고정 동작)과 끝 묶음(맨 오른쪽 고정 동작 + 나가기 + [⋯]). 좁아서 줄을 바꾸면 앞 묶음째 위 줄에
+       남고 끝 묶음이 아래 줄 오른쪽에 붙어, 같은 상태 행끼리 고정 동작의 자리가 같다(T52.5, app.md 구현 중 변경 310 ②) -->
+  {#snippet actionButton(a: JobAction)}
+    <Button
+      variant="ghost"
+      size="sm"
+      tabindex={innerTab}
+      loading={REQUEUE.includes(a) && requeueing}
+      data-action={a}
+      onclick={() => onaction(a)}
+    >
+      {#if a === 'copyReport'}<CopyLabel label={jobActionLabel(a, platform.os)} copied={reportCopied} />{:else}{jobActionLabel(a, platform.os)}{/if}
+    </Button>
+  {/snippet}
+  <div class="job-actions">
+    {#if buttons.primary.length > 1}
+      <div class="job-actions-lead fit-row">
+        {#each buttons.primary.slice(0, -1) as a (a)}{@render actionButton(a)}{/each}
+      </div>
     {/if}
-    <span class="job-more">
-      <Menu size="sm" label={t('a11y.more', { title: job.title })} items={menuItems} tabindex={innerTab} arrowOpens={false} />
-    </span>
+    <div class="job-actions-end fit-row">
+      {#each buttons.primary.slice(-1) as a (a)}{@render actionButton(a)}{/each}
+      {#if buttons.exit === 'cancel'}
+        <Button
+          variant="ghost"
+          size="sm"
+          tabindex={innerTab}
+          aria-label={t('a11y.cancelJob', { title: job.title })}
+          data-action="cancel"
+          onclick={() => onaction('cancel')}
+        >
+          {cancel.label}
+        </Button>
+      {:else if buttons.exit === 'remove'}
+        <Button variant="ghost" size="sm" tabindex={innerTab} data-action="remove" onclick={() => onaction('remove')}>
+          {jobActionLabel('remove', platform.os)}
+        </Button>
+      {/if}
+      <span class="job-more">
+        <Menu size="sm" label={t('a11y.more', { title: job.title })} items={menuItems} tabindex={innerTab} arrowOpens={false} />
+      </span>
+    </div>
   </div>
 
   {#if titleOpen}
@@ -398,6 +412,17 @@
     justify-content: flex-end;
     gap: var(--gap-sibling);
     min-height: var(--control-h-sm);
+  }
+  /* 두 묶음은 각자 안에서도 줄을 바꾼다(아주 크게 320: 단추 하나가 줄 폭보다 길 때, .fit-row가 라벨 감김을 맡는다) */
+  .job-actions-lead,
+  .job-actions-end {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--gap-sibling);
+    min-width: 0;
+    max-width: 100%;
   }
   .job-more {
     margin-inline-end: calc(0px - var(--space-4));

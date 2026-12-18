@@ -12,7 +12,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
-import { LOADER_DELAY_MS } from '../e2e/copy';
+import { LOADER_DELAY_MS, t } from '../e2e/copy';
 import type { App } from '../e2e/fixtures';
 import { MOCK_BUNDLE } from '../e2e/global-setup';
 import type { E2EController, Scenario } from '../e2e/mock/backend';
@@ -23,7 +23,8 @@ import { forcedStateChecks } from './forced-states';
 import { installHelpers, type Finding, type StaticResult } from './page-checks';
 import { installHook } from './ipc-hook';
 import { installHelpers2, loadShift, type Static2Result } from './layout-checks';
-import { applyAllow, ONE_LINE, REGIONS, TARGETS } from './rules';
+import { applyAllow, EMPTY_B_SCENES, HEADING_ORDER_SCENES, ONE_LINE, REGIONS, TARGETS } from './rules';
+import { progressStripes, titleMenu } from './pixel-checks';
 import { EXTRA_SCENES, type VScene } from './scenes-extra';
 import { FLOWS } from './flows';
 
@@ -59,15 +60,20 @@ async function settleAnimations(page: Page) {
   await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getComputedTiming().iterations === Infinity), null, { timeout: 5000 });
 }
 
-async function runAxe(page: Page): Promise<Finding[]> {
+async function runAxe(page: Page, extraRules: string[] = []): Promise<Finding[]> {
   await page.addScriptTag({ path: AXE });
-  return page.evaluate(async () => {
+  return page.evaluate(async (extra) => {
     type AxeNode = { target: string[]; html: string; any?: { message: string }[]; all?: { message: string }[]; none?: { message: string }[] };
     type AxeV = { id: string; tags: string[]; nodes: AxeNode[] };
     const r = await (window as unknown as { axe: { run: (c: unknown, o: unknown) => Promise<{ violations: AxeV[] }> } }).axe.run(document, {
       runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
       resultTypes: ['violations'],
     });
+    // 태그 밖 규칙(best-practice)을 장면마다 더 켠다(UI 개편 T23.4 heading-order)
+    if (extra.length) {
+      const r2 = await (window as unknown as { axe: { run: (c: unknown, o: unknown) => Promise<{ violations: AxeV[] }> } }).axe.run(document, { runOnly: { type: 'rule', values: extra }, resultTypes: ['violations'] });
+      r.violations.push(...r2.violations);
+    }
     return r.violations.flatMap((v) =>
       v.nodes.map((n) => {
         const msg = n.any?.[0]?.message ?? n.all?.[0]?.message ?? n.none?.[0]?.message ?? '';
@@ -82,7 +88,7 @@ async function runAxe(page: Page): Promise<Finding[]> {
         };
       }),
     );
-  });
+  }, extraRules);
 }
 
 async function shot(page: Page, file: string): Promise<string | null> {
@@ -217,8 +223,28 @@ for (const screen of ALL) {
         notes.push(`상태 강제 점검 실패: ${(e as Error).message.split('\n')[0]}`);
       }
     }
+    // 강제 색 값 모름 막대의 무늬 줄 수·0% 막대 무늬 없음(픽셀, UI 개편 T19.6)
+    if (c.forced && driven) {
+      try {
+        const ps = await progressStripes(page);
+        examined['progress-stripes'] = ps.examined;
+        for (const f of ps.findings) add(f, 'base');
+      } catch (e) {
+        notes.push(`무늬 픽셀 점검 실패: ${(e as Error).message.split('\n')[0]}`);
+      }
+    }
+    // 카드·불러오는 중이 떠 있는 빈 목록은 (b) inline 한 줄, 3단계 없음(UI 개편 DC-23 T23.6)
+    if (EMPTY_B_SCENES.includes(screen.slug) && driven) {
+      const ek = await page.evaluate(() => {
+        const vis = (q: string) => [...document.querySelectorAll(q)].filter((e) => e.checkVisibility());
+        return { rows: vis('article[data-job-id]').length, inline: vis('.empty.empty-inline').length, panel: vis('.empty.empty-panel').length, steps: vis('ol.steps').length };
+      });
+      examined['empty-kind'] = 1;
+      // 목록에 행이 있는 장면(card-worst: 받다 만 작업 하나)은 빈 상태가 아예 없어야 한다(app.md 구현 중 변경 310 ⑤)
+      if (ek.inline !== (ek.rows ? 0 : 1) || ek.panel !== 0 || ek.steps !== 0) add({ check: 'layout', kind: 'empty-kind', sc: '-', selector: '.empty', name: '', value: `카드 화면의 빈 상태가 (b) 한 줄이 아님(행 ${ek.rows}): inline ${ek.inline}·panel ${ek.panel}·3단계 ${ek.steps}` }, 'base');
+    }
     try {
-      for (const f of await runAxe(page)) add(f, 'base');
+      for (const f of await runAxe(page, HEADING_ORDER_SCENES.includes(screen.slug) ? ['heading-order'] : [])) add(f, 'base');
     } catch (e) {
       notes.push(`axe 실패: ${(e as Error).message.split('\n')[0]}`);
     }
@@ -261,7 +287,6 @@ for (const screen of ALL) {
     const lts = await listTabStops(page);
     for (const f of lts.findings) findings.push(applyAllow(f, screen.slug, c.name));
     examined['list-tab-stops'] = lts.examined;
-
     // 6) 토스트 장면
     if (screen.toastAction && driven) {
       try {
@@ -282,6 +307,20 @@ for (const screen of ALL) {
         }
       } catch (e) {
         notes.push(`토스트 단계 실패: ${(e as Error).message.split('\n')[0]}`);
+      }
+    }
+
+    // 작업 행 제목 잘림 ↔ 메뉴 [제목 전체 보기](UI 개편 DC-56 T56.5). 메뉴를 열고 닫고 스크롤하므로 토스트 점검 뒤·흐름 점검 앞에 돌고, 스크롤을 되돌린다
+    if (driven) {
+      try {
+        if (await page.getByRole('menu').count()) await page.keyboard.press('Escape');
+        const scrolls = await page.evaluate(() => [...document.querySelectorAll('*')].filter((e) => e.scrollTop > 0).map((e) => [window.__vf.sel(e), e.scrollTop] as [string, number]));
+        const tm = await titleMenu(page, t('action.showTitle'));
+        await page.evaluate((ss) => ss.forEach(([q, y]) => { const e = document.querySelector(q); if (e) e.scrollTop = y; }), scrolls);
+        examined['title-menu'] = tm.examined;
+        for (const f of tm.findings) add(f, 'menu');
+      } catch (e) {
+        notes.push(`제목 메뉴 점검 실패: ${(e as Error).message.split('\n')[0]}`);
       }
     }
 

@@ -115,7 +115,8 @@ export async function listTabStops(page: Page): Promise<{ findings: Finding[]; e
     };
     const zero = [...list.querySelectorAll<HTMLElement>('article[data-job-id]')].filter((a) => a.tabIndex === 0);
     const cur = zero[0];
-    const rowButtons = cur ? [...cur.querySelectorAll<HTMLButtonElement>('button')].filter((b) => !b.disabled && shown(b) && !b.closest('[role="menu"]')).length : 0;
+    // 현재 행의 조작: 단추와 링크(UI 개편 M12 DC-27: 오류 행의 L2 도움말 링크도 현재 행에서만 탭 정지다)
+    const rowButtons = cur ? [...cur.querySelectorAll<HTMLElement>('button, a[href], [role="link"]')].filter((b) => !(b as HTMLButtonElement).disabled && b.tabIndex >= 0 && shown(b) && !b.closest('[role="menu"]')).length : 0;
     const toggles = [...list.querySelectorAll<HTMLButtonElement>('button')].filter((b) => !b.closest('article') && !b.disabled && shown(b)).length;
     const w = window as unknown as { __vfPrevFocus?: Element | null; __vfScroll?: [Element, number][] };
     w.__vfPrevFocus = document.activeElement;

@@ -2708,9 +2708,19 @@ impl Ui {
     pub fn focus(&mut self, key: &str) {
         self.focus_key = Some(key.to_string());
         if let Some(h) = self.hwnd_of(key) {
-            unsafe {
-                SetFocus(h);
-                SendMessageW(self.main, DM_SETDEFID, 0, 0);
+            self.set_focus(h);
+            unsafe { SendMessageW(self.main, DM_SETDEFID, 0, 0) };
+        }
+    }
+
+    /// Ui를 빌린 채 SetFocus를 부르면 동기로 오는 WM_SETFOCUS/WM_KILLFOCUS 처리의 `with`가 None이라
+    /// 덮어쓴 접근성 상태(STATE_SYSTEM_FOCUSED)가 갱신되지 않는다. 옮긴 뒤 잃은 쪽·얻은 쪽을 여기서 다시 싣는다
+    pub fn set_focus(&self, h: HWND) {
+        let old = unsafe { GetFocus() };
+        unsafe { SetFocus(h) };
+        for t in focus_refresh_targets(old, h).into_iter().flatten() {
+            if let Some((_, e)) = self.el_of(t) {
+                self.apply_state(t, e);
             }
         }
     }
@@ -5324,7 +5334,7 @@ unsafe extern "system" fn surface_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                     if let Some(k) = ui.initial_focus() {
                         ui.focus(k);
                     } else {
-                        SetFocus(ui.surface);
+                        ui.set_focus(ui.surface);
                     }
                     // 화면 알림은 NSIS가 안쪽 페이지를 보였다 숨기고(EVENT_OBJECT_SHOW/HIDE) 첫 포커스가 옮겨진
                     // (EVENT_OBJECT_FOCUS) 다음에 보낸다(`entry_announce`). M2 이동 중이면 announce_key가 이동 끝으로 미룬다
@@ -5868,9 +5878,30 @@ fn describe_focus(out: &mut [El], focus: Option<&str>, desc: Option<String>) {
     }
 }
 
+/// 포커스를 옮긴 뒤 접근성 상태를 다시 실을 창: 잃은 쪽과 얻은 쪽(빈 핸들·같은 창은 한 번)
+fn focus_refresh_targets(old: HWND, new: HWND) -> [Option<HWND>; 2] {
+    let some = |h: HWND| (!h.is_null()).then_some(h);
+    if old == new {
+        [some(new), None]
+    } else {
+        [some(old), some(new)]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 포커스 이동 뒤 다시 실을 창: 잃은 쪽·얻은 쪽 둘, 빈 핸들은 빼고 같은 창은 한 번
+    #[test]
+    fn focus_refresh_targets_old_and_new() {
+        let a = 0x10 as HWND;
+        let b = 0x20 as HWND;
+        assert_eq!(focus_refresh_targets(a, b), [Some(a), Some(b)]);
+        assert_eq!(focus_refresh_targets(null_mut(), b), [None, Some(b)]);
+        assert_eq!(focus_refresh_targets(a, a), [Some(a), None]);
+        assert_eq!(focus_refresh_targets(null_mut(), null_mut()), [None, None]);
+    }
 
     /// 재검사 주기: 값이 없거나 틀리면 2초, 시험 값은 늘리기만 하고 10분에서 멈춘다(결정 31 시험 훅)
     #[test]

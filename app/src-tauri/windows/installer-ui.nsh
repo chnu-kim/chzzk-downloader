@@ -684,13 +684,15 @@ Var CUI_POkH
       ${AndIf} $R8 < 16
         !insertmacro CUI_FAIL "disk-full" "write failed, free < 16MB"
       ${Else}
+        ; 쓰기 시험은 GetTempFileName: 겹치지 않는 새 이름으로 빈 파일을 만들고 이미 있는 파일은 덮지 않는다
+        ; (고정 이름 FileOpen w는 같은 이름의 사용자 파일을 비우고 지웠다)
         ClearErrors
-        FileOpen $R9 "$INSTDIR\.cui-write-test" w
+        GetTempFileName $R9 "$INSTDIR"
         ${If} ${Errors}
+        ${OrIf} $R9 == ""
           !insertmacro CUI_FAIL "no-write-permission" "write failed, folder not writable"
         ${Else}
-          FileClose $R9
-          Delete "$INSTDIR\.cui-write-test"
+          Delete $R9
           !insertmacro CUI_FAIL "file-locked" "write failed"
         ${EndIf}
       ${EndIf}

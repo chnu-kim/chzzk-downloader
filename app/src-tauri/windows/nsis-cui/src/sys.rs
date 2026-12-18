@@ -17,7 +17,8 @@ use windows_sys::Win32::Security::{
 };
 use windows_sys::Win32::Storage::FileSystem::*;
 use windows_sys::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+    CoTaskMemFree, CoUninitialize,
 };
 use windows_sys::Win32::System::Console::{
     AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE, WriteConsoleW,
@@ -78,6 +79,38 @@ pub fn free_space(path: &str) -> Option<u64> {
     if ok != 0 { Some(avail) } else { None }
 }
 
+/// 쓰기 시험 파일 이름. 프로세스 ID와 차례 번호로 사용자 파일과 겹치지 않게 한다
+fn probe_name(dir: &str, n: u32) -> String {
+    format!("{dir}\\.cui-write-test-{}-{n}", std::process::id())
+}
+
+/// 폴더 안에 새 파일을 만들 수 있는지. 이미 있는 파일은 열지도 덮지도 않는다(CREATE_NEW):
+/// 같은 이름이 있으면 다음 번호로 몇 번 더 시도한다. DELETE_ON_CLOSE는 우리가 새로 만든 파일에만 붙는다
+fn probe_file(dir: &str) -> bool {
+    for n in 0..8 {
+        let f = wide(&probe_name(dir, n));
+        let h = unsafe {
+            CreateFileW(
+                f.as_ptr(),
+                GENERIC_WRITE,
+                0,
+                null(),
+                CREATE_NEW,
+                FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE,
+                null_mut(),
+            )
+        };
+        if h != INVALID_HANDLE_VALUE {
+            unsafe { CloseHandle(h) };
+            return true;
+        }
+        if unsafe { GetLastError() } != ERROR_FILE_EXISTS {
+            return false;
+        }
+    }
+    false
+}
+
 /// 폴더를 만들 수 있고 그 안에 파일을 쓸 수 있는지. 만든 폴더·시험 파일은 지운다
 pub fn can_write(path: &str) -> bool {
     let target = path.trim_end_matches('\\').to_string();
@@ -107,23 +140,7 @@ pub fn can_write(path: &str) -> bool {
         }
     }
     if ok {
-        let f = wide(&format!("{}\\.cui-write-test", target));
-        let h = unsafe {
-            CreateFileW(
-                f.as_ptr(),
-                GENERIC_WRITE,
-                0,
-                null(),
-                CREATE_ALWAYS,
-                FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE,
-                null_mut(),
-            )
-        };
-        if h == INVALID_HANDLE_VALUE {
-            ok = false;
-        } else {
-            unsafe { CloseHandle(h) };
-        }
+        ok = probe_file(&target);
     }
     for d in made.iter().rev() {
         let w = wide(d);
@@ -730,24 +747,41 @@ pub fn subject_is_microsoft(subject: &str) -> bool {
 
 // ---------------------------------------------------------------- 클립보드
 
+/// 문자열(끝 NUL 포함)을 담은 움직일 수 있는 전역 메모리. 할당·잠금에 실패하면 None(만든 것은 푼다)
+fn global_wide(w: &[u16]) -> Option<HGLOBAL> {
+    unsafe {
+        let mem = GlobalAlloc(GMEM_MOVEABLE, w.len() * 2);
+        if mem.is_null() {
+            return None;
+        }
+        let p = GlobalLock(mem) as *mut u16;
+        if p.is_null() {
+            GlobalFree(mem);
+            return None;
+        }
+        core::ptr::copy_nonoverlapping(w.as_ptr(), p, w.len());
+        GlobalUnlock(mem);
+        Some(mem)
+    }
+}
+
 pub fn copy_text(hwnd: HWND, s: &str) -> bool {
-    let w = wide(s);
+    // 할당·잠금·복사를 클립보드를 열기 전에 끝낸다: 실패해도 기존 클립보드 내용을 비우지 않는다
+    let Some(mem) = global_wide(&wide(s)) else {
+        return false;
+    };
     unsafe {
         if OpenClipboard(hwnd) == 0 {
+            GlobalFree(mem);
             return false;
         }
         EmptyClipboard();
-        let mem = GlobalAlloc(GMEM_MOVEABLE, w.len() * 2);
-        if mem.is_null() {
-            CloseClipboard();
-            return false;
-        }
-        let p = GlobalLock(mem) as *mut u16;
-        core::ptr::copy_nonoverlapping(w.as_ptr(), p, w.len());
-        GlobalUnlock(mem);
-        // CF_UNICODETEXT = 13
+        // CF_UNICODETEXT = 13. 성공하면 메모리는 시스템 것이 되고, 실패하면 우리가 푼다
         let ok = !SetClipboardData(13, mem as HANDLE).is_null();
         CloseClipboard();
+        if !ok {
+            GlobalFree(mem);
+        }
         ok
     }
 }
@@ -777,10 +811,38 @@ unsafe fn release(obj: *mut c_void) {
     }
 }
 
+/// CoInitializeEx 짝 맞추기. 성공(S_OK·S_FALSE)한 호출만 Drop에서 CoUninitialize한다.
+/// 다른 아파트로 이미 초기화돼 RPC_E_CHANGED_MODE 등 실패면 짝을 맞출 것이 없다
+pub(crate) struct ComGuard {
+    owned: bool,
+}
+
+impl ComGuard {
+    pub(crate) fn sta() -> Self {
+        let hr = unsafe { CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32) };
+        Self {
+            owned: com_init_needs_uninit(hr),
+        }
+    }
+}
+
+impl Drop for ComGuard {
+    fn drop(&mut self) {
+        if self.owned {
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
+/// CoInitializeEx 반환값 중 CoUninitialize 짝이 필요한 것: S_OK(0)·S_FALSE(1)
+pub(crate) fn com_init_needs_uninit(hr: i32) -> bool {
+    hr == 0 || hr == 1
+}
+
 /// 폴더를 고르게 한다. 고르지 않으면 None
 pub fn pick_folder(owner: HWND, title: &str, start: &str) -> Option<String> {
+    let _com = ComGuard::sta();
     unsafe {
-        CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32);
         let mut dlg: *mut c_void = null_mut();
         let clsid = windows_sys::Win32::UI::Shell::FileOpenDialog;
         if CoCreateInstance(
@@ -1011,5 +1073,99 @@ mod tests {
         assert!(can_write(&format!("{d}\\x\\y")));
         assert!(!dir.exists());
         assert!(free_space(&format!("{d}\\x")).is_some());
+    }
+
+    /// 쓰기 검사가 같은 이름의 기존 파일(옛 이름·새 이름 형식, 숨김 포함)을 비우거나 지우지 않는다
+    #[test]
+    fn write_check_keeps_existing_files() {
+        let dir = std::env::temp_dir().join(format!("cui-wk-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let d = dir.to_string_lossy().to_string();
+        let old = format!("{d}\\.cui-write-test");
+        let n0 = probe_name(&d, 0);
+        let n1 = probe_name(&d, 1);
+        std::fs::write(&old, b"user-old").unwrap();
+        std::fs::write(&n0, b"user-n0").unwrap();
+        std::fs::write(&n1, b"user-n1").unwrap();
+        // n1은 숨김 속성으로
+        let w1 = wide(&n1);
+        assert_ne!(
+            unsafe { SetFileAttributesW(w1.as_ptr(), FILE_ATTRIBUTE_HIDDEN) },
+            0
+        );
+        assert!(can_write(&d));
+        assert_eq!(std::fs::read(&old).unwrap(), b"user-old");
+        assert_eq!(std::fs::read(&n0).unwrap(), b"user-n0");
+        assert_eq!(std::fs::read(&n1).unwrap(), b"user-n1");
+        // 우리가 만든 시험 파일(다음 번호)은 남지 않는다
+        assert!(!std::path::Path::new(&probe_name(&d, 2)).exists());
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
+        assert_eq!(left.len(), 3);
+        unsafe { SetFileAttributesW(w1.as_ptr(), FILE_ATTRIBUTE_NORMAL) };
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 시험 이름이 모두 차 있으면 아무것도 덮지 않고 false
+    #[test]
+    fn write_probe_gives_up_without_overwriting() {
+        let dir = std::env::temp_dir().join(format!("cui-wf-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let d = dir.to_string_lossy().to_string();
+        for n in 0..8 {
+            std::fs::write(probe_name(&d, n), format!("u{n}")).unwrap();
+        }
+        assert!(!probe_file(&d));
+        for n in 0..8 {
+            assert_eq!(
+                std::fs::read_to_string(probe_name(&d, n)).unwrap(),
+                format!("u{n}")
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn global_wide_copies_text_with_nul() {
+        let w = wide("복사 abc");
+        let mem = global_wide(&w).expect("alloc");
+        unsafe {
+            let p = GlobalLock(mem) as *const u16;
+            assert!(!p.is_null());
+            let got = std::slice::from_raw_parts(p, w.len());
+            assert_eq!(got, &w[..]);
+            assert_eq!(*got.last().unwrap(), 0);
+            GlobalUnlock(mem);
+            assert!(GlobalFree(mem).is_null());
+        }
+    }
+
+    #[test]
+    fn com_guard_balances_init() {
+        assert!(com_init_needs_uninit(0));
+        assert!(com_init_needs_uninit(1));
+        // RPC_E_CHANGED_MODE
+        assert!(!com_init_needs_uninit(0x8001_0106u32 as i32));
+        std::thread::spawn(|| {
+            {
+                let a = ComGuard::sta();
+                assert!(a.owned);
+                // 이미 STA인 스레드(설치기 GUI 스레드와 같다)에서도 S_FALSE라 짝을 맞춘다
+                let b = ComGuard::sta();
+                assert!(b.owned);
+            }
+            // 짝이 모두 풀렸으면 다른 아파트(MTA)로 새로 초기화할 수 있다
+            let hr = unsafe {
+                CoInitializeEx(
+                    null(),
+                    windows_sys::Win32::System::Com::COINIT_MULTITHREADED as u32,
+                )
+            };
+            assert_eq!(hr, 0);
+            unsafe { CoUninitialize() };
+        })
+        .join()
+        .unwrap();
     }
 }

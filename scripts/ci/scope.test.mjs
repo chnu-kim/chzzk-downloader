@@ -302,8 +302,9 @@ test('(H) AREA_ONLY: 정규식마다 추적 파일이 있고, app이 건너뛰�
   }
   const nsis = tracked.filter((f) => f.startsWith('app/src-tauri/windows/'));
   assert.ok(nsis.length >= 2, 'NSIS 템플릿·훅이 있어야 한다');
-  // 플러그인 소스(nsis-cui/)는 tauri-clippy의 nsis-plugin gate도 읽어 app도 켠다
-  for (const f of nsis) assert.deepEqual(classify([f]), { app: f.startsWith('app/src-tauri/windows/nsis-cui/'), worker: false, installer: true }, f);
+  // 플러그인 소스(nsis-cui/)와 그 테스트가 읽는 템플릿(installer.nsi·installer-ui.nsh)은 tauri-clippy의 nsis-plugin gate도 읽어 app도 켠다
+  const pluginReads = (f) => f.startsWith('app/src-tauri/windows/nsis-cui/') || /^app\/src-tauri\/windows\/installer(\.nsi|-ui\.nsh)$/.test(f);
+  for (const f of nsis) assert.deepEqual(classify([f]), { app: pluginReads(f), worker: false, installer: true }, f);
   // Windows 번들 작업이 읽는 설정·표와 자기 정의·실행 스크립트는 installer를 켠다(목록에서 빠지면 그 변경이 PR에서 Windows 번들 없이 녹색이 된다)
   for (const f of ['app/src-tauri/tauri.conf.json', 'app/src-tauri/tauri.windows.conf.json', 'release/tauri.release.json',
     'release/expected-artifacts.json', '.github/workflows/ci.yml', 'scripts/ci/run.mjs', 'scripts/ci/gates.mjs',

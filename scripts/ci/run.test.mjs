@@ -47,8 +47,9 @@ test('classify: 영역 표(AREA_SKIP)', () => {
   for (const [files, want] of table) assert.deepEqual(skipPart(classify(files)), want, String(files));
 });
 
-test('classify: installer 영역(AREA_ONLY)은 켜는 경로가 바뀔 때만 켜지고, 설치기 템플릿만 바꾸면 app을 켜지 않는다', () => {
-  const ON = { app: false, worker: false, installer: true };
+test('classify: installer 영역(AREA_ONLY)은 켜는 경로가 바뀔 때만 켜지고, 설치기 템플릿은 플러그인 테스트가 읽어 app도 켠다', () => {
+  // 템플릿 둘은 nsis-cui 단위 테스트(tauri-clippy의 nsis-plugin gate)가 읽는다(cicd.md 구현 중 변경 128)
+  const ON = { app: true, worker: false, installer: true };
   const table = [
     [['app/src-tauri/windows/installer.nsi'], ON],
     [['app/src-tauri/windows/installer-ui.nsh', 'docs/design/app.md', 'docs/ROADMAP.md'], ON],

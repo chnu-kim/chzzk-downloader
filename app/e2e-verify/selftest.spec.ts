@@ -6,7 +6,7 @@ import { forcedStateChecks } from './forced-states';
 import { installHelpers, type Finding, type StaticResult } from './page-checks';
 import { installHelpers2, loadShift, type Static2Result } from './layout-checks';
 import { ONE_LINE, TARGETS } from './rules';
-import { countSwitches, progressStripes, titleMenu } from './pixel-checks';
+import { countSwitches, emptyKind, progressStripes, restoreScroll, saveScroll, titleMenu } from './pixel-checks';
 
 // 이 파일의 시험은 한 worker에서 차례로 돈다: 4 worker로 나눠 돌리면 포커스(:focus-visible)·비텍스트 시험이 가끔 다르게 나왔다(2026-12-16, 3/27 실패 → 다시 돌리면 통과)
 test.describe.configure({ mode: 'default' });
@@ -927,6 +927,36 @@ test('행 동작 자리: 같은 상태 행끼리 고정 동작 오른쪽 거리�
   expect(good.examined['action-anchor']).toBe(1);
 });
 
+// 실제 동작 줄 구조(앞 묶음 + 끝 묶음, 고정 동작 둘). 단추 폭을 고정해 줄 바꿈을 정한다: 행 안쪽 268px,
+// [다시 녹화] 80 + [열기] 50 + [폴더에서 보기] 100 + [⋯] 24, 사이 8 → 조건 동작이 있으면 한 줄(278)에 안 들어간다
+const rowCss = `.item{width:300px;padding:0 16px;box-sizing:border-box;margin-bottom:8px}
+  .job-actions,.job-actions-lead,.job-actions-end,.job-actions-tail{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;max-width:100%}
+  .btn{flex:none;padding:0;border:0;height:24px}.w80{width:80px}.w50{width:50px}.w100{width:100px}.w24{width:24px}`;
+const actBtn = (action: string, w: string) => `<button class="btn btn-ghost ${w}" data-action="${action}">${action}</button>`;
+const more = `<span class="job-more"><button class="icon-btn btn w24" aria-label="더 보기">⋯</button></span>`;
+/** 지금 구조: 앞 묶음 = 조건 동작만, 끝 묶음 = 고정 동작 단추 + 나가기·[⋯] 덩어리 */
+const rowNow = (cls: string, lead: string, fixed: string, tail = '') =>
+  `<article class="item ${cls}" data-status="completed"><div class="job-actions">${lead ? `<div class="job-actions-lead">${lead}</div>` : ''}<div class="job-actions-end">${fixed}<div class="job-actions-tail">${tail}${more}</div></div></div></article>`;
+/** 45e0a662 구조: 앞 묶음 = 마지막이 아닌 동작 전부(고정 동작 [열기] 포함), 끝 묶음 = 마지막 동작 + [⋯] */
+const rowLastSplit = (cls: string, lead: string, last: string) =>
+  `<article class="item ${cls}" data-status="completed"><div class="job-actions">${lead ? `<div class="job-actions-lead">${lead}</div>` : ''}<div class="job-actions-end">${last}${more}</div></div></article>`;
+
+test('행 동작 자리(실제 구조): 마지막 단추로 묶음을 나눠 앞쪽 고정 동작 [열기]가 위 줄로 간 행을 잡고, 조건 동작만 앞 묶음인 쌍둥이는 잡지 않는다(T52.5, M17h 리뷰 D1·D2)', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 520 });
+  const plain = (cls: string) => rowNow(cls, '', actBtn('openFile', 'w50') + actBtn('openFolder', 'w100'));
+  // 45e0a662의 나눔: [다시 녹화][열기] / [폴더에서 보기][⋯] → [열기]만 140px 어긋난다(마지막 동작 [폴더에서 보기]는 맞는다)
+  const bad = await run2(page, plain('p1') + rowLastSplit('r-bad', actBtn('recordAgain', 'w80') + actBtn('openFile', 'w50'), actBtn('openFolder', 'w100')), rowCss);
+  expect(bad.findings.some((f) => f.kind === 'action-anchor' && /openFile/.test(f.value))).toBe(true);
+  expect(bad.examined['action-anchor']).toBe(1);
+  // 조건 동작만 앞 묶음: [다시 녹화] / [열기][폴더에서 보기][⋯]
+  const good = await run2(page, plain('p2') + rowNow('r-good', actBtn('recordAgain', 'w80'), actBtn('openFile', 'w50') + actBtn('openFolder', 'w100')), rowCss);
+  expect(good.findings.filter((f) => f.check === 'row')).toEqual([]);
+  expect(good.examined['action-anchor']).toBe(1);
+  // 고정 동작 목록이 다른 행(실패 행의 오류 표가 다른 동작을 준 경우)은 서로 비교하지 않는다
+  const other = await run2(page, plain('p3') + rowNow('o1', '', actBtn('openFolder', 'w100')), rowCss);
+  expect(other.examined['action-anchor']).toBe(0);
+});
+
 test('행 동작 줄 변형: 한 줄 안 단추 변형이 섞이면 잡는다(T52.5, variant/row-mix 재사용)', async ({ page }) => {
   await page.setViewportSize({ width: 720, height: 520 });
   const r = await run2(page, `<div class="job-actions bad-mix"><button class="btn btn-ghost">이어받기</button><button class="btn btn-secondary">취소</button></div>
@@ -1020,6 +1050,77 @@ test('제목 메뉴: 안 잘린 제목의 메뉴에 [제목 전체 보기]가 �
   expect(at(/bad-long/)).toBe(true);
   expect(at(/good-/)).toBe(false);
   expect(r.examined).toBe(4);
+});
+
+test('빈 상태 종류: 행 없는 목록의 패널·3단계·(b) 둘, 행 있는 목록의 (b)를 잡고, 맞는 쌍둥이는 잡지 않는다(T23.6, M17h 리뷰 D4)', async ({ page }) => {
+  const inline = '<p class="empty empty-inline">받은 영상이 여기 보여요</p>';
+  const panel = '<div class="empty empty-panel">받은 영상이 없어요</div>';
+  const steps = '<ol class="steps"><li>하나</li><li>둘</li><li>셋</li></ol>';
+  const row = '<article data-job-id="1">받다 만 작업</article>';
+  const cases: [string, string, boolean][] = [
+    ['행 없음·(b) 하나', inline, false],
+    ['행 있음·빈 상태 0', row, false],
+    ['행 없음·패널', panel, true],
+    ['행 없음·(b) + 3단계', inline + steps, true],
+    ['행 없음·빈 상태 0', '', true],
+    ['행 없음·(b) 둘', inline + inline, true],
+    ['행 있음·(b)', row + inline, true],
+    ['숨은 패널은 세지 않음', inline + '<div class="empty empty-panel" hidden>숨음</div>', false],
+  ];
+  for (const [name, html, bad] of cases) {
+    await page.setContent(`<!doctype html><html><body>${html}</body></html>`);
+    expect(!!(await emptyKind(page)), name).toBe(bad);
+  }
+});
+
+test('스크롤 맡기기·되돌리기: 문서 자체(html)와 선택자가 같은 두 상자의 스크롤을 예외 없이 제자리로, 사이에 새로 스크롤된 상자는 0으로(M17h 리뷰 D3)', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 520 });
+  // 상자 둘은 클래스·위치가 같아 5단계 선택자로는 가릴 수 없다(nth-of-type이 붙지 않게 각자 다른 부모 아래)
+  const box = (id: string) => `<section><div><div class="sc" data-id="${id}" style="height:100px;overflow:auto"><div style="height:600px"></div></div></div></section>`;
+  await page.setContent(`<!doctype html><html><body style="margin:0">${box('a')}${box('b')}${box('c')}<div style="height:3000px"></div></body></html>`);
+  await page.evaluate(installHelpers);
+  await page.evaluate(() => {
+    document.scrollingElement!.scrollTop = 300;
+    (document.querySelector('[data-id="a"]') as HTMLElement).scrollTop = 50;
+    (document.querySelector('[data-id="b"]') as HTMLElement).scrollTop = 120;
+  });
+  await saveScroll(page, 't');
+  await page.evaluate(() => {
+    document.scrollingElement!.scrollTop = 0;
+    (document.querySelector('[data-id="a"]') as HTMLElement).scrollTop = 0;
+    (document.querySelector('[data-id="b"]') as HTMLElement).scrollTop = 10;
+    (document.querySelector('[data-id="c"]') as HTMLElement).scrollTop = 200;
+  });
+  await restoreScroll(page, 't');
+  const got = await page.evaluate(() => [document.scrollingElement!.scrollTop, ...[...document.querySelectorAll('.sc')].map((e) => e.scrollTop)]);
+  expect(got).toEqual([300, 50, 120, 0]);
+  // 예전 방식(선택자로 적기)은 문서 자체에 빈 선택자를 내 되돌릴 때 던졌다: 같은 입력에서 그 사실을 고정한다
+  expect(await page.evaluate(() => window.__vf.sel(document.documentElement))).toBe('');
+});
+
+test('제목 메뉴: 고정 층이 [⋯]을 덮어 포인터로 못 눌러도 키보드로 열어 잰다(M17h 리뷰 D3, 아주 크게 320 토스트)', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 520 });
+  await page.setContent(`<!doctype html><html><body>
+    <article class="item covered"><span class="job-title" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;width:300px">짧은 제목</span>
+      <button type="button" aria-haspopup="menu" data-items="주소 복사|제목 전체 보기">⋯</button></article>
+    <div style="position:fixed;inset:0;background:rgba(0,0,0,.01)"></div>
+    <script>
+      document.addEventListener('click', (e) => {
+        const b = e.target.closest('[aria-haspopup]');
+        if (!b) return;
+        const m = document.createElement('div');
+        m.setAttribute('role', 'menu');
+        for (const l of b.dataset.items.split('|')) { const i = document.createElement('button'); i.setAttribute('role', 'menuitem'); i.textContent = l; m.append(i); }
+        b.after(m);
+        const close = (k) => { if (k.key === 'Escape') { m.remove(); document.removeEventListener('keydown', close); } };
+        document.addEventListener('keydown', close);
+      });
+    </script></body></html>`);
+  await page.evaluate(installHelpers);
+  const r = await titleMenu(page, '제목 전체 보기');
+  // 덮였어도 건너뛰지 않는다: 안 잘린 제목에 [제목 전체 보기]가 있는 결함을 잡는다
+  expect(r.examined).toBe(1);
+  expect(r.findings.some((f) => f.kind === 'title-menu-truncated' && /covered/.test(f.selector))).toBe(true);
 });
 
 test('목록 Tab 정지점: 현재 행의 도움말 링크(role=link)는 정지점으로 세고, 다른 행 링크가 새면 잡는다(M12 L2 링크, M17h)', async ({ page }) => {

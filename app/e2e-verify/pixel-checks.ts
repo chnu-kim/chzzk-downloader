@@ -104,6 +104,29 @@ async function barRow(page: Page, box: { x: number; y: number; width: number; he
   });
 }
 
+/**
+ * 스크롤 위치를 요소 참조째 페이지에 맡겨 두고 되돌린다. 선택자로 적으면 문서 자체(html)가 스크롤됐을 때 `sel()`이 빈 글자를 내
+ * `querySelector('')`가 던지고(갤러리 19조건에서 제목 메뉴 점검 결과를 통째로 잃었다), 5단계까지만 오르는 선택자가 다른 요소를
+ * 가리킬 수도 있다(M17h 리뷰 D3). 되돌릴 때는 맡긴 뒤 새로 스크롤된 요소(scrollIntoView)를 0으로 돌린다
+ */
+export async function saveScroll(page: Page, slot: string): Promise<void> {
+  await page.evaluate((k) => {
+    const w = window as unknown as { __vfScroll?: Record<string, [Element, number][]> };
+    const all = new Set<Element | null>([document.scrollingElement, document.documentElement, document.body, ...document.querySelectorAll('*')]);
+    (w.__vfScroll ??= {})[k] = [...all].filter((el): el is Element => !!el && el.scrollTop > 0).map((el) => [el, el.scrollTop]);
+  }, slot);
+}
+export async function restoreScroll(page: Page, slot: string): Promise<void> {
+  await page.evaluate((k) => {
+    const w = window as unknown as { __vfScroll?: Record<string, [Element, number][]> };
+    const list = w.__vfScroll?.[k];
+    if (!list) return;
+    for (const el of [document.scrollingElement, ...document.querySelectorAll('*')]) if (el && el.scrollTop > 0) el.scrollTop = 0;
+    for (const [el, top] of list) if (el.isConnected) el.scrollTop = top;
+    delete w.__vfScroll![k];
+  }, slot);
+}
+
 /** 강제 색에서 값 모름 막대의 무늬 줄 수와 0% 막대의 무늬 없음(T19.6) */
 export async function progressStripes(page: Page): Promise<{ findings: Finding[]; examined: number }> {
   const bars = await page.evaluate(() => {
@@ -118,13 +141,16 @@ export async function progressStripes(page: Page): Promise<{ findings: Finding[]
     const modal = [...document.querySelectorAll('[aria-modal="true"], dialog[open]')].pop();
     const out = [...document.querySelectorAll('[role="progressbar"]')]
       .filter((pb) => (!modal || modal.contains(pb)) && pb.checkVisibility())
-      .map((pb) => {
+      .map((pb, i) => {
+        // 다시 찾을 때는 선택자가 아니라 이 표지로 찾는다(선택자는 유일하지 않을 수 있다, M17h 리뷰 D3)
+        pb.setAttribute('data-vf-bar', String(i));
         const r = pb.getBoundingClientRect();
         const cs = getComputedStyle(pb);
         const bl = parseFloat(cs.borderLeftWidth) || 0;
         const bt = parseFloat(cs.borderTopWidth) || 0;
         const now = pb.getAttribute('aria-valuenow');
         return {
+          i,
           selector: window.__vf.sel(pb),
           name: window.__vf.name(pb).slice(0, 30),
           box: { x: r.left + bl, y: r.top + bt, width: r.width - 2 * bl, height: r.height - 2 * bt },
@@ -136,40 +162,34 @@ export async function progressStripes(page: Page): Promise<{ findings: Finding[]
   const findings: Finding[] = [];
   let examined = 0;
   // 앞 점검(상태 강제 등)이 스크롤을 옮겨 막대가 화면 밖일 수 있다: 막대마다 화면 가운데로 옮겨 다시 재고, 끝나면 스크롤을 되돌린다
-  const saved = await page.evaluate(() =>
-    [document.scrollingElement, ...document.querySelectorAll('*')]
-      .filter((el): el is Element => !!el && el.scrollTop > 0)
-      .map((el) => [window.__vf.sel(el), el.scrollTop] as const),
-  );
-  for (const b0 of bars.bars) {
-    if (b0.kind === 'value') continue;
-    const box = await page.evaluate((sel) => {
-      const pb = document.querySelector(sel);
-      if (!pb) return null;
-      pb.scrollIntoView({ block: 'center', inline: 'nearest' });
-      const r = pb.getBoundingClientRect();
-      const cs = getComputedStyle(pb);
-      const bl = parseFloat(cs.borderLeftWidth) || 0;
-      const bt = parseFloat(cs.borderTopWidth) || 0;
-      const inView = r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
-      return inView ? { x: r.left + bl, y: r.top + bt, width: r.width - 2 * bl, height: r.height - 2 * bt } : null;
-    }, b0.selector);
-    if (!box || box.width < 8 || box.height < 1) continue;
-    const b = { ...b0, box };
-    examined++;
-    const n = countSwitches(await barRow(page, b.box), bars.text, bars.canvas);
-    if (b.kind === 'indeterminate' && n < 4)
-      findings.push({ check: 'nontext', kind: 'progress-indeterminate', sc: '1.4.11', selector: b.selector, name: b.name, value: `강제 색 값 모름 막대 가로 ${Math.min(100, Math.round(b.box.width))}px에서 CanvasText↔Canvas 바뀜 ${n}회(4회 이상)` });
-    if (b.kind === 'zero' && n > 0)
-      findings.push({ check: 'nontext', kind: 'progress-indeterminate', sc: '1.4.11', selector: b.selector, name: b.name, value: `강제 색 0% 막대에 무늬가 보임(바뀜 ${n}회, 0회여야 값 모름과 구별된다)` });
-  }
-  await page.evaluate((list) => {
-    for (const el of [document.scrollingElement, ...document.querySelectorAll('*')]) if (el && el.scrollTop > 0) el.scrollTop = 0;
-    for (const [sel, top] of list) {
-      const el = sel === 'html' ? document.scrollingElement : document.querySelector(sel);
-      if (el) el.scrollTop = top;
+  await saveScroll(page, 'stripes');
+  try {
+    for (const b0 of bars.bars) {
+      if (b0.kind === 'value') continue;
+      const box = await page.evaluate((i) => {
+        const pb = document.querySelector(`[data-vf-bar="${i}"]`);
+        if (!pb) return null;
+        pb.scrollIntoView({ block: 'center', inline: 'nearest' });
+        const r = pb.getBoundingClientRect();
+        const cs = getComputedStyle(pb);
+        const bl = parseFloat(cs.borderLeftWidth) || 0;
+        const bt = parseFloat(cs.borderTopWidth) || 0;
+        const inView = r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
+        return inView ? { x: r.left + bl, y: r.top + bt, width: r.width - 2 * bl, height: r.height - 2 * bt } : null;
+      }, b0.i);
+      if (!box || box.width < 8 || box.height < 1) continue;
+      const b = { ...b0, box };
+      examined++;
+      const n = countSwitches(await barRow(page, b.box), bars.text, bars.canvas);
+      if (b.kind === 'indeterminate' && n < 4)
+        findings.push({ check: 'nontext', kind: 'progress-indeterminate', sc: '1.4.11', selector: b.selector, name: b.name, value: `강제 색 값 모름 막대 가로 ${Math.min(100, Math.round(b.box.width))}px에서 CanvasText↔Canvas 바뀜 ${n}회(4회 이상)` });
+      if (b.kind === 'zero' && n > 0)
+        findings.push({ check: 'nontext', kind: 'progress-indeterminate', sc: '1.4.11', selector: b.selector, name: b.name, value: `강제 색 0% 막대에 무늬가 보임(바뀜 ${n}회, 0회여야 값 모름과 구별된다)` });
     }
-  }, saved);
+  } finally {
+    await restoreScroll(page, 'stripes');
+    await page.evaluate(() => document.querySelectorAll('[data-vf-bar]').forEach((e) => e.removeAttribute('data-vf-bar')));
+  }
   return { findings, examined };
 }
 
@@ -195,7 +215,13 @@ export async function titleMenu(page: Page, showTitleLabel: string, limit = 8): 
     const trigger = row.locator('[aria-haspopup="menu"]').first();
     if (!(await trigger.isVisible()) || (await trigger.getAttribute('aria-disabled')) === 'true') continue;
     await trigger.scrollIntoViewIfNeeded();
-    await trigger.click();
+    // 토스트가 [⋯]을 덮으면 포인터 누름이 시간을 넘긴다(아주 크게 320 x-toast-stack): 그때는 포커스 + Enter로 연다(M17h 리뷰 D3)
+    try {
+      await trigger.click({ timeout: 2000 });
+    } catch {
+      await trigger.focus();
+      await page.keyboard.press('Enter');
+    }
     const menu = page.getByRole('menu');
     try {
       await menu.first().waitFor({ timeout: 2000 });
@@ -219,4 +245,17 @@ export async function titleMenu(page: Page, showTitleLabel: string, limit = 8): 
   }
   await page.evaluate(() => document.querySelectorAll('[data-vf-row]').forEach((e) => e.removeAttribute('data-vf-row')));
   return { findings, examined };
+}
+
+/**
+ * 카드·불러오는 중이 떠 있는 목록의 빈 상태 종류(UI 개편 DC-23 T23.6): 행이 없으면 (b) inline 한 줄 하나, 행이 있으면 빈 상태 0,
+ * 둘 다 패널·3단계 0(app.md 구현 중 변경 310 ⑤). 장면 단언이지만 selftest 쌍둥이가 재도록 함수로 둔다(M17h 리뷰 D4)
+ */
+export async function emptyKind(page: Page): Promise<Finding | null> {
+  const ek = await page.evaluate(() => {
+    const vis = (q: string) => [...document.querySelectorAll(q)].filter((e) => e.checkVisibility());
+    return { rows: vis('article[data-job-id]').length, inline: vis('.empty.empty-inline').length, panel: vis('.empty.empty-panel').length, steps: vis('ol.steps').length };
+  });
+  if (ek.inline === (ek.rows ? 0 : 1) && ek.panel === 0 && ek.steps === 0) return null;
+  return { check: 'layout', kind: 'empty-kind', sc: '-', selector: '.empty', name: '', value: `카드 화면의 빈 상태가 (b) 한 줄이 아님(행 ${ek.rows}): inline ${ek.inline}·panel ${ek.panel}·3단계 ${ek.steps}` };
 }

@@ -15,6 +15,7 @@
     jobActionTone,
     MENU_DESTRUCTIVE,
     jobButtons,
+    actionGroups,
     isWaitingNetwork,
     jobSpeech,
     qualityText,
@@ -135,6 +136,8 @@
   const buttons = $derived(
     jobButtons(job, progress, cookiesEnabled, block, naverCookiesSaved, cookiesAtFailure, titleTruncated),
   );
+  /** 조건 동작(앞 묶음)과 고정 동작(끝 묶음 첫 덩어리), DC-52 ③·④ */
+  const groups = $derived(actionGroups(job, buttons));
   // 잘림이 풀리면 펼친 전체 제목도 걷는다(메뉴에 닫을 길이 없어진다)
   $effect(() => {
     if (!titleTruncated) titleOpen = false;
@@ -268,8 +271,9 @@
        행 왼쪽 변 밖으로 나갔다(M8 리뷰 D5 촬영, ui.css .fit-row) -->
   <!-- data-action·article data-status는 같은 상태 행끼리 고정 동작 자리를 재는 하네스 점검(row/action-anchor, T52.5)과 시험이 쓴다 -->
   <!-- 동작 줄(DC-52): 오른쪽 끝부터 [⋯] → 나가기([취소]·[목록에서 지우기]) → 고정 동작 → 조건 동작(맨 왼쪽). 아이콘 없음(⑥).
-       묶음 둘: 앞 묶음(조건 동작과 앞쪽 고정 동작)과 끝 묶음(맨 오른쪽 고정 동작 + 나가기 + [⋯]). 좁아서 줄을 바꾸면 앞 묶음째 위 줄에
-       남고 끝 묶음이 아래 줄 오른쪽에 붙어, 같은 상태 행끼리 고정 동작의 자리가 같다(T52.5, app.md 구현 중 변경 310 ②) -->
+       묶음 둘: 앞 묶음(조건 동작)과 끝 묶음(고정 동작 단추들 + 나가기·[⋯] 덩어리). 좁아서 줄을 바꾸면 앞 묶음째 위 줄에 남고
+       끝 묶음이 아래 줄 오른쪽에 붙어, 같은 상태·같은 고정 동작 행끼리 고정 동작의 자리가 같다(T52.5). 끝 묶음 안은 앞에서부터
+       채우고, 나가기와 [⋯]은 한 덩어리라 [⋯]만 홀로 줄을 바꾸지 않는다(app.md 구현 중 변경 310 ②·311 ①) -->
   {#snippet actionButton(a: JobAction)}
     <Button
       variant="ghost"
@@ -283,32 +287,34 @@
     </Button>
   {/snippet}
   <div class="job-actions">
-    {#if buttons.primary.length > 1}
+    {#if groups.lead.length}
       <div class="job-actions-lead fit-row">
-        {#each buttons.primary.slice(0, -1) as a (a)}{@render actionButton(a)}{/each}
+        {#each groups.lead as a (a)}{@render actionButton(a)}{/each}
       </div>
     {/if}
     <div class="job-actions-end fit-row">
-      {#each buttons.primary.slice(-1) as a (a)}{@render actionButton(a)}{/each}
-      {#if buttons.exit === 'cancel'}
-        <Button
-          variant="ghost"
-          size="sm"
-          tabindex={innerTab}
-          aria-label={t('a11y.cancelJob', { title: job.title })}
-          data-action="cancel"
-          onclick={() => onaction('cancel')}
-        >
-          {cancel.label}
-        </Button>
-      {:else if buttons.exit === 'remove'}
-        <Button variant="ghost" size="sm" tabindex={innerTab} data-action="remove" onclick={() => onaction('remove')}>
-          {jobActionLabel('remove', platform.os)}
-        </Button>
-      {/if}
-      <span class="job-more">
-        <Menu size="sm" label={t('a11y.more', { title: job.title })} items={menuItems} tabindex={innerTab} arrowOpens={false} />
-      </span>
+      {#each groups.fixed as a (a)}{@render actionButton(a)}{/each}
+      <div class="job-actions-tail fit-row">
+        {#if buttons.exit === 'cancel'}
+          <Button
+            variant="ghost"
+            size="sm"
+            tabindex={innerTab}
+            aria-label={t('a11y.cancelJob', { title: job.title })}
+            data-action="cancel"
+            onclick={() => onaction('cancel')}
+          >
+            {cancel.label}
+          </Button>
+        {:else if buttons.exit === 'remove'}
+          <Button variant="ghost" size="sm" tabindex={innerTab} data-action="remove" onclick={() => onaction('remove')}>
+            {jobActionLabel('remove', platform.os)}
+          </Button>
+        {/if}
+        <span class="job-more">
+          <Menu size="sm" label={t('a11y.more', { title: job.title })} items={menuItems} tabindex={innerTab} arrowOpens={false} />
+        </span>
+      </div>
     </div>
   </div>
 
@@ -413,9 +419,11 @@
     gap: var(--gap-sibling);
     min-height: var(--control-h-sm);
   }
-  /* 두 묶음은 각자 안에서도 줄을 바꾼다(아주 크게 320: 단추 하나가 줄 폭보다 길 때, .fit-row가 라벨 감김을 맡는다) */
+  /* 묶음·덩어리는 각자 안에서도 줄을 바꾼다(아주 크게 320: 단추 하나가 줄 폭보다 길 때, .fit-row가 라벨 감김을 맡는다).
+     끝 묶음은 고정 동작 단추와 나가기·[⋯] 덩어리를 앞에서부터 채운다(구현 중 변경 311 ①) */
   .job-actions-lead,
-  .job-actions-end {
+  .job-actions-end,
+  .job-actions-tail {
     display: flex;
     flex-wrap: wrap;
     align-items: center;

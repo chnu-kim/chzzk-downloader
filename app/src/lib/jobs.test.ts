@@ -8,6 +8,7 @@ import { COMPLETED_FOLD_AT, RECOVERY_SILENT_MS, STALE_DAYS } from './timing';
 import { err, hlsProg, job, liveProg, prog, signedInAs } from '../test/jobFixtures';
 import {
   FOLD_PREVIEW_COUNT,
+  actionGroups,
   RESUMED_NOTE_MS,
   barView,
   hiddenCount,
@@ -1572,6 +1573,28 @@ describe('UI 개편 DC-52 T52.1·T52.2: 동작 줄 정적 표 전수', () => {
       expect(b.menu.includes('showTitle'), c.name).toBe(c.truncated);
     }
     expect(n).toBeGreaterThan(500);
+  });
+
+  it('동작 줄 갈래(T52.5): 앞 묶음은 조건 동작(완료 녹화 [다시 녹화])뿐, 고정 동작은 순서째 끝 묶음, 이어 붙이면 primary', () => {
+    for (const c of cases()) {
+      const b = jobButtons(c.j, c.p, false, c.block, false, undefined, c.truncated);
+      const g = actionGroups(c.j, b);
+      expect([...g.lead, ...g.fixed], c.name).toEqual(b.primary);
+      expect(g.lead, c.name).toEqual(c.status === 'completed' && b.primary.includes('recordAgain') ? ['recordAgain'] : []);
+    }
+    // 같은 상태의 고정 동작 목록은 조건 동작 유무와 상관없이 같다(완료 녹화: [열기][폴더에서 보기])
+    const restarted = job(1, { status: 'completed', kind: 'live', playbackKind: 'live', liveEnd: { reason: 'restarted', gaps: 0 } });
+    const ended = job(2, { status: 'completed', kind: 'live', playbackKind: 'live', liveEnd: { reason: 'ended', gaps: 0 } });
+    expect(actionGroups(restarted, jobButtons(restarted, null))).toEqual({ lead: ['recordAgain'], fixed: ['openFile', 'openFolder'] });
+    expect(actionGroups(ended, jobButtons(ended, null)).fixed).toEqual(['openFile', 'openFolder']);
+    // 실패 행은 오류 표가 고른 동작 전부가 고정 동작이다: [이어받기][폴더에서 보기]가 갈라지지 않는다
+    const locked = job(3, { status: 'failed', error: err('fileLocked') });
+    const g = actionGroups(locked, jobButtons(locked, null));
+    expect(g.lead).toEqual([]);
+    expect(g.fixed).toEqual(jobButtons(locked, null).primary);
+    // 일시정지된 생방송(영상 조각 없음)의 [다시 녹화]는 그 상태의 고정 동작이다
+    const pausedLive = job(4, { status: 'paused', kind: 'live', playbackKind: 'live' });
+    expect(actionGroups(pausedLive, jobButtons(pausedLive, null))).toEqual({ lead: [], fixed: ['recordAgain'] });
   });
 
   it('톤 표(⑦): [처음부터 다시 받기]만 danger, 나머지 neutral', () => {

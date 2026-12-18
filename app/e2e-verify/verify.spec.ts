@@ -24,7 +24,7 @@ import { installHelpers, type Finding, type StaticResult } from './page-checks';
 import { installHook } from './ipc-hook';
 import { installHelpers2, loadShift, type Static2Result } from './layout-checks';
 import { applyAllow, EMPTY_B_SCENES, HEADING_ORDER_SCENES, ONE_LINE, REGIONS, TARGETS } from './rules';
-import { progressStripes, titleMenu } from './pixel-checks';
+import { emptyKind, progressStripes, restoreScroll, saveScroll, titleMenu } from './pixel-checks';
 import { EXTRA_SCENES, type VScene } from './scenes-extra';
 import { FLOWS } from './flows';
 
@@ -235,13 +235,10 @@ for (const screen of ALL) {
     }
     // 카드·불러오는 중이 떠 있는 빈 목록은 (b) inline 한 줄, 3단계 없음(UI 개편 DC-23 T23.6)
     if (EMPTY_B_SCENES.includes(screen.slug) && driven) {
-      const ek = await page.evaluate(() => {
-        const vis = (q: string) => [...document.querySelectorAll(q)].filter((e) => e.checkVisibility());
-        return { rows: vis('article[data-job-id]').length, inline: vis('.empty.empty-inline').length, panel: vis('.empty.empty-panel').length, steps: vis('ol.steps').length };
-      });
-      examined['empty-kind'] = 1;
       // 목록에 행이 있는 장면(card-worst: 받다 만 작업 하나)은 빈 상태가 아예 없어야 한다(app.md 구현 중 변경 310 ⑤)
-      if (ek.inline !== (ek.rows ? 0 : 1) || ek.panel !== 0 || ek.steps !== 0) add({ check: 'layout', kind: 'empty-kind', sc: '-', selector: '.empty', name: '', value: `카드 화면의 빈 상태가 (b) 한 줄이 아님(행 ${ek.rows}): inline ${ek.inline}·panel ${ek.panel}·3단계 ${ek.steps}` }, 'base');
+      const ek = await emptyKind(page);
+      examined['empty-kind'] = 1;
+      if (ek) add(ek, 'base');
     }
     try {
       for (const f of await runAxe(page, HEADING_ORDER_SCENES.includes(screen.slug) ? ['heading-order'] : [])) add(f, 'base');
@@ -314,11 +311,15 @@ for (const screen of ALL) {
     if (driven) {
       try {
         if (await page.getByRole('menu').count()) await page.keyboard.press('Escape');
-        const scrolls = await page.evaluate(() => [...document.querySelectorAll('*')].filter((e) => e.scrollTop > 0).map((e) => [window.__vf.sel(e), e.scrollTop] as [string, number]));
-        const tm = await titleMenu(page, t('action.showTitle'));
-        await page.evaluate((ss) => ss.forEach(([q, y]) => { const e = document.querySelector(q); if (e) e.scrollTop = y; }), scrolls);
-        examined['title-menu'] = tm.examined;
-        for (const f of tm.findings) add(f, 'menu');
+        // 스크롤은 요소 참조째 맡겨 두고 되돌린다(문서 자체가 스크롤된 갤러리에서 빈 선택자 예외로 결과를 잃었다, M17h 리뷰 D3)
+        await saveScroll(page, 'title-menu');
+        try {
+          const tm = await titleMenu(page, t('action.showTitle'));
+          examined['title-menu'] = tm.examined;
+          for (const f of tm.findings) add(f, 'menu');
+        } finally {
+          await restoreScroll(page, 'title-menu');
+        }
       } catch (e) {
         notes.push(`제목 메뉴 점검 실패: ${(e as Error).message.split('\n')[0]}`);
       }

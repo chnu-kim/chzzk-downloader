@@ -1504,7 +1504,7 @@ export function installHelpers2(): void {
   //   layout/orphan-wrap         빈 상태 3단계(ol.steps) 항목 윗변 개수 ∉ {1, 항목 수}(2+1), 가로에 다 들어가는데 세로,
   //                              세로일 때 항목(= 번호 배지) 왼쪽 변 차 > 1px·덩어리 가운데 차 > 2px   T23.7
   //   menu/text-start            열린 메뉴 항목 글자 시작 x 차 > 1px   T52.4
-  //   row/action-anchor          같은 상태·같은 나가기 동작인 작업 행끼리 고정 동작(나가기 바로 왼쪽 단추)의 행 오른쪽 변까지 거리 차 > 1px   T52.5
+  //   row/action-anchor          같은 상태·같은 나가기·같은 고정 동작 목록인 작업 행끼리 고정 동작마다(조건 동작 = 완료 행 recordAgain 제외) 행 오른쪽 변까지 거리 차 > 1px   T52.5
   const m17h = (out: Static2Result) => {
     const push = (check: 'disclosure' | 'forced' | 'layout' | 'menu' | 'row', kind: string, el: Element, value: string, sc: string) =>
       out.findings.push({ check, kind, sc, selector: sel(el), name: name(el), value });
@@ -1701,31 +1701,48 @@ export function installHelpers2(): void {
     }
     out.examined['menu-text'] = nm;
 
-    // 작업 행 고정 동작 자리
+    // 작업 행 고정 동작 자리: 행마다 고정 동작 **모두**(조건 동작과 나가기를 뺀 `data-action` 단추)를 잰다. 조건 동작은 사양이 정한
+    // 이름(DC-52 ④: 완료 행의 [다시 녹화])으로 고르고 마크업 묶음(class)에 기대지 않는다: 묶음을 잘못 나눈 구현도 잡아야 한다.
+    // 같은 상태·같은 나가기·같은 고정 동작 목록인 행끼리 동작마다 행 오른쪽 변까지 거리를 맞춘다(M17h 리뷰 D2: 마지막
+    // 동작 하나만 재고 그 이름으로 무리를 나눠, 조건 동작 때문에 줄이 갈린 행의 앞쪽 고정 동작 어긋남을 못 봤다)
+    const CONDITIONAL: Record<string, string[]> = { completed: ['recordAgain'] };
     let nr = 0;
-    const groups = new Map<string, [Element, number, string][]>();
+    const groups = new Map<string, [Element[], number[]][]>();
     for (const row of document.querySelectorAll('article.item[data-status]')) {
       if (!shown(row) || behindModal(row)) continue;
       const acts = row.querySelector('.job-actions');
       if (!acts) continue;
       const exit = acts.querySelector('[data-action="cancel"], [data-action="remove"]');
-      const fixed = [...acts.querySelectorAll('[data-action]')].filter((b) => b !== exit && shown(b) && b.getAttribute('data-action') !== 'cancel' && b.getAttribute('data-action') !== 'remove');
-      const anchor = fixed[fixed.length - 1];
-      if (!anchor) continue;
+      const fixed = [...acts.querySelectorAll('[data-action]')].filter(
+        (b) =>
+          b !== exit &&
+          shown(b) &&
+          !(CONDITIONAL[row.getAttribute('data-status') ?? ''] ?? []).includes(b.getAttribute('data-action') ?? '') &&
+          b.getAttribute('data-action') !== 'cancel' &&
+          b.getAttribute('data-action') !== 'remove',
+      );
+      if (!fixed.length) continue;
       const rr = row.getBoundingClientRect();
       const rcs = getComputedStyle(row);
       const right = rr.right - parseFloat(rcs.paddingRight) - parseFloat(rcs.borderRightWidth);
-      const key = `${row.getAttribute('data-status')}|${exit?.getAttribute('data-action') ?? '-'}|${exit ? (exit.textContent ?? '').trim() : ''}|${anchor.getAttribute('data-action')}`;
-      groups.set(key, [...(groups.get(key) ?? []), [anchor, right - anchor.getBoundingClientRect().right, key]]);
+      const key = `${row.getAttribute('data-status')}|${exit?.getAttribute('data-action') ?? '-'}|${exit ? (exit.textContent ?? '').trim() : ''}|${fixed.map((b) => b.getAttribute('data-action')).join(',')}`;
+      groups.set(key, [...(groups.get(key) ?? []), [fixed, fixed.map((b) => right - b.getBoundingClientRect().right)]]);
     }
-    for (const list of groups.values()) {
+    for (const [key, list] of groups) {
       if (list.length < 2) continue;
       nr++;
-      const ds = list.map(([, d]) => d);
-      const spread = Math.max(...ds) - Math.min(...ds);
-      if (spread > 1) {
-        const far = list.reduce((a, b) => (Math.abs(b[1] - ds[0]) > Math.abs(a[1] - ds[0]) ? b : a));
-        push('row', 'action-anchor', far[0], `같은 상태 행(${list[0][2]})의 고정 동작 오른쪽 거리 차 ${spread.toFixed(1)}px: ${ds.map((d) => d.toFixed(1)).join(' · ')}`, '3.2.4');
+      // 고정 동작마다 어긋남을 재고, 가장 크게 어긋난 동작 하나를 낸다(한 행 무리에 결과 하나)
+      let worst: { spread: number; i: number } | null = null;
+      for (let i = 0; i < list[0][0].length; i++) {
+        const ds = list.map(([, d]) => d[i]);
+        const spread = Math.max(...ds) - Math.min(...ds);
+        if (spread > 1 && (!worst || spread > worst.spread)) worst = { spread, i };
+      }
+      if (worst) {
+        const { i, spread } = worst;
+        const ds = list.map(([, d]) => d[i]);
+        const far = list.reduce((a, b) => (Math.abs(b[1][i] - ds[0]) > Math.abs(a[1][i] - ds[0]) ? b : a));
+        push('row', 'action-anchor', far[0][i], `같은 상태 행(${key})의 고정 동작 ${far[0][i].getAttribute('data-action')} 오른쪽 거리 차 ${spread.toFixed(1)}px: ${ds.map((d) => d.toFixed(1)).join(' · ')}`, '3.2.4');
       }
     }
     out.examined['action-anchor'] = nr;

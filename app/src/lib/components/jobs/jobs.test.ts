@@ -1286,6 +1286,28 @@ describe('생방송 행(ADR-0025)', () => {
     expect(api.resumeJob).not.toHaveBeenCalled();
   });
 
+  it('동작 줄 묶음(T52.5): 앞 묶음은 조건 동작 [다시 녹화]뿐, 고정 동작은 끝 묶음, 나가기·[⋯]는 끝 묶음 안 한 덩어리(M17h 리뷰 D1)', async () => {
+    await load([
+      liveJob({ id: 1, status: 'completed', progress: null, finalBytes: 1, finishedAt: 1_759_668_060, liveEnd: { reason: 'restarted', gaps: 0 } }),
+      job(2, { title: '잠긴 파일', status: 'failed', partialBytes: 1024, error: err('fileLocked') }),
+    ]);
+    render(JobList);
+    const acts = (name: string) => {
+      const row = screen.getByRole('article', { name: jobRowName(name) });
+      const names = (q: string) => [...row.querySelectorAll(`${q} [data-action]`)].map((b) => b.getAttribute('data-action'));
+      return { lead: names('.job-actions-lead'), fixed: names('.job-actions-end >'), tail: row.querySelector('.job-actions-end > .job-actions-tail') };
+    };
+    const live = acts('오늘 방송');
+    expect(live.lead).toEqual(['recordAgain']);
+    expect(live.fixed).toEqual(['openFile', 'openFolder']);
+    expect(live.tail?.querySelector('[aria-haspopup="menu"]')).not.toBeNull();
+    // 실패 행: 오류 표가 준 두 동작이 끝 묶음에 함께, 앞 묶음 없음, [목록에서 지우기]는 나가기 덩어리
+    const locked = acts('잠긴 파일');
+    expect(locked.lead).toEqual([]);
+    expect(locked.fixed).toEqual(['resume', 'openFolder']);
+    expect(locked.tail?.querySelector('[data-action="remove"]')).not.toBeNull();
+  });
+
   it('끝난 이유 본문 줄은 ✓ 상태 줄 밑이라 아이콘 폭만큼 들여쓴다(§10.3)', async () => {
     await load([
       liveJob({

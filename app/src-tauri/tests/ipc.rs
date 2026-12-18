@@ -2347,11 +2347,16 @@ mod after_action_ipc {
         UnavailableReason,
     };
 
-    /// 창·알림·종료 호출을 적는 가짜(포커스는 정해 둔 값)
+    /// 창·알림·종료 호출을 적는 가짜(포커스는 정해 둔 값). `gains_focus`면 실제 OS처럼 `bring_forward` 뒤 포커스가
+    /// 생긴다. `pause`가 있으면 `bring_forward` 안에서 들어왔다고 알리고 풀어 줄 때까지 멈춘다(이벤트 순서 시험)
     #[derive(Default)]
     struct Host {
         calls: Mutex<Vec<String>>,
         focused: Option<bool>,
+        gains_focus: bool,
+        brought: std::sync::atomic::AtomicBool,
+        #[allow(clippy::type_complexity)]
+        pause: Mutex<Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>>,
     }
 
     impl Host {
@@ -2366,11 +2371,21 @@ mod after_action_ipc {
     impl AfterActionHost for Host {
         fn bring_forward(&self) {
             self.calls.lock().unwrap().push("bring_forward".into());
+            self.brought
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+            let pause = self.pause.lock().unwrap().take();
+            if let Some((entered, release)) = pause {
+                entered.send(()).unwrap();
+                release.recv().unwrap();
+            }
         }
         fn release_on_top(&self) {
             self.calls.lock().unwrap().push("release_on_top".into());
         }
         fn window_focus(&self) -> (bool, Option<bool>) {
+            if self.gains_focus && self.brought.load(std::sync::atomic::Ordering::SeqCst) {
+                return (true, Some(true));
+            }
             (true, self.focused)
         }
         fn notify(&self, title: &'static str) {
@@ -2584,6 +2599,154 @@ mod after_action_ipc {
         assert_eq!(host.count("bring_forward"), 1);
         assert!(!host.calls().iter().any(|c| c.starts_with("notify:")));
         let _ = NOTIFY_AFTER_DONE_SLEEP_TITLE;
+    }
+
+    /// F6-M3 리뷰 D1: 로그인이 풀리면(로그인 화면은 D9를 그리지 않고 D9 command는 gate에 막힌다) 보이던 카운트다운을
+    /// 닫고(cancelled·항상 위 풀기·선택 아무것도 안 함) 몇 분이 지나도 실행·exit 0. 대기 중 선택도 되돌려 로그인 화면
+    /// 뒤에서 발동(창 앞으로)하지 않는다. 상태 전달이 부르는 `on_signed_out`도 같은 처리다
+    #[test]
+    fn signed_out_closes_countdown_and_never_executes() {
+        let worker = worker_server(None);
+        let f = fixture_auth(&worker);
+        // gate가 실제로 막는다(로그인 화면에서는 [취소]·보임 보고를 보낼 수 없다)
+        assert_eq!(
+            invoke(&f.main, "cancel_countdown", json!({})).unwrap_err()["code"],
+            json!("notLoggedIn")
+        );
+        let host = Arc::new(Host::default());
+        let st = manage(&f, Arc::new(NoopAction), host.clone());
+        let got = events(f.app.handle());
+        let h = f.app.handle().clone();
+        // 로그인 중에 발동해 D9가 보이며 세던 상태(로그인 화면에서는 만들 수 없으므로 기계를 직접 움직인다)
+        let t0 = ClockRead::now();
+        st.with_machine(|m| {
+            m.set_choice(
+                AfterAction::ShutDown,
+                PowerCapabilities::ALL_AVAILABLE,
+                &[view(1, JobStatus::Running)],
+            )
+            .unwrap();
+            assert!(m.observe(&[view(1, JobStatus::Completed)]).is_some());
+            assert_eq!(m.set_visible(true, t0), None);
+        });
+        let done = [view(1, JobStatus::Completed)];
+        assert_eq!(
+            tick_with(&h, &done, after(t0, 1)),
+            [AfterActionEvent::Closed(
+                chzzk_shell::after_action::CloseReason::Cancelled
+            )]
+        );
+        for k in 2..=120 {
+            assert!(tick_with(&h, &done, after(t0, k)).is_empty(), "{k}");
+        }
+        assert_eq!(host.count("exit"), 0);
+        assert_eq!(host.count("release_on_top"), 1);
+        assert_eq!(
+            st.snapshot().choice,
+            chzzk_shell::dto::AfterActionChoice::Nothing
+        );
+        assert_eq!(
+            got.lock().unwrap().last().unwrap()["closed"],
+            json!("cancelled")
+        );
+
+        // 대기 중(발동 전)에 로그인이 풀림: 끝나도 발동하지 않는다(창이 로그인 화면 위에 항상 위로 남지 않는다)
+        st.with_machine(|m| {
+            m.set_choice(
+                AfterAction::Sleep,
+                PowerCapabilities::ALL_AVAILABLE,
+                &[view(2, JobStatus::Running)],
+            )
+        })
+        .unwrap();
+        let t1 = ClockRead::now();
+        assert!(tick_with(&h, &[view(2, JobStatus::Running)], t1).is_empty());
+        assert!(tick_with(&h, &[view(2, JobStatus::Completed)], after(t1, 1)).is_empty());
+        assert_eq!(host.count("bring_forward"), 0);
+        assert_eq!(
+            st.snapshot().choice,
+            chzzk_shell::dto::AfterActionChoice::Nothing
+        );
+
+        // 상태 전달 경로(로그인 gate가 없는 빌드에서도 부르면 닫는다)
+        let f = fixture();
+        let host = Arc::new(Host::default());
+        let st = manage(&f, Arc::new(NoopAction), host.clone());
+        fire(&f, &st, AfterAction::ShutDown, ClockRead::now());
+        invoke(&f.main, "countdown_visible", json!({"visible": true})).unwrap();
+        assert_eq!(
+            chzzk_app_lib::after_action::on_signed_out(f.app.handle()),
+            Some(AfterActionEvent::Closed(
+                chzzk_shell::after_action::CloseReason::Cancelled
+            ))
+        );
+        assert_eq!(host.count("release_on_top"), 1);
+        assert_eq!(
+            st.snapshot().countdown,
+            chzzk_shell::dto::CountdownDto::Idle
+        );
+    }
+
+    /// F6-M3 리뷰 D2: '창 비활성'은 발동 순간의 상태다. 창을 앞으로 가져오면 포커스가 생기는 OS여도(복원·표시가
+    /// 활성화) 발동 전에 비활성이었으면 경고 OS 알림이 나간다
+    #[test]
+    fn warning_uses_focus_before_bringing_forward() {
+        for op in [AfterAction::ShutDown, AfterAction::Sleep] {
+            let f = fixture();
+            let host = Arc::new(Host {
+                focused: Some(false),
+                gains_focus: true,
+                ..Host::default()
+            });
+            let st = manage(&f, Arc::new(NoopAction), host.clone());
+            fire(&f, &st, op, ClockRead::now());
+            assert_eq!(host.count("bring_forward"), 1);
+            let t = chzzk_shell::notify::after_done_title(op.op().unwrap());
+            assert_eq!(host.count(&format!("notify:{t}")), 1, "{op:?}");
+        }
+    }
+
+    /// F6-M3 리뷰 D3: 틱이 발동을 처리하는 동안(창을 앞으로 가져오는 중) [취소]가 먼저 닫힘을 보내도, 틱이 뒤늦게
+    /// 낡은 '준비' 상태를 보내지 않는다(이벤트 순서 = 상태가 바뀐 순서)
+    #[test]
+    fn stale_state_never_follows_closed_event() {
+        let f = fixture();
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let host = Arc::new(Host::default());
+        *host.pause.lock().unwrap() = Some((entered_tx, release_rx));
+        let st = manage(&f, Arc::new(NoopAction), host.clone());
+        let got = events(f.app.handle());
+        let running = [view(1, JobStatus::Running)];
+        st.with_machine(|m| {
+            m.set_choice(
+                AfterAction::ShutDown,
+                PowerCapabilities::ALL_AVAILABLE,
+                &running,
+            )
+        })
+        .unwrap();
+        let h = f.app.handle().clone();
+        let t0 = ClockRead::now();
+        assert!(tick_with(&h, &running, t0).is_empty());
+        let ticker = std::thread::spawn(move || {
+            tick_with(&h, &[view(1, JobStatus::Completed)], after(t0, 1))
+        });
+        entered_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("발동 처리 시작");
+        invoke(&f.main, "cancel_countdown", json!({})).unwrap();
+        release_tx.send(()).unwrap();
+        let evs = ticker.join().unwrap();
+        assert!(matches!(evs.as_slice(), [AfterActionEvent::Prepare(_)]));
+        let got = got.lock().unwrap().clone();
+        let closed_at = got
+            .iter()
+            .position(|v| v["closed"] == json!("cancelled"))
+            .expect("닫힘 이벤트");
+        for v in &got[closed_at..] {
+            assert_eq!(v["countdown"], json!({"phase":"idle"}), "{got:?}");
+        }
     }
 
     /// AC-F6-06: 프런트가 D9가 보인다고 알리기 전에는 몇 분이 지나도 실행 0. 보였다 가려지면(다른 모달 대기열) 실행 0.

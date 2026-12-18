@@ -98,6 +98,9 @@ pub struct AfterActionState {
     host: Arc<dyn AfterActionHost>,
     /// 마지막으로 읽은 `capabilities()`(처음 읽기 전에는 없음)
     caps: Arc<Mutex<Option<PowerCapabilities>>>,
+    /// 상태 이벤트 직렬화: 스냅샷을 이 잠금 안에서 만들고 보낸다. 틱·command가 다른 스레드에서 보내도 보낸 순서가
+    /// 상태 기계가 바뀐 순서와 같다(낡은 준비·셈 상태가 닫힘 뒤에 오지 않는다, F6-M3 리뷰 D3)
+    emit: Arc<Mutex<()>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -111,6 +114,7 @@ impl AfterActionState {
             power,
             host,
             caps: Arc::new(Mutex::new(None)),
+            emit: Arc::new(Mutex::new(())),
         }
     }
 
@@ -133,6 +137,22 @@ impl AfterActionState {
     pub fn snapshot(&self) -> AfterActionDto {
         let caps = lock(&self.caps).unwrap_or(PowerCapabilities::ALL_AVAILABLE);
         AfterActionDto::of(&lock(&self.machine), caps)
+    }
+
+    /// 지금 상태를 main 창에 보내고 돌려준다. `mark`는 이 이벤트 한 번에만 싣는 값(닫힘·실패)을 적는다. 스냅샷은
+    /// 보내기 잠금 안에서 만든다: 보낸 순서 = 상태가 바뀐 순서(F6-M3 리뷰 D3).
+    pub fn publish<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        mark: impl FnOnce(&mut AfterActionDto),
+    ) -> AfterActionDto {
+        let _g = lock(&self.emit);
+        let mut dto = self.snapshot();
+        mark(&mut dto);
+        if let Err(e) = app.emit_to("main", AFTER_ACTION, dto) {
+            tracing::warn!(error = %e, "after-action을 보내지 못함");
+        }
+        dto
     }
 
     /// 상태 기계를 잠그고 다룬다(command·시험).
@@ -166,20 +186,16 @@ fn current_prefs<R: Runtime>(app: &AppHandle<R>) -> NotifyPrefs {
         .unwrap_or(NotifyPrefs::ALL_ON)
 }
 
-/// 상태 이벤트를 main 창에 보낸다.
-pub fn emit_state<R: Runtime>(app: &AppHandle<R>, dto: AfterActionDto) {
-    if let Err(e) = app.emit_to("main", AFTER_ACTION, dto) {
-        tracing::warn!(error = %e, "after-action을 보내지 못함");
-    }
-}
-
 /// 사건 하나를 처리한다(창·알림·이벤트·실행). 실행은 블로킹 스레드에서 돈다(Windows 절전은 깨어난 뒤에야 돌아온다).
 pub fn handle_event<R: Runtime>(app: &AppHandle<R>, st: &AfterActionState, ev: AfterActionEvent) {
-    let mut dto = st.snapshot();
+    let mut closed = None;
+    let mut failed = None;
     match ev {
         AfterActionEvent::Prepare(op) => {
-            st.host.bring_forward();
+            // '비활성'은 발동 순간의 창 상태다: 복원·표시가 창을 활성화할 수 있으므로 앞으로 가져오기 전에 읽는다
+            // (F6-M3 리뷰 D2)
             let (has_main, focused) = st.host.window_focus();
+            st.host.bring_forward();
             // 묶음 대기 없이 바로(DC-F6.6)
             if let Some(t) = warning_title(op, has_main, focused, current_prefs(app)) {
                 st.host.notify(t);
@@ -188,7 +204,7 @@ pub fn handle_event<R: Runtime>(app: &AppHandle<R>, st: &AfterActionState, ev: A
         }
         AfterActionEvent::Closed(r) => {
             st.host.release_on_top();
-            dto.closed = Some(CountdownClosedDto::from(r));
+            closed = Some(CountdownClosedDto::from(r));
             tracing::info!(reason = ?r, "카운트다운 닫힘(실행 없음)");
         }
         AfterActionEvent::Execute(op) => {
@@ -198,10 +214,29 @@ pub fn handle_event<R: Runtime>(app: &AppHandle<R>, st: &AfterActionState, ev: A
         }
         AfterActionEvent::ExecutionFailed(op) => {
             st.host.release_on_top();
-            dto.failed = Some(PowerOpDto::from(op));
+            failed = Some(PowerOpDto::from(op));
         }
     }
-    emit_state(app, dto);
+    st.publish(app, |d| {
+        d.closed = closed;
+        d.failed = failed;
+    });
+}
+
+/// 로그인이 풀렸다(로그아웃·세션 만료: 로그인 상태 전달과 틱이 부른다). 로그인 화면은 D9를 그리지 않고 D9 command는
+/// gate에 막히므로 셈을 닫고 선택을 되돌린다(F6-M3 리뷰 D1, app.md 구현 중 변경 409). 처리한 사건.
+pub fn on_signed_out<R: Runtime>(app: &AppHandle<R>) -> Option<AfterActionEvent> {
+    let st = app.try_state::<AfterActionState>()?.inner().clone();
+    let ev = st.with_machine(|m| m.signed_out())?;
+    tracing::info!("로그인이 풀려 끝난 뒤 동작을 닫음");
+    handle_event(app, &st, ev);
+    Some(ev)
+}
+
+/// D9 command가 gate를 지나는가(= 로그인. 오프라인 유예 포함, 로그인을 쓰지 않는 빌드는 늘 참). 셸 상태가 없으면 거짓.
+fn d9_reachable<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.try_state::<App>()
+        .is_some_and(|a| a.gate_command("countdown_visible").is_ok())
 }
 
 /// 실행(누적 30초): 항상 위를 풀고 종료 처리 순서를 밟은 뒤 결과를 상태 기계에 넘긴다. 실패면 실패 안내 사건을
@@ -220,7 +255,9 @@ pub fn execute<R: Runtime>(app: &AppHandle<R>, st: &AfterActionState, op: PowerO
     }
     match st.with_machine(|m| m.execution_done(r.is_ok())) {
         Some(ev) => handle_event(app, st, ev),
-        None => emit_state(app, st.snapshot()),
+        None => {
+            st.publish(app, |_| {});
+        }
     }
 }
 
@@ -287,6 +324,10 @@ pub fn tick_with<R: Runtime>(
         return Vec::new();
     };
     let st = st.inner().clone();
+    // 로그인 화면 뒤에서는 발동·셈을 하지 않는다(로그인 상태 전달을 놓쳐도 1초 안, F6-M3 리뷰 D1)
+    if !d9_reachable(app) {
+        return on_signed_out(app).into_iter().collect();
+    }
     let (evs, busy) = st.with_machine(|m| {
         let evs: Vec<AfterActionEvent> = [m.observe(jobs), m.tick(now)]
             .into_iter()
@@ -299,7 +340,7 @@ pub fn tick_with<R: Runtime>(
         handle_event(app, &st, *ev);
     }
     if evs.is_empty() && busy {
-        emit_state(app, st.snapshot());
+        st.publish(app, |_| {});
     }
     evs
 }

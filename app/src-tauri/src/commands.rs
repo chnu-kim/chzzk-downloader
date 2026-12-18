@@ -27,7 +27,7 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::Quitting;
-use crate::after_action::{AfterActionState, emit_state, handle_event, job_views};
+use crate::after_action::{AfterActionState, handle_event, job_views};
 use crate::auth_io::AuthIoState;
 use crate::show::{ShowGate, elapsed_ms, show_main};
 use crate::sink::{ChannelSink, Notifier};
@@ -641,9 +641,7 @@ pub async fn set_after_action<R: Runtime>(
             SetChoiceError::Unavailable(_) => AppError::invalid_input("이 항목은 고를 수 없음"),
             SetChoiceError::Busy => AppError::invalid_input("카운트다운 중"),
         })?;
-    let dto = st.snapshot();
-    emit_state(&app, dto);
-    Ok(dto)
+    Ok(st.publish(&app, |_| {}))
 }
 
 /// D9 [연장](역할 이름, DC-F6.5): 남은 시간을 30초로. 셈 중이 아니면 아무것도 하지 않는다.
@@ -655,7 +653,9 @@ pub async fn extend_countdown<R: Runtime>(
     let st = st.inner().clone();
     match st.with_machine(|m| m.extend(ClockRead::now())) {
         Some(ev) => handle_event(&app, &st, ev),
-        None => emit_state(&app, st.snapshot()),
+        None => {
+            st.publish(&app, |_| {});
+        }
     }
     Ok(())
 }
@@ -683,7 +683,9 @@ pub async fn countdown_visible<R: Runtime>(
     let st = st.inner().clone();
     match st.with_machine(|m| m.set_visible(visible, ClockRead::now())) {
         Some(ev) => handle_event(&app, &st, ev),
-        None => emit_state(&app, st.snapshot()),
+        None => {
+            st.publish(&app, |_| {});
+        }
     }
     Ok(())
 }

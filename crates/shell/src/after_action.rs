@@ -416,6 +416,20 @@ impl AfterActionMachine {
         }
     }
 
+    /// 로그인이 풀렸다(로그아웃·세션 만료). 로그인 화면은 D9를 그리지 못하고 D9 command는 gate에 막히므로, 준비·셈
+    /// 중이면 [취소]와 같이 닫고(실행 0), 대기 중이어도 선택을 아무것도 안 함으로 되돌려 로그인 화면 뒤에서 발동하지
+    /// 않게 한다(F6-M3 리뷰 D1). 이미 실행 중이면 멈출 수 없다(아무것도 하지 않는다).
+    pub fn signed_out(&mut self) -> Option<AfterActionEvent> {
+        match self.phase {
+            Phase::Pending(_) | Phase::Counting { .. } => self.cancel(),
+            Phase::Idle => {
+                self.choice = AfterAction::Nothing;
+                None
+            }
+            Phase::Executing(_) => None,
+        }
+    }
+
     /// 실행 결과. 성공·실패 모두 선택은 아무것도 안 함으로 돌아가고, 실패면 `ExecutionFailed`(앱 유지·안내).
     pub fn execution_done(&mut self, ok: bool) -> Option<AfterActionEvent> {
         let Phase::Executing(op) = self.phase else {

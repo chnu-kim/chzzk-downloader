@@ -304,6 +304,10 @@ pub fn spawn_auth_tasks<R: Runtime>(handle: AppHandle<R>, auth: Arc<AppAuth>) {
         if st.phase == AuthPhase::SignedIn {
             spawn_crash_flush(&h);
         }
+        // 로그인 화면은 D9를 그리지 않고 D9 command는 gate에 막힌다: 끝난 뒤 동작을 바로 닫는다(F6-M3 리뷰 D1)
+        if st.phase != AuthPhase::SignedIn {
+            after_action::on_signed_out(&h);
+        }
         if auto {
             let h2 = h.clone();
             tauri::async_runtime::spawn(async move {
@@ -1130,6 +1134,15 @@ mod tests {
             .count(),
             1,
             "세션이 선 뒤 보내기를 띄우지 않는다"
+        );
+        // 로그인이 풀리면 끝난 뒤 동작을 닫는다(F6-M3 리뷰 D1): 틱의 뒷받침보다 먼저, 상태가 바뀌는 그 자리에서
+        assert_eq!(
+            auth.matches(
+                "\n        if st.phase != AuthPhase::SignedIn {\n            after_action::on_signed_out(&h);\n        }\n"
+            )
+            .count(),
+            1,
+            "로그인이 풀려도 끝난 뒤 동작을 닫지 않는다"
         );
         let flush = fn_body(lib, "\npub fn spawn_crash_flush<R: Runtime>(");
         assert!(

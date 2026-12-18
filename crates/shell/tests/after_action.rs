@@ -430,6 +430,41 @@ fn cancel_resets_choice_and_runs_nothing() {
     }
 }
 
+/// 로그인이 풀리면(F6-M3 리뷰 D1): 준비·셈 중은 [취소]처럼 닫고, 대기 중이어도 선택을 되돌려 로그인 화면 뒤에서
+/// 발동·실행하지 않는다. 실행 중이면 손대지 않는다
+#[test]
+fn signed_out_closes_and_disarms() {
+    let c = FakeClock::new();
+    for visible in [false, true] {
+        let mut m = if visible {
+            counting(AfterAction::ShutDown, &c)
+        } else {
+            fired(AfterAction::ShutDown)
+        };
+        assert_eq!(
+            m.signed_out(),
+            Some(AfterActionEvent::Closed(CloseReason::Cancelled))
+        );
+        assert_eq!(m.choice(), AfterAction::Nothing);
+        assert_eq!(m.view(), CountdownView::Idle);
+        let mut c2 = FakeClock::new();
+        assert!(tick_secs(&mut m, &mut c2, 60).is_empty(), "닫힌 뒤 실행 0");
+    }
+    // 대기 중(발동 전): 사건 없이 선택만 되돌린다 → 그 뒤 끝남으로 발동하지 않는다
+    let mut m = AfterActionMachine::new();
+    m.set_choice(AfterAction::Sleep, ALL, &[job(1, Running)])
+        .unwrap();
+    assert_eq!(m.signed_out(), None);
+    assert_eq!(m.choice(), AfterAction::Nothing);
+    assert_eq!(m.observe(&[job(1, Completed)]), None);
+    // 실행 중: 그대로(결과는 execution_done이 받는다)
+    let mut c = FakeClock::new();
+    let mut m = counting(AfterAction::ShutDown, &c);
+    tick_secs(&mut m, &mut c, SHUTDOWN_COUNTDOWN_SECS);
+    assert_eq!(m.signed_out(), None);
+    assert_eq!(m.view(), CountdownView::Executing(PowerOp::ShutDown));
+}
+
 #[test]
 fn extend_keeps_choice() {
     let mut c = FakeClock::new();

@@ -582,3 +582,28 @@ for (const how of ['app', 'browser'] as const)
     await expect(page.getByRole('heading', { name: t('auth.checking') })).toBeVisible();
     await expect(page.getByRole('heading', { name: t('auth.graceExpired.title') })).toHaveCount(0);
   });
+
+// M8b 리뷰(전후 캡처 판정): 로그인을 그만둔 뒤에는 로그인 성공 토스트가 없다(patterns.md §13-7 "로그인 직후 한 번").
+// 확인 중으로 돌아가 그 확인이 성공해도(셸 driver tick → signedIn), 유예 안 오프라인 기록으로 signedIn(오프라인)이 돼도 로그인이 아니다
+test('M8b 리뷰: 로그인을 그만둔 뒤 확인 끝·오프라인 signedIn은 로그인 성공 토스트를 내지 않는다', async ({ app }) => {
+  const { page } = app;
+  const now = Math.floor(Date.now() / 1000);
+  await app.open({ auth: auth({ state: 'pending', pending: { expiresAt: now + 590 } }), authHeld: auth({ state: 'checking' }) });
+  await page.getByRole('button', { name: t('common.cancel') }).click();
+  await expect(page.getByRole('heading', { name: t('auth.checking') })).toBeVisible();
+  await app.ctl((c, s) => c.setAuth(s), auth({ state: 'signedIn', channelName: '테스트 채널', verifiedAt: now }));
+  await expect(page.getByLabel(t('url.label'))).toBeVisible();
+  await expect(page.getByRole('button', { name: '테스트 채널' })).toBeVisible();
+  await expect(page.locator('.notice-toast').getByText(t('toast.signedIn', { channelName: '테스트 채널' }))).toHaveCount(0);
+});
+
+test('M8b 리뷰: 유예 안 오프라인 기록이 있을 때 로그인을 그만두면 signedIn(오프라인)이고 로그인 성공 토스트가 없다', async ({ app }) => {
+  const { page } = app;
+  const now = Math.floor(Date.now() / 1000);
+  const offline = auth({ state: 'signedIn', channelName: '테스트 채널', reason: 'network', verifiedAt: now - 3600, offline: { since: now - 3600, graceUntil: now + 86_400 } });
+  await app.open({ auth: auth({ state: 'pending', pending: { expiresAt: now + 590 } }), authHeld: offline });
+  await page.getByRole('button', { name: t('common.cancel') }).click();
+  await expect(page.getByLabel(t('url.label'))).toBeVisible();
+  await expect(page.locator('header [data-account-button]')).toBeVisible();
+  await expect(page.locator('.notice-toast').getByText(t('toast.signedIn', { channelName: '테스트 채널' }))).toHaveCount(0);
+});

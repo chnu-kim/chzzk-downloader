@@ -81,6 +81,10 @@ Var CUI_AppClosed ; 1이면 이번 실행의 앱 닫기 단계가 실행 중이�
 Var CUI_PRemV     ; 대체 경로 제거 확인: '지우는 것' 값 창
 Var CUI_PKeepV    ; 대체 경로 제거 확인: '남는 것' 값 창
 Var CUI_PHelp     ; 대체 경로 제거 확인: 데이터 지우기 도움말 창
+Var CUI_POkX      ; 대체 경로 제거 확인: 넓히기 전 IDOK 자리(바깥 창 클라이언트 좌표, ConfirmLeave가 되돌린다)
+Var CUI_POkY
+Var CUI_POkW      ; 빈 값이면 넓히지 않았다
+Var CUI_POkH
 
 ; 대화상자 기본 단추 지정(WM_USER + 1, winuser.h). NSIS WinMessages.nsh에 없다
 !ifndef DM_SETDEFID
@@ -1132,6 +1136,19 @@ Var CUI_PHelp     ; 대체 경로 제거 확인: 데이터 지우기 도움말 �
     ShowWindow $0 ${SW_HIDE}
     GetDlgItem $0 $HWNDPARENT 2
     ShowWindow $0 ${SW_HIDE}
+    ; 하나 남은 [닫기](IDOK)를 숨긴 [취소] 자리, 곧 오른쪽 끝으로 옮긴다. 표준 자리 그대로면 오른쪽에 단추 하나 폭의 구멍이
+    ; 남았다(v21 리뷰 plain/30-plain-failed/close-not-right-aligned, 커밋 단추는 오른쪽 끝). 결과 페이지는 마지막 페이지라
+    ; 되돌리지 않는다. 자리만 바꾸고 Tab 순서·이름·포커스는 그대로다
+    System::Call '*(i 0, i 0, i 0, i 0) p .r3'
+    System::Call 'user32::GetWindowRect(p r0, p r3)'
+    System::Call 'user32::MapWindowPoints(p 0, p $HWNDPARENT, p r3, i 2)'
+    System::Call '*$3(i .r1, i .r2, i .r4, i .r6)'
+    System::Free $3
+    IntOp $4 $4 - $1
+    IntOp $6 $6 - $2
+    GetDlgItem $0 $HWNDPARENT 1
+    ; SWP_NOZORDER | SWP_NOACTIVATE
+    System::Call 'user32::SetWindowPos(p r0, p 0, i r1, i r2, i r4, i r6, i 0x14)'
     ; 대화상자 관리자로 포커스를 옮긴다(누름 단추면 기본 단추 테두리도 따라간다)
     SendMessage $HWNDPARENT ${WM_NEXTDLGCTL} $5 1
     !insertmacro CUI_PLOG "plain-page btn=$CUI_PBtn"
@@ -2135,6 +2152,8 @@ Var CUI_PHelp     ; 대체 경로 제거 확인: 데이터 지우기 도움말 �
         Call un.CUI.PlainOnData
       ${EndIf}
       Call un.CUI.PlainFont
+      ; 글꼴을 바꾼 뒤에 재야 실제로 그릴 글 폭이다
+      Call un.CUI.PlainFitOk
     ${Else}
       cui::Show unconfirm
       Pop $1
@@ -2160,10 +2179,73 @@ Var CUI_PHelp     ; 대체 경로 제거 확인: 데이터 지우기 도움말 �
     ${EndIf}
   FunctionEnd
 
+  ; 대체 경로 제거 확인의 위험 단추(IDOK) 폭. 확인란을 켜면 이름이 [제거하고 데이터 지우기]로 길어지는데 표준 단추 폭
+  ; (100%에서 약 85px)에는 양 끝이 잘렸다(v21 리뷰 plain/30-un-plain-confirm/*-label-clipped, 결정 5: 바뀐 이름이 읽혀야 한다).
+  ; 두 이름 중 긴 쪽을 단추 자신의 글꼴로 재어(DrawText DT_CALCRECT|DT_SINGLELINE, 단추가 그릴 때와 같은 글꼴 연결) 표준 폭보다
+  ; 크면 오른쪽 끝을 둔 채 왼쪽으로 넓힌다([그대로 두기]와의 간격 유지, 왼쪽은 첫 페이지라 [뒤로]가 없는 빈자리). 켜고 끌 때
+  ; 단추가 움직이지 않게 처음 한 번만 정한다(Windows 앱 지침 Buttons: 글이 바뀌는 단추는 크기를 미리 생각한다).
+  ; 안쪽 여백은 단추 높이만큼(양쪽 반씩): 표준 폭의 [그대로 두기]가 그 정도다. 원래 자리는 ConfirmLeave가 되돌린다
+  Function un.CUI.PlainFitOk
+    Push $0
+    Push $1
+    Push $2
+    Push $3
+    Push $4
+    Push $5
+    Push $6
+    Push $7
+    Push $8
+    Push $9
+    GetDlgItem $0 $HWNDPARENT 1
+    System::Call '*(i 0, i 0, i 0, i 0) p .r1'
+    System::Call 'user32::GetWindowRect(p r0, p r1)'
+    System::Call 'user32::MapWindowPoints(p 0, p $HWNDPARENT, p r1, i 2)'
+    System::Call '*$1(i .r2, i .r3, i .r4, i .r5)'
+    IntOp $4 $4 - $2
+    IntOp $5 $5 - $3
+    SendMessage $0 ${WM_GETFONT} 0 0 $6
+    System::Call 'user32::GetDC(p r0) p .r7'
+    System::Call 'gdi32::SelectObject(p r7, p r6) p .r6'
+    StrCpy $8 "$(cuiUnRemoveData)"
+    System::Call '*$1(i 0, i 0, i 0, i 0)'
+    System::Call 'user32::DrawTextW(p r7, w r8, i -1, p r1, i 0x420)'
+    System::Call '*$1(i .r8, i .r8, i .r9, i .r8)'
+    System::Call 'gdi32::SelectObject(p r7, p r6)'
+    System::Call 'user32::ReleaseDC(p r0, p r7)'
+    System::Free $1
+    IntOp $9 $9 + $5
+    ${If} $9 > $4
+      StrCpy $CUI_POkX $2
+      StrCpy $CUI_POkY $3
+      StrCpy $CUI_POkW $4
+      StrCpy $CUI_POkH $5
+      IntOp $8 $2 + $4
+      IntOp $8 $8 - $9
+      ; SWP_NOZORDER | SWP_NOACTIVATE
+      System::Call 'user32::SetWindowPos(p r0, p 0, i r8, i r3, i r9, i r5, i 0x14)'
+    ${EndIf}
+    Pop $9
+    Pop $8
+    Pop $7
+    Pop $6
+    Pop $5
+    Pop $4
+    Pop $3
+    Pop $2
+    Pop $1
+    Pop $0
+  FunctionEnd
+
   Function un.CUI.ConfirmLeave
     ${If} $CUI_Plain = 1
       ${NSD_GetState} $CUI_Removed $DeleteAppDataCheckboxState
       StrCpy $CUI_Removed 0
+      ; 넓힌 IDOK를 표준 자리로 되돌린다(다음 결과 페이지의 [닫기]가 같은 단추다)
+      ${If} $CUI_POkW != ""
+        GetDlgItem $0 $HWNDPARENT 1
+        System::Call 'user32::SetWindowPos(p r0, p 0, i $CUI_POkX, i $CUI_POkY, i $CUI_POkW, i $CUI_POkH, i 0x14)'
+        StrCpy $CUI_POkW ""
+      ${EndIf}
       ; 다음 페이지(MUI 진행·결과)의 기본 단추를 NSIS 기본(IDOK)으로 되돌린다
       SendMessage $HWNDPARENT ${DM_SETDEFID} 1 0
       Return

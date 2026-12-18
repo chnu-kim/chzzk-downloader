@@ -6108,6 +6108,55 @@ mod tests {
             .expect("ConfirmLeave");
         let leave = &nsh[s..s + nsh[s..].find("FunctionEnd").expect("끝")];
         assert!(leave.contains("SendMessage $HWNDPARENT ${DM_SETDEFID} 1 0"));
+        // 위험 단추 폭(v21 리뷰 *-label-clipped): 글꼴을 바꾼 뒤 긴 이름으로 재어 넓히고, 떠날 때 표준 자리로 되돌린다
+        let font = plain.find("Call un.CUI.PlainFont").expect("PlainFont");
+        let fit = plain
+            .find("Call un.CUI.PlainFitOk")
+            .expect("PlainFitOk 호출");
+        assert!(font < fit, "글꼴을 바꾼 뒤에 재야 한다");
+        let s = nsh
+            .find("Function un.CUI.PlainFitOk")
+            .expect("un.CUI.PlainFitOk");
+        let fitf = &nsh[s..s + nsh[s..].find("FunctionEnd").expect("끝")];
+        for key in [
+            "\"$(cuiUnRemoveData)\"",
+            "user32::DrawTextW",
+            "user32::SetWindowPos",
+            "StrCpy $CUI_POkW $4",
+        ] {
+            assert!(fitf.contains(key), "PlainFitOk에 {key} 없음");
+        }
+        assert!(leave.contains("i $CUI_POkX, i $CUI_POkY, i $CUI_POkW, i $CUI_POkH"));
+    }
+
+    /// 대체 경로 결과 페이지의 하나 남은 [닫기](IDOK)는 숨긴 [취소] 자리(오른쪽 끝)로 간다
+    /// (v21 리뷰 plain/30-plain-failed/close-not-right-aligned)
+    #[test]
+    fn plain_result_close_takes_cancel_slot() {
+        let nsh =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../installer-ui.nsh"))
+                .expect("installer-ui.nsh");
+        let s = nsh
+            .find("Function ${un}CUI.PlainPage\n")
+            .expect("CUI.PlainPage");
+        let page = &nsh[s..s + nsh[s..].find("FunctionEnd").expect("끝")];
+        let cancel = page
+            .find("GetDlgItem $0 $HWNDPARENT 2\n    ShowWindow $0 ${SW_HIDE}")
+            .expect("IDCANCEL 숨김");
+        let rect = page[cancel..]
+            .find("user32::GetWindowRect(p r0")
+            .expect("IDCANCEL 자리 읽기")
+            + cancel;
+        let ok = page[rect..]
+            .find("GetDlgItem $0 $HWNDPARENT 1")
+            .expect("IDOK")
+            + rect;
+        let mv = page[ok..]
+            .find("user32::SetWindowPos(p r0")
+            .expect("IDOK 옮기기")
+            + ok;
+        let focus = page.find("${WM_NEXTDLGCTL} $5 1").expect("포커스");
+        assert!(cancel < rect && rect < ok && ok < mv && mv < focus);
     }
 
     /// 대체 경로(플러그인을 못 쓸 때) installer-ui.nsh의 실패 표(CUI.PlainFailure·un.CUI.PlainFailure·CUI.PlainExit)가

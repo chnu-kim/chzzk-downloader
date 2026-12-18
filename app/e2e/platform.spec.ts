@@ -80,7 +80,7 @@ test('제목과 표지 넣기: 설정 토글은 기본 켬이고 끄면 embedMet
   await app.axe('설정 제목과 표지 넣기');
 });
 
-test('연결 대기: 줄무늬 막대·퍼센트 유지·경과 시간, 1분 넘겨 풀리면 회복 줄이 10초 보인다', async ({ app }) => {
+test('연결 대기: 확정 막대(받는 중 색)·퍼센트 유지·경과 시간, 1분 넘겨 풀리면 회복 줄이 10초 보인다', async ({ app }) => {
   const { page } = app;
   await page.clock.install({ time: new Date('2026-03-01T00:00:00+09:00') });
   await app.open({ jobs: [job(1, { title: '끊기는 영상', status: 'running', progress: prog() })] });

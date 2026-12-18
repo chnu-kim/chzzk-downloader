@@ -9,7 +9,7 @@ export interface JobsState {
   progress: ReadonlyMap<JobId, ProgressDto>;
   /**
    * 작업마다 지금까지 보인 가장 큰 퍼센트(0~99). 코어 값이 줄어도(재조회·총량 재추정) 표시는 뒤로 가지 않는다(P-4).
-   * 대기(새로 줄 선 것 = 처음부터 다시 받기·덮어쓰고 받기 포함)·완료·건너뜀이 되면 비운다. 100%는 완료 행에서만 보인다(P-6).
+   * 받은 부분 없이 대기가 되면(처음 줄 섬·처음부터 다시 받기·덮어쓰고 받기)·완료·건너뜀이 되면 비운다. 이어받기(받은 부분 있음)는 남긴다. 100%는 완료 행에서만 보인다(P-6).
    */
   percent: ReadonlyMap<JobId, number>;
   /**
@@ -29,6 +29,9 @@ type Shown = Pick<JobsState, 'percent' | 'calib'>;
 function withPercent(cur: Shown, job: JobDto, progress: ProgressDto | null | undefined): Shown {
   const prev = cur.percent.get(job.id);
   const prevCalib = cur.calib.get(job.id);
+  // 대기: 받은 부분(`.part`)을 이어 쓰는 이어받기는 바닥·보정을 남긴다. 받은 부분 0으로 다시 줄 선 것(처음부터 다시 받기·
+  // 덮어쓰고 받기: 셸 `requeue(restart)`가 `partialBytes`를 비운다)만 지운다(UI 개편 DC-19 ①·⑥, M17 리뷰 D2)
+  if (job.status === 'queued' && (job.partialBytes ?? 0) > 0) return { percent: cur.percent, calib: cur.calib };
   if (job.status === 'queued' || job.status === 'completed' || job.status === 'skipped') {
     if (prev === undefined && prevCalib === undefined) return { percent: cur.percent, calib: cur.calib };
     const percent = new Map(cur.percent);

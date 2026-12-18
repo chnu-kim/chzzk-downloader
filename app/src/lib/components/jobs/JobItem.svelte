@@ -1,5 +1,5 @@
 <script lang="ts">
-  // 다운로드 목록 행(docs/design/system/patterns.md §3.2·§10.3·§14.3). `job`과 `progress`만 보고 그리고, 동작은 전부 `onaction`으로 올린다.
+  // 다운로드 목록 행(docs/design/system/patterns.md §3.2·§10.3·§14.3). `job`과 `progress`로 그리고(남은 양 다시 맞춤 중인지와 다시 줄 세우는 중인지만 전역 `jobs` 스토어에서 읽는다: 갤러리·단독 렌더에서는 둘 다 꺼진다), 동작은 전부 `onaction`으로 올린다.
   // 세로로 제목 줄 · 메타 줄(종류 배지 · 화질) · 막대 줄 · 상태 줄(명사형 조각) · 본문 줄(해요체 한 문장) · 동작 줄이 쌓인다(UI 개편 DC-51·DC-56). 상태 레일은 없다(ADR-0003):
   // 상태는 막대 색 + 아이콘 + 글자 세 겹으로 말한다(색만으로 말하지 않는다).
   import type { JobDto, ProgressDto } from '../../bindings';
@@ -336,11 +336,13 @@
     white-space: nowrap;
   }
 
+  /* 막대 줄 높이는 퍼센트 칸이 비어도(값 모름) 한 줄이다: 비면 칸 높이가 0이 되어 받기 시작할 때 행이 한 줄만큼 뛰었다(M17 리뷰 캡처) */
   .job-bar {
     display: flex;
     align-items: center;
     gap: var(--space-12);
     min-width: 0;
+    min-height: var(--leading-body);
     line-height: var(--leading-body);
   }
   .job-pct {

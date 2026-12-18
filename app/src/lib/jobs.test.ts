@@ -1462,6 +1462,41 @@ describe('UI 개편 DC-19 ⑥ T19.2: 남은 양 다시 맞춤(감소 0·값 모�
     expect(s.calib.has(1)).toBe(false);
     expect(s.percent.has(1)).toBe(false);
   });
+
+  // M17 리뷰 D2: 셸 requeue(restart = false)는 받은 부분을 남긴 채 대기로 줄 세운다. 바닥이 지워지면 준비 중 막대가 값 모름 무늬로 돌아간다
+  it('이어받기(받은 부분 있는 대기)는 바닥·보정을 남기고, 준비 중 막대는 바닥값 확정이다(① 한 방향)', () => {
+    const paused = job(1, { status: 'paused', progress: null, partialBytes: 3, partialTotalBytes: 4 });
+    let s = fromSnapshot([paused]);
+    expect(s.percent.get(1)).toBe(75);
+    // [이어받기] → 대기(받은 부분 그대로) → 시작(준비 중)
+    s = applyEvent(s, { type: 'status', job: { ...paused, status: 'queued' } });
+    expect(s.percent.get(1)).toBe(75);
+    const running = job(1, { status: 'running', progress: prog({ phase: 'resolving', bytes: 0, totalBytes: null }) });
+    s = applyEvent(s, { type: 'status', job: running });
+    const bar = barView(running, s.progress.get(1), s.percent.get(1));
+    expect(bar?.value).toBe(75);
+    expect(bar?.percent).toBe('75%');
+    expect(bar?.valueText).toBeNull();
+  });
+
+  it('보정 중 이어받기도 보정 상태를 남긴다', () => {
+    let s = fromSnapshot([job(1, { status: 'running', progress: prog({ bytes: 2.47 * G, totalBytes: 4.3 * G }) })]);
+    s = applyEvent(s, { type: 'progress', id: 1, progress: prog({ bytes: 2.47 * G, totalBytes: 6.0 * G }) });
+    const calib = s.calib.get(1);
+    expect(calib).toBeDefined();
+    s = applyEvent(s, { type: 'status', job: job(1, { status: 'queued', partialBytes: 2.47 * G }) });
+    expect(s.calib.get(1)).toBe(calib);
+    expect(s.percent.get(1)).toBe(57);
+  });
+
+  it('처음부터 다시 받기(받은 부분 0으로 대기)는 이어받기 뒤에도 바닥을 지운다', () => {
+    let s = fromSnapshot([job(1, { status: 'paused', progress: null, partialBytes: 3, partialTotalBytes: 4 })]);
+    s = applyEvent(s, { type: 'status', job: job(1, { status: 'queued', partialBytes: 0 }) });
+    expect(s.percent.has(1)).toBe(false);
+    const running = job(1, { status: 'running', progress: prog({ phase: 'resolving', bytes: 0, totalBytes: null }) });
+    s = applyEvent(s, { type: 'status', job: running });
+    expect(barView(running, s.progress.get(1), s.percent.get(1) ?? 0)?.value).toBeNull();
+  });
 });
 
 describe('UI 개편 DC-19 ⑦ T19.3: 녹화 행 놓친 조각 풀이(본문 줄)', () => {

@@ -103,6 +103,11 @@ pub struct JobRecord {
     /// 정리돼도 남아야 하므로 저장한다. 이 기록이 다시 받아 완료하면 지운다. 옛 레코드에는 없다(`false`)
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub output_replaced: bool,
+    /// 예약 받기의 시작 시각(UTC unix 초, f7 DC-F7.1·F7.5). `queued` + `Some`이면 아직 시각이 오지 않았거나 다음 틱이 판정할
+    /// 예약이고, `paused` + `Some`이면 놓친 예약이다("예약 시각 지남", DC-F7.7). 유예 안에서 풀리는 틱·[지금 받기]·다시 줄
+    /// 세우기·사용자 일시정지가 `None`으로 지운다. 옛 레코드·예약 없는 작업에는 없다(`JOBS_VERSION` 그대로)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheduled_at: Option<u64>,
     /// 멈춘 뒤 실제 `.part`·sidecar로 확인한 바이트. 저장하지 않고 시작 때 reconcile이 다시 채운다
     #[serde(skip)]
     pub partial_bytes: Option<u64>,
@@ -201,6 +206,7 @@ impl JobRecord {
             range: self.range.map(TimeRangeDto::from),
             live_end: self.live_end,
             chat: self.chat.as_ref().map(ChatState::to_dto),
+            scheduled_at: self.scheduled_at,
         }
     }
 
@@ -384,15 +390,44 @@ fn parse(bytes: &[u8]) -> Result<JobsFile, String> {
 /// | `completed` | 최종 파일 없음 | `missing = true` |
 ///
 /// 목록에 없는 고아 `.part`는 찾지 않는다.
+///
+/// 예약(`queued` + `scheduled_at`, f7 DC-F7.6)은 위 1행보다 먼저 [`schedule_verdict`]로 가른다.
+///
+/// | 예약 | 결과 |
+/// |---|---|
+/// | 시각 전(`Wait`) | `queued` + `scheduled_at` 그대로 |
+/// | 지났고 유예 안(`Release`) | `queued` + `scheduled_at` 그대로. 매니저의 첫 1초 틱이 같은 판정으로 풀어 시작한다(그 틱에 지움) |
+/// | 유예를 넘음(`Missed`) | `paused` + `scheduled_at` 유지("예약 시각 지남") |
+///
+/// 유예 안의 예약을 여기서 풀지 않는 것은 틱이 없는 명령줄(CLI)이 같은 `jobs.json`을 열어 남의 예약을 시작하지 않게 하려는 것이다
+/// (app.md 구현 중 변경 410 ②).
 pub fn reconcile(file: &mut JobsFile) {
+    reconcile_at(file, now_secs());
+}
+
+/// [`reconcile`]을 시각 `now`(unix 초)로 한다(시험이 시각을 주입한다).
+pub fn reconcile_at(file: &mut JobsFile, now: u64) {
     for j in &mut file.jobs {
+        if j.status == JobStatus::Queued
+            && let Some(at) = j.scheduled_at
+        {
+            if schedule_verdict(at, now) == ScheduleVerdict::Missed {
+                j.set_status(JobStatus::Paused, now);
+            }
+        } else if j.status != JobStatus::Queued {
+            // 예약이 붙은 채 남을 수 있는 것은 queued(예약 대기)와 paused(놓친 예약)뿐이다(손으로 고친 파일 대비)
+            if j.status != JobStatus::Paused {
+                j.scheduled_at = None;
+            }
+        }
         if matches!(
             j.status,
             JobStatus::Running | JobStatus::Pausing | JobStatus::Queued
-        ) {
+        ) && j.scheduled_at.is_none()
+        {
             j.status = JobStatus::Interrupted;
             // 이미 있으면(일시정지 중 앱이 꺼진 pausing 등) 처음 멈춘 시각을 지킨다
-            j.stopped_at.get_or_insert_with(now_secs);
+            j.stopped_at.get_or_insert(now);
         }
         j.clear_partial();
         j.missing = false;
@@ -404,6 +439,30 @@ pub fn reconcile(file: &mut JobsFile) {
             _ => {}
         }
         reconcile_chat(j);
+    }
+}
+
+/// 예약 시각에 대한 지금 판정(f7 DC-F7.1·F7.7). 실행 중 틱과 시작 때 reconcile이 같은 함수를 쓴다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScheduleVerdict {
+    /// 아직 시각 전: 시작하지 않는다
+    Wait,
+    /// 시각이 지났고 늦음이 `SCHEDULE_GRACE_MS` 안: 예약을 지우고 보통 대기로(슬롯이 있으면 곧 시작)
+    Release,
+    /// 늦음이 유예를 넘음: 시작하지 않고 `paused` + 예약 시각 유지
+    Missed,
+}
+
+/// `scheduled_at`(unix 초)을 시각 `now`에 판정한다. 늦음이 유예와 같으면 아직 유예 안이다.
+pub fn schedule_verdict(scheduled_at: u64, now: u64) -> ScheduleVerdict {
+    if now < scheduled_at {
+        return ScheduleVerdict::Wait;
+    }
+    let late_ms = (now - scheduled_at).saturating_mul(1000);
+    if late_ms <= crate::consts::SCHEDULE_GRACE_MS {
+        ScheduleVerdict::Release
+    } else {
+        ScheduleVerdict::Missed
     }
 }
 

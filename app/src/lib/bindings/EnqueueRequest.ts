@@ -32,4 +32,9 @@ range?: TimeRangeDto | null,
  * 영상이 끝난 뒤 채팅도 받는다(chat.md §4.4). 영상(Video) 전체 받기에만 쓸 수 있고, 클립·생방송·구간이면 `invalidInput`.
  * 자막 형식은 받기 시점의 설정 `chatSubtitle`이고 `onExisting`은 영상과 채팅에 함께 적용한다
  */
-saveChat?: boolean, };
+saveChat?: boolean, 
+/**
+ * 예약 받기(f7 DC-F7.1·F7.14): 이 시각(UTC unix 초)이 될 때까지 시작하지 않는다. 없으면 바로 줄 선다.
+ * 시각이 지나 있으면 다음 1초 틱이 유예 판정(DC-F7.7)으로 가른다
+ */
+scheduledAt?: number | null, };

@@ -110,6 +110,8 @@ export const pauseJob = (id: JobId) => call<void>('pause_job', { id });
 /** 생방송 녹화를 멈추고 받은 만큼 마무리한다(취소가 아니다) */
 export const stopJob = (id: JobId) => call<void>('stop_job', { id });
 export const resumeJob = (id: JobId, restart = false) => call<void>('resume_job', { id, restart });
+/** 예약 행 [지금 받기](f7 DC-F7.4): 예약을 지우고 곧바로 줄에서 시작한다. 예약이 없으면 아무것도 하지 않는다 */
+export const startScheduledNow = (id: JobId) => call<void>('start_scheduled_now', { id });
 export const removeJob = (id: JobId) => call<void>('remove_job', { id });
 /** 완료 작업의 채팅 파일 이름 충돌(자막 → 기록). 비면 충돌 없음 */
 export const checkChatOutput = (id: JobId, subtitle: SubtitleFormat) =>

@@ -882,6 +882,7 @@ fn job_view_from_dto_reads_status_and_chat() {
     use chzzk_shell::chat::{ChatStateDto, SubtitleFormatTs};
     use chzzk_shell::dto::{ContentKindDto, JobDto, OnExisting};
     let mut dto = JobDto {
+        scheduled_at: None,
         id: JobId(41),
         url: "https://chzzk.naver.com/video/123".into(),
         title: "제목".into(),

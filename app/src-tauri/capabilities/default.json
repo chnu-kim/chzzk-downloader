@@ -23,6 +23,7 @@
     "allow-pause-job",
     "allow-stop-job",
     "allow-resume-job",
+    "allow-start-scheduled-now",
     "allow-remove-job",
     "allow-clear-finished",
     "allow-open-output",

@@ -195,6 +195,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
             commands::pause_job,
             commands::stop_job,
             commands::resume_job,
+            commands::start_scheduled_now,
             commands::remove_job,
             commands::clear_finished,
             commands::open_output,
@@ -255,7 +256,8 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
 }
 
 /// 시간대별 속도 제한(f7 DC-F7.3): `RATE_WINDOW_TICK`마다 지금 현지 시각으로 합계 상한을 다시 맞춘다.
-/// 경계를 지나면 다음 틱(1초 안)에 받는 중인 작업에도 반영된다. 오프셋을 아직 못 받았으면 저장값 그대로다
+/// 경계를 지나면 다음 틱(1초 안)에 받는 중인 작업에도 반영된다. 오프셋을 아직 못 받았으면 저장값 그대로다.
+/// 같은 1초 틱이 예약 판정도 한다(f7 DC-F7.1·F7.7: 시각이 온 예약을 풀고, 유예를 넘긴 예약은 일시정지)
 pub fn spawn_rate_window<R: Runtime>(handle: AppHandle<R>) {
     tauri::async_runtime::spawn(async move {
         let mut iv = tokio::time::interval(chzzk_shell::services::RATE_WINDOW_TICK);
@@ -264,6 +266,7 @@ pub fn spawn_rate_window<R: Runtime>(handle: AppHandle<R>) {
             iv.tick().await;
             if let Some(app) = handle.try_state::<App>() {
                 app.apply_rate_limits();
+                app.tick_schedules();
             }
         }
     });
@@ -1103,6 +1106,22 @@ mod tests {
             1,
             "setup이 경계 틱을 띄우지 않는다"
         );
+    }
+
+    // 예약 판정(f7 DC-F7.1·F7.7): 셸 시험은 tick_schedules_at을 직접 부르므로, setup이 띄우는 1초 틱이 예약 판정을
+    // 부르는지 글자로 확인한다(빠지면 예약이 영영 시작하지 않는데 다른 시험은 녹색이다)
+    #[test]
+    fn rate_window_tick_also_ticks_schedules() {
+        let body = fn_body(
+            include_str!("lib.rs"),
+            "pub fn spawn_rate_window<R: Runtime>(",
+        );
+        let tick = body.find("iv.tick().await;").unwrap();
+        let call = body
+            .find("app.tick_schedules();")
+            .expect("예약 판정 호출 없음");
+        assert!(call > tick, "틱 안에서 불러야 한다");
+        assert_eq!(body.matches("app.tick_schedules();").count(), 1);
     }
 
     /// 함수 본문(시그니처 줄부터 첫 `\n}\n`까지)

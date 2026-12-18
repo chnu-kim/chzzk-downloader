@@ -932,6 +932,7 @@ JS 타이머·Rust 셸이 쓰는 값이다. 이름과 값의 단일 원천은 �
 | `DELEGATION_RECHECK_MIN_GAP_MS` | 300000 | [잠정] | Rust | 맡은 채널 판정 직전 자동 확인 간격(`delegation.md` §9.4) | 근거 없음. ADR-0009 묶음 |
 | `SHUTDOWN_COUNTDOWN_SECS` | 30 | 고정 | Rust | 모두 받은 뒤 절전·끄기 카운트다운 D9의 길이(초). D9가 실제로 보인 누적 시간으로 세고 [연장]은 30으로 되돌린다(UI 개편 기능 F6, DC-F6.5) | DC-F6.5(사용자 결정 f6, 근거 rc-f6-15 · 1a). AF-16 |
 | `WAKE_JUMP_THRESHOLD_SECS` | 10 | [잠정] | Rust | 카운트다운 중 1초 틱 사이 벽시계 경과(또는 벽시계 − 단조 경과의 차)가 이 값을 넘으면 잠에서 깬 것으로 보고 닫는다(DC-F6.14) | 근거 없음. 틱 1초의 배수이고 짧은 실행 지연(틱 몇 번 밀림)을 깸으로 보지 않을 만큼. ADR-0009 묶음(AF-16) |
+| `SCHEDULE_GRACE_MS` | 900000 | [잠정] | Rust | 예약 받기에서 예약 시각이 지난 뒤 처음 관찰했을 때 늦음이 이 값 안이면 시작하고(그 틱에 예약 시각을 지움), 넘으면 일시정지 + 예약 시각 유지("예약 시각 지남" 행). 실행 중 1초 틱과 재시작 뒤 첫 틱이 같은 판정을 한다(UI 개편 기능 F7, DC-F7.7) | 근거 없음(15분은 Windows 작업 스케줄러 기본 "건너뜀"보다 관대한 추론, rc-f7-17 · 2). ADR-0009 묶음(AF-16) |
 | `PENDING_STUCK_REMAINING_SECS` | 510 | 기존 코드 | 지금 `app/src/lib/auth.ts`(DT15 대상 밖). 적용 단계 (a)에서 다른 §14 상수와 함께 `timing.ts`로 옮긴다 | 로그인 대기 화면의 stuck 안내·[다시 로그인]이 나오는 남은 시간(10분 기한에서 90초 지남, `patterns.md` §13) | `app.md` 구현 중 변경 65 (라)·66 (나), `worker.md` 88 (바) |
 | `SHOW_DEADLINE_MS` | 1500 | [제안] | Rust | 첫 창 안전장치(`platform.md` §2.2) | `G-LAUNCH-R2`, 실측 뒤 조정 |
 | `COLD_SHOW_BUDGET_MS` / `WARM_SHOW_BUDGET_MS` | 1000 / 400 | [제안] | ratchet(`ci/ratchet.json`) | 아이콘 클릭 → 창 보임(`platform.md` §14) | Nielsen 1초·Doherty. 관찰 뒤 승격 |

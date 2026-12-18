@@ -27,9 +27,11 @@
 //!   `FileLocked`다(코어가 취소 뒤 체크포인트를 쓰는 중일 수도 있다).
 
 use std::collections::BTreeMap;
+use std::future::Future;
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use chzzk_core::chat::{
     ChatOutcome, ChatProgress, ChatRequest, SubtitleFormat, chat_partial_bytes,
@@ -55,13 +57,23 @@ use crate::dto::{
 };
 use crate::error::{AppError, Stage};
 use crate::events::EventSink;
-use crate::jobs::{JOBS_VERSION, JobRecord, JobStore, JobsFile, now_secs, reconcile};
+use crate::jobs::{
+    JOBS_VERSION, JobRecord, JobStore, JobsFile, ScheduleVerdict, now_secs, reconcile,
+    schedule_verdict,
+};
 use crate::output::{OutputQuery, check_output};
 use crate::volume;
 use crate::writer::{Flusher, JobsWriter};
 
 /// 작업 시작 시점의 코어 클라이언트를 준다(쿠키 토글 때 셸이 클라이언트를 바꾼다).
 pub type ClientFn<B> = Arc<dyn Fn() -> Arc<B> + Send + Sync>;
+
+/// 예약 작업이 시작할 때 다시 하는 판정(f7 DC-F7.14: 시작 때 `OwnershipGate::admit`을 다시 탄다). 앱이 `set_start_check`로
+/// 넣는다. 거부(세션 만료·남의 영상 등)면 그 오류로 일반 실패 행이 된다. 받기 자체의 `resolve`는 코어 `download`가 한다
+/// (서명 주소·세션을 미리 저장하지 않는다)
+pub type StartCheck = Arc<
+    dyn Fn(ContentRef) -> Pin<Box<dyn Future<Output = Result<(), AppError>> + Send>> + Send + Sync,
+>;
 
 /// 완료·건너뜀을 남기는 개수. 넘으면 오래된 것부터 지운다.
 pub const MAX_FINISHED: usize = 100;
@@ -151,6 +163,9 @@ struct Job {
     /// 종료 기한을 넘긴 실행은 `paused`·`interrupted`로 보여도 아직 채팅 파일을 쓰므로, 출력 예약·정리 보호는 표시 단계가
     /// 아니라 이것을 본다(Codex PR #141 3차 ①)
     chat_alive: bool,
+    /// 예약이 풀려 줄 선 작업(틱·[지금 받기]): 다음 시작 때 `StartCheck`를 먼저 부른다(f7 DC-F7.14). 시작하면 끈다.
+    /// 저장하지 않는다(재시작 뒤 풀리는 예약은 그 틱이 다시 켠다)
+    admit_on_start: bool,
 }
 
 impl Job {
@@ -168,6 +183,7 @@ impl Job {
             saved: true,
             detached: None,
             chat_alive: false,
+            admit_on_start: false,
         }
     }
 
@@ -455,6 +471,8 @@ struct Inner<B> {
     job_knob: RateKnob,
     /// 전체 합계 bucket. 매니저가 사는 동안 하나이고 모든 (생방송이 아닌) 작업이 복제해서 쓴다.
     shared: Throttle,
+    /// 예약 작업 시작 때의 판정(앱이 한 번 넣는다). 없으면 판정 없이 시작한다(로그인을 쓰지 않는 빌드·시험)
+    start_check: OnceLock<StartCheck>,
 }
 
 /// 설정의 바이트/초 값을 코어 knob 값으로. 0은 끔이다.
@@ -508,6 +526,7 @@ impl<B: Backend> DownloadManager<B> {
             shared: Throttle::new(total_knob.clone()),
             total_knob,
             job_knob: RateKnob::new(rate_value(cfg.job_rate_limit)),
+            start_check: OnceLock::new(),
         });
         let mgr = DownloadManager { inner };
         {
@@ -559,6 +578,83 @@ impl<B: Backend> DownloadManager<B> {
             self.inner.total_knob.get().map(NonZeroU64::get),
             self.inner.job_knob.get().map(NonZeroU64::get),
         )
+    }
+
+    /// 예약 작업 시작 때의 판정을 넣는다(앱이 `App::open`에서 한 번). 두 번째부터는 무시한다.
+    pub fn set_start_check(&self, check: StartCheck) {
+        if self.inner.start_check.set(check).is_err() {
+            tracing::warn!("예약 시작 판정을 이미 넣었다");
+        }
+    }
+
+    /// 예약 판정 틱(f7 DC-F7.1·F7.7, 벽시계 1초). 앱 셸이 `RATE_WINDOW_TICK`마다 부른다.
+    pub fn tick_schedules(&self) -> Vec<JobId> {
+        self.tick_schedules_at(now_secs())
+    }
+
+    /// [`tick_schedules`]를 시각 `now`(unix 초)로 한다(시험이 벽시계를 주입한다).
+    ///
+    /// `queued` + `scheduled_at`인 작업을 [`schedule_verdict`]로 가른다: 시각 전이면 그대로, 유예 안이면 예약을 지우고
+    /// 보통 대기로(그 틱에 `jobs.json`에 쓴다, 줄 순서 `queue_seq`는 등록 때 그대로라 슬롯이 없으면 그 순서로 기다린다),
+    /// 유예를 넘으면 `paused` + 예약 유지("예약 시각 지남"). 풀린 작업 id를 돌려준다(같은 틱 여럿 = 낭독 한 번, DC-F7.12).
+    /// 종료 중(`quit` 뒤)에는 아무것도 하지 않는다.
+    pub fn tick_schedules_at(&self, now: u64) -> Vec<JobId> {
+        let mut st = self.inner.lock();
+        if !st.scheduler_enabled {
+            return Vec::new();
+        }
+        let mut released = Vec::new();
+        let mut changed = Vec::new();
+        for job in st.jobs.values_mut() {
+            if job.removing || job.rec.status != JobStatus::Queued {
+                continue;
+            }
+            let Some(at) = job.rec.scheduled_at else {
+                continue;
+            };
+            match schedule_verdict(at, now) {
+                ScheduleVerdict::Wait => continue,
+                ScheduleVerdict::Release => {
+                    job.rec.scheduled_at = None;
+                    job.admit_on_start = true;
+                    released.push(job.rec.id);
+                }
+                ScheduleVerdict::Missed => {
+                    job.rec.set_status(JobStatus::Paused, now);
+                    job.rec.refresh_partial();
+                }
+            }
+            changed.push(job.dto());
+        }
+        if changed.is_empty() {
+            return released;
+        }
+        self.inner.save(&st);
+        for dto in changed {
+            st.emit(JobEvent::Status { job: dto });
+        }
+        self.inner.pump(&mut st);
+        released
+    }
+
+    /// 예약 행 [지금 받기](f7 DC-F7.4): `queued` + 예약이면 예약을 지우고(`queued` 유지) 곧바로 `pump`한다. 시작 때 판정은
+    /// 예약이 풀릴 때와 같다(DC-F7.14). 예약이 없거나 다른 상태(이미 풀림·놓쳐서 paused 등)면 아무것도 하지 않는다
+    /// (늦게 그려진 단추). 없는 작업은 `jobNotFound`.
+    pub fn start_scheduled_now(&self, id: JobId) -> Result<(), AppError> {
+        let mut st = self.inner.lock();
+        let Some(job) = st.target(id)? else {
+            return Ok(());
+        };
+        if job.rec.status != JobStatus::Queued || job.rec.scheduled_at.is_none() {
+            return Ok(());
+        }
+        job.rec.scheduled_at = None;
+        job.admit_on_start = true;
+        let dto = job.dto();
+        self.inner.save(&st);
+        st.emit(JobEvent::Status { job: dto });
+        self.inner.pump(&mut st);
+        Ok(())
     }
 
     /// 받는 중(`running`·`pausing`)인 작업 수. 창 닫기 확인(D1)에 쓴다.
@@ -643,6 +739,8 @@ impl<B: Backend> DownloadManager<B> {
             }),
             discard_on_start: req.restart,
             output_replaced: false,
+            // 예약(f7 DC-F7.1): 시각이 될 때까지 `pump`가 시작하지 않고 1초 틱이 푼다
+            scheduled_at: req.scheduled_at,
             partial_bytes: None,
             partial_total_bytes: None,
             missing: false,
@@ -726,6 +824,9 @@ impl<B: Backend> DownloadManager<B> {
             }
             JobStatus::Queued => {
                 job.rec.set_status(JobStatus::Paused, now_secs());
+                // 사용자가 멈춘 예약은 놓친 예약("예약 시각 지남" = paused + 예약 시각)과 구별되게 예약을 지운다(app.md 410 ③)
+                job.rec.scheduled_at = None;
+                job.admit_on_start = false;
                 job.rec.refresh_partial();
             }
             _ => return Ok(()),
@@ -1647,6 +1748,7 @@ pub fn check_folder_segments(folder: &str, what: &str) -> Result<(), AppError> {
 impl<B: Backend> Inner<B> {
     /// 멈춘 작업을 다시 줄 세운다.
     fn requeue(&self, job: &mut Job, seq: u64, restart: bool) {
+        job.admit_on_start = false;
         let r = &mut job.rec;
         if r.status == JobStatus::Skipped {
             r.on_existing = OnExisting::Overwrite;
@@ -1665,6 +1767,8 @@ impl<B: Backend> Inner<B> {
             }
         }
         r.set_status(JobStatus::Queued, 0);
+        // 놓친 예약의 [이어받기]는 예약을 지우고 받는다(f7 DC-F7.7). 다시 줄 세운 작업은 판정을 마쳤다(`resume_job`의 admit)
+        r.scheduled_at = None;
         r.last_error = None;
         r.finished_at = None;
         // 파일 없는 완료를 처음부터 다시 받는다(DC-55 (4)): 다시 줄 선 작업은 파일 없음 표시를 들고 다니지 않는다
@@ -1702,6 +1806,8 @@ impl<B: Backend> Inner<B> {
                 .values()
                 .filter(|j| {
                     j.rec.status == JobStatus::Queued
+                        // 예약 시각이 오지 않은 작업은 시작하지 않는다(f7 DC-F7.1, 1초 틱이 풀어 준다)
+                        && j.rec.scheduled_at.is_none()
                         && j.detached.is_none()
                         && if j.is_live() { live_free } else { vod_free }
                 })
@@ -1758,6 +1864,10 @@ impl<B: Backend> Inner<B> {
         };
         // 아직 저장을 확인하지 못한 새 녹화: 태스크가 쓰기 스레드를 기다린다(상태 잠금 밖)
         let confirm = (!job.saved).then(|| self.writer.flusher());
+        // 예약이 풀려 시작하는 작업: 시작 때 판정을 다시 한다(f7 DC-F7.14)
+        let admit = std::mem::take(&mut job.admit_on_start)
+            .then(|| self.start_check.get().cloned())
+            .flatten();
 
         let me = Arc::clone(self);
         let runtime = self.runtime.clone();
@@ -1772,6 +1882,7 @@ impl<B: Backend> Inner<B> {
                     discard,
                     confirm,
                     chat_video,
+                    admit,
                 },
                 cancel,
                 client,
@@ -2290,6 +2401,8 @@ struct Before {
     confirm: Option<Flusher>,
     /// "처음부터"인 채팅 작업의 영상 번호: 받다 만 채팅 파일도 지운다
     chat_video: Option<u64>,
+    /// 예약이 풀려 시작하는 작업: 받기 전에 다시 하는 판정(f7 DC-F7.14)
+    admit: Option<StartCheck>,
 }
 
 /// 작업 태스크 본체.
@@ -2302,10 +2415,22 @@ async fn run_download<B: Backend>(
         discard,
         confirm,
         chat_video,
+        admit,
     }: Before,
     cancel: CancellationToken,
     client: Arc<B>,
 ) -> End {
+    if let Some(check) = admit {
+        // 판정은 `.part`를 건드리기 전에 한다: 거부된 시작이 받은 부분을 지우지 않게(일반 실패 행, DC-F7.14)
+        let verdict = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return End::Cancelled,
+            v = check(req.content.clone()) => v,
+        };
+        if let Err(e) = verdict {
+            return End::Failed(e);
+        }
+    }
     if let Some(flusher) = confirm {
         // 주인 기록이 디스크에 닿기 전에 녹화하면, 저장이 실패한 채 앱이 꺼졌을 때 남의 것도 내 것도 아닌 `.part`가
         // 남는다(저장·삭제 모두 막힌다). 저장을 확인한 뒤에만 녹화를 시작한다(Codex PR #113 ③)

@@ -260,6 +260,7 @@ fn url() -> String {
 
 fn request(folder: &Path, name: &str, channel_id: Option<&str>) -> EnqueueRequest {
     EnqueueRequest {
+        scheduled_at: None,
         url: url(),
         content: ContentRef::Video { video_no: VOD_NO },
         title: format!("제목 {name}"),
@@ -280,6 +281,7 @@ fn request(folder: &Path, name: &str, channel_id: Option<&str>) -> EnqueueReques
 
 fn record(id: u64, channel: Option<&str>, out: &Path) -> JobRecord {
     JobRecord {
+        scheduled_at: None,
         embed_metadata: true,
         id: JobId(id),
         url: format!("https://chzzk.naver.com/video/{id}"),

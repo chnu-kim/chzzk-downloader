@@ -29,7 +29,7 @@ use crate::dto::{
 use crate::error::{AppError, ErrorCode};
 use crate::gate;
 use crate::jobs::JobStore;
-use crate::manager::{DownloadManager, ManagerConfig};
+use crate::manager::{DownloadManager, ManagerConfig, StartCheck};
 use crate::ownership::{OwnershipGate, SignedInChannel};
 use crate::services::{self, AppPaths, PROGRESS_INTERVAL, SettingsService};
 use crate::system_info;
@@ -56,6 +56,32 @@ async fn recheck_auth(auth: Option<&AppAuth>) {
         }
         let _ = a.check_delegations(false).await;
     }
+}
+
+/// 예약 작업이 시작할 때의 판정(f7 DC-F7.14): enqueue·`resume_job`과 같은 `OwnershipGate::admit`. 캐시에 그 컨텐츠의
+/// 채널이 없으면 다시 resolve해 채널을 얻는다. 생방송은 컨텐츠의 채널로 판정한다(`App::admit_job`과 같다, app.md 127).
+/// 로그인을 쓰지 않는 빌드는 게이트가 꺼져 있어 곧바로 통과한다(네트워크 없음)
+fn start_check(
+    gate: &Arc<OwnershipGate>,
+    settings: &SettingsService,
+    auth: Option<Arc<AppAuth>>,
+) -> StartCheck {
+    let gate = gate.clone();
+    let client = settings.client_fn();
+    Arc::new(move |content: ContentRef| {
+        let (gate, client, auth) = (gate.clone(), client.clone(), auth.clone());
+        Box::pin(async move {
+            let fetch = || async {
+                match &content {
+                    ContentRef::Live { channel_id } => Ok(Some(channel_id.clone())),
+                    _ => Ok(client().resolve(&content).await?.meta.channel_id),
+                }
+            };
+            gate.admit_checked(&content, fetch, || recheck_auth(auth.as_deref()))
+                .await
+                .map(|_| ())
+        })
+    })
 }
 
 /// 로그인 설정. 릴리스는 늘 Enabled(build.rs), debug는 주소가 있을 때만
@@ -257,6 +283,7 @@ impl App {
             })
         };
         let watch = WatchService::new(settings.client_fn(), gate.clone(), recheck);
+        manager.set_start_check(start_check(&gate, &settings, auth.clone()));
         Ok(App {
             settings,
             manager,
@@ -354,6 +381,16 @@ impl App {
     /// 시간대 경계 통과를 반영한다(앱 셸이 `RATE_WINDOW_TICK`마다 부른다, DC-F7.3).
     pub fn apply_rate_limits(&self) -> Option<u64> {
         self.settings.apply_rate_limits(&self.manager)
+    }
+
+    /// 예약 판정 틱(f7 DC-F7.1·F7.7): 앱 셸이 `RATE_WINDOW_TICK`(1초)마다 부른다. 풀린 작업 id를 돌려준다.
+    pub fn tick_schedules(&self) -> Vec<JobId> {
+        self.manager.tick_schedules()
+    }
+
+    /// `start_scheduled_now`: 예약 행 [지금 받기](f7 DC-F7.4). 로그인 gate 뒤의 작업 command다(DC-F7.14).
+    pub fn start_scheduled_now(&self, id: JobId) -> Result<(), AppError> {
+        self.manager.start_scheduled_now(id)
     }
 
     /// `preview_file_name_template`.

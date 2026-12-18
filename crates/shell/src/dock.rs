@@ -190,6 +190,7 @@ mod tests {
 
     fn job(id: u64, status: JobStatus) -> JobDto {
         JobDto {
+            scheduled_at: None,
             id: JobId(id),
             url: String::new(),
             title: String::new(),

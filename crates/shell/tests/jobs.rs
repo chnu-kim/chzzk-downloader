@@ -9,6 +9,7 @@ use chzzk_shell::{AppError, JobId};
 
 fn record(id: u64, status: JobStatus) -> JobRecord {
     JobRecord {
+        scheduled_at: None,
         embed_metadata: true,
         id: JobId(id),
         url: format!("https://chzzk.naver.com/video/{id}"),
@@ -339,4 +340,81 @@ fn unknown_chat_phase_is_dropped() {
     assert!(loaded.backup.is_none());
     assert_eq!(loaded.file.jobs[0].chat, None);
     assert_eq!(loaded.file.jobs[0].status, JobStatus::Completed);
+}
+
+/// AC-F7-04(f7 DC-F7.5): 예약 시각은 `scheduledAt`(UTC 초)로 왕복하고 없으면 키를 쓰지 않는다. `JOBS_VERSION`은 그대로다.
+#[test]
+fn scheduled_at_round_trips_and_is_skipped_when_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = JobStore::new(dir.path());
+    let mut a = record(1, JobStatus::Queued);
+    a.scheduled_at = Some(1_759_700_000);
+    let b = record(2, JobStatus::Queued);
+    let file = JobsFile {
+        v: 1,
+        next_id: 3,
+        jobs: vec![a.clone(), b.clone()],
+    };
+    store.save(&file).unwrap();
+    let v: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.path().join(JOBS_FILE)).unwrap()).unwrap();
+    assert_eq!(v["v"], 1);
+    assert_eq!(chzzk_shell::jobs::JOBS_VERSION, 1);
+    assert_eq!(v["jobs"][0]["scheduledAt"], 1_759_700_000u64);
+    assert!(v["jobs"][1].get("scheduledAt").is_none());
+    assert_eq!(store.load().unwrap().file.jobs, vec![a.clone(), b]);
+    // DTO에도 실린다
+    assert_eq!(a.to_dto(None).scheduled_at, Some(1_759_700_000));
+    // 예약 키가 없는 옛 파일은 예약 없음으로 읽는다(record_json에는 scheduledAt이 없다)
+    std::fs::write(dir.path().join(JOBS_FILE), record_json(None)).unwrap();
+    assert_eq!(store.load().unwrap().file.jobs[0].scheduled_at, None);
+}
+
+/// AC-F7-04 "옛 구조체로 새 파일 읽기": 옛 앱의 `JobRecord`는 모르는 키를 거부하지 않는다(`deny_unknown_fields` 없음).
+/// 같은 규칙의 옛 모양 구조체로 새 파일을 읽어도 파일 전체를 잃지 않고, 옛 앱이 다시 쓰면 예약 시각만 사라져
+/// 다음 시작 때 보통 대기처럼 `interrupted`가 된다(DC-F7.5 한계, versioning §3-1 해당 안 함).
+#[test]
+fn old_struct_reads_a_file_with_scheduled_at() {
+    #[derive(serde::Deserialize, serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct OldFile {
+        v: u32,
+        next_id: u64,
+        jobs: Vec<OldRecord>,
+    }
+    // 옛 JobRecord와 같은 serde 규칙(모르는 키 무시). 필드는 이 시험이 보는 것만 둔다
+    #[derive(serde::Deserialize, serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct OldRecord {
+        id: JobId,
+        status: JobStatus,
+        created_at: u64,
+        #[serde(flatten)]
+        rest: serde_json::Map<String, serde_json::Value>,
+    }
+    let mut a = record(1, JobStatus::Queued);
+    a.scheduled_at = Some(2_000_000_000);
+    let new = JobsFile {
+        v: 1,
+        next_id: 2,
+        jobs: vec![a],
+    };
+    let bytes = JobStore::encode(&new).unwrap();
+    let mut old: OldFile = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(old.jobs[0].id, JobId(1));
+    assert_eq!(old.jobs[0].status, JobStatus::Queued);
+    // 옛 앱이 다시 쓴다: 옛 구조체에는 예약 필드가 없다
+    old.jobs[0].rest.remove("scheduledAt");
+    let rewritten = serde_json::to_vec(&old).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join(JOBS_FILE), rewritten).unwrap();
+    let mut f = JobStore::new(dir.path()).load().unwrap().file;
+    assert_eq!(f.jobs[0].scheduled_at, None);
+    chzzk_shell::jobs::reconcile_at(&mut f, 1_000);
+    assert_eq!(f.jobs[0].status, JobStatus::Interrupted);
+    // 지금 구조체도 모르는 키(뒤 버전이 더한 필드)를 거부하지 않는다: 같은 규칙이 다음 판에서도 지켜진다
+    let mut v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    v["jobs"][0]["someFutureKey"] = serde_json::json!(1);
+    let back: JobsFile = serde_json::from_value(v).unwrap();
+    assert_eq!(back.jobs[0].scheduled_at, Some(2_000_000_000));
 }

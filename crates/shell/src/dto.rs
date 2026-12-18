@@ -1055,6 +1055,11 @@ pub struct EnqueueRequest {
     #[serde(default)]
     #[ts(as = "Option<bool>", optional)]
     pub save_chat: bool,
+    /// 예약 받기(f7 DC-F7.1·F7.14): 이 시각(UTC unix 초)이 될 때까지 시작하지 않는다. 없으면 바로 줄 선다.
+    /// 시각이 지나 있으면 다음 1초 틱이 유예 판정(DC-F7.7)으로 가른다
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub scheduled_at: Option<u64>,
 }
 
 /// 완성 파일이 이미 있을 때.
@@ -1149,6 +1154,9 @@ pub struct JobDto {
     pub live_end: Option<LiveEndDto>,
     /// 채팅 함께 받기의 하위 상태(chat.md §4.1). 채팅을 고르지 않은 작업·생방송·클립은 null
     pub chat: Option<ChatStateDto>,
+    /// 예약 받기의 시작 시각(UTC unix 초, f7 DC-F7.5). `queued`면 예약 대기, `paused`면 놓친 예약("예약 시각 지남").
+    /// 예약이 없으면 null. 표시만 현지 시각으로 바꾼다(D49)
+    pub scheduled_at: Option<u64>,
 }
 
 /// 웹뷰 엔진 기능 검사(platform §5, `frontend_ready`의 인자). 하나라도 false면 프런트가 경고 배너를 띄운다.

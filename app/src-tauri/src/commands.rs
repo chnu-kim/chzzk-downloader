@@ -290,6 +290,12 @@ pub async fn resume_job(state: State<'_, App>, id: JobId, restart: bool) -> Res<
     state.resume_job(id, restart).await
 }
 
+/// 예약 행 [지금 받기](f7 DC-F7.4): 예약을 지우고 곧바로 줄에서 시작한다.
+#[tauri::command]
+pub async fn start_scheduled_now(state: State<'_, App>, id: JobId) -> Res<()> {
+    state.start_scheduled_now(id)
+}
+
 /// 완료 작업의 채팅 파일 이름 충돌(자막 → 기록, chat.md §4.4).
 #[tauri::command]
 pub async fn check_chat_output(

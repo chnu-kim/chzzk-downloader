@@ -771,6 +771,8 @@ export function install(scenario: Scenario = {}): E2EController {
         liveEnd: null,
         // 셸 흉내: 채팅을 고르면 영상이 끝나기를 기다린다(클립·생방송·구간은 셸이 invalidInput으로 거부한다)
         chat: req.saveChat ? waitingChat(settings.chatSubtitle, req.onExisting) : null,
+        // 셸 흉내(f7 DC-F7.1·F7.5): 예약 시각을 그대로 싣는다. 가짜는 작업을 저절로 돌리지 않으므로 시각 판정(1초 틱)도 흉내 내지 않는다
+        scheduledAt: req.scheduledAt ?? null,
       };
       if (req.saveChat && (req.content.kind !== 'video' || req.range)) throw err('invalidInput');
       // 셸 흉내(audio-only.md A9): 오디오는 채팅·클립·생방송·빠른 다시보기와 함께 쓰지 못한다
@@ -813,8 +815,16 @@ export function install(scenario: Scenario = {}): E2EController {
       if (j.playbackKind === 'live') throw err('invalidInput');
       // 실제 매니저는 pausing을 거쳐 paused가 된다(코어가 `.part`를 정리할 때까지)
       put({ ...j, status: 'pausing' });
+      // 셸 흉내(f7, app.md 410 ③): 사용자가 멈춘 예약은 예약을 지운다(놓친 예약과 구별)
       // 셸 흉내(M8b): 멈춘 뒤 `.part`·sidecar로 받은 양과 총량을 다시 읽는다
-      put({ ...j, status: 'paused', partialBytes: j.progress?.bytes ?? 0, partialTotalBytes: j.progress?.totalBytes ?? null });
+      put({ ...j, status: 'paused', scheduledAt: null, partialBytes: j.progress?.bytes ?? 0, partialTotalBytes: j.progress?.totalBytes ?? null });
+      return null;
+    },
+    // 셸 흉내(f7 DC-F7.4): 예약 행 [지금 받기]. queued + 예약이면 예약을 지운다(queued 유지, 진짜 셸은 곧바로 pump).
+    // 예약이 없거나 다른 상태면 아무것도 하지 않는다
+    start_scheduled_now: (a) => {
+      const j = must(a.id as number);
+      if (j.status === 'queued' && j.scheduledAt != null) put({ ...j, scheduledAt: null });
       return null;
     },
     resume_job: (a) => {
@@ -831,7 +841,8 @@ export function install(scenario: Scenario = {}): E2EController {
       if (a.restart && requeueable && j.playbackKind === 'live' && (j.partialBytes ?? 0) > 0) throw err('invalidInput');
       // 셸 흉내(DC-55 (4)): 완료는 파일이 없고 "처음부터"일 때만 다시 줄 선다(생방송 제외). 그 밖 완료는 invalidInput
       if (j.status === 'completed' && !(a.restart && j.playbackKind !== 'live' && fileOf(j.id) !== 'present')) throw err('invalidInput');
-      put({ ...j, status: 'queued', error: null, missing: false, partialBytes: a.restart ? null : j.partialBytes, partialTotalBytes: a.restart ? null : j.partialTotalBytes });
+      // 셸 흉내(f7 DC-F7.7): 놓친 예약의 [이어받기]는 예약을 지우고 받는다
+      put({ ...j, status: 'queued', error: null, missing: false, scheduledAt: null, partialBytes: a.restart ? null : j.partialBytes, partialTotalBytes: a.restart ? null : j.partialTotalBytes });
       return null;
     },
     remove_job: (a) => {

@@ -189,6 +189,7 @@ fn progress_tuples_are_flattened() {
 
 fn job(status: JobStatus) -> JobDto {
     JobDto {
+        scheduled_at: None,
         id: JobId(41),
         url: "https://chzzk.naver.com/video/123".into(),
         title: "제목".into(),
@@ -277,10 +278,20 @@ fn job_event_status_snapshot() {
                 "stoppedAt": null,
                 "range": null,
                 "liveEnd": null,
-                "chat": null
+                "chat": null,
+                // 예약 받기(f7 DC-F7.5): 예약이 없으면 null
+                "scheduledAt": null
             }
         })
     );
+}
+
+/// 예약 시각은 UTC 초 숫자로 `scheduledAt`에 실린다(f7 DC-F7.5).
+#[test]
+fn job_dto_carries_scheduled_at() {
+    let mut j = job(JobStatus::Queued);
+    j.scheduled_at = Some(1_759_700_000);
+    assert_eq!(to_json(&j)["scheduledAt"], json!(1_759_700_000u64));
 }
 
 /// 끝난 생방송 녹화의 이유 모양(`gaps`는 모르면 null).

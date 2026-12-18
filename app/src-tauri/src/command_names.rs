@@ -18,6 +18,7 @@
     "pause_job",
     "stop_job",
     "resume_job",
+    "start_scheduled_now",
     "remove_job",
     "clear_finished",
     "open_output",

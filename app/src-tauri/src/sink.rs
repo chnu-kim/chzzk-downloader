@@ -285,6 +285,7 @@ mod tests {
 
     fn job(status: JobStatus) -> JobDto {
         JobDto {
+            scheduled_at: None,
             id: JobId(1),
             url: "https://chzzk.naver.com/video/1".into(),
             title: "제목".into(),

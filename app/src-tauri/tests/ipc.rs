@@ -1049,6 +1049,48 @@ fn open_commands_are_known_commands() {
     }
 }
 
+/// 예약 받기(f7 DC-F7.1·F7.4·F7.5·F7.14, AC-F7-04·05·16): enqueue의 `scheduledAt`이 작업 DTO에 실리고 시각 전에는 시작하지
+/// 않는다. [지금 받기](`start_scheduled_now`)는 예약을 지우고 곧바로 시작한다. 예약 없는 작업·늦게 온 두 번째 호출은 아무것도
+/// 하지 않고, 없는 작업은 jobNotFound다. 로그인 gate 뒤라 로그아웃 상태에서는 notLoggedIn이다(위 gate 수 41)
+#[test]
+fn start_scheduled_now_starts_a_scheduled_job() {
+    let f = fixture();
+    let far = chzzk_shell::jobs::now_secs() + 3 * 3600;
+    let mut body = enqueue_body(1, "720p", None);
+    body["req"]["scheduledAt"] = json!(far);
+    let job = invoke(&f.main, "enqueue", body).unwrap();
+    assert_eq!(job["status"], json!("queued"));
+    assert_eq!(job["scheduledAt"], json!(far));
+    let id = job["id"].clone();
+    // 예약 없는 enqueue는 scheduledAt이 null이고 바로 시작한다(다른 영상)
+    let mut body2 = enqueue_body(2, "720p", None);
+    body2["req"]["fileName"] = json!("제목 2");
+    let plain = invoke(&f.main, "enqueue", body2).unwrap();
+    assert_eq!(plain["scheduledAt"], Value::Null);
+    assert_eq!(plain["status"], json!("running"));
+    // 예약 없는 작업에는 아무것도 하지 않는다
+    invoke(&f.main, "start_scheduled_now", json!({ "id": plain["id"] })).unwrap();
+    assert_eq!(
+        invoke(&f.main, "start_scheduled_now", json!({ "id": id })).unwrap(),
+        Value::Null
+    );
+    let list = invoke(&f.main, "list_jobs", json!({})).unwrap();
+    let row = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|j| j["id"] == id)
+        .unwrap()
+        .clone();
+    assert_eq!(row["status"], json!("running"));
+    assert_eq!(row["scheduledAt"], Value::Null);
+    // 두 번째 호출(늦게 그려진 단추)은 아무것도 하지 않는다
+    invoke(&f.main, "start_scheduled_now", json!({ "id": id })).unwrap();
+    let e = invoke(&f.main, "start_scheduled_now", json!({ "id": 999 })).unwrap_err();
+    assert_eq!(e["code"], json!("jobNotFound"));
+    stop_all(f.app.handle());
+}
+
 /// 현지 오프셋(f7 DC-F7.10·F7.14, AC-F7-16): 로그인 전에도 부르고(허용 목록), 정수 분만 받으며, 범위 밖은 invalidInput이다.
 #[test]
 fn set_local_offset_is_open_and_checks_its_argument() {
@@ -1089,7 +1131,7 @@ fn gated_commands_reject_before_sign_in() {
         let e = invoke(&f.main, name, json!({})).unwrap_err();
         assert_eq!(e, want, "{name}");
     }
-    assert_eq!(n, 40); // 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)·크래시 보고 결정(f2)·B6 확인(f1)·끝난 뒤 동작 다섯(f6, 작업 command와 같은 gate)도 허용 목록 밖이다
+    assert_eq!(n, 41); // 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)·크래시 보고 결정(f2)·B6 확인(f1)·끝난 뒤 동작 다섯(f6, 작업 command와 같은 gate)·예약 [지금 받기](f7 DC-F7.14)도 허용 목록 밖이다
 }
 
 /// 앱 상태가 없을 때(시작 실패, worker.md 구현 중 변경 55): 허용 목록 밖은 처리기 전에 notLoggedIn(fail closed)
@@ -1115,7 +1157,7 @@ fn gate_without_app_state_fails_closed() {
         n += 1;
         assert_eq!(invoke(&main, name, json!({})).unwrap_err(), want, "{name}");
     }
-    assert_eq!(n, 40); // 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)·크래시 보고 결정(f2)·B6 확인(f1)·끝난 뒤 동작 다섯(f6, 작업 command와 같은 gate)도 허용 목록 밖이다
+    assert_eq!(n, 41); // 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)·크래시 보고 결정(f2)·B6 확인(f1)·끝난 뒤 동작 다섯(f6, 작업 command와 같은 gate)·예약 [지금 받기](f7 DC-F7.14)도 허용 목록 밖이다
     // 허용 목록은 게이트를 지나 처리기로 간다(상태가 없어 처리기 쪽 오류일 수는 있어도 notLoggedIn은 아니다)
     for name in ["app_info", "auth_status", "list_jobs"] {
         if let Err(e) = invoke(&main, name, json!({})) {
@@ -2835,6 +2877,7 @@ mod after_action_ipc {
 
     fn fake_running_job() -> chzzk_shell::dto::JobDto {
         chzzk_shell::dto::JobDto {
+            scheduled_at: None,
             id: JobId(9),
             url: "https://chzzk.naver.com/video/1".into(),
             title: "제목".into(),

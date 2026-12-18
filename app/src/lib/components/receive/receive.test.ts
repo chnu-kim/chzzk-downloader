@@ -2440,6 +2440,45 @@ describe('f5 받을 때마다 저장 폴더 묻기', () => {
     expect(api.enqueue).not.toHaveBeenCalled();
   });
 
+  it('F5-M2 D2 키보드(Mod+Enter)로 물었으면 돌아온 포커스의 링을 켜고(focusVisible), 마우스면 켜지 않는다', async () => {
+    ask();
+    vi.mocked(api.pickFolder).mockResolvedValue(null);
+    const user = await openCard();
+    const btn = await downloadButton();
+    const focus = vi.spyOn(btn, 'focus');
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    await waitFor(() => expect(focus).toHaveBeenCalled());
+    expect(focus.mock.lastCall?.[0]).toEqual({ preventScroll: true, focusVisible: true });
+    focus.mockClear();
+    await user.click(btn);
+    await waitFor(() => expect(focus).toHaveBeenCalled());
+    expect(focus.mock.lastCall?.[0]).toEqual({ preventScroll: true, focusVisible: false });
+  });
+
+  it('F5-M2 D2 멈추면 새 폴더의 안내 묶음을 화면에 맞추고, 취소면 스크롤하지 않는다', async () => {
+    ask();
+    checkByFolder({ [ASK]: { exists: true, freeFileName: '[251003] 채널이름 - 금요 노가리 방송 (1)' } });
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = vi.fn(function (this: Element) {
+      scrolled.push(this);
+    });
+    try {
+      vi.mocked(api.pickFolder).mockResolvedValueOnce(null);
+      const user = await openCard();
+      const btn = await downloadButton();
+      await user.click(btn);
+      await waitFor(() => expect(api.pickFolder).toHaveBeenCalledOnce());
+      await settle();
+      expect(scrolled).toEqual([]);
+      vi.mocked(api.pickFolder).mockResolvedValueOnce(ASK);
+      await user.click(btn);
+      await waitFor(() => expect(caption()).toBeInTheDocument());
+      await waitFor(() => expect(scrolled.some((e) => e.classList.contains('warnings') && e.textContent?.includes(t('conflict.exists')))).toBe(true));
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
   it('AC-F5-09 멈춘 뒤 포커스는 [받기]', async () => {
     ask();
     checkByFolder({ [ASK]: { exists: true, freeFileName: '[251003] 채널이름 - 금요 노가리 방송 (1)' } });
@@ -2452,6 +2491,68 @@ describe('f5 받을 때마다 저장 폴더 묻기', () => {
     answer(ASK);
     await waitFor(() => expect(caption()).toBeInTheDocument());
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: downloadName() })));
+  });
+
+  // F5-M2 리뷰 D1: 폴더에 묶인 막힘(목록에 있음·빈 번호 이름 없음)이어도 묻기가 켜져 있으면 폴더 창을 연다(다른 폴더로 이번 한 건만)
+  for (const [name, over] of [
+    ['목록에 있음(duplicate)', { duplicateJobId: 7 }],
+    ['빈 번호 이름 없음(받다 만 녹화)', { partial: { bytes: 10, sameJob: false, recording: true }, freeFileName: null }],
+  ] as const) {
+    it(`F5-M2 D1 기본 폴더가 ${name}로 막혀도 켜짐이면 [받기]가 묻고, 충돌 없는 다른 폴더로 한 번 등록한다`, async () => {
+      ask();
+      checkByFolder({ [DEFAULT]: over as Partial<OutputCheck> });
+      vi.mocked(api.pickFolder).mockResolvedValue(ASK);
+      const user = await openCard();
+      // 막힌 사유는 그대로 이어 두되 단추는 열려 있다(묻기로 풀리는 막힘)
+      const btn = await downloadButton();
+      expect(btn).toHaveAttribute('aria-describedby');
+      await user.click(btn);
+      expect(api.pickFolder).toHaveBeenCalledOnce();
+      await waitFor(() => expect(api.enqueue).toHaveBeenCalledOnce());
+      expect(vi.mocked(api.enqueue).mock.calls[0][0]).toMatchObject({ folder: ASK });
+    });
+  }
+
+  it('F5-M2 D1 막힌 채 물어 같은 폴더를 고르면 등록 0이고 포커스는 [받기]', async () => {
+    ask();
+    checkByFolder({ [DEFAULT]: { duplicateJobId: 7 } });
+    let answer: (v: string | null) => void = () => {};
+    vi.mocked(api.pickFolder).mockImplementation(() => new Promise((r) => (answer = r)));
+    const user = await openCard();
+    const btn = await downloadButton();
+    await user.click(btn);
+    btn.blur();
+    answer(DEFAULT);
+    await waitFor(() => expect(document.activeElement).toBe(btn));
+    await settle();
+    expect(api.enqueue).not.toHaveBeenCalled();
+    expect(btn).toHaveAttribute('aria-describedby', BLOCK_REASON_ID.duplicate);
+  });
+
+  it('F5-M2 D1 꺼짐이면 폴더에 묶인 막힘도 그대로 막는다(창 0·등록 0)', async () => {
+    checkByFolder({ [DEFAULT]: { duplicateJobId: 7 } });
+    const user = await openCard();
+    const btn = screen.getByRole('button', { name: downloadName() });
+    await waitFor(() => expect(btn).toHaveAttribute('aria-describedby', BLOCK_REASON_ID.duplicate));
+    expect(btn).toHaveAttribute('aria-disabled', 'true');
+    await user.click(btn);
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    await settle();
+    expect(api.pickFolder).not.toHaveBeenCalled();
+    expect(api.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('F5-M2 D1 빈 이름 막힘은 켜짐이어도 묻지 않는다(폴더와 상관없는 사유)', async () => {
+    ask();
+    const user = await openCard();
+    await downloadButton();
+    await user.clear(screen.getByRole('textbox', { name: t('filename.label') }));
+    const btn = screen.getByRole('button', { name: downloadName() });
+    await waitFor(() => expect(btn).toHaveAttribute('aria-disabled', 'true'));
+    await user.click(btn);
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    await settle();
+    expect(api.pickFolder).not.toHaveBeenCalled();
   });
 
   it('사양 보충 S-7 폴더 창을 열지 못하면 카드 [변경…]과 같은 오류 알림이고 등록 0', async () => {
@@ -2477,5 +2578,33 @@ describe('f5 받을 때마다 저장 폴더 묻기', () => {
     expect(await screen.findByText(title)).toBeInTheDocument();
     await settle();
     expect(api.enqueue).not.toHaveBeenCalled();
+  });
+  it('F5-M2 D2 재검사 실패 뒤 포커스는 [받기]이고 이유(오류 알림)를 화면에 맞춘다(포커스 스크롤이 이유를 밀지 않게)', async () => {
+    ask();
+    vi.mocked(api.checkOutput).mockImplementation(async (req) => {
+      if (req.folder === ASK) throw appError('io');
+      return check();
+    });
+    const scrolled: Element[] = [];
+    const spy = vi.fn(function (this: Element) {
+      scrolled.push(this);
+    });
+    Element.prototype.scrollIntoView = spy;
+    try {
+      let answer: (v: string | null) => void = () => {};
+      vi.mocked(api.pickFolder).mockImplementation(() => new Promise((r) => (answer = r)));
+      const user = await openCard();
+      const btn = await downloadButton();
+      await user.click(btn);
+      btn.blur();
+      answer(ASK);
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: downloadName() })));
+      const note = document.getElementById(CHECK_ERROR_ID);
+      expect(note).not.toBeNull();
+      expect(screen.getByRole('button', { name: downloadName() })).toHaveAttribute('aria-describedby', CHECK_ERROR_ID);
+      expect(scrolled).toContain(note);
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
   });
 });

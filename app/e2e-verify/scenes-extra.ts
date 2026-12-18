@@ -100,6 +100,14 @@ const cardScene = (slug: string, id: string, ref: string, r: ResolvedDto, extra:
   ready: (p) => (readyFor ? p.locator(`[aria-describedby="${readyFor}"]`) : p.getByRole('region', { name: r.meta.title })),
 });
 
+/** 카드를 불러와 검사가 끝나 [받기]가 열리면 Mod+Enter(Linux Ctrl)로 받는다(키보드 조작이라 돌아온 포커스의 링이 보인다, f5) */
+const submitCardByKey = async (app: App, env: Env, url: string) => {
+  await loadCard(app, url);
+  await env.tick?.(CHECK_DEBOUNCE_MS + 50);
+  await btn(app.page, t('card.download')).and(app.page.locator(':not([aria-disabled="true"])')).waitFor();
+  await app.page.keyboard.press('Control+Enter');
+};
+
 /** 로그인 화면 장면(UI 개편 M11 DC-82·DC-84). 잠긴 상태라 홈 대신 로그인 패널이 준비 표지다 */
 const LOGIN_EMPTY: Omit<AuthStatusDto, 'state'> = { channelId: null, channelName: null, reason: null, pending: null, offline: null, verifiedAt: null, canReconnect: false, isAdmin: false, delegatedChannels: [], delegationsCheckedAt: null };
 const loginAuth = (o: Partial<AuthStatusDto> & Pick<AuthStatusDto, 'state'>): AuthStatusDto => ({ ...LOGIN_EMPTY, ...o });
@@ -519,7 +527,14 @@ export const EXTRA_SCENES: VScene[] = [
     slug: 'x-settings-ask-folder',
     ref: 'DC-F5.7',
     scenario: () => ({ auth: SIGNED_IN, settings: { askDownloadFolder: true } }),
-    drive: openSettings,
+    // 스위치에 키보드 포커스(포커스 링, F5-M2 리뷰 D2): 앞 칸에서 Tab으로 들어온다
+    drive: async (app, env) => {
+      await openSettings(app);
+      const sw = app.page.getByRole('switch', { name: t('settings.askFolder') });
+      await sw.focus();
+      await app.page.keyboard.press('Shift+Tab');
+      await app.page.keyboard.press('Tab');
+    },
     ready: (p) => p.getByRole('switch', { name: t('settings.askFolder') }),
   },
   // 묻기로 다른 폴더를 골랐는데 그 폴더에 같은 이름 파일이 있다 → 등록하지 않고 멈춘 카드(충돌 안내 + "이번 한 건만" caption)
@@ -534,12 +549,52 @@ export const EXTRA_SCENES: VScene[] = [
       pickFolder: ASK_FOLDER,
       outputs: { [`${ASK_FOLDER}/${R.suggestedFileName}`]: { exists: true, freeFileName: `${R.suggestedFileName} (1)` } },
     }),
+    // Mod+Enter(키보드)로 받는다: 멈춘 뒤 [받기]로 돌아온 포커스의 링이 보인다(DC-F5.6, F5-M2 리뷰 D2)
     drive: async (app, env) => {
-      await loadCard(app, R.url);
-      await env.tick?.(CHECK_DEBOUNCE_MS + 50);
-      await btn(app.page, t('card.download')).click();
+      await submitCardByKey(app, env, R.url);
       await env.tick?.(CHECK_DEBOUNCE_MS + 50);
     },
     ready: (p) => p.getByText(t('card.askFolder.once'), { exact: true }),
+  },
+  // 폴더 창이 열린 동안(돌아오지 않음): [받기] 스피너·aria-busy, 카드 폴더·이름 칸 꺼짐(F5-M2 리뷰 D2)
+  {
+    id: '카드(묻기 창이 열린 동안)',
+    slug: 'x-card-asking',
+    ref: 'DC-F5.6',
+    scenario: () => ({ auth: SIGNED_IN, resolve: { [R.url]: R }, settings: { askDownloadFolder: true }, pickFolderPending: true }),
+    drive: async (app, env) => {
+      await submitCardByKey(app, env, R.url);
+    },
+    ready: (p) => p.locator('button[aria-busy="true"]', { hasText: t('card.download') }),
+  },
+  // 묻기로 고른 폴더의 재검사가 실패: 카드가 그 폴더를 들고 오류 알림을 보인다(patterns.md §6.5 표 마지막 행, F5-M2 리뷰 D2)
+  {
+    id: '카드(묻기 뒤 새 폴더 재검사 실패)',
+    slug: 'x-card-ask-check-failed',
+    ref: 'DC-F5.1',
+    scenario: () => ({
+      auth: SIGNED_IN,
+      resolve: { [R.url]: R },
+      settings: { askDownloadFolder: true },
+      pickFolder: ASK_FOLDER,
+      outputErrors: { [`${ASK_FOLDER}/${R.suggestedFileName}`]: appError('io') },
+    }),
+    drive: async (app, env) => {
+      await submitCardByKey(app, env, R.url);
+      await env.tick?.(CHECK_DEBOUNCE_MS + 50);
+    },
+    ready: (p) => p.getByText(ASK_FOLDER, { exact: true }),
+  },
+  // 기본 폴더에서는 목록에 있어 막혔지만 묻기가 켜져 [받기]가 열린 카드(다른 폴더로 이번 한 건만, F5-M2 리뷰 D1)
+  {
+    id: '카드(묻기 켬: 목록에 있음 막힘을 묻기로 넘음)',
+    slug: 'x-card-ask-dup',
+    ref: 'DC-F5.1',
+    scenario: () => ({ ...DUP, auth: SIGNED_IN, resolve: { [R.url]: R }, settings: { askDownloadFolder: true } }),
+    drive: async (app, env) => {
+      await loadCard(app, R.url);
+      await env.tick?.(CHECK_DEBOUNCE_MS + 50);
+    },
+    ready: (p) => p.locator('#conflict-in-queue'),
   },
 ];

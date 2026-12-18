@@ -448,6 +448,14 @@ export function askStartFolder(cardPicked: string | null, lastAsk: string | null
   return cardPicked || lastAsk || fallback || undefined;
 }
 
+/**
+ * 묻기(f5)가 켜져 있을 때 [받기]를 막지 않는 사유인가: 폴더에 묶인 막힘(`duplicate`·`noFreeName`)은 다른 폴더를 고르면 풀린다.
+ * 소유권·빈 이름은 폴더와 상관없으니 지금처럼 막는다(DC-F5.1, F5-M2 리뷰 D1)
+ */
+export function askBypassesBlock(reason: BlockReason): boolean {
+  return reason === 'duplicate' || reason === 'noFreeName';
+}
+
 /** 이 검사·선택으로 실제로 저장될 정리된 이름(번호 이름이면 `freeFileName`, `buildEnqueueRequest`와 같은 규칙) */
 export function plannedFileName(check: OutputCheck, choices: CardChoices): string {
   return usesFreeName(check, choices) ? (check.freeFileName as string) : check.fileName;

@@ -171,6 +171,10 @@ export type Scenario = {
   outputs?: Record<string, Partial<OutputCheck>>;
   /** pick_folder(폴더 선택 창)가 돌려줄 값. 없으면 `null`(창 취소). 시험 중에는 `setPickFolder`로 바꾼다(f5) */
   pickFolder?: string | null;
+  /** pick_folder가 돌아오지 않는다(폴더 창이 열린 채인 모습, f5 묻는 중 [받기] 바쁨 장면) */
+  pickFolderPending?: boolean;
+  /** check_output을 이 오류로 늘 실패시킨다(열쇠 `{폴더}/{이름}`, f5 묻기 폴더 재검사 실패 장면) */
+  outputErrors?: Record<string, AppError>;
   /**
    * 작업 id → 최종 파일 상태(open_output·reveal_output 흉내, UI 개편 DC-55 (4)). 없는 id는 파일이 있다.
    * gone = 파일만 없음(폴더는 있다), folderGone = 폴더까지 없음. 시험 중에는 `setFile`로 바꾼다
@@ -512,7 +516,7 @@ export function install(scenario: Scenario = {}): E2EController {
       else if (d.kind === 'auto' ? d.send : d.send && d.autoFuture) crashReportAuto = true;
       return { crashReportAuto };
     },
-    pick_folder: () => picked,
+    pick_folder: () => (scenario.pickFolderPending ? new Promise<never>(() => {}) : picked),
     preview_file_name_template: (a) => previewTemplate(a.template as string),
     auth_status: () => {
       const d = scenario.authStatusDelay;
@@ -620,6 +624,8 @@ export function install(scenario: Scenario = {}): E2EController {
       const path = `${folder}/${finalName}${ext}`;
       const dup = [...jobs.values()].find((j) => j.output === path && ['queued', 'running', 'pausing', 'paused'].includes(j.status));
       // 폴더를 붙인 열쇠(`{폴더}/{이름}`)가 있으면 그 폴더에서만 그 결과다(f5 묻기 폴더의 재검사), 없으면 이름 열쇠
+      const failed = scenario.outputErrors?.[`${folder}/${fileName}`];
+      if (failed) throw failed;
       const over = outputs[`${folder}/${fileName}`] ?? outputs[fileName];
       const r: OutputCheck = {
         fileName: finalName,

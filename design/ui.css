@@ -1300,7 +1300,10 @@
   flex: 1 1 50%;
   flex-direction: column;
   gap: var(--space-4);
-  min-width: 0;
+  /* 라벨 묶음이 본문 글자 8자 폭보다 좁아지면 조작 칸이 아래 줄로 내려간다(자연 줄바꿈, components.md §2.17).
+     아주 크게 + 320에서 스위치 옆 글 칸이 140px까지 줄어 한 어절('다운로드에만')이 어절 안에서 꺾이던 것(F5-M2 화면 리뷰).
+     보통·크게 글자에서는 이 하한에 닿지 않는다 */
+  min-width: min(100%, calc(var(--text-body) * 8));
 }
 .row-label {
   color: var(--fg);

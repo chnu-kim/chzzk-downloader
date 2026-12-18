@@ -15,6 +15,7 @@ import {
   recentSecondLine,
   DEFAULT_CHOICES,
   askFolderBeforeDownload,
+  askBypassesBlock,
   askStartFolder,
   askStops,
   plannedFileName,
@@ -658,6 +659,13 @@ describe('f5 묻기 함수', () => {
   const ASK = '/Volumes/외장/영상';
   const base = check();
   const exists = { exists: true, freeFileName: `${base.fileName} (1)` };
+
+  it('askBypassesBlock: 폴더에 묶인 막힘(목록에 있음·빈 번호 이름 없음)만 묻기로 넘는다(F5-M2 리뷰 D1)', () => {
+    expect(askBypassesBlock('duplicate')).toBe(true);
+    expect(askBypassesBlock('noFreeName')).toBe(true);
+    expect(askBypassesBlock('ownership')).toBe(false);
+    expect(askBypassesBlock('emptyName')).toBe(false);
+  });
 
   it('askStartFolder: (가) → (나) → (다), 빈 값은 건너뛴다(AC-F5-08)', () => {
     expect(askStartFolder('/a', '/b', '/c')).toBe('/a');

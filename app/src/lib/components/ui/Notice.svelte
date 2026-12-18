@@ -2,7 +2,7 @@
   import type { Snippet } from 'svelte';
   import type { HTMLAttributes } from 'svelte/elements';
   import type { IconName } from './icons';
-  import type { NoticeAction, NoticeActionStatus, NoticeHelp, NoticeVariant, Tone } from './vocab';
+  import type { NoticeAction, NoticeActionStatus, NoticeHelp, NoticeLive, NoticeVariant, Tone } from './vocab';
 
   type NoticeVariantWithActions = Exclude<NoticeVariant, 'row'>;
 
@@ -32,6 +32,11 @@
 
   export type NoticeProps = Passthrough & {
     title?: string;
+    /**
+     * inline의 낭독 방식(`NOTICE_LIVE`). region(기본) = 글자 요소가 라이브 영역(`role=status`·`alert`). announcer는 예외 하나:
+     * 홈의 예전 설정 가져오기 알림(UI 개편 DC-71 71.1)은 LiveAnnouncer가 제목만 한 번 읽으므로 글자 요소에 role이 없다(components.md §2.12)
+     */
+    live?: NoticeLive;
     children: Snippet;
   } & VariantProps &
     ToneProps;
@@ -63,6 +68,7 @@
     onclose,
     help,
     details,
+    live = 'region',
     class: klass = '',
     ...rest
   }: NoticeProps = $props();
@@ -76,7 +82,7 @@
   const shownActions = $derived((actions ?? []).slice(0, 3));
   // 라이브 영역은 inline에만 둔다(글자 요소에만, 동작 버튼은 밖). toast·banner는 시각용이고 낭독은 상주 LiveAnnouncer가 한다:
   // 그때그때 끼워 넣는 영역은 일부 조합에서 읽히지 않는다(ADR-0033). row는 원래 role이 없다(patterns.md §1.5)
-  const role = $derived(variant === 'inline' ? (tone === 'danger' ? 'alert' : 'status') : undefined);
+  const role = $derived(variant === 'inline' && live === 'region' ? (tone === 'danger' ? 'alert' : 'status') : undefined);
 
   /** 토스트: 아이콘·글(12글자)·동작·[✕]가 한 줄에 안 들어가면 동작 줄만 아래로(DC-60 ⑬). 갤러리 견본도 같은 판정을 받는다 */
   function toastFit(box: HTMLElement) {

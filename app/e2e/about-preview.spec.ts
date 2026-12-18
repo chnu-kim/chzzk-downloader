@@ -84,7 +84,7 @@ test('복사할 내용: 펼침 → 복사 → 홈 왕복 → 새로고침 → �
   expect(copied).toHaveLength(1);
   const noTime = (s: string) => s.split('\n').filter((l) => !l.startsWith('time: '));
   expect(noTime(copied[0])).toEqual(noTime((await block(page).textContent()) ?? ''));
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
 
   // 다른 화면(홈)에 갔다 돌아오면 접힘
   await page.getByRole('button', { name: t('header.back') }).click();

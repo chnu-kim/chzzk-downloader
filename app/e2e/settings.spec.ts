@@ -76,11 +76,11 @@ test('저장됨·꺼짐: 불러오기 오류의 [켜기]는 사용 스위치로 
   await expect.poll(() => app.args('update_settings')).toContainEqual({ patch: { useNaverCookies: true } });
 });
 
-test('D3: 옛 쿠키가 꺼진 채 들어오면 안내 한 줄을 보인다', async ({ app }) => {
+test('예전 설정 알림: 옛 쿠키가 꺼진 채 들어오면 안내 한 줄을 보인다', async ({ app }) => {
   const { page } = app;
   await app.open({ info: { legacyCandidate: { dir: '/e2e/legacy', recentCount: 3, hasCookies: true, cookiesOff: true } } });
-  const dialog = page.getByRole('dialog', { name: t('dialog.legacy.title') });
-  await expect(dialog.getByText(t('dialog.legacy.cookiesOff.help'))).toBeVisible();
+  const notice = page.locator('.legacy-notice');
+  await expect(notice.getByText(t('dialog.legacy.cookiesOff.help'))).toBeVisible();
 });
 
 test('속도 상한: 두 Select에서 고르면 바이트/초 패치를 보내고, 제한 없음으로 되돌리면 null을 보낸다', async ({ app }) => {
@@ -169,7 +169,7 @@ test('로그인한 빌드의 설정: 계정 행의 [로그아웃…]은 확인(D
   await expect.poll(() => app.args('open_web_page')).toEqual([{ page: 'privacy' }]);
 
   await page.getByRole('main').getByRole('button', { name: t('account.logout') }).click();
-  const dialog = page.getByRole('dialog', { name: t('dialog.logout.title') });
+  const dialog = page.getByRole('alertdialog', { name: t('dialog.logout.title') });
   await expect(dialog).toBeVisible();
   // 안전한 쪽([로그인 유지])이 오른쪽 끝·첫 포커스다
   await expect(dialog.getByRole('button', { name: t('dialog.logout.keep') })).toBeFocused();
@@ -201,7 +201,7 @@ test('닫기 가드: [계속 받기]는 닫지 않고, [닫기]는 quit을 한 �
   const { page } = app;
   await app.open();
   await app.ctl((c, p) => c.emit('close-requested', p), { running: 2 });
-  const dialog = page.getByRole('dialog', { name: t('dialog.close.title') });
+  const dialog = page.getByRole('alertdialog', { name: t('dialog.close.title') });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText(t('dialog.close.body', { n: 2 }));
   await expect(dialog.getByRole('button', { name: t('dialog.cancel.keepRunning') })).toBeFocused();
@@ -216,16 +216,59 @@ test('닫기 가드: [계속 받기]는 닫지 않고, [닫기]는 quit을 한 �
   await expect.poll(async () => (await app.cmds()).filter((c) => c === 'quit').length).toBe(1);
 });
 
-test('이전 설정을 찾았다는 확인(D3)에서 [나중에]는 가져오지 않는다', async ({ app }) => {
+// UI 개편 DC-71(T71.5): 옛 D3 대화상자 → 홈 알림. 모달 0, 홈 ↔ 설정 왕복에도 같은 자리 1개, 답은 다음 실행까지 남는다
+const LEGACY = { dir: '/e2e/legacy', recentCount: 3, hasCookies: false, cookiesOff: false };
+
+test('예전 설정 알림: [나중에]는 가져오지 않고 다시 열어도(새로고침) 없다', async ({ app }) => {
   const { page } = app;
-  await app.open({ info: { legacyCandidate: { dir: '/e2e/legacy', recentCount: 3, hasCookies: false, cookiesOff: false } } });
-  const dialog = page.getByRole('dialog', { name: t('dialog.legacy.title') });
-  await expect(dialog).toBeVisible();
-  // 안전한 쪽([나중에])이 오른쪽 끝·첫 포커스다
-  await expect(dialog.getByRole('button', { name: t('common.later') })).toBeFocused();
-  await dialog.getByRole('button', { name: t('common.later') }).click();
-  await expect(dialog).toBeHidden();
+  await app.open({ info: { legacyCandidate: LEGACY } });
+  const notice = page.locator('.legacy-notice');
+  await expect(notice).toHaveCount(1);
+  await expect(page.locator('[aria-modal="true"]')).toHaveCount(0);
+  await app.axe('예전 설정 알림');
+  await notice.getByRole('button', { name: t('common.later') }).click();
+  await expect(notice).toHaveCount(0);
   expect(await app.cmds()).not.toContain('import_legacy');
+  expect(await app.cmds()).toContain('answer_legacy');
+  // 사라질 때 포커스가 안에 있었으면 주소 칸으로
+  await expect(page.getByLabel(t('url.label'))).toBeFocused();
+  await page.reload();
+  await expect(page.getByLabel(t('url.label'))).toBeVisible();
+  await expect(page.locator('.legacy-notice')).toHaveCount(0);
+});
+
+test('예전 설정 알림: 설정 왕복 뒤에도 그대로 → [가져오기] → 사라짐 → 새로고침 뒤 없음, 답 없이 새로고침하면 다시 1개', async ({ app }) => {
+  const { page } = app;
+  await app.open({ info: { legacyCandidate: LEGACY } });
+  const notice = page.locator('.legacy-notice');
+  await expect(notice).toHaveCount(1);
+  // 나타날 때 제목만 한 번 낭독(글자 요소는 라이브 영역이 아니다)
+  const liveText = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('[role="status"], [role="alert"], [aria-live]')]
+        .filter((el, _i, all) => !all.some((o) => o !== el && o.contains(el)))
+        .map((el) => el.textContent ?? '')
+        .join('\n'),
+    );
+  await expect.poll(liveText).toContain(t('dialog.legacy.title'));
+  const live = await liveText();
+  expect(live.split(t('dialog.legacy.title')).length - 1).toBe(1);
+  expect(live).not.toContain(t('dialog.legacy.body'));
+  // 답 없이 새로고침(= 다시 실행)하면 같은 알림이 다시 1개
+  await page.reload();
+  await expect(page.locator('.legacy-notice')).toHaveCount(1);
+  // 설정에 갔다 돌아와도 그대로
+  await page.getByRole('button', { name: t('header.settings') }).click();
+  await expect(page.locator('.legacy-notice')).toHaveCount(0);
+  await page.getByRole('button', { name: t('header.back') }).click();
+  await expect(page.locator('.legacy-notice')).toHaveCount(1);
+  await page.locator('.legacy-notice').getByRole('button', { name: t('dialog.legacy.import') }).click();
+  await expect(page.locator('.legacy-notice')).toHaveCount(0);
+  await expect.poll(() => app.args('import_legacy')).toEqual([{ dir: null }]);
+  await expect(page.locator('.notice-toast')).toContainText(t('legacy.notFound'));
+  await page.reload();
+  await expect(page.getByLabel(t('url.label'))).toBeVisible();
+  await expect(page.locator('.legacy-notice')).toHaveCount(0);
 });
 
 test('파일 이름 규칙: 기본 문자열 · 예시 · 저장 때만 오류 · 저장 · 기본값으로 · 카드 제안 이름', async ({ app }) => {

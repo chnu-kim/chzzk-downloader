@@ -150,7 +150,7 @@ test('오프라인 배지와 로그아웃', async ({ app }) => {
   await page.getByRole('button', { name: '테스트 채널' }).click();
   await expect(page.locator('[data-settings-root]').getByRole('button', { name: t('auth.reconnect') })).toBeVisible();
   await page.getByRole('button', { name: t('account.logout') }).click();
-  const dialog = page.getByRole('dialog', { name: t('dialog.logout.title') });
+  const dialog = page.getByRole('alertdialog', { name: t('dialog.logout.title') });
   await expect(dialog).toBeVisible();
   // 안전한 쪽([로그인 유지])이 오른쪽 끝·첫 포커스다
   await expect(dialog.getByRole('button', { name: t('dialog.logout.keep') })).toBeFocused();

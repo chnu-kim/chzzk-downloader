@@ -96,7 +96,7 @@ test('로그아웃 대화상자를 여는 조작은 앱 전체에 하나(설정 
   // 오프라인 배너에도 [다시 연결]이 있다(UI 개편 DC-04): 계정 행의 단추로 좁힌다
   await expect(page.locator('[data-settings-root]').getByRole('button', { name: t('auth.reconnect') })).toBeFocused();
   await page.getByRole('button', { name: t('account.logout') }).click();
-  await expect(page.getByRole('dialog', { name: t('dialog.logout.title') })).toBeVisible();
+  await expect(page.getByRole('alertdialog', { name: t('dialog.logout.title') })).toBeVisible();
 });
 
 test('목표 절 없는 설정 진입(⚙ 클릭·⚙ Enter·Mod+,·macOS 설정…) → 첫 tick에 설정 첫 조작 요소(T07.1)', async ({ app }) => {

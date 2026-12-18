@@ -46,6 +46,11 @@ pub const DEFAULT_FOLDER_NAME: &str = "VOD Clip Downloader";
 /// 제품명 변경 전의 기본 저장 폴더 이름. 고른 상위 폴더에 이미 있으면 계속 쓴다.
 pub const LEGACY_FOLDER_NAME: &str = "치지직";
 
+/// 예전 설정 가져오기 알림에 아직 답하지 않았다는 표식(설정 폴더의 빈 파일, UI 개편 DC-71 71.1).
+/// 첫 실행에 후보를 찾으면 만들고, [나중에](`answer_legacy`)·[가져오기](`import_legacy(None)`)가 지운다.
+/// 있는 동안은 첫 실행이 아니어도 다시 후보를 찾는다(답하지 않고 앱을 끝냈다 다시 열면 같은 알림이 다시 보인다)
+pub const LEGACY_PENDING_FILE: &str = "legacy-pending";
+
 /// 앱의 진행률 콜백 간격(§3).
 pub const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 
@@ -147,6 +152,8 @@ pub struct SettingsService {
     client: Arc<RwLock<Arc<Chzzk>>>,
     default_download: PathBuf,
     legacy: Mutex<Option<Candidate>>,
+    /// 답하지 않음 표식 파일 경로(`LEGACY_PENDING_FILE`)
+    legacy_marker: PathBuf,
     /// 쿠키에 닿는 변경(사용 여부·저장·삭제·가져오기)을 줄 세운다
     ops: Mutex<()>,
     /// 프런트가 마지막으로 보낸 현지 오프셋(분). 아직 못 받았으면 `None`이고 시간대는 꺼짐 취급이다(DC-F7.10)
@@ -199,17 +206,26 @@ impl SettingsService {
         };
         let client = build_or_without_cookies(&base, cookies)?;
 
-        let candidate = if !existed && settings.imported_from.is_none() {
+        // 첫 실행, 또는 앞 실행에서 보인 알림에 아직 답하지 않았을 때(표식 파일)만 후보를 찾는다(DC-71 71.1).
+        // 표식을 읽을 수 없으면 없는 것으로 본다(답한 뒤 다시 묻지 않는 쪽).
+        let pending_marker = paths.config.join(LEGACY_PENDING_FILE);
+        let pending = pending_marker.try_exists().unwrap_or(false);
+        let candidate = if (!existed || pending) && settings.imported_from.is_none() {
             legacy_dir.and_then(find_candidate)
         } else {
             None
         };
         if candidate.is_some() {
-            // 후보를 보여 준 뒤에는 다시 묻지 않는다. 사용자가 D3를 닫고 아무것도 바꾸지 않아도
-            // 다음 실행이 첫 실행으로 보이지 않도록 지금 파일을 만든다.
-            if let Err(e) = store.update(|_| {}) {
+            // 다음 실행이 첫 실행으로 보이지 않도록 설정 파일을 만들고, 답할 때까지 다시 묻도록 표식을 둔다
+            if !existed && let Err(e) = store.update(|_| {}) {
                 tracing::warn!(error = %e, "첫 실행 설정 파일을 만들지 못함");
             }
+            if !pending && let Err(e) = std::fs::write(&pending_marker, b"") {
+                tracing::warn!(error = %e, "예전 설정 알림 표식을 만들지 못함");
+            }
+        } else if pending {
+            // 후보가 사라졌거나(옛 폴더를 지움) 이미 가져왔다: 표식만 남지 않게 지운다
+            remove_marker(&pending_marker);
         }
 
         Ok(SettingsService {
@@ -219,6 +235,7 @@ impl SettingsService {
             client: Arc::new(RwLock::new(Arc::new(client))),
             default_download: paths.default_download.clone(),
             legacy: Mutex::new(candidate),
+            legacy_marker: pending_marker,
             ops: Mutex::new(()),
             local_offset: Mutex::new(None),
         })
@@ -310,6 +327,13 @@ impl SettingsService {
         dto.has_cookies = imports;
         dto.cookies_off = imports && !c.old_use_cookies;
         Some(dto)
+    }
+
+    /// `answer_legacy`: 예전 설정 가져오기 알림의 [나중에]. 이번 실행의 후보를 지우고 표식을 지워 다음 실행에도 묻지 않는다(DC-71 71.1).
+    pub fn answer_legacy(&self) {
+        let _ops = lock(&self.ops);
+        *lock(&self.legacy) = None;
+        remove_marker(&self.legacy_marker);
     }
 
     /// `update_settings`. 없는 키는 그대로 둔다.
@@ -584,6 +608,7 @@ impl SettingsService {
     /// 헤더로 보낼 수 없는 옛 쿠키는 건너뛰고 경고를 남긴다. 설정 저장이 실패하면 방금 저장한 옛 쿠키를 지운다.
     pub fn import_legacy(&self, dir: Option<&str>) -> Result<Option<LegacyImportDto>, AppError> {
         let _ops = lock(&self.ops);
+        let from_candidate = dir.is_none();
         let dir = match dir {
             Some(d) => absolute_dir(d, "가져올 폴더")?,
             None => match lock(&self.legacy).as_ref() {
@@ -591,7 +616,15 @@ impl SettingsService {
                 None => return Ok(None),
             },
         };
+        // 알림의 [가져오기](후보 폴더)는 결과와 상관없이 답이다: 찾지 못했어도 다음 실행에 다시 묻지 않는다(DC-71 71.1)
+        let answered = || {
+            if from_candidate {
+                *lock(&self.legacy) = None;
+                remove_marker(&self.legacy_marker);
+            }
+        };
         let Some(li) = chzzk_core::import_legacy(&dir)? else {
+            answered();
             return Ok(None);
         };
         let mut warnings = li.warnings.clone();
@@ -661,6 +694,8 @@ impl SettingsService {
         };
         self.swap(build_or_without_cookies(&self.base, saved)?);
         *lock(&self.legacy) = None;
+        remove_marker(&self.legacy_marker);
+        answered();
         Ok(Some(LegacyImportDto {
             recent_count: u32::try_from(old.recent_vods.len()).unwrap_or(u32::MAX),
             has_cookies,
@@ -934,6 +969,15 @@ fn apply_rate_limit(slot: &mut Option<u64>, patch: &Nullable<u64>) {
 
 fn path_string(p: &Path) -> String {
     p.to_string_lossy().into_owned()
+}
+
+/// 표식 파일을 지운다. 없으면 그대로, 지우지 못하면 로그만(다음 실행에 한 번 더 물을 뿐이다)
+fn remove_marker(path: &Path) {
+    match std::fs::remove_file(path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => tracing::warn!(error = %e, "예전 설정 알림 표식을 지우지 못함"),
+    }
 }
 
 /// 앞뒤 공백을 지운 절대 경로. 비었거나 상대 경로면 `invalidInput`.

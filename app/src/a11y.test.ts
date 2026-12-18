@@ -164,13 +164,13 @@ describe('접근성', () => {
     await user.click(await screen.findByRole('button', { name: '뒤로' }));
     await waitFor(() => expect(screen.getByLabelText('영상 주소')).toHaveFocus());
 
-    jobs.confirm = { id: 2, title: '영상 2', bytes: 600 * 1024 * 1024, running: false, live: false };
-    expect(await screen.findByRole('dialog', { name: t('dialog.cancel.title', { title: '영상 2' }) })).toBeInTheDocument();
+    jobs.confirm = { id: 2, title: '영상 2', bytes: 600 * 1024 * 1024, running: false, live: false, size: '600MB' };
+    expect(await screen.findByRole('alertdialog', { name: t('dialog.cancel.title', { title: '영상 2' }) })).toBeInTheDocument();
     ui.goSettings();
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     ui.goHome();
     await screen.findByRole('article', { name: jobRowName('영상 1') });
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
   it('상태는 색만으로 말하지 않는다: 멈춤·완료 항목에 상태 문구가 글자로 있다', async () => {

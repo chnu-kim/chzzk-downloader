@@ -586,7 +586,7 @@ describe('UpdateDialog', () => {
     update.confirmRunning = 2;
     update.phase = 'confirm';
     render(UpdateDialog);
-    const d = await screen.findByRole('dialog', { name: '업데이트하고 다시 시작할까요?' });
+    const d = await screen.findByRole('alertdialog', { name: '업데이트하고 다시 시작할까요?' });
     expect(within(d).getByText(t('dialog.update.body', { n: 2 }))).toBeInTheDocument();
     await waitFor(() => expect(within(d).getByRole('button', { name: '나중에' })).toHaveFocus());
     // 오른쪽(primary, 첫 포커스)이 안전한 [나중에], 왼쪽(secondary)이 실행 쪽
@@ -604,7 +604,7 @@ describe('UpdateDialog', () => {
       update.confirmRunning = n;
       update.phase = 'confirm';
       const r = render(UpdateDialog);
-      const d = await screen.findByRole('dialog');
+      const d = await screen.findByRole('alertdialog');
       const text = d.textContent ?? '';
       r.unmount();
       return text;
@@ -624,7 +624,7 @@ describe('UpdateDialog', () => {
     const user = userEvent.setup();
     update.phase = 'confirm';
     render(UpdateDialog);
-    await screen.findByRole('dialog');
+    await screen.findByRole('alertdialog');
     await user.keyboard('{Escape}');
     expect(update.phase).toBe('idle');
     expect(api.updateInstall).not.toHaveBeenCalled();
@@ -637,7 +637,7 @@ describe('UpdateDialog', () => {
     await user.click(await screen.findByRole('button', { name: '나중에' }));
     expect(update.phase).toBe('idle');
     expect(api.updateInstall).not.toHaveBeenCalled();
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   });
 });
 

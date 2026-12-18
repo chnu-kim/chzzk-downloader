@@ -14,7 +14,7 @@
   const shown = $derived(link.replace(/^https?:\/\//, ''));
 </script>
 
-<div role="group" aria-label={t('url.clipboard.title')}>
+<div class="clip-suggest" role="group" aria-label={t('url.clipboard.title')}>
   <Notice
     variant="inline"
     tone="info"

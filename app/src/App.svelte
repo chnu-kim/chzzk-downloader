@@ -11,7 +11,6 @@
   import LogoutDialog from './lib/components/app/LogoutDialog.svelte';
   import Toaster from './lib/components/app/Toaster.svelte';
   import UpdateDialog from './lib/components/app/UpdateDialog.svelte';
-  import LegacyFound from './lib/components/settings/LegacyFound.svelte';
   import PageContainer from './lib/components/ui/PageContainer.svelte';
   import { t } from './lib/copy/ko';
   import { auth } from './lib/stores/auth.svelte';
@@ -254,7 +253,6 @@
 </div>
 <!-- 대화상자: D1(창 닫기)·D3(이전 설정 찾음)·D4(로그아웃)·D5(업데이트)는 여기, D2(취소 확인)·D7(덮어쓰기)는 목록·카드 -->
 <CloseGuard />
-{#if auth.unlocked}<LegacyFound />{/if}
 {#if auth.unlocked}<UpdateDialog />{/if}
 {#if auth.unlocked}<LogoutDialog />{/if}
 <Toaster />

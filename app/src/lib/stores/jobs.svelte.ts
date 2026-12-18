@@ -5,7 +5,7 @@ import * as api from '../api';
 import type { AppError, CompletionBatchDto, JobDto, JobEvent, JobId } from '../bindings';
 import { actionLabel, errorCopy } from '../copy/errors';
 import { t } from '../copy/ko';
-import { formatFileSize, sizeBaseOf } from '../format/bytes';
+import { sizeBaseOf } from '../format/bytes';
 import { formatCount } from '../format/duration';
 import { clipGraphemes } from '../format/display';
 import {
@@ -17,6 +17,7 @@ import {
   outputFileName,
   needsStopConfirm,
   receivedBytes,
+  receivedSizeText,
   removeRoute,
   resumableInterrupted,
   shouldNoticeRecovery,
@@ -52,6 +53,8 @@ export interface StopConfirm {
   id: JobId;
   title: string;
   bytes: number;
+  /** 본문의 받은 양: 연 순간 행과 같은 글자(DC-68 (1), 스냅숏) */
+  size: string;
 }
 
 export interface CancelConfirm {
@@ -62,6 +65,8 @@ export interface CancelConfirm {
   running: boolean;
   /** 생방송이면 본문이 "녹화한 부분이 지워진다"로 달라진다(ADR-0025) */
   live: boolean;
+  /** 본문의 받은 양: 연 순간 행과 같은 글자(DC-68 (1), 스냅숏) */
+  size: string;
 }
 
 /** D7: 건너뜀 행의 [덮어쓰고 받기…]가 묻고 있는 작업과 덮어쓸 파일 이름 */
@@ -361,7 +366,8 @@ export class JobsStore {
         case 'stop':
           // 생방송: 취소가 아니라 받은 만큼 마무리한다. 받은 것이 있으면 되돌릴 수 없어 D8로 먼저 묻는다
           if (needsStopConfirm(job, this.state.progress.get(id))) {
-            this.stopConfirm = { id, title: job.title, bytes: receivedBytes(job, this.state.progress.get(id)) };
+            const p = this.state.progress.get(id);
+            this.stopConfirm = { id, title: job.title, bytes: receivedBytes(job, p), size: this.#rowSize(job) };
           } else {
             await api.stopJob(id);
           }
@@ -451,6 +457,7 @@ export class JobsStore {
           bytes: receivedBytes(job, p),
           running: job.status === 'running' || job.status === 'pausing',
           live: job.playbackKind === 'live',
+          size: this.#rowSize(job),
         };
         return;
       case 'defer':
@@ -495,14 +502,19 @@ export class JobsStore {
     if (status !== 'running' && status !== 'pausing') this.stopConfirm = null;
   }
 
-  /** D8 본문의 크기 */
-  get stopConfirmSize(): string {
-    return this.stopConfirm ? formatFileSize(this.stopConfirm.bytes, sizeBaseOf(platform.os)) : '';
+  /** 연 순간 그 행 상태 줄의 받은 양 글자(DC-68 (1)): 행과 같은 진법·같은 함수·같은 보정 상태 */
+  #rowSize(job: JobDto): string {
+    return receivedSizeText(job, this.state.progress.get(job.id), sizeBaseOf(platform.os), this.state.calib.has(job.id));
   }
 
-  /** D2 본문의 크기 */
+  /** D8 본문의 크기(연 순간 스냅숏) */
+  get stopConfirmSize(): string {
+    return this.stopConfirm?.size ?? '';
+  }
+
+  /** D2 본문의 크기(연 순간 스냅숏) */
   get confirmSize(): string {
-    return this.confirm ? formatFileSize(this.confirm.bytes, sizeBaseOf(platform.os)) : '';
+    return this.confirm?.size ?? '';
   }
 
   async #remove(id: JobId) {

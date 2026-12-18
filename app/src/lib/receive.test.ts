@@ -66,7 +66,7 @@ describe('표시', () => {
     expect(qualityFps(quality({ frameRate: null }))).toBeNull();
     // 8 Mbps × 3600초 / 8 = 3.6e9 B
     expect(qualitySize(quality(), 3600)).toBe('약 3.6GB');
-    expect(qualitySize(quality(), 3600, 1024)).toBe('약 3.4GB');
+    expect(qualitySize(quality(), 3600, 1024)).toBe('약 3.3GB'); // 1024 진법은 두 단계 자르기(DC-68): floor(floor(3.6e9/1024²)·10/1024) = 33
     expect(qualitySize(quality({ bandwidth: null }), 3600)).toBeNull();
     expect(qualitySize(quality(), null)).toBeNull();
   });

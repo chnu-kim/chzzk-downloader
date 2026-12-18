@@ -4,9 +4,10 @@
 //! (폴더 선택 창, 파일 열기, 클립보드 읽기, 알림)만 앱 어댑터(`app/src-tauri`)에 남고, 무엇을 열지·무엇을
 //! 돌려줄지는 여기서 정해 webkit 없이 검사한다.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use chzzk_core::chat::SubtitleFormat;
 use chzzk_core::{
@@ -121,6 +122,9 @@ pub struct App {
     runtime: Handle,
     /// 웹뷰 버전(앱 셸이 시작 때 한 번 넣는다, DC-F3.5). 안 넣었거나 얻지 못했으면 `None`
     webview_version: OnceLock<Option<String>>,
+    /// `check_output`이 "완성 파일이 있다"(`exists`)고 돌려준 경로들. `open_existing_output`은 이 경로만 연다:
+    /// 웹뷰가 임의 경로를 열게 하지 않는다(UI 개편 DC-70 70.1, 같은 이름 충돌 알림의 [파일 열기])
+    checked_existing: Mutex<HashSet<PathBuf>>,
 }
 
 impl std::fmt::Debug for App {
@@ -132,6 +136,9 @@ impl std::fmt::Debug for App {
             .finish_non_exhaustive()
     }
 }
+
+/// `checked_existing`에 담아 두는 경로 수 상한
+const MAX_CHECKED_EXISTING: usize = 32;
 
 /// `check_output`의 채팅 인자(chat.md §4.4). 둘 다 없으면 채팅 없이 판정한다(옛 호출과 같다).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -271,6 +278,7 @@ impl App {
             auto_resume_delegated_running: AtomicBool::new(false),
             runtime,
             webview_version: OnceLock::new(),
+            checked_existing: Mutex::new(HashSet::new()),
         })
     }
 
@@ -379,7 +387,7 @@ impl App {
         let chat = chat
             .save_chat
             .then(|| chat.subtitle.unwrap_or(defaults.chat_subtitle));
-        self.manager.check_output(
+        let out = self.manager.check_output(
             folder,
             &defaults.download_folder,
             file_name,
@@ -389,7 +397,38 @@ impl App {
             range,
             duration_secs,
             chat,
-        )
+        )?;
+        if out.exists {
+            let mut seen = self
+                .checked_existing
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            // 카드는 하나씩 열리므로 오래된 경로를 쌓아 둘 까닭이 없다
+            if seen.len() >= MAX_CHECKED_EXISTING {
+                seen.clear();
+            }
+            seen.insert(PathBuf::from(&out.path));
+        }
+        Ok(out)
+    }
+
+    /// `open_existing_output`이 열 파일: `check_output`이 이번 실행에 "있다"고 돌려준 경로이고 지금도 파일이어야 한다.
+    /// 그 밖의 경로는 `invalidInput`, 그사이 사라졌으면 `fileMissing`.
+    pub fn existing_output_target(&self, path: &str) -> Result<PathBuf, AppError> {
+        let p = PathBuf::from(path);
+        let known = self
+            .checked_existing
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(&p);
+        if !known {
+            return Err(AppError::invalid_input("확인하지 않은 파일 경로"));
+        }
+        if p.is_file() {
+            Ok(p)
+        } else {
+            Err(AppError::file_missing(&p))
+        }
     }
 
     /// `fetch_chat`(완료 행 [⋯] › 채팅 받기·다시 받기·이어받기·덮어쓰고 받기, chat.md §4.5).

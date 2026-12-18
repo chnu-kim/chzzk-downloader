@@ -345,7 +345,8 @@
 
 <ConfirmDialog
   open={jobs.confirm != null}
-  title={t('dialog.cancel.title', { title: jobs.confirm?.title ?? '' })}
+  title={t('dialog.cancel.title')}
+  target={jobs.confirm?.title ?? ''}
   body={t(jobs.confirm?.live ? 'dialog.cancel.live.body' : 'dialog.cancel.body', { size: jobs.confirmSize })}
   onclose={() => jobs.cancelConfirm()}
   primary={{
@@ -358,7 +359,8 @@
 
 <ConfirmDialog
   open={jobs.stopConfirm != null}
-  title={t('dialog.stopLive.title', { title: jobs.stopConfirm?.title ?? '' })}
+  title={t('dialog.stopLive.title')}
+  target={jobs.stopConfirm?.title ?? ''}
   body={t('dialog.stopLive.body', { size: jobs.stopConfirmSize })}
   onclose={() => jobs.cancelStopConfirm()}
   returnFocus={returnFromStopConfirm}

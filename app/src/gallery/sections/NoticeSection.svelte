@@ -6,7 +6,7 @@
   import UpdateNotes from '../../lib/components/app/UpdateNotes.svelte';
   import Notice from '../../lib/components/ui/Notice.svelte';
   import Toast from '../../lib/components/ui/Toast.svelte';
-  import { BANNER_SHAPE, NOTICE_VARIANT, TONE, type BannerShape, type NoticeVariant, type Tone } from '../../lib/components/ui/vocab';
+  import { BANNER_SHAPE, NOTICE_LIVE, NOTICE_VARIANT, TONE, type BannerShape, type NoticeVariant, type Tone } from '../../lib/components/ui/vocab';
   import { BANNER, NOTICE, STATE_LABEL, TEXT, TITLE, TOAST } from '../fixtures';
   import Row from '../Row.svelte';
   import Section from '../Section.svelte';
@@ -64,6 +64,13 @@
           {/if}
         </Row>
       {/each}
+    </Row>
+  {/each}
+
+  <!-- inline 낭독 방식(NOTICE_LIVE): 모양은 같고 글자 요소의 role만 다르다(UI 개편 DC-71) -->
+  {#each NOTICE_LIVE as live (live)}
+    <Row label={live} vocab="NOTICE_LIVE:{live}" stack>
+      <Notice variant="inline" tone="info" {live} title={NOTICE.title} actions={one}>{NOTICE.body}</Notice>
     </Row>
   {/each}
 

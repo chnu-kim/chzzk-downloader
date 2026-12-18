@@ -55,7 +55,7 @@ describe('api.ts', () => {
   });
 
   it('command 목록을 읽었다', () => {
-    expect(COMMANDS).toHaveLength(49);
+    expect(COMMANDS).toHaveLength(51);
   });
 
   // Channel은 생성 때 IPC 내부를 쓰므로 mockIPC 뒤(호출 안)에서 만든다.
@@ -70,6 +70,7 @@ describe('api.ts', () => {
     [() => api.setNaverCookies('a', 'b'), 'set_naver_cookies', { nidAut: 'a', nidSes: 'b' }],
     [() => api.clearNaverCookies(), 'clear_naver_cookies', {}],
     [() => api.importLegacy(null), 'import_legacy', { dir: null }],
+    [() => api.answerLegacy(), 'answer_legacy', {}],
     [() => api.pickFolder(), 'pick_folder', { initial: null }],
     [() => api.previewFileNameTemplate('{title}'), 'preview_file_name_template', { template: '{title}' }],
     [() => api.resolve('u'), 'resolve', { url: 'u' }],
@@ -136,6 +137,7 @@ describe('api.ts', () => {
     [() => api.clearFinished(), 'clear_finished', {}],
     [() => api.openOutput(3), 'open_output', { id: 3 }],
     [() => api.revealOutput(3), 'reveal_output', { id: 3 }],
+    [() => api.openExistingOutput('/v/a.mp4'), 'open_existing_output', { path: '/v/a.mp4' }],
     [() => api.quit(), 'quit', {}],
     [() => api.openWebPage('privacy'), 'open_web_page', { page: 'privacy' }],
     [() => api.openWebPage('help', 'editors'), 'open_web_page', { page: 'help', anchor: 'editors' }],

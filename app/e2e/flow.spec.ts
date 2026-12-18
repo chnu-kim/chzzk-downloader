@@ -142,7 +142,7 @@ test('받는 중인 작업을 취소하면 확인(D2)을 거쳐 목록에서 지
   const item = page.getByRole('article', { name: jobRowName(r.meta.title) });
   // 받은 부분(.part)이 있으면 크기와 무관하게 danger [취소]가 확인을 연다
   await item.getByRole('button', { name: t('a11y.cancelJob', { title: r.meta.title }), exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: t('dialog.cancel.title', { title: r.meta.title }) });
+  const dialog = page.getByRole('alertdialog', { name: t('dialog.cancel.title', { title: r.meta.title }) });
   await expect(dialog).toBeVisible();
   // 받는 중이라 안전한 쪽([계속 받기])이 오른쪽 끝·첫 포커스다
   await expect(dialog.getByRole('button', { name: t('dialog.cancel.keepRunning') })).toBeFocused();
@@ -162,7 +162,7 @@ test('받은 바이트가 없는 작업은 확인 없이 바로 취소한다', a
   const item = page.getByRole('article', { name: jobRowName(r.meta.title) });
   await item.getByRole('button', { name: t('a11y.cancelJob', { title: r.meta.title }), exact: true }).click();
   await expect(item).toBeHidden();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
   expect(await app.args('remove_job')).toEqual([{ id: 1 }]);
 });
 
@@ -181,12 +181,18 @@ test('같은 이름의 파일이 있으면 번호를 붙이거나, 덮어쓰기�
   await expect(card.getByRole('alert').filter({ hasText: t('conflict.exists') })).toHaveCount(0);
   await expect(card.getByRole('radio', { name: t('conflict.number') })).toBeChecked();
   await app.axe('같은 이름 경고');
+  // 같은 이름 알림의 [열기]는 기존 파일(check_output이 돌려준 경로)을 한 번 연다(DC-70 70.1)
+  const existingNotice = card.locator('.notice').filter({ hasText: t('conflict.exists') });
+  await existingNotice.getByRole('button', { name: t('action.openFile'), exact: true }).click();
+  await expect.poll(() => app.args('open_existing_output')).toHaveLength(1);
 
   // 덮어쓰기를 고르고 [받기] → 확인. [그대로 두기]는 아무것도 하지 않는다
   await card.locator('label.choice').filter({ hasText: t('conflict.overwrite') }).click();
   await card.getByRole('button', { name: t('card.download') }).click();
-  const dialog = page.getByRole('dialog', { name: t('dialog.overwrite.title', { name: `${r.suggestedFileName}.mp4` }) });
+  const dialog = page.getByRole('alertdialog', { name: t('dialog.overwrite.title') });
   await expect(dialog).toBeVisible();
+  // 덮어쓸 파일 이름은 제목이 아니라 본문 첫 블록(DC-70 70.2)
+  await expect(dialog.locator('.dialog-body > :first-child')).toHaveText(`${r.suggestedFileName}.mp4`);
   await expect(dialog.getByRole('button', { name: t('dialog.cancel.keepPaused') })).toBeFocused();
   await app.axe('덮어쓰기 확인');
   await dialog.getByRole('button', { name: t('dialog.cancel.keepPaused') }).click();

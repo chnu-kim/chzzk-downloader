@@ -54,7 +54,10 @@ export type CheckId =
   // UI 개편 M17h(DC-22·DC-52·DC-56): 닫힌 펼침, 강제 색 이중선, 작업 행 동작 자리·제목 메뉴
   | 'disclosure'
   | 'forced'
-  | 'row';
+  | 'row'
+  // UI 개편 M18(DC-68·DC-71): 크기 글자 정수부, 홈 띠 순서
+  | 'format'
+  | 'home';
 
 export interface Finding {
   check: CheckId;

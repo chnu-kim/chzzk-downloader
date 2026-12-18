@@ -24,6 +24,11 @@
      * 시간이 지나면 실행되는 창(D9)은 이 신호로 "보인 시간"을 센다(DC-73)
      */
     kind?: string;
+    /**
+     * 설명(`aria-describedby`)으로 이을 본문 첫 블록 수(UI 개편 DC-67 67.4). 기본 1 = 본문 첫 문단 하나(질문·결과를 말하는 문장).
+     * D7은 2(이름 블록 + 비가역 문장). 본문의 첫 블록들은 목록·확인란·펼침·링크를 품지 않는 문단이어야 한다
+     */
+    describe?: 1 | 2;
     children?: Snippet;
   }
 
@@ -68,7 +73,8 @@
   import { enterMotion, isImeKey, leaveMotion, trapTab } from './focus';
   import { modalLayer } from './modalLayer';
 
-  let { open, title, primary, secondary, onclose, returnFocus, opener = 'user', kind, children }: DialogProps = $props();
+  let { open, title, primary, secondary, onclose, returnFocus, opener = 'user', kind, describe = 1, children }: DialogProps =
+    $props();
 
   const uid = $props.id();
   const titleId = `${uid}-title`;
@@ -81,6 +87,20 @@
   let scrimEl: HTMLElement | null = null;
   let held = false;
   let attached = false;
+
+  /**
+   * 본문 첫 `describe`개 블록에 id를 달고 대화상자의 `aria-describedby`로 잇는다(DC-67 67.4).
+   * 본문 전체(`.dialog-body`)를 잇지 않는 까닭: 목록·확인란이 함께 낭독되지 않게 질문·결과 문장만 읽힌다
+   */
+  function describedBy(el: HTMLElement) {
+    const ids = [...el.children].slice(0, describe).map((c, i) => {
+      if (!c.id) c.id = `${bodyId}-${i}`;
+      return c.id;
+    });
+    const dlg = el.closest('.dialog');
+    if (ids.length) dlg?.setAttribute('aria-describedby', ids.join(' '));
+    return () => dlg?.removeAttribute('aria-describedby');
+  }
 
   // 본문이 넘쳐 스크롤될 때만 키보드로 닿게 한다(axe scrollable-region-focusable)
   function scrollable(el: HTMLElement) {
@@ -199,17 +219,16 @@
   <div class="scrim" {@attach layer} onmousedown={(e) => e.target === e.currentTarget && e.preventDefault()}>
     <div
       class="dialog"
-      role="dialog"
+      role="alertdialog"
       aria-modal="true"
       aria-labelledby={titleId}
-      aria-describedby={children ? bodyId : undefined}
       tabindex="-1"
       data-focus-container
       bind:this={box}
       {onkeydown}
     >
       <h2 id={titleId}>{title}</h2>
-      {#if children}<div class="dialog-body" id={bodyId} {@attach scrollable}>{@render children()}</div>{/if}
+      {#if children}<div class="dialog-body" {@attach scrollable} {@attach describedBy}>{@render children()}</div>{/if}
       <div class="actions">
         {#if secondary}
           <Button

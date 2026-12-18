@@ -224,6 +224,14 @@ mod tests {
     }
 
     #[test]
+    fn windows_line_uses_gui_size_rules() {
+        // CLI Windows 출력도 GUI와 같은 함수(DC-68 (3) 영향 범위): 1000~1023 구간은 다음 단위 0.xx, 두 단계 자르기
+        let r = Reporter::new(false, SizeBase::Binary);
+        let line = r.line(&dl(500 * 1024 * 1024, Some(1000 * 1024 * 1024)));
+        assert!(line.contains("0.48GB / 0.97GB"), "{line}");
+    }
+
+    #[test]
     fn phase_transitions_print_once() {
         let mut r = Reporter::new(false, SizeBase::Decimal);
         let mut p = dl(0, None);

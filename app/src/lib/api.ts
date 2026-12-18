@@ -82,6 +82,8 @@ export const setNaverCookies = (nidAut: string, nidSes: string) =>
   call<SettingsDto>('set_naver_cookies', { nidAut, nidSes });
 export const clearNaverCookies = () => call<SettingsDto>('clear_naver_cookies');
 export const importLegacy = (dir: string | null) => call<LegacyImportDto | null>('import_legacy', { dir });
+/** 예전 설정 가져오기 알림의 [나중에](UI 개편 DC-71): 이번 실행·다음 실행 모두 다시 묻지 않는다 */
+export const answerLegacy = () => call<null>('answer_legacy');
 /**
  * 폴더 선택 창. `initial`이 있는 폴더가 아니면 셸이 기본 저장 폴더로 연다. `title`은 창 제목(묻기 창만 넘긴다, f5
  * DC-F5.6)이고 넘기지 않으면 인자에 싣지 않는다(설정·옛 설정 창은 지금과 같다)
@@ -111,6 +113,8 @@ export const fetchChat = (id: JobId, restart: boolean, onExisting: OnExisting) =
 export const pauseChat = (id: JobId) => call<void>('pause_chat', { id });
 export const clearFinished = () => call<void>('clear_finished');
 export const openOutput = (id: JobId) => call<void>('open_output', { id });
+/** 같은 이름 충돌 알림의 [열기](UI 개편 DC-70 70.1): `checkOutput`이 "있다"고 돌려준 기존 파일 경로만 셸이 연다 */
+export const openExistingOutput = (path: string) => call<void>('open_existing_output', { path });
 export const revealOutput = (id: JobId) => call<void>('reveal_output', { id });
 export const quit = () => call<void>('quit');
 export const authStatus = () => call<AuthStatusDto>('auth_status');

@@ -20,6 +20,7 @@ vi.mock('../../api', () => ({
   setNaverCookies: vi.fn(),
   clearNaverCookies: vi.fn(),
   importLegacy: vi.fn(),
+  answerLegacy: vi.fn(),
   pickFolder: vi.fn(),
   openAppFolder: vi.fn(),
   openWebPage: vi.fn(),
@@ -35,7 +36,8 @@ const { toasts } = await import('../../stores/toast.svelte');
 const { default: SettingsView } = await import('../../views/SettingsView.svelte');
 const { default: ViewSection } = await import('./ViewSection.svelte');
 const { default: AppBanners } = await import('../app/AppBanners.svelte');
-const { default: LegacyFound } = await import('./LegacyFound.svelte');
+const { default: LegacyNotice, resetLegacyNoticeForTest } = await import('../receive/LegacyNotice.svelte');
+const { announcer } = await import('../../stores/announce.svelte');
 
 const base: SettingsDto = {
   downloadFolder: null,
@@ -692,7 +694,7 @@ describe('설정: 네이버 로그인 정보', () => {
 
 const WARNING = '옛 파일에 평문 쿠키가 남아 있습니다'; // 가져오기가 돌려주는 경고 원문(데이터)
 
-describe('이전 버전 가져오기', () => {
+describe('예전 설정 가져오기(설정)', () => {
   it('폴더를 골라 가져오고 경고는 Notice로 남긴다', async () => {
     vi.mocked(api.pickFolder).mockResolvedValue('D:\\tools\\chzzk');
     vi.mocked(api.importLegacy).mockResolvedValue({
@@ -706,8 +708,26 @@ describe('이전 버전 가져오기', () => {
     await user.click(screen.getByRole('button', { name: t('settings.legacy.pick') }));
     expect(api.importLegacy).toHaveBeenCalledWith('D:\\tools\\chzzk');
     expect(await screen.findByText(WARNING)).toBeInTheDocument();
-    expect(await screen.findByText(t('settings.legacy.last', { path: 'D:\\tools\\chzzk' }))).toBeInTheDocument();
+    // 설명 줄 = 옛 라벨 문장 + 마지막 가져오기 경로(DC-71 71.4)
+    expect(
+      await screen.findByText(`${t('settings.legacy.body')} ${t('settings.legacy.last', { path: 'D:\\tools\\chzzk' })}`),
+    ).toBeInTheDocument();
     expect(toasts.items.map((t) => t.message)).toEqual([t('legacy.done')]);
+  });
+
+  // T71.4: 대상 명사 하나('예전 설정' 계열)·행 라벨은 명사구·설명 문장은 help 줄·고르기 컨트롤 0
+  it('절 제목·행 라벨·설명 줄(DC-71 71.3·71.4)', () => {
+    render(SettingsView);
+    expect(screen.getByRole('heading', { name: t('settings.legacy.title') })).toBeInTheDocument();
+    expect(t('settings.legacy.title')).toBe('예전 설정');
+    for (const k of ['settings.legacy.title', 'settings.legacy.label', 'settings.legacy.body', 'dialog.legacy.title', 'legacy.notFound'] as const) {
+      expect(t(k)).not.toContain('이전 버전');
+    }
+    expect(t('settings.legacy.label')).not.toMatch(/[요다]\.$/);
+    const label = screen.getByText(t('settings.legacy.label'));
+    const row = label.closest('.row')!;
+    expect(within(row as HTMLElement).getByText(t('settings.legacy.body'))).toHaveClass('row-help');
+    expect(row.querySelectorAll('input[type="checkbox"], [role="checkbox"], [role="switch"]')).toHaveLength(0);
   });
 
   it('찾지 못하면 알린다', async () => {
@@ -720,65 +740,111 @@ describe('이전 버전 가져오기', () => {
   });
 });
 
-describe('D3: 첫 실행에 이전 설정을 찾음', () => {
-  it('가져오기는 후보를 적용하고, 경고는 설정 화면에 남는다', async () => {
-    settings.info = { ...info, legacyCandidate: { dir: '/old', recentCount: 3, hasCookies: true, cookiesOff: false } };
-    vi.mocked(api.importLegacy).mockResolvedValue({ recentCount: 3, hasCookies: true, warnings: ['경고'] });
-    vi.mocked(api.getSettings).mockResolvedValue({ ...base });
-    const user = userEvent.setup();
-    render(LegacyFound);
-    const dialog = await screen.findByRole('dialog', { name: t('dialog.legacy.title') });
-    expect(within(dialog).getByText(t('dialog.legacy.body'))).toBeInTheDocument();
-    // 가져올 것은 `ul`의 항목 키로 나뉜다(문장 조각을 이어 붙이지 않는다)
-    expect(within(dialog).getAllByRole('listitem').map((li) => li.textContent?.trim())).toEqual([
+// UI 개편 DC-71: 옛 D3 대화상자 → 홈 안 알림(T71.1·T71.2)
+describe('예전 설정 가져오기 알림(홈, DC-71)', () => {
+  const cand = (o: Partial<NonNullable<AppInfo['legacyCandidate']>> = {}) => ({
+    dir: '/old',
+    recentCount: 3,
+    hasCookies: true,
+    cookiesOff: false,
+    ...o,
+  });
+  const notice = () => document.querySelector<HTMLElement>('.legacy-notice');
+  beforeEach(() => resetLegacyNoticeForTest());
+
+  it('모달이 아닌 info 알림 하나: 글자 요소 role 0·단추 둘(secondary sm)·✕ 0·포커스 그대로, 제목만 한 번 낭독', async () => {
+    const say = vi.spyOn(announcer, 'say');
+    settings.info = { ...info, legacyCandidate: cand() };
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    outside.focus();
+    render(LegacyNotice);
+    const n = notice()!;
+    expect(n).not.toBeNull();
+    expect(document.querySelector('[aria-modal="true"]')).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(n.querySelectorAll('.notice.notice-inline.tone-info')).toHaveLength(1);
+    expect(n.querySelectorAll('[role]:not(ul):not(li)')).toHaveLength(0);
+    expect(n.querySelectorAll('[role="alert"], [role="status"]')).toHaveLength(0);
+    const buttons = within(n).getAllByRole('button');
+    expect(buttons.map((b) => b.textContent?.trim())).toEqual([t('dialog.legacy.import'), t('common.later')]);
+    for (const b of buttons) {
+      // secondary = 채움(btn-primary)·ghost가 아닌 기본 단추
+      expect(b).not.toHaveClass('btn-primary');
+      expect(b).not.toHaveClass('btn-ghost');
+      expect(b).toHaveClass('btn-sm');
+    }
+    expect(within(n).queryByRole('button', { name: t('common.close') })).toBeNull();
+    expect(document.activeElement).toBe(outside);
+    // 내용은 옛 D3 그대로: 본문 한 문장 + 항목 키 목록
+    expect(within(n).getByText(t('dialog.legacy.body'))).toBeInTheDocument();
+    expect(within(n).getAllByRole('listitem').map((li) => li.textContent?.trim())).toEqual([
       t('dialog.legacy.item.folder'),
       t('dialog.legacy.item.recent', { n: 3 }),
       t('dialog.legacy.item.cookies'),
     ]);
-    // 오른쪽(primary, 첫 포커스)이 안전한 [나중에], 왼쪽(secondary)이 실행 쪽 [가져오기]
-    await waitFor(() => expect(within(dialog).getByRole('button', { name: t('common.later') })).toHaveFocus());
-    expect(within(dialog).getAllByRole('button').map((b) => b.textContent?.trim())).toEqual([t('dialog.legacy.import'), t('common.later')]);
-    expect(api.importLegacy).not.toHaveBeenCalled();
-    await user.click(within(dialog).getByRole('button', { name: t('dialog.legacy.import') }));
-    expect(api.importLegacy).toHaveBeenCalledWith(null);
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(settings.legacyWarnings).toEqual(['경고']);
+    expect(say.mock.calls.map((c) => c[0])).toEqual([t('dialog.legacy.title')]);
+    outside.remove();
   });
 
-  it('옛 쿠키가 꺼진 채 들어오면 안내 한 줄, 아니면 없다', async () => {
-    settings.info = { ...info, legacyCandidate: { dir: '/old', recentCount: 3, hasCookies: true, cookiesOff: true } };
-    const view = render(LegacyFound);
-    expect(await screen.findByText(t('dialog.legacy.cookiesOff.help'))).toBeInTheDocument();
-    view.unmount();
-    settings.info = { ...info, legacyCandidate: { dir: '/old', recentCount: 3, hasCookies: true, cookiesOff: false } };
-    render(LegacyFound);
-    await screen.findByRole('dialog');
-    expect(screen.queryByText(t('dialog.legacy.cookiesOff.help'))).toBeNull();
-  });
-
-  it('나중에는 아무것도 바꾸지 않고 닫는다', async () => {
-    settings.info = { ...info, legacyCandidate: { dir: '/old', recentCount: 1, hasCookies: false, cookiesOff: false } };
+  it('[가져오기]: importLegacy(null) 1회(두 번 눌러도)·토스트 1·알림 0·사라질 때 포커스는 주소 칸, 경고는 설정에 남는다', async () => {
+    settings.info = { ...info, legacyCandidate: cand() };
+    let resolve!: (v: unknown) => void;
+    vi.mocked(api.importLegacy).mockReturnValue(new Promise((r) => (resolve = r)) as never);
+    vi.mocked(api.getSettings).mockResolvedValue({ ...base });
+    const urlField = document.createElement('input');
+    document.body.append(urlField);
+    ui.urlTarget = { focus: () => urlField.focus() } as typeof ui.urlTarget;
     const user = userEvent.setup();
-    render(LegacyFound);
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getAllByRole('listitem').map((li) => li.textContent?.trim())).toEqual([
+    render(LegacyNotice);
+    const btn = within(notice()!).getByRole('button', { name: t('dialog.legacy.import') });
+    await user.click(btn);
+    await user.click(btn);
+    resolve({ recentCount: 3, hasCookies: true, warnings: ['경고'] });
+    await waitFor(() => expect(notice()).toBeNull());
+    await waitFor(() => expect(toasts.items.map((x) => x.message)).toEqual([t('legacy.done')]));
+    expect(api.importLegacy).toHaveBeenCalledTimes(1);
+    expect(api.importLegacy).toHaveBeenCalledWith(null);
+    expect(settings.legacyWarnings).toEqual(['경고']);
+    await waitFor(() => expect(urlField).toHaveFocus());
+    ui.urlTarget = null;
+    urlField.remove();
+  });
+
+  it('[나중에]: 가져오지 않고 셸 표식을 지운다(answerLegacy 1회)·알림 0', async () => {
+    settings.info = { ...info, legacyCandidate: cand({ recentCount: 1, hasCookies: false }) };
+    vi.mocked(api.answerLegacy).mockResolvedValue(null);
+    const user = userEvent.setup();
+    render(LegacyNotice);
+    expect(within(notice()!).getAllByRole('listitem').map((li) => li.textContent?.trim())).toEqual([
       t('dialog.legacy.item.folder'),
       t('dialog.legacy.item.recent', { n: 1 }),
     ]);
-    await user.click(within(dialog).getByRole('button', { name: t('common.later') }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await user.click(within(notice()!).getByRole('button', { name: t('common.later') }));
+    await waitFor(() => expect(notice()).toBeNull());
     expect(api.importLegacy).not.toHaveBeenCalled();
+    expect(api.answerLegacy).toHaveBeenCalledTimes(1);
+    expect(settings.legacyPromptDone).toBe(true);
   });
 
-  it('Esc는 onclose(나중에)만 하고 가져오지 않는다', async () => {
-    settings.info = { ...info, legacyCandidate: { dir: '/old', recentCount: 1, hasCookies: false, cookiesOff: false } };
-    const user = userEvent.setup();
-    render(LegacyFound);
-    await screen.findByRole('dialog');
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(api.importLegacy).not.toHaveBeenCalled();
-    expect(settings.legacyPromptDone).toBe(true);
+  it('옛 쿠키가 꺼진 채 들어오면 안내 한 줄, 아니면 없다', async () => {
+    settings.info = { ...info, legacyCandidate: cand({ cookiesOff: true }) };
+    const view = render(LegacyNotice);
+    expect(screen.getByText(t('dialog.legacy.cookiesOff.help'))).toBeInTheDocument();
+    view.unmount();
+    settings.info = { ...info, legacyCandidate: cand() };
+    render(LegacyNotice);
+    expect(notice()).not.toBeNull();
+    expect(screen.queryByText(t('dialog.legacy.cookiesOff.help'))).toBeNull();
+  });
+
+  it('다시 그려져도(홈 ↔ 설정 왕복) 낭독은 실행 하나에 한 번', async () => {
+    const say = vi.spyOn(announcer, 'say');
+    settings.info = { ...info, legacyCandidate: cand() };
+    render(LegacyNotice).unmount();
+    render(LegacyNotice);
+    expect(notice()).not.toBeNull();
+    expect(say.mock.calls.filter((c) => c[0] === t('dialog.legacy.title'))).toHaveLength(1);
   });
 });
 

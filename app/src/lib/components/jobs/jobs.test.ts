@@ -420,7 +420,7 @@ describe('취소(D2): .part가 있으면 크기와 무관하게 묻는다', () =
     const empty = screen.getByRole('article', { name: jobRowName('빈 것') });
     await user.click(within(empty).getByRole('button', { name: t('a11y.cancelJob', { title: '빈 것' }) }));
     expect(api.removeJob).toHaveBeenLastCalledWith(1);
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
 
     const some = screen.getByRole('article', { name: jobRowName('한 바이트') });
     const danger = within(some).getByRole('button', { name: t('a11y.cancelJob', { title: '한 바이트' }) });
@@ -429,7 +429,7 @@ describe('취소(D2): .part가 있으면 크기와 무관하게 묻는다', () =
     // 취소는 글자뿐이다(x 아이콘 없음, foundations §9.1)
     expect(danger.querySelector('svg, .icon')).toBeNull();
     await user.click(danger);
-    const dialog = await screen.findByRole('dialog', { name: t('dialog.cancel.title', { title: '한 바이트' }) });
+    const dialog = await screen.findByRole('alertdialog', { name: t('dialog.cancel.title', { title: '한 바이트' }) });
     expect(within(dialog).getByText(t('dialog.cancel.body', { size: '1B' }))).toBeInTheDocument();
     // 버튼 순서는 [실행(danger)][안전(primary)]. 멈춘 작업이라 안전 쪽은 [그대로 두기](받는 중이면 [계속 받기])
     expect(within(dialog).getAllByRole('button').map((b) => b.textContent?.trim())).toEqual([
@@ -444,9 +444,9 @@ describe('취소(D2): .part가 있으면 크기와 무관하게 묻는다', () =
 
     // Esc는 닫기만 한다(아무것도 지우지 않는다)
     await user.click(danger);
-    await screen.findByRole('dialog', { name: t('dialog.cancel.title', { title: '한 바이트' }) });
+    await screen.findByRole('alertdialog', { name: t('dialog.cancel.title', { title: '한 바이트' }) });
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(api.removeJob).toHaveBeenCalledTimes(2);
 
     await user.click(danger);
@@ -547,7 +547,7 @@ describe('지우기와 되돌리기(지연 삭제)', () => {
     };
     const before = order();
     await user.click(screen.getByRole('button', { name: t('list.clearFinished') }));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(order()).toEqual(['영상 4']);
     expect(toasts.items.map((i) => i.message)).toEqual([t('toast.removedMany', { n: 3 })]);
     toasts.runAction(toasts.items[0].id);
@@ -590,10 +590,18 @@ describe('건너뜀 행의 [덮어쓰고 받기…](D7)', () => {
     expect(within(item).getByText(t('job.status.skipped'))).toBeInTheDocument();
     expect(within(item).getByText(t('job.skipped.body'))).toBeInTheDocument();
     await user.click(within(item).getByRole('button', { name: t('action.overwriteAndDownload') }));
-    const dialog = await screen.findByRole('dialog', { name: t('dialog.overwrite.title', { name: '내 영상.mp4' }) });
+    const dialog = await screen.findByRole('alertdialog', { name: t('dialog.overwrite.title') });
+    // T70.1: 제목에 이름 없음, 본문 첫 블록 = 이름 전체(말줄임 0), 둘째 = 비가역 문장, 설명은 두 블록, 크기·날짜·경로 글자 0
+    const h2 = dialog.querySelector('h2')!;
+    expect(h2.textContent).toBe(t('dialog.overwrite.title'));
+    expect(h2.textContent).not.toContain('내 영상');
+    const blocks = [...dialog.querySelector('.dialog-body')!.children];
+    expect(blocks.map((b) => b.textContent)).toEqual(['내 영상.mp4', t('dialog.overwrite.body')]);
+    expect(dialog.getAttribute('aria-describedby')?.split(' ')).toEqual(blocks.map((b) => b.id));
+    expect(dialog.querySelector('.dialog-body')!.textContent).not.toMatch(/\/v\/|\d(B|KB|MB|GB)\b|\d{4}[.-]/);
     expect(api.resumeJob).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole('button', { name: t('dialog.cancel.keepPaused') }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(api.resumeJob).not.toHaveBeenCalled();
 
     await user.click(within(item).getByRole('button', { name: t('action.overwriteAndDownload') }));
@@ -1019,7 +1027,7 @@ describe('키보드', () => {
       render(JobList);
       const a = screen.getByRole('article', { name: jobRowName('영상 1') });
       await user.click(within(a).getByRole('button', { name: t('a11y.cancelJob', { title: '영상 1' }) }));
-      const dialog = await screen.findByRole('dialog');
+      const dialog = await screen.findByRole('alertdialog');
       const keep = within(dialog).getByRole('button', { name: t('dialog.cancel.keepRunning') });
       await waitFor(() => expect(keep).toHaveFocus());
       // 그룹이 바뀌어 연 버튼 노드가 사라져도 대화상자의 포커스를 빼앗지 않는다
@@ -1066,9 +1074,25 @@ describe('막힌 작업(A5)', () => {
     render(JobList);
     const item = screen.getByRole('article', { name: jobRowName('받는 중') });
     await user.click(within(item).getByRole('button', { name: t('a11y.cancelJob', { title: '받는 중' }) }));
-    const dialog = await screen.findByRole('dialog', { name: t('dialog.cancel.title', { title: '받는 중' }) });
+    const dialog = await screen.findByRole('alertdialog', { name: t('dialog.cancel.title', { title: '받는 중' }) });
     expect(within(dialog).getByRole('button', { name: t('dialog.cancel.keepRunning') })).toHaveClass('btn-primary');
     expect(within(dialog).queryByRole('button', { name: t('dialog.cancel.keepPaused') })).toBeNull();
+  });
+
+  it('D2 제목에는 작업 제목이 없고 본문 첫 블록이 제목 그대로다(T70.3, C-70-2)', async () => {
+    const long = '아주 긴 방송 제목 '.repeat(20).trim();
+    await load([job(1, { status: 'running', progress: prog({ bytes: 5 }), title: long })]);
+    const user = userEvent.setup();
+    render(JobList);
+    await user.click(screen.getByRole('button', { name: t('a11y.cancelJob', { title: long }) }));
+    const d2 = await screen.findByRole('alertdialog', { name: t('dialog.cancel.title') });
+    expect(d2.querySelector('h2')?.textContent).toBe(t('dialog.cancel.title'));
+    const first = d2.querySelector('.dialog-body > :first-child') as HTMLElement;
+    expect(first.textContent).toBe(long);
+    expect(first).toHaveClass('target'); // 자르지 않고 감김(overflow-wrap: anywhere, 하네스 x-d7-long-name이 화면에서 본다)
+    // 설명은 이름 블록 + 본문 문단 두 블록(DC-67 67.4)
+    expect(d2.getAttribute('aria-describedby')?.split(' ')).toHaveLength(2);
+    expect(d2).toHaveAccessibleDescription(expect.stringMatching(new RegExp(`^${long} `)));
   });
 
   it('다른 채널의 멈춘 작업은 안내만 있고 이어받기 버튼이 없다', async () => {
@@ -1183,8 +1207,11 @@ describe('생방송 행(ADR-0025)', () => {
     expect(within(row).queryByRole('button', { name: t('action.pause') })).toBeNull();
     await user.click(within(row).getByRole('button', { name: t('action.stopRecording') }));
     // 되돌릴 수 없어 D8로 먼저 묻는다(저장만 하므로 지우는 동작이 아니다 = danger 없음)
-    const dialog = await screen.findByRole('dialog', { name: t('dialog.stopLive.title', { title: '오늘 방송' }) });
+    const dialog = await screen.findByRole('alertdialog', { name: t('dialog.stopLive.title', { title: '오늘 방송' }) });
     expect(within(dialog).getByText(t('dialog.stopLive.body', { size: '3.65GB' }))).toBeInTheDocument();
+    // 제목에 작업 제목이 없고 본문 첫 블록이 작업 제목이다(T70.3, C-70-2)
+    expect(dialog.querySelector('h2')?.textContent).toBe(t('dialog.stopLive.title'));
+    expect(dialog.querySelector('.dialog-body > :first-child')?.textContent).toBe('오늘 방송');
     const buttons = within(dialog).getAllByRole('button');
     expect(buttons.map((b) => b.textContent?.trim())).toEqual([t('action.stopRecording'), t('dialog.cancel.keepRunning')]);
     await waitFor(() => expect(buttons[1]).toHaveFocus());
@@ -1193,7 +1220,7 @@ describe('생방송 행(ADR-0025)', () => {
     await user.click(buttons[1]);
     expect(api.stopJob).not.toHaveBeenCalled();
     await user.click(within(row).getByRole('button', { name: t('action.stopRecording') }));
-    const again = await screen.findByRole('dialog', { name: t('dialog.stopLive.title', { title: '오늘 방송' }) });
+    const again = await screen.findByRole('alertdialog', { name: t('dialog.stopLive.title', { title: '오늘 방송' }) });
     await user.click(within(again).getByRole('button', { name: t('action.stopRecording') }));
     expect(api.stopJob).toHaveBeenCalledTimes(1);
     expect(api.stopJob).toHaveBeenCalledWith(1);
@@ -1207,11 +1234,11 @@ describe('생방송 행(ADR-0025)', () => {
     const first = render(JobList);
     const row = screen.getByRole('article', { name: jobRowName('오늘 방송') });
     await user.click(within(row).getByRole('button', { name: t('action.stopRecording') }));
-    await screen.findByRole('dialog', { name: t('dialog.stopLive.title', { title: '오늘 방송' }) });
+    await screen.findByRole('alertdialog', { name: t('dialog.stopLive.title', { title: '오늘 방송' }) });
     first.unmount();
     render(JobList);
     await tick();
-    expect(screen.queryByRole('dialog', { name: t('dialog.stopLive.title', { title: '오늘 방송' }) })).toBeNull();
+    expect(screen.queryByRole('alertdialog', { name: t('dialog.stopLive.title', { title: '오늘 방송' }) })).toBeNull();
     expect(api.stopJob).not.toHaveBeenCalled();
   });
 
@@ -1219,7 +1246,7 @@ describe('생방송 행(ADR-0025)', () => {
     async function openD8(user: ReturnType<typeof userEvent.setup>) {
       const row = screen.getByRole('article', { name: jobRowName('오늘 방송') });
       await user.click(within(row).getByRole('button', { name: t('action.stopRecording') }));
-      await screen.findByRole('dialog', { name: t('dialog.stopLive.title', { title: '오늘 방송' }) });
+      await screen.findByRole('alertdialog', { name: t('dialog.stopLive.title', { title: '오늘 방송' }) });
     }
 
     it('D8을 연 사이 방송이 끝나 닫히면 포커스는 그 녹화의 행으로', async () => {
@@ -1228,7 +1255,7 @@ describe('생방송 행(ADR-0025)', () => {
       render(JobList);
       await openD8(user);
       send({ type: 'status', job: liveJob({ status: 'completed', progress: null }) });
-      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
       await waitFor(() => expect(screen.getByRole('article', { name: jobRowName('오늘 방송') })).toHaveFocus());
       expect(api.stopJob).not.toHaveBeenCalled();
     });
@@ -1240,9 +1267,9 @@ describe('생방송 행(ADR-0025)', () => {
       (document.activeElement as HTMLElement | null)?.blur();
       // fireEvent.click은 포커스를 옮기지 않는다(WKWebView의 마우스 클릭과 같다)
       await fireEvent.click(within(row).getByRole('button', { name: t('action.stopRecording') }));
-      await screen.findByRole('dialog', { name: t('dialog.stopLive.title', { title: '오늘 방송' }) });
+      await screen.findByRole('alertdialog', { name: t('dialog.stopLive.title', { title: '오늘 방송' }) });
       send({ type: 'status', job: liveJob({ status: 'completed', progress: null }) });
-      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
       await waitFor(() => expect(screen.getByRole('article', { name: jobRowName('오늘 방송') })).toHaveFocus());
     });
 
@@ -1252,7 +1279,7 @@ describe('생방송 행(ADR-0025)', () => {
       render(JobList);
       await openD8(user);
       send({ type: 'removed', id: 1 });
-      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
       await waitFor(() => expect(screen.getByRole('article', { name: jobRowName('영상 2') })).toHaveFocus());
     });
 
@@ -1262,7 +1289,7 @@ describe('생방송 행(ADR-0025)', () => {
       render(JobList);
       await openD8(user);
       send({ type: 'removed', id: 1 });
-      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
       await waitFor(() => expect(screen.getByRole('heading', { name: t('list.title') })).toHaveFocus());
     });
 
@@ -1271,9 +1298,9 @@ describe('생방송 행(ADR-0025)', () => {
       await load([liveJob()]);
       render(JobList);
       await openD8(user);
-      const dialog = screen.getByRole('dialog');
+      const dialog = screen.getByRole('alertdialog');
       await user.click(within(dialog).getByRole('button', { name: t('dialog.cancel.keepRunning') }));
-      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
       expect(screen.getByRole('button', { name: t('action.stopRecording') })).toHaveFocus();
     });
   });
@@ -1285,13 +1312,43 @@ describe('생방송 행(ADR-0025)', () => {
     expect(row.querySelector('.job-status')?.textContent).toBe(keepSepWithPrev(`녹화 중 · 1시간 2분 · 3.65GB · ${t('job.live.gaps', { n: 2 })}`));
   });
 
+  // UI 개편 DC-69 69.1(T69.2): 받은 바이트 > 0인 녹화 행의 [녹화 마치기]는 ⋯ 밖·[취소]와 같은 동작 줄·[취소]보다 앞.
+  // D2는 두 단추([취소하고 지우기] danger + [계속 받기] 채움), 셋째 단추 없음
+  it('녹화 행: [녹화 마치기]가 ⋯ 밖에서 [취소]보다 앞, D2는 단추 둘(실행 danger)', async () => {
+    const user = userEvent.setup();
+    await load([liveJob()]);
+    render(JobList);
+    const row = screen.getByRole('article', { name: jobRowName('오늘 방송') });
+    const stop = within(row).getByRole('button', { name: t('action.stopRecording') });
+    const cancel = within(row).getByRole('button', { name: t('a11y.cancelJob', { title: '오늘 방송' }) });
+    expect(stop.closest('[role="menu"]')).toBeNull();
+    expect(stop.closest('.job-actions')).toBe(cancel.closest('.job-actions'));
+    expect(stop.compareDocumentPosition(cancel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.click(cancel);
+    const dialog = await screen.findByRole('alertdialog', { name: t('dialog.cancel.title', { title: '오늘 방송' }) });
+    const buttons = within(dialog).getAllByRole('button');
+    expect(buttons.map((b) => b.textContent?.trim())).toEqual([t('dialog.cancel.confirm'), t('dialog.cancel.keepRunning')]);
+    expect(buttons[0]).toHaveClass('tone-danger');
+    expect(buttons[1]).toHaveClass('btn-primary');
+  });
+
+  it('받은 바이트 0인 녹화의 [녹화 마치기]는 확인 없이 바로 마친다', async () => {
+    const user = userEvent.setup();
+    await load([liveJob({ progress: liveProg({ bytes: 0 }) })]);
+    render(JobList);
+    const row = screen.getByRole('article', { name: jobRowName('오늘 방송') });
+    await user.click(within(row).getByRole('button', { name: t('action.stopRecording') }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(api.stopJob).toHaveBeenCalledWith(1);
+  });
+
   it('녹화 중 [취소]는 녹화한 부분이 지워진다고 묻는다(안전한 쪽은 [계속 받기])', async () => {
     const user = userEvent.setup();
     await load([liveJob()]);
     render(JobList);
     const row = screen.getByRole('article', { name: jobRowName('오늘 방송') });
     await user.click(within(row).getByRole('button', { name: t('a11y.cancelJob', { title: '오늘 방송' }) }));
-    const dialog = await screen.findByRole('dialog', { name: t('dialog.cancel.title', { title: '오늘 방송' }) });
+    const dialog = await screen.findByRole('alertdialog', { name: t('dialog.cancel.title', { title: '오늘 방송' }) });
     expect(within(dialog).getByText(t('dialog.cancel.live.body', { size: '3.65GB' }))).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: t('dialog.cancel.keepRunning') }));
     expect(api.removeJob).not.toHaveBeenCalled();

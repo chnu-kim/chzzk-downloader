@@ -67,7 +67,7 @@ test('받는 중이면 확인(D5) 뒤 설치한다', async ({ app }) => {
   const { page } = app;
   await app.open({ auth: signedIn, update: { available, running: 1 } });
   await page.getByRole('button', { name: t('update.install') }).click();
-  const dialog = page.getByRole('dialog', { name: t('dialog.update.title') });
+  const dialog = page.getByRole('alertdialog', { name: t('dialog.update.title') });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText(t('dialog.update.body', { n: 1 }))).toBeVisible();
   // 안전한 쪽([나중에])이 오른쪽 끝·첫 포커스다
@@ -77,6 +77,16 @@ test('받는 중이면 확인(D5) 뒤 설치한다', async ({ app }) => {
   await dialog.getByRole('button', { name: t('dialog.update.confirm') }).click();
   await expect(page.locator('.notice-banner').getByText(t('update.installing'))).toBeVisible();
   expect(await app.args('update_install')).toEqual([{ confirmPause: false }, { confirmPause: true }]);
+});
+
+// UI 개편 DC-72 ②(T72.3): 받는 작업이 없으면 D5 없이 바로 받고 설치한다
+test('받는 작업이 없으면 확인(D5) 없이 설치한다', async ({ app }) => {
+  const { page } = app;
+  await app.open({ auth: signedIn, update: { available } });
+  await page.getByRole('button', { name: t('update.install') }).click();
+  await expect(page.locator('.notice-banner').getByText(t('update.installing'))).toBeVisible();
+  await expect(page.getByRole('alertdialog', { name: t('dialog.update.title') })).toHaveCount(0);
+  expect(await app.args('update_install')).toEqual([{ confirmPause: false }]);
 });
 
 test('설치에 실패하면 토스트가 아니라 배너로 알리고, [다시 시도]가 있다', async ({ app }) => {

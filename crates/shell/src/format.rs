@@ -10,16 +10,18 @@ use crate::dto::OsDto;
 /// 숫자와 단위 사이 띄움(D48). 뒤집으려면 이 상수 하나를 바꾼다.
 pub const UNIT_GAP: &str = "";
 
-/// Windows 내림 여부는 실기 확인 전이다(content §16-2 [미확인]). TS `WINDOWS_ROUNDING`과 같다.
-pub const WINDOWS_ROUNDING: Rounding = Rounding::Round;
+/// Windows(1024 진법) 표기 방식(DC-68 (3), ADR-0006 개정 2026-12-19): 이름은 두되 뜻은 **탐색기식 두 단계 자르기**다.
+/// 한 단위 아래로 먼저 정수 자르기 → 그 몫을 base로 나눠 표시 자리에서 내림:
+/// `floor(floor(v / base^(k−1)) × 10^d / base)`(k ≥ 1). TS `WINDOWS_ROUNDING`과 같다. 1000 진법(macOS·Linux)은 반올림이다.
+pub const WINDOWS_ROUNDING: Rounding = Rounding::TwoStepFloor;
 
 /// 정수 나눗셈의 반올림 방식.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rounding {
-    /// 0.5 올림
+    /// 0.5 올림(1000 진법)
     Round,
-    /// 내림
-    Floor,
+    /// 탐색기식 두 단계 자르기(1024 진법, Windows)
+    TwoStepFloor,
 }
 
 /// 바이트 진법. Windows 1024, 그 밖 1000.
@@ -69,13 +71,8 @@ const SPOKEN: [&str; 5] = [
     "테라바이트",
 ];
 const MAX_UNIT: usize = LABELS.len() - 1;
-
-fn divide(num: u128, den: u128, mode: Rounding) -> u128 {
-    match mode {
-        Rounding::Floor => num / den,
-        Rounding::Round => (2 * num + den) / (2 * den),
-    }
-}
+/// 정수부 상한(DC-68 (2)): 표시 값이 이것 이상이면 다음 단위로 올린다(마지막 단위 TB는 그대로).
+const INT_LIMIT: u128 = 1000;
 
 fn pow_of(base: SizeBase, k: usize) -> u128 {
     base.value().pow(k as u32)
@@ -89,6 +86,27 @@ fn unit_of(v: u128, base: SizeBase) -> usize {
     k
 }
 
+/// 단위 k(≥ 1)에서 소수 d자리까지 정수로 든 표시 값(`12.34` → 1234).
+fn scaled(v: u128, k: usize, d: u32, base: SizeBase) -> u128 {
+    let ten = 10u128.pow(d);
+    match base.rounding() {
+        Rounding::Round => {
+            let den = pow_of(base, k);
+            (2 * v * ten + den) / (2 * den)
+        }
+        Rounding::TwoStepFloor => v / pow_of(base, k - 1) * ten / base.value(),
+    }
+}
+
+/// 단위 k에서 표시 값의 정수부(소수 1자리로 잰다). k = 0은 바이트 그대로.
+fn int_part(v: u128, k: usize, base: SizeBase) -> u128 {
+    if k == 0 {
+        v
+    } else {
+        scaled(v, k, 1, base) / 10
+    }
+}
+
 fn with_decimals(r: u128, d: u32) -> String {
     if d == 0 {
         return r.to_string();
@@ -97,58 +115,74 @@ fn with_decimals(r: u128, d: u32) -> String {
     format!("{}.{:0width$}", r / unit, r % unit, width = d as usize)
 }
 
-/// 완료된 크기: 유효숫자 3자리(7.82GB, 22.9KB, 123KB, 999B). 반올림이 한 단위에 닿으면 다음 단위로 올린다.
+/// 완료된 크기: 유효숫자 3자리(7.82GB, 22.9KB, 123KB, 999B). 표시 정수부가 1000 이상이면 다음 단위로 올린다
+/// (999.5KB → 1.00MB, 1024 진법 1000~1023 → `0.xx`).
 pub fn format_file_size(bytes: u64, base: SizeBase) -> String {
     let v = bytes as u128;
     let mut k = unit_of(v, base);
-    if k == 0 {
-        return format!("{v}{UNIT_GAP}B");
-    }
-    let mode = base.rounding();
     loop {
-        let div = pow_of(base, k);
-        let mut text = String::new();
-        let mut carried = false;
+        if k == 0 {
+            if v < INT_LIMIT {
+                return format!("{v}{UNIT_GAP}B");
+            }
+            k = 1;
+            continue;
+        }
+        // 소수 2자리(10 미만) → 1자리(100 미만) → 0자리 순으로 3자리에 맞는 첫 표기를 고른다
+        let mut text = None;
         for d in [2u32, 1, 0] {
-            let r = divide(v * 10u128.pow(d), div, mode);
-            if d == 0 && r >= base.value() && k < MAX_UNIT {
-                carried = true;
+            let r = scaled(v, k, d, base);
+            if r < 1000 {
+                text = Some(with_decimals(r, d));
                 break;
             }
-            if r < 1000 || d == 0 {
-                text = with_decimals(r, d);
-                break;
+            if d == 0 && (r < INT_LIMIT || k == MAX_UNIT) {
+                text = Some(with_decimals(r, 0));
             }
         }
-        if !carried {
-            return format!("{text}{UNIT_GAP}{}", LABELS[k]);
+        match text {
+            Some(t) => return format!("{t}{UNIT_GAP}{}", LABELS[k]),
+            None => k += 1,
         }
-        k += 1;
     }
 }
 
-/// 소수 1자리 고정 표기의 단위 번호: 반올림 결과가 한 단위에 닿으면 올린다.
+/// 소수 1자리 고정 표기의 단위 번호: 표시 정수부가 1000 이상이면 올린다.
 fn fixed_unit(v: u128, base: SizeBase) -> usize {
     let mut k = unit_of(v, base);
-    let mode = base.rounding();
-    while k > 0 && k < MAX_UNIT && divide(v * 10, pow_of(base, k), mode) >= base.value() * 10 {
+    while k < MAX_UNIT && int_part(v, k, base) >= INT_LIMIT {
         k += 1;
     }
     k
 }
 
-fn fixed1(v: u128, k: usize, base: SizeBase) -> String {
+/// 소수 자릿수: 단위를 정한 값의 정수부가 0이면 2자리(1024 진법에서 올라간 `0.xx`), 아니면 1자리(DC-68 (2)).
+fn fixed_decimals(basis: u128, k: usize, base: SizeBase) -> u32 {
+    if k > 0 && int_part(basis, k, base) == 0 {
+        2
+    } else {
+        1
+    }
+}
+
+/// 단위 k·소수 d자리 표기. `gap`은 숫자와 단위 사이(화면 `UNIT_GAP`, 낭독은 붙여 쓴다).
+fn fixed_text(v: u128, k: usize, d: u32, base: SizeBase, labels: &[&str; 5], gap: &str) -> String {
     if k == 0 {
-        return format!("{v}{UNIT_GAP}B");
+        return format!("{v}{gap}{}", labels[0]);
     }
     format!(
-        "{}{UNIT_GAP}{}",
-        with_decimals(divide(v * 10, pow_of(base, k), base.rounding()), 1),
-        LABELS[k]
+        "{}{gap}{}",
+        with_decimals(scaled(v, k, d, base), d),
+        labels[k]
     )
 }
 
-/// 진행 "받은 양 / 전체": 같은 단위로 소수 1자리. 전체를 모르면 받은 양의 단위.
+fn fixed1(v: u128, base: SizeBase) -> String {
+    let k = fixed_unit(v, base);
+    fixed_text(v, k, fixed_decimals(v, k, base), base, &LABELS, UNIT_GAP)
+}
+
+/// 진행 "받은 양 / 전체": 같은 단위로 소수 1자리(단위를 정한 값의 정수부가 0이면 둘 다 2자리). 전체를 모르면 받은 양의 단위.
 pub fn format_progress_size(
     received: u64,
     total: Option<u64>,
@@ -161,19 +195,21 @@ pub fn format_progress_size(
         _ => r,
     };
     let k = fixed_unit(basis, base);
-    (fixed1(r, k, base), t.map(|t| fixed1(t, k, base)))
+    let d = fixed_decimals(basis, k, base);
+    (
+        fixed_text(r, k, d, base, &LABELS, UNIT_GAP),
+        t.map(|t| fixed_text(t, k, d, base, &LABELS, UNIT_GAP)),
+    )
 }
 
 /// 예상 크기: `약 7.8GB`
 pub fn format_estimate(bytes: u64, base: SizeBase) -> String {
-    let v = bytes as u128;
-    format!("약 {}", fixed1(v, fixed_unit(v, base), base))
+    format!("약 {}", fixed1(bytes as u128, base))
 }
 
 /// 속도: `12.4MB/s`
 pub fn format_speed(bytes_per_sec: u64, base: SizeBase) -> String {
-    let v = bytes_per_sec as u128;
-    format!("{}/s", fixed1(v, fixed_unit(v, base), base))
+    format!("{}/s", fixed1(bytes_per_sec as u128, base))
 }
 
 /// 퍼센트: 정수 내림, 완료 전 0~99.
@@ -192,14 +228,7 @@ pub fn format_percent(received: u64, total: u64, complete: bool) -> String {
 pub fn format_spoken_size(bytes: u64, base: SizeBase) -> String {
     let v = bytes as u128;
     let k = fixed_unit(v, base);
-    if k == 0 {
-        return format!("{v}{}", SPOKEN[0]);
-    }
-    format!(
-        "{}{}",
-        with_decimals(divide(v * 10, pow_of(base, k), base.rounding()), 1),
-        SPOKEN[k]
-    )
+    fixed_text(v, k, fixed_decimals(v, k, base), base, &SPOKEN, "")
 }
 
 /// 낭독용 속도: `초당 12.4메가바이트`

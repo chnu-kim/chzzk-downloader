@@ -58,7 +58,7 @@ const makeButton = () => screen.getByRole('button', { name: t('editors.invite.ma
 /** 행의 [편집자 그만두기] → 확인 대화상자(DC-54)의 실행 단추 */
 async function leaveVia(user: ReturnType<typeof userEvent.setup>, name: string) {
   await user.click(screen.getByRole('button', { name: t('a11y.leaveDelegation', { name }) }));
-  const d = await screen.findByRole('dialog', { name: t('dialog.leave.title', { name }) });
+  const d = await screen.findByRole('alertdialog', { name: t('dialog.leave.title', { name }) });
   await user.click(within(d).getByRole('button', { name: t('delegated.leave') }));
 }
 const helpOf = (el: HTMLElement) => el.getAttribute('aria-describedby');
@@ -203,7 +203,7 @@ describe('빼기·그만두기', () => {
     const user = userEvent.setup();
     const rowBtn = screen.getByRole('button', { name: t('a11y.leaveDelegation', { name: '맡긴 채널' }) });
     await user.click(rowBtn);
-    const d = await screen.findByRole('dialog', { name: t('dialog.leave.title', { name: '맡긴 채널' }) });
+    const d = await screen.findByRole('alertdialog', { name: t('dialog.leave.title', { name: '맡긴 채널' }) });
     expect(d).toHaveAccessibleDescription(t('dialog.leave.body'));
     const keep = within(d).getByRole('button', { name: t('dialog.leave.keep') });
     const go = within(d).getByRole('button', { name: t('delegated.leave') });
@@ -217,20 +217,20 @@ describe('빼기·그만두기', () => {
     expect(t('delegated.leave')).not.toBe(t('common.close'));
     // Enter(첫 포커스) = 유지
     await user.keyboard('{Enter}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(api.delegationsLeave).not.toHaveBeenCalled();
     await waitFor(() => expect(rowBtn).toHaveFocus());
     // Esc = 유지
     await user.click(rowBtn);
-    await screen.findByRole('dialog');
+    await screen.findByRole('alertdialog');
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(api.delegationsLeave).not.toHaveBeenCalled();
     // 막(바깥) 누름은 닫지 않고 포커스는 대화상자 안에
     await user.click(rowBtn);
-    const d2 = await screen.findByRole('dialog');
+    const d2 = await screen.findByRole('alertdialog');
     await user.click(document.querySelector('.scrim') as HTMLElement);
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
     expect(d2.contains(document.activeElement)).toBe(true);
     expect(api.delegationsLeave).not.toHaveBeenCalled();
     await user.click(within(d2).getByRole('button', { name: t('delegated.leave') }));

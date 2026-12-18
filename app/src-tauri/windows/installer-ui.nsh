@@ -78,6 +78,14 @@ Var CUI_PJnl      ; 파일 교체 기록: 빈 값 = 아직 아무것도 쓰지 �
 Var CUI_PFont     ; 대체 경로 본문 글꼴(Segoe UI 9pt, CUI.PlainFont)
 Var CUI_PFontB    ; 대체 경로 머리글 제목 글꼴(굵게)
 Var CUI_AppClosed ; 1이면 이번 실행의 앱 닫기 단계가 실행 중이던 앱을 닫았다(설치 창 [취소] 뒤 다시 연다)
+Var CUI_PRemV     ; 대체 경로 제거 확인: '지우는 것' 값 창
+Var CUI_PKeepV    ; 대체 경로 제거 확인: '남는 것' 값 창
+Var CUI_PHelp     ; 대체 경로 제거 확인: 데이터 지우기 도움말 창
+
+; 대화상자 기본 단추 지정(WM_USER + 1, winuser.h). NSIS WinMessages.nsh에 없다
+!ifndef DM_SETDEFID
+  !define DM_SETDEFID 0x0401
+!endif
 
 ; 플러그인 호출이 실제로 됐는지(백신이 %TEMP% DLL을 막는 경우 등) 확인하며 부른다.
 ; NSIS는 인자를 Push한 뒤 DLL을 부르므로 불러오기에 실패하면 인자 "1048576"이 스택에 그대로 남고 오류 플래그가 선다.
@@ -2094,10 +2102,38 @@ Var CUI_AppClosed ; 1이면 이번 실행의 앱 닫기 단계가 실행 중이�
       ; 머리글이 비어 보였다, v15 리뷰 plain/first+un-confirm/header-empty)
       Call un.CUI.PlainTitle
       !insertmacro MUI_HEADER_TEXT "$(cuiUnQuestion)" " "
-      ${NSD_CreateCheckbox} 0 0 100% 12u "$(cuiUnDataSwitch)"
+      ; 플러그인 제거 확인(ui.rs build_unconfirm)과 같은 내용(결정 5, spec §15.7 '흐름·문구 같다'): 지우는 것·남는 것 두 행,
+      ; '앱 데이터도 지우기' 확인란(기본 끔)과 도움말. 켜면 두 행 값·도움말 끝·위험 단추 이름이 함께 바뀐다(un.CUI.PlainOnData).
+      ; 예전 대체 경로는 확인란 하나뿐이고 [제거]가 기본 단추라 Enter 한 번이면 제거가 시작됐다(v20 리뷰
+      ; plain/30-un-plain-confirm/default-destructive)
+      ${NSD_CreateLabel} 0 0 70u 12u "$(cuiUnRemoves)"
+      Pop $0
+      ${NSD_CreateLabel} 72u 0 -72u 12u "$(cuiUnRemovesValue)"
+      Pop $CUI_PRemV
+      ${NSD_CreateLabel} 0 16u 70u 12u "$(cuiUnKeeps)"
+      Pop $0
+      ${NSD_CreateLabel} 72u 16u -72u 12u "$(cuiUnKeepsValue)"
+      Pop $CUI_PKeepV
+      ${NSD_CreateCheckbox} 0 36u 100% 12u "$(cuiUnDataSwitch)"
       Pop $CUI_Removed
+      ${NSD_CreateLabel} 12u 50u -12u 24u "$(cuiUnDataHelp)"
+      Pop $CUI_PHelp
+      ${NSD_OnClick} $CUI_Removed un.CUI.PlainOnData
+      ; 단추: 왼쪽 [제거](IDOK, 실행) · 오른쪽 [그대로 두기](IDCANCEL, 안전, 결정 39). 기본 단추·첫 포커스·Enter는 안전한
+      ; [그대로 두기](결정 5: ContentDialog DefaultButton처럼 자리와 분리). DM_SETDEFID로 확인란에 포커스가 있을 때의 Enter도
+      ; [그대로 두기]로 가고, WM_NEXTDLGCTL로 첫 포커스를 옮긴다(CUI.PlainPage와 같은 방법)
       GetDlgItem $1 $HWNDPARENT 1
       SendMessage $1 ${WM_SETTEXT} 0 "STR:$(cuiUnRemove)"
+      GetDlgItem $2 $HWNDPARENT 2
+      SendMessage $2 ${WM_SETTEXT} 0 "STR:$(cuiKeep)"
+      SendMessage $HWNDPARENT ${DM_SETDEFID} 2 0
+      SendMessage $HWNDPARENT ${WM_NEXTDLGCTL} $2 1
+      ; /CUIDATA=1로 다시 띄운 확인(플러그인 `data`와 같은 시작 값)이면 켠 상태의 글로 시작한다
+      ${If} $DeleteAppDataCheckboxState = 1
+        ${NSD_Check} $CUI_Removed
+        Push $CUI_Removed
+        Call un.CUI.PlainOnData
+      ${EndIf}
       Call un.CUI.PlainFont
     ${Else}
       cui::Show unconfirm
@@ -2106,10 +2142,30 @@ Var CUI_AppClosed ; 1이면 이번 실행의 앱 닫기 단계가 실행 중이�
     nsDialogs::Show
   FunctionEnd
 
+  ; 대체 경로 제거 확인의 확인란: 플러그인(ui.rs build_unconfirm·data_help)과 같은 표로 두 행 값·도움말·위험 단추 이름을 바꾼다
+  Function un.CUI.PlainOnData
+    Pop $0
+    ${NSD_GetState} $0 $0
+    GetDlgItem $1 $HWNDPARENT 1
+    ${If} $0 = ${BST_CHECKED}
+      ${NSD_SetText} $CUI_PRemV "$(cuiUnRemovesValueData)"
+      ${NSD_SetText} $CUI_PKeepV "$(cuiUnKeepsValueData)"
+      ${NSD_SetText} $CUI_PHelp "$(cuiUnDataHelp)$(cuiUnDataHelpOn)"
+      SendMessage $1 ${WM_SETTEXT} 0 "STR:$(cuiUnRemoveData)"
+    ${Else}
+      ${NSD_SetText} $CUI_PRemV "$(cuiUnRemovesValue)"
+      ${NSD_SetText} $CUI_PKeepV "$(cuiUnKeepsValue)"
+      ${NSD_SetText} $CUI_PHelp "$(cuiUnDataHelp)"
+      SendMessage $1 ${WM_SETTEXT} 0 "STR:$(cuiUnRemove)"
+    ${EndIf}
+  FunctionEnd
+
   Function un.CUI.ConfirmLeave
     ${If} $CUI_Plain = 1
       ${NSD_GetState} $CUI_Removed $DeleteAppDataCheckboxState
       StrCpy $CUI_Removed 0
+      ; 다음 페이지(MUI 진행·결과)의 기본 단추를 NSIS 기본(IDOK)으로 되돌린다
+      SendMessage $HWNDPARENT ${DM_SETDEFID} 1 0
       Return
     ${EndIf}
     cui::Get action

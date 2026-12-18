@@ -6056,6 +6056,60 @@ mod tests {
         assert_eq!(block.matches("StrCpy $CUI_Shortcut 1").count(), 2);
     }
 
+    /// 대체 경로 제거 확인도 결정 5를 따른다(v20 리뷰 plain/30-un-plain-confirm/default-destructive): 지우는 것·남는 것
+    /// 두 행, 안전한 [그대로 두기](IDCANCEL)가 기본 단추·첫 포커스, 확인란이 위험 단추 이름을 이 표(build_unconfirm)와
+    /// 같은 키로 바꾼다. 떠날 때 기본 단추를 IDOK로 되돌린다.
+    #[test]
+    fn plain_uninstall_confirm_defaults_to_keep() {
+        let nsh =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../installer-ui.nsh"))
+                .expect("installer-ui.nsh");
+        let start = nsh
+            .find("Function un.CUI.Confirm\n")
+            .expect("un.CUI.Confirm");
+        let end = start + nsh[start..].find("${Else}").expect("대체 경로 갈래 끝");
+        let plain = &nsh[start..end];
+        for key in [
+            "$(cuiUnRemoves)",
+            "$(cuiUnRemovesValue)",
+            "$(cuiUnKeeps)",
+            "$(cuiUnKeepsValue)",
+            "$(cuiUnDataSwitch)",
+            "$(cuiUnDataHelp)",
+            "STR:$(cuiUnRemove)",
+            "STR:$(cuiKeep)",
+            "${NSD_OnClick} $CUI_Removed un.CUI.PlainOnData",
+        ] {
+            assert!(plain.contains(key), "대체 경로 제거 확인에 {key} 없음");
+        }
+        let keep = plain.find("GetDlgItem $2 $HWNDPARENT 2").expect("IDCANCEL");
+        let def = plain
+            .find("SendMessage $HWNDPARENT ${DM_SETDEFID} 2 0")
+            .expect("기본 단추 = IDCANCEL");
+        let focus = plain
+            .find("SendMessage $HWNDPARENT ${WM_NEXTDLGCTL} $2 1")
+            .expect("첫 포커스 = IDCANCEL");
+        assert!(keep < def && def < focus);
+        let s = nsh
+            .find("Function un.CUI.PlainOnData")
+            .expect("un.CUI.PlainOnData");
+        let toggle = &nsh[s..s + nsh[s..].find("FunctionEnd").expect("끝")];
+        for key in [
+            "STR:$(cuiUnRemoveData)",
+            "STR:$(cuiUnRemove)",
+            "$(cuiUnRemovesValueData)",
+            "$(cuiUnKeepsValueData)",
+            "$(cuiUnDataHelp)$(cuiUnDataHelpOn)",
+        ] {
+            assert!(toggle.contains(key), "확인란 토글에 {key} 없음");
+        }
+        let s = nsh
+            .find("Function un.CUI.ConfirmLeave")
+            .expect("ConfirmLeave");
+        let leave = &nsh[s..s + nsh[s..].find("FunctionEnd").expect("끝")];
+        assert!(leave.contains("SendMessage $HWNDPARENT ${DM_SETDEFID} 1 0"));
+    }
+
     /// 대체 경로(플러그인을 못 쓸 때) installer-ui.nsh의 실패 표(CUI.PlainFailure·un.CUI.PlainFailure·CUI.PlainExit)가
     /// 이 표(failure_for)와 같은 원인·기본 단추·종료 코드를 고르는지(v14 리뷰 plain/failed/cause-state-actions: 한쪽만 고치지 않는다)
     #[test]

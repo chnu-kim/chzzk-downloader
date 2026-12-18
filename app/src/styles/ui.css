@@ -1710,6 +1710,10 @@
   .notice-row {
     border: 0;
   }
+  /* inline 펼침은 보통 때도 상자가 없다(글자 줄 하나): forced에서도 상자를 그리지 않는다(F3-M4, 하네스 text-inset) */
+  .disclosure-inline {
+    border: 0;
+  }
   /* summary는 forced-colors에서 LinkText로 나올 수 있다: 버튼 글자색으로 고정한다 */
   .disclosure > summary,
   .disclosure-toggle {

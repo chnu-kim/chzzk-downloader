@@ -385,6 +385,9 @@ export const ko = {
   'settings.about.upToDate': '최신 버전이에요',
   'settings.about.checkFailed': '업데이트를 확인하지 못했어요',
   'settings.about.checkOffline': '로그인 서버에 연결할 수 없어 확인하지 못했어요',
+  // 정보 절 [문제 보고용 정보 복사] 아래 펼침(F3 C-f3-2·C-f3-3, DC-F3.3)
+  'about.preview.title': '복사할 내용',
+  'about.preview.caption': '저장 폴더 경로, 영상 주소, 최근 영상 목록, 네이버 로그인 정보는 넣지 않아요.',
 
   'auth.signedOut.title': '로그인이 필요해요',
   'auth.consent':

@@ -1,12 +1,13 @@
 <script lang="ts">
   // 정보 7요소(patterns.md §14.4): 앱 이름 · 버전 · [정보 복사] · 비공식 고지 · 처리방침 · 오픈소스 라이선스, [업데이트 확인] + 결과 한 줄.
+  // [정보 복사] 아래에 복사될 글을 미리 보는 펼침 하나(F3 DC-F3.3, AF-07).
   // 저작권 줄은 그리지 않는다(소유자 문구가 정해지지 않았다).
   import { tick, untrack } from 'svelte';
   import * as api from '../../api';
   import type { AppError, AppFolder } from '../../bindings';
   import { t } from '../../copy/ko';
   import { aboutReportInput } from '../../aboutInput';
-  import { copyAboutReport } from '../../report';
+  import { buildAboutReport, copyAboutReport } from '../../report';
   import { CopiedLabel } from '../../copyFeedback.svelte';
   import CopyLabel from '../app/CopyLabel.svelte';
   import { onDestroy } from 'svelte';
@@ -17,8 +18,10 @@
   import { useDelayedLoading } from '../../useDelayedLoading.svelte';
   import AppMark from '../ui/AppMark.svelte';
   import Button from '../ui/Button.svelte';
+  import Disclosure from '../ui/Disclosure.svelte';
   import Icon from '../ui/Icon.svelte';
   import Link from '../ui/Link.svelte';
+  import ReportBlock from '../ui/ReportBlock.svelte';
   import { TONE_ICON } from '../ui/Notice.svelte';
   import { HLSJS_VERSION, aboutLicenseRow } from '../../licenses';
   import { ICON_SET_VERSION } from '../ui/icons';
@@ -36,6 +39,12 @@
   async function copyAbout() {
     if (await copyAboutReport(aboutReportInput())) reportCopied.flash();
   }
+
+  // [복사할 내용] 펼침(DC-F3.3): 기본 접힘이고 열림 상태를 저장하지 않는다(화면을 떠났다 오거나 새로고침하면 접힘).
+  // 펼친 동안 블록 = 지금 복사하면 들어갈 글(같은 빌더, 이미 가진 스토어 값만 읽어 네트워크·command 0, R13).
+  // 시각 줄(`time`)은 펼친 때 또는 다른 값이 바뀐 때의 시각이다
+  let previewOpen = $state(false);
+  const previewText = $derived(previewOpen ? buildAboutReport(aboutReportInput()) : '');
 
   // macOS 메뉴 "…에 관하여"(`menu-about`): 설정 화면이 열리면 이 절 제목으로 포커스를 옮기고 보이는 곳으로 스크롤한다.
   // 요청은 한 번 쓰고 비운다(남겨 두면 설정을 다시 열 때마다 이 절로 끌려온다)
@@ -144,6 +153,18 @@
     {/if}
   </div>
 
+  <!-- 복사할 내용 펼침(F3 DC-F3.3): caption은 블록 바로 앞 DOM(설명 연결 대신 순서로 읽힌다). 블록은 Tab을 받지 않는다 -->
+  <div class="row preview-row">
+    <div class="preview">
+      <Disclosure variant="inline" title={t('about.preview.title')} bind:open={previewOpen}>
+        {#if previewOpen}
+          <p class="preview-caption">{t('about.preview.caption')}</p>
+          <ReportBlock text={previewText} />
+        {/if}
+      </Disclosure>
+    </div>
+  </div>
+
   <!-- 링크 줄(DC-15·DC-80): 웹 페이지 둘은 [개인정보 처리방침]과 같은 표시 조건(features.auth, 릴리스는 늘 보임), 폴더 둘은 늘 -->
   <div class="row link-row">
     {#if info?.features.auth}
@@ -188,6 +209,17 @@
   }
   .status:empty {
     margin-block-start: calc(0px - var(--gap-sibling));
+  }
+  /* 펼침이 행 폭 전체를 쓴다(블록의 긴 줄은 블록 안에서 감긴다) */
+  .preview {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .preview-caption {
+    margin: 0 0 var(--gap-label);
+    color: var(--fg-muted);
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
   }
   .read {
     margin: 0;

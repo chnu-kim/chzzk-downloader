@@ -129,6 +129,11 @@ const settleCardTop = async (page: Page, env: Env) => {
   if (env.vp.height < 400) await page.locator('.video-card').evaluate((el) => el.scrollIntoView({ block: 'start' }));
 };
 
+/** 설정 › 정보 절 머리를 화면 위로(F3-M4 장면): 절 제목이 뷰포트 맨 위에 오게 스크롤한다 */
+const settleAbout = async (page: Page) => {
+  await page.getByRole('heading', { name: t('settings.about.title'), level: 2 }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
+};
+
 /** 구간 편집 화면(range-editor.md, D67): 카드를 불러와 [구간 편집…]을 눌러 연다. 편집 화면은 body 직속 모달 층이다 */
 const editorDialog = (page: Page) => page.getByRole('dialog', { name: t('rangeEditor.title') });
 const openEditorScene = async (app: App, env: Env, url: string) => {
@@ -632,6 +637,28 @@ export const SCREENS: Screen[] = [
     },
     ready: (p) => p.getByLabel('NID_AUT', { exact: true }),
     only: ['라이트 720', '다크 960', '아주 크게 320 다크'],
+  },
+  // 설정 › 정보 [복사할 내용] 펼침(F3-M4, DC-F3.3 AC-F3-07): 접힘·펼침 두 장면. 정보 절을 화면 위로 올려 잰다
+  {
+    id: '설정 정보(복사할 내용 접힘)',
+    slug: 'about-diag',
+    scenario: (_env, now) => ({ auth: SIGNED_IN }),
+    drive: async (app) => {
+      await open(app.page, t('header.settings')).click();
+    },
+    ready: (p) => p.locator('summary', { hasText: t('about.preview.title') }),
+    settle: settleAbout,
+  },
+  {
+    id: '설정 정보(복사할 내용 펼침)',
+    slug: 'about-diag-open',
+    scenario: (_env, now) => ({ auth: SIGNED_IN }),
+    drive: async (app) => {
+      await open(app.page, t('header.settings')).click();
+      await app.page.locator('summary', { hasText: t('about.preview.title') }).click();
+    },
+    ready: (p) => p.locator('pre.report-block'),
+    settle: settleAbout,
   },
   {
     id: '로그인 처음',

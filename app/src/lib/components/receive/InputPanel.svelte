@@ -12,7 +12,7 @@
   import { copyReport } from '../../report';
   import { CopiedLabel } from '../../copyFeedback.svelte';
   import { shortcutText } from '../../platform';
-  import { shouldSuggestClipboard, URL_STATUS_ID } from '../../receive';
+  import { shouldSuggestClipboard, URL_STATUS_ID, URL_STATUS_SLOT_ID } from '../../receive';
   import { platform } from '../../stores/platform.svelte';
   import { resolver } from '../../stores/resolve.svelte';
   import { settings } from '../../stores/settings.svelte';
@@ -232,9 +232,10 @@
 <div class="below">
   <!-- 상태 칸(DC-29, patterns.md §14.2): 주소 칸 바로 아래 한 자리. 힌트 ↔ 불러오는 중 글이 번갈아 쓰고 오류는 힌트를 대신한다.
        높이는 두 글 가운데 긴 쪽(겹쳐 둔 안 보이는 글이 자리를 잡는다)이라 불러오기를 시작해도 아래가 밀리지 않는다.
-       role=status는 늘 있는 빈 영역이고 불러오는 중 글만 그 안에 넣는다. 카드가 열리면(ready) 칸째 빠진다 -->
+       role=status는 늘 있는 빈 영역이고 불러오는 중 글만 그 안에 넣는다. 카드가 열리면(ready) 칸째 빠진다.
+       주소 칸의 aria-describedby가 이 칸 전체를 가리킨다(DC-18 ③, 오류 글이 힌트를 대신한 요소) -->
   {#if resolver.state.kind !== 'ready'}
-    <div class="status-slot">
+    <div class="status-slot" id={URL_STATUS_SLOT_ID}>
       <!-- 첫 자식: 같은 칸에 겹친 형제(힌트·오류 알림)가 위에 칠해진다. 빈 영역이 오류 알림의 ✕를 덮지 않게 -->
       <p id={URL_STATUS_ID} class="layer hint" role="status">{#if slow}{t('resolve.loading')}{/if}</p>
       {#if resolver.state.kind === 'error'}

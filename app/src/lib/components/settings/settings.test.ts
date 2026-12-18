@@ -525,6 +525,20 @@ describe('설정: 네이버 로그인 정보', () => {
     expect(screen.getByLabelText('NID_SES', { selector: 'input' })).toHaveAttribute('aria-invalid', 'true');
   });
 
+  // T18.3(DC-18 ②): 쿠키 두 칸은 필수 표시(* · 네이티브 required) 없이 aria-required만
+  it('쿠키 두 칸은 aria-required="true"이고 네이티브 required·라벨 *가 없다', async () => {
+    const user = userEvent.setup();
+    render(SettingsView);
+    await openCookies(user);
+    for (const name of ['NID_AUT', 'NID_SES']) {
+      const input = screen.getByLabelText(name, { selector: 'input' });
+      expect(input).toHaveAttribute('aria-required', 'true');
+      expect(input).not.toHaveAttribute('required');
+      expect(input).toBeRequired();
+    }
+    expect(screen.queryByText(/\*/)).toBeNull();
+  });
+
   it('값을 찾는 방법은 단계 목록(ol)이고 개발자 도구 키는 OS 표기, 쿠키 이름은 코드 상수다', async () => {
     const user = userEvent.setup();
     platform.set('macos');

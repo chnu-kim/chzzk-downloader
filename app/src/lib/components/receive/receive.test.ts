@@ -2,13 +2,13 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tick } from 'svelte';
-import type { AppError, OutputCheck, RecentVodDto, SettingsDto } from '../../bindings';
+import type { AppError, ErrorCode, OutputCheck, RecentVodDto, SettingsDto } from '../../bindings';
 import { check, liveResolved, quality, resolved, vodResolved } from '../../../test/fixtures';
 import { signedInAs } from '../../../test/jobFixtures';
 import { actionLabel, errorCopy, helpLinkLabel } from '../../copy/errors';
 import { t } from '../../copy/ko';
 import { shortcutText } from '../../platform';
-import { BLOCK_REASON_ID, CHECK_DEBOUNCE_MS, CHECK_ERROR_ID, FOOTER_REASON_ID, qualitySize, URL_STATUS_ID } from '../../receive';
+import { BLOCK_REASON_ID, CHECK_DEBOUNCE_MS, CHECK_ERROR_ID, FOOTER_REASON_ID, qualitySize, URL_STATUS_ID, URL_STATUS_SLOT_ID, urlFieldInvalid } from '../../receive';
 import { LOADER_DELAY_MS } from '../../timing';
 
 vi.mock('../../api', () => ({
@@ -149,6 +149,71 @@ afterEach(() => {
   platform.set('linux');
 });
 
+// T18.2(DC-18 ③): 오류 코드 33개 표. 주소 칸 aria-invalid ⇔ invalidUrl. 아닐 때 값 불변·포커스 이동 0·aria-describedby = 상태 칸.
+// invalidInput 행: 셸 resolve(resolve_checked)는 코어 오류·notLoggedIn·소유권 오류만 내 주소 칸에서 오지 않는다 → 칸을 지목하지 않는 쪽
+const ALL_CODES: ErrorCode[] = [
+  'invalidUrl', 'api', 'http', 'authRequired', 'noPlayback', 'notLive', 'nothingRecorded', 'encrypted', 'noQualities', 'qualityNotFound',
+  'playbackChanged', 'sourceChanged', 'rangeOutOfBounds', 'refreshExhausted', 'unsupported', 'parse', 'lengthMismatch', 'network', 'diskFull',
+  'fileTooLarge', 'fileLocked', 'partialRecording', 'io', 'settings', 'cancelled', 'jobNotFound', 'duplicateOutput', 'invalidInput',
+  'fileMissing', 'notLoggedIn', 'notOwnContent', 'ownershipUnknown', 'internal',
+];
+// 바인딩 ErrorCode 합집합과 같은 개수·같은 원소(바인딩이 늘면 이 표도 늘어야 한다)
+const _exhaustive: Record<ErrorCode, true> = Object.fromEntries(ALL_CODES.map((c) => [c, true])) as Record<ErrorCode, true>;
+describe('주소 칸 오류 지목(DC-18 ③, T18.2)', () => {
+  it('표는 오류 코드 33개 전부다', () => {
+    expect(ALL_CODES).toHaveLength(33);
+    expect(new Set(ALL_CODES).size).toBe(33);
+    expect(Object.keys(_exhaustive)).toHaveLength(33);
+  });
+
+  it('invalidInput은 불러오기가 내지 않는다(셸 resolve 경로) → 칸을 지목하지 않는다', () => {
+    expect(urlFieldInvalid('invalidInput')).toBe(false);
+  });
+
+  it.each(ALL_CODES.map((c) => [c] as const))('%s', async (code) => {
+    vi.mocked(api.resolve).mockRejectedValue(appError(code));
+    const user = userEvent.setup();
+    render(InputPanel);
+    const input = urlInput() as HTMLInputElement;
+    const text = 'https://chzzk.naver.com/video/1';
+    await user.type(input, text);
+    // 포커스를 주소 칸 밖([불러오기])에 두고 누른다: 지목하지 않는 오류는 포커스를 옮기지 않아야 한다
+    const load = screen.getByRole('button', { name: t('common.load') });
+    await user.click(load);
+    await waitFor(() => expect(resolver.state.kind).toBe('error'));
+    await tick();
+    expect(input).toHaveAttribute('aria-describedby', URL_STATUS_SLOT_ID);
+    expect(document.getElementById(URL_STATUS_SLOT_ID)).not.toBeNull();
+    expect(input).toHaveValue(text);
+    if (code === 'invalidUrl') {
+      expect(input).toHaveAttribute('aria-invalid', 'true');
+      expect(document.activeElement).toBe(input);
+      expect([input.selectionStart, input.selectionEnd]).toEqual([0, text.length]);
+    } else {
+      expect(input).not.toHaveAttribute('aria-invalid');
+      expect(document.activeElement).toBe(load);
+    }
+    expect(urlFieldInvalid(code)).toBe(code === 'invalidUrl');
+  });
+
+  it('카드가 열리면(ready) 상태 칸이 빠지고 주소 칸도 가리키지 않는다', async () => {
+    vi.mocked(api.resolve).mockResolvedValue(resolved());
+    const user = userEvent.setup();
+    render(InputPanel);
+    await user.type(urlInput(), 'https://chzzk.naver.com/video/1{Enter}');
+    await waitFor(() => expect(resolver.state.kind).toBe('ready'));
+    await tick();
+    expect(document.getElementById(URL_STATUS_SLOT_ID)).toBeNull();
+    expect(urlInput()).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('idle: 주소 칸 설명 = 상태 칸(힌트)', () => {
+    render(InputPanel);
+    expect(urlInput()).toHaveAttribute('aria-describedby', URL_STATUS_SLOT_ID);
+    expect(urlInput()).toHaveAccessibleDescription(t('url.pasteHint', { paste: shortcutText(platform.os, 'paste') }));
+  });
+});
+
 describe('UrlBar', () => {
   it('네이티브 E2E 훅: 입력칸 id는 url-input이다', () => {
     render(InputPanel);
@@ -165,9 +230,9 @@ describe('UrlBar', () => {
     expect(alert).toHaveTextContent(resolveErrorTitle(appError('invalidUrl')));
     expect(input).toHaveValue('https://chzzk.naver.com/live/abcd');
     expect(input).toHaveAttribute('aria-invalid', 'true');
-    // 오류 입력칸은 설명 요소(오류 알림)를 aria-describedby로 잇는다
-    expect(input).toHaveAttribute('aria-describedby', 'resolve-error');
-    expect(document.getElementById('resolve-error')).toContainElement(alert);
+    // 오류 입력칸은 상태 칸(오류 알림이 힌트를 대신한 자리)을 aria-describedby로 잇는다(DC-18 ③)
+    expect(input).toHaveAttribute('aria-describedby', URL_STATUS_SLOT_ID);
+    expect(document.getElementById(URL_STATUS_SLOT_ID)).toContainElement(alert);
     expect(api.resolve).toHaveBeenCalledWith('https://chzzk.naver.com/live/abcd');
     // §9 "입력 선택": 입력 전체가 골라져 있다
     const el = input as HTMLInputElement;

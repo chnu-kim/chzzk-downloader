@@ -5,6 +5,7 @@
   import { t } from '../../copy/ko';
   import { ariaShortcut } from '../../platform';
   import { platform } from '../../stores/platform.svelte';
+  import { URL_STATUS_SLOT_ID, urlFieldInvalid } from '../../receive';
   import { resolver } from '../../stores/resolve.svelte';
   import { ui } from '../../stores/ui.svelte';
   import Button from '../ui/Button.svelte';
@@ -23,8 +24,8 @@
   let input: HTMLInputElement | null = $state(null);
   let composing = false;
   const loading = $derived(resolver.state.kind === 'loading');
-  const failed = $derived(resolver.state.kind === 'error');
-  // 오류면 설명 요소(ResolveError의 #resolve-error)를 aria-describedby로 잇는다(InvalidProps 타입이 강제)
+  // 주소 칸을 지목하는 오류는 주소 형식 오류(invalidUrl)뿐이다(DC-18 ③). 다른 불러오기 오류는 칸을 지목하지 않는다
+  const invalid = $derived(resolver.state.kind === 'error' && urlFieldInvalid(resolver.state.error.code));
   // [불러오기] 변형(DC-14 14.2): 같은 층에 다른 채움이 없으면(카드 없는 홈) primary, 카드가 [받기]를 보이면 secondary.
   // 불러오는 중 300ms가 지나면 같은 단추가 [취소]가 되고 늘 secondary다(빨강 금지, DC-29·X2). 같은 요소의 class·라벨만 바뀐다:
   // DOM·포커스·폭이 그대로다(primary와 secondary는 테두리 1px·안쪽 여백이 같고, 두 라벨을 한 칸에 겹쳐 폭은 긴 쪽이다).
@@ -32,8 +33,13 @@
   const look = $derived(
     resolver.state.kind === 'ready' || cancelable ? ({ variant: 'secondary' } as const) : ({ variant: 'primary' } as const),
   );
+  // 설명은 늘 상태 칸(DC-29, 힌트·불러오는 중 글·오류 글이 번갈아 쓰는 한 자리)이다: aria-invalid가 없어도 가리킨다(DC-18 ③).
+  // 카드가 열리면(ready) 상태 칸이 빠지므로 가리키지 않는다
+  const describedby = $derived(resolver.state.kind === 'ready' ? undefined : URL_STATUS_SLOT_ID);
   const invalidProps = $derived(
-    failed ? { invalid: true as const, 'aria-describedby': 'resolve-error' } : { invalid: false as const },
+    invalid && describedby
+      ? { invalid: true as const, 'aria-describedby': describedby }
+      : { invalid: false as const, 'aria-describedby': describedby },
   );
 
   // 누름이 [취소]일 때 시작됐는지(M6 리뷰 D1). 누르고 떼는 사이 불러오기가 끝나면 같은 단추가 type=submit([불러오기])으로
@@ -80,10 +86,14 @@
     };
   });
 
-  // 주소가 아니면 입력을 지우지 않고 전체를 골라 둔다(다시 붙여넣기 쉽게). 조합 중이면 건드리지 않는다
+  // 주소가 아니면 입력을 지우지 않고 칸에 포커스해 전체를 골라 둔다(다시 붙여넣기 쉽게, DC-18 ③). 조합 중이면 건드리지 않는다.
+  // 다른 오류는 포커스·선택을 건드리지 않는다
   $effect(() => {
+    // 같은 오류가 다시 나도(새 상태 객체) 다시 고른다
     const s = resolver.state;
-    if (s.kind === 'error' && s.error.code === 'invalidUrl' && !composing) input?.select();
+    if (s.kind !== 'error' || !urlFieldInvalid(s.error.code) || composing) return;
+    input?.focus();
+    input?.select();
   });
 
   function onsubmit(e: SubmitEvent) {

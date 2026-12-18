@@ -5,6 +5,8 @@
 // 재지 않고 CSS(layout.css)가 늘 푼다(Y4). 판정은 뿌리의 data-sticky="off"로 CSS(ui.css)에 건넨다.
 // 같은 측정으로 카드가 열린 `.main`의 scroll-padding-bottom에 고정 상태 바닥 줄 실제 높이(풀리면 0)를 더한다: CSS가 정한 값(토스트 자리,
 // App.svelte .has-toast)을 읽어 그 위에 더하므로 둘이 함께여도 덮어쓰지 않는다. 잰 값은 토큰이 아니라 CSS 변수로 두지 않는다(DT2).
+// 위쪽도 같은 실측값이다(DC-34 개정 11 ①): `.main`의 scroll-padding-top = `.main` 안에 고정된 머리 + 주소 줄 실제 높이, 풀리면 0.
+// 포커스·scrollIntoView로 옮겨진 대상(카드 머리 ✕, 이름 칸)이 주소 줄 밑에 걸치지 않게 한다. 툴바는 `.main` 밖이라(App.svelte) 지금은 0이다.
 // 주소 줄 아래 경계선(data-under)은 주소 줄이 붙어 있고 그 밑으로 내용이 들어갔을 때만이다.
 
 /** 이 비율을 넘으면 고정을 푼다(DC-34, foundations.md §14 상수 표) */
@@ -21,6 +23,20 @@ export function nextSticky(sticky: boolean, sum: number, height: number): boolea
 /** 요소의 테두리 상자 높이(없으면 0) */
 function h(el: Element | null): number {
   return el ? el.getBoundingClientRect().height : 0;
+}
+
+/** 고정 상태인가(sticky) */
+function stuck(el: Element | null): boolean {
+  return !!el && getComputedStyle(el).position === 'sticky';
+}
+
+/**
+ * `.main` 위쪽 scroll-padding(DC-34 개정 11 ①): `.main` 안에 고정된 머리 + 고정 상태 주소 줄의 실제 높이(올림). 주소 줄이 풀렸거나 없으면 0
+ */
+export function topPadding(main: HTMLElement, head: Element | null, bar: Element | null): number {
+  if (!stuck(bar)) return 0;
+  const headIn = head && main.contains(head) && stuck(head) ? h(head) : 0;
+  return Math.ceil(headIn + h(bar));
 }
 
 /**
@@ -71,6 +87,7 @@ export function stickyBars(main: HTMLElement) {
     if (sticky) root.removeAttribute('data-sticky');
     else root.setAttribute('data-sticky', 'off');
     const footerSticky = !!footer && getComputedStyle(footer).position === 'sticky';
+    main.style.setProperty('scroll-padding-top', `${topPadding(main, head, bar)}px`);
     // 인라인 값을 지우고 CSS 값을 읽은 뒤 더한다. 이 쓰기가 부른 style 변경 기록은 버린다(다시 재는 고리 방지)
     main.style.removeProperty('scroll-padding-bottom');
     if (footerSticky && main.classList.contains('has-card')) {

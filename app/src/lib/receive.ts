@@ -2,6 +2,7 @@
 import type {
   ContentKind,
   EnqueueRequest,
+  ErrorCode,
   OutputCheck,
   Os,
   PlaybackKind,
@@ -498,6 +499,22 @@ export function canDownload(args: {
 
 /** 홈 상태 칸의 `role=status` 영역 id(DC-29). 불러오는 중 글이 여기 들고, 불러오는 동안 막힌 최근 목록 [다시 열기]가 가리킨다 */
 export const URL_STATUS_ID = 'url-status';
+
+/**
+ * 홈 상태 칸 전체(힌트·불러오는 중 글·오류 알림이 번갈아 쓰는 한 자리, DC-29)의 id.
+ * 주소 칸의 `aria-describedby`는 오류가 있든 없든 이 칸을 가리킨다(DC-18 ③): 오류 글이 힌트를 대신한 요소다.
+ * 카드가 열리면(ready) 칸째 빠지므로 주소 칸도 가리키지 않는다
+ */
+export const URL_STATUS_SLOT_ID = 'url-status-slot';
+
+/**
+ * 주소 칸이 오류 칸인가(DC-18 ③): 주소 형식 오류(`invalidUrl`)만 칸을 지목한다(빨간 테두리·aria-invalid·포커스·전체 선택).
+ * 다른 불러오기 오류는 칸이 원인이 아니므로 값·포커스를 그대로 두고 오류 글은 상태 칸에만 둔다.
+ * `invalidInput`은 불러오기(`resolve`)가 내지 않는 셸 코드다(셸 `resolve_checked`는 코어 오류·notLoggedIn·소유권만): 칸을 지목하지 않는다
+ */
+export function urlFieldInvalid(code: ErrorCode | null): boolean {
+  return code === 'invalidUrl';
+}
 
 /**
  * 창 포커스 때 클립보드 주소를 제안할까(system/patterns.md §7).

@@ -120,12 +120,12 @@
         <div class="fields">
           <FieldRow label={COOKIE_A}>
             {#snippet control({ labelId })}
-              <SecretField labelledby={labelId} bind:value={nidAut} {...invalidProps(missing && !nidAut.trim())} disabled={busy} />
+              <SecretField labelledby={labelId} bind:value={nidAut} {...invalidProps(missing && !nidAut.trim())} aria-required="true" disabled={busy} />
             {/snippet}
           </FieldRow>
           <FieldRow label={COOKIE_B}>
             {#snippet control({ labelId })}
-              <SecretField labelledby={labelId} bind:value={nidSes} {...invalidProps(missing && !nidSes.trim())} disabled={busy} />
+              <SecretField labelledby={labelId} bind:value={nidSes} {...invalidProps(missing && !nidSes.trim())} aria-required="true" disabled={busy} />
             {/snippet}
           </FieldRow>
         </div>

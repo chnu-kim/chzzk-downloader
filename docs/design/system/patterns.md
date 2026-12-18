@@ -364,7 +364,8 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 | 언제 | 제출(Enter·[불러오기])·붙여넣기·드롭 때 **한 번만**. 타이핑 중·blur에는 하지 않는다 | NN/g forms(g-ime §6.4), brief §6.7-5 | `frontend`(타이핑 중 오류 없음) |
 | 어디 | 오류를 일으킨 컨트롤 **바로 아래** 인라인(`Notice form=inline tone=danger`, `role="alert"`), 컨트롤에 `aria-invalid="true"` + `aria-describedby` | NN/g(원인 가까이), `A-FEAT-F5`(오류 위치 6종 → 하나) | `frontend`, `design-gallery`(axe) |
 | 입력 보존 | 오류 뒤 입력을 지우지 않는다. 다시 붙여넣기 쉽게 전체 선택(`select()`)하되 IME 조합이 끝난 뒤에만 | C6, `G-IME-R3` | `frontend`(조합 중 `select()` 미호출) |
-| 오류 테두리 | `aria-invalid`면 `--danger-ink` 1px. hover가 덮지 않는다 | `A-PRIM-T1`(hover가 invalid를 덮던 특이도 버그), README D21 | `frontend`(hover + invalid → danger 테두리 유지), `design-gallery` |
+| 오류 테두리 | `aria-invalid`면 `--danger-ink` 1px. hover가 덮지 않는다. **forced에서는 굵기로 가른다**: 오류 2px CanvasText(테두리 2px + 안쪽 여백 −1px 보정, 안쪽 글자 자리 ±0.5px) · 보통 1px CanvasText · 꺼짐 1px GrayText. 그림자는 forced에서 none이라 쓰지 않고, outline으로 그리지 않는다(포커스 링과 겹친다 — 포커스된 오류 칸은 2px 테두리와 2px offset 링이 둘 다 보인다). 오류 글은 칸 아랫변에서 `--space-8` 안에서 시작한다(DC-18 ①, UI 개편 M4b) | `A-PRIM-T1`(hover가 invalid를 덮던 특이도 버그), README D21, DC-18(rb-A-64 forced 그림자 none) | `frontend`(hover + invalid → danger 테두리 유지), `design-gallery`, e2e-web `field-errors.spec.ts`(T18.5), 하네스 `state/same` |
+| 필수 표시 | 없다: 선택 칸이 섞인 양식이 없다. 꼭 채워야 하는 쿠키 두 칸은 `aria-required="true"`만(네이티브 `required`·라벨 `*` 없음). 선택 칸이 섞이는 양식이 생기면 라벨 `*`(DC-18 ②) | DC-18 | `frontend`(`required.test.ts` 정적 검사, T18.3) |
 | 입력칸 속성 | `type="text" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off"`. `type="url"` 금지 | `G-IME-R10` | `frontend`(TextField 속성 단언) |
 | Enter | 텍스트 입력의 Enter는 `<form>` 제출에 맡긴다. 입력칸에 직접 Enter keydown을 달지 않는다 | 같은 문서 R3·R5(IME 옛 순서) | `design-lint`(입력칸 `onkeydown`에서 `Enter` 분기 금지 grep) |
 | 설정 저장 | 즉시 저장. 쿠키와 파일 이름 규칙만 [저장](파일 이름 규칙은 입력 중 오류가 없고 [저장] 때 inline 오류) | K14, `app.md` §8.7·구현 중 변경 95 | `frontend` |
@@ -522,7 +523,7 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 
 | 오류 | 자리 |
 |---|---|
-| 주소 잘못됨·불러오기 실패(API·치지직·네트워크) | 입력줄 아래 인라인 |
+| 주소 잘못됨·불러오기 실패(API·치지직·네트워크) | 입력줄 아래 인라인(상태 칸, §14.2). 주소 칸을 지목하는(`aria-invalid`·오류 테두리·포커스·전체 선택) 것은 주소 형식 오류(`invalidUrl`)뿐이고 다른 불러오기 오류는 값·포커스를 그대로 둔다. 주소 칸의 `aria-describedby`는 오류가 있든 없든 상태 칸 전체(`url-status-slot`)다(DC-18 ③, `app.md` 구현 중 변경 159) |
 | 받기 등록 실패(`enqueue`·`check_output`) | 카드 바닥 버튼 줄 **위** 인라인 |
 | 작업 실패 | 행 안(§10.3) |
 | 쿠키 저장 실패 | [저장] 버튼 아래 |

@@ -202,8 +202,7 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    /* sticky 입력줄이 포커스를 가리지 않게(툴바는 이 영역 밖이라 계산에 없다) */
-    scroll-padding-top: calc(var(--control-h) + var(--space-8));
+    /* 위쪽 scroll-padding은 stickyBars.ts가 고정 상태 주소 줄의 실제 높이로 인라인으로 단다(풀리면 0, DC-34 개정 11 ①) */
   }
   /* 토스트가 떠 있는 동안 마지막 행의 버튼이 가려지지 않게 바닥 여백(시각·포커스 모두).
      시각 여백은 .toast-room(실제 토스트 높이) + 토스트 아래·위 가장자리 둘이다. 포커스 여백(Tab으로 옮길 때 남기는 자리)은

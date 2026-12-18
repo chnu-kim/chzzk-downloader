@@ -192,7 +192,7 @@ hover가 없으므로 invalid를 덮을 규칙이 없다(T1 구조적 해소). �
 
 **치수**: 높이 `--control-h`(min-height), 패딩 `0 var(--space-8)`, 반경 `--radius-control`, 글자 body, `width: 100%`(폭은 부모가 정한다), `min-width: 0`. 선택 가능(`-webkit-user-select: text`).
 
-**접근성**: `NameProps` 필수. `aria-invalid`·`aria-describedby`·`aria-required`는 prop과 1:1. 오류 문구는 입력칸 바로 아래 Notice `variant="row" tone="danger"`로 두고 제출·붙여넣기·드롭 때만 띄운다(brief §6.7-5).
+**접근성**: `NameProps` 필수. `aria-invalid`·`aria-describedby`·`aria-required`는 prop과 1:1. 필수 표시는 두지 않는다(DC-18 ②, `patterns.md` §6.1 "필수 표시"): 네이티브 `required` 대신 꼭 채워야 하는 칸에만 `aria-required`. 오류 칸 forced 모양은 §3 "오류 TextField" 행. 오류 문구는 입력칸 바로 아래 Notice `variant="row" tone="danger"`로 두고 제출·붙여넣기·드롭 때만 띄운다(brief §6.7-5).
 
 - Do: `<TextField labelledby={labelId} bind:value invalid aria-describedby={errId} />` / Don't: `<TextField bind:value invalid />`(색만으로 오류, T2 — 타입 오류).
 
@@ -207,13 +207,13 @@ Worker: `<input class="field" type="text" …>`. 라벨은 `<label for>`.
 type SecretFieldProps = NameProps & {
   value: string; onchange?: (value: string) => void;
   disabled?: boolean; readonly?: boolean;
-  placeholder?: string; name?: string; 'aria-describedby'?: string;
+  placeholder?: string; name?: string; 'aria-describedby'?: string; 'aria-required'?: 'true';
   el?: HTMLInputElement | null;
 } & ({ invalid: true; 'aria-describedby': string } | { invalid?: false });
 ```
 TextField가 고정하는 속성을 모두 고정하고 `autocomplete="off"`를 유지한다(비밀번호 저장 제안 금지).
 
-**매트릭스**: TextField와 같다. 포커스 링은 `.field-wrap:has(input:focus-visible)`에 그린다(상자 바깥 2px, 안의 토글은 자기 링). 토글 버튼은 IconButton 매트릭스 그대로.
+**매트릭스**: TextField와 같다(자리 글도 TextField와 같은 `--font-sans`다: 값만 고정폭, DF-85). 포커스 링은 `.field-wrap:has(input:focus-visible)`에 그린다(상자 바깥 2px, 안의 토글은 자기 링). 토글 버튼은 IconButton 매트릭스 그대로.
 
 **치수**: 상자 높이 `--control-h` 28, 토글 24(sm) → 위아래 2 = `--space-2` 안쪽 여백, 토글 반경 = 상자 6 − 2 = `--radius-badge` 4(동심, `foundations.md §6.1`). 입력 왼쪽 패딩 `--space-8`, 토글 오른쪽 여백 `--space-2`. 36 옆 28이 붙던 높이 어긋남(`A-PRIM-SF2`) 해소.
 
@@ -799,6 +799,7 @@ Worker: `<a href>`(사이트 링크 규칙, web.md).
 | ProgressBar | 트랙 `1px solid CanvasText`, 채움 `Highlight`, `paused` 채움 `GrayText` + 오른쪽 `2px solid CanvasText` [잠정], `failed` 채움 `CanvasText`(+ 행의 ⊗), `waiting`·null 줄무늬는 `1px dashed CanvasText` 테두리로 대체(gradient none) | `1px solid var(--fg)` 테두리 | `--progress-tween` 1ms |
 | 토글 단추(`aria-pressed="true"`) | 면 `Highlight` + 글자·아이콘 `HighlightText`(hover·active 포함, 라벨 상자는 primary와 같은 `none` + 시스템 색, ADR-0055). 토글 아이콘 단추(SecretField 보기)는 면·테두리 `Highlight` + 아이콘 `HighlightText`. 보통 모드의 토글 아이콘 단추도 `.btn` 토글처럼 눌림 면 + 1px `--border-strong` 테두리다(꺼짐은 투명 테두리 자리, 두 단서, T11.4) | — | — |
 | 막힌 TextField·Select·꺼진 묶음의 라디오 | 테두리 `GrayText`, 선택 라디오 윤곽·점도 `GrayText`(켜진 것과 경계가 달라야 한다, DC-13 ④) | — | — |
+| 오류 TextField·SecretField·Select(`aria-invalid="true"`) | 굵기로 가른다(DC-18 ①): 오류 `2px solid CanvasText`(늘어난 1px만큼 안쪽 여백 −1px, 글자 자리 ±0.5px) · 보통 1px `CanvasText` · 꺼짐 1px `GrayText`. 그림자·outline을 쓰지 않는다(포커스 링과 겹친다): 포커스된 오류 칸은 2px 테두리와 2px offset 링이 둘 다 보인다. 자리 글은 시스템 관례대로 `GrayText`(꺼진 칸 글자와 같은 색이라 경계 색이 둘을 가른다, DF-M04, `app.md` 구현 중 변경 159) | — | — |
 | Badge·Kbd·FieldRow 라벨 | `1px solid CanvasText`(배지·kbd), 라벨은 `CanvasText` | — | — |
 | Spinner·Icon·DropOverlay | `currentColor`, 오버레이 `2px dashed CanvasText` | — | Spinner `animation: none`, 호 유지 |
 | Skeleton·Toolbar | Skeleton은 테두리 없는 `CanvasText` 채움(ADR-0053, 꺼진 컨트롤·입력칸과 구별), 툴바 아래 `1px solid CanvasText` | — | 애니메이션이 없다 |

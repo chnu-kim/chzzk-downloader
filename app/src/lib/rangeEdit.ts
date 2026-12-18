@@ -46,15 +46,44 @@ export interface Selection {
   band: boolean;
 }
 
+/** 손잡이 두 값(초). 직전 유효 선택을 기억할 때 쓴다 */
+export interface HandlePair {
+  start: number;
+  end: number;
+}
+
 /**
- * 막대에 그릴 선택(PVU9). 칸을 못 읽으면 그 손잡이는 끝값(0 또는 길이).
- * 두 값은 [0, floor(len)]로 자른다. 순서가 뒤집혔거나(start ≥ end) 시작이 길이 이상이면 band=false.
+ * 막대에 그릴 선택(PVU9 + DC-18 ④). 두 값은 [0, floor(len)]로 자르고, 끝이 길이를 넘는 것은 오류가 아니다(자른다).
+ * 칸이 틀렸으면(오류 입력) 띠가 없고(band=false) 틀린 칸의 손잡이는 직전 유효 값(`last`, 없으면 처음 끝값 0·길이)에 남는다.
+ * 틀린 칸은 [받기] 검증(`receive.ts rangeError`)과 같은 갈래로 정한다: 시작을 못 읽음·시작이 길이 이상 → 시작,
+ * 끝을 못 읽음 → 끝, 끝 ≤ 시작(순서) → 끝. 바꾼 뒤에도 두 손잡이가 겹치거나 엇갈리면(직전 끝이 지금 시작보다 앞) 둘 다 직전 유효 값이다:
+ * 오류 동안 두 손잡이는 교차하지 않는다(DF-24)
  */
-export function selection(f: Fields, len: number): Selection {
+export function selection(f: Fields, len: number, last: HandlePair | null = null): Selection {
   const max = top(len);
-  const s = Math.min(readSecs(f.start) ?? 0, max);
-  const e = f.end.trim() === '' ? max : Math.min(readSecs(f.end) ?? max, max);
-  return { start: s, end: e, band: s < e };
+  const prev = validPair(last, max) ?? { start: 0, end: max };
+  const rs = readStart(f.start);
+  const re = f.end.trim() === '' ? max : readSecs(f.end);
+  const startWrong = rs == null || rs >= Math.ceil(len > 0 ? len : 0);
+  const endWrong = re == null;
+  if (!startWrong && !endWrong) {
+    const s = Math.min(rs, max);
+    const e = Math.min(re, max);
+    if (s < e) return { start: s, end: e, band: true };
+    // 순서 오류: 틀린 칸은 끝
+    return prev.end > s ? { start: s, end: prev.end, band: false } : { ...prev, band: false };
+  }
+  const s = startWrong ? prev.start : Math.min(rs, max);
+  const e = endWrong ? prev.end : Math.min(re, max);
+  return s < e ? { start: s, end: e, band: false } : { ...prev, band: false };
+}
+
+/** 직전 유효 선택을 지금 길이로 자른 값. 자른 뒤 순서가 맞지 않으면 null(처음 끝값을 쓴다) */
+function validPair(p: HandlePair | null, max: number): HandlePair | null {
+  if (!p) return null;
+  const s = Math.min(Math.max(p.start, 0), max);
+  const e = Math.min(Math.max(p.end, 0), max);
+  return s < e ? { start: s, end: e } : null;
 }
 
 /** 손잡이 하나의 슬라이더 경계(aria-valuemin/max). band면 PVU6(서로 제한), 아니면 둘 다 [0, floor(len)] */

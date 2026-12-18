@@ -620,7 +620,7 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   z-index: var(--z-sticky);
   display: flex;
   gap: var(--gap-sibling);
-  padding-bottom: var(--space-8);
+  padding-bottom: calc(var(--space-8) - 1px);
   border-bottom: 1px solid transparent;
   background: var(--bg);
 }
@@ -731,6 +731,15 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   .field-wrap:has(> input:disabled),
   .select[disabled] {
     border-color: GrayText;
+  }
+  .field[aria-invalid="true"],
+  .field-wrap:has(input[aria-invalid="true"]),
+  .select[aria-invalid="true"] {
+    border-width: 2px;
+    border-color: CanvasText;
+  }
+  .field[aria-invalid="true"] {
+    padding-inline: calc(var(--space-8) - 1px);
   }
   .badge,
   .kbd,
@@ -2506,4 +2515,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "b32a932ee260333b";
+export const SITE_CSS_HASH = "75aca2f15060b88b";

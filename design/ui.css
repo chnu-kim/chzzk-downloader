@@ -363,9 +363,11 @@
   line-height: var(--leading-body);
   font-weight: var(--weight-regular);
 }
+/* 자리 글은 값(고정폭)이 아니라 TextField와 같은 글꼴이다(DF-85): 같은 입력 칸 컴포넌트의 자리 글이 글자 사이부터 달라 보이지 않게 */
 .field-wrap > input::placeholder {
   color: var(--fg-muted);
   opacity: 1;
+  font-family: var(--font-sans);
 }
 .field-wrap > input:focus-visible {
   outline-color: transparent;
@@ -1199,14 +1201,15 @@
 .card-body {
   padding: var(--space-16);
 }
-/* 홈 주소 입력줄(UrlBar): 스크롤 영역 .main 안에서 위에 붙는다(sticky, J8). 좁은 레이아웃에서는 풀린다(layout.css, Y4) */
+/* 홈 주소 입력줄(UrlBar): 스크롤 영역 .main 안에서 위에 붙는다(sticky, J8). 좁은 레이아웃에서는 풀린다(layout.css, Y4).
+   아래 여백은 늘 있는 1px 경계선 자리(DC-34)를 뺀 값이다: 주소 칸 아랫변에서 바로 아래 상태 칸(오류 글)까지 --space-8(DC-18 ①) */
 .urlbar {
   position: sticky;
   top: 0;
   z-index: var(--z-sticky);
   display: flex;
   gap: var(--gap-sibling);
-  padding-bottom: var(--space-8);
+  padding-bottom: calc(var(--space-8) - 1px);
   border-bottom: 1px solid transparent;
   background: var(--bg);
 }
@@ -1676,6 +1679,26 @@
   .field-wrap:has(> input:disabled),
   .select[disabled] {
     border-color: GrayText;
+  }
+  /* 오류 칸은 굵기로 가른다(DC-18 ①): 오류 2px CanvasText · 보통 1px CanvasText · 꺼짐 1px GrayText.
+     forced에서는 그림자가 none이라 테두리를 2px로 하고, 늘어난 1px만큼 글자 앞 여백을 줄여 안쪽 글자 자리를 그대로 둔다(±0.5px).
+     세로는 상자 높이(min-height, border-box)가 그대로이고 글자가 내용 상자 가운데라 보정하지 않는다.
+     outline으로 그리지 않는다: 포커스 링(2px, offset 2px)과 겹친다. 둘이 함께 보여야 한다 */
+  .field[aria-invalid="true"],
+  .field-wrap:has(input[aria-invalid="true"]),
+  .select[aria-invalid="true"] {
+    border-width: 2px;
+    border-color: CanvasText;
+  }
+  .field[aria-invalid="true"] {
+    padding-inline: calc(var(--space-8) - 1px);
+  }
+  .select[aria-invalid="true"] {
+    padding-inline-start: calc(var(--space-8) - 1px);
+  }
+  /* 겉 상자(SecretField): 글자 앞 여백은 안 입력칸이 갖는다(겉 상자 시작 여백 0) */
+  .field-wrap > input[aria-invalid="true"] {
+    padding-inline-start: calc(var(--space-8) - 1px);
   }
   .choice:has(input:disabled) .radio {
     border-color: GrayText;

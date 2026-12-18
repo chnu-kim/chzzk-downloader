@@ -2,7 +2,7 @@
 // 카드 전체 흐름(바닥 줄 이유·막힌 카드·[취소])은 receive.test.ts, 좌표는 웹 E2E card.spec.ts가 본다.
 import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { NameChange, QualityDto } from '../../bindings';
 import { check } from '../../../test/fixtures';
 import { t } from '../../copy/ko';
@@ -13,7 +13,7 @@ import {
   ownershipBlocks,
   pathFileName,
 } from '../../receive';
-import { nextSticky, STICKY_RELEASE, STICKY_RESTORE } from '../../stickyBars';
+import { nextSticky, STICKY_RELEASE, STICKY_RESTORE, topPadding } from '../../stickyBars';
 import Badge from '../ui/Badge.svelte';
 import ConflictNotice from './ConflictNotice.svelte';
 import FilenameField from './FilenameField.svelte';
@@ -47,6 +47,44 @@ describe('고정 줄 예산 이력(DC-34, T34.2 판정)', () => {
   it('높이를 모르면(0) 그대로다', () => {
     expect(nextSticky(true, 100, 0)).toBe(true);
     expect(nextSticky(false, 100, 0)).toBe(false);
+  });
+});
+
+// 위쪽 scroll-padding(DC-34 개정 11 ①): .main 안에 고정된 머리 + 고정 상태 주소 줄 실제 높이, 풀리면 0
+describe('위쪽 scroll-padding(topPadding)', () => {
+  const box = (tag: string, height: number, position: string) => {
+    const el = document.createElement(tag);
+    el.style.position = position;
+    el.getBoundingClientRect = () => ({ height, width: 0, top: 0, left: 0, right: 0, bottom: height, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    return el;
+  };
+  afterEach(() => document.body.replaceChildren());
+
+  it('주소 줄이 고정이면 잰 높이(올림), .main 밖 머리는 더하지 않는다', () => {
+    const main = document.createElement('main');
+    const head = box('div', 48, 'sticky');
+    const bar = box('form', 40.4, 'sticky');
+    main.append(bar);
+    document.body.append(head, main);
+    expect(topPadding(main, head, bar)).toBe(41);
+  });
+
+  it('.main 안에 고정된 머리는 더한다', () => {
+    const main = document.createElement('main');
+    const head = box('div', 48, 'sticky');
+    const bar = box('form', 40, 'sticky');
+    main.append(head, bar);
+    document.body.append(main);
+    expect(topPadding(main, head, bar)).toBe(88);
+  });
+
+  it('주소 줄이 풀렸거나(static) 없으면 0', () => {
+    const main = document.createElement('main');
+    const bar = box('form', 40, 'static');
+    main.append(bar);
+    document.body.append(main);
+    expect(topPadding(main, null, bar)).toBe(0);
+    expect(topPadding(main, null, null)).toBe(0);
   });
 });
 

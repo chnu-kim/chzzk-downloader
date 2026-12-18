@@ -28,6 +28,7 @@
     timelineLength,
     type Fields,
     type Handle,
+    type HandlePair,
     type PlayMode,
   } from '../../rangeEdit';
   import {
@@ -251,7 +252,19 @@
 
   // ---- 타임라인 길이·선택 ----
   const len = $derived(timelineLength(durationSecs, videoSecs));
-  const sel = $derived(len ? selection(draft, len.secs) : null);
+  /**
+   * 직전 유효 선택(DC-18 ④): 칸이 틀린 동안 틀린 칸의 손잡이는 이 값에 남는다(두 손잡이 교차 0).
+   * 선택이 유효할 때마다 고쳐 둔다. 유효한 선택은 이 값을 쓰지 않으므로 고쳐도 sel은 같은 값이다(고리가 멈춘다)
+   */
+  let lastValid: HandlePair | null = $state(null);
+  const sel = $derived(len ? selection(draft, len.secs, lastValid) : null);
+  $effect.pre(() => {
+    const s = sel;
+    if (!s?.band) return;
+    untrack(() => {
+      if (lastValid?.start !== s.start || lastValid?.end !== s.end) lastValid = { start: s.start, end: s.end };
+    });
+  });
   const barShown = $derived(!!len && !!sel);
 
   // ---- 보이는 범위·따라가기(RE-4, §7.2·§7.7) ----
@@ -1030,7 +1043,7 @@
           length={len.secs}
           start={sel.start}
           end={sel.end}
-          band={sel.band}
+          band={sel.band && !draftErr}
           position={coupled ? position : null}
           {coupled}
           narrow={narrowNow}

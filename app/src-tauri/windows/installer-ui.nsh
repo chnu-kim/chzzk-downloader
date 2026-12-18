@@ -140,7 +140,7 @@ Var CUI_POkH
       Sleep $R8
     ${EndIf}
     ; 시험: NSIS가 단계 중에 표준 [< 뒤로](3)를 다시 보이는 것을 흉내 낸다(/CUISIM=showback:1).
-    ; Win10 실기 '마무리하는 중'에서 드러났다(win10/w09-prog1). 면 창이 숨긴 채로 붙잡는지 본다
+    ; Win10 실기 '마무리하는 중'에서 드러났다. 면 창이 숨긴 채로 붙잡는지 본다
     cui::Opt "$CUI_Sim" "showback"
     Pop $R8
     ${If} $R8 != ""
@@ -1241,7 +1241,7 @@ Var CUI_POkH
     ${Else}
       StrCpy $CUI_Shortcut 0
       ; 옛 MSI(perMachine)는 바로 가기를 공용 바탕 화면에 만든다. 이전이면 그것도 '지금 바로 가기'로 본다
-      ; (실물 MSI 이전 검증 MSI-1, findings 5판: 사용자 바탕 화면만 보아 이전 뒤 바로 가기가 사라졌다)
+      ; (실물 MSI 이전 검증 MSI-1, app.md 구현 중 변경 140 (마): 사용자 바탕 화면만 보아 이전 뒤 바로 가기가 사라졌다)
       ${If} $WixMode = 1
         SetShellVarContext all
         ${If} ${FileExists} "$DESKTOP\${PRODUCTNAME}.lnk"
@@ -1940,7 +1940,7 @@ Var CUI_POkH
     !ifdef CUI_TEST
       ; 시험: 흉내(/CUISIM)를 다시 띄운 프로세스에도 넘긴다(/CUISIM=…,retrykeep:1일 때만). 옛 MSI가 실제로 남아 있는
       ; 상황(msi:1602 흉내)을 [다시 시도] 뒤에도 이어 가야 'msi 단계를 다시 부른다'를 하네스가 볼 수 있다
-      ; (v19 리뷰 harness/flow-passive-msi-declined/retry-drops-cuisim). 실행 중에 덧붙인 값이 아니라 명령줄 원문을 넘긴다.
+      ; (app.md 구현 중 변경 140 (타)③). 실행 중에 덧붙인 값이 아니라 명령줄 원문을 넘긴다.
       ; 대체 경로는 플러그인을 못 불렀을 수 있어(cui::Opt) 넘기지 않는다
       ${GetOptions} $CMDLINE "/CUISIM=" $2
       ${IfNot} ${Errors}

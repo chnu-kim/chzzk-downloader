@@ -760,7 +760,7 @@ impl Ui {
     }
 
     /// 텍스트 크기(100~225%)를 글자와 배치에 함께 곱한다(spec §12.3: 글자가 커져도 잘리지 않게 칸도 같이).
-    /// 창이 작업 영역을 넘으면 넘지 않는 만큼까지만 곱한다(1.0 아래로는 내리지 않는다, 구현 중 변경 impl-notes 15)
+    /// 창이 작업 영역을 넘으면 넘지 않는 만큼까지만 곱한다(1.0 아래로는 내리지 않는다, app.md 구현 중 변경 136 (가))
     fn calc_tscale(&self) -> f32 {
         let t = theme::text_scale() as f32 / 100.0;
         if t <= 1.0 {
@@ -931,7 +931,7 @@ impl Ui {
 
     /// NSIS 컨트롤(머리·표준 단추·안쪽 대화상자)을 숨긴다. 면 창만 보인다.
     /// 표준 단추(1 다음·2 취소·3 뒤로)는 NSIS가 페이지·섹션 단계에서 다시 ShowWindow하므로
-    /// (Win10 실기 '마무리하는 중'에 [< 뒤로]가 드러남, win10/w09-prog1) 숨긴 채로 붙잡아 둔다(`nsis_btn_guard`)
+    /// (Win10 실기 '마무리하는 중'에 [< 뒤로]가 드러남) 숨긴 채로 붙잡아 둔다(`nsis_btn_guard`)
     fn hide_nsis(&self) {
         NSIS_GUARD.store(true, Ordering::SeqCst);
         unsafe {
@@ -5785,7 +5785,7 @@ pub(crate) fn passive_fail_desc(kind: Kind, lines: &[String]) -> Option<String> 
 
 /// 진행 화면의 [취소]·[중지]를 살릴 단계인가(결정 35). 받기(wv2-get)는 되돌릴 수 있어 [취소], WebView2 설치는 부분
 /// 결과가 남을 수 있어 [중지]. 파일 복사(copy)는 Win10 VM 실측(copy에서 shortcut까지 중앙값 약 1.6초, p90 4.6~5.6초,
-/// 최대 6~8.8초, win10/findings 5판·w10-v30 cuilog)이 Win32 Progress Bars의 '몇 초 넘게 걸리면 멈출 단추를 둔다'에 들어
+/// 최대 6~8.8초, app.md 구현 중 변경 140 (사))이 Win32 Progress Bars의 '몇 초 넘게 걸리면 멈출 단추를 둔다'에 들어
 /// [취소]를 둔다. 복사는 옛 파일을 비켜 두고 쓰므로(`sys::replace`) 처음 설치·다시 설치·업데이트 모두 `cui::Restore`가
 /// 원래대로 돌린다(그래서 [중지]가 아니다). 되돌림 끝 지점(`cui::CancelPoint`)을 지나면 `closed`라 더 받지 않는다.
 /// 업데이트 창(passive)은 단추가 없다(결정 8).
@@ -6559,7 +6559,7 @@ mod tests {
 
     #[test]
     fn msi_declined_is_user_stop_in_every_window() {
-        // 옛 MSI 제거 거절(1602)은 실패가 아니다(결정 3, findings 5판 M8: /P에서 msi-uninstall-failed·1603이었다).
+        // 옛 MSI 제거 거절(1602)은 실패가 아니다(결정 3, app.md 구현 중 변경 140 (바): /P에서 msi-uninstall-failed·1603이었다).
         // 업데이트 창도 설치 창 거절 화면(build_declined)과 같은 글·단추·종료 코드
         for kind in [Kind::Install, Kind::Passive] {
             let f = fi("msi-declined", kind, false, "none");
@@ -6714,7 +6714,7 @@ mod tests {
     #[test]
     fn passive_msi_migration_uses_section_stage() {
         // /P 옛 MSI 이전은 템플릿 PageLeaveReinstall(창 숨김·인자 없는 msiexec·예/아니요 창)이 아니라 Section의 msi 단계
-        // ('/passive /norestart', 1602 = msi-declined)로 간다(findings 5판 M6~M8, MSI-4)
+        // ('/passive /norestart', 1602 = msi-declined)로 간다(app.md 구현 중 변경 140 (바), MSI-4)
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
         let nsi = std::fs::read_to_string(format!("{dir}/installer.nsi")).expect("installer.nsi");
         let nsh =

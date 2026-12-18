@@ -361,7 +361,7 @@ Function PageLeaveReinstall
   ; If migrating from Wix, always uninstall
   ; (installer-ui.nsh) 옛 MSI 제거는 화면 설치와 같은 Section Install의 msi 단계가 맡는다(/P 자체가 동의).
   ; 예전에는 여기서 템플릿대로 창을 숨기고 UninstallString을 인자 없이 실행해 Windows Installer의 예/아니요 창이 떴고
-  ; (findings 5판 M6·M7), [아니요](1602)가 msi-uninstall-failed·1603으로 끝났으며(M8), 숨겼던 창이 앞으로 오지
+  ; (app.md 구현 중 변경 140 (바)), [아니요](1602)가 msi-uninstall-failed·1603으로 끝났으며, 숨겼던 창이 앞으로 오지
   ; 않았다(MSI-4). msi 단계는 '/passive /norestart'로 묻지 않고, 1602 = msi-declined(1602)·1618 = msi-busy·
   ; 3010 = 성공으로 화면 경로와 같게 가른다
   ${If} $WixMode = 1
@@ -767,7 +767,7 @@ Section Install
 
   ; (installer-ui.nsh) 옛 MSI 설치본 제거: 화면 설치에서는 첫 화면 알림이 동의를 받았으므로 /passive.
   ; 업데이트 창(/P)도 여기서 같은 인자·같은 결과 표로 지운다(/P 자체가 동의, 결정 8: 사람 입력 없음. 예전 템플릿 경로는
-  ; 예/아니요 창을 띄웠다, findings 5판 M6~M8). 창을 숨기지 않으므로 끝난 뒤 앞으로 가져올 일도 없다
+  ; 예/아니요 창을 띄웠다, app.md 구현 중 변경 140 (바)). 창을 숨기지 않으므로 끝난 뒤 앞으로 가져올 일도 없다
   ${If} $CUI_Err == ""
   ${AndIf} $WixMode = 1
   ${AndIfNot} ${Silent}

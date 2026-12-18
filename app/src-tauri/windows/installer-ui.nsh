@@ -29,8 +29,8 @@
 !ifndef CUI_TEMPLATE_REV
   !error "installer.nsi 템플릿 판이 없다: 예전 생성물이다. tauri build로 installer.nsi를 다시 만든다"
 !endif
-!if "${CUI_TEMPLATE_REV}" != "2"
-  !error "installer.nsi 템플릿 판(${CUI_TEMPLATE_REV})이 installer-ui.nsh(2)와 다르다: tauri build로 다시 만든다"
+!if "${CUI_TEMPLATE_REV}" != "3"
+  !error "installer.nsi 템플릿 판(${CUI_TEMPLATE_REV})이 installer-ui.nsh(3)와 다르다: tauri build로 다시 만든다"
 !endif
 
 ; 대체 경로 MUI 머리글 띠: 고대비에서도 시스템 색을 따른다(COLOR_WINDOW 5 · COLOR_WINDOWTEXT 8). 라이트·다크에서는 두 값이
@@ -268,6 +268,8 @@ Var CUI_PJnl      ; 파일 교체 기록: 빈 값 = 아직 아무것도 쓰지 �
   ; 움직임 줄이기 켬(막대가 멈춤): 10초마다 바뀌는 경과 줄(결정 29). {elapsed} = "40초"·"1분 10초"
   LangString cuiStepWv2InstallElapsedSec ${LANG_KOREAN} "WebView2 설치 중 · {elapsed}째"
   LangString cuiStepCopy ${LANG_KOREAN} "파일 복사 중"
+  ; 복사 단계에서 [취소]를 누른 뒤 쓰던 파일이 끝나 되돌리기까지의 상태 줄(결정 35)
+  LangString cuiStepCancelling ${LANG_KOREAN} "취소하는 중"
   LangString cuiStepShortcut ${LANG_KOREAN} "바로 가기 만드는 중"
   LangString cuiStepFinish ${LANG_KOREAN} "마무리하는 중"
   LangString cuiUnStepFiles ${LANG_KOREAN} "앱 파일 지우는 중"
@@ -535,6 +537,7 @@ Var CUI_PJnl      ; 파일 교체 기록: 빈 값 = 아직 아무것도 쓰지 �
     !insertmacro CUI_STR cuiStepWv2InstallElapsed cuiStepWv2InstallElapsed
     !insertmacro CUI_STR cuiStepWv2InstallElapsedSec cuiStepWv2InstallElapsedSec
     !insertmacro CUI_STR cuiStepCopy cuiStepCopy
+    !insertmacro CUI_STR cuiStepCancelling cuiStepCancelling
     !insertmacro CUI_STR cuiStepShortcut cuiStepShortcut
     !insertmacro CUI_STR cuiStepFinish cuiStepFinish
     !insertmacro CUI_STR cuiUnStepFiles cuiUnStepFiles
@@ -1350,7 +1353,6 @@ Var CUI_PJnl      ; 파일 교체 기록: 빈 값 = 아직 아무것도 쓰지 �
       StrCpy $1 "$1close-app:2|"
     ${EndIf}
     ${If} $WixMode = 1
-    ${AndIf} $PassiveMode <> 1
       StrCpy $1 "$1msi:10|"
     ${EndIf}
     StrCpy $1 "$1copy:40|shortcut:3|finish:5"
@@ -1416,7 +1418,10 @@ Var CUI_PJnl      ; 파일 교체 기록: 빈 값 = 아직 아무것도 쓰지 �
       ${Else}
         StrCpy $2 "done"
       ${EndIf}
+    ; 옛 MSI 제거 거절: 설치 창은 거절 화면(build_declined). 업데이트 창(/P)은 실패 창 틀(passive_fail: 활성화·크기·
+    ; 첫 포커스 단추 설명)이 Failed 화면에만 있어 같은 글을 failure_for msi-declined(stopped, 1602)로 그린다
     ${ElseIf} $CUI_Err == "msi-declined"
+    ${AndIf} $PassiveMode <> 1
       StrCpy $2 "declined"
     ${Else}
       StrCpy $2 "failed"

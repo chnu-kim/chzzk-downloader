@@ -291,6 +291,8 @@ struct Prog {
     /// 보간(결정 30, progress.rs). 시간은 EPOCH부터 잰 초
     interp: progress::Interp,
     cancel: bool,
+    /// 복사 단계에서 [취소]를 눌러 되돌리기를 기다리는 중(상태 줄 `cuiStepCancelling`)
+    cancelling: bool,
     /// 끝을 모르는 단계(결정 29)가 시작한 때. 불확정 막대 위치와 경과 줄이 이것으로 잰다
     ind_since: Option<Instant>,
     last_pct: u32,
@@ -315,6 +317,8 @@ pub struct Shared {
     pub total_bytes: Option<u64>,
     pub complete: bool,
     pub cancel: bool,
+    /// 이 단계의 [취소]를 더 받지 않는다(복사 단계의 되돌림 끝 지점, `cui::CancelPoint`). 단계가 바뀌면 비운다
+    pub cancel_closed: bool,
     pub dirty: bool,
 }
 
@@ -326,6 +330,7 @@ pub static SHARED: Mutex<Shared> = Mutex::new(Shared {
     total_bytes: None,
     complete: false,
     cancel: false,
+    cancel_closed: false,
     dirty: false,
 });
 
@@ -1742,7 +1747,11 @@ impl Ui {
 
     fn build_failed(&self, out: &mut Vec<El>) {
         let f = self.failure();
-        let mut lines = vec![self.str(f.title), self.str(f.cause), self.str(f.todo)];
+        let mut lines = vec![self.str(f.title), self.str(f.cause)];
+        // 할 일 줄이 없는 원인(msi-declined)은 빈 줄을 두지 않는다
+        if !f.todo.is_empty() {
+            lines.push(self.str(f.todo));
+        }
         if self.val("launchfail") == "1" {
             // 실패 화면의 [앱 열기]가 앱을 열지 못했다(installer-ui.nsh CUI.ResultLeave): 조용히 닫지 않고
             // 지금 상태 줄 자리에 사실과 할 일을 보인다(완료 화면의 launchfail과 같은 문장)
@@ -3949,10 +3958,7 @@ impl Ui {
                     unsafe { SetTimer(self.surface, TIMER_COPIED, 2000, None) };
                 }
             }
-            "ftr.cancel" => {
-                sys::CANCEL.store(true, Ordering::SeqCst);
-                SHARED.lock().unwrap().cancel = true;
-            }
+            "ftr.cancel" => request_cancel(),
             "ftr.primary" | "ftr.secondary" | "ftr.danger" => self.act(&key),
             // 막힌 첫 화면의 [닫기]: Esc와 같다
             "ftr.close" => self.leave("cancel"),
@@ -4049,8 +4055,7 @@ impl Ui {
             Screen::First | Screen::UnConfirm => self.leave("cancel"),
             Screen::Progress => {
                 if self.prog.cancel {
-                    sys::CANCEL.store(true, Ordering::SeqCst);
-                    SHARED.lock().unwrap().cancel = true;
+                    request_cancel();
                 }
             }
             Screen::None => {}
@@ -4152,7 +4157,7 @@ impl Ui {
     // ------------------------------------------------------------ 진행
 
     fn pull_progress(&mut self) {
-        let (plan, stage, frac, done, total, complete, cancel) = {
+        let (plan, stage, frac, done, total, complete, cancel, closed) = {
             let mut sh = SHARED.lock().unwrap();
             sh.dirty = false;
             (
@@ -4163,15 +4168,15 @@ impl Ui {
                 sh.total_bytes,
                 sh.complete,
                 sh.cancel,
+                sh.cancel_closed,
             )
         };
         let refs: Vec<(&str, f64)> = plan.iter().map(|(a, b)| (a.as_str(), *b)).collect();
         self.prog.plan = fmt::normalize(&refs);
         let mut need_rebuild = false;
-        // 끝을 모를 수 있는 단계만 단추를 살린다(결정 35): 받기는 되돌릴 수 있어 [취소],
-        // WebView2 설치는 부분 결과가 남을 수 있어 [중지](업데이트 창은 단추가 없다, 결정 8)
-        let cancel_now = !cancel
-            && (stage == "wv2-get" || (stage == "wv2-install" && self.kind != Kind::Passive));
+        // 단추를 살릴 단계(결정 35)는 `cancel_allowed` 한 곳이 정한다
+        let cancel_now = cancel_allowed(&stage, self.kind, cancel, closed);
+        let dropped = self.prog.cancel && !cancel_now;
         if cancel_now != self.prog.cancel {
             self.prog.cancel = cancel_now;
             self.set_close_enabled(cancel_now);
@@ -4189,12 +4194,22 @@ impl Ui {
             .set_actual(actual, complete, now_s(), self.anim);
         if stage != self.prog.stage {
             self.prog.stage = stage.clone();
+            self.prog.cancelling = false;
             self.prog.ind_since = progress::indeterminate(&stage).then(Instant::now);
             self.prog.ind_shown = 0;
             let status = self.stage_status(&stage, done, total);
             self.prog.status = status.clone();
             need_rebuild = true;
             self.set_status(&status, true);
+        } else if cancel && stage == "copy" && self.kind != Kind::Passive {
+            // 복사 단계의 [취소]는 지금 쓰는 파일이 끝나야 되돌리기로 넘어간다(NSIS File은 도중에 멈추지 않는다).
+            // 그 몇 초 동안 단추만 사라진 채 '파일 복사 중'이 남지 않게 상태 줄을 바꾸고 한 번 알린다
+            if !self.prog.cancelling {
+                self.prog.cancelling = true;
+                let status = self.str("cuiStepCancelling");
+                self.prog.status = status.clone();
+                self.set_status(&status, true);
+            }
         } else {
             let status = self.stage_status(&stage, done, total);
             if status != self.prog.status {
@@ -4206,6 +4221,11 @@ impl Ui {
             self.rebuild();
             if self.prog.cancel {
                 self.focus("ftr.cancel");
+            } else if dropped {
+                // 포커스가 있던 [취소]가 사라졌다: 이름과 값이 있는 진행 막대로 옮긴다(initial_focus와 같은 자리)
+                if let Some(k) = self.initial_focus() {
+                    self.focus(k);
+                }
             }
         }
         // 끝을 모르는 단계는 작업 표시줄도 값 없는 막대(가짜 값 금지)
@@ -5120,6 +5140,10 @@ pub fn failure_for(i: &FailInput) -> Failure {
             Buttons::Retry,
             1618,
         ),
+        // 옛 MSI 제거를 사용자가 멈췄다(msiexec 1602: UAC 거절이나 진행 창의 [취소]). 설치 창은 따로 그린
+        // `build_declined`(제목 + 본문 한 줄)를 쓰고, 업데이트 창(passive)은 실패 창 틀이 필요해 이 줄로 같은 글을 그린다.
+        // 할 일 줄은 없다(빈 키, build_failed가 거른다). 대체 경로 CUI.PlainFailure msi-declined와 같은 표
+        "msi-declined" => ("cuiMsiDeclinedBody", "", None, Buttons::CloseRetry, 1602),
         _ => (
             "cuiCauseUnknown",
             "cuiDoReport",
@@ -5153,7 +5177,7 @@ pub fn failure_for(i: &FailInput) -> Failure {
             }
         }
     }
-    let stopped = base == "webview2-install-stopped";
+    let stopped = matches!(base.as_str(), "webview2-install-stopped" | "msi-declined");
     // 업데이트 창(passive /R)은 업데이트 때문에 닫았던 지금 버전을 창을 닫을 때 다시 연다. 원인마다 다르게 하지 않고
     // (예전에는 공간·권한만 [앱 열기]를 따로 두고 [닫기]는 닫기만 했다) 지금 상태 줄로 미리 알린다.
     // 일부만 바뀌었거나(온전하지 않을 수 있음) 앱을 닫지 못한 경우(아직 열려 있음)는 열지 않는다
@@ -5749,6 +5773,49 @@ pub(crate) fn entry_announce(screen: Screen, has_notice: bool) -> Option<&'stati
 /// 읽히지 않게 passive에만 둔다
 pub(crate) fn passive_fail_desc(kind: Kind, lines: &[String]) -> Option<String> {
     (kind == Kind::Passive && !lines.is_empty()).then(|| lines.join("\n"))
+}
+
+/// 진행 화면의 [취소]·[중지]를 살릴 단계인가(결정 35). 받기(wv2-get)는 되돌릴 수 있어 [취소], WebView2 설치는 부분
+/// 결과가 남을 수 있어 [중지]. 파일 복사(copy)는 Win10 VM 실측(copy에서 shortcut까지 중앙값 약 1.6초, p90 4.6~5.6초,
+/// 최대 6~8.8초, win10/findings 5판·w10-v30 cuilog)이 Win32 Progress Bars의 '몇 초 넘게 걸리면 멈출 단추를 둔다'에 들어
+/// [취소]를 둔다. 복사는 옛 파일을 비켜 두고 쓰므로(`sys::replace`) 처음 설치·다시 설치·업데이트 모두 `cui::Restore`가
+/// 원래대로 돌린다(그래서 [중지]가 아니다). 되돌림 끝 지점(`cui::CancelPoint`)을 지나면 `closed`라 더 받지 않는다.
+/// 업데이트 창(passive)은 단추가 없다(결정 8)
+pub(crate) fn cancel_allowed(stage: &str, kind: Kind, pressed: bool, closed: bool) -> bool {
+    if pressed || closed {
+        return false;
+    }
+    match stage {
+        "wv2-get" => true,
+        "wv2-install" | "copy" => kind != Kind::Passive,
+        _ => false,
+    }
+}
+
+/// [취소]·[중지]를 받는다. 되돌림 끝 지점을 지났으면(`cancel_closed`) 받지 않는다. 설치 스레드의 `cui::CancelPoint`와
+/// 같은 잠금 안에서 보므로, 엇갈려도 '취소를 받았는데 설치가 끝남'이 생기지 않는다
+pub(crate) fn request_cancel() {
+    let mut sh = SHARED.lock().unwrap();
+    if sh.cancel_closed {
+        return;
+    }
+    sh.cancel = true;
+    sys::CANCEL.store(true, Ordering::SeqCst);
+    drop(sh);
+    post_progress();
+}
+
+/// 설치 스레드: 되돌림 끝 지점. 그 전에 [취소]를 받았으면 true(되돌린다), 아니면 이 단계의 [취소]를 닫는다
+pub(crate) fn cancel_point() -> bool {
+    let mut sh = SHARED.lock().unwrap();
+    if sh.cancel {
+        return true;
+    }
+    sh.cancel_closed = true;
+    sh.dirty = true;
+    drop(sh);
+    post_progress();
+    false
 }
 
 /// 첫 포커스 요소(`initial_focus`)에 설명을 싣는다. 설명이 없거나 요소가 없으면 그대로 둔다
@@ -6353,6 +6420,112 @@ mod tests {
                 Some("common.keepUsing")
             );
         }
+    }
+
+    #[test]
+    fn msi_declined_is_user_stop_in_every_window() {
+        // 옛 MSI 제거 거절(1602)은 실패가 아니다(결정 3, findings 5판 M8: /P에서 msi-uninstall-failed·1603이었다).
+        // 업데이트 창도 설치 창 거절 화면(build_declined)과 같은 글·단추·종료 코드
+        for kind in [Kind::Install, Kind::Passive] {
+            let f = fi("msi-declined", kind, false, "none");
+            assert!(f.stopped, "{kind:?}");
+            assert_eq!(f.title, "cuiNotInstalled");
+            assert_eq!(f.cause, "cuiMsiDeclinedBody");
+            assert_eq!(f.todo, "");
+            assert_eq!(f.state, None);
+            assert_eq!(f.buttons, Buttons::CloseRetry);
+            assert_eq!(f.exit, 1602);
+            assert!(!f.reopen);
+        }
+        assert_eq!(
+            fi("msi-uninstall-failed", Kind::Passive, false, "none").exit,
+            1603
+        );
+    }
+
+    #[test]
+    fn copy_stage_cancel_rule() {
+        // 결정 35: 복사는 되돌릴 수 있어 [취소](설치 창), 업데이트 창은 단추 없음(결정 8). 누른 뒤·되돌림 끝 지점
+        // 뒤에는 단추를 치운다. 다른 단계는 예전 규칙 그대로
+        assert!(cancel_allowed("copy", Kind::Install, false, false));
+        assert!(!cancel_allowed("copy", Kind::Passive, false, false));
+        assert!(!cancel_allowed("copy", Kind::Install, true, false));
+        assert!(!cancel_allowed("copy", Kind::Install, false, true));
+        assert!(cancel_allowed("wv2-get", Kind::Passive, false, false));
+        assert!(cancel_allowed("wv2-install", Kind::Install, false, false));
+        assert!(!cancel_allowed("wv2-install", Kind::Passive, false, false));
+        for s in [
+            "close-app",
+            "msi",
+            "shortcut",
+            "finish",
+            "un-files",
+            "un-data",
+            "",
+        ] {
+            assert!(!cancel_allowed(s, Kind::Install, false, false), "{s}");
+        }
+    }
+
+    #[test]
+    fn cancel_point_closes_or_takes_cancel() {
+        // 같은 잠금 안의 판정: 지점 전에 누르면 되돌리고, 지점 뒤에 누른 것은 받지 않는다
+        let reset = || {
+            let mut sh = SHARED.lock().unwrap();
+            sh.cancel = false;
+            sh.cancel_closed = false;
+        };
+        reset();
+        assert!(!cancel_point());
+        request_cancel();
+        assert!(!SHARED.lock().unwrap().cancel, "지점 뒤의 [취소]를 받았다");
+        reset();
+        request_cancel();
+        assert!(cancel_point());
+        reset();
+        sys::CANCEL.store(false, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn passive_msi_migration_uses_section_stage() {
+        // /P 옛 MSI 이전은 템플릿 PageLeaveReinstall(창 숨김·인자 없는 msiexec·예/아니요 창)이 아니라 Section의 msi 단계
+        // ('/passive /norestart', 1602 = msi-declined)로 간다(findings 5판 M6~M8, MSI-4)
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
+        let nsi = std::fs::read_to_string(format!("{dir}/installer.nsi")).expect("installer.nsi");
+        let nsh =
+            std::fs::read_to_string(format!("{dir}/installer-ui.nsh")).expect("installer-ui.nsh");
+        let leave = &nsi[nsi.find("Function PageLeaveReinstall").unwrap()..];
+        let leave = &leave[..leave.find("FunctionEnd").unwrap()];
+        let wix = leave.find("${If} $WixMode = 1").unwrap();
+        assert!(
+            leave[wix..]
+                .trim_start_matches("${If} $WixMode = 1")
+                .trim_start()
+                .starts_with("Goto reinst_done")
+        );
+        assert!(!leave.contains("CUI_FAIL \"msi-uninstall-failed\""));
+        let st = nsi.find("!insertmacro CUI_STAGE msi").unwrap();
+        let cond = &nsi[nsi[..st].rfind("${If} $CUI_Err == \"\"").unwrap()..st];
+        assert!(cond.contains("$WixMode = 1") && !cond.contains("PassiveMode"));
+        let body = &nsi[st..st + nsi[st..].find("; (installer-ui.nsh) 진행 시작 때").unwrap()];
+        assert!(body.contains("'$R1 /passive /norestart'"));
+        assert!(body.contains("StrCpy $CUI_Err \"msi-declined\""));
+        assert!(body.contains("$0 <> 3010"));
+        // 진행 계획에도 passive의 msi 단계가 있다
+        let lines: Vec<&str> = nsh.lines().collect();
+        let i = lines
+            .iter()
+            .position(|l| l.contains("StrCpy $1 \"$1msi:10|\""))
+            .unwrap();
+        assert!(
+            lines[i - 1].contains("${If} $WixMode = 1"),
+            "{}",
+            lines[i - 1]
+        );
+        // 복사 단계의 되돌림 끝 지점은 되돌리기 앞, Commit 앞
+        let cp = nsi.find("cui::CancelPoint").unwrap();
+        assert!(cp < nsi.find("cui::Restore").unwrap());
+        assert!(cp < nsi.find("cui::Commit").unwrap());
     }
 
     #[test]

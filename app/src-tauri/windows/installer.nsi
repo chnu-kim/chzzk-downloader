@@ -39,7 +39,7 @@ ${StrLoc}
 ; 새 installer-ui.nsh와 함께 다시 컴파일하면 Section이 새 함수(대체 경로 되돌리기 등)를 부르지 않는 설치 파일이 나온다
 ; (v15 하네스: 03:03 생성물 + 05:42 nsh로 만든 시험 설치 파일이 대체 경로에서 되돌리지 않았다). 그 조합을 컴파일 오류로 막는다.
 ; Section·Function이 installer-ui.nsh와 주고받는 계약을 바꾸면 두 파일의 값을 함께 올린다
-!define CUI_TEMPLATE_REV 2
+!define CUI_TEMPLATE_REV 3
 {{#if installer_hooks}}
 ; (installer-ui.nsh) 한국어가 든 UTF-8 파일이라 문자 집합을 준다
 !include /CHARSET=UTF8 "{{installer_hooks}}"
@@ -359,8 +359,13 @@ Function PageLeaveReinstall
   ${NSD_GetState} $R2 $R1
 
   ; If migrating from Wix, always uninstall
+  ; (installer-ui.nsh) 옛 MSI 제거는 화면 설치와 같은 Section Install의 msi 단계가 맡는다(/P 자체가 동의).
+  ; 예전에는 여기서 템플릿대로 창을 숨기고 UninstallString을 인자 없이 실행해 Windows Installer의 예/아니요 창이 떴고
+  ; (findings 5판 M6·M7), [아니요](1602)가 msi-uninstall-failed·1603으로 끝났으며(M8), 숨겼던 창이 앞으로 오지
+  ; 않았다(MSI-4). msi 단계는 '/passive /norestart'로 묻지 않고, 1602 = msi-declined(1602)·1618 = msi-busy·
+  ; 3010 = 성공으로 화면 경로와 같게 가른다
   ${If} $WixMode = 1
-    Goto reinst_uninstall
+    Goto reinst_done
   ${EndIf}
 
   ; In update mode, always proceeds without uninstalling
@@ -421,14 +426,8 @@ Function PageLeaveReinstall
 
     ${If} $0 <> 0
     ${OrIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
-      ; User cancelled wix uninstaller? return to select un/reinstall page
-      ; (installer-ui.nsh) 이 함수는 passive에서만 온다(되돌아갈 선택 화면이 없다). 실패를 남기지 않고 Abort하면
-      ; 페이지만 건너뛰고 설치가 이어져 두 설치본이 남았다: 실패로 남겨 섹션이 아무것도 쓰지 않게 한다
-      ${If} $WixMode = 1
-      ${AndIf} $0 = 1602
-        !insertmacro CUI_FAIL "msi-uninstall-failed" "msi uninstall exit 1602"
-        Abort
-      ${EndIf}
+      ; (installer-ui.nsh) 옛 MSI(WixMode)는 위에서 reinst_done으로 가므로 템플릿의 'wix 제거 취소' 갈래는 없앴다.
+      ; 이 함수는 passive에서만 온다(되돌아갈 선택 화면이 없다): 실패를 남기고 Abort해 섹션이 아무것도 쓰지 않게 한다
 
       ; User cancelled NSIS uninstaller? return to select un/reinstall page
       ${If} $0 = 1
@@ -766,10 +765,11 @@ Section Install
   ; (installer-ui.nsh) CheckIfAppIsRunning(MessageBox) 대신 앱 닫기 단계(Restart Manager, 비강제 → 강제)
   Call CUI.CloseApp
 
-  ; (installer-ui.nsh) 옛 MSI 설치본 제거: 화면 설치에서는 첫 화면 알림이 동의를 받았으므로 /passive
+  ; (installer-ui.nsh) 옛 MSI 설치본 제거: 화면 설치에서는 첫 화면 알림이 동의를 받았으므로 /passive.
+  ; 업데이트 창(/P)도 여기서 같은 인자·같은 결과 표로 지운다(/P 자체가 동의, 결정 8: 사람 입력 없음. 예전 템플릿 경로는
+  ; 예/아니요 창을 띄웠다, findings 5판 M6~M8). 창을 숨기지 않으므로 끝난 뒤 앞으로 가져올 일도 없다
   ${If} $CUI_Err == ""
   ${AndIf} $WixMode = 1
-  ${AndIf} $PassiveMode <> 1
   ${AndIfNot} ${Silent}
     !insertmacro CUI_STAGE msi
     StrCpy $0 ""
@@ -888,6 +888,20 @@ Section Install
     cui::Watch "" 0
   ${EndIf}
 
+  ; (installer-ui.nsh) 복사 단계의 [취소](결정 35, Win10 VM 실측 p90 약 5초). 여기가 되돌림 끝 지점이다:
+  ; 그 전에 눌렀으면 아래에서 쓴 파일을 모두 되돌리고(옛 파일은 .cui-old에서 제자리로) 1602로 닫는다.
+  ; 지나면 플러그인이 [취소]를 닫는다(같은 잠금 안에서 판정, ui.rs cancel_point·request_cancel)
+  ${If} $CUI_Err == ""
+  ${AndIf} $CUI_Plain <> 1
+  ${AndIf} $PassiveMode <> 1
+    cui::CancelPoint
+    Pop $0
+    ${If} $0 == "cancel"
+      StrCpy $CUI_Err "cancel"
+      StrCpy $CUI_Raw "cancelled during copy"
+    ${EndIf}
+  ${EndIf}
+
   ${If} $CUI_Err != ""
     ${If} $CUI_Plain <> 1
       cui::Restore
@@ -904,6 +918,13 @@ Section Install
         StrCpy $CUI_Rb "partial"
       ${EndIf}
     !endif
+    ; 취소했는데 되돌리기가 다 되지 않았으면 조용히 닫지 않는다: 원인을 모르는 실패로 알리고 지금 상태 줄
+    ; (cuiStatePartialFirst·cuiStatePartialFixed)이 일부만 되돌렸다는 사실을 말한다
+    ${If} $CUI_Err == "cancel"
+    ${AndIf} $CUI_Rb == "partial"
+      StrCpy $CUI_Err "unknown"
+      StrCpy $CUI_Raw "cancelled during copy, rollback partial"
+    ${EndIf}
     Goto install_end
   ${EndIf}
   ${If} $CUI_Plain <> 1

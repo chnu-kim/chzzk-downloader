@@ -209,6 +209,7 @@ export!(Stage, |c| {
     sh.stage = id;
     // 새 단계는 [취소]·[중지]를 다시 받는다(앞 단계에서 늦게 누른 값이 남지 않게)
     sh.cancel = false;
+    sh.cancel_closed = false;
     sys::CANCEL.store(false, std::sync::atomic::Ordering::SeqCst);
     sh.frac = 0.0;
     sh.done_bytes = 0;
@@ -216,6 +217,14 @@ export!(Stage, |c| {
     sh.dirty = true;
     drop(sh);
     ui::post_progress();
+});
+
+// cui::CancelPoint → cancel | ""(설치 스레드). 복사 단계의 되돌림 끝 지점(결정 35): 그 전에 [취소]를 받았으면
+// cancel(섹션이 cui::Restore로 되돌린다), 아니면 이 단계의 [취소]를 닫아 단추를 치운다
+export!(CancelPoint, |c| {
+    let cancel = ui::cancel_point();
+    ui::dbg(&format!("cancelpoint -> {cancel} t={}ms", ui::log_ms()));
+    c.push(if cancel { "cancel" } else { "" });
 });
 
 // cui::StageProgress 끝낸양 전체

@@ -779,6 +779,28 @@ type LinkProps = HTMLAttributes<HTMLSpanElement> & {
 
 Worker: `<a href>`(사이트 링크 규칙, web.md).
 
+### 2.35 ReportBlock (`ui/ReportBlock.svelte`, 고정폭 보고 블록)
+
+**해부**: `<pre class="report-block selectable">` 하나. 복사될 보고 글(빌더 출력)을 그대로 보이는 읽기 전용 블록이다. 무엇을 넣을지와 설명 caption은 호출부가 정하고, caption은 블록 바로 앞 형제 DOM에 둔다(설명 연결 대신 읽는 순서, DC-F3.3). 쓰는 곳: 설정 › 정보 [복사할 내용] 펼침(F3), F2 D10 크래시 보고 동의가 자기 caption으로 재사용(DC-F3.11).
+
+```ts
+type ReportBlockProps = {
+  text: string;   // 보일 글 그대로(앞 공백·줄바꿈 포함). 변형·크기·상태 prop이 없다
+};
+```
+
+| 상태 | rest | forced | contrast: more | reduce |
+|---|---|---|---|---|
+| (하나뿐) | 고정폭 `--font-mono` `--text-caption`/`--leading-caption`, 글자 `--fg-muted`, 면·테두리·안쪽 여백 없음(AF-09: 오류 행 "자세히" 원문 줄 `.job-detail-text`와 같은 글자) | 글자 `CanvasText`, 상자 없음 | 토큰이 처리 | 움직임 없음 |
+
+**규칙**(app.md 구현 중 변경 401, F3-M4 리뷰 고침 402)
+- 포커스를 받지 않는다(Tab 정지 없음, `tabindex` 없음). 선택은 포인터·OS 선택 키로 한다(`.selectable`).
+- 긴 줄은 블록 안에서 감는다(`white-space: pre-wrap` + `overflow-wrap: anywhere`, 앞 공백 유지). 가로 스크롤 영역으로 두지 않는다: 포커스를 받지 않는 스크롤 영역은 axe `scrollable-region-focusable`에 걸린다. 감긴 글을 복사해도 원래 줄 그대로다.
+- 보이는 동안 글이 바뀌면 선택이 풀린다. 호출부는 뜻이 같은 갱신(진행 이벤트마다 바뀌는 시각 줄 등)으로 `text`를 바꾸지 않는다(정보 절은 시각을 고정한 본문이 바뀔 때만 시각을 다시 찍는다, `report.ts` `stampReportTime`).
+- 진입 심사(governance §5 단계 2): 두 곳(F3 정보 절·F2 D10)에서 쓰고, 기존 Notice·Disclosure는 고정폭 읽기 전용 글 상자를 그리지 않는다.
+
+Worker: 없다.
+
 ## 3. forced-colors · 대비 증가 · 움직임 줄이기 종합표
 
 `foundations.md §2.7`의 매핑을 컴포넌트별로 내린 것이다. 표에 없는 컴포넌트를 더하면 §2.7과 이 표에 행을 더한다(`R9`). 강제: `design-gallery`(`forcedColors: 'active'`·`prefers-contrast: more`·`reduce` 에뮬레이션 axe + 스냅).
@@ -789,12 +811,13 @@ Worker: `<a href>`(사이트 링크 규칙, web.md).
 | Button secondary·ghost, IconButton, Select, TextField, SecretField | `1px solid CanvasText`, 글자 `ButtonText`/`CanvasText`, 비활성 `GrayText`(단추·아이콘 단추는 꺼짐·잠깐 막힘의 테두리도 `GrayText`, 불러오는 중은 테두리 유지, ADR-0049). IconButton도 테두리가 있다(옆 버튼과 같은 모양) | `--border-strong`→`--fg` | — |
 | Switch | 켜짐 트랙 `Highlight` + 손잡이 `Canvas`, 꺼짐 트랙 `Canvas` + 1px `CanvasText` + 손잡이 `CanvasText`. Windows 상태 글자 `CanvasText`, 비활성일 때만 `GrayText`(ADR-0052) | — | 손잡이 이동 `--motion-fast` 유지(피드백) |
 | RadioGroup | 선택 행 `outline: 1px solid Highlight`, 점 `CanvasText` 테두리, 선택 점 `CanvasText` | `--separator`→`--fg` | — |
-| Disclosure·Menu·Dialog·Toast·Surface | 그룹·행 `1px solid CanvasText`, 떠 있는 것(`Menu`·`Dialog`·`Toast`) `2px solid CanvasText`(그림자는 사라진다) | — | 등장·퇴장 1ms(토큰) |
+| Disclosure·Menu·Dialog·Toast·Surface | 그룹·행 `1px solid CanvasText`, 떠 있는 것(`Menu`·`Dialog`·`Toast`) `2px solid CanvasText`(그림자는 사라진다). Disclosure `inline`은 보통 때처럼 상자가 없다(`.disclosure-inline { border: 0 }`, 오류 "자세히"·업데이트 새 기능 펼침·정보 절 [복사할 내용] 모두, app.md 구현 중 변경 401 ⑥) | — | 등장·퇴장 1ms(토큰) |
 | Notice | `1px solid CanvasText`, 아이콘은 톤 색을 남기지 않고 `color: inherit`로 곁 글자와 같은 시스템 색(토스트 포함, DC-12 12.1). 톤은 아이콘 모양(ⓘ·⚠·⊗)이 전한다 | 면 유지, 글자 `--fg` | — |
 | ProgressBar | 트랙 `1px solid CanvasText`, 채움 `Highlight`, `paused` 채움 `GrayText` + 오른쪽 `2px solid CanvasText` [잠정], `failed` 채움 `CanvasText`(+ 행의 ⊗), `waiting`·null 줄무늬는 `1px dashed CanvasText` 테두리로 대체(gradient none) | `1px solid var(--fg)` 테두리 | `--progress-tween` 1ms |
 | 토글 단추(`aria-pressed="true"`) | 면 `Highlight` + 글자·아이콘 `HighlightText`(hover·active 포함, 라벨 상자는 primary와 같은 `none` + 시스템 색, ADR-0055). 토글 아이콘 단추(SecretField 보기)는 면·테두리 `Highlight` + 아이콘 `HighlightText`. 보통 모드의 토글 아이콘 단추도 `.btn` 토글처럼 눌림 면 + 1px `--border-strong` 테두리다(꺼짐은 투명 테두리 자리, 두 단서, T11.4) | — | — |
 | 막힌 TextField·Select·꺼진 묶음의 라디오 | 테두리 `GrayText`, 선택 라디오 윤곽·점도 `GrayText`(켜진 것과 경계가 달라야 한다, DC-13 ④) | — | — |
 | Badge·Kbd·FieldRow 라벨 | `1px solid CanvasText`(배지·kbd), 라벨은 `CanvasText` | — | — |
+| ReportBlock | 글자 `CanvasText`, 상자 없음 | 토큰이 처리 | 움직임 없음 |
 | Spinner·Icon·DropOverlay | `currentColor`, 오버레이 `2px dashed CanvasText` | — | Spinner `animation: none`, 호 유지 |
 | Skeleton·Toolbar | Skeleton은 테두리 없는 `CanvasText` 채움(ADR-0053, 꺼진 컨트롤·입력칸과 구별), 툴바 아래 `1px solid CanvasText` | — | 애니메이션이 없다 |
 | WatchPanel 화면 | `1px solid CanvasText` 윤곽(`<video>`·열리는 중 자리) | — | 애니메이션이 없다 |
@@ -1015,3 +1038,4 @@ Worker: `<a href>`(사이트 링크 규칙, web.md).
 39. **(D69, 앱 app.md 구현 중 변경 128) Notice에 `details` 슬롯을 더했다.** 새 버전 배너가 "이번 버전에서 바뀐 점" 접는 목록을 동작 줄 아래에 두는 자리다. `details`가 있으면 Notice 루트의 `.notice-actions` 뒤·`.notice-help` 앞 자식 `div.notice-details`(`flex: 1 0 100%`, `help`와 같이 본문 열에 맞춘 `padding-inline-start`)에 그린다. 라이브 영역(`.notice-text`) 밖이라 펼치고 접어도 알림이 다시 읽히지 않고, `row`에는 타입으로 없다. 원천은 `design/ui.css`의 `.notice-details`다. forced-colors는 기존 Disclosure 행(§3)이 덮는다.
 40. **(UI 개편 M1, DC-09·DC-12) 대화상자 첫 포커스 링과 forced 막.** Dialog에 `opener`(`DIALOG_OPENER` = `user`·`app`)를 더했다. 앱이 연 대화상자(CloseGuard D1·LegacyFound D3)는 첫 포커스에 `data-focus-ring`을 달아 링을 강제한다(표식 이름은 구현이 정했다. 불리언 prop은 DP2가 막아 어휘 prop으로 했다). forced에서 `.scrim`은 칠하지 않는다(`background: transparent`, 알파 0). 대화상자 2px `CanvasText` 테두리와 뒤 `inert`는 이미 있었다. 상태 아이콘은 forced에서 `.notice > .icon { color: inherit }`. 갤러리 대화상자 줄은 `DIALOG_OPENER:user`·`app` 두 줄로 나뉘고 [진행 중 대화상자](창 닫기 꼴)가 `app` 예다.
 41. **(UI 개편 M1, DC-86) 글자를 품은 컨트롤의 위아래 여백.** `.btn`·`.btn-sm`·`.btn-lg`·`.field`·`.field-wrap > input`·`.select`의 `padding-block`은 `calc((높이 토큰 - 행간 토큰) / 4)`이다(foundations §5.1·§12-30, DL15). `.field-wrap`은 테두리 상자에 [보기] 아이콘 단추(`--control-h-sm`)가 들어 있어 상자 대신 안의 입력칸이 여백을 갖는다(상자에 두면 단추 때문에 기본 높이가 28을 넘는다). `.select-wrap`이 부모에 늘어나면 `.select`도 따라 는다(`flex: 1 1 auto`, 화살표가 상자 밖에 남던 하네스 `layout/select-arrow`). `.select` 오른쪽 여백은 화살표 아이콘 토큰으로 잰다(`calc(8 + --icon-sm + 8)`, 기본 32 그대로): 아이콘이 글자 크기를 따라 커지므로 고정 32면 큰 글자에서 화살표가 글자 자리에 들어온다. 카드 제목은 `app.css` `.clamp-2`로 두 줄이고 큰 글자에서 풀린다(ADR-0048).
+42. **(UI 개편 F3-M4, DC-F3.3·DC-F3.11, app.md 구현 중 변경 401·402) 새 부품 ReportBlock과 forced의 inline 펼침.** §2.35를 더했다(문자열 하나만 받는 읽기 전용 고정폭 블록, 갤러리 섹션 `report-block`). forced-colors에서 `.disclosure` 전부에 주던 1px 테두리를 `inline` 변형에서는 뺐다(보통 때 상자가 없는데 forced에서만 상자가 되어 글자가 왼쪽 변에 닿았다, 하네스 `text-inset/touch`). 이 레인의 지시로 ADR 대신 app.md 구현 중 변경에 적었다(AF-06~AF-09, 머지 때 번호를 다시 매긴다). 갤러리 `disclosure-forced`·`report-block-*` 기준선은 Linux CI에서 받는다.

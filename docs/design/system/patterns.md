@@ -61,7 +61,7 @@
 | 새 버전 | 배너 B4 | info | §12 |
 | 서비스 공지 | 배너 B5 + 실패 지점 인라인 | info / warning(warn·block) | README D41; g-outage §8 |
 | 로그인 만료·끊김·허가 취소 | 로그인 화면 자체(§13) | — | 배너로 알리지 않는다(`worker.md` 구현 중 변경 62 (사) "B3 없음") |
-| 복사 완료 | 버튼 라벨 전환 `action.copied` `COPIED_LABEL_MS`(2초) + 낭독 한 번, 토스트 없음(토스트 kind `copied`는 없다, ADR-0056) | — | README D37 "가장 가까운 수단". 라벨이 바뀌어도 버튼 폭은 유지(두 라벨을 한 칸에 겹쳐 긴 쪽 폭, `.label-swap`). 라벨을 바꿀 단추가 없는 작업 행 메뉴 [주소 복사]·[문제 보고용 정보 복사]는 낭독만 한다 |
+| 복사 완료 | 버튼 라벨 전환 `action.copied` `COPIED_LABEL_MS`(2초) + 낭독 한 번, 토스트 없음(토스트 kind `copied`는 없다, ADR-0056) | — | README D37 "가장 가까운 수단". 라벨이 바뀌어도 버튼 폭은 유지(두 라벨을 한 칸에 겹쳐 긴 쪽 폭, `.label-swap`). 라벨을 바꿀 단추가 없는 작업 행 메뉴 [주소 복사]·[문제 보고용 정보 복사]는 낭독만 한다. 보고 미리 보기 대화상자는 없다(바로 복사). 복사될 글을 보이려면 `Disclosure inline` 펼침 미리 보기만 허용한다(설정 › 정보 [복사할 내용], AF-06, app.md 구현 중 변경 401) |
 | 오류·경고 알림의 해결 수단 | Notice 안 단추(actions − close) 또는 L2 링크 ≥ 1 | warning / danger | DC-35 35-R1, ADR-0057. 예외 셋은 `NO_ACTION_EXCEPTIONS`. 불러오기 오류 닫기는 ✕ 하나(Esc와 같음), 카드 안 Notice는 닫기 없음 |
 | 동작 결과(재확인 실패, 업데이트 확인 결과) | 누른 단추 곁의 결과 자리(처음부터 있는 빈 `role=status`) + 톤 아이콘 | warning / danger / (최신) muted ✓ | DC-35. 결과 글자는 `--fg`, 상태 줄이라 마침표 없음(C-35-3) |
 | 편집자 목록 불러오기 실패 | 목록 자리 inline Notice + [다시 시도] | danger | DC-35(DF-43). 머리 행 도움말에는 실패 문장을 두지 않는다 |
@@ -838,6 +838,7 @@ Worker 쪽 확인 페이지(`loginWarning` + [계속], 확인 코드 없음)와 
 │  ┌────────────────────────────────────────────────────────────────────┐    │
 │  │ VOD 클립 다운로더 · 버전 0.1.2                  [업데이트 확인] [정보 복사] │    │ 7요소
 │  │ 최신 버전이에요 · 마지막 확인 오후 8:12                                 │    │ status 한 줄
+│  │ ▸ 복사할 내용                                                        │    │ Disclosure inline, 기본 접힘(펼치면 caption → ReportBlock)
 │  │────────────────────────────────────────────────────────────────────│    │
 │  │ 개인정보 처리방침↗  오픈소스 라이선스↗  설정 폴더 열기  로그 폴더 열기 │    │ Link 줄(웹 둘 + 폴더 둘, 사이 16, ADR-0050)
 │  │────────────────────────────────────────────────────────────────────│    │
@@ -858,7 +859,7 @@ Worker 쪽 확인 페이지(`loginWarning` + [계속], 확인 코드 없음)와 
 | 편집자·맡은 채널 행 | 편집자 머리 행(상태 하나 + [초대 주소 만들기] secondary sm) · 편집자마다 행([편집자 빼기] secondary sm) · 맡은 채널이 있을 때만 머리 행 + 채널마다 행([편집자 그만두기] secondary sm, ADR-0049). 실패는 그 행 안 inline danger | delegation.md §4·§5.6, app.md 구현 중 변경 81 |
 | 파일 이름 규칙 행 | 받기 그룹의 마지막 행. `SettingsRow`(라벨 `settings.fileNameTemplate` + 도움말 `settings.fileNameTemplate.help`) + 입력칸 + [저장](secondary sm, 저장된 값과 다를 때만 그린다) + [기본값으로](secondary sm, 입력이 기본 템플릿이 아닐 때만, ADR-0049). 칸 아래 caption muted `settings.fileNameTemplate.preview`(영상 예시 한 줄, 150ms 디바운스, 읽을 수 없으면 비운다. 타이핑 중 오류 없음). [저장] 때 새로 검증해 `Notice inline danger`(`role="alert"`) + `aria-invalid` + 포커스. Enter에 동작을 달지 않는다 | `filename-template.md` §5.1, `app.md` 구현 중 변경 95 |
 | 보기 | 글자 크기(RadioGroup 기본/크게/아주 크게, `data-text-scale`), Linux만 모양 RadioGroup. macOS·Windows에는 모양 행이 없다 | README D7·D28, §6.3 |
-| 정보 7요소 | 앱 이름 · 버전 · [정보 복사] · 비공식 고지(`NOTICE_UNOFFICIAL`) · 처리방침 · 오픈소스 라이선스(행 값은 사용하는 고지마다 `이름 버전 (라이선스)`를 ` · `로 잇는다: Lucide, PV-6L부터 hls.js) · 저작권 줄(`copyright`). [업데이트 확인]·[문제 보고용 정보 복사] secondary sm + 상태 줄. 링크 줄(ADR-0050): `features.auth` 속성이 참일 때 [개인정보 처리방침]·[오픈소스 라이선스](웹 링크, Worker `/privacy`·`/licenses`) + 늘 [설정 폴더 열기]·[로그 폴더 열기](폴더 링크). `/licenses`는 라이선스 행의 항목 전부를 전문과 함께 싣는다(worker 시험 `licenses-parity`, DC-80) | brief §6.14-4, README D34·D57, ADR-0050 |
+| 정보 7요소 | 앱 이름 · 버전 · [정보 복사] · 비공식 고지(`NOTICE_UNOFFICIAL`) · 처리방침 · 오픈소스 라이선스(행 값은 사용하는 고지마다 `이름 버전 (라이선스)`를 ` · `로 잇는다: Lucide, PV-6L부터 hls.js) · 저작권 줄(`copyright`). [업데이트 확인]·[문제 보고용 정보 복사] secondary sm + 상태 줄. 링크 줄(ADR-0050): `features.auth` 속성이 참일 때 [개인정보 처리방침]·[오픈소스 라이선스](웹 링크, Worker `/privacy`·`/licenses`) + 늘 [설정 폴더 열기]·[로그 폴더 열기](폴더 링크). `/licenses`는 라이선스 행의 항목 전부를 전문과 함께 싣는다(worker 시험 `licenses-parity`, DC-80). 머리 행 바로 아래·링크 줄 앞에 [복사할 내용] `Disclosure inline`(`about.preview.title`, 기본 접힘, 열림 상태 저장 없음): 펼치면 caption(`about.preview.caption`) → `ReportBlock`(components §2.35, 글 = [문제 보고용 정보 복사]가 복사할 빌더 출력, 펼침에 command 0). Tab 순서 [복사] → 펼침 요약 → 링크 줄, 블록은 Tab을 받지 않는다(AF-07) | brief §6.14-4, README D34·D57, ADR-0050, app.md 구현 중 변경 401 |
 | 경로 | 가운데 말줄임, `.selectable`, 복사는 원문. 로그·설정 폴더는 폴더 링크로만 연다(경로 안내 문구 없음, ADR-0050) | `platform.md`, `G-PRIVACY-R14` |
 
 강제: `frontend`(플랫폼별 행 노출: Linux 모양 행·macOS "Finder에서 보기"), `design-copy`(고지 문자열 동일, 금지어), `design-gallery`.

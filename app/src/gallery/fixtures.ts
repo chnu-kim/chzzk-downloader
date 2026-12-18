@@ -27,6 +27,7 @@ export const TITLE = {
   switches: '스위치',
   radio: '라디오 묶음',
   disclosure: '펼침',
+  reportBlock: '보고 블록',
   notice: '알림',
   dialog: '대화상자',
   menu: '메뉴',
@@ -58,6 +59,8 @@ export const STATE_LABEL = {
   withActions: '동작 있음',
   withDetails: '접는 보충 줄',
   samples: '글자 견본',
+  longLine: '긴 줄',
+  inDisclosure: '펼침 안',
 } as const;
 
 export const WHY = '지금은 할 수 없는 이유를 설명하는 문장이에요.';
@@ -99,6 +102,14 @@ export const DISCLOSURE = {
   inlineTitle: '펼침 글자',
   groupTitle: '그룹 머리 12',
   body: '펼치면 보이는 본문이에요. 자세한 설명이 여기에 들어가요.',
+} as const;
+
+/** 고정폭 보고 블록 견본(합성 값, 실제 보고 글의 모양만 따른다) */
+export const REPORT_BLOCK = {
+  title: '복사할 내용',
+  caption: '견본 설명 글이에요. 블록 바로 앞에 놓여요.',
+  short: 'sample: 견본 블록\nversion: 0.1.0 (core 0.1.0)\nsettings:\n  keepAwake: on\n  theme: system\nstamp: 2026-01-02T03:04:05.000Z',
+  long: `sample: 긴 줄\nlongValue: ${'0123456789.'.repeat(12)}\n  indented: ${'긴값'.repeat(30)}`,
 } as const;
 
 export const NOTICE = {
@@ -179,6 +190,7 @@ export const SECTIONS = [
   'switches',
   'radio',
   'disclosure',
+  'report-block',
   'notice',
   'dialog',
   'menu',

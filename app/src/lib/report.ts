@@ -283,6 +283,15 @@ export function buildAboutReport(input: AboutReportInput, now = new Date()): str
   return lines.map((l, i) => (i === locationAt ? l : aboutSafe(l))).join('\n');
 }
 
+/**
+ * 빌더 출력의 마지막 `time` 줄만 `now`로 바꾼다: `stampReportTime(buildAboutReport(x, a), b) === buildAboutReport(x, b)`.
+ * 미리 보기 블록이 시각을 고정한 본문으로 바뀜을 가린 뒤 시각만 찍는 데 쓴다(F3-M4 리뷰 D1)
+ */
+export function stampReportTime(report: string, now: Date): string {
+  const at = report.lastIndexOf('\ntime: ');
+  return `${report.slice(0, at)}\ntime: ${now.toISOString()}`;
+}
+
 /** 복사에 성공하면 `true`(성공 피드백은 단추 라벨 전환, 토스트 없음). 실패하면 `toast.copyFailed`(danger)와 `false` */
 export async function copyAboutReport(input: AboutReportInput): Promise<boolean> {
   try {

@@ -1,6 +1,7 @@
 // 설정 › 정보 [복사할 내용] 펼침(F3-M4, DC-F3.3·DC-F3.11): AC-F3-05(블록 == 빌더 출력, caption이 블록 바로 앞 DOM,
 // 펼침 동안 command 0)와 펼침 기본 접힘·상태 저장 없음·블록 Tab 정지 없음
 import { render, screen } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppInfo, SettingsDto } from '../../bindings';
@@ -18,6 +19,9 @@ const { auth } = await import('../../stores/auth.svelte');
 const { toasts } = await import('../../stores/toast.svelte');
 const { buildAboutReport } = await import('../../report');
 const { aboutReportInput } = await import('../../aboutInput');
+const { jobs } = await import('../../stores/jobs.svelte');
+const { applyEvent, emptyJobs, fromSnapshot } = await import('../../stores/jobs.apply');
+const { job, prog } = await import('../../../test/jobFixtures');
 const { default: AboutSection } = await import('./AboutSection.svelte');
 const { default: ReportBlock } = await import('../ui/ReportBlock.svelte');
 
@@ -84,6 +88,8 @@ beforeEach(() => {
   settings.info = { ...info };
   auth.reset();
   toasts.clear();
+  jobs.ready = false;
+  jobs.state = emptyJobs();
 });
 
 afterEach(() => {
@@ -144,6 +150,33 @@ describe('정보 절 [복사할 내용] 펼침', () => {
     render(AboutSection, { onerror: () => {} });
     expect(details().open).toBe(false);
     expect(calledCommands()).toEqual([]);
+  });
+
+  it('받는 중 진행 이벤트가 와도 블록 글과 글 노드가 그대로다(선택이 풀리지 않음, 리뷰 D1)', async () => {
+    jobs.state = fromSnapshot([job(1, { status: 'running', progress: prog() })]);
+    jobs.ready = true;
+    const user = userEvent.setup();
+    render(AboutSection, { onerror: () => {} });
+    await user.click(screen.getByText(t('about.preview.title')));
+    const block = document.querySelector('.report-block') as HTMLElement;
+    const before = block.textContent;
+    const node = block.firstChild;
+    expect(before).toBe(buildAboutReport(aboutReportInput(), NOW));
+    // 셸 진행 이벤트(250ms 간격)를 몇 번 흘린다. 그 사이 시각도 흐른다
+    for (let i = 1; i <= 4; i++) {
+      vi.setSystemTime(new Date(NOW.getTime() + i * 250));
+      jobs.state = applyEvent(jobs.state, { type: 'progress', id: job(1).id, progress: prog({ bytes: i * 1000 }) });
+      await tick();
+    }
+    expect(block.textContent).toBe(before);
+    expect(block.firstChild).toBe(node);
+    // 상태가 바뀌면(받기 끝) 블록은 새 값과 그때 시각의 빌더 출력이 된다
+    const done = new Date(NOW.getTime() + 5000);
+    vi.setSystemTime(done);
+    jobs.state = applyEvent(jobs.state, { type: 'status', job: job(1, { status: 'completed' }) });
+    await tick();
+    expect(block.textContent).toBe(buildAboutReport(aboutReportInput(), done));
+    expect(block.textContent).not.toBe(before);
   });
 
   it('정보를 아직 못 읽었어도(AppInfo·설정 null) 블록은 빌더 출력 그대로다(값은 unknown, 줄 수 고정)', async () => {

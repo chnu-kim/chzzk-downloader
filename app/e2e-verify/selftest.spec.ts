@@ -837,3 +837,78 @@ test('대화상자: aria-modal 둘·뷰포트 밖 상자를 잡고, 하나만 �
   const good = await run2(page, box('only', 'left:10px;top:10px;width:300px;height:200px'));
   expect(good.findings.filter((f) => f.check === 'dialog')).toEqual([]);
 });
+
+// ── UI 개편 M16(DC-46·DC-42): 타임라인 자리·대비와 구간 끝 표기 ──
+// 합성 타임라인: 눈금 줄(글자 16px 줄 + 아래 8px 머리 자리) + 트랙. 위치선 머리의 자리·화면 밖 칩 배치·forced 칠을 바꿔 가며 본다
+const tl = (o: { rulerH: number; posTop: number; pins?: string; fill?: string; posOutline?: string; thumbBg?: string }) => `
+  <div data-timeline style="width:600px;margin:40px">
+    <div class="track" style="position:relative">
+      <div class="ruler" style="position:relative;height:${o.rulerH}px">
+        <span class="tick" style="position:absolute;left:100px;top:0;bottom:0"><span class="tick-label" style="position:absolute;top:0;left:4px;font:12px/16px monospace;white-space:nowrap">0:10:00</span></span>
+      </div>
+      <div class="lanes" style="position:relative">
+        <div class="lane lane-video" style="height:48px;background:Canvas"></div>
+        <div class="lane lane-audio" style="height:32px;background:Canvas"></div>
+        <div class="shade" style="position:absolute;inset:0">
+          <span class="fill" style="position:absolute;top:0;bottom:0;left:200px;width:200px"><span class="fill-in" style="display:block;width:100%;height:100%;background:${o.fill ?? 'transparent'}"></span></span>
+          <span class="band" style="position:absolute;top:0;left:200px;width:200px;height:2px"><span class="band-in" style="display:block;width:100%;height:100%;background:CanvasText"></span></span>
+        </div>
+        <div class="position" style="position:absolute;top:${o.posTop}px;bottom:0;left:104px;width:0;border-left:2px solid CanvasText;${o.posOutline ?? ''}"></div>
+        <style>.position::before{content:'';position:absolute;top:0;left:-6px;width:12px;height:8px;background:CanvasText}</style>
+        <div class="anchor anchor-start" style="position:absolute;top:0;bottom:0;left:200px;width:0"><div class="thumb" role="slider" tabindex="0" aria-label="시작" data-side="start" data-placement="inside" style="position:absolute;top:0;bottom:0;right:0;width:12px;box-sizing:border-box;background:${o.thumbBg ?? 'ButtonFace'};border:2px solid ButtonText"></div></div>
+        ${o.pins ?? ''}
+      </div>
+    </div>
+  </div>`;
+
+test('타임라인: 위치선 머리가 눈금 글자를 덮으면·눈금 줄 아랫변에 없으면·눈금 줄이 낮으면 잡고, 글자 칸 아래 머리는 잡지 않는다(T46.9)', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 400 });
+  // 옛 모양: 눈금 줄 24, 머리가 눈금 줄 위끝(선이 눈금 줄 높이만큼 위로)
+  const bad = await run2(page, tl({ rulerH: 20, posTop: -20 }));
+  expect(hit(bad, 'timeline', 'head-tick', /tick-label/)).toBe(true);
+  expect(hit(bad, 'timeline', 'head-place', /position/)).toBe(true);
+  expect(hit(bad, 'timeline', 'ruler-h', /ruler/)).toBe(true);
+  const good = await run2(page, tl({ rulerH: 24, posTop: -8 }));
+  expect(good.findings.filter((f) => f.check === 'timeline' && /head|ruler/.test(f.kind))).toEqual([]);
+  expect(good.examined.timeline).toBeGreaterThan(0);
+});
+
+test('타임라인: 같은 쪽 밖 칩 둘이 위아래로 쌓이면 잡고, 시간 순서대로 가로로 나란히면 잡지 않는다(T46.7)', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 400 });
+  const chip = (side: string, css: string) =>
+    `<div class="anchor pinned" style="position:absolute;top:0;bottom:0;left:0;width:0"><div class="thumb" role="slider" tabindex="0" aria-label="${side}" data-side="${side}" data-placement="before" style="position:absolute;box-sizing:border-box;width:32px;${css}"></div></div>`;
+  const noStart = (h: string) => h.replace(/<div class="anchor anchor-start"[\s\S]*?<\/div><\/div>/, '');
+  const stacked = noStart(tl({ rulerH: 24, posTop: -8, pins: chip('start', 'left:0;top:8px;height:32px') + chip('end', 'left:0;top:40px;height:32px') }));
+  const bad = await run2(page, stacked);
+  expect(hit(bad, 'timeline', 'offscreen-pair', /thumb/)).toBe(true);
+  const row = noStart(tl({ rulerH: 24, posTop: -8, pins: chip('start', 'left:0;top:8px;height:64px') + chip('end', 'left:32px;top:8px;height:64px') }));
+  const good = await run2(page, row);
+  expect(good.findings.filter((f) => f.kind === 'offscreen-pair')).toEqual([]);
+  // 순서가 뒤바뀐(끝 칩이 가장자리) 앞쪽 배치도 잡는다
+  const swapped = noStart(tl({ rulerH: 24, posTop: -8, pins: chip('start', 'left:32px;top:8px;height:64px') + chip('end', 'left:0;top:8px;height:64px') }));
+  expect(hit(await run2(page, swapped), 'timeline', 'offscreen-pair', /thumb/)).toBe(true);
+});
+
+test('타임라인 forced: 안쪽 칠이 없거나 위치선·손잡이가 칠과 짝이 아니면 잡고, Highlight 칠 + Canvas 윤곽 + ButtonFace 몸통은 잡지 않는다(T46.3·T46.4)', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 400 });
+  await page.emulateMedia({ forcedColors: 'active' });
+  const none = await run2(page, tl({ rulerH: 24, posTop: -8 }));
+  expect(hit(none, 'nontext', 'timeline-fill', /band-in/)).toBe(true);
+  // 칠은 있으나 손잡이 몸통이 Highlight(칠과 1:1), 위치선 윤곽 없음(Highlight 칠과 CanvasText 심은 테마에 따라 약 1.4:1 — 이 브라우저의 값으로 계산)
+  const pairBad = await run2(page, tl({ rulerH: 24, posTop: -8, fill: 'Highlight', thumbBg: 'Highlight' }));
+  expect(hit(pairBad, 'nontext', 'timeline-handle', /thumb/)).toBe(true);
+  const good = await run2(page, tl({ rulerH: 24, posTop: -8, fill: 'Highlight', posOutline: 'outline:1px solid Canvas' }));
+  expect(good.findings.filter((f) => /^timeline-|^handle-overlap$/.test(f.kind))).toEqual([]);
+  // 손잡이가 칠 안으로 들어오면 가로 겹침으로 잡는다
+  const inside = await run2(page, tl({ rulerH: 24, posTop: -8, fill: 'Highlight', posOutline: 'outline:1px solid Canvas' }).replace('left:200px;width:0"><div class="thumb"', 'left:212px;width:0"><div class="thumb"'));
+  expect(hit(inside, 'timeline', 'handle-overlap', /thumb/)).toBe(true);
+  await page.emulateMedia({ forcedColors: 'none' });
+});
+
+test('구간 끝: 카드 구간 줄 끝과 저장될 이름 끝이 다르면 잡고, 같으면 잡지 않는다(T42.6)', async ({ page }) => {
+  const card = (name: string) => `<section class="video-card"><div class="summary"><span class="value">0:10:00~3:12:45 · 길이 3:02:45</span></div><p>저장될 이름: 제목 ${name}</p></section>`;
+  expect(hit(await run2(page, card('(0.10.00~3.12.46)')), 'range', 'end-mismatch', /value/)).toBe(true);
+  const good = await run2(page, card('(0.10.00~3.12.45)'));
+  expect(good.findings.filter((f) => f.check === 'range')).toEqual([]);
+  expect(good.examined.timeline).toBeGreaterThan(0);
+});

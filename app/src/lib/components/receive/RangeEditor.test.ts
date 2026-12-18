@@ -2189,6 +2189,23 @@ describe('타임라인 패널(RE-4)', () => {
     });
   });
 
+  // UI 개편 DC-46 ④ T46.11: 확대 때만 DOM, 아이콘만(보이는 글자 0)·이름·툴팁·aria-keyshortcuts="0", 눌러 사라지면 포커스 = 시간 영역 group(body 0)
+  it('[전체 보기]: 아이콘만·aria-keyshortcuts 0, 눌러 사라지면 포커스가 시간 영역으로 간다', async () => {
+    mount();
+    expect(fitBtn()).toBeNull();
+    await zoomIn();
+    const fit = fitBtn()!;
+    expect(fit).toHaveAttribute('aria-keyshortcuts', '0');
+    expect(fit.textContent?.trim()).toBe('');
+    expect(fit.querySelector('svg')).not.toBeNull();
+    fit.focus();
+    expect(document.activeElement).toBe(fit);
+    fit.click();
+    await waitFor(() => expect(fitBtn()).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(group()));
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
   it('+ - 0 키: Shift+=도 확대, 결합 전에도 동작, 처리한 키만 preventDefault', async () => {
     mount();
     const press = (init: KeyboardEventInit) => {

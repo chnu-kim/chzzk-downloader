@@ -1452,7 +1452,14 @@ export function installHelpers2(): void {
       const rowEl0 = p.row ? [...document.querySelectorAll(p.row)].find((e) => shown(e)) : null;
       if (!a || (!b && !rowEl0)) continue;
       n++;
-      const ar = a.getBoundingClientRect();
+      const ar0 = a.getBoundingClientRect();
+      // 안 점의 가로 범위는 row(트랙)와 겹치는 부분만 본다: 고른 구간이 통째로 보이는 범위 밖이면(같은 쪽 밖 손잡이 둘, UI 개편 M16) 안쪽 면이 화면에 없다
+      const rowBox = rowEl0?.getBoundingClientRect();
+      const ar = rowBox ? new DOMRect(Math.max(ar0.left, rowBox.left), ar0.top, Math.min(ar0.right, rowBox.right) - Math.max(ar0.left, rowBox.left), ar0.height) : ar0;
+      if (rowBox && ar.width < 4) {
+        out.notes.push(`regions ${p.name}: 안쪽이 보이는 범위 밖이라 건너뜀`);
+        continue;
+      }
       // 밖 점: outside 요소가 있으면 그 가운데, 없으면(forced에서 흐림 막을 숨김) row 안에서 inside 가로 범위 밖의 가운데
       const rr0 = rowEl0?.getBoundingClientRect();
       const br = b ? b.getBoundingClientRect() : ar.left - rr0!.left > 8 ? new DOMRect(rr0!.left, rr0!.top, ar.left - rr0!.left, rr0!.height) : new DOMRect(ar.right, rr0!.top, rr0!.right - ar.right, rr0!.height);
@@ -1467,7 +1474,9 @@ export function installHelpers2(): void {
       const ca = paintedAt((ar.left + ar.right) / 2, ry ?? (ar.top + ar.bottom) / 2);
       const cb = paintedAt((br.left + br.right) / 2, ry ?? (br.top + br.bottom) / 2);
       const rr = ratio(ca, cb);
-      if (rr < 1.1) out.findings.push({ check: 'state', kind: 'region-same', sc: '1.4.1/1.4.11', selector: sel(a), name: p.name, value: `${p.name}: 안 ${hex(ca)} / 밖 ${hex(cb)} 대비 ${rr.toFixed(2)}:1(면으로 구별 안 됨)` });
+      // 기준: 보통 1.1:1(면이 다르다), forced는 3:1(UI 개편 M16 DC-46 ① T46.1: 안 Highlight·밖 Canvas 칠은 비텍스트 대비로 구별)
+      const min = forced ? 3 : 1.1;
+      if (rr < min) out.findings.push({ check: 'state', kind: 'region-same', sc: '1.4.1/1.4.11', selector: sel(a), name: p.name, value: `${p.name}: 안 ${hex(ca)} / 밖 ${hex(cb)} 대비 ${rr.toFixed(2)}:1(기준 ${min}:1, 면으로 구별 안 됨)` });
     }
     out.examined.regions = n;
   };
@@ -1560,6 +1569,174 @@ export function installHelpers2(): void {
     out.examined['dialog-geometry'] = modals.length;
   };
 
+  // ───────── 타임라인 그리기·구간 끝(UI 개편 M16, DC-46·DC-42) ─────────
+  //   timeline/ruler-h        눈금 줄 높이 < 눈금 글자 줄 높이 + 8(−0.5)                                          (T46.9·T46.10)
+  //   timeline/head-place     위치선 머리 아랫변 ≠ 눈금 줄 아랫변 ±0.5                                            (T46.9)
+  //   timeline/head-tick      위치선 머리·세로선 rect가 보이는 눈금 글자 rect와 겹친다(> 0.5px)                      (T46.9, DF-25)
+  //   timeline/offscreen-pair 같은 쪽 밖 칩 둘: 앞쪽 start.left = 트랙 left·end.left = start.right, 뒤쪽 end.right = 트랙 right·
+  //                           start.right = end.left(±0.5), 각 32×64(±0.5), 겹침 0, 탭 순서 시작 → 끝                  (T46.7)
+  //   timeline/handle-overlap forced에서 안쪽 손잡이 몸통 rect와 칠 rect의 가로 겹침 > 0.5px                            (T46.4)
+  //   nontext/timeline-fill   forced: 칠 ≠ Highlight·바깥 ≠ Canvas·둘 대비 < 3                                       (T46.3)
+  //   nontext/timeline-band   forced: 띠 선 ≠ CanvasText / 보통: 띠 선 ↔ 안쪽 면·흐린 면 < 3                        (T46.3·T46.5)
+  //   nontext/timeline-position forced: 위치선 심 ↔ 바로 옆(윤곽이 있으면 윤곽, 없으면 칠·바깥 면) < 3, 칠 안·밖 각각   (T46.3)
+  //   nontext/timeline-handle forced: 안쪽 손잡이 몸통 ↔ 칠 < 3                                                       (T46.4)
+  //   nontext/timeline-sb     범위 막대: forced 엄지 테두리 ↔ 바로 옆(윤곽 또는 구간 표시) < 3, 보통 엄지 테두리·구간 표시 ↔ 레일 < 3 (T46.4·T46.5)
+  //   range/end-mismatch      카드 구간 줄 끝(H:MM:SS)과 저장될 이름 끝(H.MM.SS)이 다른 시각                         (T42.6)
+  const timeline = (out: Static2Result) => {
+    let n = 0;
+    const push = (check: 'timeline' | 'nontext' | 'range', kind: string, el: Element, value: string, sc = '1.4.11') => out.findings.push({ check, kind, sc, selector: sel(el), name: name(el), value });
+    const area = [...document.querySelectorAll('[data-timeline]')].find((e) => shown(e) && !behindModal(e));
+    if (area) {
+      const ruler = area.querySelector('.ruler');
+      const lanes = area.querySelector('.lanes');
+      if (ruler && lanes && shown(ruler)) {
+        n++;
+        const rr = ruler.getBoundingClientRect();
+        const lr = lanes.getBoundingClientRect();
+        const probe = ruler.querySelector('.tick-label');
+        const lh = probe ? parseFloat(getComputedStyle(probe).lineHeight) : NaN;
+        if (Number.isFinite(lh) && rr.height < lh + 8 - 0.5) push('timeline', 'ruler-h', ruler, `눈금 줄 ${rr.height.toFixed(1)} < 글자 줄 ${lh} + 8`, '1.4.10');
+        const labels = [...ruler.querySelectorAll('.tick-label:not(.tick-probe)')].filter((e) => shown(e)).map((e) => ({ e, r: e.getBoundingClientRect() }));
+        // 머리·세로선 rect(가상 요소는 rect가 없어 계산 스타일로 만든다)
+        const heads: { el: Element; head: DOMRect; line: DOMRect | null }[] = [];
+        const pos = area.querySelector('.position');
+        if (pos && shown(pos)) {
+          const pr = pos.getBoundingClientRect();
+          const b = getComputedStyle(pos, '::before');
+          const w = parseFloat(b.width);
+          const h = parseFloat(b.height);
+          heads.push({ el: pos, head: new DOMRect(pr.left + parseFloat(b.left), pr.top + parseFloat(b.top), w, h), line: pr });
+        }
+        const knob = area.querySelector('.pos-pinned .pos-knob');
+        if (knob && shown(knob)) {
+          const kr = knob.getBoundingClientRect();
+          const b = getComputedStyle(knob, '::before');
+          const h = parseFloat(b.height);
+          heads.push({ el: knob, head: new DOMRect(kr.left + parseFloat(b.left), kr.bottom - h, parseFloat(b.width), h), line: null });
+        }
+        for (const hd of heads) {
+          if (Math.abs(hd.head.bottom - rr.bottom) > 0.5) push('timeline', 'head-place', hd.el, `머리 아랫변 ${hd.head.bottom.toFixed(1)} ≠ 눈금 줄 아랫변 ${rr.bottom.toFixed(1)}`, '1.4.10');
+          for (const { e, r } of labels)
+            for (const [what, x] of [['머리', hd.head], ['세로선', hd.line]] as const) {
+              if (!x) continue;
+              const ox = Math.min(x.right, r.right) - Math.max(x.left, r.left);
+              const oy = Math.min(x.bottom, r.bottom) - Math.max(x.top, r.top);
+              if (ox > 0.5 && oy > 0.5) push('timeline', 'head-tick', e, `${what} ${Math.round(x.left)},${Math.round(x.top)}~${Math.round(x.right)},${Math.round(x.bottom)}이 눈금 글자와 ${ox.toFixed(1)}×${oy.toFixed(1)} 겹침`, '1.4.10/1.3.2');
+            }
+        }
+        // 같은 쪽 밖 칩 둘
+        const thumbs = [...area.querySelectorAll('.thumb[role="slider"]')] as HTMLElement[];
+        const st = thumbs.find((t) => t.dataset.side === 'start');
+        const en = thumbs.find((t) => t.dataset.side === 'end');
+        if (st && en && st.dataset.placement !== 'inside' && st.dataset.placement === en.dataset.placement) {
+          n++;
+          const s = st.getBoundingClientRect();
+          const e = en.getBoundingClientRect();
+          const bad: string[] = [];
+          const near = (a: number, b: number) => Math.abs(a - b) <= 0.5;
+          if (st.dataset.placement === 'before') {
+            if (!near(s.left, lr.left)) bad.push(`시작 칩 left ${s.left.toFixed(1)} ≠ 트랙 left ${lr.left.toFixed(1)}`);
+            if (!near(e.left, s.right)) bad.push(`끝 칩 left ${e.left.toFixed(1)} ≠ 시작 칩 right ${s.right.toFixed(1)}`);
+          } else {
+            if (!near(e.right, lr.right)) bad.push(`끝 칩 right ${e.right.toFixed(1)} ≠ 트랙 right ${lr.right.toFixed(1)}`);
+            if (!near(s.right, e.left)) bad.push(`시작 칩 right ${s.right.toFixed(1)} ≠ 끝 칩 left ${e.left.toFixed(1)}`);
+          }
+          for (const [k, r] of [['시작', s], ['끝', e]] as const) if (!near(r.width, 32) || !near(r.height, 64)) bad.push(`${k} 칩 ${r.width.toFixed(1)}×${r.height.toFixed(1)} ≠ 32×64`);
+          const ox = Math.min(s.right, e.right) - Math.max(s.left, e.left);
+          const oy = Math.min(s.bottom, e.bottom) - Math.max(s.top, e.top);
+          if (ox > 0.5 && oy > 0.5) bad.push(`두 칩 겹침 ${ox.toFixed(1)}×${oy.toFixed(1)}`);
+          if (st.tabIndex !== 0 || en.tabIndex !== 0 || !(st.compareDocumentPosition(en) & Node.DOCUMENT_POSITION_FOLLOWING)) bad.push('탭 순서가 시작 → 끝이 아님');
+          if (bad.length) push('timeline', 'offscreen-pair', st, bad.join('; '), '1.4.10/2.4.3');
+        }
+        // 대비
+        const video = area.querySelector('.lane-video');
+        const laneBg = video ? backdrop(video) : canvasColor;
+        const fillIn = area.querySelector('.fill-in');
+        const bandIn = [...area.querySelectorAll('.band-in')].find((e) => shown(e) && e.getBoundingClientRect().width > 2);
+        const sbThumb = area.querySelector('.sb-thumb');
+        const sbSel = area.querySelector('.sb-sel-in');
+        const outlineOf = (cs: CSSStyleDeclaration) => (cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) >= 1 ? rgba(cs.outlineColor) : null);
+        if (forced) {
+          const fr = fillIn && shown(fillIn) ? fillIn.getBoundingClientRect() : null;
+          const fc0 = fillIn && fr && fr.width > 2 ? rgba(getComputedStyle(fillIn).backgroundColor) : null;
+          const fc = fc0 && fc0[3] > 0.05 ? fc0 : null;
+          if (bandIn && !fc) push('nontext', 'timeline-fill', bandIn, '구간이 있는데 안쪽 칠이 없다(forced)');
+          if (fc && fillIn) {
+            n++;
+            const hl = systemColor('Highlight');
+            const cv = canvasColor;
+            if (hex(fc) !== hex(hl) || hex(laneBg) !== hex(cv) || ratio(fc, laneBg) < 3) push('nontext', 'timeline-fill', fillIn, `칠 ${hex(fc)}(Highlight ${hex(hl)}) / 바깥 ${hex(laneBg)}(Canvas ${hex(cv)}) 대비 ${ratio(fc, laneBg).toFixed(2)}:1`);
+            if (bandIn) {
+              const bc = rgba(getComputedStyle(bandIn).backgroundColor);
+              if (hex(bc) !== hex(systemColor('CanvasText'))) push('nontext', 'timeline-band', bandIn, `띠 선 ${hex(bc)} ≠ CanvasText`);
+            }
+            if (pos && shown(pos)) {
+              const cs = getComputedStyle(pos);
+              const core = rgba(cs.borderLeftColor);
+              const ol = outlineOf(cs);
+              for (const [k, surf] of [['칠 안', fc], ['칠 밖', laneBg]] as const) {
+                const nb = ol ?? surf;
+                if (ratio(core, nb) < 3) push('nontext', 'timeline-position', pos, `${k}: 위치선 ${hex(core)} / 바로 옆 ${hex(nb)} 대비 ${ratio(core, nb).toFixed(2)}:1`);
+              }
+            }
+            for (const t of thumbs) {
+              if (t.dataset.placement !== 'inside' || !shown(t)) continue;
+              const body = rgba(getComputedStyle(t).backgroundColor);
+              if (ratio(body, fc) < 3) push('nontext', 'timeline-handle', t, `손잡이 몸통 ${hex(body)} / 칠 ${hex(fc)} 대비 ${ratio(body, fc).toFixed(2)}:1`);
+              const tr = t.getBoundingClientRect();
+              const ox = Math.min(tr.right, fr!.right) - Math.max(tr.left, fr!.left);
+              if (ox > 0.5) push('timeline', 'handle-overlap', t, `손잡이 몸통과 칠 가로 겹침 ${ox.toFixed(1)}px`);
+            }
+          }
+          if (sbThumb && sbSel && shown(sbThumb) && sbSel.getBoundingClientRect().width > 2) {
+            n++;
+            const cs = getComputedStyle(sbThumb);
+            const bc = rgba(cs.borderTopColor);
+            const nb = outlineOf(cs) ?? rgba(getComputedStyle(sbSel).backgroundColor);
+            if (ratio(bc, nb) < 3) push('nontext', 'timeline-sb', sbThumb, `엄지 테두리 ${hex(bc)} / 바로 옆 ${hex(nb)} 대비 ${ratio(bc, nb).toFixed(2)}:1`);
+          }
+        } else {
+          if (bandIn && video) {
+            n++;
+            const bc = over(rgba(getComputedStyle(bandIn).backgroundColor), laneBg);
+            // 면 색은 계산으로 만든다(점 표본은 그 자리의 손잡이·화면 밖 칩을 잡는다): 안쪽 = 영상 트랙 면, 흐린 면 = 흐림 막을 그 위에 겹친 색
+            const inside = laneBg;
+            const dim = [...area.querySelectorAll('.dim')].find((e) => shown(e) && e.getBoundingClientRect().width > 4);
+            const dimmed = dim ? over(rgba(getComputedStyle(dim).backgroundColor), laneBg) : null;
+            for (const [k, s] of [['안쪽 면', inside], ['흐린 면', dimmed]] as const) {
+              if (!s) continue;
+              if (ratio(bc, s) < 3) push('nontext', 'timeline-band', bandIn, `띠 선 ${hex(bc)} / ${k} ${hex(s)} 대비 ${ratio(bc, s).toFixed(2)}:1`);
+            }
+          }
+          const rail = area.querySelector('.sb-rail');
+          if (sbThumb && rail && shown(sbThumb)) {
+            n++;
+            const railC = over(rgba(getComputedStyle(rail).backgroundColor), backdrop(rail.parentElement));
+            const tb = rgba(getComputedStyle(sbThumb).borderTopColor);
+            if (ratio(tb, railC) < 3) push('nontext', 'timeline-sb', sbThumb, `엄지 테두리 ${hex(tb)} / 레일 ${hex(railC)} 대비 ${ratio(tb, railC).toFixed(2)}:1`);
+            if (sbSel && sbSel.getBoundingClientRect().width > 2) {
+              const sc = over(rgba(getComputedStyle(sbSel).backgroundColor), railC);
+              if (ratio(sc, railC) < 3) push('nontext', 'timeline-sb', sbSel, `구간 표시 ${hex(sc)} / 레일 ${hex(railC)} 대비 ${ratio(sc, railC).toFixed(2)}:1`);
+            }
+          }
+        }
+      }
+    }
+    // 카드 구간 줄 끝 = 저장될 이름 끝(T42.6)
+    for (const card of document.querySelectorAll('.video-card')) {
+      if (!shown(card) || behindModal(card)) continue;
+      const v = card.querySelector('.summary .value');
+      const m1 = v ? /~(\d+):(\d\d):(\d\d)/.exec(v.textContent ?? '') : null;
+      const m2 = /\((\d+)\.(\d\d)\.(\d\d)~(\d+)\.(\d\d)\.(\d\d)\)/.exec((card as HTMLElement).innerText ?? '');
+      if (!m1 || !m2) continue;
+      n++;
+      const a = `${Number(m1[1])}:${m1[2]}:${m1[3]}`;
+      const b = `${Number(m2[4])}:${m2[5]}:${m2[6]}`;
+      if (a !== b) push('range', 'end-mismatch', v!, `카드 구간 줄 끝 ${a} ≠ 저장될 이름 끝 ${b}`, '3.2.4');
+    }
+    out.examined.timeline = n;
+  };
+
   const run = (opts: { targets: string; regions?: { name: string; inside: string; outside: string; row?: string }[] }): Static2Result => {
     const out: Static2Result = { findings: [], examined: {}, notes: [] };
     const texts = visibleText();
@@ -1574,6 +1751,7 @@ export function installHelpers2(): void {
     variants(out);
     notices(out);
     regions(out, opts.regions ?? []);
+    timeline(out);
     toastGeometry(out);
     dialogs(out);
     // 토스트 가림은 스크롤을 바꾸므로 맨 끝에(되돌린다)

@@ -354,6 +354,7 @@ impl App {
         quality_id: &str,
         kind: PlaybackKind,
         range: Option<TimeRangeDto>,
+        duration_secs: Option<f64>,
         chat: ChatCheck,
     ) -> Result<OutputCheck, AppError> {
         let defaults = self.settings.job_defaults();
@@ -369,6 +370,7 @@ impl App {
             quality_id,
             kind,
             range,
+            duration_secs,
             chat,
         )
     }

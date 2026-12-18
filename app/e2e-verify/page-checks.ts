@@ -36,7 +36,10 @@ export type CheckId =
   // UI 개편 M4(DC-24): 불러오는 중(aria-busy) 구조
   | 'a11y'
   // UI 개편 M3(DC-16): Notice 톤 아이콘
-  | 'notice';
+  | 'notice'
+  // UI 개편 M16(DC-46·DC-42): 타임라인 자리(눈금 줄·위치선 머리·화면 밖 칩·손잡이 겹침)와 구간 끝 표기
+  | 'timeline'
+  | 'range';
 
 export interface Finding {
   check: CheckId;

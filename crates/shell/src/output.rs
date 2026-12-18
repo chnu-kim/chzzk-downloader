@@ -39,6 +39,8 @@ pub struct OutputQuery<'a> {
     pub platform: Platform,
     /// 구간 받기의 요청 구간. 있으면 이름 끝에 접미사를 붙이고 `.part`의 구간도 비교한다
     pub range: Option<TimeRange>,
+    /// 영상 길이(초, `meta.durationSecs`). 구간 접미사 끝 숫자만 이 값으로 내린다(UI 개편 DC-42, `range_suffix`). 모르면 `None`
+    pub duration_secs: Option<f64>,
     /// 채팅을 함께 받으면 그 자막 형식(`None` 형식은 기록만). 채팅 파일도 충돌·번호 이름 판정에 넣는다(chat.md §4.4)
     pub chat: Option<SubtitleFormat>,
 }
@@ -48,7 +50,7 @@ pub fn check_output(q: &OutputQuery<'_>, active: &dyn Fn(&Path) -> Option<JobId>
     // 구간 접미사는 이 함수 한 곳에서만 붙인다. `enqueue`는 돌려준 이름을 그대로 쓴다(range.md §4.2).
     // 접미사가 붙은 이름은 이미 200바이트 안이라 `output_path`가 더 자르지 않는다(제목 쪽이 줄어든다)
     let named = match &q.range {
-        Some(r) => range_stem(q.file_name, r, q.platform),
+        Some(r) => range_stem(q.file_name, r, q.duration_secs, q.platform),
         None => q.file_name.to_string(),
     };
     // 확장자는 화질 키로 정한다(오디오만 받기 `.m4a`). 웹뷰가 따로 보낸 플래그는 믿지 않는다(audio-only.md A5)
@@ -64,7 +66,11 @@ pub fn check_output(q: &OutputQuery<'_>, active: &dyn Fn(&Path) -> Option<JobId>
             q.folder,
             &file_name,
             ext,
-            q.range.as_ref(),
+            // 접미사는 `range_stem`이 붙인 것과 같은 끝 숫자다(같은 길이로 만든다, DC-42)
+            q.range
+                .as_ref()
+                .map(|r| range_suffix(r, q.duration_secs))
+                .as_deref(),
             q.chat,
             q.platform,
             active,
@@ -94,7 +100,9 @@ fn name_changes(q: &OutputQuery<'_>, ext: MediaExt) -> Vec<NameChange> {
     let (title, room) = match &q.range {
         Some(r) => (
             strip_mp4(q.file_name),
-            MAX_FILENAME_BYTES.saturating_sub(MediaExt::Mp4.as_str().len() + range_suffix(r).len()),
+            MAX_FILENAME_BYTES.saturating_sub(
+                MediaExt::Mp4.as_str().len() + range_suffix(r, q.duration_secs).len(),
+            ),
         ),
         None => (q.file_name, MAX_FILENAME_BYTES),
     };
@@ -181,22 +189,19 @@ fn free_name(
     folder: &Path,
     name: &str,
     ext: MediaExt,
-    range: Option<&TimeRange>,
+    range_tail: Option<&str>,
     chat: Option<SubtitleFormat>,
     p: Platform,
     active: &dyn Fn(&Path) -> Option<JobId>,
 ) -> Option<String> {
-    let range_tail = range.map(range_suffix).unwrap_or_default();
-    let title = name.strip_suffix(range_tail.as_str()).unwrap_or(name);
+    let is_range = range_tail.is_some();
+    let range_tail = range_tail.unwrap_or_default();
+    let title = name.strip_suffix(range_tail).unwrap_or(name);
     for n in 2..=MAX_NUMBERED {
         let number = format!(" ({n})");
         let room = MAX_FILENAME_BYTES - ext.as_str().len() - number.len() - range_tail.len();
         let base = truncate_utf8(title, room);
-        let base = if range.is_some() {
-            base.trim_end()
-        } else {
-            base
-        };
+        let base = if is_range { base.trim_end() } else { base };
         let entered = format!("{base}{range_tail}{number}");
         let candidate: PathBuf = output_path_ext(folder, &entered, ext, p);
         // 채팅을 함께 받으면 그 번호의 채팅 파일(과 받다 만 기록)도 비어 있어야 한다: 세 이름이 모두 빈 번호

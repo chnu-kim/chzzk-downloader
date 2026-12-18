@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { audioQuality, check, liveResolved, quality, resolved, vodResolved } from '../test/fixtures';
 import type { TimeRangeDto } from './bindings';
@@ -607,6 +609,19 @@ describe('구간 편집 모델(range-editor.md §5.2·§5.3, RE-1)', () => {
   it('rangeSummary: 시작이 내림·올림 길이 사이이면 길이 0 대신 올림 끝을 보인다', () => {
     // 시작이 내림 길이와 올림 길이 사이이면 길이 0 구간 대신 올림 끝을 그대로 보인다
     expect(rangeSummary({ startMs: 5400000, endMs: 5401000 }, 5400.4)).toEqual({ range: '1:30:00~1:30:01', length: '0:00:01' });
+  });
+  // UI 개편 DC-42 T42.4: 카드 구간 줄 끝 = 저장될 이름·파일 이름·MP4 제목 끝. Rust naming::range_suffix와 같은 벡터 파일을 읽는다
+  it('rangeSummary: 공유 벡터(crates/core/testdata/range-name-end-vectors.json)의 카드 끝·길이와 이름 끝 숫자가 같다', () => {
+    const v = JSON.parse(readFileSync(resolve(__dirname, '../../../crates/core/testdata/range-name-end-vectors.json'), 'utf8')) as {
+      rows: { startMs: number; endMs: number | null; durationSecs: number | null; card: string; length: string | null; suffix: string }[];
+    };
+    expect(v.rows.length).toBeGreaterThanOrEqual(6);
+    for (const r of v.rows) {
+      const got = rangeSummary({ startMs: r.startMs, endMs: r.endMs }, r.durationSecs);
+      expect(got, JSON.stringify(r)).toEqual({ range: r.card, length: r.length });
+      // 이름 접미사의 끝 숫자(H.MM.SS)는 카드 끝(H:MM:SS)과 같은 시각이다
+      expect(r.suffix.replace(/^ \(|\)$/g, '').replace(/\./g, ':'), JSON.stringify(r)).toBe(r.card);
+    }
   });
   it('rangeSummary: 길이를 몰라도 끝이 있으면 그대로', () => {
     expect(rangeSummary({ startMs: 600000, endMs: 1200000 }, null)).toEqual({ range: '0:10:00~0:20:00', length: '0:10:00' });

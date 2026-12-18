@@ -1,10 +1,12 @@
 // 구간 편집 타임라인(EditorTimeline, range-editor.md RE-4, §7). 옛 RangeTimeline 시험을 새 손잡이로 옮기고
 // 눈금·트랙·화면 밖 손잡이·휠·범위 막대·확대·이동·끌기 취소를 더했다. 예시 값(시각·길이)은 모두 가짜다.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { t } from '../../copy/ko';
 import { formatClock, formatClockLong } from '../../format/duration';
-import { MIN_VIEW_SECS, fullView, reveal, scrollThumb, visibleTicks, zoomAt, zoomFactor, type View } from '../../rangeView';
+import { MIN_VIEW_SECS, fullView, offscreenPair, reveal, rulerHeight, scrollThumb, visibleTicks, zoomAt, zoomFactor, type View } from '../../rangeView';
 import { platform } from '../../stores/platform.svelte';
 import EditorTimeline from './EditorTimeline.svelte';
 
@@ -377,16 +379,40 @@ describe('화면 밖 손잡이(시험 6, RE12)', () => {
     expect(endThumb()).toHaveAttribute('aria-valuetext', t('rangeEditor.offscreen.label', { time: '6분 40초' }));
   });
 
-  it('같은 쪽에 둘이 쌓이면 세로로 나눠 시작이 위다', () => {
-    setup({ view: ZOOMED, start: 60, end: 90 });
-    expect(startThumb()).toHaveAttribute('data-stack', 'top');
-    expect(endThumb()).toHaveAttribute('data-stack', 'bottom');
-  });
+  // UI 개편 DC-46 ② T46.8: 같은 쪽 배치 진리표(앞/뒤/다른 쪽/안)와 탭 순서. 위아래 쌓기(옛 RE12)는 없다
+  const pairCases: [string, number, number, string | null, string | null][] = [
+    ['둘 다 앞쪽: 시작 칩이 가장자리, 끝 칩이 그 오른쪽', 60, 90, 'edge', 'next'],
+    ['둘 다 뒤쪽: 끝 칩이 가장자리, 시작 칩이 그 왼쪽', 400, 500, 'next', 'edge'],
+    ['서로 다른 쪽: 양 끝에 하나씩(짝 없음)', 60, 400, null, null],
+    ['하나만 밖: 짝 없음', 60, 250, null, null],
+    ['둘 다 안: 칩 없음', 220, 280, null, null],
+  ];
+  for (const [label, start, end, ps, pe] of pairCases)
+    it(`같은 쪽 배치 — ${label}`, () => {
+      const { container } = setup({ view: ZOOMED, start, end });
+      for (const [el, want, h] of [[startThumb(), ps, 'start'], [endThumb(), pe, 'end']] as const) {
+        if (want == null) expect(el).not.toHaveAttribute('data-pair');
+        else expect(el).toHaveAttribute('data-pair', want);
+        const anchor = container.querySelector(`.anchor-${h}`)!;
+        expect(anchor.classList.contains('stack-top') || anchor.classList.contains('stack-bottom')).toBe(false);
+        expect(anchor.classList.contains(`pair-${want}`)).toBe(want != null);
+      }
+      // 탭 순서: 둘 다 tabindex 0이고 DOM 순서가 시작 → 끝(가로 시간순이라 보이는 순서와 같다)
+      expect(startThumb().tabIndex).toBe(0);
+      expect(endThumb().tabIndex).toBe(0);
+      expect(startThumb().compareDocumentPosition(endThumb()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
 
-  it('한 쪽에 하나뿐이면 쌓지 않는다', () => {
-    setup({ view: ZOOMED, start: 60, end: 250 });
-    expect(startThumb()).not.toHaveAttribute('data-stack');
-    expect(endThumb()).not.toHaveAttribute('data-stack');
+  it('offscreenPair 순수 진리표', () => {
+    const P = ['before', 'inside', 'after'] as const;
+    for (const a of P)
+      for (const b of P)
+        for (const h of ['start', 'end'] as const) {
+          const got = offscreenPair(a, b, h);
+          if (a === 'inside' || a !== b) expect(got).toBeNull();
+          else if (a === 'before') expect(got).toBe(h === 'start' ? 'edge' : 'next');
+          else expect(got).toBe(h === 'end' ? 'edge' : 'next');
+        }
   });
 
   it('누르면 값은 그대로 두고 보이는 범위만 그 손잡이로 옮긴다(끌기 시작 없음)', async () => {
@@ -918,5 +944,31 @@ describe('리뷰 반영', () => {
   it('칸 id가 없으면 aria-controls도 없다', () => {
     setup();
     expect(startThumb()).not.toHaveAttribute('aria-controls');
+  });
+});
+
+// UI 개편 DC-46 ③ T46.10: 눈금 줄 높이 = max(--hit-min, 눈금 글자 줄 + 8) — 기본 24·크게 28·아주 크게 38.
+// jsdom은 배치가 없어 식(rangeView.rulerHeight)·토큰 값·컴포넌트 CSS가 같은 식인지 본다(실측은 하네스 timeline/ruler-h)
+describe('눈금 줄 높이(T46.10)', () => {
+  const css = readFileSync(resolve(__dirname, 'EditorTimeline.svelte'), 'utf8');
+  const tokens = readFileSync(resolve(__dirname, '../../../styles/tokens.css'), 'utf8');
+  const leading = (selector: string) => {
+    const block = tokens.slice(tokens.indexOf(selector));
+    return Number(/--leading-caption:\s*(\d+)px/.exec(block)![1]);
+  };
+  it('글자 크기 셋의 높이', () => {
+    const hit = Number(/--hit-min:\s*(\d+)px/.exec(tokens)![1]);
+    expect(hit).toBe(24);
+    expect(rulerHeight(hit, leading(':root {'))).toBe(24);
+    expect(rulerHeight(hit, leading('[data-text-scale="large"]'))).toBe(28);
+    expect(rulerHeight(hit, leading('[data-text-scale="x-large"]'))).toBe(38);
+    // coarse(--hit-min 40)는 --hit-min이 이긴다
+    expect(rulerHeight(40, 16)).toBe(40);
+  });
+  it('눈금 줄과 이름 칸 눈금 자리가 같은 식이고 위치선은 머리 높이(--space-8)만큼만 눈금 줄로 뻗는다', () => {
+    const f = 'height: max(var(--hit-min), calc(var(--leading-caption) + var(--space-8)));';
+    for (const sel of ['.label-ruler {', '.ruler {']) expect(css.slice(css.indexOf(sel)).slice(0, 400)).toContain(f);
+    expect(css.slice(css.indexOf('  .position {')).slice(0, 200)).toContain('top: calc(0px - var(--space-8));');
+    expect(css).not.toMatch(/stack-(top|bottom)/);
   });
 });

@@ -57,7 +57,7 @@
 
 | 원자 | 값 | 출처 | 비고 |
 |---|---|---|---|
-| `©nam` | 제목. 구간 받기는 제목 뒤에 `naming::range_suffix`(` (H.MM.SS~H.MM.SS)`)를 붙인다 | `ContentMeta.title`(`model.rs:46`), `naming.rs:242-248` | 파일 이름과 같은 접미사라 재생기에서도 일부만 받은 파일임이 보인다 |
+| `©nam` | 제목. 구간 받기는 제목 뒤에 `naming::range_suffix`(` (H.MM.SS~H.MM.SS)`)를 붙인다 | `ContentMeta.title`(`model.rs:46`), `naming.rs:242-248` | 파일 이름과 같은 접미사라 재생기에서도 일부만 받은 파일임이 보인다. 끝은 길이로 내린 표시 끝(UI 개편 M16 DC-42, `range_suffix(r, meta.duration_secs)`) |
 | `©ART` | 채널 이름 | `ContentMeta.channel_name`(`model.rs:47`) | 비면 원자를 넣지 않는다 |
 | `©day` | `YYYY-MM-DD`(KST 날짜 그대로) | VOD: `live_open_date` → 없으면 `publish_date`. 파일 이름의 날짜 순서와 같다(`naming.rs:66-72`). 생방송: `live_open_date`. 클립: 없음 | `naming::parse_live_date`(`naming.rs:273`)를 통과한 값만 쓴다. 시각·시간대를 붙일지는 M-meta-1 결과로 정한다 **[실측 필요]** |
 | `©cmt` | 원본 공개 주소(§4.1) | `ContentRef` | 탐색기·VLC의 "설명" 칸에 보일 것으로 **가정**(M-meta-1) |

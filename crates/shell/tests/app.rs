@@ -288,6 +288,7 @@ async fn check_output_defaults_to_settings_folder() {
             "720p",
             PlaybackKind::LiveRewindHls,
             None,
+            None,
             Default::default(),
         )
         .unwrap();
@@ -301,6 +302,7 @@ async fn check_output_defaults_to_settings_folder() {
             &ContentRef::Video { video_no: 1 },
             "720p",
             PlaybackKind::LiveRewindHls,
+            None,
             None,
             Default::default(),
         )

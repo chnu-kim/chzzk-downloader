@@ -30,6 +30,7 @@ fn check(folder: &Path, name: &str, active: &dyn Fn(&Path) -> Option<JobId>) -> 
             kind: PlaybackKind::LiveRewindHls,
             platform: Platform::current(),
             range: None,
+            duration_secs: None,
             chat: None,
         },
         active,
@@ -201,6 +202,7 @@ async fn manager_check_output_reports_duplicate() {
             PlaybackKind::LiveRewindHls,
             None,
             None,
+            None,
         )
         .unwrap();
     assert_eq!(c.duplicate_job_id, Some(a));
@@ -218,6 +220,7 @@ async fn manager_check_output_reports_duplicate() {
             PlaybackKind::LiveRewindHls,
             None,
             None,
+            None,
         )
         .unwrap();
     assert_eq!(c.duplicate_job_id, None);
@@ -232,6 +235,7 @@ async fn manager_check_output_reports_duplicate() {
             &CONTENT,
             "720p",
             PlaybackKind::LiveRewindHls,
+            None,
             None,
             None,
         )
@@ -261,6 +265,7 @@ async fn numbered_download_keeps_other_partial_bytes() {
                 &CONTENT,
                 "720p",
                 PlaybackKind::LiveRewindHls,
+                None,
                 None,
                 None,
             )
@@ -325,6 +330,7 @@ fn partial_recording_gets_free_name() {
                 kind,
                 platform: Platform::current(),
                 range: None,
+                duration_secs: None,
                 chat: None,
             },
             &none,
@@ -379,6 +385,7 @@ fn check_range(
             kind: PlaybackKind::LiveRewindHls,
             platform,
             range,
+            duration_secs: None,
             chat: None,
         },
         &none,
@@ -640,4 +647,44 @@ fn name_changes_are_split_by_cause_on_three_platforms() {
             .name_changes
             .is_empty()
     );
+}
+
+/// 저장될 이름·번호 이름의 구간 끝 = 카드 구간 줄 끝(UI 개편 DC-42 T42.4). 길이는 `OutputQuery.duration_secs`
+/// (command 인자 `durationSecs` = 프런트 `meta.durationSecs`). 벡터는 코어·app vitest와 같은 파일이다
+#[test]
+fn range_name_end_matches_shared_vectors_in_check_and_free_name() {
+    let v: serde_json::Value = serde_json::from_str(include_str!(
+        "../../core/testdata/range-name-end-vectors.json"
+    ))
+    .unwrap();
+    let rows = v["rows"].as_array().unwrap();
+    assert!(rows.len() >= 6);
+    let dir = tempfile::tempdir().unwrap();
+    for row in rows {
+        let r = tr(row["startMs"].as_u64().unwrap(), row["endMs"].as_u64());
+        let d = row["durationSecs"].as_f64();
+        let suffix = row["suffix"].as_str().unwrap();
+        let q = |folder| OutputQuery {
+            folder,
+            file_name: "제목",
+            content: &CONTENT,
+            quality_id: "720p",
+            kind: PlaybackKind::LiveRewindHls,
+            platform: Platform::Linux,
+            range: Some(r),
+            duration_secs: d,
+            chat: None,
+        };
+        let first = check_output(&q(dir.path()), &none);
+        assert_eq!(first.file_name, format!("제목{suffix}"), "{row}");
+        assert!(first.path.ends_with(&format!("제목{suffix}.mp4")), "{row}");
+        touch(Path::new(&first.path));
+        let c = check_output(&q(dir.path()), &none);
+        assert_eq!(
+            c.free_file_name.as_deref(),
+            Some(format!("제목{suffix} (2)").as_str()),
+            "{row}"
+        );
+        std::fs::remove_file(&first.path).unwrap();
+    }
 }

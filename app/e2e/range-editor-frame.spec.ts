@@ -711,3 +711,30 @@ test('T49.11(보이는 알림): 실패 알림 상자 자체의 폭이 조작 줄
   expect(Math.abs(n.width - row.width)).toBeLessThanOrEqual(1);
   expect(Math.abs(n.x - row.x)).toBeLessThanOrEqual(1);
 });
+
+// UI 개편 M16(DC-46 ④) T46.12: [전체 보기]가 나타나고 사라져도 [구간 반복하기]의 x가 움직이지 않는다(≤ 0.5px)
+for (const [w, h] of [
+  [1366, 768],
+  [720, 520],
+] as const)
+  test(`T46.12 ${w}×${h}: [전체 보기] 나타남·사라짐에서 [구간 반복하기] x 변화 ≤ 0.5px`, async ({ app }) => {
+    await app.page.setViewportSize({ width: w, height: h });
+    const card = await openCard(app);
+    await openEditor(app, card);
+    await settle(app.page);
+    const loop = dialog(app).getByRole('button', { name: t('watch.range.loop.label') });
+    const fit = dialog(app).getByRole('button', { name: t('rangeEditor.fit.label') });
+    await expect(fit).toHaveCount(0);
+    const base = await rectOf(loop);
+    await zoomIn(app);
+    await expect(fit).toBeVisible();
+    const zoomed = await rectOf(loop);
+    expect(Math.abs(zoomed.x - base.x), '나타남').toBeLessThanOrEqual(0.5);
+    await fit.click();
+    await expect(fit).toHaveCount(0);
+    await settle(app.page);
+    const back = await rectOf(loop);
+    expect(Math.abs(back.x - base.x), '사라짐').toBeLessThanOrEqual(0.5);
+    // 사라질 때 포커스는 시간 영역(body로 떨어지지 않는다, T46.11 실제 배치)
+    expect(await app.page.evaluate(() => document.activeElement?.getAttribute('role'))).toBe('group');
+  });

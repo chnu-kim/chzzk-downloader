@@ -244,7 +244,7 @@
 | 기호 | 쓰임 | 모양 | 근거 |
 |---|---|---|---|
 | 조각 구분 | 상태 줄의 조각 사이, 작업 행 1줄 화질 칸의 조각 사이(구간 작업 `1080p · 0:10:00~0:20:00`) | ` · `(U+00B7, 양쪽 공백) | a-copy §4.5(이미 일관) |
-| 범위 | 시각 두 개 사이 | `~`(붙임, 공백 없음): `0:10:00~0:20:00`, 끝을 모르면 `0:10:00~`. 파일 이름 접미사 ` (H.MM.SS~H.MM.SS)`와 모양을 맞춘다. DC9의 `~` 금지는 홈 경로 표기용이라 `range.chip`·`range.chipToEnd`만 `terms.json` allow로 예외다 | `docs/design/features/range.md` §5.4·R2, 근거 조사 없음 |
+| 범위 | 시각 두 개 사이 | `~`(붙임, 공백 없음): `0:10:00~0:20:00`, 끝을 모르면 `0:10:00~`. 파일 이름 접미사 ` (H.MM.SS~H.MM.SS)`와 모양을 맞추고, 끝 숫자도 같다(카드 구간 줄 끝 = 저장될 이름·파일 이름 끝 = MP4 제목 끝, 길이로 내린 끝, UI 개편 DC-42, 공유 벡터 `crates/core/testdata/range-name-end-vectors.json`). DC9의 `~` 금지는 홈 경로 표기용이라 `range.chip`·`range.chipToEnd`만 `terms.json` allow로 예외다 | `docs/design/features/range.md` §5.4·R2, 근거 조사 없음 |
 | 열거 | 낱말 나열 | `·`(붙임): macOS·Windows, Debian·Ubuntu | a-copy §4.5 |
 | 라벨: 값 | 값 앞 | `: `(콜론 + 공백) 둘 다 있거나 둘 다 없다(`채널: {name} · 채널 ID: {id}`) | a-copy §4.4(wk:58 비대칭) |
 | 쉼표 | 문장 안 | ASCII `,` + 공백. **문자열 `join(', ')`에 쓰지 않는다** | a-copy §4.5(`jobs.ts:158`) |

@@ -143,8 +143,12 @@ fn parse_range(s: &str) -> Result<TimeRange, String> {
 }
 
 /// 구간 파일 이름(확장자 포함). 접미사·제목 줄이기는 코어 `naming::range_stem`이 한다(앱 셸과 같은 규칙).
-fn range_name(name: &str, r: TimeRange) -> String {
-    format!("{}.mp4", range_stem(name, &r, Platform::current()))
+/// 끝 숫자는 영상 길이로 내린다(앱과 같다, UI 개편 DC-42). 길이를 모르면 `None`
+fn range_name(name: &str, r: TimeRange, duration_secs: Option<f64>) -> String {
+    format!(
+        "{}.mp4",
+        range_stem(name, &r, duration_secs, Platform::current())
+    )
 }
 
 /// 보조 대조: playlist의 EXTINF 누적이 영상 길이(±1조각)와 같은가. 원점이 맞는지는 증명하지 않는다.
@@ -425,7 +429,7 @@ async fn run(args: Args) -> Result<(), String> {
     let p = Platform::current();
     let mut name = default_filename(&r.meta, p);
     if let Some(range) = args.range {
-        name = range_name(&name, range);
+        name = range_name(&name, range, r.meta.duration_secs);
     }
     // 오디오는 `.m4a`다. 기본 이름은 `.mp4`로 끝나므로 떼고 확장자를 지정한다(셸의 `suggestedFileName`과 같다)
     let ext = MediaExt::for_quality(&quality.id);
@@ -578,12 +582,12 @@ mod tests {
             start_ms: 3_723_999,
             end_ms: Some(7_200_000),
         };
-        assert_eq!(range_name("a", r), "a (1.02.03~2.00.00).mp4");
+        assert_eq!(range_name("a", r, None), "a (1.02.03~2.00.00).mp4");
         let open = TimeRange {
             start_ms: 5_000,
             end_ms: None,
         };
-        assert_eq!(range_name("a.MP4", open), "a (0.00.05~).mp4");
+        assert_eq!(range_name("a.MP4", open, None), "a (0.00.05~).mp4");
     }
 
     /// 긴 제목이어도 접미사는 남고 제목 쪽이 줄어든다(구간이 다르면 경로도 다르다).
@@ -604,8 +608,8 @@ mod tests {
                 format!("{}.mp4", "a".repeat(196)),
                 format!("{} .mp4", "가 ".repeat(60)),
             ] {
-                let pa = output_path(dir, &range_name(&long, a), p);
-                let pb = output_path(dir, &range_name(&long, b), p);
+                let pa = output_path(dir, &range_name(&long, a, None), p);
+                let pb = output_path(dir, &range_name(&long, b, None), p);
                 let na = pa.file_name().unwrap().to_str().unwrap();
                 let nb = pb.file_name().unwrap().to_str().unwrap();
                 assert!(na.ends_with(" (0.00.00~0.00.10).mp4"), "{p:?} {na}");
@@ -614,7 +618,10 @@ mod tests {
                 assert_ne!(pa, pb);
             }
             // 짧은 이름은 그대로 붙인다
-            assert_eq!(range_name("짧은.mp4", a), "짧은 (0.00.00~0.00.10).mp4");
+            assert_eq!(
+                range_name("짧은.mp4", a, None),
+                "짧은 (0.00.00~0.00.10).mp4"
+            );
         }
     }
 }

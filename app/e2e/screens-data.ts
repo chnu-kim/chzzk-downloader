@@ -154,7 +154,7 @@ const loadEditorMeta = (page: Page, time: number) =>
     }, time);
 
 /** 타임라인을 Ctrl+휠로 확대한다(트랙 칸의 `at` 비율 x가 중심). 실제 휠 대신 이벤트를 쏜다: 스냅샷이 마우스 위치에 기대지 않게 */
-const zoomEditor = (page: Page, at: number, deltaY = -900) =>
+export const zoomEditor = (page: Page, at: number, deltaY = -900) =>
   editorDialog(page)
     .locator('.track')
     .evaluate(
@@ -433,10 +433,10 @@ export const SCREENS: Screen[] = [
       await openEditorScene(app, env, R.url);
       await app.page.getByRole('textbox', { name: t('range.start') }).fill('0:10:00');
       await app.page.getByRole('textbox', { name: t('range.end') }).fill('0:40:00');
-      // 오른쪽 끝을 중심으로 확대하면 두 손잡이가 모두 왼쪽 밖이라 세로로 반씩 쌓인다
+      // 오른쪽 끝을 중심으로 확대하면 두 손잡이가 모두 왼쪽 밖이라 시간 순서대로 가로로 나란히 선다(DC-46 ②: 시작 칩이 가장자리)
       await zoomEditor(app.page, 0.98, -1200);
     },
-    ready: (p) => editorDialog(p).getByRole('slider', { name: t('range.start') }).and(p.locator('[data-stack="top"]')),
+    ready: (p) => editorDialog(p).getByRole('slider', { name: t('range.start') }).and(p.locator('[data-pair="edge"]')),
   },
   {
     id: '구간 편집 화면(적용 오류)',

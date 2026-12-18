@@ -664,7 +664,7 @@ Worker: 없다.
 
 옛 구간 막대(`RangeTimeline`, D65·ADR-0028)를 RE-4에서 대체했다(D67·ADR-0030, range-editor.md §6~§7·§10). 기능 컴포넌트라 `ui/` 갤러리 매트릭스 대상이 아니고 화면 몫 갤러리 장면(`editor-zoomed`·`editor-offscreen-end`·`editor-offscreen-both`와 환경 행렬)이 본다.
 
-**해부**: 시간 영역 하나(`role="group"`, 이름 `rangeEditor.timeline.title`, `tabindex="-1"`, `data-timeline`, `aria-describedby` = 안내 줄, `aria-keyshortcuts="Plus Minus 0"`)가 두 칸 격자다. 왼쪽은 이름 칸(`--timeline-label-w` 64, "영상"·"소리", `aria-hidden`, 좁은 레이아웃에서는 접힌다), 오른쪽은 트랙 칸(`.track`)이다. **좌표의 기준은 트랙 칸의 rect 하나**다(범위 막대·눈금·트랙이 같은 칸을 쓴다). 트랙 칸 위에서 아래로: (확대했을 때만) 범위 막대 24(`--hit-min`) → 눈금 24 → 영상 트랙 `--timeline-lane-h` 48(면 `--surface-pressed`) → 소리 트랙 `--timeline-lane-sm-h` 32(면 `--surface-2`). 구간 밖 흐림(`--range-dim`)과 위아래 띠(`--timeline-band-w` 2px, `--accent-ink`)는 **트랙 줄에만** 그린다(눈금 글자 대비). 지금 위치선(`--fg` 2px, 눈금 줄 위 머리 12×8)은 결합 중이고 보이는 범위 안일 때만 있고 손잡이보다 아래다. 모든 장식(눈금·트랙·흐림·띠·위치선)은 `aria-hidden`이다. (UI 개편 M15 리뷰 처리, DC-44 ②) 결합된 동안 **지금 위치 slider** 하나(`.pos-knob`, 이름 `rangeEditor.position.label` 「지금 위치」, valuetext `rangeEditor.position.value` = `formatClockLong` 현재 / 전체, valuemin 0·valuemax 길이)가 위치선 머리 자리의 눈금 줄에 `--hit-min` 정사각으로 있다. Tab 정지점이고 DOM은 위치선 뒤·손잡이 앞(Tab 순서 지금 위치 → 시작 → 끝). ←/→ ∓`SEEK_STEP_SECS`, Home/End = 처음/끝(`onseek`, 옮긴 자리가 보이게 범위를 옮기고 따라가기를 켠다), 끌면 보이는 범위 안에서 탐색. 보이는 범위 밖이면 가장자리에 붙고 머리만 그린다(위치선 없음).
+**해부**: 시간 영역 하나(`role="group"`, 이름 `rangeEditor.timeline.title`, `tabindex="-1"`, `data-timeline`, `aria-describedby` = 안내 줄, `aria-keyshortcuts="Plus Minus 0"`)가 두 칸 격자다. 왼쪽은 이름 칸(`--timeline-label-w` 64, "영상"·"소리", `aria-hidden`, 좁은 레이아웃에서는 접힌다), 오른쪽은 트랙 칸(`.track`)이다. **좌표의 기준은 트랙 칸의 rect 하나**다(범위 막대·눈금·트랙이 같은 칸을 쓴다). 트랙 칸 위에서 아래로: (확대했을 때만) 범위 막대 24(`--hit-min`) → 눈금 줄(높이 max(`--hit-min`, 눈금 글자 줄 + `--space-8`) = 기본 24·크게 28·아주 크게 38, UI 개편 M16 DC-46 ③: 글자 칸 아래 8px은 위치선 머리 자리) → 영상 트랙 `--timeline-lane-h` 48(면 `--surface-pressed`) → 소리 트랙 `--timeline-lane-sm-h` 32(면 `--surface-2`). 구간 밖 흐림(`--range-dim`)과 위아래 띠(`--timeline-band-w` 2px, `--accent-ink`)는 **트랙 줄에만** 그린다(눈금 글자 대비). 지금 위치선(`--fg` 2px, 머리 12×8은 눈금 글자 칸 아래 눈금 줄 아랫변에 붙고 선은 머리 윗변에서 시작, DC-46 ③)은 결합 중이고 보이는 범위 안일 때만 있고 손잡이보다 아래다. 모든 장식(눈금·트랙·흐림·띠·위치선)은 `aria-hidden`이다. (UI 개편 M15 리뷰 처리, DC-44 ②) 결합된 동안 **지금 위치 slider** 하나(`.pos-knob`, 이름 `rangeEditor.position.label` 「지금 위치」, valuetext `rangeEditor.position.value` = `formatClockLong` 현재 / 전체, valuemin 0·valuemax 길이)가 눈금 줄 아랫변에 붙은 `--hit-min` 정사각으로 있다(머리가 아래쪽 가운데). Tab 정지점이고 DOM은 위치선 뒤·손잡이 앞(Tab 순서 지금 위치 → 시작 → 끝). ←/→ ∓`SEEK_STEP_SECS`, Home/End = 처음/끝(`onseek`, 옮긴 자리가 보이게 범위를 옮기고 따라가기를 켠다), 끌면 보이는 범위 안에서 탐색. 보이는 범위 밖이면 가장자리에 붙고 머리만 그린다(위치선 없음).
 
 ```ts
 type EditorTimelineProps = {
@@ -687,13 +687,13 @@ type EditorTimelineProps = {
 // export function cancelDrag(): boolean  — Esc 사다리 처리기가 부른다(끌기 중이었으면 true)
 ```
 
-**손잡이 꼴 셋**: ① 보통 — 보이는 폭 `--timeline-handle-w` 12, 누름 폭 `--hit-min`(24, coarse 40)을 앵커에서 구간 **바깥쪽으로만** 편다(붙은 손잡이가 겹치지 않는다). 면 `--accent-ink`, 테두리 1px `--surface`, 가운데 세로 그립. 시작은 오른쪽이 열린 `[`, 끝은 왼쪽이 열린 `]` 모서리. ② 화면 밖 — DOM에서 빼지 않는다(`role="slider"`·값·Tab 순서 그대로). 보이는 범위 밖이면 트랙 칸 왼쪽·오른쪽 가장자리에 붙인 32×64 꼴이고 안에 `chevron-left`·`chevron-right`가 있다. `aria-valuetext`는 `rangeEditor.offscreen.label`("{time} · 보이는 범위 밖"). 누르면 끌기를 시작하지 않고 값은 그대로 둔 채 보이는 범위만 그 손잡이로 옮긴다(`reveal`). 키로 값을 바꾸면 바뀐 값이 보이게 범위를 옮긴다. 포커스만으로는 옮기지 않는다. ③ 같은 쪽 밖 둘 — 세로로 반씩 쌓는다(32×32, 시작이 위, `data-stack`).
+**손잡이 꼴 셋**: ① 보통 — 보이는 폭 `--timeline-handle-w` 12, 누름 폭 `--hit-min`(24, coarse 40)을 앵커에서 구간 **바깥쪽으로만** 편다(붙은 손잡이가 겹치지 않는다). 면 `--accent-ink`, 테두리 1px `--surface`, 가운데 세로 그립. 시작은 오른쪽이 열린 `[`, 끝은 왼쪽이 열린 `]` 모서리. ② 화면 밖 — DOM에서 빼지 않는다(`role="slider"`·값·Tab 순서 그대로). 보이는 범위 밖이면 트랙 칸 왼쪽·오른쪽 가장자리에 붙인 32×64 꼴이고 안에 `chevron-left`·`chevron-right`가 있다. `aria-valuetext`는 `rangeEditor.offscreen.label`("{time} · 보이는 범위 밖"). 누르면 끌기를 시작하지 않고 값은 그대로 둔 채 보이는 범위만 그 손잡이로 옮긴다(`reveal`). 키로 값을 바꾸면 바뀐 값이 보이게 범위를 옮긴다. 포커스만으로는 옮기지 않는다. ③ 같은 쪽 밖 둘 — (UI 개편 M16 DC-46 ②) 시간 순서대로 가로로 나란히, 각 32×64: 앞쪽이면 시작 칩이 가장자리(x = 0)·끝 칩이 그 오른쪽, 뒤쪽이면 끝 칩이 오른쪽 가장자리·시작 칩이 그 왼쪽(`data-pair` = `edge`·`next`, `rangeView.offscreenPair`). 보이는 순서 = 탭 순서(시작 → 끝). 옛 위아래 반 쌓기(`data-stack`)는 없앴다.
 
 **범위 막대**(`role="scrollbar"`, 확대했을 때만): `aria-controls` = 시간 영역 group id, 방향 horizontal, 값 0~100(`start / (L − span)`), `aria-valuetext` `rangeEditor.viewport.value.label`. 엄지 최소 폭 `--hit-min`(`scrollThumb`: 20초 창 / 10800초 / 800px의 비례 폭 1.5px에서도 잡힌다). 엄지 몸통 끌기 = 이동(오프셋 유지), 양 끝 8px 끌기 = 반대쪽 끝을 고정하고 폭 조절(포인터 하나로 하는 확대·축소, WCAG 2.5.1), 엄지 밖 누름 = 그쪽으로 1 span. 키는 ←/→ ∓10% span, Shift+←/→·PageUp/PageDown ∓1 span, Home/End.
 
 **입력**: 휠은 시간 영역에 `addEventListener('wheel', h, { passive: false })`로 직접 단다(Svelte `onwheel`은 passive라 안 된다. 그래서 design-lint DX4가 이 파일을 `guards.ts`와 함께 허용한다). Ctrl(macOS는 ⌘도)+휠은 커서 중심 확대, 그 밖의 휠·Shift+휠·트랙패드 좌우는 이동이다. `preventDefault`는 처리한 이벤트에만 한다(전체 보기이거나 끝에 닿은 이동은 바깥 스크롤로 넘긴다). 끌기 중에는 휠도 `preventDefault`만 하고 보이는 범위를 고정한다. 눈금 줄 두 번 누르기는 그 자리 중심 ×2 확대. 눈금·트랙 누름은 결합 중이면 `onseek` 한 번(포커스를 코드로 옮기지 않는다). 끌기 중 Esc는 취소(손잡이에서 전파를 멈춘다). 첫 줄 `isImeKey`.
 
-**forced-colors**: foundations §2.7. **치수**: foundations §13 `--timeline-*`, 대비 쌍은 §2.4. **움직임**: 쪽 넘김·`reveal`은 전환 없이 바로 옮긴다.
+**forced-colors**(UI 개편 M16 DC-46 ①, ADR-0082): 구간 안쪽 트랙 면(눈금 줄 제외)을 `.fill-in` `Highlight`로 칠하고 바깥은 `Canvas`, 위아래 띠 선 `CanvasText`. 칠 옆 요소는 짝 규칙: 지금 위치선은 `CanvasText` 심 + 바깥 `Canvas` 1px 윤곽, 손잡이(화면 밖 칩 포함)는 `ButtonFace` 몸통 + `ButtonText` 2px 테두리·그립·chevron, 범위 막대 엄지는 `CanvasText` 테두리 + `Canvas` 1px 윤곽. 보통·다크는 흐림 + 띠 그대로(`.fill`을 그리지 않는다). 나머지는 foundations §2.7. **치수**: foundations §13 `--timeline-*`, 대비 쌍은 §2.4. **움직임**: 쪽 넘김·`reveal`은 전환 없이 바로 옮긴다.
 
 **빈 트랙 모드(UI 개편 M15, DC-50, ADR-0081)**: prop `empty?: { id, text } | null`. 길이를 모르면 부모가 `length=0`·`empty`로 같은 격자를 그린다: 이름 칸·트랙 두 칸은 같은 높이, 문장(`rangeEditor.noLength.body`, 본문 글자 `--fg`)은 두 트랙에 걸쳐 가운데, 손잡이·눈금·범위 막대·위치선 없음, group `aria-describedby`에 문장 id를 더하고 `aria-keyshortcuts`는 없다. forced-colors에서 두 트랙은 1px CanvasText 테두리.
 
@@ -742,6 +742,8 @@ type RangeSummaryProps = {
 ```
 
 **규칙**: [구간 지우기]는 단추가 사라지므로 포커스를 [구간 편집…]으로 옮긴다(`body`로 떨어지지 않게, F-4). 줄에는 `aria-live`가 없다. 지우기 알림은 카드가 announcer로 한 번 한다.
+
+**끝 숫자·[구간 지우기](UI 개편 M16 DC-42)**: 값의 끝은 `min(끝, 내림 길이)` 초 내림(그 값이 시작 이하이면 끝 그대로)이고, 저장될 이름 줄·파일 이름 끝 ` (H.MM.SS~H.MM.SS)`·MP4 제목 태그 끝과 같은 숫자다. 규칙의 원천은 Rust `naming::range_suffix(r, duration_secs)` 하나이고 TS `rangeSummary`는 공유 벡터 `crates/core/testdata/range-name-end-vectors.json`으로 대조한다. 실제 요청 범위는 올림 끝 그대로다(range-editor.md A21). [구간 지우기]는 카드(확정 구간 있을 때만)와 편집 화면(늘) 두 자리, 같은 라벨·secondary sm·neutral(카드 세션 값 두 개만 지운다, 개정 4 danger 조건 밖)이고 확인·되돌리기 토스트가 없다. 포커스는 카드에서 [구간 편집…], 편집 화면에서는 단추에 남는다.
 
 Worker: 없다.
 

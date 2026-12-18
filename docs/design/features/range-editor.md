@@ -79,7 +79,7 @@
 - 확대: `ctrlKey`이거나 macOS에서 `metaKey`면 확대다. 커서를 중심으로 하고 상하한이 있다.
 - 이동: 그 밖은 이동이다. `|deltaX| ≥ |deltaY|`면 `deltaX`, 아니면 `deltaY` 하나만 쓴다(**합산하지 않는다**).
 - `preventDefault`: 처리한 이벤트에만 한다. 확대는 확대할 수 있는 길이일 때 늘 처리한다. 이동은 확대돼 있고 그 방향으로 움직일 수 있을 때만 처리한다. 그래서 전체 보기이거나 끝에 닿으면 바깥 스크롤로 넘어간다 | UI Events `deltaMode`, DOM `passive`(Codex 시안 6 ⑥). WebView2 페이지 확대 단축키는 이미 꺼져 있다(`tauri.conf.json:25` `zoomHotkeysEnabled: false`) [확인]. 핀치 전달 방식은 [실측 필요: M-RE-1] |
-| RE12 | **화면 밖 손잡이는 DOM에서 빼지 않는다.** 보이는 범위 밖이면 가장자리에 붙인 꼴(`pinned`)로 그리고, `role="slider"`·값·Tab 순서는 그대로다. 누르면 값은 그대로 두고 보이는 범위만 그 손잡이로 옮긴다(`reveal`). 키로 값을 바꾸면 바뀐 값이 보이게 범위를 옮긴다. 포커스만으로는 옮기지 않는다(Tab으로 지나가며 화면이 튀지 않게). 두 손잡이가 같은 쪽 밖에 있으면 세로로 반씩 나눠 쌓는다(시작이 위) | APG multi-thumb slider(Codex 시안 6 ④) |
+| RE12 | **화면 밖 손잡이는 DOM에서 빼지 않는다.** 보이는 범위 밖이면 가장자리에 붙인 꼴(`pinned`)로 그리고, `role="slider"`·값·Tab 순서는 그대로다. 누르면 값은 그대로 두고 보이는 범위만 그 손잡이로 옮긴다(`reveal`). 키로 값을 바꾸면 바뀐 값이 보이게 범위를 옮긴다. 포커스만으로는 옮기지 않는다(Tab으로 지나가며 화면이 튀지 않게). 두 손잡이가 같은 쪽 밖에 있으면 세로로 반씩 나눠 쌓는다(시작이 위) **→ UI 개편 M16(DC-46 ②): 시간 순서대로 가로로 나란히(각 32×64, 앞쪽은 시작이 가장자리, 뒤쪽은 끝이 가장자리), §23** | APG multi-thumb slider(Codex 시안 6 ④) |
 | RE13 | **끌기 중에는 보이는 범위를 고정한다.** 휠·`+`·`-`·`0`·범위 막대 조작을 무시한다(휠은 `preventDefault`만 한다). 가장자리 자동 이동은 없다: 손잡이 값은 보이는 범위 `[view.start, view.start + span]`과 상대 손잡이 경계 안에서 자른다. 더 멀리 가려면 놓고 이동·축소하거나 칸·키를 쓴다. 끌기 중 Esc는 끌기를 취소하고 누르기 전 값으로 되돌린다 | 가장 작은 선택. 자동 이동은 후속(§16) |
 | RE14 | **일반 VOD·클립은 지금의 "미리보기" 섹션(D66 중 VOD·클립 부분)을 그대로 둔다.** 구간이 없는 카드(R3)라 편집 화면에서 고칠 것이 없다. 섹션을 지우면 받기 전 확인 수단이 사라지고, 편집 화면으로 보내면 쓸모없는 타임라인을 연다. `WatchPanel`은 구간 기능을 떼어 내고 일반 VOD·클립 전용이 된다. `ui.previewOpen`(기본 펼침·앱 메모리 기억)도 이 섹션에만 쓴다. 빠른 다시보기 카드에서는 섹션이 없어지고 구간 줄(RE5)이 그 자리에 들어간다 | `markable={tone === 'rewind'}`(`ResolveCard.svelte:445`), `ui.previewOpen`(`ui.svelte.ts:28-33`) [확인]. 사용자 결정 5 |
 | RE15 | **편집 화면이 열린 동안 창 수준 처리기를 거른다.** `ui.rangeEditorOpen`(앱 메모리 깃발) 하나를 두고 아래 다섯 곳이 각각 본다. 카드의 Mod+Enter는 `download()` 대신 편집 화면의 [구간 적용하기]가 받는다. **편집 화면 뿌리는 Mod+Enter를 받으면 적용의 성공·실패와 관계없이 `preventDefault` + `stopPropagation`을 한다.** 적용에 성공하면 Svelte가 microtask로 레이어를 정리하며 깃발을 내리는데, 실제 사용자 이벤트에서는 리스너 하나가 끝날 때마다 microtask가 돌아 window 리스너에 닿을 때 깃발이 이미 `false`다. 그래서 카드 처리기의 주 근거는 `defaultPrevented`이고 깃발은 둘째 거름이다(포커스가 `body`에 떨어져 뿌리를 지나지 않은 Mod+Enter는 깃발이 막는다). GlobalShortcuts의 Mod+L·Mod+,는 무시한다(설정으로 가면 카드가 언마운트된다). 입력칸 밖 붙여넣기도 무시한다(새 주소를 불러오면 카드가 바뀐다). 창 드롭(DropOverlay)도 무시하고, macOS 메뉴의 "설정…"·"…에 관하여"(`App.svelte:74-75`의 `onMenuSettings`·`onMenuAbout` → `ui.goSettings`)도 무시한다. 다섯 모두 테스트로 고정한다(jsdom `fireEvent`는 동기 디스패치라 microtask 순서를 재현하지 못하므로 Mod+Enter는 Playwright로도 본다) | `ResolveCard.svelte:394-401`(`!e.defaultPrevented`만 본다), `GlobalShortcuts.svelte:20-32,37-43`, 메뉴(`App.svelte:74-75`) [확인]. DropOverlay(`InputPanel.svelte:117,167`) [확인] |
@@ -246,6 +246,8 @@
 - [받기]는 더 이상 `rangeError`를 부르지 않는다. `applied`는 적용 때 검증된 값이고, 카드마다 meta 길이가 바뀌지 않기 때문이다. 카드의 `rangeErr` 상태와 오류 마크업은 지운다.
 
 ### 5.3 카드 구간 줄(`rangeSummary`, RE5)
+
+> UI 개편 M16(DC-42): 아래 내림 끝은 카드만의 표시가 아니라 **저장될 이름·파일 이름 접미사·MP4 제목 태그의 끝과 같은 규칙**이다(Rust `naming::range_suffix(r, duration_secs)`가 원천, 공유 벡터 `crates/core/testdata/range-name-end-vectors.json`). 실제 요청 범위는 올림 끝 그대로다(A21). §23.
 
 > 경계: 시작이 내림 길이와 올림 길이 사이이면(예: 길이 5400.4초, 시작 1:30:00) 내림 끝이 시작 이하라 길이 0이 되므로 올림 끝을 그대로 보인다(`lengthLine`과 같은 1초).
 
@@ -424,7 +426,7 @@ wheelIntent(e: { deltaX; deltaY; deltaMode; ctrlKey; metaKey; shiftKey }, ctx: {
 - **좌표의 기준 요소**: 휠·끌기·누름·확대 중심의 x와 `w`는 모두 **트랙 칸 요소**(이름 칸을 뺀 시간 축, 범위 막대·눈금·트랙이 같은 칸을 쓴다)의 `getBoundingClientRect()`에서 잰다. 시간 영역 group의 rect를 쓰면 이름 칸 64px만큼 어긋나고, 좁은 레이아웃에서 이름 칸이 0이 되면 그 양이 바뀐다.
 - **끌기**: `pointerdown`(왼쪽 단추) → 포커스 → 포인터 캡처 → 누른 점과 앵커의 px 차이를 기억한다(지금 `RangeTimeline` 방식 그대로). `pointermove` → `secsAtX(clientX − offset − trackRect.left, trackRect.width, view)` → 내림 → `clampHandle`(상대 손잡이) → 보이는 범위로 한 번 더 자른다(RE13) → 초안을 바꾼다(`phase: 'drag'`). 영상 탐색은 하지 않는다(PVU 그대로). `pointerup` → `commit`이고, `coupled`면 그 손잡이 시각으로 `seek`한다. `pointercancel`이면 마지막 값으로 `commit`한다. 움직이지 않은 누름은 아무것도 하지 않는다.
 - **끌기 취소**: Esc → 누르기 전 초안(스냅샷)으로 되돌리고 캡처를 놓는다. `commit`도 탐색도 없다. Esc는 여기서 멈춘다(`stopPropagation`).
-- **화면 밖(`pinned`, RE12)**: `placement`가 `before`면 시간 영역 왼쪽 가장자리, `after`면 오른쪽 가장자리에 폭 32·높이 64(같은 쪽이 둘이면 각 32)의 꼴로 그린다. 안에 `chevron-left`·`chevron-right`(아이콘 sm)를 둔다. 누르면(`pointerdown`) 끌기를 시작하지 않고 `reveal`만 한다. 키(←/→ 등)로 값이 바뀌면 바뀐 값으로 `reveal`한다.
+- **화면 밖(`pinned`, RE12)**: `placement`가 `before`면 시간 영역 왼쪽 가장자리, `after`면 오른쪽 가장자리에 폭 32·높이 64(같은 쪽이 둘이면 가로로 나란히 각 32×64, UI 개편 M16 §23)의 꼴로 그린다. 안에 `chevron-left`·`chevron-right`(아이콘 sm)를 둔다. 누르면(`pointerdown`) 끌기를 시작하지 않고 `reveal`만 한다. 키(←/→ 등)로 값이 바뀌면 바뀐 값으로 `reveal`한다.
 - **눈금·트랙 누름**(손잡이 밖): `coupled`면 `seek(secsAtX(x))` 한 번이다. 포커스는 옮기지 않는다(시간 영역 `tabindex=-1`이 받는다). 결합 전에는 아무것도 하지 않는다. 끌어도 연속 탐색은 없다(스크러빙은 후속).
 - **busy**: 카드가 받기 요청 중이면 편집 화면을 열 수 없으므로(RE5) 편집 화면 안에는 `disabled` 상태가 없다.
 
@@ -451,7 +453,7 @@ wheelIntent(e: { deltaX; deltaY; deltaMode; ctrlKey; metaKey; shiftKey }, ctx: {
 
 ### 7.7 지금 위치선과 따라가기
 
-- 선: `--fg` 2px, 눈금 줄 위 머리 12×10(반경 아래쪽만). 시간 영역 전체 높이다. 흐림·띠보다 위, 손잡이보다 아래에 그린다. `coupled`일 때만 있다. 보이는 범위 밖이면 그리지 않는다.
+- 선: `--fg` 2px, 눈금 줄 위 머리 12×10(반경 아래쪽만). **UI 개편 M16(DC-46 ③)**: 머리 12×8은 눈금 글자 칸 아래 눈금 줄 아랫변에 붙고 선은 머리 윗변에서 시작한다(눈금 줄 높이 max(`--hit-min`, 글자 줄 + 8), 머리·선이 눈금 글자를 덮지 않는다, §23). 시간 영역 전체 높이다. 흐림·띠보다 위, 손잡이보다 아래에 그린다. `coupled`일 때만 있다. 보이는 범위 밖이면 그리지 않는다.
 - 따라가기 `following`(처음 `true`)
   - 끈다: 휠 이동·확대, 범위 막대 조작, `+`·`-`.
   - 켠다: 보기가 시작될 때(`<video>`의 `play` 이벤트 한 곳. 조작 줄 단추·Space·네이티브 controls·`play()` 시도 어느 경로든 같다, §8.2), [전체 보기]·`0`, [구간 처음으로]·[구간 끝으로]·[N초 뒤로/앞으로](그 뒤 한 번 `reveal`).
@@ -908,7 +910,7 @@ wheelIntent(e: { deltaX; deltaY; deltaMode; ctrlKey; metaKey; shiftKey }, ctx: {
 | A18 | 카드가 갑자기 사라질 때(잠금·`{#key}`) `ui.rangeEditorOpen`이 `true`로 남아 단축키가 영영 막힌다 | 수용 | §5.1(attach 정리에서 내림), RE-3 시험 4 |
 | A19 | 카드 [구간 지우기]가 사라지며 포커스가 `body`로 떨어진다 | 수용 | RE5, RE-3 시험 10 |
 | A20 | 편집 화면 [구간 지우기]를 비활성으로 두면 누른 직후 포커스를 잃는다 | 수용 | RE6 |
-| A21 | `effectiveRange`의 올림 끝 때문에 카드 요약이 1초 길어 보인다, 다시 열 때 끝 칸이 시각으로 채워진다 | 수용 | §5.3 내림 표시, RE4 `draftOf`, RE-1 시험 14·15 |
+| A21 | `effectiveRange`의 올림 끝 때문에 카드 요약이 1초 길어 보인다, 다시 열 때 끝 칸이 시각으로 채워진다 | 수용 | §5.3 내림 표시, RE4 `draftOf`, RE-1 시험 14·15. UI 개편 M16(DC-42): 이름·MP4 태그 끝도 같은 내림 표시, 요청 범위는 올림 그대로(§23) |
 | A22 | 길이 미상 + 영상 길이는 앎: 검증 기준이 둘이면 Rust와 어긋난다 | 수용 | §5.2(meta만 기준) |
 | A23 | `+`가 Shift를 동반해 "수식 키면 무시"에 걸린다 | 수용 | §9.1 주석, RE-5 시험 7 |
 | A24 | 휠이 처리하지 않은 경우에도 `preventDefault`하면 좁은 레이아웃·큰 글자에서 화면 스크롤이 막힌다 | 수용 | §7.3 4, RE-4 시험 7 |
@@ -1025,3 +1027,16 @@ PR 번호는 머지 때 ROADMAP에 채운다.
 11. **H+ 탐침 대신 e2e**: 사양의 하네스 탐침 일부는 `app/e2e/range-editor-frame.spec.ts`(T43.6·T44.8·T45.4·T45.6·T45.10·T47.3·T47.4·T49.6~T49.11·T49.15·T50.1·T50.2·T50.7)로 옮겼다.
 12. **하네스가 드러낸 것의 고침**(run-20261218-155639 대비): ① 조작 줄 양끝 칸 `minmax(max-content, 1fr)`(오른쪽 칸에 소리 끄기 + 전체 길이가 들어 64px 칸을 넘쳤다, 모자라면 가운데 묶음이 감긴다). ② `.stage`는 `overflow: visible`(좁은 레이아웃 아주 크게 320×231의 164px 상자보다 [영상 보기]가 8px 넓어 가로 스크롤이 생겼다, 글자는 자르지 않는다). ③ 고대비에서 꺼진(결합 전) 켜진 소리 끄기는 GrayText 면 + Canvas 테두리(꺼진 안 켜진 쪽과 면·테두리 둘이 다르다). ④ 좁은 레이아웃에서 대체 경로 이유 문장을 CSS `order`로 조작 줄 위에 그린다(DOM은 DC-13 ③대로 묶음 뒤 형제, 320×231에서 감긴 단추만 보이고 이유가 안 보였다). ⑤ 크기를 쓴 뒤 편집 화면 안의 포커스가 뷰포트 밖으로 밀렸으면 가장 가까운 쪽으로 되돌리고, 적용 오류 뒤에는 Notice 다음 칸을 가장 가까운 쪽으로 다시 보인다(칸이 이긴다).
 13. **M15 리뷰 처리**(impl/M15.review.md·review-shots-0·1): ① 지금 위치 slider = EditorTimeline `.pos-knob`(눈금 줄 높이의 `--hit-min` 정사각, 위치선 머리 자리, 장식 선은 그대로 `aria-hidden`). 이름 `rangeEditor.position.label`(E-3), valuetext `rangeEditor.position.value`(C-44-2, `formatClockLong` 둘), valuenow = floor(현재 초), valuemax = floor(길이). Tab 정지점(DOM은 위치선 뒤·손잡이 앞), ←/→ ∓`SEEK_STEP_SECS`·Home/End(옮긴 자리가 보이게 범위를 옮기고 따라가기를 켠다, 수식 키는 넘긴다), 끌면 보이는 범위 안에서 탐색. 보이는 범위 밖이면 사양이 정하지 않아 가장자리에 붙이고 머리만 그린다(포커스가 있는 채 확대해도 요소가 사라지지 않게). ② 구간 칸: `.group`은 감기지 않고 `last baseline` 정렬이라 `~`가 시작 칸 글자 줄에 붙어 남는다(아주 크게 320에서 `~`가 혼자 한 줄이던 D3). 라벨은 보이지 않는 두 라벨 글자를 같은 칸에 겹쳐 긴 쪽 폭으로 맞춘다(감겨도 두 칸 왼쪽 끝이 맞음). ③ 좁은 레이아웃 조작 줄 폭 = `max(영상 폭, controlsMinW − 144)`(모니터 폭 상한). 모니터 폭 전체이던 것이 영상이 높이 상한으로 좁아진 아주 크게 1366에서 시각·전체 길이를 영상과 390px 넘게 떼었다. ④ 실패 알림은 상자(= 조작 줄 폭) 전체 폭이고 상자 안 세로 가운데(내용 폭으로 줄어 조작 줄과 폭·가운데가 어긋났다). ⑤ 시험: e2e T44.4·T44.7(대비, 라이트·다크·forced)·T43.1·T47.10·구간 칸 `~`·좁은 조작 줄·실패 알림 폭, vitest slider. ⑥ ADR-0081 R49-0 예산표 fine 행 영상 값을 다시 쟀다.
+
+## 23. UI 개편 M16 구현 중 변경(타임라인 그리기·구간 값 표기, DC-46·DC-42, ADR-0082, app.md 174)
+
+사양(ui-part2 §23)이 정하지 않았거나 그대로 따를 수 없던 곳에서 고른 가장 작은 선택이다.
+
+1. **이름 끝 규칙의 원천(DC-42)**: `naming::range_suffix(r, duration_secs: Option<f64>)`·`range_stem(title, r, duration_secs, p)`. 끝 = `min(end_ms, floor(길이) × 1000)`의 초 내림, 그 값이 시작 이하이면 `end_ms` 그대로, 길이가 없거나 유한한 양수가 아니면 `end_ms`. `check_output`(command 인자 `durationSecs` 추가, 없으면 옛 동작)·CLI·MP4 `©nam`이 같은 함수를 부른다. 웹뷰는 `check_output`이 돌려준 이름을 그대로 쓰므로 TS 쪽 이름 계산은 없다. 카드 `rangeSummary`는 이미 같은 내림이라 공유 벡터로 대조만 더했다.
+2. **`free_name` 인자**: 구간을 받던 자리를 접미사 글자(`Option<&str>`)로 바꿨다(번호 이름도 같은 내림 끝을 쓰게).
+3. **forced 칠(DC-46 ①)**: `.shade` 첫 자식 `.fill > .fill-in`(`--p` 두 겹, DL7 예외 안). 보통·다크는 `display: none`. 칠 옆 짝: 손잡이 `ButtonFace` + 2px `ButtonText`, 위치선 `CanvasText` + 1px `Canvas` 윤곽, 범위 막대 엄지 `CanvasText` 테두리 + 1px `Canvas` 윤곽. 화면 밖 칩도 손잡이와 같은 짝이다(사양은 칩 색을 따로 정하지 않았다).
+4. **같은 쪽 밖 둘(DC-46 ②)**: `rangeView.offscreenPair`(`edge`·`next`) → `data-pair`. 칩 폭 32 = `--space-32`이라 옆 칩 자리도 그 토큰이다. 갤러리 `editor-offscreen-both`(앞쪽)·하네스 `editor-offscreen-both-after`(뒤쪽).
+5. **눈금 줄 높이(DC-46 ③)**: `max(var(--hit-min), calc(var(--leading-caption) + var(--space-8)))` = 24·28·38(coarse 40), `rangeView.rulerHeight`가 같은 식. 위치선 `top: -8px`(머리 높이), 가장자리 `.pos-knob` 머리는 아랫변. 범위 막대 줄은 `--hit-min` 그대로.
+6. **하네스 점검(H+)**: `timeline/ruler-h`·`head-place`·`head-tick`·`offscreen-pair`·`handle-overlap`, `nontext/timeline-fill`·`timeline-band`·`timeline-position`·`timeline-handle`·`timeline-sb`, `range/end-mismatch`, forced `state/region-same` 기준 3:1(selftest 쌍둥이). T46.12([구간 반복하기] x 불변)는 e2e `range-editor-frame.spec.ts`.
+7. **C-47-3 `range.help` 여유 시간 문장은 이번에도 적용하지 않았다**: 값의 출처(마스터 playlist만 읽는 resolve에 없는 값)가 정해지지 않았고 대체 문장이 문구표에 없다. 넘김표에 남긴다.
+

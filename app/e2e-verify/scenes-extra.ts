@@ -12,7 +12,7 @@ import { job, MY_CHANNEL_ID, OTHER_CHANNEL_ID, SAME_PREFIX_TITLES } from '../src
 import { CHECK_DEBOUNCE_MS, t } from '../e2e/copy';
 import type { App } from '../e2e/fixtures';
 import type { Scenario } from '../e2e/mock/backend';
-import type { Env } from '../e2e/screens-data';
+import { zoomEditor, type Env } from '../e2e/screens-data';
 import { jobRowName } from '../src/test/jobRow';
 import type { Hook } from './ipc-hook';
 
@@ -56,6 +56,8 @@ const SIGNED_IN: AuthStatusDto = {
 };
 const EDITOR_ID = '000000000000000000000000000000b2';
 const R = resolved();
+/** DC-42 장면: 길이가 소수(11565.4초 = 3:12:45.4)라 끝을 비우면 요청 끝이 올림(3:12:46)이다 */
+const CEIL = resolved({ meta: { ...R.meta, durationSecs: 11565.4 } });
 const VOD = vodResolved();
 const OWN_UNKNOWN = vodResolved({ ownership: 'unknown' });
 const LIVE = liveResolved();
@@ -307,6 +309,37 @@ export const EXTRA_SCENES: VScene[] = [
     await app.page.getByText(t('filename.reason.truncated')).waitFor();
   }),
   cardScene('x-card-rewind-not-own', '카드(남의 빠른 다시보기: 구간 줄 꺼짐)', 'DF-08', resolved({ ownership: 'notOwn' })),
+  // ── DC-42 T42.6: 끝을 비워(영상 끝까지, 올림 끝) 적용한 구간. 길이가 정수가 아니면 카드 구간 줄 끝과 저장될 이름 끝이 같은 숫자인지
+  //    (옛 모양: 카드 3:12:45, 이름 3.12.46). 점검 range/end-mismatch가 두 줄을 한 화면에서 비교한다
+  {
+    id: '카드(구간 끝을 비워 적용: 올림 끝, 길이 소수)',
+    slug: 'x-card-range-end-ceil',
+    ref: 'DC-42',
+    scenario: () => ({ auth: SIGNED_IN, resolve: { [CEIL.url]: CEIL } }),
+    drive: async (app, env) => {
+      await openEditor(app, env, CEIL.url);
+      await app.page.getByRole('textbox', { name: t('range.start') }).fill('0:10:00');
+      await app.page.getByRole('button', { name: new RegExp(t('rangeEditor.apply.label')) }).click();
+      await editorDialog(app.page).waitFor({ state: 'hidden' });
+      await env.tick?.(CHECK_DEBOUNCE_MS + 50);
+    },
+    ready: (p) => p.getByText(t('filename.willSaveAs', { name: `${CEIL.suggestedFileName} (0.10.00~3.12.45)` })),
+  },
+  // ── DC-46 ② T46.7: 두 손잡이가 같은 쪽 밖 — 뒤쪽 갈래(앞쪽 갈래는 커밋 장면 editor-offscreen-both). 끝 칩이 오른쪽 가장자리 ──
+  {
+    id: '구간 편집 화면(손잡이 둘이 같은 쪽 밖, 뒤쪽)',
+    slug: 'editor-offscreen-both-after',
+    ref: 'DC-46',
+    scenario: () => ({ auth: SIGNED_IN, resolve: { [R.url]: R } }),
+    drive: async (app, env) => {
+      await openEditor(app, env, R.url);
+      await app.page.getByRole('textbox', { name: t('range.start') }).fill('2:20:00');
+      await app.page.getByRole('textbox', { name: t('range.end') }).fill('2:50:00');
+      // 왼쪽 끝을 중심으로 확대하면 두 손잡이가 모두 오른쪽 밖이다
+      await zoomEditor(app.page, 0.02, -1200);
+    },
+    ready: (p) => editorDialog(p).getByRole('slider', { name: t('range.end') }).and(p.locator('[data-pair="edge"]')),
+  },
   // ── DC-17 충돌 라디오(M7 리뷰 D2·D9): 조건이 다른 .part(기본 번호 붙이기), 같은 작업의 .part(기본 이어받기), 같은 이름 파일 + 덮어쓰기(보충 문장) ──
   cardScene('x-card-partial-other', '카드(충돌: 조건이 다른 받다 만 파일, 번호 붙이기 기본)', 'DF-10', R, {
     outputs: { [R.suggestedFileName]: { partial: { bytes: 1_288_490_189, sameJob: false, recording: false }, freeFileName: `${R.suggestedFileName} (2)` } },

@@ -86,6 +86,7 @@ describe('api.ts', () => {
           qualityId: 'q',
           expectedKind: 'liveRewindHls',
           range: { startMs: 600_000, endMs: null },
+          durationSecs: 5400.4,
         }),
       'check_output',
       {
@@ -95,6 +96,7 @@ describe('api.ts', () => {
         qualityId: 'q',
         expectedKind: 'liveRewindHls',
         range: { startMs: 600_000, endMs: null },
+        durationSecs: 5400.4,
       },
     ],
     [

@@ -89,6 +89,25 @@ export function placement(secs: number, v: View): Placement {
   return 'inside';
 }
 
+/**
+ * 화면 밖 칩의 가로 자리(UI 개편 DC-46 ②, range-editor.md RE12 고침). 두 손잡이가 같은 쪽 밖이면 시간 순서대로 가로로 나란히:
+ * 앞쪽은 시작 칩이 가장자리(`edge`)·끝 칩이 그 오른쪽(`next`), 뒤쪽은 끝 칩이 가장자리·시작 칩이 그 왼쪽.
+ * 다른 쪽이거나 하나라도 안이면 `null`(현행: 양 끝에 하나씩·안은 칩이 아니다). 탭 순서는 DOM 순서(시작 → 끝) 그대로다
+ */
+export function offscreenPair(start: Placement, end: Placement, h: 'start' | 'end'): 'edge' | 'next' | null {
+  if (start === 'inside' || start !== end) return null;
+  if (start === 'before') return h === 'start' ? 'edge' : 'next';
+  return h === 'end' ? 'edge' : 'next';
+}
+
+/**
+ * 눈금 줄 높이(UI 개편 DC-46 ③): max(`--hit-min`, 눈금 글자 줄 높이 + `--space-8`). 기본 24·크게 28·아주 크게 38(coarse 40).
+ * 위치선 머리(8px)가 글자 칸 아래 눈금 줄 아랫변에 붙으므로 글자와 겹치지 않는다. CSS(EditorTimeline `.ruler`)와 같은 식이다
+ */
+export function rulerHeight(hitMin: number, captionLeading: number, space8 = 8): number {
+  return Math.max(hitMin, captionLeading + space8);
+}
+
 /** `anchor`(초)의 화면 위치를 지키며 `factor`배 확대한다(1보다 작으면 축소) */
 export function zoomAt(v: View, factor: number, anchor: number, L: number, minSpan: number): View {
   if (!(factor > 0) || !Number.isFinite(factor) || !(v.span > 0)) return v;

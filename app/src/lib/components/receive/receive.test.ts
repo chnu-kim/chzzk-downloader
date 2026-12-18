@@ -1013,6 +1013,7 @@ describe('구간 받기(ResolveCard, range-editor.md)', () => {
     await waitFor(() => expect(api.enqueue).toHaveBeenCalledTimes(1));
     expect('range' in lastEnqueueArg()).toBe(false);
     expect('range' in lastCheckArg()).toBe(false);
+    expect('durationSecs' in lastCheckArg()).toBe(false);
   });
 
   it('구간을 적용하면 checkOutput과 enqueue가 같은 range를 쓰고 카드 구간 줄이 값을 보인다', async () => {
@@ -1021,6 +1022,8 @@ describe('구간 받기(ResolveCard, range-editor.md)', () => {
     expect(editButton().closest('.fieldrow')).toHaveTextContent(`0:10:00~0:20:00 · 길이 0:10:00`);
     expect(rangeClearButton()).toBeInTheDocument();
     await waitFor(() => expect(lastCheckArg().range).toEqual({ startMs: 600000, endMs: 1200000 }));
+    // DC-42 T42.4: 구간이면 셸이 이름 끝을 같은 길이로 내리도록 meta 길이를 함께 보낸다(구간 없으면 보내지 않는다, 위 시험)
+    expect(lastCheckArg().durationSecs).toBe(resolved().meta.durationSecs);
     await settle();
     await user.click(await downloadButton());
     await waitFor(() => expect(api.enqueue).toHaveBeenCalledTimes(1));
@@ -1110,6 +1113,10 @@ describe('구간 받기(ResolveCard, range-editor.md)', () => {
     expect(editButton()).toHaveFocus();
     expect(editButton().closest('.fieldrow')).toHaveTextContent(t('range.summaryWhole.label'));
     expect(say).toHaveBeenCalledWith(t('range.cleared.body'));
+    // T42.3: 알림 1회·확인 대화상자 0(neutral, 되돌리기 없음)
+    expect(say.mock.calls.filter((c) => c[0] === t('range.cleared.body'))).toHaveLength(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     await waitFor(() => expect('range' in lastCheckArg()).toBe(false));
     await settle();
     await user.click(await downloadButton());

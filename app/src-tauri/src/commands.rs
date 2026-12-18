@@ -207,7 +207,7 @@ pub async fn resolve(state: State<'_, App>, url: String) -> Res<ResolvedDto> {
     state.resolve(&url).await
 }
 
-/// `saveChat`·`chatSubtitle`은 없어도 된다(채팅 없이 판정, chat.md §4.4).
+/// `saveChat`·`chatSubtitle`은 없어도 된다(채팅 없이 판정, chat.md §4.4). `durationSecs`(영상 길이)는 구간 접미사 끝 숫자에만 쓴다(UI 개편 DC-42)
 #[tauri::command]
 #[allow(clippy::too_many_arguments)] // command 인자는 IPC 키 그대로 펼친다
 pub async fn check_output(
@@ -218,6 +218,7 @@ pub async fn check_output(
     quality_id: String,
     expected_kind: PlaybackKind,
     range: Option<TimeRangeDto>,
+    duration_secs: Option<f64>,
     save_chat: Option<bool>,
     chat_subtitle: Option<SubtitleFormat>,
 ) -> Res<OutputCheck> {
@@ -228,6 +229,7 @@ pub async fn check_output(
         &quality_id,
         expected_kind,
         range,
+        duration_secs,
         ChatCheck {
             save_chat: save_chat.unwrap_or(false),
             subtitle: chat_subtitle,

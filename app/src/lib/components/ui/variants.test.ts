@@ -131,6 +131,19 @@ describe('단추 변형(T14.7)', () => {
     expect(read('lib/components/jobs/JobList.svelte')).toMatch(/secondary=\{\{ id: 'confirm', label: t\('dialog\.cancel\.confirm'\), tone: 'danger'/);
   });
 
+  // UI 개편 DC-42 (4)·T42.8: [구간 지우기](카드·편집 화면)는 카드 세션 값 두 개만 지운다(잃는 사용자 데이터 없음, 개정 4 danger 조건 밖) — neutral 제외 행
+  it('[구간 지우기] 두 자리는 tone·variant 없는 secondary sm(neutral, 같은 라벨)', () => {
+    const at = (file: string) => openTags(read(file), 'Button').filter((a) => /onclick=\{(clear|clearDraft)\}/.test(a));
+    for (const file of ['lib/components/receive/RangeSummary.svelte', 'lib/components/receive/RangeEditor.svelte']) {
+      const tags = at(file);
+      expect(tags, file).toHaveLength(1);
+      expect(tags[0]).not.toMatch(/\btone=/);
+      expect(tags[0]).not.toMatch(/\bvariant=/);
+      expect(tags[0]).toMatch(/\bsize="sm"/);
+      expect(read(file)).toMatch(/<Button size="sm"[^>]*onclick=\{(clear|clearDraft)\}>\{t\('range\.clear\.label'\)\}<\/Button>/);
+    }
+  });
+
   it('작업 행 [취소]는 tone을 받지 않는다(neutral, 개정 4). 메뉴 [목록에서 지우기] danger는 DC-52로 넘김', () => {
     const item = read('lib/components/jobs/JobItem.svelte');
     const cancel = openTags(item, 'Button').find((a) => /onaction\('cancel'\)/.test(a));

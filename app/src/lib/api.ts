@@ -59,6 +59,8 @@ export interface CheckOutputArgs {
   expectedKind: PlaybackKind;
   /** 구간 받기(빠른 다시보기만). 있으면 셸이 이름 끝에 구간 접미사를 붙여 돌려준다 */
   range?: TimeRangeDto | null;
+  /** 영상 길이(초, `meta.durationSecs`). 셸이 구간 접미사 끝 숫자를 카드 구간 줄 끝과 같게 내린다(UI 개편 DC-42) */
+  durationSecs?: number | null;
   /** 채팅도 함께 받으면 같은 이름의 채팅 파일도 충돌·번호 이름 판정에 넣는다(chat.md §4.4) */
   saveChat?: boolean;
   /** 채팅 자막 형식. 없으면 지금 설정 `chatSubtitle` */

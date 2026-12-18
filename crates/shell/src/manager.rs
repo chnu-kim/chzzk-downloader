@@ -659,6 +659,7 @@ impl<B: Backend> DownloadManager<B> {
         quality_id: &str,
         kind: PlaybackKind,
         range: Option<TimeRangeDto>,
+        duration_secs: Option<f64>,
         chat: Option<SubtitleFormat>,
     ) -> Result<OutputCheck, AppError> {
         let folder = resolve_folder(folder, default_folder)?;
@@ -687,6 +688,7 @@ impl<B: Backend> DownloadManager<B> {
                 kind,
                 platform: volume::platform_for_dir(&folder),
                 range: validated,
+                duration_secs,
                 chat,
             },
             &find,

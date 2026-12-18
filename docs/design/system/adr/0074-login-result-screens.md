@@ -1,4 +1,4 @@
-# 0306 로그인 결과 화면: 단추 이름 = 본문이 부르는 이름, 차단은 다른 계정, 실패는 패널 안 결과 줄, 브라우저 쪽 취소 = 앱 취소
+# 0074 로그인 결과 화면: 단추 이름 = 본문이 부르는 이름, 차단은 다른 계정, 실패는 패널 안 결과 줄, 브라우저 쪽 취소 = 앱 취소
 
 상태: 채택(잠정)   날짜: 2026-12-18   관련: D36, D38, patterns.md §1.2·§13, content.md §4·§15.1, worker.md 구현 중 변경 87
 
@@ -22,7 +22,7 @@
 
 최고 등급: E0 / 결정 영향: 중간 / 판정: 채택(잠정). Narrator 실측(T84.15) 전.
 ## 결과
-- 문서: patterns.md §13 규칙 5·6·9~11, content.md §15.1, worker.md 구현 중 변경 87(차단에서 좁힘), app.md 구현 중 변경 303.
+- 문서: patterns.md §13 규칙 5·6·9~11, content.md §15.1, worker.md 구현 중 변경 87(차단에서 좁힘), app.md 구현 중 변경 164.
 - 코드: `auth.ts`(`otherAccount: 'condition'`·`buttonsHelp`), `LoginView.svelte`, `stores/auth.svelte.ts`(결과 줄 상태), `ko.ts`(C-84-1~C-84-9), 셸 `auth/service.rs`(`cancel_end`).
 - 검사: `auth.test.ts`(R84-1~R84-6 순회), `components/app/auth.test.ts`(R84-1a·T84.6), `e2e/login.spec.ts`(T84.8~T84.12), `crates/shell/tests/auth_service.rs`(T84.7 g7·g7b·g7c), `design-copy` DC12(C-84-1·C-84-6), 하네스 새 장면(T84.13).
 ### 재검증 조건

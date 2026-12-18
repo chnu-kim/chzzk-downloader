@@ -151,7 +151,7 @@ describe('B6 모양(DC-F1.4, M-1 톤 info)', () => {
     expect(screen.queryByText(t('crash.banner.body.local'))).toBeNull();
   });
 
-  // 리뷰 D1(구현 중 변경 404): 본문은 설정이 아니라 이 기록의 송신 사실과 맞아야 한다(C-f1-2 "보내지 않았다는/보냈다는 사실")
+  // 리뷰 D1(구현 중 변경 171): 본문은 설정이 아니라 이 기록의 송신 사실과 맞아야 한다(C-f1-2 "보내지 않았다는/보냈다는 사실")
   describe('본문 갈래 = 송신 사실(C-f1-2, 리뷰 D1)', () => {
     const rows: [string, CrashNoticeDto['send'], boolean, boolean, 'auto' | 'local'][] = [
       // 설명, 송신 상태, autoEligible, 자동 켬, 본문

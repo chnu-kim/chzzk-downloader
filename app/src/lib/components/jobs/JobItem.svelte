@@ -160,7 +160,7 @@
 {/snippet}
 
 <!-- 항목은 버튼이 아니라 키보드 이동 대상이다(roving tabindex: 위·아래·Space·Enter·Delete).
-     포커스 모드 role(listbox·grid)을 쓰지 않는다(ADR-0303, UI 개편 DC-59): 행 안에 버튼이 있어 listbox는 axe nested-interactive 위반이고,
+     포커스 모드 role(listbox·grid)을 쓰지 않는다(ADR-0071, UI 개편 DC-59): 행 안에 버튼이 있어 listbox는 axe nested-interactive 위반이고,
      grid는 2차원 방향키를 기대하게 하는데 열이 맞지 않는다. 탭 정지는 현재 행 + 그 행 안 단추들, ↑↓·Home·End는 행 안 단추에서도 이웃 행으로.
      비대화형 요소의 tabindex·keydown 경고는 그래서 끈다. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->

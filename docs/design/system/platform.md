@@ -329,7 +329,7 @@ app.md 52행 "작업 표시줄 진행률은 없다"를 바꾸는 결정이다(ap
 | 진행 막대는 이름(`aria-label`)과 `aria-valuetext`(완결 문장)를 항상 가진다. 총량을 모르면 `aria-valuenow` 생략 | 일부 스크린리더는 `valuetext`가 있으면 숫자를 읽지 않는다(g-a11y §5.2) | `frontend`(필수 prop 타입), `design-gallery`(axe `aria-progressbar-name`) |
 | 보조기술용 문장의 단위는 한글: `58퍼센트`, `7.8기가바이트`. 골든 문장은 `content.md` §10 `a11y.progress`("{percent}퍼센트 받았어요. {remaining}") 하나 | 한국어 TTS 단위 읽기 사례(`G-A11Y-OS16`) | `frontend`(골든), `design-copy` |
 | 대화상자: `role=dialog` + 배경 `inert` + 닫으면 여는 요소로 포커스 복귀. `<dialog>`+`showModal()` 전환은 `components.md`가 정한다 | `G-A11Y-OS15` | `frontend`(`inert` 상태 테스트), `design-gallery`(axe) |
-| roving tabindex 위젯은 포커스 모드로 전환되는 role(`radiogroup`·`listbox`·`toolbar`)을 가진다. **예외: 작업 목록**(`ul > li > article` roving, patterns §14.3, ADR-0303: 탭 정지는 현재 행 + 그 행 단추, ↑↓·Home·End는 행 안 단추에서도 행으로). 행 안에 버튼이 있어 `listbox`는 axe nested-interactive·aria-required-children 위반이고, `grid`/`row`/`gridcell`은 2차원 탐색 기대를 만들어 ↑↓만 있는 지금 모델과 어긋날 수 있어 §21 M26 실측 뒤 ADR로 정한다. 그동안 브라우즈 모드 사용자는 가상 커서로 행·버튼에 닿고 지름길(↑↓·Space·Enter·Delete)만 막힌다(D70) | NVDA·JAWS 브라우즈 모드가 방향키를 가로챈다(g-a11y §5.4 [추정]) | `frontend`(role 테스트, 작업 목록은 포커스 모드 role이 없음을 고정) |
+| roving tabindex 위젯은 포커스 모드로 전환되는 role(`radiogroup`·`listbox`·`toolbar`)을 가진다. **예외: 작업 목록**(`ul > li > article` roving, patterns §14.3, ADR-0071: 탭 정지는 현재 행 + 그 행 단추, ↑↓·Home·End는 행 안 단추에서도 행으로). 행 안에 버튼이 있어 `listbox`는 axe nested-interactive·aria-required-children 위반이고, `grid`/`row`/`gridcell`은 2차원 탐색 기대를 만들어 ↑↓만 있는 지금 모델과 어긋날 수 있어 §21 M26 실측 뒤 ADR로 정한다. 그동안 브라우즈 모드 사용자는 가상 커서로 행·버튼에 닿고 지름길(↑↓·Space·Enter·Delete)만 막힌다(D70) | NVDA·JAWS 브라우즈 모드가 방향키를 가로챈다(g-a11y §5.4 [추정]) | `frontend`(role 테스트, 작업 목록은 포커스 모드 role이 없음을 고정) |
 | 세 엔진에서 따로 확인한다. 한 엔진의 합격은 다른 엔진의 합격이 아니다 | `G-A11Y-OS16` | §21 M18(7단계 시나리오) |
 
 ---
@@ -384,7 +384,7 @@ app.md 52행 "작업 표시줄 진행률은 없다"를 바꾸는 결정이다(ap
 | 잠자기 방지 범위 | **유휴 잠자기만.** 화면 끄기 요청(`PreventUserIdleDisplaySleep`·`ES_DISPLAY_REQUIRED`·display 억제)과 강제 잠자기 요청(`PreventSystemSleep`·`ES_AWAYMODE_REQUIRED`·`handle-lid-switch`·`sleep` 잠금·`pmset disablesleep`)을 만들지 않는다 | Apple 헤더·QA1340, Microsoft "덮개·전원 버튼 기대를 존중", Transmission 선례(g-power §5) | `release-hygiene`(금지 심볼 grep, `keepawake` 빌더에 `display(false)`·`sleep(false)` 명시, 확장 요청 §22) |
 | 시점 | `running`(또는 `pausing`)이고 연결 대기 상한을 넘기지 않은 작업이 있을 때만 잡고, 그 밖(대기·일시정지·실패·완료·종료)에서 해제. 0↔1 전이에서만 호출 | Transmission "활성이고 멈추지 않은 전송만"(g-power §5) | `rust`(가짜 `SleepGuard` 생명주기 테스트) |
 | 기본값·설정 | 기본 **켬**. 설정 토글 `settings.keepAwake` + `settings.keepAwake.help`(`content.md` §15.1). 배터리 하한 자동 해제는 v1.1 | 사용자는 걸어 두고 자리를 뜬다(현우). 명사 "잠자기/절전"을 피하고 동사형으로 세 OS를 덮는다(`G-POWER-R15`) | `frontend`(설정 행), `design-copy`(명사 금지어) |
-| 표시 | 보호를 **실제로 얻었을 때만** '받는 중' 그룹 머리 안 제목 옆 글 한 줄 `power.keepingAwake`(누를 수 없음, 라이브 영역 아님). 주어 낱말은 `settings.keepAwake`와 같다(‘컴퓨터’, `design-copy` DC11). 끄는 길은 설정 › 받기 스위치 하나. 못 얻으면 숨기고 로그만. 보호 실패는 다운로드를 멈추지 않는다 | `G-POWER-R15`, ADR-0302 | `rust`(획득 `Err` → 작업 정상 완료·표시 false) |
+| 표시 | 보호를 **실제로 얻었을 때만** '받는 중' 그룹 머리 안 제목 옆 글 한 줄 `power.keepingAwake`(누를 수 없음, 라이브 영역 아님). 주어 낱말은 `settings.keepAwake`와 같다(‘컴퓨터’, `design-copy` DC11). 끄는 길은 설정 › 받기 스위치 하나. 못 얻으면 숨기고 로그만. 보호 실패는 다운로드를 멈추지 않는다 | `G-POWER-R15`, ADR-0070 | `rust`(획득 `Err` → 작업 정상 완료·표시 false) |
 | OS 사유 문자열 | `power.reason`(`content.md` §14: "치지직 영상 {n}개 받는 중"). macOS `SLEEP_REASON_MAX` 128자. 비어 있거나 코드명이면 안 된다 | QA1340(사유는 사용자에게 보이는 설명), `powercfg /requests`·`gnome-session-inhibit --list` | `rust`(길이·치환 테스트) |
 | App Nap(macOS) | `running` 작업이 있는 동안 끈다(`NSProcessInfo` 사용자 시작 활동, 잠자기는 허용 수준). 설정으로 노출하지 않는다 | Apple 에너지 가이드(g-power §2.1). 효과는 §21 M19 | `rust`(가짜) |
 | 구현 위치 | 코어에 OS 의존 없음. `crates/shell::power`(`SleepGuard` trait, `keepawake` 0.6.1 구현, 전용 스레드 소유), `app/src-tauri` 전원·네트워크 이벤트(깨어남·연결 복구 → 재시도 앞당김 힌트) | `G-POWER-R13`, `ES_CONTINUOUS` 스레드 귀속 위험(g-power §4) | `release-hygiene`(OS 전원 심볼 위치 제한) |
@@ -498,7 +498,7 @@ D33은 별도 과제(ADR)다. 이 절은 그 과제의 **규격**이다. 결과�
 |---|---|---|
 | 치지직 로고·사선 키 비주얼·LIVE 링과 다른 고유 모티프. 치지직·NAVER 색(`#03C75A` 포함, C1 범위)과 다름. 플레이트는 D5 파랑 하나 | NAVER 브랜드 가이드 "자기 아이콘에 사용 금지·제휴 오인 금지"(g-id §1.1), C1 | `design-tokens`(에셋 색 C1 스캔), `R2` |
 | 글자(`<text>`) 없음. SF Symbols·Segoe 글리프 path를 따라 그리지 않는다 | Windows 아이콘 지침 "타이포그래피 금지", SF Symbols 약관(brief §2.7) | `design-icons`(SVG `<text>` 0개, 세트 이름 문자열 금지) |
-| 16px에서 선 2px 이상(UI 개편 DC-01: 모양은 원천(설치기 브랜치) 그대로, 색만 D5. 모양 변경은 #297 범위 밖, ADR-0058), 흑백에서 식별, 라이트(`#F3F3F3`)·다크(`#1F1F1F`) 바탕 위 플레이트 대비 ≥ 3:1, 글리프 대 플레이트 ≥ 4.5:1 | Windows "절반 이상 3:1", 현재 아이콘은 다크 작업 표시줄 2.98(경계, g-id §4.2) | `design-icons`(축소 렌더 대비·알파 계산) |
+| 16px에서 선 2px 이상(UI 개편 DC-01: 모양은 원천(설치기 브랜치) 그대로, 색만 D5. 모양 변경은 #297 범위 밖, ADR-0065), 흑백에서 식별, 라이트(`#F3F3F3`)·다크(`#1F1F1F`) 바탕 위 플레이트 대비 ≥ 3:1, 글리프 대 플레이트 ≥ 4.5:1 | Windows "절반 이상 3:1", 현재 아이콘은 다크 작업 표시줄 2.98(경계, g-id §4.2) | `design-icons`(축소 렌더 대비·알파 계산) |
 | 다운로드 화살표 모티프는 범용 기호라 구별성이 낮다. 구별은 색·플레이트 비율·이름과의 동반 노출로. 앱 UI 안에서 같은 모티프를 쓰지 않는다 | g-id §6.1, foundations §9.1("받기" 아이콘은 앱 마크가 독점) | `design-icons`(은유 표) |
 | 5초 시험: 비기술자 포함 5명에게 16·32px을 보여 "무슨 앱 같아요?" | NN/g 아이콘 시험 변형(g-id §6.2) | `R10`(D62 항목) |
 

@@ -17,6 +17,6 @@ acknowledged: boolean, send: CrashSendDto,
 /**
  * 자동 보내기가 켜져 있으면 이 기록을 자동 규칙으로 보낸다(또는 다음 실행에 다시 보낸다): 건별 선택·철회로 빠지지 않았고,
  * 미정이거나 실패가 상한 아래이며, 이 빌드·OS가 보낼 수 있다(Worker 있음, 보고를 만들 수 있는 OS).
- * 자동 보내기 설정 자체는 보지 않는다(`AppInfo.crashReportAuto`와 함께 B6 본문 갈래를 고른다, 앱 설계 구현 중 변경 404)
+ * 자동 보내기 설정 자체는 보지 않는다(`AppInfo.crashReportAuto`와 함께 B6 본문 갈래를 고른다, 앱 설계 구현 중 변경 171)
  */
 autoEligible: boolean, };

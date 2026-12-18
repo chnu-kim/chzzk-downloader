@@ -1,4 +1,4 @@
-# 0303 작업 목록 키보드: article roving 유지, 탭 정지는 현재 행과 그 행 단추, ↑↓는 행 안 단추에서도 행으로
+# 0071 작업 목록 키보드: article roving 유지, 탭 정지는 현재 행과 그 행 단추, ↑↓는 행 안 단추에서도 행으로
 
 상태: 채택(잠정)   날짜: 2026-12-18   관련: D70, ADR-0033, platform.md §12.2, patterns.md §8·§14.3
 
@@ -17,7 +17,7 @@
 
 최고 등급: E1 / 결정 영향: 중간 / 판정: 채택(잠정). 보조 기술 실측 없음.
 ## 결과
-- 문서: patterns.md §8·§14.3, platform.md §12.2, app.md 구현 중 변경 301.
+- 문서: patterns.md §8·§14.3, platform.md §12.2, app.md 구현 중 변경 162.
 - 코드: `JobItem.svelte`(`innerTab`), `JobList.svelte`(`innerNav`), `ui/Menu.svelte`(`tabindex`·`arrowOpens`).
 - 검사: `components/jobs/jobs.test.ts`(T59.1), 하네스 `focus/list-tab-stops`(T59.2, selftest 쌍둥이).
 ### 재검증 조건

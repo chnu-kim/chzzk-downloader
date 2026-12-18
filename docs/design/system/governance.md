@@ -207,7 +207,7 @@ export const ICON_BUTTON_ICONS = ['x', 'ellipsis', 'chevron-down', 'chevron-up',
 | DC8 | 오류 코드·HTTP 상태 번호(`\b[45]\d\d\b`, `코드`, `0x`, `E\d{3,}`, `ErrorCode` 이름)가 `title`·`body`에 없음(L1 "자세히"에만). `errors.ts`의 `apiMessage`가 title·body 인자로 들어가지 않음 | D51(L0~L3) |
 | DC9 | OS별 문자열(`Finder`·`탐색기`·`⌘`·`⌥`·`Ctrl`·`F12`·`~`·`\`)은 `ko.ts`의 `platform` 분기 객체 안에만. `{paste}`·`{devtools}` 자리표시는 그 객체에서 채운다 | D2, `platform.md` §20 |
 | DC10 | 문서 패리티: `content.md` §15 표의 "새 키·문구" 열(키 + 굵은 값)이 deck의 키·값과 같고, `patterns.md`·`web.md`가 백틱 안에 적은 `영역.대상.역할` 꼴 키가 deck에 있다. 와이어프레임 안의 글자는 보지 않는다 | README §2 소유권(문구는 content.md에만) |
-| DC11 | 키 규칙: 역할 접미는 `title`·`body`·`help`·`label`·`a11y`만, 값이 같은 키 둘 이상 금지, 값이 식별자·확장자만인 키 금지, 쉼표·구분자로 시작하는 값 금지, 미참조 키 0, 복합어 띄어쓰기 변형(`이어 받기`·`붙여 넣기`) 금지, 잠자기 방지 줄 `power.keepingAwake`의 주어 낱말 = `settings.keepAwake`의 주어(ADR-0302), 도움말 원천 `help/*.md`도 DC1·DC2·DC5 대상 | content.md §2·§6.6·§12 |
+| DC11 | 키 규칙: 역할 접미는 `title`·`body`·`help`·`label`·`a11y`만, 값이 같은 키 둘 이상 금지, 값이 식별자·확장자만인 키 금지, 쉼표·구분자로 시작하는 값 금지, 미참조 키 0, 복합어 띄어쓰기 변형(`이어 받기`·`붙여 넣기`) 금지, 잠자기 방지 줄 `power.keepingAwake`의 주어 낱말 = `settings.keepAwake`의 주어(ADR-0070), 도움말 원천 `help/*.md`도 DC1·DC2·DC5 대상 | content.md §2·§6.6·§12 |
 | DC13 | 링크 조사: 마크다운 원천(`help/*.md`·`site/**/*.md`)의 `[글](주소)` 바로 뒤 조사(을/를·은/는·이/가·와/과·으로/로)가 글 끝 음절의 받침과 맞는다. 끝 글자가 한글이 아니면 보지 않는다(사이트 개편 5회차) | content.md 문법 |
 | DC12 | 접근성·로그인 키: `a11y.*` 값은 ‘{…}’로 시작(대상 먼저), `auth.*`에 "로그인 정보" 0개, `auth.revoked.*`·`auth.reuse.*`에 "관리자" 0개 | content.md §10·§9.2-8 |
 
@@ -290,7 +290,7 @@ export const ICON_BUTTON_ICONS = ['x', 'ellipsis', 'chevron-down', 'chevron-up',
 | DX10 | `design-lint` | 로딩 표시(Spinner·Skeleton)는 `useDelayedLoading` 훅 경유(`setTimeout(…, 숫자)` 금지, 상수 import만) | patterns §2.2, platform §14 |
 | DX11 | `design-lint` | `josa`·`particle` 같은 조사 선택 함수 금지 | content §8 |
 | DX12 | `design-lint` | `role="alert"` 리터럴은 `Notice.svelte`에만(DS1에 포함) | components §2.12 |
-| DX13 | `design-lint` | 오버레이(`DropOverlay`)에 `backdrop-filter` 금지, `color-mix(… transparent)`는 `.drop-overlay`의 `background`(막) 하나만(ADR-0061) | patterns §7 |
+| DX13 | `design-lint` | 오버레이(`DropOverlay`)에 `backdrop-filter` 금지, `color-mix(… transparent)`는 `.drop-overlay`의 `background`(막) 하나만(ADR-0068) | patterns §7 |
 | DX14 | `release-hygiene` | 전원 금지 심볼 0개: `PreventSystemSleep`·`ES_AWAYMODE_REQUIRED`·`ES_DISPLAY_REQUIRED`·`PreventUserIdleDisplaySleep`·`handle-lid-switch`·`disablesleep` | platform §15.2 |
 | DX15 | `release-hygiene` | OS 전원 심볼은 `crates/shell/src/power*`·`app/src-tauri/src/power*`에만 | platform §15.2 |
 | DX16 | `release-hygiene` | `WEBKIT_DISABLE_*`·`__NV_DISABLE_*` 무조건 설정 0개 | platform §13 |

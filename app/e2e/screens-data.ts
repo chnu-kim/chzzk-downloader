@@ -755,7 +755,7 @@ export const SCREENS: Screen[] = [
     slug: 'dialog-d4',
     scenario: (_env, now) => ({ auth: SIGNED_IN }),
     drive: async (app) => {
-      // 로그아웃은 설정 › 계정 절 한 곳(DC-03, ADR-0059): 툴바 계정 단추로 간다
+      // 로그아웃은 설정 › 계정 절 한 곳(DC-03, ADR-0066): 툴바 계정 단추로 간다
       await app.page.locator('header [data-account-button]').click();
       await app.page.getByRole('button', { name: t('account.logout') }).click();
     },

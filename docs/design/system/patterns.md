@@ -58,11 +58,11 @@
 | 영상 카드 안 경고(같은 이름 파일, 받다 만 파일, 본인 영상 아님, 종류 차단) | 인라인(카드 안, 해당 행 아래) | warning(막힘·지우는 조건) / danger(이미 일어난 오류) / info(잃는 것 없음) | `check_output` 결과(§6.5) |
 | 설정 저장 실패 | 배너 B2 | danger | 다른 곳에서 대체 표시 불가 |
 | 재시작 뒤 중단된 다운로드 N개 | 배너 B1 | info | [모두 이어받기] [×] |
-| 직전 실행이 비정상으로 끝남(f1 크래시 기록, 확인 전) | 배너 B6 + 설정 › 정보 흔적 한 줄(`crash.trace`, 기록이 있는 7일 동안 확인과 무관) | info | [문제 보고용 정보 복사] + (f2 조건일 때만) [관리자에게 보내기…] + [×]. 복사·D10 선택은 확인이 아니고 [×]만 확인이다(기록에 써서 재시작해도 다시 안 보임, AF-04). 이어받기 단추 없음(B1이 맡는다, DC-F1.9). 로그인 화면 동안 없음. AF-03·AF-04를 ADR 대신 `app.md` 구현 중 변경 403에 |
+| 직전 실행이 비정상으로 끝남(f1 크래시 기록, 확인 전) | 배너 B6 + 설정 › 정보 흔적 한 줄(`crash.trace`, 기록이 있는 7일 동안 확인과 무관) | info | [문제 보고용 정보 복사] + (f2 조건일 때만) [관리자에게 보내기…] + [×]. 복사·D10 선택은 확인이 아니고 [×]만 확인이다(기록에 써서 재시작해도 다시 안 보임, AF-04). 이어받기 단추 없음(B1이 맡는다, DC-F1.9). 로그인 화면 동안 없음. AF-03·AF-04를 ADR 대신 `app.md` 구현 중 변경 170에 |
 | 새 버전 | 배너 B4 | info | §12 |
 | 서비스 공지 | 배너 B5 + 실패 지점 인라인 | info / warning(warn·block) | README D41; g-outage §8 |
 | 로그인 만료·끊김·허가 취소 | 로그인 화면 자체(§13) | — | 배너로 알리지 않는다(`worker.md` 구현 중 변경 62 (사) "B3 없음") |
-| 복사 완료 | 버튼 라벨 전환 `action.copied` `COPIED_LABEL_MS`(2초) + 낭독 한 번, 토스트 없음(토스트 kind `copied`는 없다, ADR-0056) | — | README D37 "가장 가까운 수단". 라벨이 바뀌어도 버튼 폭은 유지(두 라벨을 한 칸에 겹쳐 긴 쪽 폭, `.label-swap`). 라벨을 바꿀 단추가 없는 작업 행 메뉴 [주소 복사]·[문제 보고용 정보 복사]는 낭독만 한다. 보고 미리 보기 대화상자는 없다(바로 복사). 복사될 글을 보이려면 `Disclosure inline` 펼침 미리 보기만 허용한다(설정 › 정보 [복사할 내용], AF-06, app.md 구현 중 변경 401) |
+| 복사 완료 | 버튼 라벨 전환 `action.copied` `COPIED_LABEL_MS`(2초) + 낭독 한 번, 토스트 없음(토스트 kind `copied`는 없다, ADR-0056) | — | README D37 "가장 가까운 수단". 라벨이 바뀌어도 버튼 폭은 유지(두 라벨을 한 칸에 겹쳐 긴 쪽 폭, `.label-swap`). 라벨을 바꿀 단추가 없는 작업 행 메뉴 [주소 복사]·[문제 보고용 정보 복사]는 낭독만 한다. 보고 미리 보기 대화상자는 없다(바로 복사). 복사될 글을 보이려면 `Disclosure inline` 펼침 미리 보기만 허용한다(설정 › 정보 [복사할 내용], AF-06, app.md 구현 중 변경 168) |
 | 오류·경고 알림의 해결 수단 | Notice 안 단추(actions − close) 또는 L2 링크 ≥ 1 | warning / danger | DC-35 35-R1, ADR-0057. 예외 셋은 `NO_ACTION_EXCEPTIONS`. 불러오기 오류 닫기는 ✕ 하나(Esc와 같음), 카드 안 Notice는 닫기 없음 |
 | 동작 결과(재확인 실패, 업데이트 확인 결과) | 누른 단추 곁의 결과 자리(처음부터 있는 빈 `role=status`) + 톤 아이콘 | warning / danger / (최신) muted ✓ | DC-35. 결과 글자는 `--fg`, 상태 줄이라 마침표 없음(C-35-3) |
 | 편집자 목록 불러오기 실패 | 목록 자리 inline Notice + [다시 시도] | danger | DC-35(DF-43). 머리 행 도움말에는 실패 문장을 두지 않는다 |
@@ -426,7 +426,7 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 | 직접 입력 | Enter 또는 [불러오기](secondary) | `app.md` §8.10 |
 | 입력줄에 붙여넣기 | 입력칸이 비었거나 전체 선택이면 **곧바로 불러온다** | 같음 |
 | 입력줄 밖 Mod+V | 입력줄에 넣고 곧바로 불러온다. 힌트 `url.pasteHint`("{paste}로 붙여넣으면 바로 불러와요", `{paste}`는 `platform.md` §6) | judgment §2.2-2(B의 힌트) |
-| 드롭 | 창 어디든(툴바 포함). 드래그 중에는 종류(`text/uri-list`·`text/plain`, `Files` 없음)만 보고 `DropOverlay`(`components.md` §2.27, 반투명 막 + 안쪽 점선, ADR-0061)를 띄우고 `drop`에서 추출 | `G-IME-R8`, `app.md` 구현 중 변경 42 |
+| 드롭 | 창 어디든(툴바 포함). 드래그 중에는 종류(`text/uri-list`·`text/plain`, `Files` 없음)만 보고 `DropOverlay`(`components.md` §2.27, 반투명 막 + 안쪽 점선, ADR-0068)를 띄우고 `drop`에서 추출 | `G-IME-R8`, `app.md` 구현 중 변경 42 |
 | 클립보드 제안 | 창이 **블러 뒤 첫 포커스**를 받을 때 Rust가 클립보드를 읽어 치지직 주소면 입력줄 아래 `Notice variant=inline tone=neutral icon=clipboard-paste`(`url.clipboard.title` + 주소 + [불러오기] secondary sm + [×]). macOS는 `accessBehavior == alwaysAllow`일 때만, 아니면 끔. 같은 값은 한 번만 | README D56, `G-IME-R6` |
 | 최근 영상 [다시 열기] | 곧바로 불러온다 | `app.md` §8.10 |
 
@@ -464,7 +464,7 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 | Esc | 가장 안쪽부터: 불러오기 취소 → 카드 닫기 → 대화상자(안전한 쪽) → 설정에서 뒤로 | 구간 편집 화면이 열려 있으면 그 안(끌기 취소 → 전체 화면 → 화면 닫기)이 사다리 맨 안쪽이다. 메뉴·토스트는 Esc로 닫힌다(토스트는 포커스가 안에 있을 때만). `/help` 행 |
 | ⌘, / Ctrl+, | 설정 | macOS는 메뉴 가속키가 먼저 받는다(`platform.md`). 톱니 툴팁 "설정(⌘,)"·`aria-keyshortcuts`(DC-08 ①). `/help` 행 |
 | ⌘Z / Ctrl+Z | 보이는 되돌리기 토스트의 [되돌리기] | 대기열 안 토스트·닫혀 확정된 것은 되돌리지 않는다. 글 칸·대화상자·구간 편집 화면에서는 가로채지 않는다. [되돌리기] 툴팁·`aria-keyshortcuts`(DC-08 ①·④, ADR-0054). `/help` 행 |
-| 목록: ↑↓ | 항목 이동(roving tabindex). 행 안 단추·[⋯]에 포커스가 있어도 인접 행으로(펼친 메뉴 안·글 칸·IME 조합 중 제외), Home·End는 처음·끝 행. ←·→는 무동작 | K16, ADR-0303. `/help` 행 |
+| 목록: ↑↓ | 항목 이동(roving tabindex). 행 안 단추·[⋯]에 포커스가 있어도 인접 행으로(펼친 메뉴 안·글 칸·IME 조합 중 제외), Home·End는 처음·끝 행. ←·→는 무동작 | K16, ADR-0071. `/help` 행 |
 | 목록: Space | 일시정지 ↔ 이어받기(행 자체에 포커스일 때만, Enter·Delete도 같다) | `/help` 행 |
 | 목록: Enter | 완료 항목은 [열기], 그 밖은 첫 동작 버튼 | `/help` 행 |
 | 목록: Delete | 종료 항목은 목록에서 지우기(되돌리기 토스트), 진행 항목은 취소(D2) | `/help` 행 |
@@ -495,7 +495,7 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 | F-2 | 대화상자: §5.3(늘 오른쪽 버튼). 메뉴: 열면 첫 항목(키보드) 또는 메뉴 컨테이너(포인터), 닫으면 트리거로 복귀 | `G-INTER-FC2` | `frontend` |
 | F-3 | 토스트·배너는 포커스를 가져가지 않는다. 제출 직후 사용자가 반드시 읽어야 하는 오류(입력줄 오류)만 **첫 오류 Notice**로 옮긴다 | `G-INTER-FC3`, GOV.UK | `frontend` |
 | F-4 | 항목이 사라지면 다음 항목 → 없으면 이전 → 목록이 비면 입력줄. `body`로 떨어지지 않는다 | `G-INTER-FC4` | `frontend`(지우기·취소·그룹 이동·누른 버튼 소멸·D8 자동 닫힘 뒤 `document.activeElement`), `e2e-web`(키보드 일시정지·이어받기) |
-| F-5 | 화면 전환 뒤 포커스(UI 개편 DC-07, ADR-0060): 홈 진입 = 주소 칸(이미 다른 곳에 포커스가 있으면 그대로, 홈 스크롤 복원), 설정 진입 = 목표 절이 없으면 설정 첫 조작 요소(꺼져 있으면 툴바 h1, 뒤에 켜져도 옮기지 않음), 목표 절(정보·쿠키·계정)이면 그 절, 설정은 늘 맨 위에서 열고 설정의 ⚙는 무동작, 로그인 첫 화면 = 주 단추(그 밖 로그인 화면은 제목). 배너 안 포커스는 배너가 사라지면 배너 자리 다음 첫 조작 요소로(F-4). history 항목을 늘리지 않는다 | `G-INTER-FC5`, WCAG 2.4.3 | `frontend`, `e2e-web`(`appframe.spec.ts`), 하네스 `flow/*`·`focus/lost` |
+| F-5 | 화면 전환 뒤 포커스(UI 개편 DC-07, ADR-0067): 홈 진입 = 주소 칸(이미 다른 곳에 포커스가 있으면 그대로, 홈 스크롤 복원), 설정 진입 = 목표 절이 없으면 설정 첫 조작 요소(꺼져 있으면 툴바 h1, 뒤에 켜져도 옮기지 않음), 목표 절(정보·쿠키·계정)이면 그 절, 설정은 늘 맨 위에서 열고 설정의 ⚙는 무동작, 로그인 첫 화면 = 주 단추(그 밖 로그인 화면은 제목). 배너 안 포커스는 배너가 사라지면 배너 자리 다음 첫 조작 요소로(F-4). history 항목을 늘리지 않는다 | `G-INTER-FC5`, WCAG 2.4.3 | `frontend`, `e2e-web`(`appframe.spec.ts`), 하네스 `flow/*`·`focus/lost` |
 | F-6 | 불러오기가 끝나면 카드 제목(`tabindex=-1`)으로, [받기] 뒤에는 입력줄로 | `app.md` §8.10 | `frontend` |
 | F-7 | sticky 입력줄(`--control-h` + `--space-8`)이 포커스를 가리지 않게 스크롤 영역 `.main`에 `scroll-padding-top: calc(var(--control-h) + var(--space-8))`을 둔다. 툴바는 스크롤 영역 밖이라 계산에 없다(`platform.md` §5) | WCAG 2.4.11(`E-KO-B3`), `G-INTER-FC6` | `design-gallery`(마지막 보이는 행에서 ↑로 올라갈 때 가려짐 없음) |
 | F-8 | 링은 `:focus-visible`(버튼류), 입력칸은 브라우저 휴리스틱. 링 숨김 예외는 **프로그램이 포커스를 옮기는 비대화형 컨테이너뿐**이고 모두 `data-focus-container`(화면 제목·카드 제목·대화상자 컨테이너·목록 제목·포커스 받는 설정 절 제목)다. `tabindex=-1` 비대화형 요소 ↔ `data-focus-container`는 짝이다. 예외는 포인터 누름이 body로 새지 않게 하는 흡수 뿌리 둘(구간 편집 Sheet 뿌리·타임라인 영역, 프로그램이 포커스를 옮기지 않는다)뿐이고 이유와 함께 검사 표에 있다. 포인터로 누른 컨트롤에 링을 그리지 않는다. 대화상자 첫 포커스는 F-11 | README D20, `G-SHELL-NS11`, `components.md` §0.3, DC-09 09.3 | `design-lint` DL8(`outline: none` 금지), `frontend` 정적 검사(`ui/focus-container.test.ts`), `design-gallery`(forced) |
@@ -552,8 +552,8 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 - 상태 줄 = 오류 **제목**(L0), 그 아래 **본문 한 줄**(C 후보 문구, judgment §2.3-1: 현우의 "처음부터 받게 될까" 불안에 답한다). 본문이 없는 오류는 한 줄로 끝난다.
 - 자동 재시도 중이면 본문 대신 "{n}초 뒤 다시 시도해요"(`G-INTER-DL8`). 연결 대기는 실패가 아니다(§3.2).
 - 동작: 이어받기 가능 [이어받기] [폴더에서 보기] / 불가 [처음부터 다시 받기] / 영상이 치지직에서 사라짐 [받다 만 파일 지우기](`G-REPEAT-R8`). 본문이 "문제 보고용 정보를 복사해"를 말하는 코드는 [문제 보고용 정보 복사]가 동작 줄에 있다. L1은 [⋯].
-- 행에서 고르는 오류 동작(place `job`)은 모두 행에 보이는 단추로 잇는다: 로그인이 필요하면 [로그인](`auth.login`), 설정 파일 문제면 [설정 폴더 열기]. 둘 다 그 뒤에 그 작업의 [다시 시도](받은 부분이 있으면 [이어받기])를 함께 둬서 해결한 뒤 같은 행에서 다시 받는다(구현 중 변경 302). 저장 위치 바꾸기·목록에서 보기는 그 작업의 다음 시도를 바꾸지 않아(다시 시도는 처음 정한 출력 경로를 쓴다) place `job`에서 뺀다. 받다 만 부분을 남긴 생방송 녹화 실패는 [처음부터 다시 받기]를 내지 않는다(UI 개편 DC-55, 구현 중 변경 35).
-- `.part`가 있으면 실패 행도 받은 만큼 막대·퍼센트를 남긴다. 앱을 다시 연 뒤처럼 진행률이 없는 일시정지·중단·실패 행은 셸이 `.part`·sidecar로 아는 받은 양·총량(`partialBytes`·`partialTotalBytes`)으로 같은 막대를 그리고, 총량을 모르면 막대가 없다(app.md 구현 중 변경 305). 원문 L1은 [⋯] › [자세히]로 펼치고, 오류 본문 바로 아래·동작 줄 위에 본문과 같은 들여쓰기로 이름표 `job.error.rawLabel` + 고정폭 원문을 둔다.
+- 행에서 고르는 오류 동작(place `job`)은 모두 행에 보이는 단추로 잇는다: 로그인이 필요하면 [로그인](`auth.login`), 설정 파일 문제면 [설정 폴더 열기]. 둘 다 그 뒤에 그 작업의 [다시 시도](받은 부분이 있으면 [이어받기])를 함께 둬서 해결한 뒤 같은 행에서 다시 받는다(구현 중 변경 163). 저장 위치 바꾸기·목록에서 보기는 그 작업의 다음 시도를 바꾸지 않아(다시 시도는 처음 정한 출력 경로를 쓴다) place `job`에서 뺀다. 받다 만 부분을 남긴 생방송 녹화 실패는 [처음부터 다시 받기]를 내지 않는다(UI 개편 DC-55, 구현 중 변경 35).
+- `.part`가 있으면 실패 행도 받은 만큼 막대·퍼센트를 남긴다. 앱을 다시 연 뒤처럼 진행률이 없는 일시정지·중단·실패 행은 셸이 `.part`·sidecar로 아는 받은 양·총량(`partialBytes`·`partialTotalBytes`)으로 같은 막대를 그리고, 총량을 모르면 막대가 없다(app.md 구현 중 변경 166). 원문 L1은 [⋯] › [자세히]로 펼치고, 오류 본문 바로 아래·동작 줄 위에 본문과 같은 들여쓰기로 이름표 `job.error.rawLabel` + 고정폭 원문을 둔다.
 - 완료 작업의 [열기]·[폴더에서 보기]가 파일을 못 찾으면 그 행이 곧바로 "완료 · 파일 없음"이 되고(셸 `missing = true` + 작업 이벤트 1회, 저장하지 않으며 재시작 뒤에는 `reconcile`이 다시 계산), 파일을 찾으면 되돌아간다. 파일 없음 행(생방송 제외)의 [⋯]에는 [처음부터 다시 받기]가 있다.
 - 진단 3분류(`local`/`service`/`unknown`)에 따라 제목·본문이 갈린다. 사용자의 인터넷을 먼저 탓하지 않는다(README D41, g-outage §5.5). 문구는 `content.md`.
 
@@ -637,14 +637,14 @@ idle (720 창. 열 안쪽 680, 패널 440 가운데, 위 여백 `--space-40`)
 | 상태 | 패널 내용 | 동작 |
 |---|---|---|
 | `checking` | 스피너 20 + `auth.checking`("로그인 상태 확인 중") + `auth.checking.body`(최대 {secs}초, `AUTH_CHECK_TIMEOUT_MS`). 회전은 300ms 지연 뒤 보이고 `SPINNER_STOP_MS` 뒤 멈춰 호만 남는다(UI 개편 DC-84 ⑩) | [다시 로그인](secondary) 하나. 기다리지 않고 처음부터 보인다(`AUTH_CHECK_TIMEOUT_MS`는 본문의 {secs}만 정하고 버튼을 늦추지 않는다). [다시 연결]은 붙지 않는다(메시지 화면이 아니다) |
-| `idle` | 위 그림. 브라우저 쪽 취소(`cancelled`)도 이 첫 화면이다(DC-84 ⑨: 셸이 `cancel_login`과 같은 끝 상태로 보낸다. '로그인을 취소했어요' 화면은 없다, ADR-0306) | [치지직으로 로그인] |
-| `pending` | 제목 `auth.pending.title` 바로 옆(`.head` 안) 불확정 회전 표시 하나(읽히는 글자 없음, 지연 없음, 대기 진입·새 대기 뒤 `SPINNER_STOP_MS` 안에 멈추고 3/4 호는 남는다, UI 개편 DC-83 83-1·ADR-0305) + `auth.pending.body`(브라우저에서 마치면 자동으로 넘어간다) → [브라우저 다시 열기](primary) [취소] → (결과 줄) → (stuck 안내) → `auth.browserHelp`(명사구 라벨 "브라우저가 열리지 않을 때", 한 줄) 아래 줄에 [로그인 주소 복사](secondary sm, 대기 내내 보임) → `auth.pending.sameDevice`(이 컴퓨터의 브라우저에서 열기, 다른 기기 불가). 남은 시간 줄과 다른 계정 안내는 두지 않는다(83-2·83-4). 대기 패널에 Esc를 묶지 않는다(83-6) | [브라우저 다시 열기] [취소] [로그인 주소 복사]. [브라우저 다시 열기]가 열지 못하면(아직 같은 대기일 때) 단추 묶음 바로 다음 **결과 줄**(인라인 `Notice tone=danger`, `role=alert`, `toast.browserOpenFailed`)이 알린다. 토스트가 아니다. 저절로 사라지지 않고 대기가 바뀌거나 다시 열기가 성공하면 걷힌다. 포커스가 그 버튼에 있었으면 결과 줄이 DOM에 있을 때 **알림이 낭독된 뒤**(약 1.5초 지연)에 [로그인 주소 복사]로 옮긴다(DC-84 ⑦, ADR-0306) |
+| `idle` | 위 그림. 브라우저 쪽 취소(`cancelled`)도 이 첫 화면이다(DC-84 ⑨: 셸이 `cancel_login`과 같은 끝 상태로 보낸다. '로그인을 취소했어요' 화면은 없다, ADR-0074) | [치지직으로 로그인] |
+| `pending` | 제목 `auth.pending.title` 바로 옆(`.head` 안) 불확정 회전 표시 하나(읽히는 글자 없음, 지연 없음, 대기 진입·새 대기 뒤 `SPINNER_STOP_MS` 안에 멈추고 3/4 호는 남는다, UI 개편 DC-83 83-1·ADR-0073) + `auth.pending.body`(브라우저에서 마치면 자동으로 넘어간다) → [브라우저 다시 열기](primary) [취소] → (결과 줄) → (stuck 안내) → `auth.browserHelp`(명사구 라벨 "브라우저가 열리지 않을 때", 한 줄) 아래 줄에 [로그인 주소 복사](secondary sm, 대기 내내 보임) → `auth.pending.sameDevice`(이 컴퓨터의 브라우저에서 열기, 다른 기기 불가). 남은 시간 줄과 다른 계정 안내는 두지 않는다(83-2·83-4). 대기 패널에 Esc를 묶지 않는다(83-6) | [브라우저 다시 열기] [취소] [로그인 주소 복사]. [브라우저 다시 열기]가 열지 못하면(아직 같은 대기일 때) 단추 묶음 바로 다음 **결과 줄**(인라인 `Notice tone=danger`, `role=alert`, `toast.browserOpenFailed`)이 알린다. 토스트가 아니다. 저절로 사라지지 않고 대기가 바뀌거나 다시 열기가 성공하면 걷힌다. 포커스가 그 버튼에 있었으면 결과 줄이 DOM에 있을 때 **알림이 낭독된 뒤**(약 1.5초 지연)에 [로그인 주소 복사]로 옮긴다(DC-84 ⑦, ADR-0074) |
 | `pending` · stuck | 기다린 지 90초가 지나면(남은 시간 ≤ `PENDING_STUCK_REMAINING_SECS`, 10분 기한 기준, foundations §14) `auth.pending.stuck`이 인라인 `Notice tone=warning`(`role=status`)의 본문이 되고 [다시 로그인]은 그 Notice의 secondary 동작이다. 자리는 주 단추 줄 바로 다음(결과 줄이 있으면 그 다음)이라 단추 자리가 바뀌지 않는다(DC-83 83-5·DC-84 ⑦). [다시 로그인]은 지금 로그인을 취소하고 새로 시작한다(`auth.restartLogin()`, `worker.md` 92 (사)·94 (가): 취소가 실패하거나 여전히 pending이면 새 로그인을 부르지 않는다) | 채움은 [브라우저 다시 열기] 하나 + Notice의 [다시 로그인] |
 | `denied` | ⊗(`circle-x` `--danger-ink`, 막힘 = danger) `auth.denied.title` / `auth.denied.body` + 행 `auth.channelLabel`: ‘{channelName}’ + 힌트 → 단추 묶음 → 다른 계정 줄(`auth.otherAccount.help` 완결 문장 + [다른 계정으로 로그인] secondary sm) | [다시 시도](primary) |
 | `removed`·`dailyLimit` | `auth.removed.*`·`auth.dailyLimit.*` + 같은 채널 행 + 다른 계정 줄(`denied`와 같음, `worker.md` 87) | [다시 시도](primary) |
-| `blocked` | ⊗ `auth.blocked.*` + 채널 행 → 조건 문장 `auth.otherAccount.help`(단추 묶음 바로 앞) → 단추 묶음. 아래 다른 계정 줄은 없다. 차단은 다시 해도 같은 결과라 [다시 시도]가 없다(UI 개편 DC-84 ①, ADR-0306) | [다른 계정으로 로그인](primary, `aria-describedby` = 조건 문장) |
+| `blocked` | ⊗ `auth.blocked.*` + 채널 행 → 조건 문장 `auth.otherAccount.help`(단추 묶음 바로 앞) → 단추 묶음. 아래 다른 계정 줄은 없다. 차단은 다시 해도 같은 결과라 [다시 시도]가 없다(UI 개편 DC-84 ①, ADR-0074) | [다른 계정으로 로그인](primary, `aria-describedby` = 조건 문장) |
 | `expired`(`revoked`·`reuse`) · `lost`·`receiver`·`unknown` | 제목·본문은 `content.md`. 누가 끊었는지 말하지 않는다 | [다시 로그인](primary) |
-| `expired`(`loginTimeout`·사유 없음·`sessionExpired`) | 문제가 아니다(⊗·alert 없음, DC-82, ADR-0304). 60일 만료(`sessionExpired`·사유 없음)는 본문 없이 제목 + 단추다(DC-84 ⑤) | [다시 로그인](primary) |
+| `expired`(`loginTimeout`·사유 없음·`sessionExpired`) | 문제가 아니다(⊗·alert 없음, DC-82, ADR-0072). 60일 만료(`sessionExpired`·사유 없음)는 본문 없이 제목 + 단추다(DC-84 ⑤) | [다시 로그인](primary) |
 | `network`·`server`(error) | 탓하지 않는 문구. 본문이 '다시 시도'를 말하므로 단추도 [다시 시도]다(DC-84 ④) | [다시 시도](primary) |
 | `graceExpired`(expired) | `auth.graceExpired.*`. 세션 유예가 끝났다. 문제가 아니다(DC-82) | [다시 연결](primary) [다시 로그인](secondary). 저장 세션 유무와 무관하게 둘 다 늘 붙는다 |
 
@@ -653,13 +653,13 @@ idle (720 창. 열 안쪽 680, 패널 440 가운데, 위 여백 `--space-40`)
 2. 비공식 고지(`NOTICE_SHORT`)·받는 것·받지 않는 것·끊는 길(로그아웃 경로)·처리방침 링크는 **스크롤 없이 720×520 안에** 있다(C2·C7). 강제: `frontend`(로그인 뷰가 네 키 `auth.intro`·`notice.short`·`auth.consent`·`auth.privacy`를 렌더, 필수), `design-gallery`(720×520 기본 글자·마우스 조합에서 요소가 뷰포트 안, 관찰), `design-copy` DC6(두 deck의 고지 문자열 동일).
 3. 로그인 화면이 열린 동안 배너·[설정]·D3·단축키는 꺼진다(`worker.md` 구현 중 변경 62 (가)). 받는 중인 작업이 있으면 패널 아래 `runningNote` 한 줄.
 4. 모든 상태는 (1) 탓하지 않고 (2) 다음 행동 하나를 주고 (3) 다운로드가 계속된다는 것을 말한다(`G-PRIVACY-R11`). 강제: `frontend`(모든 `AuthReason`에 버튼 하나와 계속 문구 존재).
-5. 주 버튼은 이 화면에서 [치지직으로 로그인](`signedOut`)·[브라우저 다시 열기](pending)·[다시 시도](`denied`·`removed`·`dailyLimit`·`network`·`server`)·[다른 계정으로 로그인](`blocked`)·[다시 로그인](그 밖의 `expired`·`error`)·[다시 연결](`graceExpired`만) 중 하나만 채움이다(창에 하나, 맨 앞). pending의 stuck [다시 로그인]은 Notice의 secondary 동작이다. `checking`의 [다시 로그인]은 secondary라 채움이 없다. **단추 이름 규칙(DC-84 ④)**: 같은 `authLogin` 단추의 이름은 그 화면 본문이 부르는 이름과 같고, 본문이 부르지 않으면 [다시 로그인]이다. **본문 규칙(⑤)**: 본문은 단추를 조건 없이 되풀이하지 않는다. 단추 라벨을 담은 문장은 조건절(…뒤·…면·잠시 뒤)이나 이유절(…위해)이 있어야 한다(`auth.receiver.body`는 확정 문구표 C-84-3의 고정 문장, 구현 중 변경 303). 강제: `frontend`(`auth.test.ts` 상태 × 사유 × `canReconnect` 순회).
+5. 주 버튼은 이 화면에서 [치지직으로 로그인](`signedOut`)·[브라우저 다시 열기](pending)·[다시 시도](`denied`·`removed`·`dailyLimit`·`network`·`server`)·[다른 계정으로 로그인](`blocked`)·[다시 로그인](그 밖의 `expired`·`error`)·[다시 연결](`graceExpired`만) 중 하나만 채움이다(창에 하나, 맨 앞). pending의 stuck [다시 로그인]은 Notice의 secondary 동작이다. `checking`의 [다시 로그인]은 secondary라 채움이 없다. **단추 이름 규칙(DC-84 ④)**: 같은 `authLogin` 단추의 이름은 그 화면 본문이 부르는 이름과 같고, 본문이 부르지 않으면 [다시 로그인]이다. **본문 규칙(⑤)**: 본문은 단추를 조건 없이 되풀이하지 않는다. 단추 라벨을 담은 문장은 조건절(…뒤·…면·잠시 뒤)이나 이유절(…위해)이 있어야 한다(`auth.receiver.body`는 확정 문구표 C-84-3의 고정 문장, 구현 중 변경 164). 강제: `frontend`(`auth.test.ts` 상태 × 사유 × `canReconnect` 순회).
 6. **[다시 연결]은 저장 세션이 남아 있을 때(`canReconnect`) 메시지 화면에 secondary로 붙는다.** 위 표의 모든 메시지 화면(`signedOut`·`denied`·`removed`·`expired`·`error`)에 해당하고, 로그인이 취소 아닌 종결로 끝나도 저장 세션이 있으면 로그인 없이 복구되기 때문이다(`worker.md` 구현 중 변경 66 (바)·70). 이미 [다시 연결]이 있는 `graceExpired`는 더하지 않는다. `checking`·`pending` 화면에는 붙지 않는다. 맨 뒤(오른쪽)에 놓이고 채움은 아니다(규칙 5). [다시 로그인] 계열과 [다시 연결]이 함께 보이면 단추 묶음 뒤 첫 비-Notice 형제로 `auth.reconnect.help`([다시 연결]의 결과) 한 줄을 둔다(DC-84 ⑥). 표의 버튼 칸은 `loginScreen`(`app/src/lib/auth.ts`)이 만드는 값과 같다.
 7. 로그인 직후 홈에 토스트 `toast.signedIn`("‘{channelName}’ 채널로 로그인했어요", `TOAST_MS`). 계정 불일치를 바로 알게 한다(`G-PRIVACY-R11`).
-8. **문제 분류(UI 개편 DC-82, ADR-0304).** '문제'(빨간 ⊗ + 본문 `role=alert`)는 사용자가 하지 않은 일로 이미 생긴 실패·거부에만 쓴다: `denied`·`removedFromAllowlist`·`dailyLimit`·`blocked`·`revoked`·`reuseDetected`·`error`(`network`·`server`·`receiver`·`loginLost`·사유 없음)·기한 없는 `pending`. 60일 만료·10분 기한 끝(`loginTimeout`)·오프라인 유예 끝(`graceExpired`)은 시각으로 정해진 종결이라 문제가 아니다: ⊗·alert 없이 제목으로 옮겨지는 포커스가 읽게 한다. 문제 화면의 알림은 포커스를 옮기지 않고 저절로 사라지지 않는다.
-9. **실패 결과 줄(DC-84 ⑦⑧, ADR-0306).** 로그인 화면의 두 동작 실패는 토스트가 아니라 패널 안, 그 동작을 일으킨 단추 묶음 바로 다음 인라인 Notice다: 브라우저 열기 실패 = danger(`role=alert`, `toast.browserOpenFailed` 문자열 그대로), [다시 연결] 실패 = warning(`role=status`, `auth.reconnectFailed` — 시도 시각 `{time}`). 폭은 패널 내용 상자 이하. 저절로 사라지지 않고 상태가 바뀌거나 같은 동작이 성공하면 걷힌다. [다시 연결] 실패가 되풀이되면 결과 줄을 비운 뒤 다음 프레임 뒤 다시 채워 같은 글도 다시 읽힌다. 90초 안내와 함께면 결과 줄 → stuck 안내 순서다. 고대비에서 결과 줄 아이콘은 문제 화면 제목 ⊗와 같은 시스템 색이다. 토스트 자리 규칙(DC-61) 자체는 바뀌지 않고 이 두 실패만 토스트 대상에서 빠진다.
+8. **문제 분류(UI 개편 DC-82, ADR-0072).** '문제'(빨간 ⊗ + 본문 `role=alert`)는 사용자가 하지 않은 일로 이미 생긴 실패·거부에만 쓴다: `denied`·`removedFromAllowlist`·`dailyLimit`·`blocked`·`revoked`·`reuseDetected`·`error`(`network`·`server`·`receiver`·`loginLost`·사유 없음)·기한 없는 `pending`. 60일 만료·10분 기한 끝(`loginTimeout`)·오프라인 유예 끝(`graceExpired`)은 시각으로 정해진 종결이라 문제가 아니다: ⊗·alert 없이 제목으로 옮겨지는 포커스가 읽게 한다. 문제 화면의 알림은 포커스를 옮기지 않고 저절로 사라지지 않는다.
+9. **실패 결과 줄(DC-84 ⑦⑧, ADR-0074).** 로그인 화면의 두 동작 실패는 토스트가 아니라 패널 안, 그 동작을 일으킨 단추 묶음 바로 다음 인라인 Notice다: 브라우저 열기 실패 = danger(`role=alert`, `toast.browserOpenFailed` 문자열 그대로), [다시 연결] 실패 = warning(`role=status`, `auth.reconnectFailed` — 시도 시각 `{time}`). 폭은 패널 내용 상자 이하. 저절로 사라지지 않고 상태가 바뀌거나 같은 동작이 성공하면 걷힌다. [다시 연결] 실패가 되풀이되면 결과 줄을 비운 뒤 다음 프레임 뒤 다시 채워 같은 글도 다시 읽힌다. 90초 안내와 함께면 결과 줄 → stuck 안내 순서다. 고대비에서 결과 줄 아이콘은 문제 화면 제목 ⊗와 같은 시스템 색이다. 토스트 자리 규칙(DC-61) 자체는 바뀌지 않고 이 두 실패만 토스트 대상에서 빠진다.
 10. **거부 네 화면 순서(DC-84 ③).** 제목 → 본문 → 로그인한 채널 행(네 화면 모두) → 힌트 → L2 도움말 링크(자리, UI 개편 DC-27이 넣는다) → [차단만: 조건 문장] → 단추 묶음 → [나머지 셋: 다른 계정 줄].
-11. **문서 흐름 안 단추 묶음(패널·Notice)은 시작 쪽 정렬·채움 맨 앞이다.** README D36(안전한 쪽 오른쪽 끝)은 층(대화상자) 규칙이다(ADR-0306 한 줄, 사용자 결정 변경 아님).
+11. **문서 흐름 안 단추 묶음(패널·Notice)은 시작 쪽 정렬·채움 맨 앞이다.** README D36(안전한 쪽 오른쪽 끝)은 층(대화상자) 규칙이다(ADR-0074 한 줄, 사용자 결정 변경 아님).
 
 Worker 쪽 확인 페이지(`loginWarning` + [계속], 확인 코드 없음)와 웹 흐름·grant 없는 실패의 결과 페이지(`/auth/done`)는 `web.md` §6이 소유한다. 앱 흐름의 브라우저 결과 페이지(로그인했어요 · 허가 없음 · 취소 · 실패)는 Worker가 아니라 **앱 수신기**가 `127.0.0.1`에서 그린다(`app.md` 66 (라), 문구는 `content.md` §15.4 `ReceiverPage`, 모양은 `web.md` §6.5).
 
@@ -669,7 +669,7 @@ Worker 쪽 확인 페이지(`loginWarning` + [계속], 확인 코드 없음)와 
 
 ### 14.1 공통 뼈대
 
-**툴바 열 = 본문 열**(UI 개편 DC-02·DC-06, ADR-0001 보강): 홈·설정·로그인 모두 툴바 `.col`의 시작선·끝선이 본문 열(`--content-max` 800, 가장자리 20)과 같다(하네스 `layout/column-align` ±1px). 로그인 패널(440)에 툴바를 맞추지 않는다. 툴바 오른쪽은 [계정 단추]·[⚙](ADR-0059), 설정에서 ⚙는 무동작이고 홈 스크롤은 왕복에서 복원된다(§9 F-5). **기록값**(바뀌면 ADR-0001 보강을 다시 연다): 1366에서 [←] 299 · 마크 303 · 앱 이름 331(하네스 실측), 1920에서 [←] 576 · 마크 580 · 앱 이름 608(열 식으로 계산, 실측 아님).
+**툴바 열 = 본문 열**(UI 개편 DC-02·DC-06, ADR-0001 보강): 홈·설정·로그인 모두 툴바 `.col`의 시작선·끝선이 본문 열(`--content-max` 800, 가장자리 20)과 같다(하네스 `layout/column-align` ±1px). 로그인 패널(440)에 툴바를 맞추지 않는다. 툴바 오른쪽은 [계정 단추]·[⚙](ADR-0066), 설정에서 ⚙는 무동작이고 홈 스크롤은 왕복에서 복원된다(§9 F-5). **기록값**(바뀌면 ADR-0001 보강을 다시 연다): 1366에서 [←] 299 · 마크 303 · 앱 이름 331(하네스 실측), 1920에서 [←] 576 · 마크 580 · 앱 이름 608(열 식으로 계산, 실측 아님).
 
 ```
 창(960×700 기본, 720×520 최소). 네이티브 타이틀바는 그림 밖.
@@ -780,7 +780,7 @@ Worker 쪽 확인 페이지(`loginWarning` + [계속], 확인 코드 없음)와 
 
 | 항목 | 값 | 근거 |
 |---|---|---|
-| 행 | `article` `tabindex=0`(roving), `aria-label` = `a11y.jobStatus`(‘{제목}’: {상태}), 숫자·퍼센트 없음(진행은 행 안 `progressbar`의 `aria-valuenow` = 화면 `.job-pct`, ADR-0301). 탭 정지는 현재 행과 그 행 안 단추뿐이고 다른 행의 단추·[⋯]는 `tabindex=-1`(ADR-0303). 상태는 상태 줄 전체가 아니라 바뀌지 않는 낱말(실패는 오류 제목)이다. roving이지만 포커스 모드 role이 없는 예외(`platform.md` §12.2, M26). 패딩 `--space-12` 상하 · `--space-16` 좌우. 행 사이 separator | `A-DRIFT-K16`, foundations §4 |
+| 행 | `article` `tabindex=0`(roving), `aria-label` = `a11y.jobStatus`(‘{제목}’: {상태}), 숫자·퍼센트 없음(진행은 행 안 `progressbar`의 `aria-valuenow` = 화면 `.job-pct`, ADR-0069). 탭 정지는 현재 행과 그 행 안 단추뿐이고 다른 행의 단추·[⋯]는 `tabindex=-1`(ADR-0071). 상태는 상태 줄 전체가 아니라 바뀌지 않는 낱말(실패는 오류 제목)이다. roving이지만 포커스 모드 role이 없는 예외(`platform.md` §12.2, M26). 패딩 `--space-12` 상하 · `--space-16` 좌우. 행 사이 separator | `A-DRIFT-K16`, foundations §4 |
 | 제목 | body 13 `--fg`, **2줄까지**(`-webkit-line-clamp: 2`) + 끝 말줄임. 전체 제목에 닿는 경로는 [⋯] › "제목 전체 보기"(행 아래 인라인 펼침, 키보드·터치로 닿는다)와 행 포커스 시 `aria-label`. `title=`은 보조. 종류 배지는 제목 **뒤** | foundations §3.5, `G-INPUT-IN2`, `G-UGT-R*` |
 | 동작 버튼 | 글자 버튼(ghost 24, 글자 `--fg`) + 아이콘(16, 은유 표). 사이 `--gap-sibling` 8. 취소는 글자 필수. [⋯]는 IconButton 24(`.edge-end`). 자기 줄(상태 줄 아래)이라 폭이 좁아도 접히지 않는다 | README D32, `G-INPUT-IN1`(항상 보이기, hover 노출 없음), WCAG 2.5.8 |
 | hover | 작업 행에는 없다. 최근 영상 행·메뉴 항목·유령 버튼만 | README D21 |
@@ -867,7 +867,7 @@ Worker 쪽 확인 페이지(`loginWarning` + [계속], 확인 코드 없음)와 
 | 편집자·맡은 채널 행 | 편집자 머리 행(상태 하나 + [초대 주소 만들기] secondary sm) · 편집자마다 행([편집자 빼기] secondary sm) · 맡은 채널이 있을 때만 머리 행 + 채널마다 행([편집자 그만두기] secondary sm, ADR-0049). 실패는 그 행 안 inline danger | delegation.md §4·§5.6, app.md 구현 중 변경 81 |
 | 파일 이름 규칙 행 | 받기 그룹의 마지막 행. `SettingsRow`(라벨 `settings.fileNameTemplate` + 도움말 `settings.fileNameTemplate.help`) + 입력칸 + [저장](secondary sm, 저장된 값과 다를 때만 그린다) + [기본값으로](secondary sm, 입력이 기본 템플릿이 아닐 때만, ADR-0049). 칸 아래 caption muted `settings.fileNameTemplate.preview`(영상 예시 한 줄, 150ms 디바운스, 읽을 수 없으면 비운다. 타이핑 중 오류 없음). [저장] 때 새로 검증해 `Notice inline danger`(`role="alert"`) + `aria-invalid` + 포커스. Enter에 동작을 달지 않는다 | `filename-template.md` §5.1, `app.md` 구현 중 변경 95 |
 | 보기 | 글자 크기(RadioGroup 기본/크게/아주 크게, `data-text-scale`), Linux만 모양 RadioGroup. macOS·Windows에는 모양 행이 없다 | README D7·D28, §6.3 |
-| 정보 7요소 | 앱 이름 · 버전 · [정보 복사] · 비공식 고지(`NOTICE_UNOFFICIAL`) · 처리방침 · 오픈소스 라이선스(행 값은 사용하는 고지마다 `이름 버전 (라이선스)`를 ` · `로 잇는다: Lucide, PV-6L부터 hls.js) · 저작권 줄(`copyright`). [업데이트 확인]·[문제 보고용 정보 복사] secondary sm + 상태 줄. 링크 줄(ADR-0050): `features.auth` 속성이 참일 때 [개인정보 처리방침]·[오픈소스 라이선스](웹 링크, Worker `/privacy`·`/licenses`) + 늘 [설정 폴더 열기]·[로그 폴더 열기](폴더 링크). `/licenses`는 라이선스 행의 항목 전부를 전문과 함께 싣는다(worker 시험 `licenses-parity`, DC-80). 머리 행 바로 아래·링크 줄 앞에 [복사할 내용] `Disclosure inline`(`about.preview.title`, 기본 접힘, 열림 상태 저장 없음): 펼치면 caption(`about.preview.caption`) → `ReportBlock`(components §2.35, 글 = [문제 보고용 정보 복사]가 복사할 빌더 출력, 펼침에 command 0). Tab 순서 [복사] → 펼침 요약 → 링크 줄, 블록은 Tab을 받지 않는다(AF-07) | brief §6.14-4, README D34·D57, ADR-0050, app.md 구현 중 변경 401 |
+| 정보 7요소 | 앱 이름 · 버전 · [정보 복사] · 비공식 고지(`NOTICE_UNOFFICIAL`) · 처리방침 · 오픈소스 라이선스(행 값은 사용하는 고지마다 `이름 버전 (라이선스)`를 ` · `로 잇는다: Lucide, PV-6L부터 hls.js) · 저작권 줄(`copyright`). [업데이트 확인]·[문제 보고용 정보 복사] secondary sm + 상태 줄. 링크 줄(ADR-0050): `features.auth` 속성이 참일 때 [개인정보 처리방침]·[오픈소스 라이선스](웹 링크, Worker `/privacy`·`/licenses`) + 늘 [설정 폴더 열기]·[로그 폴더 열기](폴더 링크). `/licenses`는 라이선스 행의 항목 전부를 전문과 함께 싣는다(worker 시험 `licenses-parity`, DC-80). 머리 행 바로 아래·링크 줄 앞에 [복사할 내용] `Disclosure inline`(`about.preview.title`, 기본 접힘, 열림 상태 저장 없음): 펼치면 caption(`about.preview.caption`) → `ReportBlock`(components §2.35, 글 = [문제 보고용 정보 복사]가 복사할 빌더 출력, 펼침에 command 0). Tab 순서 [복사] → 펼침 요약 → 링크 줄, 블록은 Tab을 받지 않는다(AF-07) | brief §6.14-4, README D34·D57, ADR-0050, app.md 구현 중 변경 168 |
 | 경로 | 가운데 말줄임, `.selectable`, 복사는 원문. 로그·설정 폴더는 폴더 링크로만 연다(경로 안내 문구 없음, ADR-0050) | `platform.md`, `G-PRIVACY-R14` |
 
 강제: `frontend`(플랫폼별 행 노출: Linux 모양 행·macOS "Finder에서 보기"), `design-copy`(고지 문자열 동일, 금지어), `design-gallery`.
@@ -973,6 +973,6 @@ Worker는 JS가 없다(README D52). 이 문서의 패턴은 다음으로 대응�
 33. **(f) 연결 대기·회복·멈춘 지 30일 행이 생겼다**(§3.2 표의 세 행). 연결 대기는 `phase = waitingNetwork`(`running` 안, 상태가 아니다)이고 퍼센트는 P-4 바닥을 따라 처음 보인 값을 유지한다. 진입은 polite 알림 한 번(스냅샷으로 이미 대기 중인 작업은 알리지 않는다). 회복 줄은 `waiting → running`으로 벗어나고 머문 시간이 `RECOVERY_SILENT_MS` 이상일 때만 `RECOVERY_NOTICE_MS` 동안 뜬다(일시정지·실패·삭제로 벗어나면 회복이 아니라서 줄이 없다). 멈춘 지 30일 줄은 paused·interrupted·failed + `stoppedAt` + `partialBytes > 0` + 지난 일수 ≥ `STALE_DAYS`일 때이고, 실패 작업에서는 오류 본문 아래에 따로 한 줄을 더하며 일시정지·중단에서는 본문이 된다. 같은 단계에서 §1.4 배너 순위에 엔진 경고(④)가 들어왔고(B4 진행 뒤, B5 앞), 설정 › 받기에 `settings.keepAwake` 토글, 받는 중 그룹 머리 옆 `power.keepingAwake` 한 줄이 생겼다. 근거 platform.md §15·§22 26~45, ADR-0024.
 34. **(UI 개편 M1, DC-09) 포커스 링 예외와 잘림.** §9 F-8에 `tabindex=-1` ↔ `data-focus-container` 짝 규칙(정적 검사 `ui/focus-container.test.ts`, 흡수 뿌리 두 예외)을, F-11에 자르지 않는 상자·대화상자 첫 포커스 링 규칙을 더했다. 사양 09.2의 "겉 상자가 링을 그린다"는 구간 편집 영상 자리 `.videobox`의 `overflow: hidden`을 떼고 안의 영상·자리가 반경을 물려받게 해서 이뤘다: 겉 상자가 `:has()`로 링을 따로 그리면 안의 대상이 자기 링(잘린 채)을 여전히 가져 `outline: none`을 컨테이너 밖에 써야 하고(DL8) 하네스도 대상 자신의 링을 먼저 잰다. 링 위치는 같다(대상 = 상자 크기).
 
-35. **(UI 개편 M8, DC-51·DC-55·DC-57·DC-58·DC-59) 작업 목록.** §3.2에 줄 순서·퍼센트 칸 규칙(DC-51, 현행을 사양으로 고정), §10.3에 행 오류 동작·원문 펼침·파일 없음(DC-55), §14.3 행 이름에서 퍼센트를 뺐고(ADR-0301) 탭 정지·↑↓ 규칙(ADR-0303), §8 목록 키 행을 고쳤다. 잠자기 방지 줄은 ADR-0302. 근거 app.md 구현 중 변경 301.
+35. **(UI 개편 M8, DC-51·DC-55·DC-57·DC-58·DC-59) 작업 목록.** §3.2에 줄 순서·퍼센트 칸 규칙(DC-51, 현행을 사양으로 고정), §10.3에 행 오류 동작·원문 펼침·파일 없음(DC-55), §14.3 행 이름에서 퍼센트를 뺐고(ADR-0069) 탭 정지·↑↓ 규칙(ADR-0071), §8 목록 키 행을 고쳤다. 잠자기 방지 줄은 ADR-0070. 근거 app.md 구현 중 변경 162.
 
 초안 §18(충돌)·§19(foundations 요청)은 편집에서 모두 닫혔다: foundations §5.2(`--label-w`·`--pct-w`)·§7.1(토스트 퇴장·`--motion-spin`)·§14(상수)·§4(줄무늬 간격 쓰는 곳)·§5.2(`--dialog-w` 로그인 패널), `content.md` §5.3(라벨 표)·§15(문구 키), `web.md` §6·§7.3, `platform.md` §6·§20, `components.md` §2.10·§2.20·§2.26.

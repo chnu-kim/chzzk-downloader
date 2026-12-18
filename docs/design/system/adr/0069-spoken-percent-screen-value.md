@@ -1,4 +1,4 @@
-# 0301 작업 진행 낭독: 행 이름에서 퍼센트를 빼고, 25% 문턱에 읽는 숫자는 화면 값
+# 0069 작업 진행 낭독: 행 이름에서 퍼센트를 빼고, 25% 문턱에 읽는 숫자는 화면 값
 
 상태: 채택(잠정)   날짜: 2026-12-18   관련: D70, D37, P-9, ADR-0033, content.md §10, patterns.md §14.3, platform.md §12.2
 
@@ -17,7 +17,7 @@
 
 최고 등급: E1 / 결정 영향: 중간 / 판정: 채택(잠정). 보조 기술 실측 없음.
 ## 결과
-- 문서: README D70 문장, content.md §10 상태 낭독·작업 행, patterns.md §14.3 행, ADR-0033 결정 마지막 줄·재검증 조건, app.md 구현 중 변경 301.
+- 문서: README D70 문장, content.md §10 상태 낭독·작업 행, patterns.md §14.3 행, ADR-0033 결정 마지막 줄·재검증 조건, app.md 구현 중 변경 162.
 - 코드: `JobItem.svelte`(`rowLabel`), `jobs.ts`(25% 문턱 상수·`jobSpeech`), `stores/jobs.svelte.ts`(`#tickPercent`), `spoken.ts`(`ThresholdText`), `AppBanners.svelte`(`updateStatus`).
 - 검사: `stores/jobs.test.ts`(T57.1), `components/jobs/jobs.test.ts`(행 이름 숫자 0), `components/app/update.test.ts`(T57.2), `e2e/job-list.spec.ts`(T57.3).
 - `a11y.jobProgress`(‘{title}’: {status}, {percent}퍼센트)는 행 이름이 아니라 25% 문턱 라이브 틱 문장으로만 쓴다(숫자 = 화면 값).

@@ -162,7 +162,7 @@
   const updateVersion = $derived(update.busy ? (update.installVersion ?? update.available?.version ?? '') : (update.available?.version ?? ''));
   // 받는 중 문구는 진행 정도(퍼센트, 크기를 모르면 받은 바이트)까지 deck 한 줄이다(`update.downloading`).
   // 화면(`updateShown`)에는 정확한 값이 보이고, 라이브로 읽히는 글(`updateStatus`)은 25% 문턱(크기를 모르면 100MB)을 처음 넘을 때만
-  // 바뀌며 그 순간의 화면 글과 같다(UI 개편 DC-57, ADR-0301: 내린 숫자를 읽지 않는다)
+  // 바뀌며 그 순간의 화면 글과 같다(UI 개편 DC-57, ADR-0069: 내린 숫자를 읽지 않는다)
   const LIVE_PERCENT_STEP = 25;
   const LIVE_BYTES_STEP = 100_000_000;
   const base = $derived(sizeBaseOf(platform.os));

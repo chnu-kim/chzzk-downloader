@@ -940,7 +940,7 @@ function keyViolations(deck, ctx) {
 }
 
 /**
- * 잠자기 방지 표시 줄의 주어(UI 개편 DC-58 T58.2, ADR-0302): `power.keepingAwake`는 설정 토글 `settings.keepAwake`가 부르는
+ * 잠자기 방지 표시 줄의 주어(UI 개편 DC-58 T58.2, ADR-0070): `power.keepingAwake`는 설정 토글 `settings.keepAwake`가 부르는
  * 주어 낱말(‘X가/이 잠들지’의 X)을 그대로 쓴다. 토글은 ‘컴퓨터’인데 표시 줄이 ‘PC’·‘화면’이면 같은 기능으로 읽히지 않는다
  */
 export function keepAwakeSubjectViolations(deck) {

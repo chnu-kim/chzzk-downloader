@@ -1,4 +1,4 @@
-# 0304 로그인 '문제' 분류: 사용자가 하지 않은 일로 이미 생긴 실패·거부에만 ⊗·alert
+# 0072 로그인 '문제' 분류: 사용자가 하지 않은 일로 이미 생긴 실패·거부에만 ⊗·alert
 
 상태: 채택(잠정)   날짜: 2026-12-18   관련: D38, patterns.md §13, worker.md §11.7·구현 중 변경 48
 
@@ -18,7 +18,7 @@
 
 최고 등급: E0 / 결정 영향: 중간 / 판정: 채택(잠정). 보조 기술 실측 전.
 ## 결과
-- 문서: patterns.md §13 규칙 8, app.md 구현 중 변경 303.
+- 문서: patterns.md §13 규칙 8, app.md 구현 중 변경 164.
 - 코드: `app/src/lib/auth.ts`(`problem`), `LoginView.svelte`(⊗·alert는 `problem`일 때만).
 - 검사: `auth.test.ts`(표·전 값), `components/app/auth.test.ts`(T82.1 alert 1·0·tabindex·포커스 불변), 하네스 장면 `x-login-expired-loginTimeout`·`x-login-expired-graceExpired`·`x-login-cancelled`(T82.2), `nontext/icon`.
 ### 재검증 조건

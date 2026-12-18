@@ -1,4 +1,4 @@
-# 0061 끌어 놓기 덮개: 창 전체 반투명 막, 안쪽 점선, 불투명도 전환
+# 0068 끌어 놓기 덮개: 창 전체 반투명 막, 안쪽 점선, 불투명도 전환
 
 상태: 채택(잠정)   날짜: 2026-12-18   관련: D2, components.md §2.27, patterns.md §7, foundations.md §7.1
 
@@ -19,7 +19,7 @@
 
 최고 등급: E1 / 결정 영향: 중간 / 판정: 채택(잠정).
 ## 결과
-- 문서: components.md §2.27, patterns.md §7, foundations.md §7.1, governance DX13 행, app.md 구현 중 변경 156.
+- 문서: components.md §2.27, patterns.md §7, foundations.md §7.1, governance DX13 행, app.md 구현 중 변경 160.
 - 코드: `design/ui.css` `.drop-overlay`·`.drop-label`, `ui/DropOverlay.svelte`(마운트·`data-shown`), `receive/DropOverlay.svelte`, `scripts/design/lint.mjs` DX13.
 - 검사: `appframe.test.ts`, `e2e/appframe.spec.ts`(T32.8~T32.10), 하네스 허용 ⑨·`overlay/underlay-contrast`·`overlay/dash-inset`·`overlay/pill-edge`·`nontext/pill-edge`(selftest 쌍둥이), `lint.test.mjs`(T32.7).
 ### 재검증 조건

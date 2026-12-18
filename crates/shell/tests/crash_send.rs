@@ -867,7 +867,7 @@ async fn acknowledge_keeps_send_state() {
     assert!(e.rec().acknowledged);
 }
 
-/// B6 본문 갈래의 재료(리뷰 D1, 구현 중 변경 404): 자동 보내기가 켜져 있다면 이 기록을 자동 규칙으로 보내는가.
+/// B6 본문 갈래의 재료(리뷰 D1, 구현 중 변경 171): 자동 보내기가 켜져 있다면 이 기록을 자동 규칙으로 보내는가.
 /// 건별 선택(`no_auto`)·실패 상한·보냄·안 보냄·Worker 없는 빌드는 거짓이다. 설정 자체는 보지 않는다(켜고 끄는 것은 프런트가 함께 본다)
 #[tokio::test(start_paused = true)]
 async fn notice_auto_eligible_table() {
@@ -906,7 +906,7 @@ async fn notice_auto_eligible_table() {
     );
 }
 
-/// 켬 표지가 꺼진 OS(리뷰 D2, 구현 중 변경 404): 자동 보내기가 켜져 있고 세션이 서 있어도 기록을 보내지 않고
+/// 켬 표지가 꺼진 OS(리뷰 D2, 구현 중 변경 171): 자동 보내기가 켜져 있고 세션이 서 있어도 기록을 보내지 않고
 /// 안내·미리 보기도 없다(볼 자리 없이 앱 밖으로 나가지 않는다). 같은 폴더를 표지가 켜진 실행이 열면 그때 보낸다
 #[tokio::test(start_paused = true)]
 async fn unverified_os_shows_and_sends_nothing() {

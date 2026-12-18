@@ -1,4 +1,4 @@
-# 0302 잠자기 방지 표시: 받는 중 그룹 머리 옆 글 한 줄, 주어는 설정 토글과 같은 낱말
+# 0070 잠자기 방지 표시: 받는 중 그룹 머리 옆 글 한 줄, 주어는 설정 토글과 같은 낱말
 
 상태: 채택(잠정)   날짜: 2026-12-18   관련: D40, platform.md §15, content.md §15.1, patterns.md §14.3
 
@@ -16,7 +16,7 @@
 
 최고 등급: E1 / 결정 영향: 작음 / 판정: 채택(잠정).
 ## 결과
-- 문서: platform.md §15 표시 행, content.md §15.1 표, governance DC11, app.md 구현 중 변경 301.
+- 문서: platform.md §15 표시 행, content.md §15.1 표, governance DC11, app.md 구현 중 변경 162.
 - 코드: `ko.ts` `power.keepingAwake`, `JobList.svelte` `.group-note`, `scripts/design/copy.mjs` `keepAwakeSubjectViolations`, 가짜 백엔드 `keepAwake` 장면(jobs-all).
 - 검사: `app.test.ts`(T58.1), `copy.test.mjs`(T58.2), `e2e/job-list.spec.ts`(axe), 하네스 jobs-all(T58.3).
 - 낱말 ‘다운로드하는’은 DC-26 용어 전환 전이라 `terms.json` allow 한 항목으로 둔다(M12가 지운다).

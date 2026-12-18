@@ -2246,7 +2246,7 @@ fn resolve_crash_report_round_trip() {
 
 /// B6·흔적 줄의 기록(f1 [사양 보충 S-1])과 [×] 확인(`acknowledge_crash`, DC-F1.5): 송신기가 없는 실행은 안내 없음·invalidInput,
 /// 있으면 켬 표지가 켜진 송신기만 기록을 싣고, [×]가 확인 표시를 써 다음 `app_info`와 파일에 남는다.
-/// 지금 세 OS 모두 표지가 꺼져 있어(실기 전) 실제 앱이 만드는 송신기는 늘 null을 싣는다(구현 중 변경 403·404)
+/// 지금 세 OS 모두 표지가 꺼져 있어(실기 전) 실제 앱이 만드는 송신기는 늘 null을 싣는다(구현 중 변경 170·171)
 #[test]
 fn crash_notice_and_acknowledge() {
     use chzzk_app_lib::CrashReports;

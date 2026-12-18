@@ -1,4 +1,4 @@
-# 0305 로그인 대기 화면: 회전은 5초 안에 멈추고, 남은 시간 줄 없음, 90초 안내는 warning Notice
+# 0073 로그인 대기 화면: 회전은 5초 안에 멈추고, 남은 시간 줄 없음, 90초 안내는 warning Notice
 
 상태: 채택(잠정)   날짜: 2026-12-18   관련: D37, patterns.md §13, components.md §2.21, content.md §15.1
 
@@ -20,7 +20,7 @@
 
 최고 등급: E0 / 결정 영향: 중간 / 판정: 채택(잠정). 낭독 실기 전.
 ## 결과
-- 문서: patterns.md §13(`pending`·stuck 행), components.md §2.21(`stopAfterMs`·`.spinner-still`), foundations.md §14(`SPINNER_STOP_MS`), content.md §15.1(삭제 추적), app.md 구현 중 변경 303.
+- 문서: patterns.md §13(`pending`·stuck 행), components.md §2.21(`stopAfterMs`·`.spinner-still`), foundations.md §14(`SPINNER_STOP_MS`), content.md §15.1(삭제 추적), app.md 구현 중 변경 164.
 - 코드: `ui/Spinner.svelte`, `design/ui.css`(`.spinner-still`), `timing.ts`, `LoginView.svelte`, `ko.ts`.
 - 검사: `components/app/auth.test.ts`(T83.1~T83.3), `e2e/login.spec.ts`(T83.4·T84.10), `e2e/announce.spec.ts`(stuck 1회), 하네스 `login-pending`·`login-stuck`(T83.5).
 ### 재검증 조건

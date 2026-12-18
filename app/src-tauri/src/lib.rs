@@ -86,7 +86,7 @@ pub fn spawn_crash_flush<R: Runtime>(h: &AppHandle<R>) {
 
 /// `AppInfo.crashNotice`(f1 [사양 보충 S-1]): 이 OS의 B6 켬 표지가 켜져 있고(DC-F1.3) 기록이 있을 때만.
 /// 표지가 꺼진 OS는 B6만이 아니라 흔적 줄·보고 크래시 줄도 없고 송신도 없다(실기 전 판정은 로그아웃을 크래시로 셀 수
-/// 있다, 구현 중 변경 403·404). 표지는 송신기가 만들 때 받는다([`manage_crash_reports`])
+/// 있다, 구현 중 변경 170·171). 표지는 송신기가 만들 때 받는다([`manage_crash_reports`])
 pub fn crash_notice<R: Runtime>(h: &AppHandle<R>) -> Option<chzzk_shell::dto::CrashNoticeDto> {
     h.try_state::<CrashReports>()?.0.notice()
 }

@@ -11,7 +11,7 @@
 //!   철회(설정 스위치 끔)는 즉시 대기열을 0으로 만든다.
 //! - 이 OS의 B6 켬 표지(`crash::crash_notice_enabled`, DC-F1.3)가 꺼져 있으면 안내(`notice`)·미리 보기·송신이 모두 없다.
 //!   실기 전 판정은 로그아웃을 크래시로 셀 수 있고, 화면에서 볼 자리(흔적 줄·그 아래 미리 보기, M-4) 없이 기록이
-//!   앱 밖으로 나가지 않게 한다(앱 설계 구현 중 변경 404).
+//!   앱 밖으로 나가지 않게 한다(앱 설계 구현 중 변경 171).
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -276,7 +276,7 @@ pub struct CrashSender<A: WorkerApi, C: Clock> {
     auth: Option<Arc<AuthService<A, C>>>,
     finisher: CrashFinisher,
     closing: ClosingFn,
-    /// 이 OS의 B6 켬 표지(DC-F1.3). 거짓이면 안내·미리 보기·송신이 없다(구현 중 변경 404)
+    /// 이 OS의 B6 켬 표지(DC-F1.3). 거짓이면 안내·미리 보기·송신이 없다(구현 중 변경 171)
     verified: bool,
     run: Mutex<RunQueue>,
 }
@@ -312,7 +312,7 @@ impl<A: WorkerApi, C: Clock> CrashSender<A, C> {
         }
     }
 
-    /// 안내·미리 보기·송신이 볼 기록. 켬 표지가 꺼진 OS는 없다(구현 중 변경 404)
+    /// 안내·미리 보기·송신이 볼 기록. 켬 표지가 꺼진 OS는 없다(구현 중 변경 171)
     fn record(&self) -> Option<CrashRecord> {
         if !self.verified {
             return None;
@@ -332,7 +332,7 @@ impl<A: WorkerApi, C: Clock> CrashSender<A, C> {
             .map(|r| CrashNoticeDto::from_record(&r, self.auto_eligible(&r)))
     }
 
-    /// 자동 보내기가 켜져 있다면 이 기록을 자동 규칙으로 보내는가(설정은 보지 않는다, B6 본문 갈래, 구현 중 변경 404).
+    /// 자동 보내기가 켜져 있다면 이 기록을 자동 규칙으로 보내는가(설정은 보지 않는다, B6 본문 갈래, 구현 중 변경 171).
     /// [`claim`](Self::claim)이 자동 건을 고르는 조건에서 설정·이 실행의 시도 여부만 뺀 것이다
     fn auto_eligible(&self, rec: &CrashRecord) -> bool {
         self.auth.is_some() && auto_queued(rec, true) && report_body(rec, &self.env).is_some()

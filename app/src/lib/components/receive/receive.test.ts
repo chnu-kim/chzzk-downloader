@@ -560,12 +560,60 @@ describe('ResolveCard', () => {
     expect(vi.mocked(api.enqueue).mock.lastCall?.[0]).toMatchObject({ restart: true });
   });
 
-  it('다른 .part: 안내만, restart=false', async () => {
-    setCheck({ partial: { bytes: 10, sameJob: false, recording: false } });
+  it('T17.1 조건이 다른 .part: warning + 라디오, 기본 번호 붙이기라 번호 이름으로 받고 원 .part는 다시 열면 그대로 보인다', async () => {
+    const other = { partial: { bytes: 10, sameJob: false, recording: false }, freeFileName: 'x (2)' };
+    setCheck(other);
     const user = await openCard();
-    expect(await screen.findByText(t('conflict.partialOther'))).toBeInTheDocument();
+    const title = await screen.findByText(t('conflict.partialOther'));
+    expect(title.closest('.notice')).toHaveClass('tone-warning');
+    const group = screen.getByRole('radiogroup', { name: t('conflict.partialOther') });
+    expect(within(group).getByRole('radio', { name: t('conflict.number') })).toBeChecked();
+    expect(within(group).getByRole('radio', { name: t('action.restartFresh') })).not.toBeChecked();
+    // 기본(지우지 않는 쪽)에는 지움 보충 문장이 없다
+    expect(screen.queryByText(t('dialog.overwrite.body'))).toBeNull();
     await user.click(await downloadButton());
-    expect(vi.mocked(api.enqueue).mock.lastCall?.[0]).toMatchObject({ restart: false });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(vi.mocked(api.enqueue).mock.lastCall?.[0]).toMatchObject({ fileName: 'x (2)', restart: false, onExisting: 'skip' });
+    // 같은 카드를 다시 열면(셸은 원 .part를 건드리지 않았다, rust T17.2) 같은 안내와 기본 선택이 다시 보인다
+    await screen.findByRole('textbox', { name: t('url.label') });
+    await user.clear(urlInput());
+    await user.type(urlInput(), 'https://chzzk.naver.com/video/1234567{Enter}');
+    expect(await screen.findByRole('radiogroup', { name: t('conflict.partialOther') })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: t('conflict.number') })).toBeChecked();
+  });
+
+  it('T17.1 조건이 다른 .part: [처음부터 다시 받기]를 고르면 보충 문장이 details 자리에 나오고 그 이름 그대로 restart=false', async () => {
+    setCheck({ partial: { bytes: 10, sameJob: false, recording: false }, freeFileName: 'x (2)' });
+    const user = await openCard();
+    await user.click(await screen.findByRole('radio', { name: t('action.restartFresh') }));
+    // 고른 뒤에도 안내·라디오는 남는다(번호 붙이기로 되돌릴 수 있다)
+    expect(screen.getByRole('radio', { name: t('conflict.number') })).not.toBeChecked();
+    expect(screen.getByText(t('dialog.overwrite.body'))).toBeInTheDocument();
+    await user.click(await downloadButton());
+    expect(vi.mocked(api.enqueue).mock.lastCall?.[0]).toMatchObject({ fileName: check().fileName, restart: false });
+  });
+
+  it('조건이 다른 .part + 빈 번호 이름 없음: 번호 붙이기면 [받기]를 막고 사유를 잇고, 처음부터면 풀린다', async () => {
+    setCheck({ partial: { bytes: 10, sameJob: false, recording: false }, freeFileName: null });
+    const user = await openCard();
+    await cardBody().findByText(t('conflict.noFreeName.body'));
+    const btn = screen.getByRole('button', { name: downloadName() });
+    expectBlocked(btn);
+    expect(btn).toHaveAttribute('aria-describedby', FOOTER_REASON_ID);
+    expect(cardFooter().getByText(t('conflict.noFreeName.body'))).toHaveAttribute('id', FOOTER_REASON_ID);
+    await user.click(screen.getByRole('radio', { name: t('action.restartFresh') }));
+    expect(cardBody().queryByText(t('conflict.noFreeName.body'))).toBeNull();
+    await downloadButton();
+  });
+
+  it('같은 이름 파일 + 조건이 다른 .part: 이름은 같은 이름 파일의 선택이 정한다(번호면 .part 안내 없음, 덮어쓰기면 안내만)', async () => {
+    setCheck({ exists: true, partial: { bytes: 10, sameJob: false, recording: false }, freeFileName: 'x (2)' });
+    const user = await openCard();
+    await screen.findByText(t('conflict.exists'));
+    expect(screen.queryByText(t('conflict.partialOther'))).toBeNull();
+    await user.click(screen.getByRole('radio', { name: t('conflict.overwrite') }));
+    expect(screen.getByText(t('conflict.partialOther'))).toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: t('conflict.partialOther') })).toBeNull();
   });
 
   it('받다 만 녹화: 안내만 띄우고 번호 이름으로, 처음부터·이어받기 선택은 없다', async () => {
@@ -1996,6 +2044,48 @@ describe('미리보기 줄(ResolveCard, preview.md PV14)', () => {
     },
   );
 
+  it.each([
+    ['notOwnContent', 'recheck'],
+    ['ownershipUnknown', 'reresolve'],
+  ] as const)('게이트 거부 %s로 미리보기 섹션이 사라지면 포커스는 body가 아니라 소유권 알림의 첫 동작으로 간다(M7 리뷰 D4)', async (code, action) => {
+    vi.mocked(api.watchOpen).mockRejectedValue(appError(code));
+    const user = await openVod();
+    await downloadButton();
+    const start = screen.getByRole('button', { name: /영상 보기/ });
+    await user.click(start);
+    await waitFor(() => expect(document.querySelector('.watch')).toBeNull());
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+    const notice = document.querySelector('.card .ownership') as HTMLElement;
+    expect(document.activeElement).toBe(within(notice).getByRole('button', { name: actionLabel(action) }));
+  });
+
+  it('게이트 거부 뒤 소유권 알림 [다시 불러오기]의 판정이 불러올 때와 같으면(same) 막힘을 풀고 미리보기 섹션을 되살린다(M7 리뷰 D5)', async () => {
+    vi.mocked(api.watchOpen).mockRejectedValue(appError('notOwnContent'));
+    vi.mocked(api.ownershipRecheck).mockResolvedValue(vodResolved({ ownership: 'own' }));
+    const user = await openVod({ ownership: 'own' });
+    await downloadButton();
+    await user.click(screen.getByRole('button', { name: /영상 보기/ }));
+    await waitFor(() => expect(document.querySelector('.watch')).toBeNull());
+    expectBlocked(screen.getByRole('button', { name: downloadName() }));
+    await user.click(within(document.querySelector('.card .ownership') as HTMLElement).getByRole('button', { name: actionLabel('recheck') }));
+    expect(api.ownershipRecheck).toHaveBeenCalledTimes(1);
+    // 같은 카드(새로 그리지 않음)에서 소유권 알림이 걷히고 미리보기 섹션·입력이 돌아온다. 게이트는 [영상 보기]를 누르면 다시 판정한다
+    await waitFor(() => expect(document.querySelector('.card .ownership')).toBeNull());
+    expect(document.querySelector('.watch')).not.toBeNull();
+    for (const el of document.querySelectorAll<HTMLInputElement>('.card .fields input')) expect(el).toBeEnabled();
+    await waitFor(() => expect(screen.getByRole('button', { name: downloadName() })).not.toHaveAttribute('aria-disabled'));
+  });
+
+  it('불러올 때부터 남의 영상이면 [다시 불러오기]가 same이어도 막힌 채다(거부로 갱신한 막힘만 푼다)', async () => {
+    vi.mocked(api.ownershipRecheck).mockResolvedValue(vodResolved({ ownership: 'notOwn' }));
+    const user = await openVod({ ownership: 'notOwn' });
+    await user.click(within(document.querySelector('.card .ownership') as HTMLElement).getByRole('button', { name: actionLabel('recheck') }));
+    await waitFor(() => expect(api.ownershipRecheck).toHaveBeenCalledTimes(1));
+    await tick();
+    expect(document.querySelector('.card .ownership')).not.toBeNull();
+    expectBlocked(screen.getByRole('button', { name: downloadName() }));
+  });
+
   it('일반 VOD 카드에는 기본 펼침의 "미리보기" 섹션이 있고 표지 자리만 보이며 watchOpen을 부르지 않는다', async () => {
     await openVod();
     expect(toggleEl()).toHaveTextContent(t('watch.toggle'));
@@ -2247,6 +2337,26 @@ describe('구간 편집 흐름(ResolveCard + RangeEditor 통합, range-editor.md
     expect(editButton()).toBeDisabled();
     expect(screen.getByRole('button', { name: downloadName() })).toHaveAttribute('aria-describedby', FOOTER_REASON_ID);
     expect(api.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('편집 화면에서 거부된 뒤 [다시 불러오기]로 영상이 열리면 닫은 뒤 카드도 풀려 있다(편집기와 카드 상태가 어긋나지 않음, M7 리뷰 D5)', async () => {
+    vi.mocked(api.watchOpen)
+      .mockRejectedValueOnce(appError('ownershipUnknown'))
+      .mockResolvedValue({ id: 'ab'.repeat(16), kind: 'mp4', src: `watch://localhost/${'ab'.repeat(16)}/v` });
+    const user = await openCard();
+    await openEditor(user);
+    await user.click(screen.getByRole('button', { name: /^‘.+’ 영상 보기$/ }));
+    const copy = errorCopy(appError('ownershipUnknown'), { place: 'resolve' });
+    await inEditor().findByText(copy.title);
+    expect(applyButton()).toHaveAttribute('aria-disabled', 'true');
+    await user.click(inEditor().getByRole('button', { name: actionLabel('reresolve') }));
+    await waitFor(() => expect(inEditor().queryByText(copy.title)).toBeNull());
+    expect(applyButton()).not.toHaveAttribute('aria-disabled');
+    await user.click(editorClose());
+    await waitFor(() => expect(editorDialog()).toBeNull());
+    expect(editButton()).toBeEnabled();
+    expect(document.querySelector('.card .ownership')).toBeNull();
+    await waitFor(() => expect(screen.getByRole('button', { name: downloadName() })).not.toHaveAttribute('aria-disabled'));
   });
 
   it('미리보기가 실패해도 막대와 칸으로 구간을 골라 받을 수 있다', async () => {

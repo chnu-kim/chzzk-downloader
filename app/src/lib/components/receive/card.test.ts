@@ -70,7 +70,19 @@ describe('바닥 줄 이유 글(DC-34·DC-39)', () => {
 
 describe('충돌 선택 기본값(DC-17, T17.1)', () => {
   it('기본은 늘 아무것도 지우지 않는 쪽: 같은 이름 파일 = 번호 붙이기, 같은 작업의 .part = 이어받기', () => {
-    expect(DEFAULT_CHOICES).toEqual({ existing: 'number', partialFresh: false });
+    // 조건이 다른 .part도 번호 붙이기(지우지 않는 쪽)가 기본이다(M7 리뷰 D2)
+    expect(DEFAULT_CHOICES).toEqual({ existing: 'number', partialFresh: false, partialOtherFresh: false });
+  });
+
+  it('조건이 다른 .part 알림: warning, 번호 붙이기·처음부터 다시 받기 라디오, 기본 번호 붙이기(문구표 부록 D)', () => {
+    const choices = { ...DEFAULT_CHOICES };
+    render(ConflictNotice, {
+      props: { check: check({ partial: { bytes: 10, sameJob: false, recording: false }, freeFileName: 'x (2)' }), choices, onshowinlist: () => {} },
+    });
+    const group = screen.getByRole('radiogroup', { name: t('conflict.partialOther') });
+    expect(group.closest('.notice')).toHaveClass('tone-warning');
+    expect(within(group).getByRole('radio', { name: t('conflict.number') })).toBeChecked();
+    expect(within(group).getByRole('radio', { name: t('action.restartFresh') })).not.toBeChecked();
   });
 
   it('같은 작업의 .part 알림: 이어받기·처음부터 다시 받기 라디오, 기본 이어받기', () => {
@@ -169,11 +181,19 @@ describe('이름 칸(DC-41)', () => {
   });
 
   it('T41.2 이름 줄 글자 = 경로의 파일 이름 성분(확장자 포함)', () => {
-    expect(pathFileName(PATH)).toBe('[251003] 채널 - 제목_.mp4');
-    expect(pathFileName('C:\\Users\\a\\Videos\\b.m4a')).toBe('b.m4a');
-    expect(pathFileName('c.mp4')).toBe('c.mp4');
-    renderField({ savedName: pathFileName(PATH), changes: ['cleaned'] });
+    expect(pathFileName(PATH, 'macos')).toBe('[251003] 채널 - 제목_.mp4');
+    expect(pathFileName('C:\\Users\\a\\Videos\\b.m4a', 'windows')).toBe('b.m4a');
+    expect(pathFileName('c.mp4', 'windows')).toBe('c.mp4');
+    renderField({ savedName: pathFileName(PATH, 'macos'), changes: ['cleaned'] });
     expect(screen.getByText(t('filename.willSaveAs', { name: '[251003] 채널 - 제목_.mp4' }))).toBeInTheDocument();
+  });
+
+  it('T41.2 macOS·Linux는 이름 안의 역슬래시를 구분자로 보지 않는다(코어는 Windows에서만 바꾼다, M7 리뷰 D6)', () => {
+    const mac = '/Users/a/Movies/[251003] 채널 - A\\B 방송 (0.10.00~0.20.00).mp4';
+    expect(pathFileName(mac, 'macos')).toBe('[251003] 채널 - A\\B 방송 (0.10.00~0.20.00).mp4');
+    expect(pathFileName('/home/a/Videos/x\\y.m4a', 'linux')).toBe('x\\y.m4a');
+    // Windows 셸이 준 경로는 두 구분자 모두
+    expect(pathFileName('C:/Users/a\\Videos/b.mp4', 'windows')).toBe('b.mp4');
   });
 
   it.each<[string, NameChange[], string[]]>([

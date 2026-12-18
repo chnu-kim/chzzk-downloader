@@ -88,6 +88,23 @@ const fixClipboard = (app: App, ok: boolean) =>
 const toast = (p: Page) => p.locator('.notice-toast');
 const done = (id: number, title: string): JobDto => job(id, { title, status: 'completed', finalBytes: 3_000_000_000, finishedAt: 1_767_322_000 + id });
 
+/**
+ * 입력칸에 사용자처럼 포커스를 준다(Tab·클릭과 같은 브라우저 포커스 스크롤: `.main`의 scroll-padding을 지킨다).
+ * Playwright `fill`만 쓰면 그 자체의 스크롤(프로토콜 scrollIntoViewIfNeeded)이 scroll-padding을 보지 않아, 칸이 고정 바닥 줄 밑에
+ * 걸치고 카드 머리 ✕가 주소 줄 밑에 몇 px만 남는 사용자에게 없는 자리에서 멈췄다(M7 리뷰 D1·D7, 탐침 기록은 app.md 구현 중 변경 158).
+ * 포커스로 이미 보이면 뒤의 `fill`은 스크롤하지 않는다
+ */
+async function focusLikeKeyboard(field: Locator) {
+  await field.evaluate((el) => (el as HTMLElement).focus());
+}
+
+/** 라디오를 키보드처럼 고른다: focus()로 scroll-padding을 지켜 스크롤한 뒤 Space */
+async function selectRadioLikeKeyboard(app: App, name: string) {
+  const radio = app.page.locator('.video-card').getByRole('radio', { name });
+  await focusLikeKeyboard(radio);
+  await app.page.keyboard.press('Space');
+}
+
 /** 카드 불러오기 장면(1단계 cardScene과 같은 강제) */
 const cardScene = (slug: string, id: string, ref: string, r: ResolvedDto, extra: Partial<Scenario> = {}, os?: Os, after?: (app: App, env: Env) => Promise<void>, readyFor?: string): VScene => ({
   id,
@@ -130,6 +147,7 @@ export const EXTRA_SCENES: VScene[] = [
   cardScene('x-card-dup-job', '카드(충돌: 이미 목록에 있음)', 'DF-07', R, DUP, undefined, undefined, 'card-footer-reason'),
   cardScene('x-card-dup-job-macos', '카드(충돌: 이미 목록에 있음, macOS 표기)', 'DF-13', R, DUP, 'macos', undefined, 'card-footer-reason'),
   cardScene('x-card-name-empty', '카드(이름 비움 → [받기] 막힘)', 'DF-07', R, {}, undefined, async (app, env) => {
+    await focusLikeKeyboard(app.page.getByRole('textbox', { name: t('filename.label') }));
     await app.page.getByRole('textbox', { name: t('filename.label') }).fill('');
     await env.tick?.(CHECK_DEBOUNCE_MS + 50);
     // 이름 검사(디바운스)가 끝나 [받기]가 막힐 때까지
@@ -282,11 +300,36 @@ export const EXTRA_SCENES: VScene[] = [
   }),
   cardScene('x-card-truncated', '카드(쓸 수 없는 글자 + 긴 이름: 저장될 이름과 이유 둘)', 'DF-16', R, {}, undefined, async (app, env) => {
     // 합성 이름: Windows 금지 글자(정리) + 200바이트 넘는 길이(절단). 가짜 백엔드 check_output이 원인 집합을 돌려준다
+    await focusLikeKeyboard(app.page.getByRole('textbox', { name: t('filename.label') }));
     await app.page.getByRole('textbox', { name: t('filename.label') }).fill(`합성:이름 ${'가'.repeat(80)}`);
     await env.tick?.(CHECK_DEBOUNCE_MS + 50);
     await app.page.getByText(t('filename.reason.truncated')).waitFor();
   }),
   cardScene('x-card-rewind-not-own', '카드(남의 빠른 다시보기: 구간 줄 꺼짐)', 'DF-08', resolved({ ownership: 'notOwn' })),
+  // ── DC-17 충돌 라디오(M7 리뷰 D2·D9): 조건이 다른 .part(기본 번호 붙이기), 같은 작업의 .part(기본 이어받기), 같은 이름 파일 + 덮어쓰기(보충 문장) ──
+  cardScene('x-card-partial-other', '카드(충돌: 조건이 다른 받다 만 파일, 번호 붙이기 기본)', 'DF-10', R, {
+    outputs: { [R.suggestedFileName]: { partial: { bytes: 1_288_490_189, sameJob: false, recording: false }, freeFileName: `${R.suggestedFileName} (2)` } },
+  }, undefined, async (app) => {
+    await app.page.getByRole('radiogroup', { name: t('conflict.partialOther') }).waitFor();
+  }),
+  cardScene('x-card-partial-other-fresh', '카드(충돌: 조건이 다른 받다 만 파일, 처음부터 고름 → 보충 문장)', 'DF-10', R, {
+    outputs: { [R.suggestedFileName]: { partial: { bytes: 1_288_490_189, sameJob: false, recording: false }, freeFileName: `${R.suggestedFileName} (2)` } },
+  }, undefined, async (app) => {
+    // 사용자가 Tab으로 라디오에 와서 고르는 것처럼(Playwright click 스크롤은 scroll-padding을 무시해 위 고정 줄에 글자가 걸린다)
+    await selectRadioLikeKeyboard(app, t('action.restartFresh'));
+    await app.page.getByText(t('dialog.overwrite.body')).waitFor();
+  }),
+  cardScene('x-card-partial-same', '카드(충돌: 같은 작업의 받다 만 파일, 이어받기 기본)', 'DF-10', R, {
+    outputs: { [R.suggestedFileName]: { partial: { bytes: 1_288_490_189, sameJob: true, recording: false } } },
+  }, undefined, async (app) => {
+    await app.page.getByRole('radiogroup', { name: t('conflict.partial.title') }).waitFor();
+  }),
+  cardScene('x-card-exists-overwrite', '카드(충돌: 같은 이름 파일, 덮어쓰기 고름 → 보충 문장)', 'DF-10', R, {
+    outputs: { [R.suggestedFileName]: { exists: true, freeFileName: `${R.suggestedFileName} (2)` } },
+  }, undefined, async (app) => {
+    await selectRadioLikeKeyboard(app, t('conflict.overwrite'));
+    await app.page.getByText(t('dialog.overwrite.body')).waitFor();
+  }),
   {
     id: '설정(편집자 목록 불러오기 실패)',
     slug: 'x-settings-editors-loadfail',

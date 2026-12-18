@@ -87,9 +87,25 @@
   const ownership = $derived(deniedOwnership ?? view.ownership);
   /** 소유권 알림 제목(바닥 줄 이유가 그대로 쓴다) */
   let ownershipTitle: string | null = $state(null);
-  function denied(code: AppError['code']) {
+  async function denied(code: AppError['code']) {
     if (code === 'notOwnContent') deniedOwnership = 'notOwn';
     else if (code === 'ownershipUnknown') deniedOwnership = 'unknown';
+    else return;
+    // 미리보기 섹션이 사라지며 그 안에 있던 포커스([영상 보기]·줄 머리)가 body로 떨어지면 새로 생긴 소유권 알림으로 옮긴다
+    // (그 알림의 첫 동작, 없으면 카드 제목. M7 리뷰 D4). 편집 화면이 열려 있으면 그 층이 포커스를 쥐고 있어 건드리지 않는다
+    await tick();
+    const a = document.activeElement;
+    if (editorOpen || (a && a !== document.body && a.isConnected)) return;
+    const card = titleEl?.closest<HTMLElement>('.card');
+    const target = card?.querySelector<HTMLElement>('.ownership button:not([disabled]), .ownership a[href]') ?? titleEl;
+    target?.focus();
+  }
+  /**
+   * 소유권이 다시 허락됐다(M7 리뷰 D5): 편집 화면의 미리보기가 열렸거나, 소유권 알림 [다시 불러오기]의 판정이 불러올 때와 같다(`same`).
+   * 거부로 갱신한 막힘을 풀어 불러올 때의 판정으로 돌아간다(미리보기 섹션이 다시 생기고 게이트가 다시 판정한다, 리뷰 M3 D8과 같은 뜻)
+   */
+  function allowed() {
+    deniedOwnership = null;
   }
 
   // 카드는 불러올 때마다 새로 만들어지므로(부모가 {#key}) 처음 값만 쓴다.
@@ -424,6 +440,7 @@
         live={view.meta.kind === 'live'}
         channelKnown={!!view.meta.channelId}
         bind:title={ownershipTitle}
+        onsame={deniedOwnership ? allowed : undefined}
       />
     </div>
   {/if}
@@ -450,7 +467,7 @@
     <FilenameField
       bind:value={fileName}
       suggested={view.suggestedFileName}
-      savedName={fresh && check && check.nameChanges.length > 0 ? pathFileName(check.path) : null}
+      savedName={fresh && check && check.nameChanges.length > 0 ? pathFileName(check.path, platform.os) : null}
       changes={fresh && check ? check.nameChanges : []}
       disabled={busy || ownershipBlocked}
       {ext}
@@ -498,7 +515,7 @@
 </Surface>
 
 {#if editorOpen}
-  <RangeEditor {view} {applied} {sizeOf} opener={editBtn} onapply={applyRange} onclose={() => (editorOpen = false)} ondenied={denied} />
+  <RangeEditor {view} {applied} {sizeOf} opener={editBtn} onapply={applyRange} onclose={() => (editorOpen = false)} ondenied={denied} onallowed={allowed} />
 {/if}
 
 <OverwriteDialog

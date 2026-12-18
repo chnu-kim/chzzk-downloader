@@ -847,7 +847,7 @@ pub struct OutputCheck {
     pub name_changes: Vec<NameChange>,
     /// 완성 파일이 있다
     pub exists: bool,
-    /// `exists`일 때 비어 있는 이름("이름 (2)")
+    /// `exists`이거나 조건이 다른 `.part`(받다 만 녹화 포함, `partial.same_job = false`)가 있을 때 비어 있는 이름("이름 (2)")
     pub free_file_name: Option<String>,
     /// `.part`가 있다
     pub partial: Option<PartialInfo>,

@@ -85,9 +85,11 @@
     onclose: () => void;
     /** 게이트 거부(notOwnContent·ownershipUnknown): 카드가 소유권 상태를 갱신한다(DC-39). 이 화면은 닫지 않는다 */
     ondenied?: (code: AppError['code']) => void;
+    /** 게이트가 열기를 허락했다(영상이 붙었다): 앞서 거부로 막힌 카드를 푼다(M7 리뷰 D5, [다시 시도] 성공 뒤 카드와 어긋나지 않게) */
+    onallowed?: () => void;
   }
 
-  let { view, applied, sizeOf, opener = null, onapply, onclose, ondenied }: Props = $props();
+  let { view, applied, sizeOf, opener = null, onapply, onclose, ondenied, onallowed }: Props = $props();
 
   const durationSecs = $derived(view.meta.durationSecs);
 
@@ -237,6 +239,9 @@
     session.gateError?.code === 'notOwnContent' || session.gateError?.code === 'ownershipUnknown' ? session.gateError.code : null,
   );
   const GATE_NOTICE_ID = 'range-editor-gate';
+  $effect(() => {
+    if (session.phase === 'ready') untrack(() => onallowed?.());
+  });
   $effect(() => {
     if (!deniedCode) return;
     ondenied?.(deniedCode);

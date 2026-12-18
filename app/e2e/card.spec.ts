@@ -38,20 +38,17 @@ async function openScene(app: App, slug: string, c: Cond) {
   await frames(app.page);
 }
 
-const CARD_SCENES = [
-  'card-worst',
-  'card-watch-idle',
-  'card-rewind-default',
-  'card-not-own',
-  'x-card-dup-job',
-  'x-card-name-empty',
-  'x-card-own-unknown',
-  'x-card-partial-recording-nofree',
-  'x-card-watch-denied',
-];
+/** T36.1: `card-*`·`x-card-*` 장면 전부(새 장면이 생기면 저절로 든다, M7 리뷰 D8) */
+const CARD_SCENES = ALL.map((x) => x.slug).filter((slug) => /^(x-)?card-/.test(slug));
 const BLOCKED = ['card-not-own', 'x-card-dup-job', 'x-card-name-empty', 'x-card-own-unknown', 'x-card-partial-recording-nofree', 'x-card-watch-denied'];
 
 test.describe('카드 닫기(DC-36)', () => {
+  test('T36.1 장면 목록이 카드 장면 전부를 덮는다', () => {
+    // 커밋 장면(card-*)과 하네스 장면(x-card-*) 둘 다 들어 있어야 한다. 적으면 목록 만드는 식이 틀렸다
+    expect(CARD_SCENES.filter((x) => x.startsWith('card-')).length).toBeGreaterThanOrEqual(10);
+    expect(CARD_SCENES.filter((x) => x.startsWith('x-card-')).length).toBeGreaterThanOrEqual(13);
+  });
+
   for (const slug of CARD_SCENES) {
     test(`T36.1·T17.4 ${slug}: ✕(닫기) 하나, 바닥 [취소][받기], 막혀도 ✕·[취소] 켜짐`, async ({ app }) => {
       await openScene(app, slug, W1366);
@@ -100,6 +97,25 @@ test.describe('고정 줄(DC-34)', () => {
     }));
     expect(r.pos).toBe('static');
     expect(r.top).toBe(0);
+  });
+
+  test('주소 줄 아래 경계선은 고대비에서도 내용이 밑으로 들어갔을 때만 보인다(쉴 때는 바탕색, M7 리뷰 D3)', async ({ app }) => {
+    await app.page.emulateMedia({ forcedColors: 'active' });
+    await openScene(app, 'card-worst', W1366);
+    const line = () =>
+      app.page.evaluate(() => {
+        const bar = document.querySelector<HTMLElement>('.urlbar')!;
+        const cs = getComputedStyle(bar);
+        return { under: bar.hasAttribute('data-under'), line: cs.borderBottomColor, bg: cs.backgroundColor, top: document.querySelector<HTMLElement>('.main')!.scrollTop };
+      });
+    const rest = await line();
+    expect(rest.top).toBe(0);
+    expect(rest.under).toBe(false);
+    expect(rest.line).toBe(rest.bg);
+    await app.page.locator('.main').evaluate((m) => (m.scrollTop = 200));
+    await expect.poll(async () => (await line()).under).toBe(true);
+    const scrolled = await line();
+    expect(scrolled.line).not.toBe(scrolled.bg);
   });
 
   test('T34.2 이력: 창 높이를 1px씩 경계 ±20px 오가면 풀림·다시 고정이 방향마다 한 번', async ({ app }) => {

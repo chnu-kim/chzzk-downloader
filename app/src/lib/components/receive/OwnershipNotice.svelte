@@ -23,9 +23,11 @@
     channelKnown?: boolean;
     /** (출력) 막힌 카드의 알림 제목. 카드 바닥 줄 이유가 이 글을 그대로 쓴다(DC-34·DC-39, 문구표 DC-39: 새 문구 0) */
     title?: string | null;
+    /** [다시 불러오기](recheck)의 판정이 불러올 때와 같다(`same`): 카드는 그대로다. 미리보기 거부로 막힌 카드가 막힘을 푼다(M7 리뷰 D5) */
+    onsame?: () => void;
   }
 
-  let { ownership, channelName, channelId = null, live = false, channelKnown = true, title = $bindable(null) }: Props = $props();
+  let { ownership, channelName, channelId = null, live = false, channelKnown = true, title = $bindable(null), onsame }: Props = $props();
 
   const delegatedCount = $derived(auth.status?.delegatedChannels.length ?? 0);
   // 맡은 채널의 생방송(L-D1): 이미 편집자라 초대 안내와 다시 불러오기는 막다른 길이다
@@ -61,7 +63,7 @@
       .filter((a) => a !== 'close')
       .map((a) =>
         a === 'recheck'
-          ? { id: a, label: actionLabel(a), loading: resolver.rechecking, status: recheckStatus(resolver.recheckFailure), onclick: () => void resolver.recheck() }
+          ? { id: a, label: actionLabel(a), loading: resolver.rechecking, status: recheckStatus(resolver.recheckFailure), onclick: () => void resolver.recheck().then((r) => r === 'same' && onsame?.()) }
           : { id: a, label: actionLabel(a), onclick: () => void resolver.reload() },
       ),
   );

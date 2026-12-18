@@ -7,6 +7,8 @@
 //!   `partial_bytes`(같은 작업의 sidecar가 있을 때만)와 규칙이 다르다. 여기서는 "무언가 남아 있다"를 보여 주는 것이 목적이다.
 //! - 녹화 `.part`(sidecar `kind = live`)가 있으면 완성 파일이 없어도 번호 이름을 준다. 녹화는 다시 받을 수 없어 이 이름으로
 //!   받지 않는다(`partial.recording`, core.md 61).
+//! - 조건이 다른 `.part`(`same_job = false`)도 번호 이름을 준다: 카드의 기본 선택은 그 `.part`를 지우지 않고 번호 이름으로
+//!   받는 것이다(UI 개편 DC-17, app.md 구현 중 변경 158). 같은 작업의 `.part`는 이어받으므로 주지 않는다.
 //! - sidecar는 잠그지 않고 읽기만 한다.
 
 use std::path::{Path, PathBuf};
@@ -57,7 +59,7 @@ pub fn check_output(q: &OutputQuery<'_>, active: &dyn Fn(&Path) -> Option<JobId>
     let conflict_names = conflict_names(&path, q.chat);
     let exists = !conflict_names.is_empty();
     let partial = partial_info(&path, q.content, q.quality_id, q.kind, q.range);
-    let free_file_name = if exists || partial.is_some_and(|p| p.recording) {
+    let free_file_name = if exists || partial.is_some_and(|p| !p.same_job) {
         free_name(
             q.folder,
             &file_name,

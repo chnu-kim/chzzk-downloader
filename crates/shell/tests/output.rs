@@ -11,11 +11,12 @@ use chzzk_core::download::part::{
 use chzzk_core::fsutil::atomic_write;
 use chzzk_core::naming::{MAX_FILENAME_BYTES, output_path};
 use chzzk_core::{ContentRef, Platform, PlaybackKind};
+use chzzk_shell::dto::{JobStatus, OnExisting};
 use chzzk_shell::dto::{NameChange, OutputCheck, PartialInfo};
 use chzzk_shell::output::{OutputQuery, check_output};
 use chzzk_shell::{ErrorCode, JobId};
 use common::fake::Script;
-use common::harness::{Harness, settle};
+use common::harness::{Harness, request, settle, until};
 
 const CONTENT: ContentRef = ContentRef::Video { video_no: 1 };
 
@@ -164,10 +165,16 @@ fn partial_same_job_other_job_and_no_sidecar() {
             recording: false
         })
     );
-    // .part만 있으면 완성 파일이 아니다(중복이 아니라 이어받기 후보)
+    // .part만 있으면 완성 파일이 아니다. 조건이 다른(sidecar가 없거나 다른) .part는 지우지 않고 받을 번호 이름을 준다(DC-17)
     let c = check(d, "bare", &none);
     assert!(!c.exists);
-    assert_eq!(c.free_file_name, None);
+    assert_eq!(c.free_file_name.as_deref(), Some("bare (2)"));
+    assert_eq!(
+        check(d, "other", &none).free_file_name.as_deref(),
+        Some("other (2)")
+    );
+    // 같은 작업의 .part는 이어받으므로 번호 이름이 없다
+    assert_eq!(check(d, "same", &none).free_file_name, None);
 
     // sidecar만 남은 것은 .part가 아니다
     let ghost = d.join("ghost.mp4");
@@ -230,6 +237,67 @@ async fn manager_check_output_reports_duplicate() {
         )
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::InvalidInput);
+}
+
+/// 조건이 다른 `.part`(DC-17, T17.2): 카드의 기본 선택(번호 붙이기)으로 받아도 원 `.part`·sidecar는 바이트 그대로이고,
+/// 같은 이름을 다시 검사하면 여전히 조건이 다른 `.part`(partialOther)로 보인다.
+#[tokio::test(start_paused = true)]
+async fn numbered_download_keeps_other_partial_bytes() {
+    let h = Harness::new(1);
+    let d = h.downloads();
+    std::fs::create_dir_all(&d).unwrap();
+    let orig = h.output("a");
+    let part: Vec<u8> = (0..=255u8).cycle().take(900).collect();
+    std::fs::write(part_path(&orig), &part).unwrap();
+    let sc = sidecar("1080p", 700);
+    atomic_write(&sidecar_path(&orig), &sc).unwrap();
+
+    let query = |h: &Harness| {
+        h.mgr
+            .check_output(
+                None,
+                &h.downloads(),
+                "a",
+                &CONTENT,
+                "720p",
+                PlaybackKind::LiveRewindHls,
+                None,
+                None,
+            )
+            .unwrap()
+    };
+    let c = query(&h);
+    assert!(!c.exists);
+    assert_eq!(c.partial.map(|p| p.same_job), Some(false));
+    let free = c
+        .free_file_name
+        .expect("조건이 다른 .part에는 번호 이름이 있다");
+    assert_eq!(free, "a (2)");
+
+    // 카드 요청 모양(receive.ts buildEnqueueRequest): 번호 이름, onExisting skip, restart false
+    h.fake.script_for(
+        h.output(&free),
+        Script::new().write(h.output(&free), b"done".to_vec()),
+    );
+    let mut req = request(&free);
+    req.on_existing = OnExisting::Skip;
+    let id = h.mgr.enqueue(req, &h.defaults()).unwrap().id;
+    until("완료", || h.status(id) == JobStatus::Completed).await;
+
+    assert_eq!(std::fs::read(part_path(&orig)).unwrap(), part);
+    assert_eq!(std::fs::read(sidecar_path(&orig)).unwrap(), sc);
+    assert_eq!(std::fs::read(h.output(&free)).unwrap(), b"done");
+    let again = query(&h);
+    assert_eq!(
+        again.partial,
+        Some(PartialInfo {
+            bytes: 700,
+            same_job: false,
+            recording: false
+        })
+    );
+    // 번호 이름 자리는 이제 쓰였으므로 다음 빈 번호를 준다
+    assert_eq!(again.free_file_name.as_deref(), Some("a (3)"));
 }
 
 /// 다시 받을 수 없는 생방송 녹화의 `.part`: 완성 파일이 없어도 번호 이름을 주고, 어떤 질의도 주인으로 보지 않는다.

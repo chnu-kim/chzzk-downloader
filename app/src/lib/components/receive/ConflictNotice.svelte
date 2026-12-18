@@ -5,8 +5,9 @@
   // 톤(DC-16·DC-17): 막힘(목록 중복·빈 번호 이름 없음)과 받으면 지우는 조건(조건이 다른 .part·같은 이름 파일)은 warning,
   // 잃는 것도 막히는 것도 없는 안내(같은 작업의 .part 이어받기)는 info다.
   // 선택(DC-17)은 알림 안 라디오이고 기본은 늘 아무것도 지우지 않는 쪽이다: 같은 이름 파일 = 번호를 붙여 받기, 같은 작업의 .part = 이어받기.
-  // 지우는 쪽(덮어쓰기)을 고르면 그 결과 문장(D7 대화상자 본문과 같은 키)을 라디오 details 자리에 둔다.
-  // 조건이 다른 .part의 선택(기본 번호 붙여 받기)은 문구표에 그 알림의 제목·선택지 문장이 없어 아직 안내 한 줄이다(구현 중 변경 157 ⑤)
+  // 조건이 다른 .part = 번호를 붙여 받기(원 .part는 그대로, 다음에 같은 이름을 열면 다시 이 안내가 보인다).
+  // 지우는 쪽(덮어쓰기·조건이 다른 .part의 처음부터)을 고르면 그 결과 문장(D7 대화상자 본문과 같은 키)을 라디오 details 자리에 둔다.
+  // 조건이 다른 .part의 선택 문장은 문구표 부록 D(D-1~D-4)의 재사용 키다(구현 중 변경 158)
   import type { OutputCheck } from '../../bindings';
   import { t } from '../../copy/ko';
   import { formatFileSize, sizeBaseOf } from '../../format/bytes';
@@ -38,6 +39,15 @@
     { id: 'resume', value: 'resume', label: t('action.resume') },
     { id: 'fresh', value: 'fresh', label: t('action.restartFresh') },
   ];
+
+  /** 조건이 다른 .part: 번호 붙이기(기본, 지우지 않음) / 처음부터 다시 받기(그 .part를 지운다) */
+  type PartialOtherChoice = 'number' | 'fresh';
+  const partialOtherOptions: { id: string; value: PartialOtherChoice; label: string }[] = [
+    { id: 'number', value: 'number', label: t('conflict.number') },
+    { id: 'fresh', value: 'fresh', label: t('action.restartFresh') },
+  ];
+  /** 조건이 다른 .part + 번호 붙이기인데 빈 번호 이름이 없다(같은 이름 파일 쪽과 같은 사유 문장) */
+  const otherNoFree = $derived(n.partialOtherChoice && check.freeFileName == null && !choices.partialOtherFresh);
 </script>
 
 {#snippet overwriteDetails()}
@@ -81,7 +91,22 @@
 {/if}
 
 {#if n.partialOther}
-  <Notice variant="inline" tone="warning">{t('conflict.partialOther')}</Notice>
+  {#if n.partialOtherChoice}
+    <!-- DC-17: 조건이 다른 .part = warning + 선택, 기본 = 번호 붙여 받기(문구표 부록 D) -->
+    <Notice variant="inline" tone="warning" details={otherNoFree ? noFreeDetails : choices.partialOtherFresh ? overwriteDetails : undefined}>
+      <p id="partial-other-title" class="line">{t('conflict.partialOther')}</p>
+      <RadioGroup
+        name="partial-other"
+        labelledby="partial-other-title"
+        options={partialOtherOptions}
+        value={choices.partialOtherFresh ? 'fresh' : 'number'}
+        onchange={(v) => (choices.partialOtherFresh = v === 'fresh')}
+      />
+    </Notice>
+  {:else}
+    <!-- 같은 이름 파일을 덮어쓰기로 고른 때: 이름은 그쪽 선택이 정하고 지움은 그 보충 문장이 말한다 -->
+    <Notice variant="inline" tone="warning">{t('conflict.partialOther')}</Notice>
+  {/if}
 {/if}
 
 {#if n.partialRecording}

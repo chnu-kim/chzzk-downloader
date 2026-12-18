@@ -4190,9 +4190,16 @@ impl Ui {
             complete,
             self.prog.interp.target,
         );
-        self.prog
-            .interp
-            .set_actual(actual, complete, now_s(), self.anim);
+        if cancelling_copy(&stage, &self.prog.stage, self.kind, cancel, complete) {
+            // '취소하는 중'에는 막대·퍼센트를 누른 자리에 세운다. 되돌림 끝 지점(cui::CancelPoint)이 남은 파일을 다 쓴
+            // 뒤라 그동안 cui::Watch가 값을 계속 올리는데, 취소 요청과 반대 방향의 신호를 보이지 않는다(가짜 값 없이
+            // 실제로 받은 마지막 값에 멈춤, 결정 29·30. v19 리뷰 progress/copy-cancel/bar-advances-while-cancelling)
+            self.prog.interp.freeze();
+        } else {
+            self.prog
+                .interp
+                .set_actual(actual, complete, now_s(), self.anim);
+        }
         if stage != self.prog.stage {
             self.prog.stage = stage.clone();
             self.prog.cancelling = false;
@@ -5805,6 +5812,18 @@ pub(crate) fn cancel_allowed(
     }
 }
 
+/// 복사 단계에서 [취소]를 받아 되돌리기를 기다리는 중인가(설치 창만, 같은 단계가 이어질 때). 이때 진행 막대는
+/// 누른 자리에 선다(`Interp::freeze`). 단계가 바뀌었거나 끝났으면 아니다
+pub(crate) fn cancelling_copy(
+    stage: &str,
+    prev_stage: &str,
+    kind: Kind,
+    pressed: bool,
+    complete: bool,
+) -> bool {
+    pressed && !complete && kind != Kind::Passive && stage == "copy" && prev_stage == "copy"
+}
+
 /// [취소]·[중지]를 받는다. 되돌림 끝 지점을 지났으면(`cancel_closed`) 받지 않는다. 설치 스레드의 `cui::CancelPoint`와
 /// 같은 잠금 안에서 보므로, 엇갈려도 '취소를 받았는데 설치가 끝남'이 생기지 않는다
 pub(crate) fn request_cancel() {
@@ -6511,6 +6530,36 @@ mod tests {
                 "{s}"
             );
         }
+    }
+
+    #[test]
+    fn bar_freezes_while_cancelling_copy() {
+        // 복사 단계 [취소] 뒤 '취소하는 중'에는 막대를 세운다(v19 리뷰 progress/copy-cancel/bar-advances-while-cancelling)
+        assert!(cancelling_copy("copy", "copy", Kind::Install, true, false));
+        // 누르지 않았으면, 끝났으면, 업데이트 창이면, 단계가 바뀌었으면 평소대로 실제 값을 따른다
+        assert!(!cancelling_copy(
+            "copy",
+            "copy",
+            Kind::Install,
+            false,
+            false
+        ));
+        assert!(!cancelling_copy("copy", "copy", Kind::Install, true, true));
+        assert!(!cancelling_copy("copy", "copy", Kind::Passive, true, false));
+        assert!(!cancelling_copy(
+            "copy",
+            "wv2-get",
+            Kind::Install,
+            true,
+            false
+        ));
+        assert!(!cancelling_copy(
+            "wv2-get",
+            "wv2-get",
+            Kind::Install,
+            true,
+            false
+        ));
     }
 
     #[test]

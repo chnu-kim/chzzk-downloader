@@ -65,6 +65,14 @@ impl Interp {
         }
     }
 
+    /// 지금 보이는 값에 막대를 세운다(복사 단계 [취소] 뒤 '취소하는 중'). 진행 중인 보간을 멈추고 목표를
+    /// 보이는 값으로 내려, 이후 `set_actual`을 부르지 않는 한 막대와 퍼센트가 더 오르지 않는다.
+    /// 보이는 값은 줄지 않는다(뒤로 가지 않음, 결정 30)
+    pub fn freeze(&mut self) {
+        self.t0 = None;
+        self.from = self.shown;
+        self.target = self.shown;
+    }
     /// 시간을 나아가게 한다. 보간 중이면 true(타이머를 더 돌린다)
     pub fn step(&mut self, now: f64) -> bool {
         let Some(t0) = self.t0 else {
@@ -156,6 +164,23 @@ mod tests {
         assert_eq!(i.shown, frozen);
     }
 
+    #[test]
+    fn freeze_stops_mid_interp() {
+        // 보간 도중 취소: 그 자리에 서고, 시간이 흘러도 오르지 않는다(v19 리뷰 progress/copy-cancel/bar-advances-while-cancelling)
+        let p = plan();
+        let (mut i, mut now) = (Interp::default(), 0.0);
+        let a = actual(&p, "copy", 0.6, false, 0.0);
+        i.set_actual(a, false, now, true);
+        run(&mut i, &mut now, 0.1, a);
+        let at = i.shown;
+        assert!(at < a, "보간 도중");
+        i.freeze();
+        let pct = i.percent();
+        run(&mut i, &mut now, 5.0, at);
+        assert_eq!(i.shown, at);
+        assert_eq!(i.percent(), pct);
+        assert_eq!(i.target, at);
+    }
     #[test]
     fn never_backs_up() {
         let p = plan();

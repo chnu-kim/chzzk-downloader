@@ -226,6 +226,76 @@ test('아주 크게 320: 로그인 거부 화면의 단추는 패널 안에 있�
 
 // ── UI 개편 M11(DC-83·DC-84) ──
 
+// M11 리뷰 D2: 대기·확인 중 제목에 회전 표시가 붙어도 320(기본·크게·아주 크게)에서 제목이 낱말 가운데에서 끊기지 않고,
+// 회전 표시는 마지막 낱말 바로 뒤 같은 줄(홀로 다음 줄에 남지 않음)이며 줄 높이를 키우지 않고 패널 밖으로 나가지 않는다
+for (const kind of ['pending', 'checking'] as const)
+  for (const scale of ['default', 'large', 'x-large'] as const)
+    test(`320 ${scale} ${kind}: 제목은 낱말 사이에서만 감기고 회전 표시는 마지막 낱말 바로 뒤에 있다`, async ({ app }) => {
+      const { page } = app;
+      await page.setViewportSize({ width: 320, height: 640 });
+      await app.open({ auth: kind === 'pending' ? auth({ state: 'pending', pending: { expiresAt: Math.floor(Date.now() / 1000) + 590 } }) : auth({ state: 'checking' }) });
+      await page.evaluate((v) => (document.documentElement.dataset.textScale = v), scale);
+      await page.evaluate(() => document.fonts.ready);
+      // 마크업 모양에 기대지 않는다: 제목 머리 안의 회전 표시(확인 중은 300ms 지연 뒤 나타난다)
+      await expect(page.locator('.login .head svg.spinner')).toHaveCount(1);
+      const geo = await page.evaluate(() => {
+        const h = document.querySelector('#login-title') as HTMLElement;
+        // 제목 안 글자를 모두 글자 하나씩 잰다(글자 노드가 여럿이어도). 줄이 바뀌는 자리 앞 글자가 공백이 아니면 낱말 가운데에서 끊긴 것이다
+        const chars: { ch: string; rect: DOMRect }[] = [];
+        const walker = document.createTreeWalker(h, NodeFilter.SHOW_TEXT);
+        const r = document.createRange();
+        for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
+          const text = n.textContent ?? '';
+          for (let i = 0; i < text.length; i++) {
+            if (!text[i].trim() && !chars.length) continue;
+            r.setStart(n, i);
+            r.setEnd(n, i + 1);
+            chars.push({ ch: text[i], rect: r.getBoundingClientRect() });
+          }
+        }
+        while (chars.length && !chars[chars.length - 1].ch.trim()) chars.pop();
+        const all = chars.map((c) => c.ch).join('');
+        const midBreaks: string[] = [];
+        let lines = 1;
+        for (let i = 1; i < chars.length; i++) {
+          if (!chars[i].ch.trim() || chars[i].rect.top <= chars[i - 1].rect.top + 1) continue;
+          lines += 1;
+          if (chars[i - 1].ch.trim()) midBreaks.push(`${all.slice(0, i)} / ${all.slice(i)}`);
+        }
+        const last = chars[chars.length - 1].rect;
+        const el = document.querySelector('.login .head svg.spinner') as SVGElement;
+        const sp = el.getBoundingClientRect();
+        const panel = document.querySelector('.login .panel')!.getBoundingClientRect();
+        // 회전 표시의 높이만 0으로 한 제목 높이(폭은 그대로라 줄 감김이 같다): 회전 표시가 줄 높이를 키우지 않아야 한다
+        const withSp = h.getBoundingClientRect().height;
+        el.style.height = '0px';
+        const withoutSp = h.getBoundingClientRect().height;
+        el.style.height = '';
+        return {
+          withSp,
+          withoutSp,
+          midBreaks,
+          lines,
+          last: { top: last.top, bottom: last.bottom, right: last.right },
+          sp: { top: sp.top, bottom: sp.bottom, left: sp.left, right: sp.right },
+          panel: { left: panel.left, right: panel.right },
+        };
+      });
+      expect(geo.midBreaks).toEqual([]);
+      expect(geo.sp.right).toBeLessThanOrEqual(geo.panel.right + 0.5);
+      expect(geo.sp.left).toBeGreaterThanOrEqual(geo.panel.left - 0.5);
+      // 마지막 글자와 같은 줄(세로로 겹침)이고 그 글자 바로 오른쪽
+      expect(geo.sp.top).toBeLessThan(geo.last.bottom);
+      expect(geo.sp.bottom).toBeGreaterThan(geo.last.top);
+      expect(geo.sp.left).toBeGreaterThanOrEqual(geo.last.right - 1);
+      expect(geo.sp.left - geo.last.right).toBeLessThan(16);
+      // 세로 가운데가 그 글자 상자 가운데와 맞는다(줄 안 원자 인라인이 바탕선에 붙어 내려앉지 않게)
+      expect(Math.abs((geo.sp.top + geo.sp.bottom) / 2 - (geo.last.top + geo.last.bottom) / 2)).toBeLessThan(1.5);
+      expect(Math.abs(geo.withSp - geo.withoutSp)).toBeLessThan(0.5);
+      // 대기 아주 크게 320은 실제로 감기는 조건이다(감기지 않으면 시험이 아무것도 보지 않는다)
+      if (kind === 'pending' && scale === 'x-large') expect(geo.lines).toBeGreaterThan(1);
+    });
+
 test('T83.4: 90초가 지나 stuck 안내가 생겨도 [브라우저 다시 열기] 자리는 그대로이고, 안내 Notice 글자색은 --fg다', async ({ app }) => {
   const { page } = app;
   await page.clock.install();

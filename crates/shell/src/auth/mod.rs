@@ -39,7 +39,7 @@ pub use loopback::{
     is_usable_port, parse_request,
 };
 pub use service::{
-    AuthService, AuthStatus, BeginLogin, CrashSendOutcome, DelegationCheck, EditorsError,
+    AuthService, AuthStatus, BeginLogin, CrashSendOutcome, DelegationCheck, EditorsError, LoginEnd,
     LoginTicket, OfflineInfo, PendingInfo, Trigger,
 };
 pub use session::{LoadOutcome, SESSION_FILE, SessionStore, StoreError, StoredSession};

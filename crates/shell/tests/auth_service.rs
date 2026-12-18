@@ -122,6 +122,17 @@ impl Env {
         let st = self.svc.run_login_wait().await;
         (st, page.await.expect("결과 페이지 답장"))
     }
+
+    /// `redeem_with`와 같지만 `run_login_wait_end`로 브라우저 쪽 취소 신호까지 돌려준다
+    async fn redeem_end_with(
+        &self,
+        r: Result<RedeemResponse, ApiError>,
+    ) -> (LoginEnd, ReceiverPage) {
+        self.api.push_redeem(Reply::Now(r));
+        let page = self.grants.deliver(&grant_str());
+        let end = self.svc.run_login_wait_end().await;
+        (end, page.await.expect("결과 페이지 답장"))
+    }
 }
 
 fn is_redeem(c: &Call) -> bool {
@@ -1025,7 +1036,10 @@ async fn g6b_redeem_denied_reasons() {
 #[tokio::test(start_paused = true)]
 async fn g7_redeem_cancelled() {
     let e = pending_env().await;
-    let (s, page) = e.redeem_with(Ok(RedeemResponse::Cancelled)).await;
+    let (end, page) = e.redeem_end_with(Ok(RedeemResponse::Cancelled)).await;
+    // 끝 상태로는 앱 [취소]와 못 가르므로 취소 신호를 따로 준다(명령줄 `login`이 "그만뒀어요"를 고른다, M11 리뷰 D1)
+    assert!(end.browser_cancelled);
+    let s = end.status;
     assert_eq!((s.phase, s.reason), (AuthPhase::SignedOut, None));
     assert_ne!(s.phase, AuthPhase::Cancelled);
     assert_eq!(page, ReceiverPage::Cancelled);
@@ -1041,7 +1055,10 @@ async fn g7b_redeem_cancelled_offline_in_grace() {
     e.clock.set(t0() + h(71));
     e.refresh_fail_all();
     assert_eq!(e.svc.refresh().await.phase, AuthPhase::Pending);
-    let (s, page) = e.redeem_with(Ok(RedeemResponse::Cancelled)).await;
+    let (end, page) = e.redeem_end_with(Ok(RedeemResponse::Cancelled)).await;
+    // SignedIn으로 끝나도 취소다(명령줄이 "로그인했어요"로 알리면 안 된다, M11 리뷰 D1)
+    assert!(end.browser_cancelled);
+    let s = end.status;
     assert_eq!(s.phase, AuthPhase::SignedIn);
     assert_eq!(s.offline.unwrap().grace_until, t0() + h(72));
     assert_eq!(page, ReceiverPage::Cancelled);
@@ -1056,7 +1073,9 @@ async fn g7c_redeem_cancelled_held_not_offline() {
     e.start_ok();
     assert!(matches!(e.svc.begin_login().await, BeginLogin::Started(_)));
     assert!(e.svc.status().offline.is_none());
-    let (s, _) = e.redeem_with(Ok(RedeemResponse::Cancelled)).await;
+    let (end, _) = e.redeem_end_with(Ok(RedeemResponse::Cancelled)).await;
+    assert!(end.browser_cancelled);
+    let s = end.status;
     assert_eq!(
         (s.phase, s.reason),
         (AuthPhase::Expired, Some(AuthReason::GraceExpired))
@@ -1067,11 +1086,14 @@ async fn g7c_redeem_cancelled_held_not_offline() {
 #[tokio::test(start_paused = true)]
 async fn g8_redeem_failed() {
     let e = pending_env().await;
-    let (s, page) = e
-        .redeem_with(Ok(RedeemResponse::Failed {
+    let (end, page) = e
+        .redeem_end_with(Ok(RedeemResponse::Failed {
             code: "token".into(),
         }))
         .await;
+    // 취소가 아닌 끝은 취소 신호가 없다
+    assert!(!end.browser_cancelled);
+    let s = end.status;
     assert_eq!(
         (s.phase, s.reason),
         (AuthPhase::Error, Some(AuthReason::Server))

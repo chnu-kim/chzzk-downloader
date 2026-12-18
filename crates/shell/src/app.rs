@@ -91,6 +91,8 @@ pub enum LoginWait {
     Disabled,
     /// 로그인 주소를 브라우저로 열지 못해 로그인을 그만두었다
     OpenFailed,
+    /// 브라우저 결과 페이지의 [취소]로 끝났다(끝 상태는 앱 [취소]와 같아 상태로는 가를 수 없다, DC-84 ⑨)
+    Cancelled,
     /// 로그인이 끝난 상태(성공·거부·시간 초과·오류, 시작 실패 포함, 이미 로그인된 경우)
     Done(AuthStatusDto),
 }
@@ -706,7 +708,8 @@ impl App {
         };
         let waiter = {
             let a = auth.clone();
-            self.runtime.spawn(async move { a.run_login_wait().await })
+            self.runtime
+                .spawn(async move { a.run_login_wait_end().await })
         };
         if !open(ticket.login_url.expose()) {
             tracing::warn!(result = "open_failed", "로그인 주소를 브라우저로 열지 못함");
@@ -715,7 +718,8 @@ impl App {
             return LoginWait::OpenFailed;
         }
         match waiter.await {
-            Ok(st) => LoginWait::Done(AuthStatusDto::from_status(&st)),
+            Ok(end) if end.browser_cancelled => LoginWait::Cancelled,
+            Ok(end) => LoginWait::Done(AuthStatusDto::from_status(&end.status)),
             // 대기 태스크가 패닉했다: 현재 상태를 돌려준다(취소로 닫힌 경우도 같다)
             Err(_) => LoginWait::Done(AuthStatusDto::from_status(&auth.status())),
         }

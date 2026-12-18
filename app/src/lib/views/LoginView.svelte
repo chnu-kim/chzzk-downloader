@@ -25,6 +25,8 @@
   const status = $derived(auth.status);
   const screen = $derived(status ? loginScreen(status, now) : null);
   const pending = $derived(status?.state === 'pending' ? status.pending : null);
+  // 회전 표시가 붙는 제목(대기·확인 중)은 마지막 낱말과 회전 표시를 한 덩어리로 감는다(회전 표시만 홀로 다음 줄에 남지 않게, M11 리뷰 D2)
+  const titleCut = $derived(screen ? screen.title.lastIndexOf(' ') + 1 : 0);
   /**
    * 처음 로그인하는 화면(signedOut): 비공식 고지·동의 문구·처리방침 링크가 함께 보인다(C2·C7).
    * 브라우저 쪽 취소(cancelled)도 같은 첫 화면이다(DC-84 ⑨)
@@ -100,12 +102,18 @@
       <div class="head">
         <h2 id="login-title" class="title" tabindex="-1" data-focus-container data-view-heading>
           {#if screen.problem}<span class="alert"><Icon name="circle-x" /></span>{/if}
-          {screen.title}
+          <!-- 제목 글자가 상태를 말한다(Spinner는 글자가 없다, aria-hidden). 회전은 SPINNER_STOP_MS 뒤 멈추고 호가 남는다(DC-83 83-1·DC-84 ⑩).
+               대기는 지연 없이, 새 대기(기한이 바뀜)면 다시 돈다. 확인 중은 300ms 지연 뒤(patterns.md §2.2).
+               회전 표시는 제목 글자 줄 안의 마지막 낱말 바로 뒤에 붙여 함께 감는다: 제목 옆 칸을 따로 잡으면 아주 크게 320에서
+               제목 칸이 낱말보다 좁아져 "브라우저에 / 서"처럼 낱말 가운데가 끊긴다(M11 리뷰 D2) -->
+          <span class="title-text"
+            >{screen.title.slice(0, titleCut)}<span class={['title-tail', (screen.kind === 'pending' || screen.kind === 'checking') && 'keep']}
+              >{screen.title.slice(titleCut)}{#if screen.kind === 'checking' && checkingLoader.visible}<span class="spin"><Spinner stopAfterMs={SPINNER_STOP_MS} /></span>{/if}{#if screen.kind === 'pending' && pending}{#key pending.expiresAt}<span class="spin"><Spinner
+                  stopAfterMs={SPINNER_STOP_MS}
+                /></span>{/key}{/if}</span
+            ></span
+          >
         </h2>
-        <!-- 옆의 제목 글자가 상태를 말한다(Spinner는 글자가 없다). 회전은 SPINNER_STOP_MS 뒤 멈추고 호가 남는다(DC-83 83-1·DC-84 ⑩).
-             대기는 지연 없이, 새 대기(기한이 바뀜)면 다시 돈다. 확인 중은 300ms 지연 뒤(patterns.md §2.2) -->
-        {#if screen.kind === 'checking' && checkingLoader.visible}<Spinner stopAfterMs={SPINNER_STOP_MS} />{/if}
-        {#if screen.kind === 'pending' && pending}{#key pending.expiresAt}<Spinner stopAfterMs={SPINNER_STOP_MS} />{/key}{/if}
       </div>
 
       {#if screen.kind === 'pending' && pending}
@@ -232,6 +240,22 @@
     font-size: var(--text-display);
     line-height: var(--leading-display);
     font-weight: var(--weight-strong);
+  }
+  .title-text {
+    min-width: 0;
+  }
+  /* 회전 표시는 글자 줄 안의 원자 인라인이다: 마지막 낱말과 한 덩어리(줄바꿈 없음)로 감겨 홀로 다음 줄에 남지 않는다 */
+  .title-tail.keep {
+    white-space: nowrap;
+  }
+  /* 회전 표시를 감싼 칸(:global 없이 자리를 잡는다, design-lint DS3). inline-flex의 바탕선은 회전 표시 아래 변이다 */
+  .spin {
+    display: inline-flex;
+    /* 회전 표시 가운데를 글자 바탕선 위 0.43em에: 한글 글자 상자 가운데와 맞는다(실측 ±0.2px, 기본·크게·아주 크게) */
+    vertical-align: calc(0.43em - var(--icon-md) / 2);
+    margin-inline-start: var(--space-8);
+    /* 위아래 음수 여백으로 여백 상자 높이를 0으로: 회전 표시가 글자 줄 높이를 키우지 않는다(확인 중 300ms 뒤 나타날 때 아래 내용이 밀리지 않게) */
+    margin-block: calc(var(--icon-md) / -2);
   }
   .alert {
     display: inline-flex;

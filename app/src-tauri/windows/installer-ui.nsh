@@ -1169,6 +1169,15 @@ Var CUI_PJnl      ; 파일 교체 기록: 빈 값 = 아직 아무것도 쓰지 �
       StrCpy $CUI_Shortcut 1
     ${Else}
       StrCpy $CUI_Shortcut 0
+      ; 옛 MSI(perMachine)는 바로 가기를 공용 바탕 화면에 만든다. 이전이면 그것도 '지금 바로 가기'로 본다
+      ; (실물 MSI 이전 검증 MSI-1, findings 5판: 사용자 바탕 화면만 보아 이전 뒤 바로 가기가 사라졌다)
+      ${If} $WixMode = 1
+        SetShellVarContext all
+        ${If} ${FileExists} "$DESKTOP\${PRODUCTNAME}.lnk"
+          StrCpy $CUI_Shortcut 1
+        ${EndIf}
+        SetShellVarContext current
+      ${EndIf}
     ${EndIf}
     ${If} $NoShortcutMode = 1
       StrCpy $CUI_Shortcut 0

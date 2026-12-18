@@ -5928,6 +5928,35 @@ mod tests {
         assert_eq!(f.todo, "cuiDoNoWritePassive");
     }
 
+    /// 옛 MSI 이전(WixMode)이면 첫 화면 바탕 화면 확인란은 공용 바탕 화면(perMachine MSI가 만든 곳)의 바로 가기도
+    /// '지금 있음'으로 본다(결정 25, 실물 MSI 이전 검증 MSI-1). 확인 뒤 셸 컨텍스트는 사용자로 되돌린다.
+    #[test]
+    fn wix_migration_sees_common_desktop_shortcut() {
+        let nsh =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../installer-ui.nsh"))
+                .expect("installer-ui.nsh");
+        let start = nsh
+            .find("; 바탕 화면 바로 가기(결정 25)")
+            .expect("결정 25 블록");
+        let end = start + nsh[start..].find("StrCpy $CUI_ScInit").expect("ScInit");
+        let block = &nsh[start..end];
+        let wix = block.find("${If} $WixMode = 1").expect("WixMode 갈래");
+        let all = block[wix..]
+            .find("SetShellVarContext all")
+            .expect("공용 컨텍스트")
+            + wix;
+        let check = block[all..]
+            .find("${FileExists} \"$DESKTOP\\${PRODUCTNAME}.lnk\"")
+            .expect("공용 바탕 화면 확인")
+            + all;
+        let back = block[check..]
+            .find("SetShellVarContext current")
+            .expect("사용자 컨텍스트로 되돌림");
+        assert!(back > 0);
+        // 지운 바로 가기를 되살리지 않음: 확인란을 켜는 곳은 파일이 있을 때뿐
+        assert_eq!(block.matches("StrCpy $CUI_Shortcut 1").count(), 2);
+    }
+
     /// 대체 경로(플러그인을 못 쓸 때) installer-ui.nsh의 실패 표(CUI.PlainFailure·un.CUI.PlainFailure·CUI.PlainExit)가
     /// 이 표(failure_for)와 같은 원인·기본 단추·종료 코드를 고르는지(v14 리뷰 plain/failed/cause-state-actions: 한쪽만 고치지 않는다)
     #[test]

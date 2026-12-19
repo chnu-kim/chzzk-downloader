@@ -6,7 +6,6 @@ import { rangeChip } from './receive';
 import { ERROR_CODES, errorCopy, type ErrorContext } from './copy/errors';
 import { COMPLETED_FOLD_AT, RECOVERY_SILENT_MS, STALE_DAYS } from './timing';
 import { err, hlsProg, job, liveProg, prog, signedInAs } from '../test/jobFixtures';
-import { formatFileSize } from './format/bytes';
 import {
   FOLD_PREVIEW_COUNT,
   actionGroups,
@@ -1676,14 +1675,21 @@ describe('대화상자 받은 양 글자 = 행 글자(DC-68 R68-1)', () => {
     for (const c of cases)
       it(`${c.name} × ${base} 진법`, () => {
         const text = receivedSizeText(c.job, c.p, base, c.calibrating);
-        expect(row(c.rowAs ?? c.job, c.p, base, c.calibrating)).toContain(text);
+        // 부분 문자열이 아니라 한 조각으로 같아야 한다('2.4GB'가 '12.4GB' 안에서 맞지 않게, M18 리뷰 D7)
+        const esc = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        expect(row(c.rowAs ?? c.job, c.p, base, c.calibrating)).toMatch(new RegExp(`(?:^|[\\s/·])${esc}(?:$|[\\s/·])`));
       });
 
-  it('실패 행(받은 양이 보이는 멈춘 지 30일 본문)도 같은 함수', () => {
-    for (const base of [1000, 1024] as const) {
-      const j = job(1, { status: 'failed', partialBytes: 2_652_143_616 });
-      expect(receivedSizeText(j, null, base)).toBe(formatFileSize(2_652_143_616, base));
-    }
+  // 실패 행에서 받은 양이 보이는 곳은 멈춘 지 30일 본문 줄(bodyLine)이다: 그 줄 글자를 대화상자 함수로 다시 만들어 통째로 같아야 한다.
+  // 12.x 값으로 2.x 부분 문자열 우연 맞음도 막는다(M18 리뷰 D7)
+  it('실패 행(받은 양이 보이는 멈춘 지 30일 본문 줄) × 진법 둘: 행 글자 = 대화상자 글자', () => {
+    const NOW = 2_000_000_000_000;
+    for (const base of [1000, 1024] as const)
+      for (const bytes of [2_652_143_616, 12_652_143_616, 1023 * 1024]) {
+        const j = job(1, { status: 'failed', partialBytes: bytes, error: err('network'), stoppedAt: NOW / 1000 - 40 * 86400 });
+        const line = bodyLine(j, null, { now: NOW, base });
+        expect(line).toBe(t('job.stale.body', { days: 40, size: receivedSizeText(j, null, base) }));
+      }
   });
 
   it('DF-72: 받는 중 VOD의 본문은 행과 같은 2.4GB(대화상자만 2.47GB가 아니다)', () => {

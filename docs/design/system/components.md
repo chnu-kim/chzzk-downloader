@@ -379,7 +379,7 @@ type DialogProps = {
   secondary?: DialogAction & { tone?: 'neutral' | 'danger' };   // 왼쪽 · 실행 쪽. danger면 버튼 줄 왼쪽 끝(margin-inline-end: auto), neutral이면 primary 옆
   onclose: () => void;                                    // Esc·[×] 없음·바깥 닫기 없음. 어떤 action도 부르지 않고 닫기만 한다. 결과는 primary와 같다
   opener?: 'user' | 'app';                                // 연 쪽(DIALOG_OPENER). app이면 첫 포커스 링을 표식으로 강제한다(접근성 문단)
-  describe?: 1 | 2;                                       // aria-describedby로 이을 본문 첫 블록 수(기본 1 = 첫 문단, D7은 2 = 이름 블록 + 문단, ADR-0093)
+  describe?: 1 | 2;                                       // aria-describedby로 이을 본문 첫 블록 수(기본 1 = 첫 문단, D7은 2 = 이름 블록 + 문단; ADR-0093)
   children?: Snippet;                                     // 본문. 첫 블록(들)은 질문·결과 문장 문단이고 목록·확인란·펼침·링크를 품지 않는다. 본문 없는 확인 대화상자는 만들지 않는다
 };
 ```
@@ -391,14 +391,14 @@ type DialogProps = {
 
 **치수**: 폭 `--dialog-w` 440, `max-width: calc(100% - 2 * var(--edge))`, `max-height: calc(100% - 2 * var(--edge))`(넘치면 본문만 스크롤, 제목·버튼 줄은 고정 — Windows 텍스트 225%의 CSS 231px 높이에서도 버튼이 보인다), 패딩 `--space-20`, 제목→본문 `--space-12`, 본문→버튼 `--space-20`, 버튼 gap `--gap-sibling`, 버튼 줄 `justify-content: flex-end; flex-wrap: wrap`(x-large에서 두 버튼이 한 줄에 안 들어가면 다음 줄, 라벨 안 줄바꿈은 없음). 제목 안 외부 문자열은 `clipGraphemes(NOTIFY_TITLE_MAX_GRAPHEMES)`로 자르고 원문은 본문 첫 줄에 둔다(`content.md` §13).
 
-**접근성**: 열리면 **늘** `primary`에 프로그램 포커스. 첫 포커스 링은 연 쪽을 따른다(DC-09 09.4): 사람이 연 것(`opener="user"`, 기본)은 `:focus-visible` 휴리스틱에 맡겨 포인터로 열면 링이 안 보이고 키보드로 열면 보인다(`A-VIS-26`). 앱이 스스로 연 것(`opener="app"`: D1 창 닫기 요청, 뒤에 D9. D3 이전 설정은 대화상자가 아니다, ADR-0095)은 휴리스틱에 기대지 않고 첫 포커스 요소에 표식 `data-focus-ring`을 달아 링을 그리고(`app.css` `[data-focus-ring]:focus`, 포커스가 떠나면 뗀다), 어휘는 `vocab.ts` `DIALOG_OPENER`. Tab 가둠(`focus.ts` 하나), 닫으면 연 요소로 복귀, scrim 클릭으로 닫지 않는다(brief §6.7-2, `A-DRIFT-K15`), 모달 둘 겹침 금지(런타임 assert + `frontend`, 뒤에 온 요청은 대기열). Esc keydown은 `isComposing || keyCode === 229`면 무시(`G-IME-R4`). `aria-labelledby` 제목, `aria-describedby`는 본문이 있을 때만.
+**접근성**: 열리면 **늘** `primary`에 프로그램 포커스. 첫 포커스 링은 연 쪽을 따른다(DC-09 09.4): 사람이 연 것(`opener="user"`, 기본)은 `:focus-visible` 휴리스틱에 맡겨 포인터로 열면 링이 안 보이고 키보드로 열면 보인다(`A-VIS-26`). 앱이 스스로 연 것(`opener="app"`: D1 창 닫기 요청, 뒤에 D9. D3 이전 설정은 대화상자가 아니다; ADR-0095)은 휴리스틱에 기대지 않고 첫 포커스 요소에 표식 `data-focus-ring`을 달아 링을 그리고(`app.css` `[data-focus-ring]:focus`, 포커스가 떠나면 뗀다), 어휘는 `vocab.ts` `DIALOG_OPENER`. Tab 가둠(`focus.ts` 하나), 닫으면 연 요소로 복귀, scrim 클릭으로 닫지 않는다(brief §6.7-2, `A-DRIFT-K15`), 모달 둘 겹침 금지(런타임 assert + `frontend`, 뒤에 온 요청은 대기열). Esc keydown은 `isComposing || keyCode === 229`면 무시(`G-IME-R4`). `aria-labelledby` 제목, `aria-describedby`는 본문이 있을 때만.
 
 **모달 층(D67, RE-3)**: body 직속 이동·나머지 inert·연 요소로 포커스 복귀는 공용 `ui/modalLayer.ts`가 한다(구간 편집 화면 §2.33 Sheet도 같은 것을 쓴다). 열린 층의 스택을 갖고 층이 붙거나 떨어질 때마다 "맨 위 층 말고 body의 모든 자식은 inert"를 처음부터 다시 계산하므로 층이 생긴 역순으로 닫히지 않아도 앱이 inert로 남지 않는다(층이 붙기 전부터 있던 inert는 기억해 되돌린다). 길게 누른 Esc(`e.repeat`)는 `preventDefault`·`stopPropagation`만 하고 닫지 않는다(한 층만 닫는다, RE16).
 
 Worker: 없다. 되돌릴 수 없는 동작은 확인 페이지(README D54, web.md §7.3: 왼쪽 빨간 글자 폼 버튼, 오른쪽 링크. 웹에는 Enter 기본 버튼이 없어 채움이 없다).
 ### 2.11 ConfirmDialog
 
-Dialog + `body: string`(해요체 1~2문장, 마침표 있음, `<p>` 하나로 그려 설명이 이 문단을 가리킨다). 제목은 질문 한 문장이다. 길이 상한이 없는 대상 이름(작업 제목·파일 이름)은 제목에 넣지 않고 `target`으로 받아 본문 첫 블록(자르지 않고 `overflow-wrap: anywhere`로 감김, 아래 문단과 `--space-8`)에 두며 설명은 이 두 블록이다(D2·D8 "받기를 취소할까요?" + 작업 제목, D7은 ConfirmDialog가 아니라 Dialog `describe=2`, UI 개편 DC-70·ADR-0094), 버튼은 결과 동사다(`G-INTER-CF2`·`G-INTER-CF3`, README D46). 되돌릴 수 있는 동작에는 쓰지 않고 즉시 실행 + 토스트 [되돌리기]로 처리한다(`patterns.md` §4 판단표: 완료 항목 지우기·설정·대기 취소는 확인 없음; `.part`가 있는 취소·덮어쓰기·창 닫기·업데이트 재시작·로그아웃·이전 설정 가져오기는 대화상자). 강제: `design-copy` DC5(제목 끝 `?`, 버튼 라벨에 "예/아니오/확인" 금지), `R6`.
+Dialog + `body: string`(해요체 1~2문장, 마침표 있음, `<p>` 하나로 그려 설명이 이 문단을 가리킨다). 제목은 질문 한 문장이다. 길이 상한이 없는 대상 이름(작업 제목·파일 이름)은 제목에 넣지 않고 `target`으로 받아 본문 첫 블록(자르지 않고 `overflow-wrap: anywhere`로 감김, 아래 문단과 `--space-8`)에 두며 설명은 이 두 블록이다(D2·D8 "받기를 취소할까요?" + 작업 제목, D7은 ConfirmDialog가 아니라 Dialog `describe=2`; UI 개편 DC-70·ADR-0094), 버튼은 결과 동사다(`G-INTER-CF2`·`G-INTER-CF3`, README D46). 되돌릴 수 있는 동작에는 쓰지 않고 즉시 실행 + 토스트 [되돌리기]로 처리한다(`patterns.md` §4 판단표: 완료 항목 지우기·설정·대기 취소는 확인 없음; `.part`가 있는 취소·덮어쓰기·창 닫기·업데이트 재시작·로그아웃·이전 설정 가져오기는 대화상자). 강제: `design-copy` DC5(제목 끝 `?`, 버튼 라벨에 "예/아니오/확인" 금지), `R6`.
 
 ```ts
 type ConfirmDialogProps = Omit<DialogProps, 'children' | 'describe'> & {

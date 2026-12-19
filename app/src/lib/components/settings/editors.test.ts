@@ -58,7 +58,7 @@ const makeButton = () => screen.getByRole('button', { name: t('editors.invite.ma
 /** 행의 [편집자 그만두기] → 확인 대화상자(DC-54)의 실행 단추 */
 async function leaveVia(user: ReturnType<typeof userEvent.setup>, name: string) {
   await user.click(screen.getByRole('button', { name: t('a11y.leaveDelegation', { name }) }));
-  const d = await screen.findByRole('alertdialog', { name: t('dialog.leave.title', { name }) });
+  const d = await screen.findByRole('alertdialog', { name: t('dialog.leave.title') });
   await user.click(within(d).getByRole('button', { name: t('delegated.leave') }));
 }
 const helpOf = (el: HTMLElement) => el.getAttribute('aria-describedby');
@@ -203,8 +203,11 @@ describe('빼기·그만두기', () => {
     const user = userEvent.setup();
     const rowBtn = screen.getByRole('button', { name: t('a11y.leaveDelegation', { name: '맡긴 채널' }) });
     await user.click(rowBtn);
-    const d = await screen.findByRole('alertdialog', { name: t('dialog.leave.title', { name: '맡긴 채널' }) });
-    expect(d).toHaveAccessibleDescription(t('dialog.leave.body'));
+    const d = await screen.findByRole('alertdialog', { name: t('dialog.leave.title') });
+    // 채널 이름은 제목이 아니라 본문 첫 블록(길이 상한 없는 대상 이름, DC-70 70.2 일반 규칙): 설명 = 이름 블록 + 결과 문장
+    expect(d.querySelector('h2')?.textContent).not.toContain('맡긴 채널');
+    expect(d.querySelector('.dialog-body > :first-child')?.textContent).toBe('맡긴 채널');
+    expect(d).toHaveAccessibleDescription(`맡긴 채널 ${t('dialog.leave.body')}`);
     const keep = within(d).getByRole('button', { name: t('dialog.leave.keep') });
     const go = within(d).getByRole('button', { name: t('delegated.leave') });
     // 안전 쪽 = 오른쪽 끝 채움(primary)·첫 포커스, 실행 = 왼쪽 secondary danger

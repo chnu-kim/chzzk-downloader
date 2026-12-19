@@ -160,7 +160,7 @@ fn os_base_and_constants() {
     assert_eq!(size_base_of(OsDto::Macos), SizeBase::Decimal);
     assert_eq!(size_base_of(OsDto::Linux), SizeBase::Decimal);
     assert_eq!(UNIT_GAP, "");
-    // DC-68 (3): Windows는 탐색기식 두 단계 자르기(ADR-0083)
+    // DC-68 (3): Windows는 탐색기식 두 단계 자르기(ADR-0006 개정 2026-12-19)
     assert_eq!(WINDOWS_ROUNDING, Rounding::TwoStepFloor);
 }
 

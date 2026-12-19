@@ -128,3 +128,17 @@
   grid-column: 2;
   grid-row: 1;
 }
+
+/* 대화상자 제목 크기(개정 19, T70.3 h2 ≤ 2줄): 글자 크기가 아주 크게이고 대화상자 내용 폭이 제목 글자 16자를 한 줄에 못 담으면
+   (16 × 아주 크게 --text-title 30px = 480px. 컨테이너 쿼리 조건에는 var()를 쓸 수 없어 값으로 적는다, 토큰이 바뀌면 같이 고친다)
+   h2를 본문 크기로 내린다. 굵기(--weight-strong)·자리(맨 위)·여백은 그대로라 위계가 남는다. 모든 대화상자에 같은 규칙.
+   뷰포트가 아니라 대화상자 폭이라 600 분기 두 블록과 따로다(DL13 짝 검사에서 빠진다) */
+.dialog {
+  container: dialog / inline-size;
+}
+@container dialog (width < 480px) {
+  :root[data-text-scale="x-large"] .dialog > h2 {
+    font-size: var(--text-body);
+    line-height: var(--leading-body);
+  }
+}

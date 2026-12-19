@@ -1,5 +1,5 @@
 {
-  "$comment": "손으로 계산한 기대값. TS(app/src/lib/format/format.test.ts)와 Rust(crates/shell/tests/format_golden.rs)가 같은 파일을 읽는다. 유효숫자 3자리, 1000·1024 진법. 표시 정수부 ≤ 999(1000 이상이면 다음 단위, 1024 진법 1000~1023은 0.xx). 1000 진법 반올림, 1024 진법(Windows) 탐색기식 두 단계 자르기 floor(floor(v / base^(k-1)) × 10^d / base) (DC-68, ADR-0083).",
+  "$comment": "손으로 계산한 기대값. TS(app/src/lib/format/format.test.ts)와 Rust(crates/shell/tests/format_golden.rs)가 같은 파일을 읽는다. 유효숫자 3자리, 1000·1024 진법. 표시 정수부 ≤ 999(1000 이상이면 다음 단위, 1024 진법 1000~1023은 0.xx). 1000 진법 반올림, 1024 진법(Windows) 탐색기식 두 단계 자르기 floor(floor(v / base^(k-1)) × 10^d / base) (DC-68, ADR-0006 개정 2026-12-19).",
   "fn": "formatFileSize",
   "cases": [
     {"name": "0바이트", "args": [0, 1000], "out": "0B"},

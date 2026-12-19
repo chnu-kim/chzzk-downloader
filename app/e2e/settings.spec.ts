@@ -271,6 +271,27 @@ test('예전 설정 알림: 설정 왕복 뒤에도 그대로 → [가져오기]
   await expect(page.locator('.legacy-notice')).toHaveCount(0);
 });
 
+// M18 리뷰 D4: 홈 알림을 두고 설정에서 폴더를 골라 가져오면 그것이 답이다. 돌아오면 알림이 없고 새로고침 뒤에도 없다
+test('예전 설정 알림: 설정에서 폴더를 골라 가져오면 홈으로 돌아와도 알림이 없다', async ({ app }) => {
+  const { page } = app;
+  await app.open({
+    info: { legacyCandidate: LEGACY },
+    pickFolder: '/e2e/legacy-picked',
+    legacyImport: { recentCount: 1, hasCookies: false, warnings: [] },
+  });
+  await expect(page.locator('.legacy-notice')).toHaveCount(1);
+  await page.getByRole('button', { name: t('header.settings') }).click();
+  await page.getByRole('button', { name: t('settings.legacy.pick') }).click();
+  await expect(page.locator('.notice-toast')).toContainText(t('legacy.done'));
+  await expect.poll(() => app.args('import_legacy')).toEqual([{ dir: '/e2e/legacy-picked' }]);
+  await page.getByRole('button', { name: t('header.back') }).click();
+  await expect(page.getByLabel(t('url.label'))).toBeVisible();
+  await expect(page.locator('.legacy-notice')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByLabel(t('url.label'))).toBeVisible();
+  await expect(page.locator('.legacy-notice')).toHaveCount(0);
+});
+
 test('파일 이름 규칙: 기본 문자열 · 예시 · 저장 때만 오류 · 저장 · 기본값으로 · 카드 제안 이름', async ({ app }) => {
   const { page } = app;
   const r = resolved();

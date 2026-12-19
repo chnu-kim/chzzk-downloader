@@ -230,6 +230,11 @@ test('DL13: layout.css의 두 블록 선언이 같아야 한다', () => {
   const bad = '@media (max-width: 599px) { .a { top: var(--a) } }\n:root[data-text-scale="x-large"] .a { top: var(--b) }';
   assert.deepEqual(got('app/src/styles/layout.css', ok), []);
   assert.deepEqual(got('app/src/styles/layout.css', bad), ['DL13 layout.css 두 블록이 다르다: .a']);
+  // 컨테이너 쿼리 안의 아주 크게 규칙은 짝을 요구하지 않는다(요소 폭 조건, 대화상자 제목 크기). 밖에 두면 여전히 짝이 필요하다
+  const inContainer = '@container dialog (width < 480px) { :root[data-text-scale="x-large"] .d > h2 { font-size: var(--text-body) } }';
+  assert.deepEqual(got('app/src/styles/layout.css', inContainer), []);
+  const bare = ':root[data-text-scale="x-large"] .d > h2 { font-size: var(--text-body) }';
+  assert.deepEqual(got('app/src/styles/layout.css', bare), ['DL13 layout.css 두 블록이 다르다: .d > h2']);
 });
 
 test('DL14: border·outline 선 굵기는 0·1px·2px만', () => {

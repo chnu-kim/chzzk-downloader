@@ -329,7 +329,7 @@ export const ko = {
   'dialog.logout.body.relogin': '다시 쓰려면 치지직으로 다시 로그인해야 해요.',
   'dialog.logout.confirm': '로그아웃',
   'dialog.logout.keep': '로그인 유지',
-  'dialog.leave.title': '‘{name}’ 채널의 편집자를 그만둘까요?',
+  'dialog.leave.title': '이 채널의 편집자를 그만둘까요?',
   'dialog.leave.body': '그만두면 이 채널의 영상을 다운로드할 수 없어요. 다시 편집자가 되려면 채널 주인에게 새 초대 주소를 받아야 해요.',
   'dialog.leave.keep': '편집자 유지',
   'dialog.update.title': '업데이트하고 다시 시작할까요?',

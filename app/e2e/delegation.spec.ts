@@ -235,7 +235,7 @@ test('T54.4 편집자 그만두기 확인: Enter·Esc 뒤 호출 0, 막 누름 �
   });
   await openSettings(page);
   const rowBtn = page.getByRole('button', { name: t('a11y.leaveDelegation', { name: '맡긴 채널' }) });
-  const dialog = page.getByRole('alertdialog', { name: t('dialog.leave.title', { name: '맡긴 채널' }) });
+  const dialog = page.getByRole('alertdialog', { name: t('dialog.leave.title') });
   await rowBtn.click();
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('button', { name: t('dialog.leave.keep') })).toBeFocused();

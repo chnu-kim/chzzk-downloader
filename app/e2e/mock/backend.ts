@@ -23,6 +23,7 @@ import type {
   FileNameTemplatePreview,
   JobDto,
   JobEvent,
+  LegacyImportDto,
   LiveEndDto,
   OnExisting,
   Os,
@@ -179,6 +180,11 @@ export type Scenario = {
   outputs?: Record<string, Partial<OutputCheck>>;
   /** pick_folder(폴더 선택 창)가 돌려줄 값. 없으면 `null`(창 취소). 시험 중에는 `setPickFolder`로 바꾼다(f5) */
   pickFolder?: string | null;
+  /**
+   * 설정에서 고른 폴더(import_legacy dir ≠ null)로 가져올 때의 결과. 없으면 "찾지 못함"(null). 셸처럼 성공하면 후보·답 표식을 지운다
+   * (services.rs import_legacy 끝, M18 리뷰 D4)
+   */
+  legacyImport?: LegacyImportDto;
   /**
    * 작업 id → 최종 파일 상태(open_output·reveal_output 흉내, UI 개편 DC-55 (4)). 없는 id는 파일이 있다.
    * gone = 파일만 없음(폴더는 있다), folderGone = 폴더까지 없음. 시험 중에는 `setFile`로 바꾼다
@@ -564,9 +570,15 @@ export function install(scenario: Scenario = {}): E2EController {
       (settings = { ...settings, naverCookiesSaved: true, useNaverCookies: settings.naverCookiesSaved ? settings.useNaverCookies : true }),
     clear_naver_cookies: () => (settings = { ...settings, naverCookiesSaved: false, useNaverCookies: false }),
     // 셸 흉내: 후보 폴더(dir = null)로 가져오면 결과와 상관없이 답이다(DC-71 71.1). 가짜 백엔드는 늘 "찾지 못함"
+    // 고른 폴더는 성공했을 때만 후보·표식을 지운다(`scenario.legacyImport`)
     import_legacy: (a) => {
-      if (a.dir == null) answerLegacy();
-      return null;
+      if (a.dir == null) {
+        answerLegacy();
+        return null;
+      }
+      if (!scenario.legacyImport) return null;
+      answerLegacy();
+      return scenario.legacyImport;
     },
     answer_legacy: () => {
       answerLegacy();

@@ -553,7 +553,7 @@ export const EXTRA_SCENES: VScene[] = [
       await openSettings(app);
       await btn(app.page, t('a11y.leaveDelegation', { name: '맡긴 채널' })).click();
     },
-    ready: (p) => p.getByRole('alertdialog', { name: t('dialog.leave.title', { name: '맡긴 채널' }) }),
+    ready: (p) => p.getByRole('alertdialog', { name: t('dialog.leave.title') }),
   },
   {
     id: '홈 빈 상태 → 불러오는 중(상태 칸 밀림)',

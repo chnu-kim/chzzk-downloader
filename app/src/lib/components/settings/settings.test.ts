@@ -846,6 +846,39 @@ describe('예전 설정 가져오기 알림(홈, DC-71)', () => {
     expect(notice()).not.toBeNull();
     expect(say.mock.calls.filter((c) => c[0] === t('dialog.legacy.title'))).toHaveLength(1);
   });
+
+  // M18 리뷰 D4: 설정에서 폴더를 골라 가져오면 셸이 후보·표식을 지운다(services.rs import_legacy). 홈 알림도 답한 것으로 사라져야
+  // 알림 [가져오기]가 '찾지 못했어요'를 내지 않는다(71.1 "답하기 전이면 같은 자리 1개")
+  it('설정에서 폴더를 골라 가져오기에 성공하면 홈 알림이 사라진다(왕복 뒤 다시 그려도 0)', async () => {
+    settings.info = { ...info, legacyCandidate: cand() };
+    const home = render(LegacyNotice);
+    expect(notice()).not.toBeNull();
+    home.unmount();
+    vi.mocked(api.pickFolder).mockResolvedValue('D:\\tools\\chzzk');
+    vi.mocked(api.importLegacy).mockResolvedValue({ recentCount: 2, hasCookies: false, warnings: [] });
+    const user = userEvent.setup();
+    const view = render(SettingsView);
+    await user.click(screen.getByRole('button', { name: t('settings.legacy.pick') }));
+    await waitFor(() => expect(toasts.items.map((x) => x.message)).toEqual([t('legacy.done')]));
+    view.unmount();
+    render(LegacyNotice);
+    expect(notice()).toBeNull();
+    expect(settings.legacyCandidate).toBeNull();
+    expect(api.importLegacy).toHaveBeenCalledTimes(1);
+  });
+
+  it('설정에서 고른 폴더에 예전 설정이 없으면 홈 알림은 그대로 남는다(답이 아니다)', async () => {
+    settings.info = { ...info, legacyCandidate: cand() };
+    vi.mocked(api.pickFolder).mockResolvedValue('/empty');
+    vi.mocked(api.importLegacy).mockResolvedValue(null);
+    const user = userEvent.setup();
+    const view = render(SettingsView);
+    await user.click(screen.getByRole('button', { name: t('settings.legacy.pick') }));
+    await waitFor(() => expect(toasts.items.map((x) => x.message)).toEqual([t('legacy.notFound')]));
+    view.unmount();
+    render(LegacyNotice);
+    expect(notice()).not.toBeNull();
+  });
 });
 
 describe('설정: 파일 이름 규칙', () => {

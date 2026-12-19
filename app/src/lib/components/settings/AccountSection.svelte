@@ -361,7 +361,8 @@
   </SettingsSection>
   <ConfirmDialog
     open={leaveAsk !== null}
-    title={t('dialog.leave.title', { name: shownName(leaveShown?.channelName ?? '') })}
+    title={t('dialog.leave.title')}
+    target={cleanDisplayText(leaveShown?.channelName ?? '')}
     body={t('dialog.leave.body')}
     onclose={() => (leaveAsk = null)}
     returnFocus={() => makeBtn?.focus()}

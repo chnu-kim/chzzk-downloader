@@ -2562,7 +2562,7 @@ export function installHelpers2(): void {
         nr++;
         const stop = [...row.querySelectorAll('[data-action="stop"]')].find((b) => shown(b));
         const cancel = row.querySelector('[data-action="cancel"]');
-        if (!stop || stop.closest('[role="menu"]')) push('row', 'live-stop-order', row, '받는 중 생방송 행에 보이는 [녹화 마치기]가 없음(⋯ 밖이어야)', '—');
+        if (!stop || stop.closest('[role="menu"]')) push('row', 'live-stop-order', row, '녹화 중 생방송 행에 보이는 [녹화 마치기]가 없음(⋯ 밖이어야)', '—');
         else if (cancel) {
           const sr = stop.getBoundingClientRect();
           const cr = cancel.getBoundingClientRect();
@@ -2576,7 +2576,7 @@ export function installHelpers2(): void {
         nr++;
         const open = row.querySelector('[data-action="openFile"]');
         const ow = row.querySelector('[data-action="overwrite"]');
-        if (!open || !ow || open.closest('.fit-row') !== ow.closest('.fit-row')) push('row', 'open-overwrite-line', row, '건너뜀 행 [열기]·[덮어쓰고 받기…]가 같은 동작 묶음에 없음', '—');
+        if (!open || !ow || open.closest('.fit-row') !== ow.closest('.fit-row')) push('row', 'open-overwrite-line', row, '건너뜀 행 [열기]·[덮어쓰고 다운로드…]가 같은 동작 묶음에 없음', '—');
       }
     }
     out.examined['row-m18'] = nr;

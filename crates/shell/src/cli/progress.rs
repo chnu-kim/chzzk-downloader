@@ -183,7 +183,7 @@ mod tests {
         });
         assert_eq!(out.matches('\r').count(), 2, "{out:?}");
         assert!(
-            out.contains("받는 중 · 42% · 0.4GB / 1.0GB · 12.3MB/s"),
+            out.contains("다운로드 중 · 42% · 0.4GB / 1.0GB · 12.3MB/s"),
             "{out:?}"
         );
         assert!(out.ends_with('\n'));
@@ -220,7 +220,10 @@ mod tests {
         p.segments_total = Some(10);
         assert_eq!(percent_of(&p), Some(30));
         let r = Reporter::new(false, SizeBase::Decimal);
-        assert!(r.line(&dl(1_000_000, None)).starts_with("받는 중 · 1.0MB"));
+        assert!(
+            r.line(&dl(1_000_000, None))
+                .starts_with("다운로드 중 · 1.0MB")
+        );
     }
 
     #[test]

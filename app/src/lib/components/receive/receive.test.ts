@@ -271,13 +271,13 @@ describe('UrlBar', () => {
     expect(ui.cookieFocus).toBe('switch');
   });
 
-  it('카드의 받기 실패(저장됨·꺼짐)는 "켜기" 안내와 [켜기]를 보이고 설정으로 보낸다', async () => {
+  it('카드의 다운로드 실패(저장됨·꺼짐)는 "켜기" 안내와 [켜기]를 보이고 설정으로 보낸다', async () => {
     settings.dto = { ...settingsDto, naverCookiesSaved: true, useNaverCookies: false };
     const user = await openCard();
     vi.mocked(api.enqueue).mockRejectedValue(appError('authRequired', { stage: 'resolve' }));
     await user.click(await downloadButton());
     const alert = await screen.findByRole('alert');
-    expect(within(alert).getByText(/켜면 받을 수 있어요/)).toBeInTheDocument();
+    expect(within(alert).getByText(/켜면 다운로드할 수 있어요/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: actionLabel('enableCookies') }));
     expect(ui.view).toBe('settings');
     expect(ui.cookieFocus).toBe('switch');
@@ -289,7 +289,7 @@ describe('UrlBar', () => {
     vi.mocked(api.enqueue).mockRejectedValue(appError('authRequired', { stage: 'resolve' }));
     await user.click(await downloadButton());
     const alert = await screen.findByRole('alert');
-    expect(within(alert).getByText(/켜면 받을 수 있어요/)).toBeInTheDocument();
+    expect(within(alert).getByText(/켜면 다운로드할 수 있어요/)).toBeInTheDocument();
     settings.dto = { ...settingsDto, naverCookiesSaved: true, useNaverCookies: true };
     await waitFor(() => expect(within(screen.getByRole('alert')).getByText(/켰어요/)).toBeInTheDocument());
     expect(screen.queryByText(/만료됐어요/)).toBeNull();
@@ -481,7 +481,7 @@ describe('ResolveCard', () => {
     await waitFor(() => expect(urlInput()).toHaveFocus());
   });
 
-  it('[받기] 단축키(T08.5·T08.7·T08.8): 툴팁·aria-keyshortcuts는 단추에, 힌트는 단추 밖 형제이고 막힌 동안 숨는다', async () => {
+  it('[다운로드] 단축키(T08.5·T08.7·T08.8): 툴팁·aria-keyshortcuts는 단추에, 힌트는 단추 밖 형제이고 막힌 동안 숨는다', async () => {
     await openCard();
     const btn = screen.getByRole('button', { name: downloadName() });
     expect(btn).toHaveAccessibleName(t('card.download'));
@@ -496,7 +496,7 @@ describe('ResolveCard', () => {
     await downloadButton();
     await waitFor(() => expect(hint).not.toHaveAttribute('data-blocked'));
     expect(hint.hidden).toBe(false);
-    // 파일 이름을 비우면(이유 있는 막힘) 다시 숨는다(자리는 그대로: [닫기]·[받기]가 가로로 뛰지 않는다, M2b 리뷰 D2)
+    // 파일 이름을 비우면(이유 있는 막힘) 다시 숨는다(자리는 그대로: [닫기]·[다운로드]가 가로로 뛰지 않는다, M2b 리뷰 D2)
     const user = userEvent.setup();
     await user.clear(screen.getByRole('textbox', { name: t('filename.label') }));
     await waitFor(() => expectBlocked(btn));
@@ -504,7 +504,7 @@ describe('ResolveCard', () => {
     expect(hint.hidden).toBe(false);
   });
 
-  /** 막힌 [받기]의 이유(T13.4 렌더 검사): aria-describedby가 있으면 가리키는 요소가 문서에 있고 글이 있다 */
+  /** 막힌 [다운로드]의 이유(T13.4 렌더 검사): aria-describedby가 있으면 가리키는 요소가 문서에 있고 글이 있다 */
   function describedText(btn: HTMLElement): string | null {
     const ids = btn.getAttribute('aria-describedby');
     if (!ids) return null;
@@ -518,7 +518,7 @@ describe('ResolveCard', () => {
       .join(' ');
   }
 
-  it('막힌 [받기]는 이유를 가리킨다(T13.4 렌더): 사유·검사 실패는 그 문장을, 남는 것은 검사가 돌아오기 전뿐이다(M2b 리뷰 D6)', async () => {
+  it('막힌 [다운로드]는 이유를 가리킨다(T13.4 렌더): 사유·검사 실패는 그 문장을, 남는 것은 검사가 돌아오기 전뿐이다(M2b 리뷰 D6)', async () => {
     // ① 검사가 돌아오기 전(디바운스·응답 대기): 사유 없는 잠깐 막힘 — 구현 중 변경 153이 이름으로 남긴 유일한 자리
     let answer!: (c: OutputCheck) => void;
     vi.mocked(api.checkOutput).mockImplementation(() => new Promise<OutputCheck>((r) => (answer = r)));
@@ -555,7 +555,7 @@ describe('ResolveCard', () => {
     expect(screen.getByRole('region', { name: /금요/ }).className).toMatch(/card/);
   });
 
-  it('[받기]는 글자만이고 download 아이콘이 없다(foundations §9.1)', async () => {
+  it('[다운로드]는 글자만이고 download 아이콘이 없다(foundations §9.1)', async () => {
     await openCard();
     expect(screen.getByRole('button', { name: downloadName() }).querySelector('svg, .icon')).toBeNull();
   });
@@ -642,7 +642,7 @@ describe('ResolveCard', () => {
     expect(api.openExistingOutput).toHaveBeenCalledWith(check().path);
   });
 
-  it('D7: 덮어쓰기를 고르면 [받기]가 확인을 열고, 확인해야 onExisting overwrite로 등록한다', async () => {
+  it('D7: 덮어쓰기를 고르면 [다운로드]가 확인을 열고, 확인해야 onExisting overwrite로 등록한다', async () => {
     setCheck({ exists: true, freeFileName: 'x (2)' });
     const user = await openCard();
     await user.click(await screen.findByLabelText(t('conflict.overwrite')));
@@ -681,12 +681,12 @@ describe('ResolveCard', () => {
     expect(api.enqueue).toHaveBeenCalledTimes(1);
   });
 
-  it('같은 작업의 .part: 기본 이어받기, [처음부터 받기]면 restart', async () => {
+  it('같은 작업의 .part: 기본 이어서 다운로드, [처음부터 다운로드]면 restart', async () => {
     setCheck({ partial: { bytes: 1288490188, sameJob: true, recording: false } });
     const user = await openCard();
     expect(await screen.findByText(t('conflict.partial.title'))).toBeInTheDocument();
     expect(screen.getByText(t('conflict.partial.body', { size: '1.29GB' }))).toBeInTheDocument();
-    // 라디오(DC-17): 기본은 아무것도 지우지 않는 이어받기
+    // 라디오(DC-17): 기본은 아무것도 지우지 않는 이어서 다운로드
     expect(screen.getByRole('radiogroup', { name: t('conflict.partial.title') })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: t('action.resume') })).toBeChecked();
     await user.click(screen.getByRole('radio', { name: t('action.restartFresh') }));
@@ -717,7 +717,7 @@ describe('ResolveCard', () => {
     expect(screen.getByRole('radio', { name: t('conflict.number') })).toBeChecked();
   });
 
-  it('T17.1 조건이 다른 .part: [처음부터 다시 받기]를 고르면 보충 문장이 details 자리에 나오고 그 이름 그대로 restart=false', async () => {
+  it('T17.1 조건이 다른 .part: [처음부터 다시 다운로드]를 고르면 보충 문장이 details 자리에 나오고 그 이름 그대로 restart=false', async () => {
     setCheck({ partial: { bytes: 10, sameJob: false, recording: false }, freeFileName: 'x (2)' });
     const user = await openCard();
     await user.click(await screen.findByRole('radio', { name: t('action.restartFresh') }));
@@ -728,7 +728,7 @@ describe('ResolveCard', () => {
     expect(vi.mocked(api.enqueue).mock.lastCall?.[0]).toMatchObject({ fileName: check().fileName, restart: false });
   });
 
-  it('조건이 다른 .part + 빈 번호 이름 없음: 번호 붙이기면 [받기]를 막고 사유를 잇고, 처음부터면 풀린다', async () => {
+  it('조건이 다른 .part + 빈 번호 이름 없음: 번호 붙이기면 [다운로드]를 막고 사유를 잇고, 처음부터면 풀린다', async () => {
     setCheck({ partial: { bytes: 10, sameJob: false, recording: false }, freeFileName: null });
     const user = await openCard();
     await cardBody().findByText(t('conflict.noFreeName.body'));
@@ -751,7 +751,7 @@ describe('ResolveCard', () => {
     expect(screen.queryByRole('radiogroup', { name: t('conflict.partialOther') })).toBeNull();
   });
 
-  it('받다 만 녹화: 안내만 띄우고 번호 이름으로, 처음부터·이어받기 선택은 없다', async () => {
+  it('받다 만 녹화: 안내만 띄우고 번호 이름으로, 처음부터·이어서 다운로드 선택은 없다', async () => {
     setCheck({
       partial: { bytes: 10, sameJob: false, recording: true },
       freeFileName: 'x (2)',
@@ -766,10 +766,10 @@ describe('ResolveCard', () => {
     expect(vi.mocked(api.enqueue).mock.lastCall?.[0]).toMatchObject({ fileName: 'x (2)', restart: false });
   });
 
-  it('목록에 같은 파일이 있으면 [받기]를 막고 사유 문장을 aria-describedby로 잇는다', async () => {
+  it('목록에 같은 파일이 있으면 [다운로드]를 막고 사유 문장을 aria-describedby로 잇는다', async () => {
     setCheck({ duplicateJobId: 7 });
     const user = await openCard();
-    // 본문 알림은 그대로, [받기]는 바닥 줄 이유 한 줄(같은 글)을 가리킨다(DC-34)
+    // 본문 알림은 그대로, [다운로드]는 바닥 줄 이유 한 줄(같은 글)을 가리킨다(DC-34)
     await cardBody().findByText(t('conflict.inQueue'));
     const btn = screen.getByRole('button', { name: downloadName() });
     expectBlocked(btn);
@@ -781,7 +781,7 @@ describe('ResolveCard', () => {
     expect(api.enqueue).not.toHaveBeenCalled();
   });
 
-  it('파일 이름을 비우면 [받기]는 막히고 사유는 이름 칸 아래 help 문장이다(오류 표시는 없다)', async () => {
+  it('파일 이름을 비우면 [다운로드]는 막히고 사유는 이름 칸 아래 help 문장이다(오류 표시는 없다)', async () => {
     const user = await openCard();
     await downloadButton();
     const input = screen.getByRole('textbox', { name: t('filename.label') });
@@ -836,7 +836,7 @@ describe('ResolveCard', () => {
     await user.click(screen.getByRole('radio', { name: t('conflict.overwrite') }));
     expect(screen.getByText(t('dialog.overwrite.body'))).toBeInTheDocument();
     expect(screen.getByText(t('conflict.exists')).closest('.notice')).toHaveClass('tone-warning');
-    // 주 단추 이름은 늘 [받기], 바닥은 [다운로드 예약] … [취소][받기](f7 F7-M3: 예약 진입점은 바닥 줄 시작 쪽, app.md 구현 중 변경 401 ⑩)
+    // 주 단추 이름은 늘 [다운로드], 바닥은 [다운로드 예약] … [취소][다운로드](f7 F7-M3: 예약 진입점은 바닥 줄 시작 쪽, app.md 구현 중 변경 401 ⑩)
     expect(cardFooter().getAllByRole('button').map((b) => b.textContent?.trim())).toEqual([t('card.schedule'), t('common.cancel'), t('card.download')]);
   });
 
@@ -858,7 +858,7 @@ describe('ResolveCard', () => {
     expect(screen.queryByText(/이번에는 ‘/)).toBeNull();
   });
 
-  it('[받기]에는 Mod+Enter가 같은 길이다(조합 중이면 무시)', async () => {
+  it('[다운로드]에는 Mod+Enter가 같은 길이다(조합 중이면 무시)', async () => {
     const user = await openCard();
     await downloadButton();
     // 조합 중 Enter는 무시한다(G-IME-R4)
@@ -910,7 +910,7 @@ describe('ResolveCard', () => {
       expect(ext()).toHaveTextContent('.mp4');
     });
 
-    it('[받기]는 화질 키 audio와 문구 deck 라벨로 등록한다', async () => {
+    it('[다운로드]는 화질 키 audio와 문구 deck 라벨로 등록한다', async () => {
       const user = await openCard(vodResolved());
       await user.click(screen.getAllByRole('radio')[2]);
       await user.click(await downloadButton());
@@ -1036,7 +1036,7 @@ async function fillRange(user: ReturnType<typeof userEvent.setup>, el: HTMLInput
   await user.type(el, text);
 }
 
-describe('구간 받기(ResolveCard, range-editor.md)', () => {
+describe('구간 다운로드(ResolveCard, range-editor.md)', () => {
   type User = ReturnType<typeof userEvent.setup>;
   const settle = () => new Promise((r) => setTimeout(r, CHECK_DEBOUNCE_MS + 60));
   /** 마지막 checkOutput 호출의 인자 */
@@ -1256,7 +1256,7 @@ describe('구간 받기(ResolveCard, range-editor.md)', () => {
     expect(screen.getByText(new RegExp(`구간 길이: 1:00:00 · ${(qualitySize(q0, 3600) as string).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`))).toBeInTheDocument();
   });
 
-  it('구간만 바꾸면 검사가 끝날 때까지 [받기]가 막힌다', async () => {
+  it('구간만 바꾸면 검사가 끝날 때까지 [다운로드]가 막힌다', async () => {
     const user = await openCard();
     await setRange(user, '', '0:20:00');
     await settle();
@@ -1265,7 +1265,7 @@ describe('구간 받기(ResolveCard, range-editor.md)', () => {
     expectBlocked(screen.getByRole('button', { name: downloadName() }));
   });
 
-  it('받기 요청 중(busy)에는 [구간 편집…]·[구간 지우기]가 비활성이다', async () => {
+  it('다운로드 요청 중(busy)에는 [구간 편집…]·[구간 지우기]가 비활성이다', async () => {
     let release!: (v: never) => void;
     vi.mocked(api.enqueue).mockReset().mockReturnValue(new Promise((r) => (release = r as never)));
     const user = await openCard();
@@ -1328,7 +1328,7 @@ describe('구간 받기(ResolveCard, range-editor.md)', () => {
     expect(api.watchOpen).toHaveBeenCalledWith('https://chzzk.naver.com/video/1234567', { kind: 'video', videoNo: 1234567 });
   });
 
-  it('편집 화면이 열려 있는 동안 Mod+Enter는 [구간 적용하기]다: 받기(enqueue)를 시작하지 않는다', async () => {
+  it('편집 화면이 열려 있는 동안 Mod+Enter는 [구간 적용하기]다: 다운로드(enqueue)를 시작하지 않는다', async () => {
     const user = await openCard();
     await settle();
     await openEditor(user);
@@ -1353,7 +1353,7 @@ describe('구간 받기(ResolveCard, range-editor.md)', () => {
     void user;
   });
 
-  it('길게 눌러 반복되는 Mod+Enter(repeat)는 적용 직후에도 카드가 받기로 받지 않는다', async () => {
+  it('길게 눌러 반복되는 Mod+Enter(repeat)는 적용 직후에도 카드가 다운로드로 받지 않는다', async () => {
     const user = await openCard();
     await settle();
     await openEditor(user);
@@ -1532,7 +1532,7 @@ describe('남의 영상 안내(A5)', () => {
     auth.status = null;
   });
 
-  it('로그인한 채널 이름을 보이고 [받기]는 비활성이며 사유 문장에 이어진다', async () => {
+  it('로그인한 채널 이름을 보이고 [다운로드]는 비활성이며 사유 문장에 이어진다', async () => {
     auth.status = signedInAs('a1', '내 채널');
     await openCard({ ownership: 'notOwn', meta: { ...resolved().meta, channelName: '다른 채널', channelId: 'c3' } });
     const copy = errorCopy(appError('notOwnContent'), {
@@ -1545,11 +1545,11 @@ describe('남의 영상 안내(A5)', () => {
     const btn = screen.getByRole('button', { name: downloadName() });
     expectBlocked(btn);
     expect(document.getElementById(btn.getAttribute('aria-describedby') as string)).toHaveTextContent(copy.title);
-    // 본인 영상이 아님은 [받기]를 막는 이유라 warning이다(DC-16 톤 표 "막힘 = warning", 리뷰 M3 D6)
+    // 본인 영상이 아님은 [다운로드]를 막는 이유라 warning이다(DC-16 톤 표 "막힘 = warning", 리뷰 M3 D6)
     expect(cardBody().getByText(copy.title).closest('.notice')).toHaveClass('tone-warning');
   });
 
-  it('본인 영상이 아니면 받기 입력은 숨기지 않고 disabled(값 유지)이고 [받기]는 바닥 줄 이유를 잇는다(DC-39, T39.3)', async () => {
+  it('본인 영상이 아니면 다운로드 입력은 숨기지 않고 disabled(값 유지)이고 [다운로드]는 바닥 줄 이유를 잇는다(DC-39, T39.3)', async () => {
     await openCard({ ownership: 'notOwn', suggestedFileName: '' });
     const fields = document.querySelector('.card .fields') as HTMLElement;
     for (const el of fields.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input, button')) expect(el).toBeDisabled();
@@ -1582,7 +1582,7 @@ describe('남의 영상 안내(A5)', () => {
     expectBlocked(screen.getByRole('button', { name: downloadName() }));
   });
 
-  it('관리자는 info 안내만 받고 [받기]는 막히지 않는다(채널을 알 때)', async () => {
+  it('관리자는 info 안내만 받고 [다운로드]는 막히지 않는다(채널을 알 때)', async () => {
     auth.status = { ...signedInAs('a1', '내 채널'), isAdmin: true };
     await openCard({ ownership: 'adminOverride', meta: { ...resolved().meta, channelName: '다른 채널', channelId: 'c3' } });
     const title = screen.getByText(t('receive.admin.otherChannel.title'));
@@ -1628,7 +1628,7 @@ describe('막힌 카드의 [다시 불러오기](R)', () => {
     auth.status = null;
   });
 
-  it('RV1 둘째 문장·두 채널 행·마지막 확인, Notice 안 버튼은 [다시 불러오기] 하나, [받기] 설명은 바닥 줄 이유(= 알림 제목, DC-34)', async () => {
+  it('RV1 둘째 문장·두 채널 행·마지막 확인, Notice 안 버튼은 [다시 불러오기] 하나, [다운로드] 설명은 바닥 줄 이유(= 알림 제목, DC-34)', async () => {
     await openCard(notOwn());
     const copy = errorCopy(appError('notOwnContent'), { place: 'resolve', channelName: '다른 채널', myChannel: '내 채널' });
     expect(copy.body).toContain('초대 주소');
@@ -1657,7 +1657,7 @@ describe('막힌 카드의 [다시 불러오기](R)', () => {
     expect(link.closest('.notice-help')).not.toBeNull();
     expect(link.closest('.notice-actions')).toBeNull();
     expect(link.closest('.notice-text')).toBeNull();
-    // [받기]의 설명에는 섞이지 않는다
+    // [다운로드]의 설명에는 섞이지 않는다
     expect(screen.getByRole('button', { name: downloadName() })).toHaveAccessibleDescription(copy.title);
     await user.click(link);
     expect(api.openWebPage).toHaveBeenCalledExactlyOnceWith('help', 'editors');
@@ -1719,16 +1719,17 @@ describe('막힌 카드의 [다시 불러오기](R)', () => {
     expect(within(notice).queryAllByRole('button')).toHaveLength(0);
     expect(within(notice).queryByText(new RegExp(t('account.lastSeen', { time: '.+' })))).toBeNull();
     expect(within(notice).queryByText(/초대 주소/)).toBeNull();
-    expectBlocked(screen.getByRole('button', { name: downloadName() }));
+    // 생방송 카드의 주 단추는 [녹화하기](UI 개편 DC-26 ②)
+    expectBlocked(screen.getByRole('button', { name: t('card.live.start') }));
   });
 
   it('맡은 채널이 있으면 제목이 넓어진다', async () => {
     auth.status = { ...signedInAs('a1', '내 채널'), delegatedChannels: [{ channelId: 'zz', channelName: '다른 맡은 채널' }] };
     await openCard(notOwn());
-    expect(cardBody().getByText('내 채널이나 맡은 채널의 영상만 받을 수 있어요')).toBeInTheDocument();
+    expect(cardBody().getByText('내 채널이나 맡은 채널의 영상만 다운로드할 수 있어요')).toBeInTheDocument();
   });
 
-  it('RV8 받기가 notOwnContent로 실패하면 오류 Notice에는 [다시 불러오기]만 있고(카드 안 닫기 없음, 35-R2) 누르면 다시 묻는다', async () => {
+  it('RV8 다운로드가 notOwnContent로 실패하면 오류 Notice에는 [다시 불러오기]만 있고(카드 안 닫기 없음, 35-R2) 누르면 다시 묻는다', async () => {
     vi.mocked(api.enqueue).mockRejectedValue(appError('notOwnContent'));
     vi.mocked(api.ownershipRecheck).mockResolvedValue(resolved());
     const user = await openCard();
@@ -1739,14 +1740,14 @@ describe('막힌 카드의 [다시 불러오기](R)', () => {
       .getAllByRole('button')
       .map((b) => b.textContent?.trim());
     expect(labels).toEqual([t('action.reresolve')]);
-    // 받기 실패 Notice도 같은 L2 링크를 단다
+    // 다운로드 실패 Notice도 같은 L2 링크를 단다
     expect(within(notice).getByRole('link', { name: helpLinkLabel('editors') })).toBeInTheDocument();
     await user.click(within(notice).getByRole('button', { name: t('action.reresolve') }));
     await waitFor(() => expect(api.ownershipRecheck).toHaveBeenCalledTimes(1));
   });
 });
 
-describe('막힌 생방송 카드·받기 실패의 다시 불러오기(①-5 수정)', () => {
+describe('막힌 생방송 카드·다운로드 실패의 다시 불러오기(①-5 수정)', () => {
   const OTHER = '0'.repeat(31) + 'c';
   const liveMeta = { ...resolved().meta, kind: 'live' as const, channelName: '다른 채널', channelId: OTHER };
 
@@ -1754,7 +1755,7 @@ describe('막힌 생방송 카드·받기 실패의 다시 불러오기(①-5 �
     auth.status = null;
   });
 
-  it('RV9 막힌 생방송 카드는 "받기를 누르면 녹화가 시작돼요" 안내를 그리지 않는다', async () => {
+  it('RV9 막힌 생방송 카드는 "다운로드를 누르면 녹화가 시작돼요" 안내를 그리지 않는다', async () => {
     auth.status = { ...signedInAs('a1', '내 채널'), delegatedChannels: [{ channelId: OTHER, channelName: '다른 채널' }] };
     await openCard({ ownership: 'notOwn', playbackKind: 'live', meta: liveMeta });
     expect(cardBody().getByText('맡은 채널의 생방송은 녹화할 수 없어요')).toBeInTheDocument();
@@ -1767,14 +1768,14 @@ describe('막힌 생방송 카드·받기 실패의 다시 불러오기(①-5 �
     expect(screen.getByText(t('card.live.body'))).toBeInTheDocument();
   });
 
-  it('RV10 받기 실패 Notice는 맡은 채널 수로 제목을 넓히고, 다시 불러오는 동안 aria-busy, 연결 실패 줄을 그 안에 보인다', async () => {
+  it('RV10 다운로드 실패 Notice는 맡은 채널 수로 제목을 넓히고, 다시 불러오는 동안 aria-busy, 연결 실패 줄을 그 안에 보인다', async () => {
     auth.status = { ...signedInAs('a1', '내 채널'), delegatedChannels: [{ channelId: OTHER, channelName: '다른 채널' }] };
     vi.mocked(api.enqueue).mockRejectedValue(appError('notOwnContent'));
     let reject!: (e: unknown) => void;
     vi.mocked(api.ownershipRecheck).mockReturnValue(new Promise((_, r) => (reject = r)));
     const user = await openCard({ ownership: 'delegated' });
     await user.click(await downloadButton());
-    const notice = (await screen.findByText('내 채널이나 맡은 채널의 영상만 받을 수 있어요')).closest('.notice') as HTMLElement;
+    const notice = (await screen.findByText('내 채널이나 맡은 채널의 영상만 다운로드할 수 있어요')).closest('.notice') as HTMLElement;
     const btn = within(notice).getByRole('button', { name: t('action.reresolve') });
     await user.click(btn);
     await waitFor(() => expect(btn).toHaveAttribute('aria-busy', 'true'));
@@ -2014,7 +2015,7 @@ describe('상태 칸·[취소](DC-29)', () => {
     });
   });
 
-  // DC-14 14.2·T14.8: 카드가 [받기](primary)를 보이면 [불러오기]는 secondary, 카드를 닫으면 primary로 돌아온다(같은 요소)
+  // DC-14 14.2·T14.8: 카드가 [다운로드](primary)를 보이면 [불러오기]는 secondary, 카드를 닫으면 primary로 돌아온다(같은 요소)
   it('[불러오기]는 빈 홈 primary → 카드에서 secondary → 닫으면 곧바로 primary', async () => {
     vi.useFakeTimers();
     let done: (v: ReturnType<typeof resolved>) => void = () => {};
@@ -2164,7 +2165,7 @@ describe('미리보기 줄(ResolveCard, preview.md PV14)', () => {
   }
 
   it.each(['notOwnContent', 'ownershipUnknown'] as const)(
-    '게이트 거부 %s는 카드 소유권을 갱신한다: 소유권 알림 1·미리보기 섹션 0·[받기]는 바닥 줄 이유·입력 disabled(DC-39, T39.1·T39.3)',
+    '게이트 거부 %s는 카드 소유권을 갱신한다: 소유권 알림 1·미리보기 섹션 0·[다운로드]는 바닥 줄 이유·입력 disabled(DC-39, T39.1·T39.3)',
     async (code) => {
       vi.mocked(api.watchOpen).mockRejectedValue(appError(code));
       const user = await openVod();
@@ -2200,7 +2201,7 @@ describe('미리보기 줄(ResolveCard, preview.md PV14)', () => {
       render(InputPanel);
       await screen.findByRole('heading', { name: '금요 노가리 방송 - 신작 게임 해보기' });
       await tick();
-      // 불러올 때의 판정(own)으로 돌아가지 않는다: 소유권 알림·바닥 줄 이유·막힌 [받기]·꺼진 입력·미리보기 섹션 없음이 그대로
+      // 불러올 때의 판정(own)으로 돌아가지 않는다: 소유권 알림·바닥 줄 이유·막힌 [다운로드]·꺼진 입력·미리보기 섹션 없음이 그대로
       expect(cardBody().getAllByText(copy.title)).toHaveLength(1);
       expect(document.querySelector('.watch')).toBeNull();
       const btn = screen.getByRole('button', { name: downloadName() });
@@ -2408,7 +2409,7 @@ describe('구간 편집 흐름(ResolveCard + RangeEditor 통합, range-editor.md
     expect(lastEnqueueArg().range).toEqual({ startMs: 600000, endMs: 1200000 });
   });
 
-  it('찍은 시각이 영상 끝이면 끝까지 받기(전체)로 남는다', async () => {
+  it('찍은 시각이 영상 끝이면 끝까지 다운로드(전체)로 남는다', async () => {
     const user = await openRewindPlayer();
     await loadMeta(11565, 11565);
     await user.click(markEnd());
@@ -2416,7 +2417,7 @@ describe('구간 편집 흐름(ResolveCard + RangeEditor 통합, range-editor.md
     expect('range' in lastEnqueueArg()).toBe(false);
   });
 
-  it('끝만 찍으면 시작 칸은 빈칸 그대로이고 받기 요청은 0초부터다(PS10)', async () => {
+  it('끝만 찍으면 시작 칸은 빈칸 그대로이고 다운로드 요청은 0초부터다(PS10)', async () => {
     const user = await openRewindPlayer();
     await loadMeta(11565, 65.4);
     await user.click(markEnd());
@@ -2633,11 +2634,11 @@ describe('미리보기 섹션 열림(일반 VOD, preview-ux2 PS-3 + range-editor
     return user;
   }
 
-  it('섹션은 기본 펼침이고 머리는 "미리보기", "일부만 받기" 줄은 없다', async () => {
+  it('섹션은 기본 펼침이고 머리는 "미리보기", "일부만 다운로드" 줄은 없다', async () => {
     await openVodCard();
     expect(sectionHead().closest('details')).toHaveAttribute('open');
     expect(sectionHead()).toHaveTextContent(t('watch.toggle'));
-    expect(screen.queryByText('일부만 받기')).toBeNull();
+    expect(screen.queryByText('일부만 다운로드')).toBeNull();
     expect(document.querySelectorAll('.watch details')).toHaveLength(1);
   });
 
@@ -2814,7 +2815,7 @@ describe('f5 받을 때마다 저장 폴더 묻기', () => {
     vi.mocked(api.updateSettings).mockImplementation(async (p) => ({ ...(settings.dto as SettingsDto), ...p }) as SettingsDto);
   });
 
-  it('AC-F5-01 켜짐이면 [받기]가 폴더 창을 한 번 열고(묻기 제목), 꺼짐이면 열지 않는다', async () => {
+  it('AC-F5-01 켜짐이면 [다운로드]가 폴더 창을 한 번 열고(묻기 제목), 꺼짐이면 열지 않는다', async () => {
     const user = await openCard();
     await user.click(await downloadButton());
     expect(api.pickFolder).not.toHaveBeenCalled();
@@ -2968,7 +2969,7 @@ describe('f5 받을 때마다 저장 폴더 묻기', () => {
     expect(vi.mocked(api.pickFolder).mock.lastCall?.[0]).toBe('/Volumes/지난번');
   });
 
-  it('AC-F5-08 시작 폴더 (가): 멈춘 카드에서 다시 [받기]면 이 카드에서 방금 고른 폴더(마지막 폴더보다 먼저)', async () => {
+  it('AC-F5-08 시작 폴더 (가): 멈춘 카드에서 다시 [다운로드]면 이 카드에서 방금 고른 폴더(마지막 폴더보다 먼저)', async () => {
     ask({ lastAskFolder: '/Volumes/지난번' });
     checkByFolder({ [ASK]: { partial: { bytes: 10, sameJob: false, recording: false } } });
     vi.mocked(api.pickFolder).mockResolvedValueOnce(ASK);
@@ -2984,7 +2985,7 @@ describe('f5 받을 때마다 저장 폴더 묻기', () => {
     expect(vi.mocked(api.pickFolder).mock.lastCall?.[0]).toBe(ASK);
   });
 
-  it('AC-F5-09 창이 열린 동안 [받기]는 aria-busy이고 두 번 눌러도 창은 한 번, 취소 뒤 포커스는 [받기]', async () => {
+  it('AC-F5-09 창이 열린 동안 [다운로드]는 aria-busy이고 두 번 눌러도 창은 한 번, 취소 뒤 포커스는 [다운로드]', async () => {
     ask();
     let answer: (v: string | null) => void = () => {};
     vi.mocked(api.pickFolder).mockImplementation(() => new Promise((r) => (answer = r)));
@@ -3041,7 +3042,7 @@ describe('f5 받을 때마다 저장 폴더 묻기', () => {
     }
   });
 
-  it('AC-F5-09 멈춘 뒤 포커스는 [받기]', async () => {
+  it('AC-F5-09 멈춘 뒤 포커스는 [다운로드]', async () => {
     ask();
     checkByFolder({ [ASK]: { exists: true, freeFileName: '[251003] 채널이름 - 금요 노가리 방송 (1)' } });
     let answer: (v: string | null) => void = () => {};
@@ -3060,7 +3061,7 @@ describe('f5 받을 때마다 저장 폴더 묻기', () => {
     ['목록에 있음(duplicate)', { duplicateJobId: 7 }],
     ['빈 번호 이름 없음(받다 만 녹화)', { partial: { bytes: 10, sameJob: false, recording: true }, freeFileName: null }],
   ] as const) {
-    it(`F5-M2 D1 기본 폴더가 ${name}로 막혀도 켜짐이면 [받기]가 묻고, 충돌 없는 다른 폴더로 한 번 등록한다`, async () => {
+    it(`F5-M2 D1 기본 폴더가 ${name}로 막혀도 켜짐이면 [다운로드]가 묻고, 충돌 없는 다른 폴더로 한 번 등록한다`, async () => {
       ask();
       checkByFolder({ [DEFAULT]: over as Partial<OutputCheck> });
       vi.mocked(api.pickFolder).mockResolvedValue(ASK);
@@ -3075,7 +3076,7 @@ describe('f5 받을 때마다 저장 폴더 묻기', () => {
     });
   }
 
-  it('F5-M2 D1 막힌 채 물어 같은 폴더를 고르면 등록 0이고 포커스는 [받기]', async () => {
+  it('F5-M2 D1 막힌 채 물어 같은 폴더를 고르면 등록 0이고 포커스는 [다운로드]', async () => {
     ask();
     checkByFolder({ [DEFAULT]: { duplicateJobId: 7 } });
     let answer: (v: string | null) => void = () => {};
@@ -3088,7 +3089,7 @@ describe('f5 받을 때마다 저장 폴더 묻기', () => {
     await waitFor(() => expect(document.activeElement).toBe(btn));
     await settle();
     expect(api.enqueue).not.toHaveBeenCalled();
-    // 막힌 [받기]는 바닥 줄 이유 글을 가리킨다(DC-34, 세 레인 합치기 뒤). 그 글 = 목록에 있음 사유
+    // 막힌 [다운로드]는 바닥 줄 이유 글을 가리킨다(DC-34, 세 레인 합치기 뒤). 그 글 = 목록에 있음 사유
     expect(btn).toHaveAttribute('aria-describedby', FOOTER_REASON_ID);
     expect(cardFooter().getByText(t('conflict.inQueue'))).toHaveAttribute('id', FOOTER_REASON_ID);
   });
@@ -3146,7 +3147,7 @@ describe('f5 받을 때마다 저장 폴더 묻기', () => {
     await settle();
     expect(api.enqueue).not.toHaveBeenCalled();
   });
-  it('F5-M2 D2 재검사 실패 뒤 포커스는 [받기]이고 이유(오류 알림)를 화면에 맞춘다(포커스 스크롤이 이유를 밀지 않게)', async () => {
+  it('F5-M2 D2 재검사 실패 뒤 포커스는 [다운로드]이고 이유(오류 알림)를 화면에 맞춘다(포커스 스크롤이 이유를 밀지 않게)', async () => {
     ask();
     vi.mocked(api.checkOutput).mockImplementation(async (req) => {
       if (req.folder === ASK) throw appError('io');
@@ -3168,7 +3169,7 @@ describe('f5 받을 때마다 저장 폴더 묻기', () => {
       await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: downloadName() })));
       const note = document.getElementById(CHECK_ERROR_ID);
       expect(note).not.toBeNull();
-      // 막힌 [받기]는 바닥 줄 이유 글(= 오류 제목)을 가리키고, 맞추는 것은 이유가 있는 오류 알림이다(DC-34, 세 레인 합치기 뒤)
+      // 막힌 [다운로드]는 바닥 줄 이유 글(= 오류 제목)을 가리키고, 맞추는 것은 이유가 있는 오류 알림이다(DC-34, 세 레인 합치기 뒤)
       expect(screen.getByRole('button', { name: downloadName() })).toHaveAttribute('aria-describedby', FOOTER_REASON_ID);
       expect(scrolled).toContain(note);
     } finally {

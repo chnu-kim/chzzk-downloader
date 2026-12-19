@@ -367,7 +367,7 @@ test('설정 왕복: 카드의 구간·화질·파일 이름이 그대로이고 
   await expect(card.getByText(summary)).toBeVisible();
   await expect(card.getByRole('radio', { name: /720p/ })).toBeChecked();
   await expect(card.getByRole('textbox', { name: t('filename.label') })).toHaveValue('고친 이름');
-  const download = card.getByRole('button', { name: t('card.download') });
+  const download = card.getByRole('button', { name: t('card.download'), exact: true });
   await expect(download).not.toHaveAttribute('aria-disabled', 'true');
   await download.click();
   await expect(card).toBeHidden();

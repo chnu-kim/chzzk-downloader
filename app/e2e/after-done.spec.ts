@@ -19,7 +19,7 @@ test('키보드만으로 고르고 되돌리며, 상태 줄이 따라온다(AC-F
   await expect(sel).toHaveValue('nothing');
   // Tab으로 닿는다(사양 F6 (1) 키보드): 목록 제목(프로그램 초점만 받는 머리)에서 Tab 한 번이 Select다(빈 목록이라 [완료 항목 지우기] 없음).
   // Select에 tabindex=-1이 붙거나 제목 줄이 inert 층에 들어가면 여기서 빨개진다(F6-M4 리뷰 D6)
-  await page.getByRole('heading', { name: t('list.title') }).focus();
+  await page.getByRole('heading', { name: t('list.title'), exact: true }).focus();
   await page.keyboard.press('Tab');
   await expect(sel).toBeFocused();
   await page.keyboard.press('ArrowDown');

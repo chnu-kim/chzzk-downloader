@@ -237,7 +237,7 @@ export const SCREENS: Screen[] = [
       await env.tick?.(CHECK_DEBOUNCE_MS + 50);
     },
     // 이름 칸 확장자가 바뀌고 검사가 끝나 [받기]가 켜진 뒤(비활성 면의 대비는 잴 대상이 아니다)
-    ready: (p) => p.locator('.card-footer button:not([aria-disabled="true"])', { hasText: t('card.download') }),
+    ready: (p) => p.locator('.card-footer button:not([aria-disabled="true"])', { hasText: new RegExp(`^\\s*${t('card.download')}\\s*$`) }),
     settle: settleCardTop,
     card: true,
   },
@@ -249,7 +249,7 @@ export const SCREENS: Screen[] = [
       await loadCard(app, VOD.url);
       await env.tick?.(CHECK_DEBOUNCE_MS + 50);
       // 검사가 끝나 [받기]가 켜진 뒤(비활성 면의 대비는 잴 대상이 아니다)
-      await expect(app.page.locator('.card-footer button:not([aria-disabled="true"])', { hasText: t('card.download') })).toBeVisible();
+      await expect(app.page.locator('.card-footer button:not([aria-disabled="true"])', { hasText: new RegExp(`^\\s*${t('card.download')}\\s*$`) })).toBeVisible();
       // 기본 펼침 그대로다: [영상 보기]를 누르기 전에는 watch_open이 없다(PS6·PS8)
     },
     ready: (p) => p.getByRole('button', { name: t('watch.start.label') }),
@@ -298,7 +298,7 @@ export const SCREENS: Screen[] = [
       });
       await env.tick?.(CHECK_DEBOUNCE_MS + 50);
       // 검사가 끝나 [받기]가 켜진 뒤(비활성 면의 대비는 잴 대상이 아니다)
-      await expect(app.page.locator('.card-footer button:not([aria-disabled="true"])', { hasText: t('card.download') })).toBeVisible();
+      await expect(app.page.locator('.card-footer button:not([aria-disabled="true"])', { hasText: new RegExp(`^\\s*${t('card.download')}\\s*$`) })).toBeVisible();
       await app.page.getByRole('button', { name: t('watch.start.label') }).click();
     },
     ready: (p) => p.locator('video'),
@@ -313,7 +313,7 @@ export const SCREENS: Screen[] = [
       await loadCard(app, VOD.url);
       await env.tick?.(CHECK_DEBOUNCE_MS + 50);
       // 검사가 끝나 [받기]가 켜진 뒤(비활성 면의 대비는 잴 대상이 아니다)
-      await expect(app.page.locator('.card-footer button:not([aria-disabled="true"])', { hasText: t('card.download') })).toBeVisible();
+      await expect(app.page.locator('.card-footer button:not([aria-disabled="true"])', { hasText: new RegExp(`^\\s*${t('card.download')}\\s*$`) })).toBeVisible();
       await app.page.getByRole('button', { name: t('watch.start.label') }).click();
     },
     ready: (p) => p.getByText(t('watch.error.body')),

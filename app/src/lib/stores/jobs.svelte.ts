@@ -413,6 +413,8 @@ export class JobsStore {
             await api.stopJob(id);
           }
           break;
+        // 멈춘 생방송의 [녹화 마치기](DC-26 ④): 마무리 경로는 resume이다(코어가 조회 없이 녹화한 만큼 마무리). D8 없이 바로 한다
+        case 'finishRecording':
         case 'resume':
         case 'retry':
         case 'overwrite':

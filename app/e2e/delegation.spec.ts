@@ -125,7 +125,7 @@ test('D4 맡은 채널의 생방송은 막다른 길이라 버튼 없이 이유�
   await expect(card.locator('.notice-actions')).toHaveCount(0);
   // "받기를 누르면 녹화가 시작돼요"는 막힌 카드와 반대 말이라 그리지 않는다(patterns.md §1.1 규칙 1)
   await expect(card.getByText(t('card.live.body'))).toHaveCount(0);
-  await expect(card.getByRole('button', { name: t('card.download'), exact: true })).toHaveAttribute('aria-disabled', 'true');
+  await expect(card.getByRole('button', { name: t('card.live.start'), exact: true })).toHaveAttribute('aria-disabled', 'true');
 });
 
 test('D12 좁은 폭·아주 큰 글자에서도 막힌 카드 본문은 글자 열이 눌리지 않고 버튼이 아래 줄로 간다', async ({ app }) => {

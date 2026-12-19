@@ -237,7 +237,7 @@ const bannerResume: Flow = {
     const b = page.getByRole('button', { name: t('banner.resumeAll') });
     await b.focus();
     const n = await lostFrames(page, () => page.keyboard.press('Enter'), 1000);
-    return lost('B1 [모두 이어받기]', n);
+    return lost('B1 [모두 이어서 다운로드]', n);
   },
 };
 

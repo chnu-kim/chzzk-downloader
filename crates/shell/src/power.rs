@@ -429,8 +429,8 @@ mod tests {
     #[test]
     fn system_guard_lifecycle_does_not_hang() {
         let mut g = SystemGuard::spawn();
-        let _ = g.acquire("치지직 영상 1개 받는 중");
-        let _ = g.acquire("치지직 영상 2개 받는 중");
+        let _ = g.acquire("치지직 영상 1개 다운로드 중");
+        let _ = g.acquire("치지직 영상 2개 다운로드 중");
         g.release();
         g.release();
         drop(g);

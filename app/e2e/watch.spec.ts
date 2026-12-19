@@ -38,9 +38,10 @@ async function openCard(app: App, r = VOD, extra: Scenario = {}) {
   await app.page.getByRole('button', { name: t('common.load') }).click();
   const card = app.page.getByRole('region', { name: r.meta.title });
   await expect(card).toBeVisible();
-  // 검사가 끝나 [받기]가 켜진 뒤에 잰다(비활성 면의 대비는 잴 대상이 아니다)
-  // (생방송 카드도 같다: live.spec.ts와 같은 방식으로 켜질 때까지 기다린다)
-  await expect(card.getByRole('button', { name: t('card.download') })).not.toHaveAttribute('aria-disabled', 'true');
+  // 검사가 끝나 주 단추가 켜진 뒤에 잰다(비활성 면의 대비는 잴 대상이 아니다)
+  // (생방송 카드도 같다: 주 단추가 [녹화하기]일 뿐 live.spec.ts와 같은 방식으로 켜질 때까지 기다린다, UI 개편 DC-26 ②)
+  const submit = r.content.kind === 'live' ? t('card.live.start') : t('card.download');
+  await expect(card.getByRole('button', { name: submit, exact: true })).not.toHaveAttribute('aria-disabled', 'true');
   return card;
 }
 
@@ -138,5 +139,5 @@ test('일반 VOD 카드에는 구간 편집 UI(찍기·손잡이·구간 줄)가
 test('720×520 기본 펼침에서도 [받기]는 뷰포트 안에 있다(sticky 바닥 줄)', async ({ app }) => {
   await app.page.setViewportSize({ width: 720, height: 520 });
   const card = await openCard(app, VOD, { watchSrc: DUMMY_SRC });
-  await expect(card.getByRole('button', { name: t('card.download') })).toBeInViewport();
+  await expect(card.getByRole('button', { name: t('card.download'), exact: true })).toBeInViewport();
 });

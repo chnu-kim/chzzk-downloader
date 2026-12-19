@@ -25,13 +25,13 @@ test('주소를 불러와 받고, 멈췄다 이어받아 끝까지 받는다', a
   await expect(card.getByRole('radio', { name: /1080p/ })).toBeChecked();
   await expect(card.getByLabel(t('filename.label'))).toHaveValue(r.suggestedFileName);
   // 소유 확인이 끝나 [받기]가 활성(aria-disabled 없음)으로 바뀐 뒤에 본다: 전환 중 색 대비를 피한다
-  await expect(card.getByRole('button', { name: t('card.download') })).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(card.getByRole('button', { name: t('card.download'), exact: true })).not.toHaveAttribute('aria-disabled', 'true');
   await app.axe('영상 카드');
 
   // 720p를 골라 받는다
   // 라디오 입력은 .sr-only라 보이는 대상(label.choice)을 누른다
   await card.locator('label.choice').filter({ hasText: /720p/ }).click();
-  await card.getByRole('button', { name: t('card.download') }).click();
+  await card.getByRole('button', { name: t('card.download'), exact: true }).click();
   await expect(card).toBeHidden();
   const enq = await app.args('enqueue');
   expect(enq).toEqual([
@@ -103,7 +103,7 @@ test('지운 항목은 [되돌리기]로 돌아오고 그때는 remove_job을 �
   await app.open({ resolve: { [r.url]: r } });
   await page.getByLabel(t('url.label')).fill(r.url);
   await page.getByRole('button', { name: t('common.load') }).click();
-  await page.getByRole('button', { name: t('card.download') }).click();
+  await page.getByRole('button', { name: t('card.download'), exact: true }).click();
   await app.ctl((c, gb) => c.complete(1, 4 * gb), GB);
   const item = page.getByRole('article', { name: jobRowName(r.meta.title) });
   await expect(item).toContainText(tRegex('job.completed'));
@@ -123,7 +123,7 @@ test('파일 이름을 비우면 받기의 설명이 이름 칸 안내 문장이
   await page.getByLabel(t('url.label')).fill(r.url);
   await page.getByRole('button', { name: t('common.load') }).click();
   const card = page.getByRole('region', { name: r.meta.title });
-  const download = card.getByRole('button', { name: t('card.download') });
+  const download = card.getByRole('button', { name: t('card.download'), exact: true });
   await expect(download).not.toHaveAttribute('aria-disabled', 'true');
   await card.getByLabel(t('filename.label')).fill('');
   await expect(download).toHaveAttribute('aria-disabled', 'true');
@@ -137,7 +137,7 @@ test('받는 중인 작업을 취소하면 확인(D2)을 거쳐 목록에서 지
   await app.open({ resolve: { [r.url]: r } });
   await page.getByLabel(t('url.label')).fill(r.url);
   await page.getByRole('button', { name: t('common.load') }).click();
-  await page.getByRole('button', { name: t('card.download') }).click();
+  await page.getByRole('button', { name: t('card.download'), exact: true }).click();
   await app.ctl((c, gb) => c.progress(1, 1 * gb, 4 * gb), GB);
   const item = page.getByRole('article', { name: jobRowName(r.meta.title) });
   // 받은 부분(.part)이 있으면 크기와 무관하게 danger [취소]가 확인을 연다
@@ -158,7 +158,7 @@ test('받은 바이트가 없는 작업은 확인 없이 바로 취소한다', a
   await app.open({ resolve: { [r.url]: r } });
   await page.getByLabel(t('url.label')).fill(r.url);
   await page.getByRole('button', { name: t('common.load') }).click();
-  await page.getByRole('button', { name: t('card.download') }).click();
+  await page.getByRole('button', { name: t('card.download'), exact: true }).click();
   const item = page.getByRole('article', { name: jobRowName(r.meta.title) });
   await item.getByRole('button', { name: t('a11y.cancelJob', { title: r.meta.title }), exact: true }).click();
   await expect(item).toBeHidden();
@@ -188,7 +188,7 @@ test('같은 이름의 파일이 있으면 번호를 붙이거나, 덮어쓰기�
 
   // 덮어쓰기를 고르고 [받기] → 확인. [그대로 두기]는 아무것도 하지 않는다
   await card.locator('label.choice').filter({ hasText: t('conflict.overwrite') }).click();
-  await card.getByRole('button', { name: t('card.download') }).click();
+  await card.getByRole('button', { name: t('card.download'), exact: true }).click();
   const dialog = page.getByRole('alertdialog', { name: t('dialog.overwrite.title') });
   await expect(dialog).toBeVisible();
   // 덮어쓸 파일 이름은 제목이 아니라 본문 첫 블록(DC-70 70.2)
@@ -199,7 +199,7 @@ test('같은 이름의 파일이 있으면 번호를 붙이거나, 덮어쓰기�
   await expect(dialog).toBeHidden();
   expect(await app.args('enqueue')).toEqual([]);
 
-  await card.getByRole('button', { name: t('card.download') }).click();
+  await card.getByRole('button', { name: t('card.download'), exact: true }).click();
   await dialog.getByRole('button', { name: t('dialog.overwrite.confirm') }).click();
   await expect(card).toBeHidden();
   const enq = (await app.args('enqueue')) as { req: { onExisting: string } }[];
@@ -212,7 +212,7 @@ test('설정에 있는 동안 끝난 작업은 완료 토스트로 알린다', a
   await app.open({ resolve: { [r.url]: r } });
   await page.getByLabel(t('url.label')).fill(r.url);
   await page.getByRole('button', { name: t('common.load') }).click();
-  await page.getByRole('button', { name: t('card.download') }).click();
+  await page.getByRole('button', { name: t('card.download'), exact: true }).click();
   await page.getByRole('button', { name: t('header.settings') }).click();
   await app.ctl((c, gb) => c.complete(1, 4 * gb), GB);
   await expect(page.locator('.notice-toast').getByText(t('toast.completed', { title: r.meta.title }))).toBeVisible();

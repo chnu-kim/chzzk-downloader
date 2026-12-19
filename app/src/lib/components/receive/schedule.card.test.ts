@@ -1,5 +1,5 @@
 // f7 F7-M3 카드 인라인 예약(features.md F7 (1) 예약 등록 표, DC-F7.11·F7.13, M-6·M-8).
-// AC-F7-10(펼침 중 Mod+Enter·[받기] → enqueue 1·scheduledAt 없음, 처음 값 = 다음 정시, 확정 단추 테두리)과
+// AC-F7-10(펼침 중 Mod+Enter·[다운로드] → enqueue 1·scheduledAt 없음, 처음 값 = 다음 정시, 확정 단추 테두리)과
 // 펼침·Esc·Tab 순서·막힌 카드·생방송·f5 묻기 연동(등록 때 1회)·다음 날 표시를 본다.
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
@@ -129,7 +129,7 @@ afterEach(() => {
 });
 
 describe('카드 인라인 예약 펼침(DC-F7.11)', () => {
-  it('[다운로드 예약]은 바닥 줄 시작 쪽(이유·[취소]·[받기] 앞) 테두리 단추이고, 누르면 펼침 그룹이 열려 시 칸으로 포커스', async () => {
+  it('[다운로드 예약]은 바닥 줄 시작 쪽(이유·[취소]·[다운로드] 앞) 테두리 단추이고, 누르면 펼침 그룹이 열려 시 칸으로 포커스', async () => {
     const user = await openCard();
     await ready();
     const names = footer()
@@ -159,7 +159,7 @@ describe('카드 인라인 예약 펼침(DC-F7.11)', () => {
     expect(screen.queryByText(/^시작 예정:/)).toBeNull();
   });
 
-  it('AC-F7-10 확정 단추는 테두리(채움 아님)이고 펼친 카드의 채움은 [받기] 하나다', async () => {
+  it('AC-F7-10 확정 단추는 테두리(채움 아님)이고 펼친 카드의 채움은 [다운로드] 하나다', async () => {
     const user = await openCard();
     await expand(user);
     expect(confirmBtn()).not.toHaveClass('btn-primary');
@@ -182,7 +182,7 @@ describe('카드 인라인 예약 펼침(DC-F7.11)', () => {
     expect(collapseBtn()).toHaveFocus();
   });
 
-  it('AC-F7-10 펼친 동안 Mod+Enter는 [받기]: enqueue 1·scheduledAt 없음(M-8)', async () => {
+  it('AC-F7-10 펼친 동안 Mod+Enter는 [다운로드]: enqueue 1·scheduledAt 없음(M-8)', async () => {
     const user = await openCard();
     await expand(user);
     await user.keyboard('{Control>}{Enter}{/Control}');
@@ -190,7 +190,7 @@ describe('카드 인라인 예약 펼침(DC-F7.11)', () => {
     expect(vi.mocked(api.enqueue).mock.calls[0][0]).not.toHaveProperty('scheduledAt');
   });
 
-  it('AC-F7-10 펼친 동안 [받기] 누름도 즉시 받기: enqueue 1·scheduledAt 없음(M-6), 카드는 보통 [받기] 뒤와 같이 닫힌다', async () => {
+  it('AC-F7-10 펼친 동안 [다운로드] 누름도 즉시 다운로드: enqueue 1·scheduledAt 없음(M-6), 카드는 보통 [다운로드] 뒤와 같이 닫힌다', async () => {
     const user = await openCard();
     await expand(user);
     await user.click(downloadBtn());
@@ -218,7 +218,7 @@ describe('카드 인라인 예약 펼침(DC-F7.11)', () => {
     await waitFor(() => expect(api.enqueue).toHaveBeenCalledTimes(1));
     expect(vi.mocked(api.enqueue).mock.calls[0][0]).toMatchObject({ scheduledAt: nextOccurrence(15, 0, NOW) });
     const retry = await screen.findByRole('button', { name: t('action.retry') });
-    // 실패 뒤 같은 입력으로 다시 검사한다: 검사가 끝나 [받기]가 풀린 뒤 누른다
+    // 실패 뒤 같은 입력으로 다시 검사한다: 검사가 끝나 [다운로드]가 풀린 뒤 누른다
     await ready();
     // 15:30에 [다시 시도]: 오늘 15:00은 지났으니 내일 15:00이다
     const LATER = NOW + 70 * 60_000;
@@ -267,7 +267,7 @@ describe('카드 인라인 예약 펼침(DC-F7.11)', () => {
     expect(api.enqueue).not.toHaveBeenCalled();
   });
 
-  it('막힌 카드: [다운로드 예약]도 막히고 [받기]와 같은 바닥 줄 이유 하나를 가리킨다(DC-34)', async () => {
+  it('막힌 카드: [다운로드 예약]도 막히고 [다운로드]와 같은 바닥 줄 이유 하나를 가리킨다(DC-34)', async () => {
     setCheck({ duplicateJobId: 7 });
     const user = await openCard();
     await waitFor(() => expect(scheduleBtn()).toHaveAttribute('aria-describedby', FOOTER_REASON_ID));
@@ -281,7 +281,8 @@ describe('카드 인라인 예약 펼침(DC-F7.11)', () => {
 
   it('생방송 카드에는 진입점이 없다(DC-F7.1)', async () => {
     await openCard(liveResolved());
-    await ready();
+    // 생방송 카드의 주 단추는 [녹화하기](UI 개편 DC-26 ②)
+    await waitFor(() => expect(screen.getByRole('button', { name: t('card.live.start') })).not.toHaveAttribute('aria-disabled', 'true'));
     expect(footer().queryByRole('button', { name: t('card.schedule') })).toBeNull();
   });
 });
@@ -333,7 +334,7 @@ describe('f5 묻기 연동(DC-F7.13, AC-F7-11 등록 때 1회)', () => {
     expect(api.enqueue).not.toHaveBeenCalled();
   });
 
-  it('펼친 채 [받기]는 묻기를 거친 즉시 받기다(예약 없음)', async () => {
+  it('펼친 채 [다운로드]는 묻기를 거친 즉시 다운로드다(예약 없음)', async () => {
     vi.mocked(api.pickFolder).mockResolvedValue(ASK);
     const user = await openCard();
     await expand(user);

@@ -39,9 +39,9 @@ pub const APP_OPEN: &str = "앱이 열려 있어요. 앱을 닫은 뒤 다시 �
 /// `cli.useConsoleExe`(Windows `chzzk-app.exe`에 명령줄 하위 명령을 줬을 때)
 pub const USE_CONSOLE_EXE: &str = "명령줄에서는 같은 폴더의 chzzk-cli.exe를 써 주세요.";
 /// `cli.busy.body`(GUI가 명령줄이 쥔 데이터 폴더 때문에 열리지 못할 때의 대화상자)
-pub const BUSY: &str = "명령줄에서 받는 중이에요. 끝난 뒤 다시 열어 주세요.";
+pub const BUSY: &str = "명령줄에서 다운로드 중이에요. 끝난 뒤 다시 열어 주세요.";
 /// `cli.paused.body`
-pub const PAUSED: &str = "멈췄어요. 같은 명령을 다시 실행하면 이어받아요.";
+pub const PAUSED: &str = "멈췄어요. 같은 명령을 다시 실행하면 이어서 다운로드해요.";
 /// `cli.exists.label`
 pub const EXISTS: &str = "이미 있어요: {path}";
 /// `cli.liveUnsupported.body`
@@ -72,7 +72,7 @@ pub const AUTH_SESSION_EXPIRED: &str = "로그인이 만료됐어요";
 /// `job.status.resolving`
 pub const PHASE_RESOLVING: &str = "준비 중";
 /// `job.phase.downloading`
-pub const PHASE_DOWNLOADING: &str = "받는 중";
+pub const PHASE_DOWNLOADING: &str = "다운로드 중";
 /// `job.phase.reresolving`
 pub const PHASE_RERESOLVING: &str = "주소를 새로 받는 중";
 /// `job.phase.waitingNetwork`
@@ -84,9 +84,9 @@ pub const STATUS_COMPLETED: &str = "완료";
 /// `quality.audioOnly`(오디오만 받기 행의 라벨, 요청의 `qualityLabel`)
 pub const AUDIO_ONLY_LABEL: &str = "오디오만";
 /// `errors.ts` `notOwnContent`의 L0 제목(맡은 채널이 없을 때)
-pub const NOT_OWN_TITLE: &str = "내 채널의 영상만 받을 수 있어요";
+pub const NOT_OWN_TITLE: &str = "내 채널의 영상만 다운로드할 수 있어요";
 /// `errors.ts` `notOwnContent`의 L0 제목(맡은 채널이 있을 때)
-pub const NOT_OWN_TITLE_DELEGATED: &str = "내 채널이나 맡은 채널의 영상만 받을 수 있어요";
+pub const NOT_OWN_TITLE_DELEGATED: &str = "내 채널이나 맡은 채널의 영상만 다운로드할 수 있어요";
 /// `errors.ts` `notOwnContent`의 L0 본문(작업 행)
 pub const NOT_OWN_BODY: &str = "이 영상은 다른 채널의 영상이에요.";
 

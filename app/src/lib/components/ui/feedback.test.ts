@@ -35,7 +35,7 @@ describe('Dialog', () => {
     const dialog = screen.getByRole('alertdialog', { name: '다운로드를 멈추고 닫을까요?' });
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     expect(dialog).toHaveAttribute('data-focus-container');
-    const keep = screen.getByRole('button', { name: '계속 받기' });
+    const keep = screen.getByRole('button', { name: '다운로드 계속' });
     const close = screen.getByRole('button', { name: '닫기' });
     await waitFor(() => expect(keep).toHaveFocus());
 
@@ -133,7 +133,7 @@ describe('Dialog', () => {
     expect(screen.getByTestId('secondary-runs')).toHaveTextContent('0');
     expect(screen.getByRole('alertdialog')).toBeInTheDocument();
 
-    screen.getByRole('button', { name: '계속 받기' }).focus();
+    screen.getByRole('button', { name: '다운로드 계속' }).focus();
     await user.keyboard('{Enter}');
     expect(screen.getByTestId('primary-runs')).toHaveTextContent('1');
     expect(screen.getByTestId('secondary-runs')).toHaveTextContent('0');
@@ -176,7 +176,7 @@ describe('Dialog', () => {
     expect(container.hasAttribute('inert')).toBe(true);
     expect(sibling.getAttribute('inert')).toBe('');
 
-    await user.click(screen.getByRole('button', { name: '계속 받기' }));
+    await user.click(screen.getByRole('button', { name: '다운로드 계속' }));
     await waitFor(() => expect(document.querySelector('.scrim')).toBeNull());
     expect(container.hasAttribute('inert')).toBe(false);
     expect(sibling.getAttribute('inert')).toBe('prev');
@@ -223,7 +223,7 @@ describe('Dialog', () => {
     expect(screen.queryByRole('alertdialog', { name: '둘째 대화상자' })).toBeNull();
     expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
 
-    await user.click(screen.getByRole('button', { name: '계속 받기' }));
+    await user.click(screen.getByRole('button', { name: '다운로드 계속' }));
     const second = await screen.findByRole('alertdialog', { name: '둘째 대화상자' });
     expect(second).toBeInTheDocument();
     expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
@@ -241,7 +241,7 @@ describe('Dialog', () => {
     // 둘째는 대기열에 있다: 보이는 것은 첫째
     expect(dialogFront.kind).toBe('first');
     expect(document.querySelectorAll('[aria-modal="true"]')).toHaveLength(1);
-    await user.click(screen.getByRole('button', { name: '계속 받기' }));
+    await user.click(screen.getByRole('button', { name: '다운로드 계속' }));
     await screen.findByRole('alertdialog', { name: '둘째 대화상자' });
     expect(dialogFront.kind).toBe('second');
     expect(document.querySelectorAll('[aria-modal="true"]')).toHaveLength(1);
@@ -255,7 +255,7 @@ describe('Dialog', () => {
     render(DialogHarness);
     await user.click(screen.getByRole('button', { name: '열기' }));
     const d = await screen.findByRole('alertdialog');
-    await waitFor(() => expect(within(d).getByRole('button', { name: '계속 받기' })).toHaveFocus());
+    await waitFor(() => expect(within(d).getByRole('button', { name: '다운로드 계속' })).toHaveFocus());
     await user.click(document.querySelector('.scrim') as HTMLElement);
     expect(screen.getByRole('alertdialog')).toBe(d);
     expect(d.contains(document.activeElement)).toBe(true);
@@ -296,7 +296,7 @@ describe('Dialog', () => {
       const buttons = within(dialog).getAllByRole('button');
       expect(dialog.querySelectorAll('.btn-primary')).toHaveLength(1);
       expect(buttons.at(-1)).toHaveClass('btn-primary');
-      expect(buttons.at(-1)).toHaveTextContent('계속 받기');
+      expect(buttons.at(-1)).toHaveTextContent('다운로드 계속');
       await waitFor(() => expect(buttons.at(-1)).toHaveFocus());
       await user.keyboard('{Enter}');
       await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
@@ -349,7 +349,7 @@ describe('Dialog', () => {
       open: true,
       title: '앱을 닫을까요?',
       body: '받는 중인 파일은 이어받을 수 있어요.',
-      primary: { id: 'keep', label: '계속 받기', onclick: () => {} },
+      primary: { id: 'keep', label: '다운로드 계속', onclick: () => {} },
       secondary: { id: 'close', label: '닫기', onclick, loading: true },
       onclose: () => {},
     });

@@ -43,7 +43,7 @@ async function tabTo(app: App, target: Locator) {
 const closeBtn = (app: App) => dialog(app).getByRole('button', { name: t('common.close') });
 const markStart = (app: App) => dialog(app).getByRole('button', { name: t('watch.mark.start') });
 const markEnd = (app: App) => dialog(app).getByRole('button', { name: t('watch.mark.end') });
-const downloadBtn = (card: Locator) => card.getByRole('button', { name: t('card.download') });
+const downloadBtn = (card: Locator) => card.getByRole('button', { name: t('card.download'), exact: true });
 const videoOf = (app: App) => dialog(app).locator('video');
 
 async function openCard(app: App, extra: Record<string, unknown> = {}) {

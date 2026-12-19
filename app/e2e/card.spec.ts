@@ -50,7 +50,7 @@ test.describe('카드 닫기(DC-36)', () => {
   });
 
   for (const slug of CARD_SCENES) {
-    test(`T36.1·T17.4 ${slug}: ✕(닫기) 하나, 바닥 [취소][받기], 막혀도 ✕·[취소] 켜짐`, async ({ app }) => {
+    test(`T36.1·T17.4 ${slug}: ✕(닫기) 하나, 바닥 [취소][다운로드], 막혀도 ✕·[취소] 켜짐`, async ({ app }) => {
       await openScene(app, slug, W1366);
       const card = app.page.locator('.video-card');
       await expect(card.getByRole('button', { name: t('common.close'), exact: true })).toHaveCount(1);
@@ -60,7 +60,9 @@ test.describe('카드 닫기(DC-36)', () => {
       const live = (await card.getByText(t('card.live.body')).count()) > 0;
       const scheduled = (await footer.getByRole('button', { name: t('card.schedule'), exact: true }).count()) > 0;
       expect(scheduled, '예약 단추는 생방송이 아닌 카드에만').toBe(!live);
-      await expect(footer.getByRole('button')).toHaveText(scheduled ? [t('card.schedule'), t('common.cancel'), t('card.download')] : [t('common.cancel'), t('card.download')]);
+      // 생방송 카드의 주 단추는 [녹화하기](UI 개편 DC-26 ②)
+      const submit = t(live ? 'card.live.start' : 'card.download');
+      await expect(footer.getByRole('button')).toHaveText(scheduled ? [t('card.schedule'), t('common.cancel'), submit] : [t('common.cancel'), submit]);
       const cancel = footer.getByRole('button', { name: t('common.cancel'), exact: true });
       await expect(cancel).toBeEnabled();
       await expect(cancel).not.toHaveAttribute('aria-disabled', 'true');
@@ -598,5 +600,17 @@ for (const slug of ['x-update-installing', 'x-update-failed', 'x-update-untruste
     expect(r.overflow).toBe(false);
     expect(r.clipped, '배너 칸 안에서 잘린 내용').toBe(false);
     expect(r.inView, '포커스 단추 창 안').toBe(true);
+  });
+}
+
+// UI 개편 DC-26 ② T26.7: 생방송만 다루는 대화상자(D2 생방송 분기·D8·받는 것이 모두 생방송인 D1)에는 '다운로드' 낱말이 없고 '녹화'가 있다
+for (const slug of ['x-d2-live', 'dialog-d8', 'x-d1-live-all']) {
+  test(`T26.7 ${slug}: 대화상자에 다운로드 낱말 0, 녹화 ≥ 1`, async ({ app }) => {
+    await openScene(app, slug, W1366);
+    const dialog = app.page.getByRole('alertdialog');
+    await expect(dialog).toHaveCount(1);
+    const text = (await dialog.textContent()) ?? '';
+    expect(text).not.toContain('다운로드');
+    expect(text).toContain('녹화');
   });
 }

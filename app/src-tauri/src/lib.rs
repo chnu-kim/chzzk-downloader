@@ -538,7 +538,7 @@ pub fn startup_failure_message(log_dir: &Path, _e: &AppError, kind: StartupFailu
             "작업 목록이나 설정 파일을 열지 못했어요. 디스크 공간과 폴더 권한을 확인한 뒤 다시 실행해 주세요."
         }
         StartupFailure::AuthConfig => {
-            "로그인 서버 설정을 읽지 못했어요. 설치 파일이 손상됐을 수 있어요. 앱을 내려받은 페이지에서 다시 받아 설치해 주세요."
+            "로그인 서버 설정을 읽지 못했어요. 설치 파일이 손상됐을 수 있어요. 앱을 다운로드한 페이지에서 다시 다운로드해 설치해 주세요."
         }
     };
     format!("{lead}\n\n로그 폴더: {}", log_dir.display())
@@ -1085,7 +1085,7 @@ mod tests {
         let e = AppError::internal("빌드에 넣은 Worker 주소가 올바르지 않다(예시)");
         let m = startup_failure_message(Path::new("/logs/app"), &e, StartupFailure::AuthConfig);
         assert!(m.starts_with("로그인 서버 설정을 읽지 못했어요."), "{m}");
-        assert!(m.contains("다시 받아 설치"), "{m}");
+        assert!(m.contains("다시 다운로드해 설치"), "{m}");
         assert!(!m.contains("디스크"), "{m}");
         assert!(m.contains("로그 폴더: /logs/app"), "{m}");
         assert!(!m.contains("Worker 주소"), "{m}");

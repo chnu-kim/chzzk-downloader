@@ -216,7 +216,7 @@ describe('보인 시간 보고(T73.6 단위 몫, DC-73)', () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(api.countdownVisible).not.toHaveBeenCalledWith(true);
     expect(screen.queryByRole('alertdialog', { name: t('dialog.afterDoneShutdown.title') })).toBeNull();
-    await user.click(screen.getByRole('button', { name: '계속 받기' }));
+    await user.click(screen.getByRole('button', { name: '다운로드 계속' }));
     await screen.findByRole('alertdialog', { name: t('dialog.afterDoneShutdown.title') });
     await waitFor(() => expect(api.countdownVisible).toHaveBeenCalledWith(true));
     // 닫히면 보이지 않는다고 보고한다

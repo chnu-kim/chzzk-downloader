@@ -11,7 +11,7 @@ const DEFAULT = '/e2e/videos';
 const ASK = '/e2e/외장 디스크/다른 폴더';
 
 const card = (p: Page) => p.getByRole('region', { name: r.meta.title });
-const downloadBtn = (p: Page) => card(p).getByRole('button', { name: t('card.download') });
+const downloadBtn = (p: Page) => card(p).getByRole('button', { name: t('card.download'), exact: true });
 
 async function loadCard(p: Page) {
   await p.getByLabel(t('url.label')).fill(r.url);

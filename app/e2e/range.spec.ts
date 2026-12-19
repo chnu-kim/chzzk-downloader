@@ -33,7 +33,7 @@ async function setRange(app: App, card: Locator, s: string, e: string) {
   await expect(dialog(app)).toBeHidden();
 }
 
-const downloadBtn = (card: Locator) => card.getByRole('button', { name: t('card.download') });
+const downloadBtn = (card: Locator) => card.getByRole('button', { name: t('card.download'), exact: true });
 
 test('구간을 골라 받으면 이름에 구간이 한 번 붙고 작업 행에 조각이 보인다', async ({ app }) => {
   const r = resolved();

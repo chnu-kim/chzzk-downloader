@@ -17,7 +17,7 @@ const { fromSnapshot } = await import('../../stores/jobs.apply');
 const { job, liveProg } = await import('../../../test/jobFixtures');
 const { default: CloseGuard } = await import('./CloseGuard.svelte');
 
-/** 셸의 close-requested(받는 중 수, 아직 시각 안 온 예약 수). 예약 수를 빼면 0 */
+/** 셸의 close-requested(다운로드 중 수, 아직 시각 안 온 예약 수). 예약 수를 빼면 0 */
 let fire: (n: number, scheduled?: number) => void = () => {};
 const unlisten = vi.fn();
 
@@ -38,7 +38,7 @@ async function mounted() {
 }
 
 describe('D1 창 닫기 확인', () => {
-  it('close-requested가 오면 받는 중 수와 함께 뜨고 기본 포커스는 계속 받기', async () => {
+  it('close-requested가 오면 다운로드 중 수와 함께 뜨고 기본 포커스는 다운로드 계속', async () => {
     await mounted();
     expect(screen.queryByRole('alertdialog')).toBeNull();
     fire(2);
@@ -56,7 +56,7 @@ describe('D1 창 닫기 확인', () => {
     expect(await within(d).findByText(t('dialog.close.body', { n: 1 }))).toBeInTheDocument();
   });
 
-  it('계속 받기·Esc는 닫기만 하고 quit을 부르지 않는다', async () => {
+  it('다운로드 계속·Esc는 닫기만 하고 quit을 부르지 않는다', async () => {
     const user = userEvent.setup();
     await mounted();
     fire(1);
@@ -69,7 +69,7 @@ describe('D1 창 닫기 확인', () => {
     expect(api.quit).not.toHaveBeenCalled();
   });
 
-  it('[닫기]는 quit을 한 번만 부르고 그동안 진행 중으로 막고, [계속 받기]도 닫지 않는다', async () => {
+  it('[닫기]는 quit을 한 번만 부르고 그동안 진행 중으로 막고, [다운로드 계속]도 닫지 않는다', async () => {
     let done!: () => void;
     vi.mocked(api.quit).mockReturnValue(new Promise<void>((r) => (done = r)));
     const user = userEvent.setup();
@@ -81,7 +81,7 @@ describe('D1 창 닫기 확인', () => {
     // loading 버튼은 disabled가 아니라 aria-busy + aria-disabled다(포커스는 남는다)
     await waitFor(() => expect(close).toHaveAttribute('aria-busy', 'true'));
     expect(close).toHaveAttribute('aria-disabled', 'true');
-    // 종료 중에는 [계속 받기]를 눌러도 닫히지 않는다(되돌릴 수 없는데 닫히는 척하지 않게)
+    // 종료 중에는 [다운로드 계속]를 눌러도 닫히지 않는다(되돌릴 수 없는데 닫히는 척하지 않게)
     await user.click(within(d).getByRole('button', { name: t('dialog.cancel.keepRunning') }));
     expect(screen.getByRole('alertdialog')).toBeInTheDocument();
     await user.click(close);
@@ -179,7 +179,7 @@ describe('D1 창 닫기 확인: 녹화 중인 생방송이 섞였을 때(ADR-002
     }
   });
 
-  it('받는 중인 것이 전부 생방송이면 본문에 일시정지가 없다', async () => {
+  it('다운로드 중인 것이 전부 생방송이면 본문에 일시정지가 없다', async () => {
     jobs.state = fromSnapshot([
       job(1, { kind: 'live', playbackKind: 'live', status: 'running', progress: liveProg() }),
     ]);
@@ -189,16 +189,18 @@ describe('D1 창 닫기 확인: 녹화 중인 생방송이 섞였을 때(ADR-002
       const d = await screen.findByRole('alertdialog', { name: t('dialog.closeLive.title') });
       expect(within(d).getByText(t('dialog.closeLive.allBody', { n: 1 }))).toBeInTheDocument();
       expect(d.textContent).not.toContain('일시정지');
+      // 생방송만이면 유지 단추도 '녹화'이고 다운로드 낱말 0(UI 개편 DC-26 ②, T26.7)
+      expect(d.textContent).not.toContain('다운로드');
       expect(within(d).getAllByRole('button').map((b) => b.textContent?.trim())).toEqual([
         t('dialog.closeLive.confirm'),
-        t('dialog.cancel.keepRunning'),
+        t('dialog.cancel.live.keepRunning'),
       ]);
     } finally {
       jobs.state = fromSnapshot([]);
     }
   });
 
-  it('셸이 센 수보다 프런트의 받는 중 생방송이 많아도(상태가 늦게 옴) 전부 생방송 문구다(D5와 같은 셈)', async () => {
+  it('셸이 센 수보다 프런트의 다운로드 중 생방송이 많아도(상태가 늦게 옴) 전부 생방송 문구다(D5와 같은 셈)', async () => {
     jobs.state = fromSnapshot([
       job(1, { kind: 'live', playbackKind: 'live', status: 'running', progress: liveProg() }),
       job(2, { kind: 'live', playbackKind: 'live', status: 'running', progress: liveProg() }),
@@ -226,7 +228,7 @@ describe('D1 창 닫기 확인: 녹화 중인 생방송이 섞였을 때(ADR-002
   });
 });
 
-// UI 개편 DC-69 69.2(T69.1): 세 분기 모두 단추 둘(실행 neutral + 채움 [계속 받기]), 확인란·셋째 단추 0, primary·Esc는 quit 0회
+// UI 개편 DC-69 69.2(T69.1): 세 분기 모두 단추 둘(실행 neutral + 채움 [다운로드 계속]), 확인란·셋째 단추 0, primary·Esc는 quit 0회
 describe('D1 세 분기 단추(DC-69)', () => {
   const cases = [
     { name: '일반', jobs: [job(2, { status: 'running' })], n: 1, title: 'dialog.close.title', confirm: 'dialog.close.confirm' },
@@ -246,7 +248,7 @@ describe('D1 세 분기 단추(DC-69)', () => {
     },
   ] as const;
   for (const c of cases)
-    it(`${c.name}: 실행 neutral·채움 오른쪽 끝·확인란 0, [계속 받기]·Esc는 quit 0회`, async () => {
+    it(`${c.name}: 실행 neutral·채움 오른쪽 끝·확인란 0, [다운로드 계속]·Esc는 quit 0회`, async () => {
       jobs.state = fromSnapshot([...c.jobs]);
       try {
         const user = userEvent.setup();
@@ -272,8 +274,8 @@ describe('D1 세 분기 단추(DC-69)', () => {
     });
 });
 
-// f7 DC-F7.8(AC-F7-14 프런트 몫): 받는 중 0 + 아직 시각 안 온 예약만 있으면 D1 형식의 예약 판. 오른쪽 끝 채움 = 첫 포커스 =
-// [창 열어 두기], 왼쪽 [닫기]는 회색 테두리(neutral, 채움 아님), Esc = 창 유지, 확인란("다시 묻지 않기") 없음. 받는 중과 함께면 보통 D1 하나
+// f7 DC-F7.8(AC-F7-14 프런트 몫): 다운로드 중 0 + 아직 시각 안 온 예약만 있으면 D1 형식의 예약 판. 오른쪽 끝 채움 = 첫 포커스 =
+// [창 열어 두기], 왼쪽 [닫기]는 회색 테두리(neutral, 채움 아님), Esc = 창 유지, 확인란("다시 묻지 않기") 없음. 다운로드 중과 함께면 보통 D1 하나
 describe('D1 예약 판(DC-F7.8)', () => {
   it('예약만 남으면 예약 판: 문구표 C-f7-12 그대로, 첫 포커스 [창 열어 두기], 단추 둘·확인란 0', async () => {
     await mounted();
@@ -288,7 +290,7 @@ describe('D1 예약 판(DC-F7.8)', () => {
     expect(buttons[0]).not.toHaveClass('btn-primary');
     expect(buttons[0]).not.toHaveClass('tone-danger');
     expect(d.querySelectorAll('input, [role="checkbox"], [role="switch"]')).toHaveLength(0);
-    // 받는 중 판의 낱말은 없다
+    // 다운로드 중 판의 낱말은 없다
     expect(d.textContent).not.toContain(t('dialog.cancel.keepRunning'));
     expect(d.textContent).not.toContain(t('dialog.close.confirm'));
   });
@@ -327,7 +329,7 @@ describe('D1 예약 판(DC-F7.8)', () => {
     done();
   });
 
-  it('받는 중과 예약이 함께면 보통 D1 하나(받는 중 수)', async () => {
+  it('다운로드 중과 예약이 함께면 보통 D1 하나(다운로드 중 수)', async () => {
     jobs.state = fromSnapshot([job(2, { status: 'running' })]);
     try {
       await mounted();
@@ -341,7 +343,7 @@ describe('D1 예약 판(DC-F7.8)', () => {
     }
   });
 
-  it('열린 채 다시 오면 판이 바뀐다(예약 판 → 받는 중이 생기면 보통 D1)', async () => {
+  it('열린 채 다시 오면 판이 바뀐다(예약 판 → 다운로드 중이 생기면 보통 D1)', async () => {
     await mounted();
     fire(0, 1);
     await screen.findByRole('alertdialog', { name: t('dialog.closeScheduled.title') });
@@ -351,7 +353,7 @@ describe('D1 예약 판(DC-F7.8)', () => {
   });
 
   // F7-M4 리뷰 D1: 예약 판이 열린 채 예약 시각이 와서 작업이 시작되면 셸은 close-requested를 다시 보내지 않는다.
-  // 그때 [닫기]는 그 작업을 일시정지하므로 판은 프런트 상태만으로 보통 D1(받는 중 수)로 바뀌어야 한다
+  // 그때 [닫기]는 그 작업을 일시정지하므로 판은 프런트 상태만으로 보통 D1(다운로드 중 수)로 바뀌어야 한다
   it('예약 판이 열린 채 예약이 시작되면(close-requested 없이) 보통 D1로 바뀌고 [닫기]는 일시정지 문구다', async () => {
     const user = userEvent.setup();
     try {
@@ -377,7 +379,7 @@ describe('D1 예약 판(DC-F7.8)', () => {
     }
   });
 
-  it('예약 판이 열린 채 받는 중이 아닌 상태 변화(대기·완료)로는 예약 판 그대로다', async () => {
+  it('예약 판이 열린 채 다운로드 중이 아닌 상태 변화(대기·완료)로는 예약 판 그대로다', async () => {
     try {
       await mounted();
       fire(0, 1);
@@ -390,7 +392,7 @@ describe('D1 예약 판(DC-F7.8)', () => {
     }
   });
 
-  it('셸이 받는 중 1 이상을 보냈으면 그 수를 쓴다(프런트 상태가 늦어도 본문 {n}은 셸 수)', async () => {
+  it('셸이 다운로드 중 1 이상을 보냈으면 그 수를 쓴다(프런트 상태가 늦어도 본문 {n}은 셸 수)', async () => {
     jobs.state = fromSnapshot([job(5, { status: 'running' }), job(6, { status: 'running' })]);
     try {
       await mounted();

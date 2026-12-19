@@ -1,3 +1,6 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { AppError, JobDto, JobStatus, ProgressDto } from './bindings';
 import { applyEvent, fromSnapshot } from './stores/jobs.apply';
@@ -79,7 +82,7 @@ describe('jobButtons: 상태별 버튼 표(patterns.md §2·§14.3)', () => {
       { primary: [], exit: 'cancel', menu: ['copyUrl'] },
     ],
     [
-      '받는 중',
+      '다운로드 중',
       job(1, { status: 'running', progress: prog() }),
       { primary: ['pause'], exit: 'cancel', menu: ['copyUrl'] },
     ],
@@ -162,7 +165,7 @@ describe('jobButtons: 상태별 버튼 표(patterns.md §2·§14.3)', () => {
     expect(jobButtons(j, null, false, null, true).primary).toEqual(['enableCookies']);
     expect(jobButtons(j, null, true, null, true).primary).toEqual(['reenterCookies']);
     expect(jobButtons(j, null, false, null, false).primary).toEqual(['openCookieSettings']);
-    expect(failedCopy(j, false, 0, true)?.body).toContain('켜면 받을 수 있어요');
+    expect(failedCopy(j, false, 0, true)?.body).toContain('켜면 다운로드할 수 있어요');
   });
 
   it('authRequired: 꺼진 채 실패한 뒤 켜도 만료가 아니라 다시 불러오기를 낸다', () => {
@@ -196,8 +199,8 @@ describe('groupJobs: 정렬·그룹(§8.5)', () => {
     ];
     const groups = groupJobs(list);
     expect(groups.map((g) => [g.id, g.label])).toEqual([
-      ['running', '받는 중 2'],
-      ['stopped', '받다 만 3'],
+      ['running', '다운로드 중 2'],
+      ['stopped', '완료되지 않음 3'],
       ['finished', '완료 2'],
     ]);
     expect(visibleOrder(groups)).toEqual([4, 2, 7, 3, 6, 5, 1]);
@@ -221,41 +224,41 @@ describe('대기 순서', () => {
 });
 
 describe('상태 줄(§3.2): 명사형 조각', () => {
-  it('progressive 받는 중', () => {
+  it('progressive 다운로드 중', () => {
     const j = job(1, { status: 'running', progress: prog() });
-    expect(line(j)).toBe('받는 중 · 2.2GB / 4.0GB · 12.3MB/s · 약 2분 남음');
+    expect(line(j)).toBe('다운로드 중 · 2.2GB / 4.0GB · 12.3MB/s · 약 2분 남음');
   });
 
-  it('HLS 받는 중: 예상 총량과 조각이 같은 줄의 조각이다(폭 쿼리로 숨기지 않는다)', () => {
+  it('HLS 다운로드 중: 예상 총량과 조각이 같은 줄의 조각이다(폭 쿼리로 숨기지 않는다)', () => {
     const j = job(1, { status: 'running', playbackKind: 'liveRewindHls', progress: hlsProg() });
-    expect(line(j)).toBe('받는 중 · 1.1GB / 약 5.0GB · 조각 1,210/5,580 · 8.0MB/s · 약 14분 남음');
+    expect(line(j)).toBe('다운로드 중 · 1.1GB / 약 5.0GB · 조각 1,210/5,580 · 8.0MB/s · 약 14분 남음');
   });
 
   it('남은 시간을 모르면 계산 중, 속도가 없으면 0B/s(조각을 빼지 않고 deck 한 줄이다)', () => {
     const j = job(1, { status: 'running', progress: prog({ etaSecs: null, speedBps: null }) });
-    expect(line(j)).toBe('받는 중 · 2.2GB / 4.0GB · 0B/s · 남은 시간 계산 중');
+    expect(line(j)).toBe('다운로드 중 · 2.2GB / 4.0GB · 0B/s · 남은 시간 계산 중');
   });
 
   it('총량을 모르면 받은 양만(NoTotal 키), 조각이 없는 HLS는 일반 키', () => {
     const noTotal = job(1, { status: 'running', progress: prog({ totalBytes: null }) });
-    expect(line(noTotal)).toBe('받는 중 · 2.2GB · 12.3MB/s · 약 2분 남음');
+    expect(line(noTotal)).toBe('다운로드 중 · 2.2GB · 12.3MB/s · 약 2분 남음');
     const hlsNoTotal = job(1, {
       status: 'running',
       playbackKind: 'liveRewindHls',
       progress: hlsProg({ totalBytesEstimate: null }),
     });
-    expect(line(hlsNoTotal)).toBe('받는 중 · 1.1GB · 조각 1,210/5,580 · 8.0MB/s · 약 14분 남음');
+    expect(line(hlsNoTotal)).toBe('다운로드 중 · 1.1GB · 조각 1,210/5,580 · 8.0MB/s · 약 14분 남음');
     const hlsNoSegments = job(1, {
       status: 'running',
       playbackKind: 'liveRewindHls',
       progress: hlsProg({ segmentsDone: null, segmentsTotal: null }),
     });
-    expect(line(hlsNoSegments)).toBe('받는 중 · 1.1GB / 약 5.0GB · 8.0MB/s · 약 14분 남음');
+    expect(line(hlsNoSegments)).toBe('다운로드 중 · 1.1GB / 약 5.0GB · 8.0MB/s · 약 14분 남음');
   });
 
   it('기본 진법은 1000, 큰 개수는 쉼표로 낸다', () => {
     const j = job(1, { status: 'running', progress: prog() });
-    expect(statusLine(statusParts(j, j.progress))).toBe('받는 중 · 2.5GB / 4.3GB · 13.0MB/s · 약 2분 남음');
+    expect(statusLine(statusParts(j, j.progress))).toBe('다운로드 중 · 2.5GB / 4.3GB · 13.0MB/s · 약 2분 남음');
     expect(line(job(1), null, { ahead: 1200 })).toBe(t('job.queued', { n: '1,200' }));
   });
 
@@ -263,9 +266,9 @@ describe('상태 줄(§3.2): 명사형 조각', () => {
     const p = prog({ resumedFrom: 1_181_116_006 });
     const j = job(1, { status: 'running', progress: p });
     expect(line(j, p, { runStartedAt: 1000, now: 1000 + RESUMED_NOTE_MS - 1 })).toBe(
-      '받는 중 · 2.2GB / 4.0GB · 12.3MB/s · 약 2분 남음 · 1.09GB부터 이어받음',
+      '다운로드 중 · 2.2GB / 4.0GB · 12.3MB/s · 약 2분 남음 · 1.09GB부터 이어서 다운로드함',
     );
-    expect(line(j, p, { runStartedAt: 1000, now: 1000 + RESUMED_NOTE_MS })).not.toContain('이어받음');
+    expect(line(j, p, { runStartedAt: 1000, now: 1000 + RESUMED_NOTE_MS })).not.toContain('이어서 다운로드함');
   });
 
   it('단계별 조각은 job.status.* 키에서 온다', () => {
@@ -336,19 +339,19 @@ describe('작업 행 진행 영역 표(patterns.md §3.2): 상태마다 막대·
   };
   const rows: Row[] = [
     {
-      name: '받는 중(일반 VOD·클립)',
+      name: '다운로드 중(일반 VOD·클립)',
       job: job(1, { status: 'running', progress: prog() }),
       bar: { state: 'active', value: 57, percent: '57%' },
-      line: '받는 중 · 2.2GB / 4.0GB · 12.3MB/s · 약 2분 남음',
+      line: '다운로드 중 · 2.2GB / 4.0GB · 12.3MB/s · 약 2분 남음',
       body: null,
       primary: ['pause'],
       cancel: t('common.cancel'),
     },
     {
-      name: '받는 중(빠른 다시보기)',
+      name: '다운로드 중(빠른 다시보기)',
       job: job(1, { status: 'running', playbackKind: 'liveRewindHls', progress: hlsProg() }),
       bar: { state: 'active', value: 21, percent: '21%' },
-      line: '받는 중 · 1.1GB / 약 5.0GB · 조각 1,210/5,580 · 8.0MB/s · 약 14분 남음',
+      line: '다운로드 중 · 1.1GB / 약 5.0GB · 조각 1,210/5,580 · 8.0MB/s · 약 14분 남음',
       body: null,
       primary: ['pause'],
       cancel: t('common.cancel'),
@@ -376,7 +379,7 @@ describe('작업 행 진행 영역 표(patterns.md §3.2): 상태마다 막대·
       job: job(1, { status: 'running', progress: prog({ phase: 'waitingNetwork', speedBps: null, etaSecs: null }) }),
       bar: { state: 'active', value: 57, percent: '57%' },
       ctx: { waitingSince: CTX.now - 125_000 },
-      line: '연결 대기 중 · 2분째 · 2.29GB 받음',
+      line: '연결 대기 중 · 2분째 · 2.29GB 다운로드됨',
       body: t('job.waitingNetwork.body'),
       primary: ['pause'],
       cancel: t('common.cancel'),
@@ -386,7 +389,7 @@ describe('작업 행 진행 영역 표(patterns.md §3.2): 상태마다 막대·
       job: job(1, { status: 'running', progress: prog() }),
       bar: { state: 'active', value: 57, percent: '57%' },
       ctx: { recovered: true },
-      line: '받는 중 · 2.2GB / 4.0GB · 12.3MB/s · 약 2분 남음',
+      line: '다운로드 중 · 2.2GB / 4.0GB · 12.3MB/s · 약 2분 남음',
       body: t('job.recovered.body'),
       primary: ['pause'],
       cancel: t('common.cancel'),
@@ -446,7 +449,7 @@ describe('작업 행 진행 영역 표(patterns.md §3.2): 상태마다 막대·
       cancel: t('common.cancel'),
     },
     {
-      name: '실패(이어받기 가능): 빨간 막대 + 퍼센트 유지',
+      name: '실패(이어서 다운로드 가능): 빨간 막대 + 퍼센트 유지',
       job: job(1, {
         status: 'failed',
         partialBytes: 5 * MiB,
@@ -464,7 +467,7 @@ describe('작업 행 진행 영역 표(patterns.md §3.2): 상태마다 막대·
       name: '실패(.part 없음): 막대 없음',
       job: job(1, { status: 'failed', error: err('sourceChanged') }),
       bar: null,
-      line: '원본 영상이 바뀌어 이어받을 수 없어요',
+      line: '원본 영상이 바뀌어 이어서 다운로드할 수 없어요',
       body: null,
       primary: ['restartFresh'],
       cancel: null,
@@ -557,7 +560,7 @@ describe('진행 막대', () => {
     expect(barView(job(1, { status: 'running' }), null)).toMatchObject({ value: null, valueText: t('job.status.resolving') });
   });
 
-  it('링크 갱신은 받는 중 확정 막대, 멈춤은 paused, 실패(.part 있음)는 failed(DC-19 ①②)', () => {
+  it('링크 갱신은 다운로드 중 확정 막대, 멈춤은 paused, 실패(.part 있음)는 failed(DC-19 ①②)', () => {
     expect(barView(job(1, { status: 'running' }), prog({ phase: 'reresolving' }))?.state).toBe('active');
     expect(barView(job(1, { status: 'paused' }), prog())?.state).toBe('paused');
     expect(barView(job(1, { status: 'failed', partialBytes: 5 }), prog())?.state).toBe('failed');
@@ -605,7 +608,7 @@ describe('진행 막대', () => {
 describe('녹화 마치기 확인(D8): 받은 것이 있으면', () => {
   const live = (over: Partial<JobDto> = {}) =>
     job(1, { kind: 'live', playbackKind: 'live', status: 'running', progress: liveProg(), ...over });
-  it('받는 중 bytes>0은 D8, 대기 중 bytes 0은 바로', () => {
+  it('다운로드 중 bytes>0은 D8, 대기 중 bytes 0은 바로', () => {
     expect(needsStopConfirm(live(), liveProg())).toBe(true);
     expect(needsStopConfirm(live(), liveProg({ bytes: 0, phase: 'waitingNetwork' }))).toBe(false);
   });
@@ -623,7 +626,7 @@ describe('취소 확인(D2): .part가 있으면 크기와 무관하게', () => {
     expect(needsCancelConfirm(job(1, { status: 'paused' }), null)).toBe(false);
   });
 
-  it('받는 중은 진행률 바이트, 멈춘 작업·실패는 .part 크기, 대기·완료는 묻지 않는다', () => {
+  it('다운로드 중은 진행률 바이트, 멈춘 작업·실패는 .part 크기, 대기·완료는 묻지 않는다', () => {
     expect(receivedBytes(job(1, { status: 'running' }), prog({ bytes: 1 }))).toBe(1);
     expect(needsCancelConfirm(job(1, { status: 'running' }), prog({ bytes: 1 }))).toBe(true);
     expect(needsCancelConfirm(job(1, { status: 'running' }), prog({ bytes: 0 }))).toBe(false);
@@ -734,8 +737,8 @@ describe('spokenPercent·jobSpeech', () => {
   });
 
   it('퍼센트가 없으면 a11y.jobStatus, 있으면 a11y.jobProgress', () => {
-    expect(jobSpeech('영상', '받는 중', null)).toBe('‘영상’: 받는 중');
-    expect(jobSpeech('영상', '받는 중', 50)).toBe('‘영상’: 받는 중, 50퍼센트');
+    expect(jobSpeech('영상', '다운로드 중', null)).toBe('‘영상’: 다운로드 중');
+    expect(jobSpeech('영상', '다운로드 중', 50)).toBe('‘영상’: 다운로드 중, 50퍼센트');
   });
 });
 
@@ -842,12 +845,12 @@ describe('막힌 작업(A5)', () => {
 
   it('copy deck 키', () => {
     expect(blockCopyKey('otherChannel')).toBe('job.otherChannel.body');
-    expect(t('job.otherChannel.body')).toContain('이어받을 수 없는 영상이에요');
+    expect(t('job.otherChannel.body')).toContain('이어서 다운로드할 수 없는 영상이에요');
   });
 });
 
 describe('jobButtons: 자세히(L1, D51)', () => {
-  it('자세히는 실패이고 detail이 있을 때만, 보기 묶음(복사 앞), 처음부터 다시 받기는 지우는 동작이라 맨 뒤(DC-52 ⑤)', () => {
+  it('자세히는 실패이고 detail이 있을 때만, 보기 묶음(복사 앞), 처음부터 다시 다운로드는 지우는 동작이라 맨 뒤(DC-52 ⑤)', () => {
     const q = job(1, { status: 'failed', error: err('qualityNotFound', { payload: { type: 'qualityNotFound', requested: '1080p', available: ['720p'] } }) });
     expect(jobButtons(q, null).menu).toContain('showDetail');
     const none = job(1, { status: 'failed', error: err('qualityNotFound') });
@@ -962,7 +965,7 @@ describe('생방송 녹화(ADR-0025): 막대·남은 시간 없이 글자만', (
     expect(line(j)).toBe(`${t('job.live.running', { span: '1시간 2분', received: '3.39GB' })} · ${t('job.live.gaps', { n: 3 })}`);
   });
 
-  it('준비 중·마무리 중·연결 대기·주소를 새로 받는 중은 일반 작업과 같은 조각이다', () => {
+  it('준비 중·마무리 중·연결 대기·주소를 새로 다운로드 중은 일반 작업과 같은 조각이다', () => {
     expect(line(live({ progress: prog({ phase: 'resolving' }) }))).toBe(t('job.status.resolving'));
     expect(line(live({ progress: liveProg({ phase: 'finalizing' }) }))).toBe(t('job.status.finalizing'));
     expect(line(live({ progress: liveProg({ phase: 'reresolving' }) }))).toBe(t('job.phase.reresolving'));
@@ -1064,18 +1067,22 @@ describe('생방송 녹화(ADR-0025): 막대·남은 시간 없이 글자만', (
     expect(removeRoute(j, j.progress)).toBe('confirm');
   });
 
-  it('끊겨 받다 만 생방송: 이어받기로 받은 부분까지 저장한다는 본문 줄', () => {
+  it('끊겨 마치지 않은 생방송: [녹화 마치기]로 녹화한 부분까지 저장한다는 본문 줄', () => {
     for (const status of ['paused', 'interrupted'] as const) {
       const j = live({ status, partialBytes: 1000, progress: null });
       expect(bodyLine(j, null, { base: 1024 }), status).toBe(t('job.live.partial.body'));
-      expect(jobButtons(j, null).primary).toEqual(['resume']);
+      expect(jobButtons(j, null).primary).toEqual(['finishRecording']);
     }
-    // 받은 것이 없으면 줄이 없다. 일반 작업에는 이 줄이 없다
-    expect(bodyLine(live({ status: 'paused', partialBytes: 0, progress: null }), null)).toBeNull();
+    // T26.10(DC-26 ⑤): 녹화한 것이 없으면 그 사실과 [다시 녹화]가 새 녹화를 시작한다는 줄 하나. 일반 작업에는 이 줄이 없다
+    for (const partialBytes of [0, null]) {
+      expect(bodyLine(live({ status: 'paused', partialBytes, progress: null }), null)).toBe(t('job.live.interrupted.body'));
+      expect(bodyLine(live({ status: 'interrupted', partialBytes, progress: null }), null)).toBe(t('job.live.interrupted.body'));
+    }
     expect(bodyLine(job(2, { status: 'paused', partialBytes: 1000 }), null)).toBeNull();
+    expect(bodyLine(job(3, { status: 'interrupted', partialBytes: null }), null)).toBeNull();
   });
 
-  it('영상 조각이 없는 끊긴 생방송은 [이어받기]가 아니라 [다시 녹화]다(지금 켜진 다른 방송을 옛 이름으로 녹화하지 않는다)', () => {
+  it('영상 조각이 없는 끊긴 생방송은 [이어서 다운로드]가 아니라 [다시 녹화]다(지금 켜진 다른 방송을 옛 이름으로 녹화하지 않는다)', () => {
     for (const status of ['paused', 'interrupted'] as const) {
       for (const partialBytes of [null, 0]) {
         const j = live({ status, partialBytes, progress: null });
@@ -1084,17 +1091,55 @@ describe('생방송 녹화(ADR-0025): 막대·남은 시간 없이 글자만', (
         expect(b.exit).toBe('cancel');
       }
     }
-    // 일반 작업은 그대로 [이어받기]
+    // 일반 작업은 그대로 [이어서 다운로드]
     expect(jobButtons(job(2, { status: 'interrupted', partialBytes: null }), null).primary).toEqual(['resume']);
   });
 
-  it('B1 모두 이어받기는 영상 조각이 없는 생방송을 빼고, 조각이 있으면 넣는다', () => {
+  it('B1 모두 이어서 다운로드는 생방송을 모두 뺀다(녹화한 부분이 있어도, DC-26 ④)', () => {
     const list = [
       live({ id: 1, status: 'interrupted', partialBytes: null, progress: null }),
       live({ id: 2, status: 'interrupted', partialBytes: 1000, progress: null }),
       job(3, { status: 'interrupted' }),
     ];
-    expect(resumableInterrupted(list, null)).toEqual([2, 3]);
+    expect(resumableInterrupted(list, null)).toEqual([3]);
+  });
+
+  it('T26.3 생방송 동작 표: interrupted·paused·failed × 녹화한 부분 유무', () => {
+    for (const status of ['interrupted', 'paused', 'failed'] as const) {
+      for (const kept of [true, false]) {
+        const j = live({ status, partialBytes: kept ? 1000 : null, progress: null, error: status === 'failed' ? err('network') : null });
+        const b = jobButtons(j, null);
+        const all = [...b.primary, ...b.menu, b.exit];
+        const name = `${status} kept=${kept}`;
+        // 생방송에는 [이어서 다운로드]가 없다(녹화한 부분이 있어도)
+        expect(all.filter((a) => a === 'resume'), name).toHaveLength(0);
+        expect(all.filter((a) => a === 'finishRecording'), name).toHaveLength(kept ? 1 : 0);
+        // 다운로드 중 녹화의 마침 명령(stop)은 멈춘 작업에 두지 않는다
+        expect(all, name).not.toContain('stop');
+        if (!kept && status !== 'failed') expect(b.primary, name).toEqual(['recordAgain']);
+      }
+    }
+    // 라벨은 다운로드 중 녹화의 [녹화 마치기]와 같다(행 동작에는 아이콘이 없다, DC-52 ⑥). 다시 줄 세우는 동작이고 D8은 묻지 않는다
+    expect(jobActionLabel('finishRecording', 'windows')).toBe(jobActionLabel('stop', 'windows'));
+    expect(jobActionLabel('finishRecording', 'macos')).toBe(t('action.stopRecording'));
+    expect(jobActionTone('finishRecording')).toBe('neutral');
+  });
+
+  it('T26.4 대조: resumableInterrupted = 셸 auto_resume_video 집합 − 생방송(공유 벡터, 셸 쪽은 manager_live.rs)', () => {
+    const v = JSON.parse(readFileSync(resolve(__dirname, '../../../crates/shell/testdata/resume-set-vectors.json'), 'utf8')) as {
+      rows: { name: string; live: boolean; partialBytes: boolean; autoResume: boolean; banner: boolean }[];
+    };
+    expect(v.rows.length).toBeGreaterThanOrEqual(4);
+    const list = v.rows.map((row, i) =>
+      row.live
+        ? live({ id: i + 1, title: row.name, status: 'interrupted', partialBytes: row.partialBytes ? 1000 : null, progress: null })
+        : job(i + 1, { title: row.name, status: 'interrupted', partialBytes: row.partialBytes ? 1000 : null }),
+    );
+    const shellSet = v.rows.flatMap((row, i) => (row.autoResume ? [i + 1] : []));
+    const liveIds = v.rows.flatMap((row, i) => (row.live ? [i + 1] : []));
+    const got = resumableInterrupted(list, null);
+    expect(got).toEqual(shellSet.filter((id) => !liveIds.includes(id)));
+    expect(got).toEqual(v.rows.flatMap((row, i) => (row.banner ? [i + 1] : [])));
   });
 
   it('끊긴 녹화는 일시정지 어휘를 쓰지 않는다', () => {
@@ -1113,7 +1158,7 @@ describe('생방송 녹화(ADR-0025): 막대·남은 시간 없이 글자만', (
     expect(statusWord(vod, null)).toBe(t('job.status.paused'));
   });
 
-  it('.part 없는 notLive 실패는 [다시 녹화], 조각이 있으면 [이어받기] 뒤에 [다시 녹화]', () => {
+  it('.part 없는 notLive 실패는 [다시 녹화], 조각이 있으면 [녹화 마치기] 뒤에 [다시 녹화]', () => {
     const bare = live({ status: 'failed', error: err('notLive'), partialBytes: null, progress: null });
     const b = jobButtons(bare, null);
     expect(b.primary).toEqual(['recordAgain']);
@@ -1122,17 +1167,17 @@ describe('생방송 녹화(ADR-0025): 막대·남은 시간 없이 글자만', (
     expect(b.menu).not.toContain('remove');
     expect(jobButtons(bare, null).primary).not.toContain('retry');
     const kept = live({ status: 'failed', error: err('notLive'), partialBytes: 1000, progress: null });
-    expect(jobButtons(kept, null).primary).toEqual(['resume', 'recordAgain']);
+    expect(jobButtons(kept, null).primary).toEqual(['finishRecording', 'recordAgain']);
   });
 
-  it('받다 만 녹화에는 처음부터 다시 받기가 없다(core.md 61)', () => {
+  it('받다 만 녹화에는 처음부터 다시 다운로드가 없다(core.md 61)', () => {
     // 기본 버튼에도 메뉴에도 없다
     for (const status of ['paused', 'interrupted'] as const) {
       const b = jobButtons(live({ status, partialBytes: 1000, progress: null }), null);
-      expect(b.primary, status).toEqual(['resume']);
+      expect(b.primary, status).toEqual(['finishRecording']);
       expect(b.menu, status).not.toContain('restartFresh');
     }
-    // 받던 중 서버가 막은 녹화: 받은 부분이 그대로 있어 [이어받기]다
+    // 녹화하던 중 서버가 막은 녹화: 녹화한 부분이 그대로 있어 [녹화 마치기]다(DC-26 ④)
     const authed = live({
       status: 'failed',
       partialBytes: 1000,
@@ -1140,9 +1185,9 @@ describe('생방송 녹화(ADR-0025): 막대·남은 시간 없이 글자만', (
       error: err('authRequired', { stage: 'download' }),
     });
     const b = jobButtons(authed, null);
-    expect(b.primary).toEqual(['resume']);
+    expect(b.primary).toEqual(['finishRecording']);
     expect(b.menu).not.toContain('restartFresh');
-    expect(failedCopy(authed, false)?.body).toContain('받은 부분은 그대로 있어요');
+    expect(failedCopy(authed, false)?.body).toContain('다운로드한 부분은 그대로 있어요');
     // 받은 것이 없는 생방송과 VOD는 그대로다
     const none = live({ status: 'failed', progress: null, error: err('authRequired', { stage: 'download' }) });
     expect(jobButtons(none, null).primary).toEqual(['restartFresh']);
@@ -1153,11 +1198,11 @@ describe('생방송 녹화(ADR-0025): 막대·남은 시간 없이 글자만', (
 
   it('notOwnContent 실패 행 제목은 맡은 채널이 있으면 넓어진다(content.md §15.2)', () => {
     const j = job(9, { status: 'failed', error: err('notOwnContent') });
-    expect(failedCopy(j, false)?.title).toBe('내 채널의 영상만 받을 수 있어요');
-    expect(failedCopy(j, false, 1)?.title).toBe('내 채널이나 맡은 채널의 영상만 받을 수 있어요');
+    expect(failedCopy(j, false)?.title).toBe('내 채널의 영상만 다운로드할 수 있어요');
+    expect(failedCopy(j, false, 1)?.title).toBe('내 채널이나 맡은 채널의 영상만 다운로드할 수 있어요');
   });
 
-  it('받다 만 녹화는 어떤 오류로 끝나도 [이어받기]가 먼저다(D8)', () => {
+  it('마치지 않은 녹화는 어떤 오류로 끝나도 [녹화 마치기]가 먼저다(D8, DC-26 ④)', () => {
     // 코어는 이 오류들에도 `.part`를 남기고, 다음 실행이 조회 없이 받은 만큼 마무리한다
     const cases: [string, ReturnType<typeof err>][] = [
       ['unsupported', err('unsupported')],
@@ -1168,29 +1213,30 @@ describe('생방송 녹화(ADR-0025): 막대·남은 시간 없이 글자만', (
     for (const [name, e] of cases) {
       const j = live({ status: 'failed', partialBytes: 1000, progress: null, error: e });
       const b = jobButtons(j, null);
-      expect(b.primary[0], name).toBe('resume');
-      expect(b.primary.filter((a) => a === 'resume'), name).toHaveLength(1);
+      expect(b.primary[0], name).toBe('finishRecording');
+      expect(b.primary.filter((a) => a === 'finishRecording'), name).toHaveLength(1);
+      expect([...b.primary, ...b.menu], name).not.toContain('resume');
       expect([...b.primary, ...b.menu], name).not.toContain('restartFresh');
-      expect(failedCopy(j, false)?.body, name).toContain('받은 부분은 그대로 있어요');
+      expect(failedCopy(j, false)?.body, name).toContain('다운로드한 부분은 그대로 있어요');
     }
     // 오류가 고른 다른 동작은 뒤에 남는다
     const changed = live({ status: 'failed', partialBytes: 1000, progress: null, error: err('playbackChanged') });
-    expect(jobButtons(changed, null).primary).toEqual(['resume', 'reresolve']);
+    expect(jobButtons(changed, null).primary).toEqual(['finishRecording', 'reresolve']);
     // init만 든 녹화(셸이 partialBytes를 주지 않는다)와 VOD는 그대로다
     const initOnly = live({ status: 'failed', partialBytes: null, progress: null, error: err('unsupported') });
-    expect(jobButtons(initOnly, null).primary).not.toContain('resume');
-    expect(failedCopy(initOnly, false)?.body).not.toContain('받은 부분은 그대로 있어요');
+    expect(jobButtons(initOnly, null).primary).not.toContain('finishRecording');
+    expect(failedCopy(initOnly, false)?.body).not.toContain('다운로드한 부분은 그대로 있어요');
     const vod = job(2, { status: 'failed', partialBytes: 1000, error: err('unsupported') });
     expect(jobButtons(vod, null).primary).not.toContain('resume');
-    expect(failedCopy(vod, false)?.body).not.toContain('받은 부분은 그대로 있어요');
+    expect(failedCopy(vod, false)?.body).not.toContain('다운로드한 부분은 그대로 있어요');
   });
 
-  it('받다 만 녹화의 실패 행은 모든 오류 코드에서 이어받기가 먼저이고 버튼은 셋 이하다', () => {
+  it('마치지 않은 녹화의 실패 행은 모든 오류 코드에서 [녹화 마치기]가 먼저이고 버튼은 셋 이하다', () => {
     for (const code of ERROR_CODES) {
       for (const stage of ['resolve', 'download'] as const) {
         const j = live({ status: 'failed', partialBytes: 1000, progress: null, error: err(code, { stage }) });
         const b = jobButtons(j, null);
-        expect(b.primary[0], `${code} ${stage}`).toBe('resume');
+        expect(b.primary[0], `${code} ${stage}`).toBe('finishRecording');
         expect(b.primary.length, `${code} ${stage}`).toBeLessThanOrEqual(3);
         expect([...b.primary, ...b.menu], `${code} ${stage}`).not.toContain('restartFresh');
       }
@@ -1232,7 +1278,7 @@ describe('UI 개편 DC-51 T51.1: 상태 9종 × barView·statusParts', () => {
   const cases: [string, JobDto][] = [
     ['대기', job(1, { status: 'queued' })],
     ['준비 중', job(1, { status: 'running', progress: prog({ phase: 'resolving' }) })],
-    ['받는 중', job(1, { status: 'running', progress: prog() })],
+    ['다운로드 중', job(1, { status: 'running', progress: prog() })],
     ['멈추는 중', job(1, { status: 'pausing', progress: prog() })],
     ['일시정지', job(1, { status: 'paused', progress: prog(), partialBytes: 5 * MiB })],
     ['중단', job(1, { status: 'interrupted', progress: prog(), partialBytes: 5 * MiB })],
@@ -1251,7 +1297,7 @@ describe('UI 개편 DC-51 T51.1: 상태 9종 × barView·statusParts', () => {
     if (bar && bar.value != null) expect(bar.percent).toBe(`${bar.value}%`);
     if (bar && bar.value == null) expect(bar.percent).toBeNull();
   });
-  it('9종 모두 덮는다(상태 8 + 받는 중의 준비 단계)', () => {
+  it('9종 모두 덮는다(상태 8 + 다운로드 중의 준비 단계)', () => {
     expect(new Set(cases.map(([, j]) => j.status)).size).toBe(8);
     expect(cases).toHaveLength(9);
   });
@@ -1311,7 +1357,7 @@ describe('UI 개편 DC-55 T55.1: ERROR_CODES × place job 오류 동작 = 행 �
   });
   it('notLoggedIn은 [로그인][다시 시도], settings는 [설정 폴더 열기][다시 시도]가 기본 단추다(M8 리뷰 D1: 해결한 뒤 다시 받는 길)', () => {
     expect(jobButtons(job(1, { status: 'failed', error: err('notLoggedIn') }), null).primary).toEqual(['login', 'retry']);
-    // 받은 부분이 있으면 이어받기다
+    // 받은 부분이 있으면 이어서 다운로드다
     expect(jobButtons(job(1, { status: 'failed', error: err('notLoggedIn'), partialBytes: 1024 }), null).primary).toEqual(['login', 'resume']);
     expect(jobActionLabel('login', 'linux')).toBe(t('auth.login'));
     expect(jobButtons(job(1, { status: 'failed', error: err('settings') }), null).primary).toEqual(['openConfigFolder', 'retry']);
@@ -1360,7 +1406,7 @@ describe('UI 개편 M8b(DC-55 (2) 재시작 경우): 진행률이 없는 멈춘 
     expect(barView(job(1, { status: 'interrupted', partialBytes: null, partialTotalBytes: GiB }), null)).toBeNull();
     expect(barView(job(1, { status: 'failed', error: err('network'), partialBytes: 0, partialTotalBytes: GiB }), null)).toBeNull();
   });
-  it('생방송·받는 중·대기·완료는 이 값을 쓰지 않는다', () => {
+  it('생방송·다운로드 중·대기·완료는 이 값을 쓰지 않는다', () => {
     expect(barView(job(1, { status: 'interrupted', kind: 'live', playbackKind: 'live', partialBytes: GiB, partialTotalBytes: 4 * GiB }), null)).toBeNull();
     expect(stoppedFraction(job(1, { status: 'running', partialBytes: GiB, partialTotalBytes: 4 * GiB }))).toBeNull();
     expect(barView(job(1, { status: 'queued', partialBytes: GiB, partialTotalBytes: 4 * GiB }), null)).toBeNull();
@@ -1377,7 +1423,7 @@ describe('UI 개편 M8b(DC-55 (2) 재시작 경우): 진행률이 없는 멈춘 
 });
 
 describe('UI 개편 DC-55 (4): 파일 없는 완료 행의 처음부터 다시 받는 길', () => {
-  it('파일 없음이면 [⋯]에 [처음부터 다시 받기], 생방송·파일 있음은 없다', () => {
+  it('파일 없음이면 [⋯]에 [처음부터 다시 다운로드], 생방송·파일 있음은 없다', () => {
     expect(jobButtons(job(1, { status: 'completed', missing: true }), null).menu).toContain('restartFresh');
     expect(jobButtons(job(1, { status: 'completed', missing: false }), null).menu).not.toContain('restartFresh');
     expect(
@@ -1466,11 +1512,11 @@ describe('UI 개편 DC-19 ⑥ T19.2: 남은 양 다시 맞춤(감소 0·값 모�
   });
 
   // M17 리뷰 D2: 셸 requeue(restart = false)는 받은 부분을 남긴 채 대기로 줄 세운다. 바닥이 지워지면 준비 중 막대가 값 모름 무늬로 돌아간다
-  it('이어받기(받은 부분 있는 대기)는 바닥·보정을 남기고, 준비 중 막대는 바닥값 확정이다(① 한 방향)', () => {
+  it('이어서 다운로드(받은 부분 있는 대기)는 바닥·보정을 남기고, 준비 중 막대는 바닥값 확정이다(① 한 방향)', () => {
     const paused = job(1, { status: 'paused', progress: null, partialBytes: 3, partialTotalBytes: 4 });
     let s = fromSnapshot([paused]);
     expect(s.percent.get(1)).toBe(75);
-    // [이어받기] → 대기(받은 부분 그대로) → 시작(준비 중)
+    // [이어서 다운로드] → 대기(받은 부분 그대로) → 시작(준비 중)
     s = applyEvent(s, { type: 'status', job: { ...paused, status: 'queued' } });
     expect(s.percent.get(1)).toBe(75);
     const running = job(1, { status: 'running', progress: prog({ phase: 'resolving', bytes: 0, totalBytes: null }) });
@@ -1481,7 +1527,7 @@ describe('UI 개편 DC-19 ⑥ T19.2: 남은 양 다시 맞춤(감소 0·값 모�
     expect(bar?.valueText).toBeNull();
   });
 
-  it('보정 중 이어받기도 보정 상태를 남긴다', () => {
+  it('보정 중 이어서 다운로드도 보정 상태를 남긴다', () => {
     let s = fromSnapshot([job(1, { status: 'running', progress: prog({ bytes: 2.47 * G, totalBytes: 4.3 * G }) })]);
     s = applyEvent(s, { type: 'progress', id: 1, progress: prog({ bytes: 2.47 * G, totalBytes: 6.0 * G }) });
     const calib = s.calib.get(1);
@@ -1491,7 +1537,7 @@ describe('UI 개편 DC-19 ⑥ T19.2: 남은 양 다시 맞춤(감소 0·값 모�
     expect(s.percent.get(1)).toBe(57);
   });
 
-  it('처음부터 다시 받기(받은 부분 0으로 대기)는 이어받기 뒤에도 바닥을 지운다', () => {
+  it('처음부터 다시 다운로드(받은 부분 0으로 대기)는 이어서 다운로드 뒤에도 바닥을 지운다', () => {
     let s = fromSnapshot([job(1, { status: 'paused', progress: null, partialBytes: 3, partialTotalBytes: 4 })]);
     s = applyEvent(s, { type: 'status', job: job(1, { status: 'queued', partialBytes: 0 }) });
     expect(s.percent.has(1)).toBe(false);
@@ -1563,7 +1609,7 @@ describe('UI 개편 DC-52 T52.1·T52.2: 동작 줄 정적 표 전수', () => {
       }
       // 조건 동작 [다시 녹화](완료 행)는 맨 왼쪽(④)
       if (c.status === 'completed' && b.primary.includes('recordAgain')) expect(b.primary[0], c.name).toBe('recordAgain');
-      // 생방송 받는 중: [녹화 마치기]는 ⋯ 밖, [취소]와 같은 줄·앞(R69-2)
+      // 생방송 다운로드 중: [녹화 마치기]는 ⋯ 밖, [취소]와 같은 줄·앞(R69-2)
       if (b.primary.includes('stop')) expect(b.exit, c.name).toBe('cancel');
       // 메뉴: 보기 → 복사 → 지우는 동작(⑤), 행 단추와 겹침 0
       const rank = (a: string) => (['showTitle', 'showDetail'].includes(a) ? 0 : ['copyUrl', 'copyReport'].includes(a) ? 1 : 2);
@@ -1588,7 +1634,7 @@ describe('UI 개편 DC-52 T52.1·T52.2: 동작 줄 정적 표 전수', () => {
     const ended = job(2, { status: 'completed', kind: 'live', playbackKind: 'live', liveEnd: { reason: 'ended', gaps: 0 } });
     expect(actionGroups(restarted, jobButtons(restarted, null))).toEqual({ lead: ['recordAgain'], fixed: ['openFile', 'openFolder'] });
     expect(actionGroups(ended, jobButtons(ended, null)).fixed).toEqual(['openFile', 'openFolder']);
-    // 실패 행은 오류 표가 고른 동작 전부가 고정 동작이다: [이어받기][폴더에서 보기]가 갈라지지 않는다
+    // 실패 행은 오류 표가 고른 동작 전부가 고정 동작이다: [이어서 다운로드][폴더에서 보기]가 갈라지지 않는다
     const locked = job(3, { status: 'failed', error: err('fileLocked') });
     const g = actionGroups(locked, jobButtons(locked, null));
     expect(g.lead).toEqual([]);
@@ -1598,7 +1644,7 @@ describe('UI 개편 DC-52 T52.1·T52.2: 동작 줄 정적 표 전수', () => {
     expect(actionGroups(pausedLive, jobButtons(pausedLive, null))).toEqual({ lead: [], fixed: ['recordAgain'] });
   });
 
-  it('톤 표(⑦): [처음부터 다시 받기]만 danger, 나머지 neutral', () => {
+  it('톤 표(⑦): [처음부터 다시 다운로드]만 danger, 나머지 neutral', () => {
     const all: JobAction[] = ['pause', 'stop', 'resume', 'retry', 'restartFresh', 'cancel', 'openFile', 'openFolder', 'remove', 'copyUrl', 'copyReport', 'reresolve', 'recordAgain', 'overwrite', 'showTitle', 'showDetail', 'login', 'openConfigFolder'];
     expect(all.filter((a) => jobActionTone(a) === 'danger')).toEqual(['restartFresh']);
     expect(MENU_DESTRUCTIVE).toEqual(['restartFresh', 'remove']);
@@ -1692,7 +1738,7 @@ describe('대화상자 받은 양 글자 = 행 글자(DC-68 R68-1)', () => {
       }
   });
 
-  it('DF-72: 받는 중 VOD의 본문은 행과 같은 2.4GB(대화상자만 2.47GB가 아니다)', () => {
+  it('DF-72: 다운로드 중 VOD의 본문은 행과 같은 2.4GB(대화상자만 2.47GB가 아니다)', () => {
     const j = job(1, { status: 'running' });
     const p = prog({ bytes: 2_652_143_616, totalBytes: 4 * G });
     expect(receivedSizeText(j, p, 1000)).toBe('2.7GB');
@@ -1730,7 +1776,7 @@ describe('예약 행(C-f7-8·9·11)', () => {
     expect(jobButtons(job(8, { status: 'queued' }), null).primary).toEqual([]);
   });
 
-  it('놓친 예약(paused + 예약 유지)은 본문 한 문장 C-f7-11이고 [이어받기]다', () => {
+  it('놓친 예약(paused + 예약 유지)은 본문 한 문장 C-f7-11이고 [이어서 다운로드]다', () => {
     const missed = job(9, { status: 'paused', scheduledAt: AT, partialBytes: null });
     expect(bodyKey(missed)).toBe('job.scheduleMissed.body');
     expect(bodyLine(missed, null)).toBe(t('job.scheduleMissed.body'));

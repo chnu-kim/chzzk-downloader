@@ -107,7 +107,7 @@ describe('errorCopy 전체 표', () => {
                 for (const a of c.actions) expect(actionLabel(a).length, `${label} ${a}`).toBeGreaterThan(0);
                 // C6: 본문이 시키는 버튼은 L0에 있다
                 if (c.body.includes('문제 보고용 정보를 복사해')) expect(c.actions, label).toContain('copyReport');
-                // D에서 "다시 시도"와 "이어받기"는 .part 유무로만 갈린다(§6.3)
+                // D에서 "다시 시도"와 "이어서 다운로드"는 .part 유무로만 갈린다(§6.3)
                 if (place === 'job' && partialBytes == null) expect(c.actions, label).not.toContain('resume');
                 if (place === 'job' && partialBytes != null) expect(c.actions, label).not.toContain('retry');
                 // R에는 목록 동작이 없다.
@@ -138,7 +138,7 @@ interface Row {
   helpId?: 'editors' | 'report';
 }
 
-const PART_KEPT = '받은 부분은 그대로 있어요.';
+const PART_KEPT = '다운로드한 부분은 그대로 있어요.';
 const SEND = '문제 보고용 정보를 복사해 관리자에게 보내 주세요.';
 const IF_PERSISTS = `계속되면 ${SEND}`;
 const API_ERR = err('api', { type: 'api', code: 9, apiMessage: ` ${API_MSG} ` });
@@ -250,7 +250,7 @@ const GOLDEN: Row[] = [
     error: AUTH('download'),
     ctx: D,
     title: '영상 서버가 접근을 막았어요',
-    body: '주소를 새로 받아도 계속 거절돼요. 받다 만 파일은 지웠어요.',
+    body: '주소를 새로 받아도 계속 거절돼요. 완료되지 않은 파일은 지웠어요.',
     actions: ['restartFresh'],
     detail: null,
   },
@@ -277,7 +277,7 @@ const GOLDEN: Row[] = [
     error: AUTH(null),
     ctx: { ...R, cookiesEnabled: false },
     title: '네이버 로그인 정보가 필요한 영상이에요',
-    body: '연령 제한이나 구독자 전용 영상이에요. 설정에서 네이버 로그인 정보를 넣으면 받을 수 있어요.',
+    body: '연령 제한이나 구독자 전용 영상이에요. 설정에서 네이버 로그인 정보를 넣으면 다운로드할 수 있어요.',
     actions: ['openCookieSettings'],
     detail: null,
   },
@@ -286,7 +286,7 @@ const GOLDEN: Row[] = [
     error: AUTH(null),
     ctx: { ...R, cookiesEnabled: false, naverCookiesSaved: true },
     title: '네이버 로그인 정보가 필요한 영상이에요',
-    body: '연령 제한이나 구독자 전용 영상이에요. 저장한 네이버 로그인 정보를 켜면 받을 수 있어요.',
+    body: '연령 제한이나 구독자 전용 영상이에요. 저장한 네이버 로그인 정보를 켜면 다운로드할 수 있어요.',
     actions: ['enableCookies'],
     detail: null,
   },
@@ -295,7 +295,7 @@ const GOLDEN: Row[] = [
     error: AUTH('resolve'),
     ctx: { ...D, naverCookiesSaved: true },
     title: '네이버 로그인 정보가 필요한 영상이에요',
-    body: '연령 제한이나 구독자 전용 영상이에요. 저장한 네이버 로그인 정보를 켜면 받을 수 있어요.',
+    body: '연령 제한이나 구독자 전용 영상이에요. 저장한 네이버 로그인 정보를 켜면 다운로드할 수 있어요.',
     actions: ['enableCookies'],
     detail: null,
   },
@@ -349,7 +349,7 @@ const GOLDEN: Row[] = [
     error: ADULT,
     ctx: { ...R, cookiesEnabled: false, naverCookiesSaved: true },
     title: '성인 인증한 네이버 로그인 정보가 필요한 영상이에요',
-    body: '저장한 네이버 로그인 정보를 켜면 받을 수 있어요.',
+    body: '저장한 네이버 로그인 정보를 켜면 다운로드할 수 있어요.',
     actions: ['enableCookies'],
     detail: null,
   },
@@ -376,7 +376,7 @@ const GOLDEN: Row[] = [
     error: ADULT,
     ctx: { ...R, cookiesEnabled: false },
     title: '성인 인증한 네이버 로그인 정보가 필요한 영상이에요',
-    body: '네이버 로그인 정보가 있어야 받을 수 있어요.',
+    body: '네이버 로그인 정보가 있어야 다운로드할 수 있어요.',
     actions: ['openCookieSettings'],
     detail: null,
   },
@@ -384,7 +384,7 @@ const GOLDEN: Row[] = [
     name: 'noPlayback 일반 R',
     error: PLAIN,
     ctx: R,
-    title: '아직 받을 수 없는 영상이에요',
+    title: '아직 다운로드할 수 없는 영상이에요',
     body: '방송 직후라 처리 중이거나 다시보기가 꺼져 있을 수 있어요.',
     actions: ['retry'],
     detail: null,
@@ -393,7 +393,7 @@ const GOLDEN: Row[] = [
     name: 'noPlayback 일반 D: 다시 불러오기',
     error: PLAIN,
     ctx: DP,
-    title: '아직 받을 수 없는 영상이에요',
+    title: '아직 다운로드할 수 없는 영상이에요',
     body: '방송 직후라 처리 중이거나 다시보기가 꺼져 있을 수 있어요.',
     actions: ['reresolve'],
     detail: null,
@@ -412,16 +412,16 @@ const GOLDEN: Row[] = [
     error: err('notLive'),
     ctx: D,
     title: '지금 방송 중이 아니에요',
-    body: '방송이 다시 시작되면 [다시 녹화]로 새로 받을 수 있어요.',
+    body: '방송이 다시 시작되면 [다시 녹화]로 새로 녹화할 수 있어요.',
     actions: ['recordAgain'],
     detail: null,
   },
   {
-    name: 'notLive D: 받다 만 파일이 있어도 오류 표는 [다시 녹화]다([이어받기]는 jobs.ts가 앞에 붙인다)',
+    name: 'notLive D: 받다 만 파일이 있어도 오류 표는 [다시 녹화]다([이어서 다운로드]는 jobs.ts가 앞에 붙인다)',
     error: err('notLive'),
     ctx: DP,
     title: '지금 방송 중이 아니에요',
-    body: '방송이 다시 시작되면 [다시 녹화]로 새로 받을 수 있어요.',
+    body: '방송이 다시 시작되면 [다시 녹화]로 새로 녹화할 수 있어요.',
     actions: ['recordAgain'],
     detail: null,
   },
@@ -438,7 +438,7 @@ const GOLDEN: Row[] = [
     name: 'encrypted R: 우회 안내 없음',
     error: err('encrypted'),
     ctx: R,
-    title: '보호된 영상이라 받을 수 없어요',
+    title: '보호된 영상이라 다운로드할 수 없어요',
     body: '중계권 등의 이유로 암호화된 영상은 지원하지 않아요.',
     actions: ['close'],
     detail: null,
@@ -447,7 +447,7 @@ const GOLDEN: Row[] = [
     name: 'encrypted D',
     error: err('encrypted'),
     ctx: D,
-    title: '보호된 영상이라 받을 수 없어요',
+    title: '보호된 영상이라 다운로드할 수 없어요',
     body: '중계권 등의 이유로 암호화된 영상은 지원하지 않아요.',
     actions: ['remove'],
     detail: null,
@@ -456,7 +456,7 @@ const GOLDEN: Row[] = [
     name: 'noQualities R',
     error: err('noQualities'),
     ctx: R,
-    title: '받을 수 있는 화질이 없어요',
+    title: '다운로드할 수 있는 화질이 없어요',
     body: '영상 처리가 끝나지 않았을 수 있어요. 잠시 뒤 다시 시도해 주세요.',
     actions: ['retry'],
     detail: null,
@@ -465,7 +465,7 @@ const GOLDEN: Row[] = [
     name: 'noQualities D .part',
     error: err('noQualities'),
     ctx: DP,
-    title: '받을 수 있는 화질이 없어요',
+    title: '다운로드할 수 있는 화질이 없어요',
     body: `영상 처리가 끝나지 않았을 수 있어요. 잠시 뒤 다시 시도해 주세요. ${PART_KEPT}`,
     actions: ['reresolve'],
     detail: null,
@@ -475,7 +475,7 @@ const GOLDEN: Row[] = [
     error: QUALITY,
     ctx: D,
     title: '고른 화질이 더 이상 없어요',
-    body: '다시 불러와서 다른 화질을 골라 주세요. 받다 만 파일은 지우고 새로 받아요.',
+    body: '다시 불러와서 다른 화질을 골라 주세요. 완료되지 않은 파일은 지우고 새로 다운로드해요.',
     actions: ['reresolve'],
     detail: '고른 화질: 1080p',
   },
@@ -484,7 +484,7 @@ const GOLDEN: Row[] = [
     error: err('playbackChanged'),
     ctx: D,
     title: '영상 형식이 바뀌었어요',
-    body: '치지직이 영상을 다시 처리했어요. 다시 불러와서 화질을 골라 처음부터 받아야 해요.',
+    body: '치지직이 영상을 다시 처리했어요. 다시 불러와서 화질을 골라 처음부터 다운로드해야 해요.',
     actions: ['reresolve'],
     detail: null,
   },
@@ -501,8 +501,8 @@ const GOLDEN: Row[] = [
     name: 'sourceChanged D',
     error: err('sourceChanged'),
     ctx: D,
-    title: '원본 영상이 바뀌어 이어받을 수 없어요',
-    body: '받다 만 파일은 지웠어요. 처음부터 다시 받아 주세요.',
+    title: '원본 영상이 바뀌어 이어서 다운로드할 수 없어요',
+    body: '완료되지 않은 파일은 지웠어요. 처음부터 다시 다운로드해 주세요.',
     actions: ['restartFresh'],
     detail: null,
   },
@@ -511,7 +511,7 @@ const GOLDEN: Row[] = [
     error: err('refreshExhausted'),
     ctx: DP,
     title: '영상 주소가 계속 만료돼요',
-    body: `주소를 여러 번 새로 받았지만 이어받지 못했어요. ${PART_KEPT}`,
+    body: `주소를 여러 번 새로 받았지만 이어서 다운로드하지 못했어요. ${PART_KEPT}`,
     actions: ['resume', 'copyReport'],
     detail: null,
   },
@@ -520,7 +520,7 @@ const GOLDEN: Row[] = [
     error: err('refreshExhausted'),
     ctx: R,
     title: '영상 주소가 계속 만료돼요',
-    body: '주소를 여러 번 새로 받았지만 이어받지 못했어요.',
+    body: '주소를 여러 번 새로 받았지만 이어서 다운로드하지 못했어요.',
     actions: ['retry', 'copyReport'],
     detail: null,
   },
@@ -548,8 +548,8 @@ const GOLDEN: Row[] = [
     name: 'lengthMismatch D',
     error: err('lengthMismatch'),
     ctx: D,
-    title: '받은 파일이 손상됐어요',
-    body: '받은 크기가 예상과 달라 받다 만 파일을 지웠어요. 처음부터 다시 받아 주세요.',
+    title: '다운로드한 파일이 손상됐어요',
+    body: '다운로드한 크기가 예상과 달라 완료되지 않은 파일을 지웠어요. 처음부터 다시 다운로드해 주세요.',
     actions: ['restartFresh'],
     detail: null,
   },
@@ -603,7 +603,7 @@ const GOLDEN: Row[] = [
     error: DISK,
     ctx: DP,
     title: '저장 공간이 부족해요',
-    body: `공간을 비운 뒤 이어받으면 받던 곳부터 이어가요. ${PART_KEPT}`,
+    body: `공간을 비운 뒤 이어서 다운로드하면 멈춘 곳부터 이어가요. ${PART_KEPT}`,
     actions: ['resume', 'openFolder'],
     detail: '저장 폴더: D:\\영상',
   },
@@ -647,8 +647,8 @@ const GOLDEN: Row[] = [
     name: 'partialRecording D: 지우지 않았다고 알리고 다른 이름을 권한다',
     error: PATHED('partialRecording'),
     ctx: D,
-    title: '같은 이름으로 받다 만 녹화가 있어요',
-    body: '녹화는 다시 받을 수 없어 그 파일을 지우지 않았어요. 다시 불러와 다른 이름으로 받아 주세요.',
+    title: '같은 이름으로 마치지 않은 녹화가 있어요',
+    body: '녹화는 다시 할 수 없어 그 파일을 지우지 않았어요. 다시 불러와 다른 이름으로 녹화해 주세요.',
     actions: ['reresolve'],
     detail: '경로: D:\\영상',
   },
@@ -685,7 +685,7 @@ const GOLDEN: Row[] = [
     error: err('duplicateOutput', { type: 'duplicateOutput', jobId: 7 }),
     ctx: R,
     title: t('conflict.inQueue'),
-    body: '같은 파일 이름으로 받는 중이거나 대기 중이에요.',
+    body: '같은 파일 이름으로 다운로드 중이거나 대기 중이에요.',
     actions: ['showInList'],
     detail: null,
   },
@@ -735,7 +735,7 @@ const GOLDEN: Row[] = [
     detail: null,
   },
   {
-    // 행(D): 로그인한 뒤 그 작업을 다시 받는 길(M8 리뷰 D1). 받은 부분이 있으면 이어받기다
+    // 행(D): 로그인한 뒤 그 작업을 다시 받는 길(M8 리뷰 D1). 받은 부분이 있으면 이어서 다운로드다
     name: 'notLoggedIn D: [로그인][다시 시도]',
     error: err('notLoggedIn'),
     ctx: D,
@@ -745,7 +745,7 @@ const GOLDEN: Row[] = [
     detail: null,
   },
   {
-    name: 'notLoggedIn D(.part): [로그인][이어받기]',
+    name: 'notLoggedIn D(.part): [로그인][이어서 다운로드]',
     error: err('notLoggedIn'),
     ctx: DP,
     title: '로그인이 필요해요',
@@ -757,7 +757,7 @@ const GOLDEN: Row[] = [
     name: 'notOwnContent: 채널 행',
     error: err('notOwnContent'),
     ctx: { ...R, channelName: '남의 채널', myChannel: '내 채널' },
-    title: '내 채널의 영상만 받을 수 있어요',
+    title: '내 채널의 영상만 다운로드할 수 있어요',
     body: '이 영상은 다른 채널의 영상이에요. 이 채널의 편집자라면 채널 주인에게 초대 주소를 받아 열어 주세요.',
     actions: ['recheck', 'close'],
     detail: null,
@@ -768,7 +768,7 @@ const GOLDEN: Row[] = [
     name: 'notOwnContent R: 맡은 채널이 있으면 제목이 넓어진다',
     error: err('notOwnContent'),
     ctx: { ...R, channelName: '남의 채널', myChannel: '내 채널', delegatedCount: 1 },
-    title: '내 채널이나 맡은 채널의 영상만 받을 수 있어요',
+    title: '내 채널이나 맡은 채널의 영상만 다운로드할 수 있어요',
     body: '이 영상은 다른 채널의 영상이에요. 이 채널의 편집자라면 채널 주인에게 초대 주소를 받아 열어 주세요.',
     actions: ['recheck', 'close'],
     detail: null,
@@ -780,7 +780,7 @@ const GOLDEN: Row[] = [
     error: err('notOwnContent'),
     ctx: { ...R, channelName: '남의 채널', myChannel: '내 채널', delegatedCount: 1, delegatedLive: true },
     title: '맡은 채널의 생방송은 녹화할 수 없어요',
-    body: '방송이 끝나고 영상이 올라오면 받을 수 있어요.',
+    body: '방송이 끝나고 영상이 올라오면 다운로드할 수 있어요.',
     actions: ['close'],
     detail: null,
     rows: ['영상의 채널: ‘남의 채널’'],
@@ -790,7 +790,7 @@ const GOLDEN: Row[] = [
     error: err('notOwnContent'),
     ctx: { ...D, channelName: '남의 채널', delegatedLive: true },
     title: '맡은 채널의 생방송은 녹화할 수 없어요',
-    body: '방송이 끝나고 영상이 올라오면 받을 수 있어요.',
+    body: '방송이 끝나고 영상이 올라오면 다운로드할 수 있어요.',
     actions: ['remove'],
     detail: null,
     rows: ['영상의 채널: ‘남의 채널’'],
@@ -799,7 +799,7 @@ const GOLDEN: Row[] = [
     name: 'notOwnContent D: 이름을 모르면 행이 없다',
     error: err('notOwnContent'),
     ctx: D,
-    title: '내 채널의 영상만 받을 수 있어요',
+    title: '내 채널의 영상만 다운로드할 수 있어요',
     body: '이 영상은 다른 채널의 영상이에요.',
     actions: ['remove'],
     detail: null,
@@ -810,7 +810,7 @@ const GOLDEN: Row[] = [
     error: err('ownershipUnknown'),
     ctx: R,
     title: '영상의 채널을 확인하지 못했어요',
-    body: '내 채널의 영상인지 확인해야 받을 수 있어요. 다시 불러와 주세요.',
+    body: '내 채널의 영상인지 확인해야 다운로드할 수 있어요. 다시 불러와 주세요.',
     actions: ['reresolve'],
     detail: RAW,
   },
@@ -901,7 +901,7 @@ describe('errorCopy 규칙', () => {
     expect(JSON.stringify(titles)).not.toContain('불안정');
   });
 
-  it('resumable 코드: .part가 있으면 body가 "받은 부분은 그대로 있어요." 또는 "받다 만 파일" 문장 중 하나를 말한다', () => {
+  it('resumable 코드: .part가 있으면 body가 "다운로드한 부분은 그대로 있어요." 또는 "완료되지 않은 파일" 문장 중 하나를 말한다', () => {
     // 코어 `is_resumable`이 true인 코드(.part를 남긴다)
     const keep: AppError[] = [API_ERR, http(503), http(429), err('noQualities'), err('parse'), err('network'), DISK, PATHED('fileTooLarge'), PATHED('fileLocked'), PATHED('io'), err('refreshExhausted')];
     for (const e of keep) {
@@ -911,7 +911,7 @@ describe('errorCopy 규칙', () => {
     }
     // 코어가 .part를 지우는 코드는 지웠다고 말한다
     const deleted: AppError[] = [QUALITY, err('sourceChanged'), err('lengthMismatch')];
-    for (const e of deleted) expect(errorCopy(e, DP).body, `${e.code}`).toContain('받다 만 파일');
+    for (const e of deleted) expect(errorCopy(e, DP).body, `${e.code}`).toContain('완료되지 않은 파일');
     // 4xx(408·429 제외)는 같은 요청이 끝내 실패해 .part를 지운다: 남아 있다고 말하지 않는다
     expect(errorCopy(http(403), DP).body).not.toContain(PART_KEPT);
   });
@@ -944,7 +944,7 @@ describe('errorCopy 규칙', () => {
     expect(errorCopy(http(429), R).body).toMatch(/^\d+분쯤 뒤 다시 시도해 주세요\.$/);
   });
 
-  it('D에서 "다시 시도"와 "이어받기"는 .part 유무로만 갈린다', () => {
+  it('D에서 "다시 시도"와 "이어서 다운로드"는 .part 유무로만 갈린다', () => {
     expect(errorCopy(err('network'), D).actions).toEqual(['retry']);
     expect(errorCopy(err('network'), DP).actions).toEqual(['resume']);
     // 행에는 [저장 폴더 변경…]이 없다: 다시 시도가 새 폴더를 쓰지 않는다(셸 retry_keeps_output_after_folder_change, DC-55 (1))
@@ -957,8 +957,8 @@ describe('errorCopy 규칙', () => {
 describe('actionLabel(용어집 라벨, 창을 여는 버튼은 …)', () => {
   const LABELS: [ActionId, string][] = [
     ['retry', '다시 시도'],
-    ['resume', '이어받기'],
-    ['restartFresh', '처음부터 다시 받기'],
+    ['resume', '이어서 다운로드'],
+    ['restartFresh', '처음부터 다시 다운로드'],
     ['close', '닫기'],
     ['remove', '목록에서 지우기'],
     ['openCookieSettings', '네이버 로그인 정보 넣기…'],

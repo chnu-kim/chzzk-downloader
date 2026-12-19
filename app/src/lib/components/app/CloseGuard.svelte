@@ -1,6 +1,6 @@
 <script lang="ts">
   // D1 창 닫기 확인(§8.8). Rust가 받는 중인 작업이나 아직 시각 안 온 예약이 있을 때 창 닫기·Cmd+Q를 막고 `close-requested`를 보내면 띄운다.
-  // 오른쪽(primary, 첫 포커스)은 안전한 쪽 [계속 받기], 왼쪽(secondary)이 실행 쪽 [닫기]다(components.md §2.8).
+  // 오른쪽(primary, 첫 포커스)은 안전한 쪽 [다운로드 계속](생방송만이면 [녹화 계속]), 왼쪽(secondary)이 실행 쪽 [닫기]다(components.md §2.8).
   // [닫기]는 `quit`(받는 중인 작업을 멈춰 저장하고 종료)이고 한 번만 누를 수 있다(진행 중 loading).
   // 종료 중에는 keep()이 막는다(눌러도 되돌릴 수 없는데 살아 있는 버튼으로 보이지 않게).
   // 받는 중이 0이고 아직 시각 안 온 예약만 있으면 같은 D1 형식의 예약 판이다(f7 DC-F7.8): 오른쪽 채움 = 첫 포커스 = Enter·Esc =
@@ -105,7 +105,7 @@
     ? t('dialog.closeScheduled.body', { n: scheduled })
     : t(allLive ? 'dialog.closeLive.allBody' : hasLive ? 'dialog.closeLive.body' : 'dialog.close.body', { n: runningShown })}
   onclose={keep}
-  primary={{ id: 'keep', label: t(scheduledOnly ? 'dialog.closeScheduled.keep' : 'dialog.cancel.keepRunning'), onclick: keep }}
+  primary={{ id: 'keep', label: t(scheduledOnly ? 'dialog.closeScheduled.keep' : allLive ? 'dialog.cancel.live.keepRunning' : 'dialog.cancel.keepRunning'), onclick: keep }}
   secondary={{
     id: 'confirm',
     label: t(scheduledOnly ? 'common.close' : hasLive ? 'dialog.closeLive.confirm' : 'dialog.close.confirm'),

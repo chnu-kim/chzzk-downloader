@@ -12,7 +12,7 @@ pub const NOTIFY_COMPLETED_TITLE: &str = "다운로드를 마쳤어요";
 /// 실패 알림 제목
 pub const NOTIFY_FAILED_TITLE: &str = "다운로드를 마치지 못했어요";
 /// 받기가 멈춘 알림 제목(연결 대기 상한 초과, (f)가 쓴다)
-pub const NOTIFY_STALLED_TITLE: &str = "받기가 멈췄어요";
+pub const NOTIFY_STALLED_TITLE: &str = "다운로드가 멈췄어요";
 /// 모두 받은 뒤 잠재우기 카운트다운이 창 비활성일 때 시작됐다(C-f6-12, 스위치 밖 `Exempt`, DC-F4.7·F6.6)
 pub const NOTIFY_AFTER_DONE_SLEEP_TITLE: &str = "잠시 뒤 컴퓨터를 잠재워요";
 /// 모두 받은 뒤 끄기 카운트다운이 창 비활성일 때 시작됐다(C-f6-12, 스위치 밖 `Exempt`, DC-F4.7·F6.6)
@@ -120,9 +120,9 @@ pub fn many_body(first: &str, n: usize) -> String {
     format!("{first} 외 {n}개")
 }
 
-/// OS 전원 관리 화면의 사유 "치지직 영상 {n}개 받는 중"
+/// OS 전원 관리 화면의 사유 "치지직 영상 {n}개 다운로드 중"
 pub fn power_reason(n: usize) -> String {
-    format!("치지직 영상 {n}개 받는 중")
+    format!("치지직 영상 {n}개 다운로드 중")
 }
 
 /// 표시용 문자열 정리(§13). BIDI 제어·ZWSP·WJ·BOM·소프트하이픈은 지우고 C0/C1 제어 문자와
@@ -278,13 +278,13 @@ mod tests {
         );
         assert_eq!(NOTIFY_COMPLETED_TITLE, "다운로드를 마쳤어요");
         assert_eq!(NOTIFY_FAILED_TITLE, "다운로드를 마치지 못했어요");
-        assert_eq!(NOTIFY_STALLED_TITLE, "받기가 멈췄어요");
+        assert_eq!(NOTIFY_STALLED_TITLE, "다운로드가 멈췄어요");
     }
 
     #[test]
     fn many_and_power_follow_table() {
         assert_eq!(many_body("예시 영상", 3), "예시 영상 외 3개");
-        assert_eq!(power_reason(2), "치지직 영상 2개 받는 중");
+        assert_eq!(power_reason(2), "치지직 영상 2개 다운로드 중");
     }
 
     #[test]

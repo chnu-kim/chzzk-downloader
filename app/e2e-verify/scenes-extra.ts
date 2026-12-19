@@ -984,7 +984,7 @@ export const EXTRA_SCENES: VScene[] = [
     ref: 'DC-67 T67.4·DC-69 T69.5·DC-70 T70.3',
     scenario: () => ({ auth: SIGNED_IN, jobs: [job(1, { title: '녹화 중인 방송', kind: 'live', playbackKind: 'live', status: 'running', progress: liveProg() })] }),
     drive: async (app) => {
-      await btn(app.page, t('a11y.cancelJob', { title: '녹화 중인 방송' })).click();
+      await btn(app.page, t('a11y.cancelLive', { title: '녹화 중인 방송' })).click();
     },
     ready: (p) => modalNamed(p, t('dialog.cancel.confirm')),
   },
@@ -1108,7 +1108,7 @@ export const EXTRA_SCENES: VScene[] = [
     drive: async (app, env) => {
       await submitCardByKey(app, env, R.url);
     },
-    ready: (p) => p.locator('button[aria-busy="true"]', { hasText: t('card.download') }),
+    ready: (p) => p.locator('button[aria-busy="true"]', { hasText: new RegExp(`^\\s*${t('card.download')}\\s*$`) }),
   },
   // 묻기로 고른 폴더의 재검사가 실패: 카드가 그 폴더를 들고 오류 알림을 보인다(patterns.md §6.5 표 마지막 행, F5-M2 리뷰 D2)
   {

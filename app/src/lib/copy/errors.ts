@@ -8,7 +8,8 @@ import { t, type CopyKey } from './ko';
 /** 오류 문구 옆에 놓는 동작. 버튼 하나가 하나다. */
 export type ActionId =
   | 'retry' // resolve를 다시 부른다(R) / `.part`가 없는 작업을 다시 시작한다(D, resume_job)
-  | 'resume' // `.part`가 있는 작업을 이어받는다(D, resume_job)
+  | 'resume' // `.part`가 있는 작업을 이어서 다운로드한다(D, resume_job)
+  | 'finishRecording' // 녹화한 부분이 남은 생방송을 녹화한 만큼 마무리한다(D, resume_job, UI 개편 DC-26 ④). 행에서는 [녹화 마치기]
   | 'restartFresh' // resume_job(id, true)
   | 'close' // 카드·오류를 닫는다(R)
   | 'remove' // 목록에서 지운다(D)
@@ -16,7 +17,7 @@ export type ActionId =
   | 'reenterCookies' // 같은 곳, 문구만 다르다
   | 'enableCookies' // 같은 펼침 행을 펼치고 사용 스위치에 포커스한다(저장됨·꺼짐)
   | 'reresolve' // 그 작업의 주소를 입력줄에 넣고 다시 불러온다(D)
-  | 'recordAgain' // 그 작업의 주소를 다시 불러와 카드의 [받기]로 새 녹화를 시작한다(D, 생방송)
+  | 'recordAgain' // 그 작업의 주소를 다시 불러와 카드의 [녹화하기]로 새 녹화를 시작한다(D, 생방송)
   | 'recheck' // 맡은 채널을 로그인 서버에 묻고 같은 주소를 다시 불러온다(R, ownership_recheck)
   | 'copyReport'
   | 'openFolder'
@@ -198,7 +199,7 @@ function rawOf(e: AppError): string | null {
 const RATE_LIMIT_RETRY_MINS = 1;
 
 /** 받다 만 파일이 남은 실패: 현우의 첫 질문에 답한다(content §9.2-5) */
-const PART_KEPT = '받은 부분은 그대로 있어요.';
+const PART_KEPT = '다운로드한 부분은 그대로 있어요.';
 
 /** 같은 요청이 끝내 실패하는 4xx가 아니면 코어가 `.part`를 남긴다(`Error::is_resumable`의 `HttpStatus`) */
 function httpKeepsPart(status: number): boolean {
@@ -261,9 +262,10 @@ export function errorCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
   // 받다 만 녹화는 남는다. 이미 받은 부분을 말했거나(withPart) 파일을 지웠다고 말하는 본문(녹화에는 오지 않는
   // VOD 전용 코드)에는 붙이지 않는다
   // 받다 만 녹화는 [처음부터 다시 받기]로 지우지 않는다(core.md 61): 행에 그 단추가 없으므로 동작에서도 뺀다(UI 개편 DC-55 (1)).
-  // 받은 부분 저장은 행의 [이어받기]가 맡는다(jobButtons)
+  // 녹화한 부분 저장은 행의 [녹화 마치기]가 맡는다(jobButtons, UI 개편 DC-26 ④)
   const kept = ctx.place === 'job' && !!ctx.keptRecording;
-  const d = kept ? { ...c, actions: c.actions.filter((a) => a !== 'restartFresh') } : c;
+  // 녹화에는 [이어서 다운로드]가 없다: 같은 명령(resume)을 [녹화 마치기]로 부른다(DC-26 ④)
+  const d = kept ? { ...c, actions: c.actions.filter((a) => a !== 'restartFresh').map((a) => (a === 'resume' ? 'finishRecording' : a)) } : c;
   if (kept && !d.body.includes(PART_KEPT) && !/지웠|지우고/.test(d.body)) {
     return { ...d, body: withKept(d.body) };
   }
@@ -369,7 +371,7 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
         // 생방송은 받던 중에 거절돼도 `.part`가 남는다(녹화는 다시 받을 수 없다, core.md 61). 그 밖은 코어가 지운다
         return hasPart
           ? copy('영상 서버가 접근을 막았어요', withKept('주소를 새로 받아도 계속 거절돼요.'), ['resume'])
-          : copy('영상 서버가 접근을 막았어요', '주소를 새로 받아도 계속 거절돼요. 받다 만 파일은 지웠어요.', [fresh]);
+          : copy('영상 서버가 접근을 막았어요', '주소를 새로 받아도 계속 거절돼요. 완료되지 않은 파일은 지웠어요.', [fresh]);
       }
       switch (cookieMode(ctx)) {
         case 'expired':
@@ -383,13 +385,13 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
         case 'savedOff':
           return copy(
             COOKIE_NEEDED_TITLE,
-            '연령 제한이나 구독자 전용 영상이에요. 저장한 네이버 로그인 정보를 켜면 받을 수 있어요.',
+            '연령 제한이나 구독자 전용 영상이에요. 저장한 네이버 로그인 정보를 켜면 다운로드할 수 있어요.',
             ['enableCookies'],
           );
         default:
           return copy(
             COOKIE_NEEDED_TITLE,
-            '연령 제한이나 구독자 전용 영상이에요. 설정에서 네이버 로그인 정보를 넣으면 받을 수 있어요.',
+            '연령 제한이나 구독자 전용 영상이에요. 설정에서 네이버 로그인 정보를 넣으면 다운로드할 수 있어요.',
             ['openCookieSettings'],
           );
       }
@@ -406,13 +408,13 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
           case 'justEnabled':
             return copy(JUST_ENABLED_TITLE, JUST_ENABLED_BODY, [JUST_ENABLED_ACTION]);
           case 'savedOff':
-            return copy(ADULT_COOKIE_NEEDED_TITLE, '저장한 네이버 로그인 정보를 켜면 받을 수 있어요.', ['enableCookies']);
+            return copy(ADULT_COOKIE_NEEDED_TITLE, '저장한 네이버 로그인 정보를 켜면 다운로드할 수 있어요.', ['enableCookies']);
           default:
-            return copy(ADULT_COOKIE_NEEDED_TITLE, '네이버 로그인 정보가 있어야 받을 수 있어요.', ['openCookieSettings']);
+            return copy(ADULT_COOKIE_NEEDED_TITLE, '네이버 로그인 정보가 있어야 다운로드할 수 있어요.', ['openCookieSettings']);
         }
       }
       return copy(
-        '아직 받을 수 없는 영상이에요',
+        '아직 다운로드할 수 없는 영상이에요',
         '방송 직후라 처리 중이거나 다시보기가 꺼져 있을 수 있어요.',
         [reload],
       );
@@ -422,7 +424,7 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
       // job 자리의 [다시 시도]는 방송이 꺼진 동안 늘 같은 오류이고, 켜지면 다른 방송을 옛 제목·시각 파일로 녹화한다.
       // 그래서 주소를 다시 불러와 카드의 [받기]로 새로 시작하는 [다시 녹화]를 준다(받다 만 조각은 jobs.ts가 [이어받기]를 앞에 둔다)
       return job
-        ? copy('지금 방송 중이 아니에요', '방송이 다시 시작되면 [다시 녹화]로 새로 받을 수 있어요.', ['recordAgain'])
+        ? copy('지금 방송 중이 아니에요', '방송이 다시 시작되면 [다시 녹화]로 새로 녹화할 수 있어요.', ['recordAgain'])
         : copy('지금 방송 중이 아니에요', '방송이 시작된 뒤 다시 시도해 주세요.', [again]);
 
     case 'nothingRecorded':
@@ -432,14 +434,14 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
     case 'encrypted':
       // 우회 방법이나 쿠키 안내를 넣지 않는다(§9.2-6).
       return copy(
-        '보호된 영상이라 받을 수 없어요',
+        '보호된 영상이라 다운로드할 수 없어요',
         '중계권 등의 이유로 암호화된 영상은 지원하지 않아요.',
         [dismiss],
       );
 
     case 'noQualities':
       return copy(
-        '받을 수 있는 화질이 없어요',
+        '다운로드할 수 있는 화질이 없어요',
         withPart(e, '영상 처리가 끝나지 않았을 수 있어요. 잠시 뒤 다시 시도해 주세요.', ctx),
         [reload],
       );
@@ -448,7 +450,7 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
       const requested = payload(e, 'qualityNotFound')?.requested;
       return copy(
         '고른 화질이 더 이상 없어요',
-        '다시 불러와서 다른 화질을 골라 주세요. 받다 만 파일은 지우고 새로 받아요.',
+        '다시 불러와서 다른 화질을 골라 주세요. 완료되지 않은 파일은 지우고 새로 다운로드해요.',
         [reload],
         requested ? `고른 화질: ${requested}` : null,
       );
@@ -457,7 +459,7 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
     case 'playbackChanged':
       return copy(
         '영상 형식이 바뀌었어요',
-        '치지직이 영상을 다시 처리했어요. 다시 불러와서 화질을 골라 처음부터 받아야 해요.',
+        '치지직이 영상을 다시 처리했어요. 다시 불러와서 화질을 골라 처음부터 다운로드해야 해요.',
         [reload],
       );
 
@@ -471,8 +473,8 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
 
     case 'sourceChanged':
       return copy(
-        '원본 영상이 바뀌어 이어받을 수 없어요',
-        '받다 만 파일은 지웠어요. 처음부터 다시 받아 주세요.',
+        '원본 영상이 바뀌어 이어서 다운로드할 수 없어요',
+        '완료되지 않은 파일은 지웠어요. 처음부터 다시 다운로드해 주세요.',
         [fresh],
       );
 
@@ -480,8 +482,8 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
       return copy(
         '영상 주소가 계속 만료돼요',
         hasPart
-          ? withKept('주소를 여러 번 새로 받았지만 이어받지 못했어요.')
-          : '주소를 여러 번 새로 받았지만 이어받지 못했어요.',
+          ? withKept('주소를 여러 번 새로 받았지만 이어서 다운로드하지 못했어요.')
+          : '주소를 여러 번 새로 받았지만 이어서 다운로드하지 못했어요.',
         [again, 'copyReport'],
       );
 
@@ -511,8 +513,8 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
 
     case 'lengthMismatch':
       return copy(
-        '받은 파일이 손상됐어요',
-        '받은 크기가 예상과 달라 받다 만 파일을 지웠어요. 처음부터 다시 받아 주세요.',
+        '다운로드한 파일이 손상됐어요',
+        '다운로드한 크기가 예상과 달라 완료되지 않은 파일을 지웠어요. 처음부터 다시 다운로드해 주세요.',
         [fresh],
       );
 
@@ -540,7 +542,7 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
       return hasPart
         ? copy(
             '저장 공간이 부족해요',
-            withKept('공간을 비운 뒤 이어받으면 받던 곳부터 이어가요.'),
+            withKept('공간을 비운 뒤 이어서 다운로드하면 멈춘 곳부터 이어가요.'),
             ['resume', 'openFolder'],
             detail,
           )
@@ -567,10 +569,11 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
       );
 
     case 'partialRecording':
-      // 같은 경로에 다른 작업의 녹화가 받다 만 채로 있다. 다시 받을 수 없어 코어가 건드리지 않았다(core.md 61)
+      // 같은 경로에 다른 작업의 녹화가 마치지 않은 채로 있다. 다시 녹화할 수 없어 코어가 건드리지 않았다(core.md 61).
+      // 제목은 카드 충돌 안내와 같은 글자라 같은 키를 쓴다(UI 개편 DC-26, 문구표 부록 A-9 · content.md §2)
       return copy(
-        '같은 이름으로 받다 만 녹화가 있어요',
-        '녹화는 다시 받을 수 없어 그 파일을 지우지 않았어요. 다시 불러와 다른 이름으로 받아 주세요.',
+        t('conflict.partialRecording.title'),
+        '녹화는 다시 할 수 없어 그 파일을 지우지 않았어요. 다시 불러와 다른 이름으로 녹화해 주세요.',
         [reload],
         pathLine('경로', pathOf(e)),
       );
@@ -594,7 +597,7 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
 
     case 'duplicateOutput':
       // 행(D)에서는 [목록에서 보기]를 뺀다: 이미 그 목록 안이다(UI 개편 DC-55 (1))
-      return copy(t('conflict.inQueue'), '같은 파일 이름으로 받는 중이거나 대기 중이에요.', job ? [] : ['showInList']);
+      return copy(t('conflict.inQueue'), '같은 파일 이름으로 다운로드 중이거나 대기 중이에요.', job ? [] : ['showInList']);
 
     case 'fileMissing':
       // 완료 항목의 [열기]에서 나온다(토스트·항목). 폴더는 그 작업의 폴더다.
@@ -620,14 +623,14 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
       // 맡은 채널의 생방송(L-D1 (A)): 이미 편집자라 초대 안내와 다시 불러오기는 막다른 길이다. [닫기]만
       if (ctx.delegatedLive) {
         const liveRows = ctx.channelName ? [`영상의 채널: ‘${ctx.channelName}’`] : [];
-        return copy('맡은 채널의 생방송은 녹화할 수 없어요', '방송이 끝나고 영상이 올라오면 받을 수 있어요.', [dismiss], null, liveRows);
+        return copy('맡은 채널의 생방송은 녹화할 수 없어요', '방송이 끝나고 영상이 올라오면 다운로드할 수 있어요.', [dismiss], null, liveRows);
       }
       // 본문은 한 문자열, 두 채널 이름은 "라벨: ‘값’" 행이다(서술형과 섞지 않는다, §6.4)
       const rows =
         ctx.channelName && ctx.myChannel
           ? [`영상의 채널: ‘${ctx.channelName}’`, `로그인한 채널: ‘${ctx.myChannel}’`]
           : [];
-      const title = (ctx.delegatedCount ?? 0) > 0 ? '내 채널이나 맡은 채널의 영상만 받을 수 있어요' : '내 채널의 영상만 받을 수 있어요';
+      const title = (ctx.delegatedCount ?? 0) > 0 ? '내 채널이나 맡은 채널의 영상만 다운로드할 수 있어요' : '내 채널의 영상만 다운로드할 수 있어요';
       // 카드(R)만 편집자 안내와 [다시 불러오기]가 있다. 작업 행(D)은 job.otherChannel.body가 맡는다
       // L2: 편집자 안내를 하는 카드만 도움말 '다른 채널의 영상 받기'로 잇는다(맡은 채널의 생방송은 위에서 끝났다)
       if (ctx.place === 'resolve') {
@@ -639,7 +642,7 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
     case 'ownershipUnknown':
       return copy(
         '영상의 채널을 확인하지 못했어요',
-        '내 채널의 영상인지 확인해야 받을 수 있어요. 다시 불러와 주세요.',
+        '내 채널의 영상인지 확인해야 다운로드할 수 있어요. 다시 불러와 주세요.',
         // 본문이 시키는 동작과 같은 [다시 불러오기](c§9.1, DC-35). R에서도 reresolve다: 열린 카드의 같은 주소를 다시 불러온다
         ['reresolve'],
         rawOf(e),
@@ -664,6 +667,7 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
 const ACTION_LABEL: Record<Exclude<ActionId, 'openFolder'>, CopyKey> = {
   retry: 'action.retry',
   resume: 'action.resume',
+  finishRecording: 'action.stopRecording',
   restartFresh: 'action.restartFresh',
   close: 'common.close',
   remove: 'action.remove',

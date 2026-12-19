@@ -11,6 +11,7 @@ import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppInfo, CrashNoticeDto, CrashReportDecision, SettingsDto } from '../../bindings';
 import { t, ko } from '../../copy/ko';
+import { errorCopy } from '../../copy/errors';
 
 class FakeChannel {
   onmessage: (e: unknown) => void = () => {};
@@ -287,6 +288,32 @@ describe('D10 이번 건 판(AC-F2-16·17, DC-67 67.4)', () => {
     expect(api.openWebPage).toHaveBeenCalledWith('privacy');
     expect(dialog()).not.toBeNull();
   });
+
+  it('처리방침 링크가 브라우저를 열지 못하면 오류 토스트 한 줄, 대화상자는 그대로(F2-M4 리뷰 D4)', async () => {
+    const err = { code: 'internal', message: 'no browser', stage: null, resumable: false, payload: null } as const;
+    vi.mocked(api.openWebPage).mockRejectedValue(err);
+    const user = userEvent.setup();
+    renderHome();
+    const d = await openOnce(user);
+    await user.click(within(d).getByRole('link', { name: t('auth.privacy') }));
+    await waitFor(() => expect(toasts.items.map((i) => [i.message, i.kind])).toEqual([[errorCopy(err, { place: 'other' }).title, 'danger']]));
+    expect(dialog()).not.toBeNull();
+    expect(calls()).toEqual([]);
+  });
+
+  it('결정 쓰기가 실패하면 오류 토스트 한 줄, 기록이 그대로 미정이라 B6 보내기 단추가 돌아온다(F2-M4 리뷰 D3)', async () => {
+    const err = { code: 'io', message: 'read-only', stage: null, resumable: false, payload: null } as const;
+    vi.mocked(api.resolveCrashReport).mockRejectedValue(err);
+    const user = userEvent.setup();
+    renderHome();
+    const d = await openOnce(user);
+    await user.click(within(d).getByRole('button', { name: t('crash.consent.send') }));
+    await waitFor(() => expect(dialog()).toBeNull());
+    expect(calls()).toEqual([{ kind: 'once', send: true, autoFuture: false }]);
+    await waitFor(() => expect(toasts.items.map((i) => [i.message, i.kind])).toEqual([[errorCopy(err, { place: 'other' }).title, 'danger']]));
+    expect(settings.info?.crashNotice?.send).toBe('pending');
+    await waitFor(() => expect(review()).not.toBeNull());
+  });
 });
 
 describe('설정 › 정보 자동 보내기 스위치(C-f2-10·11, S-5, M-5)', () => {
@@ -346,6 +373,39 @@ describe('설정 › 정보 자동 보내기 스위치(C-f2-10·11, S-5, M-5)', 
     await waitFor(() => expect(calls()).toEqual([{ kind: 'off' }]));
     await waitFor(() => expect(toasts.items.map((i) => [i.message, i.kind])).toEqual([[t('toast.crashReportOff'), 'success']]));
     await waitFor(() => expect(sw()).toHaveAttribute('aria-checked', 'false'));
+  });
+
+  it('끔 쓰기가 실패하면 오류 토스트 한 줄(성공 토스트 없음), 다시 읽은 셸 값대로 스위치는 켜진 채(F2-M4 리뷰 D3)', async () => {
+    shell = info({ crashReportAuto: true });
+    settings.info = structuredClone(shell);
+    const err = { code: 'io', message: 'disk full', stage: null, resumable: false, payload: null } as const;
+    vi.mocked(api.resolveCrashReport).mockRejectedValue(err);
+    const user = userEvent.setup();
+    renderAbout();
+    await user.click(sw()!);
+    await waitFor(() => expect(toasts.items.map((i) => [i.message, i.kind])).toEqual([[errorCopy(err, { place: 'other' }).title, 'danger']]));
+    await waitFor(() => expect(api.appInfo).toHaveBeenCalled());
+    expect(sw()).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('끔이 끝나기 전에 다시 눌러도 off는 한 번·토스트 한 장(F2-M4 리뷰 nit 2)', async () => {
+    shell = info({ crashReportAuto: true });
+    settings.info = structuredClone(shell);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const base = vi.mocked(api.resolveCrashReport).getMockImplementation()!;
+    vi.mocked(api.resolveCrashReport).mockImplementation(async (d) => {
+      await gate;
+      return base(d);
+    });
+    const user = userEvent.setup();
+    renderAbout();
+    await user.click(sw()!);
+    await user.click(sw()!);
+    release();
+    await waitFor(() => expect(sw()).toHaveAttribute('aria-checked', 'false'));
+    expect(calls()).toEqual([{ kind: 'off' }]);
+    expect(toasts.items.map((i) => i.message)).toEqual([t('toast.crashReportOff')]);
   });
 
   it('Worker 없는 빌드(AC-F2-18): 스위치 요소 0', () => {

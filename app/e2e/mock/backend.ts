@@ -558,6 +558,7 @@ export function install(scenario: Scenario = {}): E2EController {
     },
     // 셸 흉내(App::web_page_url): 앵커는 도움말에만 붙는다. 다른 페이지에 붙이면 invalidInput
     open_web_page: (a) => {
+      takeFail('open_web_page');
       if (a.anchor != null && a.page !== 'help') throw err('invalidInput');
       return null;
     },
@@ -641,6 +642,7 @@ export function install(scenario: Scenario = {}): E2EController {
     // [보내지 않기]·Esc → 안 보냄, [보내기](확인란 해제) → 자동 대기열 밖(noAuto)으로 이 실행에서 보냄(가짜는 곧바로 보냄),
     // [보내기](확인란 체크) → 자동 규칙으로 보낼 미정 기록. 새로고침하면 시나리오 값으로 돌아간다(가짜 백엔드 규칙)
     resolve_crash_report: (a) => {
+      takeFail('resolve_crash_report');
       const d = a.decision as CrashReportDecision;
       if (d.kind === 'off') crashReportAuto = false;
       else if (d.kind === 'auto' ? d.send : d.send && d.autoFuture) crashReportAuto = true;

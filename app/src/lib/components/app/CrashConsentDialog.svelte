@@ -8,7 +8,7 @@
   // 없어 이 단계에 없다(구현 중 변경 501 ⑤).
   import * as api from '../../api';
   import { t } from '../../copy/ko';
-  import { CRASH_KEEP_DAYS, crash } from '../../stores/crash.svelte';
+  import { CRASH_KEEP_DAYS, crash, failed } from '../../stores/crash.svelte';
   import Checkbox from '../ui/Checkbox.svelte';
   import Dialog from '../ui/Dialog.svelte';
   import Link from '../ui/Link.svelte';
@@ -27,11 +27,15 @@
     document.querySelector<HTMLElement>('[data-banner-kind="crash"] .notice-actions button')?.focus();
   }
 
+  /**
+   * 브라우저를 열지 못하면 오류 토스트 한 줄(F2-M4 리뷰 D4: 동의 전에 처리방침을 읽을 길이 조용히 막히지 않게). 대화상자는 그대로
+   * 열려 있고 토스트는 닫을 때까지 남는다(danger). 글은 `help.ts` `openHelp`·정보 절 링크와 같은 `errorCopy` 제목
+   */
   async function openPrivacy() {
     try {
       await api.openWebPage('privacy');
-    } catch {
-      // 브라우저를 열지 못해도 대화상자는 그대로다(다른 웹 링크와 같은 동작: 실패 글자는 정보 절 링크 쪽 몫)
+    } catch (e) {
+      failed(e);
     }
   }
 </script>

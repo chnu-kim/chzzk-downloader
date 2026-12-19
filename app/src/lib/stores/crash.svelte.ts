@@ -3,6 +3,7 @@
 // 쓰기에 실패해도 이번 실행 동안은 숨긴다(다음 실행에 다시 보이는 쪽이 정보를 잃지 않는다, 사양 보충 S-2).
 import * as api from '../api';
 import type { CrashNoticeDto, CrashReportDecision } from '../bindings';
+import { errorCopy, toAppError } from '../copy/errors';
 import { t } from '../copy/ko';
 import { settings } from './settings.svelte';
 import { toasts } from './toast.svelte';
@@ -37,6 +38,8 @@ class CrashStore {
   consent: ConsentKind | null = $state(null);
   /** D10 이번 건 판의 확인란 "앞으로 자동으로 보내기"(C-f2-19, 열 때마다 해제) */
   autoFuture = $state(false);
+  /** 스위치 끔을 셸에 쓰는 중(끝나기 전 다시 눌러도 끔을 두 번 보내지 않는다, F2-M4 리뷰 nit 2) */
+  private turningOff = false;
 
   /** 남아 있는 기록(확인과 무관, 7일). 없으면 null — 흔적 줄·보고 크래시 줄이 읽는다 */
   get notice(): CrashNoticeDto | null {
@@ -75,8 +78,9 @@ class CrashStore {
 
   /**
    * D10에서 고른 것(F2 (1) 결과 전이 표). [보내지 않기]·Esc는 `send = false`. 대화상자는 곧바로 닫고 셸에 쓴 뒤 정보를 다시 읽는다.
-   * 자동 판 [보내지 않기]는 바뀌는 것이 없어 셸을 부르지 않는다(스위치는 꺼진 채). 쓰기 실패는 따로 알리지 않는다
-   * (송신 실패를 보이지 않는 규칙, C-f2-13 안 씀): 다시 읽은 정보가 실제 상태를 보인다
+   * 자동 판 [보내지 않기]는 바뀌는 것이 없어 셸을 부르지 않는다(스위치는 꺼진 채). 셸 쓰기(설정·기록) 실패는 오류 토스트 한 줄로
+   * 알린다(F2-M4 리뷰 D3: 숨기는 규칙 C-f2-13은 송신 실패 몫이고 이것은 송신 전 결정 쓰기다. 글은 다른 command 실패와 같은
+   * `errorCopy` 제목). 이번 건 판이 실패하면 기록이 그대로 미정이므로 B6 보내기 단추를 되살려 다시 고를 수 있게 한다
    */
   async decide(send: boolean): Promise<void> {
     const kind = this.consent;
@@ -92,19 +96,27 @@ class CrashStore {
     }
     try {
       await api.resolveCrashReport(decision);
-    } catch {
-      // 위 주석
+    } catch (e) {
+      if (kind === 'once') this.decided = false;
+      failed(e);
     }
     await settings.loadInfo();
   }
 
-  /** 설정 스위치 끔(철회, DC-F2.5·F2.7): 대화상자 없이 곧바로, 끈 뒤 C-f2-12 토스트 */
+  /**
+   * 설정 스위치 끔(철회, DC-F2.5·F2.7): 대화상자 없이 곧바로, 끈 뒤 C-f2-12 토스트. 실패하면 오류 토스트(D3)와 함께
+   * 다시 읽은 정보가 실제 상태(켜짐)를 보인다. 쓰는 동안 다시 누른 끔은 버린다(한 번만 보내고 토스트도 한 장)
+   */
   async turnOff(): Promise<void> {
+    if (this.turningOff) return;
+    this.turningOff = true;
     try {
       const r = await api.resolveCrashReport({ kind: 'off' });
       if (!r.crashReportAuto) toasts.push(t('toast.crashReportOff'), 'success');
-    } catch {
-      // 다시 읽은 정보가 실제 상태(켜짐)를 보인다
+    } catch (e) {
+      failed(e);
+    } finally {
+      this.turningOff = false;
     }
     await settings.loadInfo();
   }
@@ -118,6 +130,11 @@ class CrashStore {
       // 사양 보충 S-2: 이번 실행만 숨김
     }
   }
+}
+
+/** 결정 쓰기·웹 링크 실패 한 줄(다른 command 실패 토스트와 같은 글, `help.ts` `openHelp`와 같은 처리) */
+export function failed(e: unknown): void {
+  toasts.push(errorCopy(toAppError(e), { place: 'other' }).title, 'danger');
 }
 
 export const crash = new CrashStore();

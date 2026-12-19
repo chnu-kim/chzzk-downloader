@@ -4,9 +4,9 @@
 // 아래 F2-M4 절이 본다.
 // 크래시 기록은 `app_info.crashNotice`로 넣는다(가짜 백엔드는 [×] 확인만 sessionStorage에 남겨 새로고침을 견딘다).
 import type { Page } from '@playwright/test';
-import type { AuthStatusDto, CrashNoticeDto } from '../src/lib/bindings';
+import type { AppError, AuthStatusDto, CrashNoticeDto } from '../src/lib/bindings';
 import { job } from '../src/test/jobFixtures';
-import { COPIED_LABEL_MS, t, tRegex } from './copy';
+import { COPIED_LABEL_MS, errorCopy, t, tRegex } from './copy';
 import { expect, test } from './fixtures';
 
 const signedIn: AuthStatusDto = {
@@ -296,6 +296,34 @@ test('AC-F2-16: 스위치 켬 → D10 자동 판(확인란 없음) → [보내�
   await expect(d).toHaveCount(0);
   await expect(sw).toHaveAttribute('aria-checked', 'false');
   expect(await app.args('resolve_crash_report')).toEqual([{ decision: { kind: 'auto', send: true } }, { decision: { kind: 'off' } }]);
+});
+
+const appError = (code: AppError['code']): AppError => ({ code, message: code, stage: null, resumable: false, payload: null });
+
+// F2-M4 리뷰 D3·D4: 결정 쓰기·처리방침 링크 실패가 조용히 묻히지 않는다(오류 토스트 한 줄, 다른 command 실패와 같은 글)
+test('스위치 끔 쓰기 실패 → 오류 토스트·스위치 켜진 채 / D10 처리방침 링크 실패 → 오류 토스트·대화상자 그대로', async ({ app }) => {
+  const { page } = app;
+  await app.open({ auth: signedIn, info: { crashReportAuto: true, crashNotice: PANIC } });
+  await page.getByRole('button', { name: t('header.settings') }).click();
+  const sw = autoSwitch(page);
+  await expect(sw).toHaveAttribute('aria-checked', 'true');
+  await app.ctl((c, e) => c.failNext('resolve_crash_report', e), appError('io'));
+  await sw.click();
+  const toast = page.locator('.notice-toast');
+  await expect(toast.getByText(errorCopy(appError('io'), { place: 'other' }).title, { exact: true })).toBeVisible();
+  await expect(toast.getByText(t('toast.crashReportOff'), { exact: true })).toHaveCount(0);
+  await expect(sw).toHaveAttribute('aria-checked', 'true');
+  // 다시 끄면 된다(실패는 한 번뿐)
+  await sw.click();
+  await expect(sw).toHaveAttribute('aria-checked', 'false');
+  // D10 자동 판의 처리방침 링크가 브라우저를 못 열면
+  await sw.click();
+  const d = d10(page, true);
+  await expect(d).toBeVisible();
+  await app.ctl((c, e) => c.failNext('open_web_page', e), appError('internal'));
+  await d.getByRole('link', { name: t('auth.privacy') }).click();
+  await expect(toast.getByText(errorCopy(appError('internal'), { place: 'other' }).title, { exact: true })).toHaveCount(1);
+  await expect(d).toBeVisible();
 });
 
 test('AC-F2-18: Worker 없는 빌드는 [관리자에게 보내기…]·스위치·D10 요소 0', async ({ app }) => {

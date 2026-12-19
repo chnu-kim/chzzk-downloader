@@ -113,27 +113,102 @@ export function keepFocusAfterGrow(grown: Element, grow: number): boolean {
 export function revealReasonIn(node: Element): boolean {
   const a = document.activeElement;
   if (!(a instanceof HTMLElement) || !node.contains(a) || a.getAttribute('aria-disabled') !== 'true') return false;
-  const reasons = (a.getAttribute('aria-describedby') ?? '')
+  return revealReasonOf(a);
+}
+
+/**
+ * `ctl`의 이유 글(aria-describedby가 가리키는 그려진 글)이 스크롤 영역의 보이는 띠 밖이면, 이유와 컨트롤(링 자리 포함)이 — `keep`이 있으면
+ * (컨트롤 밖의 지금 포커스) 그 링 자리까지 — 함께 들어갈 때만 가장 적게 스크롤해 함께 보인다(decisions.md 개정 17: 안 들어가면 포커스가 이긴다).
+ * 컨트롤이 띠 밖이면 당기지 않는다. `revealReasonIn`(막힌 단추에 포커스)과 `reasonInView`(못 고르는 선택지를 품은 Select)가 함께 쓴다.
+ * 움직였으면 true
+ */
+export function revealReasonOf(ctl: HTMLElement, keep?: Element | null): boolean {
+  const reasons = (ctl.getAttribute('aria-describedby') ?? '')
     .split(/\s+/)
     .map((id) => (id ? document.getElementById(id) : null))
     .filter((el): el is HTMLElement => !!el && el.getClientRects().length > 0);
   if (!reasons.length) return false;
-  const sp = scrollParent(a);
+  const sp = scrollParent(ctl);
   const band = viewBand(sp);
-  const cs = getComputedStyle(a);
-  const r = a.getBoundingClientRect();
+  const ringBox = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    return { top: r.top - (parseFloat(cs.scrollMarginTop) || 0), bottom: r.bottom + (parseFloat(cs.scrollMarginBottom) || 0), raw: r };
+  };
+  const c = ringBox(ctl);
   // 컨트롤이 띠 밖이면 사용자가 스크롤로 치워 둔 것이다: 당기지 않는다(MG2 리뷰 D4, keepFocusAfterGrow와 같은 막)
-  if (r.bottom <= band.top + 0.5 || r.top >= band.bottom - 0.5) return false;
+  if (c.raw.bottom <= band.top + 0.5 || c.raw.top >= band.bottom - 0.5) return false;
   const boxes = reasons.map((el) => el.getBoundingClientRect());
   if (boxes.every((b) => b.top >= band.top - 1 && b.bottom <= band.bottom + 1)) return false;
-  const top = Math.min(r.top - (parseFloat(cs.scrollMarginTop) || 0), ...boxes.map((b) => b.top));
-  const bottom = Math.max(r.bottom + (parseFloat(cs.scrollMarginBottom) || 0), ...boxes.map((b) => b.bottom));
+  let top = Math.min(c.top, ...boxes.map((b) => b.top));
+  let bottom = Math.max(c.bottom, ...boxes.map((b) => b.bottom));
+  // 지킬 포커스: 컨트롤 밖이고 같은 스크롤 영역에서 지금 띠에 걸려 있을 때만(다른 영역·치워 둔 포커스는 이 스크롤로 움직이지 않거나 이미 안 보인다)
+  if (keep && keep !== ctl && !ctl.contains(keep) && !keep.contains(ctl) && scrollParent(keep) === sp) {
+    const k = ringBox(keep);
+    if (k.raw.bottom > band.top + 0.5 && k.raw.top < band.bottom - 0.5) {
+      top = Math.min(top, k.top);
+      bottom = Math.max(bottom, k.bottom);
+    }
+  }
   if (bottom - top > band.bottom - band.top) return false;
   const delta = top < band.top ? top - band.top : bottom > band.bottom ? bottom - band.bottom : 0;
   if (!delta) return false;
   sp.scrollTop += delta;
   return true;
 }
+
+/**
+ * Svelte 동작: 안의 컨트롤(aria-describedby 이유가 딸린 Select 등)의 이유 글을 컨트롤과 함께 보이게 스크롤 자리를 잡는다(UI 개편 MG2 덧붙임).
+ * 목록 제목 줄의 [모두 마친 뒤 동작] Select는 못 고르는 선택지의 이유 두 줄이 칸 바로 아래에 있는데, 낮은 창(320×231)에서 칸은 보이고
+ * 이유만 창 밖이었다(합치기 뒤 하네스 sticky/reason-hidden). 두 때에 `revealReasonOf`를 부른다.
+ * - 컨트롤이 포커스를 받을 때(자신이 포커스라 따로 지킬 것이 없다)
+ * - 쉬는 자리: 앱을 연 뒤 사용자가 아직 아무것도 하지 않았을 때(키·포인터·휠 입력 전, 스크롤이 이 동작이 둔 자리 그대로) 둘레 크기가 바뀔
+ *   때마다. 지금 포커스(주소 칸)는 링 자리까지 함께 남긴다. 사용자가 움직이기 시작하면 그만둔다: 쓰는 도중 화면을 끌어가지 않는다
+ */
+export function reasonInView(node: HTMLElement) {
+  const ctl = () => node.querySelector<HTMLElement>('[aria-describedby]');
+  const onFocus = (e: FocusEvent) => {
+    const c = ctl();
+    if (c && e.target === c) revealReasonOf(c);
+  };
+  node.addEventListener('focusin', onFocus);
+  let ro: ResizeObserver | null = null;
+  // 이 동작이 마지막으로 둔 (스크롤 영역, scrollTop). 다르면 누가(사용자·다른 장치) 움직인 것이다
+  let left: { sp: Element; top: number } | null = null;
+  let stopped = false;
+  const stop = () => {
+    stopped = true;
+    ro?.disconnect();
+    ro = null;
+    for (const t of INPUT_EVENTS) window.removeEventListener(t, stop, true);
+  };
+  const rest = () => {
+    const c = ctl();
+    if (stopped || !c) return;
+    const sp = scrollParent(c);
+    if (left && (left.sp !== sp || Math.abs(sp.scrollTop - left.top) > 0.5)) return stop();
+    const a = document.activeElement;
+    revealReasonOf(c, a instanceof HTMLElement && a !== document.body ? a : null);
+    left = { sp, top: sp.scrollTop };
+  };
+  if (typeof ResizeObserver !== 'undefined') {
+    ro = new ResizeObserver(rest);
+    // 제목 줄을 품은 구역과 그 부모(위에 끼는 형제: 배너·결과 카드가 자라면 부모 크기가 바뀐다)
+    const sec = node.closest('section') ?? node;
+    ro.observe(sec);
+    if (sec.parentElement) ro.observe(sec.parentElement);
+    for (const t of INPUT_EVENTS) window.addEventListener(t, stop, { capture: true, passive: true });
+  }
+  return {
+    destroy() {
+      node.removeEventListener('focusin', onFocus);
+      stop();
+    },
+  };
+}
+
+/** 쉬는 자리가 끝나는 사용자 입력 */
+const INPUT_EVENTS = ['keydown', 'pointerdown', 'wheel', 'touchstart'] as const;
 
 /**
  * Svelte 동작: 붙은 요소(배너 자리)가 나타나거나 크기가 바뀔 때마다 `keepFocusAfterGrow`를, 막힌 단추에 새 이유가 생겼을 때 한 번 `revealReasonIn`을

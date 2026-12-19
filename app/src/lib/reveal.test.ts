@@ -1,6 +1,6 @@
 // revealFromHead(decisions.md 개정 17, M10 리뷰 D1): 머리부터 오류·포커스까지가 들어가면 머리를, 안 들어가면 오류를 보인다
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { focusKeeper, keepFocusAfterGrow, keepRing, outOfViewWithRing, revealFromHead, revealReasonIn } from './reveal';
+import { focusKeeper, keepFocusAfterGrow, keepRing, outOfViewWithRing, reasonInView, revealFromHead, revealReasonIn, revealReasonOf } from './reveal';
 
 /** 화면 좌표 세로 범위만 쓰는 가짜 상자 */
 function box(el: Element, top: number, bottom: number) {
@@ -332,5 +332,131 @@ describe('keepRing: 붙은 줄 안', () => {
     box(btn, 480, 518);
     expect(keepRing(btn)).toBe(true);
     expect(calls).toEqual(['btn:nearest']);
+  });
+});
+
+// UI 개편 MG2 덧붙임: 목록 제목 줄 Select(못 고르는 선택지)의 이유 두 줄이 낮은 창(320×231)에서 칸 아래 창 밖에 있었다(sticky/reason-hidden)
+describe('revealReasonOf · reasonInView', () => {
+  /** main(화면 44~231, scroll-padding 0) 안 주소 칸(포커스, 70~98) … 제목 줄 Select(180~208) → 이유 글(216~248). 링 자리 4 */
+  function setupSelect() {
+    const { main } = setup(187);
+    box(main, 44, 231);
+    main.style.scrollPaddingTop = '0px';
+    let top = 0;
+    Object.defineProperty(main, 'scrollTop', { get: () => top, set: (v: number) => void (top = v), configurable: true });
+    const input = document.createElement('input');
+    input.style.scrollMargin = '4px';
+    const section = document.createElement('section');
+    const field = document.createElement('span');
+    const select = document.createElement('select');
+    select.setAttribute('aria-describedby', 'c2-after-reason');
+    select.style.scrollMargin = '4px';
+    const reason = document.createElement('p');
+    reason.id = 'c2-after-reason';
+    reason.getClientRects = () => [{}] as unknown as DOMRectList;
+    field.append(select);
+    section.append(field, reason);
+    main.prepend(input, section);
+    box(input, 70, 98);
+    box(select, 180, 208);
+    box(reason, 216, 248);
+    input.focus();
+    return { main, input, field, select, reason, scrollTop: () => top };
+  }
+
+  it('이유가 아래로 나가 있고 지킬 포커스(주소 칸 링 자리)까지 함께 들어가면 이유 아래끝을 띠 아래끝에 맞춘다', () => {
+    const { input, select, scrollTop } = setupSelect();
+    expect(revealReasonOf(select, input)).toBe(true);
+    expect(scrollTop()).toBe(17);
+  });
+
+  it('지킬 포커스까지 함께 안 들어가면(개정 17) 움직이지 않고, 포커스가 없으면 이유·칸만 본다', () => {
+    const { input, select, scrollTop } = setupSelect();
+    box(input, 40, 68);
+    expect(revealReasonOf(select, input)).toBe(false);
+    expect(scrollTop()).toBe(0);
+    expect(revealReasonOf(select)).toBe(true);
+    expect(scrollTop()).toBe(17);
+  });
+
+  it('이유가 이미 보이거나·칸이 띠 밖(치워 둔 자리)이거나·이유 글이 없으면 움직이지 않는다', () => {
+    const { select, reason, scrollTop } = setupSelect();
+    box(reason, 200, 230);
+    expect(revealReasonOf(select)).toBe(false);
+    box(reason, 240, 270);
+    box(select, 232, 260);
+    expect(revealReasonOf(select)).toBe(false);
+    box(select, 180, 208);
+    reason.remove();
+    expect(revealReasonOf(select)).toBe(false);
+    expect(scrollTop()).toBe(0);
+  });
+
+  it('reasonInView: 쉬는 자리에서 둘레 크기가 바뀌면 맞추고, 사용자 입력 뒤에는 그만둔다. 칸 포커스 때는 늘 맞춘다', () => {
+    const { input, field, select, reason, scrollTop } = setupSelect();
+    const fires: (() => void)[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(cb: () => void) {
+          fires.push(cb);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    try {
+      const a = reasonInView(field);
+      fires[0]!();
+      expect(scrollTop()).toBe(17);
+      // 스크롤이 반영된 자리: 다시 불려도 그대로
+      box(input, 53, 81);
+      box(select, 163, 191);
+      box(reason, 199, 231);
+      fires[0]!();
+      expect(scrollTop()).toBe(17);
+      // 위 내용이 자라 다시 밀림 → 쉬는 자리이므로 또 맞춘다
+      box(input, 70, 98);
+      box(select, 180, 208);
+      box(reason, 216, 248);
+      fires[0]!();
+      expect(scrollTop()).toBe(34);
+      // 사용자가 키를 누른 뒤에는 밀려도 끌어가지 않는다
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }));
+      fires[0]!();
+      expect(scrollTop()).toBe(34);
+      // 칸에 포커스가 오면 이유까지 보인다
+      select.focus();
+      expect(scrollTop()).toBe(51);
+      a.destroy?.();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('reasonInView: 사용자가 스크롤로 자리를 옮겼으면 쉬는 자리 맞춤을 그만둔다', () => {
+    const { main, field, scrollTop } = setupSelect();
+    const fires: (() => void)[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(cb: () => void) {
+          fires.push(cb);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    try {
+      const a = reasonInView(field);
+      fires[0]!();
+      expect(scrollTop()).toBe(17);
+      main.scrollTop = 5;
+      fires[0]!();
+      expect(scrollTop()).toBe(5);
+      a.destroy?.();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

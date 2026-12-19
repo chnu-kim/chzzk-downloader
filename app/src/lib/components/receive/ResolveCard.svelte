@@ -7,7 +7,7 @@
   // 일반 VOD·클립은 지금처럼 "미리보기" 섹션(WatchPanel)이 있다(RE14).
   // 영역(region)의 이름은 영상 제목이다(h3). 머리 h2는 섹션 제목 급의 `card.title`.
   // 카드와 `.main` 사이 어떤 조상에도 overflow를 두지 않는다: 바닥 줄(.card-footer)이 sticky라서다.
-  // 바닥 줄(DC-34·DC-36): [취소] 다음 [받기]. [받기]가 이유 있는 비활성이면 바닥 줄 시작 쪽에 그 이유 한 줄(FOOTER_REASON_ID)을 두고
+  // 바닥 줄(DC-34·DC-36): ([다운로드 예약], f7 시작 쪽) [취소] 다음 [받기]. [받기]가 이유 있는 비활성이면 바닥 줄 시작 쪽에 그 이유 한 줄(FOOTER_REASON_ID)을 두고
   // 막힌 바닥 줄 단추가 그 id를 가리킨다. 소유권으로 막힌 카드(DC-39)는 소유권 알림을 메타 줄 바로 아래에 두고 받기 전용 입력을 disabled로
   // (값 유지, 충돌 검사 생략) 둔다. 미리보기·구간 편집의 게이트 거부는 카드의 소유권 상태를 갱신한다(deniedOwnership).
   import { onDestroy, onMount, tick, untrack } from 'svelte';
@@ -26,6 +26,9 @@
     FOOTER_REASON_ID,
     CHECK_DEBOUNCE_MS,
     DEFAULT_CHOICES,
+    askFolderBeforeDownload,
+    askBypassesBlock,
+    askStartFolder,
     fileExt,
     buildEnqueueRequest,
     canDownload,
@@ -41,6 +44,7 @@
     qualitySize,
     savedFileName,
     usesFreeName,
+    type AskOutcome,
     type CardChoices,
   } from '../../receive';
   import { announcer } from '../../stores/announce.svelte';
@@ -49,6 +53,7 @@
   import { resolver } from '../../stores/resolve.svelte';
   import { settings } from '../../stores/settings.svelte';
   import { modKey, ui } from '../../stores/ui.svelte';
+  import { settleCut } from '../../stickyBars';
   import OverwriteDialog from '../app/OverwriteDialog.svelte';
   import Badge from '../ui/Badge.svelte';
   import Button from '../ui/Button.svelte';
@@ -64,7 +69,9 @@
   import QualityPicker from './QualityPicker.svelte';
   import RangeEditor from './RangeEditor.svelte';
   import RangeSummary from './RangeSummary.svelte';
+  import SchedulePanel from './SchedulePanel.svelte';
   import WatchPanel from './WatchPanel.svelte';
+  import { firstHourAfter, nextOccurrence } from '../../schedule';
 
   interface Props {
     view: ResolvedDto;
@@ -139,6 +146,34 @@
   let confirmOverwrite = $state(false);
   /** 같은 입력으로 다시 검사하고 싶을 때 올린다 */
   let recheck = $state(0);
+  /** f5: 묻기 폴더 창이 열려 있다(카드 busy, [받기] aria-busy, 이중 입력 0, DC-F5.6) */
+  let asking = $state(false);
+  /** f5: 이 카드에서 묻기로 마지막에 고른 폴더(다음 묻기 창의 시작 폴더 (가), DC-F5.5) */
+  let askPicked: string | null = $state(null);
+  /** f5: 묻기로 고른 폴더를 들고 멈췄다(그 폴더). [변경…]으로 폴더를 바꾸면 놓는다 */
+  let askHeld: string | null = $state(null);
+  /** [받기]: 묻기 창 취소·멈춤 뒤 포커스가 돌아온다(DC-F5.6) */
+  let downloadEl: HTMLButtonElement | null = $state(null);
+  /** 카드 안내 묶음(충돌·소유권·오류). 묻기로 멈춘 뒤 화면에 맞춘다 */
+  let warningsEl: HTMLDivElement | null = $state(null);
+
+  // 카드 인라인 예약(f7 DC-F7.11). 펼침은 카드 안 한 행이고 대화상자가 아니다
+  /** 예약 펼침이 열려 있다 */
+  let scheduleOpen = $state(false);
+  let scheduleHour = $state(0);
+  let scheduleMinute = $state(0);
+  /** 바닥 줄 [다운로드 예약](접으면 포커스가 돌아온다) */
+  let scheduleBtn: HTMLButtonElement | null = $state(null);
+  /** 펼침의 시 칸(펼치면 포커스가 간다) */
+  let scheduleHourEl: HTMLSelectElement | null = $state(null);
+  /** 펼침의 [예약](예약 흐름의 묻기 뒤 포커스가 돌아온다) */
+  let scheduleConfirmEl: HTMLButtonElement | null = $state(null);
+  /**
+   * 지금 진행 중인 등록의 예약 시각(UTC 초). [예약]이 묻기·D7을 거쳐 등록까지 들고 간다. [받기]·Mod+Enter는 늘 null이다
+   * (펼친 동안에도 즉시 받기, M-6·M-8)
+   */
+  let submitAt: number | null = null;
+  const SCHEDULE_PANEL_ID = 'card-schedule';
 
   function wantsOverwrite(c: OutputCheck | null, ch: CardChoices): boolean {
     return !!c && c.exists && ch.existing === 'overwrite' && !usesFreeName(c, ch);
@@ -163,9 +198,10 @@
   const key = $derived(checkKey(folder, fileName, quality?.id ?? '', range));
   /** 화질 행 "약 N GB"의 길이: 칸이 파싱될 때만 구간 기준(조용한 미리보기) */
   const sizeSecs = $derived(rangeSecs(range, view.meta.durationSecs));
-  const folderPath = $derived(
-    folder ?? settings.dto?.effectiveDownloadFolder ?? settings.info?.defaultDownloadFolder ?? '',
-  );
+  const defaultFolder = $derived(settings.dto?.effectiveDownloadFolder ?? settings.info?.defaultDownloadFolder ?? '');
+  const folderPath = $derived(folder ?? defaultFolder);
+  /** "이번 한 건만" caption(C-f5-4, DC-F5.2): 카드가 묻기로 고른 폴더를 들고 멈췄고 그 폴더가 기본 저장 폴더가 아닐 때 */
+  const askOnce = $derived(askHeld != null && folder === askHeld && askHeld !== defaultFolder);
   const ready = $derived(
     !!quality &&
       canDownload({ fileName, check, checkedKey, currentKey: key, busy, ownership, choices }),
@@ -179,6 +215,13 @@
    * 남는 것은 검사가 돌아오기 전(디바운스·응답 대기)과 큐에 넣는 중의 잠깐뿐이다(구현 중 변경 153, 문구 작업 C-13-1에 넘김)
    */
   const reasonId = $derived(blocked ? BLOCK_REASON_ID[blocked] : !ready && checkError && !enqueueError ? CHECK_ERROR_ID : undefined);
+  /**
+   * f5 묻기가 켜져 있으면 폴더에 묶인 막힘(목록에 있음·빈 번호 이름 없음)은 [받기]를 막지 않는다: 폴더 창에서 다른 폴더를 골라
+   * 이번 한 건만 받는 길이다(DC-F5.1 "재검사·D7보다 먼저", F5-M2 리뷰 D1). 소유권·빈 이름·검사 전·바쁨은 지금처럼 막는다
+   */
+  const askable = $derived(
+    !!settings.dto?.askDownloadFolder && !!quality && !busy && fresh && blocked != null && askBypassesBlock(blocked),
+  );
   /** 같은 이름의 파일을 지우고 받는다: 확인(D7)을 거친다. 저장될 이름은 검사가 정리한 이름이다 */
   const overwriting = $derived(fresh && wantsOverwrite(check, choices));
   const shownError: AppError | null = $derived<AppError | null>(enqueueError ?? checkError);
@@ -243,6 +286,61 @@
   function clearRange() {
     applied = null;
     announcer.say(t('range.cleared.body'));
+  }
+
+  /** 예약 진입점은 생방송 카드에 없다(DC-F7.1) */
+  const schedulable = $derived(tone !== 'live');
+  /** [다운로드 예약]·[예약]이 막혔는가: [받기]와 같은 조건이다(DC-34 "막힌 바닥 줄 단추 모두") */
+  const downloadBlocked = $derived(!(ready || askable));
+
+  /** [다운로드 예약]: 펼치고 시 칸으로 포커스(처음 값 = 지금 이후 첫 정시). 펼친 채 다시 누르면 접는다 */
+  async function toggleSchedule() {
+    if (scheduleOpen) {
+      collapseSchedule();
+      return;
+    }
+    if (downloadBlocked) return;
+    const first = firstHourAfter(Date.now());
+    scheduleHour = first.hour;
+    scheduleMinute = first.minute;
+    scheduleOpen = true;
+    await tick();
+    const hour = scheduleHourEl;
+    if (!hour) return;
+    hour.focus({ preventScroll: true });
+    // 펼침이 바닥 줄 밑에 남지 않게 보이는 자리로(바닥 줄 고정이면 scroll-padding이 그 높이를 뺀다). 포인터로 연 펼침은 stickyBars의
+    // 키보드 포커스 맞추기 대상 밖이라 붙은 주소 줄 아랫변이 위쪽 줄(카드 머리 ✕ 등)을 반쯤 가리지 않게 같은 쉼 자리 맞추기를 한다
+    const panel = hour.closest<HTMLElement>('.schedule');
+    panel?.scrollIntoView?.({ block: 'nearest' }); // jsdom에는 없다
+    const main = hour.closest<HTMLElement>('.main');
+    // keep = 포커스(시 칸): 키보드 포커스 뒤 stickyBars가 하는 맞추기와 같은 식이라 포인터로 열어도 같은 자리에서 멈춘다
+    if (main) settleCut(main, hour);
+    // 포커스가 화면 밖이거나 붙은 주소 줄·바닥 줄에 가리면 포커스가 이긴다(2.4.11, scroll-padding이 두 줄 높이를 뺀다)
+    const r = hour.getBoundingClientRect();
+    const barBottom = main?.querySelector('.urlbar')?.getBoundingClientRect().bottom ?? 0;
+    const footTop = main?.querySelector('.card-footer')?.getBoundingClientRect().top ?? window.innerHeight;
+    if (r.top < Math.max(0, barBottom) || r.bottom > Math.min(window.innerHeight, footTop)) hour.scrollIntoView?.({ block: 'nearest' });
+  }
+
+  /** 접기·Esc: 펼침을 닫고 포커스를 [다운로드 예약]으로 돌린다 */
+  function collapseSchedule() {
+    scheduleOpen = false;
+    void tick().then(() => scheduleBtn?.focus({ preventScroll: true }));
+  }
+
+  // 펼친 동안 Esc는 접기다(카드 닫기보다 안쪽 층). 대화상자·편집 화면이 열려 있으면 그쪽이 먼저 받는다
+  $effect(() => {
+    if (!scheduleOpen) return;
+    return ui.onEscape(() => {
+      if (confirmOverwrite || editorOpen) return false;
+      collapseSchedule();
+      return true;
+    });
+  });
+
+  /** [예약]: 고른 시각의 다음 발생으로 등록한다. f5 묻기가 켜져 있으면 [받기]와 같은 묻기 흐름(멈춤 규칙 포함)을 거친다(DC-F7.13) */
+  function confirmSchedule(byKey = false) {
+    download(byKey, nextOccurrence(scheduleHour, scheduleMinute, Date.now()));
   }
 
   /** 소유권으로 막힌 카드: 생방송 안내("받기를 누르면 녹화가 시작돼요")가 막힘 안내와 반대 말을 하지 않게 그리지 않는다 */
@@ -338,28 +436,148 @@
     }
     if (!picked) return;
     folder = picked;
+    // [변경…]은 기본도 바꾼다(DC-F5.2): 묻기로 든 폴더가 아니다
+    askHeld = null;
     // 앞 폴더로 받기를 누르다 난 오류(diskFull 등)는 새 폴더와 상관없다: 새 폴더의 검사 결과가 대신한다
     enqueueError = null;
     // 카드에서 바꾼 폴더는 다음에도 기본값이 된다(patterns.md §6.5, "마지막 화질"과 같은 기억 방식)
     void settings.patch({ downloadFolder: picked });
   }
 
-  /** [받기]·Mod+Enter: 덮어쓰기면 확인을 먼저 묻고, 아니면 곧바로 등록한다 */
-  function download() {
-    if (!quality) return;
+  /**
+   * [받기]·Mod+Enter: 받을 때마다 묻기(f5)가 켜져 있으면 폴더 창을 먼저 열고, 아니면(또는 고른 폴더가 카드 폴더면)
+   * 덮어쓰기면 확인을 먼저 묻고 아니면 곧바로 등록한다
+   */
+  /** `byKey`: 키보드로 눌렀다(Mod+Enter, 단추에서 Enter·Space). 묻기 뒤 돌아온 포커스의 링을 보일지 정한다 */
+  function download(byKey = false, at: number | null = null) {
+    if (!quality || asking) return;
+    submitAt = at;
     // 구간은 적용할 때 검증됐다(`applied`). 편집 화면이 열려 있는 동안은 Mod+Enter가 그쪽 [구간 적용하기]다
-    if (!ready || !check) return;
+    if (!check || !(ready || askable)) return;
+    if (settings.dto?.askDownloadFolder) void askThenDownload(byKey);
+    else proceed();
+  }
+
+  /** 지금 카드 폴더로 이어 간다: D7은 같은 폴더이고 덮어쓰기일 때만(DC-F5.1) */
+  function proceed() {
     if (overwriting) confirmOverwrite = true;
     else void enqueueNow();
   }
 
+  /**
+   * 묻기 창 취소·멈춤·실패 뒤 포커스는 [받기](DC-F5.6). 포커스 스크롤은 쓰지 않는다: 바닥 줄이 sticky라 Chromium이 [받기]의
+   * 흐름 자리로 문서를 끌어내려 카드 머리가 고정 주소 줄 밑으로 들어간다(키보드로 멈춘 장면, F5-M2 리뷰 D2). [받기]는 화면 밖일 때만 맞춘다.
+   * `reveal`(멈춤·재검사 실패·창 열기 실패)이면 새로 생긴 안내를 화면에 맞춘다: [받기]가 이유와 함께 막혀 있으면 그 이유
+   * (sticky/reason-hidden, decisions.md 개정 17과 같은 방향), 아니면 안내 묶음(.warnings: 새 폴더의 충돌 안내)
+   */
+  async function focusDownload(byKey: boolean, reveal = false) {
+    await tick();
+    // 예약 흐름이면 누른 [예약]으로 돌아온다(펼침이 그대로 열려 있다)
+    const el = submitAt != null && scheduleOpen ? scheduleConfirmEl : downloadEl;
+    if (!el) return;
+    // 키보드로 시작한 묻기면 링을 보인다: Chromium은 수정 키(Mod+Enter) 누름을 키보드 조작으로 치지 않아 코드로 옮긴 포커스에
+    // :focus-visible을 켜지 않는다(F5-M2 리뷰 D2 캡처). focusVisible을 모르는 엔진은 이 값을 무시하고 지금 규칙대로다
+    el.focus({ preventScroll: true, focusVisible: byKey });
+    const r = el.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > window.innerHeight) el.scrollIntoView?.({ block: 'nearest' }); // jsdom에는 없다
+    if (!reveal) return;
+    const target = (!ready && reasonId ? document.getElementById(reasonId) : null) ?? warningsEl;
+    // 창 높이의 절반을 넘으면(고정 주소 줄·바닥 줄 사이에 다 들어가지 않는다: 아주 크게 + 낮은 창) 머리(제목)부터 보이게 맞춘다
+    if (!target) return;
+    target.scrollIntoView?.({ block: target.getBoundingClientRect().height > window.innerHeight / 2 ? 'start' : 'nearest' });
+    // 맞춘 자리에서 붙은 주소 줄 아랫변이 위쪽 줄(구간 줄 [구간 편집…] 등)을 반쯤 가리지 않게 키보드 포커스 스크롤과 같은 쉼 자리 맞추기를 한다.
+    // 포커스([받기])가 바닥 줄 안이라 stickyBars의 focusin 맞추기 대상 밖이다(UI 개편 MG1, 세 레인 합치기 뒤 x-card-ask-stopped)
+    const main = el.closest<HTMLElement>('.main');
+    if (main) settleCut(main, target);
+    // 둘이 한 화면에 안 들어가면(좁은 레이아웃은 바닥 줄이 sticky가 아니다) 포커스가 이긴다: 포커스를 화면 밖에 두지 않는다(2.4.11, reveal.ts와 같은 순서)
+    const b = el.getBoundingClientRect();
+    if (b.top < 0 || b.bottom > window.innerHeight) el.scrollIntoView?.({ block: 'nearest' });
+  }
+
+  /** f5 묻기(DC-F5.1·F5.2·F5.5·F5.6). 묻기 함수(`askFolderBeforeDownload`)의 결과대로 이어 가거나·등록하거나·멈춘다 */
+  async function askThenDownload(byKey: boolean) {
+    const before = check;
+    const q = quality;
+    if (!before || !q) return;
+    const r = range;
+    const name = fileName;
+    const ch = choices;
+    asking = true;
+    busy = true;
+    let out: AskOutcome;
+    try {
+      out = await askFolderBeforeDownload({
+        start: askStartFolder(askPicked, settings.dto?.lastAskFolder ?? null, folderPath),
+        cardFolder: folderPath,
+        before,
+        choices: ch,
+        pick: (initial) => api.pickFolder(initial, t('pickFolder.askTitle')),
+        recheck: (f) =>
+          api.checkOutput({ folder: f, fileName: name, content: view.content, qualityId: q.id, expectedKind: view.playbackKind, ...(r ? { range: r } : {}) }),
+      });
+    } catch (e) {
+      // 폴더 창을 열지 못함: 카드 [변경…]과 같은 오류 경로(사양 보충 S-7), 등록 0
+      asking = false;
+      busy = false;
+      checkError = e as AppError;
+      errorSent = settings.cookiesEnabled;
+      await focusDownload(byKey, true);
+      return;
+    }
+    asking = false;
+    busy = false;
+    if (out.kind === 'cancelled') {
+      await focusDownload(byKey);
+      return;
+    }
+    askPicked = out.folder;
+    // 다음 묻기 창의 시작 폴더 (나). 기본 저장 폴더(`downloadFolder`)는 바꾸지 않는다(DC-F5.2)
+    void settings.patch({ lastAskFolder: out.folder });
+    if (out.kind === 'same') {
+      // 막힌 채 물었는데 같은 폴더를 골랐다: 막힘은 그대로이니 등록 0, 포커스만 [받기]로(F5-M2 리뷰 D1)
+      if (!ready) await focusDownload(byKey);
+      else proceed();
+      return;
+    }
+    // 이 카드는 이제 고른 폴더를 든다(등록이 실패해도 그 폴더의 오류다)
+    folder = out.folder;
+    askHeld = out.folder;
+    enqueueError = null;
+    choices = { ...DEFAULT_CHOICES };
+    if (out.kind === 'go') {
+      check = out.check;
+      checkedKey = checkKey(out.folder, name, q.id, r);
+      await submit(out.folder, out.check, choices);
+      return;
+    }
+    if (out.kind === 'stop') {
+      // 등록 0: 새 폴더의 안내를 보이고 선택은 기본값(아무것도 지우지 않는 쪽)이다
+      check = out.check;
+      checkedKey = checkKey(out.folder, name, q.id, r);
+      checkError = null;
+    } else {
+      // 재검사 실패: 지금의 재검사 오류 표시, 등록 0
+      check = null;
+      checkedKey = null;
+      checkError = out.error as AppError;
+      errorSent = settings.cookiesEnabled;
+    }
+    await focusDownload(byKey, true);
+  }
+
   async function enqueueNow() {
     if (!ready || !check || !quality) return;
+    await submit(folder, check, choices);
+  }
+
+  async function submit(f: string | null, c: OutputCheck, ch: CardChoices) {
+    if (!quality) return;
     busy = true;
     enqueueError = null;
     const sent = settings.cookiesEnabled;
     try {
-      await api.enqueue(buildEnqueueRequest(view, quality, folder, check, choices, range));
+      const at = submitAt;
+      await api.enqueue({ ...buildEnqueueRequest(view, quality, f, c, ch, range), ...(at != null ? { scheduledAt: at } : {}) });
       announcer.say(t('card.added'));
       void settings.refresh(); // 최근 VOD·마지막 화질이 바뀌었다
       onadded();
@@ -387,7 +605,8 @@
     else if (a === 'retry') {
       if (enqueueError) {
         enqueueError = null;
-        download();
+        // 실패한 등록이 예약이었으면 같은 시각으로 다시 한다
+        download(false, submitAt);
       } else {
         checkError = null;
         recheck += 1;
@@ -402,7 +621,7 @@
     // 길게 눌러 반복되는 키(repeat)는 받지 않는다: 적용 직후 레이어가 떨어진 뒤 이어지는 반복이 [받기]가 되지 않게(RE16)
     if (e.key === 'Enter' && modKey(e) && !e.repeat && !e.defaultPrevented && !ui.rangeEditorOpen && !confirmOverwrite) {
       e.preventDefault();
-      download();
+      download(true);
     }
   }
 </script>
@@ -463,7 +682,7 @@
        받기 요청 중에도 입력을 막는다(DF-X11) -->
   <div class="fields" role={ownershipBlocked ? 'group' : undefined} aria-describedby={ownershipBlocked ? BLOCK_REASON_ID.ownership : undefined}>
     <QualityPicker qualities={view.qualities} durationSecs={sizeSecs} disabled={busy || ownershipBlocked} bind:selected={qualityIndex} />
-    <FolderField path={folderPath} onchange={changeFolder} disabled={busy || ownershipBlocked} />
+    <FolderField path={folderPath} onchange={changeFolder} disabled={busy || ownershipBlocked} help={askOnce ? t('card.askFolder.once') : undefined} />
     <FilenameField
       bind:value={fileName}
       suggested={view.suggestedFileName}
@@ -480,7 +699,7 @@
   {/if}
 
   {#if hasWarnings}
-    <div class="warnings">
+    <div class="warnings" bind:this={warningsEl}>
       {#if check && fresh}
         <ConflictNotice {check} bind:choices onshowinlist={() => check?.duplicateJobId != null && onshowjob(check.duplicateJobId)} />
       {/if}
@@ -492,7 +711,40 @@
     </div>
   {/if}
 
+  {#if scheduleOpen && schedulable}
+    <div class="schedule-slot">
+      <SchedulePanel
+        id={SCHEDULE_PANEL_ID}
+        bind:hour={scheduleHour}
+        bind:minute={scheduleMinute}
+        busy={busy}
+        blocked={downloadBlocked}
+        blockedBy={footerReason ? FOOTER_REASON_ID : undefined}
+        onconfirm={confirmSchedule}
+        oncollapse={collapseSchedule}
+        bind:hourEl={scheduleHourEl}
+        bind:confirmEl={scheduleConfirmEl}
+      />
+    </div>
+  {/if}
+
   {#snippet footer()}
+    {#if schedulable}
+      <!-- 바닥 줄 시작 쪽 묶음(app.md 구현 중 변경 401 ⑩): 이유 줄 앞에 두어 [취소][받기]가 이유 바로 뒤에 붙는다. 바닥 줄이 접히는 좁은 레이아웃에서
+           예약 단추가 둘 사이에 끼면 [받기]가 셋째 줄로 밀려 이유에서 멀어졌다(T13.5). 묶음의 끝 여백이 auto라 이유가 있든 없든 자리가 같다 -->
+      <span class="footer-start">
+        <!-- [다운로드 예약](C-f7-5): 펼침을 여는 단추(다른 창 아님, `…` 없음). 카드 줄 끝 단추라 secondary(DC-14 14.4).
+             [받기]와 같은 막힘이고 같은 이유 요소를 가리킨다(DC-34). 펼친 동안은 접기 토글이라 막지 않는다 -->
+        <Button
+          aria-expanded={scheduleOpen}
+          aria-controls={scheduleOpen ? SCHEDULE_PANEL_ID : undefined}
+          aria-disabled={!scheduleOpen && downloadBlocked ? 'true' : undefined}
+          aria-describedby={!scheduleOpen && footerReason ? FOOTER_REASON_ID : undefined}
+          bind:el={scheduleBtn}
+          onclick={() => void toggleSchedule()}>{t('card.schedule')}</Button
+        >
+      </span>
+    {/if}
     {#if footerReason}<p id={FOOTER_REASON_ID} class="footer-reason">{footerReason}</p>{/if}
     <!-- [취소](DC-36): ✕·Esc와 같은 일(카드 닫기, 고른 값 버림). 어떤 막힘에서도 꺼지지 않는다 -->
     <Button onclick={onclose}>{t('common.cancel')}</Button>
@@ -504,10 +756,11 @@
       kbd={shortcutText(platform.os, 'submit')}
       title={shortcutTitle(platform.os, 'submit', t('card.download'))}
       aria-keyshortcuts={ariaShortcut(platform.os, 'submit')}
-      aria-disabled={ready ? undefined : 'true'}
+      aria-disabled={ready || askable ? undefined : 'true'}
       aria-describedby={footerReason ? FOOTER_REASON_ID : undefined}
       loading={busy}
-      onclick={download}
+      bind:el={downloadEl}
+      onclick={(e: MouseEvent) => download(e.detail === 0)}
     >
       {t('card.download')}
     </Button>
@@ -574,5 +827,12 @@
   }
   .line {
     margin: 0;
+  }
+  .footer-start {
+    display: flex;
+    margin-inline-end: auto;
+  }
+  .schedule-slot {
+    margin-top: var(--space-12);
   }
 </style>

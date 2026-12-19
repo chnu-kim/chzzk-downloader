@@ -2,6 +2,7 @@
 //! 플러그인, setup(경로·로그·상태), command, 창 닫기·앱 종료 처리, 완료 알림, 첫 프레임(`show`), macOS 메뉴(`menu`),
 //! Dock·작업 표시줄 진행과 잠자기 방지(`status`), Windows WebView2 보강(`webview_win`).
 
+pub mod after_action;
 pub mod auth_io;
 pub mod cli;
 mod cli_copy;
@@ -195,6 +196,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
             commands::pause_job,
             commands::stop_job,
             commands::resume_job,
+            commands::start_scheduled_now,
             commands::remove_job,
             commands::clear_finished,
             commands::open_output,
@@ -229,6 +231,11 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
             commands::set_local_offset,
             commands::resolve_crash_report,
             commands::acknowledge_crash,
+            commands::after_action_state,
+            commands::set_after_action,
+            commands::extend_countdown,
+            commands::cancel_countdown,
+            commands::countdown_visible,
         ]);
     move |invoke: Invoke<R>| {
         let verdict = {
@@ -251,7 +258,8 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
 }
 
 /// 시간대별 속도 제한(f7 DC-F7.3): `RATE_WINDOW_TICK`마다 지금 현지 시각으로 합계 상한을 다시 맞춘다.
-/// 경계를 지나면 다음 틱(1초 안)에 받는 중인 작업에도 반영된다. 오프셋을 아직 못 받았으면 저장값 그대로다
+/// 경계를 지나면 다음 틱(1초 안)에 받는 중인 작업에도 반영된다. 오프셋을 아직 못 받았으면 저장값 그대로다.
+/// 같은 1초 틱이 예약 판정도 한다(f7 DC-F7.1·F7.7: 시각이 온 예약을 풀고, 유예를 넘긴 예약은 일시정지)
 pub fn spawn_rate_window<R: Runtime>(handle: AppHandle<R>) {
     tauri::async_runtime::spawn(async move {
         let mut iv = tokio::time::interval(chzzk_shell::services::RATE_WINDOW_TICK);
@@ -260,6 +268,7 @@ pub fn spawn_rate_window<R: Runtime>(handle: AppHandle<R>) {
             iv.tick().await;
             if let Some(app) = handle.try_state::<App>() {
                 app.apply_rate_limits();
+                app.tick_schedules();
             }
         }
     });
@@ -299,6 +308,10 @@ pub fn spawn_auth_tasks<R: Runtime>(handle: AppHandle<R>, auth: Arc<AppAuth>) {
         // 세션이 서면 대기 중인 크래시 보고를 보낸다(f2 DC-F2.6. 송신기가 실행마다 한 번·세션 없음이면 보류를 지킨다)
         if st.phase == AuthPhase::SignedIn {
             spawn_crash_flush(&h);
+        }
+        // 로그인 화면은 D9를 그리지 않고 D9 command는 gate에 막힌다: 끝난 뒤 동작을 바로 닫는다(F6-M3 리뷰 D1)
+        if st.phase != AuthPhase::SignedIn {
+            after_action::on_signed_out(&h);
         }
         if auto {
             let h2 = h.clone();
@@ -798,6 +811,15 @@ fn setup<R: Runtime>(
     };
     app.manage(StatusState::new(guard));
     spawn_status(app.handle().clone());
+    // 모두 받은 뒤 동작(f6, 1Hz). 격리 실행은 OS를 부르지 않는 Noop이다(DC-F6.9). 선택은 저장하지 않는다(DC-F6.3)
+    let power: Arc<dyn chzzk_shell::power_action::PowerAction> = Arc::from(
+        chzzk_shell::power_action::system_power_action(isolated || smoke.is_some()),
+    );
+    app.manage(after_action::AfterActionState::new(
+        power,
+        Arc::new(after_action::TauriHost(app.handle().clone())),
+    ));
+    after_action::spawn_after_action(app.handle().clone());
     // 시간대별 속도 제한: 경계를 지나면 합계 상한을 다시 맞춘다(f7 DC-F7.3 "2초 안")
     spawn_rate_window(app.handle().clone());
     // Windows 릴리스: WebView2 브라우저 단축키·자동완성을 끈다(debug는 건너뛴다)
@@ -1088,6 +1110,22 @@ mod tests {
         );
     }
 
+    // 예약 판정(f7 DC-F7.1·F7.7): 셸 시험은 tick_schedules_at을 직접 부르므로, setup이 띄우는 1초 틱이 예약 판정을
+    // 부르는지 글자로 확인한다(빠지면 예약이 영영 시작하지 않는데 다른 시험은 녹색이다)
+    #[test]
+    fn rate_window_tick_also_ticks_schedules() {
+        let body = fn_body(
+            include_str!("lib.rs"),
+            "pub fn spawn_rate_window<R: Runtime>(",
+        );
+        let tick = body.find("iv.tick().await;").unwrap();
+        let call = body
+            .find("app.tick_schedules();")
+            .expect("예약 판정 호출 없음");
+        assert!(call > tick, "틱 안에서 불러야 한다");
+        assert_eq!(body.matches("app.tick_schedules();").count(), 1);
+    }
+
     /// 함수 본문(시그니처 줄부터 첫 `\n}\n`까지)
     fn fn_body<'a>(src: &'a str, sig: &str) -> &'a str {
         let start = src.find(sig).unwrap_or_else(|| panic!("{sig} 없음"));
@@ -1117,6 +1155,15 @@ mod tests {
             .count(),
             1,
             "세션이 선 뒤 보내기를 띄우지 않는다"
+        );
+        // 로그인이 풀리면 끝난 뒤 동작을 닫는다(F6-M3 리뷰 D1): 틱의 뒷받침보다 먼저, 상태가 바뀌는 그 자리에서
+        assert_eq!(
+            auth.matches(
+                "\n        if st.phase != AuthPhase::SignedIn {\n            after_action::on_signed_out(&h);\n        }\n"
+            )
+            .count(),
+            1,
+            "로그인이 풀려도 끝난 뒤 동작을 닫지 않는다"
         );
         let flush = fn_body(lib, "\npub fn spawn_crash_flush<R: Runtime>(");
         assert!(

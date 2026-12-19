@@ -78,7 +78,7 @@ const ALL: PowerCapabilities = PowerCapabilities::ALL_AVAILABLE;
 /// 선택을 켜고 작업 하나가 돌다가 끝나 발동한 기계.
 fn fired(op: AfterAction) -> AfterActionMachine {
     let mut m = AfterActionMachine::new();
-    m.set_choice(op, ALL).unwrap();
+    m.set_choice(op, ALL, &[]).unwrap();
     assert_eq!(m.observe(&[job(1, Running)]), None);
     let ev = m.observe(&[job(1, Completed)]);
     assert_eq!(ev, Some(AfterActionEvent::Prepare(op.op().unwrap())));
@@ -288,7 +288,8 @@ fn choice_nothing_never_fires() {
 fn turning_on_with_empty_queue_does_not_fire() {
     let mut m = AfterActionMachine::new();
     m.observe(&[job(1, Completed)]);
-    m.set_choice(AfterAction::ShutDown, ALL).unwrap();
+    m.set_choice(AfterAction::ShutDown, ALL, &[job(1, Completed)])
+        .unwrap();
     for _ in 0..5 {
         assert_eq!(m.observe(&[job(1, Completed)]), None);
     }
@@ -299,11 +300,61 @@ fn turning_on_with_empty_queue_does_not_fire() {
 fn turning_on_while_running_fires_on_completion() {
     let mut m = AfterActionMachine::new();
     m.observe(&[job(1, Running)]);
-    m.set_choice(AfterAction::Sleep, ALL).unwrap();
+    // 켠 순간 작업이 아직 돈다 → 그 뒤의 끝남은 "켜진 동안"의 가장자리
+    m.set_choice(AfterAction::Sleep, ALL, &[job(1, Running)])
+        .unwrap();
     assert_eq!(
         m.observe(&[job(1, Completed)]),
         Some(AfterActionEvent::Prepare(PowerOp::Sleep))
     );
+}
+
+#[test]
+fn turning_on_after_unobserved_completion_does_not_fire() {
+    // 리뷰 결함 1: 틱 k에 돌던 작업이 틱 사이에 끝났고(화면에는 남은 일 0), 그다음 사용자가 켰다.
+    // 가장자리는 선택이 꺼져 있을 때 생겼으므로 "빈 대기열에서 선택을 켬 → 0"
+    let mut m = AfterActionMachine::new();
+    assert_eq!(m.observe(&[job(1, Running)]), None);
+    m.set_choice(AfterAction::ShutDown, ALL, &[job(1, Completed)])
+        .unwrap();
+    for _ in 0..5 {
+        assert_eq!(m.observe(&[job(1, Completed)]), None);
+    }
+    assert_eq!(m.view(), CountdownView::Idle);
+    assert_eq!(m.choice(), AfterAction::ShutDown, "선택은 유지");
+    // 다음 가장자리에서는 발동한다
+    assert_eq!(m.observe(&[job(1, Completed), job(2, Running)]), None);
+    assert_eq!(
+        m.observe(&[job(1, Completed), job(2, Completed)]),
+        Some(AfterActionEvent::Prepare(PowerOp::ShutDown))
+    );
+}
+
+#[test]
+fn switching_between_on_choices_keeps_edge() {
+    // 절전 → 끄기처럼 켜진 채 바꾸면 선택은 내내 켜져 있었다: 틱 사이의 끝남도 발동
+    let mut m = AfterActionMachine::new();
+    m.set_choice(AfterAction::Sleep, ALL, &[]).unwrap();
+    assert_eq!(m.observe(&[job(1, Running)]), None);
+    m.set_choice(AfterAction::ShutDown, ALL, &[job(1, Completed)])
+        .unwrap();
+    assert_eq!(
+        m.observe(&[job(1, Completed)]),
+        Some(AfterActionEvent::Prepare(PowerOp::ShutDown))
+    );
+}
+
+#[test]
+fn turning_off_and_on_again_rebases() {
+    // 끄고 다시 켜면 다시 켠 순간이 기준점이다
+    let mut m = AfterActionMachine::new();
+    m.set_choice(AfterAction::Sleep, ALL, &[]).unwrap();
+    assert_eq!(m.observe(&[job(1, Running)]), None);
+    m.set_choice(AfterAction::Nothing, ALL, &[job(1, Running)])
+        .unwrap();
+    m.set_choice(AfterAction::Sleep, ALL, &[job(1, Completed)])
+        .unwrap();
+    assert_eq!(m.observe(&[job(1, Completed)]), None);
 }
 
 // ---------------------------------------------------------------------------
@@ -313,7 +364,7 @@ fn turning_on_while_running_fires_on_completion() {
 #[test]
 fn repeated_ticks_fire_once() {
     let mut m = AfterActionMachine::new();
-    m.set_choice(AfterAction::ShutDown, ALL).unwrap();
+    m.set_choice(AfterAction::ShutDown, ALL, &[]).unwrap();
     let mut prepares = 0;
     let lists: Vec<Vec<JobView>> = std::iter::repeat_n(vec![job(1, Running)], 3)
         .chain(std::iter::repeat_n(vec![job(1, Completed)], 60))
@@ -326,7 +377,7 @@ fn repeated_ticks_fire_once() {
     assert_eq!(prepares, 1);
     // 취소 뒤에도 같은 목록이 계속 와도 다시 발동하지 않는다
     m.cancel();
-    m.set_choice(AfterAction::ShutDown, ALL).unwrap();
+    m.set_choice(AfterAction::ShutDown, ALL, &[]).unwrap();
     for _ in 0..10 {
         assert_eq!(m.observe(&[job(1, Completed)]), None);
     }
@@ -379,12 +430,47 @@ fn cancel_resets_choice_and_runs_nothing() {
     }
 }
 
+/// 로그인이 풀리면(F6-M3 리뷰 D1): 준비·셈 중은 [취소]처럼 닫고, 대기 중이어도 선택을 되돌려 로그인 화면 뒤에서
+/// 발동·실행하지 않는다. 실행 중이면 손대지 않는다
+#[test]
+fn signed_out_closes_and_disarms() {
+    let c = FakeClock::new();
+    for visible in [false, true] {
+        let mut m = if visible {
+            counting(AfterAction::ShutDown, &c)
+        } else {
+            fired(AfterAction::ShutDown)
+        };
+        assert_eq!(
+            m.signed_out(),
+            Some(AfterActionEvent::Closed(CloseReason::Cancelled))
+        );
+        assert_eq!(m.choice(), AfterAction::Nothing);
+        assert_eq!(m.view(), CountdownView::Idle);
+        let mut c2 = FakeClock::new();
+        assert!(tick_secs(&mut m, &mut c2, 60).is_empty(), "닫힌 뒤 실행 0");
+    }
+    // 대기 중(발동 전): 사건 없이 선택만 되돌린다 → 그 뒤 끝남으로 발동하지 않는다
+    let mut m = AfterActionMachine::new();
+    m.set_choice(AfterAction::Sleep, ALL, &[job(1, Running)])
+        .unwrap();
+    assert_eq!(m.signed_out(), None);
+    assert_eq!(m.choice(), AfterAction::Nothing);
+    assert_eq!(m.observe(&[job(1, Completed)]), None);
+    // 실행 중: 그대로(결과는 execution_done이 받는다)
+    let mut c = FakeClock::new();
+    let mut m = counting(AfterAction::ShutDown, &c);
+    tick_secs(&mut m, &mut c, SHUTDOWN_COUNTDOWN_SECS);
+    assert_eq!(m.signed_out(), None);
+    assert_eq!(m.view(), CountdownView::Executing(PowerOp::ShutDown));
+}
+
 #[test]
 fn extend_keeps_choice() {
     let mut c = FakeClock::new();
     let mut m = counting(AfterAction::ShutDown, &c);
     tick_secs(&mut m, &mut c, 10);
-    assert!(m.extend(c.read()));
+    assert_eq!(m.extend(c.read()), None);
     assert_eq!(m.choice(), AfterAction::ShutDown);
     assert_eq!(
         m.view(),
@@ -432,7 +518,7 @@ fn auto_stop_while_pending_too() {
 fn new_machine_is_default_nothing() {
     // 앱 재시작 = 새 기계: 저장하지 않으므로 늘 아무것도 안 함
     let mut m = AfterActionMachine::new();
-    m.set_choice(AfterAction::ShutDown, ALL).unwrap();
+    m.set_choice(AfterAction::ShutDown, ALL, &[]).unwrap();
     drop(m);
     let m = AfterActionMachine::default();
     assert_eq!(m.choice(), AfterAction::Nothing);
@@ -452,18 +538,47 @@ fn settings_snapshot_has_no_after_action_key() {
     );
     let svc = SettingsService::open(&paths, ClientConfig::default(), None).unwrap();
     let json = serde_json::to_value(svc.get()).unwrap();
-    let keys: Vec<String> = json
+    let keys: std::collections::BTreeSet<&str> = json
         .as_object()
         .unwrap()
         .keys()
-        .map(|k| k.to_ascii_lowercase())
+        .map(String::as_str)
         .collect();
-    for bad in ["after", "shutdown", "poweroff", "countdown", "suspend"] {
-        assert!(
-            !keys.iter().any(|k| k.contains(bad)),
-            "설정 스냅샷에 끝난 뒤 동작 키가 없다({bad}): {keys:?}"
-        );
-    }
+    // 키 집합 전체를 고정한다(리뷰 결함 3): 이름과 무관하게 새 키가 생기면 실패한다.
+    // 다른 기능이 설정 키를 더하면 여기에 더하되, 끝난 뒤 동작(선택·카운트다운) 키가 아닌지 확인한다(DC-F6.3).
+    let want: std::collections::BTreeSet<&str> = [
+        "downloadFolder",
+        "effectiveDownloadFolder",
+        "useNaverCookies",
+        "naverCookiesSaved",
+        "lastQualityLabel",
+        "lastUrl",
+        "recentVods",
+        "segmentConcurrency",
+        "maxParallelDownloads",
+        "autoResumeInterrupted",
+        "importedFrom",
+        "textScale",
+        "theme",
+        "keepAwake",
+        "embedMetadata",
+        "saveChat",
+        "chatSubtitle",
+        "fileNameTemplate",
+        "totalRateLimit",
+        "jobRateLimit",
+        "notifyCompleted",
+        "notifyProblems",
+        "askDownloadFolder",
+        "lastAskFolder",
+        "rateWindow",
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(
+        keys, want,
+        "설정 스냅샷 키가 바뀌었다(끝난 뒤 동작 키 0, DC-F6.3)"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -478,19 +593,19 @@ fn set_choice_rejects_unavailable_and_busy() {
     };
     let mut m = AfterActionMachine::new();
     assert_eq!(
-        m.set_choice(AfterAction::Sleep, mac),
+        m.set_choice(AfterAction::Sleep, mac, &[]),
         Err(SetChoiceError::Unavailable(UnavailableReason::NotVerified))
     );
     assert_eq!(
-        m.set_choice(AfterAction::ShutDown, mac),
+        m.set_choice(AfterAction::ShutDown, mac, &[]),
         Err(SetChoiceError::Unavailable(UnavailableReason::NotVerified))
     );
-    assert_eq!(m.set_choice(AfterAction::Nothing, mac), Ok(()));
+    assert_eq!(m.set_choice(AfterAction::Nothing, mac, &[]), Ok(()));
     assert_eq!(m.choice(), AfterAction::Nothing);
 
     let mut m = fired(AfterAction::ShutDown);
     assert_eq!(
-        m.set_choice(AfterAction::Nothing, ALL),
+        m.set_choice(AfterAction::Nothing, ALL, &[]),
         Err(SetChoiceError::Busy)
     );
     assert_eq!(m.choice(), AfterAction::ShutDown);
@@ -547,7 +662,7 @@ fn extend_eleven_times() {
     let mut m = counting(AfterAction::ShutDown, &c);
     for _ in 0..11 {
         assert!(tick_secs(&mut m, &mut c, SHUTDOWN_COUNTDOWN_SECS - 1).is_empty());
-        assert!(m.extend(c.read()));
+        assert_eq!(m.extend(c.read()), None);
         assert_eq!(
             m.view(),
             CountdownView::Counting {
@@ -570,10 +685,49 @@ fn extend_eleven_times() {
 fn extend_outside_counting_is_noop() {
     let c = FakeClock::new();
     let mut m = AfterActionMachine::new();
-    assert!(!m.extend(c.read()));
+    assert_eq!(m.extend(c.read()), None);
     let mut m = fired(AfterAction::Sleep);
-    assert!(!m.extend(c.read()), "보이기 전에는 [연장]이 없다");
+    assert_eq!(m.extend(c.read()), None, "보이기 전에는 [연장]이 없다");
     assert_eq!(m.view(), CountdownView::Pending(PowerOp::Sleep));
+}
+
+#[test]
+fn extend_after_wake_closes_before_first_tick() {
+    // 리뷰 결함 2: 깬 뒤 1초 틱보다 [연장]이 먼저 와도 깸으로 닫힌다(DC-F6.14)
+    for wall_only in [true, false] {
+        let mut c = FakeClock::new();
+        let mut m = counting(AfterAction::ShutDown, &c);
+        tick_secs(&mut m, &mut c, 5);
+        if wall_only {
+            c.wall += Duration::from_secs(3600);
+        } else {
+            c.advance(3600);
+        }
+        assert_eq!(
+            m.extend(c.advance(1)),
+            Some(AfterActionEvent::Closed(CloseReason::WokeUp))
+        );
+        assert_eq!(m.choice(), AfterAction::Nothing);
+        assert_eq!(m.view(), CountdownView::Idle);
+        assert!(tick_secs(&mut m, &mut c, 60).is_empty(), "실행 0");
+    }
+}
+
+#[test]
+fn extend_past_limit_before_tick_extends_not_executes() {
+    // 틱이 30초째를 처리하기 전에 [연장]이 오면 되돌린다(실행 0)
+    let mut c = FakeClock::new();
+    let mut m = counting(AfterAction::Sleep, &c);
+    assert!(tick_secs(&mut m, &mut c, SHUTDOWN_COUNTDOWN_SECS - 1).is_empty());
+    assert_eq!(m.extend(c.advance(1)), None);
+    assert_eq!(
+        m.view(),
+        CountdownView::Counting {
+            op: PowerOp::Sleep,
+            remaining_secs: SHUTDOWN_COUNTDOWN_SECS,
+            visible: true
+        }
+    );
 }
 
 #[test]
@@ -728,6 +882,7 @@ fn job_view_from_dto_reads_status_and_chat() {
     use chzzk_shell::chat::{ChatStateDto, SubtitleFormatTs};
     use chzzk_shell::dto::{ContentKindDto, JobDto, OnExisting};
     let mut dto = JobDto {
+        scheduled_at: None,
         id: JobId(41),
         url: "https://chzzk.naver.com/video/123".into(),
         title: "제목".into(),

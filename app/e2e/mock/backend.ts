@@ -9,6 +9,8 @@
 import { emit } from '@tauri-apps/api/event';
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import type {
+  AfterActionChoice,
+  AfterActionDto,
   AppError,
   AppInfo,
   AuthStatusDto,
@@ -175,11 +177,15 @@ export type Scenario = {
   notifyBatchMs?: number;
   /**
    * check_output 결과 덮어쓰기(파일 이름 → 바꿀 필드). 같은 이름 파일(`exists`+`freeFileName`)·받다 만 파일(`partial`)
-   * 카드 안내와 D7 덮어쓰기를 그린다. 없는 이름은 충돌 없음이다
+   * 카드 안내와 D7 덮어쓰기를 그린다. 없는 이름은 충돌 없음이다. 열쇠가 `{폴더}/{이름}`이면 그 폴더의 검사에만 쓴다(f5)
    */
   outputs?: Record<string, Partial<OutputCheck>>;
   /** pick_folder(폴더 선택 창)가 돌려줄 값. 없으면 `null`(창 취소). 시험 중에는 `setPickFolder`로 바꾼다(f5) */
   pickFolder?: string | null;
+  /** pick_folder가 돌아오지 않는다(폴더 창이 열린 채인 모습, f5 묻는 중 [받기] 바쁨 장면) */
+  pickFolderPending?: boolean;
+  /** check_output을 이 오류로 늘 실패시킨다(열쇠 `{폴더}/{이름}`, f5 묻기 폴더 재검사 실패 장면) */
+  outputErrors?: Record<string, AppError>;
   /**
    * 설정에서 고른 폴더(import_legacy dir ≠ null)로 가져올 때의 결과. 없으면 "찾지 못함"(null). 셸처럼 성공하면 후보·답 표식을 지운다
    * (services.rs import_legacy 끝, M18 리뷰 D4)
@@ -247,6 +253,11 @@ export interface E2EController {
   settleAutoResume(): Promise<void>;
   /** 작업의 최종 파일 상태를 바꾼다(scenario.files와 같은 모양) */
   setFile(id: number, state: FileState): void;
+  /**
+   * 셸 흉내(f7 DC-F7.1·F7.7): 1초 틱이 예약 시각에 닿은 작업들을 한 틱에 푼다. `queued` + 예약인 작업의 예약을 지운다(queued 유지).
+   * 가짜는 시각을 판정하지 않으므로 테스트가 고른다. 셸처럼 폴더를 묻지 않는다(DC-F7.13)
+   */
+  releaseSchedules(ids: number[]): void;
 }
 
 declare global {
@@ -363,7 +374,18 @@ export function install(scenario: Scenario = {}): E2EController {
             ? r.content.channelId === c.channelId
             : r.content.kind === 'clip' && c.kind === 'clip' && r.content.clipId === c.clipId),
     );
-  let settings: SettingsDto = { ...SETTINGS, ...scenario.settings };
+  // 셸처럼 저장한 설정은 새로고침 뒤에도 남는다(f5 AC-F5-12 마지막 폴더 유지): 패치가 한 번이라도 저장되면 이 탭의
+  // sessionStorage에 두고 다시 읽는다. 저장 전(시나리오 그대로)에는 시나리오 값이다. 시험마다 새 브라우저 문맥이라 섞이지 않는다
+  const SAVED_SETTINGS = '__e2e.settings';
+  const savedSettings = (() => {
+    try {
+      const raw = sessionStorage.getItem(SAVED_SETTINGS);
+      return raw ? (JSON.parse(raw) as SettingsDto) : null;
+    } catch {
+      return null;
+    }
+  })();
+  let settings: SettingsDto = savedSettings ?? { ...SETTINGS, ...scenario.settings };
   // 크래시 보고 자동 보내기 유효값(f2 DC-F2.5). 설정 패치가 아니라 resolve_crash_report로만 바뀐다
   let crashReportAuto = scenario.info?.crashReportAuto ?? INFO.crashReportAuto;
   // 크래시 기록(f1 S-1)은 `scenario.info.crashNotice`로 넣는다. 셸은 [×] 확인을 파일에 쓰므로 새로고침 뒤에도 남는다:
@@ -492,7 +514,28 @@ export function install(scenario: Scenario = {}): E2EController {
     return r;
   };
 
+  // 모두 받은 뒤 동작(f6 F6-M3): 셸 흉내는 선택만 기억한다(저장 안 함, 카운트다운 흉내는 화면이 생기는 F6-M4)
+  let afterChoice: AfterActionChoice = 'nothing';
+  const afterState = (): AfterActionDto => ({
+    choice: afterChoice,
+    sleep: 'available',
+    shutDown: 'available',
+    countdown: { phase: 'idle' },
+    closed: null,
+    failed: null,
+  });
+
   const handlers: Record<string, (a: Record<string, unknown>) => unknown> = {
+    after_action_state: () => afterState(),
+    set_after_action: (a) => {
+      afterChoice = a.choice as AfterActionChoice;
+      const s = afterState();
+      void emit('after-action', s);
+      return s;
+    },
+    extend_countdown: () => null,
+    cancel_countdown: () => null,
+    countdown_visible: () => null,
     app_info: (): AppInfo => ({
       ...INFO,
       ...scenario.info,
@@ -563,6 +606,11 @@ export function install(scenario: Scenario = {}): E2EController {
         // 셸과 같게: 기본 저장 폴더가 실제로 바뀌면 묻기 창 마지막 폴더를 비운다. 같은 패치가 준 값은 남는다(DC-F5.5)
         if (settings.effectiveDownloadFolder !== before && !('lastAskFolder' in patch)) settings.lastAskFolder = null;
       }
+      try {
+        sessionStorage.setItem(SAVED_SETTINGS, JSON.stringify(settings));
+      } catch {
+        // 저장소를 못 쓰는 문맥(갤러리 등)은 새로고침 유지만 없다
+      }
       return settings;
     },
     // 셸과 같게: 저장된 값이 없던 상태의 처음 저장만 사용도 켠다(app.md 구현 중 변경 130)
@@ -596,7 +644,7 @@ export function install(scenario: Scenario = {}): E2EController {
       else if (d.kind === 'auto' ? d.send : d.send && d.autoFuture) crashReportAuto = true;
       return { crashReportAuto };
     },
-    pick_folder: () => picked,
+    pick_folder: () => (scenario.pickFolderPending ? new Promise<never>(() => {}) : picked),
     preview_file_name_template: (a) => previewTemplate(a.template as string),
     auth_status: () => {
       const d = scenario.authStatusDelay;
@@ -718,7 +766,10 @@ export function install(scenario: Scenario = {}): E2EController {
       const ext = extFor(a.qualityId as string);
       const path = `${folder}/${finalName}${ext}`;
       const dup = [...jobs.values()].find((j) => j.output === path && ['queued', 'running', 'pausing', 'paused'].includes(j.status));
-      const over = outputs[fileName];
+      // 폴더를 붙인 열쇠(`{폴더}/{이름}`)가 있으면 그 폴더에서만 그 결과다(f5 묻기 폴더의 재검사), 없으면 이름 열쇠
+      const failed = scenario.outputErrors?.[`${folder}/${fileName}`];
+      if (failed) throw failed;
+      const over = outputs[`${folder}/${fileName}`] ?? outputs[fileName];
       const r: OutputCheck = {
         fileName: finalName,
         path,
@@ -794,6 +845,8 @@ export function install(scenario: Scenario = {}): E2EController {
         liveEnd: null,
         // 셸 흉내: 채팅을 고르면 영상이 끝나기를 기다린다(클립·생방송·구간은 셸이 invalidInput으로 거부한다)
         chat: req.saveChat ? waitingChat(settings.chatSubtitle, req.onExisting) : null,
+        // 셸 흉내(f7 DC-F7.1·F7.5): 예약 시각을 그대로 싣는다. 가짜는 작업을 저절로 돌리지 않으므로 시각 판정(1초 틱)도 흉내 내지 않는다
+        scheduledAt: req.scheduledAt ?? null,
       };
       if (req.saveChat && (req.content.kind !== 'video' || req.range)) throw err('invalidInput');
       // 셸 흉내(audio-only.md A9): 오디오는 채팅·클립·생방송·빠른 다시보기와 함께 쓰지 못한다
@@ -836,8 +889,16 @@ export function install(scenario: Scenario = {}): E2EController {
       if (j.playbackKind === 'live') throw err('invalidInput');
       // 실제 매니저는 pausing을 거쳐 paused가 된다(코어가 `.part`를 정리할 때까지)
       put({ ...j, status: 'pausing' });
+      // 셸 흉내(f7, app.md 190 ③): 사용자가 멈춘 예약은 예약을 지운다(놓친 예약과 구별)
       // 셸 흉내(M8b): 멈춘 뒤 `.part`·sidecar로 받은 양과 총량을 다시 읽는다
-      put({ ...j, status: 'paused', partialBytes: j.progress?.bytes ?? 0, partialTotalBytes: j.progress?.totalBytes ?? null });
+      put({ ...j, status: 'paused', scheduledAt: null, partialBytes: j.progress?.bytes ?? 0, partialTotalBytes: j.progress?.totalBytes ?? null });
+      return null;
+    },
+    // 셸 흉내(f7 DC-F7.4): 예약 행 [지금 받기]. queued + 예약이면 예약을 지운다(queued 유지, 진짜 셸은 곧바로 pump).
+    // 예약이 없거나 다른 상태면 아무것도 하지 않는다
+    start_scheduled_now: (a) => {
+      const j = must(a.id as number);
+      if (j.status === 'queued' && j.scheduledAt != null) put({ ...j, scheduledAt: null });
       return null;
     },
     resume_job: (a) => {
@@ -854,7 +915,8 @@ export function install(scenario: Scenario = {}): E2EController {
       if (a.restart && requeueable && j.playbackKind === 'live' && (j.partialBytes ?? 0) > 0) throw err('invalidInput');
       // 셸 흉내(DC-55 (4)): 완료는 파일이 없고 "처음부터"일 때만 다시 줄 선다(생방송 제외). 그 밖 완료는 invalidInput
       if (j.status === 'completed' && !(a.restart && j.playbackKind !== 'live' && fileOf(j.id) !== 'present')) throw err('invalidInput');
-      put({ ...j, status: 'queued', error: null, missing: false, partialBytes: a.restart ? null : j.partialBytes, partialTotalBytes: a.restart ? null : j.partialTotalBytes });
+      // 셸 흉내(f7 DC-F7.7): 놓친 예약의 [이어받기]는 예약을 지우고 받는다
+      put({ ...j, status: 'queued', error: null, missing: false, scheduledAt: null, partialBytes: a.restart ? null : j.partialBytes, partialTotalBytes: a.restart ? null : j.partialTotalBytes });
       return null;
     },
     remove_job: (a) => {
@@ -974,6 +1036,12 @@ export function install(scenario: Scenario = {}): E2EController {
     },
     setFile(id, state) {
       files[id] = state;
+    },
+    releaseSchedules(ids) {
+      for (const id of ids) {
+        const j = jobs.get(id);
+        if (j && j.status === 'queued' && j.scheduledAt != null) put({ ...j, scheduledAt: null });
+      }
     },
   };
   window.__e2e = ctl;

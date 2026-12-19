@@ -1,6 +1,8 @@
 <script lang="ts">
   // 계정: 채널 이름 / 허가 범위·마지막 확인(또는 오프라인) / [로그아웃…] 다음에 편집자 머리 행·편집자 행들·맡은 채널 행들
-  // (patterns.md §14.4, delegation.md §4·§5.6). 로그아웃 확인(D4)은 App의 LogoutDialog가 맡고, 여기서는 요청 플래그만 올린다.
+  // (patterns.md §14.4, delegation.md §4·§5.6). 절의 마지막 행은 네이버 로그인 정보 펼침 행(CookieSection)이다(UI 개편 DC-74):
+  // 앱이 잠기지 않은 모든 인증 상태(disabled·signedIn·오프라인)에서 정확히 하나, signedIn이 아니면 이 절은 h2 + 쿠키 행만이다.
+  // 로그아웃은 쿠키를 지우지 않는다(쿠키는 앱 로그인과 따로인 네이버 자격 증명). 로그아웃 확인(D4)은 App의 LogoutDialog가 맡고, 여기서는 요청 플래그만 올린다.
   // 편집자 빼기는 지연 회수: 행을 숨기고 토스트 [되돌리기], 토스트가 닫힐 때 보낸다(stores/editors.svelte.ts).
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import type { EditorDto } from '../../bindings';
@@ -22,6 +24,7 @@
   import Notice from '../ui/Notice.svelte';
   import Skeleton from '../ui/Skeleton.svelte';
   import TextField from '../ui/TextField.svelte';
+  import CookieSection from './CookieSection.svelte';
   import SettingsSection from './SettingsSection.svelte';
   import { banners } from '../../stores/banners.svelte';
 
@@ -213,8 +216,8 @@
   });
 </script>
 
-{#if auth.signedIn}
-  <SettingsSection title={t('settings.account')} focusable bind:headingEl>
+<SettingsSection title={t('settings.account')} focusable bind:headingEl>
+  {#if auth.signedIn}
     <!-- 도움말이 "범위 · 마지막 확인" 두 조각이라 SettingsRow의 문자열 help 대신 같은 클래스로 짠다 -->
     <div class="row">
       <div class="row-main">
@@ -358,7 +361,10 @@
         </div>
       {/each}
     {/if}
-  </SettingsSection>
+  {/if}
+  <CookieSection />
+</SettingsSection>
+{#if auth.signedIn}
   <ConfirmDialog
     open={leaveAsk !== null}
     title={t('dialog.leave.title')}

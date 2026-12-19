@@ -253,7 +253,7 @@
           {job}
           progress={jobs.state.progress.get(job.id) ?? null}
           floor={jobs.state.percent.get(job.id) ?? 0}
-          ahead={queueAhead(jobs.queueOrder, job.id)}
+          ahead={queueAhead(jobs.queueOrder, job.id, jobs.state.jobs)}
           runStartedAt={jobs.runStartedAt.get(job.id) ?? null}
           waitingSince={jobs.waitingSince.get(job.id) ?? null}
           recovered={jobs.recovered.has(job.id)}

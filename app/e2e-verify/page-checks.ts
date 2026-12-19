@@ -57,7 +57,9 @@ export type CheckId =
   | 'row'
   // UI 개편 M18(DC-68·DC-71): 크기 글자 정수부, 홈 띠 순서
   | 'format'
-  | 'home';
+  | 'home'
+  // UI 개편 M10(DC-74·DC-79): 설정 절 모양·펼침 깊이·쿠키 펼침 행 탐침
+  | 'settings';
 
 export interface Finding {
   check: CheckId;

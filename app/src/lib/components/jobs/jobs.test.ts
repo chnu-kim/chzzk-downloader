@@ -27,8 +27,10 @@ vi.mock('../../api', () => ({
   openOutput: vi.fn(),
   revealOutput: vi.fn(),
   openAppFolder: vi.fn(),
+  pickFolder: vi.fn(),
   resolve: vi.fn(),
   openWebPage: vi.fn(),
+  startScheduledNow: vi.fn(),
 }));
 
 const api = await import('../../api');
@@ -1765,5 +1767,59 @@ describe('UI 개편 M17: 행 글(DC-56)·녹화 행(DC-19)·두 번 실행 막�
     pending.shift()!();
     await all;
     expect(jobs.requeueing.size).toBe(0);
+  });
+});
+
+// f5 AC-F5-05(DC-F5.4): 받을 때마다 묻기가 켜져 있어도 행 [이어받기]·[다시 시작]은 폴더를 묻지 않는다(`rec.output` 그대로)
+describe('f5 묻기 켬: 행 동작은 묻지 않는다', () => {
+  it('실패 행 [이어받기]·완료(파일 없음) 행 [처음부터 다시 받기]는 pickFolder 0', async () => {
+    settings.dto = { ...baseSettings, askDownloadFolder: true };
+    vi.mocked(api.pickFolder).mockReset().mockResolvedValue('/다른 폴더');
+    await load([
+      job(3, { status: 'failed', partialBytes: 100, error: err('network', { resumable: true }) }),
+      job(1, { status: 'completed', title: '없는 파일', finalBytes: 10, missing: true }),
+    ]);
+    const user = userEvent.setup();
+    render(JobList);
+    const failed = screen.getByRole('article', { name: jobRowName('영상 3') });
+    await user.click(within(failed).getByRole('button', { name: t('action.resume') }));
+    expect(api.resumeJob).toHaveBeenCalledWith(3, false);
+    const gone = screen.getByRole('article', { name: jobRowName('없는 파일') });
+    await pickMenu(user, gone, '없는 파일', t('action.restartFresh'));
+    expect(api.resumeJob).toHaveBeenCalledWith(1, true);
+    expect(api.pickFolder).not.toHaveBeenCalled();
+  });
+});
+
+// f7 F7-M3 예약 행·지난 예약 행(DC-F7.1·F7.4·F7.7, AC-F7-05)
+describe('예약 행', () => {
+  const AT = Math.floor(Date.now() / 1000) + 3 * 3600;
+  it('예약 대기 행: 상태 조각 `예약됨 · {time}`, [지금 다운로드] 한 번이 start_scheduled_now를 부른다', async () => {
+    vi.mocked(api.startScheduledNow).mockReset().mockResolvedValue(undefined);
+    await load([job(3, { status: 'queued', scheduledAt: AT, title: '예약 영상' }), job(4, { status: 'queued', title: '뒤 영상' })]);
+    const user = userEvent.setup();
+    render(JobList);
+    const item = screen.getByRole('article', { name: jobRowName('예약 영상') });
+    expect(within(item).getByText(/^예약됨 · /)).toBeInTheDocument();
+    // 예약 대기는 앞에 선 수로 세지 않는다: 뒤 작업이 '곧 시작'이다
+    const next = screen.getByRole('article', { name: jobRowName('뒤 영상') });
+    expect(within(next).getByText(t('job.queuedNext'))).toBeInTheDocument();
+    await user.click(within(item).getByRole('button', { name: t('action.startNow') }));
+    expect(api.startScheduledNow).toHaveBeenCalledExactlyOnceWith(3);
+    // 셸이 예약을 지우면 보통 대기 행이다
+    send({ type: 'status', job: job(3, { status: 'queued', scheduledAt: null, title: '예약 영상' }) });
+    await tick();
+    expect(within(item).queryByRole('button', { name: t('action.startNow') })).toBeNull();
+    expect(within(item).queryByText(/^예약됨 · /)).toBeNull();
+  });
+
+  it('지난 예약 행: 본문 한 문장 C-f7-11과 [이어받기]', async () => {
+    await load([job(5, { status: 'paused', scheduledAt: AT - 86400, title: '놓친 영상' })]);
+    const user = userEvent.setup();
+    render(JobList);
+    const item = screen.getByRole('article', { name: jobRowName('놓친 영상') });
+    expect(within(item).getByText(t('job.scheduleMissed.body'))).toBeInTheDocument();
+    await user.click(within(item).getByRole('button', { name: t('action.resume') }));
+    expect(api.resumeJob).toHaveBeenCalledExactlyOnceWith(5, false);
   });
 });

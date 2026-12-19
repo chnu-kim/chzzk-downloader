@@ -1,5 +1,7 @@
 <script lang="ts">
-  // 설정(patterns.md §14.4): 저장 위치 · 받기 · 보기 · 계정 · 고급 · 이전 버전 · 정보.
+  // 설정(patterns.md §14.4): 저장 위치 · 받기 · 보기 · 계정 · 이전 버전 · 정보(UI 개편 DC-74: 한 칼럼, 절마다 h2 + 그 h2로
+  // aria-labelledby된 그룹 하나, h2 없는 최상위 펼침 없음. 네이버 로그인 정보는 계정 절의 마지막 펼침 행이다).
+  // 알림(f4)은 받기와 보기 사이, f6·f7이 새 절을 만들면 받기와 알림 사이에 둔다.
   // 열(폭·좌우 여백)은 App의 PageContainer가 소유한다. 이 뷰는 구역을 세로로 쌓기만 한다.
   // 즉시 저장 방식이다. 컨트롤은 저장된 값(`settings.dto`)을 읽기만 하고 바꾸면 패치를 보낸다. 저장이 실패하면
   // `settings.revision`이 올라 `{#key}`가 컨트롤을 저장된 값으로 되돌린다.
@@ -9,7 +11,6 @@
   import AboutSection from '../components/settings/AboutSection.svelte';
   import AccountSection from '../components/settings/AccountSection.svelte';
   import FileNameTemplateRow from '../components/settings/FileNameTemplateRow.svelte';
-  import CookieSection from '../components/settings/CookieSection.svelte';
   import LegacySection from '../components/settings/LegacySection.svelte';
   import SettingsSection from '../components/settings/SettingsSection.svelte';
   import ViewSection from '../components/settings/ViewSection.svelte';
@@ -122,6 +123,23 @@
         </Button>
       {/snippet}
     </SettingsRow>
+    <!-- f5(DC-F5.7): 기본 저장 폴더 행 바로 아래, 기본 꺼짐. 도움말이 묻지 않는 경로와 "기본은 바뀌지 않음"을 말한다 -->
+    {#key settings.revision}
+      <SettingsRow label={t('settings.askFolder')} help={t('settings.askFolder.help')}>
+        {#snippet control({ labelId, helpId })}
+          {#if dto}
+            <Switch
+              value={dto.askDownloadFolder}
+              labelledby={labelId}
+              aria-describedby={helpId}
+              onchange={(on) => save({ askDownloadFolder: on })}
+            />
+          {:else}
+            {@render pendingSwitch()}
+          {/if}
+        {/snippet}
+      </SettingsRow>
+    {/key}
   </SettingsSection>
 
   <SettingsSection title={t('card.download')} {busy}>
@@ -248,8 +266,6 @@
   <ViewSection {save} {busy} />
 
   <AccountSection />
-
-  <CookieSection />
 
   <LegacySection />
 

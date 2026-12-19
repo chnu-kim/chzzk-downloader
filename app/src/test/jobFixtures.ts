@@ -58,6 +58,7 @@ export function job(id: number, over: Partial<JobDto> = {}): JobDto {
     channelName: '채널',
     channelId: null,
     kind: 'video',
+    scheduledAt: null,
     playbackKind: 'progressive',
     qualityLabel: '1080p',
     audioOnly: false,

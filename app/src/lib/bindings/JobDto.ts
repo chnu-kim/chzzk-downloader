@@ -66,4 +66,9 @@ liveEnd: LiveEndDto | null,
 /**
  * 채팅 함께 받기의 하위 상태(chat.md §4.1). 채팅을 고르지 않은 작업·생방송·클립은 null
  */
-chat: ChatStateDto | null, };
+chat: ChatStateDto | null, 
+/**
+ * 예약 받기의 시작 시각(UTC unix 초, f7 DC-F7.5). `queued`면 예약 대기, `paused`면 놓친 예약("예약 시각 지남").
+ * 예약이 없으면 null. 표시만 현지 시각으로 바꾼다(D49)
+ */
+scheduledAt: number | null, };

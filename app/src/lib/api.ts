@@ -4,6 +4,8 @@
 import { Channel, invoke, type InvokeArgs } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type {
+  AfterActionChoice,
+  AfterActionDto,
   AppFolder,
   AppInfo,
   CloseRequestedPayload,
@@ -78,6 +80,16 @@ export const resolveCrashReport = (decision: CrashReportDecision) =>
   call<CrashReportResolved>('resolve_crash_report', { decision });
 /** B6 [×](f1 DC-F1.5): 크래시 기록의 확인 표시를 쓴다. 재시작해도 B6가 다시 보이지 않는다 */
 export const acknowledgeCrash = () => call<null>('acknowledge_crash');
+/** 모두 받은 뒤 동작 상태(f6 F6-M3, [사양 보충 S-6]). 선택은 저장하지 않는다(DC-F6.3) */
+export const afterActionState = () => call<AfterActionDto>('after_action_state');
+/** 목록 머리 Select 값 바꾸기. 고를 수 없는 항목·카운트다운 중이면 invalidInput */
+export const setAfterAction = (choice: AfterActionChoice) => call<AfterActionDto>('set_after_action', { choice });
+/** D9 [연장](역할 이름): 남은 시간을 처음으로 */
+export const extendCountdown = () => call<null>('extend_countdown');
+/** D9 [취소](역할 이름)·Enter·Esc: 닫고 선택을 아무것도 안 함으로 */
+export const cancelCountdown = () => call<null>('cancel_countdown');
+/** D9가 실제로 보이는지(대기열 맨 앞, aria-modal이 D9 하나). 보인 누적 시간만 센다(DC-F6.6·DC-73) */
+export const countdownVisible = (visible: boolean) => call<null>('countdown_visible', { visible });
 export const setNaverCookies = (nidAut: string, nidSes: string) =>
   call<SettingsDto>('set_naver_cookies', { nidAut, nidSes });
 export const clearNaverCookies = () => call<SettingsDto>('clear_naver_cookies');
@@ -102,6 +114,8 @@ export const pauseJob = (id: JobId) => call<void>('pause_job', { id });
 /** 생방송 녹화를 멈추고 받은 만큼 마무리한다(취소가 아니다) */
 export const stopJob = (id: JobId) => call<void>('stop_job', { id });
 export const resumeJob = (id: JobId, restart = false) => call<void>('resume_job', { id, restart });
+/** 예약 행 [지금 받기](f7 DC-F7.4): 예약을 지우고 곧바로 줄에서 시작한다. 예약이 없으면 아무것도 하지 않는다 */
+export const startScheduledNow = (id: JobId) => call<void>('start_scheduled_now', { id });
 export const removeJob = (id: JobId) => call<void>('remove_job', { id });
 /** 완료 작업의 채팅 파일 이름 충돌(자막 → 기록). 비면 충돌 없음 */
 export const checkChatOutput = (id: JobId, subtitle: SubtitleFormat) =>
@@ -216,3 +230,7 @@ export const onAutoResumeSettled = (cb: () => void): Promise<UnlistenFn> => list
 export const COMPLETION_BATCH = 'completion-batch';
 export const onCompletionBatch = (cb: (b: CompletionBatchDto) => void): Promise<UnlistenFn> =>
   listen<CompletionBatchDto>(COMPLETION_BATCH, (e) => cb(e.payload));
+/** 모두 받은 뒤 동작 상태가 바뀔 때(카운트다운 중에는 틱마다). `closed`·`failed`는 그 일을 알리는 이벤트에만 실린다(f6 F6-M3) */
+export const AFTER_ACTION = 'after-action';
+export const onAfterAction = (cb: (s: AfterActionDto) => void): Promise<UnlistenFn> =>
+  listen<AfterActionDto>(AFTER_ACTION, (e) => cb(e.payload));

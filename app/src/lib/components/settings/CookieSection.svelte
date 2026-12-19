@@ -1,12 +1,15 @@
 <script lang="ts">
-  // 고급: 네이버 로그인 정보(patterns.md §14.4). 쿠키 입력은 사용자가 펼쳤을 때만 DOM에 있다. 저장된 쿠키 값은 Rust가 다시 보내지 않으므로 입력칸은 늘
-  // 비어서 시작하고, 저장·지우기 뒤에도 비운다. "저장됨 / 저장된 값 없음"만 보인다.
+  // 네이버 로그인 정보: 계정 절의 마지막 펼침 행(patterns.md §14.4, UI 개편 DC-74). 쿠키 입력은 사용자가 펼쳤을 때만 DOM에 있다.
+  // 저장된 쿠키 값은 Rust가 다시 보내지 않으므로 입력칸은 늘 비어서 시작하고, 저장·지우기 뒤에도 비운다. "저장됨 / 저장된 값 없음"만 보인다.
+  // 그 상태 글은 펼침 행 머리의 라벨 아래 설명 자리 한 곳에만 있고(DC-79, 안쪽 스위치 행에는 없음), 값이 없어 사용 스위치가 꺼진
+  // 이유도 이 글이 말한다(문구표: settings.cookie.notSaved 재사용). 사용 스위치의 aria-describedby는 이 머리 상태 글이다.
   import { onDestroy, tick } from 'svelte';
   import type { AppError } from '../../bindings';
   import { errorCopy } from '../../copy/errors';
   import { t } from '../../copy/ko';
   import { CopiedLabel } from '../../copyFeedback.svelte';
   import { noticeHelp, reportActions } from '../../help';
+  import { revealFromHead } from '../../reveal';
   import { shortcutText } from '../../platform';
   import { platform } from '../../stores/platform.svelte';
   import { settings } from '../../stores/settings.svelte';
@@ -32,6 +35,11 @@
   let missing = $state(false);
   let root: HTMLElement | null = $state(null);
   let switchEl: HTMLButtonElement | null = $state(null);
+  const uid = $props.id();
+  /** 머리의 상태 글(저장됨·저장된 값 없음) id: 사용 스위치의 설명 */
+  const statusId = `${uid}-status`;
+  /** 저장·지우기 오류 Notice id(입력 누락은 입력칸 설명이라 고정 id `cookie-missing`) */
+  const errorId = `${uid}-error`;
 
   /** 입력칸 오류 표시는 설명 요소(`cookie-missing`)가 반드시 있어야 한다(InvalidProps) */
   function invalidProps(bad: boolean): { invalid: true; 'aria-describedby': string } | { invalid?: false } {
@@ -80,10 +88,20 @@
     });
   });
 
+  /**
+   * 방금 생긴 오류를 보인다(decisions.md 개정 17): 펼침 행 머리(비활성 스위치의 이유 글)부터 오류·포커스까지가 한 화면에
+   * 들어가면 머리를 맞추고, 안 들어가면 오류를 우선한다. 오류가 없으면(성공) 아무것도 하지 않는다
+   */
+  async function revealError() {
+    await tick();
+    const err = root?.querySelector<HTMLElement>(`#cookie-missing, #${errorId}`);
+    if (root && err) revealFromHead(root, err, document.activeElement);
+  }
+
   async function save() {
     missing = !nidAut.trim() || !nidSes.trim();
     error = null;
-    if (missing) return;
+    if (missing) return revealError();
     busy = true;
     error = await settings.setCookies(nidAut, nidSes);
     busy = false;
@@ -92,6 +110,7 @@
       nidAut = '';
       nidSes = '';
     }
+    await revealError();
   }
 
   async function clear() {
@@ -101,6 +120,7 @@
     busy = false;
     nidAut = '';
     nidSes = '';
+    await revealError();
   }
 
   async function toggle(on: boolean) {
@@ -108,65 +128,71 @@
   }
 </script>
 
-<div bind:this={root}>
-  <Disclosure title={t('settings.advanced')} bind:open>
-    {#if open}
-      <div class="cookie">
-        <h3>{t('dialog.legacy.item.cookies')}</h3>
-        <p class="why">{t('settings.cookie.body')}</p>
-        <Notice tone="warning">{t('settings.cookie.help')}</Notice>
+<!-- 그룹 상자의 행으로 바로 놓이도록 펼침 행(details)이 바깥 요소다. 바로가기(스크롤·포커스)는 그 요소를 쓴다 -->
+<Disclosure
+  variant="row"
+  title={t('dialog.legacy.item.cookies')}
+  description={saved ? t('settings.cookie.saved') : t('settings.cookie.notSaved')}
+  descriptionId={statusId}
+  bind:open
+  bind:el={root}
+>
+  {#if open}
+    <div class="cookie">
+      {#key settings.revision}
+        <!-- 스위치는 SettingsRow 안에서만(DC-21 21-5, M4 리뷰 D3). 저장 상태 글은 이 행이 아니라 펼침 행 머리에 한 번(DC-79).
+             그래서 스위치 행을 패널 맨 위, 머리 바로 아래에 둔다: 비활성 이유(머리 상태 글)와 스위치가 한 화면에 함께 보이게 -->
+        <div class="use">
+          <SettingsRow label={t('settings.cookie.use')}>
+            {#snippet control({ labelId })}
+              <Switch value={enabled && saved} labelledby={labelId} aria-describedby={statusId} disabled={!saved || busy} onchange={toggle} bind:el={switchEl} />
+            {/snippet}
+          </SettingsRow>
+        </div>
+      {/key}
 
-        {#key settings.revision}
-          <!-- 스위치는 SettingsRow 안에서만(DC-21 21-5, M4 리뷰 D3): 저장 상태 글은 라벨 아래 도움말 자리이고 스위치의 설명이다 -->
-          <div class="use">
-            <SettingsRow label={t('settings.cookie.use')} help={saved ? t('settings.cookie.saved') : t('settings.cookie.notSaved')}>
-              {#snippet control({ labelId, helpId })}
-                <Switch value={enabled && saved} labelledby={labelId} aria-describedby={helpId} disabled={!saved || busy} onchange={toggle} bind:el={switchEl} />
-              {/snippet}
-            </SettingsRow>
-          </div>
-        {/key}
+      <p class="why">{t('settings.cookie.body')}</p>
+      <Notice tone="warning">{t('settings.cookie.help')}</Notice>
 
-        <!-- 칸 둘과 그 아래 오류 글은 한 묶음이다: 칸 아랫변 → 오류 글 윗변 --space-8(DC-18 ①, T18.5). 묶음 밖 줄 사이는 --space-12 -->
-        <div class="fields-err">
-          <div class="fields">
-            <FieldRow label={COOKIE_A}>
-              {#snippet control({ labelId })}
-                <SecretField labelledby={labelId} bind:value={nidAut} {...invalidProps(missing && !nidAut.trim())} aria-required="true" disabled={busy} />
-              {/snippet}
-            </FieldRow>
-            <FieldRow label={COOKIE_B}>
-              {#snippet control({ labelId })}
-                <SecretField labelledby={labelId} bind:value={nidSes} {...invalidProps(missing && !nidSes.trim())} aria-required="true" disabled={busy} />
-              {/snippet}
-            </FieldRow>
-          </div>
-
-          {#if missing}
-            <Notice id="cookie-missing" tone="danger">{t('settings.cookie.bothRequired')}</Notice>
-          {:else if errCopy}
-            <Notice tone="danger" title={errCopy.title} actions={errActions} help={noticeHelp(errCopy.helpId)} details={errCopy.detail ? errorDetails : undefined}>
-              {#if errCopy.body}<p class="line">{errCopy.body}</p>{/if}
-            </Notice>
-          {/if}
+      <!-- 칸 둘과 그 아래 오류 글은 한 묶음이다: 칸 아랫변 → 오류 글 윗변 --space-8(DC-18 ①, T18.5). 묶음 밖 줄 사이는 --space-12 -->
+      <div class="fields-err">
+        <div class="fields">
+          <FieldRow label={COOKIE_A}>
+            {#snippet control({ labelId })}
+              <SecretField labelledby={labelId} bind:value={nidAut} {...invalidProps(missing && !nidAut.trim())} aria-required="true" disabled={busy} />
+            {/snippet}
+          </FieldRow>
+          <FieldRow label={COOKIE_B}>
+            {#snippet control({ labelId })}
+              <SecretField labelledby={labelId} bind:value={nidSes} {...invalidProps(missing && !nidSes.trim())} aria-required="true" disabled={busy} />
+            {/snippet}
+          </FieldRow>
         </div>
 
-        <div class="acts">
-          <Button loading={busy} onclick={save}>{t('common.save')}</Button>
-          <!-- 확인 없이 곧바로 저장된 자격 증명을 지운다: danger(DC-14 14.3). 같은 줄 [저장]과 같은 secondary -->
-          <Button tone="danger" icon="trash-2" disabled={busy || !saved} onclick={clear}>{t('settings.cookie.clear')}</Button>
-          <span class="howto">
-            <Disclosure title={t('settings.cookie.howto')} variant="inline">
-              <ol class="steps">
-                {#each steps as step, i (i)}<li>{step}</li>{/each}
-              </ol>
-            </Disclosure>
-          </span>
-        </div>
+        {#if missing}
+          <Notice id="cookie-missing" tone="danger">{t('settings.cookie.bothRequired')}</Notice>
+        {:else if errCopy}
+          <Notice id={errorId} tone="danger" title={errCopy.title} actions={errActions} help={noticeHelp(errCopy.helpId)} details={errCopy.detail ? errorDetails : undefined}>
+            {#if errCopy.body}<p class="line">{errCopy.body}</p>{/if}
+          </Notice>
+        {/if}
       </div>
-    {/if}
-  </Disclosure>
-</div>
+
+      <div class="acts">
+        <Button loading={busy} onclick={save}>{t('common.save')}</Button>
+        <!-- 확인 없이 곧바로 저장된 자격 증명을 지운다: danger(DC-14 14.3). 같은 줄 [저장]과 같은 secondary -->
+        <Button tone="danger" icon="trash-2" disabled={busy || !saved} onclick={clear}>{t('settings.cookie.clear')}</Button>
+        <span class="howto">
+          <Disclosure title={t('settings.cookie.howto')} variant="inline">
+            <ol class="steps">
+              {#each steps as step, i (i)}<li>{step}</li>{/each}
+            </ol>
+          </Disclosure>
+        </span>
+      </div>
+    </div>
+  {/if}
+</Disclosure>
 
 {#snippet errorDetails()}<ErrorDetails detail={errCopy?.detail ?? ''} />{/snippet}
 
@@ -180,12 +206,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-8);
-  }
-  h3 {
-    margin: 0;
-    font-size: var(--text-body);
-    line-height: var(--leading-body);
-    font-weight: var(--weight-strong);
   }
   .why {
     margin: 0;

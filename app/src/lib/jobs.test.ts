@@ -1700,3 +1700,56 @@ describe('대화상자 받은 양 글자 = 행 글자(DC-68 R68-1)', () => {
     expect(row(j, p, 1024)).toContain('2.4GB / 4.0GB');
   });
 });
+
+// f7 F7-M3 작업 행 상태(features.md F7 (1) 작업 행 상태 표, DC-F7.1·F7.4·F7.7)
+describe('예약 행(C-f7-8·9·11)', () => {
+  // 2026-12-19 21:00 KST 예약, 지금은 그날 14:20 KST(합성)
+  const AT = Date.UTC(2026, 11, 19, 12, 0) / 1000;
+  const NOW = Date.UTC(2026, 11, 19, 5, 20);
+  const scheduled = job(7, { status: 'queued', scheduledAt: AT });
+
+  it('queued + 예약은 상태 줄이 `예약됨 · {time}`(D49)이고 대기 순번 조각이 없다', () => {
+    expect(statusParts(scheduled, null, { ahead: 3, now: NOW, offsetMin: 540 })).toEqual([t('job.scheduled', { time: '12월 19일 오후 9:00' })]);
+    expect(statusLine(statusParts(scheduled, null, { now: NOW, offsetMin: 540 }))).toBe('예약됨 · 12월 19일 오후 9:00');
+  });
+
+  it('행 이름의 상태 낱말도 예약 조각이다(대기 중이라고 하지 않는다)', () => {
+    expect(statusWord(scheduled, null)).toMatch(/^예약됨 · /);
+    expect(statusWord(job(8, { status: 'queued' }), null)).toBe(t('job.status.queued'));
+  });
+
+  it('[지금 다운로드]가 고정 동작이고 나가기는 [취소], Enter 기본 동작이다', () => {
+    const b = jobButtons(scheduled, null);
+    expect(b.primary).toEqual(['startNow']);
+    expect(b.exit).toBe('cancel');
+    expect(b.menu).not.toContain('startNow');
+    expect(jobActionLabel('startNow', 'windows')).toBe(t('action.startNow'));
+    expect(jobActionTone('startNow')).toBe('neutral');
+    expect(enterAction(scheduled, b)).toBe('startNow');
+    // 예약 없는 대기는 지금처럼 [취소]뿐이다
+    expect(jobButtons(job(8, { status: 'queued' }), null).primary).toEqual([]);
+  });
+
+  it('놓친 예약(paused + 예약 유지)은 본문 한 문장 C-f7-11이고 [이어받기]다', () => {
+    const missed = job(9, { status: 'paused', scheduledAt: AT, partialBytes: null });
+    expect(bodyKey(missed)).toBe('job.scheduleMissed.body');
+    expect(bodyLine(missed, null)).toBe(t('job.scheduleMissed.body'));
+    expect(jobButtons(missed, null).primary).toEqual(['resume']);
+    // 사용자가 멈춘 작업(예약 없음)에는 그 문장이 없다
+    expect(bodyKey(job(10, { status: 'paused', scheduledAt: null }))).toBeNull();
+  });
+
+  it('앞에 선 수는 아직 시각이 오지 않은 예약 대기를 세지 않는다(매니저가 건너뛴다)', () => {
+    const map = new Map<number, JobDto>([
+      [1, job(1, { status: 'queued', scheduledAt: AT })],
+      [2, job(2, { status: 'queued' })],
+      [3, job(3, { status: 'queued', scheduledAt: AT })],
+      [4, job(4, { status: 'queued' })],
+    ]);
+    const order = [1, 2, 3, 4];
+    expect(queueAhead(order, 2, map)).toBe(0);
+    expect(queueAhead(order, 4, map)).toBe(1);
+    // 지도 없이 부르면 지금처럼 자리 수다
+    expect(queueAhead(order, 4)).toBe(3);
+  });
+});

@@ -9,6 +9,8 @@ class Announcer {
   #frame: number | null = null;
   /** 다음 프레임에 넣으려고 기다리는 문장 */
   #pending = '';
+  /** 다음 프레임 문장 앞머리(`prefix`). 그 프레임의 `say`가 덮어쓰지 않는다 */
+  #lead = '';
   #urgentFrame: number | null = null;
 
   /**
@@ -29,11 +31,23 @@ class Announcer {
     this.say(this.#frame !== null && this.#pending ? `${text}. ${this.#pending}` : text);
   }
 
+  /**
+   * 다음 프레임 문장 앞에 붙는다. 같은 프레임에 뒤따르는 `say`(상태 전이 등)가 덮어써도 남고, 같은 글을 거듭 넣으면 한 번이다
+   * (예약 시작 낭독, f7 DC-F7.12: 같은 틱의 여러 작업과 그 작업들의 상태 전이가 한 프레임에 겹친다)
+   */
+  prefix(text: string) {
+    this.message = '';
+    this.#lead = text;
+    this.#schedule();
+  }
+
   #schedule() {
     if (this.#frame !== null) cancelAnimationFrame(this.#frame);
     this.#frame = requestAnimationFrame(() => {
-      this.message = this.#pending;
+      const lead = this.#lead;
+      this.message = lead && this.#pending ? `${lead}. ${this.#pending}` : lead || this.#pending;
       this.#pending = '';
+      this.#lead = '';
       this.#frame = null;
     });
   }

@@ -162,6 +162,7 @@ async fn existing_job_output_survives_template_change() {
     std::fs::create_dir_all(&folder).unwrap();
     let job = app
         .enqueue(EnqueueRequest {
+            scheduled_at: None,
             url: url(),
             content: r.content.clone(),
             title: r.meta.title.clone(),
@@ -228,6 +229,7 @@ async fn suggested_name_is_the_saved_name() {
     std::fs::create_dir_all(&folder).unwrap();
     let job = app
         .enqueue(EnqueueRequest {
+            scheduled_at: None,
             url: url(),
             content: r.content.clone(),
             title: r.meta.title.clone(),

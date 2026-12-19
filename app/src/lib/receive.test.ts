@@ -1,6 +1,8 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+/// <reference types="node" />
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it, vi } from 'vitest';
 import { audioQuality, check, liveResolved, quality, resolved, vodResolved } from '../test/fixtures';
 import type { TimeRangeDto } from './bindings';
 import { t } from './copy/ko';
@@ -12,6 +14,11 @@ import {
   downloadBlock,
   recentSecondLine,
   DEFAULT_CHOICES,
+  askFolderBeforeDownload,
+  askBypassesBlock,
+  askStartFolder,
+  askStops,
+  plannedFileName,
   buildEnqueueRequest,
   canDownload,
   checkKey,
@@ -659,5 +666,101 @@ describe('구간 편집 모델(range-editor.md §5.2·§5.3, RE-1)', () => {
     it('오류 → null (오류 칸에 전체 길이를 말하지 않는다)', () => {
       expect(lengthLine({ error: { field: 'start', kind: 'format' }, range: null, durationSecs: 600, size })).toBeNull();
     });
+  });
+});
+
+// f5 묻기 함수(DC-F5.1·F5.4·F5.5)
+describe('f5 묻기 함수', () => {
+  const ASK = '/Volumes/외장/영상';
+  const base = check();
+  const exists = { exists: true, freeFileName: `${base.fileName} (1)` };
+
+  it('askBypassesBlock: 폴더에 묶인 막힘(목록에 있음·빈 번호 이름 없음)만 묻기로 넘는다(F5-M2 리뷰 D1)', () => {
+    expect(askBypassesBlock('duplicate')).toBe(true);
+    expect(askBypassesBlock('noFreeName')).toBe(true);
+    expect(askBypassesBlock('ownership')).toBe(false);
+    expect(askBypassesBlock('emptyName')).toBe(false);
+  });
+
+  it('askStartFolder: (가) → (나) → (다), 빈 값은 건너뛴다(AC-F5-08)', () => {
+    expect(askStartFolder('/a', '/b', '/c')).toBe('/a');
+    expect(askStartFolder(null, '/b', '/c')).toBe('/b');
+    expect(askStartFolder(null, null, '/c')).toBe('/c');
+    expect(askStartFolder('', '', '')).toBeUndefined();
+  });
+
+  it('plannedFileName: 번호 이름이면 freeFileName, 덮어쓰기면 원래 이름', () => {
+    expect(plannedFileName(check(exists), DEFAULT_CHOICES)).toBe(exists.freeFileName);
+    expect(plannedFileName(check(exists), { ...DEFAULT_CHOICES, existing: 'overwrite' })).toBe(base.fileName);
+  });
+
+  it('askStops: 충돌 안내 다섯 가지와 이름 변경은 멈추고, 아무것도 없으면 멈추지 않는다(AC-F5-02)', () => {
+    expect(askStops(base, DEFAULT_CHOICES, check())).toBe(false);
+    expect(askStops(base, DEFAULT_CHOICES, check({ duplicateJobId: 3 }))).toBe(true);
+    expect(askStops(base, DEFAULT_CHOICES, check(exists))).toBe(true);
+    expect(askStops(base, DEFAULT_CHOICES, check({ partial: { bytes: 1, sameJob: true, recording: false } }))).toBe(true);
+    expect(askStops(base, DEFAULT_CHOICES, check({ partial: { bytes: 1, sameJob: false, recording: false } }))).toBe(true);
+    expect(askStops(base, DEFAULT_CHOICES, check({ partial: { bytes: 1, sameJob: false, recording: true }, freeFileName: 'x (1)' }))).toBe(true);
+    // 정리된 이름이 다르면 이름 변경 표지(nameChanges)와 무관하게 멈춘다
+    expect(askStops(base, DEFAULT_CHOICES, check({ fileName: '다른 이름', nameChanges: [] }))).toBe(true);
+    // 묻기 전이 번호 이름이었으면 새 폴더의 원래 이름은 "다른 이름"이다
+    expect(askStops(check(exists), DEFAULT_CHOICES, check())).toBe(true);
+    expect(askStops(check(exists), { ...DEFAULT_CHOICES, existing: 'overwrite' }, check())).toBe(false);
+  });
+
+  const run = (picked: string | null, after: ReturnType<typeof check> | Error = check()) => {
+    const pick = vi.fn(async () => picked);
+    const recheck = vi.fn(async () => {
+      if (after instanceof Error) throw after;
+      return after;
+    });
+    return { pick, recheck, out: askFolderBeforeDownload({ start: '/s', cardFolder: '/card', before: base, choices: DEFAULT_CHOICES, pick, recheck }) };
+  };
+
+  it('askFolderBeforeDownload: 취소면 cancelled(재검사 0), 같은 폴더면 same(재검사 0)', async () => {
+    let r = run(null);
+    expect(await r.out).toEqual({ kind: 'cancelled' });
+    expect(r.pick).toHaveBeenCalledWith('/s');
+    expect(r.recheck).not.toHaveBeenCalled();
+    r = run('/card');
+    expect(await r.out).toEqual({ kind: 'same', folder: '/card' });
+    expect(r.recheck).not.toHaveBeenCalled();
+  });
+
+  it('askFolderBeforeDownload: 다른 폴더는 그 폴더를 재검사해 go·stop·checkFailed', async () => {
+    let r = run(ASK);
+    expect((await r.out).kind).toBe('go');
+    expect(r.recheck).toHaveBeenCalledWith(ASK);
+    r = run(ASK, check(exists));
+    expect(await r.out).toMatchObject({ kind: 'stop', folder: ASK });
+    r = run(ASK, new Error('io'));
+    expect(await r.out).toMatchObject({ kind: 'checkFailed', folder: ASK });
+  });
+
+  it('askFolderBeforeDownload: 창 열기 실패는 던진다(호출처의 pick_folder 오류 경로, 사양 보충 S-7)', async () => {
+    const pick = vi.fn(async () => {
+      throw new Error('창 실패');
+    });
+    await expect(askFolderBeforeDownload({ start: undefined, cardFolder: '/c', before: base, choices: DEFAULT_CHOICES, pick, recheck: vi.fn() })).rejects.toThrow('창 실패');
+  });
+
+  // AC-F5-05 [grep]: 묻기 함수는 정의 하나 + 호출처는 [받기](ResolveCard)뿐이다(예약 등록 f7 F7-M3가 같은 함수를 부른다).
+  // 묻기 제목으로 폴더 창을 여는 곳도 그 카드 하나다(행 [이어받기]·[다시 시작]·모아 받기는 묻지 않는다, DC-F5.4)
+  it('AC-F5-05 묻기 함수 호출처: 정의 1 + ResolveCard 1, 묻기 창 제목은 ResolveCard에만', () => {
+    const root = fileURLToPath(new globalThis.URL('.', import.meta.url).href);
+    const files: string[] = [];
+    const walk = (d: string) => {
+      for (const n of readdirSync(d)) {
+        const p = join(d, n);
+        if (statSync(p).isDirectory()) walk(p);
+        else if (/\.(ts|svelte)$/.test(n) && !/\.test\.ts$/.test(n) && !p.includes('bindings')) files.push(p);
+      }
+    };
+    walk(root);
+    const hits = (re: RegExp) =>
+      files.flatMap((p) => [...readFileSync(p, 'utf8').matchAll(re)].map(() => p.replace(root, '').replaceAll('\\', '/')));
+    expect(hits(/export async function askFolderBeforeDownload\(/g)).toEqual(['receive.ts']);
+    expect(hits(/(?<!function )askFolderBeforeDownload\(/g)).toEqual(['components/receive/ResolveCard.svelte']);
+    expect(hits(/t\('pickFolder\.askTitle'/g)).toEqual(['components/receive/ResolveCard.svelte']);
   });
 });

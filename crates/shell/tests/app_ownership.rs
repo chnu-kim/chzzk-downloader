@@ -260,6 +260,7 @@ fn url() -> String {
 
 fn request(folder: &Path, name: &str, channel_id: Option<&str>) -> EnqueueRequest {
     EnqueueRequest {
+        scheduled_at: None,
         url: url(),
         content: ContentRef::Video { video_no: VOD_NO },
         title: format!("제목 {name}"),
@@ -280,6 +281,7 @@ fn request(folder: &Path, name: &str, channel_id: Option<&str>) -> EnqueueReques
 
 fn record(id: u64, channel: Option<&str>, out: &Path) -> JobRecord {
     JobRecord {
+        scheduled_at: None,
         embed_metadata: true,
         id: JobId(id),
         url: format!("https://chzzk.naver.com/video/{id}"),
@@ -1938,4 +1940,149 @@ async fn admin_resume_job_finishes_live_after_end() {
         0
     );
     app.manager.quit(Duration::from_secs(3)).await;
+}
+
+/// 예약 기록: `queued` + 예약 시각 `at`, 출력 `out/<name>.mp4`
+fn scheduled_record(rec: JobRecord, name: &str, at: u64, out: &Path) -> JobRecord {
+    JobRecord {
+        status: JobStatus::Queued,
+        scheduled_at: Some(at),
+        output: out.join(format!("{name}.mp4")),
+        ..rec
+    }
+}
+
+/// VOD info 조회 수(코어 `resolve` 한 번 = 한 번)
+fn info_requests(reqs: &[wiremock::Request]) -> usize {
+    let p = format!("/service/v2/videos/{VOD_NO}");
+    reqs.iter().filter(|r| r.url.path() == p).count()
+}
+
+/// MPD 요청 수(resolve 한 번 = info 1 + MPD 1)
+fn mpd_requests(reqs: &[wiremock::Request]) -> usize {
+    let p = format!("/neonplayer/vodplay/v2/playback/{VOD_VIDEO_ID}");
+    reqs.iter().filter(|r| r.url.path() == p).count()
+}
+
+fn media_requests(reqs: &[wiremock::Request]) -> usize {
+    reqs.iter().filter(|r| r.url.path() == MEDIA_PATH).count()
+}
+
+/// F7-M2 리뷰 D2(DC-F7.14, AC-F7-16): 앱이 넣는 실제 시작 판정(`app.rs` `start_check`)이 로그인한 본인 영상을 통과시켜
+/// 받기까지 이어진다. resolve 수(AC-F7-16, 개정 18·app.md 192): 판정 캐시가 비면 판정이 조회한 결과를 받기가 그대로 써서
+/// 1, 캐시에 있으면 판정은 조회하지 않고 코어 1이다. 두 경로 모두 시작 때 resolve(info + MPD) 1회다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn scheduled_start_admits_own_video_and_counts_resolves() {
+    let api = mock_api(None).await;
+    let worker = MockServer::start().await;
+    let t = TempDir::new().unwrap();
+    let out = t.path().join("out");
+    let at = chzzk_shell::jobs::now_secs() + 3600;
+    // 기록의 채널은 믿지 않는다: 비워 둔다
+    write_jobs(
+        t.path(),
+        vec![
+            scheduled_record(vod_record(1, None, &out), "a", at, &out),
+            scheduled_record(vod_record(2, None, &out), "b", at + 3600, &out),
+        ],
+    );
+    save_session(t.path(), &worker, OWN);
+    let app = open_auth(t.path(), &api, &worker);
+    assert_eq!(status_of(&app, 1), JobStatus::Queued);
+    assert!(api.received_requests().await.unwrap().is_empty());
+
+    // 앱을 다시 켠 뒤라 판정 캐시가 비었다: 판정이 resolve로 채널을 얻고 그 결과를 받기에 넘긴다(개정 18, 412)
+    assert_eq!(app.manager.tick_schedules_at(at), vec![JobId(1)]);
+    wait_for(&app, 1, JobStatus::Completed).await;
+    let reqs = api.received_requests().await.unwrap();
+    assert_eq!(
+        info_requests(&reqs),
+        1,
+        "캐시 미스: 판정 1, 코어는 넘겨받은 결과"
+    );
+    assert_eq!(mpd_requests(&reqs), 1);
+    assert_eq!(media_requests(&reqs), 1);
+    assert_eq!(status_of(&app, 2), JobStatus::Queued);
+
+    // 같은 컨텐츠가 이제 캐시에 있다: 판정은 조회하지 않고 코어 resolve 하나만
+    assert_eq!(app.manager.tick_schedules_at(at + 3600), vec![JobId(2)]);
+    wait_for(&app, 2, JobStatus::Completed).await;
+    let reqs = api.received_requests().await.unwrap();
+    assert_eq!(info_requests(&reqs), 2, "캐시 적중: 코어 1");
+    assert_eq!(mpd_requests(&reqs), 2);
+    assert_eq!(media_requests(&reqs), 2);
+    app.manager.quit(Duration::from_secs(3)).await;
+}
+
+/// F7-M2 리뷰 D2: 실제 시작 판정이 남의 영상을 거부한다(기록이 로그인 채널이라고 적혀 있어도). 판정 resolve 1번뿐이고
+/// 받기(코어 resolve·미디어)는 부르지 않으며, 일반 실패 행(`notOwnContent`)이다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn scheduled_start_rejects_other_channel_video() {
+    let api = mock_api(None).await;
+    let worker = MockServer::start().await;
+    let t = TempDir::new().unwrap();
+    let out = t.path().join("out");
+    let at = chzzk_shell::jobs::now_secs() + 3600;
+    write_jobs(
+        t.path(),
+        vec![scheduled_record(
+            vod_record(1, Some(OTHER), &out),
+            "a",
+            at,
+            &out,
+        )],
+    );
+    save_session(t.path(), &worker, OTHER);
+    let app = open_auth(t.path(), &api, &worker);
+
+    assert_eq!(app.manager.tick_schedules_at(at), vec![JobId(1)]);
+    wait_for(&app, 1, JobStatus::Failed).await;
+    let job = app
+        .manager
+        .list()
+        .into_iter()
+        .find(|j| j.id == JobId(1))
+        .unwrap();
+    assert_eq!(job.error.unwrap().code, ErrorCode::NotOwnContent);
+    assert_eq!(job.scheduled_at, None);
+    let reqs = api.received_requests().await.unwrap();
+    assert_eq!(info_requests(&reqs), 1, "판정 resolve만");
+    assert_eq!(media_requests(&reqs), 0);
+    app.manager.quit(Duration::from_secs(3)).await;
+}
+
+/// F7-M2 리뷰 D2: 생방송 예약의 시작 판정은 조회하지 않고 컨텐츠의 채널로 판정한다(`App::admit_job`과 같다, app.md 127).
+/// 남의 채널이면 요청 0으로 거부, 내 채널이면 통과해 코어로 이어진다(받은 영상이 있는 `.part`라 코어도 조회 없이 마무리).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn scheduled_start_judges_live_by_its_channel_without_request() {
+    for (session, want) in [(OTHER, JobStatus::Failed), (OWN, JobStatus::Completed)] {
+        let api = mock_api(None).await;
+        let worker = MockServer::start().await;
+        let t = TempDir::new().unwrap();
+        let out = t.path().join("out");
+        let at = chzzk_shell::jobs::now_secs() + 3600;
+        let mut rec = live_record(1, OWN, JobStatus::Queued, &out);
+        rec.scheduled_at = Some(at);
+        write_recorded_part(&rec);
+        write_jobs(t.path(), vec![rec]);
+        save_session(t.path(), &worker, session);
+        let app = open_auth(t.path(), &api, &worker);
+
+        assert_eq!(app.manager.tick_schedules_at(at), vec![JobId(1)]);
+        wait_for(&app, 1, want).await;
+        if want == JobStatus::Failed {
+            let job = app
+                .manager
+                .list()
+                .into_iter()
+                .find(|j| j.id == JobId(1))
+                .unwrap();
+            assert_eq!(job.error.unwrap().code, ErrorCode::NotOwnContent);
+        }
+        assert!(
+            api.received_requests().await.unwrap().is_empty(),
+            "session={session}: 생방송 판정이 조회했다"
+        );
+        app.manager.quit(Duration::from_secs(3)).await;
+    }
 }

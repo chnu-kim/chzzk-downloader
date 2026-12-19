@@ -1055,6 +1055,11 @@ pub struct EnqueueRequest {
     #[serde(default)]
     #[ts(as = "Option<bool>", optional)]
     pub save_chat: bool,
+    /// 예약 받기(f7 DC-F7.1·F7.14): 이 시각(UTC unix 초)이 될 때까지 시작하지 않는다. 없으면 바로 줄 선다.
+    /// 시각이 지나 있으면 다음 1초 틱이 유예 판정(DC-F7.7)으로 가른다
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub scheduled_at: Option<u64>,
 }
 
 /// 완성 파일이 이미 있을 때.
@@ -1149,6 +1154,9 @@ pub struct JobDto {
     pub live_end: Option<LiveEndDto>,
     /// 채팅 함께 받기의 하위 상태(chat.md §4.1). 채팅을 고르지 않은 작업·생방송·클립은 null
     pub chat: Option<ChatStateDto>,
+    /// 예약 받기의 시작 시각(UTC unix 초, f7 DC-F7.5). `queued`면 예약 대기, `paused`면 놓친 예약("예약 시각 지남").
+    /// 예약이 없으면 null. 표시만 현지 시각으로 바꾼다(D49)
+    pub scheduled_at: Option<u64>,
 }
 
 /// 웹뷰 엔진 기능 검사(platform §5, `frontend_ready`의 인자). 하나라도 false면 프런트가 경고 배너를 띄운다.
@@ -1310,6 +1318,180 @@ pub struct CompletionBatchDto {
 #[serde(rename_all = "camelCase")]
 pub struct KeepAwakePayload {
     pub active: bool,
+}
+
+// ---------------------------------------------------------------------------
+// 모두 받은 뒤 동작(UI 개편 f6, F6-M3 배선: command·이벤트 `after-action`, 저장하지 않음 DC-F6.3)
+// ---------------------------------------------------------------------------
+
+/// 목록 머리 Select 값(C-f6-1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum AfterActionChoice {
+    Nothing,
+    Sleep,
+    ShutDown,
+}
+
+impl From<crate::after_action::AfterAction> for AfterActionChoice {
+    fn from(a: crate::after_action::AfterAction) -> Self {
+        use crate::after_action::AfterAction as A;
+        match a {
+            A::Nothing => AfterActionChoice::Nothing,
+            A::Sleep => AfterActionChoice::Sleep,
+            A::ShutDown => AfterActionChoice::ShutDown,
+        }
+    }
+}
+
+impl From<AfterActionChoice> for crate::after_action::AfterAction {
+    fn from(c: AfterActionChoice) -> Self {
+        use crate::after_action::AfterAction as A;
+        match c {
+            AfterActionChoice::Nothing => A::Nothing,
+            AfterActionChoice::Sleep => A::Sleep,
+            AfterActionChoice::ShutDown => A::ShutDown,
+        }
+    }
+}
+
+/// OS에 요청하는 동작(절전·끄기).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum PowerOpDto {
+    Sleep,
+    ShutDown,
+}
+
+impl From<crate::power_action::PowerOp> for PowerOpDto {
+    fn from(op: crate::power_action::PowerOp) -> Self {
+        match op {
+            crate::power_action::PowerOp::Sleep => PowerOpDto::Sleep,
+            crate::power_action::PowerOp::ShutDown => PowerOpDto::ShutDown,
+        }
+    }
+}
+
+/// 한 동작을 고를 수 있는지(못 하면 이유 갈래, 이유 한 줄 C-f6-6을 고르는 근거).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum PowerAvailabilityDto {
+    Available,
+    /// 실측 전(macOS)
+    NotVerified,
+    /// OS가 이 사용자에게 허락하지 않음
+    NotPermitted,
+    /// 이 환경에서 쓸 수 없음
+    NotSupported,
+}
+
+impl From<crate::power_action::Availability> for PowerAvailabilityDto {
+    fn from(a: crate::power_action::Availability) -> Self {
+        use crate::power_action::{Availability, UnavailableReason as R};
+        match a {
+            Availability::Available => PowerAvailabilityDto::Available,
+            Availability::Unavailable(R::NotVerified) => PowerAvailabilityDto::NotVerified,
+            Availability::Unavailable(R::NotPermitted) => PowerAvailabilityDto::NotPermitted,
+            Availability::Unavailable(R::NotSupported) => PowerAvailabilityDto::NotSupported,
+        }
+    }
+}
+
+/// 카운트다운 단계. `pending`은 D9를 열어 달라는 요청이다(아직 보이지 않아 세지 않음).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(
+    tag = "phase",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum CountdownDto {
+    Idle,
+    Pending {
+        op: PowerOpDto,
+    },
+    Counting {
+        op: PowerOpDto,
+        /// 남은 초(올림, 30 → 1)
+        remaining_secs: u64,
+        /// 프런트가 마지막으로 알린 보임
+        visible: bool,
+    },
+    Executing {
+        op: PowerOpDto,
+    },
+}
+
+impl From<crate::after_action::CountdownView> for CountdownDto {
+    fn from(v: crate::after_action::CountdownView) -> Self {
+        use crate::after_action::CountdownView as V;
+        match v {
+            V::Idle => CountdownDto::Idle,
+            V::Pending(op) => CountdownDto::Pending { op: op.into() },
+            V::Counting {
+                op,
+                remaining_secs,
+                visible,
+            } => CountdownDto::Counting {
+                op: op.into(),
+                remaining_secs,
+                visible,
+            },
+            V::Executing(op) => CountdownDto::Executing { op: op.into() },
+        }
+    }
+}
+
+/// D9가 실행 없이 닫힌 이유(낭독 C-f6-15 자리를 고르는 근거).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum CountdownClosedDto {
+    /// [취소]·Enter·Esc
+    Cancelled,
+    /// 남은 일이 다시 생김(선택 유지)
+    AutoStopped,
+    /// 잠에서 깸
+    WokeUp,
+}
+
+impl From<crate::after_action::CloseReason> for CountdownClosedDto {
+    fn from(r: crate::after_action::CloseReason) -> Self {
+        use crate::after_action::CloseReason as C;
+        match r {
+            C::Cancelled => CountdownClosedDto::Cancelled,
+            C::AutoStopped => CountdownClosedDto::AutoStopped,
+            C::WokeUp => CountdownClosedDto::WokeUp,
+        }
+    }
+}
+
+/// `after_action_state`·`set_after_action`의 답과 이벤트 `after-action`의 값. `closed`·`failed`는 그 일을 알리는
+/// 이벤트 한 번에만 실린다(상태 읽기에는 없음).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AfterActionDto {
+    pub choice: AfterActionChoice,
+    pub sleep: PowerAvailabilityDto,
+    pub shut_down: PowerAvailabilityDto,
+    pub countdown: CountdownDto,
+    pub closed: Option<CountdownClosedDto>,
+    /// 실행이 실패했다(앱 유지, 실패 안내 C-f6-13)
+    pub failed: Option<PowerOpDto>,
+}
+
+impl AfterActionDto {
+    pub fn of(
+        m: &crate::after_action::AfterActionMachine,
+        caps: crate::power_action::PowerCapabilities,
+    ) -> Self {
+        AfterActionDto {
+            choice: m.choice().into(),
+            sleep: caps.sleep.into(),
+            shut_down: caps.shut_down.into(),
+            countdown: m.view().into(),
+            closed: None,
+            failed: None,
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

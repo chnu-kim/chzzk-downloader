@@ -28,6 +28,7 @@ import {
   type JobAction,
 } from '../jobs';
 import { copyReport } from '../report';
+import { scheduleReleased } from '../schedule';
 import { CopiedLabel, announceCopied } from '../copyFeedback.svelte';
 import { HIGHLIGHT_MS, NOTIFY_TITLE_MAX_GRAPHEMES, RECOVERY_NOTICE_MS } from '../timing';
 import { announcer } from './announce.svelte';
@@ -223,6 +224,7 @@ export class JobsStore {
     }
     if (e.type !== 'added' && e.type !== 'status') return;
     const job = e.job;
+    if (e.type === 'status' && scheduleReleased(prev, job)) this.#sayScheduleStarted();
     // 끝난 작업은 기준을 버린다: 다시 받으면 25%부터 다시 읽는다
     if (job.status === 'completed' || job.status === 'skipped') this.#spokenStep.delete(job.id);
     if (job.status === 'running' && prev?.status !== 'running') this.#cookiesAtStart.set(job.id, settings.cookiesEnabled);
@@ -247,6 +249,22 @@ export class JobsStore {
     if (job.status === 'completed') return;
     const say = transitionAnnouncement(prev, job);
     if (say) announcer.say(say);
+  }
+
+  /** 마지막으로 예약 시작을 읽은 벽시계 초(같은 틱에 풀린 여러 작업을 한 번만 읽는다) */
+  #scheduleSpokenSec: number | null = null;
+
+  /**
+   * 예약이 풀려 시작했다(f7 DC-F7.12): 창이 보이면 polite 한 번(C-f7-14). OS 알림은 새로 만들지 않는다(완료·실패는 기존 D38).
+   * 셸의 1초 틱이 같은 틱에 푼 작업들은 같은 벽시계 초 안에 오므로 한 번만 읽고, 같은 프레임의 다른 낭독(대기 → 준비 중 상태 전이)에
+   * 덮여 사라지지 않게 앞머리(`announcer.prefix`)로 넣는다
+   */
+  #sayScheduleStarted() {
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+    const sec = Math.floor(Date.now() / 1000);
+    if (this.#scheduleSpokenSec === sec) return;
+    this.#scheduleSpokenSec = sec;
+    announcer.prefix(t('a11y.schedule.started'));
   }
 
   /** 25% 틱의 기준을 지금 바닥으로 둔다(읽지 않는다) */
@@ -362,6 +380,10 @@ export class JobsStore {
       switch (action) {
         case 'pause':
           await api.pauseJob(id);
+          break;
+        case 'startNow':
+          // 예약 대기를 지금 시작한다(f7 DC-F7.4): 셸이 예약 시각을 지우고 곧바로 pump한다(슬롯이 없으면 등록 순서대로 대기)
+          await api.startScheduledNow(id);
           break;
         case 'stop':
           // 생방송: 취소가 아니라 받은 만큼 마무리한다. 받은 것이 있으면 되돌릴 수 없어 D8로 먼저 묻는다

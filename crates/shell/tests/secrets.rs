@@ -152,6 +152,7 @@ impl LogBuf {
 
 fn request(no: u64, name: &str, folder: &Path) -> EnqueueRequest {
     EnqueueRequest {
+        scheduled_at: None,
         url: format!("https://chzzk.naver.com/video/{no}"),
         content: ContentRef::Video { video_no: no },
         title: format!("제목 {name}"),

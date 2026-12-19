@@ -55,7 +55,7 @@ describe('api.ts', () => {
   });
 
   it('command 목록을 읽었다', () => {
-    expect(COMMANDS).toHaveLength(51);
+    expect(COMMANDS).toHaveLength(57);
   });
 
   // Channel은 생성 때 IPC 내부를 쓰므로 mockIPC 뒤(호출 안)에서 만든다.
@@ -67,6 +67,11 @@ describe('api.ts', () => {
     [() => api.setLocalOffset(-300), 'set_local_offset', { minutes: -300 }],
     [() => api.resolveCrashReport({ kind: 'off' }), 'resolve_crash_report', { decision: { kind: 'off' } }],
     [() => api.acknowledgeCrash(), 'acknowledge_crash', {}],
+    [() => api.afterActionState(), 'after_action_state', {}],
+    [() => api.setAfterAction('shutDown'), 'set_after_action', { choice: 'shutDown' }],
+    [() => api.extendCountdown(), 'extend_countdown', {}],
+    [() => api.cancelCountdown(), 'cancel_countdown', {}],
+    [() => api.countdownVisible(true), 'countdown_visible', { visible: true }],
     [() => api.setNaverCookies('a', 'b'), 'set_naver_cookies', { nidAut: 'a', nidSes: 'b' }],
     [() => api.clearNaverCookies(), 'clear_naver_cookies', {}],
     [() => api.importLegacy(null), 'import_legacy', { dir: null }],
@@ -133,6 +138,7 @@ describe('api.ts', () => {
     [() => api.pauseJob(3), 'pause_job', { id: 3 }],
     [() => api.stopJob(3), 'stop_job', { id: 3 }],
     [() => api.resumeJob(3), 'resume_job', { id: 3, restart: false }],
+    [() => api.startScheduledNow(3), 'start_scheduled_now', { id: 3 }],
     [() => api.removeJob(3), 'remove_job', { id: 3 }],
     [() => api.clearFinished(), 'clear_finished', {}],
     [() => api.openOutput(3), 'open_output', { id: 3 }],

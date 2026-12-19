@@ -56,7 +56,11 @@ test.describe('카드 닫기(DC-36)', () => {
       await expect(card.getByRole('button', { name: t('common.close'), exact: true })).toHaveCount(1);
       await expect(card.locator('.card-header').getByRole('button', { name: t('common.close'), exact: true })).toBeEnabled();
       const footer = card.locator('.card-footer');
-      await expect(footer.getByRole('button')).toHaveText([t('common.cancel'), t('card.download')]);
+      // f7 F7-M3: 생방송 카드가 아니면 바닥 줄 시작 쪽에 [다운로드 예약](테두리)이 선다(app.md 구현 중 변경 401 ⑩)
+      const live = (await card.getByText(t('card.live.body')).count()) > 0;
+      const scheduled = (await footer.getByRole('button', { name: t('card.schedule'), exact: true }).count()) > 0;
+      expect(scheduled, '예약 단추는 생방송이 아닌 카드에만').toBe(!live);
+      await expect(footer.getByRole('button')).toHaveText(scheduled ? [t('card.schedule'), t('common.cancel'), t('card.download')] : [t('common.cancel'), t('card.download')]);
       const cancel = footer.getByRole('button', { name: t('common.cancel'), exact: true });
       await expect(cancel).toBeEnabled();
       await expect(cancel).not.toHaveAttribute('aria-disabled', 'true');
@@ -160,7 +164,8 @@ test.describe('고정 줄(DC-34)', () => {
 
   // DF-31·T34.1(UI 개편 MG1): 키보드 포커스 스크롤이 문서 끝에서 멈춘 짧은 목록(빈 목록 한 줄)에서도 쉼 자리의 주소 줄 아랫변이
   // 글자 줄·조작 요소를 가로지르지 않는다(걸친 줄은 다 보이거나 다 숨는다). 포커스 요소는 띠 안에 다 보인다
-  for (const slug of ['x-card-name-empty', 'x-card-name-edited', 'x-card-truncated', 'x-card-exists-overwrite', 'x-card-partial-other-fresh']) {
+  // x-card-ask-stopped: 묻기 멈춤 뒤 포커스는 바닥 줄 [받기]이고 코드가 안내를 화면에 맞춘다(ResolveCard focusDownload → settleCut, 세 레인 합치기 뒤)
+  for (const slug of ['x-card-name-empty', 'x-card-name-edited', 'x-card-truncated', 'x-card-exists-overwrite', 'x-card-partial-other-fresh', 'x-card-ask-stopped']) {
     test(`MG1 ${slug}(720×520): 키보드 포커스 뒤 주소 줄 아랫변이 줄을 가로지르지 않는다`, async ({ app }) => {
       await openScene(app, slug, W720);
       const r = await app.page.evaluate(() => {

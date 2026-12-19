@@ -12,9 +12,9 @@ export type ActionId =
   | 'restartFresh' // resume_job(id, true)
   | 'close' // 카드·오류를 닫는다(R)
   | 'remove' // 목록에서 지운다(D)
-  | 'openCookieSettings' // 설정의 고급 섹션을 펼쳐 연다
+  | 'openCookieSettings' // 설정 계정 절의 네이버 로그인 정보 펼침 행을 펼쳐 연다(UI 개편 DC-74)
   | 'reenterCookies' // 같은 곳, 문구만 다르다
-  | 'enableCookies' // 설정의 고급 섹션을 펼치고 사용 스위치에 포커스한다(저장됨·꺼짐)
+  | 'enableCookies' // 같은 펼침 행을 펼치고 사용 스위치에 포커스한다(저장됨·꺼짐)
   | 'reresolve' // 그 작업의 주소를 입력줄에 넣고 다시 불러온다(D)
   | 'recordAgain' // 그 작업의 주소를 다시 불러와 카드의 [받기]로 새 녹화를 시작한다(D, 생방송)
   | 'recheck' // 맡은 채널을 로그인 서버에 묻고 같은 주소를 다시 불러온다(R, ownership_recheck)

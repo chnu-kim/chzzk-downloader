@@ -170,7 +170,8 @@ test.describe('막힘이 풀리고 걸려도 바닥 줄 단추는 제자리(M2b 
       const download = app.page.locator('.card-footer .btn-primary');
       await expect(download).not.toHaveAttribute('aria-disabled', 'true');
       const ready = await boxes();
-      expect(ready.length).toBe(2);
+      // [다운로드 예약](f7, 바닥 줄 시작 쪽 묶음)·[취소]·[받기]
+      expect(ready.length).toBe(3);
       const field = app.page.getByRole('textbox', { name: t('filename.label') });
       const name = await field.inputValue();
       // 빈 이름(이유 있는 막힘)

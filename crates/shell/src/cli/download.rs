@@ -176,6 +176,7 @@ impl Run<'_, '_> {
                 OnExisting::Skip
             };
             let req = EnqueueRequest {
+                scheduled_at: None,
                 url: resolved.url.clone(),
                 content: resolved.content.clone(),
                 title: resolved.meta.title.clone(),

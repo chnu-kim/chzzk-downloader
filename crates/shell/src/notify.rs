@@ -13,6 +13,10 @@ pub const NOTIFY_COMPLETED_TITLE: &str = "다운로드를 마쳤어요";
 pub const NOTIFY_FAILED_TITLE: &str = "다운로드를 마치지 못했어요";
 /// 받기가 멈춘 알림 제목(연결 대기 상한 초과, (f)가 쓴다)
 pub const NOTIFY_STALLED_TITLE: &str = "받기가 멈췄어요";
+/// 모두 받은 뒤 잠재우기 카운트다운이 창 비활성일 때 시작됐다(C-f6-12, 스위치 밖 `Exempt`, DC-F4.7·F6.6)
+pub const NOTIFY_AFTER_DONE_SLEEP_TITLE: &str = "잠시 뒤 컴퓨터를 잠재워요";
+/// 모두 받은 뒤 끄기 카운트다운이 창 비활성일 때 시작됐다(C-f6-12, 스위치 밖 `Exempt`, DC-F4.7·F6.6)
+pub const NOTIFY_AFTER_DONE_SHUTDOWN_TITLE: &str = "잠시 뒤 컴퓨터를 꺼요";
 
 /// OS 알림 하나가 따르는 f4 스위치(DC-F4.1·F4.7). 새 OS 알림은 맞는 종류를 따르고, 맞는 종류가 없으면 더하지 않는
 /// 것이 기본이다. 스위치 밖(`Exempt`)은 `NOTIFY_EXEMPT_NAMES`에 적힌 알림만 쓸 수 있다.
@@ -22,7 +26,7 @@ pub enum NotifySwitch {
     Completed,
     /// 설정 "문제"(`notify_problems`): 실패 + 받기 멈춤
     Problems,
-    /// 스위치 밖: 두 스위치를 모두 꺼도 나간다(f6 끄기 경고만, DC-F4.7·AF-13)
+    /// 스위치 밖: 두 스위치를 모두 꺼도 나간다(f6 잠재우기·끄기 경고만, DC-F4.7·AF-13)
     Exempt,
 }
 
@@ -44,11 +48,32 @@ pub const NOTIFY_TITLE_SWITCHES: &[(&str, &str, NotifySwitch)] = &[
         NOTIFY_STALLED_TITLE,
         NotifySwitch::Problems,
     ),
+    (
+        "NOTIFY_AFTER_DONE_SLEEP_TITLE",
+        NOTIFY_AFTER_DONE_SLEEP_TITLE,
+        NotifySwitch::Exempt,
+    ),
+    (
+        "NOTIFY_AFTER_DONE_SHUTDOWN_TITLE",
+        NOTIFY_AFTER_DONE_SHUTDOWN_TITLE,
+        NotifySwitch::Exempt,
+    ),
 ];
 
-/// 스위치 밖(`Exempt`)을 쓸 수 있는 알림 상수 이름의 닫힌 목록: f6 끄기 경고(C-f6-12) 하나다(DC-F4.7).
-/// 그 상수와 표 줄은 문구가 정해지는 f6 마일스톤(F6-M3)이 더한다.
-pub const NOTIFY_EXEMPT_NAMES: &[&str] = &["NOTIFY_SHUTDOWN_WARNING_TITLE"];
+/// 스위치 밖(`Exempt`)을 쓸 수 있는 알림 상수 이름의 닫힌 목록: f6 카운트다운 경고(C-f6-12)의 동작별 제목 둘이다
+/// (DC-F4.7·F6.15, 문구표가 잠재우기·끄기 둘로 정했다. F4-M1의 가칭 이름 하나를 F6-M3이 바꿨다).
+pub const NOTIFY_EXEMPT_NAMES: &[&str] = &[
+    "NOTIFY_AFTER_DONE_SLEEP_TITLE",
+    "NOTIFY_AFTER_DONE_SHUTDOWN_TITLE",
+];
+
+/// 카운트다운 경고 OS 알림 제목(C-f6-12). 본문은 없다(문구표가 제목만 정한다, 채널 이름·경로 없음).
+pub fn after_done_title(op: crate::power_action::PowerOp) -> &'static str {
+    match op {
+        crate::power_action::PowerOp::Sleep => NOTIFY_AFTER_DONE_SLEEP_TITLE,
+        crate::power_action::PowerOp::ShutDown => NOTIFY_AFTER_DONE_SHUTDOWN_TITLE,
+    }
+}
 
 /// 제목이 따르는 스위치. 표에 없는 제목은 `None`(셸은 내보내지 않는다).
 pub fn switch_of(title: &str) -> Option<NotifySwitch> {
@@ -232,10 +257,25 @@ mod tests {
             NOTIFY_COMPLETED_TITLE,
             NOTIFY_FAILED_TITLE,
             NOTIFY_STALLED_TITLE,
+            NOTIFY_AFTER_DONE_SLEEP_TITLE,
+            NOTIFY_AFTER_DONE_SHUTDOWN_TITLE,
         ] {
             assert!(!t.contains("치지직"), "{t}");
             assert!(!t.ends_with(['.', '!', '?']), "{t}");
+            assert!(grapheme_count(t) <= NOTIFY_TITLE_MAX_GRAPHEMES, "{t}");
         }
+        // 문구표 C-f6-12 그대로
+        assert_eq!(NOTIFY_AFTER_DONE_SLEEP_TITLE, "잠시 뒤 컴퓨터를 잠재워요");
+        assert_eq!(NOTIFY_AFTER_DONE_SHUTDOWN_TITLE, "잠시 뒤 컴퓨터를 꺼요");
+        use crate::power_action::PowerOp;
+        assert_eq!(
+            after_done_title(PowerOp::Sleep),
+            NOTIFY_AFTER_DONE_SLEEP_TITLE
+        );
+        assert_eq!(
+            after_done_title(PowerOp::ShutDown),
+            NOTIFY_AFTER_DONE_SHUTDOWN_TITLE
+        );
         assert_eq!(NOTIFY_COMPLETED_TITLE, "다운로드를 마쳤어요");
         assert_eq!(NOTIFY_FAILED_TITLE, "다운로드를 마치지 못했어요");
         assert_eq!(NOTIFY_STALLED_TITLE, "받기가 멈췄어요");
@@ -323,7 +363,7 @@ mod tests {
     #[test]
     fn every_title_const_has_exactly_one_switch_row() {
         let names = title_const_names();
-        assert_eq!(names.len(), 3, "{names:?}");
+        assert_eq!(names.len(), 5, "{names:?}");
         for n in &names {
             let rows: Vec<_> = NOTIFY_TITLE_SWITCHES
                 .iter()
@@ -341,6 +381,8 @@ mod tests {
             "NOTIFY_COMPLETED_TITLE" => NOTIFY_COMPLETED_TITLE,
             "NOTIFY_FAILED_TITLE" => NOTIFY_FAILED_TITLE,
             "NOTIFY_STALLED_TITLE" => NOTIFY_STALLED_TITLE,
+            "NOTIFY_AFTER_DONE_SLEEP_TITLE" => NOTIFY_AFTER_DONE_SLEEP_TITLE,
+            "NOTIFY_AFTER_DONE_SHUTDOWN_TITLE" => NOTIFY_AFTER_DONE_SHUTDOWN_TITLE,
             other => panic!("값 대조에 {other}를 더한다"),
         };
         for (n, t, _) in NOTIFY_TITLE_SWITCHES {
@@ -357,8 +399,22 @@ mod tests {
             Some(NotifySwitch::Problems)
         );
         assert_eq!(switch_of("표에 없는 제목"), None);
-        // 스위치 밖 목록은 f6 끄기 경고 하나뿐이고, 표의 Exempt 줄은 그 목록 안에만 있다
-        assert_eq!(NOTIFY_EXEMPT_NAMES, ["NOTIFY_SHUTDOWN_WARNING_TITLE"]);
+        // 스위치 밖 목록은 f6 카운트다운 경고 둘뿐이고, 표의 Exempt 줄은 그 목록 안에만 있다. 두 경고는 스위치 밖이다
+        assert_eq!(
+            NOTIFY_EXEMPT_NAMES,
+            [
+                "NOTIFY_AFTER_DONE_SLEEP_TITLE",
+                "NOTIFY_AFTER_DONE_SHUTDOWN_TITLE"
+            ]
+        );
+        assert_eq!(
+            switch_of(NOTIFY_AFTER_DONE_SLEEP_TITLE),
+            Some(NotifySwitch::Exempt)
+        );
+        assert_eq!(
+            switch_of(NOTIFY_AFTER_DONE_SHUTDOWN_TITLE),
+            Some(NotifySwitch::Exempt)
+        );
         for (n, _, s) in NOTIFY_TITLE_SWITCHES {
             if *s == NotifySwitch::Exempt {
                 assert!(

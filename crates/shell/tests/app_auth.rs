@@ -806,3 +806,51 @@ async fn take_auto_update_check_once_after_first_ok() {
     assert!(app.take_auto_update_check(&on));
     assert!(!app.take_auto_update_check(&on));
 }
+
+/// 예약 시작 때 판정(f7 DC-F7.14, AC-F7-16): 앱이 넣은 시작 판정이 로그인 게이트(`OwnershipGate::admit`)를 다시 탄다.
+/// 세션이 없으면 받기를 부르지 않고 일반 실패 행(notLoggedIn)이다. 로그인을 쓰지 않는 빌드는 판정 없이 시작한다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn scheduled_start_rechecks_the_login_gate() {
+    let t = TempDir::new().unwrap();
+    let api = hanging_server().await;
+    let worker = MockServer::start().await;
+    let at = chzzk_shell::jobs::now_secs() + 3600;
+    let (plain_id, gated_id) = {
+        let app = open_plain(t.path(), &api);
+        let mut a = request("예약");
+        a.scheduled_at = Some(at);
+        let a = app.enqueue(a).await.unwrap();
+        assert_eq!(a.status, JobStatus::Queued);
+        // 로그인을 쓰지 않는 빌드: 시각이 오면 판정 없이 시작한다
+        let mut b = request("예약2");
+        b.scheduled_at = Some(at);
+        let b = app.enqueue(b).await.unwrap();
+        assert_eq!(app.manager.tick_schedules_at(at), vec![a.id, b.id]);
+        wait_status(&app, a.id, JobStatus::Running).await;
+        app.manager.pause(a.id).unwrap();
+        app.manager.pause(b.id).unwrap();
+        let mut c = request("예약3");
+        c.scheduled_at = Some(at);
+        let c = app.enqueue(c).await.unwrap();
+        app.manager.quit(Duration::from_secs(3)).await;
+        (a.id, c.id)
+    };
+    // 로그인을 쓰는 빌드, 세션 없음: 예약은 그대로 남고(시각 전), 시각이 오면 시작 판정이 거부한다
+    let app = open_auth(t.path(), &api, &worker);
+    let job = |id| app.manager.list().into_iter().find(|j| j.id == id).unwrap();
+    assert_eq!(job(gated_id).status, JobStatus::Queued);
+    assert_eq!(job(gated_id).scheduled_at, Some(at));
+    let before = api.received_requests().await.unwrap_or_default().len();
+    assert_eq!(app.manager.tick_schedules_at(at), vec![gated_id]);
+    wait_status(&app, gated_id, JobStatus::Failed).await;
+    let failed = job(gated_id);
+    assert_eq!(failed.error.unwrap().code, ErrorCode::NotLoggedIn);
+    assert_eq!(failed.scheduled_at, None);
+    // 받기도 resolve도 부르지 않았다
+    assert_eq!(
+        api.received_requests().await.unwrap_or_default().len(),
+        before
+    );
+    assert_eq!(job(plain_id).status, JobStatus::Paused);
+    app.manager.quit(Duration::from_secs(3)).await;
+}

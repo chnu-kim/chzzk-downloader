@@ -34,10 +34,10 @@ test('설정: 값을 바꾸면 바로 저장하고, 쿠키는 저장 뒤 다시 
     { patch: { autoResumeInterrupted: true } },
   ]);
 
-  // 고급: 접힌 동안은 쿠키 입력이 DOM에 없다. 가짜 값이다(실제 쿠키 모양이 아니다)
-  // Disclosure는 네이티브 <details>라 제목줄이 <summary>다(role=button이 아니다)
+  // 계정 절의 네이버 로그인 정보 펼침 행(DC-74): 접힌 동안은 쿠키 입력이 DOM에 없다. 가짜 값이다(실제 쿠키 모양이 아니다)
+  // 펼침 행은 네이티브 <details>라 머리줄이 <summary>다(role=button이 아니다)
   await expect(page.getByLabel('NID_AUT', { exact: true })).toHaveCount(0);
-  await page.locator('summary', { hasText: t('settings.advanced') }).click();
+  await page.locator('summary', { hasText: t('dialog.legacy.item.cookies') }).click();
   await app.axe('쿠키 섹션');
   await page.getByRole('button', { name: t('common.save'), exact: true }).click();
   await expect(page.getByText(t('settings.cookie.bothRequired'))).toBeVisible();
@@ -399,4 +399,75 @@ test('아주 크게 320: 설정 행 조작 칸 단추는 그룹 상자 안에 �
   const one = await copy.evaluate((b) => parseFloat(getComputedStyle(b).lineHeight));
   expect(h).toBeGreaterThan(one * 1.5);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+});
+
+// UI 개편 DC-74(T74.2·T74.3): 기본 상태(로그인 기능 꺼짐 disabled)에서도 쿠키 바로가기가 계정 절의 펼침 행으로 간다.
+// 펼침 상태는 접근성 트리에 있고(Playwright 1.64에는 toBeExpanded가 없다: Chromium 접근성 트리(CDP)에서 summary 노드
+// DisclosureTriangle의 expanded 속성을 직접 읽는다), 펼침 중첩은 2단까지다
+test('DC-74: disabled에서 불러오기 오류 [네이버 로그인 정보 넣기…] → 계정 절 펼침 행이 펼쳐지고 첫 입력칸, 왕복하면 접힌다', async ({ app }) => {
+  const { page } = app;
+  const cdp = await page.context().newCDPSession(page);
+  /** 접근성 트리에서 이름이 label로 시작하는 펼침 머리(summary = DisclosureTriangle)의 expanded 값 */
+  const axExpanded = async (label: string) => {
+    const tree = (await cdp.send('Accessibility.getFullAXTree')) as { nodes: { role?: { value: string }; name?: { value: string }; properties?: { name: string; value: { value: unknown } }[] }[] };
+    const n = tree.nodes.find((x) => x.role?.value === 'DisclosureTriangle' && (x.name?.value ?? '').startsWith(label));
+    return n ? n.properties?.find((p) => p.name === 'expanded')?.value.value : 'missing';
+  };
+  const expanded = (label: string, on: boolean) => expect.poll(() => axExpanded(label)).toBe(on);
+  const cookie = t('dialog.legacy.item.cookies');
+  const url = 'https://chzzk.naver.com/video/9200002';
+  const error = { code: 'authRequired', message: 'e2e', stage: 'resolve', resumable: false, payload: null } as const;
+  await app.open({ resolve: { [url]: { error } } });
+  const input = page.getByLabel(t('url.label'));
+  await input.fill(url);
+  await input.press('Enter');
+  await expect(page.getByRole('alert')).toBeVisible();
+  await page.getByRole('button', { name: actionLabel('openCookieSettings'), exact: true }).click();
+  const account = page.getByRole('heading', { name: t('settings.account'), level: 2 });
+  await expect(account).toBeVisible();
+  const row = page.locator('details', { has: page.locator('summary', { hasText: t('dialog.legacy.item.cookies') }) });
+  await expect(row).toHaveCount(1);
+  await expanded(cookie, true);
+  await expect(page.getByLabel('NID_AUT', { exact: true })).toBeFocused();
+  // 쿠키 행은 계정 그룹의 마지막 행
+  // (계정 h2로 aria-labelledby된 그룹의 마지막 자식 = 쿠키 펼침 행)
+  expect(await account.evaluate((h) => document.querySelector(`[aria-labelledby="${h.id}"]`)?.lastElementChild === document.querySelector('details:has(> summary .row-label)'))).toBe(true);
+  // 안쪽 [값을 찾는 방법]까지 펼쳐도 중첩 2단
+  await page.locator('summary', { hasText: t('settings.cookie.howto') }).click();
+  await expanded(t('settings.cookie.howto'), true);
+  const depth = await page.evaluate(() => Math.max(...[...document.querySelectorAll('[data-settings-root] details')].map((d) => { let n = 0; for (let a: Element | null = d; a; a = a.parentElement) if (a.matches('details')) n++; return n; })));
+  expect(depth).toBe(2);
+  await app.axe('계정 절 쿠키 펼침 행');
+  // 홈으로 갔다가 ⚙로 다시 열면 접힌 채(새로 연 설정)
+  await page.getByRole('button', { name: t('header.back') }).click();
+  await page.getByRole('button', { name: t('header.settings') }).click();
+  await expanded(cookie, false);
+  await expect(page.getByLabel('NID_AUT', { exact: true })).toHaveCount(0);
+  // 머리를 눌러 펼치고 다시 눌러 접는다(펼침 상태가 접근성 트리에 따라간다)
+  await row.locator('> summary').click();
+  await expanded(cookie, true);
+  await row.locator('> summary').click();
+  await expanded(cookie, false);
+});
+
+test('개정 17: 720×520에서 [저장]이 두 값을 모두 넣으라고 하면 펼침 행 머리(비활성 스위치의 이유)·스위치·오류·[저장]이 한 화면에 보인다', async ({ app }) => {
+  const { page } = app;
+  await page.setViewportSize({ width: 720, height: 520 });
+  await app.open();
+  await page.getByRole('button', { name: t('header.settings') }).click();
+  const row = page.locator('details', { has: page.locator('summary', { hasText: t('dialog.legacy.item.cookies') }) });
+  await row.locator('> summary').click();
+  await page.getByLabel('NID_AUT', { exact: true }).fill('e2e');
+  const save = page.getByRole('button', { name: t('common.save'), exact: true });
+  await save.click();
+  const err = page.getByText(t('settings.cookie.bothRequired'));
+  await expect(err).toBeVisible();
+  // 스위치의 설명(aria-describedby) = 머리 상태 글. 그 글과 스위치·오류·포커스([저장])가 모두 화면 안
+  const sw = page.getByRole('switch', { name: t('settings.cookie.use') });
+  await expect(sw).toBeDisabled();
+  const reasonId = await sw.getAttribute('aria-describedby');
+  const reason = page.locator(`[id="${reasonId}"]`);
+  await expect(reason).toHaveText(t('settings.cookie.notSaved'));
+  for (const l of [reason, sw, err, save]) await expect(l).toBeInViewport({ ratio: 1 });
+  await expect(save).toBeFocused();
 });

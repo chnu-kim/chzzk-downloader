@@ -129,6 +129,14 @@ const cardScene = (slug: string, id: string, ref: string, r: ResolvedDto, extra:
   ready: (p) => (readyFor ? p.locator(`[aria-describedby="${readyFor}"]`) : p.getByRole('region', { name: r.meta.title })),
 });
 
+/** 카드를 불러와 검사가 끝나 [받기]가 열리면 Mod+Enter(Linux Ctrl)로 받는다(키보드 조작이라 돌아온 포커스의 링이 보인다, f5) */
+const submitCardByKey = async (app: App, env: Env, url: string) => {
+  await loadCard(app, url);
+  await env.tick?.(CHECK_DEBOUNCE_MS + 50);
+  await btn(app.page, t('card.download')).and(app.page.locator(':not([aria-disabled="true"])')).waitFor();
+  await app.page.keyboard.press('Control+Enter');
+};
+
 /** 로그인 화면 장면(UI 개편 M11 DC-82·DC-84). 잠긴 상태라 홈 대신 로그인 패널이 준비 표지다 */
 const LOGIN_EMPTY: Omit<AuthStatusDto, 'state'> = { channelId: null, channelName: null, reason: null, pending: null, offline: null, verifiedAt: null, canReconnect: false, isAdmin: false, delegatedChannels: [], delegationsCheckedAt: null };
 const loginAuth = (o: Partial<AuthStatusDto> & Pick<AuthStatusDto, 'state'>): AuthStatusDto => ({ ...LOGIN_EMPTY, ...o });
@@ -174,6 +182,9 @@ const failedJob = (id: number, code: ErrorCode, over: Partial<JobDto> = {}) =>
 const liveJob = (id: number, over: Partial<JobDto> = {}) => job(id, { title: `녹화 ${id}`, kind: 'live', playbackKind: 'live', url: `https://chzzk.naver.com/live/${'0'.repeat(31)}${id}`, ...over });
 const LONG_TITLE_1 = '아주 긴 제목 - 금요 저녁 방송 신작 게임 첫 플레이 전체 다시보기 모음 오프닝부터 엔딩까지 쉬지 않고 달린 날의 기록 (2부)';
 const LONG_TITLE = `${LONG_TITLE_1} · ${LONG_TITLE_1}`;
+
+/** f5 묻기 창이 돌려줄 합성 폴더(기본 저장 폴더 /e2e/videos와 다르다) */
+const ASK_FOLDER = '/e2e/외장 디스크/다른 폴더';
 
 const DUP: Partial<Scenario> = { jobs: [job(1, { title: R.meta.title, status: 'queued', output: `/e2e/videos/${R.suggestedFileName}.mp4` })] };
 
@@ -335,16 +346,29 @@ export const EXTRA_SCENES: VScene[] = [
   },
   // ── DF-50(고대비 [값을 찾는 방법] 글자가 테두리에 닿음) ──
   {
-    id: '설정 고급(쿠키 둘 다 필요)',
+    id: '설정 네이버 로그인 정보(쿠키 둘 다 필요)',
     slug: 'x-settings-cookie-both-required',
     ref: 'DF-50',
     scenario: () => ({}),
     drive: async (app) => {
       await openSettings(app);
-      await app.page.locator('summary', { hasText: t('settings.advanced') }).click();
+      await app.page.locator('summary', { hasText: t('dialog.legacy.item.cookies') }).click();
       await app.page.getByLabel('NID_AUT', { exact: true }).fill('합성값');
       await app.page.getByRole('button', { name: t('common.save'), exact: true }).last().click();
     },
+  },
+  // ── DF-56·UI 개편 DC-79 T79.1(저장됨·꺼짐: 상태 글은 펼침 행 머리 한 곳, 스위치 옆 글자 없음, 입력칸 전폭) ──
+  // 1단계 보충 장면 x-settings-cookie-saved-off를 옮겼다. DC-74 뒤 준비 조건은 계정 절의 쿠키 펼침 행을 펼친 것이다(탐침 rules.ts COOKIE_PROBE_SCENES)
+  {
+    id: '설정 네이버 로그인 정보(저장됨·꺼짐)',
+    slug: 'x-settings-cookie-saved-off',
+    ref: 'DF-56',
+    scenario: () => ({ settings: { naverCookiesSaved: true, useNaverCookies: false } }),
+    drive: async (app) => {
+      await openSettings(app);
+      await app.page.locator('summary', { hasText: t('dialog.legacy.item.cookies') }).click();
+    },
+    ready: (p) => p.getByRole('switch', { name: t('settings.cookie.use') }),
   },
   // ── DF-X12·DC-24(설정 불러오는 중 자리 표시 = 컨트롤 자리·높이, OS 모르는 동안 OS 전용 행 없음) ──
   // OS(app_info)와 설정(get_settings)을 둘 다 붙든 채 설정을 열고, OS만 먼저 놓아 Windows로 정한 뒤 자리 표시를 본다.
@@ -978,6 +1002,116 @@ export const EXTRA_SCENES: VScene[] = [
   cardScene('x-home-legacy-card', '홈 가져오기 알림 + 불러온 카드(알림은 카드 아래)', 'DC-71 T71.1·T71.7', R, {
     info: { legacyCandidate: { dir: '/e2e/legacy', recentCount: 3, hasCookies: true, cookiesOff: false } },
   }),
+  // ── f5 F5-M2(DC-F5.1·F5.2·F5.7, 사양 features.md §8.3 settings-ask-folder·card-ask-stopped) ──
+  {
+    id: '설정(받을 때마다 저장 폴더 묻기 켬)',
+    slug: 'x-settings-ask-folder',
+    ref: 'DC-F5.7',
+    scenario: () => ({ auth: SIGNED_IN, settings: { askDownloadFolder: true } }),
+    // 스위치에 키보드 포커스(포커스 링, F5-M2 리뷰 D2): 앞 칸에서 Tab으로 들어온다
+    drive: async (app, env) => {
+      await openSettings(app);
+      const sw = app.page.getByRole('switch', { name: t('settings.askFolder') });
+      await sw.focus();
+      await app.page.keyboard.press('Shift+Tab');
+      await app.page.keyboard.press('Tab');
+    },
+    ready: (p) => p.getByRole('switch', { name: t('settings.askFolder') }),
+  },
+  // 묻기로 다른 폴더를 골랐는데 그 폴더에 같은 이름 파일이 있다 → 등록하지 않고 멈춘 카드(충돌 안내 + "이번 한 건만" caption)
+  {
+    id: '카드(묻기 뒤 멈춤: 다른 폴더에 같은 이름 파일)',
+    slug: 'x-card-ask-stopped',
+    ref: 'DC-F5.1·F5.2',
+    scenario: () => ({
+      auth: SIGNED_IN,
+      resolve: { [R.url]: R },
+      settings: { askDownloadFolder: true },
+      pickFolder: ASK_FOLDER,
+      outputs: { [`${ASK_FOLDER}/${R.suggestedFileName}`]: { exists: true, freeFileName: `${R.suggestedFileName} (1)` } },
+    }),
+    // Mod+Enter(키보드)로 받는다: 멈춘 뒤 [받기]로 돌아온 포커스의 링이 보인다(DC-F5.6, F5-M2 리뷰 D2)
+    drive: async (app, env) => {
+      await submitCardByKey(app, env, R.url);
+      await env.tick?.(CHECK_DEBOUNCE_MS + 50);
+    },
+    ready: (p) => p.getByText(t('card.askFolder.once'), { exact: true }),
+  },
+  // 폴더 창이 열린 동안(돌아오지 않음): [받기] 스피너·aria-busy, 카드 폴더·이름 칸 꺼짐(F5-M2 리뷰 D2)
+  {
+    id: '카드(묻기 창이 열린 동안)',
+    slug: 'x-card-asking',
+    ref: 'DC-F5.6',
+    scenario: () => ({ auth: SIGNED_IN, resolve: { [R.url]: R }, settings: { askDownloadFolder: true }, pickFolderPending: true }),
+    drive: async (app, env) => {
+      await submitCardByKey(app, env, R.url);
+    },
+    ready: (p) => p.locator('button[aria-busy="true"]', { hasText: t('card.download') }),
+  },
+  // 묻기로 고른 폴더의 재검사가 실패: 카드가 그 폴더를 들고 오류 알림을 보인다(patterns.md §6.5 표 마지막 행, F5-M2 리뷰 D2)
+  {
+    id: '카드(묻기 뒤 새 폴더 재검사 실패)',
+    slug: 'x-card-ask-check-failed',
+    ref: 'DC-F5.1',
+    scenario: () => ({
+      auth: SIGNED_IN,
+      resolve: { [R.url]: R },
+      settings: { askDownloadFolder: true },
+      pickFolder: ASK_FOLDER,
+      outputErrors: { [`${ASK_FOLDER}/${R.suggestedFileName}`]: appError('io') },
+    }),
+    drive: async (app, env) => {
+      await submitCardByKey(app, env, R.url);
+      await env.tick?.(CHECK_DEBOUNCE_MS + 50);
+    },
+    ready: (p) => p.getByText(ASK_FOLDER, { exact: true }),
+  },
+  // 기본 폴더에서는 목록에 있어 막혔지만 묻기가 켜져 [받기]가 열린 카드(다른 폴더로 이번 한 건만, F5-M2 리뷰 D1)
+  {
+    id: '카드(묻기 켬: 목록에 있음 막힘을 묻기로 넘음)',
+    slug: 'x-card-ask-dup',
+    ref: 'DC-F5.1',
+    scenario: () => ({ ...DUP, auth: SIGNED_IN, resolve: { [R.url]: R }, settings: { askDownloadFolder: true } }),
+    drive: async (app, env) => {
+      await loadCard(app, R.url);
+      await env.tick?.(CHECK_DEBOUNCE_MS + 50);
+    },
+    ready: (p) => p.locator('#conflict-in-queue'),
+  },
+  // f7 F7-M3 카드 인라인 예약 펼침(features.md §8.3 card-schedule-open, AC-F7-17): 키보드로 펼쳐 시 칸에 포커스가 있는 자리.
+  // 점검 one-line/wrap·layout/select-arrow·sticky/*(펼침 행이 바닥 줄 밑에 가리지 않는가)
+  {
+    id: '카드(예약 펼침)',
+    slug: 'x-card-schedule-open',
+    ref: 'DC-F7.11',
+    scenario: () => ({ auth: SIGNED_IN, resolve: { [R.url]: R } }),
+    drive: async (app, env) => {
+      await loadCard(app, R.url);
+      await env.tick?.(CHECK_DEBOUNCE_MS + 50);
+      const open = btn(app.page, t('card.schedule'));
+      await open.and(app.page.locator(':not([aria-disabled="true"])')).waitFor();
+      await focusLikeKeyboard(open);
+      await app.page.keyboard.press('Enter');
+    },
+    ready: (p) => p.getByRole('group', { name: t('schedule.group') }).getByRole('combobox', { name: t('schedule.hour') }),
+  },
+  // 막힌 카드의 [다운로드 예약](DC-34: 막힌 바닥 줄 단추 모두가 이유 한 줄을 가리킨다)은 x-card-dup-job(같은 막힘)이 sticky/reason-hidden으로 함께 본다
+  // f7 예약 행·지난 예약 행(features.md §8.3 jobs-scheduled, AC-F7-17): axe·clip/ellipsis-reason
+  {
+    id: '목록(예약 행·지난 예약 행)',
+    slug: 'x-jobs-scheduled',
+    ref: 'DC-F7.1·F7.7',
+    scenario: (_e, now) => ({
+      auth: SIGNED_IN,
+      jobs: [
+        job(1, { title: '예약한 영상 하나', status: 'queued', scheduledAt: now + 3 * 3600 }),
+        job(2, { title: LONG_TITLE, status: 'queued', scheduledAt: now + 20 * 3600 }),
+        job(3, { title: '기다리는 영상', status: 'queued' }),
+        job(4, { title: '예약을 놓친 영상', status: 'paused', scheduledAt: now - 2 * 3600 }),
+      ],
+    }),
+    ready: (p) => p.getByText(t('job.scheduleMissed.body'), { exact: true }),
+  },
 ];
 
 /** 대화상자(aria-modal)를 글자로 찾는다: role(dialog·alertdialog)과 무관하게 같은 장면이 고치기 전후에 준비된다 */

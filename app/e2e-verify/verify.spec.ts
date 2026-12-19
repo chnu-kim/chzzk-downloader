@@ -22,13 +22,19 @@ import { focusLogInit, listTabStops, walkFocus } from './focus-walk';
 import { forcedStateChecks } from './forced-states';
 import { installHelpers, type Finding, type StaticResult } from './page-checks';
 import { installHook } from './ipc-hook';
-import { clampFree, installHelpers2, loadShift, shiftSlot, slotSnap, type Static2Result } from './layout-checks';
-import { applyAllow, CLAMP_FREE, DUP_VISIBLE, EMPTY_B_SCENES, HEADING_ORDER_SCENES, ONE_LINE, REGIONS, TARGETS } from './rules';
-import { emptyKind, progressStripes, restoreScroll, saveScroll, titleMenu } from './pixel-checks';
+import { clampFree, installHelpers2, loadShift, shiftSlot, slotSnap, type SettingsShape, type Static2Result } from './layout-checks';
+import { applyAllow, CLAMP_FREE, COOKIE_PROBE_SCENES, DUP_VISIBLE, EMPTY_B_SCENES, HEADING_ORDER_SCENES, ONE_LINE, REGIONS, TARGETS } from './rules';
+import { cookieProbe, emptyKind, progressStripes, restoreScroll, saveScroll, titleMenu } from './pixel-checks';
 import { EXTRA_SCENES, type VScene } from './scenes-extra';
 import { FLOWS } from './flows';
 
 const require = createRequire(import.meta.url);
+/** 설정 구조 점검의 기대값(UI 개편 DC-74 절 순서, 쿠키 펼침 행은 계정 절의 마지막 행) */
+const SETTINGS_SHAPE: SettingsShape = {
+  order: [t('settings.storage'), t('card.download'), t('settings.view'), t('settings.account'), t('settings.legacy.title'), t('settings.about.title')],
+  cookie: t('dialog.legacy.item.cookies'),
+  account: t('settings.account'),
+};
 const AXE = require.resolve('axe-core/axe.min.js');
 // verify.config.ts가 VERIFY_OUT 없이는 시작하지 않는다
 const OUT = process.env.VERIFY_OUT as string;
@@ -212,7 +218,7 @@ for (const screen of ALL) {
     // 2) 정적 + 2차 점검(겹침·고정 줄·토스트·잘림·글자 여백·비텍스트 대비·상태 구별) + axe
     for (const f of st.findings) add(f, 'base');
     await page.evaluate(installHelpers2);
-    const st2: Static2Result = await page.evaluate(([targets, regions, dupVisible]) => window.__vf2.run({ targets, regions, dupVisible }), [TARGETS, REGIONS, DUP_VISIBLE] as const);
+    const st2: Static2Result = await page.evaluate(([targets, regions, dupVisible, settings]) => window.__vf2.run({ targets, regions, dupVisible, settings }), [TARGETS, REGIONS, DUP_VISIBLE, SETTINGS_SHAPE] as const);
     for (const [k, v] of Object.entries(st2.examined)) examined[k] = v;
     for (const f of st2.findings) add(f, 'base');
     notes.push(...st2.notes);
@@ -262,6 +268,12 @@ for (const screen of ALL) {
       const ek = await emptyKind(page);
       examined['empty-kind'] = 1;
       if (ek) add(ek, 'base');
+    }
+    // 쿠키 펼침 행 탐침(UI 개편 DC-79 T79.1): 상태 글 자리·개수, 스위치 옆 글자, 입력칸 폭
+    if (COOKIE_PROBE_SCENES.includes(screen.slug) && driven) {
+      const cp = await cookieProbe(page, { label: t('dialog.legacy.item.cookies'), saved: t('settings.cookie.saved'), notSaved: t('settings.cookie.notSaved') });
+      examined['cookie-probe'] = cp.examined;
+      for (const f of cp.findings) add(f, 'base');
     }
     try {
       for (const f of await runAxe(page, HEADING_ORDER_SCENES.includes(screen.slug) ? ['heading-order'] : [])) add(f, 'base');
@@ -347,7 +359,7 @@ for (const screen of ALL) {
         // 토스트 전과 같은 발견(점검·종류·선택자)은 다시 세지 않는다
         const key = (f: Finding) => `${f.check}|${f.kind}|${f.selector}`;
         const known = new Set(findings.map(key));
-        const t3: Static2Result = await page.evaluate(([targets, regions, dupVisible]) => window.__vf2.run({ targets, regions, dupVisible }), [TARGETS, REGIONS, DUP_VISIBLE] as const);
+        const t3: Static2Result = await page.evaluate(([targets, regions, dupVisible, settings]) => window.__vf2.run({ targets, regions, dupVisible, settings }), [TARGETS, REGIONS, DUP_VISIBLE, SETTINGS_SHAPE] as const);
         for (const f of [...t2.findings, ...t3.findings]) if (!known.has(key(f))) add(f, 'toast');
         if (findings.slice(before).some((f) => !f.allowed)) {
           const p = await shot(page, join(OUT, 'png', `${tag}__toast.png`));

@@ -1049,6 +1049,48 @@ fn open_commands_are_known_commands() {
     }
 }
 
+/// 예약 받기(f7 DC-F7.1·F7.4·F7.5·F7.14, AC-F7-04·05·16): enqueue의 `scheduledAt`이 작업 DTO에 실리고 시각 전에는 시작하지
+/// 않는다. [지금 받기](`start_scheduled_now`)는 예약을 지우고 곧바로 시작한다. 예약 없는 작업·늦게 온 두 번째 호출은 아무것도
+/// 하지 않고, 없는 작업은 jobNotFound다. 로그인 gate 뒤라 로그아웃 상태에서는 notLoggedIn이다(위 gate 수 41)
+#[test]
+fn start_scheduled_now_starts_a_scheduled_job() {
+    let f = fixture();
+    let far = chzzk_shell::jobs::now_secs() + 3 * 3600;
+    let mut body = enqueue_body(1, "720p", None);
+    body["req"]["scheduledAt"] = json!(far);
+    let job = invoke(&f.main, "enqueue", body).unwrap();
+    assert_eq!(job["status"], json!("queued"));
+    assert_eq!(job["scheduledAt"], json!(far));
+    let id = job["id"].clone();
+    // 예약 없는 enqueue는 scheduledAt이 null이고 바로 시작한다(다른 영상)
+    let mut body2 = enqueue_body(2, "720p", None);
+    body2["req"]["fileName"] = json!("제목 2");
+    let plain = invoke(&f.main, "enqueue", body2).unwrap();
+    assert_eq!(plain["scheduledAt"], Value::Null);
+    assert_eq!(plain["status"], json!("running"));
+    // 예약 없는 작업에는 아무것도 하지 않는다
+    invoke(&f.main, "start_scheduled_now", json!({ "id": plain["id"] })).unwrap();
+    assert_eq!(
+        invoke(&f.main, "start_scheduled_now", json!({ "id": id })).unwrap(),
+        Value::Null
+    );
+    let list = invoke(&f.main, "list_jobs", json!({})).unwrap();
+    let row = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|j| j["id"] == id)
+        .unwrap()
+        .clone();
+    assert_eq!(row["status"], json!("running"));
+    assert_eq!(row["scheduledAt"], Value::Null);
+    // 두 번째 호출(늦게 그려진 단추)은 아무것도 하지 않는다
+    invoke(&f.main, "start_scheduled_now", json!({ "id": id })).unwrap();
+    let e = invoke(&f.main, "start_scheduled_now", json!({ "id": 999 })).unwrap_err();
+    assert_eq!(e["code"], json!("jobNotFound"));
+    stop_all(f.app.handle());
+}
+
 /// 현지 오프셋(f7 DC-F7.10·F7.14, AC-F7-16): 로그인 전에도 부르고(허용 목록), 정수 분만 받으며, 범위 밖은 invalidInput이다.
 #[test]
 fn set_local_offset_is_open_and_checks_its_argument() {
@@ -1089,7 +1131,7 @@ fn gated_commands_reject_before_sign_in() {
         let e = invoke(&f.main, name, json!({})).unwrap_err();
         assert_eq!(e, want, "{name}");
     }
-    assert_eq!(n, 37); // 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)·크래시 보고 결정(f2)·B6 확인(f1)·예전 설정 [나중에]·같은 이름 파일 열기(UI 개편 M18)도 허용 목록 밖이다
+    assert_eq!(n, 43); // 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)·크래시 보고 결정(f2)·B6 확인(f1)·끝난 뒤 동작 다섯(f6, 작업 command와 같은 gate)·예약 [지금 받기](f7 DC-F7.14)·예전 설정 [나중에]·같은 이름 파일 열기(UI 개편 M18)도 허용 목록 밖이다
 }
 
 /// 앱 상태가 없을 때(시작 실패, worker.md 구현 중 변경 55): 허용 목록 밖은 처리기 전에 notLoggedIn(fail closed)
@@ -1115,7 +1157,7 @@ fn gate_without_app_state_fails_closed() {
         n += 1;
         assert_eq!(invoke(&main, name, json!({})).unwrap_err(), want, "{name}");
     }
-    assert_eq!(n, 37); // 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)·크래시 보고 결정(f2)·B6 확인(f1)·예전 설정 [나중에]·같은 이름 파일 열기(UI 개편 M18)도 허용 목록 밖이다
+    assert_eq!(n, 43); // 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)·크래시 보고 결정(f2)·B6 확인(f1)·끝난 뒤 동작 다섯(f6, 작업 command와 같은 gate)·예약 [지금 받기](f7 DC-F7.14)·예전 설정 [나중에]·같은 이름 파일 열기(UI 개편 M18)도 허용 목록 밖이다
     // 허용 목록은 게이트를 지나 처리기로 간다(상태가 없어 처리기 쪽 오류일 수는 있어도 notLoggedIn은 아니다)
     for name in ["app_info", "auth_status", "list_jobs"] {
         if let Err(e) = invoke(&main, name, json!({})) {
@@ -2325,4 +2367,651 @@ fn crash_notice_and_acknowledge() {
             ..rec
         }
     );
+}
+
+// ---------------------------------------------------------------------------
+// 모두 받은 뒤 동작(UI 개편 F6-M3): AC-F6-04(1Hz 틱 발동 1회)·05(command·재시작 뒤 기본값·설정 키 0)·
+// 06(열림 확인 없음·가려짐 → 실행 0)·09(종료 처리 순서·실패 분기·D1 0·네트워크 0)
+// ---------------------------------------------------------------------------
+
+mod after_action_ipc {
+    use super::*;
+    use chzzk_app_lib::after_action::{
+        AFTER_ACTION, AfterActionHost, AfterActionState, execute, tick_with,
+    };
+    use chzzk_shell::JobId;
+    use chzzk_shell::after_action::{AfterAction, AfterActionEvent, ClockRead, JobView};
+    use chzzk_shell::crash::{CrashRun, CrashStore, ExitState};
+    use chzzk_shell::dto::JobStatus;
+    use chzzk_shell::notify::{NOTIFY_AFTER_DONE_SHUTDOWN_TITLE, NOTIFY_AFTER_DONE_SLEEP_TITLE};
+    use chzzk_shell::power_action::{
+        NoopAction, PowerAction, PowerActionError, PowerCapabilities, PowerOp, UnavailableAction,
+        UnavailableReason,
+    };
+
+    /// 창·알림·종료 호출을 적는 가짜(포커스는 정해 둔 값). `gains_focus`면 실제 OS처럼 `bring_forward` 뒤 포커스가
+    /// 생긴다. `pause`가 있으면 `bring_forward` 안에서 들어왔다고 알리고 풀어 줄 때까지 멈춘다(이벤트 순서 시험)
+    #[derive(Default)]
+    struct Host {
+        calls: Mutex<Vec<String>>,
+        focused: Option<bool>,
+        gains_focus: bool,
+        brought: std::sync::atomic::AtomicBool,
+        #[allow(clippy::type_complexity)]
+        pause: Mutex<Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>>,
+    }
+
+    impl Host {
+        fn calls(&self) -> Vec<String> {
+            self.calls.lock().unwrap().clone()
+        }
+        fn count(&self, what: &str) -> usize {
+            self.calls().iter().filter(|c| c.as_str() == what).count()
+        }
+    }
+
+    impl AfterActionHost for Host {
+        fn bring_forward(&self) {
+            self.calls.lock().unwrap().push("bring_forward".into());
+            self.brought
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+            let pause = self.pause.lock().unwrap().take();
+            if let Some((entered, release)) = pause {
+                entered.send(()).unwrap();
+                release.recv().unwrap();
+            }
+        }
+        fn release_on_top(&self) {
+            self.calls.lock().unwrap().push("release_on_top".into());
+        }
+        fn window_focus(&self) -> (bool, Option<bool>) {
+            if self.gains_focus && self.brought.load(std::sync::atomic::Ordering::SeqCst) {
+                return (true, Some(true));
+            }
+            (true, self.focused)
+        }
+        fn notify(&self, title: &'static str) {
+            self.calls.lock().unwrap().push(format!("notify:{title}"));
+        }
+        fn exit(&self) {
+            self.calls.lock().unwrap().push("exit".into());
+        }
+    }
+
+    /// 요청 순간의 앱 상태를 함께 적는 가짜 전원
+    struct Power {
+        result: Result<(), PowerActionError>,
+        data: std::path::PathBuf,
+        seen: Mutex<Vec<String>>,
+        status: Mutex<Option<AppHandle<MockRuntime>>>,
+    }
+
+    impl Power {
+        fn record(&self, op: &str) -> Result<(), PowerActionError> {
+            let marker = CrashStore::new(&self.data).marker().map(|m| m.state);
+            let keep = self
+                .status
+                .lock()
+                .unwrap()
+                .as_ref()
+                .map(|h| h.state::<StatusState>().keep_awake_active());
+            self.seen
+                .lock()
+                .unwrap()
+                .push(format!("{op} marker={marker:?} keep_awake={keep:?}"));
+            self.result.clone()
+        }
+    }
+
+    impl PowerAction for Power {
+        fn capabilities(&self) -> PowerCapabilities {
+            PowerCapabilities::ALL_AVAILABLE
+        }
+        fn sleep(&self) -> Result<(), PowerActionError> {
+            self.record("sleep")
+        }
+        fn shut_down(&self) -> Result<(), PowerActionError> {
+            self.record("shut_down")
+        }
+    }
+
+    fn view(id: u64, status: JobStatus) -> JobView {
+        JobView {
+            id: JobId(id),
+            status,
+            chat: None,
+        }
+    }
+
+    fn after(c: ClockRead, secs: u64) -> ClockRead {
+        ClockRead {
+            wall: c.wall + Duration::from_secs(secs),
+            mono: c.mono + Duration::from_secs(secs),
+        }
+    }
+
+    /// `after-action` 이벤트 값을 모은다
+    fn events(h: &AppHandle<MockRuntime>) -> Arc<Mutex<Vec<Value>>> {
+        let got = Arc::new(Mutex::new(Vec::new()));
+        let seen = got.clone();
+        h.listen_any(AFTER_ACTION, move |e| {
+            seen.lock()
+                .unwrap()
+                .push(serde_json::from_str(e.payload()).unwrap());
+        });
+        got
+    }
+
+    fn manage(f: &Fixture, power: Arc<dyn PowerAction>, host: Arc<Host>) -> AfterActionState {
+        let st = AfterActionState::new(power, host);
+        assert!(f.app.manage(st.clone()));
+        st
+    }
+
+    /// 선택을 켜고(받는 중 하나) 그 작업이 끝나는 틱까지 간다: `Prepare` 하나
+    fn fire(f: &Fixture, st: &AfterActionState, choice: AfterAction, t0: ClockRead) {
+        let running = [view(1, JobStatus::Running)];
+        st.with_machine(|m| m.set_choice(choice, PowerCapabilities::ALL_AVAILABLE, &running))
+            .unwrap();
+        let h = f.app.handle();
+        assert!(tick_with(h, &running, t0).is_empty());
+        let evs = tick_with(h, &[view(1, JobStatus::Completed)], after(t0, 1));
+        assert!(
+            matches!(evs.as_slice(), [AfterActionEvent::Prepare(_)]),
+            "{evs:?}"
+        );
+    }
+
+    /// AC-F6-05: command 다섯이 camelCase로 답하고, 선택은 저장하지 않으며(새 상태 = 아무것도 안 함) 설정 키가 늘지 않는다.
+    /// 고를 수 없는 항목은 invalidInput
+    #[test]
+    fn commands_answer_and_nothing_is_saved() {
+        let f = fixture();
+        let before = invoke(&f.main, "get_settings", json!({})).unwrap();
+        let host = Arc::new(Host::default());
+        manage(&f, Arc::new(NoopAction), host.clone());
+        let got = events(f.app.handle());
+
+        let s = invoke(&f.main, "after_action_state", json!({})).unwrap();
+        assert_eq!(
+            s,
+            json!({"choice":"nothing","sleep":"available","shutDown":"available",
+                   "countdown":{"phase":"idle"},"closed":null,"failed":null})
+        );
+        let s = invoke(&f.main, "set_after_action", json!({"choice":"shutDown"})).unwrap();
+        assert_eq!(s["choice"], json!("shutDown"));
+        assert_eq!(
+            got.lock().unwrap().last().unwrap()["choice"],
+            json!("shutDown")
+        );
+        let s = invoke(&f.main, "set_after_action", json!({"choice":"sleep"})).unwrap();
+        assert_eq!(s["choice"], json!("sleep"));
+        // 카운트다운이 없으면 연장·취소·보임은 아무것도 바꾸지 않는다
+        for (cmd, body) in [
+            ("extend_countdown", json!({})),
+            ("cancel_countdown", json!({})),
+            ("countdown_visible", json!({"visible": true})),
+        ] {
+            invoke(&f.main, cmd, body).unwrap();
+        }
+        let s = invoke(&f.main, "after_action_state", json!({})).unwrap();
+        assert_eq!(s["choice"], json!("sleep"));
+        assert_eq!(s["countdown"], json!({"phase":"idle"}));
+        // 설정 스냅샷: 키 집합이 그대로(선택을 저장하지 않는다, DC-F6.3)
+        let after_set = invoke(&f.main, "get_settings", json!({})).unwrap();
+        let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+        assert_eq!(keys(&before), keys(&after_set));
+        assert_eq!(before, after_set);
+        // 재시작 = 새 상태: 기본값
+        let fresh = AfterActionState::new(Arc::new(NoopAction), host);
+        assert_eq!(
+            fresh.snapshot().choice,
+            chzzk_shell::dto::AfterActionChoice::Nothing
+        );
+
+        // 고를 수 없는 OS(macOS 실측 전): 켜기 거부, 상태에 이유 갈래
+        let f = fixture();
+        manage(
+            &f,
+            Arc::new(UnavailableAction(UnavailableReason::NotVerified)),
+            Arc::new(Host::default()),
+        );
+        let s = invoke(&f.main, "after_action_state", json!({})).unwrap();
+        assert_eq!(s["sleep"], json!("notVerified"));
+        assert_eq!(s["shutDown"], json!("notVerified"));
+        for c in ["sleep", "shutDown"] {
+            let e = invoke(&f.main, "set_after_action", json!({ "choice": c })).unwrap_err();
+            assert_eq!(e["code"], json!("invalidInput"), "{c}");
+        }
+        let s = invoke(&f.main, "set_after_action", json!({"choice":"nothing"})).unwrap();
+        assert_eq!(s["choice"], json!("nothing"));
+    }
+
+    /// AC-F6-04: 1Hz 틱을 계속 돌려도 발동(창 앞으로·OS 알림·준비)은 한 번이다. 창이 비활성이면 경고 OS 알림 1회
+    /// (알림 종류를 모두 꺼도, DC-F4.7)
+    #[test]
+    fn one_hz_ticks_fire_once() {
+        let f = fixture();
+        invoke(
+            &f.main,
+            "update_settings",
+            json!({"patch": {"notifyCompleted": false, "notifyProblems": false}}),
+        )
+        .unwrap();
+        let host = Arc::new(Host {
+            focused: Some(false),
+            ..Host::default()
+        });
+        let st = manage(&f, Arc::new(NoopAction), host.clone());
+        let got = events(f.app.handle());
+        let t0 = ClockRead::now();
+        fire(&f, &st, AfterAction::ShutDown, t0);
+        let done = [view(1, JobStatus::Completed)];
+        for k in 2..20 {
+            let evs = tick_with(f.app.handle(), &done, after(t0, k));
+            assert!(evs.is_empty(), "{k}: {evs:?}");
+        }
+        assert_eq!(host.count("bring_forward"), 1);
+        assert_eq!(
+            host.count(&format!("notify:{NOTIFY_AFTER_DONE_SHUTDOWN_TITLE}")),
+            1
+        );
+        let pending = got
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|v| v["countdown"]["phase"] == json!("pending"))
+            .count();
+        assert!(pending >= 1);
+        assert_eq!(
+            st.snapshot().countdown,
+            chzzk_shell::dto::CountdownDto::Pending {
+                op: chzzk_shell::dto::PowerOpDto::ShutDown
+            }
+        );
+
+        // 창에 포커스가 있으면 OS 알림 없음(앱 안 D9만)
+        let f = fixture();
+        let host = Arc::new(Host {
+            focused: Some(true),
+            ..Host::default()
+        });
+        let st = manage(&f, Arc::new(NoopAction), host.clone());
+        fire(&f, &st, AfterAction::Sleep, ClockRead::now());
+        assert_eq!(host.count("bring_forward"), 1);
+        assert!(!host.calls().iter().any(|c| c.starts_with("notify:")));
+        let _ = NOTIFY_AFTER_DONE_SLEEP_TITLE;
+    }
+
+    /// F6-M3 리뷰 D1: 로그인이 풀리면(로그인 화면은 D9를 그리지 않고 D9 command는 gate에 막힌다) 보이던 카운트다운을
+    /// 닫고(cancelled·항상 위 풀기·선택 아무것도 안 함) 몇 분이 지나도 실행·exit 0. 대기 중 선택도 되돌려 로그인 화면
+    /// 뒤에서 발동(창 앞으로)하지 않는다. 상태 전달이 부르는 `on_signed_out`도 같은 처리다
+    #[test]
+    fn signed_out_closes_countdown_and_never_executes() {
+        let worker = worker_server(None);
+        let f = fixture_auth(&worker);
+        // gate가 실제로 막는다(로그인 화면에서는 [취소]·보임 보고를 보낼 수 없다)
+        assert_eq!(
+            invoke(&f.main, "cancel_countdown", json!({})).unwrap_err()["code"],
+            json!("notLoggedIn")
+        );
+        let host = Arc::new(Host::default());
+        let st = manage(&f, Arc::new(NoopAction), host.clone());
+        let got = events(f.app.handle());
+        let h = f.app.handle().clone();
+        // 로그인 중에 발동해 D9가 보이며 세던 상태(로그인 화면에서는 만들 수 없으므로 기계를 직접 움직인다)
+        let t0 = ClockRead::now();
+        st.with_machine(|m| {
+            m.set_choice(
+                AfterAction::ShutDown,
+                PowerCapabilities::ALL_AVAILABLE,
+                &[view(1, JobStatus::Running)],
+            )
+            .unwrap();
+            assert!(m.observe(&[view(1, JobStatus::Completed)]).is_some());
+            assert_eq!(m.set_visible(true, t0), None);
+        });
+        let done = [view(1, JobStatus::Completed)];
+        assert_eq!(
+            tick_with(&h, &done, after(t0, 1)),
+            [AfterActionEvent::Closed(
+                chzzk_shell::after_action::CloseReason::Cancelled
+            )]
+        );
+        for k in 2..=120 {
+            assert!(tick_with(&h, &done, after(t0, k)).is_empty(), "{k}");
+        }
+        assert_eq!(host.count("exit"), 0);
+        assert_eq!(host.count("release_on_top"), 1);
+        assert_eq!(
+            st.snapshot().choice,
+            chzzk_shell::dto::AfterActionChoice::Nothing
+        );
+        assert_eq!(
+            got.lock().unwrap().last().unwrap()["closed"],
+            json!("cancelled")
+        );
+
+        // 대기 중(발동 전)에 로그인이 풀림: 끝나도 발동하지 않는다(창이 로그인 화면 위에 항상 위로 남지 않는다)
+        st.with_machine(|m| {
+            m.set_choice(
+                AfterAction::Sleep,
+                PowerCapabilities::ALL_AVAILABLE,
+                &[view(2, JobStatus::Running)],
+            )
+        })
+        .unwrap();
+        let t1 = ClockRead::now();
+        assert!(tick_with(&h, &[view(2, JobStatus::Running)], t1).is_empty());
+        assert!(tick_with(&h, &[view(2, JobStatus::Completed)], after(t1, 1)).is_empty());
+        assert_eq!(host.count("bring_forward"), 0);
+        assert_eq!(
+            st.snapshot().choice,
+            chzzk_shell::dto::AfterActionChoice::Nothing
+        );
+
+        // 상태 전달 경로(로그인 gate가 없는 빌드에서도 부르면 닫는다)
+        let f = fixture();
+        let host = Arc::new(Host::default());
+        let st = manage(&f, Arc::new(NoopAction), host.clone());
+        fire(&f, &st, AfterAction::ShutDown, ClockRead::now());
+        invoke(&f.main, "countdown_visible", json!({"visible": true})).unwrap();
+        assert_eq!(
+            chzzk_app_lib::after_action::on_signed_out(f.app.handle()),
+            Some(AfterActionEvent::Closed(
+                chzzk_shell::after_action::CloseReason::Cancelled
+            ))
+        );
+        assert_eq!(host.count("release_on_top"), 1);
+        assert_eq!(
+            st.snapshot().countdown,
+            chzzk_shell::dto::CountdownDto::Idle
+        );
+    }
+
+    /// F6-M3 리뷰 D2: '창 비활성'은 발동 순간의 상태다. 창을 앞으로 가져오면 포커스가 생기는 OS여도(복원·표시가
+    /// 활성화) 발동 전에 비활성이었으면 경고 OS 알림이 나간다
+    #[test]
+    fn warning_uses_focus_before_bringing_forward() {
+        for op in [AfterAction::ShutDown, AfterAction::Sleep] {
+            let f = fixture();
+            let host = Arc::new(Host {
+                focused: Some(false),
+                gains_focus: true,
+                ..Host::default()
+            });
+            let st = manage(&f, Arc::new(NoopAction), host.clone());
+            fire(&f, &st, op, ClockRead::now());
+            assert_eq!(host.count("bring_forward"), 1);
+            let t = chzzk_shell::notify::after_done_title(op.op().unwrap());
+            assert_eq!(host.count(&format!("notify:{t}")), 1, "{op:?}");
+        }
+    }
+
+    /// F6-M3 리뷰 D3: 틱이 발동을 처리하는 동안(창을 앞으로 가져오는 중) [취소]가 먼저 닫힘을 보내도, 틱이 뒤늦게
+    /// 낡은 '준비' 상태를 보내지 않는다(이벤트 순서 = 상태가 바뀐 순서)
+    #[test]
+    fn stale_state_never_follows_closed_event() {
+        let f = fixture();
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let host = Arc::new(Host::default());
+        *host.pause.lock().unwrap() = Some((entered_tx, release_rx));
+        let st = manage(&f, Arc::new(NoopAction), host.clone());
+        let got = events(f.app.handle());
+        let running = [view(1, JobStatus::Running)];
+        st.with_machine(|m| {
+            m.set_choice(
+                AfterAction::ShutDown,
+                PowerCapabilities::ALL_AVAILABLE,
+                &running,
+            )
+        })
+        .unwrap();
+        let h = f.app.handle().clone();
+        let t0 = ClockRead::now();
+        assert!(tick_with(&h, &running, t0).is_empty());
+        let ticker = std::thread::spawn(move || {
+            tick_with(&h, &[view(1, JobStatus::Completed)], after(t0, 1))
+        });
+        entered_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("발동 처리 시작");
+        invoke(&f.main, "cancel_countdown", json!({})).unwrap();
+        release_tx.send(()).unwrap();
+        let evs = ticker.join().unwrap();
+        assert!(matches!(evs.as_slice(), [AfterActionEvent::Prepare(_)]));
+        let got = got.lock().unwrap().clone();
+        let closed_at = got
+            .iter()
+            .position(|v| v["closed"] == json!("cancelled"))
+            .expect("닫힘 이벤트");
+        for v in &got[closed_at..] {
+            assert_eq!(v["countdown"], json!({"phase":"idle"}), "{got:?}");
+        }
+    }
+
+    /// AC-F6-06: 프런트가 D9가 보인다고 알리기 전에는 몇 분이 지나도 실행 0. 보였다 가려지면(다른 모달 대기열) 실행 0.
+    /// 보이는 동안 30초를 세면 실행 → 종료 처리 → exit 1회. [취소]는 선택을 아무것도 안 함으로(C-f6 Esc·Enter 같은 길)
+    #[test]
+    fn countdown_counts_only_visible_time_through_commands() {
+        let f = fixture();
+        let host = Arc::new(Host::default());
+        let st = manage(&f, Arc::new(NoopAction), host.clone());
+        let h = f.app.handle().clone();
+        let done = [view(1, JobStatus::Completed)];
+        fire(&f, &st, AfterAction::ShutDown, ClockRead::now());
+        let t = ClockRead::now();
+        for k in 1..=600 {
+            assert!(tick_with(&h, &done, after(t, k)).is_empty(), "{k}");
+        }
+        // 보임: 29초까지 실행 0, 30초에 실행
+        invoke(&f.main, "countdown_visible", json!({"visible": true})).unwrap();
+        let t = ClockRead::now();
+        for k in 1..30 {
+            assert!(tick_with(&h, &done, after(t, k)).is_empty(), "{k}");
+        }
+        assert_eq!(
+            tick_with(&h, &done, after(t, 30)),
+            [AfterActionEvent::Execute(PowerOp::ShutDown)]
+        );
+        wait_until("끄기 뒤 exit", 5, || host.count("exit") == 1);
+        wait_until("선택 되돌림", 5, || {
+            st.snapshot().choice == chzzk_shell::dto::AfterActionChoice::Nothing
+        });
+
+        // 보였다 바로 가려짐(다른 모달 대기열): 이후 틱은 세지 않는다
+        let f = fixture();
+        let host = Arc::new(Host::default());
+        let st = manage(&f, Arc::new(NoopAction), host.clone());
+        let h = f.app.handle().clone();
+        fire(&f, &st, AfterAction::ShutDown, ClockRead::now());
+        invoke(&f.main, "countdown_visible", json!({"visible": true})).unwrap();
+        invoke(&f.main, "countdown_visible", json!({"visible": false})).unwrap();
+        let t = ClockRead::now();
+        for k in 1..=100 {
+            assert!(tick_with(&h, &done, after(t, k)).is_empty(), "{k}");
+        }
+        assert_eq!(host.count("exit"), 0);
+        assert!(matches!(
+            st.snapshot().countdown,
+            chzzk_shell::dto::CountdownDto::Counting {
+                visible: false,
+                remaining_secs: 30,
+                ..
+            }
+        ));
+
+        // [취소]: 닫힘 이벤트(cancelled)·선택 아무것도 안 함·항상 위 풀기
+        let f = fixture();
+        let host = Arc::new(Host::default());
+        let st = manage(&f, Arc::new(NoopAction), host.clone());
+        let got = events(f.app.handle());
+        fire(&f, &st, AfterAction::Sleep, ClockRead::now());
+        invoke(&f.main, "countdown_visible", json!({"visible": true})).unwrap();
+        invoke(&f.main, "cancel_countdown", json!({})).unwrap();
+        let last = got.lock().unwrap().last().unwrap().clone();
+        assert_eq!(last["closed"], json!("cancelled"));
+        assert_eq!(last["choice"], json!("nothing"));
+        assert_eq!(last["countdown"], json!({"phase":"idle"}));
+        assert_eq!(host.count("release_on_top"), 1);
+    }
+
+    fn crash_fixture() -> (Fixture, std::path::PathBuf) {
+        let f = fixture();
+        let data = f.dir.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        assert!(
+            f.app
+                .manage(CrashRun::begin(&data, chzzk_shell::jobs::now_secs()))
+        );
+        (f, data)
+    }
+
+    /// 잠자기 방지를 실제로 쥔 상태로 만든다(받는 중 + 설정 켬)
+    fn hold_keep_awake(h: &AppHandle<MockRuntime>) {
+        let s = h.state::<StatusState>();
+        s.step(&[fake_running_job()], false, true);
+        assert!(s.keep_awake_active());
+    }
+
+    fn fake_running_job() -> chzzk_shell::dto::JobDto {
+        chzzk_shell::dto::JobDto {
+            scheduled_at: None,
+            id: JobId(9),
+            url: "https://chzzk.naver.com/video/1".into(),
+            title: "제목".into(),
+            channel_name: "채널".into(),
+            channel_id: None,
+            kind: chzzk_shell::dto::ContentKindDto::Video,
+            playback_kind: chzzk_core::PlaybackKind::Progressive,
+            quality_label: "720p".into(),
+            audio_only: false,
+            output: "/v/제목.mp4".into(),
+            status: JobStatus::Running,
+            progress: None,
+            error: None,
+            partial_bytes: None,
+            partial_total_bytes: None,
+            final_bytes: None,
+            missing: false,
+            created_at: 0,
+            finished_at: None,
+            stopped_at: None,
+            range: None,
+            live_end: None,
+            chat: None,
+        }
+    }
+
+    /// AC-F6-09: 끄기 실행은 요청 순간에 표지가 `clean`이고 잠자기 방지가 놓였으며, 성공이면 exit 1회. D1(close-requested)
+    /// 0회, Worker 요청 0. 실패면 표지를 `running`으로 되돌리고 앱 유지(exit 0)·실패 이벤트·선택 아무것도 안 함
+    #[test]
+    fn shut_down_execution_order_failure_no_d1_no_network() {
+        let worker = worker_server(None);
+        for ok in [true, false] {
+            let (f, data) = crash_fixture();
+            let h = f.app.handle().clone();
+            hold_keep_awake(&h);
+            let host = Arc::new(Host::default());
+            let power = Arc::new(Power {
+                result: if ok {
+                    Ok(())
+                } else {
+                    Err(PowerActionError::Failed("요청: 코드 0x00000005".into()))
+                },
+                data: data.clone(),
+                seen: Mutex::new(Vec::new()),
+                status: Mutex::new(Some(h.clone())),
+            });
+            let st = manage(&f, power.clone(), host.clone());
+            let closes = close_requests(&h);
+            let got = events(&h);
+            let requests_before = tauri::async_runtime::block_on(worker.received_requests())
+                .unwrap_or_default()
+                .len();
+            fire(&f, &st, AfterAction::ShutDown, ClockRead::now());
+            st.with_machine(|m| {
+                let t = ClockRead::now();
+                m.set_visible(true, t);
+                for k in 1..30 {
+                    assert_eq!(m.tick(after(t, k)), None);
+                }
+                assert_eq!(
+                    m.tick(after(t, 30)),
+                    Some(AfterActionEvent::Execute(PowerOp::ShutDown))
+                );
+            });
+            execute(&h, &st, PowerOp::ShutDown);
+
+            assert_eq!(
+                power.seen.lock().unwrap().as_slice(),
+                ["shut_down marker=Some(Clean) keep_awake=Some(false)"]
+            );
+            let marker = CrashStore::new(&data).marker().unwrap().state;
+            if ok {
+                assert_eq!(marker, ExitState::Clean);
+                assert_eq!(host.count("exit"), 1);
+                assert_eq!(got.lock().unwrap().last().unwrap()["failed"], json!(null));
+            } else {
+                assert_eq!(marker, ExitState::Running, "실패면 표지를 되돌린다");
+                assert_eq!(host.count("exit"), 0, "앱 유지");
+                let last = got.lock().unwrap().last().unwrap().clone();
+                assert_eq!(last["failed"], json!("shutDown"));
+                assert_eq!(last["choice"], json!("nothing"));
+            }
+            assert_eq!(
+                st.snapshot().choice,
+                chzzk_shell::dto::AfterActionChoice::Nothing
+            );
+            assert!(closes.lock().unwrap().is_empty(), "D1 0회");
+            let requests_after = tauri::async_runtime::block_on(worker.received_requests())
+                .unwrap_or_default()
+                .len();
+            assert_eq!(requests_before, requests_after, "종료 경로 송신 0");
+        }
+    }
+
+    /// 절전 실행: 표지를 쓰지 않고(앱 계속) exit 0, 요청 순간 잠자기 방지가 놓여 있다(DC-F6.15 가드 해제 단언)
+    #[test]
+    fn sleep_execution_keeps_the_app_and_releases_keep_awake() {
+        let (f, data) = crash_fixture();
+        let h = f.app.handle().clone();
+        hold_keep_awake(&h);
+        let host = Arc::new(Host::default());
+        let power = Arc::new(Power {
+            result: Ok(()),
+            data: data.clone(),
+            seen: Mutex::new(Vec::new()),
+            status: Mutex::new(Some(h.clone())),
+        });
+        let st = manage(&f, power.clone(), host.clone());
+        fire(&f, &st, AfterAction::Sleep, ClockRead::now());
+        st.with_machine(|m| {
+            let t = ClockRead::now();
+            m.set_visible(true, t);
+            // 틱은 1초씩(한 번에 30초를 넘기면 잠에서 깸으로 본다)
+            for k in 1..30 {
+                assert_eq!(m.tick(after(t, k)), None);
+            }
+            assert_eq!(
+                m.tick(after(t, 30)),
+                Some(AfterActionEvent::Execute(PowerOp::Sleep))
+            );
+        });
+        execute(&h, &st, PowerOp::Sleep);
+        assert_eq!(
+            power.seen.lock().unwrap().as_slice(),
+            ["sleep marker=Some(Running) keep_awake=Some(false)"]
+        );
+        assert_eq!(host.count("exit"), 0);
+        assert_eq!(
+            CrashStore::new(&data).marker().unwrap().state,
+            ExitState::Running
+        );
+        assert_eq!(
+            st.snapshot().choice,
+            chzzk_shell::dto::AfterActionChoice::Nothing
+        );
+    }
 }

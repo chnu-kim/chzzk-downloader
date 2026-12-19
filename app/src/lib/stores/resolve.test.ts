@@ -185,6 +185,7 @@ describe('ResolveStore 카드 고른 값(DC-06 설정 왕복, MV1 ux-1)', () => 
     choices: { existing: 'overwrite' as const, partialFresh: false, partialOtherFresh: false },
     askPicked: null,
     askHeld: null,
+    deniedOwnership: null,
   });
 
   it('지금 카드 gen의 값만 돌려주고, 새로 불러오면(다음 gen) 앞 카드 값을 주지 않는다', async () => {

@@ -651,7 +651,7 @@ Worker: 없다(폼 라벨은 위, `web.md` §7.1).
 
 ### 2.28 Toolbar
 
-**해부**: 네이티브 타이틀바 아래 `--toolbar-h` 44 띠(`--bg`, 아래 1px `--separator`). 스크롤 영역 `.main` **밖**이라 층이 없다. 안쪽은 PageContainer와 같은 `.col`이라 왼쪽 글자 x·오른쪽 아이콘 상자 x가 열 안쪽 x와 같다(README D24). 왼쪽: `AppMark`? + 앱 이름(body 13 600 `--fg`) 또는 설정 화면의 [←](IconButton md, `.edge-start`) + 화면 제목(display 17 600, [←]와 `--gap-sibling`). 오른쪽: 계정 단추(ghost `Button`, 보이는 글 = 채널 이름 또는 '계정', 말줄임, ▾·팝업 없음, 누르면 설정 › 계정 절, ADR-0066) + [⚙](IconButton md `settings`, `.edge-end`; 설정 화면에서는 `aria-current="page"`로 남아 자리가 흔들리지 않는다, `A-FEAT-A3`·`A6`). 로그인 화면에서는 오른쪽이 비어 있다. 강제: `frontend`(화면별 구성 표), `design-gallery`(툴바 첫·끝 요소 상자 x = 열 안쪽 x ± 2px).
+**해부**: 네이티브 타이틀바 아래 `--toolbar-h` 44 띠(`--bg`, 아래 1px `--separator`). 위아래 링 자리 `--space-4` 안쪽 여백이 있어 단추가 큰 크기에서는 높이가 max(44, 단추 + 8 + 1)이다: 크게 45·터치 49·아주 크게 65(UI 개편 MV1, `app.md` 구현 중 변경 414 ②. 레인 B MG2와 같은 값). 스크롤 영역 `.main` **밖**이라 층이 없다. 안쪽은 PageContainer와 같은 `.col`이라 왼쪽 글자 x·오른쪽 아이콘 상자 x가 열 안쪽 x와 같다(README D24). 왼쪽: `AppMark`? + 앱 이름(body 13 600 `--fg`) 또는 설정 화면의 [←](IconButton md, `.edge-start`) + 화면 제목(display 17 600, [←]와 `--gap-sibling`). 오른쪽: 계정 단추(ghost `Button`, 보이는 글 = 채널 이름 또는 '계정', 말줄임, ▾·팝업 없음, 누르면 설정 › 계정 절, ADR-0066) + [⚙](IconButton md `settings`, `.edge-end`; 설정 화면에서는 `aria-current="page"`로 남아 자리가 흔들리지 않는다, `A-FEAT-A3`·`A6`). 로그인 화면에서는 오른쪽이 비어 있다. 강제: `frontend`(화면별 구성 표), `design-gallery`(툴바 첫·끝 요소 상자 x = 열 안쪽 x ± 2px).
 
 ### 2.29 WatchPanel (기능 컴포넌트)
 

@@ -2170,6 +2170,32 @@ describe('미리보기 줄(ResolveCard, preview.md PV14)', () => {
     },
   );
 
+  it.each(['notOwnContent', 'ownershipUnknown'] as const)(
+    '게이트 거부 %s로 막힌 카드는 설정 왕복(언마운트 → 같은 gen 다시 붙음) 뒤에도 막힌 채다(DC-06 카드 상태 유지, MV1 리뷰 D3)',
+    async (code) => {
+      vi.mocked(api.watchOpen).mockRejectedValue(appError(code));
+      const user = await openVod({ ownership: 'own' });
+      await downloadButton();
+      await user.click(screen.getByRole('button', { name: /영상 보기/ }));
+      await waitFor(() => expect(document.querySelector('.watch')).toBeNull());
+      const copy = errorCopy(appError(code), { place: 'resolve' });
+      expect(cardBody().getAllByText(copy.title)).toHaveLength(1);
+      // 설정으로 가며 홈이 언마운트된다(App.svelte 뷰 분기와 같은 일): 같은 gen의 카드가 다시 붙는다
+      cleanup();
+      expect(resolver.state.kind).toBe('ready');
+      render(InputPanel);
+      await screen.findByRole('heading', { name: '금요 노가리 방송 - 신작 게임 해보기' });
+      await tick();
+      // 불러올 때의 판정(own)으로 돌아가지 않는다: 소유권 알림·바닥 줄 이유·막힌 [받기]·꺼진 입력·미리보기 섹션 없음이 그대로
+      expect(cardBody().getAllByText(copy.title)).toHaveLength(1);
+      expect(document.querySelector('.watch')).toBeNull();
+      const btn = screen.getByRole('button', { name: downloadName() });
+      expectBlocked(btn);
+      expect(cardFooter().getByText(copy.title)).toHaveAttribute('id', FOOTER_REASON_ID);
+      for (const el of document.querySelectorAll<HTMLInputElement>('.card .fields input')) expect(el).toBeDisabled();
+    },
+  );
+
   it.each([
     ['notOwnContent', 'recheck'],
     ['ownershipUnknown', 'reresolve'],

@@ -1195,7 +1195,7 @@
     {/if}
 
     <div class="range" role="group" aria-label={t('range.label')}>
-      <FieldRow class="fieldrow-snug" label={t('range.label')}>
+      <FieldRow class="fieldrow-snug fieldrow-pair" label={t('range.label')}>
         {#snippet control()}
           <span class="groups">
             <!-- 시작 칸과 `~`는 한 묶음이라 좁은 폭에서도 떨어지지 않는다(PVU-5 V23) -->

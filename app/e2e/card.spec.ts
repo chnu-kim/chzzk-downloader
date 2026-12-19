@@ -176,7 +176,8 @@ test.describe('고정 줄(DC-34)', () => {
         for (let n = w.nextNode(); n; n = w.nextNode()) {
           if (!n.textContent?.trim() || bar.contains(n)) continue;
           rg.selectNodeContents(n);
-          if ([...rg.getClientRects()].some(crosses)) cut.push(n.textContent.trim().slice(0, 20));
+          // some(crosses)로 넘기면 둘째 인자(번호)가 오차 자리에 들어가 첫 사각형은 오차 0이 됐다(주석의 2px와 달랐다, MV1 수정에서 발견)
+          if ([...rg.getClientRects()].some((q) => crosses(q))) cut.push(n.textContent.trim().slice(0, 20));
         }
         for (const el of main.querySelectorAll('button, a[href], input, [role="radio"]')) if (!bar.contains(el) && crosses(el.getBoundingClientRect(), 0.5)) cut.push(el.outerHTML.slice(0, 40));
         const f = document.activeElement!.getBoundingClientRect();
@@ -456,8 +457,16 @@ test.describe('이름 칸(DC-41)', () => {
     });
   }
 
-  test('T41.8 320·아주 크게: 칸 내용 폭 ≥ 카드 내용 폭 50% 또는 동작이 칸 아래 줄', async ({ app }) => {
-    await openScene(app, 'card-rewind-default', { name: '320 아주 크게', vp: { width: 320, height: 231 }, scale: 'x-large' });
+  // MV1 캡처 리뷰 1-1: 보통 글자 320(창 높이 256)에서 값 칸(입력칸 + 확장자)으로 50%를 재 입력칸이 약 40%인 채 [원래 이름으로] 자리가 옆에 남았다.
+  // 입력칸 자체가 50% 이상이거나 동작이 아래 줄이어야 한다(DC-41-1 "이름 입력칸 내용 폭")
+  for (const c of [
+    { name: '320 아주 크게', vp: { width: 320, height: 231 }, scale: 'x-large' as const },
+    { name: '320', vp: { width: 320, height: 256 } },
+    { name: '420', vp: { width: 420, height: 520 } },
+    { name: '560', vp: { width: 560, height: 520 } },
+  ])
+  test(`T41.8 ${c.name}: 칸 내용 폭 ≥ 카드 내용 폭 50% 또는 동작이 칸 아래 줄`, async ({ app }) => {
+    await openScene(app, 'card-rewind-default', c);
     const r = await app.page.evaluate(() => {
       const input = document.querySelector<HTMLElement>('.fields input[type="text"], .fields input:not([type])')!;
       const row = input.closest('.fieldrow')!;
@@ -466,9 +475,12 @@ test.describe('이름 칸(DC-41)', () => {
       const cs = getComputedStyle(body);
       const content = body.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
       const ir = input.getBoundingClientRect();
-      return { ratio: ir.width / content, below: actions.top >= ir.bottom - 0.5 };
+      // 같은 줄이면 값 칸 내용(입력칸·확장자)이 동작 칸과 겹치지 않는다(입력칸만 50%를 맞추고 확장자가 숨긴 단추 자리로 넘친 것, MV1 수정 중 발견)
+      const tail = row.querySelector('.fieldrow-value')!.lastElementChild!.getBoundingClientRect();
+      return { ratio: ir.width / content, below: actions.top >= ir.bottom - 0.5, overlap: Math.max(ir.right, tail.right) - actions.left };
     });
     expect(r.ratio >= 0.5 || r.below).toBe(true);
+    if (!r.below) expect(r.overlap, '값 칸 내용이 동작 칸에 겹침').toBeLessThanOrEqual(0.5);
   });
 
   // 검증 v1 visual2-4·visual3-5: 아주 크게는 50% 밑일 때만 아래 줄로, 내려가면 줄 끝. 1366 아주 크게는 칸 옆이라 숨긴 단추 자리가 빈 줄을 만들지 않는다
@@ -526,10 +538,13 @@ test('카드 + 토스트: 아래 포커스 여백이 토스트 위끝 위까지 
 
 // 검증 v1 visual-1(decisions 개정 22): 업데이트 배너도 DC-60 ⑭ 높이 상한 B = 창 높이 − 툴바 아래끝 − control-h − edge. 넘치면 배너 자리가
 // 스크롤하고, 배너가 밀어낸 본문 포커스(주소 칸)는 창 안이다(2.4.11 offscreen-at-rest)
-for (const slug of ['x-update-downloading', 'x-update-downloading-bytes']) {
+// 업데이트 실패 배너(updateFailed)도 같은 상한이다(MV1 리뷰 D6): 실패 장면은 누른 단추에 포커스가 남으므로 주소 칸으로 옮겨 본문 포커스 갈래를 본다
+for (const slug of ['x-update-downloading', 'x-update-downloading-bytes', 'x-update-failed', 'x-update-untrusted']) {
   for (const c of [{ name: '320×231 아주 크게', vp: W320.vp, scale: 'x-large' as const }, W1366]) {
     test(`업데이트 배너 높이 상한·포커스 창 안(${slug}, ${c.name})`, async ({ app }) => {
       await openScene(app, slug, c);
+      if (slug === 'x-update-failed' || slug === 'x-update-untrusted') await app.page.locator('#url-input').focus();
+      await frames(app.page);
       await frames(app.page);
       const r = await app.page.evaluate(() => {
         const slot = document.querySelector<HTMLElement>('[data-banner-slot]')!;
@@ -557,4 +572,32 @@ for (const slug of ['x-update-downloading', 'x-update-downloading-bytes']) {
       expect(r.inView).toBe(true);
     });
   }
+}
+
+// MV1 리뷰 D6, app.md 351 ④ (나): 포커스가 배너 안(누른 [지금 업데이트]·[다시 시도]·[업데이트 확인])이면 상한을 두지 않는다. 상한 안 스크롤이면
+// 단추만 맞춰지고 같은 배너의 진행·실패 글(막힌 이유)이 칸 밖으로 잘렸다. 배너 칸은 max-height 없음·넘침 없음이고 포커스 단추는 창 안이다
+for (const slug of ['x-update-installing', 'x-update-failed', 'x-update-untrusted']) {
+  test(`업데이트 배너 안 포커스면 상한 없음(${slug}, 320×231 아주 크게)`, async ({ app }) => {
+    await openScene(app, slug, { name: '320×231 아주 크게', vp: W320.vp, scale: 'x-large' });
+    await frames(app.page);
+    await frames(app.page);
+    const r = await app.page.evaluate(() => {
+      const slot = document.querySelector<HTMLElement>('[data-banner-slot]')!;
+      const a = document.activeElement as HTMLElement;
+      const ar = a.getBoundingClientRect();
+      const bar = document.querySelector('.toolbar')!.getBoundingClientRect();
+      return {
+        inside: slot.contains(a) && a !== slot,
+        maxH: getComputedStyle(slot).maxHeight,
+        overflow: slot.hasAttribute('data-overflow'),
+        clipped: slot.scrollHeight > slot.clientHeight + 1,
+        inView: ar.top >= bar.bottom - 0.5 && ar.bottom <= innerHeight + 0.5,
+      };
+    });
+    expect(r.inside, '포커스가 배너 안').toBe(true);
+    expect(r.maxH).toBe('none');
+    expect(r.overflow).toBe(false);
+    expect(r.clipped, '배너 칸 안에서 잘린 내용').toBe(false);
+    expect(r.inView, '포커스 단추 창 안').toBe(true);
+  });
 }

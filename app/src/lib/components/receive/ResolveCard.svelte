@@ -90,7 +90,8 @@
    * 미리보기·구간 편집의 게이트 거부(notOwnContent·ownershipUnknown)로 알게 된 소유권(DC-39). 불러올 때의 판정보다 앞선다.
    * 카드는 불러올 때마다 새로 만들어져(부모 {#key}) 다음 영상으로 넘어가지 않는다
    */
-  let deniedOwnership: 'notOwn' | 'unknown' | null = $state(null);
+  // 설정 왕복 뒤 다시 붙는 같은 카드는 앞서 알게 된 거부를 이어받는다(DC-06, MV1 리뷰 D3: 막힌 카드가 왕복으로 풀리지 않게)
+  let deniedOwnership: 'notOwn' | 'unknown' | null = $state(untrack(() => resolver.draftFor(gen)?.deniedOwnership ?? null));
   const ownership = $derived(deniedOwnership ?? view.ownership);
   /** 소유권 알림 제목(바닥 줄 이유가 그대로 쓴다) */
   let ownershipTitle: string | null = $state(null);
@@ -294,6 +295,7 @@
       choices: { ...choices },
       askPicked,
       askHeld,
+      deniedOwnership,
     };
     untrack(() => resolver.saveDraft(gen, draft));
   });

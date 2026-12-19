@@ -36,7 +36,7 @@
   );
 </script>
 
-<FieldRow label={t('filename.label')} {help}>
+<FieldRow class="fieldrow-name" label={t('filename.label')} {help}>
   {#snippet control({ labelId, helpId })}
     <TextField labelledby={labelId} bind:value {disabled} aria-describedby={helpId} />
     <span class="ext">{ext}</span>

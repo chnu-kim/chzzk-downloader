@@ -34,6 +34,8 @@ export interface CardDraft {
   /** f5 묻기로 마지막에 고른 폴더·든 폴더 */
   askPicked: string | null;
   askHeld: string | null;
+  /** 미리보기·구간 편집 게이트 거부로 알게 된 소유권(DC-39). 왕복 뒤에도 막힌 카드가 풀리지 않게 함께 둔다(MV1 리뷰 D3) */
+  deniedOwnership: 'notOwn' | 'unknown' | null;
 }
 
 /** `ResolveStore.recheck`의 결과 */

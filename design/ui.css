@@ -1337,10 +1337,21 @@
   display: flex;
   flex-wrap: wrap;
   column-gap: var(--gap-sibling);
+  /* 라벨 아래는 --gap-label 6: 개정 23 ①의 --space-2이면 칸 포커스 링(굵기 2 + 간격 2 = 칸 위 4)이 라벨 글자 아랫부분에 겹쳤다(MV1 수정 캡처).
+     6이어도 라벨이 카드를 미는 양은 8 + 12 + 6 - 16 = 10으로 ③ ≤ 12 안이다(app.md 구현 중 변경 414 ①) */
   row-gap: var(--gap-label);
+  /* 라벨 위 8(decisions 개정 23 ②: 홈 첫 띠 위 여백 16을 두 단계 줄인 값): 줄 안쪽 여백이라 붙은 상태에서도 라벨이 머리 줄 경계선에
+     닿지 않는다(MV1 리뷰 D5). 열 위 여백(.col 16)은 바깥 여백 -16으로 되돌려 라벨 윗변이 열 위끝에서 8이다(라벨이 카드를 미는 양
+     = 8 + 라벨 줄 + 라벨 아래 - 16, 개정 23 ③ ≤ 12) */
+  margin-top: calc(-1 * var(--space-16));
+  padding-top: var(--space-8);
   padding-bottom: calc(var(--space-8) - 1px);
   border-bottom: 1px solid transparent;
   background: var(--bg);
+}
+/* 배너 아래: 배너 아래 바깥 여백 24와 겹쳐 라벨 윗변이 배너에서 24다(배너 ↔ 첫 내용 = 절 사이 간격, DC-64 ②) */
+.banner-slot + .home .urlbar {
+  margin-top: calc(-1 * var(--space-8));
 }
 /* 주소 줄 아래 경계선은 내용이 그 밑으로 들어갔을 때만(DC-34, stickyBars.ts가 data-under를 단다). 선 자리는 늘 있어 높이가 그대로다 */
 .urlbar[data-under] {
@@ -1356,11 +1367,12 @@
   flex: 1;
   min-width: 0;
 }
-/* 주소 칸 라벨(decisions 개정 21): 칸 위 한 줄 전체, 보조 글 크기·보조 색. 라벨과 칸 사이 --gap-label은 포커스 링(2 + offset 2)보다 넓다 */
+/* 주소 칸 라벨(decisions 개정 21·23): 칸 위 한 줄 전체, 보조 글 크기·보조 색. 행간은 글자 크기와 같은 한 줄(개정 23 ① × 1.25 이하).
+   라벨과 칸 사이는 줄 row-gap(위 .urlbar) */
 .urlbar-label {
   flex-basis: 100%;
   font-size: var(--text-caption);
-  line-height: var(--leading-caption);
+  line-height: var(--text-caption);
   color: var(--fg-muted);
 }
 .card-footer {
@@ -1480,8 +1492,10 @@
   display: flex;
   align-items: stretch;
   min-height: var(--toolbar-h);
-  /* 단추가 툴바 높이를 꽉 채우지 않게 위아래 4(검증 v1 visual2-10·visual3-2): 아주 크게(--control-h 56)에서 [⚙] 눌림 면이 창 위끝·아랫선에
-     붙고 포커스 링(2 + offset 2)이 창 위에서 잘렸다. 기본·크게는 단추 + 8이 --toolbar-h 안이라 높이가 그대로다(border-box) */
+  /* 단추가 툴바 높이를 꽉 채우지 않게 위아래 링 자리 4(검증 v1 visual2-10·visual3-2): 아주 크게(--control-h 56)에서 [⚙] 눌림 면이 창 위끝·
+     아랫선에 붙고 포커스 링(2 + offset 2)이 창 위에서 잘렸다. border-box라 툴바 높이 = max(--toolbar-h, 툴바 단추 + 위아래 4 + 아래 선 1):
+     보통 44 그대로, 크게 45(단추 36), 터치 49(단추 40), 아주 크게 65(단추 56). 터치·크게도 링이 툴바 안에 들도록 함께 커진다(터치는 링 윗선이
+     창 위끝 밖이었다). 레인 B MG2의 링 자리와 같은 값이다(MV1 리뷰 D4, app.md 구현 중 변경 414 ②) */
   padding-block: var(--space-4);
   background: var(--bg);
   border-bottom: 1px solid var(--separator);

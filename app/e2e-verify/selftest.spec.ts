@@ -1125,6 +1125,24 @@ test('배너 간격: 배너 아래가 절 간격(24) − 1보다 좁으면(11px)
   expect(good.examined['banner-gap']).toBe(1);
 });
 
+// MV1 수정: 뒤와 같은 색의 면 + 안쪽 여백만 있는 감싸개(붙는 주소 줄)는 첫 내용이 아니다. 그 안 글자가 24 아래면 잡지 않고(쌍둥이),
+// 감싸개 면이 뒤와 다른 색이면 감싸개 위끝(16)을 첫 내용으로 잰다(잡는다)
+const gapWrapPage = (wrapBg: string) => `
+  <div class="col" style="background:#f2f2f2">
+    <div data-banner-slot style="margin-bottom:24px"><section class="notice notice-banner" style="height:40px;background:#eef;border:1px solid #88a">새 버전이 있어요</section></div>
+    <div class="view"><form class="bar" style="margin-top:-8px;padding-top:8px;background:${wrapBg}"><label class="first">치지직 영상 주소</label></form><div>둘째 절</div></div>
+  </div>`;
+
+test('배너 간격: 뒤와 같은 색 면의 감싸개는 건너뛰고 안 글자(24)로 잰다, 다른 색 면이면 감싸개 위끝(16)을 잡는다(MV1 수정)', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const css = 'label{display:block;margin:0;font-size:12px;line-height:12px}';
+  const same = await run2(page, gapWrapPage('#f2f2f2'), css);
+  expect(same.findings.filter((f) => f.kind === 'banner-gap')).toEqual([]);
+  expect(same.examined['banner-gap']).toBe(1);
+  const diff = await run2(page, gapWrapPage('#dde'), css);
+  expect(hit(diff, 'layout', 'banner-gap', /bar/)).toBe(true);
+});
+
 const dupPage = (both: boolean) => `
   <div data-banner-slot><section class="notice notice-banner"><p>오프라인 · 오후 3:00까지 사용 가능</p></section></div>
   <div class="row"><span class="row-help">${both ? '오프라인 · 오후 3:00까지 사용 가능' : '허가받은 채널이에요'}</span></div>

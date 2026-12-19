@@ -58,6 +58,19 @@
     flex: 1 1 0;
     min-width: 50%;
   }
+  .fieldrow-pair > .fieldrow-actions {
+    flex-basis: 100%;
+    justify-content: flex-end;
+  }
+  .fieldrow-name {
+    container-type: inline-size;
+  }
+  .fieldrow.fieldrow-name > .fieldrow-value {
+    min-width: auto;
+  }
+  .fieldrow-name > .fieldrow-value > .field {
+    min-width: 50cqi;
+  }
   .fieldrow-actions {
     flex-wrap: wrap;
     margin-top: 0;
@@ -111,6 +124,10 @@
 }
 /* 아주 크게의 동작 칸(DC-41-1, 검증 v1 visual2-4·visual3-5): 값 칸 내용 폭이 행 폭(= 카드 내용 폭)의 50% 밑으로 내려갈 때만 아래 줄
    **끝**으로 간다(값 칸 min-width 50%가 넘치면 감긴다). 1366에서는 칸 옆에 남아 숨긴 [원래 이름으로] 자리가 빈 줄을 만들지 않는다.
+   이름 행(.fieldrow-name)은 DC-41-1 글자 그대로 **입력칸** 폭을 잰다: 행을 크기 컨테이너로 두고 입력칸 최소 50cqi(행 폭의 50%), 값 칸은
+   내용 기준 최소 폭이라 입력칸이 50% 밑이 되는 폭에서만 내린다(값 칸으로 재면 확장자 꼬리만큼 입력칸이 50% 밑에 남았다, MV1 캡처 리뷰 1-1).
+   칸 둘이 든 행(.fieldrow-pair, 구간 시작~끝)은 동작 칸을 늘 자기 줄 끝에 둔다: 값이 안에서 두 줄로 감기면 [구간 지우기]가 첫 줄 옆으로
+   올라가 보이는 순서가 DOM 순서(시작 → 끝 → 단추)와 어긋났다(MV1 캡처 리뷰 1-2).
    감긴 줄과의 간격은 행 row-gap(--gap-label)이고, 라벨 아래 8·도움말 위 4는 그만큼 빼 그대로 둔다 */
 :root[data-text-scale="x-large"] .fieldrow:has(> .fieldrow-actions) {
   display: flex;
@@ -130,6 +147,19 @@
 :root[data-text-scale="x-large"] .fieldrow:has(> .fieldrow-actions) > .fieldrow-value {
   flex: 1 1 0;
   min-width: 50%;
+}
+:root[data-text-scale="x-large"] .fieldrow-pair > .fieldrow-actions {
+  flex-basis: 100%;
+  justify-content: flex-end;
+}
+:root[data-text-scale="x-large"] .fieldrow-name {
+  container-type: inline-size;
+}
+:root[data-text-scale="x-large"] .fieldrow.fieldrow-name > .fieldrow-value {
+  min-width: auto;
+}
+:root[data-text-scale="x-large"] .fieldrow-name > .fieldrow-value > .field {
+  min-width: 50cqi;
 }
 :root[data-text-scale="x-large"] .fieldrow-actions {
   flex-wrap: wrap;

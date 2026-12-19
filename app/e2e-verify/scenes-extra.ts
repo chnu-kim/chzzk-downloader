@@ -15,7 +15,7 @@ import type { Scenario } from '../e2e/mock/backend';
 import { zoomEditor, type Env } from '../e2e/screens-data';
 import { jobRowName } from '../src/test/jobRow';
 import type { Hook } from './ipc-hook';
-import { CLOCK_START_MS, CLOCK_YEAR_END_MS } from './flows';
+import { CLOCK_START_MS, CLOCK_YEAR_END_MS, TIMED_TITLE } from './flows';
 
 export interface VScene {
   id: string;
@@ -650,6 +650,18 @@ export const EXTRA_SCENES: VScene[] = [
     ref: 'DC-06',
     scenario: () => ({ auth: SIGNED_IN, jobs: Array.from({ length: 16 }, (_, i) => job(i + 1, { title: `기다리는 영상 ${i + 1}`, status: 'queued' })) }),
     ready: (p) => p.getByLabel(t('url.label'), { exact: true }),
+  },
+  {
+    // f6 D9 보인 시간(DC-73 T73.6, UI 개편 F6-M4): 흐름 점검 dialog/timed-visible이 D2를 열고 발동시킨다(정적 점검은 목록 상태에서)
+    id: 'D2를 연 채 끝난 뒤 끄기 발동 — 보인 시간만 셈',
+    slug: 'x-d9-timed-visible',
+    ref: 'DC-73',
+    scenario: () => ({
+      auth: SIGNED_IN,
+      afterAction: { choice: 'shutDown' },
+      jobs: [job(1, { title: TIMED_TITLE, status: 'running', progress: prog(), partialBytes: 2_469_606_195 })],
+    }),
+    ready: (p) => p.getByRole('combobox', { name: t('afterDone.label') }),
   },
   {
     id: '받다 만 배너(둘) — [모두 이어받기] 키보드 실행',

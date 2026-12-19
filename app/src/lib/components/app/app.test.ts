@@ -85,6 +85,9 @@ vi.mock('../../api', () => ({
   onMenuSettings: vi.fn(),
   onMenuAbout: vi.fn(),
   onKeepAwake: vi.fn(),
+  // 모두 마친 뒤 동작(F6-M4): 상태를 읽지 못하면 Select를 그리지 않는다
+  afterActionState: vi.fn(async () => { throw new Error('없음'); }),
+  onAfterAction: vi.fn(async () => () => {}),
   onAutoResumeSettled: vi.fn(async () => () => {}),
   onCompletionBatch: vi.fn(),
   onCloseRequested: vi.fn(),

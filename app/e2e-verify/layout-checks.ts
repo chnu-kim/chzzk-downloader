@@ -635,7 +635,8 @@ export function installHelpers2(): void {
       }
     }
     // (reason) 막힌 동작의 이유: aria-describedby 대상(숨긴 대상이면 같은 글의 보이는 쌍둥이)이 화면 안에서 안 덮인 채 보여야 한다
-    for (const ctl of document.querySelectorAll('[aria-disabled="true"][aria-describedby], button:disabled[aria-describedby]')) {
+    // 못 고르는 선택지를 품은 Select(f6 목록 제목 줄, 이유 한 줄이 Select의 설명, F6-M4 AC-F6-16)도 막힌 조작으로 센다
+    for (const ctl of document.querySelectorAll('[aria-disabled="true"][aria-describedby], button:disabled[aria-describedby], select[aria-describedby]:has(option:disabled)')) {
       if (!shown(ctl) || behindModal(ctl)) continue;
       const cr = ctl.getBoundingClientRect();
       // 조작도 이유와 같은 잣대로 본다: 가운데가 화면 안일 때만 "보이는 막힌 조작"이다. 화면 끝에 테두리 몇 px만 걸친 단추(라벨이 안 보임)는

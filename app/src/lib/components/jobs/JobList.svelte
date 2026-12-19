@@ -16,7 +16,10 @@
     spaceAction,
     type JobAction,
   } from '../../jobs';
+  import { afterDoneFailedKey, afterDoneStatusKey } from '../../afterDone';
+  import { afterDoneReasonText } from '../../platform';
   import { rateWindowActive, rateWindowNote } from '../../rateWindow';
+  import { afterDone } from '../../stores/afterDone.svelte';
   import { auth } from '../../stores/auth.svelte';
   import { clock } from '../../stores/clock.svelte';
   import { jobs } from '../../stores/jobs.svelte';
@@ -28,10 +31,12 @@
   import ConfirmDialog from '../ui/ConfirmDialog.svelte';
   import Disclosure from '../ui/Disclosure.svelte';
   import EmptyState from '../ui/EmptyState.svelte';
+  import Notice from '../ui/Notice.svelte';
   import { isImeKey } from '../ui/focus';
   import { modalLayerDepth } from '../ui/modalLayer';
   import Surface from '../ui/Surface.svelte';
   import { localOffsetMin } from '../../when';
+  import AfterDoneControl from './AfterDoneControl.svelte';
   import JobItem from './JobItem.svelte';
 
   const uid = $props.id();
@@ -290,7 +295,7 @@
       <Button
         variant="ghost"
         size="sm"
-        class="edge-end"
+        class={afterDone.dto ? undefined : 'edge-end'}
         aria-describedby="{uid}-clear-help"
         onclick={() => jobs.clearFinished()}
       >
@@ -298,7 +303,28 @@
       </Button>
       <span id="{uid}-clear-help" class="sr-only">{t('list.clearFinished.help')}</span>
     {/if}
+    <!-- 모두 받은 뒤 동작(f6 DC-F6.4): 제목 줄 끝. 빈 목록에서도 보인다. 셸 상태를 읽기 전에는 그리지 않는다 -->
+    {#if afterDone.dto}<AfterDoneControl dto={afterDone.dto} {uid} />{/if}
   </div>
+  {#if afterDone.dto}
+    {@const reason = afterDoneReasonText(afterDone.dto.sleep, afterDone.dto.shutDown)}
+    {@const status = afterDoneStatusKey(afterDone.dto.choice)}
+    {#if reason || status}
+      <!-- 이유 줄(C-f6-6)이 컨트롤 바로 아래(Select의 설명), 상태 줄(C-f6-14, 라이브 아님)이 그 아래 -->
+      <div class="after-done-lines">
+        {#if reason}<p id="{uid}-after-reason" class="after-done-reason">{reason}</p>{/if}
+        {#if status}<p class="after-done-status">{t(status)}</p>{/if}
+      </div>
+    {/if}
+  {/if}
+  {#if afterDone.failed}
+    <!-- 실행 실패 안내(C-f6-13): 일을 시작한 컨트롤(Select) 바로 아래 인라인. 다시 고르거나 닫을 때까지(구현 중 변경 601 ②) -->
+    <div class="after-done-failed">
+      <Notice tone="danger" title={t(afterDoneFailedKey(afterDone.failed))} onclose={() => afterDone.dismissFailed()}>
+        {t('afterDone.failed.body')}
+      </Notice>
+    </div>
+  {/if}
 
   {#if emptyKind === 'first'}
     <Surface variant="group">
@@ -399,6 +425,32 @@
     justify-content: flex-end;
     gap: var(--gap-sibling);
     min-height: var(--control-h-sm);
+    margin-bottom: var(--gap-label);
+  }
+  /* 제목 줄 아래 두 줄: 이유(본문 크기 --fg, patterns.md §6.4)·상태(그룹 머리 옆 줄과 같은 캡션 muted) */
+  .after-done-lines {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--space-4);
+    margin-bottom: var(--gap-label);
+    text-align: end;
+  }
+  .after-done-lines p {
+    margin: 0;
+    min-width: 0;
+  }
+  .after-done-reason {
+    font-size: var(--text-body);
+    line-height: var(--leading-body);
+    color: var(--fg);
+  }
+  .after-done-status {
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    color: var(--fg-muted);
+  }
+  .after-done-failed {
     margin-bottom: var(--gap-label);
   }
   .list-title {

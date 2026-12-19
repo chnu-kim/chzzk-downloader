@@ -3,6 +3,7 @@
   import { firstControl } from './lib/components/ui/focus';
   import { onAutoResumeSettled, onCompletionBatch, onMenuAbout, onMenuSettings, onWindowFocus, setLocalOffset } from './lib/api';
   import { applyWindowActive } from './lib/appearance';
+  import AfterDoneDialog from './lib/components/app/AfterDoneDialog.svelte';
   import AppBanners from './lib/components/app/AppBanners.svelte';
   import AppHeader from './lib/components/app/AppHeader.svelte';
   import CloseGuard from './lib/components/app/CloseGuard.svelte';
@@ -14,6 +15,7 @@
   import PageContainer from './lib/components/ui/PageContainer.svelte';
   import { t } from './lib/copy/ko';
   import { rateWindowActive, RateWindowAnnouncer } from './lib/rateWindow';
+  import { afterDone } from './lib/stores/afterDone.svelte';
   import { announcer } from './lib/stores/announce.svelte';
   import { auth } from './lib/stores/auth.svelte';
   import { clock } from './lib/stores/clock.svelte';
@@ -146,6 +148,8 @@
     listen(onCompletionBatch((b) => jobs.notifyCompleted(b)));
     // 잠자기 방지 표시(platform.md §15): 보호를 실제로 얻었을 때만 true
     listen(power.start());
+    // 모두 받은 뒤 동작(f6): 셸 상태 이벤트. 처음 상태 읽기는 로그인이 풀린 뒤(아래 잠금 effect, command가 게이트 뒤)
+    listen(afterDone.start());
     void auth.start().then((f) => {
       if (gone) f();
       else off = f;
@@ -218,6 +222,7 @@
     const u = auth.unlocked;
     const l = auth.locked;
     if (u && !wasUnlocked) void untrack(() => settings.load());
+    if (u && !wasUnlocked) void untrack(() => afterDone.load());
     // 로그인한 사용자만 업데이트를 본다(update_*는 게이트 허용 목록 밖이고 disabled 빌드에는 업데이트가 없다)
     if (u && !wasUnlocked && auth.signedIn) void untrack(() => update.sync());
     if (l) {
@@ -262,10 +267,12 @@
     {#if toasts.visible.length > 0}<div class="toast-room" aria-hidden="true" style:--p="{toasts.height + toasts.lift}px"></div>{/if}
   </main>
 </div>
-<!-- 대화상자: D1(창 닫기)·D3(이전 설정 찾음)·D4(로그아웃)·D5(업데이트)는 여기, D2(취소 확인)·D7(덮어쓰기)는 목록·카드 -->
+<!-- 대화상자: D1(창 닫기)·D4(로그아웃)·D5(업데이트)·D9(카운트다운)는 여기, D2(취소 확인)·D7(덮어쓰기)는 목록·카드 -->
 <CloseGuard />
 {#if auth.unlocked}<UpdateDialog />{/if}
 {#if auth.unlocked}<LogoutDialog />{/if}
+<!-- D9(f6 카운트다운): 어느 뷰에서도 뜬다. 로그인 화면 동안은 셸이 카운트다운을 닫는다(app.md 구현 중 변경 189 ①) -->
+{#if auth.unlocked}<AfterDoneDialog />{/if}
 <Toaster />
 <LiveAnnouncer />
 <GlobalShortcuts />

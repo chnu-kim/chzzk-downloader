@@ -7,6 +7,7 @@ import { installHelpers, type Finding, type StaticResult } from './page-checks';
 import { clampFree, installHelpers2, loadShift, shiftSlot, slotSnap, type SettingsShape, type Static2Result } from './layout-checks';
 import { CLAMP_FREE, DUP_VISIBLE, ONE_LINE, TARGETS } from './rules';
 import { cookieProbe, countSwitches, emptyKind, progressStripes, restoreScroll, saveScroll, titleMenu } from './pixel-checks';
+import { judgeTimedVisible } from './flows';
 
 // 이 파일의 시험은 한 worker에서 차례로 돈다: 4 worker로 나눠 돌리면 포커스(:focus-visible)·비텍스트 시험이 가끔 다르게 나왔다(2026-12-16, 3/27 실패 → 다시 돌리면 통과)
 test.describe.configure({ mode: 'default' });
@@ -337,6 +338,13 @@ test('막힌 이유: aria-describedby 이유가 바닥 고정 줄에 덮이면 �
   const vh = await page.evaluate(() => window.innerHeight);
   expect(hit(await edge(vh - 8), 'sticky', 'reason-hidden', /\.edge/)).toBe(false);
   expect(hit(await edge(vh - 30), 'sticky', 'reason-hidden', /\.edge/)).toBe(true);
+  // 못 고르는 선택지를 품은 Select(F6-M4): 이유가 덮이면 잡고, 보이는 쌍둥이·꺼진 선택지 없는 Select는 잡지 않는다
+  const sel = (dis: string, cls: string, cover: boolean) =>
+    run2(page, `<div style="height:256px;overflow:auto"><p style="height:150px;margin:0"></p><select class="${cls}" aria-describedby="why4"><option>아무것도 안 하기</option><option ${dis}>컴퓨터 끄기</option></select>
+      <p id="why4" style="margin:0">이 컴퓨터에서 앱이 쓸 수 없는 항목은 꺼 두었어요.</p><p style="height:400px"></p>${cover ? '<div style="position:sticky;bottom:0;height:90px;background:#fff">바닥</div>' : ''}</div>`);
+  expect(hit(await sel('disabled', 'sbad', true), 'sticky', 'reason-hidden', /\.sbad/)).toBe(true);
+  expect(hit(await sel('disabled', 'sgood', false), 'sticky', 'reason-hidden', /\.sgood/)).toBe(false);
+  expect(hit(await sel('', 'snone', true), 'sticky', 'reason-hidden', /\.snone/)).toBe(false);
 });
 
 test('토스트: 끝까지 내려도 토스트 밑에 남는 단추는 잡고, 아래 여백이 있는 쌍둥이는 잡지 않는다', async ({ page }) => {
@@ -1743,4 +1751,16 @@ test('쿠키 행 탐침: 옛 모양의 스위치 옆 상태 글·머리에 없�
   // 상태 글이 둘이면
   await page.setContent(`<!doctype html><html><body>${cookieDom(true)}<p>저장됨</p></body></html>`);
   expect((await cookieProbe(page, want)).findings.map((f) => f.kind)).toContain('cookie-status-count');
+});
+
+test('보인 시간(dialog/timed-visible): 가려진 동안 센 실행·일찍 실행·실행 없음·가려진 D9 그림을 잡고, 맞는 쌍둥이는 잡지 않는다(F6-M4 T73.6)', () => {
+  const good = { execWhileHidden: 0, shownWhileHidden: false, shownAfter: true, execBefore30: 0, execAfter30: 1 };
+  expect(judgeTimedVisible(good)).toEqual([]);
+  const kinds = (o: Partial<typeof good>) => judgeTimedVisible({ ...good, ...o }).map((f) => `${f.check}/${f.kind}:${f.name}`);
+  expect(kinds({ execWhileHidden: 1 })).toEqual(['dialog/timed-visible:counted-hidden']);
+  expect(kinds({ shownWhileHidden: true })).toEqual(['dialog/timed-visible:shown-behind']);
+  expect(kinds({ execBefore30: 1, execAfter30: 1 })).toEqual(['dialog/timed-visible:early']);
+  expect(kinds({ execAfter30: 0 })).toEqual(['dialog/timed-visible:count']);
+  expect(kinds({ execAfter30: 2 })).toEqual(['dialog/timed-visible:count']);
+  expect(kinds({ shownAfter: false, execAfter30: 0 })).toEqual(['dialog/timed-visible:never-shown']);
 });

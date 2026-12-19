@@ -198,14 +198,18 @@ test.describe('고정 줄(DC-34)', () => {
   test('MG1 x-card-name-edited(720×520): 마우스로 누른 이름 칸은 옮기지 않고, 같은 자리의 키보드 포커스는 옮긴다', async ({ app }) => {
     await openScene(app, 'x-card-name-edited', W720);
     const page = app.page;
-    // 문서 끝(고치기 전 쉼 자리)으로 되돌려 [구간 편집…]이 주소 줄 아랫변에 걸치게 둔다
-    const place = () =>
-      page.evaluate(() => {
+    // [구간 편집…]이 주소 줄 아랫변에 걸치는 자리로 되돌린다. 전에는 문서 끝이 우연히 그 자리였으나 목록 제목 줄에 Select(F6-M4)가
+    // 들어와 문서 길이가 바뀌어도 시험의 전제가 남도록 단추 가운데를 아랫변에 맞춘다(같은 자리를 두 번 만들 수 있게 정수로 둔다)
+    const place = (label: string) =>
+      page.evaluate((name) => {
         (document.activeElement as HTMLElement | null)?.blur();
         const main = document.querySelector<HTMLElement>('.main')!;
-        main.scrollTop = main.scrollHeight - main.clientHeight;
+        const edge = document.querySelector('.urlbar')!.getBoundingClientRect().bottom;
+        const btn = [...main.querySelectorAll('button')].find((b) => b.textContent?.trim() === name)!;
+        const q = btn.getBoundingClientRect();
+        main.scrollTop = Math.round(main.scrollTop + (q.top + q.height / 2 - edge));
         return main.scrollTop;
-      });
+      }, label);
     const look = () =>
       page.evaluate(() => {
         const main = document.querySelector<HTMLElement>('.main')!;
@@ -219,7 +223,7 @@ test.describe('고정 줄(DC-34)', () => {
       });
     const field = page.getByRole('textbox', { name: t('filename.label') });
 
-    const start = await place();
+    const start = await place(t('range.edit.label'));
     await frames(page);
     expect((await look()).cut, '되돌린 자리에서 걸친 조작 요소가 있어야 시험이 뜻이 있다').toBeGreaterThan(0);
     const box = (await field.boundingBox())!;
@@ -230,7 +234,7 @@ test.describe('고정 줄(DC-34)', () => {
     expect(pointer.focusVisible, '텍스트 칸은 마우스로 눌러도 :focus-visible(브라우저 휴리스틱)').toBe(true);
     expect(pointer.top).toBe(start);
 
-    expect(await place()).toBe(start);
+    expect(await place(t('range.edit.label'))).toBe(start);
     await page.keyboard.press('Shift');
     await field.evaluate((el) => (el as HTMLElement).focus());
     await frames(page);

@@ -336,7 +336,8 @@
           {/if}
         {/snippet}
       </SettingsRow>
-      <SaveFailedNotice row="embedMetadata" />
+      <!-- 다음 행(파일 이름 규칙)이 윗선을 직접 긋는다: 아래 선을 겹쳐 긋지 않는다(검증 v2 visual3-2) -->
+      <SaveFailedNotice row="embedMetadata" ownLine={false} />
     {/key}
     <!-- 입력 중인 값을 저장 실패(revision)로 지우지 않으려고 위 {#key} 밖에 둔다 -->
     {#if dto}

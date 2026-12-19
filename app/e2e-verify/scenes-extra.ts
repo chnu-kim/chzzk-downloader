@@ -42,6 +42,11 @@ export interface VScene {
   shift?: { slot: string; act(app: App, env: Env): Promise<void>; ready(page: Page): Locator };
   /** 앱을 열기 전에 건다(addInitScript, UI 개편 M14: 엔진 프로브 흉내) */
   init?(page: Page): Promise<void>;
+  /**
+   * 장면의 핵심 요소. 긴 화면 가운데에 있어 맨 위·맨 아래 캡처에 안 찍히는 장면(검증 v2 visual3-4)은 이것을 화면 안으로 스크롤해
+   * 따로 한 장(`<조건>__<slug>__core.png`) 찍는다. 스크롤은 찍은 뒤 되돌린다
+   */
+  core?(page: Page): Locator;
 }
 
 const SIGNED_IN: AuthStatusDto = {
@@ -543,6 +548,8 @@ export const EXTRA_SCENES: VScene[] = [
       await app.page.keyboard.press('Space');
     },
     ready: (p) => p.locator('[data-save-row="useNaverCookies"] ~ .use-err [role="alert"]'),
+    // 스위치와 실패 안내는 설정 화면 가운데라 맨 위·맨 아래 캡처 둘 다 빠졌다(검증 v2 visual3-4): 스위치 행부터 안내까지 한 장 더 찍는다
+    core: (p) => p.locator('[data-save-row="useNaverCookies"] ~ .use-err'),
   },
   // ── UI 개편 M19b(DC-48 T48.9): 편집기 초안 버리기 확인 대화상자 ──
   {

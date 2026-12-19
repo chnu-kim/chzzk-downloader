@@ -247,6 +247,11 @@ export interface E2EController {
   settleAutoResume(): Promise<void>;
   /** 작업의 최종 파일 상태를 바꾼다(scenario.files와 같은 모양) */
   setFile(id: number, state: FileState): void;
+  /**
+   * 셸 흉내(f7 DC-F7.1·F7.7): 1초 틱이 예약 시각에 닿은 작업들을 한 틱에 푼다. `queued` + 예약인 작업의 예약을 지운다(queued 유지).
+   * 가짜는 시각을 판정하지 않으므로 테스트가 고른다. 셸처럼 폴더를 묻지 않는다(DC-F7.13)
+   */
+  releaseSchedules(ids: number[]): void;
 }
 
 declare global {
@@ -995,6 +1000,12 @@ export function install(scenario: Scenario = {}): E2EController {
     },
     setFile(id, state) {
       files[id] = state;
+    },
+    releaseSchedules(ids) {
+      for (const id of ids) {
+        const j = jobs.get(id);
+        if (j && j.status === 'queued' && j.scheduledAt != null) put({ ...j, scheduledAt: null });
+      }
     },
   };
   window.__e2e = ctl;

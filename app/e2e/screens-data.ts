@@ -338,6 +338,41 @@ export const SCREENS: Screen[] = [
     card: true,
   },
   {
+    // f7 카드 인라인 예약 펼침(DC-F7.11, AC-F7-12): 채움은 바닥 줄 [받기] 하나이고 확정 [예약]은 테두리다
+    id: '카드 예약 펼침',
+    slug: 'card-schedule-open',
+    scenario: () => ({ resolve: { [R.url]: R } }),
+    drive: async (app, env) => {
+      await loadCard(app, R.url);
+      await env.tick?.(CHECK_DEBOUNCE_MS + 50);
+      // 마우스로 누른다. locator.click()은 누르기 전에 붙은 바닥 줄 단추를 제자리까지 스크롤해(사람은 하지 않는 이동) 카드 머리가 가린다
+      // 검사 결과 전에는 [받기]와 같이 막혀 있다(aria-disabled): 풀린 뒤 누른다
+      const btn = open(app.page, t('card.schedule'));
+      await expect(btn).not.toHaveAttribute('aria-disabled', 'true');
+      // 바닥 줄이 고정되지 않는 좁은 창·큰 글자에서는 단추가 화면 밖이다: 그때만 사람처럼 스크롤해 보인 뒤 누른다
+      const vp = app.page.viewportSize();
+      let box = await btn.boundingBox();
+      if (box && vp && (box.y < 0 || box.y + box.height > vp.height)) {
+        await btn.scrollIntoViewIfNeeded();
+        box = await btn.boundingBox();
+      }
+      if (!box) throw new Error('[다운로드 예약] 상자 없음');
+      await app.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await app.page.getByRole('group', { name: t('schedule.group') }).waitFor();
+    },
+    ready: (p) => p.getByRole('group', { name: t('schedule.group') }).getByRole('button', { name: t('schedule.confirm'), exact: true }),
+    // 앱이 둔 스크롤 자리 그대로 잰다(펼치면 시 칸에 포커스가 있고 그 칸이 보이게 맞춘다): 카드 머리로 올리면 포커스가 화면 밖에 남는다
+    card: true,
+    extra: async (page) => {
+      const prim = await page.evaluate(() =>
+        [...document.querySelectorAll('.btn-primary')].filter((e) => !e.closest('[inert]')).map((e) => e.closest('.card-footer') != null),
+      );
+      expect(prim, '예약 펼침의 채움 버튼은 바닥 줄 [받기] 하나').toEqual([true]);
+      const confirm = page.getByRole('group', { name: t('schedule.group') }).getByRole('button', { name: t('schedule.confirm'), exact: true });
+      await expect(confirm).not.toHaveClass(/btn-primary/);
+    },
+  },
+  {
     id: '구간 편집 화면(재생 전)',
     slug: 'editor-idle',
     scenario: () => ({ resolve: { [R.url]: R }, watchSrc: HLS_PLAYLIST }),

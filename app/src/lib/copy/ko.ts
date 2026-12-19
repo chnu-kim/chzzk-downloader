@@ -65,6 +65,16 @@ export const ko = {
   'card.added': '다운로드 목록에 넣었어요',
   'card.askFolder.once': '이번 다운로드만 이 폴더에 저장해요.',
   'card.live.body': '지금 방송 중이에요. 받기를 누르면 녹화가 시작돼요. 방송이 끝나거나 녹화 마치기를 누를 때까지 받아요.',
+  // 카드 인라인 예약(f7 DC-F7.11, 문구표 C-f7-5·6·2·7·15). 펼침을 여는 단추라 `…` 없음
+  'card.schedule': '다운로드 예약',
+  'schedule.group': '다운로드 시작 시각',
+  // 시각 칸의 시·분 라벨(문구표 C-f7-2, 설정 시간대 칸과 같은 키)
+  'schedule.hour': '시',
+  'schedule.minute': '분',
+  'schedule.confirm': '예약',
+  'schedule.collapse': '접기',
+  // 고른 시각이 다음 날이면 실제 시작 예정(C-f7-15, {when} = formatWhen)
+  'schedule.startsAt': '시작 예정: {when}',
 
   'kind.liveRewind': '빠른 다시보기',
   'kind.vod': '일반 VOD',
@@ -186,6 +196,8 @@ export const ko = {
   'job.queued': '대기 중 · 앞에 {n}개',
   'job.queuedNext': '대기 중 · 곧 시작',
   'job.status.queued': '대기 중',
+  // 예약 대기 행 상태 조각(f7 DC-F7.1, 문구표 C-f7-8, {time} = D49)
+  'job.scheduled': '예약됨 · {time}',
   'job.status.resolving': '준비 중',
   'job.status.finalizing': '마무리 중',
   'job.status.paused': '일시정지됨',
@@ -200,6 +212,8 @@ export const ko = {
   'job.completedNoTime': '완료 · {size}',
   'job.completedMissing': '완료 · 파일 없음',
   'job.completedMissing.body': '파일을 옮기거나 지웠을 수 있어요.',
+  // 놓친 예약(paused + 예약 시각 유지, f7 DC-F7.7, 문구표 C-f7-11)
+  'job.scheduleMissed.body': '예약한 시각을 놓쳐 시작하지 못했어요.',
   // 실패 행 [⋯] › 자세히로 펼친 원문 앞 이름표(C-55-3)
   'job.error.rawLabel': '오류 원문',
   'job.skipped.body': '같은 이름의 파일이 이미 있어요.',
@@ -248,8 +262,12 @@ export const ko = {
   'a11y.noticeAction': '{message}. ‘{action}’ 버튼이 있어요',
   'a11y.noticeUndo': '{message}. {shortcut} 키로 되돌릴 수 있어요',
   'a11y.undone': '되돌렸어요',
+  // 예약이 풀려 시작함(f7 DC-F7.12, 문구표 C-f7-14). 같은 틱 여러 개는 한 번
+  'a11y.schedule.started': '예약한 다운로드를 시작했어요',
 
   'action.pause': '일시정지',
+  // 예약 행 [지금 다운로드](f7 DC-F7.4, 문구표 C-f7-9)
+  'action.startNow': '지금 다운로드',
   'action.stopRecording': '녹화 마치기',
   'action.recordAgain': '다시 녹화',
   'action.resume': '이어받기',

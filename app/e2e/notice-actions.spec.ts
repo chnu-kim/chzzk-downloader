@@ -230,7 +230,8 @@ test('충돌 경고: [받기]가 바닥 줄 이유(= 경고 알림 글)를 설�
   const reason = page.locator('#conflict-in-queue');
   await expect(reason).toBeVisible();
   await expect(page.locator('.notice.tone-warning').filter({ has: reason }).or(page.locator('.notice.tone-warning#conflict-in-queue'))).toHaveCount(1);
-  await expect(page.locator('[aria-describedby~="card-footer-reason"]')).toHaveCount(1);
+  // 막힌 바닥 줄 단추 모두([다운로드 예약](f7)·[받기])가 같은 이유 한 줄을 가리킨다
+  await expect(page.locator('[aria-describedby~="card-footer-reason"]')).toHaveText([t('card.schedule'), new RegExp(`^\\s*${t('card.download')}`)]);
   await expect(page.locator('.card-footer #card-footer-reason')).toHaveText(t('conflict.inQueue'));
 });
 

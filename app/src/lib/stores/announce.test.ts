@@ -29,6 +29,22 @@ describe('Announcer', () => {
     expect(announcer.message).toBe('되돌렸어요. 다음');
   });
 
+  it('prefix는 같은 프레임의 뒤따르는 say에 덮이지 않고 앞에 붙는다. 거듭 넣어도 한 번이다(f7 DC-F7.12)', () => {
+    announcer.prefix('예약 시작');
+    announcer.say('상태 하나');
+    announcer.prefix('예약 시작');
+    announcer.say('상태 둘');
+    vi.advanceTimersToNextFrame();
+    expect(announcer.message).toBe('예약 시작. 상태 둘');
+    // 다음 프레임에는 남지 않는다
+    announcer.say('다음');
+    vi.advanceTimersToNextFrame();
+    expect(announcer.message).toBe('다음');
+    announcer.prefix('혼자');
+    vi.advanceTimersToNextFrame();
+    expect(announcer.message).toBe('혼자');
+  });
+
   it('프레임 안에 연달아 부르면 마지막 문장만 남는다', () => {
     announcer.say('하나');
     announcer.say('둘');

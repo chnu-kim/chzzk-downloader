@@ -638,7 +638,12 @@ export function installHelpers2(): void {
     for (const ctl of document.querySelectorAll('[aria-disabled="true"][aria-describedby], button:disabled[aria-describedby]')) {
       if (!shown(ctl) || behindModal(ctl)) continue;
       const cr = ctl.getBoundingClientRect();
+      // 조작도 이유와 같은 잣대로 본다: 가운데가 화면 안일 때만 "보이는 막힌 조작"이다. 화면 끝에 테두리 몇 px만 걸친 단추(라벨이 안 보임)는
+      // 사람이 막힌 단추로 읽지 못한다(f7 F7-M3 표본: 바닥 줄이 고정되지 않는 320×256에서 이름 칸 포커스의 쉼 자리, 바닥 줄 첫 단추 윗변 8px)
       if (!inViewport(cr)) continue;
+      const ccx = (cr.left + cr.right) / 2;
+      const ccy = (cr.top + cr.bottom) / 2;
+      if (ccy < 0 || ccy > vh || ccx < 0 || ccx > vw) continue;
       const ids = (ctl.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
       for (const id of ids) {
         const d = document.getElementById(id);

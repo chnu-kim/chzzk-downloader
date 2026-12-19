@@ -772,8 +772,8 @@ describe('ResolveCard', () => {
     await user.click(screen.getByRole('radio', { name: t('conflict.overwrite') }));
     expect(screen.getByText(t('dialog.overwrite.body'))).toBeInTheDocument();
     expect(screen.getByText(t('conflict.exists')).closest('.notice')).toHaveClass('tone-warning');
-    // 주 단추 이름은 늘 [받기], 바닥은 [취소][받기]
-    expect(cardFooter().getAllByRole('button').map((b) => b.textContent?.trim())).toEqual([t('common.cancel'), t('card.download')]);
+    // 주 단추 이름은 늘 [받기], 바닥은 [다운로드 예약] … [취소][받기](f7 F7-M3: 예약 진입점은 바닥 줄 시작 쪽, app.md 구현 중 변경 401 ⑩)
+    expect(cardFooter().getAllByRole('button').map((b) => b.textContent?.trim())).toEqual([t('card.schedule'), t('common.cancel'), t('card.download')]);
   });
 
   it('번호 이름 없음 사유 문장은 낭독 영역(role=status) 밖에 있다', async () => {

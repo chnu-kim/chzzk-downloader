@@ -19,6 +19,7 @@ vi.mock('../api', () => ({
   removeJob: vi.fn(),
   pauseJob: vi.fn(),
   stopJob: vi.fn(),
+  startScheduledNow: vi.fn(),
   openOutput: vi.fn(),
   revealOutput: vi.fn(),
   clearFinished: vi.fn(),
@@ -953,5 +954,66 @@ describe('키보드로 지운 되돌리기 토스트는 닫을 때까지 둔다(
     expect(toasts.current?.message).toBe(t('toast.completed', { title: '영상' }));
     expect(say.mock.calls.map((c) => c[0])).toEqual([t('toast.completed', { title: '영상' })]);
     say.mockRestore();
+  });
+});
+
+// f7 F7-M3 예약 시작 낭독(DC-F7.12, AC-F7-13)·[지금 다운로드](DC-F7.4, AC-F7-05)
+describe('예약 받기', () => {
+  const AT = 1_797_000_000;
+  const sched = (id: number, over: Partial<JobDto> = {}) => job(id, { title: `예약 ${id}`, status: 'queued', scheduledAt: AT, ...over });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  async function store(jobs: JobDto[]) {
+    const s = new JobsStore();
+    const b = begin(s);
+    b.snapshot(jobs);
+    await b.started;
+    return { s, send: b.send };
+  }
+
+  it('같은 틱에 풀린 여러 예약은 한 번만 읽고(앞머리), 다음 틱의 예약은 다시 읽는다', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(AT * 1000 + 200);
+    const prefix = vi.spyOn(announcer, 'prefix').mockImplementation(() => {});
+    const { send } = await store([sched(1), sched(2), sched(3, { scheduledAt: AT + 900 })]);
+    send({ type: 'status', job: sched(1, { scheduledAt: null }) });
+    send({ type: 'status', job: sched(2, { scheduledAt: null }) });
+    send({ type: 'status', job: sched(1, { status: 'running', scheduledAt: null }) });
+    expect(prefix.mock.calls).toEqual([[t('a11y.schedule.started')]]);
+    vi.setSystemTime((AT + 900) * 1000 + 100);
+    send({ type: 'status', job: sched(3, { scheduledAt: null }) });
+    expect(prefix).toHaveBeenCalledTimes(2);
+  });
+
+  it('놓친 예약(paused + 예약 유지)·사용자 일시정지·취소는 시작 낭독이 아니다', async () => {
+    const prefix = vi.spyOn(announcer, 'prefix').mockImplementation(() => {});
+    const { send } = await store([sched(1), sched(2), sched(3)]);
+    send({ type: 'status', job: sched(1, { status: 'paused' }) });
+    send({ type: 'status', job: sched(2, { status: 'paused', scheduledAt: null }) });
+    send({ type: 'removed', id: 3 });
+    expect(prefix).not.toHaveBeenCalled();
+  });
+
+  it('창이 보이지 않으면 읽지 않는다(OS 알림도 새로 만들지 않는다)', async () => {
+    const prefix = vi.spyOn(announcer, 'prefix').mockImplementation(() => {});
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const { send } = await store([sched(1)]);
+    send({ type: 'status', job: sched(1, { scheduledAt: null }) });
+    expect(prefix).not.toHaveBeenCalled();
+  });
+
+  it('AC-F7-13 OS 알림 종류는 늘지 않는다: notify.* 문구는 그대로 넷이다(셸 notify.rs 상수와 짝)', async () => {
+    const { ko } = await import('../copy/ko');
+    expect(Object.keys(ko).filter((k) => k.startsWith('notify.'))).toEqual(['notify.completed', 'notify.failed', 'notify.stalled', 'notify.many']);
+  });
+
+  it('[지금 다운로드]는 start_scheduled_now를 한 번 부른다', async () => {
+    vi.mocked(api.startScheduledNow).mockReset().mockResolvedValue(undefined);
+    const { s } = await store([sched(1)]);
+    await s.request(1, 'startNow');
+    expect(api.startScheduledNow).toHaveBeenCalledExactlyOnceWith(1);
   });
 });

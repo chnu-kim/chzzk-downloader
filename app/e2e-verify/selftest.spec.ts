@@ -330,6 +330,13 @@ test('막힌 이유: aria-describedby 이유가 바닥 고정 줄에 덮이면 �
   expect(hit(r, 'sticky', 'reason-hidden', /\.bad/)).toBe(true);
   const g = await run2(page, `<p id="why2">이름을 넣으면 받을 수 있어요</p><button class="good" aria-disabled="true" aria-describedby="why2">받기</button>`);
   expect(hit(g, 'sticky', 'reason-hidden', /\.good/)).toBe(false);
+  // 조작도 가운데가 화면 안이어야 센다: 화면 아래 끝에 윗변만 걸친 막힌 단추(이유는 그 아래 화면 밖)는 잡지 않고, 가운데가 보이는 쌍둥이는 잡는다
+  const edge = async (top: number) =>
+    run2(page, `<div style="position:absolute;left:0;top:${top}px"><button class="edge" style="height:36px" aria-disabled="true" aria-describedby="why3">받기</button>
+      <p id="why3" style="margin:0">이름을 넣으면 받을 수 있어요</p></div><div style="height:2000px"></div>`);
+  const vh = await page.evaluate(() => window.innerHeight);
+  expect(hit(await edge(vh - 8), 'sticky', 'reason-hidden', /\.edge/)).toBe(false);
+  expect(hit(await edge(vh - 30), 'sticky', 'reason-hidden', /\.edge/)).toBe(true);
 });
 
 test('토스트: 끝까지 내려도 토스트 밑에 남는 단추는 잡고, 아래 여백이 있는 쌍둥이는 잡지 않는다', async ({ page }) => {

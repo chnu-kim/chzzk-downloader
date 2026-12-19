@@ -963,4 +963,38 @@ export const EXTRA_SCENES: VScene[] = [
     },
     ready: (p) => p.locator('#conflict-in-queue'),
   },
+  // f7 F7-M3 카드 인라인 예약 펼침(features.md §8.3 card-schedule-open, AC-F7-17): 키보드로 펼쳐 시 칸에 포커스가 있는 자리.
+  // 점검 one-line/wrap·layout/select-arrow·sticky/*(펼침 행이 바닥 줄 밑에 가리지 않는가)
+  {
+    id: '카드(예약 펼침)',
+    slug: 'x-card-schedule-open',
+    ref: 'DC-F7.11',
+    scenario: () => ({ auth: SIGNED_IN, resolve: { [R.url]: R } }),
+    drive: async (app, env) => {
+      await loadCard(app, R.url);
+      await env.tick?.(CHECK_DEBOUNCE_MS + 50);
+      const open = btn(app.page, t('card.schedule'));
+      await open.and(app.page.locator(':not([aria-disabled="true"])')).waitFor();
+      await focusLikeKeyboard(open);
+      await app.page.keyboard.press('Enter');
+    },
+    ready: (p) => p.getByRole('group', { name: t('schedule.group') }).getByRole('combobox', { name: t('schedule.hour') }),
+  },
+  // 막힌 카드의 [다운로드 예약](DC-34: 막힌 바닥 줄 단추 모두가 이유 한 줄을 가리킨다)은 x-card-dup-job(같은 막힘)이 sticky/reason-hidden으로 함께 본다
+  // f7 예약 행·지난 예약 행(features.md §8.3 jobs-scheduled, AC-F7-17): axe·clip/ellipsis-reason
+  {
+    id: '목록(예약 행·지난 예약 행)',
+    slug: 'x-jobs-scheduled',
+    ref: 'DC-F7.1·F7.7',
+    scenario: (_e, now) => ({
+      auth: SIGNED_IN,
+      jobs: [
+        job(1, { title: '예약한 영상 하나', status: 'queued', scheduledAt: now + 3 * 3600 }),
+        job(2, { title: LONG_TITLE, status: 'queued', scheduledAt: now + 20 * 3600 }),
+        job(3, { title: '기다리는 영상', status: 'queued' }),
+        job(4, { title: '예약을 놓친 영상', status: 'paused', scheduledAt: now - 2 * 3600 }),
+      ],
+    }),
+    ready: (p) => p.getByText(t('job.scheduleMissed.body'), { exact: true }),
+  },
 ];

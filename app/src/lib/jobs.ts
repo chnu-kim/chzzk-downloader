@@ -125,9 +125,15 @@ export function nextQueueOrder(prev: readonly JobId[], jobs: ReadonlyMap<JobId, 
   return next.length === prev.length && next.every((id, i) => id === prev[i]) ? (prev as JobId[]) : next;
 }
 
-/** 앞에 선 대기 작업 수. 줄에 없으면 0 */
-export function queueAhead(order: readonly JobId[], id: JobId): number {
-  return Math.max(0, order.indexOf(id));
+/**
+ * 앞에 선 대기 작업 수. 줄에 없으면 0. `jobs`를 주면 아직 시각이 오지 않은 예약 대기는 세지 않는다: 매니저는 예약 시각 전 작업을
+ * 시작하지 않고 건너뛴다(f7 DC-F7.1, F7-M2 `pump`). 예약이 풀리면 등록 순서 자리 그대로 줄에 든다(DC-F7.7)
+ */
+export function queueAhead(order: readonly JobId[], id: JobId, jobs?: ReadonlyMap<JobId, JobDto>): number {
+  const at = order.indexOf(id);
+  if (at <= 0) return 0;
+  if (!jobs) return at;
+  return order.slice(0, at).filter((other) => jobs.get(other)?.scheduledAt == null).length;
 }
 
 // ───────────────────────── 진행률 ─────────────────────────
@@ -275,7 +281,8 @@ export function statusWord(job: JobDto, p: ProgressDto | null | undefined): stri
       if (job.playbackKind === 'live' && p?.phase === 'downloading') return t('job.phase.recording');
       return t(PHASE_KEY[p?.phase ?? 'resolving']);
     case 'queued':
-      return t('job.status.queued');
+      // 예약 대기는 상태 낱말이 예약 시각 조각이다(C-f7-8). 미래 시각이라 D49 표기는 절대 시각이고 매초 바뀌지 않는다(행 이름 K6)
+      return job.scheduledAt != null ? scheduledText(job.scheduledAt) : t('job.status.queued');
     case 'pausing':
       return t(job.playbackKind === 'live' ? 'job.live.stopping' : 'job.pausing');
     // 중단(앱 종료·치지직 끊김)도 사용자가 멈춘 것과 같은 말이다: 다시 받으면 이어 받는다
@@ -301,6 +308,11 @@ const PHASE_KEY = {
 } as const satisfies Record<NonNullable<ProgressDto['phase']>, CopyKey>;
 
 // ───────────────────────── 상태 줄·본문 줄 ─────────────────────────
+
+/** 예약 대기 상태 조각 `예약됨 · {time}`(C-f7-8). 시각은 D49 `whenText`(미래 시각은 날짜 + 시각) */
+function scheduledText(at: number, now: number = Date.now(), offsetMin: number = localOffsetMin()): string {
+  return t('job.scheduled', { time: whenText(at, now, offsetMin) });
+}
 
 /** 이어받음 표시는 받기를 다시 시작하고 10초 동안만(§8.11) */
 export const RESUMED_NOTE_MS = 10_000;
@@ -368,6 +380,7 @@ export function statusParts(job: JobDto, p: ProgressDto | null | undefined, ctx:
   const base = ctx.base ?? 1000;
   switch (job.status) {
     case 'queued': {
+      if (job.scheduledAt != null) return [scheduledText(job.scheduledAt, ctx.now, ctx.offsetMin)];
       const n = ctx.ahead ?? 0;
       return [n > 0 ? t('job.queued', { n: formatCount(n) }) : t('job.queuedNext')];
     }
@@ -468,6 +481,8 @@ export function bodyKey(job: JobDto): CopyKey | null {
   // 끝난 생방송 녹화: 끝난 이유 한 문장(L8). 옛 기록(`liveEnd` 없음)은 지금처럼 본문이 없다
   if (job.status === 'completed' && job.liveEnd) return LIVE_END_BODY[job.liveEnd.reason];
   if (job.status === 'skipped') return job.partialBytes != null ? 'job.skippedMeanwhile.body' : 'job.skipped.body';
+  // 놓친 예약(paused + 예약 시각 유지, f7 DC-F7.7): 이유를 단정하지 않는 한 문장(C-f7-11). [이어받기]가 예약을 지우고 받는다
+  if (job.status === 'paused' && job.scheduledAt != null) return 'job.scheduleMissed.body';
   return null;
 }
 
@@ -546,6 +561,8 @@ export type JobAction =
   | 'copyUrl'
   | 'copyReport'
   | 'reresolve'
+  /** 예약 대기를 지금 시작한다(예약 시각을 지우고 곧바로 줄에, f7 DC-F7.4) */
+  | 'startNow'
   /** 재시작으로 끝난 녹화: 그 주소를 다시 불러와 새로 녹화한다(동작은 reresolve와 같다) */
   | 'recordAgain'
   | 'overwrite'
@@ -658,6 +675,8 @@ export function jobButtons(
   const kept = keepsRecording(job);
   switch (job.status) {
     case 'queued':
+      // 예약 대기: [지금 다운로드](C-f7-9)가 고정 동작이다(DC-F7.4)
+      if (job.scheduledAt != null) primary = ['startNow'];
       exit = 'cancel';
       break;
     case 'running': {
@@ -784,6 +803,7 @@ const ACTION_LABEL: Record<Exclude<JobAction, 'openFolder'>, CopyKey> = {
   copyUrl: 'action.copyUrl',
   copyReport: 'action.copyReport',
   reresolve: 'action.reresolve',
+  startNow: 'action.startNow',
   recordAgain: 'action.recordAgain',
   overwrite: 'action.overwriteAndDownload',
   openCookieSettings: 'action.openCookieSettings',

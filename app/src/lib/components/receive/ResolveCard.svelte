@@ -7,7 +7,7 @@
   // 일반 VOD·클립은 지금처럼 "미리보기" 섹션(WatchPanel)이 있다(RE14).
   // 영역(region)의 이름은 영상 제목이다(h3). 머리 h2는 섹션 제목 급의 `card.title`.
   // 카드와 `.main` 사이 어떤 조상에도 overflow를 두지 않는다: 바닥 줄(.card-footer)이 sticky라서다.
-  // 바닥 줄(DC-34·DC-36): [취소] 다음 [받기]. [받기]가 이유 있는 비활성이면 바닥 줄 시작 쪽에 그 이유 한 줄(FOOTER_REASON_ID)을 두고
+  // 바닥 줄(DC-34·DC-36): ([다운로드 예약], f7 시작 쪽) [취소] 다음 [받기]. [받기]가 이유 있는 비활성이면 바닥 줄 시작 쪽에 그 이유 한 줄(FOOTER_REASON_ID)을 두고
   // 막힌 바닥 줄 단추가 그 id를 가리킨다. 소유권으로 막힌 카드(DC-39)는 소유권 알림을 메타 줄 바로 아래에 두고 받기 전용 입력을 disabled로
   // (값 유지, 충돌 검사 생략) 둔다. 미리보기·구간 편집의 게이트 거부는 카드의 소유권 상태를 갱신한다(deniedOwnership).
   import { onDestroy, onMount, tick, untrack } from 'svelte';
@@ -69,7 +69,9 @@
   import QualityPicker from './QualityPicker.svelte';
   import RangeEditor from './RangeEditor.svelte';
   import RangeSummary from './RangeSummary.svelte';
+  import SchedulePanel from './SchedulePanel.svelte';
   import WatchPanel from './WatchPanel.svelte';
+  import { firstHourAfter, nextOccurrence } from '../../schedule';
 
   interface Props {
     view: ResolvedDto;
@@ -154,6 +156,24 @@
   let downloadEl: HTMLButtonElement | null = $state(null);
   /** 카드 안내 묶음(충돌·소유권·오류). 묻기로 멈춘 뒤 화면에 맞춘다 */
   let warningsEl: HTMLDivElement | null = $state(null);
+
+  // 카드 인라인 예약(f7 DC-F7.11). 펼침은 카드 안 한 행이고 대화상자가 아니다
+  /** 예약 펼침이 열려 있다 */
+  let scheduleOpen = $state(false);
+  let scheduleHour = $state(0);
+  let scheduleMinute = $state(0);
+  /** 바닥 줄 [다운로드 예약](접으면 포커스가 돌아온다) */
+  let scheduleBtn: HTMLButtonElement | null = $state(null);
+  /** 펼침의 시 칸(펼치면 포커스가 간다) */
+  let scheduleHourEl: HTMLSelectElement | null = $state(null);
+  /** 펼침의 [예약](예약 흐름의 묻기 뒤 포커스가 돌아온다) */
+  let scheduleConfirmEl: HTMLButtonElement | null = $state(null);
+  /**
+   * 지금 진행 중인 등록의 예약 시각(UTC 초). [예약]이 묻기·D7을 거쳐 등록까지 들고 간다. [받기]·Mod+Enter는 늘 null이다
+   * (펼친 동안에도 즉시 받기, M-6·M-8)
+   */
+  let submitAt: number | null = null;
+  const SCHEDULE_PANEL_ID = 'card-schedule';
 
   function wantsOverwrite(c: OutputCheck | null, ch: CardChoices): boolean {
     return !!c && c.exists && ch.existing === 'overwrite' && !usesFreeName(c, ch);
@@ -268,6 +288,61 @@
     announcer.say(t('range.cleared.body'));
   }
 
+  /** 예약 진입점은 생방송 카드에 없다(DC-F7.1) */
+  const schedulable = $derived(tone !== 'live');
+  /** [다운로드 예약]·[예약]이 막혔는가: [받기]와 같은 조건이다(DC-34 "막힌 바닥 줄 단추 모두") */
+  const downloadBlocked = $derived(!(ready || askable));
+
+  /** [다운로드 예약]: 펼치고 시 칸으로 포커스(처음 값 = 지금 이후 첫 정시). 펼친 채 다시 누르면 접는다 */
+  async function toggleSchedule() {
+    if (scheduleOpen) {
+      collapseSchedule();
+      return;
+    }
+    if (downloadBlocked) return;
+    const first = firstHourAfter(Date.now());
+    scheduleHour = first.hour;
+    scheduleMinute = first.minute;
+    scheduleOpen = true;
+    await tick();
+    const hour = scheduleHourEl;
+    if (!hour) return;
+    hour.focus({ preventScroll: true });
+    // 펼침이 바닥 줄 밑에 남지 않게 보이는 자리로(바닥 줄 고정이면 scroll-padding이 그 높이를 뺀다). 포인터로 연 펼침은 stickyBars의
+    // 키보드 포커스 맞추기 대상 밖이라 붙은 주소 줄 아랫변이 위쪽 줄(카드 머리 ✕ 등)을 반쯤 가리지 않게 같은 쉼 자리 맞추기를 한다
+    const panel = hour.closest<HTMLElement>('.schedule');
+    panel?.scrollIntoView?.({ block: 'nearest' }); // jsdom에는 없다
+    const main = hour.closest<HTMLElement>('.main');
+    // keep = 포커스(시 칸): 키보드 포커스 뒤 stickyBars가 하는 맞추기와 같은 식이라 포인터로 열어도 같은 자리에서 멈춘다
+    if (main) settleCut(main, hour);
+    // 포커스가 화면 밖이거나 붙은 주소 줄·바닥 줄에 가리면 포커스가 이긴다(2.4.11, scroll-padding이 두 줄 높이를 뺀다)
+    const r = hour.getBoundingClientRect();
+    const barBottom = main?.querySelector('.urlbar')?.getBoundingClientRect().bottom ?? 0;
+    const footTop = main?.querySelector('.card-footer')?.getBoundingClientRect().top ?? window.innerHeight;
+    if (r.top < Math.max(0, barBottom) || r.bottom > Math.min(window.innerHeight, footTop)) hour.scrollIntoView?.({ block: 'nearest' });
+  }
+
+  /** 접기·Esc: 펼침을 닫고 포커스를 [다운로드 예약]으로 돌린다 */
+  function collapseSchedule() {
+    scheduleOpen = false;
+    void tick().then(() => scheduleBtn?.focus({ preventScroll: true }));
+  }
+
+  // 펼친 동안 Esc는 접기다(카드 닫기보다 안쪽 층). 대화상자·편집 화면이 열려 있으면 그쪽이 먼저 받는다
+  $effect(() => {
+    if (!scheduleOpen) return;
+    return ui.onEscape(() => {
+      if (confirmOverwrite || editorOpen) return false;
+      collapseSchedule();
+      return true;
+    });
+  });
+
+  /** [예약]: 고른 시각의 다음 발생으로 등록한다. f5 묻기가 켜져 있으면 [받기]와 같은 묻기 흐름(멈춤 규칙 포함)을 거친다(DC-F7.13) */
+  function confirmSchedule(byKey = false) {
+    download(byKey, nextOccurrence(scheduleHour, scheduleMinute, Date.now()));
+  }
+
   /** 소유권으로 막힌 카드: 생방송 안내("받기를 누르면 녹화가 시작돼요")가 막힘 안내와 반대 말을 하지 않게 그리지 않는다 */
   const ownershipBlocked = $derived(ownershipBlocks(ownership));
 
@@ -374,8 +449,9 @@
    * 덮어쓰기면 확인을 먼저 묻고 아니면 곧바로 등록한다
    */
   /** `byKey`: 키보드로 눌렀다(Mod+Enter, 단추에서 Enter·Space). 묻기 뒤 돌아온 포커스의 링을 보일지 정한다 */
-  function download(byKey = false) {
+  function download(byKey = false, at: number | null = null) {
     if (!quality || asking) return;
+    submitAt = at;
     // 구간은 적용할 때 검증됐다(`applied`). 편집 화면이 열려 있는 동안은 Mod+Enter가 그쪽 [구간 적용하기]다
     if (!check || !(ready || askable)) return;
     if (settings.dto?.askDownloadFolder) void askThenDownload(byKey);
@@ -396,7 +472,8 @@
    */
   async function focusDownload(byKey: boolean, reveal = false) {
     await tick();
-    const el = downloadEl;
+    // 예약 흐름이면 누른 [예약]으로 돌아온다(펼침이 그대로 열려 있다)
+    const el = submitAt != null && scheduleOpen ? scheduleConfirmEl : downloadEl;
     if (!el) return;
     // 키보드로 시작한 묻기면 링을 보인다: Chromium은 수정 키(Mod+Enter) 누름을 키보드 조작으로 치지 않아 코드로 옮긴 포커스에
     // :focus-visible을 켜지 않는다(F5-M2 리뷰 D2 캡처). focusVisible을 모르는 엔진은 이 값을 무시하고 지금 규칙대로다
@@ -499,7 +576,8 @@
     enqueueError = null;
     const sent = settings.cookiesEnabled;
     try {
-      await api.enqueue(buildEnqueueRequest(view, quality, f, c, ch, range));
+      const at = submitAt;
+      await api.enqueue({ ...buildEnqueueRequest(view, quality, f, c, ch, range), ...(at != null ? { scheduledAt: at } : {}) });
       announcer.say(t('card.added'));
       void settings.refresh(); // 최근 VOD·마지막 화질이 바뀌었다
       onadded();
@@ -527,7 +605,8 @@
     else if (a === 'retry') {
       if (enqueueError) {
         enqueueError = null;
-        download();
+        // 실패한 등록이 예약이었으면 같은 시각으로 다시 한다
+        download(false, submitAt);
       } else {
         checkError = null;
         recheck += 1;
@@ -632,7 +711,40 @@
     </div>
   {/if}
 
+  {#if scheduleOpen && schedulable}
+    <div class="schedule-slot">
+      <SchedulePanel
+        id={SCHEDULE_PANEL_ID}
+        bind:hour={scheduleHour}
+        bind:minute={scheduleMinute}
+        busy={busy}
+        blocked={downloadBlocked}
+        blockedBy={footerReason ? FOOTER_REASON_ID : undefined}
+        onconfirm={confirmSchedule}
+        oncollapse={collapseSchedule}
+        bind:hourEl={scheduleHourEl}
+        bind:confirmEl={scheduleConfirmEl}
+      />
+    </div>
+  {/if}
+
   {#snippet footer()}
+    {#if schedulable}
+      <!-- 바닥 줄 시작 쪽 묶음(app.md 구현 중 변경 401 ⑩): 이유 줄 앞에 두어 [취소][받기]가 이유 바로 뒤에 붙는다. 바닥 줄이 접히는 좁은 레이아웃에서
+           예약 단추가 둘 사이에 끼면 [받기]가 셋째 줄로 밀려 이유에서 멀어졌다(T13.5). 묶음의 끝 여백이 auto라 이유가 있든 없든 자리가 같다 -->
+      <span class="footer-start">
+        <!-- [다운로드 예약](C-f7-5): 펼침을 여는 단추(다른 창 아님, `…` 없음). 카드 줄 끝 단추라 secondary(DC-14 14.4).
+             [받기]와 같은 막힘이고 같은 이유 요소를 가리킨다(DC-34). 펼친 동안은 접기 토글이라 막지 않는다 -->
+        <Button
+          aria-expanded={scheduleOpen}
+          aria-controls={scheduleOpen ? SCHEDULE_PANEL_ID : undefined}
+          aria-disabled={!scheduleOpen && downloadBlocked ? 'true' : undefined}
+          aria-describedby={!scheduleOpen && footerReason ? FOOTER_REASON_ID : undefined}
+          bind:el={scheduleBtn}
+          onclick={() => void toggleSchedule()}>{t('card.schedule')}</Button
+        >
+      </span>
+    {/if}
     {#if footerReason}<p id={FOOTER_REASON_ID} class="footer-reason">{footerReason}</p>{/if}
     <!-- [취소](DC-36): ✕·Esc와 같은 일(카드 닫기, 고른 값 버림). 어떤 막힘에서도 꺼지지 않는다 -->
     <Button onclick={onclose}>{t('common.cancel')}</Button>
@@ -715,5 +827,12 @@
   }
   .line {
     margin: 0;
+  }
+  .footer-start {
+    display: flex;
+    margin-inline-end: auto;
+  }
+  .schedule-slot {
+    margin-top: var(--space-12);
   }
 </style>

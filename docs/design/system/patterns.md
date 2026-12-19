@@ -256,9 +256,11 @@
 | 이어받은 직후 `RECOVERY_NOTICE_MS` | `active` | 있음 | 끝에 `job.resumedFrom`(· {size}부터 이어받음) | — | 같음 |
 | 회복 직후(1분 넘긴 단절) | `active` | 있음 | 그대로 | `job.recovered.body` | 같음 |
 | 마무리 중(`finalizing`) | 마지막 값 유지 | 마지막 값 | `job.status.finalizing`(마무리 중) | — | [⋯] |
-| 대기 | 없음 | 없음 | `job.queued`(대기 중 · 앞에 {n}개) / `job.queuedNext`(대기 중 · 곧 시작) | — | [취소] [⋯] |
+| 대기 | 없음 | 없음 | `job.queued`(대기 중 · 앞에 {n}개) / `job.queuedNext`(대기 중 · 곧 시작). 앞에 선 수는 아직 시각이 오지 않은 예약 대기를 세지 않는다 | — | [취소] [⋯] |
+| 예약 대기(f7, `queued` + `scheduledAt`) | 없음 | 없음 | `job.scheduled`(예약됨 · {time}, D49). 행 이름의 상태도 이 조각 | — | [지금 다운로드] [취소] [⋯] |
 | 일시정지하는 중 | 마지막 값 | 유지 | `job.pausing`(일시정지하는 중) | — | [⋯] |
 | 일시정지(사용자·앱 종료 모두) | `paused` | 유지 | `job.paused`(일시정지됨 · {received} 받음) | — | [이어받기] [취소] [⋯] |
+| 놓친 예약(f7, `paused` + `scheduledAt`) | `paused` | 유지 | 일시정지와 같음 | `job.scheduleMissed.body` | [이어받기](예약을 지우고 받는다) [취소] [⋯] |
 | 실패(이어받기 가능) | `failed` | 유지 | 오류 제목(§10.3) | 오류 본문 | [이어받기] [폴더에서 보기] [⋯] |
 | 실패(처음부터) | `failed`(막대 있으면) | 유지 | 오류 제목 | 오류 본문 | [처음부터 다시 받기] [⋯] |
 | 완료 | 없음 | 없음 | ✓ + `job.completed`(완료 · {size} · {time}) | — | [열기] [Finder에서 보기 / 폴더에서 보기] [⋯] |
@@ -411,7 +413,7 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 | 컨트롤 | 언제 | 근거 |
 |---|---|---|
 | 라디오 행(`RadioGroup`, 네이티브 `<input type=radio class=sr-only>` + 그린 점) | 2~5개 중 하나(화질, Linux 모양 3개, 글자 크기 3개). 선택 행은 `--accent-soft` 면, 점 `--accent-ink` + 안쪽 고리 `--surface`. 가장 높은 화질 행에 꼬리표 `quality.best` | HIG 라디오 2~5(`E-APPLE-25`), judgment §2.3-4(C의 꼬리표), `components.md` §2.7 |
-| 팝업(`Select`) | 숫자 선택(동시 수·조각 수). 5개 넘으면 팝업 | HIG(`E-APPLE-25`) |
+| 팝업(`Select`) | 숫자 선택(동시 수·조각 수). 5개 넘으면 팝업. **시각 입력**(f7): 시(24)·분(00·15·30·45) 두 칸, 칸 뒤 단위 글자(`schedule.hour`·`schedule.minute`)가 칸 이름이고 칸과 단위는 한 덩어리로 감긴다. 시 라벨은 D49 12시간제 정시 글자에서 `:00`을 뗀 것(`오후 9`). 새 시각 피커·날짜 칸은 두지 않는다(ADR-0401) | HIG(`E-APPLE-25`), rc-f7-13(정해진 간격은 메뉴), DC-F7.11 |
 | 스위치(`Switch`) | 켬·끔 하나(자동 이어받기, 잠자기 방지, 쿠키 사용) | AppKit 스위치 54×24(`E-APPLE-19`) |
 | 세그먼트 | **쓰지 않는다.** Linux 모양·글자 크기는 RadioGroup(2~5개 규칙 안) | 새 컴포넌트를 만들지 않는다(governance §5) |
 | `accent-color` | 쓰지 않는다(하한 밖). 점은 직접 그린다 | foundations §11, `A-FEAT-D6` |
@@ -430,7 +432,8 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 | 저장 폴더 | 값(경로, muted, selectable) + [변경…]. 받을 때마다 묻기(f5)로 고른 폴더를 든 채 멈췄고 그 폴더 ≠ 기본 저장 폴더면 행 아래 caption `card.askFolder.once` | [변경…]으로 바꾸면 설정의 기본 폴더도 바뀐다(`app.md` §8.3). 묻기로 고른 폴더는 이번 한 건만이고 기본을 바꾸지 않는다(f5 DC-F5.2) |
 | 파일 이름 | 입력칸(`--fg`) + ".mp4" 라벨(오디오만 행을 고르면 ".m4a") + [원래 이름으로](ghost sm, `filename.reset` — "되돌리기"는 목록 지우기 토스트의 말이라 쓰지 않는다, W1). 150ms 디바운스로 `check_output`. 최종 이름이 입력과 다를 때(잘림·정리·구간 접미사) 아래 `filename.willSaveAs`(caption muted). 이름이 비면(공백만 포함) 같은 자리에 `filename.empty.help`(caption muted)이고 [받기] 비활성 + 사유(§6.4, 오류 표시 없음 §6.1) | `app.md` §8.3. 한글을 치는 칸이라 Enter에 동작을 달지 않고 Mod+Enter도 IME 가드(§8) |
 | 카드 안 경고 | 해당 행 **아래** `Notice variant=inline`: 같은 이름 파일(warning + 라디오 `conflict.number`/`conflict.overwrite`, 덮어쓰기를 고르면 [받기]가 D7을 연다), 받다 만 파일(neutral `conflict.partial.*` + [처음부터 다시 받기]), 조건(화질·구간)이 다른 `.part`(warning `conflict.partialOther` + 라디오 `conflict.number`(기본, 원 `.part`를 두고 `freeFileName`으로 받는다)/`action.restartFresh`(고르면 보충 문장 `dialog.overwrite.body`, 그 이름 그대로 `restart = false`라 코어가 지우고 새로 받는다). 같은 이름 파일이 함께 있으면 라디오 없이 안내만이고 이름은 그쪽 선택이 정한다. 번호 이름이 없으면 번호 쪽은 막힘 `conflict.noFreeName.body`. UI 개편 DC-17, app.md 구현 중 변경 158), 받다 만 녹화(neutral `conflict.partialRecording.*`, 버튼 없음. 늘 번호 이름 `freeFileName`으로 받고 `restart = false`, `onExisting = skip`이며 그때는 같은 이름 파일 안내·라디오를 띄우지 않고 "처음부터"·"이어받기"도 없다. 빈 번호 이름이 없으면 [받기] 비활성 + 사유 `conflict.noFreeName.body`(녹화 안내 본문 자리, 같은 이름 파일 + 번호 붙이기면 라디오 아래). 근거 `core.md` 61·`app.md` 78), 이미 목록에 있음(neutral `conflict.inQueue` + [목록에서 보기], [받기] 비활성 + 사유), 본인 영상 아님(danger `notOwnContent`, [받기] 비활성 + 사유), 종류 차단 B5(warning "지금 받을 수 없는 종류예요: {kind}", [받기] 비활성). 본인 영상 아님(danger)은 둘째 문장(편집자 안내)·두 채널 행·caption `account.lastSeen`·Notice 안 [다시 불러오기] 하나(바닥 [닫기]와 겹치는 [닫기]는 없다). 맡은 채널 영상은 경고 없이 메타 조각 `delegated.title`만 | `app.md` §6.4, README D41, `G-OUTAGE-R12` |
-| 바닥 | [닫기](secondary) [받기](primary, 층의 유일한 채움) + 단추 밖 바로 뒤 보조 힌트 ⌘↩(같은 줄에 들어갈 때만, DC-08 ③). `position: sticky; bottom: 0`(카드가 길어도 보인다, foundations §8) | README D42(불러오기는 테두리), `A-FEAT-D11` |
+| 예약(f7, 생방송 카드 제외) | 바닥 줄 [다운로드 예약](`card.schedule`, secondary, `aria-expanded`, 바닥 줄 시작 쪽 끝·이유 한 줄 앞)이 카드 안 한 행을 펼친다(대화상자 아님): FieldRow `schedule.group`(`role="group"` 이름) + 시·분 `Select`(§6.3) + [예약](`schedule.confirm`, secondary sm) + [접기](secondary sm). 행은 안내 묶음 아래·바닥 줄 위. 처음 값 = 지금 이후 첫 정시, 고른 시각의 다음 발생이 오늘이 아니면 행 아래 caption `schedule.startsAt`(시 칸의 설명). 펼치면 포커스 시 칸, Tab 순서 시 → 분 → [예약] → [접기], Esc·[접기]·[다운로드 예약] 다시 누름 = 접기(포커스 [다운로드 예약], 카드는 남는다). 펼친 동안에도 [받기]·Mod+Enter는 즉시 받기(예약 없음, M-6·M-8: 단축키 표 예외 없음). [예약]은 [받기]와 같은 흐름(f5 묻기·D7)을 거쳐 `scheduledAt` = 다음 발생(UTC 초)으로 등록하고 묻기 뒤 포커스는 [예약]으로 돌아온다. [받기]가 막히면 [다운로드 예약](접힌 동안)·[예약]도 막히고 같은 바닥 줄 이유를 가리킨다(DC-34) | DC-F7.11·F7.13, app.md 구현 중 변경 401 |
+| 바닥 | [다운로드 예약](secondary, 생방송 제외, 시작 쪽 끝) … [취소](secondary) [받기](primary, 층의 유일한 채움) + 단추 밖 바로 뒤 보조 힌트 ⌘↩(같은 줄에 들어갈 때만, DC-08 ③). `position: sticky; bottom: 0`(카드가 길어도 보인다, foundations §8) | README D42(불러오기는 테두리), `A-FEAT-D11` |
 
 **받을 때마다 저장 폴더 묻기(f5, 기본 꺼짐, 설정 › 저장 위치 §14.4).** 켜져 있으면 [받기]·Mod+Enter가 재검사·D7보다 먼저 폴더 창(`pick_folder`, 제목 `pickFolder.askTitle`, 부모 = 앱 창)을 연다. 묻기 함수는 하나(`receive.ts` `askFolderBeforeDownload`)이고 [받기]와 예약 등록이 함께 쓴다. 행 [이어받기]·[다시 시작]·모아 받기·명령줄·예약 시작은 묻지 않는다(DC-F5.4).
 

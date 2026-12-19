@@ -56,7 +56,11 @@ test.describe('카드 닫기(DC-36)', () => {
       await expect(card.getByRole('button', { name: t('common.close'), exact: true })).toHaveCount(1);
       await expect(card.locator('.card-header').getByRole('button', { name: t('common.close'), exact: true })).toBeEnabled();
       const footer = card.locator('.card-footer');
-      await expect(footer.getByRole('button')).toHaveText([t('common.cancel'), t('card.download')]);
+      // f7 F7-M3: 생방송 카드가 아니면 바닥 줄 시작 쪽에 [다운로드 예약](테두리)이 선다(app.md 구현 중 변경 401 ⑩)
+      const live = (await card.getByText(t('card.live.body')).count()) > 0;
+      const scheduled = (await footer.getByRole('button', { name: t('card.schedule'), exact: true }).count()) > 0;
+      expect(scheduled, '예약 단추는 생방송이 아닌 카드에만').toBe(!live);
+      await expect(footer.getByRole('button')).toHaveText(scheduled ? [t('card.schedule'), t('common.cancel'), t('card.download')] : [t('common.cancel'), t('card.download')]);
       const cancel = footer.getByRole('button', { name: t('common.cancel'), exact: true });
       await expect(cancel).toBeEnabled();
       await expect(cancel).not.toHaveAttribute('aria-disabled', 'true');

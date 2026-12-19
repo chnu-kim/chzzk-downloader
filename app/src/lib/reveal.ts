@@ -307,11 +307,14 @@ export function reasonInView(node: HTMLElement) {
   // 이 동작이 마지막으로 둔 (스크롤 영역, scrollTop). 다르면 누가(사용자·다른 장치) 움직인 것이다
   let left: { sp: Element; top: number } | null = null;
   let stopped = false;
+  let offScroll: (() => void) | null = null;
   const stop = () => {
     stopped = true;
     ro?.disconnect();
     ro = null;
     for (const t of INPUT_EVENTS) window.removeEventListener(t, stop, true);
+    offScroll?.();
+    offScroll = null;
   };
   const rest = () => {
     const c = ctl();
@@ -329,6 +332,7 @@ export function reasonInView(node: HTMLElement) {
     ro.observe(sec);
     if (sec.parentElement) ro.observe(sec.parentElement);
     for (const t of INPUT_EVENTS) window.addEventListener(t, stop, { capture: true, passive: true });
+    offScroll = onUserScroll(stop);
   }
   return {
     destroy() {
@@ -338,8 +342,23 @@ export function reasonInView(node: HTMLElement) {
   };
 }
 
-/** 쉬는 자리가 끝나는 사용자 입력 */
-const INPUT_EVENTS = ['keydown', 'pointerdown', 'wheel', 'touchstart'] as const;
+/** 쉬는 자리가 끝나는 사용자 입력(휠·터치는 `onUserScroll`) */
+const INPUT_EVENTS = ['keydown', 'pointerdown'] as const;
+
+/**
+ * 사용자가 직접 스크롤을 시작하는 입력(휠·터치 시작)을 보기만 하는 리스너를 창에 단다. 떼는 함수를 돌려준다.
+ * 쉬는 자리(`reasonInView`)와 포커스 줄 맞춤(stickyBars.ts)이 사용자가 움직이면 그만두는 데 쓴다.
+ * DX4는 휠 리스너를 guards.ts에만 두게 하지만, 이것은 기본 동작을 막지 않고 보기만 하는 감지라(passive: true) 이 함수 하나만
+ * 예외로 둔다(design-lint `PASSIVE_WHEEL_FILES`, app.md 구현 중 변경 301 덧붙임). 휠 가드·확대 막기는 여전히 guards.ts 몫이다
+ */
+export function onUserScroll(fn: () => void): () => void {
+  window.addEventListener('wheel', fn, { capture: true, passive: true });
+  window.addEventListener('touchstart', fn, { capture: true, passive: true });
+  return () => {
+    window.removeEventListener('wheel', fn, true);
+    window.removeEventListener('touchstart', fn, true);
+  };
+}
 
 /**
  * Svelte 동작: 붙은 요소(배너 자리)가 나타나거나 크기가 바뀔 때마다 `keepFocusAfterGrow`를, 막힌 단추에 새 이유가 생겼을 때 한 번 `revealReasonIn`을

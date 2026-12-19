@@ -65,7 +65,7 @@ vi.mock('./lib/api', () => ({
     dataDir: '/d',
     logDir: '/l',
     defaultDownloadFolder: '/Movies/VOD Clip Downloader',
-    features: { auth: false },
+    features: { auth: false, crashReport: true },
     legacyCandidate: null,
     crashReportAuto: false,
     crashNotice: null,

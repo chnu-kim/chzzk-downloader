@@ -87,7 +87,10 @@
   // 자동 판 미리 보기(M-4, DC-F2.12): 기록이 있고 자동 보내기가 켜진 동안 흔적 줄 아래 펼침 하나(기본 접힘, 열림을 저장하지 않음).
   // 블록 = 셸이 보낼(또는 보낸) 바이트 그대로. 기록·설정이 다시 읽히면(`settings.loadInfo`) 본문도 다시 읽는다
   let autoPreviewOpen = $state(false);
-  const autoPreviewOn = $derived(!!info?.features.auth && !!info.crashReportAuto && crash.notice !== null);
+  // 이 OS에서 보낼 수 없으면(`features.crashReport` 거짓) 스위치와 함께 숨긴다(app.md 구현 중 변경 654)
+  const autoPreviewOn = $derived(
+    !!info?.features.auth && !!info.features.crashReport && !!info.crashReportAuto && crash.notice !== null,
+  );
   $effect(() => {
     if (autoPreviewOn && crash.notice) void crash.loadPreview();
   });
@@ -235,8 +238,8 @@
     {/if}
   {/if}
 
-  {#if info?.features.auth}
-    <!-- 자동 보내기 스위치(f2): Worker 없는 빌드는 요소 0(DC-F2.9, AC-F2-18) -->
+  {#if info?.features.auth && info.features.crashReport}
+    <!-- 자동 보내기 스위치(f2): Worker 없는 빌드는 요소 0(DC-F2.9, AC-F2-18). 이 OS에서 보낼 수 없어도(features.crashReport 거짓) 요소 0(app.md 구현 중 변경 654) -->
     <SettingsRow label={t('settings.crashReportAuto')} help={t('settings.crashReportAuto.help')} data-crash-auto>
       {#snippet control({ labelId, helpId })}
         <Switch bind:value={autoSwitch} labelledby={labelId} aria-describedby={helpId} onchange={toggleAuto} />

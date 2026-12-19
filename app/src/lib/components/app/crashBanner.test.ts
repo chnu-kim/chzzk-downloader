@@ -79,7 +79,7 @@ const info = (over: Partial<AppInfo> = {}): AppInfo => ({
   dataDir: '/d',
   logDir: '/l',
   defaultDownloadFolder: '/Movies',
-  features: { auth: false },
+  features: { auth: false, crashReport: true },
   legacyCandidate: null,
   crashReportAuto: false,
   crashNotice: PANIC,

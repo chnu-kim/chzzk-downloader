@@ -390,3 +390,17 @@ test('AC-F2-18: Worker 없는 빌드는 [관리자에게 보내기…]·스위�
   await expect(autoSwitch(page)).toHaveCount(0);
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
 });
+
+test('이 OS에서 보낼 수 없으면(features.crashReport 거짓, app.md 구현 중 변경 654) 로그인 빌드여도 [관리자에게 보내기…]·스위치·자동 판 펼침·D10 요소 0', async ({ app }) => {
+  const { page } = app;
+  await app.open({ auth: signedIn, info: { crashNotice: PANIC, crashReportAuto: true, features: { auth: true, crashReport: false } } });
+  await expect(title(page)).toBeVisible();
+  await expect(review(page)).toHaveCount(0);
+  await page.getByRole('button', { name: t('header.settings') }).click();
+  await expect(page.getByRole('heading', { name: t('settings.about.title') })).toBeVisible();
+  // 흔적 줄은 그대로(기록은 남는다), 보내기 쪽 요소만 없다
+  await expect(page.locator('.crash-trace')).toHaveCount(1);
+  await expect(autoSwitch(page)).toHaveCount(0);
+  await expect(page.locator('[data-crash-auto-preview]')).toHaveCount(0);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+});

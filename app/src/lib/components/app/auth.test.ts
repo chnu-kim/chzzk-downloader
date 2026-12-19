@@ -50,7 +50,7 @@ const info = (legacy: boolean) => ({
   dataDir: '/d',
   logDir: '/l',
   defaultDownloadFolder: '/Movies',
-  features: { auth: true },
+  features: { auth: true, crashReport: true },
   platform: 'windows',
   osVersion: '10.0.26100',
   arch: 'x86_64',

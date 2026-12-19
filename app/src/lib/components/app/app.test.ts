@@ -53,7 +53,7 @@ const info = () => ({
   dataDir: '/d',
   logDir: '/l',
   defaultDownloadFolder: '/Movies',
-  features: { auth: true },
+  features: { auth: true, crashReport: true },
   platform: os,
   osVersion: null,
   arch: 'x86_64',

@@ -69,7 +69,7 @@ const info: AppInfo = {
   dataDir: '/Users/me/data',
   logDir: '/Users/me/log',
   defaultDownloadFolder: '/Users/me/Movies',
-  features: { auth: false },
+  features: { auth: false, crashReport: true },
   legacyCandidate: null,
   crashReportAuto: false,
   crashNotice: null,

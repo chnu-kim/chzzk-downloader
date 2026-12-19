@@ -75,7 +75,7 @@ const info: AppInfo = {
   dataDir: '/d',
   logDir: '/l',
   defaultDownloadFolder: '/Users/me/Movies/VOD Clip Downloader',
-  features: { auth: false },
+  features: { auth: false, crashReport: true },
   legacyCandidate: null,
   crashReportAuto: false,
   crashNotice: null,
@@ -537,7 +537,7 @@ describe('설정: 보기·계정·정보', () => {
     expect(screen.queryByRole('link', { name: t('auth.privacy') })).toBeNull();
     expect(screen.queryByRole('link', { name: t('settings.about.licenses') })).toBeNull();
     view.unmount();
-    settings.info = { ...info, features: { auth: true } };
+    settings.info = { ...info, features: { auth: true, crashReport: true } };
     render(SettingsView);
     const privacy = screen.getByRole('link', { name: t('auth.privacy') });
     const licenses = screen.getByRole('link', { name: t('settings.about.licenses') });

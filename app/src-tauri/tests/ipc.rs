@@ -199,7 +199,14 @@ fn commands_answer_with_camel_case_json() {
     let f = fixture();
     let info = invoke(&f.main, "app_info", json!({})).unwrap();
     assert_eq!(info["coreVersion"], json!(chzzk_core::VERSION));
-    assert_eq!(info["features"], json!({ "auth": false }));
+    // crashReport = 이 OS의 B6 켬 표지(app.md 구현 중 변경 654)
+    assert_eq!(
+        info["features"],
+        json!({
+            "auth": false,
+            "crashReport": chzzk_shell::crash::crash_notice_enabled(std::env::consts::OS),
+        })
+    );
     assert!(
         info["defaultDownloadFolder"]
             .as_str()

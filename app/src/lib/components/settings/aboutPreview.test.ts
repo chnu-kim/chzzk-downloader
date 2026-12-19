@@ -60,7 +60,7 @@ const info: AppInfo = {
   dataDir: '/d',
   logDir: '/l',
   defaultDownloadFolder: '/Users/me/Movies/VOD Clip Downloader',
-  features: { auth: false },
+  features: { auth: false, crashReport: true },
   legacyCandidate: null,
   crashReportAuto: false,
   crashNotice: null,
@@ -130,7 +130,7 @@ describe('정보 절 [복사할 내용] 펼침', () => {
 
   it('블록은 Tab 정지점이 아니다: [복사] → (f2 자동 보내기 스위치, 펼침 위 S-5) → 펼침 요약 → 다음 링크', async () => {
     const user = userEvent.setup();
-    settings.info = { ...info, features: { auth: true } };
+    settings.info = { ...info, features: { auth: true, crashReport: true } };
     render(AboutSection, { onerror: () => {} });
     await user.click(screen.getByText(t('about.preview.title')));
     const copy = screen.getByRole('button', { name: t('action.copyReport') });

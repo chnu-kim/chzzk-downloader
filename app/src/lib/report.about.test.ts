@@ -23,7 +23,7 @@ const info: AppInfo = {
   dataDir: 'C:\\Users\\someone\\AppData\\Local\\x',
   logDir: 'C:\\Users\\someone\\AppData\\Local\\x\\logs',
   defaultDownloadFolder: 'C:\\Users\\someone\\Videos',
-  features: { auth: true },
+  features: { auth: true, crashReport: true },
   legacyCandidate: null,
   crashReportAuto: false,
   crashNotice: null,

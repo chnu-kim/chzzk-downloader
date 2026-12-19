@@ -84,6 +84,11 @@ async fn info_reports_paths_and_phase2_features() {
     assert_eq!(info.version, "1.2.3");
     assert_eq!(info.core_version, chzzk_core::VERSION);
     assert!(!info.features.auth);
+    // 자동 보내기는 이 OS의 B6 켬 표지를 따른다(목록이 비면 거짓인 것은 crash.rs 단위 시험, app.md 구현 중 변경 654)
+    assert_eq!(
+        info.features.crash_report,
+        chzzk_shell::crash::crash_notice_enabled(std::env::consts::OS)
+    );
     assert_eq!(Path::new(&info.config_dir), t.path().join("config"));
     assert_eq!(Path::new(&info.data_dir), t.path().join("data"));
     assert_eq!(Path::new(&info.log_dir), t.path().join("log"));

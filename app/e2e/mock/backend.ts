@@ -328,7 +328,8 @@ export const INFO: AppInfo = {
   dataDir: '/e2e/data',
   logDir: '/e2e/logs',
   defaultDownloadFolder: '/e2e/videos',
-  features: { auth: false },
+  // crashReport: 크래시 UI 장면·시험이 계속 찍히게 켠 OS를 흉내 낸다. 끈 OS는 `info.features.crashReport: false`(app.md 구현 중 변경 654)
+  features: { auth: false, crashReport: true },
   legacyCandidate: null,
   platform: 'linux',
   osVersion: 'ubuntu 22.04',
@@ -657,7 +658,7 @@ export function install(scenario: Scenario = {}): E2EController {
     app_info: (): AppInfo => ({
       ...INFO,
       ...scenario.info,
-      features: { auth: auth.state !== 'disabled' },
+      features: { auth: auth.state !== 'disabled', crashReport: scenario.info?.features?.crashReport ?? INFO.features.crashReport },
       platform: scenario.platform ?? INFO.platform,
       textScale: settings.textScale,
       theme: settings.theme,

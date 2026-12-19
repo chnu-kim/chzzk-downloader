@@ -108,7 +108,7 @@ describe('단추 변형(T14.7)', () => {
 
   it('웹 링크(처리방침·라이선스·도움말)는 variant="web", 처리방침과 라이선스는 같은 표시 조건 안에 있다', () => {
     const about = read('lib/components/settings/AboutSection.svelte');
-    // 정보 절에는 features.auth 블록이 둘이다(자동 보내기 스위치 행, 링크 줄): 처리방침 링크가 든 블록이 라이선스도 품는다
+    // 정보 절의 features.auth 블록 가운데 처리방침 링크가 든 블록(링크 줄)이 라이선스도 품는다(자동 보내기 스위치 행은 crashReport도 본다, app.md 구현 중 변경 654)
     const block = [...about.matchAll(/\{#if info\?\.features\.auth\}([\s\S]*?)\{\/if\}/g)].map((m) => m[1]).find((b) => b.includes("openPage('privacy')")) ?? '';
     expect(block).toMatch(/<Link variant="web" onclick=\{\(\) => void openPage\('privacy'\)\} label=/);
     expect(block).toMatch(/<Link variant="web" onclick=\{\(\) => void openPage\('licenses'\)\} label=\{t\('settings\.about\.licenses'\)\} \/>/);

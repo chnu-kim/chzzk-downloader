@@ -85,7 +85,7 @@ const info = (over: Partial<AppInfo> = {}): AppInfo => ({
   dataDir: '/d',
   logDir: '/l',
   defaultDownloadFolder: '/Movies',
-  features: { auth: true },
+  features: { auth: true, crashReport: true },
   legacyCandidate: null,
   crashReportAuto: false,
   crashNotice: PANIC,
@@ -164,7 +164,8 @@ async function openOnce(user: ReturnType<typeof userEvent.setup>) {
 describe('C-f1-10 [관리자에게 보내기…] 조건(F1 (3): Worker 있는 빌드 ∧ 자동 꺼짐 ∧ 미정)', () => {
   const rows: [string, Partial<AppInfo>, Partial<CrashNoticeDto>, boolean][] = [
     ['미정·자동 대기열 안·자동 꺼짐·Worker 있음', {}, {}, true],
-    ['Worker 없는 빌드(AC-F2-18)', { features: { auth: false } }, {}, false],
+    ['Worker 없는 빌드(AC-F2-18)', { features: { auth: false, crashReport: true } }, {}, false],
+    ['이 OS에서 보낼 수 없음(app.md 구현 중 변경 654)', { features: { auth: true, crashReport: false } }, {}, false],
     ['자동 보내기 켜짐', { crashReportAuto: true }, {}, false],
     ['보냄', {}, { send: 'sent', autoEligible: false }, false],
     ['안 보냄', {}, { send: 'declined', autoEligible: false }, false],
@@ -422,7 +423,8 @@ describe('설정 › 정보 자동 판 미리 보기(M-4, E-12·E-11)', () => {
     ['기록 있음·보냄·자동 켬 → 펼침(보낸 본문)', { crashReportAuto: true, crashNotice: { ...PANIC, send: 'sent', autoEligible: false } }, true],
     ['자동 꺼짐 → 없음', { crashReportAuto: false }, false],
     ['기록 없음 → 없음', { crashReportAuto: true, crashNotice: null }, false],
-    ['Worker 없는 빌드 → 없음', { crashReportAuto: true, features: { auth: false } }, false],
+    ['Worker 없는 빌드 → 없음', { crashReportAuto: true, features: { auth: false, crashReport: true } }, false],
+    ['이 OS에서 보낼 수 없음 → 없음(app.md 구현 중 변경 654)', { crashReportAuto: true, features: { auth: true, crashReport: false } }, false],
   ];
   it.each(rows)('%s', async (_n, over, want) => {
     shell = info(over);
@@ -548,9 +550,16 @@ describe('설정 › 정보 자동 보내기 스위치(C-f2-10·11, S-5, M-5)', 
   });
 
   it('Worker 없는 빌드(AC-F2-18): 스위치 요소 0', () => {
-    settings.info = info({ features: { auth: false } });
+    settings.info = info({ features: { auth: false, crashReport: true } });
     renderAbout();
     expect(sw()).toBeNull();
+  });
+
+  it('이 OS에서 보낼 수 없으면(features.crashReport 거짓, app.md 구현 중 변경 654) 로그인 빌드여도 스위치 요소 0', () => {
+    settings.info = info({ features: { auth: true, crashReport: false } });
+    renderAbout();
+    expect(sw()).toBeNull();
+    expect(document.querySelector('[data-crash-auto]')).toBeNull();
   });
 });
 

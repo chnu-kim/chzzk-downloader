@@ -880,7 +880,10 @@ fn app_info_json_carries_platform_and_appearance() {
         data_dir: "d".into(),
         log_dir: "l".into(),
         default_download_folder: "f".into(),
-        features: Features { auth: true },
+        features: Features {
+            auth: true,
+            crash_report: false,
+        },
         platform,
         os_version: Some("10.0.26100".into()),
         arch: "x86_64".into(),
@@ -902,6 +905,8 @@ fn app_info_json_carries_platform_and_appearance() {
     assert_eq!(v["theme"], "dark");
     // 크래시 보고 자동 보내기 유효값(f2 DC-F2.5)
     assert_eq!(v["crashReportAuto"], true);
+    // 기능 플래그는 camelCase(app.md 구현 중 변경 654)
+    assert_eq!(v["features"]["crashReport"], false);
     // 자동 이어받기 시도 중 표지(UI 개편 DC-33 ⑥ T33.4): camelCase 불리언
     assert_eq!(v["autoResumeSettling"], true);
     let v = to_json(&info(OsDto::Windows, TextScale::Large, Theme::Light));

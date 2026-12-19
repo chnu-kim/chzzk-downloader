@@ -954,6 +954,21 @@ mod tests {
         }
     }
 
+    /// `Features.crashReport`(app.md 구현 중 변경 654)의 원천: 실기 통과 목록에 든 OS만 참, 목록이 비면 모든 OS가 거짓
+    #[test]
+    fn crash_notice_follows_verified_list_only() {
+        for os in CRASH_NOTICE_VERIFIED_OS {
+            assert!(crash_notice_enabled(os), "{os}");
+        }
+        for os in ["windows", "macos", "linux"] {
+            assert_eq!(
+                crash_notice_enabled(os),
+                CRASH_NOTICE_VERIFIED_OS.contains(&os),
+                "{os}"
+            );
+        }
+    }
+
     #[test]
     fn expiry_boundary() {
         assert!(!record_expired(T0, T0 + RECORD_TTL_SECS));

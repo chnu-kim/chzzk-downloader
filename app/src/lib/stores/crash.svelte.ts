@@ -75,14 +75,15 @@ class CrashStore {
   }
 
   /**
-   * B6 [관리자에게 보내기…](C-f1-10)를 보이는가. 사양 조건 = Worker 있는 빌드 ∧ 자동 보내기 꺼짐 ∧ 송신 상태 미정(F1 (3)).
+   * B6 [관리자에게 보내기…](C-f1-10)를 보이는가. 사양 조건 = Worker 있는 빌드 ∧ 이 OS에서 보낼 수 있음(`features.crashReport`,
+   * app.md 구현 중 변경 654) ∧ 자동 보내기 꺼짐 ∧ 송신 상태 미정(F1 (3)).
    * 미정이어도 셸이 자동 대기열에서 뺀 기록(이번 건 [보내기]로 이 실행에만 넣은 것, 철회로 빠진 것)과 보고를 만들 수 없는
    * OS·빌드는 `autoEligible`이 거짓이라 묻지 않는다: 셸 `resolve_crash_report` 이번 건 입력이 받는 기록과 같은 조건이다
    */
   get canReview(): boolean {
     const n = this.notice;
     const info = settings.info;
-    if (!n || !info?.features.auth || info.crashReportAuto || this.decided) return false;
+    if (!n || !info?.features.auth || !info.features.crashReport || info.crashReportAuto || this.decided) return false;
     return n.send === 'pending' && n.autoEligible;
   }
 

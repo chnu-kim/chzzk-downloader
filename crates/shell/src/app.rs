@@ -330,6 +330,7 @@ impl App {
             default_download_folder: path_string(&self.paths.default_download),
             features: Features {
                 auth: self.auth_enabled(),
+                crash_report: crate::crash::crash_notice_enabled(std::env::consts::OS),
             },
             legacy_candidate: self.settings.legacy_candidate(),
             platform: chzzk_core::Platform::current().into(),

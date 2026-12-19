@@ -16,7 +16,9 @@
     spaceAction,
     type JobAction,
   } from '../../jobs';
+  import { rateWindowActive, rateWindowNote } from '../../rateWindow';
   import { auth } from '../../stores/auth.svelte';
+  import { clock } from '../../stores/clock.svelte';
   import { jobs } from '../../stores/jobs.svelte';
   import { power } from '../../stores/power.svelte';
   import { resolver } from '../../stores/resolve.svelte';
@@ -29,6 +31,7 @@
   import { isImeKey } from '../ui/focus';
   import { modalLayerDepth } from '../ui/modalLayer';
   import Surface from '../ui/Surface.svelte';
+  import { localOffsetMin } from '../../when';
   import JobItem from './JobItem.svelte';
 
   const uid = $props.id();
@@ -44,6 +47,11 @@
   let leftList = false;
   /** D8이 열려 있는 동안의 작업과 그 자리. 자동으로 닫힐 때는 store가 stopConfirm을 먼저 비우므로 열려 있을 때 잡아 둔다 */
   let stopFocus: { id: JobId; index: number } | null = null;
+
+  // 시간대별 속도 제한이 지금 합계 상한이다(f7 DC-F7.3): 받는 중 그룹 머리 옆 한 줄. 생방송은 제한 밖이라(Throttles 없음)
+  // 받는 중이 생방송뿐이면 쓰이는 제한이 없어 보이지 않는다
+  const windowActive = $derived(rateWindowActive(settings.dto?.rateWindow, clock.now, localOffsetMin()));
+  const throttled = (list: readonly JobDto[]) => list.some((j) => j.playbackKind !== 'live');
 
   const tabbableId = $derived(
     focusedId != null && jobs.order.includes(focusedId) ? focusedId : (jobs.order[0] ?? null),
@@ -330,9 +338,15 @@
           {:else}
             <div class="group-head">
               <h3 id="{uid}-{group.id}" class="group-title num">{group.label}</h3>
-              <!-- 받는 동안 컴퓨터가 잠들지 않게 붙들고 있을 때만(셸이 보호를 실제로 얻었을 때 `keep-awake`가 true, platform.md §15) -->
-              {#if group.id === 'running' && power.keepingAwake}
-                <span class="group-note">{t('power.keepingAwake')}</span>
+              <!-- 받는 동안 컴퓨터가 잠들지 않게 붙들고 있을 때만(셸이 보호를 실제로 얻었을 때 `keep-awake`가 true, platform.md §15),
+                   시간대 속도 제한이 지금 합계 상한일 때(f7 DC-F7.3). 둘 다면 한 줄 글로 잇는다: 가운뎃점 앞은 줄바꿈 없는 공백이라
+                   좁은 폭에서 가운뎃점이 줄 머리로 내려가지 않는다 -->
+              {#if group.id === 'running'}
+                {@const notes = [
+                  power.keepingAwake ? t('power.keepingAwake') : null,
+                  windowActive && throttled(group.jobs) ? rateWindowNote() : null,
+                ].filter((n) => n != null)}
+                {#if notes.length}<span class="group-note">{notes.join('\u00a0· ')}</span>{/if}
               {/if}
             </div>
             <Surface variant="group">{@render rows(group.jobs)}</Surface>

@@ -42,6 +42,8 @@ const { ui } = await import('../../stores/ui.svelte');
 const { resolver } = await import('../../stores/resolve.svelte');
 const { toasts } = await import('../../stores/toast.svelte');
 const { default: JobList } = await import('./JobList.svelte');
+const { power } = await import('../../stores/power.svelte');
+const { localMinuteOfDay, rateWindowNote } = await import('../../rateWindow');
 const { default: GlobalShortcuts } = await import('../app/GlobalShortcuts.svelte');
 const { AUTH_DISABLED } = await import('../../stores/auth.svelte');
 const { setInputModality } = await import('../../inputModality');
@@ -1821,5 +1823,58 @@ describe('예약 행', () => {
     expect(within(item).getByText(t('job.scheduleMissed.body'))).toBeInTheDocument();
     await user.click(within(item).getByRole('button', { name: t('action.resume') }));
     expect(api.resumeJob).toHaveBeenCalledExactlyOnceWith(5, false);
+  });
+});
+
+// f7 F7-M5(DC-F7.3, AC-F7-07 [frontend] 몫): 시간대 값이 지금 합계 상한이면 받는 중 그룹 머리 옆 한 줄(C-f7-10)
+describe('받는 중 그룹 머리: 시간대 속도 제한 적용 중', () => {
+  /** 지금이 안에 드는 한 시간 시간대(시험 환경 시간대 그대로, 화면과 같은 오프셋) */
+  const insideNow = () => {
+    const start = Math.floor(localMinuteOfDay(Date.now(), -new Date().getTimezoneOffset()) / 15) * 15;
+    return { enabled: true, start, end: (start + 60) % 1440, totalRateLimit: 2_000_000 };
+  };
+  const note = () => document.querySelector('.group-head .group-note');
+
+  afterEach(() => {
+    power.keepingAwake = false;
+  });
+
+  it('켬 + 시간대 안 + 받는 중 VOD가 있으면 그룹 머리 옆 글 한 줄(누를 수 없고 라이브 영역이 아니다)', async () => {
+    settings.dto = { ...baseSettings, rateWindow: insideNow() };
+    await load([job(1, { status: 'running', progress: prog() })]);
+    render(JobList);
+    const el = screen.getByText(t('job.group.rateWindowActive'));
+    expect(el).toHaveClass('group-note');
+    // '적용 중'은 줄바꿈 없는 공백으로 묶여 있다(아주 크게에서 '중'만 다음 줄로 떨어지지 않게)
+    expect(el.textContent).toBe(rateWindowNote());
+    expect(el.closest('.group-head')?.querySelector('.group-title')).toHaveTextContent(t('list.group.running', { n: '1' }));
+    expect(el.closest('[aria-live],[role=status],[role=alert],button,a')).toBeNull();
+  });
+
+  it('꺼짐·시간대 밖·받는 중이 생방송뿐(제한 밖)·받는 중 그룹 없음이면 없다', async () => {
+    const inside = insideNow();
+    const later = (inside.start + 120) % 1440;
+    const cases: [SettingsDto['rateWindow'], JobDto[]][] = [
+      [{ ...inside, enabled: false }, [job(1, { status: 'running', progress: prog() })]],
+      [{ ...inside, start: later, end: (later + 60) % 1440 }, [job(1, { status: 'running', progress: prog() })]],
+      [inside, [job(1, { status: 'running', playbackKind: 'live', progress: liveProg() })]],
+      [inside, [job(1, { status: 'queued' })]],
+    ];
+    for (const [w, list] of cases) {
+      settings.dto = { ...baseSettings, rateWindow: w };
+      await load(list);
+      const r = render(JobList);
+      expect(screen.queryByText(t('job.group.rateWindowActive'), { exact: false })).toBeNull();
+      r.unmount();
+    }
+  });
+
+  it('잠자기 방지 줄과 함께면 한 줄 글로 잇고 가운뎃점 앞은 줄바꿈 없는 공백이다', async () => {
+    settings.dto = { ...baseSettings, rateWindow: insideNow() };
+    power.keepingAwake = true;
+    await load([job(1, { status: 'running', progress: prog() })]);
+    render(JobList);
+    expect(document.querySelectorAll('.group-head .group-note')).toHaveLength(1);
+    expect(note()?.textContent).toBe(`${t('power.keepingAwake')}\u00a0· ${rateWindowNote()}`);
   });
 });

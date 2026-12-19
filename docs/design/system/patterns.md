@@ -744,7 +744,7 @@ Worker 쪽 확인 페이지(`loginWarning` + [계속], 확인 코드 없음)와 
 | 입력줄 | `TextField` 28 + [불러오기](secondary 28, `loading` 가능), 사이 `--gap-sibling` 8. 스크롤 영역 `.main` 안 열 위에서 `position: sticky; top: 0`, 배경 `--bg`, 아래 `--space-8` 패딩, `--z-sticky` | foundations §7.2(sticky 주소 입력줄), `A-FEAT-R2`(520 높이에서 입력줄이 밀려 나감) |
 | 상태 칸(힌트) | 입력줄 바로 아래 한 자리(ADR-0058). idle은 `url.pasteHint` caption 12 `--fg-muted`, 불러오는 중은 `resolve.loading`(같은 모양, `role=status` 안), 오류는 힌트를 대신하는 인라인 알림. 높이는 두 글 가운데 긴 쪽(겹쳐 둔 안 보이는 글). placeholder는 `url.placeholder`("치지직 영상 주소")라 힌트와 같은 말을 되풀이하지 않는다. 카드가 열리면 칸째 빠진다 | §2.4, §15(520 예산), DC-29 |
 | 섹션 | 섹션 제목 body 13 600 `--fg`(h2), 오른쪽 보조 동작 ghost 24(`.edge-end`). 섹션 사이 `--space-24`, 제목↔그룹 `--gap-label` 6 | foundations §3.2(섹션 13·600 < 카드 15 < 화면 17), `A-FEAT-E3`(최근 영상 13/500 muted → 섹션 제목과 같은 급) |
-| 그룹 머리(`list.group.running`·`queued`·`stopped`·`completed`: 받는 중 {n} · 대기 중 {n} · 받다 만 {n} · 완료 {n}) | caption 12 600 `--fg-muted`(h3), 숫자 tabular. 위 `--space-16` 아래 `--gap-label` 6. 첫 그룹은 위 0 | foundations §3.2(그룹 머리 600, 개수는 12px 보조색 허용 목록) |
+| 그룹 머리(`list.group.running`·`queued`·`stopped`·`completed`: 받는 중 {n} · 대기 중 {n} · 받다 만 {n} · 완료 {n}) | caption 12 600 `--fg-muted`(h3), 숫자 tabular. 위 `--space-16` 아래 `--gap-label` 6. 첫 그룹은 위 0. 받는 중 머리 옆 글 한 줄(caption muted, 누를 수 없음·라이브 영역 아님): 잠자기 보호를 얻었을 때 `power.keepingAwake`, 시간대 속도 제한이 지금 합계 상한이고 받는 중에 생방송 아닌 작업이 있을 때 `job.group.rateWindowActive`(f7 DC-F7.3). 둘 다면 `\u00a0· `로 이은 한 줄 | foundations §3.2(그룹 머리 600, 개수는 12px 보조색 허용 목록) |
 | 그룹 상자 | `--surface`, `1px solid --separator`, `--radius-group` 10. 안의 행 사이 `1px solid --separator` | foundations §6.3 |
 | 최근 영상 | 행 `--row-h` 36, 제목 body 13 기본 배율 두 줄 + 끝 말줄임(잘렸을 때만 포인터 툴팁, 큰 글자는 줄 제한 없음·툴팁 없음, ADR-0059) + 둘째 줄 caption `--fg-muted` "{kind} · {date}"(같은 이름의 회차 구별) + [다시 열기](ghost 24, `.edge-end`). 최대 `RECENT_MAX` 5개. hover `--surface-2`, 눌림 `--surface-pressed` | judgment §2.2-1(B의 T7), README D21, `G-REPEAT-R9` |
 | 완료 그룹 접힘 | 완료 11개부터 기본 접힘(`Disclosure`, 삼각형 왼쪽), 머리에 "완료 23" + 최근 5개 미리보기 | README D39 |
@@ -848,6 +848,16 @@ Worker 쪽 확인 페이지(`loginWarning` + [계속], 확인 코드 없음)와 
 │  │────────────────────────────────────────────────────────────────────│    │
 │  │ 모든 영상을 합한 최대 속도                        [ 제한 없음 ▾ ]   │    │ settings.totalRate Select 28(제한 없음 + 1·2·5·10·20·50·100 × OS 진법 MB, formatSpeed 라벨)
 │  │ 여러 영상을 함께 받을 때 합쳐서 이 속도를 넘지 않아요. …              │    │ settings.totalRate.help(생방송 녹화는 제한하지 않는다고 적는다)
+│  │────────────────────────────────────────────────────────────────────│    │
+│  │ 시간대별 속도 제한                                          (●  )   │    │ settings.rateWindow Switch(f7, 기본 꺼짐, 사양 S-10: 전체 속도 행 바로 아래)
+│  │ 앱이 켜져 있을 때만 적용돼요. 컴퓨터가 잠들어 있으면 …               │    │ settings.rateWindow.help(잠들면 시작 못 할 수 있음은 필수 문장)
+│  │────────────────────────────────────────────────────────────────────│    │ ↓ 켜져 있을 때만 세 행(끄기는 값을 지우지 않는다: 켜면 저장값이 다시 보인다)
+│  │ 시작 시각                    [ 오후 11 ▾ ] 시  [ 00 ▾ ] 분     │    │ range.start + schedule.hour·schedule.minute. 칸 이름 '시작 시각 시'·'시작 시각 분'
+│  │────────────────────────────────────────────────────────────────────│    │
+│  │ 끝 시각                      [ 오전 6 ▾ ]  시  [ 00 ▾ ] 분     │    │ range.end. 상대 시각과 같아지는 선택지는 disabled(시작 == 끝 경로 0, DC-F7.2)
+│  │────────────────────────────────────────────────────────────────────│    │
+│  │ 이 시간대의 최대 속도                              [ 5.0MB/s ▾ ]   │    │ settings.rateWindow.limit(전체 속도와 같은 rateLimitOptions, 받기 절 Select 묶음에 든다)
+│  │ 시간대 속도 제한 적용 중                                              │    │ job.group.rateWindowActive: 켬 ∧ 지금 현지 시각이 [시작, 끝) 안일 때만, 값 칸의 aria-describedby
 │  │────────────────────────────────────────────────────────────────────│    │
 │  │ 영상 하나의 최대 속도                              [ 제한 없음 ▾ ]   │    │ settings.jobRate (프리셋에 없는 저장값은 크기 순 자리에 한 칸 더해 보인다)
 │  │ 영상마다 이 속도를 넘지 않아요. 받는 중인 영상에도 바로 적용돼요.       │    │ settings.jobRate.help

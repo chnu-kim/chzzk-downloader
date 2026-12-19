@@ -16,7 +16,10 @@
     spaceAction,
     type JobAction,
   } from '../../jobs';
+  import { afterDoneFailedKey, afterDoneStatusKey } from '../../afterDone';
+  import { afterDoneReasonText } from '../../platform';
   import { rateWindowActive, rateWindowNote } from '../../rateWindow';
+  import { afterDone } from '../../stores/afterDone.svelte';
   import { auth } from '../../stores/auth.svelte';
   import { clock } from '../../stores/clock.svelte';
   import { jobs } from '../../stores/jobs.svelte';
@@ -28,10 +31,12 @@
   import ConfirmDialog from '../ui/ConfirmDialog.svelte';
   import Disclosure from '../ui/Disclosure.svelte';
   import EmptyState from '../ui/EmptyState.svelte';
+  import Notice from '../ui/Notice.svelte';
   import { isImeKey } from '../ui/focus';
   import { modalLayerDepth } from '../ui/modalLayer';
   import Surface from '../ui/Surface.svelte';
   import { localOffsetMin } from '../../when';
+  import AfterDoneControl from './AfterDoneControl.svelte';
   import JobItem from './JobItem.svelte';
 
   const uid = $props.id();
@@ -298,7 +303,28 @@
       </Button>
       <span id="{uid}-clear-help" class="sr-only">{t('list.clearFinished.help')}</span>
     {/if}
+    <!-- 모두 받은 뒤 동작(f6 DC-F6.4): 제목 줄 끝. 빈 목록에서도 보인다. 셸 상태를 읽기 전에는 그리지 않는다 -->
+    {#if afterDone.dto}<AfterDoneControl dto={afterDone.dto} {uid} />{/if}
   </div>
+  {#if afterDone.dto}
+    {@const reason = afterDoneReasonText(afterDone.dto.sleep, afterDone.dto.shutDown)}
+    {@const status = afterDoneStatusKey(afterDone.dto.choice)}
+    {#if reason || status}
+      <!-- 이유 줄(C-f6-6)이 컨트롤 바로 아래(Select의 설명), 상태 줄(C-f6-14, 라이브 아님)이 그 아래 -->
+      <div class="after-done-lines">
+        {#if reason}<p id="{uid}-after-reason" class="after-done-reason">{reason}</p>{/if}
+        {#if status}<p class="after-done-status">{t(status)}</p>{/if}
+      </div>
+    {/if}
+  {/if}
+  {#if afterDone.failed}
+    <!-- 실행 실패 안내(C-f6-13): 일을 시작한 컨트롤(Select) 바로 아래 인라인. 다시 고르거나 닫을 때까지(구현 중 변경 601 ②) -->
+    <div class="after-done-failed">
+      <Notice tone="danger" title={t(afterDoneFailedKey(afterDone.failed))} onclose={() => afterDone.dismissFailed()}>
+        {t('afterDone.failed.body')}
+      </Notice>
+    </div>
+  {/if}
 
   {#if emptyKind === 'first'}
     <Surface variant="group">
@@ -400,6 +426,50 @@
     gap: var(--gap-sibling);
     min-height: var(--control-h-sm);
     margin-bottom: var(--gap-label);
+  }
+  /* 제목 줄 아래 두 줄: 이유(본문 크기 --fg, patterns.md §6.4)·상태(그룹 머리 옆 줄과 같은 캡션 muted) */
+  .after-done-lines {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--space-4);
+    margin-bottom: var(--gap-label);
+    text-align: end;
+  }
+  .after-done-lines p {
+    margin: 0;
+    min-width: 0;
+  }
+  .after-done-reason {
+    font-size: var(--text-body);
+    line-height: var(--leading-body);
+    color: var(--fg);
+  }
+  .after-done-status {
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    color: var(--fg-muted);
+  }
+  .after-done-failed {
+    margin-bottom: var(--gap-label);
+  }
+  /* [완료 항목 지우기]는 Select 묶음이 있어도 늘 끝자리 보정(edge-end)을 단다: 좁은 창에서 제목 줄이 감기면 그 단추가 줄 끝이 되어
+     글자 끝이 열 끝선에 맞아야 한다(F6-M4 화면 리뷰, 하네스 align/ghost-edge). 같은 줄에 묶음이 이어지면 보정이 당긴 만큼 묶음 앞에
+     되돌려 단추와 라벨 사이가 줄지 않는다(구현 중 변경 602 ①). 되돌림 여백이 묶음이 다음 줄로 감겼을 때 그 줄 폭을 깎지 않도록
+     제목 줄 상자를 같은 만큼 시작 쪽으로 넓히고 줄 시작에 서는 제목·묶음에 그만큼 여백을 준다(감긴 줄의 시작 여백은 넓힌 자리에 들어간다).
+     강제 색에서는 단추 테두리가 보여 보정이 접히므로(ui.css) 셋 다 접는다 */
+  .list-head {
+    margin-inline-start: calc(0px - var(--space-6));
+  }
+  /* 묶음 쪽 여백은 AfterDoneControl의 .after-done이 단다 */
+  .list-head > .list-title {
+    margin-inline-start: var(--space-6);
+  }
+  @media (forced-colors: active) {
+    .list-head,
+    .list-head > .list-title {
+      margin-inline-start: 0;
+    }
   }
   .list-title {
     margin: 0;

@@ -11,6 +11,9 @@ import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import type {
   AfterActionChoice,
   AfterActionDto,
+  CountdownClosedDto,
+  PowerAvailabilityDto,
+  PowerOpDto,
   AppError,
   AppInfo,
   AuthStatusDto,
@@ -200,6 +203,20 @@ export type Scenario = {
   keepAwake?: boolean;
   /** clipboard_link(창 포커스 때 클립보드의 치지직 주소)가 돌려줄 값. 없으면 `null`(제안 없음). 시험 중에는 `setClipboardLink`로 바꾼다(DC-31) */
   clipboardLink?: string | null;
+  /**
+   * 모두 받은 뒤 동작(f6, F6-M4): 처음 선택·고를 수 있는지·실행 결과. 없으면 아무것도 안 하기·둘 다 고를 수 있음·실행 성공.
+   * 셸의 셈 흉내는 `countdown_visible` 보고로 보인 누적 시간만 센다(가짜 시계 `page.clock`과 함께 쓴다)
+   */
+  afterAction?: {
+    choice?: AfterActionChoice;
+    sleep?: PowerAvailabilityDto;
+    shutDown?: PowerAvailabilityDto;
+    fail?: boolean;
+    /** 1초 틱을 멈춘다(남은 초가 줄지 않는다): 촬영·하네스 장면이 점검 도중 실행돼 닫히지 않게 */
+    freeze?: boolean;
+    /** 앞선 실행이 실패한 채 연다(첫 `after_action_state` 답 한 번에만 실린다): 실패 안내(C-f6-13) 배치를 장면·촬영으로 보려고 */
+    failed?: PowerOpDto;
+  };
 };
 
 /** 완료 작업의 최종 파일 상태(가짜 백엔드 흉내) */
@@ -263,6 +280,15 @@ export interface E2EController {
    * `scheduledAt` > 지금) 수를 세어 둘 다 0이면 막지 않고(`false`, 이벤트 없음), 아니면 `close-requested`를 보내고 `true`
    */
   requestClose(): Promise<boolean>;
+  /**
+   * 셸 흉내(f6 DC-F6.2·F6.6): 남은 일이 끝 상태로 0이 된 가장자리. 선택이 켜져 있으면 D9 열기 요청(`pending`)을 보내고,
+   * 창이 비활성이면 경고 OS 알림(C-f6-12, 알림 스위치와 무관)을 하나 적는다. 발동했으면 true
+   */
+  fireAfterAction(): boolean;
+  /** 실행 요청(셈이 30초를 채움)을 받은 동작들(차례대로) */
+  afterActionExecuted(): string[];
+  /** 경고 OS 알림 흉내(제목 상수 이름, 차례대로) */
+  afterActionNotified(): string[];
 }
 
 declare global {
@@ -519,28 +545,86 @@ export function install(scenario: Scenario = {}): E2EController {
     return r;
   };
 
-  // 모두 받은 뒤 동작(f6 F6-M3): 셸 흉내는 선택만 기억한다(저장 안 함, 카운트다운 흉내는 화면이 생기는 F6-M4)
-  let afterChoice: AfterActionChoice = 'nothing';
-  const afterState = (): AfterActionDto => ({
+  // 모두 받은 뒤 동작(f6): 셸 흉내(crates/shell/src/after_action.rs의 최소 모양). 선택은 저장하지 않는다(DC-F6.3).
+  // 셈은 프런트가 보고한 보인 시간만 더한다(DC-73): 보임 보고가 틀리면 실행이 일찍 나가거나 나가지 않는다(T73.6이 이것을 잰다)
+  const afterCfg = scenario.afterAction ?? {};
+  let afterChoice: AfterActionChoice = afterCfg.choice ?? 'nothing';
+  type Cd = { phase: 'idle' } | { phase: 'pending' | 'counting' | 'executing'; op: PowerOpDto; acc: number; since: number | null };
+  let cd: Cd = { phase: 'idle' };
+  const afterExecuted: string[] = [];
+  const afterNotified: string[] = [];
+  let startFailed: PowerOpDto | null = afterCfg.failed ?? null;
+  const COUNTDOWN_MS = 30_000;
+  const countedMs = (c: Extract<Cd, { acc: number }>) => c.acc + (c.since != null ? Date.now() - c.since : 0);
+  const afterState = (closed: CountdownClosedDto | null = null, failed: PowerOpDto | null = null): AfterActionDto => ({
     choice: afterChoice,
-    sleep: 'available',
-    shutDown: 'available',
-    countdown: { phase: 'idle' },
-    closed: null,
-    failed: null,
+    sleep: afterCfg.sleep ?? 'available',
+    shutDown: afterCfg.shutDown ?? 'available',
+    countdown:
+      cd.phase === 'idle'
+        ? { phase: 'idle' }
+        : cd.phase === 'counting'
+          ? { phase: 'counting', op: cd.op, remainingSecs: Math.max(1, Math.ceil((COUNTDOWN_MS - countedMs(cd)) / 1000)), visible: cd.since != null }
+          : { phase: cd.phase, op: cd.op },
+    closed,
+    failed,
   });
+  const afterEmit = (closed: CountdownClosedDto | null = null, failed: PowerOpDto | null = null) => void emit('after-action', afterState(closed, failed));
+  // 1초 틱(셸 spawn_after_action 흉내): 셈 중이면 남은 초를 보내고 30초가 차면 실행한다
+  setInterval(() => {
+    if (cd.phase !== 'counting' || afterCfg.freeze) return;
+    if (countedMs(cd) >= COUNTDOWN_MS) {
+      const op = cd.op;
+      afterExecuted.push(op);
+      cd = { phase: 'idle' };
+      afterChoice = 'nothing';
+      afterEmit(null, afterCfg.fail ? op : null);
+      return;
+    }
+    afterEmit();
+  }, 1000);
 
   const handlers: Record<string, (a: Record<string, unknown>) => unknown> = {
-    after_action_state: () => afterState(),
+    after_action_state: () => {
+      const s = afterState(null, startFailed);
+      startFailed = null;
+      return s;
+    },
     set_after_action: (a) => {
-      afterChoice = a.choice as AfterActionChoice;
+      const choice = a.choice as AfterActionChoice;
+      // 셸처럼 고를 수 없는 항목·카운트다운 중 변경은 거부한다
+      if (cd.phase !== 'idle') throw err('invalidInput');
+      if (choice !== 'nothing' && afterState()[choice] !== 'available') throw err('invalidInput');
+      afterChoice = choice;
       const s = afterState();
       void emit('after-action', s);
       return s;
     },
-    extend_countdown: () => null,
-    cancel_countdown: () => null,
-    countdown_visible: () => null,
+    extend_countdown: () => {
+      if (cd.phase === 'counting') {
+        cd = { ...cd, acc: 0, since: cd.since != null ? Date.now() : null };
+        afterEmit();
+      }
+      return null;
+    },
+    cancel_countdown: () => {
+      if (cd.phase === 'pending' || cd.phase === 'counting') {
+        cd = { phase: 'idle' };
+        afterChoice = 'nothing';
+        afterEmit('cancelled');
+      }
+      return null;
+    },
+    countdown_visible: (a) => {
+      const v = a.visible === true;
+      if (cd.phase === 'pending' && v) cd = { phase: 'counting', op: cd.op, acc: 0, since: Date.now() };
+      else if (cd.phase === 'counting') {
+        if (v && cd.since == null) cd = { ...cd, since: Date.now() };
+        else if (!v && cd.since != null) cd = { ...cd, acc: countedMs(cd), since: null };
+      }
+      afterEmit();
+      return null;
+    },
     app_info: (): AppInfo => ({
       ...INFO,
       ...scenario.info,
@@ -954,6 +1038,17 @@ export function install(scenario: Scenario = {}): E2EController {
     { shouldMockEvents: true },
   );
 
+  // 카운트다운 중 남은 일이 다시 생기면(새 받기) 저절로 멈춘다: 닫힘·실행 0·선택 유지(DC-F6.15, AC-F6-08)
+  const enqueueRaw = handlers.enqueue;
+  handlers.enqueue = (a) => {
+    const r = enqueueRaw(a);
+    if (cd.phase === 'pending' || cd.phase === 'counting') {
+      cd = { phase: 'idle' };
+      afterEmit('autoStopped');
+    }
+    return r;
+  };
+
   const ctl: E2EController = {
     calls,
     authEvents,
@@ -1051,6 +1146,15 @@ export function install(scenario: Scenario = {}): E2EController {
       await emit('close-requested', { running, scheduled });
       return true;
     },
+    fireAfterAction() {
+      if (afterChoice === 'nothing' || cd.phase !== 'idle') return false;
+      cd = { phase: 'pending', op: afterChoice, acc: 0, since: null };
+      if (!focused) afterNotified.push(afterChoice === 'sleep' ? 'NOTIFY_AFTER_DONE_SLEEP_TITLE' : 'NOTIFY_AFTER_DONE_SHUTDOWN_TITLE');
+      afterEmit();
+      return true;
+    },
+    afterActionExecuted: () => [...afterExecuted],
+    afterActionNotified: () => [...afterNotified],
     releaseSchedules(ids) {
       for (const id of ids) {
         const j = jobs.get(id);

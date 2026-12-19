@@ -793,6 +793,31 @@ export const SCREENS: Screen[] = [
     dialog: true,
   },
   {
+    // f6 D9(DC-F6.13, AC-F6-17 갤러리 1장): 셸 1초 틱을 멈춰 점검·촬영 도중 남은 초가 줄거나 실행돼 닫히지 않게 한다
+    id: 'D9 끝난 뒤 끄기 카운트다운',
+    slug: 'dialog-d9',
+    scenario: () => ({ afterAction: { choice: 'shutDown', freeze: true } }),
+    drive: async (app) => {
+      await app.ctl((c) => c.fireAfterAction(), null);
+    },
+    ready: (p) => p.getByRole('alertdialog', { name: t('dialog.afterDoneShutdown.title') }),
+    dialog: true,
+  },
+  {
+    // f6 목록 제목 줄 Select(DC-F6.1·F6.4, AC-F6-16): 잠재우기를 고른 채 끄기는 고를 수 없음(Linux logind 허락 없음) → 이유 줄 + 상태 줄
+    id: '목록 제목 줄 모두 마친 뒤 동작',
+    slug: 'jobs-after-action',
+    os: 'linux',
+    scenario: () => ({
+      afterAction: { choice: 'sleep', shutDown: 'notPermitted' },
+      jobs: [
+        job(1, { title: '받는 중인 영상', status: 'running', progress: prog() }),
+        job(2, { title: '받은 영상', status: 'completed', finalBytes: 1_234_567_890 }),
+      ],
+    }),
+    ready: (p) => p.getByRole('combobox', { name: t('afterDone.label') }),
+  },
+  {
     // UI 개편 DC-71: 예전 설정 가져오기는 대화상자가 아니라 홈 안 알림이다(옛 장면 dialog-d3)
     id: '홈 예전 설정 가져오기 알림',
     slug: 'home-legacy',

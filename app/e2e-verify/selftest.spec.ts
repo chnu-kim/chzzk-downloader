@@ -7,6 +7,7 @@ import { installHelpers, type Finding, type StaticResult } from './page-checks';
 import { clampFree, installHelpers2, loadShift, shiftSlot, slotSnap, type SettingsShape, type Static2Result } from './layout-checks';
 import { CLAMP_FREE, DUP_VISIBLE, ONE_LINE, TARGETS } from './rules';
 import { cookieProbe, countSwitches, emptyKind, progressStripes, restoreScroll, saveScroll, titleMenu } from './pixel-checks';
+import { judgeTimedVisible } from './flows';
 
 // 이 파일의 시험은 한 worker에서 차례로 돈다: 4 worker로 나눠 돌리면 포커스(:focus-visible)·비텍스트 시험이 가끔 다르게 나왔다(2026-12-16, 3/27 실패 → 다시 돌리면 통과)
 test.describe.configure({ mode: 'default' });
@@ -400,6 +401,13 @@ test('막힌 이유: aria-describedby 이유가 바닥 고정 줄에 덮이면 �
   const vh = await page.evaluate(() => window.innerHeight);
   expect(hit(await edge(vh - 8), 'sticky', 'reason-hidden', /\.edge/)).toBe(false);
   expect(hit(await edge(vh - 30), 'sticky', 'reason-hidden', /\.edge/)).toBe(true);
+  // 못 고르는 선택지를 품은 Select(F6-M4): 이유가 덮이면 잡고, 보이는 쌍둥이·꺼진 선택지 없는 Select는 잡지 않는다
+  const sel = (dis: string, cls: string, cover: boolean) =>
+    run2(page, `<div style="height:256px;overflow:auto"><p style="height:150px;margin:0"></p><select class="${cls}" aria-describedby="why4"><option>아무것도 안 하기</option><option ${dis}>컴퓨터 끄기</option></select>
+      <p id="why4" style="margin:0">이 컴퓨터에서 앱이 쓸 수 없는 항목은 꺼 두었어요.</p><p style="height:400px"></p>${cover ? '<div style="position:sticky;bottom:0;height:90px;background:#fff">바닥</div>' : ''}</div>`);
+  expect(hit(await sel('disabled', 'sbad', true), 'sticky', 'reason-hidden', /\.sbad/)).toBe(true);
+  expect(hit(await sel('disabled', 'sgood', false), 'sticky', 'reason-hidden', /\.sgood/)).toBe(false);
+  expect(hit(await sel('', 'snone', true), 'sticky', 'reason-hidden', /\.snone/)).toBe(false);
 });
 
 // (UI 개편 MG2, decisions.md 개정 17) 이유·막힌 컨트롤과 지금 키보드 포커스가 포커스의 스크롤 영역 보이는 높이에 함께 들어가지 않으면
@@ -693,6 +701,25 @@ test('정렬선: 줄 시작 링크 잉크·테두리 단추 변이 열 내용 �
   expect(hit(r, 'align', 'edge-inline', /bad-end/)).toBe(true);
   expect(r.findings.some((f) => f.check === 'align' && /good-/.test(f.selector))).toBe(false);
   expect(r.examined.align).toBeGreaterThan(0);
+});
+
+test('정렬선(ghost-edge): 감긴 줄의 끝이 된 유령 단추가 보정 없이 안쪽 여백만큼 들어오면 잡고, 보정한 쌍둥이·뒤에 같은 줄 형제가 있는 단추는 잡지 않는다(F6-M4)', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 520 });
+  const css = `.btn-ghost{padding:0 6px;border:1px solid transparent;background:transparent;font:inherit}.edge-end{margin-right:-7px}`;
+  // 300px 줄: 제목 + 유령 단추가 한 줄, 넓은 묶음(240px)은 다음 줄로 감긴다(justify flex-end)
+  const head = (cls: string, edge: boolean, wide: number) =>
+    `<div class="head ${cls}" style="display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;width:300px;padding:0 10px">
+      <h2 style="margin:0 auto 0 0;font-size:16px">목록</h2><button class="btn btn-ghost ${cls}-b ${edge ? 'edge-end' : ''}">완료 항목 지우기</button>
+      <span class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">도움말</span>
+      <span style="display:inline-block;width:${wide}px;height:20px">묶음</span></div>`;
+  const r = await run2(page, head('bad', false, 240) + head('good', true, 240) + head('mid', false, 40), css);
+  // 제목 없는 감기는 줄(카드 동작 줄 모양)은 이 점검 밖이다
+  const notitle = await run2(page, head('nt', false, 240).replace('<h2 style="margin:0 auto 0 0;font-size:16px">목록</h2>', '<span style="margin-right:auto">목록</span>'), css);
+  expect(hit(notitle, 'align', 'ghost-edge', /nt-b/)).toBe(false);
+  expect(hit(r, 'align', 'ghost-edge', /bad-b/)).toBe(true);
+  expect(hit(r, 'align', 'ghost-edge', /good-b/)).toBe(false);
+  // 묶음이 같은 줄에 남으면 단추는 줄 끝이 아니다
+  expect(hit(r, 'align', 'ghost-edge', /mid-b/)).toBe(false);
 });
 
 test('링크: 테두리·면이 있는 링크와 16px보다 가까운 이웃 링크를 잡고, 글자만 있는 링크·16 띄운 쌍둥이는 잡지 않는다', async ({ page }) => {
@@ -1831,4 +1858,16 @@ test('쿠키 행 탐침: 옛 모양의 스위치 옆 상태 글·머리에 없�
   // 상태 글이 둘이면
   await page.setContent(`<!doctype html><html><body>${cookieDom(true)}<p>저장됨</p></body></html>`);
   expect((await cookieProbe(page, want)).findings.map((f) => f.kind)).toContain('cookie-status-count');
+});
+
+test('보인 시간(dialog/timed-visible): 가려진 동안 센 실행·일찍 실행·실행 없음·가려진 D9 그림을 잡고, 맞는 쌍둥이는 잡지 않는다(F6-M4 T73.6)', () => {
+  const good = { execWhileHidden: 0, shownWhileHidden: false, shownAfter: true, execBefore30: 0, execAfter30: 1 };
+  expect(judgeTimedVisible(good)).toEqual([]);
+  const kinds = (o: Partial<typeof good>) => judgeTimedVisible({ ...good, ...o }).map((f) => `${f.check}/${f.kind}:${f.name}`);
+  expect(kinds({ execWhileHidden: 1 })).toEqual(['dialog/timed-visible:counted-hidden']);
+  expect(kinds({ shownWhileHidden: true })).toEqual(['dialog/timed-visible:shown-behind']);
+  expect(kinds({ execBefore30: 1, execAfter30: 1 })).toEqual(['dialog/timed-visible:early']);
+  expect(kinds({ execAfter30: 0 })).toEqual(['dialog/timed-visible:count']);
+  expect(kinds({ execAfter30: 2 })).toEqual(['dialog/timed-visible:count']);
+  expect(kinds({ shownAfter: false, execAfter30: 0 })).toEqual(['dialog/timed-visible:never-shown']);
 });

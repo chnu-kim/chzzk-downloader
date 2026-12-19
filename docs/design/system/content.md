@@ -189,7 +189,7 @@
 | 안전 쪽 | **현재 상태를 이어 가는 말**: 계속 받기(받는 중), 그대로 두기(일시정지 중), 나중에(선택 미루기), 로그인 유지 | 앱인토스(`E-KO-A1`: "취소" 금지, "닫기"·"다음에"), a-copy §2.8(안전 라벨 4종) |
 | 금지 | 안전 쪽에 "취소"·"돌아가기"·"확인"·"닫기"를 쓰지 않는다(이 앱의 "취소"는 작업 취소다) | §4 용어집 |
 
-대화상자 8종의 제목·라벨(이 표가 유일한 원천. 배치·종류는 `patterns.md` §5.2, 키는 §15.1):
+대화상자 10종(D9 카운트다운은 f6 ADR-0601. D10 크래시 보고 동의 행은 f2(F2-M4)가 더한다, AF-05: 먼저 들어가는 쪽이 10종으로 적는다)의 제목·라벨(이 표가 유일한 원천. 배치·종류는 `patterns.md` §5.2, 키는 §15.1):
 
 | 대화상자 | 제목 | 본문 | 실행 쪽(왼쪽) | 안전 쪽(오른쪽, 채움·Enter) |
 |---|---|---|---|---|
@@ -202,6 +202,7 @@
 | D6 데이터 요금(v1.1) | 데이터 요금이 나올 수 있는 연결인데 받을까요? | 약 {size}를 받아요. | 그래도 받기 | 받지 않기 |
 | D7 덮어쓰기 | 같은 이름의 파일을 덮어쓸까요? | (첫 블록) 파일 이름 값 그대로 · (둘째) 지금 있는 파일을 지우고 새로 받아요. 되돌릴 수 없어요. | 덮어쓰고 받기(danger) | 그대로 두기 |
 | D8 녹화 마치기 | 녹화를 마칠까요?(작업 제목은 본문 첫 블록, DC-70 C-70-2) | {size}까지 받았어요. 받은 만큼 저장하고 녹화를 끝내요. 되돌릴 수 없어요. | 녹화 마치기(neutral, `action.stopRecording` 재사용) | 계속 받기 |
+| D9 카운트다운(f6) | 컴퓨터를 잠재울까요? / 컴퓨터를 끌까요? | 다운로드를 모두 마쳤어요. {time} 뒤 컴퓨터를 잠재워요. / … 꺼요.(`{time}` = D49 기간, 셸 남은 초) | 더 기다리기(neutral, 역할 [연장]) | 켜 두기(역할 [취소], 실행을 막는 쪽, ADR-0601) |
 
 강제: `frontend`(Dialog 테스트: 제목 `?` 끝, 안전 쪽 금지어), `R6`은 배치용이라 여기서는 `R3`.
 
@@ -659,6 +660,7 @@
 | (신설, f4 F4-M2) 설정 › 알림 절 | — | `settings.notifications` **알림**(절 제목) / `settings.notifyCompleted` **다운로드를 마치면 알리기** / `settings.notifyProblems` **다운로드를 마치지 못하거나 멈추면 알리기** / `settings.notifications.help` **앱 창이 앞에 없을 때의 알림과 아이콘 깜빡임만 꺼져요. 목록의 상태와 앱 안 알림은 그대로예요.**(두 스위치가 함께 쓰는 한 줄, 둘 다 같은 `aria-describedby`) | `patterns.md` §14.4, §14 표의 따르는 스위치, UI 개편 문구표 C-f4-1·2·3·5. 설정 이름은 `-기` 명사구(§스위치). OS별 이름(작업 표시줄·Dock)을 쓰지 않고 일반어(아이콘 깜빡임)로 적는다(DC9) |
 | (신설, f7 F7-M5) 시간대별 속도 제한 | — | `settings.rateWindow` **시간대별 속도 제한** / `settings.rateWindow.help` **앱이 켜져 있을 때만 적용돼요. 컴퓨터가 잠들어 있으면 예약한 다운로드도 시작하지 못할 수 있어요.** / `settings.rateWindow.limit` **이 시간대의 최대 속도** / `schedule.hour` **시** / `schedule.minute` **분**(시각 칸 단위 라벨, 카드 예약 펼침과 같은 키) / `job.group.rateWindowActive` **시간대 속도 제한 적용 중**(설정 값 행 아래·받는 중 그룹 머리 옆) / `a11y.rateWindow.on` **시간대 속도 제한을 적용했어요** / `a11y.rateWindow.off` **시간대 속도 제한이 끝났어요**(대상 없는 낭독, terms.json allow). 시작·끝 라벨은 값이 같은 `range.start`·`range.end`(DC11) | `patterns.md` §14.4, UI 개편 문구표 C-f7-1·2·3·4·10·14, app.md 구현 중 변경 200 |
 | (신설, f7 F7-M4) 예약만 남은 채 창 닫기(D1 예약 판) | — | `dialog.closeScheduled.title` **예약한 다운로드를 두고 닫을까요?** / `dialog.closeScheduled.body` **예약한 다운로드 {n}개는 앱이 켜져 있을 때만 시작해요.** / `dialog.closeScheduled.keep` **창 열어 두기**(안전 쪽 = 채움 = 첫 포커스, §5.3) / 실행 쪽은 `common.close` **닫기**(회색 테두리) | `patterns.md` §1.1, UI 개편 문구표 C-f7-12, DC-F7.8, app.md 구현 중 변경 412 |
+| (신설, f6 F6-M4) 모두 마친 뒤 동작 | — | `afterDone.label` **다운로드를 모두 마치면**(목록 제목 줄 Select 라벨) / `afterDone.none` **아무것도 안 하기** · `afterDone.sleep` **컴퓨터 잠재우기** · `afterDone.shutdown` **컴퓨터 끄기** / `platform.mac.afterDoneReason` **macOS에서는 아직 잠재우기와 끄기를 고를 수 없어요.** · `platform.linux.afterDoneReason` **이 컴퓨터에서 앱이 쓸 수 없는 항목은 꺼 두었어요.**(이유 줄) / `afterDone.status.sleep` **모두 마치면 컴퓨터를 잠재움** · `afterDone.status.shutdown` **모두 마치면 컴퓨터를 끔**(상태 줄) / `afterDone.failed.sleep` **컴퓨터를 잠재우지 못했어요** · `afterDone.failed.shutdown` **컴퓨터를 끄지 못했어요** + `afterDone.failed.body` **앱은 켜진 채로 있어요.**(실행 실패 인라인 안내) / `dialog.afterDoneSleep.title` **컴퓨터를 잠재울까요?** · `dialog.afterDoneShutdown.title` **컴퓨터를 끌까요?** / `dialog.afterDoneSleep.body` **다운로드를 모두 마쳤어요. {time} 뒤 컴퓨터를 잠재워요.** · `dialog.afterDoneShutdown.body` **다운로드를 모두 마쳤어요. {time} 뒤 컴퓨터를 꺼요.** / `dialog.afterDone.keep` **켜 두기** · `dialog.afterDone.extend` **더 기다리기** / `a11y.afterDone.start.sleep` **{time} 뒤 컴퓨터를 잠재워요** · `a11y.afterDone.start.shutdown` **{time} 뒤 컴퓨터를 꺼요** · `a11y.afterDone.remaining` **{time} 남았어요** · `a11y.afterDone.cancelled` **컴퓨터를 켜 두었어요** · `a11y.afterDone.extended` **{time} 더 기다려요** · `a11y.afterDone.autoStopped` **새 다운로드가 시작돼 기다리기를 멈췄어요**(대상 없는 낭독, terms.json allow) | `patterns.md` §5.2·§6.3·§6.4, UI 개편 문구표 C-f6-1~4·6~9·11·13~15(D9 키는 DC5 `dialog.<한 마디>.title` 꼴로 `afterDoneSleep`·`afterDoneShutdown`), ADR-0601, app.md 구현 중 변경 601 |
 | 지운 키(단계 (c)) | `url.hintExample` `conflict.partial` `list.empty.body` `job.word.*` `job.phase.resolving`·`finalizing` `job.pausedNoBytes` `job.interruptedNoBytes` `job.interrupted` `job.skipped` `job.skippedMeanwhile` `action.openFolder` `auth.offline.badge` `account.lastVerified` `auth.logout` `update.later` `card.close` `card.cancel` `filename.ext` | 새 키로 옮기고 참조가 사라져 지웠다(`design-copy` DC11) | 위 행들 |
 
 ### 15.2 `errors.ts`(코드별 L0, L1)

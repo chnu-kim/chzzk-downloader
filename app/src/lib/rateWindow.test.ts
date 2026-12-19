@@ -115,21 +115,30 @@ describe('시각 칸 선택지', () => {
   });
 
   it('AC-F7-06: 15분 칸 어느 두 값에서도 막지 않은 선택지 하나를 고른 결과는 상대 값과 같지 않다(시작 == 끝 경로 0)', () => {
+    // 9천여 쌍 × 선택지마다 expect를 부르면 26만 번이라 기본 5초를 넘겼다(다른 레인과 함께 돌 때 시간 초과). 어긋난 경우를 모아 한 번에 단언한다(같은 판정)
     const grid = Array.from({ length: 96 }, (_, i) => i * 15);
     let picks = 0;
+    const bad: string[] = [];
     for (const value of grid) {
       for (const other of grid) {
         if (value === other) continue;
         const { hours, minutes } = timeOptions(value, other);
         const h = Math.floor(value / 60);
         const mi = value % 60;
-        for (const o of hours) if (!o.disabled) (expect(o.value * 60 + mi).not.toBe(other), picks++);
-        for (const o of minutes) if (!o.disabled) (expect(h * 60 + o.value).not.toBe(other), picks++);
-        // 막은 칸은 정확히 상대 값을 만드는 것뿐이다(그 밖을 막아 고를 수 있는 값을 줄이지 않는다)
-        for (const o of hours) if (o.disabled) expect(o.value * 60 + mi).toBe(other);
-        for (const o of minutes) if (o.disabled) expect(h * 60 + o.value).toBe(other);
+        for (const o of hours) {
+          const got = o.value * 60 + mi;
+          if (!o.disabled) (picks++, got === other && bad.push(`${value}→${other}: 시 ${o.value} 열림`));
+          // 막은 칸은 정확히 상대 값을 만드는 것뿐이다(그 밖을 막아 고를 수 있는 값을 줄이지 않는다)
+          else if (got !== other) bad.push(`${value}→${other}: 시 ${o.value} 막힘`);
+        }
+        for (const o of minutes) {
+          const got = h * 60 + o.value;
+          if (!o.disabled) (picks++, got === other && bad.push(`${value}→${other}: 분 ${o.value} 열림`));
+          else if (got !== other) bad.push(`${value}→${other}: 분 ${o.value} 막힘`);
+        }
       }
     }
+    expect(bad).toEqual([]);
     expect(picks).toBeGreaterThan(0);
   });
 

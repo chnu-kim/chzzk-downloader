@@ -1025,6 +1025,36 @@
       "reason": "UI 개편 M8(DC-58)이 문구표 값(DC-26 ① 낱말)을 먼저 적용했다. DC-26 용어 전환(M20, milestones.md — M12는 DC-27·DC-28뿐이라 app.md 구현 중 변경 177 ⑦로 다시 넘김)이 용어집의 '다운로드하다' 금지를 거두면 이 항목을 지운다(app.md 구현 중 변경 162)"
     },
     {
+      "key": "a11y.afterDone.start.sleep",
+      "word": "{time}",
+      "reason": "f6 D9가 떠 셈이 시작될 때 한 번 읽는 대상 없는 낭독이다(대상은 컴퓨터 하나, 시간이 앞에 온다, UI 개편 문구표 C-f6-15, F6-M4)"
+    },
+    {
+      "key": "a11y.afterDone.start.shutdown",
+      "word": "{time}",
+      "reason": "f6 D9 셈 시작 낭독(C-f6-15, F6-M4). a11y.afterDone.start.sleep과 같다"
+    },
+    {
+      "key": "a11y.afterDone.remaining",
+      "word": "{time}",
+      "reason": "f6 D9 남은 10초 이하에서 한 번 읽는 대상 없는 낭독(C-f6-15, F6-M4)"
+    },
+    {
+      "key": "a11y.afterDone.cancelled",
+      "word": "컴퓨터를",
+      "reason": "f6 D9를 [켜 두기]로 닫았을 때의 대상 없는 낭독(C-f6-15, F6-M4)"
+    },
+    {
+      "key": "a11y.afterDone.extended",
+      "word": "{time}",
+      "reason": "f6 D9 [더 기다리기]를 눌렀을 때의 대상 없는 낭독(C-f6-15, F6-M4)"
+    },
+    {
+      "key": "a11y.afterDone.autoStopped",
+      "word": "새",
+      "reason": "f6 셈 중 새 다운로드로 D9가 닫힐 때의 대상 없는 낭독(C-f6-15, F6-M4)"
+    },
+    {
       "key": "a11y.schedule.started",
       "word": "예약한",
       "reason": "예약이 풀려 시작한 것을 읽는 대상 없는 낭독 문장이다(같은 틱 여러 작업을 한 번 읽어 작업 대상이 없다, UI 개편 문구표 C-f7-14, DC-F7.12)"

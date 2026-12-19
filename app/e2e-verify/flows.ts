@@ -5,6 +5,8 @@
 //   focus/lost          DC-07 ⑤: 동작 전 포커스가 body 밖이었는데 동작 뒤 rAF 한 프레임이라도 body로 떨어짐(대화상자 밖으로 넓힌 dialog/focus-lost, T07.7)
 //   time/stale-relative DC-05: 떠 있는 상대 표기("방금")가 60초 뒤·자정 뒤에도 그대로, 다시 계산이 포커스 요소의 접근 이름을 바꿈(T05.3·T05.4)
 //   time/no-sample      위 점검의 표본(장면별 정규식에 걸리는 글자 노드)이 0개: 점검이 실패할 수 없는 장면
+//   dialog/timed-visible DC-73 T73.6(f6 D9): 다른 대화상자(D2)를 연 채 발동하면 60초 동안 실행 요청 0, D2를 닫아 D9가 맨 앞에 보인 뒤
+//                       30초 안에 실행 요청 정확히 1. 셈은 가짜 백엔드가 프런트의 보임 보고(countdown_visible)로만 한다(UI 개편 F6-M4)
 import type { Page } from '@playwright/test';
 import { t } from '../e2e/copy';
 import type { App } from '../e2e/fixtures';
@@ -176,6 +178,58 @@ const relative = (clockAt: (now: number) => number = () => Date.now(), focusSel?
   },
 });
 
+/** dialog/timed-visible 판정(순수, selftest 쌍둥이가 같은 함수를 부른다) */
+export interface TimedVisibleObs {
+  /** D2가 맨 앞인 채 60초가 지난 뒤 실행 요청 수 */
+  execWhileHidden: number;
+  /** 그동안 D9가 화면에 그려졌는가(맨 앞이 아닌데 보였다) */
+  shownWhileHidden: boolean;
+  /** D2를 닫은 뒤 D9가 보였는가 */
+  shownAfter: boolean;
+  /** D9가 보인 뒤 29초에 실행 요청 수 */
+  execBefore30: number;
+  /** D9가 보인 뒤 31초에 실행 요청 수 */
+  execAfter30: number;
+}
+
+export function judgeTimedVisible(o: TimedVisibleObs): F[] {
+  const out: F[] = [];
+  const f = (kind: string, value: string): F => ({ check: 'dialog', kind: 'timed-visible', sc: '2.2.1', selector: '.dialog', name: kind, value });
+  if (o.execWhileHidden > 0) out.push(f('counted-hidden', `D9가 맨 앞이 아닌 60초 동안 실행 요청 ${o.execWhileHidden}`));
+  if (o.shownWhileHidden) out.push(f('shown-behind', '다른 대화상자가 맨 앞인데 D9가 그려졌다'));
+  if (!o.shownAfter) out.push(f('never-shown', '앞 대화상자를 닫았는데 D9가 보이지 않았다'));
+  else {
+    if (o.execBefore30 > 0) out.push(f('early', `D9가 보인 지 29초에 실행 요청 ${o.execBefore30}`));
+    if (o.execAfter30 !== 1) out.push(f('count', `D9가 보인 지 31초에 실행 요청 ${o.execAfter30}(1이어야)`));
+  }
+  return out;
+}
+
+/** D2를 연 채 f6 발동 → 60초 → D2 닫기 → 30초(dialog/timed-visible, T73.6) */
+const timedVisible: Flow = {
+  clockAt: () => CLOCK_START_MS,
+  async run(app) {
+    const { page } = app;
+    const d9 = page.getByRole('alertdialog', { name: t('dialog.afterDoneShutdown.title') });
+    await page.getByRole('button', { name: t('a11y.cancelJob', { title: TIMED_TITLE }) }).first().click();
+    await page.getByRole('alertdialog', { name: t('dialog.cancel.title') }).waitFor();
+    await app.ctl((c) => c.fireAfterAction(), null);
+    const executed = () => app.ctl((c) => c.afterActionExecuted().length, null);
+    await page.clock.runFor(60_000);
+    const execWhileHidden = await executed();
+    const shownWhileHidden = (await d9.count()) > 0;
+    await page.keyboard.press('Escape');
+    const shownAfter = await d9.waitFor({ timeout: 3000 }).then(() => true, () => false);
+    await page.clock.runFor(29_000);
+    const execBefore30 = await executed();
+    await page.clock.runFor(2_000);
+    const execAfter30 = await executed();
+    return judgeTimedVisible({ execWhileHidden, shownWhileHidden, shownAfter, execBefore30, execAfter30 });
+  },
+};
+/** timed-visible 장면의 받는 중 작업 제목(scenes-extra.ts와 같은 값) */
+export const TIMED_TITLE = '받는 중인 영상';
+
 /** B1 [모두 이어받기]를 키보드로 실행: 배너가 사라질 때 포커스가 body로 떨어지지 않는가(focus/lost, T07.4·T07.7) */
 const bannerResume: Flow = {
   async run(app) {
@@ -195,4 +249,5 @@ export const FLOWS: Record<string, Flow> = {
   // 툴바 오프라인 글자(유예 끝 = 미래 시각)는 해가 바뀔 때 연도 표기가 빠진다: 해 마지막 날 자정 전 시계로 그 글자만 표본으로 삼는다
   'x-offline': relative(() => CLOCK_YEAR_END_MS, 'header [data-account-button]', /까지 사용 가능/),
   'x-banner-resume': bannerResume,
+  'x-d9-timed-visible': timedVisible,
 };

@@ -1,7 +1,7 @@
 // OS별로 달라지는 화면 글자의 유일한 자리(system/platform.md §20). OS는 Rust가 준다(`AppInfo.platform`):
 // 컴포넌트는 `navigator`를 읽지 않는다(design-lint DX5). 문자열은 copy deck의 `platform.*` 키에만 있다(design-copy DC9).
 // 대부분의 표는 macOS와 그 밖(Windows·Linux) 두 갈래다. 웹 구성요소를 고치는 법(`engineFixText`)만 OS마다 달라 세 갈래다.
-import type { Os } from './bindings';
+import type { Os, PowerAvailabilityDto } from './bindings';
 import { t, type CopyKey } from './copy/ko';
 
 export type OsFamily = 'mac' | 'other';
@@ -99,4 +99,15 @@ const ENGINE_FIX = {
 
 export function engineFixText(os: Os): string {
   return t(ENGINE_FIX[os]);
+}
+
+/**
+ * 모두 마친 뒤 동작에서 고를 수 없는 항목의 이유 한 줄(f6 DC-F6.1, 문구표 C-f6-6). 문구표가 OS 두 갈래(macOS·Linux)만 주므로
+ * OS 이름이 아니라 셸이 준 이유로 고른다: 실측 전(`notVerified`, macOS)이면 macOS 문장, 허락 없음·쓸 수 없음이면 OS 이름 없는
+ * Linux 문장(Windows·격리 실행은 셸이 늘 `available`이라 닿지 않는다, app.md 구현 중 변경 601 ③). 고를 수 없는 항목이 없으면 null
+ */
+export function afterDoneReasonText(sleep: PowerAvailabilityDto, shutDown: PowerAvailabilityDto): string | null {
+  const blocked = [sleep, shutDown].filter((a) => a !== 'available');
+  if (blocked.length === 0) return null;
+  return t(blocked.includes('notVerified') ? 'platform.mac.afterDoneReason' : 'platform.linux.afterDoneReason');
 }

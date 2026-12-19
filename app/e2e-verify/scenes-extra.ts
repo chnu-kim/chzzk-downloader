@@ -15,7 +15,7 @@ import type { Scenario } from '../e2e/mock/backend';
 import { zoomEditor, type Env } from '../e2e/screens-data';
 import { jobRowName } from '../src/test/jobRow';
 import type { Hook } from './ipc-hook';
-import { CLOCK_START_MS, CLOCK_YEAR_END_MS } from './flows';
+import { CLOCK_START_MS, CLOCK_YEAR_END_MS, TIMED_TITLE } from './flows';
 
 export interface VScene {
   id: string;
@@ -651,6 +651,48 @@ export const EXTRA_SCENES: VScene[] = [
     ref: 'DC-06',
     scenario: () => ({ auth: SIGNED_IN, jobs: Array.from({ length: 16 }, (_, i) => job(i + 1, { title: `기다리는 영상 ${i + 1}`, status: 'queued' })) }),
     ready: (p) => p.getByLabel(t('url.label'), { exact: true }),
+  },
+  {
+    // f6 D9 보인 시간(DC-73 T73.6, UI 개편 F6-M4): 흐름 점검 dialog/timed-visible이 D2를 열고 발동시킨다(정적 점검은 목록 상태에서)
+    id: 'D2를 연 채 끝난 뒤 끄기 발동 — 보인 시간만 셈',
+    slug: 'x-d9-timed-visible',
+    ref: 'DC-73',
+    scenario: () => ({
+      auth: SIGNED_IN,
+      afterAction: { choice: 'shutDown' },
+      jobs: [job(1, { title: TIMED_TITLE, status: 'running', progress: prog(), partialBytes: 2_469_606_195 })],
+    }),
+    ready: (p) => p.getByRole('combobox', { name: t('afterDone.label') }),
+  },
+  {
+    // f6 실행 실패 안내(C-f6-13, F6 (1) 오류 행·AC-F6-16): 잠재우기가 실패한 뒤의 목록 제목 줄. 이유 줄(끄기 고를 수 없음)·[완료 항목 지우기]와 함께
+    // 제목 줄 아래 안내가 겹치거나 [✕]가 상자 밖으로 나가지 않는지(F6-M4 리뷰 D2)
+    id: '목록 제목 줄 — 모두 마친 뒤 잠재우기 실패 안내',
+    slug: 'x-after-done-failed',
+    ref: 'DC-F6.1',
+    os: 'linux',
+    scenario: () => ({
+      auth: SIGNED_IN,
+      afterAction: { shutDown: 'notPermitted', failed: 'sleep' },
+      jobs: [
+        job(1, { title: '받는 중인 영상', status: 'running', progress: prog() }),
+        job(2, { title: '받은 영상', status: 'completed', finalBytes: 1_234_567_890 }),
+      ],
+    }),
+    ready: (p) => p.getByRole('alert').filter({ hasText: t('afterDone.failed.sleep') }),
+  },
+  {
+    // f6 macOS 이유 줄(C-f6-6, 리눅스 것보다 긴 문장): 둘 다 고를 수 없음 + 완료 항목 지우기. 좁은 창·아주 크게에서 이유가 가려지지 않는지(F6-M4 리뷰 D3)
+    id: '목록 제목 줄 — macOS 고를 수 없음 이유',
+    slug: 'x-after-done-mac',
+    ref: 'DC-F6.1',
+    os: 'macos',
+    scenario: () => ({
+      auth: SIGNED_IN,
+      afterAction: { sleep: 'notVerified', shutDown: 'notVerified' },
+      jobs: [job(2, { title: '받은 영상', status: 'completed', finalBytes: 1_234_567_890 })],
+    }),
+    ready: (p) => p.getByText(t('platform.mac.afterDoneReason')),
   },
   {
     id: '받다 만 배너(둘) — [모두 이어받기] 키보드 실행',

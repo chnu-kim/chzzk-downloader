@@ -42,6 +42,9 @@ export const ko = {
   'platform.mac.engineFix': 'macOS를 최신 버전으로 업데이트해 주세요.',
   'platform.windows.engineFix': '앱을 다시 시작하고, 그래도 같으면 Microsoft Edge WebView2를 업데이트해 주세요.',
   'platform.linux.engineFix': '업데이트하는 방법은 도움말에 있어요.',
+  // 모두 마친 뒤 동작에서 고를 수 없는 항목이 있을 때 컨트롤 아래 이유 한 줄(f6 DC-F6.1, 문구표 C-f6-6). 고르는 곳은 `lib/platform.ts` `afterDoneReasonText`
+  'platform.mac.afterDoneReason': 'macOS에서는 아직 잠재우기와 끄기를 고를 수 없어요.',
+  'platform.linux.afterDoneReason': '이 컴퓨터에서 앱이 쓸 수 없는 항목은 꺼 두었어요.',
 
   // 비공식 고지(content.md §11, design-copy DC6: Worker copy.ts와 바이트까지 같다)
   'notice.short': '비공식 도구예요 · 네이버·치지직과 제휴하거나 보증받지 않았어요',
@@ -193,6 +196,16 @@ export const ko = {
   'power.keepingAwake': '다운로드하는 동안 컴퓨터가 잠들지 않아요',
   // 시간대별 속도 제한이 지금 합계 상한일 때 받는 중 그룹 머리 옆 한 줄과 설정 행(f7 DC-F7.3, 문구표 C-f7-10)
   'job.group.rateWindowActive': '시간대 속도 제한 적용 중',
+  // 모두 마친 뒤 동작(f6 DC-F6.1·F6.4, 문구표 C-f6-1~4·13·14): 목록 제목 줄 끝 Select·켜진 동안 상태 줄·실행 실패 안내
+  'afterDone.label': '다운로드를 모두 마치면',
+  'afterDone.none': '아무것도 안 하기',
+  'afterDone.sleep': '컴퓨터 잠재우기',
+  'afterDone.shutdown': '컴퓨터 끄기',
+  'afterDone.status.sleep': '모두 마치면 컴퓨터를 잠재움',
+  'afterDone.status.shutdown': '모두 마치면 컴퓨터를 끔',
+  'afterDone.failed.sleep': '컴퓨터를 잠재우지 못했어요',
+  'afterDone.failed.shutdown': '컴퓨터를 끄지 못했어요',
+  'afterDone.failed.body': '앱은 켜진 채로 있어요.',
 
   // 상태 어휘 두 층(content.md §3.1-2): 상태 줄은 명사형 조각(job.status.*), 사건 설명은 본문 줄(*.body)
   'job.queued': '대기 중 · 앞에 {n}개',
@@ -269,6 +282,13 @@ export const ko = {
   'a11y.undone': '되돌렸어요',
   // 예약이 풀려 시작함(f7 DC-F7.12, 문구표 C-f7-14). 같은 틱 여러 개는 한 번
   'a11y.schedule.started': '예약한 다운로드를 시작했어요',
+  // D9 카운트다운 낭독(f6 DC-F6.13, 문구표 C-f6-15): 시작·남은 10초·켜 두기·더 기다리기·자동 중지 때만. {time} = formatSpan
+  'a11y.afterDone.start.sleep': '{time} 뒤 컴퓨터를 잠재워요',
+  'a11y.afterDone.start.shutdown': '{time} 뒤 컴퓨터를 꺼요',
+  'a11y.afterDone.remaining': '{time} 남았어요',
+  'a11y.afterDone.cancelled': '컴퓨터를 켜 두었어요',
+  'a11y.afterDone.extended': '{time} 더 기다려요',
+  'a11y.afterDone.autoStopped': '새 다운로드가 시작돼 기다리기를 멈췄어요',
 
   'action.pause': '일시정지',
   // 예약 행 [지금 다운로드](f7 DC-F7.4, 문구표 C-f7-9)
@@ -341,6 +361,13 @@ export const ko = {
   'dialog.cancel.keepRunning': '계속 받기',
   'dialog.stopLive.title': '녹화를 마칠까요?',
   'dialog.stopLive.body': '{size}까지 받았어요. 받은 만큼 저장하고 녹화를 끝내요. 되돌릴 수 없어요.',
+  // D9 카운트다운(f6 DC-F6.13·DC-67 67.1, 문구표 C-f6-7·8·9·11): 오른쪽 채움 = 켜 두기(실행을 막는 쪽), 왼쪽 neutral = 더 기다리기
+  'dialog.afterDoneSleep.title': '컴퓨터를 잠재울까요?',
+  'dialog.afterDoneShutdown.title': '컴퓨터를 끌까요?',
+  'dialog.afterDoneSleep.body': '다운로드를 모두 마쳤어요. {time} 뒤 컴퓨터를 잠재워요.',
+  'dialog.afterDoneShutdown.body': '다운로드를 모두 마쳤어요. {time} 뒤 컴퓨터를 꺼요.',
+  'dialog.afterDone.keep': '켜 두기',
+  'dialog.afterDone.extend': '더 기다리기',
   'dialog.cancel.keepPaused': '그대로 두기',
   'dialog.legacy.title': '예전 설정을 가져올까요?',
   'dialog.legacy.body': '예전 명령줄 버전에서 찾은 것이에요.',

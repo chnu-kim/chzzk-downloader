@@ -183,7 +183,8 @@ test.describe('고정 줄(DC-34)', () => {
         for (let n = w.nextNode(); n; n = w.nextNode()) {
           if (!n.textContent?.trim() || bar.contains(n)) continue;
           rg.selectNodeContents(n);
-          if ([...rg.getClientRects()].some(crosses)) cut.push(n.textContent.trim().slice(0, 20));
+          // some(crosses)로 넘기면 둘째 인자(줄 번호)가 slack이 되어 첫 줄만 0px로 쟀다(F6-M4·MG2 합친 뒤 드러남). 위 주석대로 2px로 잰다
+          if ([...rg.getClientRects()].some((q) => crosses(q))) cut.push(n.textContent.trim().slice(0, 20));
         }
         for (const el of main.querySelectorAll('button, a[href], input, [role="radio"]')) if (!bar.contains(el) && crosses(el.getBoundingClientRect(), 0.5)) cut.push(el.outerHTML.slice(0, 40));
         const f = document.activeElement!.getBoundingClientRect();
@@ -201,18 +202,18 @@ test.describe('고정 줄(DC-34)', () => {
   test('MG1 x-card-name-edited(720×520): 마우스로 누른 이름 칸은 옮기지 않고, 같은 자리의 키보드 포커스는 옮긴다', async ({ app }) => {
     await openScene(app, 'x-card-name-edited', W720);
     const page = app.page;
-    // [구간 편집…]이 주소 줄 아랫변에 걸치는 자리로 되돌린다. 문서 끝(고치기 전 쉼 자리)에서 걸쳤지만, 붙은 주소 줄이 링 자리만큼
-    // 높아진 뒤(UI 개편 MG2)에는 문서 끝에서 걸치지 않아 단추 가운데를 아랫변에 맞춘다
-    const place = () =>
-      page.evaluate((label) => {
+    // [구간 편집…]이 주소 줄 아랫변에 걸치는 자리로 되돌린다. 전에는 문서 끝이 우연히 그 자리였으나 목록 제목 줄에 Select(F6-M4)가
+    // 들어오고 붙은 주소 줄이 링 자리만큼 높아져(UI 개편 MG2) 문서 길이가 바뀌어도 시험의 전제가 남도록 단추 가운데를 아랫변에 맞춘다(같은 자리를 두 번 만들 수 있게 정수로 둔다)
+    const place = (label: string) =>
+      page.evaluate((name) => {
         (document.activeElement as HTMLElement | null)?.blur();
         const main = document.querySelector<HTMLElement>('.main')!;
-        main.scrollTop = main.scrollHeight - main.clientHeight;
         const edge = document.querySelector('.urlbar')!.getBoundingClientRect().bottom;
-        const q = [...main.querySelectorAll('button')].find((b) => b.textContent?.includes(label))!.getBoundingClientRect();
-        main.scrollTop += Math.round(q.top + q.height / 2 - edge);
+        const btn = [...main.querySelectorAll('button')].find((b) => b.textContent?.trim() === name)!;
+        const q = btn.getBoundingClientRect();
+        main.scrollTop = Math.round(main.scrollTop + (q.top + q.height / 2 - edge));
         return main.scrollTop;
-      }, t('range.edit.label'));
+      }, label);
     const look = () =>
       page.evaluate(() => {
         const main = document.querySelector<HTMLElement>('.main')!;
@@ -226,7 +227,7 @@ test.describe('고정 줄(DC-34)', () => {
       });
     const field = page.getByRole('textbox', { name: t('filename.label') });
 
-    const start = await place();
+    const start = await place(t('range.edit.label'));
     await frames(page);
     expect((await look()).cut, '되돌린 자리에서 걸친 조작 요소가 있어야 시험이 뜻이 있다').toBeGreaterThan(0);
     const box = (await field.boundingBox())!;
@@ -237,7 +238,7 @@ test.describe('고정 줄(DC-34)', () => {
     expect(pointer.focusVisible, '텍스트 칸은 마우스로 눌러도 :focus-visible(브라우저 휴리스틱)').toBe(true);
     expect(pointer.top).toBe(start);
 
-    expect(await place()).toBe(start);
+    expect(await place(t('range.edit.label'))).toBe(start);
     await page.keyboard.press('Shift');
     await field.evaluate((el) => (el as HTMLElement).focus());
     await frames(page);

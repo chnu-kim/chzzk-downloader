@@ -79,7 +79,14 @@
     const sameLine = h.top < b.bottom - 1 && h.bottom > b.top + 1;
     const inside = h.left >= left - 0.5 && h.right <= right + 0.5;
     const labelKept = Math.abs(b.height - bare.height) < 0.5 && Math.abs(b.width - bare.width) < 0.5;
-    return sameLine && inside && labelKept && rowsKept;
+    // 힌트에 가장 가까운 단추가 자기 단추여야 한다(T08.5): 단추가 홀로 다음 줄로 접히면 힌트가 윗줄 다른 단추 바로 아래에 와
+    // 그 단추의 단축키로 읽혔다(UI 개편 M20: [받기] → [다운로드]로 라벨이 길어져 320에서 생김, app.md 구현 중 변경 651 ⑭)
+    const cx = (h.left + h.right) / 2;
+    const cy = (h.top + h.bottom) / 2;
+    const dist = (r: DOMRect) => Math.hypot(Math.max(r.left - cx, 0, cx - r.right), Math.max(r.top - cy, 0, cy - r.bottom));
+    const own = dist(b);
+    const nearestOwn = [...parent.querySelectorAll('button')].every((o) => o === btn || !(o.getBoundingClientRect().width > 0) || dist(o.getBoundingClientRect()) >= own);
+    return sameLine && inside && labelKept && rowsKept && nearestOwn;
   }
 
   $effect(() => {

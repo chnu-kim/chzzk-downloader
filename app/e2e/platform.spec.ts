@@ -93,7 +93,7 @@ test('연결 대기: 확정 막대(받는 중 색)·퍼센트 유지·경과 시
   // 퍼센트는 뒤로 가지 않는다(P-4): 처음 보인 57%가 바닥이라 2GiB/4GiB(50%)로 줄어도 57%를 유지한다
   await expect(item).toContainText('57%');
   await expect(item).not.toContainText(/\/s|남음/);
-  await expect(item).toContainText(`연결 대기 중 · 1분째 · ${formatFileSize(2 * GB, 1000)} 받음`);
+  await expect(item).toContainText(`연결 대기 중 · 1분째 · ${formatFileSize(2 * GB, 1000)} 다운로드됨`);
   await app.axe('연결 대기 행');
 
   // 1분 넘게 기다린 뒤: 경과 글자가 흐르고, 풀리면 회복 줄

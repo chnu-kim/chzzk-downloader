@@ -7,7 +7,7 @@ import { expect, test, type App } from './fixtures';
 import { jobRowName } from '../src/test/jobRow';
 
 const enqReqs = async (app: App) => ((await app.args('enqueue')) as { req: Record<string, unknown> }[]).map((e) => e.req);
-const downloadBtn = (card: Locator) => card.getByRole('button', { name: t('card.download') });
+const downloadBtn = (card: Locator) => card.getByRole('button', { name: t('card.download'), exact: true });
 
 async function openCard(app: App, r = vodResolved()) {
   await app.open({ resolve: { [r.url]: r } });

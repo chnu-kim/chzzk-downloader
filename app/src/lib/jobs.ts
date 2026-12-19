@@ -404,7 +404,7 @@ export function statusParts(job: JobDto, p: ProgressDto | null | undefined, ctx:
         const now = ctx.now ?? Date.now();
         const since = ctx.waitingSince ?? now;
         return [
-          t('job.status.waitingNetwork', {
+          t(job.playbackKind === 'live' ? 'job.live.status.waitingNetwork' : 'job.status.waitingNetwork', {
             elapsed: formatElapsed(Math.max(0, (now - since) / 1000)),
             received: formatFileSize(p.bytes, base),
           }),
@@ -537,10 +537,12 @@ export interface BodyContext {
  * 실패 작업의 본문은 오류 표가 맡으므로 여기서는 멈춘 지 30일 줄만 더한다(호출부가 오류 본문 아래에 둔다).
  */
 export function bodyLine(job: JobDto, p: ProgressDto | null | undefined, ctx: BodyContext = {}): string | null {
-  if (isWaitingNetwork(job, p)) return t('job.waitingNetwork.body');
+  // 녹화 행은 같은 줄의 녹화 갈래다(DC-26 ②: 생방송은 처음부터 끝까지 '녹화')
+  const live = job.playbackKind === 'live';
+  if (isWaitingNetwork(job, p)) return t(live ? 'job.live.waitingNetwork.body' : 'job.waitingNetwork.body');
   // 녹화 중 '놓친 조각 N'(N ≥ 1, 상태 줄)의 풀이(UI 개편 DC-19 ⑦, C-19-1). 연결 대기 다음·회복 직후 앞(DC-56). 상태 줄 조각과 같은 조건이다
   if (liveGapsShown(job, p)) return t('job.live.gaps.help');
-  if (job.status === 'running' && ctx.recovered) return t('job.recovered.body');
+  if (job.status === 'running' && ctx.recovered) return t(live ? 'job.live.recovered.body' : 'job.recovered.body');
   const days = staleDays(job, ctx.now);
   if (days != null) {
     return t('job.stale.body', {
@@ -549,9 +551,10 @@ export function bodyLine(job: JobDto, p: ProgressDto | null | undefined, ctx: Bo
     });
   }
   if (job.status === 'failed') return null;
-  // 끊긴 생방송: 이어 붙일 수 없어 받은 부분까지 저장한다(ADR-0025)
-  if (job.playbackKind === 'live' && (job.status === 'paused' || job.status === 'interrupted') && (job.partialBytes ?? 0) > 0) {
-    return t('job.live.partial.body');
+  // 끊긴 생방송: 녹화한 부분이 있으면 이어 붙일 수 없어 [녹화 마치기]로 녹화한 부분까지 저장한다(ADR-0025, DC-26 ④).
+  // 녹화한 부분이 없으면 그 사실과 [다시 녹화]가 새 녹화를 시작한다는 것을 한 줄로 말한다(DC-26 ⑤, DF-X10)
+  if (job.playbackKind === 'live' && (job.status === 'paused' || job.status === 'interrupted')) {
+    return t((job.partialBytes ?? 0) > 0 ? 'job.live.partial.body' : 'job.live.interrupted.body');
   }
   const key = bodyKey(job);
   return key ? t(key) : null;
@@ -563,6 +566,11 @@ export function bodyLine(job: JobDto, p: ProgressDto | null | undefined, ctx: Bo
 export type JobAction =
   | 'pause'
   | 'stop'
+  /**
+   * 녹화한 부분이 남은 멈춘 생방송(끊김·일시정지·실패 + kept)을 녹화한 만큼 마무리한다(UI 개편 DC-26 ④). 라벨은 받는 중 녹화의
+   * [녹화 마치기]와 같고 명령은 마무리 경로 `resume`(코어가 조회 없이 녹화한 만큼 마무리)다. 잃는 것이 없어 D8 없이 바로 한다
+   */
+  | 'finishRecording'
   | 'resume'
   | 'retry'
   | 'restartFresh'
@@ -622,6 +630,7 @@ export function jobActionTone(a: JobAction): 'neutral' | 'danger' {
 const FROM_ERROR: Partial<Record<ActionId, JobAction>> = {
   retry: 'retry',
   resume: 'resume',
+  finishRecording: 'finishRecording',
   restartFresh: 'restartFresh',
   remove: 'remove',
   openCookieSettings: 'openCookieSettings',
@@ -663,7 +672,7 @@ function keepsRecording(job: JobDto): boolean {
 /**
  * 상태별 버튼(patterns.md §3.2 표가 app.md §8.5보다 우선한다, 자리·개수·순서는 UI 개편 DC-52).
  * - 받는 중: [일시정지][취소] / 준비 중: [취소] / 마무리 중·멈추는 중: 없음. 생방송은 [녹화 마치기][취소](R69-2: [취소]보다 앞, ⋯ 밖)
- * - 대기: [취소] / 일시정지·중단: [이어받기][취소](영상 조각이 없는 생방송은 [다시 녹화][취소])
+ * - 대기: [취소] / 일시정지·중단: [이어서 다운로드][취소](생방송은 녹화한 부분이 남았으면 [녹화 마치기][취소], 없으면 [다시 녹화][취소], DC-26 ④)
  * - 실패: 오류 표(§9)의 동작 + 나가기 자리 [목록에서 지우기](모든 실패 행, ⑧) / 완료: [파일 열기][폴더에서 보기](파일이 없으면 [폴더에서 보기]),
  *   재시작으로 끝난 녹화는 맨 왼쪽에 [다시 녹화](조건 동작, ④) / 건너뜀: [파일 열기][덮어쓰고 받기…]
  * 메뉴(보기 → 복사 → 구분선 → 지우는 동작): 제목 전체 보기(제목이 실제로 잘렸을 때만, DC-56 R56-2), 자세히(실패, detail이 있을 때),
@@ -707,7 +716,8 @@ export function jobButtons(
     case 'interrupted':
       // 영상 조각이 없는 생방송은 이어받을 녹화가 없다: [이어받기]는 지금 켜진(다른) 방송을 옛 제목·시각의 파일로
       // 녹화한다(셸 자동 이어받기가 같은 이유로 뺀다, manager `auto_resume_video`). 새 녹화는 [다시 녹화]로 카드를 거친다(ADR-0031)
-      primary = job.playbackKind === 'live' && !kept ? ['recordAgain'] : ['resume'];
+      // 녹화한 부분이 남은 생방송은 [이어서 다운로드]가 아니라 [녹화 마치기](DC-26 ④): 이어 붙일 수 없고 녹화한 만큼 저장한다
+      primary = job.playbackKind === 'live' ? [kept ? 'finishRecording' : 'recordAgain'] : ['resume'];
       exit = 'cancel';
       break;
     case 'failed': {
@@ -717,10 +727,10 @@ export function jobButtons(
       primary = (c?.actions ?? ['retry'])
         .map((a) => FROM_ERROR[a])
         .filter((a): a is JobAction => !!a && a !== 'remove');
-      // 받다 만 녹화는 [처음부터 다시 받기]로 지우지 않는다(core.md 61). 받은 부분 저장은 어떤 오류든 [이어받기]다(D8):
-      // 코어는 녹화를 남기고 다음 실행이 조회 없이 받은 만큼 마무리한다. 오류가 고른 다른 동작은 그 뒤에 둔다
+      // 마치지 않은 녹화는 [처음부터 다시 다운로드]로 지우지 않는다(core.md 61). 녹화한 부분 저장은 어떤 오류든 [녹화 마치기]다(DC-26 ④,
+      // 명령 resume): 코어는 녹화를 남기고 다음 실행이 조회 없이 녹화한 만큼 마무리한다. 오류가 고른 다른 동작은 그 뒤에 둔다
       if (kept) {
-        primary = ['resume', ...primary.filter((a) => a !== 'restartFresh' && a !== 'resume')];
+        primary = ['finishRecording', ...primary.filter((a) => a !== 'restartFresh' && a !== 'resume' && a !== 'finishRecording')];
       }
       exit = 'remove';
       break;
@@ -767,7 +777,7 @@ export function actionGroups(job: JobDto, b: Pick<JobButtons, 'primary'>): { lea
 // ───────────────────────── 막힌 작업(A5) ─────────────────────────
 
 /** 이어받기 계열 동작: 막힌 작업에서는 셸이 거부하므로 버튼을 보이지 않는다 */
-const RESUMING: readonly JobAction[] = ['resume', 'retry', 'restartFresh', 'overwrite'];
+const RESUMING: readonly JobAction[] = ['resume', 'finishRecording', 'retry', 'restartFresh', 'overwrite'];
 
 export type JobBlock = 'otherChannel';
 
@@ -789,11 +799,14 @@ export function jobBlock(job: JobDto, me: AuthStatusDto | null): JobBlock | null
   return job.channelId.toLowerCase() === me.channelId.trim().toLowerCase() ? null : 'otherChannel';
 }
 
-/** B1이 이어받을 interrupted 작업 id(오름차순). 막힌 작업은 뺀다 */
+/**
+ * B1이 이어서 다운로드할 interrupted 작업 id(오름차순). 막힌 작업은 뺀다. 생방송은 모두 뺀다(UI 개편 DC-26 ④): 녹화한 부분이 남은
+ * 녹화는 행의 [녹화 마치기]로, 없는 녹화는 [다시 녹화]로 다룬다. 불변식 = 셸 `auto_resume_video` 집합 − 생방송(T26.4,
+ * 셸 자동 마무리는 그대로라 설정 `settings.autoResume.help`가 녹화 범위를 말한다)
+ */
 export function resumableInterrupted(jobs: Iterable<JobDto>, me: AuthStatusDto | null): JobId[] {
   return [...jobs]
-    // 영상 조각이 없는 생방송은 이어받지 않는다(`jobButtons`의 [다시 녹화]와 같은 이유, 셸 `auto_resume_video`)
-    .filter((j) => j.status === 'interrupted' && jobBlock(j, me) === null && (j.playbackKind !== 'live' || keepsRecording(j)))
+    .filter((j) => j.status === 'interrupted' && jobBlock(j, me) === null && j.playbackKind !== 'live')
     .map((j) => j.id)
     .sort((a, b) => a - b);
 }
@@ -806,6 +819,7 @@ export function blockCopyKey(_b: JobBlock): CopyKey {
 const ACTION_LABEL: Record<Exclude<JobAction, 'openFolder'>, CopyKey> = {
   pause: 'action.pause',
   stop: 'action.stopRecording',
+  finishRecording: 'action.stopRecording',
   resume: 'action.resume',
   retry: 'action.retry',
   restartFresh: 'action.restartFresh',

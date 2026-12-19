@@ -38,7 +38,7 @@ async function loadCard(app: App, r: ReturnType<typeof resolved>) {
 }
 
 async function expectSubmitInView(app: App, card: Locator) {
-  const submit = card.getByRole('button', { name: t('card.download') });
+  const submit = card.getByRole('button', { name: t('card.download'), exact: true });
   await expect(submit).toBeVisible();
   const vp = app.page.viewportSize()!;
   const sb = (await submit.boundingBox())!;

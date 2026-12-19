@@ -659,6 +659,21 @@ export function loadTerms(root) {
       bad('allow 항목은 { key, word, reason(4자 이상) } 이어야 한다');
     }
   }
+  if (t.receiveSense !== undefined) {
+    const rs = t.receiveSense;
+    if (!rs || typeof rs.pattern !== 'string' || !Array.isArray(rs.allow)) bad('receiveSense는 { pattern, allow: [] } 이어야 한다');
+    try {
+      new RegExp(rs.pattern, 'gu');
+    } catch (e) {
+      bad(`receiveSense 정규식 오류: ${e.message}`);
+    }
+    // 허용 구절은 금지 글자를 품어야 하고(아니면 아무것도 허용하지 않는 항목) 근거가 있어야 한다(T26.1 '키 + 구절 + 근거')
+    for (const a of rs.allow) {
+      if (typeof a.key !== 'string' || a.key === '' || typeof a.word !== 'string' || !new RegExp(rs.pattern, 'u').test(a.word) || typeof a.reason !== 'string' || a.reason.trim().length < 4) {
+        bad('receiveSense.allow 항목은 { key, word(금지 글자를 품은 구절), reason(4자 이상) } 이어야 한다');
+      }
+    }
+  }
   return t;
 }
 
@@ -787,6 +802,12 @@ export function toastTargetIssues(key, val) {
   return out;
 }
 
+/** 글자 안의 단추 인용 [ ] 가운데 내려받기 뜻 '받'이 든 라벨(마크다운 링크 글자 [..](..)는 뺀다) */
+export function staleReceiveQuotes(val, pattern) {
+  const recv = new RegExp(pattern, 'u');
+  return [...val.matchAll(/\[([^\]\[]+)\](?!\()/g)].map((b) => b[1]).filter((label) => recv.test(label));
+}
+
 function literalViolations(deck, lit, ctx) {
   const out = [];
   const val = lit.v;
@@ -848,7 +869,7 @@ function literalViolations(deck, lit, ctx) {
       // 키에 기대는 DC8은 위 정규식 규칙에서 이미 처리한다
     }
   }
-  if (/[?？]/.test(val) && !(key !== undefined && /^dialog\.[^.]+\.title$/.test(key))) {
+  if (/[?？]/.test(val) && !(key !== undefined && /^dialog\.(?:[^.]+\.)+title$/.test(key))) {
     if (!allowed(ctx.terms, key, '?')) {
       out.push({ rule: 'DC5', file: deck.rel, line: lit.line, text: val, msg: `DC5 "?"는 dialog.*.title에만 쓴다${key ? `: ${key}` : ''}` });
     }
@@ -860,6 +881,13 @@ function literalViolations(deck, lit, ctx) {
       if (!label.endsWith('…') && ctx.appValues.has(`${label}…`) && !ctx.appValues.has(label)) {
         out.push({ rule: 'DC5', file: deck.rel, line: lit.line, text: val, msg: `DC5 앱 버튼은 말줄임까지 앱 글자 그대로 인용한다: [${label}] → [${label}…]` });
       }
+    }
+  }
+  // 문서·Worker 원천의 앱 단추 인용 [ ]은 앱과 함께 바꾼다(decisions 개정 24 ②): 앱 deck에는 내려받기 뜻 '받' 라벨이 없으므로
+  // [ ] 안의 '받' 활용은 옛 라벨([받기]·[이어받기])을 남긴 인용이다. 마크다운 링크 글자([영상 받기](/docs/…))는 단추 인용이 아니다(M20 리뷰 D4)
+  if ((deck.help || deck.kind === 'worker') && ctx.terms.receiveSense) {
+    for (const label of staleReceiveQuotes(val, ctx.terms.receiveSense.pattern)) {
+      out.push({ rule: 'DC1', file: deck.rel, line: lit.line, text: val, msg: `DC1 앱 단추 인용은 지금 앱 라벨로 쓴다(decisions 개정 24 ②, UI 개편 DC-26 ①): [${label}]` });
     }
   }
   // 문서가 ‘이름’ 페이지·화면·창으로 부르는 이름은 웹·앱 deck의 실제 글자이거나 다른 프로그램의 창 이름(FOREIGN_SCREENS)이다
@@ -985,9 +1013,74 @@ function keyViolations(deck, ctx) {
   }
   for (const [, list] of byValue) {
     if (list.length < 2) continue;
-    for (const e of list.slice(1)) v(e, `DC11 값이 같은 키가 둘 이상이다(${list[0].key}와 같다): ${e.key}`);
+    // 자리·뜻이 다른 두 키가 같은 글자가 된 경우만 terms.json allow(키 + 그 값)로 남긴다(UI 개편 DC-26 ①: 카드 주 단추와 목록 제목이 '다운로드')
+    for (const e of list.slice(1)) if (!ctx.terms.allow.some((a) => a.key === e.key && a.word === e.value)) v(e, `DC11 값이 같은 키가 둘 이상이다(${list[0].key}와 같다): ${e.key}`);
   }
   return out;
+}
+
+/** 생방송만 다루는 키 묶음(UI 개편 DC-26 ②, T26.2): 다운로드 낱말 0, 묶음 전체에 '녹화' ≥ 1(decisions 개정 24 ⑤) */
+export const LIVE_KEY_PREFIXES = ['card.live.', 'job.live.', 'dialog.stopLive.', 'dialog.cancel.live.'];
+/** 묶음 접두사 밖이지만 생방송만 다루는 키(M20 리뷰 nit: 녹화 취소 접근 이름, 녹화만 있을 때의 닫기·업데이트 확인). VOD와 함께 말하는 본문(`dialog.closeLive.body`·`dialog.updateLive.body`)은 뺀다 */
+export const LIVE_KEYS = ['a11y.cancelLive', 'dialog.closeLive.title', 'dialog.closeLive.allBody', 'dialog.closeLive.confirm', 'dialog.updateLive.allBody'];
+/** Rust 알림 상수 원천(DC-26 ⑦ 범위, T26.1): OS 알림 제목·전원 사유 */
+export const RUST_NOTIFY_FILES = ['crates/shell/src/notify.rs'];
+
+/**
+ * DC-26 ① T26.1: 앱 deck(`ko.ts`·`errors.ts`)과 Rust 알림 상수에서 내려받기 뜻 '받' 활용 전체(`receiveSense.pattern`)를 막는다.
+ * 허용은 `receiveSense.allow`의 키 + 구절뿐이고 맞은 글자가 그 구절 안에 있어야 한다. 맞는 글자가 하나도 없는 허용 항목은
+ * 죽은 허용으로 실패한다(키를 지우거나 문장을 바꾼 뒤 남은 항목). errors.ts 문자열의 키는 copy() 호출의 합성 키다.
+ * Rust 알림 상수의 키는 파일 경로다. Worker·도움말·사이트 문서는 범위 밖(DC-26 ⑦, decisions 개정 24 ②)
+ */
+export function receiveViolations(decks, terms, rustFiles = [], { deadAllow = true } = {}) {
+  const rs = terms.receiveSense;
+  if (!rs) return [];
+  const out = [];
+  const used = new Set();
+  const check = (rel, line, key, val) => {
+    const re = new RegExp(rs.pattern, 'gu');
+    for (const m of val.matchAll(re)) {
+      const hit = rs.allow.findIndex((a) => {
+        if (a.key !== key) return false;
+        for (let at = val.indexOf(a.word); at >= 0; at = val.indexOf(a.word, at + 1)) {
+          if (m.index >= at && m.index < at + a.word.length) return true;
+        }
+        return false;
+      });
+      if (hit >= 0) used.add(hit);
+      else out.push({ rule: 'DC1', file: rel, line, text: val, msg: `DC1 내려받기 뜻 '받' 금지(UI 개편 DC-26 ①, '다운로드'로): "${m[0]}"${key ? ` (${key})` : ''}` });
+    }
+  };
+  for (const deck of decks) {
+    if (deck.kind !== 'ko' && deck.kind !== 'errors') continue;
+    for (const lit of deck.literals) check(deck.rel, lit.line, lit.entryKey, lit.v);
+  }
+  for (const f of rustFiles) for (const s of f.strings) check(f.rel, s.line, f.rel, s.v);
+  // 죽은 허용은 실제 deck 전체를 볼 때만 센다(합성 deck 시험은 허용 키 대부분을 갖지 않는다, DC11 참조 검사와 같은 스위치)
+  if (deadAllow) rs.allow.forEach((a, i) => {
+    if (!used.has(i)) out.push({ rule: 'DC1', file: TERMS_PATH, line: 0, text: `${a.key}/${a.word}`, msg: `DC1 죽은 허용(DC-26 T26.1): ${a.key}의 "${a.word}"에 맞는 '받'이 없다(항목을 지운다)` });
+  });
+  return out;
+}
+
+/** DC-26 ② T26.2: 생방송 키 묶음에 '다운로드' 0, 묶음 전체에 '녹화' ≥ 1 */
+export function liveGroupViolations(deck) {
+  const out = [];
+  const es = deck.entries.filter((e) => !e.synthetic && (LIVE_KEY_PREFIXES.some((p) => e.key.startsWith(p)) || LIVE_KEYS.includes(e.key)));
+  for (const e of es) {
+    if (e.value.includes('다운로드')) out.push({ rule: 'DC12', file: deck.rel, line: e.line, text: e.key, msg: `DC12 생방송 키에 '다운로드'를 쓰지 않는다(UI 개편 DC-26 ②, '녹화'): ${e.key}` });
+  }
+  if (es.length > 0 && !es.some((e) => e.value.includes('녹화'))) {
+    out.push({ rule: 'DC12', file: deck.rel, line: es[0].line, text: es[0].key, msg: `DC12 생방송 키 묶음(${LIVE_KEY_PREFIXES.join('·')})에 '녹화'가 하나도 없다(UI 개편 DC-26 ②)` });
+  }
+  return out;
+}
+
+/** DC-38 T38.2: 미리 보기 키(`watch.*`)에 '프리뷰'·'재생'·붙여 쓴 '미리보기' 0('재생'은 완성 파일 열기 몫, content.md §4. 띄어쓰기는 T38.4 확인 결과 '미리 보기', ADR-0603) */
+export function watchTermViolations(deck) {
+  return deck.entries
+    .filter((e) => !e.synthetic && e.key.startsWith('watch.') && /프리뷰|재생|미리보기/u.test(e.value))
+    .map((e) => ({ rule: 'DC12', file: deck.rel, line: e.line, text: e.key, msg: `DC12 미리 보기 키에 '프리뷰'·'재생'·'미리보기'(붙여 씀)를 쓰지 않는다(UI 개편 DC-38, 명사 '미리 보기'·단추 '영상 보기', ADR-0603): ${e.key}` }));
 }
 
 /**
@@ -1387,13 +1480,17 @@ export function check(root = ROOT, { checkRefs = true } = {}) {
   for (const deck of decks) {
     for (const lit of deck.literals) out.push(...literalViolations(deck, lit, ctx));
     if (deck.kind === 'ko' || deck.kind === 'worker') out.push(...keyViolations(deck, ctx));
-    if (deck.kind === 'ko') out.push(...keepAwakeSubjectViolations(deck), ...engineFixViolations(deck));
+    if (deck.kind === 'ko') out.push(...keepAwakeSubjectViolations(deck), ...engineFixViolations(deck), ...liveGroupViolations(deck), ...watchTermViolations(deck));
     if (!deck.help) out.push(...sourceViolations(deck));
   }
   out.push(...sharedViolations(decks));
   out.push(...docViolations(root, decks));
   out.push(...linkParticleViolations(root));
   out.push(...loginPairViolations(root, decks, terms));
+  const rustNotify = RUST_NOTIFY_FILES.map((rel) => ({ rel, text: readText(root, rel) }))
+    .filter((f) => f.text !== null)
+    .map((f) => ({ rel: f.rel, strings: rustStrings(f.text.replace(/\r\n/g, '\n')) }));
+  out.push(...receiveViolations(decks, terms, rustNotify, { deadAllow: checkRefs }));
   // 같은 (규칙, 파일, 줄, 글자)는 하나로 합친다
   const seen = new Set();
   const uniq = [];

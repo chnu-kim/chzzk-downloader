@@ -32,9 +32,9 @@ describe('OS 분기(platform.md §20)', () => {
 
   it('전역 단축키 aria-keyshortcuts·툴팁 골든 3 OS(T08.8, R08-3·R08-4)', () => {
     const golden = {
-      macos: { submit: 'Meta+Enter', settings: 'Meta+,', undo: 'Meta+Z', focusUrl: 'Meta+L', settingsTitle: '설정(⌘,)', submitTitle: '받기(⌘↩)', undoTitle: '되돌리기(⌘Z)' },
-      windows: { submit: 'Control+Enter', settings: 'Control+,', undo: 'Control+Z', focusUrl: 'Control+L', settingsTitle: '설정(Ctrl+,)', submitTitle: '받기(Ctrl+Enter)', undoTitle: '되돌리기(Ctrl+Z)' },
-      linux: { submit: 'Control+Enter', settings: 'Control+,', undo: 'Control+Z', focusUrl: 'Control+L', settingsTitle: '설정(Ctrl+,)', submitTitle: '받기(Ctrl+Enter)', undoTitle: '되돌리기(Ctrl+Z)' },
+      macos: { submit: 'Meta+Enter', settings: 'Meta+,', undo: 'Meta+Z', focusUrl: 'Meta+L', settingsTitle: '설정(⌘,)', submitTitle: '다운로드(⌘↩)', undoTitle: '되돌리기(⌘Z)' },
+      windows: { submit: 'Control+Enter', settings: 'Control+,', undo: 'Control+Z', focusUrl: 'Control+L', settingsTitle: '설정(Ctrl+,)', submitTitle: '다운로드(Ctrl+Enter)', undoTitle: '되돌리기(Ctrl+Z)' },
+      linux: { submit: 'Control+Enter', settings: 'Control+,', undo: 'Control+Z', focusUrl: 'Control+L', settingsTitle: '설정(Ctrl+,)', submitTitle: '다운로드(Ctrl+Enter)', undoTitle: '되돌리기(Ctrl+Z)' },
     } as const;
     for (const os of ['macos', 'windows', 'linux'] as const) {
       const g = golden[os];

@@ -4,7 +4,7 @@ import type { ICON_BUTTON_ICONS } from '../lib/components/ui/vocab';
 
 /** 글자 견본 네 종: 짧은 한글 · 긴 한글(여러 줄) · 공백 없는 영문 · 큰 숫자 */
 export const TEXT = {
-  short: '받기',
+  short: '다운로드',
   long: '긴 제목이 들어오면 두 줄로 나뉘고 그래도 넘치면 잘려서 보이는 견본 문장이에요 이 문장은 일부러 길게 적었어요',
   unbroken: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789',
   number: '1,234,567,890',
@@ -143,11 +143,11 @@ export const TOAST = {
 export const DIALOG = {
   confirmTitle: '이 동작을 할까요?',
   confirmBody: '되돌릴 수 없는 동작이 아니에요. 필요하면 다시 할 수 있어요.',
-  dangerTitle: '‘견본 제목’ 받기를 취소할까요?',
-  dangerBody: '받던 부분은 지워지고 새로 받아야 해요.',
+  dangerTitle: '‘견본 제목’ 다운로드를 취소할까요?',
+  dangerBody: '다운로드한 부분은 지워지고 새로 다운로드해야 해요.',
   customTitle: '값을 입력해요',
   loadingTitle: '창을 닫을까요?',
-  loadingBody: '받는 중인 작업이 있어요.',
+  loadingBody: '다운로드 중인 작업이 있어요.',
   safe: '그대로 두기',
   run: '실행하기',
   cancelRun: '취소하기',
@@ -165,15 +165,15 @@ export const MENU = {
 } as const;
 
 export const PROGRESS = {
-  label: '받는 정도',
+  label: '다운로드 정도',
   values: [0, 42, 99] as const,
-  valuetext: (v: number | null) => (v == null ? '진행 정도를 알 수 없어요' : `${v}퍼센트 받았어요`),
+  valuetext: (v: number | null) => (v == null ? '진행 정도를 알 수 없어요' : `${v}퍼센트 다운로드했어요`),
 } as const;
 
 export const EMPTY = {
-  title: '받을 주소를 붙여 넣어 보세요',
+  title: '다운로드할 주소를 붙여 넣어 보세요',
   body: '영상 주소를 복사해서 위 칸에 붙여 넣으면 화질을 고를 수 있어요.',
-  steps: ['주소를 복사해요', '칸에 붙여 넣어요', '화질을 골라 받아요'],
+  steps: ['주소를 복사해요', '칸에 붙여 넣어요', '화질을 골라 다운로드해요'],
   action: '주소 붙여 넣기',
 } as const;
 

@@ -145,7 +145,7 @@
   });
   /** 다시 줄 세우는 중(DF-X16): 그 단추는 눌린 채 막힌다 */
   const requeueing = $derived(jobs.requeueing.has(job.id));
-  const REQUEUE: readonly JobAction[] = ['resume', 'retry', 'restartFresh', 'overwrite'];
+  const REQUEUE: readonly JobAction[] = ['resume', 'finishRecording', 'retry', 'restartFresh', 'overwrite'];
   const cancel = $derived(cancelLabel(job, progress));
   // notOwnContent 제목은 맡은 채널 수로 넓어진다(카드와 같은 규칙, content.md §15.2)
   const err = $derived(
@@ -303,7 +303,7 @@
             variant="ghost"
             size="sm"
             tabindex={innerTab}
-            aria-label={t('a11y.cancelJob', { title: job.title })}
+            aria-label={t(job.playbackKind === 'live' ? 'a11y.cancelLive' : 'a11y.cancelJob', { title: job.title })}
             data-action="cancel"
             onclick={() => onaction('cancel')}
           >

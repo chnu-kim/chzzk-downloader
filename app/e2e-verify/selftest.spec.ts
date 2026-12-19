@@ -982,6 +982,19 @@ test('Notice: 톤 아이콘이 없거나 둘이면 잡고, 하나면 잡지 않�
   expect(r.examined.notice).toBe(4);
 });
 
+// M20 캡처 리뷰 F1: 감긴 배너 동작 줄에서 [✕]가 다음 줄 왼쪽에 홀로 떨어지면 잡고, 끝 정렬 쌍둥이·한 줄 쌍둥이는 잡지 않는다
+test('Notice 배너: 감긴 동작 줄이 왼쪽에 붙으면 잡고, 오른끝에 붙거나 한 줄이면 잡지 않는다', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 520 });
+  const svg = '<svg class="icon" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/></svg>';
+  const banner = (cls: string, width: number, justify: string) =>
+    `<section><div class="${cls} notice notice-banner tone-info" style="display:flex;flex-wrap:wrap;gap:8px;width:${width}px">${svg}<div class="notice-text" style="flex:1 1 0;min-width:120px">이어서 다운로드할 수 있는 영상이 1개 있어요.</div>` +
+    `<div class="notice-actions" style="display:flex;flex-wrap:wrap;gap:8px;max-width:100%;margin-inline-start:auto${justify}"><button style="width:200px;height:32px">이어서 다운로드</button><button aria-label="닫기" style="width:32px;height:32px">x</button></div></div></section>`;
+  const r = await run2(page, banner('bad-start', 220, '') + banner('good-end', 220, ';justify-content:flex-end') + banner('good-wide', 600, ''));
+  expect(hit(r, 'notice', 'actions-end', /bad-start/)).toBe(true);
+  expect(hit(r, 'notice', 'actions-end', /good-end/)).toBe(false);
+  expect(hit(r, 'notice', 'actions-end', /good-wide/)).toBe(false);
+});
+
 // UI 개편 M12(DC-27 T27.4): 거부 화면의 도움말 링크가 정해진 상대 순서를 벗어나거나 빠지면 잡고, 순서를 지킨 쌍둥이는 잡지 않는다
 test('도움말 링크 자리: 단추 뒤로 간 링크·빠진 링크를 잡고, 제목 → 본문 → 힌트 → 링크 → 단추 쌍둥이는 잡지 않는다', async ({ page }) => {
   await page.setViewportSize({ width: 720, height: 520 });

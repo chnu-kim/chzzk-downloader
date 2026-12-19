@@ -383,15 +383,16 @@
   {/if}
 </section>
 
+<!-- D2: 생방송 분기는 제목·유지 단추가 '녹화'다(UI 개편 DC-26 ②, C-26-4·C-26-6) -->
 <ConfirmDialog
   open={jobs.confirm != null}
-  title={t('dialog.cancel.title')}
+  title={t(jobs.confirm?.live ? 'dialog.cancel.live.title' : 'dialog.cancel.title')}
   target={jobs.confirm?.title ?? ''}
   body={t(jobs.confirm?.live ? 'dialog.cancel.live.body' : 'dialog.cancel.body', { size: jobs.confirmSize })}
   onclose={() => jobs.cancelConfirm()}
   primary={{
     id: 'back',
-    label: t(jobs.confirm?.running === false ? 'dialog.cancel.keepPaused' : 'dialog.cancel.keepRunning'),
+    label: t(jobs.confirm?.running === false ? 'dialog.cancel.keepPaused' : jobs.confirm?.live ? 'dialog.cancel.live.keepRunning' : 'dialog.cancel.keepRunning'),
     onclick: () => jobs.cancelConfirm(),
   }}
   secondary={{ id: 'confirm', label: t('dialog.cancel.confirm'), tone: 'danger', onclick: () => void jobs.confirmRemove() }}
@@ -404,7 +405,7 @@
   body={t('dialog.stopLive.body', { size: jobs.stopConfirmSize })}
   onclose={() => jobs.cancelStopConfirm()}
   returnFocus={returnFromStopConfirm}
-  primary={{ id: 'keep', label: t('dialog.cancel.keepRunning'), onclick: () => jobs.cancelStopConfirm() }}
+  primary={{ id: 'keep', label: t('dialog.cancel.live.keepRunning'), onclick: () => jobs.cancelStopConfirm() }}
   secondary={{ id: 'confirm', label: t('action.stopRecording'), onclick: () => void jobs.confirmStop() }}
 />
 

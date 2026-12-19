@@ -740,3 +740,54 @@ async fn vod_failed_on_foreign_recording_keeps_it_on_remove() {
     assert!(h.mgr.list().iter().all(|j| j.id != v));
     assert_eq!(sidecar_exists(&h, "a"), (true, true));
 }
+
+/// UI 개편 DC-26 ④ T26.4: 셸 자동 이어가기 집합(`auto_resume_video`)이 공유 벡터의 `autoResume`과 같다. 프런트
+/// `resumableInterrupted`(B1)는 같은 벡터의 `banner`(= autoResume ∧ ¬live)를 `jobs.test.ts`가 확인한다.
+/// 다시 연 DTO의 `partial_bytes`도 벡터와 같아야 프런트 시험이 만든 작업이 셸이 보낼 모양과 같다.
+#[tokio::test(start_paused = true)]
+async fn auto_resume_set_matches_shared_vectors() {
+    let v: serde_json::Value =
+        serde_json::from_str(include_str!("../testdata/resume-set-vectors.json")).unwrap();
+    let rows = v["rows"].as_array().unwrap();
+    assert!(rows.len() >= 4);
+    for row in rows {
+        let name = row["name"].as_str().unwrap();
+        let live = row["live"].as_bool().unwrap();
+        let auto = row["autoResume"].as_bool().unwrap();
+        // 불변식 자체도 벡터에서 지킨다(한쪽만 고치지 않게)
+        assert_eq!(
+            row["banner"].as_bool().unwrap(),
+            auto && !live,
+            "{name}: banner = autoResume − 생방송"
+        );
+        let h = Harness::new(2);
+        let id = if live {
+            let script = match row["part"].as_str().unwrap() {
+                "media" => Script::new().live_part(16, 32),
+                "init" => Script::new().live_part(16, 0),
+                _ => Script::new(),
+            };
+            h.fake.script_for(h.output("a"), script.until_stopped());
+            h.enqueue_live("a").id
+        } else {
+            h.fake
+                .script_for(h.output("a"), Script::new().wait_cancel());
+            h.enqueue("a").id
+        };
+        until("시작", || h.status(id) == JobStatus::Running).await;
+        until("코어 호출", || !h.fake.download_requests().is_empty()).await;
+        let m = h.reopen(2);
+        let job = m.list()[0].clone();
+        assert_eq!(job.status, JobStatus::Interrupted, "{name}");
+        assert_eq!(
+            job.partial_bytes.is_some_and(|b| b > 0),
+            row["partialBytes"].as_bool().unwrap(),
+            "{name}: partial_bytes"
+        );
+        assert_eq!(
+            m.resume_interrupted() == 1,
+            auto,
+            "{name}: auto_resume_video"
+        );
+    }
+}

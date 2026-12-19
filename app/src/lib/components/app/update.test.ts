@@ -122,7 +122,7 @@ describe('B1은 이어받을 수 있는 작업만 센다(A5)', () => {
     auth.apply({ ...authDto('signedIn'), channelId: 'a1', channelName: '내 채널' });
     await loadJobs([job(2, { status: 'interrupted', channelId: 'c3' })]);
     render(AppBanners);
-    expect(screen.queryByRole('button', { name: /이어받기/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /이어서 다운로드/ })).toBeNull();
   });
 });
 
@@ -291,10 +291,10 @@ describe('B4 실패 배너', () => {
     expect(btn).toHaveFocus();
     expect(btn).toHaveAttribute('aria-disabled', 'true');
     update.phase = 'downloading';
-    await waitFor(() => expect(screen.getAllByText(/받는 중/).length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.getAllByText(/다운로드 중/).length).toBeGreaterThan(0));
     expect(btn.isConnected).toBe(true);
     expect(btn).toHaveFocus();
-    // 받는 중에는 [다시 시도]로 시작했어도 [지금 업데이트]가 라벨 그대로 막힌다(T64.3): aria-disabled, 회전 없음(M14 리뷰 D1)
+    // 다운로드 중에는 [다시 시도]로 시작했어도 [지금 업데이트]가 라벨 그대로 막힌다(T64.3): aria-disabled, 회전 없음(M14 리뷰 D1)
     expect(btn).toHaveAccessibleName(t('update.install'));
     expect(btn).toHaveAttribute('aria-disabled', 'true');
     expect(btn).not.toHaveAttribute('aria-busy');
@@ -352,7 +352,7 @@ describe('B4 실패 배너', () => {
     render(AppBanners);
     const btn = screen.getByRole('button', { name: t('action.retry') });
     await user.click(btn);
-    expect(screen.queryByRole('button', { name: /이어받기/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /이어서 다운로드/ })).toBeNull();
     expect(screen.getByRole('button', { name: t('action.retry') })).toBe(btn);
     expect(btn).toHaveFocus();
   });
@@ -418,7 +418,7 @@ describe('B4 실패 배너', () => {
     settings.saveError = null;
     render(AppBanners);
     expect(screen.getByText(t('update.failed'))).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /이어받기/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /이어서 다운로드/ })).toBeNull();
   });
 });
 
@@ -437,7 +437,7 @@ describe('AppBanners 순서', () => {
     await loadJobs([job(1, { status: 'interrupted' })]);
     update.available = info('0.2.0');
     render(AppBanners);
-    expect(screen.getByRole('button', { name: /이어받기/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /이어서 다운로드/ })).toBeInTheDocument();
     expect(screen.queryByText(t('update.banner', { version: '0.2.0' }))).toBeNull();
   });
 
@@ -460,7 +460,7 @@ describe('AppBanners 순서', () => {
     expect(screen.queryByText(/새 버전/)).toBeNull();
   });
 
-  it('받는 중에는 진행 문구(퍼센트, 크기를 모르면 바이트)가 나오고 B1이 켜져도 가리지 않는다', async () => {
+  it('다운로드 중에는 진행 문구(퍼센트, 크기를 모르면 바이트)가 나오고 B1이 켜져도 가리지 않는다', async () => {
     await loadJobs([job(1, { status: 'interrupted' })]);
     update.available = info('0.2.0');
     update.phase = 'downloading';
@@ -470,14 +470,14 @@ describe('AppBanners 순서', () => {
     // 화면은 정확한 45%, 읽히는 글은 처음 본 화면 값 그대로(25% 내림 숫자를 읽지 않는다, UI 개편 DC-57)
     expect(bannerText()).toHaveTextContent(t('update.downloading', { percent: '45%' }));
     // 보이는 진행 글은 가운뎃점을 앞 조각에 붙인다(감길 때 '· 45%'가 줄 앞에 오지 않게, MG1). 막대 값 글은 원래 문구
-    expect(document.querySelector('.progress-text')?.textContent).toBe('업데이트 받는 중\u00a0· 45%');
-    expect(screen.queryByRole('button', { name: /이어받기/ })).toBeNull();
+    expect(document.querySelector('.progress-text')?.textContent).toBe('업데이트 다운로드 중\u00a0· 45%');
+    expect(screen.queryByRole('button', { name: /이어서 다운로드/ })).toBeNull();
     update.total = null;
     update.received = 2048;
     await waitFor(() => expect(bannerText()).toHaveTextContent(t('update.downloading', { percent: '2.05KB' })));
   });
 
-  it('[지금 업데이트]를 누른 뒤 받는 중이 되어도 같은 버튼에 포커스가 남는다', async () => {
+  it('[지금 업데이트]를 누른 뒤 다운로드 중이 되어도 같은 버튼에 포커스가 남는다', async () => {
     const user = userEvent.setup();
     vi.mocked(api.updateInstall).mockImplementation(() => new Promise(() => {}));
     update.available = info('0.2.0');
@@ -493,7 +493,7 @@ describe('AppBanners 순서', () => {
     expect(btn).toHaveFocus();
   });
 
-  it('받는 중에 확인 결과가 available을 비워도 진행 배너가 남는다', async () => {
+  it('다운로드 중에 확인 결과가 available을 비워도 진행 배너가 남는다', async () => {
     update.available = info('0.2.0');
     update.installVersion = '0.2.0';
     update.phase = 'downloading';
@@ -558,7 +558,7 @@ describe('UpdateBanner: 이번 버전에서 바뀐 점(D69)', () => {
     expect(only.textContent?.endsWith('…')).toBe(true);
   });
 
-  it('받는 중·설치 중·실패 상태에서는 접는 줄이 없다', async () => {
+  it('다운로드 중·설치 중·실패 상태에서는 접는 줄이 없다', async () => {
     update.available = info('0.2.0', '하나');
     update.installVersion = '0.2.0';
     update.phase = 'downloading';
@@ -830,12 +830,12 @@ describe('AppBanners 낭독(ADR-0033)', () => {
     cleanup();
   });
 
-  it('B1: 뜰 때 한 번 읽고(‘모두 이어받기’ 포함) 개수가 줄어도 다시 읽지 않는다', async () => {
+  it('B1: 뜰 때 한 번 읽고(‘모두 이어서 다운로드’ 포함) 개수가 줄어도 다시 읽지 않는다', async () => {
     await loadJobs([job(1, { status: 'interrupted' }), job(2, { status: 'interrupted' })]);
     render(AppBanners);
     await tick();
     expect(say).toHaveBeenCalledTimes(1);
-    expect(say.mock.calls[0][0]).toContain('‘모두 이어받기’');
+    expect(say.mock.calls[0][0]).toContain('‘모두 이어서 다운로드’');
     await loadJobs([job(1, { status: 'interrupted' })]);
     await tick();
     expect(say).toHaveBeenCalledTimes(1);
@@ -860,7 +860,7 @@ describe('AppBanners 낭독(ADR-0033)', () => {
     expect(alert).toHaveBeenCalledTimes(2);
   });
 
-  it('업데이트 받는 중: 25% 문턱을 넘을 때만 읽고, 읽는 숫자는 그 순간 화면 값이다(DC-57)', async () => {
+  it('업데이트 다운로드 중: 25% 문턱을 넘을 때만 읽고, 읽는 숫자는 그 순간 화면 값이다(DC-57)', async () => {
     update.available = info('0.2.0');
     update.installVersion = '0.2.0';
     update.phase = 'downloading';
@@ -925,8 +925,8 @@ describe('AppBanners 낭독(ADR-0033)', () => {
 
 const progressbar = () => document.querySelectorAll('[data-banner-slot] [role="progressbar"]');
 
-describe('T64.1~T64.3(DC-64 ①): 받는 중·설치 중 배너의 진행 막대와 막힌 [지금 업데이트]', () => {
-  it('T64.1: 받는 중·설치 중 막대 정확히 1, 받는 중 → 설치 중 같은 노드, 이름 있음', async () => {
+describe('T64.1~T64.3(DC-64 ①): 다운로드 중·설치 중 배너의 진행 막대와 막힌 [지금 업데이트]', () => {
+  it('T64.1: 다운로드 중·설치 중 막대 정확히 1, 다운로드 중 → 설치 중 같은 노드, 이름 있음', async () => {
     update.available = info('0.2.0');
     update.installVersion = '0.2.0';
     update.phase = 'downloading';
@@ -1204,7 +1204,7 @@ describe('DC-04 오프라인 배너', () => {
   });
 });
 
-describe('T33.1(DC-33 ②): B1 라벨 = 보이는 글자, n=1 [이어받기]·n≥2 [모두 이어받기], 누르는 동안 n이 줄어도 라벨 그대로', () => {
+describe('T33.1(DC-33 ②): B1 라벨 = 보이는 글자, n=1 [이어서 다운로드]·n≥2 [모두 이어서 다운로드], 누르는 동안 n이 줄어도 라벨 그대로', () => {
   it('n = 1·2 라벨과 낭독', async () => {
     const say = vi.spyOn(announcer, 'say').mockImplementation(() => {});
     await loadJobs([job(1, { status: 'interrupted' })]);

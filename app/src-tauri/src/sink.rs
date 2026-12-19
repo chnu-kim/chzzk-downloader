@@ -437,11 +437,11 @@ mod tests {
     fn stalled_is_its_own_notice_with_its_own_title() {
         assert_eq!(
             plan_on(&[Notice::Stalled("제목".into())]),
-            vec![("받기가 멈췄어요", "제목".to_string())]
+            vec![("다운로드가 멈췄어요", "제목".to_string())]
         );
         assert_eq!(
             plan_on(&[Notice::Stalled("가".into()), Notice::Stalled("나".into())]),
-            vec![("받기가 멈췄어요", "가 외 1개".to_string())]
+            vec![("다운로드가 멈췄어요", "가 외 1개".to_string())]
         );
         // 완료·실패·멈춤이 섞이면 이 순서로 따로 한 건씩
         assert_eq!(
@@ -453,7 +453,7 @@ mod tests {
             vec![
                 ("다운로드를 마쳤어요", "완1".to_string()),
                 ("다운로드를 마치지 못했어요", "실1".to_string()),
-                ("받기가 멈췄어요", "멈1".to_string()),
+                ("다운로드가 멈췄어요", "멈1".to_string()),
             ]
         );
     }
@@ -707,7 +707,7 @@ mod tests {
         ];
         let c = ("다운로드를 마쳤어요", "완1 외 1개".to_string());
         let f = ("다운로드를 마치지 못했어요", "실1 외 1개".to_string());
-        let st = ("받기가 멈췄어요", "멈1".to_string());
+        let st = ("다운로드가 멈췄어요", "멈1".to_string());
         assert_eq!(
             plan(&batch, prefs(true, true)),
             vec![c.clone(), f.clone(), st.clone()]

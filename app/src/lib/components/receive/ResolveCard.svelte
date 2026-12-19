@@ -353,14 +353,18 @@
     download(byKey, { hour: scheduleHour, minute: scheduleMinute });
   }
 
-  /** 소유권으로 막힌 카드: 생방송 안내("받기를 누르면 녹화가 시작돼요")가 막힘 안내와 반대 말을 하지 않게 그리지 않는다 */
+  /** 소유권으로 막힌 카드: 생방송 안내("녹화하기를 누르면 …녹화해요")가 막힘 안내와 반대 말을 하지 않게 그리지 않는다 */
   const ownershipBlocked = $derived(ownershipBlocks(ownership));
+  /** 생방송 안내 Notice(UI 개편 DC-26 ③): 카드 경고 묶음(.warnings)의 맨 앞 자식이다 */
+  const liveNote = $derived(tone === 'live' && !ownershipBlocked);
+  /** 주 단추 라벨: 생방송은 처음부터 끝까지 '녹화'(UI 개편 DC-26 ②, C-26-5). 접근 이름 = 보이는 라벨(2.5.3, T26.6) */
+  const submitLabel = $derived(t(tone === 'live' ? 'card.live.start' : 'card.download'));
 
   /** 카드 안 경고가 하나라도 있는가(없으면 간격도 두지 않는다) */
   const hasWarnings = $derived.by(() => {
     const n = fresh && check ? notices(check, choices) : null;
     const conflict = !!n && (n.duplicate || n.exists || n.partialSame != null || n.partialOther || n.partialRecording);
-    return conflict || !!shownError;
+    return liveNote || conflict || !!shownError;
   });
   // 고른 값을 이 카드 gen에 적는다: 설정으로 가며 카드가 언마운트되어도 돌아오면 그대로다(DC-06, MV1 ux-1)
   $effect(() => {
@@ -720,14 +724,13 @@
     />
   </div>
 
-  {#if tone === 'live' && !ownershipBlocked}
-    <!-- 생방송은 길이를 모르고 받기를 누르면 방송이 끝나거나 [녹화 마치기]를 누를 때까지 받는다(ADR-0025) -->
-    <!-- 위 간격은 아래 안내 묶음(.warnings)과 같은 12(검증 v1 visual2-3: 0px로 파일 이름 칸에 붙어 칸의 도움말처럼 읽혔다) -->
-    <div class="live-note"><Notice variant="inline" tone="info">{t('card.live.body')}</Notice></div>
-  {/if}
-
   {#if hasWarnings}
     <div class="warnings" bind:this={warningsEl}>
+      {#if liveNote}
+        <!-- 생방송은 길이를 모르고 [녹화하기]를 누르면 방송이 끝나거나 [녹화 마치기]를 누를 때까지 녹화한다(ADR-0025). 카드 경고 묶음의
+             맨 앞(UI 개편 DC-26 ③, DF-11): 파일 이름 칸과의 간격·다음 안내와의 간격이 같은 묶음 규칙이다(R26-3, T26.9) -->
+        <Notice variant="inline" tone="info" class="live-note">{t('card.live.body')}</Notice>
+      {/if}
       {#if check && fresh}
         <ConflictNotice {check} bind:choices onshowinlist={() => check?.duplicateJobId != null && onshowjob(check.duplicateJobId)} />
       {/if}
@@ -782,7 +785,7 @@
     <Button
       variant="primary"
       kbd={shortcutText(platform.os, 'submit')}
-      title={shortcutTitle(platform.os, 'submit', t('card.download'))}
+      title={shortcutTitle(platform.os, 'submit', submitLabel)}
       aria-keyshortcuts={ariaShortcut(platform.os, 'submit')}
       aria-disabled={ready || askable ? undefined : 'true'}
       aria-describedby={footerReason ? FOOTER_REASON_ID : undefined}
@@ -790,7 +793,7 @@
       bind:el={downloadEl}
       onclick={(e: MouseEvent) => download(e.detail === 0)}
     >
-      {t('card.download')}
+      {submitLabel}
     </Button>
   {/snippet}
 </Surface>
@@ -835,8 +838,7 @@
   .fields {
     margin-top: var(--space-16);
   }
-  .ownership,
-  .live-note {
+  .ownership {
     margin-top: var(--space-12);
   }
   /* 바닥 줄 시작 쪽 이유 한 줄(DC-34). 단추는 끝 쪽에 남고 긴 이유는 감긴다. 기준 폭은 글 폭이라 바닥 줄이 접히는
@@ -848,10 +850,12 @@
     margin: 0;
     color: var(--fg-muted);
   }
+  /* 안내 묶음: 파일 이름 칸과의 간격(위 여백)과 안내끼리의 간격이 같다(UI 개편 DC-26 ③ R26-3, T26.9: 맨 앞 생방송 안내가
+     칸에서 12·다음 안내와 8로 떨어져 칸의 도움말처럼 읽혔다, DF-11) */
   .warnings {
     display: flex;
     flex-direction: column;
-    gap: var(--space-8);
+    gap: var(--space-12);
     margin-top: var(--space-12);
   }
   .line {

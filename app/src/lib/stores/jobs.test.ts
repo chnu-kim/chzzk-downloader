@@ -301,6 +301,13 @@ describe('JobsStore 동작', () => {
     ]);
   });
 
+  it('로그인 화면 안내 수(interruptedCount)는 B1처럼 끊긴 녹화를 세지 않는다(M20 리뷰 D3)', async () => {
+    const live = (id: number) => job(id, { status: 'interrupted', kind: 'live', playbackKind: 'live', partialBytes: id === 2 ? 1000 : null });
+    const { s } = await loaded([job(1, { status: 'interrupted' }), live(2), live(3)]);
+    expect(s.interruptedCount).toBe(1);
+    expect(s.interruptedCount).toBe(s.resumableCount);
+  });
+
   it('다른 채널 작업은 B1이 세지 않고 모두 이어받기도 건너뛴다', async () => {
     const A1 = '000000000000000000000000000000a1';
     const C3 = '000000000000000000000000000000c3';

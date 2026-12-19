@@ -28,6 +28,10 @@ import {
   engineFixViolations,
   loginPairIssues,
   rustStrings,
+  receiveViolations,
+  liveGroupViolations,
+  watchTermViolations,
+  staleReceiveQuotes,
 } from './copy.mjs';
 
 const REAL_TERMS = readFileSync(join(ROOT, 'design/copy/terms.json'), 'utf8');
@@ -161,12 +165,12 @@ test('깨끗한 deck은 위반 0', () => {
   const v = run(
     ko(`  'app.title': 'VOD 클립 다운로더',
   'url.label': '영상 주소',
-  'card.download': '받기',
-  'dialog.cancel.title': '‘{title}’ 받기를 취소할까요?',
-  'dialog.cancel.body': '{size}까지 받았어요. 취소하면 받다 만 파일이 지워지고 되돌릴 수 없어요.',
+  'card.download': '다운로드',
+  'dialog.cancel.title': '‘{title}’ 다운로드를 취소할까요?',
+  'dialog.cancel.body': '{size}까지 다운로드했어요. 취소하면 완료되지 않은 파일이 지워지고 되돌릴 수 없어요.',
   'action.cancel': '취소…',
   'job.status.paused': '일시정지됨',
-  'list.group.stopped': '받다 만 {n}',
+  'list.group.stopped': '완료되지 않음 {n}',
   'toast.copyFailed': '복사하지 못했어요',
   'a11y.more': '‘{title}’ 더 보기',
   'update.banner': '새 버전이 있어요: {version}',`),
@@ -240,10 +244,10 @@ test('통과 짝: 비공식·마세요·해 주세요·dialog 제목 물음표·
   'dialog.x.title': '닫을까요?',
   'action.change': '변경…',
   'url.hint': 'chzzk.naver.com/video/… 또는 …/clips/…',
-  'c.body': '새 버전 {version}에서 받아요.',
-  'd.x': '라이브 주소는 받을 수 없어요',
+  'c.body': '새 버전 {version}에서 다운로드해요.',
+  'd.x': '라이브 주소는 다운로드할 수 없어요',
   'e.x': '성인 인증이 필요해요',
-  'f.x': '처음부터 다시 받기',
+  'f.x': '처음부터 다시 다운로드',
   'g.x': '일시정지',
   'h.x': '설정 폴더 열기',
   'settings.about.checkOffline': '로그인 서버에 연결할 수 없어 확인하지 못했어요',
@@ -542,7 +546,14 @@ test('저장소: 용어집 패리티 위반은 허용 목록으로 가릴 수 �
 test('content.md §15가 적은 새 문구는 design-copy 글자 규칙을 스스로 통과한다(문서 내부 모순 감시)', () => {
   const { pairs } = parseNewCopyPairs(REAL_CONTENT);
   assert.ok(pairs.length > 40);
-  const lines = pairs.map((p) => `  ${JSON.stringify(p.key)}: ${JSON.stringify(p.value)},`);
+  // Worker 쪽 키(§15.3)는 앱 deck 규칙인 '받' 금지 밖이다(UI 개편 DC-26 ⑦: 사이트 문구는 사이트 작업이 정한다). 앱 deck으로 합성하므로 뺀다
+  const mdLines = REAL_CONTENT.split('\n');
+  const from = mdLines.findIndex((l) => l.startsWith('### 15.3 ')) + 1;
+  const to = mdLines.findIndex((l) => l.startsWith('### 15.4 ')) + 1;
+  assert.ok(from > 0 && to > from);
+  const appPairs = pairs.filter((p) => p.line < from || p.line >= to);
+  assert.ok(appPairs.length > 40);
+  const lines = appPairs.map((p) => `  ${JSON.stringify(p.key)}: ${JSON.stringify(p.value)},`);
   const v = check(mkRoot({ ...ko(lines.join('\n')), 'docs/design/system/content.md': MD_GLOSSARY_ONLY }), { checkRefs: false });
   // 값이 같은 키(DC11)는 문서의 약식 키(checkFailed.help 등)에서 생기므로 제외한다
   assert.deepEqual(v.filter((x) => !['DC10', 'DC11'].includes(x.rule)), []);
@@ -680,4 +691,75 @@ test('DC14 rustStrings: 일반·raw·이어진 문자열과 줄 번호, 주석·
 
 test('저장소: DC14 위반 0(적용 전 세 자리 — 명령줄 FINISHING_REFRESH, 로그아웃 실패 원문, 도움말 끝 문단 — 를 고친 뒤 켰다)', () => {
   assert.deepEqual(check(ROOT, { checkRefs: false }).filter((x) => x.rule === 'DC14'), []);
+});
+
+// ───── UI 개편 M20(DC-26·DC-38) ─────
+const recvTerms = {
+  receiveSense: { pattern: '받[가-힣]*', allow: [{ key: 'job.refreshing', word: '주소를 새로 받는 중' }] },
+};
+const recvDeck = (rows, kind = 'ko') => ({ kind, rel: 'ko.ts', literals: rows.map(([entryKey, v], i) => ({ line: i + 1, entryKey, v })) });
+
+test('T26.1 음성: 앱 deck의 \'받\' 활용(받기·이어받기·받는 중·받은)은 모두 잡힌다', () => {
+  const rows = [['card.download', '받기'], ['action.resume', '이어받기'], ['job.phase', '받는 중'], ['job.bytes', '{bytes} 받음']];
+  const v = receiveViolations([recvDeck(rows)], recvTerms, [], { deadAllow: false });
+  assert.equal(v.length, 4);
+  assert.ok(v.every((x) => x.rule === 'DC1'));
+});
+
+test('T26.1 양성: 허용 목록의 키 + 구절만 통과하고, 같은 구절이 다른 키에 있으면 잡힌다', () => {
+  assert.deepEqual(receiveViolations([recvDeck([['job.refreshing', '주소를 새로 받는 중']])], recvTerms), []);
+  assert.equal(receiveViolations([recvDeck([['job.other', '주소를 새로 받는 중']])], recvTerms, [], { deadAllow: false }).length, 1);
+});
+
+test('T26.1 죽은 허용: 맞는 줄이 없는 허용 항목은 deadAllow일 때만 위반이다', () => {
+  const v = receiveViolations([recvDeck([['card.download', '다운로드']])], recvTerms);
+  assert.equal(v.length, 1);
+  assert.match(v[0].msg, /죽은 허용/);
+  assert.deepEqual(receiveViolations([recvDeck([['card.download', '다운로드']])], recvTerms, [], { deadAllow: false }), []);
+});
+
+test('T26.1 범위: Worker·도움말 deck(kind가 ko·errors가 아님)은 보지 않고, Rust 알림 상수는 본다', () => {
+  assert.deepEqual(receiveViolations([recvDeck([['x', '받기']], 'worker')], recvTerms, [], { deadAllow: false }), []);
+  const rust = [{ rel: 'crates/shell/src/notify.rs', strings: [{ line: 3, v: '받기를 마쳤어요' }] }];
+  assert.equal(receiveViolations([], recvTerms, rust, { deadAllow: false }).length, 1);
+});
+
+test('개정 24 ②(M20 리뷰 D4): 문서·Worker의 옛 앱 단추 인용 [받기]·[이어받기]는 잡히고, 링크 글자와 지금 라벨은 통과한다', () => {
+  const pat = recvTerms.receiveSense.pattern;
+  // M20 전 Worker 랜딩 시작 단계 글(copy.ts steps.get.body)
+  assert.deepEqual(staleReceiveQuotes('치지직 영상 주소를 붙여넣고 화질을 고른 뒤 [받기]를 누릅니다.', pat), ['받기']);
+  assert.deepEqual(staleReceiveQuotes('끊겼으면 [이어받기]나 [모두 이어받기]를 누르세요.', pat), ['이어받기', '모두 이어받기']);
+  assert.deepEqual(staleReceiveQuotes('화질을 고른 뒤 [다운로드]를 누릅니다.', pat), []);
+  assert.deepEqual(staleReceiveQuotes('자세한 내용은 [영상 받기](/docs/download)를 보세요.', pat), []);
+});
+
+test('저장소: 문서·Worker 원천에 옛 앱 단추 인용이 없다(개정 24 ②)', () => {
+  assert.deepEqual(check(ROOT, { checkRefs: false }).filter((x) => x.rule === 'DC1' && x.msg.includes('단추 인용')), []);
+});
+
+const entryDeck = (rows) => ({ rel: 'ko.ts', entries: rows.map(([key, value], i) => ({ key, value, line: i + 1 })) });
+
+test('T26.2: 생방송 키에 \'다운로드\'가 있으면 잡히고, 묶음에 \'녹화\'가 하나도 없어도 잡힌다', () => {
+  assert.deepEqual(liveGroupViolations(entryDeck([['card.live.start', '녹화하기'], ['job.live.stopping', '녹화를 마치는 중']])), []);
+  assert.equal(liveGroupViolations(entryDeck([['card.live.start', '다운로드'], ['job.live.stopping', '녹화를 마치는 중']])).length, 1);
+  assert.equal(liveGroupViolations(entryDeck([['card.live.start', '시작'], ['dialog.cancel.live.title', '취소할까요?']])).length, 1);
+  // 생방송 묶음 밖의 키는 보지 않는다
+  assert.deepEqual(liveGroupViolations(entryDeck([['card.download', '다운로드']])), []);
+  // 접두사 밖의 생방송 전용 키(LIVE_KEYS)도 본다. VOD와 함께 말하는 본문은 보지 않는다
+  assert.equal(liveGroupViolations(entryDeck([['a11y.cancelLive', '‘{title}’ 다운로드 취소'], ['job.live.stopping', '녹화를 마치는 중']])).length, 1);
+  assert.equal(liveGroupViolations(entryDeck([['dialog.closeLive.allBody', '다운로드 중인 방송이 있어요.'], ['job.live.stopping', '녹화를 마치는 중']])).length, 1);
+  assert.deepEqual(liveGroupViolations(entryDeck([['dialog.closeLive.body', '다운로드 중이거나 녹화 중인 영상이 있어요.']])), []);
+});
+
+test('T38.2: watch.*에 \'프리뷰\'·\'재생\'·붙여 쓴 \'미리보기\'가 있으면 잡힌다', () => {
+  assert.deepEqual(watchTermViolations(entryDeck([['watch.toggle', '미리 보기'], ['watch.start.label', '영상 보기']])), []);
+  for (const bad of ['프리뷰', '재생', '미리보기']) {
+    assert.equal(watchTermViolations(entryDeck([['watch.toggle', bad]])).length, 1, bad);
+  }
+  assert.deepEqual(watchTermViolations(entryDeck([['job.open', '재생']])), []);
+});
+
+test('저장소: M20 규칙(받 금지·생방송 묶음·미리 보기 키) 위반 0', () => {
+  const v = check(ROOT).filter((x) => /받' 금지|죽은 허용|생방송 키|미리 보기 키/.test(x.msg ?? ''));
+  assert.deepEqual(v, []);
 });

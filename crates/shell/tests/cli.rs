@@ -51,7 +51,10 @@ async fn t_g1_other_channels_video_is_rejected() {
     let out = out_dir(&t);
     let r = run(&app, &["download", &url(), "--out", &out], t.path()).await;
     assert_eq!(r.code, exit::REJECTED, "{r:?}");
-    assert!(r.err.contains("내 채널의 영상만 받을 수 있어요"), "{r:?}");
+    assert!(
+        r.err.contains("내 채널의 영상만 다운로드할 수 있어요"),
+        "{r:?}"
+    );
     assert!(r.out.is_empty(), "{r:?}");
     assert!(app.manager.list().is_empty());
     assert!(job_statuses(t.path()).is_empty());
@@ -629,7 +632,10 @@ async fn resuming_a_paused_job_is_judged_again() {
     let app = open_cli(t.path(), &api, Some(&worker));
     let r = run(&app, &args, t.path()).await;
     assert_eq!(r.code, exit::REJECTED, "{r:?}");
-    assert!(r.err.contains("내 채널의 영상만 받을 수 있어요"), "{r:?}");
+    assert!(
+        r.err.contains("내 채널의 영상만 다운로드할 수 있어요"),
+        "{r:?}"
+    );
     assert!(r.out.is_empty(), "{r:?}");
     assert_eq!(job_statuses(t.path()), vec!["paused"]);
     assert_eq!(raw.accepted.load(Ordering::SeqCst), 1, "새 연결을 열었다");

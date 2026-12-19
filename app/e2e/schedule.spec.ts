@@ -17,7 +17,7 @@ const r = resolved();
 const ASK = '/e2e/외장 디스크/다른 폴더';
 
 const card = (p: Page) => p.getByRole('region', { name: r.meta.title });
-const downloadBtn = (p: Page) => card(p).getByRole('button', { name: t('card.download') });
+const downloadBtn = (p: Page) => card(p).getByRole('button', { name: t('card.download'), exact: true });
 const group = (p: Page) => p.getByRole('group', { name: t('schedule.group') });
 /** 행 이름의 상태 낱말이 예약됨(job.scheduled의 {time} 앞 글자) */
 const SCHEDULED_TEXT = t('job.scheduled', { time: '' }).trim();

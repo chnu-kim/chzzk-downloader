@@ -597,8 +597,19 @@ describe('AuthGate 화면', () => {
     await screen.findByText(t('auth.runningNote', { n: 2 }));
     unmount();
     jobList = [job(2, { status: 'interrupted' }), job(3, { status: 'interrupted' })];
-    render(App);
+    const second = render(App);
     await screen.findByText(t('banner.resumeNeedsLogin', { n: 2 }));
+    second.unmount();
+    // 끊긴 녹화는 이어서 다운로드하지 않으므로 세지 않는다(B1과 같은 집합, M20 리뷰 D3)
+    jobList = [job(2, { status: 'interrupted' }), job(5, { status: 'interrupted', kind: 'live', playbackKind: 'live', partialBytes: 1000 })];
+    const third = render(App);
+    await screen.findByText(t('banner.resumeNeedsLogin', { n: 1 }));
+    third.unmount();
+    // 끊긴 녹화만 있으면 안내가 없다
+    jobList = [job(5, { status: 'interrupted', kind: 'live', playbackKind: 'live', partialBytes: 1000 })];
+    render(App);
+    await screen.findByRole('button', { name: t('auth.login') });
+    expect(screen.queryByText(/로그인하면 이어서 다운로드할 수 있는 영상이/)).toBeNull();
   });
 });
 

@@ -242,6 +242,10 @@ export const ko = {
   'job.status.waitingNetwork': '연결 대기 중 · {elapsed} · {received} 다운로드됨',
   'job.waitingNetwork.body': '인터넷이 돌아오면 이어서 다운로드해요.',
   'job.recovered.body': '연결이 돌아와서 이어서 다운로드하고 있어요.',
+  // 같은 세 줄의 녹화 갈래(생방송도 연결 대기에 든다, core download/live.rs). 문구표 §0 '{bytes} 받음 → 녹화 행은 녹화됨'·DC-26 ②
+  'job.live.status.waitingNetwork': '연결 대기 중 · {elapsed} · {received} 녹화됨',
+  'job.live.waitingNetwork.body': '인터넷이 돌아오면 이어서 녹화해요.',
+  'job.live.recovered.body': '연결이 돌아와서 이어서 녹화하고 있어요.',
   'job.stale.body': '{days}일 전에 멈췄어요. 디스크에 {size} 남아 있어요.',
   'job.pausing': '일시정지하는 중',
   'job.phase.recording': '녹화 중',

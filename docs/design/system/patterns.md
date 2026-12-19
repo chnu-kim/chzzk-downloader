@@ -253,7 +253,7 @@
 | 받는 중(빠른 다시보기) | `active` | 있음 | `job.runningSegmented`(… · 조각 {done}/{total} · …) | — | 같음 |
 | 준비 중(`resolving`) | `value: null` | 숨김 | `job.status.resolving`(준비 중) | — | [취소] [⋯] |
 | 주소 재취득(`reresolving`) | `active`(확정, DC-19) | 유지 | `job.phase.reresolving`(주소를 새로 받는 중 · {received} / {total}) | — | [일시정지] [취소] [⋯] |
-| 연결 대기(`waitingNetwork`) | `active`(확정, DC-19) | 유지 | `job.status.waitingNetwork`(연결 대기 중 · {elapsed} · {received} 받음, `{elapsed}`는 `formatElapsed`가 `2분째`처럼 `째`까지 만든다) | `job.waitingNetwork.body` | [일시정지] [취소] [⋯] |
+| 연결 대기(`waitingNetwork`) | `active`(확정, DC-19) | 유지 | `job.status.waitingNetwork`(연결 대기 중 · {elapsed} · {received} 다운로드됨, 녹화 행은 `job.live.status.waitingNetwork` … 녹화됨, `{elapsed}`는 `formatElapsed`가 `2분째`처럼 `째`까지 만든다) | `job.waitingNetwork.body`(녹화 행 `job.live.waitingNetwork.body`) | [일시정지] [취소] [⋯] |
 | 이어받은 직후 `RECOVERY_NOTICE_MS` | `active` | 있음 | 끝에 `job.resumedFrom`(· {size}부터 이어받음) | — | 같음 |
 | 회복 직후(1분 넘긴 단절) | `active` | 있음 | 그대로 | `job.recovered.body` | 같음 |
 | 마무리 중(`finalizing`) | 마지막 값 유지 | 마지막 값 | `job.status.finalizing`(마무리 중) | — | [⋯] |

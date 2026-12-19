@@ -896,6 +896,34 @@ export const EXTRA_SCENES: VScene[] = [
     ready: (p) => p.getByRole('article', { name: /멈춘 녹화/ }),
   },
   {
+    // M20 리뷰 D2: 녹화 행의 연결 대기 상태 줄·본문은 녹화 갈래(VOD 행과 나란히, 낱말만 다르다)
+    id: '목록(연결 대기: 녹화 행·VOD 행)',
+    slug: 'x-jobs-live-waiting',
+    ref: 'DC-26 ②·D40',
+    scenario: () => ({
+      auth: SIGNED_IN,
+      jobs: [
+        liveJob(1, { title: '연결 대기 녹화', status: 'running', progress: liveProg({ phase: 'waitingNetwork' }) }),
+        job(2, { title: '연결 대기 영상', status: 'running', progress: prog({ phase: 'waitingNetwork' }) }),
+      ],
+    }),
+    ready: (p) => p.getByRole('article', { name: /연결 대기 영상/ }),
+  },
+  {
+    // M20 리뷰 D1: 녹화한 부분이 남은 실패 녹화 행 본문 끝 문장은 '녹화한 부분은 그대로 있어요.'
+    id: '목록(녹화한 부분이 남은 실패 녹화)',
+    slug: 'x-jobs-live-failed-kept',
+    ref: 'DC-26 ②④',
+    scenario: () => ({
+      auth: SIGNED_IN,
+      jobs: [
+        liveJob(1, { title: '막힌 녹화', status: 'failed', partialBytes: 1_288_490_189, finishedAt: 1_767_322_000, error: appError('authRequired', { stage: 'download', resumable: true }) }),
+        liveJob(2, { title: '연결 끊긴 녹화', status: 'failed', partialBytes: 1_288_490_189, finishedAt: 1_767_322_001, error: appError('network', { stage: 'download', resumable: true }) }),
+      ],
+    }),
+    ready: (p) => p.getByRole('article', { name: /연결 끊긴 녹화/ }),
+  },
+  {
     id: '목록(끝난 녹화 4갈래)',
     slug: 'x-jobs-live-ended',
     ref: 'DC-52 T52.3',

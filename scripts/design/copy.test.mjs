@@ -29,6 +29,7 @@ import {
   receiveViolations,
   liveGroupViolations,
   watchTermViolations,
+  staleReceiveQuotes,
 } from './copy.mjs';
 
 const REAL_TERMS = readFileSync(join(ROOT, 'design/copy/terms.json'), 'utf8');
@@ -697,6 +698,19 @@ test('T26.1 범위: Worker·도움말 deck(kind가 ko·errors가 아님)은 보�
   assert.equal(receiveViolations([], recvTerms, rust, { deadAllow: false }).length, 1);
 });
 
+test('개정 24 ②(M20 리뷰 D4): 문서·Worker의 옛 앱 단추 인용 [받기]·[이어받기]는 잡히고, 링크 글자와 지금 라벨은 통과한다', () => {
+  const pat = recvTerms.receiveSense.pattern;
+  // M20 전 Worker 랜딩 시작 단계 글(copy.ts steps.get.body)
+  assert.deepEqual(staleReceiveQuotes('치지직 영상 주소를 붙여넣고 화질을 고른 뒤 [받기]를 누릅니다.', pat), ['받기']);
+  assert.deepEqual(staleReceiveQuotes('끊겼으면 [이어받기]나 [모두 이어받기]를 누르세요.', pat), ['이어받기', '모두 이어받기']);
+  assert.deepEqual(staleReceiveQuotes('화질을 고른 뒤 [다운로드]를 누릅니다.', pat), []);
+  assert.deepEqual(staleReceiveQuotes('자세한 내용은 [영상 받기](/docs/download)를 보세요.', pat), []);
+});
+
+test('저장소: 문서·Worker 원천에 옛 앱 단추 인용이 없다(개정 24 ②)', () => {
+  assert.deepEqual(check(ROOT, { checkRefs: false }).filter((x) => x.rule === 'DC1' && x.msg.includes('단추 인용')), []);
+});
+
 const entryDeck = (rows) => ({ rel: 'ko.ts', entries: rows.map(([key, value], i) => ({ key, value, line: i + 1 })) });
 
 test('T26.2: 생방송 키에 \'다운로드\'가 있으면 잡히고, 묶음에 \'녹화\'가 하나도 없어도 잡힌다', () => {
@@ -705,6 +719,10 @@ test('T26.2: 생방송 키에 \'다운로드\'가 있으면 잡히고, 묶음에
   assert.equal(liveGroupViolations(entryDeck([['card.live.start', '시작'], ['dialog.cancel.live.title', '취소할까요?']])).length, 1);
   // 생방송 묶음 밖의 키는 보지 않는다
   assert.deepEqual(liveGroupViolations(entryDeck([['card.download', '다운로드']])), []);
+  // 접두사 밖의 생방송 전용 키(LIVE_KEYS)도 본다. VOD와 함께 말하는 본문은 보지 않는다
+  assert.equal(liveGroupViolations(entryDeck([['a11y.cancelLive', '‘{title}’ 다운로드 취소'], ['job.live.stopping', '녹화를 마치는 중']])).length, 1);
+  assert.equal(liveGroupViolations(entryDeck([['dialog.closeLive.allBody', '다운로드 중인 방송이 있어요.'], ['job.live.stopping', '녹화를 마치는 중']])).length, 1);
+  assert.deepEqual(liveGroupViolations(entryDeck([['dialog.closeLive.body', '다운로드 중이거나 녹화 중인 영상이 있어요.']])), []);
 });
 
 test('T38.2: watch.*에 \'프리뷰\'·\'재생\'·붙여 쓴 \'미리보기\'가 있으면 잡힌다', () => {

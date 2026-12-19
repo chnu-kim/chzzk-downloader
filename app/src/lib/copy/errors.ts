@@ -200,6 +200,8 @@ const RATE_LIMIT_RETRY_MINS = 1;
 
 /** 받다 만 파일이 남은 실패: 현우의 첫 질문에 답한다(content §9.2-5) */
 const PART_KEPT = '다운로드한 부분은 그대로 있어요.';
+/** 같은 문장의 녹화 갈래(마치지 않은 생방송 녹화가 남은 실패, `ErrorContext.keptRecording`). content.md §4 `.part` 행 "녹화는 녹화한 부분" */
+const PART_KEPT_RECORDING = '녹화한 부분은 그대로 있어요.';
 
 /** 같은 요청이 끝내 실패하는 4xx가 아니면 코어가 `.part`를 남긴다(`Error::is_resumable`의 `HttpStatus`) */
 function httpKeepsPart(status: number): boolean {
@@ -266,9 +268,10 @@ export function errorCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
   const kept = ctx.place === 'job' && !!ctx.keptRecording;
   // 녹화에는 [이어서 다운로드]가 없다: 같은 명령(resume)을 [녹화 마치기]로 부른다(DC-26 ④)
   const d = kept ? { ...c, actions: c.actions.filter((a) => a !== 'restartFresh').map((a) => (a === 'resume' ? 'finishRecording' : a)) } : c;
-  if (kept && !d.body.includes(PART_KEPT) && !/지웠|지우고/.test(d.body)) {
-    return { ...d, body: withKept(d.body) };
-  }
+  if (!kept) return d;
+  // 녹화 행의 양은 '녹화한 부분'이다(content.md §4 `.part` 행, DC-26 ②): withPart가 붙인 VOD 문장도 바꾼다
+  if (d.body.includes(PART_KEPT)) return { ...d, body: d.body.replace(PART_KEPT, PART_KEPT_RECORDING) };
+  if (!/지웠|지우고/.test(d.body)) return { ...d, body: `${d.body} ${PART_KEPT_RECORDING}` };
   return d;
 }
 

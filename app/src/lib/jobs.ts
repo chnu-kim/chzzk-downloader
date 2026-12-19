@@ -404,7 +404,7 @@ export function statusParts(job: JobDto, p: ProgressDto | null | undefined, ctx:
         const now = ctx.now ?? Date.now();
         const since = ctx.waitingSince ?? now;
         return [
-          t('job.status.waitingNetwork', {
+          t(job.playbackKind === 'live' ? 'job.live.status.waitingNetwork' : 'job.status.waitingNetwork', {
             elapsed: formatElapsed(Math.max(0, (now - since) / 1000)),
             received: formatFileSize(p.bytes, base),
           }),
@@ -537,10 +537,12 @@ export interface BodyContext {
  * 실패 작업의 본문은 오류 표가 맡으므로 여기서는 멈춘 지 30일 줄만 더한다(호출부가 오류 본문 아래에 둔다).
  */
 export function bodyLine(job: JobDto, p: ProgressDto | null | undefined, ctx: BodyContext = {}): string | null {
-  if (isWaitingNetwork(job, p)) return t('job.waitingNetwork.body');
+  // 녹화 행은 같은 줄의 녹화 갈래다(DC-26 ②: 생방송은 처음부터 끝까지 '녹화')
+  const live = job.playbackKind === 'live';
+  if (isWaitingNetwork(job, p)) return t(live ? 'job.live.waitingNetwork.body' : 'job.waitingNetwork.body');
   // 녹화 중 '놓친 조각 N'(N ≥ 1, 상태 줄)의 풀이(UI 개편 DC-19 ⑦, C-19-1). 연결 대기 다음·회복 직후 앞(DC-56). 상태 줄 조각과 같은 조건이다
   if (liveGapsShown(job, p)) return t('job.live.gaps.help');
-  if (job.status === 'running' && ctx.recovered) return t('job.recovered.body');
+  if (job.status === 'running' && ctx.recovered) return t(live ? 'job.live.recovered.body' : 'job.recovered.body');
   const days = staleDays(job, ctx.now);
   if (days != null) {
     return t('job.stale.body', {

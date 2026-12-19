@@ -1571,6 +1571,26 @@ export function installHelpers2(): void {
       n++;
       const icons = [...el.children].filter((c) => c.matches('svg.icon, .icon') && shown(c));
       if (icons.length !== 1) out.findings.push({ check: 'notice', kind: 'icon-missing', sc: '1.4.1', selector: sel(el), name: name(el), value: `톤 아이콘 ${icons.length}개(정확히 1개여야 한다)` });
+      // actions-end  배너의 동작 줄(.notice-actions)이 감겼을 때 어느 줄의 마지막 항목 오른끝이 동작 줄 안쪽 오른끝에서 떨어졌다
+      //              (components.md §2.12 "동작 버튼은 오른쪽"). 아주 크게 320에서 [✕]가 다음 줄 왼쪽에 홀로 떨어졌다(M20 캡처 리뷰 F1)
+      const acts = el.matches('.notice-banner') ? [...el.children].find((c) => c.matches('.notice-actions')) : undefined;
+      if (acts && shown(acts)) {
+        const items = [...acts.children].filter((c) => shown(c) && c.getBoundingClientRect().width > 0);
+        const ar = acts.getBoundingClientRect();
+        const end = ar.right - parseFloat(getComputedStyle(acts).paddingRight || '0');
+        const lines: DOMRect[][] = [];
+        for (const r of items.map((c) => c.getBoundingClientRect())) {
+          const line = lines.find((l) => Math.min(l[0].bottom, r.bottom) - Math.max(l[0].top, r.top) > Math.min(l[0].height, r.height) / 2);
+          if (line) line.push(r);
+          else lines.push([r]);
+        }
+        if (lines.length > 1) {
+          for (const [i, l] of lines.entries()) {
+            const right = Math.max(...l.map((r) => r.right));
+            if (end - right > 1.5) out.findings.push({ check: 'notice', kind: 'actions-end', sc: '1.3.2', selector: sel(acts), name: name(el), value: `감긴 동작 줄 ${i + 1}/${lines.length}의 오른끝 ${Math.round(right)}이 줄 끝 ${Math.round(end)}에서 ${Math.round(end - right)}px 떨어짐` });
+          }
+        }
+      }
     }
     out.examined.notice = n;
   };

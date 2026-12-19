@@ -138,7 +138,11 @@ export class JobsStore {
   groups = $derived(groupJobs([...this.state.jobs.values()].filter((j) => !this.hidden.has(j.id)), this.queueOrder));
   /** 화면에 그려진 순서(숨긴 항목과 접힌 완료 항목은 없다). 키보드 이동·포커스 복귀의 기준 */
   order = $derived(visibleOrder(this.groups, this.finishedOpen));
-  interruptedCount = $derived([...this.state.jobs.values()].filter((j) => j.status === 'interrupted').length);
+  /**
+   * 로그인 화면 안내(`banner.resumeNeedsLogin` "로그인하면 이어서 다운로드할 수 있는 영상이 {n}개")의 수. B1(`resumableIds`)과 같이
+   * 생방송을 뺀다: 끊긴 녹화는 이어서 다운로드하지 않는다(DC-26 ④, M20 리뷰 D3). 채널 대조는 로그인 전이라 할 수 없다
+   */
+  interruptedCount = $derived([...this.state.jobs.values()].filter((j) => j.status === 'interrupted' && j.playbackKind !== 'live').length);
   /** B1이 이어받을 수 있는 중단 작업 id(다른 채널·채널 모르는 작업은 뺀다, A5) */
   resumableIds = $derived(resumableInterrupted(this.state.jobs.values(), auth.status));
   resumableCount = $derived(this.resumableIds.length);

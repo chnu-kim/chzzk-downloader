@@ -81,7 +81,7 @@ describe('D1 창 닫기 확인', () => {
     // loading 버튼은 disabled가 아니라 aria-busy + aria-disabled다(포커스는 남는다)
     await waitFor(() => expect(close).toHaveAttribute('aria-busy', 'true'));
     expect(close).toHaveAttribute('aria-disabled', 'true');
-    // 종료 중에는 [다운로드 계속]를 눌러도 닫히지 않는다(되돌릴 수 없는데 닫히는 척하지 않게)
+    // 종료 중에는 [다운로드 계속]을 눌러도 닫히지 않는다(되돌릴 수 없는데 닫히는 척하지 않게)
     await user.click(within(d).getByRole('button', { name: t('dialog.cancel.keepRunning') }));
     expect(screen.getByRole('alertdialog')).toBeInTheDocument();
     await user.click(close);

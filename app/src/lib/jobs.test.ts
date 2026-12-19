@@ -7,6 +7,8 @@ import { applyEvent, fromSnapshot } from './stores/jobs.apply';
 import { t } from './copy/ko';
 import { rangeChip } from './receive';
 import { ERROR_CODES, errorCopy, type ErrorContext } from './copy/errors';
+import { formatFileSize } from './format/bytes';
+import { formatElapsed } from './format/duration';
 import { COMPLETED_FOLD_AT, RECOVERY_SILENT_MS, STALE_DAYS } from './timing';
 import { err, hlsProg, job, liveProg, prog, signedInAs } from '../test/jobFixtures';
 import {
@@ -1187,7 +1189,9 @@ describe('생방송 녹화(ADR-0025): 막대·남은 시간 없이 글자만', (
     const b = jobButtons(authed, null);
     expect(b.primary).toEqual(['finishRecording']);
     expect(b.menu).not.toContain('restartFresh');
-    expect(failedCopy(authed, false)?.body).toContain('다운로드한 부분은 그대로 있어요');
+    // 녹화 행의 양은 '녹화한 부분'이다(M20 리뷰 D1, content.md §4 .part 행, DC-26 ②)
+    expect(failedCopy(authed, false)?.body).toContain('녹화한 부분은 그대로 있어요');
+    expect(failedCopy(authed, false)?.body).not.toContain('다운로드');
     // 받은 것이 없는 생방송과 VOD는 그대로다
     const none = live({ status: 'failed', progress: null, error: err('authRequired', { stage: 'download' }) });
     expect(jobButtons(none, null).primary).toEqual(['restartFresh']);
@@ -1217,7 +1221,8 @@ describe('생방송 녹화(ADR-0025): 막대·남은 시간 없이 글자만', (
       expect(b.primary.filter((a) => a === 'finishRecording'), name).toHaveLength(1);
       expect([...b.primary, ...b.menu], name).not.toContain('resume');
       expect([...b.primary, ...b.menu], name).not.toContain('restartFresh');
-      expect(failedCopy(j, false)?.body, name).toContain('다운로드한 부분은 그대로 있어요');
+      expect(failedCopy(j, false)?.body, name).toContain('녹화한 부분은 그대로 있어요');
+      expect(failedCopy(j, false)?.body, name).not.toContain('다운로드한 부분');
     }
     // 오류가 고른 다른 동작은 뒤에 남는다
     const changed = live({ status: 'failed', partialBytes: 1000, progress: null, error: err('playbackChanged') });
@@ -1225,10 +1230,26 @@ describe('생방송 녹화(ADR-0025): 막대·남은 시간 없이 글자만', (
     // init만 든 녹화(셸이 partialBytes를 주지 않는다)와 VOD는 그대로다
     const initOnly = live({ status: 'failed', partialBytes: null, progress: null, error: err('unsupported') });
     expect(jobButtons(initOnly, null).primary).not.toContain('finishRecording');
+    expect(failedCopy(initOnly, false)?.body).not.toContain('녹화한 부분은 그대로 있어요');
     expect(failedCopy(initOnly, false)?.body).not.toContain('다운로드한 부분은 그대로 있어요');
     const vod = job(2, { status: 'failed', partialBytes: 1000, error: err('unsupported') });
     expect(jobButtons(vod, null).primary).not.toContain('resume');
     expect(failedCopy(vod, false)?.body).not.toContain('다운로드한 부분은 그대로 있어요');
+  });
+
+  it('마치지 않은 녹화의 실패 본문은 모든 오류 코드에서 다운로드한 부분 대신 녹화한 부분이다(M20 리뷰 D1)', () => {
+    for (const code of ERROR_CODES) {
+      for (const stage of ['resolve', 'download'] as const) {
+        const body = failedCopy(live({ status: 'failed', partialBytes: 1000, progress: null, error: err(code, { stage }) }), false)?.body ?? '';
+        expect(body, `${code} ${stage}`).not.toContain('다운로드한 부분');
+        expect(body.split('녹화한 부분은 그대로 있어요').length, `${code} ${stage}`).toBeLessThanOrEqual(2);
+      }
+    }
+    // withPart가 VOD 문장을 붙이는 코드(연결 끊김)에서도 한 번만, 녹화 갈래로
+    const net = failedCopy(live({ status: 'failed', partialBytes: 1000, progress: null, error: err('network', { stage: 'download' }) }), false)?.body ?? '';
+    expect(net.split('녹화한 부분은 그대로 있어요').length).toBe(2);
+    // VOD는 그대로 '다운로드한 부분'
+    expect(failedCopy(job(2, { status: 'failed', partialBytes: 1000, error: err('network', { stage: 'download' }) }), false)?.body).toContain('다운로드한 부분은 그대로 있어요');
   });
 
   it('마치지 않은 녹화의 실패 행은 모든 오류 코드에서 [녹화 마치기]가 먼저이고 버튼은 셋 이하다', () => {
@@ -1560,11 +1581,27 @@ describe('UI 개편 DC-19 ⑦ T19.3: 녹화 행 놓친 조각 풀이(본문 줄)
   });
   it('우선순위: 연결 대기 다음, 회복 직후 앞', () => {
     const [w, pw] = live({ liveGaps: 2, phase: 'waitingNetwork' });
-    expect(bodyLine(w, pw)).toBe(t('job.waitingNetwork.body'));
+    expect(bodyLine(w, pw)).toBe(t('job.live.waitingNetwork.body'));
     const [r, pr] = live({ liveGaps: 2 });
     expect(bodyLine(r, pr, { recovered: true })).toBe(t('job.live.gaps.help'));
     const [r0, pr0] = live({ liveGaps: 0 });
-    expect(bodyLine(r0, pr0, { recovered: true })).toBe(t('job.recovered.body'));
+    expect(bodyLine(r0, pr0, { recovered: true })).toBe(t('job.live.recovered.body'));
+  });
+  // M20 리뷰 D2: 녹화 행의 연결 대기 상태 줄·본문·회복 줄에 '다운로드'가 없다(DC-26 ②, 문구표 §0 '녹화 행은 녹화됨')
+  it('연결 대기·회복 줄은 녹화 갈래, VOD 행은 그대로', () => {
+    const [w, pw] = live({ phase: 'waitingNetwork', bytes: 3_390_000_000 });
+    const st = statusParts(w, pw, { now: 42_000, waitingSince: 0 });
+    expect(st).toEqual([t('job.live.status.waitingNetwork', { elapsed: formatElapsed(42), received: formatFileSize(3_390_000_000, 1000) })]);
+    const lines = [...st, bodyLine(w, pw), bodyLine(...live(), { recovered: true })];
+    for (const l of lines) {
+      expect(l).toContain('녹화');
+      expect(l).not.toContain('다운로드');
+    }
+    const vp = prog({ phase: 'waitingNetwork' });
+    const vod = job(2, { status: 'running', progress: vp });
+    expect(statusParts(vod, vp, { now: 42_000, waitingSince: 0 })[0]).toContain('다운로드됨');
+    expect(bodyLine(vod, vp)).toBe(t('job.waitingNetwork.body'));
+    expect(bodyLine(vod, prog(), { recovered: true })).toBe(t('job.recovered.body'));
   });
 });
 

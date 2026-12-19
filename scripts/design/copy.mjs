@@ -797,6 +797,12 @@ export function toastTargetIssues(key, val) {
   return out;
 }
 
+/** 글자 안의 단추 인용 [ ] 가운데 내려받기 뜻 '받'이 든 라벨(마크다운 링크 글자 [..](..)는 뺀다) */
+export function staleReceiveQuotes(val, pattern) {
+  const recv = new RegExp(pattern, 'u');
+  return [...val.matchAll(/\[([^\]\[]+)\](?!\()/g)].map((b) => b[1]).filter((label) => recv.test(label));
+}
+
 function literalViolations(deck, lit, ctx) {
   const out = [];
   const val = lit.v;
@@ -870,6 +876,13 @@ function literalViolations(deck, lit, ctx) {
       if (!label.endsWith('…') && ctx.appValues.has(`${label}…`) && !ctx.appValues.has(label)) {
         out.push({ rule: 'DC5', file: deck.rel, line: lit.line, text: val, msg: `DC5 앱 버튼은 말줄임까지 앱 글자 그대로 인용한다: [${label}] → [${label}…]` });
       }
+    }
+  }
+  // 문서·Worker 원천의 앱 단추 인용 [ ]은 앱과 함께 바꾼다(decisions 개정 24 ②): 앱 deck에는 내려받기 뜻 '받' 라벨이 없으므로
+  // [ ] 안의 '받' 활용은 옛 라벨([받기]·[이어받기])을 남긴 인용이다. 마크다운 링크 글자([영상 받기](/docs/…))는 단추 인용이 아니다(M20 리뷰 D4)
+  if ((deck.help || deck.kind === 'worker') && ctx.terms.receiveSense) {
+    for (const label of staleReceiveQuotes(val, ctx.terms.receiveSense.pattern)) {
+      out.push({ rule: 'DC1', file: deck.rel, line: lit.line, text: val, msg: `DC1 앱 단추 인용은 지금 앱 라벨로 쓴다(decisions 개정 24 ②, UI 개편 DC-26 ①): [${label}]` });
     }
   }
   // 문서가 ‘이름’ 페이지·화면·창으로 부르는 이름은 웹·앱 deck의 실제 글자이거나 다른 프로그램의 창 이름(FOREIGN_SCREENS)이다
@@ -999,6 +1012,8 @@ function keyViolations(deck, ctx) {
 
 /** 생방송만 다루는 키 묶음(UI 개편 DC-26 ②, T26.2): 다운로드 낱말 0, 묶음 전체에 '녹화' ≥ 1(decisions 개정 24 ⑤) */
 export const LIVE_KEY_PREFIXES = ['card.live.', 'job.live.', 'dialog.stopLive.', 'dialog.cancel.live.'];
+/** 묶음 접두사 밖이지만 생방송만 다루는 키(M20 리뷰 nit: 녹화 취소 접근 이름, 녹화만 있을 때의 닫기·업데이트 확인). VOD와 함께 말하는 본문(`dialog.closeLive.body`·`dialog.updateLive.body`)은 뺀다 */
+export const LIVE_KEYS = ['a11y.cancelLive', 'dialog.closeLive.title', 'dialog.closeLive.allBody', 'dialog.closeLive.confirm', 'dialog.updateLive.allBody'];
 /** Rust 알림 상수 원천(DC-26 ⑦ 범위, T26.1): OS 알림 제목·전원 사유 */
 export const RUST_NOTIFY_FILES = ['crates/shell/src/notify.rs'];
 
@@ -1042,7 +1057,7 @@ export function receiveViolations(decks, terms, rustFiles = [], { deadAllow = tr
 /** DC-26 ② T26.2: 생방송 키 묶음에 '다운로드' 0, 묶음 전체에 '녹화' ≥ 1 */
 export function liveGroupViolations(deck) {
   const out = [];
-  const es = deck.entries.filter((e) => !e.synthetic && LIVE_KEY_PREFIXES.some((p) => e.key.startsWith(p)));
+  const es = deck.entries.filter((e) => !e.synthetic && (LIVE_KEY_PREFIXES.some((p) => e.key.startsWith(p)) || LIVE_KEYS.includes(e.key)));
   for (const e of es) {
     if (e.value.includes('다운로드')) out.push({ rule: 'DC12', file: deck.rel, line: e.line, text: e.key, msg: `DC12 생방송 키에 '다운로드'를 쓰지 않는다(UI 개편 DC-26 ②, '녹화'): ${e.key}` });
   }

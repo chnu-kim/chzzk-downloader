@@ -2,7 +2,7 @@
 // 가짜 백엔드는 시간을 쓰지 않으므로 녹화 진행은 테스트가 window.__e2e로 일으킨다. 화면 글자는 e2e/copy.ts에서 가져온다.
 import { liveResolved } from '../src/test/fixtures';
 import { err, job } from '../src/test/jobFixtures';
-import { errorCopy, t, tRegex } from './copy';
+import { errorCopy, formatFileSize, RECOVERY_NOTICE_MS, RECOVERY_SILENT_MS, t, tRegex } from './copy';
 import { expect, test } from './fixtures';
 import { jobRowName } from '../src/test/jobRow';
 
@@ -183,6 +183,25 @@ test('T26.10: 녹화한 부분 없이 끊긴 녹화는 [다시 녹화]이고 본
   await item.getByRole('button', { name: t('action.recordAgain') }).click();
   await expect(page.getByLabel(t('url.label'))).toHaveValue(r.url);
   expect(await app.cmds()).not.toContain('resume_job');
+});
+
+test('M20 리뷰 D2: 녹화 행의 연결 대기·회복 줄은 녹화 낱말이고 다운로드가 없다(DC-26 ②)', async ({ app }) => {
+  const { page } = app;
+  await page.clock.install({ time: new Date('2026-03-01T00:00:00+09:00') });
+  await app.open({ jobs: [job(1, { title: '끊기는 녹화', kind: 'live', playbackKind: 'live', status: 'running' })] });
+  const item = page.getByRole('article', { name: jobRowName('끊기는 녹화') });
+  await app.ctl((c, gb) => c.liveProgress(1, 3 * gb, 3725), GB);
+  await app.ctl((c, gb) => c.progress(1, 3 * gb, 0, 'waitingNetwork'), GB);
+  await expect(item.getByText(t('job.live.waitingNetwork.body'))).toBeVisible();
+  await expect(item).toContainText(`연결 대기 중 · 1분째 · ${formatFileSize(3 * GB, 1000)} 녹화됨`);
+  await expect(item).not.toContainText('다운로드');
+  // 1분 넘겨 풀리면 회복 줄도 녹화 갈래
+  await page.clock.runFor(RECOVERY_SILENT_MS + 5000);
+  await app.ctl((c, gb) => c.liveProgress(1, 3 * gb, 3790), GB);
+  await expect(item.getByText(t('job.live.recovered.body'))).toBeVisible();
+  await expect(item).not.toContainText('다운로드');
+  await page.clock.runFor(RECOVERY_NOTICE_MS + 100);
+  await expect(item.getByText(t('job.live.recovered.body'))).toHaveCount(0);
 });
 
 test('녹화 중인 작업을 취소하면 녹화한 부분이 지워진다고 묻는다', async ({ app }) => {

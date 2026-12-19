@@ -1245,11 +1245,36 @@ describe('생방송 녹화(ADR-0025): 막대·남은 시간 없이 글자만', (
         expect(body.split('녹화한 부분은 그대로 있어요').length, `${code} ${stage}`).toBeLessThanOrEqual(2);
       }
     }
-    // withPart가 VOD 문장을 붙이는 코드(연결 끊김)에서도 한 번만, 녹화 갈래로
+    // withPart가 VOD 문장을 붙이는 코드(연결 끊김): 다시 시도 문장과 함께 빠지고 [녹화 마치기] 문장 하나가 녹화한 부분을 말한다(검증 v3 copy-2)
     const net = failedCopy(live({ status: 'failed', partialBytes: 1000, progress: null, error: err('network', { stage: 'download' }) }), false)?.body ?? '';
-    expect(net.split('녹화한 부분은 그대로 있어요').length).toBe(2);
+    expect(net).toBe('녹화 마치기를 누르면 녹화한 부분까지 저장해요.');
     // VOD는 그대로 '다운로드한 부분'
     expect(failedCopy(job(2, { status: 'failed', partialBytes: 1000, error: err('network', { stage: 'download' }) }), false)?.body).toContain('다운로드한 부분은 그대로 있어요');
+  });
+
+  it('마치지 않은 녹화의 실패 본문은 행에 없는 [다시 시도]·[이어서 다운로드]를 시키지 않는다(검증 v3 copy-2)', () => {
+    const diag = ['local', 'service', 'unknown'] as const;
+    for (const code of ERROR_CODES) {
+      for (const stage of ['resolve', 'download'] as const) {
+        for (const diagnosis of diag) {
+          const e = err(code, { stage });
+          const c = errorCopy(e, { place: 'job', partialBytes: 1000, diagnosis, keptRecording: true });
+          const name = `${code} ${stage} ${diagnosis}`;
+          expect(c.body, name).not.toMatch(/다시 시도|이어서 다운로드하면|계속되면/);
+          expect(c.actions, name).not.toContain('retry');
+          expect(c.actions, name).not.toContain('resume');
+          // 녹화한 부분이 남았다는 말은 한 번: 받은 부분 문장이거나 [녹화 마치기] 문장
+          const said = (c.body.match(/녹화한 부분은 그대로 있어요|녹화한 부분까지 저장해요/g) ?? []).length;
+          if (!/지웠|지우고/.test(c.body)) expect(said, name).toBe(1);
+        }
+      }
+    }
+    // 다시 시도 문장만 빠지고 원인 문장은 남는다
+    const parse = errorCopy(err('parse', { stage: 'download' }), { place: 'job', partialBytes: 1000, keptRecording: true });
+    expect(parse.body).toBe('치지직이 바뀌었을 수 있어요. 녹화 마치기를 누르면 녹화한 부분까지 저장해요.');
+    // 시키는 문장이 없던 본문은 그대로 받은 부분 문장(녹화 갈래)이 붙는다
+    const io = errorCopy(err('io', { stage: 'download' }), { place: 'job', partialBytes: 1000, keptRecording: true });
+    expect(io.body).toBe('폴더에 쓸 권한이 있는지 확인해 주세요. 녹화한 부분은 그대로 있어요.');
   });
 
   it('마치지 않은 녹화의 실패 행은 모든 오류 코드에서 [녹화 마치기]가 먼저이고 버튼은 셋 이하다', () => {
@@ -1363,31 +1388,35 @@ describe('UI 개편 DC-55 T55.1: ERROR_CODES × place job 오류 동작 = 행 �
   it('모든 코드·.part 유무·쿠키·진단·단계·생방송에서 각 동작이 그 행의 단추(기본 또는 [⋯])다', () => {
     expect(rowMisses(realActions, jobButtons)).toEqual([]);
   });
-  it('시험이 시험된다: M8 전의 연결(행 단추에 login·openConfigFolder 없음, diskFull 행이 changeFolder를 고름)이면 빠진 동작을 잡는다', () => {
-    // M8 전 FROM_ERROR에는 login·openConfigFolder가 없어 행 단추가 되지 않았다(M8 리뷰 D3: 이 쌍둥이가 없으면 위 전수 시험이 무엇을 잡는지 보이지 않는다)
+  it('시험이 시험된다: M8 전의 연결(행 단추에 openConfigFolder 없음, diskFull 행이 changeFolder를 고름)·v3 전의 notLoggedIn [로그인]이면 빠진 동작을 잡는다', () => {
+    // M8 전 FROM_ERROR에는 openConfigFolder가 없어 행 단추가 되지 않았다(M8 리뷰 D3: 이 쌍둥이가 없으면 위 전수 시험이 무엇을 잡는지 보이지 않는다)
     const oldButtons: ButtonsOf = (...a) => {
       const b = jobButtons(...a);
-      const gone = (x: string) => x !== 'login' && x !== 'openConfigFolder';
+      const gone = (x: string) => x !== 'openConfigFolder';
       return { primary: b.primary.filter(gone), exit: b.exit, menu: b.menu.filter(gone) };
     };
-    // M8 전 place job의 diskFull(.part 없음)은 [저장 위치 바꾸기]를 골랐다
+    // M8 전 place job의 diskFull(.part 없음)은 [저장 위치 바꾸기]를 골랐다. 검증 v3 전 notLoggedIn 행은 [치지직으로 로그인]을 골랐는데
+    // 행이 로그인한 동안에만 보여 단추가 할 일이 없어 오류 표에서 뺐다(ux-1, 개정 30 ①): 되살리면 행 단추가 아니라 잡힌다
     const oldActions: ActionsOf = (e, ctx) =>
-      e.code === 'diskFull' && !(ctx.partialBytes ?? 0) ? [...realActions(e, ctx), 'changeFolder'] : realActions(e, ctx);
+      e.code === 'diskFull' && !(ctx.partialBytes ?? 0)
+        ? [...realActions(e, ctx), 'changeFolder']
+        : e.code === 'notLoggedIn'
+          ? ['login', ...realActions(e, ctx)]
+          : realActions(e, ctx);
     const misses = new Set(rowMisses(oldActions, oldButtons));
     expect([...misses].sort()).toEqual(['diskFull changeFolder', 'notLoggedIn login', 'settings openConfigFolder']);
   });
-  it('notLoggedIn은 [로그인][다시 시도], settings는 [설정 폴더 열기][다시 시도]가 기본 단추다(M8 리뷰 D1: 해결한 뒤 다시 받는 길)', () => {
-    expect(jobButtons(job(1, { status: 'failed', error: err('notLoggedIn') }), null).primary).toEqual(['login', 'retry']);
+  it('notLoggedIn 행은 [다시 시도]만(로그인한 동안에만 보이는 행, 검증 v3 ux-1), settings는 [설정 폴더 열기][다시 시도]가 기본 단추다(M8 리뷰 D1: 해결한 뒤 다시 받는 길)', () => {
+    expect(jobButtons(job(1, { status: 'failed', error: err('notLoggedIn') }), null).primary).toEqual(['retry']);
     // 받은 부분이 있으면 이어서 다운로드다
-    expect(jobButtons(job(1, { status: 'failed', error: err('notLoggedIn'), partialBytes: 1024 }), null).primary).toEqual(['login', 'resume']);
-    expect(jobActionLabel('login', 'linux')).toBe(t('auth.login'));
+    expect(jobButtons(job(1, { status: 'failed', error: err('notLoggedIn'), partialBytes: 1024 }), null).primary).toEqual(['resume']);
     expect(jobButtons(job(1, { status: 'failed', error: err('settings') }), null).primary).toEqual(['openConfigFolder', 'retry']);
     expect(jobActionLabel('openConfigFolder', 'windows')).toBe(t('common.openConfigFolder'));
     // diskFull(.part 없음): [다시 시도]만(저장 폴더 변경은 다시 시도가 새 폴더를 쓰지 않아 뺀다)
     expect(jobButtons(job(1, { status: 'failed', error: err('diskFull') }), null).primary).toEqual(['retry']);
   });
   it('막힌 작업(다른 채널)에서는 다시 받는 단추가 빠지고 해결 동작만 남는다', () => {
-    expect(jobButtons(job(1, { status: 'failed', error: err('notLoggedIn') }), null, false, 'otherChannel').primary).toEqual(['login']);
+    expect(jobButtons(job(1, { status: 'failed', error: err('settings') }), null, false, 'otherChannel').primary).toEqual(['openConfigFolder']);
   });
 });
 
@@ -1682,7 +1711,7 @@ describe('UI 개편 DC-52 T52.1·T52.2: 동작 줄 정적 표 전수', () => {
   });
 
   it('톤 표(⑦): [처음부터 다시 다운로드]만 danger, 나머지 neutral', () => {
-    const all: JobAction[] = ['pause', 'stop', 'resume', 'retry', 'restartFresh', 'cancel', 'openFile', 'openFolder', 'remove', 'copyUrl', 'copyReport', 'reresolve', 'recordAgain', 'overwrite', 'showTitle', 'showDetail', 'login', 'openConfigFolder'];
+    const all: JobAction[] = ['pause', 'stop', 'resume', 'retry', 'restartFresh', 'cancel', 'openFile', 'openFolder', 'remove', 'copyUrl', 'copyReport', 'reresolve', 'recordAgain', 'overwrite', 'showTitle', 'showDetail', 'openConfigFolder'];
     expect(all.filter((a) => jobActionTone(a) === 'danger')).toEqual(['restartFresh']);
     expect(MENU_DESTRUCTIVE).toEqual(['restartFresh', 'remove']);
   });

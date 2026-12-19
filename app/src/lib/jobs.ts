@@ -589,8 +589,6 @@ export type JobAction =
   | 'openCookieSettings'
   | 'reenterCookies'
   | 'enableCookies'
-  /** 치지직 로그인을 시작한다(notLoggedIn 실패의 해결 동작, UI 개편 DC-55 (1)) */
-  | 'login'
   /** 설정 폴더를 연다(settings 실패의 해결 동작, DC-55 (1)) */
   | 'openConfigFolder'
   /** 제목 전체를 행 아래에 펼친다(화면 안의 일이라 셸 command가 없다) */
@@ -640,7 +638,7 @@ const FROM_ERROR: Partial<Record<ActionId, JobAction>> = {
   recordAgain: 'recordAgain',
   copyReport: 'copyReport',
   openFolder: 'openFolder',
-  login: 'login',
+  // login은 잇지 않는다: 작업 행은 로그인한 동안에만 보여 그 단추가 할 일이 없고, 오류 표도 place job에 주지 않는다(검증 v3 ux-1, 개정 30 ①)
   openConfigFolder: 'openConfigFolder',
 };
 
@@ -837,7 +835,6 @@ const ACTION_LABEL: Record<Exclude<JobAction, 'openFolder'>, CopyKey> = {
   enableCookies: 'action.enableCookies',
   showTitle: 'action.showTitle',
   showDetail: 'common.details',
-  login: 'auth.login',
   openConfigFolder: 'common.openConfigFolder',
 };
 

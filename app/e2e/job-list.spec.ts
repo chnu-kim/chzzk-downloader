@@ -199,7 +199,9 @@ test.describe('해결한 뒤 다시 받는 길(DC-55 (1), M8 리뷰 D1)', () => 
   test('로그인한 뒤 notLoggedIn 행의 [다시 시도]가 그 작업을 다시 줄 세운다', async ({ app }) => {
     await app.open({ jobs: [job(1, { title: '로그인이 필요했던 작업', status: 'failed', error: err('notLoggedIn') })], auth: signedIn });
     const item = row(app.page, '로그인이 필요했던 작업');
-    await expect(item.getByRole('button', { name: t('auth.login') })).toBeVisible();
+    // 이미 로그인한 동안에만 보이는 행이라 [치지직으로 로그인]은 없다(검증 v3 ux-1, 개정 30 ①). 본문은 원인을 말한다
+    await expect(item.getByRole('button', { name: t('auth.login') })).toHaveCount(0);
+    await expect(item).toContainText('로그인하지 않은 동안 예약한 시각이 와서 시작하지 못했어요.');
     await item.getByRole('button', { name: t('action.retry') }).click();
     await expect.poll(() => app.args('resume_job')).toEqual([{ id: 1, restart: false }]);
     await expect.poll(() => app.ctl((c) => c.job(1)?.status, null)).toBe('queued');

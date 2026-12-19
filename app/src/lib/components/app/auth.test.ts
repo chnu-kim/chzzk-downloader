@@ -591,7 +591,8 @@ describe('AuthGate 화면', () => {
   });
 
   it('받는 중·대기 중 작업이 있으면 계속 받는다는 안내, 없고 중단된 작업이 있으면 로그인 안내', async () => {
-    jobList = [job(1, { status: 'running' }), job(4, { status: 'queued' })];
+    // 예약 대기(5)는 세지 않는다: 로그인하지 않은 동안 예약 시각이 와도 시작하지 못한다(검증 v3 ux-2, 개정 30 ②)
+    jobList = [job(1, { status: 'running' }), job(4, { status: 'queued' }), job(5, { status: 'queued', scheduledAt: 4_102_444_800 })];
     start(authDto({ state: 'signedOut' }));
     const { unmount } = render(App);
     await screen.findByText(t('auth.runningNote', { n: 2 }));
@@ -1002,6 +1003,13 @@ describe('D4 로그아웃 확인(App의 LogoutDialog)', () => {
       expect(desc()).toBe(t('dialog.logout.body.relogin'));
       await user.click(within(d).getByRole('button', { name: t('dialog.logout.keep') }));
       await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      // 예약 대기만 있으면 세지 않는다: 로그인하지 않은 동안에는 시작하지 못한다(검증 v3 ux-2, 개정 30 ②)
+      jobs.state = fromSnapshot([job(1, { status: 'queued', scheduledAt: 4_102_444_800 })]);
+      d = await openFromMenu(user);
+      expect(desc()).toBe(t('dialog.logout.body.relogin'));
+      await user.click(within(d).getByRole('button', { name: t('dialog.logout.keep') }));
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      jobs.state = fromSnapshot([job(1, { status: 'queued' })]);
       // 대기 작업 하나(activeCount 1)로 다시 열면 두 조각 순서
       d = await openFromMenu(user);
       expect(desc()).toBe(`${t('dialog.logout.body.jobs')} ${t('dialog.logout.body.relogin')}`);

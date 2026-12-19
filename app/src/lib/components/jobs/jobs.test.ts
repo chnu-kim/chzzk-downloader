@@ -1592,7 +1592,7 @@ describe('UI 개편 DC-55 실패 행·파일 없음', () => {
     expect(detail.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('(1) notLoggedIn 행의 [로그인]은 로그인을 시작하고, settings 행의 [설정 폴더 열기]는 설정 폴더를 연다', async () => {
+  it('(1) notLoggedIn 행에는 [로그인]이 없고(로그인한 동안에만 보이는 행, 검증 v3 ux-1), settings 행의 [설정 폴더 열기]는 설정 폴더를 연다', async () => {
     const login = vi.spyOn(auth, 'login').mockResolvedValue();
     await load([
       job(1, { status: 'failed', title: '로그인 필요', error: err('notLoggedIn'), createdAt: 2 }),
@@ -1600,8 +1600,10 @@ describe('UI 개편 DC-55 실패 행·파일 없음', () => {
     ]);
     const user = userEvent.setup();
     render(JobList);
-    await user.click(within(screen.getByRole('article', { name: jobRowName('로그인 필요') })).getByRole('button', { name: t('auth.login') }));
-    expect(login).toHaveBeenCalledTimes(1);
+    const loginRow = screen.getByRole('article', { name: jobRowName('로그인 필요') });
+    expect(within(loginRow).queryByRole('button', { name: t('auth.login') })).toBeNull();
+    expect(within(loginRow).getByRole('button', { name: t('action.retry') })).toBeInTheDocument();
+    expect(login).not.toHaveBeenCalled();
     await user.click(
       within(screen.getByRole('article', { name: jobRowName('설정 실패') })).getByRole('button', { name: t('common.openConfigFolder') }),
     );

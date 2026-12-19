@@ -681,6 +681,16 @@ const GOLDEN: Row[] = [
     detail: '경로: D:\\영상',
   },
   {
+    // [이어서 다운로드]를 주는 행은 다운로드한 부분이 남는다고도 말한다(§9.2-5, 검증 v3 copy-3)
+    name: 'settings D(.part): [설정 폴더 열기][이어서 다운로드]',
+    error: PATHED('settings'),
+    ctx: DP,
+    title: '설정을 저장하지 못했어요',
+    body: `설정 폴더에 쓸 수 없어요. 디스크 공간과 권한을 확인해 주세요. ${PART_KEPT}`,
+    actions: ['openConfigFolder', 'resume'],
+    detail: '경로: D:\\영상',
+  },
+  {
     name: 'duplicateOutput',
     error: err('duplicateOutput', { type: 'duplicateOutput', jobId: 7 }),
     ctx: R,
@@ -735,22 +745,22 @@ const GOLDEN: Row[] = [
     detail: null,
   },
   {
-    // 행(D): 로그인한 뒤 그 작업을 다시 받는 길(M8 리뷰 D1). 받은 부분이 있으면 이어서 다운로드다
-    name: 'notLoggedIn D: [로그인][다시 시도]',
+    // 행(D)은 로그인한 동안에만 보인다: [로그인]은 할 일이 없어 빼고 원인과 다시 받는 길만(검증 v3 ux-1, 개정 30 ①). 받은 부분이 있으면 이어서 다운로드다
+    name: 'notLoggedIn D: [다시 시도]',
     error: err('notLoggedIn'),
     ctx: D,
     title: '로그인이 필요해요',
-    body: '치지직 계정으로 로그인한 뒤 다시 시도해 주세요.',
-    actions: ['login', 'retry'],
+    body: '로그인하지 않은 동안 예약한 시각이 와서 시작하지 못했어요.',
+    actions: ['retry'],
     detail: null,
   },
   {
-    name: 'notLoggedIn D(.part): [로그인][이어서 다운로드]',
+    name: 'notLoggedIn D(.part): [이어서 다운로드]',
     error: err('notLoggedIn'),
     ctx: DP,
     title: '로그인이 필요해요',
-    body: '치지직 계정으로 로그인한 뒤 다시 시도해 주세요.',
-    actions: ['login', 'resume'],
+    body: `로그인하지 않은 동안 예약한 시각이 와서 시작하지 못했어요. ${PART_KEPT}`,
+    actions: ['resume'],
     detail: null,
   },
   {

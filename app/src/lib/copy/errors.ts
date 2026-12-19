@@ -202,6 +202,30 @@ const RATE_LIMIT_RETRY_MINS = 1;
 const PART_KEPT = '다운로드한 부분은 그대로 있어요.';
 /** 같은 문장의 녹화 갈래(마치지 않은 생방송 녹화가 남은 실패, `ErrorContext.keptRecording`). content.md §4 `.part` 행 "녹화는 녹화한 부분" */
 const PART_KEPT_RECORDING = '녹화한 부분은 그대로 있어요.';
+/**
+ * 마치지 않은 녹화 행에서 다시 시도·이어서 다운로드를 시키던 문장을 갈음하는 문장. 녹화는 다시 시도할 수 없고 행의 단추는
+ * [녹화 마치기]다(DC-26 ④). 값은 `job.live.partial.body`(문구표 C-26-8) 둘째 문장 그대로다(새 문장 아님, 검증 v3 copy-2, 문구표 부록 G-1)
+ */
+const FINISH_RECORDING = '녹화 마치기를 누르면 녹화한 부분까지 저장해요.';
+/** 녹화 행에서 할 수 없는 동작을 시키는 문장: 다시 시도·이어서 다운로드·그 뒤를 잇는 '계속되면' */
+const RETRY_SENTENCE = /다시 시도|이어서 다운로드하면|계속되면/;
+
+/**
+ * 마치지 않은 녹화 행의 본문. 다시 시도·이어서 다운로드를 시키는 문장이 있으면 그 문장(과 받은 부분 문장)을 빼고
+ * 끝에 [녹화 마치기] 문장을 둔다(그 문장이 녹화한 부분이 남았다는 것도 말한다). 없으면 받은 부분 문장을 녹화 갈래로 바꾸거나 붙인다
+ */
+function recordingBody(body: string): string {
+  const sentences = body.split(/(?<=\.)\s+/);
+  if (sentences.some((x) => RETRY_SENTENCE.test(x))) {
+    const rest = sentences.filter((x) => !RETRY_SENTENCE.test(x) && x !== PART_KEPT && x !== PART_KEPT_RECORDING);
+    return [...rest, FINISH_RECORDING].join(' ');
+  }
+  // 녹화 행의 양은 '녹화한 부분'이다(content.md §4 `.part` 행, DC-26 ②): withPart가 붙인 VOD 문장도 바꾼다
+  if (body.includes(PART_KEPT)) return body.replace(PART_KEPT, PART_KEPT_RECORDING);
+  // 파일을 지웠다고 말하는 본문(녹화에는 오지 않는 VOD 전용 코드)에는 붙이지 않는다
+  if (!/지웠|지우고/.test(body)) return `${body} ${PART_KEPT_RECORDING}`;
+  return body;
+}
 
 /** 같은 요청이 끝내 실패하는 4xx가 아니면 코어가 `.part`를 남긴다(`Error::is_resumable`의 `HttpStatus`) */
 function httpKeepsPart(status: number): boolean {
@@ -269,10 +293,8 @@ export function errorCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
   // 녹화에는 [이어서 다운로드]가 없다: 같은 명령(resume)을 [녹화 마치기]로 부른다(DC-26 ④)
   const d = kept ? { ...c, actions: c.actions.filter((a) => a !== 'restartFresh').map((a) => (a === 'resume' ? 'finishRecording' : a)) } : c;
   if (!kept) return d;
-  // 녹화 행의 양은 '녹화한 부분'이다(content.md §4 `.part` 행, DC-26 ②): withPart가 붙인 VOD 문장도 바꾼다
-  if (d.body.includes(PART_KEPT)) return { ...d, body: d.body.replace(PART_KEPT, PART_KEPT_RECORDING) };
-  if (!/지웠|지우고/.test(d.body)) return { ...d, body: `${d.body} ${PART_KEPT_RECORDING}` };
-  return d;
+  // 본문도 화면의 동작과 맞춘다: 녹화 행에 없는 [다시 시도]를 시키지 않는다(content.md §9 L0 C6, 검증 v3 copy-2)
+  return { ...d, body: recordingBody(d.body) };
 }
 
 /**
@@ -593,7 +615,8 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
     case 'settings':
       return copy(
         '설정을 저장하지 못했어요',
-        '설정 폴더에 쓸 수 없어요. 디스크 공간과 권한을 확인해 주세요.',
+        // 행의 [이어서 다운로드](again = resume)를 주면 다운로드한 부분이 남는다고도 말한다(§9.2-5, 검증 v3 copy-3)
+        hasPart ? withKept('설정 폴더에 쓸 수 없어요. 디스크 공간과 권한을 확인해 주세요.') : '설정 폴더에 쓸 수 없어요. 디스크 공간과 권한을 확인해 주세요.',
         // 행(D)에서는 폴더를 고친 뒤 그 작업을 다시 받을 길을 함께 둔다(M8 리뷰 D1, DC-55 (1))
         job ? ['openConfigFolder', again] : ['openConfigFolder'],
         pathLine('경로', pathOf(e)),
@@ -620,8 +643,14 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
 
     case 'notLoggedIn':
       // 로그인 화면이 막는 게이트 뒤의 command가 로그인 전에 불렸을 때(드물다)
-      // 행(D)에서는 로그인한 뒤 그 작업을 다시 받을 길을 함께 둔다(M8 리뷰 D1, DC-55 (1)): 본문의 "다시 시도"가 가리키는 단추다
-      return copy('로그인이 필요해요', '치지직 계정으로 로그인한 뒤 다시 시도해 주세요.', job ? ['login', again] : ['login']);
+      // 행(D)은 로그인한 동안에만 보인다(작업 목록은 `auth.unlocked`일 때만 그리고, 게이트가 꺼진 빌드는 이 오류를 내지 않는다).
+      // 이 행이 생기는 길은 로그인하지 않은 동안 예약 시각이 와서 시작 때 판정(f7 DC-F7.14)이 거절한 것이다. 이미 로그인했으니
+      // [치지직으로 로그인]은 아무 일도 하지 않는다(셸 AlreadySignedIn): 빼고 원인과 다시 받을 길만 둔다(검증 v3 ux-1, decisions.md 개정 30 ①)
+      if (job) {
+        const why = '로그인하지 않은 동안 예약한 시각이 와서 시작하지 못했어요.';
+        return copy('로그인이 필요해요', hasPart ? withKept(why) : why, [again]);
+      }
+      return copy('로그인이 필요해요', '치지직 계정으로 로그인한 뒤 다시 시도해 주세요.', ['login']);
 
     case 'notOwnContent': {
       // 맡은 채널의 생방송(L-D1 (A)): 이미 편집자라 초대 안내와 다시 불러오기는 막다른 길이다. [닫기]만

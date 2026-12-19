@@ -146,10 +146,15 @@ export class JobsStore {
   /** B1이 이어받을 수 있는 중단 작업 id(다른 채널·채널 모르는 작업은 뺀다, A5) */
   resumableIds = $derived(resumableInterrupted(this.state.jobs.values(), auth.status));
   resumableCount = $derived(this.resumableIds.length);
-  /** 받는 중(멈추는 중 포함)·대기 중 작업 수. 로그인 화면의 안내에 쓴다(잠긴 동안에도 대기 작업은 차례로 시작된다, worker.md §11.5) */
+  /**
+   * 받는 중(멈추는 중 포함)·대기 중 작업 수. 로그인 화면의 안내와 D4 로그아웃 확인 본문에 쓴다(잠긴 동안에도 대기 작업은 차례로
+   * 시작된다, worker.md §11.5). 예약 대기(`scheduledAt`)는 뺀다: 예약이 풀려 시작할 때 판정을 다시 하므로(f7 DC-F7.14) 로그인하지
+   * 않은 동안에는 시작하지 못한다(검증 v3 ux-2, 개정 30 ②)
+   */
   activeCount = $derived(
-    [...this.state.jobs.values()].filter((j) => j.status === 'running' || j.status === 'pausing' || j.status === 'queued')
-      .length,
+    [...this.state.jobs.values()].filter(
+      (j) => j.status === 'running' || j.status === 'pausing' || (j.status === 'queued' && j.scheduledAt == null),
+    ).length,
   );
   /** "완료 항목 지우기"가 지울 것이 있는가. 받은 `.part`가 남은 건너뜀은 셸이 남긴다(manager `Job::clearable`). */
   hasFinished = $derived([...this.state.jobs.values()].some((j) => !this.hidden.has(j.id) && isClearable(j)));
@@ -471,10 +476,6 @@ export class JobsStore {
           break;
         case 'enableCookies':
           ui.goSettings({ cookies: 'switch' });
-          break;
-        case 'login':
-          // notLoggedIn 실패의 해결 동작(UI 개편 DC-55 (1)): 로그인을 시작한다. 로그인 뒤에는 같은 행의 [다시 시도]·[이어받기]로 다시 받는다(M8 리뷰 D1)
-          void auth.login();
           break;
         case 'openConfigFolder':
           // settings 실패의 해결 동작(DC-55 (1)): 설정 폴더를 연다

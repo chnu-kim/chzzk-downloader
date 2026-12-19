@@ -20,6 +20,15 @@ import { tRegex } from '../e2e/copy';
 export const ONE_LINE = ['.btn', '.badge', '.kbd', '.kbd-hint', '.job-pct', 'span.num:not(.row-help):not(.job-status)', '.group-title', '.editor-now', '.editor-total', '.tick-label', '[role="menuitem"]', '[role="tab"]'];
 
 /**
+ * 창 폭이 720 이상일 때만 한 줄이어야 하는 요소(320 같은 좁은 창에서는 감겨도 된다). 근거:
+ * - B6 제목(`[data-banner-kind="crash"] .notice-title`): 기능 사양 F1 (3) C-f1-1 "720×520·글자 아주 크게에서 1줄 [하네스 one-line/wrap]".
+ *   검증 v1 visual-2(아주 크게 1366에서 2줄)를 이 목록이 잡는다(UI 개편 F2-M4)
+ */
+export const ONE_LINE_WIDE = ['[data-banner-kind="crash"] .notice-title'];
+/** 창 폭에 맞는 한 줄 대상(ONE_LINE + 폭이 720 이상이면 ONE_LINE_WIDE) */
+export const oneLineFor = (width: number): string[] => (width >= 720 ? [...ONE_LINE, ...ONE_LINE_WIDE] : ONE_LINE);
+
+/**
  * 글자 크게·아주 크게에서 줄 수 제한이 풀려야 하는 제목(clip/clamp). 근거: DC-86 86-4(카드 제목), DC-30(최근 목록 제목, 같은 규칙)
  */
 export const CLAMP_FREE = ['.video-title', '.recent-title'];

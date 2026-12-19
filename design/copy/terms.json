@@ -1095,6 +1095,16 @@
       "reason": "초대 확인 페이지의 제목이 앱 dialog.*.title과 같은 위치다(확인 한 번, delegation.md §5.2 (나), content.md §15.3)"
     },
     {
+      "key": "crash.consent.title",
+      "word": "?",
+      "reason": "D10 크래시 보고 동의 대화상자(이번 건 판)의 제목이다. 키는 문구표 C-f2-1이 crash.* 묶음으로 정했다(content.md §5.3 D10 행, UI 개편 F2-M4)"
+    },
+    {
+      "key": "crash.consent.titleAuto",
+      "word": "?",
+      "reason": "D10 크래시 보고 동의 대화상자(자동 보내기 판)의 제목이다. 키는 문구표 C-f2-1이 crash.* 묶음으로 정했다(content.md §5.3 D10 행, UI 개편 F2-M4)"
+    },
+    {
       "key": "range.chip",
       "word": "~",
       "reason": "시각 범위 기호다. DC9의 ~는 macOS 홈 경로 표기용이라 겹친다(content.md §6.5 범위 행, range.md §5.4)"

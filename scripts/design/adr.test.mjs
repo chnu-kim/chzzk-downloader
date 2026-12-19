@@ -247,3 +247,14 @@ test('음성 씨앗: DA11 없는 ADR 인용과 맥락 D 번호 불일치', () =>
   assert.ok(checkAdrs(adrs, [{ file: 'x.md', text: 'D36, ADR-0001' }]).some((x) => x.includes('DA11:')));
   assert.deepEqual(checkAdrs(adrs, [{ file: 'x.md', text: 'D5, ADR-0001' }]), []);
 });
+
+// UI 개편 f2 AC-F2-01(ADR-0501, AF-01): O6은 동의한 크래시 보고만 예외로 좁혔고 사용 계측 금지·DA9 금지어는 그대로다
+test('O6: 동의한 크래시 보고 예외 문장과 증거원 보충이 있고, DA9 음성 씨앗은 그대로 잡힌다', () => {
+  const gov = read(join(SYS, 'governance.md'));
+  const o6 = gov.split('\n').find((l) => l.startsWith('| O6 |')) ?? '';
+  assert.match(o6, /\*\*텔레메트리를 만들지 않는다\. 예외는 사용자가 동의한 크래시 보고 하나다\*\*/);
+  assert.match(o6, /사용 계측은 여전히 없고/);
+  assert.match(o6, /동의한 크래시 보고\(버전·종류·위치 집계\)/);
+  assert.match(o6, /ADR-0501/);
+  assert.ok(seed(GOOD.replace('한다.', '이탈률을 본다.')).some((x) => x.includes('DA9')));
+});

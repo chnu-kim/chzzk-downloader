@@ -1018,6 +1018,33 @@ export const EXTRA_SCENES: VScene[] = [
     },
     ready: (p) => p.getByRole('switch', { name: t('settings.askFolder') }),
   },
+  // D10 자동 보내기 판(f2 F2-M4): 설정 › 정보 스위치를 켜면 열린다(확인란 없음, 사양 보충 S-3). dialog/*·axe·overflow
+  {
+    id: 'D10 크래시 보고 동의(자동 보내기 판)',
+    slug: 'x-dialog-d10-auto',
+    ref: 'DC-F2.4·F2.5',
+    scenario: () => ({ auth: SIGNED_IN }),
+    drive: async (app) => {
+      await openSettings(app);
+      await app.page.getByRole('switch', { name: t('settings.crashReportAuto') }).click();
+    },
+    ready: (p) => p.getByRole('alertdialog', { name: t('crash.consent.titleAuto') }),
+  },
+  // 설정 › 정보: 자동 보내기 켜짐 + 기록 흔적 줄(f2 F2-M4). 스위치 행 axe·one-line·nontext
+  {
+    id: '설정 정보(자동 보내기 켜짐·흔적 줄)',
+    slug: 'x-settings-crash-auto-on',
+    ref: 'DC-F2.5·F1.4',
+    scenario: (_env, now) => ({
+      auth: SIGNED_IN,
+      info: { crashReportAuto: true, crashNotice: { crash: { exit: 'unknown', detectedAt: now - 7200 }, acknowledged: true, send: 'sent', autoEligible: false } },
+    }),
+    drive: async (app) => {
+      await openSettings(app);
+      await app.page.getByRole('switch', { name: t('settings.crashReportAuto') }).scrollIntoViewIfNeeded();
+    },
+    ready: (p) => p.getByRole('switch', { name: t('settings.crashReportAuto'), checked: true }),
+  },
   // 묻기로 다른 폴더를 골랐는데 그 폴더에 같은 이름 파일이 있다 → 등록하지 않고 멈춘 카드(충돌 안내 + "이번 한 건만" caption)
   {
     id: '카드(묻기 뒤 멈춤: 다른 폴더에 같은 이름 파일)',

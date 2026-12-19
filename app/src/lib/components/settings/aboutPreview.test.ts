@@ -128,13 +128,15 @@ describe('정보 절 [복사할 내용] 펼침', () => {
     expect(toasts.items.length).toBe(0);
   });
 
-  it('블록은 Tab 정지점이 아니다: [복사] → 펼침 요약 → 다음 링크', async () => {
+  it('블록은 Tab 정지점이 아니다: [복사] → (f2 자동 보내기 스위치, 펼침 위 S-5) → 펼침 요약 → 다음 링크', async () => {
     const user = userEvent.setup();
     settings.info = { ...info, features: { auth: true } };
     render(AboutSection, { onerror: () => {} });
     await user.click(screen.getByText(t('about.preview.title')));
     const copy = screen.getByRole('button', { name: t('action.copyReport') });
     copy.focus();
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('switch', { name: t('settings.crashReportAuto') }));
     await user.tab();
     expect(document.activeElement).toBe(details().querySelector('summary'));
     await user.tab();

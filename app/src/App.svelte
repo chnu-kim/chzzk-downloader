@@ -6,6 +6,7 @@
   import AppBanners from './lib/components/app/AppBanners.svelte';
   import AppHeader from './lib/components/app/AppHeader.svelte';
   import CloseGuard from './lib/components/app/CloseGuard.svelte';
+  import CrashConsentDialog from './lib/components/app/CrashConsentDialog.svelte';
   import GlobalShortcuts from './lib/components/app/GlobalShortcuts.svelte';
   import LiveAnnouncer from './lib/components/app/LiveAnnouncer.svelte';
   import LogoutDialog from './lib/components/app/LogoutDialog.svelte';
@@ -266,6 +267,8 @@
 <CloseGuard />
 {#if auth.unlocked}<UpdateDialog />{/if}
 {#if auth.unlocked}<LogoutDialog />{/if}
+<!-- D10 크래시 보고 동의(f2): B6·설정 › 정보 스위치가 연다. 로그인 화면에는 둘 다 없어 마운트하지 않는다 -->
+{#if auth.unlocked}<CrashConsentDialog />{/if}
 <Toaster />
 <LiveAnnouncer />
 <GlobalShortcuts />

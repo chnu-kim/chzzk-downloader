@@ -2,8 +2,19 @@
 // B6는 확인하지 않은 기록이 있을 때 후보이고, [×]는 셸에 확인 표시를 쓴다(재시작해도 다시 안 보임, AF-04).
 // 쓰기에 실패해도 이번 실행 동안은 숨긴다(다음 실행에 다시 보이는 쪽이 정보를 잃지 않는다, 사양 보충 S-2).
 import * as api from '../api';
-import type { CrashNoticeDto } from '../bindings';
+import type { CrashNoticeDto, CrashReportDecision } from '../bindings';
+import { t } from '../copy/ko';
 import { settings } from './settings.svelte';
+import { toasts } from './toast.svelte';
+
+/**
+ * Worker가 보낸 기록을 두는 날수(D10 C-f2-4 `{days}`, DC-F2.7). 원천은 Worker `core/crash.ts` `CRASH_KEEP_DAYS`이고
+ * 두 값이 같은지는 `crashConsent.test.ts`가 Worker 소스를 읽어 본다(한쪽만 고치지 않는다)
+ */
+export const CRASH_KEEP_DAYS = 30;
+
+/** D10 판(f2 DC-F2.4·F2.5): 이번 건 = B6 [관리자에게 보내기…], 자동 = 설정 스위치를 켬 */
+export type ConsentKind = 'once' | 'auto';
 
 /**
  * B6 본문 갈래(C-f1-2): 문장이 이 기록의 송신 사실과 맞게 고른다(앱 설계 구현 중 변경 171, 170 ④를 고침).
@@ -17,6 +28,15 @@ export function crashBodyAuto(notice: Pick<CrashNoticeDto, 'send' | 'autoEligibl
 class CrashStore {
   /** 이번 실행에서 [×]를 눌렀다 */
   dismissed = $state(false);
+  /**
+   * 이번 실행에서 D10 이번 건 판을 골랐다(보내기·보내지 않기·Esc). B6는 남고 보내기 단추만 곧바로 사라진다(DC-F1.5).
+   * 셸 기록(송신 상태·자동 대기열 표시)이 다시 읽혀도 같은 결과지만, 읽기 전에도 단추가 남지 않게 한다
+   */
+  decided = $state(false);
+  /** 열린 D10 판(없으면 닫힘) */
+  consent: ConsentKind | null = $state(null);
+  /** D10 이번 건 판의 확인란 "앞으로 자동으로 보내기"(C-f2-19, 열 때마다 해제) */
+  autoFuture = $state(false);
 
   /** 남아 있는 기록(확인과 무관, 7일). 없으면 null — 흔적 줄·보고 크래시 줄이 읽는다 */
   get notice(): CrashNoticeDto | null {
@@ -33,6 +53,60 @@ class CrashStore {
   get bodyAuto(): boolean {
     const n = this.notice;
     return n !== null && crashBodyAuto(n, settings.info?.crashReportAuto ?? false);
+  }
+
+  /**
+   * B6 [관리자에게 보내기…](C-f1-10)를 보이는가. 사양 조건 = Worker 있는 빌드 ∧ 자동 보내기 꺼짐 ∧ 송신 상태 미정(F1 (3)).
+   * 미정이어도 셸이 자동 대기열에서 뺀 기록(이번 건 [보내기]로 이 실행에만 넣은 것, 철회로 빠진 것)과 보고를 만들 수 없는
+   * OS·빌드는 `autoEligible`이 거짓이라 묻지 않는다: 셸 `resolve_crash_report` 이번 건 입력이 받는 기록과 같은 조건이다
+   */
+  get canReview(): boolean {
+    const n = this.notice;
+    const info = settings.info;
+    if (!n || !info?.features.auth || info.crashReportAuto || this.decided) return false;
+    return n.send === 'pending' && n.autoEligible;
+  }
+
+  /** D10을 연다(이번 건: B6 단추, 자동: 설정 스위치를 켬). 확인란은 늘 해제로 연다 */
+  openConsent(kind: ConsentKind): void {
+    this.autoFuture = false;
+    this.consent = kind;
+  }
+
+  /**
+   * D10에서 고른 것(F2 (1) 결과 전이 표). [보내지 않기]·Esc는 `send = false`. 대화상자는 곧바로 닫고 셸에 쓴 뒤 정보를 다시 읽는다.
+   * 자동 판 [보내지 않기]는 바뀌는 것이 없어 셸을 부르지 않는다(스위치는 꺼진 채). 쓰기 실패는 따로 알리지 않는다
+   * (송신 실패를 보이지 않는 규칙, C-f2-13 안 씀): 다시 읽은 정보가 실제 상태를 보인다
+   */
+  async decide(send: boolean): Promise<void> {
+    const kind = this.consent;
+    if (kind === null) return;
+    this.consent = null;
+    let decision: CrashReportDecision;
+    if (kind === 'once') {
+      this.decided = true;
+      decision = { kind: 'once', send, autoFuture: send && this.autoFuture };
+    } else {
+      if (!send) return;
+      decision = { kind: 'auto', send: true };
+    }
+    try {
+      await api.resolveCrashReport(decision);
+    } catch {
+      // 위 주석
+    }
+    await settings.loadInfo();
+  }
+
+  /** 설정 스위치 끔(철회, DC-F2.5·F2.7): 대화상자 없이 곧바로, 끈 뒤 C-f2-12 토스트 */
+  async turnOff(): Promise<void> {
+    try {
+      const r = await api.resolveCrashReport({ kind: 'off' });
+      if (!r.crashReportAuto) toasts.push(t('toast.crashReportOff'), 'success');
+    } catch {
+      // 다시 읽은 정보가 실제 상태(켜짐)를 보인다
+    }
+    await settings.loadInfo();
   }
 
   /** B6 [×]. 곧바로 숨기고 확인 표시를 쓴다. 실패는 알리지 않는다(다음 실행에 다시 보인다) */

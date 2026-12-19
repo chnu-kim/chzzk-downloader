@@ -34,6 +34,7 @@
   import { ICON_SET_VERSION } from '../ui/icons';
   import SettingsRow from '../ui/SettingsRow.svelte';
   import Skeleton from '../ui/Skeleton.svelte';
+  import Switch from '../ui/Switch.svelte';
   import SettingsSection from './SettingsSection.svelte';
 
   let { onerror }: { onerror: (e: AppError) => void } = $props();
@@ -69,6 +70,19 @@
   });
 
   const info = $derived(settings.info);
+
+  // 크래시 보고 자동 보내기 스위치(f2 C-f2-10·11, 사양 보충 S-5: 정보 절, 복사할 내용 펼침 위). 상태는 `AppInfo.crashReportAuto`
+  // (유효값)이고 쓰기는 `resolve_crash_report`뿐이다(M-5). 켜기 = D10 자동 판을 연다(동의해야 켜진다, 그 동안 스위치는 꺼짐),
+  // 끄기 = 곧바로 철회 + C-f2-12 토스트. 스위치 글(aria-checked)은 늘 셸 값이라 D10 [보내지 않기]·Esc 뒤 꺼진 채 남는다
+  let autoSwitch = $state(false);
+  $effect.pre(() => {
+    autoSwitch = info?.crashReportAuto ?? false;
+  });
+  function toggleAuto(on: boolean) {
+    autoSwitch = info?.crashReportAuto ?? false;
+    if (on) crash.openConsent('auto');
+    else void crash.turnOff();
+  }
 
   // 비정상 종료 흔적 한 줄(f1 C-f1-7): 기록이 있는 동안(확인과 무관, 7일까지). 시각은 when.ts 표기, 분 시계를 따른다
   const crashAt = $derived.by(() => {
@@ -198,6 +212,15 @@
     <div class="row crash-trace">
       <p class="read">{t('crash.trace', { time: whenText(crashAt, clock.now) })}</p>
     </div>
+  {/if}
+
+  {#if info?.features.auth}
+    <!-- 자동 보내기 스위치(f2): Worker 없는 빌드는 요소 0(DC-F2.9, AC-F2-18) -->
+    <SettingsRow label={t('settings.crashReportAuto')} help={t('settings.crashReportAuto.help')} data-crash-auto>
+      {#snippet control({ labelId, helpId })}
+        <Switch bind:value={autoSwitch} labelledby={labelId} aria-describedby={helpId} onchange={toggleAuto} />
+      {/snippet}
+    </SettingsRow>
   {/if}
 
   <!-- 복사할 내용 펼침(F3 DC-F3.3): caption은 블록 바로 앞 DOM(설명 연결 대신 순서로 읽힌다). 블록은 Tab을 받지 않는다 -->

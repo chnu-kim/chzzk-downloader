@@ -73,9 +73,11 @@ async function smallTargets(page: Page, min: number) {
     const small: string[] = [];
     for (const el of document.querySelectorAll(sel)) {
       if (el.closest('[inert]')) continue;
-      // 보이는 대상: .sr-only 라디오는 label.choice, SecretField 안 input은 .field-wrap, summary는 자신
+      // 보이는 대상: .sr-only 라디오는 label.choice, 확인란은 감싼 label.checkbox(줄 전체가 누를 자리, ADR-0501),
+      // SecretField 안 input은 .field-wrap, summary는 자신
       let target: Element = el;
       if (el instanceof HTMLInputElement && el.type === 'radio') target = el.closest('label.choice') ?? el;
+      else if (el instanceof HTMLInputElement && el.type === 'checkbox') target = el.closest('label.checkbox') ?? el;
       else if (el instanceof HTMLInputElement && el.closest('.field-wrap')) target = el.closest('.field-wrap') ?? el;
       if (seen.has(target)) continue;
       seen.add(target);

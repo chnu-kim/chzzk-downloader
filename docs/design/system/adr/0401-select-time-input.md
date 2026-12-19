@@ -1,6 +1,6 @@
 # 0401 Select 용도에 시각 입력(시·분 두 칸)을 더한다
 
-상태: 채택   날짜: 2026-12-19   관련: patterns.md §6.3·§6.5, components.md §2.5, app.md 구현 중 변경 401, UI 개편 DC-F7.11·AF-17
+상태: 채택(잠정)   날짜: 2026-12-19   관련: patterns.md §6.3·§6.5, components.md §2.5, app.md 구현 중 변경 401, UI 개편 DC-F7.11·AF-17
 
 ## 맥락
 f7 예약 받기는 작업마다 시작 시각 하나(한 번, 24시간 안)를 카드 안에서 고른다(DC-F7.11). patterns.md §6.3은 `Select`를 "숫자 선택"에만 적어 시각 입력을 어떤 컨트롤로 할지 정한 곳이 없었다. 새 시각 피커는 governance §5(새 컴포넌트를 만들지 않는다)에 걸린다.
@@ -18,7 +18,7 @@ f7 예약 받기는 작업마다 시작 시각 하나(한 번, 24시간 안)를 
 | 새 시각 피커는 새 컴포넌트다 | — | governance §5 | 저장소 |
 | 시·분 두 칸, 카드 인라인, 확정 단추 테두리 | 결정 | decisions.md DC-F7.11(개정 3 M-6·M-8) | 2026-12-17 |
 
-최고 등급: 1a / 결정 영향: 작음 / 판정: 채택.
+최고 등급: E0 / 결정 영향: 작음 / 판정: 채택(잠정)(E3 미만, governance §5). 근거는 외부 지침 1a(rc-f7-13)와 사용자 결정(DC-F7.11)이다.
 ## 결과
 - 문서: patterns.md §6.3(Select 행)·§6.5(예약 행), content.md §15.1(f7 F7-M3 행), app.md 구현 중 변경 401.
 - 코드: `app/src/lib/schedule.ts`(`HOUR_OPTIONS`·`MINUTE_OPTIONS`·`hourLabel`), `components/receive/SchedulePanel.svelte`. `Select.svelte`는 바뀌지 않는다.

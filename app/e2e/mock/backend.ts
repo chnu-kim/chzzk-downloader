@@ -637,11 +637,20 @@ export function install(scenario: Scenario = {}): E2EController {
       if (Math.abs(a.minutes as number) > 840) throw err('invalidInput');
       return null;
     },
-    // 셸 흉내(CrashSender::resolve): 자동 판 [보내기]·이번 건 확인란 체크는 켬, 끔은 끔. 가짜 백엔드는 크래시 기록이 없어 송신 상태는 흉내 내지 않는다
+    // 셸 흉내(CrashSender::resolve): 자동 판 [보내기]·이번 건 확인란 체크는 켬, 끔은 끔. 이번 건은 기록의 송신 상태도 셸처럼 바꾼다:
+    // [보내지 않기]·Esc → 안 보냄, [보내기](확인란 해제) → 자동 대기열 밖(noAuto)으로 이 실행에서 보냄(가짜는 곧바로 보냄),
+    // [보내기](확인란 체크) → 자동 규칙으로 보낼 미정 기록. 새로고침하면 시나리오 값으로 돌아간다(가짜 백엔드 규칙)
     resolve_crash_report: (a) => {
       const d = a.decision as CrashReportDecision;
       if (d.kind === 'off') crashReportAuto = false;
       else if (d.kind === 'auto' ? d.send : d.send && d.autoFuture) crashReportAuto = true;
+      if (d.kind === 'once' && crashNotice) {
+        crashNotice = !d.send
+          ? { ...crashNotice, send: 'declined', autoEligible: false }
+          : d.autoFuture
+            ? { ...crashNotice, send: 'pending', autoEligible: true }
+            : { ...crashNotice, send: 'sent', autoEligible: false };
+      }
       return { crashReportAuto };
     },
     pick_folder: () => (scenario.pickFolderPending ? new Promise<never>(() => {}) : picked),

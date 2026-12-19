@@ -812,8 +812,8 @@ function checkSource(rel, src, add, { vocab }) {
     const names = new Set();
     for (const body of bodies) {
       for (const m of body.matchAll(/(?:^|[;,{\n])\s*(\w+)\??\s*:\s*boolean\b/g)) {
-        // Switch의 `value: boolean`은 값 prop이지 상태 플래그가 아니다(components.md §1 값 행)
-        if (m[1] === 'value' && base === 'Switch.svelte') continue;
+        // Switch·Checkbox의 `value: boolean`은 값 prop이지 상태 플래그가 아니다(components.md §1 값 행, Checkbox는 ADR-0501)
+        if (m[1] === 'value' && (base === 'Switch.svelte' || base === 'Checkbox.svelte')) continue;
         if (!bool.includes(m[1])) add('DP2', 1, m[1]);
       }
       for (const m of body.matchAll(/(?:^|[;,{\n])\s*(on\w*)\??\s*:/g)) {

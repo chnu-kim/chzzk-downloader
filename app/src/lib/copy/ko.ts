@@ -320,6 +320,21 @@ export const ko = {
   'crash.banner.body.local': '기록은 이 컴퓨터에만 있고 보내지 않았어요. 문제 보고용 정보를 복사해 관리자에게 보내 주세요.',
   'crash.banner.body.auto': '자동 보내기가 켜져 있어 이 기록을 관리자에게 보내요.',
   'crash.trace': '앱이 갑자기 꺼진 시각: {time}',
+  // 크래시 보고 보내기(f2, 문구표 C-f1-10·C-f2-1~12·C-f2-19). C-f2-3·C-f2-11은 실제로 보내는 CPU 종류(arch)를 넣었다(carryover, 처리방침 #crash와 같은 항목)
+  'crash.review': '관리자에게 보내기…',
+  'crash.consent.title': '이 기록을 관리자에게 보낼까요?',
+  'crash.consent.titleAuto': '앞으로 기록을 자동으로 보낼까요?',
+  'crash.consent.purpose': '앱이 갑자기 꺼진 원인을 찾는 데만 써요.',
+  'crash.consent.items': '앱 버전, 운영체제 종류와 버전, CPU 종류, 꺼진 종류, 오류가 난 코드 위치만 보내요.',
+  'crash.consent.retention': '보낸 기록은 {days}일 뒤 지워져요.',
+  'crash.consent.optional': '보내지 않아도 앱을 쓰는 데 달라지는 것은 없어요.',
+  'crash.consent.withdraw': '설정 › 정보에서 언제든 자동 보내기를 끌 수 있어요.',
+  'crash.consent.send': '보내기',
+  'crash.consent.dontSend': '보내지 않기',
+  'crash.consent.auto': '앞으로 자동으로 보내기',
+  'settings.crashReportAuto': '앱이 갑자기 꺼지면 기록을 관리자에게 자동으로 보내기',
+  'settings.crashReportAuto.help': '앱 버전, 운영체제, CPU 종류, 꺼진 종류, 오류가 난 코드 위치만 보내요.',
+  'toast.crashReportOff': '자동 보내기를 껐어요',
   'banner.resumeNeedsLogin': '지난번에 받다 만 영상이 {n}개 있어요. 로그인하면 이어받을 수 있어요.',
 
   // 대화상자 7종(content.md §5.3 표가 유일한 원천). 안전 쪽 라벨은 현재 상태를 이어 가는 말이다

@@ -23,7 +23,7 @@ import { forcedStateChecks } from './forced-states';
 import { installHelpers, type Finding, type StaticResult } from './page-checks';
 import { installHook } from './ipc-hook';
 import { clampFree, installHelpers2, loadShift, shiftSlot, slotSnap, type SettingsShape, type Static2Result } from './layout-checks';
-import { applyAllow, CLAMP_FREE, COOKIE_PROBE_SCENES, DUP_VISIBLE, EMPTY_B_SCENES, HEADING_ORDER_SCENES, ONE_LINE, REGIONS, TARGETS } from './rules';
+import { applyAllow, CLAMP_FREE, COOKIE_PROBE_SCENES, DUP_VISIBLE, EMPTY_B_SCENES, HEADING_ORDER_SCENES, oneLineFor, REGIONS, TARGETS } from './rules';
 import { cookieProbe, emptyKind, progressStripes, restoreScroll, saveScroll, titleMenu } from './pixel-checks';
 import { EXTRA_SCENES, type VScene } from './scenes-extra';
 import { FLOWS } from './flows';
@@ -202,7 +202,7 @@ for (const screen of ALL) {
       writeFileSync(join(OUT, 'probe', `${tag}.json`), JSON.stringify(r, null, 1));
       await shot(page, join(OUT, 'probe', `${tag}.png`));
     }
-    const st: StaticResult = await page.evaluate(([oneLine, targets]) => window.__vf.staticChecks({ oneLine, targets }), [ONE_LINE, TARGETS] as const);
+    const st: StaticResult = await page.evaluate(([oneLine, targets]) => window.__vf.staticChecks({ oneLine, targets }), [oneLineFor(c.vp.width), TARGETS] as const);
     Object.assign(examined, st.examined);
 
     // 1) 조건이 실제로 걸렸는가
@@ -354,7 +354,7 @@ for (const screen of ALL) {
         await screen.toastAction(app);
         await page.locator('.notice-toast').first().waitFor();
         await settleAnimations(page);
-        const t2: StaticResult = await page.evaluate(([oneLine, targets]) => window.__vf.staticChecks({ oneLine, targets }), [ONE_LINE, TARGETS] as const);
+        const t2: StaticResult = await page.evaluate(([oneLine, targets]) => window.__vf.staticChecks({ oneLine, targets }), [oneLineFor(c.vp.width), TARGETS] as const);
         const before = findings.length;
         // 토스트 전과 같은 발견(점검·종류·선택자)은 다시 세지 않는다
         const key = (f: Finding) => `${f.check}|${f.kind}|${f.selector}`;

@@ -774,24 +774,28 @@
       </span>
     {/if}
     {#if footerReason}<p id={FOOTER_REASON_ID} class="footer-reason">{footerReason}</p>{/if}
-    <!-- [취소](DC-36): ✕·Esc와 같은 일(카드 닫기, 고른 값 버림). 어떤 막힘에서도 꺼지지 않는다 -->
-    <Button onclick={onclose}>{t('common.cancel')}</Button>
-    <!-- primary에는 disabled가 없다(타입). 못 받는 동안은 aria-disabled이고 download()가 ready를 다시 본다.
-         사유가 있으면(본인 영상 아님·빈 이름·목록에 있음·빈 번호 이름 없음) 그 문장을 aria-describedby로 잇는다(patterns.md §6.4) -->
-    <!-- 단축키(DC-08 ①·③): 툴팁 "{이름}({키})"·aria-keyshortcuts는 단추에, 보이는 힌트는 단추 밖(막히면 숨김) -->
-    <Button
-      variant="primary"
-      kbd={shortcutText(platform.os, 'submit')}
-      title={shortcutTitle(platform.os, 'submit', t('card.download'))}
-      aria-keyshortcuts={ariaShortcut(platform.os, 'submit')}
-      aria-disabled={ready || askable ? undefined : 'true'}
-      aria-describedby={footerReason ? FOOTER_REASON_ID : undefined}
-      loading={busy}
-      bind:el={downloadEl}
-      onclick={(e: MouseEvent) => download(e.detail === 0)}
-    >
-      {t('card.download')}
-    </Button>
+    <!-- 끝 쪽 묶음 [취소][받기](+힌트): 한 flex 항목이라 바닥 줄이 접혀도 둘 사이에서 갈리지 않고 함께 다음 줄 끝으로 간다
+         (검증 v2 visual1-1, app.md 구현 중 변경 801). 막힌 힌트의 자리 남김(153 ①)은 묶음 안에서 그대로다 -->
+    <span class="footer-actions">
+      <!-- [취소](DC-36): ✕·Esc와 같은 일(카드 닫기, 고른 값 버림). 어떤 막힘에서도 꺼지지 않는다 -->
+      <Button onclick={onclose}>{t('common.cancel')}</Button>
+      <!-- primary에는 disabled가 없다(타입). 못 받는 동안은 aria-disabled이고 download()가 ready를 다시 본다.
+           사유가 있으면(본인 영상 아님·빈 이름·목록에 있음·빈 번호 이름 없음) 그 문장을 aria-describedby로 잇는다(patterns.md §6.4) -->
+      <!-- 단축키(DC-08 ①·③): 툴팁 "{이름}({키})"·aria-keyshortcuts는 단추에, 보이는 힌트는 단추 밖(막히면 숨김) -->
+      <Button
+        variant="primary"
+        kbd={shortcutText(platform.os, 'submit')}
+        title={shortcutTitle(platform.os, 'submit', t('card.download'))}
+        aria-keyshortcuts={ariaShortcut(platform.os, 'submit')}
+        aria-disabled={ready || askable ? undefined : 'true'}
+        aria-describedby={footerReason ? FOOTER_REASON_ID : undefined}
+        loading={busy}
+        bind:el={downloadEl}
+        onclick={(e: MouseEvent) => download(e.detail === 0)}
+      >
+        {t('card.download')}
+      </Button>
+    </span>
   {/snippet}
 </Surface>
 
@@ -840,7 +844,7 @@
     margin-top: var(--space-12);
   }
   /* 바닥 줄 시작 쪽 이유 한 줄(DC-34). 단추는 끝 쪽에 남고 긴 이유는 감긴다. 기준 폭은 글 폭이라 바닥 줄이 접히는
-     좁은 레이아웃(layout.css flex-wrap)에서는 이유가 자기 줄을 갖고 단추가 다음 줄 끝으로 간다 */
+     좁은 레이아웃(layout.css flex-wrap)에서는 이유가 자기 줄을 갖고 [취소][받기] 묶음(.footer-actions)이 다음 줄 끝으로 간다 */
   .footer-reason {
     flex: 1 1 auto;
     min-width: 0;
@@ -860,6 +864,13 @@
   .footer-start {
     display: flex;
     margin-inline-end: auto;
+  }
+  /* 끝 쪽 묶음은 안에서 감기지 않는다: 줄이 모자라면 묶음째 다음 줄 끝으로 간다(구현 중 변경 801) */
+  .footer-actions {
+    display: flex;
+    flex: none;
+    gap: var(--gap-sibling);
+    margin-inline-start: auto;
   }
   .schedule-slot {
     margin-top: var(--space-12);

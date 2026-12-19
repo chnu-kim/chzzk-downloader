@@ -77,7 +77,9 @@
     const left = p.left + parseFloat(ps.paddingLeft) + parseFloat(ps.borderLeftWidth);
     const right = p.right - parseFloat(ps.paddingRight) - parseFloat(ps.borderRightWidth);
     const sameLine = h.top < b.bottom - 1 && h.bottom > b.top + 1;
-    const inside = h.left >= left - 0.5 && h.right <= right + 0.5;
+    // 부모가 단추 묶음(카드 바닥 줄 .footer-actions처럼 힌트만큼 넓어지는 상자)이면 그 위 한 단의 상자 밖으로 나가는 것도 안 들어가는 것이다
+    const outer = parent.parentElement?.getBoundingClientRect();
+    const inside = h.left >= left - 0.5 && h.right <= right + 0.5 && (!outer || (h.left >= outer.left - 0.5 && h.right <= outer.right + 0.5));
     const labelKept = Math.abs(b.height - bare.height) < 0.5 && Math.abs(b.width - bare.width) < 0.5;
     return sameLine && inside && labelKept && rowsKept;
   }

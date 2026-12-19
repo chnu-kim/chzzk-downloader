@@ -551,8 +551,8 @@ const nsh = (body) => ({ 'app/src-tauri/windows/installer-ui.nsh': body });
 
 test('installerLiterals: 한국어 LangString만 installer.<이름> 키로, NSIS 이스케이프를 푼다', () => {
   assert.equal(nsisUnescape('a$\\nb$\\"c$$d'), 'a\nb"c$d');
-  const lits = installerLiterals('  LangString cuiA ${LANG_KOREAN} "가$\\"나$$"\r\n  LangString cuiB ${LANG_ENGLISH} "x"\n; LangString cuiC ${LANG_KOREAN} "주석"\n');
-  assert.deepEqual(lits, [{ t: 'str', v: '가"나$', line: 1, entryKey: 'installer.cuiA' }]);
+  const literals = installerLiterals('  LangString cuiA ${LANG_KOREAN} "가$\\"나$$"\r\n  LangString cuiB ${LANG_ENGLISH} "x"\n; LangString cuiC ${LANG_KOREAN} "주석"\n');
+  assert.deepEqual(literals, [{ t: 'str', v: '가"나$', line: 1, entryKey: 'installer.cuiA' }]);
 });
 
 test('설치기 문구: 금지어·물음표를 잡고, installer.* 허용(제거)·드라이브는 통과한다', () => {

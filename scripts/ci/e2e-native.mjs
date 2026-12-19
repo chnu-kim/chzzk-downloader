@@ -334,8 +334,18 @@ export async function cliPhase({ exe, env, server, worker, expected }) {
 // 앱 GUID를 적지 않고 이름으로 찾는다. 없으면 null.
 export const EDGEUPDATE_CLIENTS = [
   'HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients',
+  'HKLM\\SOFTWARE\\Microsoft\\EdgeUpdate\\Clients',
   'HKCU\\Software\\Microsoft\\EdgeUpdate\\Clients',
 ];
+// 레지스트리에 없을 때(러너 이미지 20261213부터 2026-12-18에 확인) 설치 폴더 이름으로 버전을 읽는다. Microsoft가 안내하는
+// 고정 위치 EdgeWebView\Application\<버전>\msedgewebview2.exe. 버전 이름 폴더 가운데 가장 높은 것
+export const EDGEWEBVIEW_DIRS = ['C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application', 'C:\\Program Files\\Microsoft\\EdgeWebView\\Application'];
+export function pickDirVersion(names) {
+  const vs = (names ?? []).filter((n) => /^\d+(?:\.\d+){3}$/.test(n));
+  const key = (v) => v.split('.').map(Number);
+  vs.sort((x, y) => { const a = key(x), b = key(y); for (let i = 0; i < 4; i++) if (a[i] !== b[i]) return b[i] - a[i]; return 0; });
+  return vs[0] ?? null;
+}
 // `reg query <Clients> /s` 출력 → WebView2 런타임 pv
 export function parseRegPv(text) {
   for (const block of (text ?? '').split(/\r?\n(?=HKEY_)/)) {
@@ -351,6 +361,12 @@ function webview2Version() {
     const v = r.status === 0 ? parseRegPv(r.stdout) : null;
     if (v) return v;
   }
+  for (const d of EDGEWEBVIEW_DIRS) {
+    let names = [];
+    try { names = readdirSync(d).filter((n) => existsSync(join(d, n, 'msedgewebview2.exe'))); } catch { continue; }
+    const v = pickDirVersion(names);
+    if (v) { log(`WebView2 런타임을 레지스트리에서 찾지 못해 설치 폴더 ${d}에서 읽었다`); return v; }
+  }
   return null;
 }
 const driverVersion = (exe) => /(\d+(?:\.\d+){3})/.exec(spawnSync(exe, ['--version'], { encoding: 'utf8' }).stdout ?? '')?.[1] ?? null;
@@ -363,7 +379,7 @@ const driverVersion = (exe) => /(\d+(?:\.\d+){3})/.exec(spawnSync(exe, ['--versi
 // AdditionalBrowserArguments가 msedgedriver의 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS를 덮은 것이다. d598c82, cicd.md 47.)
 export function pickWindowsDriver({ webview2, image, imageVersion }) {
   if (!image) throw new Error('러너에 msedgedriver가 없다(EDGEWEBDRIVER·PATH)');
-  if (!webview2) throw new Error('WebView2 런타임 버전을 레지스트리에서 찾지 못했다');
+  if (!webview2) throw new Error('WebView2 런타임 버전을 레지스트리·설치 폴더에서 찾지 못했다');
   if (imageVersion !== webview2) {
     throw new Error(`러너 msedgedriver ${imageVersion ?? '알 수 없음'} ≠ WebView2 런타임 ${webview2}: 버전이 같은 드라이버가 필요하다(받지 않는다)`);
   }

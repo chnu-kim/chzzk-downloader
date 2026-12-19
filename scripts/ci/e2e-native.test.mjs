@@ -91,6 +91,13 @@ test('parseRegPv: reg query /s 출력에서 이름이 WebView2 런타임인 키�
 });
 
 // 리뷰(G4): 버전이 다르면 해시를 고정할 수 없는 드라이버를 받아 실행하지 않고 실패한다
+test('pickDirVersion: 설치 폴더 이름 가운데 네 자리 버전만, 가장 높은 것', async () => {
+  const { pickDirVersion } = await import('./e2e-native.mjs');
+  assert.equal(pickDirVersion(['143.0.3650.9', 'SetupMetrics', '143.0.3650.80', '99.1.1.1']), '143.0.3650.80');
+  assert.equal(pickDirVersion(['Installer']), null);
+  assert.equal(pickDirVersion(undefined), null);
+});
+
 test('pickWindowsDriver: 러너 드라이버가 WebView2와 같은 버전일 때만 쓰고, 아니면 두 버전을 적고 실패', () => {
   const image = 'C:\\SeleniumWebDrivers\\EdgeDriver\\msedgedriver.exe';
   assert.equal(pickWindowsDriver({ webview2: '153.0.4234.48', image, imageVersion: '153.0.4234.48' }), image);

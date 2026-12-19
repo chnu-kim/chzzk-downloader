@@ -53,6 +53,7 @@
   import { resolver } from '../../stores/resolve.svelte';
   import { settings } from '../../stores/settings.svelte';
   import { modKey, ui } from '../../stores/ui.svelte';
+  import { outOfViewWithRing } from '../../reveal';
   import { settleCut } from '../../stickyBars';
   import OverwriteDialog from '../app/OverwriteDialog.svelte';
   import Badge from '../ui/Badge.svelte';
@@ -401,8 +402,8 @@
     // 키보드로 시작한 묻기면 링을 보인다: Chromium은 수정 키(Mod+Enter) 누름을 키보드 조작으로 치지 않아 코드로 옮긴 포커스에
     // :focus-visible을 켜지 않는다(F5-M2 리뷰 D2 캡처). focusVisible을 모르는 엔진은 이 값을 무시하고 지금 규칙대로다
     el.focus({ preventScroll: true, focusVisible: byKey });
-    const r = el.getBoundingClientRect();
-    if (r.top < 0 || r.bottom > window.innerHeight) el.scrollIntoView?.({ block: 'nearest' }); // jsdom에는 없다
+    // 링 자리(scroll-margin)까지 보는다: 창 끝에 딱 붙은 [받기]의 링이 잘린 채 남았다(UI 개편 MG2)
+    if (outOfViewWithRing(el)) el.scrollIntoView?.({ block: 'nearest' }); // jsdom에는 없다
     if (!reveal) return;
     const target = (!ready && reasonId ? document.getElementById(reasonId) : null) ?? warningsEl;
     // 창 높이의 절반을 넘으면(고정 주소 줄·바닥 줄 사이에 다 들어가지 않는다: 아주 크게 + 낮은 창) 머리(제목)부터 보이게 맞춘다
@@ -413,8 +414,7 @@
     const main = el.closest<HTMLElement>('.main');
     if (main) settleCut(main, target);
     // 둘이 한 화면에 안 들어가면(좁은 레이아웃은 바닥 줄이 sticky가 아니다) 포커스가 이긴다: 포커스를 화면 밖에 두지 않는다(2.4.11, reveal.ts와 같은 순서)
-    const b = el.getBoundingClientRect();
-    if (b.top < 0 || b.bottom > window.innerHeight) el.scrollIntoView?.({ block: 'nearest' });
+    if (outOfViewWithRing(el)) el.scrollIntoView?.({ block: 'nearest' });
   }
 
   /** f5 묻기(DC-F5.1·F5.2·F5.5·F5.6). 묻기 함수(`askFolderBeforeDownload`)의 결과대로 이어 가거나·등록하거나·멈춘다 */

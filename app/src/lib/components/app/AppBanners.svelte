@@ -14,6 +14,7 @@
   import { t } from '../../copy/ko';
   import { formatFileSize, formatPercent, sizeBaseOf } from '../../format/bytes';
   import { noticeHelp } from '../../help';
+  import { focusKeeper } from '../../reveal';
   import { engineFixText } from '../../platform';
   import { copyCrashReport } from '../../report';
   import { ThresholdText } from '../../spoken';
@@ -159,7 +160,7 @@
 
 {#if which !== null}
 <!-- 톤은 갈래마다 글자로 둔다(T16.1 정적 검사가 읽는다). 표는 bannerTone(lib/banners.ts, T60.10)과 같다 -->
-<div class="banner-slot" data-banner-slot data-banner-kind={which} data-banner-shape={bannerShape(which, update.failure, update.busy || update.pending || retrying, which === 'update' && updateMode === 'failed')}>
+<div class="banner-slot" use:focusKeeper data-banner-slot data-banner-kind={which} data-banner-shape={bannerShape(which, update.failure, update.busy || update.pending || retrying, which === 'update' && updateMode === 'failed')}>
 {#if which === 'update' || which === 'updateFailed'}
   <!-- B4 새 버전·진행·실패는 같은 노드다: 누른 버튼의 포커스와 라이브 영역이 끊기지 않게(worker.md 77 (가), app.md 129, DC-65 R65-5) -->
   <UpdateBanner

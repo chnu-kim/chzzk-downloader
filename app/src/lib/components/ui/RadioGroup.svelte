@@ -30,6 +30,17 @@
     disabled = false,
   }: Props = $props();
 
+  /**
+   * 키보드 포커스 때 링을 그리는 선택지 상자를 가까운 쪽으로 보인다(UI 개편 MG2): 숨긴 입력은 선택지 왼쪽 위 2px 상자라 브라우저 포커스 스크롤이
+   * 선택지 아래쪽과 링(굵기 2 + 간격 2)을 스크롤 영역 끝에서 자른 채 둔다. 선택지는 링 자리 scroll-margin을 갖는다(ui.css).
+   * 포인터로 누른 포커스(:focus-visible 아님)는 움직이지 않는다(누른 자리가 포인터 밑에서 움직이지 않게, MG1)
+   */
+  function showChoice(e: FocusEvent) {
+    const input = e.currentTarget as HTMLInputElement;
+    if (!input.matches(':focus-visible')) return;
+    input.closest('label')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); // jsdom에는 없다
+  }
+
   function choose(option: Option) {
     if (option.value === value) return;
     value = option.value;
@@ -47,6 +58,7 @@
         checked={option.value === value}
         disabled={disabled || option.disabled}
         onchange={() => choose(option)}
+        onfocus={showChoice}
       />
       <span class="radio" aria-hidden="true"></span>
       <span class="choice-main">

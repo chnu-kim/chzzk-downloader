@@ -1,8 +1,8 @@
 <script lang="ts">
   // 토스트 묶음(components.md §2.13, DC-60·DC-61): 창 아래 본문 열 가운데에 최대 3장을 쌓는다(새 것이 아래, 장 사이 16px).
   // - 자리: 아래에 붙은 카드 바닥 줄이 고정(sticky)돼 붙어 있으면 그 줄 실제 위끝 위로(`--edge` 띄움), 풀리면 `--edge` 자리로(DC-61, DC-34와 같은 실측값).
-  // - 높이 상한 B = 창 높이 − 툴바 아래끝 − `--control-h` − `--edge`(올라간 만큼 뺀다): 툴바는 덮지 않고 그 아래 컨트롤 한 개 높이가
-  //   늘 남는다. 넘치면 묶음이 세로로 스크롤한다(장을 숨기거나 자르지 않음, DC-60 ⑭). 넘친 묶음 안에 포커스 요소가 없으면
+  // - 높이 상한 B = 창 높이 − 툴바 아래끝 − `--control-h` − 링 자리 2 × `--space-4` − 2 × `--edge`(올라간 만큼 뺀다): 툴바는 덮지 않고
+  //   그 아래 컨트롤 한 개 높이가 링까지 늘 남는다(스크롤 영역 아래 여백이 묶음 위에 `--edge`를 더 두므로 그만큼도 뺀다, UI 개편 MG2). 넘치면 묶음이 세로로 스크롤한다(장을 숨기거나 자르지 않음, DC-60 ⑭). 넘친 묶음 안에 포커스 요소가 없으면
   //   스크롤 영역이 tabindex 0 + 장 글을 이름으로 갖는다.
   // - 자리를 재 store에 넘긴다(`space`·`measure`): 보이는 장 수 상한 n은 store가 정한다(DC-60 ③·⑮).
   // - 포인터가 묶음 위이거나 포커스가 묶음 안이면 보이는 모든 장의 타이머를 멈춘다(DC-60 ⑤).
@@ -242,7 +242,10 @@
     const edge = tokenPx('--edge');
     const controlH = tokenPx('--control-h');
     lift = footerLift();
-    const band = Math.max(0, Math.floor(vh - barBottom - controlH - edge - lift));
+    // 남길 자리 = 컨트롤 한 개 + 위아래 링 자리(scroll-margin) + 스크롤 영역 아래 여백(.main.has-toast scroll-padding-bottom)이 묶음 위에 더 두는 --edge.
+    // 옛 식(− controlH − edge)은 포커스가 머무를 띠가 컨트롤보다 --edge만큼 낮아 아주 크게 320×231에서 링이 잘렸다(UI 개편 MG2)
+    const ring = tokenPx('--space-4');
+    const band = Math.max(0, Math.floor(vh - barBottom - controlH - 2 * ring - 2 * edge - lift));
     bandMax = band;
     const narrow = vw < 600 || document.documentElement.getAttribute('data-text-scale') === 'x-large';
     const space: ToastSpace = { narrow, band, limit: Math.min(band, Math.floor(vh / 2 - barH - edge)) };

@@ -193,7 +193,7 @@ test('포커스: 링을 끈 버튼과 고정 막에 덮인 버튼을 잡고, 보
     <button class="noring" style="margin:20px;outline:none!important">링 없음</button>
     <div style="box-shadow:0 0 4px #000"><button class="shadowparent" style="outline:none!important">그림자 부모</button></div>
     <style>.fw:has(input:focus-visible){outline:2px solid #0067df} .fw input:focus-visible{outline-color:transparent}</style>
-    <div class="fw" style="display:inline-block"><input class="wrapped" aria-label="겉 상자 링"></div>
+    <div class="fw" style="display:inline-block;margin:8px"><input class="wrapped" aria-label="겉 상자 링"></div>
     <button class="under" style="position:absolute;left:20px;top:150px">덮임</button>
     <div style="position:fixed;left:0;top:130px;width:320px;height:80px;background:#eee">고정 막</div>`);
   const w = await walkFocus(page);
@@ -204,6 +204,69 @@ test('포커스: 링을 끈 버튼과 고정 막에 덮인 버튼을 잡고, 보
   // 겉 상자가 :has(:focus-visible)로 그리는 링은 표시로 친다
   expect(w.findings.some((f) => /\.ok|wrapped/.test(f.selector))).toBe(false);
   expect(w.stops).toBe(5);
+});
+
+// (UI 개편 MG2) 링(offset 2 + 굵기 2)이 스크롤 영역 끝에서 잘린다: 단추 상자는 다 보이면 키보드 포커스가 스크롤하지 않고,
+// 앱의 scrollIntoView({ block: 'nearest' })도 상자 끝을 영역 끝에 맞춘다. 링 두께만큼 scroll-margin을 둔 쌍둥이는 두 경우 모두
+// 링 자리까지 스크롤해 잡지 않는다(Chromium 실측: 미리 끝에 붙은 단추에 focus()하면 scroll-margin만큼 옮긴다). 뷰포트 끝에 걸린 링도 같은 점검이다
+const ringCutHtml = (cls: string, margin: string) => `<style>.${cls} button{scroll-margin:${margin}}</style>
+  <div class="${cls}" style="height:120px;overflow-y:auto;margin:8px;padding:0 8px 8px">
+    <div style="height:300px"></div><button class="${cls}-a">아래 단추</button><div style="height:300px"></div>
+    <button class="${cls}-b">끝 단추</button><div style="height:300px"></div><button class="${cls}-c">맞춘 단추</button>
+  </div>`;
+/** 첫 단추(-a)의 아랫변을 영역 아랫변에 딱 붙여 둔다(사용자가 그만큼 스크롤해 둔 자리) */
+const flushFirst = (page: Page, cls: string) =>
+  page.evaluate((c) => {
+    const s = document.querySelector<HTMLElement>(`.${c}`)!;
+    const a = document.querySelector<HTMLElement>(`.${c}-a`)!;
+    s.scrollTop = 0;
+    s.scrollTop = a.getBoundingClientRect().bottom - s.getBoundingClientRect().bottom;
+  }, cls);
+/** 앱이 하듯 포커스를 옮기고 가까운 끝으로 스크롤(-c), 그 자리의 focusInfo */
+const programmatic = (page: Page, cls: string) =>
+  page.evaluate((c) => {
+    const el = document.querySelector<HTMLElement>(`.${c}-c`)!;
+    document.querySelector<HTMLElement>(`.${c}`)!.scrollTop = 0;
+    el.focus({ preventScroll: true, focusVisible: true } as FocusOptions);
+    el.scrollIntoView({ block: 'nearest' });
+    return window.__vf.focusInfo().problems.map((p) => p.kind);
+  }, cls);
+
+test('포커스: 스크롤 영역 끝에 닿은 단추의 링 일부 잘림을 잡고, scroll-margin 쌍둥이·네 변 잘림은 이 종류로 잡지 않는다(UI 개편 MG2)', async ({ page }) => {
+  await run(page, ringCutHtml('bad', '0'));
+  await flushFirst(page, 'bad');
+  const bad = await walkFocus(page);
+  expect(has(bad.findings, 'focus-visible', 'ring-cut', /bad-a/)).toBe(true);
+  expect(await programmatic(page, 'bad')).toContain('ring-cut');
+  await run(page, ringCutHtml('good', '4px'));
+  await flushFirst(page, 'good');
+  const good = await walkFocus(page);
+  expect(good.findings.filter((f) => f.kind === 'ring-cut')).toEqual([]);
+  expect(good.stops).toBe(3);
+  expect(await programmatic(page, 'good')).not.toContain('ring-cut');
+  // 뷰포트 아래 끝에 걸린 링(문서 스크롤 없음): 요소는 다 보이지만 링 아래가 창 밖
+  await run(page, `<button class="vp" style="position:fixed;left:20px;bottom:0;height:30px">창 끝</button>`);
+  const vp = await walkFocus(page);
+  expect(has(vp.findings, 'focus-visible', 'ring-cut', /\.vp/)).toBe(true);
+  // 요소 + 링이 스크롤 영역의 보이는 높이(scroll-padding 뺌)보다 크면 그 축 링 잘림은 어떤 스크롤로도 못 고친다: 세지 않는다.
+  // 같은 크기 단추가 띠 안에 들어가는 쌍둥이(padding 없음)는 영역 끝에 붙여 두면 잡는다
+  await run(page, `<div class="tall" style="height:120px;overflow-y:auto;margin:8px;padding:0 8px;scroll-padding-bottom:40px"><div style="height:20px"></div><button class="tall-a" style="height:80px">큰 단추</button><div style="height:200px"></div></div>
+    <div class="fit" style="height:120px;overflow-y:auto;margin:8px;padding:0 8px"><div style="height:300px"></div><button class="fit-a" style="height:80px">큰 단추</button><div style="height:200px"></div></div>`);
+  await page.evaluate(() => {
+    const t = document.querySelector<HTMLElement>('.tall')!;
+    t.scrollTop = 30;
+    const f = document.querySelector<HTMLElement>('.fit')!;
+    const b = document.querySelector<HTMLElement>('.fit-a')!;
+    f.scrollTop = b.getBoundingClientRect().bottom - f.getBoundingClientRect().bottom;
+  });
+  const tall = await walkFocus(page);
+  expect(has(tall.findings, 'focus-visible', 'ring-cut', /tall-a/)).toBe(false);
+  expect(has(tall.findings, 'focus-visible', 'ring-cut', /fit-a/)).toBe(true);
+  // 네 변 모두 잘림은 ring-clipped 한 종류로만 센다
+  await run(page, `<div style="overflow:hidden;width:60px;height:24px;margin:20px"><button class="all" style="width:60px;height:24px">꽉 찬 단추</button></div>`);
+  const all = await walkFocus(page);
+  expect(has(all.findings, 'focus-visible', 'ring-clipped', /\.all/)).toBe(true);
+  expect(has(all.findings, 'focus-visible', 'ring-cut', /\.all/)).toBe(false);
 });
 
 test('대화상자: 가두지 않고 Esc도 받지 않는 모달은 잡는다', async ({ page }) => {
@@ -330,6 +393,31 @@ test('막힌 이유: aria-describedby 이유가 바닥 고정 줄에 덮이면 �
   expect(hit(r, 'sticky', 'reason-hidden', /\.bad/)).toBe(true);
   const g = await run2(page, `<p id="why2">이름을 넣으면 받을 수 있어요</p><button class="good" aria-disabled="true" aria-describedby="why2">받기</button>`);
   expect(hit(g, 'sticky', 'reason-hidden', /\.good/)).toBe(false);
+});
+
+// (UI 개편 MG2, decisions.md 개정 17) 이유·막힌 컨트롤과 지금 키보드 포커스가 포커스의 스크롤 영역 보이는 높이에 함께 들어가지 않으면
+// 포커스가 이긴다: 세지 않는다. 같은 모양이 한 화면에 들어가는 쌍둥이(내용이 짧음)는 이유를 스크롤로 치워 두면 잡는다
+test('막힌 이유: 이유·컨트롤·포커스가 한 화면에 안 들어가 포커스를 보인 자리는 세지 않고, 들어가는 쌍둥이는 잡는다(개정 17)', async ({ page }) => {
+  const at = (gap: number) =>
+    run2(page, `<div class="sc" style="height:150px;overflow:auto;margin-top:40px"><p id="why" style="margin:0;line-height:20px">받는 중이에요</p>
+      <button class="blocked" aria-disabled="true" aria-describedby="why" style="height:30px">지금 업데이트</button>
+      <div style="height:${gap}px"></div><input class="focus" aria-label="주소" style="height:30px"><div style="height:8px"></div></div>
+      <div style="position:fixed;top:0;left:0;right:0;height:62px;background:#fff">머리</div>`).then(() =>
+      page.evaluate(() => {
+        const sc = document.querySelector<HTMLElement>('.sc')!;
+        const inp = document.querySelector<HTMLInputElement>('.focus')!;
+        inp.focus();
+        sc.scrollTop = sc.scrollHeight;
+        return window.__vf2.run({ targets: 'button' });
+      }),
+    );
+  // 띠 150: 이유 위끝 ~ 포커스 아래끝이 120+30+30+…로 150을 넘는다 → 포커스 우선, 이유 가림을 세지 않는다
+  const far = await at(120);
+  expect(hit(far, 'sticky', 'reason-hidden', /\.blocked/)).toBe(false);
+  expect(far.notes.some((n) => /reason-hidden 예외/.test(n))).toBe(true);
+  // 쌍둥이: 짧은 틈(40)이면 셋이 150 안에 들어간다. 끝까지 내려 이유가 머리 밑으로 들어간 자리는 잡는다
+  const near = await at(40);
+  expect(hit(near, 'sticky', 'reason-hidden', /\.blocked/)).toBe(true);
 });
 
 test('토스트: 끝까지 내려도 토스트 밑에 남는 단추는 잡고, 아래 여백이 있는 쌍둥이는 잡지 않는다', async ({ page }) => {

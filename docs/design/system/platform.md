@@ -509,7 +509,7 @@ D33은 별도 과제(ADR)다. 이 절은 그 과제의 **규격**이다. 결과�
 |---|---|---|---|---|
 | macOS 26+ | `.icon`(Icon Composer) → `actool`로 `Assets.car` + `CFBundleIconName`. Default·Dark·Mono 지정, Mono는 한 요소 흰색·나머지 회색 | 1024 캔버스, 배경 1 + 전경 1, 글자는 윤곽선, 정적 그림자 없음 | WWDC25 220·361(g-id §4.1). `tauri icon`은 `.icon` 미지원(#14207) → 컴파일 결과를 저장소에 커밋(CI `actool` 불안정 보고) [잠정] 확인: 번들러가 `Assets.car`를 받는지 | `bundle`(`Info.plist` `CFBundleIconName`·`Assets.car` 존재) |
 | macOS 구형 | `icon.icns` 10항목(16·16@2x·32·32@2x·128·128@2x·256·256@2x·512·512@2x), 둥근 사각 합성 | Tauri `icns.json`과 같다(현재 충족) | g-id §4.1 | `bundle`(`iconutil` 항목 수) |
-| Windows | `icon.ico` 층 **16·20·24·30·32·36·40·48·64·96·256**, 32를 첫 층. 16·24·32는 별도로 다듬는다. 투명 배경 | Microsoft: 정확한 크기가 없으면 다음 큰 것을 줄인다 → 중간 크기가 있어야 100%·125%·150%에서 선명. 현재 6층(16·24·32·48·64·256) | g-id §4.2 | `bundle`(ico 헤더 층 집합) |
+| Windows | `icon.ico` 층 **16·20·24·30·32·36·40·48·64·96·256**, 32를 첫 층. 16·24·32는 별도로 다듬는다. 투명 배경 | Microsoft: 정확한 크기가 없으면 다음 큰 것을 줄인다 → 중간 크기가 있어야 100%·125%·150%에서 선명. 현재 14층(16·20·24·32·40·48·56·60·64·72·84·96·128·256, 설치기 v2 결정 18·`scripts/design/app-ico.mjs`, app.md 구현 중 변경 135). 이 표의 30·36이 없다(이슈 #325) | g-id §4.2 | `bundle`(ico 헤더 층 집합) |
 | Windows | 다크 작업 표시줄 변형 | 플레이트 명도를 소폭 올린 변형 검토 [잠정] 확인: 다크 `#1F1F1F` 위 3:1 실측 | 현재 2.98(g-id §4.2) | `design-icons`(대비 계산) |
 | Linux | `hicolor/{16,22,24,32,48,64,128,256,512}x…/apps/*.png` + `scalable/apps/*.svg`. 48은 필수 | freedesktop 아이콘 테마 스펙("최소 48 hicolor"), 현재 16·22·24·48 없음·SVG 미설치 | g-id §4.3 | `bundle`(`.deb` `dpkg -c` hicolor 경로) |
 | Linux | `.desktop` | `Name=chzzk-downloader`, `Name[ko]=VOD 클립 다운로더` [잠정] 확인: Desktop Entry 스펙 로케일 키 원문 | 지금은 ASCII만(app.md 구현 중 변경 51(가)) | `bundle` |

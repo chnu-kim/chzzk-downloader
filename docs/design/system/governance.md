@@ -295,7 +295,7 @@ export const ICON_BUTTON_ICONS = ['x', 'ellipsis', 'chevron-down', 'chevron-up',
 | DX18 | `tauri` | §2.8 `tauri` 행의 설정 키 전수 | platform §22-14 |
 | DX19 | `smoke-bin` | 마커 키 `probe`(엔진 프로브 전부 true)·`t_show_ms`·`t_ready_ms` 추가(`MARKER_KEYS` 고정 집합 변경, cicd.md 구현 중 변경 114) | platform §13·§14 |
 | DX20 | `smoke-install` | `ubuntu:22.04` 컨테이너 `xvfb-run --smoke` [제안] | platform §13 |
-| DX21 | `bundle` | 아이콘 산출물: ico 층 집합(11), icns 항목 수(10), `.deb` hicolor 경로·`Name[ko]`, macOS `CFBundleIconName`·`Assets.car`, `Info.plist` `NS*UsageDescription` | platform §18.2·§16.5 |
+| DX21 | `bundle` | 아이콘 산출물: ico 층 집합(platform §18.2 표), icns 항목 수(10), `.deb` hicolor 경로·`Name[ko]`, macOS `CFBundleIconName`·`Assets.car`, `Info.plist` `NS*UsageDescription` | platform §18.2·§16.5 |
 | DX22 | `worker` | 단계 `help-check`: `help/<id>.md` → `/help` 생성 뒤 `git diff --exit-code`, `<details>` 안 `id` 0개, `help/ids.json` 추가만, manifest 필수 필드. 사이트 개편 뒤 `--check help docs legal`(`site/docs`·`site/legal` 원천, 문서 사이 링크·앵커 확인, ADR-0039) | web §10 |
 | DX23 | `scripts-test` | `scripts/design/spec-check.mjs`: 시스템 문서 전수 대조 — 토큰 이름 옆 숫자가 foundations §13과 같은지, 상수 이름이 §14에 있는지, `ADR-NNNN`·`D1`~`D62`·`R1`~`R10`·검사 번호(`DT*`…)·연구 ID(`E-*`·`X-*`·`A-*`·`G-*`·`J-*`·`Q*`)가 존재하는지, `X-*`를 근거로 쓴 곳이 없는지, `vocab.ts`의 `ICON_BUTTON_ICONS` = foundations §9 표, `content.md` §15 키 ↔ 다른 문서의 키 인용(DC10과 짝). 편집 때 쓴 scratchpad 도구(`spec-tools/`)를 단계 (a)에서 옮긴다 | README §2, 검토 P0-8 |
 

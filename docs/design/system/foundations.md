@@ -922,4 +922,4 @@ JS 타이머·Rust 셸이 쓰는 값이다. 이름과 값의 단일 원천은 �
 
 편집자 위임의 Worker 상수 여섯(위 세 행)은 DT15 대조 밖이다: `check-tokens.mjs`는 Worker 쪽으로 공지 상수 둘(`core/notice.ts`)만 읽는다(넓힐지는 `delegation.md` §18-4). 셸의 판정 직전 자동 확인 간격은 기능 ① 셸 단계(①-4)가 이 표에 행을 더한다.
 
-앱 아이콘 산출물 크기 집합(ico 11층·icns 10항목·Linux PNG 9종)은 `platform.md` §18.2가 소유한다(UI 아이콘이 아니다).
+앱 아이콘 산출물 크기 집합(ico 층 집합·icns 10항목·Linux PNG 9종)은 `platform.md` §18.2가 소유한다(UI 아이콘이 아니다).

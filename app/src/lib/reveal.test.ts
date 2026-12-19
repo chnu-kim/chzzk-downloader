@@ -434,6 +434,78 @@ describe('revealReasonOf · reasonInView', () => {
     }
   });
 
+  describe('띠 위끝 글줄 잘림(MG2 덧붙임)', () => {
+    /** 주소 칸 위 라벨(화면 줄 상자 top~bottom)과 Range 줄 상자 흉내. jsdom에는 Range.getClientRects가 없다 */
+    function withLabel(top: number, bottom: number, opts: { sticky?: boolean } = {}) {
+      const s = setupSelect();
+      const label = document.createElement('label');
+      label.textContent = '치지직 영상 주소';
+      if (opts.sticky) label.style.position = 'sticky';
+      s.main.prepend(label);
+      const lines = new Map<Node, { top: number; bottom: number }>([[label.firstChild!, { top, bottom }]]);
+      vi.stubGlobal(
+        'Range',
+        class {
+          node: Node | null = null;
+          selectNodeContents(n: Node) {
+            this.node = n;
+          }
+          getClientRects() {
+            const l = this.node && lines.get(this.node);
+            return l ? [{ top: l.top, bottom: l.bottom, left: 0, right: 100, width: 100, height: l.bottom - l.top }] : [];
+          }
+        },
+      );
+      const orig = document.createRange;
+      document.createRange = () => new (globalThis as unknown as { Range: new () => Range }).Range();
+      return { ...s, label, restore: () => void (document.createRange = orig) };
+    }
+
+    it('맞춘 자리에서 라벨이 띠 위끝(44)에 걸치면, 포커스 링 자리와 이유가 남는 한 라벨을 다 띠 밖으로 더 민다(17 → 22)', () => {
+      // 라벨 50~66: 17 올리면 33~49로 44에 걸친다 → 아래끝 66 − 44 = 22. 주소 칸 링 위끝 66 − 22 = 44 = 띠 위끝(남는다)
+      const { input, select, scrollTop, restore } = withLabel(50, 66);
+      try {
+        expect(revealReasonOf(select, input)).toBe(true);
+        expect(scrollTop()).toBe(22);
+      } finally {
+        restore();
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('더 밀면 지킬 포커스의 링 자리가 띠 밖이 되면 라벨 위끝을 띠 위끝에 맞춘다(덜 민다, 이유는 띠 밖으로 남는다: 개정 17 예외)', () => {
+      // 라벨 52~70: 17이면 35~53으로 걸친다. 다 밖은 26인데 주소 칸 링 위끝 66 − 26 = 40 < 44 → 위끝 맞춤 52 − 44 = 8
+      const { input, select, scrollTop, restore } = withLabel(52, 70);
+      try {
+        expect(revealReasonOf(select, input)).toBe(true);
+        expect(scrollTop()).toBe(8);
+      } finally {
+        restore();
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('걸치는 글줄이 없거나 sticky 줄 안의 글이면 처음 맞춘 자리(17) 그대로다', () => {
+      const a = withLabel(20, 36);
+      try {
+        expect(revealReasonOf(a.select, a.input)).toBe(true);
+        expect(a.scrollTop()).toBe(17);
+      } finally {
+        a.restore();
+        vi.unstubAllGlobals();
+      }
+      document.body.replaceChildren();
+      const b = withLabel(50, 66, { sticky: true });
+      try {
+        expect(revealReasonOf(b.select, b.input)).toBe(true);
+        expect(b.scrollTop()).toBe(17);
+      } finally {
+        b.restore();
+        vi.unstubAllGlobals();
+      }
+    });
+  });
+
   it('reasonInView: 사용자가 스크롤로 자리를 옮겼으면 쉬는 자리 맞춤을 그만둔다', () => {
     const { main, field, scrollTop } = setupSelect();
     const fires: (() => void)[] = [];

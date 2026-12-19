@@ -425,6 +425,24 @@ test('고정 줄: 위에 붙은 줄의 아랫변이 글자 줄을 가로지르�
   expect(hit(await at(0), 'sticky', 'cut', /\.line/)).toBe(false);
 });
 
+test('스크롤 영역 위끝: 흐름 안 툴바 밑에서 포커스 칸의 라벨 글줄 가운데가 잘리면 잡고, 줄이 다 밖·다 안이거나 포커스의 글이 아니면 잡지 않는다(MG2 덧붙임)', async ({ page }) => {
+  const at = async (scroll: number, focus = true) => {
+    await run2(page, `<div style="display:flex;flex-direction:column;height:231px"><header style="height:44px;flex:none;background:#eee">툴바</header>
+      <main class="m" style="flex:1;min-height:0;overflow-y:auto"><label class="lab" for="u" style="display:block;margin:0;padding-top:10px;line-height:20px">치지직 영상 주소</label><input id="u"><p style="height:600px"></p></main></div>`);
+    return page.evaluate(([s, f]) => {
+      if (f) (document.getElementById('u') as HTMLInputElement).focus({ preventScroll: true });
+      document.querySelector('.m')!.scrollTop = s as number;
+      return window.__vf2.run({ targets: 'button' });
+    }, [scroll, focus] as const);
+  };
+  // 글자 줄은 영역 안 10~30: 17만큼 올리면 -7~13으로 영역 위끝(0)에 걸친다. 30이면 다 밖, 0이면 다 안
+  expect(hit(await at(17), 'sticky', 'cut-edge', /\.lab/)).toBe(true);
+  expect(hit(await at(30), 'sticky', 'cut-edge', /\.lab/)).toBe(false);
+  expect(hit(await at(0), 'sticky', 'cut-edge', /\.lab/)).toBe(false);
+  // 포커스가 없으면(사용자가 둔 아무 스크롤 자리) 보지 않는다
+  expect(hit(await at(17, false), 'sticky', 'cut-edge', /\.lab/)).toBe(false);
+});
+
 test('막힌 이유: aria-describedby 이유가 바닥 고정 줄에 덮이면 잡고, 보이는 쌍둥이는 잡지 않는다', async ({ page }) => {
   const r = await run2(page, `<div style="height:256px;overflow:auto"><p style="height:190px;margin:0"></p>
       <p id="why1" style="margin:0">이름을 넣으면 받을 수 있어요</p><p style="height:400px"></p>

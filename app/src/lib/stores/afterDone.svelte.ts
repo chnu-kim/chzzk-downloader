@@ -7,14 +7,23 @@ import type { AfterActionChoice, AfterActionDto, PowerOpDto } from '../bindings'
 import { t } from '../copy/ko';
 import { announcer } from './announce.svelte';
 
+/** 보임 보고가 실패했을 때 다시 보내기까지(ms)와 횟수 */
+const REPORT_RETRY_MS = 1000;
+const REPORT_RETRIES = 3;
+
 class AfterDoneStore {
   /** 셸의 마지막 상태. 처음 읽기 전(로그인 전 포함)에는 null이고 Select를 그리지 않는다 */
   dto = $state<AfterActionDto | null>(null);
   /** 실행 실패 안내(C-f6-13)의 동작. 안내를 닫거나 다시 고르거나 새 카운트다운이 시작될 때까지 남는다 */
   failed = $state<PowerOpDto | null>(null);
   #speech = new AfterDoneAnnouncer();
-  /** 마지막으로 셸에 보고한 보임(같은 값을 거듭 보내지 않는다) */
-  #visible = false;
+  /** 화면이 마지막으로 알린 보임 */
+  #want = false;
+  /** 셸이 알고 있다고 보는 보임(보냈거나 보내는 중. 같은 값을 거듭 보내지 않는다). 보내기가 실패하면 되돌린다 */
+  #sent = false;
+  /** 실패 뒤 다시 보내기 예약과 남은 횟수(로그인이 풀려 command가 막혀도 끝없이 보내지 않는다) */
+  #retry: ReturnType<typeof setTimeout> | null = null;
+  #retriesLeft = REPORT_RETRIES;
 
   /** 이벤트를 듣는다. 상태 읽기는 로그인이 풀린 뒤 `load`(command가 게이트 뒤다) */
   start(): Promise<() => void> {
@@ -63,9 +72,28 @@ class AfterDoneStore {
 
   /** D9가 실제로 보이는지(대기열 맨 앞, `[aria-modal=true]`가 D9 하나). 바뀔 때만 보낸다 */
   report(visible: boolean) {
-    if (visible === this.#visible) return;
-    this.#visible = visible;
-    void api.countdownVisible(visible).catch(() => {});
+    this.#want = visible;
+    this.#retriesLeft = REPORT_RETRIES;
+    this.#flush();
+  }
+
+  /** 원하는 보임이 셸이 아는 값과 다르면 보낸다. 실패하면 셸은 앞 값을 그대로 들고 있으므로 되돌리고 잠시 뒤 다시
+   * 보낸다(Codex 리뷰 medium 8: 되돌리지 않으면 같은 값을 다시 보내지 않아 셸과 화면의 보임이 어긋난 채 남는다) */
+  #flush() {
+    const v = this.#want;
+    if (v === this.#sent) return;
+    this.#sent = v;
+    void api.countdownVisible(v).catch(() => {
+      // 그사이 다른 값을 보냈으면 그쪽 결과를 따른다
+      if (this.#sent !== v) return;
+      this.#sent = !v;
+      if (this.#retry || this.#retriesLeft <= 0) return;
+      this.#retriesLeft -= 1;
+      this.#retry = setTimeout(() => {
+        this.#retry = null;
+        this.#flush();
+      }, REPORT_RETRY_MS);
+    });
   }
 
   dismissFailed() {

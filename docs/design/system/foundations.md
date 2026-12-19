@@ -555,7 +555,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 | `--shadow-toast` | `0 0 0 1px rgba(0,0,0,.08), 0 6px 20px rgba(0,0,0,.16)` | `inset 0 0 0 1px var(--ref-gray-620), 0 6px 20px rgba(0,0,0,.45)` | 토스트(다크 안쪽 고리 = 다크 `--border-strong` 값, 3:1, ADR-0075) |
 | `--shadow-dialog` | `0 0 0 1px rgba(0,0,0,.10), 0 16px 40px rgba(0,0,0,.22)` | `inset 0 0 0 1px rgba(255,255,255,.10), 0 16px 40px rgba(0,0,0,.55)` | 대화상자 |
 
-세 단(menu < toast < dialog)이고 수치는 **[취향]**(ADR-0009. Fluent 2겹 ambient+key 구조를 따랐다, `E-SCALE-B*`). 그림자는 이 세 토큰 외에 없다(C3 "그림자는 떠 있는 것에만", K10. 강제 `design-lint`: `box-shadow` 선언은 `var(--shadow-*)`와 라디오 안쪽 고리 `inset 0 0 0 4px var(--surface)` 하나만 허용).
+세 단(menu < toast < dialog)이고 수치는 **[취향]**(ADR-0009. Fluent 2겹 ambient+key 구조를 따랐다, `E-SCALE-B*`). 그림자는 이 세 토큰 외에 없다(C3 "그림자는 떠 있는 것에만", K10. 강제 `design-lint`: `box-shadow` 선언은 `var(--shadow-*)`와 라디오 안쪽 고리 `inset 0 0 0 calc(var(--radio-size) / 4) var(--surface)` 하나만 허용).
 
 ---
 

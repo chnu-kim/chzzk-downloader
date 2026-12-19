@@ -77,7 +77,9 @@
     const left = p.left + parseFloat(ps.paddingLeft) + parseFloat(ps.borderLeftWidth);
     const right = p.right - parseFloat(ps.paddingRight) - parseFloat(ps.borderRightWidth);
     const sameLine = h.top < b.bottom - 1 && h.bottom > b.top + 1;
-    const inside = h.left >= left - 0.5 && h.right <= right + 0.5;
+    // 부모가 단추 묶음(카드 바닥 줄 .footer-actions처럼 힌트만큼 넓어지는 상자)이면 그 위 한 단의 상자 밖으로 나가는 것도 안 들어가는 것이다
+    const outer = parent.parentElement?.getBoundingClientRect();
+    const inside = h.left >= left - 0.5 && h.right <= right + 0.5 && (!outer || (h.left >= outer.left - 0.5 && h.right <= outer.right + 0.5));
     const labelKept = Math.abs(b.height - bare.height) < 0.5 && Math.abs(b.width - bare.width) < 0.5;
     // 힌트에 가장 가까운 단추가 자기 단추여야 한다(T08.5): 단추가 홀로 다음 줄로 접히면 힌트가 윗줄 다른 단추 바로 아래에 와
     // 그 단추의 단축키로 읽혔다(UI 개편 M20: [받기] → [다운로드]로 라벨이 길어져 320에서 생김, app.md 구현 중 변경 651 ⑭)

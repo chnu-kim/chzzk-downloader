@@ -79,7 +79,8 @@
   $effect(() => {
     ui.urlTarget = {
       focus: () => input?.focus(),
-      paste: (text) => void resolver.load(text),
+      // 지금 카드와 같은 주소면 다시 불러오지 않는다(고른 값 유지, 구현 중 변경 804)
+      paste: (text) => void resolver.paste(text),
     };
     return () => {
       ui.urlTarget = null;
@@ -109,7 +110,7 @@
     const whole = el.value === '' || (el.selectionStart === 0 && el.selectionEnd === el.value.length);
     if (!whole) return;
     e.preventDefault();
-    void resolver.load(text);
+    void resolver.paste(text);
   }
 </script>
 

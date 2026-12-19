@@ -91,10 +91,13 @@ describe('편집자 머리 행', () => {
   it('EV2 기다리는 초대가 있으면 기한을 말한다', async () => {
     const until = Math.floor(Date.now() / 1000) + 5 * 86400;
     await show(list({ pendingInviteUntil: until }));
-    // 주소가 화면에 없으면 '새로 만들면 앞 주소는 쓸 수 없게 됨' 조각을 함께 말한다(DC-78 ③ (가), T78.4)
+    // 주소가 화면에 없으면 '새로 만들면 앞 주소는 쓸 수 없게 됨' 문장을 둘째 줄로 함께 말한다(DC-78 ③ (가), T78.4).
+    // 상태 조각에 문장을 ` · `로 잇지 않는다(content.md §3.1-2, 검증 v2 copy-1)
     const help = t('editors.pending', { date: dayText(until, Date.now()) });
     // 보이는 글은 가운뎃점 앞 공백이 줄바꿈 없는 공백이다(keepSepWithPrev, 하네스 layout/sep-line-start)
-    expect(makeButton()).toHaveAccessibleDescription(keepSepWithPrev(`${help} · ${t('editors.pending.replaceNote')}`));
+    expect(makeButton()).toHaveAccessibleDescription(`${keepSepWithPrev(help)} ${t('editors.pending.replaceNote')}`);
+    expect(document.querySelector('.help-note')).toHaveTextContent(t('editors.pending.replaceNote'));
+    expect(makeButton().getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!.textContent).join(' ')).not.toContain(`· ${t('editors.pending.replaceNote')}`);
   });
 
   it('EV3 편집자 행: 이름은 <bdi> 안, 도움말은 부터/기다리는 중, 버튼 이름에 편집자 이름', async () => {

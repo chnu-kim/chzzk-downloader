@@ -10,8 +10,9 @@
   import Notice from '../ui/Notice.svelte';
   import { revealRowNotice } from '../../settingsSave';
 
-  /** `bare`: 여백·선 없는 칸(부른 쪽이 자리·여백을 갖는다: 파일 이름 규칙 행의 마지막 자식) */
-  let { row, bare = false }: { row: string; bare?: boolean } = $props();
+  /** `bare`: 여백·선 없는 칸(부른 쪽이 자리·여백을 갖는다: 파일 이름 규칙 행의 마지막 자식).
+   *  `ownLine`이 false면 아래 선을 긋지 않는다: 다음 형제가 제 윗선을 직접 긋는 행(FileNameTemplateRow .template)일 때 선이 2px로 겹친다(검증 v2 visual3-2) */
+  let { row, bare = false, ownLine = true }: { row: string; bare?: boolean; ownLine?: boolean } = $props();
 
   const failure = $derived(settings.rowFailure?.row === row ? settings.rowFailure.error : null);
   const copy = $derived(failure ? errorCopy(failure, { place: 'other' }) : null);
@@ -25,7 +26,7 @@
 {/snippet}
 
 {#if copy}
-  <div class={bare ? undefined : 'save-failed'} {@attach revealRowNotice}>{@render notice()}</div>
+  <div class={bare ? undefined : ['save-failed', !ownLine && 'no-line']} {@attach revealRowNotice}>{@render notice()}</div>
 {/if}
 
 {#snippet errorDetails()}<ErrorDetails detail={copy?.detail ?? ''} />{/snippet}
@@ -36,7 +37,7 @@
   .save-failed {
     padding: 0 var(--space-12) var(--space-12);
   }
-  .save-failed:not(:last-child) {
+  .save-failed:not(:last-child):not(.no-line) {
     border-bottom: 1px solid var(--separator);
   }
   .line {

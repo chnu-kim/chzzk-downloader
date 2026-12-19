@@ -116,6 +116,7 @@ type AnyScene = Pick<Screen, 'id' | 'slug' | 'scenario' | 'os' | 'drive' | 'sett
   neverRows?: VScene['neverRows'];
   shift?: VScene['shift'];
   init?: VScene['init'];
+  core?: VScene['core'];
 };
 const ALL: AnyScene[] = [...SCREENS, ...EXTRA_SCENES.map((x) => ({ ...x, ready: x.ready ?? ((p: Page) => p.locator('body')) }))];
 const dup = ALL.map((s) => s.slug).filter((s, i, a) => a.indexOf(s) !== i);
@@ -295,6 +296,21 @@ for (const screen of ALL) {
     if (findings.some((f) => !f.allowed)) {
       const p = await shot(page, join(OUT, 'png', `${tag}.png`));
       if (p) pngs.push(p);
+    }
+    // 핵심 요소 한 장(검증 v2 visual3-4): 화면 가운데 요소를 보이게 스크롤해 찍고 스크롤을 되돌린다(다음 단계는 같은 자리에서 돈다)
+    if (screen.core && driven) {
+      await saveScroll(page, 'core');
+      try {
+        // 가운데로: 가장자리에 붙이면 고정 머리줄 밑에 위쪽 문맥(스위치 행)이 가려진다
+        await screen.core(page).first().evaluate((el) => el.scrollIntoView({ block: 'center' }));
+        await settleAnimations(page);
+        const p = await shot(page, join(OUT, 'png', `${tag}__core.png`));
+        if (p) pngs.push(p);
+      } catch (e) {
+        notes.push(`핵심 요소 촬영 실패: ${(e as Error).message.split('\n')[0]}`);
+      } finally {
+        await restoreScroll(page, 'core');
+      }
     }
 
     // 7) 붙든 응답을 놓는다(자리 표시 → 실제 값). 순회 전에 해서 순회는 불러온 화면을 돈다

@@ -294,7 +294,7 @@ type RadioGroupProps<T extends string | number> = NameProps & {
 | 행 상태 | 면 | 점 | 글자 |
 |---|---|---|---|
 | rest | 투명 | 1px `--border-strong`, 면 `--surface` | `--fg`, 보조 `--fg-muted` |
-| 선택 | `--accent-soft`(비활성 창은 `--surface-2`, foundations §10) | 면·테두리 `--accent-ink`(surface·surface-2·accent-soft 어디서나 4.5:1, foundations §2.4), `box-shadow: inset 0 0 0 4px var(--surface)` 고리(허용된 유일한 box-shadow, foundations §6.4) | 같음 |
+| 선택 | `--accent-soft`(비활성 창은 `--surface-2`, foundations §10) | 면·테두리 `--accent-ink`(surface·surface-2·accent-soft 어디서나 4.5:1, foundations §2.4), `box-shadow: inset 0 0 0 calc(var(--radio-size) / 4) var(--surface)` 고리(허용된 유일한 box-shadow, foundations §6.4. 두께는 점 지름의 1/4이라 글자 크기 단계마다 16→4·20→5·32→8px로 점 비율이 같다, DC-86·app.md 구현 중 변경 802) | 같음 |
 | hover | 없음 | — | — |
 | pressed | `--surface-pressed` | — | — |
 | focus-visible | `.choice:has(input:focus-visible)`에 전역 outline(행 전체, HIG "목록은 행 하이라이트") | — | — |

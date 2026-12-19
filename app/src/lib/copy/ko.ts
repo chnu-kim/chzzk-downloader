@@ -262,7 +262,7 @@ export const ko = {
   'job.live.partial.body': '방송이 끊겨 이어 붙일 수 없어요. 녹화 마치기를 누르면 녹화한 부분까지 저장해요.',
   'job.live.end.ended.body': '방송이 끝나 녹화를 마쳤어요.',
   'job.live.end.stopped.body': '직접 녹화를 마쳤어요.',
-  'job.live.end.restarted.body': '방송이 다시 시작되어 녹화를 마쳤어요.',
+  'job.live.end.restarted.body': '방송이 다시 시작돼 녹화를 마쳤어요.',
   'job.live.end.other.body': '녹화가 끊겨 녹화한 부분까지 저장했어요.',
   'job.paused': '일시정지됨 · {bytes} 다운로드됨',
   'job.live.interrupted': '녹화 끊김',
@@ -520,7 +520,6 @@ export const ko = {
   'settings.about.checkFailed': '업데이트를 확인하지 못했어요',
   // 확인 결과 출처 불일치(UI 개편 DC-65 R65-4, 문구표 C-65-1): 배너 제목 update.untrusted를 빌리지 않는다
   'settings.about.checkUntrusted': '새 버전 정보를 확인할 수 없어요',
-  'settings.about.checkOffline': '로그인 서버에 연결할 수 없어 확인하지 못했어요',
   // 정보 절 [문제 보고용 정보 복사] 아래 펼침(F3 C-f3-2·C-f3-3, DC-F3.3)
   'about.preview.title': '복사할 내용',
   'about.preview.caption': '저장 폴더 경로, 영상 주소, 최근 영상 목록, 네이버 로그인 정보는 넣지 않아요.',
@@ -585,7 +584,7 @@ export const ko = {
   'editors.title': '편집자',
   'editors.empty': '영상 다운로드를 맡긴 사람이 없어요.',
   'editors.help': '맡긴 사람은 내 채널의 영상과 클립을 다운로드할 수 있어요.',
-  'editors.pending': '보낸 초대 주소가 있어요 · {date}까지',
+  'editors.pending': '보낸 초대 주소 있음 · {date}까지',
   'editors.pending.replaceNote': '새로 만들면 앞서 보낸 초대 주소는 쓸 수 없게 돼요.',
   'editors.limit': '편집자는 {n}명까지 맡길 수 있어요.',
   'editors.offline': '로그인 서버에 연결되면 초대 주소를 만들 수 있어요.',

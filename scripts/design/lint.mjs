@@ -390,7 +390,7 @@ function calcSpans(value) {
   return spans;
 }
 
-const RADIO_RING = 'inset 0 0 0 4px var(--surface)';
+const RADIO_RING = 'inset 0 0 0 calc(var(--radio-size) / 4) var(--surface)';
 /** DL15: 글자를 품은 컨트롤의 기본 규칙 selector(design/ui.css). 상태 규칙은 여백을 바꾸지 않는다 */
 const TEXT_CONTROLS = new Set(['.btn', '.btn-sm', '.btn-lg', '.btn.btn-ghost', '.field', '.field-wrap > input', '.select']);
 const TEXT_CONTROL_PADDING = /^calc\(\(var\(--control-h(?:-sm|-lg)?\) - var\(--leading-[a-z]+\)\) \/ [1-9]\d*\)$/;

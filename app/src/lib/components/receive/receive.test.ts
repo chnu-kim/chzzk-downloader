@@ -469,6 +469,42 @@ describe('ResolveCard', () => {
     expect(screen.getByRole('textbox', { name: t('filename.label') })).not.toHaveValue('고친 이름');
   });
 
+  it('카드가 열린 채 입력칸 밖 Mod+V: 같은 주소면 다시 불러오지 않아 고른 값이 남고, 다른 주소면 새 카드를 불러온다(검증 v2 ux-1)', async () => {
+    auth.status = { state: 'disabled' } as never;
+    ui.view = 'home';
+    try {
+      render(GlobalShortcuts);
+      const user = await openCard({ defaultQualityIndex: 0 });
+      await user.click(screen.getAllByRole('radio')[1]);
+      const name = screen.getByRole('textbox', { name: t('filename.label') });
+      await user.clear(name);
+      await user.type(name, '고친 이름');
+      const heading = screen.getByRole('heading', { name: /금요/ });
+      (document.activeElement as HTMLElement | null)?.blur();
+      const pasteOf = (text: string) => ({ clipboardData: { getData: () => text } });
+      // 같은 주소(앞뒤 공백은 걷는다): 막기만 하고(입력줄에 넣는 기본 동작 없음) 다시 불러오지 않는다
+      expect(await fireEvent.paste(document.body, pasteOf('  https://chzzk.naver.com/video/1234567 '))).toBe(false);
+      expect(api.resolve).toHaveBeenCalledTimes(1);
+      expect(resolver.state.kind).toBe('ready');
+      expect(screen.getByRole('heading', { name: /금요/ })).toBe(heading);
+      expect(screen.getAllByRole('radio')[1]).toBeChecked();
+      expect(screen.getByRole('textbox', { name: t('filename.label') })).toHaveValue('고친 이름');
+      // 입력줄 전체를 골라 같은 주소를 붙여넣어도 같다
+      await user.tripleClick(urlInput());
+      await user.paste('https://chzzk.naver.com/video/1234567');
+      expect(api.resolve).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('textbox', { name: t('filename.label') })).toHaveValue('고친 이름');
+      // 다른 주소: 지금처럼 곧바로 불러와 카드가 바뀐다(R62)
+      (document.activeElement as HTMLElement | null)?.blur();
+      expect(await fireEvent.paste(document.body, pasteOf('https://chzzk.naver.com/video/7654321'))).toBe(false);
+      expect(api.resolve).toHaveBeenLastCalledWith('https://chzzk.naver.com/video/7654321');
+      await waitFor(() => expect(screen.getByRole('textbox', { name: t('filename.label') })).not.toHaveValue('고친 이름'));
+      expect(screen.getAllByRole('radio')[0]).toBeChecked();
+    } finally {
+      auth.status = null;
+    }
+  });
+
   it('카드 바닥 [취소]와 머리 [×]는 포커스를 입력줄로 돌린다(DC-36)', async () => {
     const user = await openCard();
     await user.click(cardFooter().getByRole('button', { name: t('common.cancel') }));

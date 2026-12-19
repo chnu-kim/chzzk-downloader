@@ -29,7 +29,9 @@
   /* 기본 글머리표를 그대로 쓴다(forced-colors에서도 남는다). 토큰만 쓴다 */
   .update-notes {
     margin: 0;
-    padding-inline-start: var(--space-16);
+    /* 글머리표(바깥 marker) 폭은 글자 크기를 따르므로 들여쓰기도 함께 키운다(검증 v2 visual3-3): 행간 절반 + 8 = 보통 16 그대로, 크게 19,
+       아주 크게 25. 글머리표 왼끝이 안내 본문 글 시작과 맞는다(행간 전체 34는 아주 크게에서 글머리표가 본문보다 오른쪽으로 들어갔다) */
+    padding-inline-start: calc(var(--leading-body) / 2 + var(--space-8));
     color: var(--fg);
   }
   .update-notes > li + li {

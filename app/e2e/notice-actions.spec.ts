@@ -244,7 +244,8 @@ test('업데이트 확인 결과 넷: 아이콘·아이콘 색·글자색 --fg',
   const cases: [UpdateCheckDto, string, string][] = [
     [{ result: 'upToDate' }, t('settings.about.upToDate'), '--fg-muted'],
     [{ result: 'failed' }, t('settings.about.checkFailed'), '--danger-ink'],
-    [{ result: 'offline' }, t('settings.about.checkOffline'), '--warning-ink'],
+    // 오프라인은 실패와 같은 글이고 톤(아이콘색)만 다르다(decisions 개정 28 ②)
+    [{ result: 'offline' }, t('settings.about.checkFailed'), '--warning-ink'],
     // 확인 불가 결과 줄은 배너 제목을 빌리지 않는다(UI 개편 DC-65 R65-4, C-65-1)
     [{ result: 'untrusted' }, t('settings.about.checkUntrusted'), '--danger-ink'],
   ];
@@ -258,6 +259,8 @@ test('업데이트 확인 결과 넷: 아이콘·아이콘 색·글자색 --fg',
     expect(await line.evaluate((el) => getComputedStyle(el).color), `${check.result} 글자색`).toBe(fg);
     const icon = status.locator('.status-icon');
     await expect(icon.locator('svg')).toHaveCount(1);
-    expect(await icon.evaluate((el) => getComputedStyle(el).color), `${check.result} 아이콘색`).toBe(await varColor(page, iconVar));
+    const want = await varColor(page, iconVar);
+    // 글이 같은 앞 결과(실패)에서 바뀌는 동안을 기다린다
+    await expect.poll(() => icon.evaluate((el) => getComputedStyle(el).color), { message: `${check.result} 아이콘색` }).toBe(want);
   }
 });

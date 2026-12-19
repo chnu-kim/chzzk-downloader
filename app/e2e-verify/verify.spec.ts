@@ -301,7 +301,8 @@ for (const screen of ALL) {
     if (screen.core && driven) {
       await saveScroll(page, 'core');
       try {
-        await screen.core(page).first().scrollIntoViewIfNeeded();
+        // 가운데로: 가장자리에 붙이면 고정 머리줄 밑에 위쪽 문맥(스위치 행)이 가려진다
+        await screen.core(page).first().evaluate((el) => el.scrollIntoView({ block: 'center' }));
         await settleAnimations(page);
         const p = await shot(page, join(OUT, 'png', `${tag}__core.png`));
         if (p) pngs.push(p);

@@ -2,6 +2,8 @@
 // 키보드만으로 예약 등록(axe 0), 예약 행 [지금 다운로드] 뒤 곧바로 줄에 듦, f5 묻기 켬이면 등록 때 1회·시작 때 0.
 // 가짜 백엔드는 시각을 판정하지 않는다: 예약이 풀리는 1초 틱은 `releaseSchedules`로 흉내 낸다(폴더를 묻지 않는 셸과 같다).
 // 창 ✕는 가짜 셸의 닫기 판단 `requestClose`(작업 상태로 받는 중·예약 수를 센다)로 흉내 낸다.
+// 시각은 `page.clock.setFixedTime`으로 고정한다(타이머는 그대로 흐른다): 펼침의 처음 시 값이 "지금 이후 첫 정시"라 실제 시각에 기대면
+// 22시대(처음 값 23시)에 돌 때 시 칸 아래 화살표가 마지막 선택지에서 멈춰(엔진 기본 키, ADR-0401) 기대 값이 어긋났다.
 //
 // 낭독은 상주 polite 영역에 들어간 글을 **차례대로 기록해** 본다(`recordPolite`). 영역의 지금 글만 보면 예약 시작 낭독 바로 뒤의
 // 다른 낭독(받는 중 전이)이 다음 프레임에 영역을 바꿔, 느린 실행에서 확인 폴링이 그 사이를 놓쳤다(동시 실행 25회 중 2회 실패).
@@ -23,6 +25,15 @@ const group = (p: Page) => p.getByRole('group', { name: t('schedule.group') });
 const SCHEDULED_TEXT = t('job.scheduled', { time: '' }).trim();
 const SCHEDULED_NAME = new RegExp(`: ${SCHEDULED_TEXT}`);
 const row = (p: Page) => p.getByRole('article', { name: jobRowName(r.meta.title) });
+
+/** 고정 현재 시각(시간대는 playwright.config의 Asia/Seoul과 같은 +09:00): 처음 시 값 11시, 아래 화살표 한 번이면 12시 */
+const FIXED_NOW = new Date('2026-06-01T10:20:00+09:00');
+/** 시 칸 마지막 선택지(23시)가 처음 값이 되는 시각 */
+const LAST_HOUR_NOW = new Date('2026-06-01T22:20:00+09:00');
+
+test.beforeEach(async ({ page }) => {
+  await page.clock.setFixedTime(FIXED_NOW);
+});
 
 /**
  * 앱보다 먼저 싣는다: 상주 polite 영역(`[data-live-announcer] [aria-live="polite"]`)에 들어간 비지 않은 글을 바뀔 때마다 차례로
@@ -81,14 +92,16 @@ async function scheduleByKeyboard(p: Page) {
   const hour = group(p).getByRole('combobox', { name: t('schedule.hour') });
   await expect(hour).toBeFocused();
   const before = Number(await hour.inputValue());
+  // 고정 시각에서 처음 값은 11시다. 23시(마지막 선택지)였다면 아래 화살표로 값이 바뀌지 않는다: 아래 경계 시험이 따로 본다
+  expect(before).toBe(11);
   await p.keyboard.press('ArrowDown');
-  await expect(hour).toHaveValue(String((before + 1) % 24));
+  await expect(hour).toHaveValue(String(before + 1));
   await p.keyboard.press('Tab');
   const minute = group(p).getByRole('combobox', { name: t('schedule.minute') });
   await expect(minute).toBeFocused();
   await p.keyboard.press('ArrowDown');
   await expect(minute).toHaveValue('15');
-  return { hour: (before + 1) % 24, minute: 15 };
+  return { hour: before + 1, minute: 15 };
 }
 
 test('AC-F7-11 키보드만으로 예약: 펼침 axe 0, [예약]으로 예약 시각과 함께 한 번 등록, 행은 예약됨', async ({ app }) => {
@@ -116,6 +129,22 @@ test('AC-F7-11 키보드만으로 예약: 펼침 axe 0, [예약]으로 예약 �
   await expect(row(page)).toHaveAccessibleName(SCHEDULED_NAME);
   await expect(row(page)).toContainText(SCHEDULED_TEXT);
   await app.axe('예약 행');
+});
+
+test('시 칸 경계: 처음 값이 마지막 선택지(23시)면 아래 화살표는 그대로 23시(엔진 기본 키, 0시로 돌지 않는다), 위 화살표는 22시', async ({ app }) => {
+  const { page } = app;
+  await page.clock.setFixedTime(LAST_HOUR_NOW);
+  await app.open({ resolve: { [r.url]: r } });
+  await loadCardByKeyboard(page);
+  await tabTo(page, t('card.schedule'));
+  await page.keyboard.press('Enter');
+  const hour = group(page).getByRole('combobox', { name: t('schedule.hour') });
+  await expect(hour).toBeFocused();
+  await expect(hour).toHaveValue('23');
+  await page.keyboard.press('ArrowDown');
+  await expect(hour).toHaveValue('23');
+  await page.keyboard.press('ArrowUp');
+  await expect(hour).toHaveValue('22');
 });
 
 test('AC-F7-10 펼친 동안 Mod+Enter는 [받기]: 예약 없이 한 번 등록', async ({ app }) => {

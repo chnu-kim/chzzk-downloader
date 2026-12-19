@@ -652,6 +652,38 @@ export function installHelpers2(): void {
         break;
       }
     }
+    // (cut-edge) 스크롤 영역의 위끝(띠 위끝)이 글자 줄을 가로지르고, 그 위로 잘린 반쪽 자리에 영역 밖의 고정 막대(툴바처럼 흐름 안에서
+    // 스크롤하지 않는 머리)가 칠해져 있다: 글자 가운데가 막대 밑에서 잘린 줄(MG2 덧붙임, 320×231 x-after-done-mac의 주소 칸 라벨).
+    // 위의 cut은 sticky·fixed 줄만 보아 흐름 안 툴바 밑을 놓쳤다. 문서 자체 스크롤(위에 막대 없음)은 보지 않는다.
+    // 대상은 지금 포커스의 이름·설명 글(label·aria-labelledby·aria-describedby)만이다: 아무 스크롤 자리에서나 영역 끝은 어떤 글줄을 자르기
+    // 마련이고(사용자가 둔 자리), 앱이 포커스와 함께 맞춘 자리에서 그 포커스의 라벨이 반쯤 잘린 것만 깨진 화면이다(전체 실행에서 넓게 보면 256건이 임의 스크롤 자리였다)
+    const af = modal && !modal.contains(document.activeElement) ? null : document.activeElement;
+    const own: Element[] = [];
+    if (af && af !== document.body) {
+      for (const l of (af as HTMLInputElement).labels ?? []) own.push(l);
+      for (const a of ['aria-labelledby', 'aria-describedby'])
+        for (const id of (af.getAttribute(a) ?? '').split(/\s+/)) {
+          const e = id ? document.getElementById(id) : null;
+          if (e) own.push(e);
+        }
+    }
+    for (const s of own.length ? scrollers() : []) {
+      if (s === document.scrollingElement || s === document.documentElement || behindModal(s)) continue;
+      if (modal && !modal.contains(s)) continue;
+      const sr = s.getBoundingClientRect();
+      const edge = sr.top + s.clientTop;
+      if (edge < 2 || edge >= vh - 2) continue;
+      for (const { p, rects } of texts) {
+        if (cutDone.has(p) || !s.contains(p) || behindModal(p) || !own.some((o) => o.contains(p))) continue;
+        const lr = rects.find((q) => q.top < edge - 2 && q.bottom > edge + 2 && q.right > sr.left && q.left < sr.right);
+        if (!lr) continue;
+        const x = Math.min(Math.max((lr.left + lr.right) / 2, sr.left + 1), sr.right - 1);
+        const c = withHitTesting(() => coverAt(p, x, (lr.top + edge) / 2));
+        if (!c || s.contains(c)) continue;
+        cutDone.add(p);
+        out.findings.push({ check: 'sticky', kind: 'cut-edge', sc: '1.4.10', selector: sel(p), name: name(p), value: `글자 줄 ${Math.round(lr.top)}~${Math.round(lr.bottom)}을 스크롤 영역 ${short(s)}의 위끝 ${Math.round(edge)}이 가로지름(위는 ${short(c)})` });
+      }
+    }
     // (reason) 막힌 동작의 이유: aria-describedby 대상(숨긴 대상이면 같은 글의 보이는 쌍둥이)이 화면 안에서 안 덮인 채 보여야 한다
     // 못 고르는 선택지를 품은 Select(f6 목록 제목 줄, 이유 한 줄이 Select의 설명, F6-M4 AC-F6-16)도 막힌 조작으로 센다
     for (const ctl of document.querySelectorAll('[aria-disabled="true"][aria-describedby], button:disabled[aria-describedby], select[aria-describedby]:has(option:disabled)')) {

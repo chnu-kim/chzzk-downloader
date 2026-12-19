@@ -116,8 +116,11 @@ export function revealReasonIn(node: Element): boolean {
   return revealReasonOf(a);
 }
 
-/** 스크롤 영역 안에서 스크롤과 함께 움직이는 글줄 상자(sticky·fixed 줄 안의 글은 띠 끝에 붙어 있어 빼고, 빈 글·1px 이하 상자도 뺀다) */
-function lineBoxes(sp: Element): { top: number; bottom: number }[] {
+/**
+ * 스크롤 영역 안에서 스크롤과 함께 움직이는 글줄 상자(sticky·fixed 줄 안의 글은 띠 끝에 붙어 있어 빼고, 빈 글·1px 이하 상자도 뺀다).
+ * `within`이 있으면 그 요소들 안의 글만 본다(포커스의 라벨·설명 글)
+ */
+function lineBoxes(sp: Element, within?: Element[]): { top: number; bottom: number }[] {
   const out: { top: number; bottom: number }[] = [];
   const rg = document.createRange();
   if (typeof rg.getClientRects !== 'function') return out; // jsdom
@@ -132,11 +135,14 @@ function lineBoxes(sp: Element): { top: number; bottom: number }[] {
     }
     return v;
   };
-  const walk = document.createTreeWalker(sp, NodeFilter.SHOW_TEXT);
-  for (let t = walk.nextNode(); t; t = walk.nextNode()) {
-    if (!t.textContent?.trim() || isPinned(t.parentElement)) continue;
-    rg.selectNodeContents(t);
-    for (const r of rg.getClientRects()) if (r.width > 1 && r.height > 1) out.push({ top: r.top, bottom: r.bottom });
+  for (const root of within ?? [sp]) {
+    if (root !== sp && !sp.contains(root)) continue;
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+      if (!t.textContent?.trim() || isPinned(t.parentElement)) continue;
+      rg.selectNodeContents(t);
+      for (const r of rg.getClientRects()) if (r.width > 1 && r.height > 1) out.push({ top: r.top, bottom: r.bottom });
+    }
   }
   return out;
 }
@@ -145,8 +151,10 @@ function lineBoxes(sp: Element): { top: number; bottom: number }[] {
  * `delta`만큼 스크롤한 자리에서 띠 위끝이 글줄을 가로지르면(글자 가운데가 잘린 줄은 깨진 화면으로 보인다, MG2 덧붙임) 잘림 없는 자리로 고친다.
  * 1) 그 글줄을 다 띠 밖으로 더 민다(줄 아래끝 = 띠 위끝) — 보일 범위(`want`: 이유·컨트롤·지킬 포커스)가 여전히 다 띠 안일 때만.
  * 2) 안 되면 글줄 위끝을 띠 위끝에 맞춘다(덜 민다). 이때 이유가 띠 밖으로 남을 수 있다: 개정 17 예외(포커스 우선, app.md 구현 중 변경 301).
+ * `lessFirst`면 차례가 거꾸로다(포커스 자리 맞춤 `settleFocusLines`: 포커스의 라벨·도움말 줄은 먼저 온전히 보인다).
  * 어느 쪽이든 포커스 몫(`focus`: 컨트롤·지킬 포커스의 링 자리)은 띠 안이어야 하고, 그런 자리가 없으면 null(움직이지 않는다).
- * 스크롤 범위 끝에서 멈추는 만큼은 실제로 움직일 양으로 줄여 판정한다. 처음 자리에 잘린 줄이 없으면 `delta` 그대로다
+ * 스크롤 범위 끝에서 멈추는 만큼은 실제로 움직일 양으로 줄여 판정한다(끝에 막혀 그 줄이 여전히 잘리면 다음 차례로 간다).
+ * `lines`가 있으면 그 글줄만 본다(없으면 영역 안 모든 글줄). 처음 자리에 잘린 줄이 없으면 `delta` 그대로다
  */
 function settleCut(
   sp: Element,
@@ -154,13 +162,16 @@ function settleCut(
   delta: number,
   want: { top: number; bottom: number },
   focus: { top: number; bottom: number },
+  opt: { lines?: () => { top: number; bottom: number }[]; lessFirst?: boolean } = {},
 ): number | null {
   const max = sp.scrollHeight - sp.clientHeight;
   // 실제로 움직일 양(스크롤 범위 끝에서 멈춘다). 판정은 이것으로 하고, 돌려주는 값은 그대로 둔다(브라우저가 같은 끝에서 멈춘다)
   const eff = (d: number) => (max > 0 ? Math.min(Math.max(sp.scrollTop + d, 0), max) - sp.scrollTop : d);
   const inBand = (r: { top: number; bottom: number }, d: number) => r.top - eff(d) >= band.top - 0.5 && r.bottom - eff(d) <= band.bottom + 0.5;
   let lines: { top: number; bottom: number }[] | null = null;
-  const cutAt = (d: number) => (lines ??= lineBoxes(sp)).find((l) => l.top - eff(d) < band.top - 1 && l.bottom - eff(d) > band.top + 1);
+  // 2px 안쪽 걸침은 잘림으로 치지 않는다: 큰 글자에서 이웃 줄 상자가 2px 겹쳐(줄 높이 < 글자 상자), 한 줄을 띠 위끝에 맞추면 윗줄 아래끝이 늘 걸쳤다(하네스 cut-edge와 같은 여유)
+  const cuts = (l: { top: number; bottom: number }, d: number) => l.top - eff(d) < band.top - 2 && l.bottom - eff(d) > band.top + 2;
+  const cutAt = (d: number) => (lines ??= opt.lines ? opt.lines() : lineBoxes(sp)).find((l) => cuts(l, d));
   if (!cutAt(delta)) return delta;
   let d = delta;
   let fallback = false;
@@ -168,16 +179,25 @@ function settleCut(
     const l = cutAt(d);
     if (!l) break;
     const out = l.bottom - band.top;
-    if (!fallback && inBand(want, out) && inBand(focus, out)) {
-      d = out;
+    const back = l.top - band.top;
+    const [first, second] = opt.lessFirst ? [back, out] : [out, back];
+    if (!fallback && !cuts(l, first) && inBand(want, first) && inBand(focus, first)) {
+      d = first;
       continue;
     }
-    // 덜 밀기로 넘어가면 그 뒤로는 같은 쪽으로만 간다(위아래로 오가며 돌지 않게)
+    // 다음 차례로 넘어가면 그 뒤로는 같은 쪽으로만 간다(위아래로 오가며 돌지 않게)
     fallback = true;
-    d = l.top - band.top;
+    d = second;
   }
   if (cutAt(d) || !inBand(focus, d)) return null;
   return d;
+}
+
+/** 요소 상자에 링 자리(scroll-margin, app.css 링 자리 규칙)를 더한 세로 범위. `raw`는 요소 상자 그대로 */
+function ringBox(el: Element): { top: number; bottom: number; raw: DOMRect } {
+  const r = el.getBoundingClientRect();
+  const cs = getComputedStyle(el);
+  return { top: r.top - (parseFloat(cs.scrollMarginTop) || 0), bottom: r.bottom + (parseFloat(cs.scrollMarginBottom) || 0), raw: r };
 }
 
 /**
@@ -195,11 +215,6 @@ export function revealReasonOf(ctl: HTMLElement, keep?: Element | null): boolean
   if (!reasons.length) return false;
   const sp = scrollParent(ctl);
   const band = viewBand(sp);
-  const ringBox = (el: Element) => {
-    const r = el.getBoundingClientRect();
-    const cs = getComputedStyle(el);
-    return { top: r.top - (parseFloat(cs.scrollMarginTop) || 0), bottom: r.bottom + (parseFloat(cs.scrollMarginBottom) || 0), raw: r };
-  };
   const c = ringBox(ctl);
   // 컨트롤이 띠 밖이면 사용자가 스크롤로 치워 둔 것이다: 당기지 않는다(MG2 리뷰 D4, keepFocusAfterGrow와 같은 막)
   if (c.raw.bottom <= band.top + 0.5 || c.raw.top >= band.bottom - 0.5) return false;
@@ -223,6 +238,51 @@ export function revealReasonOf(ctl: HTMLElement, keep?: Element | null): boolean
   // 포커스 몫(컨트롤과 지킬 포커스의 링 자리): 글줄 잘림을 피하느라 옮긴 자리에서도 이것만은 띠 안이어야 한다(포커스가 이긴다)
   const focus = { top: Math.min(c.top, kept?.top ?? Infinity), bottom: Math.max(c.bottom, kept?.bottom ?? -Infinity) };
   const d = settleCut(sp, band, delta, { top, bottom }, focus);
+  if (d === null || Math.abs(d) < 0.5) return false;
+  sp.scrollTop += d;
+  return true;
+}
+
+/** 요소의 이름·설명 글: 연결된 label, aria-labelledby·aria-describedby가 가리키는 요소(자기 자신은 뺀다) */
+function ownTexts(el: Element): Element[] {
+  const out: Element[] = [];
+  for (const l of (el as HTMLInputElement).labels ?? []) if (!l.contains(el)) out.push(l);
+  for (const a of ['aria-labelledby', 'aria-describedby'])
+    for (const id of (el.getAttribute(a) ?? '').split(/\s+/)) {
+      const e = id ? document.getElementById(id) : null;
+      if (e && e !== el && !e.contains(el) && !out.includes(e)) out.push(e);
+    }
+  return out;
+}
+
+/**
+ * 포커스가 옮겨 가 스크롤 자리가 정해진 뒤(브라우저 포커스 스크롤·`keepRing`·저장 실패 Notice 맞춤·오류 맞춤 등), 띠 위끝(고정 막대 밑)이
+ * 그 포커스의 라벨·도움말 글줄을 가로지르면 잘림 없는 자리로 고친다(UI 개편 MG2 덧붙임, app.md 구현 중 변경 301). 아주 크게 320×231 설정 화면에서
+ * Tab·저장 실패 뒤 되돌린 포커스의 행 라벨 줄이 툴바 밑에서 반쯤 잘렸다(하네스 sticky/cut-edge 9건).
+ * 1) 먼저 그 줄 위끝을 띠 위끝에 맞춘다(덜 민다) — 포커스 링 자리와 지금 띠 안에 다 보이는 오류(role=alert)가 함께 띠 안에 남을 때만.
+ * 2) 안 되면 그 줄을 다 띠 밖으로 민다(더 민다) — 포커스 링 자리는 띠 안에 남을 때만. 둘 다 안 되면 움직이지 않는다.
+ * 포커스가 붙은(sticky) 줄 안이거나 링 자리가 이미 띠 밖이면(사용자가 치워 둔 자리, 띠보다 큰 요소) 손대지 않는다. 움직였으면 true
+ */
+export function settleFocusLines(el: Element): boolean {
+  if (!(el instanceof HTMLElement) || document.activeElement !== el) return false;
+  const sp = scrollParent(el);
+  for (let a = el.parentElement; a && a !== sp; a = a.parentElement) if (getComputedStyle(a).position === 'sticky') return false;
+  const own = ownTexts(el);
+  if (!own.length) return false;
+  const band = viewBand(sp);
+  const fits = (r: { top: number; bottom: number }) => r.top >= band.top - 0.5 && r.bottom <= band.bottom + 0.5;
+  const ring = ringBox(el);
+  if (!fits(ring)) return false;
+  let top = ring.top;
+  let bottom = ring.bottom;
+  for (const a of sp.querySelectorAll('[role="alert"]')) {
+    if (a.getClientRects().length === 0) continue;
+    const r = a.getBoundingClientRect();
+    if (r.height < 1 || !fits(r)) continue;
+    top = Math.min(top, r.top);
+    bottom = Math.max(bottom, r.bottom);
+  }
+  const d = settleCut(sp, band, 0, { top, bottom }, ring, { lines: () => lineBoxes(sp, own), lessFirst: true });
   if (d === null || Math.abs(d) < 0.5) return false;
   sp.scrollTop += d;
   return true;

@@ -330,6 +330,10 @@ export const ko = {
   'dialog.closeLive.body': '받는 중인 영상이 {n}개 있어요. 닫으면 녹화 중인 방송은 지금까지 받은 만큼 저장하고, 나머지는 일시정지돼요.',
   'dialog.closeLive.allBody': '녹화 중인 방송이 {n}개 있어요. 닫으면 지금까지 받은 만큼 저장하고 녹화를 마쳐요.',
   'dialog.closeLive.confirm': '녹화를 마치고 닫기',
+  // 예약만 남은 채 닫기(f7 DC-F7.8, 문구표 C-f7-12). 실행 쪽 [닫기]는 common.close를 쓴다
+  'dialog.closeScheduled.title': '예약한 다운로드를 두고 닫을까요?',
+  'dialog.closeScheduled.body': '예약한 다운로드 {n}개는 앱이 켜져 있을 때만 시작해요.',
+  'dialog.closeScheduled.keep': '창 열어 두기',
   'dialog.cancel.title': '받기를 취소할까요?',
   'dialog.cancel.body': '{size}까지 받았어요. 취소하면 받다 만 파일이 지워지고 되돌릴 수 없어요.',
   'dialog.cancel.confirm': '취소하고 지우기',

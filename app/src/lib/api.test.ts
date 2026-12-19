@@ -229,14 +229,17 @@ describe('api.ts', () => {
 });
 
 describe('close-requested', () => {
-  it('Rust가 보낸 받는 중 작업 수를 넘기고, 그만 들으면 더 받지 않는다', async () => {
+  it('Rust가 보낸 받는 중 작업 수·예약 수를 넘기고, 그만 들으면 더 받지 않는다', async () => {
     mockIPC(() => undefined, { shouldMockEvents: true });
     const { emit } = await import('@tauri-apps/api/event');
-    const got: number[] = [];
-    const off = await api.onCloseRequested((n) => got.push(n));
-    await emit(api.CLOSE_REQUESTED, { running: 2 });
+    const got: [number, number][] = [];
+    const off = await api.onCloseRequested((n, s) => got.push([n, s]));
+    await emit(api.CLOSE_REQUESTED, { running: 2, scheduled: 0 });
+    await emit(api.CLOSE_REQUESTED, { running: 0, scheduled: 3 });
+    // 예약 수가 없는 payload는 0
+    await emit(api.CLOSE_REQUESTED, { running: 1 });
     off();
-    await emit(api.CLOSE_REQUESTED, { running: 3 });
-    expect(got).toEqual([2]);
+    await emit(api.CLOSE_REQUESTED, { running: 3, scheduled: 0 });
+    expect(got).toEqual([[2, 0], [0, 3], [1, 0]]);
   });
 });

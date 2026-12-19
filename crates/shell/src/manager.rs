@@ -691,6 +691,26 @@ impl<B: Backend> DownloadManager<B> {
         self.inner.lock().jobs.values().filter(|j| j.busy()).count()
     }
 
+    /// 아직 시각이 오지 않은 예약 수(`queued` + `scheduled_at > now`, f7 DC-F7.8). 창 닫기 확인의 예약 판에 쓴다.
+    pub fn scheduled_count(&self) -> usize {
+        self.scheduled_count_at(now_secs())
+    }
+
+    /// [`scheduled_count`]를 시각 `now`(unix 초)로 센다(시험이 벽시계를 주입한다). 지우는 중인 작업·놓친 예약(`paused`)·
+    /// 시각이 지나 다음 틱을 기다리는 예약은 세지 않는다(닫아도 다음 실행의 reconcile이 같은 판정을 한다, DC-F7.6).
+    pub fn scheduled_count_at(&self, now: u64) -> usize {
+        self.inner
+            .lock()
+            .jobs
+            .values()
+            .filter(|j| {
+                !j.removing
+                    && j.rec.status == JobStatus::Queued
+                    && j.rec.scheduled_at.is_some_and(|at| at > now)
+            })
+            .count()
+    }
+
     /// 작업을 추가한다(§6.2). 최종 경로를 계산해 저장하고, 같은 경로의 활성 작업이 있으면 `duplicateOutput`.
     ///
     /// 소유 검사(`OwnershipGate`)와 설정의 최근 VOD·마지막 화질 갱신은 부르는 쪽(command)이 한다.

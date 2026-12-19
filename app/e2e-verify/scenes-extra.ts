@@ -916,6 +916,25 @@ export const EXTRA_SCENES: VScene[] = [
     },
     ready: (p) => modalNamed(p, t('dialog.closeLive.title')),
   },
+  // f7 F7-M4 D1 예약 판(features.md §8.3 dialog-close-scheduled, AC-F7-17): 받는 중 0 + 아직 시각 안 온 예약만 남은 채 창 ✕.
+  // 가짜 셸의 닫기 판단(requestClose)이 작업 상태로 예약 수를 세어 close-requested를 보낸다. 점검 dialog/*(initial-focus = [창 열어 두기])
+  {
+    id: 'D1 닫기 확인(예약만 남음)',
+    slug: 'x-dialog-close-scheduled',
+    ref: 'DC-F7.8',
+    scenario: (_e, now) => ({
+      auth: SIGNED_IN,
+      jobs: [
+        job(1, { title: '예약한 영상 하나', status: 'queued', scheduledAt: now + 3 * 3600 }),
+        job(2, { title: '예약한 영상 둘', status: 'queued', scheduledAt: now + 20 * 3600 }),
+      ],
+    }),
+    drive: async (app) => {
+      await app.page.getByRole('article', { name: jobRowName('예약한 영상 하나') }).waitFor();
+      await app.ctl((c) => c.requestClose(), null);
+    },
+    ready: (p) => modalNamed(p, t('dialog.closeScheduled.title')),
+  },
   {
     id: 'D2 녹화 취소 확인(생방송)',
     slug: 'x-d2-live',

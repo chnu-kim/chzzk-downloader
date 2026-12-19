@@ -695,6 +695,28 @@ fn close_is_not_guarded_without_running_jobs() {
     assert!(asked.lock().unwrap().is_empty());
 }
 
+/// 예약만 남은 채 닫기(f7 DC-F7.8, AC-F7-14): 받는 중 0 + 아직 시각 안 온 예약 1 → 막고 D1 예약 판(`running` 0·`scheduled` 1).
+/// 예약을 [지금 받기]로 풀어 받는 중이 되면 보통 D1(수 둘 다 실린다). 놓친 예약만 남으면(paused) 묻지 않는다.
+#[test]
+fn close_is_guarded_while_a_schedule_waits() {
+    let f = fixture();
+    let h = f.app.handle();
+    let asked = close_requests(h);
+    let mut body = enqueue_body(1, "720p", None);
+    body["req"]["scheduledAt"] = json!(chzzk_shell::jobs::now_secs() + 3 * 3600);
+    let job = invoke(&f.main, "enqueue", body).unwrap();
+    assert_eq!(job["status"], json!("queued"));
+    assert!(guard_close(h));
+    assert_eq!(
+        *asked.lock().unwrap(),
+        vec![json!({ "running": 0, "scheduled": 1 })]
+    );
+    // 예약을 지우면(일시정지 = 예약 지움, 놓친 예약과 같은 paused) 받는 중도 예약도 없어 묻지 않는다
+    invoke(&f.main, "pause_job", json!({ "id": job["id"] })).unwrap();
+    assert!(!guard_close(h));
+    assert_eq!(asked.lock().unwrap().len(), 1);
+}
+
 #[test]
 fn close_is_guarded_while_a_job_runs() {
     let server = hanging_server();
@@ -703,7 +725,10 @@ fn close_is_guarded_while_a_job_runs() {
     let h = f.app.handle();
     let asked = close_requests(h);
     assert!(guard_close(h));
-    assert_eq!(*asked.lock().unwrap(), vec![json!({ "running": 1 })]);
+    assert_eq!(
+        *asked.lock().unwrap(),
+        vec![json!({ "running": 1, "scheduled": 0 })]
+    );
     stop_all(h);
 }
 
@@ -718,7 +743,10 @@ fn quit_menu_is_guarded_while_a_job_runs() {
     let h = f.app.handle();
     let asked = close_requests(h);
     assert!(!request_quit(h));
-    assert_eq!(*asked.lock().unwrap(), vec![json!({ "running": 1 })]);
+    assert_eq!(
+        *asked.lock().unwrap(),
+        vec![json!({ "running": 1, "scheduled": 0 })]
+    );
     // 종료 중에도 끝내지 않는다(D1 없이 조용히).
     h.state::<Quitting>().0.store(true, Ordering::SeqCst);
     assert!(!request_quit(h));
@@ -857,7 +885,7 @@ fn closing_the_main_window_is_blocked_while_downloading() {
         exits_while_running, 0,
         "받는 중인데 main 창 닫기를 막지 않았다"
     );
-    assert_eq!(asked, vec![json!({ "running": 1 })]);
+    assert_eq!(asked, vec![json!({ "running": 1, "scheduled": 0 })]);
 }
 
 #[test]

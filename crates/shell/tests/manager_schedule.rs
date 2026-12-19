@@ -449,3 +449,44 @@ async fn tick_does_nothing_while_quitting() {
     assert_eq!(h.status(s.id), JobStatus::Queued);
     assert_eq!(h.job(s.id).scheduled_at, Some(at));
 }
+
+/// 창 닫기 확인의 예약 판(f7 DC-F7.8, AC-F7-14 셸 몫): 아직 시각이 오지 않은 `queued` 예약만 센다. 시각이 지나 다음 틱을 기다리는
+/// 예약·풀린 예약(보통 대기)·놓친 예약(`paused`)·받는 중·지우는 중은 세지 않는다. 받는 중 수(`running_count`)와 따로 센다.
+#[tokio::test(start_paused = true)]
+async fn scheduled_count_counts_only_future_schedules() {
+    let h = Harness::new(1);
+    let gate = Arc::new(Notify::new());
+    h.fake.script_for(
+        h.output("a"),
+        Script::new().bytes(1, None).hold(gate.clone()),
+    );
+    let now = now_secs();
+    assert_eq!(h.mgr.scheduled_count_at(now), 0, "빈 목록");
+    let a = h.enqueue("a");
+    until("a 시작", || h.status(a.id) == JobStatus::Running).await;
+    assert_eq!(h.mgr.scheduled_count_at(now), 0, "받는 중은 예약이 아니다");
+    let s1 = enqueue_at(&h, "s1", now + 3 * 3600);
+    let s2 = enqueue_at(&h, "s2", now + MIN);
+    let missed = enqueue_at(&h, "missed", now + 2 * MIN);
+    let _plain = h.enqueue("b");
+    assert_eq!(h.mgr.scheduled_count_at(now), 3);
+    assert_eq!(h.mgr.running_count(), 1, "예약은 받는 중 수에 들지 않는다");
+    // 시각이 지난 예약(다음 틱 전)은 세지 않는다
+    assert_eq!(h.mgr.scheduled_count_at(now + MIN), 2);
+    // 풀린 예약(슬롯이 없어 보통 대기)은 세지 않는다
+    assert_eq!(h.mgr.tick_schedules_at(now + MIN), vec![s2.id]);
+    assert_eq!(h.status(s2.id), JobStatus::Queued);
+    assert_eq!(h.mgr.scheduled_count_at(now), 2);
+    // 놓친 예약(paused)은 세지 않는다
+    h.mgr
+        .tick_schedules_at(now + 2 * MIN + SCHEDULE_GRACE_MS / 1000 + 1);
+    assert_eq!(h.status(missed.id), JobStatus::Paused);
+    assert_eq!(h.mgr.scheduled_count_at(now), 1);
+    // [지금 받기]로 예약을 지우면 0
+    h.mgr.start_scheduled_now(s1.id).unwrap();
+    assert_eq!(h.mgr.scheduled_count_at(now), 0);
+    // 벽시계 판(`scheduled_count`)도 같은 규칙: 먼 예약 하나
+    let _s3 = enqueue_at(&h, "s3", now_secs() + 3600);
+    assert_eq!(h.mgr.scheduled_count(), 1);
+    gate.notify_one();
+}

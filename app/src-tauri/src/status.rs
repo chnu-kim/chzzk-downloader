@@ -106,6 +106,7 @@ pub struct Step {
 
 /// 잠자기 방지 대상 작업 수 = running + pausing + 받는 중인 채팅(chat.md §4.2: 긴 VOD의 채팅을 받다 잠들지 않게).
 /// 연결 대기 중(phase만 다른 running)도 센다. 창 닫기 확인(`running_count`)은 채팅을 세지 않는다.
+/// 예약 대기(`queued` + `scheduled_at`)·놓친 예약(`paused`)은 세지 않는다: 예약만 있을 때 잠자기 방지를 잡지 않는다(f7 DC-F7.9).
 pub fn busy_count(jobs: &[JobDto]) -> usize {
     jobs.iter()
         .filter(|j| {
@@ -351,6 +352,52 @@ mod tests {
         // 다시 끄면 놓는다
         let s = st.step(&[job(1, JobStatus::Running)], true, false);
         assert_eq!(s.keep_awake, Some(false));
+    }
+
+    /// 예약 대기만 있을 때 잠자기 방지를 잡지 않는다(f7 DC-F7.9, AC-F7-15): 가짜 가드로 예약만 → 얻기 0회, 예약이 풀려
+    /// 받기를 시작한 뒤 1회. 놓친 예약(paused + 예약 유지)도 잡지 않는다.
+    #[test]
+    fn scheduled_only_never_holds_then_start_holds_once() {
+        use std::sync::Arc;
+        use std::sync::atomic::AtomicUsize;
+        struct Counting(Arc<AtomicUsize>);
+        impl SleepGuard for Counting {
+            fn acquire(&mut self, _reason: &str) -> Result<(), String> {
+                self.0.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            }
+            fn release(&mut self) {}
+        }
+        let acquired = Arc::new(AtomicUsize::new(0));
+        let st = StatusState::new(BoxedGuard::new(Counting(acquired.clone())));
+        let scheduled = |id, at| JobDto {
+            scheduled_at: Some(at),
+            ..job(id, JobStatus::Queued)
+        };
+        let missed = JobDto {
+            scheduled_at: Some(1),
+            ..job(3, JobStatus::Paused)
+        };
+        let waiting = [
+            scheduled(1, 4_000_000_000),
+            scheduled(2, 4_000_003_600),
+            missed.clone(),
+        ];
+        for _ in 0..3 {
+            let s = st.step(&waiting, true, true);
+            assert_eq!(s.keep_awake, None);
+        }
+        assert_eq!(acquired.load(Ordering::SeqCst), 0, "예약만 있을 때 잡았다");
+        assert!(!st.keep_awake_active());
+        // 예약 1이 풀려 받기 시작: 한 번 잡는다
+        let started = [
+            job(1, JobStatus::Running),
+            scheduled(2, 4_000_003_600),
+            missed,
+        ];
+        assert_eq!(st.step(&started, true, true).keep_awake, Some(true));
+        st.step(&started, true, true);
+        assert_eq!(acquired.load(Ordering::SeqCst), 1);
     }
 
     #[test]

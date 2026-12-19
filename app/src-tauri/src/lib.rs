@@ -126,19 +126,33 @@ pub enum CloseDecision {
     Allow,
     /// 막기만 한다. `quit`이 받는 중인 작업을 멈추고 저장하는 중이다(최대 3초 뒤 `quit`이 `exit(0)`).
     PreventSilently,
-    /// 막고 D1을 띄운다(받는 중인 작업 수).
-    Ask(u32),
+    /// 막고 D1을 띄운다. 받는 중이 있으면 보통 D1 하나, 받는 중 0 + 예약만 있으면 D1 예약 판(f7 DC-F7.8)이다.
+    Ask {
+        /// 받는 중인 작업 수
+        running: u32,
+        /// 아직 시각이 오지 않은 예약 수
+        scheduled: u32,
+    },
 }
 
 /// 닫기 판단. main 창이 이미 없으면 D1을 띄울 곳이 없으므로 막지 않는다
-/// (막으면 창 없는 프로세스만 남는다. 남은 `running`은 다음 실행의 reconcile이 `interrupted`로 바꾼다).
-pub fn close_decision(quitting: bool, running: usize, has_main: bool) -> CloseDecision {
+/// (막으면 창 없는 프로세스만 남는다. 남은 `running`은 다음 실행의 reconcile이 `interrupted`로 바꾸고, 예약은 그대로 남는다).
+/// 받는 중 0 ∧ 아직 시각 안 온 예약 0이면 묻지 않는다(DC-69 69.2·T69.3, 개정 10: Z1). 예약만 있으면 D1 예약 판으로 묻는다(DC-F7.8).
+pub fn close_decision(
+    quitting: bool,
+    running: usize,
+    scheduled: usize,
+    has_main: bool,
+) -> CloseDecision {
     if quitting {
         CloseDecision::PreventSilently
-    } else if running == 0 || !has_main {
+    } else if (running == 0 && scheduled == 0) || !has_main {
         CloseDecision::Allow
     } else {
-        CloseDecision::Ask(u32::try_from(running).unwrap_or(u32::MAX))
+        CloseDecision::Ask {
+            running: u32::try_from(running).unwrap_or(u32::MAX),
+            scheduled: u32::try_from(scheduled).unwrap_or(u32::MAX),
+        }
     }
 }
 
@@ -370,20 +384,24 @@ pub fn guard_close<R: Runtime>(app: &AppHandle<R>) -> bool {
     let quitting = app
         .try_state::<Quitting>()
         .is_some_and(|q| q.0.load(Ordering::SeqCst));
-    let running = if quitting {
-        0
+    let (running, scheduled) = if quitting {
+        (0, 0)
     } else {
-        app.try_state::<App>()
-            .map_or(0, |s| s.manager.running_count())
+        app.try_state::<App>().map_or((0, 0), |s| {
+            (s.manager.running_count(), s.manager.scheduled_count())
+        })
     };
     let has_main = app.get_webview_window("main").is_some();
-    match close_decision(quitting, running, has_main) {
+    match close_decision(quitting, running, scheduled, has_main) {
         CloseDecision::Allow => false,
         CloseDecision::PreventSilently => true,
-        CloseDecision::Ask(running) => {
+        CloseDecision::Ask { running, scheduled } => {
             focus_main(app);
-            if let Err(e) = app.emit_to("main", CLOSE_REQUESTED, CloseRequestedPayload { running })
-            {
+            if let Err(e) = app.emit_to(
+                "main",
+                CLOSE_REQUESTED,
+                CloseRequestedPayload { running, scheduled },
+            ) {
                 tracing::warn!(error = %e, "close-requested를 보내지 못함");
             }
             true
@@ -1222,19 +1240,29 @@ mod tests {
 
     #[test]
     fn close_decision_table() {
-        // 받는 중인 작업이 없으면 그대로 닫는다.
-        assert_eq!(close_decision(false, 0, true), CloseDecision::Allow);
+        let ask = |running, scheduled| CloseDecision::Ask { running, scheduled };
+        // 받는 중인 작업도 아직 시각 안 온 예약도 없으면 그대로 닫는다(T69.3).
+        assert_eq!(close_decision(false, 0, 0, true), CloseDecision::Allow);
         // 받는 중이면 D1.
-        assert_eq!(close_decision(false, 2, true), CloseDecision::Ask(2));
-        // main 창이 이미 없으면 D1을 띄울 곳이 없다: 막지 않는다(창 없는 프로세스가 남지 않게).
-        assert_eq!(close_decision(false, 1, false), CloseDecision::Allow);
-        // quit 중에는 작업 수·창과 무관하게 조용히 막는다(quit이 저장을 마치고 직접 끝낸다).
+        assert_eq!(close_decision(false, 2, 0, true), ask(2, 0));
+        // 받는 중 0 + 예약 1 → D1 예약 판(f7 DC-F7.8, AC-F7-14).
+        assert_eq!(close_decision(false, 0, 1, true), ask(0, 1));
+        // 받는 중과 예약이 함께면 묻기는 하나(프런트가 보통 D1을 고른다), 두 수를 다 싣는다.
+        assert_eq!(close_decision(false, 1, 3, true), ask(1, 3));
+        // main 창이 이미 없으면 D1을 띄울 곳이 없다: 막지 않는다(창 없는 프로세스가 남지 않게). 예약만 있어도 같다.
+        assert_eq!(close_decision(false, 1, 0, false), CloseDecision::Allow);
+        assert_eq!(close_decision(false, 0, 2, false), CloseDecision::Allow);
+        // quit 중에는 작업 수·예약·창과 무관하게 조용히 막는다(quit이 저장을 마치고 직접 끝낸다).
         assert_eq!(
-            close_decision(true, 0, true),
+            close_decision(true, 0, 0, true),
             CloseDecision::PreventSilently
         );
         assert_eq!(
-            close_decision(true, 3, false),
+            close_decision(true, 3, 1, false),
+            CloseDecision::PreventSilently
+        );
+        assert_eq!(
+            close_decision(true, 0, 1, true),
             CloseDecision::PreventSilently
         );
     }

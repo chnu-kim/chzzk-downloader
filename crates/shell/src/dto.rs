@@ -1289,10 +1289,13 @@ pub enum AppFolder {
 }
 
 /// `close-requested` 이벤트(§4). Rust가 창 닫기·앱 종료를 막았을 때 받는 중인 작업 수와 함께 보낸다(D1).
+/// 받는 중이 0이고 아직 시각 안 온 예약만 있으면 `running` 0 + `scheduled` ≥ 1(D1 예약 판, f7 DC-F7.8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct CloseRequestedPayload {
     pub running: u32,
+    /// 아직 시각이 오지 않은 예약 수(받는 중이 있으면 프런트는 보통 D1 하나만 띄운다)
+    pub scheduled: u32,
 }
 
 /// `window-focus` 이벤트: main 창이 포커스를 얻거나 잃을 때(system/platform.md §3 비활성 창, foundations §10).

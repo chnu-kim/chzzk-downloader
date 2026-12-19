@@ -17,13 +17,14 @@ const { fromSnapshot } = await import('../../stores/jobs.apply');
 const { job, liveProg } = await import('../../../test/jobFixtures');
 const { default: CloseGuard } = await import('./CloseGuard.svelte');
 
-let fire: (n: number) => void = () => {};
+/** 셸의 close-requested(받는 중 수, 아직 시각 안 온 예약 수). 예약 수를 빼면 0 */
+let fire: (n: number, scheduled?: number) => void = () => {};
 const unlisten = vi.fn();
 
 beforeEach(() => {
   unlisten.mockReset();
   vi.mocked(api.onCloseRequested).mockReset().mockImplementation(async (cb) => {
-    fire = cb;
+    fire = (n, scheduled = 0) => cb(n, scheduled);
     return unlisten;
   });
   vi.mocked(api.quit).mockReset();
@@ -269,4 +270,83 @@ describe('D1 세 분기 단추(DC-69)', () => {
         jobs.state = fromSnapshot([]);
       }
     });
+});
+
+// f7 DC-F7.8(AC-F7-14 프런트 몫): 받는 중 0 + 아직 시각 안 온 예약만 있으면 D1 형식의 예약 판. 오른쪽 끝 채움 = 첫 포커스 =
+// [창 열어 두기], 왼쪽 [닫기]는 회색 테두리(neutral, 채움 아님), Esc = 창 유지, 확인란("다시 묻지 않기") 없음. 받는 중과 함께면 보통 D1 하나
+describe('D1 예약 판(DC-F7.8)', () => {
+  it('예약만 남으면 예약 판: 문구표 C-f7-12 그대로, 첫 포커스 [창 열어 두기], 단추 둘·확인란 0', async () => {
+    await mounted();
+    fire(0, 2);
+    const d = await screen.findByRole('alertdialog', { name: t('dialog.closeScheduled.title') });
+    expect(within(d).getByText(t('dialog.closeScheduled.body', { n: 2 }))).toBeInTheDocument();
+    const keepBtn = within(d).getByRole('button', { name: t('dialog.closeScheduled.keep') });
+    await waitFor(() => expect(keepBtn).toHaveFocus());
+    const buttons = within(d).getAllByRole('button');
+    expect(buttons.map((b) => b.textContent?.trim())).toEqual([t('common.close'), t('dialog.closeScheduled.keep')]);
+    expect(buttons[1]).toHaveClass('btn-primary');
+    expect(buttons[0]).not.toHaveClass('btn-primary');
+    expect(buttons[0]).not.toHaveClass('tone-danger');
+    expect(d.querySelectorAll('input, [role="checkbox"], [role="switch"]')).toHaveLength(0);
+    // 받는 중 판의 낱말은 없다
+    expect(d.textContent).not.toContain(t('dialog.cancel.keepRunning'));
+    expect(d.textContent).not.toContain(t('dialog.close.confirm'));
+  });
+
+  it('[창 열어 두기]·Esc·Enter(첫 포커스)는 창을 둔다(quit 0회)', async () => {
+    const user = userEvent.setup();
+    await mounted();
+    fire(0, 1);
+    let d = await screen.findByRole('alertdialog', { name: t('dialog.closeScheduled.title') });
+    await user.click(within(d).getByRole('button', { name: t('dialog.closeScheduled.keep') }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    fire(0, 1);
+    await screen.findByRole('alertdialog');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    fire(0, 1);
+    d = await screen.findByRole('alertdialog');
+    await waitFor(() => expect(within(d).getByRole('button', { name: t('dialog.closeScheduled.keep') })).toHaveFocus());
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(api.quit).not.toHaveBeenCalled();
+  });
+
+  it('[닫기]는 quit을 한 번 부른다(예약은 jobs.json에 남는다: 셸 몫)', async () => {
+    let done!: () => void;
+    vi.mocked(api.quit).mockReturnValue(new Promise<void>((r) => (done = r)));
+    const user = userEvent.setup();
+    await mounted();
+    fire(0, 3);
+    const d = await screen.findByRole('alertdialog', { name: t('dialog.closeScheduled.title') });
+    const close = within(d).getByRole('button', { name: t('common.close') });
+    await user.click(close);
+    await waitFor(() => expect(close).toHaveAttribute('aria-busy', 'true'));
+    await user.click(close);
+    expect(api.quit).toHaveBeenCalledTimes(1);
+    done();
+  });
+
+  it('받는 중과 예약이 함께면 보통 D1 하나(받는 중 수)', async () => {
+    jobs.state = fromSnapshot([job(2, { status: 'running' })]);
+    try {
+      await mounted();
+      fire(1, 2);
+      const d = await screen.findByRole('alertdialog', { name: t('dialog.close.title') });
+      expect(within(d).getByText(t('dialog.close.body', { n: 1 }))).toBeInTheDocument();
+      expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
+      expect(d.textContent).not.toContain(t('dialog.closeScheduled.keep'));
+    } finally {
+      jobs.state = fromSnapshot([]);
+    }
+  });
+
+  it('열린 채 다시 오면 판이 바뀐다(예약 판 → 받는 중이 생기면 보통 D1)', async () => {
+    await mounted();
+    fire(0, 1);
+    await screen.findByRole('alertdialog', { name: t('dialog.closeScheduled.title') });
+    fire(1, 0);
+    await screen.findByRole('alertdialog', { name: t('dialog.close.title') });
+    expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
+  });
 });

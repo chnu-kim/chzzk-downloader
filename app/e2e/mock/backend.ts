@@ -258,6 +258,11 @@ export interface E2EController {
    * 가짜는 시각을 판정하지 않으므로 테스트가 고른다. 셸처럼 폴더를 묻지 않는다(DC-F7.13)
    */
   releaseSchedules(ids: number[]): void;
+  /**
+   * 셸 흉내(`guard_close`·`close_decision`, f7 DC-F7.8): main 창 ✕. 받는 중(running·pausing) 수와 아직 시각 안 온 예약(queued +
+   * `scheduledAt` > 지금) 수를 세어 둘 다 0이면 막지 않고(`false`, 이벤트 없음), 아니면 `close-requested`를 보내고 `true`
+   */
+  requestClose(): Promise<boolean>;
 }
 
 declare global {
@@ -1036,6 +1041,15 @@ export function install(scenario: Scenario = {}): E2EController {
     },
     setFile(id, state) {
       files[id] = state;
+    },
+    async requestClose() {
+      const now = Math.floor(Date.now() / 1000);
+      const all = [...jobs.values()];
+      const running = all.filter((j) => j.status === 'running' || j.status === 'pausing').length;
+      const scheduled = all.filter((j) => j.status === 'queued' && j.scheduledAt != null && j.scheduledAt > now).length;
+      if (running === 0 && scheduled === 0) return false;
+      await emit('close-requested', { running, scheduled });
+      return true;
     },
     releaseSchedules(ids) {
       for (const id of ids) {

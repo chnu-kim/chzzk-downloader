@@ -159,12 +159,12 @@ export const frontendReady = (probe: EngineProbe) => call<void>('frontend_ready'
 export const openWebPage = (page: WebPage, anchor?: HelpId) =>
   call<void>('open_web_page', anchor === undefined ? { page } : { page, anchor });
 
-/** Rust가 창 닫기·앱 종료를 막았다는 이벤트 이름(§4). 받는 중인 작업 수와 함께 온다(D1) */
+/** Rust가 창 닫기·앱 종료를 막았다는 이벤트 이름(§4). 받는 중인 작업 수·아직 시각 안 온 예약 수와 함께 온다(D1, f7 DC-F7.8) */
 export const CLOSE_REQUESTED = 'close-requested';
 
-/** `close-requested`를 듣는다. 돌려준 함수로 그만 듣는다 */
-export const onCloseRequested = (cb: (running: number) => void): Promise<UnlistenFn> =>
-  listen<CloseRequestedPayload>(CLOSE_REQUESTED, (e) => cb(e.payload.running));
+/** `close-requested`를 듣는다. 돌려준 함수로 그만 듣는다. 예약 수가 없는 옛 payload는 0으로 읽는다 */
+export const onCloseRequested = (cb: (running: number, scheduled: number) => void): Promise<UnlistenFn> =>
+  listen<CloseRequestedPayload>(CLOSE_REQUESTED, (e) => cb(e.payload.running, e.payload.scheduled ?? 0));
 
 /** 로그인 상태가 바뀔 때마다 오는 이벤트(처음 상태 포함). 먼저 듣고 그다음 authStatus()를 부른다(사이에 온 변화를 놓치지 않게) */
 export const AUTH_CHANGED = 'auth-changed';

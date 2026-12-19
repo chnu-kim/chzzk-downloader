@@ -194,6 +194,7 @@
 | 대화상자 | 제목 | 본문 | 실행 쪽(왼쪽) | 안전 쪽(오른쪽, 채움·Enter) |
 |---|---|---|---|---|
 | D1 창 닫기 | 받는 중인 영상을 일시정지하고 닫을까요? | 받는 중인 영상이 {n}개 있어요. 닫으면 일시정지되고, 다음에 앱을 열면 이어받을 수 있어요. | 일시정지하고 닫기 | 계속 받기 |
+| D1 예약 판(f7, 받는 중 0·예약만) | 예약한 다운로드를 두고 닫을까요? | 예약한 다운로드 {n}개는 앱이 켜져 있을 때만 시작해요. | 닫기(neutral, `common.close`) | 창 열어 두기 |
 | D2 작업 취소 | 받기를 취소할까요?(작업 제목은 본문 첫 블록, DC-70 C-70-2) | {size}까지 받았어요. 취소하면 받다 만 파일이 지워지고 되돌릴 수 없어요. | 취소하고 지우기(danger) | 계속 받기(받는 중) / 그대로 두기(일시정지 중) |
 | (D3 없음) | 예전 설정 가져오기는 대화상자가 아니라 홈 알림이다(UI 개편 DC-71·ADR-0095). 알림 내용은 같은 `dialog.legacy.*` 키(제목 예전 설정을 가져올까요? · 본문 예전 명령줄 버전에서 찾은 것이에요. + `ul`), 동작 [가져오기]·[나중에] | | | |
 | D4 로그아웃 | 로그아웃할까요? | 조건부 두 조각: 연 순간 받는·대기 작업이 있으면 `dialog.logout.body.jobs` 받는 중인 영상은 계속 받아요. + `dialog.logout.body.relogin` 다시 쓰려면 치지직으로 다시 로그인해야 해요., 없으면 뒤 조각 하나(UI 개편 DC-72) | 로그아웃 | 로그인 유지 |
@@ -657,6 +658,7 @@
 | (신설, f5 F5-M2) 받을 때마다 저장 폴더 묻기 | — | `settings.askFolder` **다운로드할 때마다 저장 폴더 묻기** / `settings.askFolder.help` **카드에서 다운로드를 누를 때만 물어요. 고른 폴더는 그 다운로드에만 쓰고 기본 저장 폴더는 바뀌지 않아요.** / `pickFolder.askTitle` **저장 폴더 고르기**(묻기 폴더 창 제목, macOS는 안내 글) / `card.askFolder.once` **이번 다운로드만 이 폴더에 저장해요.**(묻기로 고른 폴더를 든 채 멈춘 카드, 그 폴더 ≠ 기본 저장 폴더일 때 폴더 줄 아래) | `patterns.md` §6.5·§14.4, `platform.md` §16, UI 개편 문구표 C-f5-1~4 |
 | (신설, f4 F4-M2) 설정 › 알림 절 | — | `settings.notifications` **알림**(절 제목) / `settings.notifyCompleted` **다운로드를 마치면 알리기** / `settings.notifyProblems` **다운로드를 마치지 못하거나 멈추면 알리기** / `settings.notifications.help` **앱 창이 앞에 없을 때의 알림과 아이콘 깜빡임만 꺼져요. 목록의 상태와 앱 안 알림은 그대로예요.**(두 스위치가 함께 쓰는 한 줄, 둘 다 같은 `aria-describedby`) | `patterns.md` §14.4, §14 표의 따르는 스위치, UI 개편 문구표 C-f4-1·2·3·5. 설정 이름은 `-기` 명사구(§스위치). OS별 이름(작업 표시줄·Dock)을 쓰지 않고 일반어(아이콘 깜빡임)로 적는다(DC9) |
 | (신설, f7 F7-M5) 시간대별 속도 제한 | — | `settings.rateWindow` **시간대별 속도 제한** / `settings.rateWindow.help` **앱이 켜져 있을 때만 적용돼요. 컴퓨터가 잠들어 있으면 예약한 다운로드도 시작하지 못할 수 있어요.** / `settings.rateWindow.limit` **이 시간대의 최대 속도** / `schedule.hour` **시** / `schedule.minute` **분**(시각 칸 단위 라벨, 카드 예약 펼침과 같은 키) / `job.group.rateWindowActive` **시간대 속도 제한 적용 중**(설정 값 행 아래·받는 중 그룹 머리 옆) / `a11y.rateWindow.on` **시간대 속도 제한을 적용했어요** / `a11y.rateWindow.off` **시간대 속도 제한이 끝났어요**(대상 없는 낭독, terms.json allow). 시작·끝 라벨은 값이 같은 `range.start`·`range.end`(DC11) | `patterns.md` §14.4, UI 개편 문구표 C-f7-1·2·3·4·10·14, app.md 구현 중 변경 200 |
+| (신설, f7 F7-M4) 예약만 남은 채 창 닫기(D1 예약 판) | — | `dialog.closeScheduled.title` **예약한 다운로드를 두고 닫을까요?** / `dialog.closeScheduled.body` **예약한 다운로드 {n}개는 앱이 켜져 있을 때만 시작해요.** / `dialog.closeScheduled.keep` **창 열어 두기**(안전 쪽 = 채움 = 첫 포커스, §5.3) / 실행 쪽은 `common.close` **닫기**(회색 테두리) | `patterns.md` §1.1, UI 개편 문구표 C-f7-12, DC-F7.8, app.md 구현 중 변경 412 |
 | 지운 키(단계 (c)) | `url.hintExample` `conflict.partial` `list.empty.body` `job.word.*` `job.phase.resolving`·`finalizing` `job.pausedNoBytes` `job.interruptedNoBytes` `job.interrupted` `job.skipped` `job.skippedMeanwhile` `action.openFolder` `auth.offline.badge` `account.lastVerified` `auth.logout` `update.later` `card.close` `card.cancel` `filename.ext` | 새 키로 옮기고 참조가 사라져 지웠다(`design-copy` DC11) | 위 행들 |
 
 ### 15.2 `errors.ts`(코드별 L0, L1)

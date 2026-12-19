@@ -628,13 +628,17 @@ describe('취소 확인(D2): .part가 있으면 크기와 무관하게', () => {
     expect(needsCancelConfirm(job(1, { status: 'paused' }), null)).toBe(false);
   });
 
-  it('다운로드 중은 진행률 바이트, 멈춘 작업·실패는 .part 크기, 대기·완료는 묻지 않는다', () => {
+  it('다운로드 중은 진행률 바이트, 멈춘 작업·실패는 .part 크기, 받은 부분 없는 대기·완료는 묻지 않는다', () => {
     expect(receivedBytes(job(1, { status: 'running' }), prog({ bytes: 1 }))).toBe(1);
     expect(needsCancelConfirm(job(1, { status: 'running' }), prog({ bytes: 1 }))).toBe(true);
     expect(needsCancelConfirm(job(1, { status: 'running' }), prog({ bytes: 0 }))).toBe(false);
     expect(needsCancelConfirm(job(1, { status: 'running' }), null)).toBe(false);
     expect(needsCancelConfirm(job(1, { status: 'failed', partialBytes: 1 }), null)).toBe(true);
-    expect(needsCancelConfirm(job(1, { status: 'queued', partialBytes: 99 }), null)).toBe(false);
+    expect(needsCancelConfirm(job(1, { status: 'queued' }), null)).toBe(false);
+    // 이어서 다운로드했지만 동시 다운로드 칸이 차 다시 줄 선 작업: 셸 `remove`가 `.part`도 지우므로 묻는다(검증 v4 ux-1)
+    expect(receivedBytes(job(1, { status: 'queued', partialBytes: 99 }), null)).toBe(99);
+    expect(needsCancelConfirm(job(1, { status: 'queued', partialBytes: 99 }), null)).toBe(true);
+    expect(needsCancelConfirm(job(1, { status: 'queued', partialBytes: 0 }), null)).toBe(false);
     expect(needsCancelConfirm(job(1, { status: 'completed', finalBytes: 99 }), null)).toBe(false);
     // 받는 동안 같은 이름의 파일이 생겨 건너뛴 작업: 지우면 다 받은 .part도 지워지므로 묻는다
     expect(needsCancelConfirm(job(1, { status: 'skipped', partialBytes: 1 }), null)).toBe(true);
@@ -660,6 +664,8 @@ describe('취소 확인(D2): .part가 있으면 크기와 무관하게', () => {
     expect(removeRoute(job(1, { status: 'skipped' }), null)).toBe('defer');
     expect(removeRoute(job(1, { status: 'failed' }), null)).toBe('defer');
     expect(removeRoute(job(1), null)).toBe('now');
+    expect(removeRoute(job(1, { status: 'queued', partialBytes: 1 }), null)).toBe('confirm');
+    expect(removeRoute(job(1, { status: 'queued', scheduledAt: 1_900_000_000 }), null)).toBe('now');
     expect(removeRoute(job(1, { status: 'paused' }), null)).toBe('now');
     expect(removeRoute(job(1, { status: 'running' }), null)).toBe('now');
   });

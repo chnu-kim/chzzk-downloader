@@ -403,10 +403,17 @@ async function downloadDriver(version) {
   writeFileSync(zip, buf);
   log(`msedgedriver ${version} 받음: ${url} (${buf.length}바이트, sha256 ${createHash('sha256').update(buf).digest('hex')})`);
   const ps = (cmd) => spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', cmd], { encoding: 'utf8' });
-  const x = ps(`Expand-Archive -LiteralPath '${zip}' -DestinationPath '${dir}' -Force`);
-  if (x.status !== 0) throw new Error(`msedgedriver 압축 풀기 실패: ${x.stderr}`);
-  const exe = join(dir, 'msedgedriver.exe');
-  if (!existsSync(exe)) throw new Error('받은 묶음에 msedgedriver.exe가 없다');
+  // Windows 기본 tar(bsdtar, System32)가 zip을 푼다. Expand-Archive는 오류를 내도 종료 코드가 0일 수 있어 쓰지 않는다
+  const out = join(dir, 'x');
+  mkdirSync(out);
+  // PATH 앞의 Git GNU tar는 zip을 풀지 못하므로 System32의 것을 쓴다
+  const tar = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe');
+  const x = spawnSync(tar, ['-xf', zip, '-C', out], { encoding: 'utf8' });
+  if (x.status !== 0) throw new Error(`msedgedriver 압축 풀기 실패(exit ${x.status}): ${x.stderr}`);
+  const files = readdirSync(out, { recursive: true }).map(String);
+  const rel = files.find((p) => basename(p).toLowerCase() === 'msedgedriver.exe');
+  if (!rel) throw new Error(`받은 묶음에 msedgedriver.exe가 없다: ${files.slice(0, 20).join(', ')}`);
+  const exe = join(out, rel);
   const sig = ps(`$s = Get-AuthenticodeSignature -LiteralPath '${exe}'; "$($s.Status)|$($s.SignerCertificate.Subject)"`).stdout;
   if (!signatureOk(sig)) throw new Error(`받은 msedgedriver의 서명이 Microsoft의 유효한 서명이 아니다: ${(sig ?? '').trim()}`);
   const got = driverVersion(exe);

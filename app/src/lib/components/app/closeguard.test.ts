@@ -39,9 +39,9 @@ async function mounted() {
 describe('D1 창 닫기 확인', () => {
   it('close-requested가 오면 받는 중 수와 함께 뜨고 기본 포커스는 계속 받기', async () => {
     await mounted();
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     fire(2);
-    const d = await screen.findByRole('dialog', { name: t('dialog.close.title') });
+    const d = await screen.findByRole('alertdialog', { name: t('dialog.close.title') });
     expect(
       within(d).getByText(t('dialog.close.body', { n: 2 })),
     ).toBeInTheDocument();
@@ -60,11 +60,11 @@ describe('D1 창 닫기 확인', () => {
     await mounted();
     fire(1);
     await user.click(await screen.findByRole('button', { name: t('dialog.cancel.keepRunning') }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     fire(1);
-    await screen.findByRole('dialog');
+    await screen.findByRole('alertdialog');
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(api.quit).not.toHaveBeenCalled();
   });
 
@@ -74,7 +74,7 @@ describe('D1 창 닫기 확인', () => {
     const user = userEvent.setup();
     await mounted();
     fire(3);
-    const d = await screen.findByRole('dialog');
+    const d = await screen.findByRole('alertdialog');
     const close = within(d).getByRole('button', { name: t('dialog.close.confirm') });
     await user.click(close);
     // loading 버튼은 disabled가 아니라 aria-busy + aria-disabled다(포커스는 남는다)
@@ -82,7 +82,7 @@ describe('D1 창 닫기 확인', () => {
     expect(close).toHaveAttribute('aria-disabled', 'true');
     // 종료 중에는 [계속 받기]를 눌러도 닫히지 않는다(되돌릴 수 없는데 닫히는 척하지 않게)
     await user.click(within(d).getByRole('button', { name: t('dialog.cancel.keepRunning') }));
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
     await user.click(close);
     expect(api.quit).toHaveBeenCalledTimes(1);
     done();
@@ -97,7 +97,7 @@ describe('D1 창 닫기 확인', () => {
     const user = userEvent.setup();
     await mounted();
     fire(1);
-    const d = await screen.findByRole('dialog');
+    const d = await screen.findByRole('alertdialog');
     await user.click(within(d).getByRole('button', { name: t('dialog.close.confirm') }));
     await waitFor(() => expect(api.quit).toHaveBeenCalledTimes(1));
     expect(closed).toEqual(['clear']);
@@ -109,7 +109,7 @@ describe('D1 창 닫기 확인', () => {
     const user = userEvent.setup();
     await mounted();
     fire(1);
-    const d = await screen.findByRole('dialog');
+    const d = await screen.findByRole('alertdialog');
     await user.click(within(d).getByRole('button', { name: t('dialog.close.confirm') }));
     await new Promise((r) => setTimeout(r, 20));
     expect(api.quit).not.toHaveBeenCalled();
@@ -124,7 +124,7 @@ describe('D1 창 닫기 확인', () => {
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       await mounted();
       fire(1);
-      const d = await screen.findByRole('dialog');
+      const d = await screen.findByRole('alertdialog');
       await user.click(within(d).getByRole('button', { name: t('dialog.close.confirm') }));
       await vi.advanceTimersByTimeAsync(QUIT_FLUSH_MS - 10);
       expect(api.quit).not.toHaveBeenCalled();
@@ -141,11 +141,11 @@ describe('D1 창 닫기 확인', () => {
     const user = userEvent.setup();
     await mounted();
     fire(1);
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('dialog.close.confirm') }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: t('dialog.close.confirm') }));
     await waitFor(() => expect(toasts.items.map((t) => t.kind)).toEqual(['danger']));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     fire(1);
-    const again = within(await screen.findByRole('dialog'));
+    const again = within(await screen.findByRole('alertdialog'));
     expect(again.getByRole('button', { name: t('dialog.close.confirm') })).not.toHaveAttribute('aria-disabled', 'true');
     expect(again.getByRole('button', { name: t('dialog.cancel.keepRunning') })).toBeEnabled();
   });
@@ -166,7 +166,7 @@ describe('D1 창 닫기 확인: 녹화 중인 생방송이 섞였을 때(ADR-002
     try {
       await mounted();
       fire(2);
-      const d = await screen.findByRole('dialog', { name: t('dialog.closeLive.title') });
+      const d = await screen.findByRole('alertdialog', { name: t('dialog.closeLive.title') });
       expect(within(d).getByText(t('dialog.closeLive.body', { n: 2 }))).toBeInTheDocument();
       expect(within(d).getAllByRole('button').map((b) => b.textContent?.trim())).toEqual([
         t('dialog.closeLive.confirm'),
@@ -185,7 +185,7 @@ describe('D1 창 닫기 확인: 녹화 중인 생방송이 섞였을 때(ADR-002
     try {
       await mounted();
       fire(1);
-      const d = await screen.findByRole('dialog', { name: t('dialog.closeLive.title') });
+      const d = await screen.findByRole('alertdialog', { name: t('dialog.closeLive.title') });
       expect(within(d).getByText(t('dialog.closeLive.allBody', { n: 1 }))).toBeInTheDocument();
       expect(d.textContent).not.toContain('일시정지');
       expect(within(d).getAllByRole('button').map((b) => b.textContent?.trim())).toEqual([
@@ -205,7 +205,7 @@ describe('D1 창 닫기 확인: 녹화 중인 생방송이 섞였을 때(ADR-002
     try {
       await mounted();
       fire(1);
-      const d = await screen.findByRole('dialog', { name: t('dialog.closeLive.title') });
+      const d = await screen.findByRole('alertdialog', { name: t('dialog.closeLive.title') });
       expect(within(d).getByText(t('dialog.closeLive.allBody', { n: 1 }))).toBeInTheDocument();
       expect(d.textContent).not.toContain('일시정지');
     } finally {
@@ -218,9 +218,55 @@ describe('D1 창 닫기 확인: 녹화 중인 생방송이 섞였을 때(ADR-002
     try {
       await mounted();
       fire(1);
-      await screen.findByRole('dialog', { name: t('dialog.close.title') });
+      await screen.findByRole('alertdialog', { name: t('dialog.close.title') });
     } finally {
       jobs.state = fromSnapshot([]);
     }
   });
+});
+
+// UI 개편 DC-69 69.2(T69.1): 세 분기 모두 단추 둘(실행 neutral + 채움 [계속 받기]), 확인란·셋째 단추 0, primary·Esc는 quit 0회
+describe('D1 세 분기 단추(DC-69)', () => {
+  const cases = [
+    { name: '일반', jobs: [job(2, { status: 'running' })], n: 1, title: 'dialog.close.title', confirm: 'dialog.close.confirm' },
+    {
+      name: '생방송 섞임',
+      jobs: [job(1, { kind: 'live', playbackKind: 'live', status: 'running', progress: liveProg() }), job(2, { status: 'running' })],
+      n: 2,
+      title: 'dialog.closeLive.title',
+      confirm: 'dialog.closeLive.confirm',
+    },
+    {
+      name: '전부 생방송',
+      jobs: [job(1, { kind: 'live', playbackKind: 'live', status: 'running', progress: liveProg() })],
+      n: 1,
+      title: 'dialog.closeLive.title',
+      confirm: 'dialog.closeLive.confirm',
+    },
+  ] as const;
+  for (const c of cases)
+    it(`${c.name}: 실행 neutral·채움 오른쪽 끝·확인란 0, [계속 받기]·Esc는 quit 0회`, async () => {
+      jobs.state = fromSnapshot([...c.jobs]);
+      try {
+        const user = userEvent.setup();
+        await mounted();
+        fire(c.n);
+        const d = await screen.findByRole('alertdialog', { name: t(c.title) });
+        const buttons = within(d).getAllByRole('button');
+        expect(buttons).toHaveLength(2);
+        expect(buttons[0]).toHaveTextContent(t(c.confirm));
+        expect(buttons[0]).not.toHaveClass('tone-danger');
+        expect(buttons[1]).toHaveClass('btn-primary');
+        expect(d.querySelectorAll('input, [role="checkbox"], [role="switch"]')).toHaveLength(0);
+        await user.click(buttons[1]);
+        await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+        fire(c.n);
+        await screen.findByRole('alertdialog');
+        await user.keyboard('{Escape}');
+        await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+        expect(api.quit).not.toHaveBeenCalled();
+      } finally {
+        jobs.state = fromSnapshot([]);
+      }
+    });
 });

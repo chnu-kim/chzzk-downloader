@@ -25,6 +25,7 @@ vi.mock('../../api', () => ({
   watchOpen: vi.fn(),
   watchClose: vi.fn(),
   openContentPage: vi.fn(),
+  openExistingOutput: vi.fn(),
 }));
 
 // hls.js/light 흉내(PV-7 찍기 테스트용): 실제 MSE 없이 붙고 떼는 것만 받는다
@@ -577,16 +578,31 @@ describe('ResolveCard', () => {
     expect(notice.querySelector('[role="alert"]')).toBeNull();
   });
 
+  // T70.2: 같은 이름 파일 알림의 [열기] = 기존 파일을 여는 동작 하나(secondary sm), 누르면 check_output의 경로로 1회
+  it('완성 파일: 알림에 [열기] 하나, 누르면 기존 파일 경로로 한 번 연다(DC-70 70.1)', async () => {
+    setCheck({ exists: true, freeFileName: 'x (2)' });
+    vi.mocked(api.openExistingOutput).mockResolvedValue();
+    const user = await openCard();
+    const title = await screen.findByText(t('conflict.exists'));
+    const notice = title.closest('.notice') as HTMLElement;
+    const buttons = within(notice).getAllByRole('button');
+    expect(buttons.map((b) => b.textContent?.trim())).toEqual([t('action.openFile')]);
+    expect(buttons[0]).toHaveClass('btn-sm');
+    expect(buttons[0]).not.toHaveClass('btn-primary');
+    await user.click(buttons[0]);
+    expect(api.openExistingOutput).toHaveBeenCalledTimes(1);
+    expect(api.openExistingOutput).toHaveBeenCalledWith(check().path);
+  });
+
   it('D7: 덮어쓰기를 고르면 [받기]가 확인을 열고, 확인해야 onExisting overwrite로 등록한다', async () => {
     setCheck({ exists: true, freeFileName: 'x (2)' });
     const user = await openCard();
     await user.click(await screen.findByLabelText(t('conflict.overwrite')));
     await user.click(await downloadButton());
-    // 확인 전에는 등록하지 않는다. 대화상자의 이름은 저장될 파일 이름 + 확장자다
+    // 확인 전에는 등록하지 않는다. 덮어쓸 파일 이름(저장될 이름 + 확장자)은 제목이 아니라 본문 첫 블록이다(DC-70 70.2)
     expect(api.enqueue).not.toHaveBeenCalled();
-    const dialog = await screen.findByRole('dialog', {
-      name: t('dialog.overwrite.title', { name: `${check().fileName}.mp4` }),
-    });
+    const dialog = await screen.findByRole('alertdialog', { name: t('dialog.overwrite.title') });
+    expect(dialog.querySelector('.dialog-body > :first-child')?.textContent).toBe(`${check().fileName}.mp4`);
     await user.click(within(dialog).getByRole('button', { name: t('dialog.overwrite.confirm') }));
     await waitFor(() => expect(api.enqueue).toHaveBeenCalledTimes(1));
     expect(vi.mocked(api.enqueue).mock.lastCall?.[0]).toMatchObject({
@@ -602,9 +618,9 @@ describe('ResolveCard', () => {
     const user = await openCard();
     await user.click(await screen.findByLabelText(t('conflict.overwrite')));
     await user.click(await downloadButton());
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByRole('alertdialog');
     await user.click(within(dialog).getByRole('button', { name: t('dialog.cancel.keepPaused') }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(api.enqueue).not.toHaveBeenCalled();
     expect(screen.getByRole('heading', { name: /금요/ })).toBeInTheDocument();
   });
@@ -613,7 +629,7 @@ describe('ResolveCard', () => {
     setCheck({ exists: true, freeFileName: 'x (2)' });
     const user = await openCard();
     await user.click(await downloadButton());
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(api.enqueue).toHaveBeenCalledTimes(1);
   });
 
@@ -643,7 +659,7 @@ describe('ResolveCard', () => {
     // 기본(지우지 않는 쪽)에는 지움 보충 문장이 없다
     expect(screen.queryByText(t('dialog.overwrite.body'))).toBeNull();
     await user.click(await downloadButton());
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(vi.mocked(api.enqueue).mock.lastCall?.[0]).toMatchObject({ fileName: 'x (2)', restart: false, onExisting: 'skip' });
     // 같은 카드를 다시 열면(셸은 원 .part를 건드리지 않았다, rust T17.2) 같은 안내와 기본 선택이 다시 보인다
     await screen.findByRole('textbox', { name: t('url.label') });
@@ -698,7 +714,7 @@ describe('ResolveCard', () => {
     expect(screen.queryByRole('radio', { name: t('action.restartFresh') })).toBeNull();
     expect(screen.queryByText(t('conflict.partialOther'))).toBeNull();
     await user.click(await downloadButton());
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(vi.mocked(api.enqueue).mock.lastCall?.[0]).toMatchObject({ fileName: 'x (2)', restart: false });
   });
 
@@ -864,10 +880,8 @@ describe('ResolveCard', () => {
       await user.click(screen.getAllByRole('radio')[2]);
       await user.click(await screen.findByLabelText(t('conflict.overwrite')));
       await user.click(await downloadButton());
-      const dialog = await screen.findByRole('dialog', {
-        name: t('dialog.overwrite.title', { name: `${check().fileName}.m4a` }),
-      });
-      expect(dialog).toBeInTheDocument();
+      const dialog = await screen.findByRole('alertdialog', { name: t('dialog.overwrite.title') });
+      expect(dialog.querySelector('.dialog-body > :first-child')?.textContent).toBe(`${check().fileName}.m4a`);
     });
 
     it('오디오 행이 없는 카드(빠른 다시보기)는 화질 3개, 확장자 .mp4 그대로', async () => {
@@ -2802,7 +2816,8 @@ describe('f5 받을 때마다 저장 폴더 묻기', () => {
     const user = await openCard();
     await user.click(await screen.findByRole('radio', { name: t('conflict.overwrite') }));
     await user.click(await downloadButton());
-    expect(await screen.findByRole('dialog', { name: t('dialog.overwrite.title', { name: `${check().fileName}.mp4` }) })).toBeInTheDocument();
+    const dlg = await screen.findByRole('alertdialog', { name: t('dialog.overwrite.title') });
+    expect(dlg.querySelector('.dialog-body > :first-child')?.textContent).toBe(`${check().fileName}.mp4`);
     expect(api.enqueue).not.toHaveBeenCalled();
   });
 
@@ -2815,7 +2830,7 @@ describe('f5 받을 때마다 저장 폴더 묻기', () => {
     // 묻기 전 이름(덮어쓰기 = 원래 이름)과 새 폴더 이름이 같아 멈추지 않는다
     await user.click(await downloadButton());
     await waitFor(() => expect(api.enqueue).toHaveBeenCalledOnce());
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(vi.mocked(api.enqueue).mock.calls[0][0]).toMatchObject({ folder: ASK, onExisting: 'skip' });
   });
 

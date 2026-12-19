@@ -83,7 +83,7 @@ test('T60.11·T60.12: 두 장은 16±1px 띄워 겹치지 않게 쌓이고(새 �
   const g = await geometry(app);
   expect(Math.abs(g.room - g.band)).toBeLessThanOrEqual(1);
   // 대화상자 없음·포커스가 body로 떨어지지 않음(T54.3)
-  await expect(app.page.getByRole('dialog')).toHaveCount(0);
+  await expect(app.page.getByRole('alertdialog')).toHaveCount(0);
   await app.axe('토스트 두 장');
 });
 
@@ -94,7 +94,7 @@ test('T54.3: 지우기 되돌리기는 대화상자 없이, 되돌린 뒤 행이
   await row.focus();
   await page.keyboard.press('Delete');
   await expect(row).toBeHidden();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await page.locator('.notice-toast').getByRole('button', { name: t('action.undo') }).click();
   await expect(row).toBeVisible();
   expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);

@@ -160,5 +160,87 @@ fn os_base_and_constants() {
     assert_eq!(size_base_of(OsDto::Macos), SizeBase::Decimal);
     assert_eq!(size_base_of(OsDto::Linux), SizeBase::Decimal);
     assert_eq!(UNIT_GAP, "");
-    assert_eq!(WINDOWS_ROUNDING, Rounding::Round);
+    // DC-68 (3): Windows는 탐색기식 두 단계 자르기(ADR-0006 개정 2026-12-19)
+    assert_eq!(WINDOWS_ROUNDING, Rounding::TwoStepFloor);
+}
+
+/// 결정적 의사 난수(xorshift64*). 성질 시험의 값을 실행마다 같게 한다
+struct Rng(u64);
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    }
+}
+
+/// 성질 시험 값: 0~2⁴⁴ 무작위 + 경계(단위 1000·1023·1024배 ±1, 두 자르기 모형이 갈리는 값). 합쳐 1만 개 이상
+fn property_values() -> Vec<u64> {
+    let mut v = Vec::new();
+    for k in 0..=4u32 {
+        for base in [1000u64, 1024] {
+            let p = base.pow(k);
+            for m in [1u64, 999, 1000, 1010, 1023, 1024] {
+                let x = m * p;
+                v.extend([x.saturating_sub(1), x, x + 1]);
+            }
+        }
+    }
+    // 정확한 몫 내림과 두 단계 자르기가 갈리는 값(E3 디스크 할당 크기 꼴): 한 단위 아래 몫은 같고 나머지만 다르다
+    v.extend([2_652_142_305, 2_652_143_616, 1_048_064, 1_073_741_823]);
+    let mut r = Rng(0x9E37_79B9_7F4A_7C15);
+    while v.len() < 10_000 {
+        v.push(r.next() % (1u64 << 44));
+    }
+    v
+}
+
+/// R68-2(정수부 ≤ 999, TB 제외)·R68-6(단위 글자 B·KB·MB·GB·TB, 공백 0)·R68-7(구분자 0)
+fn assert_shape(s: &str, ctx: &str) {
+    assert!(
+        !s.contains(' ') && !s.contains(','),
+        "{ctx}: 공백·구분자 '{s}'"
+    );
+    let unit_at = s
+        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .unwrap_or_else(|| panic!("{ctx}: 단위 없음 '{s}'"));
+    let (num, unit) = s.split_at(unit_at);
+    let unit = unit.trim_end_matches("/s");
+    assert!(
+        ["B", "KB", "MB", "GB", "TB"].contains(&unit),
+        "{ctx}: 단위 '{s}'"
+    );
+    let int = num.split('.').next().unwrap_or("");
+    assert!(
+        !int.is_empty() && int.chars().all(|c| c.is_ascii_digit()),
+        "{ctx}: 숫자 '{s}'"
+    );
+    if unit != "TB" {
+        assert!(int.len() <= 3, "{ctx}: 정수부 네 자리 '{s}'");
+    }
+}
+
+#[test]
+fn property_integer_part_unit_and_no_separator() {
+    let vals = property_values();
+    assert!(vals.len() >= 10_000);
+    for base in [SizeBase::Decimal, SizeBase::Binary] {
+        for &x in &vals {
+            let ctx = format!("{x} {base:?}");
+            assert_shape(&format_file_size(x, base), &ctx);
+            assert_shape(&format_speed(x, base), &ctx);
+            assert_shape(format_estimate(x, base).trim_start_matches("약 "), &ctx);
+            let (r, t) = format_progress_size(x / 2, Some(x), base);
+            assert_shape(&r, &ctx);
+            assert_shape(&t.expect("전체"), &ctx);
+            // 낭독도 같은 숫자 규칙(단위만 한글)
+            let sp = format_spoken_size(x, base);
+            let int: String = sp.chars().take_while(|c| c.is_ascii_digit()).collect();
+            assert!(
+                sp.contains("테라") || int.len() <= 3,
+                "{ctx}: 낭독 정수부 '{sp}'"
+            );
+        }
+    }
 }

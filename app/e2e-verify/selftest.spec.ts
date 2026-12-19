@@ -1543,6 +1543,119 @@ test('조각 구분: 감긴 줄 맨 앞의 가운뎃점을 잡고, 가운뎃점�
   expect(r.examined['sep-line-start']).toBeGreaterThanOrEqual(3);
 });
 
+// ───────── UI 개편 M18 탐침(DC-67·DC-68·DC-69·DC-70·DC-71) ─────────
+const M18_CSS = `.dialog{display:flex;flex-direction:column;width:440px;padding:20px;box-sizing:border-box}
+  .dialog>h2{margin:0;font-size:20px;line-height:28px}.dialog-body{margin-top:12px}
+  .actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:20px}.actions>.tone-danger{margin-inline-end:auto}
+  .btn{height:32px;padding:0 12px}`;
+const m18Dialog = (cls: string, o: { role?: string; desc?: string; body?: string; buttons?: string; title?: string; style?: string } = {}) => `
+  <div class="dialog ${cls}" role="${o.role ?? 'alertdialog'}" aria-modal="true" aria-labelledby="${cls}-t" aria-describedby="${o.desc ?? `${cls}-d`}" style="${o.style ?? ''}">
+    <h2 id="${cls}-t">${o.title ?? '다운로드를 취소할까요?'}</h2>
+    <div class="dialog-body">${o.body ?? `<p id="${cls}-d">받은 2.4GB를 지워요.</p>`}</div>
+    <div class="actions">${o.buttons ?? `<button class="btn tone-danger">취소하고 지우기</button><button class="btn btn-primary">계속 받기</button>`}</div>
+  </div>`;
+
+test('대화상자 role·설명: role=dialog·설명 없음·목록을 품은 설명·첫 블록 아님을 잡고, alertdialog + 첫 문단 쌍둥이와 이름 블록 + 문단 둘은 잡지 않는다(M18 T67.2)', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 1600 });
+  const r = await run2(
+    page,
+    m18Dialog('good') +
+      m18Dialog('two', { desc: 'two-n two-d', body: '<p id="two-n">아주 긴 이름.mp4</p><p id="two-d">지금 있는 파일을 지워요.</p>' }) +
+      m18Dialog('role-bad', { role: 'dialog' }) +
+      m18Dialog('none-bad', { desc: '' }) +
+      m18Dialog('list-bad', { body: '<div id="list-bad-d">가져올 것<ul><li>저장 폴더</li></ul></div>' }) +
+      m18Dialog('order-bad', { body: '<p>앞 문단</p><p id="order-bad-d">뒤 문단</p>' }),
+    M18_CSS,
+  );
+  expect(hit(r, 'dialog', 'role', /role-bad/)).toBe(true);
+  expect(hit(r, 'dialog', 'describedby', /none-bad/)).toBe(true);
+  expect(hit(r, 'dialog', 'describedby', /list-bad/)).toBe(true);
+  expect(hit(r, 'dialog', 'describedby', /order-bad/)).toBe(true);
+  expect(r.findings.filter((f) => /good|two/.test(f.selector) && f.check === 'dialog' && f.kind !== 'single-modal')).toEqual([]);
+  expect(r.examined['dialog-m18']).toBe(6);
+});
+
+test('대화상자 단추 자리: 위험 단추가 채움 옆·채움이 DOM 처음·neutral 간격 틀림을 잡고, 맞는 쌍둥이는 잡지 않는다(M18 T67.4)', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 1400 });
+  const r = await run2(
+    page,
+    m18Dialog('good') +
+      m18Dialog('neutral', { buttons: '<button class="btn">녹화 마치기</button><button class="btn btn-primary">계속 받기</button>' }) +
+      m18Dialog('dng-bad', { buttons: '<button class="btn tone-danger" style="margin-inline-end:0">취소하고 지우기</button><button class="btn btn-primary">계속 받기</button>' }) +
+      m18Dialog('first-bad', { buttons: '<button class="btn btn-primary" style="order:2">계속 받기</button><button class="btn" style="order:1">녹화 마치기</button>' }) +
+      m18Dialog('gap-bad', { buttons: '<button class="btn" style="margin-inline-end:20px">녹화 마치기</button><button class="btn btn-primary">계속 받기</button>' }),
+    M18_CSS,
+  );
+  expect(hit(r, 'dialog', 'button-geometry', /dng-bad/)).toBe(true);
+  expect(hit(r, 'dialog', 'button-geometry', /first-bad/)).toBe(true);
+  expect(hit(r, 'dialog', 'button-geometry', /gap-bad/)).toBe(true);
+  expect(r.findings.filter((f) => /good|neutral/.test(f.selector) && f.check === 'dialog' && f.kind !== 'single-modal')).toEqual([]);
+});
+
+test('대화상자 제목 줄: 이름을 품은 제목이 세 줄로 감기면 잡고, 짧은 질문 쌍둥이는 잡지 않는다(M18 T70.3)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 900 });
+  const narrow = 'width:300px';
+  const r = await run2(
+    page,
+    m18Dialog('title-bad', { style: narrow, title: '‘아주 아주 긴 이름이 붙은 다시보기 영상 파일 이름 예시.mp4’ 파일을 덮어쓸까요?' }) +
+      m18Dialog('title-good', { style: narrow, title: '같은 이름의 파일을 덮어쓸까요?' }),
+    M18_CSS,
+  );
+  expect(hit(r, 'dialog', 'title-lines', /title-bad/)).toBe(true);
+  expect(hit(r, 'dialog', 'title-lines', /title-good/)).toBe(false);
+});
+
+test('크기 글자: 정수부 네 자리(1023KB·1000.0MB/s)를 잡고, 0.99MB·999B·1000TB·네 자리 다른 숫자는 잡지 않는다(M18 T68.6)', async ({ page }) => {
+  const r = await run2(
+    page,
+    `<p class="sz-bad1">받는 중 · 1023KB / 2.0MB</p><p class="sz-bad2">속도 1000.0MB/s</p>
+     <p class="sz-good1">0.99MB · 999B</p><p class="sz-good2">1000TB</p><p class="sz-good3">2026년 1234번째</p>`,
+  );
+  expect(hit(r, 'format', 'size-4digit', /sz-bad1/)).toBe(true);
+  expect(hit(r, 'format', 'size-4digit', /sz-bad2/)).toBe(true);
+  expect(r.findings.filter((f) => /sz-good/.test(f.selector))).toEqual([]);
+  expect(r.examined['size-digits']).toBeGreaterThanOrEqual(4);
+});
+
+test('작업 행 순서: 생방송 행 [녹화 마치기]가 [취소] 뒤·메뉴 안이면 잡고, 건너뜀 행 [열기]가 다른 묶음이면 잡는다. 맞는 쌍둥이는 잡지 않는다(M18 T69.6·T70.5)', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 800 });
+  const row = (cls: string, status: string, playback: string, inner: string) =>
+    `<article class="item ${cls}" data-status="${status}" data-playback="${playback}"><div class="job-actions" style="display:flex;gap:8px">${inner}</div></article>`;
+  const b = (a: string, txt: string) => `<button class="btn" data-action="${a}">${txt}</button>`;
+  const r = await run2(
+    page,
+    row('live-good', 'running', 'live', `<div class="fit-row">${b('stop', '녹화 마치기')}<div class="fit-row">${b('cancel', '취소')}</div></div>`) +
+      row('live-bad', 'running', 'live', `<div class="fit-row"><div class="fit-row">${b('cancel', '취소')}</div>${b('stop', '녹화 마치기')}</div>`) +
+      row('live-menu', 'running', 'live', `<div class="fit-row">${b('cancel', '취소')}<div role="menu">${b('stop', '녹화 마치기')}</div></div>`) +
+      row('vod-run', 'running', 'vod', `<div class="fit-row">${b('pause', '일시정지')}${b('cancel', '취소')}</div>`) +
+      row('skip-good', 'skipped', 'vod', `<div class="fit-row">${b('openFile', '열기')}${b('overwrite', '덮어쓰고 받기…')}</div>`) +
+      row('skip-bad', 'skipped', 'vod', `<div class="fit-row">${b('openFile', '열기')}</div><div class="fit-row">${b('overwrite', '덮어쓰고 받기…')}</div>`),
+  );
+  expect(hit(r, 'row', 'live-stop-order', /live-bad/)).toBe(true);
+  expect(hit(r, 'row', 'live-stop-order', /live-menu/)).toBe(true);
+  expect(hit(r, 'row', 'open-overwrite-line', /skip-bad/)).toBe(true);
+  expect(r.findings.filter((f) => /live-good|vod-run|skip-good/.test(f.selector) && f.check === 'row')).toEqual([]);
+  expect(r.examined['row-m18']).toBe(5);
+});
+
+test('홈 띠: 가져오기 알림이 카드 위·좁은 폭이면 잡고, 카드 아래 열 폭 쌍둥이는 잡지 않는다(M18 T71.1·T71.7)', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 900 });
+  const home = (cls: string, inner: string) => `<div class="home ${cls}" style="width:600px">${inner}</div>`;
+  const url = '<form class="urlbar" style="height:40px">주소</form>';
+  const card = '<div class="card-slot" style="height:120px">카드</div>';
+  const list = '<div class="list"><h2 class="list-title">다운로드</h2></div>';
+  const good = home('h-good', url + card + '<div class="legacy-notice" style="height:60px">예전 설정</div>' + list);
+  const r = await run2(page, good);
+  expect(r.findings.filter((f) => f.check === 'home')).toEqual([]);
+  expect(r.examined['home-band']).toBe(4);
+  const bad = home('h-bad', url + '<div class="legacy-notice" style="height:60px">예전 설정</div>' + card + list);
+  const r2 = await run2(page, bad);
+  expect(r2.findings.some((f) => f.kind === 'band-order' && /legacy-notice/.test(f.selector) && /DOM/.test(f.value))).toBe(true);
+  const narrow = home('h-narrow', url + card + '<div class="legacy-notice" style="height:60px;width:400px">예전 설정</div>' + list);
+  const r3 = await run2(page, narrow);
+  expect(hit(r3, 'home', 'band-order', /legacy-notice/)).toBe(true);
+});
+
 // ───────── UI 개편 M10(DC-74·DC-79·DC-86) ─────────
 test('글자 여백 tight: 컨트롤 잉크-테두리 4px 미만(2px)을 잡고, 6px 쌍둥이·0px(닿음은 touch)은 tight로 잡지 않는다(T86.4·T79.2)', async ({ page }) => {
   const r = await run2(page, `

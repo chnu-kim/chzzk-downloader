@@ -8,11 +8,16 @@
   // 조건이 다른 .part = 번호를 붙여 받기(원 .part는 그대로, 다음에 같은 이름을 열면 다시 이 안내가 보인다).
   // 지우는 쪽(덮어쓰기·조건이 다른 .part의 처음부터)을 고르면 그 결과 문장(D7 대화상자 본문과 같은 키)을 라디오 details 자리에 둔다.
   // 조건이 다른 .part의 선택 문장은 문구표 부록 D(D-1~D-4)의 재사용 키다(구현 중 변경 158)
-  import type { OutputCheck } from '../../bindings';
+  // 같은 이름 파일 알림에는 기존 파일을 열어 보는 동작 하나(UI 개편 DC-70 70.1): 덮어쓸지 판단할 파일을 확인한다.
+  // 셸은 check_output이 "있다"고 돌려준 경로만 연다(open_existing_output)
+  import * as api from '../../api';
+  import type { AppError, OutputCheck } from '../../bindings';
+  import { errorCopy } from '../../copy/errors';
   import { t } from '../../copy/ko';
   import { formatFileSize, sizeBaseOf } from '../../format/bytes';
   import { BLOCK_REASON_ID, notices, type CardChoices, type ExistingChoice } from '../../receive';
   import { platform } from '../../stores/platform.svelte';
+  import { toasts } from '../../stores/toast.svelte';
   import Notice from '../ui/Notice.svelte';
   import RadioGroup from '../ui/RadioGroup.svelte';
 
@@ -32,6 +37,14 @@
   /** 같은 이름 파일 + 번호 붙이기인데 빈 번호 이름이 없다. 사유 문장은 라이브 영역 밖(details 줄)에 둔다:
    *  라디오를 바꿀 때 알림 전체(제목·라디오)가 다시 낭독되지 않게 한다 */
   const noFree = $derived(check.freeFileName == null && choices.existing === 'number');
+
+  async function openExisting() {
+    try {
+      await api.openExistingOutput(check.path);
+    } catch (e) {
+      toasts.push(errorCopy(e as AppError, { place: 'other' }).title, 'danger');
+    }
+  }
 
   /** 같은 작업의 .part: 이어받기(기본) / 처음부터 다시 받기 */
   type PartialChoice = 'resume' | 'fresh';
@@ -70,7 +83,12 @@
 {/if}
 
 {#if n.exists}
-  <Notice variant="inline" tone="warning" details={noFree ? noFreeDetails : choices.existing === 'overwrite' ? overwriteDetails : undefined}>
+  <Notice
+    variant="inline"
+    tone="warning"
+    actions={[{ id: 'open', label: t('action.openFile'), onclick: () => void openExisting() }]}
+    details={noFree ? noFreeDetails : choices.existing === 'overwrite' ? overwriteDetails : undefined}
+  >
     <p id="exists-title" class="line">{t('conflict.exists')}</p>
     <RadioGroup name="existing" labelledby="exists-title" options={existingOptions} bind:value={choices.existing} />
   </Notice>

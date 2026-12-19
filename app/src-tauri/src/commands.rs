@@ -114,6 +114,13 @@ pub async fn import_legacy(
     state.settings.import_legacy(dir.as_deref())
 }
 
+/// 예전 설정 가져오기 알림의 [나중에](UI 개편 DC-71): 이번 실행에서 지우고 다음 실행에도 묻지 않는다.
+#[tauri::command]
+pub async fn answer_legacy(state: State<'_, App>) -> Res<()> {
+    state.settings.answer_legacy();
+    Ok(())
+}
+
 /// 폴더 선택 창. JS에 dialog 권한을 주지 않으려고 Rust에서 연다(§11).
 ///
 /// 시작 폴더는 `initial`이 있는 폴더면 그것, 아니면 기본 저장 폴더다(`SettingsService::folder_dialog_start`, DC-F5.5).
@@ -345,6 +352,19 @@ pub async fn open_output<R: Runtime>(
     let path = state.open_target(id)?;
     app.opener()
         .open_path(path.to_string_lossy(), None::<&str>)
+        .map_err(|e| internal("파일 열기", e))
+}
+
+/// 같은 이름 충돌 알림의 [파일 열기](UI 개편 DC-70 70.1): `check_output`이 "있다"고 돌려준 기존 파일만 연다.
+#[tauri::command]
+pub async fn open_existing_output<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, App>,
+    path: String,
+) -> Res<()> {
+    let p = state.existing_output_target(&path)?;
+    app.opener()
+        .open_path(p.to_string_lossy(), None::<&str>)
         .map_err(|e| internal("파일 열기", e))
 }
 

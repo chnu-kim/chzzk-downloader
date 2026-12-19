@@ -736,6 +736,32 @@ async fn install_rechecks_running_jobs_after_download() {
     assert_eq!(e.src.count("install"), 0);
 }
 
+/// UI 개편 DC-72 ②(T72.2): 받는 작업 0 ∧ 대기 ≥ 1은 묻지 않고 받기를 시작한다(D5는 대기를 세지 않는다).
+/// 받는 사이 `pump`가 대기 작업을 시작하면(받는 수 0 → 1) 받은 뒤 다시 확인이 한 번 묻고, 멈춘 작업은 없다
+#[tokio::test(start_paused = true)]
+async fn install_with_only_queued_jobs_downloads_then_asks_once() {
+    let e = Env::signed_in();
+    let hold = Arc::new(Notify::new());
+    e.src.st.lock().unwrap().hold = Some(hold.clone());
+    // 대기 작업은 셸 `running_count`(running·pausing)에 들지 않는다: 처음 셈은 0
+    let host = e.host(0);
+    let first = e.install(&host, false);
+    let pump_starts_queued = async {
+        while e.src.count("download") == 0 {
+            tokio::task::yield_now().await;
+        }
+        // 묻기 전에 받기가 시작됐다(대기만 있을 때 NeedsConfirm 0)
+        assert_eq!(e.src.count("download"), 1);
+        host.running.store(1, Ordering::SeqCst);
+        hold.notify_one();
+    };
+    let (r, ()) = tokio::join!(first, pump_starts_queued);
+    assert_eq!(r, UpdateInstallDto::NeedsConfirm { running: 1 });
+    assert_eq!(e.src.count("download"), 1);
+    assert!(!e.log().contains(&"pause"));
+    assert_eq!(e.src.count("install"), 0);
+}
+
 /// 설치 때 다시 확인한 버전이 배너와 다르면 캐시를 맞춘다
 #[tokio::test(start_paused = true)]
 async fn install_refreshes_the_cached_version() {

@@ -46,12 +46,13 @@
 </script>
 
 <SettingsSection title={t('settings.legacy.title')}>
+  <!-- 행 라벨은 명사구(C-71-2), 옛 라벨 문장은 help 줄로 그대로 옮기고 마지막 가져오기 경로를 그 뒤에 잇는다(UI 개편 DC-71 71.4) -->
   <SettingsRow
-    label={t('settings.legacy.body')}
-    help={last ? t('settings.legacy.last', { path: last }) : undefined}
+    label={t('settings.legacy.label')}
+    help={last ? `${t('settings.legacy.body')} ${t('settings.legacy.last', { path: last })}` : t('settings.legacy.body')}
   >
-    {#snippet control({ labelId })}
-      <Button aria-describedby={labelId} disabled={busy} onclick={pick}>{t('settings.legacy.pick')}</Button>
+    {#snippet control({ labelId, helpId })}
+      <Button aria-describedby={[labelId, helpId].filter(Boolean).join(' ')} disabled={busy} onclick={pick}>{t('settings.legacy.pick')}</Button>
     {/snippet}
   </SettingsRow>
   {#each settings.legacyWarnings as w, i (i)}

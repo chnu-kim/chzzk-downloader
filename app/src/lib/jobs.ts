@@ -345,6 +345,18 @@ function sizeParts(job: JobDto, p: ProgressDto, base: SizeBase): { received: str
   return hls ? { received: shown.received, total: formatEstimate(total, base) } : shown;
 }
 
+/**
+ * 대화상자(D2·D8) 본문의 받은 양: 그 순간 목록 행 상태 줄이 보이는 받은 양과 **같은 함수의 같은 글자**(UI 개편 DC-68 (1), DF-72).
+ * 받는 중 VOD = 진행 표기(같은 단위 소수 1자리, 남은 양 다시 맞춤 중이면 자기 단위), 생방송·연결 대기·일시정지·끊김·실패 = 완료 크기 표기.
+ * 행에 크기가 없는 순간(`pausing`·준비·주소 새로 받기·마무리)은 직전 `running` 표기와 같은 함수다
+ */
+export function receivedSizeText(job: JobDto, p: ProgressDto | null | undefined, base: SizeBase, calibrating = false): string {
+  const bytes = receivedBytes(job, p);
+  const receiving = job.status === 'running' || job.status === 'pausing';
+  if (!receiving || !p || job.playbackKind === 'live' || p.phase === 'waitingNetwork') return formatFileSize(bytes, base);
+  return (calibrating ? formatProgressSize(p.bytes, null, base) : sizeParts(job, p, base)).received;
+}
+
 /** 녹화 중 상태 줄: `녹화 중 · 1시간 2분 · 3.4GB`. 길이를 모르므로 총량·속도·남은 시간이 없다(ADR-0025) */
 function liveLine(p: ProgressDto, base: SizeBase): string {
   return t('job.live.running', {

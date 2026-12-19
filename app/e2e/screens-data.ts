@@ -560,7 +560,12 @@ export const SCREENS: Screen[] = [
     id: '작업 목록(상태 전부)',
     slug: 'jobs-all',
     // 잠자기 방지 줄(UI 개편 DC-58)도 이 장면에서 본다: 셸이 보호를 얻은 상태(keep-awake true)
-    scenario: (_env, now) => ({ auth: SIGNED_IN, jobs: jobStateSet(true, now), keepAwake: true }),
+    // 받는 중 생방송 행 하나를 더한다([녹화 마치기]가 ⋯ 밖·[취소] 앞, UI 개편 DC-69 T69.6)
+    scenario: (_env, now) => ({
+      auth: SIGNED_IN,
+      jobs: [...jobStateSet(true, now), job(30, { title: '녹화 중인 방송', kind: 'live', playbackKind: 'live', status: 'running', progress: liveProg() })],
+      keepAwake: true,
+    }),
     ready: (p) => p.getByRole('article', { name: jobRowName(SAME_PREFIX_TITLES[0]) }),
     aligned: ['배너 왼쪽', '배너 오른쪽', '툴바 끝 요소'],
   },
@@ -762,7 +767,7 @@ export const SCREENS: Screen[] = [
     drive: async (app) => {
       await app.ctl((c, p) => c.emit('close-requested', p), { running: 2 });
     },
-    ready: (p) => p.getByRole('dialog', { name: t('dialog.close.title') }),
+    ready: (p) => p.getByRole('alertdialog', { name: t('dialog.close.title') }),
     dialog: true,
   },
   {
@@ -772,7 +777,7 @@ export const SCREENS: Screen[] = [
     drive: async (app) => {
       await open(app.page, t('a11y.cancelJob', { title: '받는 중인 영상' })).click();
     },
-    ready: (p) => p.getByRole('dialog', { name: t('dialog.cancel.title', { title: '받는 중인 영상' }) }),
+    ready: (p) => p.getByRole('alertdialog', { name: t('dialog.cancel.title', { title: '받는 중인 영상' }) }),
     dialog: true,
   },
   {
@@ -784,26 +789,27 @@ export const SCREENS: Screen[] = [
     drive: async (app) => {
       await open(app.page, t('action.stopRecording')).click();
     },
-    ready: (p) => p.getByRole('dialog', { name: t('dialog.stopLive.title', { title: '녹화 중인 방송' }) }),
+    ready: (p) => p.getByRole('alertdialog', { name: t('dialog.stopLive.title', { title: '녹화 중인 방송' }) }),
     dialog: true,
   },
   {
-    id: 'D3 이전 설정 찾음',
-    slug: 'dialog-d3',
+    // UI 개편 DC-71: 예전 설정 가져오기는 대화상자가 아니라 홈 안 알림이다(옛 장면 dialog-d3)
+    id: '홈 예전 설정 가져오기 알림',
+    slug: 'home-legacy',
     scenario: (_env, now) => ({ info: { legacyCandidate: { dir: '/e2e/legacy', recentCount: 3, hasCookies: true, cookiesOff: false } } }),
-    ready: (p) => p.getByRole('dialog', { name: t('dialog.legacy.title') }),
-    dialog: true,
+    ready: (p) => p.locator('.legacy-notice'),
   },
   {
     id: 'D4 로그아웃 확인',
     slug: 'dialog-d4',
-    scenario: (_env, now) => ({ auth: SIGNED_IN }),
+    // 받는 작업이 있을 때(본문 두 조각, DC-72). 없을 때는 하네스 x-dialog-d4-no-jobs
+    scenario: (_env, now) => ({ auth: SIGNED_IN, jobs: [job(1, { title: '받는 중인 영상', status: 'running', progress: prog() })] }),
     drive: async (app) => {
       // 로그아웃은 설정 › 계정 절 한 곳(DC-03, ADR-0066): 툴바 계정 단추로 간다
       await app.page.locator('header [data-account-button]').click();
       await app.page.getByRole('button', { name: t('account.logout') }).click();
     },
-    ready: (p) => p.getByRole('dialog', { name: t('dialog.logout.title') }),
+    ready: (p) => p.getByRole('alertdialog', { name: t('dialog.logout.title') }),
     dialog: true,
   },
   {
@@ -813,7 +819,7 @@ export const SCREENS: Screen[] = [
     drive: async (app) => {
       await open(app.page, t('update.install')).click();
     },
-    ready: (p) => p.getByRole('dialog', { name: t('dialog.update.title') }),
+    ready: (p) => p.getByRole('alertdialog', { name: t('dialog.update.title') }),
     dialog: true,
   },
   {
@@ -833,7 +839,7 @@ export const SCREENS: Screen[] = [
     drive: async (app) => {
       await open(app.page, t('action.overwriteAndDownload')).click();
     },
-    ready: (p) => p.getByRole('dialog', { name: t('dialog.overwrite.title', { name: '같은 이름.mp4' }) }),
+    ready: (p) => p.getByRole('alertdialog', { name: t('dialog.overwrite.title') }),
     dialog: true,
   },
 ];

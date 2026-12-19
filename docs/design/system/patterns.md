@@ -34,7 +34,7 @@
 | 2 | 인라인 | `Notice variant=inline` | 특정 입력칸·카드의 오류·경고·안내. 오류를 일으킨 컨트롤 **바로 아래** | 해결될 때까지 | 옮기지 않음(제출 직후 첫 오류로만) | 오류 `role="alert"`, 그 외 `role="status"` |
 | 3 | 토스트 | `Notice variant=toast` | 화면 밖에서 일어난 완료, 복사·되돌리기처럼 한 번 알리고 끝나는 것 | §1.3 | 가져가지 않음 | 오류 `alert`, 그 외 `status` |
 | 4 | 배너 | `Notice variant=banner` | 앱 전체 상태: 중단된 다운로드, 설정 저장 실패, 새 버전, 서비스 공지. 한 번에 **하나** | 해결 또는 닫을 때까지 | 가져가지 않음 | `<section aria-labelledby>` 안의 글자 요소에 오류만 `alert`, 그 외 `status`(`components.md` §2.12) |
-| 5 | 대화상자 | `Dialog` | 되돌릴 수 없는 결정, 지금 답해야 하는 질문 | 응답할 때까지 | 오른쪽 버튼으로 옮기고 가둠, 닫으면 복귀 | `role="dialog"` + `aria-modal`(`alertdialog`는 쓰지 않는다) |
+| 5 | 대화상자 | `Dialog` | 되돌릴 수 없는 결정, 지금 답해야 하는 질문 | 응답할 때까지 | 오른쪽 버튼으로 옮기고 가둠, 닫으면 복귀 | `role="alertdialog"` + `aria-modal` + `aria-labelledby`(제목) + `aria-describedby`(본문 첫 문단 하나, D7은 이름 블록과 문단 둘. UI 개편 DC-67, ADR-0093) |
 
 근거: inter §4.1(GOV.UK 배너 하나·h1 앞·검증 오류 금지, Carbon 인라인·토스트·액션형 구분, WCAG 4.1.3 role 구분), a-feat §2(알림 9갈래 N1~N9 → 하나로), `E-KO-B3`·`E-KO-B4`. 강제: `frontend`(Notice 하나에 `tone × variant`만 존재, 다른 알림 컴포넌트 import 금지), `R7`(새 알림이 어느 단인지와 한 사건 한 수단인지 적는다).
 
@@ -140,6 +140,7 @@
 |---|---|---|
 | 작업 결과, 대기, 복사됨, 설정 저장됨 | `status` | 앱의 토스트·배너는 role 없이 상주 영역이 읽는다(D70) |
 | 오류(입력·카드·설정 저장 실패·오류 토스트) | `alert` | 경고·정보에 `alert` 금지(`A-FEAT-C2` ConflictNotice 위반 해소). 작업 행의 실패 줄(`variant=row`)은 role 없음 — 새 실패는 라이브 루트가 알린다 |
+| 확인 대화상자(D1·D2·D4~D10) | `alertdialog` + `aria-modal`. 설명은 본문 첫 문단(질문·결과 문장)만 잇고 목록·확인란·펼침·링크는 잇지 않는다(UI 개편 DC-67 67.4, ADR-0093). 구간 편집 화면(`Sheet`)은 `dialog` | `role=dialog`인 확인 대화상자, 본문 전체(목록 포함)를 설명으로 잇기 |
 | 순차 진행 기록 | `log` | 진행 틱을 읽히지 않는다 |
 | 진행 막대 | `progressbar` + `aria-valuenow`(화면 퍼센트 정수, `.job-pct`와 같은 값). `aria-valuetext`는 값을 모를 때만 상태 낱말(UI 개편 DC-19 ⑤, ADR-0083) | 값 모르면 `aria-valuenow` 생략, 확정 막대에 valuetext 금지 |
 | 상태 전이·25% 단위만 라이브 영역에 | `aria-live="polite"` 루트 하나 + 오류 토스트·배너용 `aria-live="assertive"` 하나(둘 다 상주) | 틱마다 읽기 금지 |
@@ -316,13 +317,14 @@
 | 규칙 | 값 | 근거 |
 |---|---|---|
 | 자리 | 버튼 줄은 오른쪽 정렬. **오른쪽 끝 = 안전한 쪽 = 채움(`primary`) = Enter = 기본 포커스**. 그 왼쪽에 실행 쪽 하나 | README D36(사용자 결정 3), HIG 기본 trailing(`E-APPLE-22`), NN/g "위험한 쪽을 기본으로 두지 않는다" |
-| 안전한 쪽의 정의 | **대화상자를 연 뒤 아무것도 하지 않은 것과 같은 결과**(현 상태 유지). 보조 규칙 없음 — D3 가져오기도 [나중에]가 오른쪽이다 | README D36. 편집 전 "둘 다 안전하면 연 목적" 보조 규칙은 D3·D5에서 문서마다 다른 답을 냈다(§17-8) |
+| 안전한 쪽의 정의 | **대화상자를 연 뒤 아무것도 하지 않은 것과 같은 결과**(현 상태 유지). 보조 규칙 없음 — D5 업데이트도 [나중에]가 오른쪽이다(D3 가져오기는 대화상자가 아니다; UI 개편 DC-71·ADR-0095) | README D36. 편집 전 "둘 다 안전하면 연 목적" 보조 규칙은 D3·D5에서 문서마다 다른 답을 냈다(§17-8) |
 | 실행 쪽 | 왼쪽. 되돌릴 수 없고 무언가를 지우면 `secondary tone=danger`(빨간 글자 테두리, 버튼 줄 **왼쪽 끝**으로 띄움), 그 밖(되돌릴 수 있거나, 되돌릴 수 없어도 지우지 않으면, ADR-0031)은 `secondary neutral`(채움 옆, gap 8) | HIG 파괴적 동작에 Primary 금지(`E-APPLE-21`), README P2, 오누름 거리 |
 | 개수 | 2개 | 8종 모두 2개. 3개는 새 패턴(ADR) |
 | 라벨 | 결과를 말하는 동사. "예/아니오/확인" 금지. 안전 쪽은 상태를 이어 가는 말(계속 받기·그대로 두기·나중에·로그인 유지), 다른 창을 여는 버튼은 말줄임(…) | `content.md` §5.3(라벨 표의 원천), README D45 |
 | Esc | **닫기**(`onclose`). 어떤 버튼도 실행하지 않는다 = 안전한 쪽과 같은 결과 | HIG(취소 대체 수단 Esc, `E-APPLE-22`), `A-DRIFT-K15` |
 | 채움 개수 | 포커스할 수 있는 층마다 하나. 대화상자가 열리면 뒤(`inert`)의 [받기]는 셈에서 빠진다 | README P3 |
-| OS 분기 | 없다. Windows 관례 [미확인] | README D2·D36 |
+| OS 분기 | 없다(UI 개편 DC-67 67.1, Windows 리뷰 W4의 답. `platform.os`를 바꿔도 같다) | README D2·D36, ADR-0093 |
+| 실행 단추 색 | `danger`는 대화상자 안 넷뿐: D2 [취소하고 지우기], D7 [덮어쓰고 받기], 편집자 그만두기(DC-54), 편집기 초안 버리기(DC-48). '녹화 마치기'(D8·D1 생방송 분기)를 포함한 나머지 실행 단추는 `neutral`이고 채움 바로 왼쪽(`--gap-sibling`). 비가역은 색이 아니라 본문 문장이 말한다 | UI 개편 DC-67 67.2·67.3, ADR-0031·ADR-0093 |
 
 강제: `frontend`(Dialog 테스트, `components.md` §2.10: 채움 1개·DOM 마지막·열리면 포커스가 오른쪽·Enter → 오른쪽·Esc → `onclose`만·`tone=danger`면 왼쪽 끝·8종 표의 오른쪽 키 = 호출부 `primary`), `design-gallery`(대화상자 8종 스냅, v1.1인 D6은 뺀다), `R6`, D62 확인 과업 V2·V3.
 
@@ -334,7 +336,6 @@
 |---|---|---|---|---|
 | D1 창 닫기 | 받는 중인 영상이 있을 때 창 닫기·⌘Q | `neutral`(일시정지로 보존) | 계속 받기 | `dialog.close.*` |
 | D2 받기 취소 | `.part`가 있는 항목의 [취소] | **`danger`**(받다 만 파일 삭제) | 계속 받기(받는 중) / 그대로 두기(일시정지 중) | `dialog.cancel.*` |
-| D3 이전 설정 | 로그인 뒤 홈 첫 진입에 예전 설정을 찾았을 때 | `neutral`(가져오기) | 나중에 | `dialog.legacy.*` |
 | D4 로그아웃 | [로그아웃…] | `neutral`(재로그인으로 복구) | 로그인 유지 | `dialog.logout.*` |
 | D5 업데이트 재시작 | [지금 업데이트] 뒤 받는 작업이 있을 때 | `neutral`(일시정지로 보존) | 나중에 | `dialog.update.*` |
 | D6 데이터 요금 연결(v1.1) | `METERED_CONFIRM_BYTES` 넘는 작업 추가 | `neutral`(그래도 받기) | 받지 않기 | `dialog.metered.*` |
@@ -343,7 +344,10 @@
 
 - D5에서 [나중에]가 채움인 것은 `A-FEAT` P0(4)의 "업데이트의 나중에가 primary"를 결함으로 본 시각과 다르다. 그 감사는 **기준 없음**을 지적한 것이고, D36은 기준을 "아무것도 하지 않은 것과 같은 결과"로 정했다(§17-8). 비기술 사용자가 Enter를 눌러도 받던 영상이 멈추지 않는다.
 - 편집 전 초안의 "보고 미리보기" 대화상자는 없앴다. [문제 보고용 정보 복사]는 바로 복사하고 라벨이 "복사했어요"로 바뀐다(README D37). 복사되는 내용에 비밀이 없다는 문장은 랜딩 "막히면" 절과 도움말에 있다(`content.md` §11).
-- 로그인 화면이 열린 동안 D3·D5는 뜨지 않는다(`worker.md` 구현 중 변경 62 (가)). D3는 로그인 뒤 홈 첫 진입에 뜬다[잠정: 순서는 적용 PR에서 확인].
+- D3(이전 설정 찾음)는 대화상자가 아니다: 홈 본문 열의 info 알림(`.legacy-notice`, 띠 순서 = 주소 줄 → 클립보드 제안 → 카드 → 가져오기 알림 → '다운로드' 절)이고 동작은 [가져오기]·[나중에](secondary sm), ✕ 없음, 모달·포커스 이동 없음. 글자 요소는 라이브 영역이 아니고 나타날 때 상주 라이브 영역이 제목만 한 번 읽는다. 답할 때까지 실행마다 다시 나오고, [나중에]·[가져오기]는 다음 실행에도 묻지 않는다(UI 개편 DC-71, ADR-0095). ID D3는 비워 둔다.
+- 로그인 화면이 열린 동안 D3 알림·D5는 보이지 않는다(`worker.md` 구현 중 변경 62 (가)).
+- D4 본문의 받기 조각(`dialog.logout.body.jobs`)은 연 순간 받는·대기 작업(`jobs.activeCount` ≥ 1)이 있을 때만 넣는다(스냅숏, UI 개편 DC-72). D5는 셸 `running_count` > 0일 때만 뜬다(대기 제외: 대기 작업은 곧 시작되고 받은 뒤 다시 확인이 잡는다).
+- D2·D8 본문의 크기는 연 순간 그 행 상태 줄의 받은 양과 같은 함수의 같은 글자다(스냅숏, UI 개편 DC-68 (1)).
 - 모달은 한 번에 하나(HIG modality, `E-APPLE-23`). 열린 상태에서 다른 모달 요청은 대기열에 넣는다.
 
 ### 5.3 모양과 동작
@@ -352,9 +356,11 @@
 scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 ┌──────────────────────────── 440 (`--dialog-w) ────────────────────────────┐
 │ 20                                                                       20 │
-│   ‘금요 저녁 방송 - 신작 게임 첫 플레이 (2부)’ 받기를 취소할까요?             │  title 15/20 600, 두 줄까지(외부 문자열은 clipGraphemes)
+│   받기를 취소할까요?                                                        │  title 15/20 600, 두 줄까지(대상 이름은 제목에 넣지 않는다, DC-70)
 │   12                                                                        │
-│   2.3GB까지 받았어요. 취소하면 받다 만 파일이 지워지고 되돌릴 수 없어요.        │  body 13, `--leading-read 20
+│   금요 저녁 방송 - 신작 게임 첫 플레이 (2부)                                  │  대상 이름 블록(자르지 않고 감김, 설명 첫 블록)
+│   8                                                                         │
+│   2.2GB까지 받았어요. 취소하면 받다 만 파일이 지워지고 되돌릴 수 없어요.        │  body 13, `--leading-read 20
 │   20                                                                        │
 │   [취소하고 지우기]                                     [   계속 받기   ]   │  28 버튼. danger는 왼쪽 끝(margin-inline-end: auto), 채움은 오른쪽 끝
 │ 20                                                                          │
@@ -366,11 +372,11 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 | 폭·높이 | `--dialog-w` 440, `max-width`·`max-height` = `calc(100% - 2 * var(--edge))`, 넘치면 본문만 스크롤 | foundations §5.2 [취향], `components.md` §2.10 |
 | 면 | `--raised` + `--shadow-dialog`, `--radius-overlay` 12, 패딩 `--space-20`. 다크는 그림자 토큰 안의 안쪽 1px 선 | foundations §6.3·§6.4 |
 | 글자 | 제목 title 15/20 600(2줄 이하, `E-APPLE-22`), 본문 body 13 `--leading-read` 20, 제목↔본문 `--space-12`, 본문↔버튼 `--space-20`, 버튼 사이 `--gap-sibling` 8 | foundations §3.2·§4 |
-| 요소 | `div role="dialog"` + 뒤의 `main` `inert`(네이티브 `<dialog>`는 [잠정] 보류, `components.md` §2.10) | brief §6.1-9, `E-KO-B3` |
+| 요소 | `div role="alertdialog"`(ADR-0093) + 뒤의 `main` `inert`(네이티브 `<dialog>`는 [잠정] 보류, `components.md` §2.10) | brief §6.1-9, `E-KO-B3` |
 | 열기 모션 | scrim opacity + 상자 `scale(.98→1)` `--motion-slow` 300 `--ease-out`. 닫기 `--motion-base` 200 `--ease-in`. reduce: 1ms(opacity만) | foundations §7.1 |
 | 포커스 | 열릴 때 **늘** 오른쪽 채움 버튼에 프로그램 포커스. 링은 `:focus-visible` 휴리스틱(포인터로 열면 안 보이고 키보드로 열면 보인다). Enter는 포커스된 버튼을 누른다(Tab으로 왼쪽에 옮기면 왼쪽). 닫으면 열었던 요소로 복귀. 안에 가둔다 | `A-VIS-26`(마우스로 연 대화상자에 autofocus 링), brief §6.7-1·2, `G-INTER-FC2` |
 | scrim 클릭 | 닫지 않는다 | `A-DRIFT-K15` |
-| 대상 이름 | 제목에 ‘’(U+2018/2019)로 감싸 넣고, 변수 뒤에 조사가 오지 않게 쓴다 | README D46 |
+| 대상 이름 | 길이 상한이 없는 값(파일 이름 등)은 제목이 아니라 본문 첫 블록에 값 그대로(자르지 않고 `overflow-wrap: anywhere`로 감김), 제목은 이름 없는 짧은 질문(h2 ≤ 2줄). D7이 그렇다. 제목에 넣는 이름(D2·D8 영상 제목)은 ‘’(U+2018/2019)로 감싸고 변수 뒤에 조사가 오지 않게 쓰며, 하네스 `dialog/title-lines`가 2줄을 넘기면 같은 일반 규칙으로 옮긴다 | README D46, UI 개편 DC-70 70.2·ADR-0094 |
 
 강제: `frontend`(Dialog 테스트), `design-lint`(`translate(-50%` 금지), `design-gallery`(forced-colors에서 `2px solid CanvasText` 테두리, 320×231에서 버튼 줄 보임).
 
@@ -431,7 +437,7 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 | 구간(빠른 다시보기만) | **구간 줄 하나**(`RangeSummary`, 메타 줄과 화질 사이, D67): FieldRow `range.label` "구간" + 값 글자(확정값이 없으면 "전체", 있으면 "0:10:00~0:40:00 · 길이 0:30:00", 끝을 모르면 "0:10:00~") + [구간 편집…](secondary sm, 다른 화면을 여는 단추라 말줄임) + 구간이 있을 때만 [구간 지우기](secondary sm). 구간은 창 전체 **구간 편집 화면**(`RangeEditor`, components §2.31)에서 고른다. 칸은 카드마다 "전체"로 시작하고(확정값 `applied` = null), 검사 열쇠·요청·화질 크기·저장될 이름은 확정값 하나만 읽는다. [구간 지우기]는 확정값을 곧바로 지우고 포커스를 [구간 편집…]으로 옮긴다. 받기 요청 중에는 두 단추를 막는다. 일반 VOD·클립에는 지금처럼 "미리보기" 섹션(WatchPanel)이 있다. 생방송, 소유 판정이 `notOwn`·`unknown`인 카드에는 구간 줄이 없다 | `docs/design/features/range-editor.md` RE5, `range.md` §5, decisions R3, `preview-ux2.md` PS15 |
 | 저장 폴더 | 값(경로, muted, selectable) + [변경…]. 받을 때마다 묻기(f5)로 고른 폴더를 든 채 멈췄고 그 폴더 ≠ 기본 저장 폴더면 행 아래 caption `card.askFolder.once` | [변경…]으로 바꾸면 설정의 기본 폴더도 바뀐다(`app.md` §8.3). 묻기로 고른 폴더는 이번 한 건만이고 기본을 바꾸지 않는다(f5 DC-F5.2) |
 | 파일 이름 | 입력칸(`--fg`) + ".mp4" 라벨(오디오만 행을 고르면 ".m4a") + [원래 이름으로](ghost sm, `filename.reset` — "되돌리기"는 목록 지우기 토스트의 말이라 쓰지 않는다, W1). 150ms 디바운스로 `check_output`. 최종 이름이 입력과 다를 때(잘림·정리·구간 접미사) 아래 `filename.willSaveAs`(caption muted). 이름이 비면(공백만 포함) 같은 자리에 `filename.empty.help`(caption muted)이고 [받기] 비활성 + 사유(§6.4, 오류 표시 없음 §6.1) | `app.md` §8.3. 한글을 치는 칸이라 Enter에 동작을 달지 않고 Mod+Enter도 IME 가드(§8) |
-| 카드 안 경고 | 해당 행 **아래** `Notice variant=inline`: 같은 이름 파일(warning + 라디오 `conflict.number`/`conflict.overwrite`, 덮어쓰기를 고르면 [받기]가 D7을 연다), 받다 만 파일(neutral `conflict.partial.*` + [처음부터 다시 받기]), 조건(화질·구간)이 다른 `.part`(warning `conflict.partialOther` + 라디오 `conflict.number`(기본, 원 `.part`를 두고 `freeFileName`으로 받는다)/`action.restartFresh`(고르면 보충 문장 `dialog.overwrite.body`, 그 이름 그대로 `restart = false`라 코어가 지우고 새로 받는다). 같은 이름 파일이 함께 있으면 라디오 없이 안내만이고 이름은 그쪽 선택이 정한다. 번호 이름이 없으면 번호 쪽은 막힘 `conflict.noFreeName.body`. UI 개편 DC-17, app.md 구현 중 변경 158), 받다 만 녹화(neutral `conflict.partialRecording.*`, 버튼 없음. 늘 번호 이름 `freeFileName`으로 받고 `restart = false`, `onExisting = skip`이며 그때는 같은 이름 파일 안내·라디오를 띄우지 않고 "처음부터"·"이어받기"도 없다. 빈 번호 이름이 없으면 [받기] 비활성 + 사유 `conflict.noFreeName.body`(녹화 안내 본문 자리, 같은 이름 파일 + 번호 붙이기면 라디오 아래). 근거 `core.md` 61·`app.md` 78), 이미 목록에 있음(neutral `conflict.inQueue` + [목록에서 보기], [받기] 비활성 + 사유), 본인 영상 아님(danger `notOwnContent`, [받기] 비활성 + 사유), 종류 차단 B5(warning "지금 받을 수 없는 종류예요: {kind}", [받기] 비활성). 본인 영상 아님(danger)은 둘째 문장(편집자 안내)·두 채널 행·caption `account.lastSeen`·Notice 안 [다시 불러오기] 하나(바닥 [닫기]와 겹치는 [닫기]는 없다). 맡은 채널 영상은 경고 없이 메타 조각 `delegated.title`만 | `app.md` §6.4, README D41, `G-OUTAGE-R12` |
+| 카드 안 경고 | 해당 행 **아래** `Notice variant=inline`: 같은 이름 파일(warning + 라디오 `conflict.number`/`conflict.overwrite`, 덮어쓰기를 고르면 [받기]가 D7을 연다. 동작 하나 [열기](`action.openFile`, secondary sm)가 기존 파일을 연다: 셸은 `check_output`이 있다고 돌려준 경로만 연다(`open_existing_output`). D7에는 기존 파일의 위치·크기·날짜를 넣지 않는다; UI 개편 DC-70 70.1·ADR-0094), 받다 만 파일(neutral `conflict.partial.*` + [처음부터 다시 받기]), 조건(화질·구간)이 다른 `.part`(warning `conflict.partialOther` + 라디오 `conflict.number`(기본, 원 `.part`를 두고 `freeFileName`으로 받는다)/`action.restartFresh`(고르면 보충 문장 `dialog.overwrite.body`, 그 이름 그대로 `restart = false`라 코어가 지우고 새로 받는다). 같은 이름 파일이 함께 있으면 라디오 없이 안내만이고 이름은 그쪽 선택이 정한다. 번호 이름이 없으면 번호 쪽은 막힘 `conflict.noFreeName.body`. UI 개편 DC-17, app.md 구현 중 변경 158), 받다 만 녹화(neutral `conflict.partialRecording.*`, 버튼 없음. 늘 번호 이름 `freeFileName`으로 받고 `restart = false`, `onExisting = skip`이며 그때는 같은 이름 파일 안내·라디오를 띄우지 않고 "처음부터"·"이어받기"도 없다. 빈 번호 이름이 없으면 [받기] 비활성 + 사유 `conflict.noFreeName.body`(녹화 안내 본문 자리, 같은 이름 파일 + 번호 붙이기면 라디오 아래). 근거 `core.md` 61·`app.md` 78), 이미 목록에 있음(neutral `conflict.inQueue` + [목록에서 보기], [받기] 비활성 + 사유), 본인 영상 아님(danger `notOwnContent`, [받기] 비활성 + 사유), 종류 차단 B5(warning "지금 받을 수 없는 종류예요: {kind}", [받기] 비활성). 본인 영상 아님(danger)은 둘째 문장(편집자 안내)·두 채널 행·caption `account.lastSeen`·Notice 안 [다시 불러오기] 하나(바닥 [닫기]와 겹치는 [닫기]는 없다). 맡은 채널 영상은 경고 없이 메타 조각 `delegated.title`만 | `app.md` §6.4, README D41, `G-OUTAGE-R12` |
 | 예약(f7, 생방송 카드 제외) | 바닥 줄 [다운로드 예약](`card.schedule`, secondary, `aria-expanded`, 바닥 줄 시작 쪽 끝·이유 한 줄 앞)이 카드 안 한 행을 펼친다(대화상자 아님): FieldRow `schedule.group`(`role="group"` 이름) + 시·분 `Select`(§6.3) + [예약](`schedule.confirm`, secondary sm) + [접기](secondary sm). 행은 안내 묶음 아래·바닥 줄 위. 처음 값 = 지금 이후 첫 정시, 고른 시각의 다음 발생이 오늘이 아니면 행 아래 caption `schedule.startsAt`(시 칸의 설명). 펼치면 포커스 시 칸, Tab 순서 시 → 분 → [예약] → [접기], Esc·[접기]·[다운로드 예약] 다시 누름 = 접기(포커스 [다운로드 예약], 카드는 남는다). 펼친 동안에도 [받기]·Mod+Enter는 즉시 받기(예약 없음, M-6·M-8: 단축키 표 예외 없음). [예약]은 [받기]와 같은 흐름(f5 묻기·D7)을 거쳐 `scheduledAt` = 다음 발생(UTC 초)으로 등록하고 묻기 뒤 포커스는 [예약]으로 돌아온다. [받기]가 막히면 [다운로드 예약](접힌 동안)·[예약]도 막히고 같은 바닥 줄 이유를 가리킨다(DC-34) | DC-F7.11·F7.13, app.md 구현 중 변경 401 |
 | 바닥 | [다운로드 예약](secondary, 생방송 제외, 시작 쪽 끝) … [취소](secondary) [받기](primary, 층의 유일한 채움) + 단추 밖 바로 뒤 보조 힌트 ⌘↩(같은 줄에 들어갈 때만, DC-08 ③). `position: sticky; bottom: 0`(카드가 길어도 보인다, foundations §8) | README D42(불러오기는 테두리), `A-FEAT-D11` |
 
@@ -605,7 +611,7 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 | 0 | 흰 창 없음 | 창은 `visible:false`로 만들고 첫 그림 뒤 `show`. 안전장치 `SHOW_DEADLINE_MS`(1.5초, foundations §14). 창·웹뷰 배경은 테마별 `--bg` | README D30, `G-LAUNCH-R1`·`G-LAUNCH-R2`(`platform.md`) |
 | 1 | 로그인 첫 화면(§13) | 비공식 고지·받는 것·받지 않는 것·처리방침 링크가 스크롤 없이 보인다 | C2·C7·C8 |
 | 2 | 홈 빈 상태(§14.1) | 3단계 안내. 입력줄에 포커스 | NN/g 빈 상태 |
-| 3 | D3 이전 설정 대화상자(있을 때만) | 로그인 뒤 홈 첫 진입에 한 번 | §5.2 [잠정] |
+| 3 | 예전 설정 가져오기 알림(있을 때만) | 홈 본문 열의 info 알림, 답할 때까지 실행마다(모달 아님) | §5.2, ADR-0095 |
 | 4 | 업데이트 확인 | 첫 성공 갱신 직후 한 번, 배너로만. 첫 실행에서 창을 띄우지 않는다 | README D57, `G-INSTALL-R9` |
 
 하지 않는 것: 온보딩 캐러셀, 가입 유도, 권한 요청 선행 화면, 알림 권한 요청(권한 창이 생기는 방식으로 바뀌면 첫 [받기] 때)(users §1.1 함의, `G-SHELL-NS25`). 강제: `tauri`(`visible:false`·`backgroundColor`), `e2e-web`(첫 실행 흐름 spec), `design-gallery`(로그인 첫 화면 720×520에서 고지가 뷰포트 안).
@@ -738,7 +744,7 @@ Worker 쪽 확인 페이지(`loginWarning` + [계속], 확인 코드 없음)와 
 | 입력줄 | `TextField` 28 + [불러오기](secondary 28, `loading` 가능), 사이 `--gap-sibling` 8. 스크롤 영역 `.main` 안 열 위에서 `position: sticky; top: 0`, 배경 `--bg`, 아래 `--space-8` 패딩, `--z-sticky` | foundations §7.2(sticky 주소 입력줄), `A-FEAT-R2`(520 높이에서 입력줄이 밀려 나감) |
 | 상태 칸(힌트) | 입력줄 바로 아래 한 자리(ADR-0058). idle은 `url.pasteHint` caption 12 `--fg-muted`, 불러오는 중은 `resolve.loading`(같은 모양, `role=status` 안), 오류는 힌트를 대신하는 인라인 알림. 높이는 두 글 가운데 긴 쪽(겹쳐 둔 안 보이는 글). placeholder는 `url.placeholder`("치지직 영상 주소")라 힌트와 같은 말을 되풀이하지 않는다. 카드가 열리면 칸째 빠진다 | §2.4, §15(520 예산), DC-29 |
 | 섹션 | 섹션 제목 body 13 600 `--fg`(h2), 오른쪽 보조 동작 ghost 24(`.edge-end`). 섹션 사이 `--space-24`, 제목↔그룹 `--gap-label` 6 | foundations §3.2(섹션 13·600 < 카드 15 < 화면 17), `A-FEAT-E3`(최근 영상 13/500 muted → 섹션 제목과 같은 급) |
-| 그룹 머리(`list.group.running`·`queued`·`stopped`·`completed`: 받는 중 {n} · 대기 중 {n} · 받다 만 {n} · 완료 {n}) | caption 12 600 `--fg-muted`(h3), 숫자 tabular. 위 `--space-16` 아래 `--gap-label` 6. 첫 그룹은 위 0 | foundations §3.2(그룹 머리 600, 개수는 12px 보조색 허용 목록) |
+| 그룹 머리(`list.group.running`·`queued`·`stopped`·`completed`: 받는 중 {n} · 대기 중 {n} · 받다 만 {n} · 완료 {n}) | caption 12 600 `--fg-muted`(h3), 숫자 tabular. 위 `--space-16` 아래 `--gap-label` 6. 첫 그룹은 위 0. 받는 중 머리 옆 글 한 줄(caption muted, 누를 수 없음·라이브 영역 아님): 잠자기 보호를 얻었을 때 `power.keepingAwake`, 시간대 속도 제한이 지금 합계 상한이고 받는 중에 생방송 아닌 작업이 있을 때 `job.group.rateWindowActive`(f7 DC-F7.3). 둘 다면 `\u00a0· `로 이은 한 줄 | foundations §3.2(그룹 머리 600, 개수는 12px 보조색 허용 목록) |
 | 그룹 상자 | `--surface`, `1px solid --separator`, `--radius-group` 10. 안의 행 사이 `1px solid --separator` | foundations §6.3 |
 | 최근 영상 | 행 `--row-h` 36, 제목 body 13 기본 배율 두 줄 + 끝 말줄임(잘렸을 때만 포인터 툴팁, 큰 글자는 줄 제한 없음·툴팁 없음, ADR-0059) + 둘째 줄 caption `--fg-muted` "{kind} · {date}"(같은 이름의 회차 구별) + [다시 열기](ghost 24, `.edge-end`). 최대 `RECENT_MAX` 5개. hover `--surface-2`, 눌림 `--surface-pressed` | judgment §2.2-1(B의 T7), README D21, `G-REPEAT-R9` |
 | 완료 그룹 접힘 | 완료 11개부터 기본 접힘(`Disclosure`, 삼각형 왼쪽), 머리에 "완료 23" + 최근 5개 미리보기 | README D39 |
@@ -842,6 +848,16 @@ Worker 쪽 확인 페이지(`loginWarning` + [계속], 확인 코드 없음)와 
 │  │────────────────────────────────────────────────────────────────────│    │
 │  │ 모든 영상을 합한 최대 속도                        [ 제한 없음 ▾ ]   │    │ settings.totalRate Select 28(제한 없음 + 1·2·5·10·20·50·100 × OS 진법 MB, formatSpeed 라벨)
 │  │ 여러 영상을 함께 받을 때 합쳐서 이 속도를 넘지 않아요. …              │    │ settings.totalRate.help(생방송 녹화는 제한하지 않는다고 적는다)
+│  │────────────────────────────────────────────────────────────────────│    │
+│  │ 시간대별 속도 제한                                          (●  )   │    │ settings.rateWindow Switch(f7, 기본 꺼짐, 사양 S-10: 전체 속도 행 바로 아래)
+│  │ 앱이 켜져 있을 때만 적용돼요. 컴퓨터가 잠들어 있으면 …               │    │ settings.rateWindow.help(잠들면 시작 못 할 수 있음은 필수 문장)
+│  │────────────────────────────────────────────────────────────────────│    │ ↓ 켜져 있을 때만 세 행(끄기는 값을 지우지 않는다: 켜면 저장값이 다시 보인다)
+│  │ 시작 시각                    [ 오후 11 ▾ ] 시  [ 00 ▾ ] 분     │    │ range.start + schedule.hour·schedule.minute. 칸 이름 '시작 시각 시'·'시작 시각 분'
+│  │────────────────────────────────────────────────────────────────────│    │
+│  │ 끝 시각                      [ 오전 6 ▾ ]  시  [ 00 ▾ ] 분     │    │ range.end. 상대 시각과 같아지는 선택지는 disabled(시작 == 끝 경로 0, DC-F7.2)
+│  │────────────────────────────────────────────────────────────────────│    │
+│  │ 이 시간대의 최대 속도                              [ 5.0MB/s ▾ ]   │    │ settings.rateWindow.limit(전체 속도와 같은 rateLimitOptions, 받기 절 Select 묶음에 든다)
+│  │ 시간대 속도 제한 적용 중                                              │    │ job.group.rateWindowActive: 켬 ∧ 지금 현지 시각이 [시작, 끝) 안일 때만, 값 칸의 aria-describedby
 │  │────────────────────────────────────────────────────────────────────│    │
 │  │ 영상 하나의 최대 속도                              [ 제한 없음 ▾ ]   │    │ settings.jobRate (프리셋에 없는 저장값은 크기 순 자리에 한 칸 더해 보인다)
 │  │ 영상마다 이 속도를 넘지 않아요. 받는 중인 영상에도 바로 적용돼요.       │    │ settings.jobRate.help

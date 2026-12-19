@@ -25,6 +25,7 @@ import type {
   FileNameTemplatePreview,
   JobDto,
   JobEvent,
+  LegacyImportDto,
   LiveEndDto,
   OnExisting,
   Os,
@@ -185,6 +186,11 @@ export type Scenario = {
   pickFolderPending?: boolean;
   /** check_output을 이 오류로 늘 실패시킨다(열쇠 `{폴더}/{이름}`, f5 묻기 폴더 재검사 실패 장면) */
   outputErrors?: Record<string, AppError>;
+  /**
+   * 설정에서 고른 폴더(import_legacy dir ≠ null)로 가져올 때의 결과. 없으면 "찾지 못함"(null). 셸처럼 성공하면 후보·답 표식을 지운다
+   * (services.rs import_legacy 끝, M18 리뷰 D4)
+   */
+  legacyImport?: LegacyImportDto;
   /**
    * 작업 id → 최종 파일 상태(open_output·reveal_output 흉내, UI 개편 DC-55 (4)). 없는 id는 파일이 있다.
    * gone = 파일만 없음(폴더는 있다), folderGone = 폴더까지 없음. 시험 중에는 `setFile`로 바꾼다
@@ -387,6 +393,16 @@ export function install(scenario: Scenario = {}): E2EController {
   const crashAckKey = 'e2e.crashAcknowledged';
   let crashNotice = scenario.info?.crashNotice ?? null;
   if (crashNotice && sessionStorage.getItem(crashAckKey) === '1') crashNotice = { ...crashNotice, acknowledged: true };
+  // 예전 설정 후보(DC-71): 셸은 답(가져오기·나중에)을 표식 파일로 남겨 다음 실행에 다시 묻지 않는다. 가짜 백엔드는 답만
+  // sessionStorage에 남긴다(새로고침 = 다시 실행). 답하지 않고 새로고침하면 같은 후보가 다시 온다
+  const legacyAnswerKey = 'e2e.legacyAnswered';
+  let legacyCandidate = sessionStorage.getItem(legacyAnswerKey) === '1' ? null : (scenario.info?.legacyCandidate ?? null);
+  const answerLegacy = () => {
+    legacyCandidate = null;
+    sessionStorage.setItem(legacyAnswerKey, '1');
+  };
+  // check_output이 "있다"고 돌려준 경로(셸 App::checked_existing 흉내, DC-70 70.1): open_existing_output은 이것만 연다
+  const checkedExisting = new Set<string>();
   let picked: string | null = scenario.pickFolder ?? null;
   let clip: string | null = scenario.clipboardLink ?? null;
   const jobs = new Map<number, JobDto>((scenario.jobs ?? []).map((j) => [j.id, j]));
@@ -529,6 +545,7 @@ export function install(scenario: Scenario = {}): E2EController {
       theme: settings.theme,
       crashReportAuto,
       crashNotice,
+      legacyCandidate,
     }),
     // 셸 흉내(CrashSender::acknowledge): 기록이 있으면 확인 표시를 쓰고, 기록이 없으면 아무것도 안 쓰고 지나간다(송신기가 있는 실행.
     // 실제 셸은 송신기가 없는 실행이면 invalidInput이지만 그 실행은 crashNotice가 늘 null이라 B6가 부르지 않는다)
@@ -600,7 +617,21 @@ export function install(scenario: Scenario = {}): E2EController {
     set_naver_cookies: () =>
       (settings = { ...settings, naverCookiesSaved: true, useNaverCookies: settings.naverCookiesSaved ? settings.useNaverCookies : true }),
     clear_naver_cookies: () => (settings = { ...settings, naverCookiesSaved: false, useNaverCookies: false }),
-    import_legacy: () => null,
+    // 셸 흉내: 후보 폴더(dir = null)로 가져오면 결과와 상관없이 답이다(DC-71 71.1). 가짜 백엔드는 늘 "찾지 못함"
+    // 고른 폴더는 성공했을 때만 후보·표식을 지운다(`scenario.legacyImport`)
+    import_legacy: (a) => {
+      if (a.dir == null) {
+        answerLegacy();
+        return null;
+      }
+      if (!scenario.legacyImport) return null;
+      answerLegacy();
+      return scenario.legacyImport;
+    },
+    answer_legacy: () => {
+      answerLegacy();
+      return null;
+    },
     // 셸 흉내: 현지 오프셋(분)은 ±14시간 안만 받는다(f7 DC-F7.10). 값은 calls에 남는다
     set_local_offset: (a) => {
       if (Math.abs(a.minutes as number) > 840) throw err('invalidInput');
@@ -665,6 +696,10 @@ export function install(scenario: Scenario = {}): E2EController {
       const state = fileOf(id);
       markMissing(id, state !== 'present');
       if (state !== 'present') throw err('fileMissing', { payload: { type: 'path', path: must(id).output } });
+      return null;
+    },
+    open_existing_output: (a) => {
+      if (!checkedExisting.has(a.path as string)) throw err('invalidInput');
       return null;
     },
     reveal_output: (a) => {
@@ -748,6 +783,7 @@ export function install(scenario: Scenario = {}): E2EController {
       };
       // 셸 흉내(chat.md §4.4): 시나리오가 이름을 주지 않았으면 같은 이름의 영상 하나가 겹친다(채팅 파일은 흉내 내지 않는다)
       if (r.exists && over?.conflictNames === undefined) r.conflictNames = [`${finalName}${ext}`];
+      if (r.exists) checkedExisting.add(r.path);
       return r;
     },
     // 셸 흉내(chat.md §4.5): 채팅 파일 충돌은 흉내 내지 않는다(늘 없음). 완료가 아니면 invalidInput

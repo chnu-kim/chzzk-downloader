@@ -198,7 +198,7 @@ describe('AuthGate 화면', () => {
     expect(screen.queryByLabelText('영상 주소')).toBeNull();
     expect(screen.queryByRole('button', { name: '설정' })).toBeNull();
     expect(screen.queryByRole('button', { name: '모두 이어받기' })).toBeNull();
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(api.getSettings).not.toHaveBeenCalled();
     expect(api.clipboardLink).not.toHaveBeenCalled();
     expect(api.authLogin).not.toHaveBeenCalled();
@@ -967,8 +967,41 @@ describe('D4 로그아웃 확인(App의 LogoutDialog)', () => {
   async function openFromMenu(user: ReturnType<typeof userEvent.setup>) {
     if (ui.view !== 'settings') await user.click(await screen.findByRole('button', { name: '테스트 채널' }));
     await user.click(await screen.findByRole('button', { name: t('account.logout') }));
-    return screen.findByRole('dialog', { name: t('dialog.logout.title') });
+    return screen.findByRole('alertdialog', { name: t('dialog.logout.title') });
   }
+
+  // UI 개편 DC-72 ①(T72.1): 받기 조각은 여는 순간 activeCount ≥ 1일 때만, 연 뒤 작업 수가 바뀌어도 본문은 그대로
+  it('본문: 작업 0이면 다시 로그인 문장만, 받는·대기 작업이 있으면 받기 조각 + 다시 로그인 조각(연 순간 스냅숏)', async () => {
+    const { fromSnapshot } = await import('../../stores/jobs.apply');
+    const user = userEvent.setup();
+    start(signed);
+    jobs.state = fromSnapshot([]);
+    try {
+      render(App);
+      let d = await openFromMenu(user);
+      const desc = () => d.querySelector('.dialog-body')!.textContent?.trim();
+      expect(desc()).toBe(t('dialog.logout.body.relogin'));
+      expect(d).toHaveAccessibleDescription(t('dialog.logout.body.relogin'));
+      // 연 뒤 작업이 생겨도 본문은 그대로
+      jobs.state = fromSnapshot([job(1, { status: 'queued' })]);
+      await Promise.resolve();
+      expect(desc()).toBe(t('dialog.logout.body.relogin'));
+      await user.click(within(d).getByRole('button', { name: t('dialog.logout.keep') }));
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      // 대기 작업 하나(activeCount 1)로 다시 열면 두 조각 순서
+      d = await openFromMenu(user);
+      expect(desc()).toBe(`${t('dialog.logout.body.jobs')} ${t('dialog.logout.body.relogin')}`);
+      // 연 뒤 작업이 없어져도 본문은 그대로
+      jobs.state = fromSnapshot([]);
+      await Promise.resolve();
+      expect(desc()).toBe(`${t('dialog.logout.body.jobs')} ${t('dialog.logout.body.relogin')}`);
+      const keep = within(d).getByRole('button', { name: t('dialog.logout.keep') });
+      expect(keep).toHaveClass('btn-primary');
+      await waitFor(() => expect(keep).toHaveFocus());
+    } finally {
+      jobs.state = fromSnapshot([]);
+    }
+  });
 
   it('오른쪽 끝이 안전한 [로그인 유지], 왼쪽이 [로그아웃]. Esc·안전 버튼은 아무것도 하지 않고, 실행하면 로그아웃한다', async () => {
     const user = userEvent.setup();
@@ -987,7 +1020,7 @@ describe('D4 로그아웃 확인(App의 LogoutDialog)', () => {
     expect(within(d).getByRole('button', { name: t('dialog.logout.confirm') })).not.toHaveClass('tone-danger');
     // Esc는 닫기만 한다
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(ui.logoutConfirm).toBe(false);
     expect(api.authLogout).not.toHaveBeenCalled();
     // 안전한 버튼도 닫기만 한다
@@ -1006,14 +1039,14 @@ describe('D4 로그아웃 확인(App의 LogoutDialog)', () => {
     render(App);
     await screen.findByRole('button', { name: '테스트 채널' });
     ui.logoutConfirm = true;
-    await screen.findByRole('dialog', { name: t('dialog.logout.title') });
+    await screen.findByRole('alertdialog', { name: t('dialog.logout.title') });
     emit(authDto({ state: 'expired', reason: 'sessionExpired' }));
     await screen.findByRole('heading', { name: t('auth.sessionExpired.title') });
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(ui.logoutConfirm).toBe(false);
     emit(signed);
     await screen.findByLabelText(t('url.label'));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 });
 

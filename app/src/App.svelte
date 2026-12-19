@@ -11,9 +11,10 @@
   import LogoutDialog from './lib/components/app/LogoutDialog.svelte';
   import Toaster from './lib/components/app/Toaster.svelte';
   import UpdateDialog from './lib/components/app/UpdateDialog.svelte';
-  import LegacyFound from './lib/components/settings/LegacyFound.svelte';
   import PageContainer from './lib/components/ui/PageContainer.svelte';
   import { t } from './lib/copy/ko';
+  import { rateWindowActive, RateWindowAnnouncer } from './lib/rateWindow';
+  import { announcer } from './lib/stores/announce.svelte';
   import { auth } from './lib/stores/auth.svelte';
   import { clock } from './lib/stores/clock.svelte';
   import { editors } from './lib/stores/editors.svelte';
@@ -26,7 +27,7 @@
   import { ui } from './lib/stores/ui.svelte';
   import { update } from './lib/stores/update.svelte';
   import HomeView from './lib/views/HomeView.svelte';
-  import { syncLocalOffset } from './lib/when';
+  import { localOffsetMin, syncLocalOffset } from './lib/when';
   import { stickyBars } from './lib/stickyBars';
   import LoginView from './lib/views/LoginView.svelte';
   import SettingsView from './lib/views/SettingsView.svelte';
@@ -171,6 +172,15 @@
     };
   });
 
+  // 시간대별 속도 제한의 적용이 바뀌면(경계 통과·켜고 끄기·시각 바꾸기) polite 한 번(f7 DC-F7.3, C-f7-14). 처음 판정은 읽지 않는다
+  const rateWindowSay = new RateWindowAnnouncer();
+  $effect(() => {
+    const dto = settings.dto;
+    const active = dto ? rateWindowActive(dto.rateWindow, clock.now, localOffsetMin()) : null;
+    const key = rateWindowSay.next(active);
+    if (key) untrack(() => announcer.say(t(key)));
+  });
+
   // OS가 app_info로 정해지면(또는 바뀌면) 지금 포커스 상태를 다시 옮긴다
   $effect(() => {
     const os = platform.os;
@@ -254,7 +264,6 @@
 </div>
 <!-- 대화상자: D1(창 닫기)·D3(이전 설정 찾음)·D4(로그아웃)·D5(업데이트)는 여기, D2(취소 확인)·D7(덮어쓰기)는 목록·카드 -->
 <CloseGuard />
-{#if auth.unlocked}<LegacyFound />{/if}
 {#if auth.unlocked}<UpdateDialog />{/if}
 {#if auth.unlocked}<LogoutDialog />{/if}
 <Toaster />

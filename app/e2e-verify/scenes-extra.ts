@@ -577,7 +577,7 @@ export const EXTRA_SCENES: VScene[] = [
       await openSettings(app);
       await btn(app.page, t('a11y.leaveDelegation', { name: '맡긴 채널' })).click();
     },
-    ready: (p) => p.getByRole('dialog', { name: t('dialog.leave.title', { name: '맡긴 채널' }) }),
+    ready: (p) => p.getByRole('alertdialog', { name: t('dialog.leave.title') }),
   },
   {
     id: '홈 빈 상태 → 불러오는 중(상태 칸 밀림)',
@@ -887,6 +887,121 @@ export const EXTRA_SCENES: VScene[] = [
     },
     ready: (p) => p.getByRole('article', { name: new RegExp(LONG_TITLE.slice(0, 10)) }),
   },
+  // ── UI 개편 M18: 대화상자 2(DC-67·DC-69·DC-70·DC-72)·크기 숫자(DC-68)·홈 가져오기 알림(DC-71). 1단계 보충 장면을 옮기고 새 장면을 더한다 ──
+  {
+    id: 'D1 닫기 확인(생방송 + VOD 받는 중)',
+    slug: 'x-d1-live-mixed',
+    ref: 'DC-67 T67.4·DC-69 T69.5',
+    scenario: () => ({
+      auth: SIGNED_IN,
+      jobs: [
+        job(1, { title: '녹화 중인 방송', kind: 'live', playbackKind: 'live', status: 'running', progress: liveProg() }),
+        job(2, { title: '받는 중인 영상', status: 'running', progress: prog() }),
+      ],
+    }),
+    drive: async (app) => {
+      await app.page.getByRole('article', { name: jobRowName('받는 중인 영상') }).waitFor();
+      await app.ctl((c, p) => c.emit('close-requested', p), { running: 2 });
+    },
+    ready: (p) => modalNamed(p, t('dialog.closeLive.title')),
+  },
+  {
+    id: 'D1 닫기 확인(받는 것이 모두 생방송)',
+    slug: 'x-d1-live-all',
+    ref: 'DC-69 T69.5',
+    scenario: () => ({ auth: SIGNED_IN, jobs: [job(1, { title: '녹화 중인 방송', kind: 'live', playbackKind: 'live', status: 'running', progress: liveProg() })] }),
+    drive: async (app) => {
+      await app.page.getByRole('article', { name: jobRowName('녹화 중인 방송') }).waitFor();
+      await app.ctl((c, p) => c.emit('close-requested', p), { running: 1 });
+    },
+    ready: (p) => modalNamed(p, t('dialog.closeLive.title')),
+  },
+  {
+    id: 'D2 녹화 취소 확인(생방송)',
+    slug: 'x-d2-live',
+    ref: 'DC-67 T67.4·DC-69 T69.5·DC-70 T70.3',
+    scenario: () => ({ auth: SIGNED_IN, jobs: [job(1, { title: '녹화 중인 방송', kind: 'live', playbackKind: 'live', status: 'running', progress: liveProg() })] }),
+    drive: async (app) => {
+      await btn(app.page, t('a11y.cancelJob', { title: '녹화 중인 방송' })).click();
+    },
+    ready: (p) => modalNamed(p, t('dialog.cancel.confirm')),
+  },
+  {
+    id: 'D2 취소 확인(일시정지한 영상)',
+    slug: 'x-d2-paused',
+    ref: 'DC-69 T69.5·DC-70 T70.3',
+    scenario: () => ({ auth: SIGNED_IN, jobs: [job(1, { title: '일시정지한 영상', status: 'paused', partialBytes: 2_469_606_195, progress: prog() })] }),
+    drive: async (app) => {
+      await btn(app.page, t('a11y.cancelJob', { title: '일시정지한 영상' })).click();
+    },
+    ready: (p) => modalNamed(p, t('dialog.cancel.keepPaused')),
+  },
+  cardScene('x-d7-from-card', 'D7 덮어쓰기 확인(카드에서 덮어쓰기 고르고 [받기])', 'DC-70 T70.3', R, {
+    outputs: { [R.suggestedFileName]: { exists: true, freeFileName: `${R.suggestedFileName} (2)` } },
+  }, undefined, async (app) => {
+    await selectRadioLikeKeyboard(app, t('conflict.overwrite'));
+    await app.page.getByText(t('dialog.overwrite.body')).first().waitFor();
+    await app.page.locator('.video-card').getByRole('button', { name: t('card.download'), exact: true }).click();
+    await modalNamed(app.page, t('dialog.overwrite.confirm')).waitFor();
+  }),
+  ...[200, 255].map(
+    (n): VScene => ({
+      id: `D7 덮어쓰기 확인(합성 ${n}자 이름)`,
+      slug: n === 200 ? 'x-d7-long-name' : 'x-d7-long-name-255',
+      ref: 'DC-70 T70.3·T70.4',
+      scenario: () => ({
+        auth: SIGNED_IN,
+        jobs: [job(1, { title: '같은 이름이 있어 받지 않은 영상', status: 'skipped', output: `/e2e/videos/${longName(n)}.mp4`, finishedAt: 1_767_322_800 })],
+      }),
+      drive: async (app) => {
+        await btn(app.page, t('action.overwriteAndDownload')).click();
+      },
+      ready: (p) => modalNamed(p, t('dialog.overwrite.confirm')),
+    }),
+  ),
+  {
+    id: 'D4 로그아웃 확인(받는 작업 없음)',
+    slug: 'x-dialog-d4-no-jobs',
+    ref: 'DC-72 T72.4',
+    scenario: () => ({ auth: SIGNED_IN }),
+    drive: async (app) => {
+      await app.page.locator('header [data-account-button]').click();
+      await btn(app.page, t('account.logout')).click();
+    },
+    ready: (p) => modalNamed(p, t('dialog.logout.title')),
+  },
+  {
+    id: '목록(Windows 1024 진법 경계 크기: 1010MiB 받음·1000MiB/s·1023B 완료)',
+    slug: 'x-size-boundary-1024',
+    ref: 'DC-68 T68.6',
+    os: 'windows',
+    scenario: () => ({
+      auth: SIGNED_IN,
+      jobs: [
+        job(1, { title: '경계 크기를 받는 영상', status: 'running', progress: prog({ bytes: 1010 * 1024 ** 2, totalBytes: 1023 * 1024 ** 2, speedBps: 1000 * 1024 ** 2 }) }),
+        job(2, { title: '경계 크기로 멈춘 영상', status: 'paused', partialBytes: 1010 * 1024, progress: prog() }),
+        job(3, { title: '경계 크기로 끝난 영상', status: 'completed', finalBytes: 1023, finishedAt: 1_767_322_000 }),
+      ],
+    }),
+    ready: (p) => p.getByRole('article', { name: jobRowName('경계 크기로 끝난 영상') }),
+  },
+  {
+    id: '홈 가져오기 알림(최근 0개·쿠키 없음)',
+    slug: 'x-home-legacy-minimal',
+    ref: 'DC-71 T71.6',
+    scenario: () => ({ info: { legacyCandidate: { dir: '/e2e/legacy', recentCount: 0, hasCookies: false, cookiesOff: false } } }),
+    ready: (p) => p.locator('.legacy-notice'),
+  },
+  {
+    id: '홈 가져오기 알림 + 클립보드 제안(띠 순서)',
+    slug: 'x-home-legacy-clipboard',
+    ref: 'DC-71 T71.7',
+    scenario: () => ({ clipboardLink: CLIP_URL, info: { legacyCandidate: { dir: '/e2e/legacy', recentCount: 3, hasCookies: true, cookiesOff: true } } }),
+    ready: (p) => p.locator('.legacy-notice'),
+  },
+  cardScene('x-home-legacy-card', '홈 가져오기 알림 + 불러온 카드(알림은 카드 아래)', 'DC-71 T71.1·T71.7', R, {
+    info: { legacyCandidate: { dir: '/e2e/legacy', recentCount: 3, hasCookies: true, cookiesOff: false } },
+  }),
   // ── f5 F5-M2(DC-F5.1·F5.2·F5.7, 사양 features.md §8.3 settings-ask-folder·card-ask-stopped) ──
   {
     id: '설정(받을 때마다 저장 폴더 묻기 켬)',
@@ -997,4 +1112,49 @@ export const EXTRA_SCENES: VScene[] = [
     }),
     ready: (p) => p.getByText(t('job.scheduleMissed.body'), { exact: true }),
   },
+  // ── f7 F7-M5(DC-F7.2·F7.3, 사양 features.md §8.3 settings-rate-window): 시간대 켬·적용 중 표시 ──
+  // 하네스는 시계를 고정하지 않으므로 지금(KST, 하네스 timezoneId)이 드는 시간대를 장면마다 만든다
+  {
+    id: '설정(시간대별 속도 제한 켬·적용 중)',
+    slug: 'x-settings-rate-window',
+    ref: 'DC-F7.2·F7.3',
+    scenario: () => ({ auth: SIGNED_IN, settings: { rateWindow: windowAroundNow() } }),
+    // 시작 시 칸에 키보드 포커스(포커스 링): 스위치에서 Tab으로 들어온다
+    drive: async (app) => {
+      await openSettings(app);
+      await app.page.getByRole('switch', { name: t('settings.rateWindow') }).focus();
+      await app.page.keyboard.press('Tab');
+    },
+    ready: (p) => p.getByText(t('job.group.rateWindowActive'), { exact: true }),
+  },
+  {
+    id: '목록(시간대 속도 제한 적용 중 + 잠자기 방지)',
+    slug: 'x-jobs-rate-window',
+    ref: 'DC-F7.3',
+    scenario: () => ({
+      auth: SIGNED_IN,
+      keepAwake: true,
+      settings: { rateWindow: windowAroundNow() },
+      jobs: [job(1, { title: '받는 영상', status: 'running', progress: prog() }), job(2, { title: '두 번째 영상', status: 'running', progress: prog() })],
+    }),
+    ready: (p) => p.locator('.group-head .group-note', { hasText: t('job.group.rateWindowActive') }),
+  },
 ];
+
+/** 대화상자(aria-modal)를 글자로 찾는다: role(dialog·alertdialog)과 무관하게 같은 장면이 고치기 전후에 준비된다 */
+function modalNamed(p: Page, text: string) {
+  return p.locator('[aria-modal="true"]').filter({ hasText: text });
+}
+
+/** 합성 긴 파일 이름(확장자 제외 n자): 낱말 사이 공백이 거의 없는 이름도 감겨야 한다(overflow-wrap: anywhere) */
+function longName(n: number) {
+  const unit = '아주긴합성파일이름_';
+  return unit.repeat(Math.ceil(n / unit.length)).slice(0, n);
+}
+
+/** 지금(KST)이 든 세 시간 시간대(시작은 15분 칸, 한 시간 앞), 값 5MB/s. 장면을 여는 순간에 만든다 */
+function windowAroundNow() {
+  const kstMinute = (Math.floor(Date.now() / 60_000) + 540) % 1440;
+  const start = (Math.floor(kstMinute / 15) * 15 - 60 + 1440) % 1440;
+  return { enabled: true, start, end: (start + 180) % 1440, totalRateLimit: 5_000_000 };
+}

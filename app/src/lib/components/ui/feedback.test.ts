@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TOAST_MS } from '../../timing';
@@ -32,7 +32,7 @@ describe('Dialog', () => {
     const opener = screen.getByRole('button', { name: '열기' });
     await user.click(opener);
 
-    const dialog = screen.getByRole('dialog', { name: '다운로드를 멈추고 닫을까요?' });
+    const dialog = screen.getByRole('alertdialog', { name: '다운로드를 멈추고 닫을까요?' });
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     expect(dialog).toHaveAttribute('data-focus-container');
     const keep = screen.getByRole('button', { name: '계속 받기' });
@@ -47,7 +47,7 @@ describe('Dialog', () => {
     expect(close).toHaveFocus();
 
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(screen.getByTestId('closed')).toHaveTextContent('1');
     expect(screen.getByTestId('primary-runs')).toHaveTextContent('0');
     expect(screen.getByTestId('secondary-runs')).toHaveTextContent('0');
@@ -64,7 +64,7 @@ describe('Dialog', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '확인' })).toHaveFocus());
     opener.remove();
     await view.rerender({ ...base, open: false, returnFocus });
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(returnFocus).toHaveBeenCalledTimes(1);
     view.unmount();
 
@@ -74,7 +74,7 @@ describe('Dialog', () => {
     const again = render(ConfirmDialog, { ...base, open: true, returnFocus });
     await waitFor(() => expect(screen.getByRole('button', { name: '확인' })).toHaveFocus());
     await again.rerender({ ...base, open: false, returnFocus });
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(returnFocus).toHaveBeenCalledTimes(1);
     expect(stay).toHaveFocus();
     stay.remove();
@@ -91,21 +91,22 @@ describe('Dialog', () => {
     ok.focus();
     expect(ok).not.toHaveAttribute('data-focus-ring');
     await app.rerender({ ...base, open: false, opener: 'app' });
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     app.unmount();
 
     const user = render(ConfirmDialog, { ...base, open: true });
     await waitFor(() => expect(screen.getByRole('button', { name: '확인' })).toHaveFocus());
     expect(screen.getByRole('button', { name: '확인' })).not.toHaveAttribute('data-focus-ring');
     await user.rerender({ ...base, open: false });
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     user.unmount();
   });
 
-  it('앱이 스스로 여는 대화상자(D1 창 닫기·D3 이전 설정)는 opener="app"이다', () => {
+  it('앱이 스스로 여는 대화상자(D1 창 닫기)는 opener="app"이다. D3(예전 설정)는 대화상자가 아니다(DC-71)', () => {
     const src = (rel: string) => readFileSync(join(SRC, rel), 'utf8');
     expect(src('lib/components/app/CloseGuard.svelte')).toMatch(/<ConfirmDialog[^>]*\sopener="app"/);
-    expect(src('lib/components/settings/LegacyFound.svelte')).toMatch(/<Dialog[^>]*\sopener="app"/);
+    expect(existsSync(join(SRC, 'lib/components/settings/LegacyFound.svelte'))).toBe(false);
+    expect(src('lib/components/receive/LegacyNotice.svelte')).not.toMatch(/<(Confirm)?Dialog\b/);
   });
 
   it('inert 아닌 층에 .btn-primary가 정확히 1개이고 DOM 마지막 버튼이다', async () => {
@@ -124,13 +125,13 @@ describe('Dialog', () => {
     const user = userEvent.setup();
     render(DialogHarness);
     await user.click(screen.getByRole('button', { name: '열기' }));
-    const dialog = screen.getByRole('dialog');
+    const dialog = screen.getByRole('alertdialog');
 
     dialog.focus();
     await user.keyboard('{Enter}');
     expect(screen.getByTestId('primary-runs')).toHaveTextContent('0');
     expect(screen.getByTestId('secondary-runs')).toHaveTextContent('0');
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
 
     screen.getByRole('button', { name: '계속 받기' }).focus();
     await user.keyboard('{Enter}');
@@ -143,7 +144,7 @@ describe('Dialog', () => {
     render(DialogHarness);
     await user.click(screen.getByRole('button', { name: '열기' }));
     await user.click(document.querySelector('.scrim') as HTMLElement);
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
     expect(screen.getByTestId('closed')).toHaveTextContent('0');
   });
 
@@ -186,7 +187,7 @@ describe('Dialog', () => {
     const user = userEvent.setup();
     render(DialogHarness);
     await user.click(screen.getByRole('button', { name: '열기' }));
-    const dialog = screen.getByRole('dialog');
+    const dialog = screen.getByRole('alertdialog');
     const reached = vi.fn();
     window.addEventListener('keydown', reached);
     // fireEvent는 취소되지 않은 이벤트에 true를 돌려준다
@@ -194,11 +195,11 @@ describe('Dialog', () => {
     window.removeEventListener('keydown', reached);
     expect(notPrevented).toBe(false);
     expect(reached).not.toHaveBeenCalled();
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
     expect(screen.getByTestId('closed')).toHaveTextContent('0');
     // 처음 누른 Esc는 그대로 닫는다
     await fireEvent.keyDown(dialog, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(screen.getByTestId('closed')).toHaveTextContent('1');
   });
 
@@ -208,7 +209,7 @@ describe('Dialog', () => {
     const opener = screen.getByRole('button', { name: '열기' });
     await user.click(opener);
     await user.click(screen.getByRole('button', { name: '닫기' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(opener).toHaveFocus();
   });
 
@@ -219,13 +220,13 @@ describe('Dialog', () => {
     // 첫째가 떠 있어 둘째 열기 버튼은 inert 층에 있지만 상태는 직접 바꾼다
     screen.getByRole('button', { name: '둘째 열기', hidden: true }).click();
     await Promise.resolve();
-    expect(screen.queryByRole('dialog', { name: '둘째 대화상자' })).toBeNull();
-    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(screen.queryByRole('alertdialog', { name: '둘째 대화상자' })).toBeNull();
+    expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
 
     await user.click(screen.getByRole('button', { name: '계속 받기' }));
-    const second = await screen.findByRole('dialog', { name: '둘째 대화상자' });
+    const second = await screen.findByRole('alertdialog', { name: '둘째 대화상자' });
     expect(second).toBeInTheDocument();
-    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
     // 본문이 없으면 aria-describedby도 없다
     expect(second).not.toHaveAttribute('aria-describedby');
   });
@@ -241,11 +242,11 @@ describe('Dialog', () => {
     expect(dialogFront.kind).toBe('first');
     expect(document.querySelectorAll('[aria-modal="true"]')).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: '계속 받기' }));
-    await screen.findByRole('dialog', { name: '둘째 대화상자' });
+    await screen.findByRole('alertdialog', { name: '둘째 대화상자' });
     expect(dialogFront.kind).toBe('second');
     expect(document.querySelectorAll('[aria-modal="true"]')).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: '확인' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(dialogFront.kind).toBeNull();
   });
 
@@ -253,22 +254,92 @@ describe('Dialog', () => {
     const user = userEvent.setup();
     render(DialogHarness);
     await user.click(screen.getByRole('button', { name: '열기' }));
-    const d = await screen.findByRole('dialog');
+    const d = await screen.findByRole('alertdialog');
     await waitFor(() => expect(within(d).getByRole('button', { name: '계속 받기' })).toHaveFocus());
     await user.click(document.querySelector('.scrim') as HTMLElement);
-    expect(screen.getByRole('dialog')).toBe(d);
+    expect(screen.getByRole('alertdialog')).toBe(d);
     expect(d.contains(document.activeElement)).toBe(true);
     expect(screen.getByTestId('closed')).toHaveTextContent('0');
   });
 
-  it('본문이 있으면 aria-describedby가 본문 요소를 가리킨다', async () => {
+  // UI 개편 DC-67 67.4(T67.2): role alertdialog·aria-modal·제목 h2·설명 = 본문 첫 문단 하나(목록은 설명에 넣지 않는다)
+  it('role=alertdialog·aria-modal·labelledby = 글자 있는 h2·describedby = 본문 첫 문단 하나, role=dialog 0', async () => {
     const user = userEvent.setup();
     render(DialogHarness);
     await user.click(screen.getByRole('button', { name: '열기' }));
-    const dialog = screen.getByRole('dialog');
-    const body = document.getElementById(dialog.getAttribute('aria-describedby') ?? '');
-    expect(body).toHaveClass('dialog-body');
-    expect(body).toHaveTextContent('본문');
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    const h2 = document.getElementById(dialog.getAttribute('aria-labelledby') ?? '');
+    expect(h2?.tagName).toBe('H2');
+    expect(h2?.textContent?.trim()).toBeTruthy();
+    const ids = (dialog.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean);
+    expect(ids).toHaveLength(1);
+    const p = document.getElementById(ids[0]);
+    expect(p?.tagName).toBe('P');
+    expect(p?.parentElement).toHaveClass('dialog-body');
+    expect(p?.parentElement?.firstElementChild).toBe(p);
+    expect(p?.querySelectorAll('ul, ol, input, details, a')).toHaveLength(0);
+    expect(dialog).toHaveAccessibleDescription('본문');
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(0);
+  });
+
+  // T67.1: 채움 1개·DOM 마지막·첫 포커스·Enter는 오른쪽(primary)·Esc는 onclose. OS 값을 바꿔도 같다(OS 분기 없음, W4)
+  it.each(['windows', 'macos', 'linux'] as const)('단추 줄 규칙은 OS(%s)와 무관하다', async (os) => {
+    const { platform } = await import('../../stores/platform.svelte');
+    const before = platform.known;
+    platform.set(os);
+    try {
+      const user = userEvent.setup();
+      render(DialogHarness);
+      await user.click(screen.getByRole('button', { name: '열기' }));
+      const dialog = screen.getByRole('alertdialog');
+      const buttons = within(dialog).getAllByRole('button');
+      expect(dialog.querySelectorAll('.btn-primary')).toHaveLength(1);
+      expect(buttons.at(-1)).toHaveClass('btn-primary');
+      expect(buttons.at(-1)).toHaveTextContent('계속 받기');
+      await waitFor(() => expect(buttons.at(-1)).toHaveFocus());
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      expect(screen.getByTestId('primary-runs')).toHaveTextContent('1');
+      expect(screen.getByTestId('secondary-runs')).toHaveTextContent('0');
+      await user.click(screen.getByRole('button', { name: '열기' }));
+      await screen.findByRole('alertdialog');
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      expect(screen.getByTestId('closed')).toHaveTextContent('1');
+      expect(screen.getByTestId('secondary-runs')).toHaveTextContent('0');
+    } finally {
+      platform.set(before);
+    }
+  });
+
+  // T67.3(T14.7과 같은 원천): 대화상자 안 danger 실행 단추는 넷 — D2 [취소하고 지우기]·D7 [덮어쓰고 받기]·편집자 그만두기(DC-54)·
+  // 편집기 초안 버리기(DC-48, 아직 없는 화면). 나머지(D1 세 분기·D4·D5·D8·D10) 실행은 neutral. 빨간 실행 단추의 본문은 비가역 문장 키
+  it('정적: 대화상자의 danger 실행 단추 집합 = 넷(초안 버리기는 아직 없음), 그 밖 실행 단추는 neutral', () => {
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, e.name);
+        if (e.isDirectory()) {
+          if (e.name !== 'test' && e.name !== 'gallery') walk(p);
+        } else if (e.name.endsWith('.svelte')) files.push(p);
+      }
+    };
+    walk(join(SRC, 'lib'));
+    const danger: string[] = [];
+    for (const p of files) {
+      const src = readFileSync(p, 'utf8');
+      for (const m of src.matchAll(/<(?:Confirm)?Dialog\b[\s\S]*?\n\s*\/?>/g)) {
+        const sec = /secondary=\{\{([^}]*)\}\}/.exec(m[0]);
+        if (sec && /tone: 'danger'/.test(sec[1])) danger.push(/label: t\('([^']+)'/.exec(sec[1])?.[1] ?? '?');
+      }
+    }
+    expect(danger.sort()).toEqual(['delegated.leave', 'dialog.cancel.confirm', 'dialog.overwrite.confirm'].sort());
+    const read = (rel: string) => readFileSync(join(SRC, rel), 'utf8');
+    for (const rel of ['lib/components/app/CloseGuard.svelte', 'lib/components/app/LogoutDialog.svelte', 'lib/components/app/UpdateDialog.svelte']) {
+      expect(read(rel)).not.toMatch(/tone: 'danger'/);
+    }
+    expect(existsSync(join(SRC, 'lib/components/settings/LegacyFound.svelte'))).toBe(false);
   });
 
   it('loading인 버튼은 aria-busy이고 누른 동작을 실행하지 않는다', async () => {
@@ -286,14 +357,14 @@ describe('Dialog', () => {
     expect(close).toHaveAttribute('aria-busy', 'true');
     await user.click(close);
     expect(onclick).not.toHaveBeenCalled();
-    expect(screen.getByRole('dialog')).toHaveAccessibleDescription('받는 중인 파일은 이어받을 수 있어요.');
+    expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription('받는 중인 파일은 이어받을 수 있어요.');
   });
 
   it('IME 조합 중의 Esc는 닫지 않는다', async () => {
     const user = userEvent.setup();
     render(DialogHarness);
     await user.click(screen.getByRole('button', { name: '열기' }));
-    const dialog = screen.getByRole('dialog');
+    const dialog = screen.getByRole('alertdialog');
     dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, isComposing: true }));
     expect(screen.getByTestId('closed')).toHaveTextContent('0');
     expect(dialog).toBeInTheDocument();

@@ -648,13 +648,39 @@ fn legacy_candidate_is_offered_once() {
     assert!(svc.legacy_candidate().is_some());
     drop(svc);
 
-    // 아무것도 하지 않고 다시 열어도 묻지 않는다
+    // 답하지 않고 끝냈다 다시 열면 같은 후보가 다시 보인다(UI 개편 DC-71 71.1, T71.3: 첫 실행 한 번 → 답할 때까지)
     let svc = open_with_legacy(t.path(), &old);
+    assert!(
+        svc.legacy_candidate().is_some(),
+        "답 없이 다시 열면 후보 다시"
+    );
+    // [나중에]: 이번 실행에서 사라지고 다음 실행에도 없다
+    svc.answer_legacy();
     assert!(svc.legacy_candidate().is_none());
+    drop(svc);
+    let svc = open_with_legacy(t.path(), &old);
+    assert!(svc.legacy_candidate().is_none(), "[나중에] 뒤 다음 실행 0");
     assert_eq!(
         svc.import_legacy(None).unwrap(),
         None,
         "후보가 없으면 null은 아무것도 안 한다"
+    );
+}
+
+#[test]
+fn legacy_import_from_candidate_answers_for_next_run() {
+    // [가져오기](후보 폴더) 뒤에는 다음 실행에 묻지 않는다(T71.3)
+    let t = TempDir::new().unwrap();
+    let old = legacy_dir(&t);
+    let svc = open_with_legacy(t.path(), &old);
+    assert!(svc.legacy_candidate().is_some());
+    svc.import_legacy(None).unwrap().expect("적용 결과");
+    assert!(svc.legacy_candidate().is_none());
+    drop(svc);
+    assert!(
+        open_with_legacy(t.path(), &old)
+            .legacy_candidate()
+            .is_none()
     );
 }
 

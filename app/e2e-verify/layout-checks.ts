@@ -2404,6 +2404,157 @@ export function installHelpers2(): void {
     out.examined['sep-line-start'] = n;
   };
 
+  // ───────── UI 개편 M18: 대화상자 2(DC-67·DC-70)·크기 숫자(DC-68)·행 동작 순서(DC-69·DC-70)·홈 띠(DC-71) ─────────
+  //   dialog/role             확인 대화상자(.dialog[aria-modal])의 role ≠ alertdialog, 또는 aria-labelledby가 글자 있는 h2가 아님      T67.2
+  //   dialog/describedby      aria-describedby 대상이 0개·3개 이상·본문(.dialog-body)의 첫 자식부터 이어진 블록이 아님·글자 없음·
+  //                           자손(자신 포함)에 ul·ol·input·details·a(목록·확인란·펼침·링크)                                          T67.2·T67.4
+  //   dialog/button-geometry  단추 줄: 채움(.btn-primary) ≠ 1개·DOM 마지막 아님·시각 마지막(오른쪽 끝·마지막 줄) 아님, danger 실행 왼쪽 변 −
+  //                           줄 안쪽 왼쪽 > 1px, neutral 실행이 채움과 같은 줄인데 간격 ≠ 줄 gap ±1px, 단추끼리 겹침                  T67.4
+  //   dialog/title-lines      제목(h2) 줄 수 > 2                                                                                     T70.3
+  //   format/size-4digit      보이는 크기·속도 글자의 정수부가 네 자리 이상(B·KB·MB·GB. TB는 마지막 단위라 뺀다)                    T68.6
+  //   row/live-stop-order     받는 중 생방송 행([data-playback=live][data-status=running])에 보이는 [녹화 마치기](data-action=stop)가 없거나,
+  //                           ⋯ 메뉴 안이거나, [취소]와 다른 동작 줄(.job-actions)이거나, [취소]보다 뒤(DOM·시각)                    T69.6
+  //   row/open-overwrite-line 건너뜀 행 [열기](openFile)·[덮어쓰고 받기…](overwrite)가 같은 동작 묶음(.fit-row)에 없음                 T70.5
+  //   home/band-order         홈 띠(주소 줄 → 클립보드 제안 → 카드 → 가져오기 알림 → 목록 제목) DOM 순서가 다르거나 고정 줄이 아닌 둘이
+  //                           위아래로 겹침, 가져오기 알림 폭 ≠ 홈 열 폭 ±1px                                                       T71.1·T71.7
+  const m18 = (out: Static2Result, texts: { t: Text; p: Element; rects: DOMRect[] }[]) => {
+    const push = (check: 'dialog' | 'format' | 'row' | 'home', kind: string, el: Element, value: string, sc: string) =>
+      out.findings.push({ check, kind, sc, selector: sel(el), name: name(el), value });
+    const BAD_DESC = 'ul, ol, input, details, a, select, textarea, button';
+    let nd = 0;
+    for (const d of document.querySelectorAll('.dialog[aria-modal="true"]')) {
+      if (!shown(d)) continue;
+      nd++;
+      const role = d.getAttribute('role');
+      const h2 = document.getElementById(d.getAttribute('aria-labelledby') ?? '');
+      if (role !== 'alertdialog') push('dialog', 'role', d, `role=${role ?? '(없음)'}(확인 대화상자는 alertdialog)`, '4.1.2');
+      if (!h2 || h2.tagName !== 'H2' || !(h2.textContent ?? '').trim()) push('dialog', 'role', d, 'aria-labelledby가 글자 있는 h2가 아님', '4.1.2');
+      // 설명: 본문 첫 자식부터 이어진 블록 1~2개
+      const ids = (d.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
+      const targets = ids.map((id) => document.getElementById(id));
+      const body = d.querySelector(':scope > .dialog-body');
+      const kids = body ? [...body.children] : [];
+      if (ids.length === 0 || ids.length > 2) push('dialog', 'describedby', d, `aria-describedby 대상 ${ids.length}개(1개, 이름 블록이 있으면 2개)`, '1.3.1');
+      else
+        targets.forEach((el, i) => {
+          if (!el || !d.contains(el)) return push('dialog', 'describedby', d, `aria-describedby '${ids[i]}' 요소가 대화상자 안에 없음`, '1.3.1');
+          if (kids[i] !== el) push('dialog', 'describedby', el, `설명 ${i + 1}번째가 본문 ${i + 1}번째 블록이 아님`, '1.3.1');
+          if (!(el.textContent ?? '').trim()) push('dialog', 'describedby', el, '설명 요소에 글자가 없음', '1.3.1');
+          if (el.matches(BAD_DESC) || el.querySelector(BAD_DESC)) push('dialog', 'describedby', el, '설명 요소가 목록·확인란·펼침·링크·단추를 품음', '1.3.1');
+        });
+      // 제목 줄 수: 글자 범위의 줄 윗변 개수
+      if (h2) {
+        const rg = document.createRange();
+        rg.selectNodeContents(h2);
+        const tops: number[] = [];
+        for (const r of rg.getClientRects()) if (r.height > 1 && r.width > 0.5 && !tops.some((x) => Math.abs(x - r.top) < r.height / 2)) tops.push(r.top);
+        if (tops.length > 2) push('dialog', 'title-lines', h2, `제목 ${tops.length}줄(2줄 이하)`, '—');
+      }
+      // 단추 줄
+      const act = d.querySelector(':scope > .actions');
+      if (!act) continue;
+      const btns = [...act.children].filter((b) => b.matches('.btn') && shown(b));
+      const prim = btns.filter((b) => b.matches('.btn-primary'));
+      if (prim.length !== 1) {
+        push('dialog', 'button-geometry', act, `채움 단추 ${prim.length}개(1개여야)`, '—');
+        continue;
+      }
+      const p = prim[0];
+      const pr = p.getBoundingClientRect();
+      const acs = getComputedStyle(act);
+      const ar = act.getBoundingClientRect();
+      const left = ar.left + parseFloat(acs.paddingLeft) + parseFloat(acs.borderLeftWidth);
+      const right = ar.right - parseFloat(acs.paddingRight) - parseFloat(acs.borderRightWidth);
+      const gap = parseFloat(acs.columnGap) || 0;
+      if (btns[btns.length - 1] !== p) push('dialog', 'button-geometry', p, '채움 단추가 DOM 마지막이 아님', '1.3.2');
+      if (Math.abs(right - pr.right) > 1) push('dialog', 'button-geometry', p, `채움 단추 오른쪽 변이 줄 끝에서 ${(right - pr.right).toFixed(1)}px`, '—');
+      for (const b of btns) {
+        if (b === p) continue;
+        const r = b.getBoundingClientRect();
+        if (r.top > pr.top + 1) push('dialog', 'button-geometry', b, '채움 단추보다 아래 줄(채움이 시각 마지막이 아님)', '1.3.2');
+        if (r.left < pr.right - 0.5 && r.right > pr.left + 0.5 && r.top < pr.bottom - 0.5 && r.bottom > pr.top + 0.5) push('dialog', 'button-geometry', b, '채움 단추와 겹침', '1.4.10');
+        if (b.matches('.tone-danger')) {
+          if (r.left - left > 1) push('dialog', 'button-geometry', b, `위험 단추 왼쪽 변이 줄 시작에서 ${(r.left - left).toFixed(1)}px(왼쪽 끝으로 떼야)`, '—');
+        } else if (Math.abs(r.top - pr.top) <= 1) {
+          const g = pr.left - r.right;
+          if (Math.abs(g - gap) > 1) push('dialog', 'button-geometry', b, `실행 단추와 채움 사이 ${g.toFixed(1)}px(gap ${gap}px)`, '—');
+        }
+      }
+    }
+    out.examined['dialog-m18'] = nd;
+
+    // 크기 글자 정수부(1000 이상이면 다음 단위, DC-68 (2))
+    const SIZE = /(?<![\d.,])(\d{4,})(?:\.\d+)?(?:B|KB|MB|GB)(?![A-Za-z])/;
+    let ns = 0;
+    for (const { t, p } of texts) {
+      if (behindModal(p)) continue;
+      if (!/\d(?:\.\d+)?(?:B|KB|MB|GB|TB)/.test(t.data)) continue;
+      ns++;
+      const m = t.data.match(SIZE);
+      if (m) push('format', 'size-4digit', p, `정수부 네 자리 이상: '${m[0]}'`, '—');
+    }
+    out.examined['size-digits'] = ns;
+
+    // 작업 행 동작 순서
+    let nr = 0;
+    for (const row of document.querySelectorAll('article.item[data-status]')) {
+      if (!shown(row) || behindModal(row)) continue;
+      const st = row.getAttribute('data-status');
+      if (row.getAttribute('data-playback') === 'live' && st === 'running') {
+        nr++;
+        const stop = [...row.querySelectorAll('[data-action="stop"]')].find((b) => shown(b));
+        const cancel = row.querySelector('[data-action="cancel"]');
+        if (!stop || stop.closest('[role="menu"]')) push('row', 'live-stop-order', row, '받는 중 생방송 행에 보이는 [녹화 마치기]가 없음(⋯ 밖이어야)', '—');
+        else if (cancel) {
+          const sr = stop.getBoundingClientRect();
+          const cr = cancel.getBoundingClientRect();
+          const before = !!(stop.compareDocumentPosition(cancel) & Node.DOCUMENT_POSITION_FOLLOWING);
+          const visualBefore = sr.top < cr.top - 1 || (Math.abs(sr.top - cr.top) <= 1 && sr.right <= cr.left + 0.5);
+          if (stop.closest('.job-actions') !== cancel.closest('.job-actions')) push('row', 'live-stop-order', stop, '[녹화 마치기]와 [취소]가 다른 동작 줄', '—');
+          else if (!before || !visualBefore) push('row', 'live-stop-order', stop, '[녹화 마치기]가 [취소]보다 뒤', '1.3.2');
+        }
+      }
+      if (st === 'skipped') {
+        nr++;
+        const open = row.querySelector('[data-action="openFile"]');
+        const ow = row.querySelector('[data-action="overwrite"]');
+        if (!open || !ow || open.closest('.fit-row') !== ow.closest('.fit-row')) push('row', 'open-overwrite-line', row, '건너뜀 행 [열기]·[덮어쓰고 받기…]가 같은 동작 묶음에 없음', '—');
+      }
+    }
+    out.examined['row-m18'] = nr;
+
+    // 홈 띠 순서
+    const home = document.querySelector('.home');
+    if (home && shown(home) && !behindModal(home)) {
+      const bands = (
+        [
+          ['주소 줄', '.urlbar'],
+          ['클립보드 제안', '.clip-suggest'],
+          ['카드', '.card-slot'],
+          ['가져오기 알림', '.legacy-notice'],
+          ['목록 제목', '.list-title'],
+        ] as const
+      )
+        .map(([k, s]): [string, Element | null] => [k, home.querySelector(s)])
+        .filter((x): x is [string, Element] => !!x[1] && shown(x[1]));
+      out.examined['home-band'] = bands.length;
+      for (let i = 1; i < bands.length; i++) {
+        const [ka, a] = bands[i - 1];
+        const [kb, b] = bands[i];
+        if (!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)) push('home', 'band-order', b, `${kb}이(가) ${ka}보다 앞(DOM)`, '1.3.2');
+        else if (!posLayer(a) && !posLayer(b) && a.getBoundingClientRect().bottom > b.getBoundingClientRect().top + 1) push('home', 'band-order', b, `${kb}이(가) ${ka}와 위아래로 겹침`, '1.3.2');
+      }
+      const legacy = home.querySelector('.legacy-notice');
+      if (legacy && shown(legacy)) {
+        const hcs = getComputedStyle(home);
+        const hr = home.getBoundingClientRect();
+        const w = hr.width - parseFloat(hcs.paddingLeft) - parseFloat(hcs.paddingRight);
+        const lw = legacy.getBoundingClientRect().width;
+        if (Math.abs(lw - w) > 1) push('home', 'band-order', legacy, `가져오기 알림 폭 ${lw.toFixed(1)}px ≠ 열 ${w.toFixed(1)}px`, '—');
+      }
+    }
+  };
+
   // ───────── settings(UI 개편 M10, DC-74) ─────────
   /** 펼침 컨트롤: details(summary)와 aria-expanded 단추(메뉴 단추 aria-haspopup 제외) */
   const isExpander = (e: Element) => e.matches('details') || e.matches('[aria-expanded][aria-controls]:not([aria-haspopup])');
@@ -2488,6 +2639,7 @@ export function installHelpers2(): void {
     dupVisible(out, opts.dupVisible ?? []);
     m17h(out);
     sepLineStart(out, texts);
+    m18(out, texts);
     settingsShape(out, opts.settings);
     // 토스트 가림은 스크롤을 바꾸므로 맨 끝에(되돌린다)
     toastCover(out, opts.targets);

@@ -39,6 +39,7 @@ import {
   outputFileName,
   queueAhead,
   receivedBytes,
+  receivedSizeText,
   removeRoute,
   resumableInterrupted,
   shouldNoticeRecovery,
@@ -222,34 +223,34 @@ describe('대기 순서', () => {
 describe('상태 줄(§3.2): 명사형 조각', () => {
   it('progressive 받는 중', () => {
     const j = job(1, { status: 'running', progress: prog() });
-    expect(line(j)).toBe('받는 중 · 2.3GB / 4.0GB · 12.4MB/s · 약 2분 남음');
+    expect(line(j)).toBe('받는 중 · 2.2GB / 4.0GB · 12.3MB/s · 약 2분 남음');
   });
 
   it('HLS 받는 중: 예상 총량과 조각이 같은 줄의 조각이다(폭 쿼리로 숨기지 않는다)', () => {
     const j = job(1, { status: 'running', playbackKind: 'liveRewindHls', progress: hlsProg() });
-    expect(line(j)).toBe('받는 중 · 1.2GB / 약 5.1GB · 조각 1,210/5,580 · 8.1MB/s · 약 14분 남음');
+    expect(line(j)).toBe('받는 중 · 1.1GB / 약 5.0GB · 조각 1,210/5,580 · 8.0MB/s · 약 14분 남음');
   });
 
   it('남은 시간을 모르면 계산 중, 속도가 없으면 0B/s(조각을 빼지 않고 deck 한 줄이다)', () => {
     const j = job(1, { status: 'running', progress: prog({ etaSecs: null, speedBps: null }) });
-    expect(line(j)).toBe('받는 중 · 2.3GB / 4.0GB · 0B/s · 남은 시간 계산 중');
+    expect(line(j)).toBe('받는 중 · 2.2GB / 4.0GB · 0B/s · 남은 시간 계산 중');
   });
 
   it('총량을 모르면 받은 양만(NoTotal 키), 조각이 없는 HLS는 일반 키', () => {
     const noTotal = job(1, { status: 'running', progress: prog({ totalBytes: null }) });
-    expect(line(noTotal)).toBe('받는 중 · 2.3GB · 12.4MB/s · 약 2분 남음');
+    expect(line(noTotal)).toBe('받는 중 · 2.2GB · 12.3MB/s · 약 2분 남음');
     const hlsNoTotal = job(1, {
       status: 'running',
       playbackKind: 'liveRewindHls',
       progress: hlsProg({ totalBytesEstimate: null }),
     });
-    expect(line(hlsNoTotal)).toBe('받는 중 · 1.2GB · 조각 1,210/5,580 · 8.1MB/s · 약 14분 남음');
+    expect(line(hlsNoTotal)).toBe('받는 중 · 1.1GB · 조각 1,210/5,580 · 8.0MB/s · 약 14분 남음');
     const hlsNoSegments = job(1, {
       status: 'running',
       playbackKind: 'liveRewindHls',
       progress: hlsProg({ segmentsDone: null, segmentsTotal: null }),
     });
-    expect(line(hlsNoSegments)).toBe('받는 중 · 1.2GB / 약 5.1GB · 8.1MB/s · 약 14분 남음');
+    expect(line(hlsNoSegments)).toBe('받는 중 · 1.1GB / 약 5.0GB · 8.0MB/s · 약 14분 남음');
   });
 
   it('기본 진법은 1000, 큰 개수는 쉼표로 낸다', () => {
@@ -262,7 +263,7 @@ describe('상태 줄(§3.2): 명사형 조각', () => {
     const p = prog({ resumedFrom: 1_181_116_006 });
     const j = job(1, { status: 'running', progress: p });
     expect(line(j, p, { runStartedAt: 1000, now: 1000 + RESUMED_NOTE_MS - 1 })).toBe(
-      '받는 중 · 2.3GB / 4.0GB · 12.4MB/s · 약 2분 남음 · 1.10GB부터 이어받음',
+      '받는 중 · 2.2GB / 4.0GB · 12.3MB/s · 약 2분 남음 · 1.09GB부터 이어받음',
     );
     expect(line(j, p, { runStartedAt: 1000, now: 1000 + RESUMED_NOTE_MS })).not.toContain('이어받음');
   });
@@ -281,7 +282,7 @@ describe('상태 줄(§3.2): 명사형 조각', () => {
     expect(line(job(1), null, { ahead: 0 })).toBe(t('job.queuedNext'));
     // 중단(interrupted)도 일시정지와 같은 어휘다
     for (const status of ['paused', 'interrupted'] as const) {
-      expect(line(job(1, { status, partialBytes: 1_717_986_918 }))).toBe(t('job.paused', { bytes: '1.60GB' }));
+      expect(line(job(1, { status, partialBytes: 1_717_986_918 }))).toBe(t('job.paused', { bytes: '1.59GB' }));
       expect(line(job(1, { status }))).toBe(t('job.status.paused'));
     }
     expect(
@@ -338,7 +339,7 @@ describe('작업 행 진행 영역 표(patterns.md §3.2): 상태마다 막대·
       name: '받는 중(일반 VOD·클립)',
       job: job(1, { status: 'running', progress: prog() }),
       bar: { state: 'active', value: 57, percent: '57%' },
-      line: '받는 중 · 2.3GB / 4.0GB · 12.4MB/s · 약 2분 남음',
+      line: '받는 중 · 2.2GB / 4.0GB · 12.3MB/s · 약 2분 남음',
       body: null,
       primary: ['pause'],
       cancel: t('common.cancel'),
@@ -347,7 +348,7 @@ describe('작업 행 진행 영역 표(patterns.md §3.2): 상태마다 막대·
       name: '받는 중(빠른 다시보기)',
       job: job(1, { status: 'running', playbackKind: 'liveRewindHls', progress: hlsProg() }),
       bar: { state: 'active', value: 21, percent: '21%' },
-      line: '받는 중 · 1.2GB / 약 5.1GB · 조각 1,210/5,580 · 8.1MB/s · 약 14분 남음',
+      line: '받는 중 · 1.1GB / 약 5.0GB · 조각 1,210/5,580 · 8.0MB/s · 약 14분 남음',
       body: null,
       primary: ['pause'],
       cancel: t('common.cancel'),
@@ -375,7 +376,7 @@ describe('작업 행 진행 영역 표(patterns.md §3.2): 상태마다 막대·
       job: job(1, { status: 'running', progress: prog({ phase: 'waitingNetwork', speedBps: null, etaSecs: null }) }),
       bar: { state: 'active', value: 57, percent: '57%' },
       ctx: { waitingSince: CTX.now - 125_000 },
-      line: '연결 대기 중 · 2분째 · 2.30GB 받음',
+      line: '연결 대기 중 · 2분째 · 2.29GB 받음',
       body: t('job.waitingNetwork.body'),
       primary: ['pause'],
       cancel: t('common.cancel'),
@@ -385,7 +386,7 @@ describe('작업 행 진행 영역 표(patterns.md §3.2): 상태마다 막대·
       job: job(1, { status: 'running', progress: prog() }),
       bar: { state: 'active', value: 57, percent: '57%' },
       ctx: { recovered: true },
-      line: '받는 중 · 2.3GB / 4.0GB · 12.4MB/s · 약 2분 남음',
+      line: '받는 중 · 2.2GB / 4.0GB · 12.3MB/s · 약 2분 남음',
       body: t('job.recovered.body'),
       primary: ['pause'],
       cancel: t('common.cancel'),
@@ -952,13 +953,13 @@ describe('생방송 녹화(ADR-0025): 막대·남은 시간 없이 글자만', (
 
   it('상태 줄: 녹화 중 · 길이 · 받은 양. 총량·속도·남은 시간이 없다', () => {
     const j = live();
-    expect(line(j)).toBe(`${t('job.live.running', { span: '1시간 2분', received: '3.40GB' })}`);
+    expect(line(j)).toBe(`${t('job.live.running', { span: '1시간 2분', received: '3.39GB' })}`);
     expect(line(j)).not.toMatch(/남음|\/s|%/);
   });
 
   it('놓친 조각이 있으면 상태 줄 끝에 더한다', () => {
     const j = live({ progress: liveProg({ liveGaps: 3 }) });
-    expect(line(j)).toBe(`${t('job.live.running', { span: '1시간 2분', received: '3.40GB' })} · ${t('job.live.gaps', { n: 3 })}`);
+    expect(line(j)).toBe(`${t('job.live.running', { span: '1시간 2분', received: '3.39GB' })} · ${t('job.live.gaps', { n: 3 })}`);
   });
 
   it('준비 중·마무리 중·연결 대기·주소를 새로 받는 중은 일반 작업과 같은 조각이다', () => {
@@ -1650,6 +1651,53 @@ describe('UI 개편 DC-53 T53.1~T53.3: 그룹·대기 순서·접힘', () => {
     expect(hiddenCount(g, false)).toBe(hidden);
     expect(hiddenCount(g, true)).toBe(0);
     expect(n >= COMPLETED_FOLD_AT).toBe(foldable);
+  });
+});
+
+// UI 개편 DC-68 (1) R68-1(T68.4): D2·D8 본문의 받은 양 = 그 순간 목록 행 상태 줄의 받은 양(같은 함수의 같은 글자)
+describe('대화상자 받은 양 글자 = 행 글자(DC-68 R68-1)', () => {
+  const G = 1024 ** 3;
+  const row = (j: JobDto, p: ProgressDto | null, base: 1000 | 1024, calibrating = false) =>
+    statusParts(j, p, { base, now: 0, runStartedAt: null, calibrating }).join(' · ');
+  const cases: { name: string; job: JobDto; p: ProgressDto | null; calibrating?: boolean; rowAs?: JobDto }[] = [
+    { name: 'running VOD 총량 앎', job: job(1, { status: 'running' }), p: prog({ bytes: 2_652_143_616, totalBytes: 4 * G }) },
+    { name: 'running VOD 총량 모름', job: job(1, { status: 'running' }), p: prog({ bytes: 1010 * 1024 ** 2, totalBytes: null }) },
+    { name: 'running VOD 남은 양 다시 맞춤', job: job(1, { status: 'running' }), p: prog({ bytes: 2_652_143_616, totalBytes: 40 * G }), calibrating: true },
+    { name: 'running HLS', job: job(1, { status: 'running', playbackKind: 'liveRewindHls' }), p: hlsProg({ bytes: 1_288_490_189 }) },
+    { name: 'running live', job: job(1, { status: 'running', kind: 'live', playbackKind: 'live' }), p: liveProg({ bytes: 1023 * 1024 }) },
+    { name: 'waitingNetwork', job: job(1, { status: 'running' }), p: prog({ phase: 'waitingNetwork', bytes: 2_469_606_195 }) },
+    { name: 'paused', job: job(1, { status: 'paused', partialBytes: 2_469_606_195 }), p: prog() },
+    { name: 'interrupted', job: job(1, { status: 'interrupted', partialBytes: 1000 }), p: null },
+    // 멈추는 중은 행에 크기가 없다: 직전 running 표기와 같은 함수
+    { name: 'pausing', job: job(1, { status: 'pausing', partialBytes: 1 }), p: prog({ bytes: 2_652_143_616, totalBytes: 4 * G }), rowAs: job(1, { status: 'running' }) },
+  ];
+  for (const base of [1000, 1024] as const)
+    for (const c of cases)
+      it(`${c.name} × ${base} 진법`, () => {
+        const text = receivedSizeText(c.job, c.p, base, c.calibrating);
+        // 부분 문자열이 아니라 한 조각으로 같아야 한다('2.4GB'가 '12.4GB' 안에서 맞지 않게, M18 리뷰 D7)
+        const esc = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        expect(row(c.rowAs ?? c.job, c.p, base, c.calibrating)).toMatch(new RegExp(`(?:^|[\\s/·])${esc}(?:$|[\\s/·])`));
+      });
+
+  // 실패 행에서 받은 양이 보이는 곳은 멈춘 지 30일 본문 줄(bodyLine)이다: 그 줄 글자를 대화상자 함수로 다시 만들어 통째로 같아야 한다.
+  // 12.x 값으로 2.x 부분 문자열 우연 맞음도 막는다(M18 리뷰 D7)
+  it('실패 행(받은 양이 보이는 멈춘 지 30일 본문 줄) × 진법 둘: 행 글자 = 대화상자 글자', () => {
+    const NOW = 2_000_000_000_000;
+    for (const base of [1000, 1024] as const)
+      for (const bytes of [2_652_143_616, 12_652_143_616, 1023 * 1024]) {
+        const j = job(1, { status: 'failed', partialBytes: bytes, error: err('network'), stoppedAt: NOW / 1000 - 40 * 86400 });
+        const line = bodyLine(j, null, { now: NOW, base });
+        expect(line).toBe(t('job.stale.body', { days: 40, size: receivedSizeText(j, null, base) }));
+      }
+  });
+
+  it('DF-72: 받는 중 VOD의 본문은 행과 같은 2.4GB(대화상자만 2.47GB가 아니다)', () => {
+    const j = job(1, { status: 'running' });
+    const p = prog({ bytes: 2_652_143_616, totalBytes: 4 * G });
+    expect(receivedSizeText(j, p, 1000)).toBe('2.7GB');
+    expect(receivedSizeText(j, p, 1024)).toBe('2.4GB');
+    expect(row(j, p, 1024)).toContain('2.4GB / 4.0GB');
   });
 });
 

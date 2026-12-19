@@ -378,6 +378,7 @@ macOS 텍스트 스타일 표를 그대로 가져왔다(`E-APPLE-02`: 17/22, 15/
 | (기본) | 12/16 | 13/16 | 15/20 | 17/22 | 20 | 위 표 |
 | `large` | 16/20 | 17/22 | 20/26 | 22/28 | 26 | ×1.3 [잠정] |
 | `x-large` | 24/30 | 26/34 | 30/38 | 34/44 | 40 | ×2.0 = WCAG 1.4.4 200%(`E-APPLE-08`) [잠정]. 720×520에서 리플로우가 깨지지 않아야 한다(`design-gallery` x-large 스냅) |
+| `x-large` 대화상자 제목(내용 폭 < 제목 16자 = 480px) | — | — | 26/34(본문 크기·행간, 굵기 600 그대로) | — | — | UI 개편 결정 개정 19·T70.3(h2 ≤ 2줄): 위로 커진 제목이 좁은 창에서 본문·단추를 화면 밖으로 밀지 않게. 위계는 굵기·자리·여백. `layout.css` 컨테이너 쿼리 `dialog`(모든 대화상자), app.md 구현 중 변경 411 ⑬ |
 
 유도 규칙(생성기가 계산하고 원천에는 기본값과 배율 1.3·2.0만 둔다. 그래서 `--text-body`를 14로 바꾸면 이 블록도 따라온다, README D11): 크기 = round(기본 × 배율), 행간 = 크기 × 1.25 이상인 가장 작은 짝수, 읽기 행간 = round(20 × 배율). 배율을 따르는 크기 토큰(원천 `size.tokens.json`의 확장 키 `textScale: true`)은 기본 × 배율에 가장 가까운 짝수 px다(아래 §5.1 표). 터치 블록과 겹치면 실제 값 = max(터치 값, 배율 값)이고, 배율 값이 큰 것만 생성기가 coarse 블록 뒤 `text-scale-coarse` 절에 다시 쓴다. 강제 `design-tokens` DT11(블록 값이 이 식과 같고, 캐스케이드 결과가 배율·터치 네 조합에서 max 규칙과 같다).
 
@@ -599,7 +600,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 | 본문 열 `--content-max` | **800px**(가장자리 20 포함, 안쪽 760). 가운데 정렬 | 사용자 결정 5. 720 최소 창에서 꽉 차고(안쪽 680) 960 기본 창에서 좌우 80. A의 720과 B의 960 사이 절충이며 **출처 없음 → ADR-0001** | `design-tokens` + `design-gallery` 720·960 스냅 |
 | 열 기준 | 툴바 안쪽·배너·토스트·대화상자 모두 같은 열에 정렬. 기준선 하나 | `A-VIS-02`~`A-VIS-04`(폭 3종·기준선 3종 P0 해소) | 리뷰 `R1` |
 | 가장자리 `--edge` | 20px | §4 | — |
-| 분기점 | **600px 하나**: 미만이면 좁은 레이아웃(Worker 휴대폰 폭, Windows 텍스트 225%) **[잠정]**. 미디어 쿼리에 변수를 못 쓰므로 토큰이 아니라 생성기 상수 `BREAKPOINT_NARROW`(§14)이고 폭 쿼리는 허용 파일(앱 `tokens.css`·`layout.css`, Worker `site.css`·생성물)에만 쓴다. 앱의 `x-large` 글자는 뷰포트를 바꾸지 않으므로 좁은 레이아웃 규칙은 `layout.css`에 `@media (max-width: 599px)` 블록과 `:root[data-text-scale="x-large"]` 접두 블록 **두 번** 쓰고 둘의 선언이 같아야 한다 | `A-FEAT-R1`(840 분기가 6곳) 해소. 확인: Windows 텍스트 크기 225%(CSS 약 320×231)에서 1.4.10 리플로우 검사 | `design-lint` DL13(허용 파일, 두 블록 동일), `design-gallery`(320 폭·x-large) |
+| 분기점 | **600px 하나**: 미만이면 좁은 레이아웃(Worker 휴대폰 폭, Windows 텍스트 225%) **[잠정]**. 미디어 쿼리에 변수를 못 쓰므로 토큰이 아니라 생성기 상수 `BREAKPOINT_NARROW`(§14)이고 폭 쿼리는 허용 파일(앱 `tokens.css`·`layout.css`, Worker `site.css`·생성물)에만 쓴다. 앱의 `x-large` 글자는 뷰포트를 바꾸지 않으므로 좁은 레이아웃 규칙은 `layout.css`에 `@media (max-width: 599px)` 블록과 `:root[data-text-scale="x-large"]` 접두 블록 **두 번** 쓰고 둘의 선언이 같아야 한다(대화상자 폭 컨테이너 쿼리 안의 아주 크게 규칙은 600 분기의 짝이 아니다, §3.2 대화상자 제목 행) | `A-FEAT-R1`(840 분기가 6곳) 해소. 확인: Windows 텍스트 크기 225%(CSS 약 320×231)에서 1.4.10 리플로우 검사 | `design-lint` DL13(허용 파일, 두 블록 동일), `design-gallery`(320 폭·x-large) |
 | 최소 창 | 720×520(변경 없음) | tauri.conf.json | `tauri` |
 | 520 높이 | 주소 입력줄은 툴바 아래 첫 요소. 카드 바닥 버튼 줄은 `position: sticky; bottom: 0`이라 카드가 길어도 늘 보인다(토큰 그대로 카드가 다 들어가는 조합은 제목 1줄·화질 3행뿐이다, `patterns.md` §15) | `A-FEAT-R1`·`R2` | `design-gallery` 720×520(최악 조합 고정 데이터에서 [받기] 뷰포트 안) |
 | Worker 읽기 열 `--reading-max` | 680px [취향] | §3.3 확인: D62 첫 시험 | — |
@@ -930,6 +931,7 @@ JS 타이머·Rust 셸이 쓰는 값이다. 이름과 값의 단일 원천은 �
 | `LOCAL_OFFSET_RESEND_MS` | 60000 | [잠정] | `timing.ts` | 현지 시간대 오프셋을 셸에 다시 보내는 주기(시작·`visibilitychange`와 함께, 시간대별 속도 제한 판정, f7 DC-F7.10) | 근거 없음. 서머타임 전환 뒤 늦어도 이 시간 안에 판정이 맞는다. ADR-0009 묶음(AF-16) |
 | `AUTH_CHECK_TIMEOUT_MS` | 40000 | [잠정] | `timing.ts` + Rust | 로그인 상태 확인 상한(`auth.checking.body`의 `{secs}`) | 현재 코드 값. `patterns.md` §13 |
 | `SPINNER_STOP_MS` | 5000 | 고정 | `timing.ts` | 저절로 시작한 진행 회전(로그인 대기 제목 옆·확인 중)이 멈추는 시간. 멈춘 뒤 3/4 호 모양은 남는다(`components.md` §2.21 `.spinner-still`) | WCAG 2.2 SC 2.2.2(5초 넘게 움직이면 멈춤 수단). UI 개편 DC-83 83-1·DC-84 ⑩, ADR-0073 |
+| `WINDOWS_ROUNDING` | `twoStepFloor` | 고정 | `app/src/lib/format/bytes.ts` + Rust `chzzk_shell::format` | 1024 진법(Windows) 크기·속도 표기의 자르기 방식: `floor(floor(v / base^(k−1)) × 10^d / base)`. 1000 진법은 반올림 | UI 개편 DC-68 (3), ADR-0006 개정(2026-12-19). 골든 `design/format/file-size.json` |
 | `DELEGATION_RECHECK_MIN_GAP_MS` | 300000 | [잠정] | Rust | 맡은 채널 판정 직전 자동 확인 간격(`delegation.md` §9.4) | 근거 없음. ADR-0009 묶음 |
 | `SHUTDOWN_COUNTDOWN_SECS` | 30 | 고정 | Rust | 모두 받은 뒤 절전·끄기 카운트다운 D9의 길이(초). D9가 실제로 보인 누적 시간으로 세고 [연장]은 30으로 되돌린다(UI 개편 기능 F6, DC-F6.5) | DC-F6.5(사용자 결정 f6, 근거 rc-f6-15 · 1a). AF-16 |
 | `WAKE_JUMP_THRESHOLD_SECS` | 10 | [잠정] | Rust | 카운트다운 중 1초 틱 사이 벽시계 경과(또는 벽시계 − 단조 경과의 차)가 이 값을 넘으면 잠에서 깬 것으로 보고 닫는다(DC-F6.14) | 근거 없음. 틱 1초의 배수이고 짧은 실행 지연(틱 몇 번 밀림)을 깸으로 보지 않을 만큼. ADR-0009 묶음(AF-16) |

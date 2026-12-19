@@ -579,6 +579,8 @@ function checkCss(rel, css, startLine, add) {
     const xlarge = new Map();
     for (const r of rules) {
       if (r.media.some((m) => /^@media\s*\(\s*max-width\s*:\s*599px\s*\)$/.test(m))) narrow.set(r.selector, { v: norm(r.decls), line: r.line });
+      // 컨테이너 쿼리 안의 아주 크게 규칙은 600 분기의 짝이 아니다(요소 폭 조건이 따로 있다. 대화상자 제목 크기, 개정 19)
+      if (r.media.some((m) => /^@container\b/.test(m))) continue;
       const pre = ':root[data-text-scale="x-large"]';
       if (r.selector.startsWith(pre)) xlarge.set(r.selector.slice(pre.length).trim(), { v: norm(r.decls), line: r.line });
     }

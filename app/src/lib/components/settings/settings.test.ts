@@ -11,6 +11,7 @@ import { t } from '../../copy/ko';
 import { revealLabel } from '../../platform';
 import { sizeBaseOf } from '../../format/bytes';
 import { rateLimitOptions } from '../../rateLimit';
+import { hourLabel as hourLabelOf, localMinuteOfDay, rateWindowNote } from '../../rateWindow';
 import { LOADER_DELAY_MS } from '../../timing';
 
 vi.mock('../../api', () => ({
@@ -20,6 +21,7 @@ vi.mock('../../api', () => ({
   setNaverCookies: vi.fn(),
   clearNaverCookies: vi.fn(),
   importLegacy: vi.fn(),
+  answerLegacy: vi.fn(),
   pickFolder: vi.fn(),
   openAppFolder: vi.fn(),
   openWebPage: vi.fn(),
@@ -35,7 +37,8 @@ const { toasts } = await import('../../stores/toast.svelte');
 const { default: SettingsView } = await import('../../views/SettingsView.svelte');
 const { default: ViewSection } = await import('./ViewSection.svelte');
 const { default: AppBanners } = await import('../app/AppBanners.svelte');
-const { default: LegacyFound } = await import('./LegacyFound.svelte');
+const { default: LegacyNotice, resetLegacyNoticeForTest } = await import('../receive/LegacyNotice.svelte');
+const { announcer } = await import('../../stores/announce.svelte');
 
 const base: SettingsDto = {
   downloadFolder: null,
@@ -91,7 +94,10 @@ function appError(code: AppError['code'], over: Partial<AppError> = {}): AppErro
 
 beforeEach(() => {
   for (const f of Object.values(api)) vi.mocked(f as () => unknown).mockReset();
-  vi.mocked(api.updateSettings).mockImplementation(async (p) => ({ ...settings.dto!, ...(p as object) }) as SettingsDto);
+  // 셸 흉내: 시간대(rateWindow) 패치는 칸마다 합친다(f7 DC-F7.2)
+  vi.mocked(api.updateSettings).mockImplementation(
+    async (p) => ({ ...settings.dto!, ...(p as object), rateWindow: { ...settings.dto!.rateWindow, ...(p.rateWindow ?? {}) } }) as SettingsDto,
+  );
   vi.mocked(api.openAppFolder).mockResolvedValue();
   vi.mocked(api.previewFileNameTemplate).mockImplementation(async (tpl) => previewFor(tpl));
   settings.dto = { ...base };
@@ -729,7 +735,7 @@ describe('설정: 네이버 로그인 정보', () => {
 
 const WARNING = '옛 파일에 평문 쿠키가 남아 있습니다'; // 가져오기가 돌려주는 경고 원문(데이터)
 
-describe('이전 버전 가져오기', () => {
+describe('예전 설정 가져오기(설정)', () => {
   it('폴더를 골라 가져오고 경고는 Notice로 남긴다', async () => {
     vi.mocked(api.pickFolder).mockResolvedValue('D:\\tools\\chzzk');
     vi.mocked(api.importLegacy).mockResolvedValue({
@@ -743,8 +749,26 @@ describe('이전 버전 가져오기', () => {
     await user.click(screen.getByRole('button', { name: t('settings.legacy.pick') }));
     expect(api.importLegacy).toHaveBeenCalledWith('D:\\tools\\chzzk');
     expect(await screen.findByText(WARNING)).toBeInTheDocument();
-    expect(await screen.findByText(t('settings.legacy.last', { path: 'D:\\tools\\chzzk' }))).toBeInTheDocument();
+    // 설명 줄 = 옛 라벨 문장 + 마지막 가져오기 경로(DC-71 71.4)
+    expect(
+      await screen.findByText(`${t('settings.legacy.body')} ${t('settings.legacy.last', { path: 'D:\\tools\\chzzk' })}`),
+    ).toBeInTheDocument();
     expect(toasts.items.map((t) => t.message)).toEqual([t('legacy.done')]);
+  });
+
+  // T71.4: 대상 명사 하나('예전 설정' 계열)·행 라벨은 명사구·설명 문장은 help 줄·고르기 컨트롤 0
+  it('절 제목·행 라벨·설명 줄(DC-71 71.3·71.4)', () => {
+    render(SettingsView);
+    expect(screen.getByRole('heading', { name: t('settings.legacy.title') })).toBeInTheDocument();
+    expect(t('settings.legacy.title')).toBe('예전 설정');
+    for (const k of ['settings.legacy.title', 'settings.legacy.label', 'settings.legacy.body', 'dialog.legacy.title', 'legacy.notFound'] as const) {
+      expect(t(k)).not.toContain('이전 버전');
+    }
+    expect(t('settings.legacy.label')).not.toMatch(/[요다]\.$/);
+    const label = screen.getByText(t('settings.legacy.label'));
+    const row = label.closest('.row')!;
+    expect(within(row as HTMLElement).getByText(t('settings.legacy.body'))).toHaveClass('row-help');
+    expect(row.querySelectorAll('input[type="checkbox"], [role="checkbox"], [role="switch"]')).toHaveLength(0);
   });
 
   it('찾지 못하면 알린다', async () => {
@@ -757,65 +781,144 @@ describe('이전 버전 가져오기', () => {
   });
 });
 
-describe('D3: 첫 실행에 이전 설정을 찾음', () => {
-  it('가져오기는 후보를 적용하고, 경고는 설정 화면에 남는다', async () => {
-    settings.info = { ...info, legacyCandidate: { dir: '/old', recentCount: 3, hasCookies: true, cookiesOff: false } };
-    vi.mocked(api.importLegacy).mockResolvedValue({ recentCount: 3, hasCookies: true, warnings: ['경고'] });
-    vi.mocked(api.getSettings).mockResolvedValue({ ...base });
-    const user = userEvent.setup();
-    render(LegacyFound);
-    const dialog = await screen.findByRole('dialog', { name: t('dialog.legacy.title') });
-    expect(within(dialog).getByText(t('dialog.legacy.body'))).toBeInTheDocument();
-    // 가져올 것은 `ul`의 항목 키로 나뉜다(문장 조각을 이어 붙이지 않는다)
-    expect(within(dialog).getAllByRole('listitem').map((li) => li.textContent?.trim())).toEqual([
+// UI 개편 DC-71: 옛 D3 대화상자 → 홈 안 알림(T71.1·T71.2)
+describe('예전 설정 가져오기 알림(홈, DC-71)', () => {
+  const cand = (o: Partial<NonNullable<AppInfo['legacyCandidate']>> = {}) => ({
+    dir: '/old',
+    recentCount: 3,
+    hasCookies: true,
+    cookiesOff: false,
+    ...o,
+  });
+  const notice = () => document.querySelector<HTMLElement>('.legacy-notice');
+  beforeEach(() => resetLegacyNoticeForTest());
+
+  it('모달이 아닌 info 알림 하나: 글자 요소 role 0·단추 둘(secondary sm)·✕ 0·포커스 그대로, 제목만 한 번 낭독', async () => {
+    const say = vi.spyOn(announcer, 'say');
+    settings.info = { ...info, legacyCandidate: cand() };
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    outside.focus();
+    render(LegacyNotice);
+    const n = notice()!;
+    expect(n).not.toBeNull();
+    expect(document.querySelector('[aria-modal="true"]')).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(n.querySelectorAll('.notice.notice-inline.tone-info')).toHaveLength(1);
+    expect(n.querySelectorAll('[role]:not(ul):not(li)')).toHaveLength(0);
+    expect(n.querySelectorAll('[role="alert"], [role="status"]')).toHaveLength(0);
+    const buttons = within(n).getAllByRole('button');
+    expect(buttons.map((b) => b.textContent?.trim())).toEqual([t('dialog.legacy.import'), t('common.later')]);
+    for (const b of buttons) {
+      // secondary = 채움(btn-primary)·ghost가 아닌 기본 단추
+      expect(b).not.toHaveClass('btn-primary');
+      expect(b).not.toHaveClass('btn-ghost');
+      expect(b).toHaveClass('btn-sm');
+    }
+    expect(within(n).queryByRole('button', { name: t('common.close') })).toBeNull();
+    expect(document.activeElement).toBe(outside);
+    // 내용은 옛 D3 그대로: 본문 한 문장 + 항목 키 목록
+    expect(within(n).getByText(t('dialog.legacy.body'))).toBeInTheDocument();
+    expect(within(n).getAllByRole('listitem').map((li) => li.textContent?.trim())).toEqual([
       t('dialog.legacy.item.folder'),
       t('dialog.legacy.item.recent', { n: 3 }),
       t('dialog.legacy.item.cookies'),
     ]);
-    // 오른쪽(primary, 첫 포커스)이 안전한 [나중에], 왼쪽(secondary)이 실행 쪽 [가져오기]
-    await waitFor(() => expect(within(dialog).getByRole('button', { name: t('common.later') })).toHaveFocus());
-    expect(within(dialog).getAllByRole('button').map((b) => b.textContent?.trim())).toEqual([t('dialog.legacy.import'), t('common.later')]);
-    expect(api.importLegacy).not.toHaveBeenCalled();
-    await user.click(within(dialog).getByRole('button', { name: t('dialog.legacy.import') }));
-    expect(api.importLegacy).toHaveBeenCalledWith(null);
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(settings.legacyWarnings).toEqual(['경고']);
+    expect(say.mock.calls.map((c) => c[0])).toEqual([t('dialog.legacy.title')]);
+    outside.remove();
   });
 
-  it('옛 쿠키가 꺼진 채 들어오면 안내 한 줄, 아니면 없다', async () => {
-    settings.info = { ...info, legacyCandidate: { dir: '/old', recentCount: 3, hasCookies: true, cookiesOff: true } };
-    const view = render(LegacyFound);
-    expect(await screen.findByText(t('dialog.legacy.cookiesOff.help'))).toBeInTheDocument();
-    view.unmount();
-    settings.info = { ...info, legacyCandidate: { dir: '/old', recentCount: 3, hasCookies: true, cookiesOff: false } };
-    render(LegacyFound);
-    await screen.findByRole('dialog');
-    expect(screen.queryByText(t('dialog.legacy.cookiesOff.help'))).toBeNull();
-  });
-
-  it('나중에는 아무것도 바꾸지 않고 닫는다', async () => {
-    settings.info = { ...info, legacyCandidate: { dir: '/old', recentCount: 1, hasCookies: false, cookiesOff: false } };
+  it('[가져오기]: importLegacy(null) 1회(두 번 눌러도)·토스트 1·알림 0·사라질 때 포커스는 주소 칸, 경고는 설정에 남는다', async () => {
+    settings.info = { ...info, legacyCandidate: cand() };
+    let resolve!: (v: unknown) => void;
+    vi.mocked(api.importLegacy).mockReturnValue(new Promise((r) => (resolve = r)) as never);
+    vi.mocked(api.getSettings).mockResolvedValue({ ...base });
+    const urlField = document.createElement('input');
+    document.body.append(urlField);
+    ui.urlTarget = { focus: () => urlField.focus() } as typeof ui.urlTarget;
     const user = userEvent.setup();
-    render(LegacyFound);
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getAllByRole('listitem').map((li) => li.textContent?.trim())).toEqual([
+    render(LegacyNotice);
+    const btn = within(notice()!).getByRole('button', { name: t('dialog.legacy.import') });
+    await user.click(btn);
+    await user.click(btn);
+    resolve({ recentCount: 3, hasCookies: true, warnings: ['경고'] });
+    await waitFor(() => expect(notice()).toBeNull());
+    await waitFor(() => expect(toasts.items.map((x) => x.message)).toEqual([t('legacy.done')]));
+    expect(api.importLegacy).toHaveBeenCalledTimes(1);
+    expect(api.importLegacy).toHaveBeenCalledWith(null);
+    expect(settings.legacyWarnings).toEqual(['경고']);
+    await waitFor(() => expect(urlField).toHaveFocus());
+    ui.urlTarget = null;
+    urlField.remove();
+  });
+
+  it('[나중에]: 가져오지 않고 셸 표식을 지운다(answerLegacy 1회)·알림 0', async () => {
+    settings.info = { ...info, legacyCandidate: cand({ recentCount: 1, hasCookies: false }) };
+    vi.mocked(api.answerLegacy).mockResolvedValue(null);
+    const user = userEvent.setup();
+    render(LegacyNotice);
+    expect(within(notice()!).getAllByRole('listitem').map((li) => li.textContent?.trim())).toEqual([
       t('dialog.legacy.item.folder'),
       t('dialog.legacy.item.recent', { n: 1 }),
     ]);
-    await user.click(within(dialog).getByRole('button', { name: t('common.later') }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await user.click(within(notice()!).getByRole('button', { name: t('common.later') }));
+    await waitFor(() => expect(notice()).toBeNull());
     expect(api.importLegacy).not.toHaveBeenCalled();
+    expect(api.answerLegacy).toHaveBeenCalledTimes(1);
+    expect(settings.legacyPromptDone).toBe(true);
   });
 
-  it('Esc는 onclose(나중에)만 하고 가져오지 않는다', async () => {
-    settings.info = { ...info, legacyCandidate: { dir: '/old', recentCount: 1, hasCookies: false, cookiesOff: false } };
+  it('옛 쿠키가 꺼진 채 들어오면 안내 한 줄, 아니면 없다', async () => {
+    settings.info = { ...info, legacyCandidate: cand({ cookiesOff: true }) };
+    const view = render(LegacyNotice);
+    expect(screen.getByText(t('dialog.legacy.cookiesOff.help'))).toBeInTheDocument();
+    view.unmount();
+    settings.info = { ...info, legacyCandidate: cand() };
+    render(LegacyNotice);
+    expect(notice()).not.toBeNull();
+    expect(screen.queryByText(t('dialog.legacy.cookiesOff.help'))).toBeNull();
+  });
+
+  it('다시 그려져도(홈 ↔ 설정 왕복) 낭독은 실행 하나에 한 번', async () => {
+    const say = vi.spyOn(announcer, 'say');
+    settings.info = { ...info, legacyCandidate: cand() };
+    render(LegacyNotice).unmount();
+    render(LegacyNotice);
+    expect(notice()).not.toBeNull();
+    expect(say.mock.calls.filter((c) => c[0] === t('dialog.legacy.title'))).toHaveLength(1);
+  });
+
+  // M18 리뷰 D4: 설정에서 폴더를 골라 가져오면 셸이 후보·표식을 지운다(services.rs import_legacy). 홈 알림도 답한 것으로 사라져야
+  // 알림 [가져오기]가 '찾지 못했어요'를 내지 않는다(71.1 "답하기 전이면 같은 자리 1개")
+  it('설정에서 폴더를 골라 가져오기에 성공하면 홈 알림이 사라진다(왕복 뒤 다시 그려도 0)', async () => {
+    settings.info = { ...info, legacyCandidate: cand() };
+    const home = render(LegacyNotice);
+    expect(notice()).not.toBeNull();
+    home.unmount();
+    vi.mocked(api.pickFolder).mockResolvedValue('D:\\tools\\chzzk');
+    vi.mocked(api.importLegacy).mockResolvedValue({ recentCount: 2, hasCookies: false, warnings: [] });
     const user = userEvent.setup();
-    render(LegacyFound);
-    await screen.findByRole('dialog');
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(api.importLegacy).not.toHaveBeenCalled();
-    expect(settings.legacyPromptDone).toBe(true);
+    const view = render(SettingsView);
+    await user.click(screen.getByRole('button', { name: t('settings.legacy.pick') }));
+    await waitFor(() => expect(toasts.items.map((x) => x.message)).toEqual([t('legacy.done')]));
+    view.unmount();
+    render(LegacyNotice);
+    expect(notice()).toBeNull();
+    expect(settings.legacyCandidate).toBeNull();
+    expect(api.importLegacy).toHaveBeenCalledTimes(1);
+  });
+
+  it('설정에서 고른 폴더에 예전 설정이 없으면 홈 알림은 그대로 남는다(답이 아니다)', async () => {
+    settings.info = { ...info, legacyCandidate: cand() };
+    vi.mocked(api.pickFolder).mockResolvedValue('/empty');
+    vi.mocked(api.importLegacy).mockResolvedValue(null);
+    const user = userEvent.setup();
+    const view = render(SettingsView);
+    await user.click(screen.getByRole('button', { name: t('settings.legacy.pick') }));
+    await waitFor(() => expect(toasts.items.map((x) => x.message)).toEqual([t('legacy.notFound')]));
+    view.unmount();
+    render(LegacyNotice);
+    expect(notice()).not.toBeNull();
   });
 });
 
@@ -964,8 +1067,8 @@ describe('설정: 불러오는 중 자리 표시', () => {
     const { container } = render(SettingsView);
     // 지연 표시(LOADER_DELAY_MS) 뒤에 나타난다
     await waitFor(() => expect(container.querySelectorAll('.skeleton-select')).toHaveLength(4));
-    // 스위치 여섯: 받을 때마다 묻기(저장 위치, f5) + 받기 절 셋 + 알림 절 둘(f4)
-    expect(container.querySelectorAll('.skeleton-switch')).toHaveLength(6);
+    // 스위치 일곱: 받을 때마다 묻기(저장 위치, f5) + 시간대별 속도 제한(f7, 켜기 전이라 시각·값 행은 없다) + 받기 절 셋 + 알림 절 둘(f4)
+    expect(container.querySelectorAll('.skeleton-switch')).toHaveLength(7);
     // 고르는 칸 자리 표시는 같은 선택지의 꺼진 Select를 숨겨 그려 폭을 잡는다(M4 리뷰 D4: 네이티브 내용 폭·테두리까지 같다)
     const ghosts = [...container.querySelectorAll('.skeleton-select')].map((sk) => sk.querySelector<HTMLSelectElement>('.skeleton-ghost select')!);
     expect(ghosts.map((g) => [...g.options].map((o) => o.text))).toEqual([
@@ -980,7 +1083,7 @@ describe('설정: 불러오는 중 자리 표시', () => {
     }
     // Windows는 스위치 왼쪽 상태 글자 칸까지 자리를 잡는다(글자는 숨김)
     const reserved = container.querySelectorAll('.switch-field .skeleton-switch');
-    expect(reserved).toHaveLength(os === 'windows' ? 6 : 0);
+    expect(reserved).toHaveLength(os === 'windows' ? 7 : 0);
     // 파일 이름 규칙 = 전폭 입력 + 예시 줄
     const tpl = container.querySelector('.template-pending')!;
     expect(tpl.querySelector('.row-stack .skeleton-control')).not.toBeNull();
@@ -1000,7 +1103,7 @@ describe('설정: 불러오는 중 자리 표시', () => {
     settings.dto = { ...base };
     await waitFor(() => expect(container.querySelectorAll('[aria-busy="true"]')).toHaveLength(0));
     expect(container.querySelectorAll('.skeleton')).toHaveLength(0);
-    expect(screen.getAllByRole('switch')).toHaveLength(6);
+    expect(screen.getAllByRole('switch')).toHaveLength(7);
   });
 
   // M4 리뷰 D5: 읽기가 실패해 끝나면 불러오는 중이 아니다. aria-busy·자리 표시가 풀리고, 설정 화면에 다시 들어오면 다시 읽는다
@@ -1019,7 +1122,7 @@ describe('설정: 불러오는 중 자리 표시', () => {
     expect(surfaceOf(t('card.download'))).toHaveAttribute('aria-busy', 'true');
     answer({ ...base });
     await waitFor(() => expect(container.querySelectorAll('[aria-busy="true"]')).toHaveLength(0));
-    expect(screen.getAllByRole('switch')).toHaveLength(6);
+    expect(screen.getAllByRole('switch')).toHaveLength(7);
   });
 
   it('다시 읽기도 실패하면 바쁨이 남지 않고 자리 표시도 그리지 않는다', async () => {
@@ -1279,3 +1382,103 @@ describe('설정 › 알림(f4)', () => {
     await waitFor(() => expect(screen.getByRole('switch', { name: t('settings.notifyProblems') })).toHaveAttribute('aria-checked', 'true'));
   });
 });
+// f7 F7-M5(DC-F7.2·F7.3, AC-F7-06·07 [frontend] 몫, 사양 S-10): 받기 절 전체 속도 행 바로 아래 시간대 묶음
+describe('설정: 시간대별 속도 제한', () => {
+  /** 지금 현지 분(시험 환경 시간대 그대로, 화면과 같은 오프셋) */
+  const nowMinute = () => localMinuteOfDay(Date.now(), -new Date().getTimezoneOffset());
+  const win = (over: Partial<SettingsDto['rateWindow']> = {}) => ({ ...base.rateWindow, ...over });
+  const name = (row: string, unit: 'hour' | 'minute') => `${t(row as 'range.start')} ${t(`schedule.${unit}`)}`;
+
+  it('스위치는 전체 속도 행 바로 아래·도움말 describedby·기본 꺼짐이고, 꺼진 동안 시각·값 행이 없다', async () => {
+    const user = userEvent.setup();
+    render(SettingsView);
+    const sw = screen.getByRole('switch', { name: t('settings.rateWindow') });
+    expect(sw).toHaveAttribute('aria-checked', 'false');
+    expect(sw).toHaveAccessibleDescription(t('settings.rateWindow.help'));
+    const row = sw.closest('.row') as HTMLElement;
+    expect((row.previousElementSibling as HTMLElement).querySelector('.row-label')).toHaveTextContent(t('settings.totalRate'));
+    expect(row.closest('.settings-section')?.querySelector('h2')).toHaveTextContent(t('card.download'));
+    expect(screen.queryByText(t('range.start'))).toBeNull();
+    expect(screen.queryByRole('combobox', { name: t('settings.rateWindow.limit') })).toBeNull();
+    await user.click(sw);
+    // 켜기는 enabled만 보낸다(시각·값을 지우거나 새로 쓰지 않는다, DC-F7.2)
+    expect(api.updateSettings).toHaveBeenLastCalledWith({ rateWindow: { enabled: true } });
+  });
+
+  it('켜져 있으면 시작·끝(시·분)·이 시간대의 최대 속도 행이 저장값으로 보인다', () => {
+    settings.dto = { ...base, rateWindow: win({ enabled: true, start: 23 * 60 + 30, end: 6 * 60, totalRateLimit: 5_000_000 }) };
+    render(SettingsView);
+    expect(screen.getByRole('combobox', { name: name('range.start', 'hour') })).toHaveDisplayValue('오후 11');
+    expect(screen.getByRole('combobox', { name: name('range.start', 'minute') })).toHaveDisplayValue('30');
+    expect(screen.getByRole('combobox', { name: name('range.end', 'hour') })).toHaveDisplayValue('오전 6');
+    expect(screen.getByRole('combobox', { name: name('range.end', 'minute') })).toHaveDisplayValue('00');
+    const limit = screen.getByRole('combobox', { name: t('settings.rateWindow.limit') });
+    expect(limit).toHaveDisplayValue('5.0MB/s');
+    // 같은 rateLimitOptions(DC-75): 전체 속도 칸과 선택지가 같다
+    const opts = (el: HTMLElement) => within(el).getAllByRole('option').map((o) => o.textContent);
+    expect(opts(limit)).toEqual(opts(screen.getByRole('combobox', { name: t('settings.totalRate') })));
+    // 단위 글자 '시'·'분'은 보이는 라벨이다
+    expect(screen.getAllByText(t('schedule.hour'), { selector: '.time-unit' })).toHaveLength(2);
+    expect(screen.getAllByText(t('schedule.minute'), { selector: '.time-unit' })).toHaveLength(2);
+  });
+
+  it('시각·값을 고르면 그 칸만 패치하고, 시작 칸에서 끝과 같아지는 선택지는 막혀 있다(AC-F7-06)', async () => {
+    settings.dto = { ...base, rateWindow: win({ enabled: true, start: 480, end: 1200 }) };
+    const user = userEvent.setup();
+    render(SettingsView);
+    const sh = screen.getByRole('combobox', { name: name('range.start', 'hour') });
+    // 끝 20:00과 같아지는 시작 시 20은 막혀 있다. 끝 칸에서는 시작 08:00과 같아지는 8이 막혀 있다
+    expect(within(sh).getByRole('option', { name: hourLabelOf(20) })).toBeDisabled();
+    expect(within(sh).getAllByRole('option').filter((o) => (o as HTMLOptionElement).disabled)).toHaveLength(1);
+    const eh = screen.getByRole('combobox', { name: name('range.end', 'hour') });
+    expect(within(eh).getByRole('option', { name: hourLabelOf(8) })).toBeDisabled();
+    await user.selectOptions(sh, '22');
+    expect(api.updateSettings).toHaveBeenLastCalledWith({ rateWindow: { start: 22 * 60 } });
+    await user.selectOptions(screen.getByRole('combobox', { name: name('range.end', 'minute') }), '45');
+    expect(api.updateSettings).toHaveBeenLastCalledWith({ rateWindow: { end: 20 * 60 + 45 } });
+    await user.selectOptions(screen.getByRole('combobox', { name: t('settings.rateWindow.limit') }), '10000000');
+    expect(api.updateSettings).toHaveBeenLastCalledWith({ rateWindow: { totalRateLimit: 10_000_000 } });
+    await user.selectOptions(screen.getByRole('combobox', { name: t('settings.rateWindow.limit') }), '0');
+    expect(api.updateSettings).toHaveBeenLastCalledWith({ rateWindow: { totalRateLimit: null } });
+    // 어느 패치도 시작 == 끝을 만들지 않았다
+    for (const [p] of vi.mocked(api.updateSettings).mock.calls) {
+      const w = { ...base.rateWindow, start: 480, end: 1200, ...(p.rateWindow ?? {}) };
+      expect(w.start).not.toBe(w.end);
+    }
+  });
+
+  it('끄면 enabled만 보내고 시각·값 행이 사라진다(저장값은 그대로, 다시 켜면 같은 값)', async () => {
+    settings.dto = { ...base, rateWindow: win({ enabled: true, start: 60, end: 120, totalRateLimit: 2_000_000 }) };
+    const user = userEvent.setup();
+    render(SettingsView);
+    await user.click(screen.getByRole('switch', { name: t('settings.rateWindow') }));
+    expect(api.updateSettings).toHaveBeenLastCalledWith({ rateWindow: { enabled: false } });
+  });
+
+  it('적용 중(켬 + 지금 시간대 안)이면 값 행 아래에 C-f7-10 한 줄이 값 칸의 설명으로 붙고, 밖이거나 꺼짐이면 없다(AC-F7-07)', () => {
+    const m = nowMinute();
+    const start = Math.floor(m / 15) * 15;
+    const inside = win({ enabled: true, start, end: (start + 60) % 1440 });
+    settings.dto = { ...base, rateWindow: inside };
+    const { unmount } = render(SettingsView);
+    const limit = screen.getByRole('combobox', { name: t('settings.rateWindow.limit') });
+    expect(limit).toHaveAccessibleDescription(rateWindowNote());
+    expect(screen.getByText(t('job.group.rateWindowActive'))).toHaveClass('row-help');
+    expect(screen.getByText(t('job.group.rateWindowActive')).textContent).toBe(rateWindowNote());
+    unmount();
+
+    // 밖: 지금보다 두 시간 뒤부터 한 시간
+    const later = (start + 120) % 1440;
+    settings.dto = { ...base, rateWindow: win({ enabled: true, start: later, end: (later + 60) % 1440 }) };
+    const r2 = render(SettingsView);
+    expect(screen.getByRole('combobox', { name: t('settings.rateWindow.limit') })).not.toHaveAccessibleDescription();
+    expect(screen.queryByText(t('job.group.rateWindowActive'))).toBeNull();
+    r2.unmount();
+
+    // 꺼짐: 값 행 자체가 없고 표시도 없다
+    settings.dto = { ...base, rateWindow: { ...inside, enabled: false } };
+    render(SettingsView);
+    expect(screen.queryByText(t('job.group.rateWindowActive'))).toBeNull();
+  });
+});
+

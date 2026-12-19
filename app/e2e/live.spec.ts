@@ -46,7 +46,7 @@ test('생방송 주소를 불러와 녹화하고 [녹화 마치기]로 마친다
   // [녹화 마치기]: 취소가 아니라 stop_job → 완료(받은 만큼 저장)
   await item.getByRole('button', { name: t('action.stopRecording') }).click();
   // 되돌릴 수 없어 D8로 먼저 묻는다. [계속 받기]는 아무것도 하지 않는다
-  const d8 = page.getByRole('dialog', { name: t('dialog.stopLive.title', { title: r.meta.title }) });
+  const d8 = page.getByRole('alertdialog', { name: t('dialog.stopLive.title', { title: r.meta.title }) });
   await expect(d8).toBeVisible();
   await app.axe('녹화 마치기 확인');
   await d8.getByRole('button', { name: t('dialog.cancel.keepRunning') }).click();
@@ -177,7 +177,7 @@ test('녹화 중인 작업을 취소하면 녹화한 부분이 지워진다고 �
   await app.ctl((c, gb) => c.liveProgress(1, 1 * gb, 600), GB);
   const item = page.getByRole('article', { name: jobRowName(r.meta.title) });
   await item.getByRole('button', { name: t('a11y.cancelJob', { title: r.meta.title }), exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: t('dialog.cancel.title', { title: r.meta.title }) });
+  const dialog = page.getByRole('alertdialog', { name: t('dialog.cancel.title', { title: r.meta.title }) });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText(tRegex('dialog.cancel.live.body'))).toBeVisible();
   await dialog.getByRole('button', { name: t('dialog.cancel.keepRunning') }).click();
@@ -230,7 +230,7 @@ test('녹화 마치기 확인을 연 사이 방송이 끝나면 그 녹화 행�
   await app.ctl((c, gb) => c.liveProgress(1, 1 * gb, 600), GB);
   const item = page.getByRole('article', { name: r.meta.title });
   await item.getByRole('button', { name: t('action.stopRecording') }).click();
-  const d8 = page.getByRole('dialog', { name: t('dialog.stopLive.title', { title: r.meta.title }) });
+  const d8 = page.getByRole('alertdialog', { name: t('dialog.stopLive.title', { title: r.meta.title }) });
   await expect(d8).toBeVisible();
   await app.ctl((c, gb) => c.complete(1, 3 * gb, { reason: 'other', gaps: 0 }), GB);
   await expect(d8).toHaveCount(0);

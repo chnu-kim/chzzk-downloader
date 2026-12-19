@@ -235,7 +235,7 @@ test('T54.4 편집자 그만두기 확인: Enter·Esc 뒤 호출 0, 막 누름 �
   });
   await openSettings(page);
   const rowBtn = page.getByRole('button', { name: t('a11y.leaveDelegation', { name: '맡긴 채널' }) });
-  const dialog = page.getByRole('dialog', { name: t('dialog.leave.title', { name: '맡긴 채널' }) });
+  const dialog = page.getByRole('alertdialog', { name: t('dialog.leave.title') });
   await rowBtn.click();
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('button', { name: t('dialog.leave.keep') })).toBeFocused();
@@ -269,7 +269,7 @@ test('D8 편집자 그만두기: 확인 뒤 보내고 토스트, 행과 머리 �
   await openSettings(page);
   await expect(page.getByText(t('delegated.title'), { exact: true })).toBeVisible();
   await page.getByRole('button', { name: t('a11y.leaveDelegation', { name: '맡긴 채널' }) }).click();
-  await page.getByRole('dialog').getByRole('button', { name: t('delegated.leave') }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: t('delegated.leave') }).click();
   await expect.poll(async () => app.args('delegations_leave')).toEqual([{ channelId: C3 }]);
   await expect(page.locator('.notice-toast').getByText(t('toast.delegationLeft', { name: '맡긴 채널' }))).toBeVisible();
   await expect(page.locator('[data-delegated]')).toHaveCount(0);

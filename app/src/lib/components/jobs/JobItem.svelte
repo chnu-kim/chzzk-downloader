@@ -206,6 +206,7 @@
   class:failed={job.status === 'failed'}
   data-job-id={job.id}
   data-status={job.status}
+  data-playback={job.playbackKind}
   aria-label={rowLabel}
   aria-describedby={block ? `${uid}-blocked` : undefined}
   tabindex={tabbable ? 0 : -1}

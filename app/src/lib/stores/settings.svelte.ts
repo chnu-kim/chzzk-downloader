@@ -146,12 +146,27 @@ export class SettingsStore {
   }
 
   /**
-   * 옛 설정 가져오기. `dir`이 `null`이면 첫 실행 후보(D3)를 적용한다. 찾지 못하면 `null`.
+   * 예전 설정 알림의 [나중에](UI 개편 DC-71 71.1): 이번 실행에서 알림을 지우고 셸 표식도 지워 다음 실행에도 묻지 않는다.
+   * 셸 호출이 실패해도 알림은 지운다(다음 실행에 한 번 더 물을 뿐이다)
+   */
+  async answerLegacyLater(): Promise<void> {
+    this.legacyPromptDone = true;
+    try {
+      await api.answerLegacy();
+    } catch {
+      // 표식을 지우지 못하면 다음 실행에 다시 묻는다: 알릴 것이 없다
+    }
+  }
+
+  /**
+   * 옛 설정 가져오기. `dir`이 `null`이면 첫 실행 후보(홈 알림)를 적용한다. 찾지 못하면 `null`.
    * 경고는 `legacyWarnings`에 남기고 설정을 다시 읽는다(최근 VOD·폴더·쿠키 상태).
+   * 홈 알림의 답: 후보 가져오기는 결과와 상관없이, 설정에서 고른 폴더는 가져오기에 성공했을 때(셸이 후보와 표식을 지운다,
+   * `services.rs` `import_legacy`). 그러지 않으면 홈 알림이 남아 [가져오기]가 '찾지 못했어요'를 낸다(M18 리뷰 D4)
    */
   async importLegacy(dir: string | null): Promise<LegacyImportDto | null> {
     const r = await api.importLegacy(dir);
-    if (dir === null) this.legacyPromptDone = true;
+    if (dir === null || r) this.legacyPromptDone = true;
     if (r) {
       this.legacyWarnings = r.warnings;
       await this.refresh();

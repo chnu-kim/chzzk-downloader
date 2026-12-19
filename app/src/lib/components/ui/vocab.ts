@@ -9,6 +9,8 @@ export const BUTTON_VARIANT = ['primary', 'secondary', 'ghost'] as const;
 /** 링크 종류(DC-15): 웹 페이지(바깥 아이콘, 외부 브라우저로 넘긴다) · OS 폴더 열기(아이콘 없음) */
 export const LINK_VARIANT = ['web', 'folder'] as const;
 export const NOTICE_VARIANT = ['inline', 'banner', 'row', 'toast'] as const;
+// inline Notice의 낭독 방식(UI 개편 DC-71): region = 글자 요소가 라이브 영역(기본), announcer = 글자 요소에 role 없음(상주 LiveAnnouncer가 대신 읽는다)
+export const NOTICE_LIVE = ['region', 'announcer'] as const;
 export const SURFACE_VARIANT = ['group', 'card'] as const;
 /** row: 설정 그룹 상자 안의 펼침 행(UI 개편 DC-74, 계정 절의 네이버 로그인 정보 행) */
 export const DISCLOSURE_VARIANT = ['section', 'inline', 'group', 'row'] as const;
@@ -43,6 +45,7 @@ export const ICON_BUTTON_ICONS = ['x', 'ellipsis', 'chevron-down', 'chevron-up',
 export type ButtonVariant = (typeof BUTTON_VARIANT)[number];
 export type LinkVariant = (typeof LINK_VARIANT)[number];
 export type NoticeVariant = (typeof NOTICE_VARIANT)[number];
+export type NoticeLive = (typeof NOTICE_LIVE)[number];
 export type SurfaceVariant = (typeof SURFACE_VARIANT)[number];
 export type DisclosureVariant = (typeof DISCLOSURE_VARIANT)[number];
 export type RadioGroupVariant = (typeof RADIO_GROUP_VARIANT)[number];

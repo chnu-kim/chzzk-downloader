@@ -311,6 +311,57 @@ async fn check_output_defaults_to_settings_folder() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn existing_output_target_opens_only_checked_existing_files() {
+    // 같은 이름 충돌 알림의 [파일 열기](UI 개편 DC-70 70.1): check_output이 "있다"고 돌려준 경로만 연다
+    let t = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    let app = open(t.path(), &server);
+    let dir = t.path().join("out");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("이름.mp4");
+    let check = |app: &chzzk_shell::App| {
+        app.check_output(
+            Some(dir.to_str().unwrap()),
+            "이름",
+            &ContentRef::Video { video_no: 1 },
+            "720p",
+            PlaybackKind::LiveRewindHls,
+            None,
+            None,
+            Default::default(),
+        )
+        .unwrap()
+    };
+    // 아직 없는 파일: 확인했어도 "있다"가 아니므로 열 수 없다
+    let c = check(&app);
+    assert!(!c.exists);
+    assert_eq!(
+        app.existing_output_target(&c.path).unwrap_err().code,
+        ErrorCode::InvalidInput
+    );
+    // 파일이 생긴 뒤 다시 확인하면 그 경로만 열 수 있다
+    std::fs::write(&file, b"x").unwrap();
+    let c = check(&app);
+    assert!(c.exists);
+    assert_eq!(app.existing_output_target(&c.path).unwrap(), file);
+    // 확인하지 않은 다른 경로는 거부
+    let other = dir.join("다른.mp4");
+    std::fs::write(&other, b"x").unwrap();
+    assert_eq!(
+        app.existing_output_target(&other.to_string_lossy())
+            .unwrap_err()
+            .code,
+        ErrorCode::InvalidInput
+    );
+    // 확인한 뒤 사라졌으면 fileMissing
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(
+        app.existing_output_target(&c.path).unwrap_err().code,
+        ErrorCode::FileMissing
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn open_and_reveal_targets() {
     let t = TempDir::new().unwrap();
     let server = MockServer::start().await;

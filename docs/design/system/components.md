@@ -239,7 +239,7 @@ type SelectProps<T extends string | number> = Omit<HTMLSelectAttributes, 'value'
 |---|---|---|---|---|---|
 | 면 `--surface`, 1px `--border-strong`, 글자 `--fg`, 화살표 `--fg-muted` | 없음 | 면 `--surface-2` | 전역 | 면 `--surface-2`, 테두리 `--separator`, 글자·화살표 `--fg-disabled`, 커서 `default`(S2) | 테두리 `--danger-ink` + describedby |
 
-**치수**: 높이 `--control-h`, 패딩 `0 var(--space-32) 0 var(--space-8)`(오른쪽 32 = 화살표 16 + 양옆 여백), 화살표 `right: var(--space-8)`, 반경 `--radius-control`, 폭은 내용(`width: auto`, `min-width: var(--hit-min)`, 감싸는 `.select-wrap`도 `width: max-content`라 ▾가 늘 상자 안 오른쪽 끝). 72px 고정(S3)은 없다. **같은 묶음은 같은 폭**(UI 개편 DC-21 21-4, ADR-0051): 한 Surface 안에서 조작 칸에 Select 하나뿐인 행이 잇달으면 그 묶음의 Select는 가장 넓은 것의 폭을 최소 폭으로 받는다(`ui/selectGroup.ts` action을 Surface가 건다, 글자 크기·폭·글꼴이 바뀌면 다시 잰다). 칸보다 넓으면 칸 폭이 상한이고 넘친 글자는 말줄임이다. 글자 body, `line-height: var(--leading-body)`(브라우저 기본 `normal` 금지, S7).
+**치수**: 높이 `--control-h`, 패딩 `0 var(--space-32) 0 var(--space-8)`(오른쪽 32 = 화살표 16 + 양옆 여백), 화살표 `right: var(--space-8)`, 반경 `--radius-control`, 폭은 내용(`width: auto`, `min-width: var(--hit-min)`, 감싸는 `.select-wrap`도 `width: max-content`라 ▾가 늘 상자 안 오른쪽 끝). 72px 고정(S3)은 없다. **같은 묶음은 같은 폭**(UI 개편 DC-21 21-4, ADR-0051): 한 Surface 안에서 조작 칸에 Select 하나뿐인 행이 잇달으면 그 묶음의 Select는 가장 넓은 것의 폭을 최소 폭으로 받는다(`ui/selectGroup.ts` action을 Surface가 건다, 글자 크기·폭·글꼴이 바뀌면 다시 잰다). `data-select-pass` 행(설정 › 받기의 시간대 스위치·시각 행, f7)은 이음으로 친다: 묶음에 들지도 끊지도 않아 그 위아래 Select가 한 묶음이다(app.md 구현 중 변경 200). 칸보다 넓으면 칸 폭이 상한이고 넘친 글자는 말줄임이다. 글자 body, `line-height: var(--leading-body)`(브라우저 기본 `normal` 금지, S7).
 
 Worker: `<select class="select">` + `.select-wrap`에 화살표.
 
@@ -373,7 +373,7 @@ type MenuProps = { label: string; items: MenuItem[]; size?: 'sm' | 'md'; el?: HT
 
 ### 2.10 Dialog
 
-**해부**: `.scrim`(fixed, `--scrim`, `--z-dialog`, `display: grid; place-items: center`) 안에 `<div role="dialog" aria-modal="true" tabindex="-1" data-focus-container>`. 안은 `<h2>` 제목 → 본문(스크롤 영역) → 버튼 줄 `.actions`. 네이티브 `<dialog>`는 **[잠정]** 쓰지 않는다: `::backdrop`이 루트의 커스텀 프로퍼티(`--scrim`)를 상속하는지 Safari 16.4에서 확인하지 못했다. 확인 방법: WebKitGTK 2.40·macOS 13.3 실기에서 `dialog::backdrop { background: var(--scrim) }` 렌더 확인 뒤 ADR. 그때까지 열린 동안 형제 요소에 `inert`를 건다(`A-PRIM-D1`, foundations §11 하한 안). `<form method="dialog">`도 쓰지 않는다(암묵 제출은 텍스트 입력에서만 생기고 어느 버튼이 기본 버튼인지 DOM 순서에 끌려간다).
+**해부**: `.scrim`(fixed, `--scrim`, `--z-dialog`, `display: grid; place-items: center`) 안에 `<div role="alertdialog" aria-modal="true" aria-labelledby="(제목 h2)" aria-describedby="(본문 첫 블록)" tabindex="-1" data-focus-container>`(UI 개편 DC-67 67.4, ADR-0093). 안은 `<h2>` 제목 → 본문(스크롤 영역) → 버튼 줄 `.actions`. 네이티브 `<dialog>`는 **[잠정]** 쓰지 않는다: `::backdrop`이 루트의 커스텀 프로퍼티(`--scrim`)를 상속하는지 Safari 16.4에서 확인하지 못했다. 확인 방법: WebKitGTK 2.40·macOS 13.3 실기에서 `dialog::backdrop { background: var(--scrim) }` 렌더 확인 뒤 ADR. 그때까지 열린 동안 형제 요소에 `inert`를 건다(`A-PRIM-D1`, foundations §11 하한 안). `<form method="dialog">`도 쓰지 않는다(암묵 제출은 텍스트 입력에서만 생기고 어느 버튼이 기본 버튼인지 DOM 순서에 끌려간다).
 
 **API**
 ```ts
@@ -384,7 +384,8 @@ type DialogProps = {
   secondary?: DialogAction & { tone?: 'neutral' | 'danger' };   // 왼쪽 · 실행 쪽. danger면 버튼 줄 왼쪽 끝(margin-inline-end: auto), neutral이면 primary 옆
   onclose: () => void;                                    // Esc·[×] 없음·바깥 닫기 없음. 어떤 action도 부르지 않고 닫기만 한다. 결과는 primary와 같다
   opener?: 'user' | 'app';                                // 연 쪽(DIALOG_OPENER). app이면 첫 포커스 링을 표식으로 강제한다(접근성 문단)
-  children?: Snippet;                                     // 본문. 없으면 aria-describedby도 없다(A-PRIM-D2)
+  describe?: 1 | 2;                                       // aria-describedby로 이을 본문 첫 블록 수(기본 1 = 첫 문단, D7은 2 = 이름 블록 + 문단; ADR-0093)
+  children?: Snippet;                                     // 본문. 첫 블록(들)은 질문·결과 문장 문단이고 목록·확인란·펼침·링크를 품지 않는다. 본문 없는 확인 대화상자는 만들지 않는다
 };
 ```
 버튼 순서는 컴포넌트가 정한다: `[secondary] [primary]`. 호출부가 바꿀 수 없다. 버튼은 최대 2개다(HIG 최대 3이지만 8종 모두 2개, `E-APPLE-22`). 3개가 필요한 대화상자는 새 패턴이라 ADR이다.
@@ -395,17 +396,20 @@ type DialogProps = {
 
 **치수**: 폭 `--dialog-w` 440, `max-width: calc(100% - 2 * var(--edge))`, `max-height: calc(100% - 2 * var(--edge))`(넘치면 본문만 스크롤, 제목·버튼 줄은 고정 — Windows 텍스트 225%의 CSS 231px 높이에서도 버튼이 보인다), 패딩 `--space-20`, 제목→본문 `--space-12`, 본문→버튼 `--space-20`, 버튼 gap `--gap-sibling`, 버튼 줄 `justify-content: flex-end; flex-wrap: wrap`(x-large에서 두 버튼이 한 줄에 안 들어가면 다음 줄, 라벨 안 줄바꿈은 없음). 제목 안 외부 문자열은 `clipGraphemes(NOTIFY_TITLE_MAX_GRAPHEMES)`로 자르고 원문은 본문 첫 줄에 둔다(`content.md` §13).
 
-**접근성**: 열리면 **늘** `primary`에 프로그램 포커스. 첫 포커스 링은 연 쪽을 따른다(DC-09 09.4): 사람이 연 것(`opener="user"`, 기본)은 `:focus-visible` 휴리스틱에 맡겨 포인터로 열면 링이 안 보이고 키보드로 열면 보인다(`A-VIS-26`). 앱이 스스로 연 것(`opener="app"`: D1 창 닫기 요청·D3 이전 설정, 뒤에 D9)은 휴리스틱에 기대지 않고 첫 포커스 요소에 표식 `data-focus-ring`을 달아 링을 그리고(`app.css` `[data-focus-ring]:focus`, 포커스가 떠나면 뗀다), 어휘는 `vocab.ts` `DIALOG_OPENER`. Tab 가둠(`focus.ts` 하나), 닫으면 연 요소로 복귀, scrim 클릭으로 닫지 않는다(brief §6.7-2, `A-DRIFT-K15`), 모달 둘 겹침 금지(런타임 assert + `frontend`, 뒤에 온 요청은 대기열). Esc keydown은 `isComposing || keyCode === 229`면 무시(`G-IME-R4`). `aria-labelledby` 제목, `aria-describedby`는 본문이 있을 때만.
+**접근성**: 열리면 **늘** `primary`에 프로그램 포커스. 첫 포커스 링은 연 쪽을 따른다(DC-09 09.4): 사람이 연 것(`opener="user"`, 기본)은 `:focus-visible` 휴리스틱에 맡겨 포인터로 열면 링이 안 보이고 키보드로 열면 보인다(`A-VIS-26`). 앱이 스스로 연 것(`opener="app"`: D1 창 닫기 요청, 뒤에 D9. D3 이전 설정은 대화상자가 아니다; ADR-0095)은 휴리스틱에 기대지 않고 첫 포커스 요소에 표식 `data-focus-ring`을 달아 링을 그리고(`app.css` `[data-focus-ring]:focus`, 포커스가 떠나면 뗀다), 어휘는 `vocab.ts` `DIALOG_OPENER`. Tab 가둠(`focus.ts` 하나), 닫으면 연 요소로 복귀, scrim 클릭으로 닫지 않는다(brief §6.7-2, `A-DRIFT-K15`), 모달 둘 겹침 금지(런타임 assert + `frontend`, 뒤에 온 요청은 대기열). Esc keydown은 `isComposing || keyCode === 229`면 무시(`G-IME-R4`). `aria-labelledby` 제목, `aria-describedby`는 본문이 있을 때만.
 
 **모달 층(D67, RE-3)**: body 직속 이동·나머지 inert·연 요소로 포커스 복귀는 공용 `ui/modalLayer.ts`가 한다(구간 편집 화면 §2.33 Sheet도 같은 것을 쓴다). 열린 층의 스택을 갖고 층이 붙거나 떨어질 때마다 "맨 위 층 말고 body의 모든 자식은 inert"를 처음부터 다시 계산하므로 층이 생긴 역순으로 닫히지 않아도 앱이 inert로 남지 않는다(층이 붙기 전부터 있던 inert는 기억해 되돌린다). 길게 누른 Esc(`e.repeat`)는 `preventDefault`·`stopPropagation`만 하고 닫지 않는다(한 층만 닫는다, RE16).
 
 Worker: 없다. 되돌릴 수 없는 동작은 확인 페이지(README D54, web.md §7.3: 왼쪽 빨간 글자 폼 버튼, 오른쪽 링크. 웹에는 Enter 기본 버튼이 없어 채움이 없다).
 ### 2.11 ConfirmDialog
 
-Dialog + `body: string`(해요체 1~2문장, 마침표 있음). 제목은 질문 한 문장이고 대상을 따옴표로 부른다("‘{제목}’ 받기를 취소할까요?"), 버튼은 결과 동사다(`G-INTER-CF2`·`G-INTER-CF3`, README D46). 되돌릴 수 있는 동작에는 쓰지 않고 즉시 실행 + 토스트 [되돌리기]로 처리한다(`patterns.md` §4 판단표: 완료 항목 지우기·설정·대기 취소는 확인 없음; `.part`가 있는 취소·덮어쓰기·창 닫기·업데이트 재시작·로그아웃·이전 설정 가져오기는 대화상자). 강제: `design-copy` DC5(제목 끝 `?`, 버튼 라벨에 "예/아니오/확인" 금지), `R6`.
+Dialog + `body: string`(해요체 1~2문장, 마침표 있음, `<p>` 하나로 그려 설명이 이 문단을 가리킨다). 제목은 질문 한 문장이다. 길이 상한이 없는 대상 이름(작업 제목·파일 이름)은 제목에 넣지 않고 `target`으로 받아 본문 첫 블록(자르지 않고 `overflow-wrap: anywhere`로 감김, 아래 문단과 `--space-8`)에 두며 설명은 이 두 블록이다(D2·D8 "받기를 취소할까요?" + 작업 제목, D7은 ConfirmDialog가 아니라 Dialog `describe=2`; UI 개편 DC-70·ADR-0094), 버튼은 결과 동사다(`G-INTER-CF2`·`G-INTER-CF3`, README D46). 되돌릴 수 있는 동작에는 쓰지 않고 즉시 실행 + 토스트 [되돌리기]로 처리한다(`patterns.md` §4 판단표: 완료 항목 지우기·설정·대기 취소는 확인 없음; `.part`가 있는 취소·덮어쓰기·창 닫기·업데이트 재시작·로그아웃·이전 설정 가져오기는 대화상자). 강제: `design-copy` DC5(제목 끝 `?`, 버튼 라벨에 "예/아니오/확인" 금지), `R6`.
 
 ```ts
-type ConfirmDialogProps = Omit<DialogProps, 'children'> & { body: string };
+type ConfirmDialogProps = Omit<DialogProps, 'children' | 'describe'> & {
+  body: string;
+  target?: string; // 대상 이름(길이 상한 없음). 있으면 본문 첫 블록, describe 2
+};
 ```
 
 ### 2.12 Notice
@@ -431,6 +435,7 @@ type NoticeProps = {
   onclose?: () => void;                               // inline·banner·toast(타입). 있으면 IconButton x sm. row에는 없다
   help?: { label: string; onclick: () => void };      // 오류 L2 도움말 링크(§2.14). 동작 줄 뒤 자기 줄(.notice-help), 라이브 영역 밖. row에는 없다(타입)
   details?: Snippet;                                  // 접는 보충 줄(D69). 동작 줄 뒤·help 앞의 자기 줄(.notice-details), 라이브 영역 밖. row에는 없다(타입)
+  live?: 'region' | 'announcer';                      // NOTICE_LIVE. 기본 region. announcer면 inline 글자 요소에 role이 없다(예외 하나: 홈의 예전 설정 알림, ADR-0095)
 };
 ```
 
@@ -445,7 +450,7 @@ type NoticeProps = {
 
 내부 gap `--space-8`, 동작 버튼은 전부 `Button secondary sm`이고 글자 뒤 같은 flex 줄에서 `flex: none`으로 오른쪽, 좁으면 `flex-wrap`으로 아래 줄(규칙 하나, `A-FEAT-C6`의 4종 → 1종). "좁으면"의 기준은 **최소 본문 폭**이다: 동작 버튼이 있는 Notice의 본문 열은 `min-width: min(calc(100% - var(--icon-md) - var(--space-8)), calc(12 * var(--text-body)))`(약 12글자, 글자 크기를 따라 커지고 아이콘과 한 줄에 남도록 열 폭에서 아이콘·gap을 뺀 값을 넘지 않는다)라서, 본문이 이보다 좁아지기 전에 버튼이 아래 줄로 간다(320폭·아주 크게 글자에서 본문이 한 글자씩 쪼개지지 않는다, app.md 구현 중 변경 81 (하) ⑤). 원천은 `design/ui.css`의 `.notice:has(> .notice-actions) > .notice-text`이고 앱·Worker 생성물이 따른다. `row`에는 `actions`·`onclose`가 없다(행의 동작 열이 맡는다). 동작 결과 자리(`status`)에 글이 생기면 동작 줄 전체가 본문 아래 자기 줄로 내려가 본문 열(아이콘 + gap 뒤)에 맞춘다(`.notice-actions:has(> .notice-action-status:not(:empty))`): 본문 옆에 두면 결과 글 폭만큼 본문 열이 좁아져 몇 글자씩 꺾인다(app.md 구현 중 변경 154).
 
-**role**: 앱에서는 `inline`만 라이브 영역이다: `danger` → `role="alert"`, 그 밖 → `role="status"`(`E-KO-22`, brief §6.9-4, `A-FEAT-C2` ConflictNotice warn alert 위반 해소). 앱의 `toast`·`banner`는 role이 없는 시각 요소이고 낭독은 상주 LiveAnnouncer(polite + 오류용 assertive)가 한다(D70, ADR-0033). Worker 페이지(정적 HTML, 라이브 루트 없음)의 `banner`·flash는 지금처럼 안쪽 글자 요소에 role을 둔다. `row`에는 role이 없다: 작업 행의 실패 줄은 앱 시작 때 수십 개가 한꺼번에 그려질 수 있고 새 실패는 라이브 루트 하나가 알린다(`patterns.md` §1.5). `banner`는 `<section aria-labelledby={titleId}>`로 감싼다(Worker 배너는 role을 **안쪽 글자 요소**에 둔다, GOV.UK 배너·JAWS). role이 있을 때 `aria-atomic="true"`. 강제: `frontend`(tone×variant→role 테스트: 앱은 inline만 role, toast·banner·row 없음), `design-lint` DS1(`role="alert"` 리터럴은 `Notice.svelte`에만).
+**role**: 앱에서는 `inline`만 라이브 영역이다(예외 하나: 홈의 예전 설정 가져오기 알림은 `live="announcer"`로 글자 요소에 role이 없고 나타날 때 상주 LiveAnnouncer가 제목만 한 번 읽는다, UI 개편 DC-71·ADR-0095): `danger` → `role="alert"`, 그 밖 → `role="status"`(`E-KO-22`, brief §6.9-4, `A-FEAT-C2` ConflictNotice warn alert 위반 해소). 앱의 `toast`·`banner`는 role이 없는 시각 요소이고 낭독은 상주 LiveAnnouncer(polite + 오류용 assertive)가 한다(D70, ADR-0033). Worker 페이지(정적 HTML, 라이브 루트 없음)의 `banner`·flash는 지금처럼 안쪽 글자 요소에 role을 둔다. `row`에는 role이 없다: 작업 행의 실패 줄은 앱 시작 때 수십 개가 한꺼번에 그려질 수 있고 새 실패는 라이브 루트 하나가 알린다(`patterns.md` §1.5). `banner`는 `<section aria-labelledby={titleId}>`로 감싼다(Worker 배너는 role을 **안쪽 글자 요소**에 둔다, GOV.UK 배너·JAWS). role이 있을 때 `aria-atomic="true"`. 강제: `frontend`(tone×variant→role 테스트: 앱은 inline만 role, toast·banner·row 없음), `design-lint` DS1(`role="alert"` 리터럴은 `Notice.svelte`에만).
 
 **tone 사용 기준**(DC-16 R16-3, ADR-0056, `A-FEAT-C3`): 이미 일어난 오류 = `danger`, 막힘·지우는 조건 = `warning`, 잃는 것도 막히는 것도 없음 = `info`, 사용자가 시킨 일의 완료 = `success`. **키 하나에 톤 하나**(같은 제목 키는 어디서나 같은 톤: 불러오기 `duplicateOutput`은 카드 충돌과 같은 `warning`). "확인하지 못함"은 `warning`, "내 영상이 아님"은 `danger`. 작업 행의 보통 상태 줄은 Notice가 아니라 글자다.
 

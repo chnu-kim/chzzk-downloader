@@ -47,7 +47,8 @@
     closed += 1;
   }}
 >
-  본문
+  <p>본문</p>
+  <ul><li>목록</li></ul>
 </Dialog>
 {#if second}
   <Dialog

@@ -91,12 +91,33 @@ test('parseRegPv: reg query /s 출력에서 이름이 WebView2 런타임인 키�
 });
 
 // 리뷰(G4): 버전이 다르면 해시를 고정할 수 없는 드라이버를 받아 실행하지 않고 실패한다
-test('pickWindowsDriver: 러너 드라이버가 WebView2와 같은 버전일 때만 쓰고, 아니면 두 버전을 적고 실패', () => {
+test('pickDirVersion: 설치 폴더 이름 가운데 네 자리 버전만, 가장 높은 것', async () => {
+  const { pickDirVersion } = await import('./e2e-native.mjs');
+  assert.equal(pickDirVersion(['143.0.3650.9', 'SetupMetrics', '143.0.3650.80', '99.1.1.1']), '143.0.3650.80');
+  assert.equal(pickDirVersion(['Installer']), null);
+  assert.equal(pickDirVersion(undefined), null);
+});
+
+test('pickWindowsDriver: 러너 드라이버가 WebView2와 같은 버전이면 쓰고, 다르거나 없으면 그 WebView2 버전을 받는다', () => {
   const image = 'C:\\SeleniumWebDrivers\\EdgeDriver\\msedgedriver.exe';
-  assert.equal(pickWindowsDriver({ webview2: '153.0.4234.48', image, imageVersion: '153.0.4234.48' }), image);
-  assert.throws(() => pickWindowsDriver({ webview2: '153.0.4234.48', image, imageVersion: '154.0.1.2' }), /154\.0\.1\.2 ≠ WebView2 런타임 153\.0\.4234\.48/);
-  assert.throws(() => pickWindowsDriver({ webview2: '153.0.4234.48', image: null, imageVersion: null }), /msedgedriver가 없다/);
+  assert.deepEqual(pickWindowsDriver({ webview2: '153.0.4234.48', image, imageVersion: '153.0.4234.48' }), { use: image });
+  assert.deepEqual(pickWindowsDriver({ webview2: '158.0.4370.61', image, imageVersion: '159.0.4402.55' }), { download: '158.0.4370.61' });
+  assert.deepEqual(pickWindowsDriver({ webview2: '153.0.4234.48', image: null, imageVersion: null }), { download: '153.0.4234.48' });
   assert.throws(() => pickWindowsDriver({ webview2: null, image, imageVersion: '153.0.4234.48' }), /WebView2 런타임 버전/);
+});
+
+test('edgeDriverUrl·signatureOk: 네 자리 버전만 주소로, Microsoft의 유효한 서명만 통과', async () => {
+  const { edgeDriverUrl, signatureOk } = await import('./e2e-native.mjs');
+  assert.equal(edgeDriverUrl('158.0.4370.61'), 'https://msedgedriver.microsoft.com/158.0.4370.61/edgedriver_win64.zip');
+  assert.throws(() => edgeDriverUrl('158.0/../x'), /이상하다/);
+  assert.throws(() => edgeDriverUrl(undefined), /이상하다/);
+  const ms = 'CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US';
+  assert.equal(signatureOk(`Valid|${ms}\r\n`), true);
+  assert.equal(signatureOk(`NotSigned|`), false);
+  assert.equal(signatureOk(`HashMismatch|${ms}`), false);
+  assert.equal(signatureOk('Valid|CN=Evil, O=Microsoft Corporation Fake, C=US'), false);
+  assert.equal(signatureOk('Valid|CN=Evil, O=Not Microsoft Corporation'), false);
+  assert.equal(signatureOk(''), false);
 });
 
 test('judge가 다른 채널 info 요청을 요구한다', () => {

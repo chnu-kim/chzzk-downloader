@@ -31,6 +31,10 @@ nam = "nam"
 seeked = "seeked"
 
 [default]
+# Win32 상수 TME_LEAVE(TrackMouseEvent 플래그, 설치기 플러그인 app/src-tauri/windows/nsis-cui)
+# NSIS 명령어 StrCpy: 설치기 플러그인의 Rust 테스트(app/src-tauri/windows/nsis-cui)가 NSIS 템플릿 문장을 그대로 찾는다.
+# 아래 [type.nsis]는 .nsi·.nsh 파일에만 걸리므로 Rust 쪽은 이 이름 하나만 따로 허용한다
+extend-ignore-identifiers-re = ["^TME_[A-Z]+$", "^StrCpy$"]
 # 생성된 CSS 해시(SITE_CSS_HASH): 16진수 열이 우연히 낱말처럼 읽힌다. CSS가 바뀔 때마다 값이 달라진다
 extend-ignore-re = ['SITE_CSS_HASH = "[0-9a-f]{16}"']
 

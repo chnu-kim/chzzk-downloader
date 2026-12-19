@@ -334,8 +334,18 @@ export async function cliPhase({ exe, env, server, worker, expected }) {
 // 앱 GUID를 적지 않고 이름으로 찾는다. 없으면 null.
 export const EDGEUPDATE_CLIENTS = [
   'HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients',
+  'HKLM\\SOFTWARE\\Microsoft\\EdgeUpdate\\Clients',
   'HKCU\\Software\\Microsoft\\EdgeUpdate\\Clients',
 ];
+// 레지스트리에 없을 때(러너 이미지 20261213부터 2026-12-18에 확인) 설치 폴더 이름으로 버전을 읽는다. Microsoft가 안내하는
+// 고정 위치 EdgeWebView\Application\<버전>\msedgewebview2.exe. 버전 이름 폴더 가운데 가장 높은 것
+export const EDGEWEBVIEW_DIRS = ['C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application', 'C:\\Program Files\\Microsoft\\EdgeWebView\\Application'];
+export function pickDirVersion(names) {
+  const vs = (names ?? []).filter((n) => /^\d+(?:\.\d+){3}$/.test(n));
+  const key = (v) => v.split('.').map(Number);
+  vs.sort((x, y) => { const a = key(x), b = key(y); for (let i = 0; i < 4; i++) if (a[i] !== b[i]) return b[i] - a[i]; return 0; });
+  return vs[0] ?? null;
+}
 // `reg query <Clients> /s` 출력 → WebView2 런타임 pv
 export function parseRegPv(text) {
   for (const block of (text ?? '').split(/\r?\n(?=HKEY_)/)) {
@@ -351,31 +361,83 @@ function webview2Version() {
     const v = r.status === 0 ? parseRegPv(r.stdout) : null;
     if (v) return v;
   }
+  for (const d of EDGEWEBVIEW_DIRS) {
+    let names = [];
+    try { names = readdirSync(d).filter((n) => existsSync(join(d, n, 'msedgewebview2.exe'))); } catch { continue; }
+    const v = pickDirVersion(names);
+    if (v) { log(`WebView2 런타임을 레지스트리에서 찾지 못해 설치 폴더 ${d}에서 읽었다`); return v; }
+  }
   return null;
 }
 const driverVersion = (exe) => /(\d+(?:\.\d+){3})/.exec(spawnSync(exe, ['--version'], { encoding: 'utf8' }).stdout ?? '')?.[1] ?? null;
 
 // msedgedriver는 앱이 쓰는 WebView2 런타임과 같은 버전이어야 한다(Microsoft의 WebView2 자동화 안내). 러너 이미지의
-// 것(EDGEWEBDRIVER, Edge 브라우저 버전)만 쓰고, 버전이 다르면 두 버전을 적고 실패한다. 다른 버전을 네트워크에서 받아
-// 실행하지 않는다: 버전이 러너에 따라 바뀌어 해시를 고정할 수 없고(tools.json의 downloadVerified를 쓸 수 없다), 이 작업은
-// 코드 PR에서도 돈다(리뷰 G4). 어긋남은 러너 이미지 변화라 예약 실행의 고리 이슈(ci-loop:e2e-native-windows)로 드러난다.
+// 것(EDGEWEBDRIVER, Edge 브라우저 버전)이 같으면 그것을 쓴다. 다르면(러너 이미지 20261213: Edge 159, WebView2 158)
+// 그 WebView2 버전의 드라이버를 Microsoft 배포 주소에서 받고, 해시 대신 Authenticode 서명(유효 + 서명자 Microsoft
+// Corporation)을 확인한 뒤에만 쓴다. 버전이 러너마다 바뀌어 해시를 고정할 수 없다는 G4의 이유는 그대로이고, 서명 확인이
+// 그 자리를 맡는다(cicd.md 구현 중 변경 129). 받은 파일의 sha256은 로그에 남긴다.
 // (37320692512의 DevToolsActivePort 실패는 버전 차이가 아니었다: 두 버전 모두 153.0.4234.48이었고 원인은 wry의
 // AdditionalBrowserArguments가 msedgedriver의 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS를 덮은 것이다. d598c82, cicd.md 47.)
+// → { use: 경로 } 또는 { download: 버전 }
 export function pickWindowsDriver({ webview2, image, imageVersion }) {
-  if (!image) throw new Error('러너에 msedgedriver가 없다(EDGEWEBDRIVER·PATH)');
-  if (!webview2) throw new Error('WebView2 런타임 버전을 레지스트리에서 찾지 못했다');
-  if (imageVersion !== webview2) {
-    throw new Error(`러너 msedgedriver ${imageVersion ?? '알 수 없음'} ≠ WebView2 런타임 ${webview2}: 버전이 같은 드라이버가 필요하다(받지 않는다)`);
-  }
-  return image;
+  if (!webview2) throw new Error('WebView2 런타임 버전을 레지스트리·설치 폴더에서 찾지 못했다');
+  if (image && imageVersion === webview2) return { use: image };
+  return { download: webview2 };
 }
-function windowsDriver() {
+export const edgeDriverUrl = (v) => {
+  if (!/^\d+(?:\.\d+){3}$/.test(v ?? '')) throw new Error(`msedgedriver 버전이 이상하다: ${v}`);
+  return `https://msedgedriver.microsoft.com/${v}/edgedriver_win64.zip`;
+};
+// Get-AuthenticodeSignature 출력 "상태|서명자 Subject" → 통과 여부. 서명자는 조직(O=)이 Microsoft Corporation이어야 한다
+export function signatureOk(line) {
+  const [status, subject = ''] = (line ?? '').trim().split('|');
+  return status === 'Valid' && /(^|,\s*)O=Microsoft Corporation(,|$)/.test(subject);
+}
+async function downloadDriver(version) {
+  const url = edgeDriverUrl(version);
+  const dir = mkdtempSync(join(tmpdir(), 'chzzk-edgedriver-'));
+  const zip = join(dir, 'edgedriver.zip');
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`msedgedriver ${version}을 받지 못했다: HTTP ${res.status} ${url}`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  writeFileSync(zip, buf);
+  log(`msedgedriver ${version} 받음: ${url} (${buf.length}바이트, sha256 ${createHash('sha256').update(buf).digest('hex')})`);
+  // Actions 러너는 PSModulePath에 PowerShell 7 모듈 경로를 넣어, Windows PowerShell 5.1이 Microsoft.PowerShell.Security
+  // (Get-AuthenticodeSignature)를 불러오지 못하고 빈 결과를 냈다(실행 50436857763). 자식에게는 PSModulePath를 넘기지 않는다
+  const psEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== 'PSMODULEPATH'));
+  const ps = (cmd) => spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', cmd], { encoding: 'utf8', env: psEnv });
+  // Windows 기본 tar(bsdtar, System32)가 zip을 푼다. Expand-Archive는 오류를 내도 종료 코드가 0일 수 있어 쓰지 않는다
+  const out = join(dir, 'x');
+  mkdirSync(out);
+  // PATH 앞의 Git GNU tar는 zip을 풀지 못하므로 System32의 것을 쓴다
+  const tar = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe');
+  const x = spawnSync(tar, ['-xf', zip, '-C', out], { encoding: 'utf8' });
+  if (x.status !== 0) throw new Error(`msedgedriver 압축 풀기 실패(exit ${x.status}): ${x.stderr}`);
+  const files = readdirSync(out, { recursive: true }).map(String);
+  const rel = files.find((p) => basename(p).toLowerCase() === 'msedgedriver.exe');
+  if (!rel) throw new Error(`받은 묶음에 msedgedriver.exe가 없다: ${files.slice(0, 20).join(', ')}`);
+  const exe = join(out, rel);
+  const sigCmd = `$s = Get-AuthenticodeSignature -LiteralPath '${exe}'; "$($s.Status)|$($s.SignerCertificate.Subject)"`;
+  let r = ps(sigCmd);
+  // 5.1이 여전히 빈 결과면 러너의 PowerShell 7로 한 번 더 본다(판정 기준은 같다)
+  if (!signatureOk(r.stdout) && which('pwsh')) r = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', sigCmd], { encoding: 'utf8' });
+  const sig = r.stdout ?? '';
+  if (!signatureOk(sig)) throw new Error(`받은 msedgedriver의 서명이 Microsoft의 유효한 서명이 아니다: ${sig.trim()} ${(r.stderr ?? '').trim().slice(0, 600)}`);
+  const got = driverVersion(exe);
+  if (got !== version) throw new Error(`받은 msedgedriver 버전 ${got ?? '알 수 없음'} ≠ ${version}`);
+  log(`받은 msedgedriver 서명 확인: ${sig.trim()}`);
+  return exe;
+}
+async function windowsDriver() {
   const wv = webview2Version();
   const d = process.env.EDGEWEBDRIVER;
   const img = d && existsSync(join(d, 'msedgedriver.exe')) ? join(d, 'msedgedriver.exe') : which('msedgedriver');
   const have = img ? driverVersion(img) : null;
   log(`WebView2 런타임 ${wv ?? '알 수 없음'}, 러너 msedgedriver ${have ?? '없음'} (${img ?? '-'})`);
-  return pickWindowsDriver({ webview2: wv, image: img, imageVersion: have });
+  const pick = pickWindowsDriver({ webview2: wv, image: img, imageVersion: have });
+  if (pick.use) return pick.use;
+  log(`러너 msedgedriver가 WebView2 런타임과 버전이 달라 ${pick.download}를 받는다`);
+  return downloadDriver(pick.download);
 }
 
 async function nativeDriver() {

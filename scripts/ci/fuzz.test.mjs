@@ -14,7 +14,8 @@ test('target 4개 = fuzz/Cargo.toml의 [[bin]], 파일이 있다', () => {
   for (const [, p] of bins) assert.ok(existsSync(join(ROOT, 'fuzz', p)), p);
   assert.match(toml, /^\[workspace\]$/m, 'fuzz는 자기 워크스페이스다(루트 --locked·deny에 섞이지 않는다)');
   assert.ok(existsSync(join(ROOT, 'fuzz/Cargo.lock')));
-  assert.match(readFileSync(join(ROOT, 'Cargo.toml'), 'utf8'), /^exclude = \["fuzz"\]$/m);
+  // 설치기 플러그인 크레이트도 따로 빌드한다(nsis-plugin.mjs)
+  assert.match(readFileSync(join(ROOT, 'Cargo.toml'), 'utf8'), /^exclude = \["fuzz", "app\/src-tauri\/windows\/nsis-cui"\]$/m);
 });
 
 test('seed: url 말고는 testdata 합성 fixture가 하나 이상, 모두 누출 검사 통과', () => {

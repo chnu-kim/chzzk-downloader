@@ -366,6 +366,9 @@ jobs:
           cache-dependency-path: app/pnpm-lock.yaml
       - name: tauri-clippy
         run: node scripts/ci/run.mjs tauri-clippy
+      # 설치기 플러그인(Windows 전용 NSIS DLL). Windows가 아니면 스크립트가 건너뛴다
+      - name: nsis-plugin
+        run: node scripts/ci/run.mjs nsis-plugin
 
   tauri:
     name: tauri (${{ matrix.os }})

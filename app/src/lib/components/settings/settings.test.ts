@@ -964,8 +964,8 @@ describe('설정: 불러오는 중 자리 표시', () => {
     const { container } = render(SettingsView);
     // 지연 표시(LOADER_DELAY_MS) 뒤에 나타난다
     await waitFor(() => expect(container.querySelectorAll('.skeleton-select')).toHaveLength(4));
-    // 스위치 넷: 받을 때마다 묻기(저장 위치, f5) + 받기 절 셋
-    expect(container.querySelectorAll('.skeleton-switch')).toHaveLength(4);
+    // 스위치 여섯: 받을 때마다 묻기(저장 위치, f5) + 받기 절 셋 + 알림 절 둘(f4)
+    expect(container.querySelectorAll('.skeleton-switch')).toHaveLength(6);
     // 고르는 칸 자리 표시는 같은 선택지의 꺼진 Select를 숨겨 그려 폭을 잡는다(M4 리뷰 D4: 네이티브 내용 폭·테두리까지 같다)
     const ghosts = [...container.querySelectorAll('.skeleton-select')].map((sk) => sk.querySelector<HTMLSelectElement>('.skeleton-ghost select')!);
     expect(ghosts.map((g) => [...g.options].map((o) => o.text))).toEqual([
@@ -980,7 +980,7 @@ describe('설정: 불러오는 중 자리 표시', () => {
     }
     // Windows는 스위치 왼쪽 상태 글자 칸까지 자리를 잡는다(글자는 숨김)
     const reserved = container.querySelectorAll('.switch-field .skeleton-switch');
-    expect(reserved).toHaveLength(os === 'windows' ? 4 : 0);
+    expect(reserved).toHaveLength(os === 'windows' ? 6 : 0);
     // 파일 이름 규칙 = 전폭 입력 + 예시 줄
     const tpl = container.querySelector('.template-pending')!;
     expect(tpl.querySelector('.row-stack .skeleton-control')).not.toBeNull();
@@ -992,7 +992,7 @@ describe('설정: 불러오는 중 자리 표시', () => {
     // 라벨·도움말·절 제목은 진짜 글자
     expect(screen.getByText(t('settings.parallel'))).toBeInTheDocument();
     expect(screen.getByText(t('settings.parallel.help'))).toBeInTheDocument();
-    for (const title of [t('settings.storage'), t('card.download'), t('settings.view')]) {
+    for (const title of [t('settings.storage'), t('card.download'), t('settings.notifications'), t('settings.view')]) {
       const surface = surfaceOf(title);
       expect(surface).toHaveAttribute('aria-busy', 'true');
       expect(surface.querySelectorAll('h2, h3')).toHaveLength(0);
@@ -1000,7 +1000,7 @@ describe('설정: 불러오는 중 자리 표시', () => {
     settings.dto = { ...base };
     await waitFor(() => expect(container.querySelectorAll('[aria-busy="true"]')).toHaveLength(0));
     expect(container.querySelectorAll('.skeleton')).toHaveLength(0);
-    expect(screen.getAllByRole('switch')).toHaveLength(4);
+    expect(screen.getAllByRole('switch')).toHaveLength(6);
   });
 
   // M4 리뷰 D5: 읽기가 실패해 끝나면 불러오는 중이 아니다. aria-busy·자리 표시가 풀리고, 설정 화면에 다시 들어오면 다시 읽는다
@@ -1019,7 +1019,7 @@ describe('설정: 불러오는 중 자리 표시', () => {
     expect(surfaceOf(t('card.download'))).toHaveAttribute('aria-busy', 'true');
     answer({ ...base });
     await waitFor(() => expect(container.querySelectorAll('[aria-busy="true"]')).toHaveLength(0));
-    expect(screen.getAllByRole('switch')).toHaveLength(4);
+    expect(screen.getAllByRole('switch')).toHaveLength(6);
   });
 
   it('다시 읽기도 실패하면 바쁨이 남지 않고 자리 표시도 그리지 않는다', async () => {
@@ -1135,7 +1135,7 @@ describe('설정 오류 Notice의 관리자 연락 경로', () => {
 // UI 개편 DC-74(T74.1): 절 목록·순서, 절마다 h2 + 그 h2로 aria-labelledby된 그룹 하나, h2 없는 최상위 펼침 0,
 // 네이버 로그인 정보 펼침 행은 앱이 잠기지 않은 모든 인증 상태에서 정확히 하나이고 계정 그룹의 마지막 행이다
 describe('설정 구조(DC-74)', () => {
-  const ORDER = () => [t('settings.storage'), t('card.download'), t('settings.view'), t('settings.account'), t('settings.legacy.title'), t('settings.about.title')];
+  const ORDER = () => [t('settings.storage'), t('card.download'), t('settings.notifications'), t('settings.view'), t('settings.account'), t('settings.legacy.title'), t('settings.about.title')];
 
   function shape() {
     const root = document.querySelector('[data-settings-root]')!;
@@ -1208,5 +1208,74 @@ describe('설정 구조(DC-74)', () => {
     expect(cookie?.querySelectorAll('details').length).toBe(1);
     expect(all.filter((d) => d !== cookie && !cookie?.contains(d)).every((d) => depth(d) === 1)).toBe(true);
     expect(Math.max(...all.map(depth))).toBe(2);
+  });
+});
+
+// f4 알림 종류별 켜고 끄기(F4-M2, DC-F4.4·F4.6·F4.10): 알림 절 = h2 + 스위치 둘(완료·문제) + 두 행이 함께 쓰는 도움말 한 줄
+describe('설정 › 알림(f4)', () => {
+  const section = () => screen.getByRole('heading', { name: t('settings.notifications'), level: 2 }).closest('.settings-section') as HTMLElement;
+
+  it('AC-F4-05: 알림 절의 role=switch는 둘이고, 절은 받기 다음·보기 앞이다(전체 끄기·주의 요청 행 없음)', () => {
+    render(SettingsView);
+    const sw = within(section()).getAllByRole('switch');
+    expect(sw).toHaveLength(2);
+    expect(sw.map((s) => s.getAttribute('aria-labelledby') && document.getElementById(s.getAttribute('aria-labelledby')!)?.textContent)).toEqual([
+      t('settings.notifyCompleted'),
+      t('settings.notifyProblems'),
+    ]);
+    // Tab 순서: 완료 → 문제(DOM 순서, tabindex 없음)
+    expect(sw.every((s) => s.tabIndex === 0)).toBe(true);
+    expect(sw[0].compareDocumentPosition(sw[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const titles = [...document.querySelectorAll('[data-settings-root] h2')].map((h) => h.textContent?.trim());
+    const at = titles.indexOf(t('settings.notifications'));
+    expect(titles[at - 1]).toBe(t('card.download'));
+    expect(titles[at + 1]).toBe(t('settings.view'));
+  });
+
+  it('AC-F4-05: 기본 켬, 끄면 그 키 하나만 담은 패치를 바로 보낸다(완료·문제 따로)', async () => {
+    const user = userEvent.setup();
+    render(SettingsView);
+    const done = screen.getByRole('switch', { name: t('settings.notifyCompleted') });
+    const problems = screen.getByRole('switch', { name: t('settings.notifyProblems') });
+    expect(done).toHaveAttribute('aria-checked', 'true');
+    expect(problems).toHaveAttribute('aria-checked', 'true');
+    await user.click(done);
+    expect(api.updateSettings).toHaveBeenLastCalledWith({ notifyCompleted: false });
+    await user.click(problems);
+    expect(api.updateSettings).toHaveBeenLastCalledWith({ notifyProblems: false });
+    expect(api.updateSettings).toHaveBeenCalledTimes(2);
+    await user.click(done);
+    expect(api.updateSettings).toHaveBeenLastCalledWith({ notifyCompleted: true });
+  });
+
+  it('저장된 값(끔)을 그대로 보인다', () => {
+    settings.dto = { ...base, notifyCompleted: false, notifyProblems: false };
+    render(SettingsView);
+    expect(screen.getByRole('switch', { name: t('settings.notifyCompleted') })).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByRole('switch', { name: t('settings.notifyProblems') })).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('AC-F4-06: 두 스위치가 같은 도움말 한 줄을 aria-describedby로 갖고, 그 줄은 절 그룹 안에 하나다', () => {
+    render(SettingsView);
+    const sw = within(section()).getAllByRole('switch');
+    const ids = sw.map((s) => s.getAttribute('aria-describedby'));
+    expect(ids[0]).toBeTruthy();
+    expect(ids[1]).toBe(ids[0]);
+    const help = document.getElementById(ids[0]!)!;
+    expect(help).not.toBeNull();
+    expect(section().contains(help)).toBe(true);
+    for (const s of sw) expect(s).toHaveAccessibleDescription(t('settings.notifications.help'));
+    expect(within(section()).getAllByText(t('settings.notifications.help'))).toHaveLength(1);
+  });
+
+  it('설정 파일 저장 실패(B2): 스위치가 저장된 값(켬)으로 돌아간다', async () => {
+    vi.mocked(api.updateSettings).mockRejectedValueOnce(appError('settings'));
+    const user = userEvent.setup();
+    render(SettingsView);
+    const banner = within(render(AppBanners).container);
+    await user.click(screen.getByRole('switch', { name: t('settings.notifyProblems') }));
+    expect(api.updateSettings).toHaveBeenLastCalledWith({ notifyProblems: false });
+    expect(await banner.findByText('설정을 저장하지 못했어요. 디스크 공간과 권한을 확인해 주세요.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('switch', { name: t('settings.notifyProblems') })).toHaveAttribute('aria-checked', 'true'));
   });
 });

@@ -7,7 +7,7 @@ import { ko, t } from './ko';
 
 const ROOT = fileURLToPath(new globalThis.URL('../../../../', import.meta.url).href);
 /** 설정 화면의 절 제목(verify.spec `SETTINGS_SHAPE`와 같은 순서) */
-const SECTIONS = [t('settings.storage'), t('card.download'), t('settings.view'), t('settings.account'), t('settings.legacy.title'), t('settings.about.title')];
+const SECTIONS = [t('settings.storage'), t('card.download'), t('settings.notifications'), t('settings.view'), t('settings.account'), t('settings.legacy.title'), t('settings.about.title')];
 
 function sources(): { where: string; text: string }[] {
   const out = Object.entries(ko).map(([k, v]) => ({ where: `ko.ts ${k}`, text: String(v) }));

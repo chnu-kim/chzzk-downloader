@@ -262,18 +262,63 @@ pub fn spawn_notifier<R: Runtime>(app: AppHandle<R>, mut rx: UnboundedReceiver<N
                 tracing::debug!(error = %e, "주의 요청 실패");
             }
             for (title, body) in d.toasts {
-                if let Err(e) = app
+                let mut n = app
                     .notification()
                     .builder()
                     .title(title)
-                    .body(platform_body(body))
-                    .show()
-                {
+                    .body(platform_body(body));
+                if let Some(id) = notification_id(title) {
+                    n = n.id(id);
+                }
+                if let Err(e) = n.show() {
                     tracing::warn!(error = %e, "알림을 띄우지 못함");
                 }
             }
         }
     });
+}
+
+/// 완료 OS 알림의 식별자. 창이 포커스를 얻으면 이 식별자의 알림만 알림 센터에서 지운다(UI 개편 DC-63 ⑤, 개정 16).
+/// 실패·멈춤 알림은 지우지 않으므로 식별자를 주지 않는다(플러그인 기본값 = 무작위).
+pub const COMPLETED_NOTIFICATION_ID: i32 = 1;
+
+/// 제목(종류)으로 정한 OS 알림 식별자. 완료만 `COMPLETED_NOTIFICATION_ID`다.
+pub fn notification_id(title: &str) -> Option<i32> {
+    (title == NOTIFY_COMPLETED_TITLE).then_some(COMPLETED_NOTIFICATION_ID)
+}
+
+/// 이 앱이 띄운 알림을 플러그인이 기억하게 한다(Linux·BSD만, 개정 16). `tauri-plugin-notification` 2.8.1은 동작 리스너가
+/// 있을 때 띄운 알림만 추적하고(desktop.rs `show`의 `report` → `track`), `remove_active`는 추적한 알림만 닫는다.
+/// 그래서 첫 알림 전에 리스너 하나를 둔다. 리스너가 있으면 플러그인이 알림에 `default` 동작을 붙여, 알림을 누르는 것이
+/// 이 리스너로 온다. 그때 main 창을 앞으로 가져온다(platform.md §9.2 "클릭하면 앱 창이 앞으로 온다"를 지킨다).
+/// macOS·Windows는 리스너가 있으면 알림마다 기다리는 스레드를 두는 다른 경로로 띄우고 지우기는 여전히 빈 함수라
+/// 얻는 것이 없어 두지 않는다.
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn track_shown_notifications<R: Runtime>(app: &AppHandle<R>) {
+    let handle = app.clone();
+    if let Err(e) = app.notification().on_action(move |_| {
+        on_notification_action(&handle);
+    }) {
+        tracing::debug!(error = %e, "알림 동작 리스너를 두지 못함");
+    }
+}
+
+/// 알림을 눌렀을 때(Linux·BSD의 `default` 동작): main 창을 앞으로 가져온다. 가져왔으면 `true`.
+pub fn on_notification_action<R: Runtime>(app: &AppHandle<R>) -> bool {
+    crate::focus_main(app)
+}
+
+/// main 창이 포커스를 얻었을 때: 앱이 보낸 완료 OS 알림을 알림 센터에서 지운다(UI 개편 DC-63 ⑤).
+/// 실제로 닫히는 것은 Linux·BSD뿐이다(macOS·Windows는 플러그인이 빈 함수, platform.md §9.1).
+/// 알림 플러그인이 없으면(시험 앱) 아무것도 하지 않고 `false`.
+pub fn clear_completed_notifications<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let Some(n) = app.try_state::<tauri_plugin_notification::Notification<R>>() else {
+        return false;
+    };
+    if let Err(e) = n.remove_active(vec![COMPLETED_NOTIFICATION_ID]) {
+        tracing::debug!(error = %e, "완료 알림을 지우지 못함");
+    }
+    true
 }
 
 #[cfg(test)]
@@ -732,5 +777,26 @@ mod tests {
             plan(&b2, p2),
             vec![("다운로드를 마치지 못했어요", "실3".to_string())]
         );
+    }
+
+    // 완료 OS 알림만 지울 식별자를 갖는다(UI 개편 DC-63 ⑤, 개정 16): 포커스를 얻으면 이 식별자만 지우므로 실패·멈춤 알림은 남는다
+    #[test]
+    fn only_completed_toasts_carry_the_clearable_id() {
+        assert_eq!(
+            notification_id(NOTIFY_COMPLETED_TITLE),
+            Some(COMPLETED_NOTIFICATION_ID)
+        );
+        assert_eq!(notification_id(NOTIFY_FAILED_TITLE), None);
+        assert_eq!(notification_id(NOTIFY_STALLED_TITLE), None);
+        let batch = [
+            Notice::Completed("가".into()),
+            Notice::Failed("나".into()),
+            Notice::Stalled("다".into()),
+        ];
+        let ids: Vec<Option<i32>> = plan(&batch, NotifyPrefs::ALL_ON)
+            .iter()
+            .map(|(t, _)| notification_id(t))
+            .collect();
+        assert_eq!(ids, vec![Some(COMPLETED_NOTIFICATION_ID), None, None]);
     }
 }

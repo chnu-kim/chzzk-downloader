@@ -208,4 +208,21 @@ describe('접근성', () => {
       }
     }
   });
+
+  // f4 AC-F4-06(DC-F4.6): 알림 절 두 스위치의 aria-describedby 대상이 있고, 둘 다 같은 도움말 한 줄(C-f4-5)을 가리킨다
+  it('알림 스위치 둘의 aria-describedby 대상이 있고 같은 도움말 줄이다', async () => {
+    const user = userEvent.setup();
+    render(App);
+    await user.click(await screen.findByRole('button', { name: t('header.settings') }));
+    const pair = [
+      await screen.findByRole('switch', { name: t('settings.notifyCompleted') }),
+      screen.getByRole('switch', { name: t('settings.notifyProblems') }),
+    ];
+    const ids = pair.map((sw) => (sw.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean));
+    expect(ids[0]).toHaveLength(1);
+    expect(ids[1]).toEqual(ids[0]);
+    const target = document.getElementById(ids[0][0]);
+    expect(target).not.toBeNull();
+    expect(target?.textContent?.trim()).toBe(t('settings.notifications.help'));
+  });
 });

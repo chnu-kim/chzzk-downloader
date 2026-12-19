@@ -1,5 +1,5 @@
 <script lang="ts">
-  // 설정(patterns.md §14.4): 저장 위치 · 받기 · 보기 · 계정 · 이전 버전 · 정보(UI 개편 DC-74: 한 칼럼, 절마다 h2 + 그 h2로
+  // 설정(patterns.md §14.4): 저장 위치 · 받기 · 알림 · 보기 · 계정 · 이전 버전 · 정보(UI 개편 DC-74: 한 칼럼, 절마다 h2 + 그 h2로
   // aria-labelledby된 그룹 하나, h2 없는 최상위 펼침 없음. 네이버 로그인 정보는 계정 절의 마지막 펼침 행이다).
   // 알림(f4)은 받기와 보기 사이, f6·f7이 새 절을 만들면 받기와 알림 사이에 둔다.
   // 열(폭·좌우 여백)은 App의 PageContainer가 소유한다. 이 뷰는 구역을 세로로 쌓기만 한다.
@@ -50,6 +50,9 @@
   const pending = $derived(!settings.dto && !settings.loadFailed);
   const loading = useDelayedLoading(() => pending);
   const busy = $derived(pending);
+  /** 알림 절 두 스위치가 함께 쓰는 도움말 줄의 id(DC-F4.6) */
+  const uid = $props.id();
+  const notifyHelpId = `${uid}-notify-help`;
 
   // 앞선 읽기가 실패했거나 OS를 모르면 들어올 때마다 다시 묻는다(M4 리뷰 D5·D6)
   onMount(() => void settings.retryMissing());
@@ -261,6 +264,44 @@
         {#if loading.visible}<span class="preview-pending"><Skeleton variant="line" width="half" /></span>{/if}
       </div>
     {/if}
+  </SettingsSection>
+
+  <!-- 알림(f4 DC-F4.6): 스위치 둘(완료·문제), 기본 켬, 즉시 저장. 도움말은 두 행이 함께 쓰는 한 줄(그룹 끝)이고
+       두 스위치 모두 그 줄을 aria-describedby로 갖는다. 전체 끄기·주의 요청·제목 토글 행은 없다(DC-F4.2·F4.4·F4.5) -->
+  <SettingsSection title={t('settings.notifications')} {busy}>
+    {#key settings.revision}
+      <SettingsRow label={t('settings.notifyCompleted')}>
+        {#snippet control({ labelId })}
+          {#if dto}
+            <Switch
+              value={dto.notifyCompleted}
+              labelledby={labelId}
+              aria-describedby={notifyHelpId}
+              onchange={(on) => save({ notifyCompleted: on })}
+            />
+          {:else}
+            {@render pendingSwitch()}
+          {/if}
+        {/snippet}
+      </SettingsRow>
+      <SettingsRow label={t('settings.notifyProblems')}>
+        {#snippet control({ labelId })}
+          {#if dto}
+            <Switch
+              value={dto.notifyProblems}
+              labelledby={labelId}
+              aria-describedby={notifyHelpId}
+              onchange={(on) => save({ notifyProblems: on })}
+            />
+          {:else}
+            {@render pendingSwitch()}
+          {/if}
+        {/snippet}
+      </SettingsRow>
+    {/key}
+    <div class="row" data-notify-help>
+      <div class="row-main"><span class="row-help" id={notifyHelpId}>{t('settings.notifications.help')}</span></div>
+    </div>
   </SettingsSection>
 
   <ViewSection {save} {busy} />

@@ -447,7 +447,7 @@ pub fn emit_window_focus<R: Runtime>(app: &AppHandle<R>, focused: bool) {
     }
 }
 
-/// main 창이 포커스를 얻으면 로그인 재확인 틱(`Trigger::Focus`)을 띄운다(worker.md §11.3, 구현 중 변경 56 (다)).
+/// main 창이 포커스를 얻으면 보낸 완료 OS 알림을 지우고(UI 개편 DC-63 ⑤) 로그인 재확인 틱(`Trigger::Focus`)을 띄운다(worker.md §11.3, 구현 중 변경 56 (다)).
 /// 띄웠으면 `true`. 로그인을 쓰지 않는 빌드·상태 없음·다른 창·포커스 잃음은 `false`.
 /// `RunEvent::WindowEvent`는 `#[non_exhaustive]`라 테스트가 만들 수 없어 처리를 함수로 뺐다(구현 중 변경 65).
 pub fn on_window_focus<R: Runtime>(app: &AppHandle<R>, label: &str, focused: bool) -> bool {
@@ -458,6 +458,8 @@ pub fn on_window_focus<R: Runtime>(app: &AppHandle<R>, label: &str, focused: boo
     if !focused {
         return false;
     }
+    // 앱이 보낸 완료 OS 알림을 알림 센터에서 지운다(UI 개편 DC-63 ⑤, 실제로 닫히는 것은 Linux·BSD뿐)
+    crate::sink::clear_completed_notifications(app);
     let Some(auth) = app.try_state::<App>().and_then(|s| s.auth.clone()) else {
         return false;
     };
@@ -797,6 +799,9 @@ fn setup<R: Runtime>(
     app.manage(Quitting::default());
     let (notifier, rx) = Notifier::new();
     app.manage(notifier);
+    // Linux·BSD: 첫 알림 전에 동작 리스너를 둬 띄운 알림이 추적되게 한다(포커스를 얻으면 완료 알림을 지우려고, 개정 16)
+    #[cfg(all(unix, not(target_os = "macos")))]
+    crate::sink::track_shown_notifications(app.handle());
     spawn_notifier(app.handle().clone(), rx);
     // 첫 프레임: 보이기 전에 배경을 테마에 맞추고, 프런트 신호가 늦어도 창이 뜨게 안전장치를 건다(platform §2.2)
     apply_background(app.handle());

@@ -11,7 +11,9 @@ use chzzk_app_lib::auth_io::{AuthIo, AuthIoState};
 use chzzk_app_lib::commands::{ClipboardPolicy, begin_quit};
 use chzzk_app_lib::menu::{MENU_ABOUT, MENU_SETTINGS, on_menu_item};
 use chzzk_app_lib::show::{ShowGate, show_main};
-use chzzk_app_lib::sink::{ChannelSink, Notice, Notifier};
+use chzzk_app_lib::sink::{
+    ChannelSink, Notice, Notifier, clear_completed_notifications, on_notification_action,
+};
 use chzzk_app_lib::status::{BoxedGuard, KEEP_AWAKE, StatusState, tick_once};
 use chzzk_app_lib::watch_protocol::{app_origin, serve, watch_base_for};
 use chzzk_app_lib::{
@@ -911,6 +913,35 @@ fn second_instance_does_not_reveal_the_window_of_a_failed_startup() {
     // 상태가 있으면 꺼낸다.
     let f = fixture();
     assert!(focus_main(f.app.handle()));
+}
+
+/// 완료 OS 알림 지우기(UI 개편 DC-63 ⑤, 개정 16): main 창이 포커스를 얻으면 알림 플러그인의 지우기를 부른다.
+/// 플러그인이 없는 앱(시험 앱)에서는 아무것도 하지 않는다. 실제로 닫히는 것은 Linux·BSD뿐이다(플러그인 사실, platform.md §9.1).
+/// 알림을 누르면(Linux의 `default` 동작) main 창을 앞으로 가져온다.
+#[test]
+fn focus_clears_completed_notifications_and_a_click_brings_the_window_forward() {
+    let f = fixture();
+    assert!(
+        !clear_completed_notifications(f.app.handle()),
+        "플러그인 없음"
+    );
+    assert!(on_notification_action(f.app.handle()));
+
+    let dir = TempDir::new().unwrap();
+    let state = App::open(paths(dir.path()), None, chzzk_app_lib::tokio_handle()).unwrap();
+    let app = mock_builder()
+        .plugin(tauri_plugin_notification::init())
+        .manage(state)
+        .invoke_handler(handler())
+        .build(tauri::generate_context!(test = true))
+        .unwrap();
+    WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+    assert!(clear_completed_notifications(app.handle()));
+    // 포커스 잃음·다른 창은 지우지 않는 경로(로그인 틱과 같은 갈래), 얻음은 지운 뒤 로그인이 없어 false
+    assert!(!on_window_focus(app.handle(), "main", true));
+    assert!(!on_window_focus(app.handle(), "main", false));
 }
 
 // ---------------------------------------------------------------------------

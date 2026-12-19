@@ -391,6 +391,11 @@ export const ko = {
   'settings.fileNameTemplate.error.separator': '슬래시와 역슬래시는 쓸 수 없어요. 폴더는 만들지 않아요.',
   'settings.fileNameTemplate.error.noTitle': '제목 자리({title})가 있어야 해요.',
   'settings.fileNameTemplate.error.tooLong': '규칙이 너무 길어요. {max}바이트 안으로 줄여 주세요.',
+  // 알림 절(f4 C-f4-1·2·3·5). 도움말은 두 스위치가 함께 쓰는 한 줄이다(둘 다 같은 aria-describedby)
+  'settings.notifications': '알림',
+  'settings.notifyCompleted': '다운로드를 마치면 알리기',
+  'settings.notifyProblems': '다운로드를 마치지 못하거나 멈추면 알리기',
+  'settings.notifications.help': '앱 창이 앞에 없을 때의 알림과 아이콘 깜빡임만 꺼져요. 목록의 상태와 앱 안 알림은 그대로예요.',
   'settings.view': '보기',
   'settings.textScale': '글자 크기',
   'settings.textScale.default': '기본',

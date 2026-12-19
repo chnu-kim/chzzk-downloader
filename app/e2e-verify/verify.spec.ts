@@ -31,7 +31,7 @@ import { FLOWS } from './flows';
 const require = createRequire(import.meta.url);
 /** 설정 구조 점검의 기대값(UI 개편 DC-74 절 순서, 쿠키 펼침 행은 계정 절의 마지막 행) */
 const SETTINGS_SHAPE: SettingsShape = {
-  order: [t('settings.storage'), t('card.download'), t('settings.view'), t('settings.account'), t('settings.legacy.title'), t('settings.about.title')],
+  order: [t('settings.storage'), t('card.download'), t('settings.notifications'), t('settings.view'), t('settings.account'), t('settings.legacy.title'), t('settings.about.title')],
   cookie: t('dialog.legacy.item.cookies'),
   account: t('settings.account'),
 };

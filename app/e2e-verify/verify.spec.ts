@@ -23,7 +23,7 @@ import { forcedStateChecks } from './forced-states';
 import { installHelpers, type Finding, type StaticResult } from './page-checks';
 import { installHook } from './ipc-hook';
 import { clampFree, installHelpers2, loadShift, shiftSlot, slotSnap, type SettingsShape, type Static2Result } from './layout-checks';
-import { applyAllow, CLAMP_FREE, COOKIE_PROBE_SCENES, DUP_VISIBLE, EMPTY_B_SCENES, HEADING_ORDER_SCENES, ONE_LINE, REGIONS, TARGETS } from './rules';
+import { applyAllow, CLAMP_FREE, LOAD_SHIFT_EXEMPT, COOKIE_PROBE_SCENES, DUP_VISIBLE, EMPTY_B_SCENES, HEADING_ORDER_SCENES, ONE_LINE, REGIONS, TARGETS } from './rules';
 import { cookieProbe, emptyKind, progressStripes, restoreScroll, saveScroll, titleMenu } from './pixel-checks';
 import { EXTRA_SCENES, type VScene } from './scenes-extra';
 import { FLOWS } from './flows';
@@ -130,6 +130,8 @@ for (const screen of ALL) {
     const pngs: string[] = [];
     const examined: Record<string, number> = {};
     const add = (f: Finding, phase: string) => findings.push(applyAllow({ ...f, phase }, screen.slug, c.name));
+    // 파일 이름 규칙 행 단추 묶음(DC-76 76-2): 좁은 레이아웃(폭 < 600 또는 아주 크게)이면 다음 줄, 아니면 입력칸과 같은 줄
+    const sameLine = c.vp.width >= 600 && c.textScale !== 'x-large';
     page.on('pageerror', (e) => notes.push(`pageerror: ${e.message.slice(0, 200)}`));
     mkdirSync(join(OUT, 'raw'), { recursive: true });
     mkdirSync(join(OUT, 'png'), { recursive: true });
@@ -218,7 +220,7 @@ for (const screen of ALL) {
     // 2) 정적 + 2차 점검(겹침·고정 줄·토스트·잘림·글자 여백·비텍스트 대비·상태 구별) + axe
     for (const f of st.findings) add(f, 'base');
     await page.evaluate(installHelpers2);
-    const st2: Static2Result = await page.evaluate(([targets, regions, dupVisible, settings]) => window.__vf2.run({ targets, regions, dupVisible, settings }), [TARGETS, REGIONS, DUP_VISIBLE, SETTINGS_SHAPE] as const);
+    const st2: Static2Result = await page.evaluate(([targets, regions, dupVisible, settings, templateSameLine]) => window.__vf2.run({ targets, regions, dupVisible, settings, templateSameLine }), [TARGETS, REGIONS, DUP_VISIBLE, SETTINGS_SHAPE, sameLine] as const);
     for (const [k, v] of Object.entries(st2.examined)) examined[k] = v;
     for (const f of st2.findings) add(f, 'base');
     notes.push(...st2.notes);
@@ -295,7 +297,8 @@ for (const screen of ALL) {
         await settleAnimations(page);
         const after = await page.evaluate(() => window.__vf2.rows());
         examined['load-shift'] = before.length;
-        for (const f of loadShift(before, after)) add(f, 'release');
+        const exempt = LOAD_SHIFT_EXEMPT.filter((x) => x.cond.test(c.name)).map((x) => x.key);
+        for (const f of loadShift(before, after, exempt)) add(f, 'release');
         const stuck = await page.evaluate(() => [...document.querySelectorAll('[aria-busy="true"]')].filter((e) => !e.matches('button, .btn')).map((e) => window.__vf.sel(e)));
         for (const sl of stuck) add({ check: 'a11y', kind: 'busy-stuck', sc: '4.1.3', selector: sl, name: '', value: '응답을 놓은 뒤에도 aria-busy="true"' }, 'release');
         if (screen.neverRows) {
@@ -359,7 +362,7 @@ for (const screen of ALL) {
         // 토스트 전과 같은 발견(점검·종류·선택자)은 다시 세지 않는다
         const key = (f: Finding) => `${f.check}|${f.kind}|${f.selector}`;
         const known = new Set(findings.map(key));
-        const t3: Static2Result = await page.evaluate(([targets, regions, dupVisible, settings]) => window.__vf2.run({ targets, regions, dupVisible, settings }), [TARGETS, REGIONS, DUP_VISIBLE, SETTINGS_SHAPE] as const);
+        const t3: Static2Result = await page.evaluate(([targets, regions, dupVisible, settings, templateSameLine]) => window.__vf2.run({ targets, regions, dupVisible, settings, templateSameLine }), [TARGETS, REGIONS, DUP_VISIBLE, SETTINGS_SHAPE, sameLine] as const);
         for (const f of [...t2.findings, ...t3.findings]) if (!known.has(key(f))) add(f, 'toast');
         if (findings.slice(before).some((f) => !f.allowed)) {
           const p = await shot(page, join(OUT, 'png', `${tag}__toast.png`));

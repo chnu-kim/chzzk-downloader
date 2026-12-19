@@ -19,6 +19,12 @@
 //   settings       (UI 개편 M10, DC-74) section-shape: 설정 뿌리 바로 아래 절이 h2 하나 + 그 h2로 aria-labelledby된 그룹 하나가 아니거나,
 //                  h2 없는 최상위 펼침이 있거나, 절 순서가 기대 목록과 다르거나, 네이버 로그인 정보 펼침 행이 하나가 아니거나 계정 그룹의
 //                  마지막 행이 아니다. expander-depth: 펼침 안 펼침 깊이 > 2(details·aria-expanded 단추 모두)  1.3.1·2.4.6
+//                  (UI 개편 M19a, DC-76 T76.7·T76.8) template-line: 파일 이름 규칙 행의 단추 묶음이 기대한 줄이 아니다(넓은 창 = 입력칸과 같은 줄,
+//                  좁은 레이아웃 = 다음 줄), 같은 줄이면 단추 윗변 − 입력칸 윗변 > 4px·입력칸 폭 < 240px·단추 유무에 따른 행 높이 차 > 0.5px,
+//                  감겼으면 묶음 왼쪽 변 ≠ 입력칸 왼쪽 변(±1px)  1.3.2·1.4.10
+//                  (DC-78 T78.2·T78.3·T78.9) tier: 설정 그룹의 첫 단 라벨(머리 행 .row-head·그룹 펼침 행 머리)의 굵기·크기·왼쪽 x가 서로 다르거나
+//                  굵기 < 600, 둘째 단(목록 항목) 라벨 굵기 = 첫 단 굵기, 목록(role=list)이 같은 그룹의 머리 라벨로 이름 붙지 않았거나 비었거나
+//                  항목이 listitem이 아니다, 머리도 목록 항목도 아닌 라벨 행이 있다(DF-53)  1.3.1
 //   nontext        비텍스트 대비 1.4.11 — 입력 칸 경계·라디오/체크/스위치 표시·아이콘만 있는 단추의 아이콘·진행 막대 트랙과 채움·
 //                  떠 있는 층(토스트) 가장자리의 대비 < 3:1 (DF-81·DF-37·DF-X13). forced-colors에서도 같은 계산(강제된 시스템 색으로)
 //   state          상태 구별 — 상태 속성(aria-invalid·aria-disabled·disabled·aria-pressed·aria-checked·checked·aria-selected·aria-current)을
@@ -58,6 +64,8 @@ export interface RowSnap {
 /** 2차 점검 입력. `dupVisible`: 화면에 한 번만 보여야 하는 문구(키 이름·정규식 원문, copy/dup-visible, UI 개편 M14) */
 export interface Static2Opts {
   targets: string;
+  /** 파일 이름 규칙 행의 단추 묶음이 입력칸과 같은 줄이어야 하는가(넓은 창 = true, 좁은 레이아웃 = false, DC-76 76-2) */
+  templateSameLine?: boolean;
   regions?: { name: string; inside: string; outside: string; row?: string }[];
   dupVisible?: { key: string; source: string }[];
   settings?: SettingsShape;
@@ -71,20 +79,28 @@ export interface VF2 {
 /**
  * layout/load-shift(DC-24 24-2, T24.2): 응답을 잡아 둔 자리 표시 상태(before)와 놓은 뒤(after)의 설정 행을 라벨로 짝지어
  * 행 높이 차 > 2px 또는 윗변 차 > 1px이면 실패. 짝이 없는 행(생기거나 사라진 행)도 실패다(자리 표시가 행을 빼먹었다).
+ * `exempt`(rules.ts LOAD_SHIFT_EXEMPT, 그 조건에서만): 높이가 늘어도 되는 행의 라벨. 그 행의 높이 차는 세지 않고, 그 아래 행의 윗변은
+ * 그만큼 밀린 자리를 기대값으로 본다(DC-76 76-2: 단추가 감기는 좁은 레이아웃에서 기본값이 아닌 규칙을 불러오면 한 줄 늘어난다, T76.8).
  * 노드 쪽 순수 함수(직렬화하지 않는다)
  */
-export function loadShift(before: RowSnap[], after: RowSnap[]): Finding[] {
+export function loadShift(before: RowSnap[], after: RowSnap[], exempt: string[] = []): Finding[] {
   const out: Finding[] = [];
   const a = new Map(after.map((r) => [r.key, r]));
   const b = new Map(before.map((r) => [r.key, r]));
+  // 예외 행이 늘어난 만큼(그 행보다 아래 행에만) 윗변 기대값을 옮긴다
+  const grow = before.flatMap((r) => {
+    const x = a.get(r.key);
+    return exempt.includes(r.key) && x ? [{ top: r.top, by: x.height - r.height }] : [];
+  });
   for (const r of before) {
     const x = a.get(r.key);
     if (!x) {
       out.push({ check: 'layout', kind: 'load-shift', sc: '-', selector: r.selector, name: r.key, value: '불러온 뒤 이 행이 없다(자리 표시만 있던 행)' });
       continue;
     }
-    const dh = Math.abs(x.height - r.height);
-    const dt = Math.abs(x.top - r.top);
+    const moved = grow.filter((g) => g.top < r.top - 0.5).reduce((n, g) => n + g.by, 0);
+    const dh = exempt.includes(r.key) ? 0 : Math.abs(x.height - r.height);
+    const dt = Math.abs(x.top - moved - r.top);
     if (dh > 2 || dt > 1) out.push({ check: 'layout', kind: 'load-shift', sc: '-', selector: x.selector, name: r.key, value: `불러오기 전 높이 ${r.height.toFixed(1)}·윗변 ${r.top.toFixed(1)} → 뒤 ${x.height.toFixed(1)}·${x.top.toFixed(1)}(차 ${dh.toFixed(1)}·${dt.toFixed(1)}px)` });
   }
   for (const r of after) if (!b.has(r.key)) out.push({ check: 'layout', kind: 'load-shift', sc: '-', selector: r.selector, name: r.key, value: '불러온 뒤 새로 생긴 행(자리 표시 때 없던 행)' });
@@ -2613,6 +2629,75 @@ export function installHelpers2(): void {
     out.examined['expander-depth'] = nd;
   };
 
+  // ───────── UI 개편 M19a: 파일 이름 규칙 행의 입력칸 줄(DC-76 76-2)·설정 그룹 두 단 위계(DC-78 ②) ─────────
+  const templateLine = (out: Static2Result, sameLine: boolean | undefined) => {
+    const row = document.querySelector('[data-template-row]');
+    if (!row || !shown(row) || behindModal(row)) return;
+    const field = row.querySelector('.field-line-input input, .field-line-input .field');
+    if (!field || !shown(field)) return;
+    out.examined['template-line'] = (out.examined['template-line'] ?? 0) + 1;
+    const acts = row.querySelector<HTMLElement>('.field-line-actions');
+    if (!acts || !shown(acts)) return;
+    const push = (el: Element, value: string) => out.findings.push({ check: 'settings', kind: 'template-line', sc: '1.3.2/1.4.10', selector: sel(el), name: name(el), value });
+    const f = field.getBoundingClientRect();
+    const b = acts.getBoundingClientRect();
+    const same = b.top < f.bottom - 1;
+    if (sameLine !== undefined && same !== sameLine) push(acts, same ? '좁은 레이아웃인데 단추 묶음이 입력칸과 같은 줄이다(다음 줄 시작선이어야 한다)' : '넓은 창인데 단추 묶음이 입력칸 다음 줄로 감겼다');
+    if (same) {
+      if (b.top - f.top > 4) push(acts, `단추 윗변 − 입력칸 윗변 ${(b.top - f.top).toFixed(1)}px(4 이하여야 한다)`);
+      if (f.width < 240) push(field, `입력칸 폭 ${f.width.toFixed(1)}px(240 이상이어야 한다)`);
+      // 단추 유무에 따른 행 높이 차: 묶음을 잠깐 빼고 잰다
+      const h0 = row.getBoundingClientRect().height;
+      const prev = acts.style.display;
+      acts.style.display = 'none';
+      const h1 = row.getBoundingClientRect().height;
+      acts.style.display = prev;
+      if (Math.abs(h0 - h1) > 0.5) push(row, `단추 유무에 따른 행 높이 차 ${(h0 - h1).toFixed(1)}px(0이어야 한다)`);
+    } else if (Math.abs(b.left - f.left) > 1) push(acts, `감긴 단추 묶음 왼쪽 변 ${b.left.toFixed(1)} ≠ 입력칸 왼쪽 변 ${f.left.toFixed(1)}(±1px)`);
+  };
+  const tiers = (out: Static2Result) => {
+    const root = document.querySelector('[data-settings-root]') ?? document.body;
+    const push = (el: Element, value: string) => out.findings.push({ check: 'settings', kind: 'tier', sc: '1.3.1', selector: sel(el), name: name(el), value });
+    let n = 0;
+    for (const g of root.querySelectorAll('.surface-group')) {
+      if (!shown(g) || behindModal(g)) continue;
+      const heads = [...g.querySelectorAll(':scope > .row-head > .row-main > .row-label, :scope > .disclosure-row > summary > .row-main > .row-label')].filter(shown);
+      const lists = [...g.querySelectorAll(':scope > [role="list"]')];
+      if (!heads.length && !lists.length) continue;
+      n++;
+      const st = (e: Element) => getComputedStyle(e);
+      const w = (e: Element) => Number(st(e).fontWeight);
+      const first = heads[0];
+      if (first) {
+        for (const h of heads) {
+          if (w(h) < 600) push(h, `첫 단 라벨 굵기 ${w(h)}(600 이상이어야 한다)`);
+          if (h === first) continue;
+          if (w(h) !== w(first) || st(h).fontSize !== st(first).fontSize) push(h, `첫 단 라벨 굵기·크기 ${w(h)}·${st(h).fontSize} ≠ ${w(first)}·${st(first).fontSize}`);
+          const dx = h.getBoundingClientRect().left - first.getBoundingClientRect().left;
+          if (Math.abs(dx) > 1) push(h, `첫 단 라벨 왼쪽 x가 ${dx.toFixed(1)}px 다르다`);
+        }
+      }
+      for (const l of lists) {
+        const ids = (l.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean);
+        const lab = ids.map((id) => document.getElementById(id)).find((e) => e && heads.includes(e));
+        if (!lab) push(l, '목록이 같은 그룹 머리 행 라벨로 이름 붙지 않았다(aria-labelledby)');
+        const kids = [...l.children];
+        if (!kids.length) push(l, '빈 목록(0개면 목록이 없어야 한다)');
+        for (const k of kids) if (k.getAttribute('role') !== 'listitem') push(k, '목록의 자식이 listitem이 아니다');
+        for (const lb of l.querySelectorAll(':scope > [role="listitem"] .row-label')) {
+          if (!shown(lb)) continue;
+          if (first && w(lb) === w(first)) push(lb, `둘째 단 라벨 굵기 ${w(lb)} = 첫 단 굵기(달라야 한다)`);
+        }
+      }
+      // 머리도 목록 항목도 아닌 라벨 행(편집자 행이 머리 행과 같은 모양으로 그룹에 바로 놓였던 DF-53)
+      for (const row of g.querySelectorAll(':scope > .row:not(.row-head)')) {
+        const lb = row.querySelector(':scope > .row-main > .row-label');
+        if (lb && shown(lb)) push(row, '머리 행도 목록 항목도 아닌 라벨 행이 위계 그룹에 있다');
+      }
+    }
+    out.examined['settings-tier'] = n;
+  };
+
   const run = (opts: Static2Opts): Static2Result => {
     const out: Static2Result = { findings: [], examined: {}, notes: [] };
     const texts = visibleText();
@@ -2641,6 +2726,8 @@ export function installHelpers2(): void {
     sepLineStart(out, texts);
     m18(out, texts);
     settingsShape(out, opts.settings);
+    templateLine(out, opts.templateSameLine);
+    tiers(out);
     // 토스트 가림은 스크롤을 바꾸므로 맨 끝에(되돌린다)
     toastCover(out, opts.targets);
     return out;

@@ -164,7 +164,7 @@ test('로그인한 빌드의 설정: 계정 행의 [로그아웃…]은 확인(D
   const { page } = app;
   await app.open({ auth: signedIn });
   await page.getByRole('button', { name: t('header.settings') }).click();
-  await expect(page.getByText(t('account.scope'))).toBeVisible();
+  await expect(page.getByRole('region', { name: t('settings.account') }).getByText(signedIn.channelName!, { exact: true })).toBeVisible();
   await page.getByRole('link', { name: t('auth.privacy') }).click();
   await expect.poll(() => app.args('open_web_page')).toEqual([{ page: 'privacy' }]);
 

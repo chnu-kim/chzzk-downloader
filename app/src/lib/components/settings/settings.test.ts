@@ -422,26 +422,28 @@ describe('설정: 보기·계정·정보', () => {
     expect(screen.queryByRole('button', { name: t('account.logout') })).toBeNull();
   });
 
-  it('계정 행: 채널 이름·범위·마지막 확인, [로그아웃…]은 확인 대화상자를 요청만 한다', async () => {
+  it('계정 행: 채널 이름·마지막 확인(허가 범위 조각 없음, T78.1), [로그아웃…]은 확인 대화상자를 요청만 한다', async () => {
     auth.apply(signedIn);
     const user = userEvent.setup();
     render(SettingsView);
-    expect(screen.getByText(signedIn.channelName!)).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(t('account.scope')))).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(t('account.lastSeen', { time: '.+' })))).toBeInTheDocument();
+    const label = screen.getByText(signedIn.channelName!, { selector: '.row-label' });
+    // 설명은 stateText 한 줄뿐이다(DC-78 ①): 행의 설명 글 = 마지막 확인
+    const help = label.closest('.row')!.querySelectorAll('.row-help');
+    expect(help).toHaveLength(1);
+    expect(help[0].textContent).toMatch(new RegExp('^' + t('account.lastSeen', { time: '.+' }) + '$'));
+    expect(label.closest('.row')!.textContent).not.toContain('허가받은');
     await user.click(screen.getByRole('button', { name: t('account.logout') }));
     expect(ui.logoutConfirm).toBe(true);
   });
 
-  it('T04.4(DC-04 ④): 오프라인 배너가 보이면 계정 행은 account.scope · account.offline.help, 안 보이면(✕·더 높은 배너) account.offline 1', async () => {
+  it('T04.4(DC-04 ④, DC-78 ① 뒤 M21-3): 오프라인 배너가 보이면 계정 행은 account.offline.help, 안 보이면(✕·더 높은 배너) account.offline 1', async () => {
     const { banners } = await import('../../stores/banners.svelte');
     banners.reset();
     auth.apply({ ...signedIn, offline: { since: 1_760_000_000, graceUntil: 1_760_100_000 } });
     render(SettingsView);
     const offlineRe = new RegExp(t('account.offline', { until: '.+' }).split('.+')[0]);
     expect(banners.offlineShown).toBe(true);
-    expect(screen.getByText(new RegExp(t('account.offline.help')))).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(t('account.scope')))).toBeInTheDocument();
+    expect(screen.getByText(t('account.offline.help'), { selector: '.row-help' })).toBeInTheDocument();
     expect(screen.queryByText(offlineRe)).toBeNull();
     expect(screen.queryByText(new RegExp(t('account.lastSeen', { time: '.+' })))).toBeNull();
     // ✕ → 계정 행이 유예 끝 시각을 말한다
@@ -969,10 +971,11 @@ describe('설정: 파일 이름 규칙', () => {
     expect(field()).toHaveFocus();
     // 입력은 지우지 않는다
     expect(field()).toHaveValue('{foo}');
-    // 오류 글은 칸 바로 다음, [저장]보다 앞이다(DC-18 ①: 단추 줄 아래가 아니라 칸 바로 아래, M4b 리뷰 D3)
+    // 오류 Notice는 행의 마지막 자식이다(DC-76 76-1: 입력칸 줄 → 예시 줄 → Notice). 단추는 입력칸과 같은 줄이라 Notice보다 앞이다
+    const row = field().closest('[data-template-row]')!;
+    expect(row.lastElementChild!.contains(alert)).toBe(true);
     const follows = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-    expect(follows(field(), alert)).toBe(true);
-    expect(follows(alert, saveButton()!)).toBe(true);
+    expect(follows(saveButton()!, alert)).toBe(true);
 
     // 다시 고치기 시작하면 오류가 걷힌다
     await user.paste('x');
@@ -1030,14 +1033,17 @@ describe('설정: 파일 이름 규칙', () => {
     expect(resetButton()).toBeNull();
   });
 
-  it('너무 긴 규칙의 오류 문구는 셸이 준 상한을 쓴다', async () => {
+  it('T76.4·T76.5 너무 긴 규칙의 오류 문구에는 숫자·바이트가 없다(DC-76 76-5, C-76-1). 셸 DTO의 max는 남는다', async () => {
     const user = userEvent.setup();
     render(SettingsView);
     await replace(user, '{title}LONG');
     await user.click(saveButton()!);
-    expect(await screen.findByRole('alert')).toHaveTextContent(t('settings.fileNameTemplate.error.tooLong', { max: 64 }));
-    expect(screen.getByRole('alert')).toHaveTextContent('64바이트');
-    expect(screen.getByRole('alert')).not.toHaveTextContent('100바이트');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(t('settings.fileNameTemplate.error.tooLong'));
+    expect(alert.textContent).not.toMatch(/\d/);
+    expect(alert.textContent).not.toContain('바이트');
+    // DTO는 그대로 상한을 싣는다(previewFor의 tooLong은 max: 64): 화면이 쓰지 않을 뿐이다
+    expect(previewFor('{title}LONG')).toEqual({ status: 'invalid', error: { kind: 'tooLong', max: 64 } });
   });
 
   it('저장이 거부되면 입력을 지우지 않고 칸 아래에 오류를 보인다', async () => {
@@ -1048,6 +1054,224 @@ describe('설정: 파일 이름 규칙', () => {
     await user.click(saveButton()!);
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(field()).toHaveValue('{date}_{title}');
+  });
+});
+
+describe('파일 이름 규칙 행(UI 개편 DC-76)', () => {
+  const field = () => screen.getByRole('textbox', { name: t('settings.fileNameTemplate') });
+  const saveButton = () => screen.queryByRole('button', { name: t('common.save') });
+  const resetButton = () => screen.queryByRole('button', { name: t('settings.fileNameTemplate.reset') });
+  const row = () => field().closest('[data-template-row]') as HTMLElement;
+  /** 행의 자식 요소를 역할로: line(입력칸 줄을 품은 설정 행)·preview·reserve(예시 자리)·notice */
+  const kinds = () =>
+    [...row().children].map((c) =>
+      c.classList.contains('row') ? 'line' : c.classList.contains('preview-reserve') ? 'reserve' : c.classList.contains('preview') ? 'preview' : c.querySelector('.notice') ? 'notice' : c.className,
+    );
+  async function replace(user: ReturnType<typeof userEvent.setup>, value: string) {
+    await user.clear(field());
+    if (value) await user.paste(value);
+  }
+  /** 설정 보기에서 렌더한다(보기 전환 blur 판정이 ui.view를 본다) */
+  function show() {
+    ui.view = 'settings';
+    return render(SettingsView);
+  }
+
+  it('T76.1 정상·형식 오류·저장 실패에서 자식 순서 = 입력칸 줄 → 예시 줄 → Notice(마지막), 예시가 없으면 예시 줄 없음', async () => {
+    const user = userEvent.setup();
+    show();
+    await replace(user, '{date}_{title}');
+    await screen.findByText(t('settings.fileNameTemplate.preview', { name: '261018_저녁 방송.mp4' }));
+    // 정상: 입력칸 줄 → 예시 줄, Notice 없음. 단추는 입력칸과 같은 줄(입력칸 줄 안)
+    expect(kinds()).toEqual(['line', 'preview']);
+    expect(row().querySelector('.field-line')!.contains(saveButton())).toBe(true);
+    expect(row().querySelector('.field-line')!.contains(resetButton())).toBe(true);
+
+    // 저장 실패: 예시 줄은 Notice 위에 남는다(DF-X08)
+    vi.mocked(api.updateSettings).mockRejectedValueOnce(appError('invalidInput'));
+    await user.click(saveButton()!);
+    await screen.findByRole('alert');
+    expect(kinds()).toEqual(['line', 'preview', 'notice']);
+
+    // 형식 오류: 읽을 수 없는 값이라 예시 줄이 없고 Notice가 마지막
+    await replace(user, '{foo}');
+    await waitFor(() => expect(screen.queryByText(/^예: /)).toBeNull());
+    await user.click(saveButton()!);
+    await screen.findByRole('alert');
+    expect(kinds()).toEqual(['line', 'notice']);
+  });
+
+  it('T76.1 첫 예시가 오기 전에 [저장]해 형식 오류가 나면 비워 둔 예시 자리 없이 Notice가 칸 바로 아래다', async () => {
+    const user = userEvent.setup();
+    // 예시 응답을 끝내 보내지 않는다(디바운스 중·응답 전)
+    vi.mocked(api.previewFileNameTemplate).mockImplementation(() => new Promise(() => {}));
+    show();
+    expect(kinds()).toEqual(['line', 'reserve']);
+    await replace(user, '{foo}');
+    // [저장]의 새 검증만 답한다(디바운스 예시는 여전히 오지 않는다)
+    vi.mocked(api.previewFileNameTemplate).mockImplementationOnce(async (tpl) => previewFor(tpl));
+    await user.click(saveButton()!);
+    await screen.findByRole('alert');
+    expect(kinds()).toEqual(['line', 'notice']);
+  });
+
+  it('T76.3 오류가 있으면 aria-describedby = 오류 id, 도움말 id 순', async () => {
+    const user = userEvent.setup();
+    show();
+    await replace(user, '{foo}');
+    await user.click(saveButton()!);
+    const alert = await screen.findByRole('alert');
+    const ids = field().getAttribute('aria-describedby')!.split(' ');
+    expect(ids).toHaveLength(2);
+    expect(document.getElementById(ids[0])!.contains(alert) || alert.contains(document.getElementById(ids[0])!)).toBe(true);
+    expect(document.getElementById(ids[1])).toHaveTextContent(t('settings.fileNameTemplate.help'));
+  });
+
+  it('T76.5 [저장]·[기본값으로]: 나타나는 조건·순서([저장] 먼저)·secondary sm 그대로', async () => {
+    const user = userEvent.setup();
+    show();
+    expect(saveButton()).toBeNull();
+    expect(resetButton()).toBeNull();
+    await replace(user, '{date}_{title}');
+    const btns = [...row().querySelectorAll('.field-line-actions > button')];
+    expect(btns.map((b) => b.textContent?.trim())).toEqual([t('common.save'), t('settings.fileNameTemplate.reset')]);
+    // secondary = 변형 클래스 없음(primary·ghost 아님), 크기 sm
+    for (const b of btns) {
+      expect(b).toHaveClass('btn', 'btn-sm');
+      expect(b).not.toHaveClass('btn-primary');
+      expect(b).not.toHaveClass('btn-ghost');
+    }
+    // 기본 규칙으로 되돌린 입력: 둘 다 없음
+    await replace(user, DEFAULT_FILE_NAME_TEMPLATE);
+    expect(saveButton()).toBeNull();
+    expect(resetButton()).toBeNull();
+  });
+
+  describe('T76.2 blur 검증', () => {
+    it('Shift+Tab으로 행 밖 → 300ms 안에 Notice·aria-invalid, 포커스는 옮겨 간 자리 그대로', async () => {
+      const user = userEvent.setup();
+      show();
+      await replace(user, '{foo}');
+      await user.tab({ shift: true });
+      const away = document.activeElement;
+      expect(row().contains(away)).toBe(false);
+      const alert = await screen.findByRole('alert', {}, { timeout: 300 });
+      expect(alert).toHaveTextContent(t('settings.fileNameTemplate.error.unknown', { token: '{foo}' }));
+      expect(field()).toHaveAttribute('aria-invalid', 'true');
+      expect(document.activeElement).toBe(away);
+      expect(api.updateSettings).not.toHaveBeenCalled();
+      // 값을 바꾸면 오류가 걷힌다
+      await user.click(field());
+      await user.paste('x');
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('[저장]·[기본값으로]를 지나 행 밖으로 Tab하면 그때 검증한다. 행 안 이동(입력칸 → [저장] → [기본값으로])에는 0', async () => {
+      const user = userEvent.setup();
+      show();
+      await replace(user, '{foo}');
+      await user.tab();
+      expect(document.activeElement).toBe(saveButton());
+      await user.tab();
+      expect(document.activeElement).toBe(resetButton());
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.queryByRole('alert')).toBeNull();
+      await user.tab();
+      expect(row().contains(document.activeElement)).toBe(false);
+      expect(await screen.findByRole('alert', {}, { timeout: 300 })).toBeInTheDocument();
+    });
+
+    it('relatedTarget null + 행 안 pointerdown 직후(WebKit 단추 클릭) → 0', async () => {
+      const user = userEvent.setup();
+      show();
+      await replace(user, '{foo}');
+      const save = saveButton()!;
+      save.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      field().dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+      document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(api.previewFileNameTemplate).not.toHaveBeenCalledWith('{foo}', expect.anything());
+    });
+
+    it('행 밖 포인터 누름은 누름이 끝난 뒤 보기가 그대로면 검증하고, 그 사이 보기가 바뀌면([←]) 0', async () => {
+      const user = userEvent.setup();
+      show();
+      await replace(user, '{foo}');
+      // 행 밖(본문)을 누른다: 누름이 끝난 뒤 검증
+      document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      field().dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.queryByRole('alert')).toBeNull();
+      document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+      expect(await screen.findByRole('alert', {}, { timeout: 300 })).toBeInTheDocument();
+    });
+
+    it('[←] 누름으로 생긴 blur: 클릭이 보기를 바꾸면 0', async () => {
+      const user = userEvent.setup();
+      show();
+      await replace(user, '{foo}');
+      const before = vi.mocked(api.previewFileNameTemplate).mock.calls.length;
+      document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      field().dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+      document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+      // 클릭 처리기(뒤로)가 보기를 바꾼다
+      ui.goHome();
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(vi.mocked(api.previewFileNameTemplate).mock.calls.length).toBe(before);
+    });
+
+    it('Esc 등 키보드 보기 전환으로 생긴 blur → 0', async () => {
+      const user = userEvent.setup();
+      show();
+      await replace(user, '{foo}');
+      field().dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+      ui.escape();
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('IME 조합 중이면 0', async () => {
+      const user = userEvent.setup();
+      show();
+      await replace(user, '{foo}');
+      field().dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+      await user.tab({ shift: true });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('저장값과 같으면 0, 타이핑 중에는 0', async () => {
+      const user = userEvent.setup();
+      settings.dto = { ...base, fileNameTemplate: '{foo}' };
+      show();
+      await user.click(field());
+      await user.tab({ shift: true });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.queryByRole('alert')).toBeNull();
+      // 타이핑 중(포커스 안)에는 읽을 수 없는 값이어도 오류가 없다
+      await user.click(field());
+      await user.type(field(), '{{bar');
+      await new Promise((r) => setTimeout(r, 400));
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('늦은 응답은 버린다: 검증 응답 전에 값을 바꾸면 그 응답의 오류를 보이지 않는다', async () => {
+      const user = userEvent.setup();
+      show();
+      await replace(user, '{foo}');
+      let answer: (v: FileNameTemplatePreview) => void = () => {};
+      vi.mocked(api.previewFileNameTemplate).mockImplementationOnce(() => new Promise((res) => (answer = res)));
+      await user.tab({ shift: true });
+      await waitFor(() => expect(api.previewFileNameTemplate).toHaveBeenLastCalledWith('{foo}'));
+      await user.click(field());
+      await user.paste('{date}');
+      answer({ status: 'invalid', error: { kind: 'unknownToken', token: 'foo' } });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(field()).not.toHaveAttribute('aria-invalid');
+    });
   });
 });
 

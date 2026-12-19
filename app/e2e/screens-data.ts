@@ -658,7 +658,7 @@ export const SCREENS: Screen[] = [
       await open(app.page, t('header.settings')).click();
       await open(app.page, t('editors.invite.make')).click();
     },
-    ready: (p) => p.getByLabel(t('editors.invite.label')),
+    ready: (p) => p.getByRole('textbox', { name: t('editors.invite.label') }),
     only: ['라이트 720', '다크 960', '아주 크게 320 다크'],
   },
   {

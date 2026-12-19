@@ -1044,10 +1044,11 @@
   gap: var(--gap-sibling);
   margin-inline-start: auto;
 }
-/* 배너의 동작 줄은 감겨도 오른쪽 끝에 붙인다(components.md §2.12 "동작 버튼은 오른쪽"). 아주 크게 320에서 [이어서 다운로드]와 [✕]가
-   한 줄에 안 들어가 [✕]가 다음 줄 왼쪽에 홀로 떨어졌다(M20 캡처 리뷰 F1). 토스트의 감긴 동작 줄(justify-self: end)과 같은 끝 정렬 */
-.notice-banner > .notice-actions {
-  justify-content: flex-end;
+/* 배너의 [✕](동작 줄 마지막)는 감겨도 자기 줄 끝에 붙인다. 아주 크게 320에서 [이어서 다운로드]와 [✕]가 한 줄에 안 들어가
+   [✕]가 다음 줄 왼쪽에 홀로 떨어졌다(M20 캡처 리뷰 F1). 줄 전체를 끝 정렬(justify-content: flex-end)하면 감긴 글자 단추가
+   열 시작선에서 어긋나므로(B6 둘째 단추 1.6px, 하네스 align/edge-inline) 글자 단추는 시작선에 두고 [✕]만 민다 */
+.notice-banner > .notice-actions > .icon-btn:last-child {
+  margin-inline-start: auto;
 }
 /* 오류 L2 도움말 링크(patterns.md §10.1): 동작 버튼 줄과 분리된 자기 줄. 본문 열(아이콘 + gap 뒤)에 맞춘다 */
 .notice-help {

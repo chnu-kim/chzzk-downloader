@@ -41,28 +41,45 @@ export function offsetAt(ms: number): number {
   return -new Date(ms).getTimezoneOffset();
 }
 
-/** 현지 시각 `h:m`(자정부터 분)이 `nowMs` 뒤 처음 오는 현지 분(자정 기준 일련 분, 현지 벽시계 축) */
-function nextLocalMinute(minuteOfDay: number, nowMs: number, off: number): number {
-  const localNowMs = nowMs + off * MINUTE_MS;
-  const dayStart = Math.floor(localNowMs / MINUTE_MS / MINUTES_PER_DAY) * MINUTES_PER_DAY;
-  const target = dayStart + minuteOfDay;
-  // "다음에 오는 그 시각": 지금과 같거나 지난 시각은 내일 그 시각이다(같은 분도 지난 것으로 본다, 초 단위로 이미 지났다)
-  return target * MINUTE_MS > localNowMs ? target : target + MINUTES_PER_DAY;
-}
+/** 서머타임 전환을 찾을 때 후보 앞뒤로 볼 거리(전환 폭은 많아야 몇 시간이다) */
+const PROBE_MS = 3 * 3_600_000;
 
 /**
- * 고른 현지 시각 `h:m`의 다음 발생 시각(UTC unix 초, DC-F7.1). 24시간 안이다.
- * 지금 오프셋으로 한 번 계산하고, 후보 시각 자체의 오프셋(`offsetAt(후보)`)이 다르면(서머타임 전환이 사이에 있음) 그 오프셋으로
- * 한 번 더 맞춘다(DC-F7.10). 맞춘 결과가 지금보다 앞서면(전환으로 사라진 시각) 처음 후보를 쓴다.
+ * 고른 현지 시각 `h:m`의 다음 발생 시각(UTC unix 초, DC-F7.1·F7.10). "다음에 오는 그 벽시계 시각"이다.
+ * 같은 분은 이미 지난 것으로 본다(초 단위로 이미 지났다).
+ *
+ * 현지 날짜(오늘·내일·모레)마다 벽시계 분 L을 두고, 그 근처의 오프셋들(지금 오프셋과 후보 시각 자체의 오프셋, 앞뒤 3시간)로
+ * UTC 후보 `L − o`를 만들어 `offAt(후보) = o`인 것(그 오프셋에서 실제로 L로 보이는 시각)만 쓴다. 지금 뒤의 것 가운데 가장 이른 것이 답이다.
+ * - 겹치는 시각(서머타임 끝, 01:00~02:00이 두 번): 지금 뒤에 오는 첫 번째다(앞 01:05가 지났으면 55분 뒤의 뒤 01:05).
+ * - 사라지는 시각(서머타임 시작, 02:00~03:00이 없음): 그 날에는 맞는 후보가 없다. 전환 전 오프셋으로 센 시각을 쓴다:
+ *   벽시계로는 전환 폭만큼 뒤(02:30 → 03:30)다. JS `new Date(y, m, d, h, mi)`와 같은 규칙이다(구현 중 변경 401 ⑫, F7-M3 리뷰 D3)
  */
 export function nextOccurrence(h: number, m: number, nowMs: number, offAt: (ms: number) => number = offsetAt): number {
   const off0 = offAt(nowMs);
-  const local = nextLocalMinute(h * 60 + m, nowMs, off0);
-  const first = (local - off0) * MINUTE_MS;
-  const off1 = offAt(first);
-  if (off1 === off0) return Math.floor(first / 1000);
-  const adjusted = (local - off1) * MINUTE_MS;
-  return Math.floor((adjusted > nowMs ? adjusted : first) / 1000);
+  const localNowMin = Math.floor((nowMs + off0 * MINUTE_MS) / MINUTE_MS);
+  const dayStart = Math.floor(localNowMin / MINUTES_PER_DAY) * MINUTES_PER_DAY;
+  let best: number | null = null;
+  for (let d = 0; d <= 2 && best == null; d++) {
+    const wallMin = dayStart + d * MINUTES_PER_DAY + h * 60 + m;
+    const guess = (wallMin - off0) * MINUTE_MS;
+    const offs = new Set([off0, offAt(guess), offAt(guess - PROBE_MS), offAt(guess + PROBE_MS)]);
+    let found: number | null = null;
+    for (const o of offs) {
+      const u = (wallMin - o) * MINUTE_MS;
+      if (offAt(u) === o && u > nowMs && (found == null || u < found)) found = u;
+    }
+    if (found == null) {
+      // 맞는 후보가 하나도 지금 뒤에 없다: 사라지는 시각이면(어느 오프셋으로도 L로 보이지 않음) 전환 전 오프셋(작은 값)으로 센다
+      const gap = [...offs].every((o) => offAt((wallMin - o) * MINUTE_MS) !== o);
+      if (gap) {
+        const u = (wallMin - Math.min(...offs)) * MINUTE_MS;
+        if (u > nowMs) found = u;
+      }
+    }
+    best = found;
+  }
+  // 오프셋 함수가 모순되면(합성 시험 밖) 지금 오프셋으로 센 내일 그 시각으로 떨어진다
+  return Math.floor((best ?? (dayStart + MINUTES_PER_DAY + h * 60 + m - off0) * MINUTE_MS) / 1000);
 }
 
 /**
@@ -96,8 +113,9 @@ export function isScheduleMissed(job: Pick<JobDto, 'status' | 'scheduledAt'>): b
 }
 
 /**
- * 예약이 풀려 시작으로 넘어갔는가(DC-F7.12 낭독 조건): 앞 상태가 예약 대기였고 지금은 예약이 지워진 채 대기·받는 중이다.
- * 놓쳐서 멈춘 것(`paused` + 예약 유지)·취소(지움)·사용자 일시정지는 시작이 아니다
+ * 예약이 풀렸는가: 앞 상태가 예약 대기였고 지금은 예약이 지워진 채 대기·받는 중이다. 놓쳐서 멈춘 것(`paused` + 예약 유지)·
+ * 취소(지움)·사용자 일시정지는 풀린 것이 아니다. 시작 낭독(DC-F7.12)은 풀린 작업이 `running`이 될 때다: 슬롯이 없으면
+ * 대기로 남으므로 스토어가 기억해 두었다가 읽는다(`jobs.svelte.ts` `#trackScheduleStart`, F7-M3 리뷰 D2)
  */
 export function scheduleReleased(prev: JobDto | undefined, next: JobDto): boolean {
   return !!prev && isScheduled(prev) && next.scheduledAt == null && (next.status === 'queued' || next.status === 'running');

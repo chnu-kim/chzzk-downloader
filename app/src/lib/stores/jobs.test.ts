@@ -974,7 +974,7 @@ describe('예약 받기', () => {
     return { s, send: b.send };
   }
 
-  it('같은 틱에 풀린 여러 예약은 한 번만 읽고(앞머리), 다음 틱의 예약은 다시 읽는다', async () => {
+  it('같은 틱에 풀려 시작한 여러 예약은 한 번만 읽고(앞머리), 다음 틱의 예약은 다시 읽는다', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(AT * 1000 + 200);
     const prefix = vi.spyOn(announcer, 'prefix').mockImplementation(() => {});
@@ -982,10 +982,31 @@ describe('예약 받기', () => {
     send({ type: 'status', job: sched(1, { scheduledAt: null }) });
     send({ type: 'status', job: sched(2, { scheduledAt: null }) });
     send({ type: 'status', job: sched(1, { status: 'running', scheduledAt: null }) });
+    send({ type: 'status', job: sched(2, { status: 'running', scheduledAt: null }) });
     expect(prefix.mock.calls).toEqual([[t('a11y.schedule.started')]]);
     vi.setSystemTime((AT + 900) * 1000 + 100);
-    send({ type: 'status', job: sched(3, { scheduledAt: null }) });
+    send({ type: 'status', job: sched(3, { status: 'running', scheduledAt: null }) });
     expect(prefix).toHaveBeenCalledTimes(2);
+  });
+
+  it('F7-M3 리뷰 D2: 풀렸지만 슬롯이 없어 대기로 남으면 읽지 않고, 나중에 받기를 시작할 때 한 번 읽는다', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(AT * 1000 + 200);
+    const prefix = vi.spyOn(announcer, 'prefix').mockImplementation(() => {});
+    const { send } = await store([sched(1), sched(2)]);
+    send({ type: 'status', job: sched(1, { scheduledAt: null }) });
+    expect(prefix).not.toHaveBeenCalled();
+    // 다른 작업이 끝나 슬롯이 나면 셸이 pump해 running으로 보낸다
+    vi.setSystemTime(AT * 1000 + 30_000);
+    send({ type: 'status', job: sched(1, { status: 'running', scheduledAt: null }) });
+    expect(prefix.mock.calls).toEqual([[t('a11y.schedule.started')]]);
+    // 대기 중 취소·일시정지된 것은 뒤에 다시 받아도 예약 시작이 아니다
+    send({ type: 'status', job: sched(2, { scheduledAt: null }) });
+    send({ type: 'status', job: sched(2, { status: 'paused', scheduledAt: null }) });
+    vi.setSystemTime(AT * 1000 + 60_000);
+    send({ type: 'status', job: sched(2, { status: 'queued', scheduledAt: null }) });
+    send({ type: 'status', job: sched(2, { status: 'running', scheduledAt: null }) });
+    expect(prefix).toHaveBeenCalledTimes(1);
   });
 
   it('놓친 예약(paused + 예약 유지)·사용자 일시정지·취소는 시작 낭독이 아니다', async () => {
@@ -1002,6 +1023,7 @@ describe('예약 받기', () => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
     const { send } = await store([sched(1)]);
     send({ type: 'status', job: sched(1, { scheduledAt: null }) });
+    send({ type: 'status', job: sched(1, { status: 'running', scheduledAt: null }) });
     expect(prefix).not.toHaveBeenCalled();
   });
 

@@ -207,6 +207,7 @@ export class JobsStore {
       this.hidden.delete(e.id);
       this.cookiesAtFailure.delete(e.id);
       this.#cookiesAtStart.delete(e.id);
+      this.#releasedWaiting.delete(e.id);
       return;
     }
     if (e.type === 'progress') {
@@ -219,7 +220,7 @@ export class JobsStore {
     }
     if (e.type !== 'added' && e.type !== 'status') return;
     const job = e.job;
-    if (e.type === 'status' && scheduleReleased(prev, job)) this.#sayScheduleStarted();
+    if (e.type === 'status') this.#trackScheduleStart(prev, job);
     // 끝난 작업은 기준을 버린다: 다시 받으면 25%부터 다시 읽는다
     if (job.status === 'completed' || job.status === 'skipped') this.#spokenStep.delete(job.id);
     if (job.status === 'running' && prev?.status !== 'running') this.#cookiesAtStart.set(job.id, settings.cookiesEnabled);
@@ -246,11 +247,29 @@ export class JobsStore {
     if (say) announcer.say(say);
   }
 
+  /**
+   * 예약이 풀렸지만 슬롯이 없어 대기로 남은 작업(셸은 예약을 지운 `queued`를 먼저 보내고 pump한다). 실제로 받기 시작할 때
+   * (`running`) 시작 낭독을 한다: 대기 행에 "시작했어요"를 읽지 않는다(F7-M3 리뷰 D2)
+   */
+  #releasedWaiting = new Set<JobId>();
+
+  /** 예약 시작 낭독(DC-F7.12)의 조건: 예약에서 풀려 `running`이 된 순간. 풀린 뒤 대기면 기억해 두었다가 시작할 때 읽는다 */
+  #trackScheduleStart(prev: JobDto | undefined, job: JobDto) {
+    const id = job.id;
+    if (scheduleReleased(prev, job) && job.status === 'queued') {
+      this.#releasedWaiting.add(id);
+      return;
+    }
+    const waited = this.#releasedWaiting.has(id);
+    if (job.status !== 'queued' || job.scheduledAt != null) this.#releasedWaiting.delete(id);
+    if (job.status === 'running' && prev?.status !== 'running' && (waited || scheduleReleased(prev, job))) this.#sayScheduleStarted();
+  }
+
   /** 마지막으로 예약 시작을 읽은 벽시계 초(같은 틱에 풀린 여러 작업을 한 번만 읽는다) */
   #scheduleSpokenSec: number | null = null;
 
   /**
-   * 예약이 풀려 시작했다(f7 DC-F7.12): 창이 보이면 polite 한 번(C-f7-14). OS 알림은 새로 만들지 않는다(완료·실패는 기존 D38).
+   * 예약이 풀려 받기를 시작했다(f7 DC-F7.12, `running`이 된 순간): 창이 보이면 polite 한 번(C-f7-14). OS 알림은 새로 만들지 않는다(완료·실패는 기존 D38).
    * 셸의 1초 틱이 같은 틱에 푼 작업들은 같은 벽시계 초 안에 오므로 한 번만 읽고, 같은 프레임의 다른 낭독(대기 → 준비 중 상태 전이)에
    * 덮여 사라지지 않게 앞머리(`announcer.prefix`)로 넣는다
    */

@@ -114,7 +114,7 @@ test('Esc는 펼침만 접고 포커스를 [다운로드 예약]으로, 카드�
   await expect(card(page)).toBeVisible();
 });
 
-test('AC-F7-05 예약 행 [지금 다운로드] 뒤 곧바로 줄에 들고(예약 지움), 예약 시작 낭독은 한 번', async ({ app }) => {
+test('AC-F7-05 예약 행 [지금 다운로드] 뒤 곧바로 줄에 들고(예약 지움), 예약 시작 낭독은 실제로 받기 시작할 때 한 번', async ({ app }) => {
   const { page } = app;
   await app.open({ resolve: { [r.url]: r } });
   await loadCardByKeyboard(page);
@@ -129,6 +129,9 @@ test('AC-F7-05 예약 행 [지금 다운로드] 뒤 곧바로 줄에 들고(예�
   await expect(row(page)).not.toHaveAccessibleName(SCHEDULED_NAME);
   await expect(row(page)).not.toContainText(SCHEDULED_TEXT);
   await expect(row(page).getByText(t('job.queuedNext'))).toBeVisible();
+  // 대기로 남은 동안은 "시작했어요"를 읽지 않는다(F7-M3 리뷰 D2): 슬롯이 나서 받기를 시작할 때 읽는다
+  await expect(page.locator('[aria-live="polite"]')).not.toContainText(t('a11y.schedule.started'));
+  await app.ctl((c) => c.progress(1, 1_000_000, 10_000_000), null);
   await expect(page.locator('[aria-live="polite"]')).toContainText(t('a11y.schedule.started'));
 });
 

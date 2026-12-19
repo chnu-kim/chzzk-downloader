@@ -210,6 +210,26 @@ describe('카드 인라인 예약 펼침(DC-F7.11)', () => {
     await waitFor(() => expect(document.querySelector('.card')).toBeNull());
   });
 
+  it('F7-M3 리뷰 D1: 등록 실패 뒤 [다시 시도]는 다시 등록하는 순간의 다음 발생 시각을 쓴다', async () => {
+    vi.mocked(api.enqueue).mockRejectedValueOnce({ code: 'network', message: 'network', stage: null, resumable: false, payload: null });
+    const user = await openCard();
+    await expand(user);
+    await user.click(confirmBtn());
+    await waitFor(() => expect(api.enqueue).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.enqueue).mock.calls[0][0]).toMatchObject({ scheduledAt: nextOccurrence(15, 0, NOW) });
+    const retry = await screen.findByRole('button', { name: t('action.retry') });
+    // 실패 뒤 같은 입력으로 다시 검사한다: 검사가 끝나 [받기]가 풀린 뒤 누른다
+    await ready();
+    // 15:30에 [다시 시도]: 오늘 15:00은 지났으니 내일 15:00이다
+    const LATER = NOW + 70 * 60_000;
+    vi.setSystemTime(LATER);
+    await user.click(retry);
+    await waitFor(() => expect(api.enqueue).toHaveBeenCalledTimes(2));
+    const at = vi.mocked(api.enqueue).mock.calls[1][0].scheduledAt as number;
+    expect(at).toBe(nextOccurrence(15, 0, LATER));
+    expect(at * 1000).toBeGreaterThan(LATER);
+  });
+
   it('고른 시각이 다음 날이면 실제 시작 예정을 한 줄로 보인다(C-f7-15)', async () => {
     const user = await openCard();
     await expand(user);
@@ -283,6 +303,23 @@ describe('f5 묻기 연동(DC-F7.13, AC-F7-11 등록 때 1회)', () => {
     expect(api.pickFolder).toHaveBeenCalledOnce();
     expect(vi.mocked(api.pickFolder).mock.calls[0][1]).toBe(t('pickFolder.askTitle'));
     expect(vi.mocked(api.enqueue).mock.calls[0][0]).toMatchObject({ folder: ASK, scheduledAt: nextOccurrence(15, 0, NOW) });
+  });
+
+  it('F7-M3 리뷰 D1: 묻기 창에서 시각을 넘겨 고르면 등록 때의 "다음에 오는 그 시각"(내일)으로 등록한다', async () => {
+    // 14:20에 펼침(처음 값 15:00) → [예약] → 폴더 창을 15:30에야 고름. 누른 순간에 굳히면 30분 지난 오늘 15:00이 된다
+    const LATER = NOW + 70 * 60_000;
+    vi.mocked(api.pickFolder).mockImplementation(async () => {
+      vi.setSystemTime(LATER);
+      return ASK;
+    });
+    const user = await openCard();
+    await expand(user);
+    await user.click(confirmBtn());
+    await waitFor(() => expect(api.enqueue).toHaveBeenCalledTimes(1));
+    const at = vi.mocked(api.enqueue).mock.calls[0][0].scheduledAt as number;
+    expect(at).toBe(nextOccurrence(15, 0, LATER));
+    expect(at * 1000).toBeGreaterThan(LATER);
+    expect(at).not.toBe(nextOccurrence(15, 0, NOW));
   });
 
   it('묻기 창을 취소하면 등록 0, 펼침은 그대로이고 포커스는 [예약]으로', async () => {

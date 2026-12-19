@@ -169,10 +169,11 @@
   /** 펼침의 [예약](예약 흐름의 묻기 뒤 포커스가 돌아온다) */
   let scheduleConfirmEl: HTMLButtonElement | null = $state(null);
   /**
-   * 지금 진행 중인 등록의 예약 시각(UTC 초). [예약]이 묻기·D7을 거쳐 등록까지 들고 간다. [받기]·Mod+Enter는 늘 null이다
-   * (펼친 동안에도 즉시 받기, M-6·M-8)
+   * 지금 진행 중인 등록의 예약(고른 현지 시·분). [예약]이 묻기·D7·[다시 시도]를 거쳐 등록까지 들고 간다. [받기]·Mod+Enter는 늘 null이다
+   * (펼친 동안에도 즉시 받기, M-6·M-8). UTC 시각은 누를 때가 아니라 등록하는 순간(`submit`)에 "다음에 오는 그 시각"으로 정한다:
+   * 묻기 창·덮어쓰기 확인·[다시 시도]로 등록이 늦어져도 지난 시각으로 등록되지 않는다(F7-M3 리뷰 D1)
    */
-  let submitAt: number | null = null;
+  let submitAt: { hour: number; minute: number } | null = null;
   const SCHEDULE_PANEL_ID = 'card-schedule';
 
   function wantsOverwrite(c: OutputCheck | null, ch: CardChoices): boolean {
@@ -340,7 +341,7 @@
 
   /** [예약]: 고른 시각의 다음 발생으로 등록한다. f5 묻기가 켜져 있으면 [받기]와 같은 묻기 흐름(멈춤 규칙 포함)을 거친다(DC-F7.13) */
   function confirmSchedule(byKey = false) {
-    download(byKey, nextOccurrence(scheduleHour, scheduleMinute, Date.now()));
+    download(byKey, { hour: scheduleHour, minute: scheduleMinute });
   }
 
   /** 소유권으로 막힌 카드: 생방송 안내("받기를 누르면 녹화가 시작돼요")가 막힘 안내와 반대 말을 하지 않게 그리지 않는다 */
@@ -449,7 +450,7 @@
    * 덮어쓰기면 확인을 먼저 묻고 아니면 곧바로 등록한다
    */
   /** `byKey`: 키보드로 눌렀다(Mod+Enter, 단추에서 Enter·Space). 묻기 뒤 돌아온 포커스의 링을 보일지 정한다 */
-  function download(byKey = false, at: number | null = null) {
+  function download(byKey = false, at: { hour: number; minute: number } | null = null) {
     if (!quality || asking) return;
     submitAt = at;
     // 구간은 적용할 때 검증됐다(`applied`). 편집 화면이 열려 있는 동안은 Mod+Enter가 그쪽 [구간 적용하기]다
@@ -576,7 +577,8 @@
     enqueueError = null;
     const sent = settings.cookiesEnabled;
     try {
-      const at = submitAt;
+      const pick = submitAt;
+      const at = pick ? nextOccurrence(pick.hour, pick.minute, Date.now()) : null;
       await api.enqueue({ ...buildEnqueueRequest(view, quality, f, c, ch, range), ...(at != null ? { scheduledAt: at } : {}) });
       announcer.say(t('card.added'));
       void settings.refresh(); // 최근 VOD·마지막 화질이 바뀌었다
@@ -605,7 +607,7 @@
     else if (a === 'retry') {
       if (enqueueError) {
         enqueueError = null;
-        // 실패한 등록이 예약이었으면 같은 시각으로 다시 한다
+        // 실패한 등록이 예약이었으면 같은 시·분으로 다시 한다(다음 발생 시각은 다시 등록하는 순간에 정한다)
         download(false, submitAt);
       } else {
         checkError = null;

@@ -490,6 +490,29 @@ export const EXTRA_SCENES: VScene[] = [
     (p) => p.getByText(t('delegated.title'), { exact: true }),
     { ...SIGNED_IN, delegatedChannels: [{ channelId: DELEGATED_ID, channelName: '맡긴 채널' }] },
   ),
+  // ── M19a 리뷰 D1·D4: 편집자 목록을 처음 읽는 중 [초대 주소 만들기]는 바쁨(aria-busy, DC-13 ① 예외)이다. 놓으면 바쁨이 풀린다(a11y/busy-stuck) ──
+  {
+    ...editorsScene('x-settings-editors-loading', '설정 편집자(목록 처음 읽는 중)', () => ({}), (p) => p.getByRole('button', { name: t('editors.invite.make') }).and(p.locator('[aria-busy="true"]'))),
+    hook: { hold: ['editors_list'] },
+    release: ['editors_list'],
+  },
+  // ── M19a 리뷰 D4: 행 밖 blur 검증(DC-76 76-4) — 읽을 수 없는 규칙을 넣고 키보드로 행 밖으로 나가면 [저장] 없이 행 안 오류가 뜬다 ──
+  {
+    id: '설정 파일 이름 규칙(행 밖으로 나가 blur 검증 오류)',
+    slug: 'settings-template-blur-error',
+    ref: 'DC-76',
+    scenario: () => ({}),
+    drive: async (app) => {
+      await openSettings(app);
+      await typeTemplate(app, '{foo}');
+      // Tab으로 행 안 단추를 지나 행 밖 다음 컨트롤까지 간다(입력칸 → [저장] → [기본값으로] → 행 밖)
+      for (let i = 0; i < 6; i++) {
+        await app.page.keyboard.press('Tab');
+        if (await app.page.evaluate(() => !document.activeElement?.closest('[data-template-row]'))) break;
+      }
+    },
+    ready: (p) => p.locator('[data-template-row] [role="alert"]'),
+  },
   // ── UI 개편 M3(DC-35 T35.8): 소유권 확인 못 함 카드([다시 시도])·편집자 목록 실패(목록 자리 danger + [다시 시도]) ──
   cardScene('x-card-own-unknown', '카드(소유권 확인 못 함)', 'DF-09', OWN_UNKNOWN),
   // ── UI 개편 M7(DC-41 T41.9·DC-39 T39.5): 이름 칸 두 상태·저장될 이름 + 이유 둘, 막힌 빠른 다시보기의 꺼진 구간 줄 ──

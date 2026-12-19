@@ -543,7 +543,7 @@ type SettingsRowProps = {
 
 **쌓은 행**(`<SettingsRow class="row-stack">`, app.md 구현 중 변경 97): 컨트롤이 긴 값을 치는 입력칸이면 컨트롤을 `flex: 1 1 100%`로 라벨·도움말 아래 전체 폭에 놓고 버튼은 그 아래로 줄바꿈한다. 입력칸은 TextField 하나가 테두리를 갖고 감싸는 칸에 전역 `.field` 클래스를 쓰지 않는다(겹 테두리). 지금 쓰는 곳은 파일 이름 규칙 행뿐이다.
 
-**입력칸 줄**(`.field-line` > `.field-line-input` + `.field-line-actions`, UI 개편 DC-76 76-2, ADR-0096): 쌓은 행의 컨트롤 칸 안에서 입력칸이 남는 폭(기준 본문 글자 × 15, `min-width: 0`)을 채우고 단추 묶음(sm)은 같은 줄 끝에 선다. sm 단추(`--control-h-sm`) ≤ 입력칸(`--control-h`)이라 단추 유무에 따른 줄 높이 차가 없고 단추 윗변 − 칸 윗변 ≤ 4px다. 폭이 모자라면 묶음이 다음 줄 시작선(칸 왼쪽 변 ±1px)으로 감기고, 좁은 레이아웃(폭 < 600·아주 크게, `layout.css` 두 블록)에서는 늘 다음 줄이다. 불러오는 동안은 기본값인지 몰라 자리 표시가 단추 줄을 잡지 않는다: 좁은 레이아웃에서 기본값이 아닌 규칙을 불러와 한 줄 느는 것은 하네스 `layout/load-shift`의 명시 예외다(`LOAD_SHIFT_EXEMPT`). 하네스 `settings/template-line`이 본다.
+**입력칸 줄**(`.field-line` > `.field-line-input` + `.field-line-actions`, UI 개편 DC-76 76-2, ADR-0096): 쌓은 행의 컨트롤 칸 안에서 입력칸이 남는 폭(기준 본문 글자 × 15, `min-width: 0`)을 채우고 단추 묶음(sm)은 같은 줄 끝에 선다. sm 단추(`--control-h-sm`) ≤ 입력칸(`--control-h`)이라 단추 유무에 따른 줄 높이 차가 없고 단추 윗변 − 칸 윗변 ≤ 4px다. 폭이 모자라면 묶음이 다음 줄 시작선(칸 왼쪽 변 ±1px)으로 감기고, 좁은 레이아웃(폭 < 600·아주 크게, `layout.css` 두 블록)에서는 늘 다음 줄이다. 불러오는 동안은 기본값인지 몰라 자리 표시가 단추 줄을 잡지 않는다: 좁은 레이아웃에서 기본값이 아닌 규칙을 불러와 한 줄 느는 것은 하네스 `layout/load-shift`의 명시 예외다(`app/e2e-verify/rules.ts`의 load-shift 예외 목록). 하네스 `settings/template-line`이 본다.
 
 **두 단 위계**(UI 개편 DC-78 ②, ADR-0096): 설정 그룹 안 머리 행은 `class="row row-head"`(라벨 `--weight-strong`), 그 아래 묶인 행들은 `<div class="row-list" role="list" aria-labelledby="<머리 라벨 id>">` 안의 `role="listitem"` 행(라벨 `--weight-regular`)이다. 그룹 바로 아래 펼침 행(`.disclosure-row`) 머리 라벨도 첫 단이다. 들여쓰지 않는다. 목록 안 행 사이 구분선은 `.surface-group > .row-list > .row`가 긋는다. 하네스 `settings/tier`가 본다.
 

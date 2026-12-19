@@ -1670,6 +1670,11 @@
   height: var(--leading-body);
   border-radius: var(--radius-badge);
 }
+/* 설정 행 도움말 자리의 막대는 그 도움말(caption) 한 줄 높이다: 본문 줄 높이면 글자 크게·아주 크게에서 불러온 뒤 행이 2·4px 줄어
+   아래 행이 모두 올라갔다(M19a 리뷰 D1 장면 x-settings-editors-loading의 layout/load-shift) */
+.row-help > .skeleton-line {
+  height: var(--leading-caption);
+}
 .skeleton-title {
   height: var(--leading-title);
   border-radius: var(--radius-badge);

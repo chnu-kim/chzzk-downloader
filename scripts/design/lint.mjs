@@ -398,7 +398,8 @@ const STATE_SELECTOR_RE = /:(?:active|hover|focus|focus-visible|checked|disabled
 const HOVER_RE = /:hover(?![\w-])/;
 const FOCUS_RE = /:focus(?:-visible)?(?![\w-])/;
 const CONTROL_RE = /\.(?:btn|field|select|row)(?!\w)/;
-const CONTROL_EXEMPT_RE = /icon|bar|knob|switch|progress|fill|track|spinner/i;
+// skeleton: 불러오는 동안의 장식 막대(컨트롤 아님). 높이가 곧 자리라 height를 쓴다(DC-24-2). `.row-help > .skeleton-line`처럼 행 안 막대가 `.row` 앞붙이에 걸리지 않게(M19a 리뷰 D1)
+const CONTROL_EXEMPT_RE = /icon|bar|knob|switch|progress|fill|track|spinner|skeleton/i;
 
 /**
  * CSS 한 덩어리를 검사한다. `startLine`은 `.svelte` `<style>` 안쪽 시작 줄.

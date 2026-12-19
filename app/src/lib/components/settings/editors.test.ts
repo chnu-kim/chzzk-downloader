@@ -588,11 +588,15 @@ describe('계정 절 위계·목록·초대 주소(DC-78)', () => {
     vi.mocked(api.editorsList).mockImplementation(() => new Promise((res) => (answer = res)));
     render(AccountSection);
     const user = userEvent.setup();
-    expect(makeButton()).toHaveAttribute('aria-disabled', 'true');
+    // 불러오는 중은 이유 문장 없는 막힘이 아니라 바쁨이다(DC-13 ① 예외, M19a 리뷰 D1): aria-busy가 있고,
+    // aria-disabled만 홀로 있지 않으며, 막힘 이유를 찾을 aria-describedby도 빈 도움말을 가리키지 않는다
+    expect(makeButton()).toHaveAttribute('aria-busy', 'true');
+    expect(makeButton().getAttribute('aria-describedby') ?? '').toBe('');
     await user.click(makeButton());
     expect(api.editorsInvite).not.toHaveBeenCalled();
     answer(list());
-    await waitFor(() => expect(makeButton()).not.toHaveAttribute('aria-disabled'));
+    await waitFor(() => expect(makeButton()).not.toHaveAttribute('aria-busy'));
+    expect(makeButton()).not.toHaveAttribute('aria-disabled');
     let made: (v: { url: string; expiresAt: number }) => void = () => {};
     vi.mocked(api.editorsInvite).mockImplementation(() => new Promise((res) => (made = res)));
     await user.click(makeButton());

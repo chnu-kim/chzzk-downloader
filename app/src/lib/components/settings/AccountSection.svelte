@@ -51,9 +51,10 @@
   const dto = $derived(editors.dto);
   const offline = $derived(status?.offline != null);
   const full = $derived(dto != null && dto.editors.length >= dto.editorsMax);
-  // 목록을 처음 읽는 중에도 막는다(DF-X16: 불러오는 중 [초대 주소 만들기]가 켜져 있었다)
+  // 목록을 처음 읽는 중에는 바쁨(`aria-busy`)으로 누름을 막는다(DF-X16: 불러오는 중 [초대 주소 만들기]가 켜져 있었다).
+  // 이유 문장이 없는 막힘(`aria-disabled`)으로 두지 않는다: DC-13 ①의 불러오는 중 예외는 바쁨이다(M19a 리뷰 D1)
   const listLoading = $derived(dto == null && editors.load === 'loading');
-  const blocked = $derived(offline || full || listLoading);
+  const blocked = $derived(offline || full);
   // 목록 읽기 실패(DC-35, DF-43): 목록 자리의 오류 Notice + [다시 시도]. 다시 읽는 동안에도 Notice는 남고 단추가 바쁨이다
   let retrying = $state(false);
   const loadFailed = $derived(dto == null && (editors.load === 'failed' || retrying));
@@ -260,7 +261,7 @@
           variant="secondary"
           size="sm"
           bind:el={makeBtn}
-          loading={editors.inviting}
+          loading={editors.inviting || listLoading}
           aria-disabled={blocked ? 'true' : undefined}
           aria-describedby={help ? edHelpId : undefined}
           onclick={() => void editors.createInvite()}

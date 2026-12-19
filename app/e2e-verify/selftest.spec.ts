@@ -377,6 +377,21 @@ test('잘림: 포커스할 수 있는 읽기 전용 칸은 caret을 끝으로 �
   expect(await page.locator('.good-reach').evaluate((e: HTMLInputElement) => e.scrollLeft)).toBe(0);
 });
 
+test('잘림: 입력 요소가 아닌 읽기 전용 글 칸(role=textbox)이 감기지 않아 값이 잘리거나 새면 잡고, 감긴 쌍둥이는 잡지 않는다(DC-78 ③ (다)·DF-59)', async ({ page }) => {
+  const long = 'https://example.invalid/invite/cdi_'.padEnd(120, 'x');
+  const box = 'width:120px;border:1px solid #888;padding:4px';
+  const r = await run2(page, `
+    <div role="textbox" aria-readonly="true" tabindex="0" class="bad-nowrap" style="${box};white-space:nowrap;overflow:hidden">${long}</div>
+    <div role="textbox" aria-readonly="true" tabindex="0" class="bad-spill" style="${box};white-space:nowrap">${long}</div>
+    <div role="textbox" aria-readonly="true" tabindex="0" class="good-wrap" style="${box};overflow-wrap:anywhere">${long}</div>
+    <div role="textbox" aria-readonly="true" tabindex="0" class="good-scroll" style="${box};white-space:nowrap;overflow-x:auto">${long}</div>`);
+  expect(hit(r, 'clip', 'input-value', /bad-nowrap/)).toBe(true);
+  expect(hit(r, 'clip', 'input-value', /bad-spill/)).toBe(true);
+  expect(hit(r, 'clip', 'input-value', /good-wrap/)).toBe(false);
+  expect(hit(r, 'clip', 'input-value', /good-scroll/)).toBe(false);
+  expect(r.examined.clip).toBeGreaterThanOrEqual(4);
+});
+
 test('글자 여백: 테두리 있는 단추의 글자가 변에 닿으면 잡고, 안쪽 여백이 있는 쌍둥이는 잡지 않는다', async ({ page }) => {
   const r = await run2(page, `
     <button class="bad" style="border:1px solid #000;padding:0;font-size:20px;line-height:1;background:#fff">값을 찾는 방법</button>

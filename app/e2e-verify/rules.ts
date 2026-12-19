@@ -127,4 +127,8 @@ export const COOKIE_PROBE_SCENES = ['x-settings-cookie-saved-off', 'x-settings-c
  */
 export const LOAD_SHIFT_EXEMPT: { key: string; cond: RegExp; reason: string }[] = [
   { key: t('settings.fileNameTemplate'), cond: /^(w320-|text-xlarge)/, reason: 'DC-76 76-2: 좁은 레이아웃에서 불러온 규칙이 기본값이 아니면 단추 묶음 한 줄이 늘어난다' },
+  // M19a 리뷰 D1 장면(x-settings-editors-loading): 편집자 머리 행 도움말은 목록 결과(없음·있음·보낸 초대·상한)로 정해져 불러오는 동안
+  // 글을 알 수 없다(DC-24-2의 '도움말은 진짜 글자'가 닿지 않는 자리, Skeleton 한 줄). 폭 320에서는 그 글이 두 줄 이상으로 감겨 한 줄 늘어난다.
+  // 넓은 폭·글자 크게는 한 줄이라 예외가 아니다(막대 높이는 도움말 한 줄과 같다: design/ui.css .row-help > .skeleton-line)
+  { key: t('editors.title'), cond: /^(w320-|text-xlarge-w320)/, reason: 'M19a 리뷰 D1: 좁은 폭에서 목록 결과로 정해지는 편집자 도움말이 감겨 한 줄 늘어난다' },
 ];

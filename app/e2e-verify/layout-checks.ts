@@ -779,6 +779,18 @@ export function installHelpers2(): void {
       if (caretReaches(el as HTMLInputElement | HTMLTextAreaElement)) continue;
       out.findings.push({ check: 'clip', kind: 'input-value', sc: '1.4.10', selector: sel(el), name: name(el) || (el as HTMLInputElement).value.slice(0, 30), value: `값 폭 ${el.scrollWidth} > 칸 ${el.clientWidth}(말줄임 없음)` });
     }
+    // 입력 요소가 아닌 읽기 전용 글 칸(role=textbox + aria-readonly, 감긴 글로 보이는 초대 주소 등, DC-78 ③ (다)·DF-59):
+    // caret이 없으니 값 폭이 칸을 넘으면 잘리거나 칸 밖으로 샌다. 키보드로 가로 스크롤되는 칸(자신이 포커스 대상이고 overflow-x auto|scroll)만 닿는 값으로 본다
+    for (const el of document.querySelectorAll('[role="textbox"][aria-readonly="true"]:not(input):not(textarea)')) {
+      if (!shown(el) || behindModal(el)) continue;
+      n++;
+      const cs = getComputedStyle(el);
+      if (cs.textOverflow === 'ellipsis') continue;
+      if (el.scrollWidth <= el.clientWidth + 1) continue;
+      const scrollable = ['auto', 'scroll'].includes(cs.overflowX) && (el as HTMLElement).tabIndex >= 0 && !el.closest('[inert]');
+      if (scrollable) continue;
+      out.findings.push({ check: 'clip', kind: 'input-value', sc: '1.4.10', selector: sel(el), name: name(el) || (el.textContent ?? '').slice(0, 30), value: `값 폭 ${el.scrollWidth} > 칸 ${el.clientWidth}(감기지 않음, overflow-x ${cs.overflowX})` });
+    }
     // 말줄임으로 잘린 이유·상태 문장: 다른 요소가 aria-describedby로 잇는 글(막힌 이유 등)이거나 알림 줄(.notice·role=status|alert)인데
     // 말줄임이 실제로 걸려 끝을 읽을 수 없고, 전문을 볼 길(title)이 없다. 제목·파일 이름의 말줄임은 의도(foundations §3.5)라 보지 않는다
     const described = new Set<string>();

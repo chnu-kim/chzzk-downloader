@@ -29,7 +29,7 @@ const { settings } = await import('../../stores/settings.svelte');
 const { auth } = await import('../../stores/auth.svelte');
 const { update } = await import('../../stores/update.svelte');
 const { toasts } = await import('../../stores/toast.svelte');
-const { crash, crashBodyAuto } = await import('../../stores/crash.svelte');
+const { crash, crashBody, crashBodyAuto } = await import('../../stores/crash.svelte');
 const { buildCrashReport, buildAboutReport } = await import('../../report');
 const { aboutReportInput } = await import('../../aboutInput');
 const { whenText } = await import('../../when');
@@ -153,13 +153,14 @@ describe('B6 모양(DC-F1.4, M-1 톤 info)', () => {
   });
 
   // 리뷰 D1(구현 중 변경 171): 본문은 설정이 아니라 이 기록의 송신 사실과 맞아야 한다(C-f1-2 "보내지 않았다는/보냈다는 사실")
-  describe('본문 갈래 = 송신 사실(C-f1-2, 리뷰 D1)', () => {
-    const rows: [string, CrashNoticeDto['send'], boolean, boolean, 'auto' | 'local'][] = [
+  // E-13(개정 25 ②): 보냈고 자동 꺼짐이면 셋째 값 '보냈어요'. 미정·실패는 (가)·(나) 그대로
+  describe('본문 갈래 = 송신 사실(C-f1-2, 리뷰 D1, E-13)', () => {
+    const rows: [string, CrashNoticeDto['send'], boolean, boolean, 'auto' | 'local' | 'sent'][] = [
       // 설명, 송신 상태, autoEligible, 자동 켬, 본문
       ['자동 꺼짐·미정', 'pending', true, false, 'local'],
       ['자동 켬·자동 대기', 'pending', true, true, 'auto'],
       ['자동 켬·자동 재시도 대기', 'failed', true, true, 'auto'],
-      ['자동 꺼짐·이번 건만 보냄(D10)', 'sent', false, false, 'auto'],
+      ['자동 꺼짐·이번 건만 보냄(D10) 또는 보낸 뒤 스위치를 끔', 'sent', false, false, 'sent'],
       ['자동 켬·보냄', 'sent', false, true, 'auto'],
       ['안 보냄 고른 뒤 자동을 켬', 'declined', false, true, 'local'],
       ['자동 켬·실패 상한을 넘음', 'failed', false, true, 'local'],
@@ -167,11 +168,15 @@ describe('B6 모양(DC-F1.4, M-1 톤 info)', () => {
       ['자동 꺼짐·건별 실패', 'failed', false, false, 'local'],
     ];
     it.each(rows)('%s → %s', (_name, send, autoEligible, auto, want) => {
-      expect(crashBodyAuto({ send, autoEligible }, auto)).toBe(want === 'auto');
+      expect(crashBody({ send, autoEligible }, auto)).toBe(want);
+      // (나) 판정 함수는 송신 사실 그대로(보냄 = 참), 셋째 값은 그 위에서 가른다
+      expect(crashBodyAuto({ send, autoEligible }, auto)).toBe(want !== 'local');
       settings.info = info({ crashReportAuto: auto, crashNotice: { ...PANIC, send, autoEligible } });
       const r = render(AppBanners);
       expect(screen.getByText(t(`crash.banner.body.${want}`))).toBeInTheDocument();
-      expect(screen.queryByText(t(`crash.banner.body.${want === 'auto' ? 'local' : 'auto'}`))).toBeNull();
+      for (const other of (['local', 'auto', 'sent'] as const).filter((k) => k !== want)) {
+        expect(screen.queryByText(t(`crash.banner.body.${other}`))).toBeNull();
+      }
       r.unmount();
     });
   });
@@ -187,9 +192,12 @@ describe('B6 모양(DC-F1.4, M-1 톤 info)', () => {
   });
 
   it('낭독: 제목 + 본문, 동작 이름은 읽지 않는다', () => {
-    const s = bannerSpeech({ which: 'crash', updateVersion: '', updateStatus: null, updateFailure: null, updateFailedAction: '', updateRecheck: 0, resumableCount: 0, resumeLabel: '', offlineText: '', crashAuto: false });
-    expect(s).toEqual({ key: 'crash:false', text: `${t('crash.banner.title')}. ${t('crash.banner.body.local')}`, urgent: false });
+    const s = bannerSpeech({ which: 'crash', updateVersion: '', updateStatus: null, updateFailure: null, updateFailedAction: '', updateRecheck: 0, resumableCount: 0, resumeLabel: '', offlineText: '', crashBody: 'local' });
+    expect(s).toEqual({ key: 'crash:local', text: `${t('crash.banner.title')}. ${t('crash.banner.body.local')}`, urgent: false });
     expect(s?.text).not.toContain(t('action.copyReport'));
+    // E-13 낭독: '지난번에 앱이 갑자기 꺼졌어요. 이 기록을 관리자에게 보냈어요.'
+    const sent = bannerSpeech({ which: 'crash', updateVersion: '', updateStatus: null, updateFailure: null, updateFailedAction: '', updateRecheck: 0, resumableCount: 0, resumeLabel: '', offlineText: '', crashBody: 'sent' });
+    expect(sent?.text).toBe(`${t('crash.banner.title')}. ${t('crash.banner.body.sent')}`);
   });
 });
 

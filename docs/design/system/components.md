@@ -828,6 +828,19 @@ type ReportBlockProps = {
 
 Worker: 없다.
 
+### 2.36 Checkbox (`ui/Checkbox.svelte`, 확인란, ADR-0501)
+
+| prop | 타입 | 기본 | 비고 |
+|---|---|---|---|
+| `value` | boolean | — | `$bindable`. 켜짐 = 체크 |
+| `label` | string | — | 보이는 라벨 = 접근 이름 |
+
+- 네이티브 `input type=checkbox`를 `label.checkbox`가 감싼다(`for`·`id` 짝). 이름·Space·상태 낭독은 엔진 기본이고 줄 전체를 눌러도 바뀐다. 줄 높이 ≥ max(`--control-h`, `--hit-min`)(대상 크기 2.5.8, 누를 자리는 라벨 줄), 라벨과 `--gap-sibling`.
+- 모양은 CSS로 그린다(`appearance: none`): 라디오 동그라미와 같은 크기(`--radio-size`)·테두리(`--border-strong`)의 네모(`--radius-badge`), 켜짐 = `--accent-ink` 면 + `--surface` 체크 표시. forced: 테두리 CanvasText, 켜짐 면 Highlight + 체크 HighlightText. 엔진 기본 그림은 켜짐·꺼짐이 계산 스타일에 나타나지 않아 하네스 `state/same`이 구별을 잴 수 없고 `accent-color`는 웹뷰 하한 밖이다(foundations §11).
+- 쓰는 곳: 대화상자 안에서 [실행] 단추와 함께 정해지는 덧붙임 선택 하나(D10 '앞으로 자동으로 보내기', 기본 해제). 곧바로 저장되는 켜고 끄기는 `Switch`(§2.6)다. 진입 심사: 즉시 저장이 아닌 "고를 때 함께 정함"을 Switch로 그리면 [보내지 않기]를 골라도 켜진 것으로 읽힌다.
+
+Worker: 없다(`tokens.mjs WORKER_UI_DROP`, web.md와 같은 표기).
+
 ## 3. forced-colors · 대비 증가 · 움직임 줄이기 종합표
 
 `foundations.md §2.7`의 매핑을 컴포넌트별로 내린 것이다. 표에 없는 컴포넌트를 더하면 §2.7과 이 표에 행을 더한다(`R9`). 강제: `design-gallery`(`forcedColors: 'active'`·`prefers-contrast: more`·`reduce` 에뮬레이션 axe + 스냅).

@@ -459,9 +459,10 @@ test('DP2: ui/ 컴포넌트의 불리언 prop은 BOOLEAN_PROPS만', () => {
   assert.deepEqual(got(COMP, inline), []);
 });
 
-test('DP2: Switch의 value: boolean은 값 prop이라 걸리지 않는다', () => {
+test('DP2: Switch·Checkbox의 value: boolean은 값 prop이라 걸리지 않는다', () => {
   const body = svelte('<span></span>', "import type { NameProps } from './vocab';\nlet { value = $bindable(), checked }: { value: boolean; checked: boolean; label: string } = $props();");
   assert.deepEqual(got('app/src/lib/components/ui/Switch.svelte', body), ['DP2 checked']);
+  assert.deepEqual(got('app/src/lib/components/ui/Checkbox.svelte', body), ['DP2 checked']);
   assert.deepEqual(got(UI, body), ['DP2 checked', 'DP2 value']);
 });
 

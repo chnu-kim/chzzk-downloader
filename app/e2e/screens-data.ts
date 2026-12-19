@@ -709,7 +709,8 @@ export const SCREENS: Screen[] = [
     ready: (p) => p.locator('pre.report-block'),
     settle: settleAbout,
   },
-  // B6 비정상 종료 안내(f1 F1-M4, AC-F1-15: 하네스 banner-b6의 axe·one-line/wrap·target-size). 보내기 단추(C-f1-10)는 F2-M4가 더한다
+  // B6 비정상 종료 안내(f1 F1-M4, AC-F1-15: 하네스 banner-b6의 axe·one-line/wrap·target-size). 자동 보내기 꺼짐 + 미정 기록이라
+  // [관리자에게 보내기…](C-f1-10, F2-M4)가 붙은 모양(동작 둘 + ✕). 제목 한 줄은 넓은 창 한 줄 목록(ONE_LINE_WIDE, C-f1-1)이 본다
   {
     id: '비정상 종료 안내(B6)',
     slug: 'banner-b6',
@@ -865,6 +866,20 @@ export const SCREENS: Screen[] = [
       await open(app.page, t('action.overwriteAndDownload')).click();
     },
     ready: (p) => p.getByRole('alertdialog', { name: t('dialog.overwrite.title') }),
+    dialog: true,
+  },
+  // D10 크래시 보고 동의 이번 건 판(f2 F2-M4, AC-F2-17·19: 하네스 dialog/*·axe·overflow/fixed-y). B6 [관리자에게 보내기…]로 연다
+  {
+    id: 'D10 크래시 보고 동의',
+    slug: 'dialog-d10',
+    scenario: (_env, now) => ({
+      auth: SIGNED_IN,
+      info: { crashNotice: { crash: { exit: 'panic', panickedAt: now - 3600, location: 'crates/shell/src/app.rs:42' }, acknowledged: false, send: 'pending', autoEligible: true } },
+    }),
+    drive: async (app) => {
+      await open(app.page, t('crash.review')).click();
+    },
+    ready: (p) => p.getByRole('alertdialog', { name: t('crash.consent.title') }),
     dialog: true,
   },
 ];

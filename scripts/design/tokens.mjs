@@ -487,6 +487,8 @@ export const WORKER_UI_DROP = [
   'kbd-hint', 'btn-label',
   // M3(DC-16·DC-35): Notice 동작 뒤 결과 자리·상태 아이콘·복사 라벨 전환. Worker 페이지에는 동작 단추가 있는 Notice·복사 단추가 없다
   'notice-action-status', 'status-icon', 'label-swap',
+  // F2-M4(ADR-0501): 앱 확인란(D10 "앞으로 자동으로 보내기"). Worker 페이지에는 폼이 없다
+  'checkbox',
 ];
 
 /** Worker 사이트 CSS 크기 상한(바이트, 렌더 차단 리소스). 늘리려면 이유를 커밋에 적는다 */

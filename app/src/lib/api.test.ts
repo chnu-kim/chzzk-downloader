@@ -55,7 +55,7 @@ describe('api.ts', () => {
   });
 
   it('command 목록을 읽었다', () => {
-    expect(COMMANDS).toHaveLength(57);
+    expect(COMMANDS).toHaveLength(58);
   });
 
   // Channel은 생성 때 IPC 내부를 쓰므로 mockIPC 뒤(호출 안)에서 만든다.
@@ -67,6 +67,7 @@ describe('api.ts', () => {
     [() => api.setLocalOffset(-300), 'set_local_offset', { minutes: -300 }],
     [() => api.resolveCrashReport({ kind: 'off' }), 'resolve_crash_report', { decision: { kind: 'off' } }],
     [() => api.acknowledgeCrash(), 'acknowledge_crash', {}],
+    [() => api.crashReportPreview(), 'crash_report_preview', {}],
     [() => api.afterActionState(), 'after_action_state', {}],
     [() => api.setAfterAction('shutDown'), 'set_after_action', { choice: 'shutDown' }],
     [() => api.extendCountdown(), 'extend_countdown', {}],

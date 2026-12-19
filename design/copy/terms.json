@@ -675,6 +675,18 @@
       ]
     },
     {
+      "concept": "크래시 보고로 보내는 본문(펼침 제목)",
+      "use": [
+        "보낼 내용",
+        "보내는 내용"
+      ],
+      "avoid": [
+        "페이로드",
+        "보고서",
+        "JSON"
+      ]
+    },
+    {
       "concept": "기기",
       "use": [
         "기기"
@@ -848,6 +860,9 @@
     "운영자": "운영자",
     "개발자(문의 대상으로)": null,
     "어드민": "어드민",
+    "페이로드": "페이로드",
+    "보고서": "보고서",
+    "JSON": "JSON",
     "디바이스": "디바이스",
     "단말": "단말",
     "직역": null,
@@ -1123,6 +1138,16 @@
       "key": "invite.confirm.title",
       "word": "?",
       "reason": "초대 확인 페이지의 제목이 앱 dialog.*.title과 같은 위치다(확인 한 번, delegation.md §5.2 (나), content.md §15.3)"
+    },
+    {
+      "key": "crash.consent.title",
+      "word": "?",
+      "reason": "D10 크래시 보고 동의 대화상자(이번 건 판)의 제목이다. 키는 문구표 C-f2-1이 crash.* 묶음으로 정했다(content.md §5.3 D10 행, UI 개편 F2-M4)"
+    },
+    {
+      "key": "crash.consent.titleAuto",
+      "word": "?",
+      "reason": "D10 크래시 보고 동의 대화상자(자동 보내기 판)의 제목이다. 키는 문구표 C-f2-1이 crash.* 묶음으로 정했다(content.md §5.3 D10 행, UI 개편 F2-M4)"
     },
     {
       "key": "range.chip",

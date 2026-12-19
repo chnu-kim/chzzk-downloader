@@ -49,8 +49,10 @@ test('복사할 내용: 펼침 → 복사 → 홈 왕복 → 새로고침 → �
   await expect(details(page)).not.toHaveAttribute('open');
   await expect(block(page)).toHaveCount(0);
 
-  // 키보드: [복사] 다음 Tab 정지점이 펼침 요약이고 Enter로 펼친다
+  // 키보드: [복사] 다음 Tab 정지점은 f2 자동 보내기 스위치(펼침 위, 사양 보충 S-5), 그다음이 펼침 요약이고 Enter로 펼친다
   await page.getByRole('button', { name: t('action.copyReport') }).focus();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('switch', { name: t('settings.crashReportAuto') })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(summary(page)).toBeFocused();
   // 설정을 연 뒤 파일 이름 규칙 칸이 미리 보기를 한 번 부른다(지연 호출). 그 호출이 끝난 뒤부터 센다

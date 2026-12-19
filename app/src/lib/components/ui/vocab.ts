@@ -33,7 +33,7 @@ export const KIND = ['vod', 'clip', 'rewind', 'live', 'adult'] as const;
 export const PROGRESS_STATE = ['active', 'paused', 'failed'] as const;
 // 배너 자리 모양(UI 개편 DC-25 ③): 톤-동작 수(link = 도움말 링크 하나)-✕ 유무. AppBanners가 실제로 쓰는 모양만(`bannerShape`, lib/banners.ts).
 // 갤러리 견본이 값마다 하나씩 있다(design-gallery)
-export const BANNER_SHAPE = ['danger-2-close', 'danger-1-close', 'warning-1-close', 'warning-1-noclose', 'warning-link-close', 'info-1-close', 'info-1-noclose'] as const;
+export const BANNER_SHAPE = ['danger-2-close', 'danger-1-close', 'warning-1-close', 'warning-1-noclose', 'warning-link-close', 'info-2-close', 'info-1-close', 'info-1-noclose'] as const;
 export type BannerShape = (typeof BANNER_SHAPE)[number];
 
 /** ui/ 컴포넌트가 가질 수 있는 불리언 prop 전부(DP2). HTML·ARIA 상태와 같은 뜻만 */

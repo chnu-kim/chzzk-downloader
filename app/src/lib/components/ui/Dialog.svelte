@@ -204,8 +204,9 @@
       if (!e.repeat) onclose();
       return;
     }
-    // 포커스가 버튼이 아닐 때 Enter는 아무것도 하지 않는다(버튼 위 Enter는 네이티브 클릭)
-    if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) {
+    // 포커스가 버튼이 아닐 때 Enter는 아무것도 하지 않는다(버튼 위 Enter는 네이티브 클릭). 펼침 요약(summary)도 Enter가 자기를
+    // 여닫는 네이티브 동작이라 막지 않는다(D10 '보낼 내용' 펼침, app.md 구현 중 변경 503). 어느 쪽도 primary를 실행하지 않는다
+    if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLElement && e.target.tagName === 'SUMMARY')) {
       e.preventDefault();
       return;
     }

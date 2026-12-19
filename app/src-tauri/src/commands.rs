@@ -86,6 +86,16 @@ pub async fn acknowledge_crash<R: Runtime>(app: AppHandle<R>) -> Res<()> {
     sender.acknowledge()
 }
 
+/// D10 '보낼 내용' 펼침·설정 › 정보 자동 판 미리 보기(f2 DC-F2.12, M-4): 지금 기록을 보낸다면 보낼 본문(JSON 한 줄,
+/// 보내는 바이트와 같다). 크래시 감지를 하지 않는 실행·기록 없음·켬 표지가 꺼진 OS·보낼 수 없는 환경이면 null(펼침을 그리지 않는다).
+/// 읽기만 하고 로그인 gate 뒤다(D10·스위치는 로그인한 화면에만 있다)
+#[tauri::command]
+pub async fn crash_report_preview<R: Runtime>(app: AppHandle<R>) -> Res<Option<String>> {
+    Ok(app
+        .try_state::<crate::CrashReports>()
+        .and_then(|c| c.0.preview()))
+}
+
 /// 프런트의 현지 오프셋(분, 현지 − UTC). 시간대별 속도 제한 판정에 쓴다(f7 DC-F7.10). 로그인 없이 부른다(`OPEN_COMMANDS`)
 #[tauri::command]
 pub async fn set_local_offset(state: State<'_, App>, minutes: i32) -> Res<()> {

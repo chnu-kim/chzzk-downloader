@@ -5,7 +5,7 @@ import { listTabStops, walkFocus } from './focus-walk';
 import { forcedStateChecks } from './forced-states';
 import { installHelpers, type Finding, type StaticResult } from './page-checks';
 import { clampFree, installHelpers2, loadShift, shiftSlot, slotSnap, type SettingsShape, type Static2Result } from './layout-checks';
-import { CLAMP_FREE, DUP_VISIBLE, ONE_LINE, TARGETS } from './rules';
+import { CLAMP_FREE, DUP_VISIBLE, ONE_LINE, oneLineFor, TARGETS } from './rules';
 import { cookieProbe, countSwitches, emptyKind, progressStripes, restoreScroll, saveScroll, titleMenu } from './pixel-checks';
 import { judgeTimedVisible } from './flows';
 
@@ -73,6 +73,20 @@ test('한 줄: 좁은 퍼센트 칸의 감김과 버튼 라벨 넘침을 잡고,
   expect(has(r.findings, 'one-line', 'wrap', /bad-pct/)).toBe(true);
   expect(has(r.findings, 'one-line', 'spill', /bad-btn/)).toBe(true);
   expect(r.findings.some((f) => /good-/.test(f.selector) && f.check === 'one-line')).toBe(false);
+});
+
+// B6 제목 한 줄(C-f1-1, UI 개편 F2-M4): 창 폭 720 이상에서만 대상이다(320에서는 감겨도 된다)
+test('한 줄(넓은 창): 감긴 B6 제목을 720에서 잡고, 한 줄 쌍둥이와 320 목록은 잡지 않는다', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 520 });
+  const html = `<div data-banner-kind="crash"><div class="notice notice-banner"><div class="notice-text"><p class="notice-title bad-title" style="width:120px;margin:0">지난번에 앱이 갑자기 꺼졌어요</p></div></div></div>
+    <div data-banner-kind="crash"><div class="notice notice-banner"><div class="notice-text"><p class="notice-title good-title" style="margin:0">지난번에 앱이 갑자기 꺼졌어요</p></div></div></div>`;
+  await page.setContent(`<!doctype html><html><head><style>body{margin:0;font:16px/20px sans-serif}</style></head><body>${html}</body></html>`);
+  await page.evaluate(installHelpers);
+  const wide: StaticResult = await page.evaluate(([oneLine, targets]) => window.__vf.staticChecks({ oneLine, targets }), [oneLineFor(720), TARGETS] as const);
+  expect(has(wide.findings, 'one-line', 'wrap', /bad-title/)).toBe(true);
+  expect(has(wide.findings, 'one-line', 'wrap', /good-title/)).toBe(false);
+  const narrow: StaticResult = await page.evaluate(([oneLine, targets]) => window.__vf.staticChecks({ oneLine, targets }), [oneLineFor(320), TARGETS] as const);
+  expect(narrow.findings.some((f) => /title/.test(f.selector) && f.check === 'one-line')).toBe(false);
 });
 
 test('한 줄: 단추 안 말줄임 상자가 글 전체를 품으면 넘침이 아니고, 말줄임 없는 안쪽 상자는 넘침으로 잡는다(계정 단추, UI 개편 M5)', async ({ page }) => {

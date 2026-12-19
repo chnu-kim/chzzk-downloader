@@ -80,6 +80,9 @@ export const resolveCrashReport = (decision: CrashReportDecision) =>
   call<CrashReportResolved>('resolve_crash_report', { decision });
 /** B6 [×](f1 DC-F1.5): 크래시 기록의 확인 표시를 쓴다. 재시작해도 B6가 다시 보이지 않는다 */
 export const acknowledgeCrash = () => call<null>('acknowledge_crash');
+
+/** D10 '보낼 내용' 펼침·설정 자동 판 미리 보기(f2 DC-F2.12): 보낼 본문(JSON 한 줄, 보내는 바이트와 같음). 기록이 없으면 null */
+export const crashReportPreview = () => call<string | null>('crash_report_preview');
 /** 모두 받은 뒤 동작 상태(f6 F6-M3, [사양 보충 S-6]). 선택은 저장하지 않는다(DC-F6.3) */
 export const afterActionState = () => call<AfterActionDto>('after_action_state');
 /** 목록 머리 Select 값 바꾸기. 고를 수 없는 항목·카운트다운 중이면 invalidInput */

@@ -54,6 +54,7 @@
     "set_local_offset",
     "resolve_crash_report",
     "acknowledge_crash",
+    "crash_report_preview",
     "after_action_state",
     "set_after_action",
     "extend_countdown",

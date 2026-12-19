@@ -216,7 +216,7 @@
       resumableCount: jobs.resumableCount,
       resumeLabel: label,
       offlineText,
-      crashAuto: crash.bodyAuto,
+      crashBody: crash.body,
     }),
   );
   let spokenKey: string | null = null;
@@ -248,7 +248,7 @@
   role={capLabel ? 'region' : undefined}
   aria-labelledby={capLabel || undefined}
   use:focusKeeper
-  data-banner-slot data-banner-kind={which} data-banner-shape={bannerShape(which, update.failure, update.busy || update.pending || retrying, which === 'update' && updateMode === 'failed')}>
+  data-banner-slot data-banner-kind={which} data-banner-shape={bannerShape(which, update.failure, update.busy || update.pending || retrying, which === 'update' && updateMode === 'failed', crash.canReview)}>
 {#if which === 'update' || which === 'updateFailed'}
   <!-- B4 새 버전·진행·실패는 같은 노드다: 누른 버튼의 포커스와 라이브 영역이 끊기지 않게(worker.md 77 (가), app.md 129, DC-65 R65-5) -->
   <UpdateBanner
@@ -300,15 +300,19 @@
     {t('banner.resumable', { n: jobs.resumableCount })}
   </Notice>
 {:else if which === 'crash'}
-  <!-- B6 비정상 종료 안내(f1, 톤 info). 이어받기 단추 없음(DC-F1.9). [×] = 확인(재시작해도 다시 안 보임, AF-04) -->
+  <!-- B6 비정상 종료 안내(f1, 톤 info). 이어받기 단추 없음(DC-F1.9). [×] = 확인(재시작해도 다시 안 보임, AF-04).
+       동작 순서 = [문제 보고용 정보 복사] → [관리자에게 보내기…](f2 조건일 때만, D10을 연다) → [×](F1 (1) Tab 순서) -->
   <Notice
     variant="banner"
     tone="info"
     title={t('crash.banner.title')}
-    actions={[{ id: 'copyCrash', label: t('action.copyReport'), copied: crashCopied.on, onclick: () => void copyCrash() }]}
+    actions={[
+      { id: 'copyCrash', label: t('action.copyReport'), copied: crashCopied.on, onclick: () => void copyCrash() },
+      ...(crash.canReview ? [{ id: 'reviewCrash', label: t('crash.review'), onclick: () => crash.openConsent('once') }] : []),
+    ]}
     onclose={() => void crash.acknowledge()}
   >
-    {crashBodyText(crash.bodyAuto)}
+    {crashBodyText(crash.body)}
   </Notice>
 {/if}
 </div>

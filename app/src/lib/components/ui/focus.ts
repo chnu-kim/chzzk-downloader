@@ -109,6 +109,13 @@ export function leaveMotion(el: HTMLElement, done: () => void): () => void {
     finish();
     return () => {};
   }
+  // 퇴장 값이 지금 그려진 값과 같으면 전환이 생기지 않아 transitionend·transitioncancel이 오지 않는다: 등장 전환이 막 시작된
+  // 순간(불투명도 0)에 닫으면 보이지 않는 막이 남아 앱 전체가 inert로 멈췄다(Esc를 곧바로 누른 웹 E2E, app.md 구현 중 변경 912).
+  // 자기 전환이 하나도 없으면 곧바로 끝낸다(getAnimations가 스타일을 계산해 방금 생긴 전환까지 본다. jsdom에는 없다)
+  if (typeof el.getAnimations === 'function' && el.getAnimations().length === 0) {
+    finish();
+    return () => {};
+  }
   el.addEventListener('transitionend', onEnd);
   el.addEventListener('transitioncancel', onEnd);
   return () => {

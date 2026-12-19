@@ -406,6 +406,29 @@ describe('leaveMotion', () => {
     spy.mockRestore();
     el.remove();
   });
+
+  it('전환 시간이 있어도 퇴장 값이 지금 값과 같아 전환이 생기지 않으면(등장 직후 닫기) 곧바로 끝낸다(app.md 구현 중 변경 912)', () => {
+    const el = document.createElement('div');
+    document.body.append(el);
+    const spy = vi.spyOn(window, 'getComputedStyle').mockReturnValue({ transitionDuration: '0.2s' } as CSSStyleDeclaration);
+    const running: Animation[] = [];
+    el.getAnimations = () => running;
+    const done = vi.fn();
+    leaveMotion(el, done);
+    expect(done).toHaveBeenCalledOnce();
+    // 전환이 생겼으면 transitionend를 기다린다
+    const el2 = document.createElement('div');
+    document.body.append(el2);
+    el2.getAnimations = () => [{} as Animation];
+    const done2 = vi.fn();
+    leaveMotion(el2, done2);
+    expect(done2).not.toHaveBeenCalled();
+    el2.dispatchEvent(new Event('transitionend'));
+    expect(done2).toHaveBeenCalledOnce();
+    spy.mockRestore();
+    el.remove();
+    el2.remove();
+  });
 });
 
 describe('Notice', () => {

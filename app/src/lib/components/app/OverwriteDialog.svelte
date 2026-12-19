@@ -15,9 +15,11 @@
     busy?: boolean;
     onconfirm: () => void;
     onclose: () => void;
+    /** 층이 다 내려가고 포커스가 돌아간 뒤(Dialog `onclosed`) */
+    onclosed?: () => void;
   }
 
-  let { open, name, busy = false, onconfirm, onclose }: Props = $props();
+  let { open, name, busy = false, onconfirm, onclose, onclosed }: Props = $props();
 </script>
 
 <Dialog
@@ -25,6 +27,7 @@
   title={t('dialog.overwrite.title')}
   describe={2}
   {onclose}
+  {onclosed}
   primary={{ id: 'keep', label: t('dialog.cancel.keepPaused'), onclick: onclose }}
   secondary={{ id: 'overwrite', label: t('dialog.overwrite.confirm'), tone: 'danger', loading: busy, onclick: onconfirm }}
 >

@@ -155,25 +155,23 @@
       {/if}
     {/if}
     {#if session.phase === 'ready'}
-      <!-- 이름 붙은 묶음: 영상 노드의 이름을 웹뷰가 상태 글로 덮어써도 화면 읽기가 들어갈 때 이 영상의 이름을 읽는다(vm-1) -->
-      <div class="player-group" role="group" aria-label={t('watch.player.a11y', { title: view.meta.title })}>
-        <!-- svelte-ignore a11y_media_has_caption -->
-        <video
-          class="player"
-          style:--p="{boxH}px"
-          controls
-          tabindex="0"
-          preload="metadata"
-          playsinline
-          bind:this={videoEl}
-          src={session.src || undefined}
-          aria-label={t('watch.player.a11y', { title: view.meta.title })}
-          aria-busy={mediaBusy ? 'true' : undefined}
-          onloadeddata={() => (mediaBusy = false)}
-          onemptied={() => (mediaBusy = true)}
-          onerror={() => session.videoFailed()}
-        ></video>
-      </div>
+      <!-- 이름은 영상 노드 하나에만 둔다: 같은 이름의 묶음으로 감싸면 UIA에 같은 이름 그룹이 두 겹으로 나가 화면 읽기가 두 번 읽는다(VM 재확인, app.md 구현 중 변경 913) -->
+      <!-- svelte-ignore a11y_media_has_caption -->
+      <video
+        class="player"
+        style:--p="{boxH}px"
+        controls
+        tabindex="0"
+        preload="metadata"
+        playsinline
+        bind:this={videoEl}
+        src={session.src || undefined}
+        aria-label={t('watch.player.a11y', { title: view.meta.title })}
+        aria-busy={mediaBusy ? 'true' : undefined}
+        onloadeddata={() => (mediaBusy = false)}
+        onemptied={() => (mediaBusy = true)}
+        onerror={() => session.videoFailed()}
+      ></video>
     {/if}
   </Disclosure>
 </div>
@@ -193,6 +191,8 @@
     aspect-ratio: 16 / 9;
     border-radius: var(--radius-control);
     background: var(--surface-2);
+    /* 영상 면은 테마와 관계없이 어둡다: 네이티브 조작 단추·불러오는 중 고리를 어두운 바탕용(흰색)으로 그린다. 라이트에서 검정 고리가 묻혔다(검증 v4 visual2-1, app.md 구현 중 변경 914) */
+    color-scheme: dark;
   }
   .stage {
     display: flex;
@@ -209,6 +209,10 @@
     .stage,
     .player {
       border: 1px solid CanvasText;
+    }
+    .player {
+      /* 강제 색에서는 페이지 색 체계 그대로(MV1 실기 판정 범위를 바꾸지 않는다) */
+      color-scheme: inherit;
     }
   }
 </style>

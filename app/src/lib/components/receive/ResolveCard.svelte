@@ -53,7 +53,7 @@
   import { resolver } from '../../stores/resolve.svelte';
   import { settings } from '../../stores/settings.svelte';
   import { modKey, ui } from '../../stores/ui.svelte';
-  import { outOfViewWithRing } from '../../reveal';
+  import { outOfViewWithRing, revealInBand } from '../../reveal';
   import { settleCut } from '../../stickyBars';
   import OverwriteDialog from '../app/OverwriteDialog.svelte';
   import Badge from '../ui/Badge.svelte';
@@ -489,25 +489,40 @@
     else proceed();
   }
 
-  /**
-   * D7을 [그대로 두기]·Esc로 닫으면 덮어쓰기를 고른 충돌 안내(.warnings)를 화면에 맞춘다. 같은 영상을 다시 불러오면 이 안내는 카드를
-   * 연 뒤 이름 검사 결과로 생겨 고정 바닥 줄 밑에 반쯤 걸린 채 남았다(쓰는 도중 화면을 끌어가지 않는다는 규칙대로 그때는 맞추지 않는다).
-   * D7을 닫은 사람은 다음에 할 일(번호 붙이기로 바꾸기 등)을 그 안내에서 고르므로 이때 드러낸다(VM 실기 vm-2). 포커스는 대화상자가
-   * 연 단추([다운로드])로 돌려준 그대로 두고, 둘이 한 화면에 안 들어가면 포커스가 이긴다(focusDownload와 같은 순서)
-   */
-  async function closeOverwrite() {
+  /** D7을 [그대로 두기]·Esc로 닫았다: 층이 다 내려간 뒤(`afterOverwrite`) 포커스와 충돌 안내를 맞춘다 */
+  let keptOverwrite = false;
+
+  function closeOverwrite() {
+    keptOverwrite = true;
     confirmOverwrite = false;
-    await tick();
+  }
+
+  /**
+   * D7을 [그대로 두기]·Esc로 닫으면 덮어쓰기를 고른 충돌 안내(.warnings)를 고정 주소 줄·바닥 줄 사이 띠에 맞추고 포커스는 [다운로드](예약 흐름이면
+   * [예약], focusDownload와 같은 대상)다(app.md 구현 중 변경 908·911). 같은 영상을 다시 불러오면 이 안내는 카드를 연 뒤 이름 검사 결과로 생겨
+   * 고정 바닥 줄 밑에 반쯤 걸린 채 남는다(쓰는 도중 화면을 끌어가지 않는 규칙대로 그때는 맞추지 않는다).
+   * 대화상자가 층을 내린 뒤(퇴장 전환 → 연 요소로 포커스 복귀) 한다: 그 전에 맞추면 복귀의 포커스 스크롤이 덮었다. 연 요소는 [다운로드]라는
+   * 보장이 없다(UIA Invoke·스크립트 누름은 포커스를 옮기지 않아 카드 제목이 연 요소였다, VM 실기 vm-2 재발). 둘이 한 화면에 안 들어가면 포커스가 이긴다
+   */
+  function afterOverwrite() {
+    if (!keptOverwrite) return;
+    keptOverwrite = false;
+    const el = submitAt != null && scheduleOpen ? scheduleConfirmEl : downloadEl;
+    if (!el?.isConnected) return;
+    el.focus({ preventScroll: true });
     const target = warningsEl;
-    if (!target || !target.isConnected) return;
-    target.scrollIntoView?.({ block: target.getBoundingClientRect().height > window.innerHeight / 2 ? 'start' : 'nearest' }); // jsdom에는 없다
-    const main = target.closest<HTMLElement>('.main');
-    if (main) settleCut(main, target);
-    if (downloadEl && outOfViewWithRing(downloadEl)) downloadEl.scrollIntoView?.({ block: 'nearest' });
+    if (target?.isConnected) {
+      revealInBand(target);
+      // 맞춘 자리에서 붙은 주소 줄 아랫변이 위쪽 줄을 반쯤 가리지 않게(focusDownload와 같다)
+      const main = target.closest<HTMLElement>('.main');
+      if (main) settleCut(main, target);
+    }
+    if (outOfViewWithRing(el)) el.scrollIntoView?.({ block: 'nearest' }); // jsdom에는 없다
   }
 
   /** 지금 카드 폴더로 이어 간다: D7은 같은 폴더이고 덮어쓰기일 때만(DC-F5.1) */
   function proceed() {
+    keptOverwrite = false;
     if (overwriting) confirmOverwrite = true;
     else void enqueueNow();
   }
@@ -829,6 +844,7 @@
   {busy}
   onconfirm={() => void enqueueNow()}
   onclose={closeOverwrite}
+  onclosed={afterOverwrite}
 />
 
 {#snippet errorDetails()}<ErrorDetails detail={errCopy?.detail ?? ''} />{/snippet}

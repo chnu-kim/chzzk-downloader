@@ -14,6 +14,11 @@
     /** 연 요소가 닫힐 때 사라졌으면 포커스를 둘 곳(F-4). 없으면 그대로 둔다(공용 modalLayer의 `returnFocus`) */
     returnFocus?: () => void;
     /**
+     * 층이 다 내려간 뒤(퇴장 전환 끝 → 연 요소로 포커스 복귀 뒤) 한 번 부른다. 닫은 뒤 포커스·스크롤을 정하는 쪽이 복귀의 포커스 스크롤에
+     * 덮이지 않게 이 뒤에 한다(D7 닫기, app.md 구현 중 변경 911)
+     */
+    onclosed?: () => void;
+    /**
      * 연 쪽(DC-09 09.4). `user`(기본): 첫 포커스 링은 UA 휴리스틱을 따른다(키보드로 열면 보임, 포인터로 열면 안 보임).
      * `app`: 사람의 동작 없이 앱이 연 대화상자(D1 창 닫기 요청·D3 이전 설정 등). 첫 포커스에 표식 `data-focus-ring`을 달아
      * 휴리스틱과 무관하게 링을 그리고(app.css), 포커스가 떠나면 뗀다
@@ -73,7 +78,7 @@
   import { enterMotion, isImeKey, leaveMotion, trapTab } from './focus';
   import { modalLayer } from './modalLayer';
 
-  let { open, title, primary, secondary, onclose, returnFocus, opener = 'user', kind, describe = 1, children }: DialogProps =
+  let { open, title, primary, secondary, onclose, returnFocus, onclosed, opener = 'user', kind, describe = 1, children }: DialogProps =
     $props();
 
   const uid = $props.id();
@@ -182,6 +187,7 @@
     return () => {
       stopEnter();
       stopLayer();
+      onclosed?.();
       scrimEl = null;
       attached = false;
       held = false;

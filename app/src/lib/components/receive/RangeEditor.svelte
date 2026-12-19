@@ -1415,6 +1415,8 @@
     height: 100%;
     object-fit: contain;
     background: var(--surface-2);
+    /* 영상 면은 테마와 관계없이 어둡다: 네이티브 조작 단추·불러오는 중 고리를 어두운 바탕용(흰색)으로 그린다. 라이트에서 검정 고리가 묻혔다(검증 v4 visual2-1, app.md 구현 중 변경 914) */
+    color-scheme: dark;
   }
   /* 반복 토글은 패널 머리 오른쪽 끝에 둔다([전체 보기]가 있으면 그 오른쪽) */
   .loop {
@@ -1555,6 +1557,10 @@
   @media (forced-colors: active) {
     .videobox {
       border: 1px solid CanvasText;
+    }
+    .player {
+      /* 강제 색에서는 페이지 색 체계 그대로(MV1 실기 판정 범위를 바꾸지 않는다) */
+      color-scheme: inherit;
     }
     /* 실패 알림은 자기 테두리가 있다: 빈 영상 상자 테두리를 겹쳐 그리지 않는다 */
     .videobox.failed {

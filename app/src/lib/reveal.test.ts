@@ -1,6 +1,6 @@
 // revealFromHead(decisions.md 개정 17, M10 리뷰 D1): 머리부터 오류·포커스까지가 들어가면 머리를, 안 들어가면 오류를 보인다
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { focusKeeper, keepFocusAfterGrow, keepRing, outOfViewWithRing, reasonInView, revealFromHead, revealReasonIn, revealReasonOf, settleFocusLines } from './reveal';
+import { focusKeeper, keepFocusAfterGrow, keepRing, outOfViewWithRing, reasonInView, revealFromHead, revealInBand, revealReasonIn, revealReasonOf, settleFocusLines } from './reveal';
 
 /** 화면 좌표 세로 범위만 쓰는 가짜 상자 */
 function box(el: Element, top: number, bottom: number) {
@@ -71,6 +71,44 @@ describe('revealFromHead', () => {
 });
 
 // UI 개편 MG2: 링 자리(scroll-margin)까지 보는 판정과, 위 배너가 자라 밀어낸 포커스 되돌리기
+describe('revealInBand', () => {
+  /** main(화면 0~700, scroll-padding 위 48·아래 53: 고정 주소 줄·바닥 줄) 안 안내 묶음 */
+  function setupBand() {
+    const { main } = setup(700);
+    main.style.scrollPaddingBottom = '53px';
+    let top = 200;
+    Object.defineProperty(main, 'scrollTop', { get: () => top, set: (v: number) => void (top = v), configurable: true });
+    const notice = document.createElement('div');
+    main.append(notice);
+    return { notice, scrollTop: () => top };
+  }
+
+  it('창 안이지만 고정 바닥 줄에 겹친 요소는 아래끝을 띠 아래끝(바닥 줄 위)에 맞춘다(VM 실기 vm-2)', () => {
+    const { notice, scrollTop } = setupBand();
+    box(notice, 520, 668);
+    expect(revealInBand(notice)).toBe(true);
+    expect(scrollTop()).toBe(200 + (668 - 647));
+  });
+
+  it('위로 나갔거나 띠보다 크면 위끝을 띠 위끝(주소 줄 밑)에 맞춘다', () => {
+    const { notice, scrollTop } = setupBand();
+    box(notice, 20, 100);
+    expect(revealInBand(notice)).toBe(true);
+    expect(scrollTop()).toBe(200 - 28);
+    const big = setupBand();
+    box(big.notice, 100, 800);
+    expect(revealInBand(big.notice)).toBe(true);
+    expect(big.scrollTop()).toBe(200 + 52);
+  });
+
+  it('이미 띠 안이면 움직이지 않는다', () => {
+    const { notice, scrollTop } = setupBand();
+    box(notice, 48, 647);
+    expect(revealInBand(notice)).toBe(false);
+    expect(scrollTop()).toBe(200);
+  });
+});
+
 describe('outOfViewWithRing', () => {
   it('창 끝에 딱 붙은 요소는 상자가 다 보여도 링 자리(scroll-margin 4px)가 창 밖이면 밖으로 본다', () => {
     const b = document.createElement('button');

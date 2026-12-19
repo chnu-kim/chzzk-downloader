@@ -222,6 +222,71 @@ test('같은 이름의 파일이 있으면 번호를 붙이거나, 덮어쓰기�
   expect(enq.map((e) => e.req.onExisting)).toEqual(['overwrite']);
 });
 
+// VM 실기 vm-2 재발(M13 재확인): 같은 영상을 다시 불러와 충돌 안내가 창 안이지만 고정 바닥 줄에 반쯤 겹친 채로 D7을 열고 닫으면,
+// 안내가 바닥 줄 위로 드러나고 포커스는 [다운로드]다. 실기처럼 열기는 포커스를 옮기지 않는 누름(UIA Invoke·스크립트 click: 포커스는
+// 카드 제목에 남는다), 닫기는 [그대로 두기] 클릭과 Esc 둘 다, 움직임 줄이기 꺼짐(퇴장 전환 뒤 포커스 복귀), 1366×705·1280×740(150% 상당)
+for (const [w, h] of [
+  [1366, 705],
+  [1280, 740],
+] as const)
+  for (const how of ['click', 'Escape'] as const)
+    test(`D7을 ${how === 'click' ? '[그대로 두기]' : 'Esc'}로 닫으면 바닥 줄에 겹친 충돌 안내를 드러내고 포커스는 [다운로드](${w}×${h})`, async ({ app }) => {
+      const r = resolved();
+      const { page } = app;
+      await page.setViewportSize({ width: w, height: h });
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await app.open({
+        resolve: { [r.url]: r },
+        outputs: { [r.suggestedFileName]: { exists: true, freeFileName: `${r.suggestedFileName} (1)` } },
+      });
+      await page.getByLabel(t('url.label')).fill(r.url);
+      await page.getByRole('button', { name: t('common.load') }).click();
+      const card = page.getByRole('region', { name: r.meta.title });
+      await expect(card.getByText(t('conflict.exists'))).toBeVisible();
+      const download = card.getByRole('button', { name: t('card.download'), exact: true });
+      await expect(download).not.toHaveAttribute('aria-disabled', 'true');
+      // 포커스를 옮기지 않는 누름으로 덮어쓰기를 고르고 [다운로드]를 누른다(포커스는 카드 제목)
+      await page.evaluate((label) => {
+        (document.querySelector('#card-title') as HTMLElement).focus();
+        const l = [...document.querySelectorAll<HTMLLabelElement>('.video-card label.choice')].find((x) => x.textContent!.includes(label))!;
+        (l.control ?? l).click();
+      }, t('conflict.overwrite'));
+      await page.evaluate(() => new Promise<void>((res) => requestAnimationFrame(() => requestAnimationFrame(() => res()))));
+      // 안내가 창 안에 있지만 바닥 줄에 20px 겹친 자리로 둔다(실기 100%: 21px, 1366: 16px)
+      const overlap = await page.evaluate(() => {
+        const main = document.querySelector('.main') as HTMLElement;
+        const n = [...document.querySelectorAll('.video-card .warnings .notice')].pop()!.getBoundingClientRect();
+        const foot = document.querySelector('.card-footer')!.getBoundingClientRect();
+        main.scrollTop += n.bottom - (foot.top + 20);
+        const n2 = [...document.querySelectorAll('.video-card .warnings .notice')].pop()!.getBoundingClientRect();
+        const f2 = document.querySelector('.card-footer')!.getBoundingClientRect();
+        return { overlap: Math.round(n2.bottom - f2.top), inView: n2.top >= 0 && n2.bottom <= innerHeight, sticky: getComputedStyle(document.querySelector('.card-footer')!).position };
+      });
+      expect(overlap).toEqual({ overlap: 20, inView: true, sticky: 'sticky' });
+      await page.evaluate((name) => {
+        const b = [...document.querySelectorAll<HTMLButtonElement>('.video-card button')].find((x) => x.textContent!.trim() === name)!;
+        b.click();
+      }, t('card.download'));
+      const dialog = page.getByRole('alertdialog', { name: t('dialog.overwrite.title') });
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole('button', { name: t('dialog.cancel.keepPaused') })).toBeFocused();
+      if (how === 'click') await dialog.getByRole('button', { name: t('dialog.cancel.keepPaused') }).click();
+      else await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
+      expect(await app.args('enqueue')).toEqual([]);
+      // 퇴장 전환·포커스 복귀가 다 끝난 뒤(실기 장면은 1.2초 뒤에 잰다)
+      await page.waitForTimeout(1200);
+      await expect(download).toBeFocused();
+      const after = await page.evaluate(() => {
+        const n = [...document.querySelectorAll('.video-card .warnings .notice')].pop()!.getBoundingClientRect();
+        const foot = document.querySelector('.card-footer')!.getBoundingClientRect();
+        const main = document.querySelector('.main') as HTMLElement;
+        const top = parseFloat(main.style.scrollPaddingTop) || 0;
+        return { below: n.bottom <= foot.top + 0.5, above: n.top >= main.getBoundingClientRect().top + top - 0.5 };
+      });
+      expect(after).toEqual({ below: true, above: true });
+    });
+
 test('설정에 있는 동안 끝난 작업은 완료 토스트로 알린다', async ({ app }) => {
   const r = resolved();
   const { page } = app;

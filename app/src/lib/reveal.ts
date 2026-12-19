@@ -47,6 +47,22 @@ export function revealFromHead(head: HTMLElement, error: HTMLElement, focus?: El
 }
 
 /**
+ * `el`을 스크롤 영역의 보이는 띠(scroll-padding 뺌: 고정 주소 줄·고정 바닥 줄 자리) 안으로 가장 적게 스크롤해 맞춘다. 띠보다 크면 위끝을 띠 위끝에.
+ * 이미 띠 안이면 움직이지 않는다. 띠를 이 파일의 `viewBand` 한 곳에서 재므로 판정(하네스·시험이 보는 고정 줄 경계)과 이동이 같은 값을 쓴다
+ * (D7 닫은 뒤 충돌 안내, app.md 구현 중 변경 911). 움직였으면 true
+ */
+export function revealInBand(el: Element): boolean {
+  const sp = scrollParent(el);
+  const band = viewBand(sp);
+  const r = el.getBoundingClientRect();
+  const delta = r.height > band.bottom - band.top || r.top < band.top ? r.top - band.top : r.bottom > band.bottom ? r.bottom - band.bottom : 0;
+  if (Math.abs(delta) < 0.5) return false;
+  const before = sp.scrollTop;
+  sp.scrollTop += delta;
+  return Math.abs(sp.scrollTop - before) >= 0.5;
+}
+
+/**
  * 요소가 창 위아래로 링 자리(scroll-margin, app.css 링 자리 규칙)까지 다 보이지 않는가(UI 개편 MG2). 요소 상자만 보면 창 끝에 딱 붙은
  * [받기]의 링(굵기 2 + 간격 2)이 잘린 채로 "보인다"고 판정했다(아주 크게 320×231, 셸 합치기 179271b8 보고).
  * 그 판정 뒤 부르는 `scrollIntoView({ block: 'nearest' })`는 scroll-margin을 지켜 링 자리를 남긴다

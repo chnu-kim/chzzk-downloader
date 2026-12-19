@@ -73,11 +73,10 @@ test('[영상 보기]를 누르면 카드의 주소와 content로 watch_open을 
   const video = card.locator('video');
   await expect(video).toBeVisible();
   await expect(video).toHaveAttribute('aria-label', t('watch.player.a11y', { title: VOD.meta.title }));
-  // 접근 이름(VM 실기 vm-1): 이름 붙은 묶음 안에 같은 이름의 영상. 데이터가 오기 전에는 aria-busy, 오면 지워 웹뷰가 다시 계산하게 한다
+  // 접근 이름(VM 실기 vm-1): 이름은 영상 노드 하나에만(같은 이름 묶음이 두 겹이면 화면 읽기가 두 번 읽는다, 구현 중 변경 913).
+  // 데이터가 오기 전에는 aria-busy, 오면 지워 웹뷰가 다시 계산하게 한다
   const name = t('watch.player.a11y', { title: VOD.meta.title });
-  const group = card.getByRole('group', { name, exact: true });
-  await expect(group).toBeVisible();
-  await expect(group.locator('video')).toHaveCount(1);
+  await expect(card.getByLabel(name, { exact: true })).toHaveCount(1);
   await expect(video).toHaveAccessibleName(name);
   await expect(video).toHaveAttribute('aria-busy', 'true');
   await video.evaluate((v) => v.dispatchEvent(new Event('loadeddata')));

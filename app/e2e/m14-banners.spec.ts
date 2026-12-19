@@ -44,12 +44,12 @@ test('T04.3·T04.5·T04.6·T04.7: 오프라인 배너 하나(툴바 글자 0), �
   await page.getByRole('button', { name: t('header.settings') }).click();
   await expect(offlineText(page)).toHaveCount(1);
   await expect(page.getByText(t('account.offline.help'))).toBeVisible();
-  // [업데이트 확인]은 오프라인에서도 눌리고 결과 줄이 오프라인을 말한다(T04.7)
+  // [업데이트 확인]은 오프라인에서도 눌리고 결과 줄이 나온다(T04.7). 글은 실패와 같고(서버 이름 없음, decisions 개정 28 ②) 오프라인은 위 배너·계정 행이 말한다
   const check = page.getByRole('button', { name: t('settings.about.checkUpdate') });
   await expect(check).toBeEnabled();
   await expect(check).not.toHaveAttribute('aria-disabled', 'true');
   await check.click();
-  await expect(page.getByText(t('settings.about.checkOffline'))).toBeVisible();
+  await expect(page.getByText(t('settings.about.checkFailed'))).toBeVisible();
   // ✕ → 배너 0, 계정 행이 유예 끝 시각 1회
   await banner.getByRole('button', { name: t('common.close') }).click();
   await expect(slot(page)).toHaveCount(0);

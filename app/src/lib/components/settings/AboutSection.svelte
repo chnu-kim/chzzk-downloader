@@ -109,10 +109,10 @@
         return t('settings.about.checking');
       case 'upToDate':
         return t('settings.about.upToDate');
+      // 오프라인도 같은 글이다(content.md §3.1-3·§4 '우리 Worker': 업데이트 문구에 서버 이름·이유 겹침 없음, decisions 개정 28 ②). 톤만 다르다
       case 'failed':
-        return t('settings.about.checkFailed');
       case 'offline':
-        return t('settings.about.checkOffline');
+        return t('settings.about.checkFailed');
       case 'untrusted':
         // 배너 제목(update.untrusted)을 빌리지 않는다(UI 개편 DC-65 R65-4)
         return t('settings.about.checkUntrusted');

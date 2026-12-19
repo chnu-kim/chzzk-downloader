@@ -663,7 +663,8 @@ describe('SettingsView 업데이트 확인', () => {
 
     vi.mocked(api.updateCheck).mockResolvedValueOnce({ result: 'offline' });
     await user.click(screen.getByRole('button', { name: '업데이트 확인' }));
-    expect(await screen.findByText(t('settings.about.checkOffline'))).toBeInTheDocument();
+    // 오프라인도 실패와 같은 글이다(서버 이름·이유 겹침 없음, decisions 개정 28 ②, 검증 v2 copy-3)
+    expect(await screen.findByText(t('settings.about.checkFailed'))).toBeInTheDocument();
 
     vi.mocked(api.updateCheck).mockResolvedValueOnce({ result: 'available', info: info('0.2.0') });
     await user.click(screen.getByRole('button', { name: '업데이트 확인' }));
@@ -690,13 +691,17 @@ describe('SettingsView 업데이트 확인', () => {
     const cases = [
       ['upToDate', 'settings.about.upToDate', 'success'],
       ['failed', 'settings.about.checkFailed', 'danger'],
-      ['offline', 'settings.about.checkOffline', 'warning'],
+      ['offline', 'settings.about.checkFailed', 'warning'],
       ['untrusted', 'settings.about.checkUntrusted', 'danger'],
     ] as const;
     for (const [result, key, tone] of cases) {
       vi.mocked(api.updateCheck).mockResolvedValueOnce({ result });
       await user.click(screen.getByRole('button', { name: '업데이트 확인' }));
-      await waitFor(() => expect(status).toHaveTextContent(t(key)));
+      // 실패·오프라인은 글이 같아 톤까지 바뀐 뒤를 기다린다
+      await waitFor(() => {
+        expect(status).toHaveTextContent(t(key));
+        expect(status.querySelector('.status-icon')).toHaveClass(`tone-${tone}`);
+      });
       expect(container.querySelector('.status[role="status"]')).toBe(status);
       const icon = status.querySelector('.status-icon') as HTMLElement;
       expect(icon).toHaveClass(`tone-${tone}`);

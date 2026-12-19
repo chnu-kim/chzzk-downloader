@@ -133,7 +133,7 @@
 ```
 
 - 늘 보인다. 36px 한 행이라 숨지 않고 튀지 않는다. 관리자도 같은 행을 본다.
-- 행 도움말은 상태별 키 하나: 없음 `editors.empty` / 기다리는 초대 `editors.pending` / 편집자 있음 `editors.help` / 상한 `editors.limit` / 오프라인 `editors.offline`. 기다리는 초대가 있고 화면에 주소가 없으면 `editors.pending` 뒤에 ` · ` `editors.pending.replaceNote`(새로 만들면 앞 주소는 쓸 수 없게 됨)를 함께 말하고 [초대 주소 만들기]가 그 도움말로 설명된다(UI 개편 DC-78 ③ (가)). 보낸 주소는 해시만 저장해 다시 보이지 않는다.
+- 행 도움말은 상태별 키 하나: 없음 `editors.empty` / 기다리는 초대 `editors.pending` / 편집자 있음 `editors.help` / 상한 `editors.limit` / 오프라인 `editors.offline`. 기다리는 초대가 있고 화면에 주소가 없으면 `editors.pending` 아래 둘째 줄에 `editors.pending.replaceNote`(새로 만들면 앞 주소는 쓸 수 없게 됨, 문장이라 ` · `로 잇지 않는다: content.md §3.1-2, 검증 v2 copy-1)를 함께 말하고 [초대 주소 만들기]가 그 도움말로 설명된다(UI 개편 DC-78 ③ (가)). 보낸 주소는 해시만 저장해 다시 보이지 않는다.
 - 목록을 처음 읽는 동안에도 [초대 주소 만들기]는 `aria-disabled`다(UI 개편 DF-X16).
 - 오프라인 유예·상한이면 [초대 주소 만들기]는 `aria-disabled` + `aria-describedby`가 도움말 줄(D21 `README.md:135` [확인], `patterns.md:388` §6.4 [확인]).
 - 목록은 **설정 화면이 열릴 때** `/api/me`에서 읽는다(묶음에 싣지 않는다). 읽는 동안은 마지막 값 그대로, 처음이면 도움말 자리에 빈 줄. "300ms 안에 온다"는 [실측 필요]; 넘으면 `patterns.md:151-152` 로더 규칙 [확인].
@@ -143,7 +143,7 @@
 ```
 │  │────────────────────────────────────────────────────────────────────│    │
 │  │ 편집자                                          [초대 주소 만들기] │    │ 버튼 그대로(한 번 더 누르면 새 주소, 이전 주소는 무효)
-│  │ 보낸 초대 주소가 있어요 · 10월 23일까지                                │    │ editors.pending
+│  │ 보낸 초대 주소 있음 · 10월 23일까지                                     │    │ editors.pending
 │  │   초대 주소                                                         │    │ FieldRow 라벨 caption
 │  │   ┌──────────────────────────────────────────────┐ [주소 복사]      │ 28 │ 읽기 전용 textbox(감긴 글, 자르지 않음 — UI 개편 DC-78 ③ (다)) --surface-2 · secondary sm
 │  │   │ https://…/invite/…                            │                 │    │ overflow-wrap: anywhere, 선택 가능
@@ -373,8 +373,8 @@
 | `editors.title` | 편집자 | 행 라벨 |
 | `editors.empty` | 영상 받기를 맡긴 사람이 없어요. | 행 도움말 |
 | `editors.help` | 맡긴 사람은 내 채널의 영상과 클립을 받을 수 있어요. | |
-| `editors.pending` | 보낸 초대 주소가 있어요 · {date}까지 | 상태 조각(명사형, D49) |
-| `editors.pending.replaceNote` | 새로 만들면 앞서 보낸 초대 주소는 쓸 수 없게 돼요. | 보낸 초대 ∧ 화면에 주소 없음일 때 머리 행 도움말 뒤 조각(UI 개편 C-78-1) |
+| `editors.pending` | 보낸 초대 주소 있음 · {date}까지 | 상태 조각(명사형, D49. 옛 「…있어요 · …」는 문장과 조각을 섞어 고침, 검증 v2 copy-1) |
+| `editors.pending.replaceNote` | 새로 만들면 앞서 보낸 초대 주소는 쓸 수 없게 돼요. | 보낸 초대 ∧ 화면에 주소 없음일 때 머리 행 도움말 둘째 줄 문장(UI 개편 C-78-1, 검증 v2 copy-1) |
 | `editors.waiting` | 관리자 허가 기다리는 중 · 초대 연 날 {date} | 편집자 행 도움말(UI 개편 C-78-3) |
 | `editors.limit` | 편집자는 {n}명까지 맡길 수 있어요. | 비활성 사유 |
 | `editors.offline` | 로그인 서버에 연결되면 초대 주소를 만들 수 있어요. | 비활성 사유 |

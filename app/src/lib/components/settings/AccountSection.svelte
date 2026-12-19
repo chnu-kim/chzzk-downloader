@@ -74,7 +74,8 @@
 
   /**
    * 머리 행 도움말 조각: 위에서 먼저 맞는 것 하나(delegation.md §4.3). 처음 읽는 중이면 빈 목록.
-   * 보낸 초대가 있고 화면에 주소가 없으면 '새로 만들면 앞 주소는 쓸 수 없게 됨' 조각을 함께 말한다(DC-78 ③ (가), C-78-1).
+   * 보낸 초대가 있고 화면에 주소가 없으면 '새로 만들면 앞 주소는 쓸 수 없게 됨' 문장을 둘째 줄(helpNote)로 함께 말한다(DC-78 ③ (가), C-78-1).
+   * 그 문장은 상태 조각이 아니라 ` · `로 잇지 않는다(content.md §3.1-2, 검증 v2 copy-1).
    * 보낸 주소는 해시만 저장해 다시 보일 수 없다(delegation.md §4.3)
    */
   const helpParts = $derived.by((): string[] => {
@@ -82,7 +83,7 @@
     if (dto && full) return [t('editors.limit', { n: dto.editorsMax })];
     if (dto?.pendingInviteUntil != null) {
       const pending = t('editors.pending', { date: dayText(dto.pendingInviteUntil, clock.now) });
-      return editors.invite ? [pending] : [pending, t('editors.pending.replaceNote')];
+      return [pending];
     }
     if (editors.editors.length >= 1) return [t('editors.help')];
     if (dto) return [t('editors.empty')];
@@ -90,6 +91,8 @@
     return [];
   });
   const help = $derived(statusLine(helpParts));
+  /** 도움말 둘째 줄 문장(보낸 초대 ∧ 화면에 주소 없음). 첫 줄 조각과 같은 도움말 요소 안이라 [초대 주소 만들기]의 설명에 함께 든다 */
+  const helpNote = $derived(!offline && !(dto && full) && dto?.pendingInviteUntil != null && !editors.invite ? t('editors.pending.replaceNote') : null);
 
   const inviteDays = $derived(
     editors.invite ? Math.max(1, Math.round((editors.invite.expiresAt - Date.now() / 1000) / 86400)) : 7,
@@ -252,7 +255,7 @@
       <div class="row-main">
         <span class="row-label" id={edLabelId}>{t('editors.title')}</span>
         <span class="row-help" id={edHelpId}>
-          {keepSepWithPrev(help)}
+          {keepSepWithPrev(help)}{#if help && helpNote}{' '}<span class="help-note">{helpNote}</span>{/if}
           {#if !help && loading.visible}<Skeleton variant="line" width="half" />{/if}
         </span>
       </div>
@@ -406,6 +409,10 @@
 {/if}
 
 <style>
+  /* 도움말 둘째 줄 문장(editors.pending.replaceNote): 첫 줄 상태 조각과 다른 줄(검증 v2 copy-1) */
+  .help-note {
+    display: block;
+  }
   /* 만든 직후 초대 주소: 읽기 전용 칸 모양(.field[readonly]와 같은 면)의 감긴 글. 자르지 않는다(DC-78 ③ (다), DC-70과 같은 처리) */
   .invite-url {
     background: var(--surface-2);

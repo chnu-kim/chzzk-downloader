@@ -865,10 +865,14 @@
     display: flex;
     margin-inline-end: auto;
   }
-  /* 끝 쪽 묶음은 안에서 감기지 않는다: 줄이 모자라면 묶음째 다음 줄 끝으로 간다(구현 중 변경 801) */
+  /* 끝 쪽 묶음: 줄이 모자라면 묶음째 다음 줄 끝으로 간다(줄 나누기는 줄이기 전 max-content 폭으로 정해진다, 구현 중 변경 801).
+     묶음 하나도 바닥 줄 폭보다 넓을 때(아주 크게 320)만 줄어들어 안에서 감긴다: 줄지 않으면 왼쪽으로 넘쳐 [취소] 링이 잘렸다 */
   .footer-actions {
     display: flex;
-    flex: none;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    min-width: 0;
     gap: var(--gap-sibling);
     margin-inline-start: auto;
   }

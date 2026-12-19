@@ -59,6 +59,7 @@
     "allow-set-local-offset",
     "allow-resolve-crash-report",
     "allow-acknowledge-crash",
+    "allow-crash-report-preview",
     "allow-after-action-state",
     "allow-set-after-action",
     "allow-extend-countdown",

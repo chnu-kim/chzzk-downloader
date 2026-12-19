@@ -1131,7 +1131,7 @@ fn gated_commands_reject_before_sign_in() {
         let e = invoke(&f.main, name, json!({})).unwrap_err();
         assert_eq!(e, want, "{name}");
     }
-    assert_eq!(n, 43); // 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)·크래시 보고 결정(f2)·B6 확인(f1)·끝난 뒤 동작 다섯(f6, 작업 command와 같은 gate)·예약 [지금 받기](f7 DC-F7.14)·예전 설정 [나중에]·같은 이름 파일 열기(UI 개편 M18)도 허용 목록 밖이다
+    assert_eq!(n, 44); // 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)·크래시 보고 결정·보낼 내용 미리 보기(f2)·B6 확인(f1)·끝난 뒤 동작 다섯(f6, 작업 command와 같은 gate)·예약 [지금 받기](f7 DC-F7.14)·예전 설정 [나중에]·같은 이름 파일 열기(UI 개편 M18)도 허용 목록 밖이다
 }
 
 /// 앱 상태가 없을 때(시작 실패, worker.md 구현 중 변경 55): 허용 목록 밖은 처리기 전에 notLoggedIn(fail closed)
@@ -1157,7 +1157,7 @@ fn gate_without_app_state_fails_closed() {
         n += 1;
         assert_eq!(invoke(&main, name, json!({})).unwrap_err(), want, "{name}");
     }
-    assert_eq!(n, 43); // 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)·크래시 보고 결정(f2)·B6 확인(f1)·끝난 뒤 동작 다섯(f6, 작업 command와 같은 gate)·예약 [지금 받기](f7 DC-F7.14)·예전 설정 [나중에]·같은 이름 파일 열기(UI 개편 M18)도 허용 목록 밖이다
+    assert_eq!(n, 44); // 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)·크래시 보고 결정·보낼 내용 미리 보기(f2)·B6 확인(f1)·끝난 뒤 동작 다섯(f6, 작업 command와 같은 gate)·예약 [지금 받기](f7 DC-F7.14)·예전 설정 [나중에]·같은 이름 파일 열기(UI 개편 M18)도 허용 목록 밖이다
     // 허용 목록은 게이트를 지나 처리기로 간다(상태가 없어 처리기 쪽 오류일 수는 있어도 notLoggedIn은 아니다)
     for name in ["app_info", "auth_status", "list_jobs"] {
         if let Err(e) = invoke(&main, name, json!({})) {
@@ -2284,6 +2284,72 @@ fn resolve_crash_report_round_trip() {
             .to_string();
         assert!(e.contains("decision"), "{e}");
     }
+}
+
+/// D10 '보낼 내용' 펼침·설정 자동 판 미리 보기(f2 DC-F2.12, AC-F2-14 [rust]): `crash_report_preview`는 셸 직렬화
+/// `report_body`와 바이트가 같은 JSON 한 줄이다. 송신기가 없는 실행·켬 표지가 꺼진 송신기·기록 없음은 null이고, 허용 목록 밖이라
+/// 로그인 전에는 notLoggedIn(`gated_commands_reject_before_sign_in`이 함께 본다)
+#[test]
+fn crash_report_preview_is_the_sent_body() {
+    use chzzk_app_lib::CrashReports;
+    use chzzk_shell::crash::{
+        CRASH_RECORD_FILE, CrashExit, CrashRecord, CrashRun, CrashStore, SendState,
+    };
+    use chzzk_shell::crash_send::{CrashSender, ReportEnv, report_body};
+
+    assert!(!chzzk_shell::gate::is_open("crash_report_preview"));
+    let preview = |f: &Fixture| invoke(&f.main, "crash_report_preview", json!({})).unwrap();
+    let f = fixture();
+    assert_eq!(preview(&f), json!(null), "송신기 없음 → null");
+
+    let data = f.dir.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let marker = tempfile::tempdir().unwrap();
+    let run = CrashRun::begin(marker.path(), 1_900_000_000);
+    let env = ReportEnv {
+        app_version: "0.3.0".into(),
+        os: "windows".into(),
+        os_version: Some("10.0.26100".into()),
+        arch: "x86_64".into(),
+    };
+    let sender = |verified| {
+        CrashReports(Arc::new(CrashSender::new(
+            CrashStore::new(&data),
+            env.clone(),
+            None,
+            run.finisher(),
+            Box::new(|| false),
+            verified,
+        )))
+    };
+    f.app.manage(sender(true));
+    assert_eq!(preview(&f), json!(null), "기록 없음 → null");
+
+    let rec = CrashRecord {
+        exit: CrashExit::Panic {
+            panicked_at: 1_900_000_000,
+            location: Some("crates/shell/src/app.rs:7".into()),
+        },
+        run_id: "ab".repeat(16),
+        acknowledged: false,
+        send: SendState::Pending,
+        no_auto: false,
+    };
+    std::fs::write(
+        data.join(CRASH_RECORD_FILE),
+        serde_json::to_vec(&rec).unwrap(),
+    )
+    .unwrap();
+    let want = report_body(&rec, &env).expect("보낼 본문");
+    assert_eq!(preview(&f), json!(want));
+    assert_eq!(
+        want,
+        r#"{"format":1,"appVersion":"0.3.0","os":"windows","osVersion":"10.0.26100","arch":"x86_64","kind":"panic","location":"crates/shell/src/app.rs:7"}"#
+    );
+    // 켬 표지가 꺼진 송신기(지금 세 OS)는 기록이 있어도 null
+    let off = fixture();
+    off.app.manage(sender(false));
+    assert_eq!(preview(&off), json!(null), "표지 꺼짐 → null");
 }
 
 /// B6·흔적 줄의 기록(f1 [사양 보충 S-1])과 [×] 확인(`acknowledge_crash`, DC-F1.5): 송신기가 없는 실행은 안내 없음·invalidInput,

@@ -326,6 +326,60 @@ test('스위치 끔 쓰기 실패 → 오류 토스트·스위치 켜진 채 / D
   await expect(d).toBeVisible();
 });
 
+// 셸 crash_send.rs `Body` 필드 순서(= Worker CRASH_BODY_KEYS 집합). 미리 보기 펼침의 키 목록이 이것과 같아야 한다(AC-F2-14)
+const BODY_KEYS = ['format', 'appVersion', 'os', 'osVersion', 'arch', 'kind', 'location'];
+
+test("AC-F2-14: D10 '보낼 내용' 펼침(기본 접힘) → 열면 caption·JSON → [보내기](확인란 해제) → 받은 본문 == 미리 보기, B6 본문 E-13", async ({ app }) => {
+  const { page } = app;
+  await app.open({ auth: signedIn, info: { crashNotice: PANIC } });
+  await review(page).click();
+  const d = d10(page);
+  await expect(d).toBeVisible();
+  const summary = d.locator('[data-crash-preview] summary');
+  await expect(summary).toHaveText(t('crash.preview.title'));
+  await expect(d.locator('pre.report-block')).toHaveCount(0);
+  // Tab 순서 = 링크 → 확인란 → 펼침 요약 → [보내기]
+  await page.keyboard.press('Shift+Tab');
+  await expect(d.getByRole('button', { name: t('crash.consent.send') })).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(summary).toBeFocused();
+  await page.keyboard.press('Enter');
+  const block = d.locator('pre.report-block');
+  await expect(block).toBeVisible();
+  await expect(d.getByText(t('crash.preview.caption'), { exact: true })).toBeVisible();
+  const shown = (await block.textContent()) ?? '';
+  // 보내기 전에는 아무것도 보내지 않았다(펼침은 읽기만)
+  expect(await app.ctl((c) => c.crashSent(), null)).toEqual([]);
+  expect(Object.keys(JSON.parse(shown) as object)).toEqual(BODY_KEYS);
+  await app.axe('D10 보낼 내용 펼침');
+  await d.getByRole('button', { name: t('crash.consent.send') }).click();
+  await expect(d).toHaveCount(0);
+  expect(await app.args('resolve_crash_report')).toEqual([{ decision: { kind: 'once', send: true, autoFuture: false } }]);
+  expect(await app.ctl((c) => c.crashSent(), null)).toEqual([shown]);
+  // 보냈고 자동 꺼짐 → 셋째 본문(E-13)
+  await expect(banner(page).getByText(t('crash.banner.body.sent'), { exact: true })).toBeVisible();
+  await expect(banner(page).getByText(t('crash.banner.body.local'))).toHaveCount(0);
+});
+
+test('M-4: 기록 + 자동 켬 → 설정 › 정보 흔적 줄 아래 ‘보내는 내용’ 펼침(기본 접힘) → 열면 caption·같은 본문, 자동 꺼지면 없음', async ({ app }) => {
+  const { page } = app;
+  await app.open({ auth: signedIn, info: { crashNotice: { ...PANIC, acknowledged: true }, crashReportAuto: true } });
+  await page.getByRole('button', { name: t('header.settings') }).click();
+  const row = page.locator('[data-crash-auto-preview]');
+  const summary = row.locator('summary');
+  await expect(summary).toHaveText(t('crash.preview.autoTitle'));
+  await expect(row.locator('pre')).toHaveCount(0);
+  await summary.click();
+  await expect(row.getByText(t('crash.preview.caption'), { exact: true })).toBeVisible();
+  const text = (await row.locator('pre.report-block').textContent()) ?? '';
+  expect(Object.keys(JSON.parse(text) as object)).toEqual(BODY_KEYS);
+  await app.axe('설정 자동 판 미리 보기');
+  // 스위치 끔 → 펼침 없음
+  await autoSwitch(page).click();
+  await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'false');
+  await expect(row).toHaveCount(0);
+});
+
 test('AC-F2-18: Worker 없는 빌드는 [관리자에게 보내기…]·스위치·D10 요소 0', async ({ app }) => {
   const { page } = app;
   await app.open({ info: { crashNotice: PANIC } });

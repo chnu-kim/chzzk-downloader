@@ -231,6 +231,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
             commands::set_local_offset,
             commands::resolve_crash_report,
             commands::acknowledge_crash,
+            commands::crash_report_preview,
             commands::after_action_state,
             commands::set_after_action,
             commands::extend_countdown,

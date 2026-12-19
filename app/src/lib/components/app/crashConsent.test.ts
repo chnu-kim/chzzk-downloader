@@ -25,6 +25,7 @@ vi.mock('../../api', () => ({
   updateInstall: vi.fn(),
   openWebPage: vi.fn(),
   resolveCrashReport: vi.fn(),
+  crashReportPreview: vi.fn(),
   appInfo: vi.fn(),
 }));
 
@@ -98,6 +99,9 @@ const info = (over: Partial<AppInfo> = {}): AppInfo => ({
   ...over,
 });
 
+/** 셸 `crash_report_preview`가 돌려주는 본문(셸 `report_body` 모양, 기록이 없으면 null) */
+const BODY = '{"format":1,"appVersion":"0.1.0","os":"linux","osVersion":"6.8.0","arch":"x86_64","kind":"panic","location":"crates/shell/src/app.rs:42"}';
+
 /** 가짜 셸: resolve_crash_report가 셸처럼 설정·기록을 바꾸고 app_info가 그것을 돌려준다(가짜 백엔드 e2e/mock과 같은 규칙) */
 let shell: AppInfo;
 const calls = () => vi.mocked(api.resolveCrashReport).mock.calls.map((c) => c[0]);
@@ -107,6 +111,7 @@ beforeEach(async () => {
   vi.mocked(api.acknowledgeCrash).mockReset().mockResolvedValue(null);
   vi.mocked(api.openWebPage).mockReset().mockResolvedValue(undefined);
   vi.mocked(api.appInfo).mockReset().mockImplementation(async () => structuredClone(shell));
+  vi.mocked(api.crashReportPreview).mockReset().mockImplementation(async () => (shell.crashNotice ? BODY : null));
   vi.mocked(api.resolveCrashReport)
     .mockReset()
     .mockImplementation(async (d: CrashReportDecision) => {
@@ -132,6 +137,7 @@ beforeEach(async () => {
   crash.dismissed = false;
   crash.decided = false;
   crash.consent = null;
+  crash.preview = null;
 });
 
 afterEach(() => {
@@ -199,7 +205,7 @@ describe('D10 이번 건 판(AC-F2-16·17, DC-67 67.4)', () => {
     expect(box).not.toBeChecked();
   });
 
-  it('채움 1개 = [보내지 않기] = DOM 마지막·첫 포커스, [보내기]는 neutral, Tab 순서 = 링크 → 확인란 → [보내기] → [보내지 않기]', async () => {
+  it('채움 1개 = [보내지 않기] = DOM 마지막·첫 포커스, [보내기]는 neutral, Tab 순서 = 링크 → 확인란 → 펼침 요약 → [보내기] → [보내지 않기]', async () => {
     const user = userEvent.setup();
     renderHome();
     const d = await openOnce(user);
@@ -213,6 +219,8 @@ describe('D10 이번 건 판(AC-F2-16·17, DC-67 67.4)', () => {
     expect(within(d).getByRole('link', { name: t('auth.privacy') })).toHaveFocus();
     await user.tab();
     expect(within(d).getByRole('checkbox')).toHaveFocus();
+    await user.tab();
+    expect(d.querySelector('[data-crash-preview] summary')).toHaveFocus();
     await user.tab();
     expect(buttons[0]).toHaveFocus();
     await user.tab();
@@ -253,6 +261,12 @@ describe('D10 이번 건 판(AC-F2-16·17, DC-67 67.4)', () => {
     await waitFor(() => expect(settings.info?.crashNotice?.autoEligible).toBe(false));
     expect(settings.info?.crashReportAuto).toBe(false);
     expect(review()).toBeNull();
+    // 보내는 동안(미정)은 (가) 그대로, 셸이 보냄을 쓴 뒤 다시 읽으면 셋째 값 E-13(자동 꺼짐)
+    expect(within(banner()).getByText(t('crash.banner.body.local'))).toBeInTheDocument();
+    shell.crashNotice = { ...shell.crashNotice!, send: 'sent' };
+    await settings.loadInfo();
+    await waitFor(() => expect(within(banner()).getByText(t('crash.banner.body.sent'))).toBeInTheDocument());
+    expect(within(banner()).queryByText(t('crash.banner.body.auto'))).toBeNull();
   });
 
   it('[보내기](확인란 체크) → 이 건 + 앞으로 자동(켜짐)', async () => {
@@ -313,6 +327,131 @@ describe('D10 이번 건 판(AC-F2-16·17, DC-67 67.4)', () => {
     await waitFor(() => expect(toasts.items.map((i) => [i.message, i.kind])).toEqual([[errorCopy(err, { place: 'other' }).title, 'danger']]));
     expect(settings.info?.crashNotice?.send).toBe('pending');
     await waitFor(() => expect(review()).not.toBeNull());
+  });
+});
+
+describe("D10 '보낼 내용' 펼침(AC-F2-14 앱 몫, DC-F2.12, E-11)", () => {
+  it('기본 접힘(caption·블록 없음) → 요약을 누르면 caption(E-11) → 셸 본문 그대로의 고정폭 블록, 다시 열면 접힘', async () => {
+    const user = userEvent.setup();
+    renderHome();
+    const d = await openOnce(user);
+    expect(api.crashReportPreview).toHaveBeenCalled();
+    const det = await waitFor(() => {
+      const el = d.querySelector('[data-crash-preview] details') as HTMLDetailsElement | null;
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    const summary = det.querySelector('summary')!;
+    expect(summary.textContent?.trim()).toBe(t('crash.preview.title'));
+    expect(det.open).toBe(false);
+    expect(within(d).queryByText(t('crash.preview.caption'))).toBeNull();
+    expect(d.querySelector('pre')).toBeNull();
+    await user.click(summary);
+    await waitFor(() => expect(det.open).toBe(true));
+    const cap = within(d).getByText(t('crash.preview.caption'));
+    const pre = d.querySelector('pre.report-block') as HTMLElement;
+    expect(pre.textContent).toBe(BODY);
+    // caption은 블록 바로 앞 형제(설명 연결 대신 순서로 읽힌다), 블록은 Tab을 받지 않는다
+    expect(cap.nextElementSibling).toBe(pre);
+    expect(pre.tabIndex).toBe(-1);
+    // 설명(describedby)은 여전히 목적 문단 하나
+    expect(d.getAttribute('aria-describedby')?.split(' ')).toHaveLength(1);
+    await user.click(within(d).getByRole('button', { name: t('crash.consent.dontSend') }));
+    await waitFor(() => expect(dialog()).toBeNull());
+    shell.crashNotice = { ...PANIC };
+    await settings.loadInfo();
+    crash.decided = false;
+    crash.openConsent('once');
+    const again = await screen.findByRole('alertdialog');
+    await waitFor(() => expect(again.querySelector('[data-crash-preview] details')).not.toBeNull());
+    expect((again.querySelector('[data-crash-preview] details') as HTMLDetailsElement).open).toBe(false);
+  });
+
+  it('펼침 요약 위 Enter는 막지 않고(네이티브 여닫기) [보내지 않기]를 실행하지 않는다(Dialog Enter 규칙의 summary 예외)', async () => {
+    const user = userEvent.setup();
+    renderHome();
+    const d = await openOnce(user);
+    const summary = await waitFor(() => {
+      const el = d.querySelector('[data-crash-preview] summary') as HTMLElement | null;
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    // jsdom은 summary의 Enter 활성화를 흉내 내지 않는다: 대화상자가 기본 동작을 막지 않는지를 본다(여닫힘은 웹 E2E가 본다)
+    summary.focus();
+    const ev = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    summary.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(false);
+    await tick();
+    expect(dialog()).not.toBeNull();
+    expect(calls()).toEqual([]);
+  });
+
+  it('셸이 본문을 주지 않으면(null·실패) 펼침 요소 0, 보내기는 그대로', async () => {
+    vi.mocked(api.crashReportPreview).mockResolvedValue(null);
+    const user = userEvent.setup();
+    renderHome();
+    let d = await openOnce(user);
+    await tick();
+    expect(d.querySelector('[data-crash-preview]')).toBeNull();
+    expect(within(d).getByRole('button', { name: t('crash.consent.send') })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(dialog()).toBeNull());
+    vi.mocked(api.crashReportPreview).mockRejectedValue(new Error('x'));
+    crash.decided = false;
+    shell.crashNotice = { ...PANIC };
+    await settings.loadInfo();
+    crash.openConsent('once');
+    d = await screen.findByRole('alertdialog');
+    await tick();
+    expect(d.querySelector('[data-crash-preview]')).toBeNull();
+    expect(toasts.items).toHaveLength(0);
+  });
+
+  it('자동 판(스위치에서 연 D10)도 같은 제목의 펼침', async () => {
+    renderHome();
+    crash.openConsent('auto');
+    const d = await screen.findByRole('alertdialog', { name: t('crash.consent.titleAuto') });
+    await waitFor(() => expect(d.querySelector('[data-crash-preview] summary')?.textContent?.trim()).toBe(t('crash.preview.title')));
+  });
+});
+
+describe('설정 › 정보 자동 판 미리 보기(M-4, E-12·E-11)', () => {
+  const det = () => document.querySelector('[data-crash-auto-preview] details') as HTMLDetailsElement | null;
+  const rows: [string, Partial<AppInfo>, boolean][] = [
+    ['기록 있음·자동 켬 → 펼침', { crashReportAuto: true }, true],
+    ['기록 있음·보냄·자동 켬 → 펼침(보낸 본문)', { crashReportAuto: true, crashNotice: { ...PANIC, send: 'sent', autoEligible: false } }, true],
+    ['자동 꺼짐 → 없음', { crashReportAuto: false }, false],
+    ['기록 없음 → 없음', { crashReportAuto: true, crashNotice: null }, false],
+    ['Worker 없는 빌드 → 없음', { crashReportAuto: true, features: { auth: false } }, false],
+  ];
+  it.each(rows)('%s', async (_n, over, want) => {
+    shell = info(over);
+    settings.info = structuredClone(shell);
+    render(AboutSection, { onerror: () => {} });
+    if (want) {
+      await waitFor(() => expect(det()).not.toBeNull());
+      expect(det()!.querySelector('summary')?.textContent?.trim()).toBe(t('crash.preview.autoTitle'));
+      expect(det()!.open).toBe(false);
+      // 흔적 줄 바로 아래(스위치보다 위)
+      const trace = document.querySelector('.crash-trace')!;
+      expect(trace.nextElementSibling).toHaveAttribute('data-crash-auto-preview');
+    } else {
+      await tick();
+      await tick();
+      expect(document.querySelector('[data-crash-auto-preview]')).toBeNull();
+    }
+  });
+
+  it('열면 caption(E-11 재사용) → 셸 본문 그대로', async () => {
+    const user = userEvent.setup();
+    shell = info({ crashReportAuto: true });
+    settings.info = structuredClone(shell);
+    render(AboutSection, { onerror: () => {} });
+    await waitFor(() => expect(det()).not.toBeNull());
+    await user.click(det()!.querySelector('summary')!);
+    await waitFor(() => expect(det()!.open).toBe(true));
+    const cap = within(det()!).getByText(t('crash.preview.caption'));
+    expect(cap.nextElementSibling?.textContent).toBe(BODY);
   });
 });
 
@@ -442,5 +581,13 @@ describe('문구 원천', () => {
     expect(quoted).toEqual([t('crash.review'), t('crash.consent.auto')]);
     const values = new Set<string>(Object.values(ko));
     for (const q of quoted) expect(values.has(q)).toBe(true);
+  });
+
+  it("도움말 '보낼 내용을 확인한 뒤'가 가리키는 D10 펼침 제목이 앱에 있다(F2-M4 리뷰 D2, E-11)", () => {
+    const md = read('../../../../../help/report.md');
+    const sec = md.slice(md.indexOf('{#report-auto-send}'), md.indexOf('{#report-contact}'));
+    expect(sec).toContain(`${t('crash.review')}]를 누르면 ${t('crash.preview.title')}을 확인한 뒤 보낼 수 있습니다`);
+    // 펼침은 D10(B6 [관리자에게 보내기…]로 연 판)에 있다
+    expect(read('./CrashConsentDialog.svelte')).toContain("t('crash.preview.title')");
   });
 });

@@ -138,7 +138,7 @@
       resumableCount: jobs.resumableCount,
       resumeLabel: label,
       offlineText,
-      crashAuto: crash.bodyAuto,
+      crashBody: crash.body,
     }),
   );
   let spokenKey: string | null = null;
@@ -223,7 +223,7 @@
     ]}
     onclose={() => void crash.acknowledge()}
   >
-    {crashBodyText(crash.bodyAuto)}
+    {crashBodyText(crash.body)}
   </Notice>
 {/if}
 </div>

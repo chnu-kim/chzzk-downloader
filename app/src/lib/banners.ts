@@ -97,9 +97,12 @@ export function resumeLabel(n: number): string {
   return t(n === 1 ? 'action.resume' : 'banner.resumeAll');
 }
 
-/** B6 본문(C-f1-2): `auto` = `crash.bodyAuto`(송신 사실). 거짓이면 (가) 이 컴퓨터에만 있음, 참이면 (나) 보냄 */
-export function crashBodyText(auto: boolean): string {
-  return t(auto ? 'crash.banner.body.auto' : 'crash.banner.body.local');
+/** B6 본문 갈래(C-f1-2·E-13): (가) 이 컴퓨터에만 있음 · (나) 자동 보내기로 보냄 · 보냄(이번 건만 보냈고 자동 꺼짐) */
+export type CrashBody = 'local' | 'auto' | 'sent';
+
+/** B6 본문(C-f1-2): 갈래는 `crash.body`(송신 사실) */
+export function crashBodyText(body: CrashBody): string {
+  return t(`crash.banner.body.${body}`);
 }
 
 /** 업데이트 실패 배너를 읽을 글: 화면의 두 칸(제목 + 본문 `common.keepUsing`). 서명 확인 실패는 제목이 `update.untrusted`(DC-65 R65-2) */
@@ -122,8 +125,8 @@ export interface BannerSpeechInput {
   resumeLabel: string;
   /** 오프라인 배너 글(유예 끝 시각 포함). 낭독 `text`에만 쓰고 `key`에는 넣지 않는다(시각을 다시 계산해도 다시 읽지 않게, DC-04 ⑤) */
   offlineText: string;
-  /** B6 본문 갈래: 이 기록을 보냈거나 자동 보내기로 보낸다(C-f1-2 (나), `crash.bodyAuto`) */
-  crashAuto: boolean;
+  /** B6 본문 갈래(C-f1-2·E-13, `crash.body`) */
+  crashBody: CrashBody;
 }
 
 /**
@@ -163,7 +166,7 @@ export function bannerSpeech(s: BannerSpeechInput): { key: string; text: string;
       };
     case 'crash':
       // 동작이 둘 이상이 될 수 있어(f2 보내기 단추) 동작 이름은 함께 읽지 않는다(patterns.md §1.4 낭독)
-      return { key: `crash:${s.crashAuto}`, text: `${t('crash.banner.title')}. ${crashBodyText(s.crashAuto)}`, urgent: false };
+      return { key: `crash:${s.crashBody}`, text: `${t('crash.banner.title')}. ${crashBodyText(s.crashBody)}`, urgent: false };
   }
 }
 

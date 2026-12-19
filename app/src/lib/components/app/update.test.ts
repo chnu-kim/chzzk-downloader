@@ -739,7 +739,7 @@ describe('bannerSpeech(ADR-0033)', () => {
     resumableCount: 0,
     resumeLabel: t('banner.resumeAll'),
     offlineText: '',
-    crashAuto: false,
+    crashBody: 'local',
   } as const;
   type In = Parameters<typeof bannerSpeech>[0];
   const speech = (over: Partial<In>) => bannerSpeech({ ...base, ...over } as In);

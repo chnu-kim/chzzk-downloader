@@ -2,6 +2,7 @@
 // B6는 확인하지 않은 기록이 있을 때 후보이고, [×]는 셸에 확인 표시를 쓴다(재시작해도 다시 안 보임, AF-04).
 // 쓰기에 실패해도 이번 실행 동안은 숨긴다(다음 실행에 다시 보이는 쪽이 정보를 잃지 않는다, 사양 보충 S-2).
 import * as api from '../api';
+import type { CrashBody } from '../banners';
 import type { CrashNoticeDto, CrashReportDecision } from '../bindings';
 import { errorCopy, toAppError } from '../copy/errors';
 import { t } from '../copy/ko';
@@ -26,6 +27,15 @@ export function crashBodyAuto(notice: Pick<CrashNoticeDto, 'send' | 'autoEligibl
   return notice.send === 'sent' || (crashReportAuto && notice.autoEligible);
 }
 
+/**
+ * B6 본문 셋째 갈래(E-13, 개정 25 ②): 보냈고(`sent`, Worker가 받은 뒤에만 쓰인다) 자동 보내기가 꺼져 있으면 '보냈어요'
+ * (D10 이번 건 [보내기]·확인란 해제로 보낸 뒤, 또는 보낸 뒤 스위치를 끈 경우). 미정·실패는 그대로 (가)·(나)(`crashBodyAuto`)
+ */
+export function crashBody(notice: Pick<CrashNoticeDto, 'send' | 'autoEligible'>, crashReportAuto: boolean): CrashBody {
+  if (notice.send === 'sent' && !crashReportAuto) return 'sent';
+  return crashBodyAuto(notice, crashReportAuto) ? 'auto' : 'local';
+}
+
 class CrashStore {
   /** 이번 실행에서 [×]를 눌렀다 */
   dismissed = $state(false);
@@ -40,6 +50,12 @@ class CrashStore {
   autoFuture = $state(false);
   /** 스위치 끔을 셸에 쓰는 중(끝나기 전 다시 눌러도 끔을 두 번 보내지 않는다, F2-M4 리뷰 nit 2) */
   private turningOff = false;
+  /**
+   * 지금 기록을 보낸다면 보낼 본문(셸 `crash_report_preview`, 보내는 바이트와 같은 JSON 한 줄, DC-F2.12). D10 '보낼 내용' 펼침과
+   * 설정 › 정보 자동 판 미리 보기(M-4)가 함께 읽는다. 없거나 읽지 못하면 null이고 펼침을 그리지 않는다
+   */
+  preview: string | null = $state(null);
+  private previewSeq = 0;
 
   /** 남아 있는 기록(확인과 무관, 7일). 없으면 null — 흔적 줄·보고 크래시 줄이 읽는다 */
   get notice(): CrashNoticeDto | null {
@@ -52,10 +68,10 @@ class CrashStore {
     return n !== null && !n.acknowledged && !this.dismissed;
   }
 
-  /** B6 본문이 (나)인가(`crashBodyAuto`). 기록이 없으면 거짓 */
-  get bodyAuto(): boolean {
+  /** B6 본문 갈래(`crashBody`). 기록이 없으면 (가) */
+  get body(): CrashBody {
     const n = this.notice;
-    return n !== null && crashBodyAuto(n, settings.info?.crashReportAuto ?? false);
+    return n === null ? 'local' : crashBody(n, settings.info?.crashReportAuto ?? false);
   }
 
   /**
@@ -70,10 +86,26 @@ class CrashStore {
     return n.send === 'pending' && n.autoEligible;
   }
 
-  /** D10을 연다(이번 건: B6 단추, 자동: 설정 스위치를 켬). 확인란은 늘 해제로 연다 */
+  /** D10을 연다(이번 건: B6 단추, 자동: 설정 스위치를 켬). 확인란은 늘 해제로 연다. 보낼 내용은 열 때 다시 읽는다 */
   openConsent(kind: ConsentKind): void {
     this.autoFuture = false;
     this.consent = kind;
+    void this.loadPreview();
+  }
+
+  /**
+   * 보낼 본문을 셸에서 다시 읽는다(로컬 파일 읽기, 네트워크 없음). 실패는 알리지 않고 펼침을 숨긴다(보내기 자체는 막히지 않는다).
+   * 늦게 온 앞 응답이 뒤 응답을 덮지 않게 마지막 호출만 쓴다
+   */
+  async loadPreview(): Promise<void> {
+    const seq = ++this.previewSeq;
+    let text: string | null = null;
+    try {
+      text = await api.crashReportPreview();
+    } catch {
+      text = null;
+    }
+    if (seq === this.previewSeq) this.preview = text;
   }
 
   /**

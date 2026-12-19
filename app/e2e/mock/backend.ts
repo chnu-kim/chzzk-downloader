@@ -239,6 +239,8 @@ export interface E2EController {
   setDelegated(channels: ChannelRefDto[]): Promise<void>;
   /** 다음 한 번의 그 command를 실패시킨다 */
   failNext(cmd: string, error: AppError): void;
+  /** 가짜 WorkerApi가 받은 크래시 보고 본문들(보낸 순서, AC-F2-14: 미리 보기 글 == 받은 본문) */
+  crashSent(): string[];
   /** main 창 포커스를 바꾼다(Rust `window-focus` 이벤트 흉내, `WindowFocusPayload`) */
   windowFocus(focused: boolean): Promise<void>;
   /** 그 파일 이름의 다음 check_output 결과를 바꾼다(scenario.outputs와 같은 모양) */
@@ -393,6 +395,33 @@ export function install(scenario: Scenario = {}): E2EController {
   const crashAckKey = 'e2e.crashAcknowledged';
   let crashNotice = scenario.info?.crashNotice ?? null;
   if (crashNotice && sessionStorage.getItem(crashAckKey) === '1') crashNotice = { ...crashNotice, acknowledged: true };
+  /**
+   * 셸 흉내(crash_send.rs `report_body`): 기록 → 보낼 본문(JSON 한 줄, 필드 순서 = 바이트 순서). OS 판은 앞쪽 숫자·점만(아니면
+   * unknown), 위치는 작업 공간 경로만 그대로(아니면 external). 기록이 없으면 null
+   */
+  const crashBody = (): string | null => {
+    if (!crashNotice) return null;
+    const i = { ...INFO, ...scenario.info };
+    const lead = /^[0-9.]*/.exec(i.osVersion ?? '')?.[0] ?? '';
+    const parts: string[] = [];
+    for (const p of lead.split('.')) {
+      if (p === '' || p.length > 9 || parts.length === 4) break;
+      parts.push(p);
+    }
+    const c = crashNotice.crash;
+    const loc = c.exit === 'panic' ? c.location : null;
+    return JSON.stringify({
+      format: 1,
+      appVersion: i.version,
+      os: scenario.platform ?? i.platform,
+      osVersion: parts.length ? parts.join('.') : 'unknown',
+      arch: i.arch ?? 'unknown',
+      kind: c.exit,
+      location: loc === null ? null : /^(crates|app\/src-tauri)\/.+\.rs:[1-9][0-9]{0,6}$/.test(loc) ? loc : 'external',
+    });
+  };
+  /** 가짜 WorkerApi가 받은 본문(crashSent) */
+  const crashSent: string[] = [];
   // 예전 설정 후보(DC-71): 셸은 답(가져오기·나중에)을 표식 파일로 남겨 다음 실행에 다시 묻지 않는다. 가짜 백엔드는 답만
   // sessionStorage에 남긴다(새로고침 = 다시 실행). 답하지 않고 새로고침하면 같은 후보가 다시 온다
   const legacyAnswerKey = 'e2e.legacyAnswered';
@@ -653,8 +682,15 @@ export function install(scenario: Scenario = {}): E2EController {
             ? { ...crashNotice, send: 'pending', autoEligible: true }
             : { ...crashNotice, send: 'sent', autoEligible: false };
       }
+      // 보낸 것(이번 건 확인란 해제의 즉시 송신, 자동 켬의 자동 송신)은 가짜 WorkerApi가 받은 본문으로 남긴다(셸 flush 흉내)
+      if (crashNotice && ((d.kind === 'once' && d.send) || (d.kind === 'auto' && d.send))) {
+        const b = crashBody();
+        if (b) crashSent.push(b);
+      }
       return { crashReportAuto };
     },
+    // 셸 흉내(CrashSender::preview): 지금 기록을 보낸다면 보낼 본문. 송신 상태와 무관(보낸 기록도 같은 본문), 기록이 없으면 null
+    crash_report_preview: () => crashBody(),
     pick_folder: () => (scenario.pickFolderPending ? new Promise<never>(() => {}) : picked),
     preview_file_name_template: (a) => previewTemplate(a.template as string),
     auth_status: () => {
@@ -1025,6 +1061,7 @@ export function install(scenario: Scenario = {}): E2EController {
     failNext(cmd, error) {
       failures[cmd] = error;
     },
+    crashSent: () => [...crashSent],
     windowFocus: (f) => {
       focused = f;
       return emit('window-focus', { focused: f });

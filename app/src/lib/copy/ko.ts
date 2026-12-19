@@ -319,6 +319,7 @@ export const ko = {
   'crash.banner.title': '지난번에 앱이 갑자기 꺼졌어요',
   'crash.banner.body.local': '기록은 이 컴퓨터에만 있고 보내지 않았어요. 문제 보고용 정보를 복사해 관리자에게 보내 주세요.',
   'crash.banner.body.auto': '자동 보내기가 켜져 있어 이 기록을 관리자에게 보내요.',
+  'crash.banner.body.sent': '이 기록을 관리자에게 보냈어요.',
   'crash.trace': '앱이 갑자기 꺼진 시각: {time}',
   // 크래시 보고 보내기(f2, 문구표 C-f1-10·C-f2-1~12·C-f2-19). C-f2-3·C-f2-11은 실제로 보내는 CPU 종류(arch)를 넣었다(carryover, 처리방침 #crash와 같은 항목)
   'crash.review': '관리자에게 보내기…',
@@ -332,6 +333,9 @@ export const ko = {
   'crash.consent.send': '보내기',
   'crash.consent.dontSend': '보내지 않기',
   'crash.consent.auto': '앞으로 자동으로 보내기',
+  'crash.preview.title': '보낼 내용',
+  'crash.preview.autoTitle': '보내는 내용',
+  'crash.preview.caption': '보내는 내용에는 채널 이름이나 네이버 로그인 정보가 들어가지 않아요.',
   'settings.crashReportAuto': '앱이 갑자기 꺼지면 기록을 관리자에게 자동으로 보내기',
   'settings.crashReportAuto.help': '앱 버전, 운영체제, CPU 종류, 꺼진 종류, 오류가 난 코드 위치만 보내요.',
   'toast.crashReportOff': '자동 보내기를 껐어요',

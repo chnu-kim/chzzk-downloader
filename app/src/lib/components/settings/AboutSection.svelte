@@ -84,6 +84,14 @@
     else void crash.turnOff();
   }
 
+  // 자동 판 미리 보기(M-4, DC-F2.12): 기록이 있고 자동 보내기가 켜진 동안 흔적 줄 아래 펼침 하나(기본 접힘, 열림을 저장하지 않음).
+  // 블록 = 셸이 보낼(또는 보낸) 바이트 그대로. 기록·설정이 다시 읽히면(`settings.loadInfo`) 본문도 다시 읽는다
+  let autoPreviewOpen = $state(false);
+  const autoPreviewOn = $derived(!!info?.features.auth && !!info.crashReportAuto && crash.notice !== null);
+  $effect(() => {
+    if (autoPreviewOn && crash.notice) void crash.loadPreview();
+  });
+
   // 비정상 종료 흔적 한 줄(f1 C-f1-7): 기록이 있는 동안(확인과 무관, 7일까지). 시각은 when.ts 표기, 분 시계를 따른다
   const crashAt = $derived.by(() => {
     const c = crash.notice?.crash;
@@ -212,6 +220,19 @@
     <div class="row crash-trace">
       <p class="read">{t('crash.trace', { time: whenText(crashAt, clock.now) })}</p>
     </div>
+    {#if autoPreviewOn && crash.preview !== null}
+      <!-- 자동 판 미리 보기(M-4): 제목 E-12, caption은 D10과 같은 E-11 -->
+      <div class="row preview-row" data-crash-auto-preview>
+        <div class="preview">
+          <Disclosure variant="inline" title={t('crash.preview.autoTitle')} bind:open={autoPreviewOpen}>
+            {#if autoPreviewOpen}
+              <p class="preview-caption">{t('crash.preview.caption')}</p>
+              <ReportBlock text={crash.preview} />
+            {/if}
+          </Disclosure>
+        </div>
+      </div>
+    {/if}
   {/if}
 
   {#if info?.features.auth}

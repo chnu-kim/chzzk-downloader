@@ -2,9 +2,10 @@
 // 기준 ID는 work/app-v2/spec/ui-part2.md §16·ui-part1.md §1. 실제 레이아웃이 필요한 것(포커스·스크롤·rAF)만 여기서 본다.
 import type { Page } from '@playwright/test';
 import type { AuthStatusDto } from '../src/lib/bindings';
+import { resolved } from '../src/test/fixtures';
 import { err, job } from '../src/test/jobFixtures';
 import { installHook } from '../e2e-verify/ipc-hook';
-import { actionLabel, t } from './copy';
+import { actionLabel, rangeChip, t } from './copy';
 import { expect, test } from './fixtures';
 
 const base: AuthStatusDto = {
@@ -330,6 +331,51 @@ test('설정 왕복: 홈 스크롤 복원, ⚙ 다시 열면 맨 위, 설정의 
   expect(await main.evaluate((m) => m.scrollTop)).toBe(0);
   expect(await page.evaluate(() => history.length)).toBe(len0);
   expect(await page.evaluate(() => (window as unknown as { __hist: number }).__hist)).toBe(0);
+});
+
+test('설정 왕복: 카드의 구간·화질·파일 이름이 그대로이고 [받기]가 그 값으로 넣는다(DC-06 "카드 상태 유지", MV1 ux-1)', async ({ app }) => {
+  const { page } = app;
+  const r = resolved();
+  await app.open({ auth: base, resolve: { [r.url]: r } });
+  await urlInput(page).fill(r.url);
+  await page.getByRole('button', { name: t('common.load') }).click();
+  const card = page.getByRole('region', { name: r.meta.title });
+  await expect(card).toBeVisible();
+  // 구간 0:10:00~0:20:00을 적용하고, 화질은 둘째(720p), 파일 이름을 고친다
+  const editor = page.getByRole('dialog', { name: t('rangeEditor.title') });
+  await card.getByRole('button', { name: t('range.edit.label') }).click();
+  await editor.getByRole('textbox', { name: t('range.start') }).fill('0:10:00');
+  await editor.getByRole('textbox', { name: t('range.end') }).fill('0:20:00');
+  await editor.getByRole('button', { name: new RegExp(t('rangeEditor.apply.label')) }).click();
+  await expect(editor).toBeHidden();
+  // 사람이 하듯 그 행을 바닥 고정 줄 위로 올린 뒤 라벨을 누른다(라디오 input은 sr-only, audio.spec.ts와 같은 방식)
+  const q720 = card.locator('label').filter({ hasText: '720p' });
+  await q720.evaluate((el) => el.scrollIntoView({ block: 'nearest' }));
+  await q720.click();
+  await expect(card.getByRole('radio', { name: /720p/ })).toBeChecked();
+  await card.getByRole('textbox', { name: t('filename.label') }).fill('고친 이름');
+  const summary = t('range.summary.label', { range: rangeChip({ startMs: 600000, endMs: 1200000 }), length: '0:10:00' });
+  await expect(card.getByText(summary)).toBeVisible();
+  // 설정에 갔다가 [←]로 돌아온다(홈이 언마운트됐다 다시 붙는다)
+  await gear(page).click();
+  await expect(settingsH1(page)).toBeVisible();
+  await expect(card).toBeHidden();
+  await page.getByRole('button', { name: t('header.back') }).click();
+  await expect(card).toBeVisible();
+  // 홈 진입 포커스는 주소 칸(T06.2), 카드 제목으로 다시 가져가지 않는다
+  await expect(urlInput(page)).toBeFocused();
+  await expect(card.getByText(summary)).toBeVisible();
+  await expect(card.getByRole('radio', { name: /720p/ })).toBeChecked();
+  await expect(card.getByRole('textbox', { name: t('filename.label') })).toHaveValue('고친 이름');
+  const download = card.getByRole('button', { name: t('card.download') });
+  await expect(download).not.toHaveAttribute('aria-disabled', 'true');
+  await download.click();
+  await expect(card).toBeHidden();
+  const reqs = ((await app.args('enqueue')) as { req: Record<string, unknown> }[]).map((e) => e.req);
+  expect(reqs).toHaveLength(1);
+  expect(reqs[0].range).toEqual({ startMs: 600000, endMs: 1200000 });
+  expect(reqs[0].qualityId).toBe('q720');
+  expect(reqs[0].fileName).toBe('고친 이름 (0.10.00~0.20.00)');
 });
 
 /** 창에 글 끌기 이벤트를 보낸다(대상 요소 위) */

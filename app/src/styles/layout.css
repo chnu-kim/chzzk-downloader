@@ -37,13 +37,31 @@
   .fullsheet {
     overflow: auto;
   }
-  /* FieldRow: 라벨은 모든 폭에서 위(ui.css, DC-21 21-1). 좁으면 동작 칸도 값 아래 줄로 */
+  /* FieldRow: 라벨은 모든 폭에서 위(ui.css, DC-21 21-1). 좁으면 동작 칸은 값 칸 내용 폭이 행 폭의 50% 밑일 때만 아래 줄 끝으로(DC-41-1,
+     검증 v1 visual2-4: 아주 크게 블록과 같은 규칙, 설명은 그 블록) */
   .fieldrow:has(> .fieldrow-actions) {
-    grid-template-columns: minmax(0, 1fr);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    row-gap: var(--gap-label);
+  }
+  .fieldrow:has(> .fieldrow-actions) > :is(.fieldrow-label, .fieldrow-help) {
+    flex: 0 0 100%;
+  }
+  .fieldrow:has(> .fieldrow-actions) > .fieldrow-label {
+    margin-bottom: calc(var(--space-8) - var(--gap-label));
+  }
+  .fieldrow:has(> .fieldrow-actions) > .fieldrow-help {
+    margin-top: calc(var(--space-4) - var(--gap-label));
+  }
+  .fieldrow:has(> .fieldrow-actions) > .fieldrow-value {
+    flex: 1 1 0;
+    min-width: 50%;
   }
   .fieldrow-actions {
     flex-wrap: wrap;
-    margin-top: var(--gap-label);
+    margin-top: 0;
+    margin-inline-start: auto;
   }
   /* 카드 바닥 버튼 줄은 다음 줄로 접는다. 주소 입력줄·카드 바닥 줄은 고정을 풀고 내용과 함께 흐른다(UI 개편 Y4:
      좁은 창·아주 크게에서는 툴바 + 두 고정 줄이 높이를 먹고 큰 내용이 그 밑에 반쯤 가린다. 툴바는 한 줄로 남는다) */
@@ -91,12 +109,32 @@
 :root[data-text-scale="x-large"] .fullsheet {
   overflow: auto;
 }
+/* 아주 크게의 동작 칸(DC-41-1, 검증 v1 visual2-4·visual3-5): 값 칸 내용 폭이 행 폭(= 카드 내용 폭)의 50% 밑으로 내려갈 때만 아래 줄
+   **끝**으로 간다(값 칸 min-width 50%가 넘치면 감긴다). 1366에서는 칸 옆에 남아 숨긴 [원래 이름으로] 자리가 빈 줄을 만들지 않는다.
+   감긴 줄과의 간격은 행 row-gap(--gap-label)이고, 라벨 아래 8·도움말 위 4는 그만큼 빼 그대로 둔다 */
 :root[data-text-scale="x-large"] .fieldrow:has(> .fieldrow-actions) {
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  row-gap: var(--gap-label);
+}
+:root[data-text-scale="x-large"] .fieldrow:has(> .fieldrow-actions) > :is(.fieldrow-label, .fieldrow-help) {
+  flex: 0 0 100%;
+}
+:root[data-text-scale="x-large"] .fieldrow:has(> .fieldrow-actions) > .fieldrow-label {
+  margin-bottom: calc(var(--space-8) - var(--gap-label));
+}
+:root[data-text-scale="x-large"] .fieldrow:has(> .fieldrow-actions) > .fieldrow-help {
+  margin-top: calc(var(--space-4) - var(--gap-label));
+}
+:root[data-text-scale="x-large"] .fieldrow:has(> .fieldrow-actions) > .fieldrow-value {
+  flex: 1 1 0;
+  min-width: 50%;
 }
 :root[data-text-scale="x-large"] .fieldrow-actions {
   flex-wrap: wrap;
-  margin-top: var(--gap-label);
+  margin-top: 0;
+  margin-inline-start: auto;
 }
 :root[data-text-scale="x-large"] .card-footer {
   flex-wrap: wrap;

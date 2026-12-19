@@ -194,12 +194,24 @@ test.describe('고정 줄(DC-34)', () => {
   test('MG1 x-card-name-edited(720×520): 마우스로 누른 이름 칸은 옮기지 않고, 같은 자리의 키보드 포커스는 옮긴다', async ({ app }) => {
     await openScene(app, 'x-card-name-edited', W720);
     const page = app.page;
-    // 문서 끝(고치기 전 쉼 자리)으로 되돌려 [구간 편집…]이 주소 줄 아랫변에 걸치게 둔다
+    // 문서 끝(고치기 전 쉼 자리) 쪽으로 되돌려 조작 요소가 주소 줄 아랫변에 걸치게 둔다. 주소 칸 라벨(MV1 standard-1)로 주소 줄이
+    // 높아져 끝 자리에서는 걸치는 요소가 없을 수 있어, 끝에서 1px씩 올라가며 처음 걸치는 자리를 쓴다(시험의 뜻 = 걸친 자리에서 시작)
     const place = () =>
       page.evaluate(() => {
         (document.activeElement as HTMLElement | null)?.blur();
         const main = document.querySelector<HTMLElement>('.main')!;
-        main.scrollTop = main.scrollHeight - main.clientHeight;
+        const cuts = () => {
+          const edge = document.querySelector('.urlbar')!.getBoundingClientRect().bottom;
+          return [...main.querySelectorAll('button, input, [role="radio"]')].some((el) => {
+            const q = el.getBoundingClientRect();
+            return !el.closest('.urlbar') && q.width > 1 && q.top < edge - 0.5 && q.bottom > edge + 0.5;
+          });
+        };
+        const end = main.scrollHeight - main.clientHeight;
+        for (let y = end; y >= Math.max(0, end - 200); y--) {
+          main.scrollTop = y;
+          if (cuts()) break;
+        }
         return main.scrollTop;
       });
     const look = () =>
@@ -458,4 +470,91 @@ test.describe('이름 칸(DC-41)', () => {
     });
     expect(r.ratio >= 0.5 || r.below).toBe(true);
   });
+
+  // 검증 v1 visual2-4·visual3-5: 아주 크게는 50% 밑일 때만 아래 줄로, 내려가면 줄 끝. 1366 아주 크게는 칸 옆이라 숨긴 단추 자리가 빈 줄을 만들지 않는다
+  for (const c of [
+    { name: '1366 아주 크게', vp: { width: 1366, height: 768 }, scale: 'x-large' as const, below: false },
+    { name: '320 아주 크게', vp: { width: 320, height: 231 }, scale: 'x-large' as const, below: true },
+  ]) {
+    test(`DC-41-1 ${c.name}: 동작 칸은 50% 밑에서만 아래 줄, 내려가면 줄 끝·같은 줄이면 빈 줄 없음`, async ({ app }) => {
+      await openScene(app, 'card-rewind-default', c);
+      const r = await app.page.evaluate(() => {
+        const input = document.querySelector<HTMLElement>('.fields input[type="text"], .fields input:not([type])')!;
+        const row = input.closest('.fieldrow')!;
+        const value = row.querySelector('.fieldrow-value')!.getBoundingClientRect();
+        const actions = row.querySelector('.fieldrow-actions')!.getBoundingClientRect();
+        const rr = row.getBoundingClientRect();
+        return { below: actions.top >= value.bottom - 0.5, endGap: rr.right - actions.right, valueRatio: value.width / rr.width, rowBottom: rr.bottom, valueBottom: value.bottom };
+      });
+      expect(r.below, '아래 줄').toBe(c.below);
+      expect(Math.abs(r.endGap), '줄 끝').toBeLessThanOrEqual(1);
+      if (!c.below) {
+        expect(r.valueRatio).toBeGreaterThanOrEqual(0.5);
+        // 같은 줄: 숨긴 단추 자리가 칸 밑에 높이를 남기지 않는다(행 아래끝 = 값 줄 아래끝, 도움말 줄 없음)
+        expect(Math.abs(r.rowBottom - r.valueBottom)).toBeLessThanOrEqual(1);
+      }
+    });
+  }
 });
+
+// 검증 v1 visual3-7: 아주 크게 + 카드 + 토스트에서 목록 머리의 sr-only 글(position: absolute)이 스크롤 영역(.main) 밖 문서 기준으로 놓여
+// 문서가 484px 넘쳤다(창 전체가 위로 밀려 머리 줄·주소 줄이 사라질 수 있음). 스크롤 영역이 절대 위치 자손을 품어 문서는 넘치지 않는다
+for (const c of [W1366, { name: '1366 아주 크게', vp: { width: 1366, height: 768 }, scale: 'x-large' as const }, { name: '320 아주 크게', vp: W320.vp, scale: 'x-large' as const }]) {
+  test(`문서는 넘치지 않는다(x-card-toast, ${c.name})`, async ({ app }) => {
+    await openScene(app, 'x-card-toast', c);
+    const doc = await app.page.evaluate(() => {
+      const se = document.scrollingElement as HTMLElement;
+      return { sh: se.scrollHeight, ch: se.clientHeight, sw: se.scrollWidth, cw: se.clientWidth };
+    });
+    expect(doc.sh, '문서 세로').toBeLessThanOrEqual(doc.ch);
+    expect(doc.sw, '문서 가로').toBeLessThanOrEqual(doc.cw);
+  });
+}
+
+// 검증 v1 MV1 하네스(x-card-toast w720 focus-obscured): 붙은 바닥 줄은 토스트가 뜬 동안 스크롤 영역 아래 안쪽 여백 위에 붙고 토스트는
+// 그 위에 뜬다. 포커스 여백(scroll-padding-bottom)이 여백을 빼먹어 Tab으로 간 화질 선택지가 토스트 아래 20px 띠에 쉬어 가려졌다.
+// 여백이 토스트 위끝까지 덮는다(+ 가장자리 하나)
+test('카드 + 토스트: 아래 포커스 여백이 토스트 위끝 위까지 덮는다(720×520)', async ({ app }) => {
+  await openScene(app, 'x-card-toast', W720);
+  const r = await app.page.evaluate(() => {
+    const m = document.querySelector<HTMLElement>('.main')!;
+    const toast = document.querySelector('.toast-card')!.getBoundingClientRect();
+    return { spb: parseFloat(getComputedStyle(m).scrollPaddingBottom), need: m.getBoundingClientRect().bottom - toast.top };
+  });
+  expect(r.spb).toBeGreaterThanOrEqual(r.need);
+});
+
+// 검증 v1 visual-1(decisions 개정 22): 업데이트 배너도 DC-60 ⑭ 높이 상한 B = 창 높이 − 툴바 아래끝 − control-h − edge. 넘치면 배너 자리가
+// 스크롤하고, 배너가 밀어낸 본문 포커스(주소 칸)는 창 안이다(2.4.11 offscreen-at-rest)
+for (const slug of ['x-update-downloading', 'x-update-downloading-bytes']) {
+  for (const c of [{ name: '320×231 아주 크게', vp: W320.vp, scale: 'x-large' as const }, W1366]) {
+    test(`업데이트 배너 높이 상한·포커스 창 안(${slug}, ${c.name})`, async ({ app }) => {
+      await openScene(app, slug, c);
+      await frames(app.page);
+      const r = await app.page.evaluate(() => {
+        const slot = document.querySelector<HTMLElement>('[data-banner-slot]')!;
+        const bar = document.querySelector('.toolbar')!.getBoundingClientRect();
+        const probe = document.createElement('div');
+        probe.style.cssText = 'position:absolute;visibility:hidden;height:var(--control-h);width:var(--edge)';
+        document.body.append(probe);
+        const pr = probe.getBoundingClientRect();
+        probe.remove();
+        const cap = Math.floor(innerHeight - bar.bottom - pr.height - pr.width);
+        const a = document.activeElement as HTMLElement;
+        const ar = a.getBoundingClientRect();
+        return {
+          cap,
+          h: slot.getBoundingClientRect().height,
+          overflow: slot.hasAttribute('data-overflow'),
+          scrolls: getComputedStyle(slot).overflowY,
+          focus: a.id,
+          inView: ar.top >= bar.bottom - 0.5 && ar.bottom <= innerHeight + 0.5,
+        };
+      });
+      expect(r.h).toBeLessThanOrEqual(r.cap + 1);
+      if (r.overflow) expect(r.scrolls).toBe('auto');
+      expect(r.focus).toBe('url-input');
+      expect(r.inView).toBe(true);
+    });
+  }
+}

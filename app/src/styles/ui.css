@@ -187,6 +187,10 @@
   border-color: transparent;
   color: var(--fg-disabled);
 }
+/* 꺼진 유령 단추는 아이콘도 꺼짐 색이다(검증 v1 visual2-7): .btn-ghost .icon(--fg-muted)이 꺼짐 규칙보다 구체적이라 깃발만 진했다 */
+.btn.btn-ghost:is([disabled], [aria-disabled="true"]):not([aria-busy="true"]) .icon {
+  color: var(--fg-disabled);
+}
 
 /* 불러오는 중: 폭을 유지한 채 글자만 투명하게 하고 가운데에 스피너를 둔다.
    visibility: hidden은 접근성 트리에서 이름을 지우므로 쓰지 않는다 */
@@ -1333,7 +1337,9 @@
   top: 0;
   z-index: var(--z-sticky);
   display: flex;
-  gap: var(--gap-sibling);
+  flex-wrap: wrap;
+  column-gap: var(--gap-sibling);
+  row-gap: var(--gap-label);
   padding-bottom: calc(var(--space-8) - 1px);
   border-bottom: 1px solid transparent;
   background: var(--bg);
@@ -1351,6 +1357,13 @@
 .urlbar-field {
   flex: 1;
   min-width: 0;
+}
+/* 주소 칸 라벨(decisions 개정 21): 칸 위 한 줄 전체, 보조 글 크기·보조 색. 라벨과 칸 사이 --gap-label은 포커스 링(2 + offset 2)보다 넓다 */
+.urlbar-label {
+  flex-basis: 100%;
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
+  color: var(--fg-muted);
 }
 .card-footer {
   position: sticky;
@@ -1436,6 +1449,10 @@
   margin-bottom: var(--space-8);
   color: var(--fg);
 }
+/* 위 내용과 가까운 행(구간 편집의 '구간', 검증 v1 visual-5): 라벨이 이끄는 칸 쪽에 붙게 라벨 아래 4. 위 여백은 쓰는 쪽이 늘려 합을 지킨다 */
+.fieldrow-snug > .fieldrow-label {
+  margin-bottom: var(--space-4);
+}
 .fieldrow-value {
   display: flex;
   align-items: center;
@@ -1465,6 +1482,9 @@
   display: flex;
   align-items: stretch;
   min-height: var(--toolbar-h);
+  /* 단추가 툴바 높이를 꽉 채우지 않게 위아래 4(검증 v1 visual2-10·visual3-2): 아주 크게(--control-h 56)에서 [⚙] 눌림 면이 창 위끝·아랫선에
+     붙고 포커스 링(2 + offset 2)이 창 위에서 잘렸다. 기본·크게는 단추 + 8이 --toolbar-h 안이라 높이가 그대로다(border-box) */
+  padding-block: var(--space-4);
   background: var(--bg);
   border-bottom: 1px solid var(--separator);
 }
@@ -2047,5 +2067,38 @@
   }
   .drop-label {
     border: 2px solid CanvasText;
+  }
+  /* 칸 안 보기 단추(SecretField 눈)는 쉴 때 테두리를 바탕색으로 둔다(검증 v1 visual2-11): 칸 테두리 안쪽 1~2px에 단추 테두리가 붙어
+     칸의 위·오른쪽·아래가 이중선으로 보였다. 칸 테두리가 상자를 이미 그리고, 켜짐은 아래 토글 규칙의 Highlight 면·테두리로 갈린다(DC-11 ② 두 단서) */
+  .field-wrap > .icon-btn:not([aria-pressed="true"]) {
+    border-color: Canvas;
+  }
+  /* 빈 목록 단계 번호 배지(검증 v1 visual-3, foundations §2.7 배지 = 1px CanvasText 테두리): 면(--surface-2)이 사라져 숫자만 떴다.
+     폭·높이는 그대로다(전역 border-box라 테두리가 안쪽에 그려진다) */
+  .empty > .steps > li::before {
+    border: 1px solid CanvasText;
+  }
+  /* 작성자 색(--fg-muted)을 직접 받은 꺾쇠·펼침 삼각형·메뉴 아이콘은 곁 글자의 시스템 색을 따른다(검증 v1 visual2-5·visual3-4,
+     foundations §2.7 fg-muted → CanvasText): svg는 forced에서 부모 색만 물려받는다 */
+  .disclosure > summary .icon,
+  .disclosure-row > summary .icon,
+  .select-wrap > .icon,
+  .menu-item > .icon,
+  .btn-ghost .icon {
+    color: inherit;
+  }
+  /* 꺼진 선택지는 줄 전체가 GrayText다(검증 v1 visual2-12·visual3-6, DC-13 ④, ui-part2 꺼짐 = 글자까지 회색):
+     꼬리(fps·가장 좋은 화질)·설명·크기 글자가 보통 글자색으로 남아 반쯤 켜진 줄로 읽혔다 */
+  .choice:has(input:disabled) :is(.choice-tail, .choice-description, .choice-trailing) {
+    color: GrayText;
+  }
+  /* 지금 화면 단추(설정의 [⚙] aria-current="page")는 켜진 토글과 같은 Highlight 면(검증 v1 visual3-3, components.md §2.2
+     "현재 화면 상태가 보인다"): 보통 모드의 --surface-2 면이 forced에서 사라져 홈의 [⚙]와 같아 보였다 */
+  .icon-btn[aria-current="page"]:not([disabled], [aria-disabled="true"]),
+  .icon-btn[aria-current="page"]:not([disabled], [aria-disabled="true"]):hover,
+  .icon-btn[aria-current="page"]:not([disabled], [aria-disabled="true"]):active {
+    background: Highlight;
+    border-color: Highlight;
+    color: HighlightText;
   }
 }

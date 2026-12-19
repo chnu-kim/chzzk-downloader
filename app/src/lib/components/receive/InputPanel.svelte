@@ -269,6 +269,7 @@
       {#key resolver.state.gen}
         <ResolveCard
           view={resolver.state.view}
+          gen={resolver.state.gen}
           onclose={close}
           onadded={added}
           {onaction}

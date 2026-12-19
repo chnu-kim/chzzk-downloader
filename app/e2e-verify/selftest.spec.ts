@@ -307,6 +307,11 @@ test('고정 줄: 붙은 머리·바닥 줄이 높이의 절반 넘게 먹으면
   expect(hit(peek, 'sticky', 'budget', /\.peek/)).toBe(false);
   const stuck = await run2(page, `<div style="height:256px;overflow:hidden"><div style="height:220px"></div><div class="stuck" style="height:200px;overflow:auto"><p style="height:400px">긴 내용</p></div></div>`);
   expect(hit(stuck, 'sticky', 'budget', /\.stuck/)).toBe(true);
+  // 높이 상한으로 스크롤하는 업데이트 배너 자리(⑭, data-banner-slot + data-overflow)는 내용 스크롤 영역이 아니다. 쌍둥이: 표지가 없으면 잡는다
+  const slot = (mark: string) =>
+    run2(page, `<div style="height:256px;overflow:hidden"><div class="cap" ${mark} style="height:90px;overflow:auto"><p style="height:300px">배너 글</p></div><p style="height:400px">본문</p></div>`);
+  expect(hit(await slot('data-banner-slot data-overflow'), 'sticky', 'budget', /\.cap/)).toBe(false);
+  expect(hit(await slot(''), 'sticky', 'budget', /\.cap/)).toBe(true);
 });
 
 test('고정 줄: 위에 붙은 줄의 아랫변이 글자 줄을 가로지르면 잡고, 줄 아래에서 시작하는 글자는 잡지 않는다', async ({ page }) => {

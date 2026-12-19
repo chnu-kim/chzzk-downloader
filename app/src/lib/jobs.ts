@@ -333,6 +333,19 @@ function sizeParts(job: JobDto, p: ProgressDto, base: SizeBase): { received: str
   return hls ? { received: shown.received, total: formatEstimate(total, base) } : shown;
 }
 
+/**
+ * 받은 양 글자 하나(UI 개편 DC-68 (1), 검증 v1 copy-3): 같은 순간 목록 행이 보이는 글자와 같다. D2 본문은 연 순간 이 값을 스냅숏한다.
+ * 받는 중(멈추는 중 포함) VOD·빠른 다시보기의 진행 표기는 진행 쌍의 받은 양(소수 1자리, 단위는 전체·보정 중이면 자기 값),
+ * (행에 크기가 없는 순간(멈추는 중·주소 준비·마무리)도 직전 받는 중 표기와 같은 함수), 일시정지·끊김·생방송·연결 대기 등 그 밖은 `formatFileSize`다
+ */
+export function receivedSizeText(job: JobDto, p: ProgressDto | null | undefined, base: SizeBase, calibrating = false): string {
+  const running = job.status === 'running' || job.status === 'pausing';
+  if (running && p && job.playbackKind !== 'live' && p.phase !== 'waitingNetwork') {
+    return calibrating ? formatProgressSize(p.bytes, null, base).received : sizeParts(job, p, base).received;
+  }
+  return formatFileSize(receivedBytes(job, p), base);
+}
+
 /** 녹화 중 상태 줄: `녹화 중 · 1시간 2분 · 3.4GB`. 길이를 모르므로 총량·속도·남은 시간이 없다(ADR-0025) */
 function liveLine(p: ProgressDto, base: SizeBase): string {
   return t('job.live.running', {

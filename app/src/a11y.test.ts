@@ -146,12 +146,12 @@ describe('접근성', () => {
     // [⚙]은 설정 화면에도 남아 현재 쪽임을 알린다
     expect(screen.getByRole('button', { name: '설정' })).toHaveAttribute('aria-current', 'page');
     await user.click(screen.getByRole('button', { name: '뒤로' }));
-    await waitFor(() => expect(screen.getByLabelText('영상 주소')).toHaveFocus());
+    await waitFor(() => expect(screen.getByLabelText('치지직 영상 주소')).toHaveFocus());
     // Esc로 돌아와도
     await user.click(screen.getByRole('button', { name: '설정' }));
     await waitFor(() => expect(firstControl()).toHaveFocus());
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.getByLabelText('영상 주소')).toHaveFocus());
+    await waitFor(() => expect(screen.getByLabelText('치지직 영상 주소')).toHaveFocus());
   });
 
   it('[목록에서 보기] 요청은 한 번만 쓰이고, D2는 뷰를 떠나면 닫힌다', async () => {
@@ -162,9 +162,9 @@ describe('접근성', () => {
     await waitFor(() => expect(screen.getByRole('article', { name: jobRowName('영상 2') })).toHaveFocus());
     await user.click(screen.getByRole('button', { name: '설정' }));
     await user.click(await screen.findByRole('button', { name: '뒤로' }));
-    await waitFor(() => expect(screen.getByLabelText('영상 주소')).toHaveFocus());
+    await waitFor(() => expect(screen.getByLabelText('치지직 영상 주소')).toHaveFocus());
 
-    jobs.confirm = { id: 2, title: '영상 2', bytes: 600 * 1024 * 1024, running: false, live: false };
+    jobs.confirm = { id: 2, title: '영상 2', bytes: 600 * 1024 * 1024, size: '600.0MB', running: false, live: false };
     expect(await screen.findByRole('dialog', { name: t('dialog.cancel.title', { title: '영상 2' }) })).toBeInTheDocument();
     ui.goSettings();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

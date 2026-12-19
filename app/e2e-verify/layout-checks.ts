@@ -543,6 +543,8 @@ export function installHelpers2(): void {
       if (!shown(el) || el.clientHeight < vh * 0.25) continue;
       // 토스트 묶음(넘칠 때만 스크롤, 높이 상한 B)은 내용 스크롤 영역이 아니다: toast/* 점검이 본다(DC-60 ⑭)
       if (el.closest('.toaster')) continue;
+      // 업데이트 배너 자리도 같은 ⑭ 상한(넘칠 때만 스크롤, MV1 visual-1)이라 내용 스크롤 영역이 아니다: 상한·포커스는 e2e/card.spec.ts가 잰다
+      if (el.matches('[data-banner-slot][data-overflow]')) continue;
       out.push(el);
     }
     out.push(document.scrollingElement ?? document.documentElement);

@@ -4,8 +4,8 @@ import type { JobDto, JobEvent } from '../bindings';
 import { err, job, liveProg, prog, signedInAs } from '../../test/jobFixtures';
 import { errorCopy } from '../copy/errors';
 import { t } from '../copy/ko';
-import { formatFileSize } from '../format/bytes';
-import { jobSpeech } from '../jobs';
+import { formatFileSize, formatProgressSize } from '../format/bytes';
+import { jobSpeech, statusParts } from '../jobs';
 import { RECOVERY_NOTICE_MS, RECOVERY_SILENT_MS } from '../timing';
 
 class FakeChannel {
@@ -373,6 +373,29 @@ describe('JobsStore 동작', () => {
     await s.act(2, 'remove');
     await s.confirmRemove();
     expect(api.removeJob).toHaveBeenLastCalledWith(2);
+  });
+
+  it('받는 중 VOD의 D2 본문 크기는 연 순간 목록 행의 받은 양 글자와 같다(DC-68 (1), 검증 v1 copy-3: 행 2.3GB ↔ 본문 2.30GB)', async () => {
+    const p = prog({ bytes: 2_300_000_000, totalBytes: 4_000_000_000 });
+    const { s, send } = await loaded([job(1, { title: '받는 중인 영상', status: 'running', progress: p })]);
+    await s.act(1, 'cancel');
+    expect(s.confirm).toMatchObject({ id: 1, running: true });
+    // 행 상태 줄 첫 조각 "2.3GB / 4.0GB · …"의 받은 양과 같은 글자, 유효숫자 3자리(2.30GB)가 아니다
+    const row = statusParts(job(1, { status: 'running' }), p, { base: 1000 })[0];
+    expect(row).toContain(` ${s.confirmSize} / `);
+    expect(s.confirmSize).toBe(formatProgressSize(2_300_000_000, 4_000_000_000, 1000).received);
+    expect(s.confirmSize).not.toBe(formatFileSize(2_300_000_000, 1000));
+    // 본문은 스냅숏: 연 뒤 행 값이 바뀌어도 그대로다
+    const opened = s.confirmSize;
+    send({ type: 'progress', id: 1, progress: prog({ bytes: 3_100_000_000, totalBytes: 4_000_000_000 }) });
+    expect(s.confirmSize).toBe(opened);
+  });
+
+  it('받는 중 생방송 녹화의 D2 본문 크기는 행과 같은 formatFileSize다(DC-68 (1))', async () => {
+    const { s } = await loaded([job(1, { title: '오늘 방송', kind: 'live', playbackKind: 'live', status: 'running', progress: liveProg() })]);
+    await s.act(1, 'cancel');
+    expect(s.confirm).toMatchObject({ id: 1, live: true });
+    expect(s.confirmSize).toBe(formatFileSize(3_650_722_201, 1000));
   });
 
   it('녹화 마치기: 받은 것이 있으면 D8을 열고 확인 뒤에만 stop_job을 부른다', async () => {

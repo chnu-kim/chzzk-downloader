@@ -17,6 +17,7 @@ import {
   outputFileName,
   needsStopConfirm,
   receivedBytes,
+  receivedSizeText,
   removeRoute,
   resumableInterrupted,
   shouldNoticeRecovery,
@@ -58,6 +59,8 @@ export interface CancelConfirm {
   id: JobId;
   title: string;
   bytes: number;
+  /** 연 순간 그 행의 받은 양 글자(DC-68 (1) 스냅숏, 검증 v1 copy-3) */
+  size: string;
   /** 받는 중이면 안전 쪽 라벨이 [계속 받기], 멈춘 작업이면 [그대로 두기](content.md §5.3 D2) */
   running: boolean;
   /** 생방송이면 본문이 "녹화한 부분이 지워진다"로 달라진다(ADR-0025) */
@@ -449,6 +452,7 @@ export class JobsStore {
           id: job.id,
           title: job.title,
           bytes: receivedBytes(job, p),
+          size: receivedSizeText(job, p, sizeBaseOf(platform.os), this.state.calib.has(job.id)),
           running: job.status === 'running' || job.status === 'pausing',
           live: job.playbackKind === 'live',
         };
@@ -500,9 +504,9 @@ export class JobsStore {
     return this.stopConfirm ? formatFileSize(this.stopConfirm.bytes, sizeBaseOf(platform.os)) : '';
   }
 
-  /** D2 본문의 크기 */
+  /** D2 본문의 크기: 연 순간 행 글자(DC-68 (1)) */
   get confirmSize(): string {
-    return this.confirm ? formatFileSize(this.confirm.bytes, sizeBaseOf(platform.os)) : '';
+    return this.confirm?.size ?? '';
   }
 
   async #remove(id: JobId) {

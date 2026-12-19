@@ -738,3 +738,27 @@ for (const [w, h] of [
     // 사라질 때 포커스는 시간 영역(body로 떨어지지 않는다, T46.11 실제 배치)
     expect(await app.page.evaluate(() => document.activeElement?.getAttribute('role'))).toBe('group');
   });
+
+test('R49-2(검증 v1 visual2-2): 미리보기 실패여도 아래 패널 위끝·아래끝이 재생 전과 같다(1366·720, 패널이 올라가고 창 바닥이 비지 않는다)', async ({ app }) => {
+  for (const [w, h] of [
+    [1366, 768],
+    [720, 520],
+  ] as const) {
+    await app.page.setViewportSize({ width: w, height: h });
+    await app.open({ resolve: { [REWIND.url]: REWIND }, watch: 'error' });
+    await app.page.getByLabel(t('url.label')).fill(REWIND.url);
+    await app.page.getByRole('button', { name: t('common.load') }).click();
+    const card = app.page.getByRole('region', { name: REWIND.meta.title });
+    await openEditor(app, card);
+    await settle(app.page);
+    const panel = dialog(app).locator('.panel');
+    const before = await rectOf(panel);
+    await dialog(app).locator('.stage').getByRole('button', { name: t('watch.start.label') }).click();
+    await expect(dialog(app).getByText(t('watch.error.body'))).toBeVisible();
+    await settle(app.page);
+    const after = await rectOf(panel);
+    expect(Math.abs(after.y - before.y), `${w} 패널 위끝`).toBeLessThanOrEqual(1);
+    expect(Math.abs(after.y + after.height - (before.y + before.height)), `${w} 패널 아래끝`).toBeLessThanOrEqual(1);
+    await app.page.keyboard.press('Escape');
+  }
+});

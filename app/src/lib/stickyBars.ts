@@ -235,8 +235,12 @@ export function stickyBars(main: HTMLElement) {
     // 인라인 값을 지우고 CSS 값을 읽은 뒤 더한다. 이 쓰기가 부른 style 변경 기록은 버린다(다시 재는 고리 방지)
     main.style.removeProperty('scroll-padding-bottom');
     if (footerSticky && main.classList.contains('has-card')) {
-      const base = parseFloat(getComputedStyle(main).scrollPaddingBottom) || 0;
-      main.style.setProperty('scroll-padding-bottom', `${base + Math.ceil(h(footer))}px`);
+      const cs = getComputedStyle(main);
+      const base = parseFloat(cs.scrollPaddingBottom) || 0;
+      // 붙은 바닥 줄은 스크롤 영역의 아래 안쪽 여백(토스트가 뜬 동안 가장자리 둘) 위에 붙고 토스트는 그 위에 뜬다: 여백도 더한다
+      // (검증 v1 MV1: 720×520 카드 + 토스트에서 Tab으로 간 화질 선택지가 토스트 아래 20px 띠에 쉬어 가려졌다)
+      const pad = parseFloat(cs.paddingBottom) || 0;
+      main.style.setProperty('scroll-padding-bottom', `${base + Math.ceil(h(footer) + pad)}px`);
     }
     attrs.takeRecords();
     under();

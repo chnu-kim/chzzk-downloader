@@ -7,7 +7,8 @@
   // 배너 자리(patterns.md §1.4): 열의 첫 요소에 한 번에 하나. 무엇을 보일지는 banners store(`pickBanner` 순위)가 정한다.
   // B4 새 버전·진행·실패는 같은 배너 노드(UpdateBanner)다: 누른 단추의 포커스·라이브 영역이 끊기지 않게(worker.md 77, app.md 129).
   // 배너가 사라질 때 포커스는 App이 옮긴다(DC-07 ⑤(c)).
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
+  import { bannerCap, fitCap, keepFocusInView, tokenPx } from '../../bannerCap';
   import * as api from '../../api';
   import { bannerShape, bannerSpeech, crashBodyText, resumeLabel, updateProgressText, updateProgressValue } from '../../banners';
   import { CopiedLabel } from '../../copyFeedback.svelte';
@@ -41,6 +42,82 @@
   let recheck = $state(0);
 
   const which = $derived(banners.which);
+
+  // 업데이트 배너 높이 상한(DC-60 ⑭를 업데이트 배너에도, MV1 visual-1): 넘치면 배너 자리가 스크롤하고, 밀려난 본문 포커스를 창 안으로 되돌린다
+  let slotEl: HTMLDivElement | null = $state(null);
+  /** 상한 B(px). 업데이트 배너가 아니거나 재기 전이면 null */
+  let capPx: number | null = $state(null);
+  let overflow = $state(false);
+  /** 넘쳤는데 안에 포커스 요소가 없으면 스크롤 영역에 키보드로 닿게 배너 글로 이름을 단다(⑭와 같은 규칙) */
+  let capLabel = $state('');
+  const capped = $derived(which === 'update' || which === 'updateFailed');
+  $effect(() => {
+    const el = slotEl;
+    if (!el || !capped || typeof ResizeObserver === 'undefined') {
+      capPx = null;
+      return;
+    }
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      const bar = document.querySelector('.toolbar')?.getBoundingClientRect();
+      const vh = window.innerHeight;
+      const main = el.closest<HTMLElement>('.main');
+      const b = bannerCap({ vh, barBottom: bar?.bottom ?? 0, controlH: tokenPx(el, '--control-h'), edge: tokenPx(el, '--edge') });
+      // 배너 아래 본문 포커스(홈 주소 칸)까지 창에 들어가게 B보다 더 줄일 수 있으면 줄인다(fitCap)
+      const a = document.activeElement as HTMLElement | null;
+      // 포커스가 배너 안(누른 [지금 업데이트]·[다시 시도] 등)이면 상한을 두지 않는다: 배너가 통째로 보이고 바깥 스크롤 영역이 포커스를
+      // 맞춘다(상한 안 스크롤이면 Playwright·브라우저가 단추만 맞춰 같은 배너의 진행 글(막힌 이유)이 칸 밖으로 나갔다, 하네스 sticky/reason-hidden)
+      if (a && a !== el && el.contains(a)) {
+        const was = capPx;
+        capPx = null;
+        overflow = false;
+        capLabel = '';
+        // 상한을 푼 순간 배너가 자라 방금 맞춘 포커스 단추가 창 밖으로 밀릴 수 있다: 바깥 스크롤 영역에서 다시 맞춘다(2.4.11)
+        if (was != null && main) void tick().then(() => keepFocusInView(main, null, vh));
+        return;
+      }
+      let fit = null;
+      if (main && a && a !== document.body && main.contains(a) && !el.contains(a)) {
+        const sr = el.getBoundingClientRect();
+        fit = {
+          slotTop0: sr.top + main.scrollTop,
+          below: a.getBoundingClientRect().bottom - sr.bottom,
+          ring: tokenPx(el, '--space-4'),
+          floor: tokenPx(el, '--leading-body'),
+        };
+      }
+      capPx = fitCap(b, vh, fit);
+      void tick().then(() => {
+        overflow = el.scrollHeight > el.clientHeight + 1;
+        const focusable = el.querySelector('button, a[href], [tabindex="0"]:not([data-banner-slot])');
+        capLabel = overflow && !focusable ? [...el.querySelectorAll<HTMLElement>('.notice-text > [id]')].map((n) => n.id).join(' ') : '';
+        if (main) keepFocusInView(main, el, vh);
+      });
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(measure);
+    };
+    const ro = new ResizeObserver(schedule);
+    ro.observe(el);
+    for (const k of el.children) ro.observe(k);
+    ro.observe(document.documentElement);
+    const bar = document.querySelector('.toolbar');
+    if (bar) ro.observe(bar);
+    window.addEventListener('resize', schedule);
+    // 포커스가 옮겨 가면 다시 잰다(앱 시작의 홈 진입 포커스는 배너보다 늦게 오고, 배너 안·밖에 따라 상한이 다르다)
+    document.addEventListener('focusin', schedule);
+    measure();
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      ro.disconnect();
+      window.removeEventListener('resize', schedule);
+      document.removeEventListener('focusin', schedule);
+      capPx = null;
+      overflow = false;
+      capLabel = '';
+    };
+  });
 
   function install() {
     retrying = update.failure === 'failed';
@@ -159,7 +236,17 @@
 
 {#if which !== null}
 <!-- 톤은 갈래마다 글자로 둔다(T16.1 정적 검사가 읽는다). 표는 bannerTone(lib/banners.ts, T60.10)과 같다 -->
-<div class="banner-slot" data-banner-slot data-banner-kind={which} data-banner-shape={bannerShape(which, update.failure, update.busy || update.pending || retrying, which === 'update' && updateMode === 'failed')}>
+<!-- 높이 상한으로 스크롤되는 칸 안에 포커스할 것이 없을 때만 tabindex=0 + region + 이름(키보드로 스크롤할 수 있게, WCAG 2.1.1 scrollable region). 그 경우에만 붙는다 -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+<div
+  class="banner-slot"
+  bind:this={slotEl}
+  style:--p={capPx == null ? 'none' : `${capPx}px`}
+  data-overflow={capped && overflow ? '' : undefined}
+  tabindex={capLabel ? 0 : undefined}
+  role={capLabel ? 'region' : undefined}
+  aria-labelledby={capLabel || undefined}
+  data-banner-slot data-banner-kind={which} data-banner-shape={bannerShape(which, update.failure, update.busy || update.pending || retrying, which === 'update' && updateMode === 'failed')}>
 {#if which === 'update' || which === 'updateFailed'}
   <!-- B4 새 버전·진행·실패는 같은 노드다: 누른 버튼의 포커스와 라이브 영역이 끊기지 않게(worker.md 77 (가), app.md 129, DC-65 R65-5) -->
   <UpdateBanner
@@ -227,7 +314,14 @@
 
 <style>
   /* 배너 ↔ 첫 내용 간격 = 절 사이 간격(UI 개편 DC-64 ② DF-55, patterns.md §14.1·§15 세로 예산 "배너 B1 +64 = 40 + 24") */
+  /* --p: 높이 상한 B(업데이트 배너만, 재기 전·다른 배너는 none). 늘 단다: .main의 --p(토스트 높이)를 물려받지 않게 */
   .banner-slot {
     margin-bottom: var(--space-24);
+    max-height: var(--p, none);
+  }
+  /* 상한 B를 넘을 때만 스크롤 영역이 된다(넘치지 않으면 배너 테두리·그림자를 자르지 않는다) */
+  .banner-slot[data-overflow] {
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 </style>

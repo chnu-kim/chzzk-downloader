@@ -444,7 +444,7 @@
 | `action.openConfigFolder`·`settings.about.openConfig` | 설정 폴더 열기 | `common.openConfigFolder` | §2 |
 | `dialog.legacy.later`·`dialog.update.later`·`update.later` | 나중에 | `common.later` | §2 |
 | `auth.logout`·`dialog.logout.confirm` | 로그아웃 | `account.logout` **로그아웃…**(메뉴), `dialog.logout.confirm` **로그아웃** | §5.2 |
-| `url.placeholder` | 치지직 VOD나 클립 주소를 붙여넣으세요 | **치지직 영상 주소** | §3.1-1, §4(VOD). 힌트·빈 상태가 "붙여넣어"를 말하므로 되풀이하지 않는다(검토 U-28) |
+| `url.label`(칸 위 라벨 겸 placeholder, 옛 `url.placeholder`를 합침 — 개정 21·DC11) | 치지직 VOD나 클립 주소를 붙여넣으세요 | **치지직 영상 주소** | §3.1-1, §4(VOD). 힌트·빈 상태가 "붙여넣어"를 말하므로 되풀이하지 않는다(검토 U-28) |
 | (신설) `url.pasteHint` | — | **{paste}로 붙여넣으면 바로 불러와요**(`{paste}`는 platform 표의 단축키 표기) | judgment §2.2-2 |
 | `recent.title` | 최근 VOD | **최근 영상** + 행 둘째 줄 `recent.meta` **{kind} · {date}** | §4, 검토 U-32 |
 | `resolve.loading` | 영상 정보를 불러오는 중이에요… | **영상 정보를 불러오는 중** | §3.1-2, §6.3 |

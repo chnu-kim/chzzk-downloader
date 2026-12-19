@@ -990,8 +990,12 @@
   justify-content: flex-end;
   margin-top: var(--space-20);
 }
-.dialog > .actions > .tone-danger {
-  margin-inline-end: auto;
+/* 위험 단추는 한 줄일 때 왼쪽 끝으로 뗀다(D36). 떼는 여백은 위험 단추의 끝 쪽이 아니라 뒤따르는 기본 단추의 시작 쪽에 둔다:
+   아주 크게에서 줄이 감기면 위험 단추는 혼자인 줄에서 flex-end로 끝에 붙고 기본 단추도 다음 줄 끝에 붙어, 두 단추가 함께
+   같은 끝 열에 쌓인다(위 = 위험, 아래 오른쪽 끝 = 안전). 끝 쪽 auto였을 때는 위험 단추가 윗줄 왼쪽에 남아 계단이 됐다
+   (검증 v3 visual2-1, app.md 구현 중 변경 901, 카드 바닥 줄 801과 같은 원리) */
+.dialog > .actions > .tone-danger + .btn {
+  margin-inline-start: auto;
 }
 
 /* ---------- 알림 ---------- */
@@ -1032,6 +1036,16 @@
    16 = crash.banner.title 글자 수(공백 포함), crashConsent.test.ts가 본다 */
 [data-banner-kind="crash"] .notice:has(> .notice-actions) > .notice-text {
   min-width: min(calc(100% - var(--icon-md) - var(--space-8)), calc(16 * var(--text-body)));
+}
+/* 동작 단추가 있는 배너·인라인 알림: 줄은 위 정렬(align-items: flex-start)이라 글줄(--leading-read)과 아이콘이 단추(--control-h-sm)보다
+   낮은 만큼 위로 쏠렸다(기본 크기 2px, 아주 크게 4px. 검증 v3 visual1b-O1, 계측: 글줄 상자·잉크·아이콘 가운데가 같고 단추 가운데만 2px 아래).
+   첫 글줄과 아이콘을 그 차이의 절반만큼 내려 단추 줄 가운데에 맞춘다. 여러 줄이어도 첫 줄 기준 위 정렬은 그대로고 간격 토큰은 그대로다
+   (한 줄이면 글줄 + 내림 ≤ 단추 높이라 상자 높이도 그대로, app.md 구현 중 변경 906) */
+.notice-banner:has(> .notice-actions) > .icon,
+.notice-banner:has(> .notice-actions) > .notice-text,
+.notice-inline:has(> .notice-actions) > .icon,
+.notice-inline:has(> .notice-actions) > .notice-text {
+  margin-block-start: max(0px, calc((var(--control-h-sm) - var(--leading-read)) / 2));
 }
 .notice-title {
   font-weight: var(--weight-strong);

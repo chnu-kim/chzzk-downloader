@@ -161,6 +161,14 @@ describe('Dialog', () => {
     expect(screen.getByRole('button', { name: '닫기' })).not.toHaveClass('tone-danger');
   });
 
+  it('위험 단추를 떼는 auto 여백은 뒤따르는 기본 단추의 시작 쪽에 있다: 감기면 두 단추가 같은 끝 열에 쌓인다(검증 v3 visual2-1)', () => {
+    const css = readFileSync(join(__dirname, '../../../styles/ui.css'), 'utf8');
+    expect(css).toMatch(/\.dialog > \.actions > \.tone-danger \+ \.btn \{\s*margin-inline-start: auto;\s*\}/);
+    // 위험 단추 끝 쪽 auto는 감긴 줄에서 위험 단추를 윗줄 왼쪽에 남겨 계단을 만든다
+    expect(css).not.toMatch(/\.dialog > \.actions > \.tone-danger \{\s*margin-inline-end: auto/);
+    expect(css).toMatch(/\.dialog > \.actions \{[^}]*justify-content: flex-end;/);
+  });
+
   it('열린 동안 body의 다른 자식은 inert이고, 닫으면 원래대로 돌아온다', async () => {
     const user = userEvent.setup();
     const { container } = render(DialogHarness);

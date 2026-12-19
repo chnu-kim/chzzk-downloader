@@ -195,9 +195,25 @@ test('같은 이름의 파일이 있으면 번호를 붙이거나, 덮어쓰기�
   await expect(dialog.locator('.dialog-body > :first-child')).toHaveText(`${r.suggestedFileName}.mp4`);
   await expect(dialog.getByRole('button', { name: t('dialog.cancel.keepPaused') })).toBeFocused();
   await app.axe('덮어쓰기 확인');
+  // 대화상자 뒤에서 카드가 위로 돌아가 충돌 안내가 고정 바닥 줄 밑에 걸린 상태(같은 영상을 다시 불러온 VM 실기 vm-2)를 만든다
+  await page.evaluate(() => {
+    (document.querySelector('.main') as HTMLElement).scrollTop = 0;
+    document.scrollingElement!.scrollTop = 0;
+  });
   await dialog.getByRole('button', { name: t('dialog.cancel.keepPaused') }).click();
   await expect(dialog).toBeHidden();
   expect(await app.args('enqueue')).toEqual([]);
+  // D7을 닫으면 충돌 안내가 바닥 줄 위로 드러나고 포커스는 [다운로드]에 남는다
+  await expect(card.getByRole('button', { name: t('card.download'), exact: true })).toBeFocused();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const n = [...document.querySelectorAll('.video-card .warnings .notice')].pop()!.getBoundingClientRect();
+        const foot = document.querySelector('.card-footer')!.getBoundingClientRect();
+        return n.bottom <= foot.top + 0.5 && n.top >= 0;
+      }),
+    )
+    .toBe(true);
 
   await card.getByRole('button', { name: t('card.download'), exact: true }).click();
   await dialog.getByRole('button', { name: t('dialog.overwrite.confirm') }).click();

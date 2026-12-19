@@ -30,6 +30,16 @@
   let rootEl: HTMLDivElement | null = $state(null);
   let startEl: HTMLButtonElement | null = $state(null);
   let videoEl: HTMLVideoElement | null = $state(null);
+  /**
+   * 영상 데이터가 오기 전(`aria-busy`). WebView2는 소스 없이 그려진 video(hls.js는 그린 뒤 붙인다)를 '재생할 수 없음'·비활성으로
+   * 접근성 트리에 내보내고 networkState가 바뀌어도 다시 계산하지 않았다(VM 실기 vm-1: UIA 이름 '미디어를 재생할 수 없습니다.').
+   * 데이터가 오면 aria 속성이 바뀌어 그 노드를 다시 계산하게 한다
+   */
+  let mediaBusy = $state(true);
+  $effect(() => {
+    // 새로 그려지는 영상은 늘 데이터를 기다리는 데서 시작한다(닫았다 다시 열기)
+    if (session.phase !== 'ready') mediaBusy = true;
+  });
 
   /** 포커스가 [영상 보기] 단추나 body에 있는가(그 사이 다른 곳으로 옮겨 간 사용자를 끌어내지 않는다, PS6) */
   function focusIsFree(): boolean {
@@ -145,19 +155,25 @@
       {/if}
     {/if}
     {#if session.phase === 'ready'}
-      <!-- svelte-ignore a11y_media_has_caption -->
-      <video
-        class="player"
-        style:--p="{boxH}px"
-        controls
-        tabindex="0"
-        preload="metadata"
-        playsinline
-        bind:this={videoEl}
-        src={session.src || undefined}
-        aria-label={t('watch.player.a11y', { title: view.meta.title })}
-        onerror={() => session.videoFailed()}
-      ></video>
+      <!-- 이름 붙은 묶음: 영상 노드의 이름을 웹뷰가 상태 글로 덮어써도 화면 읽기가 들어갈 때 이 영상의 이름을 읽는다(vm-1) -->
+      <div class="player-group" role="group" aria-label={t('watch.player.a11y', { title: view.meta.title })}>
+        <!-- svelte-ignore a11y_media_has_caption -->
+        <video
+          class="player"
+          style:--p="{boxH}px"
+          controls
+          tabindex="0"
+          preload="metadata"
+          playsinline
+          bind:this={videoEl}
+          src={session.src || undefined}
+          aria-label={t('watch.player.a11y', { title: view.meta.title })}
+          aria-busy={mediaBusy ? 'true' : undefined}
+          onloadeddata={() => (mediaBusy = false)}
+          onemptied={() => (mediaBusy = true)}
+          onerror={() => session.videoFailed()}
+        ></video>
+      </div>
     {/if}
   </Disclosure>
 </div>

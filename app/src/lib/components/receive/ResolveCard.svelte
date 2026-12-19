@@ -489,6 +489,23 @@
     else proceed();
   }
 
+  /**
+   * D7을 [그대로 두기]·Esc로 닫으면 덮어쓰기를 고른 충돌 안내(.warnings)를 화면에 맞춘다. 같은 영상을 다시 불러오면 이 안내는 카드를
+   * 연 뒤 이름 검사 결과로 생겨 고정 바닥 줄 밑에 반쯤 걸린 채 남았다(쓰는 도중 화면을 끌어가지 않는다는 규칙대로 그때는 맞추지 않는다).
+   * D7을 닫은 사람은 다음에 할 일(번호 붙이기로 바꾸기 등)을 그 안내에서 고르므로 이때 드러낸다(VM 실기 vm-2). 포커스는 대화상자가
+   * 연 단추([다운로드])로 돌려준 그대로 두고, 둘이 한 화면에 안 들어가면 포커스가 이긴다(focusDownload와 같은 순서)
+   */
+  async function closeOverwrite() {
+    confirmOverwrite = false;
+    await tick();
+    const target = warningsEl;
+    if (!target || !target.isConnected) return;
+    target.scrollIntoView?.({ block: target.getBoundingClientRect().height > window.innerHeight / 2 ? 'start' : 'nearest' }); // jsdom에는 없다
+    const main = target.closest<HTMLElement>('.main');
+    if (main) settleCut(main, target);
+    if (downloadEl && outOfViewWithRing(downloadEl)) downloadEl.scrollIntoView?.({ block: 'nearest' });
+  }
+
   /** 지금 카드 폴더로 이어 간다: D7은 같은 폴더이고 덮어쓰기일 때만(DC-F5.1) */
   function proceed() {
     if (overwriting) confirmOverwrite = true;
@@ -811,7 +828,7 @@
   name={savedFileName(check?.fileName ?? fileName, ext)}
   {busy}
   onconfirm={() => void enqueueNow()}
-  onclose={() => (confirmOverwrite = false)}
+  onclose={closeOverwrite}
 />
 
 {#snippet errorDetails()}<ErrorDetails detail={errCopy?.detail ?? ''} />{/snippet}

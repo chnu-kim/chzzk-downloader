@@ -387,8 +387,10 @@ pub fn guard_close<R: Runtime>(app: &AppHandle<R>) -> bool {
     let (running, scheduled) = if quitting {
         (0, 0)
     } else {
+        // 두 수는 한 잠금으로 함께 센다(따로 세면 사이에 시작한 예약을 놓쳐 (0, 0)으로 닫는다, F7-M4 리뷰 N1)
         app.try_state::<App>().map_or((0, 0), |s| {
-            (s.manager.running_count(), s.manager.scheduled_count())
+            let c = s.manager.close_counts();
+            (c.running, c.scheduled)
         })
     };
     let has_main = app.get_webview_window("main").is_some();

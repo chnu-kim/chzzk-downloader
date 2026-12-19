@@ -79,6 +79,18 @@ pub type StartCheck = Arc<
         + Sync,
 >;
 
+/// 벽시계(unix 초). 창 닫기 확인의 예약 수가 읽는다. 시험이 `set_clock`으로 바꿔 끼워 시각을 읽는 순간을 잡는다.
+pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
+
+/// 창 닫기 확인(D1)에 쓰는 두 수. 한 잠금 안에서 함께 센 값이다([`DownloadManager::close_counts`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CloseCounts {
+    /// 받는 중(`running`·`pausing`)인 작업 수
+    pub running: usize,
+    /// 아직 시각이 오지 않은 예약 수
+    pub scheduled: usize,
+}
+
 /// 완료·건너뜀을 남기는 개수. 넘으면 오래된 것부터 지운다.
 pub const MAX_FINISHED: usize = 100;
 
@@ -283,6 +295,13 @@ impl Job {
         matches!(self.rec.status, JobStatus::Running | JobStatus::Pausing)
     }
 
+    /// 시각 `now`에 아직 시각이 오지 않은 예약인가(`scheduled_count_at`·`close_counts`가 함께 쓰는 규칙)
+    fn waits_schedule(&self, now: u64) -> bool {
+        !self.removing
+            && self.rec.status == JobStatus::Queued
+            && self.rec.scheduled_at.is_some_and(|at| at > now)
+    }
+
     /// 슬롯을 차지하는가: 받는 중이거나, quit 기한을 넘긴 옛 태스크가 아직 돈다
     fn occupies_slot(&self) -> bool {
         self.busy() || self.detached.is_some()
@@ -483,6 +502,8 @@ struct Inner<B> {
     shared: Throttle,
     /// 예약 작업 시작 때의 판정(앱이 한 번 넣는다). 없으면 판정 없이 시작한다(로그인을 쓰지 않는 빌드·시험)
     start_check: OnceLock<StartCheck>,
+    /// 벽시계(시험만 넣는다). 없으면 `now_secs`
+    clock: OnceLock<Clock>,
 }
 
 /// 설정의 바이트/초 값을 코어 knob 값으로. 0은 끔이다.
@@ -550,6 +571,7 @@ impl<B: Backend> DownloadManager<B> {
             total_knob,
             job_knob: RateKnob::new(rate_value(cfg.job_rate_limit)),
             start_check: OnceLock::new(),
+            clock: OnceLock::new(),
         });
         let mgr = DownloadManager { inner };
         {
@@ -608,6 +630,17 @@ impl<B: Backend> DownloadManager<B> {
         if self.inner.start_check.set(check).is_err() {
             tracing::warn!("예약 시작 판정을 이미 넣었다");
         }
+    }
+
+    /// 벽시계를 바꿔 끼운다(시험용, 한 번). 지금은 창 닫기 확인의 예약 수(`scheduled_count`·`close_counts`)만 읽는다.
+    pub fn set_clock(&self, clock: Clock) {
+        if self.inner.clock.set(clock).is_err() {
+            tracing::warn!("벽시계를 이미 넣었다");
+        }
+    }
+
+    fn now(&self) -> u64 {
+        self.inner.clock.get().map_or_else(now_secs, |c| c())
     }
 
     /// 예약 판정 틱(f7 DC-F7.1·F7.7, 벽시계 1초). 앱 셸이 `RATE_WINDOW_TICK`마다 부른다.
@@ -693,7 +726,19 @@ impl<B: Backend> DownloadManager<B> {
 
     /// 아직 시각이 오지 않은 예약 수(`queued` + `scheduled_at > now`, f7 DC-F7.8). 창 닫기 확인의 예약 판에 쓴다.
     pub fn scheduled_count(&self) -> usize {
-        self.scheduled_count_at(now_secs())
+        self.scheduled_count_at(self.now())
+    }
+
+    /// 창 닫기 확인(D1)의 받는 중 수와 예약 수를 **한 잠금 안에서** 함께 센다(F7-M4 리뷰 N1). `running_count`와
+    /// `scheduled_count`를 따로 부르면 두 잠금 사이에 예약이 시작될 때 어느 쪽에도 잡히지 않아 (0, 0)이 되고, 받는 중인
+    /// 작업이 있는데 묻지 않고 창을 닫는다. 벽시계는 잠금 전에 읽는다(그 사이 시각이 지난 예약은 예약으로 세어 묻는 쪽이다).
+    pub fn close_counts(&self) -> CloseCounts {
+        let now = self.now();
+        let st = self.inner.lock();
+        CloseCounts {
+            running: st.jobs.values().filter(|j| j.busy()).count(),
+            scheduled: st.jobs.values().filter(|j| j.waits_schedule(now)).count(),
+        }
     }
 
     /// [`scheduled_count`]를 시각 `now`(unix 초)로 센다(시험이 벽시계를 주입한다). 지우는 중인 작업·놓친 예약(`paused`)·
@@ -703,11 +748,7 @@ impl<B: Backend> DownloadManager<B> {
             .lock()
             .jobs
             .values()
-            .filter(|j| {
-                !j.removing
-                    && j.rec.status == JobStatus::Queued
-                    && j.rec.scheduled_at.is_some_and(|at| at > now)
-            })
+            .filter(|j| j.waits_schedule(now))
             .count()
     }
 

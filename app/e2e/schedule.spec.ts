@@ -8,6 +8,7 @@
 // 보조 기술은 영역에 들어간 글마다 변화로 받으므로 기록이 관찰 대상과 같다. 한 번만 읽었는지(묶음 1회)도 기록으로 센다.
 import type { Page } from '@playwright/test';
 import { resolved } from '../src/test/fixtures';
+import { job } from '../src/test/jobFixtures';
 import { jobRowName } from '../src/test/jobRow';
 import { t } from './copy';
 import { expect, test } from './fixtures';
@@ -241,5 +242,32 @@ test('AC-F7-14 예약이 풀려 받기 시작하면 창 ✕는 보통 D1 하나'
   await app.ctl((c) => c.requestClose(), null);
   await expect(page.getByRole('alertdialog', { name: t('dialog.close.title') })).toBeVisible();
   await expect(page.getByRole('alertdialog')).toHaveCount(1);
+  await expect(page.getByRole('alertdialog')).toContainText(t('dialog.close.body', { n: 1 }));
+});
+
+// F7-M4 리뷰 N2: 위 시험은 [지금 다운로드]로 하나뿐인 예약을 지운 뒤라 payload가 받는 중 1·예약 0이다. 여기서는 예약 둘 중
+// 하나만 풀어 받는 중 1 + 예약 1이 **함께인** 채로 창 ✕를 눌러, 예약 판이 아니라 보통 D1 하나({n} = 받는 중 수)임을 본다
+test('AC-F7-14 받는 중과 예약이 함께면 창 ✕는 보통 D1 하나(예약 판 아님)', async ({ app }) => {
+  const { page } = app;
+  const at = Math.floor(Date.now() / 1000) + 3 * 3600;
+  await app.open({
+    jobs: [
+      job(1, { status: 'queued', title: '하나', scheduledAt: at }),
+      job(2, { status: 'queued', title: '둘', scheduledAt: at }),
+    ],
+  });
+  const one = page.getByRole('article', { name: jobRowName('하나') });
+  const two = page.getByRole('article', { name: jobRowName('둘') });
+  await expect(one).toHaveAccessibleName(SCHEDULED_NAME);
+  await expect(two).toHaveAccessibleName(SCHEDULED_NAME);
+  await app.ctl((c) => c.releaseSchedules([1]), null);
+  await app.ctl((c) => c.progress(1, 1_000_000, 10_000_000), null);
+  await expect(one).not.toHaveAccessibleName(SCHEDULED_NAME);
+  await expect(two).toHaveAccessibleName(SCHEDULED_NAME);
+
+  expect(await app.ctl((c) => c.requestClose(), null)).toBe(true);
+  await expect(page.getByRole('alertdialog', { name: t('dialog.close.title') })).toBeVisible();
+  await expect(page.getByRole('alertdialog')).toHaveCount(1);
+  await expect(page.getByRole('alertdialog', { name: t('dialog.closeScheduled.title') })).toHaveCount(0);
   await expect(page.getByRole('alertdialog')).toContainText(t('dialog.close.body', { n: 1 }));
 });

@@ -490,3 +490,32 @@ async fn scheduled_count_counts_only_future_schedules() {
     assert_eq!(h.mgr.scheduled_count(), 1);
     gate.notify_one();
 }
+
+/// 창 닫기 확인의 두 수는 한 잠금 안에서 함께 센다(F7-M4 리뷰 N1). 벽시계를 읽는 순간(받는 중 수를 센 뒤, 예약 수를 세기
+/// 전)에 예약이 [지금 받기]로 시작하게 끼워, 따로 세면 (0, 0)이 나와 받는 중인 작업이 있는데 묻지 않고 닫는 경쟁을 결정적으로
+/// 재현한다. 함께 세면 시작한 작업이 받는 중 1로 잡힌다.
+#[tokio::test(start_paused = true)]
+async fn close_counts_are_read_under_one_lock() {
+    let h = Harness::new(1);
+    let gate = Arc::new(Notify::new());
+    h.fake.script(Script::new().hold(gate.clone()));
+    let now = now_secs();
+    let s = enqueue_at(&h, "s", now + 3 * 3600);
+    // 첫 호출 때 한 번만 예약을 시작시킨다(매니저 복제는 꺼내 쓰고 버려 순환 참조를 남기지 않는다)
+    let slot = Arc::new(std::sync::Mutex::new(Some(h.mgr.clone())));
+    let hook = slot.clone();
+    h.mgr.set_clock(Arc::new(move || {
+        if let Some(m) = hook.lock().unwrap().take() {
+            m.start_scheduled_now(s.id).unwrap();
+        }
+        now
+    }));
+    let c = h.mgr.close_counts();
+    assert!(slot.lock().unwrap().is_none(), "벽시계를 읽지 않았다");
+    assert_eq!(
+        (c.running, c.scheduled),
+        (1, 0),
+        "예약이 시작된 작업을 어느 쪽으로도 세지 않았다"
+    );
+    gate.notify_one();
+}

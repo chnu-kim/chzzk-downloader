@@ -349,4 +349,56 @@ describe('D1 예약 판(DC-F7.8)', () => {
     await screen.findByRole('alertdialog', { name: t('dialog.close.title') });
     expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
   });
+
+  // F7-M4 리뷰 D1: 예약 판이 열린 채 예약 시각이 와서 작업이 시작되면 셸은 close-requested를 다시 보내지 않는다.
+  // 그때 [닫기]는 그 작업을 일시정지하므로 판은 프런트 상태만으로 보통 D1(받는 중 수)로 바뀌어야 한다
+  it('예약 판이 열린 채 예약이 시작되면(close-requested 없이) 보통 D1로 바뀌고 [닫기]는 일시정지 문구다', async () => {
+    const user = userEvent.setup();
+    try {
+      await mounted();
+      fire(0, 1);
+      const d = await screen.findByRole('alertdialog', { name: t('dialog.closeScheduled.title') });
+      // 셸 1초 틱이 예약을 풀어 pump가 시작했다: 프런트 상태만 바뀐다
+      jobs.state = fromSnapshot([job(5, { status: 'running' })]);
+      await screen.findByRole('alertdialog', { name: t('dialog.close.title') });
+      expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
+      expect(within(d).getByText(t('dialog.close.body', { n: 1 }))).toBeInTheDocument();
+      expect(within(d).getAllByRole('button').map((b) => b.textContent?.trim())).toEqual([
+        t('dialog.close.confirm'),
+        t('dialog.cancel.keepRunning'),
+      ]);
+      expect(d.textContent).not.toContain(t('dialog.closeScheduled.keep'));
+      // 안전한 쪽은 여전히 창을 둔다
+      await user.click(within(d).getByRole('button', { name: t('dialog.cancel.keepRunning') }));
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      expect(api.quit).not.toHaveBeenCalled();
+    } finally {
+      jobs.state = fromSnapshot([]);
+    }
+  });
+
+  it('예약 판이 열린 채 받는 중이 아닌 상태 변화(대기·완료)로는 예약 판 그대로다', async () => {
+    try {
+      await mounted();
+      fire(0, 1);
+      await screen.findByRole('alertdialog', { name: t('dialog.closeScheduled.title') });
+      jobs.state = fromSnapshot([job(5, { status: 'queued' }), job(6, { status: 'completed' })]);
+      await new Promise((r) => setTimeout(r, 0));
+      expect(screen.getByRole('alertdialog', { name: t('dialog.closeScheduled.title') })).toBeInTheDocument();
+    } finally {
+      jobs.state = fromSnapshot([]);
+    }
+  });
+
+  it('셸이 받는 중 1 이상을 보냈으면 그 수를 쓴다(프런트 상태가 늦어도 본문 {n}은 셸 수)', async () => {
+    jobs.state = fromSnapshot([job(5, { status: 'running' }), job(6, { status: 'running' })]);
+    try {
+      await mounted();
+      fire(1, 1);
+      const d = await screen.findByRole('alertdialog', { name: t('dialog.close.title') });
+      expect(within(d).getByText(t('dialog.close.body', { n: 1 }))).toBeInTheDocument();
+    } finally {
+      jobs.state = fromSnapshot([]);
+    }
+  });
 });

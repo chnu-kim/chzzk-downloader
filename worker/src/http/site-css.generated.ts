@@ -663,11 +663,13 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   display: flex;
   gap: var(--gap-sibling);
   padding-bottom: calc(var(--space-8) - 1px);
+  padding-top: var(--space-4);
+  margin-top: calc(0px - var(--space-4));
   border-bottom: 1px solid transparent;
-  background: var(--bg);
 }
 .urlbar[data-under] {
   border-bottom-color: var(--separator);
+  background: var(--bg);
 }
 :root[data-sticky="off"] .urlbar,
 :root[data-sticky="off"] .card-footer {
@@ -2593,4 +2595,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "7192c2d119c7eded";
+export const SITE_CSS_HASH = "c140655e33eecf00";

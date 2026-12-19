@@ -391,6 +391,10 @@
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
+/* 링은 상자에 그리므로 입력칸의 스크롤 여백은 상자 테두리(1px)까지 넣어 링 두께(4px)보다 넉넉히 둔다(UI 개편 MG2, app.css 링 자리) */
+.field-wrap > input {
+  scroll-margin: var(--space-8);
+}
 .field-wrap:has(input[aria-invalid="true"]) {
   border-color: var(--danger-ink);
 }
@@ -579,6 +583,18 @@
 .choice:has(input:focus-visible) {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+/* 숨긴 라디오 입력은 링을 선택지(.choice)에 그리므로 링 자리 스크롤 여백도 선택지에 둔다(UI 개편 MG2, app.css 링 자리).
+   키보드 포커스 때 RadioGroup이 선택지를 가까운 쪽으로 보인다 */
+.choice {
+  scroll-margin: calc(var(--space-2) + var(--space-2));
+}
+/* 숨긴 입력(2px 상자)은 선택지 왼쪽 위 안쪽에 둔다: 전역 sr-only의 음수 여백으로 선택지 위끝보다 2px 위에 있으면, 선택지를 링 자리까지
+   보인 뒤에도 브라우저 포커스 스크롤이 그 입력의 scroll-margin을 맞추느라 2px 더 옮겨 선택지 링 위쪽이 잘렸다(아주 크게 320×231 카드 화질 선택지) */
+.choice > input.sr-only {
+  top: 0;
+  left: 0;
+  margin: 0;
 }
 .radio {
   grid-column: 1;
@@ -1333,12 +1349,17 @@
   display: flex;
   gap: var(--gap-sibling);
   padding-bottom: calc(var(--space-8) - 1px);
+  /* 링 자리(UI 개편 MG2): 위에 붙었을 때 주소 칸 링(굵기 2 + 간격 2) 위쪽이 스크롤 영역 위끝에 잘렸다. 위 여백을 같은 만큼 음수 바깥 여백으로
+     메워 흐름 자리(주소 칸 위치)는 그대로다. 면은 내용이 밑으로 들어간 동안만 칠한다(아래 [data-under]): 붙지 않은 자리에서는 바탕과 같아
+     보이는 것이 없고, 늘린 위 여백이 배너 아래 간격을 줄여 보이게 하지 않는다 */
+  padding-top: var(--space-4);
+  margin-top: calc(0px - var(--space-4));
   border-bottom: 1px solid transparent;
-  background: var(--bg);
 }
 /* 주소 줄 아래 경계선은 내용이 그 밑으로 들어갔을 때만(DC-34, stickyBars.ts가 data-under를 단다). 선 자리는 늘 있어 높이가 그대로다 */
 .urlbar[data-under] {
   border-bottom-color: var(--separator);
+  background: var(--bg);
 }
 /* 고정 줄 예산(DC-34): 머리 + 주소 줄 + 바닥 줄 합이 창 높이 × 0.50을 넘으면 둘 다 고정을 푼다(× 0.45 이하로 돌아와야 다시 고정, 이력).
    판정은 stickyBars.ts가 하고 뿌리에 data-sticky="off"를 단다. 좁은 레이아웃은 재지 않고 늘 푼다(layout.css, Y4) */
@@ -1463,6 +1484,11 @@
   display: flex;
   align-items: stretch;
   min-height: var(--toolbar-h);
+  /* 링 자리(UI 개편 MG2): 단추가 툴바 높이를 채우는 아주 크게(컨트롤 56 > 툴바 44)에서 단추 링(굵기 2 + 간격 2) 위쪽이 창 위끝에 잘렸다.
+     border-box라 툴바 높이 = max(--toolbar-h, 툴바 단추 + 위아래 링 자리 + 아래 선): 보통 44 그대로, 크게 45(단추 36), 터치 49(단추 40),
+     아주 크게 65(단추 56). 터치는 링 위 선이 창 위끝 밖이라 안 보였고(단추 2~42), 크게는 링 아래 선이 툴바 아래 선과 1px 겹쳤다(단추 4~40,
+     선 43). 링이 모든 크기에서 툴바 안에 들어가도록 함께 커진다(MG2 리뷰 D3, app.md 구현 중 변경 301 ④) */
+  padding-block: var(--space-4);
   background: var(--bg);
   border-bottom: 1px solid var(--separator);
 }

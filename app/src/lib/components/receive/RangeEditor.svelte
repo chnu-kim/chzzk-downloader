@@ -14,6 +14,7 @@
   import { t, tParts, type CopyKey, type CopyPart } from '../../copy/ko';
   import { formatClock, formatSpan } from '../../format/duration';
   import { EDITOR_ARIA_KEYS, EDITOR_KEYS, ariaShortcut, shortcutText, shortcutTitle } from '../../platform';
+  import { outOfViewWithRing } from '../../reveal';
   import {
     consumeOwnSeek,
     mark as markFields,
@@ -942,8 +943,7 @@
       const ae = document.activeElement as HTMLElement | null;
       if (ae && rootEl?.contains(ae) && !ae.closest('.head') && ae !== rootEl) {
         void tick().then(() => {
-          const r = ae.getBoundingClientRect();
-          if (r.bottom > window.innerHeight || r.top < 0) ae.scrollIntoView?.({ block: 'nearest' });
+          if (outOfViewWithRing(ae)) ae.scrollIntoView?.({ block: 'nearest' });
         });
       }
     }

@@ -235,6 +235,10 @@ for (const screen of ALL) {
     for (const p of rest?.problems.filter((q) => q.sc === '2.4.11') ?? []) {
       add({ check: 'focus-obscured', kind: `${p.kind}-at-rest`, sc: p.sc, selector: rest!.selector, name: rest!.name, value: `장면 끝의 포커스: ${p.value}` }, 'rest');
     }
+    // (UI 개편 MG2) 장면 끝 포커스의 링 일부 잘림: 앱이 옮겨 둔 포커스(묻기 멈춤 뒤 [받기] 등)는 Tab 순회가 지나가 버리므로 여기서 잰다
+    for (const p of rest?.problems.filter((q) => q.kind === 'ring-cut') ?? []) {
+      add({ check: 'focus-visible', kind: 'ring-cut-at-rest', sc: p.sc, selector: rest!.selector, name: rest!.name, value: `장면 끝의 포커스: ${p.value}` }, 'rest');
+    }
     // 2′) forced 조건: 단추마다 :hover·:active·:focus-visible을 강제해 T11.2 시스템 색·Highlight 면 서명을 다시 본다(M2b 리뷰 D4).
     // 같은 발견(점검·종류·선택자)이 지금 상태에서 이미 나왔으면 다시 세지 않는다
     if (c.forced && driven) {

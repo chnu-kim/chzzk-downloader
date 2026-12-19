@@ -85,6 +85,12 @@ button {
     outline-color: Highlight;
   }
 }
+/* 포커스 링 자리(UI 개편 MG2): 포커스·scrollIntoView 스크롤이 요소 상자만 보이게 하면 스크롤 영역·창 끝에 닿은 컨트롤의 링
+   (굵기 2px + 간격 2px)이 잘린다(아주 크게 320×231 카드 [받기] 아래 4px). 링이 그려질 수 있는 요소에 링 두께만큼 scroll-margin을 둔다.
+   Chromium은 이미 다 보이는 요소에 focus()해도 이 여백만큼 옮긴다. 링을 끈 비대화형 컨테이너는 뺀다(제목 자리가 움직이지 않게) */
+:where(a[href], button, input, select, textarea, summary, [tabindex]:not([data-focus-container])) {
+  scroll-margin: calc(var(--space-2) + var(--space-2));
+}
 /* 프로그램이 포커스를 옮기는 비대화형 컨테이너(화면 제목·카드 제목·대화상자)에만 단다. 유일한 outline 끄기 */
 [data-focus-container]:focus-visible {
   outline: none;

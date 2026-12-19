@@ -675,6 +675,24 @@ export function installHelpers2(): void {
           }
           return true;
         });
+        // 개정 17(decisions.md) 예외: 이유 글·막힌 컨트롤과 지금 키보드 포커스(컨트롤 밖, 화면 안)가 포커스의 스크롤 영역 보이는 높이
+        // (scroll-padding 뺌, 링 자리 포함)에 함께 들어가지 않으면 포커스가 이긴다(2.4.11). 이유는 aria-describedby로 낭독된다. 세지 않고 메모만
+        if (!visible) {
+          const fe = document.activeElement;
+          const fr = fe && fe !== document.body && fe !== ctl && !ctl.contains(fe) && fe.matches(':focus-visible') ? fe.getBoundingClientRect() : null;
+          if (fr && inViewport(fr)) {
+            let sp: Element | null = fe!.parentElement;
+            while (sp && !(/(auto|scroll)/.test(getComputedStyle(sp).overflowY) && sp.scrollHeight > sp.clientHeight)) sp = sp.parentElement;
+            const scs = sp ? getComputedStyle(sp) : null;
+            const bandH = sp ? sp.clientHeight - (parseFloat(scs!.scrollPaddingTop) || 0) - (parseFloat(scs!.scrollPaddingBottom) || 0) : vh;
+            const dr = (cands[0] ?? d).getBoundingClientRect();
+            const span = Math.max(fr.bottom + 4, cr.bottom, dr.bottom) - Math.min(fr.top - 4, cr.top, dr.top);
+            if (span > bandH + 0.5) {
+              out.notes.push(`reason-hidden 예외(개정 17): 이유·막힌 컨트롤·포커스 ${Math.round(span)}px > 보이는 높이 ${Math.round(bandH)}px, 포커스 우선(${short(ctl)})`);
+              continue;
+            }
+          }
+        }
         if (!visible) {
           out.findings.push({ check: 'sticky', kind: 'reason-hidden', sc: '3.3.2/2.4.11', selector: sel(ctl), name: name(ctl), value: `막힌 이유 "${text.slice(0, 40)}"가 안 보임: ${where.join('; ') || '보이는 글 없음'}` });
         }

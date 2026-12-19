@@ -13,7 +13,7 @@ import {
   ownershipBlocks,
   pathFileName,
 } from '../../receive';
-import { ALIGN_PASSES, alignLoop, alignTarget, cutShift, nextSticky, pointerPress, STICKY_RELEASE, STICKY_RESTORE, topPadding } from '../../stickyBars';
+import { ALIGN_PASSES, alignLoop, alignTarget, cutShift, nextSticky, pointerPress, settleCut, STICKY_RELEASE, STICKY_RESTORE, topPadding } from '../../stickyBars';
 import Badge from '../ui/Badge.svelte';
 import ConflictNotice from './ConflictNotice.svelte';
 import FilenameField from './FilenameField.svelte';
@@ -397,5 +397,52 @@ describe('이름 칸(DC-41)', () => {
     const lines = [...document.querySelectorAll('.fieldrow-help')].map((e) => e.textContent);
     expect(lines).toEqual([t('filename.empty.help')]);
     expect(document.getElementById(BLOCK_REASON_ID.emptyName)).toBeNull();
+  });
+});
+
+// UI 개편 MG2: 붙은 주소 줄 위로 `.main` 위끝에 걸친 조작 요소(크게 1366 묻기 재검사 실패 뒤 카드 머리 ✕ 34~66, `.main` 위끝 44,
+// 주소 줄 44~88). 눈에는 다 숨었지만 axe target-size가 일부 가려진 대상(32×10)으로 봤다: 다 숨는 쪽(위끝 밖)으로 옮긴다
+describe('쉼 자리 맞추기(settleCut): `.main` 위끝에 걸친 조작 요소', () => {
+  function rect(top: number, h: number): DOMRect {
+    return { top, bottom: top + h, left: 0, right: 600, width: 600, height: h, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+  }
+  /** scrollTop에 따라 움직이는 가짜 배치: 주소 줄은 붙어(44~88) 있고, ✕는 문서 자리 137(scrollTop 103이면 34~66) */
+  function setup(xDocTop: number, keepDocTop: number) {
+    const main = document.createElement('main');
+    const bar = document.createElement('div');
+    bar.className = 'urlbar';
+    bar.style.position = 'sticky';
+    const x = document.createElement('button');
+    x.setAttribute('aria-label', '닫기');
+    const keep = document.createElement('div');
+    main.append(bar, x, keep);
+    document.body.append(main);
+    main.scrollTop = 103;
+    Object.defineProperty(main, 'scrollHeight', { value: 1000 });
+    Object.defineProperty(main, 'clientHeight', { value: 724 });
+    let st = 103;
+    Object.defineProperty(main, 'scrollTop', { get: () => st, set: (v: number) => void (st = v) });
+    main.getBoundingClientRect = () => rect(44, 724);
+    bar.getBoundingClientRect = () => rect(44, 44);
+    x.getBoundingClientRect = () => rect(xDocTop - st, 32);
+    keep.getBoundingClientRect = () => rect(keepDocTop - st, 108);
+    return { main, keep, x, scrollTop: () => st };
+  }
+  afterEach(() => document.body.replaceChildren());
+
+  it('✕가 위끝(44)에 걸쳐 있으면(34~66) 다 숨도록 위끝 밖으로 올린다(아래 안내는 띠 안에 남음)', () => {
+    const { main, keep, x, scrollTop } = setup(137, 702);
+    expect(settleCut(main, keep)).toBeGreaterThan(0);
+    const r = x.getBoundingClientRect();
+    // 다 숨음: 위끝 밖이거나 주소 줄 밑에 통째로(위끝에 걸치지 않음)
+    expect(r.bottom <= 44 + 0.5 || r.top >= 44 - 0.5).toBe(true);
+    expect(r.bottom <= 88 + 0.5).toBe(true);
+    expect(scrollTop()).not.toBe(103);
+  });
+
+  it('✕가 주소 줄 밑에 통째로 있거나(위끝 안) 이미 위끝 밖이면 움직이지 않는다', () => {
+    expect(settleCut(setup(150, 702).main, null)).toBe(0);
+    document.body.replaceChildren();
+    expect(settleCut(setup(40, 702).main, null)).toBe(0);
   });
 });

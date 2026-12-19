@@ -9,6 +9,8 @@
 // 포커스·scrollIntoView로 옮겨진 대상(카드 머리 ✕, 이름 칸)이 주소 줄 밑에 걸치지 않게 한다. 툴바는 `.main` 밖이라(App.svelte) 지금은 0이다.
 // 주소 줄 아래 경계선(data-under)은 주소 줄이 붙어 있고 그 밑으로 내용이 들어갔을 때만이다.
 
+import { keepRing } from './reveal';
+
 /** 이 비율을 넘으면 고정을 푼다(DC-34, foundations.md §14 상수 표) */
 export const STICKY_RELEASE = 0.5;
 /** 풀린 뒤 이 비율 이하로 돌아와야 다시 고정한다([우리 값], 이력) */
@@ -131,7 +133,7 @@ export function pointerPress(doc: Document = document) {
 const CONTROLS = 'button, a[href], input, select, textarea, [role="radio"], [tabindex]';
 
 /** 붙은 주소 줄 아랫변(edge)을 가로지르는 `.main` 안 글자 줄·조작 요소(주소 줄·바닥 줄 안은 뺀다) */
-function cutItems(main: HTMLElement, edge: number, bar: Element, footer: Element | null): Span[] {
+function cutItems(main: HTMLElement, edge: number, bar: Element, footer: Element | null, top = main.getBoundingClientRect().top): Span[] {
   const out: Span[] = [];
   const crosses = (r: DOMRect) => r.width > 1 && r.height > 1 && r.top < edge && r.bottom > edge;
   const outside = (e: Element) => bar.contains(e) || !!footer?.contains(e);
@@ -143,10 +145,16 @@ function cutItems(main: HTMLElement, edge: number, bar: Element, footer: Element
     rg.selectNodeContents(n);
     for (const r of rg.getClientRects()) if (crosses(r)) out.push({ top: r.top, bottom: r.bottom });
   }
+  // 붙은 주소 줄 위로 `.main` 위끝(top)에 걸친 조작 요소(UI 개편 MG2): 위끝 밖은 잘리고 나머지는 주소 줄 밑이라 사람 눈에는 다 숨었지만
+  // 누를 자리 판정(axe target-size)은 잘림을 모르고 일부 가려진 대상으로 본다(크게 1366 묻기 재검사 실패 뒤 카드 머리 ✕ 32×10).
+  // 주소 줄 높이만큼 내려 아랫변(edge) 걸침으로 바꿔 넣는다: 다 숨기는 이동(down) = 위끝 밖으로 다 올림, 보이는 이동(up) = 주소 줄 밑으로 다 내림
+  const lift = edge - top;
+  const crossesTop = (r: DOMRect) => r.width > 1 && r.height > 1 && r.top < top - 0.5 && r.bottom > top + 0.5;
   for (const el of main.querySelectorAll(CONTROLS)) {
     if (outside(el)) continue;
     const r = el.getBoundingClientRect();
     if (crosses(r)) out.push({ top: r.top, bottom: r.bottom, slack: 0.5 });
+    else if (crossesTop(r)) out.push({ top: r.top + lift, bottom: r.bottom + lift, slack: 0.5 });
   }
   return out;
 }
@@ -261,6 +269,8 @@ export function stickyBars(main: HTMLElement) {
     // 포커스 순간의 누름을 붙잡는다(다음 프레임 전에 떼어도 이 포커스는 누름으로 생긴 것). 대상 판단은 alignTarget 한 곳
     const pressed = press.pressed();
     if (pressed) return;
+    // 링 자리까지 보인다(UI 개편 MG2): 브라우저 Tab 스크롤은 상자가 다 보이면 scroll-margin을 지키지 않는다
+    keepRing(target);
     if (alignFrame) cancelAnimationFrame(alignFrame);
     alignFrame = requestAnimationFrame(() => {
       alignFrame = 0;

@@ -110,7 +110,10 @@ test.describe('고정 줄(DC-34)', () => {
       app.page.evaluate(() => {
         const bar = document.querySelector<HTMLElement>('.urlbar')!;
         const cs = getComputedStyle(bar);
-        return { under: bar.hasAttribute('data-under'), line: cs.borderBottomColor, bg: cs.backgroundColor, top: document.querySelector<HTMLElement>('.main')!.scrollTop };
+        // 주소 줄 면은 내용이 밑으로 들어간 동안만 칠한다(UI 개편 MG2): 쉴 때 비교할 바탕은 면이 칠해진 가장 가까운 조상
+        let bg = cs.backgroundColor;
+        for (let a = bar.parentElement; a && /rgba\(.*, 0\)$/.test(bg); a = a.parentElement) bg = getComputedStyle(a).backgroundColor;
+        return { under: bar.hasAttribute('data-under'), line: cs.borderBottomColor, bg, top: document.querySelector<HTMLElement>('.main')!.scrollTop };
       });
     const rest = await line();
     expect(rest.top).toBe(0);
@@ -198,14 +201,18 @@ test.describe('고정 줄(DC-34)', () => {
   test('MG1 x-card-name-edited(720×520): 마우스로 누른 이름 칸은 옮기지 않고, 같은 자리의 키보드 포커스는 옮긴다', async ({ app }) => {
     await openScene(app, 'x-card-name-edited', W720);
     const page = app.page;
-    // 문서 끝(고치기 전 쉼 자리)으로 되돌려 [구간 편집…]이 주소 줄 아랫변에 걸치게 둔다
+    // [구간 편집…]이 주소 줄 아랫변에 걸치는 자리로 되돌린다. 문서 끝(고치기 전 쉼 자리)에서 걸쳤지만, 붙은 주소 줄이 링 자리만큼
+    // 높아진 뒤(UI 개편 MG2)에는 문서 끝에서 걸치지 않아 단추 가운데를 아랫변에 맞춘다
     const place = () =>
-      page.evaluate(() => {
+      page.evaluate((label) => {
         (document.activeElement as HTMLElement | null)?.blur();
         const main = document.querySelector<HTMLElement>('.main')!;
         main.scrollTop = main.scrollHeight - main.clientHeight;
+        const edge = document.querySelector('.urlbar')!.getBoundingClientRect().bottom;
+        const q = [...main.querySelectorAll('button')].find((b) => b.textContent?.includes(label))!.getBoundingClientRect();
+        main.scrollTop += Math.round(q.top + q.height / 2 - edge);
         return main.scrollTop;
-      });
+      }, t('range.edit.label'));
     const look = () =>
       page.evaluate(() => {
         const main = document.querySelector<HTMLElement>('.main')!;

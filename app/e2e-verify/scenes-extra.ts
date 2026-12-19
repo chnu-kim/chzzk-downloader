@@ -511,7 +511,8 @@ export const EXTRA_SCENES: VScene[] = [
       const ids = () => [...document.querySelectorAll('.toast-card:not([data-leaving]) [data-toast]')].map((e) => e.getAttribute('data-toast') ?? '');
       const before = await page.evaluate(ids);
       await page.locator('.toast-card:not([data-leaving]) .notice-close').first().click();
-      // 닫은 장 자리를 기다리던 장이 받는다: 닫기 전에 없던 장(id)이 보이고 나가는 장이 떨어질 때까지
+      // 닫은 장 자리를 기다리던 장이 받는다: 닫기 전에 없던 장(id)이 보이고 나가는 장이 떨어질 때까지(장 하나만 닫는다: 더 닫아
+      // 통과시키면 남은 장과 받은 장의 쌓기(T60.12 간격·순서)를 재지 못하는 조건이 생긴다. MG2 리뷰 D2)
       await page.waitForFunction(
         ([src, b]) => document.querySelectorAll('.toast-card[data-leaving]').length === 0 && (0, eval)(src)().some((x: string) => !b.includes(x)),
         [ids.toString(), before] as const,

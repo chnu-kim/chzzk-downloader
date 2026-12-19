@@ -672,8 +672,49 @@ export function installHelpers(): void {
           const ar = a.getBoundingClientRect();
           const sides = [r.left - ext < ar.left - 0.5, r.right + ext > ar.right + 0.5, r.top - ext < ar.top - 0.5, r.bottom + ext > ar.bottom + 0.5].filter(Boolean).length;
           if (sides === 4 && ext > 0) info.problems.push({ kind: 'ring-clipped', sc: '2.4.7', value: `링이 ${sel(a).split(' > ').pop()} 안에서 네 변 모두 잘림` });
-          else if (sides > 0) info.notes.push(`링 ${sides}변이 ${sel(a).split(' > ').pop()}에 잘림`);
           break;
+        }
+        // (UI 개편 MG2) 링 일부 잘림: 링 바깥 상자(요소 + offset + 굵기)가 자르는 조상(안쪽 padding 상자, 스크롤 막대 뺌)이나 뷰포트 끝에
+        // 1px 이상 걸려 한두 변이 잘린다. 키보드 포커스 스크롤은 요소 상자만 보이게 하므로 스크롤 영역 끝에 닿은 컨트롤의 링이 잘렸다
+        // (아주 크게 320×231 카드 [받기] 아래 4px, 셸 합치기 179271b8 보고). 네 변 모두 잘림은 위 ring-clipped가 잡는다.
+        // 요소 상자 자체가 반 넘게 잘린 것은 가려짐(offscreen·obscured) 몫이라 여기서 세지 않는다
+        if (ext > 0) {
+          const ring = { l: r.left - ext, t: r.top - ext, rt: r.right + ext, b: r.bottom + ext };
+          const cuts: string[] = [];
+          // 어느 스크롤 영역에서 그 축이 너무 커 세지 않았으면 뷰포트(그 영역 바깥 끝)에서도 그 축은 세지 않는다
+          let bigX = false;
+          let bigY = false;
+          // 요소 + 링이 그 축의 보이는 띠(스크롤 영역이면 scroll-padding 뺀 높이·폭)보다 크면 그 축은 어떤 스크롤로도 링을 다 보일 수 없다:
+          // 세지 않고 메모만 남긴다(가려짐 0은 offscreen·obscured가 따로 본다)
+          const box = (who: string, cl: number, ct: number, cr: number, cb: number, x0: boolean, y0: boolean, padX = 0, padY = 0) => {
+            const x = x0 && r.width + 2 * ext <= cr - cl - padX + 0.5;
+            const y = y0 && r.height + 2 * ext <= cb - ct - padY + 0.5;
+            if (x0 && !x) bigX = true;
+            if (y0 && !y) bigY = true;
+            if ((x0 && !x) || (y0 && !y)) info.notes.push(`링 자리보다 큰 요소(${who} 띠 ${Math.round(cr - cl - padX)}×${Math.round(cb - ct - padY)}): 그 축 링 잘림은 세지 않음`);
+            const visW = Math.min(r.right, cr) - Math.max(r.left, cl);
+            const visH = Math.min(r.bottom, cb) - Math.max(r.top, ct);
+            if (visW < r.width / 2 || visH < r.height / 2) return;
+            const d: string[] = [];
+            if (x && cl - ring.l >= 1) d.push(`왼쪽 ${(cl - ring.l).toFixed(1)}`);
+            if (x && ring.rt - cr >= 1) d.push(`오른쪽 ${(ring.rt - cr).toFixed(1)}`);
+            if (y && ct - ring.t >= 1) d.push(`위 ${(ct - ring.t).toFixed(1)}`);
+            if (y && ring.b - cb >= 1) d.push(`아래 ${(ring.b - cb).toFixed(1)}`);
+            if (d.length && d.length < 4) cuts.push(`${who} ${d.join('·')}px`);
+          };
+          for (let a = c.parentElement; a && a !== document.documentElement; a = a.parentElement) {
+            const acs = getComputedStyle(a);
+            const cx = clips(acs, 'x');
+            const cy = clips(acs, 'y');
+            if (!cx && !cy) continue;
+            const ar = a.getBoundingClientRect();
+            const cl = ar.left + a.clientLeft;
+            const ct = ar.top + a.clientTop;
+            const sp = (k: string) => parseFloat(acs.getPropertyValue(k)) || 0;
+            box(sel(a).split(' > ').pop()!, cl, ct, cl + a.clientWidth, ct + a.clientHeight, cx, cy, sp('scroll-padding-left') + sp('scroll-padding-right'), sp('scroll-padding-top') + sp('scroll-padding-bottom'));
+          }
+          box('뷰포트', 0, 0, document.documentElement.clientWidth, document.documentElement.clientHeight, !bigX, !bigY);
+          if (cuts.length) info.problems.push({ kind: 'ring-cut', sc: '2.4.7', value: `링 일부가 잘림: ${[...new Set(cuts)].join(' | ')}` });
         }
         break;
       }

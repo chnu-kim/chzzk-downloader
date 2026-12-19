@@ -207,6 +207,27 @@ describe('RadioGroup', () => {
     expect(onchange).toHaveBeenCalledTimes(2);
   });
 
+  // UI 개편 MG2: 링은 선택지(label.choice)에 그리므로 키보드 포커스 때 그 선택지를 가까운 쪽으로 보인다(링 자리 scroll-margin은 CSS)
+  it('키보드 포커스가 오면 링을 그리는 선택지(label)를 가까운 쪽으로 스크롤한다', async () => {
+    const user = userEvent.setup();
+    const calls: [string, ScrollIntoViewOptions | boolean | undefined][] = [];
+    const spy = vi.fn(function (this: Element, o?: ScrollIntoViewOptions | boolean) {
+      calls.push([this.tagName, o]);
+    });
+    Element.prototype.scrollIntoView = spy;
+    try {
+      render(RadioHarness, { onchange: vi.fn() });
+      await user.tab();
+      expect(calls[0]).toEqual(['LABEL', { block: 'nearest', inline: 'nearest' }]);
+      const n = calls.length;
+      await user.keyboard('{ArrowDown}');
+      expect(calls.length).toBeGreaterThan(n);
+      expect(calls.at(-1)![0]).toBe('LABEL');
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
   it('description·trailing을 그리고 disabled 행은 고를 수 없다', async () => {
     const user = userEvent.setup();
     const onchange = vi.fn();

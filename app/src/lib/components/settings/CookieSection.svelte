@@ -6,7 +6,8 @@
   // 입력 중인 두 칸의 값(초안)은 settings store의 메모리에 있다(UI 개편 DC-48 ⑦⑨): 접거나 설정 화면을 떠났다 돌아와도 남고(초안이 있으면
   // 펼친 채로 돌아온다), 저장 성공·[지우기] 성공·앱 종료에 사라진다. 값이 있는 칸에는 '저장 안 됨'이 칸의 설명으로 붙는다(⑧).
   // 저장 실패의 자리(DC-87 87-3·87-4): 모두 이 절 안이다. 설정 파일을 못 쓴 실패(사용 스위치·[저장] 뒤 자동 켜기)는 '쿠키 사용'
-  // 스위치 행 아래 SaveFailedNotice, 자격 증명 파일 쓰기 등 그 밖의 실패는 [저장] 위 Notice다. B2에는 가지 않는다.
+  // 스위치 행 아래 SaveFailedNotice, 자격 증명 파일 쓰기 등 [저장]·[지우기]의 그 밖의 실패는 [저장] 줄 아래 Notice(87-4), 사용 스위치의
+  // 그 밖의 실패(자격 증명 읽기 등)는 그 스위치 행 아래 같은 Notice다(M19b 리뷰 D3·D4). 한 번에 하나이고 B2에는 가지 않는다.
   import { onDestroy, tick } from 'svelte';
   import type { AppError } from '../../bindings';
   import { errorCopy } from '../../copy/errors';
@@ -17,7 +18,7 @@
   import { shortcutText } from '../../platform';
   import { platform } from '../../stores/platform.svelte';
   import { COOKIE_USE_ROW, settings } from '../../stores/settings.svelte';
-  import { refocusRow } from '../../settingsSave';
+  import { refocusRow, revealRowNotice } from '../../settingsSave';
   import SaveFailedNotice from './SaveFailedNotice.svelte';
   import { ui } from '../../stores/ui.svelte';
   import Button from '../ui/Button.svelte';
@@ -36,8 +37,11 @@
   // 초안이 남아 있으면 펼친 채로 돌아온다(DC-48 ⑦: 돌아와도 값이 보인다)
   let open = $state(!!(settings.cookieDraft.nidAut || settings.cookieDraft.nidSes));
   const draft = settings.cookieDraft;
-  /** 마지막으로 실패한 동작: [지우기]의 파일 쓰기 실패를 '저장하지 못했어요'로 부르지 않는다(C-87-1은 [저장] 몫) */
-  let lastOp = $state<'save' | 'clear'>('save');
+  /**
+   * 마지막으로 실패한 동작. C-87-1 '네이버 로그인 정보를 저장하지 못했어요'는 [저장]의 파일 쓰기 실패 몫이라 [지우기]·사용 스위치
+   * (자격 증명 읽기 실패)에는 붙이지 않는다(M19b 리뷰 D4). 사용 스위치의 실패는 그 행 아래에 보인다
+   */
+  let lastOp = $state<'save' | 'clear' | 'toggle'>('save');
   let busy = $state(false);
   let error = $state<AppError | null>(null);
   let missing = $state(false);
@@ -58,7 +62,7 @@
   const enabled = $derived(settings.dto?.useNaverCookies ?? false);
   // [저장] 뒤 자동 켜기의 `settings`는 스위치 행 아래 SaveFailedNotice가 알린다(store가 rowFailure로 올림). [지우기]의 실패는 모두 여기
   const errCopy = $derived(
-    error && !(error.code === 'settings' && lastOp === 'save') ? errorCopy(error, { place: lastOp === 'save' ? 'cookie' : 'other' }) : null,
+    error && !(error.code === 'settings' && lastOp !== 'clear') ? errorCopy(error, { place: lastOp === 'save' ? 'cookie' : 'other' }) : null,
   );
   // 관리자에게 보내는 갈래(DC-27): [문제 보고용 정보 복사] + L2 report 링크(M12 리뷰 D2). 오류가 바뀌면 라벨을 되돌린다
   const reportCopied = new CopiedLabel();
@@ -133,10 +137,12 @@
   }
 
   async function toggle(on: boolean) {
-    lastOp = 'save';
+    lastOp = 'toggle';
     const err = await settings.patch({ useNaverCookies: on }, { row: COOKIE_USE_ROW });
-    // 설정 파일을 못 쓴 실패는 스위치 행 아래(SaveFailedNotice). 그 밖은 [저장] 위 Notice
+    // 설정 파일을 못 쓴 실패는 스위치 행 아래 SaveFailedNotice. 그 밖(자격 증명 읽기 등)도 같은 행 아래 쿠키 절 Notice이고,
+    // 그때 다른 행에 남은 앞선 저장 실패 Notice는 걷는다(실패 알림은 화면에 하나, M19b 리뷰 D7)
     error = err && err.code !== 'settings' ? err : null;
+    if (error) settings.rowFailure = null;
     if (err) await refocusRow(COOKIE_USE_ROW);
   }
 </script>
@@ -162,6 +168,7 @@
             {/snippet}
           </SettingsRow>
           <SaveFailedNotice row={COOKIE_USE_ROW} />
+          {#if errCopy && lastOp === 'toggle' && !missing}<div class="use-err" {@attach revealRowNotice}>{@render errNotice()}</div>{/if}
         </div>
       {/key}
 
@@ -186,10 +193,6 @@
 
         {#if missing}
           <Notice id="cookie-missing" tone="danger">{t('settings.cookie.bothRequired')}</Notice>
-        {:else if errCopy}
-          <Notice id={errorId} tone="danger" title={errCopy.title} actions={errActions} help={noticeHelp(errCopy.helpId)} details={errCopy.detail ? errorDetails : undefined}>
-            {#if errCopy.body}<p class="line">{errCopy.body}</p>{/if}
-          </Notice>
         {/if}
       </div>
 
@@ -205,9 +208,19 @@
           </Disclosure>
         </span>
       </div>
+      <!-- [저장]·[지우기]의 실패(자격 증명 파일 쓰기 등)는 그 단추 줄 아래(DC-87 87-4) -->
+      {#if errCopy && lastOp !== 'toggle' && !missing}{@render errNotice()}{/if}
     </div>
   {/if}
 </Disclosure>
+
+{#snippet errNotice()}
+  {#if errCopy}
+    <Notice id={errorId} tone="danger" title={errCopy.title} actions={errActions} help={noticeHelp(errCopy.helpId)} details={errCopy.detail ? errorDetails : undefined}>
+      {#if errCopy.body}<p class="line">{errCopy.body}</p>{/if}
+    </Notice>
+  {/if}
+{/snippet}
 
 {#snippet errorDetails()}<ErrorDetails detail={errCopy?.detail ?? ''} />{/snippet}
 
@@ -230,6 +243,10 @@
   /* 펼침 안 다른 줄(제목·Notice·입력 칸)과 같은 왼쪽·오른쪽 변: 설정 행의 좌우 안쪽 여백(12)만큼 바깥으로 넓힌다 */
   .use {
     margin-inline: calc(-1 * var(--space-12));
+  }
+  /* 사용 스위치 행 아래: 행과 같은 좌우 안쪽 여백(SaveFailedNotice .save-failed와 같은 자리) */
+  .use-err {
+    padding: 0 var(--space-12) var(--space-12);
   }
   .acts {
     display: flex;

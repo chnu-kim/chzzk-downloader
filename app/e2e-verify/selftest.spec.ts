@@ -206,6 +206,25 @@ test('포커스: 링을 끈 버튼과 고정 막에 덮인 버튼을 잡고, 보
   expect(w.stops).toBe(5);
 });
 
+// M19b 리뷰 R1: 저장 실패 뒤 scrollIntoView가 상자만 맞춰 링 윗변이 스크롤 영역 위 끝(고정 머리 줄 밑)에 잘렸다. 쉬는 상태 점검(verify.spec
+// focus-obscured/ring-clipped-at-rest)이 쓰는 ringClip이 그 모양을 잡고, 링 폭만큼 여유를 둔 쌍둥이는 잡지 않는다
+test('포커스 링 일부 잘림: 스크롤 영역 위 끝에 붙은 단추는 ringClip(top), 링 폭 여유를 둔 쌍둥이는 없음', async ({ page }) => {
+  await run(page, `
+    <div class="sc" style="height:80px;overflow-y:auto"><div style="height:300px"><button class="flush" style="display:block;margin-left:8px">붙음</button></div></div>
+    <div class="sc" style="height:80px;overflow-y:auto"><div style="height:300px;padding-top:4px"><button class="roomy" style="display:block;margin-left:8px">여유</button></div></div>`);
+  const ring = async (cls: string) => {
+    await page.keyboard.press('Shift');
+    await page.locator(cls).evaluate((el) => (el as HTMLElement).focus());
+    return page.evaluate(() => window.__vf.focusInfo());
+  };
+  const bad = await ring('.flush');
+  expect(bad.focusVisible).toBe(true);
+  expect(bad.ringClip?.sides).toEqual(['top']);
+  const good = await ring('.roomy');
+  expect(good.focusVisible).toBe(true);
+  expect(good.ringClip).toBeUndefined();
+});
+
 test('대화상자: 가두지 않고 Esc도 받지 않는 모달은 잡는다', async ({ page }) => {
   await run(page, `<button class="opener">열기</button>
     <div role="dialog" aria-modal="true" class="leaky"><button class="in1">확인</button><button class="in2">취소</button></div>`);

@@ -116,7 +116,13 @@
       try {
         const p = await api.previewFileNameTemplate(value);
         if (stale()) return;
-        if (p.status === 'invalid') invalid = p.error;
+        if (p.status === 'invalid') {
+          invalid = p.error;
+          // 행 안에 오류가 생겨 그 아래 컨트롤이 밀린다: 옮겨 간 포커스가(링까지, app.css scroll-margin) 보이게 둔다(2.4.11, M19b 리뷰 R1 점검)
+          await tick();
+          const f = document.activeElement;
+          if (f instanceof HTMLElement && f !== document.body && !rowEl?.contains(f)) f.scrollIntoView?.({ block: 'nearest' });
+        }
       } catch {
         // 검증 command가 실패하면 blur에서는 알리지 않는다([저장]이 알린다)
       }

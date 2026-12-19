@@ -237,6 +237,11 @@ for (const screen of ALL) {
     for (const p of rest?.problems.filter((q) => q.sc === '2.4.11') ?? []) {
       add({ check: 'focus-obscured', kind: `${p.kind}-at-rest`, sc: p.sc, selector: rest!.selector, name: rest!.name, value: `장면 끝의 포커스: ${p.value}` }, 'rest');
     }
+    // 쉬는 상태의 포커스 링이 스크롤 영역 끝에 일부(1~3변) 잘림: 요소 상자는 보여도 표시가 가려진다(M19b 리뷰 R1, 2.4.11·2.4.7).
+    // 상자 자체가 화면 밖·덮임(위 offscreen·obscured-at-rest)이면 링 잘림은 그 결함에 들어 있어 따로 세지 않는다
+    if (rest?.ringClip && !rest.problems.some((q) => q.sc === '2.4.11')) {
+      add({ check: 'focus-obscured', kind: 'ring-clipped-at-rest', sc: '2.4.11', selector: rest.selector, name: rest.name, value: `장면 끝의 포커스 링 ${rest.ringClip.sides.join('·')} 변이 ${rest.ringClip.by}에 잘림` }, 'rest');
+    }
     // 2′) forced 조건: 단추마다 :hover·:active·:focus-visible을 강제해 T11.2 시스템 색·Highlight 면 서명을 다시 본다(M2b 리뷰 D4).
     // 같은 발견(점검·종류·선택자)이 지금 상태에서 이미 나왔으면 다시 세지 않는다
     if (c.forced && driven) {

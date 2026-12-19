@@ -8,24 +8,13 @@
   import { settings } from '../../stores/settings.svelte';
   import ErrorDetails from '../app/ErrorDetails.svelte';
   import Notice from '../ui/Notice.svelte';
+  import { revealRowNotice } from '../../settingsSave';
 
   /** `bare`: 여백·선 없는 칸(부른 쪽이 자리·여백을 갖는다: 파일 이름 규칙 행의 마지막 자식) */
   let { row, bare = false }: { row: string; bare?: boolean } = $props();
 
   const failure = $derived(settings.rowFailure?.row === row ? settings.rowFailure.error : null);
   const copy = $derived(failure ? errorCopy(failure, { place: 'other' }) : null);
-  /**
-   * 나타나면 가장 가까운 쪽으로 보이게 한다(T87.11: 받기 그룹 마지막 행처럼 창 아래쪽 행의 실패도 Notice 윗변이 뷰포트 안).
-   * 포커스는 옮기지 않고(조작한 컨트롤에 남는다) 그 컨트롤이 보이는 것이 먼저다. scrollIntoView는 .main의 scroll-padding(고정 줄)을 지킨다
-   */
-  function reveal(el: HTMLElement) {
-    queueMicrotask(() => {
-      el.scrollIntoView?.({ block: 'nearest' });
-      // 창이 Notice보다 낮으면(아주 크게 320×231) 조작한 컨트롤이 밀려 나간다: 포커스가 보이는 쪽이 먼저다(WCAG 2.4.11)
-      const f = document.activeElement;
-      if (f instanceof HTMLElement && f !== document.body) f.scrollIntoView?.({ block: 'nearest' });
-    });
-  }
   const actions = [{ id: 'openConfig', label: t('common.openConfigFolder'), onclick: () => void api.openAppFolder('config').catch(() => {}) }];
 </script>
 
@@ -36,7 +25,7 @@
 {/snippet}
 
 {#if copy}
-  <div class={bare ? undefined : 'save-failed'} {@attach reveal}>{@render notice()}</div>
+  <div class={bare ? undefined : 'save-failed'} {@attach revealRowNotice}>{@render notice()}</div>
 {/if}
 
 {#snippet errorDetails()}<ErrorDetails detail={copy?.detail ?? ''} />{/snippet}

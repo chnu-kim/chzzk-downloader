@@ -689,7 +689,9 @@ impl SettingsService {
                 if has_cookies && let Err(ce) = self.creds.clear() {
                     tracing::warn!(error = %ce, "가져오기 실패 뒤 옛 쿠키를 지우지 못함");
                 }
-                return Err(e.into());
+                // 설정 파일 쓰기 실패는 update_settings와 같이 `settings` 코드 + 설정 파일 경로다(DC-87 87-1·87-3: 홈 알림의 B2).
+                // 옛 settings.json 형식 오류(코어 `legacy.rs` `parse_legacy`)는 이 위에서 경로 없는 `settings`로 이미 끝났다
+                return Err(AppError::settings_write(&e, &self.store.path()));
             }
         };
         let saved = if s.use_naver_cookies {

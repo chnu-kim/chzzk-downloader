@@ -176,9 +176,9 @@ export class SettingsStore {
     try {
       await r();
     } catch (e) {
-      // 던지는 일(가져오기 적용)이 또 설정 파일을 못 썼으면 B2를 다시 올린다. 그 밖의 실패는 B2가 알릴 일이 아니다
+      // 던지는 일(가져오기 적용)이 또 설정 파일을 못 썼으면 B2를 다시 올린다. 그 밖의 실패(옛 파일 형식 오류 등)는 B2가 알릴 일이 아니다
       const err = e as AppError;
-      if (err?.code === 'settings') this.failOutside(err, r);
+      if (isSettingsWrite(err)) this.failOutside(err, r);
     }
   }
 
@@ -199,17 +199,19 @@ export class SettingsStore {
     if (err?.code === 'settings') {
       this.rowFailure = { row: COOKIE_USE_ROW, error: err };
       await this.refresh();
-    } else if (!err) this.rowFailure = null;
+    } else {
+      // 성공, 또는 쿠키 절 Notice가 알릴 새 실패: 다른 행에 남은 앞선 저장 실패 Notice는 걷는다(화면에 실패 알림 하나, M19b 리뷰 D7)
+      this.rowFailure = null;
+    }
     return err;
   }
 
   async clearCookies(): Promise<AppError | null> {
     const err = await this.#run(() => api.clearNaverCookies());
-    // 실패(쿠키 파일을 못 지움·설정을 못 씀)는 부른 쪽이 [지우기] 위 쿠키 절 Notice로 알린다(쿠키 절 안 한 자리, DC-87)
-    if (!err) {
-      this.clearCookieDraft();
-      this.rowFailure = null;
-    }
+    // 실패(쿠키 파일을 못 지움·설정을 못 씀)는 부른 쪽이 [저장]·[지우기] 아래 쿠키 절 Notice로 알린다(쿠키 절 안 한 자리, DC-87 87-4).
+    // 성공이든 실패든 다른 행에 남은 앞선 저장 실패 Notice는 걷는다(화면에 실패 알림 하나, M19b 리뷰 D7)
+    if (!err) this.clearCookieDraft();
+    this.rowFailure = null;
     return err;
   }
 
@@ -251,6 +253,14 @@ export class SettingsStore {
       return e as AppError;
     }
   }
+}
+
+/**
+ * 설정 파일(settings.json) 쓰기 실패인가(DC-87 87-1): 셸 `AppError::settings_write`는 `settings` 코드에 설정 파일 경로를 싣는다.
+ * 같은 `settings` 코드라도 경로가 없는 것(옛 settings.json 형식 오류·자격 증명 형식 오류)은 쓰기 실패가 아니다(M19b 리뷰 D2)
+ */
+export function isSettingsWrite(e: AppError | null | undefined): e is AppError {
+  return e?.code === 'settings' && e.payload?.type === 'path';
 }
 
 /** 쿠키 절 '쿠키 사용' 스위치 행의 저장 실패 자리 이름(DC-87 87-3) */

@@ -1031,10 +1031,34 @@ fn failed_import_rolls_back_cookies() {
     let _ = std::fs::remove_file(&settings);
     std::fs::create_dir_all(settings.join("x")).unwrap();
 
-    assert!(svc.import_legacy(Some(&*old.to_string_lossy())).is_err());
+    // 설정 파일 쓰기 실패는 update_settings와 같은 `settings` 코드 + 설정 파일 경로다(DC-87 87-3, M19b 리뷰 D2)
+    let e = svc
+        .import_legacy(Some(&*old.to_string_lossy()))
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Settings);
+    let file = t.path().join("config").join("settings.json");
+    assert_eq!(
+        settings_path_of(&e).as_deref(),
+        Some(&*file.to_string_lossy())
+    );
     assert!(!t.path().join("config/credentials.json").exists());
     assert!(!has_cookies(&svc));
     assert!(!svc.get().naver_cookies_saved);
+}
+
+/// 옛 settings.json 형식 오류는 `settings` 코드여도 경로가 없다: 설정 파일 쓰기 실패(경로 = 새 설정 파일)와 화면이 가른다
+/// (홈 알림 B2는 쓰기 실패만, M19b 리뷰 D2).
+#[test]
+fn broken_legacy_settings_is_not_a_settings_write_failure() {
+    let t = TempDir::new().unwrap();
+    let old = legacy_dir(&t);
+    std::fs::write(old.join("settings.json"), b"{not json").unwrap();
+    let svc = open(t.path());
+    let e = svc
+        .import_legacy(Some(&*old.to_string_lossy()))
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Settings);
+    assert_eq!(settings_path_of(&e), None);
 }
 
 // ---------------------------------------------------------------------------

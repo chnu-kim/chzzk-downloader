@@ -495,6 +495,55 @@ export const EXTRA_SCENES: VScene[] = [
     },
     ready: (p) => p.locator('[data-save-row="useNaverCookies"] + .save-failed [role="alert"]'),
   },
+  // ── UI 개편 M19b 리뷰(D1·D3·D4·D5): 라디오 행 저장 실패, 쿠키 [저장]의 자격 증명 쓰기 실패(저장 안 됨 줄 + [저장] 아래 Notice),
+  //    쿠키 사용 스위치의 자격 증명 읽기 실패(스위치 행 아래) ──
+  {
+    id: '설정 저장 실패(글자 크기 라디오)',
+    slug: 'settings-save-failed-radio',
+    ref: 'DC-87',
+    scenario: () => ({}),
+    drive: async (app) => {
+      await openSettings(app);
+      await app.ctl((c, e) => c.failNext('update_settings', e), appError('settings', { payload: { type: 'path', path: '/합성/설정/settings.json' } }));
+      // 저장값(선택된 라디오)에서 화살표로 다른 값을 고른다: 실패하면 포커스는 저장값 라디오로 돌아온다(87-2)
+      const row = app.page.locator('[data-save-row="textScale"]');
+      await focusLikeKeyboard(row.getByRole('radio', { checked: true }));
+      await app.page.keyboard.press('ArrowLeft');
+    },
+    ready: (p) => p.locator('[data-save-row="textScale"] + .save-failed [role="alert"]'),
+  },
+  {
+    id: '설정 네이버 로그인 정보(자격 증명 쓰기 실패)',
+    slug: 'settings-cookie-write-failed',
+    ref: 'DC-87·DC-48',
+    scenario: () => ({}),
+    drive: async (app) => {
+      await openSettings(app);
+      await app.page.locator('summary', { hasText: t('dialog.legacy.item.cookies') }).click();
+      await app.page.getByLabel('NID_AUT', { exact: true }).fill('합성값');
+      await app.page.getByLabel('NID_SES', { exact: true }).fill('합성값');
+      await app.ctl((c, e) => c.failNext('set_naver_cookies', e), appError('io', { payload: { type: 'path', path: '/합성/설정/credentials.json' } }));
+      const save = app.page.getByRole('button', { name: t('common.save'), exact: true }).last();
+      await focusLikeKeyboard(save);
+      await app.page.keyboard.press('Enter');
+    },
+    ready: (p) => p.getByRole('alert').filter({ hasText: '네이버 로그인 정보를 저장하지 못했어요' }),
+  },
+  {
+    id: '설정 네이버 로그인 정보(사용 스위치 읽기 실패)',
+    slug: 'settings-cookie-toggle-failed',
+    ref: 'DC-87',
+    scenario: () => ({ settings: { naverCookiesSaved: true, useNaverCookies: false } }),
+    drive: async (app) => {
+      await openSettings(app);
+      await app.page.locator('summary', { hasText: t('dialog.legacy.item.cookies') }).click();
+      await app.ctl((c, e) => c.failNext('update_settings', e), appError('io', { payload: { type: 'path', path: '/합성/설정/credentials.json' } }));
+      const sw = app.page.getByRole('switch', { name: t('settings.cookie.use') });
+      await focusLikeKeyboard(sw);
+      await app.page.keyboard.press('Space');
+    },
+    ready: (p) => p.locator('[data-save-row="useNaverCookies"] ~ .use-err [role="alert"]'),
+  },
   // ── UI 개편 M19b(DC-48 T48.9): 편집기 초안 버리기 확인 대화상자 ──
   {
     id: '구간 편집(초안 버리기 확인)',

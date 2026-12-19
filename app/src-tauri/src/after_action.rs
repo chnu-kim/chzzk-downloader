@@ -241,7 +241,16 @@ fn d9_reachable<R: Runtime>(app: &AppHandle<R>) -> bool {
 
 /// 실행(누적 30초): 항상 위를 풀고 종료 처리 순서를 밟은 뒤 결과를 상태 기계에 넘긴다. 실패면 실패 안내 사건을
 /// 처리한다(앱 유지). 끄기 성공이면 `exit`가 이미 불렸다.
+///
+/// 밟기 직전 매니저 목록을 다시 읽어 남은 일이 생겼으면 실행하지 않고 자동 중지로 닫는다: `Execute`를 낸 틱의
+/// 목록과 이 블로킹 스레드 사이에 `enqueue`가 끼었을 수 있다(Codex 리뷰 high 2, app.md 구현 중 변경 951).
 pub fn execute<R: Runtime>(app: &AppHandle<R>, st: &AfterActionState, op: PowerOp) {
+    let jobs = job_views(app).unwrap_or_default();
+    if let Some(ev) = st.with_machine(|m| m.confirm_execute(&jobs)) {
+        tracing::info!(op = ?op, "실행 직전 남은 일이 생겨 끝난 뒤 동작을 멈춤");
+        handle_event(app, st, ev);
+        return;
+    }
     st.host.release_on_top();
     tracing::info!(op = ?op, "끝난 뒤 동작 실행");
     let steps = AppSteps {
@@ -311,6 +320,49 @@ impl<R: Runtime> ExecSteps for AppSteps<'_, R> {
     fn exit(&self) {
         self.host.exit();
     }
+}
+
+/// 네이티브 모달 창(폴더 고르기)이 떠 있는 동안 쥐는 표지(Codex 리뷰 high 1, app.md 구현 중 변경 951). 창이 앱 창
+/// 입력을 막는 동안 D9의 [켜 두기]를 누를 수 없으므로 셈을 멈추고, 떨어뜨리면 다시 센다. 상태가 없으면 아무것도 하지 않는다.
+pub struct NativeModalGuard<R: Runtime> {
+    app: AppHandle<R>,
+    held: bool,
+}
+
+impl<R: Runtime> NativeModalGuard<R> {
+    pub fn new(app: AppHandle<R>) -> Self {
+        let held = native_modal(&app, true);
+        NativeModalGuard { app, held }
+    }
+}
+
+impl<R: Runtime> Drop for NativeModalGuard<R> {
+    fn drop(&mut self) {
+        if self.held {
+            native_modal(&self.app, false);
+        }
+    }
+}
+
+/// 상태 기계에 네이티브 모달 열림·닫힘을 알리고 사건·상태를 보낸다. 상태가 없으면 거짓.
+fn native_modal<R: Runtime>(app: &AppHandle<R>, open: bool) -> bool {
+    let Some(st) = app.try_state::<AfterActionState>() else {
+        return false;
+    };
+    let st = st.inner().clone();
+    let (ev, busy) = st.with_machine(|m| {
+        let ev = m.set_native_modal(open, ClockRead::now());
+        let busy = !matches!(m.view(), chzzk_shell::after_action::CountdownView::Idle);
+        (ev, busy)
+    });
+    match ev {
+        Some(ev) => handle_event(app, &st, ev),
+        None if busy => {
+            st.publish(app, |_| {});
+        }
+        None => {}
+    }
+    true
 }
 
 /// 한 틱: 이 목록을 관찰하고(`observe`) 시계를 넘긴 뒤(`tick`) 사건을 처리한다. 같은 틱에 남은 일이 다시 생기면 실행보다

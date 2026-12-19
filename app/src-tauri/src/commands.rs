@@ -154,6 +154,8 @@ pub async fn pick_folder<R: Runtime>(
             .settings
             .folder_dialog_start(initial.as_deref());
         let _blocked = OwnerBlock::new(&window, DISABLE_OWNER_WHILE_OPEN);
+        // 창이 떠 있는 동안 '다 마치면' 카운트다운을 멈춘다([켜 두기]를 누를 수 없다, Codex 리뷰 high 1)
+        let _modal = crate::after_action::NativeModalGuard::new(app.clone());
         let mut d = app.dialog().file().set_parent(&window);
         if let Some(dir) = start {
             d = d.set_directory(dir);
@@ -835,5 +837,13 @@ mod tests {
         let block = body.find("OwnerBlock::new").unwrap();
         let open = body.find("blocking_pick_folder").unwrap();
         assert!(block < open, "창을 열기 전에 막아야 한다");
+        // 창이 떠 있는 동안 '다 마치면' 카운트다운을 멈춘다(Codex 리뷰 high 1): 표지를 창보다 먼저, 같은 블로킹 범위에서 쥔다
+        let modal = body
+            .find("NativeModalGuard::new")
+            .expect("폴더 창이 카운트다운을 멈추지 않는다");
+        assert!(
+            blocking < modal && modal < open,
+            "창을 열기 전에 카운트다운을 멈춰야 한다"
+        );
     }
 }

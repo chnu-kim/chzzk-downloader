@@ -8,6 +8,9 @@
 //! "Positioning Objects on Multiple Display Monitors"(창을 모니터의 작업 영역 안에 두고, 저장된 위치를 되살릴 때
 //! 그 자리가 지금 화면 밖이면 옮긴다)·`SetWindowPlacement`가 작업 영역 좌표를 쓰는 관행.
 //!
+//! 작업 영역이 최소 창(720×520 논리)보다 작은 모니터에서만 실행 중 최소 크기를 작업 영역(바깥 상자 기준)까지
+//! 낮춘다. 하한은 논리 320×231(decisions 개정 26, WCAG 1.4.10). 보통 화면의 최소 크기는 그대로다.
+//!
 //! 계산은 물리 px 순수 함수 `fit_to_work_area`이고, 창 API는 `fit_main`만 부른다. 이미 들어가 있으면 아무것도
 //! 바꾸지 않는다(macOS·Linux의 보통 화면에서는 손대지 않는다).
 
@@ -22,13 +25,15 @@ pub struct Rect {
     pub h: u32,
 }
 
-/// 맞춘 결과: 바깥 상자 왼쪽 위(물리)와 안쪽(내용) 크기(물리)
+/// 맞춘 결과: 바깥 상자 왼쪽 위(물리)와 안쪽(내용) 크기(물리). `min_inner`는 낮춘 최소 안쪽 크기(물리)이고
+/// 작업 영역이 최소 창보다 작을 때만 `Some`이다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Fit {
     pub x: i32,
     pub y: i32,
     pub inner_w: u32,
     pub inner_h: u32,
+    pub min_inner: Option<(u32, u32)>,
 }
 
 /// 지금 창 모양(물리 px). `frame_*`는 바깥 − 안쪽(제목 표시줄·테두리)
@@ -42,18 +47,25 @@ pub struct Current {
     pub frame_h: u32,
 }
 
-/// 한 축 맞추기. `start_when_over`면 들어가지 않을 때 시작 쪽(위)에 붙이고, 아니면 가운데 둔다.
+/// 한 축 맞추기. `work` = (작업 영역 시작, 길이), `limits` = (최소, 하한). `start_when_over`면 들어가지 않을 때
+/// 시작 쪽(위)에 붙이고, 아니면 가운데 둔다. 돌려주는 것: (위치, 안쪽 크기, 최소)
 fn axis(
-    work_start: i64,
-    work_len: i64,
+    (work_start, work_len): (i64, i64),
     pos: i64,
     inner: i64,
     frame: i64,
-    min: i64,
+    (min, floor): (i64, i64),
     start_when_over: bool,
-) -> (i64, i64) {
+) -> (i64, i64, i64) {
+    // 최소 크기: 작업 영역에 안 들어가면 작업 영역(안쪽)까지 낮추되 하한 밑으로는 낮추지 않는다(개정 26)
+    let avail = work_len - frame;
+    let min = if avail < min {
+        avail.max(floor.min(min))
+    } else {
+        min
+    };
     // 내용 크기: 작업 영역에 들어가는 만큼으로 줄이되 최소 크기 밑으로는 줄이지 않는다(넓히지는 않는다)
-    let size = inner.min((work_len - frame).max(min));
+    let size = inner.min(avail.max(min));
     let outer = size + frame;
     let pos = if outer <= work_len {
         pos.clamp(work_start, work_start + work_len - outer)
@@ -62,35 +74,39 @@ fn axis(
     } else {
         work_start + (work_len - outer) / 2
     };
-    (pos, size)
+    (pos, size, min)
 }
 
 /// 작업 영역 `work`에 창을 맞춘다. 바꿀 것이 없으면 `None`.
 ///
-/// - 크기: 바깥 상자가 작업 영역에 들어가게 안쪽 크기를 줄인다. 최소 크기(`min_inner`, 물리)보다 작업 영역이
-///   작으면 최소 크기를 지킨다(창이 작업 영역보다 크게 남는다).
-/// - 위치: 들어가면 작업 영역 안으로 옮긴다(이미 안이면 그대로). 들어가지 않으면 가로는 가운데, 세로는 위끝에
-///   붙인다: 제목 표시줄이 화면 위로 나가면 창을 끌어 옮길 수 없다.
-pub fn fit_to_work_area(work: Rect, cur: Current, min_inner: (u32, u32)) -> Option<Fit> {
+/// - 최소 크기: 작업 영역(안쪽 = 작업 영역 − 제목 표시줄·테두리)이 최소 크기(`min_inner`, 물리)보다 작은 축만
+///   작업 영역까지 낮춘다. 하한(`floor_inner`, 물리) 밑으로는 낮추지 않는다(개정 26).
+/// - 크기: 바깥 상자가 작업 영역에 들어가게 안쪽 크기를 줄인다(그 최소 크기 밑으로는 아니다).
+/// - 위치: 들어가면 작업 영역 안으로 옮긴다(이미 안이면 그대로). 하한 때문에 들어가지 않으면 가로는 가운데,
+///   세로는 위끝에 붙인다: 제목 표시줄이 화면 위로 나가면 창을 끌어 옮길 수 없다.
+pub fn fit_to_work_area(
+    work: Rect,
+    cur: Current,
+    min_inner: (u32, u32),
+    floor_inner: (u32, u32),
+) -> Option<Fit> {
     if work.w == 0 || work.h == 0 {
         return None;
     }
-    let (x, w) = axis(
-        i64::from(work.x),
-        i64::from(work.w),
+    let (x, w, min_w) = axis(
+        (i64::from(work.x), i64::from(work.w)),
         i64::from(cur.outer_x),
         i64::from(cur.inner_w),
         i64::from(cur.frame_w),
-        i64::from(min_inner.0),
+        (i64::from(min_inner.0), i64::from(floor_inner.0)),
         false,
     );
-    let (y, h) = axis(
-        i64::from(work.y),
-        i64::from(work.h),
+    let (y, h, min_h) = axis(
+        (i64::from(work.y), i64::from(work.h)),
         i64::from(cur.outer_y),
         i64::from(cur.inner_h),
         i64::from(cur.frame_h),
-        i64::from(min_inner.1),
+        (i64::from(min_inner.1), i64::from(floor_inner.1)),
         true,
     );
     let fit = Fit {
@@ -98,8 +114,13 @@ pub fn fit_to_work_area(work: Rect, cur: Current, min_inner: (u32, u32)) -> Opti
         y: i32::try_from(y).ok()?,
         inner_w: u32::try_from(w).ok()?,
         inner_h: u32::try_from(h).ok()?,
+        min_inner: {
+            let m = (u32::try_from(min_w).ok()?, u32::try_from(min_h).ok()?);
+            (m != min_inner).then_some(m)
+        },
     };
-    let unchanged = fit.x == cur.outer_x
+    let unchanged = fit.min_inner.is_none()
+        && fit.x == cur.outer_x
         && fit.y == cur.outer_y
         && fit.inner_w == cur.inner_w
         && fit.inner_h == cur.inner_h;
@@ -113,6 +134,9 @@ pub fn min_physical(min_logical: (f64, f64), scale: f64) -> (u32, u32) {
         to_px((min_logical.1 * scale).ceil()),
     )
 }
+
+/// 최소 크기를 낮출 때의 하한(논리 px, decisions 개정 26). 하네스가 모든 장면을 보는 가장 작은 창
+pub const FLOOR_LOGICAL: (f64, f64) = (320.0, 231.0);
 
 /// 물리 px 실수를 u32로(음수·NaN은 0, 넘치면 u32 최대)
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 범위를 위에서 막는다
@@ -178,17 +202,22 @@ pub fn fit_main<R: Runtime>(app: &AppHandle<R>) {
         frame_w: outer.width.saturating_sub(inner.width),
         frame_h: outer.height.saturating_sub(inner.height),
     };
-    let Some(fit) = fit_to_work_area(work, cur, min_physical(min_logical, monitor.scale_factor()))
-    else {
+    let scale = monitor.scale_factor();
+    let Some(fit) = fit_to_work_area(
+        work,
+        cur,
+        min_physical(min_logical, scale),
+        min_physical(FLOOR_LOGICAL, scale),
+    ) else {
         return;
     };
-    tracing::info!(
-        ?work,
-        ?cur,
-        ?fit,
-        scale = monitor.scale_factor(),
-        "main 창을 작업 영역에 맞춤"
-    );
+    tracing::info!(?work, ?cur, ?fit, scale, "main 창을 작업 영역에 맞춤");
+    // 최소 크기를 먼저 낮춰야 그 밑으로 줄이는 set_size가 막히지 않는다
+    if let Some((mw, mh)) = fit.min_inner
+        && let Err(e) = w.set_min_size(Some(PhysicalSize::new(mw, mh)))
+    {
+        tracing::warn!(error = %e, "창 최소 크기를 낮추지 못함");
+    }
     if (fit.inner_w, fit.inner_h) != (cur.inner_w, cur.inner_h)
         && let Err(e) = w.set_size(PhysicalSize::new(fit.inner_w, fit.inner_h))
     {
@@ -231,6 +260,15 @@ mod tests {
 
     const MIN: (f64, f64) = (720.0, 520.0);
 
+    fn fit(r: Rect, cur: Current, scale: f64) -> Option<Fit> {
+        fit_to_work_area(
+            r,
+            cur,
+            min_physical(MIN, scale),
+            min_physical(FLOOR_LOGICAL, scale),
+        )
+    }
+
     fn outer_inside(f: Fit, cur: Current, r: Rect) -> bool {
         f.x >= r.x
             && f.y >= r.y
@@ -240,31 +278,33 @@ mod tests {
                 <= i64::from(r.y) + i64::from(r.h)
     }
 
-    /// 배율·화면 표: 들어갈 수 있으면 바깥 상자가 작업 영역 안이고, 최소 크기를 지키며, 기본보다 크지 않다
+    /// 배율·화면 표: 바깥 상자가 작업 영역 안이고, (낮췄으면 낮춘) 최소 크기를 지키며, 기본보다 크지 않다.
+    /// 최소 크기는 작업 영역이 최소 창보다 작은 화면에서만 바뀐다
     #[test]
     fn table_of_scales_and_screens() {
-        // (화면 w, h, 배율, 들어가는가)
+        // (화면 w, h, 배율, 최소 크기를 낮추는가)
         let cases = [
-            (1920, 1080, 1.0, true), // 기본 그대로(바뀔 것 없음)
-            (1366, 768, 1.0, true),  // 높이만 줄어든다
-            (1280, 800, 1.25, true), // 작업 영역 논리 1024×592
-            (1920, 1080, 1.5, true), // 작업 영역 논리 1280×672: 높이만 줄어든다
-            (2560, 1440, 2.0, true), // 작업 영역 논리 1280×672
-            (1280, 800, 1.5, false), // 실기 A12: 논리 853×485 < 최소 높이 520
-            (1024, 768, 1.5, false), // 논리 683×464: 두 축 다 최소보다 작다
+            (1920, 1080, 1.0, false), // 기본 그대로(바뀔 것 없음)
+            (1366, 768, 1.0, false),  // 높이만 줄어든다
+            (1280, 800, 1.25, false), // 작업 영역 논리 1024×592
+            (1920, 1080, 1.5, false), // 작업 영역 논리 1280×672: 높이만 줄어든다
+            (2560, 1440, 2.0, false), // 작업 영역 논리 1280×672
+            (1280, 800, 1.5, true),   // 실기 A12: 논리 853×485 < 최소 높이 520
+            (1024, 768, 1.5, true),   // 논리 683×464: 두 축 다 최소보다 작다
         ];
-        for (sw, sh, scale, fits) in cases {
+        for (sw, sh, scale, lowers) in cases {
             let r = work(sw, sh, scale);
             let cur = win(0, 0, (960.0, 700.0), scale);
-            let min = min_physical(MIN, scale);
-            let got = fit_to_work_area(r, cur, min);
-            let f = got.unwrap_or(Fit {
+            let f = fit(r, cur, scale).unwrap_or(Fit {
                 x: cur.outer_x,
                 y: cur.outer_y,
                 inner_w: cur.inner_w,
                 inner_h: cur.inner_h,
+                min_inner: None,
             });
             let case = format!("{sw}x{sh}@{scale}");
+            assert_eq!(f.min_inner.is_some(), lowers, "{case} {f:?}");
+            let min = f.min_inner.unwrap_or(min_physical(MIN, scale));
             assert!(
                 f.inner_w >= min.0 && f.inner_h >= min.1,
                 "{case} 최소 {f:?}"
@@ -274,7 +314,7 @@ mod tests {
                 "{case} 넓힘 {f:?}"
             );
             assert!(f.y >= r.y, "{case} 제목 표시줄이 위로 나감 {f:?}");
-            assert_eq!(outer_inside(f, cur, r), fits, "{case} {f:?}");
+            assert!(outer_inside(f, cur, r), "{case} {f:?}");
         }
     }
 
@@ -282,25 +322,87 @@ mod tests {
     fn already_inside_is_untouched() {
         let r = work(1920, 1080, 1.0);
         let cur = win(100, 50, (960.0, 700.0), 1.0);
-        assert_eq!(fit_to_work_area(r, cur, min_physical(MIN, 1.0)), None);
+        assert_eq!(fit(r, cur, 1.0), None);
     }
 
-    /// 실기 A12: 1280×800 150%. 폭은 작업 영역에 맞추고, 높이는 최소(물리 780)를 지키며 위끝에 붙인다
+    /// 실기 A12: 1280×800 150%. 높이 최소를 작업 영역까지 낮추고 바깥 상자가 작업 영역에 딱 들어간다.
+    /// 폭 최소(물리 1080)는 들어가므로 그대로 둔다
     #[test]
-    fn a12_1280x800_at_150_keeps_min_height_and_title_bar() {
+    fn a12_1280x800_at_150_fits_exactly() {
         let r = work(1280, 800, 1.5);
         assert_eq!(r.h, 728);
         let cur = win(0, 0, (960.0, 700.0), 1.5);
-        let f = fit_to_work_area(r, cur, min_physical(MIN, 1.5)).unwrap();
-        assert_eq!(f.inner_h, 780);
-        assert_eq!(f.y, 0);
+        let f = fit(r, cur, 1.5).unwrap();
+        assert_eq!((f.x, f.y), (0, 0));
         assert_eq!(f.inner_w + cur.frame_w, 1280);
-        assert_eq!(f.x, 0);
+        assert_eq!(f.inner_h + cur.frame_h, 728);
+        assert_eq!(f.min_inner, Some((1080, 728 - cur.frame_h)));
     }
 
-    /// 넓이가 최소보다 작은 작업 영역: 최소 폭을 지키고 가로 가운데(양쪽으로 같게 넘친다)
+    /// 보통 화면(작업 영역 ≥ 최소 창)에서는 최소 크기를 바꾸지 않는다: 창이 이미 맞아도, 줄이거나 옮겨도
     #[test]
-    fn narrower_than_min_is_centered_horizontally() {
+    fn normal_screens_keep_min_size() {
+        for (sw, sh, scale) in [(1920, 1080, 1.0), (1366, 768, 1.0), (1920, 1080, 1.5)] {
+            let r = work(sw, sh, scale);
+            for (x, y) in [(0, 0), (5000, 5000), (-900, -900)] {
+                let cur = win(x, y, (960.0, 700.0), scale);
+                if let Some(f) = fit(r, cur, scale) {
+                    assert_eq!(f.min_inner, None, "{sw}x{sh}@{scale} {x},{y}");
+                }
+            }
+        }
+        // 작업 영역이 최소 창과 딱 같으면 낮추지 않는다
+        let cur = win(0, 0, (960.0, 700.0), 1.0);
+        let r = Rect {
+            x: 0,
+            y: 0,
+            w: 720 + cur.frame_w,
+            h: 520 + cur.frame_h,
+        };
+        let f = fit(r, cur, 1.0).unwrap();
+        assert_eq!(f.min_inner, None);
+        assert_eq!((f.inner_w, f.inner_h), (720, 520));
+    }
+
+    /// 하한(논리 320×231)보다 작은 작업 영역: 최소를 하한까지만 낮추고, 가로 가운데·세로 위끝에 둔다
+    #[test]
+    fn below_floor_keeps_floor() {
+        let r = Rect {
+            x: 0,
+            y: 0,
+            w: 300,
+            h: 200,
+        };
+        let cur = Current {
+            outer_x: 0,
+            outer_y: 0,
+            inner_w: 960,
+            inner_h: 700,
+            frame_w: 0,
+            frame_h: 0,
+        };
+        let f = fit(r, cur, 1.0).unwrap();
+        assert_eq!(f.min_inner, Some((320, 231)));
+        assert_eq!((f.x, f.inner_w), (-10, 320));
+        assert_eq!((f.y, f.inner_h), (0, 231));
+        // 배율 2에서는 하한도 물리 640×462
+        let f = fit(
+            Rect {
+                x: 0,
+                y: 0,
+                w: 600,
+                h: 400,
+            },
+            cur,
+            2.0,
+        )
+        .unwrap();
+        assert_eq!(f.min_inner, Some((640, 462)));
+    }
+
+    /// 넓이가 최소보다 작은 작업 영역: 폭 최소만 작업 영역까지 낮추고 높이 최소는 그대로
+    #[test]
+    fn narrower_than_min_lowers_width_only() {
         let r = Rect {
             x: 0,
             y: 0,
@@ -315,8 +417,9 @@ mod tests {
             frame_w: 0,
             frame_h: 0,
         };
-        let f = fit_to_work_area(r, cur, (720, 520)).unwrap();
-        assert_eq!((f.x, f.inner_w), (-60, 720));
+        let f = fit_to_work_area(r, cur, (720, 520), (320, 231)).unwrap();
+        assert_eq!(f.min_inner, Some((600, 520)));
+        assert_eq!((f.x, f.inner_w), (0, 600));
         assert_eq!((f.y, f.inner_h), (0, 700));
     }
 
@@ -330,13 +433,13 @@ mod tests {
             h: 1040,
         };
         let cur = win(1500, 900, (960.0, 700.0), 1.0);
-        let f = fit_to_work_area(r, cur, min_physical(MIN, 1.0)).unwrap();
+        let f = fit(r, cur, 1.0).unwrap();
         assert_eq!((f.inner_w, f.inner_h), (cur.inner_w, cur.inner_h));
         assert_eq!(f.x, 1920 - 974);
         assert_eq!(f.y, 1040 - 738);
         // 왼쪽 위로 나간 경우
         let cur = win(-300, -200, (960.0, 700.0), 1.0);
-        let f = fit_to_work_area(r, cur, min_physical(MIN, 1.0)).unwrap();
+        let f = fit(r, cur, 1.0).unwrap();
         assert_eq!((f.x, f.y), (0, 0));
     }
 
@@ -350,7 +453,7 @@ mod tests {
             h: 984,
         };
         let cur = win(-200, 0, (960.0, 700.0), 1.0);
-        let f = fit_to_work_area(r, cur, min_physical(MIN, 1.0)).unwrap();
+        let f = fit(r, cur, 1.0).unwrap();
         assert_eq!((f.x, f.y), (-974, 40));
         assert_eq!((f.inner_w, f.inner_h), (cur.inner_w, cur.inner_h));
     }
@@ -364,7 +467,7 @@ mod tests {
             w: 0,
             h: 0,
         };
-        assert_eq!(fit_to_work_area(r, cur, (720, 520)), None);
+        assert_eq!(fit_to_work_area(r, cur, (720, 520), (320, 231)), None);
     }
 
     #[test]

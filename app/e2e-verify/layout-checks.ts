@@ -543,6 +543,8 @@ export function installHelpers2(): void {
       if (!shown(el) || el.clientHeight < vh * 0.25) continue;
       // 토스트 묶음(넘칠 때만 스크롤, 높이 상한 B)은 내용 스크롤 영역이 아니다: toast/* 점검이 본다(DC-60 ⑭)
       if (el.closest('.toaster')) continue;
+      // 업데이트 배너 자리도 같은 ⑭ 상한(넘칠 때만 스크롤, MV1 visual-1)이라 내용 스크롤 영역이 아니다: 상한·포커스는 e2e/card.spec.ts가 잰다
+      if (el.matches('[data-banner-slot][data-overflow]')) continue;
       out.push(el);
     }
     out.push(document.scrollingElement ?? document.documentElement);
@@ -2356,7 +2358,7 @@ export function installHelpers2(): void {
 
   // ───────── 배너 ↔ 첫 내용 간격(UI 개편 M14, DC-64 ② DF-55, T64.11) ─────────
   //   layout/banner-gap  배너 자리([data-banner-slot]) 아래끝에서 그 다음 형제(뷰 뿌리) 안 첫 보이는 내용 위끝까지가
-  //                      절 사이 간격(뷰 뿌리의 row-gap, 없으면 --space-24) − 1px보다 좁다
+  //                      절 사이 간격(뷰 뿌리의 row-gap, 없으면 --space-24) − 1px보다 좁다. 뒤와 같은 색의 면만 있는 감싸개는 내용이 아니다
   const bannerGap = (out: Static2Result) => {
     const slot = document.querySelector('[data-banner-slot]');
     if (!slot || !shown(slot) || behindModal(slot)) return;
@@ -2372,7 +2374,11 @@ export function installHelpers2(): void {
       if (el.getBoundingClientRect().height < 1) continue;
       const cs = getComputedStyle(el);
       const ownText = [...el.childNodes].some((c) => c.nodeType === Node.TEXT_NODE && (c.textContent ?? '').trim() !== '');
-      const boxed = parseFloat(cs.borderTopWidth) > 0 || rgba(cs.backgroundColor)[3] > 0;
+      // 면은 뒤 색과 달라야 보인다: 뒤와 같은 색으로 칠한 감싸개(붙는 주소 줄의 --bg 면과 그 위 안쪽 여백)는 빈 감싸개다(MV1 수정,
+      // 주소 칸 라벨 위 8이 줄 안쪽 여백이라 줄 위끝이 라벨보다 8 위에 있다. 보이는 첫 내용은 라벨이다)
+      const bgc = rgba(cs.backgroundColor);
+      const behind = backdrop(el.parentElement);
+      const boxed = parseFloat(cs.borderTopWidth) > 0 || (bgc[3] > 0 && hex(over(bgc, behind)) !== hex(behind));
       if (ownText || boxed || el.matches('input, button, select, textarea')) {
         target = el;
         break;

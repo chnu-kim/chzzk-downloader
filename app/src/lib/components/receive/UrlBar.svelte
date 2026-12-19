@@ -114,13 +114,16 @@
 </script>
 
 <form class="urlbar" {onsubmit} aria-busy={loading ? 'true' : undefined}>
+  <!-- 늘 보이는 라벨(decisions 개정 21, 검증 v1 standard-1): 값을 넣으면 자리 글이 사라져도 칸 이름이 남고,
+       접근 이름(이 라벨)이 보이는 글과 같다(WCAG 2.5.3). 고정 줄 안 칸 위라 붙은 주소 줄에서도 포커스 링 윗변이 머리 줄 밑에 들지 않는다 -->
+  <label id="url-label" class="urlbar-label" for="url-input">{t('url.label')}</label>
   <div class="urlbar-field">
     <TextField
       id="url-input"
-      label={t('url.label')}
+      labelledby="url-label"
       bind:el={input}
       bind:value={resolver.input}
-      placeholder={t('url.placeholder')}
+      placeholder={t('url.label')}
       {...invalidProps}
       readonly={loading}
       inputmode="url"

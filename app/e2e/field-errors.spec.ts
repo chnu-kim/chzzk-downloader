@@ -257,7 +257,9 @@ test.describe('T18.5 오류 글 간격: 칸 아랫변 → 오류 글 윗변 ≤ 
     await dialog.getByRole('button', { name: new RegExp(t('rangeEditor.apply.label')) }).click();
     await expect(start).toHaveAttribute('aria-invalid', 'true');
     const g = await gapBelow([start, end], dialog.locator('.range-error .notice'));
-    expect(g.gap).toBeGreaterThanOrEqual(0);
-    expect(g.gap).toBeLessThanOrEqual(g.space8);
+    // 구간 오류는 칸 아래 오류 글이 아니라 알림 상자라 카드 알림과 같은 위 간격 --space-12다(decisions 개정 22 visual-4가 이 칸의 ≤ --space-8을 대신한다)
+    const space12 = await app.page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--space-12')));
+    expect(space12).toBe(12);
+    expect(Math.abs(g.gap - space12)).toBeLessThanOrEqual(0.5);
   });
 });

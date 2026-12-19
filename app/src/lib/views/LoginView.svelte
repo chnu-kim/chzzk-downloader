@@ -241,9 +241,10 @@
     align-items: center;
     gap: var(--space-8);
   }
+  /* 아이콘은 첫 줄 옆(검증 v1 visual2-9): 제목이 두 줄로 감기면 두 줄 사이 가운데가 아니라 첫 줄 가운데에 선다(Notice·라디오와 같은 첫 줄 정렬) */
   .title {
     display: inline-flex;
-    align-items: center;
+    align-items: flex-start;
     gap: var(--space-8);
     min-width: 0;
     color: var(--fg);
@@ -269,6 +270,10 @@
   }
   .alert {
     display: inline-flex;
+    flex: none;
+    /* 첫 줄 높이 안 가운데: 줄 높이 칸을 잡고 그 안에서 아이콘을 가운데에 둔다 */
+    align-items: center;
+    height: var(--leading-display);
     color: var(--danger-ink);
   }
   .body {

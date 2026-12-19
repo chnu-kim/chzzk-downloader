@@ -2074,8 +2074,8 @@ describe('영상 크기(monitorSize, RE-3)', () => {
     size(document.querySelector('.fullsheet .body')!, 1000, 300);
     roCallback!();
     // 패널 최대 높이(R49-2)를 뺀 높이에서 맞춘다. jsdom은 배치가 없어 패널 0 + 닿을 수 있는 범위 막대 줄(--hit-min 기본 24)
-    // + 예약한 오류 줄(줄 간격 20 + Notice 여백 16 + 위 여백 4 = 40, 넣고도 하한 이상이라 예약한다)
-    const h = 300 - 24 - 40;
+    // + 예약한 오류 줄(줄 간격 20 + Notice 여백 16 + 위 여백 12 = 48, 넣고도 하한 이상이라 예약한다. 위 여백은 .range-error와 같은 --space-12, 검증 v1 visual-4)
+    const h = 300 - 24 - 48;
     await waitFor(() => expect(box().style.height).toBe(`${h}px`));
     expect(box().style.width).toBe(`${Math.round((h * 16) / 9)}px`);
   });

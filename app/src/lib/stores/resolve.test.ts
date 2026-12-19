@@ -174,3 +174,44 @@ describe('ResolveStore 쿠키 기록은 요청을 보낸 때의 값', () => {
     settings.dto = null;
   });
 });
+
+describe('ResolveStore 카드 고른 값(DC-06 설정 왕복, MV1 ux-1)', () => {
+  beforeEach(() => vi.mocked(api.resolve).mockReset());
+  const draft = (fileName: string) => ({
+    applied: { startMs: 600_000, endMs: 9_000_000 },
+    qualityIndex: 1,
+    folder: 'D:/받기',
+    fileName,
+    choices: { existing: 'overwrite' as const, partialFresh: false, partialOtherFresh: false },
+    askPicked: null,
+    askHeld: null,
+    deniedOwnership: null,
+  });
+
+  it('지금 카드 gen의 값만 돌려주고, 새로 불러오면(다음 gen) 앞 카드 값을 주지 않는다', async () => {
+    vi.mocked(api.resolve).mockResolvedValue(resolved());
+    const s = new ResolveStore();
+    await s.load('https://chzzk.naver.com/video/1');
+    const g1 = s.state.kind === 'ready' ? s.state.gen : -1;
+    s.saveDraft(g1, draft('첫 카드'));
+    expect(s.draftFor(g1)?.fileName).toBe('첫 카드');
+    expect(s.draftFor(g1)?.applied).toEqual({ startMs: 600_000, endMs: 9_000_000 });
+    await s.load('https://chzzk.naver.com/video/2');
+    const g2 = s.state.kind === 'ready' ? s.state.gen : -1;
+    expect(g2).not.toBe(g1);
+    expect(s.draftFor(g2)).toBeNull();
+    // 떨어지는 앞 카드의 늦은 쓰기는 받지 않는다
+    s.saveDraft(g1, draft('늦은 쓰기'));
+    expect(s.draftFor(g1)).toBeNull();
+  });
+
+  it('카드가 없으면(닫힘) 적지 않는다', async () => {
+    vi.mocked(api.resolve).mockResolvedValue(resolved());
+    const s = new ResolveStore();
+    await s.load('https://chzzk.naver.com/video/1');
+    const g = s.state.kind === 'ready' ? s.state.gen : -1;
+    s.close();
+    s.saveDraft(g, draft('닫힌 뒤'));
+    expect(s.draftFor(g)).toBeNull();
+  });
+});

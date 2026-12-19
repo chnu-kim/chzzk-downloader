@@ -1057,6 +1057,11 @@
     .sb-sel-in {
       background: Highlight;
     }
+    /* 범위 막대의 바탕 레일(전체 길이 선)은 CanvasText(검증 v1 visual2-8): 작성자 면(--track)이 바탕과 같아져 엄지와 구간만 떴다.
+       구간(Highlight)이 그 위에 그려진다 */
+    .sb-rail {
+      background: CanvasText;
+    }
     /* 칠이 두 트랙의 경계선(CanvasText)을 덮으므로 칠 안에서는 같은 자리에 HighlightText 선을 다시 긋는다(M16 리뷰 캡처 D1:
        칠 안에서 영상·소리 트랙이 한 면으로 합쳐졌다) */
     .fill-in {

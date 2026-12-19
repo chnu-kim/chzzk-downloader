@@ -876,14 +876,16 @@
     const leadingBody = px(ss.getPropertyValue('--leading-body'), 16);
     const space4 = px(ss.getPropertyValue('--space-4'), 4);
     const lengthLineH = space4 + leadingBody;
-    const errorRowH = space4 + 2 * px(ss.getPropertyValue('--space-8'), 8) + Math.max(px(ss.getPropertyValue('--leading-read'), 20), px(ss.getPropertyValue('--icon-md'), 20));
+    // 오류 줄 위 간격은 .range-error margin-top(--space-12, 검증 v1 visual-4)과 같은 토큰이다
+    const errorGap = px(ss.getPropertyValue('--space-12'), 12);
+    const errorRowH = errorGap + 2 * px(ss.getPropertyValue('--space-8'), 8) + Math.max(px(ss.getPropertyValue('--leading-read'), 20), px(ss.getPropertyValue('--icon-md'), 20));
     const canZoom = !len || len.secs >= MIN_VIEW_SECS;
     const b = panelBudget({
       panelH: panelEl?.offsetHeight ?? 0,
       scrollbarShown: fitShown,
       scrollbarH: canZoom ? px(ss.getPropertyValue('--hit-min'), 24) : 0,
       errorShown: !!rangeErrorEl,
-      errorShownDeltaH: rangeErrorEl ? rangeErrorEl.offsetHeight + space4 : 0,
+      errorShownDeltaH: rangeErrorEl ? rangeErrorEl.offsetHeight + px(getComputedStyle(rangeErrorEl).marginTop, errorGap) : 0,
       lengthLineMissingH: lengthText ? 0 : lengthLineH,
       errorDeltaH: errorRowH,
     });
@@ -1193,7 +1195,7 @@
     {/if}
 
     <div class="range" role="group" aria-label={t('range.label')}>
-      <FieldRow label={t('range.label')}>
+      <FieldRow class="fieldrow-snug fieldrow-pair" label={t('range.label')}>
         {#snippet control()}
           <span class="groups">
             <!-- 시작 칸과 `~`는 한 묶음이라 좁은 폭에서도 떨어지지 않는다(PVU-5 V23) -->
@@ -1320,9 +1322,11 @@
     border-radius: var(--radius-control);
     background: var(--surface-2);
   }
-  /* 실패 알림이면 모니터는 내용 높이다(flex-basis 0이면 알림이 아래 패널 위로 넘친다, 리뷰 M3 D5) */
+  /* 실패 알림이어도 모니터는 남는 높이를 가져간다(R49-2: 상태로 패널 자리가 바뀌지 않는다, 검증 v1 visual2-2 — 내용 높이로 줄어
+     패널이 64px 올라가고 창 바닥이 비었다). 다만 내용 높이 밑으로는 줄지 않는다(flex-basis 0이면 알림이 아래 패널 위로 넘친다, 리뷰 M3 D5):
+     모자라면 다른 상태처럼 레이어가 스크롤된다 */
   .monitor.failed {
-    flex: none;
+    flex: 1 0 auto;
   }
   /* 실패 알림 자리: 16:9 상자를 풀고 모니터 폭 전체에 알림 높이만큼(리뷰 M3 D5). 면 색은 두지 않는다(알림이 자기 면을 갖는다) */
   .videobox.failed {
@@ -1428,8 +1432,10 @@
   .timeline {
     margin-top: var(--space-4);
   }
+  /* '구간' 라벨은 자기가 이끄는 칸 쪽에 붙는다(검증 v1 visual-5, 근접): 위(타임라인) 12 > 아래(칸, .fieldrow-snug) 4.
+     합(16)은 예전 위 8 + 라벨 아래 8과 같아 DC-49 R49-3 높이 예산이 그대로다 */
   .range {
-    margin-top: var(--space-8);
+    margin-top: var(--space-12);
   }
   /* 시작 묶음과 끝 묶음은 좁은 폭에서 두 줄로 접힌다(PVU-5 V23) */
   .groups {
@@ -1487,8 +1493,9 @@
     min-width: calc(5 * var(--text-body));
     max-width: calc(6 * var(--text-body));
   }
+  /* 구간 오류 알림 위 간격은 카드 알림(.warnings)과 같은 12(검증 v1 visual-4: 4px로 칸에 붙어 한 덩어리로 보였다) */
   .range-error {
-    margin-top: var(--space-4);
+    margin-top: var(--space-12);
   }
   .line {
     margin: 0;

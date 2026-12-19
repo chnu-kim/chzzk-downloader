@@ -51,8 +51,8 @@ export const ko = {
   'notice.unofficial':
     'VOD 클립 다운로더는 네이버나 치지직과 관련 없는 비공식 도구예요. 치지직과 NAVER는 NAVER Corp.의 상표일 수 있어요. 이 앱은 로그인한 채널과 맡은 채널의 영상과 클립만 받아요.',
 
-  'url.label': '영상 주소',
-  'url.placeholder': '치지직 영상 주소',
+  // 칸 위 보이는 라벨이자 자리 글(placeholder)이다: 같은 글이라 키 하나(decisions 개정 21, DC11)
+  'url.label': '치지직 영상 주소',
   'url.dropHere': '여기에 놓으면 불러와요',
   'url.pasteHint': '{paste}로 붙여넣으면 바로 불러와요',
   'url.clipboard.title': '복사한 주소가 있어요',

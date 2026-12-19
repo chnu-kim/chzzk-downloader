@@ -183,7 +183,7 @@ test.describe('고정 줄(DC-34)', () => {
         for (let n = w.nextNode(); n; n = w.nextNode()) {
           if (!n.textContent?.trim() || bar.contains(n)) continue;
           rg.selectNodeContents(n);
-          // some(crosses)로 넘기면 둘째 인자(줄 번호)가 slack이 되어 첫 줄만 0px로 쟀다(F6-M4·MG2 합친 뒤 드러남). 위 주석대로 2px로 잰다
+          // some(crosses)로 넘기면 둘째 인자(번호)가 오차 자리에 들어가 첫 사각형은 오차 0이 됐다(주석의 2px와 달랐다, MV1 수정에서 발견)
           if ([...rg.getClientRects()].some((q) => crosses(q))) cut.push(n.textContent.trim().slice(0, 20));
         }
         for (const el of main.querySelectorAll('button, a[href], input, [role="radio"]')) if (!bar.contains(el) && crosses(el.getBoundingClientRect(), 0.5)) cut.push(el.outerHTML.slice(0, 40));
@@ -456,8 +456,16 @@ test.describe('이름 칸(DC-41)', () => {
     });
   }
 
-  test('T41.8 320·아주 크게: 칸 내용 폭 ≥ 카드 내용 폭 50% 또는 동작이 칸 아래 줄', async ({ app }) => {
-    await openScene(app, 'card-rewind-default', { name: '320 아주 크게', vp: { width: 320, height: 231 }, scale: 'x-large' });
+  // MV1 캡처 리뷰 1-1: 보통 글자 320(창 높이 256)에서 값 칸(입력칸 + 확장자)으로 50%를 재 입력칸이 약 40%인 채 [원래 이름으로] 자리가 옆에 남았다.
+  // 입력칸 자체가 50% 이상이거나 동작이 아래 줄이어야 한다(DC-41-1 "이름 입력칸 내용 폭")
+  for (const c of [
+    { name: '320 아주 크게', vp: { width: 320, height: 231 }, scale: 'x-large' as const },
+    { name: '320', vp: { width: 320, height: 256 } },
+    { name: '420', vp: { width: 420, height: 520 } },
+    { name: '560', vp: { width: 560, height: 520 } },
+  ])
+  test(`T41.8 ${c.name}: 칸 내용 폭 ≥ 카드 내용 폭 50% 또는 동작이 칸 아래 줄`, async ({ app }) => {
+    await openScene(app, 'card-rewind-default', c);
     const r = await app.page.evaluate(() => {
       const input = document.querySelector<HTMLElement>('.fields input[type="text"], .fields input:not([type])')!;
       const row = input.closest('.fieldrow')!;
@@ -466,8 +474,129 @@ test.describe('이름 칸(DC-41)', () => {
       const cs = getComputedStyle(body);
       const content = body.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
       const ir = input.getBoundingClientRect();
-      return { ratio: ir.width / content, below: actions.top >= ir.bottom - 0.5 };
+      // 같은 줄이면 값 칸 내용(입력칸·확장자)이 동작 칸과 겹치지 않는다(입력칸만 50%를 맞추고 확장자가 숨긴 단추 자리로 넘친 것, MV1 수정 중 발견)
+      const tail = row.querySelector('.fieldrow-value')!.lastElementChild!.getBoundingClientRect();
+      return { ratio: ir.width / content, below: actions.top >= ir.bottom - 0.5, overlap: Math.max(ir.right, tail.right) - actions.left };
     });
     expect(r.ratio >= 0.5 || r.below).toBe(true);
+    if (!r.below) expect(r.overlap, '값 칸 내용이 동작 칸에 겹침').toBeLessThanOrEqual(0.5);
   });
+
+  // 검증 v1 visual2-4·visual3-5: 아주 크게는 50% 밑일 때만 아래 줄로, 내려가면 줄 끝. 1366 아주 크게는 칸 옆이라 숨긴 단추 자리가 빈 줄을 만들지 않는다
+  for (const c of [
+    { name: '1366 아주 크게', vp: { width: 1366, height: 768 }, scale: 'x-large' as const, below: false },
+    { name: '320 아주 크게', vp: { width: 320, height: 231 }, scale: 'x-large' as const, below: true },
+  ]) {
+    test(`DC-41-1 ${c.name}: 동작 칸은 50% 밑에서만 아래 줄, 내려가면 줄 끝·같은 줄이면 빈 줄 없음`, async ({ app }) => {
+      await openScene(app, 'card-rewind-default', c);
+      const r = await app.page.evaluate(() => {
+        const input = document.querySelector<HTMLElement>('.fields input[type="text"], .fields input:not([type])')!;
+        const row = input.closest('.fieldrow')!;
+        const value = row.querySelector('.fieldrow-value')!.getBoundingClientRect();
+        const actions = row.querySelector('.fieldrow-actions')!.getBoundingClientRect();
+        const rr = row.getBoundingClientRect();
+        return { below: actions.top >= value.bottom - 0.5, endGap: rr.right - actions.right, valueRatio: value.width / rr.width, rowBottom: rr.bottom, valueBottom: value.bottom };
+      });
+      expect(r.below, '아래 줄').toBe(c.below);
+      expect(Math.abs(r.endGap), '줄 끝').toBeLessThanOrEqual(1);
+      if (!c.below) {
+        expect(r.valueRatio).toBeGreaterThanOrEqual(0.5);
+        // 같은 줄: 숨긴 단추 자리가 칸 밑에 높이를 남기지 않는다(행 아래끝 = 값 줄 아래끝, 도움말 줄 없음)
+        expect(Math.abs(r.rowBottom - r.valueBottom)).toBeLessThanOrEqual(1);
+      }
+    });
+  }
 });
+
+// 검증 v1 visual3-7: 아주 크게 + 카드 + 토스트에서 목록 머리의 sr-only 글(position: absolute)이 스크롤 영역(.main) 밖 문서 기준으로 놓여
+// 문서가 484px 넘쳤다(창 전체가 위로 밀려 머리 줄·주소 줄이 사라질 수 있음). 스크롤 영역이 절대 위치 자손을 품어 문서는 넘치지 않는다
+for (const c of [W1366, { name: '1366 아주 크게', vp: { width: 1366, height: 768 }, scale: 'x-large' as const }, { name: '320 아주 크게', vp: W320.vp, scale: 'x-large' as const }]) {
+  test(`문서는 넘치지 않는다(x-card-toast, ${c.name})`, async ({ app }) => {
+    await openScene(app, 'x-card-toast', c);
+    const doc = await app.page.evaluate(() => {
+      const se = document.scrollingElement as HTMLElement;
+      return { sh: se.scrollHeight, ch: se.clientHeight, sw: se.scrollWidth, cw: se.clientWidth };
+    });
+    expect(doc.sh, '문서 세로').toBeLessThanOrEqual(doc.ch);
+    expect(doc.sw, '문서 가로').toBeLessThanOrEqual(doc.cw);
+  });
+}
+
+// 검증 v1 MV1 하네스(x-card-toast w720 focus-obscured): 붙은 바닥 줄은 토스트가 뜬 동안 스크롤 영역 아래 안쪽 여백 위에 붙고 토스트는
+// 그 위에 뜬다. 포커스 여백(scroll-padding-bottom)이 여백을 빼먹어 Tab으로 간 화질 선택지가 토스트 아래 20px 띠에 쉬어 가려졌다.
+// 여백이 토스트 위끝까지 덮는다(+ 가장자리 하나)
+test('카드 + 토스트: 아래 포커스 여백이 토스트 위끝 위까지 덮는다(720×520)', async ({ app }) => {
+  await openScene(app, 'x-card-toast', W720);
+  const r = await app.page.evaluate(() => {
+    const m = document.querySelector<HTMLElement>('.main')!;
+    const toast = document.querySelector('.toast-card')!.getBoundingClientRect();
+    return { spb: parseFloat(getComputedStyle(m).scrollPaddingBottom), need: m.getBoundingClientRect().bottom - toast.top };
+  });
+  expect(r.spb).toBeGreaterThanOrEqual(r.need);
+});
+
+// 검증 v1 visual-1(decisions 개정 22): 업데이트 배너도 DC-60 ⑭ 높이 상한 B = 창 높이 − 툴바 아래끝 − control-h − edge. 넘치면 배너 자리가
+// 스크롤하고, 배너가 밀어낸 본문 포커스(주소 칸)는 창 안이다(2.4.11 offscreen-at-rest)
+// 업데이트 실패 배너(updateFailed)도 같은 상한이다(MV1 리뷰 D6): 실패 장면은 누른 단추에 포커스가 남으므로 주소 칸으로 옮겨 본문 포커스 갈래를 본다
+for (const slug of ['x-update-downloading', 'x-update-downloading-bytes', 'x-update-failed', 'x-update-untrusted']) {
+  for (const c of [{ name: '320×231 아주 크게', vp: W320.vp, scale: 'x-large' as const }, W1366]) {
+    test(`업데이트 배너 높이 상한·포커스 창 안(${slug}, ${c.name})`, async ({ app }) => {
+      await openScene(app, slug, c);
+      if (slug === 'x-update-failed' || slug === 'x-update-untrusted') await app.page.locator('#url-input').focus();
+      await frames(app.page);
+      await frames(app.page);
+      const r = await app.page.evaluate(() => {
+        const slot = document.querySelector<HTMLElement>('[data-banner-slot]')!;
+        const bar = document.querySelector('.toolbar')!.getBoundingClientRect();
+        const probe = document.createElement('div');
+        probe.style.cssText = 'position:absolute;visibility:hidden;height:var(--control-h);width:var(--edge)';
+        document.body.append(probe);
+        const pr = probe.getBoundingClientRect();
+        probe.remove();
+        const cap = Math.floor(innerHeight - bar.bottom - pr.height - pr.width);
+        const a = document.activeElement as HTMLElement;
+        const ar = a.getBoundingClientRect();
+        return {
+          cap,
+          h: slot.getBoundingClientRect().height,
+          overflow: slot.hasAttribute('data-overflow'),
+          scrolls: getComputedStyle(slot).overflowY,
+          focus: a.id,
+          inView: ar.top >= bar.bottom - 0.5 && ar.bottom <= innerHeight + 0.5,
+        };
+      });
+      expect(r.h).toBeLessThanOrEqual(r.cap + 1);
+      if (r.overflow) expect(r.scrolls).toBe('auto');
+      expect(r.focus).toBe('url-input');
+      expect(r.inView).toBe(true);
+    });
+  }
+}
+
+// MV1 리뷰 D6, app.md 351 ④ (나): 포커스가 배너 안(누른 [지금 업데이트]·[다시 시도]·[업데이트 확인])이면 상한을 두지 않는다. 상한 안 스크롤이면
+// 단추만 맞춰지고 같은 배너의 진행·실패 글(막힌 이유)이 칸 밖으로 잘렸다. 배너 칸은 max-height 없음·넘침 없음이고 포커스 단추는 창 안이다
+for (const slug of ['x-update-installing', 'x-update-failed', 'x-update-untrusted']) {
+  test(`업데이트 배너 안 포커스면 상한 없음(${slug}, 320×231 아주 크게)`, async ({ app }) => {
+    await openScene(app, slug, { name: '320×231 아주 크게', vp: W320.vp, scale: 'x-large' });
+    await frames(app.page);
+    await frames(app.page);
+    const r = await app.page.evaluate(() => {
+      const slot = document.querySelector<HTMLElement>('[data-banner-slot]')!;
+      const a = document.activeElement as HTMLElement;
+      const ar = a.getBoundingClientRect();
+      const bar = document.querySelector('.toolbar')!.getBoundingClientRect();
+      return {
+        inside: slot.contains(a) && a !== slot,
+        maxH: getComputedStyle(slot).maxHeight,
+        overflow: slot.hasAttribute('data-overflow'),
+        clipped: slot.scrollHeight > slot.clientHeight + 1,
+        inView: ar.top >= bar.bottom - 0.5 && ar.bottom <= innerHeight + 0.5,
+      };
+    });
+    expect(r.inside, '포커스가 배너 안').toBe(true);
+    expect(r.maxH).toBe('none');
+    expect(r.overflow).toBe(false);
+    expect(r.clipped, '배너 칸 안에서 잘린 내용').toBe(false);
+    expect(r.inView, '포커스 단추 창 안').toBe(true);
+  });
+}

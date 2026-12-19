@@ -738,3 +738,52 @@ for (const [w, h] of [
     // 사라질 때 포커스는 시간 영역(body로 떨어지지 않는다, T46.11 실제 배치)
     expect(await app.page.evaluate(() => document.activeElement?.getAttribute('role'))).toBe('group');
   });
+
+test('R49-2(검증 v1 visual2-2): 미리보기 실패여도 아래 패널 위끝·아래끝이 재생 전과 같다(1366·720, 패널이 올라가고 창 바닥이 비지 않는다)', async ({ app }) => {
+  for (const [w, h] of [
+    [1366, 768],
+    [720, 520],
+  ] as const) {
+    await app.page.setViewportSize({ width: w, height: h });
+    await app.open({ resolve: { [REWIND.url]: REWIND }, watch: 'error' });
+    await app.page.getByLabel(t('url.label')).fill(REWIND.url);
+    await app.page.getByRole('button', { name: t('common.load') }).click();
+    const card = app.page.getByRole('region', { name: REWIND.meta.title });
+    await openEditor(app, card);
+    await settle(app.page);
+    const panel = dialog(app).locator('.panel');
+    const before = await rectOf(panel);
+    await dialog(app).locator('.stage').getByRole('button', { name: t('watch.start.label') }).click();
+    await expect(dialog(app).getByText(t('watch.error.body'))).toBeVisible();
+    await settle(app.page);
+    const after = await rectOf(panel);
+    expect(Math.abs(after.y - before.y), `${w} 패널 위끝`).toBeLessThanOrEqual(1);
+    expect(Math.abs(after.y + after.height - (before.y + before.height)), `${w} 패널 아래끝`).toBeLessThanOrEqual(1);
+    await app.page.keyboard.press('Escape');
+  }
+});
+
+// MV1 캡처 리뷰 1-2: 320 폭에서 [구간 지우기]가 시작 칸 `~` 뒤(첫 줄 오른쪽)로 올라가 '시작 ~ 구간 지우기 / 끝'으로 읽히고 Tab 순서(시작 → 끝 →
+// 단추)와 보이는 순서가 어긋났다. 좁은 레이아웃(폭 600 미만·아주 크게)에서 단추는 늘 끝 칸 아래 자기 줄 끝이다(.fieldrow-pair)
+for (const c of [
+  { name: '320×256', vp: { width: 320, height: 256 }, scale: 'default' as Scale, below: true },
+  { name: '320×231 아주 크게', vp: { width: 320, height: 231 }, scale: 'x-large' as Scale, below: true },
+  { name: '1366×768 아주 크게', vp: { width: 1366, height: 768 }, scale: 'x-large' as Scale, below: true },
+]) {
+  test(`[구간 지우기]의 보이는 순서 = DOM 순서(${c.name}): 좁은 레이아웃은 끝 칸 아래 줄 끝`, async ({ app }) => {
+    await app.page.setViewportSize(c.vp);
+    const card = await openCard(app, REWIND, c.scale);
+    await openEditor(app, card);
+    await settle(app.page);
+    const s = await rectOf(start(app));
+    const e = await rectOf(end(app));
+    const b = await rectOf(clearBtn(app));
+    const row = await rectOf(clearBtn(app).locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " fieldrow ")][1]'));
+    // 단추는 시작 칸 줄 옆에 있지 않다: 끝 칸이 다음 줄이면 단추 윗변 ≥ 끝 칸 윗변
+    if (e.y > s.y + s.height - 1) expect(b.y, '단추가 끝 칸 줄보다 위').toBeGreaterThanOrEqual(e.y - 0.5);
+    if (c.below) expect(b.y, '아래 줄').toBeGreaterThanOrEqual(e.y + e.height - 0.5);
+    else expect(b.y < e.y + e.height && b.y + b.height > e.y, '끝 칸과 같은 줄').toBe(true);
+    // 줄 끝
+    expect(Math.abs(row.x + row.width - (b.x + b.width)), '줄 끝').toBeLessThanOrEqual(1);
+  });
+}

@@ -1,7 +1,8 @@
 // 불러오기 상태(ResolveStore): idle | loading | ready | error.
 // 취소는 세대 번호를 올려 늦게 온 결과를 버리는 것이다(patterns.md §14.2 (b)). Rust 요청은 코어 타임아웃까지 혼자 끝난다.
 import * as api from '../api';
-import type { AppError, ResolvedDto } from '../bindings';
+import type { AppError, ResolvedDto, TimeRangeDto } from '../bindings';
+import type { CardChoices } from '../receive';
 import { toAppError } from '../copy/errors';
 import { settings } from './settings.svelte';
 
@@ -18,6 +19,25 @@ export type ResolveState =
       cookiesAtFailure: boolean;
     };
 
+/**
+ * 카드에서 고른 값(UI 개편 MV1, 검증 v1 ux-1·DC-06 "홈 → 설정 → 홈 왕복에서 카드 상태 유지").
+ * 설정으로 가면 홈이 언마운트되어 카드의 지역 상태가 사라지므로 카드 gen에 묶어 여기에 둔다. 다른 gen(새 카드)에는 넘어가지 않는다
+ */
+export interface CardDraft {
+  /** 확정 구간(null = 전체) */
+  applied: TimeRangeDto | null;
+  qualityIndex: number;
+  /** null = 설정의 저장 폴더 */
+  folder: string | null;
+  fileName: string;
+  choices: CardChoices;
+  /** f5 묻기로 마지막에 고른 폴더·든 폴더 */
+  askPicked: string | null;
+  askHeld: string | null;
+  /** 미리보기·구간 편집 게이트 거부로 알게 된 소유권(DC-39). 왕복 뒤에도 막힌 카드가 풀리지 않게 함께 둔다(MV1 리뷰 D3) */
+  deniedOwnership: 'notOwn' | 'unknown' | null;
+}
+
 /** `ResolveStore.recheck`의 결과 */
 export type RecheckOutcome = 'changed' | 'same' | 'failed' | 'skipped';
 
@@ -28,6 +48,8 @@ export class ResolveStore {
   #gen = 0;
   /** [다시 불러오기] 중인 카드의 gen(없으면 null) */
   recheckGen: number | null = $state(null);
+  /** 지금 카드(gen)의 고른 값. 반응 상태가 아니다: 카드가 쓰고 다시 붙을 때 한 번 읽는다 */
+  #draft: { gen: number; draft: CardDraft } | null = null;
   /** 마지막 [다시 불러오기] 실패(그 카드 gen에서만 보인다) */
   #recheckError: { gen: number; error: AppError } | null = $state(null);
 
@@ -55,6 +77,17 @@ export class ResolveStore {
   /** 열린 카드의 주소를 다시 불러온다(소유권 확인 못 함 Notice의 [다시 불러오기], DC-35). 카드가 없으면 아무것도 하지 않는다 */
   reload(): Promise<void> {
     return this.state.kind === 'ready' ? this.load(this.state.view.url) : Promise.resolve();
+  }
+
+  /** 이 카드(gen)가 앞서 적어 둔 고른 값(설정에 다녀온 뒤 다시 붙을 때). 다른 카드의 값은 주지 않는다 */
+  draftFor(gen: number): CardDraft | null {
+    const live = this.state.kind === 'ready' && this.state.gen === gen;
+    return live && this.#draft?.gen === gen ? this.#draft.draft : null;
+  }
+
+  /** 카드가 고른 값을 적는다. 지금 카드(gen)일 때만 받는다(떨어지는 앞 카드의 늦은 쓰기가 새 카드에 남지 않게) */
+  saveDraft(gen: number, draft: CardDraft) {
+    if (this.state.kind === 'ready' && this.state.gen === gen) this.#draft = { gen, draft };
   }
 
   get rechecking(): boolean {

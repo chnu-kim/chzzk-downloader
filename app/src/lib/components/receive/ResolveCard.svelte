@@ -76,6 +76,8 @@
 
   interface Props {
     view: ResolvedDto;
+    /** 이 카드의 불러오기 세대(부모 {#key}). 고른 값을 이 세대에 묶어 스토어에 둔다(설정 왕복 유지, DC-06·MV1) */
+    gen: number;
     onclose: () => void;
     /** 목록에 넣은 뒤(카드를 접고 입력줄로 돌아간다) */
     onadded: () => void;
@@ -85,13 +87,14 @@
     onshowjob: (jobId: number) => void;
   }
 
-  let { view, onclose, onadded, onaction, onshowjob }: Props = $props();
+  let { view, gen, onclose, onadded, onaction, onshowjob }: Props = $props();
 
   /**
    * 미리보기·구간 편집의 게이트 거부(notOwnContent·ownershipUnknown)로 알게 된 소유권(DC-39). 불러올 때의 판정보다 앞선다.
    * 카드는 불러올 때마다 새로 만들어져(부모 {#key}) 다음 영상으로 넘어가지 않는다
    */
-  let deniedOwnership: 'notOwn' | 'unknown' | null = $state(null);
+  // 설정 왕복 뒤 다시 붙는 같은 카드는 앞서 알게 된 거부를 이어받는다(DC-06, MV1 리뷰 D3: 막힌 카드가 왕복으로 풀리지 않게)
+  let deniedOwnership: 'notOwn' | 'unknown' | null = $state(untrack(() => resolver.draftFor(gen)?.deniedOwnership ?? null));
   const ownership = $derived(deniedOwnership ?? view.ownership);
   /** 소유권 알림 제목(바닥 줄 이유가 그대로 쓴다) */
   let ownershipTitle: string | null = $state(null);
@@ -121,20 +124,25 @@
     quality: Math.min(Math.max(view.defaultQualityIndex, 0), Math.max(view.qualities.length - 1, 0)),
     fileName: view.suggestedFileName,
   }));
+  /**
+   * 설정에 다녀와 다시 붙는 같은 카드(같은 gen)면 앞서 고른 값으로 시작한다(DC-06 "왕복에서 카드 상태 유지", 검증 v1 ux-1).
+   * 새로 불러온 카드는 없다(null)
+   */
+  const restored = untrack(() => resolver.draftFor(gen));
 
   // 구간(range.md §5, range-editor.md RE2): 확정 구간은 카드마다 null(전체)로 시작한다(다음 영상에서 실수로 구간을 받지 않게, R62).
   // 편집 화면의 초안은 [구간 적용하기]가 검증을 통과할 때만 여기로 온다. [닫기]·Esc는 이 값을 건드리지 않는다.
-  let applied: TimeRangeDto | null = $state(null);
+  let applied: TimeRangeDto | null = $state(restored?.applied ?? null);
   /** 구간 편집 화면이 열려 있는가(열려 있는 동안 이 카드는 inert 층 아래다) */
   let editorOpen = $state(false);
   /** [구간 편집…] 단추: 편집 화면이 닫힐 때 포커스를 돌려받는다 */
   let editBtn: HTMLButtonElement | null = $state(null);
 
-  let qualityIndex = $state(initial.quality);
+  let qualityIndex = $state(restored?.qualityIndex ?? initial.quality);
   /** null = 설정의 저장 폴더 */
-  let folder: string | null = $state(null);
-  let fileName = $state(initial.fileName);
-  let choices: CardChoices = $state({ ...DEFAULT_CHOICES });
+  let folder: string | null = $state(restored?.folder ?? null);
+  let fileName = $state(restored?.fileName ?? initial.fileName);
+  let choices: CardChoices = $state({ ...(restored?.choices ?? DEFAULT_CHOICES) });
   let check: OutputCheck | null = $state(null);
   let checkedKey: string | null = $state(null);
   let checkError: AppError | null = $state(null);
@@ -150,9 +158,9 @@
   /** f5: 묻기 폴더 창이 열려 있다(카드 busy, [받기] aria-busy, 이중 입력 0, DC-F5.6) */
   let asking = $state(false);
   /** f5: 이 카드에서 묻기로 마지막에 고른 폴더(다음 묻기 창의 시작 폴더 (가), DC-F5.5) */
-  let askPicked: string | null = $state(null);
+  let askPicked: string | null = $state(restored?.askPicked ?? null);
   /** f5: 묻기로 고른 폴더를 들고 멈췄다(그 폴더). [변경…]으로 폴더를 바꾸면 놓는다 */
-  let askHeld: string | null = $state(null);
+  let askHeld: string | null = $state(restored?.askHeld ?? null);
   /** [받기]: 묻기 창 취소·멈춤 뒤 포커스가 돌아온다(DC-F5.6) */
   let downloadEl: HTMLButtonElement | null = $state(null);
   /** 카드 안내 묶음(충돌·소유권·오류). 묻기로 멈춘 뒤 화면에 맞춘다 */
@@ -354,6 +362,21 @@
     const conflict = !!n && (n.duplicate || n.exists || n.partialSame != null || n.partialOther || n.partialRecording);
     return conflict || !!shownError;
   });
+  // 고른 값을 이 카드 gen에 적는다: 설정으로 가며 카드가 언마운트되어도 돌아오면 그대로다(DC-06, MV1 ux-1)
+  $effect(() => {
+    const draft = {
+      applied: applied ? { ...applied } : null,
+      qualityIndex,
+      folder,
+      fileName,
+      choices: { ...choices },
+      askPicked,
+      askHeld,
+      deniedOwnership,
+    };
+    untrack(() => resolver.saveDraft(gen, draft));
+  });
+
   // 가장 최근에 요청한 열쇠. 늦게 온 결과는 이것과 다르면 버린다.
   let latestKey = '';
 
@@ -399,6 +422,8 @@
   });
 
   onMount(() => {
+    // 설정에서 돌아와 다시 붙은 같은 카드: 새로 불러온 것이 아니라 포커스·스크롤은 홈 진입 규칙(App, DC-06 주소 칸·스크롤 복원)에 맡기고 다시 알리지 않는다
+    if (restored) return;
     // 불러오기가 끝나면 카드 제목으로 포커스(patterns.md §9 F-6). 스크롤은 아래 정렬이 정한다
     titleEl?.focus({ preventScroll: true });
     // 고정 줄 예산(stickyBars)이 새 바닥 줄을 잰 다음 그리기 뒤에 맞춘다(그 사이 고정이 풀릴 수 있다)
@@ -697,7 +722,8 @@
 
   {#if tone === 'live' && !ownershipBlocked}
     <!-- 생방송은 길이를 모르고 받기를 누르면 방송이 끝나거나 [녹화 마치기]를 누를 때까지 받는다(ADR-0025) -->
-    <Notice variant="inline" tone="info">{t('card.live.body')}</Notice>
+    <!-- 위 간격은 아래 안내 묶음(.warnings)과 같은 12(검증 v1 visual2-3: 0px로 파일 이름 칸에 붙어 칸의 도움말처럼 읽혔다) -->
+    <div class="live-note"><Notice variant="inline" tone="info">{t('card.live.body')}</Notice></div>
   {/if}
 
   {#if hasWarnings}
@@ -809,7 +835,8 @@
   .fields {
     margin-top: var(--space-16);
   }
-  .ownership {
+  .ownership,
+  .live-note {
     margin-top: var(--space-12);
   }
   /* 바닥 줄 시작 쪽 이유 한 줄(DC-34). 단추는 끝 쪽에 남고 긴 이유는 감긴다. 기준 폭은 글 폭이라 바닥 줄이 접히는

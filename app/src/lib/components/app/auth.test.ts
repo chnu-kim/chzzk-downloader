@@ -198,7 +198,7 @@ describe('AuthGate 화면', () => {
     render(App);
     await screen.findByRole('heading', { name: '로그인이 필요해요' });
     expect(screen.getByRole('button', { name: '치지직으로 로그인' })).toBeInTheDocument();
-    expect(screen.queryByLabelText('영상 주소')).toBeNull();
+    expect(screen.queryByLabelText('치지직 영상 주소')).toBeNull();
     expect(screen.queryByRole('button', { name: '설정' })).toBeNull();
     expect(screen.queryByRole('button', { name: '모두 이어받기' })).toBeNull();
     expect(screen.queryByRole('alertdialog')).toBeNull();
@@ -247,13 +247,13 @@ describe('AuthGate 화면', () => {
     await waitFor(() => expect(api.authStatus).toHaveBeenCalled());
     // 열(.col)은 App이 소유하지만 안에는 아무 화면도 배너도 없다
     expect(screen.getByRole('main').querySelector('.col')?.children).toHaveLength(0);
-    expect(screen.queryByLabelText('영상 주소')).toBeNull();
+    expect(screen.queryByLabelText('치지직 영상 주소')).toBeNull();
   });
 
   it('disabled면 홈이 뜨고 설정을 한 번 읽는다', async () => {
     start(authDto({ state: 'disabled' }));
     render(App);
-    await screen.findByLabelText('영상 주소');
+    await screen.findByLabelText('치지직 영상 주소');
     expect(api.getSettings).toHaveBeenCalledTimes(1);
   });
 
@@ -262,7 +262,7 @@ describe('AuthGate 화면', () => {
     render(App);
     await screen.findByRole('heading', { name: '로그인이 필요해요' });
     emit(authDto({ state: 'signedIn', channelName: '테스트 채널' }));
-    await screen.findByLabelText('영상 주소');
+    await screen.findByLabelText('치지직 영상 주소');
     await waitFor(() => expect(api.getSettings).toHaveBeenCalledTimes(1));
     ui.goSettings();
     emit(authDto({ state: 'expired', reason: 'sessionExpired' }));
@@ -288,7 +288,7 @@ describe('AuthGate 화면', () => {
     const modL = await fireEvent.keyDown(window, { key: 'l', metaKey: mac, ctrlKey: !mac });
     expect(modL).toBe(true);
     await Promise.resolve();
-    expect(screen.queryByLabelText('영상 주소')).toBeNull();
+    expect(screen.queryByLabelText('치지직 영상 주소')).toBeNull();
     expect(api.clipboardLink).not.toHaveBeenCalled();
   });
 
@@ -321,14 +321,14 @@ describe('AuthGate 화면', () => {
     cancel.focus();
     expect(cancel).toHaveFocus();
     emit(authDto({ state: 'signedIn', channelName: '테스트 채널' }));
-    const input = await screen.findByLabelText('영상 주소');
+    const input = await screen.findByLabelText('치지직 영상 주소');
     await waitFor(() => expect(input).toHaveFocus());
   });
 
   it('처음부터 열려 있으면(잠긴 적 없음) 앱 시작의 홈 진입이라 주소 칸에 포커스를 둔다(DC-07 ①, T07.3)', async () => {
     start(authDto({ state: 'disabled' }));
     render(App);
-    const input = await screen.findByLabelText('영상 주소');
+    const input = await screen.findByLabelText('치지직 영상 주소');
     await waitFor(() => expect(input).toHaveFocus());
   });
 
@@ -1065,7 +1065,7 @@ describe('App 업데이트 배선', () => {
   it('로그인을 쓰지 않는 빌드(disabled)나 로그인 전에는 업데이트를 묻지 않는다', async () => {
     start(authDto({ state: 'disabled' }));
     render(App);
-    await screen.findByLabelText('영상 주소');
+    await screen.findByLabelText('치지직 영상 주소');
     expect(api.updateAvailable).not.toHaveBeenCalled();
   });
 });

@@ -747,7 +747,7 @@ Worker 쪽 확인 페이지(`loginWarning` + [계속], 확인 코드 없음)와 
 | 툴바 안쪽 정렬 | 툴바의 왼쪽 글자 x와 오른쪽 아이콘 상자 x(끝자리 보정 뒤)는 열의 안쪽 x와 같다. 960 창에서 열이 가운데(좌우 80)면 툴바 내용도 그 열 안에 든다 | README D24 "툴바 안쪽·배너·토스트·대화상자 같은 열 기준"(`A-VIS-02`~`A-VIS-04`) |
 | 열 | `--content-max` 800(가장자리 20 포함, 안쪽 760), 가운데. 위 `--space-16`, 아래 `--space-32` | README D24(사용자 결정 5), ADR-0001 |
 | 입력줄 | `TextField` 28 + [불러오기](secondary 28, `loading` 가능), 사이 `--gap-sibling` 8. 스크롤 영역 `.main` 안 열 위에서 `position: sticky; top: 0`, 배경 `--bg`, 아래 `--space-8` 패딩, `--z-sticky` | foundations §7.2(sticky 주소 입력줄), `A-FEAT-R2`(520 높이에서 입력줄이 밀려 나감) |
-| 상태 칸(힌트) | 입력줄 바로 아래 한 자리(ADR-0058). idle은 `url.pasteHint` caption 12 `--fg-muted`, 불러오는 중은 `resolve.loading`(같은 모양, `role=status` 안), 오류는 힌트를 대신하는 인라인 알림. 높이는 두 글 가운데 긴 쪽(겹쳐 둔 안 보이는 글). placeholder는 `url.placeholder`("치지직 영상 주소")라 힌트와 같은 말을 되풀이하지 않는다. 카드가 열리면 칸째 빠진다 | §2.4, §15(520 예산), DC-29 |
+| 상태 칸(힌트) | 입력줄 바로 아래 한 자리(ADR-0058). idle은 `url.pasteHint` caption 12 `--fg-muted`, 불러오는 중은 `resolve.loading`(같은 모양, `role=status` 안), 오류는 힌트를 대신하는 인라인 알림. 높이는 두 글 가운데 긴 쪽(겹쳐 둔 안 보이는 글). placeholder는 칸 위 보이는 라벨과 같은 `url.label`("치지직 영상 주소", 개정 21)이라 힌트와 같은 말을 되풀이하지 않는다. 카드가 열리면 칸째 빠진다 | §2.4, §15(520 예산), DC-29 |
 | 섹션 | 섹션 제목 body 13 600 `--fg`(h2), 오른쪽 보조 동작 ghost 24(`.edge-end`). 섹션 사이 `--space-24`, 제목↔그룹 `--gap-label` 6 | foundations §3.2(섹션 13·600 < 카드 15 < 화면 17), `A-FEAT-E3`(최근 영상 13/500 muted → 섹션 제목과 같은 급) |
 | 그룹 머리(`list.group.running`·`queued`·`stopped`·`completed`: 받는 중 {n} · 대기 중 {n} · 받다 만 {n} · 완료 {n}) | caption 12 600 `--fg-muted`(h3), 숫자 tabular. 위 `--space-16` 아래 `--gap-label` 6. 첫 그룹은 위 0. 받는 중 머리 옆 글 한 줄(caption muted, 누를 수 없음·라이브 영역 아님): 잠자기 보호를 얻었을 때 `power.keepingAwake`, 시간대 속도 제한이 지금 합계 상한이고 받는 중에 생방송 아닌 작업이 있을 때 `job.group.rateWindowActive`(f7 DC-F7.3). 둘 다면 `\u00a0· `로 이은 한 줄 | foundations §3.2(그룹 머리 600, 개수는 12px 보조색 허용 목록) |
 | 그룹 상자 | `--surface`, `1px solid --separator`, `--radius-group` 10. 안의 행 사이 `1px solid --separator` | foundations §6.3 |
@@ -763,7 +763,7 @@ Worker 쪽 확인 페이지(`loginWarning` + [계속], 확인 코드 없음)와 
 
 ```
 (a) 빈 상태(첫 실행) — 열 안쪽 760
-┌─ 치지직 영상 주소 ───────────────────────────────────── [불러오기] ┐ 28  url.placeholder
+┌─ 치지직 영상 주소 ───────────────────────────────────── [불러오기] ┐ 28  url.label(placeholder 겸, 칸 위에 같은 글 라벨 한 줄 — 개정 21)
   {paste}로 붙여넣으면 바로 불러와요                                       caption url.pasteHint
   24
   다운로드                                                              13/600 list.title

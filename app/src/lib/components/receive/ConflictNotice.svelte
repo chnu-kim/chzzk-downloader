@@ -90,7 +90,7 @@
     details={noFree ? noFreeDetails : choices.existing === 'overwrite' ? overwriteDetails : undefined}
   >
     <p id="exists-title" class="line">{t('conflict.exists')}</p>
-    <RadioGroup name="existing" labelledby="exists-title" options={existingOptions} bind:value={choices.existing} />
+    <div class="choices"><RadioGroup name="existing" labelledby="exists-title" options={existingOptions} bind:value={choices.existing} /></div>
   </Notice>
 {/if}
 
@@ -98,13 +98,13 @@
   <Notice variant="inline" tone="info">
     <p id="partial-title" class="line title">{t('conflict.partial.title')}</p>
     <p class="line">{choices.partialFresh ? t('conflict.partial.freshChosen') : t('conflict.partial.body', { size: formatFileSize(n.partialSame, sizeBaseOf(platform.os)) })}</p>
-    <RadioGroup
+    <div class="choices"><RadioGroup
       name="partial"
       labelledby="partial-title"
       options={partialOptions}
       value={choices.partialFresh ? 'fresh' : 'resume'}
       onchange={(v) => (choices.partialFresh = v === 'fresh')}
-    />
+    /></div>
   </Notice>
 {/if}
 
@@ -113,13 +113,13 @@
     <!-- DC-17: 조건이 다른 .part = warning + 선택, 기본 = 번호 붙여 받기(문구표 부록 D) -->
     <Notice variant="inline" tone="warning" details={otherNoFree ? noFreeDetails : choices.partialOtherFresh ? overwriteDetails : undefined}>
       <p id="partial-other-title" class="line">{t('conflict.partialOther')}</p>
-      <RadioGroup
+      <div class="choices"><RadioGroup
         name="partial-other"
         labelledby="partial-other-title"
         options={partialOtherOptions}
         value={choices.partialOtherFresh ? 'fresh' : 'number'}
         onchange={(v) => (choices.partialOtherFresh = v === 'fresh')}
-      />
+      /></div>
     </Notice>
   {:else}
     <!-- 같은 이름 파일을 덮어쓰기로 고른 때: 이름은 그쪽 선택이 정하고 지움은 그 보충 문장이 말한다 -->
@@ -137,6 +137,10 @@
 <style>
   .line {
     margin: 0;
+  }
+  /* 문장(라디오 묶음의 이름) → 선택지 간격은 카드 폼의 라벨 → 컨트롤과 같은 8(검증 v1 visual2-13: 고른 선택지 면이 문장에 약 4px로 붙었다) */
+  .choices {
+    margin-top: var(--space-8);
   }
   /* 알림 제목과 같은 무게(Notice title 자리 대신 라디오 묶음 이름으로 쓴다) */
   .title {

@@ -371,6 +371,11 @@ test('고정 줄: 붙은 머리·바닥 줄이 높이의 절반 넘게 먹으면
   expect(hit(peek, 'sticky', 'budget', /\.peek/)).toBe(false);
   const stuck = await run2(page, `<div style="height:256px;overflow:hidden"><div style="height:220px"></div><div class="stuck" style="height:200px;overflow:auto"><p style="height:400px">긴 내용</p></div></div>`);
   expect(hit(stuck, 'sticky', 'budget', /\.stuck/)).toBe(true);
+  // 높이 상한으로 스크롤하는 업데이트 배너 자리(⑭, data-banner-slot + data-overflow)는 내용 스크롤 영역이 아니다. 쌍둥이: 표지가 없으면 잡는다
+  const slot = (mark: string) =>
+    run2(page, `<div style="height:256px;overflow:hidden"><div class="cap" ${mark} style="height:90px;overflow:auto"><p style="height:300px">배너 글</p></div><p style="height:400px">본문</p></div>`);
+  expect(hit(await slot('data-banner-slot data-overflow'), 'sticky', 'budget', /\.cap/)).toBe(false);
+  expect(hit(await slot(''), 'sticky', 'budget', /\.cap/)).toBe(true);
 });
 
 test('고정 줄: 위에 붙은 줄의 아랫변이 글자 줄을 가로지르면 잡고, 줄 아래에서 시작하는 글자는 잡지 않는다', async ({ page }) => {
@@ -1240,6 +1245,24 @@ test('배너 간격: 배너 아래가 절 간격(24) − 1보다 좁으면(11px)
   const good = await run2(page, gapPage(27), css);
   expect(good.findings.filter((f) => f.kind === 'banner-gap')).toEqual([]);
   expect(good.examined['banner-gap']).toBe(1);
+});
+
+// MV1 수정: 뒤와 같은 색의 면 + 안쪽 여백만 있는 감싸개(붙는 주소 줄)는 첫 내용이 아니다. 그 안 글자가 24 아래면 잡지 않고(쌍둥이),
+// 감싸개 면이 뒤와 다른 색이면 감싸개 위끝(16)을 첫 내용으로 잰다(잡는다)
+const gapWrapPage = (wrapBg: string) => `
+  <div class="col" style="background:#f2f2f2">
+    <div data-banner-slot style="margin-bottom:24px"><section class="notice notice-banner" style="height:40px;background:#eef;border:1px solid #88a">새 버전이 있어요</section></div>
+    <div class="view"><form class="bar" style="margin-top:-8px;padding-top:8px;background:${wrapBg}"><label class="first">치지직 영상 주소</label></form><div>둘째 절</div></div>
+  </div>`;
+
+test('배너 간격: 뒤와 같은 색 면의 감싸개는 건너뛰고 안 글자(24)로 잰다, 다른 색 면이면 감싸개 위끝(16)을 잡는다(MV1 수정)', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const css = 'label{display:block;margin:0;font-size:12px;line-height:12px}';
+  const same = await run2(page, gapWrapPage('#f2f2f2'), css);
+  expect(same.findings.filter((f) => f.kind === 'banner-gap')).toEqual([]);
+  expect(same.examined['banner-gap']).toBe(1);
+  const diff = await run2(page, gapWrapPage('#dde'), css);
+  expect(hit(diff, 'layout', 'banner-gap', /bar/)).toBe(true);
 });
 
 const dupPage = (both: boolean) => `

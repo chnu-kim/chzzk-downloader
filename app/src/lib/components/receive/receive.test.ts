@@ -216,6 +216,21 @@ describe('주소 칸 오류 지목(DC-18 ③, T18.2)', () => {
 });
 
 describe('UrlBar', () => {
+  it('주소 칸은 늘 보이는 라벨이 있고 접근 이름이 그 글·자리 글과 같다(decisions 개정 21, WCAG 2.5.3·3.3.2, 검증 v1 standard-1)', async () => {
+    render(InputPanel);
+    const label = document.querySelector<HTMLLabelElement>('label[for="url-input"]');
+    expect(label).not.toBeNull();
+    expect(label!.textContent).toBe(t('url.label'));
+    expect(urlInput()).toHaveAttribute('placeholder', t('url.label'));
+    expect(urlInput()).toHaveAccessibleName(t('url.label'));
+    expect(urlInput()).toHaveAttribute('aria-labelledby', label!.id);
+    expect(urlInput()).not.toHaveAttribute('aria-label');
+    // 값을 넣어 자리 글이 사라져도 라벨은 그대로 보인다(숨김·자리표시 아님)
+    await userEvent.setup().type(urlInput(), '주소 아님');
+    expect(label!.hidden).toBe(false);
+    expect(label!.closest('form')).toBe(urlInput().closest('form'));
+  });
+
   it('네이티브 E2E 훅: 입력칸 id는 url-input이다', () => {
     render(InputPanel);
     expect(urlInput().id).toBe('url-input');
@@ -419,6 +434,39 @@ describe('ResolveCard', () => {
     await waitFor(() => expect(screen.queryByRole('heading', { name: /금요/ })).toBeNull());
     expect(resolver.state.kind).toBe('idle');
     await waitFor(() => expect(urlInput()).toHaveFocus());
+  });
+
+  it('설정 왕복(카드가 언마운트됐다 다시 붙음)에서 고른 화질·폴더·파일 이름·충돌 선택이 그대로이고 제목 포커스·낭독을 다시 하지 않는다(DC-06, MV1 ux-1)', async () => {
+    vi.mocked(api.checkOutput).mockResolvedValue(check({ exists: true }));
+    vi.mocked(api.pickFolder).mockResolvedValue('/Volumes/외장/영상');
+    vi.mocked(api.updateSettings).mockResolvedValue({ ...settingsDto, downloadFolder: '/Volumes/외장/영상' });
+    const user = await openCard({ defaultQualityIndex: 0 });
+    await user.click(screen.getAllByRole('radio')[1]);
+    await user.click(screen.getByRole('button', { name: t('folder.change') }));
+    expect(await screen.findByText('/Volumes/외장/영상')).toBeInTheDocument();
+    const name = screen.getByRole('textbox', { name: t('filename.label') });
+    await user.clear(name);
+    await user.type(name, '고친 이름');
+    // 같은 이름 파일 알림의 선택(기본 '번호 붙이기')을 덮어쓰기로 바꾼다
+    await user.click(await screen.findByRole('radio', { name: t('conflict.overwrite') }));
+    // 설정으로 가며 홈이 언마운트된다(App.svelte 뷰 분기와 같은 일): 같은 gen의 카드가 다시 붙는다
+    cleanup();
+    expect(resolver.state.kind).toBe('ready');
+    render(InputPanel);
+    await screen.findByRole('heading', { name: /금요/ });
+    expect(screen.getAllByRole('radio')[1]).toBeChecked();
+    expect(screen.getByText('/Volumes/외장/영상')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: t('filename.label') })).toHaveValue('고친 이름');
+    expect(await screen.findByRole('radio', { name: t('conflict.overwrite') })).toBeChecked();
+    expect(screen.getByRole('heading', { name: /금요/ })).not.toHaveFocus();
+    // 새로 불러온 카드(다른 gen)는 처음 값으로 시작한다(R62: 앞 카드 값이 다음 영상으로 넘어가지 않는다)
+    cleanup();
+    render(InputPanel);
+    await user.click(cardHeader().getByRole('button', { name: t('common.close') }));
+    await user.type(urlInput(), 'https://chzzk.naver.com/video/1234567{Enter}');
+    await screen.findByRole('heading', { name: /금요/ });
+    expect(screen.getAllByRole('radio')[0]).toBeChecked();
+    expect(screen.getByRole('textbox', { name: t('filename.label') })).not.toHaveValue('고친 이름');
   });
 
   it('카드 바닥 [취소]와 머리 [×]는 포커스를 입력줄로 돌린다(DC-36)', async () => {
@@ -2133,6 +2181,32 @@ describe('미리보기 줄(ResolveCard, preview.md PV14)', () => {
       // ✕·[취소]는 막힘에서도 켜져 있다(DC-36)
       expect(cardHeader().getByRole('button', { name: t('common.close') })).toBeEnabled();
       expect(cardFooter().getByRole('button', { name: t('common.cancel') })).not.toHaveAttribute('aria-disabled');
+    },
+  );
+
+  it.each(['notOwnContent', 'ownershipUnknown'] as const)(
+    '게이트 거부 %s로 막힌 카드는 설정 왕복(언마운트 → 같은 gen 다시 붙음) 뒤에도 막힌 채다(DC-06 카드 상태 유지, MV1 리뷰 D3)',
+    async (code) => {
+      vi.mocked(api.watchOpen).mockRejectedValue(appError(code));
+      const user = await openVod({ ownership: 'own' });
+      await downloadButton();
+      await user.click(screen.getByRole('button', { name: /영상 보기/ }));
+      await waitFor(() => expect(document.querySelector('.watch')).toBeNull());
+      const copy = errorCopy(appError(code), { place: 'resolve' });
+      expect(cardBody().getAllByText(copy.title)).toHaveLength(1);
+      // 설정으로 가며 홈이 언마운트된다(App.svelte 뷰 분기와 같은 일): 같은 gen의 카드가 다시 붙는다
+      cleanup();
+      expect(resolver.state.kind).toBe('ready');
+      render(InputPanel);
+      await screen.findByRole('heading', { name: '금요 노가리 방송 - 신작 게임 해보기' });
+      await tick();
+      // 불러올 때의 판정(own)으로 돌아가지 않는다: 소유권 알림·바닥 줄 이유·막힌 [받기]·꺼진 입력·미리보기 섹션 없음이 그대로
+      expect(cardBody().getAllByText(copy.title)).toHaveLength(1);
+      expect(document.querySelector('.watch')).toBeNull();
+      const btn = screen.getByRole('button', { name: downloadName() });
+      expectBlocked(btn);
+      expect(cardFooter().getByText(copy.title)).toHaveAttribute('id', FOOTER_REASON_ID);
+      for (const el of document.querySelectorAll<HTMLInputElement>('.card .fields input')) expect(el).toBeDisabled();
     },
   );
 

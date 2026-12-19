@@ -46,6 +46,8 @@ export class ResolveStore {
   input = $state('');
   state: ResolveState = $state({ kind: 'idle' });
   #gen = 0;
+  /** 지금 ready 카드를 불러온 주소(입력한 글 그대로, 앞뒤 공백만 걷음). view.url과 표기가 다를 수 있다 */
+  #readyUrl: string | null = null;
   /** [다시 불러오기] 중인 카드의 gen(없으면 null) */
   recheckGen: number | null = $state(null);
   /** 지금 카드(gen)의 고른 값. 반응 상태가 아니다: 카드가 쓰고 다시 붙을 때 한 번 읽는다 */
@@ -68,10 +70,27 @@ export class ResolveStore {
     const sent = settings.cookiesEnabled;
     try {
       const view = await api.resolve(trimmed);
-      if (gen === this.#gen) this.state = { kind: 'ready', gen, view };
+      if (gen === this.#gen) {
+        this.#readyUrl = trimmed;
+        this.state = { kind: 'ready', gen, view };
+      }
     } catch (e) {
       if (gen === this.#gen) this.state = { kind: 'error', gen, url: trimmed, error: e as AppError, cookiesAtFailure: sent };
     }
+  }
+
+  /**
+   * 붙여넣기(입력줄 밖 Mod+V·입력줄에 전체 붙여넣기)로 불러온다. 붙인 주소가 지금 열린 카드의 주소와 같으면 다시 불러오지 않는다:
+   * 다시 불러오면 새 카드(gen)라 고른 구간·화질·파일 이름이 모두 처음 값으로 돌아간다(검증 v2 ux-1, app.md 구현 중 변경 804).
+   * 다른 주소면 load와 같다(카드가 바뀌고 고른 값은 새 카드의 처음 값, range.md R62). 주소 비교는 앞뒤 공백만 걷는다
+   */
+  paste(url: string): Promise<void> {
+    const trimmed = url.trim();
+    if (this.state.kind === 'ready' && trimmed !== '' && (trimmed === this.state.view.url || trimmed === this.#readyUrl)) {
+      this.input = trimmed;
+      return Promise.resolve();
+    }
+    return this.load(trimmed);
   }
 
   /** 열린 카드의 주소를 다시 불러온다(소유권 확인 못 함 Notice의 [다시 불러오기], DC-35). 카드가 없으면 아무것도 하지 않는다 */

@@ -137,14 +137,14 @@ W3C Design Tokens Community Group Format Module **2025.10**(https://www.designto
 | # | 규칙 | 허용 | 근거 |
 |---|---|---|---|
 | DL1 | 색 리터럴 금지: `#…`, `rgb(`, `rgba(`, `hsl(`, `oklch(`, 색 이름(`white`·`black`·`red` 등 CSS 명명 색 148개), `transparent`는 허용 | 생성물 `tokens.css`만 | brief §6.2-2, `A-LIT-*` |
-| DL2 | 길이 리터럴 금지: `\d+px`. `calc()`는 피연산자가 토큰·`0px`·`100%`·정수 계수뿐일 때만(foundations §4 정책. `calc(100% - 20px)` 금지, `calc(0px - var(--space-6))` 허용) | `0`·`0px`, `1px`·`2px`(선 굵기, `border*`·`outline*`과 라디오 고리 `inset 0 0 0 4px var(--surface)`에서만), `50%`·`100%` | foundations §4 "예외"·`calc()` 정책, §6.2(선은 1·2px만) |
+| DL2 | 길이 리터럴 금지: `\d+px`. `calc()`는 피연산자가 토큰·`0px`·`100%`·정수 계수뿐일 때만(foundations §4 정책. `calc(100% - 20px)` 금지, `calc(0px - var(--space-6))` 허용) | `0`·`0px`, `1px`·`2px`(선 굵기, `border*`·`outline*`에서만. 라디오 고리는 `--radio-size` 비례라 px가 없다, app.md 구현 중 변경 802), `50%`·`100%` | foundations §4 "예외"·`calc()` 정책, §6.2(선은 1·2px만) |
 | DL3 | 시간 리터럴 금지: `\d+m?s` | — (`var(--motion-*)`·`var(--progress-tween)`만. `linear`·`infinite` 글자는 허용) | foundations §7.1 |
 | DL4 | `z-index` 값은 `var(--z-*)`만 | — | foundations §7.2 |
 | DL5 | `font-size`·`font-weight`·`line-height`·`border-radius`·`letter-spacing`·`font-family` 값은 `var(--…)`만. `letter-spacing`·`-webkit-font-smoothing` 선언 자체 금지. `line-height: normal` 금지(네이티브 `<select>`도 `var(--leading-body)`) | `font-family`는 `var(--font-sans)`·`var(--font-mono)`, `html { font-size: 16px }`(`app.css`·`site.css`, DT4) | foundations §3.4·§3.5(`E-KO-B7`, `E-DESK-E33`) |
 | DL6 | `--ref-*` 직접 사용 금지(컴포넌트는 sys만) | 생성물 | foundations §1 규칙 3 |
 | DL7 | 컴포넌트 안 `--` 선언 금지 | `--p` 하나(components.md §2.20·§2.30) | foundations 머리(comp 층 비움) |
 | DL8 | `!important`, `transition: all`, `outline: none`·`outline: 0`(예외 `[data-focus-container]:focus-visible` 한 규칙), `forced-color-adjust`(예외 `design/ui.css` forced 블록 안 `.btn-label { forced-color-adjust: none }` 하나, ADR-0055), `backdrop-filter`, `text-wrap`, `break-word`, `text-align: justify`, `cursor: pointer`(앱 소스만. Worker `site.css`는 허용) | — | foundations §11 표, D25, components §0.3 |
-| DL9 | `:focus-visible`·`:focus` 규칙 안의 `box-shadow` 금지, `box-shadow` 값은 `var(--shadow-*)` 또는 `inset 0 0 0 4px var(--surface)`(라디오 고리)만 | — | foundations §6.2·§6.4, D20 |
+| DL9 | `:focus-visible`·`:focus` 규칙 안의 `box-shadow` 금지, `box-shadow` 값은 `var(--shadow-*)` 또는 `inset 0 0 0 calc(var(--radio-size) / 4) var(--surface)`(라디오 고리)만 | — | foundations §6.2·§6.4, D20 |
 | DL10 | 하한 밖 기능: `light-dark(`, `linear(`, `@starting-style`, `view-transition`, `scrollbar-gutter`, `scrollbar-width`, `accent-color`, `field-sizing`, `popover`(속성), `from ` 상대 색 문법, `@scope`, `anchor-name`, `interpolate-size`, `corner-shape`, `::-webkit-scrollbar`, `AccentColor` 키워드 | — | foundations §11, D1·D8 |
 | DL11 | `calc(… - 1px)`·`calc(… + 1px)`, `translate(-50%`, 정지 상태 글자 요소의 `transform`(selector에 `:active`·`:hover`·`[open]`·`[aria-expanded="true"]` 같은 의사 클래스·속성 상태가 없고 선언에 `transform`이 있으면). `ui.css` selector에 상태 클래스(`.is-`·`.active`·`.open`) 금지 | 진행 막대 `scaleX`, Disclosure `[open]` 화살표 회전, Spinner | foundations §6.2 금지 행(`G-SCALE-*`), components §0.2 |
 | DL12 | `:hover` 규칙이 `display`·`visibility`·`opacity`·`width`·`height`·`min-*`·`max-*`를 바꾸지 않음(`G-INPUT-IN1`) | — | D21 |

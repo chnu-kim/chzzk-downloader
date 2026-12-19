@@ -69,8 +69,8 @@ test('DL2: px 길이 리터럴, 0·0px·선 굵기·50%·100%는 통과', () => 
   assert.deepEqual(decl('border-radius: 2px'), ['DL5 border-radius: 2px', 'DL2 border-radius: 2px'].sort(), '반경은 선 굵기가 아니다');
 });
 
-test('DL2: 라디오 고리만 box-shadow에 px를 쓸 수 있다', () => {
-  assert.deepEqual(decl('box-shadow: inset 0 0 0 4px var(--surface)'), []);
+test('DL9: 라디오 고리(--radio-size 비례)만 box-shadow에 토큰 아닌 값을 쓸 수 있다', () => {
+  assert.deepEqual(decl('box-shadow: inset 0 0 0 calc(var(--radio-size) / 4) var(--surface)'), []);
   assert.deepEqual(rulesOf(decl('box-shadow: inset 0 0 0 3px var(--surface)')).sort(), ['DL2', 'DL9']);
 });
 

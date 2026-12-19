@@ -2,7 +2,7 @@
 /* [ui] design/ui.css */
 /* 기본 컴포넌트 CSS 원천(components.md 0.2). 앱의 ui/ 컴포넌트와 Worker 페이지가 같은 클래스를 쓴다.
    값은 전부 var() 토큰이다. 리터럴은 0 · 0px · 선 굵기 1px · 2px(border·outline) · 50% · 100% ·
-   라디오 고리(inset 0 0 0 4px var(--surface)) · linear · infinite · forced-colors 시스템 색 키워드뿐이다.
+   라디오 고리(inset 0 0 0 calc(var(--radio-size) / 4) var(--surface)) · linear · infinite · forced-colors 시스템 색 키워드뿐이다.
    전역 리셋과 유틸(box-sizing · body · sr-only · num · ellipsis · 포인터 모양 · 선택 가능 여부 · 포커스 컨테이너)은
    앱 app.css와 Worker site.css의 몫이라 여기 없다. 상태는 HTML 속성과 의사 클래스로만 그린다. */
 
@@ -663,7 +663,7 @@
 .choice:has(input:checked) .radio {
   background: var(--accent-ink);
   border-color: var(--accent-ink);
-  box-shadow: inset 0 0 0 4px var(--surface);
+  box-shadow: inset 0 0 0 calc(var(--radio-size) / 4) var(--surface);
 }
 .choice-main {
   grid-column: 2;
@@ -1620,6 +1620,9 @@
   display: flex;
   flex: 1;
   min-width: 0;
+  /* 끝 칸 단추(높이 --control-h)가 없는 구성(로그인)도 단추 있는 구성과 같은 높이: 화면을 넘어갈 때 머리줄이 뛰지 않는다
+     (검증 v2 visual3-7, 아주 크게 로그인 48 → 홈 64, app.md 구현 중 변경 803) */
+  min-height: var(--control-h);
   align-items: center;
   gap: var(--gap-sibling);
 }

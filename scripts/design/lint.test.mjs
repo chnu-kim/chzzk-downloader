@@ -529,6 +529,32 @@ test('DX4: wheel·gesture·contextmenu 리스너는 guards.ts와 EditorTimeline.
   assert.deepEqual(got('app/src/lib/x.ts', "window.addEventListener('scroll', f);"), []);
 });
 
+test('DX4: 이벤트 이름을 상수·배열에 담아 변수로 넘겨도 잡는다', () => {
+  // 양성: 배열·상수·템플릿 리터럴로 우회
+  assert.deepEqual(got('app/src/lib/x.ts', "const EVS = ['keydown', 'wheel'] as const;\nfor (const t of EVS) window.addEventListener(t, f, { passive: true });"), ['DX4 wheel']);
+  assert.deepEqual(got('app/src/lib/x.ts', "const W = 'contextmenu';\ndocument.addEventListener(W, f);"), ['DX4 contextmenu']);
+  assert.deepEqual(got('app/src/lib/x.ts', 'const W = `gesturestart`;'), ['DX4 gesturestart']);
+  assert.deepEqual(got(COMP, svelte('<div></div>', "const EVS = ['wheel', 'touchstart'];")), ['DX4 wheel']);
+  // 음성: 주석 안 이름, 다른 이벤트 이름 배열, 마크업 속성 값
+  assert.deepEqual(got('app/src/lib/x.ts', "// 'wheel'은 guards.ts 몫\nconst EVS = ['keydown', 'pointerdown', 'touchstart'];\nfor (const t of EVS) window.addEventListener(t, f);"), []);
+  assert.deepEqual(got('app/src/lib/guards.ts', "const EVS = ['wheel', 'contextmenu'];"), []);
+});
+
+test('DX4: reveal.ts는 사용자 스크롤 감지 수동 휠만(passive: true, wheel만)', () => {
+  const R = 'app/src/lib/reveal.ts';
+  // 음성: passive: true인 휠(리터럴·변수 이름 모두)
+  assert.deepEqual(got(R, "window.addEventListener('wheel', f, { capture: true, passive: true });"), []);
+  assert.deepEqual(got(R, "const E = ['keydown', 'wheel'];\nfor (const t of E) window.addEventListener(t, f, { capture: true, passive: true });"), []);
+  assert.deepEqual(got(R, "window.addEventListener('pointerdown', f, true);"), []);
+  // 양성: passive가 없거나 false, 옵션을 변수로 넘겨 확인할 수 없음, wheel 밖 이름
+  assert.deepEqual(got(R, "window.addEventListener('wheel', f);"), ['DX4 wheel without passive: true']);
+  assert.deepEqual(got(R, "window.addEventListener('wheel', f, { passive: false });"), ['DX4 wheel without passive: true']);
+  assert.deepEqual(got(R, "const E = ['wheel'];\nconst o = { passive: true };\nfor (const t of E) window.addEventListener(t, f, o);"), ['DX4 wheel without passive: true']);
+  assert.deepEqual(got(R, "window.addEventListener('contextmenu', f, { passive: true });"), ['DX4 contextmenu']);
+  // 다른 파일은 passive: true여도 안 된다
+  assert.deepEqual(got('app/src/lib/stickyBars.ts', "window.addEventListener('wheel', f, { capture: true, passive: true });"), ['DX4 wheel']);
+});
+
 test('DX5: pointer 미디어·maxTouchPoints·navigator.platform·userAgent', () => {
   assert.deepEqual(got('app/src/lib/x.ts', "matchMedia('(pointer: coarse)')"), ['DX5 matchMedia((pointer']);
   assert.deepEqual(got('app/src/lib/x.ts', 'const n = navigator.maxTouchPoints + navigator.platform + navigator.userAgent;'), [

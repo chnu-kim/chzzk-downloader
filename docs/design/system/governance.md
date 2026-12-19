@@ -283,7 +283,7 @@ export const ICON_BUTTON_ICONS = ['x', 'ellipsis', 'chevron-down', 'chevron-up',
 | DX1 | `design-lint` | `data-tauri-drag-region` 0개, `titleBarStyle`·`hiddenTitle` 없음 | platform §3 |
 | DX2 | `design-lint` | `cursor: not-allowed` 0개, `cursor`·`user-select` 선언은 `app.css`의 규칙에만(컴포넌트 0개) | platform §4.1·§4.2 |
 | DX3 | `design-lint` | `<img`·`<a ` 요소에 `draggable="false"` 필수(앱 소스) | platform §4.6 |
-| DX4 | `design-lint` | `wheel`·`gesturestart`·`gesturechange`·`webkitmouseforce*`·`contextmenu` 리스너는 `guards.ts`에만 | platform §4.3·§4.5·§5 |
+| DX4 | `design-lint` | `wheel`·`gesturestart`·`gesturechange`·`webkitmouseforce*`·`contextmenu` 리스너는 `guards.ts`에만(구간 편집 `EditorTimeline.svelte` 휠 예외). 이름을 상수·배열에 담아 넘겨도 이름 리터럴로 잡는다. 사용자 스크롤 감지용 수동 휠은 `reveal.ts` `onUserScroll` 한 곳에서 모든 `addEventListener`가 `passive: true`일 때만(app.md 구현 중 변경 301 덧붙임) | platform §4.3·§4.5·§5 |
 | DX5 | `design-lint` | `matchMedia('(pointer`·`maxTouchPoints`·`navigator.platform`·`navigator.userAgent` 금지(플랫폼은 Rust가 준다) | platform §20 |
 | DX6 | `design-lint` | `keydown` 리스너가 있는 파일은 `isImeKey`를 import; `<input` 요소의 `onkeydown`에 `Enter` 분기 금지; `compositionend` + `setTimeout` 패턴 금지 | platform §17.1, patterns §8 |
 | DX7 | `design-lint` | `navigator.clipboard.readText(` 0개 | platform §17.2 |

@@ -1,6 +1,6 @@
 // revealFromHead(decisions.md 개정 17, M10 리뷰 D1): 머리부터 오류·포커스까지가 들어가면 머리를, 안 들어가면 오류를 보인다
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { focusKeeper, keepFocusAfterGrow, keepRing, outOfViewWithRing, reasonInView, revealFromHead, revealReasonIn, revealReasonOf } from './reveal';
+import { focusKeeper, keepFocusAfterGrow, keepRing, outOfViewWithRing, reasonInView, revealFromHead, revealReasonIn, revealReasonOf, settleFocusLines } from './reveal';
 
 /** 화면 좌표 세로 범위만 쓰는 가짜 상자 */
 function box(el: Element, top: number, bottom: number) {
@@ -529,6 +529,145 @@ describe('revealReasonOf · reasonInView', () => {
       a.destroy?.();
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+});
+
+// UI 개편 MG2 덧붙임(app.md 구현 중 변경 301): 포커스 스크롤 뒤 띠 위끝(툴바 아랫변)이 포커스의 라벨·도움말 글줄을 가로지르면
+// 먼저 그 줄을 온전히 보이고(덜 밀기, 포커스 링·보이는 오류가 함께 남을 때만), 안 되면 줄을 다 띠 밖으로 민다(더 밀기)
+describe('settleFocusLines', () => {
+  /** main(화면 44~231, scroll-padding 0, scrollTop 500) 안 설정 행: 라벨(줄 상자 top~bottom) + 스위치(포커스, 링 자리 4) */
+  function setupRow(line: { top: number; bottom: number }, sw: { top: number; bottom: number }) {
+    const { main } = setup(187);
+    box(main, 44, 231);
+    main.style.scrollPaddingTop = '0px';
+    let top = 500;
+    Object.defineProperty(main, 'scrollTop', { get: () => top, set: (v: number) => void (top = v), configurable: true });
+    const label = document.createElement('span');
+    label.id = 'c48-label';
+    label.textContent = '받은 영상에 제목과 표지 넣기';
+    const button = document.createElement('button');
+    button.setAttribute('role', 'switch');
+    button.setAttribute('aria-labelledby', 'c48-label');
+    button.style.scrollMargin = '4px';
+    main.append(label, button);
+    box(button, sw.top, sw.bottom);
+    const lines = new Map<Node, { top: number; bottom: number }>([[label.firstChild!, line]]);
+    vi.stubGlobal(
+      'Range',
+      class {
+        node: Node | null = null;
+        selectNodeContents(n: Node) {
+          this.node = n;
+        }
+        getClientRects() {
+          const l = this.node && lines.get(this.node);
+          return l ? [{ top: l.top, bottom: l.bottom, left: 0, right: 100, width: 100, height: l.bottom - l.top }] : [];
+        }
+      },
+    );
+    const orig = document.createRange;
+    document.createRange = () => new (globalThis as unknown as { Range: new () => Range }).Range();
+    button.focus();
+    return {
+      main,
+      label,
+      button,
+      scrollTop: () => top,
+      /** 띠 안 오류(role=alert) 하나를 더한다 */
+      alert(t: number, b: number) {
+        const a = document.createElement('div');
+        a.setAttribute('role', 'alert');
+        a.getClientRects = () => [{}] as unknown as DOMRectList;
+        box(a, t, b);
+        main.append(a);
+        return a;
+      },
+      restore: () => {
+        document.createRange = orig;
+        vi.unstubAllGlobals();
+      },
+    };
+  }
+
+  it('라벨 줄(33~50)이 띠 위끝(44)에 걸치면 줄 위끝을 띠 위끝에 맞춘다(덜 밀기 11)', () => {
+    const s = setupRow({ top: 33, bottom: 50 }, { top: 59, bottom: 83 });
+    try {
+      expect(settleFocusLines(s.button)).toBe(true);
+      expect(s.scrollTop()).toBe(489);
+    } finally {
+      s.restore();
+    }
+  });
+
+  it('덜 밀면 띠 안에 보이던 오류가 띠 아래로 나가면 줄을 다 띠 밖으로 민다(더 밀기 6)', () => {
+    const s = setupRow({ top: 33, bottom: 50 }, { top: 59, bottom: 83 });
+    try {
+      s.alert(200, 228);
+      expect(settleFocusLines(s.button)).toBe(true);
+      expect(s.scrollTop()).toBe(506);
+    } finally {
+      s.restore();
+    }
+  });
+
+  it('더 밀면 포커스 링 자리가 띠 위로 나가고 덜 밀면 오류가 나가면 움직이지 않는다(포커스가 이긴다)', () => {
+    const s = setupRow({ top: 33, bottom: 50 }, { top: 49, bottom: 73 });
+    try {
+      s.alert(220, 230);
+      expect(settleFocusLines(s.button)).toBe(false);
+      expect(s.scrollTop()).toBe(500);
+    } finally {
+      s.restore();
+    }
+  });
+
+  it('스크롤 맨 위라 덜 밀 수 없으면 더 민다', () => {
+    const s = setupRow({ top: 33, bottom: 50 }, { top: 59, bottom: 83 });
+    try {
+      s.main.scrollTop = 4;
+      expect(settleFocusLines(s.button)).toBe(true);
+      expect(s.scrollTop()).toBe(10);
+    } finally {
+      s.restore();
+    }
+  });
+
+  it('걸침이 2px 안(이웃 줄 상자 겹침)이거나 잘린 줄이 없으면 움직이지 않는다', () => {
+    const a = setupRow({ top: 28, bottom: 45 }, { top: 59, bottom: 83 });
+    try {
+      expect(settleFocusLines(a.button)).toBe(false);
+      expect(a.scrollTop()).toBe(500);
+    } finally {
+      a.restore();
+    }
+    document.body.replaceChildren();
+    const b = setupRow({ top: 60, bottom: 77 }, { top: 90, bottom: 114 });
+    try {
+      expect(settleFocusLines(b.button)).toBe(false);
+    } finally {
+      b.restore();
+    }
+  });
+
+  it('포커스가 아니거나·링 자리가 띠 밖(사용자가 치워 둔 자리)이거나·붙은 줄 안이면 손대지 않는다', () => {
+    const s = setupRow({ top: 33, bottom: 50 }, { top: 59, bottom: 83 });
+    try {
+      s.button.blur();
+      expect(settleFocusLines(s.button)).toBe(false);
+      s.button.focus();
+      box(s.button, 30, 54);
+      expect(settleFocusLines(s.button)).toBe(false);
+      box(s.button, 59, 83);
+      const bar = document.createElement('div');
+      bar.style.position = 'sticky';
+      s.main.append(bar);
+      bar.append(s.button);
+      s.button.focus();
+      expect(settleFocusLines(s.button)).toBe(false);
+      expect(s.scrollTop()).toBe(500);
+    } finally {
+      s.restore();
     }
   });
 });

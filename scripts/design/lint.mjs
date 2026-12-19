@@ -43,6 +43,12 @@ const GLOBAL_FILES = new Set([APP_CSS]);
 const HTML_FONT_FILES = new Set([APP_CSS, SITE_CSS]);
 /** DX4: 휠·제스처·컨텍스트 메뉴 리스너를 둘 수 있는 파일 이름. guards.ts 말고 구간 편집 타임라인만 휠을 직접 단다({ passive: false }, range-editor.md RE11). */
 const GUARDS_BASENAMES = new Set(['guards.ts', 'EditorTimeline.svelte']);
+/**
+ * DX4: 사용자가 직접 스크롤했는지 보기만 하는 수동 휠 리스너를 둘 수 있는 파일. 쉬는 자리·포커스 줄 맞춤이 사용자가 움직이면
+ * 그만두려고 휠을 본다(기본 동작은 막지 않는다, app.md 구현 중 변경 301 덧붙임). 감지 함수는 reveal.ts `onUserScroll` 하나이고
+ * 다른 파일은 그것을 import한다. 이 파일에서도 'wheel'만, 그리고 이름을 변수로 받는 것까지 모든 addEventListener가 `passive: true`일 때만 허용한다
+ */
+const PASSIVE_WHEEL_FILES = new Set(['app/src/lib/reveal.ts']);
 /** DX2: `cursor`·`user-select` 선언을 둘 수 있는 전역 CSS. */
 const POINTER_STYLE_FILES = new Set([APP_CSS, SITE_CSS]);
 
@@ -84,7 +90,7 @@ const MSG = {
   DX1: 'data-tauri-drag-region·titleBarStyle·hiddenTitle 금지',
   DX2: 'cursor: not-allowed 금지, cursor·user-select 선언은 전역 CSS에만',
   DX3: '<img·<a 에는 draggable="false"가 필요하다',
-  DX4: 'wheel·gesture·webkitmouseforce·contextmenu 리스너는 guards.ts(와 구간 편집 EditorTimeline.svelte)에만',
+  DX4: 'wheel·gesture·webkitmouseforce·contextmenu 리스너는 guards.ts(와 구간 편집 EditorTimeline.svelte)에만, 이름을 상수·배열로 넘겨도 같다(사용자 스크롤 감지 수동 휠은 reveal.ts에서 passive: true로만)',
   DX5: 'pointer 미디어 쿼리·maxTouchPoints·navigator.platform·userAgent 금지(플랫폼은 Rust가 준다)',
   DX6: 'IME 조합 입력 처리 규칙 위반(isImeKey, Enter 분기, compositionend + setTimeout)',
   DX7: 'navigator.clipboard.readText( 금지',
@@ -688,7 +694,29 @@ function checkSource(rel, src, add, { vocab }) {
     scan(p.text, p.startLine, /maxTouchPoints|navigator\s*\.\s*platform|navigator\s*\.\s*userAgent/, (m, ln) => add('DX5', ln, m[0].replace(/\s+/g, '')));
     scan(p.text, p.startLine, /\b(\w*(?:josa|particle)\w*)\s*\(/i, (m, ln) => add('DX11', ln, m[1]));
     if (!GUARDS_BASENAMES.has(base)) {
-      scan(p.text, p.startLine, /addEventListener\(\s*['"`](wheel|gesturestart|gesturechange|webkitmouseforce\w*|contextmenu)['"`]/, (m, ln) => add('DX4', ln, m[1]));
+      const passiveOnly = PASSIVE_WHEEL_FILES.has(rel);
+      // 이벤트 이름 리터럴. addEventListener에 바로 넘기든 상수·배열에 담아 변수로 넘기든 이름은 어딘가 리터럴로 있어야 한다
+      if (p.role !== 'markup') {
+        scan(p.text, p.startLine, /['"`](wheel|gesturestart|gesturechange|webkitmouseforce\w*|contextmenu)['"`]/, (m, ln) => {
+          if (!(passiveOnly && m[1] === 'wheel')) add('DX4', ln, m[1]);
+        });
+      }
+      // 허용 파일의 휠: 이름이 'wheel'이거나 리터럴이 아닌(변수) addEventListener는 모두 옵션에 passive: true가 있어야 한다
+      if (passiveOnly && p.role !== 'markup') {
+        scan(p.text, p.startLine, /addEventListener\s*\(/, (m, ln) => {
+          const t = p.text;
+          let depth = 0;
+          let i = m.index + m[0].length - 1;
+          for (; i < t.length; i++) {
+            if (t[i] === '(') depth++;
+            else if (t[i] === ')' && --depth === 0) break;
+          }
+          const args = t.slice(m.index + m[0].length, i);
+          const lit = /^\s*['"`]([^'"`]*)['"`]/.exec(args);
+          if (lit && lit[1] !== 'wheel') return;
+          if (!/\{[^}]*\bpassive\s*:\s*true\b[^}]*\}/.test(args)) add('DX4', ln, 'wheel without passive: true');
+        });
+      }
       scan(p.text, p.startLine, /(?<![\w$.])on:?(wheel|gesturestart|gesturechange|webkitmouseforce\w*|contextmenu)\b/, (m, ln) => add('DX4', ln, m[1]));
     }
     // DX10: 숫자 리터럴 지연 setTimeout

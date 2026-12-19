@@ -2,7 +2,7 @@
 // 카드 전체 흐름(바닥 줄 이유·막힌 카드·[취소])은 receive.test.ts, 좌표는 웹 E2E card.spec.ts가 본다.
 import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { NameChange, QualityDto } from '../../bindings';
 import { check } from '../../../test/fixtures';
 import { t } from '../../copy/ko';
@@ -13,7 +13,7 @@ import {
   ownershipBlocks,
   pathFileName,
 } from '../../receive';
-import { ALIGN_PASSES, alignLoop, alignTarget, cutShift, nextSticky, pointerPress, settleCut, STICKY_RELEASE, STICKY_RESTORE, topPadding } from '../../stickyBars';
+import { ALIGN_PASSES, alignLoop, alignTarget, cutShift, nextSticky, pointerPress, settleCut, STICKY_RELEASE, STICKY_RESTORE, stickyBars, topPadding } from '../../stickyBars';
 import Badge from '../ui/Badge.svelte';
 import ConflictNotice from './ConflictNotice.svelte';
 import FilenameField from './FilenameField.svelte';
@@ -444,5 +444,110 @@ describe('쉼 자리 맞추기(settleCut): `.main` 위끝에 걸친 조작 요�
     expect(settleCut(setup(150, 702).main, null)).toBe(0);
     document.body.replaceChildren();
     expect(settleCut(setup(40, 702).main, null)).toBe(0);
+  });
+});
+
+// UI 개편 MG2 덧붙임(app.md 구현 중 변경 301): 포커스가 옮겨 간 동작마다 한 번, 두 프레임 뒤 포커스의 라벨 줄이 띠 위끝에서 잘리지 않게 고친다
+describe('stickyBars: 포커스 라벨 줄 맞춤(settleFocusLines)', () => {
+  function rect(el: Element, top: number, bottom: number) {
+    el.getBoundingClientRect = () => ({ top, bottom, left: 0, right: 100, width: 100, height: bottom - top, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+  }
+
+  /** main(화면 44~231, scrollTop 500) 안 라벨 줄 33~50 + 스위치 59~83(라벨이 띠 위끝 44에 걸친 자리). 프레임은 손으로 돌린다 */
+  function setupMain() {
+    const main = document.createElement('main');
+    main.style.overflowY = 'auto';
+    Object.defineProperty(main, 'clientHeight', { value: 187 });
+    Object.defineProperty(main, 'scrollHeight', { value: 2000 });
+    rect(main, 44, 231);
+    let top = 500;
+    Object.defineProperty(main, 'scrollTop', { get: () => top, set: (v: number) => void (top = v), configurable: true });
+    const label = document.createElement('span');
+    label.id = 'c48-label';
+    label.textContent = '받은 영상에 제목과 표지 넣기';
+    const button = document.createElement('button');
+    button.setAttribute('aria-labelledby', 'c48-label');
+    button.style.scrollMargin = '4px';
+    main.append(label, button);
+    document.body.append(main);
+    rect(button, 59, 83);
+    const textNode = label.firstChild!;
+    vi.stubGlobal(
+      'Range',
+      class {
+        node: Node | null = null;
+        selectNodeContents(n: Node) {
+          this.node = n;
+        }
+        getClientRects() {
+          return this.node === textNode ? [{ top: 33, bottom: 50, left: 0, right: 100, width: 100, height: 17 }] : [];
+        }
+      },
+    );
+    const orig = document.createRange;
+    document.createRange = () => new (globalThis as unknown as { Range: new () => Range }).Range();
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => frames.push(cb));
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+    const action = stickyBars(main);
+    const flush = () => {
+      for (let i = 0; i < 10 && frames.length; i++) frames.splice(0).forEach((f) => f(0));
+    };
+    return {
+      button,
+      scrollTop: () => top,
+      flush,
+      restore: () => {
+        action.destroy();
+        document.createRange = orig;
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+        main.remove();
+      },
+    };
+  }
+
+  it('키보드·코드 포커스: 두 프레임 뒤 라벨 줄 위끝을 띠 위끝에 맞춘다(덜 밀기 11)', () => {
+    const s = setupMain();
+    try {
+      s.button.focus();
+      expect(s.scrollTop()).toBe(500);
+      s.flush();
+      expect(s.scrollTop()).toBe(489);
+    } finally {
+      s.restore();
+    }
+  });
+
+  it('그사이 사용자가 직접 스크롤하면(휠·스크롤 키) 개입하지 않는다', () => {
+    const s = setupMain();
+    try {
+      s.button.focus();
+      window.dispatchEvent(new WheelEvent('wheel'));
+      s.flush();
+      expect(s.scrollTop()).toBe(500);
+      s.button.blur();
+      s.button.focus();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown' }));
+      s.flush();
+      expect(s.scrollTop()).toBe(500);
+    } finally {
+      s.restore();
+    }
+  });
+
+  it('누름으로 생긴 포커스는 뗀 뒤에 맞춘다', () => {
+    const s = setupMain();
+    try {
+      document.dispatchEvent(new Event('pointerdown'));
+      s.button.focus();
+      s.flush();
+      expect(s.scrollTop()).toBe(500);
+      document.dispatchEvent(new Event('pointerup'));
+      s.flush();
+      expect(s.scrollTop()).toBe(489);
+    } finally {
+      s.restore();
+    }
   });
 });

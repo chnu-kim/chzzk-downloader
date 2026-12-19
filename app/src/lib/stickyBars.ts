@@ -9,7 +9,8 @@
 // 포커스·scrollIntoView로 옮겨진 대상(카드 머리 ✕, 이름 칸)이 주소 줄 밑에 걸치지 않게 한다. 툴바는 `.main` 밖이라(App.svelte) 지금은 0이다.
 // 주소 줄 아래 경계선(data-under)은 주소 줄이 붙어 있고 그 밑으로 내용이 들어갔을 때만이다.
 
-import { keepRing } from './reveal';
+import { isImeKey } from './components/ui/focus';
+import { keepRing, onUserScroll, settleFocusLines } from './reveal';
 
 /** 이 비율을 넘으면 고정을 푼다(DC-34, foundations.md §14 상수 표) */
 export const STICKY_RELEASE = 0.5;
@@ -192,6 +193,9 @@ export function settleCut(main: HTMLElement, keep: HTMLElement | null): number {
   );
 }
 
+/** 사용자가 스크롤 영역을 직접 움직이는 키(이 키가 눌리면 라벨·도움말 줄 맞춤을 그만둔다) */
+const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown']);
+
 /**
  * `.main`에 거는 동작. 머리·주소 줄·바닥 줄의 크기와 창 크기가 바뀔 때마다 다시 재고, 스크롤 때 경계선만 고친다.
  * 카드가 열리고 닫히면(자식이 바뀌면) 지켜볼 요소를 다시 찾는다
@@ -269,11 +273,71 @@ export function stickyBars(main: HTMLElement) {
     settleCut(main, target);
   }
 
+  // 포커스의 라벨·도움말 줄 맞춤(settleFocusLines, UI 개편 MG2 덧붙임): 포커스가 옮겨 간 사용자 동작마다 한 번, 자리가 다 정해진 뒤에 본다.
+  // 브라우저 포커스 스크롤, 저장 실패로 다시 만든 컨트롤에 돌려준 포커스의 스크롤, 그 뒤 배치 변화의 스크롤 고정이 한두 프레임에 걸쳐
+  // 끝나므로 두 프레임 뒤다. 누름으로 생긴 포커스는 뗀 뒤(끌어 고르기가 끝나) 센다. 그사이 사용자가 직접 스크롤하면(휠·터치·스크롤 키·새 누름)
+  // 그만둔다: 사용자가 둔 자리에는 개입하지 않는다
+  let lineFrame = 0;
+  // 맞춤 차례 번호: 그만두거나 새 포커스가 오면 올라 이전 차례의 남은 프레임이 아무것도 하지 않는다
+  let lineGen = 0;
+  let lineStop: (() => void) | null = null;
+
+  function cancelLines() {
+    lineGen++;
+    if (lineFrame) cancelAnimationFrame(lineFrame);
+    lineFrame = 0;
+    lineStop?.();
+    lineStop = null;
+  }
+
+  function queueLines(target: HTMLElement, pressed: boolean) {
+    cancelLines();
+    if (target.closest('[role="menu"], [role="dialog"], [popover]')) return;
+    const gen = lineGen;
+    const run = () => {
+      lineFrame = requestAnimationFrame(() => {
+        if (gen !== lineGen) return;
+        lineFrame = requestAnimationFrame(() => {
+          if (gen !== lineGen) return;
+          lineFrame = 0;
+          lineStop?.();
+          lineStop = null;
+          settleFocusLines(target);
+        });
+      });
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (!isImeKey(e) && SCROLL_KEYS.has(e.key)) cancelLines();
+    };
+    const onUp = () => {
+      document.removeEventListener('pointerup', onUp, true);
+      if (gen === lineGen) run();
+    };
+    const userScroll = () => cancelLines();
+    const opts = { capture: true, passive: true } as const;
+    // 휠·터치로 직접 스크롤하면 그만둔다(보기만 하는 감지는 reveal.ts onUserScroll 한 곳, DX4)
+    const offScroll = onUserScroll(userScroll);
+    window.addEventListener('keydown', onKey, true);
+    if (pressed) {
+      document.addEventListener('pointerup', onUp, true);
+      document.addEventListener('pointercancel', userScroll, true);
+    } else window.addEventListener('pointerdown', userScroll, opts);
+    lineStop = () => {
+      offScroll();
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('pointerdown', userScroll, opts);
+      document.removeEventListener('pointerup', onUp, true);
+      document.removeEventListener('pointercancel', userScroll, true);
+    };
+    if (!pressed) run();
+  }
+
   function onFocusIn(e: FocusEvent) {
     const target = e.target;
     if (!(target instanceof HTMLElement)) return;
     // 포커스 순간의 누름을 붙잡는다(다음 프레임 전에 떼어도 이 포커스는 누름으로 생긴 것). 대상 판단은 alignTarget 한 곳
     const pressed = press.pressed();
+    queueLines(target, pressed);
     if (pressed) return;
     // 링 자리까지 보인다(UI 개편 MG2): 브라우저 Tab 스크롤은 상자가 다 보이면 scroll-margin을 지키지 않는다
     keepRing(target);
@@ -303,6 +367,7 @@ export function stickyBars(main: HTMLElement) {
     destroy() {
       if (frame) cancelAnimationFrame(frame);
       if (alignFrame) cancelAnimationFrame(alignFrame);
+      cancelLines();
       main.removeEventListener('focusin', onFocusIn);
       press.destroy();
       ro?.disconnect();

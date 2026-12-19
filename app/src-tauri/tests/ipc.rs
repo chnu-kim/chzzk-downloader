@@ -17,9 +17,9 @@ use chzzk_app_lib::sink::{
 use chzzk_app_lib::status::{BoxedGuard, KEEP_AWAKE, StatusState, tick_once};
 use chzzk_app_lib::watch_protocol::{app_origin, serve, watch_base_for};
 use chzzk_app_lib::{
-    AUTH_CHANGED, COMMANDS, Quitting, UPDATE_AVAILABLE, WINDOW_FOCUS, auto_update_check,
-    focus_main, guard_close, handler, on_run_event, on_window_focus, request_quit,
-    spawn_auth_tasks,
+    AUTH_CHANGED, COMMANDS, FocusOutcome, Quitting, UPDATE_AVAILABLE, WINDOW_FOCUS,
+    auto_update_check, focus_main, guard_close, handler, on_run_event, on_window_focus,
+    request_quit, spawn_auth_tasks,
 };
 use chzzk_shell::auth::{SessionStore, StoredSession};
 use chzzk_shell::power::NoopGuard;
@@ -939,9 +939,24 @@ fn focus_clears_completed_notifications_and_a_click_brings_the_window_forward() 
         .build()
         .unwrap();
     assert!(clear_completed_notifications(app.handle()));
-    // 포커스 잃음·다른 창은 지우지 않는 경로(로그인 틱과 같은 갈래), 얻음은 지운 뒤 로그인이 없어 false
-    assert!(!on_window_focus(app.handle(), "main", true));
-    assert!(!on_window_focus(app.handle(), "main", false));
+    // 얻음은 지우기를 띄우고(로그인이 없어 틱은 없음), 잃음·다른 창은 지우지 않는다(F4-M2 리뷰 D1)
+    assert_eq!(
+        on_window_focus(app.handle(), "main", true),
+        FocusOutcome {
+            cleared: true,
+            ticked: false
+        }
+    );
+    assert_eq!(
+        on_window_focus(app.handle(), "main", false),
+        FocusOutcome::default()
+    );
+    assert_eq!(
+        on_window_focus(app.handle(), "other", true),
+        FocusOutcome::default()
+    );
+    // 플러그인이 없는 앱은 지우기를 띄우지 않는다
+    assert!(!on_window_focus(f.app.handle(), "main", true).cleared);
 }
 
 // ---------------------------------------------------------------------------
@@ -1341,12 +1356,12 @@ fn focus_on_the_main_window_ticks_auth() {
     let state = open_auth_app(dir.path(), &worker);
     let f = fixture_with(dir, state);
     // spawn_auth_tasks를 부르지 않는다(시작 refresh가 먼저 시도 시각을 채우지 않게)
-    assert!(!on_window_focus(f.app.handle(), "main", false));
-    assert!(!on_window_focus(f.app.handle(), "other", true));
+    assert!(!on_window_focus(f.app.handle(), "main", false).ticked);
+    assert!(!on_window_focus(f.app.handle(), "other", true).ticked);
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(refresh_count(&worker), 0);
 
-    assert!(on_window_focus(f.app.handle(), "main", true));
+    assert!(on_window_focus(f.app.handle(), "main", true).ticked);
     wait_until("포커스 refresh", 5, || refresh_count(&worker) == 1);
     wait_until("expired", 5, || {
         invoke(&f.main, "auth_status", json!({})).unwrap()["state"] == json!("expired")
@@ -1383,11 +1398,11 @@ fn window_focus_event_is_sent_to_main_for_both_states() {
     });
 
     // 로그인을 쓰지 않는 빌드라 틱은 없고(false), 이벤트만 간다
-    assert!(!on_window_focus(f.app.handle(), "main", true));
-    assert!(!on_window_focus(f.app.handle(), "main", false));
+    assert!(!on_window_focus(f.app.handle(), "main", true).ticked);
+    assert!(!on_window_focus(f.app.handle(), "main", false).ticked);
     // main이 아닌 창의 포커스는 보내지 않는다
-    assert!(!on_window_focus(f.app.handle(), "other", true));
-    assert!(!on_window_focus(f.app.handle(), "other", false));
+    assert!(!on_window_focus(f.app.handle(), "other", true).ticked);
+    assert!(!on_window_focus(f.app.handle(), "other", false).ticked);
 
     wait_until("window-focus 두 번", 2, || got.lock().unwrap().len() == 2);
     assert_eq!(
@@ -1422,7 +1437,7 @@ fn window_focus_loss_emits_without_ticking_auth() {
             .unwrap()
             .push(serde_json::from_str(e.payload()).unwrap());
     });
-    assert!(!on_window_focus(f.app.handle(), "main", false));
+    assert!(!on_window_focus(f.app.handle(), "main", false).ticked);
     wait_until("window-focus", 2, || got.lock().unwrap().len() == 1);
     assert_eq!(got.lock().unwrap()[0], json!({"focused": false}));
     std::thread::sleep(Duration::from_millis(200));
@@ -1506,7 +1521,7 @@ fn focus_does_not_refresh_a_fresh_session_or_a_disabled_build() {
     let state = open_auth_app(dir.path(), &worker);
     let f = fixture_with(dir, state);
     // 틱은 띄우지만 갱신 예정 전이라 refresh는 나가지 않는다
-    assert!(on_window_focus(f.app.handle(), "main", true));
+    assert!(on_window_focus(f.app.handle(), "main", true).ticked);
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(refresh_count(&worker), 0);
     assert_eq!(
@@ -1516,7 +1531,7 @@ fn focus_does_not_refresh_a_fresh_session_or_a_disabled_build() {
 
     // 로그인을 쓰지 않는 빌드는 틱을 띄우지 않는다
     let off = fixture();
-    assert!(!on_window_focus(off.app.handle(), "main", true));
+    assert!(!on_window_focus(off.app.handle(), "main", true).ticked);
 }
 
 /// `spawn_auth_tasks`의 시작 refresh → `auth-changed`(낙관 signedIn 뒤 expired/revoked).

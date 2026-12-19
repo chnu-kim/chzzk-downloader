@@ -447,26 +447,41 @@ pub fn emit_window_focus<R: Runtime>(app: &AppHandle<R>, focused: bool) {
     }
 }
 
+/// main 창 포커스 처리가 한 일. 시험이 두 갈래를 따로 본다(F4-M2 리뷰 D1: 지우기를 빼도 녹색이던 시험).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct FocusOutcome {
+    /// 완료 OS 알림 지우기를 띄웠다(알림 플러그인이 있을 때만)
+    pub cleared: bool,
+    /// 로그인 재확인 틱을 띄웠다
+    pub ticked: bool,
+}
+
 /// main 창이 포커스를 얻으면 보낸 완료 OS 알림을 지우고(UI 개편 DC-63 ⑤) 로그인 재확인 틱(`Trigger::Focus`)을 띄운다(worker.md §11.3, 구현 중 변경 56 (다)).
-/// 띄웠으면 `true`. 로그인을 쓰지 않는 빌드·상태 없음·다른 창·포커스 잃음은 `false`.
+/// 틱은 로그인을 쓰지 않는 빌드·상태 없음에서 띄우지 않는다. 다른 창·포커스 잃음은 둘 다 하지 않는다.
 /// `RunEvent::WindowEvent`는 `#[non_exhaustive]`라 테스트가 만들 수 없어 처리를 함수로 뺐다(구현 중 변경 65).
-pub fn on_window_focus<R: Runtime>(app: &AppHandle<R>, label: &str, focused: bool) -> bool {
+pub fn on_window_focus<R: Runtime>(app: &AppHandle<R>, label: &str, focused: bool) -> FocusOutcome {
     if label != "main" {
-        return false;
+        return FocusOutcome::default();
     }
     emit_window_focus(app, focused);
     if !focused {
-        return false;
+        return FocusOutcome::default();
     }
     // 앱이 보낸 완료 OS 알림을 알림 센터에서 지운다(UI 개편 DC-63 ⑤, 실제로 닫히는 것은 Linux·BSD뿐)
-    crate::sink::clear_completed_notifications(app);
+    let cleared = crate::sink::clear_completed_notifications(app);
     let Some(auth) = app.try_state::<App>().and_then(|s| s.auth.clone()) else {
-        return false;
+        return FocusOutcome {
+            cleared,
+            ticked: false,
+        };
     };
     tauri::async_runtime::spawn(async move {
         auth.tick(Trigger::Focus).await;
     });
-    true
+    FocusOutcome {
+        cleared,
+        ticked: true,
+    }
 }
 
 /// 시작 실패 창의 제목.
@@ -1127,6 +1142,21 @@ mod tests {
             .expect("예약 판정 호출 없음");
         assert!(call > tick, "틱 안에서 불러야 한다");
         assert_eq!(body.matches("app.tick_schedules();").count(), 1);
+    }
+
+    /// 알림 추적 순서(개정 16, F4-M2 리뷰 D1): 플러그인은 동작 리스너가 있을 때 띄운 알림만 추적하므로, Linux·BSD의
+    /// 리스너 등록은 알림 태스크보다 먼저여야 한다. 빠지거나 뒤로 가면 포커스 때 완료 알림이 지워지지 않는데 시험 앱에서는
+    /// 관찰할 수 없어 글자로 지킨다.
+    #[test]
+    fn notification_tracking_comes_before_the_notifier() {
+        let setup = fn_body(include_str!("lib.rs"), "\nfn setup<R: Runtime>(");
+        let line = "\n    #[cfg(all(unix, not(target_os = \"macos\")))]\n    crate::sink::track_shown_notifications(app.handle());\n";
+        assert_eq!(setup.matches(line).count(), 1, "리스너 등록이 없다");
+        let track = setup.find(line).unwrap();
+        let spawn = setup
+            .find("\n    spawn_notifier(app.handle().clone(), rx);\n")
+            .expect("알림 태스크 없음");
+        assert!(track < spawn, "리스너는 알림 태스크보다 먼저");
     }
 
     /// 함수 본문(시그니처 줄부터 첫 `\n}\n`까지)

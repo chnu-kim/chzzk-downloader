@@ -261,21 +261,47 @@ pub fn spawn_notifier<R: Runtime>(app: AppHandle<R>, mut rx: UnboundedReceiver<N
             {
                 tracing::debug!(error = %e, "주의 요청 실패");
             }
-            for (title, body) in d.toasts {
-                let mut n = app
-                    .notification()
-                    .builder()
-                    .title(title)
-                    .body(platform_body(body));
-                if let Some(id) = notification_id(title) {
-                    n = n.id(id);
-                }
-                if let Err(e) = n.show() {
-                    tracing::warn!(error = %e, "알림을 띄우지 못함");
-                }
+            for spec in toast_specs(d.toasts) {
+                show_toast(&app, spec);
             }
         }
     });
+}
+
+/// 플러그인 builder에 넘길 OS 알림 한 건: 제목, 플랫폼 형태 본문, 식별자(완료만 `COMPLETED_NOTIFICATION_ID`).
+/// builder의 값은 밖에서 읽을 수 없어, 식별자 배선을 이 순수 단계에서 시험한다(F4-M2 리뷰 D1).
+#[derive(Debug, PartialEq, Eq)]
+pub struct ToastSpec {
+    pub title: &'static str,
+    pub body: String,
+    pub id: Option<i32>,
+}
+
+/// 묶음 판정의 알림 목록을 builder에 넘길 형태로 바꾼다.
+pub fn toast_specs(toasts: Vec<Toast>) -> Vec<ToastSpec> {
+    toasts
+        .into_iter()
+        .map(|(title, body)| ToastSpec {
+            title,
+            body: platform_body(body),
+            id: notification_id(title),
+        })
+        .collect()
+}
+
+/// OS 알림 한 건을 띄운다. 식별자가 있으면 builder에 그대로 붙인다(없으면 플러그인 기본값 = 무작위).
+fn show_toast<R: Runtime>(app: &AppHandle<R>, spec: ToastSpec) {
+    let mut n = app
+        .notification()
+        .builder()
+        .title(spec.title)
+        .body(spec.body);
+    if let Some(id) = spec.id {
+        n = n.id(id);
+    }
+    if let Err(e) = n.show() {
+        tracing::warn!(error = %e, "알림을 띄우지 못함");
+    }
 }
 
 /// 완료 OS 알림의 식별자. 창이 포커스를 얻으면 이 식별자의 알림만 알림 센터에서 지운다(UI 개편 DC-63 ⑤, 개정 16).
@@ -310,14 +336,26 @@ pub fn on_notification_action<R: Runtime>(app: &AppHandle<R>) -> bool {
 
 /// main 창이 포커스를 얻었을 때: 앱이 보낸 완료 OS 알림을 알림 센터에서 지운다(UI 개편 DC-63 ⑤).
 /// 실제로 닫히는 것은 Linux·BSD뿐이다(macOS·Windows는 플러그인이 빈 함수, platform.md §9.1).
-/// 알림 플러그인이 없으면(시험 앱) 아무것도 하지 않고 `false`.
+/// 알림 플러그인이 없으면(시험 앱) 아무것도 하지 않고 `false`, 지우기를 띄웠으면 `true`.
+/// Linux·BSD의 지우기는 알림마다 D-Bus `CloseNotification`을 막는 방식으로 부르고, 플러그인이 `Notify`를 보내는 동안
+/// 쥐는 추적 잠금을 기다린다. 이 함수는 포커스 처리(Linux는 GTK 주 스레드)에서 불리므로, 알림 데몬이 느려도 창이 멈추지
+/// 않게 지우기는 블로킹 풀에서 한다(F4-M2 리뷰 D2).
 pub fn clear_completed_notifications<R: Runtime>(app: &AppHandle<R>) -> bool {
-    let Some(n) = app.try_state::<tauri_plugin_notification::Notification<R>>() else {
+    if app
+        .try_state::<tauri_plugin_notification::Notification<R>>()
+        .is_none()
+    {
         return false;
-    };
-    if let Err(e) = n.remove_active(vec![COMPLETED_NOTIFICATION_ID]) {
-        tracing::debug!(error = %e, "완료 알림을 지우지 못함");
     }
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(n) = handle.try_state::<tauri_plugin_notification::Notification<R>>() else {
+            return;
+        };
+        if let Err(e) = n.remove_active(vec![COMPLETED_NOTIFICATION_ID]) {
+            tracing::debug!(error = %e, "완료 알림을 지우지 못함");
+        }
+    });
     true
 }
 
@@ -798,5 +836,56 @@ mod tests {
             .map(|(t, _)| notification_id(t))
             .collect();
         assert_eq!(ids, vec![Some(COMPLETED_NOTIFICATION_ID), None, None]);
+        // builder에 넘기는 단계도 같은 식별자를 싣는다(F4-M2 리뷰 D1)
+        let specs = toast_specs(plan(&batch, NotifyPrefs::ALL_ON));
+        let ids: Vec<Option<i32>> = specs.iter().map(|s| s.id).collect();
+        assert_eq!(ids, vec![Some(COMPLETED_NOTIFICATION_ID), None, None]);
+        assert_eq!(specs[0].title, NOTIFY_COMPLETED_TITLE);
+        assert_eq!(specs[0].body, platform_body("가".into()));
+    }
+
+    /// 함수 본문(시그니처 줄부터 첫 `\n}\n`까지)
+    fn fn_body<'a>(src: &'a str, sig: &str) -> &'a str {
+        let start = src.find(sig).unwrap_or_else(|| panic!("{sig} 없음"));
+        let body = &src[start..];
+        &body[..body.find("\n}\n").unwrap()]
+    }
+
+    /// 식별자·지우기 배선(F4-M2 리뷰 D1·D2): 플러그인 builder와 D-Bus 호출은 시험 앱에서 관찰할 수 없어 글자로 지킨다.
+    /// 알림 태스크는 `toast_specs`의 식별자를 builder에 붙여야 하고(빠지면 완료 알림이 무작위 식별자라 지워지지 않는다),
+    /// 지우기는 포커스 처리 스레드가 아니라 블로킹 풀에서 해야 한다.
+    #[test]
+    fn toast_id_and_clear_are_wired() {
+        // 이 파일의 원문에서 시험 모듈 앞까지만 본다(아래 글자 자체가 걸리지 않게)
+        let src = include_str!("sink.rs");
+        let src = &src[..src.find("\n#[cfg(test)]\nmod tests").unwrap()];
+        let notifier = fn_body(src, "\npub fn spawn_notifier<R: Runtime>(");
+        assert_eq!(
+            notifier
+                .matches(
+                    "for spec in toast_specs(d.toasts) {\n                show_toast(&app, spec);"
+                )
+                .count(),
+            1,
+            "알림 태스크가 toast_specs → show_toast로 띄우지 않는다"
+        );
+        assert!(
+            !notifier.contains(".builder()"),
+            "builder는 show_toast 한 곳"
+        );
+        let show = fn_body(src, "\nfn show_toast<R: Runtime>(");
+        let id = show
+            .find("if let Some(id) = spec.id {\n        n = n.id(id);\n    }")
+            .expect("식별자를 builder에 붙이지 않는다");
+        assert!(id < show.find("n.show()").unwrap(), "띄우기 전에 붙인다");
+        let clear = fn_body(src, "\npub fn clear_completed_notifications<R: Runtime>(");
+        let spawn = clear
+            .find("tauri::async_runtime::spawn_blocking(move ||")
+            .expect("지우기를 블로킹 풀로 넘기지 않는다");
+        let remove = clear
+            .find("remove_active(vec![COMPLETED_NOTIFICATION_ID])")
+            .unwrap();
+        assert!(spawn < remove, "지우기는 블로킹 풀 안에서");
+        assert_eq!(clear.matches("remove_active(").count(), 1);
     }
 }

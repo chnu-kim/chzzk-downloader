@@ -402,7 +402,10 @@ async function downloadDriver(version) {
   const buf = Buffer.from(await res.arrayBuffer());
   writeFileSync(zip, buf);
   log(`msedgedriver ${version} 받음: ${url} (${buf.length}바이트, sha256 ${createHash('sha256').update(buf).digest('hex')})`);
-  const ps = (cmd) => spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', cmd], { encoding: 'utf8' });
+  // Actions 러너는 PSModulePath에 PowerShell 7 모듈 경로를 넣어, Windows PowerShell 5.1이 Microsoft.PowerShell.Security
+  // (Get-AuthenticodeSignature)를 불러오지 못하고 빈 결과를 냈다(실행 50436857763). 자식에게는 PSModulePath를 넘기지 않는다
+  const psEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== 'PSMODULEPATH'));
+  const ps = (cmd) => spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', cmd], { encoding: 'utf8', env: psEnv });
   // Windows 기본 tar(bsdtar, System32)가 zip을 푼다. Expand-Archive는 오류를 내도 종료 코드가 0일 수 있어 쓰지 않는다
   const out = join(dir, 'x');
   mkdirSync(out);
@@ -414,8 +417,12 @@ async function downloadDriver(version) {
   const rel = files.find((p) => basename(p).toLowerCase() === 'msedgedriver.exe');
   if (!rel) throw new Error(`받은 묶음에 msedgedriver.exe가 없다: ${files.slice(0, 20).join(', ')}`);
   const exe = join(out, rel);
-  const sig = ps(`$s = Get-AuthenticodeSignature -LiteralPath '${exe}'; "$($s.Status)|$($s.SignerCertificate.Subject)"`).stdout;
-  if (!signatureOk(sig)) throw new Error(`받은 msedgedriver의 서명이 Microsoft의 유효한 서명이 아니다: ${(sig ?? '').trim()}`);
+  const sigCmd = `$s = Get-AuthenticodeSignature -LiteralPath '${exe}'; "$($s.Status)|$($s.SignerCertificate.Subject)"`;
+  let r = ps(sigCmd);
+  // 5.1이 여전히 빈 결과면 러너의 PowerShell 7로 한 번 더 본다(판정 기준은 같다)
+  if (!signatureOk(r.stdout) && which('pwsh')) r = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', sigCmd], { encoding: 'utf8' });
+  const sig = r.stdout ?? '';
+  if (!signatureOk(sig)) throw new Error(`받은 msedgedriver의 서명이 Microsoft의 유효한 서명이 아니다: ${sig.trim()} ${(r.stderr ?? '').trim().slice(0, 600)}`);
   const got = driverVersion(exe);
   if (got !== version) throw new Error(`받은 msedgedriver 버전 ${got ?? '알 수 없음'} ≠ ${version}`);
   log(`받은 msedgedriver 서명 확인: ${sig.trim()}`);

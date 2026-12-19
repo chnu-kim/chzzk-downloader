@@ -372,26 +372,58 @@ function webview2Version() {
 const driverVersion = (exe) => /(\d+(?:\.\d+){3})/.exec(spawnSync(exe, ['--version'], { encoding: 'utf8' }).stdout ?? '')?.[1] ?? null;
 
 // msedgedriver는 앱이 쓰는 WebView2 런타임과 같은 버전이어야 한다(Microsoft의 WebView2 자동화 안내). 러너 이미지의
-// 것(EDGEWEBDRIVER, Edge 브라우저 버전)만 쓰고, 버전이 다르면 두 버전을 적고 실패한다. 다른 버전을 네트워크에서 받아
-// 실행하지 않는다: 버전이 러너에 따라 바뀌어 해시를 고정할 수 없고(tools.json의 downloadVerified를 쓸 수 없다), 이 작업은
-// 코드 PR에서도 돈다(리뷰 G4). 어긋남은 러너 이미지 변화라 예약 실행의 고리 이슈(ci-loop:e2e-native-windows)로 드러난다.
+// 것(EDGEWEBDRIVER, Edge 브라우저 버전)이 같으면 그것을 쓴다. 다르면(러너 이미지 20261213: Edge 159, WebView2 158)
+// 그 WebView2 버전의 드라이버를 Microsoft 배포 주소에서 받고, 해시 대신 Authenticode 서명(유효 + 서명자 Microsoft
+// Corporation)을 확인한 뒤에만 쓴다. 버전이 러너마다 바뀌어 해시를 고정할 수 없다는 G4의 이유는 그대로이고, 서명 확인이
+// 그 자리를 맡는다(cicd.md 구현 중 변경 129). 받은 파일의 sha256은 로그에 남긴다.
 // (37320692512의 DevToolsActivePort 실패는 버전 차이가 아니었다: 두 버전 모두 153.0.4234.48이었고 원인은 wry의
 // AdditionalBrowserArguments가 msedgedriver의 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS를 덮은 것이다. d598c82, cicd.md 47.)
+// → { use: 경로 } 또는 { download: 버전 }
 export function pickWindowsDriver({ webview2, image, imageVersion }) {
-  if (!image) throw new Error('러너에 msedgedriver가 없다(EDGEWEBDRIVER·PATH)');
   if (!webview2) throw new Error('WebView2 런타임 버전을 레지스트리·설치 폴더에서 찾지 못했다');
-  if (imageVersion !== webview2) {
-    throw new Error(`러너 msedgedriver ${imageVersion ?? '알 수 없음'} ≠ WebView2 런타임 ${webview2}: 버전이 같은 드라이버가 필요하다(받지 않는다)`);
-  }
-  return image;
+  if (image && imageVersion === webview2) return { use: image };
+  return { download: webview2 };
 }
-function windowsDriver() {
+export const edgeDriverUrl = (v) => {
+  if (!/^\d+(?:\.\d+){3}$/.test(v ?? '')) throw new Error(`msedgedriver 버전이 이상하다: ${v}`);
+  return `https://msedgedriver.microsoft.com/${v}/edgedriver_win64.zip`;
+};
+// Get-AuthenticodeSignature 출력 "상태|서명자 Subject" → 통과 여부. 서명자는 조직(O=)이 Microsoft Corporation이어야 한다
+export function signatureOk(line) {
+  const [status, subject = ''] = (line ?? '').trim().split('|');
+  return status === 'Valid' && /(^|,\s*)O=Microsoft Corporation(,|$)/.test(subject);
+}
+async function downloadDriver(version) {
+  const url = edgeDriverUrl(version);
+  const dir = mkdtempSync(join(tmpdir(), 'chzzk-edgedriver-'));
+  const zip = join(dir, 'edgedriver.zip');
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`msedgedriver ${version}을 받지 못했다: HTTP ${res.status} ${url}`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  writeFileSync(zip, buf);
+  log(`msedgedriver ${version} 받음: ${url} (${buf.length}바이트, sha256 ${createHash('sha256').update(buf).digest('hex')})`);
+  const ps = (cmd) => spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', cmd], { encoding: 'utf8' });
+  const x = ps(`Expand-Archive -LiteralPath '${zip}' -DestinationPath '${dir}' -Force`);
+  if (x.status !== 0) throw new Error(`msedgedriver 압축 풀기 실패: ${x.stderr}`);
+  const exe = join(dir, 'msedgedriver.exe');
+  if (!existsSync(exe)) throw new Error('받은 묶음에 msedgedriver.exe가 없다');
+  const sig = ps(`$s = Get-AuthenticodeSignature -LiteralPath '${exe}'; "$($s.Status)|$($s.SignerCertificate.Subject)"`).stdout;
+  if (!signatureOk(sig)) throw new Error(`받은 msedgedriver의 서명이 Microsoft의 유효한 서명이 아니다: ${(sig ?? '').trim()}`);
+  const got = driverVersion(exe);
+  if (got !== version) throw new Error(`받은 msedgedriver 버전 ${got ?? '알 수 없음'} ≠ ${version}`);
+  log(`받은 msedgedriver 서명 확인: ${sig.trim()}`);
+  return exe;
+}
+async function windowsDriver() {
   const wv = webview2Version();
   const d = process.env.EDGEWEBDRIVER;
   const img = d && existsSync(join(d, 'msedgedriver.exe')) ? join(d, 'msedgedriver.exe') : which('msedgedriver');
   const have = img ? driverVersion(img) : null;
   log(`WebView2 런타임 ${wv ?? '알 수 없음'}, 러너 msedgedriver ${have ?? '없음'} (${img ?? '-'})`);
-  return pickWindowsDriver({ webview2: wv, image: img, imageVersion: have });
+  const pick = pickWindowsDriver({ webview2: wv, image: img, imageVersion: have });
+  if (pick.use) return pick.use;
+  log(`러너 msedgedriver가 WebView2 런타임과 버전이 달라 ${pick.download}를 받는다`);
+  return downloadDriver(pick.download);
 }
 
 async function nativeDriver() {

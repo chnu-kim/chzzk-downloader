@@ -56,7 +56,7 @@
 | 연결 대기·링크 갱신 | 행 상태(글자) | — | 오류가 아니다(README D40). 빨강·실패 문구 금지 |
 | 불러오기 실패(URL·API·치지직) | 인라인(입력줄 아래) | danger | 입력은 지우지 않는다(C6) |
 | 영상 카드 안 경고(같은 이름 파일, 받다 만 파일, 본인 영상 아님, 종류 차단) | 인라인(카드 안, 해당 행 아래) | warning(막힘·지우는 조건) / danger(이미 일어난 오류) / info(잃는 것 없음) | `check_output` 결과(§6.5) |
-| 설정 저장 실패 | 배너 B2 | danger | 다른 곳에서 대체 표시 불가 |
+| 설정 저장 실패 | 설정 화면 컨트롤이면 **그 행 아래 인라인 Notice**(DC-87), 설정 화면 밖에서 쓴 설정(카드 화질·옛 설정 가져오기)만 배너 B2 | danger | 행 Notice는 하나만(다른 행 성공·설정 떠나기에 사라짐) |
 | 재시작 뒤 중단된 다운로드 N개 | 배너 B1 | info | [모두 이어받기] [×] |
 | 직전 실행이 비정상으로 끝남(f1 크래시 기록, 확인 전) | 배너 B6 + 설정 › 정보 흔적 한 줄(`crash.trace`, 기록이 있는 7일 동안 확인과 무관) | info | [문제 보고용 정보 복사] + (f2 조건일 때만) [관리자에게 보내기…] + [×]. 복사·D10 선택은 확인이 아니고 [×]만 확인이다(기록에 써서 재시작해도 다시 안 보임, AF-04). 이어받기 단추 없음(B1이 맡는다, DC-F1.9). 로그인 화면 동안 없음. AF-03·AF-04를 ADR 대신 `app.md` 구현 중 변경 170에 |
 | 새 버전 | 배너 B4 | info | §12 |
@@ -186,7 +186,7 @@
 | 홈 · 다운로드 목록 | 빈 상태 그룹(§14.1) | 첫 그림은 `jobs.json`을 읽어 **즉시** 그린다. `LOADER_DELAY_MS` 넘게 비어 있으면 행 모양 스켈레톤 3개(제목 줄 + 상태 줄, `--surface-2` 막대) | 완료인데 파일 없음(`missing`): ✓ 대신 `triangle-alert` `--warning-ink` + `job.completedMissing`("완료 · 파일 없음") + 본문 `job.completedMissing.body` + [폴더에서 보기] [처음부터 다시 받기] | 행 실패(§10.3) | 행 상태 `job.status.completed` | 앱 시작·창 포커스 때 `missing`을 다시 확인한다(`G-REPEAT-R5`) |
 | 홈 · 최근 영상 | 힌트 한 줄만(목록 없음) | 없음(로컬 값). 영상을 불러오는 동안 같은 자리·같은 높이, [다시 열기] `aria-disabled`(ADR-0059) | — | — | — | — |
 | 홈 · 영상 정보(불러오기) | 카드 없음 | 입력 잠금. `LOADER_DELAY_MS` 뒤 [불러오기] 단추 자리가 같은 폭의 [취소](secondary, 빨강 금지)로 바뀌고 상태 칸(주소 칸 바로 아래 한 자리)에 `resolve.loading`("영상 정보를 불러오는 중", `role=status`) 글. 스피너 없음. 상태 칸 높이는 힌트와 같은 자리라 아래가 밀리지 않는다(§14.2, ADR-0058). **스켈레톤 카드는 쓰지 않는다**(§17-2) | 카드 안 경고(같은 이름·받다 만 파일·본인 영상 아님) | 상태 칸에서 힌트를 대신하는 인라인(§10.2) | 카드 열림(상태 칸은 빠진다), 포커스는 카드 제목 | — |
-| 설정 | — | 값 자리 스켈레톤(`--surface-2` 막대, 컨트롤 폭) + 컨트롤 비활성. **가짜 기본값을 보이지 않는다** | 쿠키 "저장된 값 없음"은 partial이 아니라 정상 값 | 저장 실패 → B2 배너(저장이 즉시 저장이라 행 아래 둘 수 없다). 쿠키 저장 실패 → [저장] 아래 인라인 | 쿠키 "저장됨" + 토스트 한 번 | 정보 "마지막 확인 {time}" |
+| 설정 | — | 값 자리 스켈레톤(`--surface-2` 막대, 컨트롤 폭) + 컨트롤 비활성. **가짜 기본값을 보이지 않는다** | 쿠키 "저장된 값 없음"은 partial이 아니라 정상 값 | 저장 실패(셸 `settings` 코드) → 조작한 행 바로 아래 인라인 Notice 하나, 컨트롤은 저장된 값을 보이고 계속 조작할 수 있다(DC-87, ADR-0097). 설정 화면 밖 저장 실패만 B2. 쿠키 파일 쓰기 실패 → [저장] 아래 인라인, 처음 저장의 자동 켜기 실패 → 쿠키 사용 스위치 아래 | 쿠키 "저장됨" + 토스트 한 번 | 정보 "마지막 확인 {time}" |
 | 로그인(§13) | idle | `checking`(최대 `AUTH_CHECK_TIMEOUT_MS`, foundations §14) → 스피너 + `auth.checking`("로그인 상태 확인 중") | — | denied·expired·revoked·network·server | 홈으로 전환 + `toast.signedIn`("‘{channelName}’ 채널로 로그인했어요") 한 번 | 유예 중 `account.offline`("오프라인 · {until}까지 사용 가능") 배지(계정 슬롯) |
 | 업데이트(§12) | 배너 없음 | 배너 B4 진행 `update.downloading`("업데이트 받는 중 · 42%") | — | 배너 warning `update.failed` + `common.keepUsing` | 재시작 | 설정 › 정보 "마지막 확인 {time}" |
 | Worker 관리·내 기기 | `allowEmpty`("허가한 채널이 없어요.") + 폼 | 없음(서버 렌더) | — | 오류 요약 + 필드 옆(`web.md`) | flash 한 줄(h1 앞) | — |
@@ -392,14 +392,14 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 
 | 규칙 | 값 | 근거 | 강제 |
 |---|---|---|---|
-| 언제 | 제출(Enter·[불러오기])·붙여넣기·드롭 때 **한 번만**. 타이핑 중·blur에는 하지 않는다 | NN/g forms(g-ime §6.4), brief §6.7-5 | `frontend`(타이핑 중 오류 없음) |
+| 언제 | 제출(Enter·[불러오기])·붙여넣기·드롭 때 **한 번만**. 타이핑 중·blur에는 하지 않는다. **예외: 설정의 파일 이름 규칙 칸**은 [저장] 때 + 포커스가 그 행 밖으로 나갈 때(blur)도 검증한다 — 값 ≠ 저장값 ∧ IME 조합 중 아님 ∧ 행 안 이동([저장]·[기본값으로])이 아님 ∧ 행 안 pointerdown 직후가 아님 ∧ [←]·Esc 등 보기 전환으로 생긴 blur가 아님. blur 오류는 같은 inline Notice·`aria-invalid`이고 포커스를 옮기지 않으며, 늦은 응답은 버린다(UI 개편 DC-76 76-4, ADR-0096) | NN/g forms(g-ime §6.4), brief §6.7-5, HIG Dynamically validate(rb-H-25) | `frontend`(타이핑 중 오류 없음, blur 경우 표 T76.2) |
 | 어디 | 오류를 일으킨 컨트롤 **바로 아래** 인라인(`Notice form=inline tone=danger`, `role="alert"`), 컨트롤에 `aria-invalid="true"` + `aria-describedby` | NN/g(원인 가까이), `A-FEAT-F5`(오류 위치 6종 → 하나) | `frontend`, `design-gallery`(axe) |
 | 입력 보존 | 오류 뒤 입력을 지우지 않는다. 다시 붙여넣기 쉽게 전체 선택(`select()`)하되 IME 조합이 끝난 뒤에만 | C6, `G-IME-R3` | `frontend`(조합 중 `select()` 미호출) |
 | 오류 테두리 | `aria-invalid`면 `--danger-ink` 1px. hover가 덮지 않는다. **forced에서는 굵기로 가른다**: 오류 2px CanvasText(테두리 2px + 안쪽 여백 −1px 보정, 안쪽 글자 자리 ±0.5px) · 보통 1px CanvasText · 꺼짐 1px GrayText. 그림자는 forced에서 none이라 쓰지 않고, outline으로 그리지 않는다(포커스 링과 겹친다 — 포커스된 오류 칸은 2px 테두리와 2px offset 링이 둘 다 보인다). 오류 글은 칸 아랫변에서 `--space-8` 안에서 시작한다(DC-18 ①, UI 개편 M4b) | `A-PRIM-T1`(hover가 invalid를 덮던 특이도 버그), README D21, DC-18(rb-A-64 forced 그림자 none) | `frontend`(hover + invalid → danger 테두리 유지), `design-gallery`, e2e-web `field-errors.spec.ts`(T18.5), 하네스 `state/same` |
 | 필수 표시 | 없다: 선택 칸이 섞인 양식이 없다. 꼭 채워야 하는 쿠키 두 칸은 `aria-required="true"`만(네이티브 `required`·라벨 `*` 없음). 선택 칸이 섞이는 양식이 생기면 라벨 `*`(DC-18 ②) | DC-18 | `frontend`(`required.test.ts` 정적 검사, T18.3) |
 | 입력칸 속성 | `type="text" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off"`. `type="url"` 금지 | `G-IME-R10` | `frontend`(TextField 속성 단언) |
 | Enter | 텍스트 입력의 Enter는 `<form>` 제출에 맡긴다. 입력칸에 직접 Enter keydown을 달지 않는다 | 같은 문서 R3·R5(IME 옛 순서) | `design-lint`(입력칸 `onkeydown`에서 `Enter` 분기 금지 grep) |
-| 설정 저장 | 즉시 저장. 쿠키와 파일 이름 규칙만 [저장](파일 이름 규칙은 입력 중 오류가 없고 [저장] 때 inline 오류) | K14, `app.md` §8.7·구현 중 변경 95 | `frontend` |
+| 설정 저장 | 즉시 저장. 쿠키와 파일 이름 규칙만 [저장](파일 이름 규칙은 입력 중 오류가 없고 [저장] 때·행 밖 blur 때 inline 오류) | K14, `app.md` §8.7·구현 중 변경 95, UI 개편 DC-76 | `frontend` |
 
 ### 6.2 폼 행(FieldRow)
 
@@ -517,7 +517,7 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 | 구간 편집 화면: I / O | 영상 보기 위치를 시작·끝으로 찍기 | 칸 밖 어디서나(영상·손잡이·뿌리·조작 줄과 머리의 모든 단추·반복 토글·범위 막대, 영상과 결합한 뒤). 수식 키가 있거나 입력칸 위(글자 입력)면 처리하지 않는다. 키를 누르고 있을 때(반복)는 거른다. `e.code`로 판정해 한글 자판에서도 동작한다 |
 | 구간 편집 화면: Space | 영상 보기 ↔ 일시정지 | 손잡이·시간 영역·범위 막대·뿌리에서(영상 위는 영상 컨트롤 몫, 단추·반복 토글은 자기를 누른다) |
 | 구간 편집 화면: ←/→ | 손잡이 위: 손잡이 이동(Shift ×10, ↑↓·PageUp/Down·Home/End 포함). 범위 막대 위: 보이는 범위 이동. 칸 위: 캐럿. 그 밖(단추·반복 토글·시간 영역·뿌리): 영상 보기 위치 ∓5초 | 영상 위는 네이티브. Alt·Ctrl·Meta 조합은 처리하지 않는다(창·OS 몫) |
-| 구간 편집 화면: Esc | 편집 화면을 닫는다(초안을 버린다, 확인 없음). 카드는 닫지 않는다 | 순서(첫 줄 `isImeKey`): 길게 누른 Esc는 거르기만 → 영상이 전체 화면이면 웹뷰 몫(전파만 막는다) → 화면 닫기. 포커스가 `body`에 떨어져도 Esc 사다리 맨 안쪽 처리기가 같은 규칙으로 받는다 |
+| 구간 편집 화면: Esc | 초안이 열 때와 같으면 편집 화면을 닫는다. 바뀌었으면 초안 버리기 확인(DC-48, 왼쪽 danger [적용하지 않고 닫기] · 오른쪽 채움 [계속 편집])을 띄운다. 카드는 닫지 않는다 | 순서(첫 줄 `isImeKey`): 길게 누른 Esc는 거르기만 → 영상이 전체 화면이면 웹뷰 몫(전파만 막는다) → 화면 닫기. 포커스가 `body`에 떨어져도 Esc 사다리 맨 안쪽 처리기가 같은 규칙으로 받는다 |
 | 구간 편집 화면: ⌘↩ / Ctrl+Enter | [구간 적용하기] | 성공·실패와 관계없이 `preventDefault` + `stopPropagation`(카드의 [받기]가 같은 키로 받지 않게). 열려 있는 동안 ⌘L·⌘,·붙여넣기·드롭·macOS 메뉴 "설정…"은 무시한다. `/help` 행 |
 | 구간 편집 화면의 시각 칸: ↑ / ↓ | 그 칸 시각을 1초 미루기 / 당기기. 미리보기가 붙어 있으면 영상도 그 시각으로(길게 누르면 뗄 때 한 번) | 수식 키·IME 조합 중에는 처리하지 않는다. 칸을 못 읽으면 값만 그대로(캐럿은 튀지 않는다). 칸 값 편집의 가속기라 규칙 1(모든 동작에 버튼)을 깨지 않는다(preview-ux2 PS4) |
 | Tab / Shift+Tab | 시각 순서대로. 양수 `tabindex` 금지 | `G-INTER-FC1` |
@@ -566,7 +566,7 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 
 ### 10.2 위치
 
-오류는 **그 오류를 일으킨 컨트롤 바로 아래**에 둔다. 설정 저장 실패만 어느 행의 실패인지 알 수 없으므로 배너 B2다.
+오류는 **그 오류를 일으킨 컨트롤 바로 아래**에 둔다. 설정 저장 실패도 조작한 행 아래다(DC-87). 설정 화면 밖에서 쓴 설정의 실패만 어느 행인지 보일 수 없으므로 배너 B2다.
 
 | 오류 | 자리 |
 |---|---|
@@ -575,7 +575,7 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 | 작업 실패 | 행 안(§10.3) |
 | 쿠키 저장 실패 | [저장] 버튼 아래 |
 | 이전 설정 가져오기 실패 | 그 섹션 아래 |
-| 설정 저장 실패 | 배너 B2 |
+| 설정 저장 실패 | 조작한 행 아래 인라인 Notice(DC-87), 설정 화면 밖이면 배너 B2 |
 | 로그인 실패·거부·끊김 | 로그인 패널 안(§13) |
 | 업데이트 실패 | 배너 B4 자리 |
 | 재확인 실패(본인 영상 다시 확인) | [다시 불러오기] 단추의 다음 형제 결과 자리(`role=status`, 처음부터 빈 채 있음). 연결 못 함 warning, 그 밖 danger |
@@ -893,7 +893,7 @@ Worker 쪽 확인 페이지(`loginWarning` + [계속], 확인 코드 없음)와 
 │  계정                                                                      │
 │  ┌────────────────────────────────────────────────────────────────────┐    │
 │  │ 채널이름                                  ([다시 연결]) [로그아웃…] │    │ 라벨 fg(채널 이름). [다시 연결]은 오프라인일 때만
-│  │ 허가받은 채널이에요 · 마지막 확인 오후 8:12                            │    │ account.scope·account.lastSeen caption muted
+│  │ 마지막 확인 오후 8:12                                                 │    │ account.lastSeen caption muted(오프라인이면 DC-04 ④ 문구)
 │  │────────────────────────────────────────────────────────────────────│    │
 │  │ 편집자                                          [초대 주소 만들기] │    │ editors.title · 상태 하나(editors.empty 등) · secondary sm
 │  │ 영상 받기를 맡긴 사람이 없어요.                                       │    │ editors.empty caption muted
@@ -929,11 +929,11 @@ Worker 쪽 확인 페이지(`loginWarning` + [계속], 확인 코드 없음)와 
 |---|---|---|
 | 섹션 순서 | 저장 위치 · 받기 · 알림(f4) · 보기 · 계정 · 이전 버전 · 정보(키 `settings.*`). f6·f7이 새 절을 만들면 받기와 알림 사이. 절마다 h2 하나 + 그 h2로 `aria-labelledby`된 그룹 하나, h2 없는 최상위 펼침 0. 한 페이지 한 칼럼 세로 스크롤 | UI 개편 DC-74, ADR-0091(옛 '고급' 접힌 절은 없앴다) |
 | 행 | §6.2 FieldRow. 최소 36. 라벨 fg, 도움말 caption muted, 컨트롤 오른쪽 | foundations §5.1 `--row-h` |
-| 즉시 저장 | 바꾸는 순간 저장. 저장 실패는 B2. 예외는 쿠키와 파일 이름 규칙 입력(입력칸 + [저장], 검증 오류는 칸 아래 inline) | K14 |
+| 즉시 저장 | 바꾸는 순간 저장. 저장 실패는 그 행 아래 인라인 Notice(DC-87). 예외는 쿠키와 파일 이름 규칙 입력(입력칸 + [저장], 검증 오류는 칸 아래 inline). 저장하지 않은 입력은 설정을 떠났다 돌아와도 남고(앱 실행 동안 메모리만), 저장값과 다르면 칸에 "저장 안 됨" 조각이 붙는다. 떠날 때 묻지 않는다(DC-48 ⑤~⑧) | K14 |
 | 네이버 로그인 정보 행 | 계정 절의 **마지막 행**인 펼침 행(`Disclosure variant="row"`, 네이티브 `details`) 하나. 앱이 잠기지 않은 모든 인증 상태(`disabled`·`signedIn`·오프라인)에서 정확히 하나이고 `signedIn`이 아니면 계정 절 = h2 + 이 행(로그아웃은 쿠키를 지우지 않는다). 머리 = 라벨 `dialog.legacy.item.cookies`("네이버 로그인 정보") + 그 아래 설명 자리의 저장 상태 글(`settings.cookie.saved`·`notSaved`, **여기 한 곳**, UI 개편 DC-79), 삼각형은 오른쪽 끝. 펼침 중첩은 2단까지(이 행 > [값을 찾는 방법]). 펼치면 행 안에 `settings.cookie.*`의 다섯 가지(이유 · 저장 위치 · 값의 힘 · 사칭 경고 · 끝내는 길) + `SecretField` 둘 + [저장](secondary) [값 지우기](secondary danger: 확인 없이 곧바로 지운다, ADR-0703) + 상태 글 + "도움말 보기: 값을 찾는 방법" 링크. 개발자 도구 단축키는 `{devtools}`(`platform.md` §20). 쿠키 입력은 사용자가 펼쳤을 때만 DOM에 있다. 오류의 [네이버 로그인 정보 넣기…]·[다시 넣기…]는 설정을 열고 이 절을 펼친 뒤 첫 SecretField에, [네이버 로그인 정보 켜기…](저장됨·꺼짐)는 사용 스위치에 포커스한다(스위치가 비활성이면 첫 SecretField). 사용 스위치 행은 패널 맨 위(머리 바로 아래)이고 상태 글이 없으며, 스위치는 머리의 저장 상태 글을 `aria-describedby`로 갖는다(값이 없어 꺼진 이유도 그 글이다. 이유와 스위치가 한 화면에 함께 보이도록 붙여 둔다). [저장]·[값 지우기]가 오류를 낼 때 앱은 머리부터 오류와 지금 포커스까지가 한 화면에 들어가면 머리를 화면 위(scroll-padding 존중)에 맞추고, 안 들어갈 때만 오류를 우선한다(이미 다 보이면 움직이지 않는다, `app.md` 구현 중 변경 195). 입력칸 둘은 FieldRow 내용 폭 전폭, 값 보기 단추는 칸 안 오른쪽 끝. 저장된 값이 없던 상태에서 처음 [저장]하면 사용 스위치도 켜진다(`app.md` 구현 중 변경 130) | `G-PRIVACY-R1`·`G-PRIVACY-R4`, `A-FEAT-D5`, `app.md` 구현 중 변경 130·194·195, ADR-0091 |
-| 계정 행 | 채널 이름(fg) / `account.scope`("허가받은 채널이에요") · `account.lastSeen`(caption muted) / [로그아웃…]. 오프라인이면 `account.offline`이고 [로그아웃…] 앞에 [다시 연결](secondary sm, 앱에서 다시 연결하는 유일한 자리. 툴바 계정 메뉴는 UI 개편 DC-03 ③④로 없앴다) | judgment §2.2-7(B의 C8 행), `worker.md` 11.7 |
-| 편집자·맡은 채널 행 | 편집자 머리 행(상태 하나 + [초대 주소 만들기] secondary sm) · 편집자마다 행([편집자 빼기] secondary sm) · 맡은 채널이 있을 때만 머리 행 + 채널마다 행([편집자 그만두기] secondary sm, ADR-0703). 실패는 그 행 안 inline danger | delegation.md §4·§5.6, app.md 구현 중 변경 81 |
-| 파일 이름 규칙 행 | 받기 그룹의 마지막 행. `SettingsRow`(라벨 `settings.fileNameTemplate` + 도움말 `settings.fileNameTemplate.help`) + 입력칸 + [저장](secondary sm, 저장된 값과 다를 때만 그린다) + [기본값으로](secondary sm, 입력이 기본 템플릿이 아닐 때만, ADR-0703). 칸 아래 caption muted `settings.fileNameTemplate.preview`(영상 예시 한 줄, 150ms 디바운스, 읽을 수 없으면 비운다. 타이핑 중 오류 없음). [저장] 때 새로 검증해 `Notice inline danger`(`role="alert"`) + `aria-invalid` + 포커스. Enter에 동작을 달지 않는다 | `filename-template.md` §5.1, `app.md` 구현 중 변경 95 |
+| 계정 행 | 채널 이름(fg, 첫 단 굵게) / 설명 한 줄 = `account.lastSeen`(caption muted) 또는 오프라인 문구(DC-04 ④). 늘 참인 허가 범위 조각은 두지 않는다(UI 개편 DC-78 ①) / [로그아웃…]. 오프라인이면 `account.offline`이고 [로그아웃…] 앞에 [다시 연결](secondary sm, 앱에서 다시 연결하는 유일한 자리. 툴바 계정 메뉴는 UI 개편 DC-03 ③④로 없앴다) | judgment §2.2-7(B의 C8 행), `worker.md` 11.7 |
+| 편집자·맡은 채널 행 | 편집자 머리 행(상태 하나 + [초대 주소 만들기] secondary sm) · 그 아래 묶인 목록(`role=list`, `aria-labelledby` = 머리 행 라벨, 편집자마다 `listitem` 행 [편집자 빼기] secondary sm, 0명이면 목록 없음) · 맡은 채널이 있을 때만 머리 행 + 같은 모양의 목록([편집자 그만두기] secondary sm, ADR-0703). 실패는 그 행 안 inline danger. **두 단 위계**(UI 개편 DC-78 ②): 첫 단 = 계정 행·편집자 머리·맡은 채널 머리·네이버 로그인 정보 펼침 행 머리(라벨 같은 왼쪽 x·크기, 굵기 `--weight-strong`, 클래스 `.row-head`), 둘째 단 = 목록 항목(`--weight-regular`). 위계는 굵기 + 목록 구조로 말하고 들여쓰지 않는다. 새 h3·카드·절은 없다(DC-74). 보낸 초대가 있고 화면에 주소가 없으면 머리 행 도움말이 `editors.pending` · `editors.pending.replaceNote`(앞 주소 무효 조건)이고 [초대 주소 만들기]가 그 도움말로 설명된다. 만든 직후 주소는 자르지 않은 감긴 글(읽기 전용 textbox, `overflow-wrap: anywhere`, 선택 가능)이고 도움말 둘째 줄 `editors.invite.once`(이 화면을 닫으면 다시 볼 수 없음)가 그 값의 설명이다. 목록을 처음 읽는 동안 [초대 주소 만들기]는 막힌다(DF-X16) | delegation.md §4·§5.6, app.md 구현 중 변경 81·201, ADR-0096 |
+| 파일 이름 규칙 행 | 받기 그룹의 마지막 행. `SettingsRow`(라벨 `settings.fileNameTemplate` + 도움말 `settings.fileNameTemplate.help`) + **입력칸 줄**(입력칸이 남는 폭 + 같은 줄 끝의 [저장](secondary sm, 저장된 값과 다를 때만 그린다)·[기본값으로](secondary sm, 입력이 기본 템플릿이 아닐 때만, ADR-0703). 폭이 모자라거나 좁은 레이아웃이면 단추 묶음이 다음 줄 시작선, components §2.17 `.field-line`). 행 안 순서 고정(UI 개편 DC-76 76-1): 입력칸 줄 → 예시 줄 caption muted `settings.fileNameTemplate.preview`(영상 예시 한 줄, 150ms 디바운스, 읽을 수 없으면 없음, aria-live 없음) → '저장 안 함' 자리(DC-48) → `Notice inline danger`(`role="alert"`, 형식 오류·저장 실패 모두 행의 마지막 자식). 타이핑 중 오류 없음. [저장] 때 새로 검증해 오류 + `aria-invalid` + 포커스, 행 밖 blur 때도 같은 오류(포커스 이동 없음, §6.1). 길이 초과 문장에 숫자·바이트 없음(76-5). Enter에 동작을 달지 않는다 | `filename-template.md` §5.1, `app.md` 구현 중 변경 95·201, ADR-0096 |
 | 알림 | 스위치 둘: 완료(`settings.notifyCompleted`)·문제(`settings.notifyProblems`, 실패 + 받기 멈춤). 기본 켬, 즉시 저장, 새 command 없음. 전체 끄기·주의 요청·영상 제목 토글 행은 없다. 도움말은 두 행이 함께 쓰는 한 줄(`settings.notifications.help`, 그룹 끝 caption muted 행)이고 두 스위치 모두 그 줄 하나를 `aria-describedby`로 갖는다(행마다 도움말을 두면 각자 자기 줄). Tab 순서 완료 → 문제. 끄는 것은 창이 앞에 없을 때의 OS 알림과 주의 요청(작업 표시줄·Dock)뿐이고 행 상태·앱 안 토스트는 그대로다 | UI 개편 f4 DC-F4.3·F4.4·F4.6·F4.10, ADR-0402 |
 | 보기 | 글자 크기(RadioGroup 기본/크게/아주 크게, `data-text-scale`), Linux만 모양 RadioGroup. macOS·Windows에는 모양 행이 없다 | README D7·D28, §6.3 |
 | 정보 7요소 | 앱 이름 · 버전 · [정보 복사] · 비공식 고지(`NOTICE_UNOFFICIAL`) · 처리방침 · 오픈소스 라이선스(행 값은 사용하는 고지마다 `이름 버전 (라이선스)`를 ` · `로 잇는다: Lucide, PV-6L부터 hls.js) · 저작권 줄(`copyright`). [업데이트 확인]·[문제 보고용 정보 복사] secondary sm + 상태 줄. 링크 줄(ADR-0050): `features.auth` 속성이 참일 때 [개인정보 처리방침]·[오픈소스 라이선스](웹 링크, Worker `/privacy`·`/licenses`) + 늘 [설정 폴더 열기]·[로그 폴더 열기](폴더 링크). `/licenses`는 라이선스 행의 항목 전부를 전문과 함께 싣는다(worker 시험 `licenses-parity`, DC-80). 머리 행 바로 아래·링크 줄 앞에 [복사할 내용] `Disclosure inline`(`about.preview.title`, 기본 접힘, 열림 상태 저장 없음): 펼치면 caption(`about.preview.caption`) → `ReportBlock`(components §2.35, 글 = [문제 보고용 정보 복사]가 복사할 빌더 출력, 펼침에 command 0). Tab 순서 [복사] → 펼침 요약 → 링크 줄, 블록은 Tab을 받지 않는다(AF-07) | brief §6.14-4, README D34·D57, ADR-0050, app.md 구현 중 변경 168 |

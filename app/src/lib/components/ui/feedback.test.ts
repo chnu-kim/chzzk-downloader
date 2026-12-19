@@ -314,8 +314,8 @@ describe('Dialog', () => {
   });
 
   // T67.3(T14.7과 같은 원천): 대화상자 안 danger 실행 단추는 넷 — D2 [취소하고 지우기]·D7 [덮어쓰고 받기]·편집자 그만두기(DC-54)·
-  // 편집기 초안 버리기(DC-48, 아직 없는 화면). 나머지(D1 세 분기·D4·D5·D8·D10) 실행은 neutral. 빨간 실행 단추의 본문은 비가역 문장 키
-  it('정적: 대화상자의 danger 실행 단추 집합 = 넷(초안 버리기는 아직 없음), 그 밖 실행 단추는 neutral', () => {
+  // 편집기 초안 버리기(DC-48, M19b, T48.10). 나머지(D1 세 분기·D4·D5·D8·D10) 실행은 neutral. 빨간 실행 단추의 본문은 비가역 문장 키
+  it('정적: 대화상자의 danger 실행 단추 집합 = 넷(D2·D7·편집자 그만두기·초안 버리기), 그 밖 실행 단추는 neutral', () => {
     const files: string[] = [];
     const walk = (dir: string) => {
       for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -334,7 +334,7 @@ describe('Dialog', () => {
         if (sec && /tone: 'danger'/.test(sec[1])) danger.push(/label: t\('([^']+)'/.exec(sec[1])?.[1] ?? '?');
       }
     }
-    expect(danger.sort()).toEqual(['delegated.leave', 'dialog.cancel.confirm', 'dialog.overwrite.confirm'].sort());
+    expect(danger.sort()).toEqual(['delegated.leave', 'dialog.cancel.confirm', 'dialog.overwrite.confirm', 'rangeEditor.discard.confirm'].sort());
     const read = (rel: string) => readFileSync(join(SRC, rel), 'utf8');
     for (const rel of ['lib/components/app/CloseGuard.svelte', 'lib/components/app/LogoutDialog.svelte', 'lib/components/app/UpdateDialog.svelte']) {
       expect(read(rel)).not.toMatch(/tone: 'danger'/);

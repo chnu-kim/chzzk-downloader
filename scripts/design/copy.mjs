@@ -901,6 +901,10 @@ function literalViolations(deck, lit, ctx) {
     if (key.startsWith('auth.dailyLimit.') && !key.endsWith('.editorHint') && /받|다운로드/.test(val)) {
       out.push({ rule: 'DC12', file: deck.rel, line: lit.line, text: key, msg: `DC12 ${key}는 하루 자동 허가 수를 말한다(다운로드로 읽히는 '받'·'다운로드' 금지, C-84-1)` });
     }
+    // UI 개편 DC-76 76-5(C-76-1, DF-X09): 파일 이름 규칙 길이 초과 문장은 줄이라는 동작만 말한다. 사용자가 셀 수 없는 바이트 수·상한 자리를 넣지 않는다
+    if (key === 'settings.fileNameTemplate.error.tooLong' && /\d|바이트|\{max\}/.test(val)) {
+      out.push({ rule: 'DC12', file: deck.rel, line: lit.line, text: key, msg: `DC12 ${key}에 숫자·'바이트'·{max}를 넣지 않는다(DC-76 76-5)` });
+    }
     // DC-84 C-84-6: 다른 길로 로그인하는 대상은 단추 [다른 계정으로 로그인]과 같은 명사 '계정'이다('다른 채널로 로그인' 금지)
     if (key.startsWith('auth.') && /다른 채널로 로그인/.test(val)) {
       out.push({ rule: 'DC12', file: deck.rel, line: lit.line, text: key, msg: `DC12 ${key}: 로그인 대상은 '다른 계정'이다(단추 auth.otherAccount와 같은 명사, C-84-6)` });

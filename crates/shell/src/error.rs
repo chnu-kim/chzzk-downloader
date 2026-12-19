@@ -313,6 +313,25 @@ impl AppError {
     pub fn internal(message: impl Into<String>) -> Self {
         Self::shell(ErrorCode::Internal, message, None)
     }
+
+    /// 설정 파일(`settings.json`)을 쓰다 난 오류(UI 개편 DC-87 87-1, app.md 구현 중 변경 202).
+    ///
+    /// 파일 쓰기 실패(Io·DiskFull·FileTooLarge·FileLocked)만 `Settings` 코드로 올리고 경로는 설정 파일 경로로 둔다:
+    /// 화면이 '설정을 저장하지 못했어요'와 [설정 폴더 열기]로 알린다. 그 밖의 오류(직렬화 실패는 이미 `Settings`)는
+    /// 그대로 옮긴다. 메시지는 코어 오류 그대로다(경로만 담고 비밀값은 없다).
+    pub fn settings_write(e: &Error, settings_path: &Path) -> Self {
+        match e {
+            Error::Io { .. }
+            | Error::DiskFull { .. }
+            | Error::FileTooLarge { .. }
+            | Error::FileLocked { .. } => Self::shell(
+                ErrorCode::Settings,
+                e.to_string(),
+                path_payload(settings_path),
+            ),
+            _ => e.into(),
+        }
+    }
 }
 
 impl From<Error> for AppError {

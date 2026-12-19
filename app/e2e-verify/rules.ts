@@ -1,7 +1,7 @@
 // 점검 대상 목록과 허용 목록. 허용은 가장 좁게(점검·종류·선택자 정규식, 필요하면 장면·조건까지) 쓰고 근거를 단다.
 // 허용에 걸린 발견도 결과 JSON에 `allowed`와 함께 남는다(실패로 세지 않을 뿐).
 import type { CheckId, Finding } from './page-checks';
-import { tRegex } from '../e2e/copy';
+import { t, tRegex } from '../e2e/copy';
 
 /**
  * 한 줄이어야 하는 요소. 근거:
@@ -85,7 +85,7 @@ export const ALLOW: Allow[] = [
   {
     check: 'one-line',
     kind: 'wrap',
-    selector: /div\.(?:[\w-]+\.)*(?:row-control|fit-row)(?:\.[\w-]+)*(:nth-of-type\(\d+\))? > button\.btn/,
+    selector: /div\.(?:[\w-]+\.)*(?:row-control|fit-row|field-line-actions)(?:\.[\w-]+)*(:nth-of-type\(\d+\))? > button\.btn/,
     reason: '설정 행 조작 칸(.row-control)과 로그인 화면 단추 줄(.fit-row)의 단추도 위 버튼 줄과 같은 규칙이다(ui.css .row-control > .btn·.fit-row > .btn white-space: normal). 감지 않으면 테두리가 카드 밖으로 나갔다(M2 리뷰 D3, app.md 구현 중 변경 150 ⑮). 표본: [문제 보고용 정보 복사]·[다른 계정으로 로그인]·[브라우저 다시 열기] 아주 크게 320×231',
   },
   {
@@ -128,3 +128,16 @@ export const EMPTY_B_SCENES = ['card-watch-idle', 'card-worst', 'home-loading'];
 
 /** 네이버 로그인 정보 펼침 행을 펼친 장면: 쿠키 행 탐침(UI 개편 DC-79 T79.1, pixel-checks.ts cookieProbe)을 돈다 */
 export const COOKIE_PROBE_SCENES = ['x-settings-cookie-saved-off', 'x-settings-cookie-both-required', 'settings-advanced'];
+
+/**
+ * layout/load-shift 명시 예외(UI 개편 DC-76 76-2, T76.8): 단추 묶음이 다음 줄로 감기는 좁은 레이아웃(폭 320·아주 크게)에서
+ * 기본값이 아닌 파일 이름 규칙을 불러오면 [기본값으로]가 생겨 그 행이 한 줄 늘어난다. 불러오는 동안은 기본값인지 몰라 자리 표시가
+ * 단추 줄을 미리 잡을 수 없다(DC-24-2 Skeleton = 전폭 입력 + 예시 줄 그대로). 그 행의 높이 차와 그만큼 아래 행이 밀린 것만 세지 않는다
+ */
+export const LOAD_SHIFT_EXEMPT: { key: string; cond: RegExp; reason: string }[] = [
+  { key: t('settings.fileNameTemplate'), cond: /^(w320-|text-xlarge)/, reason: 'DC-76 76-2: 좁은 레이아웃에서 불러온 규칙이 기본값이 아니면 단추 묶음 한 줄이 늘어난다' },
+  // M19a 리뷰 D1 장면(x-settings-editors-loading): 편집자 머리 행 도움말은 목록 결과(없음·있음·보낸 초대·상한)로 정해져 불러오는 동안
+  // 글을 알 수 없다(DC-24-2의 '도움말은 진짜 글자'가 닿지 않는 자리, Skeleton 한 줄). 폭 320에서는 그 글이 두 줄 이상으로 감겨 한 줄 늘어난다.
+  // 넓은 폭·글자 크게는 한 줄이라 예외가 아니다(막대 높이는 도움말 한 줄과 같다: design/ui.css .row-help > .skeleton-line)
+  { key: t('editors.title'), cond: /^(w320-|text-xlarge-w320)/, reason: 'M19a 리뷰 D1: 좁은 폭에서 목록 결과로 정해지는 편집자 도움말이 감겨 한 줄 늘어난다' },
+];

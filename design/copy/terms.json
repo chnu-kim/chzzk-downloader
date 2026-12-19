@@ -1165,6 +1165,11 @@
       "reason": "확인 페이지(D54)의 제목이 앱 dialog.*.title과 같은 위치다(content.md §15.3)"
     },
     {
+      "key": "rangeEditor.discard.title",
+      "word": "?",
+      "reason": "편집기 초안 버리기 확인(alertdialog)의 제목이다. 확인 대화상자 제목이라 dialog.*.title과 같은 위치이고 키는 copy-table C-48-1이 rangeEditor.*로 정했다(DC-48, ADR-0097)"
+    },
+    {
       "key": "invite.confirm.title",
       "word": "?",
       "reason": "초대 확인 페이지의 제목이 앱 dialog.*.title과 같은 위치다(확인 한 번, delegation.md §5.2 (나), content.md §15.3)"

@@ -1,5 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
+import { keepSepWithPrev } from '../../format/display';
 import userEvent from '@testing-library/user-event';
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppError, EditorDto, EditorsDto } from '../../bindings';
 import { signedInAs } from '../../../test/jobFixtures';
@@ -89,7 +91,10 @@ describe('편집자 머리 행', () => {
   it('EV2 기다리는 초대가 있으면 기한을 말한다', async () => {
     const until = Math.floor(Date.now() / 1000) + 5 * 86400;
     await show(list({ pendingInviteUntil: until }));
-    expect(screen.getByText(t('editors.pending', { date: dayText(until, Date.now()) }))).toBeInTheDocument();
+    // 주소가 화면에 없으면 '새로 만들면 앞 주소는 쓸 수 없게 됨' 조각을 함께 말한다(DC-78 ③ (가), T78.4)
+    const help = t('editors.pending', { date: dayText(until, Date.now()) });
+    // 보이는 글은 가운뎃점 앞 공백이 줄바꿈 없는 공백이다(keepSepWithPrev, 하네스 layout/sep-line-start)
+    expect(makeButton()).toHaveAccessibleDescription(keepSepWithPrev(`${help} · ${t('editors.pending.replaceNote')}`));
   });
 
   it('EV3 편집자 행: 이름은 <bdi> 안, 도움말은 부터/기다리는 중, 버튼 이름에 편집자 이름', async () => {
@@ -147,10 +152,10 @@ describe('초대 주소', () => {
     const user = userEvent.setup();
     const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
     await user.click(makeButton());
-    const field = await screen.findByLabelText(t('editors.invite.label'));
-    expect(field).toHaveValue(url);
-    expect(field).toHaveAttribute('readonly');
-    expect(field).toHaveAccessibleDescription(t('editors.invite.help', { days: 7 }));
+    const field = await screen.findByRole('textbox', { name: t('editors.invite.label') });
+    expect(field).toHaveTextContent(url);
+    expect(field).toHaveAttribute('aria-readonly', 'true');
+    expect(field).toHaveAccessibleDescription(`${t('editors.invite.help', { days: 7 })} ${t('editors.invite.once')}`);
     // 두 라벨을 같은 칸에 겹쳐 폭을 지키고, 보이지 않는 쪽은 .off(visibility: hidden)다
     const label = (key: 'action.copyUrl' | 'action.copied') => screen.getByText(t(key));
     expect(label('action.copied')).toHaveClass('off');
@@ -303,7 +308,7 @@ describe('화면 수명·포커스(EV12~EV15, 리뷰 반영)', () => {
     await waitFor(() => expect(label('action.copied')).not.toHaveClass('off'));
     vi.mocked(api.editorsInvite).mockResolvedValueOnce({ url: 'https://w.example.invalid/invite/cdi_two', expiresAt: exp });
     await user.click(makeButton());
-    await waitFor(() => expect(screen.getByLabelText(t('editors.invite.label'))).toHaveValue('https://w.example.invalid/invite/cdi_two'));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: t('editors.invite.label') })).toHaveTextContent('https://w.example.invalid/invite/cdi_two'));
     expect(label('action.copied')).toHaveClass('off');
     expect(label('action.copyUrl')).not.toHaveClass('off');
   });
@@ -322,7 +327,7 @@ describe('화면 수명·포커스(EV12~EV15, 리뷰 반영)', () => {
     await screen.findByLabelText(t('editors.invite.label'));
     await user.click(screen.getByText(t('action.copyUrl')));
     await user.click(makeButton());
-    await waitFor(() => expect(screen.getByLabelText(t('editors.invite.label'))).toHaveValue('https://w.example.invalid/invite/cdi_two'));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: t('editors.invite.label') })).toHaveTextContent('https://w.example.invalid/invite/cdi_two'));
     h.resolve();
     await tickAll();
     expect(say).not.toHaveBeenCalledWith(t('action.copied'));
@@ -494,5 +499,110 @@ describe('계정 행 [다시 연결]·계정 절 포커스(DC-03 ②④)', () =>
     expect(ui.focusAccount).toBe(false);
     expect(h2).toHaveAttribute('tabindex', '-1');
     expect(screen.getByRole('button', { name: t('account.logout') })).not.toHaveFocus();
+  });
+});
+
+// ── UI 개편 DC-78(계정·편집자 절) · DF-X16 ──
+describe('계정 절 위계·목록·초대 주소(DC-78)', () => {
+  // vitest는 CSS를 싣지 않아(계산 굵기 0) 원천 글을 읽는다. 실제 계산 굵기는 하네스 settings/tier 탐침이 본다(T78.9)
+  const uiCss = readFileSync('src/styles/ui.css', 'utf8');
+  const tokensCss = readFileSync('src/styles/tokens.css', 'utf8');
+  const listsOf = () => [...document.querySelectorAll<HTMLElement>('[role="list"]')];
+  const labelOf = (list: HTMLElement) => document.getElementById(list.getAttribute('aria-labelledby') ?? '')?.textContent?.trim();
+
+  it('T78.1 계정 행 설명에 허가 범위 조각 없음 · stateText 1, deck에서 account.scope 키를 지웠다', async () => {
+    const ko = Object.values(import.meta.glob('/src/lib/copy/ko.ts', { query: '?raw', import: 'default', eager: true }) as Record<string, string>)[0];
+    expect(ko).not.toContain("'account.scope'");
+    signIn({ verifiedAt: Math.floor(Date.now() / 1000) - 60 });
+    await show();
+    const row = document.getElementById('l-account')!.closest('.row')!;
+    expect(row.querySelectorAll('.row-help')).toHaveLength(1);
+    expect(row.textContent).not.toContain('허가받은');
+  });
+
+  it('T78.2 첫 단 = 계정 행·편집자 머리·맡은 채널 머리(.row-head)와 쿠키 펼침 행 머리, 둘째 단(listitem)은 머리 모양이 아니다. 첫 단 굵기 600 ≠ 둘째 단 400', async () => {
+    signIn({ delegatedChannels: [{ channelId: C, channelName: '맡긴 채널' }] });
+    await show(list({ editors: [ed(B, '편집자 하나')], delegatedChannels: [{ channelId: C, channelName: '맡긴 채널', since: SINCE }] }));
+    const heads = [...document.querySelectorAll('.row-head > .row-main > .row-label')].map((e) => e.textContent?.trim());
+    expect(heads).toEqual([auth.status!.channelName, t('editors.title'), t('delegated.title')]);
+    // 쿠키 펼침 행 머리는 그룹 바로 아래 펼침 행의 summary 라벨(첫 단, 같은 규칙으로 굵게)
+    const cookie = document.querySelector('.disclosure-row > summary > .row-main > .row-label');
+    expect(cookie).toHaveTextContent(t('dialog.legacy.item.cookies'));
+    for (const li of document.querySelectorAll('[role="listitem"]')) expect(li).not.toHaveClass('row-head');
+    // 굵기는 ui.css 한 규칙: 첫 단 두 선택자 → --weight-strong(600), 둘째 단은 .row-label 기본(400)
+    const rule = /\.row-head > \.row-main > \.row-label,\s*\.surface-group > \.disclosure-row > summary > \.row-main > \.row-label \{\s*font-weight: var\(--weight-strong\);/;
+    expect(uiCss).toMatch(rule);
+    expect(tokensCss).toMatch(/--weight-strong: 600;/);
+    expect(tokensCss).toMatch(/--weight-regular: 400;/);
+  });
+
+  it('T78.3 편집자 n명 → 머리 라벨로 이름 붙은 list 1 안 listitem n, 0명 → list 0. 맡은 채널도 같음', async () => {
+    signIn({ delegatedChannels: [{ channelId: C, channelName: '맡긴 채널' }] });
+    await show(list({ editors: [ed(B, '편집자 하나'), ed(D, '편집자 둘', 'pending')], delegatedChannels: [{ channelId: C, channelName: '맡긴 채널', since: SINCE }] }));
+    const lists = listsOf();
+    expect(lists.map(labelOf)).toEqual([t('editors.title'), t('delegated.title')]);
+    expect(within(lists[0]).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(lists[1]).getAllByRole('listitem')).toHaveLength(1);
+    // 라벨 id는 머리 행 라벨 자신
+    expect(document.getElementById(lists[0].getAttribute('aria-labelledby')!)).toHaveClass('row-label');
+  });
+
+  it('T78.3 0명이면 목록이 없다', async () => {
+    await show(list());
+    expect(listsOf()).toHaveLength(0);
+    expect(screen.queryAllByRole('listitem')).toHaveLength(0);
+  });
+
+  it('T78.4 보낸 초대가 있고 주소가 화면에 없으면 머리 행 도움말에 무효 조건 조각 1회, [초대 주소 만들기]가 그 도움말로 설명된다', async () => {
+    const until = Math.floor(Date.now() / 1000) + 5 * 86400;
+    await show(list({ pendingInviteUntil: until }));
+    const note = t('editors.pending.replaceNote');
+    const descIds = makeButton().getAttribute('aria-describedby')!.split(' ');
+    const desc = descIds.map((id) => document.getElementById(id)!.textContent).join(' ');
+    expect(desc.split(note)).toHaveLength(2);
+    expect(document.body.textContent!.split(note)).toHaveLength(2);
+  });
+
+  it('T78.5·T78.6 주소가 보이면 무효 조각 0, 다시 볼 수 없음 조각 1회(주소 값의 설명), 값은 자르지 않은 감긴 글 전체', async () => {
+    const until = Math.floor(Date.now() / 1000) + 7 * 86400;
+    await show(list({ pendingInviteUntil: until - 86400 }));
+    const url = 'https://w.example.invalid/invite/cdi_' + 'x'.repeat(120);
+    vi.mocked(api.editorsInvite).mockResolvedValue({ url, expiresAt: until });
+    await userEvent.setup().click(makeButton());
+    const value = await screen.findByRole('textbox', { name: t('editors.invite.label') });
+    expect(document.body.textContent).not.toContain(t('editors.pending.replaceNote'));
+    const once = t('editors.invite.once');
+    expect(document.body.textContent!.split(once)).toHaveLength(2);
+    const ids = value.getAttribute('aria-describedby')!.split(' ');
+    expect(ids.some((id) => document.getElementById(id)!.textContent === once)).toBe(true);
+    // 보이는 글자 = 주소 전체, 고를 수 있고 읽기 전용, 입력 요소가 아니라 감긴 글(한 줄 칸에서 잘리던 DF-59)
+    expect(value.textContent).toBe(url);
+    expect(value).toHaveClass('selectable');
+    expect(value).toHaveAttribute('aria-readonly', 'true');
+    expect(value.tagName).not.toBe('INPUT');
+    expect(screen.getByRole('button', { name: t('action.copyUrl') })).toBeInTheDocument();
+  });
+
+  it('DF-X16 목록을 처음 읽는 동안 [초대 주소 만들기]는 막혀 눌러도 만들지 않는다. 만드는 중 두 번 눌러도 호출 1회', async () => {
+    let answer: (d: EditorsDto) => void = () => {};
+    vi.mocked(api.editorsList).mockImplementation(() => new Promise((res) => (answer = res)));
+    render(AccountSection);
+    const user = userEvent.setup();
+    // 불러오는 중은 이유 문장 없는 막힘이 아니라 바쁨이다(DC-13 ① 예외, M19a 리뷰 D1): aria-busy가 있고,
+    // aria-disabled만 홀로 있지 않으며, 막힘 이유를 찾을 aria-describedby도 빈 도움말을 가리키지 않는다
+    expect(makeButton()).toHaveAttribute('aria-busy', 'true');
+    expect(makeButton().getAttribute('aria-describedby') ?? '').toBe('');
+    await user.click(makeButton());
+    expect(api.editorsInvite).not.toHaveBeenCalled();
+    answer(list());
+    await waitFor(() => expect(makeButton()).not.toHaveAttribute('aria-busy'));
+    expect(makeButton()).not.toHaveAttribute('aria-disabled');
+    let made: (v: { url: string; expiresAt: number }) => void = () => {};
+    vi.mocked(api.editorsInvite).mockImplementation(() => new Promise((res) => (made = res)));
+    await user.click(makeButton());
+    await user.click(makeButton());
+    expect(api.editorsInvite).toHaveBeenCalledTimes(1);
+    made({ url: 'https://w.example.invalid/invite/cdi_one', expiresAt: Math.floor(Date.now() / 1000) + 7 * 86400 });
+    await screen.findByRole('textbox', { name: t('editors.invite.label') });
   });
 });

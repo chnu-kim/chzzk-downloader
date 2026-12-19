@@ -78,6 +78,11 @@ button {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
+/* 포커스·scrollIntoView가 컨트롤을 스크롤 영역 끝에 맞출 때 상자 밖 링(위 outline-offset + 굵기)까지 보이게 그만큼 여유를 둔다.
+   상자만 맞추면 링 한 변이 스크롤 영역 끝(고정 머리 줄 밑)에 잘린다(M19b 리뷰 R1, WCAG 2.4.11). 링을 그릴 수 있는 요소만 */
+:where(a[href], button, input, select, textarea, summary, [tabindex]) {
+  scroll-margin-block: var(--space-4);
+}
 /* 고대비: 링 색은 시스템 색 Highlight로 못박는다(DC-11 ②, AD-30). 굵기 2px·간격 2px는 위 규칙 그대로라 채운 면(Highlight)과 떨어진다 */
 @media (forced-colors: active) {
   :focus-visible,

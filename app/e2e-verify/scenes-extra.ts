@@ -6,7 +6,7 @@
 // ui/ 컴포넌트를 상태 매트릭스로 그린 것이라(Gallery.svelte 머리 주석) 컴포넌트 상태 구별·비텍스트 대비를 한 화면에서 모두 잴 수 있다.
 // 갤러리 고유 배치(g-*, 섹션 제목·견본 틀)는 앱 화면이 아니므로 rules.ts 허용 목록에서 갤러리 장면만 좁게 거른다.
 import type { Locator, Page } from '@playwright/test';
-import type { AppError, AuthStatusDto, ErrorCode, JobDto, Os, ResolvedDto, UpdateInfoDto } from '../src/lib/bindings';
+import type { AppError, AuthStatusDto, EditorsDto, ErrorCode, JobDto, Os, ResolvedDto, UpdateInfoDto } from '../src/lib/bindings';
 import { liveResolved, resolved, vodResolved } from '../src/test/fixtures';
 import { job, liveProg, MY_CHANNEL_ID, OTHER_CHANNEL_ID, prog, SAME_PREFIX_TITLES } from '../src/test/jobFixtures';
 import { CHECK_DEBOUNCE_MS, t } from '../e2e/copy';
@@ -111,6 +111,42 @@ async function selectRadioLikeKeyboard(app: App, name: string) {
   const radio = app.page.locator('.video-card').getByRole('radio', { name });
   await focusLikeKeyboard(radio);
   await app.page.keyboard.press('Space');
+}
+
+/** 파일 이름 규칙 칸에 키보드처럼 포커스를 주고 값을 바꾼다(UI 개편 M19a) */
+async function typeTemplate(app: App, value: string) {
+  const field = app.page.getByRole('textbox', { name: t('settings.fileNameTemplate') });
+  await focusLikeKeyboard(field);
+  await field.fill(value);
+}
+/** 파일 이름 규칙 [저장]을 키보드로 누른다(입력칸 → Tab → Enter: Playwright click 스크롤이 scroll-padding을 무시하지 않게) */
+async function saveTemplate(app: App) {
+  const save = app.page.locator('[data-template-row]').getByRole('button', { name: t('common.save'), exact: true });
+  await save.waitFor();
+  await focusLikeKeyboard(save);
+  await app.page.keyboard.press('Enter');
+}
+// 가짜 채널 ID(32자리 hex 리터럴은 공개 누출 검사 hex-id에 걸려 실행 때 만든다)
+const DELEGATED_ID = '0'.repeat(30) + 'd1';
+/** 계정 절 편집자 장면(UI 개편 M19a T78.8): 편집자 목록 상태를 바꿔 계정 단추로 계정 절에 들어간다 */
+function editorsScene(
+  slug: string,
+  id: string,
+  editors: (now: number) => Partial<EditorsDto>,
+  ready: (p: Page) => Locator,
+  auth: AuthStatusDto = SIGNED_IN,
+): VScene {
+  return {
+    id,
+    slug,
+    ref: 'DC-78',
+    scenario: (_e, now) => ({ auth, editors: { editors: [], delegatedChannels: [], pendingInviteUntil: null, editorsMax: 10, delegationsMax: 20, ...editors(now) } }),
+    drive: async (app) => {
+      await app.page.locator('header [data-account-button]').click();
+      await app.page.getByRole('heading', { name: t('settings.account'), level: 2 }).waitFor();
+    },
+    ready,
+  };
 }
 
 /** 카드 불러오기 장면(1단계 cardScene과 같은 강제) */
@@ -387,6 +423,189 @@ export const EXTRA_SCENES: VScene[] = [
     ready: (p) => p.locator('.skeleton-select'),
     release: ['get_settings'],
     neverRows: [t('settings.theme')],
+  },
+  // ── UI 개편 M19a(DC-76 T76.6·T76.7·T76.8): 파일 이름 규칙 행 — 고친 값([저장]·[기본값으로] 같은 줄 끝)·형식 오류·저장 실패(DC-87과 함께 쓰는 장면)·
+  //    기본값이 아닌 규칙을 불러오는 중(좁은 레이아웃에서 늘어나는 한 줄은 rules.ts LOAD_SHIFT_EXEMPT) ──
+  {
+    id: '설정 파일 이름 규칙(고친 값: [저장]·[기본값으로]·예시)',
+    slug: 'settings-template-edited',
+    ref: 'DC-76',
+    scenario: () => ({}),
+    drive: async (app) => {
+      await openSettings(app);
+      await typeTemplate(app, '{date}_{channel}_{title}');
+    },
+    ready: (p) => p.locator('[data-template-row] .preview', { hasText: '_' }),
+  },
+  {
+    id: '설정 파일 이름 규칙(형식 오류)',
+    slug: 'settings-template-error',
+    ref: 'DC-76',
+    scenario: () => ({}),
+    drive: async (app) => {
+      await openSettings(app);
+      await typeTemplate(app, '{foo}');
+      await saveTemplate(app);
+    },
+    ready: (p) => p.locator('[data-template-row] [role="alert"]'),
+  },
+  {
+    id: '설정 파일 이름 규칙(저장 실패)',
+    slug: 'settings-template-save-failed',
+    ref: 'DC-76·DC-87',
+    scenario: () => ({}),
+    drive: async (app) => {
+      await openSettings(app);
+      // 설정 파일을 못 쓴 실패(셸이 settings 코드로 올림, DC-87 87-1). M19a는 io로 대신 찍었다(carryover)
+      await app.ctl((c, e) => c.failNext('update_settings', e), appError('settings', { payload: { type: 'path', path: '/합성/설정/settings.json' } }));
+      await typeTemplate(app, '{date}_{channel}_{title}');
+      await app.page.locator('[data-template-row] .preview', { hasText: '_' }).waitFor();
+      await saveTemplate(app);
+    },
+    ready: (p) => p.locator('[data-template-row] [role="alert"]'),
+  },
+  // ── UI 개편 M19b(DC-87 T87.12): 설정 화면 컨트롤의 저장 실패 = 그 행 아래 Notice 하나. 쿠키 자동 켜기 실패는 쿠키 사용 스위치 아래 ──
+  {
+    id: '설정 저장 실패(스위치)',
+    slug: 'settings-save-failed-switch',
+    ref: 'DC-87',
+    scenario: () => ({}),
+    drive: async (app) => {
+      await openSettings(app);
+      await app.ctl((c, e) => c.failNext('update_settings', e), appError('settings', { payload: { type: 'path', path: '/합성/설정/settings.json' } }));
+      // 받기 그룹 마지막 스위치(메타데이터 넣기)를 키보드처럼
+      const sw = app.page.getByRole('switch', { name: t('settings.embedMetadata') });
+      await focusLikeKeyboard(sw);
+      await app.page.keyboard.press('Space');
+    },
+    ready: (p) => p.locator('[data-save-row="embedMetadata"] + .save-failed [role="alert"]'),
+  },
+  {
+    id: '설정 네이버 로그인 정보(자동 켜기 실패)',
+    slug: 'settings-cookie-autoenable-failed',
+    ref: 'DC-87',
+    scenario: () => ({}),
+    drive: async (app) => {
+      await openSettings(app);
+      await app.page.locator('summary', { hasText: t('dialog.legacy.item.cookies') }).click();
+      await app.page.getByLabel('NID_AUT', { exact: true }).fill('합성값');
+      await app.page.getByLabel('NID_SES', { exact: true }).fill('합성값');
+      await app.ctl((c, e) => c.failNext('set_naver_cookies', e), appError('settings'));
+      await app.page.getByRole('button', { name: t('common.save'), exact: true }).last().click();
+    },
+    ready: (p) => p.locator('[data-save-row="useNaverCookies"] + .save-failed [role="alert"]'),
+  },
+  // ── UI 개편 M19b 리뷰(D1·D3·D4·D5): 라디오 행 저장 실패, 쿠키 [저장]의 자격 증명 쓰기 실패(저장 안 됨 줄 + [저장] 아래 Notice),
+  //    쿠키 사용 스위치의 자격 증명 읽기 실패(스위치 행 아래) ──
+  {
+    id: '설정 저장 실패(글자 크기 라디오)',
+    slug: 'settings-save-failed-radio',
+    ref: 'DC-87',
+    scenario: () => ({}),
+    drive: async (app) => {
+      await openSettings(app);
+      await app.ctl((c, e) => c.failNext('update_settings', e), appError('settings', { payload: { type: 'path', path: '/합성/설정/settings.json' } }));
+      // 저장값(선택된 라디오)에서 화살표로 다른 값을 고른다: 실패하면 포커스는 저장값 라디오로 돌아온다(87-2)
+      const row = app.page.locator('[data-save-row="textScale"]');
+      await focusLikeKeyboard(row.getByRole('radio', { checked: true }));
+      await app.page.keyboard.press('ArrowLeft');
+    },
+    ready: (p) => p.locator('[data-save-row="textScale"] + .save-failed [role="alert"]'),
+  },
+  {
+    id: '설정 네이버 로그인 정보(자격 증명 쓰기 실패)',
+    slug: 'settings-cookie-write-failed',
+    ref: 'DC-87·DC-48',
+    scenario: () => ({}),
+    drive: async (app) => {
+      await openSettings(app);
+      await app.page.locator('summary', { hasText: t('dialog.legacy.item.cookies') }).click();
+      await app.page.getByLabel('NID_AUT', { exact: true }).fill('합성값');
+      await app.page.getByLabel('NID_SES', { exact: true }).fill('합성값');
+      await app.ctl((c, e) => c.failNext('set_naver_cookies', e), appError('io', { payload: { type: 'path', path: '/합성/설정/credentials.json' } }));
+      const save = app.page.getByRole('button', { name: t('common.save'), exact: true }).last();
+      await focusLikeKeyboard(save);
+      await app.page.keyboard.press('Enter');
+    },
+    ready: (p) => p.getByRole('alert').filter({ hasText: '네이버 로그인 정보를 저장하지 못했어요' }),
+  },
+  {
+    id: '설정 네이버 로그인 정보(사용 스위치 읽기 실패)',
+    slug: 'settings-cookie-toggle-failed',
+    ref: 'DC-87',
+    scenario: () => ({ settings: { naverCookiesSaved: true, useNaverCookies: false } }),
+    drive: async (app) => {
+      await openSettings(app);
+      await app.page.locator('summary', { hasText: t('dialog.legacy.item.cookies') }).click();
+      await app.ctl((c, e) => c.failNext('update_settings', e), appError('io', { payload: { type: 'path', path: '/합성/설정/credentials.json' } }));
+      const sw = app.page.getByRole('switch', { name: t('settings.cookie.use') });
+      await focusLikeKeyboard(sw);
+      await app.page.keyboard.press('Space');
+    },
+    ready: (p) => p.locator('[data-save-row="useNaverCookies"] ~ .use-err [role="alert"]'),
+  },
+  // ── UI 개편 M19b(DC-48 T48.9): 편집기 초안 버리기 확인 대화상자 ──
+  {
+    id: '구간 편집(초안 버리기 확인)',
+    slug: 'x-editor-discard-confirm',
+    ref: 'DC-48',
+    scenario: () => ({ resolve: { [R.url]: R } }),
+    drive: async (app, env) => {
+      await openEditor(app, env, R.url);
+      await app.page.getByRole('textbox', { name: t('range.start') }).fill('0:10:00');
+      await app.page.keyboard.press('Escape');
+    },
+    ready: (p) => p.getByRole('alertdialog', { name: t('rangeEditor.discard.title') }),
+  },
+  {
+    id: '설정 불러오는 중(기본값이 아닌 파일 이름 규칙)',
+    slug: 'x-settings-loading-template',
+    ref: 'DC-76',
+    hook: { hold: ['get_settings'] },
+    scenario: () => ({ auth: SIGNED_IN, settings: { fileNameTemplate: '{title} [{no}]' } }),
+    drive: openSettings,
+    ready: (p) => p.locator('.skeleton-select'),
+    release: ['get_settings'],
+  },
+  // ── UI 개편 M19a(DC-78 T78.8): 1단계 보충 장면 x-settings-editors-pending·-empty·-limit을 옮기고 맡은 채널만 있는 장면을 더한다.
+  //    계정 단추로 계정 절에 들어간다(DC-03 ②, 사용자 길) ──
+  editorsScene('x-settings-editors-pending', '설정 편집자(보낸 초대 있음·주소 안 보임)', (now) => ({ editors: [], pendingInviteUntil: now + 5 * 86400 }), (p) => p.getByText(t('editors.pending.replaceNote'), { exact: false })),
+  editorsScene('x-settings-editors-empty', '설정 편집자(없음)', () => ({ editors: [] }), (p) => p.getByText(t('editors.empty'), { exact: true })),
+  editorsScene(
+    'x-settings-editors-limit',
+    '설정 편집자(상한)',
+    (now) => ({ editors: Array.from({ length: 10 }, (_, i) => ({ channelId: `${'e'.repeat(30)}${String(i).padStart(2, '0')}`, channelName: `편집자 ${i + 1}`, since: now - (i + 1) * 86400, status: i === 9 ? ('pending' as const) : ('active' as const) })) }),
+    (p) => p.getByText(t('editors.limit', { n: 10 }), { exact: true }),
+  ),
+  editorsScene(
+    'x-settings-delegated-only',
+    '설정 맡은 채널만(편집자 없음)',
+    (now) => ({ editors: [], delegatedChannels: [{ channelId: DELEGATED_ID, channelName: '맡긴 채널', since: now - 13 * 86400 }] }),
+    (p) => p.getByText(t('delegated.title'), { exact: true }),
+    { ...SIGNED_IN, delegatedChannels: [{ channelId: DELEGATED_ID, channelName: '맡긴 채널' }] },
+  ),
+  // ── M19a 리뷰 D1·D4: 편집자 목록을 처음 읽는 중 [초대 주소 만들기]는 바쁨(aria-busy, DC-13 ① 예외)이다. 놓으면 바쁨이 풀린다(a11y/busy-stuck) ──
+  {
+    ...editorsScene('x-settings-editors-loading', '설정 편집자(목록 처음 읽는 중)', () => ({}), (p) => p.getByRole('button', { name: t('editors.invite.make') }).and(p.locator('[aria-busy="true"]'))),
+    hook: { hold: ['editors_list'] },
+    release: ['editors_list'],
+  },
+  // ── M19a 리뷰 D4: 행 밖 blur 검증(DC-76 76-4) — 읽을 수 없는 규칙을 넣고 키보드로 행 밖으로 나가면 [저장] 없이 행 안 오류가 뜬다 ──
+  {
+    id: '설정 파일 이름 규칙(행 밖으로 나가 blur 검증 오류)',
+    slug: 'settings-template-blur-error',
+    ref: 'DC-76',
+    scenario: () => ({}),
+    drive: async (app) => {
+      await openSettings(app);
+      await typeTemplate(app, '{foo}');
+      // Tab으로 행 안 단추를 지나 행 밖 다음 컨트롤까지 간다(입력칸 → [저장] → [기본값으로] → 행 밖)
+      for (let i = 0; i < 6; i++) {
+        await app.page.keyboard.press('Tab');
+        if (await app.page.evaluate(() => !document.activeElement?.closest('[data-template-row]'))) break;
+      }
+    },
+    ready: (p) => p.locator('[data-template-row] [role="alert"]'),
   },
   // ── UI 개편 M3(DC-35 T35.8): 소유권 확인 못 함 카드([다시 시도])·편집자 목록 실패(목록 자리 danger + [다시 시도]) ──
   cardScene('x-card-own-unknown', '카드(소유권 확인 못 함)', 'DF-09', OWN_UNKNOWN),

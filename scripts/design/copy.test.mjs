@@ -219,6 +219,8 @@ const SEEDS = [
   ['DC12 revoked 관리자', "'auth.revoked.body': '관리자가 끊었어요.'", 'DC12'],
   ['DC12 하루 상한 받는 수(C-84-1)', "'auth.dailyLimit.body': '하루에 받는 수가 정해져 있어요.'", 'DC12'],
   ['DC12 하루 상한 다운로드(C-84-1)', "'auth.dailyLimit.title': '오늘은 다운로드할 수 없어요'", 'DC12'],
+  ['DC12 파일 이름 규칙 길이에 바이트(DC-76 76-5)', "'settings.fileNameTemplate.error.tooLong': '규칙이 너무 길어요. {max}바이트 안으로 줄여 주세요.'", 'DC12'],
+  ['DC12 파일 이름 규칙 길이에 숫자(DC-76 76-5)', "'settings.fileNameTemplate.error.tooLong': '규칙이 너무 길어요. 200 안으로 줄여 주세요.'", 'DC12'],
   ['DC12 다른 채널로 로그인(C-84-6)', "'auth.blocked.body': '다른 채널로 로그인해 주세요.'", 'DC12'],
   ['DC5 업데이트 결과 마침표(C-35-3)', "'settings.about.checkOffline': '로그인 서버에 연결할 수 없어 확인하지 못했어요.'", 'DC5'],
   ['DC5 폴더 바꾸기 대상 없음(C-35-1)', "'action.changeFolder': '변경…'", 'DC5'],

@@ -27,12 +27,13 @@
   }
 </script>
 
+<!-- aria-modal은 쓰는 쪽이 덮어쓸 수 있게 rest보다 앞이다: 위에 확인 대화상자가 떠 있는 동안 떼어 보이는 모달을 하나로 둔다(DC-73 T73.4, DC-48) -->
 <div
+  aria-modal="true"
   {...rest}
   bind:this={el}
   class={['fullsheet', klass]}
   role="dialog"
-  aria-modal="true"
   aria-labelledby={labelledby}
   aria-describedby={describedby}
   tabindex="-1"

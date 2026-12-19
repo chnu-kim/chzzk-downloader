@@ -153,9 +153,9 @@
 | `settings.fileNameTemplate.error.duplicate` | **{token}은 한 번만 쓸 수 있어요.** |
 | `settings.fileNameTemplate.error.separator` | **/ 와 \\ 는 쓸 수 없어요. 폴더는 만들지 않아요.** |
 | `settings.fileNameTemplate.error.title` | **{title}이 들어가야 해요.** |
-| `settings.fileNameTemplate.error.tooLong` | **규칙이 너무 길어요. {max}바이트 안으로 줄여 주세요.** (`max`는 셸 DTO가 코어 `MAX_TEMPLATE_BYTES`를 준다, app.md 96) |
+| `settings.fileNameTemplate.error.tooLong` | **규칙이 너무 길어요. 줄여 주세요.** (UI 개편 C-76-1·DC-76-5: 사용자가 셀 수 없는 바이트 수를 말하지 않는다. 셸 DTO의 `max`는 남지만 문구에 넘기지 않고, `design-copy` DC12가 이 키에 숫자·'바이트'·`{max}`를 막는다. app.md 구현 중 변경 201 ③) |
 
-- 문구는 `design-copy` 규칙(어미·마침표·금지어)을 통과해야 한다. "저장"은 영상에는 쓰지 않는 말이지만(content.md §4), 여기서는 설정에 쓰므로 쿠키 [저장]과 같다. 바이트라는 말은 [잠정]이다. 사용자에게 낯설면 글자 수로 바꾸는 것을 F(카피)가 정한다.
+- 문구는 `design-copy` 규칙(어미·마침표·금지어)을 통과해야 한다. "저장"은 영상에는 쓰지 않는 말이지만(content.md §4), 여기서는 설정에 쓰므로 쿠키 [저장]과 같다. 길이 초과 문장의 '바이트'는 UI 개편 C-76-1로 뺐다(숫자 없이 '줄여 주세요').
 - `{token}` 자리 치환은 `ko.ts`의 `t()` 인자 규칙을 따른다. 문구 안의 `{title}` 같은 리터럴 중괄호는 `t()`가 치환하지 않게 해야 한다. 구현 때 `t()`의 탈출 규칙을 확인하고, 없으면 인자로 넘긴다(`{example}`).
 
 ### 5.3 예시 값(가짜)

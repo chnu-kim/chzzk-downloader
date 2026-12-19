@@ -31,7 +31,7 @@
 | 항목 | 값 | 근거 | 강제 |
 |---|---|---|---|
 | `decorations` | 기본(true). 커스텀 타이틀바 없음 | D26 → §3 | `tauri`(`tauri-conf.test.ts`) |
-| 크기 | 기본 960×700, `minWidth` 720 · `minHeight` 520(논리 px, 변경 없음) | foundations §8. 720에서 본문 열 `--content-max` 800이 꽉 차고 960에서 좌우 80 | `tauri` |
+| 크기 | 기본 960×700, `minWidth` 720 · `minHeight` 520(논리 px, 변경 없음). 보이기 전에 창 바깥 상자를 그 모니터의 작업 영역 안으로 줄이고 옮긴다(최소 크기 밑으로는 줄이지 않음, 되살린 크기·위치 포함, app.md 구현 중 변경 311) | foundations §8. 720에서 본문 열 `--content-max` 800이 꽉 차고 960에서 좌우 80. 작업 영역: Microsoft Learn "Positioning Objects on Multiple Display Monitors" | `tauri`(`window_fit` 표 시험) |
 | `visible` | **`false`**. 첫 그림 뒤 Rust가 `show()` | D30. 흰 번쩍임 원인은 웹뷰 기본 배경이 흰색이기 때문(WebKit 215479, Tauri #1564, WebView2 `DefaultBackgroundColor`, g-launch §1.1). HIG launching "전환 때 번쩍임 금지"(g-launch §2.1) | `tauri` |
 | `backgroundColor` | 라이트 `#F3F3F3`(= `--bg`), 다크 `#1F1F1F`(= `--bg`). 설정 파일 값은 라이트이고 **Rust `setup`이 `window.theme()`을 읽어 다크면 `set_background_color`로 바꾼 뒤 show** | g-launch §1.4(설정 값은 정적 하나라 테마별로는 런타임 지정). Windows는 alpha 무시(v-desk §2.4) | `tauri`(설정 값 = foundations `--bg` 라이트 hex, Rust 테마 분기 단위 테스트) |
 | Linux 앱 안 테마(D7) | 설정에 `theme: light|dark`가 저장돼 있으면 `theme()` 대신 그 값으로 배경을 정한다 | GTK3 다크 감지가 테마 이름 휴리스틱(g-a11y §2.1)이라 `theme()`도 틀릴 수 있다 | `tauri`(분기 테스트) |

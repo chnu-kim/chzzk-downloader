@@ -20,6 +20,7 @@ pub mod status;
 pub mod update_io;
 pub mod watch_protocol;
 pub mod webview_win;
+pub mod window_fit;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -841,6 +842,8 @@ fn setup<R: Runtime>(
     crate::sink::track_shown_notifications(app.handle());
     spawn_notifier(app.handle().clone(), rx);
     // 첫 프레임: 보이기 전에 배경을 테마에 맞추고, 프런트 신호가 늦어도 창이 뜨게 안전장치를 건다(platform §2.2)
+    // 창이 작업 영역 밖으로 나가지 않게(되살린 크기·위치 포함) 보이기 전에 맞춘다(구현 중 변경 311)
+    window_fit::fit_main(app.handle());
     apply_background(app.handle());
     spawn_deadline(app.handle().clone());
     // Dock·작업 표시줄 진행과 잠자기 방지(1Hz). 격리 실행(스모크·E2E)은 실제 전원 가드를 쓰지 않는다

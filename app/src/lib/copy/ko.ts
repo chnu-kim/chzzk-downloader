@@ -119,6 +119,11 @@ export const ko = {
   'rangeEditor.title': '구간 편집',
   'rangeEditor.context.label': '{kind} · {title}',
   'rangeEditor.apply.label': '구간 적용하기',
+  // 초안이 바뀐 채 [닫기]·Esc(UI 개편 DC-48 ①②, 문구표 C-48-1~4)
+  'rangeEditor.discard.title': '구간을 적용하지 않고 닫을까요?',
+  'rangeEditor.discard.body': '바꾼 구간은 적용되지 않고 사라져요.',
+  'rangeEditor.discard.confirm': '적용하지 않고 닫기',
+  'rangeEditor.discard.keep': '계속 편집',
   'rangeEditor.timeline.title': '타임라인',
   'rangeEditor.timeline.help': '휠로 앞뒤로 움직이고 {mod}+휠로 확대해요.',
   'rangeEditor.timeline.keys': '{zoomIn} 키나 눈금 두 번 누르기로 확대하고, {zoomOut} 키로 축소하고, {fit} 키로 전체를 봐요.',
@@ -396,6 +401,8 @@ export const ko = {
     '쓸 수 있는 말: {title} 제목 · {channel} 채널 · {date} 날짜 · {no} 영상 번호 · {prefix} 날짜나 종류 머리.',
   'settings.fileNameTemplate.preview': '예: {name}',
   'settings.fileNameTemplate.reset': '기본값으로',
+  // 초안 ≠ 저장값인 칸의 상태 조각(DC-48 ⑧, 문구표 C-48-5). 파일 이름 규칙·쿠키 두 칸이 함께 쓴다
+  'settings.unsaved': '저장 안 됨',
   'settings.fileNameTemplate.error.brace': '중괄호 { } 짝이 맞지 않아요.',
   'settings.fileNameTemplate.error.unknown': '쓸 수 없는 말이 들어 있어요: {token}',
   'settings.fileNameTemplate.error.duplicate': '한 번만 쓸 수 있는 말이 두 번 들어 있어요: {token}',

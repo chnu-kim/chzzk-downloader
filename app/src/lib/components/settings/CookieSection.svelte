@@ -3,6 +3,10 @@
   // 저장된 쿠키 값은 Rust가 다시 보내지 않으므로 입력칸은 늘 비어서 시작하고, 저장·지우기 뒤에도 비운다. "저장됨 / 저장된 값 없음"만 보인다.
   // 그 상태 글은 펼침 행 머리의 라벨 아래 설명 자리 한 곳에만 있고(DC-79, 안쪽 스위치 행에는 없음), 값이 없어 사용 스위치가 꺼진
   // 이유도 이 글이 말한다(문구표: settings.cookie.notSaved 재사용). 사용 스위치의 aria-describedby는 이 머리 상태 글이다.
+  // 입력 중인 두 칸의 값(초안)은 settings store의 메모리에 있다(UI 개편 DC-48 ⑦⑨): 접거나 설정 화면을 떠났다 돌아와도 남고(초안이 있으면
+  // 펼친 채로 돌아온다), 저장 성공·[지우기] 성공·앱 종료에 사라진다. 값이 있는 칸에는 '저장 안 됨'이 칸의 설명으로 붙는다(⑧).
+  // 저장 실패의 자리(DC-87 87-3·87-4): 모두 이 절 안이다. 설정 파일을 못 쓴 실패(사용 스위치·[저장] 뒤 자동 켜기)는 '쿠키 사용'
+  // 스위치 행 아래 SaveFailedNotice, 자격 증명 파일 쓰기 등 그 밖의 실패는 [저장] 위 Notice다. B2에는 가지 않는다.
   import { onDestroy, tick } from 'svelte';
   import type { AppError } from '../../bindings';
   import { errorCopy } from '../../copy/errors';
@@ -12,7 +16,9 @@
   import { revealFromHead } from '../../reveal';
   import { shortcutText } from '../../platform';
   import { platform } from '../../stores/platform.svelte';
-  import { settings } from '../../stores/settings.svelte';
+  import { COOKIE_USE_ROW, settings } from '../../stores/settings.svelte';
+  import { refocusRow } from '../../settingsSave';
+  import SaveFailedNotice from './SaveFailedNotice.svelte';
   import { ui } from '../../stores/ui.svelte';
   import Button from '../ui/Button.svelte';
   import Disclosure from '../ui/Disclosure.svelte';
@@ -27,9 +33,11 @@
   const COOKIE_A = 'NID_AUT';
   const COOKIE_B = 'NID_SES';
 
-  let open = $state(false);
-  let nidAut = $state('');
-  let nidSes = $state('');
+  // 초안이 남아 있으면 펼친 채로 돌아온다(DC-48 ⑦: 돌아와도 값이 보인다)
+  let open = $state(!!(settings.cookieDraft.nidAut || settings.cookieDraft.nidSes));
+  const draft = settings.cookieDraft;
+  /** 마지막으로 실패한 동작: [지우기]의 파일 쓰기 실패를 '저장하지 못했어요'로 부르지 않는다(C-87-1은 [저장] 몫) */
+  let lastOp = $state<'save' | 'clear'>('save');
   let busy = $state(false);
   let error = $state<AppError | null>(null);
   let missing = $state(false);
@@ -41,15 +49,17 @@
   /** 저장·지우기 오류 Notice id(입력 누락은 입력칸 설명이라 고정 id `cookie-missing`) */
   const errorId = `${uid}-error`;
 
-  /** 입력칸 오류 표시는 설명 요소(`cookie-missing`)가 반드시 있어야 한다(InvalidProps) */
-  function invalidProps(bad: boolean): { invalid: true; 'aria-describedby': string } | { invalid?: false } {
-    return bad ? { invalid: true, 'aria-describedby': 'cookie-missing' } : {};
+  /** 입력칸 오류 표시는 설명 요소(`cookie-missing`)가 반드시 있어야 한다(InvalidProps). 설명 순서: 오류 → '저장 안 됨' */
+  function fieldProps(bad: boolean, helpId: string | undefined): { invalid: true; 'aria-describedby': string } | { invalid?: false; 'aria-describedby'?: string } {
+    return bad ? { invalid: true, 'aria-describedby': helpId ? `cookie-missing ${helpId}` : 'cookie-missing' } : { 'aria-describedby': helpId };
   }
 
   const saved = $derived(settings.dto?.naverCookiesSaved ?? false);
   const enabled = $derived(settings.dto?.useNaverCookies ?? false);
-  // `settings`(설정 파일을 못 씀)는 B2 배너가 알리고 다시 보낸다(46). 여기서 또 보이면 B2로 고친 뒤에도 남는다.
-  const errCopy = $derived(error && error.code !== 'settings' ? errorCopy(error, { place: 'cookie' }) : null);
+  // [저장] 뒤 자동 켜기의 `settings`는 스위치 행 아래 SaveFailedNotice가 알린다(store가 rowFailure로 올림). [지우기]의 실패는 모두 여기
+  const errCopy = $derived(
+    error && !(error.code === 'settings' && lastOp === 'save') ? errorCopy(error, { place: lastOp === 'save' ? 'cookie' : 'other' }) : null,
+  );
   // 관리자에게 보내는 갈래(DC-27): [문제 보고용 정보 복사] + L2 report 링크(M12 리뷰 D2). 오류가 바뀌면 라벨을 되돌린다
   const reportCopied = new CopiedLabel();
   onDestroy(() => reportCopied.dispose());
@@ -66,12 +76,9 @@
   ]);
 
   // 오류 동작으로 들어오면 펼치고 그 자리로 간다: [네이버 로그인 정보 넣기…]·[다시 넣기…]는 첫 입력칸, [켜기…]는 사용 스위치
+  // 접으면 누락 표시만 걷는다. 값(초안)은 버리지 않는다(DC-48 ⑦, 메모리에만 있다)
   $effect(() => {
-    if (open) return;
-    // 접으면 입력 중이던 값도 버린다(비밀값을 화면 밖에 남기지 않는다)
-    nidAut = '';
-    nidSes = '';
-    missing = false;
+    if (!open) missing = false;
   });
 
   $effect(() => {
@@ -99,16 +106,19 @@
   }
 
   async function save() {
-    missing = !nidAut.trim() || !nidSes.trim();
+    missing = !settings.cookieDraft.nidAut.trim() || !settings.cookieDraft.nidSes.trim();
     error = null;
     if (missing) return revealError();
     busy = true;
-    error = await settings.setCookies(nidAut, nidSes);
+    lastOp = 'save';
+    // 초안은 store가 비운다: 성공과 `settings`(쿠키는 저장됐고 자동 켜기만 못 씀, DC-87 87-3). 그 밖의 실패는 입력값을 남긴다(87-4)
+    error = await settings.setCookies(draft.nidAut, draft.nidSes);
     busy = false;
-    // `settings` 오류는 쿠키가 저장된 뒤 자동 켜기를 못 쓴 것이다(B2 배너가 알린다). 값은 이미 저장됐으니 비운다
-    if (!error || error.code === 'settings') {
-      nidAut = '';
-      nidSes = '';
+    if (error?.code === 'settings') {
+      // 자동 켜기 실패: 스위치 행 아래 Notice. 스위치는 저장값(꺼짐)이고 조작할 수 있다(개정 10 Z7)
+      await tick();
+      switchEl?.closest('.use')?.scrollIntoView?.({ block: 'nearest' });
+      return;
     }
     await revealError();
   }
@@ -116,15 +126,18 @@
   async function clear() {
     busy = true;
     missing = false;
+    lastOp = 'clear';
     error = await settings.clearCookies();
     busy = false;
-    nidAut = '';
-    nidSes = '';
     await revealError();
   }
 
   async function toggle(on: boolean) {
-    error = await settings.patch({ useNaverCookies: on });
+    lastOp = 'save';
+    const err = await settings.patch({ useNaverCookies: on }, { row: COOKIE_USE_ROW });
+    // 설정 파일을 못 쓴 실패는 스위치 행 아래(SaveFailedNotice). 그 밖은 [저장] 위 Notice
+    error = err && err.code !== 'settings' ? err : null;
+    if (err) await refocusRow(COOKIE_USE_ROW);
   }
 </script>
 
@@ -143,11 +156,12 @@
         <!-- 스위치는 SettingsRow 안에서만(DC-21 21-5, M4 리뷰 D3). 저장 상태 글은 이 행이 아니라 펼침 행 머리에 한 번(DC-79).
              그래서 스위치 행을 패널 맨 위, 머리 바로 아래에 둔다: 비활성 이유(머리 상태 글)와 스위치가 한 화면에 함께 보이게 -->
         <div class="use">
-          <SettingsRow label={t('settings.cookie.use')}>
+          <SettingsRow data-save-row={COOKIE_USE_ROW} label={t('settings.cookie.use')}>
             {#snippet control({ labelId })}
               <Switch value={enabled && saved} labelledby={labelId} aria-describedby={statusId} disabled={!saved || busy} onchange={toggle} bind:el={switchEl} />
             {/snippet}
           </SettingsRow>
+          <SaveFailedNotice row={COOKIE_USE_ROW} />
         </div>
       {/key}
 
@@ -157,14 +171,15 @@
       <!-- 칸 둘과 그 아래 오류 글은 한 묶음이다: 칸 아랫변 → 오류 글 윗변 --space-8(DC-18 ①, T18.5). 묶음 밖 줄 사이는 --space-12 -->
       <div class="fields-err">
         <div class="fields">
-          <FieldRow label={COOKIE_A}>
-            {#snippet control({ labelId })}
-              <SecretField labelledby={labelId} bind:value={nidAut} {...invalidProps(missing && !nidAut.trim())} aria-required="true" disabled={busy} />
+          <!-- 값이 있는 칸 = 저장 안 한 초안(저장된 값은 화면에 다시 오지 않는다): '저장 안 됨'이 칸 아래 설명 줄(DC-48 ⑧) -->
+          <FieldRow label={COOKIE_A} help={draft.nidAut ? t('settings.unsaved') : undefined}>
+            {#snippet control({ labelId, helpId })}
+              <SecretField labelledby={labelId} bind:value={draft.nidAut} {...fieldProps(missing && !settings.cookieDraft.nidAut.trim(), helpId)} aria-required="true" disabled={busy} />
             {/snippet}
           </FieldRow>
-          <FieldRow label={COOKIE_B}>
-            {#snippet control({ labelId })}
-              <SecretField labelledby={labelId} bind:value={nidSes} {...invalidProps(missing && !nidSes.trim())} aria-required="true" disabled={busy} />
+          <FieldRow label={COOKIE_B} help={draft.nidSes ? t('settings.unsaved') : undefined}>
+            {#snippet control({ labelId, helpId })}
+              <SecretField labelledby={labelId} bind:value={draft.nidSes} {...fieldProps(missing && !settings.cookieDraft.nidSes.trim(), helpId)} aria-required="true" disabled={busy} />
             {/snippet}
           </FieldRow>
         </div>

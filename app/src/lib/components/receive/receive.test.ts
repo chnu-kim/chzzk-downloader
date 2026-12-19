@@ -1092,25 +1092,39 @@ describe('구간 받기(ResolveCard, range-editor.md)', () => {
     expect('range' in lastEnqueueArg()).toBe(false);
   });
 
-  it('[닫기]는 초안을 버리고 확정값을 그대로 둔다: 다시 열면 확정값부터 시작한다', async () => {
+  it('T48.3·T48.4 바뀐 초안의 [닫기]는 확인을 묻는다: Esc는 확인만 닫고(칸 그대로·포커스 [닫기]), [적용하지 않고 닫기]는 초안을 버려 다시 열면 확정값', async () => {
     const user = await openCard();
     await setRange(user, '0:10:00', '0:20:00');
     await openEditor(user);
     await fillRange(user, rangeStartInput(), '0:15:00');
     await user.click(editorClose());
+    const ask = await screen.findByRole('alertdialog', { name: t('rangeEditor.discard.title') });
+    // 확인이 열린 동안 편집 화면은 inert(공용 모달 층)
+    expect(editorDialog()!.closest('[inert]')).not.toBeNull();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(ask.isConnected).toBe(false);
+    expect(editorDialog()).not.toBeNull();
+    expect(rangeStartInput()).toHaveValue('0:15:00');
+    await waitFor(() => expect(editorClose()).toHaveFocus());
+    await user.click(editorClose());
+    await user.click(await screen.findByRole('button', { name: t('rangeEditor.discard.confirm') }));
     await waitFor(() => expect(editorDialog()).toBeNull());
+    // 확인 층이 먼저 떨어진 뒤 편집 화면이 닫혀 포커스가 연 단추로 돌아간다
+    await waitFor(() => expect(editButton()).toHaveFocus());
     expect(editButton().closest('.fieldrow')).toHaveTextContent('0:10:00~0:20:00');
     await openEditor(user);
     expect(rangeStartInput()).toHaveValue('0:10:00');
     expect(rangeEndInput()).toHaveValue('0:20:00');
   });
 
-  it('Esc도 [닫기]와 같다: 초안을 버리고 확정값은 그대로, 카드는 닫히지 않는다', async () => {
+  it('Esc도 [닫기]와 같다: 바뀐 초안이면 확인을 거쳐 버리고 확정값은 그대로, 카드는 닫히지 않는다', async () => {
     const user = await openCard();
     await setRange(user, '0:10:00', '0:20:00');
     await openEditor(user);
     await fillRange(user, rangeStartInput(), '0:15:00');
     await user.keyboard('{Escape}');
+    await user.click(await screen.findByRole('button', { name: t('rangeEditor.discard.confirm') }));
     await waitFor(() => expect(editorDialog()).toBeNull());
     expect(screen.getByRole('heading', { name: /금요/ })).toBeInTheDocument();
     expect(editButton().closest('.fieldrow')).toHaveTextContent('0:10:00~0:20:00');
@@ -1181,6 +1195,8 @@ describe('구간 받기(ResolveCard, range-editor.md)', () => {
     await user.click(editorClear());
     expect(rangeStartInput()).toHaveValue('');
     await user.click(editorClose());
+    // 지우기도 초안을 바꾼다(DC-48 ①): 확인을 거쳐 버린다
+    await user.click(await screen.findByRole('button', { name: t('rangeEditor.discard.confirm') }));
     await waitFor(() => expect(editorDialog()).toBeNull());
     expect(editButton().closest('.fieldrow')).toHaveTextContent('0:10:00~0:20:00');
     await settle();

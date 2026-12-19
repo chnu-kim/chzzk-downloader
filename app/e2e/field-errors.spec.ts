@@ -239,7 +239,11 @@ test.describe('T18.5 오류 글 간격: 칸 아랫변 → 오류 글 윗변 ≤ 
     const notice = app.page.locator(`[id="${errorId}"]`);
     await expect(notice).toHaveClass(/(^|\s)notice(\s|$)/);
     await expect(notice).toContainText(t('settings.fileNameTemplate.error.unknown', { token: '{foo}' }));
-    const g = await gapBelow([field], notice);
+    // 값이 저장값과 달라 칸 아래에 '저장 안 됨' 줄이 먼저 온다(DC-48 ⑧: 예시 줄 다음·Notice 앞, app.md 구현 중 변경 202 ⑩).
+    // 오류 글은 그 줄 바로 아래 ≤ --space-8이다
+    const unsaved = app.page.locator('[data-template-row] [data-unsaved]');
+    await expect(unsaved).toBeVisible();
+    const g = await gapBelow([field, unsaved], notice);
     expect(g.gap).toBeGreaterThanOrEqual(0);
     expect(g.gap).toBeLessThanOrEqual(g.space8);
   });

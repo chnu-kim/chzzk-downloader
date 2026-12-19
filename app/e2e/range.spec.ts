@@ -68,12 +68,14 @@ test('손대지 않고 받으면 구간이 없다(구간 줄은 "전체")', asyn
   expect('range' in reqs[0]).toBe(false);
 });
 
-test('편집 화면을 [닫기]로 닫으면 초안을 버리고 앞에 적용한 구간으로 받는다', async ({ app }) => {
+test('편집 화면을 [닫기]로 닫으면 확인을 거쳐 초안을 버리고 앞에 적용한 구간으로 받는다', async ({ app }) => {
   const card = await openCard(app);
   await setRange(app, card, '0:10:00', '0:20:00');
   await editBtn(card).click();
   await start(app).fill('0:15:00');
   await dialog(app).getByRole('button', { name: t('common.close') }).click();
+  // 바뀐 초안이라 확인을 거쳐 버린다(UI 개편 DC-48)
+  await app.page.getByRole('alertdialog').getByRole('button', { name: t('rangeEditor.discard.confirm') }).click();
   await expect(dialog(app)).toBeHidden();
   await expect(editBtn(card)).toBeFocused();
   await expect(downloadBtn(card)).not.toHaveAttribute('aria-disabled', 'true');

@@ -5,13 +5,14 @@
   // 열(폭·좌우 여백)은 App의 PageContainer가 소유한다. 이 뷰는 구역을 세로로 쌓기만 한다.
   // 즉시 저장 방식이다. 컨트롤은 저장된 값(`settings.dto`)을 읽기만 하고 바꾸면 패치를 보낸다. 저장이 실패하면
   // `settings.revision`이 올라 `{#key}`가 컨트롤을 저장된 값으로 되돌린다.
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import * as api from '../api';
   import type { AppError, SettingsPatch } from '../bindings';
   import AboutSection from '../components/settings/AboutSection.svelte';
   import AccountSection from '../components/settings/AccountSection.svelte';
   import FileNameTemplateRow from '../components/settings/FileNameTemplateRow.svelte';
   import LegacySection from '../components/settings/LegacySection.svelte';
+  import SaveFailedNotice from '../components/settings/SaveFailedNotice.svelte';
   import SettingsSection from '../components/settings/SettingsSection.svelte';
   import ViewSection from '../components/settings/ViewSection.svelte';
   import Button from '../components/ui/Button.svelte';
@@ -28,6 +29,7 @@
   import { revealLabel } from '../platform';
   import { rateLimitFromStored, rateLimitOptions, rateLimitToStored } from '../rateLimit';
   import { rateWindowActive, rateWindowNote, timeOptions } from '../rateWindow';
+  import { refocusRow } from '../settingsSave';
   import { clock } from '../stores/clock.svelte';
   import { localOffsetMin } from '../when';
   import { platform } from '../stores/platform.svelte';
@@ -37,7 +39,7 @@
   const PARALLEL = [1, 2, 3].map((n) => ({ value: n, label: String(n) }));
   const SEGMENTS = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ value: n, label: String(n) }));
 
-  /** 이 화면의 저장 오류(설정 파일 문제는 B2가 따로 띄운다) */
+  /** 이 화면의 저장 오류(설정 파일 문제는 그 행 아래 SaveFailedNotice가 띄운다, DC-87) */
   let error = $state<AppError | null>(null);
   const errCopy = $derived(error && error.code !== 'settings' ? errorCopy(error, { place: 'other' }) : null);
 
@@ -62,15 +64,23 @@
 
   // 앞선 읽기가 실패했거나 OS를 모르면 들어올 때마다 다시 묻는다(M4 리뷰 D5·D6)
   onMount(() => void settings.retryMissing());
+  // 설정 화면을 떠나면 행 아래 저장 실패 Notice를 걷는다(DC-87 87-2). 저장 안 한 초안은 남는다(DC-48 ⑦)
+  onDestroy(() => settings.leaveSettings());
 
-  async function save(p: SettingsPatch) {
-    error = await settings.patch(p);
+  /**
+   * 즉시 저장(행 `row`의 컨트롤). 설정 파일을 못 쓴 실패(`settings`)는 그 행 아래 Notice가 알리고(DC-87 87-2, SaveFailedNotice)
+   * 그 밖의 실패만 화면 맨 위 Notice다. 실패하면 포커스를 그 행 컨트롤로 돌려준다
+   */
+  async function save(row: string, p: SettingsPatch) {
+    const err = await settings.patch(p, { row });
+    error = err && err.code !== 'settings' ? err : null;
+    if (err) await refocusRow(row);
   }
 
   async function changeFolder() {
     try {
       const picked = await api.pickFolder(dto?.effectiveDownloadFolder || undefined);
-      if (picked) await save({ downloadFolder: picked });
+      if (picked) await save('defaultFolder', { downloadFolder: picked });
     } catch (e) {
       error = e as AppError;
     }
@@ -130,7 +140,7 @@
   {/if}
 
   <SettingsSection title={t('settings.storage')} {busy}>
-    <SettingsRow label={t('settings.defaultFolder')}>
+    <SettingsRow data-save-row="defaultFolder" label={t('settings.defaultFolder')}>
       {#snippet control({ labelId })}
         {#if dto}
           <!-- 경로가 실제로 잘렸을 때만 포인터 툴팁(DC-14 14.6) -->
@@ -147,28 +157,30 @@
         </Button>
       {/snippet}
     </SettingsRow>
+    <SaveFailedNotice row="defaultFolder" />
     <!-- f5(DC-F5.7): 기본 저장 폴더 행 바로 아래, 기본 꺼짐. 도움말이 묻지 않는 경로와 "기본은 바뀌지 않음"을 말한다 -->
     {#key settings.revision}
-      <SettingsRow label={t('settings.askFolder')} help={t('settings.askFolder.help')}>
+      <SettingsRow data-save-row="askFolder" label={t('settings.askFolder')} help={t('settings.askFolder.help')}>
         {#snippet control({ labelId, helpId })}
           {#if dto}
             <Switch
               value={dto.askDownloadFolder}
               labelledby={labelId}
               aria-describedby={helpId}
-              onchange={(on) => save({ askDownloadFolder: on })}
+              onchange={(on) => save('askFolder', { askDownloadFolder: on })}
             />
           {:else}
             {@render pendingSwitch()}
           {/if}
         {/snippet}
       </SettingsRow>
+      <SaveFailedNotice row="askFolder" />
     {/key}
   </SettingsSection>
 
   <SettingsSection title={t('card.download')} {busy}>
     {#key settings.revision}
-      <SettingsRow label={t('settings.parallel')} help={t('settings.parallel.help')}>
+      <SettingsRow data-save-row="parallel" label={t('settings.parallel')} help={t('settings.parallel.help')}>
         {#snippet control({ labelId, helpId })}
           {#if dto}
             <Select
@@ -176,14 +188,15 @@
               options={PARALLEL}
               labelledby={labelId}
               aria-describedby={helpId}
-              onchange={(n) => save({ maxParallelDownloads: n })}
+              onchange={(n) => save('parallel', { maxParallelDownloads: n })}
             />
           {:else}
             {@render pendingSelect(PARALLEL, labelId)}
           {/if}
         {/snippet}
       </SettingsRow>
-      <SettingsRow label={t('settings.segments')} help={t('settings.segments.help')}>
+      <SaveFailedNotice row="parallel" />
+      <SettingsRow data-save-row="segments" label={t('settings.segments')} help={t('settings.segments.help')}>
         {#snippet control({ labelId, helpId })}
           {#if dto}
             <Select
@@ -191,14 +204,15 @@
               options={SEGMENTS}
               labelledby={labelId}
               aria-describedby={helpId}
-              onchange={(n) => save({ segmentConcurrency: n })}
+              onchange={(n) => save('segments', { segmentConcurrency: n })}
             />
           {:else}
             {@render pendingSelect(SEGMENTS, labelId)}
           {/if}
         {/snippet}
       </SettingsRow>
-      <SettingsRow label={t('settings.totalRate')} help={t('settings.totalRate.help')}>
+      <SaveFailedNotice row="segments" />
+      <SettingsRow data-save-row="totalRate" label={t('settings.totalRate')} help={t('settings.totalRate.help')}>
         {#snippet control({ labelId, helpId })}
           {#if dto}
             <Select
@@ -206,55 +220,60 @@
               options={totalRateOptions}
               labelledby={labelId}
               aria-describedby={helpId}
-              onchange={(v) => save({ totalRateLimit: rateLimitToStored(v) })}
+              onchange={(v) => save('totalRate', { totalRateLimit: rateLimitToStored(v) })}
             />
           {:else}
             {@render pendingSelect(totalRateOptions, labelId)}
           {/if}
         {/snippet}
       </SettingsRow>
+      <SaveFailedNotice row="totalRate" />
       <!-- 시간대별 속도 제한(f7, 사양 S-10: 전체 속도 행 바로 아래). 끄기는 값을 지우지 않는다: 켜면 시각·값 행이 저장값으로 다시 보인다.
            스위치·시각 행은 받기 절 Select 묶음을 끊지 않는다(data-select-pass, selectGroup.ts): 위아래 속도 칸 폭이 같게 남는다 -->
-      <SettingsRow label={t('settings.rateWindow')} help={t('settings.rateWindow.help')} data-select-pass>
+      <SettingsRow data-save-row="rateWindow" label={t('settings.rateWindow')} help={t('settings.rateWindow.help')} data-select-pass>
         {#snippet control({ labelId, helpId })}
           {#if dto}
             <Switch
               value={dto.rateWindow.enabled}
               labelledby={labelId}
               aria-describedby={helpId}
-              onchange={(on) => save({ rateWindow: { enabled: on } })}
+              onchange={(on) => save('rateWindow', { rateWindow: { enabled: on } })}
             />
           {:else}
             {@render pendingSwitch()}
           {/if}
         {/snippet}
       </SettingsRow>
+      <SaveFailedNotice row="rateWindow" />
       {#if dto?.rateWindow.enabled}
         {@const w = dto.rateWindow}
-        <SettingsRow label={t('range.start')} data-select-pass>
+        <SettingsRow data-save-row="rateWindowStart" label={t('range.start')} data-select-pass>
           {#snippet control({ labelId })}
-            {@render timeControl(labelId, w.start, w.end, (v) => save({ rateWindow: { start: v } }))}
+            {@render timeControl(labelId, w.start, w.end, (v) => save('rateWindowStart', { rateWindow: { start: v } }))}
           {/snippet}
         </SettingsRow>
-        <SettingsRow label={t('range.end')} data-select-pass>
+        <SaveFailedNotice row="rateWindowStart" />
+        <SettingsRow data-save-row="rateWindowEnd" label={t('range.end')} data-select-pass>
           {#snippet control({ labelId })}
-            {@render timeControl(labelId, w.end, w.start, (v) => save({ rateWindow: { end: v } }))}
+            {@render timeControl(labelId, w.end, w.start, (v) => save('rateWindowEnd', { rateWindow: { end: v } }))}
           {/snippet}
         </SettingsRow>
+        <SaveFailedNotice row="rateWindowEnd" />
         <!-- 적용 중이면 이 행 아래 한 줄(C-f7-10, 값 칸의 aria-describedby). 저장값과 다른 값이 쓰이는 이유가 이 행이다 -->
-        <SettingsRow label={t('settings.rateWindow.limit')} help={windowActive ? rateWindowNote() : undefined}>
+        <SettingsRow data-save-row="rateWindowLimit" label={t('settings.rateWindow.limit')} help={windowActive ? rateWindowNote() : undefined}>
           {#snippet control({ labelId, helpId })}
             <Select
               value={rateLimitFromStored(w.totalRateLimit)}
               options={windowRateOptions}
               labelledby={labelId}
               aria-describedby={helpId}
-              onchange={(v) => save({ rateWindow: { totalRateLimit: rateLimitToStored(v) } })}
+              onchange={(v) => save('rateWindowLimit', { rateWindow: { totalRateLimit: rateLimitToStored(v) } })}
             />
           {/snippet}
         </SettingsRow>
+        <SaveFailedNotice row="rateWindowLimit" />
       {/if}
-      <SettingsRow label={t('settings.jobRate')} help={t('settings.jobRate.help')}>
+      <SettingsRow data-save-row="jobRate" label={t('settings.jobRate')} help={t('settings.jobRate.help')}>
         {#snippet control({ labelId, helpId })}
           {#if dto}
             <Select
@@ -262,55 +281,59 @@
               options={jobRateOptions}
               labelledby={labelId}
               aria-describedby={helpId}
-              onchange={(v) => save({ jobRateLimit: rateLimitToStored(v) })}
+              onchange={(v) => save('jobRate', { jobRateLimit: rateLimitToStored(v) })}
             />
           {:else}
             {@render pendingSelect(jobRateOptions, labelId)}
           {/if}
         {/snippet}
       </SettingsRow>
-      <SettingsRow label={t('settings.autoResume')} help={t('settings.autoResume.help')}>
+      <SaveFailedNotice row="jobRate" />
+      <SettingsRow data-save-row="autoResume" label={t('settings.autoResume')} help={t('settings.autoResume.help')}>
         {#snippet control({ labelId, helpId })}
           {#if dto}
             <Switch
               value={dto.autoResumeInterrupted}
               labelledby={labelId}
               aria-describedby={helpId}
-              onchange={(on) => save({ autoResumeInterrupted: on })}
+              onchange={(on) => save('autoResume', { autoResumeInterrupted: on })}
             />
           {:else}
             {@render pendingSwitch()}
           {/if}
         {/snippet}
       </SettingsRow>
-      <SettingsRow label={t('settings.keepAwake')} help={t('settings.keepAwake.help')}>
+      <SaveFailedNotice row="autoResume" />
+      <SettingsRow data-save-row="keepAwake" label={t('settings.keepAwake')} help={t('settings.keepAwake.help')}>
         {#snippet control({ labelId, helpId })}
           {#if dto}
             <Switch
               value={dto.keepAwake}
               labelledby={labelId}
               aria-describedby={helpId}
-              onchange={(on) => save({ keepAwake: on })}
+              onchange={(on) => save('keepAwake', { keepAwake: on })}
             />
           {:else}
             {@render pendingSwitch()}
           {/if}
         {/snippet}
       </SettingsRow>
-      <SettingsRow label={t('settings.embedMetadata')} help={t('settings.embedMetadata.help')}>
+      <SaveFailedNotice row="keepAwake" />
+      <SettingsRow data-save-row="embedMetadata" label={t('settings.embedMetadata')} help={t('settings.embedMetadata.help')}>
         {#snippet control({ labelId, helpId })}
           {#if dto}
             <Switch
               value={dto.embedMetadata}
               labelledby={labelId}
               aria-describedby={helpId}
-              onchange={(on) => save({ embedMetadata: on })}
+              onchange={(on) => save('embedMetadata', { embedMetadata: on })}
             />
           {:else}
             {@render pendingSwitch()}
           {/if}
         {/snippet}
       </SettingsRow>
+      <SaveFailedNotice row="embedMetadata" />
     {/key}
     <!-- 입력 중인 값을 저장 실패(revision)로 지우지 않으려고 위 {#key} 밖에 둔다 -->
     {#if dto}

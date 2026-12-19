@@ -441,7 +441,7 @@
     // 앞 폴더로 받기를 누르다 난 오류(diskFull 등)는 새 폴더와 상관없다: 새 폴더의 검사 결과가 대신한다
     enqueueError = null;
     // 카드에서 바꾼 폴더는 다음에도 기본값이 된다(patterns.md §6.5, "마지막 화질"과 같은 기억 방식)
-    void settings.patch({ downloadFolder: picked });
+    void settings.patch({ downloadFolder: picked }, 'outside');
   }
 
   /**
@@ -532,7 +532,7 @@
     }
     askPicked = out.folder;
     // 다음 묻기 창의 시작 폴더 (나). 기본 저장 폴더(`downloadFolder`)는 바꾸지 않는다(DC-F5.2)
-    void settings.patch({ lastAskFolder: out.folder });
+    void settings.patch({ lastAskFolder: out.folder }, 'outside');
     if (out.kind === 'same') {
       // 막힌 채 물었는데 같은 폴더를 골랐다: 막힘은 그대로이니 등록 0, 포커스만 [받기]로(F5-M2 리뷰 D1)
       if (!ready) await focusDownload(byKey);

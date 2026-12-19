@@ -1,6 +1,8 @@
 <script lang="ts">
   // 설정 › 받기의 파일 이름 규칙 행(docs/design/features/filename-template.md §5.1, patterns.md §14.4, UI 개편 DC-76).
-  // 행 안 순서는 고정이다(76-1): 입력칸 줄 → 예시 줄('예: …') → ('저장 안 함' 자리, DC-48 몫) → Notice(형식 오류·저장 실패, 행의 마지막 자식).
+  // 행 안 순서는 고정이다(76-1): 입력칸 줄 → 예시 줄('예: …') → '저장 안 됨' 자리(DC-48 ⑧, 초안 ≠ 저장값일 때) → Notice(형식 오류·저장 실패, 행의 마지막 자식).
+  // 초안은 settings store에 둔다(DC-48 ⑦⑨): 설정 화면을 떠났다 돌아와도 값과 [저장]이 남고, 저장 성공·[기본값으로]·앱 종료에 사라진다.
+  // 설정 파일을 못 쓴 저장 실패(`settings`)도 이 행의 마지막 자식 Notice다(DC-87 87-2: 화면 전체 1개라 settings.rowFailure를 읽는다).
   // 입력칸 줄(76-2) = 입력칸(남는 폭) + 같은 줄 끝의 [저장]·[기본값으로]. 폭이 모자라면 단추 묶음이 다음 줄 시작선으로 감긴다(ui.css .field-line).
   // 검증 시점(76-4, patterns.md §6.1): [저장] 때(포커스 칸·조합 중 아니면 select) + 입력칸 blur 때. 타이핑 중에는 오류가 없고
   // CHECK_DEBOUNCE_MS 뒤 예시 이름만 갱신한다(읽을 수 없으면 예시 줄을 비운다). blur 검증은 포커스가 행 밖으로 나갈 때(행의 focusout,
@@ -25,16 +27,23 @@
   import ErrorDetails from '../app/ErrorDetails.svelte';
   import Notice from '../ui/Notice.svelte';
   import SettingsRow from '../ui/SettingsRow.svelte';
+  import SaveFailedNotice from './SaveFailedNotice.svelte';
   import TextField from '../ui/TextField.svelte';
 
   const uid = $props.id();
   const errorId = `${uid}-error`;
+  const unsavedId = `${uid}-unsaved`;
+  /** 저장 실패 자리 이름(settings.rowFailure.row) */
+  const ROW = 'fileNameTemplate';
 
   /** 저장된 값. 규칙이 없으면(기본 이름) 기본 템플릿 문자열을 보인다 */
   const saved = $derived(settings.dto?.fileNameTemplate ?? DEFAULT_FILE_NAME_TEMPLATE);
 
-  let draft = $state('');
-  let synced: string | null = null;
+  // 칸 값 = 저장 안 한 초안이 있으면 그 값, 없으면 저장값. 저장값과 같아지면 초안을 지운다(원래 글자로 돌아오면 바뀜 아님)
+  const draft = $derived(settings.templateDraft ?? saved);
+  function setDraft(v: string) {
+    settings.templateDraft = v === saved ? null : v;
+  }
   let el: HTMLInputElement | null = $state(null);
   let rowEl: HTMLDivElement | null = $state(null);
   let composing = false;
@@ -45,13 +54,6 @@
   let failure = $state<AppError | null>(null);
   let busy = $state(false);
   let destroyed = false;
-
-  // 저장된 값이 바뀌면(저장·기본값으로·설정을 다시 읽음) 입력칸도 그 값으로 맞춘다
-  $effect(() => {
-    if (saved === synced) return;
-    synced = saved;
-    draft = saved;
-  });
 
   // 입력이 바뀌면 이전 오류를 걷고(진행 중인 blur 검증도 버린다), 디바운스 뒤 예시 이름을 새로 받는다. 늦게 온 응답은 버린다.
   let seq = 0;
@@ -135,8 +137,10 @@
   }
 
   const changed = $derived(draft !== saved);
+  /** 설정 파일을 못 쓴 저장 실패가 이 행의 것인가(DC-87). 그 밖의 실패는 지역 `failure` */
+  const settingsFail = $derived(settings.rowFailure?.row === ROW);
   const notDefault = $derived(draft.trim() !== DEFAULT_FILE_NAME_TEMPLATE);
-  // `settings`(설정 파일을 못 씀)는 B2 배너가 알린다
+  // `settings`(설정 파일을 못 씀)는 아래 SaveFailedNotice가 같은 자리(행의 마지막 자식)에 그린다
   const failCopy = $derived(failure && failure.code !== 'settings' ? errorCopy(failure, { place: 'other' }) : null);
   // 관리자에게 보내는 갈래(DC-27): [문제 보고용 정보 복사] + L2 report 링크(M12 리뷰 D2). 오류가 바뀌면 라벨을 되돌린다
   const reportCopied = new CopiedLabel();
@@ -161,10 +165,12 @@
     invalid ? t(ERROR_KEY[invalid.kind], { token: invalid.token === undefined ? '' : `{${invalid.token}}` }) : '',
   );
 
+  // 설명 순서: 오류 → 도움말 → '저장 안 됨'(DC-48 ⑧, 초안 ≠ 저장값일 때)
   function fieldProps(helpId: string | undefined) {
+    const rest = [helpId, changed ? unsavedId : undefined].filter(Boolean).join(' ') || undefined;
     return invalid
-      ? { invalid: true as const, 'aria-describedby': helpId ? `${errorId} ${helpId}` : errorId }
-      : { invalid: false as const, 'aria-describedby': helpId };
+      ? { invalid: true as const, 'aria-describedby': rest ? `${errorId} ${rest}` : errorId }
+      : { invalid: false as const, 'aria-describedby': rest };
   }
 
   async function save() {
@@ -188,11 +194,12 @@
       busy = false;
       return;
     }
-    failure = await settings.patch({ fileNameTemplate: draft });
+    const err = await settings.patch({ fileNameTemplate: draft }, { row: ROW });
+    failure = err?.code === 'settings' ? null : err;
     busy = false;
-    // 셸은 앞뒤 공백만 붙은 기본 규칙을 "규칙 없음"으로 저장한다. 저장된 값이 그대로면 위 동기화가 돌지 않으니
-    // 입력칸을 저장된 값으로 직접 맞춘다(안 그러면 [저장]이 남는다).
-    if (!failure) draft = saved;
+    // 저장 성공이면 초안이 사라진다(DC-48 ⑨). 셸은 앞뒤 공백만 붙은 기본 규칙을 "규칙 없음"으로 저장해 저장값이 그대로일 수 있어
+    // 직접 지운다(안 그러면 [저장]이 남는다). 실패하면 입력값·[저장]을 남긴다(DC-87 87-2)
+    if (!err) settings.templateDraft = null;
   }
 
   async function reset() {
@@ -201,10 +208,14 @@
     blurSeq++;
     if (settings.dto?.fileNameTemplate != null) {
       busy = true;
-      failure = await settings.patch({ fileNameTemplate: null });
+      const err = await settings.patch({ fileNameTemplate: null }, { row: ROW });
+      failure = err?.code === 'settings' ? null : err;
       busy = false;
+      // 실패하면 입력값을 남긴다(DC-87 87-2)
+      if (err) return;
     }
-    draft = DEFAULT_FILE_NAME_TEMPLATE;
+    // [기본값으로]는 초안을 버린다(DC-48 ⑨)
+    settings.templateDraft = null;
   }
 </script>
 
@@ -216,7 +227,7 @@
         <span class="field-line-input">
           <TextField
             labelledby={labelId}
-            bind:value={draft}
+            bind:value={() => draft, setDraft}
             bind:el
             disabled={busy}
             {...fieldProps(helpId)}
@@ -245,11 +256,17 @@
          불러온 직후 행이 한 줄 줄었다가 다시 느는 것을 막는다(DC-24 24-2, layout/load-shift) -->
     <p class="preview preview-reserve" aria-hidden="true"></p>
   {/if}
-  <!-- Notice는 행의 마지막 자식이다(76-1): 형식 오류와 저장 실패가 같은 자리 -->
+  {#if changed}
+    <!-- '저장 안 됨'(DC-48 ⑧): 예시 줄 다음·Notice 앞, 칸의 설명(aria-describedby)이다. 상태 조각이라 낭독 영역이 아니다 -->
+    <p class="unsaved" id={unsavedId} data-unsaved>{t('settings.unsaved')}</p>
+  {/if}
+  <!-- Notice는 행의 마지막 자식이다(76-1): 형식 오류와 저장 실패(설정 파일을 못 씀 포함, DC-87)가 같은 자리 -->
   {#if invalid}
     <div class="below">
       <Notice id={errorId} variant="inline" tone="danger">{invalidText}</Notice>
     </div>
+  {:else if settingsFail}
+    <div class="below"><SaveFailedNotice row={ROW} bare /></div>
   {:else if failCopy}
     <div class="below">
       <Notice variant="inline" tone="danger" title={failCopy.title} actions={failActions} help={noticeHelp(failCopy.helpId)} details={failCopy.detail ? errorDetails : undefined}>
@@ -272,7 +289,8 @@
   .below {
     padding: var(--space-2) var(--space-12) 0;
   }
-  .preview + .below {
+  .preview + .below,
+  .unsaved + .below {
     padding-top: var(--space-8);
   }
   .preview {
@@ -282,6 +300,14 @@
     font-size: var(--text-caption);
     line-height: var(--leading-caption);
     overflow-wrap: anywhere;
+  }
+  /* 상태 조각: 보조 글(4.5:1 이상, --fg-muted) caption 크기, 예시 줄과 같은 좌우 여백 */
+  .unsaved {
+    margin: 0;
+    padding: 0 var(--space-12);
+    color: var(--fg-muted);
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
   }
   .preview-reserve {
     height: var(--leading-caption);

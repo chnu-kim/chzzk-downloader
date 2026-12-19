@@ -601,3 +601,38 @@ for (const [label, coarse] of [
     await app.axe(`구간 편집(조작 줄 ${label})`);
   });
 }
+
+// UI 개편 DC-48 T48.4: 편집기 왕복. 고침 → Esc → 확인 → Esc(확인만 닫힘) → [닫기] → [적용하지 않고 닫기] → 다시 열기 = 확정값
+test('T48.4 바뀐 초안은 닫을 때 확인을 묻고, 버리면 다시 열 때 확정값이다', async ({ app }) => {
+  const card = await openCard(app);
+  // 확정값을 하나 만든다
+  await editBtn(card).click();
+  await start(app).fill('0:10:00');
+  await end(app).fill('0:20:00');
+  await applyBtn(app).click();
+  await expect(dialog(app)).toBeHidden();
+  await editBtn(card).click();
+  await expect(start(app)).toHaveValue('0:10:00');
+  await start(app).fill('0:15:00');
+  await app.page.keyboard.press('Escape');
+  const ask = app.page.getByRole('alertdialog', { name: t('rangeEditor.discard.title') });
+  await expect(ask).toBeVisible();
+  await expect(ask.getByRole('button', { name: t('rangeEditor.discard.keep') })).toBeFocused();
+  await app.axe('초안 버리기 확인');
+  await app.page.keyboard.press('Escape');
+  await expect(ask).toBeHidden();
+  await expect(dialog(app)).toBeVisible();
+  await expect(start(app)).toHaveValue('0:15:00');
+  await closeBtn(app).click();
+  await expect(ask).toBeVisible();
+  await ask.getByRole('button', { name: t('rangeEditor.discard.confirm') }).click();
+  await expect(dialog(app)).toBeHidden();
+  await expect(editBtn(card)).toBeFocused();
+  await editBtn(card).click();
+  await expect(start(app)).toHaveValue('0:10:00');
+  await expect(end(app)).toHaveValue('0:20:00');
+  // 안 바뀌었으면 바로 닫힌다
+  await closeBtn(app).click();
+  await expect(dialog(app)).toBeHidden();
+  await expect(ask).toHaveCount(0);
+});

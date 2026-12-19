@@ -114,7 +114,7 @@ describe('단추 변형(T14.7)', () => {
     expect(read('lib/components/ui/Notice.svelte')).toMatch(/<Link variant="web" onclick=\{help\.onclick\} label=/);
   });
 
-  it('danger 집합 = 14.3 목록: 행 층은 쿠키 [지우기] 하나, 대화상자 층은 D2·D7·편집자 그만두기 확인(DC-54) 실행 단추', () => {
+  it('danger 집합 = 14.3 목록: 행 층은 쿠키 [지우기] 하나, 대화상자 층은 D2·D7·편집자 그만두기 확인(DC-54)·초안 버리기 확인(DC-48, T48.10) 실행 단추', () => {
     const rowDanger: string[] = [];
     // Dialog.svelte는 대화상자 층 실행 단추의 tone을 호출부에서 받아 넘길 뿐이다(아래 대화상자 층 검사가 본다)
     for (const { file, src } of appSvelte.filter((x) => x.file !== 'lib/components/ui/Dialog.svelte')) {
@@ -124,7 +124,10 @@ describe('단추 변형(T14.7)', () => {
     const cookie = openTags(read('lib/components/settings/CookieSection.svelte'), 'Button').find((a) => /\btone="danger"/.test(a));
     expect(cookie).toMatch(/onclick=\{clear\}/);
     const dialogDanger = appSvelte.filter((x) => /secondary=\{\{[^}]*tone: 'danger'/.test(x.src)).map((x) => x.file).sort();
-    expect(dialogDanger).toEqual(['lib/components/app/OverwriteDialog.svelte', 'lib/components/jobs/JobList.svelte', 'lib/components/settings/AccountSection.svelte']);
+    expect(dialogDanger).toEqual(['lib/components/app/OverwriteDialog.svelte', 'lib/components/jobs/JobList.svelte', 'lib/components/receive/RangeEditor.svelte', 'lib/components/settings/AccountSection.svelte']);
+    // 초안 버리기 확인의 실행 단추 = 제목 동사(C-48-3), 안전 쪽 = [계속 편집](C-48-4)
+    expect(read('lib/components/receive/RangeEditor.svelte')).toContain("secondary={{ id: 'discard', tone: 'danger', label: t('rangeEditor.discard.confirm')");
+    expect(read('lib/components/receive/RangeEditor.svelte')).toContain("primary={{ id: 'keep', label: t('rangeEditor.discard.keep')");
     // 그만두기 확인의 실행 단추 = 행 단추와 같은 라벨(공통 확인 키 아님), 안전 쪽 = [편집자 유지]
     expect(read('lib/components/settings/AccountSection.svelte')).toMatch(/secondary=\{\{ id: 'leave', tone: 'danger', label: t\('delegated\.leave'\)/);
     // JobList의 실행 단추는 D2(취소하고 지우기) 하나다

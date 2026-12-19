@@ -10,9 +10,11 @@
   import RadioGroup from '../ui/RadioGroup.svelte';
   import SettingsRow from '../ui/SettingsRow.svelte';
   import Skeleton from '../ui/Skeleton.svelte';
+  import SaveFailedNotice from './SaveFailedNotice.svelte';
   import SettingsSection from './SettingsSection.svelte';
 
-  let { save, busy = false }: { save: (p: SettingsPatch) => Promise<void>; busy?: boolean } = $props();
+  /** 즉시 저장(행 이름 + 패치). 설정 파일을 못 쓴 실패는 그 행 아래 Notice(DC-87 87-2) */
+  let { save, busy = false }: { save: (row: string, p: SettingsPatch) => Promise<void>; busy?: boolean } = $props();
 
   // 값 → copy 키는 리터럴 표로 고른다(키를 조립하지 않는다)
   const TEXT_SCALE_LABEL = {
@@ -44,7 +46,7 @@
 
 <SettingsSection title={t('settings.view')} {busy}>
   {#key settings.revision}
-    <SettingsRow label={t('settings.textScale')}>
+    <SettingsRow data-save-row="textScale" label={t('settings.textScale')}>
       {#snippet control({ labelId })}
         {#if dto}
           <RadioGroup
@@ -53,7 +55,7 @@
             labelledby={labelId}
             value={dto.textScale}
             options={textScaleOptions}
-            onchange={(v) => void save({ textScale: v })}
+            onchange={(v) => void save('textScale', { textScale: v })}
           />
         {:else if loading.visible}
           <!-- 자리 표시 = 불러온 뒤 선택지 묶음의 자리·크기(DC-24 24-2): 같은 묶음을 보이지 않게 그려 잰다 -->
@@ -63,8 +65,9 @@
         {/if}
       {/snippet}
     </SettingsRow>
+    <SaveFailedNotice row="textScale" />
     {#if platform.known === 'linux'}
-      <SettingsRow label={t('settings.theme')}>
+      <SettingsRow data-save-row="theme" label={t('settings.theme')}>
         {#snippet control({ labelId })}
           {#if dto}
             <RadioGroup
@@ -73,7 +76,7 @@
               labelledby={labelId}
               value={dto.theme}
               options={themeOptions}
-              onchange={(v) => void save({ theme: v })}
+              onchange={(v) => void save('theme', { theme: v })}
             />
           {:else if loading.visible}
             <Skeleton variant="control">
@@ -82,6 +85,7 @@
           {/if}
         {/snippet}
       </SettingsRow>
+      <SaveFailedNotice row="theme" />
     {/if}
   {/key}
 </SettingsSection>

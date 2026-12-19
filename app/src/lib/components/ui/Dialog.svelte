@@ -204,6 +204,13 @@
       if (!e.repeat) onclose();
       return;
     }
+    // Mod+Enter(카드·편집 화면의 적용·받기 단축키)는 대화상자 안에서 아무 동작도 없다: 포커스한 단추를 누르지 않고 아래 층에도
+    // 새지 않는다(UI 개편 DC-48 ②, 초안 버리기 확인에서 [구간 적용하기]가 돌지 않게. 모든 대화상자에 같은 규칙)
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     // 포커스가 버튼이 아닐 때 Enter는 아무것도 하지 않는다(버튼 위 Enter는 네이티브 클릭)
     if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) {
       e.preventDefault();

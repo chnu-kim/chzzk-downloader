@@ -616,8 +616,18 @@ export function install(scenario: Scenario = {}): E2EController {
       return settings;
     },
     // 셸과 같게: 저장된 값이 없던 상태의 처음 저장만 사용도 켠다(app.md 구현 중 변경 130)
-    set_naver_cookies: () =>
-      (settings = { ...settings, naverCookiesSaved: true, useNaverCookies: settings.naverCookiesSaved ? settings.useNaverCookies : true }),
+    // failNext('set_naver_cookies', settings 코드)는 셸처럼 쿠키는 저장하고 처음 저장의 자동 켜기만 못 쓴 채 실패한다(UI 개편 DC-87 87-3).
+    // 다른 코드(io 등)는 자격 증명 파일을 못 쓴 것이라 아무것도 저장하지 않고 실패한다(87-4)
+    set_naver_cookies: () => {
+      const f = failures.set_naver_cookies;
+      if (f?.code === 'settings') {
+        delete failures.set_naver_cookies;
+        settings = { ...settings, naverCookiesSaved: true };
+        throw f;
+      }
+      takeFail('set_naver_cookies');
+      return (settings = { ...settings, naverCookiesSaved: true, useNaverCookies: settings.naverCookiesSaved ? settings.useNaverCookies : true });
+    },
     clear_naver_cookies: () => (settings = { ...settings, naverCookiesSaved: false, useNaverCookies: false }),
     // 셸 흉내: 후보 폴더(dir = null)로 가져오면 결과와 상관없이 답이다(DC-71 71.1). 가짜 백엔드는 늘 "찾지 못함"
     // 고른 폴더는 성공했을 때만 후보·표식을 지운다(`scenario.legacyImport`)

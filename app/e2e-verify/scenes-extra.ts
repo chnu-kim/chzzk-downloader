@@ -456,12 +456,57 @@ export const EXTRA_SCENES: VScene[] = [
     scenario: () => ({}),
     drive: async (app) => {
       await openSettings(app);
-      await app.ctl((c, e) => c.failNext('update_settings', e), appError('io'));
+      // 설정 파일을 못 쓴 실패(셸이 settings 코드로 올림, DC-87 87-1). M19a는 io로 대신 찍었다(carryover)
+      await app.ctl((c, e) => c.failNext('update_settings', e), appError('settings', { payload: { type: 'path', path: '/합성/설정/settings.json' } }));
       await typeTemplate(app, '{date}_{channel}_{title}');
       await app.page.locator('[data-template-row] .preview', { hasText: '_' }).waitFor();
       await saveTemplate(app);
     },
     ready: (p) => p.locator('[data-template-row] [role="alert"]'),
+  },
+  // ── UI 개편 M19b(DC-87 T87.12): 설정 화면 컨트롤의 저장 실패 = 그 행 아래 Notice 하나. 쿠키 자동 켜기 실패는 쿠키 사용 스위치 아래 ──
+  {
+    id: '설정 저장 실패(스위치)',
+    slug: 'settings-save-failed-switch',
+    ref: 'DC-87',
+    scenario: () => ({}),
+    drive: async (app) => {
+      await openSettings(app);
+      await app.ctl((c, e) => c.failNext('update_settings', e), appError('settings', { payload: { type: 'path', path: '/합성/설정/settings.json' } }));
+      // 받기 그룹 마지막 스위치(메타데이터 넣기)를 키보드처럼
+      const sw = app.page.getByRole('switch', { name: t('settings.embedMetadata') });
+      await focusLikeKeyboard(sw);
+      await app.page.keyboard.press('Space');
+    },
+    ready: (p) => p.locator('[data-save-row="embedMetadata"] + .save-failed [role="alert"]'),
+  },
+  {
+    id: '설정 네이버 로그인 정보(자동 켜기 실패)',
+    slug: 'settings-cookie-autoenable-failed',
+    ref: 'DC-87',
+    scenario: () => ({}),
+    drive: async (app) => {
+      await openSettings(app);
+      await app.page.locator('summary', { hasText: t('dialog.legacy.item.cookies') }).click();
+      await app.page.getByLabel('NID_AUT', { exact: true }).fill('합성값');
+      await app.page.getByLabel('NID_SES', { exact: true }).fill('합성값');
+      await app.ctl((c, e) => c.failNext('set_naver_cookies', e), appError('settings'));
+      await app.page.getByRole('button', { name: t('common.save'), exact: true }).last().click();
+    },
+    ready: (p) => p.locator('[data-save-row="useNaverCookies"] + .save-failed [role="alert"]'),
+  },
+  // ── UI 개편 M19b(DC-48 T48.9): 편집기 초안 버리기 확인 대화상자 ──
+  {
+    id: '구간 편집(초안 버리기 확인)',
+    slug: 'x-editor-discard-confirm',
+    ref: 'DC-48',
+    scenario: () => ({ resolve: { [R.url]: R } }),
+    drive: async (app, env) => {
+      await openEditor(app, env, R.url);
+      await app.page.getByRole('textbox', { name: t('range.start') }).fill('0:10:00');
+      await app.page.keyboard.press('Escape');
+    },
+    ready: (p) => p.getByRole('alertdialog', { name: t('rangeEditor.discard.title') }),
   },
   {
     id: '설정 불러오는 중(기본값이 아닌 파일 이름 규칙)',

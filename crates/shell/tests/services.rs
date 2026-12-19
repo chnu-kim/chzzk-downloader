@@ -13,7 +13,7 @@ use chzzk_shell::services::{
     AppPaths, DEFAULT_FOLDER_NAME, LEGACY_FOLDER_NAME, SettingsService, default_download_folder,
     enqueue,
 };
-use chzzk_shell::{ErrorCode, OwnershipGate};
+use chzzk_shell::{ErrorCode, ErrorPayload, OwnershipGate};
 use common::fake::Script;
 use common::harness::{Harness, request, settle, until};
 use tempfile::TempDir;
@@ -545,6 +545,126 @@ fn first_save_settings_failure_keeps_saved_off() {
     assert!(d.naver_cookies_saved && !d.use_naver_cookies);
     assert!(!has_cookies(&svc));
     assert!(t.path().join("config/credentials.json").exists());
+}
+
+// ---------------------------------------------------------------------------
+// 설정 파일 쓰기 실패 = `settings` 코드(UI 개편 DC-87 87-1, app.md 구현 중 변경 202)
+// ---------------------------------------------------------------------------
+
+fn settings_path_of(e: &chzzk_shell::AppError) -> Option<String> {
+    match &e.payload {
+        Some(ErrorPayload::Path { path }) => Some(path.clone()),
+        _ => None,
+    }
+}
+
+/// T87.1: 설정 파일 자리에 같은 이름의 폴더가 있어 쓰지 못하면 `update_settings`는 `settings` 코드이고 경로는 설정 파일이다.
+/// 메모리 값도 그대로다(다음 읽기가 저장된 값을 돌려준다).
+#[test]
+fn settings_write_failure_is_settings_code_with_file_path() {
+    let t = TempDir::new().unwrap();
+    let svc = open(t.path());
+    let settings = t.path().join("config").join("settings.json");
+    let _ = std::fs::remove_file(&settings);
+    std::fs::create_dir_all(settings.join("x")).unwrap();
+
+    let e = svc
+        .update(SettingsPatch {
+            keep_awake: Some(false),
+            ..patch()
+        })
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Settings);
+    assert_eq!(
+        settings_path_of(&e).as_deref(),
+        Some(&*settings.to_string_lossy())
+    );
+    // 기본값(켜짐) 그대로다
+    assert!(svc.get().keep_awake);
+}
+
+/// T87.2: 새 seam(`AppError::settings_write`)에 쓰기 실패 넷을 넣으면 모두 `settings`·설정 파일 경로이고,
+/// 그 밖의 코어 오류(직렬화 = 이미 `settings`, 연결 오류)는 원래 코드·경로 그대로다.
+#[test]
+fn settings_write_seam_maps_storage_errors_only() {
+    let file = Path::new("/설정/settings.json");
+    let other = PathBuf::from("/설정/.tmp");
+    let writes = [
+        chzzk_core::Error::DiskFull {
+            path: other.clone(),
+        },
+        chzzk_core::Error::FileTooLarge {
+            path: other.clone(),
+        },
+        chzzk_core::Error::FileLocked {
+            path: other.clone(),
+        },
+        chzzk_core::Error::Io {
+            op: "write",
+            path: other.clone(),
+            source: std::io::Error::other("합성"),
+        },
+    ];
+    for w in &writes {
+        let e = chzzk_shell::AppError::settings_write(w, file);
+        assert_eq!(e.code, ErrorCode::Settings, "{w:?}");
+        assert_eq!(
+            settings_path_of(&e).as_deref(),
+            Some(&*file.to_string_lossy())
+        );
+    }
+    let ser = chzzk_core::Error::Settings("직렬화".into());
+    let e = chzzk_shell::AppError::settings_write(&ser, file);
+    assert_eq!(e.code, ErrorCode::Settings);
+    assert_eq!(settings_path_of(&e), None);
+    let partial = chzzk_core::Error::PartialRecording { path: other };
+    let e = chzzk_shell::AppError::settings_write(&partial, file);
+    assert_eq!(e.code, ErrorCode::PartialRecording);
+}
+
+/// T87.3: 입력 검증 실패(상대 경로 저장 폴더)는 `invalidInput` 그대로다.
+#[test]
+fn relative_download_folder_stays_invalid_input() {
+    let t = TempDir::new().unwrap();
+    let svc = open(t.path());
+    let e = svc
+        .update(SettingsPatch {
+            download_folder: Nullable::Set("상대/폴더".into()),
+            ..patch()
+        })
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::InvalidInput);
+}
+
+/// T87.4: `useNaverCookies: true`가 자격 증명을 읽다 실패하면 그 코드 그대로다(설정 파일 경로로 바꿔 감싸지 않는다).
+/// 깨진 형식 = 자격 증명 쪽 `settings`(경로 없음), 자격 증명 자리가 폴더 = `io`(자격 증명 경로).
+#[test]
+fn credential_read_failure_keeps_its_code() {
+    let t = TempDir::new().unwrap();
+    let svc = open(t.path());
+    let creds = t.path().join("config").join("credentials.json");
+    let settings = t.path().join("config").join("settings.json");
+    std::fs::create_dir_all(t.path().join("config")).unwrap();
+    std::fs::write(&creds, b"{not json").unwrap();
+    let on = || SettingsPatch {
+        use_naver_cookies: Some(true),
+        ..patch()
+    };
+    let e = svc.update(on()).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Settings);
+    assert_ne!(
+        settings_path_of(&e).as_deref(),
+        Some(&*settings.to_string_lossy())
+    );
+
+    std::fs::remove_file(&creds).unwrap();
+    std::fs::create_dir_all(creds.join("x")).unwrap();
+    let e = svc.update(on()).unwrap_err();
+    assert_ne!(e.code, ErrorCode::Settings);
+    assert_ne!(
+        settings_path_of(&e).as_deref(),
+        Some(&*settings.to_string_lossy())
+    );
 }
 
 /// 헤더로 보낼 수 없는 쿠키는 저장하지 않고, 오류에 값을 넣지 않는다.

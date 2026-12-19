@@ -1,7 +1,8 @@
 <script lang="ts">
   // 구간 편집 화면(range-editor.md, D67): 빠른 다시보기 카드가 소유하는 창 전체 레이어. 위는 영상(모니터), 아래는 타임라인 패널이다.
   // 상태는 셋이다(RE2). 카드의 확정 구간 `applied`는 이 화면이 읽기만 하고, 여기서 고치는 것은 초안 `draft`(칸 두 글자)뿐이다.
-  // [구간 적용하기]는 `applyDraft`로 검증해 통과할 때만 `onapply`로 확정값을 카드에 돌려주고, [닫기]·Esc는 초안만 버린다(RE17: 확인 없음).
+  // [구간 적용하기]는 `applyDraft`로 검증해 통과할 때만 `onapply`로 확정값을 카드에 돌려준다. [닫기]·Esc는 초안이 열 때와 같으면 바로 닫고,
+  // 달라졌으면 초안 버리기 확인 대화상자를 띄운다(UI 개편 DC-48 ①~④, RE17 뒤집기). 대화상자가 열린 동안 편집 화면은 inert다(공용 modalLayer).
   // 레이어는 공용 `modalLayer`로 body 직속에 붙고 다른 층은 inert다(RE1). 붙는 동안 `ui.rangeEditorOpen`이 true라 창 수준 처리기가 거른다(RE15).
   // 세션은 [영상 보기]를 눌렀을 때 연다(RE7, watchSession). 영상과 구간의 결합(`coupled` = hls.js로 붙고 메타데이터를 읽음, PS12/RE8)이 되면
   // 조작 줄·재생 위치·영상 탐색이 켜진다. 그 전에는 타임라인과 칸이 칸 편집기로만 동작한다(손잡이는 초안만 고친다).
@@ -70,6 +71,8 @@
   import Notice from '../ui/Notice.svelte';
   import { noticeHelp } from '../../help';
   import { gateActions } from './gateActions';
+  import ConfirmDialog from '../ui/ConfirmDialog.svelte';
+  import { modalLayerDepth } from '../ui/modalLayer';
   import Sheet from '../ui/Sheet.svelte';
   import TextField from '../ui/TextField.svelte';
   import EditorTimeline from './EditorTimeline.svelte';
@@ -99,6 +102,10 @@
 
   // 초안은 열 때 확정값에서 만든다(이후 확정값이 바뀌어도 따라가지 않는다: 열린 동안 카드는 inert다)
   let draft: Fields = $state(untrack(() => draftOf(applied, view.meta.durationSecs)));
+  /** 열 때의 초안(DC-48 ①의 비교 기준) */
+  const opened: Fields = untrack(() => draftOf(applied, view.meta.durationSecs));
+  /** 초안 버리기 확인이 열려 있는가(DC-48 ②) */
+  let discardAsk = $state(false);
   let draftErr: RangeError | null = $state(null);
 
   const uid = $props.id();
@@ -710,6 +717,36 @@
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') flushSeek(f);
   }
 
+  // ---- 닫기(DC-48) ----
+  /** 초안이 열 때와 달라졌는가: 앞뒤 공백을 뺀 칸 글자 비교(지우기·손잡이·I/O 모두 칸 글자를 바꾼다, 원래 글자로 돌아오면 바뀜 아님) */
+  const draftChanged = $derived(draft.start.trim() !== opened.start.trim() || draft.end.trim() !== opened.end.trim());
+
+  /** 확인을 열 때의 모달 층 수(편집 화면까지). 확인 층이 떨어진 뒤에 편집 화면을 닫는다 */
+  let depthBeforeAsk = 0;
+
+  /**
+   * 확인의 [적용하지 않고 닫기]: 초안을 버리고 닫는다(onapply 없음). 확인 층이 먼저 떨어진 뒤(퇴장 움직임이 끝난 뒤) 편집 화면을
+   * 닫는다: 확인 층이 맨 위에 남은 채 편집 화면 층이 떨어지면 카드 쪽이 아직 inert라 연 단추로 포커스가 돌아가지 못한다
+   */
+  function discard() {
+    discardAsk = false;
+    const wait = () => {
+      if (unmounted) return;
+      if (modalLayerDepth() <= depthBeforeAsk) onclose();
+      else requestAnimationFrame(wait);
+    };
+    wait();
+  }
+
+  /** [닫기]·Esc(사다리 3단계): 바뀌지 않았으면 바로 닫고, 바뀌었으면 확인을 묻는다 */
+  function requestClose() {
+    if (draftChanged) {
+      depthBeforeAsk = modalLayerDepth();
+      discardAsk = true;
+    }
+    else onclose();
+  }
+
   // ---- 키 ----
   /** 영상이 전체 화면인가(웹뷰가 Esc로 전체 화면을 푼다, RE16 (2)) */
   function inFullscreen(): boolean {
@@ -740,7 +777,7 @@
     }
     e.preventDefault();
     e.stopPropagation();
-    onclose();
+    requestClose();
   }
 
   /**
@@ -825,7 +862,7 @@
     const offEscape = ui.onEscape(() => {
       // 끌기 중이면 취소만 하고 닫지 않는다(받은 것으로 친다)
       if (tl?.cancelDrag()) return true;
-      if (!inFullscreen()) onclose();
+      if (!inFullscreen()) requestClose();
       return true;
     });
     queueMicrotask(focusTitle);
@@ -949,17 +986,21 @@
     }
   });
 
-  onDestroy(() => session.destroy());
+  let unmounted = false;
+  onDestroy(() => {
+    unmounted = true;
+    session.destroy();
+  });
 </script>
 
-<Sheet labelledby={titleId} describedby={subId} {opener} returnFocus={() => ui.urlTarget?.focus()} bind:el={rootEl} {onkeydown}>
+<Sheet labelledby={titleId} describedby={subId} {opener} returnFocus={() => ui.urlTarget?.focus()} bind:el={rootEl} aria-modal={discardAsk ? undefined : 'true'} {onkeydown}>
   <header class="head">
     <div class="titles">
       <h1 id={titleId} class="title" tabindex="-1" data-focus-container bind:this={h1El}>{t('rangeEditor.title')}</h1>
       <p id={subId} class="fullsheet-context">{t('rangeEditor.context.label', { kind: kindLabel('rewind'), title: view.meta.title })}</p>
     </div>
     <div class="actions">
-      <Button onclick={onclose}>{t('common.close')}</Button>
+      <Button onclick={requestClose}>{t('common.close')}</Button>
       <Button
         variant="primary"
         kbd={shortcutText(platform.os, 'submit')}
@@ -1261,6 +1302,17 @@
   </section>
   </div>
 </Sheet>
+
+<!-- 초안 버리기 확인(DC-48 ②, DC-67): 오른쪽 채움 = 첫 포커스 = Enter = 편집 계속, 왼쪽 = 적용하지 않고 닫기(secondary danger).
+     Esc는 이 대화상자만 닫는다. 셋째 단추([적용하고 닫기])는 없다(③). 닫히면 포커스는 연 요소([닫기] 등)로 돌아간다 -->
+<ConfirmDialog
+  open={discardAsk}
+  title={t('rangeEditor.discard.title')}
+  body={t('rangeEditor.discard.body')}
+  onclose={() => (discardAsk = false)}
+  primary={{ id: 'keep', label: t('rangeEditor.discard.keep'), onclick: () => (discardAsk = false) }}
+  secondary={{ id: 'discard', tone: 'danger', label: t('rangeEditor.discard.confirm'), onclick: discard }}
+/>
 
 <style>
   /* 시트(.fullsheet, ui.css)는 세로 flex다: 머리 줄은 늘 보이고(스크롤되지 않는다) 몸통만 스크롤된다 */

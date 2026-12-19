@@ -58,7 +58,10 @@
       toasts.push(r ? t('legacy.done') : t('legacy.notFound'), r ? 'success' : 'info');
     } catch (e) {
       settings.legacyPromptDone = true;
-      toasts.push(errorCopy(e as AppError, { place: 'other' }).title, 'danger');
+      const err = e as AppError;
+      // 설정 파일을 못 쓴 실패는 설정 화면 밖이라 B2가 알리고 [다시 시도]가 같은 가져오기를 다시 한다(UI 개편 DC-87 87-3)
+      if (err.code === 'settings') settings.failOutside(err, () => settings.importLegacy(null));
+      else toasts.push(errorCopy(err, { place: 'other' }).title, 'danger');
     } finally {
       busy = false;
       after();

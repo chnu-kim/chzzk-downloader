@@ -1487,7 +1487,9 @@
   align-items: stretch;
   min-height: var(--toolbar-h);
   /* 링 자리(UI 개편 MG2): 단추가 툴바 높이를 채우는 아주 크게(컨트롤 56 > 툴바 44)에서 단추 링(굵기 2 + 간격 2) 위쪽이 창 위끝에 잘렸다.
-     border-box라 컨트롤이 툴바보다 낮은 보통 크기에서는 높이가 그대로다 */
+     border-box라 툴바 높이 = max(--toolbar-h, 툴바 단추 + 위아래 링 자리 + 아래 선): 보통 44 그대로, 크게 45(단추 36), 터치 49(단추 40),
+     아주 크게 65(단추 56). 터치는 링 위 선이 창 위끝 밖이라 안 보였고(단추 2~42), 크게는 링 아래 선이 툴바 아래 선과 1px 겹쳤다(단추 4~40,
+     선 43). 링이 모든 크기에서 툴바 안에 들어가도록 함께 커진다(MG2 리뷰 D3, app.md 구현 중 변경 301 ④) */
   padding-block: var(--space-4);
   background: var(--bg);
   border-bottom: 1px solid var(--separator);

@@ -122,6 +122,8 @@ export function revealReasonIn(node: Element): boolean {
   const band = viewBand(sp);
   const cs = getComputedStyle(a);
   const r = a.getBoundingClientRect();
+  // 컨트롤이 띠 밖이면 사용자가 스크롤로 치워 둔 것이다: 당기지 않는다(MG2 리뷰 D4, keepFocusAfterGrow와 같은 막)
+  if (r.bottom <= band.top + 0.5 || r.top >= band.bottom - 0.5) return false;
   const boxes = reasons.map((el) => el.getBoundingClientRect());
   if (boxes.every((b) => b.top >= band.top - 1 && b.bottom <= band.bottom + 1)) return false;
   const top = Math.min(r.top - (parseFloat(cs.scrollMarginTop) || 0), ...boxes.map((b) => b.top));
@@ -134,18 +136,30 @@ export function revealReasonIn(node: Element): boolean {
 }
 
 /**
- * Svelte 동작: 붙은 요소(배너 자리)가 나타나거나 크기가 바뀔 때마다 `keepFocusAfterGrow`·`revealReasonIn`을 부른다(UI 개편 MG2). 나타남은 0에서 자란 것으로 친다:
- * 앱을 켠 뒤 업데이트 배너가 늦게 나타나 그 아래 주소 칸(포커스)을 창 밖으로 밀었다(아주 크게 320×231 `x-update-downloading`)
+ * Svelte 동작: 붙은 요소(배너 자리)가 나타나거나 크기가 바뀔 때마다 `keepFocusAfterGrow`를, 막힌 단추에 새 이유가 생겼을 때 한 번 `revealReasonIn`을
+ * 부른다(UI 개편 MG2). 나타남은 0에서 자란 것으로 친다: 앱을 켠 뒤 업데이트 배너가 늦게 나타나 그 아래 주소 칸(포커스)을 창 밖으로 밀었다
+ * (아주 크게 320×231 `x-update-downloading`)
  */
 export function focusKeeper(node: HTMLElement) {
   if (typeof ResizeObserver === 'undefined') return {};
   let last = 0;
+  // 이유를 맞춘 (포커스, 이유 id들) 짝. 같은 짝이면 다시 맞추지 않는다: 진행 글 길이가 바뀌어 배너 크기가 바뀔 때마다 사용자가 치워 둔
+  // 스크롤을 되당겼다(MG2 리뷰 D4). 막힌 단추를 누른 직후처럼 새 이유가 생겼을 때 한 번만 맞춘다
+  let reasonFor: { el: Element; ids: string } | null = null;
   const ro = new ResizeObserver(() => {
     const h = node.getBoundingClientRect().height;
     const grow = h - last;
     last = h;
     if (grow === 0) return;
     keepFocusAfterGrow(node, grow);
+    const a = document.activeElement;
+    const ids = a && node.contains(a) && a.getAttribute('aria-disabled') === 'true' ? (a.getAttribute('aria-describedby') ?? '') : '';
+    if (!a || !ids) {
+      reasonFor = null;
+      return;
+    }
+    if (reasonFor?.el === a && reasonFor.ids === ids) return;
+    reasonFor = { el: a, ids };
     revealReasonIn(node);
   });
   ro.observe(node);

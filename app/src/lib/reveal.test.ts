@@ -231,6 +231,56 @@ describe('revealReasonIn', () => {
     expect(revealReasonIn(banner)).toBe(false);
     expect(scrollTop()).toBe(100);
   });
+
+  it('사용자가 스크롤로 컨트롤까지 띠 밖으로 치워 두었으면 당기지 않는다(MG2 리뷰 D4)', () => {
+    const { banner, reason, btn, scrollTop } = setupReason();
+    box(reason, -150, -70);
+    box(btn, -60, -20);
+    expect(revealReasonIn(banner)).toBe(false);
+    box(btn, 240, 280);
+    box(reason, 285, 300);
+    expect(revealReasonIn(banner)).toBe(false);
+    expect(scrollTop()).toBe(100);
+  });
+
+  it('focusKeeper: 새 이유가 생겼을 때 한 번만 맞추고, 같은 이유로 배너 크기만 바뀌면(진행 글 길이) 치워 둔 스크롤을 되당기지 않는다(MG2 리뷰 D4)', () => {
+    const { banner, reason, btn, scrollTop } = setupReason();
+    let fire: (() => void) | null = null;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(cb: () => void) {
+          fire = cb;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    try {
+      let h = 120;
+      banner.getBoundingClientRect = () => ({ top: 0, bottom: h, left: 0, right: 100, width: 100, height: h, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+      const a = focusKeeper(banner);
+      // [지금 업데이트]를 누른 직후: 이유(진행 글)가 띠 위로 나가 있다 → 맞춘다
+      box(reason, 3, 83);
+      box(btn, 105, 145);
+      fire!();
+      expect(scrollTop()).toBe(100 - 62);
+      // 사용자가 스크롤로 이유를 다시 띠 위로 치웠고(단추는 보임) 진행 글이 길어져 배너가 자람 → 그대로 둔다
+      box(reason, 3, 83);
+      h = 140;
+      fire!();
+      expect(scrollTop()).toBe(100 - 62);
+      // 이유 id가 바뀌면(새 이유) 다시 한 번 맞춘다
+      reason.id = 'c9-installing';
+      btn.setAttribute('aria-describedby', 'c9-installing');
+      h = 150;
+      fire!();
+      expect(scrollTop()).toBe(100 - 62 - 62);
+      a.destroy?.();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 // UI 개편 MG2: Tab 포커스가 상자만 보이고 멈춘 자리(띠 위끝 + 2px)에서 링 자리(scroll-margin)까지 보인다

@@ -114,6 +114,53 @@ test('T60.13: 320×231 아주 크게는 동작·danger 둘 가운데 1장 보이
   await expect.poll(() => app.args('remove_job')).toEqual([{ id: 2 }]);
   await expect(toast).toContainText(t('toast.copyFailed.url'));
   await expect.poll(async () => (await geometry(app)).cards.length).toBe(1);
+  // 넘친 묶음에서 포커스를 받은 장은 위끝이 묶음 위끝에 맞는다(장 위 테두리가 잘리지 않음, MG2 수정 캡처). 포커스는 그 장의 [✕]
+  await expect(page.locator('.toast-band[data-overflow]')).toHaveCount(1);
+  await expect(toast.getByRole('button', { name: t('common.close') })).toBeFocused();
+  await expect
+    .poll(() => page.evaluate(() => Math.round(document.querySelector('.toast-card:not([data-leaving])')!.getBoundingClientRect().top - document.querySelector('.toast-band')!.getBoundingClientRect().top)))
+    .toBe(0);
+});
+
+// 아주 크게 320×231에서는 짧은 정보 토스트도 두 줄(100px)이라 어느 식의 B(사양 98·링 자리 62)보다 커 넘친다. 한 줄 토스트(64px)가 링 자리까지
+// 남긴 상한(62)과 사양 상한 사이에 드는 자리는 같은 높이의 넓은 창(720×231, 아주 크게 = 좁은 레이아웃)에서 잰다
+test('MG2 리뷰 D1: 아주 크게 231 높이 창의 한 줄 토스트는 링 자리를 내주고 통째로 보인다(묶음이 스크롤 상자가 되지 않음), 툴바 아래 컨트롤 한 개는 남는다', async ({ app }) => {
+  const { page } = app;
+  await page.setViewportSize({ width: 720, height: 231 });
+  // 한 줄 정보 토스트: 서명 확인 실패 배너의 [업데이트 확인]이 최신이면 '최신 버전이에요'(AppBanners recheckUpdate)
+  const available = { version: '9.9.9', current: '0.0.0-e2e', notes: null, pubDate: null };
+  const auth = { state: 'signedIn' as const, channelId: null, channelName: '테스트 채널', reason: null, pending: null, offline: null, verifiedAt: 1_767_322_800, canReconnect: false, isAdmin: false, delegatedChannels: [], delegationsCheckedAt: null };
+  await app.open({ auth, jobs: [done(1, A)], settings: { textScale: 'x-large' }, update: { available, install: 'untrusted', check: { result: 'upToDate' } } });
+  await page.getByRole('button', { name: t('update.install') }).click();
+  await page.getByRole('region', { name: t('update.untrusted') }).getByRole('button', { name: t('settings.about.checkUpdate') }).click();
+  const toast = page.locator('.toast-card:not([data-leaving]) .notice-toast');
+  await expect(toast).toContainText(t('settings.about.upToDate'));
+  const g = () =>
+    page.evaluate(() => {
+      const px = (v: string) => {
+        const p = document.createElement('div');
+        p.style.cssText = `position:absolute;visibility:hidden;height:${v}`;
+        document.body.append(p);
+        const h = p.getBoundingClientRect().height;
+        p.remove();
+        return h;
+      };
+      const band = document.querySelector('.toast-band') as HTMLElement;
+      const card = document.querySelector('.toast-card:not([data-leaving]) .notice-toast')!.getBoundingClientRect();
+      const bar = document.querySelector('header.toolbar')!.getBoundingClientRect();
+      const b = band.getBoundingClientRect();
+      // 링 자리까지 남긴 상한(Toaster fitBand의 bandRing): 창 − 툴바 아래끝 − 컨트롤 − 위아래 링 자리 − 가장자리 둘
+      const ringBand = Math.floor(innerHeight - bar.bottom - px('var(--control-h)') - 2 * px('var(--space-4)') - 2 * px('var(--edge)'));
+      return { card: card.height, band: b.height, overflow: band.hasAttribute('data-overflow'), gap: b.top - bar.bottom, controlH: px('var(--control-h)'), ringBand };
+    });
+  await expect.poll(async () => (await g()).band).toBeGreaterThan(0);
+  const r = await g();
+  // 이 창에서 한 줄 토스트가 링 자리까지 남긴 상한보다 크다(시험이 뜻이 있는 조건)
+  expect(r.card).toBeGreaterThan(r.ringBand);
+  expect(r.card).toBeLessThanOrEqual(r.ringBand + 8);
+  expect(r.overflow).toBe(false);
+  expect(Math.abs(r.band - r.card)).toBeLessThanOrEqual(1);
+  expect(r.gap).toBeGreaterThanOrEqual(r.controlH);
 });
 
 test('T60.14: 창 높이 768 → 231 → 768 왕복에서 보이던 장을 숨기지 않고, 231에서 넘치는 묶음은 B 높이로 스크롤한다', async ({ app }) => {

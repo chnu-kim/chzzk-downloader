@@ -510,22 +510,13 @@ export const EXTRA_SCENES: VScene[] = [
       // 완료 토스트가 도착(낭독)했지만 1366에서는 상한 3이 차 기다린다
       const ids = () => [...document.querySelectorAll('.toast-card:not([data-leaving]) [data-toast]')].map((e) => e.getAttribute('data-toast') ?? '');
       const before = await page.evaluate(ids);
-      // 닫은 장 자리를 기다리던 장이 받는다: 닫기 전에 없던 장(id)이 보이고 나가는 장이 떨어질 때까지.
-      // 남은 장 옆에 기다리던 장이 상한(⑮ min(B, 창 높이/2 − 툴바 높이 − --edge)) 안에 안 들어가면 그 장도 닫아 자리를 만든다
-      // (UI 개편 MG2: 아주 크게에서 툴바가 링 자리만큼 높아져 720에서 되돌리기 장 옆에 완료 장이 안 들어간다). 보이는 장을 다 닫아도
-      // 기다리던 장이 안 보이면 실패다
-      for (let k = 0; ; k++) {
-        await page.locator('.toast-card:not([data-leaving]) .notice-close').first().click();
-        const shown = await page
-          .waitForFunction(
-            ([src, b]) => document.querySelectorAll('.toast-card[data-leaving]').length === 0 && (0, eval)(src)().some((x: string) => !b.includes(x)),
-            [ids.toString(), before] as const,
-            { timeout: k + 1 >= before.length ? 5000 : 1500 },
-          )
-          .then(() => true, () => false);
-        if (shown) break;
-        if (k + 1 >= before.length) throw new Error(`보이던 장 ${before.length}개를 다 닫아도 기다리던 장이 보이지 않음`);
-      }
+      await page.locator('.toast-card:not([data-leaving]) .notice-close').first().click();
+      // 닫은 장 자리를 기다리던 장이 받는다: 닫기 전에 없던 장(id)이 보이고 나가는 장이 떨어질 때까지(장 하나만 닫는다: 더 닫아
+      // 통과시키면 남은 장과 받은 장의 쌓기(T60.12 간격·순서)를 재지 못하는 조건이 생긴다. MG2 리뷰 D2)
+      await page.waitForFunction(
+        ([src, b]) => document.querySelectorAll('.toast-card[data-leaving]').length === 0 && (0, eval)(src)().some((x: string) => !b.includes(x)),
+        [ids.toString(), before] as const,
+      );
       await page.mouse.move(0, 0);
     },
     ready: (p) => toast(p).last(),

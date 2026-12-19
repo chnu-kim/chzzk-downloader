@@ -74,9 +74,9 @@ export interface ToastOptions {
 export interface ToastSpace {
   /** 좁은 레이아웃(폭 600 미만 또는 아주 크게): 동작·danger 하한 2가 없다 */
   narrow: boolean;
-  /** 묶음 높이 상한 B = 창 높이 − 툴바 아래끝 − `--control-h` − `--edge` */
+  /** 묶음 높이 상한 B = 창 높이 − 툴바 아래끝 − `--control-h` − 위아래 링 자리 − 가장자리 둘(UI 개편 MG2, app.md 구현 중 변경 301 ⑥) */
   band: number;
-  /** 새 장을 받을 수 있는 묶음 높이 = min(B, 창 높이/2 − 툴바 높이 − `--edge`) */
+  /** 새 장을 받을 수 있는 묶음 높이 = min(B, 창 높이/2 − 툴바 높이(링 자리 뺌, 301 ④) − `--edge`) */
   limit: number;
 }
 

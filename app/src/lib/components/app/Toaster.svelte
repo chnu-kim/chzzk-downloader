@@ -3,7 +3,8 @@
   // - 자리: 아래에 붙은 카드 바닥 줄이 고정(sticky)돼 붙어 있으면 그 줄 실제 위끝 위로(`--edge` 띄움), 풀리면 `--edge` 자리로(DC-61, DC-34와 같은 실측값).
   // - 높이 상한 B = 창 높이 − 툴바 아래끝 − `--control-h` − 링 자리 2 × `--space-4` − 2 × `--edge`(올라간 만큼 뺀다): 툴바는 덮지 않고
   //   그 아래 컨트롤 한 개 높이가 링까지 늘 남는다(스크롤 영역 아래 여백이 묶음 위에 `--edge`를 더 두므로 그만큼도 뺀다, UI 개편 MG2). 넘치면 묶음이 세로로 스크롤한다(장을 숨기거나 자르지 않음, DC-60 ⑭). 넘친 묶음 안에 포커스 요소가 없으면
-  //   스크롤 영역이 tabindex 0 + 장 글을 이름으로 갖는다.
+  //   스크롤 영역이 tabindex 0 + 장 글을 이름으로 갖는다. 링 자리(2 × `--space-4`)만 내주면 묶음 전체가 들어가면 링 자리를 내주고 묶음을 자르지 않는다
+  //   (MG2 리뷰 D1: 아주 크게 320×231에서 B 62 < 한 줄 토스트 64라 한 장도 스크롤 상자로 잘렸다. 컨트롤 자체 높이는 그대로 남는다).
   // - 자리를 재 store에 넘긴다(`space`·`measure`): 보이는 장 수 상한 n은 store가 정한다(DC-60 ③·⑮).
   // - 포인터가 묶음 위이거나 포커스가 묶음 안이면 보이는 모든 장의 타이머를 멈춘다(DC-60 ⑤).
   // - 닫힌 장 안에 있던 포커스는 body로 떨어지지 않는다: 남은 장의 같은 자리 단추, 없으면 사건 전 자리(DC-60 ⑦, ADR-0033).
@@ -27,6 +28,9 @@
   let lift = $state(0);
   /** 묶음 높이 상한(px, 재기 전 null) */
   let bandMax = $state<number | null>(null);
+  /** 링 자리까지 남긴 상한(px)과, 묶음 전체가 들어갈 때 내줄 수 있는 링 자리(px). measureSpace가 잰다 */
+  let bandRing = 0;
+  let ringGive = 0;
   let overflow = $state(false);
   /** 묶음 넘침·높이를 다시 잰다(묶음 효과가 단다) */
   let refreshBand: (() => void) | null = null;
@@ -156,7 +160,14 @@
       const btn =
         (role === 'action' ? el?.querySelector<HTMLElement>('.notice-actions button') : null) ??
         el?.querySelector<HTMLElement>('.notice-close');
-      btn?.focus();
+      if (!btn || !el) return;
+      // 넘친 묶음(⑭ 스크롤)에서는 받은 장의 위끝을 묶음 위끝에 맞춘다: 그냥 focus()는 단추의 링 자리(scroll-margin)만 맞춰
+      // 장 위 테두리가 묶음 위로 잘린 채 남았다(아주 크게 320×231 x-toast-stack-next, MG2 수정 캡처). 단추는 장 안쪽 여백만큼 아래라 링도 보인다
+      if (col && overflow) {
+        btn.focus({ preventScroll: true });
+        const card = el.closest<HTMLElement>('.toast-card') ?? el;
+        col.scrollTop += card.getBoundingClientRect().top - col.getBoundingClientRect().top;
+      } else btn.focus();
       return;
     }
     if (before?.isConnected && !before.closest('[inert]')) before.focus();
@@ -246,9 +257,17 @@
     // 옛 식(− controlH − edge)은 포커스가 머무를 띠가 컨트롤보다 --edge만큼 낮아 아주 크게 320×231에서 링이 잘렸다(UI 개편 MG2)
     const ring = tokenPx('--space-4');
     const band = Math.max(0, Math.floor(vh - barBottom - controlH - 2 * ring - 2 * edge - lift));
-    bandMax = band;
+    bandRing = band;
+    ringGive = 2 * ring;
+    bandMax = fitBand(contentHeight(col));
     const narrow = vw < 600 || document.documentElement.getAttribute('data-text-scale') === 'x-large';
-    const space: ToastSpace = { narrow, band, limit: Math.min(band, Math.floor(vh / 2 - barH - edge)) };
+    // ⑮의 "툴바 높이"는 링 자리(툴바 위아래 안쪽 여백, MG2)를 뺀 툴바 높이다(사양 계산 예의 57 = 아주 크게 컨트롤 + 아래 선).
+    // 링 자리는 포커스 모양의 몫이라 보이는 장 수를 바꾸지 않는다: 넣으면 아주 크게 720×520에서 되돌리기 장 옆에 완료 장이 함께
+    // 안 들어갔다(MG2 리뷰 D2). 묶음이 툴바를 덮지 않는 것은 B(툴바 실제 아래끝)가 지킨다
+    const barEl = document.querySelector('.toolbar');
+    const barPad = barEl ? (parseFloat(getComputedStyle(barEl).paddingTop) || 0) + (parseFloat(getComputedStyle(barEl).paddingBottom) || 0) : 0;
+    const barLayout = bar ? Math.max(tokenPx('--toolbar-h'), barH - barPad) : 0;
+    const space: ToastSpace = { narrow, band, limit: Math.min(band, Math.floor(vh / 2 - barLayout - edge)) };
     toasts.space = space;
     toasts.lift = lift;
     toasts.relayout();
@@ -294,6 +313,11 @@
     };
   });
 
+  /** 묶음 높이 상한: 링 자리까지 남긴 상한을 넘는 묶음이 링 자리만 내주면 다 들어가면 그 높이(자르지 않음), 아니면 링 자리까지 남긴 상한 */
+  function fitBand(content: number): number {
+    return content > bandRing && content <= bandRing + ringGive ? Math.ceil(content) : bandRing;
+  }
+
   /** 묶음 안 장들의 배치 높이(사이 간격 포함, transform 무시) */
   function contentHeight(el: HTMLElement): number {
     const kids = [...el.children] as HTMLElement[];
@@ -308,6 +332,11 @@
     const el = col;
     if (!el || typeof ResizeObserver === 'undefined') return;
     const update = (refreshBand = () => {
+      // 상한을 묶음 내용에 맞춘다(링 자리를 내주면 다 들어갈 때, fitBand). 바뀌면 다음 크기 변화에서 넘침을 다시 잰다
+      if (bandMax != null) {
+        const fit = fitBand(contentHeight(el));
+        if (fit !== bandMax) bandMax = fit;
+      }
       toasts.height = shown.length > 0 ? el.offsetHeight : 0;
       // 넘침은 장들의 배치 높이(transform 제외)로 판정한다. scrollHeight는 들어오는 움직임의 translateY를 넣어 재는데,
       // 움직임 끝(transitionend)이 안 오는 경우(reduce에서 속성이 같은 프레임에 지워짐 등) 넘침 표시가 남아 묶음이 스크롤 영역이 되고

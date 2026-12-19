@@ -22,7 +22,7 @@ pub fn arch() -> String {
 
 /// `os-release` 본문에서 `ID`와 `VERSION_ID`를 꺼내 `"<ID> <VERSION_ID>"`(없으면 `ID`만)로 만든다.
 ///
-/// `PRETTY_NAME`·`NAME`은 `Debian GNU/Linux`처럼 `/`를 품을 수 있어 쓰지 않는다(진단 본문 R4, app.md 구현 중 변경 137).
+/// `PRETTY_NAME`·`NAME`은 `Debian GNU/Linux`처럼 `/`를 품을 수 있어 쓰지 않는다(진단 본문 R4, app.md 구현 중 변경 703).
 /// 값의 따옴표(`"`·`'`)는 벗긴다. `ID`가 없으면 `None`.
 pub fn parse_os_release(text: &str) -> Option<String> {
     let mut id = None;
@@ -67,7 +67,7 @@ pub fn os_version() -> Option<String> {
 
 #[cfg(target_os = "linux")]
 fn read_os_version() -> Option<String> {
-    // os-release 규약의 대체 위치(/usr/lib)도 본다(app.md 구현 중 변경 137)
+    // os-release 규약의 대체 위치(/usr/lib)도 본다(app.md 구현 중 변경 703)
     ["/etc/os-release", "/usr/lib/os-release"]
         .iter()
         .find_map(|p| std::fs::read_to_string(p).ok())

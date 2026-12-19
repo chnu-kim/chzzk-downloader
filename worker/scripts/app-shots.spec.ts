@@ -27,6 +27,8 @@ interface Shot {
   inside: { selector: string; count: number }[];
   /** 그림 안에 있어야 하는 글자(대체 글과 그림이 어긋나지 않게: 대표 상태 행이 실제로 찍혔는지 본다) */
   texts?: string[];
+  /** 그림에서 비울 요소(visibility: hidden, 자리는 그대로). 펼친 메뉴가 그 아래 단추를 반쯤 가려 깨진 화면처럼 보이는 것을 막는다 */
+  hide?: string[];
 }
 
 const bySlug = (slug: string) => {
@@ -62,12 +64,23 @@ const APP_W = 704;
 const CLIP_JOBS_H = 678;
 /** 구간 카드(720 창): 머리줄부터 카드 바닥(554) 아래 6까지 */
 const CLIP_RANGE_H = 560;
-/** 설정 넓은 판: 받기 묶음의 일곱째 행(받은 영상에 제목과 표지 넣기) 아래 경계선(514) 다음 한 줄까지(짝수) */
-const CLIP_SETTINGS_H = 516;
+/** 설정 넓은 판: 받기 묶음 카드(파일 이름 규칙 행과 예시 줄까지) 바닥 아래 여백까지(짝수). 행 중간에서 끊기지 않는다(2026-12-17 캡처 검토) */
+const CLIP_SETTINGS_H = 636;
 /** 로그인 화면(720 창): 머리줄부터 로그인 패널 바닥(404) 아래 8까지 */
 const CLIP_LOGIN_H = 412;
-/** 계정 메뉴(720 창): 머리줄, 펼친 계정 메뉴([로그아웃…], 바닥 84)와 주소 칸 아래 안내 줄(바닥 112) 아래 8까지 */
-const CLIP_ACCOUNT_H = 120;
+/**
+ * 계정 메뉴(720 창): 머리줄 오른쪽 절반(채널 이름·설정 단추)과 펼친 계정 메뉴(바닥 84) 아래 8까지. 주소 칸·안내 줄은 비운다(hide):
+ * 메뉴가 [불러오기]를 반쯤 가려 ‘오기’만 보이던 5.9:1 띠를 머리줄 부분 잘라 보기로 바꿨다(2026-12-17 캡처 검토)
+ */
+const CLIP_ACCOUNT_X = APP_X + 352;
+const CLIP_ACCOUNT_W = 352;
+const CLIP_ACCOUNT_H = 92;
+/** 랜딩 기능 줄 잘라 보기(720 창 좌표): 폭 680, 구간 카드는 배지 위 4부터 480p 행 아래까지(카드 머리줄은 뺀다), 받는 중 카드는 첫 카드 위 4부터 둘째 카드 바닥까지(묶음 제목은 뺀다) */
+const CROP_W = 680;
+const CROP_RANGE_Y = 164;
+const CROP_RANGE_H = 222;
+const CROP_JOBS_Y = 184;
+const CROP_JOBS_H = 228;
 /** 그림 속 앱 글자의 최소 크기(CSS px). 웹이 그림을 원래 크기 이상으로만 그리므로 화면에서도 이 크기 아래로 내려가지 않는다 */
 const MIN_TEXT_PX = 12;
 /** 기기 배율(파일 픽셀 = CSS 크기 × 2.5, app-shots.config.mjs·worker-gen SHOT_SCALE과 같다) */
@@ -134,18 +147,19 @@ const ACCOUNT: Screen = {
 };
 
 export const SHOTS: Shot[] = [
-  // 랜딩 히어로(1200 이상): 앱 기본 창 크기 그대로
-  { name: 'shot-jobs-wide', scene: HERO_WIDE, viewport: { width: 960, height: 700 }, clip: { x: 0, y: 0, width: 960, height: 700 }, inside: [{ selector: 'form.urlbar', count: 1 }, { selector: 'article', count: 4 }], texts: [TITLES.a, TITLES.b, TITLES.e] },
-  // 다운로드 목록(720 창): 히어로 1199 이하·/docs/jobs. 넓은 판과 같은 장면·같은 행이다
+  // 다운로드 목록(720 창): 랜딩 히어로(바탕판 위 앱 창)·/docs/jobs. 1200 이상 넓은 판(960 창)은 2026-12-17에 뺐다(히어로를 글 옆 바탕판으로)
   { name: 'shot-jobs', scene: HERO_WIDE, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X, y: 0, width: APP_W, height: CLIP_JOBS_H }, inside: [{ selector: 'form.urlbar', count: 1 }, { selector: 'article', count: 4 }], texts: [TITLES.a, TITLES.b, TITLES.c, TITLES.e] },
   // 랜딩 기능·/docs/range·/docs/download: 구간과 화질을 고른 카드(머리줄부터 카드 끝까지)
   { name: 'shot-range', scene: RANGE, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X, y: 0, width: APP_W, height: CLIP_RANGE_H }, inside: [{ selector: '.video-card', count: 1 }] },
+  // 랜딩 기능 줄(부분 잘라 보기, 2026-12-17): 구간 카드의 제목·구간·화질 부분과 다운로드 목록의 받는 중 카드 둘. 카드 왼쪽 여백 12 안쪽 680 폭
+  { name: 'shot-range-card', scene: RANGE, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X + 12, y: CROP_RANGE_Y, width: CROP_W, height: CROP_RANGE_H }, inside: [], texts: [TITLES.a, '1080p'] },
+  { name: 'shot-jobs-active', scene: HERO_WIDE, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X + 12, y: CROP_JOBS_Y, width: CROP_W, height: CROP_JOBS_H }, inside: [], texts: [TITLES.a, TITLES.b] },
   // /docs/settings: 설정 목록 위쪽
   { name: 'shot-settings', scene: SETTINGS, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X, y: 0, width: APP_W, height: CLIP_SETTINGS_H }, inside: [{ selector: 'h1', count: 1 }, { selector: 'section.surface', count: 1 }] },
   // /docs/start: 로그인 화면
   { name: 'shot-login', scene: LOGIN, viewport: { width: APP_MIN_W, height: 600 }, clip: { x: APP_X, y: 0, width: APP_W, height: CLIP_LOGIN_H }, inside: [{ selector: 'h1, h2', count: 1 }, { selector: 'main button', count: 1 }], texts: ['치지직으로 로그인'] },
   // /docs/account: 계정 메뉴를 펼친 머리줄
-  { name: 'shot-account', scene: ACCOUNT, viewport: { width: APP_MIN_W, height: 600 }, clip: { x: APP_X, y: 0, width: APP_W, height: CLIP_ACCOUNT_H }, inside: [{ selector: '[role="menu"]', count: 1 }], texts: [CHANNEL, '로그아웃…'] },
+  { name: 'shot-account', scene: ACCOUNT, viewport: { width: APP_MIN_W, height: 600 }, clip: { x: CLIP_ACCOUNT_X, y: 0, width: CLIP_ACCOUNT_W, height: CLIP_ACCOUNT_H }, inside: [{ selector: '[role="menu"]', count: 1 }], texts: [CHANNEL, '로그아웃…'], hide: ['form.urlbar'] },
 ];
 
 /** WebP 품질(0~1). 글자 가장자리가 번지지 않는 값 중 예산(합계 800 KiB) 안에 드는 값(6회차 그림 여섯에서 0.9 → 0.88) */
@@ -192,6 +206,7 @@ for (const shot of SHOTS) {
         writeFileSync(new URL(`${shot.name}-${scheme}-full.png`, PNG_DIR), await page.screenshot({ type: 'png', fullPage: true, animations: 'disabled', caret: 'hide' }));
         return;
       }
+      if (shot.hide !== undefined) await page.addStyleTag({ content: `${shot.hide.join(', ')} { visibility: hidden !important; }` });
       // 잘림 안에 통째로 있어야 하는 요소
       for (const { selector, count } of shot.inside) {
         const boxes = await page.locator(selector).evaluateAll((els, n) => els.slice(0, n).map((e) => e.getBoundingClientRect().toJSON() as DOMRect), count);

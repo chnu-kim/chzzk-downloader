@@ -166,8 +166,8 @@ describe("바이너리 에셋 모양", () => {
     expect(webpSize(await bytesOf(name))).toEqual([w * 2.5, h * 2.5]);
   });
 
-  it("앱 화면 그림: 12파일 이하, 합계 800 KiB 이하(ADR-0040 갱신, 6회차: 휴대폰 판 없이 그림 여섯), 그림마다 라이트·다크가 다른 바이트", async () => {
-    expect(SHOT_FILES.length).toBeLessThanOrEqual(12);
+  it("앱 화면 그림: 14파일 이하, 합계 800 KiB 이하(ADR-0040 갱신, 2026-12-17: 넓은 판을 빼고 랜딩 잘라 보기 둘을 더해 그림 일곱), 그림마다 라이트·다크가 다른 바이트", async () => {
+    expect(SHOT_FILES.length).toBeLessThanOrEqual(14);
     let total = 0;
     for (const name of SHOT_FILES) total += (await bytesOf(name)).length;
     expect(total).toBeLessThanOrEqual(800 * 1024);

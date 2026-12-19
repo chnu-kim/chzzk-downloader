@@ -1,4 +1,4 @@
-// 크래시 보고 경로(UI 개편 F2-M1, AC-F2-03·04·06, worker.md 구현 중 변경 122): POST /api/crash 본문 검사(400·413, 저장 0),
+// 크래시 보고 경로(UI 개편 F2-M1, AC-F2-03·04·06, worker.md 구현 중 변경 123): POST /api/crash 본문 검사(400·413, 저장 0),
 // 세션당 하루 6번째 429, GET /admin/crash JSON, 로그에 본문 값·토큰·LEAK_SENTINEL 0.
 import { runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

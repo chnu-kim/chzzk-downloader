@@ -84,15 +84,26 @@ ALTER TABLE audit ADD COLUMN erase INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE blocked ADD COLUMN erased INTEGER NOT NULL DEFAULT 0
 `;
 
-// 크래시 보고(UI 개편 F2-M1, worker.md 구현 중 변경 122): 더하기만 한다. 받은 날(UTC 일 번호)과 허용 목록 필드만(열 이름 고정 목록은 core/crash.ts CRASH_COLUMNS).
-// 기기·세션·채널·IP·클라이언트 시각 열은 없다(DC-F2.8). V5로 되돌린 Worker는 이 표를 모른 채 그대로 돈다(store.schema_ahead warn, 옛 청소는 이 표를 건드리지 않는다)
+// 허가 기록의 미사용 만료(worker.md 구현 중 변경 122, 개인정보보호법 제21조): 더하기만 한다.
+// allowlist.last_login_at: 그 채널의 마지막 로그인·refresh 회전·허가 시각(하루에 한 번만 쓴다, allowlist.ts touchLastLogin).
+// 기존 행은 배포 시각이 아니라 남아 있는 사용 흔적으로 채운다: max(added_at, 그 채널 세션의 last_seen_at 최댓값).
+// NULL로 두고 added_at만 보면 오래전에 허가돼 지금도 쓰는 채널이 배포 직후 첫 청소에서 지워지고(세션 가드가 막지 못하는 세션 없는 채널),
+// 배포 시각으로 채우면 이미 1년 넘게 안 쓴 채널을 1년 더 둔다. 세션 표는 만료 뒤 30일 안에 지워지므로 이 흔적이 가진 가장 늦은 사용 시각이다.
+// 읽는 쪽은 COALESCE(last_login_at, added_at)로 본다: V5로 되돌린 동안 넣은 행은 이 열이 NULL이다
 const V6 = `
+ALTER TABLE allowlist ADD COLUMN last_login_at INTEGER;
+UPDATE allowlist SET last_login_at = max(added_at, COALESCE((SELECT max(s.last_seen_at) FROM session s WHERE s.channel_id = allowlist.channel_id), 0))
+`;
+
+// 크래시 보고(UI 개편 F2-M1, worker.md 구현 중 변경 123): 더하기만 한다. 받은 날(UTC 일 번호)과 허용 목록 필드만(열 이름 고정 목록은 core/crash.ts CRASH_COLUMNS).
+// 기기·세션·채널·IP·클라이언트 시각 열은 없다(DC-F2.8). V6으로 되돌린 Worker는 이 표를 모른 채 그대로 돈다(store.schema_ahead warn, 옛 청소는 이 표를 건드리지 않는다)
+const V7 = `
 CREATE TABLE crash_report (id INTEGER PRIMARY KEY, day INTEGER NOT NULL, format INTEGER NOT NULL, app_version TEXT NOT NULL, os TEXT NOT NULL,
   os_version TEXT NOT NULL, arch TEXT NOT NULL, kind TEXT NOT NULL, location TEXT);
 CREATE INDEX crash_report_day ON crash_report(day)
 `;
 
-export const MIGRATIONS: readonly string[] = [V1, V2, V3, V4, V5, V6];
+export const MIGRATIONS: readonly string[] = [V1, V2, V3, V4, V5, V6, V7];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
 export type MigrateResult = { readonly from: number; readonly to: number; readonly ahead: boolean };

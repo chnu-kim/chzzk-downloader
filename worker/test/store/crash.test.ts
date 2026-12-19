@@ -1,4 +1,4 @@
-// 크래시 보고 저장(UI 개편 F2-M1, AC-F2-04·05·06·07, worker.md 구현 중 변경 122): 열 고정 목록, 세션당 하루 5·하루 500(행 수),
+// 크래시 보고 저장(UI 개편 F2-M1, AC-F2-04·05·06·07, worker.md 구현 중 변경 123): 열 고정 목록, 세션당 하루 5·하루 500(행 수),
 // 전체 상한 5,000, 30일 보유(알람), 거절 때 저장 0.
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";

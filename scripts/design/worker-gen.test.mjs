@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseMarkdown } from './markdown.mjs';
-import { normalizeKeys, patternShortcutKeys, shortcutTableErrors, SHORTCUTS_ID, withPackageVersion, APP_ICON, APP_NOTICE, PATHS, appLicenseText, iconParityErrors, ROOT, SHOT_BUDGET, SHOT_SCALE, SHOTS, TARGETS, WORKER_ICONS, assetSizeErrors, check, figureSizes, icoLayers, idsErrors, main, pngSize, readSite, webpSize, write } from './worker-gen.mjs';
+import { normalizeKeys, patternShortcutKeys, shortcutTableErrors, SHORTCUTS_ID, withPackageVersion, APP_ICON, APP_NOTICE, PATHS, appLicenseText, iconParityErrors, ROOT, SHOT_BUDGET, SHOT_MAX_FILES, SHOT_SCALE, SHOTS, TARGETS, WORKER_ICONS, assetSizeErrors, check, figureSizes, icoLayers, idsErrors, main, pngSize, readSite, webpSize, write } from './worker-gen.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'worker-gen.mjs');
 const tmp = mkdtempSync(join(tmpdir(), 'worker-gen-'));
@@ -127,9 +127,9 @@ test('깨끗한 씨앗: --check는 0, 생성물은 원천에서 나온다', () =
   assert.deepEqual(check(d), []);
   const icons = readFileSync(join(d, PATHS.out.icons), 'utf8');
   for (const n of WORKER_ICONS) assert.ok(icons.includes(`name: '${n}'`), n);
-  assert.ok(!icons.includes("name: 'x'"), 'Worker가 쓰는 아이콘만 옮긴다');
+  assert.ok(!icons.includes("name: 'eye'"), 'Worker가 쓰는 아이콘만 옮긴다');
   assert.match(readFileSync(join(d, PATHS.out.assets), 'utf8'), /"og\.png": \{ type: "image\/png", hash: "[0-9a-f]{16}", b64: "[A-Za-z0-9+/=]+" \}/);
-  assert.match(readFileSync(join(d, PATHS.out.licenses), 'utf8'), /^\/\/ [^\n]*\nexport const LICENSES = \[\{ name: "Lucide", text: "Lucide icons[^\n]*\}, \{ name: "hls\.js", text: "hls\.js \(fake 8\.8\.8\)[^\n]*\}\] as const;\nexport const APP_LICENSE = "Required Notice: Copyright 2026 VOD 클립 다운로더 운영자\(개인 개발자\)\\n\\nPolyForm Strict License 1\.0\.0\\n\\nhttps:\/\/polyformproject\.org\/licenses\/strict\/1\.0\.0\\n\\nterms\\n";\n$/);
+  assert.match(readFileSync(join(d, PATHS.out.licenses), 'utf8'), /^\/\/ [^\n]*\nexport const LICENSES = \[\{ name: "Lucide", text: "Lucide icons[^\n]*\}, \{ name: "hls\.js", text: "hls\.js \(fake 8\.8\.8\)[^\n]*\}\] as const;\nexport const APP_LICENSE = "Required Notice: Copyright 2026 Chanwoo Kim \(김찬우, VOD 클립 다운로더 운영자\)\\n\\nPolyForm Strict License 1\.0\.0\\n\\nhttps:\/\/polyformproject\.org\/licenses\/strict\/1\.0\.0\\n\\nterms\\n";\n$/);
   assert.match(readFileSync(join(d, PATHS.out.help), 'utf8'), /^ {2}\{"id":"a-one","title":"첫 도움말","blocks":\[/m);
   const docs = readFileSync(join(d, PATHS.out.docs), 'utf8');
   // 묶음: slug는 문서 제목·요지로, "/terms"는 정책 제목·요지로 채운다. 문서 순서 = 목록 순서
@@ -364,25 +364,27 @@ test('그림 에셋: WebP이고 픽셀 = CSS × 2.5, 합계 800 KiB 이하(5회�
   const bytes = (over) => (name) => over[name] ?? { 'og.png': png(1200, 630), 'apple-touch-icon.png': png(180, 180), 'favicon.ico': ico([16, 32]), ...SHOT_SEED }[name];
   assert.deepEqual(assetSizeErrors(bytes({})), []);
   assert.match(assetSizeErrors(bytes({ 'shot-range-dark.webp': webp(680, 560) }))[0], /shot-range-dark\.webp: 크기 680×560 ≠ 1760×1400\(CSS 704×560의 2\.5배\)/);
-  assert.match(assetSizeErrors(bytes({ 'shot-jobs-wide-light.webp': png(1920, 1400) }))[0], /shot-jobs-wide-light\.webp: WebP가 아니다/);
+  assert.match(assetSizeErrors(bytes({ 'shot-jobs-light.webp': png(1760, 1695) }))[0], /shot-jobs-light\.webp: WebP가 아니다/);
   // 합계 예산: 파일이 고르게 크면 넘는다(하나가 커도 합계로 잡는다)
   const n = Object.keys(SHOTS).length * 2;
-  const big = webp(2400, 1750, 'VP8X', SHOT_BUDGET);
-  assert.deepEqual(assetSizeErrors(bytes({ 'shot-jobs-wide-light.webp': big })), [`그림 합계 ${big.length + (n - 1) * 30}바이트 > 예산 ${SHOT_BUDGET}바이트(800 KiB, ADR-0040)`]);
-  const justUnder = webp(2400, 1750, 'VP8X', SHOT_BUDGET - n * 30);
-  assert.deepEqual(assetSizeErrors(bytes({ 'shot-jobs-wide-light.webp': justUnder })), [], '합계가 예산과 같으면 통과');
-  assert.ok(n <= 12, 'ADR-0040: 그림 파일 12개 이하');
+  const big = webp(1760, 1695, 'VP8X', SHOT_BUDGET);
+  assert.deepEqual(assetSizeErrors(bytes({ 'shot-jobs-light.webp': big })), [`그림 합계 ${big.length + (n - 1) * 30}바이트 > 예산 ${SHOT_BUDGET}바이트(800 KiB, ADR-0040)`]);
+  const justUnder = webp(1760, 1695, 'VP8X', SHOT_BUDGET - n * 30);
+  assert.deepEqual(assetSizeErrors(bytes({ 'shot-jobs-light.webp': justUnder })), [], '합계가 예산과 같으면 통과');
+  assert.ok(n <= SHOT_MAX_FILES && SHOT_MAX_FILES === 14, 'ADR-0040: 그림 파일 14개 이하(2026-12-17)');
   // 휴대폰 판(창 왼쪽을 잘라 낸 판)은 없다: 휴대폰도 같은 그림을 원래 크기로 가로 스크롤해 본다(6회차 phone-figure-crop-*)
   assert.ok(Object.keys(SHOTS).every((k) => !k.endsWith('-narrow')), '휴대폰 판 없음');
-  // 문서 그림은 모두 앱 최소 창(720)에서 찍은 704 폭이다(1024 문서 본문 열 712 안에서 1배 이상, 6회차 desktop-figure-text-too-small)
-  for (const [k, [w]] of Object.entries(SHOTS)) if (k !== 'shot-jobs-wide') assert.equal(w, 704, k);
+  // 문서 그림은 앱 최소 창(720)에서 찍은 704 폭 이하다(1024 문서 본문 열 712 안에서 1배, 6회차 desktop-figure-text-too-small).
+  // 계정 메뉴는 머리줄 오른쪽 절반만(352), 랜딩 기능 줄은 카드 안쪽 680 잘라 보기다(2026-12-17). 히어로 넓은 판(960)은 없앴다
+  const want = { 'shot-account': 352, 'shot-range-card': 680, 'shot-jobs-active': 680 };
+  for (const [k, [w]] of Object.entries(SHOTS)) assert.equal(w, want[k] ?? 704, k);
+  assert.equal('shot-jobs-wide' in SHOTS, false);
 });
 
 test('figureSizes: 앱 화면 그림은 라이트 판 이름 하나를 CSS 크기로(다크 판이 있어야), png는 머리 크기', () => {
   const d = mk({ [`${PATHS.assetsDir}/shot-settings-dark.webp`]: null }, { gen: false });
   const got = figureSizes(d);
   assert.deepEqual(got.get('shot-range-light.webp'), { w: 704, h: 560 });
-  assert.equal(got.has('shot-jobs-wide-light.webp'), false, '히어로 넓은 판은 문서 그림 이름이 아니다');
   assert.equal(got.has('shot-range-dark.webp'), false, '다크 판은 그림 이름이 아니다');
   assert.equal(got.has('shot-settings-light.webp'), false, '다크 판이 없으면 그림으로 못 쓴다');
   assert.equal(got.has('og.png'), false, '공유 그림은 본문 그림이 아니다');

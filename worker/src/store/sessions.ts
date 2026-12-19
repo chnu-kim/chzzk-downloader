@@ -2,7 +2,7 @@
 //
 // 만료 의미: now >= expires_at이면 만료이고 유효는 now < expires_at이다. 모든 조회가 만료를 스스로 거르므로 정확성은 청소 알람에 기대지 않는다.
 // 토큰 원문은 여기 들어오지 않는다: 호출자(AuthStore)가 만든 { token, hash } 쌍에서 hash만 저장한다.
-import { admission, audit } from "./allowlist";
+import { admission, audit, touchLastLogin } from "./allowlist";
 import type { Db } from "./db";
 import { delegationsOf } from "./delegation";
 import type { CheckResult, MySessionView, Minted, RevokeWhy, RotateResult, TokenBundle, WebCheckResult } from "./types";
@@ -247,6 +247,8 @@ export function rotate(db: Db, refreshHash: string, pair: TokenPair, admins: rea
     db.run("UPDATE refresh SET status = 'used', used_at = ?, child_hash = ? WHERE hash = ?", now, pair.refresh.hash, r.hash);
     insertRefresh(db, pair.refresh.hash, sid, now, refreshExp);
     db.run("UPDATE session SET access_hash = ?, access_exp = ?, last_seen_at = ?, expires_at = ? WHERE id = ?", pair.access.hash, accessExp, now, refreshExp, sid);
+    // refresh 회전도 허가 기록의 사용이다(앱은 다시 로그인하지 않고 회전으로 계속 쓴다, 미사용 만료 구현 중 변경 122)
+    touchLastLogin(db, r.channel_id, now);
     return { ok: true, bundle, recovered: false };
   }
 
@@ -268,6 +270,7 @@ export function rotate(db: Db, refreshHash: string, pair: TokenPair, admins: rea
       refreshExp,
       sid,
     );
+    touchLastLogin(db, r.channel_id, now);
     audit(db, "refresh_recovered", "system", sid.slice(0, 6), now);
     return { ok: true, bundle, recovered: true };
   }

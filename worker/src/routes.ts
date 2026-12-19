@@ -131,7 +131,7 @@ export const ROUTES: readonly Route[] = [
   { method: "POST", pattern: "/api/delegations/leave", auth: "app", handler: delegationsLeave },
   // 거부 페이지의 [초대 취소](106 (차) ②). 세션 없이 F 쿠키가 증거다. 경로는 pages.ts CLAIM_CANCEL_PATH와 같다
   { method: "POST", pattern: "/auth/claim/cancel", auth: "flow", handler: claimCancel },
-  // 크래시 보고(UI 개편 F2-M1, 구현 중 변경 122): 앱이 동의한 보고만 보내고 관리자만 JSON으로 읽는다. 둘 다 URL에 값이 없다
+  // 크래시 보고(UI 개편 F2-M1, 구현 중 변경 123): 앱이 동의한 보고만 보내고 관리자만 JSON으로 읽는다. 둘 다 URL에 값이 없다
   { method: "POST", pattern: "/api/crash", auth: "app", handler: crashPost },
   { method: "GET", pattern: "/admin/crash", auth: "admin", handler: adminCrash },
 ];

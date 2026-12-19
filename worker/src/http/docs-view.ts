@@ -7,6 +7,7 @@ import { COPY } from "./copy";
 import { DOCS, DOCS_NAV } from "./docs.generated";
 import { formatDate } from "./format";
 import { HELP } from "./help.generated";
+import { icon, type WorkerIconName } from "./icon";
 import { htmlPage } from "./layout";
 import { legalChangeNotice, pendingLegal } from "./legal-change";
 import { LEGAL } from "./legal.generated";
@@ -18,6 +19,9 @@ function dateText(iso: string): string {
   const [y, mo, d] = iso.split("-").map(Number);
   return formatDate({ y: y ?? 0, mo: mo ?? 0, d: d ?? 0, h: 0, mi: 0 });
 }
+
+/** 문서 첫 화면 ‘시작하기’ 카드의 그림(장식, 읽는 글은 카드 제목이 맡는다) */
+const START_ICONS: Readonly<Record<string, WorkerIconName>> = { "/docs/install": "download", "/docs/start": "play" };
 
 /** 문서 slug 목록(라우터·테스트가 쓴다) */
 export const DOC_SLUGS: readonly string[] = DOCS.map((d) => d.slug);
@@ -156,10 +160,15 @@ function faqBody(page: MdPage): SafeHtml {
  * 요지 문장의 ‘도움말’·‘자주 묻는 질문’은 그 페이지 링크다(사이트 개편 3회차)
  */
 export function renderDocsHome(config: Config): Response {
-  const groups = DOCS_NAV.map(
-    (g) =>
-      html`<h2>${g.title}</h2><ul class="grid-card doc-cards">${g.items.map((it) => html`<li class="feature"><h3><a href="${it.href}">${it.title}</a></h3>${it.summary === null ? "" : html`<p>${it.summary}</p>`}</li>`)}</ul>`,
-  );
+  // 첫 묶음(시작하기)은 그림 카드 두 칸, 나머지는 세 칸 카드. 카드 전체가 제목 링크의 누르는 면이다(CSS ::after, 링크는 h3 안 하나)
+  const groups = DOCS_NAV.map((g, gi) => {
+    const start = gi === 0;
+    const items = g.items.map((it) => {
+      const art = start ? START_ICONS[it.href] : undefined;
+      return html`<li class="feature">${art === undefined ? "" : html`<span class="doc-card-art">${icon(art)}</span>`}<div><h3><a href="${it.href}">${it.title}</a></h3>${it.summary === null ? "" : html`<p>${it.summary}</p>`}</div></li>`;
+    });
+    return html`<h2>${g.title}</h2><ul class="grid-card doc-cards${start ? " doc-cards-start" : ""}">${items}</ul>`;
+  });
   const common = COMMON_PROBLEMS.flatMap((href) => {
     const title = anchorTitle(href);
     return title === undefined ? [] : [html`<li><a href="${href}">${title}</a></li>`];
@@ -167,8 +176,9 @@ export function renderDocsHome(config: Config): Response {
   const contact = html`<p>${COPY.docsContact} <a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a></p>`;
   const intro = linkWords(COPY.docsIntro, [[COPY.helpTitle, "/help"], [COPY.faqTitle, "/docs/faq"]]);
   const body = html`<h1>${COPY.docsTitle}</h1><p class="lead">${intro}</p>${groups}<h2>${COPY.docsCommonTitle}</h2><ul class="doc-links">${common}</ul>${contact}`;
-  // 왼쪽 문서 목록은 두지 않는다: 본문의 묶음별 장 카드가 같은 차례이고 요지까지 있다(docs-index-duplicates-sidebar, 4회차)
-  return htmlPage(config, 200, COPY.docsTitle, body, { shell: "docs", nav: { kind: "anon" }, path: "/docs", index: true, og: COPY.docsIntro });
+  // 왼쪽 문서 목록을 다른 장과 같이 둔다: 첫 화면에서 장으로 옮겨도 틀이 움직이지 않는다(Microsoft Learn·JetBrains·Kotlin 문서 첫 화면,
+  // 사이트 개편 2026-12-17. 4회차 docs-index-duplicates-sidebar를 뒤집는다: 카드는 요지를, 목록은 길 찾기를 맡는다)
+  return htmlPage(config, 200, COPY.docsTitle, body, { shell: "docs", nav: { kind: "anon" }, path: "/docs", index: true, og: COPY.docsIntro, docsNav: docsNav("/docs") });
 }
 
 /** GET /docs/:slug(문서 셸, 목록 있음). 모르는 slug는 부르는 쪽이 404로 보낸다 */
@@ -176,12 +186,11 @@ export function renderDoc(config: Config, page: MdPage): Response {
   const path = `/docs/${page.slug}`;
   const updated = page.updated === null ? "" : html`<p class="meta">${COPY.updatedLabel} <span class="num">${dateText(page.updated)}</span></p>`;
   const lead = page.summary === null ? "" : html`<p class="lead">${page.summary}</p>`;
-  // 순서: 위치 줄 › h1 › 요지 › 이 페이지에서 › 본문 › 관련 문서 › 이전·다음 › 마지막 수정일(spec-design 문서 골격)
-  // 목차 상자가 있는 장은 절 끝마다 ‘목차 보기’(정책·도움말과 같은 규칙: 목차가 있는 페이지는 모두, mobile-long-pages-no-toc-return, 4회차)
-  const hasToc = page.blocks.filter((b) => b.t === "h2").length >= TOC_MIN_H2;
-  const main = page.slug === FAQ_SLUG ? faqBody(page) : hasToc ? renderBlocks(page.blocks, page.slug, { sectionEnd: tocBack() }) : renderBlocks(page.blocks, page.slug);
+  // 순서: 위치 줄 › h1 › 마지막 수정일 › 요지 › 이 페이지에서 › 본문 › 관련 문서 › 이전·다음(수정일은 제목 바로 아래, Microsoft Learn·JetBrains 문서처럼)
+  // 문서 장은 절 끝 ‘목차 보기’를 두지 않는다(사이트 개편 2026-12-17: 절마다 같은 링크가 되풀이돼 본문을 끊었다). 정책·FAQ는 그대로다
+  const main = page.slug === FAQ_SLUG ? faqBody(page) : renderBlocks(page.blocks, page.slug);
   // FAQ는 본문 머리의 질문 목록이 차례다: 같은 차례를 오른쪽 목차로 한 번 더 두지 않는다
-  const body = html`${crumbs(path, page.title)}<h1>${page.title}</h1>${lead}${page.slug === FAQ_SLUG ? "" : toc(page.blocks)}${main}${related(page)}${pager(path)}${updated}`;
+  const body = html`${crumbs(path, page.title)}<h1>${page.title}</h1>${updated}${lead}${page.slug === FAQ_SLUG ? "" : toc(page.blocks)}${main}${related(page)}${pager(path)}`;
   return htmlPage(config, 200, page.title, body, {
     shell: "docs",
     nav: { kind: "anon" },

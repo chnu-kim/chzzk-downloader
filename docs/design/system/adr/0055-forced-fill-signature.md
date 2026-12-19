@@ -27,7 +27,7 @@ Chromium은 forced-colors에서 `forced-color-adjust: auto`인 글자 밑에 Can
 ## 대안과 버린 이유
 | 대안 | 버린 이유 |
 |---|---|
-| 주 단추를 forced에서 테두리 단추로 | 층의 유일한 채움(ADR-0049)이라는 단서를 잃는다 |
+| 주 단추를 forced에서 테두리 단추로 | 층의 유일한 채움(ADR-0703)이라는 단서를 잃는다 |
 | 단추 전체 `forced-color-adjust: none` | 상태마다 색을 다 적어야 하고 실기 전에는 필요 없다 |
 | 막힌 주 단추도 Highlight 면 | 누를 수 있는 것으로 읽힌다(DF-77·DF-29) |
 | UA 포커스 링에 맡김 | 작성자 var 색이 강제돼 테마마다 다르게 나온다 |

@@ -99,7 +99,7 @@ export const ALLOW: Allow[] = [
     kind: 'tight',
     selector: /button\.btn(?:\.[\w-]+)*\.btn-lg(?:\.[\w-]+)*(:nth-of-type\(\d+\))?$/,
     scene: /^gallery$/,
-    reason: '랜딩 CTA 크기(btn-lg)는 글자 크기 설정을 따르지 않는다(foundations §3.2 --control-h-lg, ADR-0047). 앱 화면은 btn-lg를 쓰지 않고 Worker에는 글자 크기 설정이 없어, 갤러리 견본의 아주 크게에서만 글자(행간 38)가 높이 36 상자에 붙는다. 표본: 갤러리 아주 크게 w320·w720 btn-lg 아래 3px(UI 개편 M10)',
+    reason: '랜딩 CTA 크기(btn-lg)는 글자 크기 설정을 따르지 않는다(foundations §3.2 --control-h-lg, ADR-0701). 앱 화면은 btn-lg를 쓰지 않고 Worker에는 글자 크기 설정이 없어, 갤러리 견본의 아주 크게에서만 글자(행간 38)가 높이 36 상자에 붙는다. 표본: 갤러리 아주 크게 w320·w720 btn-lg 아래 3px(UI 개편 M10)',
   },
   {
     check: 'dialog',

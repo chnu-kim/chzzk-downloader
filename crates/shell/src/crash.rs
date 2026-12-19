@@ -1,4 +1,4 @@
-//! 비정상 종료 감지(UI 개편 f1, 결정 DC-F1.1·F1.2·F1.8·F1.10, 앱 설계 구현 중 변경 138).
+//! 비정상 종료 감지(UI 개편 f1, 결정 DC-F1.1·F1.2·F1.8·F1.10, 앱 설계 구현 중 변경 704).
 //!
 //! 데이터 폴더의 파일 셋(모두 `fsutil::atomic_write`):
 //! - 종료 표지 [`EXIT_MARKER_FILE`]: 상태(`running`·`clean`·`session_end`) + 실행 ID. `running`은 `app.lock`을 쥔 뒤에 쓴다.
@@ -118,7 +118,7 @@ impl CrashRecord {
 }
 
 /// 기록이 보관 기간을 넘었는지. 미래 시각(시계가 뒤로 간 경우)도 같은 폭으로 잰다: 7일보다 더 미래면 지운다
-/// (그렇지 않으면 시계를 되돌린 만큼 기록이 오래 남는다, 앱 설계 구현 중 변경 138).
+/// (그렇지 않으면 시계를 되돌린 만큼 기록이 오래 남는다, 앱 설계 구현 중 변경 704).
 pub fn record_expired(at: u64, now: u64) -> bool {
     at.abs_diff(now) > RECORD_TTL_SECS
 }

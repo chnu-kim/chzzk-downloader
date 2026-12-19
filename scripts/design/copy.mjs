@@ -22,6 +22,9 @@ export const TERMS_PATH = 'design/copy/terms.json';
 const CONTENT_MD = 'docs/design/system/content.md';
 const DOC_FILES = ['docs/design/system/patterns.md', 'docs/design/system/web.md'];
 const HELP_DIR = 'help';
+/** Windows 설치기 문구 원천(installer-ui.nsh의 한국어 LangString). 도움말과 같은 글자 규칙(DC1·DC2·DC5)만 본다.
+ *  키는 `installer.<LangString 이름>`이라 terms.json allow가 키(또는 `installer.*`)로 예외를 줄 수 있다 */
+export const INSTALLER_NSH = 'app/src-tauri/windows/installer-ui.nsh';
 /** 웹 문서 원천(ADR-0039). site/legal/ 아래는 법률 문서다(법정 용어 예외, terms.json legal) */
 const SITE_DIR = 'site';
 const LEGAL_PREFIX = 'site/legal/';
@@ -728,7 +731,9 @@ const inPlatform = (key) => key !== undefined && key.split('.').includes('platfo
 function allowed(terms, key, word, val = '') {
   // 키 없는 리터럴은 key가 'L1'인 항목만 받는다: L1 "자세히"의 고정 라벨(errors.ts)이고, 글자가 라벨을 품어야 한다
   if (key === undefined) return terms.allow.some((a) => a.key === 'L1' && val.includes(a.word) && a.word.includes(word));
-  return terms.allow.some((a) => a.key === key && (a.word === '' || word.includes(a.word) || a.word.includes(word)));
+  // 키 끝이 '.*'면 그 접두의 모든 키(설치기 installer.* 처럼 원천 하나 전체에 같은 예외)
+  const keyMatch = (a) => a.key === key || (a.key.endsWith('.*') && key.startsWith(a.key.slice(0, -1)));
+  return terms.allow.some((a) => keyMatch(a) && (a.word === '' || word.includes(a.word) || a.word.includes(word)));
 }
 
 /** 문서가 ‘ ’로 부르는 다른 프로그램의 창 이름(웹·앱 deck에 없다): Windows SmartScreen 경고 창 */
@@ -1066,6 +1071,30 @@ function mdDecks(root) {
   return decks;
 }
 
+/** NSIS 문자열 이스케이프를 푼다($\n·$\r·$\t·$\"·$$) */
+export function nsisUnescape(v) {
+  return v.replace(/\$(\\[nrt"]|\$)/g, (_, e) => ({ '\\n': '\n', '\\r': '', '\\t': '\t', '\\"': '"', $: '$' })[e]);
+}
+
+/** installer-ui.nsh의 `LangString 이름 ${LANG_KOREAN} "값"` 줄을 리터럴로 읽는다(키 installer.<이름>) */
+export function installerLiterals(text) {
+  const out = [];
+  text
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .forEach((raw, k) => {
+      const m = /^\s*LangString\s+(\S+)\s+\$\{LANG_KOREAN\}\s+"((?:[^"$]|\$\\.|\$.)*)"/.exec(raw);
+      if (m) out.push({ t: 'str', v: nsisUnescape(m[2]), line: k + 1, entryKey: `installer.${m[1]}` });
+    });
+  return out;
+}
+
+function installerDecks(root) {
+  const text = readText(root, INSTALLER_NSH);
+  if (text === null) return [];
+  return [{ kind: 'installer', rel: INSTALLER_NSH, help: true, entries: [], literals: installerLiterals(text) }];
+}
+
 /**
  * 링크 글자 끝 받침 ↔ 바로 뒤 조사(DC13, 사이트 개편 5회차 faq-particle-and-link-name-errors).
  * 마크다운 원천의 `[글](주소)` 바로 뒤가 을/를·은/는·이/가·와/과·으로/로이면 글 끝 음절의 받침과 맞는지 본다.
@@ -1344,7 +1373,7 @@ function sourceViolations(deck) {
 export function check(root = ROOT, { checkRefs = true } = {}) {
   const terms = loadTerms(root);
   const out = [...glossaryParity(root, terms)];
-  const decks = [...loadDecks(root), ...mdDecks(root)];
+  const decks = [...loadDecks(root), ...mdDecks(root), ...installerDecks(root)];
   // 앱 deck(ko.ts) 값 전체: 문서 원천이 인용하는 [버튼 라벨]을 앱 글자와 대조한다(app-label-ellipsis-dropped)
   const appEntries = new Map(decks.filter((d) => d.kind === 'ko').flatMap((d) => d.entries.map((e) => [e.key, e.value])));
   const appValues = new Set(appEntries.values());

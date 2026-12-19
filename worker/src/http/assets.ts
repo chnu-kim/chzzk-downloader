@@ -8,9 +8,9 @@ import { errorJson } from "./respond";
 import { SITE_CSS, SITE_CSS_HASH } from "./site-css.generated";
 
 /** 앱 화면 그림(ADR-0040): 그림 이름마다 라이트·다크 WebP 두 벌. CSS 크기는 shot.ts SHOT_SIZE.
- * 문서·랜딩이 그림으로 쓰는 이름(FigureShotName)과 1200 이상 히어로에서만 쓰는 넓은 판(shot-jobs-wide, shot.ts HERO_WIDE_OF)이다(사이트 개편 6회차) */
-export type FigureShotName = "shot-jobs" | "shot-range" | "shot-settings" | "shot-login" | "shot-account";
-export type ShotName = FigureShotName | "shot-jobs-wide";
+ * 문서·랜딩이 그림으로 쓰는 이름이다. 랜딩 기능 줄은 부분 잘라 보기 둘(shot-range-card·shot-jobs-active, 2026-12-17) */
+export type FigureShotName = "shot-jobs" | "shot-range" | "shot-settings" | "shot-login" | "shot-account" | "shot-range-card" | "shot-jobs-active";
+export type ShotName = FigureShotName;
 export type ShotFile = `${ShotName}-${"light" | "dark"}.webp`;
 
 export type AssetName = "site.css" | "icon.svg" | "favicon.ico" | "apple-touch-icon.png" | "og.png" | ShotFile;
@@ -63,8 +63,6 @@ const TABLE: Readonly<Record<AssetName, Entry>> = {
   "favicon.ico": bin("favicon.ico"),
   "apple-touch-icon.png": bin("apple-touch-icon.png"),
   "og.png": bin("og.png"),
-  "shot-jobs-wide-light.webp": bin("shot-jobs-wide-light.webp"),
-  "shot-jobs-wide-dark.webp": bin("shot-jobs-wide-dark.webp"),
   "shot-jobs-light.webp": bin("shot-jobs-light.webp"),
   "shot-jobs-dark.webp": bin("shot-jobs-dark.webp"),
   "shot-range-light.webp": bin("shot-range-light.webp"),
@@ -75,6 +73,10 @@ const TABLE: Readonly<Record<AssetName, Entry>> = {
   "shot-login-dark.webp": bin("shot-login-dark.webp"),
   "shot-account-light.webp": bin("shot-account-light.webp"),
   "shot-account-dark.webp": bin("shot-account-dark.webp"),
+  "shot-range-card-light.webp": bin("shot-range-card-light.webp"),
+  "shot-range-card-dark.webp": bin("shot-range-card-dark.webp"),
+  "shot-jobs-active-light.webp": bin("shot-jobs-active-light.webp"),
+  "shot-jobs-active-dark.webp": bin("shot-jobs-active-dark.webp"),
 };
 
 /** 에셋의 공개 경로 `/assets/<줄기>.<해시>.<확장자>` */

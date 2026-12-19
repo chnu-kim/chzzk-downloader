@@ -144,7 +144,7 @@ export class AuthStore extends DurableObject<Env> {
     this.alarmAt = null;
     const now = Date.now();
     const r = this.ctx.storage.transactionSync(() => sweep(this.db, now));
-    // 짧게 사는 기록이 남으면 1시간 뒤, 아니면 가장 오래된 관리 기록의 보관 기간이 끝나는 때(1시간보다 이르지 않게)
+    // 짧게 사는 기록이 남으면 1시간 뒤, 아니면 관리 기록·허가 기록 가운데 가장 먼저 보관 기간이 끝나는 때(1시간보다 이르지 않게)
     const at = r.remaining ? now + SWEEP_INTERVAL_MS : r.nextAt === null ? null : Math.max(r.nextAt, now + SWEEP_INTERVAL_MS);
     if (at !== null) {
       await this.ctx.storage.setAlarm(at);
@@ -428,7 +428,7 @@ export class AuthStore extends DurableObject<Env> {
     return changed;
   }
 
-  // ---- 크래시 보고(UI 개편 F2-M1, 구현 중 변경 122) ----
+  // ---- 크래시 보고(UI 개편 F2-M1, 구현 중 변경 123) ----
 
   /**
    * POST /api/crash: 앱 access 해시 + 검사한 본문. 세션 유효성(check와 같은 판정: 허가 빠짐은 disallowed로 끊고 not_allowed)

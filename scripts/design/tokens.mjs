@@ -177,7 +177,7 @@ export function loadModel(root) {
       rootless = e.rootless === true;
       noCss = e.noCss === true;
       scales = e.textScale === true;
-      // 글자 배율을 따르는 크기(foundations §3.2·§5, ADR-0047): size 파일의 px 치수만
+      // 글자 배율을 따르는 크기(foundations §3.2·§5, ADR-0701): size 파일의 px 치수만
       if (scales && (file !== 'size' || node.$type !== 'dimension' || aliasOf(node.$value) !== null)) throw new Error(`${where}: textScale은 size 파일의 px 치수(별칭 아님)에만 쓴다`);
       if (rootless && overrides.reading === undefined) throw new Error(`${where}: rootless 토큰은 overrides.reading이 있어야 한다`);
       if (noCss && Object.keys(overrides).length > 0) throw new Error(`${where}: noCss 토큰에는 overrides를 쓸 수 없다`);
@@ -380,7 +380,7 @@ export function textScaleValues(model, k) {
     out.push([`--text-${role}`, `${size}px`], [`--leading-${role}`, `${lead}px`]);
   }
   out.push(['--leading-read', `${Math.round(base('--leading-read') * k)}px`]);
-  // 글자를 품은 컨트롤과 그 옆 아이콘·표시(원천 textScale 표지, ADR-0047): 크기 = 가장 가까운 짝수(px 유지)
+  // 글자를 품은 컨트롤과 그 옆 아이콘·표시(원천 textScale 표지, ADR-0701): 크기 = 가장 가까운 짝수(px 유지)
   for (const t of model.tokens) if (t.scales) out.push([t.name, `${scaledSize(t.value.value, k)}px`]);
   return out;
 }

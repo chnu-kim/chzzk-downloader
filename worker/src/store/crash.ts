@@ -1,4 +1,4 @@
-// 크래시 보고 표(UI 개편 F2-M1, 결정 DC-F2.2·F2.7·F2.8·F2.9, worker.md 구현 중 변경 122). 동기 함수 + now 인자(store 규칙).
+// 크래시 보고 표(UI 개편 F2-M1, 결정 DC-F2.2·F2.7·F2.8·F2.9, worker.md 구현 중 변경 123). 동기 함수 + now 인자(store 규칙).
 //
 // 이 파일은 session 표를 읽지 않는다: 세션 유효성은 AuthStore.crashReport가 check(sessions.ts)에 맡기고 결과에서 세션 id만 쓴다
 // (DC-F2.8, worker-config가 이 파일의 낱말·질의와 crashReport 몸통을 본다).

@@ -136,7 +136,7 @@ const JOB_STATUS_ORDER: Record<JobStatus, true> = {
 };
 
 // ── 크래시 줄(DC-F1.6·F1.12, F1-M3) ─────────────────────────────────────────────────────────
-// 필드 이름은 셸 크래시 기록(`crash_record.json`, 앱 설계 구현 중 변경 138)과 같다: `exit`(종류),
+// 필드 이름은 셸 크래시 기록(`crash_record.json`, 앱 설계 구현 중 변경 704)과 같다: `exit`(종류),
 // `panickedAt`(패닉 시각) 또는 `detectedAt`(`unknown`은 끝난 시각을 몰라 다음 실행이 감지한 시각, 사양 보충 S-12),
 // `location`(정규화한 패닉 위치). payload·로그·덤프·실행 ID는 싣지 않는다.
 

@@ -136,7 +136,7 @@ pub async fn answer_legacy(state: State<'_, App>) -> Res<()> {
 /// 시작 폴더는 `initial`이 있는 폴더면 그것, 아니면 기본 저장 폴더다(`SettingsService::folder_dialog_start`, DC-F5.5).
 /// `title`은 창 제목(묻기 창만 넘긴다, 문구 원천은 JS copy deck, DC-F5.6). 비면 OS 기본 제목이다.
 ///
-/// 부른 창을 부모로 둔다(app.md 구현 중 변경 135·136, DC-F5.6): Windows는 창이 떠 있는 동안 앱 창 입력을 막고,
+/// 부른 창을 부모로 둔다(app.md 구현 중 변경 701·702, DC-F5.6): Windows는 창이 떠 있는 동안 앱 창 입력을 막고,
 /// macOS는 그 창에 붙은 시트로 연다. 부모 핸들을 얻지 못하면 플러그인이 부모 없이 연다. Linux(rfd gtk3 백엔드)는
 /// 부모를 쓰지 않으므로 창이 떠 있는 동안 앱 창을 꺼 두었다가(`set_enabled(false)`, gtk `set_sensitive`) 되돌린다.
 #[tauri::command]
@@ -179,7 +179,7 @@ pub async fn pick_folder<R: Runtime>(
 }
 
 /// 폴더 창이 떠 있는 동안 부른 창을 끌지. Windows·macOS는 `set_parent`가 막으므로 끄지 않는다. 그 밖(Linux 등)은
-/// tauri-plugin-dialog 기본 기능의 rfd gtk3 백엔드가 부모 핸들을 쓰지 않아 직접 끈다(app.md 구현 중 변경 136).
+/// tauri-plugin-dialog 기본 기능의 rfd gtk3 백엔드가 부모 핸들을 쓰지 않아 직접 끈다(app.md 구현 중 변경 702).
 const DISABLE_OWNER_WHILE_OPEN: bool = cfg!(not(any(windows, target_os = "macos")));
 
 /// 폴더 창의 부모가 될 창. 시험에서 가짜로 바꾸려고 둔다.
@@ -807,7 +807,7 @@ mod tests {
     #[test]
     fn pick_folder_parents_and_blocks_the_calling_window() {
         // 실제 폴더 창은 시험에서 열 수 없어(모달, 메인 스레드) 본문에 두 줄이 남아 있는지 소스로 지킨다.
-        // 행동(앱 창이 막히는지)은 실기 점검 VM-4·R-4가 본다(app.md 구현 중 변경 136).
+        // 행동(앱 창이 막히는지)은 실기 점검 VM-4·R-4가 본다(app.md 구현 중 변경 702).
         let src = include_str!("commands.rs");
         let start = src.find("pub async fn pick_folder<").expect("pick_folder");
         let body = &src[start..];

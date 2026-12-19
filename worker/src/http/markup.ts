@@ -7,7 +7,7 @@ import { html, type SafeHtml } from "../core/html";
 import { FLASH_MAX_AGE, FLOW_MAX_AGE, SESSION_MAX_AGE } from "../core/cookies";
 import { ERASE_CODE_PERIOD_MS } from "../core/erase-code";
 import { CRASH_KEEP_DAYS, CRASH_ROW_CAP } from "../core/crash";
-import { AUDIT_CAP, AUDIT_KEEP_MS, AUTO_ALLOW_DEFAULT_CAP, DENIED_CAP, DENIED_KEEP_MS, NOTE_MAX } from "../store/allowlist";
+import { ALLOWLIST_IDLE_MS, AUDIT_CAP, AUDIT_KEEP_MS, AUTO_ALLOW_DEFAULT_CAP, DENIED_CAP, DENIED_KEEP_MS, NOTE_MAX } from "../store/allowlist";
 import { DELEGATIONS_MAX, EDITORS_MAX, INVITE_CLAIMED_KEEP_MS, INVITE_TTL_MS, REVOKED_DELEGATION_KEEP_MS } from "../store/delegation";
 import { FLOW_DONE_TTL_MS, FLOW_TTL_MS, START_WINDOW_MS } from "../store/flows";
 import { ACCESS_TTL_MS, REFRESH_TTL_MS, SESSION_MAX_MS, WEB_TTL_MS } from "../store/sessions";
@@ -44,6 +44,7 @@ export type ConstName =
   | "DENIED_CAP"
   | "AUDIT_CAP"
   | "AUDIT_KEEP_DAYS"
+  | "ALLOWLIST_IDLE_DAYS"
   | "AUTO_ALLOW_DEFAULT"
   | "FLOW_TTL_MINUTES"
   | "DELEGATION_KEEP_DAYS"
@@ -74,6 +75,7 @@ export const CONSTS: Readonly<Record<ConstName, number>> = {
   DENIED_CAP,
   AUDIT_CAP,
   AUDIT_KEEP_DAYS: AUDIT_KEEP_MS / DAY_MS,
+  ALLOWLIST_IDLE_DAYS: ALLOWLIST_IDLE_MS / DAY_MS,
   AUTO_ALLOW_DEFAULT: AUTO_ALLOW_DEFAULT_CAP,
   FLOW_TTL_MINUTES: FLOW_TTL_MS / MINUTE_MS,
   DELEGATION_KEEP_DAYS: REVOKED_DELEGATION_KEEP_MS / DAY_MS,

@@ -52,7 +52,7 @@
 //                   DELETE_ALLOWLIST(Map.delete 파일, 목록 밖 0)와 같다. 릴리스 네 파일(r2·release-auth·releases·update)에는
 //                   Location·redirect(대소문자 무시)가 없다(3xx 0건). worker.md 구현 중 변경 31 (차), cicd.md 94·95.
 //   크래시 보고     src/core/crash.ts·src/store/crash.ts의 원문(주석 포함)에 낱말 조각 channel(대소문자 무시)이 0개, src/http/crash.ts에 채널 값 이름
-//                   (channelId·channel_id·channelName·channel_name·ownerChannelId)이 0개(처리기의 채널 열 접근 0, DC-F2.8, worker.md 구현 중 변경 122).
+//                   (channelId·channel_id·channelName·channel_name·ownerChannelId)이 0개(처리기의 채널 열 접근 0, DC-F2.8, worker.md 구현 중 변경 123).
 //   deploy/         배포용 wrangler(worker/deploy, W8 worker-bundle이 --ignore-scripts로 깔아 묶음에 넣는다): package.json은 허용 목록
 //                   키(name·private·packageManager·dependencies)와 의존성 wrangler 하나(= tools.json), 두 lockfile(worker·deploy)의
 //                   wrangler 버전이 tools.json과 같다. deploy/는 소스 검사(listFiles) 대상이 아니다(코드가 없다).
@@ -962,7 +962,7 @@ const word = (w) => new RegExp(String.raw`(?<![\w$])${w}(?![\w$])`, 'g');
 const R2_WRITE_LIST_WORD = word('(?:put|list|createMultipartUpload|resumeMultipartUpload)');
 const count = (re, text) => (text.match(re) ?? []).length;
 
-// 크래시 보고(UI 개편 F2-M1, 결정 DC-F2.8, worker.md 구현 중 변경 122·123): 처리기는 세션 유효성 판정 밖에서 채널 값을 쓰지 않는다.
+// 크래시 보고(UI 개편 F2-M1, 결정 DC-F2.8, worker.md 구현 중 변경 123·124): 처리기는 세션 유효성 판정 밖에서 채널 값을 쓰지 않는다.
 // (1) 보고 검사·저장 파일(CRASH_PURE_FILES)의 원문(주석 포함)에 낱말 조각 channel(대소문자 무시) 0개, 별표 SELECT 0개(열 이름 없이
 //     채널 열을 읽는 길), session 표 질의 0개(유효성은 check에 맡긴다).
 // (2) 받기 처리기(CRASH_HANDLER_FILE)에 채널 값 이름(channelId·channel_id·channelName·channel_name·ownerChannelId) 0개(관리자 판정의
@@ -997,7 +997,7 @@ export function checkCrashRpc(text) {
   if (v) errs.push(`${at(v.index)}: crashReport는 채널 값을 쓰지 않는다(판정 결과에서 sessionId만, DC-F2.8)`);
   const d = /this\.db\.(?:first|all|run|exec)\b/.exec(body);
   if (d) errs.push(`${at(d.index)}: crashReport는 this.db를 직접 질의하지 않는다(유효성은 check, 저장은 store/crash.ts)`);
-  if (body.split(CRASH_RPC_CHECK).length !== 2) errs.push(`${at(0)}: crashReport의 세션 유효성은 ${CRASH_RPC_CHECK} 한 줄이어야 한다(judge와 같은 판정, 구현 중 변경 123)`);
+  if (body.split(CRASH_RPC_CHECK).length !== 2) errs.push(`${at(0)}: crashReport의 세션 유효성은 ${CRASH_RPC_CHECK} 한 줄이어야 한다(judge와 같은 판정, 구현 중 변경 124)`);
   if (/\.\.\./.test(body)) errs.push(`${at(body.indexOf('...'))}: crashReport에서 펼치기(...)를 쓰지 않는다(판정 결과를 통째로 옮기지 않는다)`);
   // s의 쓰임: 선언 하나 + s.<허용 필드>만
   for (const u of body.matchAll(/(?<![\w$.])s(?![\w$])(\s*\.\s*([\w$]+))?/g)) {
@@ -1019,7 +1019,7 @@ export function checkCrashSources(files, { all = false } = {}) {
       const s = STAR_SELECT.exec(text);
       if (s) errs.push(`${rel}:${lineOf(text, s.index)}: 크래시 보고 검사·저장은 열 이름을 적어 SELECT한다(별표는 채널 열까지 읽는다, DC-F2.8)`);
       const q = SESSION_TABLE.exec(text);
-      if (q) errs.push(`${rel}:${lineOf(text, q.index)}: 크래시 보고 검사·저장은 session 표를 읽지 않는다(유효성은 AuthStore.crashReport의 check, 구현 중 변경 123)`);
+      if (q) errs.push(`${rel}:${lineOf(text, q.index)}: 크래시 보고 검사·저장은 session 표를 읽지 않는다(유효성은 AuthStore.crashReport의 check, 구현 중 변경 124)`);
     }
     if (rel === CRASH_HANDLER_FILE) {
       seen.add(rel);

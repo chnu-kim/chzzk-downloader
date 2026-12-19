@@ -739,7 +739,7 @@
     "콘텐츠": "콘텐츠",
     "VOD(상위어로)": null,
     "다시보기(단독)": null,
-    "라이브": "라이브(?! 주소)",
+    "라이브": "(?<!드)라이브(?! 주소)",
     "리플레이": "리플레이",
     "멈춤": "멈춤",
     "멈추기": "멈추기",
@@ -1073,6 +1073,36 @@
       "key": "a11y.schedule.started",
       "word": "예약한",
       "reason": "예약이 풀려 시작한 것을 읽는 대상 없는 낭독 문장이다(같은 틱 여러 작업을 한 번 읽어 작업 대상이 없다, UI 개편 문구표 C-f7-14, DC-F7.12)"
+    },
+    {
+      "key": "installer.*",
+      "word": "제거",
+      "reason": "Windows 설치기의 '제거'는 앱을 PC에서 지우는 일(Windows 설정 > 앱의 [제거])을 가리키는 플랫폼 말이다. 용어집의 금지(목록에서만 빼기)와 뜻이 달라 설치기 원천 전체에 예외(content.md §4 설치기 예외)"
+    },
+    {
+      "key": "installer.cuiStop",
+      "word": "중지",
+      "reason": "Windows 설치기 WebView2 설치 단계의 [중지](설치기 결정 35, Win32 Progress Bars: 되돌릴 수 없는 작업은 Cancel이 아니라 Stop). 받기를 멈추는 일(일시정지)·녹화가 아니라 다른 설치 프로그램을 끝내는 일이라 용어집 금지와 뜻이 다르다"
+    },
+    {
+      "key": "installer.cuiCauseWv2Stopped",
+      "word": "중지",
+      "reason": "[중지] 단추(installer.cuiStop)를 누른 결과를 같은 말로 알린다(한 뜻에 한 말, W1)"
+    },
+    {
+      "key": "installer.cuiCauseWv2Timeout",
+      "word": "중지",
+      "reason": "시간 상한으로 설치기가 스스로 [중지]와 같은 일을 했음을 알린다(installer.cuiStop과 같은 말, W1)"
+    },
+    {
+      "key": "installer.cuiChangeName",
+      "word": "…",
+      "reason": "[변경…] 단추(폴더 고르기 창을 연다)의 접근성 이름이라 보이는 라벨의 말줄임을 그대로 둔다(content.md §5.2)"
+    },
+    {
+      "key": "installer.cuiUnQuestion",
+      "word": "?",
+      "reason": "제거 확인 화면의 질문은 확인 대화상자 제목 자리다(설치기 결정 5, content.md §5.3 확인 대화상자 제목)"
     },
     {
       "key": "a11y.noticeAction",

@@ -615,6 +615,25 @@ test('정렬선: 줄 시작 링크 잉크·테두리 단추 변이 열 내용 �
   expect(r.examined.align).toBeGreaterThan(0);
 });
 
+test('정렬선(ghost-edge): 감긴 줄의 끝이 된 유령 단추가 보정 없이 안쪽 여백만큼 들어오면 잡고, 보정한 쌍둥이·뒤에 같은 줄 형제가 있는 단추는 잡지 않는다(F6-M4)', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 520 });
+  const css = `.btn-ghost{padding:0 6px;border:1px solid transparent;background:transparent;font:inherit}.edge-end{margin-right:-7px}`;
+  // 300px 줄: 제목 + 유령 단추가 한 줄, 넓은 묶음(240px)은 다음 줄로 감긴다(justify flex-end)
+  const head = (cls: string, edge: boolean, wide: number) =>
+    `<div class="head ${cls}" style="display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;width:300px;padding:0 10px">
+      <h2 style="margin:0 auto 0 0;font-size:16px">목록</h2><button class="btn btn-ghost ${cls}-b ${edge ? 'edge-end' : ''}">완료 항목 지우기</button>
+      <span class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">도움말</span>
+      <span style="display:inline-block;width:${wide}px;height:20px">묶음</span></div>`;
+  const r = await run2(page, head('bad', false, 240) + head('good', true, 240) + head('mid', false, 40), css);
+  // 제목 없는 감기는 줄(카드 동작 줄 모양)은 이 점검 밖이다
+  const notitle = await run2(page, head('nt', false, 240).replace('<h2 style="margin:0 auto 0 0;font-size:16px">목록</h2>', '<span style="margin-right:auto">목록</span>'), css);
+  expect(hit(notitle, 'align', 'ghost-edge', /nt-b/)).toBe(false);
+  expect(hit(r, 'align', 'ghost-edge', /bad-b/)).toBe(true);
+  expect(hit(r, 'align', 'ghost-edge', /good-b/)).toBe(false);
+  // 묶음이 같은 줄에 남으면 단추는 줄 끝이 아니다
+  expect(hit(r, 'align', 'ghost-edge', /mid-b/)).toBe(false);
+});
+
 test('링크: 테두리·면이 있는 링크와 16px보다 가까운 이웃 링크를 잡고, 글자만 있는 링크·16 띄운 쌍둥이는 잡지 않는다', async ({ page }) => {
   await page.setViewportSize({ width: 720, height: 520 });
   const link = (cls: string, style = '') => `<span role="link" tabindex="0" class="${cls}" style="text-decoration:underline;${style}">링크 글자</span>`;

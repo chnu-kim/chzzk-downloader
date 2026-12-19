@@ -664,6 +664,36 @@ export const EXTRA_SCENES: VScene[] = [
     ready: (p) => p.getByRole('combobox', { name: t('afterDone.label') }),
   },
   {
+    // f6 실행 실패 안내(C-f6-13, F6 (1) 오류 행·AC-F6-16): 잠재우기가 실패한 뒤의 목록 제목 줄. 이유 줄(끄기 고를 수 없음)·[완료 항목 지우기]와 함께
+    // 제목 줄 아래 안내가 겹치거나 [✕]가 상자 밖으로 나가지 않는지(F6-M4 리뷰 D2)
+    id: '목록 제목 줄 — 모두 마친 뒤 잠재우기 실패 안내',
+    slug: 'x-after-done-failed',
+    ref: 'DC-F6.1',
+    os: 'linux',
+    scenario: () => ({
+      auth: SIGNED_IN,
+      afterAction: { shutDown: 'notPermitted', failed: 'sleep' },
+      jobs: [
+        job(1, { title: '받는 중인 영상', status: 'running', progress: prog() }),
+        job(2, { title: '받은 영상', status: 'completed', finalBytes: 1_234_567_890 }),
+      ],
+    }),
+    ready: (p) => p.getByRole('alert').filter({ hasText: t('afterDone.failed.sleep') }),
+  },
+  {
+    // f6 macOS 이유 줄(C-f6-6, 리눅스 것보다 긴 문장): 둘 다 고를 수 없음 + 완료 항목 지우기. 좁은 창·아주 크게에서 이유가 가려지지 않는지(F6-M4 리뷰 D3)
+    id: '목록 제목 줄 — macOS 고를 수 없음 이유',
+    slug: 'x-after-done-mac',
+    ref: 'DC-F6.1',
+    os: 'macos',
+    scenario: () => ({
+      auth: SIGNED_IN,
+      afterAction: { sleep: 'notVerified', shutDown: 'notVerified' },
+      jobs: [job(2, { title: '받은 영상', status: 'completed', finalBytes: 1_234_567_890 })],
+    }),
+    ready: (p) => p.getByText(t('platform.mac.afterDoneReason')),
+  },
+  {
     id: '받다 만 배너(둘) — [모두 이어받기] 키보드 실행',
     slug: 'x-banner-resume',
     ref: 'DC-07',

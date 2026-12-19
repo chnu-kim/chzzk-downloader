@@ -17,8 +17,10 @@ test('키보드만으로 고르고 되돌리며, 상태 줄이 따라온다(AC-F
   await app.open();
   const sel = select(page);
   await expect(sel).toHaveValue('nothing');
-  // Tab으로 닿는다(제목 줄의 다른 조작 요소가 없으면 주소 줄 다음)
-  await sel.focus();
+  // Tab으로 닿는다(사양 F6 (1) 키보드): 목록 제목(프로그램 초점만 받는 머리)에서 Tab 한 번이 Select다(빈 목록이라 [완료 항목 지우기] 없음).
+  // Select에 tabindex=-1이 붙거나 제목 줄이 inert 층에 들어가면 여기서 빨개진다(F6-M4 리뷰 D6)
+  await page.getByRole('heading', { name: t('list.title') }).focus();
+  await page.keyboard.press('Tab');
   await expect(sel).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(sel).toHaveValue('sleep');
@@ -44,6 +46,20 @@ test('고를 수 없는 항목은 꺼진 채 보이고 이유 줄이 설명이�
   await page.keyboard.press('ArrowDown');
   await expect(sel).toHaveValue('nothing');
   expect(await app.args('set_after_action')).toEqual([]);
+  // 꺼진 선택지의 글자색은 흐린 글자 토큰이다(opacity 아님, DC-F6.1, F6-M4 리뷰 D4)
+  const look = await sel.evaluate((s) => {
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--fg-disabled)';
+    document.body.append(probe);
+    const want = getComputedStyle(probe).color;
+    probe.remove();
+    const o = s.querySelector('option[value="sleep"]') as HTMLOptionElement;
+    const on = s.querySelector('option[value="nothing"]') as HTMLOptionElement;
+    return { want, got: getComputedStyle(o).color, opacity: getComputedStyle(o).opacity, enabled: getComputedStyle(on).color };
+  });
+  expect(look.got).toBe(look.want);
+  expect(look.opacity).toBe('1');
+  expect(look.enabled).not.toBe(look.want);
   await app.axe('고를 수 없는 항목');
 });
 
@@ -149,4 +165,37 @@ test('다른 대화상자가 열린 채 발동하면 보이지 않은 동안은 
   expect(await app.ctl((c) => c.afterActionExecuted(), null)).toEqual([]);
   await page.clock.runFor(2_000);
   expect(await app.ctl((c) => c.afterActionExecuted(), null)).toEqual(['shutDown']);
+});
+
+test('잠재우기가 실패하면 Select 아래 안내가 뜨고 [✕]로 닫히며, 다시 고르면 사라진다(C-f6-13, F6-M4 리뷰 D2)', async ({ app }) => {
+  const { page } = app;
+  await page.clock.install();
+  await app.open({
+    afterAction: { choice: 'sleep', fail: true },
+    jobs: [job(2, { title: '받은 영상', status: 'completed', finalBytes: 1_234_567_890 })],
+  });
+  await app.ctl((c) => c.fireAfterAction(), null);
+  const d = page.getByRole('alertdialog', { name: t('dialog.afterDoneSleep.title') });
+  await expect(d).toBeVisible();
+  await page.clock.runFor(31_000);
+  await expect(d).toBeHidden();
+  expect(await app.ctl((c) => c.afterActionExecuted(), null)).toEqual(['sleep']);
+  const alert = page.getByRole('alert').filter({ hasText: t('afterDone.failed.sleep') });
+  await expect(alert).toBeVisible();
+  await expect(alert).toContainText(t('afterDone.failed.body'));
+  // 자리: 제목 줄(Select) 아래, 첫 그룹 위
+  const sb = (await select(page).boundingBox())!;
+  const ab = (await alert.boundingBox())!;
+  expect(ab.y).toBeGreaterThanOrEqual(sb.y + sb.height);
+  await app.axe('실행 실패 안내');
+  await page.locator('.notice').filter({ has: alert }).getByRole('button', { name: t('common.close') }).click();
+  await expect(alert).toHaveCount(0);
+  // 다시 실패시키고 이번에는 Select를 다시 고르면 사라진다
+  await select(page).selectOption('sleep');
+  await app.ctl((c) => c.fireAfterAction(), null);
+  await expect(d).toBeVisible();
+  await page.clock.runFor(31_000);
+  await expect(alert).toBeVisible();
+  await select(page).selectOption('shutDown');
+  await expect(alert).toHaveCount(0);
 });

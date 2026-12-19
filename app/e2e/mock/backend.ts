@@ -214,6 +214,8 @@ export type Scenario = {
     fail?: boolean;
     /** 1초 틱을 멈춘다(남은 초가 줄지 않는다): 촬영·하네스 장면이 점검 도중 실행돼 닫히지 않게 */
     freeze?: boolean;
+    /** 앞선 실행이 실패한 채 연다(첫 `after_action_state` 답 한 번에만 실린다): 실패 안내(C-f6-13) 배치를 장면·촬영으로 보려고 */
+    failed?: PowerOpDto;
   };
 };
 
@@ -546,6 +548,7 @@ export function install(scenario: Scenario = {}): E2EController {
   let cd: Cd = { phase: 'idle' };
   const afterExecuted: string[] = [];
   const afterNotified: string[] = [];
+  let startFailed: PowerOpDto | null = afterCfg.failed ?? null;
   const COUNTDOWN_MS = 30_000;
   const countedMs = (c: Extract<Cd, { acc: number }>) => c.acc + (c.since != null ? Date.now() - c.since : 0);
   const afterState = (closed: CountdownClosedDto | null = null, failed: PowerOpDto | null = null): AfterActionDto => ({
@@ -577,7 +580,11 @@ export function install(scenario: Scenario = {}): E2EController {
   }, 1000);
 
   const handlers: Record<string, (a: Record<string, unknown>) => unknown> = {
-    after_action_state: () => afterState(),
+    after_action_state: () => {
+      const s = afterState(null, startFailed);
+      startFailed = null;
+      return s;
+    },
     set_after_action: (a) => {
       const choice = a.choice as AfterActionChoice;
       // 셸처럼 고를 수 없는 항목·카운트다운 중 변경은 거부한다

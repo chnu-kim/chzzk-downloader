@@ -319,16 +319,16 @@
 | 자리 | 버튼 줄은 오른쪽 정렬. **오른쪽 끝 = 안전한 쪽 = 채움(`primary`) = Enter = 기본 포커스**. 그 왼쪽에 실행 쪽 하나 | README D36(사용자 결정 3), HIG 기본 trailing(`E-APPLE-22`), NN/g "위험한 쪽을 기본으로 두지 않는다" |
 | 안전한 쪽의 정의 | **대화상자를 연 뒤 아무것도 하지 않은 것과 같은 결과**(현 상태 유지). 보조 규칙 없음 — D5 업데이트도 [나중에]가 오른쪽이다(D3 가져오기는 대화상자가 아니다; UI 개편 DC-71·ADR-0095). **시간이 지나면 실행되는 창(D9)에서는 실행을 막는 쪽이 안전한 쪽이다**(ADR-0601, UI 개편 Q-3) | README D36. 편집 전 "둘 다 안전하면 연 목적" 보조 규칙은 D3·D5에서 문서마다 다른 답을 냈다(§17-8) |
 | 실행 쪽 | 왼쪽. 되돌릴 수 없고 무언가를 지우면 `secondary tone=danger`(빨간 글자 테두리, 버튼 줄 **왼쪽 끝**으로 띄움), 그 밖(되돌릴 수 있거나, 되돌릴 수 없어도 지우지 않으면, ADR-0031)은 `secondary neutral`(채움 옆, gap 8) | HIG 파괴적 동작에 Primary 금지(`E-APPLE-21`), README P2, 오누름 거리 |
-| 개수 | 2개 | 9종 모두 2개. 3개는 새 패턴(ADR) |
+| 개수 | 2개 | 10종 모두 2개. 3개는 새 패턴(ADR) |
 | 라벨 | 결과를 말하는 동사. "예/아니오/확인" 금지. 안전 쪽은 상태를 이어 가는 말(계속 받기·그대로 두기·나중에·로그인 유지), 다른 창을 여는 버튼은 말줄임(…) | `content.md` §5.3(라벨 표의 원천), README D45 |
 | Esc | **닫기**(`onclose`). 어떤 버튼도 실행하지 않는다 = 안전한 쪽과 같은 결과 | HIG(취소 대체 수단 Esc, `E-APPLE-22`), `A-DRIFT-K15` |
 | 채움 개수 | 포커스할 수 있는 층마다 하나. 대화상자가 열리면 뒤(`inert`)의 [받기]는 셈에서 빠진다 | README P3 |
 | OS 분기 | 없다(UI 개편 DC-67 67.1, Windows 리뷰 W4의 답. `platform.os`를 바꿔도 같다) | README D2·D36, ADR-0093 |
 | 실행 단추 색 | `danger`는 대화상자 안 넷뿐: D2 [취소하고 지우기], D7 [덮어쓰고 받기], 편집자 그만두기(DC-54), 편집기 초안 버리기(DC-48). '녹화 마치기'(D8·D1 생방송 분기)를 포함한 나머지 실행 단추는 `neutral`이고 채움 바로 왼쪽(`--gap-sibling`). 비가역은 색이 아니라 본문 문장이 말한다 | UI 개편 DC-67 67.2·67.3, ADR-0031·ADR-0093 |
 
-강제: `frontend`(Dialog 테스트, `components.md` §2.10: 채움 1개·DOM 마지막·열리면 포커스가 오른쪽·Enter → 오른쪽·Esc → `onclose`만·`tone=danger`면 왼쪽 끝·9종 표의 오른쪽 키 = 호출부 `primary`), `design-gallery`(대화상자 9종 스냅, v1.1인 D6은 뺀다), `R6`, D62 확인 과업 V2·V3.
+강제: `frontend`(Dialog 테스트, `components.md` §2.10: 채움 1개·DOM 마지막·열리면 포커스가 오른쪽·Enter → 오른쪽·Esc → `onclose`만·`tone=danger`면 왼쪽 끝·10종 표의 오른쪽 키 = 호출부 `primary`), `design-gallery`(대화상자 10종 스냅, v1.1인 D6은 뺀다), `R6`, D62 확인 과업 V2·V3.
 
-### 5.2 대화상자 9종
+### 5.2 대화상자 10종(D9는 f6 ADR-0601, D10 크래시 보고 동의는 f2(F2-M4)가 행을 더한다, AF-05)
 
 제목·본문·라벨의 **값**은 `content.md` §5.3 표가 소유한다. 이 표는 어느 상황에 어느 대화상자가 뜨고 왼쪽 버튼이 어떤 종류인지만 정한다.
 
@@ -428,7 +428,7 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 강제: `design-lint` DL10(`accent-color` 금지), `frontend`.
 ### 6.4 비활성 컨트롤
 
-못 고르는 선택지를 품은 `Select`는 이유 한 줄을 선택지가 아니라 **컨트롤 단위**로 단다: 칸 가까이(목록 제목 줄 바로 아래) 본문 크기 `--fg` 문장 하나를 `Select`의 `aria-describedby`가 가리킨다(ADR-0401 덧붙임, f6). 못 고르는 선택지가 없으면 줄도 설명도 없다.
+못 고르는 선택지를 품은 `Select`는 이유 한 줄을 선택지가 아니라 **컨트롤 단위**로 단다: 칸 가까이(목록 제목 줄 바로 아래) 본문 크기 `--fg` 문장 하나를 `Select`의 `aria-describedby`가 가리킨다. 못 고르는 선택지 글자색은 `--fg-disabled`(opacity 금지, ui.css `.select option:disabled`, DC-F6.1)(ADR-0401 덧붙임, f6). 못 고르는 선택지가 없으면 줄도 설명도 없다.
 
 비활성 버튼은 사유가 있으면 보인다(`aria-disabled` + `aria-describedby`로 이유 문장 연결, 포커스는 간다). 사유 없는 비활성은 두지 않고 숨긴다([완료 항목 지우기]는 완료가 0개면 **숨김**, `A-VIS-29`). 비활성 색은 `--fg-disabled` 전용(opacity 금지). 막힘(`aria-disabled`)과 꺼짐(`disabled`)은 같은 모양이고, 고대비에서는 글자뿐 아니라 경계(테두리·윤곽, 꺼진 묶음의 선택 라디오 포함)도 `GrayText`다. 이유 문장은 조작 가까이(세로 `--space-8` 이하 또는 같은 줄) 본문 크기 `--fg`로 두고, 묶음 전체의 이유는 묶음 바로 다음 형제로 두어 읽기 순서가 조작 → 이유가 되게 한다(구간 편집 대체 경로: `rangeEditor.uncoupled.body`가 조작 줄 다음 형제, 안내 줄에서는 뺀다). 근거: brief §6.9-9, README D21, `A-VIS-08`·`A-VIS-29`, DC-13. 강제: `frontend`(비활성 버튼에 `aria-describedby` 또는 미렌더, `disabledReason.test.ts`), `design-lint`(opacity 비활성 금지), 검증 하네스 `state/disabled-pair`·`state/disabled-boundary`.
 
@@ -979,8 +979,8 @@ Worker는 JS가 없다(README D52). 이 문서의 패턴은 다음으로 대응�
 
 | 수단 | 이 문서에서 거는 것 |
 |---|---|
-| `frontend` | Notice 하나(`tone × variant`), role 매핑, Toaster(하나·대기열·타이머·비대체), AppBanners 우선순위 표, 상태 6종 × 화면 표, 로딩 훅 가짜 타이머(`LOADER_*`), ProgressBar(퍼센트 상시·scaleX·단조·100% 금지·`aria-valuetext`), `jobs.ts` 상태 → 조각·버튼 표, 지연 삭제 되돌리기(닫힘 시점), Dialog(채움 1·순서·Enter·Esc·포커스·9종 표 대조), FieldRow 색 클래스, 검증 시점, 비활성 사유, URL 추출 골든, IME 옛 순서, 포커스 이동(F-4·F-5·F-6), `errorCopy`(버튼 열 1:1·helpId 전수), AuthReason 전수(버튼 하나·계속 문구), 로그인 뷰 네 키, 플랫폼별 설정 행, 헤더 구성 표(⚙ 자리 유지), 업데이트 상태 표, 취소 라벨·확인 조건 |
-| `design-gallery` | 네 화면 + 로그인 × 720×520·960×700·320×231 × 라이트·다크·forced·reduce·contrast·coarse·x-large × 플랫폼 고정 데이터(macOS·Windows), axe, 가로 스크롤 0, 정렬선 x(툴바 첫·끝 요소 포함), 고지 요소·[받기] 뷰포트 안(기본 조합), 토스트·배너 x = 열 x, 토스트 중 마지막 행 가림 없음, 상태 6종·행 상태 전부·대화상자 9종(D6 제외)·빈 상태 2종 |
+| `frontend` | Notice 하나(`tone × variant`), role 매핑, Toaster(하나·대기열·타이머·비대체), AppBanners 우선순위 표, 상태 6종 × 화면 표, 로딩 훅 가짜 타이머(`LOADER_*`), ProgressBar(퍼센트 상시·scaleX·단조·100% 금지·`aria-valuetext`), `jobs.ts` 상태 → 조각·버튼 표, 지연 삭제 되돌리기(닫힘 시점), Dialog(채움 1·순서·Enter·Esc·포커스·10종 표 대조), FieldRow 색 클래스, 검증 시점, 비활성 사유, URL 추출 골든, IME 옛 순서, 포커스 이동(F-4·F-5·F-6), `errorCopy`(버튼 열 1:1·helpId 전수), AuthReason 전수(버튼 하나·계속 문구), 로그인 뷰 네 키, 플랫폼별 설정 행, 헤더 구성 표(⚙ 자리 유지), 업데이트 상태 표, 취소 라벨·확인 조건 |
+| `design-gallery` | 네 화면 + 로그인 × 720×520·960×700·320×231 × 라이트·다크·forced·reduce·contrast·coarse·x-large × 플랫폼 고정 데이터(macOS·Windows), axe, 가로 스크롤 0, 정렬선 x(툴바 첫·끝 요소 포함), 고지 요소·[받기] 뷰포트 안(기본 조합), 토스트·배너 x = 열 x, 토스트 중 마지막 행 가림 없음, 상태 6종·행 상태 전부·대화상자 10종(D6 제외)·빈 상태 2종 |
 | `design-copy` | 상태 조각 명사형, 숫자+단위 format만, 코드·HTTP 금지, `ol` 번호, 고지 동일, 단축키 기호 직접 금지, `v\d`·"자동으로 업데이트" 금지, 이 문서의 키 인용 ↔ deck 패리티(DC10) |
 | `design-lint` | ms·px 리터럴, `setTimeout(…, 숫자)`, 입력칸 Enter keydown, `isImeKey` import, `accent-color`, `translate(-50%`, `outline: none`, hover 노출(`G-INPUT-IN1`), `title=` 허용 목록(`G-INPUT-IN2`), 오버레이 `backdrop-filter`, 폭 쿼리 파일·두 블록 동일 |
 | `design-icons` | 톤 아이콘 고정, 은유 유일성 |

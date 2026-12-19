@@ -468,6 +468,11 @@
 .select-wrap:has(.select[disabled]) > .icon {
   color: var(--fg-disabled);
 }
+/* 못 고르는 선택지(<option disabled>, UI 개편 DC-F6.1): 흐린 글자 토큰(opacity 금지). 펼친 목록은 엔진이 그리므로 이 색을 따르는지는
+   엔진·OS마다 다르다(app.md 구현 중 변경 602). 강제 색에서는 시스템이 GrayText로 바꾼다 */
+.select option:disabled {
+  color: var(--fg-disabled);
+}
 
 /* ---------- 스위치 ---------- */
 

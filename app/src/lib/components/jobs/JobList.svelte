@@ -295,7 +295,7 @@
       <Button
         variant="ghost"
         size="sm"
-        class={afterDone.dto ? undefined : 'edge-end'}
+        class="edge-end"
         aria-describedby="{uid}-clear-help"
         onclick={() => jobs.clearFinished()}
       >
@@ -452,6 +452,24 @@
   }
   .after-done-failed {
     margin-bottom: var(--gap-label);
+  }
+  /* [완료 항목 지우기]는 Select 묶음이 있어도 늘 끝자리 보정(edge-end)을 단다: 좁은 창에서 제목 줄이 감기면 그 단추가 줄 끝이 되어
+     글자 끝이 열 끝선에 맞아야 한다(F6-M4 화면 리뷰, 하네스 align/ghost-edge). 같은 줄에 묶음이 이어지면 보정이 당긴 만큼 묶음 앞에
+     되돌려 단추와 라벨 사이가 줄지 않는다(구현 중 변경 602 ①). 되돌림 여백이 묶음이 다음 줄로 감겼을 때 그 줄 폭을 깎지 않도록
+     제목 줄 상자를 같은 만큼 시작 쪽으로 넓히고 줄 시작에 서는 제목·묶음에 그만큼 여백을 준다(감긴 줄의 시작 여백은 넓힌 자리에 들어간다).
+     강제 색에서는 단추 테두리가 보여 보정이 접히므로(ui.css) 셋 다 접는다 */
+  .list-head {
+    margin-inline-start: calc(0px - var(--space-6));
+  }
+  /* 묶음 쪽 여백은 AfterDoneControl의 .after-done이 단다 */
+  .list-head > .list-title {
+    margin-inline-start: var(--space-6);
+  }
+  @media (forced-colors: active) {
+    .list-head,
+    .list-head > .list-title {
+      margin-inline-start: 0;
+    }
   }
   .list-title {
     margin: 0;

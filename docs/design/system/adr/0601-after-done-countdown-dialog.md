@@ -20,7 +20,7 @@ f6 "다운로드를 모두 마치면" 잠재우기·끄기는 남은 일이 0이
 
 최고 등급: E2 / 결정 영향: 중간 / 판정: 채택(잠정).
 ## 결과
-- 문서: patterns.md §5.1(안전한 쪽 정의)·§5.2(D9 행, 9종), content.md §5.3(D9 행)·§15.1(f6 F6-M4 행), README D36 보충, app.md 구현 중 변경 601.
+- 문서: patterns.md §5.1(안전한 쪽 정의)·§5.2(D9 행, 10종: D10은 f2(F2-M4)가 더한다, AF-05), content.md §5.3(D9 행)·§15.1(f6 F6-M4 행), README D36 보충, app.md 구현 중 변경 601.
 - 코드: `components/app/AfterDoneDialog.svelte`, `lib/afterDone.ts`(`d9Op`·`d9Remaining`·낭독), `stores/afterDone.svelte.ts`(`report` → `countdown_visible`).
 - 검사: vitest `afterDone.test.ts` 둘, 웹 E2E `after-done.spec.ts`, 갤러리 장면 `dialog-d9`(design-shots 기준선은 Linux CI에서 받는다), 하네스 `x-d9-timed-visible`.
 ### 재검증 조건

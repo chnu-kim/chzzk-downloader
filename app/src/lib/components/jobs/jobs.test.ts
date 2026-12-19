@@ -1072,6 +1072,23 @@ describe('막힌 작업(A5)', () => {
   const A1 = '000000000000000000000000000000a1';
   const C3 = '000000000000000000000000000000c3';
 
+  // 검증 v4 ux-1: 이어서 다운로드했지만 동시 다운로드 칸이 차 받은 `.part`를 든 채 다시 줄 선 작업
+  it('다시 줄 선 대기 작업(받은 부분 있음)의 [취소]는 D2를 열고(안전 쪽 [그대로 두기]) 바로 지우지 않는다', async () => {
+    await load([job(1, { status: 'queued', partialBytes: 1024, title: '다시 줄 섬' })]);
+    const user = userEvent.setup();
+    render(JobList);
+    const item = screen.getByRole('article', { name: jobRowName('다시 줄 섬') });
+    await user.click(within(item).getByRole('button', { name: t('a11y.cancelJob', { title: '다시 줄 섬' }) }));
+    const dialog = await screen.findByRole('alertdialog', { name: t('dialog.cancel.title') });
+    expect(api.removeJob).not.toHaveBeenCalled();
+    expect(within(dialog).getAllByRole('button').map((b) => b.textContent?.trim())).toEqual([
+      t('dialog.cancel.confirm'),
+      t('dialog.cancel.keepPaused'),
+    ]);
+    await user.click(within(dialog).getByRole('button', { name: t('dialog.cancel.confirm') }));
+    await waitFor(() => expect(api.removeJob).toHaveBeenCalledWith(1));
+  });
+
   it('다운로드 중인 작업의 D2는 안전 쪽이 [다운로드 계속]다', async () => {
     await load([job(1, { status: 'running', progress: prog({ bytes: 5 }), title: '다운로드 중' })]);
     const user = userEvent.setup();

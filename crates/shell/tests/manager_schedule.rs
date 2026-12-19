@@ -519,3 +519,25 @@ async fn close_counts_are_read_under_one_lock() {
     );
     gate.notify_one();
 }
+
+/// Codex 리뷰 medium 7: 생방송은 예약할 수 없다. 화면은 생방송 카드에서 예약을 숨기지만 어긋난 요청을 조용히 받지 않는다
+/// (같은 함수의 채팅·오디오 가드와 같은 방어선). 거부하면 목록·`jobs.json`에 남지 않는다.
+#[tokio::test(start_paused = true)]
+async fn live_with_schedule_is_rejected() {
+    let h = Harness::new(1);
+    let req = EnqueueRequest {
+        scheduled_at: Some(now_secs() + 3600),
+        ..common::harness::live_request("l")
+    };
+    let e = h.mgr.enqueue(req, &h.defaults()).unwrap_err();
+    assert_eq!(e.code, ErrorCode::InvalidInput);
+    assert!(h.mgr.list().is_empty());
+    settle().await;
+    assert!(h.fake.download_calls().is_empty());
+    // 예약 없는 생방송은 그대로 받는다
+    let ok = h
+        .mgr
+        .enqueue(common::harness::live_request("l"), &h.defaults())
+        .unwrap();
+    assert_eq!(ok.scheduled_at, None);
+}

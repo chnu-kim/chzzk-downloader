@@ -269,6 +269,32 @@ fn fire_table() {
             after: vec![job(1, Completed), job(2, Paused)],
             fire: true,
         },
+        // Codex 리뷰 medium 4: 등록과 끝남이 1초 틱 사이에 모두 지나가 앞 틱에 없던 작업. 등록은 늘 queued로 들어오므로
+        // 앞 틱의 남은 일로 친다
+        Row {
+            name: "틱 사이에 등록되어 완료된 새 작업",
+            before: vec![],
+            after: vec![job(1, Completed)],
+            fire: true,
+        },
+        Row {
+            name: "틱 사이에 등록되어 실패한 새 작업(끝난 작업 옆)",
+            before: vec![job(1, Completed)],
+            after: vec![job(1, Completed), job(2, Failed)],
+            fire: true,
+        },
+        Row {
+            name: "틱 사이에 등록되어 일시정지된 새 작업",
+            before: vec![],
+            after: vec![job(1, Paused)],
+            fire: false,
+        },
+        Row {
+            name: "틱 사이에 등록되어 완료된 새 작업 + 사용자 일시정지",
+            before: vec![job(1, Running)],
+            after: vec![job(1, Paused), job(2, Completed)],
+            fire: false,
+        },
     ];
     for r in &rows {
         assert_eq!(should_fire(&r.before, &r.after), r.fire, "{}", r.name);
@@ -377,7 +403,8 @@ fn repeated_ticks_fire_once() {
     assert_eq!(prepares, 1);
     // 취소 뒤에도 같은 목록이 계속 와도 다시 발동하지 않는다
     m.cancel();
-    m.set_choice(AfterAction::ShutDown, ALL, &[]).unwrap();
+    m.set_choice(AfterAction::ShutDown, ALL, &[job(1, Completed)])
+        .unwrap();
     for _ in 0..10 {
         assert_eq!(m.observe(&[job(1, Completed)]), None);
     }
@@ -921,4 +948,107 @@ fn job_view_from_dto_reads_status_and_chat() {
     let v = JobView::from(&dto);
     assert_eq!(v, chat_job(41, Completed, ChatPhase::Running));
     assert!(v.is_remaining());
+}
+
+// ---------------------------------------------------------------------------
+// Codex 리뷰 high 1·2: 네이티브 모달(폴더 고르기 창)이 떠 있는 동안 셈 멈춤, 실행 직전 남은 일 재확인
+// ---------------------------------------------------------------------------
+
+#[test]
+fn native_modal_pauses_counting() {
+    // D9가 보이는 채 셈하던 중 폴더 고르기 창이 떠 앱 창 입력이 막힌다: 창이 떠 있는 동안 실행 0, 닫히면 이어서 센다
+    let mut c = FakeClock::new();
+    let mut m = counting(AfterAction::ShutDown, &c);
+    assert!(tick_secs(&mut m, &mut c, 10).is_empty());
+    assert_eq!(m.set_native_modal(true, c.read()), None);
+    assert!(
+        tick_secs(&mut m, &mut c, 120).is_empty(),
+        "폴더 창이 떠 있는 동안 실행 0"
+    );
+    assert_eq!(
+        m.view(),
+        CountdownView::Counting {
+            op: PowerOp::ShutDown,
+            remaining_secs: 20,
+            visible: false
+        }
+    );
+    // 프런트가 보임을 다시 알려도(같은 값) 네이티브 창이 떠 있으면 세지 않는다
+    assert_eq!(m.set_visible(true, c.read()), None);
+    assert!(tick_secs(&mut m, &mut c, 60).is_empty());
+    assert_eq!(m.set_native_modal(false, c.read()), None);
+    assert!(tick_secs(&mut m, &mut c, 19).is_empty());
+    assert_eq!(
+        m.tick(c.advance(1)),
+        Some(AfterActionEvent::Execute(PowerOp::ShutDown))
+    );
+}
+
+#[test]
+fn native_modal_holds_pending_until_closed() {
+    // 폴더 창이 떠 있는 동안 발동했다: 프런트가 D9를 보임으로 알려도 창이 닫힐 때까지 셈을 시작하지 않는다
+    let mut c = FakeClock::new();
+    let mut m = AfterActionMachine::new();
+    m.set_choice(AfterAction::ShutDown, ALL, &[]).unwrap();
+    m.observe(&[job(1, Running)]);
+    assert_eq!(m.set_native_modal(true, c.read()), None);
+    assert_eq!(
+        m.observe(&[job(1, Completed)]),
+        Some(AfterActionEvent::Prepare(PowerOp::ShutDown))
+    );
+    assert_eq!(m.set_visible(true, c.read()), None);
+    assert!(tick_secs(&mut m, &mut c, 120).is_empty());
+    assert_eq!(m.view(), CountdownView::Pending(PowerOp::ShutDown));
+    // 창 둘이 겹쳐 열렸다 하나만 닫혀도 멈춘 채
+    assert_eq!(m.set_native_modal(true, c.read()), None);
+    assert_eq!(m.set_native_modal(false, c.read()), None);
+    assert!(tick_secs(&mut m, &mut c, 60).is_empty());
+    assert_eq!(m.view(), CountdownView::Pending(PowerOp::ShutDown));
+    assert_eq!(m.set_native_modal(false, c.read()), None);
+    assert!(tick_secs(&mut m, &mut c, SHUTDOWN_COUNTDOWN_SECS - 1).is_empty());
+    assert_eq!(
+        m.tick(c.advance(1)),
+        Some(AfterActionEvent::Execute(PowerOp::ShutDown))
+    );
+}
+
+#[test]
+fn remaining_work_right_before_execute_aborts() {
+    // 마지막 틱이 목록을 읽은 뒤 실행 전에 새 작업이 등록됐다: 실행하지 않고 자동 중지(선택 유지), 다음 가장자리에 다시 발동
+    let mut c = FakeClock::new();
+    let mut m = counting(AfterAction::ShutDown, &c);
+    let evs = tick_secs(&mut m, &mut c, SHUTDOWN_COUNTDOWN_SECS);
+    assert_eq!(evs, vec![AfterActionEvent::Execute(PowerOp::ShutDown)]);
+    let now = [job(1, Completed), job(7, Queued)];
+    assert_eq!(
+        m.confirm_execute(&now),
+        Some(AfterActionEvent::Closed(CloseReason::AutoStopped))
+    );
+    assert_eq!(m.view(), CountdownView::Idle);
+    assert_eq!(m.choice(), AfterAction::ShutDown, "선택 유지");
+    assert_eq!(
+        m.execution_done(true),
+        None,
+        "실행하지 않았으니 결과도 없다"
+    );
+    assert_eq!(m.choice(), AfterAction::ShutDown);
+    assert_eq!(
+        m.observe(&[job(1, Completed), job(7, Completed)]),
+        Some(AfterActionEvent::Prepare(PowerOp::ShutDown))
+    );
+}
+
+#[test]
+fn nothing_remaining_right_before_execute_proceeds() {
+    let mut c = FakeClock::new();
+    let mut m = counting(AfterAction::Sleep, &c);
+    tick_secs(&mut m, &mut c, SHUTDOWN_COUNTDOWN_SECS);
+    assert_eq!(
+        m.confirm_execute(&[job(1, Completed), job(2, Paused)]),
+        None
+    );
+    assert_eq!(m.view(), CountdownView::Executing(PowerOp::Sleep));
+    // 실행 중이 아니면 아무것도 하지 않는다
+    let mut idle = AfterActionMachine::new();
+    assert_eq!(idle.confirm_execute(&[job(1, Running)]), None);
 }

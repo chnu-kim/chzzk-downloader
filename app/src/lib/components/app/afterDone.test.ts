@@ -224,3 +224,43 @@ describe('보인 시간 보고(T73.6 단위 몫, DC-73)', () => {
     await waitFor(() => expect(api.countdownVisible).toHaveBeenLastCalledWith(false));
   });
 });
+
+describe('보임 보고 IPC 실패(Codex 리뷰 medium 8)', () => {
+  afterEach(() => {
+    vi.mocked(api.countdownVisible).mockReset();
+    vi.mocked(api.countdownVisible).mockResolvedValue(null);
+    afterDone.report(false);
+  });
+
+  it('보고가 한 번 실패하면 같은 값을 다시 보낸다(셸과 화면의 보임이 어긋난 채 남지 않는다)', async () => {
+    vi.mocked(api.countdownVisible).mockRejectedValueOnce({ code: 'internal' });
+    afterDone.report(true);
+    await waitFor(() => expect(vi.mocked(api.countdownVisible).mock.calls.filter(([v]) => v === true)).toHaveLength(2), { timeout: 3000 });
+    // 성공한 뒤에는 같은 값을 거듭 보내지 않는다
+    afterDone.report(true);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(vi.mocked(api.countdownVisible).mock.calls.filter(([v]) => v === true)).toHaveLength(2);
+  });
+
+  it('실패 뒤 다시 보내기 전에 값이 바뀌면 새 값만 보낸다', async () => {
+    afterDone.report(true);
+    await waitFor(() => expect(api.countdownVisible).toHaveBeenLastCalledWith(true));
+    vi.mocked(api.countdownVisible).mockClear();
+    vi.mocked(api.countdownVisible).mockRejectedValueOnce({ code: 'internal' });
+    afterDone.report(false);
+    await waitFor(() => expect(api.countdownVisible).toHaveBeenCalledTimes(1));
+    afterDone.report(true);
+    await new Promise((r) => setTimeout(r, 1500));
+    // 실패한 false는 셸에 닿지 않았고 지금 원하는 값은 셸이 이미 아는 true다: 더 보내지 않는다
+    expect(vi.mocked(api.countdownVisible).mock.calls).toEqual([[false]]);
+  });
+
+  it('계속 실패하면 몇 번만 다시 보내고 멈춘다(로그인이 풀려 command가 막힌 경우)', async () => {
+    vi.mocked(api.countdownVisible).mockRejectedValue({ code: 'notLoggedIn' });
+    afterDone.report(true);
+    await new Promise((r) => setTimeout(r, 4500));
+    const n = vi.mocked(api.countdownVisible).mock.calls.length;
+    expect(n).toBeGreaterThan(1);
+    expect(n).toBeLessThanOrEqual(4);
+  });
+});

@@ -468,6 +468,27 @@ test.describe('UI 개편 M17 리뷰', () => {
     await expect(item.locator('.job-pct')).toHaveText('75%');
   });
 
+  // 검증 v4 ux-1: 이어서 다운로드했지만 동시 다운로드 칸이 차 받은 `.part`를 든 채 다시 줄 섰다(셸 흉내는 줄 세운 채 둔다).
+  // 그 [취소]도 일시정지 행처럼 D2를 거치고, 확인 전에는 지우지 않는다
+  test('다시 줄 선 대기 작업(받은 부분 있음)의 [취소]는 D2를 거친다', async ({ app }) => {
+    await app.page.setViewportSize({ width: 1366, height: 768 });
+    await app.open({ jobs: [job(1, { title: '멈춘 영상', status: 'paused', progress: null, partialBytes: 3, partialTotalBytes: 4 })] });
+    const item = row(app.page, '멈춘 영상');
+    await item.getByRole('button', { name: t('action.resume') }).click();
+    await expect.poll(() => app.ctl((c) => c.job(1)?.status, null)).toBe('queued');
+    await item.getByRole('button', { name: t('a11y.cancelJob', { title: '멈춘 영상' }) }).click();
+    const d2 = app.page.getByRole('alertdialog', { name: t('dialog.cancel.title') });
+    await expect(d2).toBeVisible();
+    expect(await app.args('remove_job')).toEqual([]);
+    await d2.getByRole('button', { name: t('dialog.cancel.keepPaused') }).click();
+    await expect(d2).toBeHidden();
+    await expect(item).toBeVisible();
+    expect(await app.args('remove_job')).toEqual([]);
+    await item.getByRole('button', { name: t('a11y.cancelJob', { title: '멈춘 영상' }) }).click();
+    await d2.getByRole('button', { name: t('dialog.cancel.confirm') }).click();
+    await expect.poll(() => app.args('remove_job')).toEqual([{ id: 1 }]);
+  });
+
   test('처음부터 다시 받기는 바닥을 지워 준비 중 막대가 값 모름이다', async ({ app }) => {
     await app.page.setViewportSize({ width: 1366, height: 768 });
     await app.open({ jobs: [job(1, { title: '멈춘 영상', status: 'paused', progress: null, partialBytes: 3, partialTotalBytes: 4 })] });

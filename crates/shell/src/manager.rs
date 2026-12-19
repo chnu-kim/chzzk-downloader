@@ -776,6 +776,11 @@ impl<B: Backend> DownloadManager<B> {
                 "오디오만 받기는 채팅을 함께 받을 수 없고 일반 영상에서만 쓸 수 있습니다",
             ));
         }
+        // 예약은 VOD·클립만 된다(f7). 화면은 생방송 카드에서 예약을 숨기므로 정상 경로에서는 오지 않고, 어긋난 요청이
+        // `jobs.json`에 화면이 다루지 않는 상태로 남지 않게 하는 방어선이다(Codex 리뷰 medium 7, app.md 구현 중 변경 951)
+        if req.scheduled_at.is_some() && matches!(req.content, ContentRef::Live { .. }) {
+            return Err(AppError::invalid_input("생방송은 예약할 수 없습니다"));
+        }
         let folder = resolve_folder(req.folder.as_deref(), &defaults.download_folder)?;
         // 이름은 `check_output`이 접미사까지 붙여 돌려준 최종 이름이다. 여기서는 다시 붙이지 않는다(range.md §4.2).
         // 확장자는 화질 키로 정한다(`check_output`과 같은 규칙, 웹뷰가 따로 보낸 플래그는 없다)

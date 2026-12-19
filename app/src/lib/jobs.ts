@@ -147,6 +147,8 @@ export function receivedBytes(job: JobDto, progress: ProgressDto | null | undefi
     case 'paused':
     case 'interrupted':
     case 'failed':
+    // 이어서 다운로드했지만 동시 다운로드 칸이 차 다시 줄 선 작업은 받은 `.part`를 든 채 대기한다(셸 `requeue`, 검증 v4 ux-1)
+    case 'queued':
     // 받는 동안 같은 이름의 파일이 생겨 건너뛴 작업은 다 받은 `.part`가 남고, 지우면 그것도 지운다(구현 중 변경 53)
     case 'skipped':
       return job.partialBytes ?? 0;
@@ -847,11 +849,11 @@ export function jobActionLabel(a: JobAction, os: Os): string {
 
 /**
  * 지우면 받은 부분(`.part`)이 함께 사라지는가 = 비가역이라 D2로 묻는다(patterns.md §4, 크기와 무관하다).
- * 대기 중이거나 받은 바이트가 0이면(준비 중·막 멈춤) 잃을 것이 없다. 실패 항목의 "목록에서 지우기"도
+ * 받은 바이트가 0이면(새로 줄 선 대기·준비 중·막 멈춤) 잃을 것이 없다. 다시 줄 선 대기 작업은 받은 `.part`를 들고 있고
+ * 셸 `remove`가 그것도 지우므로 상태와 무관하게 묻는다(검증 v4 ux-1, patterns.md §4 "`.part` 있음 → D2"). 실패 항목의 "목록에서 지우기"도
  * `.part`를 지우므로 같은 규칙이고(구현 중 변경 45), 받은 `.part`가 남은 건너뜀도 같다(구현 중 변경 53).
  */
 export function needsCancelConfirm(job: JobDto, p: ProgressDto | null | undefined): boolean {
-  if (job.status === 'queued') return false;
   return receivedBytes(job, p) > 0;
 }
 
@@ -877,7 +879,7 @@ export type RemoveRoute = 'confirm' | 'defer' | 'now';
 
 /**
  * 취소·지우기가 갈 길. `.part`가 있으면 D2(`confirm`), 끝난 항목(완료·건너뜀·실패)은 숨기고 되돌리기 토스트를 준 뒤
- * 닫힐 때 지우는 지연 삭제(`defer`), 그 밖(대기·준비 중)은 바로(`now`).
+ * 닫힐 때 지우는 지연 삭제(`defer`), 그 밖(받은 부분 없는 대기·준비 중)은 바로(`now`).
  */
 export function removeRoute(job: JobDto, p: ProgressDto | null | undefined): RemoveRoute {
   if (needsCancelConfirm(job, p)) return 'confirm';

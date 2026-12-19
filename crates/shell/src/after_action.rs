@@ -101,6 +101,9 @@ impl JobView {
 ///
 /// 앞에 남은 일이 하나 이상 있었고 지금 0이며, 앞의 남은 일이 모두 끝 상태로 빠졌을 때만 참이다.
 /// 선택이 켜져 있는지는 부르는 쪽이 본다.
+///
+/// 앞 목록에 없던 작업은 앞의 남은 일로 친다: 작업은 등록(`enqueue`) 때만 목록에 생기고 늘 queued로 들어오므로,
+/// 등록과 끝남이 1초 틱 사이에 모두 지나간 작업이다(Codex 리뷰 medium 4, app.md 구현 중 변경 951).
 pub fn should_fire(before: &[JobView], after: &[JobView]) -> bool {
     if after.iter().any(JobView::is_remaining) {
         return false;
@@ -113,6 +116,14 @@ pub fn should_fire(before: &[JobView], after: &[JobView]) -> bool {
         match now.get(&j.id) {
             Some(n) if n.ended_terminally() => {}
             _ => return false,
+        }
+    }
+    let seen: std::collections::BTreeSet<JobId> = before.iter().map(|j| j.id).collect();
+    for n in after.iter().filter(|n| !seen.contains(&n.id)) {
+        left += 1;
+        // 틱 사이에 등록되어 일시정지·종료로 빠졌다(사용자 동작)
+        if !n.ended_terminally() {
+            return false;
         }
     }
     left > 0
@@ -208,6 +219,11 @@ pub struct AfterActionMachine {
     phase: Phase,
     /// 직전 틱의 작업 목록(가장자리 판정용)
     prev: Vec<JobView>,
+    /// 프런트가 마지막으로 알린 D9 보임(대기열 맨 앞이고 모달이 D9 하나). 발동(준비)할 때 거짓으로 되돌린다
+    front_visible: bool,
+    /// 떠 있는 네이티브 모달 창 수(폴더 고르기 창 등). 하나라도 있으면 앱 창 입력이 막혀 [켜 두기]를 누를 수 없으므로
+    /// D9가 보여도 가려진 것으로 센다(Codex 리뷰 high 1, app.md 구현 중 변경 951)
+    native_modals: u32,
 }
 
 impl Default for AfterActionMachine {
@@ -242,6 +258,8 @@ impl AfterActionMachine {
             choice: AfterAction::Nothing,
             phase: Phase::Idle,
             prev: Vec::new(),
+            front_visible: false,
+            native_modals: 0,
         }
     }
 
@@ -307,6 +325,8 @@ impl AfterActionMachine {
                 let op = self.choice.op()?;
                 fired.then(|| {
                     self.phase = Phase::Pending(op);
+                    // 새 D9는 프런트가 보임을 다시 알릴 때부터 센다
+                    self.front_visible = false;
                     AfterActionEvent::Prepare(op)
                 })
             }
@@ -320,8 +340,26 @@ impl AfterActionMachine {
     }
 
     /// 프런트가 D9가 실제로 보이는지(대기열 맨 앞이고 모달이 D9 하나) 알린다. 처음 보이면 셈을 시작하고,
-    /// 가려지면 멈춘다. 보인 누적 시간만 센다(DC-F6.6, DC-73).
+    /// 가려지면 멈춘다. 보인 누적 시간만 센다(DC-F6.6, DC-73). 네이티브 모달이 떠 있는 동안은 보여도 가려진 것으로 본다.
     pub fn set_visible(&mut self, visible: bool, now: ClockRead) -> Option<AfterActionEvent> {
+        self.front_visible = visible;
+        self.apply_visible(now)
+    }
+
+    /// 네이티브 모달 창(폴더 고르기 등)이 열렸다(`open`)·닫혔다. 열린 동안은 앱 창 입력이 막히므로 셈을 멈추고,
+    /// 준비 중이면 셈을 시작하지 않는다. 겹쳐 열린 창은 모두 닫혀야 풀린다(Codex 리뷰 high 1).
+    pub fn set_native_modal(&mut self, open: bool, now: ClockRead) -> Option<AfterActionEvent> {
+        self.native_modals = if open {
+            self.native_modals.saturating_add(1)
+        } else {
+            self.native_modals.saturating_sub(1)
+        };
+        self.apply_visible(now)
+    }
+
+    /// 실제 보임(프런트 보임이고 네이티브 모달 0)을 셈 상태에 반영한다.
+    fn apply_visible(&mut self, now: ClockRead) -> Option<AfterActionEvent> {
+        let visible = self.front_visible && self.native_modals == 0;
         match self.phase {
             Phase::Pending(op) if visible => {
                 self.phase = Phase::Counting {
@@ -428,6 +466,18 @@ impl AfterActionMachine {
             }
             Phase::Executing(_) => None,
         }
+    }
+
+    /// 실행 직전 재확인(Codex 리뷰 high 2): 마지막 틱이 목록을 읽은 뒤 실행 전에 새 작업이 등록됐을 수 있으므로,
+    /// 앱 셸이 종료 처리를 밟기 직전 지금 목록을 넘긴다. 남은 일이 있으면 실행하지 않고 자동 중지
+    /// (`Closed(AutoStopped)`, 선택 유지)로 돌아가고, 없거나 실행 중이 아니면 `None`(그대로 실행).
+    pub fn confirm_execute(&mut self, jobs: &[JobView]) -> Option<AfterActionEvent> {
+        if !matches!(self.phase, Phase::Executing(_)) || !jobs.iter().any(JobView::is_remaining) {
+            return None;
+        }
+        self.prev = jobs.to_vec();
+        self.phase = Phase::Idle;
+        Some(AfterActionEvent::Closed(CloseReason::AutoStopped))
     }
 
     /// 실행 결과. 성공·실패 모두 선택은 아무것도 안 함으로 돌아가고, 실패면 `ExecutionFailed`(앱 유지·안내).

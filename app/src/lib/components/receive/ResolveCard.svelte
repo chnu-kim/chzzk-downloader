@@ -575,7 +575,7 @@
         choices: ch,
         pick: (initial) => api.pickFolder(initial, t('pickFolder.askTitle')),
         recheck: (f) =>
-          api.checkOutput({ folder: f, fileName: name, content: view.content, qualityId: q.id, expectedKind: view.playbackKind, ...(r ? { range: r } : {}) }),
+          api.checkOutput({ folder: f, fileName: name, content: view.content, qualityId: q.id, expectedKind: view.playbackKind, ...(r ? { range: r, durationSecs: view.meta.durationSecs } : {}) }),
       });
     } catch (e) {
       // 폴더 창을 열지 못함: 카드 [변경…]과 같은 오류 경로(사양 보충 S-7), 등록 0

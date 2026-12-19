@@ -2524,7 +2524,7 @@ fn crash_notice_and_acknowledge() {
 mod after_action_ipc {
     use super::*;
     use chzzk_app_lib::after_action::{
-        AFTER_ACTION, AfterActionHost, AfterActionState, execute, tick_with,
+        AFTER_ACTION, AfterActionHost, AfterActionState, NativeModalGuard, execute, tick_with,
     };
     use chzzk_shell::JobId;
     use chzzk_shell::after_action::{AfterAction, AfterActionEvent, ClockRead, JobView};
@@ -3002,6 +3002,87 @@ mod after_action_ipc {
         assert_eq!(last["choice"], json!("nothing"));
         assert_eq!(last["countdown"], json!({"phase":"idle"}));
         assert_eq!(host.count("release_on_top"), 1);
+    }
+
+    /// Codex 리뷰 high 1: 폴더 고르기 창(네이티브 모달)이 떠 있는 동안은 D9가 보여도 세지 않고, 창이 닫히면 이어서 센다
+    #[test]
+    fn native_modal_guard_pauses_countdown() {
+        let f = fixture();
+        let host = Arc::new(Host::default());
+        let st = manage(&f, Arc::new(NoopAction), host.clone());
+        let h = f.app.handle().clone();
+        let done = [view(1, JobStatus::Completed)];
+        fire(&f, &st, AfterAction::ShutDown, ClockRead::now());
+        invoke(&f.main, "countdown_visible", json!({"visible": true})).unwrap();
+        let guard = NativeModalGuard::new(h.clone());
+        // 표지는 실제 시계로 알린다: 가짜 틱이 실제 시각보다 잠에서 깸 문턱(10초) 넘게 앞서면 놓을 때 깸으로 닫힌다.
+        // 그래서 가려진 동안은 5초만 흘리고 셈이 늘지 않았는지(남은 30초) 본다. 긴 가림은 셸 시험이 본다
+        let t = ClockRead::now();
+        for k in 1..=5 {
+            assert!(tick_with(&h, &done, after(t, k)).is_empty(), "{k}");
+        }
+        assert!(matches!(
+            st.snapshot().countdown,
+            chzzk_shell::dto::CountdownDto::Counting {
+                visible: false,
+                remaining_secs: 30,
+                ..
+            }
+        ));
+        drop(guard);
+        assert!(matches!(
+            st.snapshot().countdown,
+            chzzk_shell::dto::CountdownDto::Counting { visible: true, .. }
+        ));
+        let t = ClockRead::now();
+        for k in 1..30 {
+            assert!(tick_with(&h, &done, after(t, k)).is_empty(), "{k}");
+        }
+        assert_eq!(
+            tick_with(&h, &done, after(t, 30)),
+            [AfterActionEvent::Execute(PowerOp::ShutDown)]
+        );
+        // 상태가 없는 앱에서도 패닉하지 않는다
+        let bare = fixture();
+        drop(NativeModalGuard::new(bare.app.handle().clone()));
+    }
+
+    /// Codex 리뷰 high 2: `Execute`를 낸 틱 뒤 실행 전에 작업이 등록됐다 → 전원 요청 0·exit 0, 자동 중지(선택 유지)
+    #[test]
+    fn execute_rechecks_jobs_and_stops_when_work_appeared() {
+        let server = hanging_server();
+        let f = fixture_on(&server);
+        let h = f.app.handle().clone();
+        let host = Arc::new(Host::default());
+        let power = Arc::new(Power {
+            result: Ok(()),
+            data: f.dir.path().to_path_buf(),
+            seen: Mutex::new(Vec::new()),
+            status: Mutex::new(None),
+        });
+        let st = manage(&f, power.clone(), host.clone());
+        let got = events(&h);
+        fire(&f, &st, AfterAction::ShutDown, ClockRead::now());
+        st.with_machine(|m| {
+            let t = ClockRead::now();
+            m.set_visible(true, t);
+            for k in 1..30 {
+                assert_eq!(m.tick(after(t, k)), None);
+            }
+            assert_eq!(
+                m.tick(after(t, 30)),
+                Some(AfterActionEvent::Execute(PowerOp::ShutDown))
+            );
+        });
+        start_hanging_job(&f);
+        execute(&h, &st, PowerOp::ShutDown);
+        assert!(power.seen.lock().unwrap().is_empty(), "전원 요청 0");
+        assert_eq!(host.count("exit"), 0);
+        let last = got.lock().unwrap().last().unwrap().clone();
+        assert_eq!(last["closed"], json!("autoStopped"));
+        assert_eq!(last["choice"], json!("shutDown"));
+        assert_eq!(last["countdown"], json!({"phase":"idle"}));
+        stop_all(&h);
     }
 
     fn crash_fixture() -> (Fixture, std::path::PathBuf) {

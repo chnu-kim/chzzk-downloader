@@ -284,6 +284,25 @@ test('포커스: 스크롤 영역 끝에 닿은 단추의 링 일부 잘림을 �
   expect(has(all.findings, 'focus-visible', 'ring-cut', /\.all/)).toBe(false);
 });
 
+// M19b 리뷰 R1: 저장 실패 뒤 scrollIntoView가 상자만 맞춰 링 윗변이 스크롤 영역 위 끝(고정 머리 줄 밑)에 잘렸다. 쉬는 상태 점검(verify.spec
+// focus-obscured/ring-clipped-at-rest)이 쓰는 ringClip이 그 모양을 잡고, 링 폭만큼 여유를 둔 쌍둥이는 잡지 않는다
+test('포커스 링 일부 잘림: 스크롤 영역 위 끝에 붙은 단추는 ringClip(top), 링 폭 여유를 둔 쌍둥이는 없음', async ({ page }) => {
+  await run(page, `
+    <div class="sc" style="height:80px;overflow-y:auto"><div style="height:300px"><button class="flush" style="display:block;margin-left:8px">붙음</button></div></div>
+    <div class="sc" style="height:80px;overflow-y:auto"><div style="height:300px;padding-top:4px"><button class="roomy" style="display:block;margin-left:8px">여유</button></div></div>`);
+  const ring = async (cls: string) => {
+    await page.keyboard.press('Shift');
+    await page.locator(cls).evaluate((el) => (el as HTMLElement).focus());
+    return page.evaluate(() => window.__vf.focusInfo());
+  };
+  const bad = await ring('.flush');
+  expect(bad.focusVisible).toBe(true);
+  expect(bad.ringClip?.sides).toEqual(['top']);
+  const good = await ring('.roomy');
+  expect(good.focusVisible).toBe(true);
+  expect(good.ringClip).toBeUndefined();
+});
+
 test('대화상자: 가두지 않고 Esc도 받지 않는 모달은 잡는다', async ({ page }) => {
   await run(page, `<button class="opener">열기</button>
     <div role="dialog" aria-modal="true" class="leaky"><button class="in1">확인</button><button class="in2">취소</button></div>`);
@@ -490,6 +509,21 @@ test('잘림: 포커스할 수 있는 읽기 전용 칸은 caret을 끝으로 �
   await page.evaluate((targets) => window.__vf2.run({ targets }), TARGETS);
   expect(await page.evaluate(() => document.activeElement?.className)).toBe('keep');
   expect(await page.locator('.good-reach').evaluate((e: HTMLInputElement) => e.scrollLeft)).toBe(0);
+});
+
+test('잘림: 입력 요소가 아닌 읽기 전용 글 칸(role=textbox)이 감기지 않아 값이 잘리거나 새면 잡고, 감긴 쌍둥이는 잡지 않는다(DC-78 ③ (다)·DF-59)', async ({ page }) => {
+  const long = 'https://example.invalid/invite/cdi_'.padEnd(120, 'x');
+  const box = 'width:120px;border:1px solid #888;padding:4px';
+  const r = await run2(page, `
+    <div role="textbox" aria-readonly="true" tabindex="0" class="bad-nowrap" style="${box};white-space:nowrap;overflow:hidden">${long}</div>
+    <div role="textbox" aria-readonly="true" tabindex="0" class="bad-spill" style="${box};white-space:nowrap">${long}</div>
+    <div role="textbox" aria-readonly="true" tabindex="0" class="good-wrap" style="${box};overflow-wrap:anywhere">${long}</div>
+    <div role="textbox" aria-readonly="true" tabindex="0" class="good-scroll" style="${box};white-space:nowrap;overflow-x:auto">${long}</div>`);
+  expect(hit(r, 'clip', 'input-value', /bad-nowrap/)).toBe(true);
+  expect(hit(r, 'clip', 'input-value', /bad-spill/)).toBe(true);
+  expect(hit(r, 'clip', 'input-value', /good-wrap/)).toBe(false);
+  expect(hit(r, 'clip', 'input-value', /good-scroll/)).toBe(false);
+  expect(r.examined.clip).toBeGreaterThanOrEqual(4);
 });
 
 test('글자 여백: 테두리 있는 단추의 글자가 변에 닿으면 잡고, 안쪽 여백이 있는 쌍둥이는 잡지 않는다', async ({ page }) => {
@@ -1837,7 +1871,8 @@ test('설정 구조: h2 없는 최상위 펼침·순서 어긋남·쿠키 행이
   await page.setViewportSize({ width: 720, height: 520 });
   const good = sec('a', '저장 위치') + sec('b', '받기') + sec('c', '계정', `<div class="row">채널</div>${cookieRowHtml}`) + sec('d', '정보');
   const ok = await runShape(page, `<div class="notice">저장 오류</div>${good}`);
-  expect(ok.findings.filter((f) => f.check === 'settings')).toEqual([]);
+  // 이 조각에는 앱 CSS가 없어 첫 단 굵기(kind tier, 따로 쌍둥이가 있다)는 여기서 보지 않는다
+  expect(ok.findings.filter((f) => f.check === 'settings' && f.kind !== 'tier')).toEqual([]);
   expect(ok.examined['settings-shape']).toBe(4);
   // 옛 모양: '고급' 펼침 카드(h2 없음)에 쿠키
   const old = await runShape(page, sec('a', '저장 위치') + sec('b', '받기') + sec('c', '계정') + `<details class="disclosure"><summary><span class="row-label">네이버 로그인 정보</span></summary></details>` + sec('d', '정보'));
@@ -1907,4 +1942,92 @@ test('보인 시간(dialog/timed-visible): 가려진 동안 센 실행·일찍 �
   expect(kinds({ execAfter30: 0 })).toEqual(['dialog/timed-visible:count']);
   expect(kinds({ execAfter30: 2 })).toEqual(['dialog/timed-visible:count']);
   expect(kinds({ shownAfter: false, execAfter30: 0 })).toEqual(['dialog/timed-visible:never-shown']);
+});
+
+// ── UI 개편 M19a: 파일 이름 규칙 입력칸 줄(DC-76 T76.7·T76.8)·설정 그룹 두 단 위계(DC-78 T78.2·T78.3·T78.9)·load-shift 예외(T76.8) ──
+const templateDom = (opts: { wrap: boolean; btnH?: number; inputW?: string; indentActs?: number }) => `<div style="width:${opts.wrap ? 280 : 640}px;padding:6px 12px">
+  <div class="template" data-template-row>
+    <div class="row" style="display:flex;flex-wrap:wrap"><div class="row-main" style="flex:1 1 100%"><span class="row-label">파일 이름 규칙</span></div>
+      <div class="row-control" style="flex:1 1 100%;display:flex">
+        <div class="field-line" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:1 1 100%">
+          <span class="field-line-input" style="display:flex;flex:1 1 ${opts.inputW ?? '240px'};min-width:0${opts.wrap ? ';flex-basis:100%' : ''}"><input class="field" aria-label="규칙" style="width:100%;height:28px;box-sizing:border-box"></span>
+          <div class="field-line-actions" style="display:flex;gap:8px${opts.indentActs ? `;margin-left:${opts.indentActs}px` : ''}"><button class="btn btn-sm" style="height:${opts.btnH ?? 24}px">저장</button><button class="btn btn-sm" style="height:${opts.btnH ?? 24}px">기본값으로</button></div>
+        </div></div></div>
+    <p class="preview">예: 이름.mp4</p>
+  </div></div>`;
+const runLine = async (page: Page, html: string, sameLine: boolean) => {
+  await page.setContent(`<!doctype html><html><body style="margin:0;font:13px/20px sans-serif">${html}</body></html>`);
+  await page.evaluate(installHelpers);
+  await page.evaluate(installHelpers2);
+  return page.evaluate(([targets, s]) => window.__vf2.run({ targets, templateSameLine: s }), [TARGETS, sameLine] as const);
+};
+const lineHits = (r: Static2Result) => r.findings.filter((f) => f.check === 'settings' && f.kind === 'template-line').map((f) => f.value);
+
+test('파일 이름 규칙 입력칸 줄: 넓은 창 같은 줄·좁은 창 다음 줄 시작선은 통과, 감김·높은 단추·좁은 칸·들여 쓴 묶음·기대와 다른 줄을 잡는다(T76.7·T76.8)', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 520 });
+  const ok = await runLine(page, templateDom({ wrap: false }), true);
+  expect(lineHits(ok)).toEqual([]);
+  expect(ok.examined['template-line']).toBe(1);
+  const okWrap = await runLine(page, templateDom({ wrap: true }), false);
+  expect(lineHits(okWrap)).toEqual([]);
+  // 넓은 창인데 감김(기대와 다른 줄)
+  expect(lineHits(await runLine(page, templateDom({ wrap: true }), true)).some((v) => /감겼다/.test(v))).toBe(true);
+  // 좁은 레이아웃인데 같은 줄
+  expect(lineHits(await runLine(page, templateDom({ wrap: false }), false)).some((v) => /같은 줄이다/.test(v))).toBe(true);
+  // 단추가 입력칸보다 높아 행이 늘어남(높이 차)·윗변 차
+  const tall = lineHits(await runLine(page, templateDom({ wrap: false, btnH: 40 }), true));
+  expect(tall.some((v) => /높이 차/.test(v))).toBe(true);
+  // 입력칸이 240 밑으로 줄어듦
+  expect(lineHits(await runLine(page, templateDom({ wrap: false, inputW: '100px' }).replace('width:640px', 'width:420px').replace('flex:1 1 100px', 'flex:0 0 100px'), true)).some((v) => /입력칸 폭/.test(v))).toBe(true);
+  // 감긴 묶음이 들여 써짐
+  expect(lineHits(await runLine(page, templateDom({ wrap: true, indentActs: 16 }), false)).some((v) => /왼쪽 변/.test(v))).toBe(true);
+});
+
+const tierGroup = (body: string) => `<div data-settings-root><div class="settings-section"><h2 id="h">계정</h2><div class="surface surface-group" role="group" aria-labelledby="h" style="width:600px">${body}</div></div></div>`;
+const headRow = (label: string, id = '') => `<div class="row row-head" style="display:flex;padding:6px 12px"><div class="row-main"><span class="row-label"${id ? ` id="${id}"` : ''} style="font-weight:600">${label}</span></div></div>`;
+const item = (label: string, w = 400) => `<div class="row" role="listitem" style="display:flex;padding:6px 12px"><div class="row-main"><span class="row-label" style="font-weight:${w}">${label}</span></div></div>`;
+const cookieHead = `<details class="disclosure-row"><summary class="row" style="display:flex;padding:6px 12px"><span class="row-main"><span class="row-label" style="font-weight:600">네이버 로그인 정보</span></span></summary></details>`;
+const runTier = async (page: Page, html: string) => {
+  await page.setContent(`<!doctype html><html><body style="margin:0;font:13px/20px sans-serif">${html}</body></html>`);
+  await page.evaluate(installHelpers);
+  await page.evaluate(installHelpers2);
+  return page.evaluate((targets) => window.__vf2.run({ targets }), TARGETS);
+};
+const tierHits = (r: Static2Result) => r.findings.filter((f) => f.check === 'settings' && f.kind === 'tier').map((f) => f.value);
+
+test('설정 두 단 위계: 고친 모양(머리 굵게 + 이름 붙은 목록)은 통과, 같은 모양 행·이름 없는 목록·빈 목록·굵기 같은 항목·어긋난 머리를 잡는다(T78.2·T78.3·T78.9)', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 520 });
+  const good = tierGroup(`${headRow('테스트 채널')}${headRow('편집자', 'ed')}<div class="row-list" role="list" aria-labelledby="ed">${item('편집자 하나')}${item('편집자 둘')}</div>${cookieHead}`);
+  const ok = await runTier(page, good);
+  expect(tierHits(ok)).toEqual([]);
+  expect(ok.examined['settings-tier']).toBe(1);
+  // 옛 모양(DF-53): 편집자 행이 머리와 같은 모양으로 그룹에 바로
+  const old = tierHits(await runTier(page, tierGroup(`${headRow('편집자', 'ed')}<div class="row" style="display:flex"><div class="row-main"><span class="row-label">편집자 하나</span></div></div>${cookieHead}`)));
+  expect(old.some((v) => /머리 행도 목록 항목도 아닌/.test(v))).toBe(true);
+  // 이름 없는 목록·빈 목록
+  const nameless = tierHits(await runTier(page, tierGroup(`${headRow('편집자', 'ed')}<div role="list">${item('편집자 하나')}</div><div role="list" aria-labelledby="ed"></div>`)));
+  expect(nameless.some((v) => /이름 붙지 않았다/.test(v))).toBe(true);
+  expect(nameless.some((v) => /빈 목록/.test(v))).toBe(true);
+  // 둘째 단 굵기 = 첫 단
+  expect(tierHits(await runTier(page, tierGroup(`${headRow('편집자', 'ed')}<div role="list" aria-labelledby="ed">${item('편집자 하나', 600)}</div>`))).some((v) => /둘째 단/.test(v))).toBe(true);
+  // 첫 단 굵기 400·들여 쓴 머리
+  const weak = tierHits(await runTier(page, tierGroup(`${headRow('테스트 채널')}<div class="row row-head" style="display:flex;padding:6px 28px"><div class="row-main"><span class="row-label" style="font-weight:400">편집자</span></div></div>`)));
+  expect(weak.some((v) => /600 이상/.test(v))).toBe(true);
+  expect(weak.some((v) => /왼쪽 x/.test(v))).toBe(true);
+});
+
+test('불러오기 전후 예외: 예외 라벨 행이 한 줄 늘어도 그 행과 그만큼 밀린 아래 행은 세지 않고, 예외가 아닌 조건·더 밀린 행은 잡는다(T76.8)', async ({ page }) => {
+  const html = `<div class="row" style="display:flex;padding:6px 12px"><span class="row-label">파일 이름 규칙</span><span class="v" style="display:block;width:80px;height:28px"></span></div>
+    <div class="row" style="display:flex;padding:6px 12px"><span class="row-label">글자 크기</span><span class="w" style="display:block;width:80px;height:28px"></span></div>`;
+  await run2(page, html);
+  const before = await page.evaluate(() => window.__vf2.rows());
+  await page.evaluate(() => ((document.querySelector('.v') as HTMLElement).style.height = '52px'));
+  const after = await page.evaluate(() => window.__vf2.rows());
+  expect(loadShift(before, after, ['파일 이름 규칙'])).toEqual([]);
+  // 예외 없이(넓은 창 조건)는 둘 다 잡는다
+  expect(loadShift(before, after).map((f) => f.name).sort()).toEqual(['글자 크기', '파일 이름 규칙']);
+  // 아래 행이 제 높이까지 바뀌면(예외 밖) 잡는다
+  await page.evaluate(() => ((document.querySelector('.w') as HTMLElement).style.height = '40px'));
+  const worse = loadShift(before, await page.evaluate(() => window.__vf2.rows()), ['파일 이름 규칙']);
+  expect(worse.map((f) => f.name)).toEqual(['글자 크기']);
 });

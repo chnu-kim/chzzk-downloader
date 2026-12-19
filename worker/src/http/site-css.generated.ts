@@ -538,6 +538,12 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   max-width: 100%;
   white-space: normal;
 }
+.row-control > .btn,
+.field-line-actions > .btn,
+.fit-row > .btn {
+  max-width: 100%;
+  white-space: normal;
+}
 :where(.notice).tone-warning {
   background: var(--warning-soft);
 }
@@ -698,6 +704,28 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   gap: var(--gap-sibling);
   min-height: var(--row-h);
   padding: var(--space-6) var(--space-12);
+}
+
+.field-line {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-sibling);
+  min-width: 0;
+}
+.field-line-input {
+  display: flex;
+  flex: 1 1 calc(var(--text-body) * 15);
+  min-width: 0;
+}
+.field-line-actions {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-sibling);
+  max-width: 100%;
 }
 
 .app-name-box {
@@ -2616,4 +2644,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "72f3b5ff6b2ca76d";
+export const SITE_CSS_HASH = "ea2d54f3a8a3d99e";

@@ -23,7 +23,7 @@ import { forcedStateChecks } from './forced-states';
 import { installHelpers, type Finding, type StaticResult } from './page-checks';
 import { installHook } from './ipc-hook';
 import { clampFree, installHelpers2, loadShift, shiftSlot, slotSnap, type SettingsShape, type Static2Result } from './layout-checks';
-import { applyAllow, CLAMP_FREE, COOKIE_PROBE_SCENES, DUP_VISIBLE, EMPTY_B_SCENES, HEADING_ORDER_SCENES, oneLineFor, REGIONS, TARGETS } from './rules';
+import { applyAllow, CLAMP_FREE, COOKIE_PROBE_SCENES, DUP_VISIBLE, EMPTY_B_SCENES, HEADING_ORDER_SCENES, LOAD_SHIFT_EXEMPT, oneLineFor, REGIONS, TARGETS } from './rules';
 import { cookieProbe, emptyKind, progressStripes, restoreScroll, saveScroll, titleMenu } from './pixel-checks';
 import { EXTRA_SCENES, type VScene } from './scenes-extra';
 import { FLOWS } from './flows';
@@ -130,6 +130,8 @@ for (const screen of ALL) {
     const pngs: string[] = [];
     const examined: Record<string, number> = {};
     const add = (f: Finding, phase: string) => findings.push(applyAllow({ ...f, phase }, screen.slug, c.name));
+    // 파일 이름 규칙 행 단추 묶음(DC-76 76-2): 좁은 레이아웃(폭 < 600 또는 아주 크게)이면 다음 줄, 아니면 입력칸과 같은 줄
+    const sameLine = c.vp.width >= 600 && c.textScale !== 'x-large';
     page.on('pageerror', (e) => notes.push(`pageerror: ${e.message.slice(0, 200)}`));
     mkdirSync(join(OUT, 'raw'), { recursive: true });
     mkdirSync(join(OUT, 'png'), { recursive: true });
@@ -218,7 +220,7 @@ for (const screen of ALL) {
     // 2) 정적 + 2차 점검(겹침·고정 줄·토스트·잘림·글자 여백·비텍스트 대비·상태 구별) + axe
     for (const f of st.findings) add(f, 'base');
     await page.evaluate(installHelpers2);
-    const st2: Static2Result = await page.evaluate(([targets, regions, dupVisible, settings]) => window.__vf2.run({ targets, regions, dupVisible, settings }), [TARGETS, REGIONS, DUP_VISIBLE, SETTINGS_SHAPE] as const);
+    const st2: Static2Result = await page.evaluate(([targets, regions, dupVisible, settings, templateSameLine]) => window.__vf2.run({ targets, regions, dupVisible, settings, templateSameLine }), [TARGETS, REGIONS, DUP_VISIBLE, SETTINGS_SHAPE, sameLine] as const);
     for (const [k, v] of Object.entries(st2.examined)) examined[k] = v;
     for (const f of st2.findings) add(f, 'base');
     notes.push(...st2.notes);
@@ -238,6 +240,12 @@ for (const screen of ALL) {
     // (UI 개편 MG2) 장면 끝 포커스의 링 일부 잘림: 앱이 옮겨 둔 포커스(묻기 멈춤 뒤 [받기] 등)는 Tab 순회가 지나가 버리므로 여기서 잰다
     for (const p of rest?.problems.filter((q) => q.kind === 'ring-cut') ?? []) {
       add({ check: 'focus-visible', kind: 'ring-cut-at-rest', sc: p.sc, selector: rest!.selector, name: rest!.name, value: `장면 끝의 포커스: ${p.value}` }, 'rest');
+    }
+    // 쉬는 상태의 포커스 링이 스크롤 영역 끝에 일부(1~3변) 잘림: 요소 상자는 보여도 표시가 가려진다(M19b 리뷰 R1, 2.4.11·2.4.7).
+    // 상자 자체가 화면 밖·덮임(위 offscreen·obscured-at-rest)이면 링 잘림은 그 결함에 들어 있어 따로 세지 않는다. MG2 ring-cut-at-rest(위)가
+    // 이미 센 잘림도 다시 세지 않는다(MG2·M19b가 같은 결함을 따로 잡던 것을 합치며 하나로 맞춤)
+    if (rest?.ringClip && !rest.problems.some((q) => q.sc === '2.4.11' || q.kind === 'ring-cut')) {
+      add({ check: 'focus-obscured', kind: 'ring-clipped-at-rest', sc: '2.4.11', selector: rest.selector, name: rest.name, value: `장면 끝의 포커스 링 ${rest.ringClip.sides.join('·')} 변이 ${rest.ringClip.by}에 잘림` }, 'rest');
     }
     // 2′) forced 조건: 단추마다 :hover·:active·:focus-visible을 강제해 T11.2 시스템 색·Highlight 면 서명을 다시 본다(M2b 리뷰 D4).
     // 같은 발견(점검·종류·선택자)이 지금 상태에서 이미 나왔으면 다시 세지 않는다
@@ -299,7 +307,8 @@ for (const screen of ALL) {
         await settleAnimations(page);
         const after = await page.evaluate(() => window.__vf2.rows());
         examined['load-shift'] = before.length;
-        for (const f of loadShift(before, after)) add(f, 'release');
+        const exempt = LOAD_SHIFT_EXEMPT.filter((x) => x.cond.test(c.name)).map((x) => x.key);
+        for (const f of loadShift(before, after, exempt)) add(f, 'release');
         const stuck = await page.evaluate(() => [...document.querySelectorAll('[aria-busy="true"]')].filter((e) => !e.matches('button, .btn')).map((e) => window.__vf.sel(e)));
         for (const sl of stuck) add({ check: 'a11y', kind: 'busy-stuck', sc: '4.1.3', selector: sl, name: '', value: '응답을 놓은 뒤에도 aria-busy="true"' }, 'release');
         if (screen.neverRows) {
@@ -363,7 +372,7 @@ for (const screen of ALL) {
         // 토스트 전과 같은 발견(점검·종류·선택자)은 다시 세지 않는다
         const key = (f: Finding) => `${f.check}|${f.kind}|${f.selector}`;
         const known = new Set(findings.map(key));
-        const t3: Static2Result = await page.evaluate(([targets, regions, dupVisible, settings]) => window.__vf2.run({ targets, regions, dupVisible, settings }), [TARGETS, REGIONS, DUP_VISIBLE, SETTINGS_SHAPE] as const);
+        const t3: Static2Result = await page.evaluate(([targets, regions, dupVisible, settings, templateSameLine]) => window.__vf2.run({ targets, regions, dupVisible, settings, templateSameLine }), [TARGETS, REGIONS, DUP_VISIBLE, SETTINGS_SHAPE, sameLine] as const);
         for (const f of [...t2.findings, ...t3.findings]) if (!known.has(key(f))) add(f, 'toast');
         if (findings.slice(before).some((f) => !f.allowed)) {
           const p = await shot(page, join(OUT, 'png', `${tag}__toast.png`));

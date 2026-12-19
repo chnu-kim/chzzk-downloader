@@ -158,9 +158,12 @@ test('D5 초대 주소를 만들고 복사한다', async ({ app }) => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.resolve() } });
   });
   await page.getByRole('button', { name: t('editors.invite.make') }).click();
-  const field = page.getByLabel(t('editors.invite.label'));
-  await expect(field).toHaveValue(/\/invite\//);
-  await expect(page.getByText(t('editors.pending', { date: dayText(NOW + 7 * 86400, NOW * 1000) }))).toBeVisible();
+  // 주소는 자르지 않은 감긴 글(DC-78 ③ (다)), 보이는 동안 '다시 볼 수 없음' 조각(③ (나))
+  const field = page.getByRole('textbox', { name: t('editors.invite.label') });
+  await expect(field).toHaveText(/\/invite\//);
+  await expect(page.getByText(t('editors.pending', { date: dayText(NOW + 7 * 86400, NOW * 1000) }), { exact: true })).toBeVisible();
+  await expect(page.getByText(t('editors.invite.once'))).toBeVisible();
+  await expect(page.getByText(t('editors.pending.replaceNote'), { exact: false })).toHaveCount(0);
   await expect(page.getByText(t('editors.invite.help', { days: 7 }))).toBeVisible();
   await app.axe('초대 주소');
   await page.getByRole('button', { name: t('action.copyUrl') }).click();

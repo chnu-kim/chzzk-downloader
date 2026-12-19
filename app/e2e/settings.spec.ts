@@ -164,7 +164,7 @@ test('로그인한 빌드의 설정: 계정 행의 [로그아웃…]은 확인(D
   const { page } = app;
   await app.open({ auth: signedIn });
   await page.getByRole('button', { name: t('header.settings') }).click();
-  await expect(page.getByText(t('account.scope'))).toBeVisible();
+  await expect(page.getByRole('region', { name: t('settings.account') }).getByText(signedIn.channelName!, { exact: true })).toBeVisible();
   await page.getByRole('link', { name: t('auth.privacy') }).click();
   await expect.poll(() => app.args('open_web_page')).toEqual([{ page: 'privacy' }]);
 
@@ -470,4 +470,61 @@ test('개정 17: 720×520에서 [저장]이 두 값을 모두 넣으라고 하�
   await expect(reason).toHaveText(t('settings.cookie.notSaved'));
   for (const l of [reason, sw, err, save]) await expect(l).toBeInViewport({ ratio: 1 });
   await expect(save).toBeFocused();
+});
+
+// UI 개편 DC-48 T48.5: 1단계 flows/settings.json 1·3단계(고친 파일 이름 규칙·쿠키 칸 → 홈 → 설정)를 다섯 번 왕복해도
+// 입력이 남고 [저장]·'저장 안 됨'이 그대로이며 묻는 대화상자가 없다
+test('T48.5 저장 안 한 파일 이름 규칙·쿠키 입력은 설정을 떠났다 돌아와도 남고, 묻지 않는다', async ({ app }) => {
+  const { page } = app;
+  await app.open();
+  const settingsBtn = page.getByRole('button', { name: t('header.settings') });
+  const template = page.getByRole('textbox', { name: t('settings.fileNameTemplate') });
+  const row = page.locator('[data-template-row]');
+  await settingsBtn.click();
+  await template.fill('{date}_{channel}_{title}');
+  await page.locator('summary', { hasText: t('dialog.legacy.item.cookies') }).click();
+  await page.getByLabel('NID_AUT', { exact: true }).fill('합성값');
+  for (let i = 0; i < 5; i++) {
+    await page.getByRole('button', { name: t('header.back') }).click();
+    await expect(page.getByLabel(t('url.label'))).toBeVisible();
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await settingsBtn.click();
+    await expect(template).toHaveValue('{date}_{channel}_{title}');
+    await expect(row.getByRole('button', { name: t('common.save'), exact: true })).toBeVisible();
+    await expect(row.getByText(t('settings.unsaved'), { exact: true })).toBeVisible();
+    await expect(page.getByLabel('NID_AUT', { exact: true })).toHaveValue('합성값');
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  }
+  expect(await app.args('update_settings')).toEqual([]);
+  expect(await app.args('set_naver_cookies')).toEqual([]);
+});
+
+// UI 개편 DC-87 T87.11: 1366×768에서 받기 그룹 마지막 행(파일 이름 규칙)·마지막 스위치의 저장 실패 Notice 윗변이 뷰포트 안
+test('T87.11 받기 그룹 마지막 행의 저장 실패 Notice는 윗변이 뷰포트 안이다(1366×768)', async ({ app }) => {
+  const { page } = app;
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await app.open();
+  await page.getByRole('button', { name: t('header.settings') }).click();
+  const fail = { code: 'settings', message: '합성', stage: null, resumable: false, payload: { type: 'path', path: '/합성/settings.json' } };
+  await app.ctl((c, e) => c.failNext('update_settings', e), fail as never);
+  const template = page.getByRole('textbox', { name: t('settings.fileNameTemplate') });
+  await template.fill('{date}_{channel}_{title}');
+  await page.locator('[data-template-row]').getByRole('button', { name: t('common.save'), exact: true }).click();
+  const notice = page.locator('[data-template-row] [data-save-failed]');
+  await expect(notice).toBeVisible();
+  const top = async (l: typeof notice) => (await l.boundingBox())!.y;
+  await expect.poll(() => top(notice)).toBeGreaterThanOrEqual(0);
+  expect(await top(notice)).toBeLessThan(768);
+  await expect(template).toHaveValue('{date}_{channel}_{title}');
+  await expect(page.locator('[data-banner-kind="settings"]')).toHaveCount(0);
+  // 스위치(받기 그룹 마지막 스위치)
+  await app.ctl((c, e) => c.failNext('update_settings', e), fail as never);
+  await page.getByRole('switch', { name: t('settings.embedMetadata') }).click();
+  const swNotice = page.locator('[data-save-row="embedMetadata"] + .save-failed [data-save-failed]');
+  await expect(swNotice).toBeVisible();
+  await expect(page.locator('[data-save-failed]')).toHaveCount(1);
+  const y = await top(swNotice);
+  expect(y).toBeGreaterThanOrEqual(0);
+  expect(y).toBeLessThan(768);
+  await expect(page.getByRole('switch', { name: t('settings.embedMetadata') })).toBeFocused();
 });

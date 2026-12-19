@@ -76,6 +76,10 @@
     margin-top: 0;
     margin-inline-start: auto;
   }
+  /* 입력칸 줄(DC-76 76-2): 단추 묶음은 다음 줄 시작선(입력칸 왼쪽 변) */
+  .field-line-input {
+    flex-basis: 100%;
+  }
   /* 카드 바닥 버튼 줄은 다음 줄로 접는다. 주소 입력줄·카드 바닥 줄은 고정을 풀고 내용과 함께 흐른다(UI 개편 Y4:
      좁은 창·아주 크게에서는 툴바 + 두 고정 줄이 높이를 먹고 큰 내용이 그 밑에 반쯤 가린다. 툴바는 한 줄로 남는다) */
   .card-footer {
@@ -165,6 +169,9 @@
   flex-wrap: wrap;
   margin-top: 0;
   margin-inline-start: auto;
+}
+:root[data-text-scale="x-large"] .field-line-input {
+  flex-basis: 100%;
 }
 :root[data-text-scale="x-large"] .card-footer {
   flex-wrap: wrap;

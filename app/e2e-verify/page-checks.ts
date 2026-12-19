@@ -96,6 +96,11 @@ export interface FocusInfo {
   indicator: { on: string; kind: 'outline' | 'box-shadow' } | null;
   problems: { kind: string; sc: string; value: string }[];
   notes: string[];
+  /**
+   * 링(outline)이 자르는 조상(overflow ≠ visible) 끝에 몇 변이 잘렸는가(네 변 모두면 problems의 ring-clipped). 장면이 끝난 쉬는 상태에서
+   * 1~3변이 잘리면 verify.spec이 focus-obscured/ring-clipped-at-rest로 센다(M19b 리뷰 R1: 저장 실패 뒤 스크롤로 링 윗변이 머리 줄 밑)
+   */
+  ringClip?: { sides: string[]; by: string };
 }
 
 export interface VF {
@@ -670,8 +675,13 @@ export function installHelpers(): void {
           const acs = getComputedStyle(a);
           if (!clips(acs, 'x') && !clips(acs, 'y')) continue;
           const ar = a.getBoundingClientRect();
-          const sides = [r.left - ext < ar.left - 0.5, r.right + ext > ar.right + 0.5, r.top - ext < ar.top - 0.5, r.bottom + ext > ar.bottom + 0.5].filter(Boolean).length;
+          const cut = (['left', 'right', 'top', 'bottom'] as const).filter((_, i) => [r.left - ext < ar.left - 0.5, r.right + ext > ar.right + 0.5, r.top - ext < ar.top - 0.5, r.bottom + ext > ar.bottom + 0.5][i]);
+          const sides = cut.length;
           if (sides === 4 && ext > 0) info.problems.push({ kind: 'ring-clipped', sc: '2.4.7', value: `링이 ${sel(a).split(' > ').pop()} 안에서 네 변 모두 잘림` });
+          else if (sides > 0) {
+            info.notes.push(`링 ${sides}변이 ${sel(a).split(' > ').pop()}에 잘림`);
+            if (ext > 0) info.ringClip = { sides: [...cut], by: sel(a).split(' > ').pop() ?? '' };
+          }
           break;
         }
         // (UI 개편 MG2) 링 일부 잘림: 링 바깥 상자(요소 + offset + 굵기)가 자르는 조상(안쪽 padding 상자, 스크롤 막대 뺌)이나 뷰포트 끝에

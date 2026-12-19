@@ -636,11 +636,15 @@
 .choice {
   scroll-margin: calc(var(--space-2) + var(--space-2));
 }
-/* 숨긴 입력(2px 상자)은 선택지 왼쪽 위 안쪽에 둔다: 전역 sr-only의 음수 여백으로 선택지 위끝보다 2px 위에 있으면, 선택지를 링 자리까지
-   보인 뒤에도 브라우저 포커스 스크롤이 그 입력의 scroll-margin을 맞추느라 2px 더 옮겨 선택지 링 위쪽이 잘렸다(아주 크게 320×231 카드 화질 선택지) */
+/* 숨긴 라디오 입력이 선택지 상자 전체를 덮게 한다(잘라 숨기는 것은 .sr-only 그대로). 왼쪽 위 2px 상자면 Tab으로 들어올 때
+   브라우저가 그 2px만 보이게 스크롤해 선택지가 뷰포트 아랫변 밖에 남았다(320×256, 하네스 focus-obscured/offscreen, app.md 구현 중 변경 201 ⑩).
+   합치며 하나로 맞춤: MG2는 같은 문제(2px 입력이 선택지 위끝보다 위라 포커스 스크롤이 링 위쪽을 잘랐다)를 top·left 0으로 고쳤다. 선택지를 덮는
+   입력에 선택지와 같은 링 자리 scroll-margin을 주어 두 목적(선택지 전체가 보임·링 자리)을 함께 지킨다(app.md 구현 중 변경 301) */
 .choice > input.sr-only {
-  top: 0;
-  left: 0;
+  inset: 0;
+  width: auto;
+  height: auto;
+  scroll-margin: calc(var(--space-2) + var(--space-2));
   margin: 0;
 }
 .radio {
@@ -1111,11 +1115,13 @@
   justify-content: center;
 }
 .row-control > .btn,
+.field-line-actions > .btn,
 .fit-row > .btn {
   max-width: 100%;
   white-space: normal;
 }
 .row-control > .btn .btn-label,
+.field-line-actions > .btn .btn-label,
 .fit-row > .btn .btn-label {
   flex-wrap: wrap;
   justify-content: center;
@@ -1374,8 +1380,17 @@
 }
 .surface-group > .row + .row,
 .surface-group > .row + .disclosure-row,
-.surface-group > .disclosure-row + .row {
+.surface-group > .disclosure-row + .row,
+.surface-group > .row-list > .row,
+.surface-group > .row-list + .row,
+.surface-group > .row-list + .disclosure-row {
   border-top: 1px solid var(--separator);
+}
+/* 설정 그룹 안 두 단 위계(UI 개편 DC-78 ②, patterns.md §14.4): 첫 단(머리 행 .row-head, 그룹의 펼침 행 머리)의 라벨은 굵게,
+   그 아래 묶인 목록(.row-list, role=list)의 행은 보통 굵기. 들여쓰기 없이 굵기 + 목록 구조로 위계를 말한다 */
+.row-head > .row-main > .row-label,
+.surface-group > .disclosure-row > summary > .row-main > .row-label {
+  font-weight: var(--weight-strong);
 }
 .card-header {
   display: flex;
@@ -1509,6 +1524,31 @@
 .row-stack > .row-control {
   flex: 1 1 100%;
   margin-inline-start: 0;
+}
+
+/* 입력칸 줄(UI 개편 DC-76 76-2, components.md §2.17): 쌓은 행의 입력칸이 남는 폭을 채우고 단추 묶음은 같은 줄 끝에 선다.
+   sm 단추(--control-h-sm) ≤ 입력칸(--control-h)이라 단추 유무에 따른 줄 높이 차가 없다. 폭이 모자라면 묶음이 다음 줄 시작선(입력칸 왼쪽 변)으로
+   감기고, 좁은 레이아웃(layout.css)에서는 늘 다음 줄이다(Y4-4). 입력칸 기준 폭(본문 글자 × 15)은 720×520에서 칸이 240px 밑으로 줄지 않게 하는 하한이다 */
+.field-line {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-sibling);
+  min-width: 0;
+}
+.field-line-input {
+  display: flex;
+  flex: 1 1 calc(var(--text-body) * 15);
+  min-width: 0;
+}
+.field-line-actions {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-sibling);
+  max-width: 100%;
 }
 
 /* 카드 폼 행(DC-21 21-1): 라벨은 모든 폭에서 컨트롤 위, 라벨-컨트롤 8. 라벨 열(옛 --label-w 80)은 없다.
@@ -1729,6 +1769,11 @@
 .skeleton-line {
   height: var(--leading-body);
   border-radius: var(--radius-badge);
+}
+/* 설정 행 도움말 자리의 막대는 그 도움말(caption) 한 줄 높이다: 본문 줄 높이면 글자 크게·아주 크게에서 불러온 뒤 행이 2·4px 줄어
+   아래 행이 모두 올라갔다(M19a 리뷰 D1 장면 x-settings-editors-loading의 layout/load-shift) */
+.row-help > .skeleton-line {
+  height: var(--leading-caption);
 }
 .skeleton-title {
   height: var(--leading-title);

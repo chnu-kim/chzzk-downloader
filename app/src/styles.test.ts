@@ -31,3 +31,14 @@ describe('스타일 회귀', () => {
     expect(src.slice(src.indexOf('<style') < 0 ? src.length : src.indexOf('<style'))).not.toMatch(/:focus\s*\{/);
   });
 });
+
+// 포커스·scrollIntoView가 컨트롤을 스크롤 영역 끝에 맞출 때의 여유(M19b 리뷰 R1)는 전역 링의 offset + 굵기와 같아야 한다
+it('조작 요소의 scroll-margin-block = app.css :focus-visible의 outline-offset + outline 굵기', () => {
+  const css = readFileSync(fileURLToPath(new URL('./app.css', import.meta.url)), 'utf8');
+  const body = /:focus-visible,\s*\[data-focus-ring\]:focus\s*\{([^}]*)\}/.exec(css)![1];
+  const width = Number(/outline:\s*(\d+)px/.exec(body)![1]);
+  const offset = Number(/outline-offset:\s*(\d+)px/.exec(body)![1]);
+  const margin = /:where\(a\[href\], button, input, select, textarea, summary, \[tabindex\]\)\s*\{\s*scroll-margin-block:\s*var\(--space-(\d+)\);/.exec(css);
+  expect(margin, 'app.css 조작 요소 scroll-margin-block').not.toBeNull();
+  expect(Number(margin![1])).toBe(width + offset);
+});

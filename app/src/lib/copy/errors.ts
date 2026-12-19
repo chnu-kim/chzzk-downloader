@@ -577,7 +577,8 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
 
     case 'io':
       return copy(
-        '파일을 저장하지 못했어요',
+        // 쿠키 [저장] 아래(자격 증명 파일 쓰기 실패)는 무엇을 못 저장했는지 말한다(UI 개편 DC-87 87-4, 문구표 C-87-1)
+        ctx.place === 'cookie' ? '네이버 로그인 정보를 저장하지 못했어요' : '파일을 저장하지 못했어요',
         withPart(e, '폴더에 쓸 권한이 있는지 확인해 주세요.', ctx),
         job ? [again, 'openFolder'] : [again],
         lines(pathLine('경로', pathOf(e)), rawOf(e)),

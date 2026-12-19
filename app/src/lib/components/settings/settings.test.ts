@@ -103,6 +103,9 @@ beforeEach(() => {
   settings.dto = { ...base };
   settings.info = { ...info };
   settings.saveError = null;
+  settings.rowFailure = null;
+  settings.templateDraft = null;
+  settings.clearCookieDraft();
   settings.legacyWarnings = [];
   settings.legacyPromptDone = false;
   settings.loadFailed = false;
@@ -305,22 +308,71 @@ describe('설정: 즉시 저장', () => {
     expect(raw.closest('[role="alert"]')).toBeNull();
   });
 
-  it('설정 파일 저장 실패: B2 배너, 컨트롤은 저장된 값으로 돌아가고 [다시 시도]가 같은 패치를 보낸다', async () => {
-    vi.mocked(api.updateSettings).mockRejectedValueOnce(appError('settings'));
+  it('T87.5·T87.7 설정 파일 저장 실패: 그 행 다음 형제 Notice 하나, B2·맨 위 Notice 없음, 동작은 [설정 폴더 열기]·자세히뿐, 포커스는 조작한 컨트롤', async () => {
+    vi.mocked(api.updateSettings).mockRejectedValueOnce(appError('settings', { payload: { type: 'path', path: '/c/settings.json' } }));
     const user = userEvent.setup();
-    render(SettingsView);
+    const { unmount } = render(SettingsView);
     const banner = within(render(AppBanners).container);
-    await user.selectOptions(screen.getByRole('combobox', { name: t('settings.parallel') }), '1');
-    expect(await banner.findByText('설정을 저장하지 못했어요. 디스크 공간과 권한을 확인해 주세요.')).toBeInTheDocument();
-    await waitFor(() =>
-      expect(screen.getByRole('combobox', { name: t('settings.parallel') })).toHaveDisplayValue('2'),
-    );
-    await user.click(banner.getByRole('button', { name: t('common.openConfigFolder') }));
+    const parallel = () => screen.getByRole('combobox', { name: t('settings.parallel') });
+    await user.selectOptions(parallel(), '1');
+    const alert = await screen.findByRole('alert');
+    // 그 행(data-save-row) 바로 다음 형제 칸 안의 Notice
+    const row = document.querySelector('[data-save-row="parallel"]')!;
+    expect(row.nextElementSibling!.contains(alert)).toBe(true);
+    expect(alert).toHaveTextContent('설정을 저장하지 못했어요');
+    expect(document.querySelectorAll('[data-save-failed]')).toHaveLength(1);
+    expect(settings.saveError).toBeNull();
+    expect(banner.queryByText(/설정을 저장하지 못했어요/)).toBeNull();
+    // 화면 맨 위 Notice(.settings의 첫 자식 알림) 없음
+    expect(document.querySelector('[data-settings-root] > .notice')).toBeNull();
+    // 동작 = [설정 폴더 열기] 하나(다시 시도·닫기 없음) + 자세히(펼침)
+    const notice = alert.closest('.notice') as HTMLElement;
+    expect(within(notice).getAllByRole('button').map((b) => b.textContent?.trim())).toEqual([t('common.openConfigFolder')]);
+    expect(notice.querySelector('details')).not.toBeNull();
+    // 컨트롤은 저장값으로 돌아가고 포커스는 그 컨트롤
+    await waitFor(() => expect(parallel()).toHaveDisplayValue('2'));
+    await waitFor(() => expect(parallel()).toHaveFocus());
+    await user.click(within(notice).getByRole('button', { name: t('common.openConfigFolder') }));
     expect(api.openAppFolder).toHaveBeenLastCalledWith('config');
-    await user.click(banner.getByRole('button', { name: t('action.retry') }));
-    expect(api.updateSettings).toHaveBeenLastCalledWith({ maxParallelDownloads: 1 });
-    await waitFor(() => expect(screen.queryByText(/설정을 저장하지 못했어요/)).toBeNull());
+
+    // 다른 행이 실패하면 Notice가 그 행으로 옮겨 간다(화면 전체 1개)
+    vi.mocked(api.updateSettings).mockRejectedValueOnce(appError('settings'));
+    await user.click(screen.getByRole('switch', { name: t('settings.keepAwake') }));
+    await waitFor(() => expect(document.querySelector('[data-save-row="keepAwake"]')!.nextElementSibling?.querySelector('[role="alert"]')).not.toBeNull());
+    expect(document.querySelectorAll('[data-save-failed]')).toHaveLength(1);
+    expect(document.querySelector('[data-save-row="parallel"]')!.nextElementSibling?.querySelector('[data-save-failed]') ?? null).toBeNull();
+    await waitFor(() => expect(screen.getByRole('switch', { name: t('settings.keepAwake') })).toHaveFocus());
+    expect(screen.getByRole('switch', { name: t('settings.keepAwake') })).toHaveAttribute('aria-checked', 'true');
+
+    // 다음 저장 성공에 걷힌다
+    await user.selectOptions(parallel(), '3');
+    await waitFor(() => expect(document.querySelectorAll('[data-save-failed]')).toHaveLength(0));
+
+    // 설정 화면을 떠나면 걷힌다
+    vi.mocked(api.updateSettings).mockRejectedValueOnce(appError('settings'));
+    await user.selectOptions(parallel(), '1');
+    await screen.findByRole('alert');
+    unmount();
+    expect(settings.rowFailure).toBeNull();
   });
+
+  it('T87.8 설정 화면 밖(outside)에서 난 settings 실패만 B2(saveError), B2 [다시 시도] = 같은 패치. 행 출처는 B2에 가지 않는다', async () => {
+    vi.mocked(api.updateSettings).mockRejectedValueOnce(appError('settings'));
+    expect((await settings.patch({ maxParallelDownloads: 1 }, { row: 'parallel' }))?.code).toBe('settings');
+    expect(settings.saveError).toBeNull();
+    expect(settings.rowFailure?.row).toBe('parallel');
+    vi.mocked(api.updateSettings).mockRejectedValueOnce(appError('settings'));
+    await settings.patch({ downloadFolder: '/x' }, 'outside');
+    expect(settings.saveError?.code).toBe('settings');
+    const banner = within(render(AppBanners).container);
+    expect(await banner.findByText(t('banner.settingsError'))).toBeInTheDocument();
+    await userEvent.setup().click(banner.getByRole('button', { name: t('action.retry') }));
+    expect(api.updateSettings).toHaveBeenLastCalledWith({ downloadFolder: '/x' });
+    await waitFor(() => expect(settings.saveError).toBeNull());
+    // 저장 성공은 행 Notice도 걷는다
+    expect(settings.rowFailure).toBeNull();
+  });
+
 
   it('입력 오류는 B2가 아니라 화면 안에 보인다', async () => {
     vi.mocked(api.pickFolder).mockResolvedValue('/x');
@@ -408,6 +460,22 @@ describe('설정: 보기·계정·정보', () => {
     await waitFor(() => expect(screen.getByRole('radio', { name: t('settings.textScale.xLarge') })).toBeChecked());
   });
 
+  it.each([
+    ['textScale', 'macos', { textScale: 'large' }, 'settings.textScale.xLarge', 'settings.textScale.large'],
+    ['theme', 'linux', { theme: 'dark' }, 'settings.theme.light', 'settings.theme.dark'],
+  ] as const)('M19b 리뷰 D1 라디오 행(%s) 저장 실패 뒤 포커스는 저장값(선택된) 라디오다(행의 첫 라디오가 아니다)', async (_row, os, saved, pick, keep) => {
+    platform.set(os);
+    settings.dto = { ...base, ...saved };
+    vi.mocked(api.updateSettings).mockRejectedValueOnce(appError('settings', { payload: { type: 'path', path: '/c/settings.json' } }));
+    const user = userEvent.setup();
+    render(SettingsView);
+    await user.click(screen.getByRole('radio', { name: t(pick) }));
+    await screen.findByRole('alert');
+    const kept = () => screen.getByRole('radio', { name: t(keep) });
+    await waitFor(() => expect(kept()).toBeChecked());
+    await waitFor(() => expect(kept()).toHaveFocus());
+  });
+
   it('Linux에서 모양을 고르면 theme 패치를 보내고 data-theme이 붙는다', async () => {
     platform.set('linux');
     const user = userEvent.setup();
@@ -422,26 +490,28 @@ describe('설정: 보기·계정·정보', () => {
     expect(screen.queryByRole('button', { name: t('account.logout') })).toBeNull();
   });
 
-  it('계정 행: 채널 이름·범위·마지막 확인, [로그아웃…]은 확인 대화상자를 요청만 한다', async () => {
+  it('계정 행: 채널 이름·마지막 확인(허가 범위 조각 없음, T78.1), [로그아웃…]은 확인 대화상자를 요청만 한다', async () => {
     auth.apply(signedIn);
     const user = userEvent.setup();
     render(SettingsView);
-    expect(screen.getByText(signedIn.channelName!)).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(t('account.scope')))).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(t('account.lastSeen', { time: '.+' })))).toBeInTheDocument();
+    const label = screen.getByText(signedIn.channelName!, { selector: '.row-label' });
+    // 설명은 stateText 한 줄뿐이다(DC-78 ①): 행의 설명 글 = 마지막 확인
+    const help = label.closest('.row')!.querySelectorAll('.row-help');
+    expect(help).toHaveLength(1);
+    expect(help[0].textContent).toMatch(new RegExp('^' + t('account.lastSeen', { time: '.+' }) + '$'));
+    expect(label.closest('.row')!.textContent).not.toContain('허가받은');
     await user.click(screen.getByRole('button', { name: t('account.logout') }));
     expect(ui.logoutConfirm).toBe(true);
   });
 
-  it('T04.4(DC-04 ④): 오프라인 배너가 보이면 계정 행은 account.scope · account.offline.help, 안 보이면(✕·더 높은 배너) account.offline 1', async () => {
+  it('T04.4(DC-04 ④, DC-78 ① 뒤 M21-3): 오프라인 배너가 보이면 계정 행은 account.offline.help, 안 보이면(✕·더 높은 배너) account.offline 1', async () => {
     const { banners } = await import('../../stores/banners.svelte');
     banners.reset();
     auth.apply({ ...signedIn, offline: { since: 1_760_000_000, graceUntil: 1_760_100_000 } });
     render(SettingsView);
     const offlineRe = new RegExp(t('account.offline', { until: '.+' }).split('.+')[0]);
     expect(banners.offlineShown).toBe(true);
-    expect(screen.getByText(new RegExp(t('account.offline.help')))).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(t('account.scope')))).toBeInTheDocument();
+    expect(screen.getByText(t('account.offline.help'), { selector: '.row-help' })).toBeInTheDocument();
     expect(screen.queryByText(offlineRe)).toBeNull();
     expect(screen.queryByText(new RegExp(t('account.lastSeen', { time: '.+' })))).toBeNull();
     // ✕ → 계정 행이 유예 끝 시각을 말한다
@@ -537,12 +607,13 @@ describe('설정: 네이버 로그인 정보', () => {
     expect(ses).toHaveValue('');
   });
 
-  it('처음 저장한 뒤 자동 켜기의 설정 저장이 실패하면 B2에 올리고 저장됨·꺼짐으로 다시 읽는다', async () => {
+  it('T87.10 처음 저장한 뒤 자동 켜기가 설정 파일 오류로 실패하면 쿠키 사용 스위치 행 아래 Notice 하나, B2 0, 입력 빈 값, 스위치 = 저장값(꺼짐)·조작 가능', async () => {
     vi.mocked(api.setNaverCookies).mockRejectedValue(appError('settings'));
     vi.mocked(api.getSettings).mockResolvedValue({ ...base, naverCookiesSaved: true, useNaverCookies: false });
     vi.mocked(api.updateSettings).mockImplementation(async (p) => ({ ...base, naverCookiesSaved: true, ...(p as object) }) as SettingsDto);
     const user = userEvent.setup();
     render(SettingsView);
+    const banner = within(render(AppBanners).container);
     await openCookies(user);
     const aut = screen.getByLabelText('NID_AUT', { selector: 'input' });
     const ses = screen.getByLabelText('NID_SES', { selector: 'input' });
@@ -552,15 +623,91 @@ describe('설정: 네이버 로그인 정보', () => {
     // 쿠키는 저장됐으니 입력칸을 비우고, 다시 읽은 설정은 저장됨·꺼짐이다
     await waitFor(() => expect(aut).toHaveValue(''));
     expect(ses).toHaveValue('');
-    expect(settings.saveError?.code).toBe('settings');
-    expect(settings.dto?.naverCookiesSaved).toBe(true);
-    expect(screen.getByText(t('settings.cookie.saved'))).toBeInTheDocument();
-    // 쿠키 섹션에는 같은 오류를 또 보이지 않는다
-    expect(screen.queryByRole('alert')).toBeNull();
-    // B2 [다시 시도]는 켜기 패치를 다시 보낸다
-    await settings.retrySave();
-    expect(api.updateSettings).toHaveBeenLastCalledWith({ useNaverCookies: true });
     expect(settings.saveError).toBeNull();
+    expect(banner.queryByText(t('banner.settingsError'))).toBeNull();
+    expect(settings.dto?.naverCookiesSaved).toBe(true);
+    const alerts = await screen.findAllByRole('alert');
+    expect(alerts).toHaveLength(1);
+    const row = document.querySelector('[data-save-row="useNaverCookies"]')!;
+    expect(row.nextElementSibling!.contains(alerts[0])).toBe(true);
+    const sw = screen.getByRole('switch', { name: t('settings.cookie.use') });
+    expect(sw).toHaveAttribute('aria-checked', 'false');
+    expect(sw).toBeEnabled();
+    // 다시 시도 = 그 스위치. 성공하면 Notice가 걷힌다
+    await user.click(sw);
+    expect(api.updateSettings).toHaveBeenLastCalledWith({ useNaverCookies: true });
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  });
+
+  it('T87.9 자격 증명 파일 쓰기 실패: 쿠키 절 Notice 하나(C-87-1 제목), 입력 유지, B2 0', async () => {
+    vi.mocked(api.setNaverCookies).mockRejectedValue(appError('io', { payload: { type: 'path', path: '/c/credentials.json' } }));
+    const user = userEvent.setup();
+    render(SettingsView);
+    await openCookies(user);
+    await user.type(screen.getByLabelText('NID_AUT', { selector: 'input' }), 'AUTVALUE');
+    await user.type(screen.getByLabelText('NID_SES', { selector: 'input' }), 'SESVALUE');
+    await user.click(screen.getByRole('button', { name: t('common.save') }));
+    const alerts = await screen.findAllByRole('alert');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toHaveTextContent('네이버 로그인 정보를 저장하지 못했어요');
+    expect(cookieLabel().closest('details')!.contains(alerts[0])).toBe(true);
+    // 자리는 [저장] 줄 아래(87-4, M19b 리뷰 D3): [저장] 뒤에 온다
+    const saveBtn = screen.getByRole('button', { name: t('common.save') });
+    expect(saveBtn.compareDocumentPosition(alerts[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(saveBtn.closest('.acts')!.contains(alerts[0])).toBe(false);
+    expect(screen.getByLabelText('NID_AUT', { selector: 'input' })).toHaveValue('AUTVALUE');
+    expect(screen.getByLabelText('NID_SES', { selector: 'input' })).toHaveValue('SESVALUE');
+    expect(settings.saveError).toBeNull();
+    expect(settings.rowFailure).toBeNull();
+  });
+
+
+  it('M19b 리뷰 D4 사용 스위치가 자격 증명 읽기(io)로 실패하면 C-87-1이 아닌 문구로 그 스위치 행 아래 하나, 포커스는 스위치', async () => {
+    settings.dto = { ...base, naverCookiesSaved: true };
+    vi.mocked(api.updateSettings).mockRejectedValueOnce(appError('io', { payload: { type: 'path', path: '/c/credentials.json' } }));
+    const user = userEvent.setup();
+    render(SettingsView);
+    await openCookies(user);
+    await user.click(screen.getByRole('switch', { name: t('settings.cookie.use') }));
+    const alerts = await screen.findAllByRole('alert');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).not.toHaveTextContent('네이버 로그인 정보를 저장하지 못했어요');
+    expect(alerts[0]).toHaveTextContent(errorCopy(appError('io'), { place: 'other' }).title);
+    // 스위치 행 바로 아래 칸(입력칸·[저장]보다 앞)
+    const row = document.querySelector('[data-save-row="useNaverCookies"]')!;
+    expect(row.parentElement!.contains(alerts[0])).toBe(true);
+    expect(row.compareDocumentPosition(alerts[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const field = screen.getByLabelText('NID_AUT', { selector: 'input' });
+    expect(alerts[0].compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(settings.rowFailure).toBeNull();
+    await waitFor(() => expect(screen.getByRole('switch', { name: t('settings.cookie.use') })).toHaveFocus());
+  });
+
+  it('M19b 리뷰 D7 다른 행의 저장 실패 Notice가 떠 있을 때 쿠키 [저장]·[지우기]가 실패하면 쿠키 절 Notice 하나만 남는다', async () => {
+    settings.dto = { ...base, naverCookiesSaved: true, useNaverCookies: true };
+    const user = userEvent.setup();
+    render(SettingsView);
+    const fail = async () => {
+      vi.mocked(api.updateSettings).mockRejectedValueOnce(appError('settings', { payload: { type: 'path', path: '/c/settings.json' } }));
+      await user.click(screen.getByRole('switch', { name: t('settings.keepAwake') }));
+      await waitFor(() => expect(settings.rowFailure?.row).toBe('keepAwake'));
+    };
+    await fail();
+    await openCookies(user);
+    vi.mocked(api.setNaverCookies).mockRejectedValueOnce(appError('io', { payload: { type: 'path', path: '/c/credentials.json' } }));
+    await user.type(screen.getByLabelText('NID_AUT', { selector: 'input' }), 'A');
+    await user.type(screen.getByLabelText('NID_SES', { selector: 'input' }), 'B');
+    await user.click(screen.getByRole('button', { name: t('common.save') }));
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(1));
+    expect(screen.getByRole('alert')).toHaveTextContent('네이버 로그인 정보를 저장하지 못했어요');
+    expect(settings.rowFailure).toBeNull();
+    // [지우기]도 같다
+    await fail();
+    vi.mocked(api.clearNaverCookies).mockRejectedValueOnce(appError('io', { payload: { type: 'path', path: '/c/credentials.json' } }));
+    await user.click(screen.getByRole('button', { name: t('settings.cookie.clear') }));
+    await waitFor(() => expect(settings.rowFailure).toBeNull());
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.getByRole('alert')).not.toHaveTextContent('네이버 로그인 정보를 저장하지 못했어요');
   });
 
   it('하나라도 비면 보내지 않고 두 값을 모두 넣으라고 한다', async () => {
@@ -716,7 +863,7 @@ describe('설정: 네이버 로그인 정보', () => {
     expect(sw).toBeEnabled();
   });
 
-  it('사용 스위치 저장이 설정 파일 오류로 실패하면 B2에만 보이고, B2 [다시 시도] 뒤 남는 알림이 없다', async () => {
+  it('사용 스위치 저장이 설정 파일 오류로 실패하면 그 스위치 행 아래에만 보이고(B2 0) 포커스는 스위치, 다시 켜서 성공하면 남는 알림이 없다', async () => {
     settings.dto = { ...base, naverCookiesSaved: true };
     vi.mocked(api.updateSettings).mockRejectedValueOnce(appError('settings'));
     const user = userEvent.setup();
@@ -724,13 +871,15 @@ describe('설정: 네이버 로그인 정보', () => {
     const banner = within(render(AppBanners).container);
     await openCookies(user);
     await user.click(view.getByRole('switch', { name: t('settings.cookie.use') }));
-    expect(await banner.findByText(/설정을 저장하지 못했어요/)).toBeInTheDocument();
-    expect(view.queryByText(/설정을 저장하지 못했어요/)).toBeNull();
-    await user.click(banner.getByRole('button', { name: t('action.retry') }));
+    const alert = await view.findByRole('alert');
+    expect(document.querySelector('[data-save-row="useNaverCookies"]')!.nextElementSibling!.contains(alert)).toBe(true);
+    expect(banner.queryByText(t('banner.settingsError'))).toBeNull();
+    await waitFor(() => expect(view.getByRole('switch', { name: t('settings.cookie.use') })).toHaveFocus());
+    await user.click(view.getByRole('switch', { name: t('settings.cookie.use') }));
     expect(api.updateSettings).toHaveBeenLastCalledWith({ useNaverCookies: true });
-    await waitFor(() => expect(banner.queryByText(/설정을 저장하지 못했어요/)).toBeNull());
-    expect(view.queryByText(/설정을 저장하지 못했어요/)).toBeNull();
+    await waitFor(() => expect(view.queryByText(/설정을 저장하지 못했어요/)).toBeNull());
   });
+
 });
 
 const WARNING = '옛 파일에 평문 쿠키가 남아 있습니다'; // 가져오기가 돌려주는 경고 원문(데이터)
@@ -908,6 +1057,39 @@ describe('예전 설정 가져오기 알림(홈, DC-71)', () => {
     expect(api.importLegacy).toHaveBeenCalledTimes(1);
   });
 
+  it('M19b 리뷰 D2 [가져오기]가 설정 파일 쓰기 실패(settings + 경로)면 B2, [다시 시도]는 같은 가져오기이고 또 쓰기 실패면 B2가 다시, 형식 오류면 B2가 남지 않는다', async () => {
+    settings.info = { ...info, legacyCandidate: cand() };
+    const write = appError('settings', { payload: { type: 'path', path: '/c/settings.json' } });
+    vi.mocked(api.importLegacy).mockRejectedValue(write);
+    const user = userEvent.setup();
+    render(LegacyNotice);
+    const banner = within(render(AppBanners).container);
+    await user.click(within(notice()!).getByRole('button', { name: t('dialog.legacy.import') }));
+    await waitFor(() => expect(settings.saveError).toEqual(write));
+    expect(toasts.items).toHaveLength(0);
+    // [다시 시도] → 같은 가져오기, 또 쓰기 실패 → B2 다시
+    await user.click(await banner.findByRole('button', { name: t('action.retry') }));
+    expect(api.importLegacy).toHaveBeenCalledTimes(2);
+    expect(api.importLegacy).toHaveBeenLastCalledWith(null);
+    await waitFor(() => expect(settings.saveError).toEqual(write));
+    // 이번에는 형식 오류(경로 없는 settings): 다시 해도 같으므로 B2를 세우지 않는다
+    vi.mocked(api.importLegacy).mockRejectedValue(appError('settings'));
+    await user.click(await banner.findByRole('button', { name: t('action.retry') }));
+    expect(api.importLegacy).toHaveBeenCalledTimes(3);
+    await waitFor(() => expect(settings.saveError).toBeNull());
+    expect(banner.queryByText(t('banner.settingsError'))).toBeNull();
+  });
+
+  it('M19b 리뷰 D2 옛 settings.json 형식 오류(경로 없는 settings)는 B2가 아니라 토스트 하나', async () => {
+    settings.info = { ...info, legacyCandidate: cand() };
+    vi.mocked(api.importLegacy).mockRejectedValue(appError('settings', { message: '옛 settings.json 형식이 올바르지 않습니다' }));
+    const user = userEvent.setup();
+    render(LegacyNotice);
+    await user.click(within(notice()!).getByRole('button', { name: t('dialog.legacy.import') }));
+    await waitFor(() => expect(toasts.items).toHaveLength(1));
+    expect(settings.saveError).toBeNull();
+  });
+
   it('설정에서 고른 폴더에 예전 설정이 없으면 홈 알림은 그대로 남는다(답이 아니다)', async () => {
     settings.info = { ...info, legacyCandidate: cand() };
     vi.mocked(api.pickFolder).mockResolvedValue('/empty');
@@ -969,10 +1151,11 @@ describe('설정: 파일 이름 규칙', () => {
     expect(field()).toHaveFocus();
     // 입력은 지우지 않는다
     expect(field()).toHaveValue('{foo}');
-    // 오류 글은 칸 바로 다음, [저장]보다 앞이다(DC-18 ①: 단추 줄 아래가 아니라 칸 바로 아래, M4b 리뷰 D3)
+    // 오류 Notice는 행의 마지막 자식이다(DC-76 76-1: 입력칸 줄 → 예시 줄 → Notice). 단추는 입력칸과 같은 줄이라 Notice보다 앞이다
+    const row = field().closest('[data-template-row]')!;
+    expect(row.lastElementChild!.contains(alert)).toBe(true);
     const follows = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-    expect(follows(field(), alert)).toBe(true);
-    expect(follows(alert, saveButton()!)).toBe(true);
+    expect(follows(saveButton()!, alert)).toBe(true);
 
     // 다시 고치기 시작하면 오류가 걷힌다
     await user.paste('x');
@@ -1030,14 +1213,17 @@ describe('설정: 파일 이름 규칙', () => {
     expect(resetButton()).toBeNull();
   });
 
-  it('너무 긴 규칙의 오류 문구는 셸이 준 상한을 쓴다', async () => {
+  it('T76.4·T76.5 너무 긴 규칙의 오류 문구에는 숫자·바이트가 없다(DC-76 76-5, C-76-1). 셸 DTO의 max는 남는다', async () => {
     const user = userEvent.setup();
     render(SettingsView);
     await replace(user, '{title}LONG');
     await user.click(saveButton()!);
-    expect(await screen.findByRole('alert')).toHaveTextContent(t('settings.fileNameTemplate.error.tooLong', { max: 64 }));
-    expect(screen.getByRole('alert')).toHaveTextContent('64바이트');
-    expect(screen.getByRole('alert')).not.toHaveTextContent('100바이트');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(t('settings.fileNameTemplate.error.tooLong'));
+    expect(alert.textContent).not.toMatch(/\d/);
+    expect(alert.textContent).not.toContain('바이트');
+    // DTO는 그대로 상한을 싣는다(previewFor의 tooLong은 max: 64): 화면이 쓰지 않을 뿐이다
+    expect(previewFor('{title}LONG')).toEqual({ status: 'invalid', error: { kind: 'tooLong', max: 64 } });
   });
 
   it('저장이 거부되면 입력을 지우지 않고 칸 아래에 오류를 보인다', async () => {
@@ -1048,6 +1234,249 @@ describe('설정: 파일 이름 규칙', () => {
     await user.click(saveButton()!);
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(field()).toHaveValue('{date}_{title}');
+  });
+});
+
+describe('파일 이름 규칙 행(UI 개편 DC-76)', () => {
+  const field = () => screen.getByRole('textbox', { name: t('settings.fileNameTemplate') });
+  const saveButton = () => screen.queryByRole('button', { name: t('common.save') });
+  const resetButton = () => screen.queryByRole('button', { name: t('settings.fileNameTemplate.reset') });
+  const row = () => field().closest('[data-template-row]') as HTMLElement;
+  /** 행의 자식 요소를 역할로: line(입력칸 줄을 품은 설정 행)·preview·reserve(예시 자리)·notice */
+  const kinds = () =>
+    [...row().children].map((c) =>
+      c.classList.contains('row') ? 'line' : c.classList.contains('unsaved') ? 'unsaved' : c.classList.contains('preview-reserve') ? 'reserve' : c.classList.contains('preview') ? 'preview' : c.querySelector('.notice') ? 'notice' : c.className,
+    );
+  async function replace(user: ReturnType<typeof userEvent.setup>, value: string) {
+    await user.clear(field());
+    if (value) await user.paste(value);
+  }
+  /** 설정 보기에서 렌더한다(보기 전환 blur 판정이 ui.view를 본다) */
+  function show() {
+    ui.view = 'settings';
+    return render(SettingsView);
+  }
+
+  it('T76.1·T48.8 정상·형식 오류·저장 실패에서 자식 순서 = 입력칸 줄 → 예시 줄 → 저장 안 됨 → Notice(마지막), 예시가 없으면 예시 줄 없음', async () => {
+    const user = userEvent.setup();
+    show();
+    await replace(user, '{date}_{title}');
+    await screen.findByText(t('settings.fileNameTemplate.preview', { name: '261018_저녁 방송.mp4' }));
+    // 정상: 입력칸 줄 → 예시 줄 → 저장 안 됨(초안 ≠ 저장값), Notice 없음. 단추는 입력칸과 같은 줄(입력칸 줄 안)
+    expect(kinds()).toEqual(['line', 'preview', 'unsaved']);
+    expect(row().querySelector('.field-line')!.contains(saveButton())).toBe(true);
+    expect(row().querySelector('.field-line')!.contains(resetButton())).toBe(true);
+
+    // 저장 실패: 예시 줄은 Notice 위에 남는다(DF-X08)
+    vi.mocked(api.updateSettings).mockRejectedValueOnce(appError('invalidInput'));
+    await user.click(saveButton()!);
+    await screen.findByRole('alert');
+    expect(kinds()).toEqual(['line', 'preview', 'unsaved', 'notice']);
+
+    // 형식 오류: 읽을 수 없는 값이라 예시 줄이 없고 Notice가 마지막
+    await replace(user, '{foo}');
+    await waitFor(() => expect(screen.queryByText(/^예: /)).toBeNull());
+    await user.click(saveButton()!);
+    await screen.findByRole('alert');
+    expect(kinds()).toEqual(['line', 'unsaved', 'notice']);
+  });
+
+  it('T76.1 첫 예시가 오기 전에 [저장]해 형식 오류가 나면 비워 둔 예시 자리 없이 Notice가 칸 바로 아래다', async () => {
+    const user = userEvent.setup();
+    // 예시 응답을 끝내 보내지 않는다(디바운스 중·응답 전)
+    vi.mocked(api.previewFileNameTemplate).mockImplementation(() => new Promise(() => {}));
+    show();
+    expect(kinds()).toEqual(['line', 'reserve']);
+    await replace(user, '{foo}');
+    // [저장]의 새 검증만 답한다(디바운스 예시는 여전히 오지 않는다)
+    vi.mocked(api.previewFileNameTemplate).mockImplementationOnce(async (tpl) => previewFor(tpl));
+    await user.click(saveButton()!);
+    await screen.findByRole('alert');
+    expect(kinds()).toEqual(['line', 'unsaved', 'notice']);
+  });
+
+  it('T76.3·T48.8 오류가 있으면 aria-describedby = 오류 id, 도움말 id, 저장 안 됨 id 순', async () => {
+    const user = userEvent.setup();
+    show();
+    await replace(user, '{foo}');
+    await user.click(saveButton()!);
+    const alert = await screen.findByRole('alert');
+    const ids = field().getAttribute('aria-describedby')!.split(' ');
+    expect(ids).toHaveLength(3);
+    expect(document.getElementById(ids[0])!.contains(alert) || alert.contains(document.getElementById(ids[0])!)).toBe(true);
+    expect(document.getElementById(ids[1])).toHaveTextContent(t('settings.fileNameTemplate.help'));
+    expect(document.getElementById(ids[2])).toHaveTextContent(t('settings.unsaved'));
+  });
+
+  it('T76.5 [저장]·[기본값으로]: 나타나는 조건·순서([저장] 먼저)·secondary sm 그대로', async () => {
+    const user = userEvent.setup();
+    show();
+    expect(saveButton()).toBeNull();
+    expect(resetButton()).toBeNull();
+    await replace(user, '{date}_{title}');
+    const btns = [...row().querySelectorAll('.field-line-actions > button')];
+    expect(btns.map((b) => b.textContent?.trim())).toEqual([t('common.save'), t('settings.fileNameTemplate.reset')]);
+    // secondary = 변형 클래스 없음(primary·ghost 아님), 크기 sm
+    for (const b of btns) {
+      expect(b).toHaveClass('btn', 'btn-sm');
+      expect(b).not.toHaveClass('btn-primary');
+      expect(b).not.toHaveClass('btn-ghost');
+    }
+    // 기본 규칙으로 되돌린 입력: 둘 다 없음
+    await replace(user, DEFAULT_FILE_NAME_TEMPLATE);
+    expect(saveButton()).toBeNull();
+    expect(resetButton()).toBeNull();
+  });
+
+  describe('T76.2 blur 검증', () => {
+    it('Shift+Tab으로 행 밖 → 300ms 안에 Notice·aria-invalid, 포커스는 옮겨 간 자리 그대로', async () => {
+      const user = userEvent.setup();
+      show();
+      await replace(user, '{foo}');
+      await user.tab({ shift: true });
+      const away = document.activeElement;
+      expect(row().contains(away)).toBe(false);
+      const alert = await screen.findByRole('alert', {}, { timeout: 300 });
+      expect(alert).toHaveTextContent(t('settings.fileNameTemplate.error.unknown', { token: '{foo}' }));
+      expect(field()).toHaveAttribute('aria-invalid', 'true');
+      expect(document.activeElement).toBe(away);
+      expect(api.updateSettings).not.toHaveBeenCalled();
+      // 값을 바꾸면 오류가 걷힌다
+      await user.click(field());
+      await user.paste('x');
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('blur 오류가 행 안에 생겨 아래가 밀려도 옮겨 간 포커스를 보이게 둔다(scrollIntoView nearest, M19b 리뷰 R1 점검)', async () => {
+      const user = userEvent.setup();
+      show();
+      await replace(user, '{foo}');
+      // jsdom에는 scrollIntoView가 없다: 시험 동안만 부른 요소를 적는 것으로 둔다
+      const seen: Element[] = [];
+      const had = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+      HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+        seen.push(this);
+      };
+      await user.tab();
+      await user.tab();
+      await user.tab();
+      const away = document.activeElement!;
+      expect(row().contains(away)).toBe(false);
+      await screen.findByRole('alert');
+      try {
+        await waitFor(() => expect(seen).toContain(away));
+      } finally {
+        if (had) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', had);
+        else delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
+      }
+    });
+
+    it('[저장]·[기본값으로]를 지나 행 밖으로 Tab하면 그때 검증한다. 행 안 이동(입력칸 → [저장] → [기본값으로])에는 0', async () => {
+      const user = userEvent.setup();
+      show();
+      await replace(user, '{foo}');
+      await user.tab();
+      expect(document.activeElement).toBe(saveButton());
+      await user.tab();
+      expect(document.activeElement).toBe(resetButton());
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.queryByRole('alert')).toBeNull();
+      await user.tab();
+      expect(row().contains(document.activeElement)).toBe(false);
+      expect(await screen.findByRole('alert', {}, { timeout: 300 })).toBeInTheDocument();
+    });
+
+    it('relatedTarget null + 행 안 pointerdown 직후(WebKit 단추 클릭) → 0', async () => {
+      const user = userEvent.setup();
+      show();
+      await replace(user, '{foo}');
+      const save = saveButton()!;
+      save.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      field().dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+      document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(api.previewFileNameTemplate).not.toHaveBeenCalledWith('{foo}', expect.anything());
+    });
+
+    it('행 밖 포인터 누름은 누름이 끝난 뒤 보기가 그대로면 검증하고, 그 사이 보기가 바뀌면([←]) 0', async () => {
+      const user = userEvent.setup();
+      show();
+      await replace(user, '{foo}');
+      // 행 밖(본문)을 누른다: 누름이 끝난 뒤 검증
+      document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      field().dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.queryByRole('alert')).toBeNull();
+      document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+      expect(await screen.findByRole('alert', {}, { timeout: 300 })).toBeInTheDocument();
+    });
+
+    it('[←] 누름으로 생긴 blur: 클릭이 보기를 바꾸면 0', async () => {
+      const user = userEvent.setup();
+      show();
+      await replace(user, '{foo}');
+      const before = vi.mocked(api.previewFileNameTemplate).mock.calls.length;
+      document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      field().dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+      document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+      // 클릭 처리기(뒤로)가 보기를 바꾼다
+      ui.goHome();
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(vi.mocked(api.previewFileNameTemplate).mock.calls.length).toBe(before);
+    });
+
+    it('Esc 등 키보드 보기 전환으로 생긴 blur → 0', async () => {
+      const user = userEvent.setup();
+      show();
+      await replace(user, '{foo}');
+      field().dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+      ui.escape();
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('IME 조합 중이면 0', async () => {
+      const user = userEvent.setup();
+      show();
+      await replace(user, '{foo}');
+      field().dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+      await user.tab({ shift: true });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('저장값과 같으면 0, 타이핑 중에는 0', async () => {
+      const user = userEvent.setup();
+      settings.dto = { ...base, fileNameTemplate: '{foo}' };
+      show();
+      await user.click(field());
+      await user.tab({ shift: true });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.queryByRole('alert')).toBeNull();
+      // 타이핑 중(포커스 안)에는 읽을 수 없는 값이어도 오류가 없다
+      await user.click(field());
+      await user.type(field(), '{{bar');
+      await new Promise((r) => setTimeout(r, 400));
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('늦은 응답은 버린다: 검증 응답 전에 값을 바꾸면 그 응답의 오류를 보이지 않는다', async () => {
+      const user = userEvent.setup();
+      show();
+      await replace(user, '{foo}');
+      let answer: (v: FileNameTemplatePreview) => void = () => {};
+      vi.mocked(api.previewFileNameTemplate).mockImplementationOnce(() => new Promise((res) => (answer = res)));
+      await user.tab({ shift: true });
+      await waitFor(() => expect(api.previewFileNameTemplate).toHaveBeenLastCalledWith('{foo}'));
+      await user.click(field());
+      await user.paste('{date}');
+      answer({ status: 'invalid', error: { kind: 'unknownToken', token: 'foo' } });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(field()).not.toHaveAttribute('aria-invalid');
+    });
   });
 });
 
@@ -1371,14 +1800,18 @@ describe('설정 › 알림(f4)', () => {
     expect(within(section()).getAllByText(t('settings.notifications.help'))).toHaveLength(1);
   });
 
-  it('설정 파일 저장 실패(B2): 스위치가 저장된 값(켬)으로 돌아간다', async () => {
+  // 설정 화면 안의 저장 실패는 B2가 아니라 조작한 행 아래 Notice다(UI 개편 M19b DC-87, ADR-0097. f4 알림 절과 합칠 때 이 시험을 그 규칙으로 옮겼다)
+  it('설정 파일 저장 실패: 알림 행 아래 Notice가 뜨고 B2는 없으며, 스위치가 저장된 값(켬)으로 돌아간다', async () => {
     vi.mocked(api.updateSettings).mockRejectedValueOnce(appError('settings'));
     const user = userEvent.setup();
     render(SettingsView);
     const banner = within(render(AppBanners).container);
     await user.click(screen.getByRole('switch', { name: t('settings.notifyProblems') }));
     expect(api.updateSettings).toHaveBeenLastCalledWith({ notifyProblems: false });
-    expect(await banner.findByText('설정을 저장하지 못했어요. 디스크 공간과 권한을 확인해 주세요.')).toBeInTheDocument();
+    await waitFor(() => expect(document.querySelector('[data-save-row="notifyProblems"]')!.nextElementSibling?.querySelector('[role="alert"]')).not.toBeNull());
+    expect(settings.rowFailure?.row).toBe('notifyProblems');
+    expect(document.querySelectorAll('[data-save-failed]')).toHaveLength(1);
+    expect(banner.queryByText(t('banner.settingsError'))).toBeNull();
     await waitFor(() => expect(screen.getByRole('switch', { name: t('settings.notifyProblems') })).toHaveAttribute('aria-checked', 'true'));
   });
 });
@@ -1482,3 +1915,156 @@ describe('설정: 시간대별 속도 제한', () => {
   });
 });
 
+
+// UI 개편 DC-48 ⑤~⑨(설정의 저장 안 한 입력)·DC-87 87-2(파일 이름 규칙 저장 실패)
+describe('저장 안 한 입력·파일 이름 규칙 저장 실패(UI 개편 M19b)', () => {
+  const field = () => screen.getByRole('textbox', { name: t('settings.fileNameTemplate') });
+  const row = () => field().closest('[data-template-row]') as HTMLElement;
+  const saveButton = () => within(row()).queryByRole('button', { name: t('common.save') });
+  function show() {
+    ui.view = 'settings';
+    return render(SettingsView);
+  }
+
+  it('T87.6 템플릿 [저장]이 설정 파일 오류로 실패하면 행의 마지막 자식 Notice, 입력값·[저장] 유지, B2 0', async () => {
+    const user = userEvent.setup();
+    show();
+    await user.clear(field());
+    await user.paste('{date}_{title}');
+    vi.mocked(api.updateSettings).mockRejectedValueOnce(appError('settings'));
+    await user.click(saveButton()!);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('설정을 저장하지 못했어요');
+    expect(row().lastElementChild!.contains(alert)).toBe(true);
+    expect(field()).toHaveValue('{date}_{title}');
+    expect(saveButton()).not.toBeNull();
+    expect(settings.saveError).toBeNull();
+    expect(within(alert.closest('.notice') as HTMLElement).getAllByRole('button').map((b) => b.textContent?.trim())).toEqual([t('common.openConfigFolder')]);
+  });
+
+  it('T48.5(단위) 설정 화면을 떠났다 돌아와도 파일 이름 규칙·쿠키 초안과 [저장]이 남고 묻는 대화상자가 없다', async () => {
+    const user = userEvent.setup();
+    for (let i = 0; i < 5; i++) {
+      const view = show();
+      if (i === 0) {
+        await user.clear(field());
+        await user.paste('{date}_{channel}_{title}');
+        await openCookies(user);
+        await user.type(screen.getByLabelText('NID_AUT', { selector: 'input' }), '합성값');
+      }
+      expect(field()).toHaveValue('{date}_{channel}_{title}');
+      expect(saveButton()).not.toBeNull();
+      expect(within(row()).getByText(t('settings.unsaved'))).toBeInTheDocument();
+      // 초안이 있으면 쿠키 펼침도 펼친 채 돌아온다
+      expect(screen.getByLabelText('NID_AUT', { selector: 'input' })).toHaveValue('합성값');
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      view.unmount();
+    }
+    expect(api.updateSettings).not.toHaveBeenCalled();
+    expect(api.setNaverCookies).not.toHaveBeenCalled();
+  });
+
+  it('T48.6 초안이 사라지는 조건: 저장 성공·[기본값으로]·쿠키 [지우기] 성공, 바깥 저장값 변경은 같은 값 초안만', async () => {
+    const user = userEvent.setup();
+    show();
+    // 저장 성공
+    await user.clear(field());
+    await user.paste('{date}_{title}');
+    expect(settings.templateDraft).toBe('{date}_{title}');
+    await user.click(saveButton()!);
+    await waitFor(() => expect(settings.templateDraft).toBeNull());
+    // [기본값으로]
+    await user.clear(field());
+    await user.paste('{title} {no}');
+    await user.click(within(row()).getByRole('button', { name: t('settings.fileNameTemplate.reset') }));
+    await waitFor(() => expect(settings.templateDraft).toBeNull());
+    expect(field()).toHaveValue(DEFAULT_FILE_NAME_TEMPLATE);
+    // 바깥 경로: 저장값이 초안과 같아지면 그 초안만 사라지고, 다른 값이면 초안과 '저장 안 됨'이 남는다
+    await user.clear(field());
+    await user.paste('{title} A');
+    settings.cookieDraft.nidAut = '쿠키초안';
+    vi.mocked(api.getSettings).mockResolvedValueOnce({ ...base, fileNameTemplate: '{title} B' });
+    await settings.refresh();
+    await tick();
+    expect(settings.templateDraft).toBe('{title} A');
+    expect(field()).toHaveValue('{title} A');
+    expect(within(row()).getByText(t('settings.unsaved'))).toBeInTheDocument();
+    vi.mocked(api.getSettings).mockResolvedValueOnce({ ...base, fileNameTemplate: '{title} A' });
+    await settings.refresh();
+    expect(settings.templateDraft).toBeNull();
+    expect(settings.cookieDraft.nidAut).toBe('쿠키초안');
+    // 쿠키 [지우기] 성공
+    settings.dto = { ...settings.dto!, naverCookiesSaved: true };
+    vi.mocked(api.clearNaverCookies).mockResolvedValue({ ...base, naverCookiesSaved: false });
+    await settings.clearCookies();
+    expect(settings.cookieDraft).toEqual({ nidAut: '', nidSes: '' });
+    // 쿠키 [지우기] 실패는 초안을 남긴다
+    settings.cookieDraft.nidSes = '남는값';
+    vi.mocked(api.clearNaverCookies).mockRejectedValueOnce(appError('io'));
+    await settings.clearCookies();
+    expect(settings.cookieDraft.nidSes).toBe('남는값');
+  });
+
+  it('T48.7 쿠키 초안 문자열은 저장 command 인자 밖의 IPC·console·title·data-*에 0번, 저장소 API를 쓰지 않는다', async () => {
+    const SECRET = 'SECRETDRAFT9';
+    const logs: string[] = [];
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((k) =>
+      vi.spyOn(console, k).mockImplementation((...a: unknown[]) => void logs.push(a.map(String).join(' '))),
+    );
+    try {
+      const user = userEvent.setup();
+      const view = show();
+      await openCookies(user);
+      await user.type(screen.getByLabelText('NID_AUT', { selector: 'input' }), SECRET);
+      await user.type(screen.getByLabelText('NID_SES', { selector: 'input' }), 'S2');
+      view.unmount();
+      show();
+      vi.mocked(api.updateSettings).mockRejectedValueOnce(appError('settings'));
+      await user.click(screen.getByRole('switch', { name: t('settings.keepAwake') }));
+      await screen.findByRole('alert');
+      // 저장 command 말고 어떤 api 호출의 인자에도 없다
+      for (const [name, f] of Object.entries(api)) {
+        if (name === 'setNaverCookies') continue;
+        for (const call of vi.mocked(f as (...a: unknown[]) => unknown).mock.calls) expect(JSON.stringify(call)).not.toContain(SECRET);
+      }
+      expect(logs.join('\n')).not.toContain(SECRET);
+      expect(document.title).not.toContain(SECRET);
+      for (const el of document.querySelectorAll('*')) {
+        for (const a of el.attributes) if (a.name !== 'value') expect(a.value, a.name).not.toContain(SECRET);
+      }
+    } finally {
+      for (const s of spies) s.mockRestore();
+    }
+    const { readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const src = ['stores/settings.svelte.ts', 'components/settings/CookieSection.svelte', 'components/settings/FileNameTemplateRow.svelte'].map((f) =>
+      readFileSync(join(__dirname, '..', '..', f), 'utf8'),
+    );
+    for (const s of src) expect(s).not.toMatch(/localStorage|sessionStorage|indexedDB/);
+  });
+
+  it('T48.8 저장 안 됨: 값이 있는 쿠키 칸에만 칸의 설명으로, 즉시 저장 컨트롤에는 0, 글자는 보조 글 색', async () => {
+    const user = userEvent.setup();
+    show();
+    // 즉시 저장 컨트롤(스위치·Select·라디오)에는 없다
+    expect(screen.queryAllByText(t('settings.unsaved'))).toHaveLength(0);
+    await openCookies(user);
+    const aut = screen.getByLabelText('NID_AUT', { selector: 'input' });
+    const ses = screen.getByLabelText('NID_SES', { selector: 'input' });
+    expect(screen.queryAllByText(t('settings.unsaved'))).toHaveLength(0);
+    await user.type(aut, 'a');
+    const marks = screen.getAllByText(t('settings.unsaved'));
+    expect(marks).toHaveLength(1);
+    expect(aut.getAttribute('aria-describedby')!.split(' ')).toContain(marks[0].id);
+    expect(ses.getAttribute('aria-describedby') ?? '').not.toContain(marks[0].id);
+    // 값을 지우면(원래 빈 칸) 사라진다
+    await user.clear(aut);
+    expect(screen.queryAllByText(t('settings.unsaved'))).toHaveLength(0);
+    // 파일 이름 규칙: 원래 글자로 돌아오면 사라진다
+    await user.type(field(), 'x');
+    expect(within(row()).getByText(t('settings.unsaved'))).toHaveClass('unsaved');
+    await user.type(field(), '{Backspace}');
+    expect(within(row()).queryByText(t('settings.unsaved'))).toBeNull();
+    expect(settings.templateDraft).toBeNull();
+  });
+});

@@ -399,66 +399,71 @@ impl SettingsService {
             }
             _ => None,
         };
-        let s = self.store.update(|s| {
-            if let Some(f) = folder {
-                s.download_folder = f;
-            }
-            if let Some(on) = patch.use_naver_cookies {
-                s.use_naver_cookies = on;
-            }
-            if let Some(n) = patch.segment_concurrency {
-                s.segment_concurrency = n.clamp(1, MAX_CONCURRENCY);
-            }
-            if let Some(n) = patch.max_parallel_downloads {
-                s.max_parallel_downloads = n.clamp(MIN_PARALLEL, MAX_PARALLEL);
-            }
-            if let Some(on) = patch.auto_resume_interrupted {
-                s.auto_resume_interrupted = on;
-            }
-            if let Some(t) = patch.text_scale {
-                s.text_scale = t;
-            }
-            if let Some(t) = patch.theme {
-                s.theme = t;
-            }
-            if let Some(on) = patch.keep_awake {
-                s.keep_awake = on;
-            }
-            if let Some(on) = patch.embed_metadata {
-                s.embed_metadata = on;
-            }
-            if let Some(on) = patch.save_chat {
-                s.save_chat = on;
-            }
-            if let Some(f) = patch.chat_subtitle {
-                s.chat_subtitle = f;
-            }
-            if let Some(t) = template {
-                s.file_name_template = t;
-            }
-            apply_rate_limit(&mut s.total_rate_limit, &patch.total_rate_limit);
-            apply_rate_limit(&mut s.job_rate_limit, &patch.job_rate_limit);
-            if let Some(w) = window {
-                s.rate_window = w;
-            }
-            if let Some(on) = patch.notify_completed {
-                s.notify_completed = on;
-            }
-            if let Some(on) = patch.notify_problems {
-                s.notify_problems = on;
-            }
-            if let Some(on) = patch.ask_download_folder {
-                s.ask_download_folder = on;
-            }
-            // 기본 저장 폴더가 실제로 바뀌면 묻기 창 마지막 폴더를 비운다(DC-F5.5). 같은 패치가 마지막 폴더를
-            // 함께 주면 그 값이 이긴다(화면이 방금 고른 값).
-            if effective_folder(s, &self.default_download) != before {
-                s.last_ask_folder = None;
-            }
-            if let Some(f) = last_ask {
-                s.last_ask_folder = f;
-            }
-        })?;
+        // 설정 파일 쓰기 실패는 `settings` 코드로 올린다(DC-87 87-1). 감싸는 범위는 이 `store.update` 하나뿐이다:
+        // 위의 입력 검증(invalidInput)·자격 증명 읽기(`creds.load`) 실패는 그 코드 그대로 간다
+        let s = self
+            .store
+            .update(|s| {
+                if let Some(f) = folder {
+                    s.download_folder = f;
+                }
+                if let Some(on) = patch.use_naver_cookies {
+                    s.use_naver_cookies = on;
+                }
+                if let Some(n) = patch.segment_concurrency {
+                    s.segment_concurrency = n.clamp(1, MAX_CONCURRENCY);
+                }
+                if let Some(n) = patch.max_parallel_downloads {
+                    s.max_parallel_downloads = n.clamp(MIN_PARALLEL, MAX_PARALLEL);
+                }
+                if let Some(on) = patch.auto_resume_interrupted {
+                    s.auto_resume_interrupted = on;
+                }
+                if let Some(t) = patch.text_scale {
+                    s.text_scale = t;
+                }
+                if let Some(t) = patch.theme {
+                    s.theme = t;
+                }
+                if let Some(on) = patch.keep_awake {
+                    s.keep_awake = on;
+                }
+                if let Some(on) = patch.embed_metadata {
+                    s.embed_metadata = on;
+                }
+                if let Some(on) = patch.save_chat {
+                    s.save_chat = on;
+                }
+                if let Some(f) = patch.chat_subtitle {
+                    s.chat_subtitle = f;
+                }
+                if let Some(t) = template {
+                    s.file_name_template = t;
+                }
+                apply_rate_limit(&mut s.total_rate_limit, &patch.total_rate_limit);
+                apply_rate_limit(&mut s.job_rate_limit, &patch.job_rate_limit);
+                if let Some(w) = window {
+                    s.rate_window = w;
+                }
+                if let Some(on) = patch.notify_completed {
+                    s.notify_completed = on;
+                }
+                if let Some(on) = patch.notify_problems {
+                    s.notify_problems = on;
+                }
+                if let Some(on) = patch.ask_download_folder {
+                    s.ask_download_folder = on;
+                }
+                // 기본 저장 폴더가 실제로 바뀌면 묻기 창 마지막 폴더를 비운다(DC-F5.5). 같은 패치가 마지막 폴더를
+                // 함께 주면 그 값이 이긴다(화면이 방금 고른 값).
+                if effective_folder(s, &self.default_download) != before {
+                    s.last_ask_folder = None;
+                }
+                if let Some(f) = last_ask {
+                    s.last_ask_folder = f;
+                }
+            })
+            .map_err(|e| AppError::settings_write(&e, &self.store.path()))?;
         if let Some(c) = new_client {
             self.swap(c);
         }
@@ -684,7 +689,9 @@ impl SettingsService {
                 if has_cookies && let Err(ce) = self.creds.clear() {
                     tracing::warn!(error = %ce, "가져오기 실패 뒤 옛 쿠키를 지우지 못함");
                 }
-                return Err(e.into());
+                // 설정 파일 쓰기 실패는 update_settings와 같이 `settings` 코드 + 설정 파일 경로다(DC-87 87-1·87-3: 홈 알림의 B2).
+                // 옛 settings.json 형식 오류(코어 `legacy.rs` `parse_legacy`)는 이 위에서 경로 없는 `settings`로 이미 끝났다
+                return Err(AppError::settings_write(&e, &self.store.path()));
             }
         };
         let saved = if s.use_naver_cookies {

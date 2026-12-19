@@ -403,12 +403,25 @@ describe('초안·적용(RE2~RE6)', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('[닫기]는 onclose만 부르고 onapply는 부르지 않는다. 초안은 버려진다', async () => {
+  it('T48.2 바뀐 초안의 [닫기]는 확인 대화상자 하나를 띄우고, [적용하지 않고 닫기]가 onclose만 부른다(onapply 0)', async () => {
     const { user, onapply, onclose } = mount({ applied: range(60000, 300000) });
     await user.clear(startInput());
     await user.type(startInput(), '0:02:00');
     await user.click(closeBtn());
-    expect(onclose).toHaveBeenCalledTimes(1);
+    expect(onclose).not.toHaveBeenCalled();
+    const dlg = await screen.findByRole('alertdialog');
+    expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
+    expect(dlg).toHaveAccessibleName(t('rangeEditor.discard.title'));
+    expect(dlg).toHaveAccessibleDescription(t('rangeEditor.discard.body'));
+    const buttons = within(dlg).getAllByRole('button');
+    // 단추 둘: 왼쪽 = 적용하지 않고 닫기(secondary danger), 오른쪽 = 계속 편집(primary, 첫 포커스). 셋째 단추 없음(DC-48 ③)
+    expect(buttons.map((b) => b.textContent?.trim())).toEqual([t('rangeEditor.discard.confirm'), t('rangeEditor.discard.keep')]);
+    expect(buttons[0]).not.toHaveClass('btn-primary');
+    expect(buttons[0]).toHaveClass('tone-danger');
+    expect(buttons[1]).toHaveClass('btn-primary');
+    await waitFor(() => expect(buttons[1]).toHaveFocus());
+    await user.click(buttons[0]);
+    await waitFor(() => expect(onclose).toHaveBeenCalledTimes(1));
     expect(onapply).not.toHaveBeenCalled();
   });
 
@@ -2331,9 +2344,10 @@ describe('타임라인 패널(RE-4)', () => {
     // 놓아도 commit이 없다
     await fireEvent.pointerUp(thumb, { clientX: 200, pointerId: 1 });
     expect(startInput()).toHaveValue('0:01:05');
-    // 끌기가 끝났으니 다음 Esc는 닫는다
+    // 끌기가 끝났으니 다음 Esc는 닫기 단계다. 칸에 친 글자로 초안이 바뀌었으니 확인을 묻는다(DC-48 ①④)
     await fireEvent.keyDown(layer(), { key: 'Escape' });
-    expect(onclose).toHaveBeenCalledOnce();
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+    expect(onclose).not.toHaveBeenCalled();
   });
 
   async function user_type_start(text: string) {
@@ -2823,3 +2837,77 @@ describe('편집 화면 틀(UI 개편 M15: DC-43·44·45·47·50)', () => {
   });
 });
 
+
+// UI 개편 DC-48 ①~④(RE17 뒤집기): 바뀐 초안을 두고 닫을 때의 확인
+describe('초안 버리기 확인(DC-48)', () => {
+  const dialog = () => screen.queryByRole('alertdialog');
+
+  it('T48.1 바뀜 판정: 칸을 고치면 바뀜, 원래 글자로 돌아오면(앞뒤 공백 무시) 바뀜 아님, 지우기·손잡이는 바뀜', async () => {
+    // 안 바뀜: 바로 onclose
+    let m = mount({ applied: range(60000, 300000) });
+    await m.user.click(closeBtn());
+    expect(m.onclose).toHaveBeenCalledTimes(1);
+    expect(dialog()).toBeNull();
+    m.unmount();
+    // 고친 뒤 원래 글자로 되돌림(앞뒤 공백): 바뀜 아님
+    m = mount({ applied: range(60000, 300000) });
+    await m.user.clear(startInput());
+    await m.user.type(startInput(), '  0:01:00 ');
+    await m.user.click(closeBtn());
+    expect(m.onclose).toHaveBeenCalledTimes(1);
+    m.unmount();
+    // [구간 지우기]: 바뀜
+    m = mount({ applied: range(60000, 300000) });
+    await m.user.click(clearBtn());
+    await m.user.click(closeBtn());
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+    expect(m.onclose).not.toHaveBeenCalled();
+    await m.user.keyboard('{Escape}');
+    await waitFor(() => expect(dialog()).toBeNull());
+    m.unmount();
+    // 손잡이(키보드 ↑): 바뀜
+    m = mount({ applied: range(60000, 300000) });
+    await fireEvent.keyDown(slider(t('range.start')), { key: 'ArrowRight' });
+    expect(startInput().value).not.toBe('0:01:00');
+    await fireEvent.keyDown(layer(), { key: 'Escape' });
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+    expect(m.onclose).not.toHaveBeenCalled();
+  });
+
+  it('T48.3 Esc·[계속 편집]은 확인만 닫고 칸 그대로·포커스는 연 요소, 확인 안 Mod+Enter·길게 누른 Esc는 무동작, 열린 동안 편집 화면 inert', async () => {
+    const { user, onapply, onclose } = mount({ applied: range(60000, 300000) });
+    await user.clear(endInput());
+    await user.type(endInput(), '0:06:00');
+    await user.click(closeBtn());
+    const dlg = await screen.findByRole('alertdialog');
+    expect(layer().closest('[inert]')).not.toBeNull();
+    // 보이는 모달은 확인 하나(DC-73 T73.4): 덮인 편집 화면은 aria-modal을 뗀다
+    expect(layer()).not.toHaveAttribute('aria-modal');
+    expect(document.querySelectorAll('[aria-modal="true"]')).toHaveLength(1);
+    // 길게 누른 Esc(repeat)는 닫지 않는다
+    await fireEvent.keyDown(dlg, { key: 'Escape', repeat: true });
+    expect(dialog()).not.toBeNull();
+    // Mod+Enter: 단추를 누르지 않고 적용하지도 않는다
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    await user.keyboard('{Meta>}{Enter}{/Meta}');
+    expect(dialog()).not.toBeNull();
+    expect(onapply).not.toHaveBeenCalled();
+    expect(onclose).not.toHaveBeenCalled();
+    // Esc: 확인만 닫힌다
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(dialog()).toBeNull());
+    expect(endInput()).toHaveValue('0:06:00');
+    await waitFor(() => expect(closeBtn()).toHaveFocus());
+    expect(layer().closest('[inert]')).toBeNull();
+    expect(layer()).toHaveAttribute('aria-modal', 'true');
+    // [계속 편집](Enter = 첫 포커스)
+    await user.click(closeBtn());
+    await screen.findByRole('alertdialog');
+    await waitFor(() => expect(screen.getByRole('button', { name: t('rangeEditor.discard.keep') })).toHaveFocus());
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(dialog()).toBeNull());
+    expect(endInput()).toHaveValue('0:06:00');
+    expect(onclose).not.toHaveBeenCalled();
+    expect(onapply).not.toHaveBeenCalled();
+  });
+});

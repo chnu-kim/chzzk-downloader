@@ -269,6 +269,9 @@ test('DX9: 컨트롤에는 height 대신 min-height', () => {
   assert.deepEqual(decl('height: var(--switch-h)', 'design/ui.css', '.switch'), []);
   assert.deepEqual(decl('height: var(--icon-sm)', 'design/ui.css', '.btn-icon'), []);
   assert.deepEqual(decl('height: var(--row-h)', 'design/ui.css', '.row'), ['DX9 height: var(--row-h)']);
+  // 행 안 Skeleton 막대는 컨트롤이 아니다(높이가 자리, DC-24-2). 같은 행의 다른 자식 height는 그대로 막는다
+  assert.deepEqual(decl('height: var(--leading-caption)', 'design/ui.css', '.row-help > .skeleton-line'), []);
+  assert.deepEqual(decl('height: var(--leading-caption)', 'design/ui.css', '.row-help > .btn'), ['DX9 height: var(--leading-caption)']);
 });
 
 test('DL15: 글자를 품은 컨트롤의 위아래 여백은 높이 토큰 계산만', () => {

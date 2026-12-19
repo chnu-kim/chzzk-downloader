@@ -1,6 +1,7 @@
 <script lang="ts">
-  // 계정: 채널 이름 / 허가 범위·마지막 확인(또는 오프라인) / [로그아웃…] 다음에 편집자 머리 행·편집자 행들·맡은 채널 행들
-  // (patterns.md §14.4, delegation.md §4·§5.6). 절의 마지막 행은 네이버 로그인 정보 펼침 행(CookieSection)이다(UI 개편 DC-74):
+  // 계정: 채널 이름 / 마지막 확인(또는 오프라인) / [로그아웃…] 다음에 편집자 머리 행·편집자 목록·맡은 채널 머리 행·맡은 채널 목록
+  // (patterns.md §14.4, delegation.md §4·§5.6). 위계(UI 개편 DC-78 ②): 첫 단 = 계정 행·편집자 머리·맡은 채널 머리·쿠키 펼침 행(라벨 굵게, .row-head),
+  // 둘째 단 = 사람·채널 행(role=listitem, 보통 굵기). 목록은 머리 행 라벨로 aria-labelledby된 role=list이고 0명이면 목록이 없다. 절의 마지막 행은 네이버 로그인 정보 펼침 행(CookieSection)이다(UI 개편 DC-74):
   // 앱이 잠기지 않은 모든 인증 상태(disabled·signedIn·오프라인)에서 정확히 하나, signedIn이 아니면 이 절은 h2 + 쿠키 행만이다.
   // 로그아웃은 쿠키를 지우지 않는다(쿠키는 앱 로그인과 따로인 네이버 자격 증명). 로그아웃 확인(D4)은 App의 LogoutDialog가 맡고, 여기서는 요청 플래그만 올린다.
   // 편집자 빼기는 지연 회수: 행을 숨기고 토스트 [되돌리기], 토스트가 닫힐 때 보낸다(stores/editors.svelte.ts).
@@ -9,7 +10,8 @@
   import { announcer } from '../../stores/announce.svelte';
   import { clock } from '../../stores/clock.svelte';
   import { t } from '../../copy/ko';
-  import { cleanDisplayText } from '../../format/display';
+  import { statusLine } from '../../jobs';
+  import { cleanDisplayText, keepSepWithPrev } from '../../format/display';
   import { useDelayedLoading } from '../../useDelayedLoading.svelte';
   import { auth } from '../../stores/auth.svelte';
   import { editors, shownName } from '../../stores/editors.svelte';
@@ -23,7 +25,6 @@
   import FieldRow from '../ui/FieldRow.svelte';
   import Notice from '../ui/Notice.svelte';
   import Skeleton from '../ui/Skeleton.svelte';
-  import TextField from '../ui/TextField.svelte';
   import CookieSection from './CookieSection.svelte';
   import SettingsSection from './SettingsSection.svelte';
   import { banners } from '../../stores/banners.svelte';
@@ -32,6 +33,7 @@
   const accountHelpId = `${uid}-account-help`;
   const edLabelId = `${uid}-ed-label`;
   const edHelpId = `${uid}-ed-help`;
+  const dlLabelId = `${uid}-dl-label`;
 
   const status = $derived(auth.status);
   // 오프라인(UI 개편 DC-04 ④): 오프라인 배너가 보이면 유예 끝 시각은 배너에 있으니 계정 행은 풀이(`account.offline.help`),
@@ -49,6 +51,9 @@
   const dto = $derived(editors.dto);
   const offline = $derived(status?.offline != null);
   const full = $derived(dto != null && dto.editors.length >= dto.editorsMax);
+  // 목록을 처음 읽는 중에는 바쁨(`aria-busy`)으로 누름을 막는다(DF-X16: 불러오는 중 [초대 주소 만들기]가 켜져 있었다).
+  // 이유 문장이 없는 막힘(`aria-disabled`)으로 두지 않는다: DC-13 ①의 불러오는 중 예외는 바쁨이다(M19a 리뷰 D1)
+  const listLoading = $derived(dto == null && editors.load === 'loading');
   const blocked = $derived(offline || full);
   // 목록 읽기 실패(DC-35, DF-43): 목록 자리의 오류 Notice + [다시 시도]. 다시 읽는 동안에도 Notice는 남고 단추가 바쁨이다
   let retrying = $state(false);
@@ -67,16 +72,24 @@
   }
   const loading = useDelayedLoading(() => dto == null && editors.load === 'loading' && !retrying);
 
-  /** 머리 행 도움말: 위에서 먼저 맞는 것 하나(delegation.md §4.3). 처음 읽는 중이면 빈 문자열 */
-  const help = $derived.by(() => {
-    if (offline) return t('editors.offline');
-    if (dto && full) return t('editors.limit', { n: dto.editorsMax });
-    if (dto?.pendingInviteUntil != null) return t('editors.pending', { date: dayText(dto.pendingInviteUntil, clock.now) });
-    if (editors.editors.length >= 1) return t('editors.help');
-    if (dto) return t('editors.empty');
+  /**
+   * 머리 행 도움말 조각: 위에서 먼저 맞는 것 하나(delegation.md §4.3). 처음 읽는 중이면 빈 목록.
+   * 보낸 초대가 있고 화면에 주소가 없으면 '새로 만들면 앞 주소는 쓸 수 없게 됨' 조각을 함께 말한다(DC-78 ③ (가), C-78-1).
+   * 보낸 주소는 해시만 저장해 다시 보일 수 없다(delegation.md §4.3)
+   */
+  const helpParts = $derived.by((): string[] => {
+    if (offline) return [t('editors.offline')];
+    if (dto && full) return [t('editors.limit', { n: dto.editorsMax })];
+    if (dto?.pendingInviteUntil != null) {
+      const pending = t('editors.pending', { date: dayText(dto.pendingInviteUntil, clock.now) });
+      return editors.invite ? [pending] : [pending, t('editors.pending.replaceNote')];
+    }
+    if (editors.editors.length >= 1) return [t('editors.help')];
+    if (dto) return [t('editors.empty')];
     // 읽기 실패는 머리 행 도움말이 아니라 목록 자리의 오류 Notice다(DC-35)
-    return '';
+    return [];
   });
+  const help = $derived(statusLine(helpParts));
 
   const inviteDays = $derived(
     editors.invite ? Math.max(1, Math.round((editors.invite.expiresAt - Date.now() / 1000) / 86400)) : 7,
@@ -218,14 +231,11 @@
 
 <SettingsSection title={t('settings.account')} focusable bind:headingEl>
   {#if auth.signedIn}
-    <!-- 도움말이 "범위 · 마지막 확인" 두 조각이라 SettingsRow의 문자열 help 대신 같은 클래스로 짠다 -->
-    <div class="row">
+    <!-- 계정 행 = 제목(채널 이름) + 설명 한 줄(마지막 확인 시각 또는 오프라인 문구, DC-78 ①). 늘 참인 허가 범위 조각은 없다 -->
+    <div class="row row-head">
       <div class="row-main">
         <span class="row-label" id="l-account">{status?.channelName ?? t('settings.account')}</span>
-        <span class="row-help" id={accountHelpId}>
-          {t('account.scope')}
-          {#if stateText}<span aria-hidden="true">{' · '}</span>{stateText}{/if}
-        </span>
+        {#if stateText}<span class="row-help" id={accountHelpId}>{stateText}</span>{/if}
       </div>
       <div class="row-control">
         <!-- [다시 연결]은 오프라인일 때만, [로그아웃…]보다 앞(DC-03 ④). 온라인 [다시 연결]은 셸이 무시한다(61) -->
@@ -238,11 +248,11 @@
       </div>
     </div>
 
-    <div class="row">
+    <div class="row row-head">
       <div class="row-main">
         <span class="row-label" id={edLabelId}>{t('editors.title')}</span>
         <span class="row-help" id={edHelpId}>
-          {help}
+          {keepSepWithPrev(help)}
           {#if !help && loading.visible}<Skeleton variant="line" width="half" />{/if}
         </span>
       </div>
@@ -251,7 +261,7 @@
           variant="secondary"
           size="sm"
           bind:el={makeBtn}
-          loading={editors.inviting}
+          loading={editors.inviting || listLoading}
           aria-disabled={blocked ? 'true' : undefined}
           aria-describedby={help ? edHelpId : undefined}
           onclick={() => void editors.createInvite()}
@@ -265,9 +275,21 @@
             <Notice variant="inline" tone="danger">{editors.inviteError}</Notice>
           {/if}
           {#if editors.invite}
-            <FieldRow label={t('editors.invite.label')} help={t('editors.invite.help', { days: inviteDays })}>
+            <!-- 주소가 보이는 동안 도움말에 '이 화면을 닫으면 다시 볼 수 없음' 조각 1회(DC-78 ③ (나), C-78-2).
+                 값은 자르지 않고 감긴 글로 보인다(③ (다), DF-59: 한 줄 읽기 전용 칸은 끝이 잘렸다). 키보드로 닿아 고를 수 있게 읽기 전용 textbox -->
+            <FieldRow label={t('editors.invite.label')} help={[t('editors.invite.help', { days: inviteDays }), t('editors.invite.once')]}>
               {#snippet control({ labelId, helpId })}
-                <TextField readonly class="selectable" value={editors.invite!.url} labelledby={labelId} aria-describedby={helpId} />
+                <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+                <div
+                  class="field invite-url selectable"
+                  role="textbox"
+                  aria-readonly="true"
+                  aria-multiline="true"
+                  tabindex="0"
+                  aria-labelledby={labelId}
+                  aria-describedby={helpId}
+                  data-invite-url
+                >{editors.invite!.url}</div>
               {/snippet}
               {#snippet actions()}
                 <Button variant="secondary" size="sm" onclick={() => void copyInvite()}>
@@ -294,14 +316,16 @@
       </div>
     {/if}
 
+    {#if editors.editors.length > 0}
+    <div class="row-list" role="list" aria-labelledby={edLabelId}>
     {#each editors.editors as ed (ed.channelId)}
       {@const id = `${uid}-e-${ed.channelId}`}
-      <div class="row" data-editor={ed.channelId}>
+      <div class="row" role="listitem" data-editor={ed.channelId}>
         <div class="row-main">
           <span class="row-label" id="{id}-l"><bdi>{name(ed.channelName)}</bdi></span>
           <span class="row-help" id="{id}-h">
             {ed.status === 'pending'
-              ? t('editors.waiting', { date: dayText(ed.since, clock.now) })
+              ? keepSepWithPrev(t('editors.waiting', { date: dayText(ed.since, clock.now) }))
               : t('editors.since', { date: dayText(ed.since, clock.now) })}
           </span>
         </div>
@@ -324,17 +348,20 @@
         {/if}
       </div>
     {/each}
+    </div>
+    {/if}
 
     {#if editors.delegated.length > 0}
-      <div class="row">
+      <div class="row row-head">
         <div class="row-main">
-          <span class="row-label">{t('delegated.title')}</span>
+          <span class="row-label" id={dlLabelId}>{t('delegated.title')}</span>
           <span class="row-help">{t('delegated.help')}</span>
         </div>
       </div>
+      <div class="row-list" role="list" aria-labelledby={dlLabelId}>
       {#each editors.delegated as ch (ch.channelId)}
         {@const id = `${uid}-d-${ch.channelId}`}
-        <div class="row" data-delegated={ch.channelId}>
+        <div class="row" role="listitem" data-delegated={ch.channelId}>
           <div class="row-main">
             <span class="row-label" id="{id}-l"><bdi>{name(ch.channelName)}</bdi></span>
             {#if ch.since != null}
@@ -360,6 +387,7 @@
           {/if}
         </div>
       {/each}
+      </div>
     {/if}
   {/if}
   <CookieSection />
@@ -378,6 +406,12 @@
 {/if}
 
 <style>
+  /* 만든 직후 초대 주소: 읽기 전용 칸 모양(.field[readonly]와 같은 면)의 감긴 글. 자르지 않는다(DC-78 ③ (다), DC-70과 같은 처리) */
+  .invite-url {
+    background: var(--surface-2);
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
   .row-extra {
     flex: 1 0 100%;
     display: flex;

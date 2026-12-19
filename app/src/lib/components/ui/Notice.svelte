@@ -93,6 +93,25 @@
     ro.observe(box);
     return () => ro.disconnect();
   }
+
+  /**
+   * banner·inline: 동작 줄이 글과 같은 줄에 있는지(`data-actions-inline`). 같은 줄일 때만 CSS가 첫 글줄·아이콘을 단추 줄
+   * 가운데로 내린다(검증 v3 visual1b-O1). 동작 줄이 아래로 감겼을 때 내리면 상자만 커져 좁은 창에서 링이 잘렸다(하네스 ring-cut).
+   * 세로 여백은 가로 줄 나누기에 영향이 없어 판정이 되먹임으로 흔들리지 않는다
+   */
+  function actionsLine(box: HTMLElement) {
+    const update = () => {
+      const a = box.querySelector(':scope > .notice-actions');
+      const tx = box.querySelector(':scope > .notice-text');
+      const inline = !!a && !!tx && a.getBoundingClientRect().top < tx.getBoundingClientRect().bottom - 1;
+      box.toggleAttribute('data-actions-inline', inline);
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(update);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }
 </script>
 
 {#snippet statusIcon(st: NoticeActionStatus)}<span class="status-icon tone-{st.tone}"><Icon name={TONE_ICON[st.tone]} size="sm" /></span>{/snippet}
@@ -103,6 +122,7 @@
     {...variant === 'banner' ? {} : rest}
     {@attach variant === 'toast' ? enterMotion : undefined}
     {@attach variant === 'toast' ? toastFit : undefined}
+    {@attach variant === 'banner' || variant === 'inline' ? actionsLine : undefined}
   >
     {#if variant === 'row'}<Icon name={iconName} size="sm" />{:else}<Icon name={iconName} size="md" />{/if}
     <div class="notice-text" {role} aria-atomic={role ? 'true' : undefined}>

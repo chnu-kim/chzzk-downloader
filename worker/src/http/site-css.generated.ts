@@ -530,6 +530,12 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   min-width: 0;
   margin: 0;
 }
+.notice-banner[data-actions-inline] > .icon,
+.notice-banner[data-actions-inline] > .notice-text,
+.notice-inline[data-actions-inline] > .icon,
+.notice-inline[data-actions-inline] > .notice-text {
+  margin-block-start: max(0px, calc((var(--control-h-sm) - var(--leading-read)) / 2));
+}
 .notice-title {
   font-weight: var(--weight-strong);
 }
@@ -2831,4 +2837,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "9a5e622334940452";
+export const SITE_CSS_HASH = "c5f5a898db18ecd3";

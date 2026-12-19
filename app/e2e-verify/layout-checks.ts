@@ -2612,7 +2612,12 @@ export function installHelpers2(): void {
         if (r.top > pr.top + 1) push('dialog', 'button-geometry', b, '채움 단추보다 아래 줄(채움이 시각 마지막이 아님)', '1.3.2');
         if (r.left < pr.right - 0.5 && r.right > pr.left + 0.5 && r.top < pr.bottom - 0.5 && r.bottom > pr.top + 0.5) push('dialog', 'button-geometry', b, '채움 단추와 겹침', '1.4.10');
         if (b.matches('.tone-danger')) {
-          if (r.left - left > 1) push('dialog', 'button-geometry', b, `위험 단추 왼쪽 변이 줄 시작에서 ${(r.left - left).toFixed(1)}px(왼쪽 끝으로 떼야)`, '—');
+          // 한 줄이면 왼쪽 끝(D36). 감겨 채움 단추와 다른 줄이면 두 단추가 같은 끝 열에 쌓인다(계단 금지, 검증 v3 visual2-1, components.md §2.10)
+          if (Math.abs(r.top - pr.top) <= 1) {
+            if (r.left - left > 1) push('dialog', 'button-geometry', b, `위험 단추 왼쪽 변이 줄 시작에서 ${(r.left - left).toFixed(1)}px(왼쪽 끝으로 떼야)`, '—');
+          } else if (Math.abs(right - r.right) > 1) {
+            push('dialog', 'button-geometry', b, `감긴 위험 단추 오른쪽 변이 줄 끝에서 ${(right - r.right).toFixed(1)}px(채움 단추와 같은 끝 열이어야, 계단)`, '—');
+          }
         } else if (Math.abs(r.top - pr.top) <= 1) {
           const g = pr.left - r.right;
           if (Math.abs(g - gap) > 1) push('dialog', 'button-geometry', b, `실행 단추와 채움 사이 ${g.toFixed(1)}px(gap ${gap}px)`, '—');

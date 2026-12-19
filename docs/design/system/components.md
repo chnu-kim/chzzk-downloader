@@ -416,7 +416,7 @@ type ConfirmDialogProps = Omit<DialogProps, 'children' | 'describe'> & {
 
 9갈래 알림의 단일 프리미티브다.
 
-**해부**: `[아이콘][제목?][본문][동작 버튼들?][닫기?]`. **모든 Notice에 아이콘이 있고 tone이 정한다**(DC-16, ADR-0056): `info` → `info` `--fg-muted`, `success` → `circle-check` `--fg-muted`(성공색 없음, D10), `warning` → `triangle-alert` `--warning-ink`, `danger` → `circle-x` `--danger-ink`(경고와 모양이 다르다, `A-PRIM-A2`). 예외는 클립보드 제안 하나(`tone="info"` + `glyph="clipboard-paste"`, `glyph`는 info에만 받는다). 아이콘 색·면 쌍은 두 테마 모두 3:1 이상이다(`design-tokens` `NOTICE_ICON_PAIRS`, foundations §2.4). 제목·본문 글자는 **늘 `--fg`**(제목만 600). 톤 색은 아이콘과 면에만 있다(A3·`A-FEAT-C8` 해소). **세로 정렬**: 줄은 위 정렬(`align-items: flex-start`)이고, 동작 단추가 있는 banner·inline은 아이콘과 글 열을 `(--control-h-sm − --leading-read) / 2`만큼 내려 첫 글줄·아이콘 가운데가 같은 줄 단추 가운데와 같다(한 줄이면 상자 높이 그대로, 여러 줄이면 첫 줄 기준. 검증 v3 visual1b-O1, app.md 구현 중 변경 906).
+**해부**: `[아이콘][제목?][본문][동작 버튼들?][닫기?]`. **모든 Notice에 아이콘이 있고 tone이 정한다**(DC-16, ADR-0056): `info` → `info` `--fg-muted`, `success` → `circle-check` `--fg-muted`(성공색 없음, D10), `warning` → `triangle-alert` `--warning-ink`, `danger` → `circle-x` `--danger-ink`(경고와 모양이 다르다, `A-PRIM-A2`). 예외는 클립보드 제안 하나(`tone="info"` + `glyph="clipboard-paste"`, `glyph`는 info에만 받는다). 아이콘 색·면 쌍은 두 테마 모두 3:1 이상이다(`design-tokens` `NOTICE_ICON_PAIRS`, foundations §2.4). 제목·본문 글자는 **늘 `--fg`**(제목만 600). 톤 색은 아이콘과 면에만 있다(A3·`A-FEAT-C8` 해소). **세로 정렬**: 줄은 위 정렬(`align-items: flex-start`)이고, 동작 줄이 글과 같은 줄에 있는 banner·inline(Notice가 재서 `data-actions-inline`을 단다. 동작 줄이 아래로 감기면 달지 않는다)은 아이콘과 글 열을 `(--control-h-sm − --leading-read) / 2`만큼 내려 첫 글줄·아이콘 가운데가 같은 줄 단추 가운데와 같다(한 줄이면 상자 높이 그대로, 여러 줄이면 첫 줄 기준. 검증 v3 visual1b-O1, app.md 구현 중 변경 906).
 
 **API**
 ```ts

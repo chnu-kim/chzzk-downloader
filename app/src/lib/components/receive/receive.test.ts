@@ -3228,4 +3228,19 @@ describe('f5 받을 때마다 저장 폴더 묻기', () => {
       delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
     }
   });
+
+  it('구간이 있으면 새 폴더 재검사도 일반 검사처럼 영상 길이를 함께 보낸다(Codex 리뷰 medium 5, DC-42 T42.4)', async () => {
+    ask();
+    vi.mocked(api.pickFolder).mockResolvedValue(ASK);
+    const user = await openCard();
+    await openEditor(user);
+    await fillRange(user, rangeStartInput(), '0:10:00');
+    await fillRange(user, rangeEndInput(), '0:20:00');
+    await applyEditor(user);
+    await settle();
+    await user.click(await downloadButton());
+    await waitFor(() => expect(vi.mocked(api.checkOutput).mock.calls.some(([a]) => a.folder === ASK)).toBe(true));
+    const recheck = vi.mocked(api.checkOutput).mock.calls.find(([a]) => a.folder === ASK)?.[0];
+    expect(recheck).toMatchObject({ range: { startMs: 600000, endMs: 1200000 }, durationSecs: resolved().meta.durationSecs });
+  });
 });

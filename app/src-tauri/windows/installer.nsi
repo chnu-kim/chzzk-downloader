@@ -39,7 +39,7 @@ ${StrLoc}
 ; 새 installer-ui.nsh와 함께 다시 컴파일하면 Section이 새 함수(대체 경로 되돌리기 등)를 부르지 않는 설치 파일이 나온다
 ; (v15 하네스: 03:03 생성물 + 05:42 nsh로 만든 시험 설치 파일이 대체 경로에서 되돌리지 않았다). 그 조합을 컴파일 오류로 막는다.
 ; Section·Function이 installer-ui.nsh와 주고받는 계약을 바꾸면 두 파일의 값을 함께 올린다
-!define CUI_TEMPLATE_REV 3
+!define CUI_TEMPLATE_REV 4
 {{#if installer_hooks}}
 ; (installer-ui.nsh) 한국어가 든 UTF-8 파일이라 문자 집합을 준다
 !include /CHARSET=UTF8 "{{installer_hooks}}"
@@ -106,6 +106,10 @@ OutFile "${OUTFILE}"
 !define PLACEHOLDER_INSTALL_DIR "placeholder\${PRODUCTNAME}"
 InstallDir "${PLACEHOLDER_INSTALL_DIR}"
 
+; (installer-ui.nsh) 새 설치의 기본 설치 폴더 이름. 제품명(PRODUCTNAME)은 한글이라 경로에 쓰지 않고 영문으로 둔다
+; (기본 저장 폴더 DEFAULT_FOLDER_NAME과 같은 이름). 이미 설치한 곳은 RestorePreviousInstallLocation이 레지스트리에서 되살린다
+!define INSTALLDIRNAME "VOD Clip Downloader"
+
 VIProductVersion "${VERSIONWITHBUILD}"
 VIAddVersionKey "ProductName" "${PRODUCTNAME}"
 VIAddVersionKey "FileDescription" "${PRODUCTNAME}"
@@ -132,7 +136,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 
 !if "${INSTALLMODE}" == "both"
   !define MULTIUSER_MUI
-  !define MULTIUSER_INSTALLMODE_INSTDIR "${PRODUCTNAME}"
+  !define MULTIUSER_INSTALLMODE_INSTDIR "${INSTALLDIRNAME}"
   !define MULTIUSER_INSTALLMODE_COMMANDLINE
   !if "${ARCH}" == "x64"
     !define MULTIUSER_USE_PROGRAMFILES64
@@ -541,17 +545,17 @@ Function .onInit
     !if "${INSTALLMODE}" == "perMachine"
       ${If} ${RunningX64}
         !if "${ARCH}" == "x64"
-          StrCpy $INSTDIR "$PROGRAMFILES64\${PRODUCTNAME}"
+          StrCpy $INSTDIR "$PROGRAMFILES64\${INSTALLDIRNAME}"
         !else if "${ARCH}" == "arm64"
-          StrCpy $INSTDIR "$PROGRAMFILES64\${PRODUCTNAME}"
+          StrCpy $INSTDIR "$PROGRAMFILES64\${INSTALLDIRNAME}"
         !else
-          StrCpy $INSTDIR "$PROGRAMFILES\${PRODUCTNAME}"
+          StrCpy $INSTDIR "$PROGRAMFILES\${INSTALLDIRNAME}"
         !endif
       ${Else}
-        StrCpy $INSTDIR "$PROGRAMFILES\${PRODUCTNAME}"
+        StrCpy $INSTDIR "$PROGRAMFILES\${INSTALLDIRNAME}"
       ${EndIf}
     !else if "${INSTALLMODE}" == "currentUser"
-      StrCpy $INSTDIR "$LOCALAPPDATA\${PRODUCTNAME}"
+      StrCpy $INSTDIR "$LOCALAPPDATA\${INSTALLDIRNAME}"
     !endif
 
     Call RestorePreviousInstallLocation

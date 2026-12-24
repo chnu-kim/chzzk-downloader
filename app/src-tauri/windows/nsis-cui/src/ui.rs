@@ -4078,7 +4078,8 @@ impl Ui {
         let start = std::env::var("USERPROFILE").unwrap_or_default();
         let main = self.main;
         // 폴더 창은 모달이라 그동안 메시지가 돈다. Ui를 빌린 채로 열지 않는다
-        let product = self.val("product");
+        // 고른 폴더 뒤에 붙이는 이름은 제품명(한글)이 아니라 기본 설치 폴더 이름이다(installer.nsi INSTALLDIRNAME)
+        let product = self.val("dirname");
         PENDING_PICK
             .lock()
             .unwrap()

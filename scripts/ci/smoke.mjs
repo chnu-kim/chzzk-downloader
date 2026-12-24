@@ -388,11 +388,14 @@ function collected(dir) {
   return { release: b.release === true, files: Object.fromEntries(b.artifacts.map((a) => [a.kind, join(dir, a.file)])) };
 }
 
-const productName = (os) => {
-  const base = JSON.parse(readFileSync(join(ROOT, 'app/src-tauri/tauri.conf.json'), 'utf8'));
-  const over = join(ROOT, `app/src-tauri/tauri.${os}.conf.json`);
-  return (existsSync(over) && JSON.parse(readFileSync(over, 'utf8')).productName) || base.productName;
-};
+// NSIS 설치기 템플릿 글 → 기본 설치 폴더 이름(`!define INSTALLDIRNAME "<이름>"`, 정확히 한 줄). 제품명이 아니라 이것이 폴더가 된다
+export function nsisInstallDirName(text) {
+  const m = [...text.matchAll(/^!define INSTALLDIRNAME "([^"]+)"\s*$/gm)];
+  if (m.length !== 1) throw new Error(`installer.nsi의 !define INSTALLDIRNAME 줄이 ${m.length}개다(1개여야 한다)`);
+  return m[0][1];
+}
+
+const installDirName = () => nsisInstallDirName(readFileSync(join(ROOT, 'app/src-tauri/windows/installer.nsi'), 'utf8'));
 
 // 정확히 하나. 아니면 예외(무엇이 있었는지 함께).
 function one(list, what) {
@@ -565,7 +568,7 @@ function installedDir(candidates, what) {
 }
 
 function smokeNsis(setup) {
-  const name = productName('windows');
+  const name = installDirName();
   sh(resolve(setup), ['/S']);
   const local = process.env.LOCALAPPDATA;
   const dir = installedDir([join(local, name), join(local, 'Programs', name)], 'NSIS');

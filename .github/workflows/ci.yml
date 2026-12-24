@@ -533,7 +533,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # 화면이 늘어 20분에 취소되면 artifact가 안 올라가 --accept를 못 한다(PR #337, cicd.md 구현 중 변경 132)
+    timeout-minutes: 45
     permissions:
       contents: read # checkout
     steps:
@@ -573,7 +574,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.worker == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # 화면이 늘어 20분에 취소되면 artifact가 안 올라가 --accept를 못 한다(PR #337, cicd.md 구현 중 변경 132)
+    timeout-minutes: 45
     permissions:
       contents: read # checkout
     steps:

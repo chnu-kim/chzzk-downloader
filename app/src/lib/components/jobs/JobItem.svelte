@@ -144,7 +144,7 @@
     if (!titleTruncated) titleOpen = false;
   });
   /** 다시 줄 세우는 중(DF-X16): 그 단추는 눌린 채 막힌다 */
-  const requeueing = $derived(jobs.requeueing.has(job.id));
+  const requeuing = $derived(jobs.requeuing.has(job.id));
   const REQUEUE: readonly JobAction[] = ['resume', 'finishRecording', 'retry', 'restartFresh', 'overwrite'];
   const cancel = $derived(cancelLabel(job, progress));
   // notOwnContent 제목은 맡은 채널 수로 넓어진다(카드와 같은 규칙, content.md §15.2)
@@ -176,7 +176,7 @@
       label: jobActionLabel(a, platform.os),
       tone: jobActionTone(a),
       separated: MENU_DESTRUCTIVE.includes(a),
-      disabled: REQUEUE.includes(a) && requeueing,
+      disabled: REQUEUE.includes(a) && requeuing,
       onclick: () =>
         a === 'showTitle' ? (titleOpen = !titleOpen) : a === 'showDetail' ? (detailOpen = !detailOpen) : onaction(a),
     })),
@@ -282,7 +282,7 @@
       variant="ghost"
       size="sm"
       tabindex={innerTab}
-      loading={REQUEUE.includes(a) && requeueing}
+      loading={REQUEUE.includes(a) && requeuing}
       data-action={a}
       onclick={() => onaction(a)}
     >

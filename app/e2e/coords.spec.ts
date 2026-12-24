@@ -61,8 +61,8 @@ const hintGeometry = (page: Page) =>
         const cx = (r.left + r.right) / 2;
         const cy = (r.top + r.bottom) / 2;
         const nearest = buttons.reduce((m, x) => (distRect(cx, cy, x.getBoundingClientRect()) < distRect(cx, cy, m.getBoundingClientRect()) ? x : m), own);
-        const ix = Math.max(0, Math.min(r.right, b.right) - Math.max(r.left, b.left));
-        const iy = Math.max(0, Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top));
+        const overlapX = Math.max(0, Math.min(r.right, b.right) - Math.max(r.left, b.left));
+        const overlapY = Math.max(0, Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top));
         const gap = Math.hypot(Math.max(0, r.left - b.right, b.left - r.right), Math.max(0, r.top - b.bottom, b.top - r.bottom));
         return {
           label: own.textContent?.trim() ?? '',
@@ -71,7 +71,7 @@ const hintGeometry = (page: Page) =>
           visible: !h.hidden && cs.visibility === 'visible' && r.width > 0,
           nearestIsOwn: nearest === own,
           nearest: nearest.textContent?.trim() || nearest.getAttribute('aria-label') || '',
-          overlap: ix * iy,
+          overlap: overlapX * overlapY,
           gap,
         };
       }),

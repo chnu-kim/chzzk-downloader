@@ -1810,7 +1810,7 @@ describe('UI 개편 M17: 행 글(DC-56)·녹화 행(DC-19)·두 번 실행 막�
     await vi.waitFor(() => expect(api.resumeJob).toHaveBeenCalledTimes(2));
     pending.shift()!();
     await all;
-    expect(jobs.requeueing.size).toBe(0);
+    expect(jobs.requeuing.size).toBe(0);
   });
 });
 

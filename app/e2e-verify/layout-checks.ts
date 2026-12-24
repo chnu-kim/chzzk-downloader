@@ -2204,10 +2204,10 @@ export function installHelpers2(): void {
       }
       return true;
     };
-    let nd = 0;
+    let nExamined = 0;
     for (const btn of document.querySelectorAll('[aria-expanded][aria-controls]:not([aria-haspopup])')) {
       if (behindModal(btn) || !shown(btn)) continue;
-      nd++;
+      nExamined++;
       const ids = (btn.getAttribute('aria-controls') ?? '').split(/\s+/).filter(Boolean);
       for (const id of ids) {
         const hits = document.querySelectorAll(`[id="${CSS.escape(id)}"]`).length;
@@ -2225,14 +2225,14 @@ export function installHelpers2(): void {
     }
     for (const d of document.querySelectorAll('details:not([open])')) {
       if (behindModal(d) || !shown(d)) continue;
-      nd++;
+      nExamined++;
       const seen = [...d.querySelectorAll('*')].find((e) => !e.closest('summary') && drawn(e, d));
       if (seen) push('disclosure', 'closed-visible', d, `닫힌 details의 영역 자손이 그려짐: ${short(seen)}`, '1.3.1');
     }
     if (forced) {
       for (const d of document.querySelectorAll('details.disclosure')) {
         if (behindModal(d) || !shown(d)) continue;
-        nd++;
+        nExamined++;
         const cs = getComputedStyle(d);
         const ws = [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].map((w) => parseFloat(w));
         const styles = [cs.borderTopStyle, cs.borderRightStyle, cs.borderBottomStyle, cs.borderLeftStyle];
@@ -2258,7 +2258,7 @@ export function installHelpers2(): void {
         if (worst !== null && worst < 11) push('disclosure', 'forced-border', d, `section 패널 글자와 테두리 사이 ${worst.toFixed(1)}px(12 − 1px 이상)`, '1.4.12');
       }
     }
-    out.examined.disclosure = nd;
+    out.examined.disclosure = nExamined;
 
     /** 가장 가까운 스크롤 영역(내용이 넘쳐 스크롤되는 조상). 없으면 null */
     const scroller = (el: Element): Element | null => {
@@ -2559,10 +2559,10 @@ export function installHelpers2(): void {
     const push = (check: 'dialog' | 'format' | 'row' | 'home', kind: string, el: Element, value: string, sc: string) =>
       out.findings.push({ check, kind, sc, selector: sel(el), name: name(el), value });
     const BAD_DESC = 'ul, ol, input, details, a, select, textarea, button';
-    let nd = 0;
+    let nExamined = 0;
     for (const d of document.querySelectorAll('.dialog[aria-modal="true"]')) {
       if (!shown(d)) continue;
-      nd++;
+      nExamined++;
       const role = d.getAttribute('role');
       const h2 = document.getElementById(d.getAttribute('aria-labelledby') ?? '');
       if (role !== 'alertdialog') push('dialog', 'role', d, `role=${role ?? '(없음)'}(확인 대화상자는 alertdialog)`, '4.1.2');
@@ -2624,7 +2624,7 @@ export function installHelpers2(): void {
         }
       }
     }
-    out.examined['dialog-m18'] = nd;
+    out.examined['dialog-m18'] = nExamined;
 
     // 크기 글자 정수부(1000 이상이면 다음 단위, DC-68 (2))
     const SIZE = /(?<![\d.,])(\d{4,})(?:\.\d+)?(?:B|KB|MB|GB)(?![A-Za-z])/;
@@ -2747,13 +2747,13 @@ export function installHelpers2(): void {
       else if (!accountGroup || accountGroup.lastElementChild !== cookies[0]) push('section-shape', cookies[0], `"${want.cookie}" 펼침 행이 "${want.account}" 그룹의 마지막 행이 아니다`);
     }
     out.examined['settings-shape'] = n;
-    let nd = 0;
+    let nExamined = 0;
     for (const e of root.querySelectorAll('details, [aria-expanded][aria-controls]:not([aria-haspopup])')) {
-      nd++;
+      nExamined++;
       const d = expanderDepth(e);
       if (d > 2) push('expander-depth', e, `펼침 중첩 깊이 ${d}(2 이하여야 한다)`);
     }
-    out.examined['expander-depth'] = nd;
+    out.examined['expander-depth'] = nExamined;
   };
 
   // ───────── UI 개편 M19a: 파일 이름 규칙 행의 입력칸 줄(DC-76 76-2)·설정 그룹 두 단 위계(DC-78 ②) ─────────

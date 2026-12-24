@@ -332,9 +332,9 @@ fn reconcile_fills_partial_total_bytes() {
     p.expected_kind = PlaybackKind::Progressive;
     // 서버가 길이를 주지 않은 progressive: 모름
     prog.progressive = Some(ProgressiveState { total_len: None });
-    write_partial(&out("pn.mp4"), Some(prog), 2500);
-    let mut pn = record(2, JobStatus::Failed, out("pn.mp4"));
-    pn.expected_kind = PlaybackKind::Progressive;
+    write_partial(&out("prog-unknown.mp4"), Some(prog), 2500);
+    let mut prog_unknown = record(2, JobStatus::Failed, out("prog-unknown.mp4"));
+    prog_unknown.expected_kind = PlaybackKind::Progressive;
 
     // HLS 전체: 40조각 중 10조각 = 1000바이트 → 4000
     let mut hls = same_sidecar(1000);
@@ -375,7 +375,7 @@ fn reconcile_fills_partial_total_bytes() {
 
     let got = run(vec![
         p,
-        pn,
+        prog_unknown,
         record(4, JobStatus::Failed, out("h.mp4")),
         r,
         record(5, JobStatus::Paused, out("z.mp4")),

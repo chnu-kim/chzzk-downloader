@@ -18,7 +18,7 @@ import { disclosure, linkButton, postButton } from "./ui";
 
 /** 웹 세션이 있는 사람에게만 있는 값 */
 export interface MemberModel {
-  /** 지금(‘3시간 전 연결’ 계산) */
+  /** 지금(‘3시간 전 로그인’ 계산) */
   readonly now: number;
   readonly csrf: string;
   readonly currentSessionId: string;
@@ -46,17 +46,26 @@ export interface MeModel {
   readonly member: MemberModel | null;
 }
 
-/** 기기 카드: 아이콘 · 이름 · 언제 연결했는지 · [끊기]. 지금 이 브라우저는 글자 배지로 알린다 */
-function deviceCard(s: MySessionView, m: MemberModel): SafeHtml {
+/** 끊기 버튼의 접근 이름. 지금 이 브라우저인지와 로그인한 시각을 품는다 */
+function revokeName(s: MySessionView, m: MemberModel): string {
   const name = deviceLabel(s.kind, s.client);
-  const current = s.id === m.currentSessionId;
-  const mine = current ? html` <span class="badge">${COPY.thisBrowser}</span>` : "";
-  const a11y = COPY.revokeA11y(current ? `${name}(${COPY.thisBrowser})` : name, kst(s.createdAt));
-  return html`<li class="item-card"><span class="item-icon">${icon(s.kind === "app" ? "download" : "monitor")}</span><div class="item-text"><h3>${name}${mine}</h3><p class="meta">${COPY.lastSeenLine(ago(s.lastSeenAt, m.now))}</p></div>${postButton(`/me/sessions/${s.id}/revoke`, m.csrf, COPY.revoke, { a11y })}</li>`;
+  return COPY.revokeA11y(s.id === m.currentSessionId ? `${name}(${COPY.thisBrowser})` : name, kst(s.createdAt));
+}
+
+/** 기기 카드: 아이콘 · 이름 · 언제 로그인했는지 · [끊기]. 지금 이 브라우저는 글자 배지로 알린다 */
+function deviceCard(s: MySessionView, i: number, m: MemberModel): SafeHtml {
+  const name = deviceLabel(s.kind, s.client);
+  const mine = s.id === m.currentSessionId ? html` <span class="badge">${COPY.thisBrowser}</span>` : "";
+  // 같은 이름이 둘 이상이면 순번을 붙인다(WCAG 2.4.6: 같은 분에 로그인한 같은 기기)
+  const label = revokeName(s, m);
+  const same = (x: MySessionView): boolean => revokeName(x, m) === label;
+  const a11y = m.devices.filter(same).length > 1 ? COPY.revokeNth(label, m.devices.slice(0, i + 1).filter(same).length) : label;
+  const seen = s.kind === "app" ? ` · ${COPY.lastSeenLine(ago(s.lastSeenAt, m.now))}` : "";
+  return html`<li class="item-card"><span class="item-icon">${icon(s.kind === "app" ? "download" : "monitor")}</span><div class="item-text"><h3>${name}${mine}</h3><p class="meta">${COPY.loggedInLine(ago(s.createdAt, m.now))}${seen}</p></div>${postButton(`/me/sessions/${s.id}/revoke`, m.csrf, COPY.revoke, { a11y })}</li>`;
 }
 
 function devicesSection(m: MemberModel): SafeHtml {
-  const cards = m.devices.length === 0 ? html`<p>${COPY.devicesEmpty}</p>` : html`<ul class="item-cards">${m.devices.map((s) => deviceCard(s, m))}</ul>`;
+  const cards = m.devices.length === 0 ? html`<p>${COPY.devicesEmpty}</p>` : html`<ul class="item-cards">${m.devices.map((s, i) => deviceCard(s, i, m))}</ul>`;
   return html`<section aria-labelledby="devices"><h2 id="devices">${COPY.devicesTitle}</h2>${cards}</section>`;
 }
 

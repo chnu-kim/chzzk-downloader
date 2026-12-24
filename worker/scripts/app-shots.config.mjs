@@ -12,7 +12,7 @@ const executablePath = process.env.APP_SHOTS_CHROMIUM || undefined;
 
 export default {
   testDir: '.',
-  testMatch: 'app-shots.spec.ts',
+  testMatch: ['app-shots.spec.ts', 'app-flow.spec.ts'],
   // 가짜 백엔드 묶음(app/e2e/global-setup.ts)을 앱 E2E와 같은 방식으로 만든다
   globalSetup: fileURLToPath(new URL('../../app/e2e/global-setup.ts', import.meta.url)),
   outputDir: fileURLToPath(new URL('../../target/app-shots/results', import.meta.url)),

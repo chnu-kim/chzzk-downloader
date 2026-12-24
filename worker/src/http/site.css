@@ -728,7 +728,7 @@ td .cell-who {
 .shot-stage > .stage {
   display: flex;
   justify-content: safe center;
-  height: calc(var(--space-96) * 5);
+  height: calc(var(--space-96) * 5 + var(--space-24));
   padding-block-start: var(--space-64);
   overflow: hidden;
   background: var(--accent-soft);
@@ -784,6 +784,10 @@ td .cell-who {
   overflow: hidden;
   border-radius: var(--radius-overlay);
   box-shadow: var(--shadow-menu);
+}
+/* /download 카드 아래 한 줄(첫 실행 경고) */
+.cards-note {
+  margin-top: var(--space-24);
 }
 .tile-wide {
   grid-column: 1 / -1;
@@ -849,7 +853,8 @@ td .cell-who {
 .shot-scroll picture {
   display: block;
 }
-.shot-scroll img {
+.shot-scroll img,
+.shot-scroll video {
   display: block;
   max-width: none;
   height: auto;
@@ -868,12 +873,6 @@ td .cell-who {
   .shot-hint {
     display: block;
     margin-top: var(--space-4);
-  }
-}
-/* 반 폭 그림(계정 메뉴 352, .shot-half)은 틀이 그보다 좁을 때만 스크롤하고 안내도 그때만 보인다 */
-@container (min-width: 352px) {
-  .shot-half .shot-hint {
-    display: none;
   }
 }
 /* 문서 그림: 본문 열(680)보다 넓은 800까지(그림이 1배보다 크게, 5회차). 절(section) 안의 그림도 같다 */
@@ -942,7 +941,7 @@ ol.grid-card {
   margin-inline-start: var(--space-8);
   vertical-align: middle;
 }
-.os-cards + .disclosure {
+.cards-note + .disclosure {
   margin-top: var(--space-48);
 }
 

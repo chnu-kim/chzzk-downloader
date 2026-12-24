@@ -12,7 +12,7 @@ describe("shotPicture", () => {
   it("본문 그림: 다크 source + 라이트 img, 지연 로딩. 휴대폰 판(잘라 낸 판) source가 없다(6회차 phone-figure-crop-*)", () => {
     const t = renderHtml(shotPicture("shot-settings", { alt: "설정 <목록>", lazy: true }));
     expect(t).toBe(
-      `<picture><source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-settings-dark.webp")}" width="704" height="636"><img src="${assetPath("shot-settings-light.webp")}" alt="설정 &lt;목록&gt;" width="704" height="636" loading="lazy"></picture>`,
+      `<picture><source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-settings-dark.webp")}" width="704" height="760"><img src="${assetPath("shot-settings-light.webp")}" alt="설정 &lt;목록&gt;" width="704" height="760" loading="lazy"></picture>`,
     );
     expect(t).not.toContain("max-width: 599px");
   });
@@ -20,8 +20,8 @@ describe("shotPicture", () => {
   it("히어로: 다크 source → 라이트 img, 지연 로딩 없음·먼저 받기(fetchpriority, LCP). 넓은 판(960 창)은 없다(2026-12-17)", () => {
     const t = renderHtml(shotPicture("shot-jobs", { alt: "다운로드 목록", lazy: false }));
     expect(tags(t)).toEqual([
-      `<source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-jobs-dark.webp")}" width="704" height="678">`,
-      `<img src="${assetPath("shot-jobs-light.webp")}" alt="다운로드 목록" width="704" height="678" fetchpriority="high">`,
+      `<source media="(prefers-color-scheme: dark)" srcset="${assetPath("shot-jobs-dark.webp")}" width="704" height="774">`,
+      `<img src="${assetPath("shot-jobs-light.webp")}" alt="다운로드 목록" width="704" height="774" fetchpriority="high">`,
     ]);
     expect(t).not.toContain("loading=");
     expect(t).not.toContain("min-width");
@@ -66,8 +66,8 @@ describe("shotFigure", () => {
 });
 
 describe("SHOT_SIZE", () => {
-  it("문서 그림은 앱 최소 창(720)에서 찍은 704 폭, 계정 메뉴는 머리줄 오른쪽 절반(352), 랜딩 기능 줄 잘라 보기는 680이다(2026-12-17)", () => {
-    const want: Record<string, number> = { "shot-account": 352, "shot-range-card": 680, "shot-jobs-active": 680, "shot-editors": 680 };
+  it("문서 그림은 앱 최소 창(720)에서 찍은 704 폭, 랜딩 기능 줄 잘라 보기는 680이다(2026-12-17)", () => {
+    const want: Record<string, number> = { "shot-range-card": 680, "shot-jobs-active": 680, "shot-editors": 680 };
     for (const [n, { w }] of Object.entries(SHOT_SIZE)) expect(w, n).toBe(want[n] ?? 704);
     expect(Object.keys(SHOT_SIZE)).not.toContain("shot-jobs-wide");
   });

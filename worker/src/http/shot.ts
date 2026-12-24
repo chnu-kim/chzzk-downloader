@@ -15,13 +15,13 @@ export type { FigureShotName, ShotName };
 
 /** 그림 이름 → CSS 크기(scripts/design/worker-gen.mjs SHOTS와 같은 표, assets.test가 맞춘다) */
 export const SHOT_SIZE: Readonly<Record<ShotName, { readonly w: number; readonly h: number }>> = {
-  "shot-jobs": { w: 704, h: 678 },
-  "shot-range": { w: 704, h: 560 },
-  "shot-settings": { w: 704, h: 636 },
+  "shot-jobs": { w: 704, h: 774 },
+  "shot-range": { w: 704, h: 668 },
+  "shot-settings": { w: 704, h: 760 },
   "shot-login": { w: 704, h: 412 },
-  "shot-account": { w: 352, h: 92 },
-  "shot-range-card": { w: 680, h: 222 },
-  "shot-jobs-active": { w: 680, h: 228 },
+  "shot-account": { w: 704, h: 228 },
+  "shot-range-card": { w: 680, h: 264 },
+  "shot-jobs-active": { w: 680, h: 264 },
   "shot-editors": { w: 680, h: 146 },
 };
 
@@ -76,7 +76,16 @@ export function shotFigure(name: FigureShotName, o: { readonly alt: string; read
   const clip = html`<div class="shot-clip">${pic}</div>`;
   const body = o.frame === undefined ? scroll : stage ? html`<div class="stage"><div class="win">${clip}</div></div>` : clip;
   const hint = o.frame === undefined ? html`<span class="shot-hint">${COPY.shotHint}</span>` : "";
-  // 반 폭 그림(704 미만 문서 그림)은 옆으로 밀기 안내 기준이 다르다(site.css .shot-half)
-  const half = o.frame === undefined && SHOT_SIZE[name].w < 704 ? " shot-half" : "";
-  return html`<figure class="shot${o.frame === undefined ? half : ` shot-${o.frame}`}">${body}<figcaption id="${id}">${o.caption}${hint}</figcaption></figure>`;
+  return html`<figure class="shot${o.frame === undefined ? "" : ` shot-${o.frame}`}">${body}<figcaption id="${id}">${o.caption}${hint}</figcaption></figure>`;
+}
+
+/**
+ * 문서의 짧은 영상(소리 없음, ADR-0801). 저절로 재생하지 않는다(WCAG 2.2.2): 브라우저의 재생 단추를 쓴다. 스크립트 0개.
+ * 다크 판은 source media로 고른다. #t=0.001은 iOS Safari가 재생 전에 첫 장면을 그리게 한다. 폭은 그림과 같은 원래 크기다
+ */
+export function clipFigure(o: { readonly alt: string; readonly caption: SafeHtml | string; readonly w: number; readonly h: number }): SafeHtml {
+  const id = "cap-flow";
+  const dark = `${assetPath("flow-dark.mp4")}#t=0.001`;
+  const light = `${assetPath("flow-light.mp4")}#t=0.001`;
+  return html`<figure class="shot"><div class="shot-scroll" tabindex="0" role="region" aria-labelledby="${id}"><video controls muted playsinline preload="metadata" width="${o.w}" height="${o.h}" aria-label="${o.alt}"><source media="${DARK}" src="${dark}" type="video/mp4"><source src="${light}" type="video/mp4"></video></div><figcaption id="${id}">${o.caption}<span class="shot-hint">${COPY.shotHint}</span></figcaption></figure>`;
 }

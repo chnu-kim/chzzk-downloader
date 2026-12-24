@@ -194,7 +194,7 @@ export function renderDownload(config: Config, m: DownloadModel): Response {
     const button = os === null || main === undefined ? "" : html`<div class="hero-actions"><a class="btn btn-primary btn-xl" href="${releaseHref(d.version, main.file)}" rel="${RELEASE_REL}">${COPY.getFor(OS_NAME[os])}</a></div>`;
     top = html`${phone}${button}<p class="meta num">${COPY.latestLine(d.version, dateOf(d.pubDate))}</p>`;
     const order = cardOrder(os);
-    rest = html`<div class="home-features"><div class="frame"><h2 id="os" class="sr-only">${COPY.osCardsTitle}</h2><ul class="os-cards">${order.map((k) => osCard(d, k, os === k))}</ul>${fileCheck(d, order)}</div></div>`;
+    rest = html`<div class="home-features"><div class="frame"><h2 id="os" class="sr-only">${COPY.osCardsTitle}</h2><ul class="os-cards">${order.map((k) => osCard(d, k, os === k))}</ul><p class="meta cards-note">${COPY.warnPreview}</p>${fileCheck(d, order)}</div></div>`;
   } else {
     const state =
       d.kind === "none"

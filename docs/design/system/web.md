@@ -125,7 +125,7 @@ Worker가 그리는 페이지는 한 골격(`htmlPage`, worker.md §4 공통·�
 
 ## 4. CSP 안의 구현
 
-CSP는 그대로다(worker.md, `A-WORKER` §6.1): `default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self' <치지직 인가 출처>; frame-ancestors 'none'; base-uri 'none'`. 예외는 로그인 확인 페이지 하나로, `form-action`에 `http://127.0.0.1:*`이 더 붙는다([계속] POST → 치지직 → 콜백 → 루프백 303 사슬에도 `form-action`이 적용되는 브라우저가 있다, `worker.md` 구현 중 변경 88 (가), `pages.ts` `htmlHeaders({ loopbackFormAction })`). 이 시스템은 그 예외를 넓히지 않는다. JS는 계속 없다(D52).
+CSP는 그대로다(worker.md, `A-WORKER` §6.1): `default-src 'none'; style-src 'self'; img-src 'self'; media-src 'self'; form-action 'self' <치지직 인가 출처>; frame-ancestors 'none'; base-uri 'none'`. 예외는 로그인 확인 페이지 하나로, `form-action`에 `http://127.0.0.1:*`이 더 붙는다([계속] POST → 치지직 → 콜백 → 루프백 303 사슬에도 `form-action`이 적용되는 브라우저가 있다, `worker.md` 구현 중 변경 88 (가), `pages.ts` `htmlHeaders({ loopbackFormAction })`). 이 시스템은 그 예외를 넓히지 않는다. JS는 계속 없다(D52).
 
 | 규칙 | 값 | 근거 | 강제 |
 |---|---|---|---|

@@ -14,7 +14,7 @@ const fileOf = (name: AssetName) => assetPath(name).slice("/assets/".length);
 const hex16 = async (b: Uint8Array) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", b))].map((x) => x.toString(16).padStart(2, "0")).join("").slice(0, 16);
 const SHOT_NAMES = Object.keys(SHOT_SIZE) as ShotName[];
 const SHOT_FILES = SHOT_NAMES.flatMap((n) => [`${n}-light.webp`, `${n}-dark.webp`] as const);
-const NAMES: readonly AssetName[] = ["site.css", "icon.svg", "favicon.ico", "apple-touch-icon.png", "og.png", ...SHOT_FILES];
+const NAMES: readonly AssetName[] = ["site.css", "icon.svg", "favicon.ico", "apple-touch-icon.png", "og.png", ...SHOT_FILES, "flow-light.mp4", "flow-dark.mp4"];
 type BinaryName = Exclude<AssetName, "site.css">;
 
 describe("SITE_CSS", () => {
@@ -91,7 +91,7 @@ describe("asset (GET /assets/:file)", () => {
   it.each(NAMES)("%s: 200, 올바른 Content-Type, 불변 캐시", (name) => {
     const res = asset(req(assetPath(name)), ctxFor(fileOf(name)));
     expect(res.status).toBe(200);
-    const want = name === "site.css" ? "text/css; charset=utf-8" : name === "icon.svg" ? "image/svg+xml" : name === "favicon.ico" ? "image/x-icon" : name.endsWith(".webp") ? "image/webp" : "image/png";
+    const want = name === "site.css" ? "text/css; charset=utf-8" : name === "icon.svg" ? "image/svg+xml" : name === "favicon.ico" ? "image/x-icon" : name.endsWith(".webp") ? "image/webp" : name.endsWith(".mp4") ? "video/mp4" : "image/png";
     expect(res.headers.get("Content-Type")).toBe(want);
     expect(res.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
   });
@@ -115,6 +115,22 @@ describe("asset (GET /assets/:file)", () => {
   it.each(["site.css", "site.0000000000000000.css", "other.css", "icon.svg"])("표 밖 이름 %j는 404 JSON", async (file) => {
     const res = asset(req(`/assets/${file}`), ctxFor(file));
     expect([res.status, await res.json()]).toEqual([404, { code: "not_found" }]);
+  });
+});
+
+describe("영상 부분 요청(Safari 재생 조건)", () => {
+  const get = (range: string) => asset(new Request(`https://worker.test${assetPath("flow-light.mp4")}`, { headers: { Range: range } }), ctxFor(fileOf("flow-light.mp4")));
+  const size = atob(ASSETS["flow-light.mp4"].b64).length;
+
+  it("bytes=0-1은 206과 두 바이트", async () => {
+    const res = get("bytes=0-1");
+    expect([res.status, res.headers.get("Content-Range"), (await res.arrayBuffer()).byteLength]).toEqual([206, `bytes 0-1/${String(size)}`, 2]);
+  });
+
+  it("크기를 넘는 범위는 416, 모르는 모양은 200 전체", () => {
+    const over = get(`bytes=${String(size)}-`);
+    expect([over.status, over.headers.get("Content-Range")]).toEqual([416, `bytes */${String(size)}`]);
+    expect(get("items=0-1").status).toBe(200);
   });
 });
 

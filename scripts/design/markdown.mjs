@@ -359,8 +359,8 @@ export function parseMarkdown(src, where, opts = {}) {
       continue;
     }
     if (l.startsWith('![')) {
-      const m = /^!\[([^\]]*)\]\(([a-z0-9-]+\.(?:png|webp))(?: "([^"]+)")?\)$/.exec(l);
-      if (!m) fail(no, '그림 줄 모양: ![대체 글](이름.png 또는 이름-light.webp "캡션"), 캡션은 없어도 된다');
+      const m = /^!\[([^\]]*)\]\(([a-z0-9-]+\.(?:png|webp|mp4))(?: "([^"]+)")?\)$/.exec(l);
+      if (!m) fail(no, '그림 줄 모양: ![대체 글](이름.png 또는 이름-light.webp, 이름-light.mp4 "캡션"), 캡션은 없어도 된다');
       if (lines[i + 1] !== undefined && lines[i + 1] !== '') fail(no + 1, '그림은 한 줄짜리 문단이다');
       const [, alt, name, cap] = m;
       if (alt === '') fail(no, `대체 글이 비었다(장식 그림만 ${DECORATIVE_ALT})`);

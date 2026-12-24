@@ -300,6 +300,8 @@ export const COPY = {
   // /me의 관리자 전용 줄(ADR-0043): h2는 adminLink, 링크는 관리 화면
   adminScreen: "관리 화면",
   downloadsTitle: "설치 파일",
+  // /download 카드 아래: 첫 실행 경고를 미리 알린다(앱 문제가 아니라는 뜻까지)
+  warnPreview: "처음 열 때 운영체제가 경고 창을 띄울 수 있습니다. 앱에 문제가 있다는 뜻은 아닙니다.",
   getFor: (os: string): string => `${os}용 받기`,
   filesCaption: (v: string): string => `설치 파일(버전 ${v})`,
   // /download(ADR-0045): h1 아래 버전 줄, OS 카드 배지, 운영체제별 표·파일 확인·설치 방법 절
@@ -323,15 +325,19 @@ export const COPY = {
   // 웹 로그인은 브라우저 정보를 받지 않아(처리방침 제1조) 기기 이름이 모두 ‘웹 브라우저’다: 판단할 수 있는 근거(시각)로 말한다
   // 끊으면 생기는 일(spec-ia §7.3). 끊은 기록의 보관 일수는 REVOKED_KEEP_MS에서 계산한다
   // 카드의 접속 시각 한 줄과 끊기 버튼의 접근 이름(보이는 글자로 시작하고, 같은 기기가 여럿이면 로그인한 시각으로 가른다)
-  lastSeenLine: (when: string): string => `${when} 연결`,
+  // 웹은 로그인할 때만, 앱은 로그인 정보를 새로 받을 때만 기록한다: 지금 연결 중이라는 뜻으로 읽히지 않게 적는다
+  loggedInLine: (when: string): string => `${when} 로그인`,
+  lastSeenLine: (when: string): string => `마지막 확인 ${when}`,
   revokeA11y: (device: string, at: string): string => `끊기: ‘${device}’ · ${at} 로그인`,
+  // 같은 분에 로그인한 같은 기기는 순서로 가른다
+  revokeNth: (label: string, n: number): string => `${label} · ${n}번째`,
   ago: {
     now: "방금",
     minutes: (n: number): string => `${n}분 전`,
     hours: (n: number): string => `${n}시간 전`,
     days: (n: number): string => `${n}일 전`,
   },
-  meLead: "로그인한 기기와 맡은 채널을 보고 관리합니다.",
+  meLead: "내 기기와 맡은 채널을 보고 관리합니다.",
   loginTwice: "앱은 앱에서 따로 로그인합니다.",
   devicesEmpty: "로그인한 기기가 없습니다.",
   colDevice: "기기",
@@ -340,7 +346,6 @@ export const COPY = {
   webDevice: "웹 브라우저",
   // 같은 이름 버튼이 여럿이라 보조 기술에는 행 이름을 붙여 읽힌다(화면에서는 숨김)
   // 보이는 글자(끊기)로 시작하고 기기 이름과 로그인한 시각을 붙인다(같은 기기 이름이 여럿이어도 구별된다)
-  // 행마다 다른 로그인 번호를 품는다: 같은 분에 연 같은 브라우저도 이름이 갈린다(me-revoke-duplicate-names, 4회차). 기호는 가운뎃점 하나만
   colCreated: "로그인한 시각",
   colLastSeen: "마지막 확인",
   kindApp: "앱",

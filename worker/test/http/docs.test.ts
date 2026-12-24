@@ -249,10 +249,10 @@ describe("문서 본문의 사실은 코드 상수와 같다", () => {
 
 describe("문서의 앱 화면 그림(spec-design §8.1, ADR-0040)", () => {
   it("/docs/range·download는 구간 카드, /docs/settings는 설정 그림, /docs/jobs는 다운로드 목록, /docs/editors는 편집자 목록, /docs/account는 계정 메뉴: 스크롤 틀 + 다크 source + 라이트 img, 비지 않은 alt, 캡션에 촬영 OS(5·6회차 docs-missing-figures)", async () => {
-    for (const [slug, shot, w, h, example] of [["editors", "shot-editors", 680, 146, "채널"], ["range", "shot-range", 704, 560, "채널과 영상"], ["download", "shot-range", 704, 560, "채널과 영상"], ["settings", "shot-settings", 704, 636, "채널과 영상"], ["jobs", "shot-jobs", 704, 678, "채널과 영상"], ["account", "shot-account", 352, 92, "채널"]] as const) {
+    for (const [slug, shot, w, h, example] of [["editors", "shot-editors", 680, 146, "채널"], ["range", "shot-range", 704, 668, "채널과 영상"], ["download", "shot-range", 704, 668, "채널과 영상"], ["settings", "shot-settings", 704, 760, "채널과 영상"], ["jobs", "shot-jobs", 704, 774, "채널과 영상"], ["account", "shot-account", 704, 228, "채널"]] as const) {
       const t = mainOf(await (await new Browser().get(`/docs/${slug}`)).text());
-      expect(count(t, /<figure class="shot(?: shot-half)?">/g)).toBe(1);
-      const fig = /<figure class="shot(?: shot-half)?">[\s\S]*?<\/figure>/.exec(t)?.[0] ?? "";
+      expect(count(t, /<figure class="shot">/g)).toBe(1);
+      const fig = /<figure class="shot">[\s\S]*?<\/figure>/.exec(t)?.[0] ?? "";
       expect(fig).toMatch(new RegExp(`<source media="\\(prefers-color-scheme: dark\\)" srcset="/assets/${shot}-dark\\.[0-9a-f]+\\.webp" width="${w}" height="${h}">`));
       expect(fig).toMatch(new RegExp(`<img src="/assets/${shot}-light\\.[0-9a-f]+\\.webp" alt="[^"]+" width="${w}" height="${h}" loading="lazy">`));
       expect(fig).toContain(`<div class="shot-scroll" tabindex="0" role="region" aria-labelledby="cap-${shot}">`);
@@ -263,9 +263,11 @@ describe("문서의 앱 화면 그림(spec-design §8.1, ADR-0040)", () => {
   });
 
 
-  it("/docs/start는 단계 셋마다 그림 하나(로그인 → 화질 → 받기)", async () => {
+  it("/docs/start는 단계 셋마다 그림이나 영상 하나(로그인 → 화질 → 받기). 영상은 저절로 재생하지 않는다", async () => {
     const t = mainOf(await (await new Browser().get("/docs/start")).text());
-    expect([...t.matchAll(/ id="cap-(shot-[a-z-]+)"/g)].map((m) => m[1])).toEqual(["shot-login", "shot-range", "shot-jobs"]);
+    expect([...t.matchAll(/ id="cap-([a-z-]+)"/g)].map((m) => m[1])).toEqual(["shot-login", "flow", "shot-jobs"]);
+    expect(t).toMatch(/<video controls muted playsinline preload="metadata" width="704" height="668" aria-label="[^"]+"><source media="\(prefers-color-scheme: dark\)" src="\/assets\/flow-dark\.[0-9a-f]+\.mp4#t=0\.001"/);
+    expect(t).not.toContain("autoplay");
     expect(count(t, /\(Windows 화면\)/g)).toBe(3);
   });
 

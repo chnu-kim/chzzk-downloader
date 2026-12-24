@@ -36,14 +36,14 @@ export const WORKER_ICONS = ['info', 'monitor', 'circle-check', 'circle-x', 'tri
  * worker/src/http/shot.ts SHOT_SIZE와 같은 표다(assets.test가 맞춘다)
  */
 export const SHOTS = {
-  'shot-jobs': [704, 678],
-  'shot-range': [704, 560],
-  'shot-settings': [704, 636],
+  'shot-jobs': [704, 774],
+  'shot-range': [704, 668],
+  'shot-settings': [704, 760],
   'shot-login': [704, 412],
-  'shot-account': [352, 92],
+  'shot-account': [704, 228],
   // 랜딩 기능 줄 부분 잘라 보기(2026-12-17)
-  'shot-range-card': [680, 222],
-  'shot-jobs-active': [680, 228],
+  'shot-range-card': [680, 264],
+  'shot-jobs-active': [680, 264],
   'shot-editors': [680, 146],
 };
 /** 파일 픽셀 = CSS × 2.5(사이트 개편 5회차: 히어로 1120·그림 800 폭을 DPR 2 화면에서 늘리지 않는다). CSS 크기는 모두 짝수다 */
@@ -56,6 +56,11 @@ export const SHOT_SCHEMES = ['light', 'dark'];
 export const SHOT_BUDGET = 1000 * 1024;
 // 2026-12-17: 히어로 넓은 판 둘을 빼고 랜딩 기능 줄 잘라 보기 넷을 더해 14
 export const SHOT_MAX_FILES = 16;
+/** 문서의 짧은 영상(소리 없음, ADR-0801): 이름 → CSS 크기. 라이트·다크 두 벌, worker/scripts/app-flow.spec.ts가 찍는다 */
+export const CLIPS = { flow: [704, 668] };
+/** 영상 합계 예산(바이트) */
+export const CLIP_BUDGET = 500 * 1024;
+const clipFiles = () => Object.keys(CLIPS).flatMap((n) => SHOT_SCHEMES.map((s) => `${n}-${s}.mp4`));
 const shotFiles = () => Object.keys(SHOTS).flatMap((n) => SHOT_SCHEMES.map((s) => `${n}-${s}.webp`));
 
 /** 체크인 에셋. 순서가 생성물의 키 순서다 */
@@ -65,6 +70,7 @@ export const ASSET_FILES = [
   { name: 'apple-touch-icon.png', type: 'image/png' },
   { name: 'og.png', type: 'image/png' },
   ...shotFiles().map((name) => ({ name, type: 'image/webp' })),
+  ...clipFiles().map((name) => ({ name, type: 'video/mp4' })),
 ];
 
 export const PATHS = {
@@ -217,6 +223,13 @@ export function assetSizeErrors(bytesOf) {
     else if (s.width !== cw * SHOT_SCALE || s.height !== ch * SHOT_SCALE) errs.push(`${PATHS.assetsDir}/${name}: 크기 ${s.width}×${s.height} ≠ ${cw * SHOT_SCALE}×${ch * SHOT_SCALE}(CSS ${cw}×${ch}의 ${SHOT_SCALE}배)`);
   }
   if (total > SHOT_BUDGET) errs.push(`그림 합계 ${total}바이트 > 예산 ${SHOT_BUDGET}바이트(1000 KiB, ADR-0040)`);
+  let clips = 0;
+  for (const name of clipFiles()) {
+    const b = bytesOf(name);
+    clips += b.length;
+    if (b.toString('latin1', 4, 8) !== 'ftyp') errs.push(`${PATHS.assetsDir}/${name}: MP4가 아니다`);
+  }
+  if (clips > CLIP_BUDGET) errs.push(`영상 합계 ${clips}바이트 > 예산 ${CLIP_BUDGET}바이트(500 KiB, ADR-0801)`);
   const layers = icoLayers(bytesOf('favicon.ico'));
   if (layers === null) errs.push(`${PATHS.assetsDir}/favicon.ico: ICO가 아니다`);
   else {
@@ -352,6 +365,9 @@ export function figureSizes(root) {
   }
   for (const [n, [w, h]] of Object.entries(SHOTS)) {
     if (SHOT_SCHEMES.every((s) => existsSync(join(root, PATHS.assetsDir, `${n}-${s}.webp`)))) out.set(`${n}-light.webp`, { w, h });
+  }
+  for (const [n, [w, h]] of Object.entries(CLIPS)) {
+    if (SHOT_SCHEMES.every((s) => existsSync(join(root, PATHS.assetsDir, `${n}-${s}.mp4`)))) out.set(`${n}-light.mp4`, { w, h });
   }
   return out;
 }

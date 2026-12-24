@@ -3,7 +3,7 @@
 수정: 2026-12-25
 관련: download, range
 
-앱과 같은 로그인과 설정을 씁니다. 앱을 닫은 뒤 쓰세요.
+앱과 같은 로그인과 설정을 씁니다. 앱을 닫은 뒤 쓰세요. 생방송은 앱에서 녹화하세요.
 
 ```
 chzzk-app info https://chzzk.naver.com/video/1234567
@@ -29,7 +29,7 @@ chzzk-app download https://chzzk.naver.com/video/1234567 --quality 720p
 | `download 주소` | 영상을 받습니다. 주소를 여럿 주면 차례로 받습니다. |
 | `info 주소` | 제목과 화질 목록을 보여 줍니다. |
 | `status` | 로그인 상태와 앱 버전을 보여 줍니다. |
-| `login` | 브라우저를 열어 로그인합니다. |
+| `login` | 이 컴퓨터의 브라우저를 열어 로그인합니다. |
 | `help` | 사용법을 보여 줍니다. |
 
 ## 옵션 {#options}

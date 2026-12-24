@@ -99,11 +99,31 @@ describe("내 계정 화면(2026-12-25 재설계)", () => {
     expect(mainOf(t)).toContain(`<span class="badge">${COPY.meAccess.allowed}</span>`);
   });
 
+  it("같은 분에 로그인한 같은 기기도 끊기 버튼 이름이 서로 다르다(WCAG 2.4.6)", async () => {
+    const app = { kind: "app", client: "app/0.2.0 macos" } as const;
+    const t = await render(authed({ devices: [dev("s1"), dev("s2", app), dev("s3", app), dev("s4")] }));
+    const names = [...t.matchAll(/action="\/me\/sessions\/[^"]+"[\s\S]*?aria-label="([^"]*)"/g)].map((m) => m[1]);
+    expect(new Set(names).size).toBe(4);
+    expect(names[2]).toContain("2번째");
+    expect(names[0]).not.toContain("번째");
+  });
+
+  it("웹 로그인은 로그인한 때만 적는다(쓸 때마다 기록하지 않아 ‘연결’이라 말할 수 없다)", async () => {
+    const t = await render(authed({ devices: [dev("s1")] }));
+    expect(t).toContain(`<p class="meta">${COPY.loggedInLine("3시간 전")}</p>`);
+  });
+
+  it.each([false, true])("로그인(관리자 %s): noindex·OG 없음", async (isAdmin) => {
+    const res = renderMe(CONFIG, authed({}, { isAdmin }));
+    expect(res.headers.get("X-Robots-Tag")).toBe("noindex");
+    expect(await res.text()).not.toContain("og:");
+  });
+
   it("기기 카드: 지금 브라우저만 배지, 상대 시각, 끊기 버튼의 접근 이름은 로그인한 때가 다르면 서로 다르다", async () => {
     const t = await render(authed({ devices: [dev("s1"), dev("s2", { kind: "app", client: "app/0.2.0 macos" }), dev("s3", { kind: "app", client: "app/0.2.0 macos", createdAt: Date.UTC(2029, 11, 30) })] }));
     expect(count(t, /<li class="item-card">/g)).toBe(3);
     expect(t.split(`<span class="badge">${COPY.thisBrowser}</span>`)).toHaveLength(2);
-    expect(t).toContain(`<h3>${COPY.appDevice("0.2.0", "macOS")}</h3><p class="meta">${COPY.lastSeenLine("3시간 전")}</p>`);
+    expect(t).toContain(`<h3>${COPY.appDevice("0.2.0", "macOS")}</h3><p class="meta">${COPY.loggedInLine("3시간 전")} · ${COPY.lastSeenLine("3시간 전")}</p>`);
     const names = [...t.matchAll(/action="\/me\/sessions\/[^"]+"[\s\S]*?aria-label="([^"]*)"/g)].map((m) => m[1]);
     expect(names).toHaveLength(3);
     expect(new Set(names).size).toBe(3);

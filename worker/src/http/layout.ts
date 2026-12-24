@@ -61,7 +61,7 @@ export function htmlHeaders(config: Config, o: { loopbackFormAction?: boolean } 
   h.set("Content-Type", "text/html; charset=utf-8");
   h.set(
     "Content-Security-Policy",
-    `default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self' ${new URL(config.authorizeUrl).origin}${o.loopbackFormAction ? ` http://${LOOPBACK_HOST}:*` : ""}; frame-ancestors 'none'; base-uri 'none'`,
+    `default-src 'none'; style-src 'self'; img-src 'self'; media-src 'self'; form-action 'self' ${new URL(config.authorizeUrl).origin}${o.loopbackFormAction ? ` http://${LOOPBACK_HOST}:*` : ""}; frame-ancestors 'none'; base-uri 'none'`,
   );
   // no-referrer가 아니다: 정책이 no-referrer인 문서가 보내는 POST에는 Origin: null이 실려 [계속] 검사에 막힌다
   h.set("Referrer-Policy", "same-origin");

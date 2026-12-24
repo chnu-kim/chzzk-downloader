@@ -2,6 +2,7 @@
 // 표 = 스타일시트(site-css.generated.ts) + 체크인된 바이너리 에셋(assets.generated.ts의 base64). 주소에 내용 해시가 들어가 불변 캐시다.
 // 디코드(atob)는 그 에셋이 처음 요청될 때 한 번이고 isolate 안에 남긴다: 그림을 내지 않는 요청(앱 API·/update)의 콜드 스타트에
 // 그림 열두 장의 디코드를 싣지 않는다(asset-eager-decode-cold-start). 주소(해시)는 디코드 없이 정해진다. 표 밖 이름은 404 JSON(no-store)이다.
+import { contentRange, parseRange, resolveRange, unsatisfiedRange } from "../core/range";
 import type { Ctx } from "../routes";
 import { ASSETS } from "./assets.generated";
 import { errorJson } from "./respond";
@@ -13,7 +14,10 @@ export type FigureShotName = "shot-jobs" | "shot-range" | "shot-settings" | "sho
 export type ShotName = FigureShotName;
 export type ShotFile = `${ShotName}-${"light" | "dark"}.webp`;
 
-export type AssetName = "site.css" | "icon.svg" | "favicon.ico" | "apple-touch-icon.png" | "og.png" | ShotFile;
+/** 문서의 짧은 영상(소리 없음, ADR-0801) */
+export type ClipFile = `flow-${"light" | "dark"}.mp4`;
+
+export type AssetName = "site.css" | "icon.svg" | "favicon.ico" | "apple-touch-icon.png" | "og.png" | ShotFile | ClipFile;
 
 interface Entry {
   readonly type: string;
@@ -79,6 +83,8 @@ const TABLE: Readonly<Record<AssetName, Entry>> = {
   "shot-jobs-active-dark.webp": bin("shot-jobs-active-dark.webp"),
   "shot-editors-light.webp": bin("shot-editors-light.webp"),
   "shot-editors-dark.webp": bin("shot-editors-dark.webp"),
+  "flow-light.mp4": bin("flow-light.mp4"),
+  "flow-dark.mp4": bin("flow-dark.mp4"),
 };
 
 /** 에셋의 공개 경로 `/assets/<줄기>.<해시>.<확장자>` */
@@ -91,10 +97,22 @@ function serve(e: Entry, cacheControl: string): Response {
   return new Response(e.body().slice(), { status: 200, headers: { "Content-Type": e.type, "Cache-Control": cacheControl } });
 }
 
+/** 영상: Safari는 부분 요청(Range)에 206으로 답하지 않는 서버의 영상을 재생하지 않는다 */
+function serveClip(req: Request, e: Entry): Response {
+  const body = e.body();
+  const headers: Record<string, string> = { "Content-Type": e.type, "Cache-Control": IMMUTABLE, "Accept-Ranges": "bytes" };
+  const spec = parseRange(req.headers.get("Range"));
+  if (spec === null) return new Response(body.slice(), { status: 200, headers });
+  const r = resolveRange(spec, body.length);
+  if (r === "unsatisfiable") return new Response(null, { status: 416, headers: { ...headers, "Content-Range": unsatisfiedRange(body.length) } });
+  return new Response(body.slice(r.offset, r.offset + r.length), { status: 206, headers: { ...headers, "Content-Range": contentRange(r, body.length) } });
+}
+
 /** GET /assets/:file. 해시가 맞는 표의 이름만 200이다 */
-export function asset(_req: Request, ctx: Ctx): Response {
+export function asset(req: Request, ctx: Ctx): Response {
   const e = Object.values(TABLE).find((x) => x.file === ctx.params.file);
-  return e === undefined ? errorJson(404, "not_found") : serve(e, IMMUTABLE);
+  if (e === undefined) return errorJson(404, "not_found");
+  return e.type === "video/mp4" ? serveClip(req, e) : serve(e, IMMUTABLE);
 }
 
 /** GET /favicon.ico: 아이콘 에셋의 별칭(주소에 해시가 없다) */

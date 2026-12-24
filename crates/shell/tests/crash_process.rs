@@ -62,7 +62,8 @@ fn child_exit_table() {
         );
         let got = next_run(t.path()).map(|e| match e {
             CrashExit::Panic { location, .. } => {
-                // 위치는 이 시험 파일(작업 공간 상대)
+                // 위치는 이 시험 파일(작업 공간 상대). 이중 패닉은 Linux·macOS에서 런타임 panic_in_cleanup
+                // (library/core/src/panicking.rs)이 훅을 한 번 더 부르지만 앞 기록을 덮지 않는다(crash::write_panic_note)
                 assert_eq!(
                     location.as_deref().map(|l| l.split(':').next().unwrap()),
                     Some("crates/shell/tests/crash_process.rs"),

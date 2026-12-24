@@ -444,6 +444,8 @@ impl CrashRun {
 struct Armed {
     dir: PathBuf,
     run_id: String,
+    /// 이 실행에서 패닉 기록을 이미 썼는지([`write_panic_note`]의 런타임 후속 패닉 규칙)
+    noted: bool,
 }
 
 static ARMED: Mutex<Option<Armed>> = Mutex::new(None);
@@ -455,6 +457,7 @@ pub fn arm_panic_note(data_dir: &Path, run_id: &str) {
     *g = Some(Armed {
         dir: data_dir.to_path_buf(),
         run_id: run_id.to_owned(),
+        noted: false,
     });
 }
 
@@ -477,20 +480,37 @@ pub fn panic_hook_installed() -> bool {
 }
 
 /// 훅 안: 패닉 기록 한 번 시도. 잠금을 기다리지 않고(같은 스레드가 쥐고 있을 수 있다) 모든 실패를 무시한다.
+///
+/// 이미 이 실행의 기록을 썼으면 표준 라이브러리 위치(`library/…`)의 패닉으로 덮지 않는다. 그런 패닉은 앞 패닉의
+/// 후속이다: 풀기 중 소멸자가 다시 패닉하면 unwind 대상(Linux·macOS)에서는 런타임이
+/// `core::panicking::panic_in_cleanup`("panic in a destructor during cleanup", 위치
+/// `library/core/src/panicking.rs`)으로 한 번 더 훅을 부르고 abort한다(Windows MSVC는 그 훅 없이 바로 끝난다).
+/// 덮으면 기록이 원인(사용자 코드) 대신 런타임 내부를 가리킨다. `unwrap`·색인 같은 표준 라이브러리 패닉은
+/// `#[track_caller]`라 위치가 호출한 코드여서 이 규칙에 걸리지 않는다
 fn write_panic_note(info: &PanicHookInfo<'_>) {
-    let Ok(g) = ARMED.try_lock() else {
+    let Ok(mut g) = ARMED.try_lock() else {
         return;
     };
-    let Some(armed) = g.as_ref() else {
+    let Some(armed) = g.as_mut() else {
         return;
     };
+    let location = panic_location(info);
+    if armed.noted
+        && location
+            .as_deref()
+            .is_some_and(|l| l.starts_with("library/"))
+    {
+        return;
+    }
     let note = PanicNote {
         run_id: armed.run_id.clone(),
-        location: panic_location(info),
+        location,
         at: now_secs(),
     };
-    if let Ok(bytes) = serde_json::to_vec(&note) {
-        let _ = chzzk_core::fsutil::atomic_write(&armed.dir.join(PANIC_NOTE_FILE), &bytes);
+    if let Ok(bytes) = serde_json::to_vec(&note)
+        && chzzk_core::fsutil::atomic_write(&armed.dir.join(PANIC_NOTE_FILE), &bytes).is_ok()
+    {
+        armed.noted = true;
     }
 }
 

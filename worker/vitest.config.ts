@@ -28,6 +28,10 @@ function parseDevVars(text: string): Record<string, string> {
 }
 
 export default defineConfig({
+  // 모든 파일을 worker/tsconfig.json 하나로 변환한다. 지정하지 않으면 vite:oxc가 파일마다 가까운 tsconfig를 찾아,
+  // test/unit/licenses-parity.test.ts가 import하는 app/src/lib/licenses.ts에서 app/tsconfig.json의 extends
+  // (@tsconfig/svelte)를 풀려다 app/node_modules가 없는 CI worker 작업에서 TSCONFIG_ERROR로 멈춘다
+  tsconfig: "./tsconfig.json",
   plugins: [
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc", environment: "example" },

@@ -596,7 +596,7 @@ export function scanBuffer(buf, deny) {
 function git(args, opts = {}) {
   const r = spawnSync('git', args, { maxBuffer: 1 << 30, ...opts });
   if (r.status !== 0) {
-    process.stderr.write(`git ${args.join(' ')} 실패: ${r.stderr?.toString() ?? r.error}\n`);
+    process.stderr.write(`git ${args.join(' ')} 실패: ${[r.stderr?.toString().trim(), r.error?.message].filter(Boolean).join(' / ')}\n`);
     process.exit(2);
   }
   return r.stdout;

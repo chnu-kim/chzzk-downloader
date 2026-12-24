@@ -467,10 +467,21 @@ export function statusParts(job: JobDto, p: ProgressDto | null | undefined, ctx:
 
 /** 작업 행 1줄 화질 칸(patterns.md §3.2): 구간 작업은 `1080p · 0:10:00~0:20:00`(조각 구분은 deck 함수가 잇는다, content.md §6.5) */
 export function qualityText(job: Pick<JobDto, 'qualityLabel' | 'range' | 'audioOnly'>): string {
+  return statusLine(qualityParts(job));
+}
+
+/**
+ * 메타 줄의 화질 조각들: [화질] 또는 [화질, 구간]. 행은 조각마다 줄바꿈 없는 덩어리로 그리고 조각 사이에서만 줄을 바꾼다
+ * (한 덩어리로 두면 "1080p · 0:10:00~0:20:00"이 320 폭 큰 글자에서 열보다 넓어 가로 스크롤이 생겼다, Linux 글꼴 CI 실측)
+ */
+export function qualityParts(job: Pick<JobDto, 'qualityLabel' | 'range' | 'audioOnly'>): string[] {
   // 오디오만 작업은 저장된 라벨(옛 앱이 만든 것일 수 있다)이 아니라 deck 문구를 보인다
   const label = job.audioOnly ? t('quality.audioOnly') : job.qualityLabel;
-  return job.range ? statusLine([label, rangeChip(job.range)]) : label;
+  return job.range ? [label, rangeChip(job.range)] : [label];
 }
+
+/** 조각 사이 구분 기호(statusLine과 같은 가운뎃점). 앞 조각 끝에 붙여 줄 머리로 내려가지 않게 한다 */
+export const PART_SEP = ' ·';
 
 /** 상태 줄 조각을 ` · `로 잇는다 */
 export function statusLine(parts: readonly string[]): string {

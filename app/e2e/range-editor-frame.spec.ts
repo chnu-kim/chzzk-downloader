@@ -589,6 +589,8 @@ for (const mode of ['light', 'dark', 'forced'] as const) {
           shape: svg.innerHTML,
           pressed: b.getAttribute('aria-pressed'),
           icon: c.ratio(getComputedStyle(svg).color, face),
+          // 진단용: Linux 강제 색에서만 대비 1이 나왔다(Windows 재현 안 됨). 실패 메시지에 계산값을 남긴다
+          colors: { icon: getComputedStyle(svg).color, fill: getComputedStyle(svg).fill, face: s.backgroundColor, faceResolved: String(face) },
           border: bw > 0 && s.borderTopStyle !== 'none' && c.parse(s.borderTopColor).a > 0 ? c.ratio(s.borderTopColor, outside) : null,
         };
       }, CONTRAST_SRC);
@@ -600,8 +602,8 @@ for (const mode of ['light', 'dark', 'forced'] as const) {
     expect(off.pressed).toBe('false');
     expect(on.pressed).toBe('true');
     expect(on.shape).not.toBe(off.shape);
-    expect(off.icon, 'off icon').toBeGreaterThanOrEqual(3);
-    expect(on.icon, 'on icon').toBeGreaterThanOrEqual(3);
+    expect(off.icon, `off icon ${JSON.stringify(off.colors)}`).toBeGreaterThanOrEqual(3);
+    expect(on.icon, `on icon ${JSON.stringify(on.colors)}`).toBeGreaterThanOrEqual(3);
     if (on.border != null) expect(on.border, 'on border').toBeGreaterThanOrEqual(3);
   });
 }

@@ -55,7 +55,7 @@ test('구간을 골라 받으면 이름에 구간이 한 번 붙고 작업 행�
   expect(reqs[0].fileName).toBe(`${r.suggestedFileName} (0.10.00~0.20.00)`);
   expect((reqs[0].fileName as string).split('(0.10.00~')).toHaveLength(2);
   const item = app.page.getByRole('article', { name: jobRowName(r.meta.title) });
-  await expect(item.locator('.job-quality')).toHaveText(`1080p · ${rangeChip({ startMs: 600000, endMs: 1200000 })}`);
+  await expect(item.locator('.job-meta')).toContainText(`1080p · ${rangeChip({ startMs: 600000, endMs: 1200000 })}`);
 });
 
 test('손대지 않고 받으면 구간이 없다(구간 줄은 "전체")', async ({ app }) => {
@@ -198,7 +198,7 @@ test('길이를 모르면 끝 칸을 비워 끝까지 받는다', async ({ app }
   const reqs = await enqReqs(app);
   expect(reqs[0].range).toEqual({ startMs: 600000, endMs: null });
   const item = app.page.getByRole('article', { name: jobRowName(r.meta.title) });
-  await expect(item.locator('.job-quality')).toHaveText(`1080p · ${rangeChip({ startMs: 600000, endMs: null })}`);
+  await expect(item.locator('.job-meta')).toContainText(`1080p · ${rangeChip({ startMs: 600000, endMs: null })}`);
 });
 
 test('생방송 카드에는 구간 줄이 없다', async ({ app }) => {

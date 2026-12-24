@@ -18,7 +18,8 @@
     actionGroups,
     isWaitingNetwork,
     jobSpeech,
-    qualityText,
+    qualityParts,
+    PART_SEP,
     statusLine,
     statusParts,
     statusWord,
@@ -205,6 +206,7 @@
     if (isImeKey(e)) return;
     onkeydown(e);
   }
+  const qualities = $derived(qualityParts(job));
 </script>
 
 {#snippet statusText(text: string)}
@@ -240,7 +242,8 @@
   <!-- 메타 줄: 종류 배지 → 화질(· 구간 또는 오디오만). 모든 상태에서 같은 자리, 좁으면 줄을 바꾼다(말줄임 없음) -->
   <p class="job-meta">
     <Badge kind={tone} />
-    <span class="job-quality num">{qualityText(job)}</span>
+    <!-- 화질·구간은 줄바꿈 없는 덩어리 둘(조각 사이에서만 감긴다). 구분 기호는 앞 덩어리 끝에 붙는다 -->
+    {#each qualities as part, i (i)}{#if i > 0}{' '}{/if}<span class="job-quality num">{part}{#if i < qualities.length - 1}{PART_SEP}{/if}</span>{/each}
   </p>
 
   {#if bar}

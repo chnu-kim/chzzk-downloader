@@ -396,8 +396,10 @@ describe('작업 행 1줄 화질 칸(구간)', () => {
     render(JobList);
     const a = screen.getByRole('article', { name: jobRowName('구간 영상') });
     const b = screen.getByRole('article', { name: jobRowName('전체 영상') });
-    expect(a.querySelector('.job-quality')).toHaveTextContent(qualityText(withRange));
-    expect(a.querySelector('.job-quality')!.textContent).toContain('0:10:00~0:20:00');
+    // 화질과 구간은 줄바꿈 없는 덩어리 둘이고 메타 줄 글은 qualityText와 같다(조각 사이에서만 줄을 바꾼다)
+    expect(a.querySelectorAll('.job-quality')).toHaveLength(2);
+    expect(a.querySelector('.job-meta')).toHaveTextContent(qualityText(withRange));
+    expect(a.querySelectorAll('.job-quality')[1].textContent).toBe('0:10:00~0:20:00');
     expect(b.querySelector('.job-quality')!.textContent).toBe(plain.qualityLabel);
   });
 });
@@ -1758,7 +1760,9 @@ describe('UI 개편 M17: 행 글(DC-56)·녹화 행(DC-19)·두 번 실행 막�
     const meta = head.nextElementSibling!;
     expect(meta).toHaveClass('job-meta');
     expect(meta.children[0]).toHaveClass('badge');
-    expect(meta.children[1]).toHaveTextContent(qualityText(j));
+    // 배지 다음은 화질·구간 덩어리들이고(조각 사이에서만 감긴다) 이어 읽으면 qualityText다
+    expect([...meta.children].slice(1).every((c) => c.classList.contains('job-quality'))).toBe(true);
+    expect(meta).toHaveTextContent(qualityText(j));
     // 상태 줄(오류 제목)은 말줄임 클래스 없이 줄을 바꾼다(R56-1)
     expect(row.querySelector('.job-status')).not.toHaveClass('ellipsis');
   });

@@ -29,24 +29,26 @@
   }
 
   let { items, onreopen, onremove, onemptied, busy = false, busyReason }: Props = $props();
+  const shown = $derived(items.slice(0, RECENT_MAX));
   let listEl: HTMLElement | undefined = $state();
 
   /**
-   * [×]로 지운 뒤 포커스가 body로 떨어지지 않게 한다: 다음 행의 [×], 없으면 앞 행의 [×], 행이 모두 없어지면 onemptied
-   * (patterns.md §4 "지운 뒤 포커스는 이웃으로")
+   * [×]로 지운 뒤 포커스가 body로 떨어지지 않게 한다. 갱신이 끝난 뒤(tick) 남은 행에서 같은 자리(없으면 마지막)의 [×]로,
+   * 행이 모두 없어지면 onemptied(주소 칸). 그 사이 포커스가 이미 다른 곳으로 갔으면 건드리지 않는다
    */
   async function remove(i: number, url: string, title: string) {
     if (busy || !onremove) return;
     const hadFocus = listEl?.contains(document.activeElement) ?? false;
-    const next = shown[i + 1]?.url ?? shown[i - 1]?.url ?? null;
     onremove(url, title);
     if (!hadFocus) return;
     await tick();
-    const target = next ? listEl?.querySelector<HTMLElement>(`[data-remove="${CSS.escape(next)}"]`) : null;
+    const active = document.activeElement;
+    if (active && active !== document.body && document.contains(active)) return;
+    const rest = listEl?.isConnected ? [...listEl.querySelectorAll<HTMLElement>('[data-remove]')] : [];
+    const target = rest[Math.min(i, rest.length - 1)];
     if (target) target.focus();
     else onemptied?.();
   }
-  const shown = $derived(items.slice(0, RECENT_MAX));
 </script>
 
 {#if shown.length > 0}

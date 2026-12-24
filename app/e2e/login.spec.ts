@@ -180,6 +180,9 @@ test('아주 크게 320: 감긴 웹 링크의 바깥 아이콘은 마지막 낱�
   await app.open({ auth: auth({ state: 'signedOut' }) });
   await page.evaluate(() => (document.documentElement.dataset.textScale = 'x-large'));
   const link = page.getByRole('link', { name: t('auth.privacy') });
+  // 감김을 글꼴과 무관하게 만든다: Linux 글꼴(DejaVu)은 글자 폭이 좁아 320 아주 크게에서도 라벨이 한 줄이라 볼 대상이 없었다
+  // (CI 라벨 높이 34.9). 이 시험이 보는 것은 "감겼을 때 아이콘이 마지막 낱말에 붙는가"다
+  await link.evaluate((el) => ((el.parentElement as HTMLElement).style.inlineSize = '8em'));
   await link.scrollIntoViewIfNeeded();
   await page.evaluate(() => document.fonts.ready);
   const geo = await link.evaluate((el) => {
@@ -266,6 +269,15 @@ for (const kind of ['pending', 'checking'] as const)
         const last = chars[chars.length - 1].rect;
         const el = document.querySelector('.login .head svg.spinner') as SVGElement;
         const sp = el.getBoundingClientRect();
+        // 마지막 글자의 잉크 가운데. 글자 상자(줄 상자) 가운데는 주 글꼴의 위·아래 높이로 정해져 글꼴마다 다르다
+        // (Linux DejaVu에서 2px 어긋나 보였지만 잉크로는 1.13px 이하). 바탕선 = 글자 상자 위 + 같은 글꼴의 fontBoundingBoxAscent
+        const ctx = document.createElement('canvas').getContext('2d')!;
+        // font 단축 속성은 비어 있을 수 있다(그러면 캔버스 기본 10px로 잰다): 낱개 속성으로 조립한다
+        const hs = getComputedStyle(h);
+        ctx.font = `${hs.fontStyle} ${hs.fontWeight} ${hs.fontSize} ${hs.fontFamily}`;
+        const m = ctx.measureText(chars[chars.length - 1].ch);
+        const baseline = last.top + m.fontBoundingBoxAscent;
+        const inkMid = baseline - (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
         const panel = document.querySelector('.login .panel')!.getBoundingClientRect();
         // 회전 표시의 높이만 0으로 한 제목 높이(폭은 그대로라 줄 감김이 같다): 회전 표시가 줄 높이를 키우지 않아야 한다
         const withSp = h.getBoundingClientRect().height;
@@ -278,6 +290,7 @@ for (const kind of ['pending', 'checking'] as const)
           midBreaks,
           lines,
           last: { top: last.top, bottom: last.bottom, right: last.right },
+          inkMid,
           sp: { top: sp.top, bottom: sp.bottom, left: sp.left, right: sp.right },
           panel: { left: panel.left, right: panel.right },
         };
@@ -290,8 +303,10 @@ for (const kind of ['pending', 'checking'] as const)
       expect(geo.sp.bottom).toBeGreaterThan(geo.last.top);
       expect(geo.sp.left).toBeGreaterThanOrEqual(geo.last.right - 1);
       expect(geo.sp.left - geo.last.right).toBeLessThan(16);
-      // 세로 가운데가 그 글자 상자 가운데와 맞는다(줄 안 원자 인라인이 바탕선에 붙어 내려앉지 않게)
-      expect(Math.abs((geo.sp.top + geo.sp.bottom) / 2 - (geo.last.top + geo.last.bottom) / 2)).toBeLessThan(1.5);
+      // 세로 가운데가 그 글자의 잉크 가운데와 맞는다(줄 안 원자 인라인이 바탕선에 붙어 내려앉지 않게)
+      // 허용 2px: 바탕선을 캔버스 글꼴 치수로 추정하므로 한글이 대체 글꼴로 그려지면 1px 안팎 오차가 난다
+      // (Windows 아주 크게 확인 중 1.6px, 캡처로는 "중"과 가운데가 맞다). 바탕선에 내려앉으면 글자 높이 절반(≥ 8px)이 어긋난다
+      expect(Math.abs((geo.sp.top + geo.sp.bottom) / 2 - geo.inkMid)).toBeLessThan(2);
       expect(Math.abs(geo.withSp - geo.withoutSp)).toBeLessThan(0.5);
       // 대기 아주 크게 320은 실제로 감기는 조건이다(감기지 않으면 시험이 아무것도 보지 않는다)
       if (kind === 'pending' && scale === 'x-large') expect(geo.lines).toBeGreaterThan(1);

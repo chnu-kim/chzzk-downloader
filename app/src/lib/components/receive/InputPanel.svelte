@@ -16,10 +16,7 @@
   import { platform } from '../../stores/platform.svelte';
   import { resolver } from '../../stores/resolve.svelte';
   import { settings } from '../../stores/settings.svelte';
-  import { removedManyText } from '../../stores/jobs.svelte';
-  import { toasts } from '../../stores/toast.svelte';
-  import { clipGraphemes } from '../../format/display';
-  import { NOTIFY_TITLE_MAX_GRAPHEMES } from '../../timing';
+  import { recentRemoval } from '../../stores/recentRemoval.svelte';
   import { ui } from '../../stores/ui.svelte';
   import { useDelayedLoading } from '../../useDelayedLoading.svelte';
   import ClipboardSuggestion from './ClipboardSuggestion.svelte';
@@ -44,31 +41,8 @@
     void (resolver.state.kind === 'error' ? resolver.state.gen : null);
     untrack(() => reportCopied.reset());
   });
-  /**
-   * 최근 영상 [×](app.md 구현 중 변경 963): 작업 목록 [목록에서 지우기]와 같은 지연 삭제(patterns.md §4, DC-61).
-   * 바로 숨기고 [되돌리기] 토스트를 올린다. 토스트가 되돌리기 말고 다른 까닭으로 닫히면 셸에서 지운다.
-   * 셸 저장은 한 줄로 순서대로 보낸다: 응답이 늦게 온 앞 지우기가 뒤 지우기의 결과를 덮어 항목이 되살아나지 않게
-   */
-  const hiddenRecent = new SvelteSet<string>();
-  let recentRemoval: Promise<unknown> = Promise.resolve();
-  function removeRecent(url: string, title: string) {
-    hiddenRecent.add(url);
-    toasts.push(t('toast.removed', { title: clipGraphemes(title, NOTIFY_TITLE_MAX_GRAPHEMES) }), 'success', {
-      undo: true,
-      merge: { key: 'recent.remove', count: 1, message: removedManyText },
-      action: { label: t('action.undo'), run: () => hiddenRecent.delete(url) },
-      onclose: (reason) => {
-        if (reason === 'action') return;
-        recentRemoval = recentRemoval.then(async () => {
-          await settings.patch({ removeRecent: url }, 'outside');
-          // 성공이면 목록에서 이미 빠졌고, 실패면(B2 배너) 다시 보인다
-          hiddenRecent.delete(url);
-        });
-        return recentRemoval;
-      },
-    });
-  }
-  const recentItems = $derived((settings.dto?.recentVods ?? []).filter((v) => !hiddenRecent.has(v.url)));
+  // 최근 영상 [×]로 지우기를 기다리는 항목은 숨긴다(stores/recentRemoval, app.md 구현 중 변경 963)
+  const recentItems = $derived((settings.dto?.recentVods ?? []).filter((v) => !recentRemoval.hidden.has(v.url)));
 
   /** 닫았거나 이미 불러온 주소는 다시 제안하지 않는다 */
   const dismissed = new SvelteSet<string>();
@@ -76,7 +50,12 @@
   // 어느 길(붙여넣기·Enter·드롭·최근 VOD·제안)로든 불러온 주소는 다시 제안하지 않는다(patterns.md §7 "같은 값은 한 번만")
   $effect(() => {
     const s = resolver.state;
-    if (s.kind === 'loading') untrack(() => dismissed.add(s.url));
+    if (s.kind === 'loading')
+      untrack(() => {
+        dismissed.add(s.url);
+        // 지우기를 기다리던 최근 영상을 다시 불러왔으면 지우기를 거둔다(다시 쓰려는 항목을 지우지 않게)
+        recentRemoval.cancel(s.url);
+      });
   });
 
   // 입력줄에 글이 생겨 숨긴 제안은 버린다(비우면 다음 창 포커스 때 다시 묻는다)
@@ -314,7 +293,7 @@
       busy={loading}
       busyReason={URL_STATUS_ID}
       onreopen={(url) => void resolver.load(url)}
-      onremove={removeRecent}
+      onremove={(url, title) => recentRemoval.remove(url, title)}
       onemptied={() => ui.urlTarget?.focus()}
     />
   {/if}

@@ -21,3 +21,28 @@ export function toastSpeech(item: Pick<ToastItem, 'message' | 'action' | 'undo'>
   }
   return noticeSpeech(item.message, item.action?.label);
 }
+
+/**
+ * 진행 라이브 글의 문턱 낭독(UI 개편 DC-57, ADR-0069). 라이브 글은 문턱(25% 또는 100MB 단위)을 처음 넘을 때만 바뀌고,
+ * 그 순간의 글은 화면 글 그대로다(내린 숫자를 읽지 않는다). 처음 본 값도 화면 글이다. 문턱 키가 달라지면(내려가거나
+ * 총량을 알게 되어 단위가 바뀌면) 그때의 화면 글로 바꾼다.
+ */
+export class ThresholdText {
+  #key: string | null = null;
+  #text: string | null = null;
+
+  /** `key` = 지금 값이 지난 문턱(단위 포함, 예: `p2`·`b3`), `shown` = 지금 화면 글. 읽힐 글을 돌려준다 */
+  next(key: string, shown: string): string {
+    if (this.#text == null || key !== this.#key) {
+      this.#key = key;
+      this.#text = shown;
+    }
+    return this.#text;
+  }
+
+  /** 진행이 끝나면 비운다(다음 진행은 처음 값부터 읽는다) */
+  reset(): void {
+    this.#key = null;
+    this.#text = null;
+  }
+}

@@ -5,27 +5,41 @@
   // 준비되면 `play()`를 한 번 시도), 접거나 카드가 사라지면 `watch_close`를 부른다.
   // `src`는 Rust가 만든 `watch:` 주소뿐이고 서명 주소·토큰은 프런트에 오지 않는다. 상태는 closed·idle·opening·ready·failed 다섯.
   // HLS 종류가 오면(드물다) hls.js light를 동적으로 불러(PV9) MSE로 붙인다. 못 쓰면 네이티브 m3u8, 그것도 없으면 실패(PV16).
-  import { onDestroy } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import * as api from '../../api';
-  import type { ResolvedDto } from '../../bindings';
-  import { errorCopy } from '../../copy/errors';
+  import type { AppError, ResolvedDto } from '../../bindings';
+  import { errorCopy, errorTone } from '../../copy/errors';
   import { t } from '../../copy/ko';
   import { ui } from '../../stores/ui.svelte';
   import Button from '../ui/Button.svelte';
   import Disclosure from '../ui/Disclosure.svelte';
   import Notice from '../ui/Notice.svelte';
+  import { noticeHelp } from '../../help';
+  import { gateActions } from './gateActions';
   import { WatchSession } from './watchSession.svelte';
 
   interface Props {
     view: ResolvedDto;
+    /** 게이트 거부(notOwnContent·ownershipUnknown): 카드가 소유권 상태를 갱신하고 이 섹션은 사라진다(DC-39) */
+    ondenied?: (code: AppError['code']) => void;
   }
 
-  let { view }: Props = $props();
+  let { view, ondenied }: Props = $props();
 
   /** 이 섹션의 뿌리와 [영상 보기] 단추(포커스 판단용) */
   let rootEl: HTMLDivElement | null = $state(null);
   let startEl: HTMLButtonElement | null = $state(null);
   let videoEl: HTMLVideoElement | null = $state(null);
+  /**
+   * 영상 데이터가 오기 전(`aria-busy`). WebView2는 소스 없이 그려진 video(hls.js는 그린 뒤 붙인다)를 '재생할 수 없음'·비활성으로
+   * 접근성 트리에 내보내고 networkState가 바뀌어도 다시 계산하지 않았다(VM 실기 vm-1: UIA 이름 '미디어를 재생할 수 없습니다.').
+   * 데이터가 오면 aria 속성이 바뀌어 그 노드를 다시 계산하게 한다
+   */
+  let mediaBusy = $state(true);
+  $effect(() => {
+    // 새로 그려지는 영상은 늘 데이터를 기다리는 데서 시작한다(닫았다 다시 열기)
+    if (session.phase !== 'ready') mediaBusy = true;
+  });
 
   /** 포커스가 [영상 보기] 단추나 body에 있는가(그 사이 다른 곳으로 옮겨 간 사용자를 끌어내지 않는다, PS6) */
   function focusIsFree(): boolean {
@@ -66,11 +80,42 @@
     },
   });
 
+  /** 상자 높이의 창 높이 비율(DC-37 ②) */
+  const WATCH_VH_RATIO = 0.3;
+  let innerHeight = $state(typeof window === 'undefined' ? 0 : window.innerHeight);
+  /** ⌊창 높이 × 0.3⌋. 상한 --watch-max-h·열 폭과의 min은 CSS가 한다 */
+  const boxH = $derived(Math.floor(innerHeight * WATCH_VH_RATIO));
+
   const gateCopy = $derived(session.gateError ? errorCopy(session.gateError, { place: 'resolve' }) : null);
+  // 소유권 거부는 이 자리에 알림을 그리지 않고 카드로 넘긴다(소유권 알림 하나, 미리보기 섹션 0 — DC-39)
+  $effect(() => {
+    const code = session.gateError?.code;
+    if (code === 'notOwnContent' || code === 'ownershipUnknown') ondenied?.(code);
+  });
+
+  /**
+   * 사용자가 펼친 뒤(DC-37 ③): 상자 아랫변이 바닥 줄 윗변(고정이 풀렸으면 창 아랫변) 위에 오도록 가까운 쪽으로 스크롤한다.
+   * 이미 보이면 움직이지 않는다
+   */
+  async function revealBox() {
+    await tick();
+    const box = rootEl?.querySelector<HTMLElement>('.stage, .player');
+    const main = rootEl?.closest<HTMLElement>('.main');
+    if (!box || !main) return;
+    const footer = rootEl?.closest('.card')?.querySelector<HTMLElement>('.card-footer');
+    const limit =
+      footer && getComputedStyle(footer).position === 'sticky'
+        ? footer.getBoundingClientRect().top
+        : main.getBoundingClientRect().bottom;
+    const over = box.getBoundingClientRect().bottom - limit;
+    if (over > 0) main.scrollTop += Math.ceil(over);
+  }
 
   function onchange(next: boolean) {
-    if (next) session.expand();
-    else session.collapse();
+    if (next) {
+      session.expand();
+      void revealBox();
+    } else session.collapse();
   }
 
   function openInChzzk() {
@@ -80,18 +125,20 @@
   onDestroy(() => session.destroy());
 </script>
 
+<svelte:window bind:innerHeight />
+
 <div class="watch" bind:this={rootEl}>
   <Disclosure variant="inline" title={t('watch.toggle')} bind:open={ui.previewOpen} {onchange}>
     {#if session.phase === 'idle' || session.phase === 'opening'}
       <!-- 표지 자리: 이미지 없는 장식 상자(PS5). 재생기와 같은 16:9라 눌러도 배치가 밀리지 않는다 -->
-      <div class="stage">
+      <div class="stage" style:--p="{boxH}px">
         <Button icon="play" loading={session.phase === 'opening'} bind:el={startEl} aria-label={t('watch.start.a11y', { title: view.meta.title })} onclick={() => void session.start()}>
           {t('watch.start.label')}
         </Button>
       </div>
     {:else if session.phase === 'failed'}
       {#if gateCopy}
-        <Notice variant="inline" tone="danger" title={gateCopy.title}>
+        <Notice variant="inline" tone={errorTone(session.gateError?.code ?? 'internal')} title={gateCopy.title} actions={gateActions(gateCopy, () => void session.start())} help={noticeHelp(gateCopy.helpId)}>
           {#if gateCopy.body}<p class="line">{gateCopy.body}</p>{/if}
         </Notice>
       {:else}
@@ -108,9 +155,11 @@
       {/if}
     {/if}
     {#if session.phase === 'ready'}
+      <!-- 이름은 영상 노드 하나에만 둔다: 같은 이름의 묶음으로 감싸면 UIA에 같은 이름 그룹이 두 겹으로 나가 화면 읽기가 두 번 읽는다(VM 재확인, app.md 구현 중 변경 913) -->
       <!-- svelte-ignore a11y_media_has_caption -->
       <video
         class="player"
+        style:--p="{boxH}px"
         controls
         tabindex="0"
         preload="metadata"
@@ -118,6 +167,9 @@
         bind:this={videoEl}
         src={session.src || undefined}
         aria-label={t('watch.player.a11y', { title: view.meta.title })}
+        aria-busy={mediaBusy ? 'true' : undefined}
+        onloadeddata={() => (mediaBusy = false)}
+        onemptied={() => (mediaBusy = true)}
         onerror={() => session.videoFailed()}
       ></video>
     {/if}
@@ -128,14 +180,19 @@
   .watch {
     margin-top: var(--space-12);
   }
+  /* 16:9 상자(DC-37 ②): 높이 = min(--watch-max-h, ⌊창 높이 × 0.3⌋, 열 안쪽 폭 × 9/16). ⌊창 높이 × 0.3⌋은 스크립트가 --p로 준다(DL2: vh 리터럴 금지).
+     폭에서 정하고 aspect-ratio가 높이를 낸다.
+     시작 쪽(왼쪽) 정렬, 표지와 재생기는 같은 상자(누른 뒤 배치 불변). 영상은 상자 안 contain */
   .stage,
   .player {
     display: block;
-    width: 100%;
+    box-sizing: border-box;
+    width: min(100%, calc(min(var(--watch-max-h), var(--p)) * 16 / 9));
     aspect-ratio: 16 / 9;
-    max-height: var(--watch-max-h);
     border-radius: var(--radius-control);
     background: var(--surface-2);
+    /* 영상 면은 테마와 관계없이 어둡다: 네이티브 조작 단추·불러오는 중 고리를 어두운 바탕용(흰색)으로 그린다. 라이트에서 검정 고리가 묻혔다(검증 v4 visual2-1, app.md 구현 중 변경 914) */
+    color-scheme: dark;
   }
   .stage {
     display: flex;
@@ -152,6 +209,10 @@
     .stage,
     .player {
       border: 1px solid CanvasText;
+    }
+    .player {
+      /* 강제 색에서는 페이지 색 체계 그대로(MV1 실기 판정 범위를 바꾸지 않는다) */
+      color-scheme: inherit;
     }
   }
 </style>

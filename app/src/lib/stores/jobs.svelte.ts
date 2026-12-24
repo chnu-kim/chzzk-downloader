@@ -2,12 +2,12 @@
 // 상태 판단은 Rust가 하고 여기서는 받은 레코드를 갈아 끼운 뒤(`applyEvent`), 버튼을 command로 잇는다.
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import * as api from '../api';
-import type { AppError, JobDto, JobEvent, JobId } from '../bindings';
+import type { AppError, CompletionBatchDto, JobDto, JobEvent, JobId } from '../bindings';
 import { actionLabel, errorCopy } from '../copy/errors';
 import { t } from '../copy/ko';
-import { formatFileSize, sizeBaseOf } from '../format/bytes';
+import { sizeBaseOf } from '../format/bytes';
 import { formatCount } from '../format/duration';
-import { lastInputWasKeyboard } from '../inputModality';
+import { clipGraphemes } from '../format/display';
 import {
   groupJobs,
   isClearable,
@@ -17,6 +17,7 @@ import {
   outputFileName,
   needsStopConfirm,
   receivedBytes,
+  receivedSizeText,
   removeRoute,
   resumableInterrupted,
   shouldNoticeRecovery,
@@ -27,7 +28,9 @@ import {
   type JobAction,
 } from '../jobs';
 import { copyReport } from '../report';
-import { HIGHLIGHT_MS, RECOVERY_NOTICE_MS } from '../timing';
+import { scheduleReleased } from '../schedule';
+import { CopiedLabel, announceCopied } from '../copyFeedback.svelte';
+import { HIGHLIGHT_MS, NOTIFY_TITLE_MAX_GRAPHEMES, RECOVERY_NOTICE_MS } from '../timing';
 import { announcer } from './announce.svelte';
 import { auth } from './auth.svelte';
 import { applyEvent, emptyJobs, fromSnapshot, type JobsState } from './jobs.apply';
@@ -40,11 +43,19 @@ import { ui } from './ui.svelte';
 // 새로 추가된 항목 강조 시간의 원천은 timing.ts다(patterns.md §1.2)
 export { HIGHLIGHT_MS };
 
+/** 토스트 대상 이름 자리의 자소 상한(DC-62) */
+const TOAST_TITLE_GRAPHEMES = NOTIFY_TITLE_MAX_GRAPHEMES;
+
+/** 여러 항목을 목록에서 지운 토스트(C-54-1·2: 개수 + 목록에서만 + 파일은 남음, 합친 되돌리기도 같은 글) */
+export const removedManyText = (n: number) => t('toast.removedMany', { n: formatCount(n) });
+
 /** D8: 녹화 마치기 전 확인. 받은 만큼 저장하고 끝내며 되돌릴 수 없다(지우는 것은 없다) */
 export interface StopConfirm {
   id: JobId;
   title: string;
   bytes: number;
+  /** 본문의 받은 양: 연 순간 행과 같은 글자(DC-68 (1), 스냅숏) */
+  size: string;
 }
 
 export interface CancelConfirm {
@@ -55,6 +66,8 @@ export interface CancelConfirm {
   running: boolean;
   /** 생방송이면 본문이 "녹화한 부분이 지워진다"로 달라진다(ADR-0025) */
   live: boolean;
+  /** 본문의 받은 양: 연 순간 행과 같은 글자(DC-68 (1), 스냅숏) */
+  size: string;
 }
 
 /** D7: 건너뜀 행의 [덮어쓰고 받기…]가 묻고 있는 작업과 덮어쓸 파일 이름 */
@@ -88,6 +101,12 @@ export class JobsStore {
   finishedOpen = $state(false);
   /** B1을 이번 실행 동안 닫았는가 */
   bannerDismissed = $state(false);
+  /** 셸이 자동 이어받기 시도 끝을 알렸다(`auto-resume-settled`). 시작 때 `AppInfo.autoResumeSettling`이 참이면 이것이 올 때까지 B1을 그리지 않는다 */
+  autoResumeSettled = $state(false);
+  /** 자동 이어받기 시도 중(DC-33 ⑥): 시도 동안 B1을 그리면 셸이 곧 이어받을 작업을 세어 깜빡인다 */
+  get autoResumeSettling(): boolean {
+    return !this.autoResumeSettled && settings.info?.autoResumeSettling === true;
+  }
   /** 연결 대기(`waitingNetwork`)에 들어온 것을 처음 본 시각(ms). 상태 줄의 `{elapsed}`와 회복 판단의 기준(patterns.md §3.2) */
   waitingSince = new SvelteMap<JobId, number>();
   /** 연결 대기에서 막 풀려 회복 줄(`job.recovered.body`)을 `RECOVERY_NOTICE_MS` 동안 보이는 작업 */
@@ -104,23 +123,43 @@ export class JobsStore {
   #spokenStep = new Map<JobId, number>();
   /** [목록에서 보기]·추가 뒤 그 항목으로 포커스를 옮겨 달라는 요청. `n`은 같은 id를 다시 부를 때 바뀐다 */
   focusRequest: { id: JobId; n: number } | null = $state(null);
+  /**
+   * [문제 보고용 정보 복사]의 라벨 상태(DC-16 T16.2): 실패 행의 주 단추일 때 그 단추가 '복사했어요'로 바뀐다. 메뉴 항목에서 누르면
+   * 메뉴가 닫혀 라벨을 바꿀 단추가 없으니 낭독만 남는다(같은 flash가 낭독한다). 마지막으로 복사한 작업 하나만 기억한다
+   */
+  reportCopied = new CopiedLabel();
+  reportCopiedId: JobId | null = $state(null);
+  /**
+   * 다시 줄 세우는 중인 작업(이어받기·다시 시도·처음부터 다시 받기·덮어쓰기 호출이 끝나기 전, [모두 이어받기]가 돌고 있는 동안 포함).
+   * 그동안 같은 행의 그 단추는 눌린 채 막히고(`aria-busy`·`aria-disabled`, DC-13) 다시 눌러도 셸을 부르지 않는다(DF-X16)
+   */
+  requeuing = new SvelteSet<JobId>();
 
-  groups = $derived(groupJobs([...this.state.jobs.values()].filter((j) => !this.hidden.has(j.id))));
+  groups = $derived(groupJobs([...this.state.jobs.values()].filter((j) => !this.hidden.has(j.id)), this.queueOrder));
   /** 화면에 그려진 순서(숨긴 항목과 접힌 완료 항목은 없다). 키보드 이동·포커스 복귀의 기준 */
   order = $derived(visibleOrder(this.groups, this.finishedOpen));
-  interruptedCount = $derived([...this.state.jobs.values()].filter((j) => j.status === 'interrupted').length);
+  /**
+   * 로그인 화면 안내(`banner.resumeNeedsLogin` "로그인하면 이어서 다운로드할 수 있는 영상이 {n}개")의 수. B1(`resumableIds`)과 같이
+   * 생방송을 뺀다: 끊긴 녹화는 이어서 다운로드하지 않는다(DC-26 ④, M20 리뷰 D3). 채널 대조는 로그인 전이라 할 수 없다
+   */
+  interruptedCount = $derived([...this.state.jobs.values()].filter((j) => j.status === 'interrupted' && j.playbackKind !== 'live').length);
   /** B1이 이어받을 수 있는 중단 작업 id(다른 채널·채널 모르는 작업은 뺀다, A5) */
   resumableIds = $derived(resumableInterrupted(this.state.jobs.values(), auth.status));
   resumableCount = $derived(this.resumableIds.length);
-  /** 받는 중(멈추는 중 포함)·대기 중 작업 수. 로그인 화면의 안내에 쓴다(잠긴 동안에도 대기 작업은 차례로 시작된다, worker.md §11.5) */
+  /**
+   * 받는 중(멈추는 중 포함)·대기 중 작업 수. 로그인 화면의 안내와 D4 로그아웃 확인 본문에 쓴다(잠긴 동안에도 대기 작업은 차례로
+   * 시작된다, worker.md §11.5). 예약 대기(`scheduledAt`)는 뺀다: 예약이 풀려 시작할 때 판정을 다시 하므로(f7 DC-F7.14) 로그인하지
+   * 않은 동안에는 시작하지 못한다(검증 v3 ux-2, 개정 30 ②)
+   */
   activeCount = $derived(
-    [...this.state.jobs.values()].filter((j) => j.status === 'running' || j.status === 'pausing' || j.status === 'queued')
-      .length,
+    [...this.state.jobs.values()].filter(
+      (j) => j.status === 'running' || j.status === 'pausing' || (j.status === 'queued' && j.scheduledAt == null),
+    ).length,
   );
   /** "완료 항목 지우기"가 지울 것이 있는가. 받은 `.part`가 남은 건너뜀은 셸이 남긴다(manager `Job::clearable`). */
   hasFinished = $derived([...this.state.jobs.values()].some((j) => !this.hidden.has(j.id) && isClearable(j)));
   /** B1을 보일까: 이어받을 수 있는 중단 작업이 있고 닫지 않았다 */
-  showInterruptedBanner = $derived(this.resumableCount > 0 && !this.bannerDismissed);
+  showInterruptedBanner = $derived(this.resumableCount > 0 && !this.bannerDismissed && !this.autoResumeSettling);
 
   #gen = 0;
   #focusN = 0;
@@ -174,6 +213,7 @@ export class JobsStore {
     this.state = applyEvent(this.state, e);
     this.queueOrder = nextQueueOrder(this.queueOrder, this.state.jobs);
     this.#dropStaleStopConfirm();
+    this.#dropStaleCancelConfirm();
     if (e.type === 'removed') {
       this.#forgetPhase(e.id);
       this.#spokenStep.delete(e.id);
@@ -182,6 +222,7 @@ export class JobsStore {
       this.hidden.delete(e.id);
       this.cookiesAtFailure.delete(e.id);
       this.#cookiesAtStart.delete(e.id);
+      this.#releasedWaiting.delete(e.id);
       return;
     }
     if (e.type === 'progress') {
@@ -194,6 +235,7 @@ export class JobsStore {
     }
     if (e.type !== 'added' && e.type !== 'status') return;
     const job = e.job;
+    if (e.type === 'status') this.#trackScheduleStart(prev, job);
     // 끝난 작업은 기준을 버린다: 다시 받으면 25%부터 다시 읽는다
     if (job.status === 'completed' || job.status === 'skipped') this.#spokenStep.delete(job.id);
     if (job.status === 'running' && prev?.status !== 'running') this.#cookiesAtStart.set(job.id, settings.cookiesEnabled);
@@ -213,16 +255,45 @@ export class JobsStore {
       setTimeout(() => this.highlight.delete(job.id), HIGHLIGHT_MS);
       return;
     }
-    // 완료는 상태가 완료로 바뀌는 순간만(복원된 완료 항목·스냅샷은 알리지 않는다, Rust `completed_title`과 같다).
-    // 1차 표시는 행 상태이고(토스트는 토스트 store가 상주 영역으로 읽는다, ADR-0033), 토스트는 홈이 아닌 화면에서 창이 활성일 때만이다. 창이 비활성이면 OS 알림이 알린다
-    // (Rust `should_notify`). 홈에서는 토스트가 없는 대신 라이브 영역이 한 줄 읽는다(patterns.md §1.1-1).
-    if (job.status === 'completed' && prev?.status !== 'completed') {
-      if (ui.view !== 'home' && ui.windowFocused) toasts.push(t('toast.completed', { title: job.title }), 'success');
-      else announcer.say(t('a11y.jobStatus', { title: job.title, status: t('job.status.completed') }));
-      return;
-    }
+    // 완료는 여기서 알리지 않는다(1차 표시는 행 상태): 셸이 묶음 창(NOTIFY_BATCH_MS)이 닫힐 때 포커스를 한 번 보고 갈래 하나를 정한다
+    // (UI 개편 DC-63 ①). 포커스가 있었으면 `completion-batch`로 오고(`notifyCompleted`), 없었으면 OS 알림이 알린다
+    if (job.status === 'completed') return;
     const say = transitionAnnouncement(prev, job);
     if (say) announcer.say(say);
+  }
+
+  /**
+   * 예약이 풀렸지만 슬롯이 없어 대기로 남은 작업(셸은 예약을 지운 `queued`를 먼저 보내고 pump한다). 실제로 받기 시작할 때
+   * (`running`) 시작 낭독을 한다: 대기 행에 "시작했어요"를 읽지 않는다(F7-M3 리뷰 D2)
+   */
+  #releasedWaiting = new Set<JobId>();
+
+  /** 예약 시작 낭독(DC-F7.12)의 조건: 예약에서 풀려 `running`이 된 순간. 풀린 뒤 대기면 기억해 두었다가 시작할 때 읽는다 */
+  #trackScheduleStart(prev: JobDto | undefined, job: JobDto) {
+    const id = job.id;
+    if (scheduleReleased(prev, job) && job.status === 'queued') {
+      this.#releasedWaiting.add(id);
+      return;
+    }
+    const waited = this.#releasedWaiting.has(id);
+    if (job.status !== 'queued' || job.scheduledAt != null) this.#releasedWaiting.delete(id);
+    if (job.status === 'running' && prev?.status !== 'running' && (waited || scheduleReleased(prev, job))) this.#sayScheduleStarted();
+  }
+
+  /** 마지막으로 예약 시작을 읽은 벽시계 초(같은 틱에 풀린 여러 작업을 한 번만 읽는다) */
+  #scheduleSpokenSec: number | null = null;
+
+  /**
+   * 예약이 풀려 받기를 시작했다(f7 DC-F7.12, `running`이 된 순간): 창이 보이면 polite 한 번(C-f7-14). OS 알림은 새로 만들지 않는다(완료·실패는 기존 D38).
+   * 셸의 1초 틱이 같은 틱에 푼 작업들은 같은 벽시계 초 안에 오므로 한 번만 읽고, 같은 프레임의 다른 낭독(대기 → 준비 중 상태 전이)에
+   * 덮여 사라지지 않게 앞머리(`announcer.prefix`)로 넣는다
+   */
+  #sayScheduleStarted() {
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+    const sec = Math.floor(Date.now() / 1000);
+    if (this.#scheduleSpokenSec === sec) return;
+    this.#scheduleSpokenSec = sec;
+    announcer.prefix(t('a11y.schedule.started'));
   }
 
   /** 25% 틱의 기준을 지금 바닥으로 둔다(읽지 않는다) */
@@ -233,22 +304,20 @@ export class JobsStore {
   }
 
   /**
-   * 진행 25% 단위 낭독(patterns.md P-9, platform.md §12.2). 받는 중(`downloading`)일 때 단위를 처음 넘으면 polite 한 번.
-   * 문장은 행 접근 이름과 같다(`jobSpeech`). 바닥(`state.percent`, P-4)을 쓰므로 값이 줄었다 다시 올라도 다시 읽지 않는다.
+   * 진행 25% 문턱 낭독(patterns.md P-9, platform.md §12.2). 받는 중(`downloading`)일 때 문턱을 처음 넘으면 polite 한 번.
+   * 읽는 숫자는 그 순간 화면 `.job-pct` 정수다(UI 개편 DC-57: 25% 내림 숫자를 어디서도 읽지 않는다). 바닥(`state.percent`, P-4)을
+   * 쓰므로 값이 줄었다 다시 올라도 다시 읽지 않는다. 행 접근 이름에는 퍼센트가 없어(DC-57) 포커스가 행에 있어도 이름이 바뀌지 않으므로
+   * 틱을 건너뛰지 않는다(이중 낭독이 없다).
    * 한계: `announcer.say`는 프레임 안 마지막 문장만 남아 같은 프레임의 다른 polite 낭독과 겹치면 하나가 빠진다
    */
   #tickPercent(job: JobDto) {
     const p = this.state.progress.get(job.id);
     if (job.status !== 'running' || p?.phase !== 'downloading') return;
-    // 포커스가 행(article) 자체에 있으면 25%마다 그 접근 이름이 같은 문장으로 바뀌어 보조 기술이 알리므로 틱은 건너뛴다
-    // (이중 낭독 방지, ADR-0033). 행 안의 버튼에 포커스가 있으면 바뀌는 것은 조상의 이름뿐이라 알리지 않으므로 읽는다
-    const skipSay = document.activeElement?.getAttribute('data-job-id') === String(job.id);
-    const step = spokenPercent(this.state.percent.get(job.id));
-    if (step == null || step <= (this.#spokenStep.get(job.id) ?? 0)) return;
-    // 건너뛴 경우에도 단위를 올린다: 그 단위는 행 이름이 이미 알렸고, 올리지 않으면 포커스가 떠난 뒤 지난 단위를 늦게 읽는다
+    const shown = this.state.percent.get(job.id);
+    const step = spokenPercent(shown);
+    if (shown == null || step == null || step <= (this.#spokenStep.get(job.id) ?? 0)) return;
     this.#spokenStep.set(job.id, step);
-    if (skipSay) return;
-    announcer.say(jobSpeech(job.title, statusWord(job, p), step));
+    announcer.say(jobSpeech(job.title, statusWord(job, p), Math.min(99, shown)));
   }
 
   /**
@@ -341,22 +410,33 @@ export class JobsStore {
         case 'pause':
           await api.pauseJob(id);
           break;
+        case 'startNow':
+          // 예약 대기를 지금 시작한다(f7 DC-F7.4): 셸이 예약 시각을 지우고 곧바로 pump한다(슬롯이 없으면 등록 순서대로 대기)
+          await api.startScheduledNow(id);
+          break;
         case 'stop':
           // 생방송: 취소가 아니라 받은 만큼 마무리한다. 받은 것이 있으면 되돌릴 수 없어 D8로 먼저 묻는다
           if (needsStopConfirm(job, this.state.progress.get(id))) {
-            this.stopConfirm = { id, title: job.title, bytes: receivedBytes(job, this.state.progress.get(id)) };
+            const p = this.state.progress.get(id);
+            this.stopConfirm = { id, title: job.title, bytes: receivedBytes(job, p), size: this.#rowSize(job) };
           } else {
             await api.stopJob(id);
           }
           break;
+        // 멈춘 생방송의 [녹화 마치기](DC-26 ④): 마무리 경로는 resume이다(코어가 조회 없이 녹화한 만큼 마무리). D8 없이 바로 한다
+        case 'finishRecording':
         case 'resume':
         case 'retry':
         case 'overwrite':
-          // `.part`가 있으면 이어받기, 없으면 다시 시도. 건너뜀은 매니저가 덮어쓰기로 바꾼다(§4)
-          await api.resumeJob(id, false);
-          break;
         case 'restartFresh':
-          await api.resumeJob(id, true);
+          // `.part`가 있으면 이어받기, 없으면 다시 시도. 건너뜀은 매니저가 덮어쓰기로 바꾼다(§4). 이미 줄 세우는 중이면 다시 부르지 않는다(DF-X16)
+          if (this.requeuing.has(id)) break;
+          this.requeuing.add(id);
+          try {
+            await api.resumeJob(id, action === 'restartFresh');
+          } finally {
+            this.requeuing.delete(id);
+          }
           break;
         case 'cancel':
         case 'remove':
@@ -377,7 +457,11 @@ export class JobsStore {
           await this.#copy(job.url);
           break;
         case 'copyReport':
-          if (job.error) await copyReport(job.error, settings.info);
+          // 성공 = 누른 단추의 라벨 전환 + 낭독(토스트 0, DC-16). 메뉴 항목이면 단추가 닫혀 낭독만 들린다
+          if (job.error && (await copyReport(job.error, settings.info))) {
+            this.reportCopiedId = id;
+            this.reportCopied.flash();
+          }
           break;
         case 'recordAgain':
         case 'reresolve':
@@ -393,6 +477,10 @@ export class JobsStore {
           break;
         case 'enableCookies':
           ui.goSettings({ cookies: 'switch' });
+          break;
+        case 'openConfigFolder':
+          // settings 실패의 해결 동작(DC-55 (1)): 설정 폴더를 연다
+          await api.openAppFolder('config');
           break;
         case 'showTitle':
         case 'showDetail':
@@ -418,10 +506,12 @@ export class JobsStore {
           bytes: receivedBytes(job, p),
           running: job.status === 'running' || job.status === 'pausing',
           live: job.playbackKind === 'live',
+          size: this.#rowSize(job),
         };
         return;
       case 'defer':
-        this.#deferRemove([job.id], t('toast.removed'));
+        // 대상 이름 자리(DC-62): 40자소로 자른 제목을 글 맨 앞에
+        this.#deferRemove([job.id], t('toast.removed', { title: clipGraphemes(job.title, TOAST_TITLE_GRAPHEMES) }));
         return;
       case 'now':
         void this.#remove(job.id);
@@ -431,7 +521,15 @@ export class JobsStore {
   async confirmRemove() {
     const c = this.confirm;
     this.confirm = null;
-    if (c) await this.#remove(c.id);
+    if (!c) return;
+    // 누른 순간 다시 가린다: 그사이 끝나 D2 길이 아니면 그 길(완료 행은 숨기고 되돌리기 토스트)을, 사라졌으면 아무것도(검증 v5 ux-1)
+    const job = this.state.jobs.get(c.id);
+    if (!job) return;
+    if (removeRoute(job, this.state.progress.get(c.id)) !== 'confirm') {
+      this.requestRemove(job);
+      return;
+    }
+    await this.#remove(c.id);
   }
 
   cancelConfirm() {
@@ -461,14 +559,27 @@ export class JobsStore {
     if (status !== 'running' && status !== 'pausing') this.stopConfirm = null;
   }
 
-  /** D8 본문의 크기 */
-  get stopConfirmSize(): string {
-    return this.stopConfirm ? formatFileSize(this.stopConfirm.bytes, sizeBaseOf(platform.os)) : '';
+  /** D2가 열린 사이 그 작업이 끝나(완료 등) D2 길이 아니게 됐거나 사라지면 닫는다: 확인해도 지울 받은 부분이 없다(검증 v5 ux-1, D8과 같은 방식) */
+  #dropStaleCancelConfirm() {
+    const c = this.confirm;
+    if (!c) return;
+    const job = this.state.jobs.get(c.id);
+    if (!job || removeRoute(job, this.state.progress.get(c.id)) !== 'confirm') this.confirm = null;
   }
 
-  /** D2 본문의 크기 */
+  /** 연 순간 그 행 상태 줄의 받은 양 글자(DC-68 (1)): 행과 같은 진법·같은 함수·같은 보정 상태 */
+  #rowSize(job: JobDto): string {
+    return receivedSizeText(job, this.state.progress.get(job.id), sizeBaseOf(platform.os), this.state.calib.has(job.id));
+  }
+
+  /** D8 본문의 크기(연 순간 스냅숏) */
+  get stopConfirmSize(): string {
+    return this.stopConfirm?.size ?? '';
+  }
+
+  /** D2 본문의 크기(연 순간 스냅숏) */
   get confirmSize(): string {
-    return this.confirm ? formatFileSize(this.confirm.bytes, sizeBaseOf(platform.os)) : '';
+    return this.confirm?.size ?? '';
   }
 
   async #remove(id: JobId) {
@@ -483,15 +594,16 @@ export class JobsStore {
 
   /**
    * 지연 삭제(patterns.md §4): `ids`를 숨기고 [되돌리기] 토스트를 올린다. 토스트가 동작 버튼 말고 어떤 까닭으로든
-   * (타이머·[×]·비움) 닫히면 숨긴 id마다 `remove_job`을 부른다. 동작 있는 토스트는 대체되지 않고 줄을 서므로
-   * 둘째 지우기가 와도 첫 삭제는 먼저 확정되지 않는다. 마지막 입력이 키보드였으면 토스트를 닫을 때까지 둔다
-   * (WCAG 2.2.1·2.1.1, ADR-0033): 닫힐 때 확정하는 규칙은 같고, [되돌리기]·Mod+Z·[×]가 닫는 길이다.
+   * ([×]·비움) 닫히면 숨긴 id마다 `remove_job`을 부른다. 동작 있는 토스트는 입력 방식과 상관없이 닫을 때까지 남는다
+   * (DC-61, WCAG 2.2.1·2.1.1, ADR-0033): [되돌리기]·Mod+Z·[×]가 닫는 길이다. 되돌리기 토스트가 보이는 동안 또 지우면
+   * 한 장으로 합쳐 개수 글(`toast.removedMany`)로 바꾸고 [되돌리기]는 합친 지우기를 모두 되돌린다(DC-61 합치기).
    */
   #deferRemove(ids: readonly JobId[], message: string) {
     for (const id of ids) this.hidden.add(id);
-    toasts.push(message, 'info', {
+    // 사용자가 시킨 일의 완료(DC-16): success
+    toasts.push(message, 'success', {
       undo: true,
-      sticky: lastInputWasKeyboard(),
+      merge: { key: 'jobs.remove', count: ids.length, message: removedManyText },
       action: {
         label: t('action.undo'),
         run: () => {
@@ -513,7 +625,7 @@ export class JobsStore {
   clearFinished() {
     const ids = [...this.state.jobs.values()].filter((j) => !this.hidden.has(j.id) && isClearable(j)).map((j) => j.id);
     if (ids.length === 0) return;
-    this.#deferRemove(ids, t('toast.removedMany', { n: formatCount(ids.length) }));
+    this.#deferRemove(ids, removedManyText(ids.length));
   }
 
   /**
@@ -521,11 +633,16 @@ export class JobsStore {
    * 하나가 거부돼도(`duplicateOutput` 등) 나머지는 계속한다.
    */
   async resumeAllInterrupted() {
-    for (const id of this.resumableIds) {
+    // 돌기 전에 대상 전부를 막는다: 차례를 기다리는 행의 [이어받기]를 눌러 같은 작업을 두 번 줄 세우지 않게(DF-X16)
+    const ids = this.resumableIds.filter((id) => !this.requeuing.has(id));
+    for (const id of ids) this.requeuing.add(id);
+    for (const id of ids) {
       try {
         await api.resumeJob(id, false);
       } catch (e) {
         this.#toastError(e as AppError);
+      } finally {
+        this.requeuing.delete(id);
       }
     }
   }
@@ -534,12 +651,33 @@ export class JobsStore {
     this.bannerDismissed = true;
   }
 
+  /**
+   * 셸이 정한 앱 안 완료 갈래(UI 개편 DC-63 ①④): 묶음 하나에 한 번. 홈이 아니면 토스트 하나(둘 이상이면 개수 토스트),
+   * 홈이면 토스트 없이 라이브 영역 한 줄(patterns.md §1.1-1). 화면은 알리는 그 순간의 것이다(창 동안 홈으로 가면 토스트 0).
+   * 포커스를 다시 얻는 것으로는 아무것도 다시 띄우지 않는다(③)
+   */
+  notifyCompleted(b: CompletionBatchDto) {
+    if (b.count < 1) return;
+    const text =
+      b.count === 1
+        ? t('toast.completed', { title: clipGraphemes(b.title, TOAST_TITLE_GRAPHEMES) })
+        : t('toast.completedMany', { n: b.count });
+    if (ui.view !== 'home') toasts.push(text, 'success');
+    else announcer.say(b.count === 1 ? t('a11y.jobStatus', { title: b.title, status: t('job.status.completed') }) : text);
+  }
+
+  /** 재시작 뒤 자동 이어받기 시도가 끝났다(셸 `auto-resume-settled`, UI 개편 DC-33 ⑥) */
+  markAutoResumeSettled() {
+    this.autoResumeSettled = true;
+  }
+
   async #copy(text: string) {
     try {
       await navigator.clipboard.writeText(text);
-      toasts.push(t('action.copied'), 'copied');
+      // 메뉴 항목은 닫혀 라벨을 바꿀 단추가 없다: 성공은 낭독만(토스트 0, DC-16)
+      announceCopied();
     } catch {
-      toasts.push(t('toast.copyFailed'), 'danger');
+      toasts.push(t('toast.copyFailed.url'), 'danger');
     }
   }
 

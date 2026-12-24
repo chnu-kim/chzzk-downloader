@@ -11,5 +11,5 @@
     "verbatimModuleSyntax": true,
     "resolveJsonModule": true
   },
-  "include": ["playwright.config.ts", "playwright.shots.config.ts", "e2e/**/*.ts"]
+  "include": ["playwright.config.ts", "playwright.shots.config.ts", "e2e/**/*.ts", "e2e-verify/**/*.ts"]
 }

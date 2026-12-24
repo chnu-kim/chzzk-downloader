@@ -4,7 +4,7 @@ import type { ICON_BUTTON_ICONS } from '../lib/components/ui/vocab';
 
 /** 글자 견본 네 종: 짧은 한글 · 긴 한글(여러 줄) · 공백 없는 영문 · 큰 숫자 */
 export const TEXT = {
-  short: '받기',
+  short: '다운로드',
   long: '긴 제목이 들어오면 두 줄로 나뉘고 그래도 넘치면 잘려서 보이는 견본 문장이에요 이 문장은 일부러 길게 적었어요',
   unbroken: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789',
   number: '1,234,567,890',
@@ -27,6 +27,7 @@ export const TITLE = {
   switches: '스위치',
   radio: '라디오 묶음',
   disclosure: '펼침',
+  reportBlock: '보고 블록',
   notice: '알림',
   dialog: '대화상자',
   menu: '메뉴',
@@ -58,6 +59,8 @@ export const STATE_LABEL = {
   withActions: '동작 있음',
   withDetails: '접는 보충 줄',
   samples: '글자 견본',
+  longLine: '긴 줄',
+  inDisclosure: '펼침 안',
 } as const;
 
 export const WHY = '지금은 할 수 없는 이유를 설명하는 문장이에요.';
@@ -98,7 +101,17 @@ export const DISCLOSURE = {
   sectionTitle: '펼침 제목',
   inlineTitle: '펼침 글자',
   groupTitle: '그룹 머리 12',
+  rowTitle: '펼침 행 라벨',
+  rowDescription: '펼침 행 설명',
   body: '펼치면 보이는 본문이에요. 자세한 설명이 여기에 들어가요.',
+} as const;
+
+/** 고정폭 보고 블록 견본(합성 값, 실제 보고 글의 모양만 따른다) */
+export const REPORT_BLOCK = {
+  title: '복사할 내용',
+  caption: '견본 설명 글이에요. 블록 바로 앞에 놓여요.',
+  short: 'sample: 견본 블록\nversion: 0.1.0 (core 0.1.0)\nsettings:\n  keepAwake: on\n  theme: system\nstamp: 2026-01-02T03:04:05.000Z',
+  long: `sample: 긴 줄\nlongValue: ${'0123456789.'.repeat(12)}\n  indented: ${'긴값'.repeat(30)}`,
 } as const;
 
 export const NOTICE = {
@@ -111,14 +124,30 @@ export const NOTICE = {
   notes: '첫째 바뀐 점이에요\n둘째 바뀐 점이에요\n셋째 바뀐 점이에요',
 } as const;
 
+/** 배너 모양 견본(UI 개편 DC-25 ③, BANNER_SHAPE): 합성 문구. 어느 상태에서 어떤 배너가 뜨는지는 앱 장면(x-*)이 원천이다 */
+export const BANNER = {
+  heading: '배너 모양',
+  body: '배너 견본 본문이에요.',
+  help: '도움말 보기: 견본 주제',
+  blocked: '진행 중인 동작',
+} as const;
+
+/** 토스트 견본(UI 개편 DC-25 ②): ui/Toast가 Notice에 더하는 모양. 타이머·애니메이션 없이 흐름 안에 그린다 */
+export const TOAST = {
+  heading: '토스트',
+  completed: '견본 영상을 마쳤어요',
+  error: '견본 동작을 하지 못했어요',
+  long: `‘${'아주 긴 견본 영상 이름이 이어져요 '.repeat(3).trim()}’ 영상을 마쳤어요`,
+} as const;
+
 export const DIALOG = {
   confirmTitle: '이 동작을 할까요?',
   confirmBody: '되돌릴 수 없는 동작이 아니에요. 필요하면 다시 할 수 있어요.',
-  dangerTitle: '‘견본 제목’ 받기를 취소할까요?',
-  dangerBody: '받던 부분은 지워지고 새로 받아야 해요.',
+  dangerTitle: '‘견본 제목’ 다운로드를 취소할까요?',
+  dangerBody: '다운로드한 부분은 지워지고 새로 다운로드해야 해요.',
   customTitle: '값을 입력해요',
   loadingTitle: '창을 닫을까요?',
-  loadingBody: '받는 중인 작업이 있어요.',
+  loadingBody: '다운로드 중인 작업이 있어요.',
   safe: '그대로 두기',
   run: '실행하기',
   cancelRun: '취소하기',
@@ -132,20 +161,19 @@ export const DIALOG = {
 
 export const MENU = {
   label: '더 보기',
-  text: '계정 메뉴',
   items: ['폴더 열기', '주소 복사', '목록에서 지우기', '지금은 쓸 수 없음'],
 } as const;
 
 export const PROGRESS = {
-  label: '받는 정도',
-  values: [0, 42, 100] as const,
-  valuetext: (v: number | null) => (v == null ? '진행 정도를 알 수 없어요' : `${v}퍼센트 받았어요`),
+  label: '다운로드 정도',
+  values: [0, 42, 99] as const,
+  valuetext: (v: number | null) => (v == null ? '진행 정도를 알 수 없어요' : `${v}퍼센트 다운로드했어요`),
 } as const;
 
 export const EMPTY = {
-  title: '받을 주소를 붙여 넣어 보세요',
+  title: '다운로드할 주소를 붙여 넣어 보세요',
   body: '영상 주소를 복사해서 위 칸에 붙여 넣으면 화질을 고를 수 있어요.',
-  steps: ['주소를 복사해요', '칸에 붙여 넣어요', '화질을 골라 받아요'],
+  steps: ['주소를 복사해요', '칸에 붙여 넣어요', '화질을 골라 다운로드해요'],
   action: '주소 붙여 넣기',
 } as const;
 
@@ -168,6 +196,13 @@ export const TOOLBAR = {
   app: '앱 이름',
   back: '뒤로',
   settings: '설정',
+  /** 세 구성(UI 개편 DC-25 ④): 홈·설정·로그인 */
+  home: '홈',
+  settingsView: '설정 화면',
+  login: '로그인 화면',
+  heading: '설정',
+  account: '견본 채널',
+  accountLong: '아주아주 긴 견본 채널 이름이 이어지는 채널',
   dropToggle: '끌어 놓기 안내 보기',
 } as const;
 
@@ -180,6 +215,7 @@ export const SECTIONS = [
   'switches',
   'radio',
   'disclosure',
+  'report-block',
   'notice',
   'dialog',
   'menu',
@@ -206,14 +242,14 @@ export const ICON_LABELS: Record<(typeof ICON_BUTTON_ICONS)[number], string> = {
   'arrow-left': '뒤로 가기',
   settings: '설정 열기',
   scan: '전체 보기',
-  'flag-triangle-left': '시작 찍기',
-  'flag-triangle-right': '끝 찍기',
   'skip-back': '구간 처음으로 가기',
   'skip-forward': '구간 끝으로 가기',
   rewind: '5초 뒤로 가기',
   'fast-forward': '5초 앞으로 가기',
   play: '영상 보기',
   pause: '일시정지',
+  'volume-2': '소리 끄기',
+  'volume-x': '소리 끄기',
 };
 
 export const KBD = 'Esc';

@@ -8,6 +8,13 @@
   box-sizing: border-box;
 }
 
+/* 요소 하나의 값 --p(style: 디렉티브, DL7)는 그 요소에서만 읽는다: 자식으로 물려주지 않는다.
+   .main이 토스트 높이를 --p로 받아도 안의 진행 막대(scaleX(var(--p, 0)))가 그 값을 물려받지 않게(UI 개편 Y4) */
+@property --p {
+  syntax: "*";
+  inherits: false;
+}
+
 /* 루트 16px 고정(ADR-0002). 글자 크기 설정은 data-text-scale 토큰 블록이 맡는다 */
 html {
   font-size: 16px;
@@ -63,10 +70,31 @@ button {
   cursor: default;
 }
 
-/* 포커스 링은 전역 한 줄이다. 컴포넌트는 재정의하지 않는다(components.md §0.3, README D20) */
-:focus-visible {
+/* 포커스 링은 전역 한 줄이다. 컴포넌트는 재정의하지 않는다(components.md §0.3, README D20).
+   [data-focus-ring]: 앱이 스스로 연 대화상자의 첫 포커스는 UA 휴리스틱과 무관하게 링을 그린다(DC-09 09.4, Dialog opener="app").
+   표식은 포커스가 떠나면 Dialog가 뗀다 */
+:focus-visible,
+[data-focus-ring]:focus {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+/* 포커스·scrollIntoView가 컨트롤을 스크롤 영역 끝에 맞출 때 상자 밖 링(위 outline-offset + 굵기)까지 보이게 그만큼 여유를 둔다.
+   상자만 맞추면 링 한 변이 스크롤 영역 끝(고정 머리 줄 밑)에 잘린다(M19b 리뷰 R1, WCAG 2.4.11). 링을 그릴 수 있는 요소만 */
+:where(a[href], button, input, select, textarea, summary, [tabindex]) {
+  scroll-margin-block: var(--space-4);
+}
+/* 고대비: 링 색은 시스템 색 Highlight로 못박는다(DC-11 ②, AD-30). 굵기 2px·간격 2px는 위 규칙 그대로라 채운 면(Highlight)과 떨어진다 */
+@media (forced-colors: active) {
+  :focus-visible,
+  [data-focus-ring]:focus {
+    outline-color: Highlight;
+  }
+}
+/* 포커스 링 자리(UI 개편 MG2): 포커스·scrollIntoView 스크롤이 요소 상자만 보이게 하면 스크롤 영역·창 끝에 닿은 컨트롤의 링
+   (굵기 2px + 간격 2px)이 잘린다(아주 크게 320×231 카드 [받기] 아래 4px). 링이 그려질 수 있는 요소에 링 두께만큼 scroll-margin을 둔다.
+   Chromium은 이미 다 보이는 요소에 focus()해도 이 여백만큼 옮긴다. 링을 끈 비대화형 컨테이너는 뺀다(제목 자리가 움직이지 않게) */
+:where(a[href], button, input, select, textarea, summary, [tabindex]:not([data-focus-container])) {
+  scroll-margin: calc(var(--space-2) + var(--space-2));
 }
 /* 프로그램이 포커스를 옮기는 비대화형 컨테이너(화면 제목·카드 제목·대화상자)에만 단다. 유일한 outline 끄기 */
 [data-focus-container]:focus-visible {
@@ -96,6 +124,27 @@ button {
   text-overflow: ellipsis;
   overflow-wrap: normal;
   min-width: 0;
+}
+/* 두 줄 말줄임(카드 제목). 글자 크기 크게·아주 크게에서는 줄 제한을 푼다(DC-86 86-4, foundations §3.5) */
+.clamp-2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+:root[data-text-scale] .clamp-2 {
+  display: block;
+  -webkit-line-clamp: none;
+  line-clamp: none;
+  overflow: visible;
+}
+
+/* 클립보드 제안 띠의 주소(ClipboardSuggestion): 글자 크게·아주 크게에서는 말줄임으로 자르지 않고 감는다(DC-86 86-4와 같은 뜻, UI 개편 M6) */
+:root[data-text-scale] .suggest-link {
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
 }
 
 /* 화면에는 없고 스크린 리더만 읽는 글. 1px 리터럴 대신 2px 토큰 상자를 잘라 숨긴다(design-lint DL2) */

@@ -12,7 +12,8 @@ use ts_rs::{Config, TS};
 
 use crate::chat::ChatOutputCheck;
 use crate::dto::{
-    AppFolder, AppInfo, AuthStatusDto, CloseRequestedPayload, EditorsDto, EngineProbe,
+    AfterActionChoice, AfterActionDto, AppFolder, AppInfo, AuthStatusDto, CloseRequestedPayload,
+    CompletionBatchDto, CrashReportDecision, CrashReportResolved, EditorsDto, EngineProbe,
     EnqueueRequest, FileNameTemplatePreview, HelpId, InviteDto, JobDto, JobEvent, KeepAwakePayload,
     LegacyImportDto, OutputCheck, ResolvedDto, SettingsDto, SettingsPatch, UpdateCheckDto,
     UpdateInfoDto, UpdateInstallDto, UpdateProgressEvent, WatchOpenDto, WebPage,
@@ -45,6 +46,8 @@ pub fn export(dir: &Path) -> io::Result<()> {
     // command 인자·반환 타입. 의존 타입(JobId·ContentRef·…)은 함께 나간다.
     AppError::export_all(&cfg).map_err(ts_err)?;
     AppInfo::export_all(&cfg).map_err(ts_err)?;
+    CrashReportDecision::export_all(&cfg).map_err(ts_err)?;
+    CrashReportResolved::export_all(&cfg).map_err(ts_err)?;
     SettingsDto::export_all(&cfg).map_err(ts_err)?;
     SettingsPatch::export_all(&cfg).map_err(ts_err)?;
     LegacyImportDto::export_all(&cfg).map_err(ts_err)?;
@@ -65,11 +68,14 @@ pub fn export(dir: &Path) -> io::Result<()> {
     WebPage::export_all(&cfg).map_err(ts_err)?;
     HelpId::export_all(&cfg).map_err(ts_err)?;
     WindowFocusPayload::export_all(&cfg).map_err(ts_err)?;
+    CompletionBatchDto::export_all(&cfg).map_err(ts_err)?;
     EngineProbe::export_all(&cfg).map_err(ts_err)?;
     KeepAwakePayload::export_all(&cfg).map_err(ts_err)?;
     ChatOutputCheck::export_all(&cfg).map_err(ts_err)?;
     FileNameTemplatePreview::export_all(&cfg).map_err(ts_err)?;
     WatchOpenDto::export_all(&cfg).map_err(ts_err)?;
+    AfterActionChoice::export_all(&cfg).map_err(ts_err)?;
+    AfterActionDto::export_all(&cfg).map_err(ts_err)?;
 
     let mut names: Vec<String> = std::fs::read_dir(dir)?
         .filter_map(|e| e.ok())

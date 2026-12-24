@@ -183,7 +183,7 @@ mod tests {
         });
         assert_eq!(out.matches('\r').count(), 2, "{out:?}");
         assert!(
-            out.contains("받는 중 · 42% · 0.4GB / 1.0GB · 12.3MB/s"),
+            out.contains("다운로드 중 · 42% · 0.4GB / 1.0GB · 12.3MB/s"),
             "{out:?}"
         );
         assert!(out.ends_with('\n'));
@@ -220,7 +220,18 @@ mod tests {
         p.segments_total = Some(10);
         assert_eq!(percent_of(&p), Some(30));
         let r = Reporter::new(false, SizeBase::Decimal);
-        assert!(r.line(&dl(1_000_000, None)).starts_with("받는 중 · 1.0MB"));
+        assert!(
+            r.line(&dl(1_000_000, None))
+                .starts_with("다운로드 중 · 1.0MB")
+        );
+    }
+
+    #[test]
+    fn windows_line_uses_gui_size_rules() {
+        // CLI Windows 출력도 GUI와 같은 함수(DC-68 (3) 영향 범위): 1000~1023 구간은 다음 단위 0.xx, 두 단계 자르기
+        let r = Reporter::new(false, SizeBase::Binary);
+        let line = r.line(&dl(500 * 1024 * 1024, Some(1000 * 1024 * 1024)));
+        assert!(line.contains("0.48GB / 0.97GB"), "{line}");
     }
 
     #[test]

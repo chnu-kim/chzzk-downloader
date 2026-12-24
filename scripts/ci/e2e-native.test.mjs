@@ -140,7 +140,7 @@ test('judgeWorker: start 201·login 303·redeem 200 각 1번·오류 응답 없�
 
 test('CARD_DOWNLOAD_XPATH: 버튼 전체 글자가 아니라 이름 글자 노드로 찾는다(단축키 표시가 라벨 span 안에 붙는다)', async () => {
   const { CARD_DOWNLOAD_XPATH } = await import('./e2e-native.mjs');
-  assert.match(CARD_DOWNLOAD_XPATH, /\/\/button\[\.\/\/text\(\)\[normalize-space\(\.\)='받기'\]\]$/);
+  assert.match(CARD_DOWNLOAD_XPATH, /\/\/button\[\.\/\/text\(\)\[normalize-space\(\.\)='다운로드'\]\]$/);
   assert.match(CARD_DOWNLOAD_XPATH, /section\[contains\(@class,'card'\)\]/);
 });
 

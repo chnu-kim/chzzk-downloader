@@ -47,6 +47,7 @@
 | 속도 상한 프리셋 단계 | 1·2·5·10·20·50·100 × OS 진법 MB/s | [잠정] | rate-limit.md §6.1·§13, `app/src/lib/rateLimit.ts` | 쓰는 사람의 회선 분포 근거 없음. 사용자 시험에서 칸이 모자라거나 남는지 |
 | `CLI_PROGRESS_STEP_PERCENT` / `CLI_PROGRESS_STEP_SECS`(명령줄 받기 진행 줄 간격, 터미널이 아닐 때) | 10% / 30초 | [잠정] | `docs/design/features/cli-mode.md` §9.1, 셸 `consts.rs` | 스크립트·CI 로그에서 줄 수가 너무 많거나 적어 진행을 읽기 어렵다는 보고가 있는지(M-CLI) |
 | `DONE_WINDOW_MS`(완료 페이지가 방금 맺은 위임을 보이는 창) | 2분 | [잠정] | ADR-0026, Worker `store/delegation.ts` | 카카오톡 인앱 브라우저 초대 → 로그인 → 돌아오기 실측(`delegation.md` §18-1) |
+| `LOCAL_OFFSET_RESEND_MS`(현지 시간대 오프셋을 셸에 다시 보내는 주기, 시간대별 속도 제한 판정) | 60초 | [잠정] | foundations §14, f7 DC-F7.10 | 서머타임 전환일에 시간대 판정이 늦게 맞는다는 보고가 있는지(실기 `[R-2]`와 함께 본다) |
 
 편집자 위임의 셸 쪽 값(판정 직전 자동 확인 간격 5분)은 기능 ① 셸 단계(①-4)가 머지된 뒤 이 표와 foundations §14에 행으로 덧붙인다.
 

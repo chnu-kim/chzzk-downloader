@@ -492,6 +492,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # 한글 글꼴: 러너 이미지에는 한글 글꼴이 없어 한글이 모두 같은 폭의 빈 네모(.notdef)로 그려진다. 그러면 줄바꿈·말줄임·폭을
+      # 재는 시험이 사용자가 보지 않는 화면을 잰다. 글꼴 스택의 'Noto Sans CJK KR'(tokens.css --font-sans)을 design-shots처럼 깐다
+      - name: apt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: app/package.json
@@ -527,7 +533,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # 화면이 늘어 20분에 취소되면 artifact가 안 올라가 --accept를 못 한다(PR #337, cicd.md 구현 중 변경 132)
+    timeout-minutes: 45
     permissions:
       contents: read # checkout
     steps:
@@ -567,7 +574,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.worker == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # 화면이 늘어 20분에 취소되면 artifact가 안 올라가 --accept를 못 한다(PR #337, cicd.md 구현 중 변경 132)
+    timeout-minutes: 45
     permissions:
       contents: read # checkout
     steps:

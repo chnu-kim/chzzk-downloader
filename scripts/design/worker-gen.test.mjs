@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { withPackageVersion, APP_ICON, APP_NOTICE, PATHS, appLicenseText, iconParityErrors, ROOT, SHOT_BUDGET, SHOT_MAX_FILES, SHOT_SCALE, SHOTS, TARGETS, WORKER_ICONS, assetSizeErrors, check, figureSizes, icoLayers, idsErrors, main, pngSize, readSite, webpSize, write } from './worker-gen.mjs';
+import { parseMarkdown } from './markdown.mjs';
+import { normalizeKeys, patternShortcutKeys, shortcutTableErrors, SHORTCUTS_ID, withPackageVersion, APP_ICON, APP_NOTICE, PATHS, appLicenseText, iconParityErrors, ROOT, SHOT_BUDGET, SHOT_MAX_FILES, SHOT_SCALE, SHOTS, TARGETS, WORKER_ICONS, assetSizeErrors, check, figureSizes, icoLayers, idsErrors, main, pngSize, readSite, webpSize, write } from './worker-gen.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'worker-gen.mjs');
 const tmp = mkdtempSync(join(tmpdir(), 'worker-gen-'));
@@ -185,7 +186,9 @@ test('생성물이 없으면 1이고 --write가 만든다', () => {
 
 test('md가 부분집합 밖이면 1(--write도 실패)', () => {
   const bad = {
-    '도움말의 절 제목': '# 제목\n\n## 소제목\n',
+    '도움말의 id 없는 소제목': '# 제목\n\n## 소제목\n',
+    '도움말의 ### 소제목': '# 제목\n\n### 소제목 {#b-x}\n',
+    '도움말 소제목 id가 장 id 접두 없음': '# 제목\n\n## 소제목 {#x}\n\n문단.\n',
     '목록 표지 섞기': '# 제목\n\n- 항목\n2. 둘\n',
     '닫히지 않은 인라인 코드': '# 제목\n\n`x를 칩니다.\n',
     '상대 링크': '# 제목\n\n[a](b)를 보세요.\n',
@@ -208,6 +211,35 @@ test('md가 부분집합 밖이면 1(--write도 실패)', () => {
     assert.equal(r.status, 1, `${why}: ${r.stdout}${r.stderr}`);
     assert.match(r.stderr, /help\/b\.md/, why);
     assert.equal(cli(d, '--write', 'help').status, 1, `${why} --write`);
+  }
+});
+
+test('도움말 소제목(UI 개편 F2-M2): `## `는 장 id 접두 앵커의 h3이고 다른 장에서 /help#앵커로 링크할 수 있다', () => {
+  const d = mk({ 'help/b.md': '# 제목\n\n문단.\n\n## 소제목 {#b-sub}\n\n[첫 장](/help#a-one)을 보세요.\n' }, { gen: false });
+  writeFileSync(join(d, 'help/a-one.md'), '# 하나\n\n[소제목](/help#b-sub)을 보세요.\n');
+  writeFileSync(join(d, PATHS.ids), JSON.stringify({ ids: ['a-one', 'b'], retired: [] }));
+  const w = cli(d, '--write', 'help');
+  assert.equal(w.status, 0, w.stderr);
+  const gen = readFileSync(join(d, PATHS.out.help), 'utf8');
+  assert.ok(gen.includes('{"t":"h3","id":"b-sub","text":"소제목"}'), gen);
+  assert.ok(!gen.includes('"t":"h2"'));
+  assert.equal(cli(d, '--check', 'help').status, 0);
+});
+
+test('도움말 id 겹침(F2-M2 리뷰 D6): 접두를 지켜도 장 id·표 이름 id와 겹치는 소제목은 1', () => {
+  const cases = {
+    // 장 b의 소제목이 같은 장 첫 표의 이름 id(reading-view renderBlocks(blocks, 장 id) → b-table-1)와 같다
+    '소제목 ↔ 표 이름': { 'help/b.md': '# 제목\n\n: 표\n| 가 | 나 |\n|---|---|\n| 1 | 2 |\n\n## 소제목 {#b-table-1}\n\n문단.\n' },
+    // 장 a의 소제목 a-one이 다른 장 id a-one과 같다
+    '소제목 ↔ 장 id': { 'help/a.md': '# 에이\n\n문단.\n\n## 소제목 {#a-one}\n\n문단.\n' },
+  };
+  for (const [name, files] of Object.entries(cases)) {
+    const d = mk(files, { gen: false });
+    const ids = Object.keys(files).some((f) => f === 'help/a.md') ? ['a', 'a-one', 'b'] : ['a-one', 'b'];
+    writeFileSync(join(d, PATHS.ids), JSON.stringify({ ids, retired: [] }));
+    const w = cli(d, '--write', 'help');
+    assert.equal(w.status, 1, `${name}: ${w.stdout}${w.stderr}`);
+    assert.match(w.stderr, /겹친다/, name);
   }
 });
 
@@ -489,4 +521,49 @@ test('withPackageVersion: 이 저장소의 생성 고지는 app/package.json의 
   const pkg = JSON.parse(readFileSync(join(ROOT, 'app/package.json'), 'utf8')).dependencies['hls.js'];
   const gen = readFileSync(join(ROOT, 'worker/src/http/licenses.generated.ts'), 'utf8');
   assert.ok(gen.includes(`hls.js (hls.js ${pkg})`), pkg);
+});
+
+// ── /help 키보드 단축키 절(DC-08 ②, T08.10) ──
+const PATTERNS = `## 8. 키보드와 단축키
+
+| 키(macOS / 그 외) | 동작 | 비고 |
+|---|---|---|
+| ⌘L / Ctrl+L | 입력줄로 포커스 | \`/help\` 행 |
+| Enter(입력줄) | 불러오기 | |
+| ⌘, / Ctrl+, | 설정 | \`/help\` 행 |
+| ⌘Z / Ctrl+Z | 되돌리기 | \`/help\` 행 |
+| 목록: ↑↓ | 항목 이동 | \`/help\` 행 |
+
+## 9. 다음
+`;
+const helpPage = (rows) => parseMarkdown(`# 키보드 단축키\n\n: 키보드 단축키\n| 동작 | 키 |\n|---|---|\n${rows.map((r) => `| ${r[0]} | ${r[1]} |`).join('\n')}\n`, `help/${SHORTCUTS_ID}.md`);
+const GOOD = [
+  ['주소 칸으로 가기', '[[⌘L]] / [[Ctrl+L]]'],
+  ['설정', '[[⌘,]] / [[Ctrl+,]]'],
+  ['되돌리기', '[[⌘Z]] / [[Ctrl+Z]]'],
+  ['목록 항목 옮겨 다니기', '[[↑]] [[↓]]'],
+];
+
+test('단축키 절: patterns §8 표지 행과 행 수·순서·두 OS 표기가 같으면 0, 다르면 위반(T08.10)', () => {
+  assert.deepEqual(patternShortcutKeys(PATTERNS), ['⌘L/Ctrl+L', '⌘,/Ctrl+,', '⌘Z/Ctrl+Z', '↑↓']);
+  assert.equal(normalizeKeys('구간 편집 화면: ⌘↩ / Ctrl+Enter'), '⌘↩/Ctrl+Enter');
+  assert.equal(normalizeKeys('⌘V / Ctrl+V(입력칸 밖)'), '⌘V/Ctrl+V');
+  assert.deepEqual(shortcutTableErrors(helpPage(GOOD), PATTERNS), []);
+  // 행 하나 빠짐(Mod+Z 행 없음)
+  assert.match(shortcutTableErrors(helpPage(GOOD.filter((r) => r[0] !== '되돌리기')), PATTERNS).join('\n'), /행 수 3 ≠/);
+  // 한 OS 표기만
+  assert.match(shortcutTableErrors(helpPage([GOOD[0], ['설정', '[[Ctrl+,]]'], GOOD[2], GOOD[3]]), PATTERNS).join('\n'), /두 표기/);
+  // 순서가 다름
+  assert.match(shortcutTableErrors(helpPage([GOOD[1], GOOD[0], GOOD[2], GOOD[3]]), PATTERNS).join('\n'), /1번째 행 키/);
+  // patterns.md가 없는 뿌리는 표 모양만 본다
+  assert.deepEqual(shortcutTableErrors(helpPage(GOOD.slice(0, 1)), null), []);
+});
+
+test('저장소: /help 단축키 절이 patterns.md §8의 \`/help\` 행과 같다(Mod+Z 행 포함, 두 OS 표기)', () => {
+  const site = readSite(ROOT);
+  const page = site.help.find((h) => h.id === SHORTCUTS_ID);
+  assert.ok(page, 'help/shortcuts.md가 있다');
+  const pm = readFileSync(join(ROOT, 'docs/design/system/patterns.md'), 'utf8');
+  assert.deepEqual(shortcutTableErrors(page, pm), []);
+  assert.ok(patternShortcutKeys(pm).includes('⌘Z/Ctrl+Z'));
 });

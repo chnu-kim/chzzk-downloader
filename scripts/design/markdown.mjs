@@ -47,6 +47,8 @@ export const CONST_NAMES = [
   'DELEGATIONS_MAX',
   'ERASE_CODE_DAYS',
   'ERASE_CODE_MAX_DAYS',
+  'CRASH_KEEP_DAYS',
+  'CRASH_ROW_CAP',
 ];
 /**
  * 원천에 쓸 수 있는 사이트 밖 주소(https, 출처 + 경로 앞부분). 처리방침이 안내하는 침해 구제 기관 누리집과 국외 이전 수탁자(Cloudflare)의
@@ -61,6 +63,8 @@ export const EXTERNAL = [
   'https://www.cloudflare.com/gdpr/subprocessors/',
   // 네이버 개인정보 처리방침(처리방침 머리말·제5조, 사이트 개편 5회차 privacy-naver-policy-unlinked)
   'https://policy.naver.com/policy/privacy.html',
+  // Microsoft Edge WebView2 내려받기 쪽(도움말 engine Windows 절 (2), UI 개편 DC-66 ③ — 엔진 갱신이 막힌 사용자를 보내는 공식 쪽)
+  'https://developer.microsoft.com/microsoft-edge/webview2/',
 ];
 /** 원천에 쓸 수 있는 메일 주소(문의 한 곳) */
 export const MAILTO = ['chanuuuu@naver.com'];
@@ -70,7 +74,7 @@ const NOTE_TONES = { 정보: 'info', 주의: 'warning' };
 
 /**
  * 원천 한 장을 읽는다.
- * opts: { headings: boolean(h2·h3 허용), meta: { summary?, updated?, effective?, related? } 각 'required'|'optional'(없으면 금지),
+ * opts: { headings: boolean(h2·h3 허용) | 'sub'(도움말: `## `만, 주제 절(h2) 안의 h3 블록으로 둔다. UI 개편 F2-M2), meta: { summary?, updated?, effective?, related? } 각 'required'|'optional'(없으면 금지),
  *         figures: Map<이름, {w,h}>, consts: 이름 배열(기본 CONST_NAMES) }
  * → { title, summary, updated, effective, related, blocks, links: [{ href, line }] }. 링크의 대상 확인은 부르는 쪽이 모든 장을 읽은 뒤 한다
  */
@@ -122,10 +126,10 @@ export function parseMarkdown(src, where, opts = {}) {
         continue;
       }
       if (rest.startsWith('![')) fail(line, '그림은 한 줄짜리 문단으로만 쓴다');
-      // [[키]]: 키보드 키(kbd). 키 이름은 영문·숫자·+·공백과 macOS 수식 기호·화살표만(예 Ctrl+Enter, ⌘↩, Space, I, ←).
+      // [[키]]: 키보드 키(kbd). 키 이름은 영문·숫자·+·쉼표·공백과 macOS 수식 기호·화살표만(예 Ctrl+Enter, ⌘↩, Ctrl+,, Space, I, ←).
       // 기호 키는 화면 낭독기가 읽을 이름을 markup.ts KBD_NAMES가 붙인다(platform.md §20 표기, 사이트 개편 5회차 key-notation-mixed)
       if (rest.startsWith('[[')) {
-        const m = /^\[\[([A-Za-z0-9+ ⌘⌥⇧⌃↩←→↑↓-]+)\]\]/.exec(rest);
+        const m = /^\[\[([A-Za-z0-9+ ,⌘⌥⇧⌃↩←→↑↓-]+)\]\]/.exec(rest);
         if (!m || m[1] !== m[1].trim()) fail(line, '키 모양이 아니다: [[Ctrl+Enter]]처럼 영문·숫자·+만');
         flush();
         out.push({ kbd: m[1] });
@@ -249,8 +253,10 @@ export function parseMarkdown(src, where, opts = {}) {
       const m = /^(#{2,3}) (\S.*)$/.exec(l);
       if (!m) fail(no, '제목은 `## `·`### `만(첫 줄 말고 `# `는 없다)');
       if (!opts.headings) fail(no, '이 원천에서는 절 제목을 쓰지 않는다');
-      const level = m[1].length;
-      if (level === 3 && !blocks.some((b) => b.t === 'h2')) fail(no, '### 앞에 ## 가 있어야 한다');
+      // 도움말은 한 장이 /help의 절(h2) 하나라 장 안 소제목은 `## ` 한 층만 두고 h3로 그린다
+      if (opts.headings === 'sub' && m[1].length !== 2) fail(no, '이 원천의 소제목은 `## `만 쓴다');
+      const level = opts.headings === 'sub' ? 3 : m[1].length;
+      if (level === 3 && opts.headings !== 'sub' && !blocks.some((b) => b.t === 'h2')) fail(no, '### 앞에 ## 가 있어야 한다');
       const { text, id } = anchor(m[2], no);
       blocks.push({ t: level === 2 ? 'h2' : 'h3', id, text });
       i++;

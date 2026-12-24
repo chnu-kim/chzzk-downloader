@@ -33,7 +33,7 @@ async function setRange(app: App, card: Locator, s: string, e: string) {
   await expect(dialog(app)).toBeHidden();
 }
 
-const downloadBtn = (card: Locator) => card.getByRole('button', { name: t('card.download') });
+const downloadBtn = (card: Locator) => card.getByRole('button', { name: t('card.download'), exact: true });
 
 test('구간을 골라 받으면 이름에 구간이 한 번 붙고 작업 행에 조각이 보인다', async ({ app }) => {
   const r = resolved();
@@ -41,7 +41,7 @@ test('구간을 골라 받으면 이름에 구간이 한 번 붙고 작업 행�
   await expect(card.getByText(t('range.summaryWhole.label'))).toBeVisible();
   await setRange(app, card, '0:10:00', '0:20:00');
   await expect(card.getByText(t('range.summary.label', { range: rangeChip({ startMs: 600000, endMs: 1200000 }), length: '0:10:00' }))).toBeVisible();
-  await expect(card.getByText(t('filename.willSaveAs', { name: `${r.suggestedFileName} (0.10.00~0.20.00)` }))).toBeVisible();
+  await expect(card.getByText(t('filename.willSaveAs', { name: `${r.suggestedFileName} (0.10.00~0.20.00).mp4` }))).toBeVisible();
   await expect(downloadBtn(card)).not.toHaveAttribute('aria-disabled', 'true');
   // 카드를 입력줄 바로 아래에 두고 잰다
   await card.evaluate((el) => el.scrollIntoView({ block: 'start' }));
@@ -68,12 +68,14 @@ test('손대지 않고 받으면 구간이 없다(구간 줄은 "전체")', asyn
   expect('range' in reqs[0]).toBe(false);
 });
 
-test('편집 화면을 [닫기]로 닫으면 초안을 버리고 앞에 적용한 구간으로 받는다', async ({ app }) => {
+test('편집 화면을 [닫기]로 닫으면 확인을 거쳐 초안을 버리고 앞에 적용한 구간으로 받는다', async ({ app }) => {
   const card = await openCard(app);
   await setRange(app, card, '0:10:00', '0:20:00');
   await editBtn(card).click();
   await start(app).fill('0:15:00');
   await dialog(app).getByRole('button', { name: t('common.close') }).click();
+  // 바뀐 초안이라 확인을 거쳐 버린다(UI 개편 DC-48)
+  await app.page.getByRole('alertdialog').getByRole('button', { name: t('rangeEditor.discard.confirm') }).click();
   await expect(dialog(app)).toBeHidden();
   await expect(editBtn(card)).toBeFocused();
   await expect(downloadBtn(card)).not.toHaveAttribute('aria-disabled', 'true');
@@ -96,6 +98,38 @@ test('카드의 [구간 지우기]는 곧바로 전체로 되돌린다', async (
   const reqs = await enqReqs(app);
   expect(reqs).toHaveLength(1);
   expect('range' in reqs[0]).toBe(false);
+});
+
+test('T42.9: 카드 [구간 지우기] → 포커스 → 편집 화면 열기·닫기 왕복에서 지운 값이 되살아나지 않고 포커스가 돌아온다', async ({ app }) => {
+  const r = resolved();
+  const card = await openCard(app, r);
+  await setRange(app, card, '0:10:00', '0:20:00');
+  await clearBtn(card).click();
+  await expect(editBtn(card)).toBeFocused();
+  // 키보드로 편집 화면을 연다: 지운 구간이 초안으로 돌아오지 않는다(두 칸 비어 전체)
+  await app.page.keyboard.press('Enter');
+  await expect(dialog(app)).toBeVisible();
+  await expect(start(app)).toHaveValue('');
+  await expect(end(app)).toHaveValue('');
+  // Esc로 닫으면 [구간 편집…]으로 돌아오고 카드는 그대로 전체
+  await app.page.keyboard.press('Escape');
+  await expect(dialog(app)).toBeHidden();
+  await expect(editBtn(card)).toBeFocused();
+  await expect(card.getByText(t('range.summaryWhole.label'))).toBeVisible();
+  await expect(clearBtn(card)).toHaveCount(0);
+  // 지운 구간의 이름 접미사가 남지 않는다(구간 없는 이름은 "저장될 이름" 줄이 없다)
+  await expect(card.getByText(/\(0\.10\.00~0\.20\.00\)/)).toHaveCount(0);
+  // 다시 열어 [닫기]로 닫아도 같다(두 번째 왕복)
+  await editBtn(card).click();
+  await expect(start(app)).toHaveValue('');
+  await dialog(app).getByRole('button', { name: t('common.close') }).click();
+  await expect(dialog(app)).toBeHidden();
+  await expect(editBtn(card)).toBeFocused();
+  await expect(clearBtn(card)).toHaveCount(0);
+  // 왕복 뒤에도 새 구간을 고를 수 있다
+  await setRange(app, card, '0:05:00', '0:06:00');
+  await expect(clearBtn(card)).toHaveCount(1);
+  await expect(card.getByText(t('filename.willSaveAs', { name: `${r.suggestedFileName} (0.05.00~0.06.00).mp4` }))).toBeVisible();
 });
 
 test('형식이 틀리면 [구간 적용하기] 때 칸 아래에 알리고 입력을 지우지 않는다. 화면은 열린 채다', async ({ app }) => {
@@ -157,7 +191,7 @@ test('길이를 모르면 끝 칸을 비워 끝까지 받는다', async ({ app }
   await start(app).fill('0:10:00');
   await applyBtn(app).click();
   await expect(dialog(app)).toBeHidden();
-  await expect(card.getByText(t('filename.willSaveAs', { name: `${r.suggestedFileName} (0.10.00~)` }))).toBeVisible();
+  await expect(card.getByText(t('filename.willSaveAs', { name: `${r.suggestedFileName} (0.10.00~).mp4` }))).toBeVisible();
   await expect(downloadBtn(card)).not.toHaveAttribute('aria-disabled', 'true');
   await downloadBtn(card).click();
   await expect(card).toBeHidden();

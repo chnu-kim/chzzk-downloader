@@ -14,6 +14,13 @@ export function focusables(root: HTMLElement): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => !el.hidden && !el.closest('[inert]'));
 }
 
+/** `root` 안 DOM 순서 첫 조작 요소(꺼진 것 포함, 숨김·`inert` 제외). 뷰 진입 포커스가 "첫 컨트롤이 꺼져 있으면" 판정에 쓴다(DC-07 ②) */
+export function firstControl(root: HTMLElement): HTMLElement | null {
+  const all = root.querySelectorAll<HTMLElement>('a[href], button, input:not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])');
+  for (const el of all) if (!el.hidden && !el.closest('[inert], [hidden]')) return el;
+  return null;
+}
+
 /** IME 조합 중의 keydown이면 true. Esc·Enter·화살표 처리기는 먼저 이것을 거른다(G-IME-R4) */
 export function isImeKey(e: KeyboardEvent): boolean {
   return e.isComposing || e.keyCode === 229;
@@ -99,6 +106,13 @@ export function leaveMotion(el: HTMLElement, done: () => void): () => void {
     hasNoTransition(el) ||
     (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   ) {
+    finish();
+    return () => {};
+  }
+  // 퇴장 값이 지금 그려진 값과 같으면 전환이 생기지 않아 transitionend·transitioncancel이 오지 않는다: 등장 전환이 막 시작된
+  // 순간(불투명도 0)에 닫으면 보이지 않는 막이 남아 앱 전체가 inert로 멈췄다(Esc를 곧바로 누른 웹 E2E, app.md 구현 중 변경 912).
+  // 자기 전환이 하나도 없으면 곧바로 끝낸다(getAnimations가 스타일을 계산해 방금 생긴 전환까지 본다. jsdom에는 없다)
+  if (typeof el.getAnimations === 'function' && el.getAnimations().length === 0) {
     finish();
     return () => {};
   }

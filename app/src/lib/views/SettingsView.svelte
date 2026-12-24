@@ -1,18 +1,22 @@
 <script lang="ts">
-  // 설정(patterns.md §14.4): 저장 위치 · 받기 · 보기 · 계정 · 고급 · 이전 버전 · 정보.
+  // 설정(patterns.md §14.4): 저장 위치 · 받기 · 알림 · 보기 · 계정 · 이전 버전 · 정보(UI 개편 DC-74: 한 칼럼, 절마다 h2 + 그 h2로
+  // aria-labelledby된 그룹 하나, h2 없는 최상위 펼침 없음. 네이버 로그인 정보는 계정 절의 마지막 펼침 행이다).
+  // 알림(f4)은 받기와 보기 사이, f6·f7이 새 절을 만들면 받기와 알림 사이에 둔다.
   // 열(폭·좌우 여백)은 App의 PageContainer가 소유한다. 이 뷰는 구역을 세로로 쌓기만 한다.
   // 즉시 저장 방식이다. 컨트롤은 저장된 값(`settings.dto`)을 읽기만 하고 바꾸면 패치를 보낸다. 저장이 실패하면
   // `settings.revision`이 올라 `{#key}`가 컨트롤을 저장된 값으로 되돌린다.
+  import { onDestroy, onMount } from 'svelte';
   import * as api from '../api';
   import type { AppError, SettingsPatch } from '../bindings';
   import AboutSection from '../components/settings/AboutSection.svelte';
   import AccountSection from '../components/settings/AccountSection.svelte';
   import FileNameTemplateRow from '../components/settings/FileNameTemplateRow.svelte';
-  import CookieSection from '../components/settings/CookieSection.svelte';
   import LegacySection from '../components/settings/LegacySection.svelte';
+  import SaveFailedNotice from '../components/settings/SaveFailedNotice.svelte';
   import SettingsSection from '../components/settings/SettingsSection.svelte';
   import ViewSection from '../components/settings/ViewSection.svelte';
   import Button from '../components/ui/Button.svelte';
+  import { clipTitle } from '../components/ui/clipTitle';
   import ErrorDetails from '../components/app/ErrorDetails.svelte';
   import Notice from '../components/ui/Notice.svelte';
   import Select from '../components/ui/Select.svelte';
@@ -24,6 +28,10 @@
   import { sizeBaseOf } from '../format/bytes';
   import { revealLabel } from '../platform';
   import { rateLimitFromStored, rateLimitOptions, rateLimitToStored } from '../rateLimit';
+  import { rateWindowActive, rateWindowNote, timeOptions } from '../rateWindow';
+  import { refocusRow } from '../settingsSave';
+  import { clock } from '../stores/clock.svelte';
+  import { localOffsetMin } from '../when';
   import { platform } from '../stores/platform.svelte';
   import { settings } from '../stores/settings.svelte';
   import { useDelayedLoading } from '../useDelayedLoading.svelte';
@@ -31,7 +39,7 @@
   const PARALLEL = [1, 2, 3].map((n) => ({ value: n, label: String(n) }));
   const SEGMENTS = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ value: n, label: String(n) }));
 
-  /** 이 화면의 저장 오류(설정 파일 문제는 B2가 따로 띄운다) */
+  /** 이 화면의 저장 오류(설정 파일 문제는 그 행 아래 SaveFailedNotice가 띄운다, DC-87) */
   let error = $state<AppError | null>(null);
   const errCopy = $derived(error && error.code !== 'settings' ? errorCopy(error, { place: 'other' }) : null);
 
@@ -40,17 +48,42 @@
   const sizeBase = $derived(sizeBaseOf(platform.os));
   const totalRateOptions = $derived(rateLimitOptions(sizeBase, dto?.totalRateLimit ?? null, t('settings.rateLimit.off')));
   const jobRateOptions = $derived(rateLimitOptions(sizeBase, dto?.jobRateLimit ?? null, t('settings.rateLimit.off')));
-  // 설정을 아직 못 읽었으면 값 자리는 가짜 기본값이 아니라 Skeleton이다(지연 표시)
-  const loading = useDelayedLoading(() => !settings.dto);
+  // 시간대별 속도 제한(f7 DC-F7.2): 시간대 안 값도 같은 `rateLimitOptions`(DC-75). 시각 칸은 상대 값과 같은 선택지를 막는다
+  const windowRateOptions = $derived(
+    rateLimitOptions(sizeBase, dto?.rateWindow.totalRateLimit ?? null, t('settings.rateLimit.off')),
+  );
+  // 적용 중(DC-F7.3): 켬이고 현지 시각이 시간대 안. 앱 공용 분 시계로 경계를 지나면 다시 판정한다(경계는 분 단위)
+  const windowActive = $derived(rateWindowActive(dto?.rateWindow, clock.now, localOffsetMin()));
+  // 설정을 아직 못 읽었으면 값 자리는 가짜 기본값이 아니라 Skeleton이다(지연 표시). 자리 표시는 칸마다 불러온 뒤 컨트롤과
+  // 같은 자리·높이다(DC-24 24-2): 고르는 칸은 묶음 폭(가장 넓은 기본 선택지 글자), 스위치는 스위치 크기, 파일 이름 규칙은 전폭 입력 + 예시 줄.
+  // 값 칸을 담는 절은 불러오는 동안 aria-busy다(제목 h2는 절 밖)
+  // 읽기가 실패해 끝났으면(settings.loadFailed) 더는 불러오는 중이 아니다: aria-busy·자리 표시를 풀고 값 칸은 비운다(M4 리뷰 D5)
+  const pending = $derived(!settings.dto && !settings.loadFailed);
+  const loading = useDelayedLoading(() => pending);
+  const busy = $derived(pending);
+  /** 알림 절 두 스위치가 함께 쓰는 도움말 줄의 id(DC-F4.6) */
+  const uid = $props.id();
+  const notifyHelpId = `${uid}-notify-help`;
 
-  async function save(p: SettingsPatch) {
-    error = await settings.patch(p);
+  // 앞선 읽기가 실패했거나 OS를 모르면 들어올 때마다 다시 묻는다(M4 리뷰 D5·D6)
+  onMount(() => void settings.retryMissing());
+  // 설정 화면을 떠나면 행 아래 저장 실패 Notice를 걷는다(DC-87 87-2). 저장 안 한 초안은 남는다(DC-48 ⑦)
+  onDestroy(() => settings.leaveSettings());
+
+  /**
+   * 즉시 저장(행 `row`의 컨트롤). 설정 파일을 못 쓴 실패(`settings`)는 그 행 아래 Notice가 알리고(DC-87 87-2, SaveFailedNotice)
+   * 그 밖의 실패만 화면 맨 위 Notice다. 실패하면 포커스를 그 행 컨트롤로 돌려준다
+   */
+  async function save(row: string, p: SettingsPatch) {
+    const err = await settings.patch(p, { row });
+    error = err && err.code !== 'settings' ? err : null;
+    if (err) await refocusRow(row);
   }
 
   async function changeFolder() {
     try {
       const picked = await api.pickFolder(dto?.effectiveDownloadFolder || undefined);
-      if (picked) await save({ downloadFolder: picked });
+      if (picked) await save('defaultFolder', { downloadFolder: picked });
     } catch (e) {
       error = e as AppError;
     }
@@ -65,38 +98,92 @@
   }
 </script>
 
-{#snippet pending()}
-  {#if loading.visible}<span class="pending"><Skeleton variant="control" /></span>{/if}
+{#snippet pendingSelect(options: ReadonlyArray<{ value: number; label: string }>, labelId: string)}
+  {#if loading.visible}
+    <!-- 같은 선택지의 꺼진 Select를 숨겨 그려 폭·테두리를 불러온 칸과 맞춘다(M4 리뷰 D4). 포커스·접근성 트리 밖(visibility hidden·aria-hidden·tabindex -1) -->
+    <Skeleton variant="select">
+      {#snippet ghost()}<Select value={options[0].value} {options} labelledby={labelId} disabled tabindex={-1} />{/snippet}
+    </Skeleton>
+  {/if}
+{/snippet}
+<!-- 시각 칸(f7 DC-F7.11 꼴): 시 Select + '시' + 분 Select + '분'. 칸 이름 = 행 라벨 + 단위 라벨(`시작 시각 시`).
+     상대 값과 같아지는 선택지는 disabled라 시작 == 끝이 되는 패치가 없다(DC-F7.2) -->
+{#snippet timeControl(labelId: string, value: number, other: number, onpick: (minutes: number) => void)}
+  {@const opts = timeOptions(value, other)}
+  {@const h = Math.floor(value / 60)}
+  {@const mi = value % 60}
+  <span class="time-field">
+    <Select value={h} options={opts.hours} labelledby="{labelId} {labelId}-h" onchange={(v) => onpick(v * 60 + mi)} />
+    <span class="time-unit" id="{labelId}-h">{t('schedule.hour')}</span>
+  </span>
+  <span class="time-field">
+    <Select value={mi} options={opts.minutes} labelledby="{labelId} {labelId}-m" onchange={(v) => onpick(h * 60 + v)} />
+    <span class="time-unit" id="{labelId}-m">{t('schedule.minute')}</span>
+  </span>
+{/snippet}
+{#snippet pendingSwitch()}
+  {#if loading.visible}
+    {#if platform.known === 'windows'}
+      <!-- Windows 스위치는 왼쪽에 상태 글자 칸이 있다(Switch.svelte): 그 폭까지 같은 자리를 잡는다(글자는 보이지 않음) -->
+      <span class="switch-field" aria-hidden="true">
+        <span class="switch-state"><span class="switch-state-idle">{t('switch.state.on')}</span><span class="switch-state-idle">{t('switch.state.off')}</span></span>
+        <Skeleton variant="switch" />
+      </span>
+    {:else}
+      <Skeleton variant="switch" />
+    {/if}
+  {/if}
 {/snippet}
 
-<div class="settings">
+<div class="settings" data-settings-root>
   {#if errCopy}
     <Notice tone="danger" title={errCopy.title} details={errCopy.detail ? errorDetails : undefined}>
       {#if errCopy.body}<p class="line">{errCopy.body}</p>{/if}
     </Notice>
   {/if}
 
-  <SettingsSection title={t('settings.storage')}>
-    <SettingsRow label={t('settings.defaultFolder')}>
+  <SettingsSection title={t('settings.storage')} {busy}>
+    <SettingsRow data-save-row="defaultFolder" label={t('settings.defaultFolder')}>
       {#snippet control({ labelId })}
         {#if dto}
-          <span class="path selectable ellipsis">{dto.effectiveDownloadFolder}</span>
-        {:else}
-          {@render pending()}
+          <!-- 경로가 실제로 잘렸을 때만 포인터 툴팁(DC-14 14.6) -->
+          <span class="path selectable ellipsis" use:clipTitle>{dto.effectiveDownloadFolder}</span>
+        {:else if loading.visible}
+          <span class="pending-path"><Skeleton variant="line" /></span>
         {/if}
-        <Button variant="ghost" size="sm" disabled={!dto} aria-describedby={labelId} onclick={changeFolder}>
+        <!-- 같은 행에 [변경…]과 짝인 폴더 열기는 링크가 아니라 secondary sm(DC-14 14.1·14.6) -->
+        <Button size="sm" disabled={!dto} aria-describedby={labelId} onclick={changeFolder}>
           {t('folder.change')}
         </Button>
-        <Button variant="ghost" size="sm" class="edge-end" disabled={!dto} aria-describedby={labelId} onclick={revealDownloads}>
+        <Button size="sm" disabled={!dto} aria-describedby={labelId} onclick={revealDownloads}>
           {revealLabel(platform.os)}
         </Button>
       {/snippet}
     </SettingsRow>
+    <SaveFailedNotice row="defaultFolder" />
+    <!-- f5(DC-F5.7): 기본 저장 폴더 행 바로 아래, 기본 꺼짐. 도움말이 묻지 않는 경로와 "기본은 바뀌지 않음"을 말한다 -->
+    {#key settings.revision}
+      <SettingsRow data-save-row="askFolder" label={t('settings.askFolder')} help={t('settings.askFolder.help')}>
+        {#snippet control({ labelId, helpId })}
+          {#if dto}
+            <Switch
+              value={dto.askDownloadFolder}
+              labelledby={labelId}
+              aria-describedby={helpId}
+              onchange={(on) => save('askFolder', { askDownloadFolder: on })}
+            />
+          {:else}
+            {@render pendingSwitch()}
+          {/if}
+        {/snippet}
+      </SettingsRow>
+      <SaveFailedNotice row="askFolder" />
+    {/key}
   </SettingsSection>
 
-  <SettingsSection title={t('card.download')}>
+  <SettingsSection title={t('card.download')} {busy}>
     {#key settings.revision}
-      <SettingsRow label={t('settings.parallel')} help={t('settings.parallel.help')}>
+      <SettingsRow data-save-row="parallel" label={t('settings.parallel')} help={t('settings.parallel.help')}>
         {#snippet control({ labelId, helpId })}
           {#if dto}
             <Select
@@ -104,14 +191,15 @@
               options={PARALLEL}
               labelledby={labelId}
               aria-describedby={helpId}
-              onchange={(n) => save({ maxParallelDownloads: n })}
+              onchange={(n) => save('parallel', { maxParallelDownloads: n })}
             />
           {:else}
-            {@render pending()}
+            {@render pendingSelect(PARALLEL, labelId)}
           {/if}
         {/snippet}
       </SettingsRow>
-      <SettingsRow label={t('settings.segments')} help={t('settings.segments.help')}>
+      <SaveFailedNotice row="parallel" />
+      <SettingsRow data-save-row="segments" label={t('settings.segments')} help={t('settings.segments.help')}>
         {#snippet control({ labelId, helpId })}
           {#if dto}
             <Select
@@ -119,14 +207,15 @@
               options={SEGMENTS}
               labelledby={labelId}
               aria-describedby={helpId}
-              onchange={(n) => save({ segmentConcurrency: n })}
+              onchange={(n) => save('segments', { segmentConcurrency: n })}
             />
           {:else}
-            {@render pending()}
+            {@render pendingSelect(SEGMENTS, labelId)}
           {/if}
         {/snippet}
       </SettingsRow>
-      <SettingsRow label={t('settings.totalRate')} help={t('settings.totalRate.help')}>
+      <SaveFailedNotice row="segments" />
+      <SettingsRow data-save-row="totalRate" label={t('settings.totalRate')} help={t('settings.totalRate.help')}>
         {#snippet control({ labelId, helpId })}
           {#if dto}
             <Select
@@ -134,14 +223,60 @@
               options={totalRateOptions}
               labelledby={labelId}
               aria-describedby={helpId}
-              onchange={(v) => save({ totalRateLimit: rateLimitToStored(v) })}
+              onchange={(v) => save('totalRate', { totalRateLimit: rateLimitToStored(v) })}
             />
           {:else}
-            {@render pending()}
+            {@render pendingSelect(totalRateOptions, labelId)}
           {/if}
         {/snippet}
       </SettingsRow>
-      <SettingsRow label={t('settings.jobRate')} help={t('settings.jobRate.help')}>
+      <SaveFailedNotice row="totalRate" />
+      <!-- 시간대별 속도 제한(f7, 사양 S-10: 전체 속도 행 바로 아래). 끄기는 값을 지우지 않는다: 켜면 시각·값 행이 저장값으로 다시 보인다.
+           스위치·시각 행은 받기 절 Select 묶음을 끊지 않는다(data-select-pass, selectGroup.ts): 위아래 속도 칸 폭이 같게 남는다 -->
+      <SettingsRow data-save-row="rateWindow" label={t('settings.rateWindow')} help={t('settings.rateWindow.help')} data-select-pass>
+        {#snippet control({ labelId, helpId })}
+          {#if dto}
+            <Switch
+              value={dto.rateWindow.enabled}
+              labelledby={labelId}
+              aria-describedby={helpId}
+              onchange={(on) => save('rateWindow', { rateWindow: { enabled: on } })}
+            />
+          {:else}
+            {@render pendingSwitch()}
+          {/if}
+        {/snippet}
+      </SettingsRow>
+      <SaveFailedNotice row="rateWindow" />
+      {#if dto?.rateWindow.enabled}
+        {@const w = dto.rateWindow}
+        <SettingsRow data-save-row="rateWindowStart" label={t('range.start')} data-select-pass>
+          {#snippet control({ labelId })}
+            {@render timeControl(labelId, w.start, w.end, (v) => save('rateWindowStart', { rateWindow: { start: v } }))}
+          {/snippet}
+        </SettingsRow>
+        <SaveFailedNotice row="rateWindowStart" />
+        <SettingsRow data-save-row="rateWindowEnd" label={t('range.end')} data-select-pass>
+          {#snippet control({ labelId })}
+            {@render timeControl(labelId, w.end, w.start, (v) => save('rateWindowEnd', { rateWindow: { end: v } }))}
+          {/snippet}
+        </SettingsRow>
+        <SaveFailedNotice row="rateWindowEnd" />
+        <!-- 적용 중이면 이 행 아래 한 줄(C-f7-10, 값 칸의 aria-describedby). 저장값과 다른 값이 쓰이는 이유가 이 행이다 -->
+        <SettingsRow data-save-row="rateWindowLimit" label={t('settings.rateWindow.limit')} help={windowActive ? rateWindowNote() : undefined}>
+          {#snippet control({ labelId, helpId })}
+            <Select
+              value={rateLimitFromStored(w.totalRateLimit)}
+              options={windowRateOptions}
+              labelledby={labelId}
+              aria-describedby={helpId}
+              onchange={(v) => save('rateWindowLimit', { rateWindow: { totalRateLimit: rateLimitToStored(v) } })}
+            />
+          {/snippet}
+        </SettingsRow>
+        <SaveFailedNotice row="rateWindowLimit" />
+      {/if}
+      <SettingsRow data-save-row="jobRate" label={t('settings.jobRate')} help={t('settings.jobRate.help')}>
         {#snippet control({ labelId, helpId })}
           {#if dto}
             <Select
@@ -149,73 +284,120 @@
               options={jobRateOptions}
               labelledby={labelId}
               aria-describedby={helpId}
-              onchange={(v) => save({ jobRateLimit: rateLimitToStored(v) })}
+              onchange={(v) => save('jobRate', { jobRateLimit: rateLimitToStored(v) })}
             />
           {:else}
-            {@render pending()}
+            {@render pendingSelect(jobRateOptions, labelId)}
           {/if}
         {/snippet}
       </SettingsRow>
-      <SettingsRow label={t('settings.autoResume')} help={t('settings.autoResume.help')}>
+      <SaveFailedNotice row="jobRate" />
+      <SettingsRow data-save-row="autoResume" label={t('settings.autoResume')} help={t('settings.autoResume.help')}>
         {#snippet control({ labelId, helpId })}
           {#if dto}
             <Switch
               value={dto.autoResumeInterrupted}
               labelledby={labelId}
               aria-describedby={helpId}
-              onchange={(on) => save({ autoResumeInterrupted: on })}
+              onchange={(on) => save('autoResume', { autoResumeInterrupted: on })}
             />
           {:else}
-            {@render pending()}
+            {@render pendingSwitch()}
           {/if}
         {/snippet}
       </SettingsRow>
-      <SettingsRow label={t('settings.keepAwake')} help={t('settings.keepAwake.help')}>
+      <SaveFailedNotice row="autoResume" />
+      <SettingsRow data-save-row="keepAwake" label={t('settings.keepAwake')} help={t('settings.keepAwake.help')}>
         {#snippet control({ labelId, helpId })}
           {#if dto}
             <Switch
               value={dto.keepAwake}
               labelledby={labelId}
               aria-describedby={helpId}
-              onchange={(on) => save({ keepAwake: on })}
+              onchange={(on) => save('keepAwake', { keepAwake: on })}
             />
           {:else}
-            {@render pending()}
+            {@render pendingSwitch()}
           {/if}
         {/snippet}
       </SettingsRow>
-      <SettingsRow label={t('settings.embedMetadata')} help={t('settings.embedMetadata.help')}>
+      <SaveFailedNotice row="keepAwake" />
+      <SettingsRow data-save-row="embedMetadata" label={t('settings.embedMetadata')} help={t('settings.embedMetadata.help')}>
         {#snippet control({ labelId, helpId })}
           {#if dto}
             <Switch
               value={dto.embedMetadata}
               labelledby={labelId}
               aria-describedby={helpId}
-              onchange={(on) => save({ embedMetadata: on })}
+              onchange={(on) => save('embedMetadata', { embedMetadata: on })}
             />
           {:else}
-            {@render pending()}
+            {@render pendingSwitch()}
           {/if}
         {/snippet}
       </SettingsRow>
+      <!-- 다음 행(파일 이름 규칙)이 윗선을 직접 긋는다: 아래 선을 겹쳐 긋지 않는다(검증 v2 visual3-2) -->
+      <SaveFailedNotice row="embedMetadata" ownLine={false} />
     {/key}
     <!-- 입력 중인 값을 저장 실패(revision)로 지우지 않으려고 위 {#key} 밖에 둔다 -->
     {#if dto}
       <FileNameTemplateRow />
     {:else}
-      <SettingsRow label={t('settings.fileNameTemplate')} help={t('settings.fileNameTemplate.help')}>
-        {#snippet control()}
-          {@render pending()}
-        {/snippet}
-      </SettingsRow>
+      <!-- FileNameTemplateRow와 같은 뼈대: 쌓은 행(전폭 입력) + 예시 줄 -->
+      <div class="template-pending">
+        <SettingsRow class="row-stack" label={t('settings.fileNameTemplate')} help={t('settings.fileNameTemplate.help')}>
+          {#snippet control()}
+            {#if loading.visible}<Skeleton variant="control" />{/if}
+          {/snippet}
+        </SettingsRow>
+        {#if loading.visible}<span class="preview-pending"><Skeleton variant="line" width="half" /></span>{/if}
+      </div>
     {/if}
   </SettingsSection>
 
-  <ViewSection {save} />
+  <!-- 알림(f4 DC-F4.6): 스위치 둘(완료·문제), 기본 켬, 즉시 저장. 도움말은 두 행이 함께 쓰는 한 줄(그룹 끝)이고
+       두 스위치 모두 그 줄을 aria-describedby로 갖는다. 전체 끄기·주의 요청·제목 토글 행은 없다(DC-F4.2·F4.4·F4.5) -->
+  <SettingsSection title={t('settings.notifications')} {busy}>
+    {#key settings.revision}
+      <SettingsRow data-save-row="notifyCompleted" label={t('settings.notifyCompleted')}>
+        {#snippet control({ labelId })}
+          {#if dto}
+            <Switch
+              value={dto.notifyCompleted}
+              labelledby={labelId}
+              aria-describedby={notifyHelpId}
+              onchange={(on) => save('notifyCompleted', { notifyCompleted: on })}
+            />
+          {:else}
+            {@render pendingSwitch()}
+          {/if}
+        {/snippet}
+      </SettingsRow>
+      <SaveFailedNotice row="notifyCompleted" />
+      <SettingsRow data-save-row="notifyProblems" label={t('settings.notifyProblems')}>
+        {#snippet control({ labelId })}
+          {#if dto}
+            <Switch
+              value={dto.notifyProblems}
+              labelledby={labelId}
+              aria-describedby={notifyHelpId}
+              onchange={(on) => save('notifyProblems', { notifyProblems: on })}
+            />
+          {:else}
+            {@render pendingSwitch()}
+          {/if}
+        {/snippet}
+      </SettingsRow>
+      <SaveFailedNotice row="notifyProblems" />
+    {/key}
+    <div class="row" data-notify-help>
+      <div class="row-main"><span class="row-help" id={notifyHelpId}>{t('settings.notifications.help')}</span></div>
+    </div>
+  </SettingsSection>
+
+  <ViewSection {save} {busy} />
 
   <AccountSection />
-
-  <CookieSection />
 
   <LegacySection />
 
@@ -230,11 +412,34 @@
     flex-direction: column;
     gap: var(--space-24);
   }
-  .pending {
-    width: var(--label-w);
+  /* 경로 글자 자리: 길이를 모르니 짧은 막대 하나(높이 = 글자 줄) */
+  .pending-path {
+    width: calc(10 * var(--space-8));
+  }
+  /* FileNameTemplateRow .template·.preview와 같은 선·여백·줄 높이 */
+  .template-pending {
+    border-top: 1px solid var(--separator);
+    padding-bottom: var(--space-6);
+  }
+  /* 예시 줄 높이(caption 줄)에 맞춰 막대를 자른다 */
+  .preview-pending {
+    display: block;
+    height: var(--leading-caption);
+    overflow: hidden;
+    padding: 0 var(--space-12);
   }
   .path {
     color: var(--fg-muted);
+  }
+  /* 시각 칸 하나 = Select + 단위 글자. 좁은 폭에서 줄이 바뀌어도 칸과 단위는 떨어지지 않는다 */
+  .time-field {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+  .time-unit {
+    color: var(--fg);
   }
   .line {
     margin: 0;

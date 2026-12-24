@@ -6,7 +6,6 @@
   // 창 안에서 시작한 끌기(입력칸 글 옮기기 등)는 받지 않고 브라우저 기본 동작에 맡긴다(`inPageDrag`).
   import { textFromDrop } from '../../chzzkUrl';
   import { isInPageDrag, trackInPageDrags } from '../../inPageDrag';
-  import { t } from '../../copy/ko';
   import Overlay from '../ui/DropOverlay.svelte';
 
   let { ondropurl }: { ondropurl: (text: string) => void } = $props();
@@ -15,6 +14,8 @@
 
   let depth = 0;
   let active = $state(false);
+  /** 놓아서 닫혔는가(덮개를 전환 없이 바로 없앤다, DC-32 32-4) */
+  let dropped = $state(false);
 
   function accepts(dt: DataTransfer | null): boolean {
     if (isInPageDrag()) return false;
@@ -26,6 +27,7 @@
     if (!accepts(e.dataTransfer)) return;
     e.preventDefault();
     depth += 1;
+    dropped = false;
     active = true;
   }
 
@@ -43,6 +45,7 @@
 
   function ondrop(e: DragEvent) {
     depth = 0;
+    dropped = true;
     active = false;
     if (isInPageDrag()) return;
     e.preventDefault();
@@ -55,4 +58,7 @@
 
 <svelte:window {ondragenter} {ondragover} {ondragleave} {ondrop} />
 
-<Overlay open={active} />
+<!-- 놓으면 전환 없이 바로 없앤다(32-4): 컴포넌트째 뗀다. 다음 끌기가 들어오면 dropped가 풀려 다시 붙는다 -->
+{#if !dropped}
+  <Overlay open={active} />
+{/if}

@@ -9,6 +9,11 @@
 import { emit } from '@tauri-apps/api/event';
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import type {
+  AfterActionChoice,
+  AfterActionDto,
+  CountdownClosedDto,
+  PowerAvailabilityDto,
+  PowerOpDto,
   AppError,
   AppInfo,
   AuthStatusDto,
@@ -16,12 +21,14 @@ import type {
   ChatOutputCheck,
   ChatStateDto,
   ContentRef,
+  CrashReportDecision,
   EditorsDto,
   EnqueueRequest,
   ErrorCode,
   FileNameTemplatePreview,
   JobDto,
   JobEvent,
+  LegacyImportDto,
   LiveEndDto,
   OnExisting,
   Os,
@@ -35,6 +42,8 @@ import type {
   UpdateInfoDto,
 } from '../../src/lib/bindings';
 import templateGolden from '../../../design/naming/template.json';
+import { NOTIFY_BATCH_MS } from '../../src/lib/timing';
+import { cleanDisplayText } from '../../src/lib/format/display';
 
 /** 기본 파일 이름 규칙(코어 `naming::DEFAULT_TEMPLATE`) */
 const DEFAULT_TEMPLATE = '{prefix} {channel} - {title}';
@@ -71,14 +80,18 @@ export function suggestedNameFor(template: string, meta: TemplateMeta): string {
   if (!hit) throw new Error(`가짜 백엔드 골든(design/naming/template.json cases)에 없는 규칙·영상: ${JSON.stringify(template)} ${meta.title}`);
   return hit.out!.replace(/\.mp4$/, '');
 }
-
-/** 파일 이름에 쓰는 `H.MM.SS`(셸 `naming::range_suffix`와 같은 모양, 끝을 모르면 `~` 뒤가 빈다) */
-function rangeSuffix(r: TimeRangeDto): string {
+/** 셸 `naming::range_suffix(r, duration_secs)` 흉내(UI 개편 DC-42): 이름 끝 = min(끝, 내림 길이) 초 내림, 그 값 ≤ 시작이면 끝 그대로, 길이 없으면 끝 */
+function rangeSuffix(r: TimeRangeDto, durationSecs: number | null | undefined): string {
   const dots = (ms: number) => {
     const s = Math.floor(ms / 1000);
     return `${Math.floor(s / 3600)}.${String(Math.floor(s / 60) % 60).padStart(2, '0')}.${String(s % 60).padStart(2, '0')}`;
   };
-  return ` (${dots(r.startMs)}~${r.endMs == null ? '' : dots(r.endMs)})`;
+  let end = r.endMs;
+  if (end != null && durationSecs != null && Number.isFinite(durationSecs) && durationSecs > 0) {
+    const shown = Math.floor(Math.min(end, Math.floor(durationSecs) * 1000) / 1000) * 1000;
+    if (shown > r.startMs) end = shown;
+  }
+  return ` (${dots(r.startMs)}~${end == null ? '' : dots(end)})`;
 }
 
 /** 셸 `MediaExt::for_quality` 흉내: 화질 키가 `audio`면 `.m4a`, 그 밖은 `.mp4` */
@@ -98,6 +111,7 @@ export const OPEN_COMMANDS = [
   'list_jobs',
   'open_web_page',
   'quit',
+  'set_local_offset',
   'subscribe_jobs',
 ];
 
@@ -129,7 +143,7 @@ export type UpdateScenario = {
 export type Scenario = {
   /** resolve가 돌려줄 결과(주소 → DTO 또는 오류). 없는 주소는 invalidUrl */
   resolve?: Record<string, ResolvedDto | { error: AppError }>;
-  /** 이 주소들의 resolve는 끝내 답하지 않는다("불러오는 중" 화면을 붙잡아 두는 용도) */
+  /** 이 주소들의 resolve는 releaseHold 전까지 답하지 않는다("불러오는 중" 화면을 붙잡아 두는 용도) */
   resolveHold?: string[];
   /** 시작할 때 이미 있는 작업(스냅샷) */
   jobs?: JobDto[];
@@ -141,6 +155,8 @@ export type Scenario = {
    * 없으면 저장 세션이 없는 것으로 보고 취소는 `signedOut`이다(셸 `cancel_login`)
    */
   authHeld?: AuthStatusDto;
+  /** auth_status 응답을 이만큼(ms) 늦춘다. 'never'면 끝내 답하지 않는다(UI 개편 DC-23 23-2 범위 줄, T23.3). 없으면 바로 */
+  authStatusDelay?: number | 'never';
   /** auth_reopen이 열지 못한다(false). 기본은 대기 중이면 true(브라우저 다시 열기 실패 알림 확인용) */
   authOpenFails?: boolean;
   /** 업데이트(update_* command). 없으면 새 버전 없음 */
@@ -160,12 +176,51 @@ export type Scenario = {
   platform?: Os;
   /** app_info의 나머지 필드 덮어쓰기(D3 이전 설정 찾음 `legacyCandidate` 등). `platform`·`textScale`·`theme`은 위 필드와 설정이 이긴다 */
   info?: Partial<AppInfo>;
+  /** 완료 묶음 창(ms). 없으면 셸과 같은 `NOTIFY_BATCH_MS`. 묶음과 무관한 시험이 3초를 기다리지 않게 줄인다 */
+  notifyBatchMs?: number;
   /**
    * check_output 결과 덮어쓰기(파일 이름 → 바꿀 필드). 같은 이름 파일(`exists`+`freeFileName`)·받다 만 파일(`partial`)
-   * 카드 안내와 D7 덮어쓰기를 그린다. 없는 이름은 충돌 없음이다
+   * 카드 안내와 D7 덮어쓰기를 그린다. 없는 이름은 충돌 없음이다. 열쇠가 `{폴더}/{이름}`이면 그 폴더의 검사에만 쓴다(f5)
    */
   outputs?: Record<string, Partial<OutputCheck>>;
+  /** pick_folder(폴더 선택 창)가 돌려줄 값. 없으면 `null`(창 취소). 시험 중에는 `setPickFolder`로 바꾼다(f5) */
+  pickFolder?: string | null;
+  /** pick_folder가 돌아오지 않는다(폴더 창이 열린 채인 모습, f5 묻는 중 [받기] 바쁨 장면) */
+  pickFolderPending?: boolean;
+  /** check_output을 이 오류로 늘 실패시킨다(열쇠 `{폴더}/{이름}`, f5 묻기 폴더 재검사 실패 장면) */
+  outputErrors?: Record<string, AppError>;
+  /**
+   * 설정에서 고른 폴더(import_legacy dir ≠ null)로 가져올 때의 결과. 없으면 "찾지 못함"(null). 셸처럼 성공하면 후보·답 표식을 지운다
+   * (services.rs import_legacy 끝, M18 리뷰 D4)
+   */
+  legacyImport?: LegacyImportDto;
+  /**
+   * 작업 id → 최종 파일 상태(open_output·reveal_output 흉내, UI 개편 DC-55 (4)). 없는 id는 파일이 있다.
+   * gone = 파일만 없음(폴더는 있다), folderGone = 폴더까지 없음. 시험 중에는 `setFile`로 바꾼다
+   */
+  files?: Record<number, FileState>;
+  /** frontend_ready 때 보낼 `keep-awake` 값(셸이 잠자기 방지를 실제로 얻었는가, DC-58). 없으면 보내지 않는다 */
+  keepAwake?: boolean;
+  /** clipboard_link(창 포커스 때 클립보드의 치지직 주소)가 돌려줄 값. 없으면 `null`(제안 없음). 시험 중에는 `setClipboardLink`로 바꾼다(DC-31) */
+  clipboardLink?: string | null;
+  /**
+   * 모두 받은 뒤 동작(f6, F6-M4): 처음 선택·고를 수 있는지·실행 결과. 없으면 아무것도 안 하기·둘 다 고를 수 있음·실행 성공.
+   * 셸의 셈 흉내는 `countdown_visible` 보고로 보인 누적 시간만 센다(가짜 시계 `page.clock`과 함께 쓴다)
+   */
+  afterAction?: {
+    choice?: AfterActionChoice;
+    sleep?: PowerAvailabilityDto;
+    shutDown?: PowerAvailabilityDto;
+    fail?: boolean;
+    /** 1초 틱을 멈춘다(남은 초가 줄지 않는다): 촬영·하네스 장면이 점검 도중 실행돼 닫히지 않게 */
+    freeze?: boolean;
+    /** 앞선 실행이 실패한 채 연다(첫 `after_action_state` 답 한 번에만 실린다): 실패 안내(C-f6-13) 배치를 장면·촬영으로 보려고 */
+    failed?: PowerOpDto;
+  };
 };
+
+/** 완료 작업의 최종 파일 상태(가짜 백엔드 흉내) */
+export type FileState = 'present' | 'gone' | 'folderGone';
 
 export type Call = { cmd: string; args: unknown };
 
@@ -181,22 +236,61 @@ export interface E2EController {
   progress(id: number, bytes: number, totalBytes: number, phase?: ProgressDto['phase']): void;
   /** 작업을 완료로 바꾼다. 생방송은 끝난 이유·놓친 조각(`liveEnd`)을 줄 수 있다(없으면 null) */
   complete(id: number, finalBytes: number, liveEnd?: LiveEndDto | null): void;
-  fail(id: number, error: AppError, partialBytes?: number | null): void;
+  /** `partialTotalBytes`는 셸이 `.part`·sidecar로 아는 총량(M8b, 모르면 null) */
+  fail(id: number, error: AppError, partialBytes?: number | null, partialTotalBytes?: number | null): void;
   /** Rust가 보내는 앱 이벤트(close-requested 등) */
   emit(event: string, payload: unknown): Promise<void>;
   job(id: number): JobDto | undefined;
   /** 그 주소의 다음 resolve 결과를 바꾼다 */
   setResolve(url: string, r: ResolvedDto | { error: AppError }): void;
+  /** resolveHold로 붙잡아 둔 그 주소의 resolve에 지금 답한다(resolve 표대로. 없으면 invalidUrl) */
+  releaseHold(url: string): void;
   /** 로그인 상태를 바꾸고 auth-changed를 보낸다 */
   setAuth(s: AuthStatusDto): Promise<void>;
+  /**
+   * 브라우저 쪽 취소(Worker 결과 페이지의 [취소], 셸 `Final::Cancelled`)를 흉내 낸다. 끝 상태는 앱 [취소](auth_cancel)와 같다:
+   * 저장 세션(authHeld)이 있으면 그것, 없으면 signedOut(UI 개편 DC-84 ⑨). '로그인을 취소했어요'(cancelled)로 끝나지 않는다
+   */
+  browserCancel(): Promise<void>;
   /** 맡은 채널을 바꾸고 auth-changed를 보낸다(셸의 /api/me 성공을 흉내) */
   setDelegated(channels: ChannelRefDto[]): Promise<void>;
   /** 다음 한 번의 그 command를 실패시킨다 */
   failNext(cmd: string, error: AppError): void;
+  /** 가짜 WorkerApi가 받은 크래시 보고 본문들(보낸 순서, AC-F2-14: 미리 보기 글 == 받은 본문) */
+  crashSent(): string[];
   /** main 창 포커스를 바꾼다(Rust `window-focus` 이벤트 흉내, `WindowFocusPayload`) */
   windowFocus(focused: boolean): Promise<void>;
   /** 그 파일 이름의 다음 check_output 결과를 바꾼다(scenario.outputs와 같은 모양) */
   setOutput(fileName: string, over: Partial<OutputCheck>): void;
+  /** 다음 pick_folder 결과를 바꾼다(`null` = 창 취소, scenario.pickFolder와 같은 모양) */
+  setPickFolder(path: string | null): void;
+  /** 다음 clipboard_link 결과를 바꾼다(scenario.clipboardLink와 같은 모양) */
+  setClipboardLink(link: string | null): void;
+  /** 다음 update_check 결과를 바꾼다(scenario.update.check와 같은 모양, 결과 넷을 한 화면에서 차례로 볼 때) */
+  setUpdateCheck(check: UpdateCheckDto): void;
+  /** 셸 흉내(UI 개편 DC-33 ⑥): 재시작 뒤 자동 이어받기 시도가 끝났다(`auto-resume-settled`). 뒤의 app_info는 settling=false */
+  settleAutoResume(): Promise<void>;
+  /** 작업의 최종 파일 상태를 바꾼다(scenario.files와 같은 모양) */
+  setFile(id: number, state: FileState): void;
+  /**
+   * 셸 흉내(f7 DC-F7.1·F7.7): 1초 틱이 예약 시각에 닿은 작업들을 한 틱에 푼다. `queued` + 예약인 작업의 예약을 지운다(queued 유지).
+   * 가짜는 시각을 판정하지 않으므로 테스트가 고른다. 셸처럼 폴더를 묻지 않는다(DC-F7.13)
+   */
+  releaseSchedules(ids: number[]): void;
+  /**
+   * 셸 흉내(`guard_close`·`close_decision`, f7 DC-F7.8): main 창 ✕. 받는 중(running·pausing) 수와 아직 시각 안 온 예약(queued +
+   * `scheduledAt` > 지금) 수를 세어 둘 다 0이면 막지 않고(`false`, 이벤트 없음), 아니면 `close-requested`를 보내고 `true`
+   */
+  requestClose(): Promise<boolean>;
+  /**
+   * 셸 흉내(f6 DC-F6.2·F6.6): 남은 일이 끝 상태로 0이 된 가장자리. 선택이 켜져 있으면 D9 열기 요청(`pending`)을 보내고,
+   * 창이 비활성이면 경고 OS 알림(C-f6-12, 알림 스위치와 무관)을 하나 적는다. 발동했으면 true
+   */
+  fireAfterAction(): boolean;
+  /** 실행 요청(셈이 30초를 채움)을 받은 동작들(차례대로) */
+  afterActionExecuted(): string[];
+  /** 경고 OS 알림 흉내(제목 상수 이름, 차례대로) */
+  afterActionNotified(): string[];
 }
 
 declare global {
@@ -234,11 +328,18 @@ export const INFO: AppInfo = {
   dataDir: '/e2e/data',
   logDir: '/e2e/logs',
   defaultDownloadFolder: '/e2e/videos',
-  features: { auth: false },
+  // crashReport: 크래시 UI 장면·시험이 계속 찍히게 켠 OS를 흉내 낸다. 끈 OS는 `info.features.crashReport: false`(app.md 구현 중 변경 654)
+  features: { auth: false, crashReport: true },
   legacyCandidate: null,
   platform: 'linux',
+  osVersion: 'ubuntu 22.04',
+  arch: 'x86_64',
+  webviewVersion: '2.44.0',
   textScale: 'default',
   theme: 'system',
+  crashReportAuto: false,
+  crashNotice: null,
+  autoResumeSettling: false,
 };
 
 export const SETTINGS: SettingsDto = {
@@ -262,6 +363,11 @@ export const SETTINGS: SettingsDto = {
   fileNameTemplate: null,
   totalRateLimit: null,
   jobRateLimit: null,
+  notifyCompleted: true,
+  notifyProblems: true,
+  askDownloadFolder: false,
+  lastAskFolder: null,
+  rateWindow: { enabled: false, start: 480, end: 1200, totalRateLimit: null },
 };
 
 // 코어 Progress와 같은 모양: progressive는 바이트 총량, 빠른 다시보기(HLS)는 조각·미디어 초로 진행을 센다(app jobs.ts progressFraction)
@@ -302,7 +408,64 @@ export function install(scenario: Scenario = {}): E2EController {
             ? r.content.channelId === c.channelId
             : r.content.kind === 'clip' && c.kind === 'clip' && r.content.clipId === c.clipId),
     );
-  let settings: SettingsDto = { ...SETTINGS, ...scenario.settings };
+  // 셸처럼 저장한 설정은 새로고침 뒤에도 남는다(f5 AC-F5-12 마지막 폴더 유지): 패치가 한 번이라도 저장되면 이 탭의
+  // sessionStorage에 두고 다시 읽는다. 저장 전(시나리오 그대로)에는 시나리오 값이다. 시험마다 새 브라우저 문맥이라 섞이지 않는다
+  const SAVED_SETTINGS = '__e2e.settings';
+  const savedSettings = (() => {
+    try {
+      const raw = sessionStorage.getItem(SAVED_SETTINGS);
+      return raw ? (JSON.parse(raw) as SettingsDto) : null;
+    } catch {
+      return null;
+    }
+  })();
+  let settings: SettingsDto = savedSettings ?? { ...SETTINGS, ...scenario.settings };
+  // 크래시 보고 자동 보내기 유효값(f2 DC-F2.5). 설정 패치가 아니라 resolve_crash_report로만 바뀐다
+  let crashReportAuto = scenario.info?.crashReportAuto ?? INFO.crashReportAuto;
+  // 크래시 기록(f1 S-1)은 `scenario.info.crashNotice`로 넣는다. 셸은 [×] 확인을 파일에 쓰므로 새로고침 뒤에도 남는다:
+  // 가짜 백엔드는 새로고침마다 시나리오로 다시 시작해 확인 표시만 sessionStorage에 남긴다(AC-F1-12)
+  const crashAckKey = 'e2e.crashAcknowledged';
+  let crashNotice = scenario.info?.crashNotice ?? null;
+  if (crashNotice && sessionStorage.getItem(crashAckKey) === '1') crashNotice = { ...crashNotice, acknowledged: true };
+  /**
+   * 셸 흉내(crash_send.rs `report_body`): 기록 → 보낼 본문(JSON 한 줄, 필드 순서 = 바이트 순서). OS 판은 앞쪽 숫자·점만(아니면
+   * unknown), 위치는 작업 공간 경로만 그대로(아니면 external). 기록이 없으면 null
+   */
+  const crashBody = (): string | null => {
+    if (!crashNotice) return null;
+    const i = { ...INFO, ...scenario.info };
+    const lead = /^[0-9.]*/.exec(i.osVersion ?? '')?.[0] ?? '';
+    const parts: string[] = [];
+    for (const p of lead.split('.')) {
+      if (p === '' || p.length > 9 || parts.length === 4) break;
+      parts.push(p);
+    }
+    const c = crashNotice.crash;
+    const loc = c.exit === 'panic' ? c.location : null;
+    return JSON.stringify({
+      format: 1,
+      appVersion: i.version,
+      os: scenario.platform ?? i.platform,
+      osVersion: parts.length ? parts.join('.') : 'unknown',
+      arch: i.arch ?? 'unknown',
+      kind: c.exit,
+      location: loc === null ? null : /^(crates|app\/src-tauri)\/.+\.rs:[1-9][0-9]{0,6}$/.test(loc) ? loc : 'external',
+    });
+  };
+  /** 가짜 WorkerApi가 받은 본문(crashSent) */
+  const crashSent: string[] = [];
+  // 예전 설정 후보(DC-71): 셸은 답(가져오기·나중에)을 표식 파일로 남겨 다음 실행에 다시 묻지 않는다. 가짜 백엔드는 답만
+  // sessionStorage에 남긴다(새로고침 = 다시 실행). 답하지 않고 새로고침하면 같은 후보가 다시 온다
+  const legacyAnswerKey = 'e2e.legacyAnswered';
+  let legacyCandidate = sessionStorage.getItem(legacyAnswerKey) === '1' ? null : (scenario.info?.legacyCandidate ?? null);
+  const answerLegacy = () => {
+    legacyCandidate = null;
+    sessionStorage.setItem(legacyAnswerKey, '1');
+  };
+  // check_output이 "있다"고 돌려준 경로(셸 App::checked_existing 흉내, DC-70 70.1): open_existing_output은 이것만 연다
+  const checkedExisting = new Set<string>();
+  let picked: string | null = scenario.pickFolder ?? null;
+  let clip: string | null = scenario.clipboardLink ?? null;
   const jobs = new Map<number, JobDto>((scenario.jobs ?? []).map((j) => [j.id, j]));
   let nextId = Math.max(0, ...jobs.keys()) + 1;
   // 가짜 시계: 작업 생성·완료 시각은 실제 시각이 아니라 고정 값이다(화면의 "완료 · … · 시각"이 실행마다 같게)
@@ -336,14 +499,40 @@ export function install(scenario: Scenario = {}): E2EController {
       { index: index++, message },
     );
   };
+  // 셸 흉내(sink.rs, UI 개편 DC-63 ①): 완료를 묶음 창(NOTIFY_BATCH_MS)에 모았다가 창이 닫힐 때 포커스를 한 번 보고
+  // 포커스가 있으면 `completion-batch`(앱 안 갈래)를 보낸다. 포커스가 없으면 OS 알림 갈래라 앱에는 아무것도 오지 않는다
+  let focused = true;
+  let batch: { count: number; title: string } | null = null;
+  const noteCompleted = (j: JobDto) => {
+    if (batch) {
+      batch.count += 1;
+      return;
+    }
+    batch = { count: 1, title: cleanDisplayText(j.title) };
+    setTimeout(() => {
+      const b = batch;
+      batch = null;
+      if (b && focused) void emit('completion-batch', b);
+    }, scenario.notifyBatchMs ?? NOTIFY_BATCH_MS);
+  };
   const put = (j: JobDto, type: 'added' | 'status' = 'status') => {
+    const before = jobs.get(j.id)?.status;
     jobs.set(j.id, j);
     send({ type, job: j });
+    if (j.status === 'completed' && before !== undefined && before !== 'completed') noteCompleted(j);
   };
   /** 채팅 하위 상태만 바꾸고 `chat` 이벤트를 보낸다(셸 `JobEvent::Chat`) */
   const setChat = (j: JobDto, chat: ChatStateDto) => {
     jobs.set(j.id, { ...j, chat });
     send({ type: 'chat', id: j.id, chat });
+  };
+  const files: Record<number, FileState> = { ...scenario.files };
+  const fileOf = (id: number): FileState => files[id] ?? 'present';
+  /** 셸 `DownloadManager::set_missing` 흉내: 완료 작업만, 값이 바뀔 때만 status 이벤트 한 번 */
+  const markMissing = (id: number, missing: boolean) => {
+    const j = must(id);
+    if (j.status !== 'completed' || j.missing === missing) return;
+    put({ ...j, missing });
   };
   const must = (id: number): JobDto => {
     const j = jobs.get(id);
@@ -359,9 +548,26 @@ export function install(scenario: Scenario = {}): E2EController {
     return s;
   };
 
-  const resolveUrl = (a: Record<string, unknown>) => {
-    if (scenario.resolveHold?.includes(a.url as string)) return new Promise<never>(() => {});
-    const r = resolveTable[a.url as string];
+  /** 붙잡아 둔 resolve의 마저 답하기(releaseHold가 부른다) */
+  const held = new Map<string, (() => void)[]>();
+  const resolveUrl = (a: Record<string, unknown>): unknown => {
+    const url = a.url as string;
+    if (scenario.resolveHold?.includes(url)) {
+      return new Promise((res, rej) => {
+        const go = () => {
+          try {
+            res(answerResolve(url));
+          } catch (e) {
+            rej(e);
+          }
+        };
+        held.set(url, [...(held.get(url) ?? []), go]);
+      });
+    }
+    return answerResolve(url);
+  };
+  const answerResolve = (url: string) => {
+    const r = resolveTable[url];
     if (!r) throw err('invalidUrl');
     if ('error' in r) throw r.error;
     // 파일 이름 규칙이 있으면 카드의 제안 이름은 그 규칙을 불러온 영상의 메타에 적용한 이름이다(셸 `ResolvedDto::new` 흉내)
@@ -369,17 +575,109 @@ export function install(scenario: Scenario = {}): E2EController {
     return r;
   };
 
+  // 모두 받은 뒤 동작(f6): 셸 흉내(crates/shell/src/after_action.rs의 최소 모양). 선택은 저장하지 않는다(DC-F6.3).
+  // 셈은 프런트가 보고한 보인 시간만 더한다(DC-73): 보임 보고가 틀리면 실행이 일찍 나가거나 나가지 않는다(T73.6이 이것을 잰다)
+  const afterCfg = scenario.afterAction ?? {};
+  let afterChoice: AfterActionChoice = afterCfg.choice ?? 'nothing';
+  type Cd = { phase: 'idle' } | { phase: 'pending' | 'counting' | 'executing'; op: PowerOpDto; acc: number; since: number | null };
+  let cd: Cd = { phase: 'idle' };
+  const afterExecuted: string[] = [];
+  const afterNotified: string[] = [];
+  let startFailed: PowerOpDto | null = afterCfg.failed ?? null;
+  const COUNTDOWN_MS = 30_000;
+  const countedMs = (c: Extract<Cd, { acc: number }>) => c.acc + (c.since != null ? Date.now() - c.since : 0);
+  const afterState = (closed: CountdownClosedDto | null = null, failed: PowerOpDto | null = null): AfterActionDto => ({
+    choice: afterChoice,
+    sleep: afterCfg.sleep ?? 'available',
+    shutDown: afterCfg.shutDown ?? 'available',
+    countdown:
+      cd.phase === 'idle'
+        ? { phase: 'idle' }
+        : cd.phase === 'counting'
+          ? { phase: 'counting', op: cd.op, remainingSecs: Math.max(1, Math.ceil((COUNTDOWN_MS - countedMs(cd)) / 1000)), visible: cd.since != null }
+          : { phase: cd.phase, op: cd.op },
+    closed,
+    failed,
+  });
+  const afterEmit = (closed: CountdownClosedDto | null = null, failed: PowerOpDto | null = null) => void emit('after-action', afterState(closed, failed));
+  // 1초 틱(셸 spawn_after_action 흉내): 셈 중이면 남은 초를 보내고 30초가 차면 실행한다
+  setInterval(() => {
+    if (cd.phase !== 'counting' || afterCfg.freeze) return;
+    if (countedMs(cd) >= COUNTDOWN_MS) {
+      const op = cd.op;
+      afterExecuted.push(op);
+      cd = { phase: 'idle' };
+      afterChoice = 'nothing';
+      afterEmit(null, afterCfg.fail ? op : null);
+      return;
+    }
+    afterEmit();
+  }, 1000);
+
   const handlers: Record<string, (a: Record<string, unknown>) => unknown> = {
+    after_action_state: () => {
+      const s = afterState(null, startFailed);
+      startFailed = null;
+      return s;
+    },
+    set_after_action: (a) => {
+      const choice = a.choice as AfterActionChoice;
+      // 셸처럼 고를 수 없는 항목·카운트다운 중 변경은 거부한다
+      if (cd.phase !== 'idle') throw err('invalidInput');
+      if (choice !== 'nothing' && afterState()[choice] !== 'available') throw err('invalidInput');
+      afterChoice = choice;
+      const s = afterState();
+      void emit('after-action', s);
+      return s;
+    },
+    extend_countdown: () => {
+      if (cd.phase === 'counting') {
+        cd = { ...cd, acc: 0, since: cd.since != null ? Date.now() : null };
+        afterEmit();
+      }
+      return null;
+    },
+    cancel_countdown: () => {
+      if (cd.phase === 'pending' || cd.phase === 'counting') {
+        cd = { phase: 'idle' };
+        afterChoice = 'nothing';
+        afterEmit('cancelled');
+      }
+      return null;
+    },
+    countdown_visible: (a) => {
+      const v = a.visible === true;
+      if (cd.phase === 'pending' && v) cd = { phase: 'counting', op: cd.op, acc: 0, since: Date.now() };
+      else if (cd.phase === 'counting') {
+        if (v && cd.since == null) cd = { ...cd, since: Date.now() };
+        else if (!v && cd.since != null) cd = { ...cd, acc: countedMs(cd), since: null };
+      }
+      afterEmit();
+      return null;
+    },
     app_info: (): AppInfo => ({
       ...INFO,
       ...scenario.info,
-      features: { auth: auth.state !== 'disabled' },
+      features: { auth: auth.state !== 'disabled', crashReport: scenario.info?.features?.crashReport ?? INFO.features.crashReport },
       platform: scenario.platform ?? INFO.platform,
       textScale: settings.textScale,
       theme: settings.theme,
+      crashReportAuto,
+      crashNotice,
+      legacyCandidate,
     }),
+    // 셸 흉내(CrashSender::acknowledge): 기록이 있으면 확인 표시를 쓰고, 기록이 없으면 아무것도 안 쓰고 지나간다(송신기가 있는 실행.
+    // 실제 셸은 송신기가 없는 실행이면 invalidInput이지만 그 실행은 crashNotice가 늘 null이라 B6가 부르지 않는다)
+    acknowledge_crash: () => {
+      if (crashNotice) {
+        crashNotice = { ...crashNotice, acknowledged: true };
+        sessionStorage.setItem(crashAckKey, '1');
+      }
+      return null;
+    },
     // 셸 흉내(App::web_page_url): 앵커는 도움말에만 붙는다. 다른 페이지에 붙이면 invalidInput
     open_web_page: (a) => {
+      takeFail('open_web_page');
       if (a.anchor != null && a.page !== 'help') throw err('invalidInput');
       return null;
     },
@@ -408,6 +706,8 @@ export function install(scenario: Scenario = {}): E2EController {
     },
     get_settings: () => settings,
     update_settings: (a) => {
+      // 설정 저장 실패 장면(UI 개편 M19a T76.6): failNext('update_settings', …)로 한 번 실패시킨다
+      takeFail('update_settings');
       // 앱이 보낸 인자(calls에 기록됨)를 고치지 않도록 복사한다
       const patch = { ...(a.patch as SettingsPatch) };
       // 셸 흉내: 읽을 수 없는 규칙은 invalidInput, 기본 규칙 문자열은 null(기본)로 저장한다
@@ -415,20 +715,91 @@ export function install(scenario: Scenario = {}): E2EController {
         if (patch.fileNameTemplate.trim() === DEFAULT_TEMPLATE) patch.fileNameTemplate = null;
         else if (previewTemplate(patch.fileNameTemplate).status === 'invalid') throw err('invalidInput');
       }
+      // 셸 흉내: 시간대는 칸마다 합치고, 0~1439 밖이거나 시작과 끝이 같아지면 invalidInput(f7 DC-F7.2)
+      if (patch.rateWindow) {
+        const w = { ...settings.rateWindow, ...patch.rateWindow };
+        if (w.start >= 1440 || w.end >= 1440 || w.start === w.end) throw err('invalidInput');
+        patch.rateWindow = w;
+      }
+      const before = settings.effectiveDownloadFolder;
       settings = { ...settings, ...patch } as SettingsDto;
       if ('downloadFolder' in (a.patch as SettingsPatch)) {
         settings.effectiveDownloadFolder = settings.downloadFolder ?? INFO.defaultDownloadFolder;
+        // 셸과 같게: 기본 저장 폴더가 실제로 바뀌면 묻기 창 마지막 폴더를 비운다. 같은 패치가 준 값은 남는다(DC-F5.5)
+        if (settings.effectiveDownloadFolder !== before && !('lastAskFolder' in patch)) settings.lastAskFolder = null;
+      }
+      try {
+        sessionStorage.setItem(SAVED_SETTINGS, JSON.stringify(settings));
+      } catch {
+        // 저장소를 못 쓰는 문맥(갤러리 등)은 새로고침 유지만 없다
       }
       return settings;
     },
     // 셸과 같게: 저장된 값이 없던 상태의 처음 저장만 사용도 켠다(app.md 구현 중 변경 130)
-    set_naver_cookies: () =>
-      (settings = { ...settings, naverCookiesSaved: true, useNaverCookies: settings.naverCookiesSaved ? settings.useNaverCookies : true }),
+    // failNext('set_naver_cookies', settings 코드)는 셸처럼 쿠키는 저장하고 처음 저장의 자동 켜기만 못 쓴 채 실패한다(UI 개편 DC-87 87-3).
+    // 다른 코드(io 등)는 자격 증명 파일을 못 쓴 것이라 아무것도 저장하지 않고 실패한다(87-4)
+    set_naver_cookies: () => {
+      const f = failures.set_naver_cookies;
+      if (f?.code === 'settings') {
+        delete failures.set_naver_cookies;
+        settings = { ...settings, naverCookiesSaved: true };
+        throw f;
+      }
+      takeFail('set_naver_cookies');
+      return (settings = { ...settings, naverCookiesSaved: true, useNaverCookies: settings.naverCookiesSaved ? settings.useNaverCookies : true });
+    },
     clear_naver_cookies: () => (settings = { ...settings, naverCookiesSaved: false, useNaverCookies: false }),
-    import_legacy: () => null,
-    pick_folder: () => null,
+    // 셸 흉내: 후보 폴더(dir = null)로 가져오면 결과와 상관없이 답이다(DC-71 71.1). 가짜 백엔드는 늘 "찾지 못함"
+    // 고른 폴더는 성공했을 때만 후보·표식을 지운다(`scenario.legacyImport`)
+    import_legacy: (a) => {
+      if (a.dir == null) {
+        answerLegacy();
+        return null;
+      }
+      if (!scenario.legacyImport) return null;
+      answerLegacy();
+      return scenario.legacyImport;
+    },
+    answer_legacy: () => {
+      answerLegacy();
+      return null;
+    },
+    // 셸 흉내: 현지 오프셋(분)은 ±14시간 안만 받는다(f7 DC-F7.10). 값은 calls에 남는다
+    set_local_offset: (a) => {
+      if (Math.abs(a.minutes as number) > 840) throw err('invalidInput');
+      return null;
+    },
+    // 셸 흉내(CrashSender::resolve): 자동 판 [보내기]·이번 건 확인란 체크는 켬, 끔은 끔. 이번 건은 기록의 송신 상태도 셸처럼 바꾼다:
+    // [보내지 않기]·Esc → 안 보냄, [보내기](확인란 해제) → 자동 대기열 밖(noAuto)으로 이 실행에서 보냄(가짜는 곧바로 보냄),
+    // [보내기](확인란 체크) → 자동 규칙으로 보낼 미정 기록. 새로고침하면 시나리오 값으로 돌아간다(가짜 백엔드 규칙)
+    resolve_crash_report: (a) => {
+      takeFail('resolve_crash_report');
+      const d = a.decision as CrashReportDecision;
+      if (d.kind === 'off') crashReportAuto = false;
+      else if (d.kind === 'auto' ? d.send : d.send && d.autoFuture) crashReportAuto = true;
+      if (d.kind === 'once' && crashNotice) {
+        crashNotice = !d.send
+          ? { ...crashNotice, send: 'declined', autoEligible: false }
+          : d.autoFuture
+            ? { ...crashNotice, send: 'pending', autoEligible: true }
+            : { ...crashNotice, send: 'sent', autoEligible: false };
+      }
+      // 보낸 것(이번 건 확인란 해제의 즉시 송신, 자동 켬의 자동 송신)은 가짜 WorkerApi가 받은 본문으로 남긴다(셸 flush 흉내)
+      if (crashNotice && ((d.kind === 'once' && d.send) || (d.kind === 'auto' && d.send))) {
+        const b = crashBody();
+        if (b) crashSent.push(b);
+      }
+      return { crashReportAuto };
+    },
+    // 셸 흉내(CrashSender::preview): 지금 기록을 보낸다면 보낼 본문. 송신 상태와 무관(보낸 기록도 같은 본문), 기록이 없으면 null
+    crash_report_preview: () => crashBody(),
+    pick_folder: () => (scenario.pickFolderPending ? new Promise<never>(() => {}) : picked),
     preview_file_name_template: (a) => previewTemplate(a.template as string),
-    auth_status: () => auth,
+    auth_status: () => {
+      const d = scenario.authStatusDelay;
+      if (d === 'never') return new Promise<never>(() => {});
+      return d == null ? auth : new Promise((r) => setTimeout(() => r(auth), d));
+    },
     auth_login: () =>
       auth.state === 'disabled' || auth.state === 'signedIn' || auth.state === 'pending'
         ? auth
@@ -465,11 +836,31 @@ export function install(scenario: Scenario = {}): E2EController {
       }
       return { result: 'restarting' };
     },
-    clipboard_link: () => null,
+    clipboard_link: () => clip,
     open_app_folder: () => null,
     frontend_ready: () => null,
-    open_output: () => null,
-    reveal_output: () => null,
+    // 셸 흉내(UI 개편 DC-55 (4), App::open_target·reveal_target): 본 결과를 완료 작업의 `missing`에 적고 바뀔 때만 status 1회
+    open_output: (a) => {
+      const id = a.id as number;
+      const state = fileOf(id);
+      markMissing(id, state !== 'present');
+      if (state !== 'present') throw err('fileMissing', { payload: { type: 'path', path: must(id).output } });
+      return null;
+    },
+    open_existing_output: (a) => {
+      if (!checkedExisting.has(a.path as string)) throw err('invalidInput');
+      return null;
+    },
+    reveal_output: (a) => {
+      const id = a.id as number;
+      const state = fileOf(id);
+      markMissing(id, state !== 'present');
+      if (state === 'folderGone') {
+        const out = must(id).output;
+        throw err('fileMissing', { payload: { type: 'path', path: out.slice(0, out.lastIndexOf('/')) } });
+      }
+      return null;
+    },
     quit: () => null,
     resolve: (a) => resolveUrl(a),
     // 편집자 위임(①-4 command, ①-5 화면): 셸 command 이름·모양만 흉내 낸다
@@ -507,17 +898,31 @@ export function install(scenario: Scenario = {}): E2EController {
     check_output: (a): OutputCheck => {
       const folder = (a.folder as string | null) ?? settings.effectiveDownloadFolder;
       const fileName = a.fileName as string;
-      // 셸 흉내(range.md §4.2): 구간이 있으면 이름 끝에 ` (H.MM.SS~H.MM.SS)`를 붙이고 `truncated`가 true다(번호 이름은 흉내 내지 않는다)
+      // 셸 흉내(range.md §4.2·DC-41-2): 쓸 수 없는 글자(Windows 금지 글자)·앞뒤 공백을 고치면 정리, 확장자까지 200바이트를 넘으면
+      // 뒤를 잘라 절단, 구간이 있으면 이름 끝에 ` (H.MM.SS~H.MM.SS)`를 붙여 구간이 원인 집합에 든다(번호 이름은 흉내 내지 않는다)
       const range = a.range as TimeRangeDto | null | undefined;
-      const finalName = range ? `${fileName}${rangeSuffix(range)}` : fileName;
+      const ext0 = extFor(a.qualityId as string);
+      const cleanedName = fileName.trim().replace(/[\\/:*?"<>|]/g, '_');
+      const suffix = range ? rangeSuffix(range, a.durationSecs as number | null | undefined) : '';
+      const enc = new TextEncoder();
+      let head = cleanedName;
+      while (enc.encode(head + suffix + ext0).length > 200) head = Array.from(head).slice(0, -1).join('');
+      const nameChanges: OutputCheck['nameChanges'] = [];
+      if (cleanedName !== fileName) nameChanges.push('cleaned');
+      if (head !== cleanedName) nameChanges.push('truncated');
+      if (range) nameChanges.push('range');
+      const finalName = head + suffix;
       const ext = extFor(a.qualityId as string);
       const path = `${folder}/${finalName}${ext}`;
       const dup = [...jobs.values()].find((j) => j.output === path && ['queued', 'running', 'pausing', 'paused'].includes(j.status));
-      const over = outputs[fileName];
+      // 폴더를 붙인 열쇠(`{폴더}/{이름}`)가 있으면 그 폴더에서만 그 결과다(f5 묻기 폴더의 재검사), 없으면 이름 열쇠
+      const failed = scenario.outputErrors?.[`${folder}/${fileName}`];
+      if (failed) throw failed;
+      const over = outputs[`${folder}/${fileName}`] ?? outputs[fileName];
       const r: OutputCheck = {
         fileName: finalName,
         path,
-        truncated: finalName !== fileName,
+        nameChanges,
         exists: false,
         freeFileName: null,
         partial: null,
@@ -527,6 +932,7 @@ export function install(scenario: Scenario = {}): E2EController {
       };
       // 셸 흉내(chat.md §4.4): 시나리오가 이름을 주지 않았으면 같은 이름의 영상 하나가 겹친다(채팅 파일은 흉내 내지 않는다)
       if (r.exists && over?.conflictNames === undefined) r.conflictNames = [`${finalName}${ext}`];
+      if (r.exists) checkedExisting.add(r.path);
       return r;
     },
     // 셸 흉내(chat.md §4.5): 채팅 파일 충돌은 흉내 내지 않는다(늘 없음). 완료가 아니면 invalidInput
@@ -578,6 +984,7 @@ export function install(scenario: Scenario = {}): E2EController {
         progress: null,
         error: null,
         partialBytes: null,
+        partialTotalBytes: null,
         finalBytes: null,
         missing: false,
         createdAt: clock++,
@@ -587,6 +994,8 @@ export function install(scenario: Scenario = {}): E2EController {
         liveEnd: null,
         // 셸 흉내: 채팅을 고르면 영상이 끝나기를 기다린다(클립·생방송·구간은 셸이 invalidInput으로 거부한다)
         chat: req.saveChat ? waitingChat(settings.chatSubtitle, req.onExisting) : null,
+        // 셸 흉내(f7 DC-F7.1·F7.5): 예약 시각을 그대로 싣는다. 가짜는 작업을 저절로 돌리지 않으므로 시각 판정(1초 틱)도 흉내 내지 않는다
+        scheduledAt: req.scheduledAt ?? null,
       };
       if (req.saveChat && (req.content.kind !== 'video' || req.range)) throw err('invalidInput');
       // 셸 흉내(audio-only.md A9): 오디오는 채팅·클립·생방송·빠른 다시보기와 함께 쓰지 못한다
@@ -600,6 +1009,9 @@ export function install(scenario: Scenario = {}): E2EController {
     subscribe_jobs: (a) => {
       channel = a.onEvent as { id: number };
       index = 0;
+      // 셸 흉내: 보호를 실제로 얻었으면 지금 값을 보낸다(셸은 frontend_ready 뒤 한 번 보낸다, commands.rs ④). 가짜는 듣기 등록이
+      // 끝난 뒤가 확실한 구독 다음 차례에 보낸다(App이 power.start를 jobs.start보다 먼저 부른다)
+      if (scenario.keepAwake != null) setTimeout(() => void emit('keep-awake', { active: scenario.keepAwake }), 0);
       return [...jobs.values()];
     },
     // 셸 흉내: 생방송 녹화를 멈추고 받은 만큼 마무리한다(running → pausing → completed). 생방송이 아니면 invalidInput
@@ -626,7 +1038,16 @@ export function install(scenario: Scenario = {}): E2EController {
       if (j.playbackKind === 'live') throw err('invalidInput');
       // 실제 매니저는 pausing을 거쳐 paused가 된다(코어가 `.part`를 정리할 때까지)
       put({ ...j, status: 'pausing' });
-      put({ ...j, status: 'paused', partialBytes: j.progress?.bytes ?? 0 });
+      // 셸 흉내(f7, app.md 190 ③): 사용자가 멈춘 예약은 예약을 지운다(놓친 예약과 구별)
+      // 셸 흉내(M8b): 멈춘 뒤 `.part`·sidecar로 받은 양과 총량을 다시 읽는다
+      put({ ...j, status: 'paused', scheduledAt: null, partialBytes: j.progress?.bytes ?? 0, partialTotalBytes: j.progress?.totalBytes ?? null });
+      return null;
+    },
+    // 셸 흉내(f7 DC-F7.4): 예약 행 [지금 받기]. queued + 예약이면 예약을 지운다(queued 유지, 진짜 셸은 곧바로 pump).
+    // 예약이 없거나 다른 상태면 아무것도 하지 않는다
+    start_scheduled_now: (a) => {
+      const j = must(a.id as number);
+      if (j.status === 'queued' && j.scheduledAt != null) put({ ...j, scheduledAt: null });
       return null;
     },
     resume_job: (a) => {
@@ -641,7 +1062,10 @@ export function install(scenario: Scenario = {}): E2EController {
       // 셸 흉내(core.md 61): 받다 만 녹화는 "처음부터"로 지우지 않는다
       const requeueable = ['paused', 'failed', 'interrupted', 'skipped'].includes(j.status);
       if (a.restart && requeueable && j.playbackKind === 'live' && (j.partialBytes ?? 0) > 0) throw err('invalidInput');
-      put({ ...j, status: 'queued', error: null, partialBytes: a.restart ? null : j.partialBytes });
+      // 셸 흉내(DC-55 (4)): 완료는 파일이 없고 "처음부터"일 때만 다시 줄 선다(생방송 제외). 그 밖 완료는 invalidInput
+      if (j.status === 'completed' && !(a.restart && j.playbackKind !== 'live' && fileOf(j.id) !== 'present')) throw err('invalidInput');
+      // 셸 흉내(f7 DC-F7.7): 놓친 예약의 [이어받기]는 예약을 지우고 받는다
+      put({ ...j, status: 'queued', error: null, missing: false, scheduledAt: null, partialBytes: a.restart ? null : j.partialBytes, partialTotalBytes: a.restart ? null : j.partialTotalBytes });
       return null;
     },
     remove_job: (a) => {
@@ -673,6 +1097,17 @@ export function install(scenario: Scenario = {}): E2EController {
     },
     { shouldMockEvents: true },
   );
+
+  // 카운트다운 중 남은 일이 다시 생기면(새 받기) 저절로 멈춘다: 닫힘·실행 0·선택 유지(DC-F6.15, AC-F6-08)
+  const enqueueRaw = handlers.enqueue;
+  handlers.enqueue = (a) => {
+    const r = enqueueRaw(a);
+    if (cd.phase === 'pending' || cd.phase === 'counting') {
+      cd = { phase: 'idle' };
+      afterEmit('autoStopped');
+    }
+    return r;
+  };
 
   const ctl: E2EController = {
     calls,
@@ -710,17 +1145,25 @@ export function install(scenario: Scenario = {}): E2EController {
     complete(id, finalBytes, liveEnd = null) {
       put({ ...must(id), status: 'completed', progress: null, finalBytes, finishedAt: clock++, liveEnd });
     },
-    fail(id, error, partialBytes = null) {
-      put({ ...must(id), status: 'failed', progress: null, error, partialBytes, finishedAt: clock++ });
+    fail(id, error, partialBytes = null, partialTotalBytes = null) {
+      put({ ...must(id), status: 'failed', progress: null, error, partialBytes, partialTotalBytes: partialBytes == null ? null : partialTotalBytes, finishedAt: clock++ });
     },
     emit: (event, payload) => emit(event, payload),
     job: (id) => jobs.get(id),
     setResolve(url, r) {
       resolveTable[url] = r;
     },
+    releaseHold(url) {
+      const list = held.get(url) ?? [];
+      held.delete(url);
+      for (const go of list) go();
+    },
     setAuth(s) {
       auth = s;
       return emit('auth-changed', s);
+    },
+    async browserCancel() {
+      if (auth.state === 'pending') await setAuth(scenario.authHeld ?? { ...AUTH_DISABLED, state: 'signedOut' });
     },
     setDelegated(channels) {
       auth = { ...auth, delegatedChannels: channels, delegationsCheckedAt: clock };
@@ -731,9 +1174,53 @@ export function install(scenario: Scenario = {}): E2EController {
     failNext(cmd, error) {
       failures[cmd] = error;
     },
-    windowFocus: (focused) => emit('window-focus', { focused }),
+    crashSent: () => [...crashSent],
+    windowFocus: (f) => {
+      focused = f;
+      return emit('window-focus', { focused: f });
+    },
     setOutput(fileName, over) {
       outputs[fileName] = over;
+    },
+    setPickFolder(path) {
+      picked = path;
+    },
+    setClipboardLink(link) {
+      clip = link;
+    },
+    setUpdateCheck(check) {
+      scenario.update = { ...scenario.update, check };
+    },
+    settleAutoResume() {
+      scenario.info = { ...scenario.info, autoResumeSettling: false };
+      return emit('auto-resume-settled', null);
+    },
+    setFile(id, state) {
+      files[id] = state;
+    },
+    async requestClose() {
+      const now = Math.floor(Date.now() / 1000);
+      const all = [...jobs.values()];
+      const running = all.filter((j) => j.status === 'running' || j.status === 'pausing').length;
+      const scheduled = all.filter((j) => j.status === 'queued' && j.scheduledAt != null && j.scheduledAt > now).length;
+      if (running === 0 && scheduled === 0) return false;
+      await emit('close-requested', { running, scheduled });
+      return true;
+    },
+    fireAfterAction() {
+      if (afterChoice === 'nothing' || cd.phase !== 'idle') return false;
+      cd = { phase: 'pending', op: afterChoice, acc: 0, since: null };
+      if (!focused) afterNotified.push(afterChoice === 'sleep' ? 'NOTIFY_AFTER_DONE_SLEEP_TITLE' : 'NOTIFY_AFTER_DONE_SHUTDOWN_TITLE');
+      afterEmit();
+      return true;
+    },
+    afterActionExecuted: () => [...afterExecuted],
+    afterActionNotified: () => [...afterNotified],
+    releaseSchedules(ids) {
+      for (const id of ids) {
+        const j = jobs.get(id);
+        if (j && j.status === 'queued' && j.scheduledAt != null) put({ ...j, scheduledAt: null });
+      }
     },
   };
   window.__e2e = ctl;

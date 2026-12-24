@@ -148,6 +148,7 @@ const SHAPES = {
 const READ_WAIVERS = {
   'scripts/ci/gates.mjs': {
     'worker/deploy': 'worker·advisories gate의 cwd(표 정의일 뿐 app 작업은 그 gate를 실행하지 않는다)',
+    'app/dist': 'frontend gate의 번들 연락처 검사(bundle-contact.mjs) 인자일 뿐이다. worker 작업은 frontend gate를 실행하지 않는다(T27.6)',
     'Cargo.toml': 'gates.mjs가 import할 때 msrv()로 읽는다(모든 run.mjs 호출). 깨지면 늘 도는 lint가 같은 import에서 실패하므로 worker 영역을 켤 필요가 없다',
   },
   'scripts/ci/measure.mjs': {
@@ -249,7 +250,9 @@ test('(E) 제외 목록의 각 정규식에 걸리는 파일이 그 영역의 �
 //   그 밖의 경로 리터럴(슬래시 포함) → 저장소 루트 기준(fixture("vod/…")류의 rel은 testdata/를 붙인 것도 본다)
 // 풀린 경로가 추적 파일이거나 추적 파일의 폴더면 그 파일들은 app을 켜야 한다.
 const RS_STRING = /"((?:[^"\\\n]|\\.)*)"/g;
-const rsPaths = (line) => [...line.matchAll(RS_STRING)].map((m) => m[1]).filter((s) => /^[\w.@/-]+$/.test(s) && s.includes('/'));
+// 경로 앞뒤를 견주는 인자(`strip_prefix("app/src-tauri/")` 같은 크래시 위치 정규화)는 파일을 읽지 않으므로 뺀다(오탐: 폴더 접두사가 설치기 파일까지 읽는 것으로 잡혔다)
+const PATH_COMPARE = /\b(?:strip_prefix|strip_suffix|starts_with|ends_with)\(\s*"[^"]*"/g;
+const rsPaths = (line) => [...line.replace(PATH_COMPARE, '').matchAll(RS_STRING)].map((m) => m[1]).filter((s) => /^[\w.@/-]+$/.test(s) && s.includes('/'));
 const cargoDirList = cargoDirs.slice().sort((a, b) => b.length - a.length);
 const crateDirOf = (f) => cargoDirList.find((d) => f.startsWith(d)) ?? '';
 function trackedUnder(p) {

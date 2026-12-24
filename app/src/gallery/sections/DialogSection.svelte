@@ -34,10 +34,13 @@
 </script>
 
 <Section name="dialog" heading={TITLE.dialog}>
-  <Row>
+  <!-- 연 쪽(opener, DC-09 09.4): user는 첫 포커스 링이 UA 휴리스틱을 따르고, app(창 닫기 요청처럼 앱이 연 것)은 늘 링을 그린다 -->
+  <Row label="user" vocab="DIALOG_OPENER:user">
     <Button data-dialog-trigger="confirm" onclick={() => (which = 'confirm')}>{DIALOG.open.confirm}</Button>
     <Button data-dialog-trigger="danger" onclick={() => (which = 'danger')}>{DIALOG.open.danger}</Button>
     <Button data-dialog-trigger="custom" onclick={() => (which = 'custom')}>{DIALOG.open.custom}</Button>
+  </Row>
+  <Row label="app" vocab="DIALOG_OPENER:app">
     <Button data-dialog-trigger="loading" onclick={() => (which = 'loading')}>{DIALOG.open.loading}</Button>
   </Row>
 
@@ -46,5 +49,5 @@
   <Dialog open={which === 'custom'} {...customProps} onclose={close}>
     <TextField label={FIELD.label} placeholder={FIELD.placeholder} bind:value={text} />
   </Dialog>
-  <ConfirmDialog open={which === 'loading'} {...loadingProps} onclose={close} />
+  <ConfirmDialog open={which === 'loading'} {...loadingProps} opener="app" onclose={close} />
 </Section>

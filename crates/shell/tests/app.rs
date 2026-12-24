@@ -84,6 +84,11 @@ async fn info_reports_paths_and_phase2_features() {
     assert_eq!(info.version, "1.2.3");
     assert_eq!(info.core_version, chzzk_core::VERSION);
     assert!(!info.features.auth);
+    // 자동 보내기는 이 OS의 B6 켬 표지를 따른다(목록이 비면 거짓인 것은 crash.rs 단위 시험, app.md 구현 중 변경 654)
+    assert_eq!(
+        info.features.crash_report,
+        chzzk_shell::crash::crash_notice_enabled(std::env::consts::OS)
+    );
     assert_eq!(Path::new(&info.config_dir), t.path().join("config"));
     assert_eq!(Path::new(&info.data_dir), t.path().join("data"));
     assert_eq!(Path::new(&info.log_dir), t.path().join("log"));
@@ -124,6 +129,39 @@ async fn info_carries_platform_and_appearance() {
         (info.text_scale, info.theme),
         (TextScale::XLarge, Theme::Dark)
     );
+}
+
+/// 진단 정보 필드(DC-F3.5): OS 버전·CPU 구조는 셸이 채우고, 웹뷰 버전은 앱 셸이 한 번 넣은 값(정제)을 싣는다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn info_carries_os_arch_and_injected_webview_version() {
+    let t = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    let app = open(t.path(), &server);
+    let info = app.info("1.0.0");
+    assert_eq!(info.arch, std::env::consts::ARCH);
+    assert_eq!(info.os_version, chzzk_shell::system_info::os_version());
+    assert!(info.os_version.is_some(), "세 OS 모두 OS 버전을 얻는다");
+    // 넣기 전에는 모른다
+    assert_eq!(info.webview_version, None);
+
+    // 정제를 거쳐 들어가고, 두 번째부터는 무시한다
+    app.set_webview_version(Some(" 131.0.2903.70 웹뷰\n"));
+    app.set_webview_version(Some("999"));
+    assert_eq!(
+        app.info("1.0.0").webview_version.as_deref(),
+        Some("131.0.2903.70")
+    );
+
+    // 얻지 못한 값(None)·정제 뒤 빈 값은 None
+    let t2 = TempDir::new().unwrap();
+    let other = open(t2.path(), &server);
+    other.set_webview_version(Some("웹뷰"));
+    assert_eq!(other.info("1.0.0").webview_version, None);
+    let long = "7".repeat(80);
+    let t3 = TempDir::new().unwrap();
+    let third = open(t3.path(), &server);
+    third.set_webview_version(Some(&long));
+    assert_eq!(third.info("1.0.0").webview_version.unwrap().len(), 64);
 }
 
 /// `open_web_page`가 열 주소: 로그인 서버가 없으면 `invalidInput`, 있으면 출처 아래 고정 경로.
@@ -255,6 +293,7 @@ async fn check_output_defaults_to_settings_folder() {
             "720p",
             PlaybackKind::LiveRewindHls,
             None,
+            None,
             Default::default(),
         )
         .unwrap();
@@ -269,10 +308,62 @@ async fn check_output_defaults_to_settings_folder() {
             "720p",
             PlaybackKind::LiveRewindHls,
             None,
+            None,
             Default::default(),
         )
         .unwrap();
     assert_eq!(Path::new(&c.path), other.join("이름.mp4"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn existing_output_target_opens_only_checked_existing_files() {
+    // 같은 이름 충돌 알림의 [파일 열기](UI 개편 DC-70 70.1): check_output이 "있다"고 돌려준 경로만 연다
+    let t = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    let app = open(t.path(), &server);
+    let dir = t.path().join("out");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("이름.mp4");
+    let check = |app: &chzzk_shell::App| {
+        app.check_output(
+            Some(dir.to_str().unwrap()),
+            "이름",
+            &ContentRef::Video { video_no: 1 },
+            "720p",
+            PlaybackKind::LiveRewindHls,
+            None,
+            None,
+            Default::default(),
+        )
+        .unwrap()
+    };
+    // 아직 없는 파일: 확인했어도 "있다"가 아니므로 열 수 없다
+    let c = check(&app);
+    assert!(!c.exists);
+    assert_eq!(
+        app.existing_output_target(&c.path).unwrap_err().code,
+        ErrorCode::InvalidInput
+    );
+    // 파일이 생긴 뒤 다시 확인하면 그 경로만 열 수 있다
+    std::fs::write(&file, b"x").unwrap();
+    let c = check(&app);
+    assert!(c.exists);
+    assert_eq!(app.existing_output_target(&c.path).unwrap(), file);
+    // 확인하지 않은 다른 경로는 거부
+    let other = dir.join("다른.mp4");
+    std::fs::write(&other, b"x").unwrap();
+    assert_eq!(
+        app.existing_output_target(&other.to_string_lossy())
+            .unwrap_err()
+            .code,
+        ErrorCode::InvalidInput
+    );
+    // 확인한 뒤 사라졌으면 fileMissing
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(
+        app.existing_output_target(&c.path).unwrap_err().code,
+        ErrorCode::FileMissing
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -405,5 +496,193 @@ fn volume_platform_picks_windows_names_on_fat() {
     assert_ne!(
         output_path(folder, name, Platform::Windows),
         output_path(folder, name, Platform::Linux)
+    );
+}
+
+/// UI 개편 DC-55 (1) `changeFolder` 판정: 저장 위치를 바꾼 뒤 실패 작업을 다시 시도해도 출력 경로는 추가할 때의 폴더다.
+/// 그래서 작업 행(place `job`)의 오류 동작에는 [저장 폴더 변경…]을 잇지 않고 뺀다(`errors.ts` diskFull).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn retry_keeps_output_after_folder_change() {
+    let t = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    let app = open(t.path(), &server);
+    let job = app.enqueue(request("영상")).await.unwrap();
+    wait_status(&app, job.id, JobStatus::Failed).await;
+    let (before, _) = app.manager.output_of(job.id).unwrap();
+    let other = t.path().join("새 폴더");
+    app.update_settings(SettingsPatch {
+        download_folder: Nullable::Set(other.to_string_lossy().into_owned()),
+        ..SettingsPatch::default()
+    })
+    .unwrap();
+    app.resume_job(job.id, false).await.unwrap();
+    let (after, _) = app.manager.output_of(job.id).unwrap();
+    assert_eq!(after, before);
+    assert!(!after.starts_with(&other));
+}
+
+/// 완료 기록 하나를 jobs.json에 써 두고 앱을 연다(파일 없음 표시는 저장하지 않으므로 reconcile이 계산한다)
+fn open_with_completed(root: &Path, server: &MockServer, output: &Path) -> App {
+    use chzzk_shell::dto::{ContentKindDto, OnExisting};
+    use chzzk_shell::jobs::{JOBS_FILE, JOBS_VERSION, JobRecord, JobStore, JobsFile};
+    let rec = JobRecord {
+        scheduled_at: None,
+        embed_metadata: true,
+        id: JobId(1),
+        url: "https://chzzk.naver.com/video/1".into(),
+        content: ContentRef::Video { video_no: 1 },
+        title: "완료".into(),
+        channel_name: "c".into(),
+        channel_id: None,
+        kind: ContentKindDto::Video,
+        quality_id: "720p".into(),
+        quality_label: "720p".into(),
+        expected_kind: PlaybackKind::LiveRewindHls,
+        recording_id: None,
+        output: output.to_path_buf(),
+        on_existing: OnExisting::Overwrite,
+        concurrency: 4,
+        status: JobStatus::Completed,
+        created_at: 1,
+        finished_at: Some(2),
+        stopped_at: None,
+        range: None,
+        final_bytes: Some(1),
+        last_error: None,
+        discard_on_start: false,
+        output_replaced: false,
+        partial_bytes: None,
+        partial_total_bytes: None,
+        missing: false,
+        live_end: None,
+        chat: None,
+    };
+    let data = root.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let file = JobsFile {
+        v: JOBS_VERSION,
+        next_id: 2,
+        jobs: vec![rec],
+    };
+    std::fs::write(data.join(JOBS_FILE), JobStore::encode(&file).unwrap()).unwrap();
+    open(root, server)
+}
+
+/// UI 개편 DC-55 (4) · T55.3: [열기]가 파일 없음이면 그 행을 곧바로 "완료 · 파일 없음"(missing true + 작업 이벤트 1회),
+/// [폴더에서 보기]가 폴더를 열면(Reveal::Folder) 같고, 파일을 되돌리면 Reveal::Item → false. 저장하지 않고 재시작 뒤 reconcile이 계산한다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn open_reveal_mark_missing_and_reconcile_round_trip() {
+    use common::harness::Recorder;
+    let t = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    let folder = t.path().join("out");
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("완료.mp4");
+    std::fs::write(&file, b"x").unwrap();
+    let id = JobId(1);
+    let missing = |app: &App| {
+        app.manager
+            .list()
+            .iter()
+            .find(|j| j.id == id)
+            .unwrap()
+            .missing
+    };
+    {
+        let app = open_with_completed(t.path(), &server, &file);
+        assert!(!missing(&app));
+        let rec = Recorder::new();
+        app.manager.subscribe(rec.sink());
+        let events = || rec.trace(id).len();
+
+        // 파일을 옮겼다: [열기]가 fileMissing이고 행이 곧바로 파일 없음(이벤트 1회)
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(
+            app.open_target(id).unwrap_err().code,
+            ErrorCode::FileMissing
+        );
+        assert!(missing(&app));
+        assert_eq!(events(), 1);
+        // 다시 눌러도 이벤트는 더 없다
+        assert!(app.open_target(id).is_err());
+        assert_eq!(events(), 1);
+        // 폴더만 있다: Reveal::Folder도 missing true(이미 true라 이벤트 없음)
+        assert_eq!(
+            app.reveal_target(id).unwrap(),
+            Reveal::Folder(folder.clone())
+        );
+        assert!(missing(&app));
+        assert_eq!(events(), 1);
+        // 파일을 되돌렸다: Reveal::Item → false(이벤트 1회)
+        std::fs::write(&file, b"x").unwrap();
+        assert_eq!(app.reveal_target(id).unwrap(), Reveal::Item(file.clone()));
+        assert!(!missing(&app));
+        assert_eq!(events(), 2);
+        // 폴더까지 없다: Reveal도 fileMissing이고 missing true(행에 [처음부터 다시 받기] 길이 남는다, 화면 시험 몫)
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(
+            app.reveal_target(id).unwrap_err().code,
+            ErrorCode::FileMissing
+        );
+        assert!(missing(&app));
+        assert_eq!(events(), 3);
+        app.manager.flush();
+        let saved = std::fs::read_to_string(t.path().join("data").join("jobs.json")).unwrap();
+        assert!(!saved.contains("missing"), "missing은 저장하지 않는다");
+    }
+    // 재시작: 파일이 없으면 reconcile이 true, 되돌리면 false
+    {
+        let app = open(t.path(), &server);
+        assert!(missing(&app));
+    }
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(&file, b"x").unwrap();
+    let app = open(t.path(), &server);
+    assert!(!missing(&app));
+}
+
+/// 앱 셸이 1초마다 부르는 틱 command와 `set_local_offset`(f7 DC-F7.3·F7.10)이 설정·매니저에 닿는다: 현지 오프셋을
+/// 받기 전에는 시간대가 꺼진 취급이라 저장값, 받은 뒤에는 시간대 값이 매니저 합계 상한이 된다. 범위 밖 오프셋은
+/// `invalidInput`. 예약 틱은 풀 것이 없으면 빈 목록, 없는 작업의 [지금 받기]는 `jobNotFound`다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tick_commands_reach_settings_and_manager() {
+    let t = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    std::fs::create_dir_all(t.path().join("config")).unwrap();
+    // 하루 거의 전부(0:00~23:59)를 덮는 시간대: 끝 1분만 밖이다
+    std::fs::write(
+        t.path().join("config").join("settings.json"),
+        r#"{"totalRateLimit":5000000,"rateWindow":{"enabled":true,"start":0,"end":1439,"totalRateLimit":2000000}}"#,
+    )
+    .unwrap();
+    let app = open(t.path(), &server);
+    assert_eq!(
+        app.apply_rate_limits(),
+        Some(5_000_000),
+        "오프셋 전: 저장값"
+    );
+    assert_eq!(app.manager.rate_limits().0, Some(5_000_000));
+
+    // 지금 UTC 분이 시간대 밖(23:59)에 걸리지 않을 오프셋을 고른다
+    let utc_minute = (chzzk_shell::jobs::now_secs() / 60) % 1440;
+    let offset = if utc_minute >= 1430 { 60 } else { 0 };
+    app.set_local_offset(offset).unwrap();
+    assert_eq!(app.manager.rate_limits().0, Some(2_000_000), "시간대 안");
+    assert_eq!(app.apply_rate_limits(), Some(2_000_000));
+
+    assert_eq!(
+        app.set_local_offset(15 * 60).unwrap_err().code,
+        ErrorCode::InvalidInput
+    );
+    assert_eq!(
+        app.apply_rate_limits(),
+        Some(2_000_000),
+        "받아 둔 값 그대로"
+    );
+
+    assert!(app.tick_schedules().is_empty());
+    assert_eq!(
+        app.start_scheduled_now(JobId(999)).unwrap_err().code,
+        ErrorCode::JobNotFound
     );
 }

@@ -253,7 +253,7 @@ pub struct HlsRange {
 - 생방송 자동 이어받기 제외 규칙(core.md 59 "셸: `.part`가 없는 생방송은 자동 이어받기에서 뺀다")은 `is_live()` 기준이다(`manager.rs:1021`). 구간 작업은 `LiveRewindHls`라서 이 규칙과 만나지 않는다.
 
 ### 4.2 파일 이름 접미사(`naming`)
-- `naming::range_suffix(r: &TimeRange) -> String`: 이름 끝에 ` (H.MM.SS~H.MM.SS)`를 붙인다. 예: `제목 (0.10.00~0.20.00).mp4`. 끝을 모르면(`end_ms = None`) ` (H.MM.SS~)`다. 예: `제목 (0.10.00~).mp4`. 끝 시각을 지어내 찍지 않으려는 것이다. R2로 이 모양이 확정됐다. "~ 뒤가 비면 끝까지"로 읽힌다는 근거는 여전히 없다(**가정**). 번호 이름이 이미 ` ({n})`을 쓴다(`output.rs:80`). 그래서 같은 이름이 있으면 `제목 (0.10.00~0.20.00) (2)`가 된다.
+- `naming::range_suffix(r: &TimeRange) -> String`: 이름 끝에 ` (H.MM.SS~H.MM.SS)`를 붙인다. **UI 개편 M16(DC-42)부터 `range_suffix(r, duration_secs: Option<f64>)`: 끝은 `min(끝, 내림 길이)`의 초 내림(시작 이하이면 끝 그대로, 길이가 없으면 끝 그대로)이라 카드 구간 줄과 같은 숫자다. 요청 범위는 그대로(range-editor.md §23).** 예: `제목 (0.10.00~0.20.00).mp4`. 끝을 모르면(`end_ms = None`) ` (H.MM.SS~)`다. 예: `제목 (0.10.00~).mp4`. 끝 시각을 지어내 찍지 않으려는 것이다. R2로 이 모양이 확정됐다. "~ 뒤가 비면 끝까지"로 읽힌다는 근거는 여전히 없다(**가정**). 번호 이름이 이미 ` ({n})`을 쓴다(`output.rs:80`). 그래서 같은 이름이 있으면 `제목 (0.10.00~0.20.00) (2)`가 된다.
 - **`:`는 쓰지 않는다.** Windows는 `:`를 `_`로 바꾸고 macOS도 바꾼다(`naming.rs:143-144`, R47). `~`와 `.`는 금지 목록에 없다. 접미사를 붙인 뒤 이름 전체는 기존 `sanitize_filename(Platform)`을 거친다.
 - **생방송 이름과 모양이 겹치지 않는다**(3차 개정). 생방송 이름은 앞에 `[생방송 YYMMDD-HHMM] `를 붙인다(`naming.rs`의 `ContentKind::Live` 갈래, core.md 58 "파일 이름"). 구간 접미사는 뒤에 붙고 둥근 괄호다.
 - **자를 때는 제목 쪽을 줄인다.** 지금 `output_path`는 이름 끝부터 자르므로(`naming.rs:225-228`), 그대로 두면 접미사가 잘린다. "제목 쪽을 줄이는" helper는 생방송 PR에서도 생기지 않았다. 생방송 접두는 `default_filename`에서 제목 앞에 붙고, 길이 처리는 기존 `output_path`에 맡긴다(`git diff bff221d df454c3 -- crates/core/src/naming.rs`에 자르기 helper 추가가 없다). 그래서 이 PR이 새로 만든다. `free_name`의 선례(`output.rs:72-84`: 접미사 길이만큼 이름을 먼저 줄인다)를 따른다(R48). 세 `Platform`을 한 호스트에서 테스트한다.

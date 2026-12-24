@@ -7,9 +7,11 @@
   import { onDestroy } from 'svelte';
   import { t } from '../../copy/ko';
   import { formatClock, formatClockLong } from '../../format/duration';
-  import { clampHandle, handleBounds, handleKey, type Handle } from '../../rangeEdit';
+  import { clampHandle, handleBounds, handleKey, seekKey, type Handle } from '../../rangeEdit';
   import {
     MIN_VIEW_SECS,
+    offscreenPair,
+    TICK_LABEL_PX,
     dragViewEdge,
     panBy,
     placement,
@@ -61,6 +63,11 @@
     ondrag?: (active: boolean) => void;
     /** 끌기를 Esc로 취소했을 때(부모가 누르기 전 초안으로 되돌린다) */
     oncancel?: () => void;
+    /**
+     * 길이를 모를 때(UI 개편 M15 DC-50): 같은 높이의 빈 트랙 면만 그리고 그 안 세로 가운데에 이 문장을 한 번 둔다.
+     * 눈금·띠·손잡이·위치선·범위 막대는 그리지 않는다(slider 0). group의 aria-describedby가 이 문장 id도 가리킨다
+     */
+    empty?: { id: string; text: string } | null;
   }
 
   let {
@@ -81,6 +88,7 @@
     onfollow,
     ondrag,
     oncancel,
+    empty = null,
   }: Props = $props();
 
   const uid = $props.id();
@@ -89,14 +97,19 @@
   let trackEl: HTMLDivElement | null = $state(null);
   /** 트랙 칸 폭(px). 눈금 간격 계산용. 첫 측정 전에는 0이라 눈금이 없다 */
   let trackW = $state(0);
+  /** 눈금 글자 한 개가 차지하는 폭(선에서 글자 끝까지, px). 글자 크기 설정을 따라 커진다(Y4). 첫 측정 전·jsdom은 상수 */
+  let tickLabelW = $state(TICK_LABEL_PX);
+  let tickProbe: HTMLSpanElement | null = $state(null);
 
   const isZoomed = $derived(zoomed(view, length));
+  /** 그릴 손잡이. 길이를 모를 때는 없다(DC-50 ③: slider 0) */
+  const handles = $derived<Handle[]>(empty ? [] : ['start', 'end']);
   const sel = $derived({ start, end, band });
   const bounds = $derived({
     start: handleBounds('start', sel, length),
     end: handleBounds('end', sel, length),
   });
-  const tickList = $derived(visibleTicks(view, trackW));
+  const tickList = $derived(visibleTicks(view, trackW, tickLabelW));
 
   /** 띠·흐림의 보이는 범위 안 비율(0..1로 자른다) */
   const fraction = (secs: number) => Math.min(1, Math.max(0, xOfSecs(secs, 1, view)));
@@ -116,15 +129,14 @@
   }
   const valueOf = (h: Handle) => (h === 'start' ? start : end);
   const placeOf = (h: Handle) => placement(Math.min(length, Math.max(0, valueOf(h))), view);
-  /** 같은 쪽 밖에 둘이 쌓이면 세로로 반씩 나눈다(시작이 위, RE12) */
-  const stackOf = (h: Handle): 'top' | 'bottom' | null => {
-    const a = placeOf('start');
-    if (a === 'inside' || a !== placeOf('end')) return null;
-    return h === 'start' ? 'top' : 'bottom';
-  };
+  /** 같은 쪽 밖에 둘이면 시간 순서대로 가로로 나란히(DC-46 ②): 가장자리 칩(edge)과 그 안쪽 옆 칩(next) */
+  const pairOf = (h: Handle) => offscreenPair(placeOf('start'), placeOf('end'), h);
 
   function measure() {
     if (trackEl) trackW = trackEl.getBoundingClientRect().width;
+    // 선에서 글자 끝까지 = 표지의 눈금 칸 기준 왼쪽(--space-4) + 폭(정수로 반올림되므로 1을 더한다).
+    // 상수보다 좁으면 상수(기본 글자 크기의 간격 그대로). jsdom은 둘 다 0이라 상수
+    if (tickProbe) tickLabelW = Math.max(TICK_LABEL_PX, tickProbe.offsetLeft + tickProbe.offsetWidth + 1);
   }
   $effect(() => {
     if (!trackEl) return;
@@ -132,6 +144,8 @@
     if (typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(measure);
     ro.observe(trackEl);
+    // 글자 크기 설정이 바뀌면 표지 글자 폭이 바뀐다
+    if (tickProbe) ro.observe(tickProbe);
     return () => ro.disconnect();
   });
 
@@ -263,6 +277,65 @@
     if (next.start !== view.start || next.span !== view.span) {
       onfollow?.(false);
       onview(next);
+    }
+  }
+
+  // ---- 지금 위치 slider(UI 개편 M15 DC-44 ②, APG Media Seek Slider) ----
+  // 결합된 동안 하나. 보이는 선(.position)은 장식(aria-hidden)이고, 눈금 줄 높이의 --hit-min 정사각 손잡이가 slider다.
+  // 보이는 범위 밖이면 그쪽 가장자리에 붙는다(포커스가 있는 채로 확대해도 요소가 사라지지 않게)
+  const posShown = $derived(!empty && coupled && position != null);
+  const posPlace = $derived(position == null ? 'inside' : placement(Math.min(length, Math.max(0, position)), view));
+  const posNow = $derived(position == null ? 0 : Math.min(Math.floor(length), Math.max(0, Math.floor(position))));
+  const posText = $derived(
+    t('rangeEditor.position.value', { current: formatClockLong(posNow), total: formatClockLong(Math.floor(length)) }),
+  );
+
+  /** 키로 옮긴 위치가 보이게 범위를 옮긴다(조작 줄 [N초 뒤로·앞으로]처럼 따라가기를 켠다) */
+  function posSeek(secs: number) {
+    const v = Math.min(length, Math.max(0, secs));
+    onseek(v);
+    onfollow?.(true);
+    setView(reveal(view, v, length));
+  }
+
+  function posKey(e: KeyboardEvent) {
+    if (isImeKey(e)) return;
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const step = seekKey(e.key, { shift: false, alt: false, ctrl: false, meta: false });
+    const target = step != null ? (position ?? 0) + step : e.key === 'Home' ? 0 : e.key === 'End' ? length : null;
+    if (target == null) return;
+    // 뿌리 처리기는 slider 위의 ←/→를 탐색하지 않는다(두 번 옮기지 않는다)
+    e.preventDefault();
+    posSeek(target);
+  }
+
+  /** 손잡이 끌기 = 탐색(보이는 범위 안으로 자른다). 누르기만 하면 옮기지 않는다 */
+  let posDrag: { pointerId: number; node: HTMLElement } | null = null;
+  function posDown(e: PointerEvent) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const node = e.currentTarget as HTMLElement;
+    node.focus();
+    posDrag = { pointerId: e.pointerId, node };
+    try {
+      node.setPointerCapture?.(e.pointerId);
+    } catch {
+      // 캡처를 못 잡아도 손잡이 위 움직임으로 이어진다
+    }
+  }
+  function posMove(e: PointerEvent) {
+    if (!posDrag || e.pointerId !== posDrag.pointerId) return;
+    const r = trackRect();
+    const v = secsAtX(e.clientX - r.left, r.width, view);
+    onseek(Math.min(view.start + view.span, Math.max(view.start, v)));
+  }
+  function posUp() {
+    const d = posDrag;
+    posDrag = null;
+    try {
+      d?.node.releasePointerCapture?.(d.pointerId);
+    } catch {
+      // 이미 놓였다
     }
   }
 
@@ -447,8 +520,8 @@
   role="group"
   id={groupId}
   aria-label={t('rangeEditor.timeline.title')}
-  aria-describedby={describedby}
-  aria-keyshortcuts="Plus Minus 0"
+  aria-describedby={empty ? [describedby, empty.id].filter(Boolean).join(' ') : describedby}
+  aria-keyshortcuts={empty ? undefined : 'Plus Minus 0'}
   tabindex="-1"
   data-timeline
   bind:this={el}
@@ -462,7 +535,7 @@
 
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="track" bind:this={trackEl} onpointerdown={trackDown}>
-    {#if isZoomed}
+    {#if isZoomed && !empty}
       <!-- 보이는 범위 막대: 엄지 몸통 = 끌어 이동, 양 끝 8px = 끌어 폭 조절 -->
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <div
@@ -494,37 +567,66 @@
     <div class="axis">
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="ruler" aria-hidden="true" ondblclick={rulerDbl}>
-        {#each tickList as s (s)}
-          <span class="tick" style:--p={xOfSecs(s, 1, view)}><span class="tick-label">{formatClock(s)}</span></span>
-        {/each}
+        <!-- 눈금 글자 폭 표지(보이지 않음): 가장 긴 눈금 글자로 잰다 -->
+        {#if !empty}
+          <span class="tick-label tick-probe" bind:this={tickProbe}>{formatClock(Math.max(length, 0))}</span>
+          {#each tickList as s (s)}
+            <span class="tick" style:--p={xOfSecs(s, 1, view)}><span class="tick-label">{formatClock(s)}</span></span>
+          {/each}
+        {/if}
       </div>
-      <div class="lanes">
+      <div class={['lanes', empty && 'lanes-empty']}>
         <div class="lane lane-video" data-lane="video" aria-hidden="true"></div>
         <div class="lane lane-audio" data-lane="audio" aria-hidden="true"></div>
-        {#if band}
+        {#if empty}
+          <!-- 길이 모름(DC-50 ②): 빈 트랙 자리 안 세로 가운데에 한 번. 넘치면 트랙 칸이 문장 높이까지 늘어난다 -->
+          <p id={empty.id} class="lack">{empty.text}</p>
+        {:else if band}
           <!-- 흐림은 트랙 줄에만(눈금 줄은 덮지 않는다), 띠는 구간의 위아래 -->
           <div class="shade" aria-hidden="true">
+            <!-- 고대비에서만 칠하는 구간 안쪽 면(DC-46 ①: 안 Highlight·밖 Canvas). 보통·다크는 흐림 + 띠라 그리지 않는다 -->
+            <span class="fill" style:--p={bandA}><span class="fill-in" style:--p={bandW}></span></span>
             <span class="dim dim-before" style:--p={bandA}></span>
             <span class="dim dim-after" style:--p={bandB}></span>
             <span class="band band-top" style:--p={bandA}><span class="band-in" style:--p={bandW}></span></span>
             <span class="band band-bottom" style:--p={bandA}><span class="band-in" style:--p={bandW}></span></span>
           </div>
         {/if}
-        <!-- 지금 위치선: 흐림·띠 위, 손잡이 아래(DOM 순서가 쌓임 순서다). 눈금 줄까지 닿도록 위로 --hit-min만큼 뻗는다 -->
-        {#if coupled && position != null && placement(position, view) === 'inside'}
+        <!-- 지금 위치선: 흐림·띠 위, 손잡이 아래(DOM 순서가 쌓임 순서다). 머리는 눈금 줄 아래 --space-8 자리(글자 칸 아래)라 위로 그만큼만 뻗는다(DC-46 ③) -->
+        {#if !empty && coupled && position != null && placement(position, view) === 'inside'}
           <div class="position" aria-hidden="true" style:--p={xOfSecs(position, 1, view)}></div>
         {/if}
-        {#each ['start', 'end'] as const as h (h)}
+        {#if posShown}
+          <div class={['pos-anchor', posPlace !== 'inside' && `pos-pinned pos-pinned-${posPlace}`]} style:--p={fraction(position ?? 0)}>
+            <div
+              class="pos-knob"
+              role="slider"
+              tabindex="0"
+              data-placement={posPlace}
+              aria-label={t('rangeEditor.position.label')}
+              aria-valuemin="0"
+              aria-valuemax={Math.floor(length)}
+              aria-valuenow={posNow}
+              aria-valuetext={posText}
+              onpointerdown={posDown}
+              onpointermove={posMove}
+              onpointerup={posUp}
+              onpointercancel={posUp}
+              onkeydown={posKey}
+            ></div>
+          </div>
+        {/if}
+        {#each handles as h (h)}
           {@const place = placeOf(h)}
-          {@const stack = stackOf(h)}
-          <div class={['anchor', `anchor-${h}`, place !== 'inside' && `pinned pinned-${place}`, stack && `stack-${stack}`]} style:--p={fraction(valueOf(h))}>
+          {@const pair = pairOf(h)}
+          <div class={['anchor', `anchor-${h}`, place !== 'inside' && `pinned pinned-${place}`, pair && `pair-${pair}`]} style:--p={fraction(valueOf(h))}>
             <div
               class="thumb"
               role="slider"
               tabindex="0"
               data-side={h}
               data-placement={place}
-              data-stack={stack ?? undefined}
+              data-pair={pair ?? undefined}
               aria-label={t(h === 'start' ? 'range.start' : 'range.end')}
               aria-controls={fieldIds?.[h]}
               aria-valuemin={bounds[h].min}
@@ -569,9 +671,12 @@
     min-width: 0;
     overflow: hidden;
   }
-  .label-sb,
-  .label-ruler {
+  .label-sb {
     height: var(--hit-min);
+  }
+  /* 눈금 줄 높이 = max(--hit-min, 눈금 글자 줄 + --space-8)(DC-46 ③, rangeView.rulerHeight): 기본 24·크게 28·아주 크게 38 */
+  .label-ruler {
+    height: max(var(--hit-min), calc(var(--leading-caption) + var(--space-8)));
   }
   .label {
     display: flex;
@@ -647,9 +752,10 @@
   .axis {
     position: relative;
   }
+  /* 글자 칸은 위, 그 아래 --space-8은 위치선 머리 자리다(머리가 글자를 덮지 않는다, DF-25) */
   .ruler {
     position: relative;
-    height: var(--hit-min);
+    height: max(var(--hit-min), calc(var(--leading-caption) + var(--space-8)));
   }
   .tick {
     position: absolute;
@@ -669,8 +775,40 @@
     color: var(--fg-muted);
     white-space: nowrap;
   }
+  .tick-probe {
+    visibility: hidden;
+  }
   .lanes {
     position: relative;
+  }
+  /* 길이 모름(DC-50): 트랙 두 칸 높이는 그대로이고, 문장이 넘치면(아주 크게·좁은 폭) 칸이 문장 높이까지 늘어난다 */
+  .lanes-empty {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(var(--timeline-lane-h), auto) minmax(var(--timeline-lane-sm-h), auto);
+  }
+  .lanes-empty > .lane {
+    grid-column: 1;
+    height: auto;
+  }
+  .lanes-empty > .lane-video {
+    grid-row: 1;
+  }
+  .lanes-empty > .lane-audio {
+    grid-row: 2;
+  }
+  /* 타임라인이 없는 까닭을 말하는 유일한 글자라 12px --fg-muted가 아니라 본문 크기 --fg다(foundations §3) */
+  .lack {
+    position: relative;
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    align-self: center;
+    margin: 0;
+    padding: var(--space-4) var(--space-8);
+    font-size: var(--text-body);
+    line-height: var(--leading-body);
+    color: var(--fg);
+    text-align: center;
   }
   .lane {
     width: 100%;
@@ -684,6 +822,20 @@
     background: var(--surface-2);
   }
   /* 흐림·띠: 트랙 줄 위. 클릭은 트랙으로 통과한다 */
+  /* 고대비 구간 안쪽 칠: 바깥 상자가 구간 시작에서 시작하고 안쪽 상자가 폭이다(띠와 같은 두 겹, DL7). 보통·다크에는 없다 */
+  .fill {
+    display: none;
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(var(--p) * 100%);
+    right: 0;
+  }
+  .fill-in {
+    display: block;
+    width: calc(var(--p) * 100%);
+    height: 100%;
+  }
   .shade {
     position: absolute;
     inset: 0;
@@ -728,10 +880,11 @@
       height: calc(var(--timeline-band-w) * 1.5);
     }
   }
-  /* 지금 위치선: 눈금 줄 위 머리 + 시간 영역 전체 높이. 손잡이보다 아래, 흐림·띠보다 위 */
+  /* 지금 위치선: 머리는 눈금 글자 칸 아래(눈금 줄 아랫변에 붙음), 선은 머리 윗변에서 트랙 아래끝까지(DC-46 ③).
+     손잡이보다 아래, 흐림·띠보다 위 */
   .position {
     position: absolute;
-    top: calc(0px - var(--hit-min));
+    top: calc(0px - var(--space-8));
     bottom: 0;
     left: calc(var(--p) * 100%);
     width: 0;
@@ -743,6 +896,43 @@
     position: absolute;
     top: 0;
     left: calc(0px - var(--space-6));
+    width: var(--space-12);
+    height: var(--space-8);
+    background: var(--fg);
+    border-bottom-left-radius: var(--radius-badge);
+    border-bottom-right-radius: var(--radius-badge);
+  }
+
+  /* 지금 위치 slider: 눈금 줄 아랫변에 붙은 --hit-min 정사각(≥ 24×24, coarse 40), 위치선 머리가 아래쪽 가운데에 온다.
+     면은 투명이고 보이는 것은 위치선과 머리다(포커스 링은 전역 :focus-visible) */
+  .pos-anchor {
+    position: absolute;
+    top: 0;
+    left: calc(var(--p) * 100%);
+    width: 0;
+    height: 0;
+  }
+  .pos-anchor.pos-pinned-before {
+    left: 0;
+  }
+  .pos-anchor.pos-pinned-after {
+    left: 100%;
+  }
+  .pos-knob {
+    position: absolute;
+    top: calc(0px - var(--hit-min));
+    left: calc(0px - var(--hit-min) / 2);
+    width: var(--hit-min);
+    height: var(--hit-min);
+    border-radius: var(--radius-badge);
+    touch-action: none;
+  }
+  /* 보이는 범위 밖이면 위치선이 없으므로 가장자리 손잡이에 머리만 그린다(손잡이 아랫변 = 눈금 줄 아랫변에 붙음) */
+  .pos-pinned .pos-knob::before {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    left: calc(50% - var(--space-6));
     width: var(--space-12);
     height: var(--space-8);
     background: var(--fg);
@@ -807,7 +997,7 @@
     background: var(--accent-pressed);
   }
 
-  /* 화면 밖 손잡이: 가장자리에 붙인 32×64 꼴(같은 쪽 둘이면 32×32). 안의 chevron 하나 */
+  /* 화면 밖 손잡이: 가장자리에 붙인 32×64 꼴. 안의 chevron 하나. 같은 쪽 둘이면 시간 순서대로 가로로 나란히(DC-46 ②) */
   .anchor.pinned-before {
     left: 0;
   }
@@ -837,13 +1027,12 @@
     border-top-left-radius: var(--radius-control);
     border-bottom-left-radius: var(--radius-control);
   }
-  .pinned.stack-top .thumb {
-    height: var(--space-32);
-    margin-top: calc(0px - var(--space-32));
+  /* 앞쪽: 시작 칩이 가장자리(x = 0), 끝 칩이 그 오른쪽 / 뒤쪽: 끝 칩이 오른쪽 가장자리, 시작 칩이 그 왼쪽 */
+  .pinned-before.pair-next .thumb {
+    left: var(--space-32);
   }
-  .pinned.stack-bottom .thumb {
-    height: var(--space-32);
-    margin-top: 0;
+  .pinned-after.pair-next .thumb {
+    right: var(--space-32);
   }
 
   @media (forced-colors: active) {
@@ -854,28 +1043,74 @@
     .dim {
       display: none;
     }
-    .band-in,
+    /* 길이 모름 문장은 두 트랙 경계에 걸친다: 고대비에서는 경계선(CanvasText)이 글자 밑을 가로질러 밑줄처럼 보이므로
+       글자 상자만 Canvas로 덮는다(M15 리뷰 처리 캡처 nolen-F1366) */
+    .lack {
+      justify-self: center;
+      background: Canvas;
+    }
+    /* 구간 안쪽 트랙 면을 칠하고(DC-46 ①) 위아래 띠 선은 CanvasText */
+    .fill {
+      display: block;
+    }
+    .fill-in,
     .sb-sel-in {
       background: Highlight;
     }
+    /* 범위 막대의 바탕 레일(전체 길이 선)은 CanvasText(검증 v1 visual2-8): 작성자 면(--track)이 바탕과 같아져 엄지와 구간만 떴다.
+       구간(Highlight)이 그 위에 그려진다 */
+    .sb-rail {
+      background: CanvasText;
+    }
+    /* 칠이 두 트랙의 경계선(CanvasText)을 덮으므로 칠 안에서는 같은 자리에 HighlightText 선을 다시 긋는다(M16 리뷰 캡처 D1:
+       칠 안에서 영상·소리 트랙이 한 면으로 합쳐졌다) */
+    .fill-in {
+      position: relative;
+    }
+    .fill-in::after {
+      content: '';
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: calc(var(--timeline-lane-h) - var(--timeline-band-w) / 2);
+      height: var(--timeline-band-w);
+      background: HighlightText;
+    }
+    .band-in {
+      background: CanvasText;
+    }
+    /* 손잡이 몸통은 칠(Highlight)과 맞닿으므로 Highlight·CanvasText 몸통을 쓰지 않는다(흰 고대비에서 칠과 약 1.4:1).
+       ButtonFace 몸통 + ButtonText 2px 테두리(짝 규칙 rb-D-25). 한쪽만 밖인 칩은 칠 위에 오므로(구간이 가장자리까지 칠해진다) 같은 짝이다 */
     .thumb {
-      background: Highlight;
-      border-color: CanvasText;
+      background: ButtonFace;
+      border: 2px solid ButtonText;
     }
     .thumb::after {
-      background: CanvasText;
+      background: ButtonText;
     }
     .pinned .thumb {
+      color: ButtonText;
+    }
+    /* 같은 쪽 밖 칩 둘(DC-46 ② 조건별 표 forced "현행 색"): 구간이 통째로 화면 밖이라 칠이 없고 칩은 Canvas 트랙 위에 온다.
+       현행대로 Highlight 몸통 + CanvasText 테두리 + HighlightText chevron(고른 구간의 끝이라는 표시) */
+    .pinned:is(.pair-edge, .pair-next) .thumb {
+      background: Highlight;
+      border-color: CanvasText;
       color: HighlightText;
     }
+    /* 위치선: CanvasText 심 + 양옆 Canvas 1px 테두리(칠 안·밖 어디서나 바로 옆 면과 대비, DC-46 ①) */
     .position {
       border-inline-start-color: CanvasText;
+      outline: 1px solid Canvas;
     }
-    .position::before {
+    .position::before,
+    .pos-pinned .pos-knob::before {
       background: CanvasText;
     }
+    /* 범위 막대 엄지도 같은 짝: CanvasText 테두리 + 바깥 Canvas 1px(구간 표시 Highlight 위를 지날 때) */
     .sb-thumb {
       border-color: CanvasText;
+      outline: 1px solid Canvas;
     }
   }
 </style>

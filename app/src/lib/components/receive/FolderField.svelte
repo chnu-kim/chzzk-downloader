@@ -9,16 +9,19 @@
     path: string;
     onchange: () => void;
     disabled?: boolean;
+    /** 폴더 줄 아래 caption(f5 "이번 한 건만" C-f5-4). 없으면 그리지 않는다 */
+    help?: string;
   }
 
-  let { path, onchange, disabled = false }: Props = $props();
+  let { path, onchange, disabled = false, help }: Props = $props();
 </script>
 
-<FieldRow label={t('dialog.legacy.item.folder')}>
+<FieldRow label={t('dialog.legacy.item.folder')} {help}>
   {#snippet control()}
     <span class="selectable ellipsis">{path}</span>
   {/snippet}
   {#snippet actions()}
-    <Button variant="ghost" size="sm" class="edge-end" {disabled} onclick={onchange}>{t('folder.change')}</Button>
+    <!-- 카드 줄 끝 단추는 모두 secondary sm(DC-14 14.4) -->
+    <Button size="sm" {disabled} onclick={onchange}>{t('folder.change')}</Button>
   {/snippet}
 </FieldRow>

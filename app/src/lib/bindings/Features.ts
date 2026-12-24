@@ -7,4 +7,9 @@ export type Features = {
 /**
  * 로그인(Worker 주소가 있는 빌드). 릴리스는 늘 true(build.rs가 주소 없이는 막는다)
  */
-auth: boolean, };
+auth: boolean, 
+/**
+ * 크래시 보고 송신(자동 보내기 스위치·보낼 내용 펼침). 이 OS의 B6 켬 표지(`crash::crash_notice_enabled`)와 같은 값이다.
+ * 꺼진 OS에서는 스위치를 켜도 보내지 않으므로 그리지 않는다(app.md 구현 중 변경 654)
+ */
+crashReport: boolean, };

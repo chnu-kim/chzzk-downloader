@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vitest';
+/// <reference types="node" />
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it, vi } from 'vitest';
 import { audioQuality, check, liveResolved, quality, resolved, vodResolved } from '../test/fixtures';
 import type { TimeRangeDto } from './bindings';
 import { t } from './copy/ko';
@@ -10,6 +14,11 @@ import {
   downloadBlock,
   recentSecondLine,
   DEFAULT_CHOICES,
+  askFolderBeforeDownload,
+  askBypassesBlock,
+  askStartFolder,
+  askStops,
+  plannedFileName,
   buildEnqueueRequest,
   canDownload,
   checkKey,
@@ -64,7 +73,7 @@ describe('표시', () => {
     expect(qualityFps(quality({ frameRate: null }))).toBeNull();
     // 8 Mbps × 3600초 / 8 = 3.6e9 B
     expect(qualitySize(quality(), 3600)).toBe('약 3.6GB');
-    expect(qualitySize(quality(), 3600, 1024)).toBe('약 3.4GB');
+    expect(qualitySize(quality(), 3600, 1024)).toBe('약 3.3GB'); // 1024 진법은 두 단계 자르기(DC-68): floor(floor(3.6e9/1024²)·10/1024) = 33
     expect(qualitySize(quality({ bandwidth: null }), 3600)).toBeNull();
     expect(qualitySize(quality(), null)).toBeNull();
   });
@@ -111,7 +120,7 @@ describe('buildEnqueueRequest (§6.4 표)', () => {
       onExisting: 'skip',
       restart: false,
     });
-    expect(buildEnqueueRequest(r, q, '/v', c, { existing: 'overwrite', partialFresh: false })).toMatchObject({
+    expect(buildEnqueueRequest(r, q, '/v', c, { existing: 'overwrite', partialFresh: false, partialOtherFresh: false })).toMatchObject({
       fileName: c.fileName,
       onExisting: 'overwrite',
       restart: false,
@@ -120,7 +129,7 @@ describe('buildEnqueueRequest (§6.4 표)', () => {
 
   it('덮어쓰기는 완성 파일이 있을 때 직접 고른 경우에만', () => {
     // 파일이 없으면 덮어쓰기 선택이 남아 있어도(이전 입력) skip이다.
-    expect(buildEnqueueRequest(r, q, null, check(), { existing: 'overwrite', partialFresh: false }).onExisting).toBe('skip');
+    expect(buildEnqueueRequest(r, q, null, check(), { existing: 'overwrite', partialFresh: false, partialOtherFresh: false }).onExisting).toBe('skip');
     // 같은 작업의 .part만 있을 때도 skip(이어받아 마무리할 때 그사이 생긴 파일을 덮어쓰지 않는다).
     const p = check({ partial: { bytes: 5, sameJob: true, recording: false } });
     expect(buildEnqueueRequest(r, q, null, p, DEFAULT_CHOICES).onExisting).toBe('skip');
@@ -129,17 +138,17 @@ describe('buildEnqueueRequest (§6.4 표)', () => {
   it('같은 작업의 .part: 이어받기 false / 처음부터 true', () => {
     const c = check({ partial: { bytes: 1_288_490_188, sameJob: true, recording: false } });
     expect(buildEnqueueRequest(r, q, null, c, DEFAULT_CHOICES).restart).toBe(false);
-    expect(buildEnqueueRequest(r, q, null, c, { existing: 'number', partialFresh: true }).restart).toBe(true);
+    expect(buildEnqueueRequest(r, q, null, c, { existing: 'number', partialFresh: true, partialOtherFresh: false }).restart).toBe(true);
   });
 
   it('다른 .part는 안내만: restart=false', () => {
     const c = check({ partial: { bytes: 10, sameJob: false, recording: false } });
-    expect(buildEnqueueRequest(r, q, null, c, { existing: 'number', partialFresh: true }).restart).toBe(false);
+    expect(buildEnqueueRequest(r, q, null, c, { existing: 'number', partialFresh: true, partialOtherFresh: false }).restart).toBe(false);
   });
 
   it('번호 붙인 새 이름에는 .part 선택이 해당하지 않는다', () => {
     const c = check({ exists: true, freeFileName: '이름 (2)', partial: { bytes: 5, sameJob: true, recording: false } });
-    expect(buildEnqueueRequest(r, q, null, c, { existing: 'number', partialFresh: true })).toMatchObject({
+    expect(buildEnqueueRequest(r, q, null, c, { existing: 'number', partialFresh: true, partialOtherFresh: false })).toMatchObject({
       fileName: '이름 (2)',
       restart: false,
     });
@@ -148,10 +157,11 @@ describe('buildEnqueueRequest (§6.4 표)', () => {
       exists: true,
       partialSame: null,
       partialOther: false,
+      partialOtherChoice: false,
       partialRecording: false,
     });
     // 덮어쓰기를 고르면 그 이름의 .part 안내가 다시 나온다
-    expect(notices(c, { existing: 'overwrite', partialFresh: false }).partialSame).toBe(5);
+    expect(notices(c, { existing: 'overwrite', partialFresh: false, partialOtherFresh: false }).partialSame).toBe(5);
   });
 });
 
@@ -167,12 +177,13 @@ describe('받다 만 녹화 .part (core.md 61)', () => {
     });
 
   it('안내만 띄우고 같은 이름 파일·받다 만 안내는 숨긴다', () => {
-    const n = notices(rec(), { existing: 'overwrite', partialFresh: true });
+    const n = notices(rec(), { existing: 'overwrite', partialFresh: true, partialOtherFresh: false });
     expect(n).toEqual({
       duplicate: false,
       exists: false,
       partialSame: null,
       partialOther: false,
+      partialOtherChoice: false,
       partialRecording: true,
     });
     // 완성 파일이 없는 이름이어도 같다
@@ -183,8 +194,8 @@ describe('받다 만 녹화 .part (core.md 61)', () => {
     for (const exists of [true, false]) {
       const c = rec({ exists });
       for (const existing of ['number', 'overwrite'] as const) {
-        expect(usesFreeName(c, { existing, partialFresh: true })).toBe(true);
-        expect(buildEnqueueRequest(r, q, null, c, { existing, partialFresh: true })).toMatchObject({
+        expect(usesFreeName(c, { existing, partialFresh: true, partialOtherFresh: false })).toBe(true);
+        expect(buildEnqueueRequest(r, q, null, c, { existing, partialFresh: true, partialOtherFresh: false })).toMatchObject({
           fileName: '이름 (2)',
           restart: false,
           onExisting: 'skip',
@@ -230,14 +241,14 @@ describe('canDownload', () => {
     expect(canDownload({ ...base, check: check({ duplicateJobId: 4 }) })).toBe(false);
     expect(canDownload({ ...base, check: check({ exists: true, freeFileName: null }) })).toBe(false);
     expect(
-      canDownload({ ...base, check: check({ exists: true }), choices: { existing: 'overwrite', partialFresh: false } }),
+      canDownload({ ...base, check: check({ exists: true }), choices: { existing: 'overwrite', partialFresh: false, partialOtherFresh: false } }),
     ).toBe(true);
     expect(canDownload({ ...base, ownership: 'notOwn' })).toBe(false);
     expect(canDownload({ ...base, ownership: 'unknown' })).toBe(false);
   });
 
   it('사유가 있으면 늘 받을 수 없다(downloadBlock과 어긋나지 않는다)', () => {
-    const overwrite = { existing: 'overwrite', partialFresh: false } as const;
+    const overwrite = { existing: 'overwrite', partialFresh: false, partialOtherFresh: false } as const;
     const rec = { bytes: 10, sameJob: false, recording: true };
     const cases = [
       { ownership: 'notOwn' as const, fileName: 'a', check: check(), choices: DEFAULT_CHOICES },
@@ -375,7 +386,7 @@ describe('downloadBlock', () => {
   });
 
   it('빈 번호 이름이 없으면 noFreeName: 번호를 골랐을 때와 받다 만 녹화', () => {
-    const overwrite = { existing: 'overwrite', partialFresh: false } as const;
+    const overwrite = { existing: 'overwrite', partialFresh: false, partialOtherFresh: false } as const;
     const noFree = check({ exists: true, freeFileName: null });
     expect(blk('own', 'a', noFree)).toBe('noFreeName');
     expect(blk('own', 'a', noFree, overwrite)).toBeNull();
@@ -606,6 +617,19 @@ describe('구간 편집 모델(range-editor.md §5.2·§5.3, RE-1)', () => {
     // 시작이 내림 길이와 올림 길이 사이이면 길이 0 구간 대신 올림 끝을 그대로 보인다
     expect(rangeSummary({ startMs: 5400000, endMs: 5401000 }, 5400.4)).toEqual({ range: '1:30:00~1:30:01', length: '0:00:01' });
   });
+  // UI 개편 DC-42 T42.4: 카드 구간 줄 끝 = 저장될 이름·파일 이름·MP4 제목 끝. Rust naming::range_suffix와 같은 벡터 파일을 읽는다
+  it('rangeSummary: 공유 벡터(crates/core/testdata/range-name-end-vectors.json)의 카드 끝·길이와 이름 끝 숫자가 같다', () => {
+    const v = JSON.parse(readFileSync(resolve(__dirname, '../../../crates/core/testdata/range-name-end-vectors.json'), 'utf8')) as {
+      rows: { startMs: number; endMs: number | null; durationSecs: number | null; card: string; length: string | null; suffix: string }[];
+    };
+    expect(v.rows.length).toBeGreaterThanOrEqual(6);
+    for (const r of v.rows) {
+      const got = rangeSummary({ startMs: r.startMs, endMs: r.endMs }, r.durationSecs);
+      expect(got, JSON.stringify(r)).toEqual({ range: r.card, length: r.length });
+      // 이름 접미사의 끝 숫자(H.MM.SS)는 카드 끝(H:MM:SS)과 같은 시각이다
+      expect(r.suffix.replace(/^ \(|\)$/g, '').replace(/\./g, ':'), JSON.stringify(r)).toBe(r.card);
+    }
+  });
   it('rangeSummary: 길이를 몰라도 끝이 있으면 그대로', () => {
     expect(rangeSummary({ startMs: 600000, endMs: 1200000 }, null)).toEqual({ range: '0:10:00~0:20:00', length: '0:10:00' });
   });
@@ -642,5 +666,101 @@ describe('구간 편집 모델(range-editor.md §5.2·§5.3, RE-1)', () => {
     it('오류 → null (오류 칸에 전체 길이를 말하지 않는다)', () => {
       expect(lengthLine({ error: { field: 'start', kind: 'format' }, range: null, durationSecs: 600, size })).toBeNull();
     });
+  });
+});
+
+// f5 묻기 함수(DC-F5.1·F5.4·F5.5)
+describe('f5 묻기 함수', () => {
+  const ASK = '/Volumes/외장/영상';
+  const base = check();
+  const exists = { exists: true, freeFileName: `${base.fileName} (1)` };
+
+  it('askBypassesBlock: 폴더에 묶인 막힘(목록에 있음·빈 번호 이름 없음)만 묻기로 넘는다(F5-M2 리뷰 D1)', () => {
+    expect(askBypassesBlock('duplicate')).toBe(true);
+    expect(askBypassesBlock('noFreeName')).toBe(true);
+    expect(askBypassesBlock('ownership')).toBe(false);
+    expect(askBypassesBlock('emptyName')).toBe(false);
+  });
+
+  it('askStartFolder: (가) → (나) → (다), 빈 값은 건너뛴다(AC-F5-08)', () => {
+    expect(askStartFolder('/a', '/b', '/c')).toBe('/a');
+    expect(askStartFolder(null, '/b', '/c')).toBe('/b');
+    expect(askStartFolder(null, null, '/c')).toBe('/c');
+    expect(askStartFolder('', '', '')).toBeUndefined();
+  });
+
+  it('plannedFileName: 번호 이름이면 freeFileName, 덮어쓰기면 원래 이름', () => {
+    expect(plannedFileName(check(exists), DEFAULT_CHOICES)).toBe(exists.freeFileName);
+    expect(plannedFileName(check(exists), { ...DEFAULT_CHOICES, existing: 'overwrite' })).toBe(base.fileName);
+  });
+
+  it('askStops: 충돌 안내 다섯 가지와 이름 변경은 멈추고, 아무것도 없으면 멈추지 않는다(AC-F5-02)', () => {
+    expect(askStops(base, DEFAULT_CHOICES, check())).toBe(false);
+    expect(askStops(base, DEFAULT_CHOICES, check({ duplicateJobId: 3 }))).toBe(true);
+    expect(askStops(base, DEFAULT_CHOICES, check(exists))).toBe(true);
+    expect(askStops(base, DEFAULT_CHOICES, check({ partial: { bytes: 1, sameJob: true, recording: false } }))).toBe(true);
+    expect(askStops(base, DEFAULT_CHOICES, check({ partial: { bytes: 1, sameJob: false, recording: false } }))).toBe(true);
+    expect(askStops(base, DEFAULT_CHOICES, check({ partial: { bytes: 1, sameJob: false, recording: true }, freeFileName: 'x (1)' }))).toBe(true);
+    // 정리된 이름이 다르면 이름 변경 표지(nameChanges)와 무관하게 멈춘다
+    expect(askStops(base, DEFAULT_CHOICES, check({ fileName: '다른 이름', nameChanges: [] }))).toBe(true);
+    // 묻기 전이 번호 이름이었으면 새 폴더의 원래 이름은 "다른 이름"이다
+    expect(askStops(check(exists), DEFAULT_CHOICES, check())).toBe(true);
+    expect(askStops(check(exists), { ...DEFAULT_CHOICES, existing: 'overwrite' }, check())).toBe(false);
+  });
+
+  const run = (picked: string | null, after: ReturnType<typeof check> | Error = check()) => {
+    const pick = vi.fn(async () => picked);
+    const recheck = vi.fn(async () => {
+      if (after instanceof Error) throw after;
+      return after;
+    });
+    return { pick, recheck, out: askFolderBeforeDownload({ start: '/s', cardFolder: '/card', before: base, choices: DEFAULT_CHOICES, pick, recheck }) };
+  };
+
+  it('askFolderBeforeDownload: 취소면 cancelled(재검사 0), 같은 폴더면 same(재검사 0)', async () => {
+    let r = run(null);
+    expect(await r.out).toEqual({ kind: 'cancelled' });
+    expect(r.pick).toHaveBeenCalledWith('/s');
+    expect(r.recheck).not.toHaveBeenCalled();
+    r = run('/card');
+    expect(await r.out).toEqual({ kind: 'same', folder: '/card' });
+    expect(r.recheck).not.toHaveBeenCalled();
+  });
+
+  it('askFolderBeforeDownload: 다른 폴더는 그 폴더를 재검사해 go·stop·checkFailed', async () => {
+    let r = run(ASK);
+    expect((await r.out).kind).toBe('go');
+    expect(r.recheck).toHaveBeenCalledWith(ASK);
+    r = run(ASK, check(exists));
+    expect(await r.out).toMatchObject({ kind: 'stop', folder: ASK });
+    r = run(ASK, new Error('io'));
+    expect(await r.out).toMatchObject({ kind: 'checkFailed', folder: ASK });
+  });
+
+  it('askFolderBeforeDownload: 창 열기 실패는 던진다(호출처의 pick_folder 오류 경로, 사양 보충 S-7)', async () => {
+    const pick = vi.fn(async () => {
+      throw new Error('창 실패');
+    });
+    await expect(askFolderBeforeDownload({ start: undefined, cardFolder: '/c', before: base, choices: DEFAULT_CHOICES, pick, recheck: vi.fn() })).rejects.toThrow('창 실패');
+  });
+
+  // AC-F5-05 [grep]: 묻기 함수는 정의 하나 + 호출처는 [받기](ResolveCard)뿐이다(예약 등록 f7 F7-M3가 같은 함수를 부른다).
+  // 묻기 제목으로 폴더 창을 여는 곳도 그 카드 하나다(행 [이어받기]·[다시 시작]·모아 받기는 묻지 않는다, DC-F5.4)
+  it('AC-F5-05 묻기 함수 호출처: 정의 1 + ResolveCard 1, 묻기 창 제목은 ResolveCard에만', () => {
+    const root = fileURLToPath(new globalThis.URL('.', import.meta.url).href);
+    const files: string[] = [];
+    const walk = (d: string) => {
+      for (const n of readdirSync(d)) {
+        const p = join(d, n);
+        if (statSync(p).isDirectory()) walk(p);
+        else if (/\.(ts|svelte)$/.test(n) && !/\.test\.ts$/.test(n) && !p.includes('bindings')) files.push(p);
+      }
+    };
+    walk(root);
+    const hits = (re: RegExp) =>
+      files.flatMap((p) => [...readFileSync(p, 'utf8').matchAll(re)].map(() => p.replace(root, '').replaceAll('\\', '/')));
+    expect(hits(/export async function askFolderBeforeDownload\(/g)).toEqual(['receive.ts']);
+    expect(hits(/(?<!function )askFolderBeforeDownload\(/g)).toEqual(['components/receive/ResolveCard.svelte']);
+    expect(hits(/t\('pickFolder\.askTitle'/g)).toEqual(['components/receive/ResolveCard.svelte']);
   });
 });

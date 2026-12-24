@@ -38,9 +38,10 @@ async function openCard(app: App, r = VOD, extra: Scenario = {}) {
   await app.page.getByRole('button', { name: t('common.load') }).click();
   const card = app.page.getByRole('region', { name: r.meta.title });
   await expect(card).toBeVisible();
-  // 검사가 끝나 [받기]가 켜진 뒤에 잰다(비활성 면의 대비는 잴 대상이 아니다)
-  // (생방송 카드도 같다: live.spec.ts와 같은 방식으로 켜질 때까지 기다린다)
-  await expect(card.getByRole('button', { name: t('card.download') })).not.toHaveAttribute('aria-disabled', 'true');
+  // 검사가 끝나 주 단추가 켜진 뒤에 잰다(비활성 면의 대비는 잴 대상이 아니다)
+  // (생방송 카드도 같다: 주 단추가 [녹화하기]일 뿐 live.spec.ts와 같은 방식으로 켜질 때까지 기다린다, UI 개편 DC-26 ②)
+  const submit = r.content.kind === 'live' ? t('card.live.start') : t('card.download');
+  await expect(card.getByRole('button', { name: submit, exact: true })).not.toHaveAttribute('aria-disabled', 'true');
   return card;
 }
 
@@ -72,6 +73,15 @@ test('[영상 보기]를 누르면 카드의 주소와 content로 watch_open을 
   const video = card.locator('video');
   await expect(video).toBeVisible();
   await expect(video).toHaveAttribute('aria-label', t('watch.player.a11y', { title: VOD.meta.title }));
+  // 접근 이름(VM 실기 vm-1): 이름은 영상 노드 하나에만(같은 이름 묶음이 두 겹이면 화면 읽기가 두 번 읽는다, 구현 중 변경 913).
+  // 데이터가 오기 전에는 aria-busy, 오면 지워 웹뷰가 다시 계산하게 한다
+  const name = t('watch.player.a11y', { title: VOD.meta.title });
+  await expect(card.getByLabel(name, { exact: true })).toHaveCount(1);
+  await expect(video).toHaveAccessibleName(name);
+  await expect(video).toHaveAttribute('aria-busy', 'true');
+  await video.evaluate((v) => v.dispatchEvent(new Event('loadeddata')));
+  await expect(video).not.toHaveAttribute('aria-busy', /.*/);
+  await expect(video).toHaveAccessibleName(name);
   await expect(video).toHaveAttribute('preload', 'metadata');
   await expect(video).toHaveAttribute('src', DUMMY_SRC);
   expect(await video.evaluate((v: HTMLVideoElement) => v.autoplay)).toBe(false);
@@ -110,7 +120,10 @@ test('게이트가 거부하면 받기와 같은 오류 문구를 보인다', as
   await canPlay(app.page, 'maybe');
   const card = await openCard(app, VOD, { watch: 'denied' });
   await openWatch(card);
-  await expect(card.getByRole('alert')).toContainText(errorCopy({ code: 'notOwnContent' } as never, { place: 'resolve' }).title);
+  // 소유권 거부는 막힘이라 warning(role=status)이다(DC-16 톤 표, 리뷰 M3 D6)
+  const title = errorCopy({ code: 'notOwnContent' } as never, { place: 'resolve' }).title;
+  await expect(card.getByRole('status').filter({ hasText: title }).first()).toBeVisible();
+  await expect(card.getByRole('alert')).toHaveCount(0);
   await app.axe('미리보기 게이트 거부');
 });
 
@@ -135,5 +148,5 @@ test('일반 VOD 카드에는 구간 편집 UI(찍기·손잡이·구간 줄)가
 test('720×520 기본 펼침에서도 [받기]는 뷰포트 안에 있다(sticky 바닥 줄)', async ({ app }) => {
   await app.page.setViewportSize({ width: 720, height: 520 });
   const card = await openCard(app, VOD, { watchSrc: DUMMY_SRC });
-  await expect(card.getByRole('button', { name: t('card.download') })).toBeInViewport();
+  await expect(card.getByRole('button', { name: t('card.download'), exact: true })).toBeInViewport();
 });

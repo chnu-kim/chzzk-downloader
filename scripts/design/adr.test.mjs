@@ -51,9 +51,14 @@ export function checkAdrs(adrs, docs = []) {
     nums.push(Number(file.slice(0, 4)));
   }
   const sorted = [...nums].sort((a, b) => a - b);
+  // 병렬 작업 줄(레인)의 임시 번호 묶음: 0001부터의 연속 뒤에 N01(N ≥ 1)에서 다시 시작하는 묶음을 허용한다.
+  // 묶음 안은 연속이어야 하고 합칠 때 다시 매긴다(UI 개편 레인 B, app.md 구현 중 변경 160).
+  let expect = 1;
   sorted.forEach((n, i) => {
-    if (i > 0 && n === sorted[i - 1]) warn(String(n).padStart(4, '0'), 'DA1', '번호가 중복이다');
-    if (n !== i + 1 && !(i > 0 && n === sorted[i - 1])) warn(String(n).padStart(4, '0'), 'DA1', `번호가 0001부터 연속이 아니다(${i + 1}번이 비었다)`);
+    if (i > 0 && n === sorted[i - 1]) { warn(String(n).padStart(4, '0'), 'DA1', '번호가 중복이다'); return; }
+    if (n !== expect && n > expect && n % 100 === 1 && n > 100) expect = n;
+    if (n !== expect) warn(String(n).padStart(4, '0'), 'DA1', `번호가 0001부터 연속이 아니다(${expect}번이 비었다)`);
+    expect = n + 1;
   });
 
   for (const { file, text } of adrs) {
@@ -223,6 +228,14 @@ test('음성 씨앗: DA1 번호 빈칸·중복', () => {
   assert.ok(checkAdrs(dup).some((x) => x.includes('중복')));
 });
 
+test('DA1 레인 묶음: N01부터 연속인 묶음은 통과하고, 묶음 안 빈칸·N01이 아닌 도약은 잡는다', () => {
+  const at = (n) => ({ file: `${String(n).padStart(4, '0')}-x.md`, text: GOOD.replace('# 0001', `# ${String(n).padStart(4, '0')}`) });
+  assert.deepEqual(checkAdrs([at(1), at(2), at(301), at(302)]).filter((x) => x.includes('DA1:')), []);
+  assert.ok(checkAdrs([at(1), at(301), at(303)]).some((x) => x.includes('DA1:')));
+  assert.ok(checkAdrs([at(1), at(300)]).some((x) => x.includes('DA1:')));
+  assert.ok(checkAdrs([at(1), at(101), at(102), at(301)]).filter((x) => x.includes('DA1:')).length === 0);
+});
+
 test('양성 씨앗: [취향] 표시에 같은 줄 "확인:"이 있으면 통과, 채택은 E4면 통과', () => {
   assert.deepEqual(seed(GOOD.replace('한다.', '값은 13px [취향]이다. 확인: D62 과업.')), []);
   assert.deepEqual(seed(GOOD.replace('상태: 채택(잠정)', '상태: 채택').replace('E1 | 가짜', 'E4 | 가짜').replace('최고 등급: E1', '최고 등급: E4')), []);
@@ -233,4 +246,15 @@ test('음성 씨앗: DA11 없는 ADR 인용과 맥락 D 번호 불일치', () =>
   assert.ok(checkAdrs(adrs, [{ file: 'x.md', text: 'D5, ADR-0099' }]).some((x) => x.includes('DA11:')));
   assert.ok(checkAdrs(adrs, [{ file: 'x.md', text: 'D36, ADR-0001' }]).some((x) => x.includes('DA11:')));
   assert.deepEqual(checkAdrs(adrs, [{ file: 'x.md', text: 'D5, ADR-0001' }]), []);
+});
+
+// UI 개편 f2 AC-F2-01(ADR-0501, AF-01): O6은 동의한 크래시 보고만 예외로 좁혔고 사용 계측 금지·DA9 금지어는 그대로다
+test('O6: 동의한 크래시 보고 예외 문장과 증거원 보충이 있고, DA9 음성 씨앗은 그대로 잡힌다', () => {
+  const gov = read(join(SYS, 'governance.md'));
+  const o6 = gov.split('\n').find((l) => l.startsWith('| O6 |')) ?? '';
+  assert.match(o6, /\*\*텔레메트리를 만들지 않는다\. 예외는 사용자가 동의한 크래시 보고 하나다\*\*/);
+  assert.match(o6, /사용 계측은 여전히 없고/);
+  assert.match(o6, /동의한 크래시 보고\(버전·종류·위치 집계\)/);
+  assert.match(o6, /ADR-0501/);
+  assert.ok(seed(GOOD.replace('한다.', '이탈률을 본다.')).some((x) => x.includes('DA9')));
 });

@@ -263,7 +263,7 @@ INSERT OR IGNORE INTO blocked (channel_id, channel_name, blocked_by, blocked_at)
 | (새) `auth.dailyLimit.editorHint` | — | **초대 주소를 열었다면 다음에 로그인할 때 편집자가 돼요.** |
 | (새) `auth.blocked.title` | — | **사용이 막힌 채널이에요** |
 | (새) `auth.blocked.body` | — | **관리자가 이 채널의 사용을 막았어요. 다른 채널로 로그인하거나 관리자에게 채널 이름을 알려 주세요.** |
-| `account.scope` | 허가받은 채널이에요(`ko.ts:344` [확인]) | 그대로(로그인한 채널은 허용목록에 있다) |
+| `account.scope` | 허가받은 채널이에요(`ko.ts:344` [확인]) | 그대로(로그인한 채널은 허용목록에 있다). 뒤에 UI 개편 DC-78 ①·C-78-4로 키째 지웠다(늘 참인 조각) |
 
 - 화면 배선(`app/src/lib/auth.ts:116-122` [확인]): `denied`에서 `reason`이 `dailyLimit`이면 상한 화면, `blocked`면 차단 화면, `removedFromAllowlist`는 지금 그대로, 그 밖은 지금 `auth.denied`. 버튼은 셋 다 [다시 시도](주 버튼)이고 채널 행·다른 계정 안내는 지금과 같다.
 - 셸: `AuthReason`에 `DailyLimit`·`Blocked`(`status.rs:26-47` [확인]), `AuthReasonDto` 같은 둘(`dto.rs:1222` [확인]) → `UPDATE_BINDINGS=1`. `RedeemResponse::Denied`에 `reason: Option<DenyReason>`(`api.rs:194` [확인]), `Final::Denied(name, reason)`(`service.rs:1062-1067` [확인])가 `i.reason`을 채운다.

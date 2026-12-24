@@ -11,6 +11,7 @@ use chzzk_shell::jobs::{JobRecord, JobsFile, partial_bytes, reconcile};
 
 fn record(id: u64, status: JobStatus, output: PathBuf) -> JobRecord {
     JobRecord {
+        scheduled_at: None,
         embed_metadata: true,
         id: JobId(id),
         url: "u".into(),
@@ -36,6 +37,7 @@ fn record(id: u64, status: JobStatus, output: PathBuf) -> JobRecord {
         discard_on_start: false,
         output_replaced: false,
         partial_bytes: Some(999), // reconcile이 다시 채우는지 보려고 엉뚱한 값
+        partial_total_bytes: None,
         missing: false,
         live_end: None,
         chat: None,
@@ -303,4 +305,198 @@ fn chat_reconcile_table() {
             (P::Completed, None),
         ]
     );
+}
+
+/// UI 개편 M8b(DC-55 (2) 재시작 경우): reconcile이 받은 부분과 함께 그 `.part`의 총량을 채운다. 저장하지 않는 값이라 재시작
+/// 뒤 진행률이 없는 멈춘·실패 행이 받은 만큼 막대를 남긴다.
+/// progressive = sidecar `totalLen`, 빠른 다시보기 = 받은 바이트 × 전체 조각 / 받은 조각(구간이면 구간 기준), 생방송·모름 = None
+#[test]
+fn reconcile_fills_partial_total_bytes() {
+    use chzzk_core::download::part::{HlsRange, HlsState, ProgressiveState};
+    use chzzk_shell::jobs::partial_total_bytes;
+    let dir = tempfile::tempdir().unwrap();
+    let out = |n: &str| dir.path().join(n);
+
+    // progressive: 서버가 준 전체 길이
+    let mut prog = Sidecar::new(
+        ContentRef::Video { video_no: 1 },
+        "720p",
+        PlaybackKind::Progressive,
+    );
+    prog.committed_len = 2500;
+    prog.progressive = Some(ProgressiveState {
+        total_len: Some(10_000),
+    });
+    write_partial(&out("p.mp4"), Some(prog.clone()), 2500);
+    let mut p = record(1, JobStatus::Paused, out("p.mp4"));
+    p.expected_kind = PlaybackKind::Progressive;
+    // 서버가 길이를 주지 않은 progressive: 모름
+    prog.progressive = Some(ProgressiveState { total_len: None });
+    write_partial(&out("prog-unknown.mp4"), Some(prog), 2500);
+    let mut prog_unknown = record(2, JobStatus::Failed, out("prog-unknown.mp4"));
+    prog_unknown.expected_kind = PlaybackKind::Progressive;
+
+    // HLS 전체: 40조각 중 10조각 = 1000바이트 → 4000
+    let mut hls = same_sidecar(1000);
+    hls.hls = Some(HlsState {
+        next_index: 10,
+        segment_count: 40,
+        ..Default::default()
+    });
+    write_partial(&out("h.mp4"), Some(hls), 1000);
+    // HLS 구간: 조각 20..30 중 5조각 받음(next 25) = 600바이트 → 1200
+    let mut ranged = same_sidecar(600);
+    ranged.v = 2;
+    ranged.hls = Some(HlsState {
+        next_index: 25,
+        segment_count: 40,
+        range: Some(HlsRange {
+            first: 20,
+            last_excl: 30,
+            start_ms: 1000,
+            end_ms: Some(2000),
+        }),
+        ..Default::default()
+    });
+    write_partial(&out("r.mp4"), Some(ranged), 600);
+    let mut r = record(3, JobStatus::Interrupted, out("r.mp4"));
+    r.range = Some(chzzk_core::TimeRange {
+        start_ms: 1000,
+        end_ms: Some(2000),
+    });
+    // HLS에서 아직 받은 조각이 없다(init만): 모름
+    let mut zero = same_sidecar(300);
+    zero.hls = Some(HlsState {
+        next_index: 0,
+        segment_count: 40,
+        ..Default::default()
+    });
+    write_partial(&out("z.mp4"), Some(zero), 300);
+
+    let got = run(vec![
+        p,
+        prog_unknown,
+        record(4, JobStatus::Failed, out("h.mp4")),
+        r,
+        record(5, JobStatus::Paused, out("z.mp4")),
+        // `.part`가 없다: 받은 양도 총량도 없다
+        record(6, JobStatus::Paused, out("none.mp4")),
+    ]);
+    let pairs: Vec<_> = got
+        .iter()
+        .map(|j| (j.partial_bytes, j.partial_total_bytes))
+        .collect();
+    assert_eq!(
+        pairs,
+        vec![
+            (Some(2500), Some(10_000)),
+            (Some(2500), None),
+            (Some(1000), Some(4000)),
+            (Some(600), Some(1200)),
+            (Some(300), None),
+            (None, None),
+        ]
+    );
+    // DTO에 그대로 실린다
+    assert_eq!(got[0].to_dto(None).partial_total_bytes, Some(10_000));
+    assert_eq!(got[5].to_dto(None).partial_total_bytes, None);
+    // 받기를 다시 시작하면(clear_partial) 둘 다 비운다
+    let mut j = got[0].clone();
+    j.clear_partial();
+    assert_eq!((j.partial_bytes, j.partial_total_bytes), (None, None));
+    j.refresh_partial();
+    assert_eq!(partial_total_bytes(&j), Some(10_000));
+    assert_eq!(j.partial_total_bytes, Some(10_000));
+}
+
+/// 생방송 `.part`는 총량이 없다(막대 없음, ADR-0025)
+#[test]
+fn live_partial_has_no_total() {
+    use chzzk_core::download::part::HlsState;
+    let dir = tempfile::tempdir().unwrap();
+    let o = dir.path().join("l.ts");
+    let mut sc = Sidecar::new(
+        ContentRef::Video { video_no: 1 },
+        "720p",
+        PlaybackKind::Live,
+    );
+    sc.committed_len = 5000;
+    sc.recording_id = Some("rec".into());
+    sc.hls = Some(HlsState {
+        next_index: 3,
+        segment_count: 3,
+        init_len: 100,
+        ..Default::default()
+    });
+    write_partial(&o, Some(sc), 5000);
+    let mut r = record(1, JobStatus::Failed, o);
+    r.expected_kind = PlaybackKind::Live;
+    r.recording_id = Some("rec".into());
+    let got = run(vec![r]);
+    assert_eq!(got[0].partial_bytes, Some(5000));
+    assert_eq!(got[0].partial_total_bytes, None);
+}
+
+/// AC-F7-03(f7 DC-F7.6·F7.7): 예약의 reconcile 표(합성 시각). 시각 전 → queued + 예약 그대로, 유예 안 → queued + 예약
+/// 그대로(첫 틱이 푼다), 유예 넘음 → paused + 예약 유지, 예약 없는 queued → 현행 interrupted. 놓친 예약(paused + 예약)은
+/// 그대로이고, 그 밖 상태에 남은 예약(손으로 고친 파일)은 지운다.
+#[test]
+fn scheduled_rows() {
+    use chzzk_shell::jobs::{ScheduleVerdict, reconcile_at, schedule_verdict};
+    let dir = tempfile::tempdir().unwrap();
+    let now: u64 = 1_800_000_000;
+    let min = 60;
+    let row = |id, status, at: Option<u64>| {
+        let mut r = record(id, status, dir.path().join(format!("{id}.mp4")));
+        r.scheduled_at = at;
+        r
+    };
+    let mut f = JobsFile {
+        v: 1,
+        next_id: 100,
+        jobs: vec![
+            row(1, JobStatus::Queued, Some(now + 1)),
+            row(2, JobStatus::Queued, Some(now)),
+            row(3, JobStatus::Queued, Some(now - 13 * min)),
+            row(4, JobStatus::Queued, Some(now - 15 * min)),
+            row(5, JobStatus::Queued, Some(now - 16 * min)),
+            row(6, JobStatus::Queued, None),
+            row(7, JobStatus::Paused, Some(now - 3 * 3600)),
+            row(8, JobStatus::Failed, Some(now - 3 * 3600)),
+            row(9, JobStatus::Running, Some(now + 60)),
+        ],
+    };
+    reconcile_at(&mut f, now);
+    let got: Vec<(JobStatus, Option<u64>, Option<u64>)> = f
+        .jobs
+        .iter()
+        .map(|j| (j.status, j.scheduled_at, j.stopped_at))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            (JobStatus::Queued, Some(now + 1), None),
+            (JobStatus::Queued, Some(now), None),
+            (JobStatus::Queued, Some(now - 13 * min), None),
+            (JobStatus::Queued, Some(now - 15 * min), None),
+            (JobStatus::Paused, Some(now - 16 * min), Some(now)),
+            (JobStatus::Interrupted, None, Some(now)),
+            (JobStatus::Paused, Some(now - 3 * 3600), None),
+            (JobStatus::Failed, None, None),
+            (JobStatus::Interrupted, None, Some(now)),
+        ]
+    );
+    // 틱과 reconcile이 같은 함수로 가른다: 경계 표
+    for (at, want) in [
+        (now + 1, ScheduleVerdict::Wait),
+        (now, ScheduleVerdict::Release),
+        (now - 13 * min, ScheduleVerdict::Release),
+        (now - 15 * min, ScheduleVerdict::Release),
+        (now - 15 * min - 1, ScheduleVerdict::Missed),
+        (now - 16 * min, ScheduleVerdict::Missed),
+    ] {
+        assert_eq!(schedule_verdict(at, now), want, "{at}");
+    }
+    // 아주 먼 과거(0)에서도 넘치지 않는다
+    assert_eq!(schedule_verdict(0, u64::MAX), ScheduleVerdict::Missed);
 }

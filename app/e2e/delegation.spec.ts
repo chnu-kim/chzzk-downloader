@@ -79,13 +79,15 @@ test('D2 남의 영상은 막히고, 맡은 채널이 된 뒤 [다시 불러오�
   await loadUrl(page, r.url);
   const card = page.getByRole('region', { name: '남의 방송' });
   const why = notOwnCopy();
-  await expect(card.getByText(why.title, { exact: true })).toBeVisible();
+  await expect(card.locator('.ownership').getByText(why.title, { exact: true })).toBeVisible();
   await expect(card.getByText(why.body as string, { exact: true })).toBeVisible();
   await expect(card.getByText('영상의 채널: ‘맡긴 채널’')).toBeVisible();
   await expect(card.getByText(new RegExp(t('account.lastSeen', { time: '.+' })))).toBeVisible();
   const download = card.getByRole('button', { name: t('card.download'), exact: true });
   await expect(download).toHaveAttribute('aria-disabled', 'true');
-  await expect(download).toHaveAccessibleDescription(`${why.title} ${why.body}`);
+  // [받기]의 설명은 바닥 줄 이유 한 줄(DC-34), 막힌 입력 묶음의 설명은 알림 본문(DC-39)
+  await expect(download).toHaveAccessibleDescription(why.title);
+  await expect(card.locator('.fields')).toHaveAccessibleDescription(why.body as string);
   await app.axe('막힌 카드');
 
   await app.ctl((c, a) => c.setResolve(a.url, a.next), { url: r.url, next: other({ ownership: 'delegated' }) });
@@ -118,12 +120,12 @@ test('D4 맡은 채널의 생방송은 막다른 길이라 버튼 없이 이유�
   await loadUrl(page, live.url);
   const card = page.getByRole('region', { name: live.meta.title });
   const copy = errorCopy({ code: 'notOwnContent', message: '', stage: null, resumable: false, payload: null }, { place: 'resolve', channelName: '맡긴 채널', delegatedLive: true });
-  await expect(card.getByText(copy.title, { exact: true })).toBeVisible();
+  await expect(card.locator('.ownership').getByText(copy.title, { exact: true })).toBeVisible();
   await expect(card.getByText(copy.body as string, { exact: true })).toBeVisible();
   await expect(card.locator('.notice-actions')).toHaveCount(0);
   // "받기를 누르면 녹화가 시작돼요"는 막힌 카드와 반대 말이라 그리지 않는다(patterns.md §1.1 규칙 1)
   await expect(card.getByText(t('card.live.body'))).toHaveCount(0);
-  await expect(card.getByRole('button', { name: t('card.download'), exact: true })).toHaveAttribute('aria-disabled', 'true');
+  await expect(card.getByRole('button', { name: t('card.live.start'), exact: true })).toHaveAttribute('aria-disabled', 'true');
 });
 
 test('D12 좁은 폭·아주 큰 글자에서도 막힌 카드 본문은 글자 열이 눌리지 않고 버튼이 아래 줄로 간다', async ({ app }) => {
@@ -133,7 +135,7 @@ test('D12 좁은 폭·아주 큰 글자에서도 막힌 카드 본문은 글자 
   await app.open({ auth: { ...me, delegationsCheckedAt: NOW }, resolve: { [r.url]: r } });
   await page.evaluate(() => (document.documentElement.dataset.textScale = 'x-large'));
   await loadUrl(page, r.url);
-  const notice = page.getByRole('region', { name: '남의 방송' }).locator('.notice.tone-danger');
+  const notice = page.getByRole('region', { name: '남의 방송' }).locator('.notice.tone-warning');
   await expect(notice).toBeVisible();
   const box = async (sel: string) => (await notice.locator(sel).first().boundingBox())!;
   const whole = (await notice.boundingBox())!;
@@ -156,9 +158,12 @@ test('D5 초대 주소를 만들고 복사한다', async ({ app }) => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.resolve() } });
   });
   await page.getByRole('button', { name: t('editors.invite.make') }).click();
-  const field = page.getByLabel(t('editors.invite.label'));
-  await expect(field).toHaveValue(/\/invite\//);
-  await expect(page.getByText(t('editors.pending', { date: dayText(NOW + 7 * 86400, NOW * 1000) }))).toBeVisible();
+  // 주소는 자르지 않은 감긴 글(DC-78 ③ (다)), 보이는 동안 '다시 볼 수 없음' 조각(③ (나))
+  const field = page.getByRole('textbox', { name: t('editors.invite.label') });
+  await expect(field).toHaveText(/\/invite\//);
+  await expect(page.getByText(t('editors.pending', { date: dayText(NOW + 7 * 86400, NOW * 1000) }), { exact: true })).toBeVisible();
+  await expect(page.getByText(t('editors.invite.once'))).toBeVisible();
+  await expect(page.getByText(t('editors.pending.replaceNote'), { exact: false })).toHaveCount(0);
   await expect(page.getByText(t('editors.invite.help', { days: 7 }))).toBeVisible();
   await app.axe('초대 주소');
   await page.getByRole('button', { name: t('action.copyUrl') }).click();
@@ -188,6 +193,30 @@ test('D6 편집자 빼기는 [되돌리기]가 되고, 토스트가 닫힐 때�
   await expect.poll(async () => app.args('editors_remove')).toEqual([{ channelId: B2 }]);
 });
 
+test('M9b 편집자 둘을 잇달아 빼면 토스트 한 장 "편집자 2명을 뺐어요"로 합치고, [되돌리기] 한 번이 둘 다 돌리며, 닫히면 둘 다 보낸다(DC-61·E-1)', async ({ app }) => {
+  const { page } = app;
+  await page.clock.install();
+  const two = editorsDto({ editors: [...editorsDto().editors, { channelId: A1.replace('a1', 'e5'), channelName: '편집자 둘', since: NOW - 3 * 86400, status: 'active' }] });
+  await app.open({ auth: me, editors: two });
+  await openSettings(page);
+  const removeBoth = async () => {
+    for (const name of ['편집자 하나', '편집자 둘']) await page.getByRole('button', { name: t('a11y.removeEditor', { name }) }).click();
+  };
+  await removeBoth();
+  await expect(page.locator('[data-editor]')).toHaveCount(0);
+  await expect(page.locator('.toast-card:not([data-leaving]) .notice-toast')).toHaveCount(1);
+  await expect(page.locator('.notice-toast').getByText(t('toast.editorRemovedMany', { n: 2 }))).toBeVisible();
+  await app.axe('합친 빼기 토스트', '.toaster');
+  await page.getByRole('button', { name: t('action.undo') }).click();
+  await expect(page.locator('[data-editor]')).toHaveCount(2);
+  expect(await cmdCount(app, 'editors_remove')).toBe(0);
+
+  await removeBoth();
+  await page.mouse.move(0, 0);
+  await page.clock.runFor(TOAST_MS + 100);
+  await expect.poll(async () => (await app.args('editors_remove')).length).toBe(2);
+});
+
 test('D7 토스트가 사는 동안 계정이 바뀌면 보내지 않는다', async ({ app }) => {
   const { page } = app;
   await page.clock.install();
@@ -201,7 +230,40 @@ test('D7 토스트가 사는 동안 계정이 바뀌면 보내지 않는다', as
   expect(await cmdCount(app, 'editors_remove')).toBe(0);
 });
 
-test('D8 편집자 그만두기: 보내고 토스트, 행과 머리 행이 사라진다', async ({ app }) => {
+test('T54.4 편집자 그만두기 확인: Enter·Esc 뒤 호출 0, 막 누름 뒤 열린 채·포커스 안, 실행 단추 danger·공통 확인 키 아님', async ({ app }) => {
+  const { page } = app;
+  await app.open({
+    auth: withDelegated,
+    editors: editorsDto({ editors: [], delegatedChannels: [{ channelId: C3, channelName: '맡긴 채널', since: NOW - 13 * 86400 }] }),
+  });
+  await openSettings(page);
+  const rowBtn = page.getByRole('button', { name: t('a11y.leaveDelegation', { name: '맡긴 채널' }) });
+  const dialog = page.getByRole('alertdialog', { name: t('dialog.leave.title') });
+  await rowBtn.click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: t('dialog.leave.keep') })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await rowBtn.click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  expect(await cmdCount(app, 'delegations_leave')).toBe(0);
+  await rowBtn.click();
+  await expect(dialog).toBeVisible();
+  const box = (await dialog.boundingBox())!;
+  const vp = page.viewportSize()!;
+  await page.mouse.click(box.x > 4 ? 2 : vp.width - 2, vp.height - 2);
+  await expect(dialog).toBeVisible();
+  expect(await page.evaluate(() => !!document.activeElement?.closest('[aria-modal="true"]'))).toBe(true);
+  const go = dialog.getByRole('button', { name: t('delegated.leave') });
+  await expect(go).toHaveClass(/tone-danger/);
+  expect(t('delegated.leave')).not.toBe(t('common.close'));
+  expect(await cmdCount(app, 'delegations_leave')).toBe(0);
+  await app.axe('그만두기 확인');
+});
+
+test('D8 편집자 그만두기: 확인 뒤 보내고 토스트, 행과 머리 행이 사라진다', async ({ app }) => {
   const { page } = app;
   await app.open({
     auth: withDelegated,
@@ -210,6 +272,7 @@ test('D8 편집자 그만두기: 보내고 토스트, 행과 머리 행이 사�
   await openSettings(page);
   await expect(page.getByText(t('delegated.title'), { exact: true })).toBeVisible();
   await page.getByRole('button', { name: t('a11y.leaveDelegation', { name: '맡긴 채널' }) }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: t('delegated.leave') }).click();
   await expect.poll(async () => app.args('delegations_leave')).toEqual([{ channelId: C3 }]);
   await expect(page.locator('.notice-toast').getByText(t('toast.delegationLeft', { name: '맡긴 채널' }))).toBeVisible();
   await expect(page.locator('[data-delegated]')).toHaveCount(0);

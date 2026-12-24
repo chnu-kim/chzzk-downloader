@@ -5,22 +5,124 @@
 //! (`unicode-segmentation`은 Cargo.lock에 Tauri의 간접 의존으로만 있어 셸의 직접 의존이 되지 않게 했다).
 
 use crate::consts::NOTIFY_TITLE_MAX_GRAPHEMES;
+use chzzk_core::settings::UserSettings;
 
 /// 완료 알림 제목
 pub const NOTIFY_COMPLETED_TITLE: &str = "다운로드를 마쳤어요";
 /// 실패 알림 제목
 pub const NOTIFY_FAILED_TITLE: &str = "다운로드를 마치지 못했어요";
 /// 받기가 멈춘 알림 제목(연결 대기 상한 초과, (f)가 쓴다)
-pub const NOTIFY_STALLED_TITLE: &str = "받기가 멈췄어요";
+pub const NOTIFY_STALLED_TITLE: &str = "다운로드가 멈췄어요";
+/// 모두 받은 뒤 잠재우기 카운트다운이 창 비활성일 때 시작됐다(C-f6-12, 스위치 밖 `Exempt`, DC-F4.7·F6.6)
+pub const NOTIFY_AFTER_DONE_SLEEP_TITLE: &str = "잠시 뒤 컴퓨터를 잠재워요";
+/// 모두 받은 뒤 끄기 카운트다운이 창 비활성일 때 시작됐다(C-f6-12, 스위치 밖 `Exempt`, DC-F4.7·F6.6)
+pub const NOTIFY_AFTER_DONE_SHUTDOWN_TITLE: &str = "잠시 뒤 컴퓨터를 꺼요";
+
+/// OS 알림 하나가 따르는 f4 스위치(DC-F4.1·F4.7). 새 OS 알림은 맞는 종류를 따르고, 맞는 종류가 없으면 더하지 않는
+/// 것이 기본이다. 스위치 밖(`Exempt`)은 `NOTIFY_EXEMPT_NAMES`에 적힌 알림만 쓸 수 있다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotifySwitch {
+    /// 설정 "완료"(`notify_completed`)
+    Completed,
+    /// 설정 "문제"(`notify_problems`): 실패 + 받기 멈춤
+    Problems,
+    /// 스위치 밖: 두 스위치를 모두 꺼도 나간다(f6 잠재우기·끄기 경고만, DC-F4.7·AF-13)
+    Exempt,
+}
+
+/// 제목 상수 ↔ 따르는 스위치 표(상수 이름, 값, 스위치). `pub const NOTIFY_*_TITLE`을 더하면 여기에 한 줄을 더한다
+/// (빠지면 시험이 실패한다). 셸 알림 태스크는 이 표로 묶음마다 스위치를 판정한다.
+pub const NOTIFY_TITLE_SWITCHES: &[(&str, &str, NotifySwitch)] = &[
+    (
+        "NOTIFY_COMPLETED_TITLE",
+        NOTIFY_COMPLETED_TITLE,
+        NotifySwitch::Completed,
+    ),
+    (
+        "NOTIFY_FAILED_TITLE",
+        NOTIFY_FAILED_TITLE,
+        NotifySwitch::Problems,
+    ),
+    (
+        "NOTIFY_STALLED_TITLE",
+        NOTIFY_STALLED_TITLE,
+        NotifySwitch::Problems,
+    ),
+    (
+        "NOTIFY_AFTER_DONE_SLEEP_TITLE",
+        NOTIFY_AFTER_DONE_SLEEP_TITLE,
+        NotifySwitch::Exempt,
+    ),
+    (
+        "NOTIFY_AFTER_DONE_SHUTDOWN_TITLE",
+        NOTIFY_AFTER_DONE_SHUTDOWN_TITLE,
+        NotifySwitch::Exempt,
+    ),
+];
+
+/// 스위치 밖(`Exempt`)을 쓸 수 있는 알림 상수 이름의 닫힌 목록: f6 카운트다운 경고(C-f6-12)의 동작별 제목 둘이다
+/// (DC-F4.7·F6.15, 문구표가 잠재우기·끄기 둘로 정했다. F4-M1의 가칭 이름 하나를 F6-M3이 바꿨다).
+pub const NOTIFY_EXEMPT_NAMES: &[&str] = &[
+    "NOTIFY_AFTER_DONE_SLEEP_TITLE",
+    "NOTIFY_AFTER_DONE_SHUTDOWN_TITLE",
+];
+
+/// 카운트다운 경고 OS 알림 제목(C-f6-12). 본문은 없다(문구표가 제목만 정한다, 채널 이름·경로 없음).
+pub fn after_done_title(op: crate::power_action::PowerOp) -> &'static str {
+    match op {
+        crate::power_action::PowerOp::Sleep => NOTIFY_AFTER_DONE_SLEEP_TITLE,
+        crate::power_action::PowerOp::ShutDown => NOTIFY_AFTER_DONE_SHUTDOWN_TITLE,
+    }
+}
+
+/// 제목이 따르는 스위치. 표에 없는 제목은 `None`(셸은 내보내지 않는다).
+pub fn switch_of(title: &str) -> Option<NotifySwitch> {
+    NOTIFY_TITLE_SWITCHES
+        .iter()
+        .find(|(_, t, _)| *t == title)
+        .map(|(_, _, s)| *s)
+}
+
+/// 알림 스위치 두 값(설정 `notify_completed`·`notify_problems`). 셸이 묶음을 다 모은 뒤 그 시점 값으로 만든다(DC-F4.9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NotifyPrefs {
+    pub completed: bool,
+    pub problems: bool,
+}
+
+impl NotifyPrefs {
+    /// 기본값(둘 다 켬). 설정을 읽지 못하면 이 값이다.
+    pub const ALL_ON: NotifyPrefs = NotifyPrefs {
+        completed: true,
+        problems: true,
+    };
+
+    /// 코어 설정에서
+    pub fn of(s: &UserSettings) -> NotifyPrefs {
+        NotifyPrefs {
+            completed: s.notify_completed,
+            problems: s.notify_problems,
+        }
+    }
+
+    /// 이 스위치를 따르는 알림을 내보내도 되나. `Exempt`는 늘 참이다.
+    pub fn allows(self, switch: NotifySwitch) -> bool {
+        match switch {
+            NotifySwitch::Completed => self.completed,
+            NotifySwitch::Problems => self.problems,
+            NotifySwitch::Exempt => true,
+        }
+    }
+}
 
 /// 묶음 알림 본문 "{첫 제목} 외 {n}개". 첫 제목은 이미 정리·절단된 값이어야 한다.
 pub fn many_body(first: &str, n: usize) -> String {
     format!("{first} 외 {n}개")
 }
 
-/// OS 전원 관리 화면의 사유 "치지직 영상 {n}개 받는 중"
+/// OS 전원 관리 화면의 사유 "치지직 영상 {n}개 다운로드 중"
 pub fn power_reason(n: usize) -> String {
-    format!("치지직 영상 {n}개 받는 중")
+    format!("치지직 영상 {n}개 다운로드 중")
 }
 
 /// 표시용 문자열 정리(§13). BIDI 제어·ZWSP·WJ·BOM·소프트하이픈은 지우고 C0/C1 제어 문자와
@@ -155,19 +257,34 @@ mod tests {
             NOTIFY_COMPLETED_TITLE,
             NOTIFY_FAILED_TITLE,
             NOTIFY_STALLED_TITLE,
+            NOTIFY_AFTER_DONE_SLEEP_TITLE,
+            NOTIFY_AFTER_DONE_SHUTDOWN_TITLE,
         ] {
             assert!(!t.contains("치지직"), "{t}");
             assert!(!t.ends_with(['.', '!', '?']), "{t}");
+            assert!(grapheme_count(t) <= NOTIFY_TITLE_MAX_GRAPHEMES, "{t}");
         }
+        // 문구표 C-f6-12 그대로
+        assert_eq!(NOTIFY_AFTER_DONE_SLEEP_TITLE, "잠시 뒤 컴퓨터를 잠재워요");
+        assert_eq!(NOTIFY_AFTER_DONE_SHUTDOWN_TITLE, "잠시 뒤 컴퓨터를 꺼요");
+        use crate::power_action::PowerOp;
+        assert_eq!(
+            after_done_title(PowerOp::Sleep),
+            NOTIFY_AFTER_DONE_SLEEP_TITLE
+        );
+        assert_eq!(
+            after_done_title(PowerOp::ShutDown),
+            NOTIFY_AFTER_DONE_SHUTDOWN_TITLE
+        );
         assert_eq!(NOTIFY_COMPLETED_TITLE, "다운로드를 마쳤어요");
         assert_eq!(NOTIFY_FAILED_TITLE, "다운로드를 마치지 못했어요");
-        assert_eq!(NOTIFY_STALLED_TITLE, "받기가 멈췄어요");
+        assert_eq!(NOTIFY_STALLED_TITLE, "다운로드가 멈췄어요");
     }
 
     #[test]
     fn many_and_power_follow_table() {
         assert_eq!(many_body("예시 영상", 3), "예시 영상 외 3개");
-        assert_eq!(power_reason(2), "치지직 영상 2개 받는 중");
+        assert_eq!(power_reason(2), "치지직 영상 2개 다운로드 중");
     }
 
     #[test]
@@ -229,6 +346,139 @@ mod tests {
     fn linux_markup_is_escaped() {
         assert_eq!(escape_linux_markup("a<b>&c"), "a&lt;b&gt;&amp;c");
         assert_eq!(escape_linux_markup("평범"), "평범");
+    }
+
+    /// 이 파일에 정의된 `pub const NOTIFY_*_TITLE` 이름들(시험이 표와 맞대 본다)
+    fn title_const_names() -> Vec<String> {
+        include_str!("notify.rs")
+            .lines()
+            .filter_map(|l| l.trim_start().strip_prefix("pub const NOTIFY_"))
+            .filter_map(|rest| rest.split(':').next())
+            .filter(|name| name.ends_with("_TITLE"))
+            .map(|name| format!("NOTIFY_{name}"))
+            .collect()
+    }
+
+    // AC-F4-08: 제목 상수 ↔ 종류 매핑 표. 모든 제목 상수가 표에 정확히 한 번, 값이 같고, 스위치 밖은 닫힌 목록 안이다.
+    #[test]
+    fn every_title_const_has_exactly_one_switch_row() {
+        let names = title_const_names();
+        assert_eq!(names.len(), 5, "{names:?}");
+        for n in &names {
+            let rows: Vec<_> = NOTIFY_TITLE_SWITCHES
+                .iter()
+                .filter(|(name, _, _)| name == n)
+                .collect();
+            assert_eq!(rows.len(), 1, "표에 {n} 줄이 정확히 하나여야 한다");
+        }
+        assert_eq!(
+            NOTIFY_TITLE_SWITCHES.len(),
+            names.len(),
+            "표에 없는 상수 줄"
+        );
+        // 값이 상수와 같다(이름만 맞고 값이 엇갈리지 않게)
+        let value = |n: &str| match n {
+            "NOTIFY_COMPLETED_TITLE" => NOTIFY_COMPLETED_TITLE,
+            "NOTIFY_FAILED_TITLE" => NOTIFY_FAILED_TITLE,
+            "NOTIFY_STALLED_TITLE" => NOTIFY_STALLED_TITLE,
+            "NOTIFY_AFTER_DONE_SLEEP_TITLE" => NOTIFY_AFTER_DONE_SLEEP_TITLE,
+            "NOTIFY_AFTER_DONE_SHUTDOWN_TITLE" => NOTIFY_AFTER_DONE_SHUTDOWN_TITLE,
+            other => panic!("값 대조에 {other}를 더한다"),
+        };
+        for (n, t, _) in NOTIFY_TITLE_SWITCHES {
+            assert_eq!(*t, value(n), "{n}");
+        }
+        // 종류: 완료 → 완료, 실패·멈춤 → 문제(DC-F4.1)
+        assert_eq!(
+            switch_of(NOTIFY_COMPLETED_TITLE),
+            Some(NotifySwitch::Completed)
+        );
+        assert_eq!(switch_of(NOTIFY_FAILED_TITLE), Some(NotifySwitch::Problems));
+        assert_eq!(
+            switch_of(NOTIFY_STALLED_TITLE),
+            Some(NotifySwitch::Problems)
+        );
+        assert_eq!(switch_of("표에 없는 제목"), None);
+        // 스위치 밖 목록은 f6 카운트다운 경고 둘뿐이고, 표의 Exempt 줄은 그 목록 안에만 있다. 두 경고는 스위치 밖이다
+        assert_eq!(
+            NOTIFY_EXEMPT_NAMES,
+            [
+                "NOTIFY_AFTER_DONE_SLEEP_TITLE",
+                "NOTIFY_AFTER_DONE_SHUTDOWN_TITLE"
+            ]
+        );
+        assert_eq!(
+            switch_of(NOTIFY_AFTER_DONE_SLEEP_TITLE),
+            Some(NotifySwitch::Exempt)
+        );
+        assert_eq!(
+            switch_of(NOTIFY_AFTER_DONE_SHUTDOWN_TITLE),
+            Some(NotifySwitch::Exempt)
+        );
+        for (n, _, s) in NOTIFY_TITLE_SWITCHES {
+            if *s == NotifySwitch::Exempt {
+                assert!(
+                    NOTIFY_EXEMPT_NAMES.contains(n),
+                    "{n}는 스위치 밖이 될 수 없다"
+                );
+            }
+        }
+    }
+
+    // AC-F4-08 뒷부분: 두 스위치를 모두 꺼도 스위치 밖 알림은 나간다. 나머지는 각자의 스위치를 따른다
+    #[test]
+    fn prefs_follow_switches_and_exempt_always_passes() {
+        for (c, p) in [(true, true), (false, true), (true, false), (false, false)] {
+            let prefs = NotifyPrefs {
+                completed: c,
+                problems: p,
+            };
+            assert_eq!(prefs.allows(NotifySwitch::Completed), c);
+            assert_eq!(prefs.allows(NotifySwitch::Problems), p);
+            assert!(prefs.allows(NotifySwitch::Exempt));
+        }
+        assert_eq!(
+            NotifyPrefs::of(&UserSettings::default()),
+            NotifyPrefs::ALL_ON
+        );
+        let s = UserSettings {
+            notify_completed: false,
+            ..UserSettings::default()
+        };
+        assert_eq!(
+            NotifyPrefs::of(&s),
+            NotifyPrefs {
+                completed: false,
+                problems: true
+            }
+        );
+    }
+
+    // AC-F4-10(DC-F4.8): 명령줄 모드는 OS 알림을 띄우지 않고 알림 키를 읽거나 쓰지 않는다
+    #[test]
+    fn cli_has_no_notifications_or_notify_keys() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src/cli");
+        let mut seen = 0;
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.extension().is_none_or(|x| x != "rs") {
+                continue;
+            }
+            seen += 1;
+            let src = std::fs::read_to_string(&p).unwrap();
+            for needle in [
+                "notify_completed",
+                "notify_problems",
+                "notifyCompleted",
+                "notifyProblems",
+                "NotifyPrefs",
+                "notification",
+                "NOTIFY_",
+            ] {
+                assert!(!src.contains(needle), "{}: {needle}", p.display());
+            }
+        }
+        assert!(seen > 0, "cli 소스를 찾지 못했다");
     }
 
     #[test]

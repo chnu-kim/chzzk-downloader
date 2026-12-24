@@ -6,8 +6,13 @@
     id: string;
     label: string;
     icon?: IconName;
-    /** danger: 파괴 동작("목록에서 지우기"). 글자가 danger이고 맨 아래, 위에 선 */
+    /** danger: 확인 없이 되돌릴 수 없는 동작("처음부터 다시 받기"). 글자가 danger이고 지우는 동작 묶음에 든다 */
     tone?: 'neutral' | 'danger';
+    /**
+     * 지우는 동작 묶음(UI 개편 DC-52 ⑤): 맨 아래에 모이고 묶음 위에 구분선 하나. danger 항목은 늘 이 묶음이다.
+     * 톤과 따로인 까닭: [목록에서 지우기]는 neutral(확인·되돌리기가 있다)이어도 지우는 동작이다
+     */
+    separated?: boolean;
     disabled?: boolean;
     onclick: () => void;
   }
@@ -16,14 +21,20 @@
     items: MenuItem[];
     size?: Exclude<Size, 'lg'>;
     el?: HTMLButtonElement | null;
-  } & (
-      | { trigger?: 'icon'; icon?: 'ellipsis' | 'settings'; text?: never }
-      | { trigger: 'text'; text: string; icon?: never }
-    );
+    /** 트리거 모양은 아이콘 하나뿐이다(MENU_TRIGGER, DC-03 ⑤: 글자 트리거는 계정 메뉴와 함께 없앴다) */
+    trigger?: 'icon';
+    icon?: 'ellipsis' | 'settings';
+    /** 트리거의 tabindex. 작업 행처럼 roving 목록 안의 트리거는 현재 행이 아니면 -1이다(UI 개편 DC-59) */
+    tabindex?: number;
+    /**
+     * 트리거에서 ↑↓가 메뉴를 여는가(기본 참). 작업 행은 ↑↓를 이웃 행 이동에 쓰므로 끈다(DC-59).
+     * 끄면 ↑↓는 트리거가 받지 않고 위로 올라간다. Enter·Space·누름으로는 그대로 연다
+     */
+    arrowOpens?: boolean;
+  };
 </script>
 
 <script lang="ts">
-  import Button from './Button.svelte';
   import Icon from './Icon.svelte';
   import IconButton from './IconButton.svelte';
   import { enterMotion, isImeKey } from './focus';
@@ -33,9 +44,9 @@
     items,
     size = 'md',
     el = $bindable(null),
-    trigger = 'icon',
     icon = 'ellipsis',
-    text = '',
+    tabindex,
+    arrowOpens = true,
   }: MenuProps = $props();
 
   const uid = $props.id();
@@ -45,11 +56,9 @@
   let list: HTMLElement | null = $state(null);
   let placement = $state<'bottom' | 'top'>('bottom');
 
-  // 위험 항목은 맨 아래로(components.md §2.9)
-  const ordered = $derived([
-    ...items.filter((i) => i.tone !== 'danger'),
-    ...items.filter((i) => i.tone === 'danger'),
-  ]);
+  // 지우는 동작 묶음은 맨 아래로(components.md §2.9, DC-52 ⑤). 묶음 안 순서는 받은 그대로
+  const grouped = (i: MenuItem) => i.separated === true || i.tone === 'danger';
+  const ordered = $derived([...items.filter((i) => !grouped(i)), ...items.filter(grouped)]);
 
   function entries(): HTMLElement[] {
     return list ? [...list.querySelectorAll<HTMLElement>('[role="menuitem"]')] : [];
@@ -79,10 +88,10 @@
 
   function onTriggerKey(e: KeyboardEvent) {
     if (isImeKey(e)) return;
-    if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
+    if (e.key === 'Enter' || e.key === ' ' || (arrowOpens && e.key === 'ArrowDown')) {
       e.preventDefault();
       show(0);
-    } else if (e.key === 'ArrowUp') {
+    } else if (arrowOpens && e.key === 'ArrowUp') {
       e.preventDefault();
       show(-1);
     }
@@ -113,55 +122,62 @@
     }
   }
 
-  // 창 밖으로 나가면 위로 뒤집는다(JS 측정). 등장 전환은 enterMotion
+  /** 메뉴 패널이 창 가장자리와 띄울 최소 간격(px, --space-8과 같은 값) */
+  const MENU_VIEW_MARGIN = 8;
+
+  /** 패널을 자르는 가장 가까운 스크롤 조상의 윗변(없으면 창 윗변 0). 스크롤 영역 위의 툴바 밑으로 뒤집지 않게 쓴다 */
+  function clipTop(from: Element | null): number {
+    for (let e = from?.parentElement ?? null; e; e = e.parentElement) {
+      if (/auto|scroll|hidden|clip/.test(getComputedStyle(e).overflowY)) return Math.max(0, e.getBoundingClientRect().top);
+    }
+    return 0;
+  }
+
+  // 창 밖으로 나가면 위로 뒤집는다(JS 측정). 위로 뒤집어도 자르는 스크롤 영역 윗변 안에 다 들어올 때만 뒤집는다:
+  // 320×231에서 위로 뒤집은 목록 행 메뉴의 첫 항목이 스크롤 영역 밖(툴바 밑)으로 잘려 누를 수 없었다(세 레인 합친 뒤 menu/covered).
+  // 등장 전환은 enterMotion
   function place(panel: HTMLElement) {
     const rect = panel.getBoundingClientRect();
     const triggerRect = el?.getBoundingClientRect();
-    if (triggerRect && rect.bottom > window.innerHeight && triggerRect.top - rect.height >= 0) placement = 'top';
+    if (triggerRect && rect.bottom > window.innerHeight && triggerRect.top - rect.height >= clipTop(el)) placement = 'top';
+    // 트리거 오른쪽 끝에 맞춘 패널이 창 왼쪽 밖으로 나가면(아주 크게 320, carryover 45) 창 안으로 민다.
+    // 오른쪽 여백을 넘지 않는 만큼만 민다. CSSOM 직접 설정이라 CSP style-src에 걸리지 않는다(EditorTimeline과 같은 방식)
+    const shift = Math.min(MENU_VIEW_MARGIN - rect.left, window.innerWidth - MENU_VIEW_MARGIN - rect.right);
+    if (rect.left < MENU_VIEW_MARGIN && shift > 0) panel.style.right = `${-shift}px`;
     return enterMotion(panel);
   }
 
-  // 바깥을 누르면 닫는다
+  // 바깥을 누르면 닫는다. 끌기가 창에 들어와도 닫는다: 다른 앱으로 갔다(웹뷰에 pointerdown이 오지 않는다) 주소를 끌어 오면
+  // 메뉴(--z-menu 45)가 드롭 덮개(--z-drop 30) 위에 남기 때문이다(app.md 구현 중 변경 181 ⑥, 리뷰 M9b D2)
   $effect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => {
       const target = e.target as Node;
       if (!list?.contains(target) && !el?.contains(target)) hide(false);
     };
+    const onDrag = () => hide(false);
     window.addEventListener('pointerdown', onDown, true);
-    return () => window.removeEventListener('pointerdown', onDown, true);
+    window.addEventListener('dragenter', onDrag, true);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('dragenter', onDrag, true);
+    };
   });
 </script>
 
 <span class="menu-wrap">
-  {#if trigger === 'text'}
-    <!-- 보이는 글자가 이름이다. 패널 이름은 label -->
-    <Button
-      bind:el
-      variant="ghost"
-      {size}
-      aria-haspopup="menu"
-      aria-expanded={open}
-      aria-controls={panelId}
-      onclick={() => (open ? hide() : show(0))}
-      onkeydown={onTriggerKey}
-    >
-      {text}
-      <Icon name="chevron-down" size="sm" />
-    </Button>
-  {:else}
     <IconButton
       bind:el
       {icon}
       {label}
       {size}
+      {tabindex}
       aria-haspopup="menu"
       aria-expanded={open}
       aria-controls={panelId}
       onclick={() => (open ? hide() : show(0))}
       onkeydown={onTriggerKey}
     />
-  {/if}
   {#if open}
     <div
       id={panelId}
@@ -175,7 +191,7 @@
       {@attach place}
     >
       {#each ordered as item, i (item.id)}
-        {#if item.tone === 'danger' && i > 0 && ordered[i - 1].tone !== 'danger'}
+        {#if grouped(item) && i > 0 && !grouped(ordered[i - 1])}
           <hr class="menu-separator" />
         {/if}
         <button

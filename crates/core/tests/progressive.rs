@@ -1489,3 +1489,137 @@ async fn pd_metadata_on_non_mp4_body_is_left_alone() {
     assert!(matches!(r, DownloadOutcome::Completed { .. }), "{r:?}");
     assert_eq!(std::fs::read(&out).unwrap(), body);
 }
+
+/// 받은 조회 요청 수(info + MPD).
+async fn resolve_requests(server: &MockServer) -> (usize, usize) {
+    (
+        media_requests(server, "/service/").await.len(),
+        media_requests(server, "/neonplayer/").await.len(),
+    )
+}
+
+/// `download_resolved`(core.md 구현 중 변경 88): 넘겨받은 조회 결과로 첫 조회를 대신한다. 조회 요청 0, 같은 바이트.
+#[tokio::test]
+async fn download_resolved_skips_first_resolve() {
+    let server = MockServer::start().await;
+    setup(&server).await;
+    let body = test_bytes(SIZE, 21);
+    Mock::given(method("GET"))
+        .and(path(MEDIA_PATH))
+        .respond_with(RangeBody(body.clone()))
+        .mount(&server)
+        .await;
+    let chzzk = Chzzk::new(config(&server)).unwrap();
+    let resolved = chzzk.resolve(&content()).await.unwrap();
+    assert_eq!(resolve_requests(&server).await, (1, 1));
+    let dir = tempfile::tempdir().unwrap();
+    let out = out_path(&dir);
+    let events = Events::default();
+    let cb = events.callback();
+    let r = chzzk
+        .download_resolved(request(&out), resolved, CancellationToken::new(), &cb)
+        .await
+        .unwrap();
+    assert!(matches!(r, DownloadOutcome::Completed { .. }), "{r:?}");
+    assert_eq!(std::fs::read(&out).unwrap(), body);
+    assert_eq!(
+        resolve_requests(&server).await,
+        (1, 1),
+        "받기가 다시 조회했다"
+    );
+    assert_eq!(media_requests(&server, MEDIA_PATH).await.len(), 1);
+}
+
+/// 다른 컨텐츠의 결과는 버리고 조회한다(그 결과의 주소로 받지 않는다).
+#[tokio::test]
+async fn download_resolved_ignores_other_content() {
+    let server = MockServer::start().await;
+    setup(&server).await;
+    let body = test_bytes(SIZE, 22);
+    Mock::given(method("GET"))
+        .and(path(MEDIA_PATH))
+        .respond_with(RangeBody(body.clone()))
+        .mount(&server)
+        .await;
+    let chzzk = Chzzk::new(config(&server)).unwrap();
+    let mut other = chzzk.resolve(&content()).await.unwrap();
+    other.content = ContentRef::Video {
+        video_no: VOD_NO + 1,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let out = out_path(&dir);
+    let r = chzzk
+        .download_resolved(request(&out), other, CancellationToken::new(), &|_| {})
+        .await
+        .unwrap();
+    assert!(matches!(r, DownloadOutcome::Completed { .. }), "{r:?}");
+    assert_eq!(
+        resolve_requests(&server).await,
+        (2, 2),
+        "다시 조회해야 한다"
+    );
+}
+
+/// 넘겨받은 결과도 방식 확인을 거친다(`PlaybackChanged`, 조회·미디어 요청 없음).
+#[tokio::test]
+async fn download_resolved_checks_playback_kind() {
+    let server = MockServer::start().await;
+    setup(&server).await;
+    let chzzk = Chzzk::new(config(&server)).unwrap();
+    let resolved = chzzk.resolve(&content()).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let out = out_path(&dir);
+    let req = DownloadRequest {
+        expected_kind: PlaybackKind::LiveRewindHls,
+        ..request(&out)
+    };
+    let r = chzzk
+        .download_resolved(req, resolved, CancellationToken::new(), &|_| {})
+        .await;
+    assert!(
+        matches!(
+            r,
+            Err(Error::PlaybackChanged {
+                was: PlaybackKind::LiveRewindHls,
+                now: PlaybackKind::Progressive
+            })
+        ),
+        "{r:?}"
+    );
+    assert_eq!(resolve_requests(&server).await, (1, 1));
+    assert!(media_requests(&server, MEDIA_PATH).await.is_empty());
+}
+
+/// 넘겨받은 결과의 주소가 만료(403)면 재조회는 네트워크로 한다(넘겨받은 결과를 다시 쓰지 않는다).
+#[tokio::test]
+async fn download_resolved_reresolves_on_403() {
+    let body = test_bytes(SIZE, 23);
+    let server = MockServer::start().await;
+    mount_info(&server).await;
+    mount_mpd(&server, &format!("{}/m1/pd/a.mp4", server.uri()), Some(1)).await;
+    mount_mpd(&server, &format!("{}/m2/pd/a.mp4", server.uri()), None).await;
+    Mock::given(method("GET"))
+        .and(path("/m1/pd/a.mp4"))
+        .respond_with(ResponseTemplate::new(403))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/m2/pd/a.mp4"))
+        .respond_with(RangeBody(body.clone()))
+        .mount(&server)
+        .await;
+    let chzzk = Chzzk::new(config(&server)).unwrap();
+    let resolved = chzzk.resolve(&content()).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let out = out_path(&dir);
+    let events = Events::default();
+    let cb = events.callback();
+    let r = chzzk
+        .download_resolved(request(&out), resolved, CancellationToken::new(), &cb)
+        .await
+        .unwrap();
+    assert!(matches!(r, DownloadOutcome::Completed { .. }), "{r:?}");
+    assert_eq!(std::fs::read(&out).unwrap(), body);
+    assert_eq!(events.last().refreshes, 1);
+    assert_eq!(resolve_requests(&server).await, (2, 2));
+}

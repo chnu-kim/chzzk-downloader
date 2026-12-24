@@ -12,6 +12,8 @@
     {"name": "1024 진법 7.8GB", "args": [8396800000, 8396800000, 1024], "out": {"received": "7.8GB", "total": "7.8GB"}},
     {"name": "1024 진법 10.0GB", "args": [5368709120, 10737418240, 1024], "out": {"received": "5.0GB", "total": "10.0GB"}},
     {"name": "소수 둘째 자리 올림", "args": [123456, 123456, 1000], "out": {"received": "123.5KB", "total": "123.5KB"}},
-    {"name": "둘 다 0", "args": [0, 0, 1000], "out": {"received": "0B", "total": "0B"}}
+    {"name": "둘 다 0", "args": [0, 0, 1000], "out": {"received": "0B", "total": "0B"}},
+    {"name": "R68-3 1024 진법 (500MiB, 1000MiB)는 둘 다 GB 소수 2자리", "args": [524288000, 1048576000, 1024], "out": {"received": "0.48GB", "total": "0.97GB"}},
+    {"name": "1024 진법 전체 모름 1010MiB", "args": [1059061760, null, 1024], "out": {"received": "0.98GB", "total": null}}
   ]
 }

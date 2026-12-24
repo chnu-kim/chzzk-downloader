@@ -962,3 +962,53 @@ fn p5_parse_invite_rules() {
         .is_none()
     );
 }
+
+/// 크래시 보고 wire(f2 AC-F2-14·DC-F2.12, F2-M3 리뷰 D3): POST `/api/crash`, Bearer, JSON 형식, 본문은 받은 바이트 그대로
+/// (다시 직렬화하면 키 순서·공백이 바뀌어 미리 보기와 달라진다)
+#[tokio::test]
+async fn crash_report_sends_bytes_verbatim() {
+    let (server, _, api) = setup().await;
+    mount(&server, "/api/crash", ResponseTemplate::new(201)).await;
+    // 키 순서가 사전 순이 아니고 공백이 섞인 본문: serde_json::Value를 거치면 모양이 바뀐다
+    let body = r#"{"format":1, "appVersion":"0.3.0","os":"linux","osVersion":"unknown","arch":"x86_64","kind":"unknown","location":null}"#;
+    api.crash_report(&at(), body).await.unwrap();
+    let reqs = server.received_requests().await.unwrap();
+    assert_eq!(reqs.len(), 1);
+    let r = &reqs[0];
+    assert_eq!(r.method.as_str(), "POST");
+    assert_eq!(r.url.path(), "/api/crash");
+    assert_eq!(r.url.query(), None);
+    assert_eq!(
+        r.headers.get("authorization").unwrap().to_str().unwrap(),
+        format!("Bearer {}", tok("cda_", "acc1"))
+    );
+    assert_eq!(
+        r.headers.get("content-type").unwrap().to_str().unwrap(),
+        "application/json"
+    );
+    assert_eq!(r.body, body.as_bytes());
+}
+
+/// 크래시 보고 성공은 201뿐이다: 200·204·3xx·Worker 오류는 실패
+#[tokio::test]
+async fn crash_report_only_201_is_success() {
+    for status in [200u16, 202, 204, 302] {
+        let (server, _, api) = setup().await;
+        mount(&server, "/api/crash", ResponseTemplate::new(status)).await;
+        assert!(api.crash_report(&at(), "{}").await.is_err(), "{status}");
+    }
+    let (server, _, api) = setup().await;
+    mount(
+        &server,
+        "/api/crash",
+        json_resp(429, r#"{"code":"rate_limited"}"#),
+    )
+    .await;
+    assert_eq!(
+        api.crash_report(&at(), "{}").await.unwrap_err(),
+        ApiError::Worker {
+            status: 429,
+            code: "rate_limited".into()
+        }
+    );
+}

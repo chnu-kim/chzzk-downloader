@@ -43,7 +43,7 @@ async function tabTo(app: App, target: Locator) {
 const closeBtn = (app: App) => dialog(app).getByRole('button', { name: t('common.close') });
 const markStart = (app: App) => dialog(app).getByRole('button', { name: t('watch.mark.start') });
 const markEnd = (app: App) => dialog(app).getByRole('button', { name: t('watch.mark.end') });
-const downloadBtn = (card: Locator) => card.getByRole('button', { name: t('card.download') });
+const downloadBtn = (card: Locator) => card.getByRole('button', { name: t('card.download'), exact: true });
 const videoOf = (app: App) => dialog(app).locator('video');
 
 async function openCard(app: App, extra: Record<string, unknown> = {}) {
@@ -492,7 +492,8 @@ test('조작 줄: 툴팁 "{이름}({키})", Space·I·O·←·→·+ 한 흐름,
   holdPlaylist(app.page);
   const card = await openCard(app);
   await openPlayer(app, card);
-  await expect(controls(app).getByRole('button')).toHaveCount(7);
+  // 단추 일곱 + 소리 끄기(UI 개편 M15 DC-44)
+  await expect(controls(app).getByRole('button')).toHaveCount(8);
   await loadedAt(app, 600.7, DURATION);
 
   await expect(markStart(app)).toHaveAttribute('title', t('shortcut.hint.label', { label: t('watch.mark.start'), key: 'I' }));
@@ -502,7 +503,7 @@ test('조작 줄: 툴팁 "{이름}({키})", Space·I·O·←·→·+ 한 흐름,
   await expect(ctl(app, t('rangeEditor.toStart.label'))).toHaveAttribute('title', t('rangeEditor.toStart.label'));
   await app.axe('구간 편집(조작 줄)');
 
-  // 영상에 포커스가 있을 때 I/O는 찍기다(영상 위의 Space·←/→는 네이티브 몫이라 여기서는 누르지 않는다)
+  // 영상에 포커스가 있을 때 I/O는 찍기다(hls.js 영상은 Tab 정지점이 아니지만 열릴 때 포커스를 받을 수 있다, DC-44)
   await videoOf(app).focus();
   await app.page.keyboard.press('i');
   await expect(start(app)).toHaveValue('0:10:00');
@@ -571,7 +572,7 @@ for (const [label, coarse] of [
   ['720×520 확대', false],
   ['720×520 확대 coarse(40px)', true],
 ] as const) {
-  test(`${label}에서 조작 줄이 넘치지 않는다(최소 폭 380·464)`, async ({ app }) => {
+  test(`${label}에서 조작 줄이 넘치지 않는다(최소 폭 controlsMinW)`, async ({ app }) => {
     await app.page.setViewportSize({ width: 720, height: 520 });
     const card = await openCard(app);
     await editBtn(card).scrollIntoViewIfNeeded();
@@ -591,10 +592,47 @@ for (const [label, coarse] of [
     await expect(scrollbar(app)).toBeVisible();
     await noHorizontalScroll(app);
     const row = (await controls(app).boundingBox())!;
-    expect(row.width).toBeGreaterThanOrEqual(coarse ? 463 : 379); // controlsMinW = 7×--control-h + 184 (464·380), ±1
+    // controlsMinW = 5×--control-h + 찍기 둘 잰 폭 + 덤 간격 2×8 + 184(DC-45 (5)), ±1
+    const marksW = (await markStart(app).boundingBox())!.width + (await markEnd(app).boundingBox())!.width;
+    expect(row.width).toBeGreaterThanOrEqual(5 * (coarse ? 40 : 28) + marksW + 16 + 184 - 1);
     const cluster = (await controls(app).locator('.editor-cluster').boundingBox())!;
     expect(cluster.x).toBeGreaterThanOrEqual(row.x);
     expect(cluster.x + cluster.width).toBeLessThanOrEqual(row.x + row.width + 1);
     await app.axe(`구간 편집(조작 줄 ${label})`);
   });
 }
+
+// UI 개편 DC-48 T48.4: 편집기 왕복. 고침 → Esc → 확인 → Esc(확인만 닫힘) → [닫기] → [적용하지 않고 닫기] → 다시 열기 = 확정값
+test('T48.4 바뀐 초안은 닫을 때 확인을 묻고, 버리면 다시 열 때 확정값이다', async ({ app }) => {
+  const card = await openCard(app);
+  // 확정값을 하나 만든다
+  await editBtn(card).click();
+  await start(app).fill('0:10:00');
+  await end(app).fill('0:20:00');
+  await applyBtn(app).click();
+  await expect(dialog(app)).toBeHidden();
+  await editBtn(card).click();
+  await expect(start(app)).toHaveValue('0:10:00');
+  await start(app).fill('0:15:00');
+  await app.page.keyboard.press('Escape');
+  const ask = app.page.getByRole('alertdialog', { name: t('rangeEditor.discard.title') });
+  await expect(ask).toBeVisible();
+  await expect(ask.getByRole('button', { name: t('rangeEditor.discard.keep') })).toBeFocused();
+  await app.axe('초안 버리기 확인');
+  await app.page.keyboard.press('Escape');
+  await expect(ask).toBeHidden();
+  await expect(dialog(app)).toBeVisible();
+  await expect(start(app)).toHaveValue('0:15:00');
+  await closeBtn(app).click();
+  await expect(ask).toBeVisible();
+  await ask.getByRole('button', { name: t('rangeEditor.discard.confirm') }).click();
+  await expect(dialog(app)).toBeHidden();
+  await expect(editBtn(card)).toBeFocused();
+  await editBtn(card).click();
+  await expect(start(app)).toHaveValue('0:10:00');
+  await expect(end(app)).toHaveValue('0:20:00');
+  // 안 바뀌었으면 바로 닫힌다
+  await closeBtn(app).click();
+  await expect(dialog(app)).toBeHidden();
+  await expect(ask).toHaveCount(0);
+});

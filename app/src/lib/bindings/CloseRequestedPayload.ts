@@ -2,5 +2,10 @@
 
 /**
  * `close-requested` 이벤트(§4). Rust가 창 닫기·앱 종료를 막았을 때 받는 중인 작업 수와 함께 보낸다(D1).
+ * 받는 중이 0이고 아직 시각 안 온 예약만 있으면 `running` 0 + `scheduled` ≥ 1(D1 예약 판, f7 DC-F7.8).
  */
-export type CloseRequestedPayload = { running: number, };
+export type CloseRequestedPayload = { running: number, 
+/**
+ * 아직 시각이 오지 않은 예약 수(받는 중이 있으면 프런트는 보통 D1 하나만 띄운다)
+ */
+scheduled: number, };

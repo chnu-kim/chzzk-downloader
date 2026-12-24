@@ -137,19 +137,21 @@ W3C Design Tokens Community Group Format Module **2025.10**(https://www.designto
 | # | 규칙 | 허용 | 근거 |
 |---|---|---|---|
 | DL1 | 색 리터럴 금지: `#…`, `rgb(`, `rgba(`, `hsl(`, `oklch(`, 색 이름(`white`·`black`·`red` 등 CSS 명명 색 148개), `transparent`는 허용 | 생성물 `tokens.css`만 | brief §6.2-2, `A-LIT-*` |
-| DL2 | 길이 리터럴 금지: `\d+px`. `calc()`는 피연산자가 토큰·`0px`·`100%`·정수 계수뿐일 때만(foundations §4 정책. `calc(100% - 20px)` 금지, `calc(0px - var(--space-6))` 허용) | `0`·`0px`, `1px`·`2px`(선 굵기, `border*`·`outline*`과 라디오 고리 `inset 0 0 0 4px var(--surface)`에서만), `50%`·`100%` | foundations §4 "예외"·`calc()` 정책, §6.2(선은 1·2px만) |
+| DL2 | 길이 리터럴 금지: `\d+px`. `calc()`는 피연산자가 토큰·`0px`·`100%`·정수 계수뿐일 때만(foundations §4 정책. `calc(100% - 20px)` 금지, `calc(0px - var(--space-6))` 허용) | `0`·`0px`, `1px`·`2px`(선 굵기, `border*`·`outline*`에서만. 라디오 고리는 `--radio-size` 비례라 px가 없다, app.md 구현 중 변경 802), `50%`·`100%` | foundations §4 "예외"·`calc()` 정책, §6.2(선은 1·2px만) |
 | DL3 | 시간 리터럴 금지: `\d+m?s` | — (`var(--motion-*)`·`var(--progress-tween)`만. `linear`·`infinite` 글자는 허용) | foundations §7.1 |
 | DL4 | `z-index` 값은 `var(--z-*)`만 | — | foundations §7.2 |
 | DL5 | `font-size`·`font-weight`·`line-height`·`border-radius`·`letter-spacing`·`font-family` 값은 `var(--…)`만. `letter-spacing`·`-webkit-font-smoothing` 선언 자체 금지. `line-height: normal` 금지(네이티브 `<select>`도 `var(--leading-body)`) | `font-family`는 `var(--font-sans)`·`var(--font-mono)`, `html { font-size: 16px }`(`app.css`·`site.css`, DT4) | foundations §3.4·§3.5(`E-KO-B7`, `E-DESK-E33`) |
 | DL6 | `--ref-*` 직접 사용 금지(컴포넌트는 sys만) | 생성물 | foundations §1 규칙 3 |
 | DL7 | 컴포넌트 안 `--` 선언 금지 | `--p` 하나(components.md §2.20·§2.30) | foundations 머리(comp 층 비움) |
-| DL8 | `!important`, `transition: all`, `outline: none`·`outline: 0`(예외 `[data-focus-container]:focus-visible` 한 규칙), `forced-color-adjust`, `backdrop-filter`, `text-wrap`, `break-word`, `text-align: justify`, `cursor: pointer`(앱 소스만. Worker `site.css`는 허용) | — | foundations §11 표, D25, components §0.3 |
-| DL9 | `:focus-visible`·`:focus` 규칙 안의 `box-shadow` 금지, `box-shadow` 값은 `var(--shadow-*)` 또는 `inset 0 0 0 4px var(--surface)`(라디오 고리)만 | — | foundations §6.2·§6.4, D20 |
+| DL8 | `!important`, `transition: all`, `outline: none`·`outline: 0`(예외 `[data-focus-container]:focus-visible` 한 규칙), `forced-color-adjust`(예외 `design/ui.css` forced 블록 안 `.btn-label { forced-color-adjust: none }` 하나, ADR-0055), `backdrop-filter`, `text-wrap`, `break-word`, `text-align: justify`, `cursor: pointer`(앱 소스만. Worker `site.css`는 허용) | — | foundations §11 표, D25, components §0.3 |
+| DL9 | `:focus-visible`·`:focus` 규칙 안의 `box-shadow` 금지, `box-shadow` 값은 `var(--shadow-*)` 또는 `inset 0 0 0 calc(var(--radio-size) / 4) var(--surface)`(라디오 고리)만 | — | foundations §6.2·§6.4, D20 |
 | DL10 | 하한 밖 기능: `light-dark(`, `linear(`, `@starting-style`, `view-transition`, `scrollbar-gutter`, `scrollbar-width`, `accent-color`, `field-sizing`, `popover`(속성), `from ` 상대 색 문법, `@scope`, `anchor-name`, `interpolate-size`, `corner-shape`, `::-webkit-scrollbar`, `AccentColor` 키워드 | — | foundations §11, D1·D8 |
 | DL11 | `calc(… - 1px)`·`calc(… + 1px)`, `translate(-50%`, 정지 상태 글자 요소의 `transform`(selector에 `:active`·`:hover`·`[open]`·`[aria-expanded="true"]` 같은 의사 클래스·속성 상태가 없고 선언에 `transform`이 있으면). `ui.css` selector에 상태 클래스(`.is-`·`.active`·`.open`) 금지 | 진행 막대 `scaleX`, Disclosure `[open]` 화살표 회전, Spinner | foundations §6.2 금지 행(`G-SCALE-*`), components §0.2 |
 | DL12 | `:hover` 규칙이 `display`·`visibility`·`opacity`·`width`·`height`·`min-*`·`max-*`를 바꾸지 않음(`G-INPUT-IN1`) | — | D21 |
 | DL13 | 컴포넌트 CSS 안 `@media (pointer`·`(hover`·`(any-pointer`·`(width`·`(min-width`·`(max-width` 금지. 폭 쿼리는 허용 파일(앱 `app/src/styles/tokens.css`·`app/src/styles/layout.css`, Worker `worker/src/http/site.css`·생성물)만. `layout.css`의 `@media (max-width: 599px)` 블록과 `:root[data-text-scale="x-large"]` 접두 블록은 선언이 같아야 한다(foundations §8) | 허용 파일 | foundations §5.1(`G-INPUT-IN5`·`G-INPUT-IN6`)·§8 |
 | DL14 | 선 굵기: `border*`·`outline*`의 길이는 `1px`·`2px`·`0`만(`0.5px`·`1.5px`·`3px` 금지). 예외: `--icon-stroke: 1.5px` 정의(생성물) | — | foundations §6.2·§9 |
+| DL15 | 글자를 품은 컨트롤(`design/ui.css`의 `.btn`·`.btn-sm`·`.btn-lg`·`.btn.btn-ghost`·`.field`·`.field-wrap > input`·`.select`)의 위아래 여백: `padding` 단축·`padding-top/bottom` 금지, `padding-block`은 `calc((var(--control-h*) - var(--leading-*)) / n)`만 | — | foundations §5.1·§12-30, DC-86 86-2 |
+| DL16 | `@media (forced-colors: active)` 블록 안 색 속성(`color`·`background-color`·`border*-color`·`outline-color`·`fill`·`stroke` 등)에 `var(` 금지: 시스템 색 키워드만. 줄임 속성(`background`·`border`·`outline`)은 시스템 색이 없을 때만 본다 | — | foundations §2.7, ADR-0055 |
 
 **(나) 소스 스캔** — 마크업·스크립트:
 
@@ -164,6 +166,7 @@ W3C Design Tokens Community Group Format Module **2025.10**(https://www.designto
 | DS7 | `title=` 속성은 허용 목록(`G-INPUT-IN2`: 말줄임된 제목의 전체 글자, 아이콘 버튼의 툴팁, 바이트 원값)만 | 허용 목록 | foundations §3.5 |
 | DS8 | `cursor: pointer`가 앱 소스에 없음(DL8과 같은 규칙, 마크업 `style`까지) | Worker | D25 |
 | DS9 | Worker: `worker/src/http/*.ts`의 HTML 템플릿에 `<style`·`style=`·`<script`·`onclick=` 0개(기존 `worker-config.mjs` 검사와 중복이지만 같은 출력 형식으로 한 번 더 본다. 중복 이유: `worker-config`는 `worker` gate라 `lint` 작업에서는 돌지 않는다) | — | brief §2.2, worker.md 구현 중 변경 39 |
+| DS10 | `btn-inline` 클래스 0개(`design/ui.css` 선택자, 앱 소스). 이동은 Link 요소, 동작은 Button(ADR-0050, DC-15) | — | ADR-0703, ADR-0050 |
 
 **(다) prop 어휘** — `app/src/lib/components/ui/vocab.ts`가 유일한 원천이다:
 
@@ -194,19 +197,21 @@ export const ICON_BUTTON_ICONS = ['x', 'ellipsis', 'chevron-down', 'chevron-up',
 
 | # | 규칙 | 근거 |
 |---|---|---|
-| DC1 | 금지어: `(?<!비)공식`·인증·파트너·제공·클릭·우리·감탄사(와·아·헉 등 `terms.json` 목록)·`~시겠어요`·`되어요`·`~기 바랍니다`·`네트워크`(→ 인터넷)·`다운로드하다`(동사)·`링크`(→ 주소)·`조회`·`폴더 열기`·`멈춤`·`중단`·`허용`(→ 허가)·`허가된`(→ 허가받은)·`잠시 뒤에`·`후`. 앱 이름·배지 안의 "비공식"은 걸리지 않는다(검토 U-06) | D42·D43·D44, `A-COPY` P0·P1, judgment §2.3-5 |
+| DC1 | 금지어: `(?<!비)공식`·인증·파트너·제공·클릭·우리·감탄사(와·아·헉 등 `terms.json` 목록)·`~시겠어요`·`되어요`·`~기 바랍니다`·`네트워크`(→ 인터넷)·`링크`(→ 주소)·`조회`·`폴더 열기`·`멈춤`·`중단`·`허용`(→ 허가)·`허가된`(→ 허가받은)·`잠시 뒤에`·`후`. 앱 이름·배지 안의 "비공식"은 걸리지 않는다(검토 U-06). **앱 deck 내려받기 뜻 `받[가-힣]*`**(UI 개편 DC-26 ①, `terms.json` `receiveSense`): `ko.ts`·`errors.ts` 리터럴과 Rust 알림 상수(`crates/shell/src/notify.rs`)의 `받`으로 시작하는 낱말 0. 다른 뜻은 허용 목록의 `키 + 구절` 쌍과 근거로만(errors.ts는 합성 키 `errors.<오류 코드>.title|body`), 허용 항목마다 실제로 맞는 줄 ≥ 1(죽은 허용 0). Worker·도움말·사이트 문서는 범위 밖(DC-26 ⑦, ADR-0602) | D42·D43·D44, `A-COPY` P0·P1, judgment §2.3-5 |
 | DC2 | 어미(deck별, ADR-0034). **앱 deck**(`ko.ts`·`errors.ts`): 합니다체 종결(`습니다`·`니다`·`시오`) 0개. 요청은 "해 주세요" 하나(`하세요`·`해주세요`(붙임)·`하십시오` 금지, `마세요`만 허용). "다시 시도해 주세요"가 문장 단독으로 끝나는 문자열 금지(어떻게·왜가 붙어야 한다). 상태 키(`*.status.*`·`list.group.*`)의 값에 `어요` 0개(예외 D50 `곧 끝나요`). **웹 deck**(`worker/src/http/copy.ts`·`help/*.md`·`site/**.md`): 해요체 종결(`요`, `필요`·`중요` 등 낱말 제외)·`시오` 0개, 본문은 합쇼체, 요청은 `~하세요`. 웹 제목·라벨 키와 md 제목 줄은 명사형(‘다’·‘요’로 끝나면 DC5). `site/legal/`은 용어집 `legal` 낱말(제3자 제공·제공·운영자·탈퇴·처리정지·토큰·갱신 토큰·중단) 예외 | D44, ADR-0034, `E-KO-A1`(앱인토스 해요체), content.md §3.1 |
 | DC3 | 변수 뒤 조사 금지: `\{\w+\}[’”]?(이\|가\|을\|를\|은\|는\|과\|와\|으?로\|의\|이?에요\|예요)` 패턴(닫는 따옴표가 끼어도 잡는다), `을(를)`·`이(가)`·`은(는)` 이중 표기 | D46, `A-COPY-P0-1`, 검토 U-06 |
 | DC4 | 숫자+단위 직접 문자열 금지: 문자열 안에 `\d+(\.\d+)?\s?(KB\|MB\|GB\|MB/s\|%\|초\|분)` 또는 `\d+분 남음`이 글자로 박혀 있으면 실패(format 함수 자리표시 `{size}`·`{remaining}`·`{secs}`만). `toLocaleString` 직접 호출 금지 | D47·D48·D50(골든은 `rust`·`frontend`) |
-| DC5 | 구두점(역할 접미 기준, content.md §6): `...`(세 점) 금지(U+2026만); `…`는 `action.*`·`*.label` 끝(`terms.json`의 `opensWindow` 목록: 취소·덮어쓰고 받기·변경·로그아웃·폴더 고르기·차단·네이버 로그인 정보 넣기·네이버 로그인 정보 켜기)과 `url.*` 안에만; 접미 `title`·`label`·`toast.*`·`*.status.*` 값은 끝 `.` 없음·안에 `. ` 없음; 접미 `body`·`help`·`errors.ts` `body`는 끝 `.` 필수; `?`는 `dialog.*.title`에만; `!` 0개; 따옴표는 ‘’(U+2018/2019)만(`'`·`"`·`“”` 금지, 쉘 명령 상수 제외); ` > `·` → `·`join(', ')`·괄호 앞 공백 0개 | D45, content.md §6.1~§6.5 |
+| DC5 | 구두점(역할 접미 기준, content.md §6): `...`(세 점) 금지(U+2026만); `…`는 `action.*`·`*.label` 끝(`terms.json`의 `opensWindow` 목록: 취소·덮어쓰고 다운로드·변경·로그아웃·폴더 고르기·차단·네이버 로그인 정보 넣기·네이버 로그인 정보 켜기·관리자에게 보내기)과 `url.*` 안에만; 접미 `title`·`label`·`toast.*`·`*.status.*` 값은 끝 `.` 없음·안에 `. ` 없음; 접미 `body`·`help`·`errors.ts` `body`는 끝 `.` 필수; `?`는 `dialog.*.title`에만; `!` 0개; 따옴표는 ‘’(U+2018/2019)만(`'`·`"`·`“”` 금지, 쉘 명령 상수 제외); ` > `·` → `·`join(', ')`·괄호 앞 공백 0개 | D45, content.md §6.1~§6.5 |
 | DC6 | 공유 상수: `skipLink`·저작권 줄·앱 이름은 `ko.ts`와 Worker `copy.ts`의 값이 바이트 동일. 사실 상수 `NOTICE_UNOFFICIAL`·`NOTICE_SHORT`는 두 deck에 같은 키가 있고 사실 낱말(앱 이름·네이버·치지직·NAVER Corp.·비공식)의 있고 없음이 같다(문체는 deck마다, ADR-0034) | D34, ADR-0034 |
 | DC7 | 번호 박힌 문자열 금지(`^[①②③1-9][.)]?\s`로 시작하는 문자열. 단계는 `<ol>`로) | D44(도움말 문체), content.md §2 |
 | DC8 | 오류 코드·HTTP 상태 번호(`\b[45]\d\d\b`, `코드`, `0x`, `E\d{3,}`, `ErrorCode` 이름)가 `title`·`body`에 없음(L1 "자세히"에만). `errors.ts`의 `apiMessage`가 title·body 인자로 들어가지 않음 | D51(L0~L3) |
 | DC9 | OS별 문자열(`Finder`·`탐색기`·`⌘`·`⌥`·`Ctrl`·`F12`·`~`·`\`)은 `ko.ts`의 `platform` 분기 객체 안에만. `{paste}`·`{devtools}` 자리표시는 그 객체에서 채운다 | D2, `platform.md` §20 |
 | DC10 | 문서 패리티: `content.md` §15 표의 "새 키·문구" 열(키 + 굵은 값)이 deck의 키·값과 같고, `patterns.md`·`web.md`가 백틱 안에 적은 `영역.대상.역할` 꼴 키가 deck에 있다. 와이어프레임 안의 글자는 보지 않는다 | README §2 소유권(문구는 content.md에만) |
-| DC11 | 키 규칙: 역할 접미는 `title`·`body`·`help`·`label`·`a11y`만, 값이 같은 키 둘 이상 금지, 값이 식별자·확장자만인 키 금지, 쉼표·구분자로 시작하는 값 금지, 미참조 키 0, 복합어 띄어쓰기 변형(`이어 받기`·`붙여 넣기`) 금지, 도움말 원천 `help/*.md`도 DC1·DC2·DC5 대상 | content.md §2·§6.6·§12 |
+| DC11 | 키 규칙: 역할 접미는 `title`·`body`·`help`·`label`·`a11y`만, 값이 같은 키 둘 이상 금지(예외는 `terms.json` `allow`의 `{ key, word: 값 }` 항목뿐: 목록 제목 `list.title`과 카드 주 단추 `card.download`가 같은 "다운로드", UI 개편 DC-26 ①), 값이 식별자·확장자만인 키 금지, 쉼표·구분자로 시작하는 값 금지, 미참조 키 0, 복합어 띄어쓰기 변형(`이어 받기`·`붙여 넣기`) 금지, 잠자기 방지 줄 `power.keepingAwake`의 주어 낱말 = `settings.keepAwake`의 주어(ADR-0070), 도움말 원천 `help/*.md`도 DC1·DC2·DC5 대상 | content.md §2·§6.6·§12 |
 | DC13 | 링크 조사: 마크다운 원천(`help/*.md`·`site/**/*.md`)의 `[글](주소)` 바로 뒤 조사(을/를·은/는·이/가·와/과·으로/로)가 글 끝 음절의 받침과 맞는다. 끝 글자가 한글이 아니면 보지 않는다(사이트 개편 5회차) | content.md 문법 |
-| DC12 | 접근성·로그인 키: `a11y.*` 값은 ‘{…}’로 시작(대상 먼저), `auth.*`에 "로그인 정보" 0개, `auth.revoked.*`·`auth.reuse.*`에 "관리자" 0개 | content.md §10·§9.2-8 |
+| DC14 | 로그인 용어 쌍 `term/login-pair`(UI 개편 DC-28): 쿠키 기능은 늘 "네이버 로그인 정보", 앱 로그인은 "로그인"·"로그인 상태" — 단독 "로그인 정보"와 "정보"가 붙지 않은 "네이버 로그인"이 0. 범위는 `ko.ts`·`errors.ts`·Worker `copy.ts`·`help/*.md`·웹 문서 `site/docs/*.md`(Worker `/docs`, 법률 원천 `site/legal/`은 빼고, app.md 구현 중 변경 178)·Rust 문자열 리터럴(`crates/core`·`crates/shell`·`app/src-tauri`의 `src`, 주석 제외). 허용은 `terms.json` `loginPair`의 키 이름(`keys`)·파일 경로(`files`)로만 | content.md §4 네이버 쿠키·앱 로그인 행 |
+| DC12 | 접근성·로그인 키: `a11y.*` 값은 ‘{…}’로 시작(대상 먼저), `auth.*`에 "로그인 정보" 0개, `auth.revoked.*`·`auth.reuse.*`에 "관리자" 0개. 생방송 키 묶음(`card.live.*`·`job.live.*`·`dialog.stopLive.*`·`dialog.cancel.live.*`)에 `다운로드` 0이고 묶음 전체에 `녹화` ≥ 1(UI 개편 DC-26 ②, 개정 24 ⑤), 미리 보기 키(`watch.*`)에 `프리뷰`·`재생`·붙여 쓴 `미리보기` 0(DC-38, ADR-0603) | content.md §10·§9.2-8 |
+| DC14 | 토스트 대상 자리: `toast.*` 값에 ‘{…}’ 대상 자리가 있으면 글 맨 앞이고, 대상 자리를 40자소 시험값으로·나머지 변수를 세 자리 수로 채운 글이 60자소 이하(UI 개편 M9, DC-62 T62.1, ADR-0077) | content.md §3.2 |
 
 ### 2.5 `design-icons`
 
@@ -278,7 +283,7 @@ export const ICON_BUTTON_ICONS = ['x', 'ellipsis', 'chevron-down', 'chevron-up',
 | DX1 | `design-lint` | `data-tauri-drag-region` 0개, `titleBarStyle`·`hiddenTitle` 없음 | platform §3 |
 | DX2 | `design-lint` | `cursor: not-allowed` 0개, `cursor`·`user-select` 선언은 `app.css`의 규칙에만(컴포넌트 0개) | platform §4.1·§4.2 |
 | DX3 | `design-lint` | `<img`·`<a ` 요소에 `draggable="false"` 필수(앱 소스) | platform §4.6 |
-| DX4 | `design-lint` | `wheel`·`gesturestart`·`gesturechange`·`webkitmouseforce*`·`contextmenu` 리스너는 `guards.ts`에만 | platform §4.3·§4.5·§5 |
+| DX4 | `design-lint` | `wheel`·`gesturestart`·`gesturechange`·`webkitmouseforce*`·`contextmenu` 리스너는 `guards.ts`에만(구간 편집 `EditorTimeline.svelte` 휠 예외). 이름을 상수·배열에 담아 넘겨도 이름 리터럴로 잡는다. 사용자 스크롤 감지용 수동 휠은 `reveal.ts` `onUserScroll` 한 곳에서 모든 `addEventListener`가 `passive: true`일 때만(app.md 구현 중 변경 301 덧붙임) | platform §4.3·§4.5·§5 |
 | DX5 | `design-lint` | `matchMedia('(pointer`·`maxTouchPoints`·`navigator.platform`·`navigator.userAgent` 금지(플랫폼은 Rust가 준다) | platform §20 |
 | DX6 | `design-lint` | `keydown` 리스너가 있는 파일은 `isImeKey`를 import; `<input` 요소의 `onkeydown`에 `Enter` 분기 금지; `compositionend` + `setTimeout` 패턴 금지 | platform §17.1, patterns §8 |
 | DX7 | `design-lint` | `navigator.clipboard.readText(` 0개 | platform §17.2 |
@@ -287,7 +292,7 @@ export const ICON_BUTTON_ICONS = ['x', 'ellipsis', 'chevron-down', 'chevron-up',
 | DX10 | `design-lint` | 로딩 표시(Spinner·Skeleton)는 `useDelayedLoading` 훅 경유(`setTimeout(…, 숫자)` 금지, 상수 import만) | patterns §2.2, platform §14 |
 | DX11 | `design-lint` | `josa`·`particle` 같은 조사 선택 함수 금지 | content §8 |
 | DX12 | `design-lint` | `role="alert"` 리터럴은 `Notice.svelte`에만(DS1에 포함) | components §2.12 |
-| DX13 | `design-lint` | 오버레이(`DropOverlay`)에 `backdrop-filter`·`color-mix(… transparent)` 금지 | patterns §7 |
+| DX13 | `design-lint` | 오버레이(`DropOverlay`)에 `backdrop-filter` 금지, `color-mix(… transparent)`는 `.drop-overlay`의 `background`(막) 하나만(ADR-0068) | patterns §7 |
 | DX14 | `release-hygiene` | 전원 금지 심볼 0개: `PreventSystemSleep`·`ES_AWAYMODE_REQUIRED`·`ES_DISPLAY_REQUIRED`·`PreventUserIdleDisplaySleep`·`handle-lid-switch`·`disablesleep` | platform §15.2 |
 | DX15 | `release-hygiene` | OS 전원 심볼은 `crates/shell/src/power*`·`app/src-tauri/src/power*`에만 | platform §15.2 |
 | DX16 | `release-hygiene` | `WEBKIT_DISABLE_*`·`__NV_DISABLE_*` 무조건 설정 0개 | platform §13 |
@@ -317,7 +322,7 @@ export const ICON_BUTTON_ICONS = ['x', 'ellipsis', 'chevron-down', 'chevron-up',
 | **R4** | 글자 토큰(`--text-*`·`--leading-*`·`--weight-*`·`--font-*`) diff | Windows 실기 스크린샷 2장(맑은 고딕, 배율 100%·125%) + `getComputedStyle(document.body).fontFamily` 값 | 13px 400 한글이 판독되고 600이 400과 구별되며 숫자 열이 정렬된다(README §6-1). 안 되면 README §6-1의 조치(`--text-body`·`--leading-body` → 14/18)를 같은 PR에서 한다 | — (실기만) |
 | **R5** | `icons.ts`에 항목 추가·변경 | foundations §9.1 은유 표에 더한 행 + 광학 보정 시트(16·20 격자 위 렌더, DPR 1·2) | 다른 동작에 이미 쓰인 모양이 아니고, stroke가 화면 px 고정이며, 수평선이 격자에 걸치지 않는다(`icons-blur.mjs` 결과 첨부) | `design-icons`(I1~I7, 번짐 측정) |
 | **R6** | 대화상자·확인 흐름(Dialog 사용처, 창 닫기·업데이트·로그아웃·취소·덮어쓰기, Worker 확인 페이지) 변경 | 표 한 장: 대화상자마다 [왼쪽 버튼 / 오른쪽 버튼 / 채움 / Enter 대상 / Esc 결과 / 파괴 동작 위치] | 오른쪽 끝 = 안전(아무것도 하지 않은 것과 같은 결과) = 채움 = Enter = 기본 포커스, 실행 쪽 = 왼쪽(되돌릴 수 없으면 `tone=danger` 왼쪽 끝), `inert` 아닌 층에 채움 정확히 1개, Esc = 닫기, 라벨이 `content.md` §5.3 표와 같다(D36, ADR-0005) | `frontend`(Dialog 테스트), `design-gallery`(채움 1개·포커스) |
-| **R7** | 새 알림·상태 표시(Notice 사용처, 토스트, 배너, 행 상태) | 위계 중 어디인지(행 상태 > 인라인 > 토스트 > 배너 > 대화상자)와 "한 사건에 수단 하나"인지 한 줄, 같은 사건이 다른 곳에도 표시되면 그 이유 | 같은 사건이 두 수단으로 나오지 않음(`J-F-*` "같은 사건을 두 번 말한다" 결함 금지), 정보 토스트는 `TOAST_MS`[취향]+정지, 오류·동작 토스트는 대기열·닫을 때까지(D37), 정보 톤은 중립 면 | `frontend`(Toast·Banner) |
+| **R7** | 새 알림·상태 표시(Notice 사용처, 토스트, 배너, 행 상태, OS 알림) | 위계 중 어디인지(행 상태 > 인라인 > 토스트 > 배너 > 대화상자)와 "한 사건에 수단 하나"인지 한 줄, 같은 사건이 다른 곳에도 표시되면 그 이유. **새 OS 알림이면 따르는 f4 스위치(완료·문제·예외) 한 줄**(`content.md` §14 열과 같은 값) | 같은 사건이 두 수단으로 나오지 않음(`J-F-*` "같은 사건을 두 번 말한다" 결함 금지), 정보 토스트는 `TOAST_MS`[취향]+정지, 오류·동작 토스트는 대기열·닫을 때까지(D37), 정보 톤은 중립 면. OS 알림은 맞는 스위치를 따르고(맞는 종류가 없으면 더하지 않는다), 예외는 f6 끄기 경고 하나뿐(DC-F4.7) | `frontend`(Toast·Banner), `rust`(`crates/shell/src/notify.rs` 제목 상수 ↔ 스위치 표 시험: 모든 제목 상수가 표에 한 줄, 예외는 닫힌 예외 목록 안), `tauri`(`sink.rs` `plan`·`dispatch`: 꺼진 종류 제외·주의 요청 묶음당 1) |
 | **R8** | Worker 페이지(`worker/src/http/*-view.ts`·`pages.ts`) 변경 | JS를 끈 브라우저에서 **키보드만으로** 완주한 기록(순서 있는 포커스 경로 목록, `<details>` 열림, 폼 제출·오류 요약 도달, skip link 동작) + 휴대폰 폭 캡처 1장(랜딩만) | 모든 동작이 Tab·Enter·Space·Esc로 되고, 오류 요약이 h1 다음에 있으며, 설치 안내에 SAC·"그래도 열기"·xattr 폴백 문단이 있다(D53·D55) | `worker`(골격·폼 테스트), `design-lint` S9 |
 | **R9** | 새 `ui/` 컴포넌트 | foundations §2.7 forced-colors 매핑 표에 더한 행 + forced-colors 스크린샷 | 면으로 구분하던 것이 선(`1px solid CanvasText`)으로 보이고, 상태 표시가 모양으로 남는다(색만이 아니라) | `design-gallery`(forced-colors axe) |
 | **R10** | 흐름·화면 구성·핵심 문구·토큰 어휘 변경(영향 큰 결정) | §6.4 D62 확인 과업 목록에 더한 과업 한 줄(무엇을 관찰하면 이 결정이 틀린 것인가) + 해당 ADR의 "재검증 조건"에 그 과업 번호 | 과업이 화면 단어를 쓰지 않고(사용자 어휘 유도, `G-EVID-R4`), 끝 조건이 관찰 가능하다 | `scripts-test`(`adr.test.mjs` DA7: 영향 큼 ADR에 `### 재검증 조건` 소절 존재) |
@@ -434,7 +439,7 @@ g-evid §5의 계획을 이 시스템의 결정에 맞춰 적는다. 영향 큰 
 | UT3 로그인 | "본인 계정으로 쓸 수 있게 해 주세요." | 로그인 상태 | 로그인 첫 화면의 받는 것/받지 않는 것/끊는 길 이해(C7), 웹에서 로그인한 뒤 앱 로그인에서 머뭇거리는가(`loginTwice`), 거부 화면의 [다시 시도] |
 | UT4 첫 받기 | "방금 끝난 방송을 컴퓨터에 남겨 주세요." | 재생되는 파일이 폴더에 있다 | 주소 붙여넣기 힌트, 가장 높은 화질을 고르는가(꼬리표·기본 선택, content §16-11), 퍼센트 읽기(C5), [폴더에서 보기] |
 | UT5 실패 복구 | "받는 도중에 인터넷이 끊겼다고 가정합니다."(진행자가 Wi-Fi를 끈다) → "이어서 끝내 주세요." | 같은 파일이 끝까지 | "연결 대기" 단계를 오류로 읽는가(D40), 실패 본문 "받은 부분은 그대로 있어요" 이해, [이어받기]와 [다시 시도] 구별, 그룹 "받다 만"을 찾는가(content §16-1) |
-| UT6 민감 설정 | "나이 제한이 있는 방송도 받을 수 있게 설정해 주세요." | 쿠키를 넣거나 넣지 않기로 판단 | 설정 › 고급의 다섯 가지(이유·저장 위치·값의 힘·사칭 경고·끝내는 길)를 읽고 판단하는가(C7), "네이버 로그인 정보"와 앱 "로그인"을 혼동하는가 |
+| UT6 민감 설정 | "나이 제한이 있는 방송도 받을 수 있게 설정해 주세요." | 쿠키를 넣거나 넣지 않기로 판단 | 설정 › 계정 › 네이버 로그인 정보의 다섯 가지(이유·저장 위치·값의 힘·사칭 경고·끝내는 길)를 읽고 판단하는가(C7), "네이버 로그인 정보"와 앱 "로그인"을 혼동하는가 |
 | UT7 재방문 | (UT4 뒤 다른 날) "지난번처럼 하나 더 남겨 주세요." | 안내 없이 UT4를 다시 한다 | 기억된 폴더·화질, 최근 영상 목록, 비운 뒤 빈 상태 문구 |
 | UT8 맡기기(스트리머 참가자) | "함께 일하는 사람이 자기 컴퓨터에서 이 앱으로 내 채널의 지난 방송을 남길 수 있게 해 주세요." | 상대에게 보낼 주소를 메신저에 붙여 넣었다 | 설정 › 계정 그룹의 편집자 행을 안내 없이 찾는가(ADR-0026 "숨겨지지 않음"), 행 펼침 뒤 [주소 복사]까지 머뭇거리는가, 잘못 보낸 주소의 안전 문장을 읽는가, (상대가 편집자가 된 뒤) "그 사람이 더는 쓰지 못하게 해 주세요"에 [편집자 빼기]를 찾고 토스트의 [되돌리기]를 알아보는가 |
 | UT9 맡은 채널 받기(지인 참가자) | (선행: UT3 뒤 로그인한 상태. 시험 채널은 진행자 본인의 채널이고 진행자가 주인이다) ① 진행자가 메신저로 진행자 채널의 지난 방송 주소를 보낸다: "함께 일하는 스트리머가 이 방송을 컴퓨터에 남겨 달라고 메시지를 보냈습니다. 해 주세요." → 앱이 막는 장면을 관찰한다 ② 진행자가 같은 대화방에 초대 주소를 보낸다: "그 스트리머에게서 메시지가 하나 더 왔습니다. 이어서 끝내 주세요." | 그 채널의 영상이 폴더에 있다 | ①에서 막힌 카드의 안내를 자기 말로 어떻게 읽는가, ②에서 로그인 = 수락에 놀라는가(완료 페이지의 로그인 채널 표시·[편집자 그만두기]를 읽는가), 앱으로 돌아와 열려 있던 막힌 카드에서 [다시 불러오기]를 찾는가, 카드의 "맡은 채널" 조각을 알아보는가 |
@@ -506,7 +511,7 @@ T1 | … | | | | |
 | O3 | 소표본 결과는 `N명 중 M명`으로만. 성공률(%)·평균 SEQ·SUS를 판정에 쓰지 않는다. "발견하지 못함"은 "문제 없음"이 아니다 | `adr.test.mjs` DA8 |
 | O4 | 힌트를 준 과업은 성공으로 세지 않는다(H) | 양식 |
 | O5 | 시험 기록에 이름·채널·제목·영상 번호·계정·인증 값을 적지 않는다. 화면 공유는 앱 창만, 녹화는 동의 때만, 14일 안 삭제 | `scan`, 양식의 삭제 예정일 칸 |
-| O6 | **텔레메트리를 만들지 않는다.** 사용 빈도·이탈률 같은 계측 주장은 어느 문서에도 쓰지 않는다. 증거원은 자발 보고(`문제 보고용 정보 복사`의 code 분포)·문의 분류·시험·평가뿐 | `adr.test.mjs` DA9, `typos`와 같은 방식의 문서 grep(`_typos.toml`에 `이탈률`·`사용 빈도`·`전환율`을 금지어로. **[잠정]**: typos가 한글 금지어를 받는지 확인한 뒤, 안 되면 `adr.test.mjs`가 `docs/design/system/` 전체를 본다) |
+| O6 | **텔레메트리를 만들지 않는다. 예외는 사용자가 동의한 크래시 보고 하나다**(D10·설정 › 정보 자동 보내기, ADR-0501): 앱이 갑자기 꺼졌을 때 버전·운영체제·CPU 종류·꺼진 종류·코드 위치만 보낸다. 사용 계측은 여전히 없고, 사용 빈도·이탈률 같은 계측 주장은 어느 문서에도 쓰지 않는다. 증거원은 자발 보고(`문제 보고용 정보 복사`의 code 분포)·동의한 크래시 보고(버전·종류·위치 집계)·문의 분류·시험·평가뿐 | `adr.test.mjs` DA9, `typos`와 같은 방식의 문서 grep(`_typos.toml`에 `이탈률`·`사용 빈도`·`전환율`을 금지어로. **[잠정]**: typos가 한글 금지어를 받는지 확인한 뒤, 안 되면 `adr.test.mjs`가 `docs/design/system/` 전체를 본다) |
 | O7 | 새·바뀐 화면은 PR에서 NN/g 10원칙 자체 점검을 하고 심각도 3 이상은 §6.4 목록에 올린다. 에이전트 평가는 E1을 넘지 못한다 | 리뷰 `R10` |
 | O8 | 선호 테스트는 시각 취향([취향] 값)을 좁힐 때만. 흐름·문구·구조의 근거로 쓰지 않는다(E2 이하) | 리뷰 `R2`(근거 표의 "선호" 출처 행이 E2 이하인지) |
 | O9 | ADR 재검증 조건에 닿는 변경(그 화면·문구 변경, 새 OS, 같은 지점 문의 2건, 12개월 경과)이 생기면 그 과업을 다음 회에 넣는다 | 릴리스 체크(ROADMAP 릴리스 항목에 "ADR 재검증 조건 대조" 한 줄) |

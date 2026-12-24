@@ -11,7 +11,7 @@ export { formatDate, formatDateTime, parseKstWall } from '../src/lib/format/date
 export { dayText, whenText } from '../src/lib/when';
 export { channelRow } from '../src/lib/auth';
 export { CHECK_DEBOUNCE_MS, kindLabel, rangeChip, recentSecondLine } from '../src/lib/receive';
-export { COMPLETED_FOLD_AT, COPIED_LABEL_MS, LOADER_DELAY_MS, LOADER_MIN_MS, RECOVERY_NOTICE_MS, RECOVERY_SILENT_MS, STALE_DAYS, TOAST_MS } from '../src/lib/timing';
+export { COMPLETED_FOLD_AT, COPIED_LABEL_MS, LOADER_DELAY_MS, LOADER_MIN_MS, RECOVERY_NOTICE_MS, RECOVERY_SILENT_MS, SPINNER_STOP_MS, STALE_DAYS, TOAST_MS } from '../src/lib/timing';
 
 import { t, type CopyKey, type CopyVars } from '../src/lib/copy/ko';
 
@@ -19,5 +19,6 @@ import { t, type CopyKey, type CopyVars } from '../src/lib/copy/ko';
 export function tRegex(key: CopyKey, vars: CopyVars = {}): RegExp {
   const text = t(key, vars);
   const escaped = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\\\{\w+\\\}/g, '.+?');
-  return new RegExp(escaped);
+  // 화면은 조각 구분 ' · '의 앞 공백을 U+00A0으로 그린다(keepSepWithPrev, UI 개편 MG1): 그 자리는 공백 종류를 가리지 않는다
+  return new RegExp(escaped.replace(/ · /g, '\\s· '));
 }

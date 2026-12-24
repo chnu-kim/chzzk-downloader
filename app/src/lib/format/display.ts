@@ -32,3 +32,10 @@ export function updateNoteLines(notes: string | null): string[] {
   }
   return out;
 }
+
+// 조각 구분(content.md §16 ` · `)으로 이은 글을 화면에 그릴 때: 가운뎃점 앞 공백을 줄바꿈 없는 공백(U+00A0)으로 바꿔
+// 가운뎃점이 앞 조각 끝에 붙고, 줄은 가운뎃점 뒤 공백에서만 바뀌게 한다(아주 크게 320 업데이트 배너 '· 45%'가 줄 앞에 오던 것, UI 개편 MG1).
+// 문구 원천(ko.ts)·라이브 영역·접근 이름에 넘기는 값은 바꾸지 않는다(보이는 글자 노드에만 쓴다)
+export function keepSepWithPrev(s: string): string {
+  return s.replace(/ · /g, '\u00a0· ');
+}

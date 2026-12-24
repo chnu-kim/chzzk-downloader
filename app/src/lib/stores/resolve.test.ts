@@ -109,6 +109,30 @@ describe('ResolveStore.recheck single-flight는 카드마다', () => {
   });
 });
 
+describe('ResolveStore.recheck 결과(리뷰 M3 D8)', () => {
+  beforeEach(() => {
+    vi.mocked(api.resolve).mockReset();
+    vi.mocked(api.ownershipRecheck).mockReset();
+  });
+
+  it('판정이 같으면 same이고 카드는 그대로, 바뀌면 changed이고 새 카드, 실패하면 failed, 카드가 없으면 skipped', async () => {
+    const s = new ResolveStore();
+    expect(await s.recheck()).toBe('skipped');
+    vi.mocked(api.resolve).mockResolvedValueOnce(resolved({ url: 'X', ownership: 'own' }));
+    await s.load('https://chzzk.naver.com/video/1');
+    const gen = s.state.kind === 'ready' ? s.state.gen : -1;
+    vi.mocked(api.ownershipRecheck).mockResolvedValueOnce(resolved({ url: 'X', ownership: 'own' }));
+    expect(await s.recheck()).toBe('same');
+    expect(s.state.kind === 'ready' && s.state.gen).toBe(gen);
+    vi.mocked(api.ownershipRecheck).mockRejectedValueOnce({ code: 'network', message: '', stage: null, resumable: true, payload: null });
+    expect(await s.recheck()).toBe('failed');
+    expect(s.recheckFailure?.code).toBe('network');
+    vi.mocked(api.ownershipRecheck).mockResolvedValueOnce(resolved({ url: 'X', ownership: 'notOwn' }));
+    expect(await s.recheck()).toBe('changed');
+    expect(s.state.kind === 'ready' && s.state.gen).not.toBe(gen);
+  });
+});
+
 describe('ResolveStore 오류 상태의 쿠키 기록', () => {
   it('실패한 그때 네이버 로그인 정보를 보냈는지 적는다', async () => {
     const { settings } = await import('./settings.svelte');
@@ -125,7 +149,7 @@ describe('ResolveStore 오류 상태의 쿠키 기록', () => {
 });
 
 describe('ResolveStore 쿠키 기록은 요청을 보낸 때의 값', () => {
-  it('꺼진 채 보낸 요청이 도는 동안 켜도 실패는 "안 보냈다"로 적고 다시 시도 길을 보인다', async () => {
+  it('꺼진 채 보낸 요청이 도는 동안 켜도 실패는 "안 보냈다"로 적고 다시 불러오기 길을 보인다', async () => {
     const { settings } = await import('./settings.svelte');
     const d = deferred<ResolvedDto>();
     vi.mocked(api.resolve).mockReset().mockReturnValueOnce(d.promise);
@@ -145,8 +169,49 @@ describe('ResolveStore 쿠키 기록은 요청을 보낸 때의 값', () => {
       naverCookiesSaved: settings.naverCookiesSaved,
       cookiesAtFailure: s.state.cookiesAtFailure,
     });
-    expect(c.actions).toContain('retry');
+    expect(c.actions).toContain('reresolve'); // 막 켠 갈래의 [다시 불러오기](M12 리뷰 D3)
     expect(c.actions).not.toContain('reenterCookies');
     settings.dto = null;
+  });
+});
+
+describe('ResolveStore 카드 고른 값(DC-06 설정 왕복, MV1 ux-1)', () => {
+  beforeEach(() => vi.mocked(api.resolve).mockReset());
+  const draft = (fileName: string) => ({
+    applied: { startMs: 600_000, endMs: 9_000_000 },
+    qualityIndex: 1,
+    folder: 'D:/받기',
+    fileName,
+    choices: { existing: 'overwrite' as const, partialFresh: false, partialOtherFresh: false },
+    askPicked: null,
+    askHeld: null,
+    deniedOwnership: null,
+  });
+
+  it('지금 카드 gen의 값만 돌려주고, 새로 불러오면(다음 gen) 앞 카드 값을 주지 않는다', async () => {
+    vi.mocked(api.resolve).mockResolvedValue(resolved());
+    const s = new ResolveStore();
+    await s.load('https://chzzk.naver.com/video/1');
+    const g1 = s.state.kind === 'ready' ? s.state.gen : -1;
+    s.saveDraft(g1, draft('첫 카드'));
+    expect(s.draftFor(g1)?.fileName).toBe('첫 카드');
+    expect(s.draftFor(g1)?.applied).toEqual({ startMs: 600_000, endMs: 9_000_000 });
+    await s.load('https://chzzk.naver.com/video/2');
+    const g2 = s.state.kind === 'ready' ? s.state.gen : -1;
+    expect(g2).not.toBe(g1);
+    expect(s.draftFor(g2)).toBeNull();
+    // 떨어지는 앞 카드의 늦은 쓰기는 받지 않는다
+    s.saveDraft(g1, draft('늦은 쓰기'));
+    expect(s.draftFor(g1)).toBeNull();
+  });
+
+  it('카드가 없으면(닫힘) 적지 않는다', async () => {
+    vi.mocked(api.resolve).mockResolvedValue(resolved());
+    const s = new ResolveStore();
+    await s.load('https://chzzk.naver.com/video/1');
+    const g = s.state.kind === 'ready' ? s.state.gen : -1;
+    s.close();
+    s.saveDraft(g, draft('닫힌 뒤'));
+    expect(s.draftFor(g)).toBeNull();
   });
 });

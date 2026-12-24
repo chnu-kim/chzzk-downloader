@@ -3,6 +3,8 @@
 import { ALLOWLIST_IDLE_MS, ALLOW_LAST_USED_SQL, AUDIT_CAP, AUDIT_DECISIONS, AUDIT_KEEP_MS, DENIED_CAP_SQL, DENIED_KEEP_MS } from "./allowlist";
 import type { Db } from "./db";
 import { CLAIM_TRACED, REVOKED_DELEGATION_KEEP_MS } from "./delegation";
+import { crashExpiresAt } from "../core/crash";
+import { expireCrash, oldestCrashDay, trimCrash } from "./crash";
 
 export const SWEEP_DELAY_MS = 15 * 60_000;
 export const SWEEP_INTERVAL_MS = 3_600_000;
@@ -56,12 +58,21 @@ export function sweep(db: Db, now: number): { readonly deleted: number; readonly
   deleted += db.run(
     "DELETE FROM invite WHERE owner_allowed_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM allowlist a WHERE a.channel_id = invite.owner_login_channel_id AND a.added_at = invite.owner_allowed_at AND COALESCE(a.owner_channel_id, a.channel_id) = invite.owner_channel_id)",
   );
+  // 크래시 보고: 보유 기간(받은 날 + 30일)이 끝난 행과 전체 상한 밖의 행(F2-M1, 구현 중 변경 123)
+  deleted += expireCrash(db, now);
+  deleted += trimCrash(db);
   // 활성 위임은 세지 않는다(세면 알람이 영원히 1시간마다 돈다)
   const left = db.first<{ n: number }>(
     "SELECT (SELECT count(*) FROM flow) + (SELECT count(*) FROM session) + (SELECT count(*) FROM denied) + (SELECT count(*) FROM invite) + (SELECT count(*) FROM delegation WHERE revoked_at IS NOT NULL) AS n",
   );
   const oldest = db.first<{ at: number | null }>("SELECT min(at) AS at FROM audit")?.at ?? null;
   const idle = db.first<{ at: number | null }>(`SELECT min(${ALLOW_LAST_USED_SQL}) AS at FROM allowlist`)?.at ?? null;
-  const due = [oldest === null ? null : oldest + AUDIT_KEEP_MS, idle === null ? null : idle + ALLOWLIST_IDLE_MS].filter((x): x is number => x !== null);
+  // 크래시 보고는 1시간마다 세지 않고 가장 오래된 행이 끝나는 때에 한 번 더 돈다(관리 기록과 같은 방식)
+  const crashDay = oldestCrashDay(db);
+  const due = [
+    oldest === null ? null : oldest + AUDIT_KEEP_MS,
+    idle === null ? null : idle + ALLOWLIST_IDLE_MS,
+    crashDay === null ? null : crashExpiresAt(crashDay),
+  ].filter((x): x is number => x !== null);
   return { deleted, remaining: (left?.n ?? 0) > 0, nextAt: due.length === 0 ? null : Math.min(...due) };
 }

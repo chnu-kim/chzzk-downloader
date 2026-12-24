@@ -10,6 +10,8 @@
 
 `FieldRow`(components §2.26)를 더한다. `[라벨 열 --label-w] [값 또는 컨트롤 1fr] [동작]?`의 grid이고, 색 규칙은 SettingsRow와 같다(라벨 `--fg`, 값·도움말 `--fg-muted`). 좁은 레이아웃에서는 1열로 라벨이 컨트롤 위에 온다. Worker에는 없다(폼 라벨은 위).
 
+**보충(UI 개편 M4, 2026-12-17)**: 라벨 열은 폐지했다. 라벨은 모든 폭에서 컨트롤 위이고 라벨 아래 `--space-8`이다(ADR-0051, DC-21 21-1). 색 규칙·클래스 계약은 그대로다.
+
 (b) 구현의 계약 결정: `.fieldrow` > `.fieldrow-label`(id)·`.fieldrow-value`·`.fieldrow-actions`?·`.fieldrow-help`?.
 
 ## 근거

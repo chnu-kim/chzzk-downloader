@@ -32,6 +32,11 @@ const dto: SettingsDto = {
   fileNameTemplate: null,
   totalRateLimit: null,
   jobRateLimit: null,
+  notifyCompleted: true,
+  notifyProblems: true,
+  askDownloadFolder: false,
+  lastAskFolder: null,
+  rateWindow: { enabled: false, start: 480, end: 1200, totalRateLimit: null },
 };
 
 const disabled = {
@@ -60,8 +65,11 @@ vi.mock('./lib/api', () => ({
     dataDir: '/d',
     logDir: '/l',
     defaultDownloadFolder: '/Movies/VOD Clip Downloader',
-    features: { auth: false },
+    features: { auth: false, crashReport: true },
     legacyCandidate: null,
+    crashReportAuto: false,
+    crashNotice: null,
+    autoResumeSettling: false,
   })),
   subscribeJobs: vi.fn(async () => [
     job(1, { status: 'running', progress: prog() }),
@@ -72,9 +80,15 @@ vi.mock('./lib/api', () => ({
   clipboardLink: vi.fn(async () => null),
   onCloseRequested: vi.fn(async () => () => {}),
   onWindowFocus: vi.fn(async () => () => {}),
+  setLocalOffset: vi.fn(async () => null),
   onMenuSettings: vi.fn(async () => () => {}),
   onMenuAbout: vi.fn(async () => () => {}),
   onKeepAwake: vi.fn(async () => () => {}),
+  // 모두 마친 뒤 동작(F6-M4): 상태를 읽지 못하면 Select를 그리지 않는다
+  afterActionState: vi.fn(async () => { throw new Error('없음'); }),
+  onAfterAction: vi.fn(async () => () => {}),
+  onAutoResumeSettled: vi.fn(async () => () => {}),
+  onCompletionBatch: vi.fn(async () => () => {}),
   updateCheck: vi.fn(),
   updateAvailable: vi.fn(async () => null),
   updateInstall: vi.fn(),
@@ -115,8 +129,8 @@ describe('접근성', () => {
     }
     // 설정 화면도
     await user.click(await screen.findByRole('button', { name: t('header.settings') }));
-    // 고급(Disclosure, 제목이 h2)을 펼쳐 쿠키 입력까지 이름을 본다
-    await user.click(await screen.findByRole('heading', { name: t('settings.advanced') }));
+    // 계정 절의 네이버 로그인 정보 펼침 행(DC-74)을 펼쳐 쿠키 입력까지 이름을 본다
+    await user.click(await screen.findByText(t('dialog.legacy.item.cookies'), { selector: 'summary .row-label' }));
     for (const el of [
       ...screen.getAllByRole('button'),
       ...screen.getAllByRole('switch'),
@@ -126,20 +140,21 @@ describe('접근성', () => {
     }
   });
 
-  it('뷰가 바뀌면 포커스가 body로 떨어지지 않는다: 설정은 제목, 홈은 입력줄', async () => {
+  it('뷰가 바뀌면 포커스가 body로 떨어지지 않는다: 설정은 첫 조작 요소(DC-07 ②), 홈은 입력줄', async () => {
     const user = userEvent.setup();
     render(App);
     await user.click(await screen.findByRole('button', { name: '설정' }));
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: '설정' })).toHaveFocus());
+    const firstControl = () => document.querySelector('[data-settings-root]')?.querySelector('a[href], button, input:not([type="hidden"]), select, textarea');
+    await waitFor(() => expect(firstControl()).toHaveFocus());
     // [⚙]은 설정 화면에도 남아 현재 쪽임을 알린다
     expect(screen.getByRole('button', { name: '설정' })).toHaveAttribute('aria-current', 'page');
     await user.click(screen.getByRole('button', { name: '뒤로' }));
-    await waitFor(() => expect(screen.getByLabelText('영상 주소')).toHaveFocus());
+    await waitFor(() => expect(screen.getByLabelText('치지직 영상 주소')).toHaveFocus());
     // Esc로 돌아와도
     await user.click(screen.getByRole('button', { name: '설정' }));
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: '설정' })).toHaveFocus());
+    await waitFor(() => expect(firstControl()).toHaveFocus());
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.getByLabelText('영상 주소')).toHaveFocus());
+    await waitFor(() => expect(screen.getByLabelText('치지직 영상 주소')).toHaveFocus());
   });
 
   it('[목록에서 보기] 요청은 한 번만 쓰이고, D2는 뷰를 떠나면 닫힌다', async () => {
@@ -150,15 +165,15 @@ describe('접근성', () => {
     await waitFor(() => expect(screen.getByRole('article', { name: jobRowName('영상 2') })).toHaveFocus());
     await user.click(screen.getByRole('button', { name: '설정' }));
     await user.click(await screen.findByRole('button', { name: '뒤로' }));
-    await waitFor(() => expect(screen.getByLabelText('영상 주소')).toHaveFocus());
+    await waitFor(() => expect(screen.getByLabelText('치지직 영상 주소')).toHaveFocus());
 
-    jobs.confirm = { id: 2, title: '영상 2', bytes: 600 * 1024 * 1024, running: false, live: false };
-    expect(await screen.findByRole('dialog', { name: t('dialog.cancel.title', { title: '영상 2' }) })).toBeInTheDocument();
+    jobs.confirm = { id: 2, title: '영상 2', bytes: 600 * 1024 * 1024, running: false, live: false, size: '600MB' };
+    expect(await screen.findByRole('alertdialog', { name: t('dialog.cancel.title', { title: '영상 2' }) })).toBeInTheDocument();
     ui.goSettings();
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     ui.goHome();
     await screen.findByRole('article', { name: jobRowName('영상 1') });
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
   it('상태는 색만으로 말하지 않는다: 멈춤·완료 항목에 상태 문구가 글자로 있다', async () => {
@@ -169,7 +184,7 @@ describe('접근성', () => {
     const done = screen.getByRole('article', { name: jobRowName('영상 3') });
     expect(within(done).getByText(t('job.status.completed'), { exact: false })).toBeInTheDocument();
     // 재시작 직후 배너(B1)는 열의 첫 요소
-    expect(screen.getByText(t('banner.interrupted', { n: 1 }))).toBeInTheDocument();
+    expect(screen.getByText(t('banner.resumable', { n: 1 }))).toBeInTheDocument();
   });
 
   it('로그인 화면에도 main 랜드마크가 있고 모든 버튼에 이름이 있다', async () => {
@@ -178,5 +193,39 @@ describe('접근성', () => {
     await screen.findByRole('heading', { name: t('auth.signedOut.title') });
     expect(screen.getByRole('main')).toBeInTheDocument();
     for (const el of screen.getAllByRole('button')) expect(nameOf(el), el.outerHTML).not.toBe('');
+  });
+
+  // f5 AC-F5-11(DC-F5.7): 묻기 스위치의 aria-describedby가 가리키는 요소가 있고 그 글이 도움말(C-f5-2)이다.
+  // 설정 화면의 aria-describedby 대상도 모두 있다(빈 id를 가리키지 않는다)
+  it('설정의 aria-describedby 대상이 모두 있고, 묻기 스위치는 도움말을 가리킨다', async () => {
+    const user = userEvent.setup();
+    render(App);
+    await user.click(await screen.findByRole('button', { name: t('header.settings') }));
+    const sw = await screen.findByRole('switch', { name: t('settings.askFolder') });
+    const ids = (sw.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean);
+    expect(ids.length).toBeGreaterThan(0);
+    expect(ids.map((id) => document.getElementById(id)?.textContent?.trim()).join(' ')).toBe(t('settings.askFolder.help'));
+    for (const el of document.querySelectorAll('[data-settings-root] [aria-describedby]')) {
+      for (const id of (el.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean)) {
+        expect(document.getElementById(id), `${el.outerHTML.slice(0, 120)} → #${id}`).not.toBeNull();
+      }
+    }
+  });
+
+  // f4 AC-F4-06(DC-F4.6): 알림 절 두 스위치의 aria-describedby 대상이 있고, 둘 다 같은 도움말 한 줄(C-f4-5)을 가리킨다
+  it('알림 스위치 둘의 aria-describedby 대상이 있고 같은 도움말 줄이다', async () => {
+    const user = userEvent.setup();
+    render(App);
+    await user.click(await screen.findByRole('button', { name: t('header.settings') }));
+    const pair = [
+      await screen.findByRole('switch', { name: t('settings.notifyCompleted') }),
+      screen.getByRole('switch', { name: t('settings.notifyProblems') }),
+    ];
+    const ids = pair.map((sw) => (sw.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean));
+    expect(ids[0]).toHaveLength(1);
+    expect(ids[1]).toEqual(ids[0]);
+    const target = document.getElementById(ids[0][0]);
+    expect(target).not.toBeNull();
+    expect(target?.textContent?.trim()).toBe(t('settings.notifications.help'));
   });
 });

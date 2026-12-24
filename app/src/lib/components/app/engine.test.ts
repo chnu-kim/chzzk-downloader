@@ -42,7 +42,7 @@ describe('엔진 미달 경고', () => {
     expect(screen.getByText(t('engine.old.body', { fix: engineFixText(os) }))).toBeInTheDocument();
     // 경고(warning)이고 모달이 아니다
     expect(document.querySelector('.notice-banner')).toHaveClass('tone-warning');
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
   it('[×]로 닫으면 이번 실행에서는 다시 뜨지 않는다', async () => {

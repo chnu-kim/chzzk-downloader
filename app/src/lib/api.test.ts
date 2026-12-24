@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { describe, expect, it } from 'vitest';
 import * as api from './api';
-import type { ContentRef, EngineProbe, EnqueueRequest, JobEvent } from './bindings';
+import type { AppInfo, ContentRef, EngineProbe, EnqueueRequest, JobEvent, SettingsDto, SettingsPatch } from './bindings';
 
 // Rust command 목록(app/src-tauri/src/command_names.rs)과 api.ts가 1:1인지, 인자가 camelCase인지 본다.
 const namesFile = readFileSync(
@@ -43,8 +43,19 @@ async function record(run: () => Promise<unknown>): Promise<Call[]> {
 }
 
 describe('api.ts', () => {
+  it('크래시 보고 설정 두 키는 설정 DTO·패치에 없고 AppInfo 유효값과 resolve_crash_report로만 다룬다(f2 DC-F2.5 개정 3)', () => {
+    // @ts-expect-error crashReportAuto는 SettingsPatch에 없다(일반 설정 패치로 D10 없이 켜는 길 0)
+    const a: SettingsPatch = { crashReportAuto: true };
+    // @ts-expect-error crashReportConsentRev도 SettingsPatch에 없다
+    const b: SettingsPatch = { crashReportConsentRev: 1 };
+    const noAuto: 'crashReportAuto' extends keyof SettingsDto ? false : true = true;
+    const noRev: 'crashReportConsentRev' extends keyof SettingsDto ? false : true = true;
+    const onInfo: AppInfo['crashReportAuto'] = false;
+    expect([a, b, noAuto, noRev, onInfo]).toEqual([{ crashReportAuto: true }, { crashReportConsentRev: 1 }, true, true, false]);
+  });
+
   it('command 목록을 읽었다', () => {
-    expect(COMMANDS).toHaveLength(46);
+    expect(COMMANDS).toHaveLength(58);
   });
 
   // Channel은 생성 때 IPC 내부를 쓰므로 mockIPC 뒤(호출 안)에서 만든다.
@@ -53,9 +64,19 @@ describe('api.ts', () => {
     [() => api.appInfo(), 'app_info', {}],
     [() => api.getSettings(), 'get_settings', {}],
     [() => api.updateSettings({ maxParallelDownloads: 3 }), 'update_settings', { patch: { maxParallelDownloads: 3 } }],
+    [() => api.setLocalOffset(-300), 'set_local_offset', { minutes: -300 }],
+    [() => api.resolveCrashReport({ kind: 'off' }), 'resolve_crash_report', { decision: { kind: 'off' } }],
+    [() => api.acknowledgeCrash(), 'acknowledge_crash', {}],
+    [() => api.crashReportPreview(), 'crash_report_preview', {}],
+    [() => api.afterActionState(), 'after_action_state', {}],
+    [() => api.setAfterAction('shutDown'), 'set_after_action', { choice: 'shutDown' }],
+    [() => api.extendCountdown(), 'extend_countdown', {}],
+    [() => api.cancelCountdown(), 'cancel_countdown', {}],
+    [() => api.countdownVisible(true), 'countdown_visible', { visible: true }],
     [() => api.setNaverCookies('a', 'b'), 'set_naver_cookies', { nidAut: 'a', nidSes: 'b' }],
     [() => api.clearNaverCookies(), 'clear_naver_cookies', {}],
     [() => api.importLegacy(null), 'import_legacy', { dir: null }],
+    [() => api.answerLegacy(), 'answer_legacy', {}],
     [() => api.pickFolder(), 'pick_folder', { initial: null }],
     [() => api.previewFileNameTemplate('{title}'), 'preview_file_name_template', { template: '{title}' }],
     [() => api.resolve('u'), 'resolve', { url: 'u' }],
@@ -73,6 +94,7 @@ describe('api.ts', () => {
           qualityId: 'q',
           expectedKind: 'liveRewindHls',
           range: { startMs: 600_000, endMs: null },
+          durationSecs: 5400.4,
         }),
       'check_output',
       {
@@ -82,6 +104,7 @@ describe('api.ts', () => {
         qualityId: 'q',
         expectedKind: 'liveRewindHls',
         range: { startMs: 600_000, endMs: null },
+        durationSecs: 5400.4,
       },
     ],
     [
@@ -116,10 +139,12 @@ describe('api.ts', () => {
     [() => api.pauseJob(3), 'pause_job', { id: 3 }],
     [() => api.stopJob(3), 'stop_job', { id: 3 }],
     [() => api.resumeJob(3), 'resume_job', { id: 3, restart: false }],
+    [() => api.startScheduledNow(3), 'start_scheduled_now', { id: 3 }],
     [() => api.removeJob(3), 'remove_job', { id: 3 }],
     [() => api.clearFinished(), 'clear_finished', {}],
     [() => api.openOutput(3), 'open_output', { id: 3 }],
     [() => api.revealOutput(3), 'reveal_output', { id: 3 }],
+    [() => api.openExistingOutput('/v/a.mp4'), 'open_existing_output', { path: '/v/a.mp4' }],
     [() => api.quit(), 'quit', {}],
     [() => api.openWebPage('privacy'), 'open_web_page', { page: 'privacy' }],
     [() => api.openWebPage('help', 'editors'), 'open_web_page', { page: 'help', anchor: 'editors' }],
@@ -167,6 +192,11 @@ describe('api.ts', () => {
     expect(calls[0][1]).toEqual({ initial: '/v' });
   });
 
+  it('pickFolder(initial, title)은 제목을 함께 넘긴다(f5 DC-F5.6)', async () => {
+    expect((await record(() => api.pickFolder('/v', 'T')))[0][1]).toEqual({ initial: '/v', title: 'T' });
+    expect((await record(() => api.pickFolder(undefined, 'T')))[0][1]).toEqual({ initial: null, title: 'T' });
+  });
+
   it('AppError는 그대로, 문자열 거부는 internal로 던진다', async () => {
     const appErr = { code: 'invalidUrl', message: 'm', stage: null, resumable: false, payload: null };
     mockIPC(() => {
@@ -200,14 +230,17 @@ describe('api.ts', () => {
 });
 
 describe('close-requested', () => {
-  it('Rust가 보낸 받는 중 작업 수를 넘기고, 그만 들으면 더 받지 않는다', async () => {
+  it('Rust가 보낸 받는 중 작업 수·예약 수를 넘기고, 그만 들으면 더 받지 않는다', async () => {
     mockIPC(() => undefined, { shouldMockEvents: true });
     const { emit } = await import('@tauri-apps/api/event');
-    const got: number[] = [];
-    const off = await api.onCloseRequested((n) => got.push(n));
-    await emit(api.CLOSE_REQUESTED, { running: 2 });
+    const got: [number, number][] = [];
+    const off = await api.onCloseRequested((n, s) => got.push([n, s]));
+    await emit(api.CLOSE_REQUESTED, { running: 2, scheduled: 0 });
+    await emit(api.CLOSE_REQUESTED, { running: 0, scheduled: 3 });
+    // 예약 수가 없는 payload는 0
+    await emit(api.CLOSE_REQUESTED, { running: 1 });
     off();
-    await emit(api.CLOSE_REQUESTED, { running: 3 });
-    expect(got).toEqual([2]);
+    await emit(api.CLOSE_REQUESTED, { running: 3, scheduled: 0 });
+    expect(got).toEqual([[2, 0], [0, 3], [1, 0]]);
   });
 });

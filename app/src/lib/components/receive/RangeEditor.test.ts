@@ -1,6 +1,6 @@
 // 구간 편집 화면(RangeEditor, range-editor.md RE-3). 레이어·초안·검증·Esc·세션·결합과, 카드에서 옮겨 온 손잡이·찍기·구간 보기·키 시험.
 // 예시 값(시각·길이·제목)은 모두 가짜다.
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import { readFileSync } from 'node:fs';
@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppError, TimeRangeDto, WatchOpenDto } from '../../bindings';
 import { resolved } from '../../../test/fixtures';
 import { t } from '../../copy/ko';
+import { formatSpan } from '../../format/duration';
 import { kindLabel } from '../../receive';
 import { platform } from '../../stores/platform.svelte';
 import { ui } from '../../stores/ui.svelte';
@@ -29,7 +30,7 @@ const hlsMock = vi.hoisted(() => {
   class FakeHls {
     static supported = true;
     static isSupported = () => FakeHls.supported;
-    static Events = { ERROR: 'hlsError' };
+    static Events = { ERROR: 'hlsError', LEVEL_LOADED: 'hlsLevelLoaded' };
     handlers = new Map<string, (event: string, data: unknown) => void>();
     loadSource = vi.fn();
     attachMedia = vi.fn();
@@ -67,7 +68,8 @@ const startBtn = () => screen.getByRole('button', { name: t('watch.start.a11y', 
 const videoEl = () => document.querySelector('video') as HTMLVideoElement | null;
 const startInput = () => screen.getByRole('textbox', { name: t('range.start' as const) }) as HTMLInputElement;
 const endInput = () => screen.getByRole('textbox', { name: t('range.end') }) as HTMLInputElement;
-const sliders = () => screen.queryAllByRole('slider');
+// 손잡이 둘(시작·끝). 결합된 동안 생기는 지금 위치 slider(DC-44 ②)는 data-side가 없어 빠진다
+const sliders = () => screen.queryAllByRole('slider').filter((e) => e.hasAttribute('data-side'));
 const slider = (name: string) => screen.getByRole('slider', { name });
 const markS = () => inControls(t('watch.mark.start'));
 const markE = () => inControls(t('watch.mark.end'));
@@ -254,10 +256,10 @@ describe('레이어(RE1)', () => {
     expect(container).not.toHaveAttribute('inert');
   });
 
-  it('조작 줄은 늘 그리고 결합 전에는 단추 일곱이 모두 disabled다(RE8). 반복 토글은 조작 줄 밖이라 켜 둘 수 있다', () => {
+  it('조작 줄은 늘 그리고 결합 전에는 단추 일곱과 소리 끄기가 모두 disabled다(RE8·T44.3). 반복 토글은 조작 줄 밖이라 켜 둘 수 있다', () => {
     mount();
     const all = within(controls()).getAllByRole('button');
-    expect(all).toHaveLength(7);
+    expect(all).toHaveLength(8);
     for (const b of all) expect(b).toBeDisabled();
     expect(loopSwitch()).toBeEnabled();
   });
@@ -337,6 +339,42 @@ describe('초안·적용(RE2~RE6)', () => {
     expect(document.querySelector('.fullsheet')).not.toBeNull();
   });
 
+  // T18.4(DC-18 ④, DF-24): 오류 동안 띠 없음·두 손잡이 교차 0·틀린 칸 손잡이 = 직전 유효 값·range.help 보임
+  it.each([
+    ['형식(시작)', 'abc', '0:05:00', 'start', 'range.error.format'],
+    ['순서(끝)', '0:08:00', '0:05:00', 'end', 'range.error.order'],
+    ['길이 넘음(시작)', '4:00:00', '0:05:00', 'start', 'range.error.beyond'],
+    ['둘 다 길이 넘음(시작)', '0:12:00', '0:13:00', 'start', 'range.error.beyond'],
+  ] as const)('오류 %s: 띠 없음·손잡이 교차 0·틀린 칸 손잡이 = 직전 유효 값·도움말 보임', async (_n, s, e, field, key) => {
+    const { user } = mount();
+    // 직전 유효 선택 1:00 ~ 3:00
+    await user.type(startInput(), '0:01:00');
+    await user.type(endInput(), '0:03:00');
+    expect(document.querySelectorAll('.band')).not.toHaveLength(0);
+    // 한 번에 바꾼다(글자마다 치면 중간 값이 유효한 선택이 되어 직전 값이 바뀐다)
+    await fireEvent.input(startInput(), { target: { value: s } });
+    await fireEvent.input(endInput(), { target: { value: e } });
+    await user.click(applyBtn());
+    expect(await screen.findByRole('alert')).toHaveTextContent(t(key, { example: '0:10:00' }));
+    expect(document.querySelectorAll('.band')).toHaveLength(0);
+    const sv = Number(slider(t('range.start')).getAttribute('aria-valuenow'));
+    const ev = Number(slider(t('range.end')).getAttribute('aria-valuenow'));
+    expect(sv).toBeLessThan(ev);
+    if (field === 'start') expect(sv).toBe(60);
+    else expect(ev).toBe(180);
+    expect(screen.getByText(t('range.help.unknown'))).toBeVisible();
+  });
+
+  it('형식이 맞고 순서만 틀린 입력도 적용 전부터 띠가 없다(오류 입력)', async () => {
+    const { user } = mount();
+    await user.type(startInput(), '0:08:00');
+    await user.type(endInput(), '0:05:00');
+    expect(document.querySelectorAll('.band')).toHaveLength(0);
+    const sv = Number(slider(t('range.start')).getAttribute('aria-valuenow'));
+    const ev = Number(slider(t('range.end')).getAttribute('aria-valuenow'));
+    expect(sv).toBeLessThan(ev);
+  });
+
   it('조합 중에는 오류 칸을 전체 선택하지 않는다', async () => {
     const { user } = mount();
     await user.type(startInput(), 'abc');
@@ -365,12 +403,25 @@ describe('초안·적용(RE2~RE6)', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('[닫기]는 onclose만 부르고 onapply는 부르지 않는다. 초안은 버려진다', async () => {
+  it('T48.2 바뀐 초안의 [닫기]는 확인 대화상자 하나를 띄우고, [적용하지 않고 닫기]가 onclose만 부른다(onapply 0)', async () => {
     const { user, onapply, onclose } = mount({ applied: range(60000, 300000) });
     await user.clear(startInput());
     await user.type(startInput(), '0:02:00');
     await user.click(closeBtn());
-    expect(onclose).toHaveBeenCalledTimes(1);
+    expect(onclose).not.toHaveBeenCalled();
+    const dlg = await screen.findByRole('alertdialog');
+    expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
+    expect(dlg).toHaveAccessibleName(t('rangeEditor.discard.title'));
+    expect(dlg).toHaveAccessibleDescription(t('rangeEditor.discard.body'));
+    const buttons = within(dlg).getAllByRole('button');
+    // 단추 둘: 왼쪽 = 적용하지 않고 닫기(secondary danger), 오른쪽 = 계속 편집(primary, 첫 포커스). 셋째 단추 없음(DC-48 ③)
+    expect(buttons.map((b) => b.textContent?.trim())).toEqual([t('rangeEditor.discard.confirm'), t('rangeEditor.discard.keep')]);
+    expect(buttons[0]).not.toHaveClass('btn-primary');
+    expect(buttons[0]).toHaveClass('tone-danger');
+    expect(buttons[1]).toHaveClass('btn-primary');
+    await waitFor(() => expect(buttons[1]).toHaveFocus());
+    await user.click(buttons[0]);
+    await waitFor(() => expect(onclose).toHaveBeenCalledTimes(1));
     expect(onapply).not.toHaveBeenCalled();
   });
 
@@ -656,6 +707,23 @@ describe('결합(RE8)', () => {
     expect(loopSwitch()).toBeEnabled();
   });
 
+  it('T44.4: 결합된 동안 지금 위치 slider 하나(결합 전 0). ←/→·Home/End로 영상을 옮기고 뿌리 처리기가 두 번 옮기지 않는다', async () => {
+    await openEditor();
+    const pos = () => screen.queryByRole('slider', { name: t('rangeEditor.position.label') });
+    expect(pos()).toBeNull();
+    const m = await ready(600, 100);
+    expect(pos()).not.toBeNull();
+    expect(screen.getAllByRole('slider')).toHaveLength(3);
+    await fireEvent.keyDown(pos()!, { key: 'ArrowRight' });
+    expect(m.v.currentTime).toBe(105);
+    await fireEvent.keyDown(pos()!, { key: 'ArrowLeft' });
+    expect(m.v.currentTime).toBe(100);
+    await fireEvent.keyDown(pos()!, { key: 'Home' });
+    expect(m.v.currentTime).toBe(0);
+    await fireEvent.keyDown(pos()!, { key: 'End' });
+    expect(m.v.currentTime).toBe(600);
+  });
+
   it('메타데이터 전에 durationchange만 와도 조작 줄은 켜지지 않는다', async () => {
     await openEditor();
     const m = mockVideo();
@@ -755,6 +823,19 @@ describe('결합(RE8)', () => {
     expect(sliders()).toHaveLength(2);
     expect(markS()).toBeDisabled();
     expect(screen.getByText(t('rangeEditor.uncoupled.body'))).toBeInTheDocument();
+    // DC-13 ⑤(T13.6): 이유 문장은 조작 묶음 바로 다음 형제이고 묶음·꺼진 단추 일곱이 aria-describedby로 가리킨다. 안내 줄에는 없다
+    const reason = screen.getByText(t('rangeEditor.uncoupled.body'));
+    expect(controls().nextElementSibling).toBe(reason);
+    expect(controls()).toHaveAttribute('aria-describedby', reason.id);
+    // 소리 끄기(DC-44)는 결합 전 disabled이고 대체 경로 이유를 가리키지 않는다: 찍기·이동 일곱만 본다
+    const ctl = within(controls()).getAllByRole('button').filter((b) => b.getAttribute('aria-label') !== t('rangeEditor.mute.label'));
+    expect(ctl).toHaveLength(7);
+    for (const b of ctl) {
+      expect(b).toBeDisabled();
+      expect(b).toHaveAttribute('aria-describedby', reason.id);
+    }
+    expect(document.querySelector('.help')?.textContent ?? '').not.toContain(t('rangeEditor.uncoupled.body'));
+    expect(reason).toHaveClass('uncoupled');
     await fireEvent.keyDown(slider(t('range.end')), { key: 'ArrowLeft' });
     expect(endInput()).toHaveValue('0:09:59');
     expect(m.writes).toEqual([]);
@@ -1401,11 +1482,11 @@ describe('조작 줄(RE-5, §8.1)', () => {
     return { user, m };
   }
 
-  it('group 이름이 있고 아이콘 단추 일곱이 정해진 순서로 있으며, 결합되면 모두 켜진다', async () => {
+  it('group 이름이 있고 단추 일곱 + 소리 끄기가 정해진 순서로 있으며, 결합되면 모두 켜진다(DC-45 T45.1)', async () => {
     const unmount = mount().unmount;
-    const names = within(controls())
-      .getAllByRole('button')
-      .map((b) => b.getAttribute('aria-label'));
+    const btns = within(controls()).getAllByRole('button');
+    // 접근 이름(보이는 글자 단추는 글자, 아이콘 단추는 aria-label)
+    const names = btns.map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim());
     expect(names).toEqual([
       t('watch.mark.start'),
       t('rangeEditor.toStart.label'),
@@ -1414,9 +1495,17 @@ describe('조작 줄(RE-5, §8.1)', () => {
       t('rangeEditor.forward.label', { n: 5 }),
       t('rangeEditor.toEnd.label'),
       t('watch.mark.end'),
+      t('rangeEditor.mute.label'),
     ]);
-    // 일곱 모두 글자 없는 아이콘 단추다
-    for (const b of within(controls()).getAllByRole('button')) expect(b.textContent?.trim()).toBe('');
+    // T45.1: 보이는 글자 단추는 정확히 둘(찍기)이고 접근 이름 = 보이는 글자(aria-label 없음). 나머지는 글자 없이 aria-label + title(이름으로 시작)
+    const texted = btns.filter((b) => (b.textContent ?? '').trim() !== '');
+    expect(texted.map((b) => b.textContent?.trim())).toEqual([t('watch.mark.start'), t('watch.mark.end')]);
+    for (const b of texted) expect(b).not.toHaveAttribute('aria-label');
+    for (const b of btns.filter((x) => !texted.includes(x))) {
+      const name = b.getAttribute('aria-label')!;
+      expect(name).toBeTruthy();
+      expect(b.getAttribute('title')!.startsWith(name)).toBe(true);
+    }
     unmount();
     await openEditor();
     await ready();
@@ -1604,9 +1693,12 @@ describe('조작 줄(RE-5, §8.1)', () => {
     expect(b.tagName).toBe('BUTTON');
     expect(b).toHaveClass('btn');
     expect(b).toHaveAttribute('aria-pressed', 'false');
+    expect(b).toHaveAccessibleName(t('watch.range.loop.label'));
     await userEvent.setup().click(b);
     expect(b).toHaveAttribute('aria-pressed', 'true');
     expect(b).toHaveTextContent(t('watch.range.loop.label'));
+    // T11.9: 접근 이름은 뒤집기 전후 같다(상태는 aria-pressed가 말한다)
+    expect(b).toHaveAccessibleName(t('watch.range.loop.label'));
   });
 
   it('Button 켜짐 모양(중립 눌림 면 + 1px 테두리, 파란 면 없음)은 aria-pressed 선택자 하나다', async () => {
@@ -1616,7 +1708,7 @@ describe('조작 줄(RE-5, §8.1)', () => {
     expect(rule).toContain('border-color: var(--border-strong)');
     expect(rule).not.toContain('--accent');
     // forced-colors: Highlight 면 + HighlightText
-    const forced = /@media \(forced-colors: active\)[\s\S]*?\.btn\[aria-pressed="true"\]\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+    const forced = /@media \(forced-colors: active\)[\s\S]*?\.btn\[aria-pressed="true"\],?[^{]*\{([^}]*)\}/.exec(css)?.[1] ?? '';
     expect(forced).toContain('background: Highlight');
     expect(forced).toContain('color: HighlightText');
   });
@@ -1727,15 +1819,15 @@ describe('키보드(PVU-4)', () => {
     expect(m.pause).not.toHaveBeenCalled();
   });
 
-  it('영상 위의 Space·화살표는 우리가 처리하지 않는다(네이티브 몫)', async () => {
+  it('T44.2: 결합된 hls.js 영상에는 네이티브 controls가 없어 영상 위 Space는 보기 1회, ←/→는 5초 이동(편집 화면 키 처리)', async () => {
     await setup();
     const m = mockVideo(600, 100);
     pausedState(m.v, true);
-    expect(await fireEvent.keyDown(m.v, space)).toBe(true);
-    expect(await fireEvent.keyDown(m.v, { key: 'ArrowRight' })).toBe(true);
-    expect(await fireEvent.keyDown(m.v, { key: 'ArrowLeft' })).toBe(true);
-    expect(m.play).not.toHaveBeenCalled();
-    expect(m.writes).toEqual([]);
+    expect(await fireEvent.keyDown(m.v, space)).toBe(false);
+    expect(m.play).toHaveBeenCalledTimes(1);
+    expect(await fireEvent.keyDown(m.v, { key: 'ArrowRight' })).toBe(false);
+    expect(await fireEvent.keyDown(m.v, { key: 'ArrowLeft' })).toBe(false);
+    expect(m.writes).toEqual([105, 100]);
   });
 
   it('뿌리·단추·스위치의 ←/→는 재생 위치를 5초씩 옮긴다(0과 길이로 자름)', async () => {
@@ -1887,7 +1979,11 @@ describe('키 우선순위 표(§9.1, RE-5)', () => {
       expect(await fireEvent.keyDown(el, space)).toBe(false);
       expect(m.pause).toHaveBeenCalledTimes(1);
     }
-    expect(await fireEvent.keyDown(m.v, space)).toBe(true);
+    // 결합된 hls.js 영상 위도 편집 화면 몫이다(DC-44: 네이티브 controls 없음)
+    m.play.mockClear();
+    m.setPaused(true);
+    expect(await fireEvent.keyDown(m.v, space)).toBe(false);
+    expect(m.play).toHaveBeenCalledTimes(1);
     expect(await fireEvent.keyDown(toStartBtn(), space)).toBe(true);
   });
 
@@ -1975,10 +2071,12 @@ describe('영상 크기(monitorSize, RE-3)', () => {
   }
   const box = () => document.querySelector('.videobox') as HTMLElement;
 
-  it('ResizeObserver가 있으면 모니터 크기에서 16:9 영상 상자를 inline 크기로 정한다', async () => {
+  it('ResizeObserver가 있으면 모니터 폭·몸통 높이에서 16:9 영상 상자를 inline 크기로 정한다', async () => {
     mount();
     size(document.querySelector('.monitor')!, 1000, 600);
+    size(document.querySelector('.fullsheet .body')!, 1000, 1000);
     roCallback!();
+    // 몸통이 넉넉하면 폭이 먼저 찬다(영상 높이 = 몸통 − 패널 최대 높이 − 조작 줄 − 여백 > 폭 16:9)
     await waitFor(() => expect(box().style.width).toBe('1000px'));
     expect(box().style.height).toBe('563px');
   });
@@ -1986,9 +2084,13 @@ describe('영상 크기(monitorSize, RE-3)', () => {
   it('높이가 모자라면 높이에서 맞춘다(폭이 남는다)', async () => {
     mount();
     size(document.querySelector('.monitor')!, 1000, 300);
+    size(document.querySelector('.fullsheet .body')!, 1000, 300);
     roCallback!();
-    await waitFor(() => expect(box().style.height).toBe('300px'));
-    expect(box().style.width).toBe('533px');
+    // 패널 최대 높이(R49-2)를 뺀 높이에서 맞춘다. jsdom은 배치가 없어 패널 0 + 닿을 수 있는 범위 막대 줄(--hit-min 기본 24)
+    // + 예약한 오류 줄(줄 간격 20 + Notice 여백 16 + 위 여백 12 = 48, 넣고도 하한 이상이라 예약한다. 위 여백은 .range-error와 같은 --space-12, 검증 v1 visual-4)
+    const h = 300 - 24 - 48;
+    await waitFor(() => expect(box().style.height).toBe(`${h}px`));
+    expect(box().style.width).toBe(`${Math.round((h * 16) / 9)}px`);
   });
 
   it('좁은 레이아웃(표지 .fullsheet-probe가 block)은 폭에서만 정한다: 모니터 높이를 바꿔도 같다', async () => {
@@ -2004,6 +2106,22 @@ describe('영상 크기(monitorSize, RE-3)', () => {
     roCallback!();
     await waitFor(() => expect(box().style.height).toBe(h1px));
     expect(h1px).toBe('225px');
+  });
+
+  it('좁은 레이아웃이면 몸통이 스크롤 영역에서 빠지고(.flow) 레이어가 머리째 스크롤된다, 아니면 몸통만 스크롤(Y4)', async () => {
+    mount();
+    const body = document.querySelector('.fullsheet .body')!;
+    const monitor = document.querySelector('.monitor')!;
+    size(monitor, 400, 300);
+    roCallback!();
+    await waitFor(() => expect(box().style.width).not.toBe(''));
+    expect(body).not.toHaveClass('flow');
+    (document.querySelector('.fullsheet-probe') as HTMLElement).style.display = 'block';
+    roCallback!();
+    await waitFor(() => expect(body).toHaveClass('flow'));
+    (document.querySelector('.fullsheet-probe') as HTMLElement).style.display = '';
+    roCallback!();
+    await waitFor(() => expect(body).not.toHaveClass('flow'));
   });
 
   it('ResizeObserver가 없으면(jsdom) inline 크기를 주지 않아 CSS가 폭 100%·16:9로 둔다', () => {
@@ -2047,11 +2165,11 @@ describe('타임라인 패널(RE-4)', () => {
     const help = document.getElementById(g.getAttribute('aria-describedby') ?? '')!;
     expect(help).not.toBeNull();
     expect(help).toHaveTextContent(t('rangeEditor.timeline.help', { mod: 'Ctrl' }));
-    expect(help).toHaveTextContent(t('range.help'));
+    expect(help).toHaveTextContent(t('range.help.unknown'));
     expect(help).toHaveTextContent(t('rangeEditor.timeline.keys', { zoomIn: '+', zoomOut: '-', fit: '0' }));
-    expect(screen.getAllByText(t('range.help'))).toHaveLength(1);
+    expect(screen.getAllByText(t('range.help.unknown'))).toHaveLength(1);
     // 시각 칸은 이 안내 줄 안의 range.help 문장을 가리킨다
-    const rangeHelp = screen.getByText(t('range.help'));
+    const rangeHelp = screen.getByText(t('range.help.unknown'));
     expect(help).toContainElement(rangeHelp);
     expect((startInput().getAttribute('aria-describedby') ?? '').split(' ')).toContain(rangeHelp.id);
   });
@@ -2083,6 +2201,23 @@ describe('타임라인 패널(RE-4)', () => {
       expect(fitBtn()).toBeNull();
       expect(sbar()).toBeNull();
     });
+  });
+
+  // UI 개편 DC-46 ④ T46.11: 확대 때만 DOM, 아이콘만(보이는 글자 0)·이름·툴팁·aria-keyshortcuts="0", 눌러 사라지면 포커스 = 시간 영역 group(body 0)
+  it('[전체 보기]: 아이콘만·aria-keyshortcuts 0, 눌러 사라지면 포커스가 시간 영역으로 간다', async () => {
+    mount();
+    expect(fitBtn()).toBeNull();
+    await zoomIn();
+    const fit = fitBtn()!;
+    expect(fit).toHaveAttribute('aria-keyshortcuts', '0');
+    expect(fit.textContent?.trim()).toBe('');
+    expect(fit.querySelector('svg')).not.toBeNull();
+    fit.focus();
+    expect(document.activeElement).toBe(fit);
+    fit.click();
+    await waitFor(() => expect(fitBtn()).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(group()));
+    expect(document.activeElement).not.toBe(document.body);
   });
 
   it('+ - 0 키: Shift+=도 확대, 결합 전에도 동작, 처리한 키만 preventDefault', async () => {
@@ -2209,9 +2344,10 @@ describe('타임라인 패널(RE-4)', () => {
     // 놓아도 commit이 없다
     await fireEvent.pointerUp(thumb, { clientX: 200, pointerId: 1 });
     expect(startInput()).toHaveValue('0:01:05');
-    // 끌기가 끝났으니 다음 Esc는 닫는다
+    // 끌기가 끝났으니 다음 Esc는 닫기 단계다. 칸에 친 글자로 초안이 바뀌었으니 확인을 묻는다(DC-48 ①④)
     await fireEvent.keyDown(layer(), { key: 'Escape' });
-    expect(onclose).toHaveBeenCalledOnce();
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+    expect(onclose).not.toHaveBeenCalled();
   });
 
   async function user_type_start(text: string) {
@@ -2378,7 +2514,7 @@ describe('리뷰 반영(RE-4)', () => {
     await press(layer(), '+');
     await waitFor(() => expect(sbar()).not.toBeNull());
   }
-  const helpEl = () => screen.getByText(t('range.help'));
+  const helpEl = () => screen.getByText(t('range.help.unknown'));
 
   it('[전체 보기]를 누르면 단추가 사라져도 포커스가 시간 영역으로 간다(body로 떨어지지 않는다)', async () => {
     mount();
@@ -2416,9 +2552,24 @@ describe('리뷰 반영(RE-4)', () => {
     expect(document.activeElement).toBe(h1());
   });
 
+  it('C-47-3: 미리보기가 media playlist를 읽으면 여유 값(targetduration) 문장이 되고, 같은 자리·같은 id에 낭독 없이 바뀐다(개정 15)', async () => {
+    await openEditor();
+    const before = helpEl();
+    const id = before.id;
+    expect(before.closest('[aria-live]')).toBeNull();
+    lastHls().handlers.get('hlsLevelLoaded')?.('hlsLevelLoaded', { details: { targetduration: 6 } });
+    const withMargin = await screen.findByText(t('range.help', { margin: formatSpan(6) }));
+    expect(withMargin.id).toBe(id);
+    expect(screen.queryByText(t('range.help.unknown'))).toBeNull();
+    expect((startInput().getAttribute('aria-describedby') ?? '').split(' ')).toContain(id);
+    // 값이 아니면(0) 다시 모름 문장(세션을 닫을 때 null로 돌리는 것은 watchSession.test)
+    lastHls().handlers.get('hlsLevelLoaded')?.('hlsLevelLoaded', { details: { targetduration: 0 } });
+    await screen.findByText(t('range.help.unknown'));
+  });
+
   it('길이를 모르는 영상에도 앞뒤 도움말(range.help)이 구간 줄에 남고 시각 칸이 가리킨다', () => {
     mount({ view: noLengthView });
-    expect(screen.getAllByText(t('range.help'))).toHaveLength(1);
+    expect(screen.getAllByText(t('range.help.unknown'))).toHaveLength(1);
     expect((startInput().getAttribute('aria-describedby') ?? '').split(' ')).toContain(helpEl().id);
   });
 
@@ -2428,6 +2579,25 @@ describe('리뷰 반영(RE-4)', () => {
     expect(ids).toContain(helpEl().id);
     const whole = document.getElementById(group().getAttribute('aria-describedby') ?? '')!;
     expect(ids).not.toContain(whole.id);
+  });
+
+  it('대체 경로 이유는 본문 크기 --fg로 그린다(T13.6: 4.5:1 글자색, 안내 줄의 작은 회색이 아니다)', () => {
+    const src = readFileSync('src/lib/components/receive/RangeEditor.svelte', 'utf8');
+    const rule = /\.uncoupled \{([^}]*)\}/.exec(src)?.[1] ?? '';
+    expect(rule).toMatch(/color: var\(--fg\);/);
+    expect(rule).toMatch(/font-size: var\(--text-body\);/);
+    // 조작 줄과의 간격은 --space-8 이하(T13.5)
+    expect(rule).toMatch(/margin: var\(--space-(?:2|4|6|8)\) 0 0;/);
+  });
+
+  it('[구간 적용하기]: 툴팁·aria-keyshortcuts는 단추에, 단축키 힌트는 단추 밖 형제(T08.5·T08.8)', async () => {
+    await openEditor();
+    const b = applyBtn();
+    expect(b).toHaveAccessibleName(t('rangeEditor.apply.label'));
+    expect(b).toHaveAttribute('aria-keyshortcuts', 'Control+Enter');
+    expect(b).toHaveAttribute('title', t('shortcut.hint.label', { label: t('rangeEditor.apply.label'), key: t('platform.other.submit') }));
+    expect(b.querySelector('kbd')).toBeNull();
+    expect(b.nextElementSibling).toHaveClass('kbd-hint');
   });
 
   it('대체 경로(네이티브 m3u8)에서도 range.help가 한 번 나온다', async () => {
@@ -2441,7 +2611,7 @@ describe('리뷰 반영(RE-4)', () => {
     const m = mockVideo();
     await fireEvent(m.v, new Event('loadedmetadata'));
     await screen.findByText(t('rangeEditor.uncoupled.body'));
-    expect(screen.getAllByText(t('range.help'))).toHaveLength(1);
+    expect(screen.getAllByText(t('range.help.unknown'))).toHaveLength(1);
   });
 
   it('끌기 중 타임라인이 사라져도(치명 오류로 길이를 잃음) 확대 키가 영구히 꺼지지 않는다', async () => {
@@ -2480,5 +2650,264 @@ describe('리뷰 반영(RE-4)', () => {
     expect(m.writes).toHaveLength(writes);
     expect(m.play).not.toHaveBeenCalledTimes(2);
     await fireEvent.pointerUp(thumb, { clientX: 60, pointerId: 1 });
+  });
+});
+
+describe('편집 화면 틀(UI 개편 M15: DC-43·44·45·47·50)', () => {
+  const timeGroup = () => screen.getByRole('group', { name: t('rangeEditor.timeline.title') });
+  const muteBtn = () => inControls(t('rangeEditor.mute.label'));
+
+  it('T44.1: hls.js 경로(usingHls)는 controls 0, 세션 동안 바뀌지 않는다', async () => {
+    await openEditor();
+    expect(videoEl()).not.toHaveAttribute('controls');
+    await ready();
+    expect(videoEl()).not.toHaveAttribute('controls');
+    await fireEvent(videoEl()!, new Event('play'));
+    await fireEvent(videoEl()!, new Event('pause'));
+    expect(videoEl()).not.toHaveAttribute('controls');
+  });
+
+  it('T44.1: 네이티브 m3u8 대체 경로(usingHls 거짓)는 controls 1을 남긴다', async () => {
+    hlsMock.FakeHls.supported = false;
+    vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockImplementation((type) => (type === 'application/vnd.apple.mpegurl' ? 'maybe' : ''));
+    const { user } = mount();
+    await user.click(startBtn());
+    await waitFor(() => expect(videoEl()).not.toBeNull());
+    expect(videoEl()).toHaveAttribute('controls');
+    await fireEvent(videoEl()!, new Event('loadedmetadata'));
+    expect(videoEl()).toHaveAttribute('controls');
+  });
+
+  it('T44.2: hls.js 경로의 영상은 Tab 정지점이 아니다(tabindex -1)', async () => {
+    await openEditor();
+    await ready();
+    expect(videoEl()).toHaveAttribute('tabindex', '-1');
+  });
+
+  it('T44.3: 소리 끄기는 결합 전 disabled, aria-pressed = video.muted, 접근 이름은 상태와 무관하게 고정', async () => {
+    await openEditor();
+    expect(muteBtn()).toBeDisabled();
+    const m = await ready();
+    expect(muteBtn()).toBeEnabled();
+    expect(muteBtn()).toHaveAttribute('aria-pressed', 'false');
+    expect(muteBtn()).toHaveAttribute('title', t('rangeEditor.mute.label'));
+    await fireEvent.click(muteBtn());
+    expect(m.v.muted).toBe(true);
+    expect(muteBtn()).toHaveAttribute('aria-pressed', 'true');
+    expect(muteBtn()).toHaveAccessibleName(t('rangeEditor.mute.label'));
+    // 바깥(OS·웹뷰)에서 소리가 바뀌어도 volumechange로 따라간다
+    m.v.muted = false;
+    await fireEvent(m.v, new Event('volumechange'));
+    expect(muteBtn()).toHaveAttribute('aria-pressed', 'false');
+    expect(muteBtn()).toHaveAccessibleName(t('rangeEditor.mute.label'));
+  });
+
+  it('T44.7: 켜짐·꺼짐은 아이콘 모양도 다르다(volume-2 ↔ volume-x)', async () => {
+    await openEditor();
+    await ready();
+    const shape = () => muteBtn().querySelector('svg')?.innerHTML ?? '';
+    const off = shape();
+    await fireEvent.click(muteBtn());
+    expect(shape()).not.toBe(off);
+  });
+
+  it('T45.2: 찍기 title에 EDITOR_KEYS.markIn·markOut, aria-keyshortcuts 유지', async () => {
+    mount();
+    expect(markS().getAttribute('title')).toContain('I');
+    expect(markE().getAttribute('title')).toContain('O');
+    expect(markS()).toHaveAttribute('aria-keyshortcuts', 'I');
+    expect(markE()).toHaveAttribute('aria-keyshortcuts', 'O');
+  });
+
+  it('T45.3: 조작 줄 단추 변형은 ghost 하나(글자 단추는 .btn-ghost, 아이콘 단추는 ghost 꼴 .icon-btn), 채움·테두리 단추 0', () => {
+    mount();
+    for (const b of within(controls()).getAllByRole('button')) {
+      expect(b.classList.contains('btn-ghost') || b.classList.contains('icon-btn')).toBe(true);
+      expect(b.classList.contains('btn-primary') || b.classList.contains('btn-secondary')).toBe(false);
+    }
+  });
+
+  it('T45.4(구조): 찍기 둘에 이웃과 떼는 간격 클래스가 있다(시작 찍기는 오른쪽, 끝 찍기는 왼쪽 +8px)', () => {
+    mount();
+    expect(markS()).toHaveClass('editor-mark-start');
+    expect(markE()).toHaveClass('editor-mark-end');
+    const css = readFileSync('src/styles/ui.css', 'utf8');
+    expect(css).toMatch(/\.editor-mark-start \{\s*margin-inline-end: var\(--space-8\);/);
+    expect(css).toMatch(/\.editor-mark-end \{\s*margin-inline-start: var\(--space-8\);/);
+  });
+
+  it('T47.6: 제목 줄에는 안내 글자 상자가 없고 [구간 반복하기]가 있다. 안내는 제목 줄 바로 다음 형제다', () => {
+    mount();
+    const head = document.querySelector('.panel-head')!;
+    expect(head.querySelector('.help, .help-line')).toBeNull();
+    expect(within(head as HTMLElement).getByRole('button', { name: t('watch.range.loop.label') })).toBeInTheDocument();
+    expect(head.nextElementSibling).toHaveClass('help');
+  });
+
+  it('T47.7: 문장마다 자기 줄(블록) ≤ 3, 표준 키 낱말 0, 키 자리마다 kbd 칩 하나(칩 안 키 하나)', () => {
+    mount();
+    const lines = [...document.querySelectorAll('.help > .help-line')];
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.length).toBeLessThanOrEqual(3);
+    for (const l of lines) expect(l.tagName).toBe('P');
+    const text = document.querySelector('.help')!.textContent ?? '';
+    for (const word of ['Home', 'End', 'PageUp', 'PageDown', 'Tab', '화살표', '←', '→']) expect(text).not.toContain(word);
+    const chips = [...document.querySelectorAll('.help kbd')].map((k) => k.textContent);
+    expect(chips).toEqual(['Ctrl', '+', '-', '0']);
+    // 칩과 문장부호 사이 2px(DC-47 ④)
+    const src = readFileSync('src/lib/components/receive/RangeEditor.svelte', 'utf8');
+    expect(src).toMatch(/\.key \{\s*padding-inline: var\(--space-2\);/);
+    for (const k of document.querySelectorAll('.help kbd')) expect(k.parentElement).toHaveClass('key');
+  });
+
+  it('T47.5: 안내는 늘 보이는 글이다(hidden·title·hover/focus 규칙 없음)', () => {
+    mount();
+    const help = document.querySelector('.help') as HTMLElement;
+    expect(help).toBeVisible();
+    expect(help).not.toHaveAttribute('title');
+    expect(help).not.toHaveAttribute('hidden');
+    const src = readFileSync('src/lib/components/receive/RangeEditor.svelte', 'utf8');
+    expect(src).not.toMatch(/\.help[^{]*:(hover|focus)/);
+  });
+
+  it('T47.8: 타임라인 describedby = 안내 블록 감싼 요소 하나, 시각 칸 describedby = range.help 문장', () => {
+    mount();
+    const ids = (timeGroup().getAttribute('aria-describedby') ?? '').split(' ');
+    expect(ids).toHaveLength(1);
+    expect(document.getElementById(ids[0])).toHaveClass('help');
+    for (const input of [startInput(), endInput()]) {
+      const d = (input.getAttribute('aria-describedby') ?? '').split(' ');
+      expect(d).toHaveLength(1);
+      expect(document.getElementById(d[0])).toHaveTextContent(t('range.help.unknown'));
+    }
+  });
+
+  it('T47.9: 시각 칸은 보이는 라벨(label for/id)이 접근 이름이다', () => {
+    mount();
+    for (const [input, key] of [
+      [startInput(), 'range.start'],
+      [endInput(), 'range.end'],
+    ] as const) {
+      const label = document.querySelector(`label[for="${input.id}"]`)!;
+      expect(label).toHaveTextContent(t(key));
+      expect(label).toBeVisible();
+      expect(input).toHaveAccessibleName(t(key));
+      expect(input).not.toHaveAttribute('aria-label');
+    }
+  });
+
+  it('T47.11: 길이 줄은 오류 때 DOM에 없고 aria-live가 없다', async () => {
+    const { user } = mount();
+    expect(lengthLineEl()).not.toHaveAttribute('aria-live');
+    await user.type(startInput(), 'abc');
+    await user.click(applyBtn());
+    expect(lengthLineEl()).toBeNull();
+  });
+
+  it('T43.8: 몸통을 끝까지 스크롤해도 Esc·Mod+Enter가 동작한다', async () => {
+    const { onclose, onapply } = mount();
+    const body = document.querySelector('.fullsheet .body') as HTMLElement;
+    body.scrollTop = 9999;
+    await fireEvent.keyDown(layer(), { key: 'Enter', ctrlKey: true });
+    expect(onapply).toHaveBeenCalledTimes(1);
+    await fireEvent.keyDown(layer(), { key: 'Escape' });
+    expect(onclose).toHaveBeenCalledTimes(1);
+  });
+
+  it('T50.3·T50.4·T50.5: 길이 모름은 같은 자리의 빈 트랙 면 — slider·눈금·위치선·범위 막대 0, 문장 1번(트랙 칸 안), group 설명에 문장 id, 칸 입력 가능', async () => {
+    const { user } = mount({ view: noLengthView });
+    expect(sliders()).toHaveLength(0);
+    expect(document.querySelectorAll('.tick, .position, [role="scrollbar"]')).toHaveLength(0);
+    const notes = screen.getAllByText(t('rangeEditor.noLength.body'));
+    expect(notes).toHaveLength(1);
+    expect(notes[0].closest('.lanes')).not.toBeNull();
+    expect(document.querySelectorAll('.lanes .lane')).toHaveLength(2);
+    expect((timeGroup().getAttribute('aria-describedby') ?? '').split(' ')).toContain(notes[0].id);
+    await user.type(startInput(), '0:01:00');
+    expect(startInput()).toHaveValue('0:01:00');
+  });
+
+  it('T50(④·DC-47): 길이를 몰라도 안내 블록은 같은 문장이다(길이를 알게 되어도 높이가 같다)', () => {
+    mount({ view: noLengthView });
+    const a = [...document.querySelectorAll('.help-line')].map((p) => p.textContent);
+    cleanup();
+    mount();
+    const b = [...document.querySelectorAll('.help-line')].map((p) => p.textContent);
+    expect(a).toEqual(b);
+  });
+});
+
+
+// UI 개편 DC-48 ①~④(RE17 뒤집기): 바뀐 초안을 두고 닫을 때의 확인
+describe('초안 버리기 확인(DC-48)', () => {
+  const dialog = () => screen.queryByRole('alertdialog');
+
+  it('T48.1 바뀜 판정: 칸을 고치면 바뀜, 원래 글자로 돌아오면(앞뒤 공백 무시) 바뀜 아님, 지우기·손잡이는 바뀜', async () => {
+    // 안 바뀜: 바로 onclose
+    let m = mount({ applied: range(60000, 300000) });
+    await m.user.click(closeBtn());
+    expect(m.onclose).toHaveBeenCalledTimes(1);
+    expect(dialog()).toBeNull();
+    m.unmount();
+    // 고친 뒤 원래 글자로 되돌림(앞뒤 공백): 바뀜 아님
+    m = mount({ applied: range(60000, 300000) });
+    await m.user.clear(startInput());
+    await m.user.type(startInput(), '  0:01:00 ');
+    await m.user.click(closeBtn());
+    expect(m.onclose).toHaveBeenCalledTimes(1);
+    m.unmount();
+    // [구간 지우기]: 바뀜
+    m = mount({ applied: range(60000, 300000) });
+    await m.user.click(clearBtn());
+    await m.user.click(closeBtn());
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+    expect(m.onclose).not.toHaveBeenCalled();
+    await m.user.keyboard('{Escape}');
+    await waitFor(() => expect(dialog()).toBeNull());
+    m.unmount();
+    // 손잡이(키보드 ↑): 바뀜
+    m = mount({ applied: range(60000, 300000) });
+    await fireEvent.keyDown(slider(t('range.start')), { key: 'ArrowRight' });
+    expect(startInput().value).not.toBe('0:01:00');
+    await fireEvent.keyDown(layer(), { key: 'Escape' });
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+    expect(m.onclose).not.toHaveBeenCalled();
+  });
+
+  it('T48.3 Esc·[계속 편집]은 확인만 닫고 칸 그대로·포커스는 연 요소, 확인 안 Mod+Enter·길게 누른 Esc는 무동작, 열린 동안 편집 화면 inert', async () => {
+    const { user, onapply, onclose } = mount({ applied: range(60000, 300000) });
+    await user.clear(endInput());
+    await user.type(endInput(), '0:06:00');
+    await user.click(closeBtn());
+    const dlg = await screen.findByRole('alertdialog');
+    expect(layer().closest('[inert]')).not.toBeNull();
+    // 보이는 모달은 확인 하나(DC-73 T73.4): 덮인 편집 화면은 aria-modal을 뗀다
+    expect(layer()).not.toHaveAttribute('aria-modal');
+    expect(document.querySelectorAll('[aria-modal="true"]')).toHaveLength(1);
+    // 길게 누른 Esc(repeat)는 닫지 않는다
+    await fireEvent.keyDown(dlg, { key: 'Escape', repeat: true });
+    expect(dialog()).not.toBeNull();
+    // Mod+Enter: 단추를 누르지 않고 적용하지도 않는다
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    await user.keyboard('{Meta>}{Enter}{/Meta}');
+    expect(dialog()).not.toBeNull();
+    expect(onapply).not.toHaveBeenCalled();
+    expect(onclose).not.toHaveBeenCalled();
+    // Esc: 확인만 닫힌다
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(dialog()).toBeNull());
+    expect(endInput()).toHaveValue('0:06:00');
+    await waitFor(() => expect(closeBtn()).toHaveFocus());
+    expect(layer().closest('[inert]')).toBeNull();
+    expect(layer()).toHaveAttribute('aria-modal', 'true');
+    // [계속 편집](Enter = 첫 포커스)
+    await user.click(closeBtn());
+    await screen.findByRole('alertdialog');
+    await waitFor(() => expect(screen.getByRole('button', { name: t('rangeEditor.discard.keep') })).toHaveFocus());
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(dialog()).toBeNull());
+    expect(endInput()).toHaveValue('0:06:00');
+    expect(onclose).not.toHaveBeenCalled();
+    expect(onapply).not.toHaveBeenCalled();
   });
 });

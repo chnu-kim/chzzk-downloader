@@ -4,9 +4,12 @@
 import { Channel, invoke, type InvokeArgs } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type {
+  AfterActionChoice,
+  AfterActionDto,
   AppFolder,
   AppInfo,
   CloseRequestedPayload,
+  CompletionBatchDto,
   EditorsDto,
   EngineProbe,
   HelpId,
@@ -14,6 +17,8 @@ import type {
   AuthStatusDto,
   ChatOutputCheck,
   ContentRef,
+  CrashReportDecision,
+  CrashReportResolved,
   EnqueueRequest,
   FileNameTemplatePreview,
   InviteDto,
@@ -57,6 +62,8 @@ export interface CheckOutputArgs {
   expectedKind: PlaybackKind;
   /** 구간 받기(빠른 다시보기만). 있으면 셸이 이름 끝에 구간 접미사를 붙여 돌려준다 */
   range?: TimeRangeDto | null;
+  /** 영상 길이(초, `meta.durationSecs`). 셸이 구간 접미사 끝 숫자를 카드 구간 줄 끝과 같게 내린다(UI 개편 DC-42) */
+  durationSecs?: number | null;
   /** 채팅도 함께 받으면 같은 이름의 채팅 파일도 충돌·번호 이름 판정에 넣는다(chat.md §4.4) */
   saveChat?: boolean;
   /** 채팅 자막 형식. 없으면 지금 설정 `chatSubtitle` */
@@ -66,12 +73,38 @@ export interface CheckOutputArgs {
 export const appInfo = () => call<AppInfo>('app_info');
 export const getSettings = () => call<SettingsDto>('get_settings');
 export const updateSettings = (patch: SettingsPatch) => call<SettingsDto>('update_settings', { patch });
+/** 현지 시간대 오프셋(분, 현지 − UTC). 시간대별 속도 제한 판정용(f7 DC-F7.10), 로그인 없이 부른다 */
+export const setLocalOffset = (minutes: number) => call<null>('set_local_offset', { minutes });
+/** D10 크래시 보고 동의 결과·설정 스위치 끔(f2 DC-F2.5). 자동 보내기 설정 두 키는 이 command로만 바뀐다 */
+export const resolveCrashReport = (decision: CrashReportDecision) =>
+  call<CrashReportResolved>('resolve_crash_report', { decision });
+/** B6 [×](f1 DC-F1.5): 크래시 기록의 확인 표시를 쓴다. 재시작해도 B6가 다시 보이지 않는다 */
+export const acknowledgeCrash = () => call<null>('acknowledge_crash');
+
+/** D10 '보낼 내용' 펼침·설정 자동 판 미리 보기(f2 DC-F2.12): 보낼 본문(JSON 한 줄, 보내는 바이트와 같음). 기록이 없으면 null */
+export const crashReportPreview = () => call<string | null>('crash_report_preview');
+/** 모두 받은 뒤 동작 상태(f6 F6-M3, [사양 보충 S-6]). 선택은 저장하지 않는다(DC-F6.3) */
+export const afterActionState = () => call<AfterActionDto>('after_action_state');
+/** 목록 머리 Select 값 바꾸기. 고를 수 없는 항목·카운트다운 중이면 invalidInput */
+export const setAfterAction = (choice: AfterActionChoice) => call<AfterActionDto>('set_after_action', { choice });
+/** D9 [연장](역할 이름): 남은 시간을 처음으로 */
+export const extendCountdown = () => call<null>('extend_countdown');
+/** D9 [취소](역할 이름)·Enter·Esc: 닫고 선택을 아무것도 안 함으로 */
+export const cancelCountdown = () => call<null>('cancel_countdown');
+/** D9가 실제로 보이는지(대기열 맨 앞, aria-modal이 D9 하나). 보인 누적 시간만 센다(DC-F6.6·DC-73) */
+export const countdownVisible = (visible: boolean) => call<null>('countdown_visible', { visible });
 export const setNaverCookies = (nidAut: string, nidSes: string) =>
   call<SettingsDto>('set_naver_cookies', { nidAut, nidSes });
 export const clearNaverCookies = () => call<SettingsDto>('clear_naver_cookies');
 export const importLegacy = (dir: string | null) => call<LegacyImportDto | null>('import_legacy', { dir });
-export const pickFolder = (initial?: string) =>
-  call<string | null>('pick_folder', { initial: initial ?? null });
+/** 예전 설정 가져오기 알림의 [나중에](UI 개편 DC-71): 이번 실행·다음 실행 모두 다시 묻지 않는다 */
+export const answerLegacy = () => call<null>('answer_legacy');
+/**
+ * 폴더 선택 창. `initial`이 있는 폴더가 아니면 셸이 기본 저장 폴더로 연다. `title`은 창 제목(묻기 창만 넘긴다, f5
+ * DC-F5.6)이고 넘기지 않으면 인자에 싣지 않는다(설정·옛 설정 창은 지금과 같다)
+ */
+export const pickFolder = (initial?: string, title?: string) =>
+  call<string | null>('pick_folder', title === undefined ? { initial: initial ?? null } : { initial: initial ?? null, title });
 /** 파일 이름 규칙 입력의 검증과 예시 이름(영상·클립·생방송). 읽을 수 없으면 오류가 아니라 `invalid` 데이터다 */
 export const previewFileNameTemplate = (template: string) =>
   call<FileNameTemplatePreview>('preview_file_name_template', { template });
@@ -84,6 +117,8 @@ export const pauseJob = (id: JobId) => call<void>('pause_job', { id });
 /** 생방송 녹화를 멈추고 받은 만큼 마무리한다(취소가 아니다) */
 export const stopJob = (id: JobId) => call<void>('stop_job', { id });
 export const resumeJob = (id: JobId, restart = false) => call<void>('resume_job', { id, restart });
+/** 예약 행 [지금 받기](f7 DC-F7.4): 예약을 지우고 곧바로 줄에서 시작한다. 예약이 없으면 아무것도 하지 않는다 */
+export const startScheduledNow = (id: JobId) => call<void>('start_scheduled_now', { id });
 export const removeJob = (id: JobId) => call<void>('remove_job', { id });
 /** 완료 작업의 채팅 파일 이름 충돌(자막 → 기록). 비면 충돌 없음 */
 export const checkChatOutput = (id: JobId, subtitle: SubtitleFormat) =>
@@ -95,6 +130,8 @@ export const fetchChat = (id: JobId, restart: boolean, onExisting: OnExisting) =
 export const pauseChat = (id: JobId) => call<void>('pause_chat', { id });
 export const clearFinished = () => call<void>('clear_finished');
 export const openOutput = (id: JobId) => call<void>('open_output', { id });
+/** 같은 이름 충돌 알림의 [열기](UI 개편 DC-70 70.1): `checkOutput`이 "있다"고 돌려준 기존 파일 경로만 셸이 연다 */
+export const openExistingOutput = (path: string) => call<void>('open_existing_output', { path });
 export const revealOutput = (id: JobId) => call<void>('reveal_output', { id });
 export const quit = () => call<void>('quit');
 export const authStatus = () => call<AuthStatusDto>('auth_status');
@@ -125,12 +162,12 @@ export const frontendReady = (probe: EngineProbe) => call<void>('frontend_ready'
 export const openWebPage = (page: WebPage, anchor?: HelpId) =>
   call<void>('open_web_page', anchor === undefined ? { page } : { page, anchor });
 
-/** Rust가 창 닫기·앱 종료를 막았다는 이벤트 이름(§4). 받는 중인 작업 수와 함께 온다(D1) */
+/** Rust가 창 닫기·앱 종료를 막았다는 이벤트 이름(§4). 받는 중인 작업 수·아직 시각 안 온 예약 수와 함께 온다(D1, f7 DC-F7.8) */
 export const CLOSE_REQUESTED = 'close-requested';
 
-/** `close-requested`를 듣는다. 돌려준 함수로 그만 듣는다 */
-export const onCloseRequested = (cb: (running: number) => void): Promise<UnlistenFn> =>
-  listen<CloseRequestedPayload>(CLOSE_REQUESTED, (e) => cb(e.payload.running));
+/** `close-requested`를 듣는다. 돌려준 함수로 그만 듣는다. 예약 수가 없는 옛 payload는 0으로 읽는다 */
+export const onCloseRequested = (cb: (running: number, scheduled: number) => void): Promise<UnlistenFn> =>
+  listen<CloseRequestedPayload>(CLOSE_REQUESTED, (e) => cb(e.payload.running, e.payload.scheduled ?? 0));
 
 /** 로그인 상태가 바뀔 때마다 오는 이벤트(처음 상태 포함). 먼저 듣고 그다음 authStatus()를 부른다(사이에 온 변화를 놓치지 않게) */
 export const AUTH_CHANGED = 'auth-changed';
@@ -188,3 +225,15 @@ export const onUpdateProgress = (cb: (e: UpdateProgressEvent) => void): Promise<
   listen<UpdateProgressEvent>(UPDATE_PROGRESS, (e) => cb(e.payload));
 
 export { Channel };
+
+/** 재시작 뒤 자동 이어받기 시도가 끝났다(본문 없음, UI 개편 DC-33 ⑥). `AppInfo.autoResumeSettling`이 참인 동안 B1을 그리지 않는다 */
+export const AUTO_RESUME_SETTLED = 'auto-resume-settled';
+export const onAutoResumeSettled = (cb: () => void): Promise<UnlistenFn> => listen(AUTO_RESUME_SETTLED, () => cb());
+/** 묶음 창이 닫힐 때 창에 포커스가 있어 앱 안에서 알릴 완료(UI 개편 DC-63 ①, 갈래 판정은 셸) */
+export const COMPLETION_BATCH = 'completion-batch';
+export const onCompletionBatch = (cb: (b: CompletionBatchDto) => void): Promise<UnlistenFn> =>
+  listen<CompletionBatchDto>(COMPLETION_BATCH, (e) => cb(e.payload));
+/** 모두 받은 뒤 동작 상태가 바뀔 때(카운트다운 중에는 틱마다). `closed`·`failed`는 그 일을 알리는 이벤트에만 실린다(f6 F6-M3) */
+export const AFTER_ACTION = 'after-action';
+export const onAfterAction = (cb: (s: AfterActionDto) => void): Promise<UnlistenFn> =>
+  listen<AfterActionDto>(AFTER_ACTION, (e) => cb(e.payload));

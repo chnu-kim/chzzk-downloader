@@ -2,7 +2,9 @@
 import type {
   ContentKind,
   EnqueueRequest,
+  ErrorCode,
   OutputCheck,
+  Os,
   PlaybackKind,
   QualityDto,
   RecentVodDto,
@@ -104,9 +106,15 @@ export interface CardChoices {
   existing: ExistingChoice;
   /** 같은 작업의 `.part`가 있을 때 "처음부터 받기"를 눌렀는가 */
   partialFresh: boolean;
+  /**
+   * 조건이 다른 `.part`가 있을 때 "처음부터 다시 받기"를 골랐는가(DC-17). 기본(false)은 그 `.part`를 지우지 않고
+   * 번호 이름(`freeFileName`)으로 받는다. 같은 이름 파일이 함께 있으면 그쪽 선택(`existing`)이 이름을 정해 쓰이지 않는다
+   */
+  partialOtherFresh: boolean;
 }
 
-export const DEFAULT_CHOICES: CardChoices = { existing: 'number', partialFresh: false };
+/** 기본 선택(DC-17): 늘 아무것도 지우지 않는 쪽 — 같은 이름 파일·조건이 다른 `.part` = 번호 붙여 받기, 같은 작업의 `.part` = 이어받기 */
+export const DEFAULT_CHOICES: CardChoices = { existing: 'number', partialFresh: false, partialOtherFresh: false };
 
 /**
  * `check_output`을 다시 불러야 하는 입력. 결과가 이 열쇠와 같을 때만 믿는다.
@@ -274,11 +282,29 @@ export function rangeChip(r: TimeRangeDto): string {
   return r.endMs == null ? t('range.chipToEnd', { start }) : t('range.chip', { start, end: formatClock(r.endMs / 1000) });
 }
 
-/** 이번 선택으로 실제로 쓸 파일이 번호 붙인 새 이름인가. 받다 만 녹화가 있는 이름은 늘 피한다(core.md 61) */
+/** 조건이 다른 `.part`(받다 만 녹화도 같은 작업도 아닌 것)가 이 이름에 있는가 */
+function otherPartial(check: OutputCheck): boolean {
+  const p = check.partial;
+  return p != null && !p.sameJob && !p.recording;
+}
+
+/**
+ * 조건이 다른 `.part`의 선택(번호 붙이기 / 처음부터 다시 받기)을 보이는가: 같은 이름 파일이 없을 때만이다.
+ * 같은 이름 파일이 있으면 그 선택이 이름을 정한다(번호면 `.part`와 상관없는 새 이름, 덮어쓰기면 보충 문장이 지움을 말한다)
+ */
+function partialOtherChoice(check: OutputCheck): boolean {
+  return otherPartial(check) && !check.exists;
+}
+
+/**
+ * 이번 선택으로 실제로 쓸 파일이 번호 붙인 새 이름인가. 받다 만 녹화가 있는 이름은 늘 피한다(core.md 61).
+ * 조건이 다른 `.part`도 기본은 번호 이름이다(DC-17: 지우지 않는 쪽)
+ */
 export function usesFreeName(check: OutputCheck, choices: CardChoices): boolean {
   if (check.freeFileName == null) return false;
   if (check.partial?.recording) return true;
-  return check.exists && choices.existing === 'number';
+  if (check.exists) return choices.existing === 'number';
+  return partialOtherChoice(check) && !choices.partialOtherFresh;
 }
 
 /** 카드가 보여 줄 충돌 안내(§8.3 ConflictNotice). 서로 독립이다(§6.4). */
@@ -287,8 +313,10 @@ export interface Notices {
   exists: boolean;
   /** 같은 작업의 `.part`: 이어서 받는다(처음부터로 바꿀 수 있다) */
   partialSame: number | null;
-  /** 다른 화질 등의 `.part`: 안내만(코어가 지우고 새로 받는다) */
+  /** 다른 화질·구간 등의 `.part`: 안내. 같은 이름 파일이 없으면 선택(번호 붙이기 기본 / 처음부터)을 함께 보인다 */
   partialOther: boolean;
+  /** partialOther 안내에 선택 라디오를 둔다(같은 이름 파일이 없을 때) */
+  partialOtherChoice: boolean;
   /** 다른 작업이 받다 만 녹화가 이 이름에 있다: 지우지 않고 번호 이름으로 받는다 */
   partialRecording: boolean;
 }
@@ -303,7 +331,10 @@ export function notices(check: OutputCheck, choices: CardChoices): Notices {
     // 녹화 때문에 이름이 바뀌면 같은 이름 파일의 번호/덮어쓰기 선택은 뜻이 없다
     exists: check.exists && !recording,
     partialSame: p && p.sameJob ? p.bytes : null,
-    partialOther: !!p && !p.sameJob,
+    // 조건이 다른 .part에 번호 이름을 골라도 안내·선택은 그대로 둔다(라디오가 사라지면 처음부터로 되돌릴 수 없다).
+    // 같은 이름 파일 + 번호 붙이기로 이름이 바뀐 때만 이 .part와 상관없어 숨긴다
+    partialOther: otherPartial(check) && !(check.exists && fresh),
+    partialOtherChoice: partialOtherChoice(check),
     partialRecording: recording,
   };
 }
@@ -316,7 +347,8 @@ export function notices(check: OutputCheck, choices: CardChoices): Notices {
  *   끝나고, 받은 `.part`는 남아 "덮어쓰고 받기"로 이어받는다).
  * - 구간: `effectiveRange` 값이 있을 때만 `range`(없으면 키 없음 = 전체)
  * - 같은 작업의 `.part`: 이어받기 `restart = false`, 처음부터 `restart = true`.
- * - 다른 `.part`: `restart = false`(코어가 sidecar 불일치로 지우고 새로 시작).
+ * - 다른 `.part`: 번호 붙이기(기본)면 `freeFileName`(원 `.part`는 그대로, DC-17), 처음부터면 그 이름 그대로 `restart = false`
+ *   (코어가 sidecar 불일치로 지우고 새로 시작).
  * - 받다 만 녹화: 늘 `freeFileName`, `restart = false`(녹화는 다시 받을 수 없어 지우지 않는다, core.md 61).
  * 이름은 `check_output`이 정리한 `fileName`을 보낸다(검사한 경로와 같게).
  */
@@ -376,6 +408,9 @@ export function qualityRowLabel(q: Pick<QualityDto, 'audioOnly' | 'label'>): str
 export type BlockReason = 'ownership' | 'emptyName' | 'duplicate' | 'noFreeName';
 
 /** 사유 문장 요소의 id. ConflictNotice·OwnershipNotice·FilenameField가 달고 [받기]의 aria-describedby가 가리킨다 */
+/** 사유 없이 저장 위치 검사가 실패해 [받기]가 막혔을 때 그 단추가 가리키는 오류 Notice의 id(T13.4) */
+export const CHECK_ERROR_ID = 'card-check-error';
+
 export const BLOCK_REASON_ID = {
   ownership: 'ownership-notice',
   emptyName: 'filename-empty',
@@ -386,7 +421,7 @@ export const BLOCK_REASON_ID = {
 /**
  * [받기]를 막는 사유 하나. 먼저 맞는 쪽: ownership → emptyName → duplicate → noFreeName.
  * 이름이 비면 check가 없으므로(디바운스 전) emptyName은 check 없이 정해진다.
- * noFreeName은 빈 번호 이름이 없는 두 경우(번호를 골랐는데 같은 이름 파일이 있음, 받다 만 녹화)를 합친 것이다.
+ * noFreeName은 빈 번호 이름이 없는 세 경우(번호를 골랐는데 같은 이름 파일이 있음, 받다 만 녹화, 조건이 다른 .part에 번호 붙이기)를 합친 것이다.
  */
 export function downloadBlock(a: {
   ownership: ResolvedDto['ownership'];
@@ -401,10 +436,49 @@ export function downloadBlock(a: {
   if (!c) return null;
   if (c.duplicateJobId != null) return 'duplicate';
   // 번호를 골랐는데 빈 이름이 없으면 덮어쓰게 되고(셸은 exists면 늘 채운다), 받다 만 녹화 이름은 쓸 수 없다
-  if (c.freeFileName == null && (c.partial?.recording === true || (c.exists && a.choices.existing === 'number'))) {
+  if (
+    c.freeFileName == null &&
+    (c.partial?.recording === true ||
+      (c.exists && a.choices.existing === 'number') ||
+      (partialOtherChoice(c) && !a.choices.partialOtherFresh))
+  ) {
     return 'noFreeName';
   }
   return null;
+}
+
+/**
+ * 카드 바닥 줄 이유 자리의 id(DC-34): [받기]가 이유 있는 비활성이면 바닥 줄 시작 쪽에 그 이유 한 줄을 두고,
+ * 막힌 바닥 줄 단추 모두의 aria-describedby가 이 id를 가리킨다(바닥 줄 이유 요소는 늘 하나 이하). 본문 이유 Notice는 그대로 둔다
+ */
+export const FOOTER_REASON_ID = 'card-footer-reason';
+
+/** 소유권으로 막힌 카드인가(DC-39): 받기 전용 입력을 네이티브 disabled로 두고 충돌 검사를 하지 않는다 */
+export function ownershipBlocks(o: ResolvedDto['ownership']): boolean {
+  return o === 'notOwn' || o === 'unknown';
+}
+
+/**
+ * 바닥 줄 이유 글(DC-34·DC-39). 새 문장을 짓지 않고 본문 이유 문장을 그대로 쓴다: 소유권은 소유권 알림 제목(문구표 DC-39),
+ * 빈 이름·목록 중복·빈 번호 이름 없음은 본문의 이유 문장, 사유 없는 검사 실패는 그 오류 알림 제목(구현 중 변경 157 ②).
+ * 이유가 없으면 null
+ */
+export function footerReasonText(
+  reason: BlockReason | null,
+  titles: { ownership: string | null; checkError: string | null },
+): string | null {
+  switch (reason) {
+    case 'ownership':
+      return titles.ownership;
+    case 'emptyName':
+      return t('filename.empty.help');
+    case 'duplicate':
+      return t('conflict.inQueue');
+    case 'noFreeName':
+      return t('conflict.noFreeName.body');
+    default:
+      return titles.checkError;
+  }
 }
 
 /** 다운로드 버튼을 누를 수 있는가: 지금 입력의 검사 결과가 있고, 막는 사유가 없다. */
@@ -423,6 +497,25 @@ export function canDownload(args: {
   return downloadBlock({ ownership, fileName, check, choices }) == null;
 }
 
+/** 홈 상태 칸의 `role=status` 영역 id(DC-29). 불러오는 중 글이 여기 들고, 불러오는 동안 막힌 최근 목록 [다시 열기]가 가리킨다 */
+export const URL_STATUS_ID = 'url-status';
+
+/**
+ * 홈 상태 칸 전체(힌트·불러오는 중 글·오류 알림이 번갈아 쓰는 한 자리, DC-29)의 id.
+ * 주소 칸의 `aria-describedby`는 오류가 있든 없든 이 칸을 가리킨다(DC-18 ③): 오류 글이 힌트를 대신한 요소다.
+ * 카드가 열리면(ready) 칸째 빠지므로 주소 칸도 가리키지 않는다
+ */
+export const URL_STATUS_SLOT_ID = 'url-status-slot';
+
+/**
+ * 주소 칸이 오류 칸인가(DC-18 ③): 주소 형식 오류(`invalidUrl`)만 칸을 지목한다(빨간 테두리·aria-invalid·포커스·전체 선택).
+ * 다른 불러오기 오류는 칸이 원인이 아니므로 값·포커스를 그대로 두고 오류 글은 상태 칸에만 둔다.
+ * `invalidInput`은 불러오기(`resolve`)가 내지 않는 셸 코드다(셸 `resolve_checked`는 코어 오류·notLoggedIn·소유권만): 칸을 지목하지 않는다
+ */
+export function urlFieldInvalid(code: ErrorCode | null): boolean {
+  return code === 'invalidUrl';
+}
+
 /**
  * 창 포커스 때 클립보드 주소를 제안할까(system/patterns.md §7).
  * 입력줄이 비었고 카드·불러오기·오류가 없을 때, 닫은 적 없는 주소만.
@@ -432,4 +525,84 @@ export function shouldSuggestClipboard(
   s: { inputEmpty: boolean; idle: boolean; dismissed: ReadonlySet<string> },
 ): link is string {
   return !!link && s.inputEmpty && s.idle && !s.dismissed.has(link);
+}
+
+/**
+ * 경로의 파일 이름 성분(확장자 포함). '저장될 이름' 줄이 쓴다(DC-41-2: `OutputCheck.path`의 이름 성분, 확장자용 DTO 변경 없음).
+ * 구분자는 셸이 돈 OS를 따른다: Windows는 `/`·`\` 둘 다, macOS·Linux는 `/`만이다(그 OS의 파일 이름에는 `\`가 남을 수 있다.
+ * 코어 `naming`은 `\`를 Windows에서만 바꾼다, M7 리뷰 D6)
+ */
+export function pathFileName(path: string, os: Os): string {
+  const i = os === 'windows' ? Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) : path.lastIndexOf('/');
+  return i < 0 ? path : path.slice(i + 1);
+}
+
+// ── f5 받을 때마다 저장 폴더 묻기(DC-F5.1·F5.5, patterns.md §6.5) ──
+
+/**
+ * 묻기 창의 시작 폴더(DC-F5.5): (가) 이 카드에서 묻기로 고른 폴더 → (나) 묻기 창 마지막 폴더(`lastAskFolder`) →
+ * (다) 카드가 보이는 저장 폴더(기본은 `effectiveDownloadFolder`). 빈 값은 건너뛴다. 셸이 `initial`이 있는 폴더인지 다시 보고
+ * 아니면 기본 저장 폴더로 연다(F5-M1)
+ */
+export function askStartFolder(cardPicked: string | null, lastAsk: string | null, fallback: string): string | undefined {
+  return cardPicked || lastAsk || fallback || undefined;
+}
+
+/**
+ * 묻기(f5)가 켜져 있을 때 [받기]를 막지 않는 사유인가: 폴더에 묶인 막힘(`duplicate`·`noFreeName`)은 다른 폴더를 고르면 풀린다.
+ * 소유권·빈 이름은 폴더와 상관없으니 지금처럼 막는다(DC-F5.1, F5-M2 리뷰 D1)
+ */
+export function askBypassesBlock(reason: BlockReason): boolean {
+  return reason === 'duplicate' || reason === 'noFreeName';
+}
+
+/** 이 검사·선택으로 실제로 저장될 정리된 이름(번호 이름이면 `freeFileName`, `buildEnqueueRequest`와 같은 규칙) */
+export function plannedFileName(check: OutputCheck, choices: CardChoices): string {
+  return usesFreeName(check, choices) ? (check.freeFileName as string) : check.fileName;
+}
+
+/**
+ * 묻기로 고른 다른 폴더에서 등록하지 않고 카드에 멈출까(DC-F5.1): 새 폴더 재검사에 충돌 안내
+ * (`duplicate`·`exists`·`partialSame`·`partialOther`·`partialRecording`)가 하나라도 있거나(선택은 기본값으로 본다),
+ * 정리된 이름이 묻기 전과 다르면(이름 변경 표지 `nameChanges`와 무관) 멈춘다
+ */
+export function askStops(before: OutputCheck, beforeChoices: CardChoices, after: OutputCheck): boolean {
+  const n = notices(after, DEFAULT_CHOICES);
+  if (n.duplicate || n.exists || n.partialSame != null || n.partialOther || n.partialRecording) return true;
+  return plannedFileName(after, DEFAULT_CHOICES) !== plannedFileName(before, beforeChoices);
+}
+
+/** 묻기 결과. `same` = 고른 폴더가 카드 폴더라 지금처럼 이어 간다, `go` = 새 폴더로 이번 한 건만 등록, `stop` = 멈춤 */
+export type AskOutcome =
+  | { kind: 'cancelled' }
+  | { kind: 'same'; folder: string }
+  | { kind: 'go'; folder: string; check: OutputCheck }
+  | { kind: 'stop'; folder: string; check: OutputCheck }
+  | { kind: 'checkFailed'; folder: string; error: unknown };
+
+/**
+ * [받기]·Mod+Enter 직후의 폴더 묻기(DC-F5.1). 재검사·D7보다 먼저 폴더 창을 연다. 묻기 함수는 이것 하나이고
+ * [받기]와 예약 등록(f7, DC-F5.8)이 함께 쓴다. 창 열기 실패는 던진다(호출처의 기존 `pick_folder` 오류 경로, 사양 보충 S-7).
+ * 고른 폴더는 `downloadFolder`를 바꾸지 않는다(DC-F5.2): 저장은 호출처가 마지막 폴더(`lastAskFolder`)만 한다
+ */
+export async function askFolderBeforeDownload(a: {
+  start: string | undefined;
+  /** 카드가 지금 보이는 저장 폴더 */
+  cardFolder: string;
+  /** 묻기 전 카드의 검사 결과·선택 */
+  before: OutputCheck;
+  choices: CardChoices;
+  pick: (initial: string | undefined) => Promise<string | null>;
+  recheck: (folder: string) => Promise<OutputCheck>;
+}): Promise<AskOutcome> {
+  const picked = await a.pick(a.start);
+  if (!picked) return { kind: 'cancelled' };
+  if (picked === a.cardFolder) return { kind: 'same', folder: picked };
+  let after: OutputCheck;
+  try {
+    after = await a.recheck(picked);
+  } catch (error) {
+    return { kind: 'checkFailed', folder: picked, error };
+  }
+  return askStops(a.before, a.choices, after) ? { kind: 'stop', folder: picked, check: after } : { kind: 'go', folder: picked, check: after };
 }

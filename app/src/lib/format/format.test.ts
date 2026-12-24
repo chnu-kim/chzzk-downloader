@@ -116,9 +116,49 @@ describe('새 크기 표기의 약속', () => {
     expect(sizeBaseOf('linux')).toBe(1000);
   });
 
-  it('상수: 단위 붙임, Windows는 반올림(실기 확인 전)', () => {
+  it('상수: 단위 붙임, Windows는 탐색기식 두 단계 자르기(DC-68 (3))', () => {
     expect(UNIT_GAP).toBe('');
-    expect(WINDOWS_ROUNDING).toBe('round');
+    expect(WINDOWS_ROUNDING).toBe('twoStepFloor');
+  });
+
+  // T68.3 성질 시험(Rust format_golden.rs property_integer_part_unit_and_no_separator와 같은 값 모음)
+  it('성질: 0~2⁴⁴ 무작위 + 경계 1만 개에서 정수부 ≤ 999(TB 제외)·단위 글자·공백·구분자 0', () => {
+    const vals: number[] = [];
+    for (let k = 0; k <= 4; k++)
+      for (const base of [1000, 1024])
+        for (const m of [1, 999, 1000, 1010, 1023, 1024]) {
+          const x = m * base ** k;
+          vals.push(Math.max(0, x - 1), x, x + 1);
+        }
+    vals.push(2_652_142_305, 2_652_143_616, 1_048_064, 1_073_741_823);
+    // xorshift64*(Rust 시험과 같은 씨앗)
+    let st = 0x9e3779b97f4a7c15n;
+    const M = (1n << 64n) - 1n;
+    const next = () => {
+      st ^= st >> 12n;
+      st ^= (st << 25n) & M;
+      st ^= st >> 27n;
+      return (st * 0x2545f4914f6cdd1dn) & M;
+    };
+    while (vals.length < 10_000) vals.push(Number(next() % (1n << 44n)));
+    const shape = /^(\d+)(?:\.\d+)?(B|KB|MB|GB|TB)(?:\/s)?$/;
+    const check = (s: string, ctx: string) => {
+      const m = shape.exec(s);
+      expect(m, `${ctx}: '${s}'`).not.toBeNull();
+      if (m![2] !== 'TB') expect(m![1].length, `${ctx}: '${s}'`).toBeLessThanOrEqual(3);
+    };
+    for (const base of [1000, 1024] as const)
+      for (const x of vals) {
+        const ctx = `${x} ${base}`;
+        check(formatFileSize(x, base), ctx);
+        check(formatSpeed(x, base), ctx);
+        check(formatEstimate(x, base).replace(/^약 /, ''), ctx);
+        const p = formatProgressSize(Math.floor(x / 2), x, base);
+        check(p.received, ctx);
+        check(p.total!, ctx);
+        const sp = formatSpokenSize(x, base);
+        if (!sp.includes('테라')) expect(/^\d+/.exec(sp)![0].length, `${ctx}: '${sp}'`).toBeLessThanOrEqual(3);
+      }
   });
 
   it('잘못된 값은 0으로 본다', () => {
@@ -135,7 +175,8 @@ describe('새 크기 표기의 약속', () => {
     expect(formatSpokenSize(Number.MAX_SAFE_INTEGER, 1000)).toBe('9007.2테라바이트');
     expect(formatSpokenSpeed(0, 1024)).toBe('초당 0바이트');
     expect(formatProgressSize(0, null, 1000)).toEqual({ received: '0B', total: null });
-    expect(formatEstimate(Number.MAX_SAFE_INTEGER, 1024)).toBe('약 8192.0TB');
+    // 1024 진법은 두 단계 자르기라 올리지 않는다(DC-68 (3))
+    expect(formatEstimate(Number.MAX_SAFE_INTEGER, 1024)).toBe('약 8191.9TB');
   });
 
   it('날짜 함수는 시간대·Intl을 거치지 않는다', () => {

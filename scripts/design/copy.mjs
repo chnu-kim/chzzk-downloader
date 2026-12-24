@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// design-copy gate(docs/design/system/governance.md §2.4, DC1~DC13).
+// design-copy gate(docs/design/system/governance.md §2.4, DC1~DC14).
 // 문구 원천(copy deck)인 app/src/lib/copy/ko.ts·errors.ts, worker/src/http/copy.ts와 help/*.md·site/**/*.md를 읽어
 // 용어집·어미·조사·구두점·키 규칙을 검사한다. deck은 둘이다(ADR-0034): 앱 deck(ko.ts·errors.ts, 해요체)과
 // 웹 deck(copy.ts·help·site, 본문 합쇼체·요청만 ~하세요·제목 명사형). terms.json rules의 deck 값이 규칙을 한쪽에만 건다. 기계 원천은 design/copy/terms.json이고,
@@ -648,9 +648,30 @@ export function loadTerms(root) {
     for (const l of t.legal) if (typeof l.word !== 'string' || l.word === '' || typeof l.reason !== 'string' || l.reason.trim().length < 4) bad('legal 항목은 { word, reason(4자 이상) } 이어야 한다');
   }
   for (const r of t.rules) if (r.deck !== undefined && r.deck !== 'app' && r.deck !== 'web') bad(`rules ${r.id}의 deck은 app·web 중 하나다`);
+  if (t.loginPair !== undefined) {
+    const lp = t.loginPair;
+    if (!lp || !Array.isArray(lp.keys) || !Array.isArray(lp.files)) bad('loginPair는 { keys: [], files: [] } 이어야 한다');
+    for (const a of lp.keys) if (typeof a.key !== 'string' || typeof a.reason !== 'string' || a.reason.trim().length < 4) bad('loginPair.keys 항목은 { key, reason(4자 이상) } 이어야 한다');
+    for (const a of lp.files) if (typeof a.file !== 'string' || typeof a.reason !== 'string' || a.reason.trim().length < 4) bad('loginPair.files 항목은 { file, reason(4자 이상) } 이어야 한다');
+  }
   for (const a of t.allow) {
     if (typeof a.key !== 'string' || typeof a.word !== 'string' || typeof a.reason !== 'string' || a.reason.trim().length < 4) {
       bad('allow 항목은 { key, word, reason(4자 이상) } 이어야 한다');
+    }
+  }
+  if (t.receiveSense !== undefined) {
+    const rs = t.receiveSense;
+    if (!rs || typeof rs.pattern !== 'string' || !Array.isArray(rs.allow)) bad('receiveSense는 { pattern, allow: [] } 이어야 한다');
+    try {
+      new RegExp(rs.pattern, 'gu');
+    } catch (e) {
+      bad(`receiveSense 정규식 오류: ${e.message}`);
+    }
+    // 허용 구절은 금지 글자를 품어야 하고(아니면 아무것도 허용하지 않는 항목) 근거가 있어야 한다(T26.1 '키 + 구절 + 근거')
+    for (const a of rs.allow) {
+      if (typeof a.key !== 'string' || a.key === '' || typeof a.word !== 'string' || !new RegExp(rs.pattern, 'u').test(a.word) || typeof a.reason !== 'string' || a.reason.trim().length < 4) {
+        bad('receiveSense.allow 항목은 { key, word(금지 글자를 품은 구절), reason(4자 이상) } 이어야 한다');
+      }
     }
   }
   return t;
@@ -733,6 +754,24 @@ function allowed(terms, key, word, val = '') {
 /** 문서가 ‘ ’로 부르는 다른 프로그램의 창 이름(웹·앱 deck에 없다): Windows SmartScreen 경고 창 */
 export const FOREIGN_SCREENS = ['PC 보호'];
 
+/**
+ * 문서가 `›` 경로로 부르는 운영체제 설정 화면(다른 프로그램의 화면 이름이라 용어집 대상이 아니다). 경로 전체가 글자 그대로
+ * 나온 자리 안의 낱말만 건너뛴다: macOS ‘소프트웨어 업데이트’(help/engine.md macOS 절, UI 개편 문구표 E-4)
+ */
+export const FOREIGN_SETTING_PATHS = ['시스템 설정 › 일반 › 소프트웨어 업데이트'];
+
+/** val의 [at, at+len) 글자가 FOREIGN_SETTING_PATHS 경로 하나 안에 있는가 */
+export function inForeignSettingPath(val, at, len) {
+  for (const p of FOREIGN_SETTING_PATHS) {
+    for (let i = val.indexOf(p); i !== -1; i = val.indexOf(p, i + 1)) if (at >= i && at + len <= i + p.length) return true;
+  }
+  return false;
+}
+
+/** 설정 › 정보 [업데이트 확인] 결과 줄의 키 넷(DC-35 C-35-3: 같은 자리 같은 규칙, 마침표 없음) */
+// 확인 불가 결과 줄은 배너 제목(update.untrusted)을 빌리지 않고 제 키를 쓴다(UI 개편 DC-65 R65-4). 배너 제목도 마침표 없이 둔다
+export const UPDATE_RESULT_KEYS = ['settings.about.upToDate', 'settings.about.checkFailed', 'settings.about.checkOffline', 'settings.about.checkUntrusted', 'update.untrusted'];
+
 /** val의 [at, at+len) 글자를 품은 ‘…(영문)’ 꼴 인용(다른 프로그램의 화면 이름)이면 따옴표까지의 인용 글자, 아니면 null */
 export function quotedForeignName(val, at, len) {
   for (const q of val.matchAll(/‘([^’]+)’/g)) {
@@ -744,6 +783,31 @@ export function quotedForeignName(val, at, len) {
 }
 
 /** 키 없는 리터럴과 키 있는 리터럴 모두에 적용하는 글자 규칙 */
+/** 토스트 대상 자리 시험값(DC-62): 40자소 이름 */
+export const TOAST_TARGET_TEST = '가'.repeat(40);
+/** 토스트 본문 상한(자소, DC-62) */
+export const TOAST_MAX_GRAPHEMES = 60;
+
+/**
+ * DC14 토스트 대상 자리(DC-62): `toast.*` 값에 ‘{…}’ 대상 자리가 있으면 글 맨 앞이고(따옴표째), 대상 자리를 40자소 시험값으로,
+ * 나머지 변수를 세 자리 수로 채운 글이 60자소 이하다(40자소 제목이 든 두 줄 토스트). 변수 뒤 조사는 DC3가 본다
+ */
+export function toastTargetIssues(key, val) {
+  if (!key.startsWith('toast.') || !val.includes('‘{')) return [];
+  const out = [];
+  if (!val.startsWith('‘{')) out.push(`DC14 토스트 대상 자리 ‘{…}’는 글 맨 앞이다: ${key}`);
+  const filled = val.replace(/‘\{[^}]+\}’/g, `‘${TOAST_TARGET_TEST}’`).replace(/\{[^}]+\}/g, '999');
+  const n = [...new Intl.Segmenter('ko', { granularity: 'grapheme' }).segment(filled)].length;
+  if (n > TOAST_MAX_GRAPHEMES) out.push(`DC14 40자소 대상을 넣은 토스트가 ${n}자소다(상한 ${TOAST_MAX_GRAPHEMES}): ${key}`);
+  return out;
+}
+
+/** 글자 안의 단추 인용 [ ] 가운데 내려받기 뜻 '받'이 든 라벨(마크다운 링크 글자 [..](..)는 뺀다) */
+export function staleReceiveQuotes(val, pattern) {
+  const recv = new RegExp(pattern, 'u');
+  return [...val.matchAll(/\[([^\]\[]+)\](?!\()/g)].map((b) => b[1]).filter((label) => recv.test(label));
+}
+
 function literalViolations(deck, lit, ctx) {
   const out = [];
   const val = lit.v;
@@ -765,6 +829,7 @@ function literalViolations(deck, lit, ctx) {
     if (r.glossary && deck.help) {
       const quote = quotedForeignName(val, m.index, m[0].length);
       if (quote !== null && ctx.terms.allow.some((a) => a.word === m[0] && (ctx.appEntries?.get(a.key) ?? '').includes(quote))) continue;
+      if (inForeignSettingPath(val, m.index, m[0].length)) continue;
     }
     // 웹 질문형 제목(확인 페이지)은 아래 "?" 규칙과 허용 키가 맡는다
     if (r.deck === 'web' && key !== undefined && /\.title$/.test(key) && /[?？]\s*$/.test(val)) continue;
@@ -793,6 +858,10 @@ function literalViolations(deck, lit, ctx) {
     if (titleLike && /\.\s*$/.test(val)) push('DC5', '.', `DC5 제목·라벨·토스트·상태 값은 끝에 마침표가 없다: ${key}`);
     if (titleLike && /\. /.test(val)) push('DC5', '. ', `DC5 제목·라벨·토스트·상태 값 안에 ". "가 없다(한 문장): ${key}`);
     if ((last === 'body' || last === 'help') && val !== '' && !/\.$/.test(val)) push('DC5', '.', `DC5 본문·도움말은 끝에 마침표가 있어야 한다: ${key}`);
+    // 같은 자리 같은 규칙(DC-35 C-35-3): 설정 › 정보 업데이트 확인 결과 줄 넷은 상태 줄이라 마침표가 없다
+    if (UPDATE_RESULT_KEYS.includes(key) && /\.\s*$/.test(val)) push('DC5', '.', `DC5 업데이트 확인 결과 줄은 끝에 마침표가 없다(C-35-3): ${key}`);
+    // C-35-1: 오류 알림 안 폴더 바꾸기 라벨은 바꿀 대상(용어집 "저장 폴더")을 라벨 안에 담는다(앞 문맥이 없다)
+    if (key === 'action.changeFolder' && !val.includes('저장 폴더')) push('DC5', '저장 폴더', `DC5 오류 알림의 폴더 바꾸기 라벨은 "저장 폴더"를 담는다(C-35-1): ${key}`);
     if (/status\./.test(key) || key.startsWith('list.group.')) {
       if (/[어아여해예에네돼워려나]요(?![가-힣])/.test(val) && !val.includes('곧 끝나요')) push('DC2', '요', `DC2 상태 조각에 해요체 문장이 섞였다: ${key}`);
     }
@@ -800,7 +869,7 @@ function literalViolations(deck, lit, ctx) {
       // 키에 기대는 DC8은 위 정규식 규칙에서 이미 처리한다
     }
   }
-  if (/[?？]/.test(val) && !(key !== undefined && /^dialog\.[^.]+\.title$/.test(key))) {
+  if (/[?？]/.test(val) && !(key !== undefined && /^dialog\.(?:[^.]+\.)+title$/.test(key))) {
     if (!allowed(ctx.terms, key, '?')) {
       out.push({ rule: 'DC5', file: deck.rel, line: lit.line, text: val, msg: `DC5 "?"는 dialog.*.title에만 쓴다${key ? `: ${key}` : ''}` });
     }
@@ -812,6 +881,13 @@ function literalViolations(deck, lit, ctx) {
       if (!label.endsWith('…') && ctx.appValues.has(`${label}…`) && !ctx.appValues.has(label)) {
         out.push({ rule: 'DC5', file: deck.rel, line: lit.line, text: val, msg: `DC5 앱 버튼은 말줄임까지 앱 글자 그대로 인용한다: [${label}] → [${label}…]` });
       }
+    }
+  }
+  // 문서·Worker 원천의 앱 단추 인용 [ ]은 앱과 함께 바꾼다(decisions 개정 24 ②): 앱 deck에는 내려받기 뜻 '받' 라벨이 없으므로
+  // [ ] 안의 '받' 활용은 옛 라벨([받기]·[이어받기])을 남긴 인용이다. 마크다운 링크 글자([영상 받기](/docs/…))는 단추 인용이 아니다(M20 리뷰 D4)
+  if ((deck.help || deck.kind === 'worker') && ctx.terms.receiveSense) {
+    for (const label of staleReceiveQuotes(val, ctx.terms.receiveSense.pattern)) {
+      out.push({ rule: 'DC1', file: deck.rel, line: lit.line, text: val, msg: `DC1 앱 단추 인용은 지금 앱 라벨로 쓴다(decisions 개정 24 ②, UI 개편 DC-26 ①): [${label}]` });
     }
   }
   // 문서가 ‘이름’ 페이지·화면·창으로 부르는 이름은 웹·앱 deck의 실제 글자이거나 다른 프로그램의 창 이름(FOREIGN_SCREENS)이다
@@ -836,6 +912,7 @@ function literalViolations(deck, lit, ctx) {
   }
   // 번호 박힌 문자열 외에 DC12(접근성·로그인 키)
   if (key !== undefined) {
+    if (deck.kind === 'ko') for (const msg of toastTargetIssues(key, val)) out.push({ rule: 'DC14', file: deck.rel, line: lit.line, text: key, msg });
     if (key.startsWith('a11y.') && !val.startsWith('‘{')) {
       const word = val.split(' ')[0];
       if (!allowed(ctx.terms, key, word)) {
@@ -847,6 +924,18 @@ function literalViolations(deck, lit, ctx) {
     }
     if ((key.startsWith('auth.revoked.') || key.startsWith('auth.reuse.')) && val.includes('관리자')) {
       out.push({ rule: 'DC12', file: deck.rel, line: lit.line, text: key, msg: `DC12 ${key}는 상태만 말한다("관리자" 금지)` });
+    }
+    // UI 개편 DC-84 C-84-1: 하루 상한은 하루에 새로 허가되는 채널 수다. 다운로드 횟수로 읽히는 낱말('받'·'다운로드')을 쓰지 않는다(DF-63)
+    if (key.startsWith('auth.dailyLimit.') && !key.endsWith('.editorHint') && /받|다운로드/.test(val)) {
+      out.push({ rule: 'DC12', file: deck.rel, line: lit.line, text: key, msg: `DC12 ${key}는 하루 자동 허가 수를 말한다(다운로드로 읽히는 '받'·'다운로드' 금지, C-84-1)` });
+    }
+    // UI 개편 DC-76 76-5(C-76-1, DF-X09): 파일 이름 규칙 길이 초과 문장은 줄이라는 동작만 말한다. 사용자가 셀 수 없는 바이트 수·상한 자리를 넣지 않는다
+    if (key === 'settings.fileNameTemplate.error.tooLong' && /\d|바이트|\{max\}/.test(val)) {
+      out.push({ rule: 'DC12', file: deck.rel, line: lit.line, text: key, msg: `DC12 ${key}에 숫자·'바이트'·{max}를 넣지 않는다(DC-76 76-5)` });
+    }
+    // DC-84 C-84-6: 다른 길로 로그인하는 대상은 단추 [다른 계정으로 로그인]과 같은 명사 '계정'이다('다른 채널로 로그인' 금지)
+    if (key.startsWith('auth.') && /다른 채널로 로그인/.test(val)) {
+      out.push({ rule: 'DC12', file: deck.rel, line: lit.line, text: key, msg: `DC12 ${key}: 로그인 대상은 '다른 계정'이다(단추 auth.otherAccount와 같은 명사, C-84-6)` });
     }
   }
   return out;
@@ -924,9 +1013,103 @@ function keyViolations(deck, ctx) {
   }
   for (const [, list] of byValue) {
     if (list.length < 2) continue;
-    for (const e of list.slice(1)) v(e, `DC11 값이 같은 키가 둘 이상이다(${list[0].key}와 같다): ${e.key}`);
+    // 자리·뜻이 다른 두 키가 같은 글자가 된 경우만 terms.json allow(키 + 그 값)로 남긴다(UI 개편 DC-26 ①: 카드 주 단추와 목록 제목이 '다운로드')
+    for (const e of list.slice(1)) if (!ctx.terms.allow.some((a) => a.key === e.key && a.word === e.value)) v(e, `DC11 값이 같은 키가 둘 이상이다(${list[0].key}와 같다): ${e.key}`);
   }
   return out;
+}
+
+/** 생방송만 다루는 키 묶음(UI 개편 DC-26 ②, T26.2): 다운로드 낱말 0, 묶음 전체에 '녹화' ≥ 1(decisions 개정 24 ⑤) */
+export const LIVE_KEY_PREFIXES = ['card.live.', 'job.live.', 'dialog.stopLive.', 'dialog.cancel.live.'];
+/** 묶음 접두사 밖이지만 생방송만 다루는 키(M20 리뷰 nit: 녹화 취소 접근 이름, 녹화만 있을 때의 닫기·업데이트 확인). VOD와 함께 말하는 본문(`dialog.closeLive.body`·`dialog.updateLive.body`)은 뺀다 */
+export const LIVE_KEYS = ['a11y.cancelLive', 'dialog.closeLive.title', 'dialog.closeLive.allBody', 'dialog.closeLive.confirm', 'dialog.updateLive.allBody'];
+/** Rust 알림 상수 원천(DC-26 ⑦ 범위, T26.1): OS 알림 제목·전원 사유 */
+export const RUST_NOTIFY_FILES = ['crates/shell/src/notify.rs'];
+
+/**
+ * DC-26 ① T26.1: 앱 deck(`ko.ts`·`errors.ts`)과 Rust 알림 상수에서 내려받기 뜻 '받' 활용 전체(`receiveSense.pattern`)를 막는다.
+ * 허용은 `receiveSense.allow`의 키 + 구절뿐이고 맞은 글자가 그 구절 안에 있어야 한다. 맞는 글자가 하나도 없는 허용 항목은
+ * 죽은 허용으로 실패한다(키를 지우거나 문장을 바꾼 뒤 남은 항목). errors.ts 문자열의 키는 copy() 호출의 합성 키다.
+ * Rust 알림 상수의 키는 파일 경로다. Worker·도움말·사이트 문서는 범위 밖(DC-26 ⑦, decisions 개정 24 ②)
+ */
+export function receiveViolations(decks, terms, rustFiles = [], { deadAllow = true } = {}) {
+  const rs = terms.receiveSense;
+  if (!rs) return [];
+  const out = [];
+  const used = new Set();
+  const check = (rel, line, key, val) => {
+    const re = new RegExp(rs.pattern, 'gu');
+    for (const m of val.matchAll(re)) {
+      const hit = rs.allow.findIndex((a) => {
+        if (a.key !== key) return false;
+        for (let at = val.indexOf(a.word); at >= 0; at = val.indexOf(a.word, at + 1)) {
+          if (m.index >= at && m.index < at + a.word.length) return true;
+        }
+        return false;
+      });
+      if (hit >= 0) used.add(hit);
+      else out.push({ rule: 'DC1', file: rel, line, text: val, msg: `DC1 내려받기 뜻 '받' 금지(UI 개편 DC-26 ①, '다운로드'로): "${m[0]}"${key ? ` (${key})` : ''}` });
+    }
+  };
+  for (const deck of decks) {
+    if (deck.kind !== 'ko' && deck.kind !== 'errors') continue;
+    for (const lit of deck.literals) check(deck.rel, lit.line, lit.entryKey, lit.v);
+  }
+  for (const f of rustFiles) for (const s of f.strings) check(f.rel, s.line, f.rel, s.v);
+  // 죽은 허용은 실제 deck 전체를 볼 때만 센다(합성 deck 시험은 허용 키 대부분을 갖지 않는다, DC11 참조 검사와 같은 스위치)
+  if (deadAllow) rs.allow.forEach((a, i) => {
+    if (!used.has(i)) out.push({ rule: 'DC1', file: TERMS_PATH, line: 0, text: `${a.key}/${a.word}`, msg: `DC1 죽은 허용(DC-26 T26.1): ${a.key}의 "${a.word}"에 맞는 '받'이 없다(항목을 지운다)` });
+  });
+  return out;
+}
+
+/** DC-26 ② T26.2: 생방송 키 묶음에 '다운로드' 0, 묶음 전체에 '녹화' ≥ 1 */
+export function liveGroupViolations(deck) {
+  const out = [];
+  const es = deck.entries.filter((e) => !e.synthetic && (LIVE_KEY_PREFIXES.some((p) => e.key.startsWith(p)) || LIVE_KEYS.includes(e.key)));
+  for (const e of es) {
+    if (e.value.includes('다운로드')) out.push({ rule: 'DC12', file: deck.rel, line: e.line, text: e.key, msg: `DC12 생방송 키에 '다운로드'를 쓰지 않는다(UI 개편 DC-26 ②, '녹화'): ${e.key}` });
+  }
+  if (es.length > 0 && !es.some((e) => e.value.includes('녹화'))) {
+    out.push({ rule: 'DC12', file: deck.rel, line: es[0].line, text: es[0].key, msg: `DC12 생방송 키 묶음(${LIVE_KEY_PREFIXES.join('·')})에 '녹화'가 하나도 없다(UI 개편 DC-26 ②)` });
+  }
+  return out;
+}
+
+/** DC-38 T38.2: 미리 보기 키(`watch.*`)에 '프리뷰'·'재생'·붙여 쓴 '미리보기' 0('재생'은 완성 파일 열기 몫, content.md §4. 띄어쓰기는 T38.4 확인 결과 '미리 보기', ADR-0603) */
+export function watchTermViolations(deck) {
+  return deck.entries
+    .filter((e) => !e.synthetic && e.key.startsWith('watch.') && /프리뷰|재생|미리보기/u.test(e.value))
+    .map((e) => ({ rule: 'DC12', file: deck.rel, line: e.line, text: e.key, msg: `DC12 미리 보기 키에 '프리뷰'·'재생'·'미리보기'(붙여 씀)를 쓰지 않는다(UI 개편 DC-38, 명사 '미리 보기'·단추 '영상 보기', ADR-0603): ${e.key}` }));
+}
+
+/**
+ * 잠자기 방지 표시 줄의 주어(UI 개편 DC-58 T58.2, ADR-0070): `power.keepingAwake`는 설정 토글 `settings.keepAwake`가 부르는
+ * 주어 낱말(‘X가/이 잠들지’의 X)을 그대로 쓴다. 토글은 ‘컴퓨터’인데 표시 줄이 ‘PC’·‘화면’이면 같은 기능으로 읽히지 않는다
+ */
+export function keepAwakeSubjectViolations(deck) {
+  const one = (k) => {
+    const es = deck.entries.filter((e) => e.key === k && !e.synthetic);
+    return es.length === 1 ? es[0] : null;
+  };
+  const toggle = one('settings.keepAwake');
+  const line = one('power.keepingAwake');
+  if (!toggle || !line) return [];
+  const m = /(\S+?)[이가] 잠들/u.exec(toggle.value);
+  if (!m) return [];
+  if (line.value.includes(`${m[1]}가 잠들`) || line.value.includes(`${m[1]}이 잠들`)) return [];
+  return [{ rule: 'DC11', file: deck.rel, line: line.line, text: line.key, msg: `DC11 잠자기 방지 표시 줄의 주어가 설정 토글(‘${m[1]}’)과 다르다(DC-58 T58.2): ${line.key}` }];
+}
+
+/**
+ * 엔진 경고 Linux 문장(UI 개편 DC-66 ② T66.2): 배너 한 문장에 배포판 명령을 넣지 않는다(명령은 도움말 `help/engine.md` 코드 블록).
+ * `platform.linux.engineFix`에 패키지 관리자·sudo 낱말이 있으면 위반이다
+ */
+export const ENGINE_FIX_COMMANDS = /\b(apt|apt-get|dnf|yum|pacman|zypper|sudo)\b/;
+export function engineFixViolations(deck) {
+  return deck.entries
+    .filter((e) => e.key === 'platform.linux.engineFix' && ENGINE_FIX_COMMANDS.test(e.value))
+    .map((e) => ({ rule: 'DC11', file: deck.rel, line: e.line, text: e.key, msg: `DC11 엔진 경고 Linux 문장에 배포판 명령이 있다(DC-66 T66.2, 명령은 help/engine.md로): ${e.key}` }));
 }
 
 function loadDecks(root) {
@@ -1043,6 +1226,121 @@ function linkParticleViolations(root) {
         .forEach((raw, k) => {
           for (const x of linkParticleIssues(raw)) out.push({ rule: 'DC13', file: rel, line: k + 1, text: x.text, msg: x.msg });
         });
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// DC14 term/login-pair(UI 개편 DC-28): 로그인 용어 둘을 서로의 자리에 쓰지 않는다
+// ---------------------------------------------------------------------------
+
+/** 규칙 이름(출력 머리). 규칙 번호는 허용 목록 꼴(DCn)을 따른다 */
+export const LOGIN_PAIR = 'term/login-pair';
+/** Rust 사용자 문구 원천(문자열 리터럴만 본다. 주석·식별자는 보지 않는다) */
+export const RUST_DIRS = ['crates/core/src', 'crates/shell/src', 'app/src-tauri/src'];
+
+/**
+ * 글자 하나의 위반. 쿠키 기능은 늘 "네이버 로그인 정보"(content.md §4 네이버 쿠키 행), 앱 로그인은 "로그인"·"로그인 상태"(앱 로그인 행)다.
+ * ① "네이버"가 붙지 않은 "로그인 정보": 두 뜻(쿠키·앱 로그인)으로 읽힌다(content.md §18 4번)
+ * ② "정보"가 붙지 않은 "네이버 로그인": 쿠키 기능을 앱 로그인처럼 부른다(쿠키 오류 제목, DC-28)
+ */
+export function loginPairIssues(val) {
+  const out = [];
+  for (const m of val.matchAll(/(?<!네이버 )로그인 정보/gu)) out.push({ at: m.index, msg: `${LOGIN_PAIR}: "로그인 정보"는 늘 "네이버 로그인 정보"(쿠키 기능)다. 앱 로그인은 "로그인 상태"` });
+  for (const m of val.matchAll(/네이버 로그인(?! 정보)/gu)) out.push({ at: m.index, msg: `${LOGIN_PAIR}: 쿠키 기능은 "네이버 로그인 정보"로 부른다("네이버 로그인" 금지)` });
+  return out;
+}
+
+/** Rust 원천에서 사용자에게 갈 수 있는 문자열 리터럴(주석 밖)을 줄 번호와 함께 꺼낸다. 일반·raw 문자열을 읽고 문자 리터럴은 건너뛴다 */
+export function rustStrings(src) {
+  const out = [];
+  let i = 0;
+  let line = 1;
+  const n = src.length;
+  while (i < n) {
+    const c = src[i];
+    if (c === '\n') {
+      line++;
+      i++;
+    } else if (c === '/' && src[i + 1] === '/') {
+      while (i < n && src[i] !== '\n') i++;
+    } else if (c === '/' && src[i + 1] === '*') {
+      const end = src.indexOf('*/', i + 2);
+      const stop = end < 0 ? n : end + 2;
+      for (; i < stop; i++) if (src[i] === '\n') line++;
+    } else if (c === "'") {
+      // 문자 리터럴('"'·'\'' 등)만 건너뛴다. 수명('a)은 한 글자씩 지나간다
+      if (src[i + 1] === '\\') {
+        const end = src.indexOf("'", i + 2);
+        i = end < 0 ? n : end + 1;
+      } else if (src[i + 2] === "'") i += 3;
+      else i++;
+    } else if (c === 'r' && /^r#*"/.test(src.slice(i, i + 10)) && !/[A-Za-z0-9_]/.test(src[i - 1] ?? '')) {
+      const hashes = /^r(#*)"/.exec(src.slice(i))[1];
+      const close = `"${hashes}`;
+      const start = i + 2 + hashes.length;
+      const end = src.indexOf(close, start);
+      const stop = end < 0 ? n : end;
+      out.push({ v: src.slice(start, stop), line });
+      for (let k = i; k < stop; k++) if (src[k] === '\n') line++;
+      i = stop + close.length;
+    } else if (c === '"') {
+      let j = i + 1;
+      let v = '';
+      const at = line;
+      while (j < n && src[j] !== '"') {
+        if (src[j] === '\\') {
+          // 줄 이음(\ + 줄바꿈)은 다음 줄 앞 공백까지 지운다
+          if (src[j + 1] === '\n') {
+            line++;
+            j += 2;
+            while (j < n && /\s/.test(src[j])) {
+              if (src[j] === '\n') line++;
+              j++;
+            }
+            continue;
+          }
+          v += src[j + 1] === 'n' ? '\n' : src[j + 1];
+          j += 2;
+          continue;
+        }
+        if (src[j] === '\n') line++;
+        v += src[j];
+        j++;
+      }
+      out.push({ v, line: at });
+      i = j + 1;
+    } else i++;
+  }
+  return out;
+}
+
+/**
+ * DC14 검사. 범위(DC-28): 앱 deck(`ko.ts`·`errors.ts`)·Worker deck(`copy.ts`)·도움말 원천(`help/*.md`)·웹 문서(`site/docs/`, Worker가 `/docs`로
+ * 내보내는 사용자 글이라 'Worker 사용자 문구'다: M12 리뷰 D4)·Rust 문자열 리터럴. 법률 원천(`site/legal/`)은 용어가 다른 층이라 범위 밖이다. 허용은 terms.json `loginPair`의 키 이름(`keys`)·파일 경로(`files`)로만 한다
+ */
+function loginPairViolations(root, decks, terms) {
+  const out = [];
+  const allow = terms.loginPair ?? { keys: [], files: [] };
+  const keyOk = (key) => key !== undefined && allow.keys.some((a) => a.key === key);
+  const fileOk = (rel) => allow.files.some((a) => a.file === rel);
+  const push = (rel, line, text, issues) => {
+    for (const x of issues) out.push({ rule: 'DC14', file: rel, line, text, msg: `DC14 ${x.msg}` });
+  };
+  for (const deck of decks) {
+    if (deck.legal || fileOk(deck.rel)) continue;
+    for (const lit of deck.literals) {
+      if (keyOk(lit.entryKey)) continue;
+      push(deck.rel, lit.line, lit.v, loginPairIssues(lit.v));
+    }
+  }
+  for (const base of RUST_DIRS) {
+    const dir = join(root, base);
+    for (const p of walk(dir, (n) => n.endsWith('.rs')).sort()) {
+      const rel = `${base}/${p.slice(dir.length + 1).split('\\').join('/')}`;
+      if (fileOk(rel)) continue;
+      for (const s of rustStrings(readFileSync(p, 'utf8').replace(/\r\n/g, '\n'))) push(rel, s.line, s.v, loginPairIssues(s.v));
     }
   }
   return out;
@@ -1182,11 +1480,17 @@ export function check(root = ROOT, { checkRefs = true } = {}) {
   for (const deck of decks) {
     for (const lit of deck.literals) out.push(...literalViolations(deck, lit, ctx));
     if (deck.kind === 'ko' || deck.kind === 'worker') out.push(...keyViolations(deck, ctx));
+    if (deck.kind === 'ko') out.push(...keepAwakeSubjectViolations(deck), ...engineFixViolations(deck), ...liveGroupViolations(deck), ...watchTermViolations(deck));
     if (!deck.help) out.push(...sourceViolations(deck));
   }
   out.push(...sharedViolations(decks));
   out.push(...docViolations(root, decks));
   out.push(...linkParticleViolations(root));
+  out.push(...loginPairViolations(root, decks, terms));
+  const rustNotify = RUST_NOTIFY_FILES.map((rel) => ({ rel, text: readText(root, rel) }))
+    .filter((f) => f.text !== null)
+    .map((f) => ({ rel: f.rel, strings: rustStrings(f.text.replace(/\r\n/g, '\n')) }));
+  out.push(...receiveViolations(decks, terms, rustNotify, { deadAllow: checkRefs }));
   // 같은 (규칙, 파일, 줄, 글자)는 하나로 합친다
   const seen = new Set();
   const uniq = [];

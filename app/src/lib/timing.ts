@@ -15,8 +15,16 @@ export const HIGHLIGHT_MS = 1000;
 export const COPIED_LABEL_MS = 2000;
 /** 속도·남은 시간 갱신 간격 */
 export const ETA_REFRESH_MS = 1000;
+/** 현지 시간대 오프셋을 셸에 다시 보내는 주기(f7 DC-F7.10, 시간대별 속도 제한 판정) */
+export const LOCAL_OFFSET_RESEND_MS = 60000;
+/** 모두 받은 뒤 절전·끄기 카운트다운 D9 길이(초, 셸 consts.rs와 같은 값). 셈은 셸이 하고 앱은 셈 전 본문·[더 기다리기] 낭독에만 쓴다 */
+export const SHUTDOWN_COUNTDOWN_SECS = 30;
 /** 로그인 상태 확인 상한(auth.checking.body 의 {secs}) */
 export const AUTH_CHECK_TIMEOUT_MS = 40000;
+/** 완료 알림 묶음 창(셸 consts.rs와 같은 값, UI 개편 DC-63 ①): 셸이 이 창이 닫힐 때 한 번 갈래를 정한다. 앱 쪽은 가짜 백엔드·테스트가 읽는다 */
+export const NOTIFY_BATCH_MS = 3000;
+/** 저절로 시작한 진행 회전(로그인 대기·확인 중)이 멈추는 시간. 멈춘 뒤 호 모양은 남는다(WCAG 2.2.2, UI 개편 DC-83·DC-84) */
+export const SPINNER_STOP_MS = 5000;
 /** 로그인 대기 화면의 stuck 안내·[다시 로그인]이 나오는 남은 시간(10분 기한에서 90초 지남) */
 export const PENDING_STUCK_REMAINING_SECS = 510;
 /** OS 알림 본문·대화상자 제목·토스트 안 외부 문자열 절단 길이(clipGraphemes) */

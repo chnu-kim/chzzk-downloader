@@ -133,7 +133,7 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   --badge-h: 18px;
   --label-w: 80px;
   --pct-w: 40px;
-  --watch-max-h: 360px;
+  --watch-max-h: 216px;
   --timeline-label-w: 64px;
   --timeline-lane-h: 48px;
   --timeline-lane-sm-h: 32px;
@@ -155,9 +155,9 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
   --progress-tween: 250ms;
   --z-sticky: 10;
-  --z-menu: 20;
   --z-drop: 30;
   --z-toast: 40;
+  --z-menu: 45;
   --z-dialog: 50;
 }
 
@@ -188,7 +188,7 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
     --scrim: var(--ref-black-a50);
     --range-dim: var(--ref-black-a45);
     --shadow-menu: inset 0 0 0 1px var(--ref-white-a8), 0 4px 12px rgba(0, 0, 0, 0.40);
-    --shadow-toast: inset 0 0 0 1px var(--ref-white-a8), 0 6px 20px rgba(0, 0, 0, 0.45);
+    --shadow-toast: inset 0 0 0 1px var(--ref-gray-620), 0 6px 20px rgba(0, 0, 0, 0.45);
     --shadow-dialog: inset 0 0 0 1px var(--ref-white-a10), 0 16px 40px rgba(0, 0, 0, 0.55);
   }
 }
@@ -219,7 +219,7 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   --scrim: var(--ref-black-a50);
   --range-dim: var(--ref-black-a45);
   --shadow-menu: inset 0 0 0 1px var(--ref-white-a8), 0 4px 12px rgba(0, 0, 0, 0.40);
-  --shadow-toast: inset 0 0 0 1px var(--ref-white-a8), 0 6px 20px rgba(0, 0, 0, 0.45);
+  --shadow-toast: inset 0 0 0 1px var(--ref-gray-620), 0 6px 20px rgba(0, 0, 0, 0.45);
   --shadow-dialog: inset 0 0 0 1px var(--ref-white-a10), 0 16px 40px rgba(0, 0, 0, 0.55);
 }
 
@@ -317,6 +317,14 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   height: var(--icon-md);
   flex: none;
 }
+.mark-about {
+  width: var(--space-64);
+  height: var(--space-64);
+  align-self: center;
+}
+.spinner-still {
+  animation: none;
+}
 @keyframes spin {
   to {
     transform: rotate(360deg);
@@ -332,7 +340,8 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   flex: none;
   min-height: var(--control-h);
   min-width: var(--hit-min);
-  padding: 0 var(--space-12);
+  padding-block: calc((var(--control-h) - var(--leading-body)) / 4);
+  padding-inline: var(--space-12);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-control);
   background: var(--surface);
@@ -347,11 +356,13 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
 }
 .btn-sm {
   min-height: var(--control-h-sm);
-  padding: 0 var(--space-8);
+  padding-block: calc((var(--control-h-sm) - var(--leading-body)) / 4);
+  padding-inline: var(--space-8);
 }
 .btn-lg {
   min-height: var(--control-h-lg);
-  padding: 0 var(--space-20);
+  padding-block: calc((var(--control-h-lg) - var(--leading-title)) / 4);
+  padding-inline: var(--space-20);
   font-size: var(--text-title);
   line-height: var(--leading-title);
   font-weight: var(--weight-strong);
@@ -371,9 +382,6 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   color: var(--fg);
 }
 
-.btn-ghost:not([disabled], [aria-disabled="true"]):hover {
-  background: var(--surface-2);
-}
 .btn:not([disabled], [aria-disabled="true"]):active {
   background: var(--surface-2);
 }
@@ -383,12 +391,6 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
 .btn-primary:not([disabled], [aria-disabled="true"]):active {
   background: var(--accent-pressed);
   border-color: var(--accent-pressed);
-}
-.btn-ghost:not([disabled], [aria-disabled="true"]):active {
-  background: var(--surface-pressed);
-}
-.btn-ghost.tone-danger:not([disabled], [aria-disabled="true"]):active {
-  background: var(--danger-soft);
 }
 
 .btn[disabled],
@@ -419,7 +421,8 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   width: 100%;
   min-width: 0;
   min-height: var(--control-h);
-  padding: 0 var(--space-8);
+  padding-block: calc((var(--control-h) - var(--leading-body)) / 4);
+  padding-inline: var(--space-8);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-control);
   background: var(--surface);
@@ -448,15 +451,6 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
 }
 .field[disabled]::placeholder {
   color: var(--fg-disabled);
-}
-
-.radio {
-  flex: none;
-  width: var(--radio-size);
-  height: var(--radio-size);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-pill);
-  background: var(--surface);
 }
 
 .disclosure {
@@ -498,6 +492,11 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
 .disclosure-panel {
   padding: 0 var(--space-12) var(--space-12);
 }
+.disclosure-note {
+  white-space: nowrap;
+  font-weight: var(--weight-regular);
+  margin-inline-start: var(--space-4);
+}
 
 .actions {
   display: flex;
@@ -531,8 +530,25 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   min-width: 0;
   margin: 0;
 }
+.notice-banner[data-actions-inline] > .icon,
+.notice-banner[data-actions-inline] > .notice-text,
+.notice-inline[data-actions-inline] > .icon,
+.notice-inline[data-actions-inline] > .notice-text {
+  margin-block-start: max(0px, calc((var(--control-h-sm) - var(--leading-read)) / 2));
+}
 .notice-title {
   font-weight: var(--weight-strong);
+}
+.actions > .btn,
+.notice-actions > .btn {
+  max-width: 100%;
+  white-space: normal;
+}
+.row-control > .btn,
+.field-line-actions > .btn,
+.fit-row > .btn {
+  max-width: 100%;
+  white-space: normal;
 }
 :where(.notice).tone-warning {
   background: var(--warning-soft);
@@ -556,10 +572,27 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   height: var(--icon-sm);
 }
 
+.toast-band {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  max-height: var(--p, none);
+}
+.toast-band[data-overflow] {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+}
+.toast-probe {
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
 .empty {
   text-align: center;
 }
-.empty > h2 {
+.empty > .empty-title {
   margin: 0;
   font-size: var(--text-display);
   line-height: var(--leading-display);
@@ -584,14 +617,32 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   list-style: none;
   counter-reset: step;
 }
+.empty > .steps[data-layout="row"] {
+  flex-wrap: nowrap;
+}
+.empty > .steps[data-layout="row"] > li {
+  flex: none;
+  white-space: nowrap;
+}
+.empty > .steps[data-layout="column"] {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+}
 .empty > .steps > li {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-6);
+  min-width: 0;
+  text-align: start;
   counter-increment: step;
 }
 .empty > .steps > li::before {
   content: counter(step);
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -617,6 +668,40 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   padding-top: 0;
   padding-bottom: 0;
 }
+.urlbar {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--gap-sibling);
+  row-gap: var(--gap-label);
+  margin-top: calc(-1 * var(--space-16));
+  padding-top: var(--space-8);
+  padding-bottom: calc(var(--space-8) - 1px);
+  border-bottom: 1px solid transparent;
+}
+.banner-slot + .home .urlbar {
+  margin-top: calc(-1 * var(--space-8));
+}
+.urlbar[data-under] {
+  border-bottom-color: var(--separator);
+  background: var(--bg);
+}
+:root[data-sticky="off"] .urlbar,
+:root[data-sticky="off"] .card-footer {
+  position: static;
+}
+.urlbar-field {
+  flex: 1;
+  min-width: 0;
+}
+.urlbar-label {
+  flex-basis: 100%;
+  font-size: var(--text-caption);
+  line-height: var(--text-caption);
+  color: var(--fg-muted);
+}
 
 .row {
   display: flex;
@@ -625,6 +710,44 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   gap: var(--gap-sibling);
   min-height: var(--row-h);
   padding: var(--space-6) var(--space-12);
+}
+
+.field-line {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-sibling);
+  min-width: 0;
+}
+.field-line-input {
+  display: flex;
+  flex: 1 1 calc(var(--text-body) * 15);
+  min-width: 0;
+}
+.field-line-actions {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-sibling);
+  max-width: 100%;
+}
+
+.app-name-box {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  container: app-name / inline-size;
+}
+.account-btn {
+  flex-shrink: 1;
+  min-width: 0;
+}
+.account-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .badge {
@@ -655,13 +778,34 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   line-height: var(--leading-caption);
   font-weight: var(--weight-regular);
 }
-.btn-primary .kbd {
-  background: transparent;
-  border: 1px solid var(--on-accent);
-  color: var(--on-accent);
+
+.editor-mark-start {
+  margin-inline-end: var(--space-8);
+}
+.editor-mark-end {
+  margin-inline-start: var(--space-8);
+}
+.editor-now,
+.editor-total-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
+  font-variant-numeric: tabular-nums;
+}
+.editor-total-text {
+  color: var(--fg-muted);
+  text-align: end;
 }
 
 @media (forced-colors: active) {
+  .urlbar {
+    border-bottom-color: Canvas;
+  }
+  .urlbar[data-under] {
+    border-bottom-color: CanvasText;
+  }
   .btn,
   .btn.btn-ghost,
   .icon-btn,
@@ -676,31 +820,51 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   .field-wrap > input {
     color: CanvasText;
   }
-  .btn[aria-pressed="true"] {
+  .btn-primary,
+  .btn-primary:not([disabled], [aria-disabled="true"]):active,
+  .btn-primary[aria-busy="true"][aria-disabled="true"],
+  .btn[aria-pressed="true"],
+  .btn[aria-pressed="true"]:not([disabled], [aria-disabled="true"]):hover,
+  .btn[aria-pressed="true"]:not([disabled], [aria-disabled="true"]):active {
     background: Highlight;
     color: HighlightText;
   }
-  .btn[aria-pressed="true"] .icon,
-  .btn-ghost[aria-pressed="true"] .icon {
-    color: HighlightText;
+  .btn-primary[aria-disabled="true"]:not([aria-busy="true"]) {
+    background: Canvas;
+    border-color: GrayText;
+    color: GrayText;
   }
-  .btn-primary {
-    background: Highlight;
-    color: HighlightText;
-  }
-  .btn-primary .kbd {
-    border-color: HighlightText;
-    color: HighlightText;
+  .btn[disabled],
+  .btn[aria-disabled="true"]:not([aria-busy="true"]),
+  .icon-btn[disabled],
+  .icon-btn[aria-disabled="true"] {
+    border-color: GrayText;
   }
   .btn[disabled],
   .btn[aria-disabled="true"],
+  .btn.btn-ghost:is([disabled], [aria-disabled="true"]):not([aria-busy="true"]),
   .icon-btn[disabled],
+  .icon-btn[aria-disabled="true"],
   .field[disabled],
   .field-wrap > input:disabled,
   .select[disabled],
   .menu-item[aria-disabled="true"],
   .choice:has(input:disabled) {
     color: GrayText;
+  }
+  .field[disabled],
+  .field-wrap:has(> input:disabled),
+  .select[disabled] {
+    border-color: GrayText;
+  }
+  .field[aria-invalid="true"],
+  .field-wrap:has(input[aria-invalid="true"]),
+  .select[aria-invalid="true"] {
+    border-width: 2px;
+    border-color: CanvasText;
+  }
+  .field[aria-invalid="true"] {
+    padding-inline: calc(var(--space-8) - 1px);
   }
   .badge,
   .kbd,
@@ -716,8 +880,18 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   .disclosure-toggle {
     color: ButtonText;
   }
-  .radio {
-    border-color: CanvasText;
+  .notice > .icon {
+    color: inherit;
+  }
+  .empty > .steps > li::before {
+    border: 1px solid CanvasText;
+  }
+  .disclosure > summary .icon,
+  .disclosure-row > summary .icon,
+  .select-wrap > .icon,
+  .menu-item > .icon,
+  .btn-ghost .icon {
+    color: inherit;
   }
 }
 
@@ -2663,4 +2837,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "6c8550bec207655f";
+export const SITE_CSS_HASH = "c5f5a898db18ecd3";

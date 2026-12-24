@@ -70,6 +70,11 @@ pub(super) async fn run(
             line(env.err, copy::LOGIN_OPEN_FAILED);
             exit::FAILED
         }
+        // 브라우저 쪽 [취소]는 Ctrl+C와 같은 결과다(끝 상태가 SignedOut·SignedIn·Expired라 finish 표로는 못 가른다)
+        Some(LoginWait::Cancelled) => {
+            line(env.err, copy::LOGIN_CANCELLED);
+            exit::INTERRUPTED
+        }
         Some(LoginWait::Done(done)) => finish(env, &done),
     }
 }

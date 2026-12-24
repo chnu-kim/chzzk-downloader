@@ -15,6 +15,7 @@
   import MenuSection from './sections/MenuSection.svelte';
   import NoticeSection from './sections/NoticeSection.svelte';
   import RadioSection from './sections/RadioSection.svelte';
+  import ReportBlockSection from './sections/ReportBlockSection.svelte';
   import SelectSection from './sections/SelectSection.svelte';
   import SurfaceSection from './sections/SurfaceSection.svelte';
   import SwitchesSection from './sections/SwitchesSection.svelte';
@@ -30,6 +31,7 @@
   <SwitchesSection />
   <RadioSection />
   <DisclosureSection />
+  <ReportBlockSection />
   <NoticeSection />
   <DialogSection />
   <MenuSection />

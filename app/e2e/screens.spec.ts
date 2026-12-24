@@ -35,6 +35,9 @@ async function expectReachable(l: Locator, label: string, mustFit: boolean, full
     return;
   }
   await l.evaluate((el) => el.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+  // 화면보다 큰 글(full=false)이 이미 위로 걸쳐 있으면 'nearest'는 움직이지 않는다(로그인 첫 화면은 포커스가 주 단추라
+  // 시작 때 아래로 스크롤돼 있다, DC-07 ③). 글 머리가 보이게 한 번 더 올려 읽기 시작점에 닿는지 본다
+  if (!full && !(await inViewport(l, false))) await l.evaluate((el) => el.scrollIntoView({ block: 'start', inline: 'nearest' }));
   expect(await inViewport(l, full), `${label}: 스크롤로 닿는다`).toBe(true);
 }
 
@@ -90,7 +93,8 @@ async function checkAlignment(page: Page, label: string, expected: string[]) {
       const px = parseFloat(getComputedStyle(el)[prop]);
       if (Math.abs(px - want) > 0.5) out.push(`${name} ${px} (기대 ${want})`);
     };
-    margin('배너 아래 간격', '.banner-slot', 'marginBottom', 8);
+    // 배너 ↔ 첫 내용 = 절 사이 간격(UI 개편 DC-64 ② DF-55, AppBanners .banner-slot --space-24)
+    margin('배너 아래 간격', '.banner-slot', 'marginBottom', 24);
     margin('입력줄 카드 간격', '.card-slot', 'marginTop', 24);
     return { misses: out, checked };
   });
@@ -170,7 +174,7 @@ async function inspect(app: App, env: Env, screen: Screen) {
       ['notice.short', page.getByText(t('notice.short')), false],
       ['auth.consent', page.getByText(t('auth.consent')), false],
       ['[로그인]', open(page, t('auth.login')), true],
-      ['auth.privacy', open(page, t('auth.privacy')), true],
+      ['auth.privacy', page.getByRole('link', { name: t('auth.privacy'), exact: true }), true],
     ];
     for (const [name, l, full] of targets) await expectReachable(l, `로그인 ${name}`, mustFit, full);
   }

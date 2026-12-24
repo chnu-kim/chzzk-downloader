@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppError, WatchOpenDto } from '../../bindings';
 import { vodResolved } from '../../../test/fixtures';
-import { errorCopy } from '../../copy/errors';
+import { actionLabel, errorCopy, errorTone } from '../../copy/errors';
 import { t } from '../../copy/ko';
 import { announcer } from '../../stores/announce.svelte';
 import { ui } from '../../stores/ui.svelte';
@@ -139,16 +139,27 @@ describe('WatchPanel', () => {
   });
 
   it.each(['notLoggedIn', 'notOwnContent', 'ownershipUnknown'] as const)(
-    '게이트 오류(%s)는 받기와 같은 오류 문구를 보이고 재시도·치지직 버튼과 video가 없다',
+    '게이트 오류(%s)는 받기와 같은 오류 문구와 그 동작(닫기 뺌, DC-35 35-R1)을 보이고 치지직 버튼과 video가 없다',
     async (code) => {
       vi.mocked(api.watchOpen).mockRejectedValue(appError(code));
       const user = userEvent.setup();
       render(WatchPanel, { view });
       await expand(user);
-      const alert = await screen.findByRole('alert');
-      expect(alert).toHaveTextContent(errorCopy(appError(code), { place: 'resolve' }).title);
+      const copy = errorCopy(appError(code), { place: 'resolve' });
+      // 톤은 errorTone: 로그인 필요는 danger(alert), 소유권 막힘 둘은 warning(status)이다(DC-16 톤 표, 리뷰 M3 D6)
+      const role = errorTone(code) === 'danger' ? 'alert' : 'status';
+      expect(role).toBe(code === 'notLoggedIn' ? 'alert' : 'status');
+      const alert = await waitFor(() => {
+        const el = screen.getAllByRole(role).find((e) => e.textContent?.includes(copy.title));
+        expect(el).toBeDefined();
+        return el as HTMLElement;
+      });
+      expect(alert).toHaveTextContent(copy.title);
       expect(alert).not.toHaveTextContent(t('watch.error.body'));
-      expect(screen.queryByRole('button', { name: t('action.retry') })).toBeNull();
+      const notice = alert.closest('.notice') as HTMLElement;
+      const labels = [...notice.querySelectorAll('.notice-actions > button')].map((b) => b.textContent?.trim());
+      expect(labels).toEqual(copy.actions.filter((a) => a !== 'close').map((a) => actionLabel(a)));
+      expect(labels.length + notice.querySelectorAll('.notice-help a, .notice-help [role="link"]').length).toBeGreaterThanOrEqual(1);
       expect(screen.queryByRole('button', { name: t('watch.openInChzzk.label') })).toBeNull();
       expect(videoEl()).toBeNull();
       expect(api.watchClose).not.toHaveBeenCalled();

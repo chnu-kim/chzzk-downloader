@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clipGraphemes } from '../format/display';
 import type { JobDto, JobEvent } from '../bindings';
 import { err, job, liveProg, prog, signedInAs } from '../../test/jobFixtures';
 import { errorCopy } from '../copy/errors';
 import { t } from '../copy/ko';
-import { formatFileSize } from '../format/bytes';
-import { jobSpeech } from '../jobs';
+import { formatFileSize, formatProgressSize } from '../format/bytes';
+import { jobSpeech, statusParts } from '../jobs';
 import { RECOVERY_NOTICE_MS, RECOVERY_SILENT_MS } from '../timing';
 
 class FakeChannel {
@@ -18,6 +19,7 @@ vi.mock('../api', () => ({
   removeJob: vi.fn(),
   pauseJob: vi.fn(),
   stopJob: vi.fn(),
+  startScheduledNow: vi.fn(),
   openOutput: vi.fn(),
   revealOutput: vi.fn(),
   clearFinished: vi.fn(),
@@ -166,49 +168,78 @@ describe('JobsStore 구독', () => {
     expect([...s.state.jobs.keys()]).toEqual([5, 6]);
   });
 
-  it('완료 토스트는 완료로 바뀌는 status 이벤트에서만(스냅샷·added의 완료 항목은 알리지 않는다)', async () => {
+  it('T63.2(DC-63 ①): 완료로 바뀌는 status 이벤트는 토스트도 낭독도 하지 않는다(갈래는 셸이 묶음 창 끝에 정해 completion-batch로 보낸다)', async () => {
+    const say = vi.spyOn(announcer, 'say');
+    ui.view = 'settings';
+    ui.windowFocused = true;
     const s = new JobsStore();
     const b = begin(s);
     b.snapshot([job(1, { status: 'completed' }), job(2, { status: 'running' })]);
     await b.started;
+    say.mockClear();
     b.send({ type: 'added', job: job(3, { status: 'completed' }) });
+    b.send({ type: 'status', job: job(2, { status: 'completed', title: '금요 방송' }) });
     expect(toasts.items).toHaveLength(0);
-    b.send({ type: 'status', job: job(2, { status: 'completed', title: '금요 방송' }) });
-    expect(toasts.items.map((i) => i.message)).toEqual([t('toast.completed', { title: '금요 방송' })]);
-    b.send({ type: 'status', job: job(2, { status: 'completed', title: '금요 방송' }) });
-    expect(toasts.items).toHaveLength(1);
+    expect(say).not.toHaveBeenCalled();
+    say.mockRestore();
   });
 
-  describe('완료 토스트 조건(J12): 홈 밖이고 창이 활성일 때만', () => {
-    async function finishOne() {
-      const s = new JobsStore();
-      const b = begin(s);
-      b.snapshot([job(2, { status: 'running' })]);
-      await b.started;
-      b.send({ type: 'status', job: job(2, { status: 'completed', title: '금요 방송' }) });
-    }
+  describe('완료 알림(completion-batch, DC-63 ①④): 셸이 포커스를 보고 보낸 묶음을 지금 화면으로 나눈다', () => {
+    const one = (title: string) => ({ count: 1, title });
 
-    it('설정 화면 + 창 활성 → 토스트', async () => {
+    it('T63.1: 설정 화면 → 토스트 하나(제목)', () => {
       ui.view = 'settings';
-      ui.windowFocused = true;
-      await finishOne();
+      new JobsStore().notifyCompleted(one('금요 방송'));
       expect(toasts.items.map((i) => i.message)).toEqual([t('toast.completed', { title: '금요 방송' })]);
     });
 
-    it('홈 → 토스트 없이 행 상태만(라이브 영역이 한 줄 읽는다)', async () => {
+    it('T63.1: 묶음 둘 이상 → 토스트 하나(toast.completedMany, C-63-1)', () => {
+      ui.view = 'settings';
+      new JobsStore().notifyCompleted({ count: 3, title: '첫 영상' });
+      expect(toasts.items.map((i) => i.message)).toEqual([t('toast.completedMany', { n: 3 })]);
+    });
+
+    it('M9 리뷰 D6: 긴 제목은 40자소로 잘라 본문이 60자소를 넘지 않는다(DC-62, toast.removed와 같은 방식)', () => {
+      ui.view = 'settings';
+      const long = '가'.repeat(70);
+      new JobsStore().notifyCompleted(one(long));
+      const msg = toasts.items[0]?.message ?? '';
+      expect(msg).toBe(t('toast.completed', { title: clipGraphemes(long, 40) }));
+      expect(msg).not.toContain('가'.repeat(41));
+      expect([...new Intl.Segmenter('ko', { granularity: 'grapheme' }).segment(msg)].length).toBeLessThanOrEqual(60);
+    });
+
+    it('T63.1: 홈 → 토스트 없이 라이브 영역이 한 줄 읽는다(하나면 a11y.jobStatus, 여럿이면 묶음 글)', () => {
       ui.view = 'home';
-      ui.windowFocused = true;
       const say = vi.spyOn(announcer, 'say');
-      await finishOne();
+      const s = new JobsStore();
+      s.notifyCompleted(one('금요 방송'));
+      s.notifyCompleted({ count: 2, title: '금요 방송' });
       expect(toasts.items).toHaveLength(0);
-      expect(say).toHaveBeenCalledWith(t('a11y.jobStatus', { title: '금요 방송', status: t('job.status.completed') }));
+      expect(say.mock.calls.map((c) => c[0])).toEqual([
+        t('a11y.jobStatus', { title: '금요 방송', status: t('job.status.completed') }),
+        t('toast.completedMany', { n: 2 }),
+      ]);
       say.mockRestore();
     });
 
-    it('창 비활성 → 토스트 없음(OS 알림은 Rust가 보낸다)', async () => {
+    // AC-F4-04(DC-F4.3): OS 알림 두 스위치는 앱 안 완료 토스트에 닿지 않는다
+    it('알림 두 설정 끔 + 홈 밖 → 완료 토스트 1', async () => {
+      const { settings } = await import('./settings.svelte');
+      const before = settings.dto;
+      settings.dto = { ...(before ?? {}), notifyCompleted: false, notifyProblems: false } as never;
       ui.view = 'settings';
-      ui.windowFocused = false;
-      await finishOne();
+      try {
+        new JobsStore().notifyCompleted(one('금요 방송'));
+        expect(toasts.items.map((i) => i.message)).toEqual([t('toast.completed', { title: '금요 방송' })]);
+      } finally {
+        settings.dto = before;
+      }
+    });
+
+    it('count 0은 무시한다', () => {
+      ui.view = 'settings';
+      new JobsStore().notifyCompleted({ count: 0, title: '' });
       expect(toasts.items).toHaveLength(0);
     });
   });
@@ -268,6 +299,13 @@ describe('JobsStore 동작', () => {
     expect(toasts.items.map((t) => t.message)).toEqual([
       errorCopy(err('duplicateOutput', { payload: { type: 'duplicateOutput', jobId: 9 } }), { place: 'other' }).title,
     ]);
+  });
+
+  it('로그인 화면 안내 수(interruptedCount)는 B1처럼 끊긴 녹화를 세지 않는다(M20 리뷰 D3)', async () => {
+    const live = (id: number) => job(id, { status: 'interrupted', kind: 'live', playbackKind: 'live', partialBytes: id === 2 ? 1000 : null });
+    const { s } = await loaded([job(1, { status: 'interrupted' }), live(2), live(3)]);
+    expect(s.interruptedCount).toBe(1);
+    expect(s.interruptedCount).toBe(s.resumableCount);
   });
 
   it('다른 채널 작업은 B1이 세지 않고 모두 이어받기도 건너뛴다', async () => {
@@ -345,6 +383,29 @@ describe('JobsStore 동작', () => {
     expect(api.removeJob).toHaveBeenLastCalledWith(2);
   });
 
+  it('받는 중 VOD의 D2 본문 크기는 연 순간 목록 행의 받은 양 글자와 같다(DC-68 (1), 검증 v1 copy-3: 행 2.3GB ↔ 본문 2.30GB)', async () => {
+    const p = prog({ bytes: 2_300_000_000, totalBytes: 4_000_000_000 });
+    const { s, send } = await loaded([job(1, { title: '받는 중인 영상', status: 'running', progress: p })]);
+    await s.act(1, 'cancel');
+    expect(s.confirm).toMatchObject({ id: 1, running: true });
+    // 행 상태 줄 첫 조각 "2.3GB / 4.0GB · …"의 받은 양과 같은 글자, 유효숫자 3자리(2.30GB)가 아니다
+    const row = statusParts(job(1, { status: 'running' }), p, { base: 1000 })[0];
+    expect(row).toContain(` ${s.confirmSize} / `);
+    expect(s.confirmSize).toBe(formatProgressSize(2_300_000_000, 4_000_000_000, 1000).received);
+    expect(s.confirmSize).not.toBe(formatFileSize(2_300_000_000, 1000));
+    // 본문은 스냅숏: 연 뒤 행 값이 바뀌어도 그대로다
+    const opened = s.confirmSize;
+    send({ type: 'progress', id: 1, progress: prog({ bytes: 3_100_000_000, totalBytes: 4_000_000_000 }) });
+    expect(s.confirmSize).toBe(opened);
+  });
+
+  it('받는 중 생방송 녹화의 D2 본문 크기는 행과 같은 formatFileSize다(DC-68 (1))', async () => {
+    const { s } = await loaded([job(1, { title: '오늘 방송', kind: 'live', playbackKind: 'live', status: 'running', progress: liveProg() })]);
+    await s.act(1, 'cancel');
+    expect(s.confirm).toMatchObject({ id: 1, live: true });
+    expect(s.confirmSize).toBe(formatFileSize(3_650_722_201, 1000));
+  });
+
   it('녹화 마치기: 받은 것이 있으면 D8을 열고 확인 뒤에만 stop_job을 부른다', async () => {
     const { s } = await loaded([
       job(1, { title: '오늘 방송', kind: 'live', playbackKind: 'live', status: 'running', progress: liveProg() }),
@@ -382,6 +443,43 @@ describe('JobsStore 동작', () => {
     send({ type: 'removed', id: 1 });
     expect(s.stopConfirm).toBeNull();
     expect(api.stopJob).not.toHaveBeenCalled();
+  });
+
+  it('D2는 그 작업이 완료·사라짐으로 더는 확인할 길이 아니게 되면 닫힌다(검증 v5 ux-1, D8과 같은 방식)', async () => {
+    const running = (over: Partial<JobDto> = {}) =>
+      job(1, { title: '받는 중인 영상', status: 'running', partialBytes: 5, progress: prog({ bytes: 5 }), ...over });
+    const { s, send } = await loaded([running(), job(2, { status: 'running' })]);
+    await s.act(1, 'cancel');
+    expect(s.confirm).toMatchObject({ id: 1 });
+    // 다른 작업의 변화와 같은 작업의 받은 부분이 남은 일시정지는 닫지 않는다(여전히 D2 길)
+    send({ type: 'status', job: job(2, { status: 'completed' }) });
+    send({ type: 'status', job: running({ status: 'paused' }) });
+    expect(s.confirm).toMatchObject({ id: 1 });
+    // 받기가 끝나 완료되면 닫는다
+    send({ type: 'status', job: running({ status: 'completed', partialBytes: null, progress: null }) });
+    expect(s.confirm).toBeNull();
+    // 사라져도 닫는다
+    send({ type: 'status', job: running() });
+    await s.act(1, 'cancel');
+    expect(s.confirm).not.toBeNull();
+    send({ type: 'removed', id: 1 });
+    expect(s.confirm).toBeNull();
+    expect(api.removeJob).not.toHaveBeenCalled();
+  });
+
+  it('D2 확인을 누른 순간 이미 완료된 작업은 D2 길이 아니라 그 길(숨기고 되돌리기 토스트)을 따른다(검증 v5 ux-1)', async () => {
+    const { s } = await loaded([job(1, { title: '끝난 영상', status: 'completed' })]);
+    // 이벤트로 닫히기 전에 누른 경우(열린 D2 상태를 직접 둔다)
+    s.confirm = { id: 1, title: '끝난 영상', bytes: 5, running: true, live: false, size: '5B' };
+    await s.confirmRemove();
+    expect(s.confirm).toBeNull();
+    expect(api.removeJob).not.toHaveBeenCalled();
+    expect(s.order).toEqual([]);
+    expect(toasts.items.map((i) => i.message)).toEqual([t('toast.removed', { title: '끝난 영상' })]);
+    // 사라진 작업이면 아무것도 하지 않는다
+    s.confirm = { id: 9, title: '없는 영상', bytes: 5, running: false, live: false, size: '5B' };
+    await s.confirmRemove();
+    expect(api.removeJob).not.toHaveBeenCalled();
   });
 
   it('녹화 마치기: 받은 것이 없으면 묻지 않고 바로 마친다', async () => {
@@ -477,7 +575,16 @@ describe('지연 삭제(patterns.md §4): 되돌리기 토스트가 사는 동�
     await s.act(1, 'remove');
     expect(ids(s)).toEqual([2]);
     expect(api.removeJob).not.toHaveBeenCalled();
-    expect(toasts.items.map((i) => [i.message, i.action?.label])).toEqual([[t('toast.removed'), t('action.undo')]]);
+    expect(toasts.items.map((i) => [i.message, i.action?.label])).toEqual([[t('toast.removed', { title: '영상 1' }), t('action.undo')]]);
+  });
+
+  it('T62.2: 항목 하나 지우기 토스트는 맨 앞 대상 자리에 그 제목, 40자소 넘는 제목은 자른다', async () => {
+    const long = '가'.repeat(45);
+    const { s } = await loaded([job(1, { status: 'completed', title: long })]);
+    await s.act(1, 'remove');
+    const msg = toasts.items[0].message;
+    expect(msg.startsWith(`‘${'가'.repeat(39)}…’`)).toBe(true);
+    expect(msg).toBe(t('toast.removed', { title: `${'가'.repeat(39)}…` }));
   });
 
   it('[되돌리기]: 항목이 돌아오고 remove_job은 부르지 않는다', async () => {
@@ -496,30 +603,36 @@ describe('지연 삭제(patterns.md §4): 되돌리기 토스트가 사는 동�
     expect(api.removeJob).toHaveBeenCalledExactlyOnceWith(1);
   });
 
-  it('타이머(TOAST_MS)가 지나면 확정한다', async () => {
+  it('되돌리기 토스트는 입력 방식과 상관없이 닫을 때까지 남는다: 시간이 지나도 확정하지 않는다(DC-61)', async () => {
     vi.useFakeTimers();
     const { s } = await loaded([job(1, { status: 'completed' })]);
     await s.act(1, 'remove');
+    expect(toasts.current).toMatchObject({ sticky: true, undo: true });
+    vi.advanceTimersByTime(TOAST_MS * 10);
     expect(api.removeJob).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(5999);
-    expect(api.removeJob).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(1);
+    toasts.dismiss(toasts.current!.id);
     expect(api.removeJob).toHaveBeenCalledExactlyOnceWith(1);
   });
 
-  it('둘째 지우기 토스트가 와도 첫 삭제가 먼저 확정되지 않는다(동작 토스트는 대체되지 않는다)', async () => {
+  it('T61.5: 되돌리기가 보이는 동안 또 지우면 한 장으로 합치고(개수 글), [되돌리기]는 두 행을 모두 되돌린다. 확정 0', async () => {
     const { s } = await loaded([job(1, { status: 'completed' }), job(2, { status: 'completed' })]);
     await s.act(1, 'remove');
     await s.act(2, 'remove');
-    expect(toasts.items).toHaveLength(2);
+    expect(toasts.items).toHaveLength(1);
+    expect(toasts.items[0].message).toBe(t('toast.removedMany', { n: 2 }));
     expect(api.removeJob).not.toHaveBeenCalled();
     expect(ids(s)).toEqual([]);
-    // 첫 토스트를 되돌리면 첫 항목만 돌아오고, 둘째는 줄에서 차례가 오면 확정된다
     toasts.runAction(toasts.items[0].id);
-    expect(ids(s)).toEqual([1]);
+    expect([...ids(s)].sort()).toEqual([1, 2]);
     expect(api.removeJob).not.toHaveBeenCalled();
+  });
+
+  it('합친 토스트를 닫으면 합친 항목마다 remove_job', async () => {
+    const { s } = await loaded([job(1, { status: 'completed' }), job(2, { status: 'completed' })]);
+    await s.act(1, 'remove');
+    await s.act(2, 'remove');
     toasts.dismiss(toasts.items[0].id);
-    expect(api.removeJob).toHaveBeenCalledExactlyOnceWith(2);
+    expect(vi.mocked(api.removeJob).mock.calls.map((c) => c[0])).toEqual([1, 2]);
   });
 
   it('실패 항목도 .part가 없으면 지연 삭제, 있으면 D2', async () => {
@@ -695,7 +808,7 @@ describe('연결 대기·회복 추적(patterns.md §3.2·§1.2)', () => {
   });
 });
 
-describe('25% 낭독(patterns.md P-9)', () => {
+describe('25% 문턱 낭독(patterns.md P-9, UI 개편 DC-57: 읽는 숫자는 화면 값)', () => {
   const TOTAL = 4_294_967_296;
   const at = (pct: number, over: Partial<ReturnType<typeof prog>> = {}) => prog({ bytes: Math.round((TOTAL * pct) / 100), ...over });
   const tick = (title: string, pct: number) => jobSpeech(title, t('job.phase.downloading'), pct);
@@ -725,12 +838,26 @@ describe('25% 낭독(patterns.md P-9)', () => {
     spy.mockRestore();
   });
 
+  it('T57.1: 문턱을 넘는 순간 읽는 숫자는 내린 단위가 아니라 화면 .job-pct 정수다', async () => {
+    const spy = vi.spyOn(announcer, 'say').mockImplementation(() => {});
+    const { s, send } = await running();
+    const shown: number[] = [];
+    for (const p of [38, 63, 97]) {
+      send({ type: 'progress', id: 1, progress: at(p) });
+      shown.push(s.state.percent.get(1)!);
+    }
+    // 화면 값(바닥 = 지금까지 보인 가장 큰 퍼센트, 행 .job-pct와 같은 수)과 같은 숫자다. 25·50·75로 내린 숫자는 어디에도 없다
+    expect(shown.every((v) => v % 25 !== 0)).toBe(true);
+    expect(calls(spy)).toEqual(shown.map((v) => tick('영상', v)));
+    spy.mockRestore();
+  });
+
   it('P-4: 값이 줄었다 다시 올라도 같은 단위를 다시 읽지 않는다', async () => {
     const spy = vi.spyOn(announcer, 'say').mockImplementation(() => {});
     const { send } = await running();
     for (const p of [52, 48, 51]) send({ type: 'progress', id: 1, progress: at(p) });
-    // 52에서 50 하나만 읽는다(25는 건너뛰었으므로 가장 큰 단위 하나)
-    expect(calls(spy)).toEqual([tick('영상', 50)]);
+    // 52에서 한 번만 읽는다(25 문턱은 건너뛰었으므로 가장 큰 문턱 하나). 숫자는 그 순간 화면 값 52
+    expect(calls(spy)).toEqual([tick('영상', 52)]);
     spy.mockRestore();
   });
 
@@ -771,27 +898,7 @@ describe('25% 낭독(patterns.md P-9)', () => {
     spy.mockRestore();
   });
 
-  it('포커스가 행 자체에 있으면 틱은 읽지 않는다(행 이름이 같은 문장으로 바뀐다)', async () => {
-    const spy = vi.spyOn(announcer, 'say').mockImplementation(() => {});
-    const row = document.createElement('div');
-    row.setAttribute('data-job-id', '1');
-    row.tabIndex = 0;
-    document.body.append(row);
-    row.focus();
-    const { send } = await running();
-    send({ type: 'progress', id: 1, progress: at(25) });
-    expect(spy).not.toHaveBeenCalled();
-    // 기준은 올라가 있으므로 포커스를 떠난 뒤에도 같은 단위를 다시 읽지 않는다
-    row.blur();
-    send({ type: 'progress', id: 1, progress: at(30) });
-    expect(spy).not.toHaveBeenCalled();
-    send({ type: 'progress', id: 1, progress: at(50) });
-    expect(calls(spy)).toEqual([tick('영상', 50)]);
-    row.remove();
-    spy.mockRestore();
-  });
-
-  it('포커스가 행 안의 버튼에 있으면 틱을 읽는다(바뀌는 것은 조상 행의 이름뿐이라 보조 기술이 알리지 않는다)', async () => {
+  it('포커스가 행 자체에 있어도 틱을 읽는다(행 이름에 퍼센트가 없어 이름이 바뀌지 않는다, DC-57)', async () => {
     const spy = vi.spyOn(announcer, 'say').mockImplementation(() => {});
     const row = document.createElement('article');
     row.setAttribute('data-job-id', '1');
@@ -799,19 +906,13 @@ describe('25% 낭독(patterns.md P-9)', () => {
     const btn = document.createElement('button');
     row.append(btn);
     document.body.append(row);
-    btn.focus();
+    row.focus();
     const { send } = await running();
     send({ type: 'progress', id: 1, progress: at(25) });
     expect(calls(spy)).toEqual([tick('영상', 25)]);
-    // 행 자체로 옮기면 그다음 단위는 행 이름이 대신 알린다
-    spy.mockClear();
-    row.focus();
-    send({ type: 'progress', id: 1, progress: at(50) });
-    expect(spy).not.toHaveBeenCalled();
-    // 다시 버튼으로 와도 행 이름으로 이미 알린 50은 다시 읽지 않는다
     btn.focus();
-    send({ type: 'progress', id: 1, progress: at(55) });
-    expect(spy).not.toHaveBeenCalled();
+    send({ type: 'progress', id: 1, progress: at(51) });
+    expect(calls(spy)).toEqual([tick('영상', 25), tick('영상', 51)]);
     row.remove();
     spy.mockRestore();
   });
@@ -856,7 +957,7 @@ describe('키보드로 지운 되돌리기 토스트는 닫을 때까지 둔다(
     return s;
   }
 
-  it('키보드면 sticky·undo: TOAST_MS가 지나도 확정되지 않고 dismiss로만 확정한다', async () => {
+  it('키보드여도 같다: sticky·undo, TOAST_MS가 지나도 확정되지 않고 dismiss로만 확정한다', async () => {
     vi.useFakeTimers();
     const s = await loaded([job(1, { status: 'completed' })]);
     setInputModality('keyboard');
@@ -888,17 +989,17 @@ describe('키보드로 지운 되돌리기 토스트는 닫을 때까지 둔다(
     expect(settled).toBe(true);
   });
 
-  it('포인터면 undo만이고 TOAST_MS 뒤에 확정한다', async () => {
+  it('포인터여도 닫을 때까지 남는다(DC-61: 입력 방식과 상관없이)', async () => {
     vi.useFakeTimers();
     const s = await loaded([job(1, { status: 'completed' })]);
+    setInputModality('pointer');
     await s.act(1, 'remove');
-    expect(toasts.current?.undo).toBe(true);
-    expect(toasts.current?.sticky).toBeUndefined();
-    vi.advanceTimersByTime(TOAST_MS);
-    expect(api.removeJob).toHaveBeenCalledExactlyOnceWith(1);
+    expect(toasts.current).toMatchObject({ sticky: true, undo: true });
+    vi.advanceTimersByTime(TOAST_MS * 3);
+    expect(api.removeJob).not.toHaveBeenCalled();
   });
 
-  it('키보드로 연달아 지워도 첫 삭제가 먼저 확정되지 않고, undoLatest는 나중 것부터 되돌린다', async () => {
+  it('연달아 지우면 합친 토스트 하나이고, Mod+Z(undoLatest) 한 번이 합친 지우기를 통째로 되돌린다(T08.9·DC-61)', async () => {
     vi.useFakeTimers();
     const s = await loaded([job(1, { status: 'completed' }), job(2, { status: 'completed' })]);
     setInputModality('keyboard');
@@ -907,36 +1008,101 @@ describe('키보드로 지운 되돌리기 토스트는 닫을 때까지 둔다(
     vi.advanceTimersByTime(TOAST_MS * 3);
     expect(api.removeJob).not.toHaveBeenCalled();
     expect(toasts.undoLatest()).toBe(true);
+    expect(s.hidden.has(1)).toBe(false);
     expect(s.hidden.has(2)).toBe(false);
-    expect(s.hidden.has(1)).toBe(true);
-    expect(toasts.current?.message).toBe(t('toast.removed'));
+    expect(toasts.items).toHaveLength(0);
     expect(api.removeJob).not.toHaveBeenCalled();
   });
 
-  it('완료 전이(홈 아님)는 토스트 하나만 읽는다. 홈이면 토스트 없이 a11y.jobStatus 한 번', async () => {
+  it('완료 알림(홈 아님)은 토스트 하나만 읽는다(토스트 store가 상주 영역으로 읽고 jobs는 따로 읽지 않는다)', () => {
     const say = vi.spyOn(announcer, 'say');
-    const done = job(1, { title: '영상', status: 'completed', finalBytes: 10 });
     ui.view = 'settings';
-    // 이벤트는 begin이 만든 Channel로 들어온다: 다시 구독해 send를 얻는다
-    const s2 = new JobsStore();
-    const h = begin(s2);
-    h.snapshot([job(1, { title: '영상', status: 'running', progress: prog() })]);
-    await h.started;
-    say.mockClear();
-    h.send({ type: 'status', job: done });
+    new JobsStore().notifyCompleted({ count: 1, title: '영상' });
     expect(toasts.current?.message).toBe(t('toast.completed', { title: '영상' }));
     expect(say.mock.calls.map((c) => c[0])).toEqual([t('toast.completed', { title: '영상' })]);
-
-    toasts.clear();
-    say.mockClear();
-    ui.view = 'home';
-    const s3 = new JobsStore();
-    const h3 = begin(s3);
-    h3.snapshot([job(1, { title: '영상', status: 'running', progress: prog() })]);
-    await h3.started;
-    h3.send({ type: 'status', job: done });
-    expect(toasts.items).toHaveLength(0);
-    expect(say.mock.calls.map((c) => c[0])).toEqual([t('a11y.jobStatus', { title: '영상', status: t('job.status.completed') })]);
     say.mockRestore();
+  });
+});
+
+// f7 F7-M3 예약 시작 낭독(DC-F7.12, AC-F7-13)·[지금 다운로드](DC-F7.4, AC-F7-05)
+describe('예약 받기', () => {
+  const AT = 1_797_000_000;
+  const sched = (id: number, over: Partial<JobDto> = {}) => job(id, { title: `예약 ${id}`, status: 'queued', scheduledAt: AT, ...over });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  async function store(jobs: JobDto[]) {
+    const s = new JobsStore();
+    const b = begin(s);
+    b.snapshot(jobs);
+    await b.started;
+    return { s, send: b.send };
+  }
+
+  it('같은 틱에 풀려 시작한 여러 예약은 한 번만 읽고(앞머리), 다음 틱의 예약은 다시 읽는다', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(AT * 1000 + 200);
+    const prefix = vi.spyOn(announcer, 'prefix').mockImplementation(() => {});
+    const { send } = await store([sched(1), sched(2), sched(3, { scheduledAt: AT + 900 })]);
+    send({ type: 'status', job: sched(1, { scheduledAt: null }) });
+    send({ type: 'status', job: sched(2, { scheduledAt: null }) });
+    send({ type: 'status', job: sched(1, { status: 'running', scheduledAt: null }) });
+    send({ type: 'status', job: sched(2, { status: 'running', scheduledAt: null }) });
+    expect(prefix.mock.calls).toEqual([[t('a11y.schedule.started')]]);
+    vi.setSystemTime((AT + 900) * 1000 + 100);
+    send({ type: 'status', job: sched(3, { status: 'running', scheduledAt: null }) });
+    expect(prefix).toHaveBeenCalledTimes(2);
+  });
+
+  it('F7-M3 리뷰 D2: 풀렸지만 슬롯이 없어 대기로 남으면 읽지 않고, 나중에 받기를 시작할 때 한 번 읽는다', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(AT * 1000 + 200);
+    const prefix = vi.spyOn(announcer, 'prefix').mockImplementation(() => {});
+    const { send } = await store([sched(1), sched(2)]);
+    send({ type: 'status', job: sched(1, { scheduledAt: null }) });
+    expect(prefix).not.toHaveBeenCalled();
+    // 다른 작업이 끝나 슬롯이 나면 셸이 pump해 running으로 보낸다
+    vi.setSystemTime(AT * 1000 + 30_000);
+    send({ type: 'status', job: sched(1, { status: 'running', scheduledAt: null }) });
+    expect(prefix.mock.calls).toEqual([[t('a11y.schedule.started')]]);
+    // 대기 중 취소·일시정지된 것은 뒤에 다시 받아도 예약 시작이 아니다
+    send({ type: 'status', job: sched(2, { scheduledAt: null }) });
+    send({ type: 'status', job: sched(2, { status: 'paused', scheduledAt: null }) });
+    vi.setSystemTime(AT * 1000 + 60_000);
+    send({ type: 'status', job: sched(2, { status: 'queued', scheduledAt: null }) });
+    send({ type: 'status', job: sched(2, { status: 'running', scheduledAt: null }) });
+    expect(prefix).toHaveBeenCalledTimes(1);
+  });
+
+  it('놓친 예약(paused + 예약 유지)·사용자 일시정지·취소는 시작 낭독이 아니다', async () => {
+    const prefix = vi.spyOn(announcer, 'prefix').mockImplementation(() => {});
+    const { send } = await store([sched(1), sched(2), sched(3)]);
+    send({ type: 'status', job: sched(1, { status: 'paused' }) });
+    send({ type: 'status', job: sched(2, { status: 'paused', scheduledAt: null }) });
+    send({ type: 'removed', id: 3 });
+    expect(prefix).not.toHaveBeenCalled();
+  });
+
+  it('창이 보이지 않으면 읽지 않는다(OS 알림도 새로 만들지 않는다)', async () => {
+    const prefix = vi.spyOn(announcer, 'prefix').mockImplementation(() => {});
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const { send } = await store([sched(1)]);
+    send({ type: 'status', job: sched(1, { scheduledAt: null }) });
+    send({ type: 'status', job: sched(1, { status: 'running', scheduledAt: null }) });
+    expect(prefix).not.toHaveBeenCalled();
+  });
+
+  it('AC-F7-13 OS 알림 종류는 늘지 않는다: notify.* 문구는 그대로 넷이다(셸 notify.rs 상수와 짝)', async () => {
+    const { ko } = await import('../copy/ko');
+    expect(Object.keys(ko).filter((k) => k.startsWith('notify.'))).toEqual(['notify.completed', 'notify.failed', 'notify.stalled', 'notify.many']);
+  });
+
+  it('[지금 다운로드]는 start_scheduled_now를 한 번 부른다', async () => {
+    vi.mocked(api.startScheduledNow).mockReset().mockResolvedValue(undefined);
+    const { s } = await store([sched(1)]);
+    await s.request(1, 'startNow');
+    expect(api.startScheduledNow).toHaveBeenCalledExactlyOnceWith(1);
   });
 });

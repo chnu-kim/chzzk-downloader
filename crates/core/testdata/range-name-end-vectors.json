@@ -1,0 +1,11 @@
+{
+  "about": "구간 이름 끝 표기 벡터(UI 개편 DC-42, range-editor.md §5.3). 카드 구간 줄 끝 = 저장될 이름·파일 이름 끝 = MP4 제목 태그 끝. 이름 끝 = min(end, floor(길이)) 초 내림, 그 값 ≤ 시작이면 end 그대로, 길이 없으면 end. Rust naming::range_suffix와 app receive.ts rangeSummary가 같은 파일을 읽는다. 값은 합성이다.",
+  "rows": [
+    { "startMs": 600000, "endMs": 2400000, "durationSecs": 5400, "card": "0:10:00~0:40:00", "length": "0:30:00", "suffix": " (0.10.00~0.40.00)" },
+    { "startMs": 600000, "endMs": 5400000, "durationSecs": 5400, "card": "0:10:00~1:30:00", "length": "1:20:00", "suffix": " (0.10.00~1.30.00)" },
+    { "startMs": 600000, "endMs": 5401000, "durationSecs": 5400.4, "card": "0:10:00~1:30:00", "length": "1:20:00", "suffix": " (0.10.00~1.30.00)" },
+    { "startMs": 600000, "endMs": null, "durationSecs": null, "card": "0:10:00~", "length": null, "suffix": " (0.10.00~)" },
+    { "startMs": 5400000, "endMs": 5401000, "durationSecs": 5400.4, "card": "1:30:00~1:30:01", "length": "0:00:01", "suffix": " (1.30.00~1.30.01)" },
+    { "startMs": 600000, "endMs": 2400500, "durationSecs": null, "card": "0:10:00~0:40:00", "length": "0:30:00", "suffix": " (0.10.00~0.40.00)" }
+  ]
+}

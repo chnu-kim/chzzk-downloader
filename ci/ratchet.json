@@ -23,19 +23,19 @@
     }
   },
   "size": {
-    "dist_gz": 224707,
+    "dist_gz": 267176,
     "binary": {
-      "linux": 39119336,
-      "darwin": 27820176,
-      "windows": 24357888,
+      "linux": 40735176,
+      "darwin": 28856016,
+      "windows": 25252352,
       "windows-cli": 10313728
     },
     "bundle": {
       "linux-AppImage": 88558072,
-      "linux-deb": 11793672,
-      "darwin-dmg": 8975427,
+      "linux-deb": 12220528,
+      "darwin-dmg": 9337829,
       "windows-setup": 9218430,
-      "windows-msi": 12689408
+      "windows-msi": 13225984
     },
     "tolerance_pct": 3
   },
@@ -43,7 +43,7 @@
     "chzzk-core": 153
   },
   "design": {
-    "allow_entries": 0
+    "allow_entries": 3
   },
   "shots": {
     "max_diff_pixels": 0

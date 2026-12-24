@@ -10,7 +10,9 @@
     /** 제목에 코드로 포커스를 줄 수 있게 한다(메뉴 "…에 관하여"가 정보 절 제목으로 옮긴다) */
     focusable = false,
     headingEl = $bindable(null),
-  }: { title: string; children: Snippet; focusable?: boolean; headingEl?: HTMLHeadingElement | null } = $props();
+    /** 값 칸을 불러오는 중(DC-24 24-2): 행을 담는 면에 aria-busy. 제목 h2는 면 밖이라 busy 안에 제목이 없다 */
+    busy = false,
+  }: { title: string; children: Snippet; focusable?: boolean; headingEl?: HTMLHeadingElement | null; busy?: boolean } = $props();
 
   const uid = $props.id();
   const titleId = `${uid}-title`;
@@ -18,8 +20,8 @@
 
 <div class="settings-section">
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-  <h2 id={titleId} tabindex={focusable ? -1 : undefined} bind:this={headingEl}>{title}</h2>
-  <Surface variant="group" aria-labelledby={titleId}>
+  <h2 id={titleId} tabindex={focusable ? -1 : undefined} data-focus-container={focusable ? true : undefined} bind:this={headingEl}>{title}</h2>
+  <Surface variant="group" aria-labelledby={titleId} aria-busy={busy ? 'true' : undefined}>
     {@render children()}
   </Surface>
 </div>

@@ -19,7 +19,7 @@ export const OUTPUTS = {
   ui: 'app/src/styles/ui.css',
   worker: 'worker/src/http/site-css.generated.ts',
 };
-export const SECTIONS = ['root', 'dark-media', 'dark-theme', 'theme-scheme', 'window-inactive', 'reading', 'text-scale', 'contrast', 'coarse', 'reduce'];
+export const SECTIONS = ['root', 'dark-media', 'dark-theme', 'theme-scheme', 'window-inactive', 'reading', 'text-scale', 'contrast', 'coarse', 'text-scale-coarse', 'reduce'];
 
 const UI_SRC = 'design/ui.css';
 const SITE_SRC = 'worker/src/http/site.css';
@@ -157,8 +157,9 @@ export function loadModel(root) {
     let overrides = {};
     let rootless = false;
     let noCss = false;
+    let scales = false;
     if (node.$extensions !== undefined) {
-      const e = checkExt(node.$extensions, where, ['dark', 'overrides', 'rootless', 'noCss']);
+      const e = checkExt(node.$extensions, where, ['dark', 'overrides', 'rootless', 'noCss', 'textScale']);
       if (file === 'ref' && (e.dark !== undefined || e.overrides !== undefined)) throw new Error(`${where}: ref 토큰에는 dark·overrides를 쓸 수 없다`);
       if (e.dark !== undefined) {
         checkValue(node.$type, e.dark, `${where} dark`);
@@ -172,15 +173,18 @@ export function loadModel(root) {
         }
         overrides = e.overrides;
       }
-      for (const k of ['rootless', 'noCss']) if (e[k] !== undefined && e[k] !== true) throw new Error(`${where}: ${k}는 true만 쓴다`);
+      for (const k of ['rootless', 'noCss', 'textScale']) if (e[k] !== undefined && e[k] !== true) throw new Error(`${where}: ${k}는 true만 쓴다`);
       rootless = e.rootless === true;
       noCss = e.noCss === true;
+      scales = e.textScale === true;
+      // 글자 배율을 따르는 크기(foundations §3.2·§5, ADR-0701): size 파일의 px 치수만
+      if (scales && (file !== 'size' || node.$type !== 'dimension' || aliasOf(node.$value) !== null)) throw new Error(`${where}: textScale은 size 파일의 px 치수(별칭 아님)에만 쓴다`);
       if (rootless && overrides.reading === undefined) throw new Error(`${where}: rootless 토큰은 overrides.reading이 있어야 한다`);
       if (noCss && Object.keys(overrides).length > 0) throw new Error(`${where}: noCss 토큰에는 overrides를 쓸 수 없다`);
     }
     const name = cssName(path);
     if (byName.has(name)) throw new Error(`${where}: CSS 이름 ${name}이 ${byName.get(name).path}와 겹친다`);
-    const t = { name, path, file, type: node.$type, value: node.$value, description: node.$description, dark, overrides, rootless, noCss };
+    const t = { name, path, file, type: node.$type, value: node.$value, description: node.$description, dark, overrides, rootless, noCss, scales };
     tokens.push(t);
     byName.set(name, t);
     byPath.set(path, t);
@@ -264,8 +268,34 @@ export function loadModel(root) {
     });
   }
 
+  // Notice 아이콘 대비(DC-16 T16.5, ADR-0056): 톤 아이콘과 동작 결과 아이콘이 놓이는 [색, 면] 쌍은 두 테마 모두 3:1 이상으로 판정 목록에 있어야 한다
+  for (const theme of ['light', 'dark']) {
+    for (const [fg, bg] of NOTICE_ICON_PAIRS) {
+      const row = contrast[theme].find((p) => p.fg === `--${fg}` && p.bg === `--${bg}`);
+      if (!row || row.min < 3) throw new Error(`design/tokens/contrast.tokens.json ${theme}: Notice 아이콘 쌍 ${fg} / ${bg}(최소 3 이상)이 없다(T16.5)`);
+    }
+  }
+
   return { tokens, byName, byPath, textScale, breakpointNarrow: bp.value, contrast };
 }
+
+/**
+ * Notice 아이콘이 놓이는 [아이콘 색, 면] 쌍(ui.css `.notice > .icon`·`.status-icon`). info·success 아이콘은 `fg-muted`이고
+ * 면은 inline `surface-2`·toast `raised`·row(투명, 카드 `surface`·본문 `bg`)다. warning·danger는 자기 잉크와 면이고,
+ * 동작 결과 아이콘(재확인 실패, DC-35)은 다른 톤 Notice 안에도 놓인다
+ */
+export const NOTICE_ICON_PAIRS = [
+  ['fg-muted', 'surface-2'],
+  ['fg-muted', 'raised'],
+  ['fg-muted', 'surface'],
+  ['fg-muted', 'bg'],
+  ['warning-ink', 'warning-soft'],
+  ['danger-ink', 'danger-soft'],
+  ['warning-ink', 'danger-soft'],
+  ['danger-ink', 'warning-soft'],
+  ['warning-ink', 'surface-2'],
+  ['danger-ink', 'surface-2'],
+];
 
 // ---------- 값 → CSS ----------
 
@@ -350,6 +380,31 @@ export function textScaleValues(model, k) {
     out.push([`--text-${role}`, `${size}px`], [`--leading-${role}`, `${lead}px`]);
   }
   out.push(['--leading-read', `${Math.round(base('--leading-read') * k)}px`]);
+  // 글자를 품은 컨트롤과 그 옆 아이콘·표시(원천 textScale 표지, ADR-0701): 크기 = 가장 가까운 짝수(px 유지)
+  for (const t of model.tokens) if (t.scales) out.push([t.name, `${scaledSize(t.value.value, k)}px`]);
+  return out;
+}
+
+/** 배율 치수: 기본 × 배율에 가장 가까운 짝수 */
+export const scaledSize = (px, k) => 2 * Math.round((px * k) / 2);
+
+/**
+ * 글자 크기 × 터치(any-pointer: coarse): 둘 다 바꾸는 토큰은 큰 값을 쓴다(DC-86 86-1).
+ * coarse 블록이 text-scale 블록 뒤라 같은 특이도에서 이기므로, 배율 값이 터치 값보다 큰 것만 coarse 뒤에서 다시 적는다.
+ * 반환 [[배율 키, [[이름, 값]…]]…](빈 배율은 뺀다)
+ */
+export function textScaleCoarseValues(model) {
+  const out = [];
+  for (const [key, k] of Object.entries(model.textScale)) {
+    const decls = [];
+    for (const t of model.tokens) {
+      const c = t.overrides.coarse;
+      if (!t.scales || c === undefined || aliasOf(c) !== null) continue;
+      const s = scaledSize(t.value.value, k);
+      if (s > c.value) decls.push([t.name, `${s}px`]);
+    }
+    if (decls.length) out.push([key, decls]);
+  }
   return out;
 }
 
@@ -387,6 +442,11 @@ function sectionBlocks(model) {
     'text-scale': block('text-scale', '앱 글자 크기 설정. 배율에서 유도한다', textScaleRules),
     contrast: block('contrast', '대비 증가. 다크 블록 뒤라 다크에서도 이긴다', media('(prefers-contrast: more)', rule(':root:where(*)', need('contrast', withOverride('contrast'))))),
     coarse: block('coarse', '터치(2-in-1). any-pointer만 본다', media('(any-pointer: coarse)', rule(':root:where(*)', need('coarse', withOverride('coarse'))))),
+    'text-scale-coarse': block(
+      'text-scale-coarse',
+      '글자 크기 × 터치: 둘 중 큰 값. coarse 블록 뒤에 온다',
+      media('(any-pointer: coarse)', need('text-scale-coarse', textScaleCoarseValues(model)).flatMap(([key, decls]) => rule(`:root:where([data-text-scale="${key}"])`, decls))),
+    ),
     reduce: block('reduce', '움직임 줄이기: 이동·크기는 1ms, 눌림 피드백·불투명도는 남긴다', media('(prefers-reduced-motion: reduce)', rule(':root:where(*)', need('reduce', withOverride('reduce'))))),
   };
 }
@@ -410,11 +470,25 @@ export const WORKER_UI_DROP = [
   'drop-overlay', 'drop-label', 'editor-controls', 'editor-cluster', 'editor-now', 'editor-total',
   'toolbar', 'toolbar-end', 'toolbar-title', 'fieldrow', 'fieldrow-actions', 'fieldrow-label', 'fieldrow-value', 'fieldrow-help',
   // 사이트 개편 2회차(css-unused-components): 웹 마크업에 한 번도 나오지 않는 나머지 앱 컴포넌트
-  'icon-md', 'btn-label', 'btn-ghost', 'btn-inline', 'edge-start', 'edge-end', 'field-wrap', 'select-wrap', 'select',
-  'disclosure-inline', 'disclosure-group', 'disclosure-head', 'disclosure-toggle', 'disclosure-group-panel',
+  'icon-md', 'btn-label', 'btn-ghost', 'edge-start', 'edge-end', 'field-wrap', 'select-wrap', 'select',
+  'disclosure-inline', 'disclosure-group', 'disclosure-head', 'disclosure-toggle', 'disclosure-group-panel', 'disclosure-row',
   'notice-actions', 'notice-help', 'notice-details', 'empty-panel', 'empty-page', 'empty-inline', 'col-reading',
   'surface', 'surface-group', 'card-header', 'card-body', 'card-footer',
   'row-main', 'row-label', 'row-help', 'row-value', 'row-control', 'row-stack', 'app-name',
+  // UI 개편 M2(DC-15): 앱 링크 요소. Worker 페이지는 <a> 링크를 쓴다
+  'text-link', 'text-link-label', 'text-link-tail', 'link-row',
+  // M2 리뷰 D3·D4: 앱 단추 줄(fit-row)·링크 마지막 낱말 묶음(text-link-tail)도 앱 전용이다
+  'fit-row',
+  // M4 리뷰 D7: 폼 행·자리 표시 개편(DC-21·DC-24)의 앱 전용 클래스. Worker 페이지에는 스위치·라디오·자리 표시가 없다
+  'switch-field', 'switch-state', 'switch-state-idle', 'radio', 'choice-main',
+  'skeleton-select', 'skeleton-switch', 'skeleton-fit', 'skeleton-ghost',
+  // M2b(DC-08 ③·DC-11 ①): 앱 단추 밖 단축키 힌트, 받침을 없애는 라벨 상자. Worker 페이지의 단축키는 도움말 본문 kbd뿐이고
+  // 단추 마크업에 라벨 상자가 없다(Worker 채움 단추는 site.css가 ButtonFace로 뒤집는다, K2)
+  'kbd-hint', 'btn-label',
+  // M3(DC-16·DC-35): Notice 동작 뒤 결과 자리·상태 아이콘·복사 라벨 전환. Worker 페이지에는 동작 단추가 있는 Notice·복사 단추가 없다
+  'notice-action-status', 'status-icon', 'label-swap',
+  // F2-M4(ADR-0501): 앱 확인란(D10 "앞으로 자동으로 보내기"). Worker 페이지에는 폼이 없다
+  'checkbox',
 ];
 
 /** Worker 사이트 CSS 크기 상한(바이트, 렌더 차단 리소스). 늘리려면 이유를 커밋에 적는다 */
@@ -442,7 +516,23 @@ const hasClass = (selector, c) => new RegExp(`\\.${c}(?![a-z0-9-])`).test(select
  * @media·@supports 안도 같은 규칙이고, 비게 된 묶음은 뺀다. @keyframes와 주석은 그대로 둔다. 글자는 바꾸지 않고 잘라 내기만 한다
  */
 export function pruneCss(css, drop) {
-  const dropRule = (sel) => sel.split(',').every((x) => drop.some((c) => hasClass(x, c)));
+  // 선택자 목록은 괄호 밖 쉼표로만 나눈다(:is(a, b)·:not(a, b) 안의 쉼표는 한 선택자 안이다)
+  const splitTop = (sel) => {
+    const parts = [];
+    let depth = 0;
+    let start = 0;
+    for (let i = 0; i < sel.length; i++) {
+      if (sel[i] === '(') depth++;
+      else if (sel[i] === ')') depth--;
+      else if (sel[i] === ',' && depth === 0) {
+        parts.push(sel.slice(start, i));
+        start = i + 1;
+      }
+    }
+    parts.push(sel.slice(start));
+    return parts;
+  };
+  const dropRule = (sel) => splitTop(sel).every((x) => drop.some((c) => hasClass(x, c)));
   // [시작, 끝) 구간에서 최상위 항목을 차례로 읽는다
   function walk(text) {
     let out = '';
@@ -518,7 +608,7 @@ export function stripCssComments(css) {
 /** 배포 CSS 크기(UTF-8 바이트). 글자 수가 아니다 */
 export const cssBytes = (css) => Buffer.byteLength(css, 'utf8');
 
-const APP_SECTIONS = ['root', 'dark-media', 'dark-theme', 'theme-scheme', 'window-inactive', 'text-scale', 'contrast', 'coarse', 'reduce'];
+const APP_SECTIONS = ['root', 'dark-media', 'dark-theme', 'theme-scheme', 'window-inactive', 'text-scale', 'contrast', 'coarse', 'text-scale-coarse', 'reduce'];
 const WORKER_SECTIONS = ['root', 'dark-media', 'dark-theme', 'theme-scheme', 'window-inactive', 'reading', 'contrast', 'coarse', 'reduce'];
 
 export function generate(root) {

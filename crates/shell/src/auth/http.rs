@@ -71,11 +71,21 @@ impl HttpWorkerApi {
 
     /// POST {origin}{path}, JSON 본문, 선택 Bearer. 오류 값(URL 포함)은 버리고 종류만 남긴다.
     async fn post(&self, path: &str, body: Value, bearer: Option<&str>) -> Result<Raw, ApiError> {
+        let bytes =
+            serde_json::to_vec(&body).map_err(|_| ApiError::Transport { timed_out: false })?;
+        self.post_bytes(path, bytes, bearer).await
+    }
+
+    /// POST {origin}{path}, 이미 직렬화한 JSON 바이트 그대로(다시 직렬화하지 않는다), 선택 Bearer
+    async fn post_bytes(
+        &self,
+        path: &str,
+        bytes: Vec<u8>,
+        bearer: Option<&str>,
+    ) -> Result<Raw, ApiError> {
         let transport = |e: reqwest::Error| ApiError::Transport {
             timed_out: e.is_timeout(),
         };
-        let bytes =
-            serde_json::to_vec(&body).map_err(|_| ApiError::Transport { timed_out: false })?;
         let mut req = self
             .client
             .post(self.base.url(path))
@@ -166,6 +176,27 @@ fn expect_no_content(raw: Raw) -> Result<(), ApiError> {
 }
 
 impl WorkerApi for HttpWorkerApi {
+    fn crash_report(
+        &self,
+        access: &Secret<String>,
+        body: &str,
+    ) -> impl Future<Output = Result<(), ApiError>> + Send {
+        let bearer = access.expose().clone();
+        let bytes = body.as_bytes().to_vec();
+        async move {
+            let raw = self.post_bytes("/api/crash", bytes, Some(&bearer)).await?;
+            if raw.status == 201 {
+                return Ok(());
+            }
+            Err(parse_error_response(
+                raw.status,
+                raw.content_type.as_deref(),
+                &raw.body,
+                raw.truncated,
+            ))
+        }
+    }
+
     fn start(
         &self,
         req: &StartRequest,

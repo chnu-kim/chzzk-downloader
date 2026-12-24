@@ -22,8 +22,18 @@
     el = $bindable(null),
     hint,
     class: klass = '',
+    onclick,
     ...rest
   }: Props = $props();
+
+  // 막힘(aria-disabled)은 꺼짐과 같은 모양이고 포커스만 남는다(DC-13 ①). 누름은 여기서 막는다(Button과 같다)
+  function handleClick(e: MouseEvent & { currentTarget: EventTarget & HTMLButtonElement }) {
+    if (rest['aria-disabled'] === 'true' || rest['aria-disabled'] === true) {
+      e.preventDefault();
+      return;
+    }
+    onclick?.(e);
+  }
 </script>
 
 <button
@@ -34,6 +44,7 @@
   aria-label={label}
   title={hint ?? label}
   {disabled}
+  onclick={handleClick}
 >
   <Icon name={icon} {size} />
 </button>

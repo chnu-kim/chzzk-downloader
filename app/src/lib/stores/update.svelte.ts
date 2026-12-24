@@ -73,7 +73,11 @@ export class UpdateStore {
     const s0 = this.#seq;
     try {
       const i = await api.updateAvailable();
-      if (this.#seq === s0) this.available = i;
+      if (this.#seq === s0) {
+        this.available = i;
+        // 빈 캐시는 '다시 받을 새 버전 없음': 동작 없는 실패 배너를 남기지 않는다(UI 개편 DC-65 R65-3′)
+        if (i === null && this.failure === 'failed') this.failure = null;
+      }
     } catch {
       // 캐시를 못 읽어도 설정의 [업데이트 확인]으로 찾을 수 있다
     }
@@ -84,7 +88,12 @@ export class UpdateStore {
     this.#dismissed = this.available?.version ?? null;
   }
 
-  /** 설정의 [업데이트 확인]. checking 중이면 무시 */
+  /**
+   * 설정의 [업데이트 확인]·실패 배너의 [업데이트 확인]. checking 중이면 무시.
+   * 확인은 실패 배너를 새로 만들지 않는다(UI 개편 DC-65 R65-3′): 새 버전이 없어지면(`upToDate`·`untrusted`) '받지 못함'(failed)은 지우고,
+   * 서명 확인 실패(untrusted, 설치에서 생김)는 확인도 untrusted일 때만 남긴다. 새 버전을 찾으면 서명 확인 실패는 풀린다(새 B4로).
+   * 확인이 실패·오프라인이면 앞 실패와 새 버전을 그대로 둔다
+   */
   async checkNow(): Promise<void> {
     if (this.check === 'checking') return;
     this.check = 'checking';
@@ -96,6 +105,7 @@ export class UpdateStore {
           this.available = r.info;
           this.#dismissed = null;
           this.check = 'available';
+          if (this.failure === 'untrusted') this.failure = null;
           break;
         case 'upToDate':
         case 'untrusted':
@@ -103,6 +113,7 @@ export class UpdateStore {
           this.#seq += 1;
           this.available = null;
           this.check = r.result;
+          if (r.result === 'upToDate' || this.failure === 'failed') this.failure = null;
           break;
         default:
           this.check = r.result;

@@ -6,13 +6,14 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use chzzk_core::settings::MIN_RATE_LIMIT_BPS;
 use chzzk_core::{ClientConfig, ContentRef, PlaybackKind, RecentKind, TextScale, Theme};
-use chzzk_shell::dto::{Nullable, SettingsPatch};
+use chzzk_shell::dto::{Nullable, RateWindowDto, RateWindowPatch, SettingsPatch};
 use chzzk_shell::services::{
     AppPaths, DEFAULT_FOLDER_NAME, LEGACY_FOLDER_NAME, SettingsService, default_download_folder,
     enqueue,
 };
-use chzzk_shell::{ErrorCode, OwnershipGate};
+use chzzk_shell::{ErrorCode, ErrorPayload, OwnershipGate};
 use common::fake::Script;
 use common::harness::{Harness, request, settle, until};
 use tempfile::TempDir;
@@ -546,6 +547,126 @@ fn first_save_settings_failure_keeps_saved_off() {
     assert!(t.path().join("config/credentials.json").exists());
 }
 
+// ---------------------------------------------------------------------------
+// 설정 파일 쓰기 실패 = `settings` 코드(UI 개편 DC-87 87-1, app.md 구현 중 변경 202)
+// ---------------------------------------------------------------------------
+
+fn settings_path_of(e: &chzzk_shell::AppError) -> Option<String> {
+    match &e.payload {
+        Some(ErrorPayload::Path { path }) => Some(path.clone()),
+        _ => None,
+    }
+}
+
+/// T87.1: 설정 파일 자리에 같은 이름의 폴더가 있어 쓰지 못하면 `update_settings`는 `settings` 코드이고 경로는 설정 파일이다.
+/// 메모리 값도 그대로다(다음 읽기가 저장된 값을 돌려준다).
+#[test]
+fn settings_write_failure_is_settings_code_with_file_path() {
+    let t = TempDir::new().unwrap();
+    let svc = open(t.path());
+    let settings = t.path().join("config").join("settings.json");
+    let _ = std::fs::remove_file(&settings);
+    std::fs::create_dir_all(settings.join("x")).unwrap();
+
+    let e = svc
+        .update(SettingsPatch {
+            keep_awake: Some(false),
+            ..patch()
+        })
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Settings);
+    assert_eq!(
+        settings_path_of(&e).as_deref(),
+        Some(&*settings.to_string_lossy())
+    );
+    // 기본값(켜짐) 그대로다
+    assert!(svc.get().keep_awake);
+}
+
+/// T87.2: 새 seam(`AppError::settings_write`)에 쓰기 실패 넷을 넣으면 모두 `settings`·설정 파일 경로이고,
+/// 그 밖의 코어 오류(직렬화 = 이미 `settings`, 연결 오류)는 원래 코드·경로 그대로다.
+#[test]
+fn settings_write_seam_maps_storage_errors_only() {
+    let file = Path::new("/설정/settings.json");
+    let other = PathBuf::from("/설정/.tmp");
+    let writes = [
+        chzzk_core::Error::DiskFull {
+            path: other.clone(),
+        },
+        chzzk_core::Error::FileTooLarge {
+            path: other.clone(),
+        },
+        chzzk_core::Error::FileLocked {
+            path: other.clone(),
+        },
+        chzzk_core::Error::Io {
+            op: "write",
+            path: other.clone(),
+            source: std::io::Error::other("합성"),
+        },
+    ];
+    for w in &writes {
+        let e = chzzk_shell::AppError::settings_write(w, file);
+        assert_eq!(e.code, ErrorCode::Settings, "{w:?}");
+        assert_eq!(
+            settings_path_of(&e).as_deref(),
+            Some(&*file.to_string_lossy())
+        );
+    }
+    let ser = chzzk_core::Error::Settings("직렬화".into());
+    let e = chzzk_shell::AppError::settings_write(&ser, file);
+    assert_eq!(e.code, ErrorCode::Settings);
+    assert_eq!(settings_path_of(&e), None);
+    let partial = chzzk_core::Error::PartialRecording { path: other };
+    let e = chzzk_shell::AppError::settings_write(&partial, file);
+    assert_eq!(e.code, ErrorCode::PartialRecording);
+}
+
+/// T87.3: 입력 검증 실패(상대 경로 저장 폴더)는 `invalidInput` 그대로다.
+#[test]
+fn relative_download_folder_stays_invalid_input() {
+    let t = TempDir::new().unwrap();
+    let svc = open(t.path());
+    let e = svc
+        .update(SettingsPatch {
+            download_folder: Nullable::Set("상대/폴더".into()),
+            ..patch()
+        })
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::InvalidInput);
+}
+
+/// T87.4: `useNaverCookies: true`가 자격 증명을 읽다 실패하면 그 코드 그대로다(설정 파일 경로로 바꿔 감싸지 않는다).
+/// 깨진 형식 = 자격 증명 쪽 `settings`(경로 없음), 자격 증명 자리가 폴더 = `io`(자격 증명 경로).
+#[test]
+fn credential_read_failure_keeps_its_code() {
+    let t = TempDir::new().unwrap();
+    let svc = open(t.path());
+    let creds = t.path().join("config").join("credentials.json");
+    let settings = t.path().join("config").join("settings.json");
+    std::fs::create_dir_all(t.path().join("config")).unwrap();
+    std::fs::write(&creds, b"{not json").unwrap();
+    let on = || SettingsPatch {
+        use_naver_cookies: Some(true),
+        ..patch()
+    };
+    let e = svc.update(on()).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Settings);
+    assert_ne!(
+        settings_path_of(&e).as_deref(),
+        Some(&*settings.to_string_lossy())
+    );
+
+    std::fs::remove_file(&creds).unwrap();
+    std::fs::create_dir_all(creds.join("x")).unwrap();
+    let e = svc.update(on()).unwrap_err();
+    assert_ne!(e.code, ErrorCode::Settings);
+    assert_ne!(
+        settings_path_of(&e).as_deref(),
+        Some(&*settings.to_string_lossy())
+    );
+}
+
 /// 헤더로 보낼 수 없는 쿠키는 저장하지 않고, 오류에 값을 넣지 않는다.
 #[test]
 fn invalid_cookie_is_not_saved() {
@@ -647,13 +768,39 @@ fn legacy_candidate_is_offered_once() {
     assert!(svc.legacy_candidate().is_some());
     drop(svc);
 
-    // 아무것도 하지 않고 다시 열어도 묻지 않는다
+    // 답하지 않고 끝냈다 다시 열면 같은 후보가 다시 보인다(UI 개편 DC-71 71.1, T71.3: 첫 실행 한 번 → 답할 때까지)
     let svc = open_with_legacy(t.path(), &old);
+    assert!(
+        svc.legacy_candidate().is_some(),
+        "답 없이 다시 열면 후보 다시"
+    );
+    // [나중에]: 이번 실행에서 사라지고 다음 실행에도 없다
+    svc.answer_legacy();
     assert!(svc.legacy_candidate().is_none());
+    drop(svc);
+    let svc = open_with_legacy(t.path(), &old);
+    assert!(svc.legacy_candidate().is_none(), "[나중에] 뒤 다음 실행 0");
     assert_eq!(
         svc.import_legacy(None).unwrap(),
         None,
         "후보가 없으면 null은 아무것도 안 한다"
+    );
+}
+
+#[test]
+fn legacy_import_from_candidate_answers_for_next_run() {
+    // [가져오기](후보 폴더) 뒤에는 다음 실행에 묻지 않는다(T71.3)
+    let t = TempDir::new().unwrap();
+    let old = legacy_dir(&t);
+    let svc = open_with_legacy(t.path(), &old);
+    assert!(svc.legacy_candidate().is_some());
+    svc.import_legacy(None).unwrap().expect("적용 결과");
+    assert!(svc.legacy_candidate().is_none());
+    drop(svc);
+    assert!(
+        open_with_legacy(t.path(), &old)
+            .legacy_candidate()
+            .is_none()
     );
 }
 
@@ -884,10 +1031,34 @@ fn failed_import_rolls_back_cookies() {
     let _ = std::fs::remove_file(&settings);
     std::fs::create_dir_all(settings.join("x")).unwrap();
 
-    assert!(svc.import_legacy(Some(&*old.to_string_lossy())).is_err());
+    // 설정 파일 쓰기 실패는 update_settings와 같은 `settings` 코드 + 설정 파일 경로다(DC-87 87-3, M19b 리뷰 D2)
+    let e = svc
+        .import_legacy(Some(&*old.to_string_lossy()))
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Settings);
+    let file = t.path().join("config").join("settings.json");
+    assert_eq!(
+        settings_path_of(&e).as_deref(),
+        Some(&*file.to_string_lossy())
+    );
     assert!(!t.path().join("config/credentials.json").exists());
     assert!(!has_cookies(&svc));
     assert!(!svc.get().naver_cookies_saved);
+}
+
+/// 옛 settings.json 형식 오류는 `settings` 코드여도 경로가 없다: 설정 파일 쓰기 실패(경로 = 새 설정 파일)와 화면이 가른다
+/// (홈 알림 B2는 쓰기 실패만, M19b 리뷰 D2).
+#[test]
+fn broken_legacy_settings_is_not_a_settings_write_failure() {
+    let t = TempDir::new().unwrap();
+    let old = legacy_dir(&t);
+    std::fs::write(old.join("settings.json"), b"{not json").unwrap();
+    let svc = open(t.path());
+    let e = svc
+        .import_legacy(Some(&*old.to_string_lossy()))
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Settings);
+    assert_eq!(settings_path_of(&e), None);
 }
 
 // ---------------------------------------------------------------------------
@@ -930,7 +1101,6 @@ async fn parallel_setting_reaches_manager() {
 /// 저장하고 DTO에 싣고 다시 열어도 남는다. 거부된 패치는 아무것도 바꾸지 않는다.
 #[test]
 fn rate_limit_patch_rules_persist_and_reach_dto() {
-    use chzzk_core::settings::MIN_RATE_LIMIT_BPS;
     let t = TempDir::new().unwrap();
     let svc = open(t.path());
     let d = svc.get();
@@ -1261,4 +1431,595 @@ fn file_name_template_preview_ignores_stored_value() {
     let p = svc.preview_file_name_template("{title}");
     assert!(matches!(p, FileNameTemplatePreview::Ok { .. }), "{p:?}");
     assert_eq!(svc.get().file_name_template, None);
+}
+
+// ---------------------------------------------------------------------------
+// 받을 때마다 저장 위치 묻기(f5, DC-F5.5·F5.7)
+// ---------------------------------------------------------------------------
+
+fn s(p: &Path) -> String {
+    p.to_string_lossy().into_owned()
+}
+
+/// 두 키: 기본 꺼짐·없음, 패치로 켜고 마지막 폴더를 적고(`null`은 비움), 다시 열어도 남는다. 상대 경로는 거부한다.
+#[test]
+fn ask_folder_settings_default_off_and_patch() {
+    let t = TempDir::new().unwrap();
+    let picked = t.path().join("picked");
+    let svc = open(t.path());
+    let d = svc.get();
+    assert!(!d.ask_download_folder);
+    assert_eq!(d.last_ask_folder, None);
+
+    let on = svc
+        .update(SettingsPatch {
+            ask_download_folder: Some(true),
+            last_ask_folder: Nullable::Set(s(&picked)),
+            ..patch()
+        })
+        .unwrap();
+    assert!(on.ask_download_folder);
+    assert_eq!(on.last_ask_folder.as_deref(), Some(&*s(&picked)));
+    assert_eq!(
+        svc.update(SettingsPatch {
+            last_ask_folder: Nullable::Set("relative".into()),
+            ..patch()
+        })
+        .unwrap_err()
+        .code,
+        ErrorCode::InvalidInput
+    );
+    // 다른 키 패치는 그대로 둔다
+    let other = svc
+        .update(SettingsPatch {
+            keep_awake: Some(false),
+            ..patch()
+        })
+        .unwrap();
+    assert!(other.ask_download_folder);
+    assert_eq!(other.last_ask_folder.as_deref(), Some(&*s(&picked)));
+    drop(svc);
+
+    let svc = open(t.path());
+    assert!(svc.get().ask_download_folder);
+    assert_eq!(svc.get().last_ask_folder.as_deref(), Some(&*s(&picked)));
+    let cleared = svc
+        .update(SettingsPatch {
+            ask_download_folder: Some(false),
+            last_ask_folder: Nullable::Clear,
+            ..patch()
+        })
+        .unwrap();
+    assert!(!cleared.ask_download_folder);
+    assert_eq!(cleared.last_ask_folder, None);
+
+    let p: SettingsPatch = serde_json::from_value(
+        serde_json::json!({"askDownloadFolder": true, "lastAskFolder": null}),
+    )
+    .unwrap();
+    assert_eq!(p.ask_download_folder, Some(true));
+    assert_eq!(p.last_ask_folder, Nullable::Clear);
+    let json = serde_json::to_value(svc.get()).unwrap();
+    assert_eq!(json["askDownloadFolder"], serde_json::json!(false));
+    assert_eq!(json["lastAskFolder"], serde_json::Value::Null);
+}
+
+/// 기본 저장 폴더가 바뀌는 세 경로(설정의 폴더 바꾸기·카드 [변경…]은 같은 패치, 기본으로 되돌리기, 옛 설정 가져오기)는
+/// 마지막 폴더를 비운다. 같은 폴더를 다시 주거나 다른 키만 바꾸면 남긴다(DC-F5.5, AC-F5-07).
+#[test]
+fn default_folder_change_clears_last_ask_folder() {
+    let t = TempDir::new().unwrap();
+    let picked = s(&t.path().join("picked"));
+    let a = s(&t.path().join("a"));
+    let b = s(&t.path().join("b"));
+    let svc = open(t.path());
+    let remember = || {
+        svc.update(SettingsPatch {
+            last_ask_folder: Nullable::Set(picked.clone()),
+            ..patch()
+        })
+        .unwrap()
+    };
+
+    // 기본 폴더(없음) → a: 비움
+    remember();
+    let d = svc
+        .update(SettingsPatch {
+            download_folder: Nullable::Set(a.clone()),
+            ..patch()
+        })
+        .unwrap();
+    assert_eq!(d.last_ask_folder, None);
+
+    // a → a(같은 폴더): 남김
+    remember();
+    let d = svc
+        .update(SettingsPatch {
+            download_folder: Nullable::Set(a.clone()),
+            ..patch()
+        })
+        .unwrap();
+    assert_eq!(d.last_ask_folder.as_deref(), Some(&*picked));
+
+    // a → b: 비움
+    let d = svc
+        .update(SettingsPatch {
+            download_folder: Nullable::Set(b.clone()),
+            ..patch()
+        })
+        .unwrap();
+    assert_eq!(d.last_ask_folder, None);
+
+    // b → 기본으로 되돌리기(null): 비움
+    remember();
+    let d = svc
+        .update(SettingsPatch {
+            download_folder: Nullable::Clear,
+            ..patch()
+        })
+        .unwrap();
+    assert_eq!(d.last_ask_folder, None);
+
+    // 기본 → 기본(null 다시): 남김
+    remember();
+    let d = svc
+        .update(SettingsPatch {
+            download_folder: Nullable::Clear,
+            ..patch()
+        })
+        .unwrap();
+    assert_eq!(d.last_ask_folder.as_deref(), Some(&*picked));
+
+    // 기본 폴더 경로를 문자 그대로 고르면 실제 폴더는 같다: 남김
+    let default = s(svc.default_download_folder());
+    let d = svc
+        .update(SettingsPatch {
+            download_folder: Nullable::Set(default),
+            ..patch()
+        })
+        .unwrap();
+    assert_eq!(d.last_ask_folder.as_deref(), Some(&*picked));
+
+    // 같은 패치에서 폴더를 바꾸며 마지막 폴더를 주면 준 값이 남는다
+    let d = svc
+        .update(SettingsPatch {
+            download_folder: Nullable::Set(a.clone()),
+            last_ask_folder: Nullable::Set(b.clone()),
+            ..patch()
+        })
+        .unwrap();
+    assert_eq!(d.last_ask_folder.as_deref(), Some(&*b));
+
+    // 옛 설정 가져오기가 저장 폴더를 바꾸면 비운다
+    remember();
+    let old = legacy_dir(&t);
+    svc.import_legacy(Some(&*s(&old))).unwrap().unwrap();
+    let d = svc.get();
+    assert_eq!(
+        d.download_folder.as_deref(),
+        Some(&*s(&old.join("downloads")))
+    );
+    assert_eq!(d.last_ask_folder, None);
+}
+
+/// 옛 설정에 저장 폴더가 없으면 기본 저장 폴더가 그대로라 마지막 폴더를 남긴다.
+#[test]
+fn legacy_import_without_folder_keeps_last_ask_folder() {
+    let t = TempDir::new().unwrap();
+    let old = legacy_dir(&t);
+    std::fs::write(old.join("settings.json"), r#"{"lastQualityName":"1080p"}"#).unwrap();
+    let picked = s(&t.path().join("picked"));
+    let svc = open(t.path());
+    svc.update(SettingsPatch {
+        last_ask_folder: Nullable::Set(picked.clone()),
+        ..patch()
+    })
+    .unwrap();
+    svc.import_legacy(Some(&*s(&old))).unwrap().unwrap();
+    assert_eq!(svc.get().last_ask_folder.as_deref(), Some(&*picked));
+}
+
+/// 폴더 창 시작 폴더(DC-F5.5, AC-F5-07): 있는 폴더는 그대로, 지운 폴더·파일·상대 경로는 기본 저장 폴더,
+/// 기본 저장 폴더도 없으면 `None`. `initial`이 없거나 비면 `None`(옛 설정 가져오기 창은 지금과 같다).
+#[test]
+fn folder_dialog_start_falls_back_to_default_folder() {
+    let t = TempDir::new().unwrap();
+    let svc = open(t.path());
+    let here = t.path().join("here");
+    std::fs::create_dir_all(&here).unwrap();
+    let gone = t.path().join("gone");
+    std::fs::create_dir_all(&gone).unwrap();
+    std::fs::remove_dir(&gone).unwrap();
+    let file = t.path().join("file.txt");
+    std::fs::write(&file, b"x").unwrap();
+
+    assert_eq!(svc.folder_dialog_start(None), None);
+    assert_eq!(svc.folder_dialog_start(Some("  ")), None);
+    assert_eq!(svc.folder_dialog_start(Some(&s(&here))), Some(here.clone()));
+    assert_eq!(
+        svc.folder_dialog_start(Some(&format!(" {} ", s(&here)))),
+        Some(here.clone()),
+        "앞뒤 공백은 지운다"
+    );
+
+    // 기본 저장 폴더가 아직 없으면 대체도 없다
+    let default = svc.default_download_folder().to_path_buf();
+    assert!(!default.exists());
+    assert_eq!(svc.folder_dialog_start(Some(&s(&gone))), None);
+
+    std::fs::create_dir_all(&default).unwrap();
+    for bad in [s(&gone), s(&file), "relative".to_string()] {
+        assert_eq!(
+            svc.folder_dialog_start(Some(&bad)),
+            Some(default.clone()),
+            "{bad}"
+        );
+    }
+
+    // 사용자가 고른 저장 폴더가 있으면 그것이 대체다
+    svc.update(SettingsPatch {
+        download_folder: Nullable::Set(s(&here)),
+        ..patch()
+    })
+    .unwrap();
+    assert_eq!(svc.folder_dialog_start(Some(&s(&gone))), Some(here));
+}
+
+/// 명령줄은 묻지 않는다(DC-F5.4, AC-F5-05 rust 몫): `--folder`·기본 폴더만 쓰고 묻기 키·창 시작 폴더를 읽지 않는다.
+#[test]
+fn cli_never_reads_ask_folder_keys() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src/cli");
+    let mut seen = 0;
+    for e in std::fs::read_dir(dir).unwrap() {
+        let p = e.unwrap().path();
+        if p.extension().is_none_or(|x| x != "rs") {
+            continue;
+        }
+        seen += 1;
+        let src = std::fs::read_to_string(&p).unwrap();
+        for needle in [
+            "ask_download_folder",
+            "last_ask_folder",
+            "askDownloadFolder",
+            "lastAskFolder",
+            "folder_dialog_start",
+        ] {
+            assert!(!src.contains(needle), "{}: {needle}", p.display());
+        }
+    }
+    assert!(seen > 0, "cli 소스를 찾지 못했다");
+}
+
+// ---------------------------------------------------------------------------
+// 시간대별 속도 제한(f7 DC-F7.2·F7.3·F7.10)
+// ---------------------------------------------------------------------------
+
+const MB: u64 = 1_000_000;
+/// 합성 시각 2026-03-08T00:00:00Z(unix 초). 이날 07:00Z에 북미 동부가 서머타임(−300 → −240)으로 바뀐다
+const DAY0: i64 = 1_772_928_000;
+
+fn at(h: i64, m: i64, s: i64) -> i64 {
+    DAY0 + h * 3600 + m * 60 + s
+}
+
+fn window_patch(
+    enabled: Option<bool>,
+    start: Option<u16>,
+    end: Option<u16>,
+    total: Nullable<u64>,
+) -> SettingsPatch {
+    SettingsPatch {
+        rate_window: Some(RateWindowPatch {
+            enabled,
+            start,
+            end,
+            total_rate_limit: total,
+        }),
+        ..patch()
+    }
+}
+
+/// 23:00~06:00(자정 넘김) 2MB/s, 저장값 8MB/s, 작업마다 1MB/s.
+fn night_window(
+    svc: &SettingsService,
+    mgr: &chzzk_shell::DownloadManager<common::fake::FakeBackend>,
+) {
+    svc.update_and_apply_at(
+        SettingsPatch {
+            total_rate_limit: Nullable::Set(8 * MB),
+            job_rate_limit: Nullable::Set(MB),
+            rate_window: Some(RateWindowPatch {
+                enabled: Some(true),
+                start: Some(23 * 60),
+                end: Some(6 * 60),
+                total_rate_limit: Nullable::Set(2 * MB),
+            }),
+            ..patch()
+        },
+        mgr,
+        at(0, 0, 0),
+    )
+    .unwrap();
+}
+
+/// AC-F7-06(셸 몫): 키 없음 → 꺼짐·기본 08:00~20:00, 칸마다 패치, 시간대 값도 normalize 하한, 끄기는 값을 남긴다,
+/// 시작·끝 변경으로 start == end가 되는 패치는 거부되고 저장값은 그대로, 0~1439 밖도 거부.
+#[test]
+fn rate_window_patch_rules() {
+    let t = TempDir::new().unwrap();
+    let svc = open(t.path());
+    let d = svc.get();
+    assert_eq!(
+        d.rate_window,
+        RateWindowDto {
+            enabled: false,
+            start: 480,
+            end: 1200,
+            total_rate_limit: None
+        }
+    );
+    let d = svc
+        .update(window_patch(
+            Some(true),
+            Some(1380),
+            Some(360),
+            Nullable::Set(10),
+        ))
+        .unwrap();
+    assert_eq!(
+        d.rate_window,
+        RateWindowDto {
+            enabled: true,
+            start: 1380,
+            end: 360,
+            total_rate_limit: Some(MIN_RATE_LIMIT_BPS)
+        }
+    );
+    // 끄기는 값을 지우지 않는다
+    let d = svc
+        .update(window_patch(Some(false), None, None, Nullable::Keep))
+        .unwrap();
+    assert_eq!(
+        (
+            d.rate_window.enabled,
+            d.rate_window.start,
+            d.rate_window.end
+        ),
+        (false, 1380, 360)
+    );
+    assert_eq!(d.rate_window.total_rate_limit, Some(MIN_RATE_LIMIT_BPS));
+    // 시작만 바꿔 끝과 같아지는 패치·끝만 바꿔 시작과 같아지는 패치·둘을 같게 주는 패치
+    for p in [
+        window_patch(None, Some(360), None, Nullable::Keep),
+        window_patch(None, None, Some(1380), Nullable::Keep),
+        window_patch(Some(true), Some(60), Some(60), Nullable::Set(3 * MB)),
+        window_patch(None, Some(1440), None, Nullable::Keep),
+        window_patch(None, None, Some(u16::MAX), Nullable::Keep),
+    ] {
+        let e = svc.update(p.clone()).unwrap_err();
+        assert_eq!(e.code, ErrorCode::InvalidInput, "{p:?}");
+    }
+    let d = svc.get();
+    assert_eq!(
+        d.rate_window,
+        RateWindowDto {
+            enabled: false,
+            start: 1380,
+            end: 360,
+            total_rate_limit: Some(MIN_RATE_LIMIT_BPS)
+        },
+        "거부된 패치는 아무 칸도 바꾸지 않는다"
+    );
+    // 시작·끝을 함께 바꾸면 한쪽만 볼 때 같아지는 값도 된다(결과만 본다), null은 시간대 값 끔
+    let d = svc
+        .update(window_patch(None, Some(360), Some(1380), Nullable::Clear))
+        .unwrap();
+    assert_eq!(
+        (
+            d.rate_window.start,
+            d.rate_window.end,
+            d.rate_window.total_rate_limit
+        ),
+        (360, 1380, None)
+    );
+    // 파일에 남는다
+    let again = open(t.path());
+    assert_eq!(again.get().rate_window, d.rate_window);
+}
+
+/// 손으로 고친 파일의 시작 == 끝(F7-M1 리뷰 D2): 읽을 때 시각을 기본값으로 되돌리고 끄므로 DTO 계약
+/// "같을 수 없다"를 지키고, 시각을 건드리지 않는 패치(켜기·값 바꾸기)도 거부되지 않는다.
+#[test]
+fn rate_window_equal_bounds_in_file_do_not_block_patches() {
+    let t = TempDir::new().unwrap();
+    let dir = t.path().join("config");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("settings.json"),
+        br#"{"rateWindow":{"enabled":true,"start":600,"end":600,"totalRateLimit":2000000}}"#,
+    )
+    .unwrap();
+    let svc = open(t.path());
+    let w = svc.get().rate_window;
+    assert_ne!(w.start, w.end);
+    assert_eq!(
+        w,
+        RateWindowDto {
+            enabled: false,
+            start: 480,
+            end: 1200,
+            total_rate_limit: Some(2 * MB)
+        }
+    );
+    let d = svc
+        .update(window_patch(Some(true), None, None, Nullable::Clear))
+        .unwrap();
+    assert_eq!(
+        d.rate_window,
+        RateWindowDto {
+            enabled: true,
+            start: 480,
+            end: 1200,
+            total_rate_limit: None
+        }
+    );
+}
+
+/// 프런트가 보내는 JSON: 칸마다 선택, `totalRateLimit`은 키 없음·`null`·숫자를 구분한다.
+#[test]
+fn rate_window_patch_json_from_frontend() {
+    let p: SettingsPatch = serde_json::from_str(r#"{"rateWindow":{"enabled":true}}"#).unwrap();
+    assert_eq!(
+        p.rate_window,
+        Some(RateWindowPatch {
+            enabled: Some(true),
+            ..Default::default()
+        })
+    );
+    let p: SettingsPatch =
+        serde_json::from_str(r#"{"rateWindow":{"start":60,"totalRateLimit":null}}"#).unwrap();
+    assert_eq!(
+        p.rate_window,
+        Some(RateWindowPatch {
+            start: Some(60),
+            total_rate_limit: Nullable::Clear,
+            ..Default::default()
+        })
+    );
+    let p: SettingsPatch = serde_json::from_str(r#"{}"#).unwrap();
+    assert_eq!(p.rate_window, None);
+}
+
+/// AC-F7-07: 경계 전후 knob(시작 포함·끝 제외), 작업마다 상한은 그대로, 저장 직후 effective.
+#[tokio::test(start_paused = true)]
+async fn rate_window_knob_follows_local_time() {
+    let h = Harness::new(1);
+    let t = TempDir::new().unwrap();
+    let svc = open(t.path());
+    night_window(&svc, &h.mgr);
+    // 오프셋을 아직 못 받았으면 꺼짐 취급(저장값)
+    assert_eq!(h.mgr.rate_limits(), (Some(8 * MB), Some(MB)));
+    assert_eq!(svc.apply_rate_limits_at(&h.mgr, at(15, 0, 0)), Some(8 * MB));
+    // 서울(+540): 현지 23:00 = 14:00Z, 06:00 = 21:00Z
+    svc.set_local_offset_at(540, &h.mgr, at(13, 59, 59))
+        .unwrap();
+    assert_eq!(h.mgr.rate_limits(), (Some(8 * MB), Some(MB)));
+    for (now, want) in [
+        (at(13, 59, 59), 8 * MB),
+        (at(14, 0, 0), 2 * MB),
+        (at(20, 59, 59), 2 * MB),
+        (at(21, 0, 0), 8 * MB),
+    ] {
+        assert_eq!(svc.apply_rate_limits_at(&h.mgr, now), Some(want), "{now}");
+        assert_eq!(h.mgr.rate_limits(), (Some(want), Some(MB)), "{now}");
+    }
+    // 저장 직후 effective: 시간대 안에서 저장값을 바꿔도 knob은 시간대 값, 시간대를 끄면 바로 저장값
+    let d = svc
+        .update_and_apply_at(
+            SettingsPatch {
+                total_rate_limit: Nullable::Set(9 * MB),
+                ..patch()
+            },
+            &h.mgr,
+            at(15, 0, 0),
+        )
+        .unwrap();
+    assert_eq!(d.total_rate_limit, Some(9 * MB), "DTO는 저장값");
+    assert_eq!(h.mgr.rate_limits(), (Some(2 * MB), Some(MB)));
+    svc.update_and_apply_at(
+        window_patch(Some(false), None, None, Nullable::Keep),
+        &h.mgr,
+        at(15, 0, 0),
+    )
+    .unwrap();
+    assert_eq!(h.mgr.rate_limits(), (Some(9 * MB), Some(MB)));
+    // 시간대 값 끔(null) + 안 → 합계 상한 없음
+    svc.update_and_apply_at(
+        window_patch(Some(true), None, None, Nullable::Clear),
+        &h.mgr,
+        at(15, 0, 0),
+    )
+    .unwrap();
+    assert_eq!(h.mgr.rate_limits(), (None, Some(MB)));
+}
+
+/// AC-F7-08(셸 몫): 같은 UTC 시각에 오프셋마다 판정, 범위 밖 오프셋은 거부되고 앞 값이 남는다, 서머타임 전환일 1행.
+#[tokio::test(start_paused = true)]
+async fn rate_window_offsets_table() {
+    let h = Harness::new(1);
+    let t = TempDir::new().unwrap();
+    let svc = open(t.path());
+    // 02:00~03:00 1MB/s, 저장값 끔
+    svc.update_and_apply_at(
+        window_patch(Some(true), Some(120), Some(180), Nullable::Set(MB)),
+        &h.mgr,
+        DAY0,
+    )
+    .unwrap();
+    let now = at(6, 30, 0);
+    for (offset, want) in [
+        (0, None),        // 06:30
+        (540, None),      // 15:30
+        (-300, None),     // 01:30
+        (-240, Some(MB)), // 02:30
+        (-270, Some(MB)), // 02:00(시작 포함)
+        (-330, None),     // 01:00
+        (-210, None),     // 03:00(끝 제외)
+    ] {
+        svc.set_local_offset_at(offset, &h.mgr, now).unwrap();
+        assert_eq!(h.mgr.rate_limits().0, want, "{offset}");
+    }
+    for bad in [841, -841, i32::MAX, i32::MIN] {
+        let e = svc.set_local_offset_at(bad, &h.mgr, now).unwrap_err();
+        assert_eq!(e.code, ErrorCode::InvalidInput, "{bad}");
+    }
+    assert_eq!(
+        svc.apply_rate_limits_at(&h.mgr, now),
+        None,
+        "앞 값(-210)이 남는다"
+    );
+    svc.set_local_offset_at(840, &h.mgr, now).unwrap();
+    svc.set_local_offset_at(-840, &h.mgr, now).unwrap();
+    // 서머타임 전환일(북미 동부, 07:00Z에 −300 → −240): 03:00~06:00 창
+    svc.update_and_apply_at(
+        window_patch(None, Some(180), Some(360), Nullable::Keep),
+        &h.mgr,
+        DAY0,
+    )
+    .unwrap();
+    svc.set_local_offset_at(-300, &h.mgr, at(6, 59, 59))
+        .unwrap();
+    assert_eq!(h.mgr.rate_limits().0, None, "현지 01:59");
+    // 프런트가 바뀐 오프셋을 보낸다(visibilitychange·60초 주기)
+    svc.set_local_offset_at(-240, &h.mgr, at(7, 0, 0)).unwrap();
+    assert_eq!(h.mgr.rate_limits().0, Some(MB), "현지 03:00");
+}
+
+/// AC-F7-07: 시간대 적용 중에도 생방송에는 `Throttles`가 붙지 않고, 다른 작업은 시간대 값의 공유 bucket을 쓴다.
+#[tokio::test(start_paused = true)]
+async fn rate_window_never_throttles_live() {
+    let h = Harness::new(2);
+    let t = TempDir::new().unwrap();
+    let svc = open(t.path());
+    night_window(&svc, &h.mgr);
+    svc.set_local_offset_at(540, &h.mgr, at(15, 0, 0)).unwrap();
+    assert_eq!(h.mgr.rate_limits(), (Some(2 * MB), Some(MB)));
+    h.enqueue("v");
+    h.enqueue_live("l");
+    until("두 요청", || h.fake.download_requests().len() == 2).await;
+    let reqs = h.fake.download_requests();
+    let v = reqs.iter().find(|r| r.output == h.output("v")).unwrap();
+    let l = reqs.iter().find(|r| r.output != h.output("v")).unwrap();
+    assert!(l.throttle.is_unlimited(), "생방송은 제한하지 않는다");
+    assert_eq!(
+        v.throttle.shared.as_ref().unwrap().rate(),
+        std::num::NonZeroU64::new(2 * MB)
+    );
+    // 경계를 지나면 받는 중인 작업의 공유 bucket도 바뀐다
+    svc.apply_rate_limits_at(&h.mgr, at(21, 0, 0));
+    assert_eq!(
+        v.throttle.shared.as_ref().unwrap().rate(),
+        std::num::NonZeroU64::new(8 * MB)
+    );
+    assert!(l.throttle.is_unlimited());
 }

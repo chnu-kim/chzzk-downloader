@@ -95,7 +95,15 @@ ALTER TABLE allowlist ADD COLUMN last_login_at INTEGER;
 UPDATE allowlist SET last_login_at = max(added_at, COALESCE((SELECT max(s.last_seen_at) FROM session s WHERE s.channel_id = allowlist.channel_id), 0))
 `;
 
-export const MIGRATIONS: readonly string[] = [V1, V2, V3, V4, V5, V6];
+// 크래시 보고(UI 개편 F2-M1, worker.md 구현 중 변경 123): 더하기만 한다. 받은 날(UTC 일 번호)과 허용 목록 필드만(열 이름 고정 목록은 core/crash.ts CRASH_COLUMNS).
+// 기기·세션·채널·IP·클라이언트 시각 열은 없다(DC-F2.8). V6으로 되돌린 Worker는 이 표를 모른 채 그대로 돈다(store.schema_ahead warn, 옛 청소는 이 표를 건드리지 않는다)
+const V7 = `
+CREATE TABLE crash_report (id INTEGER PRIMARY KEY, day INTEGER NOT NULL, format INTEGER NOT NULL, app_version TEXT NOT NULL, os TEXT NOT NULL,
+  os_version TEXT NOT NULL, arch TEXT NOT NULL, kind TEXT NOT NULL, location TEXT);
+CREATE INDEX crash_report_day ON crash_report(day)
+`;
+
+export const MIGRATIONS: readonly string[] = [V1, V2, V3, V4, V5, V6, V7];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
 export type MigrateResult = { readonly from: number; readonly to: number; readonly ahead: boolean };

@@ -8,23 +8,26 @@ use std::sync::atomic::Ordering;
 
 use chzzk_core::chat::SubtitleFormat;
 use chzzk_core::{ContentRef, PlaybackKind};
+use chzzk_shell::after_action::{ClockRead, SetChoiceError};
 use chzzk_shell::app::{ChatCheck, Reveal, chzzk_link, content_page_url};
 use chzzk_shell::chat::ChatOutputCheck;
 use chzzk_shell::dto::{
-    AppFolder, AppInfo, AuthStatusDto, EditorsDto, EngineProbe, EnqueueRequest,
-    FileNameTemplatePreview, HelpId, InviteDto, JobDto, JobEvent, LegacyImportDto, OnExisting,
-    OutputCheck, ResolvedDto, SettingsDto, SettingsPatch, TimeRangeDto, UpdateCheckDto,
-    UpdateInfoDto, UpdateInstallDto, WatchOpenDto, WebPage,
+    AfterActionChoice, AfterActionDto, AppFolder, AppInfo, AuthStatusDto, CrashReportDecision,
+    CrashReportResolved, EditorsDto, EngineProbe, EnqueueRequest, FileNameTemplatePreview, HelpId,
+    InviteDto, JobDto, JobEvent, LegacyImportDto, OnExisting, OutputCheck, ResolvedDto,
+    SettingsDto, SettingsPatch, TimeRangeDto, UpdateCheckDto, UpdateInfoDto, UpdateInstallDto,
+    WatchOpenDto, WebPage,
 };
 use chzzk_shell::manager::QUIT_TIMEOUT;
 use chzzk_shell::{App, AppError, JobId};
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager, Runtime, State};
+use tauri::{AppHandle, Manager, Runtime, State, Window};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::Quitting;
+use crate::after_action::{AfterActionState, handle_event, job_views};
 use crate::auth_io::AuthIoState;
 use crate::show::{ShowGate, elapsed_ms, show_main};
 use crate::sink::{ChannelSink, Notifier};
@@ -40,7 +43,9 @@ fn internal(what: &str, e: impl std::fmt::Display) -> AppError {
 
 #[tauri::command]
 pub async fn app_info<R: Runtime>(app: AppHandle<R>, state: State<'_, App>) -> Res<AppInfo> {
-    Ok(state.info(&app.package_info().version.to_string()))
+    let mut info = state.info(&app.package_info().version.to_string());
+    info.crash_notice = crate::crash_notice(&app);
+    Ok(info)
 }
 
 #[tauri::command]
@@ -51,6 +56,50 @@ pub async fn get_settings(state: State<'_, App>) -> Res<SettingsDto> {
 #[tauri::command]
 pub async fn update_settings(state: State<'_, App>, patch: SettingsPatch) -> Res<SettingsDto> {
     state.update_settings(patch)
+}
+
+/// D10 크래시 보고 동의 결과·설정 스위치 끔(f2 DC-F2.4·F2.5). 설정 두 키와 기록의 송신 상태를 바꾸고, 보내기는 뒤에서
+/// 띄운다(command가 네트워크를 기다리지 않는다). 크래시 감지를 하지 않는 실행이면 invalidInput
+#[tauri::command]
+pub async fn resolve_crash_report<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, App>,
+    decision: CrashReportDecision,
+) -> Res<CrashReportResolved> {
+    let sender = app
+        .try_state::<crate::CrashReports>()
+        .map(|c| c.0.clone())
+        .ok_or_else(|| AppError::invalid_input("크래시 보고를 다루지 않는 실행입니다"))?;
+    let r = sender.resolve(&state.settings, decision).await?;
+    crate::spawn_crash_flush(&app);
+    Ok(r)
+}
+
+/// B6 [×](f1 DC-F1.5, AF-04): 크래시 기록의 확인 표시를 쓴다. 크래시 감지를 하지 않는 실행이면 invalidInput,
+/// 쓰기에 실패하면 그 오류(프런트는 이번 실행 동안만 숨긴다, [사양 보충 S-2])
+#[tauri::command]
+pub async fn acknowledge_crash<R: Runtime>(app: AppHandle<R>) -> Res<()> {
+    let sender = app
+        .try_state::<crate::CrashReports>()
+        .map(|c| c.0.clone())
+        .ok_or_else(|| AppError::invalid_input("크래시 기록을 다루지 않는 실행입니다"))?;
+    sender.acknowledge()
+}
+
+/// D10 '보낼 내용' 펼침·설정 › 정보 자동 판 미리 보기(f2 DC-F2.12, M-4): 지금 기록을 보낸다면 보낼 본문(JSON 한 줄,
+/// 보내는 바이트와 같다). 크래시 감지를 하지 않는 실행·기록 없음·켬 표지가 꺼진 OS·보낼 수 없는 환경이면 null(펼침을 그리지 않는다).
+/// 읽기만 하고 로그인 gate 뒤다(D10·스위치는 로그인한 화면에만 있다)
+#[tauri::command]
+pub async fn crash_report_preview<R: Runtime>(app: AppHandle<R>) -> Res<Option<String>> {
+    Ok(app
+        .try_state::<crate::CrashReports>()
+        .and_then(|c| c.0.preview()))
+}
+
+/// 프런트의 현지 오프셋(분, 현지 − UTC). 시간대별 속도 제한 판정에 쓴다(f7 DC-F7.10). 로그인 없이 부른다(`OPEN_COMMANDS`)
+#[tauri::command]
+pub async fn set_local_offset(state: State<'_, App>, minutes: i32) -> Res<()> {
+    state.set_local_offset(minutes)
 }
 
 #[tauri::command]
@@ -75,16 +124,45 @@ pub async fn import_legacy(
     state.settings.import_legacy(dir.as_deref())
 }
 
+/// 예전 설정 가져오기 알림의 [나중에](UI 개편 DC-71): 이번 실행에서 지우고 다음 실행에도 묻지 않는다.
+#[tauri::command]
+pub async fn answer_legacy(state: State<'_, App>) -> Res<()> {
+    state.settings.answer_legacy();
+    Ok(())
+}
+
 /// 폴더 선택 창. JS에 dialog 권한을 주지 않으려고 Rust에서 연다(§11).
+///
+/// 시작 폴더는 `initial`이 있는 폴더면 그것, 아니면 기본 저장 폴더다(`SettingsService::folder_dialog_start`, DC-F5.5).
+/// `title`은 창 제목(묻기 창만 넘긴다, 문구 원천은 JS copy deck, DC-F5.6). 비면 OS 기본 제목이다.
+///
+/// 부른 창을 부모로 둔다(app.md 구현 중 변경 701·702, DC-F5.6): Windows는 창이 떠 있는 동안 앱 창 입력을 막고,
+/// macOS는 그 창에 붙은 시트로 연다. 부모 핸들을 얻지 못하면 플러그인이 부모 없이 연다. Linux(rfd gtk3 백엔드)는
+/// 부모를 쓰지 않으므로 창이 떠 있는 동안 앱 창을 꺼 두었다가(`set_enabled(false)`, gtk `set_sensitive`) 되돌린다.
 #[tauri::command]
 pub async fn pick_folder<R: Runtime>(
     app: AppHandle<R>,
+    window: Window<R>,
     initial: Option<String>,
+    title: Option<String>,
 ) -> Res<Option<String>> {
+    let title = title.filter(|t| !t.trim().is_empty());
     let picked = tauri::async_runtime::spawn_blocking(move || {
-        let mut d = app.dialog().file();
-        if let Some(dir) = initial.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
+        // 시작 폴더 확인(`is_dir`)은 끊긴 네트워크 드라이브에서 오래 막힐 수 있어 async 런타임 밖에서 한다.
+        let start = app
+            .state::<App>()
+            .settings
+            .folder_dialog_start(initial.as_deref());
+        // 창이 떠 있는 동안 '다 마치면' 카운트다운을 멈춘다([켜 두기]를 누를 수 없다, Codex 리뷰 high 1). 앱 창을 끄기
+        // 전에 쥐어 창을 다시 켠 뒤에 놓는다(지역 변수는 거꾸로 놓인다, Codex 증분 리뷰 medium 3, 954)
+        let _modal = crate::after_action::NativeModalGuard::new(app.clone());
+        let _blocked = OwnerBlock::new(&window, DISABLE_OWNER_WHILE_OPEN);
+        let mut d = app.dialog().file().set_parent(&window);
+        if let Some(dir) = start {
             d = d.set_directory(dir);
+        }
+        if let Some(t) = title {
+            d = d.set_title(t);
         }
         d.blocking_pick_folder()
     })
@@ -103,6 +181,53 @@ pub async fn pick_folder<R: Runtime>(
     }
 }
 
+/// 폴더 창이 떠 있는 동안 부른 창을 끌지. Windows·macOS는 `set_parent`가 막으므로 끄지 않는다. 그 밖(Linux 등)은
+/// tauri-plugin-dialog 기본 기능의 rfd gtk3 백엔드가 부모 핸들을 쓰지 않아 직접 끈다(app.md 구현 중 변경 702).
+const DISABLE_OWNER_WHILE_OPEN: bool = cfg!(not(any(windows, target_os = "macos")));
+
+/// 폴더 창의 부모가 될 창. 시험에서 가짜로 바꾸려고 둔다.
+trait DialogOwner {
+    /// 지금 켜져 있는지. 알 수 없으면 `None`(끄지 않는다: 되돌릴 근거가 없다).
+    fn enabled(&self) -> Option<bool>;
+    fn set_enabled(&self, enabled: bool);
+}
+
+impl<R: Runtime> DialogOwner for Window<R> {
+    fn enabled(&self) -> Option<bool> {
+        self.is_enabled().ok()
+    }
+
+    fn set_enabled(&self, enabled: bool) {
+        if let Err(e) = Window::set_enabled(self, enabled) {
+            tracing::warn!(enabled, error = %e, "폴더 창 부모 켜기·끄기 실패");
+        }
+    }
+}
+
+/// 살아 있는 동안 창을 꺼 두고, 사라질 때(창이 닫히거나 패닉) 켠다. 이미 꺼져 있던 창은 건드리지 않는다.
+struct OwnerBlock<'a, O: DialogOwner> {
+    owner: &'a O,
+    restore: bool,
+}
+
+impl<'a, O: DialogOwner> OwnerBlock<'a, O> {
+    fn new(owner: &'a O, disable: bool) -> Self {
+        let restore = disable && owner.enabled() == Some(true);
+        if restore {
+            owner.set_enabled(false);
+        }
+        Self { owner, restore }
+    }
+}
+
+impl<O: DialogOwner> Drop for OwnerBlock<'_, O> {
+    fn drop(&mut self) {
+        if self.restore {
+            self.owner.set_enabled(true);
+        }
+    }
+}
+
 /// 설정 화면의 파일 이름 규칙 입력 검증과 예시 이름(docs/design/features/filename-template.md T7). 읽을 수 없는
 /// 템플릿은 오류가 아니라 `invalid` 데이터로 돌려준다.
 #[tauri::command]
@@ -118,7 +243,7 @@ pub async fn resolve(state: State<'_, App>, url: String) -> Res<ResolvedDto> {
     state.resolve(&url).await
 }
 
-/// `saveChat`·`chatSubtitle`은 없어도 된다(채팅 없이 판정, chat.md §4.4).
+/// `saveChat`·`chatSubtitle`은 없어도 된다(채팅 없이 판정, chat.md §4.4). `durationSecs`(영상 길이)는 구간 접미사 끝 숫자에만 쓴다(UI 개편 DC-42)
 #[tauri::command]
 #[allow(clippy::too_many_arguments)] // command 인자는 IPC 키 그대로 펼친다
 pub async fn check_output(
@@ -129,6 +254,7 @@ pub async fn check_output(
     quality_id: String,
     expected_kind: PlaybackKind,
     range: Option<TimeRangeDto>,
+    duration_secs: Option<f64>,
     save_chat: Option<bool>,
     chat_subtitle: Option<SubtitleFormat>,
 ) -> Res<OutputCheck> {
@@ -139,6 +265,7 @@ pub async fn check_output(
         &quality_id,
         expected_kind,
         range,
+        duration_secs,
         ChatCheck {
             save_chat: save_chat.unwrap_or(false),
             subtitle: chat_subtitle,
@@ -185,6 +312,12 @@ pub async fn resume_job(state: State<'_, App>, id: JobId, restart: bool) -> Res<
     state.resume_job(id, restart).await
 }
 
+/// 예약 행 [지금 받기](f7 DC-F7.4): 예약을 지우고 곧바로 줄에서 시작한다.
+#[tauri::command]
+pub async fn start_scheduled_now(state: State<'_, App>, id: JobId) -> Res<()> {
+    state.start_scheduled_now(id)
+}
+
 /// 완료 작업의 채팅 파일 이름 충돌(자막 → 기록, chat.md §4.4).
 #[tauri::command]
 pub async fn check_chat_output(
@@ -213,7 +346,13 @@ pub async fn pause_chat(state: State<'_, App>, id: JobId) -> Res<()> {
 }
 
 #[tauri::command]
-pub async fn remove_job(state: State<'_, App>, id: JobId) -> Res<()> {
+pub async fn remove_job<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, App>,
+    id: JobId,
+) -> Res<()> {
+    // 지우기 전에 알린다: 지운 뒤에 알리면 그 사이 틱이 지운 목록으로 발동할 수 있다(Codex 증분 리뷰 medium 5, 953)
+    crate::after_action::note_removing(&app, id);
     state.manager.remove(id).await
 }
 
@@ -232,6 +371,19 @@ pub async fn open_output<R: Runtime>(
     let path = state.open_target(id)?;
     app.opener()
         .open_path(path.to_string_lossy(), None::<&str>)
+        .map_err(|e| internal("파일 열기", e))
+}
+
+/// 같은 이름 충돌 알림의 [파일 열기](UI 개편 DC-70 70.1): `check_output`이 "있다"고 돌려준 기존 파일만 연다.
+#[tauri::command]
+pub async fn open_existing_output<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, App>,
+    path: String,
+) -> Res<()> {
+    let p = state.existing_output_target(&path)?;
+    app.opener()
+        .open_path(p.to_string_lossy(), None::<&str>)
         .map_err(|e| internal("파일 열기", e))
 }
 
@@ -496,4 +648,243 @@ pub async fn delegations_leave(state: State<'_, App>, channel_id: String) -> Res
 #[tauri::command]
 pub async fn ownership_recheck(state: State<'_, App>, url: String) -> Res<ResolvedDto> {
     state.ownership_recheck(&url).await
+}
+
+// ---------------------------------------------------------------------------
+// 모두 받은 뒤 동작(UI 개편 f6, F6-M3 배선, [사양 보충 S-6]). 모두 로그인 gate 뒤다(허용 목록 밖)
+// ---------------------------------------------------------------------------
+
+/// 지금 상태(선택·카운트다운·고를 수 있는지). 처음 부를 때 OS에 고를 수 있는지 묻는다(Linux D-Bus, 블로킹 스레드).
+#[tauri::command]
+pub async fn after_action_state(st: State<'_, AfterActionState>) -> Res<AfterActionDto> {
+    let st = st.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        st.caps();
+        st.snapshot()
+    })
+    .await
+    .map_err(|e| internal("끝난 뒤 동작 상태", e))
+}
+
+/// 목록 머리 Select의 값 바꾸기(DC-F6.1). 켤 때 OS에 다시 묻고(DC-F6.11) 고를 수 없는 항목·카운트다운 중이면 거부한다.
+/// 바꾼 상태를 돌려주고 이벤트로도 보낸다.
+#[tauri::command]
+pub async fn set_after_action<R: Runtime>(
+    app: AppHandle<R>,
+    st: State<'_, AfterActionState>,
+    choice: AfterActionChoice,
+) -> Res<AfterActionDto> {
+    let st = st.inner().clone();
+    let st2 = st.clone();
+    let caps = tauri::async_runtime::spawn_blocking(move || match choice {
+        AfterActionChoice::Nothing => st2.caps(),
+        _ => st2.refresh_caps(),
+    })
+    .await
+    .map_err(|e| internal("끝난 뒤 동작 확인", e))?;
+    // 기준점은 세대를 받은 뒤 읽은 목록으로 둔다. 그사이 틱이 기준점을 바꿨으면 그 목록은 낡아 다시 읽는다(틱이 1초마다라
+    // 몇 번 안에 끝난다, Codex 증분 리뷰 high 2, app.md 구현 중 변경 953)
+    let mut tries = 0;
+    let set = loop {
+        let generation = st.with_machine(|m| m.generation());
+        let jobs = job_views(&app).unwrap_or_default();
+        tries += 1;
+        let r = st.with_machine(|m| {
+            (m.generation() == generation || tries >= 5)
+                .then(|| m.set_choice(choice.into(), caps, &jobs))
+        });
+        if let Some(r) = r {
+            break r;
+        }
+    };
+    set.map_err(|e| match e {
+        SetChoiceError::Unavailable(_) => AppError::invalid_input("이 항목은 고를 수 없음"),
+        SetChoiceError::Busy => AppError::invalid_input("카운트다운 중"),
+    })?;
+    Ok(st.publish(&app, |_| {}))
+}
+
+/// D9 [연장](역할 이름, DC-F6.5): 남은 시간을 30초로. 셈 중이 아니면 아무것도 하지 않는다.
+#[tauri::command]
+pub async fn extend_countdown<R: Runtime>(
+    app: AppHandle<R>,
+    st: State<'_, AfterActionState>,
+) -> Res<()> {
+    let st = st.inner().clone();
+    match st.with_machine(|m| m.extend(ClockRead::now())) {
+        Some(ev) => handle_event(&app, &st, ev),
+        None => {
+            st.publish(&app, |_| {});
+        }
+    }
+    Ok(())
+}
+
+/// D9 [취소]·Enter·Esc(DC-F6.3·F6.13): 닫고 선택을 아무것도 안 함으로.
+#[tauri::command]
+pub async fn cancel_countdown<R: Runtime>(
+    app: AppHandle<R>,
+    st: State<'_, AfterActionState>,
+) -> Res<()> {
+    let st = st.inner().clone();
+    if let Some(ev) = st.with_machine(|m| m.cancel()) {
+        handle_event(&app, &st, ev);
+    }
+    Ok(())
+}
+
+/// 프런트가 D9가 실제로 보이는지(대기열 맨 앞이고 `[aria-modal=true]`가 D9 하나) 알린다(DC-F6.6·DC-73). 보인 누적 시간만 센다.
+#[tauri::command]
+pub async fn countdown_visible<R: Runtime>(
+    app: AppHandle<R>,
+    st: State<'_, AfterActionState>,
+    visible: bool,
+) -> Res<()> {
+    let st = st.inner().clone();
+    match st.with_machine(|m| m.set_visible(visible, ClockRead::now())) {
+        Some(ev) => handle_event(&app, &st, ev),
+        None => {
+            st.publish(&app, |_| {});
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::{Cell, RefCell};
+
+    /// 켜기·끄기 호출을 적어 두는 가짜 부모 창
+    struct FakeOwner {
+        enabled: Option<bool>,
+        calls: RefCell<Vec<bool>>,
+        during: Cell<Option<bool>>,
+    }
+
+    impl FakeOwner {
+        fn new(enabled: Option<bool>) -> Self {
+            Self {
+                enabled,
+                calls: RefCell::new(Vec::new()),
+                during: Cell::new(None),
+            }
+        }
+    }
+
+    impl DialogOwner for FakeOwner {
+        fn enabled(&self) -> Option<bool> {
+            self.enabled
+        }
+
+        fn set_enabled(&self, enabled: bool) {
+            self.calls.borrow_mut().push(enabled);
+        }
+    }
+
+    #[test]
+    fn owner_block_disables_while_open_and_restores_after() {
+        let o = FakeOwner::new(Some(true));
+        {
+            let _b = OwnerBlock::new(&o, true);
+            o.during.set(o.calls.borrow().last().copied());
+        }
+        assert_eq!(
+            o.during.get(),
+            Some(false),
+            "창이 떠 있는 동안 꺼져 있어야 한다"
+        );
+        assert_eq!(*o.calls.borrow(), [false, true]);
+    }
+
+    #[test]
+    fn owner_block_restores_on_panic() {
+        let o = FakeOwner::new(Some(true));
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _b = OwnerBlock::new(&o, true);
+            panic!("폴더 창 실패");
+        }));
+        assert!(r.is_err());
+        assert_eq!(*o.calls.borrow(), [false, true]);
+    }
+
+    #[test]
+    fn owner_block_leaves_disabled_or_unknown_owner_and_off_switch_alone() {
+        for (enabled, disable) in [(Some(false), true), (None, true), (Some(true), false)] {
+            let o = FakeOwner::new(enabled);
+            drop(OwnerBlock::new(&o, disable));
+            assert!(o.calls.borrow().is_empty(), "{enabled:?} {disable}");
+        }
+    }
+
+    #[test]
+    fn owner_is_disabled_only_where_the_dialog_ignores_its_parent() {
+        // rfd gtk3 백엔드는 부모 핸들을 쓰지 않는다(Windows·macOS는 set_parent가 막는다)
+        assert_eq!(
+            DISABLE_OWNER_WHILE_OPEN,
+            !(cfg!(windows) || cfg!(target_os = "macos"))
+        );
+    }
+
+    #[test]
+    fn remove_job_tells_after_action_before_removing() {
+        // 지우기 직전에 끝난 뒤 동작에 알린다: 틱 사이에 등록되어 지워진 작업은 두 목록 어디에도 없어 혼합 틱을
+        // 놓친다(Codex 증분 리뷰 medium 5, app.md 구현 중 변경 953). 판정은 셸 시험이 보고, 여기는 부르는 순서만 지킨다
+        let src = include_str!("commands.rs");
+        let start = src.find("pub async fn remove_job<").expect("remove_job");
+        let body = &src[start..];
+        let body = &body[..body.find("\n}").expect("함수 끝")];
+        let note = body
+            .find("after_action::note_removing(&app, id)")
+            .expect("지우기를 알리지 않는다");
+        let remove = body.find("manager.remove(id)").expect("지우기");
+        assert!(note < remove, "지우기 전에 알려야 한다");
+    }
+
+    #[test]
+    fn pick_folder_parents_and_blocks_the_calling_window() {
+        // 실제 폴더 창은 시험에서 열 수 없어(모달, 메인 스레드) 본문에 두 줄이 남아 있는지 소스로 지킨다.
+        // 행동(앱 창이 막히는지)은 실기 점검 VM-4·R-4가 본다(app.md 구현 중 변경 702).
+        let src = include_str!("commands.rs");
+        let start = src.find("pub async fn pick_folder<").expect("pick_folder");
+        let body = &src[start..];
+        let body = &body[..body.find("\n}").expect("함수 끝")];
+        assert!(body.contains("window: Window<R>,"), "{body}");
+        assert!(
+            body.contains("OwnerBlock::new(&window, DISABLE_OWNER_WHILE_OPEN)"),
+            "{body}"
+        );
+        assert!(body.contains(".set_parent(&window)"), "{body}");
+        // 시작 폴더는 셸의 확인을 거친 값만 넘긴다(DC-F5.5, AC-F5-07)
+        assert!(
+            body.contains("folder_dialog_start(initial.as_deref())"),
+            "{body}"
+        );
+        // 시작 폴더 확인(`is_dir`)은 막는 호출이라 spawn_blocking 안에서 한다(F5-M1 리뷰 D1)
+        let blocking = body.find("spawn_blocking(move ||").expect("spawn_blocking");
+        let check = body.find("folder_dialog_start(").unwrap();
+        assert!(
+            blocking < check,
+            "시작 폴더 확인은 spawn_blocking 안에서 해야 한다"
+        );
+        assert!(body.contains("d.set_directory(dir)"), "{body}");
+        assert!(body.contains("d.set_title(t)"), "{body}");
+        let block = body.find("OwnerBlock::new").unwrap();
+        let open = body.find("blocking_pick_folder").unwrap();
+        assert!(block < open, "창을 열기 전에 막아야 한다");
+        // 창이 떠 있는 동안 '다 마치면' 카운트다운을 멈춘다(Codex 리뷰 high 1): 표지를 창보다 먼저, 같은 블로킹 범위에서 쥔다
+        let modal = body
+            .find("NativeModalGuard::new")
+            .expect("폴더 창이 카운트다운을 멈추지 않는다");
+        assert!(
+            blocking < modal && modal < open,
+            "창을 열기 전에 카운트다운을 멈춰야 한다"
+        );
+        // 표지를 창 끄기보다 먼저 쥔다: 지역 변수는 거꾸로 놓이므로 창을 다시 켠 뒤에 카운트다운이 다시 돈다. 반대면
+        // 창을 끈 직후·다시 켜기 직전에 입력이 막힌 채 셈이 돈다(Codex 증분 리뷰 medium 3, app.md 구현 중 변경 954)
+        assert!(
+            modal < block,
+            "NativeModalGuard를 OwnerBlock보다 먼저 만들어야 한다"
+        );
+    }
 }

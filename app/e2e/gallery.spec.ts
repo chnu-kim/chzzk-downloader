@@ -3,7 +3,8 @@
 // 앱 fixture(app.open)는 쓰지 않는다: 갤러리는 IPC도 Tauri도 없다.
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test as base, chromium, expect, type Page } from '@playwright/test';
 import { LOADER_DELAY_MS } from '../src/lib/timing';
@@ -72,9 +73,11 @@ async function smallTargets(page: Page, min: number) {
     const small: string[] = [];
     for (const el of document.querySelectorAll(sel)) {
       if (el.closest('[inert]')) continue;
-      // 보이는 대상: .sr-only 라디오는 label.choice, SecretField 안 input은 .field-wrap, summary는 자신
+      // 보이는 대상: .sr-only 라디오는 label.choice, 확인란은 감싼 label.checkbox(줄 전체가 누를 자리, ADR-0501),
+      // SecretField 안 input은 .field-wrap, summary는 자신
       let target: Element = el;
       if (el instanceof HTMLInputElement && el.type === 'radio') target = el.closest('label.choice') ?? el;
+      else if (el instanceof HTMLInputElement && el.type === 'checkbox') target = el.closest('label.checkbox') ?? el;
       else if (el instanceof HTMLInputElement && el.closest('.field-wrap')) target = el.closest('.field-wrap') ?? el;
       if (seen.has(target)) continue;
       seen.add(target);
@@ -125,8 +128,8 @@ test.describe('환경 행렬 axe', () => {
     }
   }
 
-  // 메뉴 트리거 넷(icon·text × md·sm) 모두 연다
-  for (const [i, name] of ['icon md', 'icon sm', 'text md', 'text sm'].entries()) {
+  // 메뉴 트리거 둘(icon × md·sm) 모두 연다. 글자 트리거는 DC-03 ⑤로 없앴다
+  for (const [i, name] of ['icon md', 'icon sm'].entries()) {
     for (const scheme of SCHEMES) {
       test(`메뉴 ${name} 열림 ${scheme}: axe 위반 0`, async ({ page }) => {
         await page.emulateMedia({ colorScheme: scheme });
@@ -212,6 +215,51 @@ test('forced-colors: Tab으로 포커스한 요소마다 outline-style ≠ none'
   }
   expect(seen.size).toBeGreaterThan(50);
   expect(missing, '포커스 링이 없는 요소').toEqual([]);
+});
+
+// forced-colors: Highlight 면 단추(주 단추·켜진 글자 토글·켜진 아이콘 토글)는 올림·눌림에도 면과 글자·아이콘 색을 지킨다
+// (DC-11 ①, M2b 리뷰 D1: 켜진 아이콘 토글에 포인터를 올리면 보통 hover 규칙이 면을 Canvas로 바꿔 HighlightText 아이콘이 사라졌다)
+test('forced-colors: Highlight 면 단추는 rest·hover·active에서 면 Highlight·글자 HighlightText를 지킨다', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await openGallery(page);
+  const sys = await page.evaluate(() => {
+    const d = document.createElement('div');
+    d.style.cssText = 'background:Highlight;color:HighlightText';
+    document.body.append(d);
+    const cs = getComputedStyle(d);
+    const r = { bg: cs.backgroundColor, fg: cs.color };
+    d.remove();
+    return r;
+  });
+  expect(sys.bg).not.toBe(sys.fg);
+  const KINDS = [
+    '[data-gallery="buttons"] .btn-primary:not([aria-disabled="true"])',
+    '.btn[aria-pressed="true"]:not([disabled]):not([aria-disabled="true"])',
+    '[data-gallery="icon-buttons"] .icon-btn[aria-pressed="true"]:not([disabled]):not([aria-disabled="true"])',
+  ];
+  for (const sel of KINDS) {
+    const b = page.locator(sel).first();
+    await expect(b, sel).toHaveCount(1);
+    await b.scrollIntoViewIfNeeded();
+    // 글자 단추는 라벨 상자의 색, 아이콘 단추는 아이콘(svg가 물려받는 단추 color)
+    const look = () =>
+      b.evaluate((el) => {
+        const fgEl = el.querySelector('.btn-label') ?? el;
+        return { bg: getComputedStyle(el).backgroundColor, fg: getComputedStyle(fgEl).color };
+      });
+    await page.mouse.move(0, 0);
+    await expect.poll(look, `${sel} rest`).toEqual(sys);
+    await b.hover();
+    await expect.poll(look, `${sel} hover`).toEqual(sys);
+    await page.mouse.down();
+    try {
+      await expect.poll(look, `${sel} active`).toEqual(sys);
+    } finally {
+      // 단추 밖에서 놓아 누름(click)을 만들지 않는다
+      await page.mouse.move(0, 0);
+      await page.mouse.up();
+    }
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -327,6 +375,81 @@ test('vocab.ts 어휘 전부가 갤러리에 보인다', async ({ page }) => {
   }
   expect(missing, '갤러리에 보이지 않는 어휘').toEqual([]);
 });
+
+// ---------------------------------------------------------------------------
+// T25.2(UI 개편 DC-25 ⑤ (b)): vocab.ts 값 가운데 앱 코드(src/lib, 갤러리·테스트·vocab.ts 자신 제외)에서 쓰이지 않는 값 0
+// ---------------------------------------------------------------------------
+const LIB_DIR = fileURLToPath(new URL('../src/lib/', import.meta.url));
+/** vocab 배열(이름·값). 불리언 이름·아이콘 목록은 어휘 노출 대상이 아니라 뺀다(위 어휘 단언과 같은 규칙) */
+function vocabArrays(src: string) {
+  return [...src.matchAll(/export const ([A-Z_]+) = \[([^\]]*)\] as const;/g)]
+    .filter(([, name]) => name !== 'BOOLEAN_PROPS' && name !== 'ICON_BUTTON_ICONS')
+    .map(([, name, body]) => ({ name, values: [...body.matchAll(/'([^']+)'/g)].map((m) => m[1]) }));
+}
+/** 앱 코드 글(.ts·.svelte, 테스트·vocab.ts 제외) */
+function appSources(dir: string, out: string[] = []): string[] {
+  for (const n of readdirSync(dir)) {
+    const p = join(dir, n);
+    if (statSync(p).isDirectory()) appSources(p, out);
+    else if (/\.(ts|svelte)$/.test(n) && !/\.test\.ts$/.test(n) && n !== 'vocab.ts' && !p.includes(`${join('lib', 'bindings')}`)) out.push(readFileSync(p, 'utf8'));
+  }
+  return out;
+}
+/** 쓰이지 않는 어휘 값(따옴표로 둘러싼 글자로 한 번이라도 나오면 쓰인다고 본다: `variant="ghost"`·`'ghost'`·템플릿) */
+function unusedVocab(vocabSrc: string, sources: string[]): string[] {
+  const all = sources.join('\n');
+  const used = (v: string) => all.includes(`'${v}'`) || all.includes(`"${v}"`) || all.includes(`\`${v}\``);
+  return vocabArrays(vocabSrc).flatMap(({ name, values }) => values.filter((v) => !used(v)).map((v) => `${name}:${v}`));
+}
+
+test('T25.2: vocab.ts 값은 모두 앱 코드에서 쓰인다(음성: 안 쓰이는 값을 넣은 합성 vocab은 걸린다)', () => {
+  const sources = appSources(LIB_DIR);
+  expect(sources.length).toBeGreaterThan(50);
+  expect(unusedVocab(readFileSync(VOCAB_TS, 'utf8'), sources)).toEqual([]);
+  const synthetic = "export const SYNTH_VARIANT = ['primary', 'never-used-synthetic-value'] as const;";
+  expect(unusedVocab(synthetic, sources)).toEqual(['SYNTH_VARIANT:never-used-synthetic-value']);
+});
+
+// T25.3(DC-25 ②): 토스트 견본은 움직이지 않고(애니메이션 none) 고정 위치가 아니다
+test('T25.3: 토스트 견본은 애니메이션 없음·문서 흐름 안', async ({ page }) => {
+  await openGallery(page);
+  const box = page.locator('[data-gallery-toasts]');
+  await box.scrollIntoViewIfNeeded();
+  const cards = box.locator('.notice-toast');
+  await expect(cards).toHaveCount(3);
+  const styles = await cards.evaluateAll((els) =>
+    els.map((el) => {
+      let fixed = false;
+      for (let n: Element | null = el; n; n = n.parentElement) if (getComputedStyle(n).position === 'fixed') fixed = true;
+      return { anim: getComputedStyle(el).animationName, fixed };
+    }),
+  );
+  for (const st of styles) {
+    expect(st.anim).toBe('none');
+    expect(st.fixed).toBe(false);
+  }
+});
+
+// T25.4(DC-25 ④): 툴바 세 구성 × 긴 이름을 720·320에서 한 줄(긴 계정 이름은 말줄임)
+for (const width of [720, 320]) {
+  test(`T25.4: 툴바 세 구성이 ${width}에서 한 줄이고 긴 계정 이름은 말줄임`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await openGallery(page);
+    const bars = page.locator('[data-gallery-toolbar] .toolbar');
+    await expect(bars).toHaveCount(5);
+    const rows = await bars.evaluateAll((els) =>
+      els.map((bar) => {
+        const kids = [...bar.querySelectorAll('button, .app-name')].map((k) => k.getBoundingClientRect());
+        const tops = kids.map((r) => Math.round(r.top + r.height / 2));
+        const text = bar.querySelector('.account-text') as HTMLElement | null;
+        return { spread: tops.length ? Math.max(...tops) - Math.min(...tops) : 0, clipped: text ? text.scrollWidth > text.clientWidth : null, ellipsis: text ? getComputedStyle(text).textOverflow : null };
+      }),
+    );
+    for (const r of rows) expect(r.spread).toBeLessThanOrEqual(2);
+    // 긴 이름(둘째 묶음)은 넘치면 말줄임이다
+    for (const r of rows.filter((x) => x.clipped)) expect(r.ellipsis).toBe('ellipsis');
+  });
+}
 
 // ---------------------------------------------------------------------------
 // 아이콘 번짐(래스터, [잠정]): 라이트 · DPR 1·2로 아이콘 시트를 찍고 icons-blur.mjs로 잰다

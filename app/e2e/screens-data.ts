@@ -129,6 +129,11 @@ const settleCardTop = async (page: Page, env: Env) => {
   if (env.vp.height < 400) await page.locator('.video-card').evaluate((el) => el.scrollIntoView({ block: 'start' }));
 };
 
+/** 설정 › 정보 절 머리를 화면 위로(F3-M4 장면): 절 제목이 뷰포트 맨 위에 오게 스크롤한다 */
+const settleAbout = async (page: Page) => {
+  await page.getByRole('heading', { name: t('settings.about.title'), level: 2 }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
+};
+
 /** 구간 편집 화면(range-editor.md, D67): 카드를 불러와 [구간 편집…]을 눌러 연다. 편집 화면은 body 직속 모달 층이다 */
 const editorDialog = (page: Page) => page.getByRole('dialog', { name: t('rangeEditor.title') });
 const openEditorScene = async (app: App, env: Env, url: string) => {
@@ -154,7 +159,7 @@ const loadEditorMeta = (page: Page, time: number) =>
     }, time);
 
 /** 타임라인을 Ctrl+휠로 확대한다(트랙 칸의 `at` 비율 x가 중심). 실제 휠 대신 이벤트를 쏜다: 스냅샷이 마우스 위치에 기대지 않게 */
-const zoomEditor = (page: Page, at: number, deltaY = -900) =>
+export const zoomEditor = (page: Page, at: number, deltaY = -900) =>
   editorDialog(page)
     .locator('.track')
     .evaluate(
@@ -223,11 +228,16 @@ export const SCREENS: Screen[] = [
     drive: async (app, env) => {
       await loadCard(app, VOD.url);
       // 오디오만 행을 고른 모습: 이름 칸 확장자가 .m4a, 꼬리표는 비디오 행에만
-      await app.page.locator('label').filter({ hasText: t('quality.audioOnly') }).click();
+      // 그 행이 바닥 고정 줄 위로 올라올 만큼만 내린 뒤 누른다(audio.spec과 같은 이유: 자동 스크롤은 가운데로 끌어온다)
+      const audio = app.page.locator('label').filter({ hasText: t('quality.audioOnly') });
+      await audio.evaluate((el) => el.scrollIntoView({ block: 'nearest' }));
+      await audio.click();
+      // 고른 뒤에는 다른 카드 장면처럼 맨 위(카드 머리)에서 잰다: 스크롤 중간 위치는 장면마다 달라 고정 줄 가림 판정이 흔들린다
+      await app.page.locator('main.main').evaluate((el) => el.scrollTo(0, 0));
       await env.tick?.(CHECK_DEBOUNCE_MS + 50);
     },
     // 이름 칸 확장자가 바뀌고 검사가 끝나 [받기]가 켜진 뒤(비활성 면의 대비는 잴 대상이 아니다)
-    ready: (p) => p.locator('.card-footer button:not([aria-disabled="true"])', { hasText: t('card.download') }),
+    ready: (p) => p.locator('.card-footer button:not([aria-disabled="true"])', { hasText: new RegExp(`^\\s*${t('card.download')}\\s*$`) }),
     settle: settleCardTop,
     card: true,
   },
@@ -239,7 +249,7 @@ export const SCREENS: Screen[] = [
       await loadCard(app, VOD.url);
       await env.tick?.(CHECK_DEBOUNCE_MS + 50);
       // 검사가 끝나 [받기]가 켜진 뒤(비활성 면의 대비는 잴 대상이 아니다)
-      await expect(app.page.locator('.card-footer button:not([aria-disabled="true"])', { hasText: t('card.download') })).toBeVisible();
+      await expect(app.page.locator('.card-footer button:not([aria-disabled="true"])', { hasText: new RegExp(`^\\s*${t('card.download')}\\s*$`) })).toBeVisible();
       // 기본 펼침 그대로다: [영상 보기]를 누르기 전에는 watch_open이 없다(PS6·PS8)
     },
     ready: (p) => p.getByRole('button', { name: t('watch.start.label') }),
@@ -288,7 +298,7 @@ export const SCREENS: Screen[] = [
       });
       await env.tick?.(CHECK_DEBOUNCE_MS + 50);
       // 검사가 끝나 [받기]가 켜진 뒤(비활성 면의 대비는 잴 대상이 아니다)
-      await expect(app.page.locator('.card-footer button:not([aria-disabled="true"])', { hasText: t('card.download') })).toBeVisible();
+      await expect(app.page.locator('.card-footer button:not([aria-disabled="true"])', { hasText: new RegExp(`^\\s*${t('card.download')}\\s*$`) })).toBeVisible();
       await app.page.getByRole('button', { name: t('watch.start.label') }).click();
     },
     ready: (p) => p.locator('video'),
@@ -303,7 +313,7 @@ export const SCREENS: Screen[] = [
       await loadCard(app, VOD.url);
       await env.tick?.(CHECK_DEBOUNCE_MS + 50);
       // 검사가 끝나 [받기]가 켜진 뒤(비활성 면의 대비는 잴 대상이 아니다)
-      await expect(app.page.locator('.card-footer button:not([aria-disabled="true"])', { hasText: t('card.download') })).toBeVisible();
+      await expect(app.page.locator('.card-footer button:not([aria-disabled="true"])', { hasText: new RegExp(`^\\s*${t('card.download')}\\s*$`) })).toBeVisible();
       await app.page.getByRole('button', { name: t('watch.start.label') }).click();
     },
     ready: (p) => p.getByText(t('watch.error.body')),
@@ -326,6 +336,41 @@ export const SCREENS: Screen[] = [
     ready: (p) => p.getByText(t('filename.willSaveAs', { name: `${R.suggestedFileName} (0.10.00~2.30.00)` })),
     settle: settleCardTop,
     card: true,
+  },
+  {
+    // f7 카드 인라인 예약 펼침(DC-F7.11, AC-F7-12): 채움은 바닥 줄 [받기] 하나이고 확정 [예약]은 테두리다
+    id: '카드 예약 펼침',
+    slug: 'card-schedule-open',
+    scenario: () => ({ resolve: { [R.url]: R } }),
+    drive: async (app, env) => {
+      await loadCard(app, R.url);
+      await env.tick?.(CHECK_DEBOUNCE_MS + 50);
+      // 마우스로 누른다. locator.click()은 누르기 전에 붙은 바닥 줄 단추를 제자리까지 스크롤해(사람은 하지 않는 이동) 카드 머리가 가린다
+      // 검사 결과 전에는 [받기]와 같이 막혀 있다(aria-disabled): 풀린 뒤 누른다
+      const btn = open(app.page, t('card.schedule'));
+      await expect(btn).not.toHaveAttribute('aria-disabled', 'true');
+      // 바닥 줄이 고정되지 않는 좁은 창·큰 글자에서는 단추가 화면 밖이다: 그때만 사람처럼 스크롤해 보인 뒤 누른다
+      const vp = app.page.viewportSize();
+      let box = await btn.boundingBox();
+      if (box && vp && (box.y < 0 || box.y + box.height > vp.height)) {
+        await btn.scrollIntoViewIfNeeded();
+        box = await btn.boundingBox();
+      }
+      if (!box) throw new Error('[다운로드 예약] 상자 없음');
+      await app.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await app.page.getByRole('group', { name: t('schedule.group') }).waitFor();
+    },
+    ready: (p) => p.getByRole('group', { name: t('schedule.group') }).getByRole('button', { name: t('schedule.confirm'), exact: true }),
+    // 앱이 둔 스크롤 자리 그대로 잰다(펼치면 시 칸에 포커스가 있고 그 칸이 보이게 맞춘다): 카드 머리로 올리면 포커스가 화면 밖에 남는다
+    card: true,
+    extra: async (page) => {
+      const prim = await page.evaluate(() =>
+        [...document.querySelectorAll('.btn-primary')].filter((e) => !e.closest('[inert]')).map((e) => e.closest('.card-footer') != null),
+      );
+      expect(prim, '예약 펼침의 채움 버튼은 바닥 줄 [받기] 하나').toEqual([true]);
+      const confirm = page.getByRole('group', { name: t('schedule.group') }).getByRole('button', { name: t('schedule.confirm'), exact: true });
+      await expect(confirm).not.toHaveClass(/btn-primary/);
+    },
   },
   {
     id: '구간 편집 화면(재생 전)',
@@ -428,10 +473,10 @@ export const SCREENS: Screen[] = [
       await openEditorScene(app, env, R.url);
       await app.page.getByRole('textbox', { name: t('range.start') }).fill('0:10:00');
       await app.page.getByRole('textbox', { name: t('range.end') }).fill('0:40:00');
-      // 오른쪽 끝을 중심으로 확대하면 두 손잡이가 모두 왼쪽 밖이라 세로로 반씩 쌓인다
+      // 오른쪽 끝을 중심으로 확대하면 두 손잡이가 모두 왼쪽 밖이라 시간 순서대로 가로로 나란히 선다(DC-46 ②: 시작 칩이 가장자리)
       await zoomEditor(app.page, 0.98, -1200);
     },
-    ready: (p) => editorDialog(p).getByRole('slider', { name: t('range.start') }).and(p.locator('[data-stack="top"]')),
+    ready: (p) => editorDialog(p).getByRole('slider', { name: t('range.start') }).and(p.locator('[data-pair="edge"]')),
   },
   {
     id: '구간 편집 화면(적용 오류)',
@@ -514,7 +559,13 @@ export const SCREENS: Screen[] = [
   {
     id: '작업 목록(상태 전부)',
     slug: 'jobs-all',
-    scenario: (_env, now) => ({ auth: SIGNED_IN, jobs: jobStateSet(true, now) }),
+    // 잠자기 방지 줄(UI 개편 DC-58)도 이 장면에서 본다: 셸이 보호를 얻은 상태(keep-awake true)
+    // 받는 중 생방송 행 하나를 더한다([녹화 마치기]가 ⋯ 밖·[취소] 앞, UI 개편 DC-69 T69.6)
+    scenario: (_env, now) => ({
+      auth: SIGNED_IN,
+      jobs: [...jobStateSet(true, now), job(30, { title: '녹화 중인 방송', kind: 'live', playbackKind: 'live', status: 'running', progress: liveProg() })],
+      keepAwake: true,
+    }),
     ready: (p) => p.getByRole('article', { name: jobRowName(SAME_PREFIX_TITLES[0]) }),
     aligned: ['배너 왼쪽', '배너 오른쪽', '툴바 끝 요소'],
   },
@@ -538,14 +589,22 @@ export const SCREENS: Screen[] = [
     slug: 'jobs-toast',
     scenario: (_env, now) => ({ jobs: jobStateSet(false, now) }),
     ready: (p) => p.getByRole('article', { name: jobRowName(SAME_PREFIX_TITLES[0]) }),
-    // 첫 행의 [⋯] › 주소 복사 → 토스트 하나(목록을 지우지 않는다)
+    // 목록 맨 위 행의 [⋯] › 주소 복사 → 토스트 하나(목록을 지우지 않는다). 복사 성공은 토스트가 없으므로(DC-16 T16.2) 실패 토스트(danger)를 띄운다
     toastAction: async (app) => {
-      // 클립보드 권한은 러너마다 달라 성공·실패 토스트가 갈린다: 쓰기를 늘 성공으로 고정해 촬영을 결정적으로 만든다
+      // 클립보드 권한은 러너마다 다르다: 쓰기를 늘 실패로 고정해 촬영을 결정적으로 만든다
       await app.page.evaluate(() => {
-        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.resolve() } });
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('합성 거부')) } });
       });
-      await app.page.getByRole('button', { name: t('a11y.more', { title: SAME_PREFIX_TITLES[0] }) }).click();
+      // 전에는 첫 화면 아래에 있는 행(SAME_PREFIX_TITLES[0], 목록 맨 끝)의 [⋯]를 눌렀다. Playwright click의 자체 스크롤
+      // (scrollIntoViewIfNeeded)이 앞 단계가 남긴 자리에 따라 멈추는 곳이 달라 sticky/cut이 3~13으로 흔들렸다(M2b 리뷰 넘김).
+      // 목록 맨 위 행의 [⋯]를 사용자 Tab과 같은 브라우저 포커스 스크롤로 보이게 한 뒤 누른다(보이면 스크롤 0). 그 뒤 메뉴 닫힘·포커스 복귀·
+      // 토스트 바닥 여백이 만든 목록 자리는 되돌리지 않고 그대로 잰다(M9 리뷰 D8: 결과를 지우면 토스트 때문에 목록이 튀는 퇴행을 못 본다)
+      const moreName = new RegExp(`${t('a11y.more', { title: '\u0000' }).split('\u0000')[1]}$`);
+      const more = app.page.locator('.job-list > li').first().getByRole('button', { name: moreName });
+      await more.evaluate((el) => (el as HTMLElement).focus());
+      await more.click();
       await app.page.getByRole('menuitem', { name: t('action.copyUrl') }).click();
+      await app.page.locator('.notice-toast').first().waitFor();
     },
     alignedToast: ['토스트 왼쪽', '토스트 오른쪽'],
   },
@@ -599,7 +658,7 @@ export const SCREENS: Screen[] = [
       await open(app.page, t('header.settings')).click();
       await open(app.page, t('editors.invite.make')).click();
     },
-    ready: (p) => p.getByLabel(t('editors.invite.label')),
+    ready: (p) => p.getByRole('textbox', { name: t('editors.invite.label') }),
     only: ['라이트 720', '다크 960', '아주 크게 320 다크'],
   },
   {
@@ -617,15 +676,50 @@ export const SCREENS: Screen[] = [
     card: true,
   },
   {
-    id: '설정(고급 펼침)',
+    // slug는 기준선·하네스 비교를 이어 가려고 그대로 둔다('고급' 절은 UI 개편 DC-74로 없어졌고 지금은 계정 절의 쿠키 펼침 행)
+    id: '설정(네이버 로그인 정보 펼침)',
     slug: 'settings-advanced',
     scenario: (_env, now) => ({}),
     drive: async (app) => {
       await open(app.page, t('header.settings')).click();
-      await app.page.locator('summary', { hasText: t('settings.advanced') }).click();
+      await app.page.locator('summary', { hasText: t('dialog.legacy.item.cookies') }).click();
     },
     ready: (p) => p.getByLabel('NID_AUT', { exact: true }),
     only: ['라이트 720', '다크 960', '아주 크게 320 다크'],
+  },
+  // 설정 › 정보 [복사할 내용] 펼침(F3-M4, DC-F3.3 AC-F3-07): 접힘·펼침 두 장면. 정보 절을 화면 위로 올려 잰다
+  {
+    id: '설정 정보(복사할 내용 접힘)',
+    slug: 'about-diag',
+    scenario: (_env, now) => ({ auth: SIGNED_IN }),
+    drive: async (app) => {
+      await open(app.page, t('header.settings')).click();
+    },
+    ready: (p) => p.locator('summary', { hasText: t('about.preview.title') }),
+    settle: settleAbout,
+  },
+  {
+    id: '설정 정보(복사할 내용 펼침)',
+    slug: 'about-diag-open',
+    scenario: (_env, now) => ({ auth: SIGNED_IN }),
+    drive: async (app) => {
+      await open(app.page, t('header.settings')).click();
+      await app.page.locator('summary', { hasText: t('about.preview.title') }).click();
+    },
+    ready: (p) => p.locator('pre.report-block'),
+    settle: settleAbout,
+  },
+  // B6 비정상 종료 안내(f1 F1-M4, AC-F1-15: 하네스 banner-b6의 axe·one-line/wrap·target-size). 자동 보내기 꺼짐 + 미정 기록이라
+  // [관리자에게 보내기…](C-f1-10, F2-M4)가 붙은 모양(동작 둘 + ✕). 제목 한 줄은 넓은 창 한 줄 목록(ONE_LINE_WIDE, C-f1-1)이 본다
+  {
+    id: '비정상 종료 안내(B6)',
+    slug: 'banner-b6',
+    scenario: (_env, now) => ({
+      auth: SIGNED_IN,
+      info: { crashNotice: { crash: { exit: 'panic', panickedAt: now - 3600, location: 'crates/shell/src/app.rs:42' }, acknowledged: false, send: 'pending', autoEligible: true } },
+    }),
+    ready: (p) => p.getByText(t('crash.banner.title'), { exact: true }),
+    aligned: ['입력줄 왼쪽', '배너 왼쪽', '배너 오른쪽'],
   },
   {
     id: '로그인 처음',
@@ -674,7 +768,7 @@ export const SCREENS: Screen[] = [
     drive: async (app) => {
       await app.ctl((c, p) => c.emit('close-requested', p), { running: 2 });
     },
-    ready: (p) => p.getByRole('dialog', { name: t('dialog.close.title') }),
+    ready: (p) => p.getByRole('alertdialog', { name: t('dialog.close.title') }),
     dialog: true,
   },
   {
@@ -684,7 +778,7 @@ export const SCREENS: Screen[] = [
     drive: async (app) => {
       await open(app.page, t('a11y.cancelJob', { title: '받는 중인 영상' })).click();
     },
-    ready: (p) => p.getByRole('dialog', { name: t('dialog.cancel.title', { title: '받는 중인 영상' }) }),
+    ready: (p) => p.getByRole('alertdialog', { name: t('dialog.cancel.title', { title: '받는 중인 영상' }) }),
     dialog: true,
   },
   {
@@ -696,25 +790,52 @@ export const SCREENS: Screen[] = [
     drive: async (app) => {
       await open(app.page, t('action.stopRecording')).click();
     },
-    ready: (p) => p.getByRole('dialog', { name: t('dialog.stopLive.title', { title: '녹화 중인 방송' }) }),
+    ready: (p) => p.getByRole('alertdialog', { name: t('dialog.stopLive.title', { title: '녹화 중인 방송' }) }),
     dialog: true,
   },
   {
-    id: 'D3 이전 설정 찾음',
-    slug: 'dialog-d3',
-    scenario: (_env, now) => ({ info: { legacyCandidate: { dir: '/e2e/legacy', recentCount: 3, hasCookies: true, cookiesOff: false } } }),
-    ready: (p) => p.getByRole('dialog', { name: t('dialog.legacy.title') }),
+    // f6 D9(DC-F6.13, AC-F6-17 갤러리 1장): 셸 1초 틱을 멈춰 점검·촬영 도중 남은 초가 줄거나 실행돼 닫히지 않게 한다
+    id: 'D9 끝난 뒤 끄기 카운트다운',
+    slug: 'dialog-d9',
+    scenario: () => ({ afterAction: { choice: 'shutDown', freeze: true } }),
+    drive: async (app) => {
+      await app.ctl((c) => c.fireAfterAction(), null);
+    },
+    ready: (p) => p.getByRole('alertdialog', { name: t('dialog.afterDoneShutdown.title') }),
     dialog: true,
+  },
+  {
+    // f6 목록 제목 줄 Select(DC-F6.1·F6.4, AC-F6-16): 잠재우기를 고른 채 끄기는 고를 수 없음(Linux logind 허락 없음) → 이유 줄 + 상태 줄
+    id: '목록 제목 줄 모두 마친 뒤 동작',
+    slug: 'jobs-after-action',
+    os: 'linux',
+    scenario: () => ({
+      afterAction: { choice: 'sleep', shutDown: 'notPermitted' },
+      jobs: [
+        job(1, { title: '받는 중인 영상', status: 'running', progress: prog() }),
+        job(2, { title: '받은 영상', status: 'completed', finalBytes: 1_234_567_890 }),
+      ],
+    }),
+    ready: (p) => p.getByRole('combobox', { name: t('afterDone.label') }),
+  },
+  {
+    // UI 개편 DC-71: 예전 설정 가져오기는 대화상자가 아니라 홈 안 알림이다(옛 장면 dialog-d3)
+    id: '홈 예전 설정 가져오기 알림',
+    slug: 'home-legacy',
+    scenario: (_env, now) => ({ info: { legacyCandidate: { dir: '/e2e/legacy', recentCount: 3, hasCookies: true, cookiesOff: false } } }),
+    ready: (p) => p.locator('.legacy-notice'),
   },
   {
     id: 'D4 로그아웃 확인',
     slug: 'dialog-d4',
-    scenario: (_env, now) => ({ auth: SIGNED_IN }),
+    // 받는 작업이 있을 때(본문 두 조각, DC-72). 없을 때는 하네스 x-dialog-d4-no-jobs
+    scenario: (_env, now) => ({ auth: SIGNED_IN, jobs: [job(1, { title: '받는 중인 영상', status: 'running', progress: prog() })] }),
     drive: async (app) => {
-      await open(app.page, '테스트 채널').click();
-      await app.page.getByRole('menuitem', { name: t('account.logout') }).click();
+      // 로그아웃은 설정 › 계정 절 한 곳(DC-03, ADR-0066): 툴바 계정 단추로 간다
+      await app.page.locator('header [data-account-button]').click();
+      await app.page.getByRole('button', { name: t('account.logout') }).click();
     },
-    ready: (p) => p.getByRole('dialog', { name: t('dialog.logout.title') }),
+    ready: (p) => p.getByRole('alertdialog', { name: t('dialog.logout.title') }),
     dialog: true,
   },
   {
@@ -724,7 +845,7 @@ export const SCREENS: Screen[] = [
     drive: async (app) => {
       await open(app.page, t('update.install')).click();
     },
-    ready: (p) => p.getByRole('dialog', { name: t('dialog.update.title') }),
+    ready: (p) => p.getByRole('alertdialog', { name: t('dialog.update.title') }),
     dialog: true,
   },
   {
@@ -744,7 +865,21 @@ export const SCREENS: Screen[] = [
     drive: async (app) => {
       await open(app.page, t('action.overwriteAndDownload')).click();
     },
-    ready: (p) => p.getByRole('dialog', { name: t('dialog.overwrite.title', { name: '같은 이름.mp4' }) }),
+    ready: (p) => p.getByRole('alertdialog', { name: t('dialog.overwrite.title') }),
+    dialog: true,
+  },
+  // D10 크래시 보고 동의 이번 건 판(f2 F2-M4, AC-F2-17·19: 하네스 dialog/*·axe·overflow/fixed-y). B6 [관리자에게 보내기…]로 연다
+  {
+    id: 'D10 크래시 보고 동의',
+    slug: 'dialog-d10',
+    scenario: (_env, now) => ({
+      auth: SIGNED_IN,
+      info: { crashNotice: { crash: { exit: 'panic', panickedAt: now - 3600, location: 'crates/shell/src/app.rs:42' }, acknowledged: false, send: 'pending', autoEligible: true } },
+    }),
+    drive: async (app) => {
+      await open(app.page, t('crash.review')).click();
+    },
+    ready: (p) => p.getByRole('alertdialog', { name: t('crash.consent.title') }),
     dialog: true,
   },
 ];

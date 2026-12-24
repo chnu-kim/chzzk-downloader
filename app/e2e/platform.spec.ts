@@ -80,7 +80,7 @@ test('제목과 표지 넣기: 설정 토글은 기본 켬이고 끄면 embedMet
   await app.axe('설정 제목과 표지 넣기');
 });
 
-test('연결 대기: 줄무늬 막대·퍼센트 유지·경과 시간, 1분 넘겨 풀리면 회복 줄이 10초 보인다', async ({ app }) => {
+test('연결 대기: 확정 막대(받는 중 색)·퍼센트 유지·경과 시간, 1분 넘겨 풀리면 회복 줄이 10초 보인다', async ({ app }) => {
   const { page } = app;
   await page.clock.install({ time: new Date('2026-03-01T00:00:00+09:00') });
   await app.open({ jobs: [job(1, { title: '끊기는 영상', status: 'running', progress: prog() })] });
@@ -89,11 +89,11 @@ test('연결 대기: 줄무늬 막대·퍼센트 유지·경과 시간, 1분 넘
 
   await app.ctl((c, gb) => c.progress(1, 2 * gb, 4 * gb, 'waitingNetwork'), GB);
   await expect(item.getByText(t('job.waitingNetwork.body'))).toBeVisible();
-  await expect(item.getByRole('progressbar')).toHaveAttribute('data-state', 'waiting');
+  await expect(item.getByRole('progressbar')).toHaveAttribute('data-state', 'active');
   // 퍼센트는 뒤로 가지 않는다(P-4): 처음 보인 57%가 바닥이라 2GiB/4GiB(50%)로 줄어도 57%를 유지한다
   await expect(item).toContainText('57%');
   await expect(item).not.toContainText(/\/s|남음/);
-  await expect(item).toContainText(`연결 대기 중 · 1분째 · ${formatFileSize(2 * GB, 1000)} 받음`);
+  await expect(item).toContainText(`연결 대기 중 · 1분째 · ${formatFileSize(2 * GB, 1000)} 다운로드됨`);
   await app.axe('연결 대기 행');
 
   // 1분 넘게 기다린 뒤: 경과 글자가 흐르고, 풀리면 회복 줄

@@ -189,6 +189,7 @@ fn progress_tuples_are_flattened() {
 
 fn job(status: JobStatus) -> JobDto {
     JobDto {
+        scheduled_at: None,
         id: JobId(41),
         url: "https://chzzk.naver.com/video/123".into(),
         title: "제목".into(),
@@ -203,6 +204,7 @@ fn job(status: JobStatus) -> JobDto {
         progress: None,
         error: None,
         partial_bytes: None,
+        partial_total_bytes: None,
         final_bytes: None,
         missing: false,
         created_at: 1_759_650_000,
@@ -240,6 +242,8 @@ fn job_event_status_snapshot() {
     j.error =
         Some(AppError::from(chzzk_core::Error::NoPlayback { adult: false }).at(Stage::Resolve));
     j.partial_bytes = Some(1_234_567);
+    // 재시작 뒤 막대용 총량(UI 개편 M8b): camelCase 키 `partialTotalBytes`
+    j.partial_total_bytes = Some(4_938_268);
     j.finished_at = Some(1_759_650_100);
     assert_eq!(
         to_json(&JobEvent::Status { job: j }),
@@ -266,6 +270,7 @@ fn job_event_status_snapshot() {
                     "payload": {"type": "noPlayback", "adult": false}
                 },
                 "partialBytes": 1_234_567,
+                "partialTotalBytes": 4_938_268,
                 "finalBytes": null,
                 "missing": false,
                 "createdAt": 1_759_650_000u64,
@@ -273,10 +278,20 @@ fn job_event_status_snapshot() {
                 "stoppedAt": null,
                 "range": null,
                 "liveEnd": null,
-                "chat": null
+                "chat": null,
+                // 예약 받기(f7 DC-F7.5): 예약이 없으면 null
+                "scheduledAt": null
             }
         })
     );
+}
+
+/// 예약 시각은 UTC 초 숫자로 `scheduledAt`에 실린다(f7 DC-F7.5).
+#[test]
+fn job_dto_carries_scheduled_at() {
+    let mut j = job(JobStatus::Queued);
+    j.scheduled_at = Some(1_759_700_000);
+    assert_eq!(to_json(&j)["scheduledAt"], json!(1_759_700_000u64));
 }
 
 /// 끝난 생방송 녹화의 이유 모양(`gaps`는 모르면 null).
@@ -865,16 +880,35 @@ fn app_info_json_carries_platform_and_appearance() {
         data_dir: "d".into(),
         log_dir: "l".into(),
         default_download_folder: "f".into(),
-        features: Features { auth: true },
+        features: Features {
+            auth: true,
+            crash_report: false,
+        },
         platform,
+        os_version: Some("10.0.26100".into()),
+        arch: "x86_64".into(),
+        webview_version: None,
         text_scale,
         theme,
         legacy_candidate: None,
+        crash_report_auto: true,
+        crash_notice: None,
+        auto_resume_settling: true,
     };
     let v = to_json(&info(OsDto::Macos, TextScale::XLarge, Theme::Dark));
     assert_eq!(v["platform"], "macos");
+    // 진단 정보 필드(DC-F3.5): camelCase, 모르면 null
+    assert_eq!(v["osVersion"], "10.0.26100");
+    assert_eq!(v["arch"], "x86_64");
+    assert_eq!(v["webviewVersion"], serde_json::Value::Null);
     assert_eq!(v["textScale"], "x-large");
     assert_eq!(v["theme"], "dark");
+    // 크래시 보고 자동 보내기 유효값(f2 DC-F2.5)
+    assert_eq!(v["crashReportAuto"], true);
+    // 기능 플래그는 camelCase(app.md 구현 중 변경 654)
+    assert_eq!(v["features"]["crashReport"], false);
+    // 자동 이어받기 시도 중 표지(UI 개편 DC-33 ⑥ T33.4): camelCase 불리언
+    assert_eq!(v["autoResumeSettling"], true);
     let v = to_json(&info(OsDto::Windows, TextScale::Large, Theme::Light));
     assert_eq!(
         (

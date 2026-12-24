@@ -43,6 +43,12 @@ const GLOBAL_FILES = new Set([APP_CSS]);
 const HTML_FONT_FILES = new Set([APP_CSS, SITE_CSS]);
 /** DX4: 휠·제스처·컨텍스트 메뉴 리스너를 둘 수 있는 파일 이름. guards.ts 말고 구간 편집 타임라인만 휠을 직접 단다({ passive: false }, range-editor.md RE11). */
 const GUARDS_BASENAMES = new Set(['guards.ts', 'EditorTimeline.svelte']);
+/**
+ * DX4: 사용자가 직접 스크롤했는지 보기만 하는 수동 휠 리스너를 둘 수 있는 파일. 쉬는 자리·포커스 줄 맞춤이 사용자가 움직이면
+ * 그만두려고 휠을 본다(기본 동작은 막지 않는다, app.md 구현 중 변경 301 덧붙임). 감지 함수는 reveal.ts `onUserScroll` 하나이고
+ * 다른 파일은 그것을 import한다. 이 파일에서도 'wheel'만, 그리고 이름을 변수로 받는 것까지 모든 addEventListener가 `passive: true`일 때만 허용한다
+ */
+const PASSIVE_WHEEL_FILES = new Set(['app/src/lib/reveal.ts']);
 /** DX2: `cursor`·`user-select` 선언을 둘 수 있는 전역 CSS. */
 const POINTER_STYLE_FILES = new Set([APP_CSS, SITE_CSS]);
 
@@ -75,6 +81,7 @@ const MSG = {
   DS7: 'title= 속성은 허용 목록에 이유와 함께만',
   DS8: 'cursor: pointer가 앱 소스에 있다',
   DS9: 'Worker HTML 템플릿에 <style·style=·<script·onclick= 금지',
+  DS10: 'btn-inline 금지(이동은 Link 요소, 동작은 Button, DC-15)',
   DP1: 'vocab.ts 없음 또는 prop 값이 어휘 밖',
   DP2: 'ui/ 컴포넌트의 불리언 prop은 BOOLEAN_PROPS만',
   DP3: '이벤트 prop은 on + 소문자 동사 하나, 같은 뜻 둘 금지',
@@ -83,16 +90,18 @@ const MSG = {
   DX1: 'data-tauri-drag-region·titleBarStyle·hiddenTitle 금지',
   DX2: 'cursor: not-allowed 금지, cursor·user-select 선언은 전역 CSS에만',
   DX3: '<img·<a 에는 draggable="false"가 필요하다',
-  DX4: 'wheel·gesture·webkitmouseforce·contextmenu 리스너는 guards.ts(와 구간 편집 EditorTimeline.svelte)에만',
+  DX4: 'wheel·gesture·webkitmouseforce·contextmenu 리스너는 guards.ts(와 구간 편집 EditorTimeline.svelte)에만, 이름을 상수·배열로 넘겨도 같다(사용자 스크롤 감지 수동 휠은 reveal.ts에서 passive: true로만)',
   DX5: 'pointer 미디어 쿼리·maxTouchPoints·navigator.platform·userAgent 금지(플랫폼은 Rust가 준다)',
   DX6: 'IME 조합 입력 처리 규칙 위반(isImeKey, Enter 분기, compositionend + setTimeout)',
   DX7: 'navigator.clipboard.readText( 금지',
   DX8: 'prefers-contrast: less·custom 금지',
   DX9: '컨트롤에 height 선언 금지(min-height만)',
+  DL15: '글자를 품은 컨트롤의 위아래 여백은 높이 토큰 계산 calc((var(--control-h*) - var(--leading-*)) / n)만(padding 단축·리터럴 금지)',
   DX10: '로딩 표시는 useDelayedLoading 경유, setTimeout에 숫자 리터럴 금지',
   DX11: '조사 선택 함수 금지',
   DX12: 'role="alert" 리터럴은 Notice.svelte에만',
-  DX13: '오버레이에 color-mix(… transparent) 금지',
+  DX13: '끌어 놓기 덮개의 color-mix(… transparent)는 막(.drop-overlay background) 하나만(DC-32 32-2, 흐림은 DL8이 막는다)',
+  DL16: 'forced-colors 블록 안 색은 시스템 색 키워드만(작성자 색 var(--…) 금지, DC-11 T11.8)',
 };
 
 // ---------------------------------------------------------------------------
@@ -351,6 +360,13 @@ const NAMED_COLORS = new Set(
     'aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen'
   ).split(' '),
 );
+/**
+ * DL8 예외: forced 블록 안에서 `forced-color-adjust: none`을 둘 수 있는 선택자(design/ui.css만). 받침(backplate)을 없앨 글자 상자(DC-11 ①, AD-30)와
+ * 값 모름 진행 막대 무늬(UI 개편 DC-19 ④: 강제 색이 사선 무늬를 지우지 않게 시스템 색 CanvasText 줄·Canvas 바탕으로 그린다)
+ */
+const FORCED_ADJUST_SELECTORS = new Set(['.btn-label', '.progress:not([aria-valuenow]) > .fill']);
+/** CSS 시스템 색 키워드(DL16) */
+const SYSTEM_COLOR_RE = /\b(?:Canvas|CanvasText|LinkText|VisitedText|ActiveText|ButtonFace|ButtonText|ButtonBorder|Field|FieldText|Highlight|HighlightText|SelectedItem|SelectedItemText|Mark|MarkText|GrayText|AccentColor|AccentColorText)\b/;
 /** 색 이름 낱말을 볼 속성(다른 속성의 값 낱말이 색 이름과 겹치는 오탐을 피한다). */
 const COLOR_PROP_RE = /color|^(?:background|border|outline|fill|stroke|box-shadow|text-shadow|text-decoration|column-rule|filter)(?:-|$)|^(?:background|border|outline|fill|stroke|box-shadow|text-shadow|text-decoration|column-rule|filter)$/;
 
@@ -380,12 +396,16 @@ function calcSpans(value) {
   return spans;
 }
 
-const RADIO_RING = 'inset 0 0 0 4px var(--surface)';
+const RADIO_RING = 'inset 0 0 0 calc(var(--radio-size) / 4) var(--surface)';
+/** DL15: 글자를 품은 컨트롤의 기본 규칙 selector(design/ui.css). 상태 규칙은 여백을 바꾸지 않는다 */
+const TEXT_CONTROLS = new Set(['.btn', '.btn-sm', '.btn-lg', '.btn.btn-ghost', '.field', '.field-wrap > input', '.select']);
+const TEXT_CONTROL_PADDING = /^calc\(\(var\(--control-h(?:-sm|-lg)?\) - var\(--leading-[a-z]+\)\) \/ [1-9]\d*\)$/;
 const STATE_SELECTOR_RE = /:(?:active|hover|focus|focus-visible|checked|disabled)(?![\w-])|\[(?:open|aria-[\w-]+|disabled|data-)/;
 const HOVER_RE = /:hover(?![\w-])/;
 const FOCUS_RE = /:focus(?:-visible)?(?![\w-])/;
 const CONTROL_RE = /\.(?:btn|field|select|row)(?!\w)/;
-const CONTROL_EXEMPT_RE = /icon|bar|knob|switch|progress|fill|track|spinner/i;
+// skeleton: 불러오는 동안의 장식 막대(컨트롤 아님). 높이가 곧 자리라 height를 쓴다(DC-24-2). `.row-help > .skeleton-line`처럼 행 안 막대가 `.row` 앞붙이에 걸리지 않게(M19a 리뷰 D1)
+const CONTROL_EXEMPT_RE = /icon|bar|knob|switch|progress|fill|track|spinner|skeleton/i;
 
 /**
  * CSS 한 덩어리를 검사한다. `startLine`은 `.svelte` `<style>` 안쪽 시작 줄.
@@ -413,12 +433,14 @@ function checkCss(rel, css, startLine, add) {
 
     // --- selector 수준
     if (/::-webkit-scrollbar|\[popover\]|:popover-open|::view-transition/.test(sel)) add('DL10', rule.line, sel);
+    if (/\.btn-inline(?![\w-])/.test(sel)) add('DS10', rule.line, '.btn-inline');
     if (rel === UI_CSS && /\.(?:is-[\w-]+|active|open)(?![\w-])/.test(sel)) add('DL11', rule.line, sel);
     const controlSel = sel.split(',').some((p) => CONTROL_RE.test(p) && !CONTROL_EXEMPT_RE.test(p));
     const hoverSel = HOVER_RE.test(sel);
     const focusSel = FOCUS_RE.test(sel);
     const stateSel = STATE_SELECTOR_RE.test(sel);
     const inKeyframes = rule.media.some((m) => /^@(?:-webkit-)?keyframes\b/.test(m));
+    const inForced = rule.media.some((m) => /forced-colors\s*:\s*active/.test(m));
     const dropOverlay = /DropOverlay/.test(rel) || /drop/i.test(sel);
 
     for (const d of rule.decls) {
@@ -516,7 +538,7 @@ function checkCss(rel, css, startLine, add) {
       if (
         ((prop === 'transition' || prop === 'transition-property') && /(?:^|[\s,])all(?=[\s,]|$)/.test(value)) ||
         (prop === 'outline' && /^(?:none|0|0px)(?:\s|$)/.test(value) && sel !== '[data-focus-container]:focus-visible') ||
-        prop === 'forced-color-adjust' ||
+        (prop === 'forced-color-adjust' && !(inForced && rel === UI_CSS && FORCED_ADJUST_SELECTORS.has(sel.replace(/\s+/g, ' ').trim()) && value === 'none')) ||
         /^(?:-webkit-)?backdrop-filter$/.test(prop) ||
         /^text-wrap(?:-[a-z]+)?$/.test(prop) ||
         /\bbreak-word\b/.test(clean) ||
@@ -524,6 +546,13 @@ function checkCss(rel, css, startLine, add) {
         (prop === 'cursor' && value === 'pointer' && !isWorker)
       ) {
         at('DL8');
+      }
+
+      // DL16: forced 블록 안 색 속성에 작성자 색(var) 금지. 선 굵기·반경 같은 값의 var는 색이 아니라 보지 않는다
+      if (inForced && /var\(/.test(value)) {
+        const colorOnly = /^(?:color|background-color|fill|stroke|caret-color|accent-color)$|-color$/.test(prop);
+        const shorthand = /^(?:background|border(?:-(?:top|right|bottom|left|block|inline)(?:-(?:start|end))?)?|outline|text-decoration|column-rule|box-shadow)$/.test(prop);
+        if (colorOnly || (shorthand && !SYSTEM_COLOR_RE.test(value))) at('DL16');
       }
 
       // DL9
@@ -541,8 +570,12 @@ function checkCss(rel, css, startLine, add) {
       // DX9
       if (prop === 'height' && controlSel) at('DX9');
 
+      // DL15: 글자를 품은 컨트롤(.btn·입력칸·Select)의 위아래 여백은 높이 토큰에서 만든다(DC-86 86-2, foundations §5.1)
+      if (rel === UI_CSS && TEXT_CONTROLS.has(sel.replace(/\s+/g, ' ').trim()) && /^padding(?:-block(?:-start|-end)?|-top|-bottom)?$/.test(prop) && !(prop === 'padding-block' && TEXT_CONTROL_PADDING.test(value))) at('DL15');
+
       // DX13
-      if (dropOverlay && /color-mix\(.*transparent/i.test(value)) at('DX13');
+      // 반투명 막(단색 + 알파)은 .drop-overlay의 background 하나다. 알약·점선 등 그 밖의 덮개 요소는 불투명이다(DC-32 32-2)
+      if (dropOverlay && /color-mix\(.*transparent/i.test(value) && !(sel.trim() === '.drop-overlay' && prop === 'background')) at('DX13');
     }
   }
 
@@ -553,6 +586,8 @@ function checkCss(rel, css, startLine, add) {
     const xlarge = new Map();
     for (const r of rules) {
       if (r.media.some((m) => /^@media\s*\(\s*max-width\s*:\s*599px\s*\)$/.test(m))) narrow.set(r.selector, { v: norm(r.decls), line: r.line });
+      // 컨테이너 쿼리 안의 아주 크게 규칙은 600 분기의 짝이 아니다(요소 폭 조건이 따로 있다. 대화상자 제목 크기, 개정 19)
+      if (r.media.some((m) => /^@container\b/.test(m))) continue;
       const pre = ':root[data-text-scale="x-large"]';
       if (r.selector.startsWith(pre)) xlarge.set(r.selector.slice(pre.length).trim(), { v: norm(r.decls), line: r.line });
     }
@@ -653,12 +688,35 @@ function checkSource(rel, src, add, { vocab }) {
   for (const p of allPieces) {
     scan(p.text, p.startLine, /data-tauri-drag-region|titleBarStyle|hiddenTitle/, (m, ln) => add('DX1', ln, m[0]));
     scan(p.text, p.startLine, /cursor\s*:\s*pointer/, (m, ln) => add('DS8', ln, 'cursor: pointer'));
+    scan(p.text, p.startLine, /(?<![\w-])btn-inline(?![\w-])/, (m, ln) => add('DS10', ln, 'btn-inline'));
     scan(p.text, p.startLine, /navigator\s*\.\s*clipboard\s*\.\s*readText\s*\(/, (m, ln) => add('DX7', ln, 'navigator.clipboard.readText('));
     scan(p.text, p.startLine, /matchMedia\(\s*['"`]\s*\((?:any-)?pointer/, (m, ln) => add('DX5', ln, 'matchMedia((pointer'));
     scan(p.text, p.startLine, /maxTouchPoints|navigator\s*\.\s*platform|navigator\s*\.\s*userAgent/, (m, ln) => add('DX5', ln, m[0].replace(/\s+/g, '')));
     scan(p.text, p.startLine, /\b(\w*(?:josa|particle)\w*)\s*\(/i, (m, ln) => add('DX11', ln, m[1]));
     if (!GUARDS_BASENAMES.has(base)) {
-      scan(p.text, p.startLine, /addEventListener\(\s*['"`](wheel|gesturestart|gesturechange|webkitmouseforce\w*|contextmenu)['"`]/, (m, ln) => add('DX4', ln, m[1]));
+      const passiveOnly = PASSIVE_WHEEL_FILES.has(rel);
+      // 이벤트 이름 리터럴. addEventListener에 바로 넘기든 상수·배열에 담아 변수로 넘기든 이름은 어딘가 리터럴로 있어야 한다
+      if (p.role !== 'markup') {
+        scan(p.text, p.startLine, /['"`](wheel|gesturestart|gesturechange|webkitmouseforce\w*|contextmenu)['"`]/, (m, ln) => {
+          if (!(passiveOnly && m[1] === 'wheel')) add('DX4', ln, m[1]);
+        });
+      }
+      // 허용 파일의 휠: 이름이 'wheel'이거나 리터럴이 아닌(변수) addEventListener는 모두 옵션에 passive: true가 있어야 한다
+      if (passiveOnly && p.role !== 'markup') {
+        scan(p.text, p.startLine, /addEventListener\s*\(/, (m, ln) => {
+          const t = p.text;
+          let depth = 0;
+          let i = m.index + m[0].length - 1;
+          for (; i < t.length; i++) {
+            if (t[i] === '(') depth++;
+            else if (t[i] === ')' && --depth === 0) break;
+          }
+          const args = t.slice(m.index + m[0].length, i);
+          const lit = /^\s*['"`]([^'"`]*)['"`]/.exec(args);
+          if (lit && lit[1] !== 'wheel') return;
+          if (!/\{[^}]*\bpassive\s*:\s*true\b[^}]*\}/.test(args)) add('DX4', ln, 'wheel without passive: true');
+        });
+      }
       scan(p.text, p.startLine, /(?<![\w$.])on:?(wheel|gesturestart|gesturechange|webkitmouseforce\w*|contextmenu)\b/, (m, ln) => add('DX4', ln, m[1]));
     }
     // DX10: 숫자 리터럴 지연 setTimeout
@@ -783,8 +841,8 @@ function checkSource(rel, src, add, { vocab }) {
     const names = new Set();
     for (const body of bodies) {
       for (const m of body.matchAll(/(?:^|[;,{\n])\s*(\w+)\??\s*:\s*boolean\b/g)) {
-        // Switch의 `value: boolean`은 값 prop이지 상태 플래그가 아니다(components.md §1 값 행)
-        if (m[1] === 'value' && base === 'Switch.svelte') continue;
+        // Switch·Checkbox의 `value: boolean`은 값 prop이지 상태 플래그가 아니다(components.md §1 값 행, Checkbox는 ADR-0501)
+        if (m[1] === 'value' && (base === 'Switch.svelte' || base === 'Checkbox.svelte')) continue;
         if (!bool.includes(m[1])) add('DP2', 1, m[1]);
       }
       for (const m of body.matchAll(/(?:^|[;,{\n])\s*(on\w*)\??\s*:/g)) {

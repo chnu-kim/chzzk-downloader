@@ -29,8 +29,9 @@ import {
   rmSync,
   statSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { homedir, tmpdir } from 'node:os';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { ROOT, workspaceVersion } from './gates.mjs';
@@ -67,6 +68,56 @@ export function checkMarker(text, version, { auth } = {}) {
     if (!Number.isInteger(v[k]) || v[k] < 0) return { ok: false, why: `${k} = ${JSON.stringify(v[k])}(0 이상 정수가 아니다)` };
   }
   return { ok: true, why: null, tShowMs: v.t_show_ms, tReadyMs: v.t_ready_ms };
+}
+
+// ---- 사용자 데이터 폴더의 비정상 종료 감지 파일(UI 개편 f1, AC-F1-05) ----
+// 스모크는 임시 폴더(CHZZK_SMOKE_DIR)만 쓰므로 실제 사용자 데이터 폴더의 세 파일을 만들거나 바꾸면 안 된다.
+// 이름은 crates/shell/src/crash.rs의 상수와 같다(smoke.test.mjs가 대조한다).
+export const APP_IDENTIFIER = 'io.github.chnu-kim.chzzk-downloader';
+export const CRASH_FILES = ['exit_marker.json', 'panic_note.json', 'crash_record.json'];
+
+// Tauri app_data_dir(= dirs::data_dir()/<identifier>). 알 수 없으면 null
+export function userDataDir(platform = process.platform, env = process.env, home = homedir()) {
+  if (platform === 'win32') return env.APPDATA ? join(env.APPDATA, APP_IDENTIFIER) : null;
+  if (platform === 'darwin') return join(home, 'Library', 'Application Support', APP_IDENTIFIER);
+  const xdg = env.XDG_DATA_HOME && isAbsolute(env.XDG_DATA_HOME) ? env.XDG_DATA_HOME : join(home, '.local', 'share');
+  return join(xdg, APP_IDENTIFIER);
+}
+
+// 세 파일의 { 이름: sha256 | null }(내용은 읽어 해시만 남긴다)
+export function crashFilesSnapshot(dir) {
+  const snap = {};
+  for (const name of CRASH_FILES) {
+    const p = dir ? join(dir, name) : null;
+    snap[name] = p && existsSync(p) ? createHash('sha256').update(readFileSync(p)).digest('hex') : null;
+  }
+  return snap;
+}
+
+// 스모크 앞뒤 스냅숏 → { ok, why }. 바뀐 파일이 있으면 실패, CI(새 러너)에서는 뒤에 하나라도 있으면 실패
+export function checkCrashFiles(before, after, { ci = false } = {}) {
+  const changed = CRASH_FILES.filter((n) => before[n] !== after[n]);
+  if (changed.length) return { ok: false, why: `스모크가 사용자 데이터 폴더의 비정상 종료 감지 파일을 바꿨다: ${changed.join(', ')}` };
+  const present = CRASH_FILES.filter((n) => after[n] !== null);
+  if (ci && present.length) return { ok: false, why: `CI 사용자 데이터 폴더에 비정상 종료 감지 파일이 있다: ${present.join(', ')}` };
+  return { ok: true, why: null };
+}
+
+// 스모크 임시 데이터 폴더(CHZZK_SMOKE_DIR/data, smoke.rs SmokeConfig::data_dir)의 종료 표지 → { ok, why }.
+// 스모크는 실제 run()·setup·RunEvent::Exit를 지나므로 정상 종료면 표지가 clean이어야 한다(AC-F1-01, F1-M1 리뷰 D1).
+// 내용은 { state, runId } 두 키뿐이라 원문을 그대로 실패 사유에 싣지 않고 state만 싣는다.
+export function checkSmokeExitMarker(text) {
+  if (text === null) return { ok: false, why: '스모크 데이터 폴더에 종료 표지(exit_marker.json)가 없다(setup이 표지를 쓰지 않았다)' };
+  let v;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    return { ok: false, why: '스모크 종료 표지가 JSON이 아니다' };
+  }
+  const state = v && typeof v === 'object' ? v.state : undefined;
+  if (state !== 'clean') return { ok: false, why: `스모크 종료 표지가 clean이 아니다: ${JSON.stringify(state ?? null)}(RunEvent::Exit가 정상 종료를 적지 않았다)` };
+  if (typeof v.runId !== 'string' || !v.runId) return { ok: false, why: '스모크 종료 표지에 runId가 없다' };
+  return { ok: true, why: null };
 }
 
 // 플랫폼 이름(번들 표의 키)
@@ -261,6 +312,9 @@ export function runSmoke(exe, { env = {}, label = basename(exe), auth } = {}) {
     if (text === null) return { ok: false, why: 'exit 0인데 마커 파일이 없다' };
     const m = checkMarker(text, version, { auth });
     if (!m.ok) return m;
+    const markerPath = join(work, 'data', 'data', CRASH_FILES[0]);
+    const exit = checkSmokeExitMarker(existsSync(markerPath) ? readFileSync(markerPath, 'utf8') : null);
+    if (!exit.ok) return exit;
     log(`${label}: t_show_ms=${m.tShowMs} t_ready_ms=${m.tReadyMs}(관찰만)`);
     log(`${label}: 통과(${secs}초)`);
     return { ok: true, why: null };
@@ -601,10 +655,17 @@ function cmdBin(exe) {
     console.error(`smoke bin: ${path}가 없다(먼저 tauri-build gate의 debug 빌드)`);
     return 2;
   }
+  const dataDir = userDataDir();
+  const before = crashFilesSnapshot(dataDir);
   const r = runSmoke(path, { label: 'debug 빌드' });
   if (!r.ok) {
     console.error(`::error::smoke bin: ${r.why}`);
     return r.env ? 2 : 1;
+  }
+  const crash = checkCrashFiles(before, crashFilesSnapshot(dataDir), { ci: process.env.CI === 'true' });
+  if (!crash.ok) {
+    console.error(`::error::smoke bin: ${crash.why}`);
+    return 1;
   }
   // 명령줄 모드: macOS·Linux는 같은 실행 파일. Windows는 콘솔 실행 파일(chzzk-cli.exe)이 하고, GUI exe는 명령줄을 받지 않는다
   if (!IS_WIN) {

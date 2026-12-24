@@ -562,11 +562,14 @@ dependencies = [
 
 [[package]]
 name = "chzzk-app"
-version = "0.19.0"
+version = "0.20.0"
 dependencies = [
+ "block2",
  "chzzk-core",
  "chzzk-shell",
  "dirs",
+ "objc2-app-kit",
+ "objc2-foundation",
  "serde_json",
  "tauri",
  "tauri-build",
@@ -591,7 +594,7 @@ dependencies = [
 
 [[package]]
 name = "chzzk-core"
-version = "0.19.0"
+version = "0.20.0"
 dependencies = [
  "bytes",
  "crc32fast",
@@ -612,7 +615,7 @@ dependencies = [
 
 [[package]]
 name = "chzzk-shell"
-version = "0.19.0"
+version = "0.20.0"
 dependencies = [
  "base64 0.23.1",
  "chzzk-core",
@@ -634,7 +637,9 @@ dependencies = [
  "tracing-subscriber",
  "ts-rs",
  "url",
+ "windows",
  "wiremock",
+ "zbus",
 ]
 
 [[package]]
@@ -6422,7 +6427,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.19.0"
+version = "0.20.0"
 dependencies = [
  "base64 0.23.1",
  "hex",

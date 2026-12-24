@@ -9,7 +9,9 @@
     "windows-old-app",
     "editors",
     "login-denied",
-    "cli"
+    "cli",
+    "shortcuts",
+    "engine"
   ],
   "retired": []
 }

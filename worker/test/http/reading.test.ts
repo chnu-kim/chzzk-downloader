@@ -9,6 +9,7 @@ import { HELP } from "../../src/http/help.generated";
 import { LEGAL } from "../../src/http/legal.generated";
 import { FLASH_MAX_AGE, FLOW_MAX_AGE, SESSION_MAX_AGE } from "../../src/core/cookies";
 import { ERASE_CODE_PERIOD_MS } from "../../src/core/erase-code";
+import { CRASH_BODY_KEYS, CRASH_KEEP_DAYS, CRASH_ROW_CAP } from "../../src/core/crash";
 import { CONSTS, inlineText, keepJoins } from "../../src/http/markup";
 import { APP_LICENSE, LICENSES } from "../../src/http/licenses.generated";
 import { HELP_GROUPS, HELP_GROUP_LABELS, HELP_REPORT_ID, LICENSE_FACTS, THIRD_PARTY_ID, helpGroups } from "../../src/http/reading-view";
@@ -127,6 +128,20 @@ const navOfCrumbs = (t: string): string => /<nav class="crumbs"[\s\S]*?<\/nav>/.
 
 describe("/help", () => {
   const helpText = async (): Promise<string> => (await new Browser().get("/help")).text();
+
+  it("문제 보고 절 안 소제목(UI 개편 F2-M2, C-f2-18): 자동 보내기 동의·철회는 #report 절 안의 h3이다", async () => {
+    const t = await helpText();
+    const section = /<section class="help-topic"[^>]*><h2 id="report">[\s\S]*?<\/section>/.exec(t)?.[0] ?? "";
+    expect(section).toContain('<h3 id="report-auto-send">오류 기록을 자동으로 보내기</h3>');
+    expect(section).toContain("스위치를 끄면 아직 보내지 않은 기록도 보내지 않습니다.");
+    // 도움말 원천의 소제목은 모두 h3이고(주제 절이 h2) 장 id를 접두로 둔다
+    for (const h of HELP) {
+      for (const b of h.blocks) {
+        expect(b.t).not.toBe("h2");
+        if (b.t === "h3") expect(b.id.startsWith(`${h.id}-`)).toBe(true);
+      }
+    }
+  });
   const sectionOf = (t: string, id: string): string => new RegExp(`<section class="help-topic"><h2 id="${id}">([\\s\\S]*?)</section>`).exec(t)?.[1] ?? "";
 
   it("h1 다음은 요지(helpIntro) 한 문단이고, 차례는 묶음 이름 + 절 링크다(묶음 순서 = HELP_GROUPS)", async () => {
@@ -162,12 +177,14 @@ describe("/help", () => {
     expect(order).toEqual(HELP_GROUPS.flatMap((g) => g.ids));
     expect(order.at(-1)).toBe(HELP_REPORT_ID);
     expect(t).not.toContain("<details");
-    // id는 절 h2, 차례 이름(help-toc-title·toc-묶음), 표 caption(<id>-table-N)에만 있다(본문 안내에 id가 새지 않는다)
+    // id는 절 h2, 장 안 소제목 h3(<장 id>-…, UI 개편 F2-M2), 차례 이름(help-toc-title·toc-묶음), 표 caption(<id>-table-N)에만 있다(본문 안내에 id가 새지 않는다)
     const main = /<main [^>]*>([\s\S]*)<\/main>/.exec(t)?.[1] ?? "";
+    const subs = HELP.flatMap((a) => a.blocks.flatMap((b) => (b.t === "h3" ? [b.id] : [])));
     const allowed = new Set([...HELP.map((a) => a.id), "toc-title", ...HELP_GROUPS.map((g) => `toc-${g.key}`)]);
     for (const m of main.matchAll(/<(\w+)[^>]* id="([^"]+)"/g)) {
       const id = m[2] ?? "";
       if (/^[a-z0-9-]+-table-\d+$/.test(id)) continue;
+      if (m[1] === "h3" && subs.includes(id)) continue;
       expect(allowed.has(id), id).toBe(true);
     }
   });
@@ -193,6 +210,45 @@ describe("/help", () => {
     expect(body).toContain('<a href="/docs/faq">');
     expect(body).toContain('<a href="/docs">');
     expect(body).toContain("쿠키나 비밀번호를 절대 묻지 않습니다");
+  });
+
+  // T27.3(UI 개편 DC-27): 앱이 L2 링크를 거는 로그인 거부 상태(허가 없음·차단·허가 취소·하루 상한)마다 login-denied 항목이 하나씩 있다
+  it("로그인 거부 절: 링크를 거는 상태 넷마다 목록 항목이 정확히 하나(굵은 머리로 가른다)", () => {
+    const topic = HELP.find((a) => a.id === "login-denied");
+    expect(topic).toBeDefined();
+    const lists = (topic?.blocks ?? []).flatMap((b) => (b.t === "ul" ? [b] : []));
+    expect(lists).toHaveLength(1);
+    const heads = (lists[0]?.items ?? []).map((it) => it.c.flatMap((x) => (typeof x !== "string" && "b" in x ? [x.b] : []))[0]);
+    // 상태 → 항목 머리(앱 화면 상태와 짝: dailyLimit·denied·blocked·removedFromAllowlist)
+    const STATES = { dailyLimit: "오늘은 새로 시작할 수 없다는 안내", denied: "사용 허가가 없다는 안내", blocked: "사용이 막혔다는 안내", removedFromAllowlist: "사용 허가가 더 이상 없다는 안내" };
+    for (const [state, head] of Object.entries(STATES)) expect(heads.filter((h) => h === head), state).toHaveLength(1);
+    expect(heads).toHaveLength(Object.keys(STATES).length);
+  });
+
+  // T27.3·T27.4: 두 쪽(로그인 거부·문제 보고)에 같은 이름의 연락 절이 같은 자리(주제의 마지막 절)에 있다
+  it("연락 절: 로그인 거부·문제 보고 두 절에 같은 이름 h3 '관리자 연락처'가 마지막 절로 하나씩, 그 안에 메일 링크", async () => {
+    const t = await helpText();
+    const tails: string[][] = [];
+    for (const id of ["login-denied", HELP_REPORT_ID]) {
+      const topic = HELP.find((a) => a.id === id);
+      const blocks = topic?.blocks ?? [];
+      const h3 = blocks.flatMap((b, i) => (b.t === "h3" ? [{ b, i }] : []));
+      // 문제 보고 주제에는 앞 절(앱이 갑자기 꺼졌을 때 등, UI 개편 F2-M2)이 있어 연락 절은 그 이름으로 하나, 맨 끝이다
+      const names = h3.map((x) => (x.b.t === "h3" ? x.b.text : ""));
+      expect(names.filter((n) => n === "관리자 연락처"), id).toHaveLength(1);
+      expect(names.at(-1), id).toBe("관리자 연락처");
+      // 마지막 절: h3 뒤에는 문단 하나뿐이고 그 문단이 메일 링크를 담는다
+      const after = blocks.slice((h3.at(-1)?.i ?? 0) + 1);
+      expect(after.map((b) => b.t), id).toEqual(["p"]);
+      tails.push(blocks.slice(-2).map((b) => b.t));
+      const body = sectionOf(t, id);
+      const h3At = body.indexOf(`<h3 id="${id}-contact">관리자 연락처</h3>`);
+      expect(h3At, id).toBeGreaterThan(0);
+      expect(body.indexOf(`<a href="mailto:${COPY.contactEmail}">`, h3At), id).toBeGreaterThan(h3At);
+      // 연락 절 다음은 절 끝 링크(문제 보고 링크·차례로 돌아가기)뿐이다
+      expect(body.slice(h3At).match(/<h[23] /g), id).toHaveLength(1);
+    }
+    expect(tails[0]).toEqual(tails[1]);
   });
 
   it("편집자·명령줄 절은 요약이고 문서 장으로 잇는다(spec-ia §3.3-2)", async () => {
@@ -279,7 +335,53 @@ describe("/privacy", () => {
       DELEGATIONS_MAX,
       ERASE_CODE_DAYS: ERASE_CODE_PERIOD_MS / DAY,
       ERASE_CODE_MAX_DAYS: (2 * ERASE_CODE_PERIOD_MS) / DAY,
+      CRASH_KEEP_DAYS,
+      CRASH_ROW_CAP,
     });
+  });
+
+  it("앱 오류 기록 절(UI 개편 F2-M2, DC-F2.7·F2.13): 제1조 안 #crash, 보유 일수 = Worker 상수, 기기 절의 옛 '오류 보고 기능 없음' 문장은 고쳐졌다", async () => {
+    const t = await page();
+    expect(CONSTS.CRASH_KEEP_DAYS).toBe(CRASH_KEEP_DAYS);
+    // 절은 제1조(collect)와 제2조(use) 사이의 h3다
+    const at = t.indexOf('<h3 id="crash">앱 오류 기록</h3>');
+    expect(at).toBeGreaterThan(t.indexOf('<h2 id="collect">'));
+    expect(at).toBeLessThan(t.indexOf('<h2 id="use">'));
+    expect(count(t, /id="crash"/g)).toBe(1);
+    expect(t).toContain(`받은 날짜만 남기며, ${num(CRASH_KEEP_DAYS)}일 뒤 지웁니다.`);
+    // 통계 문장: 통계 송신은 여전히 없고, 오류 기록은 보내기를 고른 경우만이며 새 절로 잇는다(IP 문장 #ip는 그대로)
+    expect(t).toContain('앱에는 사용 통계를 서버로 보내는 기능이 없습니다. 앱 오류 기록은 이용자가 보내기를 고른 경우에만 보냅니다(<a href="#crash">앱 오류 기록</a> 참고).');
+    expect(t).not.toContain("사용 통계나 오류 보고를 서버로 보내는 기능이 없습니다");
+    expect(t).toContain('<h3 id="ip">');
+  });
+
+  it("앱 오류 기록은 절 하나에만 있지 않다: 받는 항목·목적·보유·위탁·국외 이전·권리 제한·한눈에 보기·바뀐 점에 이어진다(UI 개편 F2-M2 리뷰 D1~D5)", async () => {
+    // 가운뎃점 둘레의 줄 바꿈 막기(U+2060)와 NBSP는 글자 비교에서 뺀다
+    const t = untok(await page()).replaceAll("\u00a0", " ").replaceAll("\u2060", "");
+    const between = (from: string, to: string): string => t.slice(t.indexOf(from), t.indexOf(to));
+    // 받는 항목 = Worker가 받는 본문 키 전부(format 판 표지 말고): arch는 ‘CPU 종류’(D3)
+    const crash = between('<h3 id="crash">', '<h2 id="use">');
+    expect(crash).toContain("앱 버전, 운영체제 종류와 버전, CPU 종류, 꺼진 종류, 오류가 난 코드 위치를 받습니다.");
+    expect([...CRASH_BODY_KEYS]).toEqual(["format", "appVersion", "os", "osVersion", "arch", "kind", "location"]);
+    // 행 상한·골라 지울 수 없음(D4), 서버 작동 기록 예외(D5), 국외 저장
+    expect(crash).toContain(`기록이 모두 ${num(CRASH_ROW_CAP)}건을 넘으면`);
+    expect(crash).toContain("기록을 골라 지워 달라는 요청에는 응할 수 없습니다.");
+    expect(crash).toContain('<a href="#logs">서버 작동 기록</a>');
+    expect(crash).toContain('<a href="#abroad">제7조</a>');
+    // 제1조 처리 항목 표(제6조 위탁·제7조 국외 이전이 ‘표 전체’로 가리킨다), 제2조 목적 표, 제3조 보유 표(D1)
+    expect(between('<h3 id="items">', '<h3 id="ip">')).toContain("앱 오류 기록");
+    expect(between('<h2 id="use">', '<h2 id="keep">')).toContain("앱 오류 원인 확인과 수정");
+    const keep = between('<h2 id="keep">', '<h2 id="destroy">');
+    expect(keep).toContain(`받은 날부터 ${num(CRASH_KEEP_DAYS)}일. 모두 ${num(CRASH_ROW_CAP)}건을 넘으면 그 전이라도 오래된 것부터 삭제`);
+    expect(between('<h2 id="entrust">', '<h2 id="abroad">')).toContain("로그인·허가 기록과 앱 오류 기록 저장(Durable Objects)");
+    expect(between('<h2 id="abroad">', '<h2 id="cookie">')).toContain("로그인·허가 기록과 앱 오류 기록(Durable Objects)");
+    expect(between('<h3 id="rights-limit">', '<h3 id="automated">')).toContain("앱 오류 기록에는 채널 ID가 없어");
+    expect(between('id="summary"', '<h2 id="collect">')).toContain(`앱 오류 기록은 ${num(CRASH_KEEP_DAYS)}일입니다.`);
+    // 바뀐 점 첫 행 = 이번 시행일, 앞 판은 끝난 날까지의 범위(D2)
+    const history = t.slice(t.indexOf('<h3 id="history">'));
+    expect(history.indexOf("2027. 2. 1.부터")).toBeGreaterThan(0);
+    expect(history.indexOf("2027. 2. 1.부터")).toBeLessThan(history.indexOf("2026. 12. 24.~2027. 1. 31."));
+    expect(history).toContain("수집 항목이 늘어 시행일 30일 전부터 게시합니다.");
   });
 
   it("삭제 요청 뒤 남는 것은 약관·처리방침·문서 둘·내 기기·확인 판이 같은 사실이다: 이름은 남지 않고 채널 ID는 차단·끊긴 로그인·관리 기록에 남는다(사이트 개편 5회차 erase-only-block-record-claim)", () => {
@@ -393,8 +495,9 @@ describe("/privacy", () => {
   it("시행일은 time datetime이고 바뀐 점으로 가는 링크가 같은 줄에 있다", async () => {
     const t = await page();
     const privacy = LEGAL.find((p) => p.slug === "privacy");
-    expect(privacy?.effective).toBe("2026-12-24");
-    expect(t).toContain(`<p class="meta">${COPY.effectiveLabel} <time class="num" datetime="2026-12-24">2026. 12. 24.</time> · <a href="#history">바뀐 점</a></p>`);
+    // 앱 오류 기록으로 수집 항목이 늘어 제16조대로 시행일 30일 전부터 게시하는 판이다(UI 개편 F2-M2 리뷰 D2, worker.md 구현 중 변경 126)
+    expect(privacy?.effective).toBe("2027-02-01");
+    expect(t).toContain(`<p class="meta">${COPY.effectiveLabel} <time class="num" datetime="2027-02-01">2027. 2. 1.</time> · <a href="#history">바뀐 점</a></p>`);
     expect(count(t, /<h3 id="history">/g)).toBe(1);
   });
 

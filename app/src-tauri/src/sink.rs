@@ -3,18 +3,21 @@
 //! 매니저는 상태 잠금을 쥔 채 sink를 부른다. 창 API(`is_focused`·`request_user_attention`)와 OS 알림은
 //! 메인 스레드를 오가므로 여기서 부르면, 메인 스레드에서 같은 잠금을 기다리는 창 닫기 처리(`running_count`)와
 //! 교착할 수 있다. 그래서 sink는 알릴 일을 큐에 넣기만 하고, 알림은 별도 태스크(`spawn_notifier`)가 한다.
+//!
+//! 알림 종류별 스위치(f4 DC-F4.1·F4.2·F4.9): 묶음을 다 모은 뒤 그 시점 설정으로 꺼진 종류를 빼고, 나가는 알림이
+//! 한 건도 없으면 주의 요청도 하지 않는다. 종류 판정은 셸 `notify::NOTIFY_TITLE_SWITCHES` 표 하나를 따른다.
 
 use chzzk_shell::ErrorCode;
 use chzzk_shell::EventSink;
 use chzzk_shell::consts::NOTIFY_BATCH_MS;
-use chzzk_shell::dto::{JobEvent, JobStatus};
+use chzzk_shell::dto::{CompletionBatchDto, JobEvent, JobStatus};
 use chzzk_shell::notify::{
-    NOTIFY_COMPLETED_TITLE, NOTIFY_FAILED_TITLE, NOTIFY_STALLED_TITLE, escape_linux_markup,
-    many_body, notify_title_text,
+    NOTIFY_COMPLETED_TITLE, NOTIFY_FAILED_TITLE, NOTIFY_STALLED_TITLE, NotifyPrefs,
+    clean_display_text, escape_linux_markup, many_body, notify_title_text, switch_of,
 };
 use std::time::Duration;
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager, Runtime, UserAttentionType};
+use tauri::{AppHandle, Emitter, Manager, Runtime, UserAttentionType};
 use tauri_plugin_notification::NotificationExt;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
@@ -51,24 +54,29 @@ impl Notice {
 pub type Toast = (&'static str, String);
 
 /// 한 묶음 창에 모인 알릴 일을 알림으로 만든다. 완료·실패·멈춤은 따로 묶어 각각 한 건이다(섞이면 이 순서로 최대
-/// 세 건). 본문은 정리·절단한 영상 제목뿐이고, 둘 이상이면 "{첫 제목} 외 {n}개"다(D38).
-pub fn plan(notices: &[Notice]) -> Vec<Toast> {
+/// 세 건). 본문은 영상 제목뿐이고, 둘 이상이면 "{첫 제목} 외 {n}개"다(D38). 한 건 본문은 정리만 하고 자르지 않는다
+/// (OS가 뒤쪽을 자른다, UI 개편 DC-63 ⑥). 묶음은 개수 조각이 OS 절단에 잘리지 않게 첫 제목만 `NOTIFY_TITLE_MAX_GRAPHEMES`로 자른다.
+/// `prefs`가 끈 종류(제목이 따르는 스위치, 셸 표)는 내지 않고 "외 n개"에도 세지 않는다(DC-F4.9). 표에 없는 제목은 내지 않는다.
+pub fn plan(notices: &[Notice], prefs: NotifyPrefs) -> Vec<Toast> {
     let mut out = Vec::new();
     for (kind, title) in [
         (Kind::Completed, NOTIFY_COMPLETED_TITLE),
         (Kind::Failed, NOTIFY_FAILED_TITLE),
         (Kind::Stalled, NOTIFY_STALLED_TITLE),
     ] {
-        let t: Vec<String> = notices
+        if !switch_of(title).is_some_and(|s| prefs.allows(s)) {
+            continue;
+        }
+        let t: Vec<&str> = notices
             .iter()
             .map(Notice::parts)
             .filter(|(k, _)| *k == kind)
-            .map(|(_, text)| notify_title_text(text))
+            .map(|(_, text)| text)
             .collect();
         match t.as_slice() {
             [] => {}
-            [one] => out.push((title, one.clone())),
-            [first, ..] => out.push((title, many_body(first, t.len() - 1))),
+            [one] => out.push((title, clean_display_text(one).trim().to_string())),
+            [first, ..] => out.push((title, many_body(&notify_title_text(first), t.len() - 1))),
         }
     }
     out
@@ -94,6 +102,72 @@ pub async fn collect_batch(
         batch.push(n);
     }
     Some(batch)
+}
+
+/// 묶음 하나를 다 모은 뒤 그 시점 스위치 값을 읽는다(DC-F4.9: 모으는 중에 바뀐 설정도 이 묶음에 적용, 재시작 없음).
+pub async fn next_batch(
+    rx: &mut UnboundedReceiver<Notice>,
+    window: Duration,
+    prefs: impl Fn() -> NotifyPrefs,
+) -> Option<(Vec<Notice>, NotifyPrefs)> {
+    let batch = collect_batch(rx, window).await?;
+    Some((batch, prefs()))
+}
+
+/// 묶음 하나로 할 일: 주의 요청(작업 표시줄·Dock)을 할지, OS 알림 목록, 앱 안에서 알릴 완료(포커스가 있을 때).
+#[derive(Debug, PartialEq, Eq)]
+pub struct Dispatch {
+    pub attention: bool,
+    pub toasts: Vec<Toast>,
+    /// 창에 포커스가 있어 앱 안(토스트 또는 홈의 라이브 영역 한 줄)으로 알릴 완료. 완료가 없으면 `None`
+    pub in_app: Option<CompletionBatchDto>,
+}
+
+/// 묶음 하나의 판정(UI 개편 DC-63 ①: 갈래 판정은 묶음 창이 닫히는 순간 한 번, 셸 한 주체).
+/// 창 조건(`should_notify`)이 참(포커스 없음)이면 켠 종류의 OS 알림을 내며 나가는 알림이 한 건 이상일 때만 주의 요청을
+/// 묶음당 1회 한다(DC-F4.2). 거짓이고 main 창이 있으면(포커스 있음) 완료만 앱 안 갈래로 넘긴다(스위치와 무관, DC-F4.3).
+/// 그래서 같은 완료가 두 갈래에 나오지 않고, 갈래 0은 (포커스 없음 ∧ '완료' 끔)일 때와 창이 없을 때뿐이다.
+/// 실패·멈춤은 포커스가 있으면 목록의 오류 줄로 충분하다.
+pub fn dispatch(
+    batch: &[Notice],
+    prefs: NotifyPrefs,
+    has_main: bool,
+    focused: Option<bool>,
+) -> Dispatch {
+    if !should_notify(has_main, focused) {
+        let done: Vec<&str> = batch
+            .iter()
+            .filter_map(|n| match n {
+                Notice::Completed(t) => Some(t.as_str()),
+                _ => None,
+            })
+            .collect();
+        let in_app = match (has_main, done.first()) {
+            (true, Some(first)) => Some(CompletionBatchDto {
+                count: done.len() as u32,
+                title: clean_display_text(first).trim().to_string(),
+            }),
+            _ => None,
+        };
+        return Dispatch {
+            attention: false,
+            toasts: Vec::new(),
+            in_app,
+        };
+    }
+    let toasts = plan(batch, prefs);
+    Dispatch {
+        attention: !toasts.is_empty(),
+        toasts,
+        in_app: None,
+    }
+}
+
+/// 지금 설정의 알림 스위치. 셸 상태가 아직 없으면(시작 중) 기본값(둘 다 켬)이다.
+fn current_prefs<R: Runtime>(app: &AppHandle<R>) -> NotifyPrefs {
+    app.try_state::<chzzk_shell::App>()
+        .map(|s| NotifyPrefs::of(&s.settings.settings()))
+        .unwrap_or(NotifyPrefs::ALL_ON)
 }
 
 /// 알림 큐의 입구. 구독이 바뀌어도(웹뷰 새로고침) 같은 큐를 쓴다.
@@ -164,32 +238,125 @@ pub fn should_notify(has_main: bool, focused: Option<bool>) -> bool {
     has_main && !focused.unwrap_or(false)
 }
 
-/// 알림 태스크. `should_notify`가 참일 때만 작업 표시줄·Dock 주의 요청과 OS 알림을 띄운다.
+/// 알림 태스크. 묶음마다 `dispatch`대로 작업 표시줄·Dock 주의 요청과 OS 알림을 띄운다.
 pub fn spawn_notifier<R: Runtime>(app: AppHandle<R>, mut rx: UnboundedReceiver<Notice>) {
     tauri::async_runtime::spawn(async move {
-        while let Some(batch) = collect_batch(&mut rx, Duration::from_millis(NOTIFY_BATCH_MS)).await
+        while let Some((batch, prefs)) =
+            next_batch(&mut rx, Duration::from_millis(NOTIFY_BATCH_MS), || {
+                current_prefs(&app)
+            })
+            .await
         {
             let w = app.get_webview_window("main");
             let focused = w.as_ref().and_then(|w| w.is_focused().ok());
-            let (true, Some(w)) = (should_notify(w.is_some(), focused), w) else {
-                continue;
-            };
-            if let Err(e) = w.request_user_attention(Some(UserAttentionType::Informational)) {
+            let d = dispatch(&batch, prefs, w.is_some(), focused);
+            let Some(w) = w else { continue };
+            if let Some(c) = &d.in_app
+                && let Err(e) = w.emit(crate::COMPLETION_BATCH, c)
+            {
+                tracing::warn!(error = %e, "completion-batch를 보내지 못함");
+            }
+            if d.attention
+                && let Err(e) = w.request_user_attention(Some(UserAttentionType::Informational))
+            {
                 tracing::debug!(error = %e, "주의 요청 실패");
             }
-            for (title, body) in plan(&batch) {
-                if let Err(e) = app
-                    .notification()
-                    .builder()
-                    .title(title)
-                    .body(platform_body(body))
-                    .show()
-                {
-                    tracing::warn!(error = %e, "알림을 띄우지 못함");
-                }
+            for spec in toast_specs(d.toasts) {
+                show_toast(&app, spec);
             }
         }
     });
+}
+
+/// 플러그인 builder에 넘길 OS 알림 한 건: 제목, 플랫폼 형태 본문, 식별자(완료만 `COMPLETED_NOTIFICATION_ID`).
+/// builder의 값은 밖에서 읽을 수 없어, 식별자 배선을 이 순수 단계에서 시험한다(F4-M2 리뷰 D1).
+#[derive(Debug, PartialEq, Eq)]
+pub struct ToastSpec {
+    pub title: &'static str,
+    pub body: String,
+    pub id: Option<i32>,
+}
+
+/// 묶음 판정의 알림 목록을 builder에 넘길 형태로 바꾼다.
+pub fn toast_specs(toasts: Vec<Toast>) -> Vec<ToastSpec> {
+    toasts
+        .into_iter()
+        .map(|(title, body)| ToastSpec {
+            title,
+            body: platform_body(body),
+            id: notification_id(title),
+        })
+        .collect()
+}
+
+/// OS 알림 한 건을 띄운다. 식별자가 있으면 builder에 그대로 붙인다(없으면 플러그인 기본값 = 무작위).
+fn show_toast<R: Runtime>(app: &AppHandle<R>, spec: ToastSpec) {
+    let mut n = app
+        .notification()
+        .builder()
+        .title(spec.title)
+        .body(spec.body);
+    if let Some(id) = spec.id {
+        n = n.id(id);
+    }
+    if let Err(e) = n.show() {
+        tracing::warn!(error = %e, "알림을 띄우지 못함");
+    }
+}
+
+/// 완료 OS 알림의 식별자. 창이 포커스를 얻으면 이 식별자의 알림만 알림 센터에서 지운다(UI 개편 DC-63 ⑤, 개정 16).
+/// 실패·멈춤 알림은 지우지 않으므로 식별자를 주지 않는다(플러그인 기본값 = 무작위).
+pub const COMPLETED_NOTIFICATION_ID: i32 = 1;
+
+/// 제목(종류)으로 정한 OS 알림 식별자. 완료만 `COMPLETED_NOTIFICATION_ID`다.
+pub fn notification_id(title: &str) -> Option<i32> {
+    (title == NOTIFY_COMPLETED_TITLE).then_some(COMPLETED_NOTIFICATION_ID)
+}
+
+/// 이 앱이 띄운 알림을 플러그인이 기억하게 한다(Linux·BSD만, 개정 16). `tauri-plugin-notification` 2.8.1은 동작 리스너가
+/// 있을 때 띄운 알림만 추적하고(desktop.rs `show`의 `report` → `track`), `remove_active`는 추적한 알림만 닫는다.
+/// 그래서 첫 알림 전에 리스너 하나를 둔다. 리스너가 있으면 플러그인이 알림에 `default` 동작을 붙여, 알림을 누르는 것이
+/// 이 리스너로 온다. 그때 main 창을 앞으로 가져온다(platform.md §9.2 "클릭하면 앱 창이 앞으로 온다"를 지킨다).
+/// macOS·Windows는 리스너가 있으면 알림마다 기다리는 스레드를 두는 다른 경로로 띄우고 지우기는 여전히 빈 함수라
+/// 얻는 것이 없어 두지 않는다.
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn track_shown_notifications<R: Runtime>(app: &AppHandle<R>) {
+    let handle = app.clone();
+    if let Err(e) = app.notification().on_action(move |_| {
+        on_notification_action(&handle);
+    }) {
+        tracing::debug!(error = %e, "알림 동작 리스너를 두지 못함");
+    }
+}
+
+/// 알림을 눌렀을 때(Linux·BSD의 `default` 동작): main 창을 앞으로 가져온다. 가져왔으면 `true`.
+pub fn on_notification_action<R: Runtime>(app: &AppHandle<R>) -> bool {
+    crate::focus_main(app)
+}
+
+/// main 창이 포커스를 얻었을 때: 앱이 보낸 완료 OS 알림을 알림 센터에서 지운다(UI 개편 DC-63 ⑤).
+/// 실제로 닫히는 것은 Linux·BSD뿐이다(macOS·Windows는 플러그인이 빈 함수, platform.md §9.1).
+/// 알림 플러그인이 없으면(시험 앱) 아무것도 하지 않고 `false`, 지우기를 띄웠으면 `true`.
+/// Linux·BSD의 지우기는 알림마다 D-Bus `CloseNotification`을 막는 방식으로 부르고, 플러그인이 `Notify`를 보내는 동안
+/// 쥐는 추적 잠금을 기다린다. 이 함수는 포커스 처리(Linux는 GTK 주 스레드)에서 불리므로, 알림 데몬이 느려도 창이 멈추지
+/// 않게 지우기는 블로킹 풀에서 한다(F4-M2 리뷰 D2).
+pub fn clear_completed_notifications<R: Runtime>(app: &AppHandle<R>) -> bool {
+    if app
+        .try_state::<tauri_plugin_notification::Notification<R>>()
+        .is_none()
+    {
+        return false;
+    }
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(n) = handle.try_state::<tauri_plugin_notification::Notification<R>>() else {
+            return;
+        };
+        if let Err(e) = n.remove_active(vec![COMPLETED_NOTIFICATION_ID]) {
+            tracing::debug!(error = %e, "완료 알림을 지우지 못함");
+        }
+    });
+    true
 }
 
 #[cfg(test)]
@@ -201,6 +368,7 @@ mod tests {
 
     fn job(status: JobStatus) -> JobDto {
         JobDto {
+            scheduled_at: None,
             id: JobId(1),
             url: "https://chzzk.naver.com/video/1".into(),
             title: "제목".into(),
@@ -215,6 +383,7 @@ mod tests {
             progress: None,
             error: None,
             partial_bytes: None,
+            partial_total_bytes: None,
             final_bytes: None,
             missing: false,
             created_at: 0,
@@ -267,16 +436,16 @@ mod tests {
     #[test]
     fn stalled_is_its_own_notice_with_its_own_title() {
         assert_eq!(
-            plan(&[Notice::Stalled("제목".into())]),
-            vec![("받기가 멈췄어요", "제목".to_string())]
+            plan_on(&[Notice::Stalled("제목".into())]),
+            vec![("다운로드가 멈췄어요", "제목".to_string())]
         );
         assert_eq!(
-            plan(&[Notice::Stalled("가".into()), Notice::Stalled("나".into())]),
-            vec![("받기가 멈췄어요", "가 외 1개".to_string())]
+            plan_on(&[Notice::Stalled("가".into()), Notice::Stalled("나".into())]),
+            vec![("다운로드가 멈췄어요", "가 외 1개".to_string())]
         );
         // 완료·실패·멈춤이 섞이면 이 순서로 따로 한 건씩
         assert_eq!(
-            plan(&[
+            plan_on(&[
                 Notice::Stalled("멈1".into()),
                 Notice::Failed("실1".into()),
                 Notice::Completed("완1".into()),
@@ -284,7 +453,7 @@ mod tests {
             vec![
                 ("다운로드를 마쳤어요", "완1".to_string()),
                 ("다운로드를 마치지 못했어요", "실1".to_string()),
-                ("받기가 멈췄어요", "멈1".to_string()),
+                ("다운로드가 멈췄어요", "멈1".to_string()),
             ]
         );
     }
@@ -323,24 +492,37 @@ mod tests {
     fn fail(t: &str) -> Notice {
         Notice::Failed(t.into())
     }
+    fn stall(t: &str) -> Notice {
+        Notice::Stalled(t.into())
+    }
+    /// 두 스위치 모두 켬(기본)으로 `plan`
+    fn plan_on(n: &[Notice]) -> Vec<Toast> {
+        plan(n, NotifyPrefs::ALL_ON)
+    }
+    fn prefs(completed: bool, problems: bool) -> NotifyPrefs {
+        NotifyPrefs {
+            completed,
+            problems,
+        }
+    }
 
     #[test]
     fn single_notice_uses_split_title_and_plain_body() {
         assert_eq!(
-            plan(&[done("제목")]),
+            plan_on(&[done("제목")]),
             vec![("다운로드를 마쳤어요", "제목".to_string())]
         );
         assert_eq!(
-            plan(&[fail("제목")]),
+            plan_on(&[fail("제목")]),
             vec![("다운로드를 마치지 못했어요", "제목".to_string())]
         );
-        assert!(plan(&[]).is_empty());
+        assert!(plan_on(&[]).is_empty());
     }
 
     #[test]
     fn same_kind_batches_into_first_plus_count() {
         assert_eq!(
-            plan(&[done("가"), done("나"), done("다")]),
+            plan_on(&[done("가"), done("나"), done("다")]),
             vec![("다운로드를 마쳤어요", "가 외 2개".to_string())]
         );
     }
@@ -348,7 +530,7 @@ mod tests {
     #[test]
     fn mixed_batch_makes_two_notices() {
         assert_eq!(
-            plan(&[
+            plan_on(&[
                 fail("실1"),
                 done("완1"),
                 done("완2"),
@@ -362,16 +544,105 @@ mod tests {
         );
     }
 
+    // UI 개편 DC-63 ⑥ T63.7: 한 건 본문은 정리만(앱이 자르지 않음, OS가 자른다), 묶음은 첫 제목만 잘라 개수 조각을 끝에 남긴다
     #[test]
-    fn body_is_cleaned_clipped_and_has_no_app_name() {
+    fn single_body_is_cleaned_not_clipped_batch_clips_first_title_only() {
         let long = format!("\u{202E}{}", "제".repeat(80));
-        for (title, body) in plan(&[done(&long), fail(&long)]) {
+        for (title, body) in plan_on(&[done(&long), fail(&long)]) {
             assert!(!title.contains("치지직"), "{title}");
             assert!(!body.contains('\u{202E}'), "{body}");
-            assert!(chzzk_shell::notify::grapheme_count(&body) <= 40, "{body}");
-            assert!(body.ends_with('…'), "{body}");
+            assert_eq!(chzzk_shell::notify::grapheme_count(&body), 80, "{body}");
+            assert!(!body.contains('…'), "{body}");
             assert!(!body.contains('\'') && !body.contains('‘'), "{body}");
         }
+        // 묶음 셋: 80자소 첫 제목은 40자소로 잘리고 끝 조각은 개수 자리다
+        let batch = [done(&long), done("둘"), done("셋")];
+        let [(_, body)] = plan_on(&batch).try_into().unwrap();
+        assert!(body.ends_with(" 외 2개"), "{body}");
+        let first = body.trim_end_matches(" 외 2개");
+        assert_eq!(chzzk_shell::notify::grapheme_count(first), 40, "{first}");
+        assert!(first.ends_with('…'), "{first}");
+    }
+
+    // UI 개편 DC-63 ① T63.6: 묶음 하나에 갈래 ≤ 1(포커스 × '완료' 스위치 4조합). 포커스 있음 → 앱 안 하나(스위치 무관),
+    // 포커스 없음 → OS 알림(켬) 또는 0(끔). 같은 완료가 두 갈래에 나오지 않는다
+    #[test]
+    fn one_branch_per_batch() {
+        let batch = [done("가"), fail("나"), done("다")];
+        for completed in [true, false] {
+            let p = prefs(completed, true);
+            let focused = dispatch(&batch, p, true, Some(true));
+            assert!(focused.toasts.is_empty() && !focused.attention);
+            assert_eq!(
+                focused.in_app,
+                Some(CompletionBatchDto {
+                    count: 2,
+                    title: "가".into()
+                })
+            );
+            let away = dispatch(&batch, p, true, Some(false));
+            assert_eq!(away.in_app, None);
+            let os_done = away
+                .toasts
+                .iter()
+                .filter(|(t, _)| *t == NOTIFY_COMPLETED_TITLE)
+                .count();
+            assert_eq!(os_done, usize::from(completed), "완료 켬={completed}");
+        }
+        // 완료가 없는 묶음은 포커스가 있어도 앱 안 갈래가 없다(실패는 목록의 오류 줄)
+        assert_eq!(
+            dispatch(&[fail("나")], NotifyPrefs::ALL_ON, true, Some(true)).in_app,
+            None
+        );
+        // 창이 없으면 어떤 갈래도 없다
+        let none = dispatch(&batch, NotifyPrefs::ALL_ON, false, None);
+        assert!(none.in_app.is_none() && none.toasts.is_empty());
+    }
+
+    // UI 개편 DC-63 ①④ T63.1·T63.2·T63.4: 묶음 창 안 완료 셋은 묶음 하나(앱 안 갈래 하나, 개수 3)이고, 포커스는 창이
+    // 닫힐 때 한 번만 읽는다(창 안에서 포커스가 바뀌어도 갈래는 하나). 창이 닫힌 뒤의 넷째는 새 묶음이다.
+    // 포커스 없이 끝난 묶음은 OS 알림이고, 뒤에 포커스를 얻어도 앱 안 갈래가 다시 생기지 않는다(③: dispatch는 묶음당 한 번).
+    #[tokio::test]
+    async fn batch_window_reads_focus_once() {
+        use std::sync::{Arc, Mutex};
+        let (n, mut rx) = Notifier::new();
+        n.push(done("가"));
+        n.push(done("나"));
+        n.push(done("다"));
+        let (batch, p) = next_batch(&mut rx, Duration::from_millis(30), || NotifyPrefs::ALL_ON)
+            .await
+            .unwrap();
+        assert_eq!(batch.len(), 3);
+        // 포커스 시계: 창 안에서 잃었다 얻은 것과 무관하게 창 끝 값 하나로 판정한다
+        let reads = Arc::new(Mutex::new(0usize));
+        let focus_at_end = |v: bool| {
+            *reads.lock().unwrap() += 1;
+            Some(v)
+        };
+        for end in [true, false] {
+            let d = dispatch(&batch, p, true, focus_at_end(end));
+            let branches = usize::from(d.in_app.is_some()) + usize::from(!d.toasts.is_empty());
+            assert_eq!(branches, 1, "창 끝 포커스={end}");
+            if end {
+                assert_eq!(
+                    d.in_app,
+                    Some(CompletionBatchDto {
+                        count: 3,
+                        title: "가".into()
+                    })
+                );
+            }
+        }
+        assert_eq!(*reads.lock().unwrap(), 2);
+        // 창이 닫힌 뒤의 완료는 새 묶음(앱 안 토스트 1 더)
+        n.push(done("라"));
+        let (b2, _) = next_batch(&mut rx, Duration::from_millis(30), || NotifyPrefs::ALL_ON)
+            .await
+            .unwrap();
+        assert_eq!(b2, vec![done("라")]);
+        // '완료' 끔 + 포커스 없음만 갈래 0
+        let off = dispatch(&batch, prefs(false, true), true, Some(false));
+        assert!(off.in_app.is_none() && off.toasts.is_empty() && !off.attention);
     }
 
     #[test]
@@ -422,5 +693,199 @@ mod tests {
         drop(rx);
         // 출구가 사라져도 패닉하지 않는다.
         n.push(Notice::Completed("다".into()));
+    }
+
+    // AC-F4-02: plan() 4조합(둘 켬·완료 끔·문제 끔·둘 끔) × 완료·실패·멈춤이 섞인 묶음
+    #[test]
+    fn plan_drops_switched_off_kinds() {
+        let batch = [
+            done("완1"),
+            fail("실1"),
+            stall("멈1"),
+            done("완2"),
+            fail("실2"),
+        ];
+        let c = ("다운로드를 마쳤어요", "완1 외 1개".to_string());
+        let f = ("다운로드를 마치지 못했어요", "실1 외 1개".to_string());
+        let st = ("다운로드가 멈췄어요", "멈1".to_string());
+        assert_eq!(
+            plan(&batch, prefs(true, true)),
+            vec![c.clone(), f.clone(), st.clone()]
+        );
+        assert_eq!(plan(&batch, prefs(false, true)), vec![f, st]);
+        assert_eq!(plan(&batch, prefs(true, false)), vec![c]);
+        assert!(plan(&batch, prefs(false, false)).is_empty());
+    }
+
+    // AC-F4-02(DC-F4.2): 주의 요청은 나가는 알림이 0건이면 0회, 1건 이상이면 묶음당 1회
+    #[test]
+    fn attention_only_when_something_goes_out() {
+        let only_done = [done("가"), done("나")];
+        // 완료만 모였는데 완료 끔 → 알림 0·주의 요청 0
+        let d = dispatch(&only_done, prefs(false, true), true, Some(false));
+        assert_eq!(
+            d,
+            Dispatch {
+                attention: false,
+                toasts: vec![],
+                in_app: None,
+            }
+        );
+        // 둘 다 끔 → 어떤 묶음도 0·0
+        let mixed = [done("가"), fail("나"), stall("다")];
+        let d = dispatch(&mixed, prefs(false, false), true, None);
+        assert!(!d.attention && d.toasts.is_empty());
+        // 완료 끔 + 실패 1건 → 알림 1·주의 요청 1(AC-F4-12의 단위 쪽)
+        let d = dispatch(
+            &[done("가"), fail("나")],
+            prefs(false, true),
+            true,
+            Some(false),
+        );
+        assert!(d.attention);
+        assert_eq!(
+            d.toasts,
+            vec![("다운로드를 마치지 못했어요", "나".to_string())]
+        );
+        // 여러 건이 나가도 주의 요청은 묶음당 한 번(bool)이다
+        let d = dispatch(&mixed, NotifyPrefs::ALL_ON, true, Some(false));
+        assert!(d.attention);
+        assert_eq!(d.toasts.len(), 3);
+        // 창 조건이 거짓이면(포커스 있음·창 없음) 스위치와 상관없이 0·0
+        for (has_main, focused) in [(true, Some(true)), (false, None)] {
+            let d = dispatch(&mixed, NotifyPrefs::ALL_ON, has_main, focused);
+            assert!(!d.attention && d.toasts.is_empty());
+            // 포커스가 있으면 완료는 앱 안 갈래 하나(DC-63)
+            assert_eq!(d.in_app.is_some(), has_main);
+        }
+    }
+
+    // AC-F4-03(DC-F4.9): 묶음을 모으는 중에 설정이 바뀌면 내보낼 때의 값을 쓴다. 완료 3 + 실패 2·"문제" 끔 →
+    // 완료 알림 1건 "외 2개"·실패 알림 0(꺼진 종류는 "외 n개"에 세지 않는다)
+    #[tokio::test]
+    async fn prefs_are_read_after_the_batch_closes() {
+        use std::sync::{Arc, Mutex};
+        let current = Arc::new(Mutex::new(NotifyPrefs::ALL_ON));
+        let reads = Arc::new(Mutex::new(0usize));
+        let (n, mut rx) = Notifier::new();
+        n.push(done("완1"));
+        let (cur, rd) = (Arc::clone(&current), Arc::clone(&reads));
+        let task = tokio::spawn(async move {
+            next_batch(&mut rx, Duration::from_millis(200), move || {
+                *rd.lock().unwrap() += 1;
+                *cur.lock().unwrap()
+            })
+            .await
+        });
+        // 태스크가 첫 알릴 일을 받고 창 안에서 기다리게 한 뒤(현재 스레드 런타임) 설정을 바꾼다
+        tokio::task::yield_now().await;
+        assert_eq!(
+            *reads.lock().unwrap(),
+            0,
+            "창이 닫히기 전에 설정을 읽지 않는다"
+        );
+        *current.lock().unwrap() = prefs(true, false);
+        n.push(fail("실1"));
+        n.push(done("완2"));
+        n.push(fail("실2"));
+        n.push(done("완3"));
+        let (batch, p) = task.await.unwrap().unwrap();
+        assert_eq!(*reads.lock().unwrap(), 1, "묶음마다 한 번 읽는다");
+        assert_eq!(p, prefs(true, false));
+        assert_eq!(batch.len(), 5);
+        let d = dispatch(&batch, p, true, Some(false));
+        assert_eq!(
+            d.toasts,
+            vec![("다운로드를 마쳤어요", "완1 외 2개".to_string())]
+        );
+        assert!(d.attention);
+        // 다음 묶음은 다시 그 시점 값(재시작 없이)
+        *current.lock().unwrap() = NotifyPrefs::ALL_ON;
+        let mut rx2 = {
+            let (n2, rx2) = Notifier::new();
+            n2.push(fail("실3"));
+            rx2
+        };
+        let (b2, p2) = next_batch(&mut rx2, Duration::from_millis(10), || {
+            *current.lock().unwrap()
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            plan(&b2, p2),
+            vec![("다운로드를 마치지 못했어요", "실3".to_string())]
+        );
+    }
+
+    // 완료 OS 알림만 지울 식별자를 갖는다(UI 개편 DC-63 ⑤, 개정 16): 포커스를 얻으면 이 식별자만 지우므로 실패·멈춤 알림은 남는다
+    #[test]
+    fn only_completed_toasts_carry_the_clearable_id() {
+        assert_eq!(
+            notification_id(NOTIFY_COMPLETED_TITLE),
+            Some(COMPLETED_NOTIFICATION_ID)
+        );
+        assert_eq!(notification_id(NOTIFY_FAILED_TITLE), None);
+        assert_eq!(notification_id(NOTIFY_STALLED_TITLE), None);
+        let batch = [
+            Notice::Completed("가".into()),
+            Notice::Failed("나".into()),
+            Notice::Stalled("다".into()),
+        ];
+        let ids: Vec<Option<i32>> = plan(&batch, NotifyPrefs::ALL_ON)
+            .iter()
+            .map(|(t, _)| notification_id(t))
+            .collect();
+        assert_eq!(ids, vec![Some(COMPLETED_NOTIFICATION_ID), None, None]);
+        // builder에 넘기는 단계도 같은 식별자를 싣는다(F4-M2 리뷰 D1)
+        let specs = toast_specs(plan(&batch, NotifyPrefs::ALL_ON));
+        let ids: Vec<Option<i32>> = specs.iter().map(|s| s.id).collect();
+        assert_eq!(ids, vec![Some(COMPLETED_NOTIFICATION_ID), None, None]);
+        assert_eq!(specs[0].title, NOTIFY_COMPLETED_TITLE);
+        assert_eq!(specs[0].body, platform_body("가".into()));
+    }
+
+    /// 함수 본문(시그니처 줄부터 첫 `\n}\n`까지)
+    fn fn_body<'a>(src: &'a str, sig: &str) -> &'a str {
+        let start = src.find(sig).unwrap_or_else(|| panic!("{sig} 없음"));
+        let body = &src[start..];
+        &body[..body.find("\n}\n").unwrap()]
+    }
+
+    /// 식별자·지우기 배선(F4-M2 리뷰 D1·D2): 플러그인 builder와 D-Bus 호출은 시험 앱에서 관찰할 수 없어 글자로 지킨다.
+    /// 알림 태스크는 `toast_specs`의 식별자를 builder에 붙여야 하고(빠지면 완료 알림이 무작위 식별자라 지워지지 않는다),
+    /// 지우기는 포커스 처리 스레드가 아니라 블로킹 풀에서 해야 한다.
+    #[test]
+    fn toast_id_and_clear_are_wired() {
+        // 이 파일의 원문에서 시험 모듈 앞까지만 본다(아래 글자 자체가 걸리지 않게)
+        let src = include_str!("sink.rs");
+        let src = &src[..src.find("\n#[cfg(test)]\nmod tests").unwrap()];
+        let notifier = fn_body(src, "\npub fn spawn_notifier<R: Runtime>(");
+        assert_eq!(
+            notifier
+                .matches(
+                    "for spec in toast_specs(d.toasts) {\n                show_toast(&app, spec);"
+                )
+                .count(),
+            1,
+            "알림 태스크가 toast_specs → show_toast로 띄우지 않는다"
+        );
+        assert!(
+            !notifier.contains(".builder()"),
+            "builder는 show_toast 한 곳"
+        );
+        let show = fn_body(src, "\nfn show_toast<R: Runtime>(");
+        let id = show
+            .find("if let Some(id) = spec.id {\n        n = n.id(id);\n    }")
+            .expect("식별자를 builder에 붙이지 않는다");
+        assert!(id < show.find("n.show()").unwrap(), "띄우기 전에 붙인다");
+        let clear = fn_body(src, "\npub fn clear_completed_notifications<R: Runtime>(");
+        let spawn = clear
+            .find("tauri::async_runtime::spawn_blocking(move ||")
+            .expect("지우기를 블로킹 풀로 넘기지 않는다");
+        let remove = clear
+            .find("remove_active(vec![COMPLETED_NOTIFICATION_ID])")
+            .unwrap();
+        assert!(spawn < remove, "지우기는 블로킹 풀 안에서");
+        assert_eq!(clear.matches("remove_active(").count(), 1);
     }
 }

@@ -4,9 +4,10 @@
 //! (폴더 선택 창, 파일 열기, 클립보드 읽기, 알림)만 앱 어댑터(`app/src-tauri`)에 남고, 무엇을 열지·무엇을
 //! 돌려줄지는 여기서 정해 webkit 없이 검사한다.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use chzzk_core::chat::SubtitleFormat;
 use chzzk_core::{
@@ -29,9 +30,10 @@ use crate::dto::{
 use crate::error::{AppError, ErrorCode};
 use crate::gate;
 use crate::jobs::JobStore;
-use crate::manager::{DownloadManager, ManagerConfig};
+use crate::manager::{DownloadManager, ManagerConfig, StartCheck};
 use crate::ownership::{OwnershipGate, SignedInChannel};
 use crate::services::{self, AppPaths, PROGRESS_INTERVAL, SettingsService};
+use crate::system_info;
 use crate::update::{InstallHost, UpdateSource, Updates, auto_check_due};
 use crate::watch::{RecheckFn, WatchService};
 
@@ -55,6 +57,41 @@ async fn recheck_auth(auth: Option<&AppAuth>) {
         }
         let _ = a.check_delegations(false).await;
     }
+}
+
+/// 예약 작업이 시작할 때의 판정(f7 DC-F7.14): enqueue·`resume_job`과 같은 `OwnershipGate::admit`. 캐시에 그 컨텐츠의
+/// 채널이 없으면 다시 resolve해 채널을 얻고, 허용이면 그 결과를 돌려줘 받기가 다시 조회하지 않게 한다(시작 때 resolve
+/// 1회, AC-F7-16·app.md 구현 중 변경 192). 생방송은 컨텐츠의 채널로 판정한다(`App::admit_job`과 같다, app.md 127).
+/// 로그인을 쓰지 않는 빌드는 게이트가 꺼져 있어 곧바로 통과한다(네트워크 없음)
+fn start_check(
+    gate: &Arc<OwnershipGate>,
+    settings: &SettingsService,
+    auth: Option<Arc<AppAuth>>,
+) -> StartCheck {
+    let gate = gate.clone();
+    let client = settings.client_fn();
+    Arc::new(move |content: ContentRef| {
+        let (gate, client, auth) = (gate.clone(), client.clone(), auth.clone());
+        Box::pin(async move {
+            // 판정이 조회한 결과(캐시 미스일 때만). 거부면 버린다
+            let mut resolved = None;
+            let (slot, target, client) = (&mut resolved, &content, &client);
+            let fetch = move || async move {
+                match target {
+                    ContentRef::Live { channel_id } => Ok(Some(channel_id.clone())),
+                    _ => {
+                        let r = client().resolve(target).await?;
+                        let channel = r.meta.channel_id.clone();
+                        *slot = Some(r);
+                        Ok(channel)
+                    }
+                }
+            };
+            gate.admit_checked(&content, fetch, || recheck_auth(auth.as_deref()))
+                .await?;
+            Ok(resolved)
+        })
+    })
 }
 
 /// 로그인 설정. 릴리스는 늘 Enabled(build.rs), debug는 주소가 있을 때만
@@ -90,6 +127,8 @@ pub enum LoginWait {
     Disabled,
     /// 로그인 주소를 브라우저로 열지 못해 로그인을 그만두었다
     OpenFailed,
+    /// 브라우저 결과 페이지의 [취소]로 끝났다(끝 상태는 앱 [취소]와 같아 상태로는 가를 수 없다, DC-84 ⑨)
+    Cancelled,
     /// 로그인이 끝난 상태(성공·거부·시간 초과·오류, 시작 실패 포함, 이미 로그인된 경우)
     Done(AuthStatusDto),
 }
@@ -112,8 +151,15 @@ pub struct App {
     auto_resume_pending: AtomicBool,
     /// 맡은 채널 작업의 자동 이어받기: 이번 실행에서 서버가 맡은 채널을 확인한 뒤의 첫 SignedIn에서만(delegation.md §9.3)
     auto_resume_delegated_pending: AtomicBool,
+    /// 맡은 채널 자동 이어받기(둘째 깃발)가 깃발을 쓴 뒤 컨텐츠 재판정을 하는 중(UI 개편 DC-33 ⑥ '시도 끝' 신호)
+    auto_resume_delegated_running: AtomicBool,
     /// 로그인 폴링 태스크를 띄울 런타임
     runtime: Handle,
+    /// 웹뷰 버전(앱 셸이 시작 때 한 번 넣는다, DC-F3.5). 안 넣었거나 얻지 못했으면 `None`
+    webview_version: OnceLock<Option<String>>,
+    /// `check_output`이 "완성 파일이 있다"(`exists`)고 돌려준 경로들. `open_existing_output`은 이 경로만 연다:
+    /// 웹뷰가 임의 경로를 열게 하지 않는다(UI 개편 DC-70 70.1, 같은 이름 충돌 알림의 [파일 열기])
+    checked_existing: Mutex<HashSet<PathBuf>>,
 }
 
 impl std::fmt::Debug for App {
@@ -125,6 +171,9 @@ impl std::fmt::Debug for App {
             .finish_non_exhaustive()
     }
 }
+
+/// `checked_existing`에 담아 두는 경로 수 상한
+const MAX_CHECKED_EXISTING: usize = 32;
 
 /// `check_output`의 채팅 인자(chat.md §4.4). 둘 다 없으면 채팅 없이 판정한다(옛 호출과 같다).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -250,6 +299,7 @@ impl App {
             })
         };
         let watch = WatchService::new(settings.client_fn(), gate.clone(), recheck);
+        manager.set_start_check(start_check(&gate, &settings, auth.clone()));
         Ok(App {
             settings,
             manager,
@@ -261,7 +311,10 @@ impl App {
             updates: Updates::default(),
             auto_resume_pending: AtomicBool::new(defer),
             auto_resume_delegated_pending: AtomicBool::new(defer),
+            auto_resume_delegated_running: AtomicBool::new(false),
             runtime,
+            webview_version: OnceLock::new(),
+            checked_existing: Mutex::new(HashSet::new()),
         })
     }
 
@@ -277,12 +330,37 @@ impl App {
             default_download_folder: path_string(&self.paths.default_download),
             features: Features {
                 auth: self.auth_enabled(),
+                crash_report: crate::crash::crash_notice_enabled(std::env::consts::OS),
             },
             legacy_candidate: self.settings.legacy_candidate(),
             platform: chzzk_core::Platform::current().into(),
+            os_version: system_info::os_version(),
+            arch: system_info::arch(),
+            webview_version: self.webview_version.get().cloned().flatten(),
             text_scale,
             theme,
+            crash_report_auto: self.settings.crash_report_auto(),
+            // 크래시 기록은 앱 셸이 채운다(송신기가 기록을 쥔다, `app_info` command)
+            crash_notice: None,
+            auto_resume_settling: self.auto_resume_settling(),
         }
+    }
+
+    /// 재시작 뒤 자동 이어받기 시도가 아직 끝나지 않았는가(UI 개편 DC-33 ⑥). 로그인 뒤로 미룬 본인 채널 시도가 남았거나
+    /// 맡은 채널 시도(둘째 깃발)가 컨텐츠를 다시 판정하는 중이면 참이다. 이 동안 프런트는 B1 배너를 그리지 않고, 끝나면
+    /// 남은 이어받을 작업 수로 그린다(셸은 판정·조회 실패를 줄 세우지 않아 남는 작업이 생긴다). 서버가 맡은 채널을 확인하지
+    /// 못한 둘째 깃발(쓰지 않은 채 남음)은 기다리지 않는다: 그 작업은 사용자가 배너·행에서 이어받는다
+    pub fn auto_resume_settling(&self) -> bool {
+        self.auto_resume_pending.load(Ordering::SeqCst)
+            || self.auto_resume_delegated_running.load(Ordering::SeqCst)
+    }
+
+    /// 웹뷰 버전을 넣는다(앱 셸이 Tauri `webview_version()` 결과로 시작 때 한 번). 정제(ASCII 인쇄 문자·64자)를 거치고,
+    /// 두 번째부터는 무시한다(값은 프로세스 동안 바뀌지 않는다).
+    pub fn set_webview_version(&self, raw: Option<&str>) {
+        let _ = self
+            .webview_version
+            .set(raw.and_then(system_info::sanitize));
     }
 
     /// `open_web_page`가 열 주소: 로그인 서버(Worker) 출처 아래 고정 경로(system/patterns.md §13·§14.4).
@@ -312,6 +390,27 @@ impl App {
         self.settings.update_and_apply(patch, &self.manager)
     }
 
+    /// `set_local_offset`: 프런트의 현지 오프셋(분, 현지 − UTC)을 받아 시간대별 속도 제한 판정에 쓴다(f7 DC-F7.10).
+    pub fn set_local_offset(&self, minutes: i32) -> Result<(), AppError> {
+        self.settings
+            .set_local_offset_at(minutes, &self.manager, crate::jobs::now_secs() as i64)
+    }
+
+    /// 시간대 경계 통과를 반영한다(앱 셸이 `RATE_WINDOW_TICK`마다 부른다, DC-F7.3).
+    pub fn apply_rate_limits(&self) -> Option<u64> {
+        self.settings.apply_rate_limits(&self.manager)
+    }
+
+    /// 예약 판정 틱(f7 DC-F7.1·F7.7): 앱 셸이 `RATE_WINDOW_TICK`(1초)마다 부른다. 풀린 작업 id를 돌려준다.
+    pub fn tick_schedules(&self) -> Vec<JobId> {
+        self.manager.tick_schedules()
+    }
+
+    /// `start_scheduled_now`: 예약 행 [지금 받기](f7 DC-F7.4). 로그인 gate 뒤의 작업 command다(DC-F7.14).
+    pub fn start_scheduled_now(&self, id: JobId) -> Result<(), AppError> {
+        self.manager.start_scheduled_now(id)
+    }
+
     /// `preview_file_name_template`.
     pub fn preview_file_name_template(&self, template: &str) -> FileNameTemplatePreview {
         self.settings.preview_file_name_template(template)
@@ -327,6 +426,7 @@ impl App {
         quality_id: &str,
         kind: PlaybackKind,
         range: Option<TimeRangeDto>,
+        duration_secs: Option<f64>,
         chat: ChatCheck,
     ) -> Result<OutputCheck, AppError> {
         let defaults = self.settings.job_defaults();
@@ -334,7 +434,7 @@ impl App {
         let chat = chat
             .save_chat
             .then(|| chat.subtitle.unwrap_or(defaults.chat_subtitle));
-        self.manager.check_output(
+        let out = self.manager.check_output(
             folder,
             &defaults.download_folder,
             file_name,
@@ -342,8 +442,40 @@ impl App {
             quality_id,
             kind,
             range,
+            duration_secs,
             chat,
-        )
+        )?;
+        if out.exists {
+            let mut seen = self
+                .checked_existing
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            // 카드는 하나씩 열리므로 오래된 경로를 쌓아 둘 까닭이 없다
+            if seen.len() >= MAX_CHECKED_EXISTING {
+                seen.clear();
+            }
+            seen.insert(PathBuf::from(&out.path));
+        }
+        Ok(out)
+    }
+
+    /// `open_existing_output`이 열 파일: `check_output`이 이번 실행에 "있다"고 돌려준 경로이고 지금도 파일이어야 한다.
+    /// 그 밖의 경로는 `invalidInput`, 그사이 사라졌으면 `fileMissing`.
+    pub fn existing_output_target(&self, path: &str) -> Result<PathBuf, AppError> {
+        let p = PathBuf::from(path);
+        let known = self
+            .checked_existing
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(&p);
+        if !known {
+            return Err(AppError::invalid_input("확인하지 않은 파일 경로"));
+        }
+        if p.is_file() {
+            Ok(p)
+        } else {
+            Err(AppError::file_missing(&p))
+        }
     }
 
     /// `fetch_chat`(완료 행 [⋯] › 채팅 받기·다시 받기·이어받기·덮어쓰고 받기, chat.md §4.5).
@@ -451,7 +583,7 @@ impl App {
         if !self.gate.is_enabled() {
             return self.manager.resume(id, restart);
         }
-        let Some(content) = self.manager.requeue_content(id)? else {
+        let Some(content) = self.manager.requeue_content(id, restart)? else {
             // 대기·받는 중·지우는 중은 아무것도 하지 않고, 완료는 invalidInput(매니저 규칙). 판정이 필요 없다
             return self.manager.resume_checked(id, restart, |_| {
                 // 위에서 본 뒤 상태가 바뀌어 다시 줄 세울 상태가 됐다: 판정 없이 줄 세우지 않는다
@@ -464,9 +596,14 @@ impl App {
     }
 
     /// `open_output`이 열 파일. 최종 파일이 없으면 `fileMissing`.
+    ///
+    /// 본 결과를 작업에 적는다(UI 개편 DC-55 (4)): 파일이 없으면 그 행이 곧바로 "완료 · 파일 없음"(`missing = true` + 작업 이벤트 1회),
+    /// 있으면 `missing = false`(옮긴 파일을 되돌려 놓은 경우).
     pub fn open_target(&self, id: JobId) -> Result<PathBuf, AppError> {
         let (path, _) = self.manager.output_of(id)?;
-        if path.is_file() {
+        let found = path.is_file();
+        self.manager.set_missing(id, !found);
+        if found {
             Ok(path)
         } else {
             Err(AppError::file_missing(&path))
@@ -474,11 +611,15 @@ impl App {
     }
 
     /// `reveal_output`: 파일이 있으면 파일을, 없으면 폴더를 보여 준다. 폴더도 없으면 `fileMissing`(폴더 경로).
+    ///
+    /// `open_target`과 같이 본 결과를 적는다: `Reveal::Item`이면 `missing = false`, `Reveal::Folder`·폴더 없음이면 `missing = true`(DC-55 (4)).
     pub fn reveal_target(&self, id: JobId) -> Result<Reveal, AppError> {
         let (path, _) = self.manager.output_of(id)?;
         if path.is_file() {
+            self.manager.set_missing(id, false);
             return Ok(Reveal::Item(path));
         }
+        self.manager.set_missing(id, true);
         match path.parent() {
             Some(dir) if dir.is_dir() => Ok(Reveal::Folder(dir.to_path_buf())),
             Some(dir) => Err(AppError::file_missing(dir)),
@@ -548,6 +689,12 @@ impl App {
             && self
                 .auto_resume_delegated_pending
                 .swap(false, Ordering::SeqCst)
+            && {
+                // 깃발을 쓴 순간부터 재판정이 끝날 때까지 '시도 중'(DC-33 ⑥). 끝은 `resume_delegated_interrupted`가 적는다
+                self.auto_resume_delegated_running
+                    .store(true, Ordering::SeqCst);
+                true
+            }
     }
 
     /// 맡은 채널의 멈춘 작업을 자동으로 이어받는다(둘째 깃발, PR 리뷰 P2). 기록의 `channelId`는 후보를 고르는 데만 쓰고,
@@ -601,12 +748,14 @@ impl App {
             count = n,
             "로그인 뒤 맡은 채널의 멈춘 작업을 자동으로 이어받는다"
         );
+        self.auto_resume_delegated_running
+            .store(false, Ordering::SeqCst);
         n
     }
 
     /// 맡은 채널 영상 하나: `resume_job`과 같은 판정 뒤, 잠금 안에서 아직 `interrupted` 후보일 때만 줄 세운다
     async fn resume_delegated_job(&self, id: JobId) -> Result<bool, AppError> {
-        let Some(content) = self.manager.requeue_content(id)? else {
+        let Some(content) = self.manager.requeue_content(id, false)? else {
             return Ok(false);
         };
         let owner = self.admit_job(id, &content).await?;
@@ -670,7 +819,8 @@ impl App {
         };
         let waiter = {
             let a = auth.clone();
-            self.runtime.spawn(async move { a.run_login_wait().await })
+            self.runtime
+                .spawn(async move { a.run_login_wait_end().await })
         };
         if !open(ticket.login_url.expose()) {
             tracing::warn!(result = "open_failed", "로그인 주소를 브라우저로 열지 못함");
@@ -679,7 +829,8 @@ impl App {
             return LoginWait::OpenFailed;
         }
         match waiter.await {
-            Ok(st) => LoginWait::Done(AuthStatusDto::from_status(&st)),
+            Ok(end) if end.browser_cancelled => LoginWait::Cancelled,
+            Ok(end) => LoginWait::Done(AuthStatusDto::from_status(&end.status)),
             // 대기 태스크가 패닉했다: 현재 상태를 돌려준다(취소로 닫힌 경우도 같다)
             Err(_) => LoginWait::Done(AuthStatusDto::from_status(&auth.status())),
         }
@@ -747,7 +898,7 @@ impl App {
         a.logout()
             .await
             .map(|s| AuthStatusDto::from_status(&s))
-            .map_err(|e| AppError::internal(format!("로그인 정보를 지우지 못했습니다({})", e.op)))
+            .map_err(|e| AppError::internal(format!("로그인 상태를 지우지 못했습니다({})", e.op)))
     }
 }
 

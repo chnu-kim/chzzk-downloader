@@ -83,6 +83,7 @@ export const PATHS = {
   appPackage: 'app/package.json',
   helpDir: 'help',
   ids: 'help/ids.json',
+  patterns: 'docs/design/system/patterns.md',
   /** 사용자 문서(ADR-0039): 장마다 md 하나 + 목록 묶음 index.json */
   docsDir: 'site/docs',
   docsIndex: 'site/docs/index.json',
@@ -363,6 +364,62 @@ function mdNames(root, dir) {
     .map((n) => n.slice(0, -3));
 }
 
+// ───────────────────────── /help 키보드 단축키 절(DC-08 ②, T08.10) ─────────────────────────
+
+/** 단축키 절의 도움말 주제 id */
+export const SHORTCUTS_ID = 'shortcuts';
+/** patterns.md §8 표에서 `/help` 절에 싣는 행의 표지(비고 칸) */
+export const SHORTCUT_ROW_MARK = '`/help` 행';
+
+/** 키 칸 글자 → 비교용 키 표기: 앞의 "목록: "·"구간 편집 화면: " 같은 자리 말, 뒤 괄호 설명, [[ ]]·공백을 걷어 낸다 */
+export function normalizeKeys(cell) {
+  return cell
+    .replace(/^[가-힣 ]+:\s*/, '')
+    .replace(/\([^)]*\)/g, '')
+    .replace(/\[\[|\]\]/g, '')
+    .replace(/\s+/g, '');
+}
+
+/** patterns.md 본문 → §8 표에서 표지가 붙은 행의 키 표기 배열(순서대로) */
+export function patternShortcutKeys(md) {
+  const hit = /(?:^|\n)## 8\. /.exec(md);
+  if (!hit) return null;
+  const start = hit.index;
+  const end = md.indexOf('\n## ', start + 1);
+  const sec = md.slice(start, end < 0 ? undefined : end);
+  const out = [];
+  for (const line of sec.split('\n')) {
+    if (!line.startsWith('| ') || line.startsWith('| 키') || !line.includes(SHORTCUT_ROW_MARK)) continue;
+    out.push(normalizeKeys(line.slice(2).split(' | ')[0]));
+  }
+  return out;
+}
+
+/**
+ * /help 단축키 절(help/shortcuts.md의 첫 표) ↔ patterns.md §8 표지 행: 행 수·순서·키 표기가 같고, 두 OS 표기(⌘ / Ctrl)가 있는 행은 둘 다 적는다
+ * → 위반 메시지 배열. patterns.md가 없는 뿌리(생성기 시험의 임시 뿌리)는 표 모양만 본다
+ */
+export function shortcutTableErrors(page, patternsMd) {
+  const where = `${PATHS.helpDir}/${SHORTCUTS_ID}.md`;
+  const table = page.blocks.find((b) => b.t === 'table');
+  if (!table) return [`${where}: 단축키 표가 없다`];
+  const cellText = (c) => c.map((x) => (typeof x === 'string' ? x : 'kbd' in x ? `[[${x.kbd}]]` : '')).join('');
+  const keys = table.rows.map((r) => normalizeKeys(cellText(r[r.length - 1])));
+  const errs = [];
+  keys.forEach((k, i) => {
+    if (/⌘/.test(k) !== /Ctrl/.test(k)) errs.push(`${where}: ${i + 1}번째 행 키 "${k}"는 macOS(⌘)와 그 밖(Ctrl) 두 표기를 함께 적는다`);
+  });
+  if (patternsMd === null) return errs;
+  const want = patternShortcutKeys(patternsMd);
+  if (!want) return [...errs, `${PATHS.patterns}: §8 표를 찾지 못했다`];
+  if (want.length !== keys.length) errs.push(`${where}: 행 수 ${keys.length} ≠ ${PATHS.patterns} §8 표의 ${SHORTCUT_ROW_MARK} ${want.length}`);
+  else
+    want.forEach((k, i) => {
+      if (k !== keys[i]) errs.push(`${where}: ${i + 1}번째 행 키 "${keys[i]}" ≠ ${PATHS.patterns} §8 "${k}"`);
+    });
+  return errs;
+}
+
 /** help/*.md 이름 목록(id) */
 function helpSource(root) {
   return mdNames(root, PATHS.helpDir);
@@ -413,19 +470,35 @@ const META = {
  */
 export function readSite(root) {
   const figures = figureSizes(root);
-  const parse = (rel, kind) => parseMarkdown(readText(root, rel), rel, { headings: kind !== 'help', meta: META[kind], figures });
+  const parse = (rel, kind) => parseMarkdown(readText(root, rel), rel, { headings: kind === 'help' ? 'sub' : true, meta: META[kind], figures });
   const help = helpSource(root).map((id) => ({ id, rel: `${PATHS.helpDir}/${id}.md`, ...parse(`${PATHS.helpDir}/${id}.md`, 'help') }));
   const docs = existsSync(join(root, PATHS.docsDir)) ? mdNames(root, PATHS.docsDir).map((slug) => ({ slug, rel: `${PATHS.docsDir}/${slug}.md`, ...parse(`${PATHS.docsDir}/${slug}.md`, 'docs') })) : [];
   const legal = PATHS.legal.filter((slug) => existsSync(join(root, PATHS.legalDir, `${slug}.md`))).map((slug) => ({ slug, rel: `${PATHS.legalDir}/${slug}.md`, ...parse(`${PATHS.legalDir}/${slug}.md`, 'legal') }));
   for (const d of docs) if (!ID_RE.test(d.slug)) throw new GenError(`${d.rel}: 파일 이름(slug)이 ^[a-z0-9-]+$가 아니다`);
   const paths = new Set(['/', '/download', '/me', '/docs', '/help', '/licenses', ...docs.map((d) => `/docs/${d.slug}`), ...legal.map((l) => `/${l.slug}`)]);
   const anchors = new Map([
-    ['/help', new Set(help.map((h) => h.id))],
+    // /help는 한 쪽이다: 주제 id(h2)와 주제 안 절 id(h3)가 한 앵커 집합이다(UI 개편 DC-27 연락 절)
+    ['/help', new Set(help.flatMap((h) => [h.id, ...h.ids]))],
     ['/licenses', new Set(PATHS.licenseAnchors)],
     ...docs.map((d) => [`/docs/${d.slug}`, new Set(d.ids)]),
     ...legal.map((l) => [`/${l.slug}`, new Set(l.ids)]),
   ]);
   const errs = [];
+  // 도움말 소제목 id는 /help 한 페이지에 모이므로 장 id를 접두로 둔다(장 id·다른 장의 소제목과 겹치지 않는다)
+  for (const h of help) for (const id of h.ids) if (!id.startsWith(`${h.id}-`)) errs.push(`${h.rel}: 소제목 id ${id}는 ${h.id}-로 시작해야 한다`);
+  // 접두만으로는 겹침이 막히지 않는다(장 login의 소제목 login-denied ↔ 장 login-denied, 소제목 report-table-1 ↔ 표 이름 id). 그래서 /help 한
+  // 페이지에 생기는 id(장 id·소제목 id·reading-view가 renderBlocks(blocks, 장 id)로 만드는 표 이름 id `${장 id}-table-${n}`)를 모두 모아 겹침을 본다
+  const helpIds = new Map();
+  const claim = (id, rel, what) => {
+    const prev = helpIds.get(id);
+    if (prev === undefined) helpIds.set(id, `${rel}의 ${what}`);
+    else errs.push(`${rel}: ${what} id ${id}가 /help에서 ${prev}와 겹친다`);
+  };
+  for (const h of help) claim(h.id, h.rel, '장');
+  for (const h of help) {
+    for (const id of h.ids) claim(id, h.rel, '소제목');
+    h.blocks.filter((b) => b.t === 'table').forEach((_, i) => claim(`${h.id}-table-${i + 1}`, h.rel, '표 이름'));
+  }
   for (const h of help) errs.push(...linkErrors(h.rel, '/help', h.links, paths, anchors));
   for (const d of docs) {
     errs.push(...linkErrors(d.rel, `/docs/${d.slug}`, d.links, paths, anchors));
@@ -456,6 +529,11 @@ export function buildHelp(root, { ids = readIds(root), mdIds = helpSource(root) 
   const errs = idsErrors(ids, mdIds);
   if (errs.length) throw new GenError(errs.join('\n'));
   const site = readSite(root);
+  const sc = site.help.find((h) => h.id === SHORTCUTS_ID);
+  if (sc) {
+    const e2 = shortcutTableErrors(sc, existsSync(join(root, PATHS.patterns)) ? readText(root, PATHS.patterns) : null);
+    if (e2.length) throw new GenError(e2.join('\n'));
+  }
   const items = ids.ids
     .filter((id) => mdIds.includes(id))
     .map((id) => {

@@ -5,8 +5,9 @@
   // (docs/design/system/components.md §2.1). hover·pressed·focus-visible은 정적으로 그리지 않는다(Playwright가 만든다).
   import Button from '../../lib/components/ui/Button.svelte';
   import Kbd from '../../lib/components/ui/Kbd.svelte';
+  import Link from '../../lib/components/ui/Link.svelte';
   import Spinner from '../../lib/components/ui/Spinner.svelte';
-  import { BUTTON_VARIANT, SIZE, type ButtonVariant, type Size } from '../../lib/components/ui/vocab';
+  import { BUTTON_VARIANT, LINK_VARIANT, SIZE, type ButtonVariant, type Size } from '../../lib/components/ui/vocab';
   import { useDelayedLoading } from '../../lib/useDelayedLoading.svelte';
   import { KBD, STATE_LABEL, TEXT, TEXT_SAMPLES, TITLE, WHY, pair } from '../fixtures';
   import Note from '../Note.svelte';
@@ -83,6 +84,16 @@
       </Row>
     {/each}
   </Row>
+
+  <!-- 링크(DC-15, components.md §2.34): 강조 글자색 + 평소부터 밑줄, 면·테두리 없음. web은 바깥 아이콘. 링크 줄(.link-row)은 사이 16 -->
+  {#each LINK_VARIANT as variant (variant)}
+    <Row label={variant} vocab="LINK_VARIANT:{variant}">
+      <span class="link-row">
+        <Link {variant} onclick={() => {}} label={TEXT.short} />
+        <Link {variant} onclick={() => {}} label={TEXT.short} />
+      </span>
+    </Row>
+  {/each}
 
   <Row label="Kbd · Spinner" stack>
     <Row>

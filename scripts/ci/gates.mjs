@@ -220,6 +220,8 @@ export const GATES = {
       { cmd: ['pnpm', 'check'], cwd: 'app' },
       { cmd: ['pnpm', 'test'], cwd: 'app' },
       { cmd: ['pnpm', 'build'], cwd: 'app' },
+      // 앱 번들에 연락처(mailto·전화)·저장소 주소가 0(UI 개편 DC-27 T27.6, app.md 구현 중 변경 72)
+      { cmd: ['node', S('bundle-contact.mjs'), 'app/dist'] },
     ],
   },
   // Cloudflare Worker(docs/design/worker.md §13.2, cicd.md 구현 중 변경 83·85·86). frontend와 같은 모양(pnpm, cwd worker)이고
@@ -658,7 +660,7 @@ export const AREA_SKIP = {
   app: [...LINT_ONLY, /^worker\/(?!wrangler\.jsonc$|test\/vectors\/)/, /^scripts\/ci\/worker-config\.mjs$/, /^app\/src-tauri\/windows\/(?!nsis-cui\/|installer\.nsi$|installer-ui\.nsh$)/, /^site\//],
   // Worker(worker·worker-e2e). semver 벡터는 worker vitest가, packageManager·productName은 worker-config가 함께 읽는다
   worker: [...LINT_ONLY, /^fuzz\//, /^crates\//, /^testdata\//, /^\.cargo\//, /^(Cargo\.(toml|lock)|rust-toolchain\.toml|deny\.toml)$/,
-    /^xtask\/(?!testdata\/semver-vectors\.json$)/, /^app\/(?!package\.json$|src-tauri\/tauri\.conf\.json$)/],
+    /^xtask\/(?!testdata\/semver-vectors\.json$)/, /^app\/(?!package\.json$|src-tauri\/tauri\.conf\.json$|src\/lib\/licenses\.ts$)/],
 };
 // 켜는 경로를 적는 영역(cicd.md 구현 중 변경 127). AREA_SKIP과 반대로 목록의 경로가 하나라도 바뀌어야 켜진다. PR에서만 의미가 있다:
 // push·dispatch(목록 없음)는 다른 영역처럼 늘 켠다. 이 영역의 작업은 PR에서 그 경로를 먼저 확인하려고 더 도는 것이라, 목록에 빠진

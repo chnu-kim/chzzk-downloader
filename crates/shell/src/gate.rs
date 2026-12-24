@@ -15,6 +15,7 @@ use crate::error::AppError;
 /// - `open_web_page`: 로그인 화면의 개인정보 처리방침 링크(Worker 고정 페이지를 브라우저로 열 뿐이다, design system (c))
 /// - `quit`: 로그인 화면 뒤에서도 받기는 계속되므로 D1 [닫기]가 동작해야 한다
 /// - `list_jobs`·`subscribe_jobs`: 로컬 작업 목록 읽기(받기를 일으키지 않는다). 구독이 로그인 전에도 이어져 재구독이 필요 없다
+/// - `set_local_offset`: 현지 오프셋(분)을 넘길 뿐이다. 시작 때 로그인 전에도 부르고 받기를 일으키지 않는다(f7 DC-F7.14)
 /// - `pause_job`은 넣지 않는다(A3 결정): 로그인 화면은 작업 목록을 그리지 않고, 멈추는 길은 `quit`(D1)이다(worker.md 구현 중 변경 63)
 pub const OPEN_COMMANDS: &[&str] = &[
     "app_info",
@@ -29,6 +30,7 @@ pub const OPEN_COMMANDS: &[&str] = &[
     "list_jobs",
     "open_web_page",
     "quit",
+    "set_local_offset",
     "subscribe_jobs",
 ];
 

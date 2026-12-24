@@ -1,0 +1,9 @@
+{
+  "comment": "UI 개편 DC-26 ④ T26.4: 앱이 꺼졌다 켜진 뒤 interrupted 작업의 두 집합. autoResume = 셸 auto_resume_video(자동 이어가기·마무리, manager_live.rs가 확인), banner = 프런트 resumableInterrupted(B1 수·[모두 이어서 다운로드], jobs.test.ts가 확인). 불변식 banner = autoResume ∧ ¬live. part는 다시 연 뒤 .part 모양(none 없음 · init 초기화 조각만 · media 영상 조각 있음), partialBytes는 다시 연 DTO의 partial_bytes가 0보다 큰가",
+  "rows": [
+    { "name": "vod", "live": false, "part": "none", "partialBytes": false, "autoResume": true, "banner": true },
+    { "name": "live-media", "live": true, "part": "media", "partialBytes": true, "autoResume": true, "banner": false },
+    { "name": "live-init-only", "live": true, "part": "init", "partialBytes": false, "autoResume": false, "banner": false },
+    { "name": "live-none", "live": true, "part": "none", "partialBytes": false, "autoResume": false, "banner": false }
+  ]
+}

@@ -225,3 +225,9 @@ export type InvitePageResult = { readonly web: WebCheckResult | null; readonly v
 export type StartWebInviteResult = StartWebResult | { readonly ok: false; readonly code: "gone" };
 /** /api/me 한 트랜잭션: check + 맡은 채널 + 내 편집자 */
 export type MeResult = (Extract<CheckResult, { ok: true }> & { readonly delegatedChannels: readonly DelegatedChannel[] } & EditorsView) | SessionDenial;
+
+/** 크래시 보고 RPC 결과(UI 개편 F2-M1). rate_limited의 reason은 로그 enum이다(세션당 하루 상한·하루 전체 상한) */
+export type CrashReportResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly code: "bad_request" | "invalid_token" | "session_revoked" | "not_allowed" }
+  | { readonly ok: false; readonly code: "rate_limited"; readonly reason: "session_limit" | "daily_limit" };

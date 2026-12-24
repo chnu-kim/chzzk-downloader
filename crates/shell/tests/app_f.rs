@@ -118,6 +118,7 @@ async fn quit_interrupts_with_stopped_at() {
 
 fn record(id: u64, status: JobStatus, stopped_at: Option<u64>) -> JobRecord {
     JobRecord {
+        scheduled_at: None,
         embed_metadata: true,
         id: JobId(id),
         url: "u".into(),
@@ -143,6 +144,7 @@ fn record(id: u64, status: JobStatus, stopped_at: Option<u64>) -> JobRecord {
         discard_on_start: false,
         output_replaced: false,
         partial_bytes: None,
+        partial_total_bytes: None,
         missing: false,
         live_end: None,
         chat: None,
@@ -255,6 +257,60 @@ fn keep_awake_setting_defaults_on_and_patches() {
     assert_eq!(p.keep_awake, Some(false));
     let json = serde_json::to_value(svc.get()).unwrap();
     assert_eq!(json["keepAwake"], json!(true));
+}
+
+/// 알림 두 키(f4, DC-F4.1·F4.6·AC-F4-01): 기본 켜짐, 패치로 하나씩 끄고 켜며 서로·다른 키를 건드리지 않고, 다시 열어도 남는다
+#[test]
+fn notify_settings_default_on_and_patch_independently() {
+    let t = TempDir::new().unwrap();
+    let svc = open_settings(t.path());
+    let d = svc.get();
+    assert!(d.notify_completed && d.notify_problems);
+
+    let off = svc
+        .update(SettingsPatch {
+            notify_completed: Some(false),
+            ..SettingsPatch::default()
+        })
+        .unwrap();
+    assert!(!off.notify_completed);
+    assert!(off.notify_problems, "다른 알림 키는 그대로 둔다");
+    let both = svc
+        .update(SettingsPatch {
+            notify_problems: Some(false),
+            ..SettingsPatch::default()
+        })
+        .unwrap();
+    assert!(!both.notify_completed && !both.notify_problems);
+    let other = svc
+        .update(SettingsPatch {
+            keep_awake: Some(false),
+            ..SettingsPatch::default()
+        })
+        .unwrap();
+    assert!(!other.notify_completed && !other.notify_problems);
+    // 셸 알림 태스크가 읽는 코어 값도 같다
+    let core = svc.settings();
+    assert!(!core.notify_completed && !core.notify_problems);
+    drop(svc);
+
+    let svc = open_settings(t.path());
+    assert!(!svc.get().notify_completed && !svc.get().notify_problems);
+    let on = svc
+        .update(SettingsPatch {
+            notify_completed: Some(true),
+            ..SettingsPatch::default()
+        })
+        .unwrap();
+    assert!(on.notify_completed && !on.notify_problems);
+
+    let p: SettingsPatch =
+        serde_json::from_value(json!({"notifyCompleted": false, "notifyProblems": true})).unwrap();
+    assert_eq!(p.notify_completed, Some(false));
+    assert_eq!(p.notify_problems, Some(true));
+    let json = serde_json::to_value(svc.get()).unwrap();
+    assert_eq!(json["notifyCompleted"], json!(true));
+    assert_eq!(json["notifyProblems"], json!(false));
 }
 
 /// embedMetadata: keepAwake와 같다. 기본 켜짐, 패치로 끄고 켜며 다른 키 패치는 건드리지 않고, 작업 기본값이 따라간다

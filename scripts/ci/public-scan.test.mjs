@@ -13,6 +13,7 @@ import { deflateSync } from 'node:zlib';
 
 import {
   PUBLIC_UUID_ALLOWLIST,
+  chunkBySize,
   decode,
   DENYLIST_PATH,
   emailAllowed,
@@ -913,4 +914,12 @@ test('commit: 지문 — 비공개 저장소에만 있는 커밋을 이력·범�
   assert.equal(scan(dir, '--rev-range', priv, '--denylist', deny).status, 1);
   // commit: 항목만 있으면 글자 n-gram을 켜지 않는다(깨끗한 트리는 그대로 깨끗하다)
   assert.equal(scan(dir, '--denylist', deny).status, 0);
+});
+
+test('chunkBySize: 이력 blob을 합계 상한으로 나누되 하나도 빠뜨리지 않고 순서를 지킨다', () => {
+  const entries = [['a', 4], ['b', 6], ['c', 1], ['d', 25], ['e', 0], ['f', 10]];
+  const chunks = chunkBySize(entries, 10);
+  assert.deepEqual(chunks, [['a', 'b'], ['c'], ['d'], ['e', 'f']]);
+  assert.deepEqual(chunks.flat(), entries.map(([sha]) => sha));
+  assert.deepEqual(chunkBySize([], 10), []);
 });

@@ -296,6 +296,7 @@ for (const kind of ['pending', 'checking'] as const)
           lines,
           last: { top: last.top, bottom: last.bottom, right: last.right },
           inkMid,
+          fontSize: parseFloat(hs.fontSize),
           sp: { top: sp.top, bottom: sp.bottom, left: sp.left, right: sp.right },
           panel: { left: panel.left, right: panel.right },
         };
@@ -310,9 +311,10 @@ for (const kind of ['pending', 'checking'] as const)
       expect(geo.sp.left - geo.last.right).toBeLessThan(16);
       // 세로 가운데가 그 글자의 잉크 가운데와 맞는다(줄 안 원자 인라인이 바탕선에 붙어 내려앉지 않게)
       // 세로 가운데가 그 글자의 잉크 가운데와 맞는다(줄 안 원자 인라인이 바탕선에 붙어 내려앉지 않게).
-      // 허용 2.5px: 아주 크게 확인 중에서 Linux 글꼴(DejaVu + Noto Sans KR 대체) 2.1px, Windows 1.6px까지 나왔고 두 캡처 모두 "중"과 가운데가
-      // 맞아 보인다(글자 상자가 아니라 잉크로 재도 대체 글꼴의 바탕선 차이가 남는다). 바탕선에 내려앉으면 글자 높이 절반(≥ 8px)이 어긋난다
-      expect(Math.abs((geo.sp.top + geo.sp.bottom) / 2 - geo.inkMid)).toBeLessThan(2.5);
+      // 허용 0.1em(아주 크게 34px에서 3.4px): 비교 대상이 마지막 한 글자의 잉크라 글자 모양을 탄다. 캡처 픽셀 실측(2026-12-25)에서 "중"(받침 ㅇ이
+      // 잉크를 아래로 끈다)으로 끝나는 확인 중 아주 크게는 회전 표시가 Windows 2px·Linux 3px 위였고, 다른 글자로 끝나는 제목은 ±1.5px 안이었다.
+      // 한 글자에 맞춰 옮기면 다른 제목이 어긋난다. 바탕선에 내려앉는 결함은 글자 높이 절반(≥ 0.35em)이라 여전히 잡힌다
+      expect(Math.abs((geo.sp.top + geo.sp.bottom) / 2 - geo.inkMid)).toBeLessThan(geo.fontSize * 0.1);
       expect(Math.abs(geo.withSp - geo.withoutSp)).toBeLessThan(0.5);
       // 대기 아주 크게 320은 실제로 감기는 조건이다(감기지 않으면 시험이 아무것도 보지 않는다)
       if (kind === 'pending' && scale === 'x-large') expect(geo.lines).toBeGreaterThan(1);

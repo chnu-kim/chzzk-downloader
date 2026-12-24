@@ -78,3 +78,5 @@
 | 2026-12-24 | `size.bundle.linux-deb` | 11793672 → 12220528 | 같은 PR #337. PR 실행 51585268406 bundle (linux) 측정값, +3.62%. AppImage는 허용 안이라 그대로 둔다 |
 | 2026-12-24 | `size.binary.windows` | 24357888 → 25252352 | 같은 PR #337. PR 실행 51585268406 bundle (windows-latest) 측정값, +3.67%. windows-cli·windows-setup은 허용 안이라 그대로 둔다 |
 | 2026-12-24 | `size.bundle.windows-msi` | 12689408 → 13225984 | 같은 PR #337. PR 실행 51585268406 bundle (windows-latest) 측정값, +4.23% |
+| 2026-12-24 | `size.binary.darwin` | 27820176 → 28856016 | 같은 PR #337. bundle (macOS)는 PR에서 돌지 않아 feat/app-v2 dispatch 실행 51605120270 bundle (macos-latest) 측정값, +3.72% |
+| 2026-12-24 | `size.bundle.darwin-dmg` | 8975427 → 9337829 | 같은 PR #337. dispatch 실행 51605120270 bundle (macos-latest) 측정값, +4.04% |

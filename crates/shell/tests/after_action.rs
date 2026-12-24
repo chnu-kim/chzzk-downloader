@@ -1230,7 +1230,7 @@ fn power_action_error_display_names_each_kind() {
         "다른 프로그램이 막고 있음"
     );
     assert_eq!(
-        PowerActionError::Failed("ExitWindowsEx: 코드 0x00000005".into()).to_string(),
-        "요청 실패: ExitWindowsEx: 코드 0x00000005"
+        PowerActionError::Failed("OS 호출: 코드 0x00000005".into()).to_string(),
+        "요청 실패: OS 호출: 코드 0x00000005"
     );
 }

@@ -1303,7 +1303,8 @@ Var CUI_POkH
     cui::Set mode "$CUI_Mode"
     cui::Set msi "$WixMode"
     cui::Set instdir "$INSTDIR"
-    cui::Set defdir "$LOCALAPPDATA\${PRODUCTNAME}"
+    cui::Set defdir "$LOCALAPPDATA\${INSTALLDIRNAME}"
+    cui::Set dirname "${INSTALLDIRNAME}"
     IntOp $0 ${ESTIMATEDSIZE} * 1024
     cui::Set need "$0"
     cui::Set exes "${CUI_EXES}"

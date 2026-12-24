@@ -213,6 +213,7 @@ export class JobsStore {
     this.state = applyEvent(this.state, e);
     this.queueOrder = nextQueueOrder(this.queueOrder, this.state.jobs);
     this.#dropStaleStopConfirm();
+    this.#dropStaleCancelConfirm();
     if (e.type === 'removed') {
       this.#forgetPhase(e.id);
       this.#spokenStep.delete(e.id);
@@ -520,7 +521,15 @@ export class JobsStore {
   async confirmRemove() {
     const c = this.confirm;
     this.confirm = null;
-    if (c) await this.#remove(c.id);
+    if (!c) return;
+    // 누른 순간 다시 가린다: 그사이 끝나 D2 길이 아니면 그 길(완료 행은 숨기고 되돌리기 토스트)을, 사라졌으면 아무것도(검증 v5 ux-1)
+    const job = this.state.jobs.get(c.id);
+    if (!job) return;
+    if (removeRoute(job, this.state.progress.get(c.id)) !== 'confirm') {
+      this.requestRemove(job);
+      return;
+    }
+    await this.#remove(c.id);
   }
 
   cancelConfirm() {
@@ -548,6 +557,14 @@ export class JobsStore {
     if (!c) return;
     const status = this.state.jobs.get(c.id)?.status;
     if (status !== 'running' && status !== 'pausing') this.stopConfirm = null;
+  }
+
+  /** D2가 열린 사이 그 작업이 끝나(완료 등) D2 길이 아니게 됐거나 사라지면 닫는다: 확인해도 지울 받은 부분이 없다(검증 v5 ux-1, D8과 같은 방식) */
+  #dropStaleCancelConfirm() {
+    const c = this.confirm;
+    if (!c) return;
+    const job = this.state.jobs.get(c.id);
+    if (!job || removeRoute(job, this.state.progress.get(c.id)) !== 'confirm') this.confirm = null;
   }
 
   /** 연 순간 그 행 상태 줄의 받은 양 글자(DC-68 (1)): 행과 같은 진법·같은 함수·같은 보정 상태 */

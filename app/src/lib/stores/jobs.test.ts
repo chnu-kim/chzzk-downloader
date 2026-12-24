@@ -445,6 +445,43 @@ describe('JobsStore 동작', () => {
     expect(api.stopJob).not.toHaveBeenCalled();
   });
 
+  it('D2는 그 작업이 완료·사라짐으로 더는 확인할 길이 아니게 되면 닫힌다(검증 v5 ux-1, D8과 같은 방식)', async () => {
+    const running = (over: Partial<JobDto> = {}) =>
+      job(1, { title: '받는 중인 영상', status: 'running', partialBytes: 5, progress: prog({ bytes: 5 }), ...over });
+    const { s, send } = await loaded([running(), job(2, { status: 'running' })]);
+    await s.act(1, 'cancel');
+    expect(s.confirm).toMatchObject({ id: 1 });
+    // 다른 작업의 변화와 같은 작업의 받은 부분이 남은 일시정지는 닫지 않는다(여전히 D2 길)
+    send({ type: 'status', job: job(2, { status: 'completed' }) });
+    send({ type: 'status', job: running({ status: 'paused' }) });
+    expect(s.confirm).toMatchObject({ id: 1 });
+    // 받기가 끝나 완료되면 닫는다
+    send({ type: 'status', job: running({ status: 'completed', partialBytes: null, progress: null }) });
+    expect(s.confirm).toBeNull();
+    // 사라져도 닫는다
+    send({ type: 'status', job: running() });
+    await s.act(1, 'cancel');
+    expect(s.confirm).not.toBeNull();
+    send({ type: 'removed', id: 1 });
+    expect(s.confirm).toBeNull();
+    expect(api.removeJob).not.toHaveBeenCalled();
+  });
+
+  it('D2 확인을 누른 순간 이미 완료된 작업은 D2 길이 아니라 그 길(숨기고 되돌리기 토스트)을 따른다(검증 v5 ux-1)', async () => {
+    const { s } = await loaded([job(1, { title: '끝난 영상', status: 'completed' })]);
+    // 이벤트로 닫히기 전에 누른 경우(열린 D2 상태를 직접 둔다)
+    s.confirm = { id: 1, title: '끝난 영상', bytes: 5, running: true, live: false, size: '5B' };
+    await s.confirmRemove();
+    expect(s.confirm).toBeNull();
+    expect(api.removeJob).not.toHaveBeenCalled();
+    expect(s.order).toEqual([]);
+    expect(toasts.items.map((i) => i.message)).toEqual([t('toast.removed', { title: '끝난 영상' })]);
+    // 사라진 작업이면 아무것도 하지 않는다
+    s.confirm = { id: 9, title: '없는 영상', bytes: 5, running: false, live: false, size: '5B' };
+    await s.confirmRemove();
+    expect(api.removeJob).not.toHaveBeenCalled();
+  });
+
   it('녹화 마치기: 받은 것이 없으면 묻지 않고 바로 마친다', async () => {
     const { s } = await loaded([
       job(1, { kind: 'live', playbackKind: 'live', status: 'running', progress: liveProg({ bytes: 0 }) }),

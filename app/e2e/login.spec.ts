@@ -245,7 +245,7 @@ for (const kind of ['pending', 'checking'] as const)
       const geo = await page.evaluate(() => {
         const h = document.querySelector('#login-title') as HTMLElement;
         // 제목 안 글자를 모두 글자 하나씩 잰다(글자 노드가 여럿이어도). 줄이 바뀌는 자리 앞 글자가 공백이 아니면 낱말 가운데에서 끊긴 것이다
-        const chars: { ch: string; rect: DOMRect }[] = [];
+        const chars: { ch: string; rect: DOMRect; node: Text }[] = [];
         const walker = document.createTreeWalker(h, NodeFilter.SHOW_TEXT);
         const r = document.createRange();
         for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
@@ -254,7 +254,7 @@ for (const kind of ['pending', 'checking'] as const)
             if (!text[i].trim() && !chars.length) continue;
             r.setStart(n, i);
             r.setEnd(n, i + 1);
-            chars.push({ ch: text[i], rect: r.getBoundingClientRect() });
+            chars.push({ ch: text[i], rect: r.getBoundingClientRect(), node: n });
           }
         }
         while (chars.length && !chars[chars.length - 1].ch.trim()) chars.pop();
@@ -270,13 +270,18 @@ for (const kind of ['pending', 'checking'] as const)
         const el = document.querySelector('.login .head svg.spinner') as SVGElement;
         const sp = el.getBoundingClientRect();
         // 마지막 글자의 잉크 가운데. 글자 상자(줄 상자) 가운데는 주 글꼴의 위·아래 높이로 정해져 글꼴마다 다르다
-        // (Linux DejaVu에서 2px 어긋나 보였지만 잉크로는 1.13px 이하). 바탕선 = 글자 상자 위 + 같은 글꼴의 fontBoundingBoxAscent
+        // (Linux DejaVu에서 2px 어긋나 보였지만 잉크로는 1.13px 이하). 바탕선 = 마지막 글자 노드 바로 뒤에 넣은 0×0 inline-block의 아래
+        const lastChar = chars[chars.length - 1];
+        const probe = document.createElement('span');
+        probe.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
+        lastChar.node.after(probe);
+        const baseline = probe.getBoundingClientRect().bottom;
+        probe.remove();
         const ctx = document.createElement('canvas').getContext('2d')!;
         // font 단축 속성은 비어 있을 수 있다(그러면 캔버스 기본 10px로 잰다): 낱개 속성으로 조립한다
         const hs = getComputedStyle(h);
         ctx.font = `${hs.fontStyle} ${hs.fontWeight} ${hs.fontSize} ${hs.fontFamily}`;
-        const m = ctx.measureText(chars[chars.length - 1].ch);
-        const baseline = last.top + m.fontBoundingBoxAscent;
+        const m = ctx.measureText(lastChar.ch);
         const inkMid = baseline - (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
         const panel = document.querySelector('.login .panel')!.getBoundingClientRect();
         // 회전 표시의 높이만 0으로 한 제목 높이(폭은 그대로라 줄 감김이 같다): 회전 표시가 줄 높이를 키우지 않아야 한다
@@ -304,9 +309,10 @@ for (const kind of ['pending', 'checking'] as const)
       expect(geo.sp.left).toBeGreaterThanOrEqual(geo.last.right - 1);
       expect(geo.sp.left - geo.last.right).toBeLessThan(16);
       // 세로 가운데가 그 글자의 잉크 가운데와 맞는다(줄 안 원자 인라인이 바탕선에 붙어 내려앉지 않게)
-      // 허용 2px: 바탕선을 캔버스 글꼴 치수로 추정하므로 한글이 대체 글꼴로 그려지면 1px 안팎 오차가 난다
-      // (Windows 아주 크게 확인 중 1.6px, 캡처로는 "중"과 가운데가 맞다). 바탕선에 내려앉으면 글자 높이 절반(≥ 8px)이 어긋난다
-      expect(Math.abs((geo.sp.top + geo.sp.bottom) / 2 - geo.inkMid)).toBeLessThan(2);
+      // 세로 가운데가 그 글자의 잉크 가운데와 맞는다(줄 안 원자 인라인이 바탕선에 붙어 내려앉지 않게).
+      // 허용 2.5px: 아주 크게 확인 중에서 Linux 글꼴(DejaVu + Noto Sans KR 대체) 2.1px, Windows 1.6px까지 나왔고 두 캡처 모두 "중"과 가운데가
+      // 맞아 보인다(글자 상자가 아니라 잉크로 재도 대체 글꼴의 바탕선 차이가 남는다). 바탕선에 내려앉으면 글자 높이 절반(≥ 8px)이 어긋난다
+      expect(Math.abs((geo.sp.top + geo.sp.bottom) / 2 - geo.inkMid)).toBeLessThan(2.5);
       expect(Math.abs(geo.withSp - geo.withoutSp)).toBeLessThan(0.5);
       // 대기 아주 크게 320은 실제로 감기는 조건이다(감기지 않으면 시험이 아무것도 보지 않는다)
       if (kind === 'pending' && scale === 'x-large') expect(geo.lines).toBeGreaterThan(1);

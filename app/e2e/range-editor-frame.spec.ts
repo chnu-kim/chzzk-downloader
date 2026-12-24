@@ -503,7 +503,8 @@ const CONTRAST_SRC = `(() => {
   const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
   const lum = (c) => 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
   const ratio = (a, b) => { const x = lum(parse(a)), y = lum(parse(b)); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
-  const bg = (el) => { for (let e = el; e; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; if (parse(c).a > 0.99) return c; } return 'rgb(255, 255, 255)'; };
+  // 반투명 면은 건너뛰지 않고 아래 면 위에 합성한다: Linux 강제 색에서 눌린 면이 rgba(…, 0.8)이라 건너뛰면 흰 바탕으로 잘못 재서 대비 1이 나왔다
+  const bg = (el) => { const layers = []; let base = { r: 255, g: 255, b: 255 }; for (let e = el; e; e = e.parentElement) { const c = parse(getComputedStyle(e).backgroundColor); if (c.a > 0.99) { base = c; break; } if (c.a > 0) layers.push(c); } for (const l of layers.reverse()) base = { r: l.r * l.a + base.r * (1 - l.a), g: l.g * l.a + base.g * (1 - l.a), b: l.b * l.a + base.b * (1 - l.a) }; return 'rgb(' + base.r + ', ' + base.g + ', ' + base.b + ')'; };
   return { ratio, bg, parse };
 })()`;
 

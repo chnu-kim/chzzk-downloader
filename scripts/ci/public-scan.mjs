@@ -596,17 +596,21 @@ export function scanBuffer(buf, deny) {
 function git(args, opts = {}) {
   const r = spawnSync('git', args, { maxBuffer: 1 << 30, ...opts });
   if (r.status !== 0) {
-    process.stderr.write(`git ${args.join(' ')} 실패: ${r.stderr?.toString() ?? r.error}\n`);
+    // 출력이 maxBuffer를 넘으면 stderr는 비고 원인은 r.error(ENOBUFS)에만 있다
+    const why = [r.stderr?.toString().trim(), r.error?.message].filter(Boolean).join(' / ') || `종료 ${r.status ?? r.signal}`;
+    process.stderr.write(`git ${args.join(' ')} 실패: ${why}\n`);
     process.exit(2);
   }
   return r.stdout;
 }
 
-/** cat-file --batch로 blob 여러 개를 읽는다. */
-function readBlobs(cwd, shas) {
-  const map = new Map();
-  if (!shas.length) return map;
-  const data = git(['cat-file', '--batch'], { cwd, input: shas.join('\n') + '\n' });
+// cat-file --batch 한 번에 넘기는 blob 수. 공개 이력 blob 총량이 1 GiB(maxBuffer)를 넘어 한 번에 읽으면
+// ENOBUFS로 실패했다(2026-12-25 master scan-history). 묶음 하나의 출력은 이 수 × 가장 큰 blob보다 작다
+export const BLOB_CHUNK = 500;
+
+/** cat-file --batch 출력 → [sha, 내용] 목록(missing은 건너뛴다). */
+export function parseBatch(data) {
+  const out = [];
   let off = 0;
   while (off < data.length) {
     const nl = data.indexOf(0x0a, off);
@@ -616,10 +620,23 @@ function readBlobs(cwd, shas) {
       continue;
     }
     const start = nl + 1;
-    map.set(sha, data.subarray(start, start + Number(size)));
+    out.push([sha, data.subarray(start, start + Number(size))]);
     off = start + Number(size) + 1;
   }
-  return map;
+  return out;
+}
+
+/** cat-file --batch로 blob을 BLOB_CHUNK개씩 읽어 묶음마다 [sha, 내용]을 내준다(앞 묶음은 버려도 된다). */
+function* eachBlob(cwd, shas) {
+  for (let i = 0; i < shas.length; i += BLOB_CHUNK) {
+    const part = shas.slice(i, i + BLOB_CHUNK);
+    yield* parseBatch(git(['cat-file', '--batch'], { cwd, input: part.join('\n') + '\n' }));
+  }
+}
+
+/** cat-file --batch로 blob 여러 개를 읽는다. */
+function readBlobs(cwd, shas) {
+  return new Map(eachBlob(cwd, shas));
 }
 
 function scanWorkTree(cwd, deny) {
@@ -705,7 +722,7 @@ function scanRevs(cwd, deny, revs, refNames = []) {
       types.set(sha, type);
     }
     const blobs = [...pathOf.keys()].filter((sha) => types.get(sha) === 'blob');
-    for (const [sha, body] of readBlobs(cwd, blobs)) {
+    for (const [sha, body] of eachBlob(cwd, blobs)) {
       for (const f of scanBuffer(body, deny)) {
         out.push({ where: `${pathOf.get(sha)}@${sha.slice(0, 12)}:${f.line}`, rule: f.rule });
       }

@@ -12,6 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { deflateSync } from 'node:zlib';
 
 import {
+  BLOB_CHUNK,
   PUBLIC_UUID_ALLOWLIST,
   decode,
   DENYLIST_PATH,
@@ -21,6 +22,7 @@ import {
   hashCommit,
   lineRules,
   loadDenylist,
+  parseBatch,
   parseRange,
   PRIVATE_COMMITS_PATH,
   pngParts,
@@ -913,4 +915,27 @@ test('commit: 지문 — 비공개 저장소에만 있는 커밋을 이력·범�
   assert.equal(scan(dir, '--rev-range', priv, '--denylist', deny).status, 1);
   // commit: 항목만 있으면 글자 n-gram을 켜지 않는다(깨끗한 트리는 그대로 깨끗하다)
   assert.equal(scan(dir, '--denylist', deny).status, 0);
+});
+
+test('parseBatch: cat-file --batch 출력을 [sha, 내용]으로 나누고 missing 줄은 건너뛴다', () => {
+  const a = 'a'.repeat(40);
+  const b = 'b'.repeat(40);
+  const data = Buffer.from(`${a} blob 3\nx\ny\n${'c'.repeat(40)} missing\n${b} blob 0\n\n`);
+  const got = parseBatch(data).map(([sha, body]) => [sha, body.toString()]);
+  assert.deepEqual(got, [[a, 'x\ny'], [b, '']]);
+});
+
+test('--all-history: blob이 묶음(BLOB_CHUNK)보다 많아도 모든 blob을 읽는다', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'public-scan-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  git(dir, 'init', '-q');
+  // 파일마다 내용이 달라 blob이 n개다. 모두 표본을 담으므로 찾은 blob 수 = 읽은 blob 수
+  const n = BLOB_CHUNK + 3;
+  for (let i = 0; i < n; i++) writeFileSync(join(dir, `f${i}.txt`), `${PLANTED.hmac}\n${i}\n`);
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-qm', 'many');
+  const r = scan(dir, '--all-history');
+  assert.equal(r.status, 1, r.stderr.toString());
+  const hits = new Set(r.stdout.toString().match(/f\d+\.txt@[0-9a-f]{12}:\d+ {2}\[hmac\]/g));
+  assert.equal(hits.size, n);
 });

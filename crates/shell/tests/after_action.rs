@@ -1113,3 +1113,124 @@ fn removing_finished_job_does_not_block_fire() {
         Some(AfterActionEvent::Prepare(PowerOp::Sleep))
     );
 }
+
+// ---------------------------------------------------------------------------
+// 이벤트 `after-action`·command 답의 JSON 모양(AfterActionDto, TS 미러 bindings/AfterActionDto.ts)
+// ---------------------------------------------------------------------------
+
+/// 상태 기계의 네 단계가 각각 TS 미러의 `phase` 갈래로 나가고, 선택·고를 수 있음이 그대로 실린다.
+/// `closed`·`failed`는 상태 읽기(`of`)에 없다.
+#[test]
+fn after_action_dto_json_follows_each_phase() {
+    use chzzk_shell::dto::AfterActionDto;
+    use serde_json::json;
+
+    let caps = PowerCapabilities {
+        sleep: Availability::Available,
+        shut_down: Availability::Unavailable(UnavailableReason::NotPermitted),
+    };
+    let dto = |m: &AfterActionMachine| serde_json::to_value(AfterActionDto::of(m, caps)).unwrap();
+
+    let idle = AfterActionMachine::new();
+    assert_eq!(
+        dto(&idle),
+        json!({
+            "choice": "nothing",
+            "sleep": "available",
+            "shutDown": "notPermitted",
+            "countdown": {"phase": "idle"},
+            "closed": null,
+            "failed": null,
+        })
+    );
+
+    let mut clock = FakeClock::new();
+    let pending = fired(AfterAction::Sleep);
+    let v = dto(&pending);
+    assert_eq!(v["choice"], "sleep");
+    assert_eq!(v["countdown"], json!({"phase": "pending", "op": "sleep"}));
+
+    let mut m = counting(AfterAction::ShutDown, &clock);
+    assert_eq!(tick_secs(&mut m, &mut clock, 10), []);
+    let v = dto(&m);
+    assert_eq!(v["choice"], "shutDown");
+    assert_eq!(
+        v["countdown"],
+        json!({"phase": "counting", "op": "shutDown", "remainingSecs": 20, "visible": true})
+    );
+
+    assert_eq!(
+        tick_secs(&mut m, &mut clock, 20),
+        [AfterActionEvent::Execute(PowerOp::ShutDown)]
+    );
+    assert_eq!(
+        dto(&m)["countdown"],
+        json!({"phase": "executing", "op": "shutDown"})
+    );
+}
+
+/// 고를 수 없는 이유 갈래 셋과 닫힌 이유 셋, 실행 동작 둘이 TS 미러의 글자로 나간다(이유 한 줄·낭독 자리를 고르는 근거).
+#[test]
+fn after_action_dto_enums_map_every_variant() {
+    use chzzk_shell::after_action::CloseReason as C;
+    use chzzk_shell::dto::{
+        AfterActionChoice, CountdownClosedDto, PowerAvailabilityDto, PowerOpDto,
+    };
+
+    for (r, want) in [
+        (UnavailableReason::NotVerified, "notVerified"),
+        (UnavailableReason::NotPermitted, "notPermitted"),
+        (UnavailableReason::NotSupported, "notSupported"),
+    ] {
+        let d = PowerAvailabilityDto::from(Availability::Unavailable(r));
+        assert_eq!(s(&d), want, "{r:?}");
+    }
+    assert_eq!(
+        s(&PowerAvailabilityDto::from(Availability::Available)),
+        "available"
+    );
+    for (r, want) in [
+        (C::Cancelled, "cancelled"),
+        (C::AutoStopped, "autoStopped"),
+        (C::WokeUp, "wokeUp"),
+    ] {
+        assert_eq!(s(&CountdownClosedDto::from(r)), want, "{r:?}");
+    }
+    assert_eq!(s(&PowerOpDto::from(PowerOp::Sleep)), "sleep");
+    assert_eq!(s(&PowerOpDto::from(PowerOp::ShutDown)), "shutDown");
+
+    // 프런트가 보낸 선택(Deserialize) → 상태 기계 선택 → 다시 DTO: 세 값 모두 왕복한다
+    for (a, want) in [
+        (AfterAction::Nothing, "nothing"),
+        (AfterAction::Sleep, "sleep"),
+        (AfterAction::ShutDown, "shutDown"),
+    ] {
+        let c: AfterActionChoice = serde_json::from_value(serde_json::json!(want)).unwrap();
+        assert_eq!(AfterAction::from(c), a);
+        assert_eq!(AfterActionChoice::from(a), c);
+        assert_eq!(s(&c), want);
+    }
+}
+
+/// 값 하나의 JSON.
+fn s<T: serde::Serialize>(v: &T) -> serde_json::Value {
+    serde_json::to_value(v).unwrap()
+}
+
+/// 실행 실패 글(로그로만 나간다): 이유 갈래·막힘·실패 글이 구별된다.
+#[test]
+fn power_action_error_display_names_each_kind() {
+    use chzzk_shell::power_action::PowerActionError;
+    assert_eq!(
+        PowerActionError::Unavailable(UnavailableReason::NotPermitted).to_string(),
+        "고를 수 없음(NotPermitted)"
+    );
+    assert_eq!(
+        PowerActionError::Blocked.to_string(),
+        "다른 프로그램이 막고 있음"
+    );
+    assert_eq!(
+        PowerActionError::Failed("ExitWindowsEx: 코드 0x00000005".into()).to_string(),
+        "요청 실패: ExitWindowsEx: 코드 0x00000005"
+    );
+}

@@ -541,3 +541,28 @@ async fn live_with_schedule_is_rejected() {
         .unwrap();
     assert_eq!(ok.scheduled_at, None);
 }
+
+/// 시작 판정·벽시계는 한 번만 넣는다(`App::open`이 한 번): 두 번째로 넣은 것은 무시되어 예약 시작은 첫 판정이 하고
+/// 예약 수는 첫 벽시계로 센다.
+#[tokio::test(start_paused = true)]
+async fn second_start_check_and_clock_are_ignored() {
+    let h = Harness::new(1);
+    let first = Arc::new(AtomicUsize::new(0));
+    let second = Arc::new(AtomicUsize::new(0));
+    h.mgr.set_start_check(counting_check(&first, None));
+    h.mgr.set_start_check(counting_check(
+        &second,
+        Some(AppError::invalid_input("쓰이면 안 된다")),
+    ));
+    let at = now_secs() + MIN;
+    enqueue_at(&h, "s", at);
+    // 첫 벽시계: 예약 시각 전 → 1, 두 번째(예약 시각 뒤 → 0)는 무시
+    h.mgr.set_clock(Arc::new(move || at - 1));
+    h.mgr.set_clock(Arc::new(move || at + 1));
+    assert_eq!(h.mgr.scheduled_count(), 1);
+
+    h.mgr.tick_schedules_at(at);
+    until("예약 시작", || h.fake.download_calls().len() == 1).await;
+    assert_eq!(first.load(Ordering::SeqCst), 1);
+    assert_eq!(second.load(Ordering::SeqCst), 0);
+}

@@ -933,3 +933,31 @@ async fn unverified_os_shows_and_sends_nothing() {
     );
     assert_eq!(e.api.crash_bodies(), [preview]);
 }
+
+/// 이 프로세스의 환경(`ReportEnv::current`): 앱 버전은 받은 값, OS·아키텍처는 빌드 대상 이름, OS 버전은 정보 절과 같은
+/// 값이다. 이 OS가 Worker가 아는 OS면 그 환경으로 본문을 만들 수 있다
+#[test]
+fn report_env_current_is_this_process() {
+    let env = ReportEnv::current("1.2.3");
+    assert_eq!(env.app_version, "1.2.3");
+    assert_eq!(env.os, std::env::consts::OS);
+    assert_eq!(env.arch, std::env::consts::ARCH);
+    assert_eq!(env.os_version, chzzk_shell::system_info::os_version());
+    if chzzk_shell::crash_send::report_os(&env.os).is_some() {
+        assert!(chzzk_shell::crash_send::report_body(&record(SendState::Pending), &env).is_some());
+    }
+}
+
+/// 송신기의 `Debug`는 로그인 서비스 유무와 켬 표지만 보인다(기록·세션 값을 싣지 않는다)
+#[tokio::test(start_paused = true)]
+async fn sender_debug_shows_only_flags() {
+    let e = Env::signed_out();
+    e.seed(&record(SendState::Pending));
+    assert_eq!(
+        format!("{:?}", e.run_with(true, false).sender),
+        "CrashSender { auth: false, verified: true, .. }"
+    );
+    let text = format!("{:?}", e.run_with(false, true).sender);
+    assert_eq!(text, "CrashSender { auth: true, verified: false, .. }");
+    assert!(!text.contains("aaaa"), "실행 ID가 섞였다");
+}

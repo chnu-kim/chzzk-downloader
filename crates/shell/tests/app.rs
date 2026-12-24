@@ -640,3 +640,49 @@ async fn open_reveal_mark_missing_and_reconcile_round_trip() {
     let app = open(t.path(), &server);
     assert!(!missing(&app));
 }
+
+/// 앱 셸이 1초마다 부르는 틱 command와 `set_local_offset`(f7 DC-F7.3·F7.10)이 설정·매니저에 닿는다: 현지 오프셋을
+/// 받기 전에는 시간대가 꺼진 취급이라 저장값, 받은 뒤에는 시간대 값이 매니저 합계 상한이 된다. 범위 밖 오프셋은
+/// `invalidInput`. 예약 틱은 풀 것이 없으면 빈 목록, 없는 작업의 [지금 받기]는 `jobNotFound`다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tick_commands_reach_settings_and_manager() {
+    let t = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    std::fs::create_dir_all(t.path().join("config")).unwrap();
+    // 하루 거의 전부(0:00~23:59)를 덮는 시간대: 끝 1분만 밖이다
+    std::fs::write(
+        t.path().join("config").join("settings.json"),
+        r#"{"totalRateLimit":5000000,"rateWindow":{"enabled":true,"start":0,"end":1439,"totalRateLimit":2000000}}"#,
+    )
+    .unwrap();
+    let app = open(t.path(), &server);
+    assert_eq!(
+        app.apply_rate_limits(),
+        Some(5_000_000),
+        "오프셋 전: 저장값"
+    );
+    assert_eq!(app.manager.rate_limits().0, Some(5_000_000));
+
+    // 지금 UTC 분이 시간대 밖(23:59)에 걸리지 않을 오프셋을 고른다
+    let utc_minute = (chzzk_shell::jobs::now_secs() / 60) % 1440;
+    let offset = if utc_minute >= 1430 { 60 } else { 0 };
+    app.set_local_offset(offset).unwrap();
+    assert_eq!(app.manager.rate_limits().0, Some(2_000_000), "시간대 안");
+    assert_eq!(app.apply_rate_limits(), Some(2_000_000));
+
+    assert_eq!(
+        app.set_local_offset(15 * 60).unwrap_err().code,
+        ErrorCode::InvalidInput
+    );
+    assert_eq!(
+        app.apply_rate_limits(),
+        Some(2_000_000),
+        "받아 둔 값 그대로"
+    );
+
+    assert!(app.tick_schedules().is_empty());
+    assert_eq!(
+        app.start_scheduled_now(JobId(999)).unwrap_err().code,
+        ErrorCode::JobNotFound
+    );
+}

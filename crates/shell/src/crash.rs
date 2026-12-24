@@ -757,6 +757,25 @@ mod tests {
         ));
     }
 
+    /// 파일을 쓰지 못해도 시작·끝을 막지 않는다(감지는 버리고 앱은 뜬다, DC-F1.2): 기록 자리가 폴더라 기록을 못
+    /// 쓰면 기록 없음으로 보고 표지는 그대로 쓰며, 데이터 폴더 자체가 파일이면 표지도 못 쓰지만 패닉하지 않는다.
+    #[test]
+    fn write_failures_do_not_block_start_or_finish() {
+        let (_t, s) = store();
+        running(&s, "a");
+        std::fs::create_dir(s.dir().join(CRASH_RECORD_FILE)).unwrap();
+        assert_eq!(s.begin_run("b", T0), None, "기록을 못 썼다");
+        assert_eq!(s.marker().unwrap().run_id, "b", "표지는 새 실행");
+
+        let t = tempfile::tempdir().unwrap();
+        let file = t.path().join("not-a-dir");
+        std::fs::write(&file, b"").unwrap();
+        let s = CrashStore::new(&file);
+        assert_eq!(s.begin_run("c", T0), None);
+        s.finish_run("c", ExitState::Clean);
+        assert_eq!(s.marker(), None);
+    }
+
     /// 표지 왕복: begin → finish(clean) → 다음 begin은 기록 없음(AC-F1-04)
     #[test]
     fn marker_round_trip() {

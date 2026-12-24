@@ -596,16 +596,24 @@ export function scanBuffer(buf, deny) {
 function git(args, opts = {}) {
   const r = spawnSync('git', args, { maxBuffer: 1 << 30, ...opts });
   if (r.status !== 0) {
-    process.stderr.write(`git ${args.join(' ')} 실패: ${r.stderr?.toString() ?? r.error}\n`);
+    // stderr가 비어 있으면(출력이 maxBuffer를 넘은 ENOBUFS 등) spawn 오류를 보인다: 빈 메시지로는 원인을 알 수 없었다
+    process.stderr.write(`git ${args.join(' ')} 실패: ${r.stderr?.toString() || r.error || `status ${r.status}`}\n`);
     process.exit(2);
   }
   return r.stdout;
 }
 
-/** cat-file --batch로 blob 여러 개를 읽는다. */
-function readBlobs(cwd, shas) {
+/** 한 번의 cat-file --batch로 읽는 blob 수. 이력 전체 blob이 1 GiB(maxBuffer)를 넘어 한 번에 읽으면 실패했다(촬영 기준선이 쌓여 1079 MiB) */
+export const BLOB_BATCH = 2000;
+
+/** cat-file --batch로 blob 여러 개를 읽는다(BLOB_BATCH개씩 나눠 읽어 출력이 maxBuffer를 넘지 않게). */
+export function readBlobs(cwd, shas, batch = BLOB_BATCH) {
   const map = new Map();
-  if (!shas.length) return map;
+  for (let i = 0; i < shas.length; i += batch) readBlobBatch(cwd, shas.slice(i, i + batch), map);
+  return map;
+}
+
+function readBlobBatch(cwd, shas, map) {
   const data = git(['cat-file', '--batch'], { cwd, input: shas.join('\n') + '\n' });
   let off = 0;
   while (off < data.length) {

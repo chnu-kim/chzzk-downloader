@@ -23,6 +23,7 @@ import {
   loadDenylist,
   parseRange,
   PRIVATE_COMMITS_PATH,
+  readBlobs,
   pngParts,
   scanBuffer,
   scanText,
@@ -913,4 +914,21 @@ test('commit: 지문 — 비공개 저장소에만 있는 커밋을 이력·범�
   assert.equal(scan(dir, '--rev-range', priv, '--denylist', deny).status, 1);
   // commit: 항목만 있으면 글자 n-gram을 켜지 않는다(깨끗한 트리는 그대로 깨끗하다)
   assert.equal(scan(dir, '--denylist', deny).status, 0);
+});
+
+test('readBlobs: 묶음 크기보다 많은 blob도 나눠 읽어 전부 돌려준다(이력 전체가 maxBuffer 1 GiB를 넘어 한 번에 읽으면 실패했다)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'scan-blobs-'));
+  try {
+    assert.equal(gitRun(dir, ['init', '-q']).status, 0);
+    const shas = [];
+    for (let i = 0; i < 5; i++) {
+      writeFileSync(join(dir, `f${i}.txt`), `body ${i}\n`);
+      shas.push(gitRun(dir, ['hash-object', '-w', `f${i}.txt`]).stdout.trim());
+    }
+    const map = readBlobs(dir, shas, 2);
+    assert.equal(map.size, 5);
+    shas.forEach((sha, i) => assert.equal(map.get(sha).toString(), `body ${i}\n`));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

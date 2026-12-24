@@ -3,14 +3,11 @@
 
 const LABELS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
 const MAX_UNIT: usize = 4;
+/// 정수부 상한(DC-68 (2)): 표시 값이 이것 이상이면 다음 단위로 올린다(마지막 단위 TB는 그대로).
+const INT_LIMIT: u128 = 1000;
 
 fn pow(base: u128, k: usize) -> u128 {
     base.pow(k as u32)
-}
-
-/// 1024 진법은 반올림(앱 WINDOWS_ROUNDING = 'round'), 1000 진법도 반올림
-fn divide(num: u128, den: u128) -> u128 {
-    (2 * num + den) / (2 * den)
 }
 
 fn unit_of(v: u128, base: u128) -> usize {
@@ -21,6 +18,28 @@ fn unit_of(v: u128, base: u128) -> usize {
     k
 }
 
+/// 단위 k(≥ 1)에서 소수 d자리까지 정수로 든 표시 값(`12.34` → 1234). 셸 `crate::format::scaled`의 거울:
+/// 1000 진법은 반올림, 1024 진법(Windows)은 탐색기식 두 단계 자르기 `floor(floor(v / base^(k−1)) × 10^d / base)`
+/// (DC-68 (3), ADR-0006 개정 2026-12-19)
+fn scaled(v: u128, k: usize, d: u32, base: u128) -> u128 {
+    let ten = 10u128.pow(d);
+    if base == 1024 {
+        v / pow(base, k - 1) * ten / base
+    } else {
+        let den = pow(base, k);
+        (2 * v * ten + den) / (2 * den)
+    }
+}
+
+/// 단위 k에서 표시 값의 정수부(소수 1자리로 잰다). k = 0은 바이트 그대로.
+fn int_part(v: u128, k: usize, base: u128) -> u128 {
+    if k == 0 {
+        v
+    } else {
+        scaled(v, k, 1, base) / 10
+    }
+}
+
 fn with_decimals(r: u128, d: u32) -> String {
     if d == 0 {
         return r.to_string();
@@ -29,68 +48,79 @@ fn with_decimals(r: u128, d: u32) -> String {
     format!("{}.{:0width$}", r / unit, r % unit, width = d as usize)
 }
 
-/// 유효숫자 3자리(48.6MB, 120GB, 999B)
+/// 유효숫자 3자리(48.6MB, 120GB, 999B). 표시 정수부가 1000 이상이면 다음 단위로 올린다
+/// (999.5KB → 1.00MB, 1024 진법 1000~1023 → `0.xx`, DC-68 (2))
 pub fn file_size(bytes: u64, base: u32) -> String {
     let v = bytes as u128;
     let base = base as u128;
     let mut k = unit_of(v, base);
-    if k == 0 {
-        return format!("{v}B");
-    }
     loop {
-        let div = pow(base, k);
-        let mut text = String::new();
-        let mut carried = false;
+        if k == 0 {
+            if v < INT_LIMIT {
+                return format!("{v}B");
+            }
+            k = 1;
+            continue;
+        }
+        // 소수 2자리(10 미만) → 1자리(100 미만) → 0자리 순으로 3자리에 맞는 첫 표기를 고른다
+        let mut text = None;
         for d in [2u32, 1, 0] {
-            let r = divide(v * 10u128.pow(d), div);
-            if d == 0 && r >= base && k < MAX_UNIT {
-                carried = true;
+            let r = scaled(v, k, d, base);
+            if r < 1000 {
+                text = Some(with_decimals(r, d));
                 break;
             }
-            if r < 1000 || d == 0 {
-                text = with_decimals(r, d);
-                break;
+            if d == 0 && (r < INT_LIMIT || k == MAX_UNIT) {
+                text = Some(with_decimals(r, 0));
             }
         }
-        if !carried {
-            return format!("{text}{}", LABELS[k]);
+        match text {
+            Some(t) => return format!("{t}{}", LABELS[k]),
+            None => k += 1,
         }
-        k += 1;
     }
 }
 
+/// 소수 1자리 고정 표기의 단위 번호: 표시 정수부가 1000 이상이면 올린다.
 fn fixed_unit(v: u128, base: u128) -> usize {
     let mut k = unit_of(v, base);
-    while k > 0 && k < MAX_UNIT && divide(v * 10, pow(base, k)) >= base * 10 {
+    while k < MAX_UNIT && int_part(v, k, base) >= INT_LIMIT {
         k += 1;
     }
     k
 }
 
-fn fixed1(v: u128, k: usize, base: u128) -> String {
+/// 소수 자릿수: 단위를 정한 값의 정수부가 0이면 2자리(1024 진법에서 올라간 `0.xx`), 아니면 1자리(DC-68 (2)).
+fn fixed_decimals(basis: u128, k: usize, base: u128) -> u32 {
+    if k > 0 && int_part(basis, k, base) == 0 {
+        2
+    } else {
+        1
+    }
+}
+
+fn fixed_text(v: u128, k: usize, d: u32, base: u128) -> String {
     if k == 0 {
         return format!("{v}B");
     }
-    format!(
-        "{}{}",
-        with_decimals(divide(v * 10, pow(base, k)), 1),
-        LABELS[k]
-    )
+    format!("{}{}", with_decimals(scaled(v, k, d, base), d), LABELS[k])
 }
 
-/// 받은 양 / 전체: 같은 단위, 소수 1자리(0.8MB / 1.6MB)
+/// 받은 양 / 전체: 같은 단위, 소수 1자리(0.8MB / 1.6MB). 단위를 정한 값의 정수부가 0이면 둘 다 2자리
 pub fn progress_size(received: u64, total: Option<u64>, base: u32) -> (String, Option<String>) {
     let r = received as u128;
     let base = base as u128;
     let t = total.map(|t| t as u128);
-    let k = fixed_unit(
-        match t {
-            Some(t) if t > r => t,
-            _ => r,
-        },
-        base,
-    );
-    (fixed1(r, k, base), t.map(|t| fixed1(t, k, base)))
+    let basis = match t {
+        Some(t) if t > r => t,
+        _ => r,
+    };
+    let k = fixed_unit(basis, base);
+    let d = fixed_decimals(basis, k, base);
+    (
+        fixed_text(r, k, d, base),
+        t.map(|t| fixed_text(t, k, d, base)),
+    )
 }
 
 /// 낭독용 단위 풀이(content §7): "48.6MB" → "48.6메가바이트"
@@ -318,7 +348,8 @@ mod tests {
 
     #[test]
     fn installer_examples() {
-        assert_eq!(file_size(50_960_000, 1024), "48.6MB");
+        // 두 단계 자르기: floor(50_960_000 / 1024) = 49_765KiB → 49_765 × 10 / 1024 = 485.98 → 48.5(반올림이던 때는 48.6)
+        assert_eq!(file_size(50_960_000, 1024), "48.5MB");
         assert_eq!(file_size(128_849_018_880, 1024), "120GB");
         assert_eq!(spoken_size("1.6MB"), "1.6메가바이트");
     }

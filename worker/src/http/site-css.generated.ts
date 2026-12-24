@@ -2766,6 +2766,9 @@ ol.hangul {
   margin-top: var(--space-4);
 }
 .doc-cards h3 a {
+  display: block;
+  padding-block: var(--space-4);
+  margin-block: calc(-1 * var(--space-4));
   color: var(--fg);
   text-decoration: none;
 }
@@ -2806,4 +2809,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "ca6416c1bf9a4fab";
+export const SITE_CSS_HASH = "6ec57bb9a3e6aae5";

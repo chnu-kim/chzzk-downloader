@@ -2065,7 +2065,11 @@ ol.hangul {
 .doc-cards > li > div > * + * {
   margin-top: var(--space-4);
 }
+/* 링크 상자도 --hit-min 이상(글자 줄 20 + 위아래 4씩). 여백은 음수로 되돌려 카드 모양은 그대로다 */
 .doc-cards h3 a {
+  display: block;
+  padding-block: var(--space-4);
+  margin-block: calc(-1 * var(--space-4));
   color: var(--fg);
   text-decoration: none;
 }

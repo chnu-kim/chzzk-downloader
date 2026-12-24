@@ -28,6 +28,7 @@ import {
   INSTALLERS,
   installBudgetMs,
   msiInstallDir,
+  nsisInstallDirName,
   PKG_ATTEMPT_S,
   PKG_DIAG,
   PKG_FETCH_S,
@@ -352,4 +353,19 @@ test('스모크 종료 표지: clean이어야 통과, 경로는 smoke.rs data_di
   assert.match(mjs, /CHZZK_SMOKE_DIR: join\(work, 'data'\)/);
   assert.match(mjs, /join\(work, 'data', 'data', CRASH_FILES\[0\]\)/);
   assert.equal(CRASH_FILES[0], 'exit_marker.json');
+});
+
+test('NSIS 기본 설치 폴더 이름은 installer.nsi의 INSTALLDIRNAME 한 줄이고 ASCII다(제품명 한글을 경로에 쓰지 않는다)', () => {
+  const name = nsisInstallDirName(readFileSync(join(ROOT, 'app/src-tauri/windows/installer.nsi'), 'utf8'));
+  assert.equal(name, 'VOD Clip Downloader');
+  assert.match(name, /^[\x20-\x7e]+$/);
+  // 모양: 없음, 둘
+  assert.throws(() => nsisInstallDirName('Name "x"\n'), /0개/);
+  assert.throws(() => nsisInstallDirName('!define INSTALLDIRNAME "a"\n!define INSTALLDIRNAME "b"\n'), /2개/);
+  // 기본 폴더 네 곳(perMachine x64·x86, currentUser)과 설치기 화면의 기본 폴더가 모두 이 이름을 쓴다
+  const nsi = readFileSync(join(ROOT, 'app/src-tauri/windows/installer.nsi'), 'utf8');
+  assert.doesNotMatch(nsi, /StrCpy \$INSTDIR "\$(PROGRAMFILES64|PROGRAMFILES|LOCALAPPDATA)\\\$\{PRODUCTNAME\}"/);
+  const ui = readFileSync(join(ROOT, 'app/src-tauri/windows/installer-ui.nsh'), 'utf8');
+  assert.match(ui, /cui::Set defdir "\$LOCALAPPDATA\\\$\{INSTALLDIRNAME\}"/);
+  assert.match(ui, /cui::Set dirname "\$\{INSTALLDIRNAME\}"/);
 });

@@ -21,6 +21,7 @@
 <!-- 성인 "19"만 보이는 글자로는 뜻이 모자라 role=img + aria-label을 붙인다 -->
 <span
   class="badge"
+  data-kind={kind}
   role={kind === 'adult' ? 'img' : undefined}
   aria-label={kind === 'adult' ? t('badge.adult.label') : undefined}>{TEXT[kind]()}</span
 >

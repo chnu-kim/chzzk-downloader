@@ -831,9 +831,9 @@ export const SCREENS: Screen[] = [
     // 받는 작업이 있을 때(본문 두 조각, DC-72). 없을 때는 하네스 x-dialog-d4-no-jobs
     scenario: (_env, now) => ({ auth: SIGNED_IN, jobs: [job(1, { title: '받는 중인 영상', status: 'running', progress: prog() })] }),
     drive: async (app) => {
-      // 로그아웃은 설정 › 계정 절 한 곳(DC-03, ADR-0066): 툴바 계정 단추로 간다
+      // 툴바 계정 메뉴 › [로그아웃…](app.md 구현 중 변경 960)
       await app.page.locator('header [data-account-button]').click();
-      await app.page.getByRole('button', { name: t('account.logout') }).click();
+      await app.page.getByRole('menuitem', { name: t('account.logout') }).click();
     },
     ready: (p) => p.getByRole('alertdialog', { name: t('dialog.logout.title') }),
     dialog: true,

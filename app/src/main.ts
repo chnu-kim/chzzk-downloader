@@ -4,6 +4,7 @@ import { installGuards } from './lib/guards';
 // 토큰(index.html의 first.css가 먼저 싣는다) → 컴포넌트(ui.css) → 좁은 레이아웃(layout.css) → 전역 규칙 순서. 생성물 둘은 scripts/design/tokens.mjs가 만든다
 import './styles/ui.css';
 import './styles/layout.css';
+import './styles/app-v2.css';
 import './app.css';
 import { signalReady } from './lib/ready';
 

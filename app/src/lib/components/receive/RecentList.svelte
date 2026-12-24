@@ -10,6 +10,7 @@
   import { RECENT_MAX } from '../../timing';
   import Button from '../ui/Button.svelte';
   import { clipTitle } from '../ui/clipTitle';
+  import Icon from '../ui/Icon.svelte';
   import Surface from '../ui/Surface.svelte';
 
   interface Props {
@@ -33,6 +34,8 @@
         {@const name = item.title || item.url}
         {@const second = recentSecondLine(item)}
         <div class="row recent-row" role="listitem">
+          <!-- 디자인 개편 R6: 행 앞 영상 아이콘 타일(장식, aria-hidden) -->
+          <span class="recent-tile" aria-hidden="true"><Icon name="file-video" /></span>
           <div class="row-main">
             <span class="row-label recent-title clamp-2" use:clipTitle>{name}</span>
             {#if second}<span class="row-help">{second}</span>{/if}
@@ -56,6 +59,22 @@
 
 <style>
   /* 힌트와 최근 영상 사이는 섹션 간격 24(= 형제 gap 8 + 16) */
+  .recent-tile {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: var(--control-h-lg);
+    height: var(--control-h-lg);
+    border-radius: var(--radius-control);
+    background: var(--surface-2);
+    color: var(--fg-muted);
+  }
+  @media (forced-colors: active) {
+    .recent-tile {
+      border: 1px solid CanvasText;
+    }
+  }
   .recent {
     margin-top: var(--space-16);
   }

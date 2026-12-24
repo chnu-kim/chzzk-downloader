@@ -551,6 +551,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 
 | 토큰 | 라이트 | 다크 | 쓰는 곳 |
 |---|---|---|---|
+| `--shadow-card` | `0 0 0 1px rgba(0,0,0,.08), 0 1px 3px rgba(0,0,0,.08)` | `inset 0 0 0 1px rgba(255,255,255,.08), 0 1px 3px rgba(0,0,0,.40)` | 그룹 상자·카드·툴바(앱 디자인 개편, app.md 구현 중 변경 961) |
 | `--shadow-menu` | `0 0 0 1px rgba(0,0,0,.08), 0 4px 12px rgba(0,0,0,.14)` | `inset 0 0 0 1px rgba(255,255,255,.08), 0 4px 12px rgba(0,0,0,.40)` | 메뉴·팝업 목록 |
 | `--shadow-toast` | `0 0 0 1px rgba(0,0,0,.08), 0 6px 20px rgba(0,0,0,.16)` | `inset 0 0 0 1px var(--ref-gray-620), 0 6px 20px rgba(0,0,0,.45)` | 토스트(다크 안쪽 고리 = 다크 `--border-strong` 값, 3:1, ADR-0075) |
 | `--shadow-dialog` | `0 0 0 1px rgba(0,0,0,.10), 0 16px 40px rgba(0,0,0,.22)` | `inset 0 0 0 1px rgba(255,255,255,.10), 0 16px 40px rgba(0,0,0,.55)` | 대화상자 |
@@ -777,6 +778,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
   --warning-ink: var(--ref-amber-51); --warning-soft: var(--ref-amber-96);
   --focus: var(--accent-ink);       --scrim: var(--ref-black-a30);
   --range-dim: var(--ref-white-a60);
+  --shadow-card:   0 0 0 1px var(--ref-black-a8), 0 1px 3px rgba(0, 0, 0, 0.08);
   --shadow-menu:   0 0 0 1px var(--ref-black-a8), 0 4px 12px rgba(0, 0, 0, 0.14);
   --shadow-toast:  0 0 0 1px var(--ref-black-a8), 0 6px 20px rgba(0, 0, 0, 0.16);
   --shadow-dialog: 0 0 0 1px var(--ref-black-a10), 0 16px 40px rgba(0, 0, 0, 0.22);
@@ -840,6 +842,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
   --warning-ink: var(--ref-amber-78); --warning-soft: var(--ref-amber-33);
   --scrim: var(--ref-black-a50);
   --range-dim: var(--ref-black-a45);
+  --shadow-card:   inset 0 0 0 1px var(--ref-white-a8), 0 1px 3px rgba(0, 0, 0, 0.40);
   --shadow-menu:   inset 0 0 0 1px var(--ref-white-a8), 0 4px 12px rgba(0, 0, 0, 0.40);
   --shadow-toast:  inset 0 0 0 1px var(--ref-gray-620), 0 6px 20px rgba(0, 0, 0, 0.45);
   --shadow-dialog: inset 0 0 0 1px var(--ref-white-a10), 0 16px 40px rgba(0, 0, 0, 0.55);

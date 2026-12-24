@@ -578,6 +578,7 @@ export const ko = {
     '다운로드 중이거나 대기 중인 영상 {n}개는 계속 다운로드해요. 일시정지하려면 앱을 닫아 주세요. 다음에 로그인하면 이어서 다운로드할 수 있어요.',
 
   'account.lastSeen': '마지막 확인 {time}',
+  'account.menu': '계정 메뉴',
   'account.offline': '오프라인 · {until}까지 사용 가능',
   'account.offline.help': '로그인 서버에 연결하지 못했어요. 다시 연결되면 자동으로 확인해요.',
   'account.logout': '로그아웃…',

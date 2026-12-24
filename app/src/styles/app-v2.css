@@ -1,0 +1,141 @@
+/* 앱 화면 디자인 개편(app.md 구현 중 변경 961). 앱 전용이다(Worker 페이지는 design/ui.css만 쓴다).
+   main.ts가 ui.css·layout.css 다음에 import한다. 값은 모두 var() 토큰이다(design-lint).
+   방향: 테두리 선 대신 낮은 그림자로 면을 띄우고(R2), 절 제목을 키워 위계를 세우고(R3), 상태·종류를 색 면으로 구별한다(R1·R4).
+   색만으로 말하지 않는다: 상태·종류는 글자(상태 줄·배지 글자)가 그대로 있다. 강제 색에서는 그림자가 사라지므로 테두리를 되살린다. */
+
+/* ---------- R2 면: 테두리 대신 그림자, 더 둥근 모서리 ---------- */
+.app .surface {
+  border-color: transparent;
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-card);
+}
+.app .surface-group > .disclosure-row:first-child > summary {
+  border-start-start-radius: var(--radius-overlay);
+  border-start-end-radius: var(--radius-overlay);
+}
+.app .surface-group > .disclosure-row:last-child:not([open]) > summary {
+  border-end-start-radius: var(--radius-overlay);
+  border-end-end-radius: var(--radius-overlay);
+}
+.app .surface-group > .row {
+  padding-block: var(--space-12);
+}
+@media (forced-colors: active) {
+  .app .surface {
+    border-color: CanvasText;
+  }
+}
+
+/* ---------- 툴바: 면 위에 올린 머리 줄 ---------- */
+.app .toolbar {
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+.app .app-name {
+  font-size: var(--text-title);
+  font-weight: var(--weight-strong);
+}
+
+/* ---------- R3 절 제목: 본문보다 한 단계 큰 제목 ---------- */
+.app .list-title,
+.app .recent .section-title,
+.app .settings-section > h2 {
+  font-size: var(--text-title);
+  line-height: var(--leading-title);
+  font-weight: var(--weight-strong);
+  color: var(--fg);
+}
+
+/* ---------- 주소 줄: 입력과 [불러오기]를 한 단계 크게 ---------- */
+.app .urlbar .field,
+.app .urlbar .btn {
+  min-height: var(--control-h-lg);
+}
+.app .urlbar .field {
+  padding-block: calc((var(--control-h-lg) - var(--leading-body)) / 4);
+  padding-inline: var(--space-12);
+  border-radius: var(--radius-group);
+}
+.app .urlbar .btn {
+  border-radius: var(--radius-group);
+}
+
+/* ---------- R4 종류 배지: 종류마다 색 면(글자는 그대로) ---------- */
+.app .badge[data-kind='live'] {
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+}
+.app .badge[data-kind='vod'],
+.app .badge[data-kind='rewind'] {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.app .badge[data-kind='clip'] {
+  background: var(--warning-soft);
+  color: var(--warning-ink);
+}
+@media (forced-colors: active) {
+  .app .badge[data-kind] {
+    border: 1px solid CanvasText;
+  }
+}
+
+/* ---------- 진행 막대: 두껍고 둥글게 ---------- */
+.app .progress {
+  height: calc(var(--progress-h) * 2);
+  border-radius: var(--radius-pill);
+}
+.app .progress > * {
+  border-radius: var(--radius-pill);
+}
+
+/* ---------- R5 화질 타일: 세로 목록 대신 고르기 쉬운 타일 격자 ---------- */
+/* 라디오 입력·키보드(방향키) 동작은 그대로이고 배치만 바뀐다. 좁은 폭·큰 글자에서는 한 줄에 하나까지 줄어든다 */
+.app .picker .radiogroup {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--space-96) + var(--space-64))), 1fr));
+  gap: var(--space-8);
+}
+.app .picker .choice {
+  grid-template-columns: var(--radio-size) minmax(0, 1fr);
+  padding: var(--space-12);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-group);
+  background: var(--surface);
+}
+.app .picker .choice:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.app .picker .choice-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.app .picker .choice-label {
+  font-weight: var(--weight-strong);
+}
+.app .picker .choice-trailing {
+  margin-inline-start: 0;
+  color: var(--fg-muted);
+}
+@media (forced-colors: active) {
+  .app .picker .choice:has(input:checked) {
+    border: 2px solid Highlight;
+  }
+}
+
+/* ---------- 카드: 제목과 항목 이름에 위계 ---------- */
+.app .video-card .video-title {
+  font-size: var(--text-title);
+  line-height: var(--leading-title);
+}
+
+.app .video-card .fieldrow-label {
+  font-weight: var(--weight-strong);
+}
+.app .picker .choice-tail {
+  font-weight: var(--weight-regular);
+  color: var(--fg-muted);
+}

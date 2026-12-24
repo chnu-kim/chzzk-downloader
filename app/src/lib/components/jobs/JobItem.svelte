@@ -33,6 +33,8 @@
   import { ETA_REFRESH_MS } from '../../timing';
   import CopyLabel from '../app/CopyLabel.svelte';
   import Badge from '../ui/Badge.svelte';
+  import Icon from '../ui/Icon.svelte';
+  import type { IconName } from '../ui/icons';
   import Button from '../ui/Button.svelte';
   import { isImeKey } from '../ui/focus';
   import Link from '../ui/Link.svelte';
@@ -100,6 +102,22 @@
 
   const uid = $props.id();
   const tone = $derived(kindTone(job.kind, job.playbackKind));
+  // 상태 타일(디자인 개편 R1): 행 왼쪽의 상태 아이콘 상자. 장식이다(상태는 상태 줄 글자·막대가 말한다, aria-hidden)
+  const tileIcon = $derived<IconName>(
+    job.status === 'completed'
+      ? 'circle-check'
+      : job.status === 'failed'
+        ? 'circle-x'
+        : job.status === 'skipped'
+          ? 'triangle-alert'
+          : job.status === 'paused' || job.status === 'pausing' || job.status === 'interrupted'
+            ? 'pause'
+            : job.status === 'queued'
+              ? 'clock'
+              : job.playbackKind === 'live'
+                ? 'file-video'
+                : 'download',
+  );
   const bar = $derived(barView(job, progress, floor));
   const waiting = $derived(isWaitingNetwork(job, progress));
   // 연결 대기 중에는 진행률 이벤트가 없어도 경과 시간(`{elapsed}째`)이 흐른다: 대기 중일 때만 1초 시계를 켠다
@@ -214,6 +232,7 @@
   onfocusin={onfocus}
   onpointerdown={onpointer}
 >
+  <span class="job-tile" aria-hidden="true"><Icon name={tileIcon} /></span>
   <!-- 제목 줄은 제목만(DC-56 R56-3). 잘렸을 때만 포인터 툴팁이 전체 제목이다(R56-2) -->
   <div class="job-head">
     <span class="job-title clamp-2" {@attach measureTitle}>{job.title}</span>
@@ -327,11 +346,14 @@
 </article>
 
 <style>
+  /* 디자인 개편 R1: 왼쪽 상태 타일 + 오른쪽 내용 두 칸. 내용 줄들은 모두 둘째 칸에 쌓인다 */
   .item {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
-    padding: var(--space-12) var(--space-16);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: var(--space-16);
+    row-gap: var(--space-6);
+    align-content: start;
+    padding: var(--space-16) var(--space-20);
     border-radius: inherit;
     background: transparent;
     transition: background-color var(--motion-base) var(--ease-out);
@@ -341,6 +363,46 @@
     background: var(--accent-soft);
   }
 
+  .item > :not(.job-tile) {
+    grid-column: 2;
+  }
+  .job-tile {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: calc(var(--control-h-lg) + var(--space-4));
+    height: calc(var(--control-h-lg) + var(--space-4));
+    border-radius: var(--radius-group);
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+  }
+  .item[data-status='completed'] .job-tile,
+  .item[data-status='skipped'] .job-tile {
+    background: var(--surface-2);
+    color: var(--fg-muted);
+  }
+  .item[data-status='failed'] .job-tile {
+    background: var(--danger-soft);
+    color: var(--danger-ink);
+  }
+  .item[data-status='paused'] .job-tile,
+  .item[data-status='pausing'] .job-tile,
+  .item[data-status='interrupted'] .job-tile,
+  .item[data-status='queued'] .job-tile {
+    background: var(--surface-2);
+    color: var(--fg-muted);
+  }
+  .item[data-playback='live'][data-status='running'] .job-tile {
+    background: var(--danger-soft);
+    color: var(--danger-ink);
+  }
+  @media (forced-colors: active) {
+    .job-tile {
+      border: 1px solid CanvasText;
+    }
+  }
   .job-head {
     min-width: 0;
   }
@@ -348,6 +410,7 @@
      제목 폭 = 행 내용 폭(배지·화질은 메타 줄로 내려갔다) */
   .job-title {
     min-width: 0;
+    font-weight: var(--weight-strong);
     overflow-wrap: anywhere;
     line-height: var(--leading-body);
   }

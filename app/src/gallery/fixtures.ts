@@ -161,6 +161,7 @@ export const DIALOG = {
 
 export const MENU = {
   label: '더 보기',
+  text: '계정 메뉴',
   items: ['폴더 열기', '주소 복사', '목록에서 지우기', '지금은 쓸 수 없음'],
 } as const;
 
@@ -203,6 +204,8 @@ export const TOOLBAR = {
   heading: '설정',
   account: '견본 채널',
   accountLong: '아주아주 긴 견본 채널 이름이 이어지는 채널',
+  accountMenu: '계정 메뉴',
+  logout: '로그아웃…',
   dropToggle: '끌어 놓기 안내 보기',
 } as const;
 

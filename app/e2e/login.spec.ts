@@ -146,10 +146,10 @@ test('오프라인 배지와 로그아웃', async ({ app }) => {
   });
   // 오프라인은 툴바 글자가 아니라 오프라인 배너 하나다(UI 개편 DC-04 ①)
   await expect(page.locator('[data-banner-slot]').getByText(t('account.offline', { until: whenText(graceUntil, Date.now(), KST_OFFSET_MIN) }))).toBeVisible();
-  // 계정 단추는 설정 › 계정 절로 간다(DC-03). [다시 연결]·[로그아웃…]은 그 절의 계정 행에 있다
+  // 계정 메뉴(app.md 구현 중 변경 960): 오프라인이면 [다시 연결]이 [로그아웃…] 앞에 있다
   await page.getByRole('button', { name: '테스트 채널' }).click();
-  await expect(page.locator('[data-settings-root]').getByRole('button', { name: t('auth.reconnect') })).toBeVisible();
-  await page.getByRole('button', { name: t('account.logout') }).click();
+  await expect(page.getByRole('menuitem', { name: t('auth.reconnect') })).toBeVisible();
+  await page.getByRole('menuitem', { name: t('account.logout') }).click();
   const dialog = page.getByRole('alertdialog', { name: t('dialog.logout.title') });
   await expect(dialog).toBeVisible();
   // 안전한 쪽([로그인 유지])이 오른쪽 끝·첫 포커스다

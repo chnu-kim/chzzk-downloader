@@ -29,8 +29,8 @@
 !ifndef CUI_TEMPLATE_REV
   !error "installer.nsi 템플릿 판이 없다: 예전 생성물이다. tauri build로 installer.nsi를 다시 만든다"
 !endif
-!if "${CUI_TEMPLATE_REV}" != "3"
-  !error "installer.nsi 템플릿 판(${CUI_TEMPLATE_REV})이 installer-ui.nsh(3)와 다르다: tauri build로 다시 만든다"
+!if "${CUI_TEMPLATE_REV}" != "4"
+  !error "installer.nsi 템플릿 판(${CUI_TEMPLATE_REV})이 installer-ui.nsh(4)와 다르다: tauri build로 다시 만든다"
 !endif
 
 ; 대체 경로 MUI 머리글 띠: 고대비에서도 시스템 색을 따른다(COLOR_WINDOW 5 · COLOR_WINDOWTEXT 8). 라이트·다크에서는 두 값이
@@ -1303,7 +1303,8 @@ Var CUI_POkH
     cui::Set mode "$CUI_Mode"
     cui::Set msi "$WixMode"
     cui::Set instdir "$INSTDIR"
-    cui::Set defdir "$LOCALAPPDATA\${PRODUCTNAME}"
+    cui::Set defdir "$LOCALAPPDATA\${INSTALLDIRNAME}"
+    cui::Set dirname "${INSTALLDIRNAME}"
     IntOp $0 ${ESTIMATEDSIZE} * 1024
     cui::Set need "$0"
     cui::Set exes "${CUI_EXES}"

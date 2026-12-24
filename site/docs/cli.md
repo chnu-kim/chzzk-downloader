@@ -15,7 +15,7 @@ chzzk-app download https://chzzk.naver.com/video/1234567 --quality 720p
 : 운영체제별 실행 파일
 | 운영체제 | 실행 파일 |
 |---|---|
-| Windows | 설치 폴더의 `chzzk-cli.exe`. 보통 `%LOCALAPPDATA%\VOD 클립 다운로더`, MSI는 `C:\Program Files\VOD 클립 다운로더`에 있습니다. |
+| Windows | 설치 폴더의 `chzzk-cli.exe`. 보통 `%LOCALAPPDATA%\VOD Clip Downloader`(0.20.0 이하에서 처음 설치했다면 `VOD 클립 다운로더`), MSI는 `C:\Program Files\VOD 클립 다운로더`에 있습니다. |
 | macOS | `/Applications/VOD 클립 다운로더.app/Contents/MacOS/chzzk-app` |
 | Linux | 설치한 `chzzk-app` 또는 AppImage 파일 |
 

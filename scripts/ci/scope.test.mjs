@@ -159,6 +159,9 @@ const READ_WAIVERS = {
     'app/src-tauri': 'confPubkeys(pubkey gate·tag preflight)만 읽는다. worker 영역은 SPAWN_ENTRIES의 worker --check-only만 띄운다',
     'scripts/ci/worker-config.mjs': 'worker-bundle 하위 명령 전용(release.yml worker-bundle, app 영역 작업은 실행하지 않는다)',
   },
+  'scripts/ci/smoke.mjs': {
+    'app/src-tauri/windows/installer.nsi': 'NSIS 설치 스모크(smoke-install gate, bundle 작업 뒤)만 기본 설치 폴더 이름을 읽는다. worker 영역 작업은 smoke 하위 명령을 실행하지 않는다',
+  },
   'scripts/ci/version-check.mjs': {
     'Cargo.toml': 'main()의 readSources(versions gate·tag preflight)만 읽는다. worker 영역은 release.mjs worker --check-only만 띄운다',
     'Cargo.lock': 'main()의 minisign-verify 단일 검사(versions gate)만 읽는다. worker 영역은 release.mjs worker --check-only만 띄운다',

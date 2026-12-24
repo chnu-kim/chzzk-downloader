@@ -180,15 +180,16 @@
   .watch {
     margin-top: var(--space-12);
   }
-  /* 16:9 상자(DC-37 ②): 높이 = min(--watch-max-h, ⌊창 높이 × 0.3⌋, 열 안쪽 폭 × 9/16). ⌊창 높이 × 0.3⌋은 스크립트가 --p로 준다(DL2: vh 리터럴 금지).
-     폭에서 정하고 aspect-ratio가 높이를 낸다.
-     시작 쪽(왼쪽) 정렬, 표지와 재생기는 같은 상자(누른 뒤 배치 불변). 영상은 상자 안 contain */
+  /* 상자(DC-37 ②, app.md 구현 중 변경 962): 폭 = 열 전체, 높이 = min(--watch-max-h, ⌊창 높이 × 0.3⌋, 열 안쪽 폭 × 9/16).
+     ⌊창 높이 × 0.3⌋은 스크립트가 --p로 준다(DL2: vh 리터럴 금지). 높이는 예전 16:9 상자와 같고, 왼쪽에 치우친 좁은 상자 대신
+     열을 채운다(사용자 판정 "왼쪽으로 치우친 느낌"). 표지와 재생기는 같은 상자(누른 뒤 배치 불변). 영상은 상자 가운데에 contain */
   .stage,
   .player {
     display: block;
     box-sizing: border-box;
-    width: min(100%, calc(min(var(--watch-max-h), var(--p)) * 16 / 9));
+    width: 100%;
     aspect-ratio: 16 / 9;
+    max-height: min(var(--watch-max-h), var(--p));
     border-radius: var(--radius-control);
     background: var(--surface-2);
     /* 영상 면은 테마와 관계없이 어둡다: 네이티브 조작 단추·불러오는 중 고리를 어두운 바탕용(흰색)으로 그린다. 라이트에서 검정 고리가 묻혔다(검증 v4 visual2-1, app.md 구현 중 변경 914) */

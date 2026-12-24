@@ -288,6 +288,7 @@ export const ko = {
   // 생방송 행의 [취소] 접근 이름(DC-26 ②, 문구표 부록 A-2)
   'a11y.cancelLive': '‘{title}’ 녹화 취소',
   'a11y.reopen': '‘{title}’ 다시 열기',
+  'a11y.removeRecent': '‘{title}’ 최근 영상에서 지우기',
   'a11y.resolved': '‘{title}’ 영상 정보를 불러왔어요',
   'a11y.removeEditor': '‘{name}’ 편집자 빼기',
   'a11y.leaveDelegation': '‘{name}’ 채널의 편집자 그만두기',

@@ -721,6 +721,10 @@ export function install(scenario: Scenario = {}): E2EController {
         if (w.start >= 1440 || w.end >= 1440 || w.start === w.end) throw err('invalidInput');
         patch.rateWindow = w;
       }
+      // 셸 흉내: 최근 영상 지우기는 목록에서 그 주소만 뺀다(app.md 구현 중 변경 963)
+      const removeRecent = patch.removeRecent;
+      delete patch.removeRecent;
+      if (removeRecent) settings = { ...settings, recentVods: settings.recentVods.filter((v) => v.url !== removeRecent) };
       const before = settings.effectiveDownloadFolder;
       settings = { ...settings, ...patch } as SettingsDto;
       if ('downloadFolder' in (a.patch as SettingsPatch)) {

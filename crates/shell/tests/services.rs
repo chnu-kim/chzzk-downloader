@@ -915,6 +915,40 @@ fn import_from_picked_folder() {
     assert_eq!(svc.get().recent_vods.len(), 2);
 }
 
+/// 최근 영상 지우기(app.md 구현 중 변경 963): 그 주소만 지우고, 없는 주소는 무동작이며 다른 설정은 그대로다.
+#[test]
+fn update_removes_one_recent_vod() {
+    let t = TempDir::new().unwrap();
+    let svc = open(t.path());
+    for n in [1, 2] {
+        svc.record_enqueued(
+            &format!("https://chzzk.naver.com/video/{n}"),
+            "합성 영상",
+            "720p",
+            RecentKind::Vod,
+            None,
+        )
+        .unwrap();
+    }
+    assert_eq!(svc.get().recent_vods.len(), 2);
+    let d = svc
+        .update(SettingsPatch {
+            remove_recent: Some("https://chzzk.naver.com/video/1".into()),
+            ..patch()
+        })
+        .unwrap();
+    let urls: Vec<_> = d.recent_vods.iter().map(|v| v.url.as_str()).collect();
+    assert_eq!(urls, ["https://chzzk.naver.com/video/2"]);
+    let d = svc
+        .update(SettingsPatch {
+            remove_recent: Some("https://chzzk.naver.com/video/9".into()),
+            ..patch()
+        })
+        .unwrap();
+    assert_eq!(d.recent_vods.len(), 1);
+    assert_eq!(svc.get().recent_vods.len(), 1, "저장에 남는다");
+}
+
 /// 옛 "성인 컨텐츠"가 꺼져 있으면 후보가 쿠키 꺼짐 표시를 달고, 쿠키가 없으면 달지 않는다.
 #[test]
 fn legacy_candidate_marks_cookies_off() {

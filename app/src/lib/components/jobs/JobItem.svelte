@@ -347,13 +347,12 @@
 
 <style>
   /* 디자인 개편 R1: 왼쪽 상태 타일 + 오른쪽 내용 두 칸. 내용 줄들은 모두 둘째 칸에 쌓인다 */
+  /* 칸(타일 | 내용 | 동작)과 안쪽 여백은 styles/app-v2.css(.job-item)와 좁은 창의 layout.css가 맡는다 */
   .item {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
     column-gap: var(--space-16);
     row-gap: var(--space-6);
     align-content: start;
-    padding: var(--space-16) var(--space-20);
     border-radius: inherit;
     background: transparent;
     transition: background-color var(--motion-base) var(--ease-out);
@@ -390,10 +389,6 @@
   .item[data-status='queued'] .job-tile {
     background: var(--surface-2);
     color: var(--fg-muted);
-  }
-  .item[data-playback='live'][data-status='running'] .job-tile {
-    background: var(--danger-soft);
-    color: var(--danger-ink);
   }
   @media (forced-colors: active) {
     .job-tile {

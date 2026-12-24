@@ -332,6 +332,7 @@
       <EmptyState
         title={t('list.empty.title')}
         heading="h3"
+        icon="download"
         steps={[t('list.empty.step1'), t('list.empty.step2'), t('list.empty.step3')]}
         children={scopeKey ? scopeLine : undefined}
       />
@@ -354,7 +355,7 @@
               bind:open={jobs.finishedOpen}
             >
               {#snippet frame(panel)}
-                <Surface variant="group">
+                <Surface variant="group" class="job-cards">
                   {@render rows(group.jobs.slice(0, FOLD_PREVIEW_COUNT))}
                   {@render panel()}
                 </Surface>
@@ -375,7 +376,7 @@
                 {#if notes.length}<span class="group-note">{notes.join('\u00a0· ')}</span>{/if}
               {/if}
             </div>
-            <Surface variant="group">{@render rows(group.jobs)}</Surface>
+            <Surface variant="group" class="job-cards">{@render rows(group.jobs)}</Surface>
           {/if}
         </section>
       {/each}
@@ -515,19 +516,11 @@
     padding: 0;
     list-style: none;
   }
-  .job-list > li + li {
-    border-top: 1px solid var(--separator);
-  }
-  .job-list:not(.job-list-rest) > li:first-child {
-    border-top-left-radius: var(--radius-group);
-    border-top-right-radius: var(--radius-group);
-  }
-  .job-list > li:last-child {
-    border-bottom-left-radius: var(--radius-group);
-    border-bottom-right-radius: var(--radius-group);
-  }
-  /* 접힌 완료 그룹의 나머지 행(펼침 영역): 앞 목록의 마지막 행과도 1px 선으로 나뉜다 */
-  .job-list-rest > li:first-child {
-    border-top: 1px solid var(--separator);
+  /* 디자인 개편 2차(app.md 구현 중 변경 964): 행마다 떨어진 카드. 상자 하나 + 구분선 대신 행 사이 8px 간격이고
+     면·그림자·모서리는 행(li)이 가진다(styles/app-v2.css .job-cards). Chrome 다운로드 기록(refs/M1 I-30)·Gopeed·Parabolic 배치 */
+  .job-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
   }
 </style>

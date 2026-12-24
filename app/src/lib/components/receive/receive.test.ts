@@ -1906,7 +1906,11 @@ describe('최근 영상', () => {
     const user = userEvent.setup();
     const { container } = render(InputPanel);
     expect(screen.getAllByRole('listitem')).toHaveLength(5);
-    expect(container.querySelector('[title]')).toBeNull();
+    // 제목 칸에는 title이 없다. title은 글자 없는 [×](IconButton, 이름 = 툴팁)에만 있다(app.md 구현 중 변경 963)
+    const titled = [...container.querySelectorAll('[title]')];
+    expect(titled.map((e) => e.getAttribute('aria-label'))).toEqual(
+      Array.from({ length: 5 }, (_, i) => t('a11y.removeRecent', { title: `방송 ${i + 1}` })),
+    );
     await user.click(screen.getByRole('button', { name: t('a11y.reopen', { title: '방송 2' }) }));
     expect(api.resolve).toHaveBeenCalledWith('https://chzzk.naver.com/video/2');
   });

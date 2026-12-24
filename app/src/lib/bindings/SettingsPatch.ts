@@ -56,4 +56,8 @@ lastAskFolder?: string | null,
 /**
  * 시간대별 속도 제한 칸들(DC-F7.2). 저장 직후 합계 상한은 지금 현지 시각의 effective 값이다(DC-F7.3)
  */
-rateWindow?: RateWindowPatch, };
+rateWindow?: RateWindowPatch, 
+/**
+ * 최근 영상에서 이 주소의 항목을 지운다(홈 최근 목록의 [지우기], app.md 구현 중 변경 963). 없는 주소는 무동작
+ */
+removeRecent?: string, };

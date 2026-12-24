@@ -21,6 +21,21 @@
 }
 
 @media (max-width: 599px) {
+  /* 다운로드 목록 행(app.md 구현 중 변경 961): 상태 타일을 빼고 한 칸으로 쌓는다. 동작은 다시 맨 아래 줄 */
+  .job-item {
+    grid-template-columns: minmax(0, 1fr);
+    padding: var(--space-12) var(--space-16);
+  }
+  .job-item > .job-tile {
+    display: none;
+  }
+  .job-item > :not(.job-tile) {
+    grid-column: 1;
+    grid-row: auto;
+  }
+  .job-item > .job-actions {
+    flex-wrap: wrap;
+  }
   .fullsheet-probe {
     display: block;
   }
@@ -228,4 +243,20 @@
     max-height: calc(100% - 2 * var(--space-2));
     padding: var(--space-16);
   }
+}
+
+/* 다운로드 목록 행(app.md 구현 중 변경 961): 상태 타일을 빼고 한 칸으로 쌓는다. 동작은 다시 맨 아래 줄 */
+:root[data-text-scale="x-large"] .job-item {
+  grid-template-columns: minmax(0, 1fr);
+  padding: var(--space-12) var(--space-16);
+}
+:root[data-text-scale="x-large"] .job-item > .job-tile {
+  display: none;
+}
+:root[data-text-scale="x-large"] .job-item > :not(.job-tile) {
+  grid-column: 1;
+  grid-row: auto;
+}
+:root[data-text-scale="x-large"] .job-item > .job-actions {
+  flex-wrap: wrap;
 }

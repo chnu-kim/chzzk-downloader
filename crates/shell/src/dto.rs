@@ -687,6 +687,10 @@ pub struct SettingsPatch {
     #[serde(default)]
     #[ts(optional)]
     pub rate_window: Option<RateWindowPatch>,
+    /// 최근 영상에서 이 주소의 항목을 지운다(홈 최근 목록의 [지우기], app.md 구현 중 변경 963). 없는 주소는 무동작
+    #[serde(default)]
+    #[ts(optional)]
+    pub remove_recent: Option<String>,
 }
 
 /// 키 없음·`null`·값을 구분하는 패치 필드. `#[serde(default)]`와 함께 써야 키 없음이 `Keep`이 된다.

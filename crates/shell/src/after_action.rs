@@ -224,6 +224,12 @@ pub struct AfterActionMachine {
     /// 떠 있는 네이티브 모달 창 수(폴더 고르기 창 등). 하나라도 있으면 앱 창 입력이 막혀 [켜 두기]를 누를 수 없으므로
     /// D9가 보여도 가려진 것으로 센다(Codex 리뷰 high 1, app.md 구현 중 변경 951)
     native_modals: u32,
+    /// 기준점(`prev`)을 바꾸거나 지움을 알 때마다 오르는 세대. 틱·선택은 목록을 이 잠금 밖에서 읽으므로, 읽기 전에 받은
+    /// 세대가 그사이 바뀌었으면 그 읽기는 낡아 기준점을 덮지 않는다(Codex 증분 리뷰 high 2, app.md 구현 중 변경 953)
+    generation: u64,
+    /// 직전 관찰 뒤 남은 일이던 작업을 사용자가 지웠다. 두 목록 어디에도 없는 작업(틱 사이에 등록되어 지워짐)의
+    /// 지우기를 혼합 틱 규칙대로 셈한다(Codex 증분 리뷰 medium 5, 953)
+    removed_unseen: bool,
 }
 
 impl Default for AfterActionMachine {
@@ -260,7 +266,14 @@ impl AfterActionMachine {
             prev: Vec::new(),
             front_visible: false,
             native_modals: 0,
+            generation: 0,
+            removed_unseen: false,
         }
+    }
+
+    /// 지금 세대. 잠금 밖에서 작업 목록을 읽기 **전에** 받아 [`Self::observe_at`]에 넘긴다.
+    pub fn generation(&self) -> u64 {
+        self.generation
     }
 
     pub fn choice(&self) -> AfterAction {
@@ -310,6 +323,7 @@ impl AfterActionMachine {
         }
         if self.choice == AfterAction::Nothing && choice != AfterAction::Nothing {
             self.prev = current.to_vec();
+            self.generation += 1;
         }
         self.choice = choice;
         Ok(())
@@ -317,9 +331,11 @@ impl AfterActionMachine {
 
     /// 틱마다 지금 작업 목록을 넘긴다. 발동하면 `Prepare`, 카운트다운 중 남은 일이 다시 생기면 `Closed(AutoStopped)`.
     pub fn observe(&mut self, jobs: &[JobView]) -> Option<AfterActionEvent> {
-        let fired = should_fire(&self.prev, jobs);
+        // 지운 남은 일이 있으면 혼합 틱('하나는 완료, 하나는 지움')이라 발동하지 않는다
+        let fired = should_fire(&self.prev, jobs) && !std::mem::take(&mut self.removed_unseen);
         let remaining = jobs.iter().any(JobView::is_remaining);
         self.prev = jobs.to_vec();
+        self.generation += 1;
         match self.phase {
             Phase::Idle => {
                 let op = self.choice.op()?;
@@ -336,6 +352,24 @@ impl AfterActionMachine {
                 Some(AfterActionEvent::Closed(CloseReason::AutoStopped))
             }
             _ => None,
+        }
+    }
+
+    /// [`Self::observe`]와 같되, `generation`(목록을 읽기 전에 받은 세대)이 지금과 다르면 그 목록은 그사이 바뀐
+    /// 기준점보다 낡았으므로 버리고 `None`(다음 틱이 다시 본다, Codex 증분 리뷰 high 2).
+    pub fn observe_at(&mut self, generation: u64, jobs: &[JobView]) -> Option<AfterActionEvent> {
+        if generation != self.generation {
+            return None;
+        }
+        self.observe(jobs)
+    }
+
+    /// 사용자가 작업을 지우기 **직전**의 모습을 알린다. 남은 일이던 작업이면 다음 관찰은 발동하지 않는다(혼합 틱).
+    /// 세대도 올려, 지우기 전에 읽은 목록(지운 작업을 아직 모름)으로 하는 관찰이 이 표지를 지우지 못하게 한다.
+    pub fn note_removed(&mut self, job: &JobView) {
+        if job.is_remaining() {
+            self.removed_unseen = true;
+            self.generation += 1;
         }
     }
 
@@ -476,6 +510,7 @@ impl AfterActionMachine {
             return None;
         }
         self.prev = jobs.to_vec();
+        self.generation += 1;
         self.phase = Phase::Idle;
         Some(AfterActionEvent::Closed(CloseReason::AutoStopped))
     }

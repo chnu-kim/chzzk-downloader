@@ -1052,3 +1052,64 @@ fn nothing_remaining_right_before_execute_proceeds() {
     let mut idle = AfterActionMachine::new();
     assert_eq!(idle.confirm_execute(&[job(1, Running)]), None);
 }
+
+/// Codex 증분 리뷰 high 2(app.md 구현 중 변경 953): 틱은 작업 목록을 상태 기계 잠금 밖에서 읽는다. 그 사이에 선택을
+/// 켜며 기준점([끝난 작업])을 둔 뒤 늦게 도착한 앞선 읽기(빈 목록)가 기준점을 덮으면, 다음 틱이 이미 끝난 작업을
+/// '틱 사이에 등록되어 끝난 작업'으로 세어 발동했다. 읽기 전에 받은 세대가 낡았으면 그 관찰은 버린다.
+#[test]
+fn stale_tick_snapshot_does_not_overwrite_newer_baseline() {
+    let mut m = AfterActionMachine::new();
+    // 틱: 세대를 받고 목록(빈 목록)을 읽었다. 아직 상태 기계에 넘기지 않았다
+    let stale = m.generation();
+    // 그사이 작업 1이 등록되어 끝났고, 사용자가 선택을 켰다(기준점 = 끝난 작업 1)
+    m.set_choice(AfterAction::ShutDown, ALL, &[job(1, Completed)])
+        .unwrap();
+    // 늦게 도착한 앞선 읽기는 버린다
+    assert_eq!(m.observe_at(stale, &[]), None);
+    // 다음 틱은 작업 1을 새 작업으로 세지 않는다
+    for _ in 0..3 {
+        let g = m.generation();
+        assert_eq!(m.observe_at(g, &[job(1, Completed)]), None);
+    }
+    assert_eq!(m.view(), CountdownView::Idle);
+    // 낡지 않은 관찰은 그대로 발동한다
+    let g = m.generation();
+    assert_eq!(m.observe_at(g, &[job(1, Completed), job(2, Running)]), None);
+    let g = m.generation();
+    assert_eq!(
+        m.observe_at(g, &[job(1, Completed), job(2, Completed)]),
+        Some(AfterActionEvent::Prepare(PowerOp::ShutDown))
+    );
+}
+
+/// Codex 증분 리뷰 medium 5(app.md 구현 중 변경 953): 틱 사이에 작업 둘을 등록하고 하나는 지우고 하나는 끝나면, 두
+/// 목록에는 지운 작업이 없어 '하나는 완료, 하나는 지움' 혼합 틱인데도 발동했다. 지울 때 알려 그 틱은 발동하지 않는다.
+#[test]
+fn removed_unseen_job_blocks_fire_like_mixed_tick() {
+    let mut m = AfterActionMachine::new();
+    m.set_choice(AfterAction::ShutDown, ALL, &[]).unwrap();
+    assert_eq!(m.observe(&[]), None);
+    // 틱 사이: 작업 1·2 등록, 1을 대기 중에 지움, 2는 끝남
+    m.note_removed(&job(1, Queued));
+    assert_eq!(m.observe(&[job(2, Completed)]), None);
+    assert_eq!(m.view(), CountdownView::Idle);
+    // 다음 가장자리에서는 다시 발동한다
+    assert_eq!(m.observe(&[job(2, Completed), job(3, Running)]), None);
+    assert_eq!(
+        m.observe(&[job(2, Completed), job(3, Completed)]),
+        Some(AfterActionEvent::Prepare(PowerOp::ShutDown))
+    );
+}
+
+/// 끝난 작업을 지우는 것은 사용자 동작이지만 남은 일을 지운 것이 아니라 발동을 막지 않는다(혼합 틱 표의 '앞에 끝난 작업').
+#[test]
+fn removing_finished_job_does_not_block_fire() {
+    let mut m = AfterActionMachine::new();
+    m.set_choice(AfterAction::Sleep, ALL, &[]).unwrap();
+    assert_eq!(m.observe(&[job(1, Failed), job(2, Running)]), None);
+    m.note_removed(&job(1, Failed));
+    assert_eq!(
+        m.observe(&[job(2, Completed)]),
+        Some(AfterActionEvent::Prepare(PowerOp::Sleep))
+    );
+}

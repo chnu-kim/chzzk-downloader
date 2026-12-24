@@ -372,6 +372,17 @@ pub fn tick_with<R: Runtime>(
     jobs: &[JobView],
     now: ClockRead,
 ) -> Vec<AfterActionEvent> {
+    tick_at(app, None, jobs, now)
+}
+
+/// [`tick_with`]의 몸통. `generation`은 목록을 읽기 전에 받은 상태 기계 세대다: 그사이 선택·지우기가 기준점을 바꿨으면
+/// 이 목록은 낡아 관찰하지 않는다(Codex 증분 리뷰 high 2, app.md 구현 중 변경 953). `None`이면 지금 세대(시험·직접 호출).
+fn tick_at<R: Runtime>(
+    app: &AppHandle<R>,
+    generation: Option<u64>,
+    jobs: &[JobView],
+    now: ClockRead,
+) -> Vec<AfterActionEvent> {
     let Some(st) = app.try_state::<AfterActionState>() else {
         return Vec::new();
     };
@@ -381,7 +392,8 @@ pub fn tick_with<R: Runtime>(
         return on_signed_out(app).into_iter().collect();
     }
     let (evs, busy) = st.with_machine(|m| {
-        let evs: Vec<AfterActionEvent> = [m.observe(jobs), m.tick(now)]
+        let generation = generation.unwrap_or_else(|| m.generation());
+        let evs: Vec<AfterActionEvent> = [m.observe_at(generation, jobs), m.tick(now)]
             .into_iter()
             .flatten()
             .collect();
@@ -399,10 +411,29 @@ pub fn tick_with<R: Runtime>(
 
 /// 매니저 목록으로 한 틱.
 pub fn tick_once<R: Runtime>(app: &AppHandle<R>) -> Vec<AfterActionEvent> {
+    // 세대를 목록보다 먼저 읽는다: 읽은 뒤 기준점이 바뀌면 이 목록은 버려진다(953)
+    let Some(generation) = app
+        .try_state::<AfterActionState>()
+        .map(|st| st.with_machine(|m| m.generation()))
+    else {
+        return Vec::new();
+    };
     match job_views(app) {
-        Some(jobs) => tick_with(app, &jobs, ClockRead::now()),
+        Some(jobs) => tick_at(app, Some(generation), &jobs, ClockRead::now()),
         None => Vec::new(),
     }
+}
+
+/// 사용자가 작업 하나를 지우기 직전에 부른다: 남은 일이던 작업이면 다음 틱은 발동하지 않는다(혼합 틱 '하나는 완료,
+/// 하나는 지움'. 등록과 지우기가 틱 사이에 모두 지나가 두 목록 어디에도 없는 경우, Codex 증분 리뷰 medium 5, 953).
+pub fn note_removing<R: Runtime>(app: &AppHandle<R>, id: chzzk_shell::JobId) {
+    let Some(st) = app.try_state::<AfterActionState>() else {
+        return;
+    };
+    let Some(view) = job_views(app).and_then(|v| v.into_iter().find(|j| j.id == id)) else {
+        return;
+    };
+    st.with_machine(|m| m.note_removed(&view));
 }
 
 /// 1초마다 `tick_once`를 돌리는 태스크. `App`·[`AfterActionState`]가 관리된 뒤에 띄운다.

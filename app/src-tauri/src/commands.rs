@@ -153,9 +153,10 @@ pub async fn pick_folder<R: Runtime>(
             .state::<App>()
             .settings
             .folder_dialog_start(initial.as_deref());
-        let _blocked = OwnerBlock::new(&window, DISABLE_OWNER_WHILE_OPEN);
-        // 창이 떠 있는 동안 '다 마치면' 카운트다운을 멈춘다([켜 두기]를 누를 수 없다, Codex 리뷰 high 1)
+        // 창이 떠 있는 동안 '다 마치면' 카운트다운을 멈춘다([켜 두기]를 누를 수 없다, Codex 리뷰 high 1). 앱 창을 끄기
+        // 전에 쥐어 창을 다시 켠 뒤에 놓는다(지역 변수는 거꾸로 놓인다, Codex 증분 리뷰 medium 3, 954)
         let _modal = crate::after_action::NativeModalGuard::new(app.clone());
+        let _blocked = OwnerBlock::new(&window, DISABLE_OWNER_WHILE_OPEN);
         let mut d = app.dialog().file().set_parent(&window);
         if let Some(dir) = start {
             d = d.set_directory(dir);
@@ -345,7 +346,13 @@ pub async fn pause_chat(state: State<'_, App>, id: JobId) -> Res<()> {
 }
 
 #[tauri::command]
-pub async fn remove_job(state: State<'_, App>, id: JobId) -> Res<()> {
+pub async fn remove_job<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, App>,
+    id: JobId,
+) -> Res<()> {
+    // 지우기 전에 알린다: 지운 뒤에 알리면 그 사이 틱이 지운 목록으로 발동할 수 있다(Codex 증분 리뷰 medium 5, 953)
+    crate::after_action::note_removing(&app, id);
     state.manager.remove(id).await
 }
 
@@ -675,12 +682,25 @@ pub async fn set_after_action<R: Runtime>(
     })
     .await
     .map_err(|e| internal("끝난 뒤 동작 확인", e))?;
-    let jobs = job_views(&app).unwrap_or_default();
-    st.with_machine(|m| m.set_choice(choice.into(), caps, &jobs))
-        .map_err(|e| match e {
-            SetChoiceError::Unavailable(_) => AppError::invalid_input("이 항목은 고를 수 없음"),
-            SetChoiceError::Busy => AppError::invalid_input("카운트다운 중"),
-        })?;
+    // 기준점은 세대를 받은 뒤 읽은 목록으로 둔다. 그사이 틱이 기준점을 바꿨으면 그 목록은 낡아 다시 읽는다(틱이 1초마다라
+    // 몇 번 안에 끝난다, Codex 증분 리뷰 high 2, app.md 구현 중 변경 953)
+    let mut tries = 0;
+    let set = loop {
+        let generation = st.with_machine(|m| m.generation());
+        let jobs = job_views(&app).unwrap_or_default();
+        tries += 1;
+        let r = st.with_machine(|m| {
+            (m.generation() == generation || tries >= 5)
+                .then(|| m.set_choice(choice.into(), caps, &jobs))
+        });
+        if let Some(r) = r {
+            break r;
+        }
+    };
+    set.map_err(|e| match e {
+        SetChoiceError::Unavailable(_) => AppError::invalid_input("이 항목은 고를 수 없음"),
+        SetChoiceError::Busy => AppError::invalid_input("카운트다운 중"),
+    })?;
     Ok(st.publish(&app, |_| {}))
 }
 
@@ -807,6 +827,21 @@ mod tests {
     }
 
     #[test]
+    fn remove_job_tells_after_action_before_removing() {
+        // 지우기 직전에 끝난 뒤 동작에 알린다: 틱 사이에 등록되어 지워진 작업은 두 목록 어디에도 없어 혼합 틱을
+        // 놓친다(Codex 증분 리뷰 medium 5, app.md 구현 중 변경 953). 판정은 셸 시험이 보고, 여기는 부르는 순서만 지킨다
+        let src = include_str!("commands.rs");
+        let start = src.find("pub async fn remove_job<").expect("remove_job");
+        let body = &src[start..];
+        let body = &body[..body.find("\n}").expect("함수 끝")];
+        let note = body
+            .find("after_action::note_removing(&app, id)")
+            .expect("지우기를 알리지 않는다");
+        let remove = body.find("manager.remove(id)").expect("지우기");
+        assert!(note < remove, "지우기 전에 알려야 한다");
+    }
+
+    #[test]
     fn pick_folder_parents_and_blocks_the_calling_window() {
         // 실제 폴더 창은 시험에서 열 수 없어(모달, 메인 스레드) 본문에 두 줄이 남아 있는지 소스로 지킨다.
         // 행동(앱 창이 막히는지)은 실기 점검 VM-4·R-4가 본다(app.md 구현 중 변경 702).
@@ -844,6 +879,12 @@ mod tests {
         assert!(
             blocking < modal && modal < open,
             "창을 열기 전에 카운트다운을 멈춰야 한다"
+        );
+        // 표지를 창 끄기보다 먼저 쥔다: 지역 변수는 거꾸로 놓이므로 창을 다시 켠 뒤에 카운트다운이 다시 돈다. 반대면
+        // 창을 끈 직후·다시 켜기 직전에 입력이 막힌 채 셈이 돈다(Codex 증분 리뷰 medium 3, app.md 구현 중 변경 954)
+        assert!(
+            modal < block,
+            "NativeModalGuard를 OwnerBlock보다 먼저 만들어야 한다"
         );
     }
 }

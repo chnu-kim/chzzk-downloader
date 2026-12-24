@@ -219,7 +219,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <article
   bind:this={el}
-  class="item"
+  class="item job-item"
   class:new={highlighted}
   class:failed={job.status === 'failed'}
   data-job-id={job.id}
@@ -363,9 +363,6 @@
     background: var(--accent-soft);
   }
 
-  .item > :not(.job-tile) {
-    grid-column: 2;
-  }
   .job-tile {
     grid-column: 1;
     grid-row: 1 / span 2;

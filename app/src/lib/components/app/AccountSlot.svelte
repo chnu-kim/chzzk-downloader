@@ -30,7 +30,7 @@
     label={t('account.menu')}
     trigger="text"
     text={status.channelName ?? t('account.menu')}
-    triggerAttrs={{ 'data-account-button': true }}
+    triggerAttrs={{ 'data-account-button': true, 'data-view-trigger': true }}
     {items}
   />
 </span>

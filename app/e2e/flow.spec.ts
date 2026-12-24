@@ -287,6 +287,34 @@ for (const [w, h] of [
       expect(after).toEqual({ below: true, above: true });
     });
 
+// 검증 v5 decision-1(DC-73 '닫으면 연 요소로'): 카드 안 컨트롤(파일 이름 칸)에서 Mod+Enter로 D7을 열고 Esc로 닫으면 포커스는 그 칸으로
+// 돌아온다. [다운로드]로 보내는 것은 연 요소가 그 단추 자신이거나 카드 제목·사라진 요소일 때뿐이다(위 vm-2 행)
+test('D7을 파일 이름 칸에서 Mod+Enter로 열고 Esc로 닫으면 포커스는 파일 이름 칸', async ({ app }) => {
+  const r = resolved();
+  const { page } = app;
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await app.open({
+    resolve: { [r.url]: r },
+    outputs: { [r.suggestedFileName]: { exists: true, freeFileName: `${r.suggestedFileName} (1)` } },
+  });
+  await page.getByLabel(t('url.label')).fill(r.url);
+  await page.getByRole('button', { name: t('common.load') }).click();
+  const card = page.getByRole('region', { name: r.meta.title });
+  await expect(card.getByText(t('conflict.exists'))).toBeVisible();
+  await card.locator('label.choice').filter({ hasText: t('conflict.overwrite') }).click();
+  const name = card.getByLabel(t('filename.label'));
+  await name.focus();
+  await page.keyboard.press('Control+Enter');
+  const dialog = page.getByRole('alertdialog', { name: t('dialog.overwrite.title') });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  expect(await app.args('enqueue')).toEqual([]);
+  // 퇴장 전환·포커스 복귀가 다 끝난 뒤
+  await page.waitForTimeout(1200);
+  await expect(name).toBeFocused();
+});
+
 test('설정에 있는 동안 끝난 작업은 완료 토스트로 알린다', async ({ app }) => {
   const r = resolved();
   const { page } = app;

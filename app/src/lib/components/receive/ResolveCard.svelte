@@ -502,14 +502,25 @@
    * [예약], focusDownload와 같은 대상)다(app.md 구현 중 변경 908·911). 같은 영상을 다시 불러오면 이 안내는 카드를 연 뒤 이름 검사 결과로 생겨
    * 고정 바닥 줄 밑에 반쯤 걸린 채 남는다(쓰는 도중 화면을 끌어가지 않는 규칙대로 그때는 맞추지 않는다).
    * 대화상자가 층을 내린 뒤(퇴장 전환 → 연 요소로 포커스 복귀) 한다: 그 전에 맞추면 복귀의 포커스 스크롤이 덮었다. 연 요소는 [다운로드]라는
-   * 보장이 없다(UIA Invoke·스크립트 누름은 포커스를 옮기지 않아 카드 제목이 연 요소였다, VM 실기 vm-2 재발). 둘이 한 화면에 안 들어가면 포커스가 이긴다
+   * 보장이 없다(UIA Invoke·스크립트 누름은 포커스를 옮기지 않아 카드 제목이 연 요소였다, VM 실기 vm-2 재발). 둘이 한 화면에 안 들어가면 포커스가 이긴다.
+   * 연 요소가 카드 안의 탭으로 닿는 컨트롤(Mod+Enter를 누른 파일 이름 칸 등)이면 층이 돌려준 포커스를 그대로 둔다(DC-73 '닫으면 연 요소로',
+   * 검증 v5 decision-1, 구현 중 변경 957). [다운로드]로 보내는 것은 연 요소가 그 단추 자신이거나 카드 제목(tabindex -1)·body·사라진 요소일 때다
    */
   function afterOverwrite() {
     if (!keptOverwrite) return;
     keptOverwrite = false;
     const el = submitAt != null && scheduleOpen ? scheduleConfirmEl : downloadEl;
     if (!el?.isConnected) return;
-    el.focus({ preventScroll: true });
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const keep =
+      active != null &&
+      active !== el &&
+      active.isConnected &&
+      active.tabIndex >= 0 &&
+      !active.matches(':disabled') &&
+      !!el.closest('.video-card')?.contains(active);
+    const focused = keep ? active : el;
+    if (!keep) el.focus({ preventScroll: true });
     const target = warningsEl;
     if (target?.isConnected) {
       revealInBand(target);
@@ -517,7 +528,7 @@
       const main = target.closest<HTMLElement>('.main');
       if (main) settleCut(main, target);
     }
-    if (outOfViewWithRing(el)) el.scrollIntoView?.({ block: 'nearest' }); // jsdom에는 없다
+    if (outOfViewWithRing(focused)) focused.scrollIntoView?.({ block: 'nearest' }); // jsdom에는 없다
   }
 
   /** 지금 카드 폴더로 이어 간다: D7은 같은 폴더이고 덮어쓰기일 때만(DC-F5.1) */

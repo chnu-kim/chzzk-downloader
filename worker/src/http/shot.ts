@@ -10,7 +10,6 @@
 import { html, type SafeHtml } from "../core/html";
 import { type AssetName, assetPath, type FigureShotName, type ShotFile, type ShotName } from "./assets";
 import { COPY } from "./copy";
-import { icon } from "./icon";
 
 export type { FigureShotName, ShotName };
 
@@ -23,6 +22,7 @@ export const SHOT_SIZE: Readonly<Record<ShotName, { readonly w: number; readonly
   "shot-account": { w: 352, h: 92 },
   "shot-range-card": { w: 680, h: 222 },
   "shot-jobs-active": { w: 680, h: 228 },
+  "shot-editors": { w: 680, h: 146 },
 };
 
 const DARK = "(prefers-color-scheme: dark)";
@@ -67,9 +67,6 @@ export function shotPicture(name: FigureShotName, opts: ShotOptions): SafeHtml {
  */
 export type ShotFrame = "stage" | "soft";
 
-/** 장식 창 단추 줄(최소화·최대화·닫기 모양, CSS가 그린다). 읽지 않는다 */
-const WIN_BAR = html`<div class="win-bar" aria-hidden="true"><span class="win-min"></span><span class="win-max"></span><span class="win-close">${icon("x")}</span></div>`;
-
 export function shotFigure(name: FigureShotName, o: { readonly alt: string; readonly caption: SafeHtml | string; readonly frame?: ShotFrame }): SafeHtml {
   const stage = o.frame === "stage";
   const id = `cap-${name}`;
@@ -77,7 +74,7 @@ export function shotFigure(name: FigureShotName, o: { readonly alt: string; read
   // 문서 그림은 가로 스크롤 틀(키보드로 밀 수 있게 tabindex, 이름은 캡션). 바탕판 그림은 일부러 잘라 보이는 장식 구도라 스크롤하지 않는다(내용은 대체 글)
   const scroll = html`<div class="shot-scroll" tabindex="0" role="region" aria-labelledby="${id}">${pic}</div>`;
   const clip = html`<div class="shot-clip">${pic}</div>`;
-  const body = o.frame === undefined ? scroll : stage ? html`<div class="stage"><div class="win">${WIN_BAR}${clip}</div></div>` : html`<div class="soft">${clip}</div>`;
+  const body = o.frame === undefined ? scroll : stage ? html`<div class="stage"><div class="win">${clip}</div></div>` : clip;
   const hint = o.frame === undefined ? html`<span class="shot-hint">${COPY.shotHint}</span>` : "";
   // 반 폭 그림(704 미만 문서 그림)은 옆으로 밀기 안내 기준이 다르다(site.css .shot-half)
   const half = o.frame === undefined && SHOT_SIZE[name].w < 704 ? " shot-half" : "";

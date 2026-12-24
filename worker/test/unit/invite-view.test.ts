@@ -158,7 +158,7 @@ describe("renderDelegationDone", () => {
     // 다른 계정 안내는 실제로 되는 절차여야 한다: 수락한 초대는 소비되므로 같은 주소를 다시 열라고 하지 않고,
     // 이 사이트의 웹 세션과 네이버 로그인을 둘 다 끝낸 뒤 새 초대 주소를 받으라고 한다
     expect(COPY.inviteDone.otherAccount).not.toContain("주소를 다시 열어");
-    expect(COPY.inviteDone.otherAccount).toContain("‘내 기기’와 네이버에서 로그아웃");
+    expect(COPY.inviteDone.otherAccount).toContain("‘내 계정’과 네이버에서 로그아웃");
     expect(COPY.inviteDone.otherAccount).toContain("새 초대 주소");
     expect(primary(t)).toBe(0);
     expect(count(m, /<form /g)).toBe(1);
@@ -170,7 +170,7 @@ describe("renderDelegationDone", () => {
     expect(m).toContain(`<div class="status-aside"><p>${COPY.inviteDone.otherAccount}</p><div class="actions"><form method="post" action="/me/delegations/leave">`);
     expect(m).toContain(`<button type="submit" class="btn">${COPY.leaveDelegation}</button>`);
     expect(m.indexOf("status-aside")).toBeGreaterThan(m.indexOf(`href="/docs/editors"`));
-    expect(m).toContain(`<li><a href="/me">${COPY.devicesTitle}</a></li><li><a href="/docs/editors">${COPY.editorsDoc}</a></li>`);
+    expect(m).toContain(`<li><a href="/me">${COPY.accountTitle}</a></li><li><a href="/docs/editors">${COPY.editorsDoc}</a></li>`);
   });
 
   it("휴대폰·카카오톡 진입에서만 컴퓨터 설치 안내가 있다", async () => {

@@ -26,7 +26,7 @@ import { inviteGonePage } from "./http/invite-view";
 import { robots, sitemap } from "./http/sitemap";
 import { download, landing, meErase, meErasePage, mePage, meRevoke, webLogout } from "./http/landing";
 import { notice } from "./http/notice";
-import { doc, docsHome, docsSlash, help, licenses, privacy, terms } from "./http/reading";
+import { doc, docsFaq, docsHome, docsSlash, help, licenses, privacy, terms } from "./http/reading";
 import { errorJson, json, withCommonHeaders } from "./http/respond";
 import { logout, me, refresh } from "./http/session";
 import { update } from "./http/update";
@@ -114,6 +114,7 @@ export const ROUTES: readonly Route[] = [
   // 사용자 문서(ADR-0039). /docs/는 301 /docs, 모르는 slug는 HTML 404
   { method: "GET", pattern: "/docs", auth: "none", handler: docsHome },
   { method: "GET", pattern: "/docs/", auth: "none", handler: docsSlash },
+  { method: "GET", pattern: "/docs/faq", auth: "none", handler: docsFaq },
   { method: "GET", pattern: "/docs/:slug", auth: "none", handler: doc },
   // 검색 엔진용(ADR-0042 갱신): 색인 지도와 그 주소를 알리는 robots.txt
   { method: "GET", pattern: "/sitemap.xml", auth: "none", handler: sitemap },
@@ -226,6 +227,7 @@ export const HEAD_AS_GET: ReadonlySet<string> = new Set([
   "/terms",
   "/docs",
   "/docs/",
+  "/docs/faq",
   "/docs/:slug",
   "/invite/:token",
   "/me/delegations/done/:owner",

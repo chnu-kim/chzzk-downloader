@@ -138,7 +138,7 @@ export async function mePage(req: Request, ctx: Ctx): Promise<Response> {
   const allowed = typeof v.allowed === "boolean" ? v.allowed : null;
   // 옛 DO(확인 값 필드 없음)의 응답은 null로 받는다
   const eraseCode = typeof v.eraseCode === "object" && v.eraseCode !== null && typeof v.eraseCode.code === "string" ? v.eraseCode : null;
-  const member = { csrf: r.s.csrf, currentSessionId: r.s.sessionId, expiresAt: r.s.expiresAt, devices: v.sessions, delegated: v.delegated, editors: v.editors, allowed, eraseCode };
+  const member = { now: ctx.now, csrf: r.s.csrf, currentSessionId: r.s.sessionId, expiresAt: r.s.expiresAt, devices: v.sessions, delegated: v.delegated, editors: v.editors, allowed, eraseCode };
   return renderMe(ctx.config, { ...base, nav: memberNav(r.s), member });
 }
 

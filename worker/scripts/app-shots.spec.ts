@@ -134,6 +134,23 @@ const RANGE: Screen = {
 const SETTINGS: Screen = bySlug('settings-windows');
 /** 처음 쓰기 문서의 로그인 화면(로그인하지 않은 앱의 첫 화면) */
 const LOGIN: Screen = { ...bySlug('login-idle'), slug: 'web-login' };
+/** 랜딩 ‘편집자와 함께’: 설정의 편집자 묶음 */
+const EDITORS: Screen = {
+  ...bySlug('settings-editors'),
+  slug: 'web-editors',
+  scenario: (env, now) => {
+    const base = bySlug('settings-editors').scenario(env, now);
+    const e = base.editors;
+    // 초대 주소를 만들기 전, 편집자 둘이 모두 등록된 상태
+    return e === undefined ? base : { ...base, editors: { ...e, editors: e.editors.map((x) => ({ ...x, status: 'active' as const })) } };
+  },
+  drive: async (app) => {
+    await app.page.getByRole('button', { name: '설정', exact: true }).click();
+    // 편집자 묶음의 첫 행이 창 위쪽(고정 머리줄 아래)에 오게 한다
+    await app.page.getByRole('button', { name: '초대 주소 만들기' }).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  },
+  ready: (p) => p.getByRole('button', { name: '초대 주소 만들기' }),
+};
 /** 계정과 기기 문서: 다운로드 목록 화면에서 머리줄의 계정 메뉴(예시 채널 ▾)를 펼친 모습. 로그인 상태는 설정 장면과 같다 */
 const ACCOUNT: Screen = {
   ...HERO_WIDE,
@@ -154,6 +171,7 @@ export const SHOTS: Shot[] = [
   // 랜딩 기능 줄(부분 잘라 보기, 2026-12-17): 구간 카드의 제목·구간·화질 부분과 다운로드 목록의 받는 중 카드 둘. 카드 왼쪽 여백 12 안쪽 680 폭
   { name: 'shot-range-card', scene: RANGE, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X + 12, y: CROP_RANGE_Y, width: CROP_W, height: CROP_RANGE_H }, inside: [], texts: [TITLES.a, '1080p'] },
   { name: 'shot-jobs-active', scene: HERO_WIDE, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X + 12, y: CROP_JOBS_Y, width: CROP_W, height: CROP_JOBS_H }, inside: [], texts: [TITLES.a, TITLES.b] },
+  { name: 'shot-editors', scene: EDITORS, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X + 12, y: 448, width: CROP_W, height: 146 }, inside: [], texts: ["편집자 하나", "편집자 둘"] },
   // /docs/settings: 설정 목록 위쪽
   { name: 'shot-settings', scene: SETTINGS, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X, y: 0, width: APP_W, height: CLIP_SETTINGS_H }, inside: [{ selector: 'h1', count: 1 }, { selector: 'section.surface', count: 1 }] },
   // /docs/start: 로그인 화면

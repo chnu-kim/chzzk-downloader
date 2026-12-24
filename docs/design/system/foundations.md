@@ -519,6 +519,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 | `--radius-badge` | 4px | 글자 배지, kbd | Win11 페이지 안 컨트롤 4 |
 | `--radius-control` | 6px | 버튼·입력칸·팝업·행 하이라이트·안내 상자·코드 블록 | 그룹 10 − 안쪽 패딩 4 = 6(동심. WWDC25 356 "동심 반지름 = 부모 − 패딩", 유도식임을 명시) |
 | `--radius-group` | 10px | 그룹 상자·카드·`<details>` | Geist·Primer 6/12 사이 [취향 범위] |
+| `--radius-panel` | 28px | 홈페이지 첫 화면의 큰 판과 기능 카드(웹 전용) | ADR-0801 |
 | `--radius-overlay` | 12px | 대화상자·메뉴·토스트 | 오버레이가 면보다 둥글다(Win11 8/4, Geist menu·modal 12, confirmed) |
 | `--radius-pill` | 999px | 스위치·진행 막대만 | HIG: 캡슐은 밀집 데스크톱에서 눈에 띄는 동작에만(`E-APPLE-20`) → 버튼에는 쓰지 않는다 |
 
@@ -792,6 +793,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
   --leading-read: 20px;
   --text-section: 32px; --leading-section: 40px; --text-sub: 20px; --leading-sub: 28px;
   --text-lead: 20px; --leading-lead: 32px; --text-small: 14px; --leading-small: 22px;
+  --text-jumbo: 72px; --leading-jumbo: 80px;
   --weight-regular: 400; --weight-strong: 600;
 
   /* 간격 */
@@ -803,6 +805,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 
   /* 반경 */
   --radius-badge: 4px; --radius-control: 6px; --radius-group: 10px; --radius-overlay: 12px; --radius-pill: 999px;
+  --radius-panel: 28px;
 
   /* 크기 */
   --control-h-sm: 24px; --control-h: 28px; --control-h-lg: 36px; --control-h-xl: 48px; --row-h: 36px; --toolbar-h: 44px; --site-header-h: 56px; --hit-min: 24px;
@@ -862,6 +865,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 @media (max-width: 599px) {
   [data-scale="reading"] {
     --leading-body: 26px; --text-display: 20px; --leading-display: 28px; --text-hero: 32px; --leading-hero: 40px;
+    --text-jumbo: 40px; --leading-jumbo: 48px;
     --text-section: 24px; --leading-section: 32px; --text-sub: 17px; --leading-sub: 24px;
     --text-lead: 17px; --leading-lead: 28px; --section-gap: var(--space-64);
   }

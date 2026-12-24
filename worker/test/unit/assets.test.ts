@@ -64,8 +64,8 @@ describe("SITE_CSS", () => {
         const body = b.slice(0, b.indexOf("\n}\n")).replace(/\/\*[\s\S]*?\*\//g, "");
         const selectors = [...body.matchAll(/^ {2}([^\s{}][^{}]*)\{/gm)].flatMap((m) => (m[1] ?? "").split(",").map((x) => x.trim()));
         expect(selectors.length).toBeGreaterThan(0);
-        // 셸 안쪽만 바꾼다: 문서 셸(.doc-shell), 띠 셸의 기능 그림(.page-band, 1200, 6회차), 목차 있는 UI 셸(.page-ui:has(> .toc), 1200). 5회차
-        for (const sel of selectors) expect([q, sel, /^(\.doc-shell|\.page-band |\.page-ui:has\(> \.toc\))/.test(sel)]).toEqual([q, sel, true]);
+        // 셸 안쪽만 바꾼다: 문서 셸(.doc-shell), 띠 셸의 기능 그림(.page-band, 1200, 6회차), 목차 있는 UI 셸(.page-ui:has(> .toc), 1200). 5회차. 랜딩의 넓은 카드(.tile-wide, 2026-12-25)
+        for (const sel of selectors) expect([q, sel, /^(\.doc-shell|\.page-band |\.page-ui:has\(> \.toc\)|\.tile-wide\b)/.test(sel)]).toEqual([q, sel, true]);
         for (const sel of selectors) expect([q, sel, /site-(header|footer)/.test(sel)]).toEqual([q, sel, false]);
       }
     }
@@ -166,11 +166,11 @@ describe("바이너리 에셋 모양", () => {
     expect(webpSize(await bytesOf(name))).toEqual([w * 2.5, h * 2.5]);
   });
 
-  it("앱 화면 그림: 14파일 이하, 합계 800 KiB 이하(ADR-0040 갱신, 2026-12-17: 넓은 판을 빼고 랜딩 잘라 보기 둘을 더해 그림 일곱), 그림마다 라이트·다크가 다른 바이트", async () => {
-    expect(SHOT_FILES.length).toBeLessThanOrEqual(14);
+  it("앱 화면 그림: 16파일 이하, 합계 1000 KiB 이하(ADR-0040 갱신, 2026-12-25: 편집자 목록을 더해 그림 여덟), 그림마다 라이트·다크가 다른 바이트", async () => {
+    expect(SHOT_FILES.length).toBeLessThanOrEqual(16);
     let total = 0;
     for (const name of SHOT_FILES) total += (await bytesOf(name)).length;
-    expect(total).toBeLessThanOrEqual(800 * 1024);
+    expect(total).toBeLessThanOrEqual(1000 * 1024);
     for (const n of SHOT_NAMES) expect(ASSETS[`${n}-light.webp`].hash).not.toBe(ASSETS[`${n}-dark.webp`].hash);
   });
 

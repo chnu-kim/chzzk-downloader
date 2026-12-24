@@ -47,9 +47,9 @@ const BANNED_SUFFIXES = ['tip', 'why', 'danger', 'word', 'NoBytes', 'lead'];
 /** 앱과 Worker의 값이 바이트까지 같아야 하는 상수(governance DC6, content.md §2 두 deck 공통 상수) */
 const SHARED_CONSTANTS = [['skipLink'], ['copyright'], ['app.title', 'siteName']];
 /** 같은 키가 두 deck에 있고 사실 낱말(FACT_WORDS)이 같아야 하는 고지 상수(문체는 deck마다 다르다, ADR-0034) */
+// notice.short는 앱에만 있다: 웹은 모든 화면의 바닥글에 notice.unofficial 전문이 있다(ADR-0801)
 const FACT_CONSTANTS = [
   ['NOTICE_UNOFFICIAL', 'notice.unofficial'],
-  ['NOTICE_SHORT', 'notice.short'],
 ];
 
 // ---------------------------------------------------------------------------

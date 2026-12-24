@@ -298,7 +298,7 @@ test('저장소의 help·site 원천이 모두 부분집합 안이고 링크가 
   const site = readSite(ROOT);
   // 앱 테스트가 글자 그대로 대조하는 제목(app errors.test)
   assert.equal(site.help.find((h) => h.id === 'editors')?.title, '다른 채널의 영상 받기');
-  assert.ok(site.paths.has('/terms') && site.paths.has('/privacy') && site.paths.has('/docs/faq'));
+  assert.ok(site.paths.has('/terms') && site.paths.has('/privacy') && site.paths.has('/docs/start'));
 });
 
 // ── 문서·정책 원천 ──
@@ -357,7 +357,7 @@ test('WebP 머리: VP8X·VP8·VP8L 세 모양의 크기를 읽고 그 밖은 nul
   assert.equal(webpSize(bad), null, 'VP8 시작 코드가 아니다');
 });
 
-test('그림 에셋: WebP이고 픽셀 = CSS × 2.5, 합계 800 KiB 이하(5회차)', () => {
+test('그림 에셋: WebP이고 픽셀 = CSS × 2.5, 합계 1000 KiB 이하(ADR-0801)', () => {
   assert.equal(SHOT_SCALE, 2.5);
   // CSS 크기는 모두 짝수라 파일 픽셀이 정수다
   for (const [n, [w, h]] of Object.entries(SHOTS)) assert.ok(w % 2 === 0 && h % 2 === 0, n);
@@ -368,15 +368,15 @@ test('그림 에셋: WebP이고 픽셀 = CSS × 2.5, 합계 800 KiB 이하(5회�
   // 합계 예산: 파일이 고르게 크면 넘는다(하나가 커도 합계로 잡는다)
   const n = Object.keys(SHOTS).length * 2;
   const big = webp(1760, 1695, 'VP8X', SHOT_BUDGET);
-  assert.deepEqual(assetSizeErrors(bytes({ 'shot-jobs-light.webp': big })), [`그림 합계 ${big.length + (n - 1) * 30}바이트 > 예산 ${SHOT_BUDGET}바이트(800 KiB, ADR-0040)`]);
+  assert.deepEqual(assetSizeErrors(bytes({ 'shot-jobs-light.webp': big })), [`그림 합계 ${big.length + (n - 1) * 30}바이트 > 예산 ${SHOT_BUDGET}바이트(1000 KiB, ADR-0040)`]);
   const justUnder = webp(1760, 1695, 'VP8X', SHOT_BUDGET - n * 30);
   assert.deepEqual(assetSizeErrors(bytes({ 'shot-jobs-light.webp': justUnder })), [], '합계가 예산과 같으면 통과');
-  assert.ok(n <= SHOT_MAX_FILES && SHOT_MAX_FILES === 14, 'ADR-0040: 그림 파일 14개 이하(2026-12-17)');
+  assert.ok(n <= SHOT_MAX_FILES && SHOT_MAX_FILES === 16, 'ADR-0801: 그림 파일 16개 이하');
   // 휴대폰 판(창 왼쪽을 잘라 낸 판)은 없다: 휴대폰도 같은 그림을 원래 크기로 가로 스크롤해 본다(6회차 phone-figure-crop-*)
   assert.ok(Object.keys(SHOTS).every((k) => !k.endsWith('-narrow')), '휴대폰 판 없음');
   // 문서 그림은 앱 최소 창(720)에서 찍은 704 폭 이하다(1024 문서 본문 열 712 안에서 1배, 6회차 desktop-figure-text-too-small).
   // 계정 메뉴는 머리줄 오른쪽 절반만(352), 랜딩 기능 줄은 카드 안쪽 680 잘라 보기다(2026-12-17). 히어로 넓은 판(960)은 없앴다
-  const want = { 'shot-account': 352, 'shot-range-card': 680, 'shot-jobs-active': 680 };
+  const want = { 'shot-account': 352, 'shot-range-card': 680, 'shot-jobs-active': 680, 'shot-editors': 680 };
   for (const [k, [w]] of Object.entries(SHOTS)) assert.equal(w, want[k] ?? 704, k);
   assert.equal('shot-jobs-wide' in SHOTS, false);
 });

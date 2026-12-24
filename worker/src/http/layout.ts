@@ -120,18 +120,18 @@ function flashNotice(kind: FlashKind): SafeHtml {
   }
 }
 
-/** 위치 줄 첫 칸이 ‘문서’인 문서 셸 페이지 가운데 /docs 밖의 주소(정책·라이선스). /help는 머리글 자기 항목이 있어 위치 줄을 두지 않는다 */
+/** 위치 줄 첫 칸이 ‘문서’인 문서 셸 페이지 가운데 /docs 밖의 주소(정책·라이선스) */
 export const DOCS_SECTION_PAGES: readonly string[] = ["/privacy", "/terms", "/licenses"];
 
 /**
  * 경로가 속한 머리글 구역(ADR-0041, 사이트 개편 5회차에 한 표로 모았다). 규칙은 경로 접두 하나다:
  * - 문서: /docs/…(장·문서 404)와 정책·라이선스(위치 줄 첫 칸 ‘문서’와 같은 규칙, 3회차)
- * - 내 기기: /me/…(지우기 확인·편집자 등록 완료), /admin…(관리자는 ‘내 기기’에서 관리 화면으로 들어간다, ADR-0043), /invite(로그인한 편집자 되기 확인)
- * - 도움말(/help)은 머리글의 자기 항목이라 구역 표시가 아니라 aria-current="page"다. 구역이 없으면 null
+ * - 내 계정: /me/…(지우기 확인·편집자 등록 완료), /admin…(관리자는 ‘내 계정’에서 관리 화면으로 들어간다, ADR-0043), /invite(로그인한 편집자 되기 확인)
+ * - 문제 해결(/help)은 문서 구역이다. 구역이 없으면 null
  */
 export function sectionOf(path: string | undefined): string | null {
   if (path === undefined) return null;
-  if (path.startsWith("/docs/") || DOCS_SECTION_PAGES.includes(path)) return "/docs";
+  if (path === "/help" || path.startsWith("/docs/") || DOCS_SECTION_PAGES.includes(path)) return "/docs";
   if (path.startsWith("/me/") || path === "/admin" || path.startsWith("/admin/") || path === "/invite") return "/me";
   return null;
 }
@@ -144,7 +144,7 @@ function navLink(href: string, label: string, path: string | undefined): SafeHtm
 
 function navLinks(nav: Nav, path: string | undefined): SafeHtml | "" {
   if (nav.kind === "auth") return "";
-  const links = html`${navLink("/download", COPY.downloadsTitle, path)}${navLink("/docs", COPY.docsTitle, path)}${navLink("/help", COPY.helpTitle, path)}${navLink("/me", COPY.devicesTitle, path)}`;
+  const links = html`${navLink("/download", COPY.downloadsTitle, path)}${navLink("/docs", COPY.docsTitle, path)}${navLink("/me", COPY.accountTitle, path)}`;
   return html`<nav class="site-nav" aria-label="${COPY.siteNav}">${links}</nav>`;
 }
 
@@ -161,7 +161,7 @@ function siteUser(nav: Nav): SafeHtml | "" {
  * 바닥글(ADR-0041). 사이트 전체에 마크업 하나(셸·세션·경로와 무관, 테스트가 바이트로 대조한다).
  * 첫 칸 운영 정보(이름·운영 줄) + 묶음 셋(제품·도움·정책, h2) + 비공식 고지. ‘©’ 줄과 저장소 주소는 없다. mailto는 하나다
  */
-export const FOOTER: SafeHtml = html`<footer class="site-footer"><div class="frame"><nav class="footer-grid" aria-label="${COPY.footerNav}"><div><p class="footer-name">${COPY.siteName}</p><p>${COPY.operatorLine}</p></div><div><h2 class="footer-heading">${COPY.footerProductTitle}</h2><ul><li><a href="/download">${COPY.downloadsTitle}</a></li><li><a href="/docs">${COPY.docsTitle}</a></li><li><a href="/docs/faq">${COPY.faqTitle}</a></li></ul></div><div><h2 class="footer-heading">${COPY.footerHelpTitle}</h2><ul><li><a href="/help">${COPY.helpTitle}</a></li><li><a href="mailto:${COPY.contactEmail}">${COPY.contactMail} ${COPY.contactEmail}</a></li></ul></div><div><h2 class="footer-heading">${COPY.footerPolicyTitle}</h2><ul><li><a href="/terms">${COPY.termsTitle}</a></li><li><a class="footer-strong" href="/privacy">${COPY.privacyTitle}</a></li><li><a href="/licenses">${COPY.licensesTitle}</a></li></ul></div></nav><p class="footer-notice">${COPY.notice.unofficial}</p></div></footer>`;
+export const FOOTER: SafeHtml = html`<footer class="site-footer"><div class="frame"><nav aria-label="${COPY.footerNav}"><ul class="footer-links"><li><a href="/terms">${COPY.termsTitle}</a></li><li><a class="footer-strong" href="/privacy">${COPY.privacyTitle}</a></li><li><a href="/licenses">${COPY.licensesTitle}</a></li><li><a href="mailto:${COPY.contactEmail}">${COPY.contactMail} ${COPY.contactEmail}</a></li></ul></nav><p class="footer-notice">${COPY.operatorLine} ${COPY.notice.unofficial}</p></div></footer>`;
 
 /** 공개·색인 페이지의 canonical·description·og 다섯(ADR-0042). og:title은 페이지 제목, og:url·canonical은 공개 출처 + 정규 경로(쿼리 변형을 하나로 모은다) */
 function headExtras(config: Config, title: string, description: string, path: string): SafeHtml {

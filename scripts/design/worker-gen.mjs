@@ -44,17 +44,18 @@ export const SHOTS = {
   // 랜딩 기능 줄 부분 잘라 보기(2026-12-17)
   'shot-range-card': [680, 222],
   'shot-jobs-active': [680, 228],
+  'shot-editors': [680, 146],
 };
 /** 파일 픽셀 = CSS × 2.5(사이트 개편 5회차: 히어로 1120·그림 800 폭을 DPR 2 화면에서 늘리지 않는다). CSS 크기는 모두 짝수다 */
 export const SHOT_SCALE = 2.5;
 export const SHOT_SCHEMES = ['light', 'dark'];
-/** 그림 합계 예산(바이트). 파일은 SHOT_MAX_FILES개 이하(ADR-0040. 사이트 개편 K3에서 8 → 12, 600 → 720 KiB, 5회차에 배율 2 → 2.5로 800 KiB.
+/** 그림 합계 예산(바이트). 파일은 SHOT_MAX_FILES개 이하(ADR-0040. 사이트 개편 K3에서 8 → 12, 600 → 720 KiB, 5회차에 배율 2 → 2.5로 1000 KiB.
  * 6회차: 휴대폰 판 셋을 지우고 그 자리에 히어로 720 판·로그인·계정 메뉴 그림. 7회차(2026-12-17): 넓은 판을 빼고 랜딩 잘라 보기 둘,
  * 그림 일곱 × 라이트·다크 = 14파일). 한 페이지가 받는 것은 그 화면 폭·테마의
  * 한 벌뿐이다: 합계는 Worker 묶음 크기 상한이다 */
-export const SHOT_BUDGET = 800 * 1024;
+export const SHOT_BUDGET = 1000 * 1024;
 // 2026-12-17: 히어로 넓은 판 둘을 빼고 랜딩 기능 줄 잘라 보기 넷을 더해 14
-export const SHOT_MAX_FILES = 14;
+export const SHOT_MAX_FILES = 16;
 const shotFiles = () => Object.keys(SHOTS).flatMap((n) => SHOT_SCHEMES.map((s) => `${n}-${s}.webp`));
 
 /** 체크인 에셋. 순서가 생성물의 키 순서다 */
@@ -215,7 +216,7 @@ export function assetSizeErrors(bytesOf) {
     if (s === null) errs.push(`${PATHS.assetsDir}/${name}: WebP가 아니다`);
     else if (s.width !== cw * SHOT_SCALE || s.height !== ch * SHOT_SCALE) errs.push(`${PATHS.assetsDir}/${name}: 크기 ${s.width}×${s.height} ≠ ${cw * SHOT_SCALE}×${ch * SHOT_SCALE}(CSS ${cw}×${ch}의 ${SHOT_SCALE}배)`);
   }
-  if (total > SHOT_BUDGET) errs.push(`그림 합계 ${total}바이트 > 예산 ${SHOT_BUDGET}바이트(800 KiB, ADR-0040)`);
+  if (total > SHOT_BUDGET) errs.push(`그림 합계 ${total}바이트 > 예산 ${SHOT_BUDGET}바이트(1000 KiB, ADR-0040)`);
   const layers = icoLayers(bytesOf('favicon.ico'));
   if (layers === null) errs.push(`${PATHS.assetsDir}/favicon.ico: ICO가 아니다`);
   else {

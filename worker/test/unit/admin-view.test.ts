@@ -67,9 +67,9 @@ describe("renderAdmin", () => {
     expect(count(t, new RegExp(`<th scope="col" role="columnheader" class="cell-action"><span class="sr-only">${COPY.colAction}</span></th>`, "g"))).toBe(3);
     // 데이터 칸은 열 머리를 data-label로 단다(599 이하에서 카드로 쌓을 때 앞에 보인다, K7)
     expect(t).toContain(`<td role="cell" data-label="${COPY.colNote}">`);
-    // 시각이 있는 표 넷은 caption = 숨긴 절 이름(바로 위 h2와 같아 화면에 두 번 보이지 않게) + 보이는 시간대 안내
-    for (const title of [COPY.allowTitle, COPY.deniedTitle, COPY.colActive]) expect(t).toContain(`><span class="sr-only">${title}. </span><span class="caption-note">${COPY.tableTimeNote}</span></caption>`);
-    expect(count(t, new RegExp(`<span class="caption-note">${COPY.tableTimeNote}</span></caption>`, "g"))).toBe(4);
+    // 표 이름은 숨긴 caption, 시간대 안내는 화면 위에 한 번만(표마다 되풀이하지 않는다)
+    for (const title of [COPY.allowTitle, COPY.deniedTitle, COPY.colActive]) expect(t).toMatch(new RegExp(`<caption id="tbl-[a-z]+">[^\n]*?${title}`));
+    expect(count(t, new RegExp(COPY.adminTimeNote, "g"))).toBe(1);
     // 보조 정보(채널 ID)는 첫 열 둘째 줄이고 e2e 계약대로 >id<로 감싼다(넓은 화면에서 한 줄: id-line)
     expect(t).toContain(`<br><span class="meta"><span class="mono num id-line">${B2}</span></span>`);
   });
@@ -247,7 +247,7 @@ describe("관리 꼬리표 invitedBy", () => {
 describe("자동 허가 절·차단 표(allowlist-open.md §3.7)", () => {
   const render = (view: AdminView, o?: Parameters<typeof renderAdmin>[2]) => renderAdmin(CONFIG, { view, admins: [A1], csrf: CSRF, nav: NAV }, o).text();
 
-  it("절 순서(할 일이 많은 순서, spec-ia §7.5): 거부된 시도 · 자동 허가 · 허가한 채널 · 차단한 채널 · 활성 로그인 · 감사 기록 · 관리자. 절마다 이름 붙은 section", async () => {
+  it("절 순서(할 일이 많은 순서): 거부 기록 · 자동 허가 · 허가한 채널 · 차단한 채널 · 활성 로그인, 끝의 관리 기록·관리자는 접힌다", async () => {
     const t = await render(EMPTY);
     const heads = [...t.matchAll(/<section aria-labelledby="([a-z]+)"><h2 id="\1">([^<]*)<\/h2>/g)].map((m) => [m[1], m[2]]);
     expect(heads).toEqual([
@@ -256,25 +256,23 @@ describe("자동 허가 절·차단 표(allowlist-open.md §3.7)", () => {
       ["allowed", COPY.allowTitle],
       ["blocked", COPY.blockedTitle],
       ["sessions", COPY.colActive],
-      ["audit", COPY.auditTitle],
-      ["admins", COPY.adminsTitle],
     ]);
+    const folds = [...t.matchAll(/<details[^>]* id="([a-z]+)"[^>]*>/g)];
+    expect(folds.map((m) => m[1])).toEqual(["audit", "admins"]);
+    for (const m of folds) expect(m[0]).not.toContain(" open");
   });
 
-  it("이 페이지에서(목차 겸 요약): h1 바로 뒤, 절마다 이름 + 수 링크(#id), 수는 전체 수", async () => {
+  it("현황 요약: h1 바로 뒤, 절마다 수 + 이름이 그 절로 가는 링크, 수는 전체 수", async () => {
     const denied = [{ channelId: C3, channelName: "거부", firstAt: 0, lastAt: 0, attempts: 1, invitedBy: null, blocked: false }];
     const t = mainOf(await render({ ...EMPTY, denied, allowlistTotal: 250, autoAllow: { cap: 20, today: 3, capBy: null, capAt: null } }));
-    expect(t).toContain(`<h1>${COPY.adminLink}</h1><nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p>`);
-    // 수는 링크 글자 밖 배지다(admin-me-type-scale-mixed): 링크 이름은 절 이름 그대로
-    const items = [...t.matchAll(/<li><a href="#([a-z]+)">([^<]*)<\/a>(?: <span class="badge num">([^<]*)<\/span>)?<\/li>/g)].map((m) => [m[1], m[2], m[3] ?? null]);
+    expect(t).toContain(`<h1>${COPY.adminLink}</h1><nav aria-label="${COPY.tocTitle}"><ul class="stats">`);
+    const items = [...t.matchAll(/<li><a href="#([a-z]+)"><strong class="num">([^<]*)<\/strong> <span>([^<]*)<\/span><\/a><\/li>/g)].map((m) => [m[1], m[3], m[2]]);
     expect(items).toEqual([
       ["denied", COPY.deniedTitle, "1"],
       ["auto", COPY.autoTitle, COPY.autoCount(3, 20)],
       ["allowed", COPY.allowTitle, "250"],
       ["blocked", COPY.blockedTitle, "0"],
       ["sessions", COPY.colActive, "0"],
-      ["audit", COPY.auditTitle, null],
-      ["admins", COPY.adminsTitle, null],
     ]);
   });
 

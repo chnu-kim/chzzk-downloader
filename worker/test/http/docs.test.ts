@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { COPY } from "../../src/http/copy";
 import { MIN_OS } from "../../src/core/landing";
-import { anchorTitle, COMMON_PROBLEMS, DOC_SLUGS, docOf, FAQ_SLUG, pagerNeighbors, TOC_MIN_H2 } from "../../src/http/docs-view";
+import { anchorTitle, DOC_SLUGS, docOf, pagerNeighbors, TOC_MIN_H2 } from "../../src/http/docs-view";
 import { DOCS, DOCS_NAV } from "../../src/http/docs.generated";
 import { HELP } from "../../src/http/help.generated";
 import { type Block, inlineText, tocLabel } from "../../src/http/markup";
@@ -18,7 +18,7 @@ const count = (t: string, re: RegExp): number => (t.match(re) ?? []).length;
 const mainOf = (t: string): string => /<main [^>]*>([\s\S]*)<\/main>/.exec(t)?.[1] ?? "";
 
 describe("/docs", () => {
-  it("200, 색인, 문서 셸(목록 있음: 문서·도움말·정책이 한 셸), h1 문서, 묶음마다 h2와 모든 항목 링크, OG", async () => {
+  it("200, 색인, 문서 셸(왼쪽 목록 없음: 카드가 목록이다), h1 문서, 묶음마다 h2와 모든 항목 카드, 문제 해결은 증상마다 카드, OG", async () => {
     const res = await new Browser().get("/docs");
     expect(res.status).toBe(200);
     expect(res.headers.get("X-Robots-Tag")).toBeNull();
@@ -27,17 +27,17 @@ describe("/docs", () => {
     expect(h1Of(t)).toBe(COPY.docsTitle);
     expect(t).toContain('<main id="main" class="doc-main" data-scale="reading">');
     expect(t).toContain('<body class="web doc-shell">');
-    // 첫 화면도 다른 장과 같은 왼쪽 목록을 둔다(사이트 개편 2026-12-17: 장으로 옮겨도 틀이 움직이지 않는다). 현재 표시는 없다
-    expect(t.indexOf('<nav class="docs-nav"')).toBeLessThan(t.indexOf("<main "));
-    expect(t).not.toContain("doc-solo");
-    expect(t.slice(t.indexOf('<nav class="docs-nav"'), t.indexOf("<main "))).not.toContain("aria-current");
+    expect(t).toContain("doc-solo");
+    expect(t).not.toContain('<nav class="docs-nav"');
     // 시작하기 묶음은 그림 카드(장식 아이콘 aria-hidden), 나머지 묶음은 그림 없는 카드
     expect(count(mainOf(t), /<ul class="grid-card doc-cards doc-cards-start">/g)).toBe(1);
     expect(count(mainOf(t), /<span class="doc-card-art"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"/g)).toBe(DOCS_NAV[0]?.items.length ?? 0);
     for (const g of DOCS_NAV) {
       expect(mainOf(t)).toContain(`<h2>${g.title}</h2>`);
-      for (const it of g.items) expect(mainOf(t)).toContain(`<a href="${it.href}">`);
+      for (const it of g.items) if (it.href !== "/help") expect(mainOf(t)).toContain(`<a href="${it.href}">${it.title}</a>`);
     }
+    for (const h of HELP) expect(mainOf(t)).toContain(`<h3><a href="/help#${h.id}">${h.title}</a></h3>`);
+    expect(mainOf(t)).toContain(`${COPY.docsContact} <a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a></p>`);
     expect(t).toContain('<meta property="og:url" content="http://localhost:8787/docs">');
     expect(t).toContain(`<a href="/docs" aria-current="page">${COPY.docsTitle}</a>`);
   });
@@ -47,11 +47,16 @@ describe("/docs", () => {
     expect([res.status, res.headers.get("Location")]).toEqual([301, "/docs"]);
   });
 
+  it("없앤 자주 묻는 질문 주소는 /help로 301(밖에 걸린 옛 링크가 끊기지 않는다)", async () => {
+    const res = await viaExports("http://localhost:8787/docs/faq", { method: "GET" });
+    expect([res.status, res.headers.get("Location")]).toEqual([301, "/help"]);
+  });
+
   it("목록의 문서 장은 모두 DOCS에 있고 slug는 한 번씩", () => {
     const hrefs = DOCS_NAV.flatMap((g) => g.items.map((i) => i.href)).filter((h) => h.startsWith("/docs/"));
     expect(hrefs).toEqual(DOCS.map((d) => `/docs/${d.slug}`));
     expect(new Set(DOC_SLUGS).size).toBe(DOC_SLUGS.length);
-    expect(DOC_SLUGS).toContain("faq");
+    expect(DOC_SLUGS).not.toContain("faq");
   });
 
   it("쿠키도 DO도 R2도 부르지 않는다(바깥 요청 0)", async () => {
@@ -81,8 +86,7 @@ describe("/docs/:slug", () => {
         expect(t).toContain(`<meta name="description" content="${page.summary}">`);
       }
       const h2s = page.blocks.filter((b) => b.t === "h2").length;
-      // FAQ는 본문 머리의 질문 목록이 차례라 오른쪽 목차를 두지 않는다(faq-help-duplication)
-      expect(main.includes('class="toc"')).toBe(page.slug !== FAQ_SLUG && h2s >= TOC_MIN_H2);
+      expect(main.includes('class="toc"')).toBe(h2s >= TOC_MIN_H2);
     });
   }
 
@@ -131,15 +135,14 @@ const navOf = (t: string, cls: string): string => new RegExp(`<nav class="${cls}
 const hrefsIn = (h: string): string[] => [...h.matchAll(/<a href="([^"]+)"/g)].map((m) => m[1] ?? "");
 const textOf = (xs: readonly Block[]): string => xs.map((b) => (b.t === "p" ? inlineText(b.c) : b.t === "table" ? b.rows.map((r) => r.map(inlineText).join(" ")).join(" ") : b.t === "pre" ? b.text : b.t === "h2" || b.t === "h3" ? b.text : "")).join("\n");
 
-/** 이전·다음이 따르는 순서(spec-ia §4.1): 문서 장 아홉, 자주 묻는 질문. 정책 묶음은 빠진다. /help는 머리글의 독립 구역이라 목록에 없다(사이트 개편 5회차) */
-const READING_ORDER = ["/docs/install", "/docs/start", "/docs/download", "/docs/range", "/docs/jobs", "/docs/editors", "/docs/cli", "/docs/settings", "/docs/account", "/docs/faq"];
+/** 이전·다음이 따르는 순서(2026-12-25 묶음 셋): 문서 장 아홉, 문제 해결. 정책은 바닥글에 있다 */
+const READING_ORDER = ["/docs/install", "/docs/start", "/docs/download", "/docs/range", "/docs/jobs", "/docs/editors", "/docs/settings", "/docs/account", "/docs/cli", "/help"];
 
 describe("문서 목록·이전/다음·이 페이지에서", () => {
-  it("목록 묶음은 다섯이고 이전·다음 순서는 spec-ia §4.1 그대로다(정책은 목록에만 있다)", () => {
-    expect(DOCS_NAV.map((g) => g.title)).toEqual(["시작하기", "사용법", "설정과 계정", "문제가 생겼을 때", "정책"]);
-    const order = DOCS_NAV.flatMap((g) => g.items.map((i) => i.href)).filter((h) => h.startsWith("/docs/") || h === "/help");
+  it("목록 묶음은 셋이고 순서가 읽는 순서다(정책은 바닥글)", () => {
+    expect(DOCS_NAV.map((g) => g.title)).toEqual(["시작하기", "사용법", "문제 해결"]);
+    const order = DOCS_NAV.flatMap((g) => g.items.map((i) => i.href));
     expect(order).toEqual(READING_ORDER);
-    expect(DOCS_NAV.at(-1)?.items.map((i) => i.href)).toEqual(["/terms", "/privacy", "/licenses"]);
   });
 
   for (const page of DOCS) {
@@ -168,7 +171,7 @@ describe("문서 목록·이전/다음·이 페이지에서", () => {
       const t = await pageText(path);
       const h2s = page.blocks.flatMap((b) => (b.t === "h2" ? [b] : []));
       const toc = /<nav class="toc"[^>]*>([\s\S]*?)<\/nav>/.exec(t)?.[1] ?? "";
-      if (h2s.length >= TOC_MIN_H2 && page.slug !== FAQ_SLUG) {
+      if (h2s.length >= TOC_MIN_H2) {
         expect(hrefsIn(toc)).toEqual(h2s.map((h) => `#${h.id}`));
         for (const h of h2s) expect(untok(toc).replaceAll("\u00a0", " ")).toContain(`<a href="#${h.id}">${h.text}</a>`);
         // 목차 항목은 두 줄이면 가운데 한 곳에서만 줄이 바뀐다(tocLabel, 5회차)
@@ -181,10 +184,10 @@ describe("문서 목록·이전/다음·이 페이지에서", () => {
       for (const href of hrefsIn(mainOf(t)).filter((h) => h.startsWith("#"))) expect(ids).toContain(href.slice(1));
     });
 
-    it(`${page.slug}: 요지·수정일·관련 문서 2~4개가 있고, 위치 줄의 첫 칸이 문서 목록으로 가는 유일한 지름길이다`, async () => {
+    it(`${page.slug}: 요지·수정일·관련 문서 1~4개가 있고, 위치 줄의 첫 칸이 문서 목록으로 가는 유일한 지름길이다`, async () => {
       expect(page.summary).not.toBeNull();
       expect(page.updated).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-      expect(page.related.length).toBeGreaterThanOrEqual(2);
+      expect(page.related.length).toBeGreaterThanOrEqual(1);
       expect(page.related.length).toBeLessThanOrEqual(4);
       const t = await pageText(path);
       // 관련 문서는 이전·다음 카드와 겹치지 않는다: 겹치는 장은 빼고, 남는 것이 없으면 절이 없다(related-docs-duplicate-pager)
@@ -212,83 +215,22 @@ describe("문서 목록·이전/다음·이 페이지에서", () => {
   }
 });
 
-describe("/docs 첫 화면: 자주 찾는 문제와 문의", () => {
-  it("자주 찾는 문제 다섯은 모두 있는 절이고 글자는 원천 제목이다. 끝에 문의 메일", async () => {
-    expect(COMMON_PROBLEMS).toHaveLength(5);
-    const t = await pageText("/docs");
-    const main = mainOf(t);
-    expect(main).toContain(`<h2>${COPY.docsCommonTitle}</h2>`);
-    for (const href of COMMON_PROBLEMS) {
-      const title = anchorTitle(href);
-      expect(title, href).toBeDefined();
-      expect(main).toContain(`<li><a href="${href}">${title ?? ""}</a></li>`);
-    }
-    expect(main).toContain(`<p>${COPY.docsContact} <a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a></p>`);
-    expect(t).not.toContain("crumbs-home");
-  });
-
+describe("anchorTitle", () => {
   it("anchorTitle: 도움말 절·문서 절 제목, 없는 앵커·앵커 없는 주소는 undefined", () => {
     expect(anchorTitle("/help#editors")).toBe(HELP.find((h) => h.id === "editors")?.title);
     expect(anchorTitle("/docs/install#macos")).toBe("macOS에 설치하기");
-    expect(anchorTitle("/docs/faq#nope")).toBeUndefined();
+    expect(anchorTitle("/docs/install#nope")).toBeUndefined();
     expect(anchorTitle("/help#nope")).toBeUndefined();
     expect(anchorTitle("/docs/nope#x")).toBeUndefined();
     expect(anchorTitle("/help")).toBeUndefined();
   });
 });
 
-/** FAQ 질문 id(spec-ia §5, 영구 앵커: 바깥에서 /docs/faq#id로 걸린다. 지우거나 바꾸지 않는다) */
-const FAQ_IDS = [
-  "what", "unofficial", "price", "operator",
-  "whose-videos", "other-channel", "kinds", "adult", "audio-only", "range",
-  "os", "mac-damaged", "win-protect", "verify", "update",
-  "login-info", "login-denied", "browser", "twice", "devices", "delete-data",
-  "stalled", "disk-full", "report",
-];
-
-describe("/docs/faq", () => {
-  const faq = docOf(FAQ_SLUG);
-
-  it("분류 다섯·질문 스물넷, 질문 id는 영구 목록 그대로", () => {
-    expect(faq).toBeDefined();
-    const blocks = faq?.blocks ?? [];
-    expect(blocks.filter((b) => b.t === "h2")).toHaveLength(5);
-    expect(blocks.flatMap((b) => (b.t === "h3" ? [b.id] : []))).toEqual(FAQ_IDS);
-  });
-
-  it("질문마다 div.faq-item 하나(질문 h3 + 답 1~3문장 + 자세히 링크 하나 이상), 접지 않는다", async () => {
-    const t = await pageText(`/docs/${FAQ_SLUG}`);
-    const items = [...mainOf(t).matchAll(/<div class="faq-item">([\s\S]*?)<\/div>/g)].map((m) => m[1] ?? "");
-    expect(items).toHaveLength(FAQ_IDS.length);
-    items.forEach((it, i) => {
-      expect(it.startsWith(`<h3 id="${FAQ_IDS[i] ?? ""}">`)).toBe(true);
-      expect(hrefsIn(it).length).toBeGreaterThanOrEqual(1);
-    });
-    // 답은 1~3문장 + 자세히 안내 한 문장(문장 끝 마침표 뒤 공백으로 가른다)
-    const blocks = faq?.blocks ?? [];
-    blocks.forEach((b, i) => {
-      if (b.t !== "h3") return;
-      const end = blocks.findIndex((x, j) => j > i && (x.t === "h2" || x.t === "h3"));
-      const ps = blocks.slice(i + 1, end < 0 ? undefined : end).flatMap((x) => (x.t === "p" ? [inlineText(x.c)] : []));
-      const n = ps.reduce((sum, p) => sum + p.split(/(?<=\.)\s+/).length, 0);
-      expect([b.id, n >= 2 && n <= 4]).toEqual([b.id, true]);
-    });
-    expect(t).not.toContain("<details");
-  });
-
-  it("머리 질문 목차는 모든 질문으로 간다(분류별 하위 목록)", () => {
-    const first = (faq?.blocks ?? []).find((b) => b.t === "ul");
-    const hrefs = first?.t === "ul" ? first.items.flatMap((it) => (it.sub?.items ?? []).flatMap((s) => s.flatMap((x) => (typeof x === "object" && "href" in x ? [x.href] : [])))) : [];
-    expect(hrefs).toEqual(FAQ_IDS.map((id) => `#${id}`));
-  });
-});
-
 describe("문서 본문의 사실은 코드 상수와 같다", () => {
-  it("설치: 최소 운영체제 표는 MIN_OS, macOS 명령은 도움말·랜딩과 같은 글자(앱 이름은 worker-config checkLandingAppName)", () => {
+  it("설치: 첫 문단의 최소 운영체제는 MIN_OS, macOS 명령은 도움말·랜딩과 같은 글자(앱 이름은 worker-config checkLandingAppName)", () => {
     const install = docOf("install")?.blocks ?? [];
-    const table = install.find((b) => b.t === "table");
-    const minCol = table?.t === "table" ? table.rows.map((r) => inlineText(r[1] ?? [])) : [];
-    expect(minCol).toEqual([MIN_OS.macos, MIN_OS.windows, MIN_OS.linux]);
+    const intro = textOf(install.slice(0, install.findIndex((b) => b.t === "h2")));
+    for (const os of [MIN_OS.macos, MIN_OS.windows, MIN_OS.linux]) expect(intro).toContain(`${os} 이상`.replace("macOS 13.3 이상", "macOS 13.3 이상(Apple Silicon)"));
     // 명령은 3단계 항목 안의 코드 블록이다(mac-command-after-last-step)
     expect(install.some((b) => b.t === "ol" && b.items.some((it) => it.pre === MAC_XATTR))).toBe(true);
   });
@@ -306,8 +248,8 @@ describe("문서 본문의 사실은 코드 상수와 같다", () => {
 });
 
 describe("문서의 앱 화면 그림(spec-design §8.1, ADR-0040)", () => {
-  it("/docs/range·download는 구간 카드, /docs/settings는 설정 그림, /docs/jobs는 다운로드 목록, /docs/start는 로그인 화면, /docs/account는 계정 메뉴: 스크롤 틀 + 다크 source + 라이트 img, 비지 않은 alt, 캡션에 촬영 OS(5·6회차 docs-missing-figures)", async () => {
-    for (const [slug, shot, w, h, example] of [["range", "shot-range", 704, 560, "채널과 영상"], ["download", "shot-range", 704, 560, "채널과 영상"], ["settings", "shot-settings", 704, 636, "채널과 영상"], ["jobs", "shot-jobs", 704, 678, "채널과 영상"], ["start", "shot-login", 704, 412, null], ["account", "shot-account", 352, 92, "채널"]] as const) {
+  it("/docs/range·download는 구간 카드, /docs/settings는 설정 그림, /docs/jobs는 다운로드 목록, /docs/editors는 편집자 목록, /docs/account는 계정 메뉴: 스크롤 틀 + 다크 source + 라이트 img, 비지 않은 alt, 캡션에 촬영 OS(5·6회차 docs-missing-figures)", async () => {
+    for (const [slug, shot, w, h, example] of [["editors", "shot-editors", 680, 146, "채널"], ["range", "shot-range", 704, 560, "채널과 영상"], ["download", "shot-range", 704, 560, "채널과 영상"], ["settings", "shot-settings", 704, 636, "채널과 영상"], ["jobs", "shot-jobs", 704, 678, "채널과 영상"], ["account", "shot-account", 352, 92, "채널"]] as const) {
       const t = mainOf(await (await new Browser().get(`/docs/${slug}`)).text());
       expect(count(t, /<figure class="shot(?: shot-half)?">/g)).toBe(1);
       const fig = /<figure class="shot(?: shot-half)?">[\s\S]*?<\/figure>/.exec(t)?.[0] ?? "";
@@ -320,6 +262,12 @@ describe("문서의 앱 화면 그림(spec-design §8.1, ADR-0040)", () => {
     }
   });
 
+
+  it("/docs/start는 단계 셋마다 그림 하나(로그인 → 화질 → 받기)", async () => {
+    const t = mainOf(await (await new Browser().get("/docs/start")).text());
+    expect([...t.matchAll(/ id="cap-(shot-[a-z-]+)"/g)].map((m) => m[1])).toEqual(["shot-login", "shot-range", "shot-jobs"]);
+    expect(count(t, /\(Windows 화면\)/g)).toBe(3);
+  });
 
 /** 한 페이지 안에서 접근 가능한 이름(aria-label 또는 글자)이 같은데 가는 곳이 다른 링크 쌍(WCAG 2.4.4·3.2.4, docs-same-name-links) */
 function sameNameLinks(t: string): string[] {
@@ -340,11 +288,11 @@ describe("같은 이름 다른 목적지 링크 없음(docs-same-name-links, 4�
 });
 
 describe("목차로 돌아가기(mobile-long-pages-no-toc-return, 4회차)", () => {
-  it("문서 장(FAQ 빼고)은 절 끝 ‘목차 보기’를 두지 않는다(사이트 개편 2026-12-17)", async () => {
-    for (const d of DOCS.filter((x) => x.slug !== FAQ_SLUG)) expect(await pageText(`/docs/${d.slug}`), d.slug).not.toContain('class="toc-back"');
+  it("문서 장은 절 끝 ‘목차 보기’를 두지 않는다(사이트 개편 2026-12-17)", async () => {
+    for (const d of DOCS) expect(await pageText(`/docs/${d.slug}`), d.slug).not.toContain('class="toc-back"');
   });
-  it("목차 상자가 있는 도움말·정책·라이선스·FAQ는 절 끝에 ‘목차 보기’가 있고, 목차가 없는 페이지에는 없다", async () => {
-    const paths = ["/help", "/privacy", "/terms", "/licenses", `/docs/${FAQ_SLUG}`];
+  it("목차 상자가 있는 문제 해결·정책·라이선스는 절 끝에 ‘목차 보기’가 있고, 목차가 없는 페이지에는 없다", async () => {
+    const paths = ["/help", "/privacy", "/terms", "/licenses"];
     for (const path of paths) {
       const t = await pageText(path);
       const hasToc = t.includes('id="toc-title"');

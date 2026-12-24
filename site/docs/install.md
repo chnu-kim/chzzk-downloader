@@ -68,6 +68,6 @@ sudo apt install ./chzzk-downloader_버전_linux-x86_64.deb
 
 ## 지우기 {#uninstall}
 
-Windows는 설정 › 앱 › 설치된 앱에서 지우고, macOS는 앱을 휴지통으로 옮깁니다. Linux는 AppImage 파일을 지우거나 설치할 때 쓴 패키지 관리자로 지웁니다. 받은 영상은 그대로 남습니다.
+Windows는 Windows 설정 › 앱 › 설치된 앱에서 지우고, macOS는 앱을 휴지통으로 옮깁니다. Linux는 AppImage 파일을 지우거나 설치할 때 쓴 패키지 관리자로 지웁니다. 받은 영상은 그대로 남습니다.
 
 설정과 로그인 상태까지 지우려면 앱을 지우기 전에 [로그아웃…]을 누르고, 설정 › 정보의 [설정 폴더 열기]로 연 폴더를 앱을 지운 뒤 함께 지우세요.

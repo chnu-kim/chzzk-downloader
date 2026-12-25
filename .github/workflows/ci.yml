@@ -632,6 +632,10 @@ jobs:
           cache-dependency-path: worker/pnpm-lock.yaml
       - name: worker-e2e
         run: node scripts/ci/run.mjs worker-e2e
+      - name: rust toolchain
+        run: rustup toolchain install
+      - name: site-compat
+        run: node scripts/ci/run.mjs site-compat
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:

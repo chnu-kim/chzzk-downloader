@@ -213,7 +213,7 @@ async function authorizeToCallback(res) {
  * 이 E2E는 실제 시각으로 돌아 시행 전에는 콜백 응답 그대로다
  */
 async function openCallback(cb, jar) {
-  const callback = await openCallback(cb, jar);
+  const callback = await req("GET", cb, { jar });
   if (callback.headers.get("location") !== "/auth/terms") return callback;
   must(jar.has("cdl_f") && !jar.has("cdl_s"), "동의 전에 흐름 쿠키가 없거나 세션 쿠키가 있다");
   const page = await browserGet(jar, "/auth/terms");

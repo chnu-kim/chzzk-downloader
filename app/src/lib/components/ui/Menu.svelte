@@ -21,9 +21,6 @@
     items: MenuItem[];
     size?: Exclude<Size, 'lg'>;
     el?: HTMLButtonElement | null;
-    /** 트리거 모양은 아이콘 하나뿐이다(MENU_TRIGGER, DC-03 ⑤: 글자 트리거는 계정 메뉴와 함께 없앴다) */
-    trigger?: 'icon';
-    icon?: 'ellipsis' | 'settings';
     /** 트리거의 tabindex. 작업 행처럼 roving 목록 안의 트리거는 현재 행이 아니면 -1이다(UI 개편 DC-59) */
     tabindex?: number;
     /**
@@ -31,10 +28,20 @@
      * 끄면 ↑↓는 트리거가 받지 않고 위로 올라간다. Enter·Space·누름으로는 그대로 연다
      */
     arrowOpens?: boolean;
-  };
+    /** 글자 트리거 단추에 그대로 붙이는 속성(data-* 표식 등) */
+    triggerAttrs?: Record<string, string | boolean>;
+  } & (
+      | { trigger?: 'icon'; icon?: 'ellipsis' | 'settings'; text?: never }
+      | {
+          trigger: 'text';
+          text: string;
+          icon?: never;
+        }
+    );
 </script>
 
 <script lang="ts">
+  import Button from './Button.svelte';
   import Icon from './Icon.svelte';
   import IconButton from './IconButton.svelte';
   import { enterMotion, isImeKey } from './focus';
@@ -45,6 +52,9 @@
     size = 'md',
     el = $bindable(null),
     icon = 'ellipsis',
+    trigger = 'icon',
+    text = '',
+    triggerAttrs = {},
     tabindex,
     arrowOpens = true,
   }: MenuProps = $props();
@@ -166,6 +176,24 @@
 </script>
 
 <span class="menu-wrap">
+  {#if trigger === 'text'}
+    <!-- 보이는 글자가 이름이다(계정 메뉴, DC-03 되돌림). 패널 이름은 label -->
+    <Button
+      {...triggerAttrs}
+      bind:el
+      variant="ghost"
+      {size}
+      {tabindex}
+      aria-haspopup="menu"
+      aria-expanded={open}
+      aria-controls={panelId}
+      onclick={() => (open ? hide() : show(0))}
+      onkeydown={onTriggerKey}
+    >
+      <span class="menu-text">{text}</span>
+      <Icon name="chevron-down" size="sm" />
+    </Button>
+  {:else}
     <IconButton
       bind:el
       {icon}
@@ -178,6 +206,7 @@
       onclick={() => (open ? hide() : show(0))}
       onkeydown={onTriggerKey}
     />
+  {/if}
   {#if open}
     <div
       id={panelId}

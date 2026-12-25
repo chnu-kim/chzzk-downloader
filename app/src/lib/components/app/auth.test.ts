@@ -922,51 +922,58 @@ describe('AccountSlot', () => {
     ui.goHome();
   });
 
-  it('계정 단추는 메뉴가 아닌 단추다: aria-haspopup·aria-expanded·▾ 없음, ghost, 이름 = 채널 이름 전체(T03.1)', () => {
-    const { container } = render(AccountSlot, { status: signed });
-    const btn = screen.getByRole('button', { name: '테스트 채널' });
-    expect(btn).toHaveClass('btn-ghost');
-    expect(btn).not.toHaveAttribute('aria-haspopup');
-    expect(btn).not.toHaveAttribute('aria-expanded');
-    expect(btn.querySelector('svg')).toBeNull();
-    expect(container.querySelector('[title]')).toBeNull();
-    expect(screen.queryByRole('menu')).toBeNull();
-    expect(screen.queryByText(/오프라인/)).toBeNull();
-  });
-
-  it('긴 채널 이름은 말줄임 칸(.account-text) 하나에 있고, 줄어도 접근 이름은 글 전체로 시작한다(T03.1, Y4-1)', () => {
-    const long = '아주 긴 채널 이름'.repeat(6);
-    render(AccountSlot, { status: { ...signed, channelName: long } });
-    const btn = screen.getByRole('button', { name: long });
-    expect(btn.querySelectorAll('.account-text')).toHaveLength(1);
-    expect(btn.querySelector('.account-text')!.textContent).toBe(long);
-  });
-
-  it('채널 이름이 없으면 보이는 글·이름은 설정 절 이름 "계정"이다(C-03-1, settings.account 재사용, 말줄임표 없음)', () => {
-    render(AccountSlot, { status: { ...signed, channelName: null } });
-    const btn = screen.getByRole('button', { name: t('settings.account') });
-    expect(btn.textContent?.trim()).toBe(t('settings.account'));
-  });
-
-  it('누르면 goSettings({ account: true }): 설정으로 가고 계정 절 포커스 요청을 한 번 올린다(T03.2)', async () => {
+  // 0.20.1(app.md 구현 중 변경 960): 이름을 누르면 설정으로 가지 않고 계정 메뉴가 열린다(0.19.0과 같음)
+  it('계정 메뉴: 보이는 글자 = 채널 이름 전체가 이름이고 aria-haspopup·▾가 있다, 설정으로 가지 않는다', async () => {
     const user = userEvent.setup();
     const go = vi.spyOn(ui, 'goSettings');
     render(AccountSlot, { status: signed });
-    await user.click(screen.getByRole('button', { name: '테스트 채널' }));
-    expect(go).toHaveBeenCalledTimes(1);
-    expect(go).toHaveBeenCalledWith({ account: true });
-    expect(ui.view).toBe('settings');
-    expect(ui.focusAccount).toBe(true);
+    const btn = screen.getByRole('button', { name: '테스트 채널' });
+    expect(btn).toHaveAttribute('aria-haspopup', 'menu');
+    expect(btn).toHaveAttribute('data-account-button');
+    expect(btn.querySelector('svg')).not.toBeNull();
+    await user.click(btn);
+    expect(screen.getByRole('menu')).toHaveAccessibleName(t('account.menu'));
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent?.trim())).toEqual([t('account.logout')]);
+    expect(go).not.toHaveBeenCalled();
+    expect(ui.view).toBe('home');
     go.mockRestore();
   });
 
-  it('T04.3(DC-04 ①): 오프라인이어도 툴바 계정 자리에는 account.offline·account.offline.help 글자가 없고 .slot .offline도 없다([다시 연결]도 없다)', () => {
+  it('긴 채널 이름은 말줄임 칸(.menu-text) 하나에 있고, 줄어도 접근 이름은 글 전체로 시작한다(Y4-1)', () => {
+    const long = '아주 긴 채널 이름'.repeat(6);
+    render(AccountSlot, { status: { ...signed, channelName: long } });
+    const btn = screen.getByRole('button', { name: long });
+    expect(btn.querySelectorAll('.menu-text')).toHaveLength(1);
+    expect(btn.querySelector('.menu-text')!.textContent).toBe(long);
+  });
+
+  it('채널 이름이 없으면 보이는 글·이름은 "계정 메뉴"다', () => {
+    render(AccountSlot, { status: { ...signed, channelName: null } });
+    expect(screen.getByRole('button', { name: t('account.menu') })).toBeInTheDocument();
+  });
+
+  it('[로그아웃…]은 확인 대화상자를 요청한다(ui.logoutConfirm)', async () => {
+    const user = userEvent.setup();
+    render(AccountSlot, { status: signed });
+    await user.click(screen.getByRole('button', { name: '테스트 채널' }));
+    await user.click(screen.getByRole('menuitem', { name: t('account.logout') }));
+    expect(ui.logoutConfirm).toBe(true);
+    ui.logoutConfirm = false;
+  });
+
+  it('오프라인이면 메뉴 맨 앞에 [다시 연결]이 있다', async () => {
+    const user = userEvent.setup();
+    render(AccountSlot, { status: offlineDto });
+    await user.click(screen.getByRole('button', { name: '테스트 채널' }));
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent?.trim())).toEqual([t('auth.reconnect'), t('account.logout')]);
+  });
+
+  it('T04.3(DC-04 ①): 오프라인이어도 툴바 계정 자리에는 account.offline·account.offline.help 글자가 없고 .slot .offline도 없다', () => {
     const { container } = render(AccountSlot, { status: offlineDto });
     const slot = container.querySelector('.slot') as HTMLElement;
     expect(slot.textContent).not.toContain(t('account.offline', { until: '' }).split('·')[0].trim());
     expect(slot.textContent).not.toContain(t('account.offline.help'));
     expect(container.querySelector('.slot .offline')).toBeNull();
-    expect(screen.queryByRole('button', { name: t('auth.reconnect') })).toBeNull();
     expect(screen.getByRole('button', { name: '테스트 채널' })).toBeInTheDocument();
   });
 });
@@ -978,10 +985,10 @@ describe('D4 로그아웃 확인(App의 LogoutDialog)', () => {
     ui.logoutConfirm = false;
   });
 
-  // 로그아웃은 설정 › 계정 절 [로그아웃…] 한 곳이다(DC-03 ③): 계정 단추로 계정 절에 간 뒤 누른다
+  // 툴바 계정 메뉴의 [로그아웃…](0.20.1, 구현 중 변경 960)
   async function openFromMenu(user: ReturnType<typeof userEvent.setup>) {
-    if (ui.view !== 'settings') await user.click(await screen.findByRole('button', { name: '테스트 채널' }));
-    await user.click(await screen.findByRole('button', { name: t('account.logout') }));
+    await user.click(await screen.findByRole('button', { name: '테스트 채널' }));
+    await user.click(await screen.findByRole('menuitem', { name: t('account.logout') }));
     return screen.findByRole('alertdialog', { name: t('dialog.logout.title') });
   }
 

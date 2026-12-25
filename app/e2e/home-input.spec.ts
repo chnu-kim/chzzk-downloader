@@ -268,3 +268,39 @@ test('T31.2 단추 밖 누름이면 뗀 뒤에 띠가 들어온다', async ({ ap
   await expect(band(page)).toBeVisible();
   expect(await app.cmds()).not.toContain('resolve');
 });
+
+test('최근 영상 [×]: 바로 숨고 되돌리기 토스트, [되돌리기]면 돌아오고, 다 지우면 절이 사라지고 포커스는 주소 칸(app.md 구현 중 변경 963)', async ({ app }) => {
+  await app.open({ settings: { recentVods: RECENT.slice(0, 2) } });
+  const sec = app.page.locator('section.recent');
+  const x0 = sec.getByRole('button', { name: t('a11y.removeRecent', { title: RECENT[0].title }) });
+  await x0.focus();
+  await app.page.keyboard.press('Enter');
+  await expect(sec.getByRole('listitem')).toHaveCount(1);
+  // 포커스는 다음 행의 [×]로 간다(body로 떨어지지 않는다)
+  await expect(sec.getByRole('button', { name: t('a11y.removeRecent', { title: RECENT[1].title }) })).toBeFocused();
+  await app.page.getByRole('button', { name: t('action.undo') }).click();
+  await expect(sec.getByRole('listitem')).toHaveCount(2);
+  await sec.getByRole('button', { name: t('a11y.removeRecent', { title: RECENT[0].title }) }).click();
+  await sec.getByRole('button', { name: t('a11y.removeRecent', { title: RECENT[1].title }) }).focus();
+  await app.page.keyboard.press('Enter');
+  await expect(sec).toHaveCount(0);
+  await expect(app.page.getByRole('textbox', { name: t('url.label') })).toBeFocused();
+});
+
+test('최근 영상 [×] 뒤 설정에 다녀와도 숨긴 항목은 돌아오지 않고, 같은 주소를 다시 불러오면 지우기를 거둔다(app.md 구현 중 변경 963)', async ({ app }) => {
+  await app.open({ resolve: { [RECENT[0].url]: R }, settings: { recentVods: RECENT.slice(0, 2) } });
+  const sec = app.page.locator('section.recent');
+  await sec.getByRole('button', { name: t('a11y.removeRecent', { title: RECENT[0].title }) }).click();
+  await expect(sec.getByRole('listitem')).toHaveCount(1);
+  await app.page.getByRole('banner').getByRole('button', { name: t('header.settings') }).click();
+  await app.page.getByRole('button', { name: t('header.back') }).click();
+  await expect(sec.getByRole('listitem')).toHaveCount(1);
+  // 같은 주소를 다시 불러오면 지우기를 거둔다: 토스트가 닫혀도 셸에 지우기를 보내지 않는다
+  await app.page.getByLabel(t('url.label')).fill(RECENT[0].url);
+  await app.page.getByRole('button', { name: t('common.load') }).click();
+  await expect(app.page.getByRole('region', { name: R.meta.title })).toBeVisible();
+  await app.page.getByRole('button', { name: t('action.undo') }).waitFor();
+  await app.page.keyboard.press('Escape');
+  const calls = ((await app.args('update_settings')) as { patch: { removeRecent?: string } }[]).filter((c) => c.patch.removeRecent);
+  expect(calls).toEqual([]);
+});

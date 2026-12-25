@@ -851,6 +851,20 @@
   display: inline-flex;
   min-width: 0;
 }
+/* 글자 메뉴 단추(계정 메뉴): 자리가 모자라면 글자만 말줄임으로 줄고 ▾와 높이는 그대로다(UI 개편 Y4).
+   단추의 이름은 글자 전체라 낭독은 줄지 않는다 */
+.menu-wrap > .btn {
+  flex-shrink: 1;
+  min-width: 0;
+}
+.menu-wrap > .btn > .btn-label {
+  min-width: 0;
+}
+.menu-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .menu {
   position: absolute;
   top: calc(100% + var(--space-4));
@@ -1669,20 +1683,6 @@
   flex: 1 1 0;
   min-width: 0;
   container: app-name / inline-size;
-}
-/* 툴바 계정 단추(DC-03 ②, 설정 › 계정 절로 가는 ghost 단추): 자리가 모자라면 글자만 말줄임으로 줄고 높이는 그대로다(UI 개편 Y4-1).
-   단추의 이름은 글자 전체라 낭독은 줄지 않는다 */
-.account-btn {
-  flex-shrink: 1;
-  min-width: 0;
-}
-.account-btn > .btn-label {
-  min-width: 0;
-}
-.account-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .toolbar-title {
   flex: none;

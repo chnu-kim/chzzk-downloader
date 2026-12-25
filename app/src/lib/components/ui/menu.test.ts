@@ -79,12 +79,26 @@ describe('Menu', () => {
     expect(screen.getByRole('menu')).toBeInTheDocument();
   });
 
-  it('글자 트리거는 없다: MENU_TRIGGER에 text 0, 소스의 trigger="text" 0, 갤러리 MENU_TRIGGER:text 견본 0, account.menu 키 0(DC-03 ⑤, T03.4)', () => {
-    expect(MENU_TRIGGER as readonly string[]).not.toContain('text');
-    const srcs = import.meta.glob(['/src/**/*.svelte', '/src/**/*.ts', '!/src/**/*.test.ts'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
-    const hits = Object.entries(srcs).filter(([, v]) => /trigger="text"|trigger: 'text'|MENU_TRIGGER:text/.test(v)).map(([k]) => k);
-    expect(hits).toEqual([]);
-    expect(Object.keys(ko)).not.toContain('account.menu');
+  it('trigger="text"는 보이는 글자가 이름이고 aria-haspopup·aria-expanded를 가진다', async () => {
+    const user = userEvent.setup();
+    render(Menu, { label: '계정 메뉴', trigger: 'text', text: '내 채널', items: [{ id: 'out', label: '로그아웃', onclick: () => {} }] });
+    const trigger = screen.getByRole('button', { name: '내 채널' });
+    expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('menu')).toHaveAccessibleName('계정 메뉴');
+    await user.keyboard('{Escape}');
+    expect(trigger).toHaveFocus();
+  });
+
+  it('trigger="text"의 글자는 말줄임 칸(.menu-text) 하나에 있고, ▾는 그 밖에 있다(Y4)', () => {
+    render(Menu, { label: '계정 메뉴', trigger: 'text', text: '아주 긴 채널 이름', items: [{ id: 'out', label: '로그아웃', onclick: () => {} }] });
+    const trigger = screen.getByRole('button', { name: '아주 긴 채널 이름' });
+    const text = trigger.querySelector('.menu-text');
+    expect(text).toHaveTextContent('아주 긴 채널 이름');
+    expect(text?.querySelector('svg')).toBeNull();
+    expect(trigger.querySelector('svg')).not.toBeNull();
   });
 
   it('Home·End·Tab, 바깥 누르기', async () => {

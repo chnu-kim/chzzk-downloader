@@ -68,6 +68,7 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   --focus: var(--accent-ink);
   --scrim: var(--ref-black-a30);
   --range-dim: var(--ref-white-a60);
+  --shadow-card: 0 0 0 1px var(--ref-black-a8), 0 1px 3px rgba(0, 0, 0, 0.08);
   --shadow-menu: 0 0 0 1px var(--ref-black-a8), 0 4px 12px rgba(0, 0, 0, 0.14);
   --shadow-toast: 0 0 0 1px var(--ref-black-a8), 0 6px 20px rgba(0, 0, 0, 0.16);
   --shadow-dialog: 0 0 0 1px var(--ref-black-a10), 0 16px 40px rgba(0, 0, 0, 0.22);
@@ -190,6 +191,7 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
     --warning-soft: var(--ref-amber-33);
     --scrim: var(--ref-black-a50);
     --range-dim: var(--ref-black-a45);
+    --shadow-card: inset 0 0 0 1px var(--ref-white-a8), 0 1px 3px rgba(0, 0, 0, 0.40);
     --shadow-menu: inset 0 0 0 1px var(--ref-white-a8), 0 4px 12px rgba(0, 0, 0, 0.40);
     --shadow-toast: inset 0 0 0 1px var(--ref-gray-620), 0 6px 20px rgba(0, 0, 0, 0.45);
     --shadow-dialog: inset 0 0 0 1px var(--ref-white-a10), 0 16px 40px rgba(0, 0, 0, 0.55);
@@ -221,6 +223,7 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   --warning-soft: var(--ref-amber-33);
   --scrim: var(--ref-black-a50);
   --range-dim: var(--ref-black-a45);
+  --shadow-card: inset 0 0 0 1px var(--ref-white-a8), 0 1px 3px rgba(0, 0, 0, 0.40);
   --shadow-menu: inset 0 0 0 1px var(--ref-white-a8), 0 4px 12px rgba(0, 0, 0, 0.40);
   --shadow-toast: inset 0 0 0 1px var(--ref-gray-620), 0 6px 20px rgba(0, 0, 0, 0.45);
   --shadow-dialog: inset 0 0 0 1px var(--ref-white-a10), 0 16px 40px rgba(0, 0, 0, 0.55);
@@ -503,6 +506,12 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   margin-inline-start: var(--space-4);
 }
 
+.menu-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;
@@ -744,15 +753,6 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   flex: 1 1 0;
   min-width: 0;
   container: app-name / inline-size;
-}
-.account-btn {
-  flex-shrink: 1;
-  min-width: 0;
-}
-.account-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .badge {
@@ -2809,4 +2809,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "6ec57bb9a3e6aae5";
+export const SITE_CSS_HASH = "f3db993ed00d21c2";

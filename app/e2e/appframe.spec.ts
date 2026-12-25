@@ -1,4 +1,4 @@
-// 앱 틀(UI 개편 M5): 머리 계정 단추(DC-03) · 화면 전환 뒤 포커스(DC-07) · 설정 왕복 복원(DC-06) · 끌어 놓기 덮개(DC-32).
+// 앱 틀(UI 개편 M5): 머리 계정 메뉴(app.md 구현 중 변경 960) · 화면 전환 뒤 포커스(DC-07) · 설정 왕복 복원(DC-06) · 끌어 놓기 덮개(DC-32).
 // 기준 ID는 work/app-v2/spec/ui-part2.md §16·ui-part1.md §1. 실제 레이아웃이 필요한 것(포커스·스크롤·rAF)만 여기서 본다.
 import type { Page } from '@playwright/test';
 import type { AuthStatusDto } from '../src/lib/bindings';
@@ -26,39 +26,36 @@ const signedOut: AuthStatusDto = { ...base, state: 'signedOut', channelName: nul
 const urlInput = (p: Page) => p.getByLabel(t('url.label'), { exact: true });
 const accountBtn = (p: Page) => p.locator('header [data-account-button]');
 const gear = (p: Page) => p.getByRole('banner').getByRole('button', { name: t('header.settings') });
-const accountH2 = (p: Page) => p.getByRole('heading', { name: t('settings.account'), level: 2 });
 const settingsH1 = (p: Page) => p.getByRole('heading', { name: t('header.settings'), level: 1 });
 /** 설정 뷰 첫 조작 요소(목표 절 없는 진입의 포커스 대상, DC-07 ②) */
 const firstSettingsControl = (p: Page) => p.locator('[data-settings-root]').getByRole('button', { name: t('folder.change') });
 
-test('왕복: 홈 → 계정 단추 → 계정 절 h2(고정 줄 아래) → [←] → 주소 칸 → 새로고침 뒤에도 계정 단추(T03.5·T07.3)', async ({ app }) => {
+test('왕복: 홈 → 계정 메뉴 열기·Esc로 닫기(설정으로 가지 않음) → 새로고침 뒤에도 계정 단추(app.md 구현 중 변경 960)', async ({ app }) => {
   const { page } = app;
   await app.open({ auth: base });
   const btn = accountBtn(page);
   await expect(btn).toHaveAccessibleName('테스트 채널');
+  await expect(btn).toHaveAttribute('aria-haspopup', 'menu');
   await btn.click();
-  await expect(accountH2(page)).toBeFocused();
-  const [h2Top, barBottom] = await page.evaluate(() => [
-    document.activeElement!.getBoundingClientRect().top,
-    document.querySelector('header.toolbar')!.getBoundingClientRect().bottom,
-  ]);
-  expect(h2Top).toBeGreaterThanOrEqual(barBottom);
-  await page.getByRole('button', { name: t('header.back') }).click();
-  await expect(urlInput(page)).toBeFocused();
+  await expect(page.getByRole('menuitem', { name: t('account.logout') })).toBeVisible();
+  await expect(settingsH1(page)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menuitem')).toHaveCount(0);
+  await expect(btn).toBeFocused();
   await page.reload();
   await page.waitForFunction(() => window.__e2e?.subscribed() === true);
   await expect(accountBtn(page)).toBeVisible();
   await app.axe('계정 단추 홈');
 });
 
-test('설정에서 계정 단추: 뷰·설정 루트 노드 그대로, 포커스 = 계정 절 h2(T03.6)', async ({ app }) => {
+test('설정에서 계정 메뉴: 뷰·설정 루트 노드 그대로, 메뉴가 열린다(app.md 구현 중 변경 960)', async ({ app }) => {
   const { page } = app;
   await app.open({ auth: base });
   await gear(page).click();
   await expect(settingsH1(page)).toBeVisible();
   await page.evaluate(() => ((document.querySelector('[data-settings-root]') as HTMLElement & { __mark?: number }).__mark = 1));
   await accountBtn(page).click();
-  await expect(accountH2(page)).toBeFocused();
+  await expect(page.getByRole('menuitem', { name: t('account.logout') })).toBeVisible();
   await expect(settingsH1(page)).toBeVisible();
   expect(await page.evaluate(() => (document.querySelector('[data-settings-root]') as HTMLElement & { __mark?: number }).__mark)).toBe(1);
 });
@@ -82,21 +79,15 @@ test('로그인 없는 빌드(disabled)의 툴바 끝 칸은 [⚙] 하나(T03.7)
   await expect(page.locator('header .toolbar-end button')).toHaveCount(1);
 });
 
-test('로그아웃 대화상자를 여는 조작은 앱 전체에 하나(설정 › 계정 절), 계정 자리 role=menu 0, 계정 절 첫 포커스는 [로그아웃…]이 아니다(T03.8)', async ({ app }) => {
+test('계정 메뉴: 오프라인이면 [다시 연결]이 [로그아웃…] 앞, [로그아웃…]은 확인 대화상자를 연다(app.md 구현 중 변경 960)', async ({ app }) => {
   const { page } = app;
   await app.open({ auth: { ...base, offline: { since: 1_767_322_800, graceUntil: 1_767_582_000 } } });
-  await expect(page.getByRole('button', { name: t('account.logout') })).toHaveCount(0);
-  await expect(page.locator('header [role="menu"], header [aria-haspopup]')).toHaveCount(0);
   await accountBtn(page).click();
-  await expect(accountH2(page)).toBeFocused();
-  await expect(page.getByRole('button', { name: t('account.logout') })).toHaveCount(1);
-  // 오프라인이면 계정 행 [다시 연결]이 [로그아웃…] 앞에 있다(DC-03 ④)
-  const order = await page.evaluate((names) => [...document.querySelectorAll('[data-settings-root] button')].map((b) => b.textContent?.trim()).filter((x) => names.includes(x!)), [t('auth.reconnect'), t('account.logout')]);
-  expect(order).toEqual([t('auth.reconnect'), t('account.logout')]);
-  await page.keyboard.press('Tab');
-  // 오프라인 배너에도 [다시 연결]이 있다(UI 개편 DC-04): 계정 행의 단추로 좁힌다
-  await expect(page.locator('[data-settings-root]').getByRole('button', { name: t('auth.reconnect') })).toBeFocused();
-  await page.getByRole('button', { name: t('account.logout') }).click();
+  const items = page.getByRole('menuitem');
+  await expect(items).toHaveCount(2);
+  await expect(items.nth(0)).toHaveAccessibleName(t('auth.reconnect'));
+  await expect(items.nth(1)).toHaveAccessibleName(t('account.logout'));
+  await items.nth(1).click();
   await expect(page.getByRole('alertdialog', { name: t('dialog.logout.title') })).toBeVisible();
 });
 
@@ -146,7 +137,7 @@ test('설정을 아직 못 읽어 첫 조작 요소가 꺼져 있으면 툴바 h
   expect(seen).toEqual(['h1']);
 });
 
-test('목표 절 진입: …에 관하여 → 정보 절 h2, 쿠키가 필요한 실패 → 쿠키 절, 계정 단추 → 계정 절 h2. 셋 다 [변경…]으로 가지 않는다(T07.2)', async ({ app }) => {
+test('목표 절 진입: …에 관하여 → 정보 절 h2, 쿠키가 필요한 실패 → 쿠키 절. 둘 다 [변경…]으로 가지 않는다(T07.2)', async ({ app }) => {
   const { page } = app;
   const url = 'https://chzzk.naver.com/video/1234567';
   await app.open({ auth: base, resolve: { [url]: { error: err('authRequired', { stage: 'resolve' }) } } });
@@ -163,9 +154,6 @@ test('목표 절 진입: …에 관하여 → 정보 절 h2, 쿠키가 필요한
   await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[data-settings-root]') && document.activeElement?.tagName === 'INPUT')).toBe(true);
   await page.keyboard.press('Escape');
 
-  await accountBtn(page).click();
-  await expect(accountH2(page)).toBeFocused();
-  await expect(firstSettingsControl(page)).not.toBeFocused();
 });
 
 test('Esc·[←] → 주소 칸, 잠김 → 로그인 첫 화면 주 단추, 잠김 풀림 → 주소 칸(T07.3)', async ({ app }) => {

@@ -16,6 +16,7 @@
   import { platform } from '../../stores/platform.svelte';
   import { resolver } from '../../stores/resolve.svelte';
   import { settings } from '../../stores/settings.svelte';
+  import { recentRemoval } from '../../stores/recentRemoval.svelte';
   import { ui } from '../../stores/ui.svelte';
   import { useDelayedLoading } from '../../useDelayedLoading.svelte';
   import ClipboardSuggestion from './ClipboardSuggestion.svelte';
@@ -40,13 +41,21 @@
     void (resolver.state.kind === 'error' ? resolver.state.gen : null);
     untrack(() => reportCopied.reset());
   });
+  // 최근 영상 [×]로 지우기를 기다리는 항목은 숨긴다(stores/recentRemoval, app.md 구현 중 변경 963)
+  const recentItems = $derived((settings.dto?.recentVods ?? []).filter((v) => !recentRemoval.hidden.has(v.url)));
+
   /** 닫았거나 이미 불러온 주소는 다시 제안하지 않는다 */
   const dismissed = new SvelteSet<string>();
 
   // 어느 길(붙여넣기·Enter·드롭·최근 VOD·제안)로든 불러온 주소는 다시 제안하지 않는다(patterns.md §7 "같은 값은 한 번만")
   $effect(() => {
     const s = resolver.state;
-    if (s.kind === 'loading') untrack(() => dismissed.add(s.url));
+    if (s.kind === 'loading')
+      untrack(() => {
+        dismissed.add(s.url);
+        // 지우기를 기다리던 최근 영상을 다시 불러왔으면 지우기를 거둔다(다시 쓰려는 항목을 지우지 않게)
+        recentRemoval.cancel(s.url);
+      });
   });
 
   // 입력줄에 글이 생겨 숨긴 제안은 버린다(비우면 다음 창 포커스 때 다시 묻는다)
@@ -280,10 +289,12 @@
   {:else}
     <!-- 불러오는 동안에도 같은 자리·같은 높이로 남고 [다시 열기]만 막힌다(DC-30). 막힌 이유는 상태 칸의 불러오는 중 글 -->
     <RecentList
-      items={settings.dto?.recentVods ?? []}
+      items={recentItems}
       busy={loading}
       busyReason={URL_STATUS_ID}
       onreopen={(url) => void resolver.load(url)}
+      onremove={(url, title) => recentRemoval.remove(url, title)}
+      onemptied={() => ui.urlTarget?.focus()}
     />
   {/if}
 </div>

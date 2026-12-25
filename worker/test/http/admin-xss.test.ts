@@ -49,7 +49,7 @@ it("관리 화면과 내 기기 화면은 HTML·bidi 문자를 이스케이프�
   if (!c.ok) throw new Error("continueApp");
   const k = await s.consume(await sha256Hex(c.state), await sha256Hex(c.binder), now);
   if (!k.ok) throw new Error("consume");
-  expect(await s.finish(k.flowId, { type: "user", channelId: D4, channelName: "\u202E관리자\u200B<b>" }, ADMINS, now)).toMatchObject({ type: "loopback", result: "denied" });
+  expect(await s.finish(k.flowId, { type: "user", channelId: D4, channelName: "\u202E관리자\u200B<b>" }, ADMINS, now, undefined, null)).toMatchObject({ type: "loopback", result: "denied" });
 
   // 메모에 태그와 bidi 문자
   expect((await s.allow(B2, "<img src=x onerror=alert(1)>\u2066", A1, now)).ok).toBe(true);
@@ -62,7 +62,7 @@ it("관리 화면과 내 기기 화면은 HTML·bidi 문자를 이스케이프�
   if (!ac.ok) throw new Error("continueApp");
   const ak = await s.consume(await sha256Hex(ac.state), await sha256Hex(ac.binder), now);
   if (!ak.ok) throw new Error("consume");
-  const af = await s.finish(ak.flowId, { type: "user", channelId: B2, channelName: "허용 채널" }, ADMINS, now);
+  const af = await s.finish(ak.flowId, { type: "user", channelId: B2, channelName: "허용 채널" }, ADMINS, now, undefined, null);
   expect(af).toMatchObject({ type: "loopback", result: "ok", port: PORT });
   if (af.type !== "loopback") throw new Error("finish");
   const claimed = await s.redeem(await sha256Hex(af.grant), verifier, ADMINS, now);
@@ -111,7 +111,7 @@ it("확인 페이지의 채널 이름과 400 오류 화면의 되돌려 채운 �
   const ak = await s.consume(await sha256Hex(ac.state), await sha256Hex(ac.binder), now);
   if (!ak.ok) throw new Error("consume");
   expect((await s.allow(B2, "메모", A1, now)).ok).toBe(true);
-  await s.finish(ak.flowId, { type: "user", channelId: B2, channelName: "\u202E<script>x</script>\u200B" }, ADMINS, now);
+  await s.finish(ak.flowId, { type: "user", channelId: B2, channelName: "\u202E<script>x</script>\u200B" }, ADMINS, now, undefined, null);
 
   const admin = (await webLoginHttp(fake, "a1")).browser;
   const confirm = await (await admin.get(`/admin/${B2}/disallow`)).text();

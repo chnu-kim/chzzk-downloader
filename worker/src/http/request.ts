@@ -92,6 +92,12 @@ export function isFormContentType(req: Request): boolean {
   return type.trim().toLowerCase() === "application/x-www-form-urlencoded";
 }
 
+/** 폼 본문(형식·상한이 맞지 않으면 null) */
+export async function readForm(req: Request): Promise<URLSearchParams | null> {
+  const text = isFormContentType(req) ? await readCapped(req, FORM_MAX) : null;
+  return text === null ? null : new URLSearchParams(text);
+}
+
 /** 같은 이름이 정확히 하나일 때만 그 값, 아니면 null(중복 필드로 검사를 우회하지 못하게 한다) */
 export function oneField(form: URLSearchParams, name: string): string | null {
   const all = form.getAll(name);

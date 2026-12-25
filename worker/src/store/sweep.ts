@@ -38,11 +38,10 @@ export function sweep(db: Db, now: number): { readonly deleted: number; readonly
   // 살아 있는 세션(폐기 전·만료 전)이 있는 채널은 남긴다: 세션 최대 수명(SESSION_MAX_MS)이 만료 기간보다 짧아 원칙상 없지만,
   // V5로 되돌린 동안 사용 시각을 못 남긴 채널이 다시 배포된 뒤 세션째 끊기지 않게 한다(그 세션의 다음 회전이 시각을 새로 한다).
   // 이 행이 지워지면 아래 두 문장이 그 채널이 주인·편집자인 위임과 주인인 초대를 같은 청소에서 지운다(허가 시각 대조, 구현 중 변경 105 (라))
-  deleted += db.run(
-    `DELETE FROM allowlist WHERE ${ALLOW_LAST_USED_SQL} <= ? AND NOT EXISTS (SELECT 1 FROM session s WHERE s.channel_id = allowlist.channel_id AND s.status <> 'revoked' AND s.expires_at > ?)`,
-    now - ALLOWLIST_IDLE_MS,
-    now,
-  );
+  const idleAllow = `${ALLOW_LAST_USED_SQL} <= ? AND NOT EXISTS (SELECT 1 FROM session s WHERE s.channel_id = allowlist.channel_id AND s.status <> 'revoked' AND s.expires_at > ?)`;
+  // 동의 기록은 허가 행과 함께 지운다(ADR-0802). 허가 행이 없는 관리자 채널의 기록은 남는다
+  deleted += db.run(`DELETE FROM terms_consent WHERE channel_id IN (SELECT channel_id FROM allowlist WHERE ${idleAllow})`, now - ALLOWLIST_IDLE_MS, now);
+  deleted += db.run(`DELETE FROM allowlist WHERE ${idleAllow}`, now - ALLOWLIST_IDLE_MS, now);
   // 허가 시각이나 주인의 판정용 ID가 어긋난 행(허가 행 없는 관리자로 맺은 NULL 행은 admins를 모르므로 읽는 쪽 판정에 맡긴다, 구현 중 변경 105 (라)(마)).
   // 안쪽 a는 늘 있는 행이라 판정용 ID를 channel_id로 메워도 된다(admission과 같은 규칙)
   deleted += db.run(

@@ -1046,6 +1046,12 @@ test('checkGeneratedDocs·checkGeneratedLegal: 내보내기 순서·문서 메�
   assert.ok(checkGeneratedDocs(swapped).length > 0, '순서');
   const legal = ['// 생성물', 'import type { MdPage } from "./markup";', 'export const LEGAL: readonly MdPage[] = [', `  ${JSON.stringify({ ...page, slug: 'terms', effective: '2026-12-16' })},`, '];', ''].join('\n');
   assert.deepEqual(checkGeneratedLegal(legal), []);
+  // 동의 판(ADR-0802)은 이용약관에만, 모양이 맞을 때만
+  const consent = (slug, terms) => legal.replace(/^  \{.*\}(?=,$)/m, () => '  ' + JSON.stringify({ ...page, slug, effective: '2027-02-01', terms }));
+  const okTerms = { previous: '2026-12-24', consent: ['2027-02-01'], change: '요지' };
+  assert.deepEqual(checkGeneratedLegal(consent('terms', okTerms)), []);
+  assert.ok(checkGeneratedLegal(consent('privacy', okTerms)).length > 0, '처리방침에는 없다');
+  for (const bad of [{ ...okTerms, consent: [] }, { ...okTerms, consent: ['x'] }, { ...okTerms, previous: null }, { ...okTerms, more: 1 }]) assert.ok(checkGeneratedLegal(consent('terms', bad)).length > 0);
   assert.ok(checkGeneratedLegal(legal.replace('LEGAL', 'DOCS')).length > 0);
   assert.equal(GENERATED_DOCS_FILE, 'src/http/docs.generated.ts');
   assert.equal(GENERATED_LEGAL_FILE, 'src/http/legal.generated.ts');

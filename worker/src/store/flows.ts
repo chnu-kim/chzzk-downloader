@@ -4,10 +4,11 @@
 // 웹 흐름은 start 때 바로 redirected이고 허용되면 그 자리에서 지운다. 흐름 하나가 만료를 앞당기지 못한다(종결해도 expires_at은 그대로 이상).
 // 앱 흐름은 종결 때 1회용 grant(해시만 저장, 2분)를 받고 redeem이 grant + 앱 비밀(loginVerifier)로 결과를 한 번 건넨다(구현 중 변경 88).
 // 예외 하나: 앱이 수령(redeem ok)한 흐름은 now + 2분으로 앞당긴다(허용 채널의 로그인이 끝난 뒤라 슬롯 순환과 무관, 구현 중 변경 28 (마)).
-import { CHANNEL_ID, NAME_MAX, admission, autoAdmit, clip, recordDenied, touchAllowedName, touchLastLogin } from "./allowlist";
+import { CHANNEL_ID, NAME_MAX, admission, autoAdmit, autoAdmitCheck, clip, recordDenied, touchAllowedName, touchLastLogin } from "./allowlist";
 import type { Db } from "./db";
-import { acceptInvite, claimInvite, claimedInviteOwner, completeClaimed, firstClaimedInvite, tracedClaims } from "./delegation";
+import { acceptInvite, claimInvite, claimedInviteOwner, completeClaimed, firstClaimedInvite, inviteView, tracedClaims } from "./delegation";
 import { activate, insertUnclaimed, insertWeb, type TokenPair } from "./sessions";
+import { consentState, recordConsent } from "./terms";
 import type {
   ConsumeResult,
   ContinueResult,
@@ -23,6 +24,8 @@ import type {
   LoginPageView,
   Minted,
   RedeemResult,
+  TermsGate,
+  TermsView,
 } from "./types";
 
 export const FLOW_TTL_MS = 600_000;
@@ -157,6 +160,10 @@ export function finish(
   issued: { sessionId: string; cookie: Minted; csrf: string; grant: Minted },
   admins: readonly string[],
   now: number,
+  /** 이용약관 동의 요구. 필수 인자다: 빠뜨린 호출이 동의 없이 가입시키지 않게 컴파일러가 막는다 */
+  terms: TermsGate | null,
+  /** 동의 화면의 [동의하고 계속](acceptTerms만 true) */
+  agreed = false,
 ): FinishSettled {
   const row = db.first<{ id: string; kind: FlowKind; client: string | null; port: number | null; poll_verifier: string | null; expires_at: number; invite_hash: string | null }>(
     "SELECT id, kind, client, port, poll_verifier, expires_at, invite_hash FROM flow WHERE id = ? AND status = 'exchanging' AND expires_at > ?",
@@ -196,12 +203,19 @@ export function finish(
 
   const name = clip(outcome.channelName, NAME_MAX);
   let adm = admission(db, outcome.channelId, admins);
+  const adminsOk = Array.isArray(admins) && admins.every((x) => typeof x === "string");
+  // 이용약관 동의(ADR-0802): 들어올 수 있는 채널인데 유효한 동의가 없으면 여기서 멈춘다. 흐름 행만 쓴다(허가 행·오늘 센 수·이름·마지막 사용·초대·세션은 그대로).
+  // 거부될 채널에는 묻지 않는다. 동의 뒤 acceptTerms가 판정부터 다시 한다
+  if (terms !== null && !agreed && (adm.allowed || (adminsOk && autoAdmitCheck(db, outcome.channelId, admins, now).ok)) && consentState(db, outcome.channelId, terms) !== "ok") {
+    db.run("UPDATE flow SET terms_at = ?, channel_id = ?, channel_name = ? WHERE id = ?", now, outcome.channelId, name, row.id);
+    return { type: "terms" };
+  }
   // 자동 허가(allowlist-open.md §3.1): 허가 판정이 거부일 때만, 같은 트랜잭션에서. 순서는 청구 흔적 읽기 → 허가 → 청구 초대 완성 → 거부 기록 삭제
   // (관리자 [허가]와 같다: 거부 기록이 먼저 지워지면 흔적이 끊겨 위임이 생기지 않는다). admins가 문자열 배열이 아니면 자동 허가를 하지 않는다(fail closed)
   let denyReason: DenyReason | null = null;
   let capInvalid = false;
   let autoAllowed = false;
-  if (!adm.allowed && Array.isArray(admins) && admins.every((x) => typeof x === "string")) {
+  if (!adm.allowed && adminsOk) {
     const traced = tracedClaims(db, outcome.channelId);
     const a = autoAdmit(db, outcome.channelId, name, admins, now);
     if (a.ok) {
@@ -248,6 +262,7 @@ export function finish(
   touchAllowedName(db, outcome.channelId, name);
   // 로그인 성공(앱·웹)은 허가 기록의 사용이다(미사용 만료, 구현 중 변경 122)
   touchLastLogin(db, outcome.channelId, now);
+  if (terms !== null && agreed) recordConsent(db, outcome.channelId, terms.version, now);
   if (isApp) {
     insertUnclaimed(db, { id: issued.sessionId, channelId: outcome.channelId, channelName: name, client: row.client, expiresAt: doneExp }, now);
     db.run("UPDATE flow SET status = 'ok', session_id = ?, expires_at = ?, grant_hash = ?, grant_exp = ? WHERE id = ?", issued.sessionId, doneExp, g?.hash ?? null, g?.exp ?? null, row.id);
@@ -265,6 +280,45 @@ export function finish(
   const web = { type: "web", cookieToken: issued.cookie.token, csrf: issued.csrf, expiresAt } as const;
   if (invite === undefined) return logged(web);
   return logged(inviteOwner === undefined ? { ...web, invite } : { ...web, invite, inviteOwner });
+}
+
+type WaitingRow = { id: string; channel_id: string; channel_name: string | null; invite_hash: string | null };
+const WAITING = "SELECT id, channel_id, channel_name, invite_hash FROM flow WHERE binder_hash = ? AND status = 'exchanging' AND terms_at IS NOT NULL AND channel_id IS NOT NULL AND expires_at > ?";
+
+/** 동의 화면: F 쿠키(binder)로 찾은 동의 대기 흐름. 확인 값은 AuthStore가 채운다(eraseFor = 허가 행이 있는 채널) */
+export function termsView(db: Db, binderHash: string, admins: readonly string[], gate: TermsGate, now: number): (Omit<TermsView, "erase"> & { readonly eraseFor: string | null }) | null {
+  const r = db.first<WaitingRow>(`${WAITING} LIMIT 1`, binderHash, now);
+  if (r === null) return null;
+  const listed = db.first("SELECT 1 AS x FROM allowlist WHERE channel_id = ?", r.channel_id) !== null;
+  const kind = consentState(db, r.channel_id, gate) === "old" ? "again" : admission(db, r.channel_id, admins).allowed ? "first" : "new";
+  return {
+    flowId: r.id,
+    channelName: r.channel_name ?? "",
+    kind,
+    inviteOwnerName: r.invite_hash === null ? null : (inviteView(db, r.invite_hash, null, admins, now)?.ownerName ?? null),
+    eraseFor: listed && !admins.includes(r.channel_id) ? r.channel_id : null,
+  };
+}
+
+/**
+ * 동의 화면의 답. 흐름 id(화면의 숨은 칸)와 binder(F 쿠키)가 같은 대기 흐름일 때만 한다: 다른 탭에서 다른 채널로 로그인해 F가 바뀌었으면
+ * 먼저 연 화면의 답이 새 채널에 적용되지 않는다. 한 번 답한 흐름은 대기에서 빠져 두 번째 요청은 gone이다
+ */
+export function answerTerms(
+  db: Db,
+  a: { readonly flowId: string; readonly binderHash: string; readonly agree: boolean },
+  issued: Parameters<typeof finish>[3],
+  admins: readonly string[],
+  now: number,
+  gate: TermsGate,
+): FinishSettled {
+  const r = db.first<WaitingRow>(`${WAITING} AND id = ?`, a.binderHash, now, a.flowId);
+  if (r === null) return { type: "gone" };
+  if (a.agree) return finish(db, r.id, { type: "user", channelId: r.channel_id, channelName: r.channel_name ?? "" }, issued, admins, now, gate, true);
+  // 동의하지 않음: 받은 채널 값을 바로 비운다. fail_code 'terms'는 완료 화면이 이유를 가르는 표지다(redeem은 cancelled에서 읽지 않는다)
+  const out = finish(db, r.id, { type: "cancelled" }, issued, admins, now, gate);
+  db.run("UPDATE flow SET channel_id = NULL, channel_name = NULL, terms_at = NULL, fail_code = 'terms' WHERE id = ?", r.id);
+  return out;
 }
 
 /**
@@ -290,8 +344,8 @@ function asDenyReason(v: string | null): DenyReason | null {
 
 /** 완료 페이지: binder 쿠키로 자기 흐름의 결과를 본다 */
 export function doneView(db: Db, binderHash: string, admins: readonly string[] | null, now: number): DoneView | null {
-  const r = db.first<{ kind: FlowKind; status: DoneView["status"]; channel_name: string | null; channel_id: string | null; invite_hash: string | null; deny_reason: string | null }>(
-    "SELECT kind, status, channel_name, channel_id, invite_hash, deny_reason FROM flow WHERE binder_hash = ? AND expires_at > ? AND status IN ('ok','denied','cancelled','failed') LIMIT 1",
+  const r = db.first<{ kind: FlowKind; status: DoneView["status"]; channel_name: string | null; channel_id: string | null; invite_hash: string | null; deny_reason: string | null; fail_code: string | null }>(
+    "SELECT kind, status, channel_name, channel_id, invite_hash, deny_reason, fail_code FROM flow WHERE binder_hash = ? AND expires_at > ? AND status IN ('ok','denied','cancelled','failed') LIMIT 1",
     binderHash,
     now,
   );
@@ -299,7 +353,7 @@ export function doneView(db: Db, binderHash: string, admins: readonly string[] |
   // 거부된 웹 흐름 행은 invite_hash를 그대로 품고 남는다: 그 초대를 이 채널이 청구했고 아직 유효할 때만 주인 이름을 준다
   const inviteOwnerName =
     r.status === "denied" && r.invite_hash !== null && r.channel_id !== null && admins !== null ? claimedInviteOwner(db, r.invite_hash, r.channel_id, admins, now) : null;
-  return { kind: r.kind, status: r.status, channelName: r.channel_name, channelId: r.channel_id, inviteOwnerName, denyReason: r.status === "denied" ? asDenyReason(r.deny_reason) : null };
+  return { kind: r.kind, status: r.status, channelName: r.channel_name, channelId: r.channel_id, inviteOwnerName, denyReason: r.status === "denied" ? asDenyReason(r.deny_reason) : null, ...(r.status === "cancelled" && r.fail_code === "terms" ? { termsDeclined: true as const } : {}) };
 }
 
 // reason이 없으면 키 자체를 싣지 않는다(옛 응답과 같은 모양)

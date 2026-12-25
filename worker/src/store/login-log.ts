@@ -20,7 +20,8 @@ export function consumeEvent(r: ConsumeResult): LogEvent | null {
  * 사용자 결과(user)는 finish가 정한다: ok(app·web) · denied · cancelled · failed·gone(reason = 그 종류)
  */
 export function finishEvent(outcome: LoginOutcome, r: FinishResult, hint: LoginLogHint = {}, reason?: DenyReason | "auto_allowed"): LogEvent {
-  if (outcome.type === "cancelled") return ["auth.login.cancelled", kindOf(hint)];
+  if (r.type === "terms") return ["auth.terms.waiting", kindOf(hint)];
+  if (outcome.type === "cancelled") return ["auth.login.cancelled", { ...kindOf(hint), ...(hint.reason === undefined ? {} : { reason: hint.reason }) }];
   if (outcome.type === "failed") return ["auth.login.failed", { ...hint, reason: hint.reason ?? outcome.code }];
   // 앱 종결(loopback)은 result가 이벤트를 정한다
   const t = r.type === "loopback" ? r.result : r.type;

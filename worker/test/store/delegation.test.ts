@@ -43,7 +43,7 @@ async function inviteLogin(stub: Stub, hash: string, channelId: string, now: num
   if (!s.ok) throw new Error(`startWebInvite ${s.code}`);
   const k = await stub.consume(await sha(s.state), await sha(s.binder), now);
   if (!k.ok) throw new Error(k.code);
-  return stub.finish(k.flowId, { type: "user", channelId, channelName: "들어온 채널" }, ADMINS, now);
+  return stub.finish(k.flowId, { type: "user", channelId, channelName: "들어온 채널" }, ADMINS, now, undefined, null);
 }
 const delegations = (stub: Stub) => query(stub, "SELECT * FROM delegation ORDER BY owner_channel_id, editor_channel_id");
 const invites = (stub: Stub) => query(stub, "SELECT * FROM invite ORDER BY token_hash");
@@ -432,14 +432,14 @@ describe("청구·자동 완성(finish 경로)", () => {
     if (!s.ok) throw new Error("startWeb");
     const k = await stub.consume(await sha(s.state), await sha(s.binder), T0);
     if (!k.ok) throw new Error("consume");
-    const f = await stub.finish(k.flowId, { type: "user", channelId: B2, channelName: "x" }, ADMINS, T0);
+    const f = await stub.finish(k.flowId, { type: "user", channelId: B2, channelName: "x" }, ADMINS, T0, undefined, null);
     expect(f.type).toBe("web");
     expect("invite" in f).toBe(false);
     const s2 = await stub.startWeb("203.0.113.40", 1000, T0);
     if (!s2.ok) throw new Error("startWeb");
     const k2 = await stub.consume(await sha(s2.state), await sha(s2.binder), T0);
     if (!k2.ok) throw new Error("consume");
-    expect(await stub.finish(k2.flowId, { type: "user", channelId: E5, channelName: "x" }, ADMINS, T0)).toEqual({ type: "denied" });
+    expect(await stub.finish(k2.flowId, { type: "user", channelId: E5, channelName: "x" }, ADMINS, T0, undefined, null)).toEqual({ type: "denied" });
     // webLogin 도우미도 그대로 동작한다
     expect((await webLogin(stub, { channelId: A1 })).cookieToken).toBeTruthy();
   });
@@ -565,13 +565,13 @@ describe("청구·자동 완성(finish 경로)", () => {
       flows.push(k.flowId);
     }
     const user = (channelId: string) => ({ type: "user", channelId, channelName: "들어온 채널" }) as const;
-    expect(await stub.finish(flows[0]!, user(E5), ADMINS, T0 + 3)).toEqual({ type: "denied", invitePending: "주인" });
+    expect(await stub.finish(flows[0]!, user(E5), ADMINS, T0 + 3, undefined, null)).toEqual({ type: "denied", invitePending: "주인" });
     const before = (await invites(stub))[0]!;
-    expect(await stub.finish(flows[1]!, user(E5), ADMINS, T0 + 50)).toEqual({ type: "denied", invitePending: "주인" });
+    expect(await stub.finish(flows[1]!, user(E5), ADMINS, T0 + 50, undefined, null)).toEqual({ type: "denied", invitePending: "주인" });
     const after = (await invites(stub))[0]!;
     expect(after.claimed_at).toBe(before.claimed_at);
     expect(after.expires_at).toBe(before.expires_at);
-    expect(await stub.finish(flows[2]!, user(F6), ADMINS, T0 + 51)).toEqual({ type: "denied" });
+    expect(await stub.finish(flows[2]!, user(F6), ADMINS, T0 + 51, undefined, null)).toEqual({ type: "denied" });
     expect((await invites(stub))[0]!.claimed_channel_id).toBe(E5);
   });
 });
@@ -628,7 +628,7 @@ describe("removeEditor·leaveDelegation·목록", () => {
     const binder = await sha(s.binder);
     const k = await stub.consume(await sha(s.state), binder, T0 + 2);
     if (!k.ok) throw new Error(k.code);
-    expect(await stub.finish(k.flowId, { type: "user", channelId: E5, channelName: "잘못 들어온 채널" }, ADMINS, T0 + 3)).toHaveProperty("invitePending");
+    expect(await stub.finish(k.flowId, { type: "user", channelId: E5, channelName: "잘못 들어온 채널" }, ADMINS, T0 + 3, undefined, null)).toHaveProperty("invitePending");
     expect(await stub.cancelClaim("f".repeat(64), T0 + 4)).toBe(false);
     expect(await stub.cancelClaim("zz", T0 + 4)).toBe(false);
     expect(await invites(stub)).toHaveLength(1);
@@ -651,7 +651,7 @@ describe("removeEditor·leaveDelegation·목록", () => {
     const binder = await sha(s.binder);
     const k = await stub.consume(await sha(s.state), binder, T0 + 2);
     if (!k.ok) throw new Error(k.code);
-    await stub.finish(k.flowId, { type: "user", channelId: E5, channelName: "x" }, ADMINS, T0 + 3);
+    await stub.finish(k.flowId, { type: "user", channelId: E5, channelName: "x" }, ADMINS, T0 + 3, undefined, null);
     expect(await stub.cancelClaim(binder, T0 + 2 + 600_000)).toBe(false);
     expect(await invites(stub)).toHaveLength(1);
   });
@@ -668,7 +668,7 @@ describe("removeEditor·leaveDelegation·목록", () => {
       const binder = await sha(s.binder);
       const k = await stub.consume(await sha(s.state), binder, now);
       if (!k.ok) throw new Error(k.code);
-      expect(await stub.finish(k.flowId, { type: "user", channelId, channelName: "x" }, ADMINS, now + 1)).toEqual({ type: "denied" });
+      expect(await stub.finish(k.flowId, { type: "user", channelId, channelName: "x" }, ADMINS, now + 1, undefined, null)).toEqual({ type: "denied" });
       return binder;
     };
     // 남의 청구는 보이지 않고 지울 수도 없다
@@ -955,7 +955,7 @@ describe.each([
     const k = await stub.consume(await sha(s.state), await sha(s.binder), T0 + 3);
     if (!k.ok) throw new Error(k.code);
     await reAllow(stub, T0 + 4);
-    const r = await stub.finish(k.flowId, { type: "user", channelId: E5, channelName: "x" }, ADMINS, T0 + 7);
+    const r = await stub.finish(k.flowId, { type: "user", channelId: E5, channelName: "x" }, ADMINS, T0 + 7, undefined, null);
     expect(r).toEqual({ type: "denied" });
     expect("invitePending" in r).toBe(false);
     expect(await invites(stub)).toHaveLength(0);
@@ -1486,7 +1486,7 @@ describe("①-3 페이지 조회(구현 중 변경 106)", () => {
     if (!s.ok) throw new Error("start");
     const k = await stub.consume(await sha(s.state), await sha(s.binder), T0 + 2);
     if (!k.ok) throw new Error("consume");
-    await stub.finish(k.flowId, { type: "user", channelId: E5, channelName: "들어온 채널" }, ADMINS, T0 + 3);
+    await stub.finish(k.flowId, { type: "user", channelId: E5, channelName: "들어온 채널" }, ADMINS, T0 + 3, undefined, null);
     const b = await sha(s.binder);
     expect(await stub.doneView(b, T0 + 4, ADMINS)).toEqual({ kind: "web", status: "denied", channelName: "들어온 채널", channelId: E5, inviteOwnerName: "주인", denyReason: null, eraseCode: expect.objectContaining({ code: expect.stringMatching(/^[0-9A-Z]{8}$/) }) });
     expect(await stub.doneView(b, T0 + 4)).toMatchObject({ inviteOwnerName: null });
@@ -1495,7 +1495,7 @@ describe("①-3 페이지 조회(구현 중 변경 106)", () => {
     if (!s2.ok) throw new Error("start");
     const k2 = await stub.consume(await sha(s2.state), await sha(s2.binder), T0 + 5);
     if (!k2.ok) throw new Error("consume");
-    await stub.finish(k2.flowId, { type: "user", channelId: F6, channelName: "다른 거부" }, ADMINS, T0 + 6);
+    await stub.finish(k2.flowId, { type: "user", channelId: F6, channelName: "다른 거부" }, ADMINS, T0 + 6, undefined, null);
     expect(await stub.doneView(await sha(s2.binder), T0 + 7, ADMINS)).toMatchObject({ status: "denied", inviteOwnerName: null });
   });
 

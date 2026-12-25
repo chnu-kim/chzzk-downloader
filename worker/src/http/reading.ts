@@ -2,6 +2,7 @@
 // 공개 페이지는 쿠키를 읽지 않는다: 머리글 nav는 로그인 여부와 무관한 공개 nav이고 DO를 부르지 않는다(ADR-0041).
 import { ifNoneMatchHit } from "../core/conditional";
 import type { Ctx } from "../routes";
+import { pendingLegal } from "./legal-change";
 import { docOf, legalOf, renderDoc, renderDocsHome, renderLegal, renderNotFound } from "./docs-view";
 import { renderHelp, renderLicenses } from "./reading-view";
 
@@ -59,14 +60,17 @@ function legalPage(slug: "privacy" | "terms", ctx: Ctx): Response {
   return page === undefined ? renderNotFound(ctx.config, `/${slug}`) : renderLegal(ctx.config, page, ctx.now);
 }
 
+/** 정책 두 쪽의 메모 키: 시행일 전에는 예정 변경 안내가 있어 본문이 다르다(시행일이 지나면 다시 그린다) */
+const legalKey = (ctx: Ctx, slug: "privacy" | "terms"): string => `${keyOf(ctx, `/${slug}`)}|${pendingLegal(ctx.now).some((p) => p.slug === slug) ? "pending" : "current"}`;
+
 /** GET /privacy */
 export function privacy(req: Request, ctx: Ctx): Promise<Response> {
-  return cacheable(req, () => legalPage("privacy", ctx), keyOf(ctx, "/privacy"));
+  return cacheable(req, () => legalPage("privacy", ctx), legalKey(ctx, "privacy"));
 }
 
 /** GET /terms */
 export function terms(req: Request, ctx: Ctx): Promise<Response> {
-  return cacheable(req, () => legalPage("terms", ctx), keyOf(ctx, "/terms"));
+  return cacheable(req, () => legalPage("terms", ctx), legalKey(ctx, "terms"));
 }
 
 /** GET /docs */

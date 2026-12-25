@@ -5,6 +5,7 @@
 import { ADMIN_LIST_MAX, AUTO_ALLOW_CAP_MAX, AUTO_ALLOW_DEFAULT_CAP, CAP_FORMAT } from "../core/auto-allow";
 import { sanitizeName } from "../core/chzzk";
 import type { Db } from "./db";
+import { dropConsent } from "./terms";
 import type { AdminView, AllowResult, AuditAction, DenyReason, DisallowResult, SetAutoAllowCapResult } from "./types";
 
 export const CHANNEL_ID = /^[0-9a-f]{32}$/;
@@ -155,6 +156,7 @@ export function disallow(db: Db, channelId: string, by: string, admins: readonly
     db.run("UPDATE session SET channel_name = NULL WHERE channel_id = ?", channelId);
   }
   if (row !== null) db.run("DELETE FROM allowlist WHERE channel_id = ?", channelId);
+  dropConsent(db, channelId);
   // 세션·위임·초대는 허가 행의 유무와 관계없이 지운다: 관리자 목록에서 빠진 옛 관리자처럼 행 없이 세션이 있는 채널이 있고,
   // 남겨 두면 차단 뒤 다시 허가될 때 옛 토큰이 살아난다(sessions.ts 판정이 다시 생긴 행을 본다)
   db.run("UPDATE session SET status = 'revoked', revoked_at = ?, revoked_why = 'disallowed' WHERE channel_id = ? AND status <> 'revoked'", now, channelId);
@@ -231,12 +233,8 @@ export type AutoAdmit =
  * 이 파일은 delegation을 가져오지 않는다(순환 방지). 호출자는 이미 허가된 채널·관리자에게는 부르지 않는다
  */
 export function autoAdmit(db: Db, channelId: string, name: string, admins: readonly string[], now: number): AutoAdmit {
-  if (admins.length === 0) return { ok: false, reason: null, capInvalid: false };
-  if (db.first("SELECT 1 AS x FROM blocked WHERE channel_id = ?", channelId) !== null) return { ok: false, reason: "blocked", capInvalid: false };
-  const { cap, invalid } = autoAllowCap(db);
-  if (cap === 0) return { ok: false, reason: null, capInvalid: invalid };
-  const t = todayCount(db, now, cap);
-  if (t.count >= cap) return { ok: false, reason: "daily_limit", capInvalid: false };
+  const c = autoAdmitCheck(db, channelId, admins, now);
+  if (!c.ok) return c;
   db.run(
     "INSERT INTO allowlist (channel_id, channel_name, owner_channel_id, note, added_by, added_at, last_login_at) VALUES (?, ?, NULL, NULL, 'auto', ?, ?)",
     channelId,
@@ -244,9 +242,25 @@ export function autoAdmit(db: Db, channelId: string, name: string, admins: reado
     now,
     now,
   );
-  metaSet(db, "auto_allow_day", String(t.day));
-  metaSet(db, "auto_allow_count", String(t.count + 1));
+  metaSet(db, "auto_allow_day", String(c.day));
+  metaSet(db, "auto_allow_count", String(c.count + 1));
   return { ok: true };
+}
+
+/** 자동 허가 판정만(쓰기 0). 이용약관 동의를 묻기 전에 허가될 채널인지 볼 때도 쓴다 */
+export function autoAdmitCheck(
+  db: Db,
+  channelId: string,
+  admins: readonly string[],
+  now: number,
+): { readonly ok: true; readonly day: number; readonly count: number } | Extract<AutoAdmit, { ok: false }> {
+  if (admins.length === 0) return { ok: false, reason: null, capInvalid: false };
+  if (db.first("SELECT 1 AS x FROM blocked WHERE channel_id = ?", channelId) !== null) return { ok: false, reason: "blocked", capInvalid: false };
+  const { cap, invalid } = autoAllowCap(db);
+  if (cap === 0) return { ok: false, reason: null, capInvalid: invalid };
+  const t = todayCount(db, now, cap);
+  if (t.count >= cap) return { ok: false, reason: "daily_limit", capInvalid: false };
+  return { ok: true, day: t.day, count: t.count };
 }
 
 /** 하루 상한 저장(관리자). 범위 0~AUTO_ALLOW_CAP_MAX 정수, by는 채널 ID 형식이어야 한다. 감사 표 대신 meta에 바꾼 사람·시각을 남긴다(§3.4) */

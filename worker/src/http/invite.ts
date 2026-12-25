@@ -49,7 +49,7 @@ export async function inviteGet(req: Request, ctx: Ctx): Promise<Response> {
       return inviteFullPage(ctx.config, nav);
     case "open":
       return s === null
-        ? renderInvite(ctx.config, { ownerName: v.ownerName, token, entry: entryContext(req.headers) })
+        ? renderInvite(ctx.config, { ownerName: v.ownerName, token, entry: entryContext(req.headers), now: ctx.now })
         : renderInviteConfirm(ctx.config, { ownerName: v.ownerName, me: s.channelName, csrf: s.csrf, token, nav });
   }
 }

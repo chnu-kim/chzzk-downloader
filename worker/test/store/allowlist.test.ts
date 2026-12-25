@@ -8,7 +8,7 @@ const DAY_MS = 86_400_000;
 
 const deny = async (stub: ReturnType<typeof freshStub>, channelId: string, name: string, now: number) => {
   const b = await begin(stub, { now });
-  return stub.finish(b.flowId, { type: "user", channelId, channelName: name }, ADMINS, now);
+  return stub.finish(b.flowId, { type: "user", channelId, channelName: name }, ADMINS, now, undefined, null);
 };
 
 describe("allow·disallow", () => {
@@ -74,7 +74,7 @@ describe("allow·disallow", () => {
     await stub.allow(B2, "", A1, T0);
     const l = await appLogin(stub);
     const pending = await begin(stub);
-    await stub.finish(pending.flowId, { type: "user", channelId: B2, channelName: "채널" }, ADMINS, T0);
+    await stub.finish(pending.flowId, { type: "user", channelId: B2, channelName: "채널" }, ADMINS, T0, undefined, null);
     await stub.allow(C3, "", A1, T0);
     const other = await appLogin(stub, { channelId: C3 });
     expect(await stub.disallow(B2, A1, ADMINS, T0 + 1)).toEqual({ ok: true });
@@ -125,7 +125,7 @@ describe("denied", () => {
     const boot = await closedStub();
     expect(await boot.allow(B2, "친구 메모", A1, T0)).toEqual({ ok: true });
     const b = await begin(boot);
-    expect(await boot.finish(b.flowId, { type: "user", channelId: B2, channelName: "친구" }, [], T0)).toMatchObject({ type: "loopback", result: "denied" });
+    expect(await boot.finish(b.flowId, { type: "user", channelId: B2, channelName: "친구" }, [], T0, undefined, null)).toMatchObject({ type: "loopback", result: "denied" });
     expect(await boot.allowDenied(B2, D4, T0 + 1)).toBe(true);
     expect(await query(boot, "SELECT channel_id, note, added_by, added_at FROM allowlist")).toEqual([{ channel_id: B2, note: "친구 메모", added_by: A1, added_at: T0 }]);
     expect(await query(boot, "SELECT count(*) AS n FROM denied")).toEqual([{ n: 0 }]);

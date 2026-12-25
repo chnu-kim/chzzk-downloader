@@ -488,7 +488,7 @@ function readDocsIndex(root) {
 const META = {
   help: {},
   docs: { summary: 'required', updated: 'optional', related: 'optional' },
-  legal: { effective: 'required', updated: 'optional', summary: 'optional' },
+  legal: { effective: 'required', updated: 'optional', summary: 'optional', previous: 'optional', consent: 'optional', change: 'optional' },
 };
 
 /**
@@ -531,6 +531,13 @@ export function readSite(root) {
     errs.push(...linkErrors(d.rel, `/docs/${d.slug}`, d.links, paths, anchors));
     for (const r of d.related) if (!docs.some((x) => x.slug === r) || r === d.slug) errs.push(`${d.rel}: 관련:의 ${r}이(가) 다른 문서 slug가 아니다`);
   }
+  // 동의 줄은 이용약관에만, 세 줄을 함께 둔다. 이전 시행 < 시행이고 동의 날짜는 시행일을 넘지 않는다(ADR-0802)
+  for (const l of legal) {
+    const some = l.previous !== null || l.consent !== null || l.change !== null;
+    if (!some) continue;
+    if (l.slug !== 'terms' || l.previous === null || l.consent === null || l.change === null) errs.push(`${l.rel}: 이전 시행:·동의:·바뀐 요지:는 이용약관에만 셋을 함께 둔다`);
+    else if (l.previous >= l.effective || l.consent.at(-1) > l.effective) errs.push(`${l.rel}: 이전 시행은 시행일보다 이르고 동의 날짜는 시행일을 넘지 않아야 한다`);
+  }
   for (const l of legal) errs.push(...linkErrors(l.rel, `/${l.slug}`, l.links, paths, anchors));
   if (errs.length) throw new GenError(errs.join('\n'));
   return { help, docs, legal, paths, anchors };
@@ -544,7 +551,7 @@ function assertClean(rel, value) {
 }
 
 /** 쪽 하나 → 생성물 JSON(필드 순서 고정) */
-const pageJson = (slug, p) => ({ slug, title: p.title, summary: p.summary, updated: p.updated, effective: p.effective, related: p.related, blocks: p.blocks });
+const pageJson = (slug, p) => ({ slug, title: p.title, summary: p.summary, updated: p.updated, effective: p.effective, related: p.related, ...(p.consent === null ? {} : { terms: { previous: p.previous, consent: p.consent, change: p.change } }), blocks: p.blocks });
 
 function arrayModule(target, source, importLine, arrays) {
   const parts = arrays.map(({ name, type, items }) => `export const ${name}: readonly ${type}[] = [\n${items.map((x) => `  ${S(x)},\n`).join('')}];\n`);

@@ -208,6 +208,20 @@ async function authorizeToCallback(res) {
   return cb;
 }
 
+/**
+ * 콜백을 연다. 이용약관 동의 화면으로 보내면(시행일부터, ADR-0802) 화면을 열어 동의하고 그 답의 응답을 돌려준다.
+ * 이 E2E는 실제 시각으로 돌아 시행 전에는 콜백 응답 그대로다
+ */
+async function openCallback(cb, jar) {
+  const callback = await req("GET", cb, { jar });
+  if (callback.headers.get("location") !== "/auth/terms") return callback;
+  must(jar.has("cdl_f") && !jar.has("cdl_s"), "동의 전에 흐름 쿠키가 없거나 세션 쿠키가 있다");
+  const page = await browserGet(jar, "/auth/terms");
+  isStatus(page, 200, "이용약관 동의 화면");
+  const field = (n) => new RegExp(`name="${n}" value="([^"]+)"`).exec(page.html)?.[1] ?? "";
+  return browserPost(jar, page, "/auth/terms", { flow: field("flow"), version: field("version"), age: "yes", terms: "yes", choice: "agree" });
+}
+
 // ---- 앱 로그인 ----
 
 /** 앱 수신기 흉내: 127.0.0.1 임의 포트의 1회용 HTTP 서버. 받은 요청을 기록하고 200 text/plain으로 답한다(값은 출력하지 않는다) */
@@ -289,7 +303,7 @@ async function appLogin(account, ip) {
     must(!page.html.includes("확인 코드"), "확인 페이지에 확인 코드 문구가 남았다");
     const cont = await browserPost(jar, page, loginPath);
     const cb = await authorizeToCallback(cont);
-    callback = await req("GET", cb, { jar });
+    callback = await openCallback(cb, jar);
     loop = await followLoopback(flow, callback, receiver);
   } finally {
     await receiver.close();
@@ -609,7 +623,7 @@ const scenarios = [
       const start = await browserPost(jar, anonMe, "/auth/web/start", {}, { ip: IP_ADMIN });
       must(jar.has("cdl_f"), "웹 start가 흐름 쿠키를 주지 않았다");
       const cb = await authorizeToCallback(start);
-      const callback = await req("GET", cb, { jar });
+      const callback = await openCallback(cb, jar);
       isStatus(callback, 303, "웹 콜백");
       must(new URL(callback.headers.get("location") ?? "", E2E_ORIGIN).pathname === "/me", "웹 콜백이 /me로 보내지 않았다");
       const sessionLine = callback.headers.getSetCookie().map(cookieAttrs).find((c) => c.name === "cdl_s");
@@ -716,7 +730,7 @@ const scenarios = [
         const cb = await authorizeToCallback(cont);
         must(jar.has("cdl_f"), "[계속]이 흐름 쿠키를 주지 않았다");
         isStatus(await browserPost(jar, page, loginPath), 409, "같은 흐름의 두 번째 [계속]");
-        callback = await req("GET", cb, { jar });
+        callback = await openCallback(cb, jar);
         loop = await followLoopback(flow, callback, receiver);
         must(!jar.has("cdl_f"), "완료 뒤에도 흐름 쿠키가 남았다");
       } finally {
@@ -861,7 +875,7 @@ const scenarios = [
       must(page.res.headers.get("x-robots-tag") === "noindex", "초대 페이지가 noindex가 아니다");
       const start = await browserPost(jar, page, `${t1.path}/start`, {}, { ip: IP_DLG_C3 });
       const cb = await authorizeToCallback(start);
-      const callback = await req("GET", cb, { jar });
+      const callback = await openCallback(cb, jar);
       isStatus(callback, 303, "초대 콜백(거부)");
       const to = new URL(callback.headers.get("location") ?? "", E2E_ORIGIN);
       must(to.pathname === "/auth/done" && to.searchParams.get("r") === "denied", "거부 콜백이 /auth/done?r=denied로 보내지 않았다");
@@ -1021,7 +1035,7 @@ const scenarios = [
       const page2 = await browserGet(jarC, t2.path);
       isStatus(page2, 200, "비로그인 초대 페이지");
       const cb2 = await authorizeToCallback(await browserPost(jarC, page2, `${t2.path}/start`, {}, { ip: IP_DLG_C3B }));
-      const callback2 = await req("GET", cb2, { jar: jarC });
+      const callback2 = await openCallback(cb2, jarC);
       isStatus(callback2, 303, "초대 콜백(수락)");
       must(new URL(callback2.headers.get("location") ?? "", E2E_ORIGIN).pathname === `/me/delegations/done/${ID("b2")}`, "수락 콜백이 그 주인의 완료 페이지로 보내지 않았다");
       must(jarC.has("cdl_s") && !jarC.has("cdl_f") && !jarC.has("cdl_flash"), "수락 콜백의 쿠키가 세션 하나뿐이 아니다");

@@ -72,7 +72,8 @@ async function smallTargets(page: Page): Promise<string[]> {
       // 항목 자신의 글자(하위 목록 제외)가 링크 글자보다 길면 문장 안 링크다
       const own = box === null ? "" : [...box.childNodes].filter((n) => !(n instanceof Element && (n.tagName === "UL" || n.tagName === "OL"))).map((n) => n.textContent ?? "").join("");
       if (box !== null && own.replace(/\s+/g, "").length > (el.textContent ?? "").replace(/\s+/g, "").length) continue;
-      const r = el.getBoundingClientRect();
+      // 확인란은 감싼 label.checkbox 줄 전체가 누를 자리다(ADR-0501, 앱 갤러리와 같은 기준)
+      const r = ((el instanceof HTMLInputElement && el.type === "checkbox" ? el.closest("label.checkbox") : null) ?? el).getBoundingClientRect();
       if (r.width === 0 && r.height === 0) continue; // 닫힌 details 안 등
       if (r.width < min - 0.5 || r.height < min - 0.5) {
         const label = (el.textContent ?? "").trim().slice(0, 20) || el.getAttribute("aria-label") || el.getAttribute("name") || "";
@@ -275,7 +276,7 @@ for (const width of [1280, 1024, 960, 390, 320]) {
   });
 }
 
-test("페이지 목록은 서른일곱이고 이름이 겹치지 않는다", () => {
-  expect(PAGES.length).toBe(37);
-  expect(new Set(PAGES.map((p) => p.name)).size).toBe(37);
+test("페이지 목록은 마흔셋이고 이름이 겹치지 않는다", () => {
+  expect(PAGES.length).toBe(43);
+  expect(new Set(PAGES.map((p) => p.name)).size).toBe(43);
 });

@@ -13,6 +13,8 @@ const NAV = { kind: "member", channelName: "합성 편집자", isAdmin: false } 
 const MAC: EntryContext = { kind: "desktop", os: "mac", inApp: null };
 const PHONE: EntryContext = { kind: "phone", os: null, inApp: null };
 const KAKAO: EntryContext = { kind: "phone", os: null, inApp: "kakao" };
+/** 이용약관 동의 화면 시행일(2027-02-01) 전 */
+const BEFORE = Date.UTC(2027, 0, 15);
 const EVIL = "<script>alert(1)</script>\"'&합성";
 
 const count = (t: string, re: RegExp): number => (t.match(re) ?? []).length;
@@ -30,7 +32,7 @@ const noActive = (t: string) => {
 
 describe("renderInvite(비로그인)", () => {
   it("제목 → 본문 → 편집자가 되면(셋) → 유효 기간 → 고지 네 줄·처리방침 → [치지직으로 로그인](채움 lg) 하나 → 다른 계정 길 → 편집자 문서", async () => {
-    const res = renderInvite(CONFIG, { ownerName: "합성주인", token: TOKEN, entry: MAC });
+    const res = renderInvite(CONFIG, { ownerName: "합성주인", token: TOKEN, entry: MAC, now: BEFORE });
     expect(res.status).toBe(200);
     expect(res.headers.get("X-Robots-Tag")).toBe("noindex");
     const t = await res.text();
@@ -76,7 +78,7 @@ describe("renderInvite(비로그인)", () => {
   });
 
   it("카카오톡 안이면 로그인 전에 기본 브라우저 안내(정적 알림, 막지 않음)가 버튼 뒤에 있다", async () => {
-    const t = mainOf(await renderInvite(CONFIG, { ownerName: "합성주인", token: TOKEN, entry: KAKAO }).text());
+    const t = mainOf(await renderInvite(CONFIG, { ownerName: "합성주인", token: TOKEN, entry: KAKAO, now: BEFORE }).text());
     expect(t).toContain(COPY.inAppHint);
     expect(t.indexOf(COPY.inAppHint)).toBeGreaterThan(t.indexOf(`>${COPY.loginWithChzzk}</button>`));
     expect(t).not.toContain('role="status"');
@@ -84,7 +86,7 @@ describe("renderInvite(비로그인)", () => {
   });
 
   it("주인 이름은 이스케이프된다", async () => {
-    const t = await renderInvite(CONFIG, { ownerName: EVIL, token: TOKEN, entry: MAC }).text();
+    const t = await renderInvite(CONFIG, { ownerName: EVIL, token: TOKEN, entry: MAC, now: BEFORE }).text();
     expect(t).not.toContain("<script>alert");
     expect(t).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
   });

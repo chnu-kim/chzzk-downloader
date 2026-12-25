@@ -38,6 +38,8 @@ export interface MemberModel {
 export interface MeModel {
   /** anon(비로그인) 또는 member */
   readonly nav: Nav;
+  /** 요청 시각(시행 중인 약관 판) */
+  readonly now: number;
   /** main 첫 자식 알림(303 뒤 한 번) */
   readonly flash: FlashKind | null;
   /** Set-Cookie 등(덮지 않고 더한다) */
@@ -84,8 +86,8 @@ function editorsSection(m: MemberModel): SafeHtml {
 }
 
 /** 비로그인 판: 제목 → 한 줄 → 로그인 전 고지(법정 고지, 버튼보다 앞) → 폼(#start) */
-function signInBlock(): SafeHtml {
-  return html`<div class="status-card"><h1>${COPY.accountTitle}</h1><p>${COPY.meLead} ${COPY.loginTwice}</p><div id="start" class="cta">${consentBlock(undefined, COPY.landing.consent.revokeHere)}<form method="post" action="/auth/web/start"><button type="submit" class="btn btn-primary btn-xl">${COPY.loginWithChzzk}</button></form>${consentAfter()}</div></div>`;
+function signInBlock(now: number): SafeHtml {
+  return html`<div class="status-card"><h1>${COPY.accountTitle}</h1><p>${COPY.meLead} ${COPY.loginTwice}</p><div id="start" class="cta">${consentBlock(now, undefined, COPY.landing.consent.revokeHere)}<form method="post" action="/auth/web/start"><button type="submit" class="btn btn-primary btn-xl">${COPY.loginWithChzzk}</button></form>${consentAfter()}</div></div>`;
 }
 
 /** 사용 허가 상태: 채널 이름 줄 옆의 배지(이 화면에서 가장 중요한 상태라 본문 문장이 아니라 표지로, 사이트 개편 5회차 me-account-bar-type-mix) */
@@ -140,7 +142,7 @@ function memberBody(nav: Nav, m: MemberModel): SafeHtml {
 
 /** GET /me의 응답. 늘 200, UI 셸, noindex */
 export function renderMe(config: Config, m: MeModel): Response {
-  const body = m.member === null ? signInBlock() : memberBody(m.nav, m.member);
+  const body = m.member === null ? signInBlock(m.now) : memberBody(m.nav, m.member);
   return htmlPage(config, 200, COPY.accountTitle, body, {
     shell: m.member === null ? "status" : "ui",
     nav: m.member === null ? { kind: "anon" } : m.nav,

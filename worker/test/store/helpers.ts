@@ -53,7 +53,7 @@ export async function appLogin(stub: Stub, o: LoginOpts = {}) {
   const now = o.now ?? T0;
   const admins = o.admins ?? ADMINS;
   const b = await begin(stub, o);
-  const f = await stub.finish(b.flowId, { type: "user", channelId: o.channelId ?? B2, channelName: o.name ?? "허용 채널" }, admins, now);
+  const f = await stub.finish(b.flowId, { type: "user", channelId: o.channelId ?? B2, channelName: o.name ?? "허용 채널" }, admins, now, undefined, null);
   if (f.type !== "loopback" || f.result !== "ok") throw new Error(`finish ${JSON.stringify(f)}`);
   const c = await stub.redeem(await sha(f.grant), b.verifier, admins, now);
   if (c.status !== "ok") throw new Error(`redeem ${c.status}`);
@@ -73,7 +73,7 @@ export async function webLogin(stub: Stub, o: LoginOpts = {}) {
   if (!s.ok) throw new Error(`startWeb ${s.code}`);
   const k = await stub.consume(await sha(s.state), await sha(s.binder), now);
   if (!k.ok) throw new Error(`consume ${k.code}`);
-  const f = await stub.finish(k.flowId, { type: "user", channelId: o.channelId ?? A1, channelName: o.name ?? "관리자 채널" }, o.admins ?? ADMINS, now);
+  const f = await stub.finish(k.flowId, { type: "user", channelId: o.channelId ?? A1, channelName: o.name ?? "관리자 채널" }, o.admins ?? ADMINS, now, undefined, null);
   if (f.type !== "web") throw new Error(`finish ${f.type}`);
   return { cookieToken: f.cookieToken, csrf: f.csrf, expiresAt: f.expiresAt, state: s.state, binder: s.binder };
 }

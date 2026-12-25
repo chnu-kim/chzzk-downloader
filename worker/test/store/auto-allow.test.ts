@@ -13,7 +13,7 @@ const KST_MIDNIGHT = Date.UTC(2030, 0, 1, 15, 0, 0, 0);
 /** 앱 흐름 하나를 끝까지 진행하고 finish 결과와 redeem 결과를 돌려준다(redeem은 finish가 loopback일 때) */
 async function login(stub: Stub, channelId: string, now = T0, name = "새 채널") {
   const b = await begin(stub, { now });
-  const f = await stub.finish(b.flowId, { type: "user", channelId, channelName: name }, ADMINS, now);
+  const f = await stub.finish(b.flowId, { type: "user", channelId, channelName: name }, ADMINS, now, undefined, null);
   if (f.type !== "loopback") throw new Error(`finish ${f.type}`);
   const r = await stub.redeem(await sha(f.grant), b.verifier, ADMINS, now);
   return { f, r, b };
@@ -53,7 +53,7 @@ describe("자동 허가", () => {
     const stub = freshStub();
     const begun = [];
     for (let i = 1; i <= 21; i++) begun.push(await begin(stub, { now: T0, ip: `203.0.113.${i}` }));
-    const results = await Promise.all(begun.map((b, i) => stub.finish(b.flowId, { type: "user", channelId: chan(0xc00 + i), channelName: `채널${i}` }, ADMINS, T0)));
+    const results = await Promise.all(begun.map((b, i) => stub.finish(b.flowId, { type: "user", channelId: chan(0xc00 + i), channelName: `채널${i}` }, ADMINS, T0, undefined, null)));
     const ok = results.filter((r) => r.type === "loopback" && r.result === "ok");
     const denied = results.filter((r) => r.type === "loopback" && r.result === "denied");
     expect(ok).toHaveLength(20);
@@ -68,8 +68,8 @@ describe("자동 허가", () => {
     const b1 = await begin(stub, { now: T0, ip: "203.0.113.1" });
     const b2 = await begin(stub, { now: T0, ip: "203.0.113.2" });
     const [f1, f2] = await Promise.all([
-      stub.finish(b1.flowId, { type: "user", channelId: B2, channelName: "같은 채널" }, ADMINS, T0),
-      stub.finish(b2.flowId, { type: "user", channelId: B2, channelName: "같은 채널" }, ADMINS, T0),
+      stub.finish(b1.flowId, { type: "user", channelId: B2, channelName: "같은 채널" }, ADMINS, T0, undefined, null),
+      stub.finish(b2.flowId, { type: "user", channelId: B2, channelName: "같은 채널" }, ADMINS, T0, undefined, null),
     ]);
     expect(f1).toMatchObject({ result: "ok" });
     expect(f2).toMatchObject({ result: "ok" });
@@ -131,7 +131,7 @@ describe("자동 허가", () => {
   it("S10 부트스트랩(admins 비어 있음)은 거부이고 이유가 없으며 허가 행도 없다", async () => {
     const stub = freshStub();
     const b = await begin(stub, { now: T0 });
-    const f = await stub.finish(b.flowId, { type: "user", channelId: B2, channelName: "새 채널" }, [], T0);
+    const f = await stub.finish(b.flowId, { type: "user", channelId: B2, channelName: "새 채널" }, [], T0, undefined, null);
     expect(f).toMatchObject({ type: "loopback", result: "denied" });
     const r = await stub.redeem(await sha((f as { grant: string }).grant), b.verifier, [], T0);
     expect(r).toEqual({ status: "denied", channelName: "새 채널" });
@@ -142,7 +142,7 @@ describe("자동 허가", () => {
   it("S10b admins가 문자열 배열이 아니면 자동 허가를 하지 않는다(fail closed)", async () => {
     const stub = freshStub();
     const b = await begin(stub, { now: T0 });
-    const f = await stub.finish(b.flowId, { type: "user", channelId: B2, channelName: "새 채널" }, [A1, 7] as unknown as string[], T0);
+    const f = await stub.finish(b.flowId, { type: "user", channelId: B2, channelName: "새 채널" }, [A1, 7] as unknown as string[], T0, undefined, null);
     expect(f).toMatchObject({ result: "denied" });
     expect(await rows(stub, "allowlist")).toEqual([]);
   });
@@ -196,7 +196,7 @@ describe("자동 허가", () => {
     if (!s.ok) throw new Error("startWebInvite");
     const k = await stub.consume(await sha(s.state), await sha(s.binder), T0);
     if (!k.ok) throw new Error("consume");
-    expect(await stub.finish(k.flowId, { type: "user", channelId: C3, channelName: "편집자" }, ADMINS, T0)).toMatchObject({ type: "denied", invitePending: "주인" });
+    expect(await stub.finish(k.flowId, { type: "user", channelId: C3, channelName: "편집자" }, ADMINS, T0, undefined, null)).toMatchObject({ type: "denied", invitePending: "주인" });
     // 오늘: 상한을 열고 앱 흐름으로 다시 로그인 → 자동 허가, 위임이 생긴다
     await stub.setAutoAllowCap(20, A1, T0 + 1000);
     const { r } = await login(stub, C3, T0 + 1000, "편집자");
@@ -214,7 +214,7 @@ describe("자동 허가", () => {
     if (!s.ok) throw new Error("startWebInvite");
     const k = await stub.consume(await sha(s.state), await sha(s.binder), T0);
     if (!k.ok) throw new Error("consume");
-    const f = await stub.finish(k.flowId, { type: "user", channelId: D4, channelName: "편집자" }, ADMINS, T0);
+    const f = await stub.finish(k.flowId, { type: "user", channelId: D4, channelName: "편집자" }, ADMINS, T0, undefined, null);
     expect(f).toMatchObject({ type: "web", invite: "accepted", inviteOwner: B2 });
     expect(await query(stub, "SELECT added_by FROM allowlist WHERE channel_id = ?", D4)).toEqual([{ added_by: "auto" }]);
   });
@@ -233,7 +233,7 @@ describe("자동 허가", () => {
       if (!s.ok) throw new Error("startWebInvite");
       const k = await stub.consume(await sha(s.state), await sha(s.binder), T0 + 1);
       if (!k.ok) throw new Error("consume");
-      expect(await stub.finish(k.flowId, { type: "user", channelId: who, channelName: "편집자" }, ADMINS, T0 + 1), reason).toMatchObject({ type: "denied", invitePending: "주인" });
+      expect(await stub.finish(k.flowId, { type: "user", channelId: who, channelName: "편집자" }, ADMINS, T0 + 1, undefined, null), reason).toMatchObject({ type: "denied", invitePending: "주인" });
       expect(await query(stub, "SELECT deny_reason FROM flow WHERE channel_id = ?", who)).toEqual([{ deny_reason: reason }]);
     }
   });
@@ -335,7 +335,7 @@ describe("차단", () => {
   it("S16e 옛 빼기 이력은 V4 마이그레이션이 차단으로 옮겨서, 배포 직후 상한이 열려도 자동 허가되지 않는다(allowlist-open.md §4.6 (나))", async () => {
     const stub = freshStub();
     await runInDurableObject(stub, (i, state) => {
-      for (const t of ["refresh", "session", "flow", "allowlist", "denied", "audit", "delegation", "invite", "blocked", "crash_report", "meta"]) i.db.run(`DROP TABLE IF EXISTS ${t}`);
+      for (const t of ["refresh", "session", "flow", "allowlist", "denied", "audit", "delegation", "invite", "blocked", "crash_report", "terms_consent", "meta"]) i.db.run(`DROP TABLE IF EXISTS ${t}`);
       for (let v = 0; v < 3; v++) i.db.run(MIGRATIONS[v]!);
       i.db.run("INSERT INTO meta (k, v) VALUES ('schema_version', '3')");
       i.db.run("INSERT INTO audit (at, actor, action, target) VALUES (1, ?, 'disallow', ?)", A1, C3);
@@ -431,7 +431,7 @@ describe("상한 설정과 관리 화면", () => {
     if (!s.ok) throw new Error("startWeb");
     const k = await stub.consume(await sha(s.state), await sha(s.binder), T0);
     if (!k.ok) throw new Error("consume");
-    await stub.finish(k.flowId, { type: "user", channelId: B2, channelName: "새" }, ADMINS, T0);
+    await stub.finish(k.flowId, { type: "user", channelId: B2, channelName: "새" }, ADMINS, T0, undefined, null);
     expect(await stub.doneView(await sha(s.binder), T0)).toMatchObject({ status: "denied", denyReason: null });
     await stub.setAutoAllowCap(20, A1, T0);
     await stub.disallow(C3, A1, ADMINS, T0);
@@ -439,7 +439,7 @@ describe("상한 설정과 관리 화면", () => {
     if (!s2.ok) throw new Error("startWeb");
     const k2 = await stub.consume(await sha(s2.state), await sha(s2.binder), T0);
     if (!k2.ok) throw new Error("consume");
-    await stub.finish(k2.flowId, { type: "user", channelId: C3, channelName: "막힌" }, ADMINS, T0);
+    await stub.finish(k2.flowId, { type: "user", channelId: C3, channelName: "막힌" }, ADMINS, T0, undefined, null);
     expect(await stub.doneView(await sha(s2.binder), T0)).toMatchObject({ status: "denied", denyReason: "blocked" });
   });
 });

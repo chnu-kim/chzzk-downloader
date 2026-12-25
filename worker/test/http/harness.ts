@@ -40,7 +40,7 @@ export const store = () => env.AUTH.get(env.AUTH.idFromName(AUTH_STORE_NAME));
 /** 한 파일의 테스트는 같은 DO 저장소를 쓴다: 세션·허용목록·거부 기록을 세어 보는 테스트는 먼저 비운다(흐름 표는 건드리지 않는다) */
 export async function resetStore(): Promise<void> {
   await runInDurableObject(store(), (i) => {
-    for (const table of ["refresh", "session", "allowlist", "denied", "audit", "delegation", "invite", "blocked"]) i.db.run(`DELETE FROM ${table}`);
+    for (const table of ["refresh", "session", "allowlist", "denied", "audit", "delegation", "invite", "blocked", "terms_consent"]) i.db.run(`DELETE FROM ${table}`);
     // 자동 허가의 상한·오늘 센 수도 비운다(앞 테스트의 수가 다음 테스트의 상한을 먹지 않게)
     i.db.run("DELETE FROM meta WHERE k LIKE 'auto\\_allow\\_%' ESCAPE '\\'");
   });
@@ -91,7 +91,16 @@ export class Browser {
 
   async get(pathOrUrl: string, headers?: HeaderPatch): Promise<Response> {
     const url = new URL(pathOrUrl, this.origin).toString();
-    return this.absorb(await this.send(url, { method: "GET", headers: merge(this.cookieHeader(), headers) }));
+    const res = this.absorb(await this.send(url, { method: "GET", headers: merge(this.cookieHeader(), headers) }));
+    return this.autoAgree && new URL(url).pathname === "/auth/callback" && res.headers.get("Location") === "/auth/terms" ? this.answerTerms("agree") : res;
+  }
+
+  /** 이용약관 동의 화면을 열어 답한다(ADR-0802). autoAgree가 켜져 있으면 콜백 뒤에 저절로 한다 */
+  autoAgree = true;
+  async answerTerms(choice: "agree" | "decline"): Promise<Response> {
+    const t = await (await this.get("/auth/terms")).text();
+    const field = (n: string): string => new RegExp(`name="${n}" value="([^"]+)"`).exec(t)?.[1] ?? "";
+    return this.post("/auth/terms", undefined, formBody({ flow: field("flow"), version: field("version"), choice, ...(choice === "agree" ? { age: "yes", terms: "yes" } : {}) }));
   }
 
   /** form POST(본문 기본은 빈 문자열). 기본 헤더: 맞는 Origin·Sec-Fetch-Site·form Content-Type(null을 주면 그 헤더를 뺀다) */

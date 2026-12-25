@@ -171,7 +171,7 @@ function captionOf(o: { caption: string; captionHidden?: boolean; note?: string 
  * 접힘(details). 앵커 id는 이 안에 두지 않는다(닫힌 details 안의 앵커 이동은 확인되지 않았다).
  * id는 details 자신에게 단다: 링크가 접힘 머리(요약 줄)로 간다(랜딩의 감지한 운영체제 설치 방법, 사이트 개편 3회차)
  */
-export function disclosure(summary: string, body: HtmlValue, o: { open?: boolean; id?: string } = {}): SafeHtml {
+export function disclosure(summary: SafeHtml | string, body: HtmlValue, o: { open?: boolean; id?: string } = {}): SafeHtml {
   const id = o.id === undefined ? "" : html` id="${o.id}"`;
   return html`<details class="disclosure"${id}${o.open === true ? html` open` : ""}><summary>${icon("chevron-right")}${summary}</summary><div class="disclosure-panel">${body}</div></details>`;
 }

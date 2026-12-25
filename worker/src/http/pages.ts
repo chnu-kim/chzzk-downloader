@@ -43,7 +43,7 @@ export const NEXT = {
   appLogin: { href: "/docs/start#login", label: COPY.loginGuide },
   update: { href: "/docs/install#update", label: COPY.updateGuide },
   editors: { href: "/docs/editors", label: COPY.editorsDoc },
-  me: { href: "/me", label: COPY.devicesTitle },
+  me: { href: "/me", label: COPY.accountTitle },
   admin: { href: "/admin", label: COPY.reloadAdmin },
   help: { href: "/help", label: COPY.helpTitle },
   loginDenied: helpLink("login-denied"),

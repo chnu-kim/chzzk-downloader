@@ -690,7 +690,7 @@ README가 이 문서에 등록을 맡긴 과제다. 각 과제는 끝나면 ADR 
 1. **`allow.json`이 185 → 11이 됐다.** 이유 "(d)" 144개와 Worker `copy.ts`의 "(e)" 30개(사용자 결정으로 문구는 (d)가 반영했다)가 사라졌다. 남은 11개는 `site-css.ts`·`site-css.generated.ts`의 DT2·DT3 6개(이유 (e), Worker 생성 CSS)와 DC10 5개(이유 (f), `job.status.waitingNetwork` 등 연결 대기 문구)다. `design.allow_entries` 기준을 11로 조였다(로컬에서 센 값, §12 (a)-1 선례). 새 허용 항목은 0이다. `terms.json` allow(키 지정, 명세 문구가 자기 규칙에 걸리는 곳)에는 항목 셋을 더했다: L1 라벨 둘과 `confirmDisallow.title`의 "?"(content §19-17·18).
 2. **허용 목록 0은 (e)·(f) 뒤에도 남는 둘이 있다.** DT2·DT3는 (e)가 `site.css`를 새로 만들 때 지운다. DC10 5개는 (f)가 연결 대기 상태를 만들 때 지운다.
 3. **DC11을 허용 항목 없이 0으로 둔 방법은 키를 deck에 두지 않는 것이다.** 화면이 없는 키(앱 `settings.keepAwake*`, Worker 21개)는 (e)·(f)가 화면과 함께 되돌린다(content §19-15). 같은 값의 키는 하나로 합쳤다(§19-14). `copy.mjs`의 DC11은 `app/src-tauri/src/**/*.rs`의 인용도 참조로 센다(알림 키, §19-19).
-4. **옛 DC10 문서 불일치를 닫았다.** `adminOnly.title`·`badFormat.title`·`retryLater.body`·`landing.contact`는 §15.3에 있다. patterns.md의 action.cancelQueued는 `common.cancel`, clipboard.suggest는 `url.clipboard.title`, drop.hint는 `url.dropHere`로 고쳤다. 종류 차단·서킷 문구는 키 없는 문장으로 두었다.
+4. **옛 DC10 문서 불일치를 닫았다.** `adminOnly.title`·`badFormat.title`·`retryLater.body`·landing.contact(2026-12-25 지움)는 §15.3에 있다. patterns.md의 action.cancelQueued는 `common.cancel`, clipboard.suggest는 `url.clipboard.title`, drop.hint는 `url.dropHere`로 고쳤다. 종류 차단·서킷 문구는 키 없는 문장으로 두었다.
 5. **gate 결과.** `design-copy`·`design-lint`·`design-tokens`·`design-icons`·`scripts-test`·`scan`·`fmt`가 통과한다. `terms.json` allow의 `step3`·`step4`는 이미 실제 키(`settings.cookie.howto.step3|step4`)와 같아 바꿀 것이 없었다.
 
 ### (e) Worker 페이지

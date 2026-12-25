@@ -31,6 +31,10 @@ export const TOKEN_SECTIONS = ['root', 'dark-media', 'dark-theme', 'theme-scheme
 const WORKER_ONLY = new Set([
   '--text-hero',
   '--leading-hero',
+  // 홈페이지 재설계(2026-12-25)
+  '--text-jumbo',
+  '--leading-jumbo',
+  '--radius-panel',
   // 웹 개편 토큰(ADR-0036): 앱 생성물에도 이름이 생기지만 앱 화면은 쓰지 않는다
   '--text-section',
   '--leading-section',
@@ -396,7 +400,8 @@ const cascadeRules = (target) => tokenRules(target);
 // ───────────────────────── DT6 값 집합 ─────────────────────────
 
 const SPACE_SET = new Set([2, 4, 6, 8, 12, 16, 20, 24, 32, 40, 48, 64, 96]);
-const RADIUS_SET = new Set([4, 6, 10, 12, 999]);
+// 28은 홈페이지 큰 판(--radius-panel)만 쓴다(ADR-0801)
+const RADIUS_SET = new Set([4, 6, 10, 12, 28, 999]);
 const CONTROL_MOUSE = { '--control-h-sm': 24, '--control-h': 28, '--control-h-lg': 36, '--row-h': 36, '--toolbar-h': 44, '--hit-min': 24 };
 const CONTROL_COARSE = { '--control-h-sm': 40, '--control-h': 40, '--control-h-lg': 44, '--row-h': 44, '--toolbar-h': 44, '--hit-min': 40 };
 
@@ -412,7 +417,7 @@ export function dt6(ctx) {
       out.push(v('DT6', d.file, d.line, d.prop, `${d.prop}는 {2,4,6,8,12,16,20,24,32,40,48,64,96}px 중 하나여야 한다: ${d.value}`));
     }
     if (/^--radius-/.test(d.prop) && !RADIUS_SET.has(pxNumber(d.value))) {
-      out.push(v('DT6', d.file, d.line, d.prop, `${d.prop}는 {4,6,10,12,999}px 중 하나여야 한다: ${d.value}`));
+      out.push(v('DT6', d.file, d.line, d.prop, `${d.prop}는 {4,6,10,12,28,999}px 중 하나여야 한다: ${d.value}`));
     }
   }
   const rules = cascadeRules(ctx.app);

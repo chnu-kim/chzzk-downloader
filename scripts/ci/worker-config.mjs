@@ -198,7 +198,7 @@ export function checkGeneratedAssets(text) {
   if (lines.length < 4 || !HEADER_LINE.test(lines[0]) || lines[1] !== 'export const ASSETS = {' || lines.at(-1) !== '} as const;') {
     return [...errs, `${file}: 생성물 모양이 아니다(머리 주석 한 줄 + export const ASSETS = { … } as const; 만). node scripts/design/worker-gen.mjs --write assets로 다시 만든다`];
   }
-  const entry = /^ {2}"([a-z0-9.-]+)": \{ type: "(image\/[a-z.+-]+)", hash: "([0-9a-f]{16})", b64: "([A-Za-z0-9+/]+={0,2})" \},$/;
+  const entry = /^ {2}"([a-z0-9.-]+)": \{ type: "(image\/[a-z.+-]+|video\/mp4)", hash: "([0-9a-f]{16})", b64: "([A-Za-z0-9+/]+={0,2})" \},$/;
   const seen = new Set();
   for (const [i, l] of lines.slice(2, -1).entries()) {
     const m = entry.exec(l);
@@ -281,7 +281,7 @@ const MD_HREF = /^(?:\/(?!\/)[a-z0-9/_.-]*(?:#[a-z0-9-]+)?|#[a-z0-9-]+|mailto:ch
 // 바깥 주소: 처리방침의 침해 구제 기관과 국외 이전 수탁자 정책, 도움말 engine의 WebView2 쪽(UI 개편 DC-66)만(원천 검사기 scripts/design/markdown.mjs EXTERNAL과 같은 목록, 저장소 주소 없음)
 const MD_EXTERNAL = ['https://www.kopico.go.kr/', 'https://privacy.kisa.or.kr/', 'https://www.spo.go.kr/', 'https://ecrm.police.go.kr/', 'https://www.cloudflare.com/privacypolicy/', 'https://www.cloudflare.com/gdpr/subprocessors/', 'https://policy.naver.com/policy/privacy.html', 'https://developer.microsoft.com/microsoft-edge/webview2/'];
 const MD_ID = /^[a-z0-9][a-z0-9-]*$/;
-const MD_ASSET = /^[a-z0-9][a-z0-9.-]*\.(?:png|webp)$/;
+const MD_ASSET = /^[a-z0-9][a-z0-9.-]*\.(?:png|webp|mp4)$/;
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const keysAre = (o, req, opt = []) => Object.keys(o).every((k) => req.includes(k) || opt.includes(k)) && req.every((k) => k in o);
 const isStr = (v) => typeof v === 'string';

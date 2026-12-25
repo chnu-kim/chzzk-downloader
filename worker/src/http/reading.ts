@@ -79,6 +79,11 @@ export function docsSlash(): Response {
   return new Response(null, { status: 301, headers: { Location: "/docs" } });
 }
 
+/** GET /docs/faq → 301 /help. 자주 묻는 질문은 각 글로 나눠 넣었다(2026-12-25). 밖에 걸린 옛 링크가 끊기지 않게 한다 */
+export function docsFaq(): Response {
+  return new Response(null, { status: 301, headers: { Location: "/help" } });
+}
+
 /** GET /docs/:slug. 모르는 slug는 HTML 404(값은 본문·로그에 다시 쓰지 않는다) */
 export function doc(req: Request, ctx: Ctx): Promise<Response> {
   const page = docOf(ctx.params.slug ?? "");

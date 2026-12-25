@@ -12,7 +12,8 @@ import { ERASE_CODE_PERIOD_MS } from "../../src/core/erase-code";
 import { CRASH_BODY_KEYS, CRASH_KEEP_DAYS, CRASH_ROW_CAP } from "../../src/core/crash";
 import { CONSTS, inlineText, keepJoins } from "../../src/http/markup";
 import { APP_LICENSE, LICENSES } from "../../src/http/licenses.generated";
-import { HELP_GROUPS, HELP_GROUP_LABELS, HELP_REPORT_ID, LICENSE_FACTS, THIRD_PARTY_ID, helpGroups } from "../../src/http/reading-view";
+import { HELP_GROUPS, HELP_GROUP_LABELS, HELP_REPORT_ID, helpGroups } from "../../src/http/help-groups";
+import { LICENSE_FACTS, THIRD_PARTY_ID } from "../../src/http/reading-view";
 import { THIRD_PARTY } from "../../src/http/third-party.generated";
 import { ALLOWLIST_IDLE_MS, AUDIT_CAP, AUDIT_KEEP_MS, AUTO_ALLOW_DEFAULT_CAP, DENIED_CAP, DENIED_KEEP_MS, NOTE_MAX } from "../../src/store/allowlist";
 import { FLOW_DONE_TTL_MS, FLOW_TTL_MS, START_WINDOW_MS } from "../../src/store/flows";
@@ -66,39 +67,27 @@ describe.each(PAGES)("%s", (path) => {
     expect(t).not.toContain("<script");
   });
 
-  it("공개 머리글: 설치·문서·도움말·내 기기(이 페이지만 aria-current), 바닥글에 읽기 페이지 셋과 고지", async () => {
+  it("공개 머리글: 설치 파일·문서·내 계정(문서가 현재 구역), 위치 줄, 바닥글에 정책 셋과 고지", async () => {
     const t = await (await new Browser().get(path)).text();
     expect(t).toContain('<a href="/download">');
     expect(t).toContain('<a href="/me">');
     expect(t).not.toContain('href="/admin"');
     expect(t).not.toContain("/#start");
     const header = /<header[\s\S]*<\/header>/.exec(t)?.[0] ?? "";
-    // /help는 머리글의 독립 구역이다(사이트 개편 5회차): 머리글 [도움말] 하나만 현재이고 문서 목록·위치 줄이 없다
-    if (path === "/help") {
-      expect(count(header, /aria-current="page"/g)).toBe(1);
-      expect(header).toContain('<a href="/help" aria-current="page">');
-      expect(header).not.toContain('aria-current="true"');
-      expect(t).not.toContain('class="docs-nav"');
-      expect(navOfCrumbs(t)).toBe("");
-      expect(count(t, /aria-current="page"/g)).toBe(1);
-      const footer = /<footer[\s\S]*<\/footer>/.exec(t)?.[0] ?? "";
-      for (const p of PAGES) expect(footer).toContain(`href="${p}">${TITLES[p]}</a></li>`);
-      expect(t).toContain(COPY.notice.unofficial);
-      return;
-    }
-    // 정책 페이지: 문서 목록(같은 문서 셸)에서는 이 페이지 항목 하나가 aria-current다
+    // 머리글에는 도움말 칸이 없다: 문제 해결은 문서의 셋째 묶음이다(2026-12-25)
+    expect(header).not.toContain('href="/help"');
     expect(count(header, /aria-current="page"/g)).toBe(0);
     const docsNavHtml = /<nav class="docs-nav"[\s\S]*?<\/nav>/.exec(t)?.[0] ?? "";
-    expect(docsNavHtml).toContain(`<a href="${path}" aria-current="page">`);
+    // 왼쪽 목록에는 문제 해결만 있다. 정책은 바닥글이 맡는다
+    expect(docsNavHtml.includes(`<a href="${path}" aria-current="page">`)).toBe(path === "/help");
     // 위치 줄(crumbs)의 마지막 칸도 이 페이지다(문서 장과 같은 길 찾기, legal-no-crumbs)
     expect(navOfCrumbs(t)).toContain('aria-current="page"');
     expect(navOfCrumbs(t)).toContain('<a href="/docs">');
-    // 문서 목록 + 위치 줄
-    expect(count(t, /aria-current="page"/g)).toBe(2);
+    expect(count(t, /aria-current="page"/g)).toBe(path === "/help" ? 2 : 1);
     // 정책 페이지는 위치 줄 첫 칸이 [문서]이므로 머리글 [문서]도 현재 구역이다(docs-header-current-missing)
     expect(header).toContain('<a href="/docs" aria-current="true">');
     const footer = /<footer[\s\S]*<\/footer>/.exec(t)?.[0] ?? "";
-    for (const p of PAGES) expect(footer).toContain(`href="${p}">${TITLES[p]}</a></li>`);
+    for (const p of PAGES) if (p !== "/help") expect(footer).toContain(`href="${p}">${TITLES[p]}</a></li>`);
     expect(t).toContain(COPY.notice.unofficial);
   });
 
@@ -146,7 +135,7 @@ describe("/help", () => {
 
   it("h1 다음은 요지(helpIntro) 한 문단이고, 차례는 묶음 이름 + 절 링크다(묶음 순서 = HELP_GROUPS)", async () => {
     const t = await helpText();
-    expect(t).toMatch(new RegExp(`<main [^>]*><h1>${COPY.helpTitle}</h1>`));
+    expect(t).toMatch(new RegExp(`<main [^>]*><nav class="crumbs"[\\s\\S]*?</nav><h1>${COPY.helpTitle}</h1>`));
     expect(t).toContain(`</h1><p class="lead">${escapeHtml(COPY.helpIntro)}</p><nav class="toc help-toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p>`);
     const toc = /<nav class="toc help-toc"[\s\S]*?<\/nav>/.exec(t)?.[0] ?? "";
     const names = [...toc.matchAll(/<p class="toc-group" id="toc-([a-z]+)">([^<]+)<\/p><ul aria-labelledby="toc-\1">/g)].map((m) => [m[1], m[2]]);
@@ -189,26 +178,15 @@ describe("/help", () => {
     }
   });
 
-  it("문제 보고 절 말고는 절 끝마다 #report로 가는 링크가 하나 있다(원천에 같은 문단을 되풀이하지 않는다)", async () => {
+  it("절 끝은 차례로 돌아가기 하나다. 문제 보고 링크를 절마다 되풀이하지 않는다(문제 보고는 마지막 절, 2026-12-25)", async () => {
     const t = await helpText();
-    const report = HELP.find((a) => a.id === HELP_REPORT_ID);
-    expect(report).toBeDefined();
-    const link = `<p class="help-more"><a href="#${HELP_REPORT_ID}">${escapeHtml(`${COPY.helpGroups.report}: ${report?.title ?? ""}`)}</a></p>`;
-    for (const a of HELP) {
-      const body = sectionOf(t, a.id);
-      // 절 끝: (문제 보고 링크) → 차례로 돌아가기(휴대폰에서 긴 페이지를 되짚는 길, mobile-long-pages-no-toc-return)
-      const back = `<p class="toc-back"><a href="#toc-title">${COPY.tocBack}</a></p>`;
-      expect(body.endsWith(back), a.id).toBe(true);
-      if (a.id === HELP_REPORT_ID) expect(body).not.toContain('class="help-more"');
-      else expect(body.endsWith(link + back), a.id).toBe(true);
-    }
+    for (const a of HELP) expect(sectionOf(t, a.id).endsWith(`<p class="toc-back"><a href="#toc-title">${COPY.tocBack}</a></p>`), a.id).toBe(true);
+    expect(t).not.toContain('class="help-more"');
   });
 
-  it("문제 보고 절: 메일 주소가 글자 그대로 보이는 mailto 링크, 자주 묻는 질문·문서로 가는 길, 쿠키·비밀번호 경고", async () => {
+  it("문제 보고 절: 메일 주소가 글자 그대로 보이는 mailto 링크, 쿠키·비밀번호 경고", async () => {
     const body = sectionOf(await helpText(), HELP_REPORT_ID);
     expect(body).toContain(`<a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a>`);
-    expect(body).toContain('<a href="/docs/faq">');
-    expect(body).toContain('<a href="/docs">');
     expect(body).toContain("쿠키나 비밀번호를 절대 묻지 않습니다");
   });
 
@@ -265,9 +243,10 @@ describe("/help", () => {
     expect(untok(body)).toContain(`<pre><code class="selectable">${escapeHtml('xattr -dr com.apple.quarantine "/Applications/VOD 클립 다운로더.app"')}</code></pre></li>`);
   });
 
-  it("/help는 문서 목록의 한 칸이 아니다: 이전·다음이 없고 문서 목록에도 없다(사이트 개편 5회차)", async () => {
+  it("/help는 문서의 마지막 묶음이다: 왼쪽 목록에 있고 이전·다음 줄은 없다(2026-12-25)", async () => {
+    expect(DOCS_NAV.at(-1)?.items.map((x) => x.href)).toEqual(["/help"]);
     const t = await helpText();
-    expect(DOCS_NAV.flatMap((g) => g.items).some((it) => it.href === "/help")).toBe(false);
+    expect(t).toContain('<nav class="docs-nav"');
     expect(t).not.toContain('class="pager"');
   });
 
@@ -384,17 +363,15 @@ describe("/privacy", () => {
     expect(history).toContain("수집 항목이 늘어 시행일 30일 전부터 게시합니다.");
   });
 
-  it("삭제 요청 뒤 남는 것은 약관·처리방침·문서 둘·내 기기·확인 판이 같은 사실이다: 이름은 남지 않고 채널 ID는 차단·끊긴 로그인·관리 기록에 남는다(사이트 개편 5회차 erase-only-block-record-claim)", () => {
+  it("삭제 요청 뒤 남는 것은 약관·처리방침·계정 문서·확인 판이 같은 사실이다: 이름은 남지 않고 채널 ID는 차단·끊긴 로그인·관리 기록에 남는다(사이트 개편 5회차 erase-only-block-record-claim)", () => {
     const text = (blocks: readonly unknown[] | undefined): string => JSON.stringify(blocks ?? []);
     const r = CONSTS.REVOKED_KEEP_DAYS;
     const a = CONSTS.AUDIT_KEEP_DAYS;
     // 내 기기·확인 판·계정 문서는 기간까지 같은 문장이다
     const kept = `채널 ID는 다시 자동으로 허가되지 않도록 차단 기록에 남고(차단을 풀 때까지), 끊긴 로그인 기록에 ${r}일, 관리 기록에 ${a}일 남은 뒤 지워집니다.`;
-    expect(COPY.meDelete.effect(r, a)).toContain(kept);
     expect(COPY.meErase.kept(r, a)).toBe(kept);
     const account = DOCS.find((d) => d.slug === "account")?.blocks.flatMap((b) => (b.t === "note" ? b.ps.map(inlineText) : [])).join(" ") ?? "";
     expect(account).toContain(kept);
-    expect(text(DOCS.find((d) => d.slug === "faq")?.blocks)).toContain("채널 ID는 차단 기록과 기간이 정해진 끊긴 로그인 기록·관리 기록에 남습니다.");
     expect(text(LEGAL.find((l) => l.slug === "terms")?.blocks)).toContain("채널 ID는 다시 자동으로 허가되지 않도록 차단 기록에 남고(차단을 풀 때까지), 끊긴 로그인 기록과 관리 기록에는 처리방침 제3조의 기간 동안 남은 뒤 지워집니다.");
     expect(text(LEGAL.find((l) => l.slug === "privacy")?.blocks)).toContain("차단 기록(채널 ID, 처리 시각, 처리한 쪽의 채널 ID)을 남기고 채널 이름은 남기지 않습니다.");
     // ‘차단 기록만 남긴다’는 옛 문장이 어디에도 없다

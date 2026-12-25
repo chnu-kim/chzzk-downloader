@@ -6,12 +6,13 @@ import { html, type SafeHtml } from "../core/html";
 import { COPY } from "./copy";
 import { DOCS, DOCS_NAV } from "./docs.generated";
 import { formatDate } from "./format";
+import { helpGroups } from "./help-groups";
 import { HELP } from "./help.generated";
 import { icon, type WorkerIconName } from "./icon";
 import { htmlPage } from "./layout";
 import { legalChangeNotice, pendingLegal } from "./legal-change";
 import { LEGAL } from "./legal.generated";
-import { type Block, type Inline, linkWords, type MdPage, renderBlocks, renderInline, tocLabel } from "./markup";
+import { type Block, type Inline, type MdPage, renderBlocks, renderInline, tocLabel } from "./markup";
 import { type StatusLink, statusCard } from "./pages";
 
 /** YYYY-MM-DD → 2026. 12. 16.(D49) */
@@ -48,7 +49,8 @@ function toc(blocks: readonly Block[]): SafeHtml | "" {
 export function docsNav(current: string): SafeHtml {
   const groups = DOCS_NAV.map(
     (g, i) =>
-      html`<p class="docs-nav-group" id="docs-nav-${String(i)}">${g.title}</p><ul aria-labelledby="docs-nav-${String(i)}">${g.items.map((it) => html`<li><a href="${it.href}"${it.href === current ? html` aria-current="page"` : ""}>${it.title}</a></li>`)}</ul>`,
+      // 한 쪽뿐인 묶음(문제 해결)은 이름을 되풀이하지 않는다
+      html`<p class="docs-nav-group${g.items.length === 1 && g.items[0]?.title === g.title ? " sr-only" : ""}" id="docs-nav-${String(i)}">${g.title}</p><ul aria-labelledby="docs-nav-${String(i)}">${g.items.map((it) => html`<li><a href="${it.href}"${it.href === current ? html` aria-current="page"` : ""}>${it.title}</a></li>`)}</ul>`,
   );
   return html`<nav class="docs-nav" aria-label="${COPY.docsNav}" data-scale="reading">${groups}</nav>`;
 }
@@ -59,7 +61,7 @@ export function docsNav(current: string): SafeHtml {
  */
 export function crumbs(path: string, title: string): SafeHtml {
   const group = DOCS_NAV.find((g) => g.items.some((it) => it.href === path));
-  const mid = group === undefined ? "" : html`<li>${group.title}<span class="crumb-sep" aria-hidden="true">›</span></li>`;
+  const mid = group === undefined || group.title === title ? "" : html`<li>${group.title}<span class="crumb-sep" aria-hidden="true">›</span></li>`;
   return html`<nav class="crumbs" aria-label="${COPY.crumbsNav}"><ol><li><a href="/docs">${COPY.docsTitle}</a><span class="crumb-sep" aria-hidden="true">›</span></li>${mid}<li><span aria-current="page">${title}</span></li></ol></nav>`;
 }
 
@@ -102,83 +104,17 @@ export function anchorTitle(href: string): string | undefined {
   return undefined;
 }
 
-/**
- * 문서 첫 화면의 자주 찾는 문제(spec-ia S4): 막힌 사람이 가장 많이 찾는 도움말 절·FAQ 질문 다섯.
- * 글자는 원천 제목을 그대로 읽는다(제목이 바뀌어도 어긋나지 않는다). 주소가 사라지면 docs.test가 잡는다
- */
-export const COMMON_PROBLEMS: readonly string[] = ["/help#install-mac", "/help#install-windows", "/help#login-denied", "/docs/faq#stalled", "/help#disk-full"];
-
-/** FAQ 차례: 묶음 이름(목록 이름 글자) + 질문 링크 목록을 칸 격자로(도움말 차례 help-toc-groups와 같은 모양) */
-function faqTocOf(b: Extract<Block, { t: "ol" | "ul" }>): SafeHtml {
-  const groups = b.items.map((it, i) => {
-    const id = `faq-toc-${String(i)}`;
-    // 질문 링크 글자는 두 줄이면 가운데에서 고르게 나눈다(tocLabel, 5회차)
-    const links = (it.sub?.items ?? []).map((s) => html`<li>${s.map((x) => (typeof x === "object" && "a" in x ? html`<a href="${x.href}">${tocLabel(x.a)}</a>` : renderInline([x])))}</li>`);
-    return html`<div><p class="toc-group" id="${id}">${renderInline(it.c)}</p><ul aria-labelledby="${id}">${links}</ul></div>`;
-  });
-  return html`<nav class="toc help-toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p><div class="help-toc-groups">${groups}</div></nav>`;
-}
-
-/** 자주 묻는 질문 장의 slug */
-export const FAQ_SLUG = "faq";
-
-/**
- * FAQ 본문(spec-ia S6·spec-design 7.13): 질문(h3)마다 그 답 블록까지 div.faq-item으로 묶어 질문 사이에 윗선을 긋는다.
- * 분류 h2와 머리 문단·질문 목차는 묶지 않는다. 접지 않는다(<details> 없음: 제목 탐색·앵커·찾기가 그대로 된다).
- * 묶음마다 renderBlocks를 따로 부르므로 표 id 접두를 묶음 번호로 나눈다
- */
-function faqBody(page: MdPage): SafeHtml {
-  const runs: { item: boolean; blocks: Block[] }[] = [];
-  let tocDone = false;
-  let faqToc: SafeHtml | "" = "";
-  for (const b of page.blocks) {
-    // 첫 h2 앞의 묶음 목록(‘- 앱 소개’ 아래 질문 링크)은 차례 상자로 그린다(사이트 개편 3회차: 맨 목록이 본문처럼 보였다)
-    if (!tocDone && b.t === "ul" && b.items.every((it) => it.sub !== undefined)) {
-      tocDone = true;
-      runs.push({ item: false, blocks: [] });
-      faqToc = faqTocOf(b);
-      continue;
-    }
-    const last = runs.at(-1);
-    if (b.t === "h3") runs.push({ item: true, blocks: [b] });
-    else if (b.t === "h2" || last === undefined) runs.push({ item: false, blocks: [b] });
-    else last.blocks.push(b);
-  }
-  // 분류(h2)가 끝날 때마다(다음 h2 앞과 맨 끝) ‘목차 보기’를 둔다: 차례 상자로 돌아가는 길(4회차)
-  const back = faqToc === "" ? "" : tocBack();
-  return html`${runs.map((r, i) => {
-    if (r.blocks.length === 0) return faqToc;
-    const inner = renderBlocks(r.blocks, `${page.slug}-${String(i)}`);
-    const startsGroup = r.blocks[0]?.t === "h2" && runs.slice(0, i).some((p) => p.blocks[0]?.t === "h2");
-    const body = r.item ? html`<div class="faq-item">${inner}</div>` : inner;
-    return startsGroup ? html`${back}${body}` : body;
-  })}${runs.some((r) => r.blocks[0]?.t === "h2") ? back : ""}`;
-}
-
-/**
- * GET /docs: 문서 전체 지도. 묶음마다 장 카드(제목 링크 + 요지, 왼쪽 목록과 역할을 나눈다) → 자주 찾는 문제 → 문의 한 줄.
- * 요지 문장의 ‘도움말’·‘자주 묻는 질문’은 그 페이지 링크다(사이트 개편 3회차)
- */
+/** GET /docs: 주제 카드만. 문제 해결 묶음은 막힌 증상마다 카드 하나다(그 절로 바로 간다). 카드 전체가 제목 링크의 누르는 면이다(CSS ::after) */
 export function renderDocsHome(config: Config): Response {
-  // 첫 묶음(시작하기)은 그림 카드 두 칸, 나머지는 세 칸 카드. 카드 전체가 제목 링크의 누르는 면이다(CSS ::after, 링크는 h3 안 하나)
-  const groups = DOCS_NAV.map((g, gi) => {
-    const start = gi === 0;
-    const items = g.items.map((it) => {
-      const art = start ? START_ICONS[it.href] : undefined;
-      return html`<li class="feature">${art === undefined ? "" : html`<span class="doc-card-art">${icon(art)}</span>`}<div><h3><a href="${it.href}">${it.title}</a></h3>${it.summary === null ? "" : html`<p>${it.summary}</p>`}</div></li>`;
-    });
-    return html`<h2>${g.title}</h2><ul class="grid-card doc-cards${start ? " doc-cards-start" : ""}">${items}</ul>`;
+  const card = (href: string, title: string, summary: string | null, art?: WorkerIconName): SafeHtml =>
+    html`<li class="feature">${art === undefined ? "" : html`<span class="doc-card-art">${icon(art)}</span>`}<div><h3><a href="${href}">${title}</a></h3>${summary === null ? "" : html`<p>${summary}</p>`}</div></li>`;
+  const groups = DOCS_NAV.map((g, i) => {
+    const cards = g.items.flatMap((it) => (it.href === "/help" ? helpGroups().flatMap((x) => x.topics).map((h) => card(`/help#${h.id}`, h.title, null)) : [card(it.href, it.title, it.summary, START_ICONS[it.href])]));
+    return html`<h2>${g.title}</h2><ul class="grid-card doc-cards${i === 0 ? " doc-cards-start" : ""}">${cards}</ul>`;
   });
-  const common = COMMON_PROBLEMS.flatMap((href) => {
-    const title = anchorTitle(href);
-    return title === undefined ? [] : [html`<li><a href="${href}">${title}</a></li>`];
-  });
-  const contact = html`<p>${COPY.docsContact} <a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a></p>`;
-  const intro = linkWords(COPY.docsIntro, [[COPY.helpTitle, "/help"], [COPY.faqTitle, "/docs/faq"]]);
-  const body = html`<h1>${COPY.docsTitle}</h1><p class="lead">${intro}</p>${groups}<h2>${COPY.docsCommonTitle}</h2><ul class="doc-links">${common}</ul>${contact}`;
-  // 왼쪽 문서 목록을 다른 장과 같이 둔다: 첫 화면에서 장으로 옮겨도 틀이 움직이지 않는다(Microsoft Learn·JetBrains·Kotlin 문서 첫 화면,
-  // 사이트 개편 2026-12-17. 4회차 docs-index-duplicates-sidebar를 뒤집는다: 카드는 요지를, 목록은 길 찾기를 맡는다)
-  return htmlPage(config, 200, COPY.docsTitle, body, { shell: "docs", nav: { kind: "anon" }, path: "/docs", index: true, og: COPY.docsIntro, docsNav: docsNav("/docs") });
+  const contact = html`<p class="docs-contact">${COPY.docsContact} <a href="mailto:${COPY.contactEmail}">${COPY.contactEmail}</a></p>`;
+  const body = html`<h1>${COPY.docsTitle}</h1>${groups}${contact}`;
+  return htmlPage(config, 200, COPY.docsTitle, body, { shell: "docs", nav: { kind: "anon" }, path: "/docs", index: true, og: COPY.docsIntro });
 }
 
 /** GET /docs/:slug(문서 셸, 목록 있음). 모르는 slug는 부르는 쪽이 404로 보낸다 */
@@ -187,10 +123,9 @@ export function renderDoc(config: Config, page: MdPage): Response {
   const updated = page.updated === null ? "" : html`<p class="meta">${COPY.updatedLabel} <span class="num">${dateText(page.updated)}</span></p>`;
   const lead = page.summary === null ? "" : html`<p class="lead">${page.summary}</p>`;
   // 순서: 위치 줄 › h1 › 마지막 수정일 › 요지 › 이 페이지에서 › 본문 › 관련 문서 › 이전·다음(수정일은 제목 바로 아래, Microsoft Learn·JetBrains 문서처럼)
-  // 문서 장은 절 끝 ‘목차 보기’를 두지 않는다(사이트 개편 2026-12-17: 절마다 같은 링크가 되풀이돼 본문을 끊었다). 정책·FAQ는 그대로다
-  const main = page.slug === FAQ_SLUG ? faqBody(page) : renderBlocks(page.blocks, page.slug);
-  // FAQ는 본문 머리의 질문 목록이 차례다: 같은 차례를 오른쪽 목차로 한 번 더 두지 않는다
-  const body = html`${crumbs(path, page.title)}<h1>${page.title}</h1>${updated}${lead}${page.slug === FAQ_SLUG ? "" : toc(page.blocks)}${main}${related(page)}${pager(path)}`;
+  // 문서 장은 절 끝 ‘목차 보기’를 두지 않는다(사이트 개편 2026-12-17: 절마다 같은 링크가 되풀이돼 본문을 끊었다). 정책은 그대로다
+  const main = renderBlocks(page.blocks, page.slug);
+  const body = html`${crumbs(path, page.title)}<h1>${page.title}</h1>${updated}${lead}${toc(page.blocks)}${main}${related(page)}${pager(path)}`;
   return htmlPage(config, 200, page.title, body, {
     shell: "docs",
     nav: { kind: "anon" },

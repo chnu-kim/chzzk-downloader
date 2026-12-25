@@ -581,7 +581,7 @@ describe("[허용] → 즉시 로그인 성공", () => {
     expect(again.callback.status).toBe(303);
     expect(again.callback.headers.get("Location")).toBe("/me");
     expect(again.callback.headers.getSetCookie().some((c) => c.startsWith("cdl_s=cdw_"))).toBe(true);
-    expect(await (await again.browser.get("/me")).text()).toContain("‘합성기타D4’ 채널로 로그인했습니다.");
+    expect(await (await again.browser.get("/me")).text()).toContain("<h1>합성기타D4</h1>");
 
     fake.state.account = "d4";
     const app = await appFlow({ fake });

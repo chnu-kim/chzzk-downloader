@@ -1,12 +1,9 @@
 // 랜딩 `/`·설치 파일 `/download`·내 기기 `/me`·웹 로그아웃·스타일시트(docs/design/worker.md §8.2·§9.5, 구현 중 변경 38, W6 수락 기준, ADR-0041·0043·0045).
 import { env, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { renderHtml } from "../../src/core/html";
 import { sha256Hex } from "../../src/core/token";
 import { COPY } from "../../src/http/copy";
 import { LATEST_VIEW_CACHE } from "../../src/http/landing";
-import { helpInstallBlocks } from "../../src/http/landing-view";
-import { renderBlocks } from "../../src/http/markup";
 import { NOTICE_CACHE } from "../../src/http/notice";
 import { SUMS_CACHE } from "../../src/http/releases";
 import { assetPath } from "../../src/http/assets";
@@ -16,8 +13,6 @@ import { installFakeChzzk, type FakeNet } from "../network";
 import { A1, ADMINS, B2, D4 } from "../store/helpers";
 import { allowedChannel, appFlow, Browser, csrfIn, formBody, ORIGIN, resetStore, store, useClock, viaEnv, viaExports } from "./harness";
 
-/** 줄바꿈 묶음(span.tok: 코드 블록의 짧은 낱말·목차 항목의 끝 두 낱말, 4회차)을 벗긴 글자 */
-const untok = (s: string): string => s.replace(/<span class="tok">([^<]*)<\/span>/g, "$1");
 import { countingDist, DMG, seedDist, V2 } from "./release-fixture";
 
 let fake: FakeChzzk;
@@ -29,7 +24,7 @@ const UA_MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.
 const UA_WIN = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36";
 const UA_PHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1";
 const UA_BOT = "kakaotalk-scrap/1.0";
-const CSP = "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self' http://127.0.0.1:8788; frame-ancestors 'none'; base-uri 'none'";
+const CSP = "default-src 'none'; style-src 'self'; img-src 'self'; media-src 'self'; form-action 'self' http://127.0.0.1:8788; frame-ancestors 'none'; base-uri 'none'";
 
 beforeAll(async () => {
   seed = await seedDist();
@@ -82,7 +77,7 @@ function sameNameLinks(t: string): string[] {
 }
 
 describe("랜딩(공개, 쿠키를 읽지 않는다)", () => {
-  it("GET /: 200, 스타일시트 링크, 설치 파일 링크, 내 기기 입구(#start), 웹 로그인 폼은 없다", async () => {
+  it("GET /: 200, 스타일시트 링크, 설치 파일 링크, 내 계정 링크, 웹 로그인 폼은 없다", async () => {
     const res = await new Browser().get("/", { "User-Agent": UA_MAC });
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
@@ -95,7 +90,6 @@ describe("랜딩(공개, 쿠키를 읽지 않는다)", () => {
     expect(res.headers.getSetCookie()).toEqual([]);
     const t = await res.text();
     expect(t).not.toContain('action="/auth/web/start"');
-    expect(t).toContain(`<h3 id="start">${COPY.landing.devicesTitle}</h3>`);
     expect(t).toContain('href="/me"');
     expect(t).toContain('href="/download"');
     expect(t).toContain(`href="${assetPath("site.css")}"`);
@@ -143,15 +137,14 @@ describe("랜딩(공개, 쿠키를 읽지 않는다)", () => {
     expect(await (await b.get("/me")).text()).toContain("notice-banner");
   });
 
-  it("(a) 휴대폰: 안내가 h1 뒤(흰 카드)이고 설치 절은 그대로 있다. 봇은 안내 없이 같은 본문", async () => {
+  it("(a) 휴대폰: 안내가 h1 뒤(흰 카드)이다. 봇은 안내 없이 같은 본문", async () => {
     const phone = await (await new Browser().get("/", { "User-Agent": UA_PHONE })).text();
     expect(phone.indexOf(COPY.mobileBlock)).toBeGreaterThan(-1);
     expect(phone.indexOf(COPY.mobileBlock)).toBeGreaterThan(phone.indexOf("<h1"));
     expect(phone).toContain(`value="${ORIGIN}/"`);
-    expect(phone).toContain('<h2 id="install">');
     const bot = await (await new Browser().get("/", { "User-Agent": UA_BOT })).text();
     expect(bot).not.toContain(COPY.mobileBlock);
-    expect(bot).toContain('<h2 id="install">');
+    expect(bot).toContain('<h2 id="features"');
   });
 
   it("형식 밖 쿠키·끝난 세션 쿠키도 랜딩은 보지 않는다(같은 본문, 쿠키를 지우지 않는다)", async () => {
@@ -159,6 +152,17 @@ describe("랜딩(공개, 쿠키를 읽지 않는다)", () => {
     const res = await new Browser().get("/", { Cookie: "cdl_s=garbage" });
     expect([res.status, await res.text()]).toEqual([200, plain]);
     expect(res.headers.getSetCookie()).toEqual([]);
+  });
+
+  it("OS별 큰 버튼: mac은 dmg · Windows는 setup.exe, 아래 한 줄은 최소 OS · 무료 · 다른 운영체제, 채움 버튼은 하나", async () => {
+    const mac = await (await new Browser().get("/", { "User-Agent": UA_MAC })).text();
+    expect(mac).toContain(`<a class="btn btn-primary btn-xl" href="/releases/${V2}/${DMG}" rel="nofollow">${COPY.getFor("macOS")}</a>`);
+    expect(mac).toContain(` · ${COPY.landing.free} · <a href="/download">${COPY.landing.otherOs}</a></p>`);
+    expect(mac).toContain("Apple Silicon");
+    expect(mac.match(/btn-primary/g)).toHaveLength(1);
+    const win = await (await new Browser().get("/", { "User-Agent": UA_WIN })).text();
+    expect(win).toMatch(/<a class="btn btn-primary btn-xl" href="\/releases\/[^"]+-setup\.exe" rel="nofollow">/);
+    expect(win).not.toContain("Apple Silicon");
   });
 
   it("같은 이름 다른 목적지 링크가 없다(홈·설치 파일, 운영체제별, docs-same-name-links)", async () => {
@@ -169,28 +173,6 @@ describe("랜딩(공개, 쿠키를 읽지 않는다)", () => {
       }
   });
 
-  it("OS별 큰 버튼: mac은 dmg · Windows는 setup.exe, meta 줄은 D49 날짜와 최소 OS, 채움 버튼은 하나", async () => {
-    const mac = await (await new Browser().get("/", { "User-Agent": UA_MAC })).text();
-    expect(mac).toContain(`<a class="btn btn-primary btn-xl" href="/releases/${V2}/${DMG}" rel="nofollow">${COPY.getFor("macOS")}</a>`);
-    expect(mac).toContain(`<p class="meta num">버전 ${V2} · 2030. 1. 1. · macOS 13.3 이상</p>`);
-    expect(mac).toContain(COPY.appleSiliconOnly);
-    expect(mac.match(/btn-primary/g)).toHaveLength(1);
-    // 설치 단계는 도움말 원천(help/install-mac.md)을 그대로 그린다: 홈·도움말 문구가 글자까지 같다(install-procedure-wording-drift).
-    // 명령은 터미널 단계 항목 안에 있고, 큰따옴표는 이스케이프돼 나간다(core/html.ts escapeHtml)
-    expect(mac).toContain(renderHtml(renderBlocks(helpInstallBlocks("install-mac"), "mac-steps")));
-    expect(untok(mac)).toContain(`<pre><code class="selectable">xattr -dr com.apple.quarantine &quot;/Applications/VOD 클립 다운로더.app&quot;</code></pre></li>`);
-    expect(mac).not.toMatch(/\bv\d+\.\d+/);
-    const win = await (await new Browser().get("/", { "User-Agent": UA_WIN })).text();
-    expect(win).toContain(`<a class="btn btn-primary btn-xl" href="/releases/${V2}/chzzk-downloader_${V2}_windows-x86_64-setup.exe" rel="nofollow">${COPY.getFor("Windows")}</a>`);
-    expect(win).toContain("Windows 10 이상");
-    expect(win).not.toContain(COPY.appleSiliconOnly);
-    const phone = await (await new Browser().get("/", { "User-Agent": UA_PHONE })).text();
-    // 휴대폰은 채움 버튼 없이 [설치 파일 보기]만(파일 행은 /download에 있다)
-    expect(phone).not.toContain("btn-primary");
-    expect(phone).toContain(`<a class="btn btn-lg" href="/download">${COPY.seeFiles}</a>`);
-    const phoneDl = await (await new Browser().get("/download", { "User-Agent": UA_PHONE })).text();
-    expect(phoneDl.match(/<a [^>]*href="\/releases\/[^"]+"[^>]*>/g)?.length).toBeGreaterThanOrEqual(5);
-  });
 });
 
 describe("설치 파일(/download, ADR-0045)", () => {
@@ -232,7 +214,7 @@ describe("내 기기(/me, ADR-0043)", () => {
     expect(at(COPY.meLead)).toBeLessThan(at(c.collect));
     expect(at(c.revoke)).toBeLessThan(at('action="/auth/web/start"'));
     expect(at('action="/auth/web/start"')).toBeLessThan(at('<p class="meta"><a href="/privacy">'));
-    expect(t).toContain(`<button type="submit" class="btn btn-primary btn-lg">${COPY.loginWithChzzk}</button>`);
+    expect(t).toContain(`<button type="submit" class="btn btn-primary btn-xl">${COPY.loginWithChzzk}</button>`);
     expect(t).not.toContain('name="csrf"');
   });
 
@@ -255,14 +237,13 @@ describe("내 기기(/me, ADR-0043)", () => {
     expect(old.headers.getSetCookie()).toEqual([COOKIE_CLEAR]);
   });
 
-  it("b2: 로그인 요약 줄·기기 표(caption)·로그아웃, 관리 링크·설치 파일 표는 없다", async () => {
+  it("b2: 채널 이름 제목·기기 카드·로그아웃, 관리 링크·설치 파일 표는 없다", async () => {
     const b = await webLogin("b2");
     const res = await b.get("/me");
     expect(res.status).toBe(200);
     const t = await res.text();
-    expect(t).toContain(`‘${FAKE_ACCOUNTS.b2.channelName}’ 채널로 로그인했습니다.`);
-    expect(t).toContain(`<h1>${COPY.devicesTitle}</h1>`);
-    expect(t).toContain(`<caption id="devices-caption"><span class="sr-only">${COPY.devicesListTitle}. </span><span class="caption-note">${COPY.tableTimeNote}</span></caption>`);
+    expect(t).toContain(`<h1>${FAKE_ACCOUNTS.b2.channelName}</h1>`);
+    expect(t).toContain(`<h2 id="devices">${COPY.devicesTitle}</h2><ul class="item-cards"><li class="item-card">`);
     expect(t).not.toContain("KST");
     expect(t).toContain('action="/auth/web/logout"');
     expect(t).not.toContain('href="/admin"');
@@ -303,14 +284,14 @@ describe("내 기기(/me, ADR-0043)", () => {
     },
   });
 
-  it("/me가 meView RPC 없는 옛 DO를 만나면 200 기기 표만 그린다(편집자 절·허가 상태 줄 없음)", async () => {
+  it("/me가 meView RPC 없는 옛 DO를 만나면 200 기기 카드만 그린다(편집자 절·허가 상태 줄 없음)", async () => {
     const b = await webLogin("b2");
     const cookie = b.jar.get("cdl_s") ?? "";
     const old = wrapAuth(() => Promise.reject(new TypeError('The RPC receiver does not implement the method "meView".')));
     const res = await new Browser(viaEnv({ AUTH: old })).get("/me", { Cookie: `cdl_s=${cookie}` });
     expect(res.status).toBe(200);
     const t = await res.text();
-    expect(t).toContain('<caption id="devices-caption">');
+    expect(t).toContain('<li class="item-card">');
     expect(t).not.toContain(COPY.meAccess.allowed);
     expect(t).not.toContain(`<h2 id="editors">`);
   });
@@ -326,11 +307,11 @@ describe("내 기기(/me, ADR-0043)", () => {
     }
   });
 
-  it("a1(관리자): 본문의 관리자 줄에 관리 화면 링크 하나", async () => {
+  it("a1(관리자): 계정 머리에 관리 화면 버튼 하나", async () => {
     const b = await webLogin("a1");
     const t = await (await b.get("/me")).text();
     expect(t.match(/href="\/admin"/g)).toHaveLength(1);
-    expect(t).toContain(`<h2 id="admin">${COPY.adminLink}</h2>`);
+    expect(t).toContain(`href="/admin">${COPY.adminScreen}</a>`);
   });
 
   it("허용되지 않은 계정(d4)은 세션이 없어 비로그인 화면", async () => {

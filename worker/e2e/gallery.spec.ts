@@ -184,8 +184,8 @@ for (const vp of VIEWPORTS) {
 
           // 랜딩의 비공식 고지는 첫 화면(뷰포트) 안에 있어야 한다
           if (p.name.startsWith("landing-")) {
-            // 비공식 고지는 상자가 아니라 히어로 끝의 메타 한 줄이다(hero-duplicate-notices)
-            const box = await page.locator(".hero p.meta", { hasText: COPY.notice.short }).first().boundingBox({ timeout: 5000 });
+            // 비공식 고지는 머리글의 ‘비공식 도구’ 배지다(전문은 모든 화면의 바닥글, ADR-0801)
+            const box = await page.locator(".site-header .badge", { hasText: COPY.pill }).first().boundingBox({ timeout: 5000 });
             expect.soft(box, "랜딩 고지 알림이 있다").not.toBeNull();
             if (box !== null) {
               expect.soft(box.y, "고지 위쪽").toBeGreaterThanOrEqual(0);
@@ -237,14 +237,15 @@ for (const width of [1024, 900]) {
 const figureScale = (page: Page) =>
   page.evaluate(() =>
     [...document.querySelectorAll(".shot-scroll, .shot-clip")].map((box) => {
-      const img = box.querySelector("img") as HTMLImageElement;
-      const src = [...box.querySelectorAll("source")].find((x) => matchMedia(x.media).matches);
+      // 그림 또는 짧은 영상(영상의 폭은 source가 아니라 자신에게 있다)
+      const img = box.querySelector("img, video") as HTMLElement;
+      const src = [...box.querySelectorAll("source[width]")].find((x) => matchMedia((x as HTMLSourceElement).media).matches);
       const base = Number((src ?? img).getAttribute("width"));
       const shown = img.getBoundingClientRect().width;
       const clip = box.classList.contains("shot-clip");
       const scrolls = !clip && box.scrollWidth > box.clientWidth + 0.5;
       const hint = box.parentElement?.querySelector(".shot-hint");
-      return { name: img.getAttribute("src")?.split("/").pop() ?? "", base, shown, scrolls, hint: hint !== null && hint !== undefined && hint.getClientRects().length > 0 };
+      return { name: (img.getAttribute("src") ?? img.querySelector("source")?.getAttribute("src"))?.split("/").pop() ?? "", base, shown, scrolls, hint: hint !== null && hint !== undefined && hint.getClientRects().length > 0 };
     }),
   );
 const FIGURE_PAGES = [

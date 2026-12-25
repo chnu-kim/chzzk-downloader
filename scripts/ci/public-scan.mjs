@@ -596,10 +596,28 @@ export function scanBuffer(buf, deny) {
 function git(args, opts = {}) {
   const r = spawnSync('git', args, { maxBuffer: 1 << 30, ...opts });
   if (r.status !== 0) {
-    process.stderr.write(`git ${args.join(' ')} 실패: ${r.stderr?.toString() ?? r.error}\n`);
+    process.stderr.write(`git ${args.join(' ')} 실패: ${[r.stderr?.toString().trim(), r.error?.message].filter(Boolean).join(' / ')}\n`);
     process.exit(2);
   }
   return r.stdout;
+}
+
+/** 한 번에 읽는 blob 합계 상한. 이력 전체의 합계는 git() 출력 상한(1 GiB)을 넘을 수 있다 */
+const BLOB_CHUNK_BYTES = 256 * 1024 * 1024;
+
+/** [sha, 크기] 목록을 합계가 max 이하인 sha 묶음으로 나눈다. 빠지는 것은 없고, max보다 큰 하나는 혼자 묶인다. */
+export function chunkBySize(entries, max = BLOB_CHUNK_BYTES) {
+  const chunks = [];
+  let sum = 0;
+  for (const [sha, size] of entries) {
+    if (!chunks.length || sum + size > max) {
+      chunks.push([]);
+      sum = 0;
+    }
+    chunks.at(-1).push(sha);
+    sum += size;
+  }
+  return chunks;
 }
 
 /** cat-file --batch로 blob 여러 개를 읽는다. */
@@ -692,8 +710,9 @@ function scanRevs(cwd, deny, revs, refNames = []) {
   }
   const shas = [...pathOf.keys(), ...bare];
   const types = new Map();
+  const sizes = new Map();
   if (shas.length) {
-    const check = git(['cat-file', '--batch-check=%(objectname) %(objecttype)'], {
+    const check = git(['cat-file', '--batch-check=%(objectname) %(objecttype) %(objectsize)'], {
       cwd,
       input: shas.join('\n') + '\n',
     })
@@ -701,13 +720,16 @@ function scanRevs(cwd, deny, revs, refNames = []) {
       .split('\n')
       .filter(Boolean);
     for (const l of check) {
-      const [sha, type] = l.split(' ');
+      const [sha, type, size] = l.split(' ');
       types.set(sha, type);
+      sizes.set(sha, Number(size));
     }
     const blobs = [...pathOf.keys()].filter((sha) => types.get(sha) === 'blob');
-    for (const [sha, body] of readBlobs(cwd, blobs)) {
-      for (const f of scanBuffer(body, deny)) {
-        out.push({ where: `${pathOf.get(sha)}@${sha.slice(0, 12)}:${f.line}`, rule: f.rule });
+    for (const chunk of chunkBySize(blobs.map((sha) => [sha, sizes.get(sha)]))) {
+      for (const [sha, body] of readBlobs(cwd, chunk)) {
+        for (const f of scanBuffer(body, deny)) {
+          out.push({ where: `${pathOf.get(sha)}@${sha.slice(0, 12)}:${f.line}`, rule: f.rule });
+        }
       }
     }
   }

@@ -241,6 +241,42 @@
           }
         }
       },
+      "text-jumbo": {
+        "$type": "dimension",
+        "$value": {
+          "value": 72,
+          "unit": "px"
+        },
+        "$description": "랜딩 h1 (Worker 전용)",
+        "$extensions": {
+          "io.github.chnu-kim.chzzk": {
+            "overrides": {
+              "reading-narrow": {
+                "value": 40,
+                "unit": "px"
+              }
+            }
+          }
+        }
+      },
+      "leading-jumbo": {
+        "$type": "dimension",
+        "$value": {
+          "value": 80,
+          "unit": "px"
+        },
+        "$description": "jumbo 행간 (Worker 전용)",
+        "$extensions": {
+          "io.github.chnu-kim.chzzk": {
+            "overrides": {
+              "reading-narrow": {
+                "value": 48,
+                "unit": "px"
+              }
+            }
+          }
+        }
+      },
       "leading-read": {
         "$type": "dimension",
         "$value": {

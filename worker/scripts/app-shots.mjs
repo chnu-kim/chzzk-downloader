@@ -41,7 +41,7 @@ function run(label, cmd, cmdArgs, cwd) {
 }
 
 run('앱 dist 만들기', process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--logLevel', 'warn'], APP);
-run('촬영', process.execPath, ['node_modules/@playwright/test/cli.js', 'test', '-c', '../worker/scripts/app-shots.config.mjs'], APP);
+run('촬영', process.execPath, ['node_modules/@playwright/test/cli.js', 'test', '-c', '../worker/scripts/app-shots.config.mjs', 'app-shots.spec'], APP);
 run('생성 모듈', process.execPath, ['scripts/design/worker-gen.mjs', '--write', 'assets'], ROOT);
 
 let total = 0;

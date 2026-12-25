@@ -60,27 +60,22 @@ const APP_MIN_W = 720;
  */
 const APP_X = 8;
 const APP_W = 704;
-/** 다운로드 목록(720 창): 머리줄부터 넷째 행(완료) 카드 바닥(670) 아래 8까지 */
-const CLIP_JOBS_H = 678;
-/** 구간 카드(720 창): 머리줄부터 카드 바닥(554) 아래 6까지 */
-const CLIP_RANGE_H = 560;
+/** 다운로드 목록(720 창): 머리줄부터 넷째 행(완료) 카드 바닥(765) 아래 9까지 */
+const CLIP_JOBS_H = 774;
+/** 구간 카드(720 창): 머리줄부터 카드 바닥(660) 아래 8까지 */
+const CLIP_RANGE_H = 668;
 /** 설정 넓은 판: 받기 묶음 카드(파일 이름 규칙 행과 예시 줄까지) 바닥 아래 여백까지(짝수). 행 중간에서 끊기지 않는다(2026-12-17 캡처 검토) */
-const CLIP_SETTINGS_H = 636;
+const CLIP_SETTINGS_H = 760;
 /** 로그인 화면(720 창): 머리줄부터 로그인 패널 바닥(404) 아래 8까지 */
 const CLIP_LOGIN_H = 412;
-/**
- * 계정 메뉴(720 창): 머리줄 오른쪽 절반(채널 이름·설정 단추)과 펼친 계정 메뉴(바닥 84) 아래 8까지. 주소 칸·안내 줄은 비운다(hide):
- * 메뉴가 [불러오기]를 반쯤 가려 ‘오기’만 보이던 5.9:1 띠를 머리줄 부분 잘라 보기로 바꿨다(2026-12-17 캡처 검토)
- */
-const CLIP_ACCOUNT_X = APP_X + 352;
-const CLIP_ACCOUNT_W = 352;
-const CLIP_ACCOUNT_H = 92;
+/** 설정의 계정 묶음(720 창): 머리줄부터 계정 카드 바닥(220) 아래 8까지. 앱의 계정 단추는 메뉴가 아니라 이 자리로 온다(AccountSlot.svelte) */
+const CLIP_ACCOUNT_H = 228;
 /** 랜딩 기능 줄 잘라 보기(720 창 좌표): 폭 680, 구간 카드는 배지 위 4부터 480p 행 아래까지(카드 머리줄은 뺀다), 받는 중 카드는 첫 카드 위 4부터 둘째 카드 바닥까지(묶음 제목은 뺀다) */
 const CROP_W = 680;
-const CROP_RANGE_Y = 164;
-const CROP_RANGE_H = 222;
-const CROP_JOBS_Y = 184;
-const CROP_JOBS_H = 228;
+const CROP_RANGE_Y = 180;
+const CROP_RANGE_H = 264;
+const CROP_JOBS_Y = 202;
+const CROP_JOBS_H = 264;
 /** 그림 속 앱 글자의 최소 크기(CSS px). 웹이 그림을 원래 크기 이상으로만 그리므로 화면에서도 이 크기 아래로 내려가지 않는다 */
 const MIN_TEXT_PX = 12;
 /** 기기 배율(파일 픽셀 = CSS 크기 × 2.5, app-shots.config.mjs·worker-gen SHOT_SCALE과 같다) */
@@ -134,16 +129,33 @@ const RANGE: Screen = {
 const SETTINGS: Screen = bySlug('settings-windows');
 /** 처음 쓰기 문서의 로그인 화면(로그인하지 않은 앱의 첫 화면) */
 const LOGIN: Screen = { ...bySlug('login-idle'), slug: 'web-login' };
-/** 계정과 기기 문서: 다운로드 목록 화면에서 머리줄의 계정 메뉴(예시 채널 ▾)를 펼친 모습. 로그인 상태는 설정 장면과 같다 */
+/** 랜딩 ‘편집자와 함께’: 설정의 편집자 묶음 */
+const EDITORS: Screen = {
+  ...bySlug('settings-editors'),
+  slug: 'web-editors',
+  scenario: (env, now) => {
+    const base = bySlug('settings-editors').scenario(env, now);
+    const e = base.editors;
+    // 초대 주소를 만들기 전, 편집자 둘이 모두 등록된 상태
+    return e === undefined ? base : { ...base, editors: { ...e, editors: e.editors.map((x) => ({ ...x, status: 'active' as const })) } };
+  },
+  drive: async (app) => {
+    await app.page.getByRole('button', { name: '설정', exact: true }).click();
+    // 편집자 묶음의 첫 행이 창 위쪽(고정 머리줄 아래)에 오게 한다
+    await app.page.getByRole('button', { name: '초대 주소 만들기' }).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  },
+  ready: (p) => p.getByRole('button', { name: '초대 주소 만들기' }),
+};
+/** 계정과 기기 문서: 머리줄의 채널 이름을 눌러 온 설정의 계정 묶음. 로그인 상태는 설정 장면과 같다 */
 const ACCOUNT: Screen = {
   ...HERO_WIDE,
-  id: '웹 계정 메뉴',
+  id: '웹 계정 묶음',
   slug: 'web-account',
   scenario: (env, now) => ({ ...HERO_WIDE.scenario(env, now), auth: SETTINGS.scenario(env, now).auth }),
   drive: async (app) => {
     await app.page.getByRole('button', { name: CHANNEL }).click();
   },
-  ready: (p) => p.getByRole('menuitem', { name: '로그아웃…' }),
+  ready: (p) => p.getByRole('button', { name: '로그아웃…' }),
 };
 
 export const SHOTS: Shot[] = [
@@ -154,12 +166,13 @@ export const SHOTS: Shot[] = [
   // 랜딩 기능 줄(부분 잘라 보기, 2026-12-17): 구간 카드의 제목·구간·화질 부분과 다운로드 목록의 받는 중 카드 둘. 카드 왼쪽 여백 12 안쪽 680 폭
   { name: 'shot-range-card', scene: RANGE, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X + 12, y: CROP_RANGE_Y, width: CROP_W, height: CROP_RANGE_H }, inside: [], texts: [TITLES.a, '1080p'] },
   { name: 'shot-jobs-active', scene: HERO_WIDE, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X + 12, y: CROP_JOBS_Y, width: CROP_W, height: CROP_JOBS_H }, inside: [], texts: [TITLES.a, TITLES.b] },
+  { name: 'shot-editors', scene: EDITORS, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X + 12, y: 448, width: CROP_W, height: 146 }, inside: [], texts: ["편집자 하나", "편집자 둘"] },
   // /docs/settings: 설정 목록 위쪽
   { name: 'shot-settings', scene: SETTINGS, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X, y: 0, width: APP_W, height: CLIP_SETTINGS_H }, inside: [{ selector: 'h1', count: 1 }, { selector: 'section.surface', count: 1 }] },
   // /docs/start: 로그인 화면
   { name: 'shot-login', scene: LOGIN, viewport: { width: APP_MIN_W, height: 600 }, clip: { x: APP_X, y: 0, width: APP_W, height: CLIP_LOGIN_H }, inside: [{ selector: 'h1, h2', count: 1 }, { selector: 'main button', count: 1 }], texts: ['치지직으로 로그인'] },
-  // /docs/account: 계정 메뉴를 펼친 머리줄
-  { name: 'shot-account', scene: ACCOUNT, viewport: { width: APP_MIN_W, height: 600 }, clip: { x: CLIP_ACCOUNT_X, y: 0, width: CLIP_ACCOUNT_W, height: CLIP_ACCOUNT_H }, inside: [{ selector: '[role="menu"]', count: 1 }], texts: [CHANNEL, '로그아웃…'], hide: ['form.urlbar'] },
+  // /docs/account: 설정의 계정 묶음
+  { name: 'shot-account', scene: ACCOUNT, viewport: { width: APP_MIN_W, height: 600 }, clip: { x: APP_X, y: 0, width: APP_W, height: CLIP_ACCOUNT_H }, inside: [{ selector: 'h1', count: 1 }], texts: [CHANNEL, '로그아웃…'] },
 ];
 
 /** WebP 품질(0~1). 글자 가장자리가 번지지 않는 값 중 예산(합계 800 KiB) 안에 드는 값(6회차 그림 여섯에서 0.9 → 0.88) */
@@ -187,7 +200,7 @@ for (const shot of SHOTS) {
       await page.clock.pauseAt(new Date(T0.getTime() + 1000));
       const base = scenarioFor(screen, env, NOW);
       // 로그인한 채널 이름도 예시 채널(설정 그림의 계정 줄)
-      const auth = base.auth === undefined ? undefined : { ...base.auth, channelName: CHANNEL };
+      const auth = base.auth === undefined ? undefined : { ...base.auth, channelName: CHANNEL, verifiedAt: NOW - 600 };
       await app.open({ ...base, auth, update: undefined, settings: { ...base.settings, downloadFolder: SYNTHETIC_FOLDER, effectiveDownloadFolder: SYNTHETIC_FOLDER } });
       await screen.drive?.(app, env);
       await page.clock.runFor(LOADER_DELAY_MS + 100);

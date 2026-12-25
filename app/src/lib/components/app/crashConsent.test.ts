@@ -344,6 +344,51 @@ describe('D10 이번 건 판(AC-F2-16·17, DC-67 67.4)', () => {
     expect(within(again).queryByRole('alert')).toBeNull();
   });
 
+  it('처리방침 링크를 빠르게 두 번: 첫 호출이 늦게 실패하고 둘째가 먼저 성공하면 오류 줄이 붙지 않는다(마지막 호출만, #347 리뷰)', async () => {
+    const err = { code: 'internal', message: 'no browser', stage: null, resumable: false, payload: null } as const;
+    let rejectFirst!: (e: unknown) => void;
+    vi.mocked(api.openWebPage)
+      .mockImplementationOnce(() => new Promise<void>((_, rej) => (rejectFirst = rej)))
+      .mockResolvedValueOnce(undefined);
+    const user = userEvent.setup();
+    renderHome();
+    const d = await openOnce(user);
+    const link = within(d).getByRole('link', { name: t('auth.privacy') });
+    await user.click(link);
+    await user.click(link);
+    expect(api.openWebPage).toHaveBeenCalledTimes(2);
+    rejectFirst(err);
+    await tick();
+    await new Promise((r) => setTimeout(r, 0));
+    await tick();
+    expect(within(d).queryByRole('alert')).toBeNull();
+    expect(toasts.items).toEqual([]);
+  });
+
+  it('처리방침 링크 실패가 닫았다 다시 연 뒤에 돌아와도 새 대화상자에 붙지 않는다(#347 리뷰)', async () => {
+    const err = { code: 'internal', message: 'no browser', stage: null, resumable: false, payload: null } as const;
+    let rejectFirst!: (e: unknown) => void;
+    vi.mocked(api.openWebPage).mockImplementationOnce(() => new Promise<void>((_, rej) => (rejectFirst = rej)));
+    const user = userEvent.setup();
+    renderHome();
+    const d = await openOnce(user);
+    await user.click(within(d).getByRole('link', { name: t('auth.privacy') }));
+    await user.click(within(d).getByRole('button', { name: t('crash.consent.dontSend') }));
+    await waitFor(() => expect(dialog()).toBeNull());
+    shell.crashNotice = { ...PANIC };
+    await settings.loadInfo();
+    crash.decided = false;
+    crash.openConsent('once');
+    const again = await screen.findByRole('alertdialog');
+    await tick();
+    rejectFirst(err);
+    await tick();
+    await new Promise((r) => setTimeout(r, 0));
+    await tick();
+    expect(within(again).queryByRole('alert')).toBeNull();
+    expect(toasts.items).toEqual([]);
+  });
+
   it('결정 쓰기가 실패하면 오류 토스트 한 줄, 기록이 그대로 미정이라 B6 보내기 단추가 돌아온다(F2-M4 리뷰 D3)', async () => {
     const err = { code: 'io', message: 'read-only', stage: null, resumable: false, payload: null } as const;
     vi.mocked(api.resolveCrashReport).mockRejectedValue(err);

@@ -1677,7 +1677,7 @@ CLI 세션에서는 웹뷰 화면·개발자 도구를 조작할 수 없어 대�
 
 966. **(설치 폴더 영문, `fix`, 설치기)** NSIS 설치기의 새 설치 기본 폴더가 `productName`(`VOD 클립 다운로더`)을 그대로 써서 `%LOCALAPPDATA%\VOD 클립 다운로더`였다. 경로의 한글이 다른 도구·스크립트에서 깨지는 것을 피하려고 폴더 이름만 `installer.nsi`의 `!define INSTALLDIRNAME "VOD Clip Downloader"`(기본 저장 폴더 `DEFAULT_FOLDER_NAME`과 같은 이름)로 바꾼다. 기본 폴더 다섯 줄(perMachine x64·arm64·x86, currentUser, `both`의 `MULTIUSER_INSTALLMODE_INSTDIR`), 설치기 화면의 기본 폴더(`cui::Set defdir`)와 [폴더 바꾸기]가 고른 폴더 뒤에 붙이는 이름(`cui::Set dirname`, `ui.rs` `pick`)이 이것을 쓴다. 제품명(창 제목·제거 항목 이름·바로 가기·레지스트리 키)과 실행 파일 이름은 그대로다. 이미 설치한 사람의 업데이트·다시 설치는 `RestorePreviousInstallLocation`이 제거 항목의 `InstallLocation`에서 옛 한글 폴더를 되살려 그 자리에 설치한다(폴더를 옮기지 않는다). 설치 스모크(`smoke.mjs` `smokeNsis`)는 폴더 이름을 `installer.nsi`에서 읽는다(`nsisInstallDirName`). MSI의 기본 폴더는 Tauri 기본 WiX 템플릿이 정해 이번에 바꾸지 않았다.
 
-967. **(Windows 데이터 폴더 이름 통일, `feat`, 셸·CLI, 브랜치 `feat/data-dir`, 구현 진행 중)** **이유**: 설치 폴더·기본 저장 폴더는 `VOD Clip Downloader`인데 데이터 폴더만 identifier(`io.github.chnu-kim.chzzk-downloader`)라 이름이 갈리고, 폴더 이름에 GitHub 계정명이 드러난다. **배치(Windows만. macOS·Linux 경로와 행동은 그대로)**:
+967. **(Windows 데이터 폴더 이름 통일, `feat`, 셸·CLI, 브랜치 `feat/data-dir`, 버전 0.24.0)** **이유**: 설치 폴더·기본 저장 폴더는 `VOD Clip Downloader`인데 데이터 폴더만 identifier(`io.github.chnu-kim.chzzk-downloader`)라 이름이 갈리고, 폴더 이름에 GitHub 계정명이 드러난다. **배치(Windows만. macOS·Linux 경로와 행동은 그대로)**:
 
 | 종류 | 새 배치 | 옛 배치 |
 |---|---|---|

@@ -664,16 +664,28 @@ function smokeNsisMigration(setup) {
 
   sh(resolve(setup), ['/S']);
   const child = spawn(join(dir, exeIn(dir)), [], { stdio: 'ignore' });
-  const names = (d) => (existsSync(d) ? readdirSync(d) : []);
+  // 앱·제거기가 방금 지운 폴더는 빈 목록이다(있는지 먼저 묻고 열면 그 사이에 사라진다)
+  const names = (d) => {
+    try {
+      return readdirSync(d);
+    } catch (e) {
+      if (e.code === 'ENOENT') return [];
+      throw e;
+    }
+  };
   try {
     const r = waitFor(60_000, () => {
       const p = join(fresh, 'data-dir.json');
       return checkMigrated(existsSync(p) ? readFileSync(p, 'utf8') : null, names(old));
     });
     if (!r.ok) throw new Error(`NSIS 이전: ${r.why}`);
-    // 앱이 새 폴더로 열렸는가: WebView 데이터가 새 자리에 생긴다
-    const w = waitFor(60_000, () => ({ ok: existsSync(join(dir, 'User Data', 'EBWebView')) }));
-    if (!w.ok) throw new Error('NSIS 이전: 새 WebView 폴더가 생기지 않았다(앱이 열리지 않았다)');
+    // 앱이 새 폴더로 열렸는가: 새 자리에 WebView 데이터가 생기고, 새 로그에 창을 보였다는 줄이 남는다(show.rs)
+    const w = waitFor(60_000, () => {
+      if (!existsSync(join(dir, 'User Data', 'EBWebView'))) return { ok: false, why: '새 WebView 폴더가 생기지 않았다' };
+      const logs = names(join(dir, 'logs')).map((n) => readFileSync(join(dir, 'logs', n), 'utf8')).join('\n');
+      return { ok: logs.includes('main 창을 보임'), why: '새 로그에 창을 보였다는 줄이 없다' };
+    });
+    if (!w.ok) throw new Error(`NSIS 이전: ${w.why}`);
   } finally {
     spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
   }
@@ -683,17 +695,25 @@ function smokeNsisMigration(setup) {
   if (!existsSync(join(dir, 'logs', 'smoke-old.log'))) throw new Error('NSIS 이전: 옛 로그가 옮겨지지 않았다');
   if (existsSync(oldLocal)) throw new Error(`NSIS 이전: ${oldLocal}이 남았다`);
 
-  // 제거 + 앱 데이터 지우기: 앱 것은 모두 사라지고 사용자가 둔 파일만 남는다
+  // 제거 + 앱 데이터 지우기: 두 폴더 모두 앱 것은 사라지고 사용자가 둔 파일만 남는다
+  mkdirSync(old, { recursive: true });
+  for (const [n, body] of Object.entries(MIGRATION_SEED)) writeFileSync(join(old, n), body);
   writeFileSync(join(fresh, 'jobs.json.backup.zip'), 'user backup');
   sh(join(dir, 'uninstall.exe'), ['/S', '/CUIDATA=1']);
   const want = ['jobs.json.backup.zip', 'memo.txt'];
   const u = waitFor(WAIT_GONE_MS, () => {
     const left = names(fresh).sort();
-    return { ok: !existsSync(dir) && left.join() === want.join(), why: `설치 폴더 [${names(dir).join(', ')}], 데이터 폴더 [${left.join(', ')}]` };
+    const oldLeft = names(old);
+    return {
+      ok: !existsSync(dir) && left.join() === want.join() && oldLeft.join() === 'memo.txt',
+      why: `설치 폴더 [${names(dir).join(', ')}], 데이터 폴더 [${left.join(', ')}], 옛 폴더 [${oldLeft.join(', ')}]`,
+    };
   });
   if (!u.ok) throw new Error(`NSIS 데이터 지우기: ${u.why}`);
   for (const n of want) rmSync(join(fresh, n));
   rmdirSync(fresh);
+  rmSync(join(old, 'memo.txt'));
+  rmdirSync(old);
   log('NSIS: 옛 데이터 이전과 앱 데이터 지우기 통과');
 }
 

@@ -335,10 +335,11 @@ fn decide(c: &Candidates, wait: Duration, r: &mut Report, hook: Hook<'_>) -> Cho
     };
 
     // 새 WebView 폴더를 쓸 수 없으면 창이 열리지 않는다. 확정하기 전에 본다(깨진 표식은 이미 확정이었을 수 있어 뺀다).
-    if !unreadable && !broken {
-        if let Err(e) = ensure_writable(&c.new.local_data) {
-            return keep_old(r, Reason::NewUnavailable, "new_local", &e);
-        }
+    if !unreadable
+        && !broken
+        && let Err(e) = ensure_writable(&c.new.local_data)
+    {
+        return keep_old(r, Reason::NewUnavailable, "new_local", &e);
     }
 
     // 확실히 없을 때만 새 사용자다. 접근 거부·끊긴 리디렉션 같은 오류로 표식을 남기면 다시는 옮기지 못한다.
@@ -655,7 +656,7 @@ fn keep_users_files(new: &Path, items: &mut Vec<Item>, pending: &[Entry]) {
         let name = &i.entry.name;
         let to = new.join(name);
         is_one_of(name, &ESSENTIAL_FILES)
-            || is_one_of(name, &OTHER_APP_FILES)
+            || (is_one_of(name, &OTHER_APP_FILES) && !is_one_of(name, &[LEGACY_BACKUP_FILE]))
             || !exists(&to)
             || pending
                 .iter()
@@ -667,8 +668,12 @@ fn keep_users_files(new: &Path, items: &mut Vec<Item>, pending: &[Entry]) {
 fn ensure_writable(dir: &Path) -> io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let probe = dir.join(format!(".write-test-{}", std::process::id()));
-    std::fs::write(&probe, b"x")?;
-    std::fs::remove_file(&probe)
+    // 이미 있는 파일은 건드리지 않는다(`create_new`는 있으면 실패한다)
+    match File::create_new(&probe).and_then(|mut f| io::Write::write_all(&mut f, b"x")) {
+        Ok(()) => std::fs::remove_file(&probe),
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 /// 이 data 폴더를 지금 쓰는 앱이나 명령줄이 있는가. 잠금 파일을 새로 만들지 않는다.
@@ -723,18 +728,23 @@ fn copy_all(
 }
 
 /// 실패한 이전이 새 폴더에 둔 사본을 지운다(로그인 비밀 먼저). 이번에 놓은 파일과, 앞서 중단된 이전이 놓은 그대로인
-/// 파일만이다. 원본은 모두 옛 폴더에 있다. 하나라도 남으면 거짓.
+/// 파일만이다. 원본은 모두 옛 폴더에 있다. 하나라도 남거나, 읽지 못해 사본인지 알 수 없으면 거짓.
 fn discard_copies(new: &Path, items: &[Item], pending: &[Entry], placed: &[String]) -> bool {
-    let mut names: Vec<&str> = items
-        .iter()
-        .map(|i| &i.entry)
-        .chain(pending)
-        .filter(|e| placed.contains(&e.name) || file_matches(&new.join(&e.name), e))
-        .map(|e| e.name.as_str())
-        .collect();
+    let mut ok = true;
+    let mut names: Vec<&str> = Vec::new();
+    for e in items.iter().map(|i| &i.entry).chain(pending) {
+        if placed.contains(&e.name) {
+            names.push(&e.name);
+            continue;
+        }
+        match read_matches(&new.join(&e.name), e) {
+            Ok(true) => names.push(&e.name),
+            Ok(false) => {}
+            Err(_) => ok = false,
+        }
+    }
     names.sort_by_key(|n| (essential_rank(n), *n));
     names.dedup();
-    let mut ok = true;
     for n in names {
         ok &= std::fs::remove_file(new.join(n)).is_ok();
     }
@@ -991,8 +1001,22 @@ fn same_entry(a: &Entry, b: &Entry) -> bool {
 
 /// 보통 파일이고 내용이 `want`와 같은가. 크기가 다르면 읽지 않는다.
 fn file_matches(path: &Path, want: &Entry) -> bool {
-    std::fs::symlink_metadata(path).is_ok_and(|m| is_plain_file(&m) && m.len() == want.len)
-        && std::fs::read(path).is_ok_and(|b| entry_of(want.name.clone(), &b) == *want)
+    read_matches(path, want).unwrap_or(false)
+}
+
+/// `file_matches`와 같되 읽지 못한 것을 다르다고 하지 않는다. 없으면 거짓이다.
+fn read_matches(path: &Path, want: &Entry) -> io::Result<bool> {
+    let read = || -> io::Result<bool> {
+        let m = std::fs::symlink_metadata(path)?;
+        if !is_plain_file(&m) || m.len() != want.len {
+            return Ok(false);
+        }
+        Ok(entry_of(want.name.clone(), &std::fs::read(path)?) == *want)
+    };
+    match read() {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+        r => r,
+    }
 }
 
 fn same_file_content(a: &Path, b: &Path) -> bool {

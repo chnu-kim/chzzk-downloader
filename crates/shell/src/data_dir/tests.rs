@@ -854,3 +854,38 @@ fn unreadable_marker_follows_the_running_app() {
     drop(lock);
     assert_eq!(e.run().chosen, Chosen::Old);
 }
+
+/// 새 폴더의 설정 백업도 사용자 데이터다: 덮지 않는다.
+#[test]
+fn settings_backup_in_new_folder_is_kept() {
+    let e = Env::existing_user();
+    e.put_old("settings.json.v1", "옛 백업");
+    e.put_new("settings.json.v1", "새 백업");
+    assert_eq!(e.run().report.reason, Reason::Migrated);
+    assert_eq!(e.new_("settings.json.v1").as_deref(), Some("새 백업"));
+    assert_eq!(e.old("settings.json.v1").as_deref(), Some("옛 백업"));
+}
+
+/// 로그인 사본을 읽을 수 없으면(다른 프로그램이 잡음) 확정하지 않고, 풀리면 지운다.
+#[cfg(windows)]
+#[test]
+fn locked_copy_postpones_the_decision() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let e = Env::existing_user();
+    e.die_at(&Step::BeforeDone);
+    std::fs::remove_dir_all(&e.c.old.data).unwrap();
+    let held = OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(e.c.new.data.join("session.json"))
+        .unwrap();
+    let r = e.run();
+    assert_eq!(
+        (r.chosen, r.report.reason),
+        (Chosen::Old, Reason::CopyFailed)
+    );
+    assert!(!migration_completed(&e.c.new.data));
+    drop(held);
+    assert_eq!(e.run().report.reason, Reason::Fresh);
+    assert!(e.new_("session.json").is_none());
+}

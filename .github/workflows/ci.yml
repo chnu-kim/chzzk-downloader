@@ -50,6 +50,7 @@ jobs:
       contents: read # checkout
     outputs:
       app: ${{ steps.classify.outputs.app }}
+      frontend: ${{ steps.classify.outputs.frontend }}
       worker: ${{ steps.classify.outputs.worker }}
       installer: ${{ steps.classify.outputs.installer }}
     steps:
@@ -268,7 +269,7 @@ jobs:
   frontend:
     name: frontend
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -984,7 +985,9 @@ jobs:
           || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
           || (github.event_name != 'pull_request' && contains(needs.*.result, 'skipped'))
           || (needs.changes.outputs.app != 'false'
-          && (needs.supply.result == 'skipped' || needs.rust.result == 'skipped' || needs.frontend.result == 'skipped' || needs.tauri-clippy.result == 'skipped' || needs.tauri.result == 'skipped' || needs.coverage.result == 'skipped' || needs.bundle-linux.result == 'skipped' || needs.smoke-install-linux.result == 'skipped'))
+          && (needs.supply.result == 'skipped' || needs.rust.result == 'skipped' || needs.tauri-clippy.result == 'skipped' || needs.tauri.result == 'skipped' || needs.coverage.result == 'skipped' || needs.bundle-linux.result == 'skipped' || needs.smoke-install-linux.result == 'skipped'))
+          || (needs.changes.outputs.frontend != 'false'
+          && (needs.frontend.result == 'skipped'))
           || (needs.changes.outputs.worker != 'false'
           && (needs.worker.result == 'skipped'))
           || (needs.changes.outputs.installer != 'false'

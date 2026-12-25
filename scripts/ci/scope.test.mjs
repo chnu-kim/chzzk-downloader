@@ -107,7 +107,7 @@ const MANUAL_ENTRIES = {
   'worker/scripts/app-flow.spec.ts': '문서의 짧은 영상 촬영 spec(ADR-0801). app-shots.spec.ts와 같은 설정으로 사람이 한 번 돌려 결과 MP4를 체크인한다',
   'worker/scripts/app-shots.config.mjs': 'app-shots.mjs의 Playwright 설정',
 };
-const stepScripts = (g) => (GATES[g]?.steps ?? []).flatMap((s) => s.cmd.filter((t) => /^scripts\/ci\/[\w.-]+\.mjs$/.test(t)));
+const stepScripts = (g) => (GATES[g]?.steps ?? []).flatMap((s) => s.cmd.filter((t) => /^scripts\/(?:ci|design)\/[\w.-]+\.mjs$/.test(t)));
 function entriesFor(a) {
   const e = new Set(['scripts/ci/run.mjs']);
   for (const g of areaGates[a]) for (const f of stepScripts(g)) e.add(f);
@@ -141,18 +141,29 @@ test('(B) 기대: app 진입점의 닫힘에 worker-config.mjs가 없고(worker-
 });
 
 // (C) 문자열 경로 읽기: 영역의 제외 목록에 걸리는 모양의 리터럴을 비테스트 .mjs에서 찾는다
+const appShape = (s) => /^(worker|design|help|site)\//.test(s) || s.startsWith('scripts/design/') || s === 'scripts/ci/worker-config.mjs';
 const SHAPES = {
-  app: (s) => s.startsWith('worker/') || s === 'scripts/ci/worker-config.mjs',
-  worker: (s) => /^(crates|app|xtask|testdata|fuzz|\.cargo)\//.test(s) || /^(Cargo\.(toml|lock)|rust-toolchain\.toml|deny\.toml)$/.test(s),
+  app: appShape,
+  frontend: appShape,
+  worker: (s) => /^(crates|app|xtask|testdata|fuzz|\.cargo|design|scripts\/design)\//.test(s) || /^(Cargo\.(toml|lock)|rust-toolchain\.toml|deny\.toml)$/.test(s),
 };
 // 파일 → 리터럴 → 이유. 그 영역 작업이 실행하지 않는 하위 명령만 적는다. 소스에서 리터럴이 사라지면 실패한다(낡은 예외 금지)
 const READ_WAIVERS = {
+  'scripts/design/shots.mjs': {
+    'worker/e2e/__shots__/': '--target worker의 기준선 폴더다. app 작업(design-shots)은 app 대상만 돌린다',
+    'app/e2e/__shots__/': '--target app의 기준선 폴더다. worker 작업(design-worker)은 worker 대상만 돌린다',
+  },
+  'scripts/design/worker-gen.mjs': {
+    'app/src/lib/components/ui/icons.ts': 'icons 대상만 읽는다(design-icons gate, lint). worker gate는 help·docs·legal만 돌린다(실행 중 연 파일로 확인)',
+    'app/src-tauri/icons/icon-source.svg': 'assets 대상만 읽는다(design-icons gate, lint)',
+  },
   'scripts/ci/gates.mjs': {
     'worker/deploy': 'worker·advisories gate의 cwd(표 정의일 뿐 app 작업은 그 gate를 실행하지 않는다)',
     'app/dist': 'frontend gate의 번들 연락처 검사(bundle-contact.mjs) 인자일 뿐이다. worker 작업은 frontend gate를 실행하지 않는다(T27.6)',
     'Cargo.toml': 'gates.mjs가 import할 때 msrv()로 읽는다(모든 run.mjs 호출). 깨지면 늘 도는 lint가 같은 import에서 실패하므로 worker 영역을 켤 필요가 없다',
   },
   'scripts/ci/measure.mjs': {
+    'scripts/design/allow.json': 'measure design 모드(design-lint gate, lint)만 읽는다',
     'app/dist': 'measure size 모드(bundle gate 뒤)만 읽는다. worker는 tests-worker 모드만 부른다',
   },
   'scripts/ci/release.mjs': {
@@ -167,6 +178,12 @@ const READ_WAIVERS = {
     'Cargo.lock': 'main()의 minisign-verify 단일 검사(versions gate)만 읽는다. worker 영역은 release.mjs worker --check-only만 띄운다',
   },
 };
+// worker-gen.mjs가 함수만 끌어 쓰는 디자인 검사기(파일 → 이유). 파일을 읽는 것은 자기 main(design-* gate, 늘 도는 lint)뿐이다
+const LIB_ONLY = {
+  'scripts/design/icons.mjs': 'parseIcons만 쓴다',
+  'scripts/design/copy.mjs': 'icons.mjs가 토큰 함수를 쓴다',
+  'scripts/design/allow.mjs': 'icons.mjs·copy.mjs가 runGate를 import한다(main에서만 부른다)',
+};
 const STRING = /'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`([^`$\\\n]*)`/g;
 // 경로 모양(공백 없는 글자)만 본다: 설명 문구는 경로가 아니다
 const literals = (text) => [...text.matchAll(STRING)].map((m) => m[1] ?? m[2] ?? m[3]).filter((s) => /^[\w.@/-]+$/.test(s));
@@ -174,9 +191,10 @@ const literals = (text) => [...text.matchAll(STRING)].map((m) => m[1] ?? m[2] ??
 test('(C) 제외 목록 모양의 문자열 경로는 그 영역을 켜거나 READ_WAIVERS에 이유가 있다', () => {
   const used = new Set();
   const missing = [];
+  for (const f of Object.keys(LIB_ONLY)) assert.ok(closures.worker.has(f), `낡은 예외: ${f}`);
   for (const a of SKIP_AREAS) {
     for (const f of closures[a]) {
-      if (!f.endsWith('.mjs') || isTest(f)) continue;
+      if (!f.endsWith('.mjs') || isTest(f) || LIB_ONLY[f]) continue;
       for (const lit of new Set(literals(read(f)))) {
         if (!SHAPES[a](lit)) continue;
         if (classify([lit])[a]) continue;
@@ -194,6 +212,7 @@ test('(C) 제외 목록 모양의 문자열 경로는 그 영역을 켜거나 RE
 // (F) 하위 프로세스: SPAWN_ENTRIES는 살아 있고, 닫힘 안 비테스트 .mjs의 저장소 루트 기준 .mjs 리터럴은 간선이거나 닫힘 안이거나 예외다
 // 파일 → 리터럴 → 이유. 닫힘에 있어도 그 영역 작업이 부르지 않는 하위 명령만 적는다(영역에 간선이 있으면 그쪽이 먼저다)
 const SPAWN_WAIVERS = {
+  'scripts/design/worker-gen.mjs': { 'worker/scripts/app-shots.mjs': '그림이 없을 때 오류 문구에 적는 명령일 뿐 띄우지 않는다' },
   'scripts/ci/gates.mjs': { 'scripts/fixtures/gen-fixtures.mjs': 'fixtures gate의 step(lint·훅만 실행한다, 영역 작업은 실행하지 않는다)' },
   'scripts/ci/release.mjs': {
     'scripts/ci/bundle.mjs': 'cmdBuild(release.yml build 작업 전용, release-build gate)만 띄운다',
@@ -311,7 +330,7 @@ test('(H) AREA_ONLY: 정규식마다 추적 파일이 있고, app이 건너뛰�
   assert.ok(nsis.length >= 2, 'NSIS 템플릿·훅이 있어야 한다');
   // 플러그인 소스(nsis-cui/)와 그 테스트가 읽는 템플릿(installer.nsi·installer-ui.nsh)은 tauri-clippy의 nsis-plugin gate도 읽어 app도 켠다
   const pluginReads = (f) => f.startsWith('app/src-tauri/windows/nsis-cui/') || /^app\/src-tauri\/windows\/installer(\.nsi|-ui\.nsh)$/.test(f);
-  for (const f of nsis) assert.deepEqual(classify([f]), { app: pluginReads(f), worker: false, installer: true }, f);
+  for (const f of nsis) assert.deepEqual(classify([f]), { app: pluginReads(f), frontend: pluginReads(f), worker: false, installer: true }, f);
   // Windows 번들 작업이 읽는 설정·표와 자기 정의·실행 스크립트는 installer를 켠다(목록에서 빠지면 그 변경이 PR에서 Windows 번들 없이 녹색이 된다)
   for (const f of ['app/src-tauri/tauri.conf.json', 'app/src-tauri/tauri.windows.conf.json', 'release/tauri.release.json',
     'release/expected-artifacts.json', '.github/workflows/ci.yml', 'scripts/ci/run.mjs', 'scripts/ci/gates.mjs',

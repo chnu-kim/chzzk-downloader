@@ -12,6 +12,11 @@ import { GATES, HOOKS, PUBKEY_FILES, RELEASE_SELFTEST_FILES, ROOT, WORKER_PLACEH
 import { createWorkerStub } from './worker-stub.mjs';
 import {
   binaryWorkerBaseProblems,
+  appSourceChanges,
+  buildLineage,
+  lineagePlan,
+  readLiveBuild,
+  SITE_REQUIRED_JOBS,
   boundaryProblems,
   buildIdOf,
   buildWorkerBase,
@@ -1011,11 +1016,84 @@ test('release.yml: worker-bundle(시크릿·환경 없음)·deploy-worker(묶음
   assert.ok(tm * 60_000 > workerWorstCaseMs() + 5 * 60_000, `timeout-minutes ${tm} vs 최악 ${workerWorstCaseMs()}ms`);
 });
 
-test('workerWorstCaseMs: 상한 합(기본값 1492초)이고 요청·하위 프로세스 상한을 모두 센다', () => {
-  assert.equal(workerWorstCaseMs(), 1_492_000);
+test('site.yml: 앱을 빌드하지 않고, 배포 작업은 release.yml deploy-worker와 같은 명령·환경·잠금이다', () => {
+  const site = readFileSync(join(ROOT, '.github/workflows/site.yml'), 'utf8').replace(/\r\n/g, '\n');
+  const rel = readFileSync(join(ROOT, '.github/workflows/release.yml'), 'utf8').replace(/\r\n/g, '\n');
+  const job = (t, id) => new RegExp(`^  ${id}:\\n(?:(?:    .*|)\\n)*`, 'm').exec(t)?.[0] ?? '';
+  const code = (s) => s.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n').trimEnd();
+  assert.doesNotMatch(site, /macos|windows|release-build|release-publish|TAURI_SIGNING/);
+  assert.match(site, /^on:\n  workflow_dispatch:\n\npermissions: \{\}$/m);
+  const from = (s) => code(s).slice(code(s).indexOf('    runs-on:'));
+  const d = job(site, 'deploy');
+  assert.equal(from(d).replace('          WORKER_DEPLOY_KIND: site\n', ''), from(job(rel, 'deploy-worker')));
+  assert.match(d, /WORKER_DEPLOY_KIND: site/);
+  assert.match(d, /needs: \[gate, xtask, worker-bundle, compat\]/);
+  assert.match(d, /github\.ref == 'refs\/heads\/master'/);
+  for (const id of ['xtask', 'worker-bundle']) assert.equal(from(job(site, id)), from(job(rel, id)), id);
+  for (const id of ['gate', 'xtask', 'worker-bundle', 'compat']) assert.doesNotMatch(job(site, id), /secrets\.|environment:/, id);
+  const ci = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+  for (const n of SITE_REQUIRED_JOBS) assert.match(ci, new RegExp(`^    name: ${n}$`, 'm'), n);
+});
+
+test('appSourceChanges: 앱에 실려 나가는 소스만 고르고 모르는 파일은 앱으로 본다', () => {
+  const app = ['crates/core/src/lib.rs', 'crates/shell/build.rs', 'app/src/App.svelte', 'app/src/lib/copy/ko.ts', 'app/src-tauri/src/lib.rs', 'app/src-tauri/tauri.conf.json', 'app/index.html', 'app/모르는것'];
+  const not = ['crates/shell/tests/app.rs', 'crates/core/examples/dl.rs', 'app/e2e/flow.spec.ts', 'app/src/lib/x.test.ts', 'app/src/test/fixtures.ts', 'app/src-tauri/tests/ipc.rs', 'app/vitest.config.ts', 'app/playwright.shots.config.ts',
+    'app/package.json', 'app/pnpm-lock.yaml', 'crates/core/Cargo.toml', 'Cargo.lock', 'worker/src/index.ts', 'site/docs/start.md', 'help/cli.md', 'xtask/src/main.rs', 'docs/ROADMAP.md'];
+  assert.deepEqual(appSourceChanges([...app, ...not]), app);
+});
+
+test('buildLineage: 진짜 git 이력으로 앞뒤를 가르고, lineagePlan은 더 새 서버를 덮지 않는다', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lineage-'));
+  try {
+    const g = (args) => {
+      const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { cwd: dir, encoding: 'utf8' });
+      return { code: r.status, out: (r.stdout ?? '').trim() };
+    };
+    const commit = (m) => (assert.equal(g(['commit', '--allow-empty', '-q', '-m', m]).code, 0), g(['rev-parse', 'HEAD']).out);
+    g(['init', '-q', '-b', 'master']);
+    const a = commit('a');
+    const b = commit('b');
+    g(['checkout', '-q', '-b', 'side', a]);
+    const c = commit('c');
+    const l = (live, sha) => buildLineage(live, sha, g);
+    assert.equal(l(b.slice(0, 7), b), 'same');
+    assert.equal(l(a.slice(0, 7), b), 'forward');
+    assert.equal(l(b.slice(0, 7), a), 'behind');
+    assert.equal(l(c.slice(0, 7), b), 'unknown');
+    assert.equal(l('0000000', b), 'unknown');
+    assert.equal(l(null, b), 'unknown');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  assert.deepEqual(['same', 'forward', 'behind', 'unknown'].map((x) => lineagePlan('tag', x)), ['deploy', 'deploy', 'skip', 'deploy']);
+  assert.deepEqual(['same', 'forward', 'behind', 'unknown'].map((x) => lineagePlan('site', x)), ['deploy', 'deploy', 'refuse', 'refuse']);
+});
+
+test('readLiveBuild: 7자 hex만 받고, 5xx·네트워크는 다시 시도하며 끝까지 안 되면 null', async () => {
+  const run = async (...seq) => {
+    let n = 0;
+    const v = await readLiveBuild({
+      base: 'https://x.invalid',
+      sleep: async () => {},
+      fetchImpl: async () => {
+        const s = seq[Math.min(n++, seq.length - 1)];
+        if (s instanceof Error) throw s;
+        return new Response(typeof s === 'number' ? 'x' : JSON.stringify(s), { status: typeof s === 'number' ? s : 200 });
+      },
+    });
+    return [v, n];
+  };
+  assert.deepEqual(await run({ ok: true, build: 'abcdef0' }), ['abcdef0', 1]);
+  assert.deepEqual(await run(503, new Error('x'), { build: 'abcdef0' }), ['abcdef0', 3]);
+  assert.deepEqual(await run(503), [null, 4]);
+  assert.deepEqual(await run({ build: '--upload-pack' }), [null, 1]);
+});
+
+test('workerWorstCaseMs: 상한 합(기본값 1546초)이고 요청·하위 프로세스 상한을 모두 센다', () => {
+  assert.equal(workerWorstCaseMs(), 1_546_000);
   assert.equal(WORKER_CHECKS.length, 8);
   // 한 상한을 늘리면 최악 시간도 그만큼 는다(빠뜨린 항이 없다)
-  for (const [k, n] of [['s3ReadMs', 3], ['extractMs', 1], ['secretListMs', 1], ['deployMs', 1], ['requestMs', 1 + 8 * WORKER_CHECK_DEFAULTS.attempts]]) {
+  for (const [k, n] of [['s3ReadMs', 3], ['extractMs', 1], ['secretListMs', 1], ['deployMs', 1], ['requestMs', 1 + 9 * WORKER_CHECK_DEFAULTS.attempts]]) {
     assert.equal(workerWorstCaseMs(WORKER_CHECK_DEFAULTS, { ...WORKER_LIMITS, [k]: WORKER_LIMITS[k] + 1 }) - workerWorstCaseMs(), n, k);
   }
   assert.equal(workerWorstCaseMs({ ...WORKER_CHECK_DEFAULTS, deadlineMs: WORKER_CHECK_DEFAULTS.deadlineMs + 1 }) - workerWorstCaseMs(), 1);

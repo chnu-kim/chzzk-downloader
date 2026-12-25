@@ -1,0 +1,185 @@
+name: site
+
+# 홈페이지·로그인 서버만 배포(docs/design/cicd.md 구현 중 변경 133). 앱은 빌드하지도 올리지도 않는다: 버전·latest.json·업데이트 안내가 그대로다.
+#   gate(master, 나간 앱 태그 뒤 앱 소스 변경 없음, 그 커밋의 홈페이지 검사 녹색) → xtask · worker-bundle · compat(나간 앱의 진짜 로그인·
+#   업데이트 확인 코드를 새 서버에) → deploy(환경 release, release.yml deploy-worker와 같은 코드와 배포 뒤 검사)
+# 앱과 서버를 함께 바꿨으면 gate가 거부한다: 앱 태그(release.yml)로 내보낸다. 사람이 고른 때에만 돈다(dispatch, master).
+# 배포 순서: 두 워크플로의 배포 작업은 concurrency 그룹 worker-deploy 하나로 줄을 서고, 운영에 더 새 빌드가 있으면 덮지 않는다(buildLineage).
+# 시크릿은 deploy 작업에만 있고 그 작업은 컴파일하지 않는다(D10). 캐시는 쓰지 않는다(§7 릴리스 격리).
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: site-deploy
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  gate:
+    name: site gate
+    runs-on: ubuntu-24.04
+    # release.mjs site-gate의 master 작업 대기(CI_WAIT_TIMEOUT 1800초) + 여유
+    timeout-minutes: 40
+    permissions:
+      contents: read # checkout(태그 포함 전체 이력)
+      actions: read # 이 커밋의 master ci.yml 실행과 작업 읽기
+    outputs:
+      version: ${{ steps.gate.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # 나간 앱 태그와의 차이를 본다
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - id: gate
+        name: site-gate
+        run: node scripts/ci/run.mjs site-gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  xtask:
+    name: site xtask
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read # checkout
+    outputs:
+      sha256: ${{ steps.xtask.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          # 릴리스는 캐시를 쓰지 않는다(§7 릴리스 격리, zizmor cache-poisoning)
+          package-manager-cache: false
+      - name: rust toolchain
+        run: rustup toolchain install
+      - id: xtask
+        name: release-xtask
+        run: node scripts/ci/run.mjs release-xtask
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: xtask-bin-${{ github.run_id }}
+          path: target/ci/xtask-bin/
+          retention-days: 1
+          if-no-files-found: error
+
+  worker-bundle:
+    name: site worker-bundle
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read # checkout
+    outputs:
+      sha256: ${{ steps.bundle.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: worker/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          # 릴리스는 캐시를 쓰지 않는다(§7 릴리스 격리, zizmor cache-poisoning)
+          package-manager-cache: false
+      - id: bundle
+        name: release-worker-bundle
+        run: node scripts/ci/run.mjs release-worker-bundle
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: worker-bundle-${{ github.run_id }}
+          path: target/ci/worker-bundle/
+          retention-days: 1
+          if-no-files-found: error
+
+  # 나가 있는 앱의 진짜 로그인·갱신·업데이트 확인 코드(crates/shell, gate가 앱 태그와 같은 소스임을 봤다)를 이 커밋의 서버에 붙인다
+  compat:
+    name: site compat
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read # checkout
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: rust toolchain
+        run: rustup toolchain install
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: worker/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: site-compat
+        run: node scripts/ci/run.mjs site-compat
+
+  # release.yml deploy-worker와 같은 명령·환경이다. 다른 것은 WORKER_DEPLOY_KIND=site(운영 빌드를 확인하지 못하거나 더 새것이면 거부)뿐이다
+  deploy:
+    name: site deploy
+    needs: [gate, xtask, worker-bundle, compat]
+    if: vars.WORKER_DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    # release.mjs worker의 최악 시간 workerWorstCaseMs() = 1546초(≈26분: latest.json 읽기 3×90 + 풀기 60 + secret list 120 + deploy 300
+    # + health 310 + 나머지 검사와 운영 빌드 읽기 9×54) + 준비(checkout·setup-node·artifact 둘) 여유 5분 < 35분. release.test.mjs가 이 값을 읽어 본다
+    timeout-minutes: 35
+    # 태그 실행들의 Worker 배포를 저장소 하나로 줄 세운다(superseded 가드와 wrangler deploy 사이 경합을 줄인다, worker.md 구현 중 변경 36).
+    # 대기 자리가 하나뿐이라 세 번째 실행이 대기 중인 실행을 취소할 수 있다(남는 경합, 같은 항목)
+    concurrency:
+      group: worker-deploy
+      cancel-in-progress: false
+    environment: release
+    permissions:
+      contents: read # checkout
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # 운영 빌드와 이번 커밋의 앞뒤를 이력으로 본다(release.mjs buildLineage)
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          # 릴리스는 캐시를 쓰지 않는다(§7 릴리스 격리, zizmor cache-poisoning)
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: xtask-bin-${{ github.run_id }}
+          path: target/ci/xtask-bin
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: worker-bundle-${{ github.run_id }}
+          path: target/ci/worker-bundle
+      - name: release-worker
+        run: node scripts/ci/run.mjs release-worker
+        env:
+          RELEASE_MODE: tag
+          WORKER_DEPLOY_KIND: site
+          XTASK_BIN: target/ci/xtask-bin/xtask
+          XTASK_SHA256: ${{ needs.xtask.outputs.sha256 }}
+          WORKER_BUNDLE_SHA256: ${{ needs.worker-bundle.outputs.sha256 }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CI_VERIFY_TOKEN: ${{ secrets.CI_VERIFY_TOKEN }}
+          DIST_BASE_URL: ${{ secrets.DIST_BASE_URL }}
+          # superseded 가드가 S3로 latest.json을 읽는다(VERIFY_VIA와 상관없이, worker.md 구현 중 변경 36 (마))
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}

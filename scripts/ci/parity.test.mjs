@@ -125,7 +125,8 @@ test('changes-outputs: changes 출력은 AREAS 순서로 영역마다 하나', (
   assert.ok(rulesFor(once(WL, '')).includes('changes-outputs'));
   assert.ok(rulesFor(once(WL, WL + '      code: ${{ steps.classify.outputs.code }}\n')).includes('changes-outputs'));
   const AL = '      app: ${{ steps.classify.outputs.app }}\n';
-  assert.ok(rulesFor(once(AL + WL, WL + AL)).includes('changes-outputs'));
+  const FL = '      frontend: ${{ steps.classify.outputs.frontend }}\n';
+  assert.ok(rulesFor(once(AL + FL, FL + AL)).includes('changes-outputs'));
 });
 
 test('ciOkGuard: 영역마다 절 둘, 작업이 없는 영역은 절을 내지 않는다', () => {

@@ -49,31 +49,50 @@ test('classify: 영역 표(AREA_SKIP)', () => {
 
 test('classify: installer 영역(AREA_ONLY)은 켜는 경로가 바뀔 때만 켜지고, 설치기 템플릿은 플러그인 테스트가 읽어 app도 켠다', () => {
   // 템플릿 둘은 nsis-cui 단위 테스트(tauri-clippy의 nsis-plugin gate)가 읽는다(cicd.md 구현 중 변경 128)
-  const ON = { app: true, worker: false, installer: true };
+  const ON = { app: true, frontend: true, worker: false, installer: true };
   const table = [
     [['app/src-tauri/windows/installer.nsi'], ON],
     [['app/src-tauri/windows/installer-ui.nsh', 'docs/design/app.md', 'docs/ROADMAP.md'], ON],
     // 번들 설정·아이콘은 앱 빌드도 읽는다: 둘 다 켠다
-    [['app/src-tauri/tauri.conf.json'], { app: true, worker: true, installer: true }],
-    [['app/src-tauri/icons/icon.ico'], { app: true, worker: false, installer: true }],
-    [['release/tauri.release.json'], { app: true, worker: true, installer: true }],
-    [['scripts/ci/smoke.mjs'], { app: true, worker: true, installer: true }],
-    [['scripts/ci/bundle.mjs'], { app: true, worker: true, installer: true }],
+    [['app/src-tauri/tauri.conf.json'], { app: true, frontend: true, worker: true, installer: true }],
+    [['app/src-tauri/icons/icon.ico'], { app: true, frontend: true, worker: false, installer: true }],
+    [['release/tauri.release.json'], { app: true, frontend: true, worker: true, installer: true }],
+    [['scripts/ci/smoke.mjs'], { app: true, frontend: true, worker: true, installer: true }],
+    [['scripts/ci/bundle.mjs'], { app: true, frontend: true, worker: true, installer: true }],
     // 작업 정의·진입 스크립트를 바꾸는 CI PR도 Windows 번들을 돌려 본다
-    [['.github/workflows/ci.yml'], { app: true, worker: true, installer: true }],
-    [['scripts/ci/gates.mjs'], { app: true, worker: true, installer: true }],
-    [['app/src-tauri/tauri.windows.conf.json'], { app: true, worker: false, installer: true }],
-    [['release/expected-artifacts.json'], { app: true, worker: true, installer: true }],
-    [['scripts/ci/worker-config.mjs'], { app: false, worker: true, installer: false }],
+    [['.github/workflows/ci.yml'], { app: true, frontend: true, worker: true, installer: true }],
+    [['scripts/ci/gates.mjs'], { app: true, frontend: true, worker: true, installer: true }],
+    [['app/src-tauri/tauri.windows.conf.json'], { app: true, frontend: true, worker: false, installer: true }],
+    [['release/expected-artifacts.json'], { app: true, frontend: true, worker: true, installer: true }],
+    [['scripts/ci/worker-config.mjs'], { app: false, frontend: false, worker: true, installer: false }],
     // 설치기와 무관한 변경은 installer를 켜지 않는다(Windows 번들은 master에서 돈다)
-    [['app/src/App.svelte'], { app: true, worker: false, installer: false }],
-    [['crates/core/src/lib.rs', 'app/src-tauri/src/lib.rs'], { app: true, worker: false, installer: false }],
-    [['worker/src/index.ts'], { app: false, worker: true, installer: false }],
-    [['scripts/ci/smoke.test.mjs', 'docs/x.md'], { app: false, worker: false, installer: false }],
-    [['something-new'], { app: true, worker: true, installer: false }],
+    [['app/src/App.svelte'], { app: true, frontend: true, worker: false, installer: false }],
+    [['crates/core/src/lib.rs', 'app/src-tauri/src/lib.rs'], { app: true, frontend: true, worker: false, installer: false }],
+    [['worker/src/index.ts'], { app: false, frontend: false, worker: true, installer: false }],
+    [['scripts/ci/smoke.test.mjs', 'docs/x.md'], { app: false, frontend: false, worker: false, installer: false }],
+    [['something-new'], { app: true, frontend: true, worker: true, installer: false }],
     // 목록 없음(push·dispatch·기준 없음)은 전부 켠다
-    [null, { app: true, worker: true, installer: true }],
-    [[], { app: true, worker: true, installer: true }],
+    [null, { app: true, frontend: true, worker: true, installer: true }],
+    [[], { app: true, frontend: true, worker: true, installer: true }],
+  ];
+  for (const [files, want] of table) assert.deepEqual(classify(files), want, String(files));
+});
+
+// 디자인 규칙 검사기·원천은 lint가 본다. 영역 작업은 자기가 읽는 것에만 켜진다(cicd.md 구현 중 변경 133)
+test('classify: 홈페이지 원천·생성기는 앱을, 앱 문구 규칙·검사기는 홈페이지를 켜지 않는다', () => {
+  const on = (app, frontend, worker) => ({ app, frontend, worker, installer: false });
+  const table = [
+    [['site/docs/start.md', 'site/legal/terms.md', 'scripts/design/worker-gen.mjs', 'scripts/design/markdown.mjs', 'worker/src/http/pages.ts'], on(false, false, true)],
+    // 도움말 본문은 앱 vitest(errors.test.ts)가 제목을 대조한다: frontend만
+    [['help/disk-full.md'], on(false, true, true)],
+    [['help/ids.json'], on(true, true, true)],
+    [['design/copy/terms.json', 'design/ui.css', 'scripts/design/spec-check.mjs', 'scripts/design/tokens.mjs'], on(false, false, false)],
+    [['design/naming/template.json'], on(true, true, false)],
+    [['design/format/ago.json'], on(true, true, false)],
+    [['scripts/design/shots.mjs'], on(true, true, true)],
+    [['scripts/design/icons.mjs'], on(false, false, true)],
+    [['release/notes/9.9.9.md'], on(true, true, false)],
+    [['scripts/ci/e2e-native.mjs', 'app/src/lib/copy/ko.ts'], on(true, true, false)],
   ];
   for (const [files, want] of table) assert.deepEqual(classify(files), want, String(files));
 });

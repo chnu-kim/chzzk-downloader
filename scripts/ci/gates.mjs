@@ -494,6 +494,23 @@ export const GATES = {
     needs: ['cargo', 'git'],
     steps: [{ cmd: ['node', S('release.mjs'), 'gate'] }],
   },
+  'site-gate': {
+    desc: '홈페이지·서버만 배포 gate(site.yml): master, 나간 앱 태그 뒤 앱 소스 변경 없음, 그 커밋의 master lint·worker·worker-e2e·design-worker 녹색. env GITHUB_SHA·GITHUB_REF·GH_TOKEN',
+    needs: ['git'],
+    steps: [{ cmd: ['node', S('release.mjs'), 'site-gate'] }],
+  },
+  'site-compat': {
+    desc: '나가 있는 앱의 진짜 로그인·업데이트 확인 코드(chzzk-shell)를 이 커밋의 서버(wrangler dev)에 붙여 본다: worker-e2e 전체 + E19b. 값은 모두 합성',
+    needs: ['cargo', 'pnpm'],
+    platforms: ['linux', 'darwin'],
+    steps: [
+      { cmd: ['node', S('worker-config.mjs')] },
+      { cmd: ['cargo', 'test', '--locked', '-p', 'chzzk-shell', '--test', 'worker_compat', '--no-run'] },
+      { cmd: ['pnpm', 'install', '--frozen-lockfile'], cwd: 'worker', env: WRANGLER_ENV },
+      { cmd: ['pnpm', 'check'], cwd: 'worker', env: WRANGLER_ENV },
+      { cmd: ['pnpm', 'e2e'], cwd: 'worker', env: { ...WRANGLER_ENV, E2E_REAL_APP: '1' } },
+    ],
+  },
   'release-build': {
     desc: '릴리스 번들(임시 키, release/tauri.release.json의 updater 산출물) → collect --release → Tauri CLI·xtask 서명 형식 자체 확인',
     needs: ['cargo', 'pnpm'],
@@ -650,6 +667,13 @@ const LINT_ONLY = [...NON_CODE, /^scripts\/.+\.test\.mjs$/];
 // PR 영역(docs/design/cicd.md 구현 중 변경 110). 영역마다 "그 영역의 작업이 읽지 않는 경로"만 적는다. 바뀐 파일이 하나라도 그 목록
 // 밖이면 그 영역은 true다. 두 영역이 함께 읽는 파일(scripts/ci 공통·tools.json·ci/ratchet.json·release/·.github/ 등)과 모르는 경로는
 // 어느 목록에도 없어 둘 다 켠다: 항목이 빠지면 더 돌 뿐이다. 좁히는 근거는 scope.test.mjs가 import·읽기 그래프와 훅 표로 확인한다.
+// 디자인 원천·검사기(design/, scripts/design/)의 규칙 gate(design-tokens·design-lint·design-copy·design-icons)는 늘 도는 lint가 본다.
+// 아래 두 영역에서는 그 영역 작업이 실제로 읽는 것만 남기고 뺀다(cicd.md 구현 중 변경 133, 닫힘은 scope.test.mjs가 확인한다)
+const APP_SKIP = [
+  ...LINT_ONLY, /^worker\/(?!wrangler\.jsonc$|test\/vectors\/)/, /^scripts\/ci\/worker-config\.mjs$/, /^app\/src-tauri\/windows\/(?!nsis-cui\/|installer\.nsi$|installer-ui\.nsh$)/, /^site\//,
+  // Rust 골든이 design/format·design/naming을, 웹 E2E 가짜 백엔드가 design/naming을 읽는다. design-shots는 shots.mjs만 부른다
+  /^design\/(?!format\/|naming\/)/, /^scripts\/design\/(?!shots\.mjs$)/,
+];
 export const AREA_SKIP = {
   // 데스크톱 앱(crates·app·xtask·번들·release-selftest). worker/에서는 release-selftest가 wrangler.jsonc를, Rust 테스트가 공유 벡터
   // (worker/test/vectors/, 예: loopback-vectors.json을 crates/shell이 include_str!로 읽는다)를 읽는다(scope.test.mjs (G))
@@ -657,10 +681,16 @@ export const AREA_SKIP = {
   // 플러그인 소스 nsis-cui/는 tauri-clippy 작업의 nsis-plugin gate가 읽으므로 app 영역에 남긴다. 그 테스트가 템플릿 installer.nsi·
   // installer-ui.nsh를 읽어 표가 같은지 보므로 두 파일도 app 영역을 켠다(scope.test.mjs (G))
   // site/(웹 문서·정책 마크다운 원천, ADR-0039)는 Worker 생성기만 읽는다
-  app: [...LINT_ONLY, /^worker\/(?!wrangler\.jsonc$|test\/vectors\/)/, /^scripts\/ci\/worker-config\.mjs$/, /^app\/src-tauri\/windows\/(?!nsis-cui\/|installer\.nsi$|installer-ui\.nsh$)/, /^site\//],
+  // help/*.md(도움말 본문)는 사이트 원천이다. 앱에서는 vitest(errors.test.ts)만 제목을 대조하므로 frontend 영역만 켠다. help/ids.json은
+  // Rust 테스트도 읽어 app도 켠다
+  app: [...APP_SKIP, /^help\/.+\.md$/],
+  frontend: APP_SKIP,
   // Worker(worker·worker-e2e). semver 벡터는 worker vitest가, packageManager·productName은 worker-config가 함께 읽는다
   worker: [...LINT_ONLY, /^fuzz\//, /^crates\//, /^testdata\//, /^\.cargo\//, /^(Cargo\.(toml|lock)|rust-toolchain\.toml|deny\.toml)$/,
-    /^xtask\/(?!testdata\/semver-vectors\.json$)/, /^app\/(?!package\.json$|src-tauri\/tauri\.conf\.json$|src\/lib\/licenses\.ts$)/],
+    /^xtask\/(?!testdata\/semver-vectors\.json$)/, /^app\/(?!package\.json$|src-tauri\/tauri\.conf\.json$|src\/lib\/licenses\.ts$)/,
+    // worker-gen.mjs가 끌어오는 것(icons·copy·allow·markdown·gen-error)과 shots.mjs만 남긴다. 릴리스 노트는 앱 업데이트 배너에만 쓴다
+    /^design\//, /^scripts\/design\/(app-ico|check-tokens|contrast|css|icons-blur|lint|spec-check|stem|third-party|tokens)\.mjs$/, /^scripts\/design\/allow\.json$/,
+    /^release\/notes\//, /^scripts\/ci\/(e2e-native|nsis-plugin)\.mjs$/],
 };
 // 켜는 경로를 적는 영역(cicd.md 구현 중 변경 127). AREA_SKIP과 반대로 목록의 경로가 하나라도 바뀌어야 켜진다. PR에서만 의미가 있다:
 // push·dispatch(목록 없음)는 다른 영역처럼 늘 켠다. 이 영역의 작업은 PR에서 그 경로를 먼저 확인하려고 더 도는 것이라, 목록에 빠진
@@ -679,7 +709,7 @@ export const AREAS = [...SKIP_AREAS, ...Object.keys(AREA_ONLY)];
 // PR에서 그 영역이 바뀌지 않았으면 건너뛰는 작업(ci.yml 작업 id → 영역). ci-ok는 그 영역 출력이 'false'일 때만 이 작업의 skipped를
 // 허용한다. 영역 안의 키 순서가 그 영역 guard 절의 작업 순서다(절 순서는 AREAS, parity ciOkGuard).
 export const CODE_GATED_JOBS = {
-  supply: 'app', rust: 'app', frontend: 'app', worker: 'worker', 'tauri-clippy': 'app',
+  supply: 'app', rust: 'app', frontend: 'frontend', worker: 'worker', 'tauri-clippy': 'app',
   tauri: 'app', coverage: 'app', 'bundle-linux': 'app', 'smoke-install-linux': 'app', 'bundle-windows': 'installer',
 };
 

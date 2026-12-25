@@ -74,7 +74,7 @@ const CLIP_ACCOUNT_H = 148;
 const CROP_W = 680;
 const CROP_RANGE_Y = 180;
 const CROP_RANGE_H = 264;
-const CROP_JOBS_Y = 202;
+const CROP_JOBS_Y = 206;
 const CROP_JOBS_H = 264;
 /** 그림 속 앱 글자의 최소 크기(CSS px). 웹이 그림을 원래 크기 이상으로만 그리므로 화면에서도 이 크기 아래로 내려가지 않는다 */
 const MIN_TEXT_PX = 12;

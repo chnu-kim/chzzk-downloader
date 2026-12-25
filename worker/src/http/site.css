@@ -623,6 +623,21 @@ td .cell-who {
 .status-card > * + * {
   margin-top: var(--space-16);
 }
+/* 이용약관 동의의 [필수] 줄: 체크와 글자는 왼쪽, ‘보기’는 오른쪽 끝 */
+.terms-check {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-16);
+  min-height: var(--hit-min);
+}
+.terms-check + .terms-check,
+.terms-check + .meta {
+  margin-top: var(--space-8);
+}
+.terms-check > a {
+  flex: none;
+}
 .status-card .disclosure-panel > * + * {
   margin-top: var(--space-12);
 }

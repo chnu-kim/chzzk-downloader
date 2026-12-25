@@ -13,7 +13,7 @@ import { linkWords } from "./markup";
 import { icon, type WorkerIconName } from "./icon";
 import { htmlPage, type Nav } from "./layout";
 import { termsState } from "./terms-state";
-import { disclosure, linkButton, notice } from "./ui";
+import { disclosure, errorSummary, linkButton, notice } from "./ui";
 
 export type DoneR = "ok" | "denied" | "cancelled" | "failed";
 
@@ -198,16 +198,22 @@ export function loginConfirmPage(config: Config, now: number): Response {
 export const TERMS_PATH = "/auth/terms";
 
 /**
- * 이용약관 동의(ADR-0802): 제목 → 왜 묻는지 한 문장(다시 동의면 바뀐 요지) → 중요한 내용 두 줄 → (초대면 한 줄) → 동의 문장 → 버튼 둘.
+ * 이용약관 동의(ADR-0802): 제목 → 채널 한 줄(다시 동의면 바뀐 요지, 초대면 한 줄) → [필수] 체크 둘(나이·약관과 ‘보기’) → 중요한 내용 한 줄 → 버튼 둘.
+ * 체크는 required라 브라우저가 먼저 막고, 빠진 채 온 답은 서버가 오류 요약과 함께 다시 보인다(missing). [동의하지 않음]은 검사하지 않는다(formnovalidate)
  * 숨은 칸 flow·version은 이 화면이 보인 흐름과 판이다. 앱 흐름의 답은 루프백으로 가므로 폼 주소에 루프백을 허용한다(앱 로그인 확인과 같다)
  */
-export function termsPage(config: Config, v: TermsView, now: number): Response {
+export function termsPage(config: Config, v: TermsView, now: number, answered?: { readonly age: boolean; readonly terms: boolean }): Response {
   const c = COPY.termsPage;
   const s = termsState(now);
   const again = v.kind === "again" && s.change !== null ? html`<p>${s.change} <a href="/terms#history">${COPY.legalChange.link(COPY.termsTitle)}</a></p>` : "";
   const invite = v.inviteOwnerName === null ? "" : html`<p>${c.invite(v.inviteOwnerName)}</p>`;
-  const body = html`<p>${c.lead[v.kind](v.channelName)}</p>${again}<ul><li>${c.scope}</li><li>${c.liability}</li></ul>${invite}<p>${linkWords(c.statement(termsEffective(now)), [[COPY.termsTitle, "/terms"]])}</p>`;
-  const form = html`<form method="post" action="${TERMS_PATH}"><input type="hidden" name="flow" value="${v.flowId}"><input type="hidden" name="version" value="${s.version}"><div class="actions"><button type="submit" name="choice" value="agree" class="btn btn-primary btn-lg">${c.agree}</button><button type="submit" name="choice" value="decline" class="btn btn-lg">${c.decline}</button></div></form>`;
+  const body = html`<p>${c.lead[v.kind](v.channelName)}</p>${again}${invite}`;
+  const check = (id: "age" | "terms", after: SafeHtml | "" = ""): SafeHtml =>
+    html`<div class="terms-check"><label class="checkbox"><input type="checkbox" id="terms-${id}" name="${id}" value="yes" required${answered?.[id] === true ? html` checked` : ""}><span>${c[id]}</span></label>${after}</div>`;
+  const checks = html`${check("age")}${check("terms", html`<a href="/terms" target="_blank" rel="noopener" aria-label="${c.viewA11y}">${c.view}</a>`)}<p class="meta">${c.important}</p>`;
+  const missing = answered === undefined ? [] : (["age", "terms"] as const).filter((k) => !answered[k]).map((k) => ({ fieldId: `terms-${k}`, message: c.missing[k] }));
+  const title = c.title[v.kind];
+  const form = html`<form method="post" action="${TERMS_PATH}"><input type="hidden" name="flow" value="${v.flowId}"><input type="hidden" name="version" value="${s.version}">${checks}<div class="actions"><button type="submit" name="choice" value="agree" class="btn btn-primary btn-lg">${c.agree}</button><button type="submit" name="choice" value="decline" formnovalidate class="btn btn-lg">${c.decline}</button></div></form>`;
   const md = COPY.mailDraft;
   // 웹 로그인이 끝난 기존 이용자는 동의하지 않으면 내 계정을 열 수 없다: 삭제를 요청하는 길을 여기에 둔다(처리방침 제10조)
   const erase =
@@ -217,7 +223,7 @@ export function termsPage(config: Config, v: TermsView, now: number): Response {
           c.erase.title,
           html`<p>${c.erase.body}</p>${eraseCodeSummary(v.erase.code)}${mailDraftAction(md.eraseButton, mailDraftHref(md.eraseSubject, [[md.channelName, v.channelName], [COPY.channelIdLabel, v.erase.channelId], [COPY.meDelete.codeLabel, v.erase.code.code]]))}`,
         );
-  return htmlPage(config, 200, c.title, statusCard({ head: html`<h1>${c.title}</h1>`, body: html`${body}${form}`, ...(erase === undefined ? {} : { after: erase }), home: false }), {
+  return htmlPage(config, missing.length === 0 ? 200 : 400, title, statusCard({ head: html`${missing.length === 0 ? "" : errorSummary(missing)}<h1>${title}</h1>`, body: html`${body}${form}`, ...(erase === undefined ? {} : { after: erase }), home: false }), {
     shell: "status",
     nav: { kind: "auth" },
     loopbackFormAction: true,

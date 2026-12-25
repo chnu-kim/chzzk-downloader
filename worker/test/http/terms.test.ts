@@ -44,9 +44,9 @@ describe("웹", () => {
     const { cb } = await web(b);
     expect([cb.status, cb.headers.get("Location"), cb.headers.getSetCookie()]).toEqual([303, "/auth/terms", []]);
     const p = await page(b);
-    expect([p.res.status, p.res.headers.get("Cache-Control"), h1Of(p.t)]).toEqual([200, "no-store", COPY.termsPage.title]);
+    expect([p.res.status, p.res.headers.get("Cache-Control"), h1Of(p.t)]).toEqual([200, "no-store", COPY.termsPage.title.new]);
     expect(p.version).toBe("2027-02-01");
-    const ok = await post(b, { flow: p.flow, version: p.version, choice: "agree" });
+    const ok = await post(b, { flow: p.flow, version: p.version, age: "yes", terms: "yes", choice: "agree" });
     expect([ok.status, ok.headers.get("Location")]).toEqual([303, "/me"]);
     expect(b.jar.has("cdl_s")).toBe(true);
     expect((await web(manual())).cb.headers.get("Location")).toBe("/me");
@@ -76,7 +76,7 @@ describe("웹", () => {
     const b = manual();
     await web(b);
     const p = await page(b);
-    const f = { flow: p.flow, version: p.version, choice: "agree" };
+    const f = { flow: p.flow, version: p.version, age: "yes", terms: "yes", choice: "agree" };
     await post(b, f);
     const s = b.jar.get("cdl_s");
     const twice = await post(b, f);
@@ -88,7 +88,7 @@ describe("웹", () => {
     await web(b, "b2");
     const old = await page(b);
     await web(b, "c3");
-    expect((await post(b, { flow: old.flow, version: old.version, choice: "agree" })).status).toBe(409);
+    expect((await post(b, { flow: old.flow, version: old.version, age: "yes", terms: "yes", choice: "agree" })).status).toBe(409);
     expect(await query(store(), "SELECT * FROM terms_consent")).toEqual([]);
   });
 
@@ -96,11 +96,27 @@ describe("웹", () => {
     const b = manual();
     await web(b);
     const p = await page(b);
-    const stale = await post(b, { flow: p.flow, version: "2026-12-24", choice: "agree" });
+    const stale = await post(b, { flow: p.flow, version: "2026-12-24", age: "yes", terms: "yes", choice: "agree" });
     expect([stale.status, stale.headers.get("Location")]).toEqual([303, "/auth/terms"]);
-    expect((await b.post("/auth/terms", { Origin: "https://evil.example" }, formBody({ flow: p.flow, version: p.version, choice: "agree" }))).status).toBe(403);
+    expect((await b.post("/auth/terms", { Origin: "https://evil.example" }, formBody({ flow: p.flow, version: p.version, age: "yes", terms: "yes", choice: "agree" }))).status).toBe(403);
     expect((await post(b, { flow: p.flow, version: p.version, choice: "x" })).status).toBe(409);
     expect(await query(store(), "SELECT * FROM terms_consent")).toEqual([]);
+  });
+
+  it("[필수] 표시가 빠지면 400으로 다시 보이고 표시한 것은 남는다. 흐름은 그대로라 이어서 동의할 수 있다", async () => {
+    const b = manual();
+    await web(b);
+    const p = await page(b);
+    const base = { flow: p.flow, version: p.version, choice: "agree" };
+    const res = await post(b, { ...base, age: "yes" });
+    const t = await res.text();
+    expect(res.status).toBe(400);
+    expect(t).toContain('href="#terms-terms"');
+    expect(t).not.toContain('href="#terms-age"');
+    expect(t).toMatch(/id="terms-age"[^>]* checked>/);
+    expect(await query(store(), "SELECT * FROM terms_consent")).toEqual([]);
+    expect((await post(b, base)).status).toBe(400);
+    expect((await post(b, { ...base, age: "yes", terms: "yes" })).headers.get("Location")).toBe("/me");
   });
 
   it("기존 허가 채널: 기록이 없다는 문장과 접힌 지우기 줄", async () => {
@@ -128,7 +144,7 @@ describe("앱", () => {
     const { app, s } = await start(b);
     const p = await page(b);
     expect(p.res.headers.get("Content-Security-Policy")).toContain("http://127.0.0.1:*");
-    const r = await post(b, { flow: p.flow, version: p.version, choice: "agree" });
+    const r = await post(b, { flow: p.flow, version: p.version, age: "yes", terms: "yes", choice: "agree" });
     const loop = parseLoopback(r.headers.get("Location") ?? "");
     expect((await app.redeem(loop?.grant ?? "", s.loginSecret)).status).toBe(200);
   });

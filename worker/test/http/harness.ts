@@ -100,7 +100,7 @@ export class Browser {
   async answerTerms(choice: "agree" | "decline"): Promise<Response> {
     const t = await (await this.get("/auth/terms")).text();
     const field = (n: string): string => new RegExp(`name="${n}" value="([^"]+)"`).exec(t)?.[1] ?? "";
-    return this.post("/auth/terms", undefined, formBody({ flow: field("flow"), version: field("version"), choice }));
+    return this.post("/auth/terms", undefined, formBody({ flow: field("flow"), version: field("version"), choice, ...(choice === "agree" ? { age: "yes", terms: "yes" } : {}) }));
   }
 
   /** form POST(본문 기본은 빈 문자열). 기본 헤더: 맞는 Origin·Sec-Fetch-Site·form Content-Type(null을 주면 그 헤더를 뺀다) */

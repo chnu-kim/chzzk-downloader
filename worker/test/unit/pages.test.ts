@@ -585,7 +585,7 @@ describe("이용약관 동의 화면(ADR-0802)", () => {
     expect(termsEffective(AFTER)).toBe("2027. 2. 1.");
   });
 
-  it("새 채널: 이유 한 문장 → 두 줄 → 동의 문장 → 버튼 둘(채움 하나), 흐름·판 숨은 칸, 루프백 CSP, 지우기 줄 없음", async () => {
+  it("새 채널: 채널 한 줄 → [필수] 체크 둘 → 버튼 둘(채움 하나), 흐름·판 숨은 칸, 루프백 CSP, 지우기 줄 없음", async () => {
     const res = termsPage(CONFIG, v({ channelName: "<b>이름" }), AFTER);
     expect(res.headers.get("Content-Security-Policy")).toContain("http://127.0.0.1:*");
     const t = await res.text();
@@ -594,8 +594,12 @@ describe("이용약관 동의 화면(ADR-0802)", () => {
     expect(t).toContain('name="flow" value="ffffffffffffffffffffff"');
     expect(t).toContain('name="version" value="2027-02-01"');
     expect(countOf(t, /btn btn-primary/g)).toBe(1);
-    expect(t.indexOf("만 14세 이상이며")).toBeLessThan(t.indexOf('value="agree"'));
+    expect(t.indexOf("[필수] 만 14세 이상입니다")).toBeLessThan(t.indexOf('value="agree"'));
     expect(t.indexOf('value="agree"')).toBeLessThan(t.indexOf('value="decline"'));
+    expect(countOf(t, /<input type="checkbox"[^>]* required>/g)).toBe(2);
+    expect(t).not.toContain(" checked");
+    expect(t).toContain('value="decline" formnovalidate');
+    expect(t).toContain('href="/terms" target="_blank" rel="noopener"');
     expect(t).not.toContain("<details");
   });
 

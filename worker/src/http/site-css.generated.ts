@@ -461,6 +461,41 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   color: var(--fg-disabled);
 }
 
+.checkbox {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sibling);
+  min-height: max(var(--control-h), var(--hit-min));
+}
+.checkbox > input {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--radio-size);
+  height: var(--radio-size);
+  margin: 0;
+  appearance: none;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-badge);
+  background: var(--surface);
+}
+.checkbox > input:checked {
+  border-color: var(--accent-ink);
+  background: var(--accent-ink);
+}
+.checkbox > input:checked::after {
+  content: "";
+  position: absolute;
+  left: 30%;
+  top: 10%;
+  box-sizing: border-box;
+  width: 35%;
+  height: 60%;
+  border: solid var(--surface);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
 .disclosure {
   background: var(--surface);
   border: 1px solid var(--separator);
@@ -887,6 +922,17 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   }
   .notice > .icon {
     color: inherit;
+  }
+  .checkbox > input {
+    border-color: CanvasText;
+    background: Canvas;
+  }
+  .checkbox > input:checked {
+    border-color: Highlight;
+    background: Highlight;
+  }
+  .checkbox > input:checked::after {
+    border-color: HighlightText;
   }
   .empty > .steps > li::before {
     border: 1px solid CanvasText;
@@ -1459,6 +1505,20 @@ td .cell-who {
 }
 .status-card > * + * {
   margin-top: var(--space-16);
+}
+.terms-check {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-16);
+  min-height: var(--hit-min);
+}
+.terms-check + .terms-check,
+.terms-check + .meta {
+  margin-top: var(--space-8);
+}
+.terms-check > a {
+  flex: none;
 }
 .status-card .disclosure-panel > * + * {
   margin-top: var(--space-12);
@@ -2829,4 +2889,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "ba243a93a66f65f7";
+export const SITE_CSS_HASH = "d951943894112650";

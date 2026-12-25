@@ -170,16 +170,20 @@ export const COPY = {
   termsTitle: "이용약관",
   // 이용약관 동의 화면(ADR-0802). 채널마다 한 번이고 약관이 중요하게 바뀌면 다시 한 번이다
   termsPage: {
-    title: "이용약관 동의",
+    title: { new: "회원가입을 위한 약관 동의", first: "이용약관 동의", again: "바뀐 이용약관 동의" },
     lead: {
-      new: (name: string): string => `‘${name}’ 채널로 처음 로그인했습니다. 동의하면 가입이 끝나고, 약관이 크게 바뀔 때만 다시 묻습니다.`,
-      first: (name: string): string => `‘${name}’ 채널에는 이용약관 동의 기록이 없습니다. 한 번 동의하면 약관이 크게 바뀔 때만 다시 묻습니다.`,
-      again: (name: string): string => `이용약관이 바뀌어 ‘${name}’ 채널의 동의를 다시 받습니다.`,
+      new: (name: string): string => `‘${name}’ 채널로 가입합니다.`,
+      first: (name: string): string => `‘${name}’ 채널은 동의 기록이 없어 한 번만 확인합니다.`,
+      again: (name: string): string => `‘${name}’ 채널의 동의를 다시 받습니다.`,
     },
-    scope: "내 채널과 편집자로 맡은 채널의 영상만 받을 수 있습니다.",
-    liability: "치지직 장애처럼 서비스가 통제할 수 없는 일로 생긴 손해는 고의나 중대한 과실이 없으면 책임지지 않습니다.",
+    // 약관의 중요한 내용(약관법 제3조 설명): 짧게 한 줄
+    important: "통제할 수 없는 일로 생긴 손해는 고의나 중대한 과실이 없으면 책임지지 않습니다.",
     invite: (owner: string): string => `동의하면 ‘${owner}’ 채널의 편집자 초대도 함께 받습니다.`,
-    statement: (effective: string): string => `만 14세 이상이며 이용약관(${effective} 시행)에 동의합니다.`,
+    age: "[필수] 만 14세 이상입니다",
+    terms: "[필수] 이용약관에 동의합니다",
+    view: "보기",
+    viewA11y: "이용약관 보기, 새 창",
+    missing: { age: "만 14세 이상인지 표시하세요.", terms: "이용약관 동의에 표시하세요." },
     agree: "동의하고 계속",
     decline: "동의하지 않음",
     erase: { title: "동의하지 않고 내 정보 지우기", body: "아래 확인 값을 메일로 보내면 이 채널의 정보를 지웁니다." },

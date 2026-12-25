@@ -843,7 +843,7 @@ Worker: 없다.
 - 모양은 CSS로 그린다(`appearance: none`): 라디오 동그라미와 같은 크기(`--radio-size`)·테두리(`--border-strong`)의 네모(`--radius-badge`), 켜짐 = `--accent-ink` 면 + `--surface` 체크 표시. forced: 테두리 CanvasText, 켜짐 면 Highlight + 체크 HighlightText. 엔진 기본 그림은 켜짐·꺼짐이 계산 스타일에 나타나지 않아 하네스 `state/same`이 구별을 잴 수 없고 `accent-color`는 웹뷰 하한 밖이다(foundations §11).
 - 쓰는 곳: 대화상자 안에서 [실행] 단추와 함께 정해지는 덧붙임 선택 하나(D10 '앞으로 자동으로 보내기', 기본 해제). 곧바로 저장되는 켜고 끄기는 `Switch`(§2.6)다. 진입 심사: 즉시 저장이 아닌 "고를 때 함께 정함"을 Switch로 그리면 [보내지 않기]를 골라도 켜진 것으로 읽힌다.
 
-Worker: 없다(`tokens.mjs WORKER_UI_DROP`, web.md와 같은 표기).
+Worker: 이용약관 동의 화면(`/auth/terms`)의 [필수] 두 줄에 쓴다(ADR-0802). `required`이고 미리 표시하지 않는다.
 
 ## 3. forced-colors · 대비 증가 · 움직임 줄이기 종합표
 

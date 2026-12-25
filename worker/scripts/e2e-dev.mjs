@@ -219,7 +219,7 @@ async function openCallback(cb, jar) {
   const page = await browserGet(jar, "/auth/terms");
   isStatus(page, 200, "이용약관 동의 화면");
   const field = (n) => new RegExp(`name="${n}" value="([^"]+)"`).exec(page.html)?.[1] ?? "";
-  return browserPost(jar, page, "/auth/terms", { flow: field("flow"), version: field("version"), choice: "agree" });
+  return browserPost(jar, page, "/auth/terms", { flow: field("flow"), version: field("version"), age: "yes", terms: "yes", choice: "agree" });
 }
 
 // ---- 앱 로그인 ----

@@ -329,6 +329,12 @@ export async function termsPost(req: Request, ctx: Ctx): Promise<Response> {
   if (gate === null || binder === null || form === null || !isId(flow) || (choice !== "agree" && choice !== "decline")) return termsGonePage(ctx.config);
   // 읽는 사이에 새 판이 시행됐으면 새 판을 다시 보인다
   if (choice === "agree" && oneField(form, "version") !== gate.version) return toTerms();
+  // 두 [필수] 항목을 직접 표시해야 한다. 빠졌으면 흐름을 그대로 두고 표시한 것을 살려 다시 보인다
+  const answered = { age: oneField(form, "age") === "yes", terms: oneField(form, "terms") === "yes" };
+  if (choice === "agree" && !(answered.age && answered.terms)) {
+    const v = await ctx.store.termsView(binder, ctx.config.adminChannelIds, gate, ctx.now);
+    return v === null || v.flowId !== flow ? termsGonePage(ctx.config) : termsPage(ctx.config, v, ctx.now, answered);
+  }
   const f = await ctx.store.answerTerms(flow, binder, choice === "agree", ctx.config.adminChannelIds, ctx.now, gate);
   return f.type === "gone" ? termsGonePage(ctx.config) : afterFinish(ctx, f);
 }

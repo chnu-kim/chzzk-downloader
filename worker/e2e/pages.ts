@@ -165,6 +165,7 @@ export const PAGES: readonly PageDef[] = [
   { name: "terms-new", build: () => termsPage(config, { flowId: "f".repeat(22), channelName: "합성채널", kind: "new", inviteOwnerName: null, erase: null }, TERMS_NOW) },
   { name: "terms-first", build: () => termsPage(config, { flowId: "f".repeat(22), channelName: "합성채널", kind: "first", inviteOwnerName: null, erase: { channelId: B2, code: { code: "SYNTH8AB", validUntil: TERMS_NOW + 14 * 86_400_000 } } }, TERMS_NOW) },
   { name: "terms-again-invite", build: () => termsPage(config, { flowId: "f".repeat(22), channelName: "합성채널", kind: "again", inviteOwnerName: "합성 주인 채널", erase: null }, TERMS_NOW) },
+  { name: "terms-missing", build: () => termsPage(config, { flowId: "f".repeat(22), channelName: "합성채널", kind: "new", inviteOwnerName: null, erase: null }, TERMS_NOW, { age: true, terms: false }) },
   { name: "terms-gone", build: () => termsGonePage(config) },
   { name: "outdated-app", build: () => outdatedPage(config) },
   { name: "error-404", build: () => linkGonePage(config) },

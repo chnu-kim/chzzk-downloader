@@ -9,5 +9,5 @@ exclude = ["fuzz", "app/src-tauri/windows/nsis-cui"]
 # 앱 버전의 단일 원천(Rust 쪽). app/src-tauri/tauri.conf.json·app/package.json과 같아야 한다(scripts/ci/version-check.mjs)
 version = "0.23.0"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.94"
 publish = false

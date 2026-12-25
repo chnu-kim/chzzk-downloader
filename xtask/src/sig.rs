@@ -151,8 +151,12 @@ pub fn tamper_check(pubkey_b64: &str, data: &[u8], sig_b64: &str) -> Res<()> {
 
 /// Tauri 형식 키 쌍(시험용) → (개인 키 base64, 공개 키 base64)
 pub fn keygen(password: &str) -> Res<(String, String)> {
-    let kp = minisign::KeyPair::generate_encrypted_keypair(Some(password.to_string()))
-        .map_err(|e| check(format!("keygen: {e}")))?;
+    // minisign 0.11부터 기본 알고리즘이 SLH-DSA다. updater(minisign-verify)는 Ed25519만 읽으므로 명시한다
+    let kp = minisign::KeyPair::generate_encrypted_keypair(
+        minisign::KeyAlgorithm::Ed25519,
+        Some(password.to_string()),
+    )
+    .map_err(|e| check(format!("keygen: {e}")))?;
     let sk = kp
         .sk
         .to_box(None)

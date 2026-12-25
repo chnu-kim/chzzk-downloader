@@ -27,9 +27,21 @@ pub fn load_secret_key(key_b64: &str, password: &str) -> Res<minisign::SecretKey
     let text = b64_text("TAURI_SIGNING_PRIVATE_KEY", key_b64)?;
     let sk_box = minisign::SecretKeyBox::from_string(&text)
         .map_err(|e| input(format!("개인 키 형식: {e}")))?;
-    sk_box
+    let sk = sk_box
         .into_secret_key(Some(password.to_string()))
-        .map_err(|e| input(format!("개인 키를 열 수 없다(비밀번호?): {e}")))
+        .map_err(|e| input(format!("개인 키를 열 수 없다(비밀번호?): {e}")))?;
+    // minisign 0.11은 SLH-DSA 키도 읽고 그 키로 서명한다. 나간 앱의 updater(minisign-verify 0.3.0)는 Ed25519만 읽으므로
+    // 다른 알고리즘 키로는 서명하지 않는다
+    if sk.algorithm() != minisign::KeyAlgorithm::Ed25519 {
+        return Err(input("개인 키가 Ed25519가 아니다(updater가 읽지 못한다)"));
+    }
+    Ok(sk)
+}
+
+/// minisign 텍스트의 둘째 줄(base64 키·서명)의 앞 2바이트 = 알고리즘 표시(`Ed`·`ED`·`SL`)
+fn algorithm_tag(text: &str) -> Option<[u8; 2]> {
+    let raw = STANDARD.decode(text.lines().nth(1)?.trim()).ok()?;
+    raw.get(..2)?.try_into().ok()
 }
 
 /// 서명 → .sig 파일 내용(base64, 끝 줄바꿈 없음 — Tauri CLI와 같다). `version`은 앞 `v` 없는 semver
@@ -63,6 +75,18 @@ pub fn verify(pubkey_b64: &str, data: &[u8], sig_b64: &str) -> Res<()> {
     let sig_text = b64_text("서명", sig_b64).map_err(|f| check(f.msg))?;
     let sig = minisign_verify::Signature::decode(&sig_text)
         .map_err(|e| check(format!("서명 형식: {e}")))?;
+    // minisign-verify 0.3.2부터 SLH-DSA 키·서명도 통과한다. 나간 앱(0.3.0)은 Ed25519만 읽으므로 그 밖은 여기서 거부해
+    // "updater와 같은 검증"을 지킨다. legacy(`Ed`) 서명은 아래 verify(allow_legacy=false)가 거부한다
+    if algorithm_tag(&pk_text) != Some(*b"Ed") {
+        return Err(input(
+            "공개 키가 Ed25519가 아니다(나간 앱의 updater가 읽지 못한다)",
+        ));
+    }
+    if algorithm_tag(&sig_text) != Some(*b"ED") {
+        return Err(check(
+            "서명이 Ed25519 prehash가 아니다(나간 앱의 updater가 읽지 못한다)",
+        ));
+    }
     pk.verify(data, &sig, false)
         .map_err(|e| check(format!("서명 검증 실패: {e}")))
 }
@@ -292,6 +316,44 @@ mod tests {
         assert_eq!(verify(&other_pk, &data, &sig).unwrap_err().code, 1);
         // Tauri CLI 키의 공개 키로도 실패(키 id가 다르다)
         assert_eq!(verify(&text("key.pub"), &data, &sig).unwrap_err().code, 1);
+    }
+
+    /// minisign 0.11·minisign-verify 0.3.2는 SLH-DSA를 만들고 읽는다. 나간 앱의 updater(minisign-verify 0.3.0)는 읽지
+    /// 못하므로 서명 키 열기·검증 모두 거부해야 한다
+    #[test]
+    fn rejects_slh_dsa_key_and_signature() {
+        let kp = minisign::KeyPair::generate_encrypted_keypair(
+            minisign::KeyAlgorithm::SlhDsa,
+            Some("pw-3".to_string()),
+        )
+        .unwrap();
+        let sk_b64 = STANDARD.encode(kp.sk.to_box(None).unwrap().into_string());
+        let pk_b64 = STANDARD.encode(kp.pk.to_box().unwrap().into_string());
+        assert!(load_secret_key(&sk_b64, "pw-3").is_err());
+        // 같은 알고리즘의 짝이면 minisign-verify 0.3.2 자체는 통과시킨다: 거부는 우리 검사다
+        let sk = minisign::SecretKeyBox::from_string(&b64_text("k", &sk_b64).unwrap())
+            .unwrap()
+            .into_secret_key(Some("pw-3".to_string()))
+            .unwrap();
+        let data = b"chzzk updater artifact".to_vec();
+        let sig = STANDARD.encode(
+            minisign::sign(
+                None,
+                &sk,
+                std::io::Cursor::new(&data),
+                Some("timestamp:1	version:1.2.3"),
+                None,
+            )
+            .unwrap()
+            .into_string(),
+        );
+        let pk = minisign_verify::PublicKey::decode(&b64_text("p", &pk_b64).unwrap()).unwrap();
+        let s = minisign_verify::Signature::decode(&b64_text("s", &sig).unwrap()).unwrap();
+        pk.verify(&data, &s, false).unwrap();
+        assert!(verify(&pk_b64, &data, &sig).is_err());
+        // Ed25519 공개 키에 SLH-DSA 서명도 거부
+        let (_, ed_pk) = keygen("pw-4").unwrap();
+        assert_eq!(verify(&ed_pk, &data, &sig).unwrap_err().code, 1);
     }
 
     #[test]

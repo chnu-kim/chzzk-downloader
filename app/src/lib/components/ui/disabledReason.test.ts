@@ -10,13 +10,8 @@ const ROOT = 'src';
 const SKIP = ['lib/components/ui/', 'gallery/'];
 
 /** 문구 작업에 넘긴 자리(C-13-1): [파일, 태그 안에 든 표지 글자, 까닭] */
-const PENDING: [string, string, string][] = [
-  [
-    'lib/components/receive/UrlBar.svelte',
-    "{t('common.load')}",
-    '빈 입력의 [불러오기]: 막힌 이유를 말하는 문구 키가 없다(C-13-1, 문구 작업에 넘김)',
-  ],
-];
+// 빈 입력의 [불러오기](UrlBar)는 'url.loadBlocked'로 닫았다(#340). 지금 넘긴 자리는 없다
+const PENDING: [string, string, string][] = [];
 
 function files(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>

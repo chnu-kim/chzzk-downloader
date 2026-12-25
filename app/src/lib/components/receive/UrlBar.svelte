@@ -5,7 +5,7 @@
   import { t } from '../../copy/ko';
   import { ariaShortcut } from '../../platform';
   import { platform } from '../../stores/platform.svelte';
-  import { URL_STATUS_SLOT_ID, urlFieldInvalid } from '../../receive';
+  import { URL_LOAD_REASON_ID, URL_STATUS_SLOT_ID, urlFieldInvalid } from '../../receive';
   import { resolver } from '../../stores/resolve.svelte';
   import { ui } from '../../stores/ui.svelte';
   import Button from '../ui/Button.svelte';
@@ -24,6 +24,8 @@
   let input: HTMLInputElement | null = $state(null);
   let composing = false;
   const loading = $derived(resolver.state.kind === 'loading');
+  // 빈 주소 칸: [불러오기]가 막히고 바로 아래 줄에 이유 글을 둔다(DC-13 ③, #340). 카드가 열린 동안에도 같다
+  const empty = $derived(!loading && !resolver.input.trim());
   // 주소 칸을 지목하는 오류는 주소 형식 오류(invalidUrl)뿐이다(DC-18 ③). 다른 불러오기 오류는 칸을 지목하지 않는다
   const invalid = $derived(resolver.state.kind === 'error' && urlFieldInvalid(resolver.state.error.code));
   // [불러오기] 변형(DC-14 14.2): 같은 층에 다른 채움이 없으면(카드 없는 홈) primary, 카드가 [받기]를 보이면 secondary.
@@ -139,7 +141,8 @@
   <Button
     type={cancelable ? 'button' : 'submit'}
     {...look}
-    aria-disabled={!loading && !resolver.input.trim() ? 'true' : undefined}
+    aria-disabled={empty ? 'true' : undefined}
+    aria-describedby={empty ? URL_LOAD_REASON_ID : undefined}
     onclick={buttonClick}
     {onpointerdown}
     {onkeydown}
@@ -152,5 +155,16 @@
       ></span
     >
   </Button>
+  <!-- 막힌 이유(DC-13 ③, patterns.md §6.4): 조작 바로 아래 줄 전체. 막힌 동안만 있고 [불러오기]가 가리킨다 -->
+  {#if empty}<p id={URL_LOAD_REASON_ID} class="urlbar-reason">{t('url.loadBlocked')}</p>{/if}
 </form>
 
+
+<style>
+  /* 빈 주소 칸에서 막힌 [불러오기]의 이유(DC-13 ③, #340): 칸·단추 아래 한 줄 전체, 카드 바닥 줄 이유(.footer-reason)와 같은 보조 색 */
+  .urlbar-reason {
+    flex-basis: 100%;
+    margin: 0;
+    color: var(--fg-muted);
+  }
+</style>

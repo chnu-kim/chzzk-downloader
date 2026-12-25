@@ -506,6 +506,8 @@ export const URL_STATUS_ID = 'url-status';
  * 카드가 열리면(ready) 칸째 빠지므로 주소 칸도 가리키지 않는다
  */
 export const URL_STATUS_SLOT_ID = 'url-status-slot';
+/** 빈 주소 칸에서 막힌 [불러오기]의 이유 글(DC-13, #340). [불러오기]의 aria-describedby가 가리킨다 */
+export const URL_LOAD_REASON_ID = 'url-load-reason';
 
 /**
  * 주소 칸이 오류 칸인가(DC-18 ③): 주소 형식 오류(`invalidUrl`)만 칸을 지목한다(빨간 테두리·aria-invalid·포커스·전체 선택).

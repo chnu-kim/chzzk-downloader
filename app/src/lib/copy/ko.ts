@@ -55,6 +55,8 @@ export const ko = {
   'url.label': '치지직 영상 주소',
   'url.dropHere': '여기에 놓으면 불러와요',
   'url.pasteHint': '{paste}로 붙여넣으면 바로 불러와요',
+  // 빈 주소 칸의 막힌 [불러오기] 이유(DC-13, 문구 C-13-1, #340)
+  'url.loadBlocked': '주소를 넣으면 불러올 수 있어요.',
   'url.clipboard.title': '복사한 주소가 있어요',
 
   'recent.title': '최근 영상',
@@ -65,6 +67,8 @@ export const ko = {
 
   'card.title': '불러온 영상',
   'card.download': '다운로드',
+  // 검사가 돌아오기 전·큐에 넣는 중 잠깐 막힌 [다운로드]의 이유(DC-13, 문구 C-13-1, #340)
+  'card.download.checking': '저장 위치를 확인하는 중이에요.',
   // 생방송 카드 주 단추(UI 개편 DC-26 ②, 문구표 C-26-5): 생방송은 처음부터 끝까지 '녹화'
   'card.live.start': '녹화하기',
   'card.added': '다운로드 목록에 넣었어요',

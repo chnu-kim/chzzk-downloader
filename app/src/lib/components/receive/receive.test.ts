@@ -8,7 +8,7 @@ import { signedInAs } from '../../../test/jobFixtures';
 import { actionLabel, errorCopy, helpLinkLabel } from '../../copy/errors';
 import { t } from '../../copy/ko';
 import { shortcutText } from '../../platform';
-import { BLOCK_REASON_ID, CHECK_DEBOUNCE_MS, CHECK_ERROR_ID, FOOTER_REASON_ID, qualitySize, URL_STATUS_ID, URL_STATUS_SLOT_ID, urlFieldInvalid } from '../../receive';
+import { BLOCK_REASON_ID, CHECK_DEBOUNCE_MS, CHECK_ERROR_ID, FOOTER_REASON_ID, qualitySize, URL_LOAD_REASON_ID, URL_STATUS_ID, URL_STATUS_SLOT_ID, urlFieldInvalid } from '../../receive';
 import { LOADER_DELAY_MS } from '../../timing';
 
 vi.mock('../../api', () => ({
@@ -229,6 +229,23 @@ describe('UrlBar', () => {
     await userEvent.setup().type(urlInput(), '주소 아님');
     expect(label!.hidden).toBe(false);
     expect(label!.closest('form')).toBe(urlInput().closest('form'));
+  });
+
+  it('빈 주소 칸의 막힌 [불러오기]는 바로 아래 이유 글을 가리키고, 주소를 넣으면 막힘과 글이 함께 걷힌다(DC-13 ③, C-13-1, #340)', async () => {
+    render(InputPanel);
+    const btn = screen.getByRole('button', { name: t('common.load') });
+    expect(btn).toHaveAttribute('aria-disabled', 'true');
+    expect(btn).toHaveAttribute('aria-describedby', URL_LOAD_REASON_ID);
+    expect(btn).toHaveAccessibleDescription(t('url.loadBlocked'));
+    expect(t('url.loadBlocked')).toBe('주소를 넣으면 불러올 수 있어요.');
+    // 이유는 같은 주소 줄(form) 안, 단추 다음(읽기 순서: 조작 → 이유)
+    const reason = document.getElementById(URL_LOAD_REASON_ID)!;
+    expect(reason.closest('form')).toBe(btn.closest('form'));
+    expect(btn.compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await userEvent.setup().type(urlInput(), 'a');
+    expect(btn).not.toHaveAttribute('aria-disabled');
+    expect(btn).not.toHaveAttribute('aria-describedby');
+    expect(document.getElementById(URL_LOAD_REASON_ID)).toBeNull();
   });
 
   it('네이티브 E2E 훅: 입력칸 id는 url-input이다', () => {
@@ -554,8 +571,8 @@ describe('ResolveCard', () => {
       .join(' ');
   }
 
-  it('막힌 [다운로드]는 이유를 가리킨다(T13.4 렌더): 사유·검사 실패는 그 문장을, 남는 것은 검사가 돌아오기 전뿐이다(M2b 리뷰 D6)', async () => {
-    // ① 검사가 돌아오기 전(디바운스·응답 대기): 사유 없는 잠깐 막힘 — 구현 중 변경 153이 이름으로 남긴 유일한 자리
+  it('막힌 [다운로드]는 이유를 가리킨다(T13.4 렌더): 사유·검사 실패는 그 문장을, 검사가 돌아오기 전은 LOADER_DELAY_MS 뒤 확인 중 글을(M2b 리뷰 D6, #340)', async () => {
+    // ① 검사가 돌아오기 전(디바운스·응답 대기): 300ms 안에는 모양을 바꾸지 않고, 그 뒤에는 바닥 줄 이유 글 'card.download.checking'(C-13-1)
     let answer!: (c: OutputCheck) => void;
     vi.mocked(api.checkOutput).mockImplementation(() => new Promise<OutputCheck>((r) => (answer = r)));
     const user = await openCard();
@@ -563,9 +580,14 @@ describe('ResolveCard', () => {
     await waitFor(() => expect(api.checkOutput).toHaveBeenCalled());
     expectBlocked(btn);
     expect(btn).not.toHaveAttribute('aria-describedby');
-    // 돌아오면 풀린다(막힘이 남지 않는다)
+    await waitFor(() => expect(btn).toHaveAttribute('aria-describedby', FOOTER_REASON_ID));
+    expect(describedText(btn)).toBe(t('card.download.checking'));
+    expectBlocked(btn);
+    // 돌아오면 풀리고 이유 글도 걷힌다(막힘이 남지 않는다)
     answer(check());
     await waitFor(() => expect(btn).not.toHaveAttribute('aria-disabled'));
+    expect(btn).not.toHaveAttribute('aria-describedby');
+    expect(document.getElementById(FOOTER_REASON_ID)).toBeNull();
     // ② 이유 있는 막힘(빈 이름): 그 문장
     const field = screen.getByRole('textbox', { name: t('filename.label') });
     await user.clear(field);

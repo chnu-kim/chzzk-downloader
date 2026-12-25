@@ -20,8 +20,8 @@ export const SHOT_SIZE: Readonly<Record<ShotName, { readonly w: number; readonly
   "shot-settings": { w: 704, h: 888 },
   "shot-login": { w: 704, h: 412 },
   "shot-account": { w: 704, h: 148 },
-  "shot-range-card": { w: 680, h: 264 },
-  "shot-jobs-active": { w: 680, h: 264 },
+  "shot-range-card": { w: 680, h: 208 },
+  "shot-jobs-active": { w: 680, h: 268 },
   "shot-editors": { w: 680, h: 158 },
 };
 

@@ -42,8 +42,8 @@ export const SHOTS = {
   'shot-login': [704, 412],
   'shot-account': [704, 148],
   // 랜딩 기능 줄 부분 잘라 보기(2026-12-17)
-  'shot-range-card': [680, 264],
-  'shot-jobs-active': [680, 264],
+  'shot-range-card': [680, 208],
+  'shot-jobs-active': [680, 268],
   'shot-editors': [680, 158],
 };
 /** 파일 픽셀 = CSS × 2.5(사이트 개편 5회차: 히어로 1120·그림 800 폭을 DPR 2 화면에서 늘리지 않는다). CSS 크기는 모두 짝수다 */

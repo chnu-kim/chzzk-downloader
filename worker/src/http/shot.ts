@@ -15,14 +15,14 @@ export type { FigureShotName, ShotName };
 
 /** 그림 이름 → CSS 크기(scripts/design/worker-gen.mjs SHOTS와 같은 표, assets.test가 맞춘다) */
 export const SHOT_SIZE: Readonly<Record<ShotName, { readonly w: number; readonly h: number }>> = {
-  "shot-jobs": { w: 704, h: 774 },
+  "shot-jobs": { w: 704, h: 730 },
   "shot-range": { w: 704, h: 668 },
-  "shot-settings": { w: 704, h: 760 },
+  "shot-settings": { w: 704, h: 888 },
   "shot-login": { w: 704, h: 412 },
-  "shot-account": { w: 704, h: 228 },
+  "shot-account": { w: 704, h: 148 },
   "shot-range-card": { w: 680, h: 264 },
   "shot-jobs-active": { w: 680, h: 264 },
-  "shot-editors": { w: 680, h: 146 },
+  "shot-editors": { w: 680, h: 158 },
 };
 
 const DARK = "(prefers-color-scheme: dark)";

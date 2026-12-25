@@ -1037,7 +1037,7 @@ test('site.yml: 앱을 빌드하지 않고, 배포 작업은 release.yml deploy-
 
 test('appSourceChanges: 앱에 실려 나가는 소스만 고르고 모르는 파일은 앱으로 본다', () => {
   const app = ['crates/core/src/lib.rs', 'crates/shell/build.rs', 'app/src/App.svelte', 'app/src/lib/copy/ko.ts', 'app/src-tauri/src/lib.rs', 'app/src-tauri/tauri.conf.json', 'app/index.html', 'app/모르는것'];
-  const not = ['crates/shell/tests/app.rs', 'crates/core/examples/dl.rs', 'app/e2e/flow.spec.ts', 'app/src/lib/x.test.ts', 'app/src/test/fixtures.ts', 'app/src-tauri/tests/ipc.rs', 'app/vitest.config.ts', 'app/playwright.shots.config.ts',
+  const not = ['crates/shell/tests/app.rs', 'crates/core/examples/dl.rs', 'app/e2e/flow.spec.ts', 'app/src/lib/x.test.ts', 'app/src/test/fixtures.ts', 'app/e2e-verify/scenes-extra.ts', 'app/src/gallery/fixtures.ts', 'app/src-tauri/tests/ipc.rs', 'app/vitest.config.ts', 'app/playwright.shots.config.ts',
     'app/package.json', 'app/pnpm-lock.yaml', 'crates/core/Cargo.toml', 'Cargo.lock', 'worker/src/index.ts', 'site/docs/start.md', 'help/cli.md', 'xtask/src/main.rs', 'docs/ROADMAP.md'];
   assert.deepEqual(appSourceChanges([...app, ...not]), app);
 });

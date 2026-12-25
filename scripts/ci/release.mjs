@@ -366,13 +366,13 @@ async function waitMasterJobs(env, sha, names) {
 
 // 바뀐 파일 중 앱에 실려 나가는 소스. 하나라도 있으면 그 변경은 아직 사용자에게 없는 앱이라 서버만 먼저 내보내지 않는다(문서·화면 그림이
 // 없는 기능을 설명하거나, 새 앱을 전제한 서버가 먼저 나간다). 빼는 목록이라 모르는 파일은 앱으로 본다.
-// 빼는 것: 시험·촬영 파일, 의존성 목록(Cargo.toml·package.json·lock: 판올림만으로는 화면도 서버와의 약속도 바뀌지 않는다. 버전은 latest.json과 따로 맞춘다)
+// 빼는 것: 시험·촬영·갤러리 파일(갤러리가 배포본에 없는지는 release-hygiene가 본다), 의존성 목록(Cargo.toml·package.json·lock: 판올림만으로는 화면도 서버와의 약속도 바뀌지 않는다. 버전은 latest.json과 따로 맞춘다)
 export function appSourceChanges(files) {
   return files.filter(
     (f) =>
       /^(crates|app)\//.test(f) &&
       !/^crates\/[^/]+\/(tests|examples|benches)\//.test(f) &&
-      !/^app\/(e2e|src\/test|src-tauri\/tests)\//.test(f) &&
+      !/^app\/(e2e|e2e-verify|src\/test|src\/gallery|src-tauri\/tests)\//.test(f) &&
       !/\.(test|spec)\.ts$/.test(f) &&
       !/^app\/(vitest|playwright)[\w.]*\.config\.ts$/.test(f) &&
       !/(^|\/)(Cargo\.toml|Cargo\.lock|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$/.test(f),

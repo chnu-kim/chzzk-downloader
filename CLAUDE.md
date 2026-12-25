@@ -19,17 +19,17 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | `app/src-tauri/` | **`chzzk-app`**(lib `chzzk_app_lib`, bin `chzzk-app`). Tauri Builder·플러그인·command 배선·`ChannelSink`·로그·창 닫기 가드, `build.rs`가 `build_rules.rs`로 Worker 주소(`CHZZK_WORKER_BASE`)를 검사한다(릴리스는 없으면 컴파일 실패), `src/auth_io.rs`(로그인 주소 열기·복사 seam), invoke 처리기가 AuthGate(`chzzk_shell::gate`)를 먼저 거친다, `capabilities/default.json`, `tests/ipc.rs`(mock 런타임 IPC) |
 | `scripts/ci/run.mjs` | **훅과 CI의 단일 진입점** `node scripts/ci/run.mjs <gate>`. gate 표는 `gates.mjs`, 도구 버전은 `tools.json`, 설계는 `docs/design/cicd.md`(끝의 "구현 중 변경"이 본문보다 우선) |
 | `.github/workflows/ci.yml` | 경로 필터 없는 단일 CI(영역별 건너뛰기는 `gates.mjs AREA_SKIP`·`CODE_GATED_JOBS`). 필수 체크는 집계 `ci-ok` 하나. 모든 `uses:`는 커밋 SHA 고정(`scripts/ci/pin-actions.mjs`). 작업 목록은 `docs/repo-map.md` |
-| `.github/workflows/nightly.yml` | 예약 고리(매일: 실서버 `drift`·`advisories`·`pins`·`ruleset-drift`·`private-scan`·`fuzz`·Linux 네이티브 E2E, 매주: Windows 네이티브 E2E·`toolchain`·`mutants`). 실패는 작업마다 `ci-loop:<작업 id>` 이슈. 상세는 `docs/repo-map.md` |
+| `.github/workflows/nightly.yml` | 예약 고리(매일: 실서버 `drift`·`advisories`·`pins`·`ruleset-drift`·`private-scan`·`fuzz`·Linux 네이티브 E2E, 매주: Windows 네이티브 E2E·`toolchain`·`mutants`). 실패는 작업마다 `ci-loop:<작업 id>` 이슈. master가 아닌 브랜치의 dispatch는 `ci-loop-test:` 이슈에만 쓴다. 상세는 `docs/repo-map.md` |
 | `xtask/` | **릴리스 도구**(`cargo xtask release <명령>`: collect·sign·verify-sig·sums·manifest·put·promote·verify·rollback·list-keys·delete-version). semver 벡터 `xtask/testdata/semver-vectors.json`은 worker `core/semver.ts` 테스트와 공유한다(한쪽만 고치지 않는다). 상세는 `docs/repo-map.md` |
 | `release/` | `expected-artifacts.json`(OS별 번들·updater 산출물 표, 플랫폼 키), `latest.schema.json`(updater 매니페스트), `tauri.release.json`(`createUpdaterArtifacts`, 릴리스 빌드만), `updater.pub`(공개 키 = `tauri.conf.json` `plugins.updater.pubkey`, `pubkey` gate). 개인 키는 저장소에 두지 않는다(누출 규칙 `signing-key`). 배포 주소는 저장소 secret `DIST_BASE_URL`(경로 없는 https 출처), 버킷 이름은 저장소 변수 `R2_BUCKET` |
 | `.github/workflows/release.yml`, `rollback.yml` | CD. 태그 `v*`가 진짜 릴리스(gate → 3 OS 빌드 → stage → sign-publish(R2, `latest.json`은 마지막) → verify → prune, 그리고 deploy-worker). dispatch·매주 schedule은 리허설. `rollback.yml`은 `latest.json`을 그 버전으로 바꾼다. 바이너리는 GitHub Release에 올리지 않는다. 작업별 조건은 `docs/repo-map.md` |
 | `.github/workflows/site.yml` | **홈페이지·로그인 서버만 배포**(dispatch, master만, 앱 버전·`latest.json`은 그대로). 앱도 바뀌었으면 앱 태그로 함께 내보낸다. 실행 `gh workflow run site.yml --ref master`(cicd.md 구현 중 변경 133). 상세는 `docs/repo-map.md` |
 | `fuzz/` | cargo-fuzz 대상(`url`·`info`·`mpd`·`hls`). 루트와 따로인 워크스페이스(자기 `Cargo.lock`, 루트 `exclude`), 고정 nightly(`tools.json` `rust-nightly`)로만 빌드. seed는 실행 때 `testdata/`에서 복사(`scripts/ci/fuzz.mjs`) |
-| `worker/` | Cloudflare Worker(설계 `docs/design/worker.md`, 운영 중). TypeScript, `pnpm` 독립 루트(app과 따로인 lockfile), 런타임 의존성 0. `src/core/`는 순수 모듈(`cloudflare:`·`../` import·전역 fetch·`Date.now` 없음, `console.`은 `log`에만, worker.md 구현 중 변경 15). vitest는 `environment: "example"`로 `.dev.vars`를 열지 않는다(구현 중 변경 5). 불변식은 `scripts/ci/worker-config.mjs`. `.dev.vars`는 아래 주의사항. 파일별 상세(E2E·생성 모듈·촬영·실측 도구)는 `docs/repo-map.md` |
+| `worker/` | Cloudflare Worker(설계 `docs/design/worker.md`, 운영 중). TypeScript, `pnpm` 독립 루트(app과 따로인 lockfile), 런타임 의존성 0. `wrangler.jsonc`에 account_id를 넣지 않는다. `src/core/`는 순수 모듈(`cloudflare:`·`../` import·전역 fetch·`Date.now` 없음, `console.`은 `log`에만, worker.md 구현 중 변경 15). vitest는 `environment: "example"`로 `.dev.vars`를 열지 않는다(구현 중 변경 5). 불변식은 `scripts/ci/worker-config.mjs`. `.dev.vars`는 아래 주의사항. 파일별 상세(E2E·생성 모듈·촬영·실측 도구)는 `docs/repo-map.md` |
 | `docs/design/features/` | Phase 5 차별 기능 다섯의 설계·결정·실행 순서(`README.md`부터). 기준 문서(core·app·worker)를 대체하지 않는다 |
 | `docs/runbook/w9-first-deploy.md` | W9 런북: Worker 수동 첫 배포·첫 실제 릴리스 `v0.1.0`·GitHub 전환·무료 한도 확인을 사용자가 따라 하는 절차(worker.md 구현 중 변경 42) |
 | `ci/ratchet.json`, `ci/RATCHET_LOG.md`, `release/expected-artifacts.json` | 커버리지·테스트 수·크기·살아남은 mutant ratchet 기준(나빠지면 CI 실패, 느슨하게 하면 로그에 키와 이유), OS별 번들 기대 집합 |
-| `scripts/ci/repo-settings.json`, `.github/rulesets/` | 저장소 설정·ruleset 선언(`master`: 필수 `ci-ok`·최신화·force push·삭제 금지, `tags`: `v*`는 관리자만). nightly `ruleset-drift`가 실제 값과 비교하고 `repo-settings.mjs --apply`가 적용한다. 상세는 `docs/repo-map.md` |
+| `scripts/ci/repo-settings.json`, `.github/rulesets/` | 저장소 설정·ruleset 선언(`master`: 필수 `ci-ok`·최신화·force push·삭제 금지, `tags`: `v*`는 관리자만). nightly `ruleset-drift`가 실제 값과 비교하고 `repo-settings.mjs --apply`가 적용 계획을 찍는다. 실제 쓰기(`--apply --yes`)는 사용자가 직접 한다(소유자 gh 로그인). 상세는 `docs/repo-map.md` |
 | `rust-toolchain.toml`, `deny.toml`, `_typos.toml`, `zizmor.yml`, `.github/dependabot.yml` | 툴체인 고정(1.99.1, MSRV는 `rust-version` 1.90), cargo-deny, typos, zizmor, Dependabot 설정 |
 | `docs/design/system/` | **디자인 시스템 「무색」**(앱·Worker 공통 시각·문구 규칙의 단일 원천). `README.md`(원칙·결정 표 D1~D72·열린 항목·ADR 규칙) · `foundations.md`(토큰·대비·forced-colors·척도·상수 표, §13 생성물 기대 모양) · `components.md` · `patterns.md` · `content.md`(copy deck 규칙·용어집·문구 전표) · `platform.md`(셸·OS 분기) · `web.md`(Worker 페이지) · `governance.md`(gate `design-*` 명세·리뷰 체크리스트·ADR 운영·적용 계획 (a)~(f)) · `adr/`. 근거 문서는 `docs/research/design-system.md`(ID `E-*`·`X-*`·`A-*`·`G-*`·`J-*`·`Q*`). 적용은 governance §10의 stacked PR (a)~(f)로 한다 |
 
@@ -78,7 +78,7 @@ node scripts/ci/run.mjs install-hooks        # 훅 켜기(core.hooksPath=.githoo
 
 UPDATE_BINDINGS=1 cargo test -p chzzk-shell --test bindings   # DTO를 바꾼 뒤 app/src/lib/bindings 다시 만들기
 
-# 예약(nightly.yml) gate·릴리스(release.yml·rollback.yml·xtask)·사용자 실측 도구(G-ID·code 묶임) 명령은 docs/repo-map.md "가끔 쓰는 명령"
+# 예약(nightly.yml) gate·릴리스(release.yml·rollback.yml·xtask)·사용자 실측 도구(G-ID·code 묶임) 명령은 docs/repo-map.md "가끔 쓰는 명령". private-scan은 CI 전용(로컬 클론은 비공개 ref 때문에 늘 걸린다)
 
 # 앱 실행·빌드 (app/에서)
 pnpm tauri dev                                   # 개발 실행(Vite devUrl)
@@ -121,10 +121,10 @@ pnpm exec vitest run test/config.test.ts         # 테스트 파일 하나(envir
 - **단계(체크박스)를 끝낼 때마다 `docs/ROADMAP.md`의 "현재 위치"와 체크리스트를 갱신한다**(세션이 요약돼도 이 파일이 남는다).
 - 옛 Go 코드는 삭제됐다(§10-16). 행동 기록은 `docs/spec/core-behavior.md`다.
 - 코드 주석은 한국어, 식별자는 영어(설계 문서의 이름을 따른다).
-- 설계가 틀렸거나 모호하면 가장 작은 타당한 선택을 하고 해당 설계 문서(`core.md` 또는 `app.md`)의 "구현 중 변경"에 번호를 붙여 적는다.
+- 설계가 틀렸거나 모호하면 가장 작은 타당한 선택을 하고 해당 설계 문서(`core.md`·`app.md`·`worker.md`·`cicd.md`)의 "구현 중 변경"에 번호를 붙여 적는다.
 - UI 문구는 한국어이고 copy deck(`app/src/lib/copy/ko.ts`)과 디자인 시스템 `docs/design/system/content.md` 규칙을 따른다. DTO를 바꾸면 `UPDATE_BINDINGS=1`로 bindings를 다시 만든다.
 - 행동을 바꾸면 해당 테스트를 함께 추가한다. 파서·선택 규칙은 `testdata/`의 합성 fixture로 고정한다. fixture는 `scripts/fixtures/gen-fixtures.mjs`를 고쳐 다시 만든다(`--check`로 확인).
-- **공개 저장소 규칙**: 실제 채널 이름·ID, 영상 번호·클립 ID, 서명 토큰·inKey, 비공개 내부 동작 조사 내용을 코드·테스트·문서·커밋 메시지에 넣지 않는다. 시각·길이 같은 준식별자도 실제 값을 옮기지 않는다. 커밋 전에 `node scripts/ci/run.mjs scan`(CI `ci.yml`의 `lint`, 이력 전체는 `scan-history`)이 통과해야 한다. 커밋 이메일은 `chanuuuu@naver.com`을 쓴다(공개하기로 한 작성자 이메일, `public-scan` identity 허용 목록에 있다. noreply 주소도 허용된다). **비공개 저장소(`private` 원격)에는 push하지 않는다**(보관용). 로컬의 `refs/remotes/private/*`는 지우지 않는다: pre-push 가드(`push-guard.mjs`)가 이것으로 비공개에만 있는 커밋이 공개 push 범위에 섞였는지 본다. 자세한 규칙은 `docs/public-release.md` "이후 규칙".
+- **공개 저장소 규칙**: 실제 채널 이름·ID, 영상 번호·클립 ID, 서명 토큰·inKey, 비공개 내부 동작 조사 내용, 운영 Worker 주소(배포 출처는 저장소 secret `DIST_BASE_URL`로만)를 코드·테스트·문서·커밋 메시지에 넣지 않는다. 시각·길이 같은 준식별자도 실제 값을 옮기지 않는다. 커밋 전에 `node scripts/ci/run.mjs scan`(CI `ci.yml`의 `lint`, 이력 전체는 `scan-history`)이 통과해야 한다. 커밋 이메일은 `chanuuuu@naver.com`을 쓴다(공개하기로 한 작성자 이메일, `public-scan` identity 허용 목록에 있다. noreply 주소도 허용된다). **비공개 저장소(`private` 원격)에는 push하지 않는다**(보관용). 로컬의 `refs/remotes/private/*`는 지우지 않는다: pre-push 가드(`push-guard.mjs`)가 이것으로 비공개에만 있는 커밋이 공개 push 범위에 섞였는지 본다. 자세한 규칙은 `docs/public-release.md` "이후 규칙".
 
 ## 주의사항
 

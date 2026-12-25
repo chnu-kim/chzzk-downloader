@@ -19,11 +19,10 @@
       "Bash(git switch:*)",
       "Bash(git worktree:*)",
       "Bash(git rev-parse:*)",
-      "Bash(git remote:*)",
       "Bash(git show:*)",
-      "Bash(git stash:*)",
       "Bash(ls:*)",
-      "Bash(curl:*)"
+      "Bash(git remote -v*)",
+      "Bash(git remote get-url *)"
     ],
     "deny": [
       "Bash(git push --force:*)",
@@ -41,7 +40,18 @@
       "Bash(git -C * config *)",
       "Read(./worker/.dev.vars)",
       "Read(./settings.json)",
-      "Read(./dependent/**)"
+      "Read(./dependent/**)",
+      "Bash(git push * --force*)",
+      "Bash(git push * -f*)",
+      "Bash(git push * +*)",
+      "Bash(git push * private*)",
+      "Bash(git -C * push * private*)",
+      "Bash(*.dev.vars)",
+      "Bash(*.dev.vars *)",
+      "Bash(pnpm dev:real*)",
+      "Bash(pnpm exec wrangler *)",
+      "Bash(pnpm dlx wrangler *)",
+      "Bash(npx wrangler *)"
     ]
   }
 }

@@ -7,7 +7,7 @@
 - `MAJOR.MINOR.PATCH` 숫자 셋. prerelease(`-rc.1`)와 빌드 메타데이터(`+…`)는 쓰지 않는다. 검증은 리허설(`release.yml` dispatch)로 한다. updater 채널이 하나라 prerelease를 올리면 모든 사용자가 받고, Windows MSI는 숫자가 아닌 prerelease를 받지 않는다.
 - 태그는 `v` + 버전(`v0.3.0`). 버전 원천은 Cargo workspace `version`·`app/src-tauri/tauri.conf.json`·`app/package.json` 셋이고 `versions` gate가 일치를 본다(`fuzz/Cargo.lock`도 함께 올린다).
 - MSI ProductVersion 한도 때문에 MAJOR·MINOR ≤ 255, PATCH ≤ 65535다(Tauri `bundle.windows.wix.version` 설명). 그래서 연도를 MAJOR에 두는 CalVer는 쓰지 않는다.
-- Worker는 따로 버전을 두지 않는다. 앱 태그의 `deploy-worker`로 함께 배포된다.
+- Worker는 따로 버전을 두지 않는다. 배포 길은 둘이다(cicd.md 구현 중 변경 133): 앱이나 앱과 서버가 함께 바뀌면 앱 태그의 `deploy-worker`로 함께, 홈페이지·로그인 서버만 바뀌면 `site.yml`(dispatch, master)로 서버만 나간다. 뒤의 것은 버전을 올리지 않고 태그·릴리스 노트도 만들지 않는다(앱 업데이트 안내가 뜨지 않는다).
 
 ## 2. 올림 규칙
 

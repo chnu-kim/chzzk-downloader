@@ -348,7 +348,7 @@ function budgetMs(limit) {
 }
 
 /** 자식을 비동기로 돌린다(spawnSync는 이벤트 루프를 막아 watchdog이 못 돈다). 시간 제한이 지나면 프로세스 그룹째 끈다 */
-function runChild(cmd, args, { cwd, env, timeout }) {
+function runChild(cmd, args, { cwd, env, timeout, onStdout = () => {} }) {
   return new Promise((resolveRun) => {
     const child = spawn(cmd, args, { cwd, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
     activeChildren.add(child);
@@ -357,7 +357,10 @@ function runChild(cmd, args, { cwd, env, timeout }) {
     let timedOut = false;
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
-    child.stdout.on("data", (d) => (stdout += d));
+    child.stdout.on("data", (d) => {
+      stdout += d;
+      onStdout(stdout);
+    });
     child.stderr.on("data", (d) => (stderr += d));
     const killGroup = () => {
       try {
@@ -488,6 +491,52 @@ async function runCheckOnly(version, build) {
   });
   if (r.timedOut) throw new EnvError(`release.mjs worker --check-only(${version}) 시간 초과`);
   return { status: r.status, out: `${r.stdout}\n${r.stderr}` };
+}
+
+/**
+ * 앱의 진짜 로그인·업데이트 코드(crates/shell/tests/worker_compat.rs)를 이 Worker에 붙인다(site-compat gate, cicd.md 구현 중 변경 133).
+ * 앱이 찍은 확인 페이지 주소를 브라우저 몫으로 열어 앱의 루프백 수신기까지 따라간다
+ */
+async function realApp() {
+  fakeServer.fake.state.account = "b2";
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(PATH|HOME|CARGO_.*|RUSTUP_.*|RUSTC.*|RUST_.*|AWS_LC_.*)$/.test(k)));
+  let found;
+  const url = new Promise((r) => (found = r));
+  const child = runChild("cargo", ["test", "--locked", "-p", "chzzk-shell", "--test", "worker_compat", "--", "--ignored", "--nocapture", "--test-threads=1"], {
+    cwd: REPO,
+    env: { ...env, CHZZK_COMPAT_BASE: E2E_ORIGIN, CHZZK_COMPAT_OLD: E2E_VERSIONS[0], CHZZK_COMPAT_LATEST: LATEST },
+    timeout: budgetMs(180_000),
+    onStdout: (s) => {
+      const m = /LOGIN_URL (\S+)\r?\n/.exec(s);
+      if (m) found(m[1]);
+    },
+  });
+  const secrets = [];
+  const finish = async (why) => {
+    const r = await child;
+    let out = `${r.stdout}\n${r.stderr}`;
+    for (const s of secrets) out = out.replaceAll(s, "***");
+    must(r.status === 0 && r.stdout.includes("COMPAT_OK"), `${why}(${r.timedOut ? "시간 초과" : `상태 ${r.status}`})\n${tail(out.split(/\r?\n/), 30)}`);
+  };
+  const loginUrl = await Promise.race([url, child.then(() => null)]);
+  if (loginUrl === null) return finish("앱 코드가 로그인 주소를 내기 전에 끝났다");
+  must(loginUrl.startsWith(`${E2E_ORIGIN}/auth/login/`), "앱이 연 주소가 이 Worker의 확인 페이지가 아니다");
+  const loginPath = new URL(loginUrl).pathname;
+  canaries.add("path", "handle", loginPath.split("/").pop());
+  secrets.push(loginPath);
+  const jar = new CookieJar();
+  const page = await browserGet(jar, loginPath);
+  isStatus(page, 200, "확인 페이지");
+  const cb = await authorizeToCallback(await browserPost(jar, page, loginPath));
+  const callback = await openCallback(cb, jar);
+  isStatus(callback, 303, "콜백");
+  const location = callback.headers.get("location") ?? "";
+  const loop = parseLoopbackLocation(location);
+  must(loop !== null, "콜백의 Location이 루프백 주소 모양이 아니다");
+  canaries.add("secret", "grant", loop.grant);
+  canaries.add("secret", "loopState", loop.state);
+  isStatus(await req("GET", location), 200, "진짜 앱 수신기");
+  return finish("앱 코드의 로그인·갱신·업데이트 확인이 실패했다");
 }
 
 /** xtask verify처럼 CI 토큰으로 R2 키를 받는다: ok(바이트) · missing(404) · infra(그 밖) */
@@ -1013,6 +1062,8 @@ const scenarios = [
       must(wrong.status === 1, `release.mjs worker --check-only(${E2E_VERSIONS[0]}) 종료 ${wrong.status}, 기대 1`);
     },
   ],
+  // 진짜 앱 코드(Rust 빌드가 필요하다): 홈페이지·서버만 배포(site-compat gate)에서만 돈다
+  ...(process.env.E2E_REAL_APP === "1" ? [["E19b-real-app", realApp]] : []),
   [
     "E16b-delegation",
     async () => {

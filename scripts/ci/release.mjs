@@ -320,6 +320,10 @@ export function releaseJobsDecision(runs, names = RELEASE_REQUIRED_JOBS) {
   return { decision: failed.length ? 'failure' : pending.length ? 'pending' : 'success', failed, pending };
 }
 
+// 홈페이지·서버만 배포(site.yml)가 녹색을 요구하는 master ci.yml 작업. 앱 빌드(macOS·Windows 러너)는 기다리지 않는다: 앱은 이미 나간
+// 버전 그대로다(appSourceChanges). worker-e2e·design-worker는 ci-ok 밖이지만 배포 전에는 녹색이어야 한다(cicd.md 구현 중 변경 133)
+export const SITE_REQUIRED_JOBS = ['lint', 'worker', 'worker-e2e', 'design-worker'];
+
 function ghJson(args, env) {
   const r = spawnSync('gh', args, { encoding: 'utf8', env, maxBuffer: 1 << 26 });
   if (r.status !== 0) throw new Error(`gh ${args.slice(0, 2).join(' ')}: exit ${r.status} ${(r.stderr ?? '').trim().slice(0, 300)}`);
@@ -332,6 +336,81 @@ function masterRuns(env, sha) {
   return runs
     .filter((r) => r.repo === repo)
     .map((r) => ({ ...r, jobs: ghJson(['api', `repos/${repo}/actions/runs/${r.id}/jobs?per_page=100`, '--jq', '[.jobs[] | {name, status, conclusion}]'], env) }));
+}
+
+// 그 커밋의 master 작업들이 녹색이 될 때까지 기다린다 → 문제 문구 | null(녹색)
+async function waitMasterJobs(env, sha, names) {
+  const timeout = Number(env.CI_WAIT_TIMEOUT ?? 1800) * 1000;
+  const start = Date.now();
+  let d = { decision: 'pending', failed: [], pending: names };
+  for (;;) {
+    try {
+      d = releaseJobsDecision(masterRuns(env, sha), names);
+    } catch (e) {
+      err(`gate: ${e.message}`);
+      d = { decision: 'pending', failed: [], pending: names };
+    }
+    if (d.decision !== 'pending' || Date.now() - start >= timeout) break;
+    log(`gate: master ${d.pending.join(', ')}를 기다린다(${Math.round((Date.now() - start) / 1000)}초)`);
+    await new Promise((r) => setTimeout(r, 30_000));
+  }
+  if (d.decision === 'success') {
+    log(`gate: master ${names.join(', ')} 녹색(${sha})`);
+    return null;
+  }
+  const what = d.decision === 'pending' ? `시간 초과: ${d.pending.join(', ')}` : `실패: ${d.failed.join(', ')}`;
+  return `${sha}의 master 작업이 녹색이 아니다(${what}). 작업을 다시 돌려 녹색이 되면 이 gate를 다시 돌린다`;
+}
+
+// ---- 홈페이지·서버만 배포(site.yml, cicd.md 구현 중 변경 133) ----
+
+// 바뀐 파일 중 앱에 실려 나가는 소스. 하나라도 있으면 그 변경은 아직 사용자에게 없는 앱이라 서버만 먼저 내보내지 않는다(문서·화면 그림이
+// 없는 기능을 설명하거나, 새 앱을 전제한 서버가 먼저 나간다). 빼는 목록이라 모르는 파일은 앱으로 본다.
+// 빼는 것: 시험·촬영·갤러리 파일(갤러리가 배포본에 없는지는 release-hygiene가 본다), 의존성 목록(Cargo.toml·package.json·lock: 판올림만으로는 화면도 서버와의 약속도 바뀌지 않는다. 버전은 latest.json과 따로 맞춘다)
+export function appSourceChanges(files) {
+  return files.filter(
+    (f) =>
+      /^(crates|app)\//.test(f) &&
+      !/^crates\/[^/]+\/(tests|examples|benches)\//.test(f) &&
+      !/^app\/(e2e|e2e-verify|src\/test|src\/gallery|src-tauri\/tests)\//.test(f) &&
+      !/\.(test|spec)\.ts$/.test(f) &&
+      !/^app\/(vitest|playwright)[\w.]*\.config\.ts$/.test(f) &&
+      !/(^|\/)(Cargo\.toml|Cargo\.lock|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$/.test(f),
+  );
+}
+
+// site.yml gate(시크릿 없음): master에서만 · 나간 앱 버전의 태그가 조상 · 그 뒤 앱 소스 변경 없음 · 이 커밋의 홈페이지 검사 녹색.
+// latest.json이 정말 그 버전인지는 배포 작업이 R2를 읽어 다시 본다(workerDeploySteps)
+async function cmdSiteGate(env) {
+  const sha = env.GITHUB_SHA;
+  if (!/^[0-9a-f]{40}$/.test(sha ?? '')) {
+    err('site-gate: GITHUB_SHA가 필요하다');
+    return 2;
+  }
+  let bad = 0;
+  const no = (m) => {
+    err(`site-gate: ${m}`);
+    bad++;
+  };
+  if (env.GITHUB_REF !== 'refs/heads/master') no('master에서만 배포한다');
+  if (git(['merge-base', '--is-ancestor', sha, 'origin/master']).code !== 0) no(`${sha}가 origin/master의 조상이 아니다`);
+  const version = workspaceVersion();
+  const tag = `v${version}`;
+  if (git(['rev-parse', '--verify', '--quiet', `refs/tags/${tag}^{commit}`]).code !== 0) no(`태그 ${tag}가 없다. 버전을 올린 앱이 아직 나가지 않았다 — 앱 배포(태그)로 함께 내보낸다`);
+  else if (git(['merge-base', '--is-ancestor', tag, sha]).code !== 0) no(`${tag}가 이 커밋의 조상이 아니다`);
+  else {
+    const r = git(['diff', '--name-only', '--no-renames', tag, sha]);
+    const app = r.code === 0 ? appSourceChanges(r.out.split('\n').filter(Boolean)) : null;
+    if (!app) no(`git diff ${tag} 실패`);
+    else if (app.length) no(`${tag} 뒤에 앱 소스가 바뀌었다(${app.length}개: ${app.slice(0, 10).join(', ')}${app.length > 10 ? ' …' : ''}). 앱 배포(태그)로 함께 내보낸다`);
+    else log(`site-gate: ${tag} 뒤에 앱 소스 변경 없음`);
+  }
+  if (!bad) {
+    const p = await waitMasterJobs(env, sha, SITE_REQUIRED_JOBS);
+    if (p) no(p);
+  }
+  ghOutput(env, { version });
+  return bad ? 1 : 0;
 }
 
 async function cmdGate(env) {
@@ -383,25 +462,11 @@ async function cmdGate(env) {
     }
     // 4. 그 커밋의 master ci-ok와 네이티브 E2E(linux·windows)가 녹색. 태그가 master CI보다 먼저 올 수 있어 기다린다
     if (!bad) {
-      const timeout = Number(env.CI_WAIT_TIMEOUT ?? 1800) * 1000;
-      const start = Date.now();
-      let d = { decision: 'pending', failed: [], pending: RELEASE_REQUIRED_JOBS };
-      for (;;) {
-        try {
-          d = releaseJobsDecision(masterRuns(env, sha));
-        } catch (e) {
-          err(`gate: ${e.message}`);
-          d = { decision: 'pending', failed: [], pending: RELEASE_REQUIRED_JOBS };
-        }
-        if (d.decision !== 'pending' || Date.now() - start >= timeout) break;
-        log(`gate: master ${d.pending.join(', ')}를 기다린다(${Math.round((Date.now() - start) / 1000)}초)`);
-        await new Promise((r) => setTimeout(r, 30_000));
-      }
-      if (d.decision !== 'success') {
-        const what = d.decision === 'pending' ? `시간 초과: ${d.pending.join(', ')}` : `실패: ${d.failed.join(', ')}`;
-        err(`gate: ${sha}의 master 작업이 녹색이 아니다(${what}). 작업을 다시 돌려 녹색이 되면 이 gate를 다시 돌린다`);
+      const p = await waitMasterJobs(env, sha, RELEASE_REQUIRED_JOBS);
+      if (p) {
+        err(`gate: ${p}`);
         bad++;
-      } else log(`gate: master ${RELEASE_REQUIRED_JOBS.join(', ')} 녹색(${sha})`);
+      }
     }
   }
   const pubDate = git(['show', '-s', '--format=%cI', sha]).out;
@@ -666,7 +731,7 @@ function cmdBuild(env) {
 //   dry: 가짜 S3(release.yml stage 작업과 selftest). R2_ENDPOINT가 루프백이어야 하고 위 덮어쓰기를 받는다.
 // 같은 publish·verify 코드가 두 모드에서 돈다(selftest·stage가 배포하는 코드를 그대로 부른다, 리뷰 G6).
 export const LOOPBACK = /^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):\d{1,5}$/;
-export const DRY_OVERRIDES = ['R2_ENDPOINT', 'RELEASE_PUBKEY', 'RELEASE_VERSION', 'RELEASE_STAGE_DIR', 'WORKER_BUNDLE', 'WORKER_SECRET_LIST', 'XTASK_LIST_MAX_KEYS', 'RELEASE_NOTES_FILE', 'RELEASE_NOTES_DIR'];
+export const DRY_OVERRIDES = ['R2_ENDPOINT', 'RELEASE_PUBKEY', 'RELEASE_VERSION', 'RELEASE_STAGE_DIR', 'WORKER_BUNDLE', 'WORKER_SECRET_LIST', 'WORKER_LIVE_BUILD', 'XTASK_LIST_MAX_KEYS', 'RELEASE_NOTES_FILE', 'RELEASE_NOTES_DIR'];
 export function boundaryProblems(env) {
   const mode = env.RELEASE_MODE;
   if (mode === 'tag') return DRY_OVERRIDES.filter((n) => env[n]).map((n) => `tag 모드는 ${n}를 받지 않는다(진짜 릴리스를 다른 곳·키·버전으로 돌리지 못하게)`);
@@ -1606,12 +1671,12 @@ export const WORKER_CHECK_DEFAULTS = { intervalMs: 30_000, deadlineMs: 300_000, 
 // 작업 안에서 release.mjs worker가 쓸 수 있는 최악의 시간(ms):
 //   latest.json 읽기 3번(첫 가드·배포 직전·검사 실패 뒤) + 묶음 풀기 + secret list + deploy
 //   + health(마지막 요청이 기한 직전에 시작: deadline + 요청 상한)
-//   + 나머지 검사 WORKER_CHECKS개 × (attempts × 요청 상한 + 대기 base·(1+2+…+2^(attempts-2)))
-// 기본값: 3×90 + 60 + 120 + 300 + (300 + 10) + 8 × (4×10 + 14) = 1492초 ≈ 25분(검사 8은 worker.md 구현 중 변경 113의 pub-sums-anon)
+//   + 나머지 검사 WORKER_CHECKS개와 배포 전 운영 빌드 읽기 하나 × (attempts × 요청 상한 + 대기 base·(1+2+…+2^(attempts-2)))
+// 기본값: 3×90 + 60 + 120 + 300 + (300 + 10) + 9 × (4×10 + 14) = 1546초 ≈ 26분(검사 8은 worker.md 구현 중 변경 113의 pub-sums-anon)
 export function workerWorstCaseMs(t = WORKER_CHECK_DEFAULTS, l = WORKER_LIMITS) {
   const health = t.deadlineMs + l.requestMs;
   const perCheck = t.attempts * l.requestMs + t.retryBaseMs * (2 ** (t.attempts - 1) - 1);
-  return 3 * l.s3ReadMs + l.extractMs + l.secretListMs + l.deployMs + health + WORKER_CHECKS.length * perCheck;
+  return 3 * l.s3ReadMs + l.extractMs + l.secretListMs + l.deployMs + health + (WORKER_CHECKS.length + 1) * perCheck;
 }
 
 // 배포 뒤 검사 전부. → { code: 0 통과 | 1 판정 실패 | 2 기반 시설(5xx·429·네트워크가 끝까지 남음), results }
@@ -1689,6 +1754,47 @@ export async function runWorkerChecks({
   }
   const code = results.some((r) => r.outcome === 'fail') ? 1 : results.some((r) => r.outcome === 'infra') ? 2 : 0;
   return { code, results };
+}
+
+// ---- 운영에 떠 있는 빌드와 이번 커밋의 앞뒤(cicd.md 구현 중 변경 133) ----
+// 앱 태그 배포와 홈페이지만 배포가 따로 있으면 버전 번호만으로는 앞뒤를 알 수 없다(버전이 같다). 그래서 /health의 build(커밋 앞 7자)를
+// 저장소 이력과 견준다.
+
+// → build(7자 hex) | null(읽지 못함·모양이 다름). 5xx·네트워크는 다시 시도한다
+export async function readLiveBuild({ base, fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), attempts = WORKER_CHECK_DEFAULTS.attempts, retryBaseMs = WORKER_CHECK_DEFAULTS.retryBaseMs, requestTimeoutMs = WORKER_LIMITS.requestMs }) {
+  for (let n = 1; n <= attempts; n++) {
+    try {
+      const r = await fetchImpl(`${base}/health`, { redirect: 'manual', signal: AbortSignal.timeout(requestTimeoutMs) });
+      if (r.status === 200) {
+        const b = (await r.json())?.build;
+        return /^[0-9a-f]{7}$/.test(b ?? '') ? b : null;
+      }
+    } catch {
+      // 다시 시도한다(오류 문구에 주소가 들어가 찍지 않는다)
+    }
+    if (n < attempts) await sleep(retryBaseMs * 2 ** (n - 1));
+  }
+  return null;
+}
+
+// 운영 빌드 → 이번 커밋: same(같다) · forward(운영이 조상, 정상) · behind(운영이 더 새것) · unknown(못 읽음·모르는 커밋·갈라진 이력)
+export function buildLineage(live, sha, gitFn = git) {
+  if (!live) return 'unknown';
+  if (sha.startsWith(live)) return 'same';
+  const full = gitFn(['rev-parse', '--verify', '--quiet', `${live}^{commit}`]);
+  if (full.code !== 0) return 'unknown';
+  if (gitFn(['merge-base', '--is-ancestor', full.out, sha]).code === 0) return 'forward';
+  if (gitFn(['merge-base', '--is-ancestor', sha, full.out]).code === 0) return 'behind';
+  return 'unknown';
+}
+
+// 배포 종류(tag: 앱 태그, site: 홈페이지·서버만) × 앞뒤 → 'deploy' | 'skip'(더 새것이 떠 있다: 검사만) | 'refuse'
+//   behind: 앱 태그는 서버를 옛것으로 덮지 않고 지금 서버로 검사만 한다. 사람이 고른 홈페이지 배포는 조용히 넘기지 않고 거부한다
+//   unknown: 앱 태그는 지금까지처럼 배포한다(/health가 고장 난 서버를 새 배포로 고칠 길). 홈페이지 배포는 확인하지 못했으므로 거부한다
+export function lineagePlan(kind, lineage) {
+  if (lineage === 'same' || lineage === 'forward') return 'deploy';
+  if (kind === 'site') return 'refuse';
+  return lineage === 'behind' ? 'skip' : 'deploy';
 }
 
 // ---- wrangler 실행(묶음 안의 wrangler, 설치·컴파일 없음) ----
@@ -1953,6 +2059,11 @@ async function cmdWorker(env, argv) {
     err('worker: WORKER_BUNDLE_SHA256(worker-bundle 작업의 출력)이 필요하다');
     return 2;
   }
+  const kind = env.WORKER_DEPLOY_KIND || 'tag';
+  if (!['tag', 'site'].includes(kind)) {
+    err(`worker: WORKER_DEPLOY_KIND는 tag|site: ${JSON.stringify(kind)}`);
+    return 2;
+  }
   const version = releaseVersion(env);
   // superseded 가드: VERIFY_VIA와 상관없이 S3로 latest.json을 읽는다(S3가 latest.json의 원천이라 Worker 상태와 무관하게 판정한다,
   // worker.md 구현 중 변경 36 (마)). 고장 난 Worker의 복구는 이 작업이 아니다: verify가 실패하면 deploy-worker는 돌지 않는다
@@ -1969,6 +2080,21 @@ async function cmdWorker(env, argv) {
     err(`worker: latest.json이 ${latest ?? '없음'}이다 — ${version}이 승격된 상태가 아니라 배포하지 않는다`);
     return 1;
   }
+  // 운영에 더 새 서버가 떠 있으면 옛것으로 덮지 않는다. dry는 운영에 닿지 않아 주입한 값만 본다
+  const live = dry(env) ? (env.WORKER_LIVE_BUILD ?? null) : await readLiveBuild({ base: env.DIST_BASE_URL });
+  const lineage = buildLineage(live, env.GITHUB_SHA);
+  const act = lineagePlan(kind, lineage);
+  log(`worker: 운영 빌드 ${live ?? '(모름)'} → 이번 ${build}: ${lineage}, ${act}`);
+  if (act === 'refuse') {
+    err(lineage === 'behind' ? `worker: 운영에 이미 더 새 빌드 ${live}가 떠 있다. 배포하지 않는다` : 'worker: 운영 빌드가 무엇인지 확인하지 못했다. 배포하지 않는다(다시 실행하거나 앱 태그로 배포한다)');
+    return lineage === 'behind' ? 1 : 2;
+  }
+  if (act === 'skip') {
+    console.log(`::notice::release worker: 운영에 더 새 빌드 ${live}가 떠 있다(홈페이지만 배포가 먼저 나갔다) — 덮지 않고 검사만 한다`);
+    if (dry(env)) return 0;
+    return (await runWorkerChecks({ base: env.DIST_BASE_URL, token: env.CI_VERIFY_TOKEN, version, build: live, latestBytes: cur.data, intervalMs: D.intervalMs, deadlineMs: D.deadlineMs, retryBaseMs: D.retryBaseMs })).code;
+  }
+  if (lineage === 'unknown') console.log('::warning::release worker: 운영 빌드를 확인하지 못했다. 앱 태그 배포라 계속한다');
   const tgz = dry(env) && env.WORKER_BUNDLE ? resolve(env.WORKER_BUNDLE) : join(ROOT, WORKER_BUNDLE_FILE);
   if (!existsSync(tgz)) {
     err(`worker: 묶음 ${relative(ROOT, tgz)}이 없다(worker-bundle artifact를 받지 않았다)`);
@@ -2016,7 +2142,7 @@ async function cmdWorker(env, argv) {
 export function main(argv, env = process.env) {
   const [cmd, ...rest] = argv;
   if (rest.length && cmd !== 'worker') {
-    console.error('사용법: release.mjs <pubkey|notes-check|gate|next-version|build|xtask|preflight|publish|verify|rollback|prune|stage|selftest|worker-bundle|worker>');
+    console.error('사용법: release.mjs <pubkey|notes-check|gate|site-gate|next-version|build|xtask|preflight|publish|verify|rollback|prune|stage|selftest|worker-bundle|worker>');
     return 2;
   }
   switch (cmd) {
@@ -2026,6 +2152,8 @@ export function main(argv, env = process.env) {
       return cmdNotesCheck();
     case 'gate':
       return cmdGate(env);
+    case 'site-gate':
+      return cmdSiteGate(env);
     case 'next-version':
       return cmdNextVersion();
     case 'build':
@@ -2051,7 +2179,7 @@ export function main(argv, env = process.env) {
     case 'worker-bundle':
       return cmdWorkerBundle(env);
     default:
-      console.error('사용법: release.mjs <pubkey|notes-check|gate|next-version|build|xtask|preflight|publish|verify|rollback|prune|stage|selftest|worker-bundle|worker>');
+      console.error('사용법: release.mjs <pubkey|notes-check|gate|site-gate|next-version|build|xtask|preflight|publish|verify|rollback|prune|stage|selftest|worker-bundle|worker>');
       return 2;
   }
 }

@@ -36,15 +36,15 @@ export const WORKER_ICONS = ['info', 'monitor', 'circle-check', 'circle-x', 'tri
  * worker/src/http/shot.ts SHOT_SIZE와 같은 표다(assets.test가 맞춘다)
  */
 export const SHOTS = {
-  'shot-jobs': [704, 774],
+  'shot-jobs': [704, 730],
   'shot-range': [704, 668],
-  'shot-settings': [704, 760],
+  'shot-settings': [704, 888],
   'shot-login': [704, 412],
-  'shot-account': [704, 228],
+  'shot-account': [704, 148],
   // 랜딩 기능 줄 부분 잘라 보기(2026-12-17)
-  'shot-range-card': [680, 264],
-  'shot-jobs-active': [680, 264],
-  'shot-editors': [680, 146],
+  'shot-range-card': [680, 208],
+  'shot-jobs-active': [680, 268],
+  'shot-editors': [680, 158],
 };
 /** 파일 픽셀 = CSS × 2.5(사이트 개편 5회차: 히어로 1120·그림 800 폭을 DPR 2 화면에서 늘리지 않는다). CSS 크기는 모두 짝수다 */
 export const SHOT_SCALE = 2.5;

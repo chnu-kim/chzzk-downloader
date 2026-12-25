@@ -760,6 +760,9 @@ td .cell-who {
 }
 .tile {
   position: relative;
+  /* 그림 높이가 달라도 나란한 두 카드의 그림 바닥을 맞춘다 */
+  display: flex;
+  flex-direction: column;
   padding-block: var(--space-40);
   padding-inline-start: var(--space-40);
   overflow: hidden;
@@ -777,7 +780,8 @@ td .cell-who {
 }
 .tile > .shot {
   max-width: none;
-  margin-top: var(--space-32);
+  margin-top: auto;
+  padding-top: var(--space-32);
 }
 .tile .shot-clip {
   width: fit-content;
@@ -800,6 +804,7 @@ td .cell-who {
   }
   .tile-wide > .shot {
     margin-top: 0;
+    padding-top: 0;
   }
 }
 /* 휴대폰 안내(휴대폰 UA로 연 랜딩): 회색 알림 상자(운영 공지)와 다른 흰 카드 + 테두리, 제목 아래에 둔다(4회차) */

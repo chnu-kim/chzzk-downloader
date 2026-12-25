@@ -1587,6 +1587,8 @@ td .cell-who {
 }
 .tile {
   position: relative;
+  display: flex;
+  flex-direction: column;
   padding-block: var(--space-40);
   padding-inline-start: var(--space-40);
   overflow: hidden;
@@ -1604,7 +1606,8 @@ td .cell-who {
 }
 .tile > .shot {
   max-width: none;
-  margin-top: var(--space-32);
+  margin-top: auto;
+  padding-top: var(--space-32);
 }
 .tile .shot-clip {
   width: fit-content;
@@ -1626,6 +1629,7 @@ td .cell-who {
   }
   .tile-wide > .shot {
     margin-top: 0;
+    padding-top: 0;
   }
 }
 .mobile-card {
@@ -2809,4 +2813,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "f3db993ed00d21c2";
+export const SITE_CSS_HASH = "2508407ec09a4378";

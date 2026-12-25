@@ -369,9 +369,9 @@ test('그림 에셋: WebP이고 픽셀 = CSS × 2.5, 합계 1000 KiB 이하(ADR-
   assert.match(assetSizeErrors(bytes({ 'shot-jobs-light.webp': png(1760, 1695) }))[0], /shot-jobs-light\.webp: WebP가 아니다/);
   // 합계 예산: 파일이 고르게 크면 넘는다(하나가 커도 합계로 잡는다)
   const n = Object.keys(SHOTS).length * 2;
-  const big = webp(1760, 1935, 'VP8X', SHOT_BUDGET);
+  const big = webp(1760, 1825, 'VP8X', SHOT_BUDGET);
   assert.deepEqual(assetSizeErrors(bytes({ 'shot-jobs-light.webp': big })), [`그림 합계 ${big.length + (n - 1) * 30}바이트 > 예산 ${SHOT_BUDGET}바이트(1000 KiB, ADR-0040)`]);
-  const justUnder = webp(1760, 1935, 'VP8X', SHOT_BUDGET - n * 30);
+  const justUnder = webp(1760, 1825, 'VP8X', SHOT_BUDGET - n * 30);
   assert.deepEqual(assetSizeErrors(bytes({ 'shot-jobs-light.webp': justUnder })), [], '합계가 예산과 같으면 통과');
   // 영상: MP4가 아니거나 합계가 크면 잡는다
   assert.match(assetSizeErrors(bytes({ 'flow-dark.mp4': Buffer.alloc(12) }))[0], /flow-dark\.mp4: MP4가 아니다/);

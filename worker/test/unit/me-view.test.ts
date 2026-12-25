@@ -123,7 +123,7 @@ describe("내 계정 화면(2026-12-25 재설계)", () => {
     const t = await render(authed({ devices: [dev("s1"), dev("s2", { kind: "app", client: "app/0.2.0 macos" }), dev("s3", { kind: "app", client: "app/0.2.0 macos", createdAt: Date.UTC(2029, 11, 30) })] }));
     expect(count(t, /<li class="item-card">/g)).toBe(3);
     expect(t.split(`<span class="badge">${COPY.thisBrowser}</span>`)).toHaveLength(2);
-    expect(t).toContain(`<h3>${COPY.appDevice("0.2.0", "macOS")}</h3><p class="meta">${COPY.loggedInLine("3시간 전")} · ${COPY.lastSeenLine("3시간 전")}</p>`);
+    expect(t).toContain(`<h3>${COPY.appDevice("macOS")}</h3><p class="meta">${COPY.loggedInLine("3시간 전")} · ${COPY.lastSeenLine("3시간 전")}</p>`);
     const names = [...t.matchAll(/action="\/me\/sessions\/[^"]+"[\s\S]*?aria-label="([^"]*)"/g)].map((m) => m[1]);
     expect(names).toHaveLength(3);
     expect(new Set(names).size).toBe(3);

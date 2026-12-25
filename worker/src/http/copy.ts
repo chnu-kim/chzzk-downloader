@@ -342,7 +342,7 @@ export const COPY = {
   devicesEmpty: "로그인한 기기가 없습니다.",
   colDevice: "기기",
   // 사람이 읽는 기기 이름(spec-ia §7.3): 앱은 버전과 운영체제(v 접두 없음), 웹 세션은 브라우저 정보를 받지 않는다
-  appDevice: (version: string, os: string): string => `앱 ${version} · ${os}`,
+  appDevice: (os: string): string => `앱 · ${os}`,
   webDevice: "웹 브라우저",
   // 같은 이름 버튼이 여럿이라 보조 기술에는 행 이름을 붙여 읽힌다(화면에서는 숨김)
   // 보이는 글자(끊기)로 시작하고 기기 이름과 로그인한 시각을 붙인다(같은 기기 이름이 여럿이어도 구별된다)

@@ -59,10 +59,11 @@ export function kstDate(ms: number): string {
 
 // 앱이 보내는 client "app/{버전} {os}"의 운영체제 낱말 → 사람이 읽는 이름(crates/shell auth base.rs). 모르는 낱말은 그대로 둔다
 const OS_NAMES: Readonly<Record<string, string>> = { macos: "macOS", windows: "Windows", linux: "Linux" };
-const APP_CLIENT = /^app\/([0-9A-Za-z.+-]{1,32}) ([a-z0-9_-]{1,32})$/;
+const APP_CLIENT = /^app\/[0-9A-Za-z.+-]{1,32} ([a-z0-9_-]{1,32})$/;
 
 /**
- * 사람이 읽는 기기 이름(spec-ia §7.3): 앱은 "앱 0.16.0 · Windows"(v 접두 없음), 웹 세션은 브라우저 정보를 받지 않아 "웹 브라우저".
+ * 사람이 읽는 기기 이름(spec-ia §7.3): 앱은 "앱 · Windows", 웹 세션은 브라우저 정보를 받지 않아 "웹 브라우저".
+ * client의 버전은 로그인할 때 값이라 앱을 업데이트해도 그대로다. 지금 버전으로 읽히므로 보이지 않는다(worker.md 구현 중 변경 129).
  * 모양이 다른 client(옛 앱·손으로 만든 값)는 종류 이름 + 원문이다. 값은 화면에서 이스케이프된다
  */
 /** 세션 표시용 짧은 ID(로그인 번호): 관리 기록의 로그인 끊기 대상과 같은 앞 6자. 삭제 요청 확인 값과는 무관하다(사이트 개편 3회차). /me와 관리 화면이 함께 쓴다(4회차) */
@@ -72,8 +73,8 @@ export function deviceLabel(kind: "app" | "web", client: string | null): string 
   if (kind === "web") return COPY.webDevice;
   const m = client === null ? null : APP_CLIENT.exec(client);
   if (m === null) return client === null ? COPY.kindApp : `${COPY.kindApp} · ${client}`;
-  const [, version = "", os = ""] = m;
-  return COPY.appDevice(version.replace(/^v/, ""), OS_NAMES[os] ?? os);
+  const [, os = ""] = m;
+  return COPY.appDevice(OS_NAMES[os] ?? os);
 }
 
 export function auditLabel(a: AuditAction): string {

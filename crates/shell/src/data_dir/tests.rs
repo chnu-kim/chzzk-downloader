@@ -473,6 +473,8 @@ fn last_copy_is_never_removed() {
     for n in ["jobs.json", "settings.json", "session.json"] {
         std::fs::remove_file(e.c.new.data.join(n)).unwrap();
     }
+    // 같은 이름의 폴더는 사본이 아니다
+    std::fs::create_dir(e.c.new.data.join("jobs.json")).unwrap();
     let r = e.run();
     assert_eq!((r.chosen, r.report.removed), (Chosen::New, 4));
     assert_eq!(e.old("jobs.json").as_deref(), Some("[1,2]"));

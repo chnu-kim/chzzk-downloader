@@ -830,7 +830,7 @@ fn clean_old(
 }
 
 /// 옛 data에서 지워도 되는 파일: 옮긴 내용 그대로이거나, 지금 새 폴더의 것과 같거나, 앱의 쓰다 만 임시 파일.
-/// 새 폴더의 파일은 이전 뒤 바뀌므로(토큰 갱신) 표식의 해시로도 본다. 이때 새 폴더에 그 파일이 없으면 옛것이 마지막
+/// 새 폴더의 파일은 이전 뒤 바뀌므로(토큰 갱신) 표식의 해시로도 본다. 이때 새 폴더에 그 이름의 일반 파일이 없으면 옛것이 마지막
 /// 사본이라 남긴다. 로그인 비밀은 새 폴더에서 로그아웃해 없는 것일 수 있어 그래도 지운다. 로그인 비밀이 앞에 온다.
 fn removable(old: &Path, new: &Path, files: &[Entry]) -> Vec<String> {
     let Ok(dir) = std::fs::read_dir(old) else {
@@ -846,7 +846,7 @@ fn removable(old: &Path, new: &Path, files: &[Entry]) -> Vec<String> {
             }
             let ok = is_app_temp(&name)
                 || (is_one_of(&name, &[SESSION_FILE, CREDENTIALS_FILE])
-                    || exists(&new.join(&name)))
+                    || std::fs::symlink_metadata(new.join(&name)).is_ok_and(|m| is_plain_file(&m)))
                     && files
                         .iter()
                         .any(|f| f.name == name && file_matches(&e.path(), f))

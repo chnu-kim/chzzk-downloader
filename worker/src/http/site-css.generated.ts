@@ -1340,7 +1340,7 @@ nav[data-scale="reading"] {
   place-items: center;
   width: var(--space-40);
   height: var(--space-40);
-  color: var(--accent);
+  color: var(--accent-ink);
   background: var(--accent-soft);
   border-radius: var(--radius-overlay);
 }
@@ -1670,6 +1670,9 @@ td .cell-who {
   overscroll-behavior-x: contain;
   border: 1px solid var(--frame-edge);
   border-radius: var(--radius-group);
+}
+.shot-end .shot-scroll {
+  direction: rtl;
 }
 .shot-scroll picture {
   display: block;
@@ -2302,14 +2305,19 @@ ol.hangul {
   .page-ui table.stack > tbody > tr > th[scope="row"] {
     font-weight: var(--weight-strong);
   }
+  .page-ui table.stack > tbody > tr > td[data-label]:not([data-label=""]) {
+    position: relative;
+    padding-inline-start: calc(var(--space-96) + var(--space-12));
+  }
   .page-ui table.stack > tbody > tr > td[data-label]:not([data-label=""])::before {
     content: attr(data-label);
     content: attr(data-label) / "";
-    display: inline-block;
-    min-width: calc(var(--space-96) + var(--space-12));
+    position: absolute;
+    inset-inline-start: 0;
+    width: calc(var(--space-96) + var(--space-8));
     color: var(--fg-muted);
     font-size: var(--text-caption);
-    line-height: var(--leading-caption);
+    line-height: inherit;
   }
   .page-ui table.stack > tbody > tr > td.cell-action {
     padding-top: var(--space-8);
@@ -2555,14 +2563,19 @@ ol.hangul {
   table.stack > tbody > tr > th[scope="row"] {
     font-weight: var(--weight-strong);
   }
+  table.stack > tbody > tr > td[data-label]:not([data-label=""]) {
+    position: relative;
+    padding-inline-start: calc(var(--space-96) + var(--space-12));
+  }
   table.stack > tbody > tr > td[data-label]:not([data-label=""])::before {
     content: attr(data-label);
     content: attr(data-label) / "";
-    display: inline-block;
-    min-width: calc(var(--space-96) + var(--space-12));
+    position: absolute;
+    inset-inline-start: 0;
+    width: calc(var(--space-96) + var(--space-8));
     color: var(--fg-muted);
     font-size: var(--text-caption);
-    line-height: var(--leading-caption);
+    line-height: inherit;
   }
   table.stack > tbody > tr > td.cell-action {
     padding-top: var(--space-8);
@@ -2813,4 +2826,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "2508407ec09a4378";
+export const SITE_CSS_HASH = "615eb95a854eacdd";

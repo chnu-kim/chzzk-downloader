@@ -116,6 +116,13 @@ function serviceNotice(n: Notice | null): SafeHtml | "" {
 
 // ---- 랜딩 2. 히어로: 제목 · 한 줄 · 받기 버튼 · 메타 한 줄 · 큰 앱 화면 ----
 
+/** 최소 버전 한 줄. macOS·Linux는 받을 수 있는 CPU도 적는다 */
+function needLine(os: Os): string {
+  if (os === "macos") return COPY.landing.macNeed(MIN_OS[os]);
+  if (os === "linux") return COPY.landing.linuxNeed(MIN_OS[os]);
+  return COPY.minOsLine(MIN_OS[os]);
+}
+
 /** 주 버튼과 그 아래 메타 한 줄(최소 버전 · 무료 · 다른 운영체제). 감지 실패·릴리스 없음이면 테두리 버튼 하나 */
 function heroActions(r: Release, os: Os | null): SafeHtml {
   switch (r.kind) {
@@ -125,7 +132,7 @@ function heroActions(r: Release, os: Os | null): SafeHtml {
       return html`${notice({ tone: "warning", id: "release-unavailable", body: COPY.releaseUnavailable })}<div class="hero-actions">${linkButton("/download", COPY.seeFiles, { lg: true })}</div>`;
     case "ok": {
       if (os === null) return html`<div class="hero-actions">${linkButton("/download", COPY.seeFiles, { lg: true })}</div>`;
-      const need = os === "macos" ? COPY.landing.macNeed(MIN_OS[os]) : COPY.minOsLine(MIN_OS[os]);
+      const need = needLine(os);
       return html`<div class="hero-actions"><a class="btn btn-primary btn-xl" href="${releaseHref(r.version, primaryFile(r.version, os))}" rel="${RELEASE_REL}">${COPY.getFor(OS_NAME[os])}</a></div><p class="meta">${need} · ${COPY.landing.free} · <a href="/download">${COPY.landing.otherOs}</a></p>`;
     }
   }
@@ -165,7 +172,7 @@ export function renderLanding(config: Config, m: LandingModel): Response {
 function osCard(d: Ok, os: Os, current: boolean): SafeHtml {
   const name = OS_NAME[os];
   const badge = current ? html` <span class="badge"><span class="sr-only">(</span>${COPY.thisComputer}<span class="sr-only">)</span></span>` : "";
-  const need = os === "macos" ? COPY.landing.macNeed(MIN_OS[os]) : COPY.minOsLine(MIN_OS[os]);
+  const need = needLine(os);
   const files = d.rows
     .filter((r) => osOfId(r.id) === os)
     .map((r) => html`<a class="btn btn-lg" href="${releaseHref(d.version, r.file)}" rel="${RELEASE_REL}">${COPY.getFile(FILE_KIND[r.id])}</a>`);

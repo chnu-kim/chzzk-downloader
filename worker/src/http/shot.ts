@@ -67,6 +67,9 @@ export function shotPicture(name: FigureShotName, opts: ShotOptions): SafeHtml {
  */
 export type ShotFrame = "stage" | "soft";
 
+/** 본문이 누르라는 단추가 오른쪽에 있는 문서 그림(계정 메뉴, [초대 주소 만들기]). 좁은 화면에서 오른쪽부터 보인다 */
+const END_FIRST: ReadonlySet<FigureShotName> = new Set(["shot-account", "shot-editors"]);
+
 export function shotFigure(name: FigureShotName, o: { readonly alt: string; readonly caption: SafeHtml | string; readonly frame?: ShotFrame }): SafeHtml {
   const stage = o.frame === "stage";
   const id = `cap-${name}`;
@@ -76,7 +79,7 @@ export function shotFigure(name: FigureShotName, o: { readonly alt: string; read
   const clip = html`<div class="shot-clip">${pic}</div>`;
   const body = o.frame === undefined ? scroll : stage ? html`<div class="stage"><div class="win">${clip}</div></div>` : clip;
   const hint = o.frame === undefined ? html`<span class="shot-hint">${COPY.shotHint}</span>` : "";
-  return html`<figure class="shot${o.frame === undefined ? "" : ` shot-${o.frame}`}">${body}<figcaption id="${id}">${o.caption}${hint}</figcaption></figure>`;
+  return html`<figure class="shot${o.frame === undefined ? (END_FIRST.has(name) ? " shot-end" : "") : ` shot-${o.frame}`}">${body}<figcaption id="${id}">${o.caption}${hint}</figcaption></figure>`;
 }
 
 /**

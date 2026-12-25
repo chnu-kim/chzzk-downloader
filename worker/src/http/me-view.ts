@@ -60,8 +60,10 @@ function deviceCard(s: MySessionView, i: number, m: MemberModel): SafeHtml {
   const label = revokeName(s, m);
   const same = (x: MySessionView): boolean => revokeName(x, m) === label;
   const a11y = m.devices.filter(same).length > 1 ? COPY.revokeNth(label, m.devices.slice(0, i + 1).filter(same).length) : label;
+  // 이름이 같은 기기가 둘 이상이면 로그인한 시각을 그대로 보인다(‘1일 전’끼리는 어느 것을 끊는지 구별되지 않는다)
+  const twin = m.devices.filter((x) => deviceLabel(x.kind, x.client) === name).length > 1;
   const seen = s.kind === "app" ? ` · ${COPY.lastSeenLine(ago(s.lastSeenAt, m.now))}` : "";
-  return html`<li class="item-card"><span class="item-icon">${icon(s.kind === "app" ? "download" : "monitor")}</span><div class="item-text"><h3>${name}${mine}</h3><p class="meta">${COPY.loggedInLine(ago(s.createdAt, m.now))}${seen}</p></div>${postButton(`/me/sessions/${s.id}/revoke`, m.csrf, COPY.revoke, { a11y })}</li>`;
+  return html`<li class="item-card"><span class="item-icon">${icon(s.kind === "app" ? "download" : "monitor")}</span><div class="item-text"><h3>${name}${mine}</h3><p class="meta">${COPY.loggedInLine(twin ? kst(s.createdAt) : ago(s.createdAt, m.now))}${seen}</p></div>${postButton(`/me/sessions/${s.id}/revoke`, m.csrf, COPY.revoke, { a11y })}</li>`;
 }
 
 function devicesSection(m: MemberModel): SafeHtml {

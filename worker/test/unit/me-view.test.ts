@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Config } from "../../src/config";
 import { COPY } from "../../src/http/copy";
 import { type MeModel, type MemberModel, renderMe } from "../../src/http/me-view";
+import { kst } from "../../src/http/format";
 import { mailDraftHref } from "../../src/http/pages";
 import type { MySessionView } from "../../src/store/types";
 
@@ -123,7 +124,14 @@ describe("내 계정 화면(2026-12-25 재설계)", () => {
     const t = await render(authed({ devices: [dev("s1"), dev("s2", { kind: "app", client: "app/0.2.0 macos" }), dev("s3", { kind: "app", client: "app/0.2.0 macos", createdAt: Date.UTC(2029, 11, 30) })] }));
     expect(count(t, /<li class="item-card">/g)).toBe(3);
     expect(t.split(`<span class="badge">${COPY.thisBrowser}</span>`)).toHaveLength(2);
-    expect(t).toContain(`<h3>${COPY.appDevice("macOS")}</h3><p class="meta">${COPY.loggedInLine("3시간 전")} · ${COPY.lastSeenLine("3시간 전")}</p>`);
+    // 이름이 같은 앱 둘은 로그인한 시각으로 구별되고, 하나뿐인 기기는 상대 시각이다
+    const lines = [...t.matchAll(/<p class="meta">([^<]* 로그인)(?: · [^<]*)?<\/p>/g)].map((m) => m[1]);
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toBe(COPY.loggedInLine("3시간 전"));
+    expect(lines[2]).toBe(COPY.loggedInLine(kst(Date.UTC(2029, 11, 30))));
+    expect(lines[1]).not.toBe(lines[2]);
+    const one = await render(authed({ devices: [dev("s1"), dev("s2", { kind: "app", client: "app/0.2.0 macos" })] }));
+    expect(one).toContain(`<h3>${COPY.appDevice("macOS")}</h3><p class="meta">${COPY.loggedInLine("3시간 전")} · ${COPY.lastSeenLine("3시간 전")}</p>`);
     const names = [...t.matchAll(/action="\/me\/sessions\/[^"]+"[\s\S]*?aria-label="([^"]*)"/g)].map((m) => m[1]);
     expect(names).toHaveLength(3);
     expect(new Set(names).size).toBe(3);

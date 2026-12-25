@@ -276,6 +276,13 @@ describe("자동 허가 절·차단 표(allowlist-open.md §3.7)", () => {
     ]);
   });
 
+  it("현황 요약: 활성 로그인이 표 상한까지 차면 200+로 적는다(실제 수가 더 많을 수 있다)", async () => {
+    const one = { id: "sid", kind: "app" as const, channelId: B2, channelName: "채널", client: "app/0.2.0 macos", createdAt: 0, lastSeenAt: 0, recovered: 0 };
+    const at = async (n: number): Promise<string> => mainOf(await render({ ...EMPTY, sessions: Array.from({ length: n }, (_, i) => ({ ...one, id: `sid${i}` })) }));
+    expect(await at(200)).toContain('<a href="#sessions"><strong class="num">200+</strong>');
+    expect(await at(199)).toContain('<a href="#sessions"><strong class="num">199</strong>');
+  });
+
   it("자동 허가 절: 오늘 센 수, 날짜 안내, 숫자 입력(0~100), 끄는 법 도움말, 바꾼 관리자와 시각", async () => {
     const auto = { cap: 20, today: 3, capBy: A1, capAt: Date.UTC(2030, 0, 1, 15, 0, 0) };
     const t = await render({ ...EMPTY, autoAllow: auto });

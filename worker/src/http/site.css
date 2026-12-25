@@ -493,7 +493,7 @@ nav[data-scale="reading"] {
   place-items: center;
   width: var(--space-40);
   height: var(--space-40);
-  color: var(--accent);
+  color: var(--accent-ink);
   background: var(--accent-soft);
   border-radius: var(--radius-overlay);
 }
@@ -854,6 +854,10 @@ td .cell-who {
   overscroll-behavior-x: contain;
   border: 1px solid var(--frame-edge);
   border-radius: var(--radius-group);
+}
+/* 눌러야 할 단추가 오른쪽에 있는 그림: 좁은 화면에서 오른쪽 끝부터 보이고 왼쪽으로 민다(스크립트 없이 처음 스크롤 위치를 정한다) */
+.shot-end .shot-scroll {
+  direction: rtl;
 }
 .shot-scroll picture {
   display: block;
@@ -1556,14 +1560,20 @@ ol.hangul {
   .page-ui table.stack > tbody > tr > th[scope="row"] {
     font-weight: var(--weight-strong);
   }
+  /* 이름 칸과 값 칸. 값이 두 줄이어도 둘째 줄이 이름 칸 밑으로 들어가지 않는다 */
+  .page-ui table.stack > tbody > tr > td[data-label]:not([data-label=""]) {
+    position: relative;
+    padding-inline-start: calc(var(--space-96) + var(--space-12));
+  }
   .page-ui table.stack > tbody > tr > td[data-label]:not([data-label=""])::before {
     content: attr(data-label);
     content: attr(data-label) / "";
-    display: inline-block;
-    min-width: calc(var(--space-96) + var(--space-12));
+    position: absolute;
+    inset-inline-start: 0;
+    width: calc(var(--space-96) + var(--space-8));
     color: var(--fg-muted);
     font-size: var(--text-caption);
-    line-height: var(--leading-caption);
+    line-height: inherit;
   }
   .page-ui table.stack > tbody > tr > td.cell-action {
     padding-top: var(--space-8);
@@ -1837,14 +1847,19 @@ ol.hangul {
   table.stack > tbody > tr > th[scope="row"] {
     font-weight: var(--weight-strong);
   }
+  table.stack > tbody > tr > td[data-label]:not([data-label=""]) {
+    position: relative;
+    padding-inline-start: calc(var(--space-96) + var(--space-12));
+  }
   table.stack > tbody > tr > td[data-label]:not([data-label=""])::before {
     content: attr(data-label);
     content: attr(data-label) / "";
-    display: inline-block;
-    min-width: calc(var(--space-96) + var(--space-12));
+    position: absolute;
+    inset-inline-start: 0;
+    width: calc(var(--space-96) + var(--space-8));
     color: var(--fg-muted);
     font-size: var(--text-caption);
-    line-height: var(--leading-caption);
+    line-height: inherit;
   }
   table.stack > tbody > tr > td.cell-action {
     padding-top: var(--space-8);

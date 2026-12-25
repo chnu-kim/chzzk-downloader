@@ -251,8 +251,11 @@ describe("문서의 앱 화면 그림(spec-design §8.1, ADR-0040)", () => {
   it("/docs/range·download는 구간 카드, /docs/settings는 설정 그림, /docs/jobs는 다운로드 목록, /docs/editors는 편집자 목록, /docs/account는 계정 메뉴: 스크롤 틀 + 다크 source + 라이트 img, 비지 않은 alt, 캡션에 촬영 OS(5·6회차 docs-missing-figures)", async () => {
     for (const [slug, shot, w, h, example] of [["editors", "shot-editors", 680, 158, "채널"], ["range", "shot-range", 704, 668, "채널과 영상"], ["download", "shot-range", 704, 668, "채널과 영상"], ["settings", "shot-settings", 704, 888, "채널과 영상"], ["jobs", "shot-jobs", 704, 730, "채널과 영상"], ["account", "shot-account", 704, 148, "채널"]] as const) {
       const t = mainOf(await (await new Browser().get(`/docs/${slug}`)).text());
-      expect(count(t, /<figure class="shot">/g)).toBe(1);
-      const fig = /<figure class="shot">[\s\S]*?<\/figure>/.exec(t)?.[0] ?? "";
+      // 구간 문서는 카드 그림과 구간 편집 화면 그림 둘이다
+      expect(count(t, /<figure class="shot(?: shot-end)?">/g)).toBe(slug === "range" ? 2 : 1);
+      // 누를 단추가 오른쪽에 있는 그림은 좁은 화면에서 오른쪽부터 보인다
+      expect(t.includes('<figure class="shot shot-end">')).toBe(slug === "editors" || slug === "account");
+      const fig = /<figure class="shot(?: shot-end)?">[\s\S]*?<\/figure>/.exec(t)?.[0] ?? "";
       expect(fig).toMatch(new RegExp(`<source media="\\(prefers-color-scheme: dark\\)" srcset="/assets/${shot}-dark\\.[0-9a-f]+\\.webp" width="${w}" height="${h}">`));
       expect(fig).toMatch(new RegExp(`<img src="/assets/${shot}-light\\.[0-9a-f]+\\.webp" alt="[^"]+" width="${w}" height="${h}" loading="lazy">`));
       expect(fig).toContain(`<div class="shot-scroll" tabindex="0" role="region" aria-labelledby="cap-${shot}">`);

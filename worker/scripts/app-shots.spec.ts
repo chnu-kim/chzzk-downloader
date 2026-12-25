@@ -110,6 +110,18 @@ const HERO_WIDE: Screen = {
   }),
   ready: (p) => p.getByRole('article', { name: jobRowName(TITLES.a) }),
 };
+/** 랜딩 ‘끊겨도 이어서’: 받다가 멈춘 영상 둘(멈춘 자리의 진행 막대와 받은 크기) */
+const RESUME: Screen = {
+  ...HERO_WIDE,
+  id: '웹 이어받기',
+  slug: 'web-resume',
+  scenario: () => ({
+    jobs: [
+      job(1, { title: TITLES.a, channelName: CHANNEL, status: 'paused', progress: null, partialBytes: 2_362_232_013, partialTotalBytes: 4_294_967_296 }),
+      job(2, { title: TITLES.b, channelName: CHANNEL, status: 'paused', playbackKind: 'liveRewindHls', progress: null, partialBytes: 1_187_466_300, partialTotalBytes: HLS_TOTAL }),
+    ],
+  }),
+};
 /** 구간 카드: app 장면 card-range의 동작 그대로, 파일 이름 머리 날짜를 방송일(2026. 10. 3.)과 맞춘 영상 정보로 */
 const RANGE_BASE = bySlug('card-range');
 // 파일 이름은 기본 규칙({prefix} {channel} - {title})대로 만든 전체 제목이다(문서가 말하는 규칙과 그림이 같다).
@@ -178,7 +190,7 @@ export const SHOTS: Shot[] = [
   { name: 'shot-range', scene: RANGE, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X, y: 0, width: APP_W, height: CLIP_RANGE_H }, inside: [{ selector: '.video-card', count: 1 }] },
   // 랜딩 기능 줄(부분 잘라 보기, 2026-12-17): 구간 편집 화면의 타임라인·시각 칸과 다운로드 목록의 받는 중 카드 둘. 카드 왼쪽 여백 12 안쪽 680 폭
   { name: 'shot-range-card', scene: RANGE_EDITOR, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: 0, y: CROP_RANGE_Y, width: CROP_W, height: CROP_RANGE_H }, inside: [], texts: ['시작 시각', '끝 시각'], hide: ['[role="dialog"] .help'] },
-  { name: 'shot-jobs-active', scene: HERO_WIDE, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X, y: CROP_JOBS_Y, width: CROP_W, height: CROP_JOBS_H }, inside: [], texts: [TITLES.a, TITLES.b], hide: ['.list h3'] },
+  { name: 'shot-jobs-active', scene: RESUME, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X, y: CROP_JOBS_Y, width: CROP_W, height: CROP_JOBS_H }, inside: [], texts: [TITLES.a, TITLES.b], hide: ['.list h3', 'article button'] },
   { name: 'shot-editors', scene: EDITORS, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X + 12, y: 442, width: CROP_W, height: 158 }, inside: [], texts: ["편집자 하나", "편집자 둘"] },
   // /docs/settings: 설정 목록 위쪽
   { name: 'shot-settings', scene: SETTINGS, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X, y: 0, width: APP_W, height: CLIP_SETTINGS_H }, inside: [{ selector: 'h1', count: 1 }, { selector: 'section.surface', count: 1 }] },

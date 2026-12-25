@@ -316,7 +316,7 @@ function pageToc(m: AdminModel): SafeHtml {
     ...(v.autoAllow === undefined ? [] : [["auto", COPY.autoTitle, COPY.autoCount(v.autoAllow.today, v.autoAllow.cap)] as [SectionId, string, string]]),
     ["allowed", COPY.allowTitle, String(totalOf(v.allowlistTotal, v.allowlist.length))],
     ...(v.blocked === undefined ? [] : [["blocked", COPY.blockedTitle, String(totalOf(v.blockedTotal, v.blocked.length))] as [SectionId, string, string]]),
-    ["sessions", COPY.colActive, String(v.sessions.length)],
+    ["sessions", COPY.colActive, v.sessions.length >= ADMIN_LIST_MAX ? COPY.atLeast(ADMIN_LIST_MAX) : String(v.sessions.length)],
   ];
   return html`<nav aria-label="${COPY.tocTitle}"><ul class="stats">${items.map(([id, label, n]) => html`<li><a href="#${id}"><strong class="num">${n}</strong> <span>${label}</span></a></li>`)}</ul></nav><p class="meta">${COPY.adminTimeNote}</p>`;
 }

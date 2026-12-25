@@ -884,6 +884,22 @@ td .cell-who {
     margin-top: var(--space-4);
   }
 }
+/* 휴대폰 판이 있는 그림(shot.ts): 599 이하는 316 폭 판이라 옆으로 밀 일이 없다. 틀이 그보다 좁을 때(320 화면)만 안내를 보인다 */
+@media (max-width: 599px) {
+  .shot-phone .shot-hint {
+    display: none;
+  }
+  /* 영상의 크기 속성은 넓은 판 값이다: 휴대폰 판(316×620)의 폭과 비율로 바꾼다 */
+  .shot-phone video {
+    width: calc(var(--space-96) * 3 + var(--space-24) + var(--space-4));
+    aspect-ratio: 316 / 620;
+  }
+}
+@container (max-width: 317px) {
+  .shot-phone .shot-hint {
+    display: block;
+  }
+}
 /* 문서 그림: 본문 열(680)보다 넓은 800까지(그림이 1배보다 크게, 5회차). 절(section) 안의 그림도 같다 */
 .doc-main > section {
   max-width: none;

@@ -10,12 +10,14 @@ import { SITE_CSS, SITE_CSS_HASH } from "./site-css.generated";
 
 /** 앱 화면 그림(ADR-0040): 그림 이름마다 라이트·다크 WebP 두 벌. CSS 크기는 shot.ts SHOT_SIZE.
  * 문서·랜딩이 그림으로 쓰는 이름이다. 랜딩 기능 줄은 부분 잘라 보기 둘(shot-range-card·shot-jobs-active, 2026-12-17) */
-export type FigureShotName = "shot-jobs" | "shot-range" | "shot-settings" | "shot-login" | "shot-account" | "shot-range-card" | "shot-jobs-active" | "shot-editors";
-export type ShotName = FigureShotName;
+export type FigureShotName = "shot-jobs" | "shot-range" | "shot-settings" | "shot-login" | "shot-account" | "shot-range-card" | "shot-jobs-active" | "shot-editors" | "shot-mark";
+/** 휴대폰 판(599 이하)이 있는 그림. 앱을 좁은 창에서 다시 배치해 찍었다 */
+export type NarrowName = "shot-login" | "shot-mark" | "shot-editors";
+export type ShotName = FigureShotName | `${NarrowName}-narrow`;
 export type ShotFile = `${ShotName}-${"light" | "dark"}.webp`;
 
 /** 문서의 짧은 영상(소리 없음, ADR-0801) */
-export type ClipFile = `flow-${"light" | "dark"}.mp4`;
+export type ClipFile = `flow-${"" | "narrow-"}${"light" | "dark"}.mp4`;
 
 export type AssetName = "site.css" | "icon.svg" | "favicon.ico" | "apple-touch-icon.png" | "og.png" | ShotFile | ClipFile;
 
@@ -83,8 +85,18 @@ const TABLE: Readonly<Record<AssetName, Entry>> = {
   "shot-jobs-active-dark.webp": bin("shot-jobs-active-dark.webp"),
   "shot-editors-light.webp": bin("shot-editors-light.webp"),
   "shot-editors-dark.webp": bin("shot-editors-dark.webp"),
+  "shot-mark-light.webp": bin("shot-mark-light.webp"),
+  "shot-mark-dark.webp": bin("shot-mark-dark.webp"),
+  "shot-login-narrow-light.webp": bin("shot-login-narrow-light.webp"),
+  "shot-login-narrow-dark.webp": bin("shot-login-narrow-dark.webp"),
+  "shot-mark-narrow-light.webp": bin("shot-mark-narrow-light.webp"),
+  "shot-mark-narrow-dark.webp": bin("shot-mark-narrow-dark.webp"),
+  "shot-editors-narrow-light.webp": bin("shot-editors-narrow-light.webp"),
+  "shot-editors-narrow-dark.webp": bin("shot-editors-narrow-dark.webp"),
   "flow-light.mp4": bin("flow-light.mp4"),
   "flow-dark.mp4": bin("flow-dark.mp4"),
+  "flow-narrow-light.mp4": bin("flow-narrow-light.mp4"),
+  "flow-narrow-dark.mp4": bin("flow-narrow-dark.mp4"),
 };
 
 /** 에셋의 공개 경로 `/assets/<줄기>.<해시>.<확장자>` */

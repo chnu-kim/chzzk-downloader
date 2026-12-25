@@ -2317,7 +2317,7 @@ ol.hangul {
     width: calc(var(--space-96) + var(--space-8));
     color: var(--fg-muted);
     font-size: var(--text-caption);
-    line-height: var(--leading-caption);
+    line-height: inherit;
   }
   .page-ui table.stack > tbody > tr > td.cell-action {
     padding-top: var(--space-8);
@@ -2575,7 +2575,7 @@ ol.hangul {
     width: calc(var(--space-96) + var(--space-8));
     color: var(--fg-muted);
     font-size: var(--text-caption);
-    line-height: var(--leading-caption);
+    line-height: inherit;
   }
   table.stack > tbody > tr > td.cell-action {
     padding-top: var(--space-8);
@@ -2826,4 +2826,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "37843a5b1ff4e0f8";
+export const SITE_CSS_HASH = "615eb95a854eacdd";

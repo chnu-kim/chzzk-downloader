@@ -244,9 +244,20 @@ fn d9_reachable<R: Runtime>(app: &AppHandle<R>) -> bool {
 ///
 /// 밟기 직전 매니저 목록을 다시 읽어 남은 일이 생겼으면 실행하지 않고 자동 중지로 닫는다: `Execute`를 낸 틱의
 /// 목록과 이 블로킹 스레드 사이에 `enqueue`가 끼었을 수 있다(Codex 리뷰 high 2, app.md 구현 중 변경 951).
+///
+/// 재확인은 매니저 잠금 안에서 '실행 중' 표지를 함께 세운다(`hold_for_power`): 그 뒤 OS 요청까지 들어온 등록·재개·
+/// 예약 풀림은 `queued`로 보류되어 받기가 시작되지 않는다. 앱이 남으면(요청 실패·절전에서 깸) 표지를 놓아 보류한 작업을
+/// 시작하고, 끄기 요청이 성공하면 놓지 않는다(issue #348, app.md 구현 중 변경 967).
 pub fn execute<R: Runtime>(app: &AppHandle<R>, st: &AfterActionState, op: PowerOp) {
-    let jobs = job_views(app).unwrap_or_default();
+    let (jobs, hold) = match app.try_state::<App>() {
+        Some(shell) => {
+            let (list, hold) = shell.manager.hold_for_power();
+            (list.iter().map(JobView::from).collect::<Vec<_>>(), hold)
+        }
+        None => (Vec::new(), None),
+    };
     if let Some(ev) = st.with_machine(|m| m.confirm_execute(&jobs)) {
+        drop(hold);
         tracing::info!(op = ?op, "실행 직전 남은 일이 생겨 끝난 뒤 동작을 멈춤");
         handle_event(app, st, ev);
         return;
@@ -261,6 +272,12 @@ pub fn execute<R: Runtime>(app: &AppHandle<R>, st: &AfterActionState, op: PowerO
     if let Err(e) = &r {
         // 글은 호출 이름과 오류 코드뿐이다(`PowerActionError` 약속)
         tracing::warn!(op = ?op, error = %e, "끝난 뒤 동작 실패: 앱 유지");
+    }
+    match hold {
+        // 끄기 요청이 받아들여져 앱이 끝난다: 보류한 작업을 시작하지 않는다(queued로 저장되어 다음 실행이 다룬다)
+        Some(h) if op == PowerOp::ShutDown && r.is_ok() => h.keep(),
+        // 요청 실패·절전에서 깸: 앱이 남으니 표지를 놓고 보류한 작업을 시작한다
+        h => drop(h),
     }
     match st.with_machine(|m| m.execution_done(r.is_ok())) {
         Some(ev) => handle_event(app, st, ev),

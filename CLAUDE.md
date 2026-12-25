@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 | 경로 | 내용 |
 |---|---|
-| `Cargo.toml` | Rust workspace(`resolver = "3"`, edition 2024, MSRV 1.90). 멤버는 `crates/core`·`crates/shell`·`app/src-tauri`·`xtask`. 버전은 `[workspace.package] version` 하나이고 `tauri.conf.json`·`app/package.json`과 같아야 한다(`versions` gate) |
+| `Cargo.toml` | Rust workspace(`resolver = "3"`, edition 2024, MSRV 1.94). 멤버는 `crates/core`·`crates/shell`·`app/src-tauri`·`xtask`. 버전은 `[workspace.package] version` 하나이고 `tauri.conf.json`·`app/package.json`과 같아야 한다(`versions` gate) |
 | `crates/core/` | **`chzzk-core`**(lib `chzzk_core`). Tauri 비의존 코어: URL 해석, info/MPD/HLS 파서, `resolve`, 다운로드 엔진(`.part` 이어받기), 파일명, 설정·자격증명·레거시 가져오기 |
 | `crates/core/tests/` | wiremock·raw TCP 통합 테스트(오프라인). `live.rs`는 실서버 `#[ignore]` 스모크, `support/mp4.rs`는 MP4 상자 검사기 |
 | `crates/core/examples/dl.rs` | 실서버 수동 스모크 CLI |
@@ -30,7 +30,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | `docs/runbook/w9-first-deploy.md` | W9 런북: Worker 수동 첫 배포·첫 실제 릴리스 `v0.1.0`·GitHub 전환·무료 한도 확인을 사용자가 따라 하는 절차(worker.md 구현 중 변경 42) |
 | `ci/ratchet.json`, `ci/RATCHET_LOG.md`, `release/expected-artifacts.json` | 커버리지·테스트 수·크기·살아남은 mutant ratchet 기준(나빠지면 CI 실패, 느슨하게 하면 로그에 키와 이유), OS별 번들 기대 집합 |
 | `scripts/ci/repo-settings.json`, `.github/rulesets/` | 저장소 설정·ruleset 선언(`master`: 필수 `ci-ok`·최신화·force push·삭제 금지, `tags`: `v*`는 관리자만). nightly `ruleset-drift`가 실제 값과 비교하고 `repo-settings.mjs --apply`가 적용 계획을 찍는다. 실제 쓰기(`--apply --yes`)는 사용자가 직접 한다(소유자 gh 로그인). 상세는 `docs/repo-map.md` |
-| `rust-toolchain.toml`, `deny.toml`, `_typos.toml`, `zizmor.yml`, `.github/dependabot.yml` | 툴체인 고정(1.99.1, MSRV는 `rust-version` 1.90), cargo-deny, typos, zizmor, Dependabot 설정 |
+| `rust-toolchain.toml`, `deny.toml`, `_typos.toml`, `zizmor.yml`, `.github/dependabot.yml` | 툴체인 고정(1.99.1, MSRV는 `rust-version` 1.94), cargo-deny, typos, zizmor, Dependabot 설정 |
 | `docs/design/system/` | **디자인 시스템 「무색」**(앱·Worker 공통 시각·문구 규칙의 단일 원천). `README.md`(원칙·결정 표 D1~D72·열린 항목·ADR 규칙) · `foundations.md`(토큰·대비·forced-colors·척도·상수 표, §13 생성물 기대 모양) · `components.md` · `patterns.md` · `content.md`(copy deck 규칙·용어집·문구 전표) · `platform.md`(셸·OS 분기) · `web.md`(Worker 페이지) · `governance.md`(gate `design-*` 명세·리뷰 체크리스트·ADR 운영·적용 계획 (a)~(f)) · `adr/`. 근거 문서는 `docs/research/design-system.md`(ID `E-*`·`X-*`·`A-*`·`G-*`·`J-*`·`Q*`). 적용은 governance §10의 stacked PR (a)~(f)로 한다 |
 
 `crates/core/src` 모듈: `url`(parse_content_url) · `info`(`classify`: **inKey 분기는 이 한 곳**, `encryptionType` → `inKey` → `liveRewindPlaybackJson` 순) · `mpd` · `hls` · `http`(요청 종류별 헤더, `Secret`, `redact_url`) · `client`(`Chzzk::resolve`) · `download/`(`part`·`retry`·`progressive`·`segmented`) · `progress`(`Meter`) · `naming` · `fsutil` · `settings` · `credentials` · `legacy` · `ownership` · `error`.

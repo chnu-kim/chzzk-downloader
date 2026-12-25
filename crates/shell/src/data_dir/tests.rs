@@ -462,6 +462,43 @@ fn failed_removal_is_retried_after_session_changed() {
     e.assert_old_gone();
 }
 
+/// 정리가 미뤄진 사이 새 폴더의 파일이 사라졌으면 옛것이 마지막 사본이다. 로그인 비밀만 지운다.
+#[test]
+fn last_copy_is_never_removed() {
+    let e = Env::existing_user();
+    e.run_with(&mut |s| match s {
+        Step::BeforeRemove(_) => Err(ErrorKind::PermissionDenied.into()),
+        _ => Ok(()),
+    });
+    for n in ["jobs.json", "settings.json", "session.json"] {
+        std::fs::remove_file(e.c.new.data.join(n)).unwrap();
+    }
+    let r = e.run();
+    assert_eq!((r.chosen, r.report.removed), (Chosen::New, 4));
+    assert_eq!(e.old("jobs.json").as_deref(), Some("[1,2]"));
+    assert_eq!(e.old("settings.json").as_deref(), Some("{\"v\":2}"));
+    assert_eq!(e.old("session.json"), None);
+    assert_eq!(e.old("credentials.json"), None);
+}
+
+/// 쓰기 확인은 이미 있는 파일을 건드리지 않고, 실제로 써 보지 못했으면 성공으로 치지 않는다.
+#[test]
+fn write_probe_needs_a_real_write() {
+    let tmp = tempfile::tempdir().unwrap();
+    let name = |n: u32| {
+        tmp.path()
+            .join(format!(".write-test-{}-{n}", std::process::id()))
+    };
+    put(&name(0), "사용자 것");
+    ensure_writable(tmp.path()).unwrap();
+    assert_eq!(tree(tmp.path()).len(), 1);
+    for n in 1..8 {
+        put(&name(n), "사용자 것");
+    }
+    assert!(ensure_writable(tmp.path()).is_err());
+    assert_eq!(tree(tmp.path()).len(), 8);
+}
+
 /// 이전 뒤 옛 버전을 다시 쓴 데이터는 합치지도 지우지도 않는다.
 #[test]
 fn data_recreated_by_old_version_is_left_alone() {

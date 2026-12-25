@@ -1288,8 +1288,10 @@ describe('파일 이름 규칙 행(UI 개편 DC-76)', () => {
     show();
     expect(kinds()).toEqual(['line', 'reserve']);
     await replace(user, '{foo}');
-    // [저장]의 새 검증만 답한다(디바운스 예시는 여전히 오지 않는다)
-    vi.mocked(api.previewFileNameTemplate).mockImplementationOnce(async (tpl) => previewFor(tpl));
+    // [저장]의 새 검증만 답한다(디바운스 예시는 여전히 오지 않는다). 누르는 순간에 걸어 둔다: 미리 걸면 느린 실행기에서
+    // 디바운스 예시가 이 한 번을 먼저 가져간다
+    const answerSave = () => void vi.mocked(api.previewFileNameTemplate).mockImplementationOnce(async (tpl) => previewFor(tpl));
+    saveButton()!.addEventListener('click', answerSave, { capture: true, once: true });
     await user.click(saveButton()!);
     await screen.findByRole('alert');
     expect(kinds()).toEqual(['line', 'unsaved', 'notice']);

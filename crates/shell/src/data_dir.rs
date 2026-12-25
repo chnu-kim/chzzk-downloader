@@ -667,13 +667,19 @@ fn keep_users_files(new: &Path, items: &mut Vec<Item>, pending: &[Entry]) {
 /// 폴더를 만들고 파일을 쓸 수 있는지 본다.
 fn ensure_writable(dir: &Path) -> io::Result<()> {
     std::fs::create_dir_all(dir)?;
-    let probe = dir.join(format!(".write-test-{}", std::process::id()));
-    // 이미 있는 파일은 건드리지 않는다(`create_new`는 있으면 실패한다)
-    match File::create_new(&probe).and_then(|mut f| io::Write::write_all(&mut f, b"x")) {
-        Ok(()) => std::fs::remove_file(&probe),
-        Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(()),
-        Err(e) => Err(e),
+    // 이미 있는 파일은 건드리지 않는다(`create_new`는 있으면 실패한다). 다른 이름으로 다시 해 보고, 써 보지 못했으면 실패다
+    for n in 0..8 {
+        let probe = dir.join(format!(".write-test-{}-{n}", std::process::id()));
+        let mut f = match File::create_new(&probe) {
+            Ok(f) => f,
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        };
+        let wrote = io::Write::write_all(&mut f, b"x");
+        drop(f);
+        return wrote.and(std::fs::remove_file(&probe));
     }
+    Err(ErrorKind::AlreadyExists.into())
 }
 
 /// 이 data 폴더를 지금 쓰는 앱이나 명령줄이 있는가. 잠금 파일을 새로 만들지 않는다.
@@ -824,7 +830,8 @@ fn clean_old(
 }
 
 /// 옛 data에서 지워도 되는 파일: 옮긴 내용 그대로이거나, 지금 새 폴더의 것과 같거나, 앱의 쓰다 만 임시 파일.
-/// 새 폴더의 파일은 이전 뒤 바뀌므로(토큰 갱신) 표식의 해시로도 본다. 로그인 비밀이 앞에 온다.
+/// 새 폴더의 파일은 이전 뒤 바뀌므로(토큰 갱신) 표식의 해시로도 본다. 이때 새 폴더에 그 파일이 없으면 옛것이 마지막
+/// 사본이라 남긴다. 로그인 비밀은 새 폴더에서 로그아웃해 없는 것일 수 있어 그래도 지운다. 로그인 비밀이 앞에 온다.
 fn removable(old: &Path, new: &Path, files: &[Entry]) -> Vec<String> {
     let Ok(dir) = std::fs::read_dir(old) else {
         return Vec::new();
@@ -838,9 +845,11 @@ fn removable(old: &Path, new: &Path, files: &[Entry]) -> Vec<String> {
                 return None;
             }
             let ok = is_app_temp(&name)
-                || files
-                    .iter()
-                    .any(|f| f.name == name && file_matches(&e.path(), f))
+                || (is_one_of(&name, &[SESSION_FILE, CREDENTIALS_FILE])
+                    || exists(&new.join(&name)))
+                    && files
+                        .iter()
+                        .any(|f| f.name == name && file_matches(&e.path(), f))
                 || same_file_content(&e.path(), &new.join(&name));
             ok.then_some(name)
         })

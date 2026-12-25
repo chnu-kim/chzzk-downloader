@@ -1,5 +1,6 @@
 // loopback-port.mjs: 시험 서버의 자동 포트가 fetch bad port면 다른 포트를 받는다
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import net from 'node:net';
@@ -86,4 +87,21 @@ test('포트를 지정하면 그대로 열고(목록 검사 없음), 계속 bad 
   );
   assert.equal(n, MAX_ATTEMPTS);
   assert.equal(always.listening, false);
+});
+
+// 자동 포트로 여는 시험 서버가 listenLoopback을 거치지 않으면 같은 실패가 다시 생긴다. 맨 listen(0)·listen({ port: 0 })을
+// 막는다(Node 쪽 스크립트·시험 전부. 고정 포트·인자로 받은 포트는 대상이 아니다)
+const RAW_AUTO_PORT = /\.listen\(\s*(?:0\s*[,)]|\{[^}]*\bport\s*:\s*0\b)/;
+
+test('자동 포트 서버는 모두 listenLoopback으로 연다(scripts/·worker/scripts·worker/test의 .mjs)', () => {
+  const files = execFileSync('git', ['ls-files', '-z', '--', 'scripts/**/*.mjs', 'worker/scripts/**/*.mjs', 'worker/test/**/*.mjs'], { cwd: ROOT, encoding: 'utf8' })
+    .split('\0')
+    // 이 모듈과 아래 자기 점검 문자열을 둔 이 파일은 뺀다
+    .filter((f) => f && f !== 'scripts/ci/loopback-port.mjs' && f !== 'scripts/ci/loopback-port.test.mjs');
+  assert.ok(files.length > 50, `검사할 파일이 너무 적다(${files.length})`);
+  const hits = files.filter((f) => RAW_AUTO_PORT.test(readFileSync(join(ROOT, f), 'utf8')));
+  assert.deepEqual(hits, []);
+  // 자기 점검: 고치기 전 모양은 걸리고, 고정 포트는 걸리지 않는다
+  for (const s of ["server.listen(0, '127.0.0.1', r)", 'server.listen(0)', 's.listen({ port: 0, host })']) assert.ok(RAW_AUTO_PORT.test(s), s);
+  for (const s of ['srv.listen(PORT, host)', 'server.listen(8788)', 's.listen({ port, host, exclusive: true })', 'server.listen(port, host)']) assert.ok(!RAW_AUTO_PORT.test(s), s);
 });

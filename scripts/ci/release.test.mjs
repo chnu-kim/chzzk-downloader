@@ -464,7 +464,7 @@ test('release.mjs 진입점: tag 모드 preflight는 1(업로드 전), verify는
 
 // 루프백 http 서버 하나(상태 고정 또는 응답 없음) → { base, close }
 const probeServer = (status) =>
-  new Promise((res) => {
+  new Promise((res, rej) => {
     const seen = [];
     const s = createServer((req, r) => {
       seen.push({ method: req.method, url: req.url, auth: req.headers.authorization });
@@ -472,7 +472,7 @@ const probeServer = (status) =>
       r.writeHead(status, status === 302 ? { location: 'http://127.0.0.1:1/' } : {});
       r.end('{"secret-body":"tok-SECRET"}');
     });
-    listenLoopback(s).then((port) => res({ base: `http://127.0.0.1:${port}`, seen, close: () => new Promise((d) => s.closeAllConnections() || s.close(d)) }));
+    listenLoopback(s).then((port) => res({ base: `http://127.0.0.1:${port}`, seen, close: () => new Promise((d) => s.closeAllConnections() || s.close(d)) }), rej);
   });
 
 test('probeVerifyWorker: 200·404만 통과, 401·403·5xx·3xx·연결 거부·시간 초과는 실패(cicd.md 구현 중 변경 104 (가))', async () => {

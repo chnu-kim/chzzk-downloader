@@ -9,6 +9,7 @@ import { test } from 'node:test';
 
 import { contractPath, DEPLOY_CONTRACT, GARBAGE_BEARER as CONTRACT_GARBAGE } from '../../worker/test/deploy-contract.mjs';
 import { GATES, HOOKS, PUBKEY_FILES, RELEASE_SELFTEST_FILES, ROOT, WORKER_PLACEHOLDER } from './gates.mjs';
+import { listenLoopback } from './loopback-port.mjs';
 import { createWorkerStub } from './worker-stub.mjs';
 import {
   binaryWorkerBaseProblems,
@@ -471,7 +472,7 @@ const probeServer = (status) =>
       r.writeHead(status, status === 302 ? { location: 'http://127.0.0.1:1/' } : {});
       r.end('{"secret-body":"tok-SECRET"}');
     });
-    s.listen(0, '127.0.0.1', () => res({ base: `http://127.0.0.1:${s.address().port}`, seen, close: () => new Promise((d) => s.closeAllConnections() || s.close(d)) }));
+    listenLoopback(s).then((port) => res({ base: `http://127.0.0.1:${port}`, seen, close: () => new Promise((d) => s.closeAllConnections() || s.close(d)) }));
   });
 
 test('probeVerifyWorker: 200·404만 통과, 401·403·5xx·3xx·연결 거부·시간 초과는 실패(cicd.md 구현 중 변경 104 (가))', async () => {
@@ -511,7 +512,7 @@ test('probeVerifyWorker: 200·404만 통과, 401·403·5xx·3xx·연결 거부·
 
 test('probeVerifyWorker: 가짜 Worker(worker-stub)와 계약 — 맞는 토큰 200 통과, 틀린 토큰 401 실패', async () => {
   const { server } = createWorkerStub({ token: 'tok-right', version: '1.2.0', build: 'abc1234' });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  await listenLoopback(server);
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
     assert.deepEqual(await probeVerifyWorker({ base, token: 'tok-right' }), { code: 0, status: 200 });
@@ -691,7 +692,7 @@ test('배포 뒤 검사 계약: WORKER_CHECKS = 표의 deploy 행, 가짜 Worker
     DEPLOY_CONTRACT.filter((r) => r.deploy).map((r) => ({ id: r.id, path: contractPath(r, V), cred: r.cred })),
   );
   const { server, latest } = createWorkerStub({ token: 'tok-secret', version: V, build: 'abc1234' });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  await listenLoopback(server);
   try {
     const base = `http://127.0.0.1:${server.address().port}`;
     const headers = { ci: { authorization: 'Bearer tok-secret' }, garbage: { authorization: `Bearer ${CONTRACT_GARBAGE}` }, none: {} };

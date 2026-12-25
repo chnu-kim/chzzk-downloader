@@ -910,12 +910,14 @@ fn context() -> tauri::Context<tauri::Wry> {
     ctx
 }
 
-/// 격리 실행의 배치. 둘 다 켜졌으면 `setup`과 같이 E2E가 먼저다.
+/// 격리 실행에서 Tauri에 넣을 배치. 둘 다 켜졌으면 `setup`과 같이 E2E가 먼저다. Windows만이다: macOS·Linux의 WebView
+/// 데이터 위치는 그대로 둔다.
 fn isolated_run_layout(e2e: &Override, smoke: Option<&SmokeConfig>) -> Option<Layout> {
     match e2e {
         Some((layout, _, _)) => Some(layout.clone()),
         None => smoke.map(SmokeConfig::layout),
     }
+    .filter(|_| cfg!(windows))
 }
 
 pub fn run() {
@@ -931,8 +933,7 @@ pub fn run() {
     // 앱 폴더: 플러그인·WebView가 `setup`보다 먼저 쓰므로 build 전에 정한다. 격리 실행은 이전하지 않는다
     let mut context = context();
     let dirs = if isolated {
-        // Windows만이다. macOS·Linux의 WebView 데이터 위치는 그대로 둔다
-        let layout = isolated_run_layout(&e2e, smoke.as_ref()).filter(|_| cfg!(windows));
+        let layout = isolated_run_layout(&e2e, smoke.as_ref());
         app_dirs::prepare_gui(context.config_mut(), layout.as_ref(), None)
     } else {
         app_dirs::prepare_gui(context.config_mut(), None, app_dirs::os_bases())
@@ -1021,6 +1022,15 @@ mod tests {
         ] {
             assert!(!src.contains(word), "cli.rs에 {word}");
         }
+    }
+
+    /// `run`이 실제로 넣는 배치: Windows만 격리하고 다른 OS는 Tauri 기본 WebView 위치를 둔다
+    #[test]
+    fn isolated_layout_is_applied_on_windows_only() {
+        let smoke = crate::SmokeConfig::new(None, Some("d".into()), Path::new("t"), 1);
+        let l = super::isolated_run_layout(&None, Some(&smoke));
+        assert_eq!(l, cfg!(windows).then(|| smoke.layout()));
+        assert_eq!(super::isolated_run_layout(&None, None), None);
     }
 
     #[test]

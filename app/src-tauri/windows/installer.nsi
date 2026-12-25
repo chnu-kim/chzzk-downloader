@@ -118,11 +118,13 @@ InstallDir "${PLACEHOLDER_INSTALL_DIR}"
   !define CUI_OWN_DATADIR
 !endif
 
-; (installer-ui.nsh) 앱이 쓰는 파일 하나와 그 옆 파일(.bad-*, .v1, .XXXXXX.tmp)을 지운다. 남으면 $R8 = 1
+; (installer-ui.nsh) 앱이 쓰는 파일 하나와 앱이 그 옆에 만드는 파일(.bad-<시각>, .XXXXXX.tmp)만 지운다. 사용자가 비슷한 이름으로
+; 둔 백업은 남긴다. 남으면 $R8 = 1
 !macro CUI_DEL_DATA dir name
   ClearErrors
   Delete "${dir}\${name}"
-  Delete "${dir}\${name}.*"
+  Delete "${dir}\${name}.bad-*"
+  Delete "${dir}\${name}.??????.tmp"
   ${If} ${Errors}
     StrCpy $R8 1
   ${EndIf}
@@ -133,6 +135,7 @@ InstallDir "${PLACEHOLDER_INSTALL_DIR}"
   !insertmacro CUI_DEL_DATA "${dir}" "session.json"
   !insertmacro CUI_DEL_DATA "${dir}" "credentials.json"
   !insertmacro CUI_DEL_DATA "${dir}" "settings.json"
+  !insertmacro CUI_DEL_DATA "${dir}" "settings.json.v1"
   !insertmacro CUI_DEL_DATA "${dir}" "jobs.json"
   !insertmacro CUI_DEL_DATA "${dir}" "exit_marker.json"
   !insertmacro CUI_DEL_DATA "${dir}" "panic_note.json"

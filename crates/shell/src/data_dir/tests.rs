@@ -277,7 +277,7 @@ fn copy_failure_keeps_old_untouched() {
 #[test]
 fn real_write_failure_keeps_old() {
     let e = Env::existing_user();
-    std::fs::create_dir_all(e.c.new.data.join("memo.txt")).unwrap();
+    std::fs::create_dir_all(e.c.new.data.join(".window-state.json")).unwrap();
     let r = e.run();
     assert_eq!(
         (r.chosen, r.report.reason),
@@ -778,4 +778,79 @@ fn temp_names() {
     ] {
         assert!(!is_app_temp(n), "{n}");
     }
+}
+
+/// 새 폴더에 이미 있던 사용자 파일은 이전이 성공해도 실패해도 그대로다. 옛 폴더의 것도 남는다.
+#[test]
+fn users_file_in_new_folder_is_never_replaced() {
+    for fail in [false, true] {
+        let e = Env::existing_user();
+        e.put_new("memo.txt", "새 폴더의 메모");
+        let r = e.run_with(&mut |s| match s {
+            Step::BeforeDone if fail => Err(ErrorKind::StorageFull.into()),
+            _ => Ok(()),
+        });
+        assert_eq!(r.chosen, if fail { Chosen::Old } else { Chosen::New });
+        assert_eq!(e.new_("memo.txt").as_deref(), Some("새 폴더의 메모"));
+        assert_eq!(e.old("memo.txt").as_deref(), Some("모르는 파일"));
+        assert_eq!(e.new_("session.json").is_some(), !fail);
+    }
+}
+
+/// 중단된 이전 뒤 원본이 지워졌으면(제거기의 데이터 지우기) 로그인 사본이 되살아나지 않는다.
+#[test]
+fn interrupted_copies_do_not_outlive_deleted_originals() {
+    for keep_dir in [false, true] {
+        let e = Env::existing_user();
+        e.die_at(&Step::BeforeDone);
+        assert!(e.new_("session.json").is_some());
+        std::fs::remove_dir_all(&e.c.old.data).unwrap();
+        if keep_dir {
+            std::fs::create_dir_all(&e.c.old.data).unwrap();
+        }
+        let r = e.run();
+        assert_eq!((r.chosen, r.report.reason), (Chosen::New, Reason::Fresh));
+        for (n, _) in user_files() {
+            assert!(e.new_(n).is_none(), "{n}");
+        }
+    }
+}
+
+/// 새 WebView 폴더를 만들 수 없으면 확정하지 않고, 풀리면 옮긴다.
+#[test]
+fn unusable_webview_folder_keeps_old() {
+    let e = Env::existing_user();
+    put(&e.c.new.local_data, "자리를 막은 파일");
+    let before = tree(&e.c.old.data);
+    let r = e.run();
+    assert_eq!(
+        (r.chosen, r.report.reason),
+        (Chosen::Old, Reason::NewUnavailable)
+    );
+    assert_eq!(tree(&e.c.old.data), before);
+    std::fs::remove_file(&e.c.new.local_data).unwrap();
+    assert_eq!(e.run().report.reason, Reason::Migrated);
+}
+
+#[test]
+fn subfolders_of_old_logs_survive() {
+    let e = Env::existing_user();
+    put(&e.c.old.log.join("archive/a.txt"), "보관");
+    assert_eq!(e.run().report.logs_moved, 1);
+    assert!(e.c.old.log.join("archive/a.txt").is_file());
+    assert!(!e.c.old.local_data.join("EBWebView").exists());
+}
+
+/// 표식을 읽지 못해도 새 폴더를 쓰는 실행이 있으면 옛 폴더로 갈라지지 않는다.
+#[test]
+fn unreadable_marker_follows_the_running_app() {
+    let e = Env::existing_user();
+    e.die_at(&Step::BeforeRemove("session.json".into()));
+    block_marker(&e);
+    let lock = FileLock::try_acquire(&e.c.new.data.join("app.lock"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(e.run().chosen, Chosen::New);
+    drop(lock);
+    assert_eq!(e.run().chosen, Chosen::Old);
 }

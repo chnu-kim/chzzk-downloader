@@ -6363,6 +6363,8 @@ mod tests {
                 "$LOCALAPPDATA\\${BUNDLEID}\\logs",
             ]
         );
+        // 비슷한 이름의 사용자 백업(jobs.json.backup.zip)까지 지우는 넓은 와일드카드를 쓰지 않는다
+        assert!(!nsi.contains("${name}.*"));
         for l in nsi.lines().map(|l| l.trim().to_ascii_lowercase()) {
             assert!(!(l.starts_with("rmdir /r") && l.contains("appdata")), "{l}");
         }

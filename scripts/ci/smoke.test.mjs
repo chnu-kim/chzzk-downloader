@@ -1,6 +1,7 @@
 // node --test scripts/ci/smoke.test.mjs — 마커 판정과 번들 수집 표(docs/design/cicd.md §6)
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,6 +25,9 @@ import {
   checkCliHelp,
   checkCliStatus,
   checkMarker,
+  checkMigrated,
+  MIGRATION_SEED,
+  migrationSmokeAllowed,
   DIAG_TIMEOUT_MS,
   failureText,
   INSTALL_STEPS,
@@ -410,4 +414,23 @@ test('NSIS 기본 설치 폴더 이름은 installer.nsi의 INSTALLDIRNAME 한 �
   const ui = readFileSync(join(ROOT, 'app/src-tauri/windows/installer-ui.nsh'), 'utf8');
   assert.match(ui, /cui::Set defdir "\$LOCALAPPDATA\\\$\{INSTALLDIRNAME\}"/);
   assert.match(ui, /cui::Set dirname "\$\{INSTALLDIRNAME\}"/);
+});
+
+test('이전 시험: 쓰고 버리는 GitHub Windows 실행기에서만 돈다', () => {
+  const ci = { CI: 'true', GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted' };
+  assert.equal(migrationSmokeAllowed(ci, 'win32'), true);
+  assert.equal(migrationSmokeAllowed(ci, 'linux'), false);
+  for (const k of Object.keys(ci)) assert.equal(migrationSmokeAllowed({ ...ci, [k]: undefined }, 'win32'), false, k);
+  assert.equal(migrationSmokeAllowed({ ...ci, RUNNER_ENVIRONMENT: 'self-hosted' }, 'win32'), false);
+});
+
+test('이전 시험: 표식이 확정이고 원래 내용이 모두 있고 옛 폴더가 비어야 통과다', () => {
+  const files = Object.entries(MIGRATION_SEED).map(([name, b]) => ({ name, len: b.length, sha256: createHash('sha256').update(b).digest('hex') }));
+  const marker = (o) => JSON.stringify({ version: 1, state: 'done', files, ...o });
+  assert.equal(checkMigrated(marker({}), []).ok, true);
+  assert.match(checkMigrated(marker({}), ['session.json']).why, /옛 폴더에 남았다: session\.json/);
+  assert.match(checkMigrated(marker({ state: 'copying' }), []).why, /copying/);
+  assert.match(checkMigrated(marker({ files: files.slice(1) }), []).why, /jobs\.json/);
+  assert.equal(checkMigrated(null, []).ok, false);
+  assert.equal(checkMigrated('{', []).ok, false);
 });

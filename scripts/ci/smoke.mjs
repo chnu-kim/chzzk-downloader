@@ -16,7 +16,7 @@
 //   windows: NSIS(setup.exe /S → 설치 폴더의 exe → uninstall.exe /S → 폴더 사라짐), 그다음 MSI(msiexec /i → exe → /x)
 // 종료 코드: 모두 통과 0, 실패 1, 사용법·환경 오류 2.
 
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   cpSync,
@@ -27,7 +27,9 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
+  rmdirSync,
   statSync,
+  writeFileSync,
 } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { homedir, tmpdir } from 'node:os';
@@ -606,6 +608,93 @@ function smokeNsis(setup) {
   if (!r.ok) throw new Error(r.why);
   if (!con.ok) throw new Error(con.why);
   log('NSIS: 설치·실행·제거 통과');
+  if (migrationSmokeAllowed()) smokeNsisMigration(setup);
+}
+
+// ---- 옛 데이터 폴더 이전과 앱 데이터 지우기(app.md 구현 중 변경 967) ----
+// 설치본을 격리 없이 한 번 띄워 실제 %APPDATA%에서 옮기고 지운다. 그래서 쓰고 버리는 GitHub 실행기에서만 돈다
+export function migrationSmokeAllowed(env = process.env, platform = process.platform) {
+  return platform === 'win32' && env.CI === 'true' && env.GITHUB_ACTIONS === 'true' && env.RUNNER_ENVIRONMENT === 'github-hosted';
+}
+
+export const MIGRATION_SEED = {
+  'jobs.json': '{"v":1,"nextId":77,"jobs":[]}',
+  'session.json': '{"smoke":"session"}',
+  'memo.txt': 'user file',
+};
+
+// 완료 표식 원문과 옛 폴더에 남은 파일 이름 → { ok, why }
+export function checkMigrated(markerText, oldNames, seed = MIGRATION_SEED) {
+  if (markerText === null) return { ok: false, why: '완료 표식(data-dir.json)이 없다' };
+  let m;
+  try {
+    m = JSON.parse(markerText);
+  } catch {
+    return { ok: false, why: '완료 표식이 JSON이 아니다' };
+  }
+  if (m.state !== 'done') return { ok: false, why: `표식 상태가 ${JSON.stringify(m.state)}다` };
+  for (const [name, body] of Object.entries(seed)) {
+    const want = createHash('sha256').update(body).digest('hex');
+    if (!m.files?.some((f) => f.name === name && f.sha256 === want)) return { ok: false, why: `표식에 ${name}이 원래 내용으로 없다` };
+  }
+  if (oldNames.length) return { ok: false, why: `옛 폴더에 남았다: ${oldNames.join(', ')}` };
+  return { ok: true, why: null };
+}
+
+function waitFor(ms, f) {
+  const until = Date.now() + ms;
+  for (;;) {
+    const r = f();
+    if (r.ok || Date.now() > until) return r;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+  }
+}
+
+function smokeNsisMigration(setup) {
+  const [fresh, old] = userDataDirs();
+  const local = process.env.LOCALAPPDATA;
+  const dir = join(local, installDirName());
+  const oldLocal = join(local, APP_IDENTIFIER);
+  for (const d of [fresh, old, dir, oldLocal]) if (existsSync(d)) throw new Error(`이전 시험 전에 ${d}가 이미 있다`);
+  mkdirSync(join(oldLocal, 'EBWebView'), { recursive: true });
+  mkdirSync(join(oldLocal, 'logs'), { recursive: true });
+  writeFileSync(join(oldLocal, 'logs', 'smoke-old.log'), 'old log');
+  mkdirSync(old, { recursive: true });
+  for (const [n, body] of Object.entries(MIGRATION_SEED)) writeFileSync(join(old, n), body);
+
+  sh(resolve(setup), ['/S']);
+  const child = spawn(join(dir, exeIn(dir)), [], { stdio: 'ignore' });
+  const names = (d) => (existsSync(d) ? readdirSync(d) : []);
+  try {
+    const r = waitFor(60_000, () => {
+      const p = join(fresh, 'data-dir.json');
+      return checkMigrated(existsSync(p) ? readFileSync(p, 'utf8') : null, names(old));
+    });
+    if (!r.ok) throw new Error(`NSIS 이전: ${r.why}`);
+    // 앱이 새 폴더로 열렸는가: WebView 데이터가 새 자리에 생긴다
+    const w = waitFor(60_000, () => ({ ok: existsSync(join(dir, 'User Data', 'EBWebView')) }));
+    if (!w.ok) throw new Error('NSIS 이전: 새 WebView 폴더가 생기지 않았다(앱이 열리지 않았다)');
+  } finally {
+    spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+  }
+  const jobs = JSON.parse(readFileSync(join(fresh, 'jobs.json'), 'utf8'));
+  if (jobs.nextId !== 77) throw new Error(`NSIS 이전: 앱이 옮긴 작업 목록을 쓰지 않는다(nextId ${jobs.nextId})`);
+  if (readFileSync(join(fresh, 'memo.txt'), 'utf8') !== MIGRATION_SEED['memo.txt']) throw new Error('NSIS 이전: memo.txt 내용이 다르다');
+  if (!existsSync(join(dir, 'logs', 'smoke-old.log'))) throw new Error('NSIS 이전: 옛 로그가 옮겨지지 않았다');
+  if (existsSync(oldLocal)) throw new Error(`NSIS 이전: ${oldLocal}이 남았다`);
+
+  // 제거 + 앱 데이터 지우기: 앱 것은 모두 사라지고 사용자가 둔 파일만 남는다
+  writeFileSync(join(fresh, 'jobs.json.backup.zip'), 'user backup');
+  sh(join(dir, 'uninstall.exe'), ['/S', '/CUIDATA=1']);
+  const want = ['jobs.json.backup.zip', 'memo.txt'];
+  const u = waitFor(WAIT_GONE_MS, () => {
+    const left = names(fresh).sort();
+    return { ok: !existsSync(dir) && left.join() === want.join(), why: `설치 폴더 [${names(dir).join(', ')}], 데이터 폴더 [${left.join(', ')}]` };
+  });
+  if (!u.ok) throw new Error(`NSIS 데이터 지우기: ${u.why}`);
+  for (const n of want) rmSync(join(fresh, n));
+  rmdirSync(fresh);
+  log('NSIS: 옛 데이터 이전과 앱 데이터 지우기 통과');
 }
 
 // msiexec /l*v 로그(UTF-16LE를 푼 글) → 마지막 `Property(S): INSTALLDIR = <경로>`(끝의 \ 제거). 없으면 null

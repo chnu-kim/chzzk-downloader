@@ -334,6 +334,13 @@ fn decide(c: &Candidates, wait: Duration, r: &mut Report, hook: Hook<'_>) -> Cho
         }
     };
 
+    // 새 WebView 폴더를 쓸 수 없으면 창이 열리지 않는다. 확정하기 전에 본다(깨진 표식은 이미 확정이었을 수 있어 뺀다).
+    if !unreadable && !broken {
+        if let Err(e) = ensure_writable(&c.new.local_data) {
+            return keep_old(r, Reason::NewUnavailable, "new_local", &e);
+        }
+    }
+
     // 확실히 없을 때만 새 사용자다. 접근 거부·끊긴 리디렉션 같은 오류로 표식을 남기면 다시는 옮기지 못한다.
     match std::fs::symlink_metadata(old) {
         Err(e) if e.kind() == ErrorKind::NotFound => {
@@ -345,7 +352,7 @@ fn decide(c: &Candidates, wait: Duration, r: &mut Report, hook: Hook<'_>) -> Cho
                 adopt_new(c, None, r, hook);
                 return Chosen::New;
             }
-            return finish_fresh(c, None, r, hook);
+            return finish_fresh(c, &pending, None, r, hook);
         }
         Err(e) => return keep_old(r, Reason::OldUnreadable, "stat_old", &e),
         Ok(_) => {}
@@ -361,7 +368,7 @@ fn decide(c: &Candidates, wait: Duration, r: &mut Report, hook: Hook<'_>) -> Cho
     if let Err(e) = hook(Step::OldLocked) {
         return keep_old(r, Reason::OldUnreadable, "old_lock", &e);
     }
-    let items = match scan_old(old) {
+    let mut items = match scan_old(old) {
         Ok(i) => i,
         Err(e) => return keep_old(r, Reason::OldUnreadable, "read_old", &e),
     };
@@ -373,7 +380,8 @@ fn decide(c: &Candidates, wait: Duration, r: &mut Report, hook: Hook<'_>) -> Cho
     if unreadable {
         r.reason = Reason::MarkerUnreadable;
         r.cleanup_deferred = true;
-        return if foreign || items.is_empty() {
+        // 새 폴더를 지금 쓰는 실행이 있으면 확정된 것이다. 옛 폴더로 갈라지지 않는다.
+        return if foreign || items.is_empty() || in_use(new) {
             Chosen::New
         } else {
             Chosen::Old
@@ -383,8 +391,9 @@ fn decide(c: &Candidates, wait: Duration, r: &mut Report, hook: Hook<'_>) -> Cho
         adopt_new(c, Some(locks), r, hook);
         return Chosen::New;
     }
+    keep_users_files(new, &mut items, &pending);
     if items.is_empty() {
-        return finish_fresh(c, Some(locks), r, hook);
+        return finish_fresh(c, &pending, Some(locks), r, hook);
     }
     let mut placed = Vec::new();
     match copy_all(new, &items, &pending, &mut placed, hook) {
@@ -412,8 +421,25 @@ fn keep_old(r: &mut Report, reason: Reason, op: &'static str, e: &io::Error) -> 
     Chosen::Old
 }
 
-/// 옮길 것이 없다: 표식만 쓴다.
-fn finish_fresh(c: &Candidates, locks: Option<OldLocks>, r: &mut Report, hook: Hook<'_>) -> Chosen {
+/// 옮길 것이 없다: 중단된 이전의 사본을 치우고 표식을 쓴다. 원본이 그 사이 지워졌으면(제거기의 데이터 지우기) 사본의
+/// 로그인이 되살아나면 안 된다. 치우지 못하면 확정하지 않는다.
+fn finish_fresh(
+    c: &Candidates,
+    pending: &[Entry],
+    locks: Option<OldLocks>,
+    r: &mut Report,
+    hook: Hook<'_>,
+) -> Chosen {
+    remove_app_temps(&c.new.data);
+    if !discard_copies(&c.new.data, &[], pending, &[]) {
+        r.cleanup_deferred = true;
+        return keep_old(
+            r,
+            Reason::CopyFailed,
+            "remove_stale",
+            &ErrorKind::PermissionDenied.into(),
+        );
+    }
     if let Err(e) = write_marker(&c.new.data, State::Done, &[]) {
         return keep_old(r, Reason::NewUnavailable, "marker", &e);
     }
@@ -622,6 +648,37 @@ fn has_foreign_data(new: &Path, items: &[Item], pending: &[Entry]) -> io::Result
     Ok(false)
 }
 
+/// 새 폴더에 같은 이름으로 이미 있는 사용자 파일(앱 것도, 중단된 이전의 사본도 아닌 것)은 덮지 않는다. 옮길 목록에서
+/// 빼서 옛 폴더의 것은 그 자리에 남긴다.
+fn keep_users_files(new: &Path, items: &mut Vec<Item>, pending: &[Entry]) {
+    items.retain(|i| {
+        let name = &i.entry.name;
+        let to = new.join(name);
+        is_one_of(name, &ESSENTIAL_FILES)
+            || is_one_of(name, &OTHER_APP_FILES)
+            || !exists(&to)
+            || pending
+                .iter()
+                .any(|p| p.name.eq_ignore_ascii_case(name) && file_matches(&to, p))
+    });
+}
+
+/// 폴더를 만들고 파일을 쓸 수 있는지 본다.
+fn ensure_writable(dir: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let probe = dir.join(format!(".write-test-{}", std::process::id()));
+    std::fs::write(&probe, b"x")?;
+    std::fs::remove_file(&probe)
+}
+
+/// 이 data 폴더를 지금 쓰는 앱이나 명령줄이 있는가. 잠금 파일을 새로 만들지 않는다.
+fn in_use(data: &Path) -> bool {
+    OLD_LOCK_FILES.iter().any(|n| {
+        let p = data.join(n);
+        exists(&p) && !matches!(FileLock::try_acquire(&p), Ok(Some(_)))
+    })
+}
+
 /// 모두 복사하고 완료 표식까지 쓴다. `pending`은 중단된 이전이 복사하려던 목록이고, `placed`에는 새 폴더에 놓은 파일
 /// 이름을 남긴다(실패하면 [`discard_copies`]가 지운다).
 fn copy_all(
@@ -790,31 +847,26 @@ fn essential_rank(name: &str) -> usize {
         .unwrap_or(ESSENTIAL_FILES.len())
 }
 
-/// 옛 Local: 로그를 옮기고 `EBWebView`·`logs`만 지운다. 옮기지 못한 로그가 있으면 `logs`는 두고 다음 실행에서 다시 한다.
+/// 옛 Local: 로그를 옮기고 `EBWebView`를 지운다. `logs`는 비었을 때만 지운다(하위 폴더나 옮기지 못한 로그가 있으면 둔다).
 fn clean_local(c: &Candidates, r: &mut Report) {
     let root = &c.old.local_data;
     if !exists(root) || same_place(root, &c.new.local_data) || same_place(&c.old.log, &c.new.log) {
         return;
     }
-    let mut dirs = vec![root.join(WEBVIEW_DIR)];
     let (moved, failed) = move_logs(&c.old.log, &c.new.log);
     r.logs_moved += moved;
-    match failed {
-        None => dirs.push(c.old.log.clone()),
-        Some(e) => {
-            r.fail("move_logs", &e);
-            r.cleanup_deferred = true;
-        }
+    if let Some(e) = failed {
+        r.fail("move_logs", &e);
+        r.cleanup_deferred = true;
     }
-    for dir in dirs {
-        // `remove_dir_all`은 링크를 따라가지 않는다.
-        match std::fs::remove_dir_all(&dir) {
-            Ok(()) => {}
-            Err(e) if e.kind() == ErrorKind::NotFound => {}
-            Err(e) => {
-                r.fail("remove_local", &e);
-                r.cleanup_deferred = true;
-            }
+    remove_empty_dir(&c.old.log);
+    // `remove_dir_all`은 링크를 따라가지 않는다.
+    match std::fs::remove_dir_all(root.join(WEBVIEW_DIR)) {
+        Ok(()) => {}
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
+        Err(e) => {
+            r.fail("remove_local", &e);
+            r.cleanup_deferred = true;
         }
     }
     remove_empty_dir(root);

@@ -677,7 +677,7 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
           : [];
       const title = (ctx.delegatedCount ?? 0) > 0 ? '내 채널이나 맡은 채널의 영상만 다운로드할 수 있어요' : '내 채널의 영상만 다운로드할 수 있어요';
       // 카드(R)만 편집자 안내와 [다시 불러오기]가 있다. 작업 행(D)은 job.otherChannel.body가 맡는다
-      // L2: 편집자 안내를 하는 카드만 도움말 '다른 채널의 영상 받기'로 잇는다(맡은 채널의 생방송은 위에서 끝났다)
+      // L2: 편집자 안내를 하는 카드만 도움말 '다른 채널의 영상 다운로드'로 잇는다(맡은 채널의 생방송은 위에서 끝났다)
       if (ctx.place === 'resolve') {
         return copy(title, '이 영상은 다른 채널의 영상이에요. 이 채널의 편집자라면 채널 주인에게 초대 주소를 받아 열어 주세요.', ['recheck', dismiss], null, rows, 'editors');
       }

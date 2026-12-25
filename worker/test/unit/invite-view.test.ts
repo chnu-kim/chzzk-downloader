@@ -147,7 +147,7 @@ describe("renderDelegationDone", () => {
   const render = (entry: EntryContext, o: Partial<Parameters<typeof renderDelegationDone>[1]> = {}) =>
     renderDelegationDone(CONFIG, { ownerName: "합성주인", ownerChannelId: B2, me: "합성 편집자", csrf: CSRF, entry, nav: NAV, ...o });
 
-  it("제목·요약·본문·다음 할 일 ol 셋(설치 파일 받기부터)·다른 계정 길과 [편집자 그만두기]는 링크 뒤 덧붙임 칸·내 기기·편집자 문서, 채움 버튼 없음", async () => {
+  it("제목·요약·본문·다음 할 일 ol 셋(설치 파일 다운로드부터)·다른 계정 길과 [편집자 그만두기]는 링크 뒤 덧붙임 칸·내 기기·편집자 문서, 채움 버튼 없음", async () => {
     const t = await render(MAC).text();
     noActive(t);
     expect(h1Of(t)).toBe(COPY.inviteDone.title("합성주인"));

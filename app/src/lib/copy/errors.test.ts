@@ -1092,7 +1092,7 @@ describe('도움말 L2 링크', () => {
 
   it('링크 글자는 "도움말 보기: {주제}"다', () => {
     expect(helpLinkLabel('editors')).toBe(t('help.link.label', { topic: t('help.editors.title') }));
-    expect(helpLinkLabel('editors')).toBe('도움말 보기: 다른 채널의 영상 받기');
+    expect(helpLinkLabel('editors')).toBe('도움말 보기: 다른 채널의 영상 다운로드');
   });
 
   it('helpId: editors는 편집자 안내가 있는 카드(R)의 notOwnContent에만, report는 관리자에게 보내라는 갈래에만 붙는다', () => {

@@ -1725,7 +1725,7 @@ describe('막힌 카드의 [다시 불러오기](R)', () => {
     expect(copy.helpId).toBe('editors');
     const notice = cardBody().getByText(copy.title).closest('.notice') as HTMLElement;
     const link = within(notice).getByRole('link', { name: helpLinkLabel('editors') });
-    expect(link).toHaveTextContent('도움말 보기: 다른 채널의 영상 받기');
+    expect(link).toHaveTextContent('도움말 보기: 다른 채널의 영상 다운로드');
     // 버튼이 아니라 링크 요소(DC-15: 웹 페이지)이고, 동작 줄·라이브 영역 밖의 자기 줄이다
     expect(link).toHaveClass('text-link');
     expect(link.closest('.notice-help')).not.toBeNull();

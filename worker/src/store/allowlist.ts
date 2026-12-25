@@ -302,7 +302,7 @@ export function adminView(db: Db, now: number): AdminView {
     now - DENIED_KEEP_MS,
   );
   const sessions = db.all<SessionRow>(
-    "SELECT id, kind, channel_id, channel_name, client, created_at, last_seen_at, recovered FROM session WHERE status = 'active' AND expires_at > ? ORDER BY created_at DESC, id LIMIT 200",
+    `SELECT id, kind, channel_id, channel_name, client, created_at, last_seen_at, recovered FROM session WHERE status = 'active' AND expires_at > ? ORDER BY created_at DESC, id LIMIT ${ADMIN_LIST_MAX}`,
     now,
   );
   const log = db.all<AuditRow>("SELECT at, actor, action, target, erase FROM audit WHERE at > ? ORDER BY id DESC LIMIT 50", now - AUDIT_KEEP_MS);

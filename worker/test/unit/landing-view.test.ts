@@ -194,12 +194,13 @@ describe("랜딩 구성(2026-12-25: 한 줄 소개 + 받기 버튼 + 앱 화면 
     for (const no of ["<details", "faq", 'href="/help', 'id="install"', 'id="start"']) expect(mainOf(t)).not.toContain(no);
   });
 
-  it("운영체제별 주 파일과 최소 버전(macOS만 Apple Silicon)", async () => {
+  it("운영체제별 주 파일과 최소 버전(macOS는 Apple Silicon, Linux는 x86-64)", async () => {
     for (const [ua, file, min] of [["mac", FILES.dmg, MIN_OS.macos], ["windows", FILES.setup, MIN_OS.windows], ["linux", FILES.appimage, MIN_OS.linux]] as const) {
       const t = mainOf(await render(land(ua)));
       expect(t).toContain(`href="/releases/${V}/${file}" rel="nofollow"`);
       expect(t).toContain(min);
       expect(t.includes("Apple Silicon")).toBe(ua === "mac");
+      expect(t.includes(`${min} 이상, x86-64`)).toBe(ua === "linux");
     }
   });
 

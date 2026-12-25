@@ -691,6 +691,36 @@ const GOLDEN: Row[] = [
     detail: '경로: D:\\영상',
   },
   {
+    // 쿠키 사용 스위치를 켤 때의 io는 자격 증명 파일 읽기 실패다(#341)
+    name: 'io 쿠키 사용 스위치: 읽기 실패 제목',
+    error: PATHED('io'),
+    ctx: { place: 'other', cookieSwitch: true },
+    title: '네이버 로그인 정보를 읽지 못했어요',
+    body: '폴더에 쓸 권한이 있는지 확인해 주세요.',
+    actions: ['retry'],
+    detail: `경로: D:\\영상\n${RAW}`,
+  },
+  {
+    // 예전 설정 가져오기의 경로 없는 settings = 옛 settings.json 형식 오류(#341): 행동 없음, 원문은 L1
+    name: 'settings 예전 설정 가져오기 형식 오류',
+    error: err('settings'),
+    ctx: { place: 'other', legacyImport: true },
+    title: '예전 설정 파일을 읽지 못했어요',
+    body: '',
+    actions: [],
+    detail: RAW,
+  },
+  {
+    // 예전 설정 가져오기라도 설정 파일 쓰기 실패(경로 있음)는 그대로 '설정을 저장하지 못했어요'
+    name: 'settings 예전 설정 가져오기 쓰기 실패',
+    error: PATHED('settings'),
+    ctx: { place: 'other', legacyImport: true },
+    title: '설정을 저장하지 못했어요',
+    body: '설정 폴더에 쓸 수 없어요. 디스크 공간과 권한을 확인해 주세요.',
+    actions: ['openConfigFolder'],
+    detail: '경로: D:\\영상',
+  },
+  {
     name: 'duplicateOutput',
     error: err('duplicateOutput', { type: 'duplicateOutput', jobId: 7 }),
     ctx: R,

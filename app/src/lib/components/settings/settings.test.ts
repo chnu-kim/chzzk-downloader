@@ -672,7 +672,9 @@ describe('설정: 네이버 로그인 정보', () => {
     const alerts = await screen.findAllByRole('alert');
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).not.toHaveTextContent('네이버 로그인 정보를 저장하지 못했어요');
-    expect(alerts[0]).toHaveTextContent(errorCopy(appError('io'), { place: 'other' }).title);
+    // 읽기 실패라 '저장' 문구가 아니라 읽기 문구다(#341)
+    expect(alerts[0]).not.toHaveTextContent('파일을 저장하지 못했어요');
+    expect(alerts[0]).toHaveTextContent('네이버 로그인 정보를 읽지 못했어요');
     // 스위치 행 바로 아래 칸(입력칸·[저장]보다 앞)
     const row = document.querySelector('[data-save-row="useNaverCookies"]')!;
     expect(row.parentElement!.contains(alerts[0])).toBe(true);
@@ -1087,7 +1089,21 @@ describe('예전 설정 가져오기 알림(홈, DC-71)', () => {
     render(LegacyNotice);
     await user.click(within(notice()!).getByRole('button', { name: t('dialog.legacy.import') }));
     await waitFor(() => expect(toasts.items).toHaveLength(1));
+    // 제목은 원인대로 '예전 설정 파일을 읽지 못했어요'다('설정을 저장하지 못했어요'가 아니다, #341)
+    expect(toasts.items.map((x) => x.message)).toEqual(['예전 설정 파일을 읽지 못했어요']);
     expect(settings.saveError).toBeNull();
+  });
+
+  it('#341 설정에서 고른 폴더의 옛 settings.json이 형식 오류면 Notice 제목이 읽기 실패이고 [설정 폴더 열기]가 없다', async () => {
+    vi.mocked(api.pickFolder).mockResolvedValue('/old');
+    vi.mocked(api.importLegacy).mockRejectedValue(appError('settings', { message: '옛 settings.json 형식이 올바르지 않습니다' }));
+    const user = userEvent.setup();
+    render(SettingsView);
+    await user.click(screen.getByRole('button', { name: t('settings.legacy.pick') }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('예전 설정 파일을 읽지 못했어요');
+    expect(alert).not.toHaveTextContent('설정을 저장하지 못했어요');
+    expect(within(alert).queryByRole('button', { name: t('common.openConfigFolder') })).toBeNull();
   });
 
   it('설정에서 고른 폴더에 예전 설정이 없으면 홈 알림은 그대로 남는다(답이 아니다)', async () => {

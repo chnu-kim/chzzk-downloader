@@ -1565,6 +1565,9 @@ async fn midstream_playlist_404_waits_and_continues() {
 }
 
 /// 시작하자마자 연결이 끊겨 있어도(master 읽기) 기다렸다가 녹화한다.
+///
+/// 단절은 시간 창이 아니라 "프록시가 받는 첫 연결 3개"다. 250ms 창으로 걸면 부하에서 녹화가 창이 닫힌 뒤에야
+/// 프록시에 닿아 단절을 겪지 않고 끝났다(`단절이 없었다`, cicd.md 구현 중 변경 134).
 #[tokio::test]
 async fn outage_at_start_is_waited_out() {
     let s = Stream::start_with(
@@ -1576,15 +1579,16 @@ async fn outage_at_start_is_waited_out() {
         |_| Detail::Open(1),
     )
     .await;
-    s.proxy
-        .as_ref()
-        .unwrap()
-        .down_for(Duration::from_millis(250));
+    s.proxy.as_ref().unwrap().refuse_next(3);
     let dir = tempfile::tempdir().unwrap();
     let out = out_path(&dir);
     let r = record(&s, &out, None).await.unwrap();
     assert!(matches!(r, DownloadOutcome::Completed { .. }), "{r:?}");
-    assert!(s.proxy.as_ref().unwrap().refused() > 0, "단절이 없었다");
+    assert_eq!(
+        s.proxy.as_ref().unwrap().refused(),
+        3,
+        "단절을 다 겪지 않았다"
+    );
     assert_eq!(recorded_msns(&out), (0..=6).collect::<Vec<_>>());
 }
 

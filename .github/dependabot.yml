@@ -50,11 +50,6 @@ updates:
     ignore:
       - dependency-name: "@types/node"
         update-types: [version-update:semver-major]
-      # Playwright 1.65.x(Chromium 159)는 emulateMedia forcedColors 'active'에서 matchMedia만 참이고 고대비 색을 칠하지 않아
-      # design-shots·design-worker의 forced 장면이 일반 테마로 찍힌다(2026-12-16 PR #285에서 로컬 재현). 고쳐진 버전에서 이 줄을 지운다.
-      # worker 항목에도 같은 줄이 있다(tools.json playwright는 app·worker가 한 값).
-      - dependency-name: "@playwright/test"
-        versions: [">=1.65.0 <1.66.0"]
     groups:
       npm:
         update-types: [minor, patch]
@@ -79,9 +74,6 @@ updates:
     ignore:
       - dependency-name: vitest
         update-types: [version-update:semver-major]
-      # app 항목의 같은 줄 참고(Playwright 1.65.x forced-colors)
-      - dependency-name: "@playwright/test"
-        versions: [">=1.65.0 <1.66.0"]
       - dependency-name: "@types/node"
         update-types: [version-update:semver-major]
     groups:

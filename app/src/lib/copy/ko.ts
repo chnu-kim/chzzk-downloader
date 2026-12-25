@@ -628,6 +628,10 @@ export const ko = {
   'notify.completed': '다운로드를 마쳤어요',
   'notify.failed': '다운로드를 마치지 못했어요',
   'notify.stalled': '다운로드가 멈췄어요',
+  // 생방송 녹화 갈래(#342, DC-26 ②). 묶음이 모두 녹화일 때만 쓰고, 녹화와 VOD가 섞이면 위 다운로드 제목이다
+  'notify.live.completed': '녹화를 마쳤어요',
+  'notify.live.failed': '녹화를 마치지 못했어요',
+  'notify.live.stalled': '녹화가 멈췄어요',
   'notify.many': '{title} 외 {n}개',
   'power.reason': '치지직 영상 {n}개 다운로드 중',
 

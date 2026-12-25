@@ -1094,9 +1094,17 @@ describe('예약 받기', () => {
     expect(prefix).not.toHaveBeenCalled();
   });
 
-  it('AC-F7-13 OS 알림 종류는 늘지 않는다: notify.* 문구는 그대로 넷이다(셸 notify.rs 상수와 짝)', async () => {
+  it('AC-F7-13 OS 알림 종류는 늘지 않는다: notify.* 문구는 그대로다(셸 notify.rs 상수와 짝, 녹화 갈래 셋은 #342)', async () => {
     const { ko } = await import('../copy/ko');
-    expect(Object.keys(ko).filter((k) => k.startsWith('notify.'))).toEqual(['notify.completed', 'notify.failed', 'notify.stalled', 'notify.many']);
+    expect(Object.keys(ko).filter((k) => k.startsWith('notify.'))).toEqual([
+      'notify.completed',
+      'notify.failed',
+      'notify.stalled',
+      'notify.live.completed',
+      'notify.live.failed',
+      'notify.live.stalled',
+      'notify.many',
+    ]);
   });
 
   it('[지금 다운로드]는 start_scheduled_now를 한 번 부른다', async () => {

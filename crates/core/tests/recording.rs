@@ -1566,8 +1566,10 @@ async fn midstream_playlist_404_waits_and_continues() {
 
 /// 시작하자마자 연결이 끊겨 있어도(master 읽기) 기다렸다가 녹화한다.
 ///
-/// 단절은 시간 창이 아니라 "프록시가 받는 첫 연결 3개"다. 250ms 창으로 걸면 부하에서 녹화가 창이 닫힌 뒤에야
-/// 프록시에 닿아 단절을 겪지 않고 끝났다(`단절이 없었다`, cicd.md 구현 중 변경 134).
+/// 단절은 시간 창이 아니라 "프록시가 받는 첫 연결 몇 개"다. 250ms 창으로 걸면 부하에서 녹화가 창이 닫힌 뒤에야
+/// 프록시에 닿아 단절을 겪지 않고 끝났다(`단절이 없었다`, cicd.md 구현 중 변경 134). 끊는 수는 빠른 재시도
+/// (`max_attempts`)를 다 쓰고도 남게 잡는다. 빠른 재시도 안에서 끝나면 인내 대기(`wait_for_network`)를 거치지 않아
+/// "기다렸다가"를 검증하지 못한다.
 #[tokio::test]
 async fn outage_at_start_is_waited_out() {
     let s = Stream::start_with(
@@ -1579,14 +1581,16 @@ async fn outage_at_start_is_waited_out() {
         |_| Detail::Open(1),
     )
     .await;
-    s.proxy.as_ref().unwrap().refuse_next(3);
+    // 빠른 재시도를 다 쓰게 하고(인내 대기로 넘어감) 다음 시도에서도 두 번 더 끊는다
+    let refuse = s.cfg().retry.max_attempts as usize + 2;
+    s.proxy.as_ref().unwrap().refuse_next(refuse);
     let dir = tempfile::tempdir().unwrap();
     let out = out_path(&dir);
     let r = record(&s, &out, None).await.unwrap();
     assert!(matches!(r, DownloadOutcome::Completed { .. }), "{r:?}");
     assert_eq!(
         s.proxy.as_ref().unwrap().refused(),
-        3,
+        refuse,
         "단절을 다 겪지 않았다"
     );
     assert_eq!(recorded_msns(&out), (0..=6).collect::<Vec<_>>());

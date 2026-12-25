@@ -3,14 +3,7 @@
     "allow": [
       "Bash(cargo:*)",
       "Bash(rustup:*)",
-      "Bash(go build:*)",
-      "Bash(go test:*)",
-      "Bash(go vet:*)",
-      "Bash(go run:*)",
       "Bash(pnpm:*)",
-      "Bash(bun:*)",
-      "Bash(npx wrangler:*)",
-      "Bash(pnpm dlx wrangler:*)",
       "Bash(gh pr:*)",
       "Bash(gh run:*)",
       "Bash(gh api:*)",
@@ -26,11 +19,10 @@
       "Bash(git switch:*)",
       "Bash(git worktree:*)",
       "Bash(git rev-parse:*)",
-      "Bash(git remote:*)",
       "Bash(git show:*)",
-      "Bash(git stash:*)",
       "Bash(ls:*)",
-      "Bash(curl:*)"
+      "Bash(git remote -v*)",
+      "Bash(git remote get-url *)"
     ],
     "deny": [
       "Bash(git push --force:*)",
@@ -39,7 +31,27 @@
       "Bash(rm -rf:*)",
       "Bash(git clean:*)",
       "Bash(git config:*)",
-      "Bash(sudo:*)"
+      "Bash(sudo:*)",
+      "Bash(git push private *)",
+      "Bash(git -C * push --force*)",
+      "Bash(git -C * push -f *)",
+      "Bash(git -C * reset --hard*)",
+      "Bash(git -C * clean *)",
+      "Bash(git -C * config *)",
+      "Read(./worker/.dev.vars)",
+      "Read(./settings.json)",
+      "Read(./dependent/**)",
+      "Bash(git push * --force*)",
+      "Bash(git push * -f*)",
+      "Bash(git push * +*)",
+      "Bash(git push * private*)",
+      "Bash(git -C * push * private*)",
+      "Bash(*.dev.vars)",
+      "Bash(*.dev.vars *)",
+      "Bash(pnpm dev:real*)",
+      "Bash(pnpm exec wrangler *)",
+      "Bash(pnpm dlx wrangler *)",
+      "Bash(npx wrangler *)"
     ]
   }
 }

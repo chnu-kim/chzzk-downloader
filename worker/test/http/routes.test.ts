@@ -41,7 +41,7 @@ describe("matchPattern: /** 패턴(나머지 전부, 디코드하지 않는다)"
 });
 
 describe("경로 표", () => {
-  it("57쌍이 정확히 이 순서다", () => {
+  it("58쌍이 정확히 이 순서다", () => {
     expect(ROUTES.map((r) => `${r.method} ${r.pattern}`)).toEqual([
       "GET /health",
       "POST /auth/start",
@@ -80,6 +80,7 @@ describe("경로 표", () => {
       "GET /admin/:channelId/disallow",
       "GET /help",
       "GET /privacy",
+      "GET /privacy/:version",
       "GET /licenses",
       "GET /terms",
       "GET /docs",
@@ -122,7 +123,7 @@ describe("경로 표", () => {
     expect(auth("GET", "/assets/:file")).toBe("none");
     expect(auth("GET", "/notice")).toBe("none");
     expect(auth("GET", "/favicon.ico")).toBe("none");
-    for (const p of ["/help", "/privacy", "/licenses"]) expect(auth("GET", p)).toBe("none");
+    for (const p of ["/help", "/privacy", "/privacy/:version", "/licenses"]) expect(auth("GET", p)).toBe("none");
     expect(auth("POST", "/auth/web/logout")).toBe("web");
     expect(auth("POST", "/me/sessions/:id/revoke")).toBe("web");
     for (const r of ROUTES.filter((x) => x.pattern.startsWith("/admin"))) expect([r.method, r.pattern, r.auth]).toEqual([r.method, r.pattern, "admin"]);
@@ -163,7 +164,7 @@ describe("경로 표", () => {
 });
 
 describe("HEAD(RFC 9110 §9.3.2, ADR-0044 갱신)", () => {
-  it.each([["/"], ["/download"], ["/docs"], ["/docs/faq"], ["/help"], ["/privacy"], ["/terms"], ["/licenses"], ["/me"], ["/sitemap.xml"], ["/robots.txt"], ["/llms.txt"]])("HEAD %s = GET의 상태·헤더, 빈 본문", async (path) => {
+  it.each([["/"], ["/download"], ["/docs"], ["/docs/faq"], ["/help"], ["/privacy"], ["/privacy/2026-12-17"], ["/terms"], ["/licenses"], ["/me"], ["/sitemap.xml"], ["/robots.txt"], ["/llms.txt"]])("HEAD %s = GET의 상태·헤더, 빈 본문", async (path) => {
     const get = await exports.default.fetch(ORIGIN + path, { redirect: "manual" });
     await get.arrayBuffer();
     const head = await exports.default.fetch(ORIGIN + path, { method: "HEAD", redirect: "manual" });
@@ -261,6 +262,7 @@ describe("404·405", () => {
     ["/help/", "/help"],
     ["/terms/", "/terms"],
     ["/privacy/", "/privacy"],
+    ["/privacy/2026-12-17/", "/privacy/2026-12-17"],
     ["/licenses/", "/licenses"],
     ["/docs/faq/", "/docs/faq"],
     ["/docs//", "/docs"],

@@ -1044,8 +1044,14 @@ test('checkGeneratedDocs·checkGeneratedLegal: 내보내기 순서·문서 메�
   // 내보내기 순서가 바뀌면 실패
   const swapped = docs([group], [page]).replace('export const DOCS_NAV: readonly DocsGroup[] = [', 'export const DOCS: readonly MdPage[] = [');
   assert.ok(checkGeneratedDocs(swapped).length > 0, '순서');
-  const legal = ['// 생성물', 'import type { MdPage } from "./markup";', 'export const LEGAL: readonly MdPage[] = [', `  ${JSON.stringify({ ...page, slug: 'terms', effective: '2026-12-16' })},`, '];', ''].join('\n');
+  const legalWith = (prior) => ['// 생성물', 'import type { MdPage } from "./markup";', 'export const LEGAL: readonly MdPage[] = [', `  ${JSON.stringify({ ...page, slug: 'terms', effective: '2026-12-16' })},`, '];', 'export const LEGAL_PRIOR: readonly MdPage[] = [', ...prior.map((p) => `  ${JSON.stringify(p)},`), '];', ''].join('\n');
+  const legal = legalWith([]);
   assert.deepEqual(checkGeneratedLegal(legal), []);
+  // 이전 판(이슈 #338): 없어도 되고, 같은 정책의 판은 시행일로 가르며(slug가 지금 판과 같아도 된다) 같은 판이 두 번이면 실패
+  const prior = (effective) => ({ ...page, slug: 'terms', effective });
+  assert.deepEqual(checkGeneratedLegal(legalWith([prior('2026-12-01'), prior('2026-11-01')])), []);
+  assert.ok(checkGeneratedLegal(legalWith([prior('2026-12-01'), prior('2026-12-01')])).length > 0, '같은 판 둘');
+  assert.ok(checkGeneratedLegal(legal.replace(/export const LEGAL_PRIOR[^\n]*\n\];\n/, '')).length > 0, 'LEGAL_PRIOR 빠짐');
   // 동의 판(ADR-0802)은 이용약관에만, 모양이 맞을 때만
   const consent = (slug, terms) => legal.replace(/^  \{.*\}(?=,$)/m, () => '  ' + JSON.stringify({ ...page, slug, effective: '2027-02-01', terms }));
   const okTerms = { previous: '2026-12-24', consent: ['2027-02-01'], change: '요지' };

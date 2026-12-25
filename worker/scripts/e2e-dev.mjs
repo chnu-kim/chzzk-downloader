@@ -215,6 +215,7 @@ async function authorizeToCallback(res) {
 async function openCallback(cb, jar) {
   const callback = await req("GET", cb, { jar });
   if (callback.headers.get("location") !== "/auth/terms") return callback;
+  console.log("동의 화면을 거친다");
   must(jar.has("cdl_f") && !jar.has("cdl_s"), "동의 전에 흐름 쿠키가 없거나 세션 쿠키가 있다");
   const page = await browserGet(jar, "/auth/terms");
   isStatus(page, 200, "이용약관 동의 화면");
@@ -1242,6 +1243,13 @@ async function abortRun(abort, processExit, message) {
 
 async function main() {
   DEADLINE = Date.now() + TOTAL_BUDGET_MS;
+  // 시험 전용(머지하지 않는다): 동의 화면이 켜진 길을 보려고 이 실행에서만 시행일을 앞당긴다
+  const legal = join(WORKER, "src/http/legal.generated.ts");
+  const src = readFileSync(legal, "utf8");
+  const early = src.replaceAll("2027-02-01", "2026-12-25");
+  if (early === src) throw new Error("시행일을 찾지 못했다");
+  writeFileSync(legal, early);
+  console.log("시험 전용: 시행일 2026-12-25");
   // 앞 실행의 wrangler.log가 새 result.json 옆에 남지 않게 비운다
   rmSync(OUT, { recursive: true, force: true });
   mkdirSync(OUT, { recursive: true });

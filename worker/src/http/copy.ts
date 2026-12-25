@@ -165,6 +165,8 @@ export const COPY = {
   siteNav: "사이트",
   // 머리글 nav 항목(ADR-0041): 설치 파일(downloadsTitle, 페이지 제목·바닥글과 같은 이름)·문서·도움말(helpTitle)·내 기기(devicesTitle). 같은 값의 키는 하나만 둔다(DC11)
   docsTitle: "문서",
+  // /llms.txt(ADR-0803)의 절 제목 둘. 나머지 제목·설명은 페이지의 제목과 og 요지를 그대로 쓴다
+  llmsSections: { app: "앱과 설치 파일", policy: "약관과 라이선스" },
   // 바닥글(ADR-0041): nav 이름, 묶음 제목 셋, 링크(설치 파일 downloadsTitle·문서 docsTitle·도움말·처리방침·라이선스는 위 키를 같이 쓴다)
   footerNav: "바닥글",
   termsTitle: "이용약관",

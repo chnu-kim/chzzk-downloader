@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { STATIC_PAGE_CACHE } from "../../src/http/reading";
 import { DOCS } from "../../src/http/docs.generated";
 import { LEGAL } from "../../src/http/legal.generated";
-import { ROBOTS_DISALLOW, indexedPaths, lastModOf } from "../../src/http/sitemap";
+import { ROBOTS_DISALLOW, indexedPaths, lastModOf, llmsSections } from "../../src/http/sitemap";
+import { COPY } from "../../src/http/copy";
 import { ORIGIN } from "./harness";
 
 const get = (path: string, init: RequestInit = {}) => exports.default.fetch(ORIGIN + path, { redirect: "manual", ...init });
@@ -67,6 +68,31 @@ describe("sitemap.xml·robots.txt", () => {
   it("쿼리 변형도 canonical은 쿼리 없는 주소다", async () => {
     const t = await (await get("/?openExternalBrowser=1")).text();
     expect(t).toContain(`<link rel="canonical" href="${ORIGIN}/">`);
+  });
+});
+
+describe("llms.txt(ADR-0803)", () => {
+  it("색인 페이지를 빠짐없이 한 번씩, 절대 주소로 싣는다(sitemap과 같은 집합)", async () => {
+    const res = await get("/llms.txt");
+    expect([res.status, res.headers.get("Content-Type"), res.headers.get("X-Robots-Tag")]).toEqual([200, "text/plain; charset=utf-8", null]);
+    const text = await res.text();
+    const links = [...text.matchAll(/^- \[[^\]]+\]\(([^)]+)\): .+$/gm)].map((m) => m[1] ?? "");
+    expect(links.length).toBe(new Set(links).size);
+    expect([...links].sort()).toEqual(indexedPaths().map((p) => ORIGIN + p).sort());
+  });
+
+  it("형식(llmstxt.org v2.1): H1 하나로 시작하고 인용 요지 한 줄, 절은 H2, 목록 줄 말고는 빈 줄·제목뿐이다", async () => {
+    const lines = (await (await get("/llms.txt")).text()).split("\n");
+    expect(lines[0]).toBe(`# ${COPY.siteTitle}`);
+    expect(lines[2]).toBe(`> ${COPY.ogDescription}`);
+    expect(lines.filter((l) => l.startsWith("# "))).toHaveLength(1);
+    for (const l of lines.slice(3)) expect([l, l === "" || l.startsWith("## ") || /^- \[[^\]]+\]\(https?:\/\/[^)\s]+\): \S/.test(l)]).toEqual([l, true]);
+  });
+
+  it("이름·설명에 마크다운 링크를 깨는 글자와 줄바꿈이 없다", () => {
+    for (const s of llmsSections()) {
+      for (const l of s.links) expect([l.path, /[\[\]\n]/.test(l.title), /\n/.test(l.summary)]).toEqual([l.path, false, false]);
+    }
   });
 });
 

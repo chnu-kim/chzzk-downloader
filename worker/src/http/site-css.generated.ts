@@ -1761,6 +1761,20 @@ td .cell-who {
     margin-top: var(--space-4);
   }
 }
+@media (max-width: 599px) {
+  .shot-phone .shot-hint {
+    display: none;
+  }
+  .shot-phone video {
+    width: calc(var(--space-96) * 3 + var(--space-24) + var(--space-4));
+    aspect-ratio: 316 / 620;
+  }
+}
+@container (max-width: 317px) {
+  .shot-phone .shot-hint {
+    display: block;
+  }
+}
 .doc-main > section {
   max-width: none;
 }
@@ -2889,4 +2903,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "d951943894112650";
+export const SITE_CSS_HASH = "d932a76f6960d4e1";

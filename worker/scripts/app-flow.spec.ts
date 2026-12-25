@@ -13,7 +13,14 @@ import { jobRowName } from '../../app/src/test/jobRow';
 
 /** 초당 장 수. 화면 변화가 단계적이라 10이면 충분하다 */
 const FPS = 10;
-const CLIP = { x: 8, y: 0, width: 704, height: 668 };
+/**
+ * 넓은 판과 휴대폰 판. 휴대폰 판은 앱을 320 폭으로 다시 배치해 찍고(app-shots.spec.ts NARROW_VW와 같은 까닭), 창이 카드보다 낮아
+ * 화질을 고른 뒤 [다운로드]까지 화면을 내린다. 배율 2 파일이다
+ */
+const SIZES = {
+  flow: { vp: { width: 720, height: 900 }, clip: { x: 8, y: 0, width: 704, height: 668 }, start: { x: 430, y: 330 } },
+  'flow-narrow': { vp: { width: 320, height: 620 }, clip: { x: 2, y: 0, width: 316, height: 620 }, start: { x: 200, y: 330 } },
+} as const;
 const FOLDER = 'D:\\동영상';
 // 가짜 백엔드의 완료 시각(2026-01-02 12:00)에 맞춘다: 끝 화면이 ‘방금’이 된다
 const T0 = new Date('2026-01-02T11:59:50+09:00');
@@ -28,13 +35,13 @@ const R = resolved({
   suggestedFileName: `[260101] 예시 채널 - ${TITLE}`,
 });
 
-for (const scheme of ['light', 'dark'] as const) {
-  test(`flow-${scheme}`, async ({ app }) => {
+for (const [name, size] of Object.entries(SIZES)) for (const scheme of ['light', 'dark'] as const) {
+  test(`${name}-${scheme}`, async ({ app }) => {
     test.setTimeout(120_000);
     const { page } = app;
     await page.clock.install({ time: T0 });
     await page.route('**/favicon.ico', (r) => r.fulfill({ status: 204, body: '' }));
-    await page.setViewportSize({ width: 720, height: 900 });
+    await page.setViewportSize(size.vp);
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
     await page.clock.pauseAt(new Date(T0.getTime() + 1000));
     await app.open({ resolve: { [R.url]: R }, settings: { downloadFolder: FOLDER, effectiveDownloadFolder: FOLDER } });
@@ -58,18 +65,18 @@ for (const scheme of ['light', 'dark'] as const) {
       document.body.append(svg);
     });
 
-    const dir = fileURLToPath(new URL(`../../target/app-shots/flow-${scheme}/`, import.meta.url));
+    const dir = fileURLToPath(new URL(`../../target/app-shots/${name}-${scheme}/`, import.meta.url));
     mkdirSync(dir, { recursive: true });
     let n = 0;
     const frame = async () => {
       await page.clock.runFor(1000 / FPS);
-      const png = await page.screenshot({ type: 'png', clip: CLIP, animations: 'disabled', caret: 'hide' });
+      const png = await page.screenshot({ type: 'png', clip: size.clip, animations: 'disabled', caret: 'hide' });
       writeFileSync(`${dir}${String(n++).padStart(4, '0')}.png`, png);
     };
     const hold = async (secs: number) => {
       for (let i = 0; i < Math.round(secs * FPS); i++) await frame();
     };
-    let at = { x: 430, y: 330 };
+    let at: { x: number; y: number } = size.start;
     const put = (p: { x: number; y: number }) =>
       page.evaluate((q) => {
         const e = document.getElementById('flow-pointer');
@@ -93,6 +100,17 @@ for (const scheme of ['light', 'dark'] as const) {
       return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
     };
 
+    /** 요소가 창 아래로 벗어나 있으면 휠로 내린다(넓은 판은 모두 창 안이라 움직이지 않는다) */
+    const reveal = async (l: ReturnType<typeof page.locator>) => {
+      for (let i = 0; i < 40; i++) {
+        const b = await l.boundingBox();
+        if (b && b.y + b.height <= size.vp.height - 24) return;
+        await page.mouse.wheel(0, 40);
+        await frame();
+      }
+      throw new Error('화면을 내려도 요소가 보이지 않는다');
+    };
+
     await put(at);
     await hold(0.8);
     const url = page.getByLabel(t('url.label'));
@@ -112,14 +130,17 @@ for (const scheme of ['light', 'dark'] as const) {
     await hold(1.4);
     await expect(go).not.toHaveAttribute('aria-disabled', 'true');
 
+    await reveal(card.locator('label.choice').filter({ hasText: /720p/ }));
     await moveTo(await center(card.locator('label.choice').filter({ hasText: /720p/ }).getByText('720p')));
     await page.mouse.click(at.x, at.y);
     await expect(card.getByRole('radio', { name: /720p/ })).toBeChecked();
     await hold(1);
+    await reveal(go);
     await moveTo(await center(go));
     await page.mouse.click(at.x, at.y);
     const row = page.getByRole('article', { name: jobRowName(TITLE) });
     await expect(row).toBeVisible();
+    await reveal(row);
     await hold(0.6);
     const total = SIZE;
     const steps = 3.5 * FPS;
@@ -130,10 +151,10 @@ for (const scheme of ['light', 'dark'] as const) {
     await app.ctl((c, a) => c.complete(1, a), total);
     await hold(1.8);
 
-    const out = fileURLToPath(new URL(`../assets/flow-${scheme}.mp4`, import.meta.url));
-    // 2.5배로 찍은 장을 2배(1408×1336)로 줄인다. 소리 없음(-an), 앞부분만 받아도 재생되게 faststart
-    const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-framerate', String(FPS), '-i', `${dir}%04d.png`, '-frames:v', String(n), '-an', '-vf', 'scale=1408:1336:flags=lanczos,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryslow', '-crf', '24', '-movflags', '+faststart', '-map_metadata', '-1', out], { encoding: 'utf8' });
+    const out = fileURLToPath(new URL(`../assets/${name}-${scheme}.mp4`, import.meta.url));
+    // 2.5배로 찍은 장을 2배로 줄인다. 소리 없음(-an), 앞부분만 받아도 재생되게 faststart
+    const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-framerate', String(FPS), '-i', `${dir}%04d.png`, '-frames:v', String(n), '-an', '-vf', `scale=${String(size.clip.width * 2)}:${String(size.clip.height * 2)}:flags=lanczos,format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryslow', '-crf', '24', '-movflags', '+faststart', '-map_metadata', '-1', out], { encoding: 'utf8' });
     expect(r.status, r.stderr).toBe(0);
-    console.log(`flow-${scheme}: ${String(n)}장`);
+    console.log(`${name}-${scheme}: ${String(n)}장`);
   });
 }

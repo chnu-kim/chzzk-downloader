@@ -14,7 +14,7 @@ const fileOf = (name: AssetName) => assetPath(name).slice("/assets/".length);
 const hex16 = async (b: Uint8Array) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", b))].map((x) => x.toString(16).padStart(2, "0")).join("").slice(0, 16);
 const SHOT_NAMES = Object.keys(SHOT_SIZE) as ShotName[];
 const SHOT_FILES = SHOT_NAMES.flatMap((n) => [`${n}-light.webp`, `${n}-dark.webp`] as const);
-const NAMES: readonly AssetName[] = ["site.css", "icon.svg", "favicon.ico", "apple-touch-icon.png", "og.png", ...SHOT_FILES, "flow-light.mp4", "flow-dark.mp4"];
+const NAMES: readonly AssetName[] = ["site.css", "icon.svg", "favicon.ico", "apple-touch-icon.png", "og.png", ...SHOT_FILES, "flow-light.mp4", "flow-dark.mp4", "flow-narrow-light.mp4", "flow-narrow-dark.mp4"];
 type BinaryName = Exclude<AssetName, "site.css">;
 
 describe("SITE_CSS", () => {
@@ -182,11 +182,11 @@ describe("바이너리 에셋 모양", () => {
     expect(webpSize(await bytesOf(name))).toEqual([w * 2.5, h * 2.5]);
   });
 
-  it("앱 화면 그림: 16파일 이하, 합계 1000 KiB 이하(ADR-0040 갱신, 2026-12-25: 편집자 목록을 더해 그림 여덟), 그림마다 라이트·다크가 다른 바이트", async () => {
-    expect(SHOT_FILES.length).toBeLessThanOrEqual(16);
+  it("앱 화면 그림: 24파일 이하, 합계 1300 KiB 이하(ADR-0040 갱신, 0.22.2: 찍기 버튼 그림과 휴대폰 판 셋을 더해 그림 열둘), 그림마다 라이트·다크가 다른 바이트", async () => {
+    expect(SHOT_FILES.length).toBeLessThanOrEqual(24);
     let total = 0;
     for (const name of SHOT_FILES) total += (await bytesOf(name)).length;
-    expect(total).toBeLessThanOrEqual(1000 * 1024);
+    expect(total).toBeLessThanOrEqual(1300 * 1024);
     for (const n of SHOT_NAMES) expect(ASSETS[`${n}-light.webp`].hash).not.toBe(ASSETS[`${n}-dark.webp`].hash);
   });
 

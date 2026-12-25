@@ -203,6 +203,9 @@ async fn existing_job_output_survives_template_change() {
         "{:?}",
         jobs[0].status
     );
+    // jobs.json은 쓰기 스레드가 따로 쓰고, drop(app)은 그 쓰기를 기다리지 않는다(받는 작업이 매니저를 붙잡고 있다).
+    // 기다리지 않으면 바쁜 Windows에서 파일이 생기기 전에 다시 열어 작업 0개를 읽는다(#367)
+    app.manager.flush();
     drop(app);
 
     // 다시 열어도 같다(jobs.json의 output)

@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseMarkdown } from './markdown.mjs';
-import { normalizeKeys, patternShortcutKeys, shortcutTableErrors, SHORTCUTS_ID, withPackageVersion, APP_ICON, APP_NOTICE, PATHS, appLicenseText, iconParityErrors, ROOT, CLIP_BUDGET, SHOT_BUDGET, SHOT_MAX_FILES, SHOT_SCALE, SHOTS, TARGETS, WORKER_ICONS, assetSizeErrors, check, figureSizes, icoLayers, idsErrors, main, pngSize, readSite, webpSize, write } from './worker-gen.mjs';
+import { isNarrow, normalizeKeys, patternShortcutKeys, shortcutTableErrors, SHORTCUTS_ID, withPackageVersion, APP_ICON, APP_NOTICE, PATHS, appLicenseText, iconParityErrors, ROOT, CLIP_BUDGET, SHOT_BUDGET, SHOT_MAX_FILES, SHOT_SCALE, SHOTS, TARGETS, WORKER_ICONS, assetSizeErrors, check, figureSizes, icoLayers, idsErrors, main, pngSize, readSite, webpSize, write } from './worker-gen.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'worker-gen.mjs');
 const tmp = mkdtempSync(join(tmpdir(), 'worker-gen-'));
@@ -60,7 +60,7 @@ const SHOT_SEED = Object.fromEntries(
   Object.entries(SHOTS).flatMap(([n, [w, h]]) => ['light', 'dark'].map((sch) => [`${n}-${sch}.webp`, webp(w * SHOT_SCALE, h * SHOT_SCALE)])),
 );
 // 영상 둘(머리 8바이트만 본다)
-for (const c of ['light', 'dark']) SHOT_SEED[`flow-${c}.mp4`] = Buffer.from('\0\0\0\x18ftypisom', 'latin1');
+for (const c of ['light', 'dark', 'narrow-light', 'narrow-dark']) SHOT_SEED[`flow-${c}.mp4`] = Buffer.from('\0\0\0\x18ftypisom', 'latin1');
 function ico(sizes) {
   const layers = sizes.map((s) => png(s, s));
   const head = Buffer.alloc(6 + layers.length * 16);
@@ -378,18 +378,19 @@ test('그림 에셋: WebP이고 픽셀 = CSS × 2.5, 합계 1000 KiB 이하(ADR-
   // 합계 예산: 파일이 고르게 크면 넘는다(하나가 커도 합계로 잡는다)
   const n = Object.keys(SHOTS).length * 2;
   const big = webp(1760, 1825, 'VP8X', SHOT_BUDGET);
-  assert.deepEqual(assetSizeErrors(bytes({ 'shot-jobs-light.webp': big })), [`그림 합계 ${big.length + (n - 1) * 30}바이트 > 예산 ${SHOT_BUDGET}바이트(1000 KiB, ADR-0040)`]);
+  assert.deepEqual(assetSizeErrors(bytes({ 'shot-jobs-light.webp': big })), [`그림 합계 ${big.length + (n - 1) * 30}바이트 > 예산 ${SHOT_BUDGET}바이트(1300 KiB, ADR-0040)`]);
   const justUnder = webp(1760, 1825, 'VP8X', SHOT_BUDGET - n * 30);
   assert.deepEqual(assetSizeErrors(bytes({ 'shot-jobs-light.webp': justUnder })), [], '합계가 예산과 같으면 통과');
   // 영상: MP4가 아니거나 합계가 크면 잡는다
   assert.match(assetSizeErrors(bytes({ 'flow-dark.mp4': Buffer.alloc(12) }))[0], /flow-dark\.mp4: MP4가 아니다/);
   assert.match(assetSizeErrors(bytes({ 'flow-dark.mp4': Buffer.concat([SHOT_SEED['flow-dark.mp4'], Buffer.alloc(CLIP_BUDGET)]) }))[0], /영상 합계/);
-  assert.ok(n <= SHOT_MAX_FILES && SHOT_MAX_FILES === 16, 'ADR-0801: 그림 파일 16개 이하');
+  assert.ok(n <= SHOT_MAX_FILES && SHOT_MAX_FILES === 24, 'ADR-0801(0.22.2): 그림 파일 24개 이하');
   // 휴대폰 판(창 왼쪽을 잘라 낸 판)은 없다: 휴대폰도 같은 그림을 원래 크기로 가로 스크롤해 본다(6회차 phone-figure-crop-*)
-  assert.ok(Object.keys(SHOTS).every((k) => !k.endsWith('-narrow')), '휴대폰 판 없음');
+  // 휴대폰 판은 넓은 판의 짝이고, 문서 원천이 직접 부를 수 없다
+  for (const k of Object.keys(SHOTS).filter(isNarrow)) assert.ok(k.replace(/-narrow$/, '') in SHOTS, k);
   // 문서 그림은 앱 최소 창(720)에서 찍은 704 폭 이하다(1024 문서 본문 열 712 안에서 1배, 6회차 desktop-figure-text-too-small).
   // 랜딩 기능 줄은 카드 안쪽 680 잘라 보기다(2026-12-17). 히어로 넓은 판(960)은 없앴다
-  const want = { 'shot-range-card': 680, 'shot-jobs-active': 680, 'shot-editors': 680 };
+  const want = { 'shot-range-card': 680, 'shot-jobs-active': 680, 'shot-editors': 680, 'shot-login-narrow': 316, 'shot-mark-narrow': 316, 'shot-editors-narrow': 300 };
   for (const [k, [w]] of Object.entries(SHOTS)) assert.equal(w, want[k] ?? 704, k);
   assert.equal('shot-jobs-wide' in SHOTS, false);
 });
@@ -399,6 +400,7 @@ test('figureSizes: 앱 화면 그림은 라이트 판 이름 하나를 CSS 크�
   const got = figureSizes(d);
   assert.deepEqual(got.get('shot-range-light.webp'), { w: 704, h: 668 });
   assert.equal(got.has('shot-range-dark.webp'), false, '다크 판은 그림 이름이 아니다');
+  assert.equal(got.has('shot-login-narrow-light.webp') || got.has('flow-narrow-light.mp4'), false, '휴대폰 판은 그림 이름이 아니다');
   assert.equal(got.has('shot-settings-light.webp'), false, '다크 판이 없으면 그림으로 못 쓴다');
   assert.equal(got.has('og.png'), false, '공유 그림은 본문 그림이 아니다');
   // 문서 원천에서 바로 쓸 수 있다

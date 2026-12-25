@@ -76,6 +76,14 @@ const CROP_RANGE_Y = 692;
 const CROP_RANGE_H = 208;
 const CROP_JOBS_Y = 198;
 const CROP_JOBS_H = 268;
+/**
+ * 휴대폰 판(이름 끝 -narrow, 2026-12-25): 앱을 좁은 창에서 다시 배치해 찍은 그림이다. 앱은 큰 글자 설정(Windows 텍스트 225%)에서 CSS 폭 320까지
+ * 이 배치로 그리므로(app/e2e/gallery.spec.ts) 잘라 낸 것도 줄인 것도 아니다. 316은 360 휴대폰의 본문 폭(318) 안에 든다.
+ * 편집자 목록만 340 창의 카드 폭(300)이다: 390 휴대폰의 랜딩 카드(왼쪽 안쪽 여백 24)에서 좌우 여백이 같다
+ */
+const NARROW_VW = 320;
+const NARROW_X = 2;
+const NARROW_W = 316;
 /** 그림 속 앱 글자의 최소 크기(CSS px). 웹이 그림을 원래 크기 이상으로만 그리므로 화면에서도 이 크기 아래로 내려가지 않는다 */
 const MIN_TEXT_PX = 12;
 /** 기기 배율(파일 픽셀 = CSS 크기 × 2.5, app-shots.config.mjs·worker-gen SHOT_SCALE과 같다) */
@@ -151,6 +159,12 @@ const RANGE_EDITOR: Screen = {
   },
   ready: (p) => p.locator('.range-length'),
 };
+/** 구간만 받기 문서의 ‘시작 찍기·끝 찍기’: 영상을 보며 두 곳을 찍은 구간 편집 화면(찍기 버튼은 영상이 열려 있을 때만 눌린다) */
+const MARK: Screen = {
+  ...bySlug('editor-coupled'),
+  slug: 'web-mark',
+  scenario: (env, now) => ({ ...bySlug('editor-coupled').scenario(env, now), resolve: { [RANGE_R.url]: RANGE_R } }),
+};
 const SETTINGS: Screen = bySlug('settings-windows');
 /** 처음 쓰기 문서의 로그인 화면(로그인하지 않은 앱의 첫 화면) */
 const LOGIN: Screen = { ...bySlug('login-idle'), slug: 'web-login' };
@@ -192,10 +206,15 @@ export const SHOTS: Shot[] = [
   { name: 'shot-range-card', scene: RANGE_EDITOR, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: 0, y: CROP_RANGE_Y, width: CROP_W, height: CROP_RANGE_H }, inside: [], texts: ['시작 시각', '끝 시각'], hide: ['[role="dialog"] .help'] },
   { name: 'shot-jobs-active', scene: RESUME, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X, y: CROP_JOBS_Y, width: CROP_W, height: CROP_JOBS_H }, inside: [], texts: [TITLES.a, TITLES.b], hide: ['.list h3', 'article button'] },
   { name: 'shot-editors', scene: EDITORS, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X + 12, y: 442, width: CROP_W, height: 158 }, inside: [], texts: ["편집자 하나", "편집자 둘"] },
+  { name: 'shot-editors-narrow', scene: EDITORS, viewport: { width: 340, height: 900 }, clip: { x: 20, y: 426, width: 300, height: 190 }, inside: [], texts: ["편집자 하나", "편집자 둘"] },
   // /docs/settings: 설정 목록 위쪽
   { name: 'shot-settings', scene: SETTINGS, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X, y: 0, width: APP_W, height: CLIP_SETTINGS_H }, inside: [{ selector: 'h1', count: 1 }, { selector: 'section.surface', count: 1 }] },
   // /docs/start: 로그인 화면
   { name: 'shot-login', scene: LOGIN, viewport: { width: APP_MIN_W, height: 600 }, clip: { x: APP_X, y: 0, width: APP_W, height: CLIP_LOGIN_H }, inside: [{ selector: 'h1, h2', count: 1 }, { selector: 'main button', count: 1 }], texts: ['치지직으로 로그인'] },
+  { name: 'shot-login-narrow', scene: LOGIN, viewport: { width: NARROW_VW, height: 600 }, clip: { x: NARROW_X, y: 0, width: NARROW_W, height: 494 }, inside: [{ selector: 'h1, h2', count: 1 }, { selector: 'main button', count: 1 }, { selector: 'section.surface', count: 1 }], texts: ['치지직으로 로그인'] },
+  // /docs/range: 구간 편집 화면의 재생 줄(찍기 버튼 둘)과 타임라인
+  { name: 'shot-mark', scene: MARK, viewport: { width: APP_MIN_W, height: 720 }, clip: { x: APP_X, y: 352, width: APP_W, height: 288 }, inside: [{ selector: '[data-timeline]', count: 1 }], texts: ['시작 찍기', '끝 찍기'] },
+  { name: 'shot-mark-narrow', scene: MARK, viewport: { width: NARROW_VW, height: 900 }, clip: { x: NARROW_X, y: 305, width: NARROW_W, height: 306 }, inside: [{ selector: '[data-timeline]', count: 1 }], texts: ['시작 찍기', '끝 찍기'] },
   // /docs/account: 펼친 계정 메뉴
   { name: 'shot-account', scene: ACCOUNT, viewport: { width: APP_MIN_W, height: 600 }, clip: { x: APP_X, y: 0, width: APP_W, height: CLIP_ACCOUNT_H }, inside: [{ selector: '[role="menu"]', count: 1 }], texts: [CHANNEL, '로그아웃…'] },
 ];

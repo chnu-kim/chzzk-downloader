@@ -235,19 +235,22 @@ for (const width of [1024, 900]) {
  * 틀보다 넓어 스크롤하는 그림은 캡션 끝 ‘옆으로 밀면…’ 안내가 보이고, 문서 전체는 가로로 넘치지 않는다.
  * 랜딩의 바탕판 그림(.shot-clip, 2026-12-17 시안 E2·E3)은 일부러 잘라 보이는 구도라 스크롤·안내가 없다: 1배만 본다
  */
+/** 휴대폰 판 영상(flow-narrow)의 1배 폭. scripts/design/worker-gen.mjs CLIPS와 같다 */
+const NARROW_CLIP_W = 316;
 const figureScale = (page: Page) =>
-  page.evaluate(() =>
+  page.evaluate((narrowClipW) =>
     [...document.querySelectorAll(".shot-scroll, .shot-clip")].map((box) => {
-      // 그림 또는 짧은 영상(영상의 폭은 source가 아니라 자신에게 있다)
+      // 그림 또는 짧은 영상. 영상의 폭은 source가 아니라 자신에게 있고(넓은 판 값), 휴대폰 판을 고르면 그 판의 폭이 1배다
       const img = box.querySelector("img, video") as HTMLElement;
-      const src = [...box.querySelectorAll("source[width]")].find((x) => matchMedia((x as HTMLSourceElement).media).matches);
-      const base = Number((src ?? img).getAttribute("width"));
+      const src = [...box.querySelectorAll("source")].find((x) => matchMedia(x.media).matches);
+      const name = (src?.getAttribute("srcset") ?? src?.getAttribute("src") ?? img.getAttribute("src"))?.split("/").pop() ?? "";
+      const base = name.startsWith("flow-narrow-") ? narrowClipW : Number((src?.hasAttribute("width") ? src : img).getAttribute("width"));
       const shown = img.getBoundingClientRect().width;
       const clip = box.classList.contains("shot-clip");
       const scrolls = !clip && box.scrollWidth > box.clientWidth + 0.5;
       const hint = box.parentElement?.querySelector(".shot-hint");
-      return { name: (img.getAttribute("src") ?? img.querySelector("source")?.getAttribute("src"))?.split("/").pop() ?? "", base, shown, scrolls, hint: hint !== null && hint !== undefined && hint.getClientRects().length > 0 };
-    }),
+      return { name, base, shown, scrolls, hint: hint !== null && hint !== undefined && hint.getClientRects().length > 0 };
+    }), NARROW_CLIP_W,
   );
 const FIGURE_PAGES = [
   ...PAGES.filter((p) => p.name === "landing-anon" || p.name === "landing-phone"),

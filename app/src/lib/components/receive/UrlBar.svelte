@@ -119,7 +119,13 @@
 <form class="urlbar" {onsubmit} aria-busy={loading ? 'true' : undefined}>
   <!-- 늘 보이는 라벨(decisions 개정 21, 검증 v1 standard-1): 값을 넣으면 자리 글이 사라져도 칸 이름이 남고,
        접근 이름(이 라벨)이 보이는 글과 같다(WCAG 2.5.3). 고정 줄 안 칸 위라 붙은 주소 줄에서도 포커스 링 윗변이 머리 줄 밑에 들지 않는다 -->
-  <label id="url-label" class="urlbar-label" for="url-input">{t('url.label')}</label>
+  <!-- 라벨 줄: 왼쪽 칸 라벨, 오른쪽(단추 바로 위, 세로 --gap-label)에 막힌 [불러오기]의 이유(DC-13 ③, #340). 이유를 칸 아래에 두면
+       상태 칸(힌트·오류 글)이 칸에서 멀어지거나(T18.5) 주소를 넣는 순간 아래가 밀렸다(T29.1). 라벨 줄 안이라 높이가 그대로다.
+       자리는 늘 있고, 안 막힌 동안은 보이지도 읽히지도 않는다. 막힌 동안 [불러오기]의 aria-describedby가 가리킨다 -->
+  <div class="urlbar-head">
+    <label id="url-label" class="urlbar-label" for="url-input">{t('url.label')}</label>
+    <p id={URL_LOAD_REASON_ID} class="urlbar-reason" class:off={!empty} aria-hidden={empty ? undefined : 'true'}>{t('url.loadBlocked')}</p>
+  </div>
   <div class="urlbar-field">
     <TextField
       id="url-input"
@@ -155,16 +161,29 @@
       ></span
     >
   </Button>
-  <!-- 막힌 이유(DC-13 ③, patterns.md §6.4): 조작 바로 아래 줄 전체. 막힌 동안만 있고 [불러오기]가 가리킨다 -->
-  {#if empty}<p id={URL_LOAD_REASON_ID} class="urlbar-reason">{t('url.loadBlocked')}</p>{/if}
 </form>
 
 
 <style>
-  /* 빈 주소 칸에서 막힌 [불러오기]의 이유(DC-13 ③, #340): 칸·단추 아래 한 줄 전체, 카드 바닥 줄 이유(.footer-reason)와 같은 보조 색 */
-  .urlbar-reason {
+  /* 라벨 줄(라벨 + 이유): 줄 전체를 차지하고 좁으면 이유가 다음 줄로 감긴다(자리가 늘 있어 감김도 늘 같다) */
+  .urlbar-head {
     flex-basis: 100%;
-    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    column-gap: var(--gap-sibling);
+  }
+  .urlbar-head .urlbar-label {
+    flex-basis: auto;
+  }
+  /* 빈 주소 칸에서 막힌 [불러오기]의 이유(DC-13 ③, #340): 라벨과 같은 글 크기·보조 색이라 라벨 줄 높이가 그대로다 */
+  .urlbar-reason {
+    margin: 0 0 0 auto;
+    font-size: var(--text-caption);
+    line-height: var(--text-caption);
     color: var(--fg-muted);
+  }
+  .urlbar-reason.off {
+    visibility: hidden;
   }
 </style>

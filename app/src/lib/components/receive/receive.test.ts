@@ -231,21 +231,23 @@ describe('UrlBar', () => {
     expect(label!.closest('form')).toBe(urlInput().closest('form'));
   });
 
-  it('빈 주소 칸의 막힌 [불러오기]는 바로 아래 이유 글을 가리키고, 주소를 넣으면 막힘과 글이 함께 걷힌다(DC-13 ③, C-13-1, #340)', async () => {
+  it('빈 주소 칸의 막힌 [불러오기]는 바로 아래 이유 글을 가리키고, 주소를 넣으면 막힘이 풀리고 글은 자리만 남긴다(DC-13 ③, C-13-1, #340)', async () => {
     render(InputPanel);
     const btn = screen.getByRole('button', { name: t('common.load') });
     expect(btn).toHaveAttribute('aria-disabled', 'true');
     expect(btn).toHaveAttribute('aria-describedby', URL_LOAD_REASON_ID);
     expect(btn).toHaveAccessibleDescription(t('url.loadBlocked'));
     expect(t('url.loadBlocked')).toBe('주소를 넣으면 불러올 수 있어요.');
-    // 이유는 같은 주소 줄(form) 안, 단추 다음(읽기 순서: 조작 → 이유)
+    // 이유는 같은 주소 줄(form)의 라벨 줄 안(단추 바로 위)이다
     const reason = document.getElementById(URL_LOAD_REASON_ID)!;
     expect(reason.closest('form')).toBe(btn.closest('form'));
-    expect(btn.compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(reason.closest('.urlbar-head')).not.toBeNull();
     await userEvent.setup().type(urlInput(), 'a');
     expect(btn).not.toHaveAttribute('aria-disabled');
     expect(btn).not.toHaveAttribute('aria-describedby');
-    expect(document.getElementById(URL_LOAD_REASON_ID)).toBeNull();
+    // 자리는 남고(아래가 밀리지 않는다, T29.1) 보이지도 읽히지도 않는다
+    expect(reason).toHaveClass('off');
+    expect(reason).toHaveAttribute('aria-hidden', 'true');
   });
 
   it('네이티브 E2E 훅: 입력칸 id는 url-input이다', () => {

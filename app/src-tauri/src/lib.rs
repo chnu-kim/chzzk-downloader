@@ -3,6 +3,7 @@
 //! Dock·작업 표시줄 진행과 잠자기 방지(`status`), Windows WebView2 보강(`webview_win`).
 
 pub mod after_action;
+pub mod app_dirs;
 pub mod auth_io;
 pub mod cli;
 mod cli_copy;
@@ -30,6 +31,7 @@ use chzzk_shell::auth::{AuthPhase, HttpWorkerApi, SystemClock};
 use chzzk_shell::auth::{Trigger, forward_status, run_driver};
 use chzzk_shell::crash::{CrashRun, CrashStore, ExitPath};
 use chzzk_shell::crash_send::{CrashSender, ReportEnv};
+use chzzk_shell::data_dir::Layout;
 use chzzk_shell::dto::{AuthStatusDto, UpdateCheckDto, UpdateInfoDto};
 
 use chzzk_shell::dto::CloseRequestedPayload;
@@ -636,13 +638,13 @@ pub fn acquire_instance_lock(data_dir: &Path) -> InstanceLockState {
     }
 }
 
-/// 격리 실행의 경로·클라이언트·Worker 설정(E2E 빌드에서 환경 변수가 있을 때, `e2e.rs`). 보통 빌드는 늘 `None`이고
+/// 격리 실행의 폴더 배치·클라이언트·Worker 설정(E2E 빌드에서 환경 변수가 있을 때, `e2e.rs`). 보통 빌드는 늘 `None`이고
 /// 이 함수 말고는 E2E 코드가 없다(`release-hygiene`가 릴리스 바이너리로 확인한다).
-pub(crate) type Override = Option<(AppPaths, chzzk_core::ClientConfig, Option<WorkerBase>)>;
+pub(crate) type Override = Option<(Layout, chzzk_core::ClientConfig, Option<WorkerBase>)>;
 
 #[cfg(feature = "e2e")]
 pub(crate) fn e2e_override() -> Result<Override, String> {
-    Ok(e2e::E2eConfig::from_env()?.map(|c| (c.paths(), c.client(), c.worker_base.clone())))
+    Ok(e2e::E2eConfig::from_env()?.map(|c| (c.layout(), c.client(), c.worker_base.clone())))
 }
 
 #[cfg(not(feature = "e2e"))]
@@ -695,9 +697,9 @@ pub fn auth_setup(
 fn setup<R: Runtime>(
     app: &tauri::App<R>,
     smoke: Option<SmokeConfig>,
-    e2e: Result<Override, String>,
+    e2e: Override,
+    mut dirs: Option<app_dirs::Settled<cli::GuiLock>>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let e2e = e2e?;
     let p = app.path();
     // 스모크는 임시 폴더만 쓴다(사용자 데이터·로그를 건드리지 않는다). 감시자는 로그보다 먼저 건다.
     if let Some(cfg) = &smoke {
@@ -711,8 +713,8 @@ fn setup<R: Runtime>(
         app.manage(state);
     }
     let log_dir = match (&e2e, &smoke) {
-        (Some((paths, _, _)), _) => paths.log.clone(),
-        (None, Some(cfg)) => cfg.log_dir(),
+        (Some((layout, _, _)), _) => layout.log.clone(),
+        (None, Some(cfg)) => cfg.layout().log,
         (None, None) => p.app_log_dir()?,
     };
     if let Some(guard) = logging::init(&log_dir) {
@@ -725,12 +727,12 @@ fn setup<R: Runtime>(
         return Err("패닉 기록 훅이 걸리지 않았습니다".into());
     }
     let (paths, client, e2e_worker) = match (e2e, &smoke) {
-        (Some((paths, client, worker)), _) => (paths, Some(client), Some(worker)),
-        (None, Some(cfg)) => (
-            AppPaths::new(cfg.config_dir(), cfg.data_dir(), log_dir, None, None, None),
-            None,
-            None,
+        (Some((layout, client, worker)), _) => (
+            app_dirs::isolated_paths(&layout),
+            Some(client),
+            Some(worker),
         ),
+        (None, Some(cfg)) => (app_dirs::isolated_paths(&cfg.layout()), None, None),
         (None, None) => (
             AppPaths::new(
                 p.app_config_dir()?,
@@ -754,6 +756,9 @@ fn setup<R: Runtime>(
         default_download = %paths.default_download.display(),
         "앱 시작"
     );
+    if let Some(d) = &dirs {
+        d.log();
+    }
     // 스모크·E2E는 실행 파일 옆 옛 설정을 찾지 않는다(설치 폴더 내용과 무관하게 같은 결과를 내도록).
     let legacy_dir: Option<PathBuf> = if smoke.is_some() || client.is_some() {
         None
@@ -762,7 +767,22 @@ fn setup<R: Runtime>(
             .ok()
             .and_then(|e| e.parent().map(PathBuf::from))
     };
-    let gui_lock = cli::acquire_gui_lock(&paths.data);
+    // 옛 배치면 `run`이 창을 만들기 전에 옛 잠금을 이미 쥐었다. 그때 다른 실행이 쥐고 있었으면 그 사이 끝났을 수 있어
+    // 한 번 더 시도한다. 그 실행이 이전까지 끝냈으면 창이 이미 옛 폴더로 열렸으므로 앱을 다시 실행한다.
+    let gui_lock = match dirs.as_mut().and_then(|d| d.lock.take()) {
+        Some(l @ (cli::GuiLock::Acquired(_) | cli::GuiLock::Unavailable(_))) => l,
+        Some(cli::GuiLock::CliBusy | cli::GuiLock::OtherGui) | None => {
+            cli::acquire_gui_lock(&paths.data)
+        }
+    };
+    if dirs.as_ref().is_some_and(|d| d.superseded()) {
+        tracing::warn!("다른 실행이 앱 폴더 이전을 끝내 다시 실행함");
+        drop(gui_lock);
+        if let Some(g) = app.try_state::<logging::LogGuard>() {
+            g.close();
+        }
+        app.handle().restart();
+    }
     // 비정상 종료 감지(DC-F1.2): 표지는 `app.lock`을 쥔 뒤에만 쓴다. 스모크·E2E는 데이터 폴더가 임시 폴더다
     if let Some(run) = begin_crash_run(&gui_lock, &paths.data, chzzk_shell::jobs::now_secs()) {
         // OS 세션 종료(WM_ENDSESSION·macOS 종료 알림·SIGTERM·SIGHUP) → `session_end`(DC-F1.3, F1-M2)
@@ -890,15 +910,33 @@ fn context() -> tauri::Context<tauri::Wry> {
     ctx
 }
 
+/// 격리 실행의 배치. 둘 다 켜졌으면 `setup`과 같이 E2E가 먼저다.
+fn isolated_run_layout(e2e: &Override, smoke: Option<&SmokeConfig>) -> Option<Layout> {
+    match e2e {
+        Some((layout, _, _)) => Some(layout.clone()),
+        None => smoke.map(SmokeConfig::layout),
+    }
+}
+
 pub fn run() {
     // 첫 줄: 프로세스 시작 시각(`t_show_ms`·`t_ready_ms`의 기준)
     show::mark_start();
     // 패닉 기록 훅: 로그 초기화(`try_init`) 결과와 무관하게 먼저 건다(DC-F1.10). 기록 대상은 setup이 잠금 뒤에 넣는다
     chzzk_shell::crash::install_panic_hook();
     let smoke = SmokeConfig::from_env();
-    let e2e = e2e_override();
+    // 반쯤 켜진 E2E는 창을 만들기 전에 멈춘다(WebView가 사용자 폴더를 열지 않게)
+    let e2e = e2e_override().unwrap_or_else(|m| panic!("Tauri 앱 만들기 실패: {m}"));
     // 격리 실행(스모크·E2E)은 single-instance를 쓰지 않는다
-    let isolated = smoke.is_some() || !matches!(e2e, Ok(None));
+    let isolated = smoke.is_some() || e2e.is_some();
+    // 앱 폴더: 플러그인·WebView가 `setup`보다 먼저 쓰므로 build 전에 정한다. 격리 실행은 이전하지 않는다
+    let mut context = context();
+    let dirs = if isolated {
+        // Windows만이다. macOS·Linux의 WebView 데이터 위치는 그대로 둔다
+        let layout = isolated_run_layout(&e2e, smoke.as_ref()).filter(|_| cfg!(windows));
+        app_dirs::prepare_gui(context.config_mut(), layout.as_ref(), None)
+    } else {
+        app_dirs::prepare_gui(context.config_mut(), None, app_dirs::os_bases())
+    };
     let builder = tauri::Builder::default();
 
     // single-instance는 반드시 첫 플러그인이어야 한다. 두 번째 실행은 기존 창에 포커스만 준다.
@@ -949,9 +987,9 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .setup(move |app| setup(app, smoke, e2e))
+        .setup(move |app| setup(app, smoke, e2e, dirs))
         .invoke_handler(handler())
-        .build(context())
+        .build(context)
         .expect("Tauri 앱 만들기 실패");
 
     app.run(on_run_event);

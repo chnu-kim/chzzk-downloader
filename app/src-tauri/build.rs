@@ -7,6 +7,10 @@ fn main() {
     println!("cargo:rerun-if-changed=build_rules.rs");
     println!("cargo:rerun-if-env-changed={WORKER_BASE_ENV}");
     worker_base();
+    println!(
+        "cargo:rustc-env=CHZZK_BUILD_IDENTIFIER={}",
+        build_identifier()
+    );
     embed_manifest_for_tests();
     // 앱 command를 명시적 허가제로 둔다. capabilities에 `allow-<command>`를 적어야 프런트가 부를 수 있다.
     tauri_build::try_build(
@@ -14,6 +18,24 @@ fn main() {
             .app_manifest(tauri_build::AppManifest::new().commands(COMMANDS)),
     )
     .expect("tauri-build 실패");
+}
+
+/// 이 빌드의 identifier. CLI는 Tauri를 만들지 않으므로 `generate_context!`와 같은 값을 여기서 얻는다:
+/// `tauri build --config`가 주는 `TAURI_CONFIG`가 먼저, 없으면 `tauri.conf.json`이다(시험 빌드가 실제 데이터 폴더를 쓰지 않게).
+fn build_identifier() -> String {
+    println!("cargo:rerun-if-env-changed=TAURI_CONFIG");
+    println!("cargo:rerun-if-changed=tauri.conf.json");
+    let identifier = |json: &str| {
+        let v: serde_json::Value = serde_json::from_str(json).expect("Tauri 설정 JSON");
+        v["identifier"].as_str().map(str::to_string)
+    };
+    std::env::var("TAURI_CONFIG")
+        .ok()
+        .and_then(|j| identifier(&j))
+        .or_else(|| {
+            identifier(&std::fs::read_to_string("tauri.conf.json").expect("tauri.conf.json"))
+        })
+        .expect("tauri.conf.json identifier")
 }
 
 /// Windows(MSVC)에서 통합 테스트 exe(`tests/*.rs`)에도 Common Controls v6 의존을 적은 매니페스트를 넣는다.

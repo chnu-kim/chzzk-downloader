@@ -6338,6 +6338,39 @@ mod tests {
         }
     }
 
+    /// 데이터 지우기: Roaming 폴더(새 이름·옛 이름)는 앱이 쓰는 이름만 지운다. 받은 영상(downloads)과 모르는 파일이
+    /// 남아 있을 수 있어 폴더째 지우지 않는다. 폴더째 지우는 것은 앱만 쓰는 Local의 하위 폴더뿐이다
+    #[test]
+    fn uninstall_never_deletes_roaming_folders_whole() {
+        let (nsi, _) = scripts();
+        let args = |mac: &str| -> Vec<String> {
+            nsi.lines()
+                .filter_map(|l| l.trim().strip_prefix(&format!("!insertmacro {mac} ")))
+                .map(|t| t.trim().trim_matches('"').to_string())
+                .collect()
+        };
+        assert_eq!(
+            args("CUI_DEL_ROAMING"),
+            ["$APPDATA\\${DATADIRNAME}", "$APPDATA\\${BUNDLEID}"]
+        );
+        assert_eq!(
+            args("CUI_DEL_TREE"),
+            [
+                "$LOCALAPPDATA\\${DATADIRNAME}\\User Data",
+                "$LOCALAPPDATA\\${DATADIRNAME}\\logs",
+                "$LOCALAPPDATA\\${DATADIRNAME}\\cache",
+                "$LOCALAPPDATA\\${BUNDLEID}\\EBWebView",
+                "$LOCALAPPDATA\\${BUNDLEID}\\logs",
+            ]
+        );
+        for l in nsi.lines().map(|l| l.trim().to_ascii_lowercase()) {
+            assert!(!(l.starts_with("rmdir /r") && l.contains("appdata")), "{l}");
+        }
+        for d in ["$APPDATA", "$LOCALAPPDATA"] {
+            assert!(nsi.contains(&format!("RMDir \"{d}\\${{BUNDLEID}}\"")));
+        }
+    }
+
     /// 대체 경로 기록 한 줄을 쓰지 못하면(FileWriteUTF16LE 오류) 기록을 bad로 두고, 파일 교체는 방금 비켜 둔
     /// 옛 파일을 제자리로 돌린 뒤 기존 실패(file-locked)로 간다. 기록은 Rename 뒤에 쓴다(순서 유지)
     #[test]

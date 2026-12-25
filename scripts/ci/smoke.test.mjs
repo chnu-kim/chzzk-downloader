@@ -1,7 +1,8 @@
 // node --test scripts/ci/smoke.test.mjs — 마커 판정과 번들 수집 표(docs/design/cicd.md §6)
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
@@ -10,11 +11,12 @@ import { ROOT } from './gates.mjs';
 import {
   APP_IDENTIFIER,
   APT_OPTS,
+  checkCrashDirs,
   checkCrashFiles,
   checkSmokeExitMarker,
   CRASH_FILES,
   crashFilesSnapshot,
-  userDataDir,
+  userDataDirs,
   appExeIn,
   CLI_KILL_MS,
   consoleExeName,
@@ -38,6 +40,7 @@ import {
   PKG_TIMEOUT_MS,
   pkgArgv,
   combineSmokeErrors,
+  removeWork,
   retryOnce,
 } from './smoke.mjs';
 
@@ -308,19 +311,20 @@ test('windows 설치 예산에 명령줄 스모크가 들어 있다', () => {
   );
 });
 
-test('비정상 종료 감지 파일: 이름은 crash.rs 상수, 식별자는 tauri.conf.json, 폴더는 OS별 app_data_dir', () => {
+test('비정상 종료 감지 파일: 이름은 crash.rs 상수, 식별자는 tauri.conf.json, 폴더는 Windows 새·옛 둘, 그 밖은 app_data_dir', () => {
   const rs = readFileSync(join(ROOT, 'crates/shell/src/crash.rs'), 'utf8');
   const consts = [...rs.matchAll(/pub const (?:EXIT_MARKER|PANIC_NOTE|CRASH_RECORD)_FILE: &str = "([^"]+)";/g)].map((m) => m[1]);
   assert.deepEqual(consts, CRASH_FILES);
   const conf = JSON.parse(readFileSync(join(ROOT, 'app/src-tauri/tauri.conf.json'), 'utf8'));
   assert.equal(conf.identifier, APP_IDENTIFIER);
-  assert.equal(userDataDir('win32', { APPDATA: 'C:\\R' }, '/h'), join('C:\\R', APP_IDENTIFIER));
-  assert.equal(userDataDir('win32', {}, '/h'), null);
-  assert.equal(userDataDir('darwin', {}, '/h'), join('/h', 'Library', 'Application Support', APP_IDENTIFIER));
-  assert.equal(userDataDir('linux', {}, '/h'), join('/h', '.local', 'share', APP_IDENTIFIER));
-  assert.equal(userDataDir('linux', { XDG_DATA_HOME: '/x' }, '/h'), join('/x', APP_IDENTIFIER));
+  const folder = nsisInstallDirName(readFileSync(join(ROOT, 'app/src-tauri/windows/installer.nsi'), 'utf8'));
+  assert.deepEqual(userDataDirs('win32', { APPDATA: 'C:\\R' }, '/h'), [join('C:\\R', folder), join('C:\\R', APP_IDENTIFIER)]);
+  assert.deepEqual(userDataDirs('win32', {}, '/h'), []);
+  assert.deepEqual(userDataDirs('darwin', {}, '/h'), [join('/h', 'Library', 'Application Support', APP_IDENTIFIER)]);
+  assert.deepEqual(userDataDirs('linux', {}, '/h'), [join('/h', '.local', 'share', APP_IDENTIFIER)]);
+  assert.deepEqual(userDataDirs('linux', { XDG_DATA_HOME: '/x' }, '/h'), [join('/x', APP_IDENTIFIER)]);
   // 상대 XDG_DATA_HOME은 규약상 무시한다
-  assert.equal(userDataDir('linux', { XDG_DATA_HOME: 'rel' }, '/h'), join('/h', '.local', 'share', APP_IDENTIFIER));
+  assert.deepEqual(userDataDirs('linux', { XDG_DATA_HOME: 'rel' }, '/h'), [join('/h', '.local', 'share', APP_IDENTIFIER)]);
 });
 
 test('비정상 종료 감지 파일: 스모크 앞뒤 불변, CI는 0개', () => {
@@ -336,7 +340,43 @@ test('비정상 종료 감지 파일: 스모크 앞뒤 불변, CI는 0개', () =
   assert.match(checkCrashFiles(had, { ...had, 'exit_marker.json': 'b' }).why, /바꿨다/);
 });
 
-test('스모크 종료 표지: clean이어야 통과, 경로는 smoke.rs data_dir·smoke.mjs CHZZK_SMOKE_DIR와 같다', () => {
+test('비정상 종료 감지 파일: 폴더마다 따로 보고, 어느 쪽이 바뀌어도 실패', () => {
+  const root = mkdtempSync(join(tmpdir(), 'chzzk-smoke-test-'));
+  try {
+    const dirs = [join(root, 'new'), join(root, 'old')];
+    const before = dirs.map(crashFilesSnapshot);
+    assert.deepEqual(checkCrashDirs(dirs, before, { ci: true }), { ok: true, why: null });
+    for (const dir of dirs) {
+      mkdirSync(dir);
+      writeFileSync(join(dir, 'exit_marker.json'), 'x');
+      const r = checkCrashDirs(dirs, before);
+      assert.equal(r.ok, false);
+      assert.ok(r.why.includes(dir), r.why);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('임시 폴더 지우기: 잠깐 잡힌 파일은 다시 해 보고, 끝내 실패해도 스모크 판정을 덮지 않는다', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'chzzk-smoke-test-'));
+  writeFileSync(join(dir, 'x'), 'x');
+  removeWork(dir);
+  assert.equal(existsSync(dir), false);
+  let opts;
+  removeWork('없는-폴더', (_, o) => {
+    opts = o;
+    throw Object.assign(new Error('잡혀 있다'), { code: 'EPERM' });
+  });
+  assert.ok(opts.maxRetries >= 5 && opts.retryDelay > 0 && opts.recursive && opts.force);
+  // runSmoke가 이 함수를 쓴다
+  const mjs = readFileSync(join(ROOT, 'scripts/ci/smoke.mjs'), 'utf8');
+  const body = mjs.slice(mjs.indexOf('export function runSmoke('));
+  assert.match(body.slice(0, body.indexOf('\n}\n')), /finally \{\s*removeWork\(work\);/);
+});
+
+test('스모크 종료 표지: clean이어야 통과, 경로는 smoke.rs layout·smoke.mjs CHZZK_SMOKE_DIR와 같다', () => {
   assert.deepEqual(checkSmokeExitMarker('{"state":"clean","runId":"ab"}'), { ok: true, why: null });
   // 표지가 없으면(setup이 begin을 빠뜨림) 실패
   assert.match(checkSmokeExitMarker(null).why, /없다/);
@@ -348,7 +388,9 @@ test('스모크 종료 표지: clean이어야 통과, 경로는 smoke.rs data_di
   assert.match(checkSmokeExitMarker('null').why, /clean이 아니다/);
   // 임시 데이터 폴더 구조: CHZZK_SMOKE_DIR = <work>/data, 앱 데이터 = 그 아래 data
   const rs = readFileSync(join(ROOT, 'app/src-tauri/src/smoke.rs'), 'utf8');
-  assert.match(rs, /pub fn data_dir\(&self\) -> PathBuf \{\s*self\.dir\.join\("data"\)/);
+  assert.match(rs, /pub fn layout\(&self\) -> Layout \{\s*isolated_layout\(&self\.dir\)/);
+  const dirs = readFileSync(join(ROOT, 'app/src-tauri/src/app_dirs.rs'), 'utf8');
+  assert.match(dirs, /pub fn isolated_layout\(root: &Path\) -> Layout \{[^}]*\sdata: root\.join\("data"\)/);
   const mjs = readFileSync(join(ROOT, 'scripts/ci/smoke.mjs'), 'utf8');
   assert.match(mjs, /CHZZK_SMOKE_DIR: join\(work, 'data'\)/);
   assert.match(mjs, /join\(work, 'data', 'data', CRASH_FILES\[0\]\)/);

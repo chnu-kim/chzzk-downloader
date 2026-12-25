@@ -110,6 +110,47 @@ InstallDir "${PLACEHOLDER_INSTALL_DIR}"
 ; (기본 저장 폴더 DEFAULT_FOLDER_NAME과 같은 이름). 이미 설치한 곳은 RestorePreviousInstallLocation이 레지스트리에서 되살린다
 !define INSTALLDIRNAME "VOD Clip Downloader"
 
+; (installer-ui.nsh) 앱 데이터 폴더 이름(crates/shell/src/data_dir.rs의 새 배치와 같다). 진짜 identifier로 만든 앱만 이 폴더를
+; 쓴다. identifier가 다른 시험용 빌드는 Tauri 기본 경로(${BUNDLEID})만 쓰므로 그 제거기가 실제 사용자의 폴더를 지우지 않게
+; 컴파일 때 가른다(app/src-tauri/src/cli.rs IDENTIFIER와 같은 값, 대소문자까지)
+!define DATADIRNAME "VOD Clip Downloader"
+!if "${BUNDLEID}" S== "io.github.chnu-kim.chzzk-downloader"
+  !define CUI_OWN_DATADIR
+!endif
+
+; (installer-ui.nsh) 앱이 쓰는 파일 하나와 그 옆 파일(.bad-*, .v1, .XXXXXX.tmp)을 지운다. 남으면 $R8 = 1
+!macro CUI_DEL_DATA dir name
+  ClearErrors
+  Delete "${dir}\${name}"
+  Delete "${dir}\${name}.*"
+  ${If} ${Errors}
+    StrCpy $R8 1
+  ${EndIf}
+!macroend
+; (installer-ui.nsh) Roaming 데이터 폴더 하나에서 앱이 쓰는 이름만 지운다. 사용자가 둔 파일, 저장 폴더를 못 찾았을 때 받은
+; 영상(downloads), 이 폴더에 깐 설치본이 함께 있을 수 있어 폴더째 지우지 않는다. 이전 표식(data-dir.json)은 여기서 지우지 않는다
+!macro CUI_DEL_ROAMING dir
+  !insertmacro CUI_DEL_DATA "${dir}" "session.json"
+  !insertmacro CUI_DEL_DATA "${dir}" "credentials.json"
+  !insertmacro CUI_DEL_DATA "${dir}" "settings.json"
+  !insertmacro CUI_DEL_DATA "${dir}" "jobs.json"
+  !insertmacro CUI_DEL_DATA "${dir}" "exit_marker.json"
+  !insertmacro CUI_DEL_DATA "${dir}" "panic_note.json"
+  !insertmacro CUI_DEL_DATA "${dir}" "crash_record.json"
+  !insertmacro CUI_DEL_DATA "${dir}" ".window-state.json"
+  !insertmacro CUI_DEL_DATA "${dir}" "legacy-pending"
+  !insertmacro CUI_DEL_DATA "${dir}" "app.lock"
+  !insertmacro CUI_DEL_DATA "${dir}" "cli.lock"
+  !insertmacro CUI_DEL_DATA "${dir}" "migrate.lock"
+!macroend
+; (installer-ui.nsh) 앱만 쓰는 폴더를 통째로 지운다. 남으면 $R8 = 1
+!macro CUI_DEL_TREE dir
+  RMDir /r "${dir}"
+  ${If} ${FileExists} "${dir}\*.*"
+    StrCpy $R8 1
+  ${EndIf}
+!macroend
+
 VIProductVersion "${VERSIONWITHBUILD}"
 VIAddVersionKey "ProductName" "${PRODUCTNAME}"
 VIAddVersionKey "FileDescription" "${PRODUCTNAME}"
@@ -1248,8 +1289,45 @@ Section Uninstall
 
     SetShellVarContext current
     !insertmacro CUI_STAGE un-data
-    RmDir /r "$APPDATA\${BUNDLEID}"
-    RmDir /r "$LOCALAPPDATA\${BUNDLEID}"
+    ; (installer-ui.nsh) 새 폴더와 옛 폴더(${BUNDLEID})를 모두 지운다. 앱을 닫은 직후 WebView2 프로세스·백신이 파일을 잠깐
+    ; 잡을 수 있어 남은 것이 있으면 200ms 간격으로 최대 25번(약 5초) 다시 해 본다(CUI_UNDEL과 같은 규칙).
+    ; 그래도 남으면 예전처럼 성공으로 끝난다: 앱은 이미 지워졌고, 실패 화면의 원인·지금 상태 글은 앱 파일 얘기라 맞지 않는다
+    StrCpy $R9 0
+    ${Do}
+      StrCpy $R8 0
+      !ifdef CUI_OWN_DATADIR
+        !insertmacro CUI_DEL_ROAMING "$APPDATA\${DATADIRNAME}"
+        ; Local: 기본 설치 폴더이기도 하다. 앱 데이터인 세 폴더만 통째로 지운다
+        !insertmacro CUI_DEL_TREE "$LOCALAPPDATA\${DATADIRNAME}\User Data"
+        !insertmacro CUI_DEL_TREE "$LOCALAPPDATA\${DATADIRNAME}\logs"
+        !insertmacro CUI_DEL_TREE "$LOCALAPPDATA\${DATADIRNAME}\cache"
+      !endif
+      ; 옛 폴더(시험용 빌드에는 지금 폴더): 이전이 받은 영상과 모르는 파일을 일부러 남겨 두므로 같은 규칙으로 지운다
+      !insertmacro CUI_DEL_ROAMING "$APPDATA\${BUNDLEID}"
+      !insertmacro CUI_DEL_TREE "$LOCALAPPDATA\${BUNDLEID}\EBWebView"
+      !insertmacro CUI_DEL_TREE "$LOCALAPPDATA\${BUNDLEID}\logs"
+      ${If} $R8 = 0
+      ${OrIf} $R9 >= 25
+        ${ExitDo}
+      ${EndIf}
+      Sleep 200
+      IntOp $R9 $R9 + 1
+    ${Loop}
+    RMDir "$APPDATA\${BUNDLEID}"
+    RMDir "$LOCALAPPDATA\${BUNDLEID}"
+    !ifdef CUI_OWN_DATADIR
+      ; 이전 표식은 나머지를 다 지웠을 때만 마지막에 지운다: 옛 폴더에 파일이 남았는데 표식이 없으면 다시 설치한 앱이
+      ; 지우기로 한 옛 데이터를 새 폴더로 옮겨 되살린다(crates/shell/src/data_dir.rs MARKER_FILE)
+      ${If} $R8 = 0
+        !insertmacro CUI_DEL_DATA "$APPDATA\${DATADIRNAME}" "data-dir.json"
+      ${EndIf}
+      RMDir "$APPDATA\${DATADIRNAME}"
+      RMDir "$LOCALAPPDATA\${DATADIRNAME}"
+    !endif
+    ; 위의 설치 폴더 지우기는 앱 데이터가 안에 있어 실패했을 수 있다. 비었을 때만 다시 지운다
+    RMDir "$INSTDIR"
+    ClearErrors
+    !insertmacro CUI_PLOG "un-data left=$R8 tries=$R9"
   ${EndIf}
 
   !insertmacro CUI_STAGE finish

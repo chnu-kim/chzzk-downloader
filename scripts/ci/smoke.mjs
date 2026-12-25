@@ -76,12 +76,14 @@ export function checkMarker(text, version, { auth } = {}) {
 export const APP_IDENTIFIER = 'io.github.chnu-kim.chzzk-downloader';
 export const CRASH_FILES = ['exit_marker.json', 'panic_note.json', 'crash_record.json'];
 
-// Tauri app_data_dir(= dirs::data_dir()/<identifier>). 알 수 없으면 null
-export function userDataDir(platform = process.platform, env = process.env, home = homedir()) {
-  if (platform === 'win32') return env.APPDATA ? join(env.APPDATA, APP_IDENTIFIER) : null;
-  if (platform === 'darwin') return join(home, 'Library', 'Application Support', APP_IDENTIFIER);
+// 앱의 사용자 데이터 폴더 후보. Windows는 새 배치(%APPDATA%\<설치 폴더 이름>)와 옛 배치(%APPDATA%\<identifier>) 둘 다다:
+// 이전에 실패하면 앱이 옛 폴더를 계속 쓴다. macOS·Linux는 Tauri app_data_dir(= dirs::data_dir()/<identifier>) 하나.
+// 알 수 없으면 빈 배열
+export function userDataDirs(platform = process.platform, env = process.env, home = homedir()) {
+  if (platform === 'win32') return env.APPDATA ? [join(env.APPDATA, installDirName()), join(env.APPDATA, APP_IDENTIFIER)] : [];
+  if (platform === 'darwin') return [join(home, 'Library', 'Application Support', APP_IDENTIFIER)];
   const xdg = env.XDG_DATA_HOME && isAbsolute(env.XDG_DATA_HOME) ? env.XDG_DATA_HOME : join(home, '.local', 'share');
-  return join(xdg, APP_IDENTIFIER);
+  return [join(xdg, APP_IDENTIFIER)];
 }
 
 // 세 파일의 { 이름: sha256 | null }(내용은 읽어 해시만 남긴다)
@@ -100,6 +102,15 @@ export function checkCrashFiles(before, after, { ci = false } = {}) {
   if (changed.length) return { ok: false, why: `스모크가 사용자 데이터 폴더의 비정상 종료 감지 파일을 바꿨다: ${changed.join(', ')}` };
   const present = CRASH_FILES.filter((n) => after[n] !== null);
   if (ci && present.length) return { ok: false, why: `CI 사용자 데이터 폴더에 비정상 종료 감지 파일이 있다: ${present.join(', ')}` };
+  return { ok: true, why: null };
+}
+
+// 폴더마다 앞뒤 스냅숏을 따로 본다(한쪽 폴더의 파일이 다른 쪽을 가리지 않게). 첫 실패를 폴더와 함께 돌려준다
+export function checkCrashDirs(dirs, before, { ci = false } = {}) {
+  for (const [i, dir] of dirs.entries()) {
+    const r = checkCrashFiles(before[i], crashFilesSnapshot(dir), { ci });
+    if (!r.ok) return { ok: false, why: `${r.why} (${dir})` };
+  }
   return { ok: true, why: null };
 }
 
@@ -278,6 +289,16 @@ export function retryOnce(run, repair) {
   return second.ok ? { ...second, firstWhy: first.why, attempts: 2 } : { ok: false, why: `두 번 실패: ${first.why} / ${second.why}`, attempts: 2 };
 }
 
+// 임시 폴더를 지운다. WebView 데이터도 이 안에 있어 앱이 끝난 직후 WebView2 자식 프로세스가 파일을 잠깐 쥘 수 있다: 다시 해 보고,
+// 그래도 남으면 경고만 한다(정리 실패가 스모크 판정을 덮지 않는다).
+export function removeWork(dir, rm = rmSync) {
+  try {
+    rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch (e) {
+    console.error(`smoke: 경고: 임시 폴더를 지우지 못했다(${e.code ?? e.message}): ${dir}`);
+  }
+}
+
 // 실행 파일 하나를 --smoke로 돌린다. 반환: { ok, why }
 export function runSmoke(exe, { env = {}, label = basename(exe), auth } = {}) {
   const work = mkdtempSync(join(tmpdir(), 'chzzk-smoke-'));
@@ -319,7 +340,7 @@ export function runSmoke(exe, { env = {}, label = basename(exe), auth } = {}) {
     log(`${label}: 통과(${secs}초)`);
     return { ok: true, why: null };
   } finally {
-    rmSync(work, { recursive: true, force: true });
+    removeWork(work);
   }
 }
 
@@ -578,7 +599,9 @@ function smokeNsis(setup) {
   const uninstall = join(dir, 'uninstall.exe');
   if (!existsSync(uninstall)) throw new Error(`${uninstall}가 없다`);
   sh(uninstall, ['/S']);
-  // NSIS 제거기는 자신을 임시 폴더로 복사해 다시 띄우고 곧바로 끝난다. 폴더가 사라질 때까지 기다린다
+  // NSIS 제거기는 자신을 임시 폴더로 복사해 다시 띄우고 곧바로 끝난다. 폴더가 사라질 때까지 기다린다.
+  // 기본 설치 폴더는 앱이 User Data·logs·cache를 두는 %LOCALAPPDATA% 폴더이기도 하고, 조용한 제거는 앱 데이터를 남긴다.
+  // 그래서 이 검사는 스모크 실행이 그 안에 아무것도 쓰지 않았다(WebView까지 임시 폴더를 썼다)는 것도 함께 본다
   if (!waitGone(dir, WAIT_GONE_MS)) throw new Error(`제거 뒤 ${WAIT_GONE_MS / 1000}초가 지나도 ${dir}가 남아 있다: ${readdirSync(dir).join(', ')}`);
   if (!r.ok) throw new Error(r.why);
   if (!con.ok) throw new Error(con.why);
@@ -658,14 +681,14 @@ function cmdBin(exe) {
     console.error(`smoke bin: ${path}가 없다(먼저 tauri-build gate의 debug 빌드)`);
     return 2;
   }
-  const dataDir = userDataDir();
-  const before = crashFilesSnapshot(dataDir);
+  const dataDirs = userDataDirs();
+  const before = dataDirs.map(crashFilesSnapshot);
   const r = runSmoke(path, { label: 'debug 빌드' });
   if (!r.ok) {
     console.error(`::error::smoke bin: ${r.why}`);
     return r.env ? 2 : 1;
   }
-  const crash = checkCrashFiles(before, crashFilesSnapshot(dataDir), { ci: process.env.CI === 'true' });
+  const crash = checkCrashDirs(dataDirs, before, { ci: process.env.CI === 'true' });
   if (!crash.ok) {
     console.error(`::error::smoke bin: ${crash.why}`);
     return 1;

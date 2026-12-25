@@ -42,6 +42,13 @@ fn cover() -> Cover {
     Cover::sniff(JPG.to_vec()).unwrap()
 }
 
+/// 표지 `Debug`는 형식과 크기만 보인다(이미지 바이트는 찍지 않는다).
+#[test]
+fn cover_debug_shows_kind_and_size_only() {
+    let c = Cover::sniff(vec![0xff, 0xd8, 0xff, 0x00, 0x01]).unwrap();
+    assert_eq!(format!("{c:?}"), "Cover { kind: Jpeg, bytes: 5 }");
+}
+
 fn udta() -> Vec<u8> {
     build_udta(&tags(), Some(&cover())).unwrap()
 }

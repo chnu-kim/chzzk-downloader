@@ -23,7 +23,7 @@ import { renderNotFound } from "./http/docs-view";
 import { COPY } from "./http/copy";
 import { linkGonePage, NEXT, noticePage, serverErrorPage } from "./http/pages";
 import { inviteGonePage } from "./http/invite-view";
-import { robots, sitemap } from "./http/sitemap";
+import { llmsTxt, robots, sitemap } from "./http/sitemap";
 import { download, landing, meErase, meErasePage, mePage, meRevoke, webLogout } from "./http/landing";
 import { notice } from "./http/notice";
 import { doc, docsFaq, docsHome, docsSlash, help, licenses, privacy, terms } from "./http/reading";
@@ -122,6 +122,8 @@ export const ROUTES: readonly Route[] = [
   // 검색 엔진용(ADR-0042 갱신): 색인 지도와 그 주소를 알리는 robots.txt
   { method: "GET", pattern: "/sitemap.xml", auth: "none", handler: sitemap },
   { method: "GET", pattern: "/robots.txt", auth: "none", handler: robots },
+  // AI 도구용 사이트 안내(ADR-0803): 색인 페이지의 제목·요지 목록
+  { method: "GET", pattern: "/llms.txt", auth: "none", handler: llmsTxt },
   // 편집자 위임(delegation.md §5·§8.3, 구현 중 변경 106). 초대 토큰이 URL에 실리는 셋은 quiet다. 완료 경로는 /invite/done이 아니라
   // /me/delegations/done/:owner다(/invite/ 아래는 모두 quiet이고 /invite/done은 /invite/:token과 겨룬다). 수락이 맺은 위임의 주인 채널 ID가
   // 경로에 실려 quiet다(106 (차) ③). 그만두기 POST는 주인을 본문으로 받아 quiet가 아니다
@@ -241,6 +243,7 @@ export const HEAD_AS_GET: ReadonlySet<string> = new Set([
   "/notice",
   "/sitemap.xml",
   "/robots.txt",
+  "/llms.txt",
   HEALTH_PATH,
 ]);
 

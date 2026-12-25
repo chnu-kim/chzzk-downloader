@@ -41,7 +41,7 @@ describe("matchPattern: /** 패턴(나머지 전부, 디코드하지 않는다)"
 });
 
 describe("경로 표", () => {
-  it("56쌍이 정확히 이 순서다", () => {
+  it("57쌍이 정확히 이 순서다", () => {
     expect(ROUTES.map((r) => `${r.method} ${r.pattern}`)).toEqual([
       "GET /health",
       "POST /auth/start",
@@ -88,6 +88,7 @@ describe("경로 표", () => {
       "GET /docs/:slug",
       "GET /sitemap.xml",
       "GET /robots.txt",
+      "GET /llms.txt",
       "GET /invite/:token",
       "POST /invite/:token/start",
       "POST /invite/:token/accept",
@@ -150,6 +151,7 @@ describe("경로 표", () => {
       "POST /api/delegations/leave",
       "GET /sitemap.xml",
       "GET /robots.txt",
+      "GET /llms.txt",
       "POST /api/crash",
       "GET /admin/crash",
     ];
@@ -161,7 +163,7 @@ describe("경로 표", () => {
 });
 
 describe("HEAD(RFC 9110 §9.3.2, ADR-0044 갱신)", () => {
-  it.each([["/"], ["/download"], ["/docs"], ["/docs/faq"], ["/help"], ["/privacy"], ["/terms"], ["/licenses"], ["/me"], ["/sitemap.xml"], ["/robots.txt"]])("HEAD %s = GET의 상태·헤더, 빈 본문", async (path) => {
+  it.each([["/"], ["/download"], ["/docs"], ["/docs/faq"], ["/help"], ["/privacy"], ["/terms"], ["/licenses"], ["/me"], ["/sitemap.xml"], ["/robots.txt"], ["/llms.txt"]])("HEAD %s = GET의 상태·헤더, 빈 본문", async (path) => {
     const get = await exports.default.fetch(ORIGIN + path, { redirect: "manual" });
     await get.arrayBuffer();
     const head = await exports.default.fetch(ORIGIN + path, { method: "HEAD", redirect: "manual" });

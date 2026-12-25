@@ -175,6 +175,7 @@ const MATRIX: Readonly<Record<string, readonly MatrixCase[]>> = {
   // 검색 엔진용(ADR-0042 갱신): 자격과 무관하다
   "GET /sitemap.xml": [{ name: "색인 지도", request: plain("/sitemap.xml"), expect: all(200) }],
   "GET /robots.txt": [{ name: "robots", request: plain("/robots.txt"), expect: all(200) }],
+  "GET /llms.txt": [{ name: "AI 도구 안내", request: plain("/llms.txt"), expect: all(200) }],
   // 편집자 위임(구현 중 변경 106). T는 형식은 맞고 저장소에 없는 초대 토큰, D4는 관계가 없는 채널이다
   "GET /invite/:token": [{ name: "모르는 초대", request: plain(`/invite/${INVITE_UNKNOWN}`), expect: all(404) }],
   "POST /invite/:token/start": [{ name: "모르는 초대", request: form(`/invite/${INVITE_UNKNOWN}/start`), expect: all(404) }],

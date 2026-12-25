@@ -52,6 +52,22 @@ export type LoginOutcome =
   | { readonly type: "cancelled" }
   | { readonly type: "failed"; readonly code: LoginFailCode }
   | { readonly type: "user"; readonly channelId: string; readonly channelName: string };
+/**
+ * 이용약관 동의 요구(http/terms-state.ts가 정책 원천과 요청 시각으로 정한다). null이면 동의 화면이 꺼져 있다(시행 전).
+ * version = 지금 시행 중인 판의 시행일, required = 이 날짜 이후 판에 동의한 기록이 있어야 한다. 둘 다 YYYY-MM-DD라 글자 비교가 날짜 비교다
+ */
+export type TermsGate = { readonly version: string; readonly required: string };
+/** 동의 화면이 그릴 값. F 쿠키로 찾은 동의 대기 흐름 하나 */
+export type TermsView = {
+  readonly flowId: string;
+  readonly channelName: string;
+  /** new = 처음 온 채널, first = 허가됐지만 유효한 동의 기록이 없음, again = 예전 판에 동의한 기록이 있음 */
+  readonly kind: "new" | "first" | "again";
+  /** 초대에서 시작했고 그 초대를 아직 열 수 있으면 주인 이름 */
+  readonly inviteOwnerName: string | null;
+  /** 허가 행이 있는 채널만: 동의하지 않고 삭제를 요청할 때 쓰는 확인 값 */
+  readonly erase: { readonly channelId: string; readonly code: EraseCode } | null;
+};
 /** 앱 흐름의 종결 결과(루프백 303으로 앱 수신기에 가고, 내용은 redeem이 싣는다) */
 export type LoopbackResult = "ok" | "denied" | "cancelled" | "failed";
 /** denied·cancelled·failed는 웹 흐름, 그리고 port가 NULL인 앱 흐름의 failed다 */
@@ -69,6 +85,8 @@ export type FinishResult =
   | { readonly type: "denied"; readonly invitePending?: string }
   | { readonly type: "cancelled" }
   | { readonly type: "failed" }
+  /** 이용약관 동의를 기다린다(흐름만 바뀌고 허가·세션·초대는 그대로). Worker는 303 /auth/terms */
+  | { readonly type: "terms" }
   /** 흐름이 없거나 exchanging이 아니거나 만료: Worker는 r=failed */
   | { readonly type: "gone" };
 /** store finish(동기)의 결과: 앱 종결은 verifier를 담고 AuthStore가 트랜잭션 뒤 state로 바꾼다(verifier는 RPC 밖으로 나가지 않는다) */
@@ -90,6 +108,8 @@ export type DoneView = {
   readonly inviteOwnerName: string | null;
   /** 거부 이유(denied일 때만, 없으면 null, allowlist-open.md §4.3) */
   readonly denyReason: DenyReason | null;
+  /** 이용약관에 동의하지 않아 끝난 흐름(cancelled일 때만) */
+  readonly termsDeclined?: true;
   /** 거부된 흐름의 그 채널 삭제 요청 확인 값(사이트 개편 3회차). 옛 DO의 응답에는 없다 */
   readonly eraseCode?: EraseCode | null;
 };

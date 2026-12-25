@@ -20,6 +20,7 @@ import {
   CLIENT_MAX,
   FLOW_CAP,
   FLOW_TTL_MS,
+  answerTerms,
   cancelClaim,
   consume,
   continueApp,
@@ -30,6 +31,7 @@ import {
   liveFlowCount,
   loginPage,
   redeem,
+  termsView,
   throttle,
   type StartWindow,
 } from "./flows";
@@ -72,6 +74,8 @@ import type {
   StartAppResult,
   StartWebInviteResult,
   StartWebResult,
+  TermsGate,
+  TermsView,
   WebCheckResult,
 } from "./types";
 
@@ -231,7 +235,41 @@ export class AuthStore extends DurableObject<Env> {
   }
 
   /** hint: 콜백이 아는 흐름 종류·실패 사유(로그에만 쓴다, 구현 중 변경 43) */
-  async finish(flowId: string, outcome: LoginOutcome, admins: readonly string[], now: number, hint?: LoginLogHint): Promise<FinishResult> {
+  async finish(flowId: string, outcome: LoginOutcome, admins: readonly string[], now: number, hint: LoginLogHint | undefined, terms: TermsGate | null): Promise<FinishResult> {
+    return this.settleFlow(flowId, outcome, now, hint, (issued) => finish(this.db, flowId, outcome, issued, admins, now, terms));
+  }
+
+  /** 이용약관 동의 화면(ADR-0802). 대기 흐름이 없으면 null */
+  async termsView(binderHash: string, admins: readonly string[], gate: TermsGate, now: number): Promise<TermsView | null> {
+    if (!isHexHash(binderHash)) return null;
+    const fresh = freshEraseKey();
+    const r = await this.write(now, () => {
+      const v = termsView(this.db, binderHash, admins, gate, now);
+      return v === null ? null : { v, key: v.eraseFor === null ? null : eraseKey(this.db, fresh) };
+    });
+    if (r === null) return null;
+    const { eraseFor, ...v } = r.v;
+    return { ...v, erase: eraseFor === null || r.key === null ? null : { channelId: eraseFor, code: await eraseCode(r.key, eraseFor, now) } };
+  }
+
+  /** 동의 화면의 답. 결과는 finish와 같다(gone = 이미 답했거나 만료·다른 채널로 바뀜) */
+  async answerTerms(flowId: string, binderHash: string, agree: boolean, admins: readonly string[], now: number, gate: TermsGate): Promise<FinishResult> {
+    if (!isId(flowId) || !isHexHash(binderHash)) return { type: "gone" };
+    // 채널 값은 DO의 흐름 행에서 읽는다: 여기 outcome은 로그 이벤트를 고르는 데만 쓴다
+    const outcome: LoginOutcome = agree ? { type: "user", channelId: "", channelName: "" } : { type: "cancelled" };
+    const r = await this.settleFlow(flowId, outcome, now, agree ? {} : { reason: "terms" }, (issued) => answerTerms(this.db, { flowId, binderHash, agree }, issued, admins, now, gate));
+    // 상태가 실제로 바뀐 때만 남긴다(값 없음)
+    if (agree && (r.type === "web" || (r.type === "loopback" && r.result === "ok"))) log("auth.terms.agreed", {});
+    return r;
+  }
+
+  private async settleFlow(
+    flowId: string,
+    outcome: LoginOutcome,
+    now: number,
+    hint: LoginLogHint | undefined,
+    run: (issued: Parameters<typeof finish>[3]) => FinishSettled,
+  ): Promise<FinishResult> {
     let r: FinishResult;
     let logReason: DenyReason | "auto_allowed" | undefined;
     if (!isId(flowId)) r = { type: "gone" };
@@ -240,7 +278,7 @@ export class AuthStore extends DurableObject<Env> {
       const cookie = await mint("web");
       const csrf = newSecret();
       const grant = await mint("grant");
-      const settled: FinishSettled = await this.write(now, () => finish(this.db, flowId, outcome, { sessionId, cookie, csrf, grant }, admins, now));
+      const settled: FinishSettled = await this.write(now, () => run({ sessionId, cookie, csrf, grant }));
       // 로그용 값은 여기서 읽고 떼어 낸다: FinishResult(RPC 응답)의 모양은 그대로다(allowlist-open.md §3.8)
       const { logReason: lr, capInvalid, ...s } = settled;
       logReason = lr;

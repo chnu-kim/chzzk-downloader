@@ -141,6 +141,8 @@ export interface MdPage {
   /** 정책 문서 시행일 YYYY-MM-DD */
   readonly effective: string | null;
   readonly related: readonly string[];
+  /** 이용약관만(ADR-0802): 바로 앞 판의 시행일, 다시 동의가 필요한 판의 시행일들(이른 것부터), 마지막 동의 판에서 바뀐 요지 */
+  readonly terms?: { readonly previous: string; readonly consent: readonly string[]; readonly change: string };
   readonly blocks: readonly Block[];
 }
 

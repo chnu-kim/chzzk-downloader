@@ -69,7 +69,9 @@ export const EXTERNAL = [
 /** 원천에 쓸 수 있는 메일 주소(문의 한 곳) */
 export const MAILTO = ['chanuuuu@naver.com'];
 export const DECORATIVE_ALT = '(장식)';
-const META_KEYS = { 요지: 'summary', 수정: 'updated', 시행: 'effective', 관련: 'related' };
+const META_KEYS = { 요지: 'summary', 수정: 'updated', 시행: 'effective', 관련: 'related', '이전 시행': 'previous', 동의: 'consent', '바뀐 요지': 'change' };
+/** 달력에 있는 날짜인가(2027-02-30은 아니다) */
+const realDate = (s) => DATE_RE.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 const NOTE_TONES = { 정보: 'info', 주의: 'warning' };
 
 /**
@@ -198,10 +200,10 @@ export function parseMarkdown(src, where, opts = {}) {
   const head = /^# (\S.*)$/.exec(lines[0] ?? '');
   if (!head) fail(1, '첫 줄은 `# 제목`이어야 한다');
   const title = plainText(head[1], 1);
-  const meta = { summary: null, updated: null, effective: null, related: [] };
+  const meta = { summary: null, updated: null, effective: null, related: [], previous: null, consent: null, change: null };
   let i = 1;
   for (; i < lines.length && lines[i] !== ''; i++) {
-    const m = /^(요지|수정|시행|관련): (\S.*)$/.exec(lines[i]);
+    const m = /^(요지|수정|시행|관련|이전 시행|동의|바뀐 요지): (\S.*)$/.exec(lines[i]);
     if (!m) fail(i + 1, '제목 바로 아래에는 메타 줄(요지:·수정:·시행:·관련:)만 둔다. 본문 앞에 빈 줄');
     const key = META_KEYS[m[1]];
     if (!metaRule[key]) fail(i + 1, `${m[1]}: 줄은 이 원천에서 쓰지 않는다`);
@@ -213,8 +215,16 @@ export function parseMarkdown(src, where, opts = {}) {
       const slugs = m[2].split(', ');
       for (const s of slugs) if (!ID_RE.test(s)) fail(i + 1, `관련: 문서 slug 모양이 아니다: ${s}`);
       meta.related = slugs;
+    } else if (key === 'previous') {
+      if (!realDate(m[2])) fail(i + 1, '이전 시행: 날짜는 YYYY-MM-DD');
+      meta.previous = m[2];
+    } else if (key === 'consent') {
+      // 다시 동의가 필요한 판의 시행일들(ADR-0802)
+      const ds = m[2].split(', ');
+      if (!ds.every(realDate) || ds.some((d, k) => k > 0 && d <= ds[k - 1])) fail(i + 1, '동의: YYYY-MM-DD를 이른 것부터 ", "로 잇는다');
+      meta.consent = ds;
     } else {
-      meta.summary = plainText(m[2], i + 1);
+      meta[key] = plainText(m[2], i + 1);
     }
   }
   for (const [key, rule] of Object.entries(metaRule)) {

@@ -28,11 +28,11 @@ export const inviteFullPage = (config: Config, nav: Nav): Response => noticePage
  * 로그인이 곧 수락이다(delegation.md §5.1). 머리글에 [로그인] 링크를 두지 않는다(nav auth): 이 페이지의 버튼이 로그인이다.
  * 카카오톡 안이면 로그인 전에 기본 브라우저 안내를 미리 보인다(막지 않는다, spec-ia §7.2)
  */
-export function renderInvite(config: Config, m: { ownerName: string; token: string; entry: EntryContext }): Response {
+export function renderInvite(config: Config, m: { ownerName: string; token: string; entry: EntryContext; now: number }): Response {
   const owner = m.ownerName;
   const sc = COPY.invite.scope;
   const inApp = m.entry.inApp === "kakao" ? notice({ tone: "info", body: COPY.inAppHint, role: "none" }) : "";
-  const body = html`<p>${COPY.invite.body}</p><h2>${COPY.invite.scopeTitle}</h2><ul><li>${sc.can}</li><li>${sc.live}</li><li>${sc.revoke}</li></ul><p>${COPY.invite.validity(Math.round(INVITE_TTL_MS / DAY_MS))}</p>${consentBlock(COPY.invite.consent.use(owner))}`;
+  const body = html`<p>${COPY.invite.body}</p><h2>${COPY.invite.scopeTitle}</h2><ul><li>${sc.can}</li><li>${sc.live}</li><li>${sc.revoke}</li></ul><p>${COPY.invite.validity(Math.round(INVITE_TTL_MS / DAY_MS))}</p>${consentBlock(m.now, COPY.invite.consent.use(owner))}`;
   const actions = html`<form method="post" action="/invite/${m.token}/start"><button type="submit" class="btn btn-primary btn-lg">${COPY.loginWithChzzk}</button></form>`;
   // 버튼 뒤: 다른 계정 길 한 줄 → (카카오톡 안이면) 기본 브라우저 안내(spec-design S15 순서)
   const after = html`${consentAfter()}<p>${COPY.invite.otherAccount}</p>${inApp}`;

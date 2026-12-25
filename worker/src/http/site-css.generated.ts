@@ -1460,6 +1460,9 @@ td .cell-who {
 .status-card > * + * {
   margin-top: var(--space-16);
 }
+.status-card .disclosure-panel > * + * {
+  margin-top: var(--space-12);
+}
 .status-card > .actions {
   margin-top: var(--space-24);
 }
@@ -2826,4 +2829,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "615eb95a854eacdd";
+export const SITE_CSS_HASH = "ba243a93a66f65f7";

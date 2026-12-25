@@ -500,7 +500,7 @@ describe("/privacy", () => {
 describe("/terms", () => {
   it("이용약관: 시행일 time, 요약 상자, 제1조부터 제21조와 부칙, 목차", async () => {
     const t = await (await new Browser().get("/terms")).text();
-    expect(t).toContain(`<p class="meta">${COPY.effectiveLabel} <time class="num" datetime="2026-12-24">2026. 12. 24.</time> · <a href="#history">바뀐 점</a></p>`);
+    expect(t).toContain(`<p class="meta">${COPY.effectiveLabel} <time class="num" datetime="2027-02-01">2027. 2. 1.</time> · <a href="#history">바뀐 점</a></p>`);
     // 약관에도 바뀐 점(시행일·주요 내용) 절이 있다: 제4조의 게시 자리(legal-change-notice-channel-inadequate, 4회차)
     expect(t).toContain(`<h3 id="history">바뀐 점</h3>`);
     // 용어는 화면과 같은 ‘사용 허가’ 하나다(term-iyong-vs-sayong-heoga), 화면 아래 글자는 ‘메뉴’가 아니다(terms-link-called-menu)
@@ -516,7 +516,7 @@ describe("/terms", () => {
     }
     expect(t).toContain('<h2 id="addenda">부칙</h2>');
     // 날짜는 D49 형식이다(사이트 개편 5회차 legal-date-format-mixed)
-    expect(t).toContain("이 약관은 2026. 12. 24.부터 시행합니다.");
+    expect(t).toContain("이 약관은 2027. 2. 1.부터 시행합니다.");
     expect(t).not.toMatch(/\d{4}년 \d{1,2}월 \d{1,2}일/);
   });
 

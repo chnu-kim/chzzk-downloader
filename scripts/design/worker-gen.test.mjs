@@ -326,6 +326,14 @@ test('정책: 두 파일이 다 있어야 하고 시행: 줄이 필요하며 관
   assert.equal(cli(mk({ 'site/legal/terms.md': null }, { gen: false }), '--write', 'legal').status, 1, '파일 없음');
   assert.equal(cli(mk({ 'site/legal/terms.md': TERMS.replace('시행: 2030-01-01\n', '') }, { gen: false }), '--write', 'legal').status, 1, '시행 없음');
   assert.equal(cli(mk({ 'site/legal/terms.md': TERMS.replace('요지: 약관입니다.\n', '관련: one\n') }, { gen: false }), '--write', 'legal').status, 1, '관련');
+  // 이용약관 동의 판(ADR-0802): 세 줄을 함께, 날짜 순서, 이용약관에만
+  const meta = (prev, consent) => `시행: 2030-01-01\n이전 시행: ${prev}\n동의: ${consent}\n바뀐 요지: 요지입니다.\n`;
+  const legal = (terms, privacy = PRIVACY) => cli(mk({ 'site/legal/terms.md': terms, 'site/legal/privacy.md': privacy }, { gen: false }), '--write', 'legal').status;
+  const withMeta = (...a) => TERMS.replace('시행: 2030-01-01\n', meta(...a));
+  assert.equal(legal(withMeta('2029-01-01', '2029-01-01, 2030-01-01')), 0);
+  for (const [prev, consent] of [['2030-01-01', '2030-01-01'], ['2029-01-01', '2030-01-02'], ['2029-01-01', '2030-01-01, 2029-01-01'], ['2029-02-30', '2030-01-01']]) assert.equal(legal(withMeta(prev, consent)), 1, `${prev} / ${consent}`);
+  assert.equal(legal(TERMS.replace('시행: 2030-01-01\n', '시행: 2030-01-01\n동의: 2030-01-01\n')), 1, '셋을 함께');
+  assert.equal(legal(TERMS, PRIVACY.replace('시행: 2030-01-01\n', meta('2029-01-01', '2030-01-01'))), 1, '처리방침에는 없다');
   // 문서가 정책 앵커로 링크할 수 있다
   const d = mk({ 'site/docs/two.md': `${DOC_TWO}\n[보관](/privacy#keep)\n` }, { gen: false });
   assert.equal(cli(d, '--write').status, 0);

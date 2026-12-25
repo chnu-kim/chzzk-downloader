@@ -9,12 +9,15 @@ import { COPY } from "../../src/http/copy";
 import { LEGAL } from "../../src/http/legal.generated";
 import { FLASH_KINDS, type FlashKind } from "../../src/http/flash";
 import { DOCS_SECTION_PAGES, FOOTER, htmlPage, type Shell, THEME_COLOR } from "../../src/http/layout";
-import { busyPage, consentAfter, consentBlock, donePage, loginConfirmPage, mailDraftHref, NEXT, noticePage, outdatedPage, rateLimitedPage, retryWait, serverErrorPage, termsEffective } from "../../src/http/pages";
+import { busyPage, consentAfter, consentBlock, donePage, loginConfirmPage, termsPage, mailDraftHref, NEXT, noticePage, outdatedPage, rateLimitedPage, retryWait, serverErrorPage, termsEffective } from "../../src/http/pages";
 import { SITE_CSS } from "../../src/http/site-css.generated";
 import { csrfInput, dataTable, disclosure, errorSummary, field, linkButton, notice, postButton } from "../../src/http/ui";
-import type { DoneView } from "../../src/store/types";
+import type { DoneView, TermsView } from "../../src/store/types";
 
 const CONFIG = { authorizeUrl: "https://chzzk.example.invalid/authorize", publicOrigin: "https://worker.test" } as unknown as Config;
+/** 이용약관 동의 화면 시행일(2027-02-01 KST) 전과 정각 */
+const BEFORE = Date.UTC(2027, 0, 15);
+const AFTER = Date.parse("2027-02-01T00:00:00+09:00");
 const CH = "0".repeat(30) + "c3";
 const CSRF = "C".repeat(43);
 const view = (o: Partial<DoneView>): DoneView => ({ kind: "web", status: "denied", channelName: "합성채널", channelId: CH, inviteOwnerName: null, denyReason: null, ...o });
@@ -485,11 +488,11 @@ describe("donePage", () => {
   });
 
   it("consentBlock의 약관 동의 문장은 지금 약관 시행일(원천 terms.md)을 적는다", () => {
-    const iso = LEGAL.find((l) => l.slug === "terms")?.effective ?? "";
+    const iso = LEGAL.find((l) => l.slug === "terms")?.terms?.previous ?? "";
     const [y, m, d] = iso.split("-").map(Number);
-    expect(termsEffective()).toBe(`${y}. ${m}. ${d}.`);
+    expect(termsEffective(BEFORE)).toBe(`${y}. ${m}. ${d}.`);
     // 문장 속 ‘이용약관’이 약관 링크다(버튼과 문장 사이에 링크 묶음을 두지 않는다)
-    expect(renderHtml(consentBlock())).toContain(COPY.landing.consent.terms(termsEffective()).replace(COPY.termsTitle, `<a href="/terms">${COPY.termsTitle}</a>`));
+    expect(renderHtml(consentBlock(BEFORE))).toContain(COPY.landing.consent.terms(termsEffective(BEFORE)).replace(COPY.termsTitle, `<a href="/terms">${COPY.termsTitle}</a>`));
   });
 
   it("거부: 요약 dl(채널·채널 ID) → 본문 → 다음 행동 → [도움말: 로그인이 거부될 때]. 흐름이 없으면 요약이 없다", async () => {
@@ -573,9 +576,49 @@ describe("donePage", () => {
   });
 });
 
+describe("이용약관 동의 화면(ADR-0802)", () => {
+  const v = (o: Partial<TermsView> = {}): TermsView => ({ flowId: "f".repeat(22), channelName: "합성채널", kind: "new", inviteOwnerName: null, erase: null, ...o });
+
+  it("시행 뒤: 로그인 전 화면에는 ‘동의한 것으로 봅니다’가 없고 시행일은 새 판이다", () => {
+    expect(renderHtml(consentBlock(AFTER))).not.toContain("/terms");
+    expect(termsEffective(AFTER - 1)).toBe("2026. 12. 24.");
+    expect(termsEffective(AFTER)).toBe("2027. 2. 1.");
+  });
+
+  it("새 채널: 이유 한 문장 → 두 줄 → 동의 문장 → 버튼 둘(채움 하나), 흐름·판 숨은 칸, 루프백 CSP, 지우기 줄 없음", async () => {
+    const res = termsPage(CONFIG, v({ channelName: "<b>이름" }), AFTER);
+    expect(res.headers.get("Content-Security-Policy")).toContain("http://127.0.0.1:*");
+    const t = await res.text();
+    expectSkeleton(t);
+    expect(t).toContain("&lt;b&gt;이름");
+    expect(t).toContain('name="flow" value="ffffffffffffffffffffff"');
+    expect(t).toContain('name="version" value="2027-02-01"');
+    expect(countOf(t, /btn btn-primary/g)).toBe(1);
+    expect(t.indexOf("만 14세 이상이며")).toBeLessThan(t.indexOf('value="agree"'));
+    expect(t.indexOf('value="agree"')).toBeLessThan(t.indexOf('value="decline"'));
+    expect(t).not.toContain("<details");
+  });
+
+  it("기록 없는 기존 채널·다시 동의·초대는 문장이 다르고, 확인 값은 접힌 줄에 있다", async () => {
+    const first = await termsPage(CONFIG, v({ kind: "first", erase: { channelId: CH, code: { code: "AB12CD34", validUntil: AFTER } } }), AFTER).text();
+    expect(first).toContain(COPY.termsPage.lead.first("합성채널"));
+    expect(first).toMatch(/<details[\s\S]*AB12CD34[\s\S]*<\/details>/);
+    const again = await termsPage(CONFIG, v({ kind: "again", inviteOwnerName: "합성주인" }), AFTER).text();
+    expect(again).toContain(LEGAL.find((l) => l.slug === "terms")?.terms?.change);
+    expect(again).toContain('href="/terms#history"');
+    expect(again).toContain(COPY.termsPage.invite("합성주인"));
+  });
+
+  it("동의하지 않은 완료 판은 치지직에서 취소했다고 말하지 않는다", async () => {
+    const t = await donePage(CONFIG, "cancelled", { ...view({}), kind: "web", status: "cancelled", termsDeclined: true }, null, DESKTOP).text();
+    expect(t).toContain(COPY.termsPage.declined);
+    expect(t).not.toContain(COPY.doneCancelled.body);
+  });
+});
+
 describe("loginConfirmPage", () => {
   it("h1 → 순서 셋(ol) → 경고(라이브 영역 아님) → 고지(약관 문장 링크) → [계속] 하나(채움 lg) → 처리방침 보조 줄, action 없는 폼, 링크 묶음 없음, 루프백 CSP", async () => {
-    const res = loginConfirmPage(CONFIG);
+    const res = loginConfirmPage(CONFIG, BEFORE);
     expect(res.headers.get("Content-Security-Policy")).toContain("http://127.0.0.1:*");
     const t = await res.text();
     expectSkeleton(t);
@@ -604,14 +647,14 @@ describe("loginConfirmPage", () => {
   });
 
   it("consentBlock: 제목 + 다섯 줄(수집·쓰임·보관·제외·철회) + 약관 동의 문장(속 약관 링크)으로 끝나고, 처리방침은 consentAfter, use를 바꿀 수 있다(consent-without-terms)", () => {
-    const d = renderHtml(consentBlock());
+    const d = renderHtml(consentBlock(BEFORE));
     expect(d).toContain(`<h2>${COPY.consentTitle}</h2>`);
     const c = COPY.landing.consent;
-    const terms = c.terms(termsEffective()).replace(COPY.termsTitle, `<a href="/terms">${COPY.termsTitle}</a>`);
+    const terms = c.terms(termsEffective(BEFORE)).replace(COPY.termsTitle, `<a href="/terms">${COPY.termsTitle}</a>`);
     expect(d.endsWith(`<ul><li>${c.collect}</li><li>${c.use}</li><li>${c.keep}</li><li>${c.exclude}</li><li>${c.revoke}</li></ul><p>${terms}</p>`)).toBe(true);
     expect(renderHtml(consentAfter())).toBe(`<p class="meta"><a href="/privacy">${COPY.privacyTitle}</a></p>`);
     expect(d).toContain(COPY.landing.consent.use);
-    const u = renderHtml(consentBlock("다른 쓰임."));
+    const u = renderHtml(consentBlock(BEFORE, "다른 쓰임."));
     expect(u).toContain("<li>다른 쓰임.</li>");
     expect(u).not.toContain(COPY.landing.consent.use);
   });

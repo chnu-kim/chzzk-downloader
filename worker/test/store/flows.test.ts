@@ -84,7 +84,7 @@ describe("start 스로틀·상한", () => {
   it("종결해도 흐름 만료를 앞당기지 않는다(슬롯 순환이 늘지 않는다)", async () => {
     const stub = await closedStub();
     const b = await begin(stub);
-    expect(await stub.finish(b.flowId, { type: "cancelled" }, ADMINS, T0 + 60_000)).toMatchObject({ type: "loopback", result: "cancelled" });
+    expect(await stub.finish(b.flowId, { type: "cancelled" }, ADMINS, T0 + 60_000, undefined, null)).toMatchObject({ type: "loopback", result: "cancelled" });
     const rows = await query<{ expires_at: number }>(stub, "SELECT expires_at FROM flow WHERE id = ?", b.flowId);
     expect(rows).toEqual([{ expires_at: T0 + 10 * 60_000 }]);
   });
@@ -174,7 +174,7 @@ describe("행 수 상한(무료 한도 계산의 전제, 구현 중 변경 19 (�
       flowId = k.flowId;
     });
     const w4 = await delta(stub, async () => {
-      const f = await stub.finish(flowId, { type: "user", channelId: B2, channelName: "채널" }, ADMINS, T0);
+      const f = await stub.finish(flowId, { type: "user", channelId: B2, channelName: "채널" }, ADMINS, T0, undefined, null);
       if (f.type !== "loopback") throw new Error("finish");
       grant = f.grant;
     });
@@ -280,7 +280,7 @@ describe("흐름 전이", () => {
     await stub.allow(B2, "", A1, T0);
     const b = await begin(stub);
     await runInDurableObject(stub, (i) => i.db.run("UPDATE flow SET port = NULL"));
-    expect(await stub.finish(b.flowId, { type: "user", channelId: B2, channelName: "채널" }, ADMINS, T0)).toEqual({ type: "failed" });
+    expect(await stub.finish(b.flowId, { type: "user", channelId: B2, channelName: "채널" }, ADMINS, T0, undefined, null)).toEqual({ type: "failed" });
     expect(await query(stub, "SELECT status, fail_code, grant_hash FROM flow")).toEqual([{ status: "failed", fail_code: "user", grant_hash: null }]);
     expect(await query(stub, "SELECT count(*) AS n FROM session")).toEqual([{ n: 0 }]);
   });
@@ -291,7 +291,7 @@ describe("finish·redeem 표", () => {
     const stub = await closedStub();
     await stub.allow(B2, "", A1, T0);
     const b = await begin(stub);
-    const f = await stub.finish(b.flowId, { type: "user", channelId: B2, channelName: "채널" }, ADMINS, T0);
+    const f = await stub.finish(b.flowId, { type: "user", channelId: B2, channelName: "채널" }, ADMINS, T0, undefined, null);
     if (f.type !== "loopback") throw new Error(f.type);
     expect(f).toMatchObject({ result: "ok", port: PORT });
     expect(isToken("grant", f.grant)).toBe(true);
@@ -319,7 +319,7 @@ describe("finish·redeem 표", () => {
     const stub = await closedStub();
     await stub.allow(B2, "", A1, T0);
     const b = await begin(stub);
-    const f = await stub.finish(b.flowId, { type: "user", channelId: B2, channelName: "채널" }, ADMINS, T0 + 480_000);
+    const f = await stub.finish(b.flowId, { type: "user", channelId: B2, channelName: "채널" }, ADMINS, T0 + 480_000, undefined, null);
     if (f.type !== "loopback") throw new Error(f.type);
     expect((await stub.redeem(await sha(f.grant), b.verifier, ADMINS, T0 + 590_000)).status).toBe("ok");
     expect(await query(stub, "SELECT expires_at FROM flow")).toEqual([{ expires_at: T0 + 600_000 }]);
@@ -328,7 +328,7 @@ describe("finish·redeem 표", () => {
   it("허용되지 않은 채널: denied + 거부 기록", async () => {
     const stub = await closedStub();
     const b = await begin(stub);
-    const f = await stub.finish(b.flowId, { type: "user", channelId: C3, channelName: "남의 채널" }, ADMINS, T0);
+    const f = await stub.finish(b.flowId, { type: "user", channelId: C3, channelName: "남의 채널" }, ADMINS, T0, undefined, null);
     if (f.type !== "loopback") throw new Error(f.type);
     expect(f.result).toBe("denied");
     expect(await stub.redeem(await sha(f.grant), b.verifier, ADMINS, T0)).toEqual({ status: "denied", channelName: "남의 채널" });
@@ -348,7 +348,7 @@ describe("finish·redeem 표", () => {
     for (const [outcome, result, want] of cases) {
       const stub = await closedStub();
       const b = await begin(stub);
-      const f = await stub.finish(b.flowId, outcome, ADMINS, T0);
+      const f = await stub.finish(b.flowId, outcome, ADMINS, T0, undefined, null);
       if (f.type !== "loopback") throw new Error(f.type);
       expect(f.result).toBe(result);
       expect(await stub.redeem(await sha(f.grant), b.verifier, ADMINS, T0)).toEqual(want);
@@ -358,10 +358,10 @@ describe("finish·redeem 표", () => {
   it("두 번째 finish는 gone, 틀린 verifier는 not_found이고 쓰지 않는다", async () => {
     const stub = await closedStub();
     const b = await begin(stub);
-    const f = await stub.finish(b.flowId, { type: "cancelled" }, ADMINS, T0);
+    const f = await stub.finish(b.flowId, { type: "cancelled" }, ADMINS, T0, undefined, null);
     if (f.type !== "loopback") throw new Error(f.type);
-    expect(await stub.finish(b.flowId, { type: "cancelled" }, ADMINS, T0)).toEqual({ type: "gone" });
-    expect(await stub.finish("x", { type: "cancelled" }, ADMINS, T0)).toEqual({ type: "gone" });
+    expect(await stub.finish(b.flowId, { type: "cancelled" }, ADMINS, T0, undefined, null)).toEqual({ type: "gone" });
+    expect(await stub.finish("x", { type: "cancelled" }, ADMINS, T0, undefined, null)).toEqual({ type: "gone" });
     const gh = await sha(f.grant);
     const before = await meter(stub);
     expect(await stub.redeem(gh, await sha256B64url(newSecret()), ADMINS, T0)).toEqual({ status: "not_found" });
@@ -375,11 +375,11 @@ describe("finish·redeem 표", () => {
     const a = await closedStub();
     await a.allow(B2, "", A1, T0);
     const x = await begin(a);
-    const fx = await a.finish(x.flowId, { type: "user", channelId: B2, channelName: "채널" }, ADMINS, T0);
+    const fx = await a.finish(x.flowId, { type: "user", channelId: B2, channelName: "채널" }, ADMINS, T0, undefined, null);
     if (fx.type !== "loopback") throw new Error(fx.type);
     expect((await a.redeem(await sha(fx.grant), x.verifier, ADMINS, T0 + 119_999)).status).toBe("ok");
     const y = await begin(a);
-    const fy = await a.finish(y.flowId, { type: "cancelled" }, ADMINS, T0);
+    const fy = await a.finish(y.flowId, { type: "cancelled" }, ADMINS, T0, undefined, null);
     if (fy.type !== "loopback") throw new Error(fy.type);
     expect(await a.redeem(await sha(fy.grant), y.verifier, ADMINS, T0 + 120_000)).toEqual({ status: "not_found" });
   });
@@ -392,14 +392,14 @@ describe("finish·redeem 표", () => {
     const boot = await closedStub();
     await boot.allow(B2, "", A1, T0);
     const b = await begin(boot);
-    expect(await boot.finish(b.flowId, { type: "user", channelId: B2, channelName: "x" }, [], T0)).toMatchObject({ type: "loopback", result: "denied" });
+    expect(await boot.finish(b.flowId, { type: "user", channelId: B2, channelName: "x" }, [], T0, undefined, null)).toMatchObject({ type: "loopback", result: "denied" });
   });
 
   it("redeem 전에 허용에서 빠지면 redeem은 denied이고 흐름 행이 사라진다", async () => {
     const stub = await closedStub();
     await stub.allow(B2, "", A1, T0);
     const b = await begin(stub);
-    const f = await stub.finish(b.flowId, { type: "user", channelId: B2, channelName: "채널" }, ADMINS, T0);
+    const f = await stub.finish(b.flowId, { type: "user", channelId: B2, channelName: "채널" }, ADMINS, T0, undefined, null);
     if (f.type !== "loopback") throw new Error(f.type);
     expect(await stub.disallow(B2, A1, ADMINS, T0 + 10)).toEqual({ ok: true });
     expect(await stub.redeem(await sha(f.grant), b.verifier, ADMINS, T0 + 20)).toEqual({ status: "denied", channelName: "채널", reason: "blocked" });
@@ -411,7 +411,7 @@ describe("finish·redeem 표", () => {
     const stub = await closedStub();
     await stub.allow(B2, "", A1, T0);
     const b = await begin(stub);
-    const f = await stub.finish(b.flowId, { type: "user", channelId: B2, channelName: "채널" }, ADMINS, T0);
+    const f = await stub.finish(b.flowId, { type: "user", channelId: B2, channelName: "채널" }, ADMINS, T0, undefined, null);
     if (f.type !== "loopback") throw new Error(f.type);
     await runInDurableObject(stub, (i) => i.db.run("DELETE FROM session"));
     expect(await stub.redeem(await sha(f.grant), b.verifier, ADMINS, T0 + 20)).toEqual({ status: "failed", code: "session" });
@@ -431,7 +431,7 @@ describe("finish·redeem 표", () => {
     if (!s.ok) throw new Error("startWeb");
     const k = await stub.consume(await sha(s.state), await sha(s.binder), T0);
     if (!k.ok) throw new Error("consume");
-    expect(await stub.finish(k.flowId, { type: "user", channelId: C3, channelName: "남" }, ADMINS, T0)).toEqual({ type: "denied" });
+    expect(await stub.finish(k.flowId, { type: "user", channelId: C3, channelName: "남" }, ADMINS, T0, undefined, null)).toEqual({ type: "denied" });
     const v = await stub.doneView(await sha(s.binder), T0 + 1);
     expect(v).toEqual({ kind: "web", status: "denied", channelName: "남", channelId: C3, inviteOwnerName: null, denyReason: null, eraseCode: expect.objectContaining({ code: expect.stringMatching(/^[0-9A-Z]{8}$/) }) });
     // 거부 판의 확인 값은 그 채널의 내 기기 값과 같다(채널에 묶인다)
@@ -453,7 +453,7 @@ describe("finish·redeem 표", () => {
     const k = await stub.consume(await sha(c.state), await sha(c.binder), T0);
     if (!k.ok) throw new Error("consume");
     await stub.allow(B2, "", A1, T0);
-    await stub.finish(k.flowId, { type: "user", channelId: B2, channelName: "채널" }, ADMINS, T0);
+    await stub.finish(k.flowId, { type: "user", channelId: B2, channelName: "채널" }, ADMINS, T0, undefined, null);
     const v = await stub.doneView(await sha(c.binder), T0);
     expect(v).toEqual({ kind: "app", status: "ok", channelName: null, channelId: null, inviteOwnerName: null, denyReason: null });
     expect(v).not.toHaveProperty("userCode");

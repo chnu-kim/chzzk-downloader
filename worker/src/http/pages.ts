@@ -5,15 +5,15 @@
 import type { Config } from "../config";
 import type { EntryContext } from "../core/entry";
 import { html, type SafeHtml } from "../core/html";
-import type { DoneView, EraseCode } from "../store/types";
+import type { DoneView, EraseCode, TermsView } from "../store/types";
 import { COPY } from "./copy";
 import { formatDate, kst } from "./format";
 import { HELP } from "./help.generated";
-import { LEGAL } from "./legal.generated";
 import { linkWords } from "./markup";
 import { icon, type WorkerIconName } from "./icon";
 import { htmlPage, type Nav } from "./layout";
-import { linkButton, notice } from "./ui";
+import { termsState } from "./terms-state";
+import { disclosure, linkButton, notice } from "./ui";
 
 export type DoneR = "ok" | "denied" | "cancelled" | "failed";
 
@@ -159,20 +159,19 @@ export function outdatedPage(config: Config): Response {
   });
 }
 
-/** 지금 이용약관의 시행일(D49 형식). 원천 site/legal/terms.md의 ‘시행:’ 줄이다 */
-export function termsEffective(): string {
-  const iso = LEGAL.find((d) => d.slug === "terms")?.effective ?? null;
-  const m = iso === null ? null : /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+/** 지금 시행 중인 이용약관의 시행일(D49 형식) */
+export function termsEffective(now: number): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(termsState(now).version);
   if (m === null) throw new Error("이용약관 시행일이 없다");
   return formatDate({ y: Number(m[1]), mo: Number(m[2]), d: Number(m[3]), h: 0, mi: 0 });
 }
 
 /** 로그인 전 고지 네 줄(받는 정보·쓰는 곳·받지 않는 정보·끊는 길) + 처리방침 링크. 내 기기·초대·앱 로그인 확인이 같이 쓴다 */
-export function consentBlock(use: string = COPY.landing.consent.use, revoke: string = COPY.landing.consent.revoke): SafeHtml {
+export function consentBlock(now: number, use: string = COPY.landing.consent.use, revoke: string = COPY.landing.consent.revoke): SafeHtml {
   const c = COPY.landing.consent;
   // 로그인 직전에 약관 동의와 두 문서를 함께 보인다(이용약관 제3조 ②, 처리방침 제3조·제7조). 약관 시행일을 적어 약관이 바뀌면 다음 로그인 화면이 알린다(제4조 ③)
   // 동의 문장 바로 아래가 주 버튼이다(사이트 개편 3회차: 문서 링크 묶음이 문장과 버튼 사이에 끼어 버튼이 묻혔다). 약관은 문장 안 링크, 처리방침은 버튼 아래 보조 줄(consentAfter)
-  return html`<h2>${COPY.consentTitle}</h2><ul><li>${c.collect}</li><li>${use}</li><li>${c.keep}</li><li>${c.exclude}</li><li>${revoke}</li></ul><p>${linkWords(c.terms(termsEffective()), [[COPY.termsTitle, "/terms"]])}</p>`;
+  return html`<h2>${COPY.consentTitle}</h2><ul><li>${c.collect}</li><li>${use}</li><li>${c.keep}</li><li>${c.exclude}</li><li>${revoke}</li></ul>${termsState(now).gate !== null ? "" : html`<p>${linkWords(c.terms(termsEffective(now)), [[COPY.termsTitle, "/terms"]])}</p>`}`;
 }
 
 /** 동의 블록의 버튼 아래 보조 줄: 처리방침 링크(동의 문장의 약관 링크와 짝) */
@@ -182,11 +181,11 @@ export const consentAfter = (): SafeHtml => html`<p class="meta"><a href="/priva
  * 앱 로그인 확인(S12): 제목 → 무슨 일이 이어지는지 단계 셋 → 경고(정적, 라이브 영역 아님) → 고지 → [계속].
  * 폼에 action 속성이 없어(현재 주소로 POST) handle이 본문에 나오지 않는다. [계속]이 이 페이지의 유일한 채움 버튼이다
  */
-export function loginConfirmPage(config: Config): Response {
+export function loginConfirmPage(config: Config, now: number): Response {
   const s = COPY.loginSteps;
   const head = html`<h1>${COPY.loginTitle}</h1>`;
   // 흐름 화면은 다른 곳으로 새는 링크를 두지 않는다(머리글도 도움말 하나, spec-ia §2.1): 링크 묶음 없이 문의 줄만
-  const body = html`<ol class="steps" aria-label="${s.a11y}"><li>${s.chzzk}</li><li>${s.signIn}</li><li>${s.back}</li></ol>${notice({ tone: "warning", body: COPY.loginWarning, role: "none" })}${consentBlock()}`;
+  const body = html`<ol class="steps" aria-label="${s.a11y}"><li>${s.chzzk}</li><li>${s.signIn}</li><li>${s.back}</li></ol>${notice({ tone: "warning", body: COPY.loginWarning, role: "none" })}${consentBlock(now)}`;
   const actions = html`<form method="post"><button type="submit" class="btn btn-primary btn-lg">${COPY.loginContinue}</button></form>`;
   return htmlPage(config, 200, COPY.loginTitle, statusCard({ head, body, actions, after: consentAfter(), home: false }), {
     shell: "status",
@@ -194,6 +193,40 @@ export function loginConfirmPage(config: Config): Response {
     loopbackFormAction: true,
   });
 }
+
+/** 동의 화면의 주소(routes.ts의 두 행과 같다) */
+export const TERMS_PATH = "/auth/terms";
+
+/**
+ * 이용약관 동의(ADR-0802): 제목 → 왜 묻는지 한 문장(다시 동의면 바뀐 요지) → 중요한 내용 두 줄 → (초대면 한 줄) → 동의 문장 → 버튼 둘.
+ * 숨은 칸 flow·version은 이 화면이 보인 흐름과 판이다. 앱 흐름의 답은 루프백으로 가므로 폼 주소에 루프백을 허용한다(앱 로그인 확인과 같다)
+ */
+export function termsPage(config: Config, v: TermsView, now: number): Response {
+  const c = COPY.termsPage;
+  const s = termsState(now);
+  const again = v.kind === "again" && s.change !== null ? html`<p>${s.change} <a href="/terms#history">${COPY.legalChange.link(COPY.termsTitle)}</a></p>` : "";
+  const invite = v.inviteOwnerName === null ? "" : html`<p>${c.invite(v.inviteOwnerName)}</p>`;
+  const body = html`<p>${c.lead[v.kind](v.channelName)}</p>${again}<ul><li>${c.scope}</li><li>${c.liability}</li></ul>${invite}<p>${linkWords(c.statement(termsEffective(now)), [[COPY.termsTitle, "/terms"]])}</p>`;
+  const form = html`<form method="post" action="${TERMS_PATH}"><input type="hidden" name="flow" value="${v.flowId}"><input type="hidden" name="version" value="${s.version}"><div class="actions"><button type="submit" name="choice" value="agree" class="btn btn-primary btn-lg">${c.agree}</button><button type="submit" name="choice" value="decline" class="btn btn-lg">${c.decline}</button></div></form>`;
+  const md = COPY.mailDraft;
+  // 웹 로그인이 끝난 기존 이용자는 동의하지 않으면 내 계정을 열 수 없다: 삭제를 요청하는 길을 여기에 둔다(처리방침 제10조)
+  const erase =
+    v.erase === null
+      ? undefined
+      : disclosure(
+          c.erase.title,
+          html`<p>${c.erase.body}</p>${eraseCodeSummary(v.erase.code)}${mailDraftAction(md.eraseButton, mailDraftHref(md.eraseSubject, [[md.channelName, v.channelName], [COPY.channelIdLabel, v.erase.channelId], [COPY.meDelete.codeLabel, v.erase.code.code]]))}`,
+        );
+  return htmlPage(config, 200, c.title, statusCard({ head: html`<h1>${c.title}</h1>`, body: html`${body}${form}`, ...(erase === undefined ? {} : { after: erase }), home: false }), {
+    shell: "status",
+    nav: { kind: "auth" },
+    loopbackFormAction: true,
+  });
+}
+
+/** 이미 답했거나 시간이 지난 동의 화면(두 번 누르기·뒤로 가기·다른 탭에서 채널이 바뀜). 아무것도 다시 발급하지 않는다 */
+export const termsGonePage = (config: Config): Response =>
+  noticePage(config, 409, COPY.termsPage.gone.title, COPY.termsPage.gone.body, { nav: { kind: "auth" }, next: COPY.termsPage.gone.next, links: [NEXT.me, NEXT.appLogin] });
 
 /**
  * 제목과 본문(‘이름: 값’ 줄)을 채운 문의 메일 주소(RFC 6068). 값을 모르는 줄도 ‘이름: ’으로 남긴다(사이트 개편 5회차: 값이 없으면
@@ -287,7 +320,8 @@ function doneParts(config: Config, r: DoneR, view: DoneView | null, entry: Entry
       // 앱 흐름은 ‘앱으로 돌아가 …’가 첫 문장이다(ADR-0046). 웹 흐름은 [다시 로그인].
       // 흐름 종류를 모르면(흐름 만료 뒤 새로고침 등) 두 길을 함께 안내한다(사이트 개편 5회차 done-page-refresh-loses-context)
       const head = statusTitle("info", "muted", COPY.doneCancelled.title);
-      if (web) return { title: COPY.doneCancelled.title, head, body: html`<p>${COPY.doneCancelled.body}</p>`, actions: RELOGIN, links: [] };
+      const why = view?.termsDeclined === true ? COPY.termsPage.declined : COPY.doneCancelled.body;
+      if (web) return { title: COPY.doneCancelled.title, head, body: html`<p>${why}</p>`, actions: RELOGIN, links: [] };
       if (view === null) return { title: COPY.doneCancelled.title, head, body: html`<p>${COPY.doneCancelled.body}</p><p>${COPY.unknownRetry.body}</p>`, actions: RELOGIN, links: [NEXT.appLogin] };
       return { title: COPY.doneCancelled.title, head, body: html`<p>${COPY.doneCancelled.body}</p><p>${COPY.appRetry.body}</p>`, links: [NEXT.appLogin] };
     }

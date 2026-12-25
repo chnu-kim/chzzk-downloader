@@ -14,7 +14,7 @@ import { type CookieSpec, cookieSpec } from "./core/cookies";
 import { type Logger, log, silent } from "./core/log";
 import { asset, faviconAlias } from "./http/assets";
 import { adminAllow, adminAutoAllow, adminDeniedAllow, adminDeniedDismiss, adminDisallow, adminDisallowConfirm, adminPage, adminRevokeSession } from "./http/admin";
-import { authRedeem, authStart, callback, claimCancel, done, inviteStart, loginContinue, loginPageGet, pollGone, webStart } from "./http/auth";
+import { authRedeem, authStart, callback, claimCancel, done, inviteStart, loginContinue, loginPageGet, pollGone, termsGet, termsPost, webStart } from "./http/auth";
 import { adminCrash, crashPost } from "./http/crash";
 import { delegationsLeave, editorsInvite, editorsRemove } from "./http/editors";
 import { delegationDone, delegationLeave, inviteAccept, inviteGet } from "./http/invite";
@@ -75,6 +75,9 @@ export const ROUTES: readonly Route[] = [
   { method: "POST", pattern: "/auth/web/start", auth: "none", handler: webStart },
   { method: "GET", pattern: CALLBACK_PATH, auth: "flow", handler: callback, quiet: true },
   { method: "GET", pattern: "/auth/done", auth: "none", handler: done },
+  // 이용약관 동의(ADR-0802). 세션 없이 F 쿠키가 증거이고 URL에 값이 없다
+  { method: "GET", pattern: "/auth/terms", auth: "flow", handler: termsGet },
+  { method: "POST", pattern: "/auth/terms", auth: "flow", handler: termsPost },
   { method: "POST", pattern: "/auth/redeem", auth: "none", handler: authRedeem },
   { method: "POST", pattern: "/auth/poll", auth: "none", handler: pollGone },
   { method: "POST", pattern: "/auth/refresh", auth: "refresh", handler: refresh },
@@ -176,6 +179,8 @@ export const PAGE_ROUTES: ReadonlySet<string> = new Set([
   "POST /auth/login/:handle",
   "POST /auth/web/start",
   "GET /auth/done",
+  "GET /auth/terms",
+  "POST /auth/terms",
   "POST /auth/claim/cancel",
   "GET /",
   "GET /download",
@@ -240,7 +245,7 @@ export const HEAD_AS_GET: ReadonlySet<string> = new Set([
 ]);
 
 /** /auth/ 아래에서 끝 '/'를 정규화하는 사람용 화면(사이트 개편 5회차 trailing-slash-inconsistent). 콜백은 code가 실려 있어 다루지 않는다 */
-const AUTH_SLASH_PATTERNS: readonly string[] = ["/auth/done", "/auth/login/:handle"];
+const AUTH_SLASH_PATTERNS: readonly string[] = ["/auth/done", "/auth/terms", "/auth/login/:handle"];
 
 /**
  * 끝 '/'를 떼면 GET 화면 경로와 맞는 경로의 정규 주소(없으면 null). '/' 자체는 다루지 않는다.

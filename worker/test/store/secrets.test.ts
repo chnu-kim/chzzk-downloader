@@ -29,7 +29,7 @@ describe("토큰 원문은 저장되지 않는다", () => {
     dumps.push(await dump(stub));
     const k = await stub.consume(await sha(c.state), await sha(c.binder), T0);
     if (!k.ok) throw new Error("consume");
-    const f = await stub.finish(k.flowId, { type: "user", channelId: A1, channelName: "관리자" }, ADMINS, T0);
+    const f = await stub.finish(k.flowId, { type: "user", channelId: A1, channelName: "관리자" }, ADMINS, T0, undefined, null);
     if (f.type !== "loopback" || f.result !== "ok") throw new Error("finish");
     tokens.push(f.grant);
     const afterFinish = await dump(stub);
@@ -56,7 +56,7 @@ describe("토큰 원문은 저장되지 않는다", () => {
     dumps.push(await dump(stub));
     const wk = await stub.consume(await sha(web.state), await sha(web.binder), T0);
     if (!wk.ok) throw new Error("webConsume");
-    const wf = await stub.finish(wk.flowId, { type: "user", channelId: A1, channelName: "관리자" }, ADMINS, T0);
+    const wf = await stub.finish(wk.flowId, { type: "user", channelId: A1, channelName: "관리자" }, ADMINS, T0, undefined, null);
     if (wf.type !== "web") throw new Error("webFinish");
     tokens.push(wf.cookieToken);
     dumps.push(await dump(stub));

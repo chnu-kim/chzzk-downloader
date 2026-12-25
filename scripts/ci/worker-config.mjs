@@ -351,7 +351,8 @@ function mdPageErrors(v, type, at) {
     return keysAre(v, ['title', 'items']) && isStr(v.title) && Array.isArray(v.items) && v.items.length > 0 && v.items.every(item) ? [] : [`${at}: 문서 묶음 모양이 아니다`];
   }
   const req = type === 'HelpTopic' ? ['id', 'title', 'blocks'] : ['slug', 'title', 'summary', 'updated', 'effective', 'related', 'blocks'];
-  const opt = [];
+  // 이용약관의 동의 판(ADR-0802). 다른 쪽에는 없다
+  const opt = v.slug === 'terms' ? ['terms'] : [];
   if (!keysAre(v, req, opt)) return [`${at}: ${type} 키 모양이 아니다`];
   const id = v.id ?? v.slug;
   const errs = [];
@@ -359,6 +360,11 @@ function mdPageErrors(v, type, at) {
   if (!isStr(v.title)) errs.push(`${at}: 제목이 글자가 아니다`);
   for (const k of ['summary', 'updated', 'effective']) if (k in v && v[k] !== null && !isStr(v[k])) errs.push(`${at}: ${k}가 글자나 null이 아니다`);
   for (const k of ['updated', 'effective']) if (isStr(v[k]) && !/^\d{4}-\d{2}-\d{2}$/.test(v[k])) errs.push(`${at}: ${k}는 YYYY-MM-DD다`);
+  if ('terms' in v) {
+    const t = v.terms;
+    const day = (x) => isStr(x) && /^\d{4}-\d{2}-\d{2}$/.test(x);
+    if (!isObj(t) || !keysAre(t, ['previous', 'consent', 'change']) || !day(t.previous) || !Array.isArray(t.consent) || t.consent.length === 0 || !t.consent.every(day) || !isStr(t.change)) errs.push(`${at}: 약관 동의 판 모양이 아니다`);
+  }
   // 관련 문서는 문서 장 slug 목록이다(worker-gen이 site/docs의 다른 장인지 확인하고, docs-view가 /docs/<slug>로 잇는다)
   if ('related' in v && !(Array.isArray(v.related) && v.related.every((r) => isStr(r) && MD_ID.test(r)))) errs.push(`${at}: 관련 문서는 문서 장 slug 목록이다`);
   if (!Array.isArray(v.blocks) || v.blocks.length === 0) errs.push(`${at}: 블록이 없다`);

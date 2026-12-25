@@ -78,6 +78,9 @@ const MATRIX: Readonly<Record<string, readonly MatrixCase[]>> = {
   "POST /auth/web/start": [{ name: "web start", request: form("/auth/web/start"), expect: all(303) }],
   "GET /auth/callback": [{ name: "쿼리 없음", request: plain("/auth/callback"), expect: all(303) }],
   "GET /auth/done": [{ name: "done", request: plain("/auth/done?r=ok"), expect: all(200) }],
+  // 동의를 기다리는 흐름이 없으면 끝난 화면(ADR-0802). 답 자체는 terms.test.ts
+  "GET /auth/terms": [{ name: "흐름 없음", request: plain("/auth/terms"), expect: all(409) }],
+  "POST /auth/terms": [{ name: "흐름 없음", request: form("/auth/terms"), expect: all(409) }],
   "POST /auth/redeem": [{ name: "모르는 grant", request: jsonPost("/auth/redeem", () => ({ grant: newToken("grant"), loginSecret: newSecret() })), expect: all(404) }],
   "POST /auth/poll": [{ name: "비석", request: jsonPost("/auth/poll", () => ({ loginId: newId(), pollSecret: newSecret() })), expect: all(404) }],
   "POST /auth/refresh": [

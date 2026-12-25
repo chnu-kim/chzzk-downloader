@@ -17,7 +17,7 @@ import { DOCS } from "../src/http/docs.generated";
 import { LEGAL } from "../src/http/legal.generated";
 import { renderDownload, renderLanding } from "../src/http/landing-view";
 import { type MemberModel, renderEraseConfirm, renderMe } from "../src/http/me-view";
-import { donePage, linkGonePage, loginConfirmPage, outdatedPage, rateLimitedPage, serverErrorPage } from "../src/http/pages";
+import { donePage, linkGonePage, loginConfirmPage, outdatedPage, rateLimitedPage, serverErrorPage, termsGonePage, termsPage } from "../src/http/pages";
 import { inviteFullPage, inviteGonePage, renderDelegationDone, renderInvite, renderInviteConfirm, renderInviteOwn } from "../src/http/invite-view";
 import { renderHelp, renderLicenses } from "../src/http/reading-view";
 import type { Ctx } from "../src/routes";
@@ -26,6 +26,8 @@ import type { AdminView } from "../src/store/types";
 export const ORIGIN = "https://worker.test";
 /** 고정 시각(KST). 표의 시각이 실행마다 같다 */
 export const FIXED_NOW = new Date("2026-01-01T00:00:00+09:00").getTime();
+/** 이용약관 동의 화면이 켜진 뒤의 고정 시각 */
+export const TERMS_NOW = new Date("2027-02-02T00:00:00+09:00").getTime();
 export const VERSION = "0.1.2";
 
 const ch = (s: string): string => s.padStart(32, "0");
@@ -129,10 +131,10 @@ export const PAGES: readonly PageDef[] = [
   // 운영 공지와 예정된 정책 변경 안내(시행일 전, legal-change.ts)가 함께 있는 띠
   { name: "landing-notice", build: () => renderLanding(config, { entry: DESKTOP_WIN, release, notice: warnNotice, now: FIXED_NOW }) },
   { name: "download", build: () => renderDownload(config, { entry: MAC, downloads }) },
-  { name: "me-anon", build: () => renderMe(config, { nav: ANON_NAV, flash: null, member: null }) },
-  { name: "me-member", build: () => renderMe(config, { nav: MEMBER_NAV, flash: null, member }) },
+  { name: "me-anon", build: () => renderMe(config, { now: FIXED_NOW, nav: ANON_NAV, flash: null, member: null }) },
+  { name: "me-member", build: () => renderMe(config, { now: FIXED_NOW, nav: MEMBER_NAV, flash: null, member }) },
   // 관리자가 아닌 이용자: 내 정보 지우기 절의 주 동작이 확인 판으로 가는 버튼이다(사이트 개편 4회차)
-  { name: "me-user", build: () => renderMe(config, { nav: { ...MEMBER_NAV, isAdmin: false }, flash: null, member }) },
+  { name: "me-user", build: () => renderMe(config, { now: FIXED_NOW, nav: { ...MEMBER_NAV, isAdmin: false }, flash: null, member }) },
   // 내 정보 지우기 확인 판(사이트 개편 4회차), 확인 값이 맞지 않아 돌아온 알림과 함께
   { name: "me-erase", build: () => renderEraseConfirm(config, { nav: MEMBER_NAV, csrf: CSRF, code: "AB12CD34", activeSessions: 2, flash: "eraseRetry" }) },
   { name: "admin", build: () => renderAdmin(config, adminModel) },
@@ -157,13 +159,19 @@ export const PAGES: readonly PageDef[] = [
     name: "done-denied-invite",
     build: () => donePage(config, "denied", { kind: "web", status: "denied", channelName: "합성 거부 채널", channelId: C3, inviteOwnerName: "합성채널", denyReason: null }, null, DESKTOP_WIN),
   },
-  { name: "login-confirm", build: () => loginConfirmPage(config) },
+  { name: "login-confirm", build: () => loginConfirmPage(config, FIXED_NOW) },
+  // 이용약관 동의(ADR-0802, 시행 뒤 시각)
+  { name: "login-confirm-terms", build: () => loginConfirmPage(config, TERMS_NOW) },
+  { name: "terms-new", build: () => termsPage(config, { flowId: "f".repeat(22), channelName: "합성채널", kind: "new", inviteOwnerName: null, erase: null }, TERMS_NOW) },
+  { name: "terms-first", build: () => termsPage(config, { flowId: "f".repeat(22), channelName: "합성채널", kind: "first", inviteOwnerName: null, erase: { channelId: B2, code: { code: "SYNTH8AB", validUntil: TERMS_NOW + 14 * 86_400_000 } } }, TERMS_NOW) },
+  { name: "terms-again-invite", build: () => termsPage(config, { flowId: "f".repeat(22), channelName: "합성채널", kind: "again", inviteOwnerName: "합성 주인 채널", erase: null }, TERMS_NOW) },
+  { name: "terms-gone", build: () => termsGonePage(config) },
   { name: "outdated-app", build: () => outdatedPage(config) },
   { name: "error-404", build: () => linkGonePage(config) },
   { name: "rate-limited", build: () => rateLimitedPage(config, 90) },
   { name: "error-500", build: () => serverErrorPage(config) },
   { name: "not-found", build: () => renderNotFound(config, "/docs/nope") },
-  { name: "invite-anon", build: () => renderInvite(config, { ownerName: "합성채널", token: INVITE_TOKEN, entry: KAKAO_PHONE }) },
+  { name: "invite-anon", build: () => renderInvite(config, { ownerName: "합성채널", token: INVITE_TOKEN, entry: KAKAO_PHONE, now: FIXED_NOW }) },
   { name: "invite-confirm", build: () => renderInviteConfirm(config, { ownerName: "합성채널", me: "합성 편집자", csrf: CSRF, token: INVITE_TOKEN, nav: MEMBER_NAV }) },
   { name: "invite-own", build: () => renderInviteOwn(config, MEMBER_NAV) },
   // 실제 핸들러와 같은 함수·같은 머리글(초대 판은 흐름 밖에서 닿는 입구라 공개 머리글, 로그인했으면 member)

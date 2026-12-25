@@ -23,10 +23,11 @@ import type { ConsumeResult, FinishResult, InviteOutcome, LoginLogHint } from ".
 import { COPY } from "./copy";
 import { type FlashKind, flashCookie } from "./flash";
 import { inviteGonePage } from "./invite-view";
-import { busyPage, type DoneR, donePage, linkGonePage, linkUsedPage, loginConfirmPage, NEXT, noticePage, outdatedPage, rateLimitedPage } from "./pages";
-import { readJsonObject, sameOriginPost } from "./request";
+import { busyPage, type DoneR, donePage, linkGonePage, linkUsedPage, loginConfirmPage, NEXT, noticePage, outdatedPage, rateLimitedPage, TERMS_PATH, termsGonePage, termsPage } from "./pages";
+import { oneField, readForm, readJsonObject, sameOriginPost } from "./request";
 import { errorJson, iso, json } from "./respond";
 import { tokenBundleJson } from "./session";
+import { termsState } from "./terms-state";
 import { type DoneLocation, doneLocation } from "./web-session";
 
 // 호출 때 전역을 찾는 화살표여야 테스트의 스파이가 보인다(바로 넘기면 만든 시점의 함수가 고정된다)
@@ -64,6 +65,8 @@ const toLoopback = (ctx: Ctx, f: Extract<FinishResult, { type: "loopback" }>): R
 
 const toDone = (r: DoneR, why?: DoneWhy): Response =>
   new Response(null, { status: 303, headers: [["Location", `/auth/done?r=${r}${why === undefined ? "" : `&why=${why}`}`], ["Referrer-Policy", "no-referrer"]] });
+
+const toTerms = (): Response => new Response(null, { status: 303, headers: [["Location", TERMS_PATH], ["Referrer-Policy", "no-referrer"]] });
 
 // ---- 앱 흐름 시작 ----
 
@@ -121,7 +124,7 @@ export async function loginPageGet(_req: Request, ctx: Ctx): Promise<Response> {
   const v = await ctx.store.loginPage(await sha256Hex(handle), ctx.now);
   if (v === null) return linkGone(ctx);
   if (v.status !== "started") return linkUsed(ctx);
-  return loginConfirmPage(ctx.config);
+  return loginConfirmPage(ctx.config, ctx.now);
 }
 
 /** POST /auth/login/:handle ([계속]) */
@@ -204,7 +207,7 @@ async function callbackInner(req: Request, ctx: Ctx): Promise<Response> {
     // (이미 닫혔으면 gone이라 아무것도 바꾸지 않는다, 구현 중 변경 28). 이 finish가 internal 이벤트를 남긴다
     // (메시지에는 URL이 들어 있을 수 있어 이름만, §14). 이것도 실패하면 DO 이벤트가 없으니 done이 internal로 남긴다
     const hint: LoginLogHint = { level: "error", flowKind: k.kind, reason: "internal", errorName: e instanceof Error ? e.name : "unknown" };
-    const f = await ctx.store.finish(k.flowId, { type: "failed", code: "user" }, ctx.config.adminChannelIds, ctx.now, hint).then(
+    const f = await ctx.store.finish(k.flowId, { type: "failed", code: "user" }, ctx.config.adminChannelIds, ctx.now, hint, null).then(
       (x) => x,
       () => null,
     );
@@ -222,11 +225,12 @@ async function callbackInner(req: Request, ctx: Ctx): Promise<Response> {
 async function settle(ctx: Ctx, k: Extract<ConsumeResult, { ok: true }>, code: string | null, state: string): Promise<Response> {
   const admins = ctx.config.adminChannelIds;
   const flowKind = k.kind;
+  const { gate } = termsState(ctx.now);
   if (code === null || code === "") {
-    return afterFinish(ctx, await ctx.store.finish(k.flowId, { type: "cancelled" }, admins, ctx.now, { flowKind }));
+    return afterFinish(ctx, await ctx.store.finish(k.flowId, { type: "cancelled" }, admins, ctx.now, { flowKind }, gate));
   }
   if (!CODE.test(code)) {
-    return afterFinish(ctx, await ctx.store.finish(k.flowId, { type: "failed", code: "token" }, admins, ctx.now, { flowKind, reason: "code_format" }));
+    return afterFinish(ctx, await ctx.store.finish(k.flowId, { type: "failed", code: "token" }, admins, ctx.now, { flowKind, reason: "code_format" }, gate));
   }
   const id = await identify(CHZZK_DEPS, chzzkApp(ctx.config), code, state);
   if (!id.ok) {
@@ -238,9 +242,9 @@ async function settle(ctx: Ctx, k: Extract<ConsumeResult, { ok: true }>, code: s
       timedOut: id.timedOut,
       ...(id.code === undefined ? {} : { chzzkCode: id.code }),
     };
-    return afterFinish(ctx, await ctx.store.finish(k.flowId, { type: "failed", code: id.failCode }, admins, ctx.now, hint));
+    return afterFinish(ctx, await ctx.store.finish(k.flowId, { type: "failed", code: id.failCode }, admins, ctx.now, hint, gate));
   }
-  return afterFinish(ctx, await ctx.store.finish(k.flowId, { type: "user", channelId: id.channelId, channelName: id.channelName }, admins, ctx.now, { flowKind }));
+  return afterFinish(ctx, await ctx.store.finish(k.flowId, { type: "user", channelId: id.channelId, channelName: id.channelName }, admins, ctx.now, { flowKind }, gate));
 }
 
 /**
@@ -285,6 +289,8 @@ function afterFinish(ctx: Ctx, f: FinishResult): Response {
       if (to.flash !== null) headers.push(["Set-Cookie", flashCookie(ctx.cookies, to.flash)]);
       return new Response(null, { status: 303, headers });
     }
+    case "terms":
+      return toTerms();
     case "denied":
       return toDone("denied");
     case "cancelled":
@@ -292,6 +298,39 @@ function afterFinish(ctx: Ctx, f: FinishResult): Response {
     default:
       return toDone("failed");
   }
+}
+
+// ---- 이용약관 동의(ADR-0802) ----
+
+const flowBinder = async (req: Request, ctx: Ctx): Promise<string | null> => {
+  const c = readCookie(req.headers.get("Cookie"), ctx.cookies.flow);
+  return isToken("flow", c) ? await sha256Hex(c) : null;
+};
+
+/** GET /auth/terms: F 쿠키의 동의 대기 흐름. URL에 값이 없다 */
+export async function termsGet(req: Request, ctx: Ctx): Promise<Response> {
+  const { gate } = termsState(ctx.now);
+  const binder = await flowBinder(req, ctx);
+  const v = gate === null || binder === null ? null : await ctx.store.termsView(binder, ctx.config.adminChannelIds, gate, ctx.now);
+  return v === null ? termsGonePage(ctx.config) : termsPage(ctx.config, v, ctx.now);
+}
+
+/** POST /auth/terms: 답 하나. 세션이 없는 POST라 webStart와 같은 Origin·Sec-Fetch-Site 검사를 하고, 증거는 F 쿠키와 화면의 흐름 id 둘 다다 */
+export async function termsPost(req: Request, ctx: Ctx): Promise<Response> {
+  if (!sameOriginPost(req, ctx.config.publicOrigin)) {
+    ctx.log("web.post.rejected", { level: "warn", route: ctx.route, reason: "bad_origin" });
+    return noticePage(ctx.config, 403, COPY.badRequest.title, COPY.badRequest.body, { nav: { kind: "auth" }, links: [NEXT.help] });
+  }
+  const { gate } = termsState(ctx.now);
+  const binder = await flowBinder(req, ctx);
+  const form = await readForm(req);
+  const flow = form === null ? null : oneField(form, "flow");
+  const choice = form === null ? null : oneField(form, "choice");
+  if (gate === null || binder === null || form === null || !isId(flow) || (choice !== "agree" && choice !== "decline")) return termsGonePage(ctx.config);
+  // 읽는 사이에 새 판이 시행됐으면 새 판을 다시 보인다
+  if (choice === "agree" && oneField(form, "version") !== gate.version) return toTerms();
+  const f = await ctx.store.answerTerms(flow, binder, choice === "agree", ctx.config.adminChannelIds, ctx.now, gate);
+  return f.type === "gone" ? termsGonePage(ctx.config) : afterFinish(ctx, f);
 }
 
 // ---- 완료 페이지 ----
@@ -308,6 +347,9 @@ export async function done(req: Request, ctx: Ctx): Promise<Response> {
   const header = req.headers.get("Cookie");
   const flowCookie = readCookie(header, ctx.cookies.flow);
   const view = isToken("flow", flowCookie) ? await ctx.store.doneView(await sha256Hex(flowCookie), ctx.now, ctx.config.adminChannelIds) : null;
+  // 콜백을 새로고침하거나 뒤로 가면 여기로 온다: 동의를 기다리는 흐름이 있으면 그 화면으로 돌려보낸다
+  const { gate } = termsState(ctx.now);
+  if (view === null && gate !== null && isToken("flow", flowCookie) && (await ctx.store.termsView(await sha256Hex(flowCookie), ctx.config.adminChannelIds, gate, ctx.now)) !== null) return toTerms();
   // 흐름을 찾은 F는 지우지 않고 흐름 만료(FLOW_MAX_AGE)까지 둔다(사이트 개편 5회차 done-page-refresh-loses-context):
   // 새로고침·뒤로·탭 복원에서도 같은 결과 판(채널·거부 이유·확인 값·흐름 종류)을 다시 그린다. 초대 청구 거부 판의 [초대 취소] 증거도 이것이다(106 (차) ②).
   // 흐름을 찾지 못한 F(형식 밖·중복·만료)는 값과 상관없이 지운다(남은 F로는 아무것도 할 수 없다, 구현 중 변경 28)

@@ -103,7 +103,15 @@ CREATE TABLE crash_report (id INTEGER PRIMARY KEY, day INTEGER NOT NULL, format 
 CREATE INDEX crash_report_day ON crash_report(day)
 `;
 
-export const MIGRATIONS: readonly string[] = [V1, V2, V3, V4, V5, V6, V7];
+// 이용약관 동의(ADR-0802): 더하기만 한다. 채널마다 마지막 동의 한 행(동의한 판의 시행일·시각)이고 허가 행이 지워질 때 함께 지운다.
+// flow.terms_at: 동의를 기다리는 흐름 표시(그때 시각). status CHECK는 V1에 있어 바꾸지 않고 'exchanging'에 둔 채 이 열로 가른다.
+// V7로 되돌린 Worker는 동의를 묻지 않고 이 표도 지우지 않는다: 시행 뒤에는 되돌리지 않고 고친 판을 새로 낸다(지웠다 다시 허가된 채널의 옛 행은 terms.ts가 허가 시각으로 거른다)
+const V8 = `
+CREATE TABLE terms_consent (channel_id TEXT PRIMARY KEY CHECK (length(channel_id) = 32), version TEXT NOT NULL, agreed_at INTEGER NOT NULL);
+ALTER TABLE flow ADD COLUMN terms_at INTEGER
+`;
+
+export const MIGRATIONS: readonly string[] = [V1, V2, V3, V4, V5, V6, V7, V8];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
 export type MigrateResult = { readonly from: number; readonly to: number; readonly ahead: boolean };

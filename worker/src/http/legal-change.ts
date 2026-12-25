@@ -13,7 +13,7 @@ import { notice } from "./ui";
 const HISTORY_ID = "history";
 
 /** 시행일(YYYY-MM-DD)의 한국 시간 0시(ms) */
-const startOf = (iso: string): number => Date.parse(`${iso}T00:00:00+09:00`);
+export const startOf = (iso: string): number => Date.parse(`${iso}T00:00:00+09:00`);
 
 /** 아직 시행되지 않은 정책(now는 ctx.now). 시행일이 없거나 읽을 수 없으면 뺀다 */
 export function pendingLegal(now: number, pages: readonly MdPage[] = LEGAL): readonly MdPage[] {

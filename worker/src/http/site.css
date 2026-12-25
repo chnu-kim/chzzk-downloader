@@ -623,6 +623,9 @@ td .cell-who {
 .status-card > * + * {
   margin-top: var(--space-16);
 }
+.status-card .disclosure-panel > * + * {
+  margin-top: var(--space-12);
+}
 .status-card > .actions {
   margin-top: var(--space-24);
 }

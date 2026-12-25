@@ -127,7 +127,7 @@ export async function mePage(req: Request, ctx: Ctx): Promise<Response> {
   const r = await readWebSession(req, ctx);
   const f = readFlash(req, ctx.cookies);
   const headers = setCookieHeaders([r.ok ? null : r.clear, f.clear]);
-  const base = { flash: f.kind, ...(headers === undefined ? {} : { headers }) } as const;
+  const base = { now: ctx.now, flash: f.kind, ...(headers === undefined ? {} : { headers }) } as const;
   if (!r.ok) return renderMe(ctx.config, { ...base, nav: { kind: "anon" }, member: null });
   // 배포 창에서 새 Worker가 meView가 없는 옛 DO를 만나면 기기 표만 그린다(편집자 절·허가 상태 없음). 다른 DO 예외는 그대로 던진다(500)
   const v = await ctx.store.meView(r.s.channelId, ctx.config.adminChannelIds, ctx.now).catch(async (e: unknown) => {

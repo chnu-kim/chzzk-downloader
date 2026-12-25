@@ -50,14 +50,19 @@ function allowed(e: Entry, l: Label): boolean {
     case "web":
     case "grant":
     case "loopState":
-      return e.method === "GET" && p === "/auth/callback" && e.status === 303;
+      // 이용약관 동의가 필요한 로그인은 동의 화면의 답에서 끝난다(ADR-0802)
+      return ((e.method === "GET" && p === "/auth/callback") || (post && p === "/auth/terms")) && e.status === 303;
     case "access":
     case "refresh":
       return post && (p === "/auth/redeem" || p === "/auth/refresh") && e.status === 200;
     case "id":
+      // 허가된 채널의 동의 화면은 삭제 요청 메일에 채널 ID를 채운다(ADR-0802)
+      if (l.account === "b2" && e.method === "GET" && p === "/auth/terms" && e.status === 200) return true;
       if (l.account === "b2") return e.status === 200 && (p === "/auth/redeem" || p === "/auth/refresh" || p === "/api/me");
       return l.account === "c3" && e.method === "GET" && p === "/auth/done";
     case "name":
+      // 이용약관 동의 화면은 로그인하는 채널 이름을 보인다(ADR-0802)
+      if (e.status === 200 && p === "/auth/terms") return true;
       if (l.account === "b2") return e.status === 200 && (p === "/auth/redeem" || p === "/auth/refresh" || p === "/api/me");
       return l.account === "c3" && (p === "/auth/redeem" || p === "/auth/done");
     default:

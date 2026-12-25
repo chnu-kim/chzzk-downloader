@@ -8,10 +8,15 @@
 // 본문이 가리키는 오른쪽 단추와 글자를 잘라 내서 지웠다. 이제 휴대폰도 넓은 화면과 같은 그림·같은 대체 글이다.
 // alt·캡션은 부르는 쪽이 문구 원천(copy.ts 키 또는 마크다운 원천)에서 넘긴다.
 import { html, type SafeHtml } from "../core/html";
-import { type AssetName, assetPath, type FigureShotName, type ShotFile, type ShotName } from "./assets";
+import { type AssetName, assetPath, type FigureShotName, type NarrowName, type ShotFile, type ShotName } from "./assets";
 import { COPY } from "./copy";
 
 export type { FigureShotName, ShotName };
+
+/** 휴대폰 판을 고르는 조건. site.css의 분기 599와 같다 */
+const PHONE = "(max-width: 599px)";
+const NARROW: ReadonlySet<string> = new Set<NarrowName>(["shot-login", "shot-mark", "shot-editors"]);
+const hasNarrow = (n: FigureShotName): n is NarrowName => NARROW.has(n);
 
 /** 그림 이름 → CSS 크기(scripts/design/worker-gen.mjs SHOTS와 같은 표, assets.test가 맞춘다) */
 export const SHOT_SIZE: Readonly<Record<ShotName, { readonly w: number; readonly h: number }>> = {
@@ -23,6 +28,10 @@ export const SHOT_SIZE: Readonly<Record<ShotName, { readonly w: number; readonly
   "shot-range-card": { w: 680, h: 208 },
   "shot-jobs-active": { w: 680, h: 268 },
   "shot-editors": { w: 680, h: 158 },
+  "shot-mark": { w: 704, h: 288 },
+  "shot-login-narrow": { w: 316, h: 494 },
+  "shot-mark-narrow": { w: 316, h: 306 },
+  "shot-editors-narrow": { w: 300, h: 190 },
 };
 
 const DARK = "(prefers-color-scheme: dark)";
@@ -33,7 +42,7 @@ const file = (name: ShotName, scheme: "light" | "dark"): ShotFile => `${name}-${
 export function shotOf(name: AssetName): FigureShotName | null {
   const m = /^(.+)-light\.webp$/.exec(name);
   const stem = m?.[1];
-  return stem !== undefined && Object.hasOwn(SHOT_SIZE, stem) ? (stem as FigureShotName) : null;
+  return stem !== undefined && !stem.endsWith("-narrow") && Object.hasOwn(SHOT_SIZE, stem) ? (stem as FigureShotName) : null;
 }
 
 export interface ShotOptions {
@@ -44,12 +53,17 @@ export interface ShotOptions {
 }
 
 /**
- * `<picture>`: 다크 source → 라이트 img. source에도 width·height를 적어 자리가 밀리지 않고, 고른 판의 width가 그림의 1배 폭이 된다
+ * `<picture>`: (휴대폰 판이 있으면 휴대폰 다크·라이트 source →) 다크 source → 라이트 img. source에도 width·height를 적어 자리가 밀리지 않고, 고른 판의 width가 그림의 1배 폭이 된다
  * (site.css가 문서 그림의 img 폭을 정하지 않는다. 랜딩 히어로만 바탕판 안에서 폭을 정한다).
  */
 export function shotPicture(name: FigureShotName, opts: ShotOptions): SafeHtml {
   const { w, h } = SHOT_SIZE[name];
-  const sources = html`<source media="${DARK}" srcset="${assetPath(file(name, "dark"))}" width="${w}" height="${h}">`;
+  const phone = (n: ShotName): SafeHtml => {
+    const s = SHOT_SIZE[n];
+    const one = (media: string, scheme: "light" | "dark"): SafeHtml => html`<source media="${media}" srcset="${assetPath(file(n, scheme))}" width="${s.w}" height="${s.h}">`;
+    return html`${one(`${PHONE} and ${DARK}`, "dark")}${one(PHONE, "light")}`;
+  };
+  const sources = html`${hasNarrow(name) ? phone(`${name}-narrow`) : ""}<source media="${DARK}" srcset="${assetPath(file(name, "dark"))}" width="${w}" height="${h}">`;
   const src = assetPath(file(name, "light"));
   const img = opts.lazy
     ? html`<img src="${src}" alt="${opts.alt}" width="${w}" height="${h}" loading="lazy">`
@@ -78,17 +92,19 @@ export function shotFigure(name: FigureShotName, o: { readonly alt: string; read
   const scroll = html`<div class="shot-scroll" tabindex="0" role="region" aria-labelledby="${id}">${pic}</div>`;
   const clip = html`<div class="shot-clip">${pic}</div>`;
   const body = o.frame === undefined ? scroll : stage ? html`<div class="stage"><div class="win">${clip}</div></div>` : clip;
+  const fit = o.frame === undefined && hasNarrow(name) ? " shot-phone" : "";
   const hint = o.frame === undefined ? html`<span class="shot-hint">${COPY.shotHint}</span>` : "";
-  return html`<figure class="shot${o.frame === undefined ? (END_FIRST.has(name) ? " shot-end" : "") : ` shot-${o.frame}`}">${body}<figcaption id="${id}">${o.caption}${hint}</figcaption></figure>`;
+  return html`<figure class="shot${o.frame === undefined ? `${END_FIRST.has(name) ? " shot-end" : ""}${fit}` : ` shot-${o.frame}`}">${body}<figcaption id="${id}">${o.caption}${hint}</figcaption></figure>`;
 }
 
 /**
  * 문서의 짧은 영상(소리 없음, ADR-0801). 저절로 재생하지 않는다(WCAG 2.2.2): 브라우저의 재생 단추를 쓴다. 스크립트 0개.
- * 다크 판은 source media로 고른다. #t=0.001은 iOS Safari가 재생 전에 첫 장면을 그리게 한다. 폭은 그림과 같은 원래 크기다
+ * 다크 판과 휴대폰 판(flow-narrow, 316×620)은 source media로 고른다. video는 source의 크기 속성을 읽지 않아 휴대폰 폭은 site.css(.shot-phone video)가 정한다. #t=0.001은 iOS Safari가 재생 전에 첫 장면을 그리게 한다. 폭은 그림과 같은 원래 크기다
  */
 export function clipFigure(o: { readonly alt: string; readonly caption: SafeHtml | string; readonly w: number; readonly h: number }): SafeHtml {
   const id = "cap-flow";
   const dark = `${assetPath("flow-dark.mp4")}#t=0.001`;
   const light = `${assetPath("flow-light.mp4")}#t=0.001`;
-  return html`<figure class="shot"><div class="shot-scroll" tabindex="0" role="region" aria-labelledby="${id}"><video controls muted playsinline preload="metadata" width="${o.w}" height="${o.h}" aria-label="${o.alt}"><source media="${DARK}" src="${dark}" type="video/mp4"><source src="${light}" type="video/mp4"></video></div><figcaption id="${id}">${o.caption}<span class="shot-hint">${COPY.shotHint}</span></figcaption></figure>`;
+  const phone = html`<source media="${PHONE} and ${DARK}" src="${`${assetPath("flow-narrow-dark.mp4")}#t=0.001`}" type="video/mp4"><source media="${PHONE}" src="${`${assetPath("flow-narrow-light.mp4")}#t=0.001`}" type="video/mp4">`;
+  return html`<figure class="shot shot-phone"><div class="shot-scroll" tabindex="0" role="region" aria-labelledby="${id}"><video controls muted playsinline preload="metadata" width="${o.w}" height="${o.h}" aria-label="${o.alt}">${phone}<source media="${DARK}" src="${dark}" type="video/mp4"><source src="${light}" type="video/mp4"></video></div><figcaption id="${id}">${o.caption}<span class="shot-hint">${COPY.shotHint}</span></figcaption></figure>`;
 }

@@ -104,6 +104,7 @@ function closure(entries, spawns = []) {
 const MANUAL_ENTRIES = {
   'worker/scripts/app-shots.mjs': '앱 화면 그림 촬영(web.md §15-44). 사람이 한 번 돌려 결과 WebP를 체크인한다. app/의 Playwright로 도는 spec을 띄운다',
   'worker/scripts/app-shots.spec.ts': 'app-shots.mjs가 app/의 Playwright로 돌리는 촬영 spec(app/e2e 합성 시나리오를 import). worker tsconfig·vitest include 밖',
+  'worker/scripts/app-flow.spec.ts': '문서의 짧은 영상 촬영 spec(ADR-0801). app-shots.spec.ts와 같은 설정으로 사람이 한 번 돌려 결과 MP4를 체크인한다',
   'worker/scripts/app-shots.config.mjs': 'app-shots.mjs의 Playwright 설정',
 };
 const stepScripts = (g) => (GATES[g]?.steps ?? []).flatMap((s) => s.cmd.filter((t) => /^scripts\/ci\/[\w.-]+\.mjs$/.test(t)));

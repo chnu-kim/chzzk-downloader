@@ -71,7 +71,7 @@ describe("sitemap.xml·robots.txt", () => {
 });
 
 describe("읽기 페이지 캐시(쿠키·R2·DO를 읽지 않는 상수 본문)", () => {
-  it.each([["/docs"], ["/docs/faq"], ["/help"], ["/privacy"], ["/terms"], ["/licenses"]])("%s: 저장 허용·매번 재확인(public, no-cache) + ETag, 같은 ETag면 304", async (path) => {
+  it.each([["/docs"], ["/docs/start"], ["/help"], ["/privacy"], ["/terms"], ["/licenses"]])("%s: 저장 허용·매번 재확인(public, no-cache) + ETag, 같은 ETag면 304", async (path) => {
     const res = await get(path);
     expect(res.headers.get("Cache-Control")).toBe(STATIC_PAGE_CACHE);
     const etag = res.headers.get("ETag");

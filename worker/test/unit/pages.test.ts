@@ -65,10 +65,10 @@ function expectSkeleton(t: string): void {
   expect(/^<(section aria-label(?:ledby)?=|nav aria-label="현재 위치"|h1)/.test(inner)).toBe(true);
   // 헤더: 앱 아이콘 표지(꾸밈, 빈 alt) + 이름 링크 + 배지(ADR-0041 갱신, K1)
   expect(t).toMatch(new RegExp(`<a class="site-name" href="/"><img class="site-mark" src="/assets/icon\\.[0-9a-f]{16}\\.svg" alt="" width="24" height="24">${COPY.siteName}</a><span class="badge">${COPY.pill}</span>`));
-  // 바닥글: 사이트에 마크업 하나(바이트 동일), 링크 여덟 + 비공식 고지, mailto 하나, 저작권 줄·저장소 주소 없음
+  // 바닥글: 사이트에 마크업 하나(바이트 동일), 정책 셋·문의 메일 + 비공식 고지, mailto 하나, 저작권 줄·저장소 주소 없음
   const footer = /<footer[\s\S]*<\/footer>/.exec(t)?.[0] ?? "";
   expect(footer).toBe(renderHtml(FOOTER));
-  for (const href of ["/download", "/docs", "/docs/faq", "/help", "/terms", "/privacy", "/licenses"]) expect(footer).toContain(`href="${href}"`);
+  for (const href of ["/terms", "/privacy", "/licenses"]) expect(footer).toContain(`href="${href}"`);
   expect(countOf(footer, /href="mailto:/g)).toBe(1);
   expect(footer).toContain(COPY.notice.unofficial);
   expect(footer).toContain(COPY.operatorLine);
@@ -135,15 +135,15 @@ describe("htmlPage 골격", () => {
     expect(landing).toContain(`<title>${COPY.siteTitle}</title>`);
   });
 
-  it("nav(ADR-0041): anon은 설치·문서·도움말·내 기기, auth는 메뉴 줄 없음, member는 넷 + 채널 이름(링크 아님, [관리] 없음)", async () => {
+  it("nav(ADR-0041): anon은 설치 파일·문서·내 계정, auth는 메뉴 줄 없음, member는 셋 + 채널 이름(링크 아님, [관리] 없음)", async () => {
     const nav = async (n: Parameters<typeof page>[0]["nav"], path?: string) =>
       /<nav class="site-nav" [^>]*>([\s\S]*?)<\/nav>/.exec(await text(page({ shell: "ui", nav: n, ...(path === undefined ? {} : { path }) })))?.[1] ?? "";
-    const four = `<a href="/download">${COPY.downloadsTitle}</a><a href="/docs">${COPY.docsTitle}</a><a href="/help">${COPY.helpTitle}</a><a href="/me">${COPY.devicesTitle}</a>`;
-    expect(await nav({ kind: "anon" })).toBe(four);
+    const items = `<a href="/download">${COPY.downloadsTitle}</a><a href="/docs">${COPY.docsTitle}</a><a href="/me">${COPY.accountTitle}</a>`;
+    expect(await nav({ kind: "anon" })).toBe(items);
     // 로그인 흐름(auth)에는 메뉴 줄 자체가 없다(사이트 개편 4회차, status-header-nav-inconsistent)
     expect(await text(page({ shell: "ui", nav: { kind: "auth" } }))).not.toContain('class="site-nav"');
     // 채널 이름은 nav 밖 문단이다(링크 목록에 링크 아닌 글자를 섞지 않는다)
-    expect(await nav({ kind: "member", channelName: "<이름>", isAdmin: true })).toBe(four);
+    expect(await nav({ kind: "member", channelName: "<이름>", isAdmin: true })).toBe(items);
     expect(await text(page({ shell: "ui", nav: { kind: "member", channelName: "<이름>", isAdmin: true } }))).toContain(`<p class="site-user" title="&lt;이름&gt;"><span class="sr-only">${COPY.signedInLabel}</span>&lt;이름&gt;</p><nav class="site-nav"`);
     expect(await nav({ kind: "member", channelName: "이름", isAdmin: false })).not.toContain("/admin");
     expect(await text(page({ shell: "ui", nav: { kind: "anon" } }))).toContain(`<nav class="site-nav" aria-label="${COPY.siteNav}">`);
@@ -160,7 +160,7 @@ describe("htmlPage 골격", () => {
       expect(await nav(path)).toContain(`<a href="/docs" aria-current="true">${COPY.docsTitle}</a>`);
       expect(countOf(await nav(path), /aria-current/g)).toBe(1);
     }
-    expect(await nav("/help")).toContain(`<a href="/help" aria-current="page">`);
+    expect(await nav("/help")).toContain(`<a href="/docs" aria-current="true">`);
     expect(await nav("/me")).toContain(`<a href="/me" aria-current="page">`);
     expect(await nav("/")).not.toContain("aria-current");
   });
@@ -535,7 +535,7 @@ describe("donePage", () => {
     expect(xss).toContain("&lt;i&gt;x&lt;/i&gt;");
   });
 
-  it("취소: 두 흐름 모두 무슨 일이 있었는지가 첫 문장, 웹은 [다시 로그인], 앱·모름은 앱으로 돌아가기 + [로그인 방법]. 성공: 앱은 돌아가라는 문장만, 웹은 [내 기기]. 오류 접두 없음", async () => {
+  it("취소: 두 흐름 모두 무슨 일이 있었는지가 첫 문장, 웹은 [다시 로그인], 앱·모름은 앱으로 돌아가기 + [로그인 방법]. 성공: 앱은 돌아가라는 문장만, 웹은 [내 계정]. 오류 접두 없음", async () => {
     const web = await donePage(CONFIG, "cancelled", view({ status: "cancelled" }), null, DESKTOP).text();
     expectSkeleton(web);
     expect(h1Text(web)).toBe("로그인 취소");
@@ -559,7 +559,7 @@ describe("donePage", () => {
     expect(statusLinks(ok)).toEqual([HOME_LINK]);
     const okWeb = await donePage(CONFIG, "ok", view({ status: "ok" }), null, DESKTOP).text();
     expect(okWeb).toContain(`<p>${COPY.doneOk.webBody}</p>`);
-    expect(statusLinks(okWeb)).toEqual([[COPY.devicesTitle, "/me"], HOME_LINK]);
+    expect(statusLinks(okWeb)).toEqual([[COPY.accountTitle, "/me"], HOME_LINK]);
     for (const t of [web, app, ok, okWeb]) {
       expect(t).not.toContain("오류:");
       expect(t).not.toContain("/#start");

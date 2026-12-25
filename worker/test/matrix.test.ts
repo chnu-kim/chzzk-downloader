@@ -164,6 +164,7 @@ const MATRIX: Readonly<Record<string, readonly MatrixCase[]>> = {
   "GET /terms": [{ name: "이용약관", request: plain("/terms"), expect: all(200) }],
   "GET /docs": [{ name: "문서 첫 화면", request: plain("/docs"), expect: all(200) }],
   "GET /docs/": [{ name: "끝 빗금", request: plain("/docs/"), expect: all(301) }],
+  "GET /docs/faq": [{ name: "없앤 자주 묻는 질문", request: plain("/docs/faq"), expect: all(301) }],
   "GET /docs/:slug": [
     { name: "문서 장", request: plain("/docs/install"), expect: all(200) },
     { name: "모르는 장", request: plain("/docs/nope"), expect: all(404) },

@@ -67,6 +67,7 @@ const release: Release = { kind: "ok", version: VERSION, pubDate: "2026-01-01" }
 const warnNotice: Notice = { id: "synthetic-maint", level: "warn", kinds: [], text: "합성 점검 안내입니다. 점검 동안 로그인이 잠시 멈춥니다.", expiresAt: new Date(FIXED_NOW + 86_400_000).toISOString() };
 
 const member: MemberModel = {
+  now: FIXED_NOW,
   csrf: CSRF,
   currentSessionId: "s".repeat(16),
   expiresAt: FIXED_NOW + 12 * 3_600_000,

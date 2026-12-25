@@ -9,7 +9,7 @@ import { COPY } from "./copy";
 import type { FlashKind } from "./flash";
 import { auditLabel, deviceLabel, kst, shortSessionId } from "./format";
 import { htmlPage, type Nav } from "./layout";
-import { csrfInput, dataTable, errorSummary, field, linkButton, postButton, type TableRow, when } from "./ui";
+import { csrfInput, dataTable, disclosure, errorSummary, field, linkButton, postButton, type TableRow, when } from "./ui";
 
 type Allow = AdminView["allowlist"][number];
 type Denied = AdminView["denied"][number];
@@ -60,11 +60,14 @@ type SectionId = "denied" | "auto" | "allowed" | "blocked" | "sessions" | "audit
 /** 이름 붙은 절의 여는 태그와 h2. 닫는 태그는 호출하는 쪽이 붙인다 */
 const sectionOpen = (id: SectionId, title: string): SafeHtml => html`<section aria-labelledby="${id}"><h2 id="${id}">${title}</h2>`;
 
+/** 가끔만 보는 절(관리 기록·관리자): 제목만 보이고 눌러서 연다. 앵커는 접힘 자신에 있다 */
+const foldedSection = (id: SectionId, title: string, body: SafeHtml): SafeHtml => disclosure(html`<h2>${title}</h2>`, body, { id });
+
 /** 첫 열 둘째 줄: 채널 ID(보조 정보, 고정폭 숫자, 넓은 화면에서는 한 줄) */
 const idLine = (id: string): SafeHtml => html`<br><span class="meta"><span class="mono num id-line">${id}</span></span>`;
 
-/** 표 caption: 이름(절 h2와 같아 보조 기술에만) + 보이는 시간대 안내 */
-const timed = (title: string): { caption: string; captionHidden: true; note: string } => ({ caption: title, captionHidden: true, note: COPY.tableTimeNote });
+/** 표 caption: 이름은 절 h2와 같아 보조 기술에만 둔다. 시간대 안내는 요약 아래 한 번이다 */
+const timed = (title: string): { caption: string; captionHidden: true } => ({ caption: title, captionHidden: true });
 
 /** 행 이름을 품은 버튼 이름(같은 글자 버튼이 여럿이라 버튼 목록에서 구별되게, 보이는 글자를 앞에 둔다 WCAG 2.5.3) */
 // 버튼 이름의 말줄임표(‘차단…’)는 접근 가능한 이름에서 뺀다: 문장부호를 읽는 설정에서 ‘줄임표 콜론’으로 들린다(4회차)
@@ -75,7 +78,7 @@ const channelCell = (id: string, name: string | null | undefined): SafeHtml => h
 
 function adminsSection(admins: readonly string[], names: ReadonlyMap<string, string>): SafeHtml {
   const rows: TableRow[] = admins.map((id) => ({ head: channelCell(id, names.get(id)), cells: [] }));
-  return html`${sectionOpen("admins", COPY.adminsTitle)}<p>${COPY.adminsNote}</p>${dataTable({ id: "tbl-admins", caption: COPY.adminsTitle, captionHidden: true, head: [COPY.channelLabel], rows })}</section>`;
+  return foldedSection("admins", COPY.adminsTitle, html`<p>${COPY.adminsNote}</p>${dataTable({ id: "tbl-admins", caption: COPY.adminsTitle, captionHidden: true, head: [COPY.channelLabel], rows })}`);
 }
 
 function allowRow(a: Allow, admins: readonly string[], names: ReadonlyMap<string, string>): TableRow {
@@ -295,7 +298,7 @@ function auditSection(rows: readonly Audit[], names: ReadonlyMap<string, string>
     rows.length === 0
       ? html`<p>${COPY.auditEmpty}</p>`
       : dataTable({ id: "tbl-audit", ...timed(COPY.auditTitle), head: [COPY.colAt, COPY.colActor, COPY.colAction, COPY.colTarget], rows: rows.map((a) => auditRow(a, names)) });
-  return html`${sectionOpen("audit", COPY.auditTitle)}${table}</section>`;
+  return foldedSection("audit", COPY.auditTitle, table);
 }
 
 /** 전체 수(옛 DO의 응답에 없으면 보인 행 수) */
@@ -307,17 +310,15 @@ const totalOf = (total: unknown, shown: number): number => (typeof total === "nu
  */
 function pageToc(m: AdminModel): SafeHtml {
   const v = m.view;
-  // [절, 이름, 수(링크 글자 밖 숫자 배지, 없으면 null)]
-  const items: [SectionId, string, string | null][] = [
+  // [절, 이름, 수]
+  const items: [SectionId, string, string][] = [
     ["denied", COPY.deniedTitle, String(v.denied.length)],
     ...(v.autoAllow === undefined ? [] : [["auto", COPY.autoTitle, COPY.autoCount(v.autoAllow.today, v.autoAllow.cap)] as [SectionId, string, string]]),
     ["allowed", COPY.allowTitle, String(totalOf(v.allowlistTotal, v.allowlist.length))],
     ...(v.blocked === undefined ? [] : [["blocked", COPY.blockedTitle, String(totalOf(v.blockedTotal, v.blocked.length))] as [SectionId, string, string]]),
     ["sessions", COPY.colActive, String(v.sessions.length)],
-    ["audit", COPY.auditTitle, null],
-    ["admins", COPY.adminsTitle, null],
   ];
-  return html`<nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">${COPY.tocTitle}</p><ul>${items.map(([id, label, n]) => html`<li><a href="#${id}">${label}</a>${n === null ? "" : html` <span class="badge num">${n}</span>`}</li>`)}</ul></nav>`;
+  return html`<nav aria-label="${COPY.tocTitle}"><ul class="stats">${items.map(([id, label, n]) => html`<li><a href="#${id}"><strong class="num">${n}</strong> <span>${label}</span></a></li>`)}</ul></nav><p class="meta">${COPY.adminTimeNote}</p>`;
 }
 
 /**

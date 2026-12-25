@@ -15,7 +15,7 @@ import { REVOKED_KEEP_MS, SWEEP_DELAY_MS, SWEEP_INTERVAL_MS } from "../store/swe
 import { type AssetName, assetPath } from "./assets";
 import { COPY } from "./copy";
 import { icon } from "./icon";
-import { shotFigure, shotOf } from "./shot";
+import { clipFigure, shotFigure, shotOf } from "./shot";
 import { dataTable } from "./ui";
 
 const MINUTE_MS = 60_000;
@@ -310,6 +310,7 @@ export function renderBlocks(blocks: readonly Block[], idBase: string, opts: { r
       case "figure": {
         const cap = b.caption === null ? "" : html`<figcaption>${b.caption}</figcaption>`;
         // 앱 화면 그림(라이트 판 이름)은 다크 판을 source로 붙인 picture를 스크롤 틀에 담는다(ADR-0040, shot.ts)
+        if (b.name === "flow-light.mp4") return clipFigure({ alt: b.alt, caption: b.caption ?? "", w: b.w, h: b.h });
         const shot = shotOf(b.name);
         if (shot !== null) return shotFigure(shot, { alt: b.alt, caption: b.caption ?? "" });
         return html`<figure class="shot"><img src="${assetPath(b.name)}" alt="${b.alt}" width="${String(b.w)}" height="${String(b.h)}" loading="lazy">${cap}</figure>`;

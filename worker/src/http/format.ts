@@ -43,6 +43,15 @@ export function kst(ms: number): string {
   return formatDateTime(kstWall(ms));
 }
 
+/** 얼마 전(방금 · N분 전 · N시간 전 · N일 전). 앞의 셋은 앱 formatAgo와 같은 골든(design/format/ago.json)을 읽는다. 하루부터는 날수다 */
+export function ago(at: number, now: number): string {
+  const min = Math.floor((now - at) / 60_000);
+  if (min < 1) return COPY.ago.now;
+  if (min < 60) return COPY.ago.minutes(min);
+  const h = Math.floor(min / 60);
+  return h < 24 ? COPY.ago.hours(h) : COPY.ago.days(Math.floor(h / 24));
+}
+
 /** 날짜만 */
 export function kstDate(ms: number): string {
   return formatDate(kstWall(ms));

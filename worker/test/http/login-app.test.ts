@@ -395,7 +395,7 @@ describe("확인 페이지", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
     expect(res.headers.get("Content-Security-Policy")).toBe(
-      "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self' http://127.0.0.1:8788 http://127.0.0.1:*; frame-ancestors 'none'; base-uri 'none'",
+      "default-src 'none'; style-src 'self'; img-src 'self'; media-src 'self'; form-action 'self' http://127.0.0.1:8788 http://127.0.0.1:*; frame-ancestors 'none'; base-uri 'none'",
     );
     expect(res.headers.get("Referrer-Policy")).toBe("same-origin");
     expect(res.headers.get("Cross-Origin-Opener-Policy")).toBe("same-origin");
@@ -417,7 +417,7 @@ describe("확인 페이지", () => {
     const res = await new Browser().get("/auth/login/abc");
     expect(res.status).toBe(404);
     const csp = res.headers.get("Content-Security-Policy") ?? "";
-    expect(csp).toBe("default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self' http://127.0.0.1:8788; frame-ancestors 'none'; base-uri 'none'");
+    expect(csp).toBe("default-src 'none'; style-src 'self'; img-src 'self'; media-src 'self'; form-action 'self' http://127.0.0.1:8788; frame-ancestors 'none'; base-uri 'none'");
     expect(csp).not.toContain("127.0.0.1:*");
   });
 

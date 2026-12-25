@@ -32,6 +32,14 @@
       },
       "$description": "대화상자·메뉴·토스트"
     },
+    "radius-panel": {
+      "$type": "dimension",
+      "$value": {
+        "value": 28,
+        "unit": "px"
+      },
+      "$description": "웹 큰 판·기능 카드 (Worker 전용)"
+    },
     "radius-pill": {
       "$type": "dimension",
       "$value": {

@@ -13,6 +13,7 @@ import { deflateSync } from 'node:zlib';
 
 import {
   PUBLIC_UUID_ALLOWLIST,
+  chunkBySize,
   decode,
   DENYLIST_PATH,
   emailAllowed,
@@ -23,7 +24,6 @@ import {
   loadDenylist,
   parseRange,
   PRIVATE_COMMITS_PATH,
-  readBlobs,
   pngParts,
   scanBuffer,
   scanText,
@@ -916,19 +916,10 @@ test('commit: 지문 — 비공개 저장소에만 있는 커밋을 이력·범�
   assert.equal(scan(dir, '--denylist', deny).status, 0);
 });
 
-test('readBlobs: 묶음 크기보다 많은 blob도 나눠 읽어 전부 돌려준다(이력 전체가 maxBuffer 1 GiB를 넘어 한 번에 읽으면 실패했다)', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'scan-blobs-'));
-  try {
-    assert.equal(gitRun(dir, ['init', '-q']).status, 0);
-    const shas = [];
-    for (let i = 0; i < 5; i++) {
-      writeFileSync(join(dir, `f${i}.txt`), `body ${i}\n`);
-      shas.push(gitRun(dir, ['hash-object', '-w', `f${i}.txt`]).stdout.trim());
-    }
-    const map = readBlobs(dir, shas, 2);
-    assert.equal(map.size, 5);
-    shas.forEach((sha, i) => assert.equal(map.get(sha).toString(), `body ${i}\n`));
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+test('chunkBySize: 이력 blob을 합계 상한으로 나누되 하나도 빠뜨리지 않고 순서를 지킨다', () => {
+  const entries = [['a', 4], ['b', 6], ['c', 1], ['d', 25], ['e', 0], ['f', 10]];
+  const chunks = chunkBySize(entries, 10);
+  assert.deepEqual(chunks, [['a', 'b'], ['c'], ['d'], ['e', 'f']]);
+  assert.deepEqual(chunks.flat(), entries.map(([sha]) => sha));
+  assert.deepEqual(chunkBySize([], 10), []);
 });

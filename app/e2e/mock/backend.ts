@@ -233,7 +233,7 @@ export interface E2EController {
   /** 생방송 녹화 진행: 작업을 running으로 바꾸고 녹화한 길이(초)·놓친 조각을 보낸다(전체 길이를 모른다) */
   liveProgress(id: number, bytes: number, recordedSecs: number, gaps?: number): void;
   /** 작업을 running으로 바꾸고 진행률을 보낸다. `phase`를 `waitingNetwork`로 주면 연결 대기(속도·남은 시간 없음)다 */
-  progress(id: number, bytes: number, totalBytes: number, phase?: ProgressDto['phase']): void;
+  progress(id: number, bytes: number, totalBytes: number, phase?: ProgressDto['phase'], rate?: Pick<ProgressDto, 'speedBps' | 'etaSecs'>): void;
   /** 작업을 완료로 바꾼다. 생방송은 끝난 이유·놓친 조각(`liveEnd`)을 줄 수 있다(없으면 null) */
   complete(id: number, finalBytes: number, liveEnd?: LiveEndDto | null): void;
   /** `partialTotalBytes`는 셸이 `.part`·sidecar로 아는 총량(M8b, 모르면 null) */
@@ -1117,9 +1117,9 @@ export function install(scenario: Scenario = {}): E2EController {
     calls,
     authEvents,
     subscribed: () => channel !== null,
-    progress(id, bytes, totalBytes, phase = 'downloading') {
+    progress(id, bytes, totalBytes, phase = 'downloading', rate) {
       const j = must(id);
-      const p = progressDto(j, bytes, totalBytes, phase);
+      const p = { ...progressDto(j, bytes, totalBytes, phase), ...rate };
       if (j.status !== 'running') put({ ...j, status: 'running', progress: p });
       else jobs.set(id, { ...j, progress: p });
       send({ type: 'progress', id, progress: p });

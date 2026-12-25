@@ -82,6 +82,8 @@
   --leading-title: 20px;
   --text-display: 17px;
   --leading-display: 22px;
+  --text-jumbo: 72px;
+  --leading-jumbo: 80px;
   --leading-read: 20px;
   --text-section: 32px;
   --leading-section: 40px;
@@ -114,6 +116,7 @@
   --radius-control: 6px;
   --radius-group: 10px;
   --radius-overlay: 12px;
+  --radius-panel: 28px;
   --radius-pill: 999px;
   --control-h-sm: 24px;
   --control-h: 28px;

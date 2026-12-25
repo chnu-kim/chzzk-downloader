@@ -146,10 +146,10 @@ test('오프라인 배지와 로그아웃', async ({ app }) => {
   });
   // 오프라인은 툴바 글자가 아니라 오프라인 배너 하나다(UI 개편 DC-04 ①)
   await expect(page.locator('[data-banner-slot]').getByText(t('account.offline', { until: whenText(graceUntil, Date.now(), KST_OFFSET_MIN) }))).toBeVisible();
-  // 계정 단추는 설정 › 계정 절로 간다(DC-03). [다시 연결]·[로그아웃…]은 그 절의 계정 행에 있다
+  // 계정 메뉴(app.md 구현 중 변경 960): 오프라인이면 [다시 연결]이 [로그아웃…] 앞에 있다
   await page.getByRole('button', { name: '테스트 채널' }).click();
-  await expect(page.locator('[data-settings-root]').getByRole('button', { name: t('auth.reconnect') })).toBeVisible();
-  await page.getByRole('button', { name: t('account.logout') }).click();
+  await expect(page.getByRole('menuitem', { name: t('auth.reconnect') })).toBeVisible();
+  await page.getByRole('menuitem', { name: t('account.logout') }).click();
   const dialog = page.getByRole('alertdialog', { name: t('dialog.logout.title') });
   await expect(dialog).toBeVisible();
   // 안전한 쪽([로그인 유지])이 오른쪽 끝·첫 포커스다
@@ -180,6 +180,9 @@ test('아주 크게 320: 감긴 웹 링크의 바깥 아이콘은 마지막 낱�
   await app.open({ auth: auth({ state: 'signedOut' }) });
   await page.evaluate(() => (document.documentElement.dataset.textScale = 'x-large'));
   const link = page.getByRole('link', { name: t('auth.privacy') });
+  // 감김을 글꼴과 무관하게 만든다: Linux 글꼴(DejaVu)은 글자 폭이 좁아 320 아주 크게에서도 라벨이 한 줄이라 볼 대상이 없었다
+  // (CI 라벨 높이 34.9). 이 시험이 보는 것은 "감겼을 때 아이콘이 마지막 낱말에 붙는가"다
+  await link.evaluate((el) => ((el.parentElement as HTMLElement).style.inlineSize = '8em'));
   await link.scrollIntoViewIfNeeded();
   await page.evaluate(() => document.fonts.ready);
   const geo = await link.evaluate((el) => {
@@ -242,7 +245,7 @@ for (const kind of ['pending', 'checking'] as const)
       const geo = await page.evaluate(() => {
         const h = document.querySelector('#login-title') as HTMLElement;
         // 제목 안 글자를 모두 글자 하나씩 잰다(글자 노드가 여럿이어도). 줄이 바뀌는 자리 앞 글자가 공백이 아니면 낱말 가운데에서 끊긴 것이다
-        const chars: { ch: string; rect: DOMRect }[] = [];
+        const chars: { ch: string; rect: DOMRect; node: Text }[] = [];
         const walker = document.createTreeWalker(h, NodeFilter.SHOW_TEXT);
         const r = document.createRange();
         for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
@@ -251,7 +254,7 @@ for (const kind of ['pending', 'checking'] as const)
             if (!text[i].trim() && !chars.length) continue;
             r.setStart(n, i);
             r.setEnd(n, i + 1);
-            chars.push({ ch: text[i], rect: r.getBoundingClientRect() });
+            chars.push({ ch: text[i], rect: r.getBoundingClientRect(), node: n });
           }
         }
         while (chars.length && !chars[chars.length - 1].ch.trim()) chars.pop();
@@ -266,6 +269,20 @@ for (const kind of ['pending', 'checking'] as const)
         const last = chars[chars.length - 1].rect;
         const el = document.querySelector('.login .head svg.spinner') as SVGElement;
         const sp = el.getBoundingClientRect();
+        // 마지막 글자의 잉크 가운데. 글자 상자(줄 상자) 가운데는 주 글꼴의 위·아래 높이로 정해져 글꼴마다 다르다
+        // (Linux DejaVu에서 2px 어긋나 보였지만 잉크로는 1.13px 이하). 바탕선 = 마지막 글자 노드 바로 뒤에 넣은 0×0 inline-block의 아래
+        const lastChar = chars[chars.length - 1];
+        const probe = document.createElement('span');
+        probe.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
+        lastChar.node.after(probe);
+        const baseline = probe.getBoundingClientRect().bottom;
+        probe.remove();
+        const ctx = document.createElement('canvas').getContext('2d')!;
+        // font 단축 속성은 비어 있을 수 있다(그러면 캔버스 기본 10px로 잰다): 낱개 속성으로 조립한다
+        const hs = getComputedStyle(h);
+        ctx.font = `${hs.fontStyle} ${hs.fontWeight} ${hs.fontSize} ${hs.fontFamily}`;
+        const m = ctx.measureText(lastChar.ch);
+        const inkMid = baseline - (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
         const panel = document.querySelector('.login .panel')!.getBoundingClientRect();
         // 회전 표시의 높이만 0으로 한 제목 높이(폭은 그대로라 줄 감김이 같다): 회전 표시가 줄 높이를 키우지 않아야 한다
         const withSp = h.getBoundingClientRect().height;
@@ -278,6 +295,8 @@ for (const kind of ['pending', 'checking'] as const)
           midBreaks,
           lines,
           last: { top: last.top, bottom: last.bottom, right: last.right },
+          inkMid,
+          fontSize: parseFloat(hs.fontSize),
           sp: { top: sp.top, bottom: sp.bottom, left: sp.left, right: sp.right },
           panel: { left: panel.left, right: panel.right },
         };
@@ -290,8 +309,12 @@ for (const kind of ['pending', 'checking'] as const)
       expect(geo.sp.bottom).toBeGreaterThan(geo.last.top);
       expect(geo.sp.left).toBeGreaterThanOrEqual(geo.last.right - 1);
       expect(geo.sp.left - geo.last.right).toBeLessThan(16);
-      // 세로 가운데가 그 글자 상자 가운데와 맞는다(줄 안 원자 인라인이 바탕선에 붙어 내려앉지 않게)
-      expect(Math.abs((geo.sp.top + geo.sp.bottom) / 2 - (geo.last.top + geo.last.bottom) / 2)).toBeLessThan(1.5);
+      // 세로 가운데가 그 글자의 잉크 가운데와 맞는다(줄 안 원자 인라인이 바탕선에 붙어 내려앉지 않게)
+      // 세로 가운데가 그 글자의 잉크 가운데와 맞는다(줄 안 원자 인라인이 바탕선에 붙어 내려앉지 않게).
+      // 허용 0.1em(아주 크게 34px에서 3.4px): 비교 대상이 마지막 한 글자의 잉크라 글자 모양을 탄다. 캡처 픽셀 실측(2026-12-25)에서 "중"(받침 ㅇ이
+      // 잉크를 아래로 끈다)으로 끝나는 확인 중 아주 크게는 회전 표시가 Windows 2px·Linux 3px 위였고, 다른 글자로 끝나는 제목은 ±1.5px 안이었다.
+      // 한 글자에 맞춰 옮기면 다른 제목이 어긋난다. 바탕선에 내려앉는 결함은 글자 높이 절반(≥ 0.35em)이라 여전히 잡힌다
+      expect(Math.abs((geo.sp.top + geo.sp.bottom) / 2 - geo.inkMid)).toBeLessThan(geo.fontSize * 0.1);
       expect(Math.abs(geo.withSp - geo.withoutSp)).toBeLessThan(0.5);
       // 대기 아주 크게 320은 실제로 감기는 조건이다(감기지 않으면 시험이 아무것도 보지 않는다)
       if (kind === 'pending' && scale === 'x-large') expect(geo.lines).toBeGreaterThan(1);

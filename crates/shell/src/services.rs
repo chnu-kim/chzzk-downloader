@@ -462,6 +462,9 @@ impl SettingsService {
                 if let Some(f) = last_ask {
                     s.last_ask_folder = f;
                 }
+                if let Some(url) = &patch.remove_recent {
+                    s.recent_vods.retain(|v| &v.url != url);
+                }
             })
             .map_err(|e| AppError::settings_write(&e, &self.store.path()))?;
         if let Some(c) = new_client {

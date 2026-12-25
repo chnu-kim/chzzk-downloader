@@ -128,8 +128,8 @@ test.describe('환경 행렬 axe', () => {
     }
   }
 
-  // 메뉴 트리거 둘(icon × md·sm) 모두 연다. 글자 트리거는 DC-03 ⑤로 없앴다
-  for (const [i, name] of ['icon md', 'icon sm'].entries()) {
+  // 메뉴 트리거 넷(icon·text × md·sm) 모두 연다(글자 트리거는 계정 메뉴, app.md 구현 중 변경 960)
+  for (const [i, name] of ['icon md', 'icon sm', 'text md', 'text sm'].entries()) {
     for (const scheme of SCHEMES) {
       test(`메뉴 ${name} 열림 ${scheme}: axe 위반 0`, async ({ page }) => {
         await page.emulateMedia({ colorScheme: scheme });

@@ -285,10 +285,10 @@ test.describe('미리보기 상자(DC-37)', () => {
     });
 
   for (const c of [W1366, W720, { name: '1366×520', vp: { width: 1366, height: 520 } }]) {
-    test(`T37.2 ${c.name}: 16:9, 높이 = min(216, ⌊창 높이 × 0.3⌋, 열 안쪽 폭 × 9/16), 왼쪽 정렬`, async ({ app }) => {
+    test(`T37.2 ${c.name}: 폭 = 열 전체, 높이 = min(216, ⌊창 높이 × 0.3⌋, 열 안쪽 폭 × 9/16)(app.md 구현 중 변경 962)`, async ({ app }) => {
       await openScene(app, 'card-watch-idle', c);
       const b = await box(app.page);
-      expect(Math.abs(b.width / b.height - 16 / 9)).toBeLessThanOrEqual(0.01);
+      expect(Math.abs(b.width - b.colW)).toBeLessThanOrEqual(0.5);
       const want = Math.min(216, Math.floor(b.innerH * 0.3), (b.colW * 9) / 16);
       expect(Math.abs(b.height - want)).toBeLessThanOrEqual(1);
       expect(b.width).toBeLessThanOrEqual(b.colW + 0.5);

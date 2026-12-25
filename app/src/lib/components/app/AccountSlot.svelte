@@ -1,13 +1,15 @@
 <script lang="ts">
-  // 툴바의 계정 자리(signedIn일 때만 그려진다, patterns.md §14.1): 계정 단추(DC-03 ②) 하나.
-  // 계정 단추는 메뉴가 아니다: 누르면 설정 › 계정 절로 간다(`goSettings({ account: true })`, 설정에서는 뷰를 그대로 두고
-  // 계정 절 제목으로 포커스). 로그아웃은 계정 절 [로그아웃…] 한 곳, [다시 연결]은 계정 행(오프라인일 때)이 맡는다(DC-03 ③④).
-  // 보이는 글 = 채널 이름(자리가 모자라면 말줄임, Y4-1), 없으면 '계정'(C-03-1, `settings.account` 재사용). 접근 이름은 글 전체다(2.5.3).
+  // 툴바의 계정 자리(signedIn일 때만 그려진다, patterns.md §14.1): 계정 메뉴(글자 트리거 = 채널 이름 ▾) 하나.
+  // 이름을 누른 사람은 설정이 아니라 계정 동작을 찾는다 — 0.20.0의 '설정 › 계정 절로 가는 단추'(DC-03 ②)를 되돌려
+  // 0.19.0처럼 메뉴를 연다(app.md 구현 중 변경 960). 항목: 오프라인이면 [다시 연결], 늘 [로그아웃…](설정 › 계정 절의 [로그아웃…]도 그대로).
+  // [로그아웃…]은 확인 대화상자(D4)를 `ui.logoutConfirm`으로 요청할 뿐이다 — 대화상자는 App의 LogoutDialog 하나다.
+  // 보이는 글 = 채널 이름(자리가 모자라면 말줄임, Y4-1), 없으면 '계정 메뉴'. 접근 이름은 글 전체다(2.5.3).
   // 오프라인은 이 자리에 글자로 두지 않는다: 오프라인 배너 하나와 설정 › 계정 행이 알린다(UI 개편 DC-04 ①).
   import type { AuthStatusDto } from '../../bindings';
   import { t } from '../../copy/ko';
+  import { auth } from '../../stores/auth.svelte';
   import { ui } from '../../stores/ui.svelte';
-  import Button from '../ui/Button.svelte';
+  import Menu, { type MenuItem } from '../ui/Menu.svelte';
 
   interface Props {
     status: AuthStatusDto;
@@ -15,15 +17,22 @@
 
   let { status }: Props = $props();
 
-  const text = $derived(status.channelName ?? t('settings.account'));
+  const items = $derived<MenuItem[]>([
+    // 온라인 [다시 연결]은 셸이 무시하므로 오프라인일 때만 보인다
+    ...(status.offline ? [{ id: 'reconnect', label: t('auth.reconnect'), onclick: () => void auth.reconnect() }] : []),
+    // 로그아웃은 다시 로그인하면 복구되므로 파괴 동작(danger)이 아니다(D4 실행 쪽도 neutral)
+    { id: 'logout', label: t('account.logout'), onclick: () => (ui.logoutConfirm = true) },
+  ]);
 </script>
 
 <span class="slot">
-  <!-- data-view-trigger: ⚙처럼 두 뷰에 걸쳐 남는 툴바 단추라, 여기 포커스가 있어도 뷰 진입 포커스(Esc → 주소 칸, Mod+, → 첫 조작 요소)가 돈다(DC-07) -->
-  <!-- 뷰 이동 단추라 ghost(DC-14 14.1 '툴바의 뷰 이동 단추', AD-54), 말줄임표 없음(content §5.2 예외) -->
-  <Button variant="ghost" class="account-btn" data-account-button data-view-trigger onclick={() => ui.goSettings({ account: true })}>
-    <span class="account-text">{text}</span>
-  </Button>
+  <Menu
+    label={t('account.menu')}
+    trigger="text"
+    text={status.channelName ?? t('account.menu')}
+    triggerAttrs={{ 'data-account-button': true, 'data-view-trigger': true }}
+    {items}
+  />
 </span>
 
 <style>

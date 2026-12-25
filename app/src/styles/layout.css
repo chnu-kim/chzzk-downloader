@@ -21,6 +21,21 @@
 }
 
 @media (max-width: 599px) {
+  /* 다운로드 목록 행(app.md 구현 중 변경 961): 상태 타일을 빼고 한 칸으로 쌓는다. 동작은 다시 맨 아래 줄 */
+  .job-item {
+    grid-template-columns: minmax(0, 1fr);
+    padding: var(--space-12) var(--space-16);
+  }
+  .job-item > .job-tile {
+    display: none;
+  }
+  .job-item > :not(.job-tile) {
+    grid-column: 1;
+    grid-row: auto;
+  }
+  .job-item > .job-actions {
+    flex-wrap: wrap;
+  }
   .fullsheet-probe {
     display: block;
   }
@@ -65,8 +80,10 @@
   .fieldrow-name {
     container-type: inline-size;
   }
+  /* 값 칸 최소 폭 = 입력칸 50cqi + 확장자(≤ 3em). 넘으면 동작이 아래 줄로 간다(DC-41-1). auto면 입력칸 width:100%가 최소 내용 폭 0으로 잡혀
+     [원래 이름으로]가 .mp4 위에 겹쳤고(Linux 글꼴 CI T41.8), 입력칸을 width:auto로 두면 고유 폭(size)이 최소 폭이 되어 가로 스크롤이 생겼다 */
   .fieldrow.fieldrow-name > .fieldrow-value {
-    min-width: auto;
+    min-width: min(100%, calc(50cqi + var(--gap-sibling) + 3em));
   }
   .fieldrow-name > .fieldrow-value > .field {
     min-width: 50cqi;
@@ -90,8 +107,9 @@
     position: static;
   }
   /* 구간 편집 조작 줄: 첫 줄은 지금 시각 ↔ 전체 길이, 둘째 줄은 단추 일곱(coarse 40이면 두 줄로 접힌다) */
+  /* 오른쪽 칸(전체 길이 + [소리 끄기])은 내용 폭: 1fr이면 아주 크게 320에서 "3:12:45" 끝자리가 잘리고 가로 스크롤이 생겼다(T49.9, Linux 글꼴) */
   .editor-controls {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto;
     row-gap: var(--space-4);
   }
   .editor-controls .editor-cluster {
@@ -160,7 +178,7 @@
   container-type: inline-size;
 }
 :root[data-text-scale="x-large"] .fieldrow.fieldrow-name > .fieldrow-value {
-  min-width: auto;
+  min-width: min(100%, calc(50cqi + var(--gap-sibling) + 3em));
 }
 :root[data-text-scale="x-large"] .fieldrow-name > .fieldrow-value > .field {
   min-width: 50cqi;
@@ -190,7 +208,7 @@
 }
 
 :root[data-text-scale="x-large"] .editor-controls {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto;
   row-gap: var(--space-4);
 }
 :root[data-text-scale="x-large"] .editor-controls .editor-cluster {
@@ -228,4 +246,20 @@
     max-height: calc(100% - 2 * var(--space-2));
     padding: var(--space-16);
   }
+}
+
+/* 다운로드 목록 행(app.md 구현 중 변경 961): 상태 타일을 빼고 한 칸으로 쌓는다. 동작은 다시 맨 아래 줄 */
+:root[data-text-scale="x-large"] .job-item {
+  grid-template-columns: minmax(0, 1fr);
+  padding: var(--space-12) var(--space-16);
+}
+:root[data-text-scale="x-large"] .job-item > .job-tile {
+  display: none;
+}
+:root[data-text-scale="x-large"] .job-item > :not(.job-tile) {
+  grid-column: 1;
+  grid-row: auto;
+}
+:root[data-text-scale="x-large"] .job-item > .job-actions {
+  flex-wrap: wrap;
 }

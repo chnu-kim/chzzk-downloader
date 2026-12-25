@@ -60,7 +60,11 @@ const hintGeometry = (page: Page) =>
         const b = own.getBoundingClientRect();
         const cx = (r.left + r.right) / 2;
         const cy = (r.top + r.bottom) / 2;
-        const nearest = buttons.reduce((m, x) => (distRect(cx, cy, x.getBoundingClientRect()) < distRect(cx, cy, m.getBoundingClientRect()) ? x : m), own);
+        // 고정된 바닥 줄(.card-footer, sticky) 안의 힌트는 그 줄 단추와만 비교한다: 줄 위로 스크롤돼 지나가는 내용 단추는
+        // 바닥 줄 면·경계로 갈려 있다(1366@1.5 Linux 글꼴에서 [변경…]이 우연히 같은 거리에 걸렸다)
+        const scope = h.closest('.card-footer');
+        const candidates = scope ? buttons.filter((x) => scope.contains(x)) : buttons;
+        const nearest = candidates.reduce((m, x) => (distRect(cx, cy, x.getBoundingClientRect()) < distRect(cx, cy, m.getBoundingClientRect()) ? x : m), own);
         const overlapX = Math.max(0, Math.min(r.right, b.right) - Math.max(r.left, b.left));
         const overlapY = Math.max(0, Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top));
         const gap = Math.hypot(Math.max(0, r.left - b.right, b.left - r.right), Math.max(0, r.top - b.bottom, b.top - r.bottom));

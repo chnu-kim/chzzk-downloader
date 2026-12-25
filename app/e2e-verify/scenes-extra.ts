@@ -147,8 +147,9 @@ function editorsScene(
     ref: 'DC-78',
     scenario: (_e, now) => ({ auth, editors: { editors: [], delegatedChannels: [], pendingInviteUntil: null, editorsMax: 10, delegationsMax: 20, ...editors(now) } }),
     drive: async (app) => {
-      await app.page.locator('header [data-account-button]').click();
-      await app.page.getByRole('heading', { name: t('settings.account'), level: 2 }).waitFor();
+      // 계정 단추는 메뉴다(app.md 구현 중 변경 960): ⚙로 설정에 들어가 계정 절로 스크롤한다
+      await app.page.getByRole('banner').getByRole('button', { name: t('header.settings') }).click();
+      await app.page.getByRole('heading', { name: t('settings.account'), level: 2 }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
     },
     ready,
   };
@@ -862,12 +863,13 @@ export const EXTRA_SCENES: VScene[] = [
     ready: (p) => p.locator('header [data-account-button]'),
   },
   {
-    id: '설정 계정 절(계정 단추로 진입, 마지막 확인 방금)',
+    id: '설정 계정 절(⚙로 진입, 마지막 확인 방금)',
     slug: 'settings-account',
     ref: 'DC-05',
     scenario: () => ({ auth: { ...SIGNED_IN, verifiedAt: Math.floor(CLOCK_START_MS / 1000) - 30 } }),
     drive: async (app) => {
-      await app.page.locator('header [data-account-button]').click();
+      await app.page.getByRole('banner').getByRole('button', { name: t('header.settings') }).click();
+      await app.page.getByRole('heading', { name: t('settings.account'), level: 2 }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
     },
     ready: (p) => p.getByRole('heading', { name: t('settings.account'), level: 2 }),
   },
@@ -1282,7 +1284,7 @@ export const EXTRA_SCENES: VScene[] = [
     scenario: () => ({ auth: SIGNED_IN }),
     drive: async (app) => {
       await app.page.locator('header [data-account-button]').click();
-      await btn(app.page, t('account.logout')).click();
+      await app.page.getByRole('menuitem', { name: t('account.logout') }).click();
     },
     ready: (p) => modalNamed(p, t('dialog.logout.title')),
   },

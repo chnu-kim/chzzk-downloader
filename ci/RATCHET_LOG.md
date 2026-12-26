@@ -80,4 +80,6 @@
 | 2026-12-24 | `size.bundle.windows-msi` | 12689408 → 13225984 | 같은 PR #337. PR 실행 51585268406 bundle (windows-latest) 측정값, +4.23% |
 | 2026-12-24 | `size.binary.darwin` | 27820176 → 28856016 | 같은 PR #337. bundle (macOS)는 PR에서 돌지 않아 feat/app-v2 dispatch 실행 51605120270 bundle (macos-latest) 측정값, +3.72% |
 | 2026-12-24 | `size.bundle.darwin-dmg` | 8975427 → 9337829 | 같은 PR #337. dispatch 실행 51605120270 bundle (macos-latest) 측정값, +4.04% |
+| 2026-12-26 | `size.binary.windows-cli` | 10313728 → 10688000 | PR #384 Windows 데이터 폴더 이전(app.md 973). PR 실행 51858701680 bundle (windows-latest) 측정값, +3.63%. master(98c655d1)에서 이미 10567168(+2.46%)이었고 이 PR이 더한 것은 120832바이트다 |
+| 2026-12-26 | `size.bundle.windows-setup` | 9218430 → 9559248 | 같은 PR #384. 같은 실행 측정값, +3.70%. master에서 이미 9446452(+2.47%)였고 이 PR이 더한 것은 약 113 KB다. msi·GUI 바이너리는 허용 안이라 그대로 둔다 |
 | 2026-12-27 | `coverage_lines.rust` | 95.8 → 95.6 | 툴체인 1.99.1 → 1.101.0(PR #386, 이슈 #259, cicd.md 구현 중 변경 136). 시험·소스는 같고 계측 방식이 바뀌었다: 로컬에서 같은 소스를 두 툴체인으로 재면 95.92 → 95.54, 계측 줄 수 27,282 → 26,815. 새로 안 덮임이 된 148줄은 `.map_err(\|e\| …)?`처럼 실행되지 않는 오류 클로저가 붙은 줄을 새 계측이 클로저 횟수(0)로 센 것이다. PR 실행 51940917205 coverage 측정값 95.63(master 96.03). 사용자 결정(시험 추가 대신 기준 재설정) |

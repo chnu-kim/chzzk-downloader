@@ -16,11 +16,12 @@ use chzzk_shell::cli::{self, Command, CtrlC, Env, copy, exit};
 use chzzk_shell::services::AppPaths;
 use tokio::sync::mpsc::unbounded_channel;
 
+use crate::app_dirs::{self, BUILD_IDENTIFIER, Bases, Settled};
 use crate::smoke::{SMOKE_DIR_ENV, SmokeConfig};
 use crate::{InstanceLockState, acquire_instance_lock};
 
-/// 앱 identifier(`tauri.conf.json`). Tauri는 `app_*_dir()`를 이 이름 아래에 만든다. `tests/cli_paths.rs`가 mock 런타임의
-/// 값과 같은지, 그리고 설정 파일의 identifier와 같은지 본다.
+/// 앱 identifier(`tauri.conf.json`). macOS·Linux의 폴더와 Windows의 옛 폴더가 이 이름이다. 아래 시험이 설정 파일의
+/// identifier와 같은지, `tests/data_dirs.rs`가 CLI와 GUI의 경로가 같은지 본다.
 pub const IDENTIFIER: &str = "io.github.chnu-kim.chzzk-downloader";
 
 /// CLI가 `app.lock`보다 먼저 쥐는 잠금 파일 이름(§6.2). GUI는 `app.lock`을 못 쥐었을 때만 이 파일을 `try_lock`해서
@@ -32,23 +33,23 @@ pub fn wants_cli(args: &[OsString]) -> bool {
     cli::wants_cli(args.first().map(OsString::as_os_str))
 }
 
-/// Tauri가 `app_config_dir()`·`app_data_dir()`·`app_log_dir()`·`video_dir()`·`download_dir()`·`home_dir()`로 주는 폴더를
-/// Tauri 없이 만든다(`tauri` 2.12 `path/desktop.rs`와 같은 규칙: `dirs` 7.0 + identifier). 홈 폴더가 없으면 `None`.
-pub fn cli_paths() -> Option<AppPaths> {
-    let config = dirs::config_dir()?.join(IDENTIFIER);
-    let data = dirs::data_dir()?.join(IDENTIFIER);
-    #[cfg(target_os = "macos")]
-    let log = dirs::home_dir()?.join("Library/Logs").join(IDENTIFIER);
-    #[cfg(not(target_os = "macos"))]
-    let log = dirs::data_local_dir()?.join(IDENTIFIER).join("logs");
-    Some(AppPaths::new(
-        config,
-        data,
-        log,
-        dirs::video_dir(),
-        dirs::download_dir(),
-        dirs::home_dir(),
-    ))
+/// CLI가 쓸 앱 경로와, 배치를 정했으면 그 결과. GUI의 `app_dirs::prepare_gui`와 같은 판단이다. 정할 것이 없으면
+/// (macOS·Linux, 시험용 identifier) Tauri 기본 경로다. 홈 폴더가 없으면 `None`. **`bases.migrate`면 옛 데이터를 옮긴다.**
+pub fn cli_paths(
+    identifier: &str,
+    bases: Option<Bases>,
+) -> Option<(AppPaths, Option<Settled<CliLockState>>)> {
+    let migrate = bases.as_ref().is_some_and(|b| b.migrate);
+    match app_dirs::candidates(identifier, bases) {
+        Some(c) => {
+            let s = app_dirs::settle(&c, migrate, acquire_cli_locks);
+            Some((app_dirs::app_paths(&s.resolution.layout), Some(s)))
+        }
+        None => Some((
+            app_dirs::app_paths(&app_dirs::default_layout(identifier)?),
+            None,
+        )),
+    }
 }
 
 /// CLI가 쥔 잠금 둘(프로세스가 끝날 때까지 쥔다).
@@ -222,6 +223,8 @@ pub fn spawn_ctrl_c(rt: &tokio::runtime::Runtime) -> CtrlC {
 /// 어디의 폴더·서버를 쓰는가.
 struct Setup {
     paths: AppPaths,
+    /// 배치를 정한 결과(이전 보고, 옛 배치면 이미 쥔 잠금)
+    dirs: Option<Settled<CliLockState>>,
     client: chzzk_core::ClientConfig,
     /// E2E가 정한 Worker 주소(`Some(None)`은 로그인 끔). 보통은 `None`
     e2e_worker: Option<Option<chzzk_shell::WorkerBase>>,
@@ -238,9 +241,10 @@ fn setup() -> Result<Setup, String> {
             ..chzzk_core::ClientConfig::default()
         })
     };
-    if let Some((paths, c, worker)) = crate::e2e_override()? {
+    if let Some((layout, c, worker)) = crate::e2e_override()? {
         return Ok(Setup {
-            paths,
+            paths: app_dirs::isolated_paths(&layout),
+            dirs: None,
             client: client(Some(c)),
             e2e_worker: Some(worker),
             isolated: true,
@@ -251,23 +255,19 @@ fn setup() -> Result<Setup, String> {
     if let Some(dir) = std::env::var_os(SMOKE_DIR_ENV).filter(|s| !s.is_empty()) {
         let cfg = SmokeConfig::new(None, Some(dir), &std::env::temp_dir(), std::process::id());
         return Ok(Setup {
-            paths: AppPaths::new(
-                cfg.config_dir(),
-                cfg.data_dir(),
-                cfg.log_dir(),
-                None,
-                None,
-                None,
-            ),
+            paths: app_dirs::isolated_paths(&cfg.layout()),
+            dirs: None,
             client: client(None),
             e2e_worker: None,
             isolated: true,
             e2e: false,
         });
     }
-    let paths = cli_paths().ok_or_else(|| "사용자 폴더를 찾지 못했어요".to_string())?;
+    let (paths, dirs) = cli_paths(BUILD_IDENTIFIER, app_dirs::os_bases())
+        .ok_or_else(|| "사용자 폴더를 찾지 못했어요".to_string())?;
     Ok(Setup {
         paths,
+        dirs,
         client: client(None),
         e2e_worker: None,
         isolated: false,
@@ -295,15 +295,17 @@ pub fn cli_main(args: Vec<OsString>) -> ExitCode {
         let _ = write!(std::io::stdout(), "{}", copy::help(topic.as_deref()));
         return ExitCode::from(exit::OK);
     }
-    let setup = match setup() {
+    let mut setup = match setup() {
         Ok(s) => s,
         Err(m) => {
             say(&mut stderr, &m);
             return ExitCode::from(exit::FAILED);
         }
     };
-    // 잠금: 쥔 뒤에 로그를 시작한다. 코드 5로 끝나는 CLI가 떠 있는 GUI의 로그 파일에 덧붙이지 않게 한다
-    let _locks = match acquire_cli_locks(&setup.paths.data) {
+    // 잠금: 쥔 뒤에 로그를 시작한다. 코드 5로 끝나는 CLI가 떠 있는 GUI의 로그 파일에 덧붙이지 않게 한다.
+    // 옛 배치를 쓰는 실행은 배치를 정할 때 이미 시도했다
+    let locks = setup.dirs.as_mut().and_then(|d| d.lock.take());
+    let _locks = match locks.unwrap_or_else(|| acquire_cli_locks(&setup.paths.data)) {
         CliLockState::Acquired(l) => l,
         CliLockState::Busy => {
             say(&mut stderr, copy::APP_OPEN);
@@ -324,6 +326,9 @@ pub fn cli_main(args: Vec<OsString>) -> ExitCode {
         data = %setup.paths.data.display(),
         "명령줄 시작"
     );
+    if let Some(d) = &setup.dirs {
+        d.log();
+    }
     let auth = match crate::auth_setup(setup.e2e_worker, crate::build_worker_base(), version) {
         Ok(a) => a,
         Err(m) => {

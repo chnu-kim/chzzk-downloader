@@ -113,6 +113,63 @@ test.describe('실패 행 원문 펼침(DC-55 (3), T55.4)', () => {
   });
 });
 
+// #346: 동작 줄이 감겨 유령 단추가 줄 끝이 되면 글자 끝(테두리·안쪽 여백 안쪽)이 동작 줄 내용 끝선에 맞는다(edge-end 보정).
+// 한 줄에서 이어지는 단추 사이(상자 간격)는 보정 전과 같은 --gap-sibling 8이다(T52.5 고정 동작 자리 그대로). 데이터는 합성이다
+test.describe('동작 줄이 감겨도 줄 끝 단추 글자 끝 = 내용 끝선(#346)', () => {
+  const GB = 1_073_741_824;
+  const jobs = [
+    job(1, { title: '받은 영상', status: 'completed', finalBytes: GB }),
+    job(2, { title: '재시작으로 끝난 녹화', status: 'completed', playbackKind: 'live', finalBytes: GB, liveEnd: { reason: 'restarted', gaps: 0 } }),
+    job(3, { title: '잠긴 파일', status: 'failed', error: err('fileLocked') }),
+  ];
+  for (const c of [
+    { name: '아주 크게 320×231', vp: { width: 320, height: 231 }, scale: 'x-large' as const, wraps: true },
+    // 강제 색: 테두리가 보여 보정이 접히고 사이 간격도 되돌아간다. 줄 끝 단추는 상자 오른쪽 변이 끝선에 닿는다
+    { name: '아주 크게 320×231 강제 색', vp: { width: 320, height: 231 }, scale: 'x-large' as const, wraps: true, forced: true },
+    { name: '아주 크게 720', vp: { width: 720, height: 520 }, scale: 'x-large' as const, wraps: false },
+    { name: '기본 320', vp: { width: 320, height: 640 }, scale: 'default' as const, wraps: false },
+    { name: '기본 1366', vp: { width: 1366, height: 768 }, scale: 'default' as const, wraps: false },
+  ]) {
+    test(`줄 끝 유령 단추는 글자 끝이 끝선에 붙고, 같은 줄 단추 사이는 8px(${c.name})`, async ({ app }) => {
+      await app.page.setViewportSize(c.vp);
+      if ('forced' in c) await app.page.emulateMedia({ forcedColors: 'active' });
+      await app.open({ jobs, settings: { textScale: c.scale } });
+      await expect(row(app.page, '받은 영상')).toBeVisible();
+      const out = await app.page.locator('.job-actions').evaluateAll((rows, forced) =>
+        rows.map((actions) => {
+          const cs = getComputedStyle(actions);
+          const colEnd = actions.getBoundingClientRect().right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth);
+          const btns = [...actions.querySelectorAll<HTMLElement>('button')];
+          const ends: number[] = [];
+          const gaps: number[] = [];
+          let wrapped = false;
+          btns.forEach((b, i) => {
+            const r = b.getBoundingClientRect();
+            const n = btns[i + 1]?.getBoundingClientRect();
+            const sameLine = n != null && Math.min(r.bottom, n.bottom) - Math.max(r.top, n.top) > 0;
+            if (n && !sameLine) wrapped = true;
+            if (sameLine) gaps.push(Math.round((n.left - r.right) * 10) / 10);
+            else if (b.classList.contains('btn-ghost')) {
+              const bs = getComputedStyle(b);
+              const end = forced ? r.right : r.right - parseFloat(bs.borderRightWidth) - parseFloat(bs.paddingRight);
+              ends.push(Math.round((colEnd - end) * 10) / 10);
+            }
+          });
+          return { wrapped, ends, gaps };
+        }),
+        'forced' in c,
+      );
+      expect(out).toHaveLength(jobs.length);
+      // 아주 크게 320에서는 실제로 감겨 줄 끝 유령 단추가 생긴다(시험이 빈 채로 통과하지 않게)
+      if (c.wraps) expect(out.some((o) => o.wrapped && o.ends.length > 0)).toBe(true);
+      for (const o of out) {
+        for (const d of o.ends) expect(Math.abs(d)).toBeLessThanOrEqual(1);
+        for (const g of o.gaps) expect(g).toBeCloseTo(8, 0);
+      }
+    });
+  }
+});
+
 test.describe('재시작 뒤 멈춘·실패 행의 받은 만큼 막대(UI 개편 M8b, DC-55 (2))', () => {
   const GiB = 1_073_741_824;
   // 앱을 다시 연 뒤의 스냅숏: 진행률(progress)이 없고 셸이 `.part`에서 읽은 받은 양·총량만 있다
@@ -156,6 +213,22 @@ test.describe('파일 없음(DC-55 (4), T55.4)', () => {
     await expect(item.getByRole('button', { name: t('action.openFile') })).toHaveCount(0);
     await expect(item.getByRole('button', { name: revealLabel('linux') })).toBeVisible();
     await expect(item).toHaveAttribute('aria-label', t('a11y.jobStatus', { title: '옮겨진 파일', status: t('job.completedMissing') }));
+  });
+
+  test('T55.6: 파일 없음 표시는 새로고침과 설정 왕복 뒤에도 남는다', async ({ app }) => {
+    await app.open({ jobs: [done], files: { 1: 'gone' } });
+    const item = row(app.page, '옮겨진 파일');
+    await item.getByRole('button', { name: t('action.openFile') }).click();
+    await expect(item).toContainText(t('job.completedMissing'));
+    // 설정 왕복
+    await app.page.getByRole('banner').getByRole('button', { name: t('header.settings') }).click();
+    await app.page.getByRole('button', { name: t('header.back') }).click();
+    await expect(item).toContainText(t('job.completedMissing'));
+    // 새로고침: 셸은 그대로라 같은 표시가 남는다(파일을 다시 열어 보지 않아도)
+    await app.page.reload();
+    await app.page.waitForFunction(() => window.__e2e?.subscribed() === true);
+    await expect(item).toContainText(t('job.completedMissing'));
+    await expect(item.getByRole('button', { name: t('action.openFile') })).toHaveCount(0);
   });
 
   test('폴더까지 없으면 [폴더에서 보기]도 실패하고, 행의 [⋯] › 처음부터 다시 받기로 다시 받는다', async ({ app }) => {

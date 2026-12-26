@@ -55,6 +55,23 @@ test('설정: 값을 바꾸면 바로 저장하고, 쿠키는 저장 뒤 다시 
   await expect(page.getByLabel(t('url.label'))).toBeFocused();
 });
 
+test('T06.4: 즉시 저장한 설정 값이 새로고침 뒤에도 남는다', async ({ app }) => {
+  const { page } = app;
+  await app.open();
+  await page.getByRole('button', { name: t('header.settings') }).click();
+  await page.getByRole('combobox', { name: t('settings.parallel') }).selectOption('3');
+  await page.getByRole('switch', { name: t('settings.autoResume') }).click();
+  await expect.poll(() => app.args('update_settings')).toEqual([{ patch: { maxParallelDownloads: 3 } }, { patch: { autoResumeInterrupted: true } }]);
+  const parallel = page.getByRole('combobox', { name: t('settings.parallel') });
+  const resume = page.getByRole('switch', { name: t('settings.autoResume') });
+  // 새로고침 = 콜드 스타트: 가짜 백엔드는 저장한 설정을 이어받는다
+  await page.reload();
+  await page.waitForFunction(() => window.__e2e?.subscribed() === true);
+  await page.getByRole('button', { name: t('header.settings') }).click();
+  await expect(parallel).toHaveValue('3');
+  await expect(resume).toHaveAttribute('aria-checked', 'true');
+});
+
 test('저장됨·꺼짐: 불러오기 오류의 [켜기]는 사용 스위치로 가고, Space로 켜면 저장한다', async ({ app }) => {
   const { page } = app;
   const url = 'https://chzzk.naver.com/video/9200001';

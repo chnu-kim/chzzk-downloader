@@ -24,6 +24,8 @@ class AfterDoneStore {
   /** 실패 뒤 다시 보내기 예약과 남은 횟수(로그인이 풀려 command가 막혀도 끝없이 보내지 않는다) */
   #retry: ReturnType<typeof setTimeout> | null = null;
   #retriesLeft = REPORT_RETRIES;
+  /** 카운트다운 세대. 새 D9가 시작되면 올려, 앞 세대에 보낸 보고의 늦은 실패가 다시 맞춘 `#sent`를 뒤집지 못하게 한다 */
+  #epoch = 0;
 
   /** 이벤트를 듣는다. 상태 읽기는 로그인이 풀린 뒤 `load`(command가 게이트 뒤다) */
   start(): Promise<() => void> {
@@ -40,6 +42,7 @@ class AfterDoneStore {
 
   /** 셸 상태 하나를 받는다(이벤트·command 답 모두) */
   apply(s: AfterActionDto) {
+    if (s.countdown.phase === 'pending' && !d9Op(this.dto)) this.#resync();
     if (s.failed) this.failed = s.failed;
     if (d9Op(s)) this.failed = null;
     // closed·failed는 그 일을 알리는 이벤트 한 번에만 실린다: 들고 있는 상태에는 남기지 않는다
@@ -77,15 +80,30 @@ class AfterDoneStore {
     this.#flush();
   }
 
+  /** 새 D9 시작(셸이 `pending`을 처음 보냄): 셸은 발동 때 보임을 거짓으로 되돌리므로(`after_action.rs` `observe`) 보낸 값도
+   * 거짓으로 맞추고 재시도 횟수를 채운다. 앞 D9의 '안 보임' 보고가 재시도까지 모두 실패해 `#sent`가 참으로 남아 있으면,
+   * 새 D9의 '보임' 보고를 같은 값이라 보내지 않아 셈이 시작되지 않는다(이슈 #349) */
+  #resync() {
+    this.#epoch += 1;
+    this.#sent = false;
+    this.#retriesLeft = REPORT_RETRIES;
+    if (this.#retry) {
+      clearTimeout(this.#retry);
+      this.#retry = null;
+    }
+    this.#flush();
+  }
+
   /** 원하는 보임이 셸이 아는 값과 다르면 보낸다. 실패하면 셸은 앞 값을 그대로 들고 있으므로 되돌리고 잠시 뒤 다시
    * 보낸다(Codex 리뷰 medium 8: 되돌리지 않으면 같은 값을 다시 보내지 않아 셸과 화면의 보임이 어긋난 채 남는다) */
   #flush() {
     const v = this.#want;
     if (v === this.#sent) return;
     this.#sent = v;
+    const epoch = this.#epoch;
     void api.countdownVisible(v).catch(() => {
-      // 그사이 다른 값을 보냈으면 그쪽 결과를 따른다
-      if (this.#sent !== v) return;
+      // 그사이 다른 값을 보냈거나 새 D9로 다시 맞췄으면 그쪽 결과를 따른다
+      if (this.#sent !== v || this.#epoch !== epoch) return;
       this.#sent = !v;
       if (this.#retry || this.#retriesLeft <= 0) return;
       this.#retriesLeft -= 1;

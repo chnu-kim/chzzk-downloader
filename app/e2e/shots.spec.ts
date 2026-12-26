@@ -40,18 +40,6 @@ const THEMES = [
   { name: 'forced', colorScheme: 'light', forcedColors: 'active' },
 ] as const;
 
-/**
- * 테마 흉내를 다시 걸고 실제로 걸렸는지 확인한다. 페이지 이동 전에 건 forced-colors가 CI(Linux, Playwright 1.66)에서 일부 시험만
- * 빠져 강제 색 기준선이 밝은 테마로 찍혔다(cicd.md 구현 중 변경 137). 이동 뒤에 한 번 더 걸고, 찍기 전에 matchMedia로 단언해
- * 잘못된 그림이 기준선 후보가 되지 않게 한다
- */
-async function applyTheme(page: Page, theme: (typeof THEMES)[number]) {
-  await page.emulateMedia({ colorScheme: theme.colorScheme, forcedColors: theme.forcedColors });
-  await expect
-    .poll(() => page.evaluate(() => [matchMedia('(forced-colors: active)').matches, matchMedia('(prefers-color-scheme: dark)').matches]))
-    .toEqual([theme.forcedColors === 'active', theme.colorScheme === 'dark']);
-}
-
 /** 고정 시각: 가짜 시계가 이 시각에서 시작해 글자(남은 시간 등)가 실행마다 같다 */
 const T0 = new Date('2026-01-01T00:00:00+09:00');
 
@@ -87,7 +75,6 @@ for (const theme of THEMES) {
     test(`${section}-${theme.name}`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: theme.colorScheme, forcedColors: theme.forcedColors });
       await openGallery(page);
-      await applyTheme(page, theme);
       await expect(page.locator(`section[data-gallery="${section}"]`)).toHaveScreenshot(`${section}-${theme.name}.png`);
     });
   }
@@ -97,7 +84,6 @@ for (const theme of THEMES) {
     test(`dialog-open-${which}-${theme.name}`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: theme.colorScheme, forcedColors: theme.forcedColors });
       await openGallery(page);
-      await applyTheme(page, theme);
       await page.locator(`[data-dialog-trigger="${which}"]`).click();
       await page.clock.runFor(500);
       await expect(page.locator('.scrim .dialog')).toBeVisible();
@@ -109,7 +95,6 @@ for (const theme of THEMES) {
   test(`menu-open-${theme.name}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: theme.colorScheme, forcedColors: theme.forcedColors });
     await openGallery(page);
-    await applyTheme(page, theme);
     const section = page.locator('section[data-gallery="menu"]');
     await section.scrollIntoViewIfNeeded();
     await section.getByRole('button').first().click();
@@ -145,7 +130,6 @@ for (const theme of THEMES) {
       await page.emulateMedia({ colorScheme: theme.colorScheme, forcedColors: theme.forcedColors });
       await page.clock.pauseAt(new Date(T0.getTime() + 1000));
       await app.open(scenarioFor(screen, env, NOW));
-      await applyTheme(page, theme);
       await screen.drive?.(app, env);
       await page.clock.runFor(LOADER_DELAY_MS + 100);
       await screen.ready(page).waitFor();

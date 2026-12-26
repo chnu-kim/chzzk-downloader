@@ -5,7 +5,7 @@ import type { AppError, AuthStatusDto, ErrorCode, ResolvedDto, UpdateCheckDto } 
 import { NO_ACTION_EXCEPTIONS } from '../src/lib/copy/errors';
 import { resolved, vodResolved } from '../src/test/fixtures';
 import { job } from '../src/test/jobFixtures';
-import { CHECK_DEBOUNCE_MS, actionLabel, errorCopy, t } from './copy';
+import { CHECK_DEBOUNCE_MS, actionLabel, errorCopy, helpLinkLabel, t } from './copy';
 import { expect, test, type App } from './fixtures';
 
 const A1 = '000000000000000000000000000000a1';
@@ -35,7 +35,8 @@ async function means(notice: Locator) {
     // 보이는 라벨만(복사 단추의 숨은 '복사했어요' 칸은 visibility: hidden이라 innerText에 없다)
     bs.map((b) => (b as HTMLElement).innerText.replace(/\s+/g, ' ').trim()).filter((s) => s !== ''),
   );
-  const links = await notice.locator('.notice-help a').count();
+  // Link는 href 없는 role=link span이다(a가 아니다)
+  const links = await notice.locator('.notice-help [role="link"]').count();
   return { buttons, links, total: buttons.length + links };
 }
 /** 계산된 CSS 변수 색(probe 요소에 칠해 rgb로 받는다) */
@@ -62,6 +63,9 @@ test('불러오기 오류: 그리는 단추는 actions − close, ✕ 하나, �
     await expect(notice, code).toBeVisible();
     const m = await means(notice);
     expect(m.buttons, code).toEqual(want.actions.filter((a) => a !== 'close').map((a) => actionLabel(a)));
+    // L2 링크는 helpId가 있을 때만 하나(encrypted는 #344에서 예외 ②를 벗어나 링크가 생겼다)
+    expect(m.links, `${code} 링크`).toBe(want.helpId ? 1 : 0);
+    if (want.helpId) await expect(notice.getByRole('link', { name: helpLinkLabel(want.helpId) }), code).toBeVisible();
     if (code in NO_ACTION_EXCEPTIONS) expect(m.total, code).toBe(0);
     else expect(m.total, code).toBeGreaterThanOrEqual(1);
     await expect(notice.getByRole('button', { name: t('common.close'), exact: true }), `${code} ✕`).toHaveCount(1);

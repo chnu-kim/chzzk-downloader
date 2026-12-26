@@ -19,7 +19,7 @@
 최고 등급: E0 / 결정 영향: 중간 / 판정: 채택(잠정).
 ## 결과
 - 문서: README D33·D26, components.md §2.25, platform.md §18, app.md 구현 중 변경 160.
-- 코드: `worker/assets/icon.svg`·파비콘·og(K1 같은 그림), `app/src-tauri/icons/*`(tauri icon + `scripts/design/app-ico.mjs` 14층), `app/src/lib/components/ui/AppMark.svelte`, `AppHeader.svelte`, `AboutSection.svelte`, `design/ui.css` `.mark-about`.
+- 코드: `worker/assets/icon.svg`·파비콘·og(K1 같은 그림), `app/src-tauri/icons/*`(tauri icon + `scripts/design/app-ico.mjs` 16층), `app/src/lib/components/ui/AppMark.svelte`, `AppHeader.svelte`, `AboutSection.svelte`, `design/ui.css` `.mark-about`.
 - 검사: `appframe.test.ts`(판·청록 0·획 96), `app-ico.test.mjs`(T01.2: 원천과 바이트 동일, 16px 층이 원천을 그린 결과와 같음), 검증 하네스 `a11y/app-name`(selftest 쌍둥이)·axe `image-alt`.
 ### 재검증 조건
 - Windows VM 여섯 바탕(작업 표시줄·시작 모든 앱·알림 센터 × 밝게·어둡게) 실측(T01.3·T01.5)에서 3:1 미달이 나오면 테마별 판을 더한다.

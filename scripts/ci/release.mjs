@@ -1450,8 +1450,45 @@ async function cmdSelftest(env) {
     expect('(w) 음성 틀림: /api/me가 200', 1, await check({ routes: { 'GET /api/me': { status: 200, body: '{}' } } }));
     expect('(w) CI 토큰의 latest.json이 401', 1, await check({ routes: { 'GET /releases/latest.json': { status: 401, json: { code: 'invalid_token' } } } }));
     expect('(w) 음성 틀림: 틀린 Bearer로 /update가 200(자격을 보지 않는 Worker)', 1, await check({ routes: { 'GET /update/0.0.0': { status: 200, json: { version: '1.2.0' } } } }));
-    expect('(w) 늦은 반영: 옛 build 둘 뒤 이번 build', 0, await check({ healthBuilds: ['old0000', 'old0000'] }));
-    expect('(w) 반영 안 됨: 끝까지 옛 build(판정 실패)', 1, await check({ healthBuilds: Array(1000).fill('old0000') }));
+    // 늦은 반영은 시간 창(기한 300ms 안에 /health 세 번)으로 재면 느린 러너에서 요청 하나가 늦어 판정이 뒤집힌다
+    // (macOS에서 기대 0·결과 1, cicd.md 구현 중 변경 135). 그래서 같은 runWorkerChecks를 이 프로세스에서 부르되 시계만
+    // 가상으로 준다: 시간은 sleep으로만 흐르고 요청이 걸린 시간은 세지 않는다. 판정은 /health를 몇 번 읽었는지로 정해진다
+    // (간격 20ms·기한 300ms → 0·20·…·300ms의 16번). 가짜 Worker·HTTP·판정 코드는 하위 프로세스 사례와 같다.
+    const lateCheck = async (healthBuilds) => {
+      await stub.set({ healthBuilds });
+      let t = 0;
+      let reads = 0;
+      const lines = [];
+      const r = await runWorkerChecks({
+        base: WB,
+        token: TOKEN,
+        version: '1.2.0',
+        build: 'abc1234',
+        intervalMs: 20,
+        deadlineMs: 300,
+        retryBaseMs: 5,
+        now: () => t,
+        sleep: async (ms) => {
+          t += ms;
+          await new Promise((res) => setImmediate(res));
+        },
+        fetchImpl: (url, init) => {
+          if (new URL(url).pathname === '/health') reads += 1;
+          return fetch(url, init);
+        },
+        log: (m) => lines.push(m),
+      });
+      last = lines.join('\n');
+      return { code: r.code, reads };
+    };
+    const late = await lateCheck(['old0000', 'old0000']);
+    expect('(w) 늦은 반영: 옛 build 둘 뒤 이번 build', 0, late.code);
+    expect('(w) 늦은 반영: /health를 세 번 읽었다', 3, late.reads);
+    const never = await lateCheck(Array(1000).fill('old0000'));
+    expect('(w) 반영 안 됨: 끝까지 옛 build(판정 실패)', 1, never.code);
+    expect('(w) 반영 안 됨: 기한까지 /health를 16번 읽었다', 16, never.reads);
+    // 하위 프로세스 경로(env WORKER_CHECK_*·인자 해석)의 반영 안 됨은 시간과 무관하게 실패여야 한다(옛 build가 끝나지 않는다)
+    expect('(w) 반영 안 됨(하위 프로세스)', 1, await check({ healthBuilds: Array(1000).fill('old0000') }));
     expect('(w) config_error는 기다리지 않고 실패', 1, await check({ routes: { 'GET /health': { status: 503, json: { ok: false, code: 'config_error' } } } }));
     expect('(w) 계속된 5xx는 기반 시설 오류(exit 2)', 2, await check({ routes: { 'GET /update/0.0.0': { status: 503, body: '' } } }));
     expect('(w) 틀린 토큰', 1, await check({}, { envOverride: { CI_VERIFY_TOKEN: 'wrong-token' } }));

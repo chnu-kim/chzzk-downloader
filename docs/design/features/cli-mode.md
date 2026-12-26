@@ -263,7 +263,7 @@ Windows에서는 `chzzk-app` 자리에 `chzzk-cli`가 온다(§7.1). 아래 표�
 
 ### 7.4 경로(Tauri 없이 같은 폴더)
 - GUI는 `app.path()`로 config·data·log·video·download·home을 얻는다(`lib.rs:537-560` [확인]). CLI는 Tauri 앱을 만들지 않으므로 같은 값을 `dirs`(이미 `Cargo.lock`의 `dirs` 7.0.0, Tauri가 쓰는 것 [확인: lock])와 identifier `io.github.chnu-kim.chzzk-downloader`로 만든다. macOS 로그 폴더는 `~/Library/Logs/<identifier>`로 따로다(CLAUDE.md "주의사항").
-  - Windows는 app.md 구현 중 변경 967부터 identifier 폴더가 아니라 `VOD Clip Downloader` 배치를 쓴다(로그는 `%LOCALAPPDATA%\VOD Clip Downloader\logs`). CLI는 잠금·로그·상태를 열기 전에 GUI와 같은 셸 함수(`data_dir`)로 경로를 정한다. macOS·Linux는 위 문장 그대로다.
+  - Windows는 app.md 구현 중 변경 973부터 identifier 폴더가 아니라 `VOD Clip Downloader` 배치를 쓴다(로그는 `%LOCALAPPDATA%\VOD Clip Downloader\logs`). CLI는 잠금·로그·상태를 열기 전에 GUI와 같은 셸 함수(`data_dir`)로 경로를 정한다. macOS·Linux는 위 문장 그대로다.
   - `dirs`를 앱 crate의 직접 의존성으로 올리는 것은 새 crate가 아니다. 다만 버전은 Tauri가 쓰는 것과 같아야 한다(lock 하나).
 - **대조 테스트**: 앱 crate의 `tests/`에서 mock 런타임(`tauri` dev-dep `features = ["test"]`, `Cargo.toml:41` [확인])의 `app.path()` 값과 `cli_paths()` 값이 같은지 3 OS에서 본다(`tauri` gate). 다르면 CLI가 다른 세션·다른 `jobs.json`을 보게 되므로 이 테스트가 이 기능의 기둥 하나다.
 - 스모크·E2E 격리: `--features e2e` 빌드에서 `CHZZK_E2E_API_BASE`·`CHZZK_E2E_DIR`이 있으면 CLI도 그 경로·클라이언트·Worker 주소를 쓴다. 코드는 `e2e.rs`에만 둔다(`release-hygiene`, CLAUDE.md). `lib.rs`의 `e2e_override()`(`lib.rs:458-467` [확인])를 `cli_main`에서도 부른다. feature는 crate 단위라 Windows `chzzk-cli.exe`도 같은 격리를 쓴다.

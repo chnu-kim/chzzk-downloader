@@ -1,4 +1,4 @@
-//! 앱 폴더 배선(app.md 구현 중 변경 967): GUI(Tauri `app.path()`)와 CLI가 같은 폴더를 얻는다. 다르면 CLI가 다른
+//! 앱 폴더 배선(app.md 구현 중 변경 973): GUI(Tauri `app.path()`)와 CLI가 같은 폴더를 얻는다. 다르면 CLI가 다른
 //! `session.json`·`jobs.json`을 보게 되므로 이 시험이 명령줄 모드의 기둥 하나다(cli-mode.md §7.4).
 //!
 //! 이전하는 함수에는 늘 임시 폴더를 준다. `os_bases()`를 넘기면 이 PC의 실제 사용자 데이터를 건드린다(release면 옮긴다).

@@ -1,4 +1,4 @@
-//! 앱 폴더 배선(app.md 구현 중 변경 967). 어디를 쓸지와 옛 폴더 이전은 `chzzk_shell::data_dir`이 정하고, 여기는 GUI와
+//! 앱 폴더 배선(app.md 구현 중 변경 973). 어디를 쓸지와 옛 폴더 이전은 `chzzk_shell::data_dir`이 정하고, 여기는 GUI와
 //! CLI가 **같은 판단**을 쓰게 잇는다.
 //!
 //! - GUI는 `tauri::Builder::build` 전에 [`prepare_gui`]로 Context 설정에 절대 경로를 넣는다. window-state 플러그인과

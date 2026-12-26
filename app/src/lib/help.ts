@@ -7,7 +7,7 @@ import { actionLabel, errorCopy, helpLinkLabel, toAppError, type ErrorCopy, type
 import { copyReport } from './report';
 import { toasts } from './stores/toast.svelte';
 
-/** 그 주제의 웹 도움말을 연다. 실패는 토스트 한 줄(개인정보 처리방침 링크와 같은 처리) */
+/** 그 주제의 웹 도움말을 연다. 실패는 토스트 한 줄(대화상자 밖 웹 링크 실패와 같은 처리. 대화상자 안이면 인라인, patterns.md §1.2) */
 export function openHelp(id: LinkedHelpId): Promise<void> {
   return api
     .openWebPage('help', id)

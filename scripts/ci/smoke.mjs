@@ -611,7 +611,7 @@ function smokeNsis(setup) {
   if (migrationSmokeAllowed()) smokeNsisMigration(setup);
 }
 
-// ---- 옛 데이터 폴더 이전과 앱 데이터 지우기(app.md 구현 중 변경 967) ----
+// ---- 옛 데이터 폴더 이전과 앱 데이터 지우기(app.md 구현 중 변경 973) ----
 // 설치본을 격리 없이 한 번 띄워 실제 %APPDATA%에서 옮기고 지운다. 그래서 쓰고 버리는 GitHub 실행기에서만 돈다
 export function migrationSmokeAllowed(env = process.env, platform = process.platform) {
   return platform === 'win32' && env.CI === 'true' && env.GITHUB_ACTIONS === 'true' && env.RUNNER_ENVIRONMENT === 'github-hosted';

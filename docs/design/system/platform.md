@@ -526,7 +526,7 @@ D33은 별도 과제(ADR)다. 이 절은 그 과제의 **규격**이다. 결과�
 |---|---|---|---|---|
 | macOS 26+ | `.icon`(Icon Composer) → `actool`로 `Assets.car` + `CFBundleIconName`. Default·Dark·Mono 지정, Mono는 한 요소 흰색·나머지 회색 | 1024 캔버스, 배경 1 + 전경 1, 글자는 윤곽선, 정적 그림자 없음 | WWDC25 220·361(g-id §4.1). `tauri icon`은 `.icon` 미지원(#14207) → 컴파일 결과를 저장소에 커밋(CI `actool` 불안정 보고) [잠정] 확인: 번들러가 `Assets.car`를 받는지 | `bundle`(`Info.plist` `CFBundleIconName`·`Assets.car` 존재) |
 | macOS 구형 | `icon.icns` 10항목(16·16@2x·32·32@2x·128·128@2x·256·256@2x·512·512@2x), 둥근 사각 합성 | Tauri `icns.json`과 같다(현재 충족) | g-id §4.1 | `bundle`(`iconutil` 항목 수) |
-| Windows | `icon.ico` 층 **16·20·24·30·32·36·40·48·64·96·256**, 32를 첫 층. 16·24·32는 별도로 다듬는다. 투명 배경 | Microsoft: 정확한 크기가 없으면 다음 큰 것을 줄인다 → 중간 크기가 있어야 100%·125%·150%에서 선명. 현재 14층(16·20·24·32·40·48·56·60·64·72·84·96·128·256, 설치기 v2 결정 18·`scripts/design/app-ico.mjs`, app.md 구현 중 변경 135). 이 표의 30·36이 없다(이슈 #325) | g-id §4.2 | `bundle`(ico 헤더 층 집합) |
+| Windows | `icon.ico` 층 **16·20·24·30·32·36·40·48·64·96·256**(+ 설치기 머리용 56·60·72·84·128), 32를 첫 층. 16·24·32는 별도로 다듬는다. 투명 배경 | Microsoft: 정확한 크기가 없으면 다음 큰 것을 줄인다 → 중간 크기가 있어야 100%·125%·150%에서 선명. 현재 16층(16·20·24·30·32·36·40·48·56·60·64·72·84·96·128·256, 설치기 v2 결정 18·`scripts/design/app-ico.mjs`, app.md 구현 중 변경 135·이슈 #325로 30·36 추가). 표 11층은 모두 들어 있고 56·60·72·84·128은 설치기용 덧층이다. 층 순서는 크기 오름차순이라 32가 첫 층이 아니다(첫 층은 16) | g-id §4.2 | `bundle`(ico 헤더 층 집합) |
 | Windows | 다크 작업 표시줄 변형 | 플레이트 명도를 소폭 올린 변형 검토 [잠정] 확인: 다크 `#1F1F1F` 위 3:1 실측 | 현재 2.98(g-id §4.2) | `design-icons`(대비 계산) |
 | Linux | `hicolor/{16,22,24,32,48,64,128,256,512}x…/apps/*.png` + `scalable/apps/*.svg`. 48은 필수 | freedesktop 아이콘 테마 스펙("최소 48 hicolor"), 현재 16·22·24·48 없음·SVG 미설치 | g-id §4.3 | `bundle`(`.deb` `dpkg -c` hicolor 경로) |
 | Linux | `.desktop` | `Name=chzzk-downloader`, `Name[ko]=VOD 클립 다운로더` [잠정] 확인: Desktop Entry 스펙 로케일 키 원문 | 지금은 ASCII만(app.md 구현 중 변경 51(가)) | `bundle` |
@@ -547,7 +547,7 @@ D33은 별도 과제(ADR)다. 이 절은 그 과제의 **규격**이다. 결과�
 | Dock·작업 표시줄·시작 메뉴·설치 폴더 | `VOD 클립 다운로더`(Linux는 `.desktop` `Name[ko]`, §18.2) | 없음 | g-id §2 | `bundle` |
 | OS 알림 발신자 | OS가 번들·AUMID에서 읽는 `VOD 클립 다운로더`(Linux [잠정] §9) | 제목·본문에 "비공식"을 넣지 않는다 | g-id §2 | `rust` |
 | 설치 파일 | `chzzk-downloader_<버전>_<플랫폼>.<확장>` | 릴리스 노트 한 줄(`content.md`) | bundle.mjs 주석(한글 정규화 회피) | `bundle` |
-| 번들 식별자 | `io.github.chnu-kim.chzzk-downloader`(개명해도 유지) | — | macOS·Linux 데이터 폴더 이름, Windows 옛 데이터 이전의 원본 경로, NSIS 템플릿이 이 값을 쓴다. Windows 데이터 폴더 이름만 identifier와 따로다(app.md 구현 중 변경 967). 바꾸면 updater 경로가 끊길 수 있다 [미확인] | `tauri` |
+| 번들 식별자 | `io.github.chnu-kim.chzzk-downloader`(개명해도 유지) | — | macOS·Linux 데이터 폴더 이름, Windows 옛 데이터 이전의 원본 경로, NSIS 템플릿이 이 값을 쓴다. Windows 데이터 폴더 이름만 identifier와 따로다(app.md 구현 중 변경 973). 바꾸면 updater 경로가 끊길 수 있다 [미확인] | `tauri` |
 | 설정 › 정보 | 앱 이름 · 버전 `0.1.2`(v 없음) · [정보 복사] · **비공식 고지** · 처리방침 · 오픈소스 라이선스 · 저작권 줄 | 있음(4곳 중 하나) | D34, brief §6.14-4(필수 7요소), `G-INSTALL-R12` | `frontend`(7요소), `design-copy` |
 | 로그인 첫 화면 | `NOTICE_SHORT` 한 줄(정적, 닫을 수 없음) | 있음 | C2·C7(users §6), README §6-12 | `frontend`, `design-gallery` |
 | 랜딩 히어로 아래·바닥글 | `web.md` | 있음(2곳) | D34 | `worker` |
@@ -569,7 +569,7 @@ OS별로 **달라지는 모든 것**은 이 표에 있다. 여기 없는 것은 
 | 완료 동작 라벨 | `Finder에서 보기` | `폴더에서 보기` | `폴더에서 보기` | D39, `G-HANDOFF-H1` | `design-copy`(이 표에만) |
 | 경로 표기 | `~/…/Movies/치지직`, `/` | `D:\…\Videos\치지직`, `\`, `~` 없음 [잠정] | `~/…/비디오/치지직`, `/` | §16.4 | `frontend` 골든 |
 | 기본 저장 폴더 | `~/Movies/치지직` | `%USERPROFILE%\Videos\치지직` | `$XDG_VIDEOS_DIR/치지직` | §16.1 | `rust` |
-| 설정·자격증명 폴더(정보 화면 표시) | `~/Library/Application Support/io.github.chnu-kim.chzzk-downloader` | `%APPDATA%\VOD Clip Downloader` [잠정] | `~/.local/share/io.github.chnu-kim.chzzk-downloader` [잠정] | CLAUDE.md(macOS 실측), Windows는 app.md 구현 중 변경 967(옛 폴더를 못 옮긴 실행은 `%APPDATA%\io.github.chnu-kim.chzzk-downloader`), Linux는 Tauri `PathResolver` 규칙(`G-INSTALL-R9`) | `rust`(경로 함수 골든 3 OS) |
+| 설정·자격증명 폴더(정보 화면 표시) | `~/Library/Application Support/io.github.chnu-kim.chzzk-downloader` | `%APPDATA%\VOD Clip Downloader` [잠정] | `~/.local/share/io.github.chnu-kim.chzzk-downloader` [잠정] | CLAUDE.md(macOS 실측), Windows는 app.md 구현 중 변경 973(옛 폴더를 못 옮긴 실행은 `%APPDATA%\io.github.chnu-kim.chzzk-downloader`), Linux는 Tauri `PathResolver` 규칙(`G-INSTALL-R9`) | `rust`(경로 함수 골든 3 OS) |
 | 로그 폴더 | `~/Library/Logs/io.github.chnu-kim.chzzk-downloader` | `%LOCALAPPDATA%\VOD Clip Downloader\logs` [잠정] | `~/.local/share/…/logs` [잠정] | app.md 구현 중 변경 10(macOS 실측)·967(Windows) | `rust` |
 | `Mod` 키·표기, `{paste}` | ⌘, 기호 표기(`⌘V`) | Ctrl, `Ctrl+V` | Ctrl, `Ctrl+V` | §6 | `frontend` 골든 |
 | 타임라인 확대 수식 키 `{mod}`(구간 편집 화면 안내 줄, RE-4) | `⌘`(⌘+휠) | `Ctrl`(Ctrl+휠) | `Ctrl` | §20, range-editor.md §7.3 | `frontend` 골든(`platform.test.ts`) |

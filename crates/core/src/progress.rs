@@ -171,7 +171,7 @@ impl Meter {
             }
             (None, Some((done, total))) => {
                 let media_rate = (done - m0.unwrap_or(0.0)) / dt;
-                (media_rate > 0.0 && done < total).then(|| ((total - done) / media_rate) as u64)
+                (media_rate > 0.0 && done < total).then_some(((total - done) / media_rate) as u64)
             }
             _ => None,
         };

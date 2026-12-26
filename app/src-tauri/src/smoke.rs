@@ -17,7 +17,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
+use chzzk_shell::data_dir::Layout;
 use chzzk_shell::dto::EngineProbe;
+
+use crate::app_dirs::isolated_layout;
 
 /// 스모크를 켜는 명령행 인자.
 pub const SMOKE_FLAG: &str = "--smoke";
@@ -74,14 +77,9 @@ impl SmokeConfig {
         ))
     }
 
-    pub fn config_dir(&self) -> PathBuf {
-        self.dir.join("config")
-    }
-    pub fn data_dir(&self) -> PathBuf {
-        self.dir.join("data")
-    }
-    pub fn log_dir(&self) -> PathBuf {
-        self.dir.join("logs")
+    /// 임시 폴더 아래의 격리 배치(WebView 데이터 포함).
+    pub fn layout(&self) -> Layout {
+        isolated_layout(&self.dir)
     }
 }
 
@@ -221,7 +219,7 @@ mod tests {
         let c = SmokeConfig::new(None, None, temp, 42);
         assert_eq!(c.out, None);
         assert_eq!(c.dir, temp.join("chzzk-smoke-42"));
-        assert_eq!(c.data_dir(), temp.join("chzzk-smoke-42").join("data"));
+        assert_eq!(c.layout().data, temp.join("chzzk-smoke-42").join("data"));
         let c = SmokeConfig::new(Some("m.json".into()), Some("/d".into()), temp, 1);
         assert_eq!(c.out.as_deref(), Some(Path::new("m.json")));
         assert_eq!(c.dir, PathBuf::from("/d"));

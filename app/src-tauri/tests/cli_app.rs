@@ -1,32 +1,7 @@
-//! 명령줄 모드의 앱 쪽(cli-mode.md §7.4·§14.2): 경로가 Tauri와 한 글자도 다르지 않다, 게이트 이름이 실제 command다,
-//! 실행 파일을 직접 띄워 종료 코드와 잠금을 본다.
+//! 명령줄 모드의 앱 쪽(cli-mode.md §7.4·§14.2): 게이트 이름이 실제 command다,
+//! 실행 파일을 직접 띄워 종료 코드와 잠금을 본다. 경로가 GUI와 같은지는 `tests/data_dirs.rs`가 본다.
 
 use chzzk_app_lib::COMMANDS;
-use chzzk_app_lib::cli::{self, cli_paths};
-use chzzk_shell::services::AppPaths;
-use tauri::Manager;
-use tauri::test::mock_builder;
-
-/// 경로 대조: CLI가 만든 폴더 여섯이 Tauri `app.path()` 값(`setup`이 쓰는 같은 호출)과 같다. 다르면 CLI가 다른
-/// `session.json`·`jobs.json`을 보게 되므로 이 테스트가 이 기능의 기둥 하나다(3 OS).
-#[test]
-fn cli_paths_equal_tauri_paths() {
-    let app = mock_builder()
-        .build(tauri::generate_context!(test = true))
-        .unwrap();
-    let p = app.path();
-    let tauri_paths = AppPaths::new(
-        p.app_config_dir().unwrap(),
-        p.app_data_dir().unwrap(),
-        p.app_log_dir().unwrap(),
-        p.video_dir().ok(),
-        p.download_dir().ok(),
-        p.home_dir().ok(),
-    );
-    let mine = cli_paths().expect("홈 폴더가 있는 환경");
-    assert_eq!(mine, tauri_paths);
-    assert!(mine.data.ends_with(cli::IDENTIFIER), "{:?}", mine.data);
-}
 
 /// 게이트 이름 표(`cli::GATED`)의 이름은 모두 실제 GUI command다
 #[test]

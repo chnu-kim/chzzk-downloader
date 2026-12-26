@@ -42,6 +42,12 @@ for (const theme of THEMES) {
       await serve(page, await def.build());
       await page.goto(`${ORIGIN}/`);
       await page.evaluate(() => document.fonts.ready);
+      // 이동 전에 건 forced-colors가 CI(Linux, Playwright 1.66)에서 일부 시험만 빠져 강제 색 기준선이 밝은 테마로 찍혔다
+      // (cicd.md 구현 중 변경 137). 이동 뒤에 한 번 더 걸고 matchMedia로 단언해 잘못된 그림이 기준선 후보가 되지 않게 한다
+      await page.emulateMedia({ colorScheme: theme.colorScheme, forcedColors: theme.forcedColors });
+      await expect
+        .poll(() => page.evaluate(() => [matchMedia("(forced-colors: active)").matches, matchMedia("(prefers-color-scheme: dark)").matches]))
+        .toEqual([theme.forcedColors === "active", theme.colorScheme === "dark"]);
       // 셋 모두 soft: 본문이 달라도 머리글·바닥글 비교가 돌아 기준선(actual)이 한 번에 나온다(앞이 실패하면 뒤 기준선이 낡은 채 남았다)
       await expect.soft(page.locator("main")).toHaveScreenshot(`${name}-${theme.name}.png`);
       if (name === "landing-anon") {

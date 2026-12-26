@@ -391,7 +391,9 @@ test.describe('UI 개편 M17 리뷰', () => {
       await expect(app.page.getByText(t('list.empty.title'))).toBeVisible();
       await expect(app.page.locator('.empty > ol.steps')).toHaveAttribute('data-layout', 'column');
       const g = await stepsGeo(app.page);
-      expect(g.alignItems).toBe('flex-start');
+      // CSSWG가 flow-start를 flex-start의 별칭으로 정해 새 Chromium(Playwright 1.66)은 계산값을 'flow-start'로 돌려준다.
+      // 같은 값의 두 이름이다. 가운데 정렬로 지면(M17 D1) 'center'가 되고 아래 기하 검사도 실패한다
+      expect(['flex-start', 'flow-start']).toContain(g.alignItems);
       expect(Math.max(...g.lefts) - Math.min(...g.lefts)).toBeLessThanOrEqual(1);
       expect(Math.abs(g.blockCenter - g.panelCenter)).toBeLessThanOrEqual(2);
       // 읽는 순서 1 → 2 → 3(위에서 아래)

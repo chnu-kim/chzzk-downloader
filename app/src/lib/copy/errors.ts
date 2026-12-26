@@ -89,6 +89,9 @@ const HELP_TOPIC = {
   // 관리자에게 보내는 오류 갈래와 로그인 거부 네 화면의 다음 행동(UI 개편 DC-27): 같은 화면 안 L2 링크
   report: 'help.report.title',
   'login-denied': 'help.loginDenied.title',
+  // 앱 안에서 풀 길이가 없는 막힘 둘(ADR-0057 예외 ②였다, #344): 왜 안 되는지와 받을 수 있는 다른 길을 도움말로 잇는다
+  encrypted: 'help.encrypted.title',
+  'delegated-live': 'help.delegatedLive.title',
 } as const satisfies Partial<Record<HelpId, CopyKey>>;
 export type LinkedHelpId = keyof typeof HELP_TOPIC;
 /** 링크가 있는 주제 전부(테스트가 `help/<id>.md` 제목과 대조한다) */
@@ -462,6 +465,9 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
         '보호된 영상이라 다운로드할 수 없어요',
         '중계권 등의 이유로 암호화된 영상은 지원하지 않아요.',
         [dismiss],
+        null,
+        [],
+        'encrypted',
       );
 
     case 'noQualities':
@@ -653,10 +659,10 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
       return copy('로그인이 필요해요', '치지직 계정으로 로그인한 뒤 다시 시도해 주세요.', ['login']);
 
     case 'notOwnContent': {
-      // 맡은 채널의 생방송(L-D1 (A)): 이미 편집자라 초대 안내와 다시 불러오기는 막다른 길이다. [닫기]만
+      // 맡은 채널의 생방송(L-D1 (A)): 이미 편집자라 초대 안내와 다시 불러오기는 막다른 길이다. [닫기]와 L2 도움말 링크(#344)
       if (ctx.delegatedLive) {
         const liveRows = ctx.channelName ? [`영상의 채널: ‘${ctx.channelName}’`] : [];
-        return copy('맡은 채널의 생방송은 녹화할 수 없어요', '방송이 끝나고 영상이 올라오면 다운로드할 수 있어요.', [dismiss], null, liveRows);
+        return copy('맡은 채널의 생방송은 녹화할 수 없어요', '방송이 끝나고 영상이 올라오면 다운로드할 수 있어요.', [dismiss], null, liveRows, 'delegated-live');
       }
       // 본문은 한 문자열, 두 채널 이름은 "라벨: ‘값’" 행이다(서술형과 섞지 않는다, §6.4)
       const rows =
@@ -742,15 +748,13 @@ export function recheckStatus(failure: AppError | null): { tone: 'warning' | 'da
  * 35-R1(DC-35, ADR-0057)의 예외: 불러오기 자리(R) 오류·경고 Notice에 해결 수단(단추 = `actions` − `close`, 또는 L2 도움말 링크)이
  * 하나도 없어도 되는 코드와 그 까닭. 이 밖의 코드는 수단이 하나 이상이어야 한다(`errors.test.ts` 표 시험, e2e `notice-actions.spec.ts`).
  * ① 입력칸에 묶인 검증 오류: 칸이 동작이고 칸의 `aria-describedby`가 Notice를 가리킨다.
- * ② 앱 안에서 풀 길이가 없는 막힘(rb-C-44 "must"에서 벗어남, 다룰 도움말 주제가 생기면 L2 링크를 붙여 이 줄을 지운다).
- *    맡은 채널의 생방송(`notOwnContent` + `delegatedLive`)과 암호화 VOD(`encrypted`, 설계 §11 지원 안 함)가 여기다.
+ * ② 앱 안에서 풀 길이가 없는 막힘: 지금은 없다. 맡은 채널의 생방송(`notOwnContent` + `delegatedLive`)과 암호화 VOD(`encrypted`)가
+ *    여기 있었으나 도움말 주제(`delegated-live`·`encrypted`)의 L2 링크가 생겨 빠졌다(#344). 새로 생기면 도움말 주제를 먼저 만든다.
  * 닿지 않음: R 자리의 `fileMissing`은 셸이 `open_output`·`reveal_output`에서만 낸다(✕만 받는다)
  */
 export const NO_ACTION_EXCEPTIONS = {
   invalidUrl: '①',
   invalidInput: '①',
-  encrypted: '②',
-  delegatedLive: '②',
   fileMissing: '닿지 않음',
 } as const;
 

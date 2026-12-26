@@ -614,6 +614,8 @@ export const ko = {
   'help.engine.title': '화면 일부가 다르게 보일 때',
   'help.report.title': '문제를 보고할 때',
   'help.loginDenied.title': '로그인이 거부될 때',
+  'help.encrypted.title': '보호된 영상을 받을 수 없을 때',
+  'help.delegatedLive.title': '맡은 채널의 생방송을 받고 싶을 때',
 
   'update.banner': '새 버전이 있어요: {version}',
   'update.install': '지금 업데이트',

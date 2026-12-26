@@ -237,6 +237,16 @@ describe("/help", () => {
     expect(HELP.find((a) => a.id === "editors")?.title).toBe("다른 채널의 영상 받기");
   });
 
+  it("앱 오류 L2 주제 둘(#344): 보호된 영상은 받기 묶음의 disk-full 뒤, 맡은 채널의 생방송은 더 묶음의 editors 바로 뒤이고 생방송 녹화 문서로 잇는다", async () => {
+    const ids = (key: string) => HELP_GROUPS.find((g) => g.key === key)?.ids ?? [];
+    expect(ids("download").indexOf("encrypted")).toBe(ids("download").indexOf("disk-full") + 1);
+    expect(ids("more").indexOf("delegated-live")).toBe(ids("more").indexOf("editors") + 1);
+    expect(sectionOf(await helpText(), "delegated-live")).toContain('<a href="/docs/download#live">');
+    // 앱 오류 L2 링크의 주제 이름(app errors.test가 help/<id>.md 첫 줄과 대조한다)
+    expect(HELP.find((a) => a.id === "encrypted")?.title).toBe("보호된 영상을 받을 수 없을 때");
+    expect(HELP.find((a) => a.id === "delegated-live")?.title).toBe("맡은 채널의 생방송을 받고 싶을 때");
+  });
+
   it("macOS 절의 명령은 설치 문서와 같은 글자다(앱 이름 = tauri.conf.json productName, worker-config checkLandingAppName)", async () => {
     const body = sectionOf(await helpText(), "install-mac");
     // 명령은 2단계 항목 안의 코드 블록이다(mac-command-after-last-step). 넘치지 않게 줄을 접으므로 탭 정지가 없다(needless-tab-stops)
@@ -259,6 +269,11 @@ describe("/help", () => {
     expect(t).toContain("‘치지직 다운로더’");
     expect(t).toContain("‘VOD 클립 다운로더’");
     expect(t).toContain("앱 데이터까지 지우는 선택 항목이 보이면 켜지 마세요");
+    // 예전 MSI 설치본에서 /S 조용한 설치는 옛 앱을 옮기지 않는다(#319): 번호 목록 뒤, 주의 앞 단락
+    const kinds = page?.blocks.map((b) => b.t) ?? [];
+    const silent = page?.blocks.findIndex((b) => b.t === "p" && JSON.stringify(b).includes("예전 MSI로 설치한 컴퓨터")) ?? -1;
+    expect(silent).toBe(kinds.indexOf("ol") + 1);
+    expect(sectionOf(t, "windows-old-app")).toContain("<code>/S</code>");
   });
 
   it("블록 모양: 단계는 ol.steps, 코드는 code.selectable", async () => {

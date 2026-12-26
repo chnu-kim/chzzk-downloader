@@ -7,7 +7,7 @@ import type { AppError, ErrorCode, JobDto } from '../src/lib/bindings';
 import { ERROR_CODES } from '../src/lib/copy/errors';
 import { job } from '../src/test/jobFixtures';
 import { resolved } from '../src/test/fixtures';
-import { actionLabel, errorCopy, t } from './copy';
+import { actionLabel, errorCopy, helpLinkLabel, t } from './copy';
 import { expect, test } from './fixtures';
 import { jobRowName } from '../src/test/jobRow';
 
@@ -56,6 +56,9 @@ test('작업 오류: 모든 코드의 실패 항목이 copy deck대로 그려진
     await expect(item, j.title).toContainText(want.title);
     if (want.body) await expect(item, j.title).toContainText(want.body);
     for (const row of want.rows) await expect(item, `${j.title} ${row}`).toContainText(row);
+    // L2 도움말 링크는 helpId가 있을 때만 하나(#344: encrypted도 작업 행에서 같은 링크를 그린다)
+    await expect(item.getByRole('link'), `${j.title} 링크 수`).toHaveCount(want.helpId ? 1 : 0);
+    if (want.helpId) await expect(item.getByRole('link', { name: helpLinkLabel(want.helpId) }), j.title).toBeVisible();
     // L1은 행에 DOM이 없다([⋯] › 자세히로 펼칠 때만)
     if (want.detail) await expect(item, `${j.title} 원문`).not.toContainText(want.detail.split('\n')[0]);
   }

@@ -234,11 +234,15 @@ pub enum HelpId {
     Shortcuts,
     /// 웹 구성요소(엔진) 오래됨(UI 개편 DC-66 ①): 엔진 경고 배너의 도움말 링크
     Engine,
+    /// 암호화(보호된) VOD(설계 §11 지원 안 함): `encrypted` 오류의 도움말 링크(#344)
+    Encrypted,
+    /// 맡은 채널의 생방송(L-D1): `notOwnContent` + 맡은 채널 생방송 갈래의 도움말 링크(#344)
+    DelegatedLive,
 }
 
 impl HelpId {
     /// 모든 주제(`ids.json` 대조용)
-    pub const ALL: [HelpId; 12] = [
+    pub const ALL: [HelpId; 14] = [
         HelpId::Cookie,
         HelpId::DiskFull,
         HelpId::InstallMac,
@@ -251,6 +255,8 @@ impl HelpId {
         HelpId::Cli,
         HelpId::Shortcuts,
         HelpId::Engine,
+        HelpId::Encrypted,
+        HelpId::DelegatedLive,
     ];
 
     /// 앵커 글자(= serde 값). 주소의 `#` 뒤에 그대로 붙는다
@@ -268,6 +274,8 @@ impl HelpId {
             HelpId::Cli => "cli",
             HelpId::Shortcuts => "shortcuts",
             HelpId::Engine => "engine",
+            HelpId::Encrypted => "encrypted",
+            HelpId::DelegatedLive => "delegated-live",
         }
     }
 }

@@ -384,7 +384,7 @@ describe("오류·대기 페이지", () => {
     expect(t).toContain(MAIL);
   });
 
-  it("outdatedPage(S13): 200, 채움 lg [설치 파일 받기] 하나(/download), [업데이트 방법] 링크", async () => {
+  it("outdatedPage(S13): 200, 채움 lg [설치 파일 다운로드] 하나(/download), [업데이트 방법] 링크", async () => {
     const res = outdatedPage(CONFIG);
     expect(res.status).toBe(200);
     const t = await res.text();

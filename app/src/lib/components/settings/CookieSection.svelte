@@ -62,7 +62,7 @@
   const enabled = $derived(settings.dto?.useNaverCookies ?? false);
   // [저장] 뒤 자동 켜기의 `settings`는 스위치 행 아래 SaveFailedNotice가 알린다(store가 rowFailure로 올림). [지우기]의 실패는 모두 여기
   const errCopy = $derived(
-    error && !(error.code === 'settings' && lastOp !== 'clear') ? errorCopy(error, { place: lastOp === 'save' ? 'cookie' : 'other' }) : null,
+    error && !(error.code === 'settings' && lastOp !== 'clear') ? errorCopy(error, { place: lastOp === 'save' ? 'cookie' : 'other', cookieSwitch: lastOp === 'toggle' }) : null,
   );
   // 관리자에게 보내는 갈래(DC-27): [문제 보고용 정보 복사] + L2 report 링크(M12 리뷰 D2). 오류가 바뀌면 라벨을 되돌린다
   const reportCopied = new CopiedLabel();

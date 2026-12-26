@@ -192,7 +192,7 @@ describe("생성 모듈 전체", () => {
   });
 
   it("앱 테스트가 대조하는 editors 제목은 그대로다", () => {
-    expect(HELP.find((h) => h.id === "editors")?.title).toBe("다른 채널의 영상 받기");
+    expect(HELP.find((h) => h.id === "editors")?.title).toBe("다른 채널의 영상 다운로드");
   });
 });
 

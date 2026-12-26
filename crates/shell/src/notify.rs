@@ -13,6 +13,12 @@ pub const NOTIFY_COMPLETED_TITLE: &str = "다운로드를 마쳤어요";
 pub const NOTIFY_FAILED_TITLE: &str = "다운로드를 마치지 못했어요";
 /// 받기가 멈춘 알림 제목(연결 대기 상한 초과, (f)가 쓴다)
 pub const NOTIFY_STALLED_TITLE: &str = "다운로드가 멈췄어요";
+/// 생방송 녹화 완료 알림 제목(앱 화면의 '녹화' 갈래, DC-26 ②·ADR-0602). 묶음의 모든 항목이 녹화일 때만 쓴다
+pub const NOTIFY_LIVE_COMPLETED_TITLE: &str = "녹화를 마쳤어요";
+/// 생방송 녹화 실패 알림 제목. 묶음의 모든 항목이 녹화일 때만 쓴다
+pub const NOTIFY_LIVE_FAILED_TITLE: &str = "녹화를 마치지 못했어요";
+/// 생방송 녹화가 멈춘 알림 제목(연결 대기 상한 초과). 묶음의 모든 항목이 녹화일 때만 쓴다
+pub const NOTIFY_LIVE_STALLED_TITLE: &str = "녹화가 멈췄어요";
 /// 모두 받은 뒤 잠재우기 카운트다운이 창 비활성일 때 시작됐다(C-f6-12, 스위치 밖 `Exempt`, DC-F4.7·F6.6)
 pub const NOTIFY_AFTER_DONE_SLEEP_TITLE: &str = "잠시 뒤 컴퓨터를 잠재워요";
 /// 모두 받은 뒤 끄기 카운트다운이 창 비활성일 때 시작됐다(C-f6-12, 스위치 밖 `Exempt`, DC-F4.7·F6.6)
@@ -46,6 +52,21 @@ pub const NOTIFY_TITLE_SWITCHES: &[(&str, &str, NotifySwitch)] = &[
     (
         "NOTIFY_STALLED_TITLE",
         NOTIFY_STALLED_TITLE,
+        NotifySwitch::Problems,
+    ),
+    (
+        "NOTIFY_LIVE_COMPLETED_TITLE",
+        NOTIFY_LIVE_COMPLETED_TITLE,
+        NotifySwitch::Completed,
+    ),
+    (
+        "NOTIFY_LIVE_FAILED_TITLE",
+        NOTIFY_LIVE_FAILED_TITLE,
+        NotifySwitch::Problems,
+    ),
+    (
+        "NOTIFY_LIVE_STALLED_TITLE",
+        NOTIFY_LIVE_STALLED_TITLE,
         NotifySwitch::Problems,
     ),
     (
@@ -257,6 +278,9 @@ mod tests {
             NOTIFY_COMPLETED_TITLE,
             NOTIFY_FAILED_TITLE,
             NOTIFY_STALLED_TITLE,
+            NOTIFY_LIVE_COMPLETED_TITLE,
+            NOTIFY_LIVE_FAILED_TITLE,
+            NOTIFY_LIVE_STALLED_TITLE,
             NOTIFY_AFTER_DONE_SLEEP_TITLE,
             NOTIFY_AFTER_DONE_SHUTDOWN_TITLE,
         ] {
@@ -279,6 +303,10 @@ mod tests {
         assert_eq!(NOTIFY_COMPLETED_TITLE, "다운로드를 마쳤어요");
         assert_eq!(NOTIFY_FAILED_TITLE, "다운로드를 마치지 못했어요");
         assert_eq!(NOTIFY_STALLED_TITLE, "다운로드가 멈췄어요");
+        // 녹화 갈래(#342)
+        assert_eq!(NOTIFY_LIVE_COMPLETED_TITLE, "녹화를 마쳤어요");
+        assert_eq!(NOTIFY_LIVE_FAILED_TITLE, "녹화를 마치지 못했어요");
+        assert_eq!(NOTIFY_LIVE_STALLED_TITLE, "녹화가 멈췄어요");
     }
 
     #[test]
@@ -363,7 +391,7 @@ mod tests {
     #[test]
     fn every_title_const_has_exactly_one_switch_row() {
         let names = title_const_names();
-        assert_eq!(names.len(), 5, "{names:?}");
+        assert_eq!(names.len(), 8, "{names:?}");
         for n in &names {
             let rows: Vec<_> = NOTIFY_TITLE_SWITCHES
                 .iter()
@@ -381,6 +409,9 @@ mod tests {
             "NOTIFY_COMPLETED_TITLE" => NOTIFY_COMPLETED_TITLE,
             "NOTIFY_FAILED_TITLE" => NOTIFY_FAILED_TITLE,
             "NOTIFY_STALLED_TITLE" => NOTIFY_STALLED_TITLE,
+            "NOTIFY_LIVE_COMPLETED_TITLE" => NOTIFY_LIVE_COMPLETED_TITLE,
+            "NOTIFY_LIVE_FAILED_TITLE" => NOTIFY_LIVE_FAILED_TITLE,
+            "NOTIFY_LIVE_STALLED_TITLE" => NOTIFY_LIVE_STALLED_TITLE,
             "NOTIFY_AFTER_DONE_SLEEP_TITLE" => NOTIFY_AFTER_DONE_SLEEP_TITLE,
             "NOTIFY_AFTER_DONE_SHUTDOWN_TITLE" => NOTIFY_AFTER_DONE_SHUTDOWN_TITLE,
             other => panic!("값 대조에 {other}를 더한다"),
@@ -396,6 +427,19 @@ mod tests {
         assert_eq!(switch_of(NOTIFY_FAILED_TITLE), Some(NotifySwitch::Problems));
         assert_eq!(
             switch_of(NOTIFY_STALLED_TITLE),
+            Some(NotifySwitch::Problems)
+        );
+        // 녹화 갈래도 같은 종류를 따른다(#342)
+        assert_eq!(
+            switch_of(NOTIFY_LIVE_COMPLETED_TITLE),
+            Some(NotifySwitch::Completed)
+        );
+        assert_eq!(
+            switch_of(NOTIFY_LIVE_FAILED_TITLE),
+            Some(NotifySwitch::Problems)
+        );
+        assert_eq!(
+            switch_of(NOTIFY_LIVE_STALLED_TITLE),
             Some(NotifySwitch::Problems)
         );
         assert_eq!(switch_of("표에 없는 제목"), None);
@@ -489,6 +533,9 @@ mod tests {
             NOTIFY_COMPLETED_TITLE,
             NOTIFY_FAILED_TITLE,
             NOTIFY_STALLED_TITLE,
+            NOTIFY_LIVE_COMPLETED_TITLE,
+            NOTIFY_LIVE_FAILED_TITLE,
+            NOTIFY_LIVE_STALLED_TITLE,
             &many_body("예시 영상", 12),
             &power_reason(4),
         ] {

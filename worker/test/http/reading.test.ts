@@ -236,7 +236,7 @@ describe("/help", () => {
     expect(sectionOf(t, "editors")).toContain('<a href="/docs/editors">');
     expect(sectionOf(t, "cli")).toContain('<a href="/docs/cli">');
     // 앱 오류 L2 링크의 주제 이름(app errors.test가 help/editors.md 첫 줄과 대조한다)
-    expect(HELP.find((a) => a.id === "editors")?.title).toBe("다른 채널의 영상 받기");
+    expect(HELP.find((a) => a.id === "editors")?.title).toBe("다른 채널의 영상 다운로드");
   });
 
   it("앱 오류 L2 주제 둘(#344): 보호된 영상은 받기 묶음의 disk-full 뒤, 맡은 채널의 생방송은 더 묶음의 editors 바로 뒤이고 생방송 녹화 문서로 잇는다", async () => {

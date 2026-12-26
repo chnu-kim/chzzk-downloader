@@ -299,7 +299,7 @@ test('저장소의 help·site 원천이 모두 부분집합 안이고 링크가 
   assert.deepEqual(check(ROOT, ['help', 'docs', 'legal']), []);
   const site = readSite(ROOT);
   // 앱 테스트가 글자 그대로 대조하는 제목(app errors.test)
-  assert.equal(site.help.find((h) => h.id === 'editors')?.title, '다른 채널의 영상 받기');
+  assert.equal(site.help.find((h) => h.id === 'editors')?.title, '다른 채널의 영상 다운로드');
   assert.ok(site.paths.has('/terms') && site.paths.has('/privacy') && site.paths.has('/docs/start'));
 });
 

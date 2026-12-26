@@ -42,7 +42,7 @@ export const COPY = {
   loginGuide: "로그인 방법",
   updateGuide: "업데이트 방법",
   editorsDoc: "편집자 문서",
-  getInstaller: "설치 파일 받기",
+  getInstaller: "설치 파일 다운로드",
   relogin: "다시 로그인",
   cancel: "취소",
   // 앱 흐름(또는 흐름을 모를 때)의 완료: 앱으로 돌아가라는 다음 할 일. 웹 흐름은 /me로 바로 가므로 이 판을 거의 보지 않는다
@@ -147,7 +147,7 @@ export const COPY = {
     steps: {
       install: { title: "설치", body: "운영체제에 맞는 설치 파일을 받아 실행합니다." },
       login: { title: "로그인", body: "앱에서 [치지직으로 로그인]을 누르면 브라우저가 열립니다. 로그인을 마치면 앱으로 돌아갑니다. 로그인할 수 없으면 이유와 다음에 할 일을 앱이 알려 줍니다." },
-      get: { title: "받기", body: "치지직 영상 주소를 붙여넣고 화질을 고른 뒤 [다운로드]를 누릅니다." },
+      get: { title: "다운로드", body: "치지직 영상 주소를 붙여넣고 화질을 고른 뒤 [다운로드]를 누릅니다." },
     },
   },
   // 랜딩·설치 파일 페이지의 링크 버튼과 링크 글자
@@ -204,7 +204,7 @@ export const COPY = {
     fallback: "메일 앱이 열리지 않으면 이 주소로 보내세요.",
   },
   notice: {
-    unofficial: "VOD 클립 다운로더는 네이버나 치지직이 만들거나 보증하지 않은 비공식 도구입니다. 치지직과 NAVER는 NAVER Corp.의 상표입니다. 이 앱은 로그인한 채널과 맡은 채널의 영상과 클립만 받도록 만들었습니다.",
+    unofficial: "VOD 클립 다운로더는 네이버나 치지직이 만들거나 보증하지 않은 비공식 도구입니다. 치지직과 NAVER는 NAVER Corp.의 상표입니다. 이 앱은 로그인한 채널과 맡은 채널의 영상과 클립만 다운로드하도록 만들었습니다.",
   },
   // 랜딩 OG·description(content.md §11). 로그인 여부·채널·버전과 무관한 고정 문구
   ogDescription: "내 치지직 다시보기와 클립을 내 컴퓨터에 받습니다. 네이버·치지직이 만들거나 보증하지 않은 비공식 도구입니다.",
@@ -235,7 +235,7 @@ export const COPY = {
   licenseLabel: "적용 라이선스",
   versionLabel: "버전",
   usedInLabel: "쓰는 곳",
-  licenseUse: { app: "이 앱 프로그램 자체의 사용 조건(오픈소스 라이선스가 아닙니다, 이용약관 제13조)", lucide: "앱과 웹사이트의 아이콘", hlsjs: "앱의 받기 전 미리보기" },
+  licenseUse: { app: "이 앱 프로그램 자체의 사용 조건(오픈소스 라이선스가 아닙니다, 이용약관 제13조)", lucide: "앱과 웹사이트의 아이콘", hlsjs: "앱의 다운로드 전 미리 보기" },
   // 도움말 첫 문단(웹이 앱보다 새로울 수 있다, web.md §10)과 절 차례의 이름
   helpIntro: "막혔을 때 할 일을 증상별로 찾습니다.",
   // /help 차례 묶음 이름(spec-ia S7 증상 묶음 다섯, 순서와 소속은 reading-view.ts HELP_GROUPS). report는 마지막 묶음이자 절 끝 링크의 앞말이다
@@ -329,15 +329,15 @@ export const COPY = {
   downloadsTitle: "설치 파일",
   // /download 카드 아래: 첫 실행 경고를 미리 알린다(앱 문제가 아니라는 뜻까지)
   warnPreview: "처음 열 때 운영체제가 경고 창을 띄울 수 있습니다. 앱에 문제가 있다는 뜻은 아닙니다.",
-  getFor: (os: string): string => `${os}용 받기`,
+  getFor: (os: string): string => `${os}용 다운로드`,
   filesCaption: (v: string): string => `설치 파일(버전 ${v})`,
   // /download(ADR-0045): h1 아래 버전 줄, OS 카드 배지, 운영체제별 표·파일 확인·설치 방법 절
   latestLine: (v: string, d: string | null): string => (d === null ? `최신 버전 ${v}` : `최신 버전 ${v} · ${d}`),
   minOsLine: (minOs: string): string => `${minOs} 이상`,
   thisComputer: "이 컴퓨터",
   // 받기 버튼 글자에 파일 종류를 넣는다(WCAG 2.4.6). 종류 이름은 코드 상수다(DMG·EXE·MSI·AppImage·deb. deb는 본문 표기와 같은 소문자)
-  getFile: (kind: string): string => `${kind} 받기`,
-  sumsUnavailable: "SHA-256 값을 불러오지 못했습니다. 받기는 그대로 할 수 있습니다. 잠시 뒤 다시 시도하세요.",
+  getFile: (kind: string): string => `${kind} 다운로드`,
+  sumsUnavailable: "SHA-256 값을 불러오지 못했습니다. 다운로드는 그대로 할 수 있습니다. 잠시 뒤 다시 시도하세요.",
   // /download 카드 묶음의 제목(화면에는 숨기고 제목 목록에서 카드 h3과 파일 절 h2를 가른다)
   osCardsTitle: "운영체제 고르기",
   // 휴대폰 블록(web.md §5.1 1번): 읽기 전용 칸의 라벨과 한 줄 안내

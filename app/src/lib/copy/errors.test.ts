@@ -691,6 +691,36 @@ const GOLDEN: Row[] = [
     detail: '경로: D:\\영상',
   },
   {
+    // 쿠키 사용 스위치를 켤 때의 io는 자격 증명 파일 읽기 실패다(#341): 쓰기 권한 본문은 맞지 않아 본문 없음
+    name: 'io 쿠키 사용 스위치: 읽기 실패 제목',
+    error: PATHED('io'),
+    ctx: { place: 'other', cookieSwitch: true },
+    title: '네이버 로그인 정보를 읽지 못했어요',
+    body: '',
+    actions: ['retry'],
+    detail: `경로: D:\\영상\n${RAW}`,
+  },
+  {
+    // 예전 설정 가져오기의 경로 없는 settings = 옛 settings.json 형식 오류(#341): 행동 없음, 원문은 L1
+    name: 'settings 예전 설정 가져오기 형식 오류',
+    error: err('settings'),
+    ctx: { place: 'other', legacyImport: true },
+    title: '예전 설정 파일을 읽지 못했어요',
+    body: '',
+    actions: [],
+    detail: RAW,
+  },
+  {
+    // 예전 설정 가져오기라도 설정 파일 쓰기 실패(경로 있음)는 그대로 '설정을 저장하지 못했어요'
+    name: 'settings 예전 설정 가져오기 쓰기 실패',
+    error: PATHED('settings'),
+    ctx: { place: 'other', legacyImport: true },
+    title: '설정을 저장하지 못했어요',
+    body: '설정 폴더에 쓸 수 없어요. 디스크 공간과 권한을 확인해 주세요.',
+    actions: ['openConfigFolder'],
+    detail: '경로: D:\\영상',
+  },
+  {
     name: 'duplicateOutput',
     error: err('duplicateOutput', { type: 'duplicateOutput', jobId: 7 }),
     ctx: R,
@@ -1062,7 +1092,7 @@ describe('도움말 L2 링크', () => {
 
   it('링크 글자는 "도움말 보기: {주제}"다', () => {
     expect(helpLinkLabel('editors')).toBe(t('help.link.label', { topic: t('help.editors.title') }));
-    expect(helpLinkLabel('editors')).toBe('도움말 보기: 다른 채널의 영상 받기');
+    expect(helpLinkLabel('editors')).toBe('도움말 보기: 다른 채널의 영상 다운로드');
   });
 
   it('helpId: editors는 편집자 안내가 있는 카드(R)의 notOwnContent에만, report는 관리자에게 보내라는 갈래에만 붙는다', () => {

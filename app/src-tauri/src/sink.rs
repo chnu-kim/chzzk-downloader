@@ -7,12 +7,14 @@
 //! 알림 종류별 스위치(f4 DC-F4.1·F4.2·F4.9): 묶음을 다 모은 뒤 그 시점 설정으로 꺼진 종류를 빼고, 나가는 알림이
 //! 한 건도 없으면 주의 요청도 하지 않는다. 종류 판정은 셸 `notify::NOTIFY_TITLE_SWITCHES` 표 하나를 따른다.
 
+use chzzk_core::PlaybackKind;
 use chzzk_shell::ErrorCode;
 use chzzk_shell::EventSink;
 use chzzk_shell::consts::NOTIFY_BATCH_MS;
 use chzzk_shell::dto::{CompletionBatchDto, JobEvent, JobStatus};
 use chzzk_shell::notify::{
-    NOTIFY_COMPLETED_TITLE, NOTIFY_FAILED_TITLE, NOTIFY_STALLED_TITLE, NotifyPrefs,
+    NOTIFY_COMPLETED_TITLE, NOTIFY_FAILED_TITLE, NOTIFY_LIVE_COMPLETED_TITLE,
+    NOTIFY_LIVE_FAILED_TITLE, NOTIFY_LIVE_STALLED_TITLE, NOTIFY_STALLED_TITLE, NotifyPrefs,
     clean_display_text, escape_linux_markup, many_body, notify_title_text, switch_of,
 };
 use std::time::Duration;
@@ -21,7 +23,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, UserAttentionType};
 use tauri_plugin_notification::NotificationExt;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-/// 알릴 일 하나(작업 제목).
+/// 알릴 일 하나(작업 제목). `Live*`는 생방송 녹화(`PlaybackKind::Live`) 작업이다(앱 화면의 '녹화' 갈래, #342).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Notice {
     Completed(String),
@@ -29,6 +31,9 @@ pub enum Notice {
     /// 연결 대기가 상한(30분)을 넘겨 네트워크 오류로 멈춘 작업. 인내를 다 써야만 네트워크 실패가 `failed`가 되므로
     /// `failed` + `ErrorCode::Network`가 곧 "상한 초과"다. 일반 실패 묶음과 따로 한 건이다.
     Stalled(String),
+    LiveCompleted(String),
+    LiveFailed(String),
+    LiveStalled(String),
 }
 
 /// 알릴 일의 종류(묶음 기준)
@@ -40,39 +45,60 @@ enum Kind {
 }
 
 impl Notice {
-    /// 종류와 영상 제목
-    fn parts(&self) -> (Kind, &str) {
+    /// 종류, 녹화인가, 영상 제목
+    fn parts(&self) -> (Kind, bool, &str) {
         match self {
-            Notice::Completed(t) => (Kind::Completed, t),
-            Notice::Failed(t) => (Kind::Failed, t),
-            Notice::Stalled(t) => (Kind::Stalled, t),
+            Notice::Completed(t) => (Kind::Completed, false, t),
+            Notice::Failed(t) => (Kind::Failed, false, t),
+            Notice::Stalled(t) => (Kind::Stalled, false, t),
+            Notice::LiveCompleted(t) => (Kind::Completed, true, t),
+            Notice::LiveFailed(t) => (Kind::Failed, true, t),
+            Notice::LiveStalled(t) => (Kind::Stalled, true, t),
         }
     }
 }
+
+/// 종류별 알림 제목(다운로드 제목, 녹화 제목). 묶음의 모든 항목이 녹화일 때만 녹화 제목이고, 녹화와 VOD가 한 묶음에
+/// 섞이면 다운로드 제목이다(#342: 한 제목에 두 행위를 넣지 않고 지금의 제목을 쓴다).
+const KIND_TITLES: [(Kind, &str, &str); 3] = [
+    (
+        Kind::Completed,
+        NOTIFY_COMPLETED_TITLE,
+        NOTIFY_LIVE_COMPLETED_TITLE,
+    ),
+    (Kind::Failed, NOTIFY_FAILED_TITLE, NOTIFY_LIVE_FAILED_TITLE),
+    (
+        Kind::Stalled,
+        NOTIFY_STALLED_TITLE,
+        NOTIFY_LIVE_STALLED_TITLE,
+    ),
+];
 
 /// OS로 내보낼 알림 한 건(제목, 본문).
 pub type Toast = (&'static str, String);
 
 /// 한 묶음 창에 모인 알릴 일을 알림으로 만든다. 완료·실패·멈춤은 따로 묶어 각각 한 건이다(섞이면 이 순서로 최대
-/// 세 건). 본문은 영상 제목뿐이고, 둘 이상이면 "{첫 제목} 외 {n}개"다(D38). 한 건 본문은 정리만 하고 자르지 않는다
+/// 세 건). 제목은 묶음이 모두 녹화면 녹화 제목, 아니면 다운로드 제목이다(`KIND_TITLES`). 본문은 영상 제목뿐이고, 둘 이상이면 "{첫 제목} 외 {n}개"다(D38). 한 건 본문은 정리만 하고 자르지 않는다
 /// (OS가 뒤쪽을 자른다, UI 개편 DC-63 ⑥). 묶음은 개수 조각이 OS 절단에 잘리지 않게 첫 제목만 `NOTIFY_TITLE_MAX_GRAPHEMES`로 자른다.
 /// `prefs`가 끈 종류(제목이 따르는 스위치, 셸 표)는 내지 않고 "외 n개"에도 세지 않는다(DC-F4.9). 표에 없는 제목은 내지 않는다.
 pub fn plan(notices: &[Notice], prefs: NotifyPrefs) -> Vec<Toast> {
     let mut out = Vec::new();
-    for (kind, title) in [
-        (Kind::Completed, NOTIFY_COMPLETED_TITLE),
-        (Kind::Failed, NOTIFY_FAILED_TITLE),
-        (Kind::Stalled, NOTIFY_STALLED_TITLE),
-    ] {
+    for (kind, download_title, live_title) in KIND_TITLES {
+        let items: Vec<(bool, &str)> = notices
+            .iter()
+            .map(Notice::parts)
+            .filter(|(k, _, _)| *k == kind)
+            .map(|(_, live, text)| (live, text))
+            .collect();
+        let title = if !items.is_empty() && items.iter().all(|(live, _)| *live) {
+            live_title
+        } else {
+            download_title
+        };
         if !switch_of(title).is_some_and(|s| prefs.allows(s)) {
             continue;
         }
-        let t: Vec<&str> = notices
-            .iter()
-            .map(Notice::parts)
-            .filter(|(k, _)| *k == kind)
-            .map(|(_, text)| text)
-            .collect();
+        let t: Vec<&str> = items.iter().map(|(_, text)| *text).collect();
         match t.as_slice() {
             [] => {}
             [one] => out.push((title, clean_display_text(one).trim().to_string())),
@@ -138,7 +164,7 @@ pub fn dispatch(
         let done: Vec<&str> = batch
             .iter()
             .filter_map(|n| match n {
-                Notice::Completed(t) => Some(t.as_str()),
+                Notice::Completed(t) | Notice::LiveCompleted(t) => Some(t.as_str()),
                 _ => None,
             })
             .collect();
@@ -188,23 +214,28 @@ impl Notifier {
 }
 
 /// 상태가 완료·실패로 바뀐 `Status` 이벤트면 알릴 일. 건너뜀·완료 항목 정리·`Added`(복원된 항목)는 알리지 않는다.
-/// 매니저는 전이할 때만 `Status`를 보내므로 같은 작업을 두 번 알리지 않는다.
+/// 매니저는 전이할 때만 `Status`를 보내므로 같은 작업을 두 번 알리지 않는다. 생방송(`PlaybackKind::Live`)은 녹화 갈래다.
 pub fn notice_of(e: &JobEvent) -> Option<Notice> {
-    match e {
-        JobEvent::Status { job } if job.status == JobStatus::Completed => {
-            Some(Notice::Completed(job.title.clone()))
-        }
-        JobEvent::Status { job } if job.status == JobStatus::Failed => {
+    let JobEvent::Status { job } = e else {
+        return None;
+    };
+    let live = job.playback_kind == PlaybackKind::Live;
+    let title = job.title.clone();
+    match job.status {
+        JobStatus::Completed if live => Some(Notice::LiveCompleted(title)),
+        JobStatus::Completed => Some(Notice::Completed(title)),
+        JobStatus::Failed => {
             // 네트워크 오류로 실패 = 연결 대기 상한을 넘겨 멈춘 것(오류 원문·경로는 알림에 넣지 않는다)
-            if job
+            let stalled = job
                 .error
                 .as_ref()
-                .is_some_and(|e| e.code == ErrorCode::Network)
-            {
-                Some(Notice::Stalled(job.title.clone()))
-            } else {
-                Some(Notice::Failed(job.title.clone()))
-            }
+                .is_some_and(|e| e.code == ErrorCode::Network);
+            Some(match (stalled, live) {
+                (true, true) => Notice::LiveStalled(title),
+                (true, false) => Notice::Stalled(title),
+                (false, true) => Notice::LiveFailed(title),
+                (false, false) => Notice::Failed(title),
+            })
         }
         _ => None,
     }
@@ -308,9 +339,10 @@ fn show_toast<R: Runtime>(app: &AppHandle<R>, spec: ToastSpec) {
 /// 실패·멈춤 알림은 지우지 않으므로 식별자를 주지 않는다(플러그인 기본값 = 무작위).
 pub const COMPLETED_NOTIFICATION_ID: i32 = 1;
 
-/// 제목(종류)으로 정한 OS 알림 식별자. 완료만 `COMPLETED_NOTIFICATION_ID`다.
+/// 제목(종류)으로 정한 OS 알림 식별자. 완료(다운로드·녹화)만 `COMPLETED_NOTIFICATION_ID`다.
 pub fn notification_id(title: &str) -> Option<i32> {
-    (title == NOTIFY_COMPLETED_TITLE).then_some(COMPLETED_NOTIFICATION_ID)
+    (title == NOTIFY_COMPLETED_TITLE || title == NOTIFY_LIVE_COMPLETED_TITLE)
+        .then_some(COMPLETED_NOTIFICATION_ID)
 }
 
 /// 이 앱이 띄운 알림을 플러그인이 기억하게 한다(Linux·BSD만, 개정 16). `tauri-plugin-notification` 2.8.1은 동작 리스너가
@@ -362,7 +394,6 @@ pub fn clear_completed_notifications<R: Runtime>(app: &AppHandle<R>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chzzk_core::PlaybackKind;
     use chzzk_shell::JobId;
     use chzzk_shell::dto::{ContentKindDto, JobDto};
 
@@ -484,6 +515,92 @@ mod tests {
             assert_eq!(notice_of(&JobEvent::Added { job: job(s) }), None);
         }
         assert_eq!(notice_of(&JobEvent::Removed { id: JobId(1) }), None);
+    }
+
+    // #342: 생방송 녹화는 녹화 제목 셋을 쓴다. 녹화와 VOD가 한 묶음에 섞이면 지금의 다운로드 제목이다
+    #[test]
+    fn live_recording_uses_recording_titles() {
+        let st = |j| JobEvent::Status { job: j };
+        let live = |mut j: JobDto| {
+            j.playback_kind = PlaybackKind::Live;
+            j
+        };
+        assert_eq!(
+            notice_of(&st(live(job(JobStatus::Completed)))),
+            Some(Notice::LiveCompleted("제목".into()))
+        );
+        assert_eq!(
+            notice_of(&st(live(job(JobStatus::Failed)))),
+            Some(Notice::LiveFailed("제목".into()))
+        );
+        assert_eq!(
+            notice_of(&st(live(failed_with(ErrorCode::Network)))),
+            Some(Notice::LiveStalled("제목".into()))
+        );
+        assert_eq!(
+            notice_of(&JobEvent::Added {
+                job: live(job(JobStatus::Completed))
+            }),
+            None
+        );
+        let rec = |t: &str| Notice::LiveCompleted(t.into());
+        let rec_fail = |t: &str| Notice::LiveFailed(t.into());
+        let rec_stall = |t: &str| Notice::LiveStalled(t.into());
+        // 녹화만: 녹화 제목(한 건·묶음)
+        assert_eq!(
+            plan_on(&[rec("녹1"), rec_fail("녹2"), rec_stall("녹3")]),
+            vec![
+                ("녹화를 마쳤어요", "녹1".to_string()),
+                ("녹화를 마치지 못했어요", "녹2".to_string()),
+                ("녹화가 멈췄어요", "녹3".to_string()),
+            ]
+        );
+        assert_eq!(
+            plan_on(&[rec("가"), rec("나")]),
+            vec![("녹화를 마쳤어요", "가 외 1개".to_string())]
+        );
+        // 같은 종류에 녹화와 VOD가 섞이면 다운로드 제목, 종류마다 따로 판정한다
+        assert_eq!(
+            plan_on(&[rec("녹1"), done("완1"), rec_fail("녹2")]),
+            vec![
+                ("다운로드를 마쳤어요", "녹1 외 1개".to_string()),
+                ("녹화를 마치지 못했어요", "녹2".to_string()),
+            ]
+        );
+        assert_eq!(
+            plan_on(&[stall("멈1"), rec_stall("녹1")]),
+            vec![("다운로드가 멈췄어요", "멈1 외 1개".to_string())]
+        );
+        // 스위치: 녹화 완료는 '완료', 녹화 실패·멈춤은 '문제'를 따른다
+        assert_eq!(
+            plan(&[rec("녹1"), rec_fail("녹2")], prefs(false, true)),
+            vec![("녹화를 마치지 못했어요", "녹2".to_string())]
+        );
+        assert_eq!(
+            plan(&[rec("녹1"), rec_stall("녹2")], prefs(true, false)),
+            vec![("녹화를 마쳤어요", "녹1".to_string())]
+        );
+        // 포커스가 있으면 녹화 완료도 앱 안 갈래로 센다
+        assert_eq!(
+            dispatch(
+                &[rec("녹1"), done("완1")],
+                NotifyPrefs::ALL_ON,
+                true,
+                Some(true)
+            )
+            .in_app,
+            Some(CompletionBatchDto {
+                count: 2,
+                title: "녹1".into()
+            })
+        );
+        // 녹화 완료 알림도 포커스를 얻으면 지우는 완료 식별자를 쓴다
+        assert_eq!(
+            notification_id(NOTIFY_LIVE_COMPLETED_TITLE),
+            Some(COMPLETED_NOTIFICATION_ID)
+        );
+        assert_eq!(notification_id(NOTIFY_LIVE_FAILED_TITLE), None);
+        assert_eq!(notification_id(NOTIFY_LIVE_STALLED_TITLE), None);
     }
 
     fn done(t: &str) -> Notice {

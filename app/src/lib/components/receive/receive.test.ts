@@ -8,7 +8,7 @@ import { signedInAs } from '../../../test/jobFixtures';
 import { actionLabel, errorCopy, helpLinkLabel } from '../../copy/errors';
 import { t } from '../../copy/ko';
 import { shortcutText } from '../../platform';
-import { BLOCK_REASON_ID, CHECK_DEBOUNCE_MS, CHECK_ERROR_ID, FOOTER_REASON_ID, qualitySize, URL_STATUS_ID, URL_STATUS_SLOT_ID, urlFieldInvalid } from '../../receive';
+import { BLOCK_REASON_ID, CHECK_DEBOUNCE_MS, CHECK_ERROR_ID, FOOTER_REASON_ID, qualitySize, URL_LOAD_REASON_ID, URL_STATUS_ID, URL_STATUS_SLOT_ID, urlFieldInvalid } from '../../receive';
 import { LOADER_DELAY_MS } from '../../timing';
 
 vi.mock('../../api', () => ({
@@ -229,6 +229,25 @@ describe('UrlBar', () => {
     await userEvent.setup().type(urlInput(), '주소 아님');
     expect(label!.hidden).toBe(false);
     expect(label!.closest('form')).toBe(urlInput().closest('form'));
+  });
+
+  it('빈 주소 칸의 막힌 [불러오기]는 바로 아래 이유 글을 가리키고, 주소를 넣으면 막힘이 풀리고 글은 자리만 남긴다(DC-13 ③, C-13-1, #340)', async () => {
+    render(InputPanel);
+    const btn = screen.getByRole('button', { name: t('common.load') });
+    expect(btn).toHaveAttribute('aria-disabled', 'true');
+    expect(btn).toHaveAttribute('aria-describedby', URL_LOAD_REASON_ID);
+    expect(btn).toHaveAccessibleDescription(t('url.loadBlocked'));
+    expect(t('url.loadBlocked')).toBe('주소를 넣으면 불러올 수 있어요.');
+    // 이유는 같은 주소 줄(form)의 라벨 줄 안(단추 바로 위)이다
+    const reason = document.getElementById(URL_LOAD_REASON_ID)!;
+    expect(reason.closest('form')).toBe(btn.closest('form'));
+    expect(reason.closest('.urlbar-head')).not.toBeNull();
+    await userEvent.setup().type(urlInput(), 'a');
+    expect(btn).not.toHaveAttribute('aria-disabled');
+    expect(btn).not.toHaveAttribute('aria-describedby');
+    // 자리는 남고(아래가 밀리지 않는다, T29.1) 보이지도 읽히지도 않는다
+    expect(reason).toHaveClass('off');
+    expect(reason).toHaveAttribute('aria-hidden', 'true');
   });
 
   it('네이티브 E2E 훅: 입력칸 id는 url-input이다', () => {
@@ -554,8 +573,8 @@ describe('ResolveCard', () => {
       .join(' ');
   }
 
-  it('막힌 [다운로드]는 이유를 가리킨다(T13.4 렌더): 사유·검사 실패는 그 문장을, 남는 것은 검사가 돌아오기 전뿐이다(M2b 리뷰 D6)', async () => {
-    // ① 검사가 돌아오기 전(디바운스·응답 대기): 사유 없는 잠깐 막힘 — 구현 중 변경 153이 이름으로 남긴 유일한 자리
+  it('막힌 [다운로드]는 이유를 가리킨다(T13.4 렌더): 사유·검사 실패는 그 문장을, 검사가 돌아오기 전은 LOADER_DELAY_MS 뒤 확인 중 글을(M2b 리뷰 D6, #340)', async () => {
+    // ① 검사가 돌아오기 전(디바운스·응답 대기): 300ms 안에는 모양을 바꾸지 않고, 그 뒤에는 바닥 줄 이유 글 'card.download.checking'(C-13-1)
     let answer!: (c: OutputCheck) => void;
     vi.mocked(api.checkOutput).mockImplementation(() => new Promise<OutputCheck>((r) => (answer = r)));
     const user = await openCard();
@@ -563,9 +582,14 @@ describe('ResolveCard', () => {
     await waitFor(() => expect(api.checkOutput).toHaveBeenCalled());
     expectBlocked(btn);
     expect(btn).not.toHaveAttribute('aria-describedby');
-    // 돌아오면 풀린다(막힘이 남지 않는다)
+    await waitFor(() => expect(btn).toHaveAttribute('aria-describedby', FOOTER_REASON_ID));
+    expect(describedText(btn)).toBe(t('card.download.checking'));
+    expectBlocked(btn);
+    // 돌아오면 풀리고 이유 글도 걷힌다(막힘이 남지 않는다)
     answer(check());
     await waitFor(() => expect(btn).not.toHaveAttribute('aria-disabled'));
+    expect(btn).not.toHaveAttribute('aria-describedby');
+    expect(document.getElementById(FOOTER_REASON_ID)).toBeNull();
     // ② 이유 있는 막힘(빈 이름): 그 문장
     const field = screen.getByRole('textbox', { name: t('filename.label') });
     await user.clear(field);
@@ -1703,7 +1727,7 @@ describe('막힌 카드의 [다시 불러오기](R)', () => {
     expect(copy.helpId).toBe('editors');
     const notice = cardBody().getByText(copy.title).closest('.notice') as HTMLElement;
     const link = within(notice).getByRole('link', { name: helpLinkLabel('editors') });
-    expect(link).toHaveTextContent('도움말 보기: 다른 채널의 영상 받기');
+    expect(link).toHaveTextContent('도움말 보기: 다른 채널의 영상 다운로드');
     // 버튼이 아니라 링크 요소(DC-15: 웹 페이지)이고, 동작 줄·라이브 영역 밖의 자기 줄이다
     expect(link).toHaveClass('text-link');
     expect(link.closest('.notice-help')).not.toBeNull();
@@ -2885,6 +2909,22 @@ describe('f5 받을 때마다 저장 폴더 묻기', () => {
     await user.click(await downloadButton());
     expect(api.pickFolder).toHaveBeenCalledOnce();
     expect(vi.mocked(api.pickFolder).mock.calls[0][1]).toBe(t('pickFolder.askTitle'));
+    expect(api.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('폴더 창이 열린 동안은 300ms가 지나도 확인 중 이유 글을 보이지 않는다(#340, 고르는 중이지 확인 중이 아니다)', async () => {
+    ask();
+    let pick!: (f: string | null) => void;
+    vi.mocked(api.pickFolder).mockImplementation(() => new Promise<string | null>((r) => (pick = r)));
+    const user = await openCard();
+    const btn = await downloadButton();
+    await user.click(btn);
+    expect(api.pickFolder).toHaveBeenCalledOnce();
+    await new Promise((r) => setTimeout(r, LOADER_DELAY_MS + 100));
+    expect(btn).not.toHaveAttribute('aria-describedby', FOOTER_REASON_ID);
+    expect(screen.queryByText(t('card.download.checking'))).toBeNull();
+    pick(null);
+    await waitFor(() => expect(btn).not.toHaveAttribute('aria-busy', 'true'));
     expect(api.enqueue).not.toHaveBeenCalled();
   });
 

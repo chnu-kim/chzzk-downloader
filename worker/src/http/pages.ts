@@ -149,7 +149,7 @@ export function serverErrorPage(config: Config): Response {
   return noticePage(config, 500, COPY.serverError.title, COPY.serverError.body, { nav: { kind: "anon" }, links: [NEXT.help] });
 }
 
-/** 옛 앱 안내(S13, 200): 설치 파일 받기가 이 페이지의 유일한 채움 버튼이고, 업데이트 방법을 함께 준다 */
+/** 옛 앱 안내(S13, 200): 설치 파일 다운로드가 이 페이지의 유일한 채움 버튼이고, 업데이트 방법을 함께 준다 */
 export function outdatedPage(config: Config): Response {
   const head = statusTitle("triangle-alert", "warning", COPY.outdatedApp.title);
   const actions = linkButton("/download", COPY.getInstaller, { primary: true, lg: true });

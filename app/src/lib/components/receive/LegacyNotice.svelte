@@ -62,7 +62,7 @@
       // 설정 파일을 못 쓴 실패는 설정 화면 밖이라 B2가 알리고 [다시 시도]가 같은 가져오기를 다시 한다(UI 개편 DC-87 87-3).
       // 옛 settings.json 형식 오류(경로 없는 settings)는 다시 해도 같으므로 B2가 아니라 토스트다(M19b 리뷰 D2)
       if (isSettingsWrite(err)) settings.failOutside(err, () => settings.importLegacy(null));
-      else toasts.push(errorCopy(err, { place: 'other' }).title, 'danger');
+      else toasts.push(errorCopy(err, { place: 'other', legacyImport: true }).title, 'danger');
     } finally {
       busy = false;
       after();

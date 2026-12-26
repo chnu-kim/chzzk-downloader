@@ -54,6 +54,7 @@
   import { settings } from '../../stores/settings.svelte';
   import { modKey, ui } from '../../stores/ui.svelte';
   import { outOfViewWithRing, revealInBand } from '../../reveal';
+  import { LOADER_DELAY_MS } from '../../timing';
   import { settleCut } from '../../stickyBars';
   import OverwriteDialog from '../app/OverwriteDialog.svelte';
   import Badge from '../ui/Badge.svelte';
@@ -222,9 +223,30 @@
   const blocked = $derived(downloadBlock({ ownership, fileName, check: fresh ? check : null, choices }));
   /**
    * 막힌 [받기]가 가리킬 이유 요소 id(T13.4): 사유가 있으면 그 문장, 사유 없이 검사가 실패해 못 받으면 보이는 오류 Notice.
-   * 남는 것은 검사가 돌아오기 전(디바운스·응답 대기)과 큐에 넣는 중의 잠깐뿐이다(구현 중 변경 153, 문구 작업 C-13-1에 넘김)
+   * 검사가 돌아오기 전(디바운스·응답 대기)과 큐에 넣는 중의 잠깐은 바닥 줄 이유 글(card.download.checking)이다(LOADER_DELAY_MS 뒤, #340, 문구 C-13-1)
    */
-  const reasonId = $derived(blocked ? BLOCK_REASON_ID[blocked] : !ready && checkError && !enqueueError ? CHECK_ERROR_ID : undefined);
+  const checkFailed = $derived(!ready && !!checkError && !enqueueError);
+  /**
+   * 사유 없이 잠깐 막힘: 지금 입력의 검사가 돌아오기 전(디바운스·응답 대기)이거나 큐에 넣는 중(#340, 문구 C-13-1).
+   * f5 묻기 폴더 창이 열린 동안(asking)은 사용자가 폴더를 고르는 중이라 확인 중 글을 보이지 않는다
+   */
+  const pending = $derived(!ready && !blocked && !checkFailed && !!quality && ((busy && !asking) || !fresh));
+  /**
+   * 그 막힘이 LOADER_DELAY_MS를 넘겼는가. 이유 글은 그 뒤에만 보인다: 300ms 안에는 모양을 바꾸지 않는다(patterns.md §2.2, DC-29).
+   * 이름을 칠 때마다 검사가 다시 돌아 바로 보이면 바닥 줄 글이 글자마다 깜빡였다
+   */
+  let checking = $state(false);
+  $effect(() => {
+    if (!pending) {
+      checking = false;
+      return;
+    }
+    const timer = setTimeout(() => (checking = true), LOADER_DELAY_MS);
+    return () => clearTimeout(timer);
+  });
+  const reasonId = $derived(
+    blocked ? BLOCK_REASON_ID[blocked] : checkFailed ? CHECK_ERROR_ID : pending && checking ? FOOTER_REASON_ID : undefined,
+  );
   /**
    * f5 묻기가 켜져 있으면 폴더에 묶인 막힘(목록에 있음·빈 번호 이름 없음)은 [받기]를 막지 않는다: 폴더 창에서 다른 폴더를 골라
    * 이번 한 건만 받는 길이다(DC-F5.1 "재검사·D7보다 먼저", F5-M2 리뷰 D1). 소유권·빈 이름·검사 전·바쁨은 지금처럼 막는다
@@ -251,7 +273,9 @@
   const footerReason = $derived(
     reasonId == null || ready
       ? null
-      : footerReasonText(blocked, { ownership: ownershipTitle, checkError: reasonId === CHECK_ERROR_ID ? (errCopy?.title ?? null) : null }),
+      : pending && checking
+        ? t('card.download.checking')
+        : footerReasonText(blocked, { ownership: ownershipTitle, checkError: reasonId === CHECK_ERROR_ID ? (errCopy?.title ?? null) : null }),
   );
   // 카드 안 Notice는 닫기 수단이 없다(35-R2, DC-35): [닫기](close)는 카드 바닥 줄이 맡아 그리지 않고 나머지는 모두 그린다(35-R1).
   // [다시 불러오기](recheck)의 실패 글은 단추 바로 뒤 결과 자리다(DF-15). 막힌 카드면 OwnershipNotice가 같은 결과 자리를 갖는다

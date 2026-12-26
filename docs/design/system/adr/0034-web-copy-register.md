@@ -24,6 +24,7 @@
 - 문서: README D44·D45·D34 덧붙임, content.md §1·§15.3 머리, governance.md §2.5 design-copy deck 표.
 - 코드: `scripts/design/copy.mjs`(deck 종류 `app`·`web`, 웹 규칙, DC6 사실 낱말 비교), `design/copy/terms.json`(deck별 규칙·법률 예외), `worker/src/http/copy.ts`·`help/*.md`(합쇼체·명사형 제목), 관련 Worker 테스트의 글자 단언.
 - `help/editors.md` 첫 제목 `# 다른 채널의 영상 받기`는 앱 테스트가 글자 그대로 대조하므로 바꾸지 않는다.
+  - 후속(2026-12-26, #343): 제목을 `# 다른 채널의 영상 다운로드`로 바꿨다. 앱 `help.editors.title`과 그 테스트를 같은 날 함께 바꿨다(web.md §15-57).
 ### 재검증 조건
 - D62 첫 시험에서 웹 문서의 합쇼체가 앱 해요체와 같은 제품으로 읽히는지(N명 중 M명) 본다. 어색하다는 관찰이 다수면 안내 문서만 해요체로 되돌리는 안을 다시 본다.
 - 처리방침 문안이 법정 항목을 바꾸면(법 개정) 허용 표를 함께 고친다.

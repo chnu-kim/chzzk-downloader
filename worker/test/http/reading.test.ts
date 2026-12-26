@@ -234,7 +234,7 @@ describe("/help", () => {
     expect(sectionOf(t, "editors")).toContain('<a href="/docs/editors">');
     expect(sectionOf(t, "cli")).toContain('<a href="/docs/cli">');
     // 앱 오류 L2 링크의 주제 이름(app errors.test가 help/editors.md 첫 줄과 대조한다)
-    expect(HELP.find((a) => a.id === "editors")?.title).toBe("다른 채널의 영상 받기");
+    expect(HELP.find((a) => a.id === "editors")?.title).toBe("다른 채널의 영상 다운로드");
   });
 
   it("macOS 절의 명령은 설치 문서와 같은 글자다(앱 이름 = tauri.conf.json productName, worker-config checkLandingAppName)", async () => {

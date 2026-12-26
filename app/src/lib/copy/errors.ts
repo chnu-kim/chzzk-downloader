@@ -62,6 +62,10 @@ export interface ErrorContext {
    * 않으므로(core.md 61) 오류 코드와 관계없이 본문 끝에 받은 부분 문장을 붙인다
    */
   keptRecording?: boolean;
+  /** 설정 › 쿠키 사용 스위치를 켤 때 난 오류. `io`는 자격 증명 파일 **읽기** 실패다(#341) */
+  cookieSwitch?: boolean;
+  /** 예전 설정 가져오기에서 난 오류. 경로 없는 `settings`는 옛 settings.json 형식 오류다(코어 `parse_legacy`, #341) */
+  legacyImport?: boolean;
 }
 
 export interface ErrorCopy {
@@ -605,14 +609,22 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
 
     case 'io':
       return copy(
-        // 쿠키 [저장] 아래(자격 증명 파일 쓰기 실패)는 무엇을 못 저장했는지 말한다(UI 개편 DC-87 87-4, 문구표 C-87-1)
-        ctx.place === 'cookie' ? '네이버 로그인 정보를 저장하지 못했어요' : '파일을 저장하지 못했어요',
-        withPart(e, '폴더에 쓸 권한이 있는지 확인해 주세요.', ctx),
+        // 쿠키 [저장] 아래(자격 증명 파일 쓰기 실패)는 무엇을 못 저장했는지 말한다(UI 개편 DC-87 87-4, 문구표 C-87-1).
+        // 쿠키 사용 스위치를 켤 때는 자격 증명 파일 읽기 실패다(#341). 쓰기 권한 본문은 읽기 실패와 맞지 않아 본문 없이 둔다
+        ctx.place === 'cookie'
+          ? '네이버 로그인 정보를 저장하지 못했어요'
+          : ctx.cookieSwitch
+            ? '네이버 로그인 정보를 읽지 못했어요'
+            : '파일을 저장하지 못했어요',
+        ctx.cookieSwitch && ctx.place !== 'cookie' ? '' : withPart(e, '폴더에 쓸 권한이 있는지 확인해 주세요.', ctx),
         job ? [again, 'openFolder'] : [again],
         lines(pathLine('경로', pathOf(e)), rawOf(e)),
       );
 
     case 'settings':
+      // 예전 설정 가져오기의 경로 없는 `settings`는 옛 settings.json 형식 오류다: 설정 폴더에 쓰지 못한 것이 아니다(#341).
+      // 다시 해도 같으므로 행동이 없고, 원문은 L1에만 간다
+      if (ctx.legacyImport && !pathOf(e)) return copy('예전 설정 파일을 읽지 못했어요', '', [], rawOf(e));
       return copy(
         '설정을 저장하지 못했어요',
         // 행의 [이어서 다운로드](again = resume)를 주면 다운로드한 부분이 남는다고도 말한다(§9.2-5, 검증 v3 copy-3)
@@ -665,7 +677,7 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
           : [];
       const title = (ctx.delegatedCount ?? 0) > 0 ? '내 채널이나 맡은 채널의 영상만 다운로드할 수 있어요' : '내 채널의 영상만 다운로드할 수 있어요';
       // 카드(R)만 편집자 안내와 [다시 불러오기]가 있다. 작업 행(D)은 job.otherChannel.body가 맡는다
-      // L2: 편집자 안내를 하는 카드만 도움말 '다른 채널의 영상 받기'로 잇는다(맡은 채널의 생방송은 위에서 끝났다)
+      // L2: 편집자 안내를 하는 카드만 도움말 '다른 채널의 영상 다운로드'로 잇는다(맡은 채널의 생방송은 위에서 끝났다)
       if (ctx.place === 'resolve') {
         return copy(title, '이 영상은 다른 채널의 영상이에요. 이 채널의 편집자라면 채널 주인에게 초대 주소를 받아 열어 주세요.', ['recheck', dismiss], null, rows, 'editors');
       }

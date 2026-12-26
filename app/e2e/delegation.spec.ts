@@ -1,7 +1,7 @@
 // 편집자 위임 화면(delegation.md §4·§5, app.md 구현 중 변경 81). 판정·서버 확인은 셸이 하고 가짜 백엔드는 결과만 흉내 낸다.
 import type { AppError, AuthStatusDto, EditorsDto } from '../src/lib/bindings';
 import { liveResolved, resolved } from '../src/test/fixtures';
-import { COPIED_LABEL_MS, TOAST_MS, dayText, errorCopy, t } from './copy';
+import { COPIED_LABEL_MS, TOAST_MS, dayText, errorCopy, helpLinkLabel, t } from './copy';
 import { expect, test } from './fixtures';
 
 const A1 = '000000000000000000000000000000a1';
@@ -112,7 +112,7 @@ test('D3 [다시 불러오기]가 서버에 닿지 못하면 그 줄이 보이�
   await expect(card.getByRole('button', { name: t('card.download'), exact: true })).toHaveAttribute('aria-disabled', 'true');
 });
 
-test('D4 맡은 채널의 생방송은 막다른 길이라 버튼 없이 이유만 말한다', async ({ app }) => {
+test('D4 맡은 채널의 생방송은 막다른 길이라 버튼 없이 이유와 도움말 링크만 둔다(#344)', async ({ app }) => {
   const live = liveResolved({ ownership: 'notOwn' });
   live.meta = { ...live.meta, channelId: C3, channelName: '맡긴 채널' };
   const { page } = app;
@@ -123,6 +123,10 @@ test('D4 맡은 채널의 생방송은 막다른 길이라 버튼 없이 이유�
   await expect(card.locator('.ownership').getByText(copy.title, { exact: true })).toBeVisible();
   await expect(card.getByText(copy.body as string, { exact: true })).toBeVisible();
   await expect(card.locator('.notice-actions')).toHaveCount(0);
+  // L2 도움말 '맡은 채널의 생방송을 받고 싶을 때'(ADR-0057 예외 ② 해제, #344)
+  expect(copy.helpId).toBe('delegated-live');
+  await card.getByRole('link', { name: helpLinkLabel('delegated-live') }).click();
+  await expect.poll(() => app.args('open_web_page')).toEqual([{ page: 'help', anchor: 'delegated-live' }]);
   // "받기를 누르면 녹화가 시작돼요"는 막힌 카드와 반대 말이라 그리지 않는다(patterns.md §1.1 규칙 1)
   await expect(card.getByText(t('card.live.body'))).toHaveCount(0);
   await expect(card.getByRole('button', { name: t('card.live.start'), exact: true })).toHaveAttribute('aria-disabled', 'true');

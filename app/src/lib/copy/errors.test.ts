@@ -17,6 +17,7 @@ import {
   type ErrorContext,
   type ErrorDiagnosis,
   type ErrorPlace,
+  type LinkedHelpId,
 } from './errors';
 import { t } from './ko';
 
@@ -135,7 +136,7 @@ interface Row {
   actions: ActionId[];
   detail: string | null;
   rows?: string[];
-  helpId?: 'editors' | 'report';
+  helpId?: LinkedHelpId;
 }
 
 const PART_KEPT = '다운로드한 부분은 그대로 있어요.';
@@ -442,6 +443,7 @@ const GOLDEN: Row[] = [
     body: '중계권 등의 이유로 암호화된 영상은 지원하지 않아요.',
     actions: ['close'],
     detail: null,
+    helpId: 'encrypted',
   },
   {
     name: 'encrypted D',
@@ -451,6 +453,7 @@ const GOLDEN: Row[] = [
     body: '중계권 등의 이유로 암호화된 영상은 지원하지 않아요.',
     actions: ['remove'],
     detail: null,
+    helpId: 'encrypted',
   },
   {
     name: 'noQualities R',
@@ -794,6 +797,7 @@ const GOLDEN: Row[] = [
     actions: ['close'],
     detail: null,
     rows: ['영상의 채널: ‘남의 채널’'],
+    helpId: 'delegated-live',
   },
   {
     name: 'notOwnContent D: 맡은 채널의 생방송은 [목록에서 지우기]만',
@@ -804,6 +808,7 @@ const GOLDEN: Row[] = [
     actions: ['remove'],
     detail: null,
     rows: ['영상의 채널: ‘남의 채널’'],
+    helpId: 'delegated-live',
   },
   {
     name: 'notOwnContent D: 이름을 모르면 행이 없다',
@@ -1065,13 +1070,22 @@ describe('도움말 L2 링크', () => {
     expect(helpLinkLabel('editors')).toBe('도움말 보기: 다른 채널의 영상 받기');
   });
 
-  it('helpId: editors는 편집자 안내가 있는 카드(R)의 notOwnContent에만, report는 관리자에게 보내라는 갈래에만 붙는다', () => {
+  it('helpId: editors는 편집자 안내가 있는 카드(R)의 notOwnContent에만, delegated-live는 맡은 채널의 생방송에만, encrypted는 encrypted에만, report는 관리자에게 보내라는 갈래에만 붙는다', () => {
     const places: ErrorPlace[] = ['resolve', 'job', 'cookie', 'other'];
     for (const code of ERROR_CODES) {
       for (const place of places) {
         for (const delegatedLive of [false, true]) {
           const c = errorCopy(sample(code), { place, delegatedLive });
-          const want = code === 'notOwnContent' && place === 'resolve' && !delegatedLive ? 'editors' : c.body.includes('관리자에게') ? 'report' : null;
+          const want =
+            code === 'encrypted'
+              ? 'encrypted'
+              : code === 'notOwnContent' && delegatedLive
+                ? 'delegated-live'
+                : code === 'notOwnContent' && place === 'resolve'
+                  ? 'editors'
+                  : c.body.includes('관리자에게')
+                    ? 'report'
+                    : null;
           expect(c.helpId, `${code} ${place} live=${delegatedLive}`).toBe(want);
         }
       }
@@ -1174,10 +1188,15 @@ describe('35-R1 해결 수단 표(R 자리)', () => {
     else expect(means(c)).toBeGreaterThanOrEqual(1);
   });
 
-  it('맡은 채널의 생방송(delegatedLive)은 예외 ②이고, 그 밖의 notOwnContent는 [다시 불러오기] + 도움말 링크다', () => {
+  it('맡은 채널의 생방송(delegatedLive)은 도움말 링크 하나이고, 그 밖의 notOwnContent는 [다시 불러오기] + 도움말 링크다(#344: 예외 ② 해제)', () => {
     const live = errorCopy(err('notOwnContent'), { place: 'resolve', delegatedLive: true });
-    expect(means(live)).toBe(0);
-    expect(NO_ACTION_EXCEPTIONS.delegatedLive).toBe('②');
+    expect(live.actions.filter((a) => a !== 'close')).toEqual([]);
+    expect(live.helpId).toBe('delegated-live');
+    expect('delegatedLive' in NO_ACTION_EXCEPTIONS).toBe(false);
+    const enc = errorCopy(err('encrypted'), { place: 'resolve' });
+    expect(enc.actions.filter((a) => a !== 'close')).toEqual([]);
+    expect(enc.helpId).toBe('encrypted');
+    expect('encrypted' in NO_ACTION_EXCEPTIONS).toBe(false);
     const other = errorCopy(err('notOwnContent'), { place: 'resolve' });
     expect(other.actions.filter((a) => a !== 'close')).toEqual(['recheck']);
     expect(other.helpId).toBe('editors');

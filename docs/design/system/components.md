@@ -454,7 +454,7 @@ type NoticeProps = {
 
 **tone 사용 기준**(DC-16 R16-3, ADR-0056, `A-FEAT-C3`): 이미 일어난 오류 = `danger`, 막힘·지우는 조건 = `warning`, 잃는 것도 막히는 것도 없음 = `info`, 사용자가 시킨 일의 완료 = `success`. **키 하나에 톤 하나**(같은 제목 키는 어디서나 같은 톤: 불러오기 `duplicateOutput`은 카드 충돌과 같은 `warning`). "확인하지 못함"은 `warning`, "내 영상이 아님"은 `danger`. 작업 행의 보통 상태 줄은 Notice가 아니라 글자다.
 
-**해결 수단**(DC-35 35-R1, ADR-0057): `warning`·`danger` inline에는 그 자리에서 푸는 수단(단추 또는 L2 링크)이 하나 이상 있다. `errorCopy().actions`에서 `close`만 빼고 모두 그리고, 불러오기 오류의 닫기는 ✕ 하나(Esc와 같은 결과)이며 카드 안 Notice에는 닫기가 없다. 예외 셋은 `copy/errors.ts` `NO_ACTION_EXCEPTIONS`(① 입력칸 검증 오류 ② 앱 안에서 풀 길이가 없는 막힘 `delegatedLive`·`encrypted` ③ 바로 옆 같은 단추). 동작 결과(재확인 실패)는 누른 단추의 다음 형제 `role=status` 자리에 톤 아이콘과 함께 쓴다. 서비스 공지 block은 `warning`(사용자 잘못도 손실도 아니다, README D10). 강제: 리뷰 `R7`.
+**해결 수단**(DC-35 35-R1, ADR-0057): `warning`·`danger` inline에는 그 자리에서 푸는 수단(단추 또는 L2 링크)이 하나 이상 있다. `errorCopy().actions`에서 `close`만 빼고 모두 그리고, 불러오기 오류의 닫기는 ✕ 하나(Esc와 같은 결과)이며 카드 안 Notice에는 닫기가 없다. 예외 셋은 `copy/errors.ts` `NO_ACTION_EXCEPTIONS`(① 입력칸 검증 오류 ② 앱 안에서 풀 길이가 없는 막힘: 지금은 없다. `delegatedLive`·`encrypted`는 도움말 주제 `delegated-live`·`encrypted`의 L2 링크가 생겨 빠졌다, #344 ③ 바로 옆 같은 단추). 동작 결과(재확인 실패)는 누른 단추의 다음 형제 `role=status` 자리에 톤 아이콘과 함께 쓴다. 서비스 공지 block은 `warning`(사용자 잘못도 손실도 아니다, README D10). 강제: 리뷰 `R7`.
 
 - Do: `<Notice tone="warning">같은 이름의 파일이 이미 있어요</Notice>` / Don't: `<Notice tone="warning" title="같은 이름의 파일이 이미 있어요" />`(한 문장을 600 제목으로, C4).
 

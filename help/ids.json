@@ -11,7 +11,9 @@
     "login-denied",
     "cli",
     "shortcuts",
-    "engine"
+    "engine",
+    "encrypted",
+    "delegated-live"
   ],
   "retired": []
 }

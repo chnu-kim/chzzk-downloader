@@ -1345,6 +1345,16 @@
         "reason": "보류: 문구표 모순 1·부록 A-6 — Worker help/editors.md 제목과 같아야 해 사이트 작업(DC-26 ⑦)에서 함께 바꾼다"
       },
       {
+        "key": "help.encrypted.title",
+        "word": "받을",
+        "reason": "help/encrypted.md 제목과 같아야 한다(L2 링크 글자 = 도움말 주제 이름, content.md §9.1). 도움말 문서는 DC-26 ⑦ 범위 밖이고 제목은 사용자 승인 문구(#344, 2026-12-26)"
+      },
+      {
+        "key": "help.delegatedLive.title",
+        "word": "받고",
+        "reason": "help/delegated-live.md 제목과 같아야 한다(L2 링크 글자 = 도움말 주제 이름, content.md §9.1). 도움말 문서는 DC-26 ⑦ 범위 밖이고 제목은 사용자 승인 문구(#344, 2026-12-26)"
+      },
+      {
         "key": "cli.login.deniedNext",
         "word": "허가를 받은",
         "reason": "다른 뜻(허가를 받다), 문구표 §0 허용 목록"

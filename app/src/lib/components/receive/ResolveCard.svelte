@@ -226,8 +226,11 @@
    * 검사가 돌아오기 전(디바운스·응답 대기)과 큐에 넣는 중의 잠깐은 바닥 줄 이유 글(card.download.checking)이다(LOADER_DELAY_MS 뒤, #340, 문구 C-13-1)
    */
   const checkFailed = $derived(!ready && !!checkError && !enqueueError);
-  /** 사유 없이 잠깐 막힘: 지금 입력의 검사가 돌아오기 전(디바운스·응답 대기)이거나 큐에 넣는 중(#340, 문구 C-13-1) */
-  const pending = $derived(!ready && !blocked && !checkFailed && !!quality && (busy || !fresh));
+  /**
+   * 사유 없이 잠깐 막힘: 지금 입력의 검사가 돌아오기 전(디바운스·응답 대기)이거나 큐에 넣는 중(#340, 문구 C-13-1).
+   * f5 묻기 폴더 창이 열린 동안(asking)은 사용자가 폴더를 고르는 중이라 확인 중 글을 보이지 않는다
+   */
+  const pending = $derived(!ready && !blocked && !checkFailed && !!quality && ((busy && !asking) || !fresh));
   /**
    * 그 막힘이 LOADER_DELAY_MS를 넘겼는가. 이유 글은 그 뒤에만 보인다: 300ms 안에는 모양을 바꾸지 않는다(patterns.md §2.2, DC-29).
    * 이름을 칠 때마다 검사가 다시 돌아 바로 보이면 바닥 줄 글이 글자마다 깜빡였다

@@ -610,13 +610,13 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
     case 'io':
       return copy(
         // 쿠키 [저장] 아래(자격 증명 파일 쓰기 실패)는 무엇을 못 저장했는지 말한다(UI 개편 DC-87 87-4, 문구표 C-87-1).
-        // 쿠키 사용 스위치를 켤 때는 자격 증명 파일 읽기 실패다(#341)
+        // 쿠키 사용 스위치를 켤 때는 자격 증명 파일 읽기 실패다(#341). 쓰기 권한 본문은 읽기 실패와 맞지 않아 본문 없이 둔다
         ctx.place === 'cookie'
           ? '네이버 로그인 정보를 저장하지 못했어요'
           : ctx.cookieSwitch
             ? '네이버 로그인 정보를 읽지 못했어요'
             : '파일을 저장하지 못했어요',
-        withPart(e, '폴더에 쓸 권한이 있는지 확인해 주세요.', ctx),
+        ctx.cookieSwitch && ctx.place !== 'cookie' ? '' : withPart(e, '폴더에 쓸 권한이 있는지 확인해 주세요.', ctx),
         job ? [again, 'openFolder'] : [again],
         lines(pathLine('경로', pathOf(e)), rawOf(e)),
       );

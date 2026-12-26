@@ -691,12 +691,12 @@ const GOLDEN: Row[] = [
     detail: '경로: D:\\영상',
   },
   {
-    // 쿠키 사용 스위치를 켤 때의 io는 자격 증명 파일 읽기 실패다(#341)
+    // 쿠키 사용 스위치를 켤 때의 io는 자격 증명 파일 읽기 실패다(#341): 쓰기 권한 본문은 맞지 않아 본문 없음
     name: 'io 쿠키 사용 스위치: 읽기 실패 제목',
     error: PATHED('io'),
     ctx: { place: 'other', cookieSwitch: true },
     title: '네이버 로그인 정보를 읽지 못했어요',
-    body: '폴더에 쓸 권한이 있는지 확인해 주세요.',
+    body: '',
     actions: ['retry'],
     detail: `경로: D:\\영상\n${RAW}`,
   },

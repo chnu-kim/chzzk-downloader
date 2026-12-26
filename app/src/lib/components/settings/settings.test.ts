@@ -675,6 +675,8 @@ describe('설정: 네이버 로그인 정보', () => {
     // 읽기 실패라 '저장' 문구가 아니라 읽기 문구다(#341)
     expect(alerts[0]).not.toHaveTextContent('파일을 저장하지 못했어요');
     expect(alerts[0]).toHaveTextContent('네이버 로그인 정보를 읽지 못했어요');
+    // 쓰기 권한 본문은 읽기 실패와 맞지 않아 본문이 없다(#341)
+    expect(alerts[0]).not.toHaveTextContent('폴더에 쓸 권한이 있는지 확인해 주세요.');
     // 스위치 행 바로 아래 칸(입력칸·[저장]보다 앞)
     const row = document.querySelector('[data-save-row="useNaverCookies"]')!;
     expect(row.parentElement!.contains(alerts[0])).toBe(true);

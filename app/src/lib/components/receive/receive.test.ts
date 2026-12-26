@@ -2912,6 +2912,22 @@ describe('f5 받을 때마다 저장 폴더 묻기', () => {
     expect(api.enqueue).not.toHaveBeenCalled();
   });
 
+  it('폴더 창이 열린 동안은 300ms가 지나도 확인 중 이유 글을 보이지 않는다(#340, 고르는 중이지 확인 중이 아니다)', async () => {
+    ask();
+    let pick!: (f: string | null) => void;
+    vi.mocked(api.pickFolder).mockImplementation(() => new Promise<string | null>((r) => (pick = r)));
+    const user = await openCard();
+    const btn = await downloadButton();
+    await user.click(btn);
+    expect(api.pickFolder).toHaveBeenCalledOnce();
+    await new Promise((r) => setTimeout(r, LOADER_DELAY_MS + 100));
+    expect(btn).not.toHaveAttribute('aria-describedby', FOOTER_REASON_ID);
+    expect(screen.queryByText(t('card.download.checking'))).toBeNull();
+    pick(null);
+    await waitFor(() => expect(btn).not.toHaveAttribute('aria-busy', 'true'));
+    expect(api.enqueue).not.toHaveBeenCalled();
+  });
+
   it('AC-F5-01 Mod+Enter도 같은 묻기를 거친다', async () => {
     ask();
     vi.mocked(api.pickFolder).mockResolvedValue(null);

@@ -18,7 +18,7 @@
 
   let busy = $state(false);
   let error = $state<AppError | null>(null);
-  const errCopy = $derived(error ? errorCopy(error, { place: 'other' }) : null);
+  const errCopy = $derived(error ? errorCopy(error, { place: 'other', legacyImport: true }) : null);
   // 관리자에게 보내는 갈래(DC-27): [문제 보고용 정보 복사] + L2 report 링크(M12 리뷰 D2). 오류가 바뀌면 라벨을 되돌린다
   const reportCopied = new CopiedLabel();
   onDestroy(() => reportCopied.dispose());

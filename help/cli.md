@@ -5,4 +5,4 @@
 - macOS에서는 앱을 한 번 연 뒤에 쓰세요.
 - 로그인이 필요하다고 나오면 `chzzk-app login`(Windows는 `chzzk-cli.exe login`)을 실행하세요.
 
-종료 코드와 옵션은 [명령줄로 받기](/docs/cli)에 있습니다.
+종료 코드와 옵션은 [명령줄로 다운로드](/docs/cli)에 있습니다.

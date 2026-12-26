@@ -36,7 +36,7 @@ pub const JOBS_VERSION: u32 = 1;
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ContentFacts {
-    /// 생방송만: 카드에 보인 방송의 번호. 줄에서 기다린 녹화가 다른 방송을 녹화하지 않게 한다(app.md 구현 중 변경 974)
+    /// 생방송만: 카드에 보인 방송의 번호. 줄에서 기다린 녹화가 다른 방송을 녹화하지 않게 한다(app.md 구현 중 변경 981)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub live_id: Option<u64>,
     /// 방송 시작 시각(받은 문자열 그대로)

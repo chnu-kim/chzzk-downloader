@@ -829,7 +829,7 @@ Worker 쪽 확인 페이지(`loginWarning` + [계속], 확인 코드 없음)와 
 |---|---|---|
 | 행 | `article` `tabindex=0`(roving), `aria-label` = `a11y.jobStatus`(‘{제목}’: {상태}), 숫자·퍼센트 없음(진행은 행 안 `progressbar`의 `aria-valuenow` = 화면 `.job-pct`, ADR-0069). 탭 정지는 현재 행과 그 행 안 단추뿐이고 다른 행의 단추·[⋯]는 `tabindex=-1`(ADR-0071). 상태는 상태 줄 전체가 아니라 바뀌지 않는 낱말(실패는 오류 제목)이다. roving이지만 포커스 모드 role이 없는 예외(`platform.md` §12.2, M26). 패딩 `--space-12` 상하 · `--space-16` 좌우. 행 사이 separator | `A-DRIFT-K16`, foundations §4 |
 | 제목 | body 13 `--fg`, **2줄까지**(`-webkit-line-clamp: 2`) + 끝 말줄임. 전체 제목에 닿는 경로는 [⋯] › "제목 전체 보기"(실제로 잘렸을 때만, 행 아래 인라인 펼침, 키보드·터치로 닿는다)와 행 포커스 시 `aria-label`. `title=`은 잘렸을 때만 보조. 종류 배지·화질은 제목 아래 메타 줄(UI 개편 DC-56) | foundations §3.5, `G-INPUT-IN2`, `G-UGT-R*` |
-| 동작 버튼 | 글자 버튼(ghost 24, 글자 `--fg`), 아이콘 없음(UI 개편 DC-52). 사이 `--gap-sibling` 8. 취소는 글자 필수. [⋯]는 IconButton 24(`.edge-end`). 자기 줄(상태 줄 아래)이라 폭이 좁아도 접히지 않는다 | README D32, `G-INPUT-IN1`(항상 보이기, hover 노출 없음), WCAG 2.5.8 |
+| 동작 버튼 | 글자 버튼(ghost 24, 글자 `--fg`), 아이콘 없음(UI 개편 DC-52). 사이 `--gap-sibling` 8. 취소는 글자 필수. [⋯]는 IconButton 24(`.edge-end`). 글자 버튼도 모두 `.edge-end`를 달고 보정만큼 묶음 사이 간격(`column-gap`)을 넓혀, 감겨 줄 끝이 된 단추의 글자 끝이 카드 내용 끝선에 선다(한 줄일 때 상자 사이 8 그대로, app.md 구현 중 변경 970). 자기 줄(상태 줄 아래)이라 폭이 좁아도 접히지 않는다 | README D32, `G-INPUT-IN1`(항상 보이기, hover 노출 없음), WCAG 2.5.8 |
 | hover | 작업 행에는 없다. 최근 영상 행·메뉴 항목·유령 버튼만 | README D21 |
 | 터치 | `any-pointer: coarse`에서 버튼 40, 행 44. 동작 줄이 넘치면 `flex-wrap`으로 다음 줄 | foundations §5.1 coarse 블록, `G-INPUT-IN4` |
 | 100행 넘음 | 완료 접힘(`COMPLETED_FOLD_AT` 11)으로 DOM을 제한한다. 가상화는 실측 뒤 | `G-LAUNCH-R9`, `G-REPEAT-R9` |

@@ -269,6 +269,11 @@ describe("/help", () => {
     expect(t).toContain("‘치지직 다운로더’");
     expect(t).toContain("‘VOD 클립 다운로더’");
     expect(t).toContain("앱 데이터까지 지우는 선택 항목이 보이면 켜지 마세요");
+    // 예전 MSI 설치본에서 /S 조용한 설치는 옛 앱을 옮기지 않는다(#319): 번호 목록 뒤, 주의 앞 단락
+    const kinds = page?.blocks.map((b) => b.t) ?? [];
+    const silent = page?.blocks.findIndex((b) => b.t === "p" && JSON.stringify(b).includes("예전 MSI로 설치한 컴퓨터")) ?? -1;
+    expect(silent).toBe(kinds.indexOf("ol") + 1);
+    expect(sectionOf(t, "windows-old-app")).toContain("<code>/S</code>");
   });
 
   it("블록 모양: 단계는 ol.steps, 코드는 code.selectable", async () => {

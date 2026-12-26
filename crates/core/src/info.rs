@@ -527,6 +527,18 @@ mod tests {
         assert_eq!(d.tracks[0].resolution, Some(720));
     }
 
+    /// 너비나 높이 중 하나만 있어도 화질이다. 둘 다 없는 트랙(오디오)만 뺀다.
+    #[test]
+    fn live_media_keeps_tracks_with_either_dimension() {
+        let json = r#"{"media":[{"mediaId":"HLS","protocol":"HLS","path":"https://example.invalid/m.m3u8",
+            "encodingTrack":[{"encodingTrackId":"w","videoWidth":1280},
+                             {"encodingTrackId":"h","videoHeight":720},
+                             {"encodingTrackId":"a"}]}]}"#;
+        let (_, tracks) = parse_live_media(json).unwrap();
+        let ids: Vec<&str> = tracks.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, ["w", "h"]);
+    }
+
     /// LLHLS가 앞에 와도 일반 HLS(`mediaId == "HLS"`)를 고른다.
     #[test]
     fn live_detail_picks_hls_by_media_id() {

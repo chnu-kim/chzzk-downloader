@@ -661,3 +661,30 @@ async fn wait_or_stop(job: &Job<'_>, stop: &CancellationToken, d: Duration) -> R
         _ = tokio::time::sleep(d) => Ok(true),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// init 이름은 주소 경로의 마지막 조각이다(쿼리는 빼고).
+    #[test]
+    fn init_name_is_last_path_segment() {
+        let u = Url::parse("https://example.invalid/a/b/init_0.m4v?token=x").unwrap();
+        assert_eq!(init_name(&u), "init_0.m4v");
+    }
+
+    /// 다시 조회해 볼 만한 오류는 HTTP 상태·형식·네트워크뿐이다. 취소·생방송 종료는 아니다.
+    #[test]
+    fn transient_errors_are_status_parse_network_only() {
+        assert!(is_transient(&Error::HttpStatus {
+            status: 503,
+            kind: crate::http::RequestKind::Media,
+        }));
+        assert!(is_transient(&Error::Parse {
+            what: "x",
+            detail: String::new(),
+        }));
+        assert!(!is_transient(&Error::Cancelled));
+        assert!(!is_transient(&Error::NotLive));
+    }
+}

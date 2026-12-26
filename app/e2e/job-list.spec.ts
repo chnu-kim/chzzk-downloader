@@ -215,6 +215,22 @@ test.describe('파일 없음(DC-55 (4), T55.4)', () => {
     await expect(item).toHaveAttribute('aria-label', t('a11y.jobStatus', { title: '옮겨진 파일', status: t('job.completedMissing') }));
   });
 
+  test('T55.6: 파일 없음 표시는 새로고침과 설정 왕복 뒤에도 남는다', async ({ app }) => {
+    await app.open({ jobs: [done], files: { 1: 'gone' } });
+    const item = row(app.page, '옮겨진 파일');
+    await item.getByRole('button', { name: t('action.openFile') }).click();
+    await expect(item).toContainText(t('job.completedMissing'));
+    // 설정 왕복
+    await app.page.getByRole('banner').getByRole('button', { name: t('header.settings') }).click();
+    await app.page.getByRole('button', { name: t('header.back') }).click();
+    await expect(item).toContainText(t('job.completedMissing'));
+    // 새로고침: 셸은 그대로라 같은 표시가 남는다(파일을 다시 열어 보지 않아도)
+    await app.page.reload();
+    await app.page.waitForFunction(() => window.__e2e?.subscribed() === true);
+    await expect(item).toContainText(t('job.completedMissing'));
+    await expect(item.getByRole('button', { name: t('action.openFile') })).toHaveCount(0);
+  });
+
   test('폴더까지 없으면 [폴더에서 보기]도 실패하고, 행의 [⋯] › 처음부터 다시 받기로 다시 받는다', async ({ app }) => {
     await app.open({ jobs: [done], files: { 1: 'folderGone' } });
     const item = row(app.page, '옮겨진 파일');

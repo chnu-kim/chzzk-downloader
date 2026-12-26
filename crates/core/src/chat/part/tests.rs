@@ -258,6 +258,15 @@ async fn debug_has_no_message_text() {
         !dbg.contains("비밀본문") && !dbg.contains("작성자해시"),
         "{dbg}"
     );
+    // 경로·줄 수·커밋 길이는 보인다
+    let committed = p.committed();
+    assert!(committed > 0);
+    let own = format!("{p:?}");
+    assert!(own.starts_with("ChatPart { part: "), "{own}");
+    assert!(
+        own.ends_with(&format!(", lines: 1, committed: {committed} }}")),
+        "{own}"
+    );
 }
 
 /// `filled`가 `.part`에 쓰는 바이트(`raw_msg(10, "a", "one")` 한 줄). 잠긴 `.part`를 읽지 않고 비교한다.

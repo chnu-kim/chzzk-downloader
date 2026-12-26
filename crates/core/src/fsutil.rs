@@ -349,6 +349,27 @@ mod tests {
         assert!(!stale_left, "현재 폴더의 남은 임시 파일을 지우지 못했다");
     }
 
+    /// 부모 폴더가 있으면 임시 파일을 그 폴더에 만든다(현재 폴더가 아니다). 다른 볼륨이면 rename이 실패한다.
+    #[test]
+    fn atomic_write_temp_is_in_target_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("a.json");
+        let from_dir = std::cell::RefCell::new(None);
+        atomic_write_using(
+            &p,
+            b"x",
+            |a, b| {
+                *from_dir.borrow_mut() = a.parent().map(Path::to_path_buf);
+                std::fs::rename(a, b)
+            },
+            |_| false,
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(from_dir.into_inner().as_deref(), Some(dir.path()));
+        assert_eq!(std::fs::read(&p).unwrap(), b"x");
+    }
+
     #[test]
     fn stale_temps_named_and_removed() {
         let dir = tempfile::tempdir().unwrap();

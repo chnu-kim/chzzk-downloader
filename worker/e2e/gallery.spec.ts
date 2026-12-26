@@ -276,7 +276,7 @@ for (const width of [1280, 1024, 960, 390, 320]) {
   });
 }
 
-test("페이지 목록은 마흔셋이고 이름이 겹치지 않는다", () => {
-  expect(PAGES.length).toBe(43);
-  expect(new Set(PAGES.map((p) => p.name)).size).toBe(43);
+test("페이지 목록은 마흔넷이고 이름이 겹치지 않는다", () => {
+  expect(PAGES.length).toBe(44);
+  expect(new Set(PAGES.map((p) => p.name)).size).toBe(44);
 });

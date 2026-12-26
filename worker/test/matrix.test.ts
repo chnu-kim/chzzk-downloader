@@ -1,5 +1,5 @@
 // 자격 × 경로 행렬(docs/design/worker.md §4.5, 구현 중 변경 31 (타)). 표의 키는 경로 표(ROUTES)와 같아야 한다:
-// 경로를 더하고 기대를 정하지 않으면 실패한다. W6이 더한 /·/assets/:file·/auth/web/logout·/me/*·/admin*과 /notice·/favicon.ico·/admin/:channelId/disallow와 읽기 페이지 셋(/help·/privacy·/licenses)에 편집자 위임 여덟 행(초대 셋·완료·그만두기·앱 편집자 API 셋, 구현 중 변경 106)을 더하고 하루 상한 저장(POST /admin/auto-allow, allowlist-open.md §4.4)과 크래시 보고 둘(UI 개편 F2-M1)을 더한 42쌍이다.
+// 경로를 더하고 기대를 정하지 않으면 실패한다. W6이 더한 /·/assets/:file·/auth/web/logout·/me/*·/admin*과 /notice·/favicon.ico·/admin/:channelId/disallow와 읽기 페이지 셋(/help·/privacy·/licenses)에 편집자 위임 여덟 행(초대 셋·완료·그만두기·앱 편집자 API 셋, 구현 중 변경 106)을 더하고 하루 상한 저장(POST /admin/auto-allow, allowlist-open.md §4.4)과 크래시 보고 둘(UI 개편 F2-M1)과 처리방침 이전 판(GET /privacy/:version, 이슈 #338)을 더한 43쌍이다.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { newId, newSecret, newToken, sha256B64url } from "../src/core/token";
 import { type Auth, ROUTES } from "../src/routes";
@@ -163,6 +163,11 @@ const MATRIX: Readonly<Record<string, readonly MatrixCase[]>> = {
   // 읽기 페이지: 자격과 상관없이 200(세션이 있으면 헤더 nav만 달라진다)
   "GET /help": [{ name: "도움말", request: plain("/help"), expect: all(200) }],
   "GET /privacy": [{ name: "개인정보 처리방침", request: plain("/privacy"), expect: all(200) }],
+  // 처리방침 이전 판(이슈 #338): 시행일 주소. 모르는 판은 HTML 404
+  "GET /privacy/:version": [
+    { name: "이전 판", request: plain("/privacy/2026-12-17"), expect: all(200) },
+    { name: "모르는 판", request: plain("/privacy/2026-12-18"), expect: all(404) },
+  ],
   "GET /licenses": [{ name: "라이선스", request: plain("/licenses"), expect: all(200) }],
   "GET /terms": [{ name: "이용약관", request: plain("/terms"), expect: all(200) }],
   "GET /docs": [{ name: "문서 첫 화면", request: plain("/docs"), expect: all(200) }],
@@ -287,7 +292,7 @@ describe("실행", () => {
             expect([key, c.name, cred, /<script|<style|\sstyle=/i.test(text)]).toEqual([key, c.name, cred, false]);
           }
           // 공개 페이지는 쿠키를 읽지 않는다(ADR-0041): 자격과 무관하게 같은 본문이고 폼 토큰이 없다
-          if (["GET /", "GET /download", "GET /docs", "GET /docs/:slug", "GET /help", "GET /privacy", "GET /terms", "GET /licenses"].includes(key)) {
+          if (["GET /", "GET /download", "GET /docs", "GET /docs/:slug", "GET /help", "GET /privacy", "GET /privacy/:version", "GET /terms", "GET /licenses"].includes(key)) {
             expect([key, cred, text.includes('name="csrf"'), text.includes("site-user")]).toEqual([key, cred, false, false]);
           }
           // 내 기기는 쿠키만 본다(구현 중 변경 38 (다)): 웹 세션이면 회원 화면(폼 토큰), 그 밖의 자격(앱 access·CI·쓰레기 Bearer)은 비로그인 화면

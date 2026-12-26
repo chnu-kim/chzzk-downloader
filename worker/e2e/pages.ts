@@ -14,7 +14,7 @@ import { COPY } from "../src/http/copy";
 import type { Downloads, Release } from "../src/http/landing";
 import { renderDoc, renderDocsHome, renderLegal, renderNotFound } from "../src/http/docs-view";
 import { DOCS } from "../src/http/docs.generated";
-import { LEGAL } from "../src/http/legal.generated";
+import { LEGAL, LEGAL_PRIOR } from "../src/http/legal.generated";
 import { renderDownload, renderLanding } from "../src/http/landing-view";
 import { type MemberModel, renderEraseConfirm, renderMe } from "../src/http/me-view";
 import { donePage, linkGonePage, loginConfirmPage, outdatedPage, rateLimitedPage, serverErrorPage, termsGonePage, termsPage } from "../src/http/pages";
@@ -183,6 +183,8 @@ export const PAGES: readonly PageDef[] = [
   { name: "doc", build: () => renderDoc(config, pick(DOCS, (d) => d.slug === "install", "docs/install")) },
   { name: "help", build: () => renderHelp(config) },
   { name: "privacy", build: () => renderLegal(config, pick(LEGAL, (l) => l.slug === "privacy", "legal/privacy"), FIXED_NOW) },
+  // 처리방침 이전 판(/privacy/<시행일>, 이슈 #338): 위치 줄 끝 두 칸(지금 판 링크 › 시행일)·예정 변경 안내 없음
+  { name: "privacy-prior", build: () => renderLegal(config, pick(LEGAL_PRIOR, (l) => l.slug === "privacy" && l.effective === "2026-12-17", "legal/prior/privacy-2026-12-17"), FIXED_NOW, true) },
   { name: "terms", build: () => renderLegal(config, pick(LEGAL, (l) => l.slug === "terms", "legal/terms")) },
   { name: "licenses", build: () => renderLicenses(config) },
 ];

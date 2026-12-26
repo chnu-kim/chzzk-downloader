@@ -307,7 +307,9 @@ use std::time::Instant;
 /// 업스트림(wiremock) 앞에 서서 연결을 끊었다 이었다 하는 TCP 프록시.
 ///
 /// - `down_for(d)`: 지금부터 `d` 동안 새 연결을 받자마자 끊는다(클라이언트에는 연결 계열 `Network` 오류).
-///   이미 열린 연결은 건드리지 않는다. 단절 직전의 응답은 `Connection: close`로 보내면 연결이 재사용되지 않는다.
+///   이미 열린 연결은 건드리지 않는다.
+/// - `refuse_next(k)`: 다음 새 연결 `k`개를 받자마자 끊는다. 시간 창이 아니라 횟수라서 클라이언트가 늦게
+///   닿아도(부하) 단절을 반드시 겪는다. 단절 직전의 응답은 `Connection: close`로 보내면 연결이 재사용되지 않는다.
 /// - `cut_after`: 연결마다 업스트림 → 클라이언트로 이만큼의 바이트(헤더 포함)만 흘리고 끊는다.
 ///   끊은 뒤 `cut_gap` 동안 단절한다(받다가 끊기는 회선을 흉내 낸다).
 pub struct GateProxy {
@@ -322,6 +324,8 @@ struct GateState {
     cut_gap: Duration,
     /// 단절 중 끊어 낸 연결 수
     refused: std::sync::atomic::AtomicUsize,
+    /// 앞으로 끊어 낼 새 연결 수(`refuse_next`)
+    refuse_left: Mutex<usize>,
 }
 
 impl GateState {
@@ -330,6 +334,13 @@ impl GateState {
     }
     fn down_for(&self, d: Duration) {
         *self.down_until.lock().unwrap() = Instant::now() + d;
+    }
+    /// `refuse_next`로 남은 몫이 있으면 하나 쓰고 참이다.
+    fn take_refusal(&self) -> bool {
+        let mut left = self.refuse_left.lock().unwrap();
+        let had = *left > 0;
+        *left = left.saturating_sub(1);
+        had
     }
 }
 
@@ -357,6 +368,7 @@ impl GateProxy {
             cut_after,
             cut_gap,
             refused: Default::default(),
+            refuse_left: Default::default(),
         });
         let stop = Arc::new(AtomicBool::new(false));
         let (st, sp) = (state.clone(), stop.clone());
@@ -365,7 +377,7 @@ impl GateProxy {
                 match listener.accept() {
                     Ok((client, _)) => {
                         client.set_nonblocking(false).unwrap();
-                        if st.is_down() {
+                        if st.is_down() || st.take_refusal() {
                             st.refused.fetch_add(1, Ordering::Relaxed);
                             drop(client);
                             continue;
@@ -390,6 +402,11 @@ impl GateProxy {
 
     pub fn down_for(&self, d: Duration) {
         self.state.down_for(d);
+    }
+
+    /// 다음 새 연결 `k`개를 받자마자 끊는다(횟수 단절).
+    pub fn refuse_next(&self, k: usize) {
+        *self.state.refuse_left.lock().unwrap() = k;
     }
 
     /// 단절 중 끊어 낸 연결 수

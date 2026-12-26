@@ -340,6 +340,18 @@ mod tests {
         assert!((secs(w) - 0.05).abs() < 1e-9, "{w:?}");
     }
 
+    /// 속도를 낮추면 가득 찬 burst도 새 capacity로 줄어든다(옛 burst를 새 속도에 공짜로 넘기지 않는다).
+    #[test]
+    fn lowering_rate_shrinks_full_burst_to_new_capacity() {
+        let c = Clock::new();
+        let mut b = Bucket::new(c.at(0));
+        // 1MB/s로 켜면 burst 250,000이 가득 찬다(아무것도 쓰지 않음).
+        assert_eq!(b.take(nz(MB), 0, c.at(0)), Duration::ZERO);
+        // 100KB/s로 낮추면 capacity 25,000 → 100,000바이트는 75,000 빚 = 0.75초
+        let w = b.take(nz(100_000), 100_000, c.at(0));
+        assert!((secs(w) - 0.75).abs() < 1e-9, "{w:?}");
+    }
+
     #[test]
     fn turning_off_clears_debt() {
         let c = Clock::new();
@@ -625,6 +637,30 @@ mod tests {
         assert_eq!(format!("{t:?}"), "Throttle(Some(1000000))");
         let th = Throttles::default();
         assert_eq!(format!("{th:?}"), "Throttles { job: None, shared: None }");
+        assert_eq!(
+            format!("{:?}", RateKnob::new(nz(MB))),
+            "RateKnob(Some(1000000))"
+        );
+        assert_eq!(format!("{:?}", RateKnob::default()), "RateKnob(None)");
+    }
+
+    #[test]
+    fn rate_follows_knob() {
+        let knob = RateKnob::new(nz(3 * MB));
+        let t = Throttle::new(knob.clone());
+        assert_eq!(t.rate(), nz(3 * MB));
+        knob.set(None);
+        assert_eq!(t.rate(), None);
+    }
+
+    #[test]
+    fn unlimited_only_when_both_absent() {
+        let some = || Some(throttle(MB));
+        let th = |job, shared| Throttles { job, shared };
+        assert!(th(None, None).is_unlimited());
+        assert!(!th(some(), None).is_unlimited());
+        assert!(!th(None, some()).is_unlimited());
+        assert!(!th(some(), some()).is_unlimited());
     }
 
     #[test]

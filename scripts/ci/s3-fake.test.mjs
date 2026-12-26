@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { request } from 'node:http';
 import { test } from 'node:test';
 
+import { listenLoopback } from './loopback-port.mjs';
 import { createFakeS3, expectedSignature, listObjects, listXml, parseAuth } from './s3-fake.mjs';
 
 const sha = (b) => createHash('sha256').update(b).digest('hex');
@@ -50,8 +51,7 @@ function call(port, method, key, body = '', extra = {}, secret = 's', query = ''
 
 test('조건부 쓰기·서명 거부', async () => {
   const { server } = createFakeS3({ bucket: 'b', access: 'a', secret: 's' });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const port = server.address().port;
+  const port = await listenLoopback(server);
   try {
     assert.equal((await call(port, 'GET', 'k')).status, 404);
     const first = await call(port, 'PUT', 'k', 'v1', { 'if-none-match': '*' });
@@ -74,8 +74,7 @@ test('조건부 쓰기·서명 거부', async () => {
 
 test('장애 주입: before는 적용하지 않고, after는 적용한 뒤 응답만 바꾸며, times번 뒤 사라진다', async () => {
   const { server, store } = createFakeS3({ bucket: 'b', access: 'a', secret: 's' });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const port = server.address().port;
+  const port = await listenLoopback(server);
   const fault = (f) =>
     new Promise((res, rej) => {
       const r = request({ host: '127.0.0.1', port, method: 'POST', path: '/__fault' }, (resp) => {
@@ -125,8 +124,7 @@ test('listObjects·listXml: prefix로 거르고 사전순, maxKeys에서 잘리�
 
 test('ListObjectsV2: 서명한 목록 요청 → 200 XML, 다른 버킷·틀린 서명·장애 주입', async () => {
   const { server, store } = createFakeS3({ bucket: 'b', access: 'a', secret: 's' });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const port = server.address().port;
+  const port = await listenLoopback(server);
   const fault = (f) =>
     new Promise((res, rej) => {
       const r = request({ host: '127.0.0.1', port, method: 'POST', path: '/__fault' }, (resp) => {

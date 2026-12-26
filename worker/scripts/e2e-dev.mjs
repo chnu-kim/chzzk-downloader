@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { finished } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
+import { listenLoopback } from "../../scripts/ci/loopback-port.mjs";
 import { parseJsonc } from "../../scripts/ci/worker-config.mjs";
 import { FAKE_ACCOUNTS } from "../test/fake-chzzk.mjs";
 import {
@@ -232,11 +233,8 @@ async function startReceiver() {
     rs.writeHead(200, { "Content-Type": "text/plain" });
     rs.end("ok");
   });
-  await new Promise((res, rej) => {
-    server.once("error", rej);
-    server.listen(0, "127.0.0.1", res);
-  });
-  const port = server.address().port;
+  // Worker /auth/start가 fetch bad port를 거부하고 이 스크립트도 fetch로 붙으므로, 막힌 포트는 피해서 받는다
+  const port = await listenLoopback(server);
   let closed = false;
   const close = () =>
     closed

@@ -341,6 +341,39 @@ test('정책: 두 파일이 다 있어야 하고 시행: 줄이 필요하며 관
   assert.equal(cli(bad, '--write', 'docs').status, 1);
 });
 
+test('정책 이전 판(이슈 #338): site/legal/prior/<slug>-<시행일>.md → LEGAL_PRIOR, 주소 /<slug>/<시행일>로 링크할 수 있다', () => {
+  const old = (date, extra = '') => `# 처리방침\n시행: ${date}\n${extra}\n## 보관 {#keep}\n\n웹 로그인은 12시간 유지됩니다.\n`;
+  const d = mk(
+    {
+      'site/legal/prior/privacy-2029-01-01.md': old('2029-01-01'),
+      'site/legal/prior/privacy-2029-06-01.md': old('2029-06-01'),
+      'site/legal/privacy.md': `${PRIVACY}\n[지난 판](/privacy/2029-06-01#keep)\n`,
+    },
+    { gen: false },
+  );
+  const r = cli(d, '--write', 'legal');
+  assert.equal(r.status, 0, r.stderr);
+  const legal = readFileSync(join(d, PATHS.out.legal), 'utf8');
+  const prior = legal.slice(legal.indexOf('export const LEGAL_PRIOR'));
+  // 새 판부터, slug는 그 정책의 slug이고 판은 시행일로 가른다
+  assert.deepEqual([...prior.matchAll(/^ {2}\{"slug":"privacy",[^\n]*"effective":"([^"]+)"/gm)].map((m) => m[1]), ['2029-06-01', '2029-01-01']);
+  assert.equal(cli(d, '--check', 'legal').status, 0);
+  // 폴더가 없으면 빈 배열
+  assert.match(readFileSync(join(mk(), PATHS.out.legal), 'utf8'), /export const LEGAL_PRIOR: readonly MdPage\[\] = \[\n\];\n$/);
+  const fails = {
+    '이름 규칙': { 'site/legal/prior/privacy-2029-1-1.md': old('2029-1-1') },
+    '모르는 정책': { 'site/legal/prior/cookie-2029-01-01.md': old('2029-01-01') },
+    '없는 날짜': { 'site/legal/prior/privacy-2029-02-30.md': old('2029-02-30') },
+    '시행일이 이름과 다르다': { 'site/legal/prior/privacy-2029-01-01.md': old('2029-01-02') },
+    '지금 판보다 늦다': { 'site/legal/prior/privacy-2030-01-01.md': old('2030-01-01') },
+    '상수를 굳히지 않았다': { 'site/legal/prior/privacy-2029-01-01.md': old('2029-01-01').replace('12시간', '{{WEB_SESSION_HOURS}}시간') },
+    '동의 줄': { 'site/legal/prior/privacy-2029-01-01.md': old('2029-01-01', '이전 시행: 2028-01-01\n동의: 2029-01-01\n바뀐 요지: 요지.\n') },
+    '없는 앵커': { 'site/legal/prior/privacy-2029-01-01.md': `${old('2029-01-01')}\n[가](#nope)\n` },
+    '없는 판으로 링크': { 'site/legal/privacy.md': `${PRIVACY}\n[지난 판](/privacy/2029-06-01)\n` },
+  };
+  for (const [why, files] of Object.entries(fails)) assert.equal(cli(mk(files, { gen: false }), '--write', 'legal').status, 1, why);
+});
+
 // ── 에셋 헤더 ──
 test('에셋 크기: og 1200×630, apple-touch 180×180, ico는 16·32 층', () => {
   assert.deepEqual(pngSize(png(3, 4)), { width: 3, height: 4 });

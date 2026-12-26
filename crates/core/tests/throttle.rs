@@ -140,6 +140,13 @@ async fn two_downloads_share_one_total_limit() {
     }
 }
 
+/// 속도 제한 대기 중의 취소는 그 대기를 기다리지 않는다.
+///
+/// 벽시계로 "500ms 안"을 재면 부하에서 흔들린다(cicd.md 구현 중 변경 135). 그래서 (1) 취소 시점은 sleep이 아니라
+/// 첫 바이트의 진행 보고로 잡고 — 보고 직후 엔진은 다른 await 없이 제한 대기에 들어간다 — (2) 그 대기에 멈춰 있는
+/// 동안 tokio 시계를 멈춘다. 멈춘 시계는 할 일이 없을 때만 다음 타이머로 건너뛰므로, 취소가 대기를 끊으면 가상
+/// 시간이 0만큼 흐르고, 대기에 막히면 그 대기(최대 `THROTTLE_MAX_WAIT`)만큼 흐른다. 소켓은 쓰지 않는 구간이다
+/// (응답 본문을 다시 읽기 전에 돌아온다). wiremock 서버는 자기 스레드의 런타임에서 돈다.
 #[tokio::test]
 async fn cancel_while_throttled_is_prompt_and_resumes() {
     let server = MockServer::start().await;
@@ -147,28 +154,35 @@ async fn cancel_while_throttled_is_prompt_and_resumes() {
     pd_setup(&server, body.clone()).await;
     let dir = tempfile::tempdir().unwrap();
     let out = out_in(&dir, "a.mp4");
-    // 아주 낮은 상한(40KB/s): 끝까지 받으려면 6초 넘게 걸린다.
+    // 1B/s: 첫 조각 뒤 대기가 곧 상한(`THROTTLE_MAX_WAIT`)이다.
     let th = Throttles {
-        job: Some(throttle(40 * KB)),
+        job: Some(throttle(1)),
         shared: None,
     };
     let cancel = CancellationToken::new();
     let chzzk = Chzzk::new(config(&server)).unwrap();
-    let c2 = cancel.clone();
-    let canceller = tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        let at = Instant::now();
-        c2.cancel();
-        at
-    });
-    let r = chzzk.download(pd_request(&out, th), cancel, &|_| {}).await;
-    let cancelled_at = canceller.await.unwrap();
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let e2 = entered.clone();
+    let on_progress = move |p: chzzk_core::Progress| {
+        if p.bytes > 0 {
+            e2.notify_one();
+        }
+    };
+    let dl = chzzk.download(pd_request(&out, th), cancel.clone(), &on_progress);
+    tokio::pin!(dl);
+    tokio::select! {
+        biased;
+        r = &mut dl => panic!("제한 대기에 들어가기 전에 끝났다: {r:?}"),
+        () = entered.notified() => {}
+    }
+    tokio::time::pause();
+    let at = tokio::time::Instant::now();
+    cancel.cancel();
+    let r = dl.await;
+    let waited = at.elapsed();
+    tokio::time::resume();
     assert!(matches!(r, Err(Error::Cancelled)), "{r:?}");
-    assert!(
-        cancelled_at.elapsed() < Duration::from_millis(500),
-        "취소가 대기에 막혔다: {:?}",
-        cancelled_at.elapsed()
-    );
+    assert_eq!(waited, Duration::ZERO, "취소가 대기에 막혔다");
     let (part, _) = part_files(&out);
     assert!(part.exists(), ".part가 남아야 한다");
     assert!(!out.exists());

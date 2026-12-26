@@ -49,9 +49,15 @@ export function oldestCrashDay(db: Db): number | null {
 
 type StoredRow = { day: number; format: number; app_version: string; os: CrashReport["os"]; os_version: string; arch: string; kind: CrashReport["kind"]; location: string | null };
 
-/** 관리자 조회: 최근 받은 순 전체(상한 CRASH_ROW_CAP행) */
-export function crashRows(db: Db): CrashRow[] {
+/**
+ * 관리자 조회: 보유 기간 안의 행만 최근 받은 순(상한 CRASH_ROW_CAP행). 청소 알람이 늦어도 지난 행을 보이지 않는다(#338).
+ * 경계는 expireCrash·crashExpiresAt와 같다: 받은 날 day인 행은 now < crashExpiresAt(day), 곧 day > 오늘 - 보유 일수일 때만 보인다
+ */
+export function crashRows(db: Db, now: number): CrashRow[] {
   return db
-    .all<StoredRow>(`SELECT day, format, app_version, os, os_version, arch, kind, location FROM crash_report ORDER BY id DESC LIMIT ${CRASH_ROW_CAP}`)
+    .all<StoredRow>(
+      `SELECT day, format, app_version, os, os_version, arch, kind, location FROM crash_report WHERE day > ? ORDER BY id DESC LIMIT ${CRASH_ROW_CAP}`,
+      utcDay(now) - CRASH_KEEP_DAYS,
+    )
     .map((r) => ({ day: dayString(r.day), format: r.format, appVersion: r.app_version, os: r.os, osVersion: r.os_version, arch: r.arch, kind: r.kind, location: r.location }));
 }

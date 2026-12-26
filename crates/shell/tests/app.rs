@@ -527,6 +527,7 @@ fn open_with_completed(root: &Path, server: &MockServer, output: &Path) -> App {
     use chzzk_shell::jobs::{JOBS_FILE, JOBS_VERSION, JobRecord, JobStore, JobsFile};
     let rec = JobRecord {
         facts: Default::default(),
+        recording_started_at: None,
         scheduled_at: None,
         embed_metadata: true,
         id: JobId(1),
@@ -567,6 +568,28 @@ fn open_with_completed(root: &Path, server: &MockServer, output: &Path) -> App {
     };
     std::fs::write(data.join(JOBS_FILE), JobStore::encode(&file).unwrap()).unwrap();
     open(root, server)
+}
+
+/// 지운 기록은 다시 켜도 되살아나지 않는다: 그 파일을 만든 완료 작업도 목록에서 빠진다. 파일은 그대로다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn removed_library_record_does_not_come_back() {
+    let t = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    let file = t.path().join("완료.mp4");
+    std::fs::write(&file, b"x").unwrap();
+    let app = open_with_completed(t.path(), &server, &file);
+    let records = |a: &App| a.manager.library().unwrap().records();
+    let id = records(&app)[0].id;
+    app.remove_library_record(id + 1).await.unwrap();
+    assert_eq!(records(&app).len(), 1, "없는 번호는 무시한다");
+    app.remove_library_record(id).await.unwrap();
+    assert!(records(&app).is_empty());
+    assert!(app.manager.list().is_empty());
+    app.manager.flush();
+    drop(app);
+    let app = open(t.path(), &server);
+    assert!(records(&app).is_empty());
+    assert!(file.is_file());
 }
 
 /// UI 개편 DC-55 (4) · T55.3: [열기]가 파일 없음이면 그 행을 곧바로 "완료 · 파일 없음"(missing true + 작업 이벤트 1회),

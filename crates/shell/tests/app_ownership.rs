@@ -282,6 +282,7 @@ fn request(folder: &Path, name: &str, channel_id: Option<&str>) -> EnqueueReques
 fn record(id: u64, channel: Option<&str>, out: &Path) -> JobRecord {
     JobRecord {
         facts: Default::default(),
+        recording_started_at: None,
         scheduled_at: None,
         embed_metadata: true,
         id: JobId(id),
@@ -437,6 +438,7 @@ async fn enqueue_signed_out_is_not_logged_in_without_network() {
 fn vod_record(id: u64, channel: Option<&str>, out: &Path) -> JobRecord {
     JobRecord {
         facts: Default::default(),
+        recording_started_at: None,
         embed_metadata: true,
         url: url(),
         content: ContentRef::Video { video_no: VOD_NO },
@@ -1948,6 +1950,7 @@ async fn admin_resume_job_finishes_live_after_end() {
 fn scheduled_record(rec: JobRecord, name: &str, at: u64, out: &Path) -> JobRecord {
     JobRecord {
         facts: Default::default(),
+        recording_started_at: None,
         status: JobStatus::Queued,
         scheduled_at: Some(at),
         output: out.join(format!("{name}.mp4")),

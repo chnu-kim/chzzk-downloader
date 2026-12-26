@@ -259,6 +259,7 @@ async fn cookies_never_leak() {
     let mgr = DownloadManager::open(ManagerConfig {
         client: svc.client_fn(),
         store: JobStore::new(&paths.data),
+        library: Some(chzzk_shell::library::Library::open(&paths.data)),
         runtime: tokio::runtime::Handle::current(),
         max_parallel: 2,
         auto_resume: false,
@@ -315,6 +316,12 @@ async fn cookies_never_leak() {
         "jobs.json",
         &std::fs::read_to_string(paths.data.join("jobs.json")).unwrap(),
     );
+    let library = std::fs::read_to_string(paths.data.join("library.json")).unwrap();
+    assert!(
+        library.contains("ok.mp4"),
+        "완료 기록이 있어야 검사에 뜻이 있다"
+    );
+    assert_clean("library.json", &library);
     assert_clean(
         "settings.json",
         &std::fs::read_to_string(paths.config.join("settings.json")).unwrap(),

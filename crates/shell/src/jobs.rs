@@ -39,6 +39,14 @@ pub struct ContentFacts {
     /// 생방송만: 카드에 보인 방송의 번호. 줄에서 기다린 녹화가 다른 방송을 녹화하지 않게 한다(app.md 구현 중 변경 973)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub live_id: Option<u64>,
+    /// 방송 시작 시각(받은 문자열 그대로)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub live_open_date: Option<String>,
+    /// 영상이 올라온 시각(받은 문자열 그대로)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub publish_date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration_secs: Option<f64>,
 }
 
 impl ContentFacts {
@@ -54,6 +62,9 @@ impl From<&Resolved> for ContentFacts {
                 Source::Live { live_id, .. } => Some(live_id),
                 Source::Progressive { .. } | Source::LiveRewindHls { .. } => None,
             },
+            live_open_date: r.meta.live_open_date.clone(),
+            publish_date: r.meta.publish_date.clone(),
+            duration_secs: r.meta.duration_secs,
         }
     }
 }
@@ -85,6 +96,9 @@ pub struct JobRecord {
     /// 추가할 때 이미 알던 컨텐츠 정보(카드를 띄운 조회 결과). 옛 레코드에는 없다(모두 `None`)
     #[serde(default, skip_serializing_if = "ContentFacts::is_empty")]
     pub facts: ContentFacts,
+    /// 생방송 녹화만: 첫 영상 조각을 받은 시각(unix 초). 받은 기록에 옮긴다. 끊긴 녹화를 다음 실행이 마무리해도 그대로다
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recording_started_at: Option<u64>,
     /// 최종 경로. 추가할 때 계산해 둔다(설정 폴더가 바뀌어도 같은 `.part`를 찾게)
     pub output: PathBuf,
     pub on_existing: OnExisting,
@@ -154,7 +168,7 @@ fn default_true() -> bool {
 }
 
 /// `liveEnd`를 읽되 모르는 모양이면 `None`으로 둔다(앱을 옛 버전으로 되돌렸을 때 jobs.json을 지키려고).
-fn lenient_live_end<'de, D: serde::Deserializer<'de>>(
+pub(crate) fn lenient_live_end<'de, D: serde::Deserializer<'de>>(
     d: D,
 ) -> Result<Option<LiveEndDto>, D::Error> {
     let v = Option::<serde_json::Value>::deserialize(d)?;
@@ -625,7 +639,7 @@ pub fn now_secs() -> u64 {
 }
 
 /// `{path}{sep}{ts}`, 이미 있으면 `-1`, `-2` …
-fn unique_sibling(path: &Path, sep: &str) -> PathBuf {
+pub(crate) fn unique_sibling(path: &Path, sep: &str) -> PathBuf {
     let ts = now_secs();
     let mut p = with_suffix(path, &format!("{sep}{ts}"));
     let mut n = 1;

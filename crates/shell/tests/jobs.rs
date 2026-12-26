@@ -10,6 +10,7 @@ use chzzk_shell::{AppError, JobId};
 fn record(id: u64, status: JobStatus) -> JobRecord {
     JobRecord {
         facts: Default::default(),
+        recording_started_at: None,
         scheduled_at: None,
         embed_metadata: true,
         id: JobId(id),

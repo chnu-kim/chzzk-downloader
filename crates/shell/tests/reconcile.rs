@@ -12,6 +12,7 @@ use chzzk_shell::jobs::{JobRecord, JobsFile, partial_bytes, reconcile};
 fn record(id: u64, status: JobStatus, output: PathBuf) -> JobRecord {
     JobRecord {
         facts: Default::default(),
+        recording_started_at: None,
         scheduled_at: None,
         embed_metadata: true,
         id: JobId(id),

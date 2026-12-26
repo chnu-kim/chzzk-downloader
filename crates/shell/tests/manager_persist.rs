@@ -87,6 +87,7 @@ async fn blocked_jobs_json_write_does_not_hold_state_lock() {
             let mgr = DownloadManager::open(ManagerConfig {
                 client,
                 store,
+                library: None,
                 runtime: rt,
                 max_parallel: 1,
                 auto_resume: false,
@@ -201,6 +202,7 @@ fn v070_live_record(out: &std::path::Path, status: JobStatus) -> chzzk_shell::jo
     use chzzk_shell::dto::{ContentKindDto, OnExisting};
     chzzk_shell::jobs::JobRecord {
         facts: Default::default(),
+        recording_started_at: None,
         scheduled_at: None,
         embed_metadata: true,
         id: chzzk_shell::JobId(1),

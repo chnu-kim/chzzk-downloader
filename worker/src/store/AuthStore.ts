@@ -489,9 +489,9 @@ export class AuthStore extends DurableObject<Env> {
     return r.ok ? { ok: true } : { ok: false, code: "rate_limited", reason: "daily_limit" };
   }
 
-  /** GET /admin/crash: 저장된 보고 전체(최근 순, 쓰기 0) */
-  async crashView(): Promise<CrashRow[]> {
-    return this.ctx.storage.transactionSync(() => crashRows(this.db));
+  /** GET /admin/crash: 보유 기간 안의 저장된 보고(최근 순, 쓰기 0) */
+  async crashView(now: number): Promise<CrashRow[]> {
+    return this.ctx.storage.transactionSync(() => crashRows(this.db, now));
   }
 
   // ---- 편집자 위임(구현 중 변경 105) ----

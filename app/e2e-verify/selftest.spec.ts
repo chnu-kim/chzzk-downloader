@@ -1313,6 +1313,29 @@ test('메뉴 가림: 토스트가 열린 메뉴 아래 항목을 덮으면 잡�
   expect(good.findings.filter((f) => f.check === 'overlap' && /under-menu/.test(f.selector))).toEqual([]);
 });
 
+// ───────── #347: 대화상자 뒤에 가려진 토스트 ─────────
+const modalToastPage = (o: { modal: boolean; toastZ: number }) => `
+  <button class="behind">뒤 단추</button>
+  ${o.modal ? `<div class="scrim" style="position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.4);display:grid;place-items:center">
+    <div role="alertdialog" aria-modal="true" aria-label="동의" class="dlg" style="background:#fff;width:300px;height:220px;padding:8px">
+      <a href="#" class="privacy">개인정보 처리방침</a>
+      <div class="notice notice-inline" role="alert">브라우저를 열지 못했어요</div></div></div>` : ''}
+  <div class="toaster" style="position:fixed;left:0;right:0;bottom:8px;z-index:${o.toastZ};pointer-events:none">
+    <div class="notice notice-toast" style="pointer-events:auto;height:40px;margin:0 16px;background:#333;color:#fff">브라우저를 열지 못했어요</div></div>`;
+
+test('대화상자 뒤 토스트: 대화상자가 열린 동안 scrim 뒤 층의 토스트를 잡고, 대화상자가 없거나 토스트가 위 층인 쌍둥이·대화상자 안 인라인 알림은 잡지 않는다(#347)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 231 });
+  const bad = await run2(page, modalToastPage({ modal: true, toastZ: 40 }));
+  expect(hit(bad, 'toast', 'behind-modal', /notice-toast/)).toBe(true);
+  expect(bad.examined['toast-behind-modal']).toBe(1);
+  expect(hit(bad, 'toast', 'behind-modal', /notice-inline/)).toBe(false);
+  const noModal = await run2(page, modalToastPage({ modal: false, toastZ: 40 }));
+  expect(noModal.findings.filter((f) => f.check === 'toast' && f.kind === 'behind-modal')).toEqual([]);
+  const above = await run2(page, modalToastPage({ modal: true, toastZ: 60 }));
+  expect(above.findings.filter((f) => f.check === 'toast' && f.kind === 'behind-modal')).toEqual([]);
+  expect(above.examined['toast-behind-modal']).toBe(1);
+});
+
 // ───────── UI 개편 M14: 배너 ↔ 첫 절 간격(T64.11)·같은 문구 두 번(T04.9) ─────────
 const gapPage = (margin: number) => `
   <div class="col">

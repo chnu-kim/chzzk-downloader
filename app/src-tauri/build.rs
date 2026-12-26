@@ -5,6 +5,8 @@ include!("build_rules.rs");
 fn main() {
     println!("cargo:rerun-if-changed=src/command_names.rs");
     println!("cargo:rerun-if-changed=build_rules.rs");
+    // 번들 아이콘(icon.ico·icns·png)이 바뀌면 다시 빌드한다. 없으면 증분 빌드가 옛 아이콘을 리소스에 남긴다(이슈 #323)
+    println!("cargo:rerun-if-changed=icons");
     println!("cargo:rerun-if-env-changed={WORKER_BASE_ENV}");
     worker_base();
     embed_manifest_for_tests();

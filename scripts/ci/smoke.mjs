@@ -16,7 +16,7 @@
 //   windows: NSIS(setup.exe /S → 설치 폴더의 exe → uninstall.exe /S → 폴더 사라짐), 그다음 MSI(msiexec /i → exe → /x)
 // 종료 코드: 모두 통과 0, 실패 1, 사용법·환경 오류 2.
 
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   cpSync,
@@ -27,7 +27,9 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
+  rmdirSync,
   statSync,
+  writeFileSync,
 } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { homedir, tmpdir } from 'node:os';
@@ -76,12 +78,14 @@ export function checkMarker(text, version, { auth } = {}) {
 export const APP_IDENTIFIER = 'io.github.chnu-kim.chzzk-downloader';
 export const CRASH_FILES = ['exit_marker.json', 'panic_note.json', 'crash_record.json'];
 
-// Tauri app_data_dir(= dirs::data_dir()/<identifier>). 알 수 없으면 null
-export function userDataDir(platform = process.platform, env = process.env, home = homedir()) {
-  if (platform === 'win32') return env.APPDATA ? join(env.APPDATA, APP_IDENTIFIER) : null;
-  if (platform === 'darwin') return join(home, 'Library', 'Application Support', APP_IDENTIFIER);
+// 앱의 사용자 데이터 폴더 후보. Windows는 새 배치(%APPDATA%\<설치 폴더 이름>)와 옛 배치(%APPDATA%\<identifier>) 둘 다다:
+// 이전에 실패하면 앱이 옛 폴더를 계속 쓴다. macOS·Linux는 Tauri app_data_dir(= dirs::data_dir()/<identifier>) 하나.
+// 알 수 없으면 빈 배열
+export function userDataDirs(platform = process.platform, env = process.env, home = homedir()) {
+  if (platform === 'win32') return env.APPDATA ? [join(env.APPDATA, installDirName()), join(env.APPDATA, APP_IDENTIFIER)] : [];
+  if (platform === 'darwin') return [join(home, 'Library', 'Application Support', APP_IDENTIFIER)];
   const xdg = env.XDG_DATA_HOME && isAbsolute(env.XDG_DATA_HOME) ? env.XDG_DATA_HOME : join(home, '.local', 'share');
-  return join(xdg, APP_IDENTIFIER);
+  return [join(xdg, APP_IDENTIFIER)];
 }
 
 // 세 파일의 { 이름: sha256 | null }(내용은 읽어 해시만 남긴다)
@@ -100,6 +104,15 @@ export function checkCrashFiles(before, after, { ci = false } = {}) {
   if (changed.length) return { ok: false, why: `스모크가 사용자 데이터 폴더의 비정상 종료 감지 파일을 바꿨다: ${changed.join(', ')}` };
   const present = CRASH_FILES.filter((n) => after[n] !== null);
   if (ci && present.length) return { ok: false, why: `CI 사용자 데이터 폴더에 비정상 종료 감지 파일이 있다: ${present.join(', ')}` };
+  return { ok: true, why: null };
+}
+
+// 폴더마다 앞뒤 스냅숏을 따로 본다(한쪽 폴더의 파일이 다른 쪽을 가리지 않게). 첫 실패를 폴더와 함께 돌려준다
+export function checkCrashDirs(dirs, before, { ci = false } = {}) {
+  for (const [i, dir] of dirs.entries()) {
+    const r = checkCrashFiles(before[i], crashFilesSnapshot(dir), { ci });
+    if (!r.ok) return { ok: false, why: `${r.why} (${dir})` };
+  }
   return { ok: true, why: null };
 }
 
@@ -278,6 +291,16 @@ export function retryOnce(run, repair) {
   return second.ok ? { ...second, firstWhy: first.why, attempts: 2 } : { ok: false, why: `두 번 실패: ${first.why} / ${second.why}`, attempts: 2 };
 }
 
+// 임시 폴더를 지운다. WebView 데이터도 이 안에 있어 앱이 끝난 직후 WebView2 자식 프로세스가 파일을 잠깐 쥘 수 있다: 다시 해 보고,
+// 그래도 남으면 경고만 한다(정리 실패가 스모크 판정을 덮지 않는다).
+export function removeWork(dir, rm = rmSync) {
+  try {
+    rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch (e) {
+    console.error(`smoke: 경고: 임시 폴더를 지우지 못했다(${e.code ?? e.message}): ${dir}`);
+  }
+}
+
 // 실행 파일 하나를 --smoke로 돌린다. 반환: { ok, why }
 export function runSmoke(exe, { env = {}, label = basename(exe), auth } = {}) {
   const work = mkdtempSync(join(tmpdir(), 'chzzk-smoke-'));
@@ -319,7 +342,7 @@ export function runSmoke(exe, { env = {}, label = basename(exe), auth } = {}) {
     log(`${label}: 통과(${secs}초)`);
     return { ok: true, why: null };
   } finally {
-    rmSync(work, { recursive: true, force: true });
+    removeWork(work);
   }
 }
 
@@ -578,11 +601,120 @@ function smokeNsis(setup) {
   const uninstall = join(dir, 'uninstall.exe');
   if (!existsSync(uninstall)) throw new Error(`${uninstall}가 없다`);
   sh(uninstall, ['/S']);
-  // NSIS 제거기는 자신을 임시 폴더로 복사해 다시 띄우고 곧바로 끝난다. 폴더가 사라질 때까지 기다린다
+  // NSIS 제거기는 자신을 임시 폴더로 복사해 다시 띄우고 곧바로 끝난다. 폴더가 사라질 때까지 기다린다.
+  // 기본 설치 폴더는 앱이 User Data·logs·cache를 두는 %LOCALAPPDATA% 폴더이기도 하고, 조용한 제거는 앱 데이터를 남긴다.
+  // 그래서 이 검사는 스모크 실행이 그 안에 아무것도 쓰지 않았다(WebView까지 임시 폴더를 썼다)는 것도 함께 본다
   if (!waitGone(dir, WAIT_GONE_MS)) throw new Error(`제거 뒤 ${WAIT_GONE_MS / 1000}초가 지나도 ${dir}가 남아 있다: ${readdirSync(dir).join(', ')}`);
   if (!r.ok) throw new Error(r.why);
   if (!con.ok) throw new Error(con.why);
   log('NSIS: 설치·실행·제거 통과');
+  if (migrationSmokeAllowed()) smokeNsisMigration(setup);
+}
+
+// ---- 옛 데이터 폴더 이전과 앱 데이터 지우기(app.md 구현 중 변경 973) ----
+// 설치본을 격리 없이 한 번 띄워 실제 %APPDATA%에서 옮기고 지운다. 그래서 쓰고 버리는 GitHub 실행기에서만 돈다
+export function migrationSmokeAllowed(env = process.env, platform = process.platform) {
+  return platform === 'win32' && env.CI === 'true' && env.GITHUB_ACTIONS === 'true' && env.RUNNER_ENVIRONMENT === 'github-hosted';
+}
+
+export const MIGRATION_SEED = {
+  'jobs.json': '{"v":1,"nextId":77,"jobs":[]}',
+  'session.json': '{"smoke":"session"}',
+  'memo.txt': 'user file',
+};
+
+// 완료 표식 원문과 옛 폴더에 남은 파일 이름 → { ok, why }
+export function checkMigrated(markerText, oldNames, seed = MIGRATION_SEED) {
+  if (markerText === null) return { ok: false, why: '완료 표식(data-dir.json)이 없다' };
+  let m;
+  try {
+    m = JSON.parse(markerText);
+  } catch {
+    return { ok: false, why: '완료 표식이 JSON이 아니다' };
+  }
+  if (m.state !== 'done') return { ok: false, why: `표식 상태가 ${JSON.stringify(m.state)}다` };
+  for (const [name, body] of Object.entries(seed)) {
+    const want = createHash('sha256').update(body).digest('hex');
+    if (!m.files?.some((f) => f.name === name && f.sha256 === want)) return { ok: false, why: `표식에 ${name}이 원래 내용으로 없다` };
+  }
+  if (oldNames.length) return { ok: false, why: `옛 폴더에 남았다: ${oldNames.join(', ')}` };
+  return { ok: true, why: null };
+}
+
+function waitFor(ms, f) {
+  const until = Date.now() + ms;
+  for (;;) {
+    const r = f();
+    if (r.ok || Date.now() > until) return r;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+  }
+}
+
+function smokeNsisMigration(setup) {
+  const [fresh, old] = userDataDirs();
+  const local = process.env.LOCALAPPDATA;
+  const dir = join(local, installDirName());
+  const oldLocal = join(local, APP_IDENTIFIER);
+  for (const d of [fresh, old, dir, oldLocal]) if (existsSync(d)) throw new Error(`이전 시험 전에 ${d}가 이미 있다`);
+  mkdirSync(join(oldLocal, 'EBWebView'), { recursive: true });
+  mkdirSync(join(oldLocal, 'logs'), { recursive: true });
+  writeFileSync(join(oldLocal, 'logs', 'smoke-old.log'), 'old log');
+  mkdirSync(old, { recursive: true });
+  for (const [n, body] of Object.entries(MIGRATION_SEED)) writeFileSync(join(old, n), body);
+
+  sh(resolve(setup), ['/S']);
+  const child = spawn(join(dir, exeIn(dir)), [], { stdio: 'ignore' });
+  // 앱·제거기가 방금 지운 폴더는 빈 목록이다(있는지 먼저 묻고 열면 그 사이에 사라진다)
+  const names = (d) => {
+    try {
+      return readdirSync(d);
+    } catch (e) {
+      if (e.code === 'ENOENT') return [];
+      throw e;
+    }
+  };
+  try {
+    const r = waitFor(60_000, () => {
+      const p = join(fresh, 'data-dir.json');
+      return checkMigrated(existsSync(p) ? readFileSync(p, 'utf8') : null, names(old));
+    });
+    if (!r.ok) throw new Error(`NSIS 이전: ${r.why}`);
+    // 앱이 새 폴더로 열렸는가: 새 자리에 WebView 데이터가 생기고, 새 로그에 창을 보였다는 줄이 남는다(show.rs)
+    const w = waitFor(60_000, () => {
+      if (!existsSync(join(dir, 'User Data', 'EBWebView'))) return { ok: false, why: '새 WebView 폴더가 생기지 않았다' };
+      const logs = names(join(dir, 'logs')).map((n) => readFileSync(join(dir, 'logs', n), 'utf8')).join('\n');
+      return { ok: logs.includes('main 창을 보임'), why: '새 로그에 창을 보였다는 줄이 없다' };
+    });
+    if (!w.ok) throw new Error(`NSIS 이전: ${w.why}`);
+  } finally {
+    spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+  }
+  const jobs = JSON.parse(readFileSync(join(fresh, 'jobs.json'), 'utf8'));
+  if (jobs.nextId !== 77) throw new Error(`NSIS 이전: 앱이 옮긴 작업 목록을 쓰지 않는다(nextId ${jobs.nextId})`);
+  if (readFileSync(join(fresh, 'memo.txt'), 'utf8') !== MIGRATION_SEED['memo.txt']) throw new Error('NSIS 이전: memo.txt 내용이 다르다');
+  if (!existsSync(join(dir, 'logs', 'smoke-old.log'))) throw new Error('NSIS 이전: 옛 로그가 옮겨지지 않았다');
+  if (existsSync(oldLocal)) throw new Error(`NSIS 이전: ${oldLocal}이 남았다`);
+
+  // 제거 + 앱 데이터 지우기: 두 폴더 모두 앱 것은 사라지고 사용자가 둔 파일만 남는다
+  mkdirSync(old, { recursive: true });
+  for (const [n, body] of Object.entries(MIGRATION_SEED)) writeFileSync(join(old, n), body);
+  writeFileSync(join(fresh, 'jobs.json.backup.zip'), 'user backup');
+  sh(join(dir, 'uninstall.exe'), ['/S', '/CUIDATA=1']);
+  const want = ['jobs.json.backup.zip', 'memo.txt'];
+  const u = waitFor(WAIT_GONE_MS, () => {
+    const left = names(fresh).sort();
+    const oldLeft = names(old);
+    return {
+      ok: !existsSync(dir) && left.join() === want.join() && oldLeft.join() === 'memo.txt',
+      why: `설치 폴더 [${names(dir).join(', ')}], 데이터 폴더 [${left.join(', ')}], 옛 폴더 [${oldLeft.join(', ')}]`,
+    };
+  });
+  if (!u.ok) throw new Error(`NSIS 데이터 지우기: ${u.why}`);
+  for (const n of want) rmSync(join(fresh, n));
+  rmdirSync(fresh);
+  rmSync(join(old, 'memo.txt'));
+  rmdirSync(old);
+  log('NSIS: 옛 데이터 이전과 앱 데이터 지우기 통과');
 }
 
 // msiexec /l*v 로그(UTF-16LE를 푼 글) → 마지막 `Property(S): INSTALLDIR = <경로>`(끝의 \ 제거). 없으면 null
@@ -658,14 +790,14 @@ function cmdBin(exe) {
     console.error(`smoke bin: ${path}가 없다(먼저 tauri-build gate의 debug 빌드)`);
     return 2;
   }
-  const dataDir = userDataDir();
-  const before = crashFilesSnapshot(dataDir);
+  const dataDirs = userDataDirs();
+  const before = dataDirs.map(crashFilesSnapshot);
   const r = runSmoke(path, { label: 'debug 빌드' });
   if (!r.ok) {
     console.error(`::error::smoke bin: ${r.why}`);
     return r.env ? 2 : 1;
   }
-  const crash = checkCrashFiles(before, crashFilesSnapshot(dataDir), { ci: process.env.CI === 'true' });
+  const crash = checkCrashDirs(dataDirs, before, { ci: process.env.CI === 'true' });
   if (!crash.ok) {
     console.error(`::error::smoke bin: ${crash.why}`);
     return 1;

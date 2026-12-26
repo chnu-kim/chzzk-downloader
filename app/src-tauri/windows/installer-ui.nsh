@@ -269,7 +269,7 @@ Var CUI_POkH
   LangString cuiNoticeDowngrade ${LANG_KOREAN} "설치된 버전보다 낮은 버전이에요."
   LangString cuiNoticePauseLine ${LANG_KOREAN} "앱을 닫으면 받는 중인 영상은 일시정지되고 녹화는 끊겨요."
   ; 제거 확인 + 앱 실행 중은 설치 쪽과 같은 두 줄 구조: cuiNoticeRunning + 둘째 줄(데이터 지우기 끔이면 cuiNoticePauseLine).
-  ; 데이터 지우기 켬: 다운로드 목록(jobs.json, APPDATA 아래 번들 ID 폴더)까지 지워 일시정지로 남는 작업이 없다. 받다 만 파일은 다운로드 폴더에 남는다
+  ; 데이터 지우기 켬: 다운로드 목록(jobs.json, APPDATA 아래 앱 데이터 폴더)까지 지워 일시정지로 남는 작업이 없다. 받다 만 파일은 다운로드 폴더에 남는다
   LangString cuiUnPauseLineData ${LANG_KOREAN} "앱을 닫으면 받는 중인 영상과 녹화는 끊겨요."
   LangString cuiNoticeMsi ${LANG_KOREAN} "예전 방식으로 설치된 앱을 먼저 지워요."
   LangString cuiStepCloseApp ${LANG_KOREAN} "앱 닫는 중"

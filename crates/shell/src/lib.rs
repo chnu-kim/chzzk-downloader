@@ -14,6 +14,7 @@ pub mod cli;
 pub mod consts;
 pub mod crash;
 pub mod crash_send;
+pub mod data_dir;
 pub mod dock;
 pub mod dto;
 pub mod error;

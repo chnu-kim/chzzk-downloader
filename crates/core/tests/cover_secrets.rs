@@ -114,6 +114,7 @@ async fn cover_query_never_leaks() {
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("a.mp4");
     let req = DownloadRequest {
+        live_id: None,
         embed_metadata: true,
         throttle: Default::default(),
         content,

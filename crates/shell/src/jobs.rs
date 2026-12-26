@@ -17,7 +17,7 @@ use chzzk_core::download::MAX_CONCURRENCY;
 use chzzk_core::download::part::{PartOwner, Sidecar, part_path, sidecar_path};
 use chzzk_core::fsutil::{atomic_write, map_io_error, rename_with_retry};
 use chzzk_core::mpd::AUDIO_QUALITY_ID;
-use chzzk_core::{ContentRef, DownloadRequest, Error, PlaybackKind, TimeRange};
+use chzzk_core::{ContentRef, DownloadRequest, Error, PlaybackKind, Resolved, Source, TimeRange};
 use serde::{Deserialize, Serialize};
 
 use crate::chat::{ChatPhase, ChatState};
@@ -31,6 +31,32 @@ pub const JOBS_FILE: &str = "jobs.json";
 
 /// 작업 목록 형식 버전.
 pub const JOBS_VERSION: u32 = 1;
+
+/// 카드를 띄운 조회에서 알게 된 컨텐츠 정보. 웹뷰가 보내지 않고 셸이 조회 결과에서 직접 옮긴다.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ContentFacts {
+    /// 생방송만: 카드에 보인 방송의 번호. 줄에서 기다린 녹화가 다른 방송을 녹화하지 않게 한다(app.md 구현 중 변경 973)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub live_id: Option<u64>,
+}
+
+impl ContentFacts {
+    fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl From<&Resolved> for ContentFacts {
+    fn from(r: &Resolved) -> Self {
+        ContentFacts {
+            live_id: match r.source {
+                Source::Live { live_id, .. } => Some(live_id),
+                Source::Progressive { .. } | Source::LiveRewindHls { .. } => None,
+            },
+        }
+    }
+}
 
 /// 작업 하나의 영속 레코드.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -56,6 +82,9 @@ pub struct JobRecord {
     /// 생방송 녹화 작업의 고유값(core.md 61). `enqueue`가 생방송에만 만든다. v0.7.0 레코드에는 없다(`None`)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recording_id: Option<String>,
+    /// 추가할 때 이미 알던 컨텐츠 정보(카드를 띄운 조회 결과). 옛 레코드에는 없다(모두 `None`)
+    #[serde(default, skip_serializing_if = "ContentFacts::is_empty")]
+    pub facts: ContentFacts,
     /// 최종 경로. 추가할 때 계산해 둔다(설정 폴더가 바뀌어도 같은 `.part`를 찾게)
     pub output: PathBuf,
     pub on_existing: OnExisting,
@@ -154,6 +183,7 @@ impl JobRecord {
     /// 코어 다운로드 요청.
     pub fn to_request(&self) -> DownloadRequest {
         DownloadRequest {
+            live_id: self.facts.live_id,
             embed_metadata: self.embed_metadata,
             content: self.content.clone(),
             quality_id: self.quality_id.clone(),

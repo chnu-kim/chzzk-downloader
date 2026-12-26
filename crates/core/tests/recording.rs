@@ -325,6 +325,7 @@ impl Stream {
 
 fn request(out: &Path, stop: Option<CancellationToken>) -> DownloadRequest {
     DownloadRequest {
+        live_id: None,
         embed_metadata: false,
         throttle: Default::default(),
         content: ContentRef::Live {
@@ -761,6 +762,41 @@ async fn closed_after_expiry_finishes() {
     assert!(matches!(r, DownloadOutcome::Completed { .. }), "{r:?}");
     assert_eq!(live_end(&r).reason, LiveEndReason::Ended);
     assert_eq!(recorded_msns(&out), (0..=4).collect::<Vec<_>>());
+}
+
+/// 줄에서 기다리는 사이 새 방송이 켜졌으면(방송 번호가 다르다) 녹화하지 않는다. 같은 방송이면 그대로 녹화한다.
+#[tokio::test]
+async fn other_broadcast_at_start_is_not_recorded() {
+    let pl = |n: usize| Pl::Window {
+        first: 0,
+        len: 2,
+        ended: n > 0,
+        tail: "",
+    };
+    let s = Stream::start(pl, |_| Detail::Open(2)).await;
+    let dir = tempfile::tempdir().unwrap();
+    let out = out_path(&dir);
+    let go = |live_id| {
+        let req = DownloadRequest {
+            live_id: Some(live_id),
+            ..request(&out, None)
+        };
+        let client = s.client();
+        async move {
+            client
+                .download(req, CancellationToken::new(), &|_| {})
+                .await
+        }
+    };
+
+    let r = go(1).await;
+    assert!(matches!(r, Err(Error::NotLive)), "{r:?}");
+    assert_eq!(s.polls.load(Ordering::SeqCst), 0, "영상은 읽지 않는다");
+    no_part(&out);
+    assert!(!out.exists());
+
+    let r = go(2).await;
+    assert!(matches!(r, Ok(DownloadOutcome::Completed { .. })), "{r:?}");
 }
 
 /// 시작할 때 방송 중이 아니면 `NotLive`이고 파일이 남지 않는다.
@@ -1329,6 +1365,7 @@ async fn interrupted_real_recording_is_converted_when_finalized() {
 
 async fn record_meta(s: &Stream, out: &Path) -> Result<DownloadOutcome, Error> {
     let req = DownloadRequest {
+        live_id: None,
         embed_metadata: true,
         ..request(out, None)
     };

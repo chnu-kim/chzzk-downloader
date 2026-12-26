@@ -118,6 +118,7 @@ async fn quit_interrupts_with_stopped_at() {
 
 fn record(id: u64, status: JobStatus, stopped_at: Option<u64>) -> JobRecord {
     JobRecord {
+        facts: Default::default(),
         scheduled_at: None,
         embed_metadata: true,
         id: JobId(id),

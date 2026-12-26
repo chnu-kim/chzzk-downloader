@@ -281,6 +281,7 @@ fn request(folder: &Path, name: &str, channel_id: Option<&str>) -> EnqueueReques
 
 fn record(id: u64, channel: Option<&str>, out: &Path) -> JobRecord {
     JobRecord {
+        facts: Default::default(),
         scheduled_at: None,
         embed_metadata: true,
         id: JobId(id),
@@ -435,6 +436,7 @@ async fn enqueue_signed_out_is_not_logged_in_without_network() {
 /// 픽스처 VOD(채널 b2 = OWN)를 받는 멈춘 작업. 기록의 채널 ID는 아무 값이나 넣을 수 있다(`jobs.json` 변조 흉내)
 fn vod_record(id: u64, channel: Option<&str>, out: &Path) -> JobRecord {
     JobRecord {
+        facts: Default::default(),
         embed_metadata: true,
         url: url(),
         content: ContentRef::Video { video_no: VOD_NO },
@@ -1945,6 +1947,7 @@ async fn admin_resume_job_finishes_live_after_end() {
 /// 예약 기록: `queued` + 예약 시각 `at`, 출력 `out/<name>.mp4`
 fn scheduled_record(rec: JobRecord, name: &str, at: u64, out: &Path) -> JobRecord {
     JobRecord {
+        facts: Default::default(),
         status: JobStatus::Queued,
         scheduled_at: Some(at),
         output: out.join(format!("{name}.mp4")),

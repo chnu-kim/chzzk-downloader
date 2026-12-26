@@ -60,8 +60,8 @@ use crate::dto::{
 use crate::error::{AppError, Stage};
 use crate::events::EventSink;
 use crate::jobs::{
-    JOBS_VERSION, JobRecord, JobStore, JobsFile, ScheduleVerdict, now_secs, reconcile_at,
-    schedule_verdict,
+    ContentFacts, JOBS_VERSION, JobRecord, JobStore, JobsFile, ScheduleVerdict, now_secs,
+    reconcile_at, schedule_verdict,
 };
 use crate::output::{OutputQuery, check_output};
 use crate::volume;
@@ -829,6 +829,16 @@ impl<B: Backend> DownloadManager<B> {
     ///
     /// 소유 검사(`OwnershipGate`)와 설정의 최근 VOD·마지막 화질 갱신은 부르는 쪽(command)이 한다.
     pub fn enqueue(&self, req: EnqueueRequest, defaults: &JobDefaults) -> Result<JobDto, AppError> {
+        self.enqueue_with(req, defaults, ContentFacts::default())
+    }
+
+    /// `enqueue`와 같고, 카드를 띄운 조회에서 알게 된 정보(`facts`)를 작업에 적는다. 생방송이면 그 방송만 녹화한다.
+    pub fn enqueue_with(
+        &self,
+        req: EnqueueRequest,
+        defaults: &JobDefaults,
+        facts: ContentFacts,
+    ) -> Result<JobDto, AppError> {
         let range = crate::jobs::validated_range(req.expected_kind, req.range)?;
         // 채팅은 영상(VOD 번호) 전체 받기에만 붙는다. 카드가 클립·생방송·구간에서 행을 숨기므로 정상 경로에서는
         // 오지 않고, 숨김이 깨졌을 때 조용히 무시하지 않으려는 가드다(chat.md §4.4)
@@ -888,6 +898,7 @@ impl<B: Backend> DownloadManager<B> {
             expected_kind: req.expected_kind,
             range,
             recording_id: matches!(kind, ContentKindDto::Live).then(crate::jobs::new_recording_id),
+            facts,
             output,
             on_existing: req.on_existing,
             concurrency: crate::jobs::concurrency(defaults.segment_concurrency).get(),

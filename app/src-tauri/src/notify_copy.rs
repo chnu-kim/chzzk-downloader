@@ -5,7 +5,9 @@
 #[cfg(test)]
 mod tests {
     use chzzk_shell::notify::{
-        NOTIFY_COMPLETED_TITLE, NOTIFY_FAILED_TITLE, NOTIFY_STALLED_TITLE, many_body, power_reason,
+        NOTIFY_COMPLETED_TITLE, NOTIFY_FAILED_TITLE, NOTIFY_LIVE_COMPLETED_TITLE,
+        NOTIFY_LIVE_FAILED_TITLE, NOTIFY_LIVE_STALLED_TITLE, NOTIFY_STALLED_TITLE, many_body,
+        power_reason,
     };
 
     /// ko.ts 한 줄 `'<키>': '<값>',`에서 값을 읽는다(값에 작은따옴표가 없는 키만 대상이다)
@@ -34,6 +36,18 @@ mod tests {
         assert_eq!(deck_value(&d, "notify.completed"), NOTIFY_COMPLETED_TITLE);
         assert_eq!(deck_value(&d, "notify.failed"), NOTIFY_FAILED_TITLE);
         assert_eq!(deck_value(&d, "notify.stalled"), NOTIFY_STALLED_TITLE);
+        assert_eq!(
+            deck_value(&d, "notify.live.completed"),
+            NOTIFY_LIVE_COMPLETED_TITLE
+        );
+        assert_eq!(
+            deck_value(&d, "notify.live.failed"),
+            NOTIFY_LIVE_FAILED_TITLE
+        );
+        assert_eq!(
+            deck_value(&d, "notify.live.stalled"),
+            NOTIFY_LIVE_STALLED_TITLE
+        );
     }
 
     #[test]

@@ -49,12 +49,14 @@ export const ko = {
   // 비공식 고지(content.md §11, design-copy DC6: Worker copy.ts와 바이트까지 같다)
   'notice.short': '비공식 도구예요 · 네이버·치지직과 제휴하거나 보증받지 않았어요',
   'notice.unofficial':
-    'VOD 클립 다운로더는 네이버나 치지직과 관련 없는 비공식 도구예요. 치지직과 NAVER는 NAVER Corp.의 상표일 수 있어요. 이 앱은 로그인한 채널과 맡은 채널의 영상과 클립만 받아요.',
+    'VOD 클립 다운로더는 네이버나 치지직과 관련 없는 비공식 도구예요. 치지직과 NAVER는 NAVER Corp.의 상표일 수 있어요. 이 앱은 로그인한 채널과 맡은 채널의 영상과 클립만 다운로드해요.',
 
   // 칸 위 보이는 라벨이자 자리 글(placeholder)이다: 같은 글이라 키 하나(decisions 개정 21, DC11)
   'url.label': '치지직 영상 주소',
   'url.dropHere': '여기에 놓으면 불러와요',
   'url.pasteHint': '{paste}로 붙여넣으면 바로 불러와요',
+  // 빈 주소 칸의 막힌 [불러오기] 이유(DC-13, 문구 C-13-1, #340)
+  'url.loadBlocked': '주소를 넣으면 불러올 수 있어요.',
   'url.clipboard.title': '복사한 주소가 있어요',
 
   'recent.title': '최근 영상',
@@ -65,6 +67,8 @@ export const ko = {
 
   'card.title': '불러온 영상',
   'card.download': '다운로드',
+  // 검사가 돌아오기 전·큐에 넣는 중 잠깐 막힌 [다운로드]의 이유(DC-13, 문구 C-13-1, #340)
+  'card.download.checking': '저장 위치를 확인하는 중이에요.',
   // 생방송 카드 주 단추(UI 개편 DC-26 ②, 문구표 C-26-5): 생방송은 처음부터 끝까지 '녹화'
   'card.live.start': '녹화하기',
   'card.added': '다운로드 목록에 넣었어요',
@@ -609,7 +613,7 @@ export const ko = {
 
   // 오류 L2 도움말 링크(patterns.md §10.1, content.md §9.1): 주제 이름은 `help/<id>.md`의 제목 그대로다
   'help.link.label': '도움말 보기: {topic}',
-  'help.editors.title': '다른 채널의 영상 받기',
+  'help.editors.title': '다른 채널의 영상 다운로드',
   // 엔진 오래됨 배너의 도움말 주제(UI 개편 DC-66 ①, 문구표 C-66-3)
   'help.engine.title': '화면 일부가 다르게 보일 때',
   'help.report.title': '문제를 보고할 때',
@@ -628,6 +632,10 @@ export const ko = {
   'notify.completed': '다운로드를 마쳤어요',
   'notify.failed': '다운로드를 마치지 못했어요',
   'notify.stalled': '다운로드가 멈췄어요',
+  // 생방송 녹화 갈래(#342, DC-26 ②). 묶음이 모두 녹화일 때만 쓰고, 녹화와 VOD가 섞이면 위 다운로드 제목이다
+  'notify.live.completed': '녹화를 마쳤어요',
+  'notify.live.failed': '녹화를 마치지 못했어요',
+  'notify.live.stalled': '녹화가 멈췄어요',
   'notify.many': '{title} 외 {n}개',
   'power.reason': '치지직 영상 {n}개 다운로드 중',
 

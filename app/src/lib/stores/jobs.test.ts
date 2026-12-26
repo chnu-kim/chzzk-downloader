@@ -1076,6 +1076,23 @@ describe('예약 받기', () => {
     expect(prefix).toHaveBeenCalledTimes(1);
   });
 
+  // 이슈 #349: 예약이 풀렸지만 슬롯이 없어 대기로 남은 작업도 시작 때 로그인을 다시 판정하므로(DC-F7.14) 로그아웃 안내에서 뺀다
+  it('activeCount는 예약 대기와 예약이 풀린 대기를 세지 않고, 풀린 작업이 받기를 시작하면 다시 센다', async () => {
+    vi.spyOn(announcer, 'prefix').mockImplementation(() => {});
+    const { s, send } = await store([sched(1), sched(2), job(3, { status: 'queued' })]);
+    expect(s.activeCount).toBe(1);
+    send({ type: 'status', job: sched(1, { scheduledAt: null }) });
+    expect(s.activeCount).toBe(1);
+    send({ type: 'status', job: sched(1, { status: 'running', scheduledAt: null }) });
+    expect(s.activeCount).toBe(2);
+    // 풀린 대기를 사용자가 멈췄다가 다시 줄 세우면 셸은 판정을 끈다: 보통 대기로 센다
+    send({ type: 'status', job: sched(2, { scheduledAt: null }) });
+    expect(s.activeCount).toBe(2);
+    send({ type: 'status', job: sched(2, { status: 'paused', scheduledAt: null }) });
+    send({ type: 'status', job: sched(2, { status: 'queued', scheduledAt: null }) });
+    expect(s.activeCount).toBe(3);
+  });
+
   it('놓친 예약(paused + 예약 유지)·사용자 일시정지·취소는 시작 낭독이 아니다', async () => {
     const prefix = vi.spyOn(announcer, 'prefix').mockImplementation(() => {});
     const { send } = await store([sched(1), sched(2), sched(3)]);

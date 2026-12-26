@@ -1968,6 +1968,29 @@ export function installHelpers2(): void {
     out.examined['menu-cover'] = n;
   };
 
+  // ───────── 대화상자 뒤에 가려진 토스트(#347) ─────────
+  //   toast/behind-modal  대화상자(aria-modal)가 열린 동안 대화상자 밖의 보이는 토스트(.notice-toast) 가운데를 다른 층(scrim·대화상자)이
+  //                       덮는다. 토스트 층(--z-toast)은 대화상자(--z-dialog) 아래라, 대화상자 안 동작의 결과를 토스트로 내면 창을 거의
+  //                       덮는 대화상자(아주 크게 320×231) 뒤에 가려진다. 대화상자 안 동작 실패는 그 컨트롤 아래 인라인(patterns.md §1.2).
+  //                       덮임은 칠(withHitTesting)과 실제 포인터 판정(elementFromPoint) 둘 다 본다. 뷰포트 밖 가운데는 재지 않는다
+  const toastBehindModal = (out: Static2Result) => {
+    if (!modal) return;
+    const ts = [...document.querySelectorAll('.notice-toast')].filter((e) => shown(e) && !modal.contains(e));
+    let n = 0;
+    for (const el of ts) {
+      const r = el.getBoundingClientRect();
+      const x = (r.left + r.right) / 2;
+      const y = (r.top + r.bottom) / 2;
+      if (x < 0 || y < 0 || x >= vw || y >= vh) continue;
+      n++;
+      const painted = withHitTesting(() => coverAt(el, x, y));
+      const hit = document.elementFromPoint(x, y);
+      const c = painted ?? (hit && hit !== el && !el.contains(hit) ? hit : null);
+      if (c) out.findings.push({ check: 'toast', kind: 'behind-modal', sc: '4.1.3/1.4.13', selector: sel(el), name: name(el), value: `대화상자가 열린 동안 토스트가 다른 층에 덮임: ${short(c)} (대화상자 ${short(modal)})` });
+    }
+    out.examined['toast-behind-modal'] = n;
+  };
+
   // ───────── 대화상자 하나·뷰포트 안(UI 개편 M9, DC-73 T73.4·T73.5) ─────────
   //   dialog/single-modal  보이는 [aria-modal=true]가 둘 이상
   //   dialog/geometry      대화상자 상자의 네 변이 뷰포트 밖(±1)
@@ -2855,6 +2878,7 @@ export function installHelpers2(): void {
     toastGeometry(out);
     toastStack(out);
     menuCover(out);
+    toastBehindModal(out);
     dialogs(out);
     bannerGap(out);
     dupVisible(out, opts.dupVisible ?? []);

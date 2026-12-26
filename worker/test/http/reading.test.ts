@@ -535,9 +535,17 @@ describe("/privacy/:version(처리방침 이전 판, 이슈 #338)", () => {
     for (const p of LEGAL_PRIOR_PATHS) expect(await (await new Browser().get(p)).text(), p).not.toContain('id="legal-change-body"');
   });
 
-  it("지금 판의 바뀐 점 표에서 이전 판마다 그 판으로 가는 링크가 하나씩 있다", async () => {
-    const t = await (await new Browser().get("/privacy")).text();
-    for (const p of LEGAL_PRIOR_PATHS) expect(count(t, new RegExp(`href="${p}"`, "g")), p).toBe(1);
+  it("지금 판의 바뀐 점 표에서 이전 판마다 그 판으로 가는 링크가 있고, 본문 끝(표 아래)에 승인 문구 그대로의 이전 판 링크가 하나 있다", async () => {
+    const t = plain(await (await new Browser().get("/privacy")).text());
+    // 표의 적용 기간 칸 링크: 2026. 12. 24. 판은 표에만, 2026. 12. 17. 판은 표와 본문 끝에
+    expect(LEGAL_PRIOR_PATHS.map((p) => [p, count(t, new RegExp(`href="${p}"`, "g"))])).toEqual([
+      ["/privacy/2026-12-24", 1],
+      ["/privacy/2026-12-17", 2],
+    ]);
+    // 사용자 승인 문구(이슈 #338 결정 a): 한 글자도 바꾸지 않는다
+    const link = '<a href="/privacy/2026-12-17">이전 판 보기(2026. 12. 17. 시행)</a>';
+    expect(count(t, new RegExp(link.replace(/[.()]/g, "\\$&"), "g"))).toBe(1);
+    expect(t.indexOf(link)).toBeGreaterThan(t.lastIndexOf("</table>"));
   });
 
   it("모르는 판은 HTML 404(값을 본문에 다시 쓰지 않는다), 끝 빗금은 정규 주소로 301", async () => {

@@ -124,11 +124,12 @@ pub fn show_main<R: Runtime>(app: &AppHandle<R>) -> bool {
     if !gate.claim() {
         return false;
     }
-    if let Err(e) = w.show() {
-        tracing::warn!(error = %e, "main 창을 보이지 못함");
+    // 성공했을 때만 '보임'을 남긴다(설치본 이전 스모크가 이 줄로 창이 떴는지 본다)
+    match w.show() {
+        Ok(()) => tracing::info!(t_show_ms = ?gate.t_show_ms(), "main 창을 보임"),
+        Err(e) => tracing::warn!(error = %e, "main 창을 보이지 못함"),
     }
     let _ = w.set_focus();
-    tracing::info!(t_show_ms = ?gate.t_show_ms(), "main 창을 보임");
     true
 }
 

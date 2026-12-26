@@ -1557,19 +1557,28 @@ export function installHelpers2(): void {
 
     // ghost-edge  가로 flex 줄의 유령 단추(.btn-ghost)가 그 줄의 마지막(뒤에 같은 줄 형제가 없음)인데, 보이는 끝(테두리가 안 보이면 글자 쪽 안쪽 여백 끝,
     //             강제 색처럼 테두리가 보이면 상자 오른쪽 변)이 부모 내용 상자 끝선에서 1px 넘게 12px 이내로 어긋났다(UI 개편 F6-M4 화면 리뷰:
-    //             제목 줄만. 목록 제목 줄이 감겨 [완료 항목 지우기]가 줄 끝이 됐는데 edge-end 보정이 빠져 6px 안쪽). 12px 넘게 떨어진 것은 끝에 붙인 단추가 아니라 보지 않는다
+    //             제목 줄과 카드 동작 줄. 목록 제목 줄이 감겨 [완료 항목 지우기]가 줄 끝이 됐는데 edge-end 보정이 빠져 6px 안쪽, #346: 카드 동작 줄이 감겨
+    //             [열기]가 줄 끝이 됐는데 7px 안쪽). 12px 넘게 떨어진 것은 끝에 붙인 단추가 아니라 보지 않는다
     for (const b of vis('.btn-ghost')) {
       const p = b.parentElement;
       if (!p) continue;
       const pcs = getComputedStyle(p);
       // 감기는 줄(flex-wrap)만: 감기지 않는 끼움 칸(툴바 slot 등)의 마지막 자식은 줄 끝이 아니다(뒤에 부모의 형제가 이어진다)
       if (!/flex/.test(pcs.display) || !pcs.flexDirection.startsWith('row') || pcs.flexWrap === 'nowrap') continue;
-      // 제목 줄(제목 요소를 바로 품은 감기는 줄)만 본다. 카드 동작 줄(.job-actions-end)에서 감겨 줄 끝이 된 [열기]도 같은 모양(7px)으로 잡히지만
-      // 그 줄은 고정 동작 자리(T52.5)를 맞춘 다른 마일스톤의 배치라 넘김으로 두었다(impl/carryover.md F6-M4 수정 행)
-      if (!p.querySelector(':scope > h1, :scope > h2, :scope > h3, :scope > h4')) continue;
+      // 카드 동작 줄(.job-actions)은 묶음(앞·끝·나가기 덩어리)이 겹친 감기는 줄이라 줄 끝선은 동작 줄 내용 상자이고, 같은 줄 형제는
+      // 묶음을 건너 DOM 순서로 다음 단추다(묶음 상자는 내용 크기라 그 끝선은 줄 끝선이 아니다). 그 밖에는 제목 줄(제목 요소를 바로 품은 감기는 줄)만 본다
+      const actions = p.closest('.job-actions');
+      if (!actions && !p.querySelector(':scope > h1, :scope > h2, :scope > h3, :scope > h4')) continue;
       const r = b.getBoundingClientRect();
       let sameLine = false;
-      for (let n = b.nextElementSibling; n; n = n.nextElementSibling) {
+      const after = actions
+        ? [...actions.querySelectorAll('button')].filter((n) => b.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING)
+        : (() => {
+            const xs: Element[] = [];
+            for (let n = b.nextElementSibling; n; n = n.nextElementSibling) xs.push(n);
+            return xs;
+          })();
+      for (const n of after) {
         if (!shown(n) || srOnly(n)) continue;
         const nr = n.getBoundingClientRect();
         if (nr.width === 0 && nr.height === 0) continue;
@@ -1581,7 +1590,7 @@ export function installHelpers2(): void {
       const bw = parseFloat(bcs.borderRightWidth);
       const bordered = bw > 0 && bcs.borderRightStyle !== 'none' && bcs.borderRightStyle !== 'hidden' && rgba(bcs.borderRightColor)[3] > 0.01;
       const end = bordered ? r.right : r.right - bw - parseFloat(bcs.paddingRight);
-      const colEnd = contentBox(p).right;
+      const colEnd = contentBox(actions ?? p).right;
       const d = colEnd - end;
       counts.align++;
       if (Math.abs(d) > 1 && Math.abs(d) <= 12)
@@ -1957,6 +1966,29 @@ export function installHelpers2(): void {
       if (center || covs.length >= 2) out.findings.push({ check: 'menu', kind: 'covered', sc: '2.4.11/2.5.8', selector: sel(el), name: name(el), value: `열린 메뉴 항목이 ${covs.length}/5점에서 다른 층에 덮임: ${[...new Set(covs)].join(' | ')}` });
     }
     out.examined['menu-cover'] = n;
+  };
+
+  // ───────── 대화상자 뒤에 가려진 토스트(#347) ─────────
+  //   toast/behind-modal  대화상자(aria-modal)가 열린 동안 대화상자 밖의 보이는 토스트(.notice-toast) 가운데를 다른 층(scrim·대화상자)이
+  //                       덮는다. 토스트 층(--z-toast)은 대화상자(--z-dialog) 아래라, 대화상자 안 동작의 결과를 토스트로 내면 창을 거의
+  //                       덮는 대화상자(아주 크게 320×231) 뒤에 가려진다. 대화상자 안 동작 실패는 그 컨트롤 아래 인라인(patterns.md §1.2).
+  //                       덮임은 칠(withHitTesting)과 실제 포인터 판정(elementFromPoint) 둘 다 본다. 뷰포트 밖 가운데는 재지 않는다
+  const toastBehindModal = (out: Static2Result) => {
+    if (!modal) return;
+    const ts = [...document.querySelectorAll('.notice-toast')].filter((e) => shown(e) && !modal.contains(e));
+    let n = 0;
+    for (const el of ts) {
+      const r = el.getBoundingClientRect();
+      const x = (r.left + r.right) / 2;
+      const y = (r.top + r.bottom) / 2;
+      if (x < 0 || y < 0 || x >= vw || y >= vh) continue;
+      n++;
+      const painted = withHitTesting(() => coverAt(el, x, y));
+      const hit = document.elementFromPoint(x, y);
+      const c = painted ?? (hit && hit !== el && !el.contains(hit) ? hit : null);
+      if (c) out.findings.push({ check: 'toast', kind: 'behind-modal', sc: '4.1.3/1.4.13', selector: sel(el), name: name(el), value: `대화상자가 열린 동안 토스트가 다른 층에 덮임: ${short(c)} (대화상자 ${short(modal)})` });
+    }
+    out.examined['toast-behind-modal'] = n;
   };
 
   // ───────── 대화상자 하나·뷰포트 안(UI 개편 M9, DC-73 T73.4·T73.5) ─────────
@@ -2846,6 +2878,7 @@ export function installHelpers2(): void {
     toastGeometry(out);
     toastStack(out);
     menuCover(out);
+    toastBehindModal(out);
     dialogs(out);
     bannerGap(out);
     dupVisible(out, opts.dupVisible ?? []);

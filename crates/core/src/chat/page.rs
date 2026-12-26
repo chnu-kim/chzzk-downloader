@@ -340,6 +340,18 @@ mod tests {
             panic!("{e:?}")
         };
         assert!(!detail.contains("비밀값"), "{detail}");
+        // 위치만 낸다
+        assert!(detail.starts_with("JSON 형식 오류(줄 1, 열 "), "{detail}");
+    }
+
+    /// `content: null`은 형식 오류가 아니라 "content가 없음"이다(빈 페이지로 넘기지 않는다).
+    #[test]
+    fn null_content_is_missing_content() {
+        let e = parse_chat_page(br#"{"code":200,"content":null}"#).unwrap_err();
+        let Error::Parse { detail, .. } = e else {
+            panic!("{e:?}")
+        };
+        assert_eq!(detail, "content가 없습니다");
     }
 
     #[test]
@@ -370,6 +382,12 @@ mod tests {
             assert!(!dbg.contains(bad), "{dbg}");
         }
         assert!(format!("{p:?}").contains("messages: 5"));
+        // 메시지는 재생 위치·종류·가려짐만 보인다
+        let m = msg(7, None, Some("u"), "t", None);
+        assert_eq!(
+            format!("{m:?}"),
+            "ChatMessage { player_offset_ms: 7, kind: Normal, hidden: false, raw: *** }"
+        );
     }
 
     #[test]
@@ -382,5 +400,7 @@ mod tests {
         // 버전·플랫폼과 무관한 고정 값(sidecar에 저장된다)
         let z = msg(0, None, None, "", None);
         assert_eq!(message_hash(&z), 8_640_285_291_530_593_069);
+        // 0이 아닌 바이트가 든 값도 고정한다(위 값은 0바이트만 넣어 xor를 가리지 못한다)
+        assert_eq!(message_hash(&a), 2_272_117_474_874_614_479);
     }
 }

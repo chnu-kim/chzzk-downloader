@@ -3,7 +3,7 @@
 // 작업 표시줄(20·40)이 가까운 층을 줄여 흐려진다. 같은 SVG에서 `tauri icon -p <크기들>`로 만든 PNG를 PNG 압축 층으로 묶는다.
 //
 //   (app/에서) pnpm tauri icon src-tauri/icons/icon-source.svg            # 기본 산출물(ico 포함)
-//   (app/에서) pnpm tauri icon src-tauri/icons/icon-source.svg -o <임시> -p 16,20,24,32,40,48,56,60,64,72,84,96,128,256
+//   (app/에서) pnpm tauri icon src-tauri/icons/icon-source.svg -o <임시> -p 16,20,24,30,32,36,40,48,56,60,64,72,84,96,128,256
 //   node scripts/design/app-ico.mjs <임시>                                 # app/src-tauri/icons/icon.ico를 덮는다
 //   node scripts/design/app-ico.mjs --check                                # 지금 icon.ico의 층 크기가 SIZES와 같은지
 
@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const ICO = join(ROOT, 'app/src-tauri/icons/icon.ico');
-export const SIZES = [16, 20, 24, 32, 40, 48, 56, 60, 64, 72, 84, 96, 128, 256];
+export const SIZES = [16, 20, 24, 30, 32, 36, 40, 48, 56, 60, 64, 72, 84, 96, 128, 256];
 
 // PNG 바이트 목록 → ICO(ICONDIR + ICONDIRENTRY, 층 = PNG 그대로)
 export function pack(pngs) {

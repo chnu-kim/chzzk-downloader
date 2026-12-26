@@ -3,7 +3,7 @@
 import { ifNoneMatchHit } from "../core/conditional";
 import type { Ctx } from "../routes";
 import { pendingLegal } from "./legal-change";
-import { docOf, legalOf, renderDoc, renderDocsHome, renderLegal, renderNotFound } from "./docs-view";
+import { docOf, legalOf, legalPriorOf, legalPriorPath, renderDoc, renderDocsHome, renderLegal, renderNotFound } from "./docs-view";
 import { renderHelp, renderLicenses } from "./reading-view";
 
 /**
@@ -66,6 +66,16 @@ const legalKey = (ctx: Ctx, slug: "privacy" | "terms"): string => `${keyOf(ctx, 
 /** GET /privacy */
 export function privacy(req: Request, ctx: Ctx): Promise<Response> {
   return cacheable(req, () => legalPage("privacy", ctx), legalKey(ctx, "privacy"));
+}
+
+/**
+ * GET /privacy/:version(이슈 #338): 처리방침 이전 판. version은 그 판의 시행일(YYYY-MM-DD)이고 모르는 값은 HTML 404다
+ * (값을 본문·로그에 다시 쓰지 않는다). 본문은 생성물 상수라 지금 판처럼 메모·ETag를 쓴다
+ */
+export function privacyPrior(req: Request, ctx: Ctx): Promise<Response> {
+  const page = legalPriorOf("privacy", ctx.params.version ?? "");
+  if (page === undefined) return Promise.resolve(renderNotFound(ctx.config, "/privacy/"));
+  return cacheable(req, () => renderLegal(ctx.config, page, ctx.now, true), keyOf(ctx, legalPriorPath(page)));
 }
 
 /** GET /terms */

@@ -875,6 +875,8 @@ mod tests {
         );
         assert_eq!(sanitize_filename("CON.mp4", p), "CON.mp4");
         assert_eq!(sanitize_filename("trail.", p), "trail.");
+        // `.`으로 끝나면 확장자가 없다: 마지막 `.` 앞 공백도 이름의 일부로 남는다
+        assert_eq!(sanitize_filename("a .", p), "a .");
     }
 
     #[test]
@@ -1061,6 +1063,11 @@ mod tests {
         assert_eq!(parse_live_time("2026-01-02T05:06:07"), Some((5, 6)));
         assert_eq!(parse_live_time("2026-01-02 24:00:00"), None);
         assert_eq!(parse_live_time("2026-01-02 5:06"), None);
+        // 분도 범위를 본다(59까지)
+        assert_eq!(parse_live_time("2026-01-02 23:59"), Some((23, 59)));
+        assert_eq!(parse_live_time("2026-01-02 12:60"), None);
+        // 시·분 사이는 `:`여야 한다(숫자만 맞아도 안 된다)
+        assert_eq!(parse_live_time("2026-01-02 12-30"), None);
     }
 
     #[test]
@@ -1398,6 +1405,16 @@ mod tests {
                 range_stem("짧은.MP4", &r, None, p),
                 "짧은 (0.00.00~0.00.10)"
             );
+        }
+    }
+
+    /// 긴 제목은 `.mp4`까지 꼭 200바이트가 되도록 자른다(접미사·확장자 몫만 뺀다).
+    #[test]
+    fn range_stem_fills_up_to_max_bytes() {
+        let r = tr(0, Some(10_000));
+        for p in ALL {
+            let stem = range_stem(&"a".repeat(300), &r, None, p);
+            assert_eq!(stem.len() + EXT.len(), MAX_FILENAME_BYTES, "{p:?}");
         }
     }
 

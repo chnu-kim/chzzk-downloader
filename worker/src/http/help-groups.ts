@@ -21,8 +21,8 @@ export type HelpGroupKey = keyof typeof HELP_GROUP_LABELS;
 export const HELP_GROUPS: readonly { readonly key: HelpGroupKey; readonly ids: readonly string[] }[] = [
   { key: "install", ids: ["install-windows", "install-mac", "windows-old-app", "engine"] }, // engine: 웹 구성요소 업데이트(UI 개편 DC-66)
   { key: "login", ids: ["login-browser", "login-denied"] },
-  { key: "download", ids: ["cookie", "disk-full", "shortcuts"] },
-  { key: "more", ids: ["editors", "cli"] },
+  { key: "download", ids: ["cookie", "disk-full", "encrypted", "shortcuts"] },
+  { key: "more", ids: ["editors", "delegated-live", "cli"] },
   { key: "report", ids: ["report"] },
 ];
 

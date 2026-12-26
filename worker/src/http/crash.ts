@@ -58,6 +58,6 @@ export async function adminCrash(req: Request, ctx: Ctx): Promise<Response> {
   const r = await readWebSession(req, ctx);
   if (!r.ok) return reject(ctx, 403, "forbidden", "no_session");
   if (!r.s.isAdmin) return reject(ctx, 403, "forbidden", "not_admin");
-  const reports = await ctx.store.crashView();
+  const reports = await ctx.store.crashView(ctx.now);
   return json(200, { reports });
 }

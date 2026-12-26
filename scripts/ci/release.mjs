@@ -1451,7 +1451,7 @@ async function cmdSelftest(env) {
     expect('(w) CI 토큰의 latest.json이 401', 1, await check({ routes: { 'GET /releases/latest.json': { status: 401, json: { code: 'invalid_token' } } } }));
     expect('(w) 음성 틀림: 틀린 Bearer로 /update가 200(자격을 보지 않는 Worker)', 1, await check({ routes: { 'GET /update/0.0.0': { status: 200, json: { version: '1.2.0' } } } }));
     // 늦은 반영은 시간 창(기한 300ms 안에 /health 세 번)으로 재면 느린 러너에서 요청 하나가 늦어 판정이 뒤집힌다
-    // (macOS에서 기대 0·결과 1, cicd.md 구현 중 변경 134). 그래서 같은 runWorkerChecks를 이 프로세스에서 부르되 시계만
+    // (macOS에서 기대 0·결과 1, cicd.md 구현 중 변경 135). 그래서 같은 runWorkerChecks를 이 프로세스에서 부르되 시계만
     // 가상으로 준다: 시간은 sleep으로만 흐르고 요청이 걸린 시간은 세지 않는다. 판정은 /health를 몇 번 읽었는지로 정해진다
     // (간격 20ms·기한 300ms → 0·20·…·300ms의 16번). 가짜 Worker·HTTP·판정 코드는 하위 프로세스 사례와 같다.
     const lateCheck = async (healthBuilds) => {

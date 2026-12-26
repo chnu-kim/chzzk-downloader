@@ -79,11 +79,12 @@ impl Env {
     }
 }
 
-fn user_files() -> [(&'static str, &'static str); 6] {
+fn user_files() -> [(&'static str, &'static str); 7] {
     [
         (".window-state.json", "{\"w\":1}"),
         ("credentials.json", "cookie-secret"),
         ("jobs.json", "[1,2]"),
+        ("library.json", "{\"v\":1,\"records\":[]}"),
         ("memo.txt", "모르는 파일"),
         ("session.json", "token-secret"),
         ("settings.json", "{\"v\":2}"),
@@ -135,6 +136,35 @@ fn windows_layout() {
     assert_eq!(c.new.cache, l.join(name).join("cache"));
 }
 
+/// 받은 기록은 사용자 상태 파일이다: 커도 옮기고, 쓰다 만 임시 파일은 옮기지 않는다
+#[test]
+fn library_is_a_user_state_file() {
+    let e = Env::existing_user();
+    let f = std::fs::File::create(e.c.old.data.join("library.json")).unwrap();
+    f.set_len(UNKNOWN_FILE_MAX + 1).unwrap();
+    drop(f);
+    e.put_old("library.json.Ab12Cd.tmp", "half");
+    let r = e.run();
+    assert_eq!(r.report.reason, Reason::Migrated);
+    let new = std::fs::metadata(e.c.new.data.join("library.json")).unwrap();
+    assert_eq!(new.len(), UNKNOWN_FILE_MAX + 1);
+    assert!(e.new_("library.json.Ab12Cd.tmp").is_none());
+    e.assert_old_gone();
+}
+
+/// 제거기의 앱 데이터 지우기는 이름을 하나씩 적는다. 새 파일을 빠뜨리면 지우기를 골라도 남는다
+#[test]
+fn uninstaller_removes_every_app_file() {
+    let nsi = include_str!("../../../../app/src-tauri/windows/installer.nsi");
+    for name in ESSENTIAL_FILES.iter().chain(&OTHER_APP_FILES) {
+        assert!(
+            nsi.contains(&format!("CUI_DEL_DATA \"${{dir}}\" \"{name}\""))
+                || nsi.contains(&format!("\\${{DATADIRNAME}}\" \"{name}\"")),
+            "제거기 목록에 {name}이 없다"
+        );
+    }
+}
+
 #[test]
 fn fresh_user_uses_new_and_never_creates_old() {
     let e = Env::new();
@@ -161,7 +191,7 @@ fn migrates_and_removes_old() {
         Ok(())
     });
     assert_eq!((r.chosen, r.report.reason), (Chosen::New, Reason::Migrated));
-    assert_eq!(r.report.copied, 6);
+    assert_eq!(r.report.copied, 7);
     assert_eq!(r.report.logs_moved, 1);
     assert!(!r.report.secrets_left && !r.report.cleanup_deferred);
     assert_eq!(
@@ -447,7 +477,7 @@ fn failed_removal_is_retried_after_session_changed() {
     });
     assert_eq!((r.chosen, r.report.reason), (Chosen::New, Reason::Migrated));
     assert!(r.report.cleanup_deferred && r.report.secrets_left);
-    assert_eq!(r.report.left, 6);
+    assert_eq!(r.report.left, 7);
     e.put_new("session.json", "token-refreshed");
     // 옛 버전이 떠 있는 동안에는 건드리지 않는다
     let held = hold(&e, "app.lock");
@@ -457,7 +487,7 @@ fn failed_removal_is_retried_after_session_changed() {
     assert!(e.old("session.json").is_some());
     drop(held);
     let r = e.run();
-    assert_eq!(r.report.removed, 6);
+    assert_eq!(r.report.removed, 7);
     assert_eq!(e.new_("session.json").as_deref(), Some("token-refreshed"));
     e.assert_old_gone();
 }
@@ -476,7 +506,7 @@ fn last_copy_is_never_removed() {
     // 같은 이름의 폴더는 사본이 아니다
     std::fs::create_dir(e.c.new.data.join("jobs.json")).unwrap();
     let r = e.run();
-    assert_eq!((r.chosen, r.report.removed), (Chosen::New, 4));
+    assert_eq!((r.chosen, r.report.removed), (Chosen::New, 5));
     assert_eq!(e.old("jobs.json").as_deref(), Some("[1,2]"));
     assert_eq!(e.old("settings.json").as_deref(), Some("{\"v\":2}"));
     assert_eq!(e.old("session.json"), None);

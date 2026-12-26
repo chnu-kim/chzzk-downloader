@@ -28,6 +28,7 @@ use sha2::{Digest, Sha256};
 use crate::auth::SESSION_FILE;
 use crate::crash::{CRASH_RECORD_FILE, EXIT_MARKER_FILE, PANIC_NOTE_FILE};
 use crate::jobs::JOBS_FILE;
+use crate::library::LIBRARY_FILE;
 use crate::services::LEGACY_PENDING_FILE;
 
 /// 새 폴더 이름. NSIS 기본 설치 폴더와도 같은 이름이라, Local에서는 아래 하위 폴더 셋만 앱의 것이다.
@@ -52,7 +53,13 @@ const MARKER_WAIT: Duration = Duration::from_secs(3);
 const UNKNOWN_FILE_MAX: u64 = 32 * 1024 * 1024;
 
 /// 사용자 상태 파일. 앞의 둘은 로그인 비밀이라 옛 폴더에서 먼저 지운다.
-const ESSENTIAL_FILES: [&str; 4] = [SESSION_FILE, CREDENTIALS_FILE, SETTINGS_FILE, JOBS_FILE];
+const ESSENTIAL_FILES: [&str; 5] = [
+    SESSION_FILE,
+    CREDENTIALS_FILE,
+    SETTINGS_FILE,
+    JOBS_FILE,
+    LIBRARY_FILE,
+];
 /// 앱이 data 루트에 만드는 나머지 파일(원자적 쓰기의 임시 파일을 알아보는 데 쓴다)
 const OTHER_APP_FILES: [&str; 7] = [
     LEGACY_BACKUP_FILE,

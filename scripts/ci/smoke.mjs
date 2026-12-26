@@ -619,6 +619,7 @@ export function migrationSmokeAllowed(env = process.env, platform = process.plat
 
 export const MIGRATION_SEED = {
   'jobs.json': '{"v":1,"nextId":77,"jobs":[]}',
+  'library.json': '{"v":1,"records":[]}',
   'session.json': '{"smoke":"session"}',
   'memo.txt': 'user file',
 };

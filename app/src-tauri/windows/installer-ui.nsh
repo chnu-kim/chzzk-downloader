@@ -29,9 +29,35 @@
 !ifndef CUI_TEMPLATE_REV
   !error "installer.nsi 템플릿 판이 없다: 예전 생성물이다. tauri build로 installer.nsi를 다시 만든다"
 !endif
-!if "${CUI_TEMPLATE_REV}" != "4"
-  !error "installer.nsi 템플릿 판(${CUI_TEMPLATE_REV})이 installer-ui.nsh(4)와 다르다: tauri build로 다시 만든다"
+!if "${CUI_TEMPLATE_REV}" != "5"
+  !error "installer.nsi 템플릿 판(${CUI_TEMPLATE_REV})이 installer-ui.nsh(5)와 다르다: tauri build로 다시 만든다"
 !endif
+
+; 동시 실행 막기(#309). 설치기·제거기는 옛 파일을 고정 이름(.cui-old)으로 비켜 두므로 둘이 겹치면 서로의 백업을
+; 덮거나 지워 되돌리기가 깨진다. 설치기와 제거기가 같은 이름의 뮤텍스를 나눠 쓰고, 이미 있으면 1618(다른 설치 진행 중)로
+; 끝낸다. 화면 실행만 안내 창을 띄우고 /S·/P(업데이트 포함)는 종료 코드로만 알린다(passive MessageBox를 없앤 규칙과 같다).
+; - 설치기가 옛 제거기를 부를 때(ExecWait)는 /CUICHILD를 붙인다. 부모가 뮤텍스를 쥐고 끝나기를 기다리므로 제거기는 확인을
+;   건너뛴다. 이 표시를 모르는 옛 제거기는 확인 자체가 없어 그대로 돈다.
+; - 이름은 identifier를 쓴다: 다른 identifier의 시험 빌드는 실제 설치기와 막지 않는다. Local\은 로그온 세션 안에서만 같다.
+; - 손잡이는 닫지 않는다. 프로세스가 끝나면 OS가 푼다. 상속하지 않으므로 설치 끝에 여는 앱은 쥐지 않는다.
+; - 183(ERROR_ALREADY_EXISTS)과 함께, 관리자 권한 설치기가 만든 것을 열지 못하는 5(ERROR_ACCESS_DENIED)도 실행 중으로 본다.
+; $PassiveMode를 정한 뒤에 넣는다. $0·$1을 쓴다.
+!macro CUI_SINGLE_INSTANCE
+  ${GetOptions} $CMDLINE "/CUICHILD" $0
+  ${If} ${Errors}
+    System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\${BUNDLEID}.setup") p .r0 ?e'
+    Pop $1
+    ${If} $1 = 183
+    ${OrIf} $1 = 5
+      ${IfNot} ${Silent}
+      ${AndIf} $PassiveMode <> 1
+        MessageBox MB_OK|MB_ICONINFORMATION "$(cuiAlreadyRunning)" /SD IDOK
+      ${EndIf}
+      SetErrorLevel 1618
+      Quit
+    ${EndIf}
+  ${EndIf}
+!macroend
 
 ; 대체 경로 MUI 머리글 띠: 고대비에서도 시스템 색을 따른다(COLOR_WINDOW 5 · COLOR_WINDOWTEXT 8). 라이트·다크에서는 두 값이
 ; 지금과 같은 흰 바탕·검은 글자다(Win32 시스템 색은 다크 모드를 따르지 않는다). v15 리뷰 plain/hc/header-band-system-color
@@ -466,6 +492,8 @@ Var CUI_POkH
   LangString ^BackBtn ${LANG_KOREAN} "뒤로"
   LangString ^NextBtn ${LANG_KOREAN} "다음"
   LangString ^CloseBtn ${LANG_KOREAN} "닫기"
+  ; 설치기·제거기를 겹쳐 실행했을 때(CUI_SINGLE_INSTANCE, #309, 사용자 승인 문구 2026-12-27)
+  LangString cuiAlreadyRunning ${LANG_KOREAN} "설치 프로그램이 이미 실행 중입니다. 열린 창을 마친 뒤 다시 실행하세요."
   !pragma warning pop
 !macroend
 

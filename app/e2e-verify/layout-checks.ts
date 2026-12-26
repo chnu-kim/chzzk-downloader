@@ -1557,19 +1557,28 @@ export function installHelpers2(): void {
 
     // ghost-edge  가로 flex 줄의 유령 단추(.btn-ghost)가 그 줄의 마지막(뒤에 같은 줄 형제가 없음)인데, 보이는 끝(테두리가 안 보이면 글자 쪽 안쪽 여백 끝,
     //             강제 색처럼 테두리가 보이면 상자 오른쪽 변)이 부모 내용 상자 끝선에서 1px 넘게 12px 이내로 어긋났다(UI 개편 F6-M4 화면 리뷰:
-    //             제목 줄만. 목록 제목 줄이 감겨 [완료 항목 지우기]가 줄 끝이 됐는데 edge-end 보정이 빠져 6px 안쪽). 12px 넘게 떨어진 것은 끝에 붙인 단추가 아니라 보지 않는다
+    //             제목 줄과 카드 동작 줄. 목록 제목 줄이 감겨 [완료 항목 지우기]가 줄 끝이 됐는데 edge-end 보정이 빠져 6px 안쪽, #346: 카드 동작 줄이 감겨
+    //             [열기]가 줄 끝이 됐는데 7px 안쪽). 12px 넘게 떨어진 것은 끝에 붙인 단추가 아니라 보지 않는다
     for (const b of vis('.btn-ghost')) {
       const p = b.parentElement;
       if (!p) continue;
       const pcs = getComputedStyle(p);
       // 감기는 줄(flex-wrap)만: 감기지 않는 끼움 칸(툴바 slot 등)의 마지막 자식은 줄 끝이 아니다(뒤에 부모의 형제가 이어진다)
       if (!/flex/.test(pcs.display) || !pcs.flexDirection.startsWith('row') || pcs.flexWrap === 'nowrap') continue;
-      // 제목 줄(제목 요소를 바로 품은 감기는 줄)만 본다. 카드 동작 줄(.job-actions-end)에서 감겨 줄 끝이 된 [열기]도 같은 모양(7px)으로 잡히지만
-      // 그 줄은 고정 동작 자리(T52.5)를 맞춘 다른 마일스톤의 배치라 넘김으로 두었다(impl/carryover.md F6-M4 수정 행)
-      if (!p.querySelector(':scope > h1, :scope > h2, :scope > h3, :scope > h4')) continue;
+      // 카드 동작 줄(.job-actions)은 묶음(앞·끝·나가기 덩어리)이 겹친 감기는 줄이라 줄 끝선은 동작 줄 내용 상자이고, 같은 줄 형제는
+      // 묶음을 건너 DOM 순서로 다음 단추다(묶음 상자는 내용 크기라 그 끝선은 줄 끝선이 아니다). 그 밖에는 제목 줄(제목 요소를 바로 품은 감기는 줄)만 본다
+      const actions = p.closest('.job-actions');
+      if (!actions && !p.querySelector(':scope > h1, :scope > h2, :scope > h3, :scope > h4')) continue;
       const r = b.getBoundingClientRect();
       let sameLine = false;
-      for (let n = b.nextElementSibling; n; n = n.nextElementSibling) {
+      const after = actions
+        ? [...actions.querySelectorAll('button')].filter((n) => b.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING)
+        : (() => {
+            const xs: Element[] = [];
+            for (let n = b.nextElementSibling; n; n = n.nextElementSibling) xs.push(n);
+            return xs;
+          })();
+      for (const n of after) {
         if (!shown(n) || srOnly(n)) continue;
         const nr = n.getBoundingClientRect();
         if (nr.width === 0 && nr.height === 0) continue;
@@ -1581,7 +1590,7 @@ export function installHelpers2(): void {
       const bw = parseFloat(bcs.borderRightWidth);
       const bordered = bw > 0 && bcs.borderRightStyle !== 'none' && bcs.borderRightStyle !== 'hidden' && rgba(bcs.borderRightColor)[3] > 0.01;
       const end = bordered ? r.right : r.right - bw - parseFloat(bcs.paddingRight);
-      const colEnd = contentBox(p).right;
+      const colEnd = contentBox(actions ?? p).right;
       const d = colEnd - end;
       counts.align++;
       if (Math.abs(d) > 1 && Math.abs(d) <= 12)

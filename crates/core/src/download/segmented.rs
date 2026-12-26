@@ -227,7 +227,7 @@ pub(crate) async fn run(
             r.segments = Some((k - first, last_excl - first));
             r.media_secs = Some((done_ms as f64 / 1000.0, total_ms as f64 / 1000.0));
             r.total_bytes_estimate =
-                (done_ms > 0).then(|| (bytes as f64 * total_ms as f64 / done_ms as f64) as u64);
+                (done_ms > 0).then_some((bytes as f64 * total_ms as f64 / done_ms as f64) as u64);
         });
     };
     report(job, p.written(), next, done_ms);

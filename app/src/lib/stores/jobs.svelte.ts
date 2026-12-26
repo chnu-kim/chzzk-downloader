@@ -149,11 +149,15 @@ export class JobsStore {
   /**
    * 받는 중(멈추는 중 포함)·대기 중 작업 수. 로그인 화면의 안내와 D4 로그아웃 확인 본문에 쓴다(잠긴 동안에도 대기 작업은 차례로
    * 시작된다, worker.md §11.5). 예약 대기(`scheduledAt`)는 뺀다: 예약이 풀려 시작할 때 판정을 다시 하므로(f7 DC-F7.14) 로그인하지
-   * 않은 동안에는 시작하지 못한다(검증 v3 ux-2, 개정 30 ②)
+   * 않은 동안에는 시작하지 못한다(검증 v3 ux-2, 개정 30 ②). 예약이 풀렸지만 슬롯이 없어 대기로 남은 작업(`#releasedWaiting`)도
+   * 시작 때 같은 판정을 다시 하므로 같은 논리로 뺀다(이슈 #349)
    */
   activeCount = $derived(
     [...this.state.jobs.values()].filter(
-      (j) => j.status === 'running' || j.status === 'pausing' || (j.status === 'queued' && j.scheduledAt == null),
+      (j) =>
+        j.status === 'running' ||
+        j.status === 'pausing' ||
+        (j.status === 'queued' && j.scheduledAt == null && !this.#releasedWaiting.has(j.id)),
     ).length,
   );
   /** "완료 항목 지우기"가 지울 것이 있는가. 받은 `.part`가 남은 건너뜀은 셸이 남긴다(manager `Job::clearable`). */
@@ -190,6 +194,11 @@ export class JobsStore {
     this.state = fromSnapshot(snapshot);
     this.queueOrder = nextQueueOrder([], this.state.jobs);
     this.#resetPhase();
+    // 예약이 풀린 대기 기억은 스냅샷에서 아직 예약 없는 대기인 작업만 남긴다(구독이 끊긴 사이 시작·멈춤 등으로 판정이 꺼졌다)
+    for (const id of [...this.#releasedWaiting]) {
+      const j = this.state.jobs.get(id);
+      if (!j || j.status !== 'queued' || j.scheduledAt != null) this.#releasedWaiting.delete(id);
+    }
     // 구독 전에 이미 돌던 실행: 시작한 때를 모르니 지금 설정으로 둔다(다시 구독이면 앞서 적은 값을 남긴다)
     for (const id of [...this.#cookiesAtStart.keys()]) if (!this.state.jobs.has(id)) this.#cookiesAtStart.delete(id);
     for (const j of this.state.jobs.values()) {
@@ -266,7 +275,7 @@ export class JobsStore {
    * 예약이 풀렸지만 슬롯이 없어 대기로 남은 작업(셸은 예약을 지운 `queued`를 먼저 보내고 pump한다). 실제로 받기 시작할 때
    * (`running`) 시작 낭독을 한다: 대기 행에 "시작했어요"를 읽지 않는다(F7-M3 리뷰 D2)
    */
-  #releasedWaiting = new Set<JobId>();
+  #releasedWaiting = new SvelteSet<JobId>();
 
   /** 예약 시작 낭독(DC-F7.12)의 조건: 예약에서 풀려 `running`이 된 순간. 풀린 뒤 대기면 기억해 두었다가 시작할 때 읽는다 */
   #trackScheduleStart(prev: JobDto | undefined, job: JobDto) {

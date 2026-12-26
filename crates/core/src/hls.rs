@@ -842,6 +842,27 @@ mod tests {
         ));
     }
 
+    /// 세그먼트 뒤에 처음 나온 MAP도, 세그먼트 전에 두 번 나온 MAP도 두 번째 MAP이다.
+    #[test]
+    fn rejects_map_after_segments_or_twice_before() {
+        let head = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n";
+        let late = format!(
+            "{head}#EXTINF:2.0,\na.m4v\n#EXT-X-MAP:URI=\"i.m4s\"\n#EXTINF:2.0,\nb.m4v\n#EXT-X-ENDLIST\n"
+        );
+        let twice = format!(
+            "{head}#EXT-X-MAP:URI=\"i.m4s\"\n#EXT-X-MAP:URI=\"j.m4s\"\n#EXTINF:2.0,\na.m4v\n#EXT-X-ENDLIST\n"
+        );
+        for text in [late, twice] {
+            assert!(
+                matches!(
+                    parse_media(&text, &media_base()),
+                    Err(Error::Unsupported(Unsupported::SecondMap))
+                ),
+                "{text}"
+            );
+        }
+    }
+
     #[test]
     fn rejects_key_aes() {
         let Err(Error::Unsupported(Unsupported::Encrypted(method))) =
@@ -1019,6 +1040,15 @@ mod tests {
                 ("CODECS", "avc1.64002A,mp4a.40.2"),
                 ("RESOLUTION", "1920x1080")
             ]
+        );
+    }
+
+    /// 빈 따옴표 값과 쉼표로 끝나는 따옴표 값도 다음 속성을 어긋나지 않게 읽는다.
+    #[test]
+    fn parse_attrs_empty_and_trailing_comma_quoted() {
+        assert_eq!(
+            parse_attrs(r#"A="",B="x,",C=1"#),
+            [("A", ""), ("B", "x,"), ("C", "1")]
         );
     }
 

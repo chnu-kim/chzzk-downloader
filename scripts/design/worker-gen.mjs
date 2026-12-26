@@ -7,7 +7,7 @@
 //             LICENSE.md(앱 자체의 PolyForm Strict 원문)는 APP_LICENSE로 옮긴다: Required Notice 줄의 저장소 주소는 운영자 표기로 바꾸고 <주소>의 꺾쇠를 뗀다
 //   help      help/*.md(+ help/ids.json) → worker/src/http/help.generated.ts
 //   docs      site/docs/*.md + site/docs/index.json → worker/src/http/docs.generated.ts (DOCS_NAV·DOCS)
-//   legal     site/legal/{privacy,terms}.md → worker/src/http/legal.generated.ts
+//   legal     site/legal/{privacy,terms}.md(지금 판, LEGAL) + site/legal/prior/<slug>-<시행일>.md(이전 판, LEGAL_PRIOR) → worker/src/http/legal.generated.ts
 //   마크다운 셋은 scripts/design/markdown.mjs 부분집합 하나로 읽고 서로의 링크·앵커를 확인한다(ADR-0039)
 // 사용: node scripts/design/worker-gen.mjs --write|--check [icons assets licenses help docs legal …] [--root <dir>]   (대상이 없으면 전부)
 //   --write  생성물을 다시 쓴다. help는 help/ids.json에 새 id를 덧붙인다(지우지 않는다: 추가만).
@@ -105,6 +105,11 @@ export const PATHS = {
   /** 정책 문서(ADR-0035): 이 순서로 생성물에 들어간다 */
   legalDir: 'site/legal',
   legal: ['privacy', 'terms'],
+  /**
+   * 정책 이전 판(이슈 #338): `<slug>-<YYYY-MM-DD 시행일>.md`, 주소는 /<slug>/<시행일>. 그 판이 화면에 보이던 글 그대로 두고
+   * {{상수}}는 그때 값의 글자로 굳힌다(코드 값이 바뀌어도 지난 판 글이 따라 바뀌지 않게)
+   */
+  legalPriorDir: 'site/legal/prior',
   out: {
     icons: 'worker/src/http/icons.generated.ts',
     assets: 'worker/src/http/assets.generated.ts',
@@ -484,6 +489,19 @@ function readDocsIndex(root) {
   return j;
 }
 
+/** 정책 이전 판 원천 → [{ name, slug, date }](정책 순서, 같은 정책은 새 판부터). 폴더가 없으면 빈 목록. 이름 규칙이 틀리면 GenError */
+export function legalPriorSource(root) {
+  if (!existsSync(join(root, PATHS.legalPriorDir))) return [];
+  const re = new RegExp(String.raw`^(${PATHS.legal.join('|')})-(\d{4}-\d{2}-\d{2})$`);
+  const real = (d) => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d;
+  const out = mdNames(root, PATHS.legalPriorDir).map((name) => {
+    const m = re.exec(name);
+    if (!m || !real(m[2])) throw new GenError(`${PATHS.legalPriorDir}/${name}.md: 이름은 <${PATHS.legal.join('|')}>-<YYYY-MM-DD 시행일>.md다`);
+    return { name, slug: m[1], date: m[2] };
+  });
+  return out.sort((a, b) => PATHS.legal.indexOf(a.slug) - PATHS.legal.indexOf(b.slug) || (a.date < b.date ? 1 : -1));
+}
+
 /** 대상별 메타 줄 규칙 */
 const META = {
   help: {},
@@ -493,7 +511,7 @@ const META = {
 
 /**
  * 세 원천을 모두 읽어 사이트 경로·앵커 표를 만든다(링크 확인용). 원천 오류는 GenError.
- * → { help: [{ id, …page }], docs: [{ slug, …page }], legal: [{ slug, …page }], paths, anchors }
+ * → { help: [{ id, …page }], docs: [{ slug, …page }], legal: [{ slug, …page }], prior: [{ slug, date, path, …page }](정책 이전 판), paths, anchors }
  */
 export function readSite(root) {
   const figures = figureSizes(root);
@@ -501,14 +519,16 @@ export function readSite(root) {
   const help = helpSource(root).map((id) => ({ id, rel: `${PATHS.helpDir}/${id}.md`, ...parse(`${PATHS.helpDir}/${id}.md`, 'help') }));
   const docs = existsSync(join(root, PATHS.docsDir)) ? mdNames(root, PATHS.docsDir).map((slug) => ({ slug, rel: `${PATHS.docsDir}/${slug}.md`, ...parse(`${PATHS.docsDir}/${slug}.md`, 'docs') })) : [];
   const legal = PATHS.legal.filter((slug) => existsSync(join(root, PATHS.legalDir, `${slug}.md`))).map((slug) => ({ slug, rel: `${PATHS.legalDir}/${slug}.md`, ...parse(`${PATHS.legalDir}/${slug}.md`, 'legal') }));
+  const prior = legalPriorSource(root).map(({ name, slug, date }) => ({ slug, date, path: `/${slug}/${date}`, rel: `${PATHS.legalPriorDir}/${name}.md`, ...parse(`${PATHS.legalPriorDir}/${name}.md`, 'legal') }));
   for (const d of docs) if (!ID_RE.test(d.slug)) throw new GenError(`${d.rel}: 파일 이름(slug)이 ^[a-z0-9-]+$가 아니다`);
-  const paths = new Set(['/', '/download', '/me', '/docs', '/help', '/licenses', ...docs.map((d) => `/docs/${d.slug}`), ...legal.map((l) => `/${l.slug}`)]);
+  const paths = new Set(['/', '/download', '/me', '/docs', '/help', '/licenses', ...docs.map((d) => `/docs/${d.slug}`), ...legal.map((l) => `/${l.slug}`), ...prior.map((p) => p.path)]);
   const anchors = new Map([
     // /help는 한 쪽이다: 주제 id(h2)와 주제 안 절 id(h3)가 한 앵커 집합이다(UI 개편 DC-27 연락 절)
     ['/help', new Set(help.flatMap((h) => [h.id, ...h.ids]))],
     ['/licenses', new Set(PATHS.licenseAnchors)],
     ...docs.map((d) => [`/docs/${d.slug}`, new Set(d.ids)]),
     ...legal.map((l) => [`/${l.slug}`, new Set(l.ids)]),
+    ...prior.map((p) => [p.path, new Set(p.ids)]),
   ]);
   const errs = [];
   // 도움말 소제목 id는 /help 한 페이지에 모이므로 장 id를 접두로 둔다(장 id·다른 장의 소제목과 겹치지 않는다)
@@ -539,8 +559,18 @@ export function readSite(root) {
     else if (l.previous >= l.effective || l.consent.at(-1) > l.effective) errs.push(`${l.rel}: 이전 시행은 시행일보다 이르고 동의 날짜는 시행일을 넘지 않아야 한다`);
   }
   for (const l of legal) errs.push(...linkErrors(l.rel, `/${l.slug}`, l.links, paths, anchors));
+  // 이전 판: 시행일은 파일 이름과 같고 그 정책의 지금 판보다 이르다. 동의 줄·관련 줄·{{상수}}는 두지 않는다
+  for (const p of prior) {
+    const cur = legal.find((l) => l.slug === p.slug);
+    if (p.effective !== p.date) errs.push(`${p.rel}: 시행:(${p.effective})이 파일 이름의 날짜(${p.date})와 다르다`);
+    if (cur !== undefined && p.date >= cur.effective) errs.push(`${p.rel}: 이전 판의 시행일은 지금 판(${cur.effective})보다 일러야 한다`);
+    if (p.previous !== null || p.consent !== null || p.change !== null) errs.push(`${p.rel}: 이전 판에는 이전 시행:·동의:·바뀐 요지:를 두지 않는다`);
+    if (p.related.length) errs.push(`${p.rel}: 정책 문서에는 관련: 줄을 두지 않는다`);
+    if (/\{\{[A-Z_]+\}\}/.test(readText(root, p.rel))) errs.push(`${p.rel}: 이전 판은 {{상수}} 대신 그때 값을 글자로 적는다`);
+    errs.push(...linkErrors(p.rel, p.path, p.links, paths, anchors));
+  }
   if (errs.length) throw new GenError(errs.join('\n'));
-  return { help, docs, legal, paths, anchors };
+  return { help, docs, legal, prior, paths, anchors };
 }
 
 /** 생성 모듈 안에 들어갈 수 없는 글자 확인(worker-config 모양 검사와 같은 목록) */
@@ -636,7 +666,19 @@ export function buildLegal(root) {
     assertClean(l.rel, v);
     return v;
   });
-  return { file: PATHS.out.legal, text: arrayModule('legal', `${PATHS.legalDir}/{${PATHS.legal.join(',')}}.md`, 'import type { MdPage } from "./markup";', [{ name: 'LEGAL', type: 'MdPage', items: pages }]) };
+  // 이전 판: slug는 그 정책의 slug이고 판은 시행일로 가른다(주소 /<slug>/<시행일>)
+  const prior = site.prior.map((p) => {
+    const v = pageJson(p.slug, p);
+    assertClean(p.rel, v);
+    return v;
+  });
+  return {
+    file: PATHS.out.legal,
+    text: arrayModule('legal', `${PATHS.legalDir}/{${PATHS.legal.join(',')}}.md ${PATHS.legalPriorDir}/*.md`, 'import type { MdPage } from "./markup";', [
+      { name: 'LEGAL', type: 'MdPage', items: pages },
+      { name: 'LEGAL_PRIOR', type: 'MdPage', items: prior },
+    ]),
+  };
 }
 
 /** help/ids.json 읽기 → { ids, retired } 또는 null(없음). 모양이 틀리면 GenError */

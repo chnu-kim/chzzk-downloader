@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { STATIC_PAGE_CACHE } from "../../src/http/reading";
 import { DOCS } from "../../src/http/docs.generated";
 import { LEGAL } from "../../src/http/legal.generated";
+import { LEGAL_PRIOR_PATHS } from "../../src/http/docs-view";
 import { ROBOTS_DISALLOW, indexedPaths, lastModOf, llmsSections } from "../../src/http/sitemap";
 import { COPY } from "../../src/http/copy";
 import { ORIGIN } from "./harness";
@@ -68,6 +69,21 @@ describe("sitemap.xml·robots.txt", () => {
   it("쿼리 변형도 canonical은 쿼리 없는 주소다", async () => {
     const t = await (await get("/?openExternalBrowser=1")).text();
     expect(t).toContain(`<link rel="canonical" href="${ORIGIN}/">`);
+  });
+});
+
+describe("정책 이전 판(이슈 #338)은 색인하지 않는다", () => {
+  it("이전 판 주소는 sitemap·llms.txt에 없고 noindex지만 robots.txt로 막지 않는다(noindex를 읽게 둔다)", async () => {
+    expect(LEGAL_PRIOR_PATHS.length).toBeGreaterThan(0);
+    const xml = await (await get("/sitemap.xml")).text();
+    const llms = await (await get("/llms.txt")).text();
+    for (const p of LEGAL_PRIOR_PATHS) {
+      expect(indexedPaths()).not.toContain(p);
+      expect([p, xml.includes(ORIGIN + p), llms.includes(ORIGIN + p)]).toEqual([p, false, false]);
+      expect([p, ROBOTS_DISALLOW.some((d) => p.startsWith(d))]).toEqual([p, false]);
+      const res = await get(p);
+      expect([p, res.status, res.headers.get("X-Robots-Tag")]).toEqual([p, 200, "noindex"]);
+    }
   });
 });
 

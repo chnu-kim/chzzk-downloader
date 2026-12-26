@@ -793,6 +793,26 @@ test('정렬선(ghost-edge): 감긴 줄의 끝이 된 유령 단추가 보정 �
   expect(hit(r, 'align', 'ghost-edge', /mid-b/)).toBe(false);
 });
 
+test('정렬선(ghost-edge): 카드 동작 줄이 감겨 줄 끝이 된 고정 동작 유령 단추가 보정 없이 들어오면 잡고, 보정한 쌍둥이·한 줄에 든 쌍둥이는 잡지 않는다(#346)', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 520 });
+  const css = `.btn-ghost{padding:0 6px;border:1px solid transparent;background:transparent;font:inherit;white-space:nowrap}.edge-end{margin-right:-7px}
+    .job-actions,.job-actions-end,.job-actions-tail{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;min-width:0;max-width:100%}
+    .fixed .job-actions,.fixed .job-actions-end,.fixed .job-actions-tail{column-gap:15px}
+    .more{width:24px;height:24px;padding:0;border:0}`;
+  // 실제 구조(동작 줄 > 끝 묶음 > 고정 동작 단추 + 나가기·[⋯] 덩어리). 150px이면 [열기] / [폴더에서 보기][⋯]로 감기고 260px이면 한 줄이다
+  const row = (cls: string, fixed: boolean, w: number) =>
+    `<article class="${fixed ? 'fixed' : ''}" style="width:${w}px;padding:0 12px"><div class="job-actions">
+      <div class="job-actions-end"><button class="btn btn-ghost ${cls}-open ${fixed ? 'edge-end' : ''}">열기</button><button class="btn btn-ghost ${cls}-folder ${fixed ? 'edge-end' : ''}">폴더에서 보기</button>
+        <div class="job-actions-tail"><span><button class="more" aria-label="더 보기">⋯</button></span></div></div></div></article>`;
+  const r = await run2(page, row('bad', false, 150) + row('good', true, 150) + row('one', false, 260), css);
+  expect(hit(r, 'align', 'ghost-edge', /bad-open/)).toBe(true);
+  expect(hit(r, 'align', 'ghost-edge', /good-/)).toBe(false);
+  // 한 줄이면 [열기]·[폴더에서 보기] 모두 뒤에 같은 줄 단추가 있어 줄 끝이 아니다(묶음 상자 끝이 아니라 동작 줄 기준)
+  expect(hit(r, 'align', 'ghost-edge', /one-/)).toBe(false);
+  // 감긴 [폴더에서 보기]는 뒤에 같은 줄 [⋯]이 있어 줄 끝이 아니다
+  expect(hit(r, 'align', 'ghost-edge', /bad-folder/)).toBe(false);
+});
+
 test('링크: 테두리·면이 있는 링크와 16px보다 가까운 이웃 링크를 잡고, 글자만 있는 링크·16 띄운 쌍둥이는 잡지 않는다', async ({ page }) => {
   await page.setViewportSize({ width: 720, height: 520 });
   const link = (cls: string, style = '') => `<span role="link" tabindex="0" class="${cls}" style="text-decoration:underline;${style}">링크 글자</span>`;
@@ -1311,6 +1331,29 @@ test('메뉴 가림: 토스트가 열린 메뉴 아래 항목을 덮으면 잡�
   // 열린 메뉴가 아래 행 단추를 덮는 것은 겹침(overlap)으로 세지 않는다(떠 있는 층의 뜻)
   expect(hit(good, 'overlap', 'control-covered', /under-menu/)).toBe(false);
   expect(good.findings.filter((f) => f.check === 'overlap' && /under-menu/.test(f.selector))).toEqual([]);
+});
+
+// ───────── #347: 대화상자 뒤에 가려진 토스트 ─────────
+const modalToastPage = (o: { modal: boolean; toastZ: number }) => `
+  <button class="behind">뒤 단추</button>
+  ${o.modal ? `<div class="scrim" style="position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.4);display:grid;place-items:center">
+    <div role="alertdialog" aria-modal="true" aria-label="동의" class="dlg" style="background:#fff;width:300px;height:220px;padding:8px">
+      <a href="#" class="privacy">개인정보 처리방침</a>
+      <div class="notice notice-inline" role="alert">브라우저를 열지 못했어요</div></div></div>` : ''}
+  <div class="toaster" style="position:fixed;left:0;right:0;bottom:8px;z-index:${o.toastZ};pointer-events:none">
+    <div class="notice notice-toast" style="pointer-events:auto;height:40px;margin:0 16px;background:#333;color:#fff">브라우저를 열지 못했어요</div></div>`;
+
+test('대화상자 뒤 토스트: 대화상자가 열린 동안 scrim 뒤 층의 토스트를 잡고, 대화상자가 없거나 토스트가 위 층인 쌍둥이·대화상자 안 인라인 알림은 잡지 않는다(#347)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 231 });
+  const bad = await run2(page, modalToastPage({ modal: true, toastZ: 40 }));
+  expect(hit(bad, 'toast', 'behind-modal', /notice-toast/)).toBe(true);
+  expect(bad.examined['toast-behind-modal']).toBe(1);
+  expect(hit(bad, 'toast', 'behind-modal', /notice-inline/)).toBe(false);
+  const noModal = await run2(page, modalToastPage({ modal: false, toastZ: 40 }));
+  expect(noModal.findings.filter((f) => f.check === 'toast' && f.kind === 'behind-modal')).toEqual([]);
+  const above = await run2(page, modalToastPage({ modal: true, toastZ: 60 }));
+  expect(above.findings.filter((f) => f.check === 'toast' && f.kind === 'behind-modal')).toEqual([]);
+  expect(above.examined['toast-behind-modal']).toBe(1);
 });
 
 // ───────── UI 개편 M14: 배너 ↔ 첫 절 간격(T64.11)·같은 문구 두 번(T04.9) ─────────

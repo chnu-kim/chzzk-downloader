@@ -303,6 +303,7 @@
     <Button
       variant="ghost"
       size="sm"
+      class="edge-end"
       tabindex={innerTab}
       loading={REQUEUE.includes(a) && requeuing}
       data-action={a}
@@ -324,6 +325,7 @@
           <Button
             variant="ghost"
             size="sm"
+            class="edge-end"
             tabindex={innerTab}
             aria-label={t(job.playbackKind === 'live' ? 'a11y.cancelLive' : 'a11y.cancelJob', { title: job.title })}
             data-action="cancel"
@@ -332,7 +334,7 @@
             {cancel.label}
           </Button>
         {:else if buttons.exit === 'remove'}
-          <Button variant="ghost" size="sm" tabindex={innerTab} data-action="remove" onclick={() => onaction('remove')}>
+          <Button variant="ghost" size="sm" class="edge-end" tabindex={innerTab} data-action="remove" onclick={() => onaction('remove')}>
             {jobActionLabel('remove', platform.os)}
           </Button>
         {/if}
@@ -492,6 +494,26 @@
     gap: var(--gap-sibling);
     min-width: 0;
     max-width: 100%;
+  }
+  /* 글자 단추(조건·고정 동작·나가기)는 늘 끝자리 보정(edge-end)을 단다: 좁은 창에서 묶음이 감겨 그 단추가 줄 끝이 되면(아주 크게 320
+     완료 행 [열기] / [폴더에서 보기][⋯], 실패 행 [목록에서 지우기] / [⋯]) 글자 끝이 카드 내용 끝선에 맞아야 한다(#346, 하네스
+     align/ghost-edge). 같은 줄에서 뒤에 이어지는 단추·묶음과의 사이는 보정이 당긴 만큼 사이 간격을 넓혀 되돌린다(한 줄일 때 상자 사이
+     --gap-sibling 그대로, T52.5 자리도 그대로). 사이 간격은 같은 줄 항목 사이에만 들어가 감긴 줄의 시작·끝을 밀지 않는다. 묶음의 마지막
+     단추가 묶음 끝을 당기므로 바깥 줄(.job-actions)·끝 묶음의 사이 간격도 넓힌다. 강제 색에서는 단추 테두리가 보여 보정이 접히므로(ui.css)
+     간격도 되돌린다 */
+  .job-actions,
+  .job-actions-lead,
+  .job-actions-end,
+  .job-actions-tail {
+    column-gap: calc(var(--gap-sibling) + var(--space-6));
+  }
+  @media (forced-colors: active) {
+    .job-actions,
+    .job-actions-lead,
+    .job-actions-end,
+    .job-actions-tail {
+      column-gap: var(--gap-sibling);
+    }
   }
   .job-more {
     margin-inline-end: calc(0px - var(--space-4));

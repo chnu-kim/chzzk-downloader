@@ -80,3 +80,5 @@
 | 2026-12-24 | `size.bundle.windows-msi` | 12689408 → 13225984 | 같은 PR #337. PR 실행 51585268406 bundle (windows-latest) 측정값, +4.23% |
 | 2026-12-24 | `size.binary.darwin` | 27820176 → 28856016 | 같은 PR #337. bundle (macOS)는 PR에서 돌지 않아 feat/app-v2 dispatch 실행 51605120270 bundle (macos-latest) 측정값, +3.72% |
 | 2026-12-24 | `size.bundle.darwin-dmg` | 8975427 → 9337829 | 같은 PR #337. dispatch 실행 51605120270 bundle (macos-latest) 측정값, +4.04% |
+| 2026-12-26 | `size.binary.windows-cli` | 10313728 → 10688000 | PR #384 Windows 데이터 폴더 이전(app.md 973). PR 실행 51858701680 bundle (windows-latest) 측정값, +3.63%. master(98c655d1)에서 이미 10567168(+2.46%)이었고 이 PR이 더한 것은 120832바이트다 |
+| 2026-12-26 | `size.bundle.windows-setup` | 9218430 → 9559248 | 같은 PR #384. 같은 실행 측정값, +3.70%. master에서 이미 9446452(+2.47%)였고 이 PR이 더한 것은 약 113 KB다. msi·GUI 바이너리는 허용 안이라 그대로 둔다 |

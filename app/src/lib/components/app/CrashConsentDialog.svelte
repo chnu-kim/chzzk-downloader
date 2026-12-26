@@ -7,12 +7,14 @@
   // 그 바로 왼쪽 [보내기](neutral). Esc = [보내지 않기](M-2). 확인란 뒤(Tab 순서 링크 → 확인란 → 펼침 요약 → 단추) '보낼 내용'
   // 펼침(DC-F2.12, 기본 접힘, 열 때마다 접힘): 안은 caption → 고정폭 블록이고 블록 글은 셸이 보낼 바이트 그대로(E-11, 구현 중 변경 503).
   import * as api from '../../api';
+  import { errorCopy, toAppError } from '../../copy/errors';
   import { t } from '../../copy/ko';
-  import { CRASH_KEEP_DAYS, crash, failed } from '../../stores/crash.svelte';
+  import { CRASH_KEEP_DAYS, crash } from '../../stores/crash.svelte';
   import Checkbox from '../ui/Checkbox.svelte';
   import Dialog from '../ui/Dialog.svelte';
   import Disclosure from '../ui/Disclosure.svelte';
   import Link from '../ui/Link.svelte';
+  import Notice from '../ui/Notice.svelte';
   import ReportBlock from '../ui/ReportBlock.svelte';
 
   const kind = $derived(crash.consent);
@@ -20,10 +22,19 @@
   let shown = $state<'once' | 'auto'>('once');
   // '보낼 내용' 펼침은 열 때마다 접힌 채로 시작한다(기본 접힘, 열림을 기억하지 않는다)
   let previewOpen = $state(false);
+  /** 처리방침 링크 실패 글(링크 바로 아래 인라인 Notice). 열 때마다 비운다 */
+  let privacyError = $state<string | null>(null);
+  /**
+   * 처리방침 링크 호출 번호(반응형 아님). 호출마다·열 때마다 올려, 늦게 돌아온 지난 호출의 실패가 그 뒤 호출의 결과나 다시 연
+   * 대화상자에 붙지 않게 한다(빠르게 두 번 눌러 늦은 실패 + 빠른 성공, 실패 전에 닫았다 다시 열기)
+   */
+  let privacySeq = 0;
   $effect.pre(() => {
     if (kind) {
       shown = kind;
       previewOpen = false;
+      privacyError = null;
+      privacySeq++;
     }
   });
   /**
@@ -35,14 +46,19 @@
   }
 
   /**
-   * 브라우저를 열지 못하면 오류 토스트 한 줄(F2-M4 리뷰 D4: 동의 전에 처리방침을 읽을 길이 조용히 막히지 않게). 대화상자는 그대로
-   * 열려 있고 토스트는 닫을 때까지 남는다(danger). 글은 `help.ts` `openHelp`·정보 절 링크와 같은 `errorCopy` 제목
+   * 브라우저를 열지 못하면 링크 바로 아래 인라인 오류 한 줄(F2-M4 리뷰 D4: 동의 전에 처리방침을 읽을 길이 조용히 막히지 않게).
+   * 토스트로 내면 대화상자(`--z-dialog`) 뒤 층이라 대화상자가 창을 거의 덮는 크기(아주 크게 320)에서 가려진다(#347, patterns.md §1.2
+   * "대화상자 안 동작 실패" 행). 글은 `help.ts` `openHelp`·정보 절 링크와 같은 `errorCopy` 제목. 다시 누르면 먼저 지워
+   * 같은 실패가 되풀이돼도 Notice가 새로 붙어 다시 읽힌다. 성공하면 지운다. 실패는 마지막 호출의 것이고 대화상자가 열려 있을 때만
+   * 붙인다(`privacySeq`)
    */
   async function openPrivacy() {
+    const my = ++privacySeq;
+    privacyError = null;
     try {
       await api.openWebPage('privacy');
     } catch (e) {
-      failed(e);
+      if (my === privacySeq && kind !== null) privacyError = errorCopy(toAppError(e), { place: 'other' }).title;
     }
   }
 </script>
@@ -61,6 +77,9 @@
   <p>{t('crash.consent.optional')}</p>
   <p>{t('crash.consent.withdraw')}</p>
   <p class="privacy"><Link variant="web" onclick={() => void openPrivacy()} label={t('auth.privacy')} /></p>
+  {#if privacyError !== null}
+    <div class="privacy-error" data-privacy-error><Notice variant="inline" tone="danger">{privacyError}</Notice></div>
+  {/if}
   {#if shown === 'once'}
     <!-- 확인란(C-f2-19, 기본 해제). 자동 판은 스위치를 켠 행동이 곧 "앞으로 자동"이라 두지 않는다(사양 보충 S-3) -->
     <div class="check"><Checkbox bind:value={crash.autoFuture} label={t('crash.consent.auto')} /></div>
@@ -87,6 +106,9 @@
   }
   .privacy {
     margin-top: var(--space-12);
+  }
+  .privacy-error {
+    margin-top: var(--space-8);
   }
   .check {
     margin-top: var(--space-8);

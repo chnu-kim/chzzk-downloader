@@ -274,7 +274,8 @@ export function checkGeneratedThirdParty(text) {
 export const GENERATED_MD_EXPORTS = {
   [GENERATED_HELP_FILE]: [['HELP', 'HelpTopic']],
   [GENERATED_DOCS_FILE]: [['DOCS_NAV', 'DocsGroup'], ['DOCS', 'MdPage']],
-  [GENERATED_LEGAL_FILE]: [['LEGAL', 'MdPage']],
+  // LEGAL_PRIOR: 정책 이전 판(이슈 #338). slug는 그 정책의 slug이고 판은 시행일(effective)로 가른다
+  [GENERATED_LEGAL_FILE]: [['LEGAL', 'MdPage'], ['LEGAL_PRIOR', 'MdPage']],
 };
 // 링크 주소: 사이트 안 경로(//로 시작하지 않는다)·같은 페이지 앵커·운영자 메일만(ADR-0039·0041, 저장소·외부 주소 없음)
 const MD_HREF = /^(?:\/(?!\/)[a-z0-9/_.-]*(?:#[a-z0-9-]+)?|#[a-z0-9-]+|mailto:chanuuuu@naver\.com)$/;
@@ -407,7 +408,8 @@ export function checkGeneratedMarkdown(file, text) {
       }
       if (!mdStringsClean(v)) errs.push(`${at}: 글자에 < · 백틱 · \${가 있다`);
       errs.push(...mdPageErrors(v, type, at));
-      const id = type === 'DocsGroup' ? null : (v?.id ?? v?.slug);
+      // 이전 판은 한 정책에 여럿이라 slug와 시행일을 함께 키로 본다(지금 판과 겹치지 않게 내보내기 이름도 붙인다)
+      const id = type === 'DocsGroup' ? null : name === 'LEGAL_PRIOR' ? `${name}:${v?.slug}/${v?.effective}` : (v?.id ?? v?.slug);
       if (id !== null) {
         if (ids.has(id)) errs.push(`${at}: id ${id}이(가) 두 번 있다`);
         ids.add(id);
@@ -415,7 +417,8 @@ export function checkGeneratedMarkdown(file, text) {
       n++;
     }
     if (lines[i] !== '];') return bad(`${name} 끝 줄`);
-    if (n === 0) errs.push(`${file}: ${name}에 항목이 없다`);
+    // 정책 이전 판은 없을 수 있다(첫 판만 있는 정책)
+    if (n === 0 && name !== 'LEGAL_PRIOR') errs.push(`${file}: ${name}에 항목이 없다`);
     i++;
   }
   if (i !== lines.length) return bad('내보내기 뒤에 줄이 더 있다');

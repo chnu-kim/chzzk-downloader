@@ -589,7 +589,7 @@ AppKit Tahoe 실측 regular 24 · large 28 · extraLarge 36(`E-APPLE-19`, `E-DES
 | `--z-drop` | 30 | 드롭 오버레이 |
 | `--z-toast` | 40 | 토스트 |
 | `--z-menu` | 45 | 메뉴·팝업 목록. 토스트 위다: 사용자가 방금 연 표면이 비모달 알림에 덮여 항목을 누를 수 없으면 안 된다(WCAG 2.4.11, UI 개편 개정 13 ①, ADR-0088). 하네스 `menu/covered` |
-| `--z-dialog` | 50 | 대화상자 + scrim(가장 위. 모달 중 토스트는 scrim 뒤에 남고 오류 토스트는 닫을 때까지 남으므로 유실되지 않는다) |
+| `--z-dialog` | 50 | 대화상자 + scrim(가장 위. 모달 중 토스트는 scrim 뒤에 남고 오류 토스트는 닫을 때까지 남으므로 유실되지 않는다. 대화상자 안 동작의 실패는 토스트가 아니라 대화상자 안 인라인이다, patterns.md §1.2) |
 
 강제 `design-lint`(`z-index` 리터럴 금지) + `design-tokens`(각 토큰 사용처 정확히 1개 컴포넌트).
 

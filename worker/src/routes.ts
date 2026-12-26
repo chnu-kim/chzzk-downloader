@@ -1,7 +1,7 @@
 // 경로 표(데이터)와 진입 처리(docs/design/worker.md §4). 라우터 의존성 없이 표 + 정확한 경로 비교다.
 //
 // /health, 로그인 흐름(/auth/*, 앱은 루프백 수령 /auth/redeem, /auth/poll은 비석), 앱 세션(/auth/refresh·/auth/logout·/api/me), 릴리스 읽기(/update/:current·/releases/**),
-// 랜딩(/)·설치 파일(/download)·에셋(/assets/:file, /favicon.ico)·웹 로그아웃·내 기기(/me, /me/*)·관리(/admin*)·서비스 공지(/notice)·읽기 페이지(/help·/privacy·/terms·/licenses)·문서(/docs·/docs/:slug),
+// 랜딩(/)·설치 파일(/download)·에셋(/assets/:file, /favicon.ico)·웹 로그아웃·내 기기(/me, /me/*)·관리(/admin*)·서비스 공지(/notice)·읽기 페이지(/help·/privacy·/privacy/:version·/terms·/licenses)·문서(/docs·/docs/:slug),
 // 초대(/invite/:token·start·accept)·편집자 완료·그만두기(/me/delegations/*)·앱 편집자 API(/api/editors/*·/api/delegations/leave). auth 값(자격 종류 §4)으로 자격 × 경로 행렬 테스트를 만든다(§4.5).
 // 처리 순서: 설정 검사(실패하면 모든 경로 500, /health는 503) → 요청 출처 = PUBLIC_ORIGIN → 경로 표 → 핸들러.
 // 표에 없는 경로: GET·HEAD이고 API 접두(JSON_PREFIXES)로 시작하지 않으면 HTML 404, 그 밖은 JSON not_found(ADR-0044).
@@ -26,7 +26,7 @@ import { inviteGonePage } from "./http/invite-view";
 import { llmsTxt, robots, sitemap } from "./http/sitemap";
 import { download, landing, meErase, meErasePage, mePage, meRevoke, webLogout } from "./http/landing";
 import { notice } from "./http/notice";
-import { doc, docsFaq, docsHome, docsSlash, help, licenses, privacy, terms } from "./http/reading";
+import { doc, docsFaq, docsHome, docsSlash, help, licenses, privacy, privacyPrior, terms } from "./http/reading";
 import { errorJson, json, withCommonHeaders } from "./http/respond";
 import { logout, me, refresh } from "./http/session";
 import { update } from "./http/update";
@@ -112,6 +112,8 @@ export const ROUTES: readonly Route[] = [
   // 읽기 페이지(도움말·개인정보 처리방침·오픈소스 라이선스, 계약 §5). 자격 없이 누구나 읽는다
   { method: "GET", pattern: "/help", auth: "none", handler: help },
   { method: "GET", pattern: "/privacy", auth: "none", handler: privacy },
+  // 처리방침 이전 판(이슈 #338): :version은 그 판의 시행일(YYYY-MM-DD). 모르는 값은 HTML 404, 색인하지 않는다
+  { method: "GET", pattern: "/privacy/:version", auth: "none", handler: privacyPrior },
   { method: "GET", pattern: "/licenses", auth: "none", handler: licenses },
   { method: "GET", pattern: "/terms", auth: "none", handler: terms },
   // 사용자 문서(ADR-0039). /docs/는 301 /docs, 모르는 slug는 HTML 404
@@ -201,6 +203,7 @@ export const PAGE_ROUTES: ReadonlySet<string> = new Set([
   "GET /admin/:channelId/disallow",
   "GET /help",
   "GET /privacy",
+  "GET /privacy/:version",
   "GET /licenses",
   "GET /terms",
   "GET /docs",
@@ -230,6 +233,7 @@ export const HEAD_AS_GET: ReadonlySet<string> = new Set([
   "/admin/:channelId/disallow",
   "/help",
   "/privacy",
+  "/privacy/:version",
   "/licenses",
   "/terms",
   "/docs",

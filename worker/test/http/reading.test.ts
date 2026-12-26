@@ -6,7 +6,9 @@ import { escapeHtml } from "../../src/core/html";
 import { COPY } from "../../src/http/copy";
 import { DOCS, DOCS_NAV } from "../../src/http/docs.generated";
 import { HELP } from "../../src/http/help.generated";
-import { LEGAL } from "../../src/http/legal.generated";
+import { exports } from "cloudflare:workers";
+import { LEGAL, LEGAL_PRIOR } from "../../src/http/legal.generated";
+import { LEGAL_PRIOR_PATHS } from "../../src/http/docs-view";
 import { FLASH_MAX_AGE, FLOW_MAX_AGE, SESSION_MAX_AGE } from "../../src/core/cookies";
 import { ERASE_CODE_PERIOD_MS } from "../../src/core/erase-code";
 import { CRASH_BODY_KEYS, CRASH_KEEP_DAYS, CRASH_ROW_CAP } from "../../src/core/crash";
@@ -26,7 +28,7 @@ import { A1, B2 } from "../store/helpers";
 
 /** 줄바꿈 묶음(span.tok: 코드 블록의 짧은 낱말·목차 항목의 끝 두 낱말, 4회차)을 벗긴 글자 */
 const untok = (s: string): string => s.replace(/<span class="tok">([^<]*)<\/span>/g, "$1");
-import { allowedChannel, Browser, countingSend, h1Of, resetStore, useClock, webLoginHttp } from "./harness";
+import { allowedChannel, Browser, countingSend, h1Of, ORIGIN, resetStore, useClock, webLoginHttp } from "./harness";
 
 let fake: FakeChzzk;
 let net: FakeNet;
@@ -494,6 +496,72 @@ describe("/privacy", () => {
       expect(t).not.toContain("[^");
       expect(t).not.toContain("초안");
     }
+  });
+});
+
+describe("/privacy/:version(처리방침 이전 판, 이슈 #338)", () => {
+  const shown = (iso: string) => iso.split("-").map(Number).join(". ") + ".";
+  const plain = (t: string) => untok(t).replaceAll("\u00a0", " ");
+
+  it("이전 판은 실제로 시행된 두 판(2026. 12. 24.·2026. 12. 17.)이고 새 판부터다", () => {
+    expect(LEGAL_PRIOR.map((p) => [p.slug, p.effective])).toEqual([
+      ["privacy", "2026-12-24"],
+      ["privacy", "2026-12-17"],
+    ]);
+    expect(LEGAL_PRIOR_PATHS).toEqual(["/privacy/2026-12-24", "/privacy/2026-12-17"]);
+  });
+
+  it.each(LEGAL_PRIOR_PATHS)("%s: 자격 없이 200, 색인하지 않음, 시행일, 위치 줄이 지금 판으로 잇는다, 그 판의 시행 문장", async (path) => {
+    const res = await new Browser().get(path);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+    // 지난 글이 검색 결과에서 지금 판과 겨루지 않는다: noindex, canonical·og 없음(sitemap·llms.txt에도 없다, seo.test)
+    expect(res.headers.get("X-Robots-Tag")).toBe("noindex");
+    const t = plain(await res.text());
+    expect(t).not.toContain('rel="canonical"');
+    expect(t).not.toContain('property="og:');
+    const date = path.slice("/privacy/".length);
+    expect(h1Of(t)).toBe(COPY.privacyTitle);
+    expect(t).toContain(`<p class="meta">${COPY.effectiveLabel} <time class="num" datetime="${date}">${shown(date)}</time> · <a href="#history">바뀐 점</a></p>`);
+    expect(t).toContain(`<li><a href="/privacy">${COPY.privacyTitle}</a><span class="crumb-sep" aria-hidden="true">›</span></li><li><span aria-current="page">${COPY.effectiveLabel} ${shown(date)}</span></li>`);
+    expect(t).toContain(`이 처리방침은 ${shown(date)}부터 시행합니다.`);
+    // 머리글 구역은 지금 판과 같은 ‘문서’다
+    expect(t).toMatch(/<a href="\/docs" aria-current="true">/);
+  });
+
+  it("지금 판 시행 전에도 이전 판에는 예정 변경 안내가 없다", async () => {
+    vi.setSystemTime(Date.parse("2027-01-15T00:00:00+09:00"));
+    expect(await (await new Browser().get("/privacy")).text()).toContain('id="legal-change-body"');
+    for (const p of LEGAL_PRIOR_PATHS) expect(await (await new Browser().get(p)).text(), p).not.toContain('id="legal-change-body"');
+  });
+
+  it("지금 판의 바뀐 점 표에서 이전 판마다 그 판으로 가는 링크가 있고, 본문 끝(표 아래)에 승인 문구 틀의 이전 판 링크가 판마다 하나씩 새 판부터 있다", async () => {
+    const t = plain(await (await new Browser().get("/privacy")).text());
+    // 판마다 표의 적용 기간 칸 링크 하나 + 본문 끝 링크 하나
+    expect(LEGAL_PRIOR_PATHS.map((p) => [p, count(t, new RegExp(`href="${p}"`, "g"))])).toEqual([
+      ["/privacy/2026-12-24", 2],
+      ["/privacy/2026-12-17", 2],
+    ]);
+    // 사용자 승인 문구(이슈 #338 결정 a, 12. 24. 판 줄은 2026-12-26 추가 승인): 한 글자도 바꾸지 않는다
+    const links = [
+      '<a href="/privacy/2026-12-24">이전 판 보기(2026. 12. 24. 시행)</a>',
+      '<a href="/privacy/2026-12-17">이전 판 보기(2026. 12. 17. 시행)</a>',
+    ];
+    for (const link of links) {
+      expect(count(t, new RegExp(link.replace(/[.()]/g, "\\$&"), "g"))).toBe(1);
+      expect(t.indexOf(link)).toBeGreaterThan(t.lastIndexOf("</table>"));
+    }
+    expect(t.indexOf(links[0]!)).toBeLessThan(t.indexOf(links[1]!));
+  });
+
+  it("모르는 판은 HTML 404(값을 본문에 다시 쓰지 않는다), 끝 빗금은 정규 주소로 301", async () => {
+    for (const p of ["/privacy/2026-12-18", "/privacy/2027-02-01", "/privacy/x"]) {
+      const res = await new Browser().get(p);
+      expect([p, res.status]).toEqual([p, 404]);
+      if (p !== "/privacy/x") expect(await res.text()).not.toContain(p.slice("/privacy/".length));
+    }
+    const res = await exports.default.fetch(`${ORIGIN}/privacy/2026-12-17/`, { redirect: "manual" });
+    expect([res.status, res.headers.get("Location")]).toEqual([301, "/privacy/2026-12-17"]);
   });
 });
 

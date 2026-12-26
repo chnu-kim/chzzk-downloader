@@ -24,6 +24,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { ROOT } from './gates.mjs';
+import { listenLoopback } from './loopback-port.mjs';
 
 // testdata/hls/video_info.json의 videoNo와 그 주소(앱 입력줄에 넣는다)
 export const HLS_VIDEO_NO = 9000001;
@@ -147,11 +148,11 @@ export function start({ root = ROOT, port = 0 } = {}) {
       }
       res.writeHead(200, { 'content-type': hit[0], 'content-length': hit[1].length }).end(hit[1]);
     });
-    server.on('error', reject);
-    server.listen(port, '127.0.0.1', () => {
-      const url = `http://127.0.0.1:${server.address().port}/`;
+    // port 0(자동)이면 fetch가 막는 포트를 피한다(시험·e2e-native가 fetch로 붙는다)
+    listenLoopback(server, { port }).then((p) => {
+      const url = `http://127.0.0.1:${p}/`;
       resolve({ url, log, close: () => new Promise((r) => server.close(() => r())) });
-    });
+    }, reject);
   });
 }
 
@@ -285,11 +286,11 @@ export function startWorker({ channelId = OWN_CHANNEL_ID, delegated = [] } = {})
         res.writeHead(r.status, { 'content-type': JSON_TYPE, 'content-length': buf.length, ...(r.headers ?? {}) }).end(buf);
       });
     });
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const origin = `http://127.0.0.1:${server.address().port}`;
+    // 로그인 흐름이 fetch로 붙으므로 fetch가 막는 포트는 피한다
+    listenLoopback(server).then((p) => {
+      const origin = `http://127.0.0.1:${p}`;
       resolve({ origin, log, close: () => new Promise((r) => server.close(() => r())) });
-    });
+    }, reject);
   });
 }
 

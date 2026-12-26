@@ -466,7 +466,18 @@ export function install(scenario: Scenario = {}): E2EController {
   const checkedExisting = new Set<string>();
   let picked: string | null = scenario.pickFolder ?? null;
   let clip: string | null = scenario.clipboardLink ?? null;
-  const jobs = new Map<number, JobDto>((scenario.jobs ?? []).map((j) => [j.id, j]));
+  // 셸의 missing은 메모리에 있어 웹뷰 새로고침(셸은 그대로)에도 남는다(DC-55 (4), T55.6): 파일 없음으로 본 작업 번호를 sessionStorage에 둔다
+  const MISSING_IDS = '__e2e.missing';
+  const savedMissing: number[] = (() => {
+    try {
+      return JSON.parse(sessionStorage.getItem(MISSING_IDS) ?? '[]') as number[];
+    } catch {
+      return [];
+    }
+  })();
+  const jobs = new Map<number, JobDto>(
+    (scenario.jobs ?? []).map((j) => [j.id, j.status === 'completed' && savedMissing.includes(j.id) ? { ...j, missing: true } : j]),
+  );
   let nextId = Math.max(0, ...jobs.keys()) + 1;
   // 가짜 시계: 작업 생성·완료 시각은 실제 시각이 아니라 고정 값이다(화면의 "완료 · … · 시각"이 실행마다 같게)
   let clock = 1_767_322_800; // 2026-01-02 12:00:00 KST
@@ -528,11 +539,23 @@ export function install(scenario: Scenario = {}): E2EController {
   };
   const files: Record<number, FileState> = { ...scenario.files };
   const fileOf = (id: number): FileState => files[id] ?? 'present';
+  const storeMissing = (id: number, missing: boolean) => {
+    try {
+      const now = new Set(JSON.parse(sessionStorage.getItem(MISSING_IDS) ?? '[]') as number[]);
+      if (missing) now.add(id);
+      else now.delete(id);
+      sessionStorage.setItem(MISSING_IDS, JSON.stringify([...now]));
+    } catch {
+      // 저장소를 못 쓰는 문맥은 새로고침 유지만 없다
+    }
+  };
+  const forgetMissing = (id: number) => storeMissing(id, false);
   /** 셸 `DownloadManager::set_missing` 흉내: 완료 작업만, 값이 바뀔 때만 status 이벤트 한 번 */
   const markMissing = (id: number, missing: boolean) => {
     const j = must(id);
     if (j.status !== 'completed' || j.missing === missing) return;
     put({ ...j, missing });
+    storeMissing(id, missing);
   };
   const must = (id: number): JobDto => {
     const j = jobs.get(id);
@@ -1069,6 +1092,7 @@ export function install(scenario: Scenario = {}): E2EController {
       // 셸 흉내(DC-55 (4)): 완료는 파일이 없고 "처음부터"일 때만 다시 줄 선다(생방송 제외). 그 밖 완료는 invalidInput
       if (j.status === 'completed' && !(a.restart && j.playbackKind !== 'live' && fileOf(j.id) !== 'present')) throw err('invalidInput');
       // 셸 흉내(f7 DC-F7.7): 놓친 예약의 [이어받기]는 예약을 지우고 받는다
+      forgetMissing(j.id);
       put({ ...j, status: 'queued', error: null, missing: false, scheduledAt: null, partialBytes: a.restart ? null : j.partialBytes, partialTotalBytes: a.restart ? null : j.partialTotalBytes });
       return null;
     },

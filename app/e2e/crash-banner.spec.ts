@@ -300,8 +300,9 @@ test('AC-F2-16: 스위치 켬 → D10 자동 판(확인란 없음) → [보내�
 
 const appError = (code: AppError['code']): AppError => ({ code, message: code, stage: null, resumable: false, payload: null });
 
-// F2-M4 리뷰 D3·D4: 결정 쓰기·처리방침 링크 실패가 조용히 묻히지 않는다(오류 토스트 한 줄, 다른 command 실패와 같은 글)
-test('스위치 끔 쓰기 실패 → 오류 토스트·스위치 켜진 채 / D10 처리방침 링크 실패 → 오류 토스트·대화상자 그대로', async ({ app }) => {
+// F2-M4 리뷰 D3·D4: 결정 쓰기·처리방침 링크 실패가 조용히 묻히지 않는다(다른 command 실패와 같은 글). 결정 쓰기는 오류 토스트,
+// 대화상자 안 처리방침 링크는 링크 아래 인라인(대화상자 뒤 층의 토스트는 창을 덮는 대화상자에 가려진다, #347)
+test('스위치 끔 쓰기 실패 → 오류 토스트·스위치 켜진 채 / D10 처리방침 링크 실패 → 링크 아래 인라인 오류·대화상자 그대로', async ({ app }) => {
   const { page } = app;
   await app.open({ auth: signedIn, info: { crashReportAuto: true, crashNotice: PANIC } });
   await page.getByRole('button', { name: t('header.settings') }).click();
@@ -322,8 +323,42 @@ test('스위치 끔 쓰기 실패 → 오류 토스트·스위치 켜진 채 / D
   await expect(d).toBeVisible();
   await app.ctl((c, e) => c.failNext('open_web_page', e), appError('internal'));
   await d.getByRole('link', { name: t('auth.privacy') }).click();
-  await expect(toast.getByText(errorCopy(appError('internal'), { place: 'other' }).title, { exact: true })).toHaveCount(1);
+  await expect(d.getByRole('alert')).toHaveText(errorCopy(appError('internal'), { place: 'other' }).title);
+  await expect(toast.getByText(errorCopy(appError('internal'), { place: 'other' }).title, { exact: true })).toHaveCount(0);
   await expect(d).toBeVisible();
+});
+
+// #347: 대화상자가 창을 거의 덮는 크기(아주 크게 320×231)에서도 처리방침 링크 실패가 보인다. 오류는 대화상자 안(링크 바로 아래)이라
+// 대화상자(--z-dialog) 뒤에 가려지지 않고, 그 자리를 실제로 맨 위에서 그리는 것이 그 오류다(elementFromPoint)
+test('#347 아주 크게 320×231: D10 처리방침 링크 실패 → 대화상자 안 인라인 오류가 맨 위에 보이고 토스트 0, 닫아도 토스트로 옮겨 가지 않음', async ({ app }) => {
+  const { page } = app;
+  await page.setViewportSize({ width: 320, height: 231 });
+  await app.open({ auth: signedIn, info: { crashNotice: PANIC }, settings: { textScale: 'x-large' } });
+  await review(page).click();
+  const d = d10(page);
+  await expect(d).toBeVisible();
+  await app.ctl((c, e) => c.failNext('open_web_page', e), appError('internal'));
+  await d.getByRole('link', { name: t('auth.privacy') }).click();
+  const err = d.getByRole('alert');
+  await expect(err).toHaveText(errorCopy(appError('internal'), { place: 'other' }).title);
+  await err.scrollIntoViewIfNeeded();
+  await expect(err).toBeInViewport({ ratio: 1 });
+  const onTop = await err.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return hit !== null && el.closest('.notice')!.contains(hit);
+  });
+  expect(onTop).toBe(true);
+  await expect(page.locator('.notice-toast')).toHaveCount(0);
+  // 대화상자 안이라 inert 밖이고, 포커스는 링크에 남는다(알림은 포커스를 가져가지 않는다)
+  await expect(err).not.toHaveAttribute('inert');
+  expect(await err.evaluate((el) => el.closest('[inert]') === null)).toBe(true);
+  await expect(d.getByRole('link', { name: t('auth.privacy') })).toBeFocused();
+  await app.axe('D10 처리방침 링크 실패 인라인 오류');
+  // [보내지 않기]로 닫아도 오류가 토스트로 옮겨 가지 않는다(한 사건 한 수단)
+  await d.getByRole('button', { name: t('crash.consent.dontSend') }).click();
+  await expect(d).toHaveCount(0);
+  await expect(page.locator('.notice-toast')).toHaveCount(0);
 });
 
 // 셸 crash_send.rs `Body` 필드 순서(= Worker CRASH_BODY_KEYS 집합). 미리 보기 펼침의 키 목록이 이것과 같아야 한다(AC-F2-14)

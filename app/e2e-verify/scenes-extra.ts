@@ -6,7 +6,7 @@
 // ui/ 컴포넌트를 상태 매트릭스로 그린 것이라(Gallery.svelte 머리 주석) 컴포넌트 상태 구별·비텍스트 대비를 한 화면에서 모두 잴 수 있다.
 // 갤러리 고유 배치(g-*, 섹션 제목·견본 틀)는 앱 화면이 아니므로 rules.ts 허용 목록에서 갤러리 장면만 좁게 거른다.
 import type { Locator, Page } from '@playwright/test';
-import type { AppError, AuthStatusDto, EditorsDto, ErrorCode, JobDto, Os, ResolvedDto, UpdateInfoDto } from '../src/lib/bindings';
+import type { AppError, AuthStatusDto, CrashNoticeDto, EditorsDto, ErrorCode, JobDto, Os, ResolvedDto, UpdateInfoDto } from '../src/lib/bindings';
 import { liveResolved, resolved, vodResolved } from '../src/test/fixtures';
 import { job, liveProg, MY_CHANNEL_ID, OTHER_CHANNEL_ID, prog, SAME_PREFIX_TITLES } from '../src/test/jobFixtures';
 import { CHECK_DEBOUNCE_MS, t } from '../e2e/copy';
@@ -97,6 +97,13 @@ const fixClipboard = (app: App, ok: boolean) =>
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => (good ? Promise.resolve() : Promise.reject(new Error('합성 거부'))) } });
   }, ok);
 const toast = (p: Page) => p.locator('.notice-toast');
+/** 동의 전 패닉 기록(B6 배너 [검토…] → D10 이번 건 판) */
+const d10Panic = (now: number): CrashNoticeDto => ({
+  crash: { exit: 'panic', panickedAt: now - 3600, location: 'crates/shell/src/app.rs:42' },
+  acknowledged: false,
+  send: 'pending',
+  autoEligible: true,
+});
 const done = (id: number, title: string): JobDto => job(id, { title, status: 'completed', finalBytes: 3_000_000_000, finishedAt: 1_767_322_000 + id });
 
 /**
@@ -1347,6 +1354,24 @@ export const EXTRA_SCENES: VScene[] = [
       await app.page.getByRole('switch', { name: t('settings.crashReportAuto') }).click();
     },
     ready: (p) => p.getByRole('alertdialog', { name: t('crash.consent.titleAuto') }),
+  },
+  // #347: D10 이번 건 판에서 [개인정보 처리방침]이 브라우저를 열지 못함. 실패는 링크 바로 아래 인라인 Notice(대화상자 안)로 나와
+  // 대화상자가 창을 거의 덮는 조건(text-xlarge-w320-h231 등)에서도 가려지지 않는다. 토스트로 내면 대화상자 뒤 층이라 가려진다
+  // (toast/behind-modal). dialog/*·axe·overflow·notice
+  {
+    id: 'D10 크래시 보고 동의(처리방침 링크 실패: 인라인 오류)',
+    slug: 'x-dialog-d10-privacy-fail',
+    ref: '#347 (patterns.md §1.2 대화상자 안 동작 실패)',
+    scenario: (_env, now) => ({ auth: SIGNED_IN, info: { crashNotice: d10Panic(now) } }),
+    drive: async (app) => {
+      await app.page.locator('.notice-banner').getByRole('button', { name: t('crash.review') }).click();
+      const d = app.page.getByRole('alertdialog', { name: t('crash.consent.title') });
+      await d.waitFor();
+      await app.ctl((c, e) => c.failNext('open_web_page', e), appError('internal'));
+      await d.getByRole('link', { name: t('auth.privacy') }).click();
+    },
+    ready: (p) => p.getByRole('alertdialog', { name: t('crash.consent.title') }).getByRole('alert'),
+    core: (p) => p.getByRole('alertdialog', { name: t('crash.consent.title') }).getByRole('alert'),
   },
   // 설정 › 정보: 자동 보내기 켜짐 + 기록 흔적 줄(f2 F2-M4). 스위치 행 axe·one-line·nontext
   {

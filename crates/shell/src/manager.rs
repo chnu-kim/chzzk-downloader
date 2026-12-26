@@ -5,6 +5,7 @@
 //!   `pausing`도 센다. 태스크가 아직 연결과 `.part` 잠금을 쥐고 있기 때문이다.
 //!   **생방송 녹화는 따로 센다**(`MAX_LIVE`개까지 별도 lane): 몇 시간씩 도는 녹화가 VOD·클립 슬롯을 막지 않게 하고,
 //!   VOD가 슬롯을 다 써도 방송이 시작될 때 바로 녹화가 시작되게 한다.
+//!   '다 마치면' 전원 동작을 실행하는 동안(`hold_for_power`의 표지)에는 `pump`·`chat_pump`가 아무것도 시작하지 않는다.
 //! - **이벤트 순서**: 상태를 바꾸고 저장할 목록을 넘기고 이벤트를 보내는 일을 모두 상태 잠금 안에서 한다. 그래서
 //!   `Added` → `Status(running)` → `Progress`… → `Status(끝)` 순서가 실제 전이 순서와 같고, `subscribe`의
 //!   스냅샷과 그 뒤 이벤트 사이에 빠지거나 겹치는 것이 없다. 잠금 순서는 상태 → sink 하나뿐이다.
@@ -47,6 +48,7 @@ use std::time::Duration;
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 
+use crate::after_action::JobView;
 use crate::backend::Backend;
 use crate::chat::{
     ChatOutputCheck, ChatPhase, ChatQueue, ChatRun, ChatState, ChatStop, percent_of,
@@ -321,6 +323,10 @@ struct State {
     chat: ChatQueue,
     /// 마지막 `quit`이 멈춘 채팅 작업. `cancel_quit`이 되살린다
     quit_stopped_chat: Option<JobId>,
+    /// '다 마치면' 전원 동작(끄기·절전)을 실행하는 중이다([`DownloadManager::hold_for_power`]). 켜진 동안 `pump`·
+    /// `chat_pump`는 아무것도 시작하지 않는다: 등록·재개·[지금 받기]·예약 풀림은 받아 두되 `queued`(채팅은 대기)로
+    /// 두고, 표지를 놓을 때 시작한다(issue #348, app.md 구현 중 변경 967)
+    power_hold: bool,
 }
 
 impl State {
@@ -511,6 +517,36 @@ fn rate_value(bps: Option<u64>) -> Option<NonZeroU64> {
     bps.and_then(NonZeroU64::new)
 }
 
+/// '다 마치면' 전원 동작 실행 중 표지([`DownloadManager::hold_for_power`]). 떨어뜨리면 표지를 놓고 보류한 작업을
+/// 시작한다(요청 실패·절전에서 깨어 앱이 남을 때). 끄기 요청이 성공해 앱이 끝나는 길은 [`PowerHold::keep`]으로 놓지 않는다.
+#[must_use = "떨어뜨리는 순간 표지를 놓는다"]
+pub struct PowerHold<B: Backend> {
+    mgr: Option<DownloadManager<B>>,
+}
+
+impl<B: Backend> PowerHold<B> {
+    /// 표지를 놓지 않고 끝낸다(앱이 곧 끝난다. 보류한 작업은 `queued`로 저장되어 다음 실행의 reconcile이 다룬다).
+    pub fn keep(mut self) {
+        self.mgr = None;
+    }
+}
+
+impl<B: Backend> Drop for PowerHold<B> {
+    fn drop(&mut self) {
+        if let Some(m) = self.mgr.take() {
+            m.release_power_hold();
+        }
+    }
+}
+
+impl<B: Backend> std::fmt::Debug for PowerHold<B> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PowerHold")
+            .field("held", &self.mgr.is_some())
+            .finish()
+    }
+}
+
 /// 다운로드 작업 관리자. 복제하면 같은 매니저를 가리킨다.
 pub struct DownloadManager<B: Backend> {
     inner: Arc<Inner<B>>,
@@ -549,6 +585,7 @@ impl<B: Backend> DownloadManager<B> {
             quit_stopped: Vec::new(),
             chat: ChatQueue::default(),
             quit_stopped_chat: None,
+            power_hold: false,
         };
         for rec in file.jobs {
             let seq = st.seq();
@@ -739,6 +776,42 @@ impl<B: Backend> DownloadManager<B> {
             running: st.jobs.values().filter(|j| j.busy()).count(),
             scheduled: st.jobs.values().filter(|j| j.waits_schedule(now)).count(),
         }
+    }
+
+    /// '다 마치면' 실행 직전 재확인과 실행 중 표지 세우기를 **한 잠금 안에서** 한다(issue #348, app.md 구현 중 변경 967).
+    ///
+    /// 지금 목록을 돌려주고, 그 목록에 남은 일([`JobView::is_remaining`])이 없으면 표지를 세워 [`PowerHold`]도 준다.
+    /// 표지가 선 동안은 새 작업 등록·[지금 받기]·예약 풀림·재개가 와도 `queued`(채팅은 대기)로 남고 시작하지 않는다:
+    /// 재확인 뒤 OS 요청까지 사이에 받기가 시작되어 받는 중에 끄기·절전이 나가지 않게 한다. 남은 일이 있으면 표지를
+    /// 세우지 않는다(부르는 쪽이 자동 중지로 닫는다). [`PowerHold`]를 떨어뜨리면 표지를 놓고 보류한 작업을 시작한다.
+    pub fn hold_for_power(&self) -> (Vec<JobDto>, Option<PowerHold<B>>) {
+        let mut st = self.inner.lock();
+        let jobs = st.snapshot();
+        if jobs.iter().map(JobView::from).any(|j| j.is_remaining()) {
+            return (jobs, None);
+        }
+        st.power_hold = true;
+        tracing::info!("전원 동작 실행 중: 새 작업 시작을 보류한다");
+        let hold = PowerHold {
+            mgr: Some(self.clone()),
+        };
+        (jobs, Some(hold))
+    }
+
+    /// 전원 동작 실행 중 표지가 서 있는가(시험·진단).
+    pub fn power_held(&self) -> bool {
+        self.inner.lock().power_hold
+    }
+
+    /// 표지를 놓고 보류한 작업·채팅을 시작한다([`PowerHold`]가 떨어질 때).
+    fn release_power_hold(&self) {
+        let mut st = self.inner.lock();
+        if !std::mem::replace(&mut st.power_hold, false) {
+            return;
+        }
+        tracing::info!("앱이 남아 전원 동작 보류를 풀고 기다리던 작업을 시작한다");
+        self.inner.pump(&mut st);
+        self.inner.chat_pump(&mut st);
     }
 
     /// [`scheduled_count`]를 시각 `now`(unix 초)로 센다(시험이 벽시계를 주입한다). 지우는 중인 작업·놓친 예약(`paused`)·
@@ -1889,7 +1962,7 @@ impl<B: Backend> Inner<B> {
 
     /// 슬롯이 있는 동안 가장 먼저 줄 선 `queued`를 시작한다.
     fn pump(self: &Arc<Self>, st: &mut State) {
-        while st.scheduler_enabled {
+        while st.scheduler_enabled && !st.power_hold {
             let busy = |live: bool| {
                 st.jobs
                     .values()
@@ -2164,7 +2237,7 @@ impl<B: Backend> Inner<B> {
     /// 채팅 줄에서 다음 차례를 시작한다(한 번에 하나, chat.md §4.2). 종료 중에는 시작하지 않는다.
     /// 차례가 왔는데 더는 대기가 아닌 작업(지워짐·지우는 중·영상이 완료가 아님·멈춤)은 건너뛴다.
     fn chat_pump(self: &Arc<Self>, st: &mut State) {
-        while st.scheduler_enabled {
+        while st.scheduler_enabled && !st.power_hold {
             let Some(id) = st.chat.take_next() else { break };
             let ready = st.jobs.get(&id).is_some_and(|j| {
                 !j.removing

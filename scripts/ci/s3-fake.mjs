@@ -15,6 +15,8 @@ import { createServer } from 'node:http';
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+import { listenLoopback } from './loopback-port.mjs';
+
 const sha256 = (b) => createHash('sha256').update(b).digest('hex');
 const hmac = (k, m) => createHmac('sha256', k).update(m).digest();
 
@@ -178,7 +180,8 @@ function main(argv) {
     process.exit(2);
   }
   const { server } = createFakeS3(o);
-  server.listen(0, '127.0.0.1', () => console.log(`listening ${server.address().port}`));
+  // release.mjs가 fetch로 붙으므로 fetch가 막는 포트는 피한다
+  listenLoopback(server).then((port) => console.log(`listening ${port}`));
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2));

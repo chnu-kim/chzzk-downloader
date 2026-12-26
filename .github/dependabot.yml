@@ -29,6 +29,13 @@ updates:
     open-pull-requests-limit: 3
     # minisign-verify는 tauri-plugin-updater와 같은 버전이어야 한다(xtask verify-sig = updater 검증기, cicd.md 구현 중 변경 65·123).
     # updater가 다음 메이저를 요구하면 xtask/Cargo.toml도 같은 PR에서 올린다(version-check.mjs가 Cargo.lock의 minisign-verify가 하나뿐인지 본다).
+    ignore:
+      # windows 크레이트는 tauri·tao·wry·webview2-com·keepawake가 쓰는 버전(지금 0.62)에 맞춘다. 앞질러 올리면 windows·windows-core가
+      # 두 벌 빌드되고, webview_win.rs가 webview2-com 인터페이스에 쓰는 windows::core(Interface·Result)가 tauri 쪽과 다른 크레이트가
+      # 된다. 0.101.0(#334)은 API도 바뀌어 Windows 작업이 모두 컴파일되지 않았다(SetSuspendState 인자 bool → u8, E0308).
+      # patch만 받고 0.x minor·major는 tauri가 올린 뒤 손으로 맞춘다(cicd.md 구현 중 변경 134).
+      - dependency-name: windows
+        update-types: [version-update:semver-major, version-update:semver-minor]
     groups:
       # hmac·sha2·digest는 같은 digest 메이저를 공유해야 해서 하나만 올리면 빌드가 깨진다(2026-10-06 #9·#11). 메이저도 함께 묶는다.
       rustcrypto:

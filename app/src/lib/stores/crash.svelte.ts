@@ -165,8 +165,8 @@ class CrashStore {
   }
 }
 
-/** 결정 쓰기·웹 링크 실패 한 줄(다른 command 실패 토스트와 같은 글, `help.ts` `openHelp`와 같은 처리) */
-export function failed(e: unknown): void {
+/** 결정 쓰기 실패 한 줄(다른 command 실패 토스트와 같은 글, `help.ts` `openHelp`와 같은 처리). 대화상자 안 처리방침 링크 실패는 D10이 인라인으로 낸다(#347) */
+function failed(e: unknown): void {
   toasts.push(errorCopy(toAppError(e), { place: 'other' }).title, 'danger');
 }
 

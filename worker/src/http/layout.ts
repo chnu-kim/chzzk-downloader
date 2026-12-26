@@ -131,7 +131,8 @@ export const DOCS_SECTION_PAGES: readonly string[] = ["/privacy", "/terms", "/li
  */
 export function sectionOf(path: string | undefined): string | null {
   if (path === undefined) return null;
-  if (path === "/help" || path.startsWith("/docs/") || DOCS_SECTION_PAGES.includes(path)) return "/docs";
+  // 정책 이전 판(/privacy/<시행일>, 이슈 #338)도 그 정책과 같은 문서 구역이다
+  if (path === "/help" || path.startsWith("/docs/") || DOCS_SECTION_PAGES.some((p) => path === p || path.startsWith(`${p}/`))) return "/docs";
   if (path.startsWith("/me/") || path === "/admin" || path.startsWith("/admin/") || path === "/invite") return "/me";
   return null;
 }

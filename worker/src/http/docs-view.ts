@@ -11,7 +11,7 @@ import { HELP } from "./help.generated";
 import { icon, type WorkerIconName } from "./icon";
 import { htmlPage } from "./layout";
 import { legalChangeNotice, pendingLegal } from "./legal-change";
-import { LEGAL } from "./legal.generated";
+import { LEGAL, LEGAL_PRIOR } from "./legal.generated";
 import { type Block, type Inline, type MdPage, renderBlocks, renderInline, tocLabel } from "./markup";
 import { type StatusLink, statusCard } from "./pages";
 
@@ -29,6 +29,11 @@ export const DOC_SLUGS: readonly string[] = DOCS.map((d) => d.slug);
 
 export const docOf = (slug: string): MdPage | undefined => DOCS.find((d) => d.slug === slug);
 export const legalOf = (slug: string): MdPage | undefined => LEGAL.find((d) => d.slug === slug);
+/** 정책 이전 판(이슈 #338): 정책 slug와 시행일(YYYY-MM-DD)로 찾는다. 주소는 /<slug>/<시행일> */
+export const legalPriorOf = (slug: string, effective: string): MdPage | undefined => LEGAL_PRIOR.find((d) => d.slug === slug && d.effective === effective);
+/** 이전 판의 주소(시험·색인 제외 확인이 쓴다) */
+export const legalPriorPath = (page: MdPage): string => `/${page.slug}/${page.effective ?? ""}`;
+export const LEGAL_PRIOR_PATHS: readonly string[] = LEGAL_PRIOR.map(legalPriorPath);
 
 /** 이전·다음 순서: 목록 순서에서 문서 장과 /help만(정책 묶음은 넣지 않는다, spec-ia §3.1) */
 const PAGER_ORDER: readonly { readonly href: string; readonly title: string }[] = DOCS_NAV.flatMap((g) => g.items).filter((it) => it.href.startsWith("/docs/") || it.href === "/help");
@@ -181,10 +186,12 @@ function legalToc(blocks: readonly Block[]): SafeHtml | "" {
 
 /**
  * GET /privacy·/terms(문서 셸, 목록 없음, spec-ia S8·S9): 제목 → 시행일(time)·바뀐 점 링크 → 머리 문단 → 요약 상자 → 목차 → 조.
- * 머리 문단은 첫 h2 앞의 블록이고, 첫 h2가 summary면 다음 h2까지가 요약 상자다
+ * 머리 문단은 첫 h2 앞의 블록이고, 첫 h2가 summary면 다음 h2까지가 요약 상자다.
+ * prior(이전 판, /<slug>/<시행일>, 이슈 #338)는 같은 판짜기에 세 가지만 다르다: 위치 줄이 지금 판으로 잇고(문서 › 묶음 › [정책] › 시행일 날짜),
+ * 예정 변경 안내가 없고, 색인하지 않는다(지난 글이 검색 결과에서 지금 판과 겨루지 않게. sitemap·llms.txt에도 없다)
  */
-export function renderLegal(config: Config, page: MdPage, now?: number): Response {
-  const path = `/${page.slug}`;
+export function renderLegal(config: Config, page: MdPage, now?: number, prior = false): Response {
+  const path = prior ? legalPriorPath(page) : `/${page.slug}`;
   const firstH2 = page.blocks.findIndex((b) => b.t === "h2");
   const intro = firstH2 < 0 ? page.blocks : page.blocks.slice(0, firstH2);
   let rest = firstH2 < 0 ? [] : page.blocks.slice(firstH2);
@@ -202,9 +209,21 @@ export function renderLegal(config: Config, page: MdPage, now?: number): Respons
     history === undefined || history.t !== "h2" && history.t !== "h3" ? "" : html` · <a href="#${history.id}">${history.text}</a>`,
   ];
   // 아직 시행되지 않은 판이면 머리에 예정 변경 안내(legal-change.ts)
-  const pending = now === undefined ? "" : legalChangeNotice(pendingLegal(now).filter((p) => p.slug === page.slug));
-  const body = html`${crumbs(path, page.title)}<h1>${page.title}</h1><p class="meta">${dates}</p>${pending}${renderBlocks(intro, `${page.slug}-intro`)}${summary}${legalToc(rest)}${withTocBack(rest, page.slug)}`;
+  const pending = now === undefined || prior ? "" : legalChangeNotice(pendingLegal(now).filter((p) => p.slug === page.slug));
+  const where = prior ? priorCrumbs(page) : crumbs(path, page.title);
+  const body = html`${where}<h1>${page.title}</h1><p class="meta">${dates}</p>${pending}${renderBlocks(intro, `${page.slug}-intro`)}${summary}${legalToc(rest)}${withTocBack(rest, page.slug)}`;
+  if (prior) return htmlPage(config, 200, page.title, body, { shell: "docs", nav: { kind: "anon" }, path, docsNav: docsNav(path) });
   return htmlPage(config, 200, page.title, body, { shell: "docs", nav: { kind: "anon" }, path, index: true, docsNav: docsNav(path), ...(page.summary === null ? {} : { og: page.summary }) });
+}
+
+/** 이전 판의 위치 줄: 문서 › 묶음 › [지금 판 정책 제목](/<slug>) › 시행일 날짜. 지금 판으로 가는 길이 새 문구 없이 생긴다 */
+function priorCrumbs(page: MdPage): SafeHtml {
+  const current = `/${page.slug}`;
+  const group = DOCS_NAV.find((g) => g.items.some((it) => it.href === current));
+  const sep = html`<span class="crumb-sep" aria-hidden="true">›</span>`;
+  const mid = group === undefined || group.title === page.title ? "" : html`<li>${group.title}${sep}</li>`;
+  const date = page.effective === null ? "" : dateText(page.effective);
+  return html`<nav class="crumbs" aria-label="${COPY.crumbsNav}"><ol><li><a href="/docs">${COPY.docsTitle}</a>${sep}</li>${mid}<li><a href="${current}">${page.title}</a>${sep}</li><li><span aria-current="page">${COPY.effectiveLabel} ${date}</span></li></ol></nav>`;
 }
 
 /**

@@ -15,8 +15,11 @@ use std::path::PathBuf;
 
 use chzzk_core::{ClientConfig, Endpoints, RetryPolicy};
 use chzzk_shell::WorkerBase;
+use chzzk_shell::data_dir::Layout;
 use chzzk_shell::services::{AppPaths, PROGRESS_INTERVAL};
 use url::Url;
+
+use crate::app_dirs::{isolated_layout, isolated_paths};
 
 /// API 기본 주소(환경 변수).
 pub const API_BASE_ENV: &str = "CHZZK_E2E_API_BASE";
@@ -113,14 +116,12 @@ impl E2eConfig {
 
     /// 격리 경로. 기본 저장 폴더는 `{dir}/data/downloads`(OS 폴더를 주지 않는다).
     pub fn paths(&self) -> AppPaths {
-        AppPaths::new(
-            self.dir.join("config"),
-            self.dir.join("data"),
-            self.dir.join("logs"),
-            None,
-            None,
-            None,
-        )
+        isolated_paths(&self.layout())
+    }
+
+    /// 격리 폴더 아래의 배치(WebView 데이터 포함).
+    pub fn layout(&self) -> Layout {
+        isolated_layout(&self.dir)
     }
 
     /// 앱과 같은 클라이언트 설정에서 엔드포인트만 바꾼다.
@@ -401,6 +402,19 @@ mod tests {
     fn both_absent_or_empty_is_off() {
         assert_eq!(E2eConfig::new(None, None, None), Ok(None));
         assert_eq!(E2eConfig::new(os(""), os(""), os("")), Ok(None));
+    }
+
+    /// WebView 데이터를 포함한 모든 폴더가 격리 폴더 아래다(Tauri 설정에 들어가는지는 `tests/data_dirs.rs`)
+    #[test]
+    fn layout_keeps_every_folder_under_the_isolated_dir() {
+        let c = E2eConfig::new(os("http://127.0.0.1:1/"), os(DIR), None)
+            .unwrap()
+            .unwrap();
+        let l = c.layout();
+        for d in [&l.config, &l.data, &l.local_data, &l.cache, &l.log] {
+            assert!(d.starts_with(DIR) && d != &c.dir, "{d:?}");
+        }
+        assert_eq!(c.paths().data, l.data);
     }
 
     #[test]

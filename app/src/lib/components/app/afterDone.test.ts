@@ -263,4 +263,53 @@ describe('보임 보고 IPC 실패(Codex 리뷰 medium 8)', () => {
     expect(n).toBeGreaterThan(1);
     expect(n).toBeLessThanOrEqual(4);
   });
+
+  // 이슈 #349: 셸은 새 D9 발동 때 보임을 거짓으로 되돌린다(`after_action.rs` `observe`). 앞 D9의 '안 보임' 보고가 모두
+  // 실패해 화면이 보낸 값을 참으로 들고 있어도, 새 D9의 '보임' 보고는 다시 나가야 셈이 시작된다
+  const pending = state({ choice: 'shutDown' }, { phase: 'pending', op: 'shutDown' });
+  const visibleCalls = () => vi.mocked(api.countdownVisible).mock.calls.map(([v]) => v);
+
+  it('안 보임 보고가 재시도까지 4번 모두 실패해도 새 D9의 보임 보고는 다시 나간다', async () => {
+    vi.useFakeTimers();
+    try {
+      afterDone.apply(pending);
+      afterDone.report(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(visibleCalls()).toEqual([true]);
+      // 새 작업이 생겨 D9가 저절로 닫히고, 그 '안 보임' 보고가 원래 호출과 재시도 셋 모두 실패한다
+      vi.mocked(api.countdownVisible).mockClear();
+      vi.mocked(api.countdownVisible).mockRejectedValue({ code: 'internal' });
+      afterDone.apply(state({ choice: 'shutDown', closed: 'autoStopped' }));
+      afterDone.report(false);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(visibleCalls()).toEqual([false, false, false, false]);
+      // 다음 작업이 끝나 새 D9가 뜨고 맨 앞에서 보인다
+      vi.mocked(api.countdownVisible).mockClear();
+      vi.mocked(api.countdownVisible).mockResolvedValue(null);
+      afterDone.apply(pending);
+      afterDone.report(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(visibleCalls()).toEqual([true]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('앞 D9에 보낸 안 보임 보고가 새 D9 시작 뒤에 실패해도 다시 맞춘 값을 뒤집지 않는다', async () => {
+    afterDone.apply(pending);
+    afterDone.report(true);
+    await waitFor(() => expect(visibleCalls()).toEqual([true]));
+    let fail: (e: unknown) => void = () => {};
+    vi.mocked(api.countdownVisible).mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+    afterDone.apply(state({ choice: 'shutDown', closed: 'autoStopped' }));
+    afterDone.report(false);
+    afterDone.apply(pending);
+    fail({ code: 'internal' });
+    await new Promise((r) => setTimeout(r, 0));
+    afterDone.report(true);
+    await waitFor(() => expect(visibleCalls()).toEqual([true, false, true]));
+    // 늦은 실패는 앞 세대 일이라 다시 보내지 않는다
+    await new Promise((r) => setTimeout(r, 1200));
+    expect(visibleCalls()).toEqual([true, false, true]);
+  });
 });

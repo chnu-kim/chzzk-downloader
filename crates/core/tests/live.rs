@@ -59,6 +59,7 @@ async fn download(
         }
     };
     let req = DownloadRequest {
+        live_id: None,
         embed_metadata: false,
         throttle: Default::default(),
         content,

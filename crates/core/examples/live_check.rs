@@ -313,6 +313,7 @@ async fn main() -> ExitCode {
     let stop = CancellationToken::new();
     let recorded = Arc::new(Mutex::new(0f64));
     let req = DownloadRequest {
+        live_id: None,
         embed_metadata: false,
         throttle: Default::default(),
         content,

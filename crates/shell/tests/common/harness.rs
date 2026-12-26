@@ -7,6 +7,7 @@ use std::time::Duration;
 use chzzk_core::{ContentRef, PlaybackKind};
 use chzzk_shell::dto::{EnqueueRequest, JobDto, JobEvent, JobStatus, OnExisting};
 use chzzk_shell::jobs::JobStore;
+use chzzk_shell::library::Library;
 use chzzk_shell::manager::ClientFn;
 use chzzk_shell::{DownloadManager, JobDefaults, JobId, ManagerConfig};
 use tempfile::TempDir;
@@ -199,6 +200,7 @@ pub fn open_store_at(
     let client: ClientFn<FakeBackend> = Arc::new(move || Arc::clone(&f));
     let cfg = ManagerConfig {
         client,
+        library: store.path().parent().map(Library::open),
         store,
         runtime: tokio::runtime::Handle::current(),
         max_parallel: parallel,

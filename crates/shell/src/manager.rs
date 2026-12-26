@@ -60,12 +60,13 @@ use crate::dto::{
 use crate::error::{AppError, Stage};
 use crate::events::EventSink;
 use crate::jobs::{
-    JOBS_VERSION, JobRecord, JobStore, JobsFile, ScheduleVerdict, now_secs, reconcile_at,
-    schedule_verdict,
+    ContentFacts, JOBS_VERSION, JobRecord, JobStore, JobsFile, ScheduleVerdict, now_secs,
+    reconcile_at, schedule_verdict,
 };
+use crate::library::{Library, LibraryRecord};
 use crate::output::{OutputQuery, check_output};
 use crate::volume;
-use crate::writer::{Flusher, JobsWriter};
+use crate::writer::{Flusher, Writer};
 
 /// 작업 시작 시점의 코어 클라이언트를 준다(쿠키 토글 때 셸이 클라이언트를 바꾼다).
 pub type ClientFn<B> = Arc<dyn Fn() -> Arc<B> + Send + Sync>;
@@ -107,6 +108,8 @@ pub const MAX_PARALLEL: u8 = chzzk_core::settings::MAX_PARALLEL_DOWNLOADS;
 pub struct ManagerConfig<B> {
     pub client: ClientFn<B>,
     pub store: JobStore,
+    /// 받은 기록. 완료한 작업을 여기에도 적는다(목록에서 지워도 남는다). `None`이면 적지 않는다
+    pub library: Option<Library>,
     /// 작업 태스크를 띄울 런타임. 앱은 `tauri::async_runtime::handle().inner().clone()`
     pub runtime: Handle,
     /// 설정 `max_parallel_downloads`. 1~3으로 자른다
@@ -184,6 +187,8 @@ struct Job {
     /// 예약이 풀려 줄 선 작업(틱·[지금 받기]): 다음 시작 때 `StartCheck`를 먼저 부른다(f7 DC-F7.14). 시작하면 끈다.
     /// 저장하지 않는다(재시작 뒤 풀리는 예약은 그 틱이 다시 켠다)
     admit_on_start: bool,
+    /// 이번 실행이 생방송의 첫 조각을 받았다(`recording_started_at`을 한 번만 적는다)
+    live_started: bool,
     /// 앱을 열 때 reconcile이 유예 안(`Release`)으로 본 예약(F7-M2 리뷰 D3, DC-F7.7 "처음 관찰 때"). reconcile은 명령줄이
     /// 남의 예약을 시작하지 않게 그 자리에서 풀지 않으므로(app.md 190 ②), 첫 틱이 그때의 시각으로 다시 판정하면 열 때
     /// 유예 안이던 예약이 틱까지의 몇 초 사이에 놓친 예약이 될 수 있다. 이 표시가 있으면 첫 틱은 시각과 상관없이 푼다.
@@ -207,6 +212,7 @@ impl Job {
             detached: None,
             chat_alive: false,
             admit_on_start: false,
+            live_started: false,
             released_at_open: false,
         }
     }
@@ -500,7 +506,8 @@ struct Inner<B> {
     client: ClientFn<B>,
     runtime: Handle,
     state: Mutex<State>,
-    writer: JobsWriter,
+    writer: Writer<Vec<u8>>,
+    library: Option<Library>,
     /// 속도 상한 값(rate-limit.md §3.3). 꺼져 있어도 늘 작업에 붙여, 받는 중에 켜도 다음 조각부터 걸린다.
     total_knob: RateKnob,
     job_knob: RateKnob,
@@ -598,12 +605,27 @@ impl<B: Backend> DownloadManager<B> {
             job.released_at_open = released_at_open;
             st.jobs.insert(job.rec.id, job);
         }
+        // 자동 이어받기로 새 완료가 생겨 오래된 완료를 밀어내기 전에 옮긴다
+        if let Some(l) = &cfg.library {
+            l.fill(st.jobs.values().map(|j| &j.rec));
+        }
+        let writer = {
+            let (store, library) = (cfg.store, cfg.library.clone());
+            Writer::spawn("jobs-writer", "작업 목록", move |bytes: Vec<u8>| {
+                // 받은 기록이 먼저 디스크에 닿는다: 목록에서 뺀 완료가 어디에도 없는 순간을 만들지 않는다
+                if let Some(l) = &library {
+                    l.flush();
+                }
+                store.write_bytes(&bytes)
+            })
+        };
         let total_knob = RateKnob::new(rate_value(cfg.total_rate_limit));
         let inner = Arc::new(Inner {
             client: cfg.client,
             runtime: cfg.runtime,
             state: Mutex::new(st),
-            writer: JobsWriter::spawn(cfg.store),
+            writer,
+            library: cfg.library,
             shared: Throttle::new(total_knob.clone()),
             total_knob,
             job_knob: RateKnob::new(rate_value(cfg.job_rate_limit)),
@@ -626,6 +648,29 @@ impl<B: Backend> DownloadManager<B> {
     /// async 문맥에서는 워커를 막지 않도록 `spawn_blocking`으로 부른다. `quit`은 스스로 부른다.
     pub fn flush(&self) {
         self.inner.writer.flusher().flush();
+    }
+
+    /// 받은 기록(없이 연 매니저는 `None`).
+    pub fn library(&self) -> Option<&Library> {
+        self.inner.library.as_ref()
+    }
+
+    /// 받은 기록 `r`과 같은 파일을 만든 완료 작업. 기록을 지울 때 함께 목록에서 빼지 않으면 다음 시작이 되살린다.
+    pub(crate) fn completed_of(&self, r: &LibraryRecord) -> Vec<JobId> {
+        let key = output_key(&r.output);
+        self.inner
+            .lock()
+            .jobs
+            .values()
+            .map(|j| &j.rec)
+            .filter(|j| {
+                j.status == JobStatus::Completed
+                    && (j.id.0 == r.job_id
+                        && j.finished_at.unwrap_or(j.created_at) == r.finished_at
+                        || r.same_content(&j.content, j.range) && output_key(&j.output) == key)
+            })
+            .map(|j| j.id)
+            .collect()
     }
 
     /// 지금 목록(재동기화용 스냅샷, id 순).
@@ -829,6 +874,16 @@ impl<B: Backend> DownloadManager<B> {
     ///
     /// 소유 검사(`OwnershipGate`)와 설정의 최근 VOD·마지막 화질 갱신은 부르는 쪽(command)이 한다.
     pub fn enqueue(&self, req: EnqueueRequest, defaults: &JobDefaults) -> Result<JobDto, AppError> {
+        self.enqueue_with(req, defaults, ContentFacts::default())
+    }
+
+    /// `enqueue`와 같고, 카드를 띄운 조회에서 알게 된 정보(`facts`)를 작업에 적는다. 생방송이면 그 방송만 녹화한다.
+    pub fn enqueue_with(
+        &self,
+        req: EnqueueRequest,
+        defaults: &JobDefaults,
+        facts: ContentFacts,
+    ) -> Result<JobDto, AppError> {
         let range = crate::jobs::validated_range(req.expected_kind, req.range)?;
         // 채팅은 영상(VOD 번호) 전체 받기에만 붙는다. 카드가 클립·생방송·구간에서 행을 숨기므로 정상 경로에서는
         // 오지 않고, 숨김이 깨졌을 때 조용히 무시하지 않으려는 가드다(chat.md §4.4)
@@ -888,6 +943,8 @@ impl<B: Backend> DownloadManager<B> {
             expected_kind: req.expected_kind,
             range,
             recording_id: matches!(kind, ContentKindDto::Live).then(crate::jobs::new_recording_id),
+            facts,
+            recording_started_at: None,
             output,
             on_existing: req.on_existing,
             concurrency: crate::jobs::concurrency(defaults.segment_concurrency).get(),
@@ -1825,7 +1882,7 @@ impl<B: Backend> DownloadManager<B> {
             }
         }
         // 프로세스가 끝나기 전에 마지막 목록이 디스크에 닿게 한다.
-        let flusher: Flusher = self.inner.writer.flusher();
+        let flusher = self.inner.writer.flusher();
         if tokio::task::spawn_blocking(move || flusher.flush())
             .await
             .is_err()
@@ -2014,6 +2071,7 @@ impl<B: Backend> Inner<B> {
         r.clear_partial();
         r.missing = false;
         job.stop = None;
+        job.live_started = false;
         let cancel = CancellationToken::new();
         job.cancel = Some(cancel.clone());
         job.live_stop = job.is_live().then(CancellationToken::new);
@@ -2102,6 +2160,12 @@ impl<B: Backend> Inner<B> {
             return;
         }
         j.last_progress = Some(dto.clone());
+        // 이번 실행이 첫 조각을 받았다. 끊긴 녹화를 마무리하는 실행은 `live`가 없어 앞선 시작 시각을 지킨다
+        let started = p.live.is_some() && !std::mem::replace(&mut j.live_started, true);
+        if started {
+            j.rec.recording_started_at = Some(now_secs());
+            self.save(&st);
+        }
         st.emit(JobEvent::Progress { id, progress: dto });
     }
 
@@ -2207,6 +2271,10 @@ impl<B: Backend> Inner<B> {
                 }
             }
             let dto = job.dto();
+            // 정리(`prune_finished`)보다 먼저 적는다. 완료가 아니면 아무것도 하지 않는다
+            if let Some(l) = &self.library {
+                l.add(&job.rec);
+            }
             let live = job.is_live().then(|| job.rec.clone());
             if let Some((key, content, range)) = replaced {
                 for j in st.jobs.values_mut() {
@@ -2568,7 +2636,7 @@ struct Before {
     /// "처음부터": `.part`를 지운다
     discard: bool,
     /// 새 녹화: 주인 기록의 저장을 확인한다
-    confirm: Option<Flusher>,
+    confirm: Option<Flusher<Vec<u8>>>,
     /// "처음부터"인 채팅 작업의 영상 번호: 받다 만 채팅 파일도 지운다
     chat_video: Option<u64>,
     /// 예약이 풀려 시작하는 작업: 받기 전에 다시 하는 판정(f7 DC-F7.14)

@@ -87,6 +87,9 @@ pub struct DownloadRequest {
     /// 생방송만: 이 녹화 작업의 고유값(셸이 작업을 만들 때 정한다). sidecar에 적고, 같은 값의 요청만 그 `.part`를
     /// 마무리하거나 지운다. 새 녹화는 새 값이라 남의 `.part`를 마무리하지 않는다. `None`은 v0.7.0 작업(core.md 61)
     pub recording_id: Option<String>,
+    /// 생방송만: 녹화하려는 방송의 번호(`Source::Live::live_id`). 있으면 시작할 때 조회한 방송과 견주어, 다르면 녹화하지 않고
+    /// `NotLive`로 끝낸다(줄에서 기다리는 사이 새 방송이 켜졌을 수 있다, core.md 구현 중 변경 89). `None`은 가리지 않는다(옛 작업)
+    pub live_id: Option<u64>,
     /// 빠른 다시보기만: 이 시각 구간만 받는다(기능 ②). `None`은 전체다.
     /// `Some`이면 `expected_kind`가 `LiveRewindHls`여야 하고, 아니면 `Unsupported(RangeNotHls)`다.
     /// 결과는 마무리 때 일반 mp4로 바꾼다(`finish`).
@@ -504,7 +507,13 @@ async fn run(job: &mut Job<'_>, part: &mut Option<PartFile>) -> Result<DownloadO
             master_url,
             tracks,
             live_id,
-        } => live::run(job, master_url, tracks, live_id, part).await,
+        } => {
+            // 줄에서 기다리는 사이 새 방송이 켜졌다. 고른 방송은 끝났으므로 옛 제목으로 녹화하지 않는다
+            if job.req.live_id.is_some_and(|want| want != live_id) {
+                return Err(Error::NotLive);
+            }
+            live::run(job, master_url, tracks, live_id, part).await
+        }
     }
 }
 
@@ -745,6 +754,7 @@ mod tests {
     #[test]
     fn converts_on_finish_only_fragmented_kinds() {
         let req = |kind, quality: &str| DownloadRequest {
+            live_id: None,
             throttle: Default::default(),
             embed_metadata: false,
             content: ContentRef::Video { video_no: 1 },

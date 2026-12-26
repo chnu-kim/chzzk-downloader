@@ -38,7 +38,34 @@ describe("표", () => {
     expect(await stub.crashReport(h, REPORT, ADMINS, T0 + 5_000)).toEqual({ ok: true });
     const rows = await runInDurableObject(stub, (i) => i.db.all("SELECT * FROM crash_report"));
     expect(rows).toEqual([{ id: 1, day: utcDay(T0), format: 1, app_version: "0.17.0", os: "windows", os_version: "10.0.26100", arch: "x86_64", kind: "panic", location: "crates/shell/src/manager.rs:120" }]);
-    expect(await stub.crashView()).toEqual([{ day: "2030-01-01", ...REPORT }]);
+    expect(await stub.crashView(T0 + 5_000)).toEqual([{ day: "2030-01-01", ...REPORT }]);
+  });
+});
+
+describe("관리자 조회의 보유 기간(#338)", () => {
+  it("청소 전이라도 지난 행은 보이지 않고, 경계는 crashExpiresAt와 같다", async () => {
+    const stub = freshStub();
+    const today = utcDay(T0);
+    const last = today - CRASH_KEEP_DAYS + 1; // 오늘이 마지막 보유일인 행
+    await runInDurableObject(stub, (i, state) =>
+      state.storage.transactionSync(() => {
+        seed(i.db, today - CRASH_KEEP_DAYS - 1, 1);
+        seed(i.db, today - CRASH_KEEP_DAYS, 1);
+        seed(i.db, last, 1);
+        seed(i.db, today, 1);
+      }),
+    );
+    const days = async (now: number) => (await stub.crashView(now)).map((r) => r.day);
+    const ds = (d: number) => new Date(d * DAY).toISOString().slice(0, 10);
+    // 청소 없이 4행이 남아 있어도 보유 기간 안의 둘만
+    expect(await count(stub)).toBe(4);
+    expect(await days(T0)).toEqual([ds(today), ds(last)]);
+    // 끝나기 1ms 전까지 보이고 crashExpiresAt 그 시각부터 빠진다
+    expect(await days(crashExpiresAt(last) - 1)).toEqual([ds(today), ds(last)]);
+    expect(await days(crashExpiresAt(last))).toEqual([ds(today)]);
+    expect(await days(crashExpiresAt(today))).toEqual([]);
+    // 조회는 지우지 않는다(쓰기 0)
+    expect(await count(stub)).toBe(4);
   });
 });
 

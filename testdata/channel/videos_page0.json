@@ -1,0 +1,96 @@
+{
+  "code": 200,
+  "message": null,
+  "content": {
+    "page": 0,
+    "size": 3,
+    "totalCount": 6,
+    "totalPages": 2,
+    "data": [
+      {
+        "videoNo": 9000102,
+        "videoId": "000000000000000000000000000000000B02",
+        "videoTitle": " 가상 영상 9000102 ",
+        "videoType": "REPLAY",
+        "publishDate": "2026-01-02 00:00:00",
+        "thumbnailImageUrl": null,
+        "trailerUrl": null,
+        "duration": 3600,
+        "readCount": 0,
+        "publishDateAt": 1767279600000,
+        "categoryType": null,
+        "videoCategory": "",
+        "videoCategoryValue": "",
+        "exposure": false,
+        "adult": true,
+        "clipActive": true,
+        "livePv": 0,
+        "tags": [],
+        "channel": {
+          "channelId": "000000000000000000000000000000b2",
+          "channelName": "가상채널",
+          "channelImageUrl": "https://img.example.invalid/channel/000000000000000000000000000000b2.png",
+          "verifiedMark": false
+        },
+        "blindType": null,
+        "watchTimeline": null
+      },
+      {
+        "videoNo": 9000103,
+        "videoId": "000000000000000000000000000000000B02",
+        "videoTitle": " 가상 영상 9000103 ",
+        "videoType": "REPLAY",
+        "publishDate": "2026-01-03 00:00:00",
+        "thumbnailImageUrl": "https://video-phinf.pstatic.net/fake/v9000103.jpg",
+        "trailerUrl": "https://img.example.invalid/trailer.mp4?__gda__=0000",
+        "duration": 3600,
+        "readCount": 0,
+        "publishDateAt": 1767366000000,
+        "categoryType": null,
+        "videoCategory": "",
+        "videoCategoryValue": "",
+        "exposure": false,
+        "adult": false,
+        "clipActive": true,
+        "livePv": 0,
+        "tags": [],
+        "channel": {
+          "channelId": "000000000000000000000000000000b2",
+          "channelName": "가상채널",
+          "channelImageUrl": "https://img.example.invalid/channel/000000000000000000000000000000b2.png",
+          "verifiedMark": false
+        },
+        "blindType": null,
+        "watchTimeline": null
+      },
+      {
+        "videoNo": 9000199,
+        "videoId": "000000000000000000000000000000000B02",
+        "videoTitle": " 가상 영상 9000199 ",
+        "videoType": "REPLAY",
+        "publishDate": "2026-01-04 00:00:00",
+        "thumbnailImageUrl": "https://video-phinf.pstatic.net/fake/v9000199.jpg",
+        "trailerUrl": null,
+        "duration": 3600,
+        "readCount": 0,
+        "publishDateAt": 1767452400000,
+        "categoryType": null,
+        "videoCategory": "",
+        "videoCategoryValue": "",
+        "exposure": false,
+        "adult": false,
+        "clipActive": true,
+        "livePv": 0,
+        "tags": [],
+        "channel": {
+          "channelId": "000000000000000000000000000000d4",
+          "channelName": "제작자채널",
+          "channelImageUrl": "https://img.example.invalid/channel/000000000000000000000000000000d4.png",
+          "verifiedMark": false
+        },
+        "blindType": null,
+        "watchTimeline": null
+      }
+    ]
+  }
+}

@@ -267,6 +267,99 @@ function liveDetail({ status, llhlsFirst, playback, adult }) {
   };
 }
 
+// ---- 채널 목록(영상·클립, channel-library.md §5.4) ----
+
+const CH_IMG = 'https://video-phinf.pstatic.net/fake';
+
+function listChannel(channelId, channelName) {
+  return { channelId, channelName, channelImageUrl: `${IMG_HOST}/channel/${channelId}.png`, verifiedMark: false };
+}
+
+function channelVideo(no, { publishDate, publishDateAt, type = 'REPLAY', adult = false, thumb = `${CH_IMG}/v${no}.jpg`, trailer = null, other = false }) {
+  return {
+    videoNo: no,
+    videoId: FAKE.vod.videoId, // 읽지 않는 값
+    videoTitle: ` 가상 영상 ${no} `,
+    videoType: type,
+    publishDate,
+    thumbnailImageUrl: thumb,
+    trailerUrl: trailer,
+    duration: 3600,
+    readCount: 0,
+    publishDateAt,
+    categoryType: null,
+    videoCategory: '',
+    videoCategoryValue: '',
+    exposure: false,
+    adult,
+    clipActive: true,
+    livePv: 0,
+    tags: [],
+    channel: other ? listChannel(FAKE.maker.channelId, FAKE.maker.channelName) : listChannel(FAKE.vod.channelId, FAKE.vod.channelName),
+    blindType: null,
+    watchTimeline: null,
+  };
+}
+
+function channelPage(page, totalPages, data) {
+  return { code: 200, message: null, content: { page, size: 3, totalCount: 6, totalPages, data } };
+}
+
+// 앞 쪽: 게시일이 뒤섞였고 다른 채널의 항목이 하나 섞였다
+function channelVideos0() {
+  return channelPage(0, 2, [
+    channelVideo(9000102, { publishDate: '2026-01-02 00:00:00', publishDateAt: 1767279600000, adult: true, thumb: null }),
+    channelVideo(9000103, { publishDate: '2026-01-03 00:00:00', publishDateAt: 1767366000000, trailer: `${IMG_HOST}/trailer.mp4?__gda__=0000` }),
+    channelVideo(9000199, { publishDate: '2026-01-04 00:00:00', publishDateAt: 1767452400000, other: true }),
+  ]);
+}
+
+// 뒤 쪽: 앞 쪽의 항목이 밀려 다시 나온다(불러오는 사이 새 영상이 올라온 모양)
+function channelVideos1() {
+  return channelPage(1, 2, [
+    channelVideo(9000102, { publishDate: '2026-01-02 00:00:00', publishDateAt: 1767279600000, adult: true, thumb: null }),
+    channelVideo(9000101, { publishDate: '2026-01-01 00:00:00', publishDateAt: 1767193200000, type: 'UPLOAD' }),
+  ]);
+}
+
+function channelClip(id, { createdDate, owner = FAKE.clip.channelId, thumb = `${CH_IMG}/${id}.jpg` }) {
+  return {
+    clipUID: id,
+    videoId: `video-${id}`,
+    clipTitle: ` 가상 클립 ${id} `,
+    ownerChannelId: owner,
+    ownerChannel: null,
+    thumbnailImageUrl: thumb,
+    categoryType: null,
+    clipCategory: '',
+    duration: 30,
+    adult: false,
+    createdDate,
+    recId: '{}',
+    readCount: 0,
+    blindType: null,
+    privateUserBlock: false,
+  };
+}
+
+function channelClips(next, data) {
+  const page = next === undefined ? null : { next: next === null ? null : { clipUID: next }, prev: null };
+  return { code: 200, message: null, content: { size: 3, page, hasStreamerClips: true, hasAiGeneratedClips: false, data } };
+}
+
+const CHANNEL_FIXTURES = () => ({
+  'videos_page0.json': channelVideos0(),
+  'videos_page1.json': channelVideos1(),
+  'videos_empty.json': { code: 200, message: null, content: { page: 0, size: 50, totalCount: 0, totalPages: 0, data: [] } },
+  'clips_page0.json': channelClips('ListClip02', [
+    channelClip('ListClip02', { createdDate: '2026-01-02 00:00:00', thumb: null }),
+    channelClip('ListClip03', { createdDate: '2026-01-03 00:00:00' }),
+    channelClip('ListClip99', { createdDate: '2026-01-04 00:00:00', owner: FAKE.maker.channelId }),
+  ]),
+  'clips_page1.json': channelClips(null, [channelClip('ListClip01', { createdDate: '2026-01-01 00:00:00' })]),
+  'clips_empty.json': channelClips(undefined, []),
+});
+
 function hlsVideoInfo() {
   return videoInfo({
     ...FAKE.hls,
@@ -936,6 +1029,9 @@ export function outputs() {
   };
   for (const [name, body] of Object.entries(SYNTHETIC_MEDIA)) {
     files[`testdata/synthetic/${name}`] = body;
+  }
+  for (const [name, body] of Object.entries(CHANNEL_FIXTURES())) {
+    files[`testdata/channel/${name}`] = json(body);
   }
   for (const [name, body] of Object.entries(chatFixtures())) {
     files[`testdata/chat/${name}`] = body;

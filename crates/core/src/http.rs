@@ -197,13 +197,13 @@ pub(crate) fn build_client(
         .map_err(Error::network)
 }
 
-/// 표지 썸네일 전용 HTTP 클라이언트. 이동(redirect)을 **요청을 보내기 전에** 거른다: 이동할 주소가 표지로 받아도 되는
-/// 주소(`image_url_allowed`, https이거나 허용 시 루프백 http)가 아니거나 10회를 넘으면 따라가지 않고 그 3xx 응답을
+/// 그림(표지·썸네일) 전용 HTTP 클라이언트. 이동(redirect)을 **요청을 보내기 전에** 거른다: 이동할 주소가 받아도 되는
+/// 주소(`allowed`: 표지는 `image_url_allowed`, 채널 썸네일은 `thumbnail_url_allowed`)가 아니거나 10회를 넘으면 따라가지 않고 그 3xx 응답을
 /// 돌려주며, 호출한 쪽은 2xx가 아니라 표지 없음으로 본다. 그래서 https → http 강등 요청(Referer가 실린다)이 나가지 않는다.
 pub(crate) fn build_image_client(
     connect_timeout: Duration,
     read_timeout: Duration,
-    allow_loopback_http: bool,
+    allowed: impl Fn(&Url) -> bool + Send + Sync + 'static,
 ) -> Result<reqwest::Client, Error> {
     reqwest::Client::builder()
         .connect_timeout(connect_timeout)
@@ -212,9 +212,7 @@ pub(crate) fn build_image_client(
         // (`headers(RequestKind::Image)`)는 그대로 실린다(mp4-metadata.md §7, core.md 83)
         .referer(false)
         .redirect(reqwest::redirect::Policy::custom(move |attempt| {
-            if attempt.previous().len() < 10
-                && crate::client::image_url_allowed(attempt.url(), allow_loopback_http)
-            {
+            if attempt.previous().len() < 10 && allowed(attempt.url()) {
                 attempt.follow()
             } else {
                 attempt.stop()

@@ -1,0 +1,68 @@
+{
+  "code": 200,
+  "message": null,
+  "content": {
+    "page": 1,
+    "size": 3,
+    "totalCount": 6,
+    "totalPages": 2,
+    "data": [
+      {
+        "videoNo": 9000102,
+        "videoId": "000000000000000000000000000000000B02",
+        "videoTitle": " 가상 영상 9000102 ",
+        "videoType": "REPLAY",
+        "publishDate": "2026-01-02 00:00:00",
+        "thumbnailImageUrl": null,
+        "trailerUrl": null,
+        "duration": 3600,
+        "readCount": 0,
+        "publishDateAt": 1767279600000,
+        "categoryType": null,
+        "videoCategory": "",
+        "videoCategoryValue": "",
+        "exposure": false,
+        "adult": true,
+        "clipActive": true,
+        "livePv": 0,
+        "tags": [],
+        "channel": {
+          "channelId": "000000000000000000000000000000b2",
+          "channelName": "가상채널",
+          "channelImageUrl": "https://img.example.invalid/channel/000000000000000000000000000000b2.png",
+          "verifiedMark": false
+        },
+        "blindType": null,
+        "watchTimeline": null
+      },
+      {
+        "videoNo": 9000101,
+        "videoId": "000000000000000000000000000000000B02",
+        "videoTitle": " 가상 영상 9000101 ",
+        "videoType": "UPLOAD",
+        "publishDate": "2026-01-01 00:00:00",
+        "thumbnailImageUrl": "https://video-phinf.pstatic.net/fake/v9000101.jpg",
+        "trailerUrl": null,
+        "duration": 3600,
+        "readCount": 0,
+        "publishDateAt": 1767193200000,
+        "categoryType": null,
+        "videoCategory": "",
+        "videoCategoryValue": "",
+        "exposure": false,
+        "adult": false,
+        "clipActive": true,
+        "livePv": 0,
+        "tags": [],
+        "channel": {
+          "channelId": "000000000000000000000000000000b2",
+          "channelName": "가상채널",
+          "channelImageUrl": "https://img.example.invalid/channel/000000000000000000000000000000b2.png",
+          "verifiedMark": false
+        },
+        "blindType": null,
+        "watchTimeline": null
+      }
+    ]
+  }
+}

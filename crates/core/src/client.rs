@@ -95,6 +95,8 @@ pub struct Chzzk {
     http: reqwest::Client,
     /// 표지 썸네일 전용(이동을 요청 전에 거른다, `http::build_image_client`)
     image_http: reqwest::Client,
+    /// 채널 썸네일 전용(허용한 서버로의 이동만 따라간다, `channel.rs`)
+    thumb_http: reqwest::Client,
     cfg: ClientConfig,
     /// 미리 만든 `Cookie` 헤더 값(sensitive)
     cookie: Option<HeaderValue>,
@@ -118,14 +120,19 @@ impl Chzzk {
             .map(NaverCookies::header_value)
             .transpose()?;
         let http = http::build_client(cfg.connect_timeout, cfg.read_timeout)?;
-        let image_http = http::build_image_client(
-            cfg.connect_timeout,
-            cfg.read_timeout,
-            cfg.allow_loopback_http_images,
-        )?;
+        let loopback = cfg.allow_loopback_http_images;
+        let image_http =
+            http::build_image_client(cfg.connect_timeout, cfg.read_timeout, move |u| {
+                image_url_allowed(u, loopback)
+            })?;
+        let thumb_http =
+            http::build_image_client(cfg.connect_timeout, cfg.read_timeout, move |u| {
+                crate::channel::thumbnail_url_allowed(u, loopback)
+            })?;
         Ok(Chzzk {
             http,
             image_http,
+            thumb_http,
             cfg,
             cookie,
         })
@@ -262,15 +269,25 @@ impl Chzzk {
 
     /// API·MPD GET. 401/403은 `AuthRequired`, 그 밖의 2xx 아닌 응답은 `HttpStatus`.
     pub(crate) async fn fetch(&self, url: Url, kind: RequestKind) -> Result<Bytes, Error> {
+        self.fetch_with(url, kind, self.cookie.as_ref()).await
+    }
+
+    /// 로그인 없이 되는 API GET(채널 목록·방송 상태). 사용자가 쿠키를 켰어도 붙이지 않는다.
+    pub(crate) async fn fetch_public(&self, url: Url) -> Result<Bytes, Error> {
+        self.fetch_with(url, RequestKind::Api, None).await
+    }
+
+    async fn fetch_with(
+        &self,
+        url: Url,
+        kind: RequestKind,
+        cookie: Option<&HeaderValue>,
+    ) -> Result<Bytes, Error> {
         tracing::debug!(url = %http::redact_url(&url), ?kind, "GET");
         let resp = self
             .http
             .get(url)
-            .headers(http::headers(
-                kind,
-                self.cookie.as_ref(),
-                self.cfg.cookies_on_media,
-            ))
+            .headers(http::headers(kind, cookie, self.cfg.cookies_on_media))
             .send()
             .await
             .map_err(Error::network)?;
@@ -340,6 +357,11 @@ impl Chzzk {
     /// 미리보기 중계(`watch.rs`)용 HTTP 클라이언트. 쿠키 헤더는 호출하는 쪽이 만들지 않는다(PV12).
     pub(crate) fn http_client(&self) -> &reqwest::Client {
         &self.http
+    }
+
+    /// 채널 썸네일 전용 HTTP 클라이언트.
+    pub(crate) fn thumb_http(&self) -> &reqwest::Client {
+        &self.thumb_http
     }
 
     /// 미디어 GET 요청(`RequestKind::Media` 헤더). 상태 코드 해석은 다운로드 엔진이 한다.

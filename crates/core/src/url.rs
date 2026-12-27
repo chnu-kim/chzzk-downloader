@@ -79,11 +79,11 @@ fn parse_video_no(s: &str) -> Result<u64, Error> {
 }
 
 /// 채널 ID는 32자리 hex다.
-fn is_channel_id(s: &str) -> bool {
+pub(crate) fn is_channel_id(s: &str) -> bool {
     s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn is_clip_id(s: &str) -> bool {
+pub(crate) fn is_clip_id(s: &str) -> bool {
     !s.is_empty()
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')

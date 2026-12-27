@@ -11,6 +11,7 @@ import { pick } from './bundle.mjs';
 import { ROOT } from './gates.mjs';
 import {
   APP_IDENTIFIER,
+  SETUP_MUTEX,
   APT_OPTS,
   checkCrashDirs,
   checkCrashFiles,
@@ -313,6 +314,13 @@ test('windows 설치 예산에 명령줄 스모크가 들어 있다', () => {
     installBudgetMs('windows'),
     INSTALL_STEPS.windows.sh * (240_000 + 2 * DIAG_TIMEOUT_MS) + INSTALL_STEPS.windows.smoke * (120_000 + 2 * DIAG_TIMEOUT_MS) + INSTALL_STEPS.windows.wait * 60_000 + 6 * CLI_KILL_MS,
   );
+});
+
+test('설치기 동시 실행 뮤텍스: 스모크가 기다리는 이름이 installer-ui.nsh의 이름(identifier = BUNDLEID)과 같다', () => {
+  const nsh = readFileSync(join(ROOT, 'app/src-tauri/windows/installer-ui.nsh'), 'utf8');
+  const m = /CreateMutexW\(p 0, i 0, w "([^"]+)"\)/.exec(nsh);
+  assert.ok(m, 'installer-ui.nsh에 CreateMutexW가 없다');
+  assert.equal(m[1].replace('${BUNDLEID}', APP_IDENTIFIER), SETUP_MUTEX);
 });
 
 test('비정상 종료 감지 파일: 이름은 crash.rs 상수, 식별자는 tauri.conf.json, 폴더는 Windows 새·옛 둘, 그 밖은 app_data_dir', () => {

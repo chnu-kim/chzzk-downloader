@@ -861,6 +861,98 @@ function pdMp4({ co64 = false, udta = false } = {}) {
   return cat(ftyp, pdMoov({ stcoOffset, co64, udta }), free, mdat);
 }
 
+// ---- 구간을 자를 PD mp4(CL-3b, docs/design/features/channel-library.md §8.1) ----
+// 12초짜리 영상 하나 + 소리 하나의 샘플 표를 갖춘 합성 mp4다(샘플 본문은 잡음이라 재생은 안 된다).
+// - 영상: timescale 90000, 10fps, GOP 20장(2초), 디코드 순서 I P B B …라 ctts가 있다.
+// - 소리: timescale 48000, 샘플마다 1024틱. 0.5초마다 영상 chunk와 소리 chunk가 번갈아 놓인다.
+// `v1`이면 co64, 음수 ctts(version 1), stz2, 소리가 40ms 늦게 시작하는 빈 편집이다. 아니면 stco, version 0 ctts, 소리에 sgpd·sbgp가 있다.
+const GOP_DISPLAY = [0, 3, 1, 2, 6, 4, 5, 9, 7, 8, 12, 10, 11, 15, 13, 14, 18, 16, 17, 19];
+
+/** 값 목록을 (개수, 값) run으로 모은다. */
+function runs(values) {
+  const out = [];
+  for (const v of values) {
+    const last = out.at(-1);
+    if (last && last[1] === v) last[0]++;
+    else out.push([1, v]);
+  }
+  return out;
+}
+
+function pdRangeTrack({ id, kind, timescale, media, movieDur, sizes, durs, ctts, cttsVersion, sync, chunkSizes, offsets, co64, stz2, edits, extra }) {
+  const video = kind === 'vide';
+  const tkhd = full('tkhd', 0, 7, zeros(8), be32(id), zeros(4), be32(movieDur), zeros(8), be16(0), be16(0), be16(video ? 0 : 0x100), zeros(2), MATRIX, be32(video ? 256 << 16 : 0), be32(video ? 144 << 16 : 0));
+  const elst = full('elst', 0, 0, be32(edits.length), ...edits.map(([d, m]) => cat(be32(d), be32(m >>> 0), be32(0x10000))));
+  const mdhd = full('mdhd', 0, 0, zeros(8), be32(timescale), be32(media), be16(0x55c4), zeros(2));
+  const hdlr = full('hdlr', 0, 0, zeros(4), ascii(kind), zeros(12), ascii(video ? 'Video\0' : 'Sound\0'));
+  const dinf = box('dinf', full('dref', 0, 0, be32(1), full('url ', 0, 1)));
+  const entry = video ? box('avc1', zeros(6), be16(1), zeros(70)) : box('mp4a', zeros(6), be16(1), zeros(20));
+  const stsc = [];
+  chunkSizes.forEach((n, i) => {
+    if (stsc.at(-1)?.[1] !== n) stsc.push([i + 1, n]);
+  });
+  const stbl = box(
+    'stbl',
+    full('stsd', 0, 0, be32(1), entry),
+    full('stts', 0, 0, be32(runs(durs).length), ...runs(durs).map(([n, d]) => cat(be32(n), be32(d)))),
+    ...(ctts ? [full('ctts', cttsVersion, 0, be32(runs(ctts).length), ...runs(ctts).map(([n, c]) => cat(be32(n), be32(c >>> 0))))] : []),
+    ...(sync ? [full('stss', 0, 0, be32(sync.length), ...sync.map((n) => be32(n)))] : []),
+    full('stsc', 0, 0, be32(stsc.length), ...stsc.map(([f, n]) => cat(be32(f), be32(n), be32(1)))),
+    stz2 ? full('stz2', 0, 0, zeros(3), u8(16), be32(sizes.length), ...sizes.map((n) => be16(n))) : full('stsz', 0, 0, be32(0), be32(sizes.length), ...sizes.map((n) => be32(n))),
+    full(co64 ? 'co64' : 'stco', 0, 0, be32(offsets.length), ...offsets.map((o) => (co64 ? be64(o) : be32(o)))),
+    ...extra,
+  );
+  const header = video ? full('vmhd', 0, 1, zeros(8)) : full('smhd', 0, 0, zeros(4));
+  return box('trak', tkhd, box('edts', elst), box('mdia', mdhd, hdlr, box('minf', header, dinf, stbl)));
+}
+
+function pdRangeMp4({ v1 = false } = {}) {
+  const V = 120;
+  const A = 563;
+  const DUR = 9000;
+  const vSizes = Array.from({ length: V }, (_, i) => (i % 20 === 0 ? 380 + ((i * 7) % 40) : 50 + ((i * 37) % 60)));
+  const aSizes = Array.from({ length: A }, (_, i) => 8 + ((i * 13) % 17));
+  // 첫 표시 시각이 0이 되도록 v0은 한 장만큼 밀고(편집 목록 media_time = DUR), v1은 음수를 그대로 둔다
+  const ctts = Array.from({ length: V }, (_, i) => (GOP_DISPLAY[i % 20] - (i % 20) + (v1 ? 0 : 1)) * DUR);
+  const vChunks = Array.from({ length: V / 5 }, () => 5);
+  const aChunks = [];
+  for (let c = 0, done = 0; c < vChunks.length; c++) {
+    const upto = c === vChunks.length - 1 ? A : Math.floor(((c + 1) * 24000) / 1024);
+    aChunks.push(upto - done);
+    done = upto;
+  }
+  const ftyp = box('ftyp', ascii('isom'), be32(512), ascii('isom'), ascii('iso2'), ascii('avc1'), ascii('mp41'));
+  const sum = (a) => a.reduce((x, y) => x + y, 0);
+  const layout = (base) => {
+    const v = [];
+    const a = [];
+    let off = base;
+    for (let c = 0, vi = 0, ai = 0; c < vChunks.length; c++) {
+      v.push(off);
+      off += sum(vSizes.slice(vi, vi + vChunks[c]));
+      vi += vChunks[c];
+      a.push(off);
+      off += sum(aSizes.slice(ai, ai + aChunks[c]));
+      ai += aChunks[c];
+    }
+    return { v, a };
+  };
+  const moov = (base) => {
+    const o = layout(base);
+    const mvhd = full('mvhd', 0, 0, zeros(8), be32(1000), be32(12051), be32(0x10000), be16(0x100), zeros(10), MATRIX, zeros(24), be32(3));
+    const roll = [full('sgpd', 1, 0, ascii('roll'), be32(2), be32(1), be16(0xffff)), full('sbgp', 0, 0, ascii('roll'), be32(1), be32(A), be32(1))];
+    return box(
+      'moov',
+      mvhd,
+      pdRangeTrack({ id: 1, kind: 'vide', timescale: 90000, media: V * DUR, movieDur: 12000, sizes: vSizes, durs: vSizes.map(() => DUR), ctts, cttsVersion: v1 ? 1 : 0, sync: [1, 21, 41, 61, 81, 101], chunkSizes: vChunks, offsets: o.v, co64: v1, stz2: false, edits: [[12000, v1 ? 0 : DUR]], extra: [] }),
+      pdRangeTrack({ id: 2, kind: 'soun', timescale: 48000, media: A * 1024, movieDur: v1 ? 12051 : 12011, sizes: aSizes, durs: aSizes.map(() => 1024), ctts: null, cttsVersion: 0, sync: null, chunkSizes: aChunks, offsets: o.a, co64: v1, stz2: v1, edits: v1 ? [[40, -1], [12011, 0]] : [[12011, 0]], extra: v1 ? [] : roll }),
+      box('udta', full('meta', 0, 0, full('hdlr', 0, 0, zeros(4), ascii('mdir'), ascii('appl'), zeros(9)), box('ilst'))),
+    );
+  };
+  const base = ftyp.length + moov(0).length + 8;
+  return cat(ftyp, moov(base), box('mdat', noise(sum(vSizes) + sum(aSizes), v1 ? 92 : 91)));
+}
+
 // 유효한 1x1 JPEG(ffmpeg가 만든 222바이트, 한 번 base64로 고정)
 const THUMB_JPG = Buffer.from('/9j/4AAQSkZJRgABAgAAAQABAAD//gAQTGF2YzYyLjI4LjEwMgD/2wBDAAg+Pkk+SVVVVVVVVWRdZGhoaGRkZGRoaGhwcHCDg4NwcHBoaHBwfHyDg4+Tj4eHg4eTk5ubm7q6srLZ2eD/////xABLAAEBAAAAAAAAAAAAAAAAAAAABwEBAAAAAAAAAAAAAAAAAAAAABABAAAAAAAAAAAAAAAAAAAAABEBAAAAAAAAAAAAAAAAAAAAAP/AABEIAAEAAQMBIgACEQADEQD/2gAMAwEAAhEDEQA/AL+AD//Z', 'base64');
 
@@ -930,6 +1022,8 @@ export function outputs() {
     'testdata/vod/pd_faststart.mp4': pdMp4(),
     'testdata/vod/pd_udta.mp4': pdMp4({ udta: true }),
     'testdata/vod/pd_co64.mp4': pdMp4({ co64: true }),
+    'testdata/vod/pd_range.mp4': pdRangeMp4(),
+    'testdata/vod/pd_range_v1.mp4': pdRangeMp4({ v1: true }),
     'testdata/synthetic/thumb.jpg': THUMB_JPG,
     'testdata/synthetic/thumb.png': thumbPng(),
     'testdata/synthetic/thumb.webp': thumbWebp(),

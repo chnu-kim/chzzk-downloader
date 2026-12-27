@@ -38,7 +38,6 @@ pub(crate) async fn run(
     reps: Vec<PdRep>,
     part: &mut Option<PartFile>,
 ) -> Result<DownloadOutcome, Error> {
-    let mut url = select_pd(&reps, &job.req.quality_id)?.url.clone();
     let mut resumed_from = part.as_ref().map_or(0, PartFile::written);
     // 오디오는 마무리가 받은 파일 뒤에 `moov`를 붙여 `.part`가 `total_len`보다 길어진다(audio-only.md A7). 마무리 직전에
     // 죽었거나 `finalize`가 `TargetExists`로 끝나 그 상태가 남았다면 요청하지 않는다: 그대로 `Range: bytes={written}-`를
@@ -52,21 +51,52 @@ pub(crate) async fn run(
     {
         return finish(job, part, resumed_from).await;
     }
-    let policy = job.chzzk.config().retry;
-    // 진전 없이 연달아 실패한 요청 수
-    let mut attempts = 0u32;
-    // 재조회한 뒤 아직 2xx를 받지 못했는가
-    let mut just_refreshed = false;
-    // 빠른 재시도를 다 쓴 연결 계열 실패의 인내 장부(core.md 구현 중 변경 56)
-    let mut patience = Patience::default();
+    let mut conn = Conn::new(select_pd(&reps, &job.req.quality_id)?.url.clone());
     loop {
         let before = part.as_ref().map_or(0, PartFile::written);
         let started = TokioInstant::now();
-        match attempt(job, &url, part, &mut resumed_from, &mut just_refreshed).await {
-            Ok(()) => break,
-            Err(Failure::Fatal(e)) => return Err(e),
-            Err(Failure::Expired) => {
-                if just_refreshed {
+        let Err(f) = attempt(job, &mut conn, part, &mut resumed_from).await else {
+            break;
+        };
+        let progressed = part.as_ref().map_or(0, PartFile::written) > before;
+        conn.recover(job, f, progressed, started).await?;
+    }
+    finish(job, part, resumed_from).await
+}
+
+/// 미디어 주소와 재시도 장부. 전체 받기와 구간 받기(`progressive_range`)가 함께 쓴다.
+pub(super) struct Conn {
+    pub(super) url: Url,
+    /// 진전 없이 연달아 실패한 요청 수
+    attempts: u32,
+    /// 재조회한 뒤 아직 2xx를 받지 못했는가. 요청하는 쪽이 정상 상태 코드를 보면 내린다
+    pub(super) just_refreshed: bool,
+    /// 빠른 재시도를 다 쓴 연결 계열 실패의 인내 장부(core.md 구현 중 변경 56)
+    patience: Patience,
+}
+
+impl Conn {
+    pub(super) fn new(url: Url) -> Self {
+        Conn {
+            url,
+            attempts: 0,
+            just_refreshed: false,
+            patience: Patience::default(),
+        }
+    }
+
+    /// 요청 하나의 실패를 처리한다. `Ok`면 다시 요청하고, `Err`면 끝낸다. `progressed`는 그 요청이 바이트를 받았는가다.
+    pub(super) async fn recover(
+        &mut self,
+        job: &mut Job<'_>,
+        f: Failure,
+        progressed: bool,
+        started: TokioInstant,
+    ) -> Result<(), Error> {
+        let e = match f {
+            Failure::Fatal(e) => return Err(e),
+            Failure::Expired => {
+                if self.just_refreshed {
                     return Err(Error::AuthRequired { status: 403 });
                 }
                 let r = job.reresolve().await?;
@@ -76,42 +106,41 @@ pub(crate) async fn run(
                         now: PlaybackKind::LiveRewindHls,
                     });
                 };
-                url = select_pd(&reps, &job.req.quality_id)?.url.clone();
-                just_refreshed = true;
-                attempts = 0;
-                patience.reset();
+                self.url = select_pd(&reps, &job.req.quality_id)?.url.clone();
+                self.just_refreshed = true;
+                self.attempts = 0;
+                self.patience.reset();
+                return Ok(());
             }
-            Err(Failure::Retry(e)) => {
-                if part.as_ref().map_or(0, PartFile::written) > before {
-                    // 진전이 있었다: 빠른 재시도와 인내 시계를 모두 처음부터 센다.
-                    attempts = 0;
-                    patience.reset();
-                }
-                attempts += 1;
-                if policy.allows_retry(attempts) {
-                    tracing::debug!(attempts, error = %e, "재시도");
-                    job.sleep(policy.delay(attempts - 1)).await?;
-                } else {
-                    // 빠른 재시도를 다 썼다. 연결 계열만 인내 모드로 기다리고, 그 밖(5xx·429·Parse)은 여기서 끝낸다.
-                    job.wait_for_network(&mut patience, e, started.elapsed())
-                        .await?;
-                }
-            }
+            Failure::Retry(e) => e,
+        };
+        if progressed {
+            // 진전이 있었다: 빠른 재시도와 인내 시계를 모두 처음부터 센다.
+            self.attempts = 0;
+            self.patience.reset();
+        }
+        self.attempts += 1;
+        let policy = job.chzzk.config().retry;
+        if policy.allows_retry(self.attempts) {
+            tracing::debug!(attempts = self.attempts, error = %e, "재시도");
+            job.sleep(policy.delay(self.attempts - 1)).await
+        } else {
+            // 빠른 재시도를 다 썼다. 연결 계열만 인내 모드로 기다리고, 그 밖(5xx·429·Parse)은 여기서 끝낸다.
+            job.wait_for_network(&mut self.patience, e, started.elapsed())
+                .await
         }
     }
-    finish(job, part, resumed_from).await
 }
 
 /// 요청 한 번. 끝까지 받았으면 `Ok`.
 async fn attempt(
     job: &mut Job<'_>,
-    url: &Url,
+    conn: &mut Conn,
     part: &mut Option<PartFile>,
     resumed_from: &mut u64,
-    just_refreshed: &mut bool,
 ) -> Result<(), Failure> {
     let offset = part.as_ref().map_or(0, PartFile::written);
-    let mut rb = job.chzzk.media_get(url);
+    let mut rb = job.chzzk.media_get(&conn.url);
     if offset > 0 {
         rb = rb.header(RANGE, format!("bytes={offset}-"));
     }
@@ -158,7 +187,7 @@ async fn attempt(
         StatusCode::RANGE_NOT_SATISFIABLE => {
             let total = content_range(&resp).and_then(|(_, t)| t).or(known_total);
             if offset > 0 && total == Some(offset) && known_total.is_none_or(|k| k == offset) {
-                *just_refreshed = false;
+                conn.just_refreshed = false;
                 return Ok(());
             }
             return Err(source_changed(format!(
@@ -173,7 +202,7 @@ async fn attempt(
         }
         s => return Err(classify_failure(Some(s.as_u16()), None)),
     };
-    *just_refreshed = false;
+    conn.just_refreshed = false;
 
     // 상태 코드를 확인한 뒤에만 `.part`를 만든다.
     let p = match part {
@@ -198,7 +227,16 @@ async fn attempt(
         r.total_bytes = total;
     });
 
-    let mut resp = resp;
+    pull(job, resp, p, total).await
+}
+
+/// 응답 본문을 `.part`에 쓴다. `total`은 다 받았을 때 `.part`의 크기다.
+pub(super) async fn pull(
+    job: &mut Job<'_>,
+    mut resp: reqwest::Response,
+    p: &mut PartFile,
+    total: Option<u64>,
+) -> Result<(), Failure> {
     let mut last_cp = Instant::now();
     let mut since_cp = 0u64;
     loop {
@@ -248,13 +286,13 @@ async fn attempt(
     }
 }
 
-fn source_changed(detail: String) -> Failure {
+pub(super) fn source_changed(detail: String) -> Failure {
     Failure::Fatal(Error::SourceChanged { detail })
 }
 
 /// `Content-Range: bytes {start}-{end}/{total}` 또는 `bytes */{total}`를 읽는다.
 /// 돌려주는 값은 `(start, total)`이다. `*/total`이면 start는 0, total이 `*`이면 `None`.
-fn content_range(resp: &reqwest::Response) -> Option<(u64, Option<u64>)> {
+pub(super) fn content_range(resp: &reqwest::Response) -> Option<(u64, Option<u64>)> {
     let v = resp.headers().get(CONTENT_RANGE)?.to_str().ok()?;
     parse_content_range(v)
 }

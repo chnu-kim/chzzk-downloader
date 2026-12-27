@@ -125,6 +125,7 @@ const ALL_CODES: Record<ErrorCode, true> = {
   playbackChanged: true,
   sourceChanged: true,
   rangeOutOfBounds: true,
+  rangeUnsupported: true,
   refreshExhausted: true,
   unsupported: true,
   parse: true,
@@ -505,6 +506,10 @@ function codeCopy(raw: AppError, ctx: ErrorContext): ErrorCopy {
         '영상 길이가 바뀌었을 수 있어요. 구간을 다시 골라 주세요.',
         [reload],
       );
+
+    case 'rangeUnsupported':
+      // 전체는 받을 수 있다. 다시 불러온 카드에서 구간 없이 받는다(app.md 구현 중 변경 986)
+      return copy('이 영상은 구간만 다운로드할 수 없어요', '구간을 지우고 전체를 다운로드해 주세요.', [reload]);
 
     case 'sourceChanged':
       return copy(

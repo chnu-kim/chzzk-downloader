@@ -317,7 +317,7 @@ Windows에서는 `chzzk-app` 자리에 `chzzk-cli`가 온다(§7.1). 아래 표�
 |---|---|---|
 | 0 | 모두 받았다(이미 있어서 건너뛴 것 포함). `info`·`status`·`help` 성공. `login`으로 로그인했거나 이미 로그인되어 있다 | — |
 | 1 | 받기 실패(네트워크·디스크·파서·서버 등). 잠금 파일을 열지 못함. `login`의 시작 실패·브라우저 열기 실패·일시 오류로 끝남(§5.3) | 그 밖 전부 |
-| 2 | 사용법 오류: 모르는 명령·깃발, 잘못된 주소, 없는 화질, 생방송 주소(v1), 구간을 쓸 수 없는 영상. Windows `chzzk-app.exe`에 CLI 하위 명령을 줌(§3.1) | `InvalidUrl`, `InvalidInput`, `QualityNotFound`, `RangeOutOfBounds` |
+| 2 | 사용법 오류: 모르는 명령·깃발, 잘못된 주소, 없는 화질, 생방송 주소(v1), 구간을 쓸 수 없는 영상. Windows `chzzk-app.exe`에 CLI 하위 명령을 줌(§3.1) | `InvalidUrl`, `InvalidInput`, `QualityNotFound`, `RangeOutOfBounds`, `RangeUnsupported` |
 | 3 | 로그인이 필요하다. `login`이 거부(`Denied`)나 시간 초과로 끝났다 | `NotLoggedIn` |
 | 4 | 이 계정으로 받을 수 없는 영상 | `NotOwnContent`, `OwnershipUnknown` |
 | 5 | 앱(또는 다른 CLI)이 열려 있다 | (잠금 `HeldElsewhere`) |

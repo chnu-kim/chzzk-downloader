@@ -321,6 +321,12 @@ pub(crate) fn report_error(env: &mut Env<'_>, app: &App, e: &AppError) -> u8 {
             exit::REJECTED
         }
         ErrorCode::Cancelled => exit::INTERRUPTED,
+        // 구간을 쓸 수 없는 영상은 사용법 오류다(cli-mode.md 종료 코드 2)
+        ErrorCode::RangeUnsupported => {
+            line(env.err, copy::RANGE_UNSUPPORTED_TITLE);
+            line(env.err, copy::RANGE_UNSUPPORTED_BODY);
+            exit::USAGE
+        }
         ErrorCode::InvalidUrl
         | ErrorCode::InvalidInput
         | ErrorCode::QualityNotFound

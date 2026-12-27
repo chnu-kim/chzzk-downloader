@@ -333,6 +333,30 @@ async fn range_on_an_uploaded_video() {
     );
 }
 
+/// 구간 요청을 모르는 서버의 일반 영상: 앱과 같은 말로 알리고 코드 2, 파일을 남기지 않는다
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn range_the_file_cannot_be_cut_to_is_explained() {
+    let api = mock_api(None, false).await;
+    let t = TempDir::new().unwrap();
+    let app = open_cli(t.path(), &api, None);
+    let out = out_dir(&t);
+    let r = run(
+        &app,
+        &["download", &url(), "--out", &out, "--range", "0:04-0:06"],
+        t.path(),
+    )
+    .await;
+    assert_eq!(r.code, exit::USAGE, "{r:?}");
+    assert!(
+        r.err.trim_end().ends_with(
+            "이 영상은 구간만 다운로드할 수 없어요\n구간을 지우고 전체를 다운로드해 주세요."
+        ),
+        "{r:?}"
+    );
+    let files = std::fs::read_dir(&out).map_or(0, |d| d.count());
+    assert_eq!(files, 0);
+}
+
 /// 오디오만 받기에는 구간이 없다: 사용법 오류(코드 2)
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn range_with_audio_is_a_usage_error() {

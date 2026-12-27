@@ -297,6 +297,19 @@ fn display_is_message() {
     assert_eq!(app.to_string(), "다운로드 가능한 화질이 없습니다");
 }
 
+/// 구간만 자를 수 없는 파일(코어 kind `unsupported`)은 전체 받기로 풀리므로 따로 알린다(`rangeUnsupported`).
+#[test]
+fn range_source_maps_to_range_unsupported() {
+    let e = Error::Unsupported(Unsupported::RangeSource("x".into()));
+    assert_eq!(e.kind(), ErrorKind::Unsupported);
+    let app = AppError::from(&e);
+    assert_eq!(app.code, ErrorCode::RangeUnsupported);
+    assert_eq!(to_json(&app.code), json!("rangeUnsupported"));
+    assert_eq!(app.message, e.to_string());
+    assert!(!app.resumable);
+    assert_eq!(app.payload, None);
+}
+
 /// HLS playlist의 `EXT-X-KEY`(코어 kind `unsupported`)도 사용자에게는 "보호된 영상"(`encrypted`)이다.
 /// 다른 `Unsupported`는 그대로 `unsupported`.
 #[test]
@@ -320,7 +333,6 @@ fn playlist_encryption_maps_to_encrypted() {
         Unsupported::Gap,
         Unsupported::Skip,
         Unsupported::RangeNotHls,
-        Unsupported::RangeSource("x".into()),
         Unsupported::AudioOutputMismatch,
     ] {
         let app = AppError::from(Error::Unsupported(u.clone()));

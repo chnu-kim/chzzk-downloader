@@ -671,7 +671,7 @@ pub fn validated_range(
     };
     if !accepts_range(content, quality_id, kind) {
         return Err(AppError::invalid_input(
-            "구간은 빠른 다시보기에서만 받을 수 있습니다",
+            "구간은 빠른 다시보기와 일반 영상에서만 받을 수 있습니다",
         ));
     }
     if r.end_ms.is_some_and(|end| r.start_ms >= end) {

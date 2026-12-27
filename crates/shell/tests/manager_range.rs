@@ -117,6 +117,12 @@ async fn enqueue_rejects_range_shell_can_judge() {
     for (what, req) in bad {
         let e = h.mgr.enqueue(req, &h.defaults()).unwrap_err();
         assert_eq!(e.code, ErrorCode::InvalidInput, "{what}");
+        if matches!(what, "생방송" | "클립") {
+            assert_eq!(
+                e.message, "구간은 빠른 다시보기와 일반 영상에서만 받을 수 있습니다",
+                "{what}"
+            );
+        }
     }
     assert!(
         h.mgr.list().is_empty(),

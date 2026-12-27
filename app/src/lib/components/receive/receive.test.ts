@@ -150,21 +150,21 @@ afterEach(() => {
   platform.set('linux');
 });
 
-// T18.2(DC-18 ③): 오류 코드 33개 표. 주소 칸 aria-invalid ⇔ invalidUrl. 아닐 때 값 불변·포커스 이동 0·aria-describedby = 상태 칸.
+// T18.2(DC-18 ③): 오류 코드 34개 표. 주소 칸 aria-invalid ⇔ invalidUrl. 아닐 때 값 불변·포커스 이동 0·aria-describedby = 상태 칸.
 // invalidInput 행: 셸 resolve(resolve_checked)는 코어 오류·notLoggedIn·소유권 오류만 내 주소 칸에서 오지 않는다 → 칸을 지목하지 않는 쪽
 const ALL_CODES: ErrorCode[] = [
   'invalidUrl', 'api', 'http', 'authRequired', 'noPlayback', 'notLive', 'nothingRecorded', 'encrypted', 'noQualities', 'qualityNotFound',
-  'playbackChanged', 'sourceChanged', 'rangeOutOfBounds', 'refreshExhausted', 'unsupported', 'parse', 'lengthMismatch', 'network', 'diskFull',
+  'playbackChanged', 'sourceChanged', 'rangeOutOfBounds', 'rangeUnsupported', 'refreshExhausted', 'unsupported', 'parse', 'lengthMismatch', 'network', 'diskFull',
   'fileTooLarge', 'fileLocked', 'partialRecording', 'io', 'settings', 'cancelled', 'jobNotFound', 'duplicateOutput', 'invalidInput',
   'fileMissing', 'notLoggedIn', 'notOwnContent', 'ownershipUnknown', 'internal',
 ];
 // 바인딩 ErrorCode 합집합과 같은 개수·같은 원소(바인딩이 늘면 이 표도 늘어야 한다)
 const _exhaustive: Record<ErrorCode, true> = Object.fromEntries(ALL_CODES.map((c) => [c, true])) as Record<ErrorCode, true>;
 describe('주소 칸 오류 지목(DC-18 ③, T18.2)', () => {
-  it('표는 오류 코드 33개 전부다', () => {
-    expect(ALL_CODES).toHaveLength(33);
-    expect(new Set(ALL_CODES).size).toBe(33);
-    expect(Object.keys(_exhaustive)).toHaveLength(33);
+  it('표는 오류 코드 34개 전부다', () => {
+    expect(ALL_CODES).toHaveLength(34);
+    expect(new Set(ALL_CODES).size).toBe(34);
+    expect(Object.keys(_exhaustive)).toHaveLength(34);
   });
 
   it('invalidInput은 불러오기가 내지 않는다(셸 resolve 경로) → 칸을 지목하지 않는다', () => {

@@ -69,21 +69,24 @@ async fn recheck_auth(auth: Option<&AppAuth>) {
 fn start_check(
     gate: &Arc<OwnershipGate>,
     settings: &SettingsService,
+    thumbs: &ThumbService,
     auth: Option<Arc<AppAuth>>,
 ) -> StartCheck {
-    let gate = gate.clone();
+    let (gate, thumbs) = (gate.clone(), thumbs.clone());
     let client = settings.client_fn();
     Arc::new(move |content: ContentRef| {
         let (gate, client, auth) = (gate.clone(), client.clone(), auth.clone());
+        let thumbs = thumbs.clone();
         Box::pin(async move {
             // 판정이 조회한 결과(캐시 미스일 때만). 거부면 버린다
             let mut resolved = None;
-            let (slot, target, client) = (&mut resolved, &content, &client);
+            let (slot, target, client, thumbs) = (&mut resolved, &content, &client, &thumbs);
             let fetch = move || async move {
                 match target {
                     ContentRef::Live { channel_id } => Ok(Some(channel_id.clone())),
                     _ => {
                         let r = client().resolve(target).await?;
+                        thumbs.learn_resolved(&r);
                         let channel = r.meta.channel_id.clone();
                         *slot = Some(r);
                         Ok(channel)
@@ -307,7 +310,6 @@ impl App {
             })
         };
         let watch = WatchService::new(settings.client_fn(), gate.clone(), recheck);
-        manager.set_start_check(start_check(&gate, &settings, auth.clone()));
         let thumbs = ThumbService::new(
             settings.client_fn(),
             gate.clone(),
@@ -317,6 +319,11 @@ impl App {
             paths.cache.join("thumbs"),
             CACHE_CAP,
         );
+        settings.set_resolve_observer({
+            let thumbs = thumbs.clone();
+            Arc::new(move |r| thumbs.learn_resolved(r))
+        });
+        manager.set_start_check(start_check(&gate, &settings, &thumbs, auth.clone()));
         manager.set_job_hook({
             let thumbs = thumbs.clone();
             Arc::new(move |m| match m {

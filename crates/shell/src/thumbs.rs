@@ -17,7 +17,7 @@ use std::time::{Duration, SystemTime};
 use chzzk_core::channel::MAX_THUMBNAIL_BYTES;
 use chzzk_core::fsutil::atomic_write;
 use chzzk_core::http::redact_url;
-use chzzk_core::{Chzzk, ContentRef, LiveNow, Thumbnail};
+use chzzk_core::{Chzzk, ContentRef, LiveNow, Resolved, Thumbnail};
 use http::header::ORIGIN;
 use http::{Method, Request, Response};
 use sha2::{Digest, Sha256};
@@ -329,6 +329,13 @@ impl ThumbService {
         Some(address)
     }
 
+    /// 받기 전 조회에서 본 그림을 적는다. 조회 응답에 그림이 없으면 목록에서 본 것을 그대로 둔다.
+    pub fn learn_resolved(&self, r: &Resolved) {
+        if let (Some(key), Some(url)) = (ThumbKey::of(&r.content), &r.thumbnail_url) {
+            self.learn(key, Some(url));
+        }
+    }
+
     /// `learn`과 같고, 방송 그림은 계속 바뀌므로 표시에 조회한 시각을 쓴다.
     pub fn learn_live(&self, live: &LiveNow, now: u64) -> Option<String> {
         let key = ThumbKey::Live(live.live_id);
@@ -445,14 +452,9 @@ impl ThumbService {
             if me.has_kept(&key).await {
                 return;
             }
-            let mut url = me.known().get(&key).cloned();
-            if url.is_none() && matches!(content, ContentRef::Video { .. }) {
-                // 목록을 보지 않고 받은 작업(앱을 다시 켠 뒤 이어받기)은 주소를 다시 묻는다. 클립은 조회 응답에 그림이 없다
-                url = match (me.inner.client)().resolve(&content).await {
-                    Ok(r) => r.thumbnail_url,
-                    Err(_) => None,
-                };
-            }
+            // 앱이 목록이나 조회에서 이미 본 주소만 쓴다. 이것 때문에 치지직에 한 번 더 묻지 않는다: 모르면(다시 켠 뒤
+            // 판정 조회 없이 이어받은 작업, 조회 응답에 그림이 없는 클립) 목록에서 그림을 보일 때 남긴다(`image`)
+            let url = me.known().get(&key).cloned();
             let Some(url) = url else {
                 return;
             };

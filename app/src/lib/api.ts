@@ -8,6 +8,9 @@ import type {
   AfterActionDto,
   AppFolder,
   AppInfo,
+  ChannelClipsDto,
+  ChannelLiveStatusDto,
+  ChannelVideosDto,
   CloseRequestedPayload,
   CompletionBatchDto,
   EditorsDto,
@@ -26,6 +29,7 @@ import type {
   JobEvent,
   JobId,
   LegacyImportDto,
+  MyChannelDto,
   OnExisting,
   OutputCheck,
   PlaybackKind,
@@ -196,6 +200,14 @@ export const ownershipRecheck = (url: string) => call<ResolvedDto>('ownership_re
 export const watchOpen = (url: string, content: ContentRef) => call<WatchOpenDto>('watch_open', { url, content });
 /** 미리보기를 닫는다(없거나 다른 ID여도 성공) */
 export const watchClose = (id: string) => call<void>('watch_close', { id });
+/** 목록을 볼 수 있는 채널. 본인이 앞, 맡은 채널이 뒤다(channel-library.md §5.8) */
+export const listChannels = () => call<MyChannelDto[]>('list_channels');
+/** 채널의 영상 전부. `error`가 있으면 못 불러와 저장해 둔 목록(`fetchedAt`에 받은 것)을 준 것이다. 채널을 바꾼 뒤 늦게 온 응답은 `channelId`로 버린다 */
+export const listChannelVideos = (channelId: string) => call<ChannelVideosDto>('list_channel_videos', { channelId });
+/** 채널의 클립 한 쪽. 다음 쪽은 앞 응답의 `nextCursor`로 부른다(첫 쪽은 `null`) */
+export const listChannelClips = (channelId: string, cursor: string | null) =>
+  call<ChannelClipsDto>('list_channel_clips', { channelId, cursor });
+export const channelLiveStatus = (channelId: string) => call<ChannelLiveStatusDto>('channel_live_status', { channelId });
 /** [치지직에서 보기]: Rust가 `content`에서 정식 주소를 만들어 기본 브라우저로 연다(웹뷰의 URL 문자열은 열지 않는다) */
 export const openContentPage = (content: ContentRef) => call<void>('open_content_page', { content });
 

@@ -11,7 +11,7 @@
 use std::path::{Path, PathBuf};
 
 use chzzk_shell::data_dir::{
-    Candidates, Chosen, Layout, Resolution, migration_completed, resolve,
+    CACHE_SUBDIR, Candidates, Chosen, Layout, Resolution, migration_completed, resolve,
     resolve_without_migration, windows_candidates,
 };
 use chzzk_shell::services::AppPaths;
@@ -76,6 +76,11 @@ pub fn isolated_layout(root: &Path) -> Layout {
     }
 }
 
+/// 앱이 쓰는 캐시 폴더. 옛 배치는 캐시 폴더가 로그·WebView 폴더의 부모라 그 아래 전용 폴더만 쓴다.
+pub fn cache_dir(cache: &Path) -> PathBuf {
+    cache.join(CACHE_SUBDIR)
+}
+
 /// 보통 실행의 앱 경로. 받는 폴더 후보는 Tauri의 `video_dir()`·`download_dir()`·`home_dir()`와 같은 값이다.
 pub fn app_paths(l: &Layout) -> AppPaths {
     AppPaths::new(
@@ -86,6 +91,7 @@ pub fn app_paths(l: &Layout) -> AppPaths {
         dirs::download_dir(),
         dirs::home_dir(),
     )
+    .with_cache(cache_dir(&l.cache))
 }
 
 /// 격리 실행의 앱 경로. OS 폴더를 주지 않아 기본 받는 폴더도 데이터 폴더 아래다.
@@ -98,6 +104,7 @@ pub fn isolated_paths(l: &Layout) -> AppPaths {
         None,
         None,
     )
+    .with_cache(cache_dir(&l.cache))
 }
 
 /// [`settle`]의 결과.

@@ -75,7 +75,8 @@ describe('tauri.conf.json 불변식', () => {
       'default-src': "'self'",
       'script-src': "'self'",
       'style-src': "'self'",
-      'img-src': "'self' data:",
+      // 채널 썸네일 <img>가 thumb: 주소(Windows는 http://thumb.localhost)를 읽는다(channel-library.md §5.5)
+      'img-src': "'self' data: thumb: http://thumb.localhost",
       // 미리보기 <video>가 watch: 주소(Windows는 http://watch.localhost)를 읽는다(preview.md PV10)
       // 빠른 다시보기(HLS)는 hls.js가 MediaSource blob을 video에 붙이고 watch: 주소를 fetch로 읽는다(PV10). worker-src는 더하지 않는다(enableWorker false)
       'media-src': "'self' watch: http://watch.localhost blob:",

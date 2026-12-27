@@ -1,0 +1,766 @@
+//! 채널 목록·방송 상태·썸네일과 `App` 배선(channel-library.md §5.4·§5.5·§9.1, app.md 구현 중 변경 983).
+//! 네트워크는 wiremock뿐이고 채널·영상 값은 모두 합성이다.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use chzzk_core::{ClientConfig, ContentRef, Endpoints, PlaybackKind, RetryPolicy, Secret};
+use chzzk_shell::auth::{
+    AuthPhase, AuthStatus, DelegatedChannel, SessionStore, StoredSession, WorkerBase,
+};
+use chzzk_shell::dto::{EnqueueRequest, JobStatus, OnExisting};
+use chzzk_shell::services::AppPaths;
+use chzzk_shell::watch::ReqCtx;
+use chzzk_shell::{App, AuthSetup, ErrorCode};
+use http::{Request, Response};
+use tempfile::TempDir;
+use time::OffsetDateTime;
+use url::Url;
+use wiremock::matchers::{path, path_regex, query_param, query_param_is_missing};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+/// 로그인한 채널(생방송 fixture의 채널)
+const OWN: &str = "000000000000000000000000000000e5";
+/// 맡은 채널: 영상 fixture와 클립 fixture의 채널
+const VIDEOS: &str = "000000000000000000000000000000b2";
+const CLIPS: &str = "000000000000000000000000000000c3";
+const OTHER: &str = "000000000000000000000000000000a1";
+const LIVE_ID: u64 = 9000003;
+
+fn fixture(rel: &str) -> Vec<u8> {
+    let p = format!("{}/../../{rel}", env!("CARGO_MANIFEST_DIR"));
+    std::fs::read(&p).unwrap_or_else(|e| panic!("{p}: {e}"))
+}
+
+/// fixture의 그림·미디어 서버를 mock으로 바꾼 JSON 응답.
+fn json(rel: &str, base: &str) -> ResponseTemplate {
+    let mut s = String::from_utf8(fixture(rel)).unwrap();
+    for host in [
+        "video-phinf.pstatic.net",
+        "img.example.invalid",
+        "hls.example.invalid",
+    ] {
+        s = s.replace(&format!("https://{host}"), base);
+    }
+    ResponseTemplate::new(200).set_body_raw(s, "application/json")
+}
+
+fn jpg() -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_bytes(fixture("testdata/synthetic/thumb.jpg"))
+}
+
+async fn mount(server: &MockServer, at: impl wiremock::Match + 'static, r: ResponseTemplate) {
+    Mock::given(at).respond_with(r).mount(server).await;
+}
+
+fn paths(root: &Path) -> AppPaths {
+    AppPaths::new(
+        root.join("config"),
+        root.join("data"),
+        root.join("log"),
+        None,
+        None,
+        None,
+    )
+    .with_cache(root.join("cache"))
+}
+
+struct Env {
+    dir: TempDir,
+    api: MockServer,
+    worker: MockServer,
+}
+
+impl Env {
+    async fn new() -> Self {
+        Env {
+            dir: TempDir::new().unwrap(),
+            api: MockServer::start().await,
+            worker: MockServer::start().await,
+        }
+    }
+
+    fn root(&self) -> &Path {
+        self.dir.path()
+    }
+
+    fn save_session(&self, is_admin: bool) {
+        let verified = OffsetDateTime::now_utc() - time::Duration::hours(1);
+        std::fs::create_dir_all(self.root().join("config")).unwrap();
+        let base = WorkerBase::parse(&self.worker.uri()).unwrap();
+        SessionStore::new(self.root().join("config"), &base)
+            .save(&StoredSession {
+                channel_id: OWN.into(),
+                channel_name: "내채널".into(),
+                is_admin,
+                access_token: Secret::new(format!("cda_{}", "A".repeat(43))),
+                access_expires_at: verified + time::Duration::hours(24),
+                refresh_token: Secret::new(format!("cdr_{}", "B".repeat(43))),
+                refresh_expires_at: verified + time::Duration::days(30),
+                verified_at: verified,
+                delegated_channels: [VIDEOS, CLIPS]
+                    .map(|id| DelegatedChannel {
+                        channel_id: id.into(),
+                        channel_name: "맡은채널".into(),
+                    })
+                    .into(),
+            })
+            .unwrap();
+    }
+
+    /// 쿠키를 켠 앱. 이 시험의 어떤 요청에도 쿠키가 없어야 한다(`assert_no_cookie`).
+    fn open(&self) -> App {
+        let base = Url::parse(&self.api.uri()).unwrap();
+        let app = App::open_with_auth(
+            paths(self.root()),
+            ClientConfig {
+                endpoints: Endpoints {
+                    chzzk_api: base.clone(),
+                    vodplay_api: base,
+                },
+                retry: RetryPolicy {
+                    max_attempts: 1,
+                    patience: Duration::ZERO,
+                    ..RetryPolicy::default()
+                },
+                live_poll_interval: Duration::from_millis(1),
+                live_idle_check: Duration::from_millis(60),
+                image_timeout: Duration::from_secs(5),
+                allow_loopback_http_images: true,
+                ..ClientConfig::default()
+            },
+            None,
+            tokio::runtime::Handle::current(),
+            AuthSetup::Enabled {
+                base: WorkerBase::parse(&self.worker.uri()).unwrap(),
+                app_version: "0.1.0".into(),
+            },
+        )
+        .unwrap();
+        app.settings
+            .set_naver_cookies("AUTSECRET", "SESSECRET")
+            .unwrap();
+        app
+    }
+
+    async fn signed_in() -> (Self, App) {
+        let e = Self::new().await;
+        e.save_session(false);
+        let app = e.open();
+        (e, app)
+    }
+
+    async fn mount_videos(&self) {
+        for i in 0..2 {
+            Mock::given(path(format!("/service/v1/channels/{VIDEOS}/videos")))
+                .and(query_param("page", i.to_string()))
+                .respond_with(json(
+                    &format!("testdata/channel/videos_page{i}.json"),
+                    &self.api.uri(),
+                ))
+                .mount(&self.api)
+                .await;
+        }
+    }
+
+    async fn mount_clips(&self) {
+        Mock::given(path(format!("/service/v1/channels/{CLIPS}/clips")))
+            .and(query_param_is_missing("clipUID"))
+            .respond_with(json("testdata/channel/clips_page0.json", &self.api.uri()))
+            .mount(&self.api)
+            .await;
+        Mock::given(path(format!("/service/v1/channels/{CLIPS}/clips")))
+            .and(query_param("clipUID", "ListClip02"))
+            .respond_with(json("testdata/channel/clips_page1.json", &self.api.uri()))
+            .mount(&self.api)
+            .await;
+    }
+
+    async fn hits(&self, p: &str) -> usize {
+        let all = self.api.received_requests().await.unwrap();
+        all.iter().filter(|r| r.url.path() == p).count()
+    }
+
+    /// 목록·상태·그림 요청에는 쿠키가 없다.
+    async fn assert_no_cookie(&self) {
+        for r in self.api.received_requests().await.unwrap() {
+            let p = r.url.path();
+            if p.contains("/channels/") || p.ends_with(".jpg") {
+                assert!(!r.headers.contains_key("cookie"), "{p}");
+            }
+        }
+    }
+
+    fn kept(&self) -> usize {
+        std::fs::read_dir(self.root().join("data/thumbs")).map_or(0, Iterator::count)
+    }
+}
+
+/// 주소로 그림 한 장을 읽는다(웹뷰 `<img>`처럼 `Origin` 없이).
+async fn get(app: &App, address: &str) -> Response<Vec<u8>> {
+    let req = Request::get(address).body(Vec::new()).unwrap();
+    let ctx = ReqCtx {
+        webview_label: "main",
+    };
+    app.thumbs.handle(&req, ctx).await
+}
+
+async fn until(what: &str, mut f: impl FnMut() -> bool) {
+    for _ in 0..500 {
+        if f() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("{what}");
+}
+
+fn signed_out() -> AuthStatus {
+    AuthStatus {
+        phase: AuthPhase::SignedOut,
+        reason: None,
+        channel_id: None,
+        channel_name: None,
+        is_admin: false,
+        pending: None,
+        offline: None,
+        verified_at: None,
+        has_session: false,
+        delegated_channels: vec![],
+        delegations_verified: false,
+        delegations_checked_at: None,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lists_my_channel_first_then_delegated() {
+    let (_e, app) = Env::signed_in().await;
+    let got = app.list_channels().unwrap();
+    let ids: Vec<_> = got.iter().map(|c| (c.channel_id.as_str(), c.own)).collect();
+    assert_eq!(ids, [(OWN, true), (VIDEOS, false), (CLIPS, false)]);
+    assert_eq!(got[0].channel_name, "내채널");
+
+    let e = Env::new().await;
+    assert_eq!(
+        e.open().list_channels().unwrap_err().code,
+        ErrorCode::NotLoggedIn
+    );
+}
+
+/// 맡지 않은 채널은 요청 없이 거부한다. 관리자도 목록은 열지 않는다(§1.2).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn other_channels_are_refused_without_a_request() {
+    for admin in [false, true] {
+        let e = Env::new().await;
+        e.save_session(admin);
+        let app = e.open();
+        for (id, code) in [
+            (OTHER, ErrorCode::NotOwnContent),
+            ("../../x", ErrorCode::InvalidInput),
+            ("", ErrorCode::InvalidInput),
+        ] {
+            assert_eq!(app.channels.videos(id).await.unwrap_err().code, code);
+            assert_eq!(app.channels.clips(id, None).await.unwrap_err().code, code);
+            assert_eq!(app.channels.live_status(id).await.unwrap_err().code, code);
+        }
+        assert!(e.api.received_requests().await.unwrap().is_empty());
+    }
+    // 로그인 전, 그리고 로그인을 쓰지 않는 빌드
+    let e = Env::new().await;
+    assert_eq!(
+        e.open().channels.videos(OWN).await.unwrap_err().code,
+        ErrorCode::NotLoggedIn
+    );
+}
+
+/// 받는 사이 로그아웃하면 받은 목록을 주지 않는다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn signing_out_meanwhile_discards_the_response() {
+    let (e, app) = Env::signed_in().await;
+    mount(
+        &e.api,
+        path(format!("/service/v1/channels/{VIDEOS}/videos")),
+        json("testdata/channel/videos_empty.json", "").set_delay(Duration::from_millis(400)),
+    )
+    .await;
+    let channels = app.channels.clone();
+    let late = tokio::spawn(async move { channels.videos(VIDEOS).await });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    app.auth_logout().await.unwrap();
+    assert_eq!(
+        late.await.unwrap().unwrap_err().code,
+        ErrorCode::NotLoggedIn
+    );
+    assert!(!e.root().join("cache/lists").exists(), "저장하지도 않는다");
+}
+
+/// 마지막 목록을 저장하고, 못 불러오면 그것을 언제 것인지·왜인지와 함께 준다. 앱을 다시 켜도 같다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn last_list_survives_offline_and_restart() {
+    let (e, app) = Env::signed_in().await;
+    // 저장한 것이 없으면 오류 그대로다
+    assert!(app.channels.videos(VIDEOS).await.is_err());
+    e.mount_videos().await;
+    e.mount_clips().await;
+    let fresh = app.channels.videos(&VIDEOS.to_uppercase()).await.unwrap();
+    assert_eq!(fresh.channel_id, VIDEOS, "어느 채널의 응답인지 알 수 있다");
+    let nos: Vec<u64> = fresh.videos.iter().map(|v| v.video_no).collect();
+    assert_eq!(nos, [9000103, 9000102, 9000101]);
+    assert!(fresh.error.is_none() && !fresh.truncated && fresh.fetched_at > 0);
+    // 화면에는 앱 전용 주소만 간다
+    let shown = serde_json::to_string(&fresh).unwrap();
+    assert!(!shown.contains(&e.api.uri()) && !shown.contains("pstatic"));
+    let thumb = fresh.videos[0].thumbnail.clone().unwrap();
+    assert!(
+        thumb.starts_with("thumb://localhost/v/9000103?v="),
+        "{thumb}"
+    );
+    assert_eq!(fresh.videos[1].thumbnail, None);
+
+    let page = app.channels.clips(CLIPS, None).await.unwrap();
+    assert_eq!(page.next_cursor.as_deref(), Some("ListClip02"));
+    let more = app
+        .channels
+        .clips(CLIPS, page.next_cursor.as_deref())
+        .await
+        .unwrap();
+    assert_eq!((more.clips.len(), more.next_cursor), (1, None));
+    assert!(!more.truncated);
+
+    e.api.reset().await;
+    mount(
+        &e.api,
+        path_regex("/service/.*"),
+        ResponseTemplate::new(503),
+    )
+    .await;
+    for app in [app, e.open()] {
+        let saved = app.channels.videos(VIDEOS).await.unwrap();
+        assert_eq!(saved.videos, fresh.videos);
+        assert_eq!(saved.fetched_at, fresh.fetched_at);
+        assert_eq!(saved.error.unwrap().code, ErrorCode::Http);
+        let clips = app.channels.clips(CLIPS, None).await.unwrap();
+        assert_eq!(clips.clips.len(), 3, "내려가며 본 것까지");
+        assert!(clips.error.is_some() && clips.next_cursor.is_none());
+        // 다른 채널의 저장 목록으로 새지 않는다
+        assert!(app.channels.videos(OWN).await.is_err());
+        // 다음 쪽은 저장한 것으로 대신하지 않는다
+        assert!(app.channels.clips(CLIPS, Some("ListClip02")).await.is_err());
+        // 방송 상태는 옛 것을 주지 않는다
+        assert!(app.channels.live_status(OWN).await.is_err());
+    }
+    // 깨진 파일은 없는 것으로 본다
+    let file = e.root().join(format!("cache/lists/{VIDEOS}.videos.json"));
+    std::fs::write(file, b"{").unwrap();
+    assert!(e.open().channels.videos(VIDEOS).await.is_err());
+    e.assert_no_cookie().await;
+}
+
+/// 우리가 준 적 없는 커서는 부르지 않는다. 첫 쪽을 다시 부르거나 로그아웃하면 앞서 준 커서도 잊는다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unknown_clip_cursors_are_refused() {
+    let (e, app) = Env::signed_in().await;
+    e.mount_clips().await;
+    let bad = async |c: &str| {
+        let r = app.channels.clips(CLIPS, Some(c)).await;
+        assert_eq!(r.unwrap_err().code, ErrorCode::InvalidInput, "{c}");
+    };
+    bad("ListClip02").await;
+    app.channels.clips(CLIPS, None).await.unwrap();
+    bad("Other").await;
+    // 같은 쪽을 다시 불러도 된다(재시도)
+    for _ in 0..2 {
+        assert!(app.channels.clips(CLIPS, Some("ListClip02")).await.is_ok());
+    }
+    app.on_auth_status(&signed_out());
+    bad("ListClip02").await;
+}
+
+/// 되풀이되는 커서에서 멈추고 끊겼다고 알린다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn repeated_clip_cursor_stops() {
+    let (e, app) = Env::signed_in().await;
+    mount(
+        &e.api,
+        path(format!("/service/v1/channels/{CLIPS}/clips")),
+        json("testdata/channel/clips_page0.json", &e.api.uri()),
+    )
+    .await;
+    let first = app.channels.clips(CLIPS, None).await.unwrap();
+    let second = app
+        .channels
+        .clips(CLIPS, first.next_cursor.as_deref())
+        .await
+        .unwrap();
+    assert_eq!((second.next_cursor, second.truncated), (None, true));
+}
+
+/// 늦게 온 앞 응답은 자기 채널을 밝히고, 같은 채널의 새 목록을 덮어쓰지 않는다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn late_responses_do_not_replace_newer_lists() {
+    let (e, app) = Env::signed_in().await;
+    let calls = Arc::new(AtomicUsize::new(0));
+    let (n, base) = (calls.clone(), e.api.uri());
+    Mock::given(path(format!("/service/v1/channels/{CLIPS}/clips")))
+        .respond_with(move |_: &wiremock::Request| {
+            if n.fetch_add(1, Ordering::SeqCst) == 0 {
+                json("testdata/channel/clips_page0.json", &base)
+                    .set_delay(Duration::from_millis(600))
+            } else {
+                json("testdata/channel/clips_page1.json", &base)
+            }
+        })
+        .mount(&e.api)
+        .await;
+    e.mount_videos().await;
+    let channels = app.channels.clone();
+    let late = tokio::spawn(async move { channels.clips(CLIPS, None).await });
+    until("앞 요청", || calls.load(Ordering::SeqCst) == 1).await;
+    // 그 사이 다른 채널로 바꿨다가 돌아와 새로 불렀다
+    assert_eq!(
+        app.channels.videos(VIDEOS).await.unwrap().channel_id,
+        VIDEOS
+    );
+    let newer = app.channels.clips(CLIPS, None).await.unwrap();
+    assert_eq!(newer.clips.len(), 1);
+    let late = late.await.unwrap().unwrap();
+    assert_eq!(late.channel_id, CLIPS);
+    assert_eq!((late.next_cursor, late.truncated), (None, true));
+
+    e.api.reset().await;
+    let saved = app.channels.clips(CLIPS, None).await.unwrap();
+    assert_eq!(saved.clips, newer.clips, "저장된 것은 새 목록이다");
+}
+
+/// 그림은 목록에서 본 것만 준다. 한 번 받으면 다시 받지 않고, 캐시를 비우면 다시 받는다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn thumbnails_are_served_from_the_cache() {
+    const IMG: &str = "/fake/v9000103.jpg";
+    let (e, app) = Env::signed_in().await;
+    e.mount_videos().await;
+    mount(&e.api, path(IMG), jpg()).await;
+    // 목록을 보기 전에는 없는 주소다
+    assert_eq!(get(&app, "thumb://localhost/v/9000103").await.status(), 404);
+    let list = app.channels.videos(VIDEOS).await.unwrap();
+    let address = list.videos[0].thumbnail.clone().unwrap();
+    for _ in 0..3 {
+        let r = get(&app, &address).await;
+        assert_eq!(r.status(), 200);
+        assert_eq!(r.headers()["content-type"], "image/jpeg");
+        assert_eq!(r.headers()["x-content-type-options"], "nosniff");
+        assert_eq!(*r.body(), fixture("testdata/synthetic/thumb.jpg"));
+    }
+    assert_eq!(e.hits(IMG).await, 1);
+    app.thumbs.clear_cache().await;
+    assert_eq!(get(&app, &address).await.status(), 200);
+    assert_eq!(e.hits(IMG).await, 2);
+
+    // 서버에 없는 그림, 경로 조작
+    let gone = list.videos[2].thumbnail.clone().unwrap();
+    assert_eq!(get(&app, &gone).await.status(), 404);
+    for bad in ["/v/../../data/session.json", "/c/%2e%2e%2fx", "/v/", "/"] {
+        let r = get(&app, &format!("thumb://localhost{bad}")).await;
+        assert_eq!(r.status(), 404, "{bad}");
+    }
+    // 다른 창·다른 출처·다른 메서드
+    let send = async |label: &str, method: &str, origin: Option<&str>| {
+        let mut b = Request::builder().method(method).uri(&address);
+        if let Some(o) = origin {
+            b = b.header("origin", o);
+        }
+        let ctx = ReqCtx {
+            webview_label: label,
+        };
+        let r = app.thumbs.handle(&b.body(Vec::new()).unwrap(), ctx).await;
+        r.status().as_u16()
+    };
+    assert_eq!(send("main", "GET", Some("tauri://localhost")).await, 200);
+    assert_eq!(send("main", "GET", Some("https://evil.invalid")).await, 403);
+    assert_eq!(send("other", "GET", None).await, 403);
+    assert_eq!(send("main", "POST", None).await, 405);
+    e.assert_no_cookie().await;
+
+    app.auth_logout().await.unwrap();
+    assert_eq!(get(&app, &address).await.status(), 403);
+}
+
+/// 허용하지 않은 서버의 그림은 주소를 만들지 않는다(저장해 둔 목록을 고쳐도 같다).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn foreign_image_hosts_get_no_address() {
+    let (e, app) = Env::signed_in().await;
+    // 그림 서버를 바꾸지 않아 `img.example.invalid`다
+    mount(
+        &e.api,
+        path(format!("/service/v3/channels/{OWN}/live-detail")),
+        json(
+            "testdata/live/live_detail.json",
+            "https://img.example.invalid",
+        ),
+    )
+    .await;
+    let live = app.channels.live_status(OWN).await.unwrap().live.unwrap();
+    assert_eq!((live.live_id, live.thumbnail), (LIVE_ID, None));
+
+    e.mount_videos().await;
+    app.channels.videos(VIDEOS).await.unwrap();
+    let file = e.root().join(format!("cache/lists/{VIDEOS}.videos.json"));
+    let edited = std::fs::read_to_string(&file)
+        .unwrap()
+        .replace(&e.api.uri(), "https://evil.invalid");
+    std::fs::write(&file, edited).unwrap();
+    e.api.reset().await;
+    let saved = app.channels.videos(VIDEOS).await.unwrap();
+    assert!(saved.videos.iter().all(|v| v.thumbnail.is_none()));
+}
+
+fn enqueue_body(content: ContentRef, kind: PlaybackKind, quality: &str) -> EnqueueRequest {
+    EnqueueRequest {
+        scheduled_at: None,
+        url: chzzk_core::url::public_page_url(&content),
+        content,
+        title: "제목".into(),
+        channel_name: "채널".into(),
+        channel_id: None,
+        quality_id: quality.into(),
+        quality_label: quality.into(),
+        expected_kind: kind,
+        folder: None,
+        file_name: "받은 파일".into(),
+        on_existing: OnExisting::Overwrite,
+        restart: false,
+        content_date: None,
+        range: None,
+        save_chat: false,
+    }
+}
+
+/// 받은 영상의 그림은 목록을 보지 않고 받아도 남고, 캐시를 비우고 인터넷이 없어도 보이며, 기록을 지우면 사라진다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn downloaded_videos_keep_their_thumbnail() {
+    const NO: u64 = 9000002;
+    let (e, app) = Env::signed_in().await;
+    let base = e.api.uri();
+    mount(
+        &e.api,
+        path(format!("/service/v2/videos/{NO}")),
+        json("testdata/vod/video_info.json", &base),
+    )
+    .await;
+    let mpd = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:nvod="urn:naver:vod:2020"><Period>
+<AdaptationSet mimeType="video/mp4"><Representation id="PD_720P_TEST" bandwidth="1000" width="1280" height="720">
+<nvod:Label kind="resolution">720</nvod:Label><BaseURL>{base}/m1/pd/a.mp4</BaseURL></Representation></AdaptationSet>
+</Period></MPD>"#
+    );
+    mount(
+        &e.api,
+        path_regex("^/neonplayer/.*"),
+        ResponseTemplate::new(200).set_body_raw(mpd, "application/dash+xml"),
+    )
+    .await;
+    mount(
+        &e.api,
+        path("/m1/pd/a.mp4"),
+        ResponseTemplate::new(200).set_body_bytes(vec![1u8; 5000]),
+    )
+    .await;
+    mount(&e.api, path_regex(r"\.(jpg|png)$"), jpg()).await;
+
+    let video = ContentRef::Video { video_no: NO };
+    app.enqueue(enqueue_body(
+        video,
+        PlaybackKind::Progressive,
+        "PD_720P_TEST",
+    ))
+    .await
+    .unwrap();
+    until("받은 영상의 그림이 남는다", || e.kept() == 1).await;
+    assert_eq!(app.manager.list()[0].status, JobStatus::Completed);
+
+    app.thumbs.clear_cache().await;
+    e.api.reset().await;
+    let address = format!("thumb://localhost/v/{NO}");
+    assert_eq!(get(&app, &address).await.status(), 200);
+
+    let id = app.manager.library().unwrap().records()[0].id;
+    app.remove_library_record(id).await.unwrap();
+    assert_eq!(e.kept(), 0);
+    assert_eq!(get(&app, &address).await.status(), 404);
+}
+
+async fn mount_live(e: &Env, image: ResponseTemplate) {
+    const DIR: &str = "/live/kr/streamkey0";
+    let base = e.api.uri();
+    mount(
+        &e.api,
+        path(format!("/service/v3/channels/{OWN}/live-detail")),
+        json("testdata/live/live_detail.json", &base),
+    )
+    .await;
+    let text = |s: &str| ResponseTemplate::new(200).set_body_string(s);
+    mount(
+        &e.api,
+        path(format!("{DIR}/hls_playlist.m3u8")),
+        text("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=256x144\n144p/chunklist.m3u8\n"),
+    )
+    .await;
+    mount(
+        &e.api,
+        path(format!("{DIR}/144p/chunklist.m3u8")),
+        text("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:2.000,\nseg0.m4v\n"),
+    )
+    .await;
+    let boxed = |name: &[u8; 4]| {
+        let mut v = vec![0, 0, 0, 16];
+        v.extend_from_slice(name);
+        v.extend_from_slice(b"fakefake");
+        ResponseTemplate::new(200).set_body_bytes(v)
+    };
+    mount(&e.api, path(format!("{DIR}/144p/init.mp4")), boxed(b"ftyp")).await;
+    mount(&e.api, path(format!("{DIR}/144p/seg0.m4v")), boxed(b"styp")).await;
+    mount(&e.api, path("/live/480.jpg"), image).await;
+}
+
+/// 녹화를 시작하면 방송 그림을 데이터 폴더에 남긴다. 방송이 끝나 그림이 사라져도 녹화 기록의 그림이 보인다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn recording_keeps_the_broadcast_image() {
+    let (e, app) = Env::signed_in().await;
+    mount_live(&e, jpg()).await;
+    let live = ContentRef::Live {
+        channel_id: OWN.into(),
+    };
+    app.resolve(&chzzk_core::url::public_page_url(&live))
+        .await
+        .unwrap();
+    let id = app
+        .enqueue(enqueue_body(live, PlaybackKind::Live, "144p"))
+        .await
+        .unwrap()
+        .id;
+    until("방송 그림이 남는다", || e.kept() == 1).await;
+    assert_eq!(app.manager.list()[0].status, JobStatus::Running);
+    app.manager.stop_job(id).unwrap();
+    until("녹화 완료", || {
+        app.manager.list()[0].status == JobStatus::Completed
+    })
+    .await;
+    app.thumbs.clear_cache().await;
+    e.assert_no_cookie_on_images().await;
+    e.api.reset().await;
+    let address = format!("thumb://localhost/l/{LIVE_ID}");
+    assert_eq!(get(&app, &address).await.status(), 200);
+    let rec = app.manager.library().unwrap().records()[0].id;
+    app.remove_library_record(rec).await.unwrap();
+    assert_eq!(e.kept(), 0);
+}
+
+impl Env {
+    /// 녹화 자체의 조회에는 켠 쿠키가 붙으므로(양성 대조) 그림 요청만 본다.
+    async fn assert_no_cookie_on_images(&self) {
+        let all = self.api.received_requests().await.unwrap();
+        assert!(all.iter().any(|r| r.headers.contains_key("cookie")));
+        let images: Vec<_> = all
+            .iter()
+            .filter(|r| r.url.path().ends_with(".jpg"))
+            .collect();
+        assert!(!images.is_empty());
+        assert!(images.iter().all(|r| !r.headers.contains_key("cookie")));
+    }
+}
+
+/// 그림을 못 받거나 서버가 답하지 않아도 녹화는 그대로 끝난다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stuck_image_does_not_delay_the_recording() {
+    for image in [
+        ResponseTemplate::new(500),
+        jpg().set_delay(Duration::from_secs(60)),
+    ] {
+        let (e, app) = Env::signed_in().await;
+        mount_live(&e, image).await;
+        let live = ContentRef::Live {
+            channel_id: OWN.into(),
+        };
+        app.resolve(&chzzk_core::url::public_page_url(&live))
+            .await
+            .unwrap();
+        let id = app
+            .enqueue(enqueue_body(live, PlaybackKind::Live, "144p"))
+            .await
+            .unwrap()
+            .id;
+        // 그림을 청했다 = 첫 조각을 받았다
+        for _ in 0..500 {
+            if e.hits("/live/480.jpg").await > 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        app.manager.stop_job(id).unwrap();
+        until("녹화 완료", || {
+            app.manager.list()[0].status == JobStatus::Completed
+        })
+        .await;
+        assert_eq!(e.kept(), 0);
+    }
+}
+
+/// 막 켠 방송은 그림이 아직 없을 수 있어 몇 번 더 받아 본다. 다른 방송으로 바뀌었으면 그만둔다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn broadcast_image_is_retried_for_the_same_broadcast_only() {
+    const DELAYS: [Duration; 3] = [Duration::from_millis(1); 3];
+    const DETAIL: &str = "/service/v3/channels/000000000000000000000000000000e5/live-detail";
+    let (e, app) = Env::signed_in().await;
+    let base = e.api.uri();
+    mount(
+        &e.api,
+        path(DETAIL),
+        json("testdata/live/live_detail.json", &base),
+    )
+    .await;
+    let calls = Arc::new(AtomicUsize::new(0));
+    let n = calls.clone();
+    Mock::given(path("/live/480.jpg"))
+        .respond_with(move |_: &wiremock::Request| {
+            if n.fetch_add(1, Ordering::SeqCst) < 2 {
+                ResponseTemplate::new(404)
+            } else {
+                jpg()
+            }
+        })
+        .mount(&e.api)
+        .await;
+    // 다른 방송 번호: 상태만 한 번 묻고 그만둔다
+    app.thumbs.keep_live_with(OWN.into(), 1, &DELAYS);
+    for _ in 0..300 {
+        if e.hits(DETAIL).await == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!((e.hits(DETAIL).await, calls.load(Ordering::SeqCst)), (1, 0));
+
+    app.thumbs.keep_live_with(OWN.into(), LIVE_ID, &DELAYS);
+    until("세 번째에 받는다", || e.kept() == 1).await;
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+}
+
+/// 데이터 폴더의 파일 이름에 영상 번호가 그대로 들어가지 않는다(경로는 해시뿐이다).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cache_file_names_are_hashes() {
+    let (e, app) = Env::signed_in().await;
+    e.mount_videos().await;
+    mount(&e.api, path_regex(r"\.jpg$"), jpg()).await;
+    let list = app.channels.videos(VIDEOS).await.unwrap();
+    get(&app, list.videos[0].thumbnail.as_deref().unwrap()).await;
+    let names: Vec<PathBuf> = std::fs::read_dir(e.root().join("cache/thumbs"))
+        .unwrap()
+        .map(|f| f.unwrap().path())
+        .collect();
+    assert_eq!(names.len(), 1);
+    let stem = names[0].file_stem().unwrap().to_str().unwrap();
+    assert!(stem.len() == 32 && stem.bytes().all(|b| b.is_ascii_hexdigit()));
+}

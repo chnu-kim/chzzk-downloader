@@ -958,3 +958,56 @@ fn locked_copy_postpones_the_decision() {
     assert_eq!(e.run().report.reason, Reason::Fresh);
     assert!(e.new_("session.json").is_none());
 }
+
+/// 옛 배치로 돌던 앱이 남긴 그림: 받은 기록·녹화의 것은 새 폴더로 옮기고, 다시 받을 수 있는 캐시는 지운다. 옮기지 못하면
+/// 두고 다음 실행이 마저 한다.
+#[test]
+fn kept_thumbnails_move_and_the_cache_is_dropped() {
+    let e = Env::existing_user();
+    e.put_old("thumbs/a.img", "방송 그림");
+    e.put_old("thumbs/b.img", "겹침");
+    e.put_new("thumbs/b.img", "겹침");
+    put(
+        &e.c.old.cache.join(CACHE_SUBDIR).join("thumbs/x.img"),
+        "캐시",
+    );
+    let r = e.run();
+    assert_eq!((r.chosen, r.report.reason), (Chosen::New, Reason::Migrated));
+    assert!(!r.report.cleanup_deferred);
+    assert_eq!(e.new_("thumbs/a.img").as_deref(), Some("방송 그림"));
+    assert_eq!(e.new_("thumbs/b.img").as_deref(), Some("겹침"));
+    e.assert_old_gone();
+
+    // 막힌 폴더: 이전은 끝나고 그림만 옛 폴더에 남았다가 다음에 옮겨진다
+    let e = Env::existing_user();
+    e.put_old("thumbs/a.img", "방송 그림");
+    e.put_new("thumbs", "자리를 막은 파일");
+    std::fs::rename(e.c.new.data.join("thumbs"), e.c.new.data.join("막음")).unwrap();
+    let block = e.c.new.data.join("thumbs");
+    let r = e.run_with(&mut |s| {
+        if s == Step::BeforeRemove("session.json".into()) {
+            std::fs::write(&block, "막음").unwrap();
+        }
+        Ok(())
+    });
+    assert_eq!(r.report.error.unwrap().0, "move_thumbs");
+    assert!(r.report.cleanup_deferred);
+    assert_eq!(e.old("thumbs/a.img").as_deref(), Some("방송 그림"));
+    std::fs::remove_file(e.c.new.data.join("thumbs")).unwrap();
+    assert!(!e.run().report.cleanup_deferred);
+    assert_eq!(e.new_("thumbs/a.img").as_deref(), Some("방송 그림"));
+    assert!(!e.c.old.data.exists());
+}
+
+/// 하위 폴더도 제거기가 지운다: 데이터 폴더의 남긴 그림과 옛 배치의 캐시. 새 배치의 캐시는 `cache`째 지운다
+#[test]
+fn uninstaller_removes_thumbnail_folders() {
+    let nsi = include_str!("../../../../app/src-tauri/windows/installer.nsi");
+    for line in [
+        format!("CUI_DEL_TREE \"${{dir}}\\{KEPT_DIR}\""),
+        format!("CUI_DEL_TREE \"$LOCALAPPDATA\\${{BUNDLEID}}\\{CACHE_SUBDIR}\""),
+        "CUI_DEL_TREE \"$LOCALAPPDATA\\${DATADIRNAME}\\cache\"".to_string(),
+    ] {
+        assert!(nsi.contains(&line), "제거기에 {line}이 없다");
+    }
+}

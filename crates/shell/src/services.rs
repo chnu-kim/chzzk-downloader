@@ -73,13 +73,15 @@ pub struct AppPaths {
     pub data: PathBuf,
     /// 로그
     pub log: PathBuf,
+    /// 다시 받을 수 있는 것(채널 목록·썸네일). 앱만 쓰는 폴더라 통째로 지워도 된다
+    pub cache: PathBuf,
     /// 설정에 폴더가 없을 때 쓰는 저장 폴더
     pub default_download: PathBuf,
 }
 
 impl AppPaths {
     /// `video`·`downloads`·`home`은 OS 비디오·다운로드·홈 폴더(Tauri `video_dir()`·`download_dir()`·`home_dir()`,
-    /// 없으면 `None`).
+    /// 없으면 `None`). 캐시는 `with_cache`로 정하지 않으면 데이터 폴더 아래다.
     pub fn new(
         config: PathBuf,
         data: PathBuf,
@@ -96,10 +98,17 @@ impl AppPaths {
         );
         AppPaths {
             config,
+            cache: data.join("cache"),
             data,
             log,
             default_download,
         }
+    }
+
+    /// 캐시 폴더를 정한다(앱은 OS의 캐시 폴더 아래 앱 전용 폴더).
+    pub fn with_cache(mut self, cache: PathBuf) -> Self {
+        self.cache = cache;
+        self
     }
 }
 

@@ -30,6 +30,7 @@ use crate::crash::{CRASH_RECORD_FILE, EXIT_MARKER_FILE, PANIC_NOTE_FILE};
 use crate::jobs::JOBS_FILE;
 use crate::library::LIBRARY_FILE;
 use crate::services::LEGACY_PENDING_FILE;
+use crate::thumbs::KEPT_DIR;
 
 /// 새 폴더 이름. NSIS 기본 설치 폴더와도 같은 이름이라, Local에서는 아래 하위 폴더 셋만 앱의 것이다.
 pub const FOLDER_NAME: &str = "VOD Clip Downloader";
@@ -42,6 +43,8 @@ pub const MIGRATE_LOCK_FILE: &str = "migrate.lock";
 const OLD_LOCK_FILES: [&str; 2] = ["cli.lock", "app.lock"];
 /// WebView2가 localData 아래에 만드는 폴더
 const WEBVIEW_DIR: &str = "EBWebView";
+/// 앱이 캐시 폴더 아래에 쓰는 폴더(채널 목록·썸네일). 옛 배치는 캐시 폴더가 옛 Local 폴더라 이전할 때 이것만 지운다
+pub const CACHE_SUBDIR: &str = "channels";
 const MARKER_VERSION: u32 = 1;
 /// 다른 새 버전의 이전을 기다리는 상한
 const LOCK_WAIT: Duration = Duration::from_secs(10);
@@ -791,7 +794,11 @@ fn clean_old(
     if data_exists {
         if held.is_none() {
             // 지울 것이 없는데 시작할 때마다 옛 잠금을 건드리지 않는다.
-            if removable(old, new, files).is_empty() && !has_only_locks(old) && !has_old_local(c) {
+            if removable(old, new, files).is_empty()
+                && !has_only_locks(old)
+                && !has_old_local(c)
+                && !exists(&old.join(KEPT_DIR))
+            {
                 count_left(old, r);
                 return;
             }
@@ -820,6 +827,7 @@ fn clean_old(
             }
         }
     }
+    move_kept_thumbs(old, new, r);
     let _ = hook(Step::BeforeLocal);
     clean_local(c, r);
     // 쥔 채로는 잠금 파일이 지워지지 않아 폴더가 남을 수 있다. 놓은 뒤, 잠금 파일만 남았을 때만 지운다.
@@ -873,6 +881,36 @@ fn essential_rank(name: &str) -> usize {
         .unwrap_or(ESSENTIAL_FILES.len())
 }
 
+/// 받은 기록·녹화의 그림을 새 폴더로 옮긴다. 옛 배치를 쓰며 이 기능이 있는 버전을 켠 적이 있을 때만 있다. 새 폴더에 같은
+/// 이름이 있으면 같은 그림이므로 그대로 둔다. 방송 그림은 다시 받을 수 없어 하위 폴더 중 이것만 옮긴다.
+fn move_kept_thumbs(old: &Path, new: &Path, r: &mut Report) {
+    let (from, to) = (old.join(KEPT_DIR), new.join(KEPT_DIR));
+    if !std::fs::symlink_metadata(&from).is_ok_and(|m| m.is_dir() && !is_reparse(&m)) {
+        return;
+    }
+    let done = (|| {
+        std::fs::create_dir_all(&to)?;
+        for e in std::fs::read_dir(&from)? {
+            let e = e?;
+            if !is_plain_file(&std::fs::symlink_metadata(e.path())?) {
+                continue;
+            }
+            let dest = to.join(e.file_name());
+            if exists(&dest) {
+                std::fs::remove_file(e.path())?;
+            } else {
+                std::fs::rename(e.path(), dest)?;
+            }
+        }
+        Ok(())
+    })();
+    if let Err(e) = done {
+        r.fail("move_thumbs", &e);
+        r.cleanup_deferred = true;
+    }
+    remove_empty_dir(&from);
+}
+
 /// 옛 Local: 로그를 옮기고 `EBWebView`를 지운다. `logs`는 비었을 때만 지운다(하위 폴더나 옮기지 못한 로그가 있으면 둔다).
 fn clean_local(c: &Candidates, r: &mut Report) {
     let root = &c.old.local_data;
@@ -886,13 +924,15 @@ fn clean_local(c: &Candidates, r: &mut Report) {
         r.cleanup_deferred = true;
     }
     remove_empty_dir(&c.old.log);
-    // `remove_dir_all`은 링크를 따라가지 않는다.
-    match std::fs::remove_dir_all(root.join(WEBVIEW_DIR)) {
-        Ok(()) => {}
-        Err(e) if e.kind() == ErrorKind::NotFound => {}
-        Err(e) => {
-            r.fail("remove_local", &e);
-            r.cleanup_deferred = true;
+    for dir in [WEBVIEW_DIR, CACHE_SUBDIR] {
+        // `remove_dir_all`은 링크를 따라가지 않는다.
+        match std::fs::remove_dir_all(root.join(dir)) {
+            Ok(()) => {}
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => {
+                r.fail("remove_local", &e);
+                r.cleanup_deferred = true;
+            }
         }
     }
     remove_empty_dir(root);

@@ -54,7 +54,7 @@ const TR_SIZE: u32 = 0x200;
 const TR_FLAGS: u32 = 0x400;
 const TR_CTS: u32 = 0x800;
 /// sample_flags의 sample_is_non_sync_sample 비트.
-const NON_SYNC: u32 = 0x1_0000;
+pub(super) const NON_SYNC: u32 = 0x1_0000;
 
 /// 변환 결과.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -445,7 +445,7 @@ pub(crate) fn free_first_child(src: &mut dyn Source, t: &Top) -> Result<Option<[
     Ok(Some([h[4], h[5], h[6], h[7]]))
 }
 
-fn need<'a>(cs: &[Child<'a>], kind: &[u8; 4], within: &str) -> Result<Child<'a>, Fail> {
+pub(super) fn need<'a>(cs: &[Child<'a>], kind: &[u8; 4], within: &str) -> Result<Child<'a>, Fail> {
     find(cs, kind).ok_or_else(|| {
         bad(format!(
             "{within}에 {}이 없다",
@@ -488,23 +488,23 @@ impl<'a> Rd<'a> {
 
 /// `trex` 기본값.
 #[derive(Clone, Copy, Debug, Default)]
-struct Trex {
+pub(super) struct Trex {
     sdi: u32,
     duration: u32,
     size: u32,
     flags: u32,
 }
 
-/// init `moov`의 트랙 하나에서 새 `moov`로 옮길 것.
-struct InitTrack {
-    id: u32,
-    timescale: u32,
+/// 원본 `moov`(조각 구조의 init, 또는 구간을 자를 일반 mp4, `cut`)의 트랙 하나에서 새 `moov`로 옮길 것.
+pub(super) struct InitTrack {
+    pub(super) id: u32,
+    pub(super) timescale: u32,
     tkhd: Vec<u8>,
     mdhd: Vec<u8>,
-    hdlr: Vec<u8>,
+    pub(super) hdlr: Vec<u8>,
     /// `minf`의 `stbl` 밖 자식들(`vmhd`|`smhd`, `dinf` 등), 헤더 포함 이어 붙인 것
     minf_rest: Vec<u8>,
-    stsd: Vec<u8>,
+    pub(super) stsd: Vec<u8>,
     trex: Trex,
 }
 
@@ -515,11 +515,53 @@ struct Init {
 }
 
 /// `mvhd`·`mdhd`의 timescale(같은 자리).
-fn timescale_of(body: &[u8]) -> Result<u32, Fail> {
+pub(super) fn timescale_of(body: &[u8]) -> Result<u32, Fail> {
     let at = if body.first() == Some(&1) { 20 } else { 12 };
     body.get(at..at + 4)
         .map(be32)
         .ok_or_else(|| bad("timescale 자리가 없다"))
+}
+
+/// `trak` 하나에서 새 `moov`로 옮길 것(`trex`는 기본값)과 `stbl`의 자식들을 읽는다.
+pub(super) fn parse_trak(trak_body: &[u8]) -> Result<(InitTrack, Vec<Child<'_>>), Fail> {
+    let tc = children(trak_body)?;
+    let tkhd = need(&tc, b"tkhd", "trak")?;
+    let at = if tkhd.body.first() == Some(&1) {
+        20
+    } else {
+        12
+    };
+    let id = tkhd
+        .body
+        .get(at..at + 4)
+        .map(be32)
+        .ok_or_else(|| bad("tkhd track_ID 자리가 없다"))?;
+    let mdia = children(need(&tc, b"mdia", "trak")?.body)?;
+    let mdhd = need(&mdia, b"mdhd", "mdia")?;
+    let timescale = timescale_of(mdhd.body)?;
+    if timescale == 0 {
+        return Err(bad("mdhd timescale이 0이다"));
+    }
+    let hdlr = need(&mdia, b"hdlr", "mdia")?;
+    let minf = children(need(&mdia, b"minf", "mdia")?.body)?;
+    let stbl = children(need(&minf, b"stbl", "minf")?.body)?;
+    let stsd = need(&stbl, b"stsd", "stbl")?;
+    let minf_rest = minf
+        .iter()
+        .filter(|c| &c.kind != b"stbl")
+        .flat_map(|c| c.full.iter().copied())
+        .collect();
+    let track = InitTrack {
+        id,
+        timescale,
+        tkhd: tkhd.full.to_vec(),
+        mdhd: mdhd.full.to_vec(),
+        hdlr: hdlr.full.to_vec(),
+        minf_rest,
+        stsd: stsd.full.to_vec(),
+        trex: Trex::default(),
+    };
+    Ok((track, stbl))
 }
 
 fn parse_init(moov_body: &[u8]) -> Result<Init, Fail> {
@@ -547,34 +589,9 @@ fn parse_init(moov_body: &[u8]) -> Result<Init, Fail> {
     }
     let mut tracks = Vec::new();
     for trak in cs.iter().filter(|c| &c.kind == b"trak") {
-        let tc = children(trak.body)?;
-        let tkhd = need(&tc, b"tkhd", "trak")?;
-        let at = if tkhd.body.first() == Some(&1) {
-            20
-        } else {
-            12
-        };
-        let id = tkhd
-            .body
-            .get(at..at + 4)
-            .map(be32)
-            .ok_or_else(|| bad("tkhd track_ID 자리가 없다"))?;
-        let mdia = children(need(&tc, b"mdia", "trak")?.body)?;
-        let mdhd = need(&mdia, b"mdhd", "mdia")?;
-        let timescale = timescale_of(mdhd.body)?;
-        if timescale == 0 {
-            return Err(bad("mdhd timescale이 0이다"));
-        }
-        let hdlr = need(&mdia, b"hdlr", "mdia")?;
-        let minf = children(need(&mdia, b"minf", "mdia")?.body)?;
-        let stbl = children(need(&minf, b"stbl", "minf")?.body)?;
-        let stsd = need(&stbl, b"stsd", "stbl")?;
-        let minf_rest = minf
-            .iter()
-            .filter(|c| &c.kind != b"stbl")
-            .flat_map(|c| c.full.iter().copied())
-            .collect();
-        let trex = trexes
+        let (mut track, _) = parse_trak(trak.body)?;
+        let id = track.id;
+        track.trex = trexes
             .iter()
             .find(|(t, _)| *t == id)
             .map(|(_, x)| *x)
@@ -582,16 +599,7 @@ fn parse_init(moov_body: &[u8]) -> Result<Init, Fail> {
         if tracks.iter().any(|t: &InitTrack| t.id == id) {
             return Err(bad(format!("트랙 {id}가 두 번 있다")));
         }
-        tracks.push(InitTrack {
-            id,
-            timescale,
-            tkhd: tkhd.full.to_vec(),
-            mdhd: mdhd.full.to_vec(),
-            hdlr: hdlr.full.to_vec(),
-            minf_rest,
-            stsd: stsd.full.to_vec(),
-            trex,
-        });
+        tracks.push(track);
     }
     if tracks.is_empty() {
         return Err(bad("init에 트랙이 없다"));
@@ -608,22 +616,22 @@ fn parse_init(moov_body: &[u8]) -> Result<Init, Fail> {
 
 /// 트랙 하나의 샘플 표(run-length로 모은다).
 #[derive(Default)]
-struct Tables {
-    stts: Vec<(u32, u32)>,
-    ctts: Vec<(u32, i64)>,
-    sizes: Vec<u32>,
+pub(super) struct Tables {
+    pub(super) stts: Vec<(u32, u32)>,
+    pub(super) ctts: Vec<(u32, i64)>,
+    pub(super) sizes: Vec<u32>,
     /// 동기 샘플 번호(1부터)
-    sync: Vec<u32>,
-    chunks: Vec<u64>,
+    pub(super) sync: Vec<u32>,
+    pub(super) chunks: Vec<u64>,
     /// (first_chunk, samples_per_chunk, sample_description_index)
-    stsc: Vec<(u32, u32, u32)>,
-    count: u32,
+    pub(super) stsc: Vec<(u32, u32, u32)>,
+    pub(super) count: u32,
     /// 지금까지 duration 합(트랙 timescale)
-    dts: u64,
+    pub(super) dts: u64,
     first_tfdt: Option<u64>,
     /// 가장 이른 표시 시각(dts + cts)의 최솟값
     min_pts: Option<i128>,
-    min_cts: i64,
+    pub(super) min_cts: i64,
     /// 다음 조각에 기대하는 `tfdt`(앞 조각의 `tfdt` + 그 뒤 샘플 길이)
     next_tfdt: i128,
     discontinuities: u32,
@@ -648,7 +656,13 @@ impl Tables {
         }
     }
 
-    fn push_sample(&mut self, dur: u32, size: u32, flags: u32, cts: i64) -> Result<(), Fail> {
+    pub(super) fn push_sample(
+        &mut self,
+        dur: u32,
+        size: u32,
+        flags: u32,
+        cts: i64,
+    ) -> Result<(), Fail> {
         self.count = self
             .count
             .checked_add(1)
@@ -676,7 +690,7 @@ impl Tables {
         Ok(())
     }
 
-    fn push_chunk(&mut self, off: u64, n: u32, sdi: u32) {
+    pub(super) fn push_chunk(&mut self, off: u64, n: u32, sdi: u32) {
         self.chunks.push(off);
         let idx = self.chunks.len() as u32;
         match self.stsc.last() {
@@ -1016,6 +1030,19 @@ fn with_duration(full: &[u8], dur: u64) -> Result<Vec<u8>, Fail> {
     Ok(out)
 }
 
+/// 새 트랙의 편집 목록 값.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Timing {
+    /// 시작 지연(빈 편집, movie timescale). 0이면 빈 편집이 없다
+    pub(super) delay: u64,
+    /// 표시 길이(movie timescale)
+    pub(super) seg: u64,
+    /// 첫 표시 위치(트랙 timescale, `shift`를 더한 뒤의 값)
+    pub(super) media_time: u64,
+    /// 모든 ctts에 더할 값(음수를 없앤다)
+    pub(super) shift: i64,
+}
+
 /// `a * mul / div`(내림, i128).
 fn rescale(a: i128, mul: u32, div: u32) -> i128 {
     (a * i128::from(mul)).div_euclid(i128::from(div))
@@ -1045,12 +1072,6 @@ fn build_moov(init: &Init, tables: &[Tables], udta: Option<&[u8]>) -> Result<Vec
         })
         .collect();
     let earliest = starts.iter().copied().min().unwrap_or(0);
-    struct Timing {
-        delay: u64,
-        seg: u64,
-        media_time: u64,
-        shift: i64,
-    }
     let mut timings = Vec::new();
     let mut movie_dur = 0u64;
     for ((it, t), s) in used.iter().zip(&starts) {
@@ -1068,12 +1089,27 @@ fn build_moov(init: &Init, tables: &[Tables], udta: Option<&[u8]>) -> Result<Vec
         });
     }
 
+    let out: Vec<_> = used
+        .iter()
+        .zip(timings)
+        .map(|((it, t), tm)| (*it, *t, tm))
+        .collect();
+    write_moov(&init.mvhd, movie_dur, &out, udta)
+}
+
+/// 샘플 표와 편집 목록으로 `moov` 상자를 쓴다. 조각 구조 변환과 구간 자르기(`cut`)가 함께 쓴다.
+pub(super) fn write_moov(
+    mvhd: &[u8],
+    movie_dur: u64,
+    tracks: &[(&InitTrack, &Tables, Timing)],
+    udta: Option<&[u8]>,
+) -> Result<Vec<u8>, Fail> {
     let mut moov = Vec::new();
     put_box(&mut moov, b"moov", |o| {
-        let mut mvhd = with_duration(&init.mvhd, movie_dur)?;
-        let next_id = used
+        let mut mvhd = with_duration(mvhd, movie_dur)?;
+        let next_id = tracks
             .iter()
-            .map(|(it, _)| it.id)
+            .map(|(it, _, _)| it.id)
             .max()
             .unwrap_or(0)
             .saturating_add(1);
@@ -1083,7 +1119,7 @@ fn build_moov(init: &Init, tables: &[Tables], udta: Option<&[u8]>) -> Result<Vec
         }
         mvhd[n - 4..].copy_from_slice(&next_id.to_be_bytes());
         o.extend_from_slice(&mvhd);
-        for ((it, t), tm) in used.iter().zip(&timings) {
+        for (it, t, tm) in tracks {
             put_box(o, b"trak", |o| {
                 o.extend_from_slice(&with_duration(&it.tkhd, tm.delay + tm.seg)?);
                 put_edts(o, tm.delay, tm.seg, tm.media_time)?;

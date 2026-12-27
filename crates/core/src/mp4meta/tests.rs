@@ -9,7 +9,7 @@ use crate::download::defrag::SliceSrc;
 
 #[path = "../../tests/support/mp4.rs"]
 #[allow(dead_code)]
-mod mp4;
+pub(crate) mod mp4;
 
 const PD: &[u8] = include_bytes!("../../../../testdata/vod/pd_faststart.mp4");
 const PD_UDTA: &[u8] = include_bytes!("../../../../testdata/vod/pd_udta.mp4");

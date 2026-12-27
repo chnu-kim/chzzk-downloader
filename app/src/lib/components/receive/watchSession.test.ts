@@ -102,7 +102,7 @@ describe('WatchSession', () => {
     await p;
   });
 
-  it('open → ready(hls.js): usingHls, attachMedia 뒤 onready', async () => {
+  it('open → ready(hls.js): controllable, attachMedia 뒤 onready', async () => {
     vi.mocked(api.watchOpen).mockResolvedValue(opened({ kind: 'hls', src: HLS_SRC }));
     // onready가 불린 순간 attachMedia가 이미 끝나 있어야 한다(상태로 본다)
     let attachedAtReady = false;
@@ -114,14 +114,14 @@ describe('WatchSession', () => {
     await s.start();
     await settle();
     expect(s.phase).toBe('ready');
-    expect(s.usingHls).toBe(true);
+    expect(s.controllable).toBe(true);
     expect(attachedAtReady).toBe(true);
     expect(hlsMock.instances[0].attachMedia).toHaveBeenCalledWith(video);
     expect(hlsMock.instances[0].loadSource).toHaveBeenCalledWith(HLS_SRC);
     expect(hlsMock.log).toEqual(['attach', 'ready']);
   });
 
-  it('native m3u8 fallback: usingHls = false, src를 단다', async () => {
+  it('native m3u8 fallback: controllable = false, src를 단다', async () => {
     hlsMock.FakeHls.supported = false;
     vi.mocked(HTMLMediaElement.prototype.canPlayType).mockImplementation((type) => (type === 'application/vnd.apple.mpegurl' ? 'maybe' : ''));
     vi.mocked(api.watchOpen).mockResolvedValue(opened({ kind: 'hls', src: HLS_SRC }));
@@ -129,7 +129,7 @@ describe('WatchSession', () => {
     await s.start();
     await settle();
     expect(s.phase).toBe('ready');
-    expect(s.usingHls).toBe(false);
+    expect(s.controllable).toBe(false);
     expect(s.src).toBe(HLS_SRC);
     expect(hlsMock.instances).toHaveLength(0);
     expect(onready).toHaveBeenCalledTimes(1);
@@ -200,7 +200,7 @@ describe('WatchSession', () => {
     hlsMock.log.length = 0;
     s.collapse();
     expect(hlsMock.log).toEqual(['destroy', 'close']);
-    expect(s.usingHls).toBe(false);
+    expect(s.controllable).toBe(false);
     expect(onclosed).toHaveBeenCalled();
   });
 
@@ -352,15 +352,15 @@ describe('WatchSession', () => {
     // 공개 이름은 허용 목록과 정확히 같다(새 공개 필드는 이 시험을 고쳐야 들어온다)
     const proto = Object.getOwnPropertyNames(Object.getPrototypeOf(s)).filter((k) => k !== 'constructor');
     expect([...proto].sort()).toEqual(
-      ['collapse', 'destroy', 'expand', 'gateError', 'phase', 'src', 'start', 'targetDuration', 'usingHls', 'videoFailed'].sort(),
+      ['collapse', 'destroy', 'expand', 'gateError', 'phase', 'src', 'start', 'targetDuration', 'controllable', 'videoFailed'].sort(),
     );
     // 읽기 값(getter)을 문자열로 만들어도 src 밖에는 세션 ID가 없다
-    for (const k of ['phase', 'gateError', 'usingHls', 'targetDuration']) {
+    for (const k of ['phase', 'gateError', 'controllable', 'targetDuration']) {
       expect(JSON.stringify((s as unknown as Record<string, unknown>)[k] ?? null)).not.toContain(SID);
     }
     // 타입 수준: 공개 키 집합 고정
     expectTypeOf<keyof InstanceType<typeof WatchSession>>().toEqualTypeOf<
-      'phase' | 'src' | 'gateError' | 'usingHls' | 'targetDuration' | 'start' | 'expand' | 'collapse' | 'videoFailed' | 'destroy'
+      'phase' | 'src' | 'gateError' | 'controllable' | 'targetDuration' | 'start' | 'expand' | 'collapse' | 'videoFailed' | 'destroy'
     >();
   });
 });

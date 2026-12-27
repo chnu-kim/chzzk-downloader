@@ -99,8 +99,11 @@ pub enum Unsupported {
     Gap,
     /// `EXT-X-SKIP`: delta playlist라 세그먼트가 빠져 있다
     Skip,
-    /// 구간 받기는 빠른 다시보기(HLS)만 된다(클립·일반 VOD·생방송 요청에 구간)
+    /// 구간을 받을 수 없는 요청이다(클립·생방송·오디오만 받기에 구간). 이름은 빠른 다시보기만 되던 때의 것이다
     RangeNotHls,
+    /// 일반 영상의 구간을 자를 수 없는 파일이나 서버다(모르는 mp4 구조, 손상된 색인, Range를 모르는 서버, core.md
+    /// 구현 중 변경 91). 값은 까닭이다. 전체 받기는 된다
+    RangeSource(String),
     /// 오디오만 받기의 화질(`"audio"`)과 출력 확장자(`.m4a`)가 맞지 않거나, 일반 VOD(progressive)가 아닌 요청이다
     /// (audio-only.md A5). 정상 UI 흐름에서는 나오지 않는 방어선이다.
     AudioOutputMismatch,

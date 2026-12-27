@@ -551,4 +551,4 @@ pub(crate) fn rewrite_to<R: Read + Seek, W: SyncWrite>(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

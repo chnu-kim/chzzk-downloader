@@ -288,3 +288,305 @@ pub fn chunk_offsets(moov_body: &[u8]) -> Result<Vec<u64>, String> {
     }
     Ok(out)
 }
+
+// ---- 구간을 자른 mp4 검사(CL-3b). 엔진 코드(`download::cut`)를 쓰지 않는 독립 해석기다 ----
+
+/// 샘플 하나(파일 안 절대 위치, 트랙 timescale 시각).
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sample {
+    pub off: u64,
+    pub size: u32,
+    pub dts: u64,
+    pub dur: u32,
+    pub cts: i64,
+    pub sync: bool,
+    pub sdi: u32,
+}
+
+/// 샘플 표를 편 트랙.
+#[allow(dead_code)]
+#[derive(Debug)]
+pub struct Track {
+    pub handler: String,
+    pub timescale: u32,
+    pub movie_timescale: u32,
+    pub mdhd_duration: u64,
+    pub tkhd_duration: u64,
+    /// `elst` (길이, media_time)
+    pub edits: Vec<(u64, i64)>,
+    pub samples: Vec<Sample>,
+}
+
+#[allow(dead_code)]
+impl Track {
+    /// 샘플이 화면·소리로 나오는 시각(초). 편집 목록을 따른다.
+    pub fn pres(&self, i: usize) -> f64 {
+        let (delay, media) = match self.edits.as_slice() {
+            [] => (0, 0),
+            [(_, m)] => (0, *m),
+            [(d, -1), (_, m)] => (*d, *m),
+            e => panic!("모르는 편집 목록 {e:?}"),
+        };
+        let s = &self.samples[i];
+        delay as f64 / f64::from(self.movie_timescale)
+            + (s.dts as f64 + s.cts as f64 - media as f64) / f64::from(self.timescale)
+    }
+
+    /// 샘플이 끝나는 표시 시각(초).
+    pub fn pres_end(&self, i: usize) -> f64 {
+        self.pres(i) + f64::from(self.samples[i].dur) / f64::from(self.timescale)
+    }
+
+    /// 편집 목록이 끝나는 시각(초).
+    pub fn edit_end(&self) -> f64 {
+        self.edits.iter().map(|e| e.0 as f64).sum::<f64>() / f64::from(self.movie_timescale)
+    }
+}
+
+/// 일반 mp4(`mvex` 없는 `moov` 하나)의 트랙을 모두 편다.
+#[allow(dead_code)]
+pub fn read_tracks(file: &[u8]) -> Vec<Track> {
+    let u32_at = |b: &[u8], i: usize| u32::from_be_bytes(b[i..i + 4].try_into().unwrap());
+    let u64_at = |b: &[u8], i: usize| u64::from_be_bytes(b[i..i + 8].try_into().unwrap());
+    let moov = find_path(file, &["moov"]).expect("moov");
+    let kid = |b: &[u8], k: &str| -> Option<Vec<u8>> {
+        child_boxes(b)
+            .unwrap()
+            .into_iter()
+            .find(|(n, _)| n == k)
+            .map(|(_, r)| b[r].to_vec())
+    };
+    let mvhd = kid(moov, "mvhd").unwrap();
+    let movie_timescale = u32_at(&mvhd, if mvhd[0] == 1 { 20 } else { 12 });
+    let mut out = Vec::new();
+    for (k, r) in child_boxes(moov).unwrap() {
+        if k != "trak" {
+            continue;
+        }
+        let trak = &moov[r];
+        let mdia = kid(trak, "mdia").unwrap();
+        let mdhd = kid(&mdia, "mdhd").unwrap();
+        let tkhd = kid(trak, "tkhd").unwrap();
+        let (timescale, mdhd_duration) = if mdhd[0] == 1 {
+            (u32_at(&mdhd, 20), u64_at(&mdhd, 24))
+        } else {
+            (u32_at(&mdhd, 12), u64::from(u32_at(&mdhd, 16)))
+        };
+        let tkhd_duration = if tkhd[0] == 1 {
+            u64_at(&tkhd, 28)
+        } else {
+            u64::from(u32_at(&tkhd, 20))
+        };
+        let edits = kid(trak, "edts")
+            .and_then(|e| kid(&e, "elst"))
+            .map(|e| {
+                (0..u32_at(&e, 4) as usize)
+                    .map(|i| {
+                        if e[0] == 1 {
+                            let at = 8 + i * 20;
+                            (u64_at(&e, at), u64_at(&e, at + 8) as i64)
+                        } else {
+                            let at = 8 + i * 12;
+                            let media = u32_at(&e, at + 4) as i32;
+                            (u64::from(u32_at(&e, at)), i64::from(media))
+                        }
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let stbl = kid(&kid(&mdia, "minf").unwrap(), "stbl").unwrap();
+        let pairs = |k: &str| -> Option<Vec<u32>> {
+            kid(&stbl, k).map(|b| {
+                (0..u32_at(&b, 4) as usize)
+                    .flat_map(|i| {
+                        let (n, v) = (u32_at(&b, 8 + i * 8), u32_at(&b, 12 + i * 8));
+                        std::iter::repeat_n(v, n as usize)
+                    })
+                    .collect()
+            })
+        };
+        let sizes: Vec<u32> = if let Some(b) = kid(&stbl, "stsz") {
+            let n = u32_at(&b, 8) as usize;
+            match u32_at(&b, 4) {
+                0 => (0..n).map(|i| u32_at(&b, 12 + i * 4)).collect(),
+                s => vec![s; n],
+            }
+        } else {
+            let b = kid(&stbl, "stz2").expect("stsz·stz2");
+            assert_eq!(b[7], 16, "검사기는 16비트 stz2만 읽는다");
+            b[12..]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|x| u32::from(u16::from_be_bytes([x[0], x[1]])))
+                .collect()
+        };
+        let chunks: Vec<u64> = if let Some(b) = kid(&stbl, "co64") {
+            b[8..]
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .map(|x| u64_at(x, 0))
+                .collect()
+        } else {
+            let b = kid(&stbl, "stco").expect("stco·co64");
+            b[8..]
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|x| u64::from(u32_at(x, 0)))
+                .collect()
+        };
+        let stsc: Vec<(u32, u32, u32)> = kid(&stbl, "stsc").unwrap()[8..]
+            .as_chunks::<12>()
+            .0
+            .iter()
+            .map(|x| (u32_at(x, 0), u32_at(x, 4), u32_at(x, 8)))
+            .collect();
+        let durs = pairs("stts").unwrap();
+        let cts = pairs("ctts");
+        let sync: Option<Vec<u32>> = kid(&stbl, "stss").map(|b| {
+            b[8..]
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|x| u32_at(x, 0))
+                .collect()
+        });
+        assert_eq!(durs.len(), sizes.len(), "stts 샘플 수");
+        if let Some(c) = &cts {
+            assert_eq!(c.len(), sizes.len(), "ctts 샘플 수");
+        }
+        let mut samples = Vec::new();
+        let mut dts = 0u64;
+        for (ci, base) in chunks.iter().enumerate() {
+            let (_, per, sdi) = *stsc
+                .iter()
+                .rfind(|(f, _, _)| *f as usize <= ci + 1)
+                .expect("stsc");
+            let mut off = *base;
+            for _ in 0..per {
+                let i = samples.len();
+                samples.push(Sample {
+                    off,
+                    size: sizes[i],
+                    dts,
+                    dur: durs[i],
+                    cts: cts.as_ref().map_or(0, |c| i64::from(c[i] as i32)),
+                    sync: sync.as_ref().is_none_or(|s| s.contains(&(i as u32 + 1))),
+                    sdi,
+                });
+                off += u64::from(sizes[i]);
+                dts += u64::from(durs[i]);
+            }
+        }
+        assert_eq!(samples.len(), sizes.len(), "stsc 샘플 수");
+        let hdlr = kid(&mdia, "hdlr").unwrap();
+        out.push(Track {
+            handler: kind_latin1(&hdlr[8..12]),
+            timescale,
+            movie_timescale,
+            mdhd_duration,
+            tkhd_duration,
+            edits,
+            samples,
+        });
+    }
+    out
+}
+
+/// `out`이 `src`의 `[start, end)`초를 자른 것인지 원본 표와 대조한다. 돌려주는 값은 잘린 파일의 0초에 해당하는 원본 시각이다.
+///
+/// - 트랙마다 샘플은 원본의 이어진 한 토막이고, 바이트·길이·표시 차례·동기 여부·설명 번호가 같다.
+/// - 원본 시각과 결과 시각의 차이는 모든 트랙에서 같다(1 movie 틱 안). 소리와 영상이 어긋나지 않는다.
+/// - 보이는 길이는 요청한 끝을 넘지 않는다(끝까지면 `end`는 무한대).
+/// - 영상은 `start` 이전의 가장 가까운 동기 샘플에서 시작한다. 구간에 드는 영상·소리 샘플이 빠지지 않는다.
+#[allow(dead_code)]
+pub fn assert_cut(src: &[u8], out: &[u8], start: f64, end: f64) -> f64 {
+    let types: Vec<String> = top_boxes(out).into_iter().map(|(k, _)| k).collect();
+    assert_eq!(types, ["ftyp", "moov", "mdat"]);
+    let mdat = top_boxes(out).pop().unwrap().1;
+    let (a, b) = (read_tracks(src), read_tracks(out));
+    let bytes = |f: &[u8], s: &Sample| f[s.off as usize..][..s.size as usize].to_vec();
+    let mut spans = Vec::new();
+    for t in &b {
+        let o = a
+            .iter()
+            .find(|x| x.handler == t.handler)
+            .expect("원본에 있는 트랙");
+        assert_eq!(o.timescale, t.timescale);
+        let n = t.samples.len();
+        assert!(n > 0);
+        // 잡음 바이트라 첫 샘플이 같은 자리는 사실상 하나다
+        let s = (0..=o.samples.len() - n)
+            .find(|&s| {
+                (0..n.min(4)).all(|i| bytes(src, &o.samples[s + i]) == bytes(out, &t.samples[i]))
+            })
+            .expect("원본의 이어진 토막");
+        let shift = t.samples[0].cts - o.samples[s].cts;
+        for (i, x) in t.samples.iter().enumerate() {
+            let y = &o.samples[s + i];
+            assert_eq!(bytes(src, y), bytes(out, x), "{} 샘플 {i}", t.handler);
+            assert_eq!(
+                (x.size, x.dur, x.sync, x.sdi, x.dts, x.cts - shift),
+                (
+                    y.size,
+                    y.dur,
+                    y.sync,
+                    y.sdi,
+                    y.dts - o.samples[s].dts,
+                    y.cts
+                ),
+                "{} 샘플 {i}",
+                t.handler
+            );
+            assert!(x.off as usize >= mdat.start && x.off as usize + x.size as usize <= mdat.end);
+        }
+        let last = t.samples.last().unwrap();
+        assert_eq!(t.mdhd_duration, last.dts + u64::from(last.dur));
+        assert_eq!(
+            t.tkhd_duration,
+            t.edits.iter().map(|e| e.0).sum::<u64>(),
+            "표시 길이"
+        );
+        spans.push((o, t, s, n));
+    }
+    let tick = 1.01 / f64::from(b[0].movie_timescale);
+    let video = spans.iter().find(|x| x.0.handler == "vide").expect("영상");
+    let origin = video.0.pres(video.2) - video.1.pres(0);
+    for (o, t, s, n) in &spans {
+        for i in 0..*n {
+            let d = o.pres(s + i) - t.pres(i) - origin;
+            assert!(d.abs() <= tick, "{} 샘플 {i}: {d}초 어긋남", t.handler);
+        }
+    }
+    let (o, t, s, _) = video;
+    assert!(t.samples[0].sync, "동기 샘플에서 시작한다");
+    let key = (0..o.samples.len())
+        .rfind(|&i| o.samples[i].sync && o.pres(i) <= start + 1e-9)
+        .unwrap_or(0);
+    assert_eq!(*s, key, "start 이전의 가장 가까운 동기 샘플");
+    for (o, _, s, n) in &spans {
+        for i in 0..o.samples.len() {
+            let wanted = if o.handler == "vide" {
+                i >= key && o.pres(i) < end - 1e-9
+            } else {
+                o.pres_end(i) > origin.max(0.0) + 1e-6 && o.pres(i) < end - 1e-6
+            };
+            assert!(
+                !wanted || (*s..s + n).contains(&i),
+                "{} 원본 샘플 {i}이 빠졌다",
+                o.handler
+            );
+        }
+    }
+    for (_, t, ..) in &spans {
+        assert!(
+            t.edit_end() <= end - origin + tick,
+            "{}: 표시 끝이 요청한 끝보다 늦다",
+            t.handler
+        );
+    }
+    origin
+}

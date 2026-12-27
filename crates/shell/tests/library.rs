@@ -68,6 +68,35 @@ async fn records_outlive_the_job_list() {
     assert_eq!(ids.len(), n);
 }
 
+/// 구간으로 받은 일반 영상은 구간과 함께 적힌다. 같은 영상의 전체와 다른 기록이다.
+#[tokio::test(start_paused = true)]
+async fn uploaded_video_range_is_recorded() {
+    let h = Harness::new(1);
+    let pd = |name: &str| EnqueueRequest {
+        expected_kind: PlaybackKind::Progressive,
+        ..video(1, name)
+    };
+    complete(&h, pd("whole")).await;
+    let mut req = pd("cut");
+    req.range = Some(dto::TimeRangeDto {
+        start_ms: 5_000,
+        end_ms: Some(9_000),
+    });
+    complete(&h, req).await;
+    let mut ranges: Vec<_> = records(&h.mgr).iter().map(|r| r.range).collect();
+    ranges.sort_by_key(|r| r.is_some());
+    assert_eq!(
+        ranges,
+        [
+            None,
+            Some(chzzk_core::TimeRange {
+                start_ms: 5_000,
+                end_ms: Some(9_000)
+            })
+        ]
+    );
+}
+
 /// 화면이 구독하지 않아도(새로 고침 사이) 적는다.
 #[tokio::test(start_paused = true)]
 async fn records_do_not_depend_on_the_subscriber() {

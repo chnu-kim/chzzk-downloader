@@ -1,10 +1,10 @@
 <script lang="ts">
-  // 구간 편집 화면(range-editor.md, D67): 빠른 다시보기 카드가 소유하는 창 전체 레이어. 위는 영상(모니터), 아래는 타임라인 패널이다.
+  // 구간 편집 화면(range-editor.md, D67): 빠른 다시보기와 일반 VOD 카드가 소유하는 창 전체 레이어. 위는 영상(모니터), 아래는 타임라인 패널이다.
   // 상태는 셋이다(RE2). 카드의 확정 구간 `applied`는 이 화면이 읽기만 하고, 여기서 고치는 것은 초안 `draft`(칸 두 글자)뿐이다.
   // [구간 적용하기]는 `applyDraft`로 검증해 통과할 때만 `onapply`로 확정값을 카드에 돌려준다. [닫기]·Esc는 초안이 열 때와 같으면 바로 닫고,
   // 달라졌으면 초안 버리기 확인 대화상자를 띄운다(UI 개편 DC-48 ①~④, RE17 뒤집기). 대화상자가 열린 동안 편집 화면은 inert다(공용 modalLayer).
   // 레이어는 공용 `modalLayer`로 body 직속에 붙고 다른 층은 inert다(RE1). 붙는 동안 `ui.rangeEditorOpen`이 true라 창 수준 처리기가 거른다(RE15).
-  // 세션은 [영상 보기]를 눌렀을 때 연다(RE7, watchSession). 영상과 구간의 결합(`coupled` = hls.js로 붙고 메타데이터를 읽음, PS12/RE8)이 되면
+  // 세션은 [영상 보기]를 눌렀을 때 연다(RE7, watchSession). 영상과 구간의 결합(`coupled` = hls.js나 통짜 mp4로 붙고 메타데이터를 읽음, PS12/RE8)이 되면
   // 조작 줄·재생 위치·영상 탐색이 켜진다. 그 전에는 타임라인과 칸이 칸 편집기로만 동작한다(손잡이는 초안만 고친다).
   // 타임라인 패널(RE-4)은 EditorTimeline이 그린다: 보이는 범위 `tview`(확대·이동)와 따라가기 `following`은 이 화면이 갖고,
   // 컴포넌트는 휠·눈금·범위 막대 조작을 `onview`로 알린다. 조작 줄(RE-5)은 3칸 격자의 아이콘 단추 일곱이고, 보기·반복 규칙은 `<video>`의 play 이벤트 한 곳이 판단한다(§8.2).
@@ -58,6 +58,7 @@
     draftOf,
     effectiveRange,
     kindLabel,
+    kindTone,
     lengthLine,
     rangeError,
     type RangeError,
@@ -262,7 +263,7 @@
   }
 
   /** 영상과 구간의 결합(PS12/RE8): hls.js로 붙었고 메타데이터를 읽었을 때만 */
-  const coupled = $derived(session.usingHls && metaReady);
+  const coupled = $derived(session.controllable && metaReady);
   const gateCopy = $derived(session.gateError ? errorCopy(session.gateError, { place: 'resolve' }) : null);
   /**
    * 소유권 게이트 거부(DC-39): 영상 자리 알림(동작 포함)은 그대로 두고 [구간 적용하기]를 aria-disabled + 그 알림으로 막는다.
@@ -317,8 +318,8 @@
   let dragging = $state(false);
   /** 끌기 시작 때의 초안(Esc 취소로 되돌릴 글자 그대로의 값) */
   let dragSnap: Fields | null = null;
-  /** 네이티브 m3u8·mp4 대체 경로: 영상 탐색 없이 타임라인과 칸만 쓴다 */
-  const uncoupledNote = $derived(session.phase === 'ready' && !session.usingHls);
+  /** 네이티브 m3u8 대체 경로: 영상 탐색 없이 타임라인과 칸만 쓴다 */
+  const uncoupledNote = $derived(session.phase === 'ready' && !session.controllable);
   /**
    * 안내 블록 문장들(§11, UI 개편 M15 DC-47): 휠·확대 방법 + 앞뒤 도움말 + 확대 키, 문장마다 자기 줄이고 키 이름은 키마다 kbd 칩 하나다.
    * 대체 경로는 휠 문장 없이 나머지만이다: 대체 경로 안내(`rangeEditor.uncoupled.body`)는 조작 줄이 꺼진 이유라 조작 줄 바로 아래로
@@ -999,7 +1000,7 @@
   <header class="head">
     <div class="titles">
       <h1 id={titleId} class="title" tabindex="-1" data-focus-container bind:this={h1El}>{t('rangeEditor.title')}</h1>
-      <p id={subId} class="fullsheet-context">{t('rangeEditor.context.label', { kind: kindLabel('rewind'), title: view.meta.title })}</p>
+      <p id={subId} class="fullsheet-context">{t('rangeEditor.context.label', { kind: kindLabel(kindTone(view.meta.kind, view.playbackKind)), title: view.meta.title })}</p>
     </div>
     <div class="actions">
       <Button onclick={requestClose}>{t('common.close')}</Button>
@@ -1049,13 +1050,13 @@
           {/if}
         </div>
       {:else if session.phase === 'ready'}
-        <!-- hls.js 경로는 네이티브 controls 없이 앱 조작 줄 하나만이고 영상은 Tab 정지점이 아니다(UI 개편 M15 DC-44).
-             controls 여부는 usingHls로만 정한다(세션 동안 불변). 네이티브 m3u8 대체 경로(RE8)는 controls를 남긴다 -->
+        <!-- hls.js·mp4 경로는 네이티브 controls 없이 앱 조작 줄 하나만이고 영상은 Tab 정지점이 아니다(UI 개편 M15 DC-44).
+             controls 여부는 controllable로만 정한다(세션 동안 불변). 네이티브 m3u8 대체 경로(RE8)는 controls를 남긴다 -->
         <!-- svelte-ignore a11y_media_has_caption -->
         <video
           class="player"
-          controls={!session.usingHls}
-          tabindex={session.usingHls ? -1 : 0}
+          controls={!session.controllable}
+          tabindex={session.controllable ? -1 : 0}
           preload="metadata"
           playsinline
           bind:this={videoEl}

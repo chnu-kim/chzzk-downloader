@@ -664,7 +664,7 @@ Worker: 없다(폼 라벨은 위, `web.md` §7.1).
 
 ### 2.29 WatchPanel (기능 컴포넌트)
 
-**일반 VOD·클립 전용이다**(range-editor.md RE14, D67). 빠른 다시보기의 구간 기능(막대·조작 줄·찍기·구간 칸·`markable`·`fields`·`below` 등 props)은 구간 편집 화면 §2.31로 옮겼고, 빠른 다시보기 카드에는 이 섹션이 없다(구간 줄 §2.32가 그 자리에 든다).
+**일반 VOD·클립 전용이다**(range-editor.md RE14, D67). 빠른 다시보기의 구간 기능(막대·조작 줄·찍기·구간 칸·`markable`·`fields`·`below` 등 props)은 구간 편집 화면 §2.31로 옮겼고, 빠른 다시보기 카드에는 이 섹션이 없다(구간 줄 §2.32가 그 자리에 든다). 일반 VOD 카드에는 구간 줄과 이 섹션이 함께 있고, 편집 화면이 열리면 보던 영상을 멈춘다(app.md 985).
 
 **해부**: 영상 카드(`ResolveCard`)의 메타 줄과 화질 사이에 놓는 받기 전 미리보기 줄(`receive/WatchPanel.svelte`, 기능 컴포넌트라 `ui/` 갤러리 매트릭스 대상이 아니다. 화면 몫 갤러리 장면 '카드 미리보기 표지 자리'·'카드 미리보기 펼침'·'카드 미리보기 접힘'·'카드 미리보기 실패'가 본다). `Disclosure variant="inline"` 하나(제목 `watch.toggle`, **기본 펼침**, 열림은 앱 메모리의 `ui.previewOpen`이 기억한다. 마운트 때 펼쳐져 있으면 `idle`로 시작한다)와 안쪽 상태 다섯(D66, ADR-0029·0030): `closed`(아무것도 없음) · `idle`(표지 자리) · `opening`(표지 자리 + 불러오는 중 단추) · `ready`(`<video>`) · `failed`(inline Notice 하나). **펴기만으로는 아무것도 열지 않는다**: 표지 자리(`.stage`, 이미지 없는 16:9 장식 상자) 가운데 [영상 보기](`watch.start.label`, 아이콘 `play`, 접근 이름 `watch.start.a11y`)를 눌렀을 때 `watch_open`을 부르고, 접거나 카드가 사라지면 `watch_close`를 부른다. 접으면 `idle`로 돌아가며 다시 펴도 자동으로 열지 않는다. 준비되면 `play()`를 한 번 시도하고(거절은 조용히) 포커스가 [영상 보기] 단추나 `body`에 있을 때만 `<video>`로 옮긴다. 열기 실패는 같은 조건에서만 섹션 머리로 옮긴다. 알림은 같은 순간 그려지는 Notice의 `role="alert"`가 맡는다(`announcer`는 부르지 않는다). 재생 중 오류도 같고, 포커스가 `<video>`에 있었을 때만 섹션 머리로 옮긴다. 세션 수명은 `watchSession.svelte.ts`(구간 편집 화면과 공용)가 맡는다.
 
@@ -723,7 +723,7 @@ Worker: 없다.
 
 ### 2.31 RangeEditor (기능 컴포넌트, 구간 편집 화면)
 
-**해부**: 빠른 다시보기 카드(`ResolveCard`)가 소유하는 창 전체 시트(`receive/RangeEditor.svelte`, 뿌리는 §2.33 Sheet, D67·ADR-0030·range-editor.md). 위에서부터 머리 줄(h1 "구간 편집"(`rangeEditor.title`, `tabindex=-1`·`data-focus-container`) · 부제(`rangeEditor.context.label`, `--fg`, 레이어의 `aria-describedby`) · [닫기] · [구간 적용하기](primary, kbd `submit`)) → 몸통(머리 줄 밑에서 스크롤): 모니터(영상 자리 + 조작 줄) → 타임라인 패널(제목 `rangeEditor.timeline.title` · 타임라인 · 구간 줄(FieldRow + 칸 둘 + 길이 줄 + [구간 지우기] + 오류 Notice)). 타임라인 패널은 RE-4부터 §2.30 EditorTimeline이다(패널 머리: 제목 · 안내 줄 세 문장 · 확대했을 때만 [전체 보기] `scan`. 보이는 범위 `view`와 따라가기 `following`은 이 화면이 갖는다). 조작 줄(RE-5)은 영상 상자 폭의 3칸 격자 `.editor-controls`(`role="group"`, 이름 `rangeEditor.controls.label`)다: 왼쪽 지금 시각(`--accent-ink`, 결합 뒤에만) · 가운데 아이콘 단추 일곱 `IconButton` md([시작 찍기] `flag-triangle-left`, [구간 처음으로 가기] `skip-back`, [5초 뒤로 가기] `rewind`, [영상 보기 ↔ 일시정지] `play`↔`pause`(한 요소에서 아이콘·이름이 바뀐다), [5초 앞으로 가기] `fast-forward`, [구간 끝으로 가기] `skip-forward`, [끝 찍기] `flag-triangle-right`) · 오른쪽 전체 길이(`--fg-muted`). 보이는 시각은 `aria-hidden`이고 숨은 글자가 짝이다. 키가 있는 단추는 툴팁 `{이름}({키})`와 `aria-keyshortcuts`를 단다. 결합 전에는 일곱 모두 `disabled`다. 좁은 레이아웃은 첫 줄 시각 둘, 둘째 줄 단추 일곱(`layout.css`). [구간 반복하기](§2.1 토글 단추)는 패널 머리 오른쪽에 있다.
+**해부**: 빠른 다시보기·일반 VOD 카드(`ResolveCard`)가 소유하는 창 전체 시트(`receive/RangeEditor.svelte`, 뿌리는 §2.33 Sheet, D67·ADR-0030·range-editor.md). 위에서부터 머리 줄(h1 "구간 편집"(`rangeEditor.title`, `tabindex=-1`·`data-focus-container`) · 부제(`rangeEditor.context.label`, `--fg`, 레이어의 `aria-describedby`) · [닫기] · [구간 적용하기](primary, kbd `submit`)) → 몸통(머리 줄 밑에서 스크롤): 모니터(영상 자리 + 조작 줄) → 타임라인 패널(제목 `rangeEditor.timeline.title` · 타임라인 · 구간 줄(FieldRow + 칸 둘 + 길이 줄 + [구간 지우기] + 오류 Notice)). 타임라인 패널은 RE-4부터 §2.30 EditorTimeline이다(패널 머리: 제목 · 안내 줄 세 문장 · 확대했을 때만 [전체 보기] `scan`. 보이는 범위 `view`와 따라가기 `following`은 이 화면이 갖는다). 조작 줄(RE-5)은 영상 상자 폭의 3칸 격자 `.editor-controls`(`role="group"`, 이름 `rangeEditor.controls.label`)다: 왼쪽 지금 시각(`--accent-ink`, 결합 뒤에만) · 가운데 아이콘 단추 일곱 `IconButton` md([시작 찍기] `flag-triangle-left`, [구간 처음으로 가기] `skip-back`, [5초 뒤로 가기] `rewind`, [영상 보기 ↔ 일시정지] `play`↔`pause`(한 요소에서 아이콘·이름이 바뀐다), [5초 앞으로 가기] `fast-forward`, [구간 끝으로 가기] `skip-forward`, [끝 찍기] `flag-triangle-right`) · 오른쪽 전체 길이(`--fg-muted`). 보이는 시각은 `aria-hidden`이고 숨은 글자가 짝이다. 키가 있는 단추는 툴팁 `{이름}({키})`와 `aria-keyshortcuts`를 단다. 결합 전에는 일곱 모두 `disabled`다. 좁은 레이아웃은 첫 줄 시각 둘, 둘째 줄 단추 일곱(`layout.css`). [구간 반복하기](§2.1 토글 단추)는 패널 머리 오른쪽에 있다.
 
 ```ts
 type RangeEditorProps = {
@@ -748,7 +748,7 @@ Worker: 없다.
 
 ### 2.32 RangeSummary (기능 컴포넌트, 카드 구간 줄)
 
-**해부**: 빠른 다시보기이고 `watchable`인 카드에만 그리는 구간 줄(`receive/RangeSummary.svelte`). `FieldRow`(라벨 `range.label` "구간") + 값 글자 + [구간 편집…](`range.edit.label`) + 구간이 있을 때만 [구간 지우기](`range.clear.label`), 둘 다 `Button size=sm`. 값은 `rangeSummary(applied, 길이)`: 확정값이 없으면 "전체", 끝을 모르면 `0:10:00~`, 그 밖에는 "0:10:00~0:40:00 · 길이 0:30:00"(`range.summary.label`). 생방송·`notOwn`·`unknown`에는 그리지 않는다(PS15).
+**해부**: 빠른 다시보기·일반 VOD 카드에 그리는 구간 줄(`receive/RangeSummary.svelte`). 일반 VOD에서 "오디오만"을 고르면 "전체"로 꺼진다(app.md 985). `FieldRow`(라벨 `range.label` "구간") + 값 글자 + [구간 편집…](`range.edit.label`) + 구간이 있을 때만 [구간 지우기](`range.clear.label`), 둘 다 `Button size=sm`. 값은 `rangeSummary(applied, 길이)`: 확정값이 없으면 "전체", 끝을 모르면 `0:10:00~`, 그 밖에는 "0:10:00~0:40:00 · 길이 0:30:00"(`range.summary.label`). 생방송·`notOwn`·`unknown`에는 그리지 않는다(PS15).
 
 ```ts
 type RangeSummaryProps = {

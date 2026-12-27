@@ -6,6 +6,7 @@ import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AfterActionDto, CountdownDto, JobEvent, PowerAvailabilityDto } from '../../bindings';
 import { t } from '../../copy/ko';
+import { isDisabled, openOptions, pickOption, readOptions } from '../../../test/select';
 
 class FakeChannel {
   onmessage: (e: JobEvent) => void = () => {};
@@ -64,14 +65,16 @@ describe('목록 제목 줄 Select(AC-F6-01·02·16)', () => {
     expect(screen.queryByRole('combobox')).toBeNull();
   });
 
-  it('빈 목록에서도 제목 줄에 보이고 라벨이 이름, 항목 셋·기본 아무것도 안 하기·배타', () => {
+  it('빈 목록에서도 제목 줄에 보이고 라벨이 이름, 항목 셋·기본 아무것도 안 하기·배타', async () => {
+    const user = userEvent.setup();
     afterDone.apply(state());
     render(JobList);
-    const sel = screen.getByRole('combobox', { name: t('afterDone.label') }) as HTMLSelectElement;
+    const sel = screen.getByRole('combobox', { name: t('afterDone.label') });
     expect(sel.closest('.list-head')).not.toBeNull();
-    expect([...sel.options].map((o) => o.textContent?.trim())).toEqual([t('afterDone.none'), t('afterDone.sleep'), t('afterDone.shutdown')]);
-    expect(sel.value).toBe('nothing');
-    expect([...sel.options].filter((o) => o.selected)).toHaveLength(1);
+    expect(await readOptions(user, sel)).toEqual([t('afterDone.none'), t('afterDone.sleep'), t('afterDone.shutdown')]);
+    expect(sel).toHaveTextContent(t('afterDone.none'));
+    const chosen = await readOptions(user, sel, (o) => o.getAttribute('aria-selected'));
+    expect(chosen).toEqual(['true', 'false', 'false']);
     // 고를 수 없는 항목이 없으면 이유 줄·설명이 없고, 꺼져 있으면 상태 줄도 없다
     expect(sel).not.toHaveAttribute('aria-describedby');
     expect(document.querySelector('.after-done-lines')).toBeNull();
@@ -82,26 +85,31 @@ describe('목록 제목 줄 Select(AC-F6-01·02·16)', () => {
     afterDone.apply(state());
     vi.mocked(api.setAfterAction).mockImplementation(async (choice) => state({ choice }));
     render(JobList);
-    await user.selectOptions(screen.getByRole('combobox', { name: t('afterDone.label') }), t('afterDone.shutdown'));
+    await pickOption(user, screen.getByRole('combobox', { name: t('afterDone.label') }), t('afterDone.shutdown'));
     expect(api.setAfterAction).toHaveBeenCalledWith('shutDown');
     const status = await screen.findByText(t('afterDone.status.shutdown'));
     expect(status.closest('[aria-live],[role="status"],[role="alert"]')).toBeNull();
     // 제목 줄(.list-head) 다음 형제 줄
     expect(status.closest('.after-done-lines')?.previousElementSibling).toHaveClass('list-head');
-    await user.selectOptions(screen.getByRole('combobox'), t('afterDone.none'));
+    await pickOption(user, screen.getByRole('combobox'), t('afterDone.none'));
     await waitFor(() => expect(screen.queryByText(t('afterDone.status.shutdown'))).toBeNull());
   });
 
   it.each<[string, PowerAvailabilityDto, PowerAvailabilityDto, string]>([
     ['macOS 가짜(실측 전)', 'notVerified', 'notVerified', 'platform.mac.afterDoneReason'],
     ['Linux 끄기 허락 없음', 'available', 'notPermitted', 'platform.linux.afterDoneReason'],
-  ])('%s: 못 하는 항목은 고를 수 없고 이유 줄이 Select의 설명이다', (_n, sleep, shutDown, key) => {
+  ])('%s: 못 하는 항목은 고를 수 없고 이유 줄이 Select의 설명이다', async (_n, sleep, shutDown, key) => {
+    const user = userEvent.setup();
     afterDone.apply(state({ sleep, shutDown }));
     render(JobList);
-    const sel = screen.getByRole('combobox', { name: t('afterDone.label') }) as HTMLSelectElement;
-    const opts = [...sel.options];
-    expect(opts[1].disabled).toBe(sleep !== 'available');
-    expect(opts[2].disabled).toBe(shutDown !== 'available');
+    const sel = screen.getByRole('combobox', { name: t('afterDone.label') });
+    const opts = await openOptions(user, sel);
+    expect(opts.map(isDisabled)).toEqual([false, sleep !== 'available', shutDown !== 'available']);
+    // 눌러도 고르지 않는다
+    await user.click(opts[2]);
+    expect(api.setAfterAction).not.toHaveBeenCalled();
+    expect(sel).toHaveTextContent(t('afterDone.none'));
+    await user.keyboard('{Escape}');
     const id = sel.getAttribute('aria-describedby');
     expect(id).toBeTruthy();
     const reason = document.getElementById(id!);
@@ -115,9 +123,9 @@ describe('목록 제목 줄 Select(AC-F6-01·02·16)', () => {
     vi.mocked(api.setAfterAction).mockRejectedValueOnce({ code: 'invalidInput' });
     vi.mocked(api.afterActionState).mockResolvedValueOnce(state());
     render(JobList);
-    await user.selectOptions(screen.getByRole('combobox'), t('afterDone.sleep'));
+    await pickOption(user, screen.getByRole('combobox'), t('afterDone.sleep'));
     await waitFor(() => expect(api.afterActionState).toHaveBeenCalled());
-    await waitFor(() => expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('nothing'));
+    await waitFor(() => expect(screen.getByRole('combobox')).toHaveTextContent(t('afterDone.none')));
   });
 
   it('실행 실패(C-f6-13)는 Select 아래 인라인 안내(제목 + 본문)이고, 닫거나 다시 고를 때까지 남는다', async () => {
@@ -132,7 +140,7 @@ describe('목록 제목 줄 Select(AC-F6-01·02·16)', () => {
     afterDone.apply(state());
     flushSync();
     expect(screen.getByText(t('afterDone.failed.shutdown'))).toBeInTheDocument();
-    await user.selectOptions(screen.getByRole('combobox'), t('afterDone.sleep'));
+    await pickOption(user, screen.getByRole('combobox'), t('afterDone.sleep'));
     await waitFor(() => expect(screen.queryByText(t('afterDone.failed.shutdown'))).toBeNull());
   });
 });

@@ -3,6 +3,7 @@ import type { AuthStatusDto } from '../src/lib/bindings';
 import { resolved } from '../src/test/fixtures';
 import { actionLabel, errorCopy, revealLabel, t } from './copy';
 import { expect, test } from './fixtures';
+import { pick } from './select';
 
 const signedIn: AuthStatusDto = {
   state: 'signedIn',
@@ -25,8 +26,8 @@ test('설정: 값을 바꾸면 바로 저장하고, 쿠키는 저장 뒤 다시 
   await expect(page.getByRole('heading', { name: t('header.settings'), level: 1 })).toBeVisible();
   await app.axe('설정');
 
-  await page.getByRole('combobox', { name: t('settings.parallel') }).selectOption('3');
-  await page.getByRole('combobox', { name: t('settings.segments') }).selectOption('8');
+  await pick(page.getByRole('combobox', { name: t('settings.parallel') }), '3');
+  await pick(page.getByRole('combobox', { name: t('settings.segments') }), '8');
   await page.getByRole('switch', { name: t('settings.autoResume') }).click();
   await expect.poll(() => app.args('update_settings')).toEqual([
     { patch: { maxParallelDownloads: 3 } },
@@ -59,7 +60,7 @@ test('T06.4: 즉시 저장한 설정 값이 새로고침 뒤에도 남는다', a
   const { page } = app;
   await app.open();
   await page.getByRole('button', { name: t('header.settings') }).click();
-  await page.getByRole('combobox', { name: t('settings.parallel') }).selectOption('3');
+  await pick(page.getByRole('combobox', { name: t('settings.parallel') }), '3');
   await page.getByRole('switch', { name: t('settings.autoResume') }).click();
   await expect.poll(() => app.args('update_settings')).toEqual([{ patch: { maxParallelDownloads: 3 } }, { patch: { autoResumeInterrupted: true } }]);
   const parallel = page.getByRole('combobox', { name: t('settings.parallel') });
@@ -68,7 +69,7 @@ test('T06.4: 즉시 저장한 설정 값이 새로고침 뒤에도 남는다', a
   await page.reload();
   await page.waitForFunction(() => window.__e2e?.subscribed() === true);
   await page.getByRole('button', { name: t('header.settings') }).click();
-  await expect(parallel).toHaveValue('3');
+  await expect(parallel).toHaveText('3');
   await expect(resume).toHaveAttribute('aria-checked', 'true');
 });
 
@@ -108,20 +109,20 @@ test('속도 상한: 두 Select에서 고르면 바이트/초 패치를 보내�
   const job = page.getByRole('combobox', { name: t('settings.jobRate') });
   await expect(total).toBeVisible();
   await expect(job).toBeVisible();
-  await expect(total.locator('option:checked')).toHaveText(t('settings.rateLimit.off'));
+  await expect(total).toHaveText(t('settings.rateLimit.off'));
   await app.axe('설정 › 속도 상한');
 
-  await total.selectOption({ label: '5.0MB/s' });
-  await job.selectOption({ label: '2.0MB/s' });
-  await expect(total.locator('option:checked')).toHaveText('5.0MB/s');
-  await total.selectOption({ label: t('settings.rateLimit.off') });
+  await pick(total, '5.0MB/s');
+  await pick(job, '2.0MB/s');
+  await expect(total).toHaveText('5.0MB/s');
+  await pick(total, t('settings.rateLimit.off'));
   await expect.poll(() => app.args('update_settings')).toEqual([
     { patch: { totalRateLimit: 5_000_000 } },
     { patch: { jobRateLimit: 2_000_000 } },
     { patch: { totalRateLimit: null } },
   ]);
-  await expect(total.locator('option:checked')).toHaveText(t('settings.rateLimit.off'));
-  await expect(job.locator('option:checked')).toHaveText('2.0MB/s');
+  await expect(total).toHaveText(t('settings.rateLimit.off'));
+  await expect(job).toHaveText('2.0MB/s');
 });
 
 test('글자 크기를 바꾸면 바로 적용·저장하고, 다시 열어도 유지한다', async ({ app }) => {

@@ -2,7 +2,7 @@
   // 카드 인라인 예약 펼침(f7 DC-F7.11, patterns.md §6.5). 대화상자가 아니라 카드 안 한 행이다: 그룹 이름(C-f7-6) ·
   // 시(24)·분(00·15·30·45) 기존 Select 둘(라벨 C-f7-2) · [예약](확정, 테두리) · [접기]. 채움은 카드 바닥 줄 [받기] 하나다.
   // Tab 순서는 시 → 분 → [예약] → [접기](사양 보충 S-11). Esc는 카드가 Esc 층(ui.onEscape)으로 받아 접는다(카드를 닫지 않는다).
-  // 값 변경은 엔진 기본 키(새 키 없음).
+  // 값 변경 키는 Select의 것이다(components.md §2.5, ADR-0804).
   // 고른 시각의 다음 발생이 오늘이 아니면 그 실제 시작 예정을 행 아래 한 줄로 보인다(C-f7-15, D49 `whenText`).
   import { t } from '../../copy/ko';
   import { HOUR_OPTIONS, MINUTE_OPTIONS, nextOccurrence, startsOtherDay } from '../../schedule';
@@ -27,7 +27,7 @@
     onconfirm: (byKey: boolean) => void;
     oncollapse: () => void;
     /** 시 칸(펼칠 때 포커스가 간다) */
-    hourEl?: HTMLSelectElement | null;
+    hourEl?: HTMLButtonElement | null;
     /** [예약](묻기 뒤 포커스가 돌아온다) */
     confirmEl?: HTMLButtonElement | null;
     /** 펼침 영역 id(바닥 줄 [다운로드 예약]의 aria-controls) */

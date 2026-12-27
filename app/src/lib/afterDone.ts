@@ -11,7 +11,7 @@ export const D9_KIND = 'afterDoneCountdown';
 export interface AfterDoneOption {
   value: AfterActionChoice;
   label: CopyKey;
-  /** 이 OS·환경에서 고를 수 없다(숨기지 않고 `<option disabled>`, DC-F6.1) */
+  /** 이 OS·환경에서 고를 수 없다(숨기지 않고 꺼진 항목으로 보인다, DC-F6.1) */
   disabled: boolean;
 }
 

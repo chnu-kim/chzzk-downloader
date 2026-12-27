@@ -426,14 +426,15 @@
   min-width: 0;
   max-width: 100%;
 }
+/* 값과 폭 견본(선택지마다 하나)을 한 칸에 겹친다: 칸 폭 = 가장 긴 선택지, 고른 값과 상관없이 그대로다(ADR-0804) */
 .select {
-  appearance: none;
-  -webkit-appearance: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
   /* 값이 한 글자(예: 동시 받기 "2")여도 화살표가 상자 가운데를 덮지 않는 폭: 가운데 ≤ 화살표 왼쪽 + 여유 4.
      화살표가 글자 크기를 따라 커지므로(DC-86) 폭 하한도 아이콘 토큰에서 잰다(기본 52, 크게 60, 아주 크게 84. Y4) */
   min-width: calc(2 * (var(--space-8) + var(--icon-sm)) + var(--space-4));
   max-width: 100%;
-  text-overflow: ellipsis;
   min-height: var(--control-h);
   padding-block: calc((var(--control-h) - var(--leading-body)) / 4);
   /* 오른쪽 = 화살표 자리(오른쪽 8 + 아이콘 + 글자와 8). 아이콘이 글자 크기 단계를 따르므로 고정 32가 아니라 아이콘 토큰으로 잰다(기본 32) */
@@ -446,6 +447,24 @@
   font-size: var(--text-body);
   line-height: var(--leading-body);
   font-weight: var(--weight-regular);
+  text-align: start;
+  white-space: nowrap;
+}
+.select-value,
+.select-size {
+  grid-area: 1 / 1;
+  min-width: 0;
+  overflow: hidden;
+}
+.select-value {
+  text-overflow: ellipsis;
+}
+.select-size {
+  max-height: 0;
+  visibility: hidden;
+}
+.select-size::before {
+  content: attr(data-label);
 }
 /* wrap이 부모(세로 flex 등)에 늘어나면 선택 상자도 함께 늘어 화살표가 상자 안에 남는다 */
 .select-wrap > .select {
@@ -459,8 +478,13 @@
   margin: auto 0;
   color: var(--fg-muted);
   pointer-events: none;
+  transition: transform var(--motion-fast) var(--ease-out);
 }
-.select:not([disabled]):active {
+.select-wrap > .select[aria-expanded="true"] + .icon {
+  transform: rotate(180deg);
+}
+.select:not([disabled]):active,
+.select[aria-expanded="true"] {
   background: var(--surface-2);
 }
 .select[aria-invalid="true"] {
@@ -474,9 +498,51 @@
 .select-wrap:has(.select[disabled]) > .icon {
   color: var(--fg-disabled);
 }
-/* 못 고르는 선택지(<option disabled>, UI 개편 DC-F6.1): 흐린 글자 토큰(opacity 금지). 펼친 목록은 엔진이 그리므로 이 색을 따르는지는
-   엔진·OS마다 다르다(app.md 구현 중 변경 602). 강제 색에서는 시스템이 GrayText로 바꾼다 */
-.select option:disabled {
+/* 펼친 목록(components.md §2.5). 자리·높이 상한은 Select.svelte가 재서 정한다: 스크롤 영역에 잘리지 않게 창 기준(fixed)이다.
+   한 번에 여덟 줄까지 보이고 더 길면 안에서 스크롤한다 */
+.select-list {
+  position: fixed;
+  z-index: var(--z-menu);
+  width: max-content;
+  max-width: calc(100% - 2 * var(--space-8));
+  max-height: calc(8 * var(--control-h) + 2 * var(--space-6));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-6);
+  border-radius: var(--radius-overlay);
+  background: var(--raised);
+  box-shadow: var(--shadow-menu);
+  color: var(--fg);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  font-weight: var(--weight-regular);
+  text-align: start;
+  white-space: normal;
+  transition: opacity var(--motion-fast) var(--ease-out);
+}
+.select-list[data-motion="enter"] {
+  opacity: 0;
+}
+.select-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--control-h);
+  padding: 0 var(--space-12) 0 var(--space-8);
+  border-radius: var(--radius-control);
+}
+/* 고른 항목은 체크, 지금 가리키는 항목은 옅은 면: 둘은 따로 움직인다 */
+.select-option > .icon {
+  visibility: hidden;
+}
+.select-option[aria-selected="true"] > .icon {
+  visibility: visible;
+}
+.select-option[data-active] {
+  background: var(--surface-pressed);
+}
+/* 못 고르는 선택지(UI 개편 DC-F6.1): 흐린 글자 토큰(opacity 금지) */
+.select-option[aria-disabled="true"] {
   color: var(--fg-disabled);
 }
 
@@ -1777,6 +1843,10 @@
   background: repeating-linear-gradient(-45deg, var(--danger) 0 var(--space-4), transparent var(--space-4) var(--space-8));
 }
 @media (prefers-contrast: more) {
+  .select-option[data-active] {
+    outline: 2px solid var(--fg);
+    outline-offset: -2px;
+  }
   .progress {
     border: 1px solid var(--fg);
   }
@@ -2111,9 +2181,18 @@
     color: ButtonText;
   }
   .menu,
+  .select-list,
   .dialog,
   .notice-toast {
     border: 2px solid CanvasText;
+  }
+  /* 가리키는 항목: 면이 사라지므로 포커스 링과 같은 Highlight 윤곽(고른 항목은 체크) */
+  .select-option[data-active] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .select-option[aria-disabled="true"] {
+    color: GrayText;
   }
   /* 막은 칠하지 않는다(DC-12 12.2): 대화상자는 네 변 2px 테두리, 뒤는 inert(modalLayer) */
   .scrim {

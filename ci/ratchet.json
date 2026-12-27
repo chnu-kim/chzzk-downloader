@@ -40,7 +40,7 @@
     "tolerance_pct": 3
   },
   "mutants_missed": {
-    "chzzk-core": 153
+    "chzzk-core": 148
   },
   "design": {
     "allow_entries": 3

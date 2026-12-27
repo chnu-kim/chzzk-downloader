@@ -5,6 +5,7 @@ import type { Page } from '@playwright/test';
 import { job, prog } from '../src/test/jobFixtures';
 import { t } from './copy';
 import { expect, test } from './fixtures';
+import { pick } from './select';
 
 /** KST 벽시계 → unix ms(playwright.config timezoneId Asia/Seoul) */
 const kstMs = (y: number, mo: number, d: number, h: number, mi: number) => Date.UTC(y, mo - 1, d, h, mi) - 9 * 3600_000;
@@ -38,25 +39,32 @@ test('키보드만으로 켜고 시각을 고르면 칸마다 패치하고, 적�
   await expect(sw(page)).toHaveAttribute('aria-checked', 'true');
 
   // 저장값(기본 08:00~20:00, 제한 없음)이 보인다. 23:30은 밖이라 적용 중 표시가 없다
-  await expect(sel(page, hour('range.start')).locator('option:checked')).toHaveText('오전 8');
-  await expect(sel(page, minute('range.start')).locator('option:checked')).toHaveText('00');
-  await expect(sel(page, hour('range.end')).locator('option:checked')).toHaveText('오후 8');
-  await expect(sel(page, t('settings.rateWindow.limit')).locator('option:checked')).toHaveText(t('settings.rateLimit.off'));
+  await expect(sel(page, hour('range.start'))).toHaveText('오전 8');
+  await expect(sel(page, minute('range.start'))).toHaveText('00');
+  await expect(sel(page, hour('range.end'))).toHaveText('오후 8');
+  await expect(sel(page, t('settings.rateWindow.limit'))).toHaveText(t('settings.rateLimit.off'));
   await expect(page.getByText(t('job.group.rateWindowActive'))).toHaveCount(0);
   // 끝 20:00과 같아지는 시작 시(오후 8)는 고를 수 없다(DC-F7.2)
-  await expect(sel(page, hour('range.start')).locator('option', { hasText: /^오후 8$/ })).toBeDisabled();
+  await sel(page, hour('range.start')).click();
+  await expect(page.getByRole('listbox').getByRole('option', { disabled: true })).toHaveText(['오후 8']);
+  await app.axe('설정 › 시작 시 목록 펼침');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('listbox')).toHaveCount(0);
   await app.axe('설정 › 시간대 켬');
 
-  // 스위치에서 Tab으로 시작 시 칸에 닿고, 키보드로 오후 11을 고른다(Chromium: 화살표로 값 변경)
+  // 스위치에서 Tab으로 시작 시 칸에 닿고, 키보드로 오후 11을 고른다(End로 열어 가리키고 Enter로 정한다)
+  await sw(page).focus();
   await page.keyboard.press('Tab');
   await expect(sel(page, hour('range.start'))).toBeFocused();
   await page.keyboard.press('End');
-  await expect(sel(page, hour('range.start')).locator('option:checked')).toHaveText('오후 11');
+  await expect(sel(page, hour('range.start'))).toHaveText('오전 8');
+  await page.keyboard.press('Enter');
+  await expect(sel(page, hour('range.start'))).toHaveText('오후 11');
   // 23:00~20:00(자정 넘김)에 23:30이 들어 적용 중이 되고, 값 칸의 설명이 된다
   const limit = sel(page, t('settings.rateWindow.limit'));
   await expect(limit).toHaveAccessibleDescription(t('job.group.rateWindowActive'));
   await expect(polite(page)).toHaveText(t('a11y.rateWindow.on'));
-  await limit.selectOption({ label: '5.0MB/s' });
+  await pick(limit, '5.0MB/s');
   await expect.poll(() => app.args('update_settings')).toEqual([
     { patch: { rateWindow: { enabled: true } } },
     { patch: { rateWindow: { start: 23 * 60 } } },
@@ -77,8 +85,8 @@ test('키보드만으로 켜고 시각을 고르면 칸마다 패치하고, 적�
   await page.reload();
   await openSettings(page);
   await expect(sw(page)).toHaveAttribute('aria-checked', 'true');
-  await expect(sel(page, hour('range.start')).locator('option:checked')).toHaveText('오후 11');
-  await expect(sel(page, t('settings.rateWindow.limit')).locator('option:checked')).toHaveText('5.0MB/s');
+  await expect(sel(page, hour('range.start'))).toHaveText('오후 11');
+  await expect(sel(page, t('settings.rateWindow.limit'))).toHaveText('5.0MB/s');
   await expect(sel(page, t('settings.rateWindow.limit'))).toHaveAccessibleDescription(t('job.group.rateWindowActive'));
 
   // 끄면 enabled만 보내고 시각·값 행이 사라진다(값은 남는다), 적용이 끝났다고 읽는다

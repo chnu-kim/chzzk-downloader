@@ -470,7 +470,7 @@ export const WORKER_UI_DROP = [
   'drop-overlay', 'drop-label', 'editor-controls', 'editor-cluster', 'editor-now', 'editor-total',
   'toolbar', 'toolbar-end', 'toolbar-title', 'fieldrow', 'fieldrow-actions', 'fieldrow-label', 'fieldrow-value', 'fieldrow-help',
   // 사이트 개편 2회차(css-unused-components): 웹 마크업에 한 번도 나오지 않는 나머지 앱 컴포넌트
-  'icon-md', 'btn-label', 'btn-ghost', 'edge-start', 'edge-end', 'field-wrap', 'select-wrap', 'select',
+  'icon-md', 'btn-label', 'btn-ghost', 'edge-start', 'edge-end', 'field-wrap', 'select-wrap', 'select', 'select-value', 'select-size', 'select-list', 'select-option',
   'disclosure-inline', 'disclosure-group', 'disclosure-head', 'disclosure-toggle', 'disclosure-group-panel', 'disclosure-row',
   'notice-actions', 'notice-help', 'notice-details', 'empty-panel', 'empty-page', 'empty-inline', 'col-reading',
   'surface', 'surface-group', 'card-header', 'card-body', 'card-footer',

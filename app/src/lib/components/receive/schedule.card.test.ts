@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OutputCheck, SettingsDto } from '../../bindings';
 import { check, liveResolved, resolved } from '../../../test/fixtures';
+import { pickOption, readOptions } from '../../../test/select';
 import { t } from '../../copy/ko';
 import { FOOTER_REASON_ID } from '../../receive';
 import { firstHourAfter, hourLabel, nextOccurrence } from '../../schedule';
@@ -150,11 +151,10 @@ describe('카드 인라인 예약 펼침(DC-F7.11)', () => {
     await expand(user);
     const first = firstHourAfter(NOW);
     expect(first).toEqual({ hour: 15, minute: 0 });
-    expect(hourSel()).toHaveValue(String(first.hour));
-    expect((hourSel() as HTMLSelectElement).selectedOptions[0].textContent?.trim()).toBe(hourLabel(15));
-    expect(minuteSel()).toHaveValue('0');
-    expect(within(minuteSel()).getAllByRole('option').map((o) => o.textContent?.trim())).toEqual(['00', '15', '30', '45']);
-    expect(within(hourSel()).getAllByRole('option')).toHaveLength(24);
+    expect(hourSel().textContent?.trim()).toBe(hourLabel(first.hour));
+    expect(minuteSel().textContent?.trim()).toBe('00');
+    expect(await readOptions(user, minuteSel())).toEqual(['00', '15', '30', '45']);
+    expect(await readOptions(user, hourSel())).toEqual(Array.from({ length: 24 }, (_, h) => hourLabel(h)));
     // 오늘이라 다음 날 표시가 없다
     expect(screen.queryByText(/^시작 예정:/)).toBeNull();
   });
@@ -202,8 +202,8 @@ describe('카드 인라인 예약 펼침(DC-F7.11)', () => {
   it('[예약]은 고른 시각의 다음 발생(UTC 초)으로 한 번 등록한다', async () => {
     const user = await openCard();
     await expand(user);
-    await user.selectOptions(hourSel(), '21');
-    await user.selectOptions(minuteSel(), '45');
+    await pickOption(user, hourSel(), hourLabel(21));
+    await pickOption(user, minuteSel(), '45');
     await user.click(confirmBtn());
     await waitFor(() => expect(api.enqueue).toHaveBeenCalledTimes(1));
     expect(vi.mocked(api.enqueue).mock.calls[0][0]).toMatchObject({ scheduledAt: nextOccurrence(21, 45, NOW) });
@@ -233,7 +233,7 @@ describe('카드 인라인 예약 펼침(DC-F7.11)', () => {
   it('고른 시각이 다음 날이면 실제 시작 예정을 한 줄로 보인다(C-f7-15)', async () => {
     const user = await openCard();
     await expand(user);
-    await user.selectOptions(hourSel(), '9');
+    await pickOption(user, hourSel(), hourLabel(9));
     const at = nextOccurrence(9, 0, NOW);
     const line = await screen.findByText(t('schedule.startsAt', { when: whenText(at, NOW) }));
     expect(line).toBeInTheDocument();

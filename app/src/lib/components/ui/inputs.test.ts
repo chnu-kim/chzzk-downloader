@@ -11,6 +11,7 @@ import TextField from './TextField.svelte';
 import RadioHarness from './test/RadioHarness.svelte';
 import { t } from '../../copy/ko';
 import { platform } from '../../stores/platform.svelte';
+import { pickOption } from '../../../test/select';
 
 const body = createRawSnippet(() => ({ render: () => `<p>안쪽 내용</p>` }));
 
@@ -85,7 +86,7 @@ describe('SecretField', () => {
 });
 
 describe('Select', () => {
-  it('숫자 값을 숫자로 돌려주고 마크업은 select-wrap > select', async () => {
+  it('숫자 값을 숫자로 돌려주고 마크업은 select-wrap > .select + 화살표', async () => {
     const user = userEvent.setup();
     const onchange = vi.fn();
     const { container } = render(Select<number>, {
@@ -101,8 +102,8 @@ describe('Select', () => {
     const select = screen.getByRole('combobox', { name: '동시 받기' });
     expect(select).toHaveClass('select');
     expect(select.parentElement).toHaveClass('select-wrap');
-    expect(container.querySelector('svg.icon')).not.toBeNull();
-    await user.selectOptions(select, '3');
+    expect(container.querySelector('.select + svg.icon')).not.toBeNull();
+    await pickOption(user, select, '3');
     expect(onchange).toHaveBeenCalledWith(3);
   });
 

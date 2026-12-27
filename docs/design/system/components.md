@@ -17,7 +17,7 @@
 | 묶음 | 컴포넌트 | Worker에서 |
 |---|---|---|
 | 동작 | Button, IconButton, Menu, Toolbar | Button만(`<a class="btn">`·`<button class="btn">`). Menu 없음(JS 없음, README D52). 사이트 헤더는 `web.md` §3 |
-| 입력 | TextField, SecretField, Select, Switch, RadioGroup | TextField·Select·RadioGroup은 네이티브 요소 + 같은 클래스. SecretField·Switch 없음 |
+| 입력 | TextField, SecretField, Select, Switch, RadioGroup | TextField·RadioGroup은 네이티브 요소 + 같은 클래스, Select는 앱만 직접 그린 콤보박스이고 Worker는 네이티브 `<select>`(ADR-0804). SecretField·Switch 없음 |
 | 펼침·겹침 | Disclosure, Dialog, ConfirmDialog, Toast, DropOverlay | Disclosure만(`<details>`). 대화상자는 확인 페이지(D54), 토스트는 flash Notice(web.md), 드롭 없음 |
 | 알림 | Notice, ErrorAlert | Notice(`.notice`). ErrorAlert는 Notice 구조의 서버 렌더 |
 | 틀 | Surface, SettingsRow, FieldRow, PageContainer, EmptyState | 전부(클래스). FieldRow는 Worker 폼 라벨이 위에 있어 쓰지 않는다(`web.md` §7.1) |
@@ -221,27 +221,49 @@ TextField가 고정하는 속성을 모두 고정하고 `autocomplete="off"`를 
 
 ### 2.5 Select
 
-**해부**: 네이티브 `<select>` + 오른쪽에 겹친 `chevron-down` 16(장식). 팝업 목록은 OS가 그린다(P1 "OS의 일부").
+**해부**: 고르기 전용 콤보박스(ADR-0804). 칸 `<button role="combobox" class="select">`(값 글자 + 폭 견본) + 오른쪽에 겹친 `chevron-down` 16(장식, 열리면 뒤집힌다). 열린 동안에만 형제로 목록 `role="listbox"` > 항목 `role="option"`(체크 16 + 글자)을 그린다. 목록까지 직접 그린다. Worker만 네이티브 `<select>`다.
 
 **API**
 ```ts
-type SelectProps<T extends string | number> = Omit<HTMLSelectAttributes, 'value'> & NameProps & {
+type SelectProps<T extends string | number> = Omit<HTMLButtonAttributes, 'value' | 'onchange' | 'type' | 'role' | 'children'> & NameProps & {
   value: T; options: ReadonlyArray<{ value: T; label: string; disabled?: boolean }>;
   onchange?: (value: T) => void; disabled?: boolean; required?: boolean;
-  el?: HTMLSelectElement | null;
+  el?: HTMLButtonElement | null;
 } & ({ invalid: true; 'aria-describedby': string } | { invalid?: false });
 ```
-`number` 전용이던 계약(`A-PRIM-S4`)을 제네릭으로 푼다.
+`number` 전용이던 계약(`A-PRIM-S4`)을 제네릭으로 푼다. `onchange`는 다른 값으로 정했을 때만 한 번 부른다.
 
 **매트릭스**
 
-| rest | hover | pressed | focus-visible | disabled | invalid |
+| rest | hover | pressed·열림 | focus-visible | disabled | invalid |
 |---|---|---|---|---|---|
 | 면 `--surface`, 1px `--border-strong`, 글자 `--fg`, 화살표 `--fg-muted` | 없음 | 면 `--surface-2` | 전역 | 면 `--surface-2`, 테두리 `--separator`, 글자·화살표 `--fg-disabled`, 커서 `default`(S2) | 테두리 `--danger-ink` + describedby |
 
-**치수**: 높이 `--control-h`, 패딩 `0 var(--space-32) 0 var(--space-8)`(오른쪽 32 = 화살표 16 + 양옆 여백), 화살표 `right: var(--space-8)`, 반경 `--radius-control`, 폭은 내용(`width: auto`, `min-width: var(--hit-min)`, 감싸는 `.select-wrap`도 `width: max-content`라 ▾가 늘 상자 안 오른쪽 끝). 72px 고정(S3)은 없다. **같은 묶음은 같은 폭**(UI 개편 DC-21 21-4, ADR-0051): 한 Surface 안에서 조작 칸에 Select 하나뿐인 행이 잇달으면 그 묶음의 Select는 가장 넓은 것의 폭을 최소 폭으로 받는다(`ui/selectGroup.ts` action을 Surface가 건다, 글자 크기·폭·글꼴이 바뀌면 다시 잰다). `data-select-pass` 행(설정 › 받기의 시간대 스위치·시각 행, f7)은 이음으로 친다: 묶음에 들지도 끊지도 않아 그 위아래 Select가 한 묶음이다(app.md 구현 중 변경 200). 칸보다 넓으면 칸 폭이 상한이고 넘친 글자는 말줄임이다. 글자 body, `line-height: var(--leading-body)`(브라우저 기본 `normal` 금지, S7).
+| 항목: 보통 | 가리킴(키·포인터) | 고름 | 꺼짐 |
+|---|---|---|---|
+| 면 없음, `--fg` | 면 `--surface-pressed` | 앞에 체크(면 없음). 가리킴과 따로 움직인다 | 글자 `--fg-disabled`(opacity 금지). 눌러도 정해지지 않고 목록이 열린 채다 |
 
-Worker: `<select class="select">` + `.select-wrap`에 화살표.
+**키**
+
+| 키 | 닫힘 | 열림 |
+|---|---|---|
+| ↓·↑ | 연다(가리킴 = 고른 항목) | 다음·이전 항목. 꺼진 항목은 건너뛰고 끝에서 멈춘다. Alt+↑는 정하고 닫는다 |
+| Enter·Space | 연다 | 가리키는 항목으로 정하고 닫는다 |
+| Tab | 다음 칸 | 정하고 닫은 뒤 다음 칸으로 간다 |
+| Esc | 위 층이 받는다 | 바꾸지 않고 목록만 닫는다(대화상자는 남는다) |
+| Home·End | 열고 처음·끝 | 처음·끝 |
+| PageUp·PageDown | 없음 | 보이는 줄 수만큼 |
+| 글자 | 열고 찾는다 | 찾는다: 라벨 머리 → 낱말 머리. 700ms 안에 이어 친 글자는 붙이고 같은 글자를 거듭 치면 다음 것. 한글 자판은 조합 중에도 낱자로 찾는다 |
+
+움직이는 동안 값은 바뀌지 않는다. 바깥 누르기, 포커스 잃음, 칸이 움직이는 스크롤, 창 크기 변경, 파일·주소 끌어 오기는 바꾸지 않고 닫는다. 목록이 쓴 키는 밖으로 보내지 않고, 닫힌 칸의 Mod+Enter는 화면 단축키라 보낸다.
+
+**목록**: `position: fixed`, `--z-menu`, 면 `--raised` + `--shadow-menu`, 반경 `--radius-overlay`, 패딩 `--space-6`. 항목은 최소 높이 `--control-h`, 반경 `--radius-control`. 칸 아래 4px에 열고 모자라면 더 넓은 쪽으로 뒤집으며, 그래도 모자라면 남은 높이로 줄여 안에서 스크롤한다. 한 번에 여덟 줄까지 보인다. 폭은 칸 이상·내용만큼이고 창 가장자리와 `--space-8`을 띄운다. 칸의 가운데가 창 가운데보다 오른쪽이면 끝 변에 맞춘다. 나타남은 `--motion-fast` 투명도뿐이라 움직임 줄이기에서도 같다(D22). 열린 동안 위에 배너가 끼어 칸이 밀리면 따라간다.
+
+**치수**: 높이 `--control-h`, 패딩 `0 var(--space-32) 0 var(--space-8)`(오른쪽 32 = 화살표 16 + 양옆 여백), 화살표 `right: var(--space-8)`, 반경 `--radius-control`. 폭은 **지금 값이 아니라 가장 긴 선택지**의 폭이다: 선택지마다 보이지 않는 견본 `.select-size`(높이 0, 글은 CSS 생성 내용)를 같은 격자 칸에 겹친다. 감싸는 `.select-wrap`도 `width: max-content`라 ▾가 늘 상자 안 오른쪽 끝이다. 72px 고정(S3)은 없다. **같은 묶음은 같은 폭**(UI 개편 DC-21 21-4, ADR-0051): 한 Surface 안에서 조작 칸에 Select 하나뿐인 행이 잇달으면 그 묶음의 Select는 가장 넓은 것의 폭을 최소 폭으로 받는다(`ui/selectGroup.ts` action을 Surface가 건다, 글자 크기·폭·글꼴이 바뀌면 다시 잰다). `data-select-pass` 행(설정 › 받기의 시간대 스위치·시각 행, f7)은 이음으로 친다: 묶음에 들지도 끊지도 않아 그 위아래 Select가 한 묶음이다(app.md 구현 중 변경 200). 칸보다 넓으면 칸 폭이 상한이고 넘친 글자는 말줄임이다. 글자 body, `line-height: var(--leading-body)`(브라우저 기본 `normal` 금지, S7).
+
+**접근성**: `NameProps` 필수이고 목록도 같은 이름을 받는다. 포커스는 늘 칸에 있고 `aria-activedescendant`가 가리키는 항목을 말한다. `aria-selected`는 고른 항목만 true다. 필수는 `aria-required`다. 낭독기로 읽은 결과는 **[미확인]**이다(channel-library.md M-CL-2).
+
+Worker: 네이티브 `<select class="select">` + `.select-wrap`에 화살표. 목록 클래스는 앱 전용이라 Worker CSS에서 뺀다.
 
 ### 2.6 Switch
 
@@ -618,7 +640,7 @@ type SkeletonProps = {
 | `title` | `--leading-title` 20 | `--radius-badge` |
 | `control` | `--control-h` 28 | `--radius-control` |
 | `row` | `--row-h` 36 | `--radius-control` |
-| `select` | 숨긴 꺼진 Select(`ghost`, 같은 선택지)의 상자: 높이 `--control-h` 28, 폭 = 불러온 Select와 같은 네이티브 내용 폭·테두리 | `--radius-control` |
+| `select` | 숨긴 꺼진 Select(`ghost`, 같은 선택지)의 상자: 높이 `--control-h` 28, 폭 = 불러온 Select와 같은 가장 긴 선택지 폭·테두리 | `--radius-control` |
 | `switch` | `--switch-h` 24 × `--switch-w` 54 | `--radius-pill` |
 
 폭은 `100%`/`50%`(lint 허용 비율 둘). 숫자 높이·문자열 폭 prop(SK1)은 없다. **자리·높이 일치(UI 개편 DC-24 24-2, ADR-0053)**: 불러오는 중 자리는 불러온 컨트롤과 같은 칸·같은 높이다(Select 자리는 `select`, 스위치 자리는 `switch` + Windows는 상태 글자 칸까지, 라디오 줄은 `ghost`로 숨긴 꺼진 RadioGroup). `aria-busy="true"`는 불러오는 절의 Surface(값 칸 묶음)에만 걸고 절 제목(h2)은 밖에 둔다. 플랫폼을 아직 모르면 OS 전용 행은 자리도 그리지 않는다(24-3). **고대비**: 테두리 없는 `CanvasText` 채움(24-1, GrayText 테두리는 꺼진 컨트롤로 읽힌다). 로딩 규칙(첫 로드 스켈레톤·동작 대기 Spinner·배너 진행은 글, 1초 미만 표시 없음)은 `patterns.md`.
@@ -859,6 +881,7 @@ Worker: 이용약관 동의 화면(`/auth/terms`)의 [필수] 두 줄에 쓴다(
 | Notice | `1px solid CanvasText`, 아이콘은 톤 색을 남기지 않고 `color: inherit`로 곁 글자와 같은 시스템 색(토스트 포함, DC-12 12.1). 톤은 아이콘 모양(ⓘ·⚠·⊗)이 전한다 | 면 유지, 글자 `--fg` | — |
 | ProgressBar | 트랙 `1px solid CanvasText`, 채움 `Highlight`, `paused` 채움 `GrayText` + 오른쪽 `2px solid CanvasText` [잠정], `failed` 채움 `CanvasText`(+ 행의 ⊗), 값 모름(null) 무늬는 `forced-color-adjust: none` + `repeating-linear-gradient(-45deg, CanvasText …, Canvas …)`로 시스템 색 줄무늬를 그리고 트랙 테두리는 0(UI 개편 DC-19 19-3, `design-lint` DL8 예외 선택자) | `1px solid var(--fg)` 테두리 | `--progress-tween` 1ms |
 | 토글 단추(`aria-pressed="true"`) | 면 `Highlight` + 글자·아이콘 `HighlightText`(hover·active 포함, 라벨 상자는 primary와 같은 `none` + 시스템 색, ADR-0055). 토글 아이콘 단추(SecretField 보기)는 면·테두리 `Highlight` + 아이콘 `HighlightText`. 보통 모드의 토글 아이콘 단추도 `.btn` 토글처럼 눌림 면 + 1px `--border-strong` 테두리다(꺼짐은 투명 테두리 자리, 두 단서, T11.4) | — | — |
+| Select의 펼친 목록(ADR-0804) | 목록 테두리 `2px solid CanvasText`(그림자가 사라진다), 가리키는 항목 `Highlight` 윤곽선, 고른 항목 체크, 꺼진 항목 글자 `GrayText` | 가리키는 항목 윤곽선 | — |
 | 막힌 TextField·Select·꺼진 묶음의 라디오 | 테두리 `GrayText`, 선택 라디오 윤곽·점도 `GrayText`(켜진 것과 경계가 달라야 한다, DC-13 ④) | — | — |
 | 오류 TextField·SecretField·Select(`aria-invalid="true"`) | 굵기로 가른다(DC-18 ①): 오류 `2px solid CanvasText`(늘어난 1px만큼 안쪽 여백 −1px, 글자 자리 ±0.5px) · 보통 1px `CanvasText` · 꺼짐 1px `GrayText`. 그림자·outline을 쓰지 않는다(포커스 링과 겹친다): 포커스된 오류 칸은 2px 테두리와 2px offset 링이 둘 다 보인다. 자리 글은 시스템 관례대로 `GrayText`(꺼진 칸 글자와 같은 색이라 경계 색이 둘을 가른다, DF-M04, `app.md` 구현 중 변경 159) | — | — |
 | Badge·Kbd·FieldRow 라벨 | `1px solid CanvasText`(배지·kbd), 라벨은 `CanvasText` | — | — |
@@ -880,7 +903,7 @@ Worker: 이용약관 동의 화면(`/auth/terms`)의 [필수] 두 줄에 쓴다(
 |---|---|
 | Button | `<a class="btn btn-primary btn-lg">` `<button class="btn">` `<button class="btn btn-secondary tone-danger">` |
 | TextField | `<input class="field">` + `<label for>`; 오류는 `aria-invalid` + `aria-describedby` → `.notice.notice-row.tone-danger` |
-| Select | `<span class="select-wrap"><select class="select">…</select></span>` |
+| Select | `<span class="select-wrap"><select class="select">…</select></span>`(Worker). 앱은 §2.5의 콤보박스 |
 | RadioGroup | `<fieldset class="radiogroup"><label class="choice"><input type="radio" class="sr-only">…` |
 | Disclosure | `<details class="disclosure"><summary>…</summary>…</details>` |
 | Notice | `<div class="notice notice-inline tone-info" role="status">`, banner는 `<section aria-labelledby>` 안. 진행 표시(ProgressBar)는 없다 |

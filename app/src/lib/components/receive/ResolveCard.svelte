@@ -175,7 +175,7 @@
   /** 바닥 줄 [다운로드 예약](접으면 포커스가 돌아온다) */
   let scheduleBtn: HTMLButtonElement | null = $state(null);
   /** 펼침의 시 칸(펼치면 포커스가 간다) */
-  let scheduleHourEl: HTMLSelectElement | null = $state(null);
+  let scheduleHourEl: HTMLButtonElement | null = $state(null);
   /** 펼침의 [예약](예약 흐름의 묻기 뒤 포커스가 돌아온다) */
   let scheduleConfirmEl: HTMLButtonElement | null = $state(null);
   /**

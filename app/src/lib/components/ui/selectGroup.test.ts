@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { equalizeSelects, selectRuns } from './selectGroup';
 
 const row = (ctl: string) => `<div class="row"><div class="row-main"><span class="row-label">라벨</span></div><div class="row-control">${ctl}</div></div>`;
-const sel = (id: string) => `<span class="select-wrap" id="${id}"><select></select></span>`;
+const sel = (id: string) => `<span class="select-wrap" id="${id}"><button class="select" role="combobox"></button></span>`;
 
 function mount(html: string): HTMLElement {
   const root = document.createElement('section');

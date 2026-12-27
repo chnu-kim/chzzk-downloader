@@ -1,6 +1,6 @@
 <script lang="ts">
   // 받기 전 미리보기 섹션(preview.md PV14, preview-ux2 PS5~PS8, system/components.md WatchPanel). 일반 VOD·클립(통짜 mp4) 카드 안 `Disclosure inline` 하나이고 기본 펼침이다.
-  // 빠른 다시보기는 구간 편집 화면(RangeEditor, D67)이 대신하므로 여기에는 구간 기능이 없다(range-editor.md RE14).
+  // 빠른 다시보기는 구간 편집 화면(RangeEditor, D67)이 대신하므로 여기에는 구간 기능이 없다(range-editor.md RE14). 일반 VOD는 이 섹션 위에 구간 줄도 있다(app.md 구현 중 변경 985).
   // 열림은 앱 메모리 `ui.previewOpen`이 기억한다(PS8). 펼쳐도 표지 자리(.stage)와 [영상 보기]만 보이고 요청은 없다. 그 단추를 눌렀을 때 `watch_open`을 부르고(preload=metadata, 네이티브 controls,
   // 준비되면 `play()`를 한 번 시도), 접거나 카드가 사라지면 `watch_close`를 부른다.
   // `src`는 Rust가 만든 `watch:` 주소뿐이고 서명 주소·토큰은 프런트에 오지 않는다. 상태는 closed·idle·opening·ready·failed 다섯.
@@ -22,9 +22,11 @@
     view: ResolvedDto;
     /** 게이트 거부(notOwnContent·ownershipUnknown): 카드가 소유권 상태를 갱신하고 이 섹션은 사라진다(DC-39) */
     ondenied?: (code: AppError['code']) => void;
+    /** 구간 편집 화면이 위에 떠 있다: 보던 영상을 멈춘다(닫아도 저절로 이어 보지 않는다) */
+    covered?: boolean;
   }
 
-  let { view, ondenied }: Props = $props();
+  let { view, ondenied, covered = false }: Props = $props();
 
   /** 이 섹션의 뿌리와 [영상 보기] 단추(포커스 판단용) */
   let rootEl: HTMLDivElement | null = $state(null);
@@ -41,6 +43,10 @@
     if (session.phase !== 'ready') mediaBusy = true;
   });
 
+  $effect(() => {
+    if (covered) videoEl?.pause();
+  });
+
   /** 포커스가 [영상 보기] 단추나 body에 있는가(그 사이 다른 곳으로 옮겨 간 사용자를 끌어내지 않는다, PS6) */
   function focusIsFree(): boolean {
     const a = document.activeElement;
@@ -54,7 +60,7 @@
 
   function startPlay() {
     const v = videoEl;
-    if (!v) return;
+    if (!v || covered) return;
     try {
       // 웹뷰가 재생을 거부해도 조용히 넘어간다(controls가 남는다)
       void Promise.resolve(v.play()).catch(() => {});
@@ -71,7 +77,7 @@
     video: () => videoEl,
     // 열기 성공: 포커스가 비어 있었으면 video로 옮기고 재생을 한 번 시도한다(거절은 조용히, controls가 남는다)
     onready: () => {
-      if (focusIsFree()) videoEl?.focus();
+      if (focusIsFree() && !covered) videoEl?.focus();
       startPlay();
     },
     // 열기 실패: 포커스가 비어 있었으면 줄 머리로. 재생 중 오류: 포커스가 영상에 있었을 때만 줄 머리로(다른 곳은 그대로)

@@ -425,7 +425,7 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 | 컨트롤 | 언제 | 근거 |
 |---|---|---|
 | 라디오 행(`RadioGroup`, 네이티브 `<input type=radio class=sr-only>` + 그린 점) | 2~5개 중 하나(화질, Linux 모양 3개, 글자 크기 3개). 선택 행은 `--accent-soft` 면, 점 `--accent-ink` + 안쪽 고리 `--surface`. 가장 높은 화질 행에 꼬리표 `quality.best` | HIG 라디오 2~5(`E-APPLE-25`), judgment §2.3-4(C의 꼬리표), `components.md` §2.7 |
-| 팝업(`Select`) | 숫자 선택(동시 수·조각 수). 5개 넘으면 팝업. **목록 제목 줄 "모두 마친 뒤 동작" 3택**(f6): 칸 앞 보이는 라벨이 이름이고 좁으면 라벨 글이 먼저 감긴다(칸은 줄지 않고, 모자라면 다음 줄), 못 하는 선택지는 `<option disabled>`, 이유는 §6.4 컨트롤 단위(ADR-0401 덧붙임). **시각 입력**(f7): 시(24)·분(00·15·30·45) 두 칸, 칸 뒤 단위 글자(`schedule.hour`·`schedule.minute`)가 칸 이름이고 칸과 단위는 한 덩어리로 감긴다. 시 라벨은 D49 12시간제 정시 글자에서 `:00`을 뗀 것(`오후 9`). 새 시각 피커·날짜 칸은 두지 않는다(ADR-0401) | HIG(`E-APPLE-25`), rc-f7-13(정해진 간격은 메뉴), DC-F7.11 |
+| 팝업(`Select`) | 숫자 선택(동시 수·조각 수). 5개 넘으면 팝업. **목록 제목 줄 "모두 마친 뒤 동작" 3택**(f6): 칸 앞 보이는 라벨이 이름이고 좁으면 라벨 글이 먼저 감긴다(칸은 줄지 않고, 모자라면 다음 줄), 못 하는 선택지는 꺼진 항목(`aria-disabled`), 이유는 §6.4 컨트롤 단위(ADR-0401 덧붙임). **시각 입력**(f7): 시(24)·분(00·15·30·45) 두 칸, 칸 뒤 단위 글자(`schedule.hour`·`schedule.minute`)가 칸 이름이고 칸과 단위는 한 덩어리로 감긴다. 시 라벨은 D49 12시간제 정시 글자에서 `:00`을 뗀 것(`오후 9`). 새 시각 피커·날짜 칸은 두지 않는다(ADR-0401). 목록은 앱이 직접 그리고 키는 `components.md` §2.5다(ADR-0804) | HIG(`E-APPLE-25`), rc-f7-13(정해진 간격은 메뉴), DC-F7.11 |
 | 스위치(`Switch`) | 켬·끔 하나(자동 이어받기, 잠자기 방지, 쿠키 사용) | AppKit 스위치 54×24(`E-APPLE-19`) |
 | 세그먼트 | **쓰지 않는다.** Linux 모양·글자 크기는 RadioGroup(2~5개 규칙 안) | 새 컴포넌트를 만들지 않는다(governance §5) |
 | `accent-color` | 쓰지 않는다(하한 밖). 점은 직접 그린다 | foundations §11, `A-FEAT-D6` |
@@ -433,7 +433,7 @@ scrim(`--scrim`, `--z-dialog` 50) 위, 창 가운데
 강제: `design-lint` DL10(`accent-color` 금지), `frontend`.
 ### 6.4 비활성 컨트롤
 
-못 고르는 선택지를 품은 `Select`는 이유 한 줄을 선택지가 아니라 **컨트롤 단위**로 단다: 칸 가까이(목록 제목 줄 바로 아래) 본문 크기 `--fg` 문장 하나를 `Select`의 `aria-describedby`가 가리킨다. 못 고르는 선택지 글자색은 `--fg-disabled`(opacity 금지, ui.css `.select option:disabled`, DC-F6.1)(ADR-0401 덧붙임, f6). 못 고르는 선택지가 없으면 줄도 설명도 없다.
+못 고르는 선택지를 품은 `Select`는 이유 한 줄을 선택지가 아니라 **컨트롤 단위**로 단다: 칸 가까이(목록 제목 줄 바로 아래) 본문 크기 `--fg` 문장 하나를 `Select`의 `aria-describedby`가 가리킨다. 못 고르는 선택지 글자색은 `--fg-disabled`(opacity 금지, ui.css `.select-option[aria-disabled="true"]`, DC-F6.1)(ADR-0401 덧붙임, f6). 못 고르는 선택지가 없으면 줄도 설명도 없다.
 
 비활성 버튼은 사유가 있으면 보인다(`aria-disabled` + `aria-describedby`로 이유 문장 연결, 포커스는 간다). 사유 없는 비활성은 두지 않고 숨긴다([완료 항목 지우기]는 완료가 0개면 **숨김**, `A-VIS-29`). 비활성 색은 `--fg-disabled` 전용(opacity 금지). 막힘(`aria-disabled`)과 꺼짐(`disabled`)은 같은 모양이고, 고대비에서는 글자뿐 아니라 경계(테두리·윤곽, 꺼진 묶음의 선택 라디오 포함)도 `GrayText`다. 이유 문장은 조작 가까이(세로 `--space-8` 이하 또는 같은 줄) 본문 크기 `--fg`로 두고, 묶음 전체의 이유는 묶음 바로 다음 형제로 두어 읽기 순서가 조작 → 이유가 되게 한다(구간 편집 대체 경로: `rangeEditor.uncoupled.body`가 조작 줄 다음 형제, 안내 줄에서는 뺀다). 근거: brief §6.9-9, README D21, `A-VIS-08`·`A-VIS-29`, DC-13. 강제: `frontend`(비활성 버튼에 `aria-describedby` 또는 미렌더, `disabledReason.test.ts`), `design-lint`(opacity 비활성 금지), 검증 하네스 `state/disabled-pair`·`state/disabled-boundary`.
 

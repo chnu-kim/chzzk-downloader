@@ -884,7 +884,12 @@ impl<B: Backend> DownloadManager<B> {
         defaults: &JobDefaults,
         facts: ContentFacts,
     ) -> Result<JobDto, AppError> {
-        let range = crate::jobs::validated_range(req.expected_kind, req.range)?;
+        let range = crate::jobs::validated_range(
+            &req.content,
+            &req.quality_id,
+            req.expected_kind,
+            req.range,
+        )?;
         // 채팅은 영상(VOD 번호) 전체 받기에만 붙는다. 카드가 클립·생방송·구간에서 행을 숨기므로 정상 경로에서는
         // 오지 않고, 숨김이 깨졌을 때 조용히 무시하지 않으려는 가드다(chat.md §4.4)
         if req.save_chat && (!matches!(req.content, ContentRef::Video { .. }) || range.is_some()) {
@@ -894,7 +899,7 @@ impl<B: Backend> DownloadManager<B> {
         }
         // 오디오만 받기는 일반 VOD(progressive)만 된다. 화면은 일반 VOD 카드에서만 이 행을 보이므로 정상 경로에서는 오지
         // 않고, 어긋난 요청을 조용히 받지 않으려는 방어선이다(코어 `AudioOutputMismatch`보다 앞, audio-only.md A9).
-        // 구간은 위 `validated_range`가 이미 거부한다(구간은 빠른 다시보기만). 채팅은 자막 이름이 `x.m4a.ass`가 되므로 막는다
+        // 구간은 위 `validated_range`가 이미 거부한다(오디오만 받기에는 구간이 없다). 채팅은 자막 이름이 `x.m4a.ass`가 되므로 막는다
         if req.quality_id == AUDIO_QUALITY_ID
             && (req.save_chat
                 || req.expected_kind != PlaybackKind::Progressive
@@ -999,7 +1004,7 @@ impl<B: Backend> DownloadManager<B> {
     ) -> Result<OutputCheck, AppError> {
         let folder = resolve_folder(folder, default_folder)?;
         // `enqueue`가 거부할 구간에는 이름·충돌 판정도 내지 않는다(같은 규칙 한 곳)
-        let validated = crate::jobs::validated_range(kind, range)?;
+        let validated = crate::jobs::validated_range(content, quality_id, kind, range)?;
         // 파일 시스템을 보는 동안 잠금을 쥐지 않도록 활성 경로를 먼저 떠 둔다.
         let active: Vec<(String, JobId)> = {
             let st = self.inner.lock();

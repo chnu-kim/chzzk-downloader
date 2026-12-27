@@ -426,6 +426,18 @@ function one(list, what) {
   return list[0];
 }
 
+// 설치기·제거기가 함께 쓰는 동시 실행 뮤텍스(installer-ui.nsh CUI_SINGLE_INSTANCE, #309). 이름은 identifier로 짓는다
+export const SETUP_MUTEX = `Local\\${APP_IDENTIFIER}.setup`;
+
+// 그 뮤텍스가 풀릴 때까지(= 설치기·제거기가 모두 끝날 때까지) 기다린다. NSIS 제거기는 자신을 임시 폴더로 복사해 다시 띄우고
+// 곧바로 끝나므로, 설치 폴더가 사라진 뒤에도 복사본이 잠깐 더 돈다. 그 사이에 다음 설치기를 띄우면 겹친 실행이라 1618로 끝난다
+function waitSetupIdle(ms) {
+  const ps =
+    `$end=(Get-Date).AddMilliseconds(${ms}); $m=$null; ` +
+    `while([Threading.Mutex]::TryOpenExisting('${SETUP_MUTEX}',[ref]$m)){ $m.Dispose(); $m=$null; if((Get-Date) -gt $end){ exit 1 }; Start-Sleep -Milliseconds 300 }; exit 0`;
+  return spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], { stdio: 'ignore' }).status === 0;
+}
+
 function waitGone(path, ms) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
@@ -605,6 +617,7 @@ function smokeNsis(setup) {
   // 기본 설치 폴더는 앱이 User Data·logs·cache를 두는 %LOCALAPPDATA% 폴더이기도 하고, 조용한 제거는 앱 데이터를 남긴다.
   // 그래서 이 검사는 스모크 실행이 그 안에 아무것도 쓰지 않았다(WebView까지 임시 폴더를 썼다)는 것도 함께 본다
   if (!waitGone(dir, WAIT_GONE_MS)) throw new Error(`제거 뒤 ${WAIT_GONE_MS / 1000}초가 지나도 ${dir}가 남아 있다: ${readdirSync(dir).join(', ')}`);
+  if (!waitSetupIdle(WAIT_GONE_MS)) throw new Error(`제거 뒤 ${WAIT_GONE_MS / 1000}초가 지나도 제거기가 끝나지 않았다(${SETUP_MUTEX})`);
   if (!r.ok) throw new Error(r.why);
   if (!con.ok) throw new Error(con.why);
   log('NSIS: 설치·실행·제거 통과');
@@ -711,6 +724,7 @@ function smokeNsisMigration(setup) {
     };
   });
   if (!u.ok) throw new Error(`NSIS 데이터 지우기: ${u.why}`);
+  if (!waitSetupIdle(WAIT_GONE_MS)) throw new Error(`NSIS 데이터 지우기: 제거기가 끝나지 않았다(${SETUP_MUTEX})`);
   for (const n of want) rmSync(join(fresh, n));
   rmdirSync(fresh);
   rmSync(join(old, 'memo.txt'));

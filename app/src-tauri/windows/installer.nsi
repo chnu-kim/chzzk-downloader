@@ -39,7 +39,7 @@ ${StrLoc}
 ; 새 installer-ui.nsh와 함께 다시 컴파일하면 Section이 새 함수(대체 경로 되돌리기 등)를 부르지 않는 설치 파일이 나온다
 ; (v15 하네스: 03:03 생성물 + 05:42 nsh로 만든 시험 설치 파일이 대체 경로에서 되돌리지 않았다). 그 조합을 컴파일 오류로 막는다.
 ; Section·Function이 installer-ui.nsh와 주고받는 계약을 바꾸면 두 파일의 값을 함께 올린다
-!define CUI_TEMPLATE_REV 4
+!define CUI_TEMPLATE_REV 5
 {{#if installer_hooks}}
 ; (installer-ui.nsh) 한국어가 든 UTF-8 파일이라 문자 집합을 준다
 !include /CHARSET=UTF8 "{{installer_hooks}}"
@@ -465,6 +465,7 @@ Function PageLeaveReinstall
       ReadRegStr $R1 SHCTX "${UNINSTKEY}" "UninstallString"
       ${IfThen} $UpdateMode = 1 ${|} StrCpy $R1 "$R1 /UPDATE" ${|} ; append /UPDATE
       ${IfThen} $PassiveMode = 1 ${|} StrCpy $R1 "$R1 /P" ${|} ; append /P
+      StrCpy $R1 "$R1 /CUICHILD" ; (installer-ui.nsh) 이 설치기가 뮤텍스를 쥐고 기다린다(#309)
       StrCpy $R1 "$R1 _?=$4" ; append uninstall directory
       ExecWait '$R1' $0
     ${EndIf}
@@ -578,6 +579,9 @@ Function .onInit
   ${IfNot} ${Errors}
     StrCpy $UpdateMode 1
   ${EndIf}
+
+  ; (installer-ui.nsh) 설치기·제거기 동시 실행 막기(#309)
+  !insertmacro CUI_SINGLE_INSTANCE
 
   !if "${DISPLAYLANGUAGESELECTOR}" == "true"
     !insertmacro MUI_LANGDLL_DISPLAY
@@ -1154,6 +1158,9 @@ Function un.onInit
   ${IfNot} ${Errors}
     StrCpy $UpdateMode 1
   ${EndIf}
+
+  ; (installer-ui.nsh) 설치기·제거기 동시 실행 막기(#309)
+  !insertmacro CUI_SINGLE_INSTANCE
 
   ; (installer-ui.nsh)
   Call un.CUI.OnInit

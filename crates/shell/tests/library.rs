@@ -1,0 +1,401 @@
+//! 받은 기록(`library.json`, channel-library.md §5.1): 작업 목록을 비우거나 오래된 완료가 밀려나도 남는다.
+
+mod common;
+
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
+
+use chzzk_core::fsutil::atomic_write;
+use chzzk_core::{
+    ContentRef, DownloadOutcome, Error, LiveEnd, LiveEndReason, LiveProgress, Phase, PlaybackKind,
+};
+use chzzk_shell::dto::{self, EnqueueRequest, JobStatus, LiveEndDto};
+use chzzk_shell::jobs::{ContentFacts, JobStore};
+use chzzk_shell::library::{Library, LibraryRecord, Origin};
+use chzzk_shell::manager::{ClientFn, MAX_FINISHED};
+use chzzk_shell::{DownloadManager, ManagerConfig};
+use common::fake::{FakeBackend, Script, progress};
+use common::harness::{Harness, live_request, request, settle, until};
+
+fn records(m: &DownloadManager<FakeBackend>) -> Vec<Arc<LibraryRecord>> {
+    m.library().unwrap().records()
+}
+
+/// 영상 번호 `no`를 파일 이름 `name`으로 받는 요청.
+fn video(no: u64, name: &str) -> EnqueueRequest {
+    EnqueueRequest {
+        url: format!("https://chzzk.naver.com/video/{no}"),
+        content: ContentRef::Video { video_no: no },
+        ..request(name)
+    }
+}
+
+async fn complete(h: &Harness, req: EnqueueRequest) -> chzzk_shell::JobId {
+    let id = h.mgr.enqueue(req, &h.defaults()).unwrap().id;
+    until("완료", || h.status(id) == JobStatus::Completed).await;
+    id
+}
+
+fn library_json(h: &Harness) -> serde_json::Value {
+    h.mgr.flush();
+    serde_json::from_slice(&std::fs::read(h.dir.path().join("data/library.json")).unwrap()).unwrap()
+}
+
+/// 완료가 `MAX_FINISHED`를 넘어 목록에서 밀려나고, 목록을 비우고, 앱을 다시 켜도 기록은 모두 남는다.
+#[tokio::test(start_paused = true)]
+async fn records_outlive_the_job_list() {
+    let h = Harness::new(3);
+    let n = MAX_FINISHED + 1;
+    for i in 0..n {
+        h.mgr
+            .enqueue(video(i as u64, &format!("v{i}")), &h.defaults())
+            .unwrap();
+    }
+    until("모두 완료", || records(&h.mgr).len() == n).await;
+    assert_eq!(
+        h.mgr.list().len(),
+        MAX_FINISHED,
+        "목록에서는 하나가 밀려났다"
+    );
+    h.mgr.clear_finished();
+    assert!(h.mgr.list().is_empty());
+
+    let again = h.reopen(3);
+    let mut ids: Vec<u64> = records(&again).iter().map(|r| r.id).collect();
+    ids.dedup();
+    assert_eq!(ids.len(), n);
+}
+
+/// 화면이 구독하지 않아도(새로 고침 사이) 적는다.
+#[tokio::test(start_paused = true)]
+async fn records_do_not_depend_on_the_subscriber() {
+    let h = Harness::new(1);
+    *h.rec.alive.lock().unwrap() = false;
+    complete(&h, video(1, "a")).await;
+    assert_eq!(records(&h.mgr).len(), 1);
+}
+
+/// 받지 못한 것은 적지 않는다: 실패, 이미 파일이 있어 건너뜀.
+#[tokio::test(start_paused = true)]
+async fn only_completed_jobs_are_recorded() {
+    let h = Harness::new(1);
+    h.fake
+        .script_for(h.output("f"), Script::new().fails(Error::NoQualities));
+    h.fake.script_for(
+        h.output("s"),
+        Script::new().ends(Ok(DownloadOutcome::Skipped {
+            path: h.output("s"),
+        })),
+    );
+    let f = h.enqueue("f").id;
+    let s = h.enqueue("s").id;
+    until("끝", || {
+        h.status(f) == JobStatus::Failed && h.status(s) == JobStatus::Skipped
+    })
+    .await;
+    assert!(records(&h.mgr).is_empty());
+}
+
+/// 이 기능이 없던 버전의 완료 기록을 첫 실행이 옮긴다. 여러 번 켜도 늘지 않는다.
+#[tokio::test(start_paused = true)]
+async fn missing_records_are_filled_from_jobs_once() {
+    let h = Harness::new(1);
+    complete(&h, video(1, "a")).await;
+    complete(&h, video(2, "b")).await;
+    h.mgr.flush();
+    std::fs::remove_file(h.dir.path().join("data/library.json")).unwrap();
+
+    let first = h.reopen(1);
+    let filled = records(&first);
+    assert_eq!(filled.len(), 2);
+    assert_eq!(filled[0].title, "제목 a");
+    first.flush();
+    drop(first);
+    assert_eq!(records(&h.reopen(1)), filled);
+}
+
+/// 쓰기를 막아 두는 문(열렸는가, 알림).
+type Gate = Arc<(Mutex<bool>, Condvar)>;
+
+/// 떨어지면 문을 연다. 시험이 도중에 실패해도 쓰기 스레드를 기다리는 매니저의 drop이 멈추지 않는다.
+/// 매니저보다 나중에 선언해 먼저 떨어지게 한다.
+struct OpenOnDrop(Gate);
+
+impl Drop for OpenOnDrop {
+    fn drop(&mut self) {
+        *self.0.0.lock().unwrap() = true;
+        self.0.1.notify_all();
+    }
+}
+
+/// 완료를 목록에서 뺀 `jobs.json`은 받은 기록이 디스크에 닿은 뒤에만 쓴다: 그 사이 꺼져도 한쪽에는 남는다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn job_list_waits_for_the_library_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let gate = Gate::default();
+    let reached = Arc::new(AtomicBool::new(false));
+    let library = {
+        let (gate, reached) = (Arc::clone(&gate), Arc::clone(&reached));
+        Library::open_with_write(
+            &data,
+            Arc::new(move |p, b| {
+                reached.store(true, Ordering::SeqCst);
+                let (open, cv) = &*gate;
+                drop(cv.wait_while(open.lock().unwrap(), |o| !*o).unwrap());
+                atomic_write(p, b)
+            }),
+        )
+    };
+    let fake = FakeBackend::new();
+    let client: ClientFn<FakeBackend> = Arc::new(move || Arc::clone(&fake));
+    let mgr = DownloadManager::open(ManagerConfig {
+        client,
+        store: JobStore::new(&data),
+        library: Some(library),
+        runtime: tokio::runtime::Handle::current(),
+        max_parallel: 1,
+        auto_resume: false,
+        total_rate_limit: None,
+        job_rate_limit: None,
+    })
+    .unwrap();
+    let release = OpenOnDrop(Arc::clone(&gate));
+    let defaults = chzzk_shell::JobDefaults {
+        download_folder: dir.path().join("downloads"),
+        segment_concurrency: 4,
+        chat_subtitle: chzzk_core::chat::SubtitleFormat::Ass,
+        embed_metadata: true,
+    };
+    let id = mgr.enqueue(video(1, "a"), &defaults).unwrap().id;
+    until("완료", || {
+        mgr.list()
+            .iter()
+            .any(|j| j.id == id && j.status == JobStatus::Completed)
+    })
+    .await;
+    mgr.clear_finished();
+    until("받은 기록을 쓰는 중", || {
+        reached.load(Ordering::SeqCst)
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let jobs = || std::fs::read_to_string(data.join("jobs.json")).unwrap_or_default();
+    let before = jobs();
+    // 아직 쓰지 못한 기록이 있는 동안 완료한 작업이 빠진 목록이 나가면 안 된다. 첫 목록(작업 추가 전)은 다음 번호가 1이다
+    let v: serde_json::Value = serde_json::from_str(&before).unwrap_or_default();
+    assert!(
+        v["nextId"].as_u64().unwrap_or(1) == 1 || !v["jobs"].as_array().unwrap().is_empty(),
+        "{before}"
+    );
+
+    drop(release);
+    let m = mgr.clone();
+    tokio::task::spawn_blocking(move || m.flush())
+        .await
+        .unwrap();
+    let v: serde_json::Value = serde_json::from_str(&jobs()).unwrap();
+    assert_eq!(v["jobs"].as_array().unwrap().len(), 0);
+    assert_eq!(Library::open(&data).records().len(), 1);
+}
+
+/// 파일 하나에 기록 하나: 같은 영상을 같은 이름으로 다시 받으면 새 기록이 대신하고, 다른 이름이면 둘 다 남는다.
+#[tokio::test(start_paused = true)]
+async fn redownload_replaces_the_record_of_that_file() {
+    let h = Harness::new(1);
+    complete(&h, video(1, "a")).await;
+    let second = complete(&h, video(1, "a")).await;
+    let r = records(&h.mgr);
+    assert_eq!(r.len(), 1);
+    assert_eq!(r[0].job_id, second.0);
+    complete(&h, video(1, "a (2)")).await;
+    assert_eq!(records(&h.mgr).len(), 2);
+    // 목록에 남은 첫 완료가 다음 시작에 되살아나지 않는다
+    assert_eq!(records(&h.reopen(1)).len(), 2);
+}
+
+/// 다른 영상이 덮어쓴 파일의 옛 기록은 남되, 파일이 바뀐 것을 안다.
+#[tokio::test(start_paused = true)]
+async fn overwritten_file_keeps_the_old_record_as_replaced() {
+    let h = Harness::new(1);
+    complete(&h, video(1, "a")).await;
+    complete(&h, video(2, "a")).await;
+    let flags = |m: &DownloadManager<FakeBackend>| -> Vec<bool> {
+        records(m).iter().map(|r| r.replaced).collect()
+    };
+    assert_eq!(flags(&h.mgr), [true, false]);
+    h.mgr.flush();
+    std::fs::remove_file(h.dir.path().join("data/library.json")).unwrap();
+    assert_eq!(flags(&h.reopen(1)), [true, false], "목록에서 옮겨도 같다");
+}
+
+fn live_progress(bytes: u64) -> chzzk_core::Progress {
+    let mut p = progress(Phase::Downloading, bytes, None);
+    p.live = Some(LiveProgress {
+        recorded_secs: 2.0,
+        gaps: 0,
+    });
+    p
+}
+
+/// 녹화 기록에는 어느 방송인지, 언제부터 녹화했는지, 왜 끝났는지가 함께 남는다.
+#[tokio::test(start_paused = true)]
+async fn recording_keeps_broadcast_start_and_end() {
+    let h = Harness::new(1);
+    let out = h.output("l");
+    h.fake.script_for(
+        &out,
+        Script::new()
+            .progress(live_progress(10))
+            .progress(live_progress(20))
+            .ends(Ok(DownloadOutcome::Completed {
+                path: out.clone(),
+                bytes: 20,
+                resumed_from: 0,
+                live: Some(LiveEnd {
+                    reason: LiveEndReason::Ended,
+                    gaps: Some(3),
+                }),
+            })),
+    );
+    let facts = ContentFacts {
+        live_id: Some(7),
+        live_open_date: Some("2026-01-02 12:00:00".into()),
+        ..ContentFacts::default()
+    };
+    let id = h
+        .mgr
+        .enqueue_with(live_request("l"), &h.defaults(), facts)
+        .unwrap()
+        .id;
+    until("완료", || h.status(id) == JobStatus::Completed).await;
+    let r = &records(&h.mgr)[0];
+    assert_eq!(r.origin, Origin::Recorded);
+    assert_eq!(r.playback_kind, PlaybackKind::Live);
+    assert_eq!(r.broadcast_at.as_deref(), Some("2026-01-02 12:00:00"));
+    assert_eq!(r.bytes, Some(20));
+    let live = r.live.unwrap();
+    assert_eq!(live.live_id, Some(7));
+    assert!(live.started_at.is_some_and(|t| t > 0 && t <= r.finished_at));
+    assert_eq!(
+        live.end,
+        Some(LiveEndDto {
+            reason: dto::LiveEndReason::Ended,
+            gaps: Some(3)
+        })
+    );
+}
+
+/// 끊긴 녹화를 다음 실행이 받은 만큼 마무리해도(조각을 새로 받지 않는다) 처음 녹화를 시작한 시각이 남는다.
+#[tokio::test(start_paused = true)]
+async fn finalized_recording_keeps_its_first_start() {
+    let h = Harness::new(1);
+    let out = h.output("l");
+    h.fake.script_for(
+        &out,
+        Script::new()
+            .live_part(16, 64)
+            .progress(live_progress(80))
+            .fails(Error::NoQualities),
+    );
+    let id = h.enqueue_live("l").id;
+    until("실패", || h.status(id) == JobStatus::Failed).await;
+    let started = h.jobs_json()["jobs"][0]["recordingStartedAt"].clone();
+    assert!(started.is_u64(), "{started}");
+    h.mgr.resume(id, false).unwrap();
+    until("마무리", || h.status(id) == JobStatus::Completed).await;
+    let live = records(&h.mgr)[0].live.unwrap();
+    assert_eq!(live.started_at, started.as_u64());
+}
+
+fn write(dir: &Path, body: &str) {
+    std::fs::write(dir.join("library.json"), body).unwrap();
+}
+
+fn backups(dir: &Path) -> Vec<String> {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap())
+        .filter(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .starts_with("library.json.bad-")
+        })
+        .map(|e| std::fs::read_to_string(e.path()).unwrap())
+        .collect()
+}
+
+/// 깨진 파일은 옆으로 옮기고 목록에서 다시 채운다. 받기는 막히지 않는다.
+#[tokio::test(start_paused = true)]
+async fn broken_file_is_kept_aside_and_refilled() {
+    let h = Harness::new(1);
+    complete(&h, video(1, "a")).await;
+    h.mgr.flush();
+    let data = h.dir.path().join("data");
+    for body in ["{\"v\":1,\"rec", "[]", ""] {
+        write(&data, body);
+        assert_eq!(records(&h.reopen(1)).len(), 1, "{body:?}");
+        assert!(backups(&data).contains(&body.to_string()), "{body:?}");
+    }
+}
+
+/// 기록 하나를 읽지 못하면 그것만 빼고 원본을 남긴다. 모르는 필드는 무시한다.
+#[tokio::test(start_paused = true)]
+async fn one_unreadable_record_does_not_lose_the_others() {
+    let h = Harness::new(1);
+    complete(&h, video(1, "a")).await;
+    complete(&h, video(2, "b")).await;
+    let mut v = library_json(&h);
+    v["records"][0]["뒤에 생긴 값"] = 1.into();
+    v["records"][1]["origin"] = "모르는 종류".into();
+    let body = v.to_string();
+    let other = tempfile::tempdir().unwrap();
+    write(other.path(), &body);
+    let l = Library::open(other.path());
+    let titles: Vec<_> = l.records().iter().map(|r| r.title.clone()).collect();
+    assert_eq!(titles, ["제목 a"]);
+    assert_eq!(backups(other.path()), [body]);
+}
+
+/// 뒤 버전이 만든 파일은 읽기만 한다(옛 앱으로 되돌렸을 때 새 값을 지우지 않는다).
+#[tokio::test(start_paused = true)]
+async fn newer_file_is_never_rewritten() {
+    let h = Harness::new(1);
+    complete(&h, video(1, "a")).await;
+    let mut v = library_json(&h);
+    v["v"] = 2.into();
+    let body = v.to_string();
+    let data = h.dir.path().join("data");
+    write(&data, &body);
+    let m = h.reopen(1);
+    assert_eq!(records(&m).len(), 1);
+    let id = m.enqueue(video(2, "b"), &h.defaults()).unwrap().id;
+    until("완료", || {
+        m.list()
+            .iter()
+            .any(|j| j.id == id && j.status == JobStatus::Completed)
+    })
+    .await;
+    settle().await;
+    m.flush();
+    assert_eq!(records(&m).len(), 2, "이번 실행에서는 보인다");
+    assert_eq!(
+        std::fs::read_to_string(data.join("library.json")).unwrap(),
+        body
+    );
+    assert!(backups(&data).is_empty());
+}
+
+/// 로그에 찍혀도 무엇을 받았는지 드러나지 않는다.
+#[tokio::test(start_paused = true)]
+async fn debug_hides_title_and_path() {
+    let h = Harness::new(1);
+    complete(&h, video(1, "비밀")).await;
+    let s = format!("{:?} {:?}", records(&h.mgr), h.mgr.library());
+    assert!(
+        !s.contains("비밀") && !s.contains("채널") && !s.contains("downloads"),
+        "{s}"
+    );
+}

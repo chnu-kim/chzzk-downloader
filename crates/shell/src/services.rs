@@ -11,6 +11,7 @@
 //!   후보로 둔다(D3). 후보를 찾으면 바로 `settings.json`을 만들어 다음 실행에는 다시 묻지 않는다.
 //! - 쿠키 값은 `SettingsDto`·오류 메시지·로그 어디에도 넣지 않는다(`tests/secrets.rs`).
 
+use std::collections::VecDeque;
 use std::fmt;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -25,7 +26,7 @@ use chzzk_core::settings::{
 };
 use chzzk_core::{
     Chzzk, ClientConfig, ContentRef, CredentialStore, NaverCookies, PlaybackKind, RateWindow,
-    RecentKind, SettingsStore, TextScale, Theme, UserSettings, add_recent_vod_with,
+    RecentKind, Resolved, SettingsStore, TextScale, Theme, UserSettings, add_recent_vod_with,
     parse_content_url,
 };
 
@@ -35,6 +36,7 @@ use crate::dto::{
     RateWindowDto, RateWindowPatch, RecentVodDto, ResolvedDto, SettingsDto, SettingsPatch,
 };
 use crate::error::AppError;
+use crate::jobs::ContentFacts;
 use crate::manager::{ClientFn, DownloadManager, JobDefaults, MAX_PARALLEL, MIN_PARALLEL};
 use crate::naming_preview::{self, error_message};
 use crate::ownership::OwnershipGate;
@@ -158,7 +160,12 @@ pub struct SettingsService {
     ops: Mutex<()>,
     /// 프런트가 마지막으로 보낸 현지 오프셋(분). 아직 못 받았으면 `None`이고 시간대는 꺼짐 취급이다(DC-F7.10)
     local_offset: Mutex<Option<i32>>,
+    /// 최근 카드 조회에서 알게 된 정보(앞이 오래된 것). `enqueue`가 작업에 적는다
+    facts: Mutex<VecDeque<(ContentRef, ContentFacts)>>,
 }
+
+/// `SettingsService::facts`가 기억하는 조회 수.
+const RECENT_FACTS: usize = 32;
 
 impl fmt::Debug for SettingsService {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -238,6 +245,7 @@ impl SettingsService {
             legacy_marker: pending_marker,
             ops: Mutex::new(()),
             local_offset: Mutex::new(None),
+            facts: Mutex::new(VecDeque::new()),
         })
     }
 
@@ -757,6 +765,7 @@ impl SettingsService {
         let content = parse_content_url(url)?;
         let client = self.client();
         let r = client.resolve(&content).await?;
+        self.remember_facts(&r);
         let settings = self.store.get();
         let last = settings.last_quality_label;
         // 저장할 때 검증하므로 읽지 못하면(손으로 고친 값) 기본 규칙이다.
@@ -791,6 +800,25 @@ impl SettingsService {
             template,
             volume::platform_for_dir(&self.effective_download_folder()),
         )
+    }
+
+    /// 카드로 보인 조회 결과에서 작업에 적을 정보를 남긴다(최근 `RECENT_FACTS`개, 메모리만).
+    fn remember_facts(&self, r: &Resolved) {
+        let mut q = lock(&self.facts);
+        q.retain(|(c, _)| *c != r.content);
+        q.push_back((r.content.clone(), ContentFacts::from(r)));
+        while q.len() > RECENT_FACTS {
+            q.pop_front();
+        }
+    }
+
+    /// 가장 최근 조회에서 알게 된 정보. 없으면 빈 값
+    fn facts_of(&self, content: &ContentRef) -> ContentFacts {
+        lock(&self.facts)
+            .iter()
+            .find(|(c, _)| c == content)
+            .map(|(_, f)| f.clone())
+            .unwrap_or_default()
     }
 
     /// 컨텐츠의 채널 ID를 다시 resolve해 얻는다(`OwnershipGate::admit`의 캐시 미스).
@@ -906,7 +934,8 @@ where
     let (url, title) = (req.url.clone(), req.title.clone());
     let kind = recent_kind(&req.content, req.expected_kind);
     let date = req.content_date.clone();
-    let job = manager.enqueue(req, &settings.job_defaults())?;
+    let facts = settings.facts_of(&content);
+    let job = manager.enqueue_with(req, &settings.job_defaults(), facts)?;
     if let Some(kind) = kind
         && let Err(e) = settings.record_enqueued(&url, &title, &label, kind, date.as_deref())
     {

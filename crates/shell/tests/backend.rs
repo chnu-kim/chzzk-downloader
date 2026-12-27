@@ -23,6 +23,7 @@ fn assert_send_static<T: Send + 'static>(_: &T) {}
 
 fn request(output: &str) -> DownloadRequest {
     DownloadRequest {
+        live_id: None,
         embed_metadata: false,
         throttle: Default::default(),
         content: ContentRef::Video { video_no: 1 },

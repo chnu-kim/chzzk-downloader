@@ -151,6 +151,7 @@ async fn initial_limits_come_from_config() {
     let mgr = DownloadManager::open(ManagerConfig {
         client,
         store: JobStore::new(dir.path().join("data")),
+        library: None,
         runtime: tokio::runtime::Handle::current(),
         max_parallel: 2,
         auto_resume: false,

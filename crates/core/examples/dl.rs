@@ -463,6 +463,7 @@ async fn run(args: Args) -> Result<(), String> {
         }
     };
     let req = DownloadRequest {
+        live_id: None,
         embed_metadata: !args.no_meta,
         throttle: Default::default(),
         content: r.content.clone(),

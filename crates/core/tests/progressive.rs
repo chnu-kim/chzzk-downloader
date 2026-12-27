@@ -28,6 +28,7 @@ fn content() -> ContentRef {
 
 fn request(out: &Path) -> DownloadRequest {
     DownloadRequest {
+        live_id: None,
         embed_metadata: false,
         throttle: Default::default(),
         content: content(),
@@ -643,6 +644,7 @@ async fn playback_changed() {
     let dir = tempfile::tempdir().unwrap();
     let out = out_path(&dir);
     let req = DownloadRequest {
+        live_id: None,
         throttle: Default::default(),
         expected_kind: PlaybackKind::LiveRewindHls,
         ..request(&out)
@@ -669,6 +671,7 @@ async fn quality_not_found() {
     let dir = tempfile::tempdir().unwrap();
     let out = out_path(&dir);
     let req = DownloadRequest {
+        live_id: None,
         throttle: Default::default(),
         quality_id: "PD_NONE".into(),
         ..request(&out)
@@ -875,6 +878,7 @@ fn pd_bytes() -> Vec<u8> {
 
 fn meta_request(out: &Path) -> DownloadRequest {
     DownloadRequest {
+        live_id: None,
         embed_metadata: true,
         ..request(out)
     }
@@ -1288,6 +1292,7 @@ async fn pd_tagged_then_skipped_resumes_without_refetch() {
         }
     };
     let req = DownloadRequest {
+        live_id: None,
         on_existing: DuplicatePolicy::Skip,
         ..meta_request(&out)
     };
@@ -1349,6 +1354,7 @@ async fn pd_crash_during_rewrite_resumes_from_the_original_part() {
         let other = tag_temp(&out.with_file_name("다른 영상.mp4"));
         std::fs::write(&other, b"other job").unwrap();
         let req = DownloadRequest {
+            live_id: None,
             embed_metadata: embed,
             ..request(&out)
         };
@@ -1570,6 +1576,7 @@ async fn download_resolved_checks_playback_kind() {
     let dir = tempfile::tempdir().unwrap();
     let out = out_path(&dir);
     let req = DownloadRequest {
+        live_id: None,
         expected_kind: PlaybackKind::LiveRewindHls,
         ..request(&out)
     };

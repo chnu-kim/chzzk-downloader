@@ -55,6 +55,7 @@ fn out_path(dir: &tempfile::TempDir) -> PathBuf {
 
 fn pd_request(out: &Path) -> DownloadRequest {
     DownloadRequest {
+        live_id: None,
         embed_metadata: false,
         throttle: Default::default(),
         content: ContentRef::Video { video_no: VOD_NO },
@@ -71,6 +72,7 @@ fn pd_request(out: &Path) -> DownloadRequest {
 
 fn hls_request(out: &Path) -> DownloadRequest {
     DownloadRequest {
+        live_id: None,
         embed_metadata: false,
         throttle: Default::default(),
         content: ContentRef::Video { video_no: HLS_NO },

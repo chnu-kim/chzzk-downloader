@@ -23,6 +23,7 @@ const INFO_PATH: &str = "/service/v2/videos/9000001";
 
 fn request(out: &Path, concurrency: u8) -> DownloadRequest {
     DownloadRequest {
+        live_id: None,
         embed_metadata: false,
         throttle: Default::default(),
         content: ContentRef::Video { video_no: HLS_NO },
@@ -647,6 +648,7 @@ async fn quality_not_found() {
     let dir = tempfile::tempdir().unwrap();
     let out = out_path(&dir);
     let req = DownloadRequest {
+        live_id: None,
         throttle: Default::default(),
         quality_id: "1080p".into(),
         ..request(&out, 1)
@@ -1043,6 +1045,7 @@ async fn refresh_exhausted() {
 
 fn range_request(out: &Path, conc: u8, start_ms: u64, end_ms: Option<u64>) -> DownloadRequest {
     DownloadRequest {
+        live_id: None,
         throttle: Default::default(),
         range: Some(TimeRange { start_ms, end_ms }),
         ..request(out, conc)
@@ -1620,6 +1623,7 @@ async fn full_converted_then_skipped_resumes_without_refetch() {
         }
     };
     let req = DownloadRequest {
+        live_id: None,
         throttle: Default::default(),
         on_existing: DuplicatePolicy::Skip,
         ..request(&out, 2)
@@ -1667,6 +1671,7 @@ async fn range_converted_then_skipped_resumes_without_refetch() {
         }
     };
     let req = DownloadRequest {
+        live_id: None,
         throttle: Default::default(),
         on_existing: DuplicatePolicy::Skip,
         ..range_request(&out, 2, 4000, Some(10000))
@@ -1743,6 +1748,7 @@ async fn full_download_gets_tags_and_cover_in_the_converted_moov() {
     let dir = tempfile::tempdir().unwrap();
     let out = out_path(&dir);
     let req = DownloadRequest {
+        live_id: None,
         embed_metadata: true,
         ..request(&out, 2)
     };
@@ -1801,6 +1807,7 @@ async fn range_download_name_has_the_range_suffix() {
     let dir = tempfile::tempdir().unwrap();
     let out = out_path(&dir);
     let req = DownloadRequest {
+        live_id: None,
         embed_metadata: true,
         ..range_request(&out, 2, 4000, Some(10000))
     };
@@ -1831,6 +1838,7 @@ async fn tagged_full_then_skipped_resumes_without_refetch() {
         }
     };
     let req = DownloadRequest {
+        live_id: None,
         embed_metadata: true,
         on_existing: DuplicatePolicy::Skip,
         ..request(&out, 2)
@@ -1846,6 +1854,7 @@ async fn tagged_full_then_skipped_resumes_without_refetch() {
 
     std::fs::remove_file(&out).unwrap();
     let req = DownloadRequest {
+        live_id: None,
         embed_metadata: true,
         ..request(&out, 2)
     };
@@ -1935,6 +1944,7 @@ async fn fixture_tagged_goldens() {
         let dir = tempfile::tempdir().unwrap();
         let out = out_path(&dir);
         let req = DownloadRequest {
+            live_id: None,
             embed_metadata: true,
             content: ContentRef::Video { video_no },
             ..request(&out, 4)

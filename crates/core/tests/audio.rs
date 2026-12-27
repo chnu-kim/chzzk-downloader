@@ -27,6 +27,7 @@ fn content() -> ContentRef {
 
 fn request(out: &Path) -> DownloadRequest {
     DownloadRequest {
+        live_id: None,
         throttle: Default::default(),
         embed_metadata: false,
         content: content(),
@@ -520,6 +521,7 @@ async fn quality_and_extension_mismatch_rejected_before_resume() {
         std::fs::read(&sidecar).unwrap(),
     );
     let req = DownloadRequest {
+        live_id: None,
         quality_id: "PD_720P_TEST".into(),
         ..request(&m4a_out)
     };
@@ -534,6 +536,7 @@ async fn quality_and_extension_mismatch_rejected_before_resume() {
     // "audio" + .m4a라도 progressive가 아니면 거부
     let hls_out = dir.path().join("c.m4a");
     let req = DownloadRequest {
+        live_id: None,
         expected_kind: PlaybackKind::LiveRewindHls,
         ..request(&hls_out)
     };
@@ -554,6 +557,7 @@ async fn mismatch_is_error_even_when_target_exists_and_skip() {
     let out = dir.path().join("a.mp4");
     std::fs::write(&out, b"existing").unwrap();
     let req = DownloadRequest {
+        live_id: None,
         on_existing: DuplicatePolicy::Skip,
         ..request(&out)
     };

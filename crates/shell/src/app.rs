@@ -30,6 +30,7 @@ use crate::dto::{
 use crate::error::{AppError, ErrorCode};
 use crate::gate;
 use crate::jobs::JobStore;
+use crate::library::Library;
 use crate::manager::{DownloadManager, ManagerConfig, StartCheck};
 use crate::ownership::{OwnershipGate, SignedInChannel};
 use crate::services::{self, AppPaths, PROGRESS_INTERVAL, SettingsService};
@@ -277,6 +278,7 @@ impl App {
         let manager = DownloadManager::open(ManagerConfig {
             client: settings.client_fn(),
             store: JobStore::new(paths.data.clone()),
+            library: Some(Library::open(&paths.data)),
             runtime: runtime.clone(),
             max_parallel: s.max_parallel_downloads,
             auto_resume: resume && auth.is_none(),
@@ -593,6 +595,31 @@ impl App {
         let owner = self.admit_job(id, &content).await?;
         self.manager
             .resume_checked(id, restart, same_content(content, owner))
+    }
+
+    /// 받은 기록 하나를 지운다(파일은 그대로 둔다). 없는 번호면 아무것도 하지 않는다.
+    ///
+    /// 이 파일을 만든 완료 작업도 목록에서 뺀다. 남겨 두면 다음 시작이 목록에서 빠진 기록을 채우며 되살린다.
+    /// 목록이 먼저 디스크에 닿은 뒤 기록을 지운다(그 사이 꺼지면 기록이 남을 뿐 되살아나지는 않는다).
+    pub async fn remove_library_record(&self, id: u64) -> Result<(), AppError> {
+        let Some(library) = self.manager.library() else {
+            return Ok(());
+        };
+        let Some(rec) = library.records().into_iter().find(|r| r.id == id) else {
+            return Ok(());
+        };
+        for job in self.manager.completed_of(&rec) {
+            self.manager.remove(job).await?;
+        }
+        let m = self.manager.clone();
+        if tokio::task::spawn_blocking(move || m.flush())
+            .await
+            .is_err()
+        {
+            tracing::warn!("작업 목록 저장을 기다리지 못했다");
+        }
+        library.remove(id);
+        Ok(())
     }
 
     /// `open_output`이 열 파일. 최종 파일이 없으면 `fileMissing`.

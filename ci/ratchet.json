@@ -25,17 +25,17 @@
   "size": {
     "dist_gz": 267176,
     "binary": {
-      "linux": 40735176,
+      "linux": 42438392,
       "darwin": 28856016,
       "windows": 25252352,
-      "windows-cli": 10688000
+      "windows-cli": 11149824
     },
     "bundle": {
       "linux-AppImage": 88558072,
-      "linux-deb": 12220528,
+      "linux-deb": 12764812,
       "darwin-dmg": 9337829,
-      "windows-setup": 9559248,
-      "windows-msi": 13225984
+      "windows-setup": 9853730,
+      "windows-msi": 13737984
     },
     "tolerance_pct": 3
   },

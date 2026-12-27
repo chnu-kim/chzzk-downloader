@@ -111,6 +111,27 @@ async function scheduleByKeyboard(p: Page) {
   return { hour: before + 1, minute: 15 };
 }
 
+test('예약을 열면 시 칸이 포커스를 갖고, 포커스 테두리는 키보드로 열 때만 보인다', async ({ app }) => {
+  const { page } = app;
+  await app.open({ resolve: { [r.url]: r } });
+  await loadCardByKeyboard(page);
+  const hour = group(page).getByRole('combobox', { name: t('schedule.hour') });
+  const ring = () => hour.evaluate((el) => el.matches(':focus-visible'));
+  await tabTo(page, t('card.schedule'));
+  await page.keyboard.press('Enter');
+  await expect(hour).toBeFocused();
+  expect(await ring()).toBe(true);
+  const toggle = card(page).getByRole('button', { name: t('card.schedule'), exact: true });
+  await toggle.click();
+  await expect(hour).toHaveCount(0);
+  await toggle.click();
+  await expect(hour).toBeFocused();
+  expect(await ring()).toBe(false);
+  // 마우스로 열어도 이어서 키보드로 고른다
+  await page.keyboard.press('Enter');
+  await expect(hour).toHaveAttribute('aria-expanded', 'true');
+});
+
 test('AC-F7-11 키보드만으로 예약: 펼침 axe 0, [예약]으로 예약 시각과 함께 한 번 등록, 행은 예약됨', async ({ app }) => {
   const { page } = app;
   await app.open({ resolve: { [r.url]: r } });

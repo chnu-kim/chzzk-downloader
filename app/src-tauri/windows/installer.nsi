@@ -146,8 +146,9 @@ InstallDir "${PLACEHOLDER_INSTALL_DIR}"
   !insertmacro CUI_DEL_DATA "${dir}" "app.lock"
   !insertmacro CUI_DEL_DATA "${dir}" "cli.lock"
   !insertmacro CUI_DEL_DATA "${dir}" "migrate.lock"
-  ; 받은 기록·녹화의 썸네일(crates/shell/src/thumbs.rs KEPT_DIR). 앱만 쓰는 폴더다
-  !insertmacro CUI_DEL_TREE "${dir}\thumbs"
+  ; 받은 기록·녹화의 썸네일(crates/shell/src/thumbs.rs KEPT_DIR). 앱이 만든 그림만 지우고, 다른 파일이 없을 때만 폴더를 지운다
+  !insertmacro CUI_DEL_DATA "${dir}\thumbs" "*.img"
+  RMDir "${dir}\thumbs"
 !macroend
 ; (installer-ui.nsh) 앱만 쓰는 폴더를 통째로 지운다. 남으면 $R8 = 1
 !macro CUI_DEL_TREE dir

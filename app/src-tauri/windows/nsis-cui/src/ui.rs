@@ -6361,8 +6361,12 @@ mod tests {
                 "$LOCALAPPDATA\\${DATADIRNAME}\\cache",
                 "$LOCALAPPDATA\\${BUNDLEID}\\EBWebView",
                 "$LOCALAPPDATA\\${BUNDLEID}\\logs",
+                "$LOCALAPPDATA\\${BUNDLEID}\\channels",
             ]
         );
+        // 썸네일 폴더도 앱이 만든 그림(.img)만 지우고, 폴더는 비었을 때만 지운다
+        assert!(nsi.contains("!insertmacro CUI_DEL_DATA \"${dir}\\thumbs\" \"*.img\""));
+        assert!(nsi.contains("  RMDir \"${dir}\\thumbs\""));
         // 비슷한 이름의 사용자 백업(jobs.json.backup.zip)까지 지우는 넓은 와일드카드를 쓰지 않는다
         assert!(!nsi.contains("${name}.*"));
         for l in nsi.lines().map(|l| l.trim().to_ascii_lowercase()) {

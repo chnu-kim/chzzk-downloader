@@ -999,12 +999,13 @@ fn kept_thumbnails_move_and_the_cache_is_dropped() {
     assert!(!e.c.old.data.exists());
 }
 
-/// 하위 폴더도 제거기가 지운다: 데이터 폴더의 남긴 그림과 옛 배치의 캐시. 새 배치의 캐시는 `cache`째 지운다
+/// 하위 폴더도 제거기가 지운다: 데이터 폴더의 남긴 그림(앱이 만든 `.img`만, 폴더는 비었을 때만)과 옛 배치의 캐시. 새 배치의 캐시는 `cache`째 지운다
 #[test]
 fn uninstaller_removes_thumbnail_folders() {
     let nsi = include_str!("../../../../app/src-tauri/windows/installer.nsi");
     for line in [
-        format!("CUI_DEL_TREE \"${{dir}}\\{KEPT_DIR}\""),
+        format!("CUI_DEL_DATA \"${{dir}}\\{KEPT_DIR}\" \"*.img\""),
+        format!("  RMDir \"${{dir}}\\{KEPT_DIR}\""),
         format!("CUI_DEL_TREE \"$LOCALAPPDATA\\${{BUNDLEID}}\\{CACHE_SUBDIR}\""),
         "CUI_DEL_TREE \"$LOCALAPPDATA\\${DATADIRNAME}\\cache\"".to_string(),
     ] {

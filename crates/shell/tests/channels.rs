@@ -193,8 +193,13 @@ impl Env {
         }
     }
 
+    /// 저장을 마친 그림 수. 쓰는 도중의 임시 파일(`.img.XXXXXX.tmp`)은 세지 않는다
     fn kept(&self) -> usize {
-        std::fs::read_dir(self.root().join("data/thumbs")).map_or(0, Iterator::count)
+        std::fs::read_dir(self.root().join("data/thumbs")).map_or(0, |d| {
+            d.flatten()
+                .filter(|e| e.path().extension().is_some_and(|x| x == "img"))
+                .count()
+        })
     }
 }
 

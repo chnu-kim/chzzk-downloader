@@ -190,10 +190,12 @@
     line-height: var(--leading-title);
     font-weight: var(--weight-strong);
   }
+  /* 한 줄 제목도 단추 상자는 --hit-min 이상이다. 더한 만큼 바깥 여백으로 빼서 글자 자리는 그대로다 */
   .title-button {
     display: block;
     width: 100%;
-    padding: 0;
+    margin-block: calc(0px - max(0px, (var(--hit-min) - var(--leading-title)) / 2));
+    padding: max(0px, (var(--hit-min) - var(--leading-title)) / 2) 0;
     border: 0;
     background: transparent;
     font-weight: var(--weight-strong);

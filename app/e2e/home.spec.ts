@@ -494,6 +494,17 @@ test.describe('배치', () => {
     });
   }
 
+  test('펼친 목록과 막대 사이의 선은 막대의 위 선처럼 창 전체 폭이다', async ({ app }) => {
+    const { page } = app;
+    await open(app, { jobs: [running()] });
+    await openJobs(app);
+    const [bar, panel, row] = await Promise.all(['.download-bar', '#download-panel', '.bar-row'].map(async (s) => (await page.locator(s).boundingBox())!));
+    const line = (await page.locator('.bar-rule').boundingBox())!;
+    expect([line.x, line.width]).toEqual([bar.x, bar.width]);
+    expect(line.y).toBeCloseTo(panel.y + panel.height, 0);
+    expect(line.y + line.height).toBeCloseTo(row.y, 0);
+  });
+
   test('토스트는 아래 막대를 덮지 않는다(접힘·펼침)', async ({ app }) => {
     const { page } = app;
     await page.setViewportSize({ width: 720, height: 520 });

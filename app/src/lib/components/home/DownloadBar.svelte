@@ -80,6 +80,7 @@
   );
   const bar = $derived(job && !err ? barView(job, progress, jobs.state.percent.get(job.id) ?? 0) : null);
   const waiting = $derived(!!job && isWaitingNetwork(job, progress));
+  const recording = $derived(job?.playbackKind === 'live' && job.status === 'running' && !waiting);
   // 연결 대기 중에는 진행 이벤트가 없어도 경과 시간이 흐른다
   let now = $state(Date.now());
   $effect(() => {
@@ -185,6 +186,7 @@
         <!-- 낮은 창에서 토스트가 면을 덮는 동안(Toaster) 마지막 행을 토스트 위로 올릴 자리 -->
         {#if toasts.visible.length > 0 && toasts.lift < 0}<div class="bar-room" aria-hidden="true" style:--p="{toasts.height}px"></div>{/if}
       </div>
+      <div class="bar-rule"></div>
     {/if}
     <!-- 이 줄에 포인터나 초점이 있는 동안은 다른 작업으로 바뀌지 않는다 -->
     <div
@@ -212,7 +214,7 @@
             label={jobSpeech(job.title, statusWord(job, progress), null)}
           />
         {/if}
-        <p class="bar-line num" class:failed={err && !block}>{#if job.playbackKind === 'live' && job.status === 'running' && !waiting}<span class="bar-rec" aria-hidden="true"></span>{/if}{keepSepWithPrev(line)}</p>
+        <p class="bar-line num" class:recording class:failed={err && !block}>{#if recording}<span class="bar-rec" aria-hidden="true"></span>{/if}{keepSepWithPrev(line)}</p>
       </div>
       <div class="bar-actions">
         {#if action && label}

@@ -53,11 +53,6 @@
   .btn.download-mark {
     padding-inline: var(--space-4);
   }
-  /* 접근 트리에는 남긴다 */
-  .topbar-name {
-    position: absolute;
-    clip-path: inset(50%);
-  }
   .live-now {
     margin-block-end: var(--space-16);
     /* 10 12 10 10 */
@@ -135,10 +130,6 @@
   /* 단추의 안쪽 여백만큼 당긴다: 글이 썸네일·옆 줄의 상태 글과 같은 선에서 시작한다 */
   .file-state > .file-alert {
     margin-inline-start: calc(0px - var(--space-6));
-  }
-  .topbar-name {
-    position: absolute;
-    clip-path: inset(50%);
   }
   .topbar > .col {
     flex-wrap: wrap;
@@ -386,10 +377,6 @@
 :root[data-text-scale="x-large"] .file-state > .file-alert {
   margin-inline-start: calc(0px - var(--space-6));
 }
-:root[data-text-scale="x-large"] .topbar-name {
-  position: absolute;
-  clip-path: inset(50%);
-}
 :root[data-text-scale="x-large"] .topbar > .col {
   flex-wrap: wrap;
   gap: var(--space-8);
@@ -444,6 +431,19 @@
   margin-inline-start: auto;
 }
 
+/* 넓은 창의 주소 칸은 창 가운데다. 앞 칸을 끝 칸(--p, Toolbar)만큼 비운다. 채널 이름이 아주 길면 288까지만 비워
+   주소 칸이 너무 좁아지지 않게 한다. 그보다 좁은 창에서는 마크와 단추 사이를 채운다 */
+@media (min-width: 880px) {
+  :root:not([data-text-scale="x-large"]) .topbar > .col:has(> .topbar-url) {
+    display: grid;
+    grid-template-columns: minmax(min(var(--p), calc(var(--space-64) * 4.5)), 1fr) minmax(0, auto) minmax(max-content, 1fr);
+  }
+  :root:not([data-text-scale="x-large"]) .topbar-url {
+    /* 420 */
+    width: 26.25rem;
+    max-width: 100%;
+  }
+}
 /* 낮은 창에서 두 줄이 된 위 막대가 본문을 다 차지하지 않게: 넓으면 한 줄로 되돌리고, 좁으면 목록을 펼친 동안 주소 줄을 접는다 */
 @media (max-height: 360px) {
   .app .topbar {

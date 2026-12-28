@@ -12,10 +12,15 @@
   min-height: var(--site-header-h);
   padding-block: var(--space-8);
 }
-/* 한 줄: 앱 이름 | 주소 칸 | 내 파일·계정·설정 */
+/* 한 줄: 마크 | 주소 칸 | 내 파일·계정·설정 */
 .topbar > .col {
   gap: var(--space-16);
   min-height: var(--control-h-lg);
+}
+/* 이름은 창 제목 줄에 있다. 주소 칸이 있는 화면에서는 읽어 주기만 한다 */
+.topbar-name {
+  position: absolute;
+  clip-path: inset(50%);
 }
 /* 마크와 이름은 한 덩이다 */
 .topbar .app-name {
@@ -29,11 +34,8 @@
 }
 .topbar-url {
   position: relative;
-  /* 460 */
-  max-width: 28.75rem;
   min-width: 0;
   flex: 1;
-  margin-inline: auto;
 }
 .topbar .toolbar-end .btn {
   min-height: var(--control-h-lg);

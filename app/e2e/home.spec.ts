@@ -449,6 +449,22 @@ for (const c of [
 }
 
 // 기준값은 두지 않는다: 느려졌는지 볼 숫자만 남긴다
+test('고를 채널이 없는 홈도 낮은 창에서 키보드로 스크롤한다', async ({ app }) => {
+  const { page } = app;
+  await page.setViewportSize({ width: 320, height: 231 });
+  await app.open();
+  await expect(page.getByRole('heading', { name: t('list.empty.title') })).toBeVisible();
+  await app.axe('채널이 없는 홈');
+  await nav(page, 'settings').focus();
+  await page.keyboard.press('Tab');
+  await expect(main(page)).toBeFocused();
+  await page.keyboard.press('End');
+  await expect.poll(() => top(main(page))).toBeGreaterThan(0);
+  // 채널이 있으면 누를 것이 있어 따로 멈추지 않는다
+  await open(app);
+  await expect(main(page)).not.toHaveAttribute('tabindex');
+});
+
 test('영상 600개에서 한 글자 찾은 뒤 다시 그리는 시간을 적는다', async ({ app }, info) => {
   const { page } = app;
   await open(app, { channels: { [MY_CHANNEL_ID]: { videos: channelVideos(nos(600)) } } });

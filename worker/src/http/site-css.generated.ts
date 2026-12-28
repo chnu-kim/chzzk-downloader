@@ -753,7 +753,7 @@ export const SITE_CSS = `/* [root] 라이트 기본값. ref 팔레트와 sys 토
   row-gap: var(--gap-label);
   margin-top: calc(-1 * var(--space-16));
   padding-top: var(--space-8);
-  padding-bottom: calc(var(--space-8) - 1px);
+  padding-bottom: var(--space-8);
   border-bottom: 1px solid transparent;
 }
 .banner-slot + .home .urlbar {
@@ -2929,4 +2929,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "d75a94c4d216f9cd";
+export const SITE_CSS_HASH = "cfcab1b5c688af74";

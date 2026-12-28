@@ -293,13 +293,17 @@
     }
     wasUnlocked = u;
   });
+
+  // 고를 채널이 없는 홈에는 누를 것이 하나도 없다: 낮은 창에서 키보드로 스크롤할 수 있게 본문이 직접 초점을 받는다
+  const scrollStop = $derived(auth.unlocked && ui.view === 'home' && !channels.current ? 0 : undefined);
 </script>
 
 <div class="app">
   <AppHeader view={ui.view} locked={!auth.unlocked} onsettings={() => ui.goSettings()} onback={() => ui.leaveSettings()} />
   <!-- .main이 스크롤 영역이고 열(PageContainer)은 App이 소유한다: 뷰는 자기 열·좌우 패딩을 두지 않는다.
        카드까지 이 사이 어떤 조상에도 overflow를 두지 않는다(sticky 입력줄·카드 바닥이 깨진다, patterns.md §9 F-7) -->
-  <main class="main" use:stickyBars bind:this={mainEl} class:has-toast={toasts.visible.length > 0} style:--p="{Math.max(0, toasts.height + Math.min(0, toasts.lift))}px" class:has-card={ui.view === 'home' && resolver.state.kind === 'ready'}>
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+  <main class="main" tabindex={scrollStop} use:stickyBars bind:this={mainEl} class:has-toast={toasts.visible.length > 0} style:--p="{Math.max(0, toasts.height + Math.min(0, toasts.lift))}px" class:has-card={ui.view === 'home' && resolver.state.kind === 'ready'}>
     <PageContainer>
       <!-- 배너는 열의 첫 요소. 로그인 화면이 열린 동안은 꺼진다(patterns.md §1.4) -->
       {#if auth.unlocked}<AppBanners />{/if}

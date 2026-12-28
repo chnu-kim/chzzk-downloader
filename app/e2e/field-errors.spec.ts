@@ -46,7 +46,8 @@ async function systemColor(page: Page, name: string) {
 async function flipInvalid(input: Locator) {
   return input.evaluate((el) => {
     const px = (v: string) => parseFloat(v) || 0;
-    const box = el.parentElement?.classList.contains('field-wrap') ? el.parentElement : el;
+    // 테두리는 칸이나 칸을 품은 상자(비밀 칸, 위 막대의 주소 칸)가 진다
+    const box = el.closest('.field-wrap, .topbar .urlbar') ?? el;
     const take = () => {
       const r = el.getBoundingClientRect();
       const cs = getComputedStyle(el);
@@ -127,8 +128,11 @@ test.describe('T18.5 앱 화면(forced): 뒤집기 글자 자리·오류 글 간
     expect(r.dx).toBeLessThanOrEqual(0.5);
     expect(r.dy).toBeLessThanOrEqual(0.5);
     const gap = await app.page.evaluate((id) => {
-      const field = document.getElementById('url-input')!.getBoundingClientRect();
-      const notice = document.getElementById(id)!.querySelector('.notice')!.getBoundingClientRect();
+      const field = document.getElementById('url-input')!.closest('.urlbar')!.getBoundingClientRect();
+      // 오류 글은 칸 바로 아래 뜬 면이 품는다: 면의 윗변까지다
+      const slot = document.getElementById(id)!;
+      if (!slot.querySelector('.notice')) throw new Error('오류 글이 없다');
+      const notice = slot.getBoundingClientRect();
       const space8 = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--space-8'));
       return { gap: notice.top - field.bottom, space8 };
     }, SLOT_ID);

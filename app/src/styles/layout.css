@@ -47,7 +47,7 @@
   }
   /* 시작·길이·끝이 한 줄에 선다 */
   .download-time {
-    width: calc(var(--time-field-w) - var(--space-12));
+    width: calc(var(--text-title) * 4 + var(--space-20));
   }
   .btn.download-mark {
     padding-inline: var(--space-4);
@@ -85,12 +85,22 @@
     aspect-ratio: 16 / 9;
     flex: none;
   }
+  /* 미리보기 실패: 글과 단추가 16:9보다 길면 영상 자리가 그만큼 는다 */
+  .download-video:has(> .download-lost) {
+    aspect-ratio: auto;
+  }
+  .download-lost {
+    position: relative;
+    aspect-ratio: 16 / 9;
+    overflow: visible;
+  }
   /* 불러오는 중·실패: 그림이 까닭을 창 밖으로 밀어내지 않게 */
   .download[data-wait] .download-video {
     max-height: 25vh;
   }
+  /* 두 열. 아주 크게의 좁은 창에서 시각이 잘리면 한 열로 쌓는다 */
   .download-times {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, max(40%, calc(var(--text-title) * 4 + var(--space-20)))), 1fr));
   }
   .download-length {
     grid-row: 2;
@@ -412,11 +422,19 @@
   aspect-ratio: 16 / 9;
   flex: none;
 }
+:root[data-text-scale="x-large"] .download-video:has(> .download-lost) {
+  aspect-ratio: auto;
+}
+:root[data-text-scale="x-large"] .download-lost {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: visible;
+}
 :root[data-text-scale="x-large"] .download[data-wait] .download-video {
   max-height: 25vh;
 }
 :root[data-text-scale="x-large"] .download-times {
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(40%, calc(var(--text-title) * 4 + var(--space-20)))), 1fr));
 }
 :root[data-text-scale="x-large"] .download-length {
   grid-row: 2;

@@ -43,7 +43,8 @@
   column-gap: var(--space-12);
 }
 .download-time {
-  width: var(--time-field-w);
+  /* 큰 글자에서도 두 자리 시(00:00:00)가 다 보인다: 글자 넷 폭 + 칸 여백 */
+  width: max(var(--time-field-w), calc(var(--text-title) * 4 + var(--space-20)));
 }
 /* 테두리 없는 칸: 틀렸을 때와 고대비에서만 선이 보인다 */
 .field.download-time {
@@ -109,6 +110,13 @@
 .download-foot > .btn {
   width: 100%;
   min-height: var(--control-h-lg);
+  /* 폭은 칸이 정하고 글은 가운데다: 큰 글자에서 한 줄로 들어갈 자리를 남긴다 */
+  padding-inline: var(--space-4);
+}
+/* 그래도 넘치면(아주 크게의 좁은 창) 단추 밖으로 나가지 않고 낱말에서 접힌다 */
+.download-foot .btn-label {
+  white-space: normal;
+  word-break: keep-all;
 }
 .download-foot > .download-alone,
 .download-status {
@@ -123,6 +131,14 @@
   color: var(--fg-muted);
 }
 
+/* 미리보기 실패: 글이 길면 위부터 보이게 놓고 안에서 스크롤한다. 한 열이면 layout.css가 자리를 글만큼 늘린다 */
+.download-lost {
+  position: absolute;
+  inset: 0;
+  justify-content: safe center;
+  overflow-y: auto;
+}
+
 /* 영상 위 글자 조각(시각·조작 줄) */
 .download-chip {
   border-radius: var(--radius-badge);
@@ -131,6 +147,16 @@
 }
 .download-chip .icon-btn {
   color: inherit;
+}
+/* 바탕이 늘 어두운 조각이라 밝은 테마의 올림·켜짐 면을 쓰지 않는다: 흰 아이콘이 면에 묻힌다 */
+@media (forced-colors: none) {
+  .download-chip .icon-btn:not([disabled]):not([aria-disabled="true"]):is(:hover, :active, [aria-pressed="true"]) {
+    background: var(--stage);
+    color: inherit;
+  }
+  .download-chip .icon-btn[aria-pressed="true"] {
+    border-color: var(--on-stage);
+  }
 }
 /* 시안의 작은 도구 단추: 28 안에 16 */
 .icon-btn.download-tool > .icon,

@@ -480,6 +480,10 @@
   pointer-events: none;
   transition: transform var(--motion-fast) var(--ease-out);
 }
+/* 줄 모양: 꺾쇠가 RowButton의 아이콘과 같은 오른쪽 선에 선다 */
+.select-wrap[data-variant="row"] > .icon {
+  right: var(--space-12);
+}
 .select-wrap > .select[aria-expanded="true"] + .icon {
   transform: rotate(180deg);
 }

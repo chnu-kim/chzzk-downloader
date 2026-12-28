@@ -42,6 +42,7 @@ import {
   OTHER_URL,
   OTHER_VIDEO_NO,
   OWN_CHANNEL_ID,
+  profilePath,
   OWN_CHANNEL_NAME,
   STUB_HANDLE,
   expectedOutputs,
@@ -179,6 +180,7 @@ export function judge({ files, outputs }, serverLog, expected) {
   if (not200.length) bad.push(`fixture 서버가 200이 아닌 응답을 했다: ${not200.map((l) => `${l.method} ${l.path} ${l.status}`).join(', ')}`);
   const need = [
     ['channel videos', (p) => p.endsWith(`/channels/${OWN_CHANNEL_ID}/videos`)],
+    ['본인 채널 프로필 사진', (p) => p === profilePath(OWN_CHANNEL_ID)],
     ['info', (p) => p === `/service/v2/videos/${HLS_VIDEO_NO}`],
     ['other info', (p) => p === `/service/v2/videos/${OTHER_VIDEO_NO}`],
     ['delegated info', (p) => p === `/service/v2/videos/${DELEGATED_VIDEO_NO}`],

@@ -18,7 +18,7 @@ export const NOT_ACQUIRED = /not acquired by Runner/;
 // 앞 작업의 결과를 옮기기만 하는 작업(표시 이름): 이것만 실패한 것은 진짜 실패가 아니다
 export const DERIVED = ['ci-ok', 'report', 'release report'];
 // ci-ok 밖에서 관찰 중인 작업(gates.mjs OBSERVED_JOBS)의 표시 이름. 실패해도 병합을 막지 않으므로 다시 돌리는 것도 막지 않는다
-export const OBSERVED = ['e2e-web', 'e2e-native (linux)', 'e2e-native (windows)', 'worker-e2e', 'design-shots', 'design-worker'];
+export const OBSERVED = ['e2e-web', 'e2e-native (linux)', 'e2e-native (windows)', 'worker-e2e', 'design-shots', 'design-worker', 'macos', 'bundle (macos-latest)'];
 
 const BAD = new Set(['failure', 'cancelled', 'timed_out', 'startup_failure', 'action_required']);
 /** 한 단계도 돌지 못하고 취소됐다. 새 push가 밀어낸 것과는 알림 글로만 가른다 */

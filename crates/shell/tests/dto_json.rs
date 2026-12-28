@@ -632,6 +632,8 @@ fn settings_patch_takes_only_guide_answers() {
         serde_json::from_value(json!({"guide": "done", "guideTipSeen": true})).unwrap();
     assert_eq!(p.guide, Some(GuideAnswer::Done));
     assert_eq!(p.guide_tip_seen, Some(true));
+    let p: SettingsPatch = serde_json::from_value(json!({"guide": "noticed"})).unwrap();
+    assert_eq!(p.guide, Some(GuideAnswer::Noticed));
     for bad in ["installed", "updated", ""] {
         assert!(
             serde_json::from_value::<SettingsPatch>(json!({ "guide": bad })).is_err(),
@@ -641,6 +643,7 @@ fn settings_patch_takes_only_guide_answers() {
     for (g, s) in [
         (GuideState::Installed, "installed"),
         (GuideState::Updated, "updated"),
+        (GuideState::Noticed, "noticed"),
         (GuideState::Done, "done"),
     ] {
         assert_eq!(to_json(&g), json!(s));

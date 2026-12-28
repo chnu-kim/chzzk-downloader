@@ -273,4 +273,9 @@ test('채널 홈 목록: 본인·맡은 채널은 자기 영상 하나, 클립 �
     assert.equal(JSON.parse(get(id, 'live-detail')[1].toString()).content.status, 'CLOSE');
   }
   assert.equal(get(OTHER_CHANNEL_ID, 'videos'), null);
+  // 프로필 사진
+  const info = JSON.parse(route(ROOT, `/service/v1/channels/${OWN_CHANNEL_ID}`, 'http://127.0.0.1:9')[1].toString()).content;
+  assert.equal(info.channelId, OWN_CHANNEL_ID);
+  assert.equal(route(ROOT, new URL(info.channelImageUrl).pathname, '')[0], 'image/jpeg');
+  assert.equal(route(ROOT, `/service/v1/channels/${OTHER_CHANNEL_ID}`, ''), null);
 });

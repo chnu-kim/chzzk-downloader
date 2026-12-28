@@ -1,10 +1,11 @@
 //! 썸네일 받기·캐시와 앱 전용 주소 `thumb:`(docs/design/features/channel-library.md §5.5, app.md 구현 중 변경 983).
 //!
-//! - 화면은 **셸이 목록에서 본 그림만** 가리킬 수 있다. 주소는 영상 번호·클립 ID·방송 번호뿐이고(`/v/…`·`/c/…`·`/l/…`),
+//! - 화면은 **셸이 목록에서 본 그림만** 가리킬 수 있다. 주소는 영상 번호·클립 ID·방송 번호·채널 ID뿐이고(`/v/…`·`/c/…`·`/l/…`·`/p/…`),
 //!   원본 주소는 화면으로 나가지 않으며 화면이 원본 주소를 줄 길도 없다.
 //! - 받는 규칙(허용한 서버의 `https`, 크기 상한, 쿠키 없음, 이동 거르기)은 코어 `Chzzk::fetch_thumbnail`이 지킨다.
 //! - 두 곳에 둔다. **캐시**는 다시 받을 수 있는 그림이고 상한을 넘으면 오래 안 본 것부터 지운다. **남기는 그림**
 //!   (`{app_data_dir}/thumbs`)은 받은 기록과 녹화의 그림이라 캐시를 비워도 남고 기록을 지울 때 함께 지운다.
+//! - 채널 사진은 목록에 주소가 없어 처음 보일 때 채널 정보를 한 번 묻는다. 캐시에만 두고 하루 지나면 다시 받는다(`photo`).
 //! - 파일 이름은 해시라 주소의 글자가 경로에 들어가지 않는다.
 //! - 어떤 실패도 받기·녹화에 영향을 주지 않는다(로그만 남긴다).
 
@@ -13,9 +14,9 @@ use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
-use chzzk_core::channel::MAX_THUMBNAIL_BYTES;
+use chzzk_core::channel::{MAX_THUMBNAIL_BYTES, normalize_channel_id};
 use chzzk_core::fsutil::atomic_write;
 use chzzk_core::http::redact_url;
 use chzzk_core::{Chzzk, ContentRef, LiveNow, Resolved, Thumbnail};
@@ -39,6 +40,10 @@ pub const CACHE_CAP: u64 = 200 * 1024 * 1024;
 const MAX_FETCHES: usize = 6;
 /// 하고 있는 방송의 그림은 이보다 오래되면 다시 받는다 **[잠정]**
 const LIVE_TTL: Duration = Duration::from_secs(60);
+/// 채널 사진은 이보다 오래되면 다시 묻는다. 사진 서버가 주는 `max-age`와 같다(하루)
+const PHOTO_TTL: Duration = Duration::from_secs(24 * 60 * 60);
+/// 채널 사진을 받지 못했으면 이만큼 쉬고 다시 묻는다 **[잠정]**
+const PHOTO_RETRY: Duration = Duration::from_secs(10 * 60);
 /// 본 시각을 고쳐 쓰는 간격(볼 때마다 쓰지 않는다)
 const TOUCH_EVERY: Duration = Duration::from_secs(60 * 60);
 /// 녹화를 시작할 때 그림을 받아 보는 때. 방송을 막 켰으면 그림이 아직 없을 수 있다 **[잠정]**
@@ -57,6 +62,8 @@ pub enum ThumbKey {
     Clip(String),
     /// 방송 번호
     Live(u64),
+    /// 채널 프로필 사진(소문자 채널 ID)
+    Channel(String),
 }
 
 impl ThumbKey {
@@ -88,6 +95,7 @@ impl ThumbKey {
             ThumbKey::Video(no) => format!("/v/{no}"),
             ThumbKey::Clip(id) => format!("/c/{id}"),
             ThumbKey::Live(id) => format!("/l/{id}"),
+            ThumbKey::Channel(id) => format!("/p/{id}"),
         }
     }
 
@@ -98,6 +106,7 @@ impl ThumbKey {
         let key = match kind {
             "v" => ThumbKey::Video(number(id)?),
             "l" => ThumbKey::Live(number(id)?),
+            "p" => ThumbKey::Channel(normalize_channel_id(id)?),
             "c" if !id.is_empty()
                 && id.len() <= 128
                 && id
@@ -108,7 +117,7 @@ impl ThumbKey {
             }
             _ => return None,
         };
-        // `+1`·`01`처럼 다르게 쓴 같은 수를 받지 않는다
+        // `+1`·`01`이나 대문자 채널 ID처럼 다르게 쓴 같은 것을 받지 않는다
         (key.path() == path).then_some(key)
     }
 }
@@ -255,6 +264,9 @@ struct Endpoints {
     app_origin: String,
 }
 
+/// 채널 사진 하나를 다시 물을 수 있는 때. 잠근 채로 받아 같은 사진을 두 번 받지 않는다.
+type PhotoTurn = Arc<tokio::sync::Mutex<Option<Instant>>>;
+
 /// 방송 그림을 남긴 뒤 부르는 것. 방송 번호를 준다.
 pub type LiveSavedFn = Box<dyn Fn(u64) + Send + Sync>;
 
@@ -267,6 +279,8 @@ struct Inner {
     cache: Cache,
     /// 셸이 목록·조회에서 본 그림 주소(쿼리가 서명일 수 있어 로그에 찍지 않는다)
     known: Mutex<HashMap<ThumbKey, Url>>,
+    /// 사진을 보일 수 있는 채널(소문자 채널 ID). 셸이 채널 목록에 준 것만이다
+    photos: Mutex<HashMap<String, PhotoTurn>>,
     /// 남겨 둔 그림의 파일 이름. 열 때 폴더를 한 번 읽고 그 뒤로 남기거나 지운 것을 따라 적는다: 작업을 화면에 줄 때는 작업
     /// 상태 잠금 안이라 디스크를 보지 않는다
     kept_seen: Mutex<HashSet<OsString>>,
@@ -322,6 +336,7 @@ impl ThumbService {
                     bytes: Mutex::new(None),
                 },
                 known: Mutex::new(HashMap::new()),
+                photos: Mutex::new(HashMap::new()),
                 live_saved: OnceLock::new(),
                 fetches: Semaphore::new(MAX_FETCHES),
                 endpoints: Mutex::new(Endpoints {
@@ -416,9 +431,75 @@ impl ThumbService {
         Some(format!("{}{path}?v={now}", self.endpoints().base))
     }
 
+    fn photos(&self) -> MutexGuard<'_, HashMap<String, PhotoTurn>> {
+        self.inner
+            .photos
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// 채널 목록에 줄 사진의 주소. 사진이 있는지는 아직 모른다: 없거나 못 받으면 `404`이고 화면은 글자를 보인다.
+    /// 표시가 날마다 바뀌어, 목록을 다시 읽은 화면이 새 사진을 부른다.
+    pub fn learn_channel(&self, channel_id: &str, now: u64) -> Option<String> {
+        let id = normalize_channel_id(channel_id)?;
+        self.photos().entry(id.clone()).or_default();
+        let path = ThumbKey::Channel(id).path();
+        let day = now / PHOTO_TTL.as_secs();
+        Some(format!("{}{path}?v={day}", self.endpoints().base))
+    }
+
+    /// 채널 사진: 하루가 안 된 캐시 → 채널 정보를 묻고 새로 받기 → 못 받으면 오래된 캐시.
+    async fn photo(&self, id: &str) -> Option<Thumbnail> {
+        let turn = self.photos().get(id).cloned()?;
+        let mut retry_at = turn.lock().await;
+        // 원본 주소는 물어봐야 알므로 캐시 파일은 채널 ID로 찾는다. 다시 켠 뒤와 오프라인에서도 바로 보인다
+        let key = ThumbKey::Channel(id.to_string());
+        let slot = Url::parse(&format!("thumb://localhost{}", key.path())).ok()?;
+        let cached = self.cached(&slot, false).await;
+        if let Some((t, age)) = &cached
+            && *age < PHOTO_TTL
+        {
+            return Some(t.clone());
+        }
+        let old = cached.map(|(t, _)| t);
+        if retry_at.is_some_and(|at| Instant::now() < at) {
+            return old;
+        }
+        let _permit = self.inner.fetches.acquire().await.ok()?;
+        let client = (self.inner.client)();
+        let got = match client.channel_image(id).await {
+            Ok(Some(url)) => client.fetch_thumbnail(&url).await,
+            Ok(None) => {
+                // 사진을 내렸다. 예전 사진을 계속 보이지 않는다
+                *retry_at = Some(Instant::now() + PHOTO_TTL);
+                let path = self.inner.cache.path(&slot);
+                blocking(move || {
+                    let _ = std::fs::remove_file(path);
+                })
+                .await;
+                return None;
+            }
+            Err(e) => Err(e),
+        };
+        match got {
+            Ok(t) => {
+                *retry_at = None;
+                let (i, data) = (self.inner.clone(), t.data.clone());
+                blocking(move || i.cache.write(&slot, &data)).await;
+                Some(t)
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "채널 사진을 받지 못했다");
+                *retry_at = Some(Instant::now() + PHOTO_RETRY);
+                old
+            }
+        }
+    }
+
     /// 로그아웃·세션 만료: 본 그림 주소를 잊는다(디스크의 그림은 공개된 것이라 둔다).
     pub fn forget(&self) {
         self.known().clear();
+        self.photos().clear();
     }
 
     /// 캐시를 비운다. 받은 기록과 녹화의 그림은 남는다.
@@ -450,6 +531,9 @@ impl ThumbService {
 
     /// 그림 하나: 캐시 → 남긴 그림 → 새로 받기. 하고 있는 방송은 오래된 캐시를 다시 받고, 못 받으면 있는 것을 준다.
     async fn image(&self, key: &ThumbKey) -> Option<Thumbnail> {
+        if let ThumbKey::Channel(id) = key {
+            return self.photo(id).await;
+        }
         let url = self.known().get(key).cloned();
         let live = matches!(key, ThumbKey::Live(_));
         let kept = self.kept_path(key);
@@ -665,6 +749,7 @@ mod tests {
             ThumbKey::Video(9000101),
             ThumbKey::Clip("Ab_-9".into()),
             ThumbKey::Live(0),
+            ThumbKey::Channel("000000000000000000000000000000b2".into()),
         ] {
             assert_eq!(ThumbKey::parse(&key.path()), Some(key));
         }
@@ -688,6 +773,9 @@ mod tests {
             "/c/a%2Fb",
             "/c/a.b",
             "/c/한글",
+            "/p/",
+            "/p/b2",
+            "/p/000000000000000000000000000000B2",
             long.as_str(),
         ] {
             assert_eq!(ThumbKey::parse(bad), None, "{bad}");

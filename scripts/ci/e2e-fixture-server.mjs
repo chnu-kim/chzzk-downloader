@@ -115,6 +115,9 @@ export function expectedOutputs(root = ROOT) {
   return { own: outputOf(root, 'hls/full2_tagged_own.mp4'), delegated: outputOf(root, 'hls/full2_tagged_delegated.mp4') };
 }
 
+// 채널 프로필 사진의 경로
+export const profilePath = (channelId) => `/thumb/profile-${channelId}.jpg`;
+
 // 경로 → [content-type, body] (없으면 null). origin은 http://127.0.0.1:<port>
 export function route(root, path, origin) {
   if (path === `/service/v2/videos/${HLS_VIDEO_NO}`) {
@@ -128,6 +131,14 @@ export function route(root, path, origin) {
     const info = rewriteHosts(fixture(root, 'hls/video_info.json').toString('utf8'), origin);
     return ['application/json', Buffer.from(delegatedVideoInfo(info))];
   }
+  // 채널 정보: 프로필 사진 주소만 쓴다
+  const channel = /^\/service\/v1\/channels\/([0-9a-f]{32})$/.exec(path)?.[1];
+  if ([OWN_CHANNEL_ID, DELEGATED_CHANNEL_ID].includes(channel)) {
+    const info = JSON.parse(fixture(root, 'channel/info.json').toString('utf8'));
+    Object.assign(info.content, { channelId: channel, channelImageUrl: `${origin}${profilePath(channel)}` });
+    return ['application/json', Buffer.from(JSON.stringify(info))];
+  }
+  if ([OWN_CHANNEL_ID, DELEGATED_CHANNEL_ID].some((id) => path === profilePath(id))) return ['image/jpeg', fixture(root, 'synthetic/thumb.jpg')];
   const list = /^\/service\/v\d\/channels\/([0-9a-f]{32})\/(videos|clips|live-detail)$/.exec(path);
   if (list && [OWN_CHANNEL_ID, DELEGATED_CHANNEL_ID].includes(list[1])) {
     if (list[2] === 'clips') return ['application/json', fixture(root, 'channel/clips_empty.json')];

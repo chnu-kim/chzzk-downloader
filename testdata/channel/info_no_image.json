@@ -1,0 +1,13 @@
+{
+  "code": 200,
+  "message": null,
+  "content": {
+    "channelId": "000000000000000000000000000000b2",
+    "channelName": "가상채널",
+    "channelImageUrl": null,
+    "verifiedMark": false,
+    "channelDescription": "",
+    "followerCount": 0,
+    "openLive": false
+  }
+}

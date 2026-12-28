@@ -3,4 +3,4 @@
 /**
  * `SettingsPatch.guide`가 받는 값. 답한 것을 되돌리는 값은 없다.
  */
-export type GuideAnswer = "done";
+export type GuideAnswer = "noticed" | "done";

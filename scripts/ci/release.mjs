@@ -7,7 +7,7 @@
 //   node scripts/ci/release.mjs next-version  # HEAD 기준 다음 릴리스의 최소 버전(지난 조상 태그 뒤 커밋으로 계산)
 //   node scripts/ci/release.mjs build         # 임시 키로 릴리스 번들 + updater 산출물 → collect --release → 서명 형식 자체 확인
 //   node scripts/ci/release.mjs xtask         # xtask를 빌드해 target/ci/xtask-bin에 담고 sha256을 출력(시크릿 없는 작업에서만)
-//   node scripts/ci/release.mjs stage         # 받은 3 OS 산출물로 publish → verify를 가짜 S3에(임시 키, 시크릿 없음. 리허설의 끝)
+//   node scripts/ci/release.mjs stage         # 받은 산출물(배포 줄의 OS)로 publish → verify를 가짜 S3에(임시 키, 시크릿 없음. 리허설의 끝)
 //   node scripts/ci/release.mjs preflight     # 시크릿·변수가 모두 있는지(없으면 정확한 메시지로 실패), tag는 Worker 프로브까지
 //   node scripts/ci/release.mjs publish       # collect → sign → verify-sig → sums → manifest → put → promote(latest.json은 마지막)
 //   node scripts/ci/release.mjs verify        # latest.json을 보고 결정표(verifyPlan)대로 확인. 판정 실패면 prev로 rollback하고 1
@@ -739,13 +739,27 @@ export function boundaryProblems(env) {
   return [`RELEASE_MODE는 tag|dry여야 한다: ${JSON.stringify(mode ?? '')}`];
 }
 const dry = (env) => env.RELEASE_MODE === 'dry';
+
+// 따로 나가는 배포 줄(cicd.md 구현 중 변경 143, xtask manifest::Train과 같은 표). 맥 러너가 늦어도 Windows·Linux가 먼저 나가고
+// 맥이 뒤따른다. 'all'은 나누기 전 모양이고 selftest가 옛 버전을 심을 때만 쓴다
+export const TRAINS = {
+  main: { prefix: 'releases', oses: ['linux', 'windows'] },
+  mac: { prefix: 'releases-mac', oses: ['darwin'] },
+  all: { prefix: 'releases', oses: ['linux', 'darwin', 'windows'] },
+};
+const trainName = (env) => env.RELEASE_TRAIN || 'main';
+const trainKey = (env, rest) => `${TRAINS[trainName(env)].prefix}/${rest}`;
+export function trainProblems(env) {
+  const t = trainName(env);
+  return t === 'main' || t === 'mac' || (t === 'all' && dry(env)) ? [] : [`RELEASE_TRAIN은 main|mac이어야 한다: ${JSON.stringify(t.slice(0, 32))}`];
+}
 const pubkeyPath = (env) => (dry(env) && env.RELEASE_PUBKEY ? resolve(env.RELEASE_PUBKEY) : join(ROOT, 'release/updater.pub'));
 const releaseVersion = (env) => (dry(env) && env.RELEASE_VERSION ? env.RELEASE_VERSION : workspaceVersion());
 const stageDir = (env) => (dry(env) && env.RELEASE_STAGE_DIR ? resolve(env.RELEASE_STAGE_DIR) : join(ROOT, 'target/ci/release-stage'));
 
 // publish·verify·rollback의 공통 시작(경계 → xtask). 문제가 있으면 2
 function begin(what, env) {
-  const problems = boundaryProblems(env);
+  const problems = [...boundaryProblems(env), ...trainProblems(env)];
   if (!problems.length) {
     const x = prepareXtask(env);
     if (x) problems.push(x);
@@ -774,10 +788,14 @@ export function preflight(env) {
 //   401·403·그 밖의 상태·네트워크·시간 초과: 실패
 // 출력은 상태 코드나 오류 이름뿐이다(본문·토큰·주소를 싣지 않는다). base는 인자로 받는다(시험은 루프백 http를 준다)
 export const TAG_PROBE_TIMEOUT_MS = 10_000;
-export async function probeVerifyWorker({ base, token, fetchImpl = fetch, timeoutMs = TAG_PROBE_TIMEOUT_MS }) {
+export async function probeVerifyWorker({ base, token, key = LATEST_KEY, fetchImpl = fetch, timeoutMs = TAG_PROBE_TIMEOUT_MS }) {
   try {
-    const r = await fetchImpl(`${base}/${LATEST_KEY}`, { method: 'GET', redirect: 'manual', headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(timeoutMs) });
+    const r = await fetchImpl(`${base}/${key}`, { method: 'GET', redirect: 'manual', headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(timeoutMs) });
     await r.body?.cancel().catch(() => {});
+    // 맥 줄을 모르는 옛 Worker는 그 자리에 HTML 404를 준다. 아는 Worker의 404(아직 없는 객체)는 JSON이다(worker.md 구현 중 변경 138)
+    if (r.status === 404 && key !== LATEST_KEY && !/^application\/json\b/.test(r.headers?.get('content-type') ?? '')) {
+      return { code: 1, status: 404, message: '태그 릴리스 Worker 프로브 실패(HTTP 404): 나가 있는 Worker가 이 배포 줄을 모른다(deploy-worker가 먼저다)' };
+    }
     if (r.status === 200 || r.status === 404) return { code: 0, status: r.status };
     const why = r.status === 401 || r.status === 403 ? '토큰이 Worker secret과 다르다(환경 release의 CI_VERIFY_TOKEN을 확인한다)' : 'Worker 응답이 예상 밖이다';
     return { code: 1, status: r.status, message: `태그 릴리스 Worker 프로브 실패(HTTP ${r.status}): ${why}` };
@@ -791,7 +809,7 @@ export async function probeVerifyWorker({ base, token, fetchImpl = fetch, timeou
 // preflight + (tag만) Worker 프로브. dry·리허설·stage·selftest는 RELEASE_MODE가 tag가 아니라 프로브하지 않는다
 async function tagProbe(env, what) {
   if (env.RELEASE_MODE !== 'tag') return 0;
-  const p = await probeVerifyWorker({ base: env.DIST_BASE_URL, token: env.CI_VERIFY_TOKEN });
+  const p = await probeVerifyWorker({ base: env.DIST_BASE_URL, token: env.CI_VERIFY_TOKEN, key: trainKey(env, 'latest.json') });
   if (p.code === 0) {
     log(`${what}: Worker 프로브 통과(HTTP ${p.status})`);
     return 0;
@@ -801,6 +819,11 @@ async function tagProbe(env, what) {
 }
 
 async function cmdPreflight(env) {
+  const t = trainProblems(env);
+  if (t.length) {
+    for (const m of t) err(`preflight: ${m}`);
+    return 2;
+  }
   const r = preflight(env);
   ghOutput(env, { missing: r.missing.join(',') });
   if (r.code) {
@@ -812,7 +835,9 @@ async function cmdPreflight(env) {
 }
 
 // 업로드 순서(이 목록 하나뿐이다: release.yml sign-publish, stage, selftest가 모두 이 함수를 지난다)
-export const PUBLISH_STEPS = ['collect', 'sign', 'verify-sig', 'sums', 'manifest', 'put', 'promote'];
+// seed-mac은 main 줄에서만 돈다: 승격이 맥 항목을 latest.json에서 빼기 전에, 지금 맥 버전을 맥 줄로 옮겨 적는다(한 번)
+export const PUBLISH_STEPS = ['collect', 'sign', 'verify-sig', 'sums', 'manifest', 'put', 'seed-mac', 'promote'];
+export const publishSteps = (train) => PUBLISH_STEPS.filter((s) => s !== 'seed-mac' || train === 'main');
 
 async function cmdPublish(env) {
   const p = preflight(env);
@@ -842,11 +867,12 @@ async function cmdPublish(env) {
     sums: ['sums', '--dir', stage],
     manifest: ['manifest', '--dir', stage, '--version', version, '--pub-date', env.RELEASE_PUB_DATE ?? '', '--base-url', env.DIST_BASE_URL, ...(np.file ? ['--notes', np.file] : [])],
     put: ['put', '--dir', stage, '--version', version],
-    // 마지막: releases/latest.json(CAS)
+    'seed-mac': ['seed-mac', '--pubkey', pub],
+    // 마지막: 이 줄의 latest.json(CAS)
     promote: ['promote', '--dir', stage, '--version', version],
   };
-  for (const name of PUBLISH_STEPS) if (!step(`publish ${name}`, xtask(args[name], env))) return 1;
-  log(`publish: ${version} 올림, latest.json 승격(${env.RELEASE_MODE})`);
+  for (const name of publishSteps(trainName(env))) if (!step(`publish ${name}`, xtask(args[name], env))) return 1;
+  log(`publish: ${trainKey(env, version)} 올림, latest.json 승격(${env.RELEASE_MODE})`);
   return 0;
 }
 
@@ -912,7 +938,7 @@ function cmdVerify(env) {
     return 2;
   }
   const base = ['--pubkey', pubkeyPath(env), '--base-url', env.DIST_BASE_URL ?? ''];
-  const cur = getObject(env, LATEST_KEY);
+  const cur = getObject(env, trainKey(env, 'latest.json'));
   if (cur.code === 2) {
     err('verify: latest.json을 읽지 못했다(기반 시설 오류) — 판정이 아니므로 되돌리지 않는다. verify 작업을 다시 실행한다');
     return 2;
@@ -943,12 +969,12 @@ function cmdVerify(env) {
   // 판정 실패 → prev로 되돌린다. prev는 sign-publish의 출력, 없으면(승격 뒤 그 작업이 실패·취소) releases/<v>/previous
   let prev = envPrev;
   if (!prev) {
-    const p = getObject(env, `releases/${version}/previous`);
+    const p = getObject(env, trainKey(env, `${version}/previous`));
     const t = p.code === 0 ? p.data.toString('utf8') : '';
     prev = validPrev(t) ? t : '';
   }
   if (!prev) {
-    err(`verify: ${version} 확인 실패인데 되돌릴 버전을 모른다(releases/${version}/previous 없음) — 사람이 rollback.yml로 되돌린다`);
+    err(`verify: ${version} 확인 실패인데 되돌릴 버전을 모른다(${trainKey(env, `${version}/previous`)} 없음) — 사람이 rollback.yml로 되돌린다`);
     ghOutput(env, { rolled_back: 'failed' });
     return 1;
   }
@@ -987,9 +1013,9 @@ export const RELEASE_KEEP = 5;
 // 다시 올릴 수 있는 버전)는 늘 남기고 자리로 세지 않는다(cicd.md 구현 중 변경 97 (나)). 지우는 것은 latest 이하 semver 디렉터리 중
 // (최신 keep개 ∪ latest ∪ previous) 밖이다. semver가 아닌 디렉터리는 건드리지 않는다(ignored).
 // latest가 semver가 아니거나 목록에 없으면 목록을 믿을 수 없으므로 아무것도 지우지 않는다(abort).
-export function prunePlan({ keys, latest, previous, keep = RELEASE_KEEP }) {
+export function prunePlan({ keys, latest, previous, keep = RELEASE_KEEP, prefix = TRAINS.main.prefix }) {
   if (!Number.isInteger(keep) || keep < 1) throw new Error(`keep은 1 이상의 정수여야 한다: ${keep}`);
-  const dirs = [...new Set(keys.map((k) => /^releases\/([^/]+)\//.exec(k)?.[1]).filter((d) => d !== undefined))];
+  const dirs = [...new Set(keys.map((k) => (k.startsWith(`${prefix}/`) ? /^([^/]+)\//.exec(k.slice(prefix.length + 1))?.[1] : undefined)).filter((d) => d !== undefined))];
   const ignored = dirs.filter((d) => !parseSemver(d)).sort();
   const versions = dirs.filter((d) => parseSemver(d)).sort((a, b) => cmpSemver(b, a) || (a < b ? -1 : 1));
   if (!parseSemver(latest)) return { keep: [], delete: [], ignored, abort: 'latest가 semver가 아니다' };
@@ -1013,28 +1039,29 @@ function cmdPrune(env) {
   }
   if (begin('prune', env)) return 2;
   const version = releaseVersion(env);
-  const cur = getObject(env, LATEST_KEY);
+  const cur = getObject(env, trainKey(env, 'latest.json'));
   if (cur.code === 2) return 2;
   const latest = cur.data ? versionOf(cur.data) : null;
   if (latest !== version) {
     console.log(`::notice::release prune: latest.json이 ${latest ?? '없음'}이라 ${version} 실행은 지우지 않는다(latest를 가진 실행이 지운다)`);
     return 0;
   }
-  const p = getObject(env, `releases/${version}/previous`);
+  const previousKey = trainKey(env, `${version}/previous`);
+  const p = getObject(env, previousKey);
   if (p.code === 2) return 2;
   if (p.code === 1) {
-    err(`prune: releases/${version}/previous가 없다 — 지우지 않는다`);
+    err(`prune: ${previousKey}가 없다 — 지우지 않는다`);
     return 1;
   }
   const previous = p.data.toString('utf8');
   if (!validPrev(previous)) {
-    err(`prune: releases/${version}/previous 형식이 아니다 — 지우지 않는다`);
+    err(`prune: ${previousKey} 형식이 아니다 — 지우지 않는다`);
     return 1;
   }
-  const ls = xtask(['list-keys', '--prefix', 'releases/'], env, { stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8' });
+  const ls = xtask(['list-keys', '--prefix', trainKey(env, '')], env, { stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8' });
   if (ls.status !== 0) return ls.status === 1 ? 1 : 2;
   const keys = (ls.stdout ?? '').split('\n').filter(Boolean);
-  const plan = prunePlan({ keys, latest, previous });
+  const plan = prunePlan({ keys, latest, previous, prefix: TRAINS[trainName(env)].prefix });
   if (plan.abort) {
     err(`prune: ${plan.abort}`);
     return 1;
@@ -1126,6 +1153,11 @@ async function cmdStage(env) {
     err(`stage: RELEASE_MODE는 tag|rehearsal: ${JSON.stringify(mode ?? '')}`);
     return 2;
   }
+  const t = trainProblems(env);
+  if (t.length) {
+    for (const m of t) err(`stage: ${m}`);
+    return 2;
+  }
   const pre = prepareXtask({ ...env, RELEASE_MODE: 'dry' });
   if (pre) {
     err(`stage: ${pre}`);
@@ -1160,7 +1192,7 @@ async function cmdStage(env) {
       return 1;
     }
     const next = mode === 'tag' ? 'sign-publish가 진짜 키·R2로 같은 단계를 돈다' : '리허설은 여기서 끝난다(업로드 경계, 진짜 키·R2에는 닿지 않는다)';
-    console.log(`::notice::release stage: 받은 3 OS 산출물로 collect·서명·서명 검증·SHA256SUMS·매니페스트·put·promote·verify·prune을 가짜 S3에서 통과. ${next}`);
+    console.log(`::notice::release stage(${trainName(env)}): 받은 ${TRAINS[trainName(env)].oses.join('·')} 산출물로 collect·서명·서명 검증·SHA256SUMS·매니페스트·put·promote·verify·prune을 가짜 S3에서 통과. ${next}`);
     return 0;
   } catch (e) {
     err(`stage: ${e.message}`);
@@ -1175,8 +1207,8 @@ async function cmdStage(env) {
 
 // 표의 산출물마다 합성 파일(버전마다 다른 내용)을 download-artifact가 만드는 모양(<dir>/release-<v>-<os>/)으로 만들고
 // bundles.json(collect --release 형식)을 쓴다
-export function synthBundles(dir, version, spec = JSON.parse(readFileSync(join(ROOT, 'release/expected-artifacts.json'), 'utf8'))) {
-  for (const os of ['linux', 'darwin', 'windows']) {
+export function synthBundles(dir, version, spec = JSON.parse(readFileSync(join(ROOT, 'release/expected-artifacts.json'), 'utf8')), oses = TRAINS.main.oses) {
+  for (const os of oses) {
     const d = join(dir, `release-${version}-${os}`);
     mkdirSync(d, { recursive: true });
     const artifacts = spec[os].artifacts.map((a) => {
@@ -1202,7 +1234,7 @@ async function cmdSelftest(env) {
   let last = '';
   // 다시 시도 대기를 짧게(가짜 서버의 일시 오류 시나리오)
   const base0 = { ...env, ...creds, R2_ENDPOINT: `http://127.0.0.1:${fake.port}`, XTASK_RETRY_ATTEMPTS: '3', XTASK_RETRY_BASE_MS: '20', XTASK_ROOT: ROOT };
-  for (const n of ['VERIFY_VIA', 'CI_VERIFY_TOKEN', 'RELEASE_PREV', 'GITHUB_OUTPUT', 'XTASK_BIN', 'XTASK_SHA256']) delete base0[n];
+  for (const n of ['VERIFY_VIA', 'CI_VERIFY_TOKEN', 'RELEASE_PREV', 'GITHUB_OUTPUT', 'XTASK_BIN', 'XTASK_SHA256', 'RELEASE_TRAIN']) delete base0[n];
   const x = (args, extra = {}) => {
     const r = spawnSync(xtaskBin(base0), ['release', ...args], { env: { ...base0, ...extra }, cwd: ROOT, encoding: 'utf8' });
     last = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim();
@@ -1227,10 +1259,11 @@ async function cmdSelftest(env) {
     mkdirSync(S.RELEASE_NOTES_DIR, { recursive: true });
     let n = 0;
     const publish = (v, pubDate, extra = {}) => {
-      const inDir = join(work, `in-${v}`);
-      const st = join(work, `stage-${v}`);
+      const train = trainName(extra);
+      const inDir = join(work, `in-${train}-${v}`);
+      const st = join(work, `stage-${train}-${v}`);
       const out = join(work, `out-${++n}`);
-      if (!existsSync(inDir)) synthBundles(inDir, v);
+      if (!existsSync(inDir) && TRAINS[train]) synthBundles(inDir, v, undefined, TRAINS[train].oses);
       const r = runRelease('publish', { ...S, RELEASE_VERSION: v, RELEASE_IN: inDir, RELEASE_STAGE_DIR: st, RELEASE_PUB_DATE: pubDate, GITHUB_OUTPUT: out, ...extra }, true);
       last = r.out;
       return { code: r.status, prev: readOutput(out).prev, st };
@@ -1427,6 +1460,53 @@ async function cmdSelftest(env) {
     expect('(j) 잘린 뒤에도 0.0.1 그대로', 0, dirs().startsWith('0.0.1,1.0.0,') ? 0 : 1);
     expect('(j) 장애 주입 LIST 503×2', 204, await fake.fault({ method: 'LIST', key: 'releases/', mode: 'before', status: 503, times: 2 }));
     expect('(j) 일시 503 뒤 prune 통과, 0.0.1을 지움', 0, prune('1.3.0') + (dirs() === kept ? 0 : 1));
+    // (t) 배포 줄 나누기(cicd.md 구현 중 변경 143). 앞의 시나리오가 남긴 버킷과 섞이지 않게 새 가짜 S3에 옛 모양(맥 포함) 2.0.0부터
+    const fakeT = await startFake(creds);
+    stubs.push(fakeT);
+    const EP = { R2_ENDPOINT: `http://127.0.0.1:${fakeT.port}` };
+    const MAC_T = { ...EP, RELEASE_TRAIN: 'mac' };
+    const MAC_LATEST = 'releases-mac/latest.json';
+    const getT = (k) => {
+      const f = join(work, 'get-t.bin');
+      rmSync(f, { force: true });
+      return x(['get', '--key', k, '--out', f], EP) === 0 ? readFileSync(f) : null;
+    };
+    const jsonT = (k) => JSON.parse((getT(k) ?? 'null').toString());
+    const rollbackT = (v, e) => {
+      const r = runRelease('rollback', { ...S, ROLLBACK_VERSION: v, ...e }, true);
+      last = r.out;
+      return r.status;
+    };
+    const pruneT = (v, e) => {
+      const r = runRelease('prune', { ...S, RELEASE_VERSION: v, ...e }, true);
+      last = r.out;
+      return r.status;
+    };
+    const dmg = (v) => `chzzk-downloader_${v}_darwin-aarch64.dmg`;
+    const old = publish('2.0.0', '2026-11-01T00:00:00Z', { ...EP, RELEASE_TRAIN: 'all' });
+    expect('(t) 옛 모양 2.0.0', 0, old.code);
+    const m1 = publish('2.1.0', '2026-11-02T00:00:00Z', EP);
+    expect('(t) 맥 없이 2.1.0 publish', 0, m1.code);
+    expect('(t) 2.1.0 verify', 0, verify('2.1.0', m1.prev, EP).code);
+    expect('(t) latest.json에 맥 항목이 없다', 0, jsonT(LATEST_KEY).version === '2.1.0' && !('darwin-aarch64' in jsonT(LATEST_KEY).platforms) ? 0 : 1);
+    expect('(t) 맥 줄은 옛 맥 버전 2.0.0을 이어받는다', 0, jsonT(MAC_LATEST)?.version === '2.0.0' && Object.keys(jsonT(MAC_LATEST).platforms).join() === 'darwin-aarch64' ? 0 : 1);
+    expect('(t) 이어받은 맥 파일은 바이트가 같다', 0, same(getT(`releases-mac/2.0.0/${dmg('2.0.0')}`), getT(`releases/2.0.0/${dmg('2.0.0')}`)));
+    expect('(t) 이어받은 맥 2.0.0 verify(해시·서명·주소)', 0, verify('2.0.0', '', MAC_T).code);
+    const seeded0 = getT(MAC_LATEST);
+    const m2 = publish('2.2.0', '2026-11-03T00:00:00Z', EP);
+    expect('(t) 맥이 두 버전 뒤처져도 2.2.0 publish·verify', 0, m2.code + verify('2.2.0', m2.prev, EP).code);
+    expect('(t) 그동안 맥 줄은 그대로', 0, same(getT(MAC_LATEST), seeded0));
+    const mainNow = getT(LATEST_KEY);
+    const mc = publish('2.2.0', '2026-11-03T00:00:00Z', MAC_T);
+    expect('(t) 맥 2.2.0이 뒤따른다(prev = 2.0.0)', 0, mc.code + (mc.prev === '2.0.0' ? 0 : 1));
+    expect('(t) 맥 2.2.0 verify·prune', 0, verify('2.2.0', mc.prev, MAC_T).code + pruneT('2.2.0', MAC_T));
+    expect('(t) 맥 배포는 Windows·Linux 줄을 건드리지 않는다', 0, same(getT(LATEST_KEY), mainNow));
+    expect('(t) 맥만 2.0.0으로 되돌리기', 0, rollbackT('2.0.0', MAC_T) + same(getT(MAC_LATEST), seeded0) + same(getT(LATEST_KEY), mainNow));
+    expect('(t) Windows·Linux를 나누기 전 버전으로 되돌리기', 0, rollbackT('2.0.0', EP) + (jsonT(LATEST_KEY).version === '2.0.0' ? 0 : 1) + same(getT(MAC_LATEST), seeded0));
+    expect('(t) 다시 2.2.0으로', 0, rollbackT('2.2.0', EP) + same(getT(LATEST_KEY), mainNow));
+    expect('(t) 맥 산출물을 main 줄에 섞으면 올리기 전에 멈춘다', 1, publish('2.3.0', '2026-11-04T00:00:00Z', { ...EP, RELEASE_IN: join(work, 'in-all-2.0.0') }).code);
+    expect('(t) tag 모드는 all을 받지 않는다', 1, trainProblems({ RELEASE_MODE: 'tag', RELEASE_TRAIN: 'all' }).length);
+    expect('(t) 모르는 줄은 exit 2', 2, publish('2.3.0', '2026-11-04T00:00:00Z', { ...EP, RELEASE_TRAIN: 'main2', RELEASE_IN: work }).code);
     // (w) 배포 뒤 검사(--check-only): 가짜 Worker(별도 프로세스)에 정상·틀림 사례. 인자는 배포 모드가 부르는 runWorkerChecks와 같은 코드다
     const TOKEN = 'ci-test-token';
     const stub = await startWorkerStub({ token: TOKEN, version: '1.2.0', build: 'abc1234' });
@@ -1637,8 +1717,9 @@ export function parseWorkerArgs(argv) {
 // cred: ci = CI 토큰, none = Authorization 없음, garbage = CI 토큰도 앱 토큰도 아닌 Bearer. 이 표는 worker/test/deploy-contract.mjs의
 // deploy 행과 같아야 한다(release.test.mjs가 대조하고, 같은 표를 worker/test/http/update.test.ts가 진짜 Worker로 본다)
 export const GARBAGE_BEARER = 'not-a-token';
+// update-latest는 ?os=windows다: os가 없으면 옛 맥 앱을 위해 맥 항목을 합쳐 주므로 latest.json과 바이트가 달라질 수 있다(worker.md 구현 중 변경 138)
 export const WORKER_CHECKS = [
-  { id: 'update-latest', path: () => '/update/0.0.0', cred: 'ci' },
+  { id: 'update-latest', path: () => '/update/0.0.0?os=windows', cred: 'ci' },
   { id: 'update-current', path: (v) => `/update/${v}`, cred: 'ci' },
   { id: 'releases-latest-ci', path: () => '/releases/latest.json', cred: 'ci' },
   { id: 'neg-admin', path: () => '/admin', cred: 'ci' },

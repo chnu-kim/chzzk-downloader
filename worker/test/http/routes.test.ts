@@ -41,7 +41,7 @@ describe("matchPattern: /** 패턴(나머지 전부, 디코드하지 않는다)"
 });
 
 describe("경로 표", () => {
-  it("58쌍이 정확히 이 순서다", () => {
+  it("60쌍이 정확히 이 순서다", () => {
     expect(ROUTES.map((r) => `${r.method} ${r.pattern}`)).toEqual([
       "GET /health",
       "POST /auth/start",
@@ -60,6 +60,8 @@ describe("경로 표", () => {
       "GET /update/:current",
       "GET /releases/**",
       "HEAD /releases/**",
+      "GET /releases-mac/**",
+      "HEAD /releases-mac/**",
       "GET /",
       "GET /download",
       "GET /me",
@@ -116,6 +118,8 @@ describe("경로 표", () => {
     expect(auth("GET", "/update/:current")).toBe("update");
     expect(auth("GET", "/releases/**")).toBe("release");
     expect(auth("HEAD", "/releases/**")).toBe("release");
+    expect(auth("GET", "/releases-mac/**")).toBe("release");
+    expect(auth("HEAD", "/releases-mac/**")).toBe("release");
     // 공개 페이지는 쿠키를 읽지 않는다(ADR-0041). 내 기기만 웹 세션 선택
     expect(auth("GET", "/")).toBe("none");
     expect(auth("GET", "/me")).toBe("web_optional");
@@ -144,6 +148,8 @@ describe("경로 표", () => {
       "GET /update/:current",
       "GET /releases/**",
       "HEAD /releases/**",
+      "GET /releases-mac/**",
+      "HEAD /releases-mac/**",
       "GET /assets/:file",
       "GET /notice",
       "GET /favicon.ico",

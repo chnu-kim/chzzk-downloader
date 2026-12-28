@@ -7,4 +7,8 @@ export type MyChannelDto = { channelId: string, channelName: string,
 /**
  * 로그인한 채널이면 참, 맡은 채널이면 거짓
  */
-own: boolean, };
+own: boolean, 
+/**
+ * 프로필 사진의 앱 안 주소. 사진이 없으면 그 주소가 404다
+ */
+photo: string | null, };

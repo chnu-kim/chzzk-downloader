@@ -289,7 +289,7 @@ test("내 계정 로그인 판은 글이 짧아도 폭 400이고 버튼은 전�
   expect(button?.height).toBe(44);
 });
 
-test("페이지 목록은 마흔넷이고 이름이 겹치지 않는다", () => {
-  expect(PAGES.length).toBe(44);
-  expect(new Set(PAGES.map((p) => p.name)).size).toBe(44);
+test("페이지 목록은 마흔다섯이고 이름이 겹치지 않는다", () => {
+  expect(PAGES.length).toBe(45);
+  expect(new Set(PAGES.map((p) => p.name)).size).toBe(45);
 });

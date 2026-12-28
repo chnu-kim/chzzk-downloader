@@ -62,6 +62,8 @@
       <Avatar name={c.name} seed={c.seed} size={24} />
       <Avatar name={c.name} seed={c.seed} size={44} />
     {/each}
+    <Avatar name={CARDS.channels[0].name} seed={CARDS.channels[0].seed} src={thumbArt(3)} size={24} />
+    <Avatar name={CARDS.channels[0].name} seed={CARDS.channels[0].seed} src={thumbArt(3)} size={44} />
   </Row>
 </Section>
 

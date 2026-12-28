@@ -148,6 +148,8 @@ pub enum Guide {
     Installed,
     /// 안내가 없던 버전에서 올라왔고 아직 답하지 않았다
     Updated,
+    /// 화면이 바뀐 것만 알렸다. 영상이 없어 둘러보기는 아직 권하지 못했다
+    Noticed,
     /// 답했거나 띄우지 않는다
     Done,
 }
@@ -1370,6 +1372,7 @@ mod tests {
         for (text, want) in [
             ("\"installed\"", Guide::Installed),
             ("\"updated\"", Guide::Updated),
+            ("\"noticed\"", Guide::Noticed),
             ("\"done\"", Guide::Done),
             ("\"later\"", Guide::Done),
             ("7", Guide::Done),

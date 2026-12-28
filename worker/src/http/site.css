@@ -1316,6 +1316,10 @@ form > * + * {
   /* 안쪽의 .sr-only(absolute)가 스크롤 영역 밖으로 새어 문서를 가로로 넓히지 않게 한다 */
   position: relative;
 }
+/* 표 둘이 이어지면(설치 파일 확인: 맥과 나머지의 버전이 다를 때) 둘째 표 제목이 앞 표에 붙지 않게 띄운다 */
+.scroll + .scroll {
+  margin-top: var(--space-24);
+}
 table {
   width: 100%;
   border-collapse: collapse;

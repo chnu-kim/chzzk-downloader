@@ -540,6 +540,8 @@ pub enum GuideState {
     Installed,
     /// 이 안내가 없던 버전에서 올라왔다
     Updated,
+    /// 화면이 바뀐 것만 알렸다. 영상이 있는 채널에서 둘러보기를 권한다
+    Noticed,
     /// 답했다. 다시 띄우지 않는다
     Done,
 }
@@ -549,6 +551,7 @@ impl From<Guide> for GuideState {
         match g {
             Guide::Installed => GuideState::Installed,
             Guide::Updated => GuideState::Updated,
+            Guide::Noticed => GuideState::Noticed,
             Guide::Done => GuideState::Done,
         }
     }
@@ -558,6 +561,8 @@ impl From<Guide> for GuideState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum GuideAnswer {
+    /// 둘러보기 없는 카드를 닫았다. `Updated`일 때만 받아들이고 나머지는 그대로 둔다
+    Noticed,
     Done,
 }
 
@@ -1585,6 +1590,8 @@ pub struct MyChannelDto {
     pub channel_name: String,
     /// 로그인한 채널이면 참, 맡은 채널이면 거짓
     pub own: bool,
+    /// 프로필 사진의 앱 안 주소. 사진이 없으면 그 주소가 404다
+    pub photo: Option<String>,
 }
 
 /// 채널 영상 목록의 항목 하나. `Debug`는 제목을 찍지 않는다.

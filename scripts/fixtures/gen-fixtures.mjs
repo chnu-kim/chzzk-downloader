@@ -347,7 +347,15 @@ function channelClips(next, data) {
   return { code: 200, message: null, content: { size: 3, page, hasStreamerClips: true, hasAiGeneratedClips: false, data } };
 }
 
+// 채널 정보(프로필 사진)
+function channelInfo(channelId, channelImageUrl) {
+  return { code: 200, message: null, content: { channelId, channelName: channelId && FAKE.vod.channelName, channelImageUrl, verifiedMark: false, channelDescription: '', followerCount: 0, openLive: false } };
+}
+
 const CHANNEL_FIXTURES = () => ({
+  'info.json': channelInfo(FAKE.vod.channelId, `${CH_IMG}/profile.png`),
+  'info_no_image.json': channelInfo(FAKE.vod.channelId, null),
+  'info_unknown.json': channelInfo(null, null),
   'videos_page0.json': channelVideos0(),
   'videos_page1.json': channelVideos1(),
   'videos_empty.json': { code: 200, message: null, content: { page: 0, size: 50, totalCount: 0, totalPages: 0, data: [] } },

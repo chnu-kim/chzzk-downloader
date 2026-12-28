@@ -251,6 +251,11 @@ pub fn migration_completed(new_data: &Path) -> bool {
     matches!(read_marker(new_data), Marker::Done(_))
 }
 
+/// 옛 폴더에서 옮겨 온 파일이 있는가: 폴더 이름을 바꾸기 전 버전부터 쓰던 사람이다.
+pub fn moved_from_old(new_data: &Path) -> bool {
+    matches!(read_marker(new_data), Marker::Done(files) if !files.is_empty())
+}
+
 /// 시험이 끼어드는 자리. 오류를 돌려주면 그 단계의 실패, 패닉하면 그 자리에서 죽은 것과 같다.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Step {

@@ -23,6 +23,25 @@ export async function seedDist(): Promise<Map<string, Uint8Array>> {
   return seed;
 }
 
+/** 맥 줄(releases-mac/, darwin만, worker.md 구현 중 변경 138)을 env.DIST에 넣는다. 끝나면 clearMac으로 지운다(다른 시험은 맥 줄이 없는 상태를 본다) */
+export async function seedMac(versions: readonly string[], pubDate?: string): Promise<Map<string, Uint8Array>> {
+  const seed = await buildSeed(TABLE, versions, { dir: "releases-mac", oses: ["darwin"], ...(pubDate === undefined ? {} : { pubDate }) });
+  for (const [k, v] of seed) await env.DIST.put(k, v);
+  return seed;
+}
+
+/** 분리 배포 뒤의 기본 줄: 맥이 빠진 version을 넣고 latest로 올린다. 되돌리기는 seedDist */
+export async function seedMainWithoutMac(version: string): Promise<Map<string, Uint8Array>> {
+  const seed = await buildSeed(TABLE, [version], { oses: ["linux", "windows"] });
+  for (const [k, v] of seed) await env.DIST.put(k, v);
+  return seed;
+}
+
+export async function clearMac(): Promise<void> {
+  const l = await env.DIST.list({ prefix: "releases-mac/" });
+  for (const o of l.objects) await env.DIST.delete(o.key);
+}
+
 const enc = new TextEncoder();
 
 /** 해석 실패 SHA256SUMS 버전(이 파일에서만 쓰는 번호를 인자로): SHA256SUMS = "garbage\n", manifest.json = "{}", 산출물은 올린다 */

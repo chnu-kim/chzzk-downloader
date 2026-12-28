@@ -2,13 +2,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { DELEGATED_VIDEO_NO, HLS_VIDEO_NO, OTHER_VIDEO_NO, OWN_CHANNEL_ID, STUB_HANDLE } from './e2e-fixture-server.mjs';
+import { DELEGATED_VIDEO_NO, HLS_VIDEO_NO, OTHER_VIDEO_NO, OWN_CHANNEL_ID, STUB_HANDLE, profilePath } from './e2e-fixture-server.mjs';
 import { cliExeFor, isWindowVisible, judge, judgeCli, judgeWorker, pickWindowsDriver, until } from './e2e-native.mjs';
 
 // golden이 둘이다: 본인 채널·맡은 채널(`©ART`·`©cmt`가 달라 바이트가 다르다)
 const EXP = { own: { sha256: 'a'.repeat(64), bytes: 10 }, delegated: { sha256: 'b'.repeat(64), bytes: 12 } };
 const LOG = [
   `/service/v1/channels/${OWN_CHANNEL_ID}/videos`,
+  profilePath(OWN_CHANNEL_ID),
   `/service/v2/videos/${HLS_VIDEO_NO}`,
   `/service/v2/videos/${OTHER_VIDEO_NO}`,
   `/service/v2/videos/${DELEGATED_VIDEO_NO}`,
@@ -49,6 +50,7 @@ test('judge: 파일 수·채널·중간 파일·해시·크기·요청 누락·4
     '맡은 채널 영상 info 요청 없음': [OK, LOG.filter((l) => !l.path.endsWith(`/${DELEGATED_VIDEO_NO}`))],
     '조각 요청 없음': [OK, LOG.filter((l) => !l.path.endsWith('seg1.m4v'))],
     '본인 표지 요청 없음': [OK, LOG.filter((l) => l.path !== `/thumb/${HLS_VIDEO_NO}.jpg`)],
+    '프로필 사진 요청 없음': [OK, LOG.filter((l) => l.path !== profilePath(OWN_CHANNEL_ID))],
     '맡은 채널 표지 요청 없음': [OK, LOG.filter((l) => l.path !== `/thumb/${DELEGATED_VIDEO_NO}.jpg`)],
     '표지 요청에 Cookie': [OK, LOG.map((l) => (l.path.startsWith('/thumb/') ? { ...l, cookie: true } : l))],
     '404 응답': [OK, [...LOG, { method: 'GET', path: '/x', status: 404 }]],

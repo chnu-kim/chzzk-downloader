@@ -11,7 +11,7 @@ vi.mock('../api', () => ({
 const api = vi.mocked(await import('../api'));
 const { ChannelsStore } = await import('./channels.svelte');
 
-const ch = (channelId: string, own = false): MyChannelDto => ({ channelId, channelName: `채널 ${channelId}`, own });
+const ch = (channelId: string, own = false): MyChannelDto => ({ channelId, channelName: `채널 ${channelId}`, own, photo: null });
 const video = (videoNo: number): ChannelVideoDto => ({ videoNo, title: `영상 ${videoNo}`, replay: true, publishedMs: null, publishDate: null, durationSecs: 60, adult: false, thumbnail: null });
 const clip = (clipId: string): ChannelClipDto => ({ clipId, title: clipId, createdDate: null, durationSecs: 30, adult: false, thumbnail: null });
 const videos = (channelId: string, over: Partial<ChannelVideosDto> = {}): ChannelVideosDto => ({ channelId, videos: [video(1)], truncated: false, fetchedAt: 100, error: null, ...over });

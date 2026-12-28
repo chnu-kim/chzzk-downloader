@@ -584,8 +584,10 @@ export function releaseStatus(mode, needsJson) {
   if (!['tag', 'rehearsal'].includes(mode)) throw new Error(`RELEASE_MODE는 tag|rehearsal: ${mode}`);
   const bad = Object.entries(needs)
     .filter(([, v]) => ['failure', 'cancelled'].includes(v?.result))
-    .map(([id]) => id)
-    .sort();
+    .map(([id]) => id);
+  // 맥은 빌드했는데 올리지 않은 태그(deploy-worker가 꺼져 건너뜀)는 녹색이 아니다(cicd.md 구현 중 변경 143)
+  if (mode === 'tag' && needs['build-mac']?.result === 'success' && needs['sign-publish-mac']?.result === 'skipped') bad.push('sign-publish-mac');
+  bad.sort();
   return { loop: mode === 'tag' ? 'release' : 'release-rehearsal', status: bad.length ? 'fail' : 'ok', jobs: bad };
 }
 

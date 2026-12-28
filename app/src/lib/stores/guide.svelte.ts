@@ -16,8 +16,8 @@ import { settings } from './settings.svelte';
 import { ui } from './ui.svelte';
 
 export class GuideStore {
-  /** 지금 보일 첫 카드. 처음 설치했는가, 앞 버전에서 올라왔는가 */
-  card: 'installed' | 'updated' | null = $state(null);
+  /** 지금 보일 첫 카드. 처음 설치했는가, 앞 버전에서 올라왔는가. `news`는 둘러볼 영상이 없어 바뀐 것만 알린다 */
+  card: 'installed' | 'updated' | 'news' | null = $state(null);
   step: GuideStep | null = $state(null);
   /** 말풍선을 잠깐 숨긴다(구간을 넣고 창이 남았다) */
   hidden = $state(false);
@@ -32,6 +32,8 @@ export class GuideStore {
   #held = $state(false);
   /** 이 실행에서 답했다. 저장에 실패해도 다시 묻지 않는다 */
   #answered = $state(false);
+  /** 이 실행에서 바뀐 것을 알렸다. 저장에 실패해도 다시 알리지 않는다 */
+  #told = $state(false);
   #tipDone = $state(false);
   /** 홈에서 목록이 오기를 기다렸다가 시작한다 */
   #waiting = $state(false);
@@ -54,6 +56,8 @@ export class GuideStore {
       home.videoCards.length === 0 &&
       channels.list.length > 1 &&
       settings.dto?.guideTipSeen === false &&
+      // 화면이 바뀐 것을 먼저 알린다
+      (settings.dto.guide !== 'updated' || this.#held || this.#answered || this.#told) &&
       !this.#tipDone &&
       this.card === null &&
       this.step === null &&
@@ -109,9 +113,12 @@ export class GuideStore {
       this.#held = true;
       return;
     }
-    if (list !== 'ok' || home.downloadable < 1) return;
+    const tour = home.downloadable >= 1;
+    if (list !== 'ok' || (!tour && (kind !== 'updated' || this.#told || home.videoCards.length > 0))) return;
     if (banners.which !== null || settings.legacyCandidate || resolver.state.kind !== 'idle' || busy()) this.#held = true;
-    else this.card = kind;
+    else if (!tour) this.card = 'news';
+    // 바뀐 것은 이미 알렸다: 고르는 방법만 말한다
+    else this.card = kind === 'noticed' || this.#told ? 'installed' : kind;
   }
 
   #begin() {
@@ -200,8 +207,12 @@ export class GuideStore {
   }
 
   closeCard(): void {
+    const news = this.card === 'news';
     this.card = null;
-    this.#answer();
+    if (news) {
+      this.#told = true;
+      void this.#save({ guide: 'noticed' });
+    } else this.#answer();
   }
 
   /** 다른 대화상자에 자리를 내준다. 답이 아니다: 다음에 켤 때 다시 뜬다 */

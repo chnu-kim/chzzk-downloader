@@ -105,7 +105,6 @@ describe('카드가 뜨는 조건', () => {
 
   it.each<[string, () => void, () => void]>([
     ['목록을 불러오는 중', () => (channels.videos = null), () => (channels.videos = channelVideos([1]))],
-    ['영상 없는 채널', () => (channels.videos = channelVideos([])), () => (channels.videos = channelVideos([1]))],
     ['누를 영상이 모두 받는 중', () => ((channels.videos = channelVideos([3])), setJobs(job(3, { status: 'running' }))), () => setJobs()],
     ['생방송 탭', () => home.setTab('live'), () => home.setTab('videos')],
     ['클립 탭', () => home.setTab('clips'), () => home.setTab('videos')],
@@ -120,6 +119,48 @@ describe('카드가 뜨는 조건', () => {
     clear();
     flushSync();
     expect(guide.card).toBe('updated');
+  });
+
+  it('영상 없는 채널이면 업데이트한 사람에게는 바뀐 것만 알리고, 영상이 생기면 둘러보기를 권한다', async () => {
+    restart(() => (channels.videos = channelVideos([])));
+    expect([guide.card, guide.hint]).toEqual(['news', false]);
+    guide.closeCard();
+    await settle();
+    expect(saves()).toEqual([{ guide: 'noticed' }]);
+    expect([guide.card, guide.hint]).toEqual([null, true]);
+    channels.videos = channelVideos([1]);
+    flushSync();
+    expect(guide.card).toBe('installed');
+    guide.closeCard();
+    await settle();
+    expect(saves()).toEqual([{ guide: 'noticed' }, { guide: 'done' }]);
+  });
+
+  it('알림만 본 사람은 다시 켜도 영상이 있을 때까지 기다린다', () => {
+    restart(() => ((settings.dto = settingsDto({ guide: 'noticed' })), (channels.videos = channelVideos([]))));
+    expect(guide.card).toBeNull();
+    channels.videos = channelVideos([1]);
+    flushSync();
+    expect(guide.card).toBe('installed');
+  });
+
+  it('처음 설치한 사람은 영상이 있을 때까지 기다린다', () => {
+    restart(() => ((settings.dto = settingsDto({ guide: 'installed' })), (channels.videos = channelVideos([]))));
+    expect(guide.card).toBeNull();
+    channels.videos = channelVideos([1]);
+    flushSync();
+    expect(guide.card).toBe('installed');
+  });
+
+  it('알린 것을 저장하지 못해도 이 실행에서는 다시 알리지 않는다', async () => {
+    vi.mocked(api.updateSettings).mockRejectedValue(err('io'));
+    restart(() => (channels.videos = channelVideos([])));
+    guide.closeCard();
+    await settle();
+    expect([guide.card, settings.dto?.guide]).toEqual([null, 'updated']);
+    channels.videos = channelVideos([1]);
+    flushSync();
+    expect(guide.card).toBe('installed');
   });
 
   it.each<[string, () => void, () => void]>([
@@ -315,7 +356,8 @@ describe('둘러보기', () => {
 });
 
 describe('닉네임 말풍선', () => {
-  beforeEach(() => restart(() => (channels.videos = channelVideos([]))));
+  // 화면이 바뀐 것은 이미 알렸다
+  beforeEach(() => restart(() => ((stored = settings.dto = settingsDto({ guide: 'noticed', guideTipSeen: false })), (channels.videos = channelVideos([])))));
 
   it('영상 없는 채널이고 채널이 둘 이상이면 뜬다', () => {
     expect(guide.hint).toBe(true);
@@ -348,6 +390,6 @@ describe('닉네임 말풍선', () => {
     expect(saves()).toEqual([{ guideTipSeen: true }]);
     channels.videos = channelVideos([1]);
     flushSync();
-    expect(guide.card).toBe('updated');
+    expect(guide.card).toBe('installed');
   });
 });

@@ -2,6 +2,10 @@
    layout.css의 좁은 창 규칙이 덮는 값과 자식 부품까지 닿는 규칙만 둔다: .svelte의 <style>은 특이도가 한 단계 높아 layout.css가 이기지 못한다.
    그 밖의 치수는 각 .svelte의 <style>에 둔다. */
 
+/* 위 막대는 창 전체 폭이다(`Toolbar class="topbar"`): 본문 열 폭으로 좁히지 않는다 */
+.topbar > .col {
+  max-width: none;
+}
 /* 위 막대의 한 줄: 앱 이름 | 주소 칸 | 내 파일·계정·설정 */
 .topbar-row {
   display: flex;

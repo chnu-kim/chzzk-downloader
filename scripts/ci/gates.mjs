@@ -710,7 +710,7 @@ export const AREAS = [...SKIP_AREAS, ...Object.keys(AREA_ONLY)];
 // 허용한다. 영역 안의 키 순서가 그 영역 guard 절의 작업 순서다(절 순서는 AREAS, parity ciOkGuard).
 export const CODE_GATED_JOBS = {
   supply: 'app', rust: 'app', frontend: 'frontend', worker: 'worker', 'tauri-clippy': 'app',
-  tauri: 'app', coverage: 'app', 'bundle-linux': 'app', 'smoke-install-linux': 'app', 'bundle-windows': 'installer',
+  tauri: 'app', macos: 'app', coverage: 'app', 'bundle-linux': 'app', 'smoke-install-linux': 'app', 'bundle-windows': 'installer',
 };
 
 // pull_request에서는 돌지 않는 작업(ci.yml 작업 id, `if: github.event_name != 'pull_request'`). push(master)·dispatch에서

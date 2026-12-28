@@ -1,6 +1,6 @@
 // 웹 E2E(docs/design/cicd.md §6, gate `e2e-web`). 실제 프로덕션 dist를 `vite preview`로 띄우고, 가짜 Rust 백엔드
 // (e2e/mock/backend.ts, mockIPC)를 앱보다 먼저 싣는다. 판정은 종료 코드뿐이고 실패하면 trace를 남긴다.
-// 결정성: 재시도 없음, 작업자 하나, 고정 locale·시간대·색 모드·모션, test.only 금지. 산출물은 모두 ../target/e2e-web/.
+// 결정성: 재시도 없음, 시험마다 새 페이지(작업자 넷이 나눠 돌고 서로 공유하는 상태가 없다, cicd.md 구현 중 변경 140), 고정 locale·시간대·색 모드·모션, test.only 금지. 산출물은 모두 ../target/e2e-web/.
 // 프로젝트 둘: chromium(앱 흐름)과 gallery(design-gallery, docs/design/system/governance.md §2.6: gallery.spec.ts는 gallery.html의 ui/ 매트릭스를
 // 환경 행렬로 axe·대상 크기·포커스 링·계산값 검사하고, screens.spec.ts는 실제 앱 + 가짜 백엔드로 기능 화면을 같은 방식으로 검사한다).
 // gallery는 CHZZK_GALLERY=1로 만든 dist가 있어야 한다(e2e-web gate가 그렇게 빌드한다).
@@ -17,7 +17,7 @@ export default defineConfig({
   outputDir: `${OUT}/results`,
   globalSetup: './e2e/global-setup.ts',
   fullyParallel: false,
-  workers: 1,
+  workers: 4,
   retries: 0,
   forbidOnly: true,
   timeout: 30_000,
@@ -37,7 +37,7 @@ export default defineConfig({
   },
   projects: [
     { name: 'chromium', testIgnore: ['gallery.spec.ts', 'screens.spec.ts', 'shots.spec.ts'], use: { browserName: 'chromium' } },
-    { name: 'gallery', testMatch: ['gallery.spec.ts', 'screens.spec.ts'], use: { browserName: 'chromium' } },
+    { name: 'gallery', testMatch: ['gallery.spec.ts', 'screens.spec.ts'], fullyParallel: true, use: { browserName: 'chromium' } },
   ],
   webServer: {
     // dist는 gate가 먼저 만든다(pnpm build). preview는 빌드하지 않는다.

@@ -46,6 +46,11 @@ const cut = (id = 1, over: Partial<JobDto> = {}) => rec(id, { title: '끊긴 방
 const recorded = (id: number, over: Partial<LibraryRecordDto> = {}) =>
   libraryRecord(id, { title: `녹화 ${id}`, content: { kind: 'live', channelId: MY_CHANNEL_ID }, channelId: MY_CHANNEL_ID, origin: 'recorded', playbackKind: 'live', broadcastAt: '2026-12-20 20:00:00', ...over });
 const put = (j: JobDto) => (jobs.state = applyEvent(jobs.state, { type: 'status', job: j }));
+/** 다른 채널 셋이 녹화 자리를 다 썼다 */
+const fill = () => {
+  for (const id of [91, 92, 93]) put(recording(id, { channelId: OTHER_CHANNEL_ID }));
+  flushSync();
+};
 const drop = (id: number) => (jobs.state = applyEvent(jobs.state, { type: 'removed', id }));
 
 function setLive(s: ChannelLiveStatusDto) {
@@ -90,20 +95,33 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('지금 방송 줄', () => {
-  it('[녹화하기]를 누르면 바로 넣고, 초점은 바뀐 줄의 단추로 간다', async () => {
+  it('[녹화하기]를 누르면 바로 넣고, 초점은 [녹화 마치기]로 가서 녹화가 시작돼도 남는다', async () => {
     render(LiveTab);
     await user.click(button(t('card.live.start')));
+    await waitFor(() => expect(button(t('action.stopRecording'))).toHaveFocus());
+    expect(api.enqueue).toHaveBeenCalledTimes(1);
+    expect(within(row()).queryByText(t('live.now.wait.body'))).toBeNull();
+    put(recording(50));
+    flushSync();
+    expect(button(t('action.stopRecording'))).toHaveFocus();
+  });
+
+  it('자리가 없어 [녹화 대기]를 누르면 초점은 [취소]로 간다', async () => {
+    fill();
+    render(LiveTab);
+    await user.click(button(t('live.now.queue')));
     const cancel = await screen.findByRole('button', { name: t('a11y.cancelLive', { title: '지금 하는 방송' }) });
     expect(api.enqueue).toHaveBeenCalledTimes(1);
     expect(cancel).toHaveFocus();
     expect(within(row()).getByText(t('live.now.wait.body'))).toBeInTheDocument();
   });
 
-  it('[취소]하면 새로 생긴 [녹화하기]로, 그새 방송이 끝났으면 줄로 초점이 간다', async () => {
+  it('[취소]하면 새로 생긴 [녹화 대기]로, 그새 방송이 끝났으면 줄로 초점이 간다', async () => {
+    fill();
     put(rec(3));
     render(LiveTab);
     await user.click(button(t('a11y.cancelLive', { title: '지금 하는 방송' })));
-    await waitFor(() => expect(button(t('card.live.start'))).toHaveFocus());
+    await waitFor(() => expect(button(t('live.now.queue'))).toHaveFocus());
 
     put(rec(4));
     channels.live = null;

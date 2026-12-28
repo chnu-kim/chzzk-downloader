@@ -51,18 +51,19 @@ export function liveNowState(
   const mine = jobs
     .filter((e) => isRecordingOf(e.job, own.channelId) && ORDER[e.job.status] !== undefined && !isFinishing(e.job, e.progress))
     .sort((a, b) => ORDER[a.job.status]! - ORDER[b.job.status]! || b.job.createdAt - a.job.createdAt || b.job.id - a.job.id)[0];
-  if (mine) return { kind: recordingKind(mine.job, mine.progress), job: mine.job };
+  const busy = jobs.filter(({ job }) => job.playbackKind === 'live' && (job.status === 'running' || job.status === 'pausing')).length;
+  if (mine) return { kind: recordingKind(mine.job, mine.progress, busy >= MAX_LIVE), job: mine.job };
   if (status.failed) return { kind: 'error' };
   if (!status.checked) return { kind: 'checking' };
   const { live } = status;
   if (!live) return { kind: 'off' };
   if (live.adult && !own.sendsLogin) return { kind: 'adult', live };
-  const busy = jobs.filter(({ job }) => job.playbackKind === 'live' && (job.status === 'running' || job.status === 'pausing')).length;
   return busy >= MAX_LIVE ? { kind: 'full', live, busy } : { kind: 'on', live };
 }
 
-function recordingKind(job: JobDto, progress: ProgressDto | null): 'starting' | 'rec' | 'net' | 'stopping' | 'wait' {
-  if (job.status === 'queued') return 'wait';
+function recordingKind(job: JobDto, progress: ProgressDto | null, full: boolean): 'starting' | 'rec' | 'net' | 'stopping' | 'wait' {
+  // 자리가 있으면 셸이 곧바로 시작한다: 앞의 녹화를 기다린다고 적지 않는다
+  if (job.status === 'queued') return full ? 'wait' : 'starting';
   if (job.status === 'pausing' || progress?.phase === 'finalizing') return 'stopping';
   if (progress?.phase === 'waitingNetwork') return 'net';
   return !progress || progress.phase === 'resolving' ? 'starting' : 'rec';

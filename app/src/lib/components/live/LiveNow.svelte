@@ -1,5 +1,5 @@
 <script lang="ts">
-  // 지금 방송 줄(patterns.md §3.6). 값을 받아 그리기만 한다: 갤러리와 시험이 같은 부품으로 모든 상태를 본다.
+  // 지금 방송 줄(patterns.md §3.3). 값을 받아 그리기만 한다: 갤러리와 시험이 같은 부품으로 모든 상태를 본다.
   import { t } from '../../copy/ko';
   import type { NowActionId, NowView } from '../../live/nowView';
   import Button from '../ui/Button.svelte';

@@ -31,7 +31,9 @@ describe('liveNowState', () => {
     ['rec', on, [running(1)], {}],
     ['stopping', on, [rec(1, { status: 'pausing', recordingStartedAt: 1 }, liveProg())], {}],
     ['stopping', on, [rec(1, { recordingStartedAt: 1 }, liveProg({ phase: 'finalizing' }))], {}],
-    ['wait', on, [rec(1, { status: 'queued' })], {}],
+    ['wait', on, [...others(3), rec(1, { status: 'queued' })], {}],
+    // 자리가 있으면 셸이 곧바로 시작한다: 앞의 녹화를 기다린다는 말을 잠깐이라도 보이지 않는다
+    ['starting', on, [...others(2), rec(1, { status: 'queued' })], {}],
     ['checking', { live: null, checked: false, failed: false }, [], {}],
     ['error', failed, [], {}],
     ['off', off, [], {}],

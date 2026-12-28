@@ -104,7 +104,7 @@ describe('record', () => {
     expect(say).toHaveBeenCalledWith(t('card.added'));
     flushSync();
     expect(live.starting).toBe(false);
-    expect(live.now).toMatchObject({ kind: 'wait', job: { id: 50 } });
+    expect(live.now).toMatchObject({ kind: 'starting', job: { id: 50 } });
   });
 
   it('넣은 작업이 목록에 올 때까지 단추를 돌려주지 않는다', async () => {

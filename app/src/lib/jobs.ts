@@ -189,7 +189,8 @@ export function stoppedFraction(job: JobDto): number | null {
  */
 export function displayPercent(job: JobDto, p: ProgressDto | null | undefined): number | null {
   const f = p ? (p.phase === 'resolving' ? null : progressFraction(job, p)) : stoppedFraction(job);
-  return f == null ? null : Math.min(99, Math.floor(f * 100));
+  // 57/100 × 100은 56.99…다: 소수 계산의 끝자리만 메우고 내린다
+  return f == null ? null : Math.min(99, Math.floor(f * 100 + 1e-9));
 }
 
 export interface BarView {

@@ -533,6 +533,8 @@ describe('작업 행 진행 영역 표(patterns.md §3.2): 상태마다 막대·
   it('퍼센트는 늘 100 미만이다(P-6): 완료 행에서만 100%', () => {
     const done = job(1, { status: 'running', progress: prog({ bytes: 4_294_967_296 }) });
     expect(displayPercent(done, done.progress)).toBe(99);
+    // 소수 계산의 끝자리 때문에 하나 작게 보이지 않는다(57/100 × 100 = 56.99…)
+    for (const n of [7, 28, 29, 57, 58]) expect(displayPercent(done, prog({ bytes: n, totalBytes: 100 }))).toBe(n);
     expect(barView(done, done.progress)?.percent).toBe('99%');
     // 값을 아는 막대에는 valuetext가 없다(aria-valuenow만, DC-19 ⑤)
     expect(barView(done, done.progress)?.valueText).toBeNull();

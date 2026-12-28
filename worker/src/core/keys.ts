@@ -3,7 +3,7 @@
 // SHA256SUMS 해석은 xtask manifest::parse_sums와 같은 규칙이고, 틀리면 null(사용자에게는 META만 보인다, 닫힌 쪽).
 import { parseVersion } from "./semver";
 
-/** 배포 줄(구현 중 변경 137): main = Windows·Linux(옛 버전은 맥까지), mac = 맥. 두 줄은 폴더만 다르고 문법이 같으며 최신 버전은 다를 수 있다 */
+/** 배포 줄(구현 중 변경 138): main = Windows·Linux(옛 버전은 맥까지), mac = 맥. 두 줄은 폴더만 다르고 문법이 같으며 최신 버전은 다를 수 있다 */
 export type ReleaseLine = "main" | "mac";
 
 export type ReleasePath =

@@ -267,7 +267,7 @@ describe("설치 파일 /download(ADR-0045)", () => {
     expect(count(t, /btn-primary/g)).toBe(0);
   });
 
-  // 맥 줄 분리(worker.md 구현 중 변경 137): 새 문구 없이 있는 문장(최신 버전 줄·표 이름)만 다시 쓴다
+  // 맥 줄 분리(worker.md 구현 중 변경 138): 새 문구 없이 있는 문장(최신 버전 줄·표 이름)만 다시 쓴다
   const MV = "0.1.9";
   const macRow = { id: "dmg" as const, file: `chzzk-downloader_${MV}_darwin-aarch64.dmg`, sha256: hex("9") };
   const SPLIT: Downloads = { kind: "ok", version: V, pubDate: "2030-01-01", rows: [macRow, ...ROWS.slice(1)], mac: { kind: "ok", version: MV, pubDate: "2029-12-01" } };

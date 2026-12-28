@@ -174,7 +174,7 @@ describe("Worker 이름 변경 전환(구현 중 변경 103): 옛 앱이 출처 
   });
 });
 
-describe("맥 줄 분리(구현 중 변경 137)", () => {
+describe("맥 줄 분리(구현 중 변경 138)", () => {
   const V3 = "0.3.1";
   const MAC = "darwin-aarch64";
   interface Served {

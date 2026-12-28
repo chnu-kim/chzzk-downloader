@@ -86,7 +86,7 @@ export const ROUTES: readonly Route[] = [
   { method: "GET", pattern: "/update/:current", auth: "update", handler: update },
   { method: "GET", pattern: "/releases/**", auth: "release", handler: releases },
   { method: "HEAD", pattern: "/releases/**", auth: "release", handler: releases },
-  // 맥 줄(구현 중 변경 137): 폴더만 다르고 같은 핸들러다
+  // 맥 줄(구현 중 변경 138): 폴더만 다르고 같은 핸들러다
   { method: "GET", pattern: "/releases-mac/**", auth: "release", handler: releases },
   { method: "HEAD", pattern: "/releases-mac/**", auth: "release", handler: releases },
   // 공개 페이지는 쿠키를 읽지 않는다(ADR-0041): 랜딩·설치 파일·문서·정책. 내 기기만 웹 세션을 본다(ADR-0043)

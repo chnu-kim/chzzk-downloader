@@ -1,6 +1,6 @@
 // 랜딩 `/`·설치 파일 `/download`·내 기기 `/me`·웹 로그아웃(docs/design/worker.md §8.2·§9.5, 구현 중 변경 38, ADR-0038·0043·0045).
 // 랜딩과 /download는 공개 페이지라 쿠키를 읽지 않는다(DO 0회, ADR-0041). /me만 웹 세션·flash를 읽는다(R2 0회).
-// R2 호출(ADR-0045, 구현 중 변경 137): 랜딩 = 보이는 줄의 latest.json + service/notice.json(공지 배너) 2회. 맥으로 들어왔는데 맥 줄이
+// R2 호출(ADR-0045, 구현 중 변경 138): 랜딩 = 보이는 줄의 latest.json + service/notice.json(공지 배너) 2회. 맥으로 들어왔는데 맥 줄이
 // 아직 없으면 기본 줄까지 3회. /download = 두 줄의 latest.json + 줄마다 SHA256SUMS로 4회 이하.
 // 맥의 버전·파일·해시는 맥 줄에서, 나머지는 기본 줄에서 온다. 맥 줄이 없으면 모두 기본 줄이다(분리 전과 같다).
 // latest.json은 isolate 캐시 60초, 공지는 /notice와 같은 캐시 60초, SHA256SUMS는 /releases와 같은 캐시다.

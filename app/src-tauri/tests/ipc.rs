@@ -1821,7 +1821,7 @@ fn update_check_reports_available_with_bearer() {
     );
 }
 
-/// 플러그인이 쿼리의 `{{target}}`을 실제로 채우는가(worker.md 구현 중 변경 137). 받는 폴더가 맥 줄이어도 출처가 같으면 받는다
+/// 플러그인이 쿼리의 `{{target}}`을 실제로 채우는가(worker.md 구현 중 변경 138). 받는 폴더가 맥 줄이어도 출처가 같으면 받는다
 #[test]
 fn update_check_sends_the_os_and_accepts_the_mac_folder() {
     let target = tauri_plugin_updater::target().unwrap();

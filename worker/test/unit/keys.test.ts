@@ -31,7 +31,7 @@ describe("parseReleasePath", () => {
     [`/releases/1.0.0/${"a".repeat(128)}`, "1.0.0", "a".repeat(128)],
   ])("통과: %s", (p, version, file) => {
     expect(parseReleasePath(p)).toEqual({ kind: "file", line: "main", version, file, key: `releases/${version}/${file}` });
-    // 맥 줄은 접두만 다르고 문법이 같다(구현 중 변경 137)
+    // 맥 줄은 접두만 다르고 문법이 같다(구현 중 변경 138)
     expect(parseReleasePath(p.replace("/releases/", "/releases-mac/"))).toEqual({ kind: "file", line: "mac", version, file, key: `releases-mac/${version}/${file}` });
   });
 

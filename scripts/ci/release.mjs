@@ -792,7 +792,7 @@ export async function probeVerifyWorker({ base, token, key = LATEST_KEY, fetchIm
   try {
     const r = await fetchImpl(`${base}/${key}`, { method: 'GET', redirect: 'manual', headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(timeoutMs) });
     await r.body?.cancel().catch(() => {});
-    // 맥 줄을 모르는 옛 Worker는 그 자리에 HTML 404를 준다. 아는 Worker의 404(아직 없는 객체)는 JSON이다(worker.md 구현 중 변경 137)
+    // 맥 줄을 모르는 옛 Worker는 그 자리에 HTML 404를 준다. 아는 Worker의 404(아직 없는 객체)는 JSON이다(worker.md 구현 중 변경 138)
     if (r.status === 404 && key !== LATEST_KEY && !/^application\/json\b/.test(r.headers?.get('content-type') ?? '')) {
       return { code: 1, status: 404, message: '태그 릴리스 Worker 프로브 실패(HTTP 404): 나가 있는 Worker가 이 배포 줄을 모른다(deploy-worker가 먼저다)' };
     }
@@ -1717,7 +1717,7 @@ export function parseWorkerArgs(argv) {
 // cred: ci = CI 토큰, none = Authorization 없음, garbage = CI 토큰도 앱 토큰도 아닌 Bearer. 이 표는 worker/test/deploy-contract.mjs의
 // deploy 행과 같아야 한다(release.test.mjs가 대조하고, 같은 표를 worker/test/http/update.test.ts가 진짜 Worker로 본다)
 export const GARBAGE_BEARER = 'not-a-token';
-// update-latest는 ?os=windows다: os가 없으면 옛 맥 앱을 위해 맥 항목을 합쳐 주므로 latest.json과 바이트가 달라질 수 있다(worker.md 구현 중 변경 137)
+// update-latest는 ?os=windows다: os가 없으면 옛 맥 앱을 위해 맥 항목을 합쳐 주므로 latest.json과 바이트가 달라질 수 있다(worker.md 구현 중 변경 138)
 export const WORKER_CHECKS = [
   { id: 'update-latest', path: () => '/update/0.0.0?os=windows', cred: 'ci' },
   { id: 'update-current', path: (v) => `/update/${v}`, cred: 'ci' },

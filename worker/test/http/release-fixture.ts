@@ -23,7 +23,7 @@ export async function seedDist(): Promise<Map<string, Uint8Array>> {
   return seed;
 }
 
-/** 맥 줄(releases-mac/, darwin만, worker.md 구현 중 변경 137)을 env.DIST에 넣는다. 끝나면 clearMac으로 지운다(다른 시험은 맥 줄이 없는 상태를 본다) */
+/** 맥 줄(releases-mac/, darwin만, worker.md 구현 중 변경 138)을 env.DIST에 넣는다. 끝나면 clearMac으로 지운다(다른 시험은 맥 줄이 없는 상태를 본다) */
 export async function seedMac(versions: readonly string[], pubDate?: string): Promise<Map<string, Uint8Array>> {
   const seed = await buildSeed(TABLE, versions, { dir: "releases-mac", oses: ["darwin"], ...(pubDate === undefined ? {} : { pubDate }) });
   for (const [k, v] of seed) await env.DIST.put(k, v);

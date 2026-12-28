@@ -109,7 +109,7 @@ const MATRIX: Readonly<Record<string, readonly MatrixCase[]>> = {
     { name: "DMG", request: plain(R(DMG), "HEAD"), expect: by(200, 200, 401, 403, 200, 200, 200, 401) },
     { name: "latest.json", request: plain("/releases/latest.json", "HEAD"), expect: by(401, 403, 401, 403, 401, 401, 200, 401) },
   ],
-  // 맥 줄(구현 중 변경 137): /releases/**와 같은 자격
+  // 맥 줄(구현 중 변경 138): /releases/**와 같은 자격
   "GET /releases-mac/**": [
     { name: "DMG", request: plain(`/releases-mac/${V2}/${DMG}`), expect: by(200, 200, 401, 403, 200, 200, 200, 401) },
     { name: "latest.json", request: plain("/releases-mac/latest.json"), expect: by(401, 403, 401, 403, 401, 401, 200, 401) },

@@ -77,7 +77,7 @@ interface Row {
 const ETAG = "$ETAG";
 const INM = { "If-None-Match": ETAG };
 const UA_MAC = { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15" };
-/** 요청 하나의 R2 상한(구현 중 변경 137): 설치 파일은 두 줄이라 4, 맥으로 들어온 랜딩은 맥 줄이 없을 때만 3, 나머지는 2 */
+/** 요청 하나의 R2 상한(구현 중 변경 138): 설치 파일은 두 줄이라 4, 맥으로 들어온 랜딩은 맥 줄이 없을 때만 3, 나머지는 2 */
 const maxOf = (path: string, mac: boolean): number => (path === "/download" ? 4 : path === "/" && mac ? 3 : 2);
 const ROWS: readonly Row[] = [
   { n: 1, cred: "ci", path: LATEST, status: 200, get: 1, head: 0 },
@@ -157,7 +157,7 @@ const ROWS: readonly Row[] = [
   { n: 65, cred: "none", path: LATEST, status: 401, get: 0, head: 0, rpc: 0 },
   { n: 66, cred: "none", path: R("previous"), status: 401, get: 0, head: 0, rpc: 0 },
   { n: 67, cred: "none", path: R("unlisted.bin"), cache: "miss", status: 401, get: 1, head: 0, rpc: 0 },
-  // 사이트 개편(ADR-0041·0043·0045): 공개 페이지는 쿠키가 있어도 DO 0회, 내 기기는 R2 0회. 설치 파일은 두 줄의 latest.json + 줄마다 SHA256SUMS(구현 중 변경 137)
+  // 사이트 개편(ADR-0041·0043·0045): 공개 페이지는 쿠키가 있어도 DO 0회, 내 기기는 R2 0회. 설치 파일은 두 줄의 latest.json + 줄마다 SHA256SUMS(구현 중 변경 138)
   { n: 68, cred: "web", path: "/download", cache: "miss", status: 200, get: 3, head: 0, rpc: 0 },
   { n: 69, cred: "web", path: "/download", cache: "hit", status: 200, get: 0, head: 0, rpc: 0 },
   { n: 70, cred: "web", path: "/me", status: 200, get: 0, head: 0, rpc: 2 },
@@ -169,7 +169,7 @@ const ROWS: readonly Row[] = [
   { n: 76, cred: "web", path: "/privacy", status: 200, get: 0, head: 0, rpc: 0 },
   { n: 77, cred: "web", path: "/help", status: 200, get: 0, head: 0, rpc: 0 },
   { n: 78, cred: "web", path: "/nope", status: 404, get: 0, head: 0, rpc: 0 },
-  // 맥 줄(구현 중 변경 137). 이 표의 R2에는 맥 줄이 없다: 물러나는 길의 수다. 맥 줄이 있을 때는 아래 시험이 센다
+  // 맥 줄(구현 중 변경 138). 이 표의 R2에는 맥 줄이 없다: 물러나는 길의 수다. 맥 줄이 있을 때는 아래 시험이 센다
   { n: 79, cred: "app", path: "/update/0.1.0?os=windows", status: 200, get: 1, head: 0 },
   { n: 80, cred: "app", path: "/update/0.1.0?os=darwin", status: 200, get: 2, head: 0 },
   { n: 81, cred: "none", path: "/", headers: UA_MAC, cache: "miss", status: 200, get: 3, head: 0, rpc: 0 },
@@ -256,7 +256,7 @@ it.each(ROWS.map((r) => [`#${r.n} ${r.cred} ${r.method ?? "GET"} ${r.path} ${JSO
   if (row.rpc !== undefined) expect(a.calls.n).toBe(row.rpc);
 });
 
-describe("맥 줄이 있을 때(구현 중 변경 137)", () => {
+describe("맥 줄이 있을 때(구현 중 변경 138)", () => {
   const noMac = "0.3.1";
   beforeAll(async () => {
     await seedMac([V2]);

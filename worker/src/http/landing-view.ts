@@ -61,7 +61,7 @@ function dateOf(iso: string | null): string | null {
 
 const releaseHref = (line: ReleaseLine, version: string, file: string): string => `/${LINE_DIR[line]}/${version}/${file}`;
 
-/** 그 운영체제의 파일이 온 줄과 버전·날짜(구현 중 변경 137). 맥 줄이 없으면 맥도 기본 줄이고, 맥 줄을 읽지 못했으면 맥은 null이다 */
+/** 그 운영체제의 파일이 온 줄과 버전·날짜(구현 중 변경 138). 맥 줄이 없으면 맥도 기본 줄이고, 맥 줄을 읽지 못했으면 맥은 null이다 */
 interface Shown {
   readonly line: ReleaseLine;
   readonly version: string;

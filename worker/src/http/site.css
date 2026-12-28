@@ -650,6 +650,10 @@ td .cell-who {
   font-size: var(--text-sub);
   line-height: var(--leading-sub);
 }
+/* 로그인 버튼 아래 처리방침 링크: 버튼이 돋보이게 링크 파랑 대신 흐린 글자색(ADR-0901) */
+.privacy-link a:not(.btn) {
+  color: var(--fg-muted);
+}
 /* 판 아래쪽 보조 영역(되돌리기 동작 등): 다음 할 일 링크 뒤 */
 .status-aside {
   padding-top: var(--space-16);
@@ -1222,17 +1226,7 @@ form > * + * {
   font-family: var(--font-mono);
 }
 
-/* 랜딩 CTA 블록(로그인 전 고지 + 폼, 큰 버튼 + meta 줄): 안쪽 간격 */
-/* 로그인 전 고지: 읽을 수 있되 버튼보다 앞에 나서지 않는다 */
-.cta > h2 {
-  font-size: var(--text-title);
-  line-height: var(--leading-title);
-}
-.cta > ul {
-  color: var(--fg-muted);
-  font-size: var(--text-small);
-  line-height: var(--leading-small);
-}
+/* 로그인 폼 묶음(약관 한 줄, 큰 버튼, 처리방침 링크): 안쪽 간격 */
 .cta > * + * {
   margin-top: var(--space-12);
 }

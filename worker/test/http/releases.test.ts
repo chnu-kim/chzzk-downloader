@@ -110,7 +110,7 @@ describe("문법 400(자격 없이도)", () => {
   });
 });
 
-describe("맥 줄 /releases-mac/**(구현 중 변경 137): /releases/**와 같은 규칙", () => {
+describe("맥 줄 /releases-mac/**(구현 중 변경 138): /releases/**와 같은 규칙", () => {
   const M = (name: string, v = V2) => `/releases-mac/${v}/${name}`;
   let mac: Map<string, Uint8Array>;
   beforeAll(async () => {

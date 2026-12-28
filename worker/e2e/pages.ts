@@ -64,7 +64,7 @@ const sums = new Map(
 
 // 설치 파일 표는 로그인과 상관없이 보인다(worker.md 구현 중 변경 113). 랜딩은 latest.json 요약만 쓴다(web.md §15-40)
 const downloads: Downloads = { kind: "ok", version: VERSION, pubDate: "2026-01-01", rows: landingRows(VERSION, sums) };
-/** 맥이 한 버전 뒤처진 상태(맥 줄 분리, worker.md 구현 중 변경 137): 카드의 버전 줄과 해시 표가 둘로 나뉜다 */
+/** 맥이 한 버전 뒤처진 상태(맥 줄 분리, worker.md 구현 중 변경 138): 카드의 버전 줄과 해시 표가 둘로 나뉜다 */
 const MAC_VERSION = "0.1.1";
 const splitDownloads: Downloads = {
   ...downloads,

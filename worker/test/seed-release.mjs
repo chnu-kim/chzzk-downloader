@@ -68,7 +68,7 @@ export async function sha256Hex(bytes) {
 
 /**
  * 한 버전: Map<key, Uint8Array>. 산출물·.sig·SHA256SUMS·manifest.json·previous(previous 문자열, 줄바꿈 없음).
- * dir·oses는 맥 줄(releases-mac/, darwin만)과 맥이 빠진 기본 줄을 만들 때 쓴다(worker.md 구현 중 변경 137)
+ * dir·oses는 맥 줄(releases-mac/, darwin만)과 맥이 빠진 기본 줄을 만들 때 쓴다(worker.md 구현 중 변경 138)
  */
 export async function buildRelease(table, { version, previous, base = SEED_BASE, pubDate = SEED_PUB_DATE, size = SEED_SIZE, dir = "releases", oses = OSES }) {
   const out = new Map();

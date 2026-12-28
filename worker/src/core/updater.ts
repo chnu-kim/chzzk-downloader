@@ -5,7 +5,7 @@
 //   - latest > current → update(platforms[*].url의 출처가 이미 origin이면 같은 바이트 객체를 그대로, 아니면 출처만 origin으로 바꾼 본문.
 //     앱은 컴파일된 Worker 출처와 다른 url을 거부하므로 두 Worker가 한 R2를 읽는 전환기(구현 중 변경 103)에 응답하는 Worker에 맞춘다)
 //   - 그 밖 → none
-// 맥 줄(구현 중 변경 137): 맥 앱은 ?os=darwin으로 맥 줄만 본다. os를 보내지 않는 옛 앱(0.24.0 이하)에게는 두 줄의 버전이 같을 때만
+// 맥 줄(구현 중 변경 138): 맥 앱은 ?os=darwin으로 맥 줄만 본다. os를 보내지 않는 옛 앱(0.25.0 이하)에게는 두 줄의 버전이 같을 때만
 // 맥 항목을 합쳐 준다(mergeMac). 버전이 다른데 합치면 맥 앱이 받은 버전과 적힌 버전이 어긋난다.
 import { compareVersions, parseVersion, type Version } from "./semver";
 

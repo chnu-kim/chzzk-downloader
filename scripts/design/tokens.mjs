@@ -476,7 +476,7 @@ export const WORKER_UI_DROP = [
   'surface', 'surface-group', 'card-header', 'card-body', 'card-footer',
   'row-main', 'row-label', 'row-help', 'row-value', 'row-control', 'row-stack', 'app-name',
   // UI 개편 M2(DC-15): 앱 링크 요소. Worker 페이지는 <a> 링크를 쓴다
-  'text-link', 'text-link-label', 'text-link-tail', 'link-row',
+  'text-link', 'text-link-label', 'text-link-tail', 'text-link-muted', 'link-row',
   // M2 리뷰 D3·D4: 앱 단추 줄(fit-row)·링크 마지막 낱말 묶음(text-link-tail)도 앱 전용이다
   'fit-row',
   // M4 리뷰 D7: 폼 행·자리 표시 개편(DC-21·DC-24)의 앱 전용 클래스. Worker 페이지에는 스위치·라디오·자리 표시가 없다

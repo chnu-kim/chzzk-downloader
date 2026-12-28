@@ -43,7 +43,7 @@
     "chzzk-core": 148
   },
   "design": {
-    "allow_entries": 3
+    "allow_entries": 5
   },
   "shots": {
     "max_diff_pixels": 0

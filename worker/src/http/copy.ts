@@ -340,8 +340,6 @@ export const COPY = {
     hours: (n: number): string => `${n}시간 전`,
     days: (n: number): string => `${n}일 전`,
   },
-  meLead: "내 기기와 맡은 채널을 보고 관리합니다.",
-  loginTwice: "앱은 앱에서 따로 로그인합니다.",
   devicesEmpty: "로그인한 기기가 없습니다.",
   colDevice: "기기",
   // 사람이 읽는 기기 이름(spec-ia §7.3): 앱은 버전과 운영체제(v 접두 없음), 웹 세션은 브라우저 정보를 받지 않는다

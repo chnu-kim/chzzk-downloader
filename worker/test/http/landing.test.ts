@@ -202,17 +202,16 @@ describe("설치 파일(/download, ADR-0045)", () => {
 });
 
 describe("내 기기(/me, ADR-0043)", () => {
-  it("비로그인: 200, noindex, 로그인 이유 → 약관 한 줄 → [치지직으로 로그인](채움) → 처리방침 링크(app-login-primary-buried)", async () => {
+  it("비로그인: 200, noindex, 제목 → 약관 한 줄 → [치지직으로 로그인](채움) → 처리방침 링크(app-login-primary-buried)", async () => {
     const res = await new Browser().get("/me");
     expect(res.status).toBe(200);
     expect(res.headers.get("X-Robots-Tag")).toBe("noindex");
     const t = await res.text();
     expect(t).not.toContain("og:");
     const at = (s: string) => t.indexOf(s);
-    expect(at(COPY.meLead)).toBeGreaterThan(-1);
-    expect(at(COPY.meLead)).toBeLessThan(at('action="/auth/web/start"'));
+    expect(t).toContain(`<div class="status-card auth-card"><h1>${COPY.accountTitle}</h1>`);
     expect(at('action="/auth/web/start"')).toBeLessThan(at('<p class="meta privacy-link"><a href="/privacy">'));
-    expect(t).toContain(`<button type="submit" class="btn btn-primary btn-xl">${COPY.loginWithChzzk}</button>`);
+    expect(t).toContain(`<button type="submit" class="btn btn-primary btn-lg">${COPY.loginWithChzzk}</button>`);
     expect(t).not.toContain('name="csrf"');
   });
 

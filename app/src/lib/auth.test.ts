@@ -29,9 +29,9 @@ const RELOGIN: [string, string, string] = [L, ko['auth.relogin'], 'primary'];
 
 // 상태 × 사유 표(DC-82 문제 분류·DC-84 단추 구성). AuthReason 전 값이 한 번 이상 나온다(아래 '전 값' 시험)
 const rows: Row[] = [
-  [st('signedOut'), { kind: 'message', title: ko['auth.signedOut.title'], body: ko['auth.intro'], problem: false, buttons: [[L, ko['auth.login'], 'primary']], help: null, stuck: false }],
+  [st('signedOut'), { kind: 'message', title: ko['auth.signedOut.title'], body: null, problem: false, buttons: [[L, ko['auth.login'], 'primary']], help: null, stuck: false }],
   // 브라우저 쪽 취소는 셸이 cancel_login과 같은 끝 상태로 보낸다. DTO에 남은 cancelled가 와도 첫 화면이다(DC-84 ⑨)
-  [st('cancelled'), { kind: 'message', title: ko['auth.signedOut.title'], body: ko['auth.intro'], problem: false, buttons: [[L, ko['auth.login'], 'primary']], help: null, stuck: false }],
+  [st('cancelled'), { kind: 'message', title: ko['auth.signedOut.title'], body: null, problem: false, buttons: [[L, ko['auth.login'], 'primary']], help: null, stuck: false }],
   [st('checking'), { kind: 'checking', title: ko['auth.checking'], body: t('auth.checking.body', { secs: 40 }), problem: false, buttons: [[L, ko['auth.relogin'], 'secondary']], help: null, stuck: false }],
   // 대기 화면: 다른 계정 안내 없음(DC-83 83-4), 단추는 LoginView가 그린다(빈 배열 회귀 고정)
   [{ ...st('pending'), pending: { expiresAt: 1 } }, { kind: 'pending', title: ko['auth.pending.title'], body: null, problem: false, buttons: [], help: null, stuck: true }],

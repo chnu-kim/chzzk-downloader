@@ -234,9 +234,6 @@ async function inspect(app: App, env: Env, screen: Screen) {
   if (screen.card) await expectReachable(downloadGo(page), '다운로드 창의 주 단추', mustFit);
   if (screen.login) {
     const targets: [string, Locator, boolean][] = [
-      ['auth.intro', page.getByText(t('auth.intro')), false],
-      ['notice.short', page.getByText(t('notice.short')), false],
-      ['auth.consent', page.getByText(t('auth.consent')), false],
       ['[로그인]', open(page, t('auth.login')), true],
       ['auth.privacy', page.getByRole('link', { name: t('auth.privacy'), exact: true }), true],
     ];

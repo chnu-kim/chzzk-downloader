@@ -231,6 +231,10 @@
   line-height: var(--leading-body);
   text-align: start;
 }
+/* 주 단추 아래의 보조 링크: 단추가 돋보이게 흐린 글자색(ADR-0901, 로그인 첫 화면의 처리방침). 밑줄은 그대로다 */
+.text-link-muted {
+  color: var(--fg-muted);
+}
 .text-link-label {
   min-width: 0;
   text-decoration: underline;

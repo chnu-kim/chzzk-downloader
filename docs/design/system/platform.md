@@ -549,7 +549,7 @@ D33은 별도 과제(ADR)다. 이 절은 그 과제의 **규격**이다. 결과�
 | 설치 파일 | `chzzk-downloader_<버전>_<플랫폼>.<확장>` | 릴리스 노트 한 줄(`content.md`) | bundle.mjs 주석(한글 정규화 회피) | `bundle` |
 | 번들 식별자 | `io.github.chnu-kim.chzzk-downloader`(개명해도 유지) | — | macOS·Linux 데이터 폴더 이름, Windows 옛 데이터 이전의 원본 경로, NSIS 템플릿이 이 값을 쓴다. Windows 데이터 폴더 이름만 identifier와 따로다(app.md 구현 중 변경 973). 바꾸면 updater 경로가 끊길 수 있다 [미확인] | `tauri` |
 | 설정 › 정보 | 앱 이름 · 버전 `0.1.2`(v 없음) · [정보 복사] · **비공식 고지** · 처리방침 · 오픈소스 라이선스 · 저작권 줄 | 있음(4곳 중 하나) | D34, brief §6.14-4(필수 7요소), `G-INSTALL-R12` | `frontend`(7요소), `design-copy` |
-| 로그인 첫 화면 | `NOTICE_SHORT` 한 줄(정적, 닫을 수 없음) | 있음 | C2·C7(users §6), README §6-12 | `frontend`, `design-gallery` |
+| 로그인 첫 화면 | 고지 없음(설정 › 정보와 웹 바닥글에 있다, ADR-0901) | 없음 | 사용자 결정 2026-12-29 | `frontend` |
 | 랜딩 히어로 아래·바닥글 | `web.md` | 있음(2곳) | D34 | `worker` |
 | 오류 화면·알림 | 고지를 붙이지 않는다 | 없음 | 법적 고지가 섞이면 읽기 어렵다(g-id §3) | `design-copy` |
 | 금지어 | "공식"·"인증"·"파트너"·"제공"을 이름·설명·알림에 쓰지 않는다 | — | `G-ID-R2` | `design-copy` |

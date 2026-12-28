@@ -29,7 +29,7 @@
   // 회전 표시가 붙는 제목(대기·확인 중)은 마지막 낱말과 회전 표시를 한 덩어리로 감는다(회전 표시만 홀로 다음 줄에 남지 않게, M11 리뷰 D2)
   const titleCut = $derived(screen ? screen.title.lastIndexOf(' ') + 1 : 0);
   /**
-   * 처음 로그인하는 화면(signedOut): 비공식 고지·동의 문구·처리방침 링크가 함께 보인다(C2·C7).
+   * 처음 로그인하는 화면(signedOut): 제목·주 단추·흐린 처리방침 링크만 둔다(ADR-0901).
    * 브라우저 쪽 취소(cancelled)도 같은 첫 화면이다(DC-84 ⑨)
    */
   const idle = $derived((status?.state === 'signedOut' || status?.state === 'cancelled') && screen?.kind === 'message');
@@ -100,7 +100,7 @@
 
 {#if screen}
   <div class="login">
-    <section class="surface panel" aria-labelledby="login-title" data-login-state={status?.state}>
+    <section class={['surface', 'panel', idle && 'first']} aria-labelledby="login-title" data-login-state={status?.state}>
       <div class="head">
         <h2 id="login-title" class="title" tabindex="-1" data-focus-container data-view-heading data-login-part="title">
           {#if screen.problem}<span class="alert"><Icon name="circle-x" /></span>{/if}
@@ -159,11 +159,6 @@
             <Link variant="web" onclick={() => screen?.help && void openHelp(screen.help)} label={helpLinkLabel(screen.help)} />
           </div>
         {/if}
-        {#if idle}
-          <!-- 비공식 고지: 받는 것·받지 않는 것: 끊는 길이 스크롤 없이 720×520 안에 든다 -->
-          <Notice tone="info">{t('notice.short')}</Notice>
-          <p class="body">{t('auth.consent')}</p>
-        {/if}
         {#if screen.otherAccount === 'condition'}
           <!-- 차단: 조건 문장은 단추 묶음 바로 앞이고 채운 단추가 이 문장으로 설명된다(DC-84 ①③) -->
           <p class="help" id={conditionId} data-login-part="condition">{t('auth.otherAccount.help')}</p>
@@ -176,6 +171,7 @@
               {#if b.variant === 'primary'}
                 <Button
                   variant="primary"
+                  size={idle ? 'lg' : 'md'}
                   data-login-primary={idle ? true : undefined}
                   aria-describedby={screen.otherAccount === 'condition' ? conditionId : undefined}
                   loading={auth.isBusy(b.action)}
@@ -193,8 +189,8 @@
         {/if}
         {#if screen.buttonsHelp}<p class="help" data-login-buttons-help="">{screen.buttonsHelp}</p>{/if}
         {#if idle}
-          <div class="link">
-            <Link variant="web" onclick={openPrivacy} label={t('auth.privacy')} />
+          <div class="privacy">
+            <Link variant="web" class="text-link-muted" onclick={openPrivacy} label={t('auth.privacy')} />
           </div>
         {/if}
       {/if}
@@ -220,15 +216,15 @@
 {/if}
 
 <style>
-  /* 가운데 정렬은 상자(패널)에만 허용한다. 글자는 왼쪽 정렬(patterns.md §13 규칙 1).
-     열(PageContainer)의 위 여백 16 위에 24를 더해 패널 위 여백이 --space-40이 된다 */
+  /* 폭 400·제목 24·단추 44는 브라우저의 로그인·약관 동의 판과 같은 비율이다(ADR-0901, patterns.md §13 규칙 1).
+     폭과 위치는 모든 로그인 상태가 같다: 상태가 바뀌어도 판이 옆이나 위아래로 튀지 않는다. 가운데 정렬과 큰 제목은 제목·단추·링크뿐인 처음 화면만이다 */
   .login {
     display: flex;
     flex-direction: column;
     gap: var(--space-12);
-    width: var(--dialog-w);
+    width: calc(var(--space-96) * 4 + var(--space-16));
     max-width: 100%;
-    margin: calc(var(--space-40) - var(--space-16)) auto 0;
+    margin: calc(var(--space-64) + var(--space-24)) auto 0;
   }
   .panel {
     display: flex;
@@ -236,10 +232,17 @@
     gap: var(--space-12);
     padding: var(--space-20);
   }
+  .panel.first {
+    padding: var(--space-40) var(--space-32);
+  }
   .head {
     display: flex;
     align-items: center;
     gap: var(--space-8);
+  }
+  .first .head {
+    justify-content: center;
+    text-align: center;
   }
   /* 아이콘은 첫 줄 옆(검증 v1 visual2-9): 제목이 두 줄로 감기면 두 줄 사이 가운데가 아니라 첫 줄 가운데에 선다(Notice·라디오와 같은 첫 줄 정렬) */
   .title {
@@ -251,6 +254,11 @@
     font-size: var(--text-display);
     line-height: var(--leading-display);
     font-weight: var(--weight-strong);
+  }
+  /* 24/32. 아주 크게에서는 글자 크기 설정을 따라 더 커진다 */
+  .first .title {
+    font-size: max(var(--text-display), var(--space-24));
+    line-height: max(var(--leading-display), var(--space-32));
   }
   .title-text {
     min-width: 0;
@@ -295,9 +303,15 @@
     flex-wrap: wrap;
     gap: var(--gap-sibling);
   }
-  /* 처음 로그인: 주 버튼이 전폭이다(열 방향 flex라 버튼이 가로로 늘어난다). 본문과 20 간격 */
+  /* 처음 로그인: 주 버튼이 전폭이고 높이가 44다(격자 줄의 최소 높이를 버튼이 채운다). 제목과 24 간격 */
   .buttons.stack {
-    flex-direction: column;
-    margin-top: var(--space-8);
+    display: grid;
+    grid-auto-rows: minmax(calc(var(--space-40) + var(--space-4)), auto);
+    margin-top: var(--space-12);
+  }
+  .privacy {
+    display: flex;
+    justify-content: center;
+    margin-top: var(--space-4);
   }
 </style>

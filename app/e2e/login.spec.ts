@@ -160,12 +160,11 @@ test('오프라인 배지와 로그아웃', async ({ app }) => {
   expect(await app.cmds()).toContain('auth_logout');
 });
 
-test('처음 로그인 화면은 비공식 고지·동의 문구·개인정보 처리방침 링크를 보이고, 링크는 페이지를 연다', async ({ app }) => {
+test('처음 로그인 화면은 제목·로그인 단추·개인정보 처리방침 링크만 보이고, 링크는 페이지를 연다', async ({ app }) => {
   const { page } = app;
   await app.open({ auth: auth({ state: 'signedOut' }) });
-  await expect(page.getByText(t('auth.intro'))).toBeVisible();
-  await expect(page.getByText(t('notice.short'))).toBeVisible();
-  await expect(page.getByText(t('auth.consent'))).toBeVisible();
+  await expect(page.getByRole('button', { name: t('auth.login') })).toBeVisible();
+  await expect(page.locator('.login .panel :is(p, .notice)')).toHaveCount(0);
   await page.getByRole('link', { name: t('auth.privacy') }).click();
   await expect.poll(() => app.args('open_web_page')).toEqual([{ page: 'privacy' }]);
   // 로그인 전이라 게이트 뒤 command는 부르지 않았다
@@ -533,7 +532,7 @@ test('T84.12: 브라우저 쪽 취소는 첫 화면(signedOut)으로, 저장 세
   await app.open({ auth: auth({ state: 'pending', pending: { expiresAt: Math.floor(Date.now() / 1000) + 600 } }) });
   await app.ctl((c) => c.browserCancel(), null);
   await expect(page.getByRole('heading', { name: t('auth.signedOut.title') })).toBeVisible();
-  await expect(page.getByText(t('auth.consent'))).toBeVisible();
+  await expect(page.getByRole('link', { name: t('auth.privacy') })).toBeVisible();
   await expect(page.getByText('로그인을 취소했어요')).toHaveCount(0);
   // 왕복: 다시 로그인 → 앱 [취소] → 같은 첫 화면
   await page.getByRole('button', { name: t('auth.login') }).click();
@@ -562,15 +561,30 @@ test('T84.12: 단추 구성 — 두 동작 화면(60일 + 저장 세션)·유예
   await app.axe('로그인 네트워크 오류');
 });
 
-test('T81.1: 720×520 기본 글자에서 첫 화면 다섯 요소가 뷰포트 안, 패널 최대 폭 440·열 안 가운데(±1px)', async ({ app }) => {
+test('로그인 상태가 바뀌어도 패널의 폭과 위쪽 자리가 그대로다(ADR-0901)', async ({ app }) => {
+  const { page } = app;
+  await page.setViewportSize({ width: 720, height: 520 });
+  await app.open({ auth: auth({ state: 'signedOut' }) });
+  const place = async () => {
+    const b = (await page.locator('.login .panel').boundingBox())!;
+    return [b.x, b.y, b.width];
+  };
+  const first = await place();
+  await app.ctl((c, s) => c.setAuth(s), auth({ state: 'pending', pending: { expiresAt: Math.floor(Date.now() / 1000) + 590 } }));
+  await expect(page.getByRole('heading', { name: t('auth.pending.title') })).toBeVisible();
+  expect(await place()).toEqual(first);
+  await app.ctl((c, s) => c.setAuth(s), auth({ state: 'denied', channelName: '테스트 채널' }));
+  await expect(page.getByRole('heading', { name: t('auth.denied.title') })).toBeVisible();
+  expect(await place()).toEqual(first);
+});
+
+test('T81.1: 720×520 기본 글자에서 첫 화면 요소가 뷰포트 안, 패널 폭 400·열 안 가운데(±1px), 주 단추 전폭 44', async ({ app }) => {
   const { page } = app;
   await page.setViewportSize({ width: 720, height: 520 });
   await app.open({ auth: auth({ state: 'signedOut' }) });
   await page.evaluate(() => document.fonts.ready);
   const targets = [
-    page.getByText(t('auth.intro')),
-    page.getByText(t('notice.short')),
-    page.getByText(t('auth.consent')),
+    page.getByRole('heading', { name: t('auth.signedOut.title') }),
     page.getByRole('button', { name: t('auth.login') }),
     page.getByRole('link', { name: t('auth.privacy') }),
   ];
@@ -580,6 +594,12 @@ test('T81.1: 720×520 기본 글자에서 첫 화면 다섯 요소가 뷰포트 
     expect(b.y + b.height).toBeLessThanOrEqual(520);
   }
   expect(await page.evaluate(() => document.scrollingElement!.scrollTop)).toBe(0);
+  const button = (await targets[1].boundingBox())!;
+  expect(button.height).toBeGreaterThanOrEqual(44);
+  // 제목·단추·링크의 가운데 선이 같고, 단추는 안쪽 여백 32를 뺀 내용 폭 전체다
+  const box = (await page.locator('.login .panel').boundingBox())!;
+  expect(Math.abs(button.x + button.width / 2 - (box.x + box.width / 2))).toBeLessThanOrEqual(1);
+  expect(Math.abs(button.width - (box.width - 66))).toBeLessThanOrEqual(1);
   for (const w of [720, 1366]) {
     await page.setViewportSize({ width: w, height: 768 });
     const g = await page.evaluate(() => {
@@ -590,7 +610,7 @@ test('T81.1: 720×520 기본 글자에서 첫 화면 다섯 요소가 뷰포트 
       const right = col.right - parseFloat(cs.paddingRight) - panel.right;
       return { w: panel.width, left, right };
     });
-    expect(g.w).toBeLessThanOrEqual(440);
+    expect(g.w).toBe(400);
     expect(Math.abs(g.left - g.right)).toBeLessThanOrEqual(1);
   }
 });

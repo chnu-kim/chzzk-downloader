@@ -58,6 +58,8 @@ describe('nowView', () => {
     expect(v('rec')).toMatchObject({ mark: 'dot', title: '녹화 제목', note: at('live.now.startedAtRec') });
     expect(v('rec').status).toContain('600MB');
     expect(v('rec', { progress: { ...progress, liveGaps: 2 } }).status).toContain(' · ');
+    // 자리가 있는데 막 넣은 작업도 준비 중이다: '대기 중'이라고 적지 않는다
+    expect(see({ kind: 'starting', job: rec({ status: 'queued' }) }).status).toBe(t('job.status.resolving'));
     expect(v('starting', { progress: null })).toMatchObject({ mark: 'dot', status: t('job.status.resolving') });
     expect(v('net', { progress: { ...progress, phase: 'waitingNetwork' } })).toMatchObject({ mark: 'warning', note: t('job.live.waitingNetwork.body') });
     expect(v('stopping')).toMatchObject({ mark: null, status: t('job.live.stopping'), actions: [] });

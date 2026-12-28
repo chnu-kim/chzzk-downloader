@@ -2,7 +2,7 @@
   // 생방송 탭(ADR-0810): 지금 방송 줄 → 녹화한 방송 카드. 찾는 말에 맞는 카드가 없을 때의 화면은 홈이 그린다.
   import { onDestroy, tick, untrack } from 'svelte';
   import * as api from '../../api';
-  import type { AppError } from '../../bindings';
+  import type { AppError, JobDto } from '../../bindings';
   import { CopiedLabel } from '../../copyFeedback.svelte';
   import { t } from '../../copy/ko';
   import { sizeBaseOf } from '../../format/bytes';
@@ -70,7 +70,7 @@
     if (id === 'record') void live.record();
     else if (id === 'retry') void live.recheck();
     else if (id === 'cancel') job && void jobs.act(job.id, 'cancel');
-    else if (id === 'stop') job && stop(job.id);
+    else if (id === 'stop') job && stop(job);
     else if (id === 'settings') ui.goSettings({ cookies: settings.naverCookiesSaved ? 'switch' : true });
     else if (id === 'enableCookies') ui.goSettings({ cookies: 'switch' });
     else if (id === 'openCookieSettings' || id === 'reenterCookies') ui.goSettings({ cookies: true });
@@ -94,9 +94,10 @@
   let frame = 0;
   onDestroy(() => cancelAnimationFrame(frame));
   let stopOpener: Element | null = null;
-  function stop(id: number) {
-    stopOpener = document.activeElement;
-    void jobs.act(id, 'stop');
+  function stop(j: JobDto) {
+    // 아직 줄 서 있으면 마칠 녹화가 없다(셸은 받는 중인 녹화만 마친다): 목록에서 뺀다
+    void jobs.act(j.id, j.status === 'queued' ? 'cancel' : 'stop');
+    stopOpener = jobs.stopConfirm?.id === j.id ? document.activeElement : null;
   }
   const confirming = $derived(jobs.stopConfirm !== null);
   $effect(() => {
@@ -121,7 +122,7 @@
   // 진행률이 올 때마다 다시 확인하지 않게 번호만 본다
   const watched = $derived(live.shown.flatMap((c) => (c.record ? [c.record.id] : [])).join());
   $effect(() => (watched ? library.watch(watched.split(',').map(Number)) : undefined));
-  const empty = $derived(live.count === 0 && library.records !== null && !!channels.current?.own);
+  const empty = $derived(live.count === 0 && jobs.ready && library.records !== null && !!channels.current?.own);
 
   $effect(() => {
     const to = live.revealing;
@@ -137,6 +138,8 @@
     });
   });
 
+  // 초점이 카드에 있는 채 화면을 떠나면 focusout이 오지 않을 수 있다
+  onDestroy(() => (live.highlighted = null));
   function leaveCard(e: FocusEvent) {
     const card = e.target instanceof Element ? e.target.closest('article') : null;
     // 창만 뒤로 갔으면 초점은 그 카드에 그대로 있다

@@ -75,6 +75,8 @@ export class LiveStore {
   #added: JobId | null = $state(null);
   /** 살아 있던 녹화 작업. 끝 상태로 바뀐 것을 알아본다(켤 때 읽은 끝난 작업은 들어오지 않는다) */
   #active = new Set<JobId>();
+  /** 지금까지 본 가장 큰 녹화 작업 번호. 번호는 늘기만 한다 */
+  #seen: JobId = 0;
   /** 앱 수명 동안 돈다. 시험만 부른다 */
   readonly dispose: () => void;
 
@@ -85,7 +87,9 @@ export class LiveStore {
         untrack(() => this.#watchEnds(list));
       });
       $effect(() => {
-        if (this.#added !== null && this.#jobs.has(this.#added)) {
+        const id = this.#added;
+        // 넣은 응답보다 목록이 먼저 올 수 있다: 이미 본 번호가 목록에 없으면 그새 취소한 것이다
+        if (id !== null && (this.#jobs.has(id) || id <= this.#seen)) {
           this.#added = null;
           this.starting = false;
         }
@@ -103,9 +107,17 @@ export class LiveStore {
 
   #watchEnds(list: readonly JobDto[]) {
     const before = this.#active;
+    this.#seen = list.reduce((max, j) => Math.max(max, j.id), this.#seen);
     this.#active = new Set(list.filter((j) => isActive(j) && !isFinishing(j)).map((j) => j.id));
     const id = channels.current?.channelId;
-    if (id && list.some((j) => before.has(j.id) && !isActive(j) && isRecordingOf(j, id))) void channels.refreshLive();
+    if (id && list.some((j) => before.has(j.id) && !isActive(j) && isRecordingOf(j, id))) void this.#askAgain();
+  }
+
+  /** 방금 일어난 일이 담긴 답을 받는다: 이미 묻는 중이던 답은 그 일보다 앞선 것이라 한 번 더 묻는다 */
+  async #askAgain(): Promise<void> {
+    const ch = channels.current?.channelId;
+    if (channels.liveLoading) await channels.refreshLive();
+    if (ch === channels.current?.channelId) await channels.refreshLive();
   }
 
   /** 탭에 들어오거나 창이 앞으로 왔다 */
@@ -116,9 +128,10 @@ export class LiveStore {
 
   /** 사용자가 누른 [다시 시도]. 저절로 물은 결과는 읽지 않는다 */
   async recheck(): Promise<void> {
-    if (!channels.current?.own) return;
+    const ch = channels.current;
+    if (!ch?.own) return;
     await channels.refreshLive();
-    this.announceNow();
+    if (ch.channelId === channels.current?.channelId) this.announceNow();
   }
 
   /** 지금 방송 줄을 읽는다. 녹화 상태는 다운로드 목록이 이미 읽는다 */
@@ -150,7 +163,7 @@ export class LiveStore {
       this.starting = false;
       const error = e as AppError;
       // 누르는 사이 방송이 끝났다: 다시 물은 상태가 답이다. 그래도 방송 중이면 말없이 끝나지 않게 적는다
-      if (error.code === 'notLive') await channels.refreshLive();
+      if (error.code === 'notLive') await this.#askAgain();
       const { kind } = this.now;
       if (channelId !== channels.current?.channelId || this.starting || (kind !== 'on' && kind !== 'full')) return;
       this.startErrorSent = sent;

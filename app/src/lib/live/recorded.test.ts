@@ -110,6 +110,21 @@ describe('recordedCards', () => {
     expect(list[0]).toMatchObject({ key: 'job:5', job: null, record: { id: 8 } });
   });
 
+  it('작업 번호가 처음부터 다시 매겨져 겹쳐도 열쇠는 하나씩이다', () => {
+    // 작업 목록 파일이 깨지면 번호가 1부터 다시 시작한다. 받은 기록에는 옛 번호가 남아 있다
+    const list = cards([recorded(9, {}, { jobId: 5, finishedAt: 2000 }), recorded(8, {}, { jobId: 5, finishedAt: 1000 })]);
+    expect(list.map((c) => c.key).sort()).toEqual(['job:5', 'rec:8']);
+    expect(list.find((c) => c.key === 'job:5')?.record?.id).toBe(9);
+  });
+
+  it('같은 번호의 옛 기록이 있어도 새로 끊긴 녹화의 카드는 남는다', () => {
+    const list = cards([recorded(8, {}, { jobId: 5, finishedAt: 1000 })], [cut(5, { createdAt: 5000 })]);
+    expect(list.map((c) => [c.key, c.record?.id ?? c.job?.id]).sort()).toEqual([
+      ['job:5', 5],
+      ['rec:8', 8],
+    ]);
+  });
+
   it('받은 부분이 남아 멈춘 녹화와 그것을 마무리하는 실행만 카드다', () => {
     const keep = [cut(1), cut(2, { status: 'paused' }), cut(3, { status: 'failed' }), cut(4, { status: 'queued' }), cut(5, { status: 'running' })];
     const drop = [

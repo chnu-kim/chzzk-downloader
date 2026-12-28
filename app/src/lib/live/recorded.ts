@@ -28,15 +28,21 @@ export function recordedCards(
   settling: ReadonlySet<number> = new Set(),
 ): RecordedCard[] {
   const cards: RecordedCard[] = [];
-  const done = new Set<number>();
-  for (const r of records ?? []) {
-    if (r.jobId !== null) done.add(r.jobId);
-    if (r.content.kind !== 'live' || (r.channelId ?? r.content.channelId) !== channelId) continue;
-    cards.push({ key: r.jobId === null ? `rec:${r.id}` : `job:${r.jobId}`, title: r.title, record: r, job: null });
-  }
+  // 열쇠는 작업 번호 하나를 카드 하나가 갖는다: 작업 목록이 깨져 번호가 다시 1부터 매겨지면 옛 기록과 번호가 겹친다
+  const taken = new Set<string>();
+  const recs = (records ?? []).filter((r) => r.content.kind === 'live' && (r.channelId ?? r.content.channelId) === channelId);
+  const madeBy = (j: JobDto) => recs.some((r) => r.jobId === j.id && r.finishedAt >= j.createdAt);
   for (const j of jobs) {
-    if (done.has(j.id) || !isRecordingOf(j, channelId) || !(isLeftover(j) || settling.has(j.id))) continue;
-    cards.push({ key: `job:${j.id}`, title: j.title, record: null, job: j });
+    if (!isRecordingOf(j, channelId) || !(isLeftover(j) || settling.has(j.id)) || madeBy(j)) continue;
+    const key = `job:${j.id}`;
+    taken.add(key);
+    cards.push({ key, title: j.title, record: null, job: j });
+  }
+  for (const r of recs) {
+    const own = `job:${r.jobId}`;
+    const key = r.jobId === null || taken.has(own) ? `rec:${r.id}` : own;
+    taken.add(key);
+    cards.push({ key, title: r.title, record: r, job: null });
   }
   return cards.sort((a, b) => broadcastSecs(b) - broadcastSecs(a) || startSecs(b) - startSecs(a) || (a.key < b.key ? 1 : -1));
 }

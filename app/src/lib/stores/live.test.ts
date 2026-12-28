@@ -38,6 +38,11 @@ const flush = async () => {
   for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r));
 };
 
+const later = () => {
+  let resolve!: (s: ChannelLiveStatusDto) => void;
+  return { promise: new Promise<ChannelLiveStatusDto>((r) => (resolve = r)), resolve: (s: ChannelLiveStatusDto) => resolve(s) };
+};
+
 let live: InstanceType<typeof LiveStore>;
 
 beforeEach(() => {
@@ -137,6 +142,34 @@ describe('record', () => {
     expect([live.startError, live.starting]).toEqual([null, false]);
   });
 
+  it('넣자마자 취소해 응답보다 먼저 목록에서 빠졌어도 단추를 돌려준다', async () => {
+    let answer!: (j: JobDto) => void;
+    api.enqueue.mockReturnValue(new Promise((r) => (answer = r)));
+    const p = live.record();
+    await flush();
+    put(rec(50));
+    jobs.state = applyEvent(jobs.state, { type: 'removed', id: 50 });
+    flushSync();
+    answer(rec(50));
+    await p;
+    flushSync();
+    expect(live.starting).toBe(false);
+  });
+
+  it('상태를 묻는 중에 방송이 끝난 것을 알았으면, 그 앞선 답이 아니라 새로 물은 답을 쓴다', async () => {
+    const slow = later();
+    api.channelLiveStatus.mockReturnValueOnce(slow.promise).mockResolvedValue(status(false));
+    void channels.refreshLive();
+    api.resolve.mockRejectedValue(err('notLive'));
+    const p = live.record();
+    await flush();
+    slow.resolve(status());
+    await p;
+    flushSync();
+    expect(live.now.kind).toBe('off');
+    expect([live.startError, live.starting]).toEqual([null, false]);
+  });
+
   it('다시 물어도 방송 중이면 그 오류를 적는다', async () => {
     api.resolve.mockRejectedValue(err('notLive'));
     await live.record();
@@ -182,6 +215,18 @@ describe('녹화가 끝나면 상태를 다시 묻는다', () => {
     put(rec(1, { status: s, recordingStartedAt: 100 }));
     put(rec(1, { status: s, recordingStartedAt: 100, missing: true }));
     expect(api.channelLiveStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('묻는 중에 끝났으면 그 답은 끝나기 전의 것이다: 이어서 한 번 더 묻는다', async () => {
+    put(recording(1));
+    const slow = later();
+    api.channelLiveStatus.mockReturnValueOnce(slow.promise).mockResolvedValue(status(false));
+    void channels.refreshLive();
+    put(rec(1, { status: 'completed', recordingStartedAt: 100 }));
+    slow.resolve(status());
+    await flush();
+    expect(api.channelLiveStatus).toHaveBeenCalledTimes(2);
+    expect(live.now.kind).toBe('off');
   });
 
   it('다른 채널의 녹화, 켤 때 이미 끝나 있던 것, 옛 녹화의 마무리면 묻지 않는다', () => {
@@ -233,6 +278,31 @@ describe('다시 묻기', () => {
     api.channelLiveStatus.mockRejectedValue(err('network'));
     await live.recheck();
     expect(say).toHaveBeenLastCalledWith(t('live.now.failed'));
+  });
+
+  it('이미 묻고 있었으면 그 답이 온 뒤에, 그새 채널을 옮겼으면 아무것도 읽지 않는다', async () => {
+    const say = vi.spyOn(announcer, 'say');
+    let slow = later();
+    api.channelLiveStatus.mockReturnValueOnce(slow.promise);
+    void channels.refreshLive();
+    let p = live.recheck();
+    await flush();
+    expect(say).not.toHaveBeenCalled();
+    slow.resolve(status(false));
+    await p;
+    expect(say).toHaveBeenLastCalledWith(t('live.now.off'));
+
+    say.mockClear();
+    slow = later();
+    api.channelLiveStatus.mockReturnValueOnce(slow.promise);
+    p = live.recheck();
+    channels.reset();
+    channels.current = { channelId: OTHER_CHANNEL_ID, channelName: '다른 채널', own: true };
+    channels.live = null;
+    channels.liveCheckedAt = Date.now();
+    slow.resolve(status());
+    await p;
+    expect(say).not.toHaveBeenCalled();
   });
 });
 

@@ -121,6 +121,7 @@ function recording(state: Extract<LiveNowState, { job: unknown }>, ctx: NowConte
     // 순번은 일반 다운로드와 섞인 수라 적지 않는다
     return { ...view, mark: 'clock', status: t('job.status.queued'), note: t('live.now.wait.body'), actions: [{ id: 'cancel', label: t('common.cancel'), name: t('a11y.cancelLive', { title: job.title }) }] };
   }
+  if (kind === 'starting') return { ...view, status: t('job.status.resolving') };
   view.status = statusParts(job, ctx.progress, { base: ctx.base, now: ctx.now, waitingSince: ctx.waitingSince }).join(' · ');
   return kind === 'net' ? { ...view, mark: 'warning', note: t('job.live.waitingNetwork.body') } : view;
 }

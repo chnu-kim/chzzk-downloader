@@ -166,6 +166,22 @@ describe('목록', () => {
     await s.refreshLive();
     expect([s.liveError?.code, s.liveCheckedAt]).toEqual(['network', at]);
   });
+
+  it('방송 상태를 묻는 중에 또 부르면 요청을 늘리지 않고 그 답을 함께 기다린다', async () => {
+    const s = await open();
+    const slow = later<ChannelLiveStatusDto>();
+    api.channelLiveStatus.mockClear();
+    api.channelLiveStatus.mockReturnValueOnce(slow.promise);
+    const first = s.refreshLive();
+    let answered = false;
+    const second = s.refreshLive().then(() => (answered = true));
+    await Promise.resolve();
+    expect(answered).toBe(false);
+    slow.resolve({ channelId: 'me', live: null });
+    await Promise.all([first, second]);
+    expect(s.live).toBeNull();
+    expect(api.channelLiveStatus).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('클립 더 부르기', () => {

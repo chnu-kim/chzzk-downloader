@@ -168,6 +168,34 @@ describe('지금 방송 줄', () => {
     expect(button(t('action.stopRecording'))).toHaveFocus();
   });
 
+  it('아직 줄 서 있는 녹화의 [녹화 마치기]는 목록에서 뺀다', async () => {
+    put(rec(1));
+    render(LiveTab);
+    await user.click(button(t('action.stopRecording')));
+    expect(api.removeJob).toHaveBeenCalledWith(1);
+    expect(api.stopJob).not.toHaveBeenCalled();
+    await waitFor(() => expect(row()).toHaveFocus());
+  });
+
+  it('확인 없이 마친 뒤에는 다른 곳에서 연 확인 창이 닫혀도 초점을 가져오지 않는다', async () => {
+    put(rec(1, { status: 'running' }));
+    render(LiveTab);
+    await user.click(button(t('action.stopRecording')));
+    expect(api.stopJob).toHaveBeenCalledWith(1);
+    put(rec(1, { status: 'failed', error: err('nothingRecorded') }));
+    flushSync();
+    put(recording(2));
+    flushSync();
+    (document.activeElement as HTMLElement).blur();
+    // 아래 막대에서 연 창
+    await jobs.act(2, 'stop');
+    flushSync();
+    jobs.cancelStopConfirm();
+    flushSync();
+    await new Promise((r) => setTimeout(r, 60));
+    expect(document.body).toHaveFocus();
+  });
+
   it('확인 창이 열린 사이 방송이 끝나면 줄로 초점이 간다', async () => {
     put(recording());
     render(LiveTab);
@@ -371,6 +399,25 @@ describe('녹화한 방송', () => {
     within(cardOf('녹화 1')).getByRole('button').focus();
     flushSync();
     expect(card).not.toHaveAttribute('data-highlighted');
+  });
+
+  it('초점이 카드에 있는 채 다른 화면에 다녀오면 테두리는 없다', async () => {
+    library.records = [recorded(2, { linkedVideo: 77 })];
+    const first = render(LiveTab);
+    live.reveal(77);
+    await waitFor(() => expect(cardOf('녹화 2')).toHaveFocus());
+    first.unmount();
+    render(LiveTab);
+    expect(cardOf('녹화 2')).not.toHaveAttribute('data-highlighted');
+  });
+
+  it('작업 목록을 읽기 전에는 녹화한 방송이 없다고 하지 않는다', () => {
+    jobs.ready = false;
+    render(LiveTab);
+    expect(screen.queryByText(t('live.recorded.empty'))).toBeNull();
+    jobs.ready = true;
+    flushSync();
+    expect(screen.getByText(t('live.recorded.empty'))).toBeInTheDocument();
   });
 
   it('진행률이 올 때마다 파일을 다시 확인하지 않는다', async () => {

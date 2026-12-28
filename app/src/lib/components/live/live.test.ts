@@ -77,7 +77,7 @@ beforeEach(() => {
   api.checkLibraryFiles.mockImplementation(async (ids) => ids.map((id) => ({ id, state: states[id] ?? 'present' })));
   api.removeJob.mockImplementation(async (id) => void drop(id));
   channels.reset();
-  channels.current = { channelId: MY_CHANNEL_ID, channelName: '내 채널', own: true };
+  channels.current = { channelId: MY_CHANNEL_ID, channelName: '내 채널', own: true, photo: null };
   setLive(onAir());
   jobs.state = emptyJobs();
   jobs.ready = true;
@@ -251,7 +251,7 @@ describe('지금 방송 줄', () => {
   });
 
   it('맡은 채널에는 글만 있고 방송 상태를 묻지 않는다', () => {
-    channels.current = { channelId: OTHER_CHANNEL_ID, channelName: '맡은 채널', own: false };
+    channels.current = { channelId: OTHER_CHANNEL_ID, channelName: '맡은 채널', own: false, photo: null };
     channels.live = null;
     channels.liveCheckedAt = null;
     render(LiveTab);

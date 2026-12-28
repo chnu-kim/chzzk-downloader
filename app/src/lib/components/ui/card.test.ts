@@ -47,6 +47,24 @@ describe('StatusBadge', () => {
 });
 
 describe('Avatar', () => {
+  it('사진은 다 받은 뒤에만 보이고, 주소가 바뀌면 다시 글자부터다', async () => {
+    const r = render(Avatar, { name: '가나다', seed: 'a', size: 44, src: 'thumb://localhost/p/a?v=1' });
+    const el = r.container.firstElementChild as HTMLElement;
+    const img = () => el.querySelector('img') as HTMLImageElement;
+    expect(el).toHaveTextContent('가');
+    await fireEvent.error(img());
+    expect(el).toHaveTextContent('가');
+    await fireEvent.load(img());
+    expect(el).not.toHaveTextContent('가');
+    expect(img()).toHaveClass('shown');
+    await r.rerender({ src: 'thumb://localhost/p/a?v=2' });
+    expect(el).toHaveTextContent('가');
+    expect(img()).not.toHaveClass('shown');
+    await r.rerender({ src: null });
+    expect(img()).toBeNull();
+    expect(el).toHaveTextContent('가');
+  });
+
   it('첫 글자와 채널 ID로 정한 색. 읽히지 않는다', () => {
     const r = render(Avatar, { name: ' 가나다', seed: 'channel-a', size: 24 });
     const el = r.container.firstElementChild as HTMLElement;

@@ -57,7 +57,7 @@ afterEach(() => {
 describe('치지직이 준 글', () => {
   it('제목과 채널 이름의 방향 제어·보이지 않는 글자를 지우고, 제목은 따로 가둔다', async () => {
     const view = d.fresh();
-    channels.current = { channelId: 'x', channelName: '내 채널', own: true };
+    channels.current = { channelId: 'x', channelName: '내 채널', own: true, photo: null };
     await d.openDialog({ ...view, meta: { ...view.meta, title: '겨울\u202E밤\u200B 노래', channelName: '이웃\u202E 채널' } });
     expect(heading()!.querySelector('bdi')?.textContent).toBe('겨울밤 노래');
     expect(d.dialog()).toHaveAccessibleName('겨울밤 노래');

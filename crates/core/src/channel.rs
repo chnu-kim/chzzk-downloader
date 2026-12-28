@@ -31,6 +31,8 @@ pub const MAX_VIDEO_PAGES: u32 = 100;
 pub const MAX_CLIP_PAGES: usize = 200;
 /// 방송 그림의 크기(`liveImageUrl`의 `{type}` 자리). 854×480이면 가장 넓은 카드의 2배 화면까지 충분하다.
 const LIVE_IMAGE_TYPE: &str = "480";
+/// 채널 사진의 크기(`type` 쿼리). 가장 크게 그리는 자리(60)의 4배까지 충분하고 원본(수 MB일 수 있다)을 받지 않는다.
+const CHANNEL_IMAGE_TYPE: &str = "f240_240_na";
 /// 썸네일 하나의 상한(바이트). 표지와 같다.
 pub const MAX_THUMBNAIL_BYTES: usize = MAX_COVER_BYTES;
 
@@ -400,6 +402,31 @@ pub fn parse_live_status(body: &[u8], channel_id: &str) -> Result<Option<LiveNow
     }))
 }
 
+/// 채널 정보에서 프로필 사진의 주소를 읽는다. 사진을 올리지 않았거나 없는 채널이면 `None`이다.
+pub fn parse_channel_image(body: &[u8], channel_id: &str) -> Result<Option<Url>, Error> {
+    const WHAT: &str = "channel";
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Content {
+        channel_id: Option<String>,
+        channel_image_url: Option<String>,
+    }
+    let c: Content = serde_json::from_value(open_envelope(body, WHAT)?)
+        .map_err(|e| parse_error(WHAT, e.to_string()))?;
+    let Some(owner) = c.channel_id else {
+        return Ok(None);
+    };
+    if !owner.eq_ignore_ascii_case(channel_id) {
+        return Err(parse_error(WHAT, "다른 채널의 정보입니다"));
+    }
+    Ok(url_of(c.channel_image_url).map(|mut u| {
+        if u.query().is_none() {
+            u.query_pairs_mut().append_pair("type", CHANNEL_IMAGE_TYPE);
+        }
+        u
+    }))
+}
+
 /// 영상 목록의 쪽들을 모은다.
 #[derive(Default)]
 pub struct VideoCollector {
@@ -533,6 +560,16 @@ impl Chzzk {
         parse_live_status(&self.fetch_public(url).await?, &id)
     }
 
+    /// 채널 프로필 사진의 주소(작은 크기). 사진이 없으면 `None`이다.
+    pub async fn channel_image(&self, channel_id: &str) -> Result<Option<Url>, Error> {
+        let id = normalize_channel_id(channel_id).ok_or(Error::InvalidUrl)?;
+        let url = api_url(
+            &self.config().endpoints.chzzk_api,
+            &["service", "v1", "channels", &id],
+        );
+        parse_channel_image(&self.fetch_public(url).await?, &id)
+    }
+
     /// 이 썸네일을 받아도 되는가(허용한 서버의 `https`).
     pub fn thumbnail_allowed(&self, url: &Url) -> bool {
         thumbnail_url_allowed(url, self.config().allow_loopback_http_images)
@@ -577,6 +614,25 @@ mod tests {
     const B2: &str = "000000000000000000000000000000b2";
     const C3: &str = "000000000000000000000000000000c3";
     const E5: &str = "000000000000000000000000000000e5";
+
+    #[test]
+    fn channel_image_is_small_and_optional() {
+        let upper = B2.to_uppercase();
+        let read =
+            |f: &str, id| parse_channel_image(&fixture(&format!("testdata/channel/{f}")), id);
+        let u = read("info.json", &upper).unwrap().unwrap();
+        assert!(u.path().ends_with("/profile.png"));
+        assert_eq!(u.query(), Some("type=f240_240_na"));
+        assert_eq!(read("info_no_image.json", B2).unwrap(), None);
+        assert_eq!(read("info_unknown.json", B2).unwrap(), None);
+        assert!(read("info.json", C3).is_err());
+        // 이미 쿼리가 있는 주소는 바꾸지 않는다
+        let b = edit("testdata/channel/info.json", |c| {
+            c["channelImageUrl"] = "https://img.example.invalid/p.png?a=1".into();
+        });
+        let u = parse_channel_image(&b, B2).unwrap().unwrap();
+        assert_eq!(u.query(), Some("a=1"));
+    }
 
     fn video(no: u64, ms: Option<u64>) -> ChannelVideo {
         ChannelVideo {

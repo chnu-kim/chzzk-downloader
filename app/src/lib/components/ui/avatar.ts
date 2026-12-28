@@ -1,4 +1,4 @@
-// 채널 표시(Avatar)의 색과 글자. 프로필 그림은 받지 않는다.
+// 채널 표시(Avatar)의 색과 글자. 프로필 사진이 없거나 못 받았을 때 쓴다.
 
 /** 채널 ID로 정한 색상(0~359). 같은 채널은 늘 같은 색이다 */
 export function avatarHue(seed: string): number {

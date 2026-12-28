@@ -497,6 +497,84 @@ async fn thumbnails_are_served_from_the_cache() {
     assert_eq!(get(&app, &address).await.status(), 403);
 }
 
+/// 채널 사진: 목록에 준 채널만, 캐시가 하루 안 됐으면 묻지 않고, 지나면 다시 묻는다. 못 받으면 있던 것, 내렸으면 없음.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn channel_photos_refresh_once_a_day() {
+    const IMG: &str = "/fake/profile.png";
+    let info = format!("/service/v1/channels/{VIDEOS}");
+    let (e, app) = Env::signed_in().await;
+    // 목록에 주기 전에는 없는 주소다
+    let bare = format!("thumb://localhost/p/{VIDEOS}");
+    assert_eq!(get(&app, &bare).await.status(), 404);
+    let list = app.list_channels().unwrap();
+    let address = list[1].photo.clone().unwrap();
+    assert!(address.starts_with(&bare), "{address}");
+    let other = "thumb://localhost/p/000000000000000000000000000000e5";
+    assert_eq!(get(&app, other).await.status(), 404);
+
+    let shown = |body: &str| json(&format!("testdata/channel/{body}"), &e.api.uri());
+    mount(&e.api, path(IMG), jpg()).await;
+    let ok = Mock::given(path(info.clone()))
+        .respond_with(shown("info.json"))
+        .mount_as_scoped(&e.api)
+        .await;
+    // 위 막대·메뉴·홈이 한꺼번에 불러도 한 번만 받는다
+    let (a, b) = tokio::join!(get(&app, &address), get(&app, &address));
+    assert_eq!((a.status().as_u16(), b.status().as_u16()), (200, 200));
+    assert_eq!((e.hits(&info).await, e.hits(IMG).await), (1, 1));
+
+    // 다시 켜도 캐시를 쓴다. 하루가 지나면 다시 묻는다
+    drop(app);
+    let age = |secs: u64| {
+        for f in std::fs::read_dir(e.root().join("cache/thumbs")).unwrap() {
+            std::fs::File::options()
+                .write(true)
+                .open(f.unwrap().path())
+                .unwrap()
+                .set_modified(std::time::SystemTime::now() - Duration::from_secs(secs))
+                .unwrap();
+        }
+    };
+    let app = e.open();
+    app.list_channels().unwrap();
+    age(23 * 3600);
+    assert_eq!(get(&app, &address).await.status(), 200);
+    assert_eq!(e.hits(&info).await, 1);
+    age(25 * 3600);
+    assert_eq!(get(&app, &address).await.status(), 200);
+    assert_eq!((e.hits(&info).await, e.hits(IMG).await), (2, 2));
+    drop(ok);
+
+    // 서버가 실패하면 예전 사진을 주고 곧바로 다시 묻지 않는다
+    let down = Mock::given(path(info.clone()))
+        .respond_with(ResponseTemplate::new(503))
+        .mount_as_scoped(&e.api)
+        .await;
+    age(25 * 3600);
+    for _ in 0..2 {
+        assert_eq!(get(&app, &address).await.status(), 200);
+    }
+    drop(down);
+
+    // 사진을 내렸으면 예전 사진을 보이지 않는다
+    let app = e.open();
+    app.list_channels().unwrap();
+    let gone = Mock::given(path(info.clone()))
+        .respond_with(shown("info_no_image.json"))
+        .expect(1)
+        .mount_as_scoped(&e.api)
+        .await;
+    for _ in 0..2 {
+        assert_eq!(get(&app, &address).await.status(), 404);
+    }
+    drop(gone);
+    for r in e.api.received_requests().await.unwrap() {
+        assert!(!r.headers.contains_key("cookie"), "{}", r.url.path());
+    }
+    app.auth_logout().await.unwrap();
+    assert_eq!(get(&app, &address).await.status(), 403);
+}
+
 /// 허용하지 않은 서버의 그림은 주소를 만들지 않는다(저장해 둔 목록을 고쳐도 같다).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn foreign_image_hosts_get_no_address() {

@@ -1590,6 +1590,8 @@ pub struct MyChannelDto {
     pub channel_name: String,
     /// 로그인한 채널이면 참, 맡은 채널이면 거짓
     pub own: bool,
+    /// 프로필 사진의 앱 안 주소. 사진이 없으면 그 주소가 404다
+    pub photo: Option<String>,
 }
 
 /// 채널 영상 목록의 항목 하나. `Debug`는 제목을 찍지 않는다.

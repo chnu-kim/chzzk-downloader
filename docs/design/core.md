@@ -986,3 +986,4 @@ tokio    = { version = "1.53.2", features = ["net", "test-util"] }
     - **`naming::parse_range_suffix`·`split_range_suffix`**: 이름의 구간 꼬리를 도로 읽는다. `range_suffix`와 왕복하는 것을 시험으로 고정한다.
     - **`Chzzk::video_meta(video_no)`**: 재생 정보를 보지 않고 영상 정보만 준다. `resolve`는 재생 정보가 없으면(성인·권한) 실패하기 때문이다. 요청은 하나이고 쿠키는 `resolve`와 같이 설정대로다.
     - **`UserSettings.guide`(`Option<Guide>`)·`guide_tip_seen`**: 키가 없으면 `None`이고 첫 값은 셸이 정한다. 모르는 값은 `Done`으로 읽는다. `recent_vods`·`last_url`은 읽기와 칸만 남는다(낮은 버전으로 되돌려도 파일이 깨지지 않게). 새로 쓰던 `add_recent_vod`·`add_recent_vod_in`은 부르는 곳이 없어 지웠다.
+93. **(채널 프로필 사진 주소, `feat`, 2026-12-29, app.md 구현 중 변경 996)** `Chzzk::channel_image(channel_id)`가 채널 정보에서 `channelImageUrl`을 읽는다. 원본은 수 MB일 수 있어 주소에 `type=f240_240_na`를 붙인 작은 사진을 준다(이미 쿼리가 있으면 그대로). 사진이 없거나 없는 채널이면 `None`이다. 실서버에서 채널 45곳의 작은 사진이 모두 JPEG·PNG이고 가장 큰 것이 113 KB인 것을 확인했다(2026-12-29).

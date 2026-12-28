@@ -2,8 +2,8 @@
 import type { ChannelClipDto, ChannelClipsDto, ChannelVideoDto, ChannelVideosDto, MyChannelDto } from '../lib/bindings';
 import { MY_CHANNEL_ID, OTHER_CHANNEL_ID } from './jobFixtures';
 
-export const MINE: MyChannelDto = { channelId: MY_CHANNEL_ID, channelName: '내 채널', own: true };
-export const THEIRS: MyChannelDto = { channelId: OTHER_CHANNEL_ID, channelName: '맡은 채널', own: false };
+export const MINE: MyChannelDto = { channelId: MY_CHANNEL_ID, channelName: '내 채널', own: true, photo: null };
+export const THEIRS: MyChannelDto = { channelId: OTHER_CHANNEL_ID, channelName: '맡은 채널', own: false, photo: null };
 
 /** 번호가 클수록 나중에 올린 영상이다 */
 export function channelVideo(videoNo: number, over: Partial<ChannelVideoDto> = {}): ChannelVideoDto {

@@ -194,6 +194,45 @@ describe('어느 작업을 보이나', () => {
   });
 });
 
+describe('누른 단추가 사라지거나 바뀔 때', () => {
+  const running = (id: number) => job(id, { status: 'running', progress: prog() });
+  const paused = () => job(1, { status: 'paused', progress: prog(), partialBytes: 9 });
+
+  it('키보드로 멈추면 단추가 사라지는 동안 초점은 [다운로드 n]으로 간다', async () => {
+    setJobs(running(1), running(2));
+    render(BarHarness);
+    act()!.focus();
+    setJobs(job(1, { status: 'pausing', progress: prog() }), running(2));
+    await tick();
+    await tick();
+    expect(act()).toBeNull();
+    expect(toggle(2)).toHaveFocus();
+  });
+
+  it('앞서 Tab으로 지나간 것은 누름이 아니다: 낭독기가 누르면 실행한다', async () => {
+    setJobs(running(1));
+    render(BarHarness);
+    act()!.focus();
+    await fireEvent.keyDown(act()!, { key: 'Tab' });
+    setJobs(paused());
+    await tick();
+    await fireEvent.click(act()!);
+    expect(api.resumeJob).toHaveBeenCalledTimes(1);
+  });
+
+  it('누른 채 단추 밖으로 나갔다 돌아와 떼도 바뀐 동작은 실행하지 않는다', async () => {
+    setJobs(running(1));
+    render(BarHarness);
+    await fireEvent.pointerDown(act()!);
+    await fireEvent.pointerLeave(act()!);
+    setJobs(paused());
+    await tick();
+    await fireEvent.pointerUp(act()!);
+    await fireEvent.click(act()!);
+    expect(api.resumeJob).not.toHaveBeenCalled();
+  });
+});
+
 describe('펼친 면', () => {
   it('[다운로드 n]으로 펼치고 접는다. 초점은 단추에 남는다', async () => {
     setJobs(job(1), job(2));

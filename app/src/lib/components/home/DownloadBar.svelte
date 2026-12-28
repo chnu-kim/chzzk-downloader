@@ -43,6 +43,7 @@
 
   let root: HTMLElement | null = $state(null);
   let toggleEl: HTMLButtonElement | null = $state(null);
+  let actionEl: HTMLButtonElement | null = $state(null);
 
   const n = $derived(jobs.visibleCount);
   const shown = $derived(n > 0 && ui.view !== 'settings');
@@ -112,7 +113,27 @@
   /** 누르기 시작한 때의 동작. 떼는 사이 그 자리의 동작이 바뀌었으면 실행하지 않는다 */
   let pressed: string | null = null;
   const keyOf = (a: JobAction | null) => `${barId}:${a}`;
+  /** 뗄 때까지 기억한다. click은 뗌과 같은 태스크라 다음 그리기 앞에서 지우면 늦지 않다(UrlBar의 [취소]와 같은 방식) */
   const press = () => (pressed = keyOf(action));
+  const release = () => requestAnimationFrame(() => (pressed = null));
+  function pointerPress() {
+    press();
+    window.addEventListener('pointerup', release, { once: true });
+    window.addEventListener('pointercancel', release, { once: true });
+  }
+  /** 단추를 누르는 키만: 지나가는 Tab을 기억하면 낭독기가 낸 click을 삼킨다 */
+  function keyPress(e: KeyboardEvent) {
+    if (!isImeKey(e) && !e.repeat && (e.key === ' ' || e.key === 'Enter')) press();
+  }
+  // 누른 단추가 할 일이 없어져 사라지면(멈추는 중·마무리 중) 초점은 옆의 [다운로드 n]으로
+  $effect.pre(() => {
+    void action;
+    const el = untrack(() => actionEl);
+    if (!el || document.activeElement !== el) return;
+    void tick().then(() => {
+      if (!el.isConnected && document.activeElement === document.body) toggleEl?.focus();
+    });
+  });
   function run(a: JobAction) {
     const changed = pressed !== null && pressed !== keyOf(a);
     pressed = null;
@@ -198,9 +219,10 @@
             aria-label={t('a11y.cardAction', { title: job.title, action: label })}
             data-action={action}
             loading={REQUEUE_ACTIONS.includes(action) && jobs.requeuing.has(job.id)}
-            onpointerdown={press}
-            onpointerleave={() => (pressed = null)}
-            onkeydown={(e) => !isImeKey(e) && press()}
+            onpointerdown={pointerPress}
+            onkeydown={keyPress}
+            onkeyup={release}
+            bind:el={actionEl}
             onclick={() => run(action)}
           >
             {#if action === 'copyReport'}<CopyLabel {label} copied={jobs.reportCopied.on && jobs.reportCopiedId === job.id} />{:else}{label}{/if}

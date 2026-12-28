@@ -83,6 +83,31 @@ async fn only_the_broadcast_on_screen_is_recorded() {
     assert_eq!(job.live_id, Some(5));
 }
 
+/// 붙여 넣은 주소에 섞인 인증 값은 화면에도 작업 목록에도 남지 않는다: 공개 페이지 주소만 쓴다.
+#[tokio::test]
+async fn pasted_addresses_lose_their_query() {
+    let server = live_server().await;
+    let h = Harness::new(1);
+    let svc = service(&h, &server);
+    let gate = OwnershipGate::disabled();
+    let req = live_request("a");
+    let public = req.url.clone();
+    let pasted = format!("{public}?hdnts=SYNTHETIC-SECRET#SYNTHETIC-SECRET");
+    let r = svc.resolve(&pasted, &gate).await.unwrap();
+    assert_eq!(r.url, public);
+    assert!(!format!("{r:?}").contains("SECRET"));
+    let job = enqueue(
+        &svc,
+        &gate,
+        &h.mgr,
+        chzzk_shell::dto::EnqueueRequest { url: pasted, ..req },
+    )
+    .await
+    .unwrap();
+    assert_eq!(job.url, public);
+    assert!(!h.jobs_json().to_string().contains("SECRET"));
+}
+
 #[tokio::test]
 async fn waiting_recording_keeps_the_broadcast_of_its_card() {
     let server = live_server().await;

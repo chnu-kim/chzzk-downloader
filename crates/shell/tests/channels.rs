@@ -2,15 +2,15 @@
 //! 네트워크는 wiremock뿐이고 채널·영상 값은 모두 합성이다.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chzzk_core::{ClientConfig, ContentRef, Endpoints, PlaybackKind, RetryPolicy, Secret};
 use chzzk_shell::auth::{
     AuthPhase, AuthStatus, DelegatedChannel, SessionStore, StoredSession, WorkerBase,
 };
-use chzzk_shell::dto::{EnqueueRequest, JobStatus, OnExisting};
+use chzzk_shell::dto::{EnqueueRequest, JobEvent, JobStatus, OnExisting};
 use chzzk_shell::library::{LIBRARY_VERSION, LibraryRecord, LiveInfo, Origin};
 use chzzk_shell::services::AppPaths;
 use chzzk_shell::watch::ReqCtx;
@@ -542,15 +542,12 @@ fn enqueue_body(content: ContentRef, kind: PlaybackKind, quality: &str) -> Enque
     }
 }
 
-/// 받은 영상의 그림은 목록을 보지 않고 받아도 남고, 캐시를 비우고 인터넷이 없어도 보이며, 기록을 지우면 사라진다.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn downloaded_videos_keep_their_thumbnail() {
-    const NO: u64 = 9000002;
-    let (e, app) = Env::signed_in().await;
+/// 화질 하나짜리 일반 영상과 그 그림을 넣는다.
+async fn mount_vod(e: &Env, no: u64) {
     let base = e.api.uri();
     mount(
         &e.api,
-        path(format!("/service/v2/videos/{NO}")),
+        path(format!("/service/v2/videos/{no}")),
         json("testdata/vod/video_info.json", &base),
     )
     .await;
@@ -574,6 +571,14 @@ async fn downloaded_videos_keep_their_thumbnail() {
     )
     .await;
     mount(&e.api, path_regex(r"\.(jpg|png)$"), jpg()).await;
+}
+
+/// 받은 영상의 그림은 목록을 보지 않고 받아도 남고, 캐시를 비우고 인터넷이 없어도 보이며, 기록을 지우면 사라진다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn downloaded_videos_keep_their_thumbnail() {
+    const NO: u64 = 9000002;
+    let (e, app) = Env::signed_in().await;
+    mount_vod(&e, NO).await;
 
     let video = ContentRef::Video { video_no: NO };
     app.enqueue(enqueue_body(
@@ -595,6 +600,82 @@ async fn downloaded_videos_keep_their_thumbnail() {
     app.remove_library_record(id).await.unwrap();
     assert_eq!(e.kept(), 0);
     assert_eq!(get(&app, &address).await.status(), 404);
+}
+
+/// 조회 결과와 작업에 그림 주소가 실린다: 추가할 때도, 다 받은 뒤에도, 앱을 다시 켜 남긴 그림만 있을 때도.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lookups_and_jobs_carry_their_picture() {
+    const NO: u64 = 9000002;
+    let (e, app) = Env::signed_in().await;
+    mount_vod(&e, NO).await;
+    let video = ContentRef::Video { video_no: NO };
+    let seen = app
+        .resolve(&chzzk_core::url::public_page_url(&video))
+        .await
+        .unwrap()
+        .thumb
+        .expect("조회 결과의 그림");
+    let kept = format!("thumb://localhost/v/{NO}");
+    assert!(seen.starts_with(&format!("{kept}?v=")), "{seen}");
+    let job = app
+        .enqueue(enqueue_body(
+            video,
+            PlaybackKind::Progressive,
+            "PD_720P_TEST",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(job.thumb.as_ref(), Some(&seen));
+    until("받은 영상의 그림이 남는다", || e.kept() == 1).await;
+    assert_eq!(app.manager.list()[0].thumb.as_ref(), Some(&seen));
+
+    app.manager.flush();
+    drop(app);
+    let app = e.open();
+    assert_eq!(app.manager.list()[0].thumb.as_ref(), Some(&kept));
+}
+
+/// 방송을 본 적 없이 주소로 녹화해도 그림을 남긴 때 작업에 알린다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_recording_gets_its_picture_when_it_is_saved() {
+    let (e, app) = Env::signed_in().await;
+    mount_live(&e, jpg()).await;
+    let live = ContentRef::Live {
+        channel_id: OWN.into(),
+    };
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    app.manager.subscribe({
+        let seen = Arc::clone(&seen);
+        Box::new(move |ev: JobEvent| {
+            if let JobEvent::Status { job } = ev {
+                seen.lock().unwrap().push((job.status, job.thumb));
+            }
+            true
+        })
+    });
+    let view = app
+        .resolve(&chzzk_core::url::public_page_url(&live))
+        .await
+        .unwrap();
+    assert_eq!(view.thumb, None);
+    let id = app
+        .enqueue(enqueue_body(live, PlaybackKind::Live, "144p"))
+        .await
+        .unwrap()
+        .id;
+    let want = (
+        JobStatus::Running,
+        Some(format!("thumb://localhost/l/{LIVE_ID}")),
+    );
+    until("녹화 중에 그림을 알린다", || {
+        seen.lock().unwrap().contains(&want)
+    })
+    .await;
+    app.manager.stop_job(id).unwrap();
+    until("녹화 완료", || {
+        app.manager.list()[0].status == JobStatus::Completed
+    })
+    .await;
 }
 
 async fn mount_live(e: &Env, image: ResponseTemplate) {

@@ -849,7 +849,7 @@ impl SettingsService {
     }
 
     /// 가장 최근 조회에서 알게 된 정보. 없으면 빈 값
-    fn facts_of(&self, content: &ContentRef) -> ContentFacts {
+    pub(crate) fn facts_of(&self, content: &ContentRef) -> ContentFacts {
         lock(&self.facts)
             .iter()
             .find(|(c, _)| c == content)

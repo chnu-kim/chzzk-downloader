@@ -343,6 +343,11 @@ impl App {
                 JobMoment::Completed(content) => thumbs.keep_completed(content),
             })
         });
+        manager.set_job_thumb({
+            let thumbs = thumbs.clone();
+            Arc::new(move |content, live_id| thumbs.address(&ThumbKey::of_job(content, live_id)?))
+        });
+        thumbs.set_live_saved(Box::new(manager.live_thumb_saved()));
         let channels = ChannelService::new(
             settings.client_fn(),
             gate.clone(),
@@ -621,11 +626,15 @@ impl App {
         .await
     }
 
-    /// `resolve`: 주소를 풀고 본인 영상 판정을 붙인다(A5).
+    /// `resolve`: 주소를 풀고 본인 영상 판정과 그림 주소를 붙인다(A5).
     pub async fn resolve(&self, url: &str) -> Result<ResolvedDto, AppError> {
-        self.settings
+        let mut r = self
+            .settings
             .resolve_checked(url, &self.gate, || self.recheck())
-            .await
+            .await?;
+        let live_id = self.settings.facts_of(&r.content).live_id;
+        r.thumb = ThumbKey::of_job(&r.content, live_id).and_then(|k| self.thumbs.address(&k));
+        Ok(r)
     }
 
     /// 판정 직전 맡은 채널 자동 확인(간격 5분·오프라인이면 건너뛴다). 결과는 로그인 상태와 디스크 목록에 반영되고

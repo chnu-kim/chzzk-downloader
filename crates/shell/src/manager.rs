@@ -94,6 +94,10 @@ pub enum JobMoment {
 /// `JobMoment`를 받는 함수. 받기 태스크에서 부르므로 **기다리지 않고** 할 일을 띄우기만 해야 한다.
 pub type JobHook = Arc<dyn Fn(JobMoment) + Send + Sync>;
 
+/// 작업의 그림 주소를 주는 함수(컨텐츠, 녹화한 방송 번호). 상태 잠금 안에서 부르므로 매니저를 다시 부르거나 오래 걸리면
+/// 안 된다.
+pub type JobThumb = Arc<dyn Fn(&ContentRef, Option<u64>) -> Option<String> + Send + Sync>;
+
 /// 벽시계(unix 초). 창 닫기 확인의 예약 수가 읽는다. 시험이 `set_clock`으로 바꿔 끼워 시각을 읽는 순간을 잡는다.
 pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
 
@@ -336,6 +340,8 @@ struct State {
     next_id: u64,
     next_seq: u64,
     sink: Option<Box<dyn EventSink>>,
+    /// 화면에 주는 작업마다 그림 주소를 채운다(앱이 한 번 넣는다)
+    thumb: Option<JobThumb>,
     max_running: usize,
     scheduler_enabled: bool,
     /// 마지막 `quit`이 멈춘(그때 `running`이던) 작업. `cancel_quit`이 이것만 되살린다(A4, D7)
@@ -352,12 +358,35 @@ struct State {
 
 impl State {
     fn emit(&mut self, e: JobEvent) {
+        let e = self.with_thumb(e);
         self.deliver(|s| s.send(e));
     }
 
     /// 상태가 바뀌지 않은 레코드 갱신([`EventSink::refresh`]).
     fn emit_refresh(&mut self, e: JobEvent) {
+        let e = self.with_thumb(e);
         self.deliver(|s| s.refresh(e));
+    }
+
+    /// 화면에 줄 작업. 그림 주소는 작업에 저장하지 않고 줄 때마다 채운다.
+    fn shown(&self, mut job: JobDto) -> JobDto {
+        job.thumb = self
+            .thumb
+            .as_ref()
+            .and_then(|f| f(&job.content, job.live_id));
+        job
+    }
+
+    fn with_thumb(&self, e: JobEvent) -> JobEvent {
+        match e {
+            JobEvent::Added { job } => JobEvent::Added {
+                job: self.shown(job),
+            },
+            JobEvent::Status { job } => JobEvent::Status {
+                job: self.shown(job),
+            },
+            e @ (JobEvent::Progress { .. } | JobEvent::Removed { .. } | JobEvent::Chat { .. }) => e,
+        }
     }
 
     fn deliver(&mut self, send: impl FnOnce(&dyn EventSink) -> bool) {
@@ -383,7 +412,7 @@ impl State {
     }
 
     fn snapshot(&self) -> Vec<JobDto> {
-        self.jobs.values().map(Job::dto).collect()
+        self.jobs.values().map(|j| self.shown(j.dto())).collect()
     }
 
     /// 사용자에게 보이는 작업(지우는 중이 아닌 것).
@@ -612,6 +641,7 @@ impl<B: Backend> DownloadManager<B> {
             next_id: file.next_id,
             next_seq: 0,
             sink: None,
+            thumb: None,
             max_running: clamp_parallel(cfg.max_parallel),
             scheduler_enabled: true,
             quit_stopped: Vec::new(),
@@ -745,6 +775,32 @@ impl<B: Backend> DownloadManager<B> {
     pub fn set_job_hook(&self, hook: JobHook) {
         if self.inner.job_hook.set(hook).is_err() {
             tracing::warn!("작업 알림 함수를 이미 넣었다");
+        }
+    }
+
+    /// 작업의 그림 주소를 주는 함수를 넣는다(앱이 `App::open`에서 한 번).
+    pub fn set_job_thumb(&self, thumb: JobThumb) {
+        self.inner.lock().thumb = Some(thumb);
+    }
+
+    /// 녹화한 방송의 그림을 남긴 뒤 부를 함수: 그 방송의 작업을 화면에 다시 보낸다. 매니저를 붙잡지 않는다(그림 서비스가
+    /// 쥐고 있어도 앱이 닫힌다).
+    pub(crate) fn live_thumb_saved(&self) -> impl Fn(u64) + Send + Sync + use<B> {
+        let inner = Arc::downgrade(&self.inner);
+        move |live_id| {
+            let Some(inner) = inner.upgrade() else {
+                return;
+            };
+            let mut st = inner.lock();
+            let jobs: Vec<JobDto> = st
+                .jobs
+                .values()
+                .filter(|j| !j.removing && j.is_live() && j.rec.facts.live_id == Some(live_id))
+                .map(Job::dto)
+                .collect();
+            for job in jobs {
+                st.emit_refresh(JobEvent::Status { job });
+            }
         }
     }
 
@@ -1018,7 +1074,7 @@ impl<B: Backend> DownloadManager<B> {
         self.inner.save(&st);
         st.emit(JobEvent::Added { job: dto });
         self.inner.pump(&mut st);
-        Ok(st.jobs[&id].dto())
+        Ok(st.shown(st.jobs[&id].dto()))
     }
 
     /// 최종 경로와 충돌을 미리 본다(§6.4). 폴더 규칙은 `enqueue`와 같다.
@@ -2264,6 +2320,7 @@ impl<B: Backend> Inner<B> {
         // 이번 실행이 첫 조각을 받았다. 끊긴 녹화를 마무리하는 실행은 `live`가 없어 앞선 시작 시각을 지킨다
         let started = p.live.is_some() && !std::mem::replace(&mut j.live_started, true);
         let mut moment = None;
+        let mut shown = None;
         if started {
             j.rec.recording_started_at = Some(now_secs());
             if let (ContentRef::Live { channel_id }, Some(live_id)) =
@@ -2274,7 +2331,12 @@ impl<B: Backend> Inner<B> {
                     live_id,
                 });
             }
+            shown = Some(j.dto());
             self.save(&st);
+        }
+        // 진행률만으로는 화면이 녹화를 시작한 시각을 모른다
+        if let Some(job) = shown {
+            st.emit_refresh(JobEvent::Status { job });
         }
         st.emit(JobEvent::Progress { id, progress: dto });
         drop(st);

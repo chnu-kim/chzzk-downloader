@@ -115,8 +115,12 @@ async fn stop_job_finalizes_recording() {
     let p = h.job(id).progress.unwrap();
     assert_eq!(p.live_recorded_secs, Some(20.0));
     assert_eq!(p.live_gaps, Some(1));
-    // 녹화를 시작한 시각도 실린다: 받는 중인 녹화와 줄 선 녹화를 화면이 가른다
+    // 녹화를 시작한 시각도 실린다: 받는 중인 녹화와 줄 선 녹화를 화면이 가른다. 화면은 이벤트로만 안다
     assert!(h.job(id).recording_started_at.is_some());
+    assert!(h.rec.events().iter().any(|e| matches!(
+        e,
+        dto::JobEvent::Status { job } if job.recording_started_at.is_some()
+    )));
 
     h.mgr.stop_job(id).unwrap();
     assert_eq!(h.status(id), JobStatus::Pausing);
@@ -137,6 +141,8 @@ async fn stop_job_finalizes_recording() {
         h.rec.trace(id),
         [
             "added:queued",
+            "status:running",
+            // 첫 조각을 받았다: 녹화를 시작한 시각이 실린다
             "status:running",
             "progress",
             "status:pausing",

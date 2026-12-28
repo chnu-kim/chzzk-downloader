@@ -81,6 +81,10 @@
     color: var(--accent-ink);
     font-weight: var(--weight-strong);
   }
+  /* 고른 표시는 마우스를 올려도 남는다: 눌러서 고르면 마우스가 그 위에 있다 */
+  .chip[aria-checked='true']:not([disabled]):hover:not(:active) {
+    background: var(--accent-soft);
+  }
   .chip[disabled] {
     color: var(--fg-disabled);
   }

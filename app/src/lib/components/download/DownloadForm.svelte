@@ -384,6 +384,10 @@
     void reasonId;
     untrack(look);
   });
+  /** 사람이 이 창에서 무엇이든 눌렀거나 쳤다. 그 전에 생긴 알림은 따라가지 않는다: 열린 창은 영상 제목부터 보인다 */
+  let acted = false;
+  const markActed = () => (acted = true);
+
   /** 스크롤·크기·내용이 바뀌면 다시 본다. 두 칸이면 오른쪽 칸이, 한 칸이면 창이 스크롤된다 */
   function watchScroll(side: HTMLElement) {
     const root = side.parentElement!;
@@ -393,10 +397,12 @@
     sizes?.observe(root);
     sizes?.observe(side);
     root.addEventListener('scroll', look, true);
+    for (const type of ['click', 'input']) side.addEventListener(type, markActed, true);
     return () => {
       mutations.disconnect();
       sizes?.disconnect();
       root.removeEventListener('scroll', look, true);
+      for (const type of ['click', 'input']) side.removeEventListener(type, markActed, true);
     };
   }
 
@@ -409,10 +415,12 @@
     if (at instanceof HTMLElement && at.tabIndex >= 0 && sideEl?.contains(at)) at.scrollIntoView?.({ block: 'nearest' });
     look();
   }
-  // 알림이 새로 생겼거나 고른 쪽이 바뀌었다
+  // 알림이 새로 생겼거나 고른 쪽이 바뀌었다. 지우는 쪽을 골라 둔 채 다시 열었으면 처음에도 되돌릴 수 없다는 글까지 보인다
   $effect(() => {
-    void [choices.existing, choices.partialOtherFresh];
-    if (shownError || (fresh && check && !locked)) untrack(reveal);
+    const erases = choices.existing === 'overwrite' || choices.partialOtherFresh;
+    // acted는 반응형이 아니다: 알림 쪽을 먼저 읽어야 나중에 생긴 알림에도 다시 돈다
+    const shown = !!shownError || !!(fresh && check && !locked);
+    if (shown && (acted || erases)) untrack(reveal);
   });
 
   // ---- 바꾸기 ----

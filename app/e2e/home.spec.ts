@@ -161,6 +161,19 @@ test('[내 파일]의 고른 색은 마우스를 올려도 그대로다', async 
   expect(await color()).toBe(rest);
 });
 
+test('고른 거르기 단추의 색은 마우스를 올려도 그대로다', async ({ app }) => {
+  const { page } = app;
+  await open(app);
+  const chip = page.getByRole('radio', { checked: true }).first();
+  const color = () => chip.evaluate((e) => getComputedStyle(e).backgroundColor);
+  const settled = () => page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+  await settled();
+  const rest = await color();
+  await chip.hover();
+  await settled();
+  expect(await color()).toBe(rest);
+});
+
 test('찾기 칸에 브라우저가 그린 지우기 단추가 없고, Esc로 지운다', async ({ app }) => {
   const { page } = app;
   await open(app);

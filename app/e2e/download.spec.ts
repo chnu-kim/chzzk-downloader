@@ -482,7 +482,7 @@ test.describe('창 안에서 보이는 것', () => {
 
   for (const [width, height] of [[960, 700], [720, 520]] as const)
     for (const [name, library] of [['받은 것 없음', []], ['받은 것 세 줄', had]] as const)
-      test(`같은 이름 알림이 생기면 [열기]까지, [덮어쓰기]를 고르면 되돌릴 수 없다는 글까지 보인다(${width}×${height}, ${name})`, async ({ app }) => {
+      test(`열면 제목부터 보이고, 알림에서 [덮어쓰기]를 고르면 되돌릴 수 없다는 글까지 보인다(${width}×${height}, ${name})`, async ({ app }) => {
         await app.page.setViewportSize({ width, height });
         await app.open({ ...scene(V), ...same, library: [...library] });
         await openDownload(app, V.url);
@@ -491,8 +491,8 @@ test.describe('창 안에서 보이는 것', () => {
           await dialog(app).getByText(t('download.whole'), { exact: true }).click();
         }
         await enabled(app);
-        await whole(app, openFile(app));
-        await whole(app, side(app).locator('.notices .notice'));
+        await expect(openFile(app)).toBeAttached();
+        if (!library.length) await whole(app, side(app).locator('h2').first());
         await side(app).getByText(t('conflict.overwrite'), { exact: true }).click();
         await whole(app, warning(app));
         await expect(dialog(app).getByRole('radio', { name: t('conflict.overwrite') })).toBeFocused();
@@ -515,9 +515,7 @@ test.describe('창 안에서 보이는 것', () => {
     await openDownload(app, V.url);
     await enabled(app);
     const line = () => foot(app).evaluate((el) => getComputedStyle(el, '::before').borderTopWidth);
-    await whole(app, openFile(app));
-    await expect.poll(line).toBe('0px');
-    await side(app).evaluate((el) => (el.scrollTop = 0));
+    await expect(openFile(app)).toBeAttached();
     await expect.poll(line).toBe('1px');
     await side(app).evaluate((el) => (el.scrollTop = el.scrollHeight));
     await expect.poll(line).toBe('0px');

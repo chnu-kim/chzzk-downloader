@@ -1,10 +1,10 @@
-// GET·HEAD /releases/**(docs/design/worker.md §9.1·§9.2, 구현 중 변경 30·31·113). 판정 순서: 문법(400 bad_key) → 자격(releaseAuth)
+// GET·HEAD /releases/**·/releases-mac/**(docs/design/worker.md §9.1·§9.2, 구현 중 변경 30·31·113·137: 두 줄은 폴더만 다르고 규칙이 같다). 판정 순서: 문법(400 bad_key) → 자격(releaseAuth)
 // → 사용자 가시성(앱 403 forbidden, Authorization 없는 anonymous는 401 invalid_token: 자격이 있으면 볼 수도 있다는 뜻이고
 // 옛 계약 "토큰 없음 = 401"을 그대로 둔다) → R2. 3xx 응답은 304뿐이다: R2 바이트를 직접 스트리밍하고 다른 주소로 보내지 않는다.
 // Worker 요청 하나의 R2 호출은 2회 이하(구현 중 변경 11 (라)): A·anonymous = SHA256SUMS(캐시 미스일 때) + 파일, CI = 파일 1회.
 // anonymous는 DO를 부르지 않는다(구현 중 변경 113).
 import { ifNoneMatchHit } from "../core/conditional";
-import { LATEST_KEY, parseReleasePath, parseSha256SumsBytes, releaseContentType, releaseDisposition, sumsKey, userVisibility } from "../core/keys";
+import { parseReleasePath, parseSha256SumsBytes, type ReleaseLine, releaseContentType, releaseDisposition, sumsKey, userVisibility } from "../core/keys";
 import { Lru } from "../core/lru";
 import { contentRange, normalizeR2Range, parseRange, resolveRange, unsatisfiedRange } from "../core/range";
 import type { Ctx } from "../routes";
@@ -12,21 +12,22 @@ import { releaseBucket, type ReleaseBucket } from "./r2";
 import { releaseAuth } from "./release-auth";
 import { errorJson } from "./respond";
 
-/** 버전 → SHA256SUMS 해석 결과(null = 해석 실패, 객체가 불변이라 영구). isolate마다 따로다 */
+/** SHA256SUMS의 R2 키(줄 + 버전) → 해석 결과(null = 해석 실패, 객체가 불변이라 영구). isolate마다 따로다 */
 export const SUMS_CACHE = new Lru<string, ReadonlyMap<string, string> | null>(8);
 export const SUMS_MAX = 65_536;
 export const BODY_CACHE_CONTROL = "private, no-store, no-transform";
 
 /** 이 요청의 R2 호출 1회: SHA256SUMS. 없으면 null(업로드 중일 수 있어 캐시하지 않는다), 해석 실패·64KiB 초과는 null을 캐시한다 */
-export async function loadSums(bucket: ReleaseBucket, version: string): Promise<ReadonlyMap<string, string> | null> {
-  const cached = SUMS_CACHE.get(version);
+export async function loadSums(bucket: ReleaseBucket, line: ReleaseLine, version: string): Promise<ReadonlyMap<string, string> | null> {
+  const key = sumsKey(line, version);
+  const cached = SUMS_CACHE.get(key);
   if (cached !== undefined) return cached;
-  const obj = await bucket.get(sumsKey(version), null);
+  const obj = await bucket.get(key, null);
   if (obj === null) return null;
   let parsed: ReadonlyMap<string, string> | null = null;
   if (obj.size > SUMS_MAX) await obj.body.cancel();
   else parsed = parseSha256SumsBytes(new Uint8Array(await obj.arrayBuffer()));
-  SUMS_CACHE.set(version, parsed);
+  SUMS_CACHE.set(key, parsed);
   return parsed;
 }
 
@@ -123,12 +124,11 @@ async function serve(req: Request, ctx: Ctx): Promise<Response> {
     const vis = path.kind === "latest" ? "never" : userVisibility(path.file);
     if (vis === "never") return hidden("ci_only");
     if (vis === "sums" && path.kind === "file") {
-      const sums = await loadSums(bucket, path.version);
+      const sums = await loadSums(bucket, path.line, path.version);
       if (sums?.has(path.file) !== true) return hidden("not_listed");
     }
   }
-  const key = path.kind === "latest" ? LATEST_KEY : path.key;
-  return req.method === "HEAD" ? headObject(req, bucket, key, file) : getObject(req, ctx, bucket, key, file);
+  return req.method === "HEAD" ? headObject(req, bucket, path.key, file) : getObject(req, ctx, bucket, path.key, file);
 }
 
 export async function releases(req: Request, ctx: Ctx): Promise<Response> {

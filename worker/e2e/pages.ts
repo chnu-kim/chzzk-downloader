@@ -64,6 +64,13 @@ const sums = new Map(
 
 // 설치 파일 표는 로그인과 상관없이 보인다(worker.md 구현 중 변경 113). 랜딩은 latest.json 요약만 쓴다(web.md §15-40)
 const downloads: Downloads = { kind: "ok", version: VERSION, pubDate: "2026-01-01", rows: landingRows(VERSION, sums) };
+/** 맥이 한 버전 뒤처진 상태(맥 줄 분리, worker.md 구현 중 변경 137): 카드의 버전 줄과 해시 표가 둘로 나뉜다 */
+const MAC_VERSION = "0.1.1";
+const splitDownloads: Downloads = {
+  ...downloads,
+  rows: [{ id: "dmg", file: artifactFile(MAC_VERSION, "darwin-aarch64.dmg"), sha256: "9".repeat(64) }, ...downloads.rows.filter((r) => r.id !== "dmg")],
+  mac: { kind: "ok", version: MAC_VERSION, pubDate: "2025-12-01" },
+};
 const release: Release = { kind: "ok", version: VERSION, pubDate: "2026-01-01" };
 /** 합성 서비스 공지(경고 수준). 시각은 고정 시계 기준 하루 뒤 */
 const warnNotice: Notice = { id: "synthetic-maint", level: "warn", kinds: [], text: "합성 점검 안내입니다. 점검 동안 로그인이 잠시 멈춥니다.", expiresAt: new Date(FIXED_NOW + 86_400_000).toISOString() };
@@ -131,6 +138,7 @@ export const PAGES: readonly PageDef[] = [
   // 운영 공지와 예정된 정책 변경 안내(시행일 전, legal-change.ts)가 함께 있는 띠
   { name: "landing-notice", build: () => renderLanding(config, { entry: DESKTOP_WIN, release, notice: warnNotice, now: FIXED_NOW }) },
   { name: "download", build: () => renderDownload(config, { entry: MAC, downloads }) },
+  { name: "download-split", build: () => renderDownload(config, { entry: DESKTOP_WIN, downloads: splitDownloads }) },
   { name: "me-anon", build: () => renderMe(config, { now: FIXED_NOW, nav: ANON_NAV, flash: null, member: null }) },
   { name: "me-member", build: () => renderMe(config, { now: FIXED_NOW, nav: MEMBER_NAV, flash: null, member }) },
   // 관리자가 아닌 이용자: 내 정보 지우기 절의 주 동작이 확인 판으로 가는 버튼이다(사이트 개편 4회차)

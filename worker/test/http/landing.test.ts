@@ -13,7 +13,7 @@ import { installFakeChzzk, type FakeNet } from "../network";
 import { A1, ADMINS, B2, D4 } from "../store/helpers";
 import { allowedChannel, appFlow, Browser, csrfIn, formBody, ORIGIN, resetStore, store, useClock, viaEnv, viaExports } from "./harness";
 
-import { countingDist, DMG, seedDist, V2 } from "./release-fixture";
+import { clearMac, countingDist, DMG, file, seedDist, seedMac, seedMainWithoutMac, V2 } from "./release-fixture";
 
 let fake: FakeChzzk;
 let net: FakeNet;
@@ -361,6 +361,82 @@ describe("릴리스 상태", () => {
     expect(await (await viaDist({ hide: [`releases/${V2}/SHA256SUMS`] }).get("/", { "User-Agent": UA_MAC })).text()).toContain(`href="/releases/${V2}/${DMG}"`);
     const events = spy.mock.calls.map((c) => JSON.parse(String(c[0])) as Record<string, unknown>);
     expect(events).toContainEqual(expect.objectContaining({ event: "landing.release_unavailable", reason: "sums" }));
+  });
+});
+
+describe("맥 줄 분리(구현 중 변경 137)", () => {
+  const V3 = "0.3.1";
+  const page = async (path: string, ua: string, b = new Browser()) => {
+    LATEST_VIEW_CACHE.clear();
+    SUMS_CACHE.clear();
+    const res = await b.get(path, { "User-Agent": ua });
+    expect(res.status).toBe(200);
+    return res.text();
+  };
+  afterEach(async () => {
+    await clearMac();
+    await seedDist();
+  });
+
+  it("맥이 뒤처짐: 맥 링크·버전·날짜·해시는 맥 줄, 나머지는 기본 줄", async () => {
+    await seedMainWithoutMac(V3);
+    const mac = await seedMac([V2], "2029-12-01T00:00:00Z");
+    const macHref = `/releases-mac/${V2}/${DMG}`;
+    const winHref = `/releases/${V3}/${file(V3, "windows-x86_64-setup.exe")}`;
+    expect(await page("/", UA_MAC)).toContain(`btn-xl" href="${macHref}"`);
+    expect(await page("/", UA_WIN)).toContain(`btn-xl" href="${winHref}"`);
+    const hex = /^([0-9a-f]{64}) {2}.*\.dmg$/m.exec(new TextDecoder().decode(mac.get(`releases-mac/${V2}/SHA256SUMS`)))?.[1] ?? "-";
+    for (const ua of [UA_MAC, UA_WIN]) {
+      const t = await page("/download", ua);
+      expect(t).toContain(`href="${macHref}"`);
+      expect(t).toContain(`href="${winHref}"`);
+      expect(t).toContain(hex);
+      expect(t).not.toContain(`/releases/${V3}/${file(V3, "darwin-aarch64.dmg")}`);
+      const own = ua === UA_MAC ? COPY.latestLine(V2, "2029. 12. 1.") : COPY.latestLine(V3, "2030. 1. 1.");
+      expect(/<p class="meta num">([^<]*)<\/p>/.exec(t)?.[1]).toBe(own);
+    }
+    // 화면의 링크가 실제로 열린다
+    const dl = await new Browser().get(macHref);
+    expect(dl.status).toBe(200);
+    await dl.arrayBuffer();
+  });
+
+  it("두 줄의 버전이 같으면 화면은 맥 링크의 접두 말고 지금과 바이트까지 같다", async () => {
+    for (const ua of [UA_MAC, UA_WIN, UA_PHONE])
+      for (const path of ["/", "/download"]) {
+        await clearMac();
+        const before = await page(path, ua);
+        await seedMac([V2]);
+        const after = await page(path, ua);
+        expect(after.replaceAll("/releases-mac/", "/releases/"), `${path} ${ua}`).toBe(before);
+      }
+  });
+
+  it("맥 줄이 깨지거나 R2가 던지면 맥 자리만 불러오지 못함이고 나머지는 그대로다", async () => {
+    await seedMainWithoutMac(V3);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const key = "releases-mac/latest.json";
+    for (const opts of [{ override: { [key]: enc("{") } }, { throwOnGet: [key] }]) {
+      const b = () => new Browser(viaEnv({ DIST: countingDist(opts).dist }));
+      expect(await page("/", UA_MAC, b())).toContain(COPY.releaseUnavailable);
+      expect(await page("/", UA_WIN, b())).not.toContain(COPY.releaseUnavailable);
+      for (const ua of [UA_MAC, UA_WIN]) {
+        const t = await page("/download", ua, b());
+        expect(t.split(COPY.releaseUnavailable)).toHaveLength(2);
+        expect(t).toContain(`href="/releases/${V3}/${file(V3, "windows-x86_64.msi")}"`);
+        expect(t).not.toContain(".dmg");
+      }
+    }
+  });
+
+  it("맥 줄의 SHA256SUMS만 없으면 맥 받기 버튼은 남고 해시 자리만 경고다", async () => {
+    await seedMainWithoutMac(V3);
+    await seedMac([V2]);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const t = await page("/download", UA_MAC, new Browser(viaEnv({ DIST: countingDist({ hide: [`releases-mac/${V2}/SHA256SUMS`] }).dist })));
+    expect(t).toContain(`href="/releases-mac/${V2}/${DMG}"`);
+    expect(t).toContain(COPY.sumsUnavailable);
+    expect(t).toContain(COPY.filesCaption(V3));
   });
 });
 

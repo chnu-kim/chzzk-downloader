@@ -17,7 +17,7 @@ import {
 
 describe("parseReleasePath", () => {
   it("latest.json", () => {
-    expect(parseReleasePath("/releases/latest.json")).toEqual({ kind: "latest", key: "releases/latest.json" });
+    expect(parseReleasePath("/releases/latest.json")).toEqual({ kind: "latest", line: "main", key: "releases/latest.json" });
   });
 
   it.each([
@@ -30,7 +30,14 @@ describe("parseReleasePath", () => {
     ["/releases/1.0.0/.hidden", "1.0.0", ".hidden"],
     [`/releases/1.0.0/${"a".repeat(128)}`, "1.0.0", "a".repeat(128)],
   ])("통과: %s", (p, version, file) => {
-    expect(parseReleasePath(p)).toEqual({ kind: "file", version, file, key: `releases/${version}/${file}` });
+    expect(parseReleasePath(p)).toEqual({ kind: "file", line: "main", version, file, key: `releases/${version}/${file}` });
+    // 맥 줄은 접두만 다르고 문법이 같다(구현 중 변경 137)
+    expect(parseReleasePath(p.replace("/releases/", "/releases-mac/"))).toEqual({ kind: "file", line: "mac", version, file, key: `releases-mac/${version}/${file}` });
+  });
+
+  it("맥 줄 latest.json, 비슷한 다른 접두는 null", () => {
+    expect(parseReleasePath("/releases-mac/latest.json")).toEqual({ kind: "latest", line: "mac", key: "releases-mac/latest.json" });
+    for (const p of ["/releases-win/latest.json", "/releases-macx/1.0.0/a", "/releases-mac", "/releases-mac/", "/releases-MAC/1.0.0/a"]) expect(parseReleasePath(p), p).toBeNull();
   });
 
   it.each([
@@ -65,6 +72,7 @@ describe("parseReleasePath", () => {
     "",
   ])("null(400 bad_key): %j", (p) => {
     expect(parseReleasePath(p)).toBeNull();
+    expect(parseReleasePath(p.replace("/releases/", "/releases-mac/"))).toBeNull();
   });
 
   it("아주 긴 숫자 성분(10만 자리) 버전은 null", () => {
@@ -90,7 +98,8 @@ describe("parseReleasePath", () => {
   });
 
   it("sumsKey", () => {
-    expect(sumsKey("0.2.0")).toBe("releases/0.2.0/SHA256SUMS");
+    expect(sumsKey("main", "0.2.0")).toBe("releases/0.2.0/SHA256SUMS");
+    expect(sumsKey("mac", "0.2.0")).toBe("releases-mac/0.2.0/SHA256SUMS");
   });
 });
 
@@ -177,7 +186,7 @@ describe("isUserVisible", () => {
 describe("userVisibility·헤더 표(§9.2)", () => {
   it("LATEST_KEY는 latest 경로의 키다", () => {
     expect(LATEST_KEY).toBe("releases/latest.json");
-    expect(parseReleasePath("/releases/latest.json")).toEqual({ kind: "latest", key: LATEST_KEY });
+    expect(parseReleasePath("/releases/latest.json")).toEqual({ kind: "latest", line: "main", key: LATEST_KEY });
   });
 
   it.each([

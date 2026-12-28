@@ -6,9 +6,9 @@ import { SUMS_CACHE } from "../../src/http/releases";
 import { createFakeChzzk } from "../fake-chzzk.mjs";
 import { SEED_BASE } from "../seed-release.mjs";
 import { installFakeChzzk, type FakeNet } from "../network";
-import { ORIGIN, useClock, viaExports } from "./harness";
+import { ORIGIN, useClock, viaEnv, viaExports } from "./harness";
 import { contractPath, DEPLOY_CONTRACT, GARBAGE_BEARER } from "../deploy-contract.mjs";
-import { type Cred, type Creds, credHeaders, makeCreds, seedDist } from "./release-fixture";
+import { clearMac, countingDist, type Cred, type Creds, credHeaders, makeCreds, seedDist, seedMac, seedMainWithoutMac, V1, V2 } from "./release-fixture";
 
 let seed: Map<string, Uint8Array>;
 let creds: Creds;
@@ -171,6 +171,106 @@ describe("Worker 이름 변경 전환(구현 중 변경 103): 옛 앱이 출처 
     } finally {
       await env.DIST.put("releases/latest.json", latest());
     }
+  });
+});
+
+describe("맥 줄 분리(구현 중 변경 137)", () => {
+  const V3 = "0.3.1";
+  const MAC = "darwin-aarch64";
+  interface Served {
+    readonly version: string;
+    readonly platforms: Record<string, { signature: string; url: string }>;
+  }
+  const served = async (path: string): Promise<{ status: number; body: Served | null }> => {
+    const res = await get(path, "app");
+    const b = await bytes(res);
+    return { status: res.status, body: b.byteLength === 0 ? null : (JSON.parse(new TextDecoder().decode(b)) as Served) };
+  };
+  const logged = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.map((c) => JSON.parse(String(c[0])) as Record<string, unknown>);
+
+  // 기본 줄은 맥이 빠진 0.3.1이고, 맥 줄은 시험마다 넣는다
+  beforeEach(async () => {
+    await seedMainWithoutMac(V3);
+  });
+  afterEach(async () => {
+    await clearMac();
+    await seedDist();
+  });
+
+  it("맥이 뒤처짐: darwin은 맥 줄의 0.2.0, windows·linux는 기본 줄의 0.3.1", async () => {
+    await seedMac([V2]);
+    const mac = await served("/update/0.1.0?os=darwin");
+    expect([mac.status, mac.body?.version, Object.keys(mac.body?.platforms ?? {})]).toEqual([200, V2, [MAC]]);
+    // url 출처 맞추기가 /releases-mac/에도 걸린다(앱은 다른 출처를 거부한다)
+    expect(mac.body?.platforms[MAC]?.url.startsWith(`${ORIGIN}/releases-mac/${V2}/`)).toBe(true);
+    expect((await served("/update/0.2.0?os=darwin")).status).toBe(204);
+    for (const os of ["windows", "linux"]) {
+      const r = await served(`/update/0.2.0?os=${os}`);
+      expect([os, r.body?.version, MAC in (r.body?.platforms ?? {})]).toEqual([os, V3, false]);
+    }
+  });
+
+  it("os가 없거나 모르는 값: 버전이 다르면 기본 줄 그대로(맥 항목 없음)", async () => {
+    await seedMac([V2]);
+    for (const q of ["", "?os=", "?os=macos", "?os=Darwin", "?x=1"]) {
+      const r = await served(`/update/0.1.0${q}`);
+      expect([q, r.status, r.body?.version, MAC in (r.body?.platforms ?? {})]).toEqual([q, 200, V3, false]);
+    }
+  });
+
+  it("os가 없고 두 줄의 버전이 같으면 맥 항목을 합친다(나머지 항목은 그대로)", async () => {
+    await seedMac([V3]);
+    const r = await served("/update/0.1.0");
+    expect(r.body?.version).toBe(V3);
+    expect(r.body?.platforms[MAC]?.url.startsWith(`${ORIGIN}/releases-mac/${V3}/`)).toBe(true);
+    const main = await served("/update/0.1.0?os=windows");
+    const { [MAC]: _mac, ...rest } = r.body?.platforms ?? {};
+    expect(rest).toEqual(main.body?.platforms);
+  });
+
+  it("맥 줄이 없음: darwin은 기본 줄에 맥 항목이 없으면 204, 있으면(0.24.0 이하 모양) 기본 줄", async () => {
+    expect((await served("/update/0.1.0?os=darwin")).status).toBe(204);
+    await seedDist();
+    const r = await served("/update/0.1.0?os=darwin");
+    expect([r.status, r.body?.version, r.body?.platforms[MAC]?.url.startsWith(`${ORIGIN}/releases/${V2}/`)]).toEqual([200, V2, true]);
+  });
+
+  it("기본 줄에 이미 맥 항목이 있으면(옛 버전으로 되돌림) 맥 줄을 섞지 않는다", async () => {
+    await seedDist();
+    await seedMac([V2]);
+    const r = await served("/update/0.1.0");
+    expect(r.body?.platforms[MAC]?.url.startsWith(`${ORIGIN}/releases/${V2}/`)).toBe(true);
+  });
+
+  it.each([
+    ["JSON이 아님", new TextEncoder().encode("{")],
+    ["64KiB 초과", new Uint8Array(LATEST_MAX + 1).fill(0x20)],
+    ["맥 항목 없음", new TextEncoder().encode(JSON.stringify({ version: V3, platforms: {} }))],
+    ["맥 항목에 서명 없음", new TextEncoder().encode(JSON.stringify({ version: V3, platforms: { [MAC]: { url: "https://w.example.test/releases-mac/x" } } }))],
+  ])("깨진 맥 줄(%s): 기본 줄 응답은 바이트까지 그대로 + 로그, darwin은 500", async (_name, body) => {
+    const plain = await bytes(await get("/update/0.1.0", "app"));
+    const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+    await env.DIST.put("releases-mac/latest.json", body);
+    const res = await get("/update/0.1.0", "app");
+    expect(res.status).toBe(200);
+    expect(await bytes(res)).toEqual(plain);
+    expect(logged(spy)).toContainEqual(expect.objectContaining({ event: "release.latest_invalid", level: "error", reason: "mac" }));
+    const mac = await get("/update/0.1.0?os=darwin", "app");
+    expect([mac.status, await mac.json()]).toEqual([500, { code: "internal" }]);
+  });
+
+  it("맥 줄 읽기가 던져도 os 없는 응답은 기본 줄 그대로 + 로그", async () => {
+    const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const { dist } = countingDist({ throwOnGet: ["releases-mac/latest.json"] });
+    const res = await viaEnv({ DIST: dist })(`${ORIGIN}/update/0.1.0`, { method: "GET", headers: credHeaders(creds, "app") });
+    expect([res.status, ((await res.json()) as Served).version]).toEqual([200, V3]);
+    expect(logged(spy)).toContainEqual(expect.objectContaining({ event: "release.latest_invalid", reason: "mac_r2" }));
+  });
+
+  it("os는 자격·버전 문법 판정을 바꾸지 않는다", async () => {
+    expect((await get("/update/0.1.0?os=darwin", "none")).status).toBe(401);
+    expect((await get("/update/nope?os=darwin", "app")).status).toBe(400);
+    expect(V1).toBe("0.1.0");
   });
 });
 

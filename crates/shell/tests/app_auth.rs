@@ -745,7 +745,10 @@ async fn update_check_through_app_uses_the_build_base() {
     };
     assert_eq!(
         src.calls(),
-        [format!("{}/update/{{{{current_version}}}}", worker.uri())]
+        [format!(
+            "{}/update/{{{{current_version}}}}?os={{{{target}}}}",
+            worker.uri()
+        )]
     );
     assert_eq!(app.update_available(), Some(info));
     assert!(worker.received_requests().await.unwrap().is_empty());

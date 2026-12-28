@@ -164,17 +164,17 @@ fn no_partial_is_none() {
     assert!(got.iter().all(|j| j.partial_bytes.is_none()));
 }
 
-/// 5행: 완료인데 최종 파일이 없으면 `missing`. 있으면 아니다.
+/// 5행: 완료 작업의 파일은 여기서 보지 않는다(멈춘 드라이브가 앱을 뜨지 못하게 하지 않도록 연 뒤에 본다,
+/// `library_files::LibraryFiles::check_completed_jobs`).
 #[test]
-fn completed_missing_file() {
+fn completed_file_is_not_looked_at() {
     let dir = tempfile::tempdir().unwrap();
     let present = dir.path().join("p.mp4");
     std::fs::write(&present, b"x").unwrap();
     let mut gone = record(2, JobStatus::Completed, dir.path().join("gone.mp4"));
     gone.final_bytes = Some(10);
     let got = run(vec![record(1, JobStatus::Completed, present), gone]);
-    assert!(!got[0].missing);
-    assert!(got[1].missing);
+    assert!(got.iter().all(|j| !j.missing));
     assert_eq!(got[1].status, JobStatus::Completed);
     assert_eq!(got[1].final_bytes, Some(10));
     // 완료·건너뜀은 partial을 보지 않는다

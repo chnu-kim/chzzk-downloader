@@ -436,7 +436,7 @@ fn parse(bytes: &[u8]) -> Result<JobsFile, String> {
 /// | `paused`·`interrupted`·`failed`·`skipped` | `.part`·sidecar가 있고 같은 작업 | `partial_bytes = committed_len` |
 /// | 〃 | `.part`가 있고 sidecar를 읽지 못함(없음·깨짐이 아닌 오류) | `partial_bytes = .part 길이`(모른다, `partial_bytes`) |
 /// | 〃 | 그 밖 | `partial_bytes = None` |
-/// | `completed` | 최종 파일 없음 | `missing = true` |
+/// | `completed` | 보지 않음 | `missing = false`. 멈춘 드라이브가 앱을 뜨지 못하게 하지 않도록 연 뒤에 확인한다(`library_files`) |
 ///
 /// 목록에 없는 고아 `.part`는 찾지 않는다.
 ///
@@ -484,7 +484,6 @@ pub fn reconcile_at(file: &mut JobsFile, now: u64) {
             JobStatus::Paused | JobStatus::Interrupted | JobStatus::Failed | JobStatus::Skipped => {
                 j.refresh_partial();
             }
-            JobStatus::Completed => j.missing = !j.output.exists(),
             _ => {}
         }
         reconcile_chat(j);

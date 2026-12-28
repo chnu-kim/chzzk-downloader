@@ -35,6 +35,7 @@ use chzzk_shell::crash_send::{CrashSender, ReportEnv};
 use chzzk_shell::data_dir::Layout;
 use chzzk_shell::dto::{AuthStatusDto, UpdateCheckDto, UpdateInfoDto};
 
+use chzzk_shell::app::LIBRARY_EXIT_TIMEOUT;
 use chzzk_shell::dto::CloseRequestedPayload;
 use chzzk_shell::dto::WindowFocusPayload;
 use chzzk_shell::services::AppPaths;
@@ -71,6 +72,22 @@ pub const COMPLETION_BATCH: &str = "completion-batch";
 
 /// main 창이 포커스를 얻거나 잃을 때마다 프런트로 가는 이벤트 이름(`WindowFocusPayload`, system/platform.md 비활성 창)
 pub const WINDOW_FOCUS: &str = "window-focus";
+
+/// 받은 기록이 바뀔 때마다 프런트로 가는 이벤트 이름(본문 없음, channel-library.md §5.6). 프런트는 목록을 다시 부른다
+pub const LIBRARY_CHANGED: &str = "library-changed";
+
+/// 받은 기록이 바뀔 때마다 main 창에 [`LIBRARY_CHANGED`]를 보내게 한다(통합 시험이 mock 런타임에서 부르려고 공개한다).
+pub fn watch_library<R: Runtime>(app: &AppHandle<R>, state: &App) {
+    let Some(library) = state.manager.library() else {
+        return;
+    };
+    let app = app.clone();
+    library.set_observer(Arc::new(move || {
+        if let Err(e) = app.emit_to("main", LIBRARY_CHANGED, ()) {
+            tracing::warn!(error = %e, "library-changed를 보내지 못함");
+        }
+    }));
+}
 
 /// `quit` 진행 중. 이때 온 창 닫기·앱 종료 요청은 D1 없이 조용히 막는다(`quit`이 저장을 마치고 직접 끝낸다).
 #[derive(Debug, Default)]
@@ -460,8 +477,10 @@ pub fn on_run_event<R: Runtime>(app: &AppHandle<R>, e: RunEvent) {
             }
         }
         RunEvent::Exit => {
-            // 쓰기 스레드에 밀린 jobs.json을 디스크에 닿게 한다(완료 직후 창을 닫은 경우 등).
+            // 지울 것으로 표시한 받은 기록을 지우고, 쓰기 스레드에 밀린 jobs.json을 디스크에 닿게 한다(완료 직후 창을 닫은
+            // 경우 등).
             if let Some(state) = app.try_state::<App>() {
+                state.settle_library(LIBRARY_EXIT_TIMEOUT);
                 state.manager.flush();
             }
             // 잠자기 방지를 명시적으로 놓는다(프로세스가 끝나도 OS가 놓지만 사유 표시를 남기지 않는다)
@@ -861,6 +880,7 @@ fn setup<R: Runtime>(
     thumb_protocol::configure(&state, app.config().build.dev_url.as_ref());
     // 진단 정보의 웹뷰 버전(DC-F3.5): 시작 때 한 번 묻는다. 못 얻으면 None(보고에는 unknown)
     state.set_webview_version(tauri::webview_version().ok().as_deref());
+    watch_library(app.handle(), &state);
     app.manage(state);
     // 크래시 보고 송신기(f2). 세션이 선 뒤 auth 상태 전달이 보내기를 띄운다
     manage_crash_reports(app, &version);

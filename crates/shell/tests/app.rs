@@ -611,42 +611,48 @@ async fn library_commands_read_the_record() {
     assert_eq!(r.output, file.to_string_lossy());
     let id = r.id;
 
-    // 파일을 아직 보지 않는다: 모른다고 답한다(있다고도 없다고도 하지 않는다)
-    let files = app.check_library_files(&[id]).unwrap();
+    assert_eq!(r.thumb, None);
+    assert_eq!(r.drive.is_some(), cfg!(windows));
+
+    let files = app.files.check(&[id]).unwrap();
     assert_eq!(files[0].id, id);
-    assert_eq!(files[0].state, LibraryFileState::Unknown);
-    assert!(app.check_library_files(&vec![id; 200]).is_ok());
+    assert_eq!(files[0].state, LibraryFileState::Present);
+    let gone = app.files.check(&[id + 1]).unwrap();
+    assert_eq!(gone[0].state, LibraryFileState::Unknown, "없는 번호");
+    assert!(app.files.check(&vec![id; 200]).is_ok());
     assert_eq!(
-        app.check_library_files(&vec![id; 201]).unwrap_err().code,
+        app.files.check(&vec![id; 201]).unwrap_err().code,
         ErrorCode::InvalidInput
     );
 
-    assert_eq!(app.library_open_target(id).unwrap(), file);
+    assert_eq!(app.files.open_target(id).unwrap(), file);
     assert_eq!(
-        app.library_reveal_target(id).unwrap(),
+        app.files.reveal_target(id).unwrap(),
         Reveal::Item(file.clone())
     );
     assert_eq!(
-        app.library_open_target(id + 1).unwrap_err().code,
+        app.files.open_target(id + 1).unwrap_err().code,
         ErrorCode::InvalidInput
     );
     assert_eq!(
-        app.library_reveal_target(id + 1).unwrap_err().code,
+        app.files.reveal_target(id + 1).unwrap_err().code,
         ErrorCode::InvalidInput
     );
     std::fs::remove_file(&file).unwrap();
     assert_eq!(
-        app.library_open_target(id).unwrap_err().code,
+        app.files.open_target(id).unwrap_err().code,
         ErrorCode::FileMissing
     );
     assert_eq!(
-        app.library_reveal_target(id).unwrap(),
+        app.files.reveal_target(id).unwrap(),
         Reveal::Folder(t.path().to_path_buf())
     );
 
-    // 지우기는 commit에서만 디스크에 닿는다
-    for stage in [LibraryRemoveStage::Hold, LibraryRemoveStage::Undo] {
+    // 지우기는 commit에서만 디스크에 닿는다. hold는 목록에서 빼고 undo는 되돌린다
+    for (stage, shown) in [(LibraryRemoveStage::Hold, 0), (LibraryRemoveStage::Undo, 1)] {
         app.library_remove(id, stage).await.unwrap();
+        app.library_remove(id + 1, stage).await.unwrap();
+        assert_eq!(app.list_library().unwrap().len(), shown);
         assert_eq!(app.manager.library().unwrap().records().len(), 1);
         assert_eq!(app.manager.list().len(), 1);
     }
@@ -722,15 +728,136 @@ async fn open_reveal_mark_missing_and_reconcile_round_trip() {
         let saved = std::fs::read_to_string(t.path().join("data").join("jobs.json")).unwrap();
         assert!(!saved.contains("missing"), "missing은 저장하지 않는다");
     }
-    // 재시작: 파일이 없으면 reconcile이 true, 되돌리면 false
+    // 재시작: 연 뒤의 확인이 파일이 없으면 true, 되돌리면 false로 적는다
     {
         let app = open(t.path(), &server);
+        app.wait_opening_check();
         assert!(missing(&app));
     }
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(&file, b"x").unwrap();
     let app = open(t.path(), &server);
+    app.wait_opening_check();
     assert!(!missing(&app));
+}
+
+/// 지울 것으로 표시하고 앱을 끄면 다시 켰을 때 없다. 표시를 풀면 남는다. 그 파일을 만든 작업도 같다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn held_records_are_removed_when_the_app_exits() {
+    let server = MockServer::start().await;
+    for undo in [false, true] {
+        let t = TempDir::new().unwrap();
+        let file = t.path().join("완료.mp4");
+        std::fs::write(&file, b"x").unwrap();
+        let app = open_with_completed(t.path(), &server, &file);
+        let id = app.list_library().unwrap()[0].id;
+        app.library_remove(id, LibraryRemoveStage::Hold)
+            .await
+            .unwrap();
+        if undo {
+            app.library_remove(id, LibraryRemoveStage::Undo)
+                .await
+                .unwrap();
+        }
+        app.settle_library(std::time::Duration::from_secs(20));
+        app.manager.flush();
+        // 다시 연다. 앞 앱의 남은 쓰기는 없다
+        let again = open(t.path(), &server);
+        assert_eq!(again.list_library().unwrap().len(), usize::from(undo));
+        assert_eq!(again.manager.list().len(), usize::from(undo));
+        assert!(file.is_file());
+    }
+}
+
+/// 지운 기록의 파일은 폴더에서 다시 찾으면 더해진다. 폴더에서 찾은 기록은 작업이 없어 지운 뒤 되살아나지 않는다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_removed_record_comes_back_only_by_scanning_again() {
+    let t = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    let folder = t.path().join("영상");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("a.mp4"), tagged_mp4()).unwrap();
+    let app = open(t.path(), &server);
+    let scan = || {
+        let ticket = app.files.begin_scan().unwrap();
+        app.files.scan(&ticket, &folder).unwrap().linked
+    };
+    for _ in 0..2 {
+        assert_eq!(scan(), 1);
+        assert_eq!(scan(), 0);
+        let id = app.list_library().unwrap()[0].id;
+        for stage in [LibraryRemoveStage::Hold, LibraryRemoveStage::Commit] {
+            app.library_remove(id, stage).await.unwrap();
+        }
+        assert!(app.list_library().unwrap().is_empty());
+        assert!(folder.join("a.mp4").is_file());
+    }
+    app.manager.library().unwrap().flush();
+    let again = open(t.path(), &server);
+    assert!(again.list_library().unwrap().is_empty());
+}
+
+/// 영상 주소 태그만 있는 가장 작은 mp4.
+fn tagged_mp4() -> Vec<u8> {
+    let bx = |kind: &[u8; 4], body: &[u8]| {
+        [&(body.len() as u32 + 8).to_be_bytes()[..], kind, body].concat()
+    };
+    let data = [
+        &[0, 0, 0, 1, 0, 0, 0, 0],
+        &b"https://chzzk.naver.com/video/1"[..],
+    ]
+    .concat();
+    let ilst = bx(b"ilst", &bx(b"\xa9cmt", &bx(b"data", &data)));
+    let meta = bx(b"meta", &[&[0; 4], &ilst[..]].concat());
+    let moov = bx(b"moov", &bx(b"udta", &meta));
+    [bx(b"ftyp", b"isom0000"), moov].concat()
+}
+
+/// 남겨 둔 그림이 있는 기록만 그림 주소를 준다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn library_list_carries_the_saved_thumbnail() {
+    let t = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    let app = open_with_completed(t.path(), &server, &t.path().join("완료.mp4"));
+    assert_eq!(app.list_library().unwrap()[0].thumb, None);
+    // 이름은 경로의 해시다: 같은 규칙으로 만든 파일을 둔다
+    let kept = t.path().join("data").join(chzzk_shell::thumbs::KEPT_DIR);
+    std::fs::create_dir_all(&kept).unwrap();
+    let name: String =
+        sha2::Digest::finalize(<sha2::Sha256 as sha2::Digest>::new_with_prefix("/v/1"))
+            .iter()
+            .take(16)
+            .map(|b| format!("{b:02x}"))
+            .collect();
+    std::fs::write(kept.join(format!("{name}.img")), b"x").unwrap();
+    assert_eq!(
+        app.list_library().unwrap()[0].thumb.as_deref(),
+        Some("thumb://localhost/v/1")
+    );
+}
+
+/// 기록 파일을 고칠 수 없으면 지우기·잇기·찾기를 거부하고 작업 목록도 건드리지 않는다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn read_only_library_refuses_every_change() {
+    let t = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    let file = t.path().join("완료.mp4");
+    std::fs::write(&file, b"x").unwrap();
+    let data = t.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("library.json"), r#"{"v":3,"records":[]}"#).unwrap();
+    let app = open_with_completed(t.path(), &server, &file);
+    let id = app.list_library().unwrap()[0].id;
+    for stage in [LibraryRemoveStage::Hold, LibraryRemoveStage::Commit] {
+        let e = app.library_remove(id, stage).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::Settings, "{stage:?}");
+    }
+    let settings = |e: chzzk_shell::AppError| assert_eq!(e.code, ErrorCode::Settings);
+    settings(app.files.begin_relink(id).unwrap_err());
+    settings(app.files.relink(id, &file).unwrap_err());
+    settings(app.files.begin_scan().unwrap_err());
+    assert_eq!(app.list_library().unwrap().len(), 1);
+    assert_eq!(app.manager.list().len(), 1);
 }
 
 /// 앱 셸이 1초마다 부르는 틱 command와 `set_local_offset`(f7 DC-F7.3·F7.10)이 설정·매니저에 닿는다: 현지 오프셋을

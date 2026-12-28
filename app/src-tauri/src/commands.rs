@@ -524,10 +524,26 @@ pub async fn channel_live_status(
     state.channels.live_status(&channel_id).await
 }
 
+/// 받은 기록의 고르는 창이 처음 보일 저장 폴더. 열 수 없거나 제때 답이 없으면 OS가 정한다
+fn save_folder(s: &App) -> Option<std::path::PathBuf> {
+    s.files
+        .reachable(&s.settings.job_defaults().download_folder)
+}
+
+/// 막는 셸 일을 런타임 밖에서 한다. 파일을 만지는 일은 셸이 제한 시간을 지키므로 스레드가 돌아오지 않는 일은 없다.
+async fn off_runtime<R: Runtime, T: Send + 'static>(
+    app: AppHandle<R>,
+    work: impl FnOnce(&AppHandle<R>, &App) -> Res<T> + Send + 'static,
+) -> Res<T> {
+    tauri::async_runtime::spawn_blocking(move || work(&app, &app.state::<App>()))
+        .await
+        .map_err(|e| internal("받은 기록 작업", e))?
+}
+
 /// 받은 기록 전부, 최근 것부터(channel-library.md §5.1)
 #[tauri::command]
-pub async fn list_library(state: State<'_, App>) -> Res<Vec<LibraryRecordDto>> {
-    state.list_library()
+pub async fn list_library<R: Runtime>(app: AppHandle<R>) -> Res<Vec<LibraryRecordDto>> {
+    off_runtime(app, |_, s| s.list_library()).await
 }
 
 /// 받은 기록 지우기의 한 단계. 파일은 지우지 않고, 없는 번호도 성공이다
@@ -542,50 +558,115 @@ pub async fn remove_library_record(
 
 /// 받은 파일이 지금 있는지(한 번에 200개까지)
 #[tauri::command]
-pub async fn check_library_files(state: State<'_, App>, ids: Vec<u64>) -> Res<Vec<LibraryFileDto>> {
-    state.check_library_files(&ids)
+pub async fn check_library_files<R: Runtime>(
+    app: AppHandle<R>,
+    ids: Vec<u64>,
+) -> Res<Vec<LibraryFileDto>> {
+    off_runtime(app, move |_, s| s.files.check(&ids)).await
 }
 
-/// 옮긴 파일을 기록에 다시 잇는다. 고르기를 취소하면 `null`이다. 아직 고르는 창을 열지 않고 취소로 답한다
+/// 옮긴 파일을 기록에 다시 잇는다. 고르기를 취소하면 `null`이다. `title`은 창 제목이다
 #[tauri::command]
-pub async fn relink_library_file(
-    state: State<'_, App>,
+pub async fn relink_library_file<R: Runtime>(
+    app: AppHandle<R>,
+    window: Window<R>,
     id: u64,
     title: String,
 ) -> Res<Option<RelinkResultDto>> {
-    state.library_record(id)?;
-    drop(title);
-    Ok(None)
+    off_runtime(app, move |app, s| {
+        // 고칠 수 없는 기록이면 창을 띄우지 않는다
+        let start = s.files.begin_relink(id)?.or_else(|| save_folder(s));
+        let picked = {
+            // 순서는 `pick_folder`와 같다
+            let _modal = crate::after_action::NativeModalGuard::new(app.clone());
+            let _blocked = OwnerBlock::new(&window, DISABLE_OWNER_WHILE_OPEN);
+            let mut d = app
+                .dialog()
+                .file()
+                .set_parent(&window)
+                .set_title(title)
+                .add_filter("MP4, M4A", &["mp4", "m4a"]);
+            if let Some(dir) = start {
+                d = d.set_directory(dir);
+            }
+            d.blocking_pick_file()
+        };
+        let Some(picked) = picked else {
+            return Ok(None);
+        };
+        let path = picked.into_path().map_err(|e| internal("파일 경로", e))?;
+        s.files.relink(id, &path).map(Some)
+    })
+    .await
 }
 
-/// 폴더에서 예전에 받은 파일을 찾는다. 고르기를 취소하면 `null`이다. 아직 고르는 창을 열지 않고 취소로 답한다
+/// 폴더에서 예전에 받은 파일을 찾는다. 고르기를 취소하면 `null`이다. `title`은 창 제목이다
 #[tauri::command]
-pub async fn scan_library_folder(title: String) -> Res<Option<ScanResultDto>> {
-    drop(title);
-    Ok(None)
+pub async fn scan_library_folder<R: Runtime>(
+    app: AppHandle<R>,
+    window: Window<R>,
+    title: String,
+) -> Res<Option<ScanResultDto>> {
+    off_runtime(app, move |app, s| {
+        // 고칠 수 없는 기록이거나 이미 찾는 중이면 창을 띄우지 않는다
+        let ticket = s.files.begin_scan()?;
+        let start = save_folder(s);
+        let picked = {
+            // 순서는 `pick_folder`와 같다
+            let _modal = crate::after_action::NativeModalGuard::new(app.clone());
+            let _blocked = OwnerBlock::new(&window, DISABLE_OWNER_WHILE_OPEN);
+            let mut d = app.dialog().file().set_parent(&window).set_title(title);
+            if let Some(dir) = start {
+                d = d.set_directory(dir);
+            }
+            d.blocking_pick_folder()
+        };
+        let Some(picked) = picked else {
+            return Ok(None);
+        };
+        let path = picked.into_path().map_err(|e| internal("폴더 경로", e))?;
+        s.files.scan(&ticket, &path).map(Some)
+    })
+    .await
 }
 
 /// 받은 기록의 파일을 연다. 경로는 기록에 있는 것만 쓴다
 #[tauri::command]
-pub async fn open_library_file<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, App>,
-    id: u64,
-) -> Res<()> {
-    let path = state.library_open_target(id)?;
-    app.opener()
-        .open_path(path.to_string_lossy(), None::<&str>)
-        .map_err(|e| internal("파일 열기", e))
+pub async fn open_library_file<R: Runtime>(app: AppHandle<R>, id: u64) -> Res<()> {
+    show_library_file(
+        app,
+        move |s| s.files.open_target(id),
+        |app, path| {
+            app.opener()
+                .open_path(path.to_string_lossy(), None::<&str>)
+                .map_err(|e| internal("파일 열기", e))
+        },
+    )
+    .await
 }
 
 /// 받은 기록의 파일을 탐색기에서 보인다. 파일이 없으면 폴더를 연다
 #[tauri::command]
-pub async fn reveal_library_file<R: Runtime>(
+pub async fn reveal_library_file<R: Runtime>(app: AppHandle<R>, id: u64) -> Res<()> {
+    show_library_file(app, move |s| s.files.reveal_target(id), open_reveal).await
+}
+
+/// 무엇을 열지 정하고 OS에 넘긴다. 멈춘 드라이브의 파일을 받은 OS 호출은 돌아오지 않을 수 있어, 그 호출만은 런타임의 스레드를
+/// 쓰지 않는다.
+async fn show_library_file<R: Runtime, T: Send + 'static>(
     app: AppHandle<R>,
-    state: State<'_, App>,
-    id: u64,
+    target: impl FnOnce(&App) -> Res<T> + Send + 'static,
+    show: impl FnOnce(&AppHandle<R>, T) -> Res<()> + Send + 'static,
 ) -> Res<()> {
-    open_reveal(&app, state.library_reveal_target(id)?)
+    let target = off_runtime(app.clone(), move |_, s| target(s)).await?;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    std::thread::Builder::new()
+        .name("library-open".into())
+        .spawn(move || {
+            let _ = tx.send(show(&app, target));
+        })
+        .map_err(|e| internal("파일 열기", e))?;
+    rx.await.map_err(|e| internal("파일 열기", e))?
 }
 
 /// 번호가 바뀐 영상과 녹화를 이 채널의 영상에 잇는다. 새로 이은 수를 준다
@@ -996,5 +1077,44 @@ mod tests {
             modal < block,
             "NativeModalGuard를 OwnerBlock보다 먼저 만들어야 한다"
         );
+    }
+
+    /// 받은 기록의 고르는 창 둘도 `pick_folder`와 같은 순서다. 그 앞에 기록을 고칠 수 있는지 본다
+    #[test]
+    fn library_pickers_follow_pick_folder() {
+        let src = include_str!("commands.rs");
+        let body_of = |name: &str| {
+            let start = src.find(&format!("async fn {name}<")).expect("command");
+            let body = &src[start..];
+            &body[..body.find("\n}").expect("함수 끝")]
+        };
+        assert!(body_of("off_runtime").contains("spawn_blocking(move ||"));
+        for (name, first, open) in [
+            (
+                "relink_library_file",
+                "begin_relink(id)?",
+                "blocking_pick_file()",
+            ),
+            (
+                "scan_library_folder",
+                "begin_scan()?",
+                "blocking_pick_folder()",
+            ),
+        ] {
+            let body = body_of(name);
+            assert!(body.contains("window: Window<R>,"), "{name}");
+            let order = [
+                "off_runtime(app, move |app, s|",
+                first,
+                "NativeModalGuard::new",
+                "OwnerBlock::new(&window, DISABLE_OWNER_WHILE_OPEN)",
+                ".set_parent(&window)",
+                ".set_title(title)",
+                "set_directory(dir)",
+                open,
+            ];
+            let at = order.map(|s| body.find(s).unwrap_or_else(|| panic!("{name}: {s}")));
+            assert!(at.is_sorted(), "{name}: {at:?}");
+        }
     }
 }

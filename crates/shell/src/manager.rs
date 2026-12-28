@@ -27,7 +27,7 @@
 //!   부른다. 끝나는 태스크가 같은 잠금을 잡으므로 잡은 채 기다리면 교착이고, 먼저 지우면 `.part` 잠금 때문에
 //!   `FileLocked`다(코어가 취소 뒤 체크포인트를 쓰는 중일 수도 있다).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
@@ -349,8 +349,17 @@ struct State {
 
 impl State {
     fn emit(&mut self, e: JobEvent) {
+        self.deliver(|s| s.send(e));
+    }
+
+    /// 상태가 바뀌지 않은 레코드 갱신([`EventSink::refresh`]).
+    fn emit_refresh(&mut self, e: JobEvent) {
+        self.deliver(|s| s.refresh(e));
+    }
+
+    fn deliver(&mut self, send: impl FnOnce(&dyn EventSink) -> bool) {
         if let Some(s) = &self.sink
-            && !s.send(e)
+            && !send(&**s)
         {
             tracing::debug!("이벤트 구독자가 사라져 비운다");
             self.sink = None;
@@ -679,7 +688,8 @@ impl<B: Backend> DownloadManager<B> {
             .map(|j| &j.rec)
             .filter(|j| {
                 j.status == JobStatus::Completed
-                    && (j.id.0 == r.job_id
+                    && (r.job_id != 0
+                        && j.id.0 == r.job_id
                         && j.finished_at.unwrap_or(j.created_at) == r.finished_at
                         || r.same_content(&j.content, j.range) && output_key(&j.output) == key)
             })
@@ -1770,7 +1780,7 @@ impl<B: Backend> DownloadManager<B> {
 
     /// 완료 작업의 최종 파일이 있는지 [열기]·[폴더에서 보기]가 본 결과를 적는다(UI 개편 DC-55 (4)). 값이 바뀔 때만 작업 이벤트를
     /// 한 번 보낸다(같은 결과를 되풀이해 눌러도 이벤트 0). 완료가 아니거나 지우는 중이면 아무것도 하지 않는다.
-    /// `missing`은 저장하지 않는다(`serde(skip)`): 재시작 뒤에는 `reconcile`이 다시 계산한다.
+    /// `missing`은 저장하지 않는다(`serde(skip)`): 재시작 뒤에는 연 다음의 파일 확인(`library_files`)이 다시 적는다.
     pub fn set_missing(&self, id: JobId, missing: bool) {
         let mut st = self.inner.lock();
         let Ok(job) = st.visible(id) else {
@@ -1781,7 +1791,59 @@ impl<B: Backend> DownloadManager<B> {
         }
         job.rec.missing = missing;
         let dto = job.dto();
-        st.emit(JobEvent::Status { job: dto });
+        st.emit_refresh(JobEvent::Status { job: dto });
+    }
+
+    /// 완료 작업의 최종 파일 자리(지우는 중인 것 제외). 시작 뒤의 파일 확인이 쓴다.
+    pub(crate) fn completed_outputs(&self) -> Vec<PathBuf> {
+        self.inner
+            .lock()
+            .jobs
+            .values()
+            .filter(|j| !j.removing && j.rec.status == JobStatus::Completed)
+            .map(|j| j.rec.output.clone())
+            .collect()
+    }
+
+    /// 파일을 확인한 결과를 그 자리의 완료 작업에 적는다. 열쇠는 [`output_key`], 값은 파일이 없는가다. 확인하는 사이 자리가
+    /// 바뀐 작업은 열쇠가 맞지 않아 그대로다.
+    pub(crate) fn note_files(&self, missing: &HashMap<String, bool>) {
+        if missing.is_empty() {
+            return;
+        }
+        let ids: Vec<(JobId, bool)> = {
+            let st = self.inner.lock();
+            st.jobs
+                .values()
+                .filter(|j| j.rec.status == JobStatus::Completed)
+                .filter_map(|j| Some((j.rec.id, *missing.get(&output_key(&j.rec.output))?)))
+                .collect()
+        };
+        for (id, missing) in ids {
+            self.set_missing(id, missing);
+        }
+    }
+
+    /// 완료 작업의 파일을 사용자가 고른 자리로 옮겨 적는다(파일은 건드리지 않는다). 채팅을 받고 있거나 받다 만 채팅이 있으면
+    /// 그 파일의 자리가 `output`에서 나오므로 그대로 둔다.
+    pub(crate) fn move_output(&self, id: JobId, to: &Path) {
+        let mut st = self.inner.lock();
+        let chat_running = st.chat.running_id() == Some(id);
+        let Ok(job) = st.visible(id) else {
+            return;
+        };
+        let chat_pending = job.rec.chat.as_ref().is_some_and(|c| {
+            c.partial_bytes.is_some() || matches!(c.phase, ChatPhase::Waiting | ChatPhase::Running)
+        });
+        if job.rec.status != JobStatus::Completed || chat_running || chat_pending {
+            return;
+        }
+        job.rec.output = to.to_path_buf();
+        job.rec.missing = false;
+        job.rec.output_replaced = false;
+        let dto = job.dto();
+        self.inner.save(&st);
+        st.emit_refresh(JobEvent::Status { job: dto });
     }
 
     /// 앱 종료 준비. 새 작업을 시작하지 않고, 받는 중인 작업을 모두 멈춰 최대 `timeout`까지 기다린다.
@@ -2219,6 +2281,7 @@ impl<B: Backend> Inner<B> {
     /// 멈췄으면(`paused`) 그 상태를 그대로 둔다(80).
     fn finish(self: &Arc<Self>, id: JobId, run: u64, end: End) {
         let mut completed = None;
+        let mut recorded = false;
         let mut st = self.lock();
         if let Some(job) = st.jobs.get_mut(&id) {
             if job.run != run {
@@ -2316,9 +2379,7 @@ impl<B: Backend> Inner<B> {
             }
             let dto = job.dto();
             // 정리(`prune_finished`)보다 먼저 적는다. 완료가 아니면 아무것도 하지 않는다
-            if let Some(l) = &self.library {
-                l.add(&job.rec);
-            }
+            recorded = self.library.as_ref().is_some_and(|l| l.add(&job.rec));
             if job.rec.status == JobStatus::Completed && !job.is_live() {
                 completed = Some(JobMoment::Completed(job.rec.content.clone()));
             }
@@ -2348,6 +2409,9 @@ impl<B: Backend> Inner<B> {
         self.pump(&mut st);
         self.chat_pump(&mut st);
         drop(st);
+        if recorded && let Some(l) = &self.library {
+            l.notify();
+        }
         self.notify(completed);
     }
 

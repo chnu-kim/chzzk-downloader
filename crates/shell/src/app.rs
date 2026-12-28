@@ -8,6 +8,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::Duration;
 
 use chzzk_core::chat::SubtitleFormat;
 use chzzk_core::{
@@ -24,20 +25,20 @@ use crate::auth::{
 use crate::channels::ChannelService;
 use crate::dto::{
     AppFolder, AppInfo, AuthStatusDto, EditorsDto, EnqueueRequest, Features,
-    FileNameTemplatePreview, HelpId, InviteDto, JobDto, LibraryFileDto, LibraryFileState,
-    LibraryRecordDto, LibraryRemoveStage, MyChannelDto, OnExisting, OutputCheck, ResolvedDto,
-    SettingsDto, SettingsPatch, TimeRangeDto, UpdateCheckDto, UpdateInfoDto, UpdateInstallDto,
-    WebPage,
+    FileNameTemplatePreview, HelpId, InviteDto, JobDto, LibraryRecordDto, LibraryRemoveStage,
+    MyChannelDto, OnExisting, OutputCheck, ResolvedDto, SettingsDto, SettingsPatch, TimeRangeDto,
+    UpdateCheckDto, UpdateInfoDto, UpdateInstallDto, WebPage,
 };
 use crate::error::{AppError, ErrorCode};
 use crate::gate;
 use crate::jobs::JobStore;
-use crate::library::{Library, LibraryRecord};
+use crate::library::Library;
+use crate::library_files::{Disk, LibraryFiles, Limits};
 use crate::manager::{DownloadManager, JobMoment, ManagerConfig, StartCheck};
 use crate::ownership::{OwnershipGate, SignedInChannel};
 use crate::services::{self, AppPaths, PROGRESS_INTERVAL, SettingsService};
 use crate::system_info;
-use crate::thumbs::{CACHE_CAP, ThumbService};
+use crate::thumbs::{CACHE_CAP, ThumbKey, ThumbService};
 use crate::update::{InstallHost, UpdateSource, Updates, auto_check_due};
 use crate::watch::{RecheckFn, WatchService};
 
@@ -152,6 +153,10 @@ pub struct App {
     pub channels: ChannelService,
     /// 썸네일과 `thumb:` 주소(channel-library.md §5.5)
     pub thumbs: ThumbService,
+    /// 받은 기록의 파일: 확인·다시 잇기·폴더에서 찾기(channel-library.md §5.6)
+    pub files: LibraryFiles<Chzzk>,
+    /// 연 뒤 완료한 파일이 있는지 보는 스레드(`wait_opening_check`)
+    opening_check: Mutex<Option<std::thread::JoinHandle<()>>>,
     /// 로그인 서비스. `None`이면 로그인을 쓰지 않는 빌드
     pub auth: Option<Arc<AppAuth>>,
     /// 로그인에 쓰는 Worker 출처(`auth`와 함께 `Some`). 업데이트 주소·출처 대조에 쓴다(A4)
@@ -194,8 +199,8 @@ pub struct ChatCheck {
     pub subtitle: Option<SubtitleFormat>,
 }
 
-/// `check_library_files`가 한 번에 받는 기록 수.
-pub const MAX_FILE_CHECKS: usize = 200;
+/// 앱을 끝낼 때 받은 기록의 마지막 저장을 기다리는 상한.
+pub const LIBRARY_EXIT_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// `reveal_output`이 보여 줄 것.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -344,6 +349,18 @@ impl App {
             thumbs.clone(),
             paths.cache.join("lists"),
         );
+        let files = LibraryFiles::new(manager.clone(), Arc::new(Disk), Limits::default());
+        // 멈춘 드라이브가 있어도 앱이 뜨도록 연 뒤에 뒤에서 본다
+        let opening_check = {
+            let files = files.clone();
+            std::thread::Builder::new()
+                .name("library-check".into())
+                .spawn(move || files.check_completed_jobs())
+                .map_err(|e| {
+                    tracing::warn!(error = %e, "완료한 파일을 확인할 스레드를 띄우지 못했다");
+                })
+                .ok()
+        };
         Ok(App {
             settings,
             manager,
@@ -352,6 +369,8 @@ impl App {
             watch,
             channels,
             thumbs,
+            files,
+            opening_check: Mutex::new(opening_check),
             auth,
             worker_base,
             updates: Updates::default(),
@@ -641,91 +660,82 @@ impl App {
             .resume_checked(id, restart, same_content(content, owner))
     }
 
-    /// `list_library`: 받은 기록 전부, 최근 것부터.
+    /// `list_library`: 받은 기록 전부, 최근 것부터. 지울 것으로 표시한 것은 뺀다. 기록 파일을 읽지 못했으면 다시 열어 보고,
+    /// 그래도 안 되면 빈 목록이 아니라 `settings` 오류다. 막는 호출이다.
     pub fn list_library(&self) -> Result<Vec<LibraryRecordDto>, AppError> {
-        let mut out: Vec<LibraryRecordDto> = self
-            .manager
-            .library()
-            .map(|l| l.records())
-            .unwrap_or_default()
+        let records = match self.manager.library() {
+            Some(l) => l.list()?,
+            None => Vec::new(),
+        };
+        let saved = self.thumbs.saved();
+        let mut out: Vec<LibraryRecordDto> = records
             .iter()
-            .map(|r| LibraryRecordDto::from(&**r))
+            .map(|r| LibraryRecordDto {
+                thumb: ThumbKey::of_record(r).and_then(|k| saved.address(&k)),
+                ..LibraryRecordDto::from(&**r)
+            })
             .collect();
         out.sort_by_key(|r| std::cmp::Reverse((r.finished_at, r.id)));
         Ok(out)
     }
 
-    /// `remove_library_record`. 지금은 `commit`만 기록을 바꾸고, 나머지 둘은 아무것도 하지 않는다.
+    /// `remove_library_record`. `hold`·`undo`는 목록에서만 넣고 빼고, `commit`이 지운다. 없는 번호도 성공이다.
     pub async fn library_remove(&self, id: u64, stage: LibraryRemoveStage) -> Result<(), AppError> {
-        match stage {
-            LibraryRemoveStage::Hold | LibraryRemoveStage::Undo => Ok(()),
-            LibraryRemoveStage::Commit => self.remove_library_record(id).await,
-        }
-    }
-
-    /// `check_library_files`. 아직 파일을 보지 않으므로 모두 `unknown`이다.
-    pub fn check_library_files(&self, ids: &[u64]) -> Result<Vec<LibraryFileDto>, AppError> {
-        if ids.len() > MAX_FILE_CHECKS {
-            return Err(AppError::invalid_input(format!(
-                "파일은 한 번에 {MAX_FILE_CHECKS}개까지 확인합니다"
-            )));
-        }
-        Ok(ids
-            .iter()
-            .map(|&id| LibraryFileDto {
-                id,
-                state: LibraryFileState::Unknown,
-            })
-            .collect())
-    }
-
-    /// 번호로 찾은 받은 기록. 없으면 `invalidInput`이다.
-    pub fn library_record(&self, id: u64) -> Result<Arc<LibraryRecord>, AppError> {
-        self.manager
-            .library()
-            .and_then(|l| l.records().into_iter().find(|r| r.id == id))
-            .ok_or_else(|| AppError::invalid_input("없는 기록입니다"))
-    }
-
-    /// `open_library_file`이 열 파일. 없으면 `fileMissing`이다.
-    pub fn library_open_target(&self, id: u64) -> Result<PathBuf, AppError> {
-        let path = self.library_record(id)?.output.clone();
-        if path.is_file() {
-            Ok(path)
-        } else {
-            Err(AppError::file_missing(&path))
-        }
-    }
-
-    /// `reveal_library_file`: 파일이 있으면 파일을, 없으면 폴더를 보여 준다. 폴더도 없으면 `fileMissing`(폴더 경로).
-    pub fn library_reveal_target(&self, id: u64) -> Result<Reveal, AppError> {
-        reveal(self.library_record(id)?.output.clone())
-    }
-
-    /// 받은 기록 하나를 지운다(파일은 그대로 둔다). 없는 번호면 아무것도 하지 않는다.
-    ///
-    /// 이 파일을 만든 완료 작업도 목록에서 뺀다. 남겨 두면 다음 시작이 목록에서 빠진 기록을 채우며 되살린다.
-    /// 목록이 먼저 디스크에 닿은 뒤 기록을 지운다(그 사이 꺼지면 기록이 남을 뿐 되살아나지는 않는다).
-    pub async fn remove_library_record(&self, id: u64) -> Result<(), AppError> {
         let Some(library) = self.manager.library() else {
             return Ok(());
         };
-        let Some(rec) = library.records().into_iter().find(|r| r.id == id) else {
-            return Ok(());
+        match stage {
+            LibraryRemoveStage::Hold => library.hold(id),
+            LibraryRemoveStage::Undo => {
+                library.undo(id);
+                Ok(())
+            }
+            LibraryRemoveStage::Commit => remove_records(&self.manager, &self.thumbs, &[id]).await,
+        }
+    }
+
+    /// 받은 기록 하나를 지운다(파일은 그대로 둔다, `remove_records`).
+    pub async fn remove_library_record(&self, id: u64) -> Result<(), AppError> {
+        remove_records(&self.manager, &self.thumbs, &[id]).await
+    }
+
+    /// 앱을 연 뒤의 파일 확인이 끝날 때까지 막는다. 시험용.
+    #[doc(hidden)]
+    pub fn wait_opening_check(&self) {
+        let check = self
+            .opening_check
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(t) = check {
+            let _ = t.join();
+        }
+    }
+
+    /// 앱을 끝내기 직전에 부른다(작업 목록의 마지막 쓰기 앞). 지울 것으로 표시한 기록을 지우고 밀린 쓰기를 끝낸다.
+    /// `timeout`을 넘기면 기다리지 않는다: 표시한 기록이 남을 뿐 잃는 것은 없다.
+    pub fn settle_library(&self, timeout: Duration) {
+        let Some(library) = self.manager.library().cloned() else {
+            return;
         };
-        for job in self.manager.completed_of(&rec) {
-            self.manager.remove(job).await?;
+        let (manager, thumbs) = (self.manager.clone(), self.thumbs.clone());
+        let runtime = self.runtime.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("library-settle".into())
+            .spawn(move || {
+                let ids = library.held();
+                if !ids.is_empty()
+                    && let Err(e) = runtime.block_on(remove_records(&manager, &thumbs, &ids))
+                {
+                    tracing::warn!(code = ?e.code, "지우려던 받은 기록을 지우지 못했다");
+                }
+                library.flush();
+                let _ = tx.send(());
+            });
+        if spawned.is_err() || rx.recv_timeout(timeout).is_err() {
+            tracing::warn!("받은 기록 저장을 기다리지 못했다");
         }
-        let m = self.manager.clone();
-        if tokio::task::spawn_blocking(move || m.flush())
-            .await
-            .is_err()
-        {
-            tracing::warn!("작업 목록 저장을 기다리지 못했다");
-        }
-        library.remove(id);
-        self.thumbs.on_record_removed(&rec).await;
-        Ok(())
     }
 
     /// `open_output`이 열 파일. 최종 파일이 없으면 `fileMissing`.
@@ -753,6 +763,46 @@ impl App {
             .set_missing(id, !matches!(r, Ok(Reveal::Item(_))));
         r
     }
+}
+
+/// 받은 기록들을 지운다(파일은 그대로 둔다). 없는 번호는 건너뛴다.
+///
+/// 이 파일을 만든 완료 작업도 목록에서 뺀다. 남겨 두면 다음 시작이 목록에서 빠진 기록을 채우며 되살린다.
+/// 목록이 먼저 디스크에 닿은 뒤 기록을 지운다(그 사이 꺼지면 기록이 남을 뿐 되살아나지는 않는다).
+/// 기록을 고칠 수 없으면 작업 목록을 건드리기 전에 `settings` 오류다.
+async fn remove_records(
+    manager: &DownloadManager<Chzzk>,
+    thumbs: &ThumbService,
+    ids: &[u64],
+) -> Result<(), AppError> {
+    let Some(library) = manager.library() else {
+        return Ok(());
+    };
+    library.require_writable()?;
+    let records: Vec<_> = library
+        .records()
+        .into_iter()
+        .filter(|r| ids.contains(&r.id))
+        .collect();
+    for job in records.iter().flat_map(|r| manager.completed_of(r)) {
+        match manager.remove(job).await {
+            // 그 사이 사용자가 목록에서 지웠다
+            Err(e) if e.code == ErrorCode::JobNotFound => {}
+            r => r?,
+        }
+    }
+    let m = manager.clone();
+    if tokio::task::spawn_blocking(move || m.flush())
+        .await
+        .is_err()
+    {
+        tracing::warn!("작업 목록 저장을 기다리지 못했다");
+    }
+    library.remove(ids);
+    for r in &records {
+        thumbs.on_record_removed(r).await;
+    }
+    Ok(())
 }
 
 /// 파일이 있으면 파일을, 없으면 폴더를. 폴더도 없으면 `fileMissing`(폴더 경로)

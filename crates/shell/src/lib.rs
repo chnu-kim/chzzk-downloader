@@ -24,6 +24,7 @@ pub mod format;
 pub mod gate;
 pub mod jobs;
 pub mod library;
+pub mod library_files;
 pub mod manager;
 pub mod naming_preview;
 pub mod output;

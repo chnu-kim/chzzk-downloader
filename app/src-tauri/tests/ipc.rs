@@ -732,6 +732,78 @@ fn channel_sink_delivers_job_events_and_queues_completion_notice() {
     assert!(f.notify_rx.try_recv().is_err());
 }
 
+/// 받은 기록이 바뀌면 main 창이 알고, 끝난 작업의 파일을 확인한 것은 완료 알림이 되지 않는다.
+#[test]
+fn library_changes_reach_the_page_and_file_checks_do_not_notify() {
+    let server = vod_server();
+    let mut f = fixture_on(&server);
+    let events = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let sink_events = events.clone();
+    let channel = Channel::new(move |body| {
+        sink_events
+            .lock()
+            .unwrap()
+            .push(body.deserialize::<Value>().unwrap());
+        Ok(())
+    });
+    let changed = Arc::new(AtomicUsize::new(0));
+    let seen = changed.clone();
+    f.main.listen(chzzk_app_lib::LIBRARY_CHANGED, move |_| {
+        seen.fetch_add(1, Ordering::SeqCst);
+    });
+    let notifier = f.app.state::<Notifier>().inner().clone();
+    let state = f.app.state::<App>();
+    chzzk_app_lib::watch_library(f.app.handle(), &state);
+    state
+        .manager
+        .subscribe(Box::new(ChannelSink::new(channel, notifier)));
+    let folder = f.dir.path().join("out");
+    std::fs::create_dir_all(&folder).unwrap();
+    invoke(
+        &f.main,
+        "enqueue",
+        enqueue_body(VOD_NO, QUALITY, Some(&folder)),
+    )
+    .unwrap();
+    let wait = |what: &str, done: &dyn Fn() -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !done() {
+            assert!(Instant::now() < deadline, "{what}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    wait("완료 알림", &|| changed.load(Ordering::SeqCst) == 1);
+    let list = invoke(&f.main, "list_library", json!({})).unwrap();
+    let id = list[0]["id"].clone();
+    assert!(f.notify_rx.blocking_recv().is_some());
+
+    let check = |want: &str| {
+        let got = invoke(&f.main, "check_library_files", json!({ "ids": [id] })).unwrap();
+        assert_eq!(got, json!([{ "id": id, "state": want }]));
+    };
+    check("present");
+    events.lock().unwrap().clear();
+    std::fs::remove_file(list[0]["output"].as_str().unwrap()).unwrap();
+    check("missing");
+    let got = events.lock().unwrap().clone();
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0]["job"]["missing"], json!(true));
+    assert!(f.notify_rx.try_recv().is_err(), "파일 확인은 완료가 아니다");
+    assert_eq!(changed.load(Ordering::SeqCst), 1);
+
+    invoke(
+        &f.main,
+        "remove_library_record",
+        json!({ "id": id, "stage": "hold" }),
+    )
+    .unwrap();
+    wait("지움", &|| changed.load(Ordering::SeqCst) == 2);
+    assert_eq!(
+        invoke(&f.main, "list_library", json!({})).unwrap(),
+        json!([])
+    );
+}
+
 #[test]
 fn channel_sink_reports_a_closed_channel() {
     // 웹뷰가 사라져 Channel 전송이 실패하면 `false`(매니저가 구독자를 지운다).

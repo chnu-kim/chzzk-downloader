@@ -8,7 +8,8 @@
 //! - 파일 이름은 해시라 주소의 글자가 경로에 들어가지 않는다.
 //! - 어떤 실패도 받기·녹화에 영향을 주지 않는다(로그만 남긴다).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -125,6 +126,26 @@ fn read_image(path: &Path) -> Option<(Thumbnail, Duration)> {
         .and_then(|t| SystemTime::now().duration_since(t).ok())
         .unwrap_or_default();
     Some((t, age))
+}
+
+/// 남긴 그림의 파일 이름.
+fn kept_name(key: &ThumbKey) -> String {
+    format!("{}.img", hex(&key.path(), 16))
+}
+
+/// 지금 남겨 둔 그림들. 기록이 많아도 폴더를 한 번만 읽는다.
+pub struct SavedThumbs {
+    base: String,
+    names: HashSet<OsString>,
+}
+
+impl SavedThumbs {
+    /// 이 그림을 남겨 두었으면 화면에 줄 주소.
+    pub fn address(&self, key: &ThumbKey) -> Option<String> {
+        self.names
+            .contains(&OsString::from(kept_name(key)))
+            .then(|| format!("{}{}", self.base, key.path()))
+    }
 }
 
 fn write_image(path: &Path, data: &[u8]) -> Result<(), String> {
@@ -356,9 +377,18 @@ impl ThumbService {
     }
 
     fn kept_path(&self, key: &ThumbKey) -> PathBuf {
-        self.inner
-            .kept
-            .join(format!("{}.img", hex(&key.path(), 16)))
+        self.inner.kept.join(kept_name(key))
+    }
+
+    /// 지금 남겨 둔 그림들(목록에서 본 그림 주소가 없어도 보일 수 있는 것). 막는 호출이다.
+    pub fn saved(&self) -> SavedThumbs {
+        let names = std::fs::read_dir(&self.inner.kept)
+            .map(|rd| rd.flatten().map(|e| e.file_name()).collect())
+            .unwrap_or_default();
+        SavedThumbs {
+            base: self.endpoints().base,
+            names,
+        }
     }
 
     /// 받은 기록에 이 그림의 영상이 있는가.

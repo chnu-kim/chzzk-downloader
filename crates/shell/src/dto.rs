@@ -24,6 +24,7 @@ use crate::auth::{
 use crate::chat::{ChatStateDto, SubtitleFormatTs};
 use crate::error::AppError;
 use crate::library::{LibraryRecord, LiveInfo, Origin};
+use crate::library_files::drive_of;
 use chzzk_core::chat::SubtitleFormat;
 
 // ---------------------------------------------------------------------------
@@ -1763,6 +1764,7 @@ impl From<Origin> for LibraryOriginDto {
         match o {
             Origin::Downloaded => LibraryOriginDto::Downloaded,
             Origin::Recorded => LibraryOriginDto::Recorded,
+            Origin::Linked => LibraryOriginDto::Linked,
         }
     }
 }
@@ -1846,6 +1848,7 @@ impl std::fmt::Debug for LibraryRecordDto {
 }
 
 impl From<&LibraryRecord> for LibraryRecordDto {
+    /// `thumb`는 기록에 없는 값이라 비워 둔다(`App::list_library`가 채운다).
     fn from(r: &LibraryRecord) -> Self {
         // `..` 없이 분해한다. 기록에 필드가 늘면 여기서 컴파일이 깨진다.
         let LibraryRecord {
@@ -1868,6 +1871,8 @@ impl From<&LibraryRecord> for LibraryRecordDto {
             origin,
             live,
             replaced,
+            linked_video,
+            range_unknown,
         } = r;
         LibraryRecordDto {
             id: *id,
@@ -1881,9 +1886,9 @@ impl From<&LibraryRecord> for LibraryRecordDto {
             quality_label: quality_label.clone(),
             audio_only: *audio_only,
             range: range.map(TimeRangeDto::from),
-            range_unknown: false,
+            range_unknown: *range_unknown,
             output: output.to_string_lossy().into_owned(),
-            drive: None,
+            drive: drive_of(output, Platform::current()).map(|d| d.label),
             bytes: *bytes,
             finished_at: *finished_at,
             broadcast_at: broadcast_at.clone(),
@@ -1892,7 +1897,7 @@ impl From<&LibraryRecord> for LibraryRecordDto {
             live: live.map(LibraryLiveDto::from),
             replaced: *replaced,
             thumb: None,
-            linked_video: None,
+            linked_video: *linked_video,
         }
     }
 }

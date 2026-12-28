@@ -952,6 +952,8 @@ JS 타이머·Rust 셸이 쓰는 값이다. 이름과 값의 단일 원천은 �
 | `HIGHLIGHT_MS` | 1000 | [취향] | `timing.ts` | 새 항목 `--accent-soft` 강조(`patterns.md` §1.2) | app.md §8.10 |
 | `CARD_TIP_MS` | 400 | [취향] | `timing.ts` | 카드 위 흰 단추의 말풍선이 뜨기까지(components.md §2.48) | 시안 값, 근거 없음 |
 | `LIBRARY_RELOAD_MS` | 200 | [제안] | `timing.ts` | 받은 기록 알림(`library-changed`)을 묶어 다시 읽는 창 | 근거 없음. 여러 파일을 한 번에 이을 때 목록을 되풀이해 읽지 않게 |
+| `HOME_SAVE_MS` | 250 | [제안] | `timing.ts` | 채널 홈의 탭·거르기·찾는 말이 바뀐 뒤 새로고침용으로 적기까지(ADR-0809) | 근거 없음. 글자마다 적지 않게 |
+| `SEARCH_SAY_MS` | 500 | [제안] | `timing.ts` | 찾기 칸에 치다가 멈춘 뒤 맞는 수를 읽기까지(ADR-0809) | 근거 없음. 글자마다 읽지 않게 |
 | `COPIED_LABEL_MS` | 2000 | [취향] | `timing.ts` | "복사했어요" 라벨 전환 | D37 |
 | `STICKY_RELEASE` / `STICKY_RESTORE` | 0.50 / 0.45 | [우리 값] | `app/src/lib/stickyBars.ts` | 고정 줄 예산: 툴바 + 주소 줄 + 카드 바닥 줄 합이 창 높이 × 0.50을 넘으면 둘 다 풀고 × 0.45 이하에서 다시 고정(이력, `patterns.md` §14.1) | ADR-0060, e2e `card.spec.ts` T34.2 |
 | `ETA_REFRESH_MS` | 1000 | [취향] | `timing.ts` | 속도·남은 시간 갱신 | D50 |

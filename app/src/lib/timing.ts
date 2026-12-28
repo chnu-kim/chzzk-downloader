@@ -13,6 +13,10 @@ export const QUIT_FLUSH_MS = 5000;
 export const CARD_TIP_MS = 400;
 /** 받은 기록이 바뀌었다는 알림(`library-changed`)을 묶어 한 번만 다시 읽는 창 */
 export const LIBRARY_RELOAD_MS = 200;
+/** 채널 홈의 탭·거르기·찾는 말이 바뀐 뒤 새로고침용으로 적기까지 */
+export const HOME_SAVE_MS = 250;
+/** 찾기 칸에 치다가 멈춘 뒤 결과를 읽기까지 */
+export const SEARCH_SAY_MS = 500;
 /** 새 항목의 --accent-soft 강조 시간 */
 export const HIGHLIGHT_MS = 1000;
 /** "복사했어요" 라벨이 원래 글자로 돌아오는 시간 */

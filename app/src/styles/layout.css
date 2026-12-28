@@ -20,6 +20,14 @@
   }
 }
 
+/* 낮은 창(360 이하, 크게 확대한 화면): 아래 막대는 단추 줄만 남긴다. 받는 중인 것은 펼친 목록이 말한다 */
+@media (max-height: 360px) {
+  .bar-thumb,
+  .bar-text {
+    display: none;
+  }
+}
+
 /* 창 폭 800 이하(app.md 구현 중 변경 988): 다운로드 창의 설정 면·위 막대의 앱 이름·지금 방송 줄. 창 폭만의 조건이라 아주 크게 블록에
    짝을 두지 않는다. 아래 599px 블록보다 앞이어야 그쪽이 이긴다 */
 @media (max-width: 800px) {
@@ -108,9 +116,6 @@
   }
   .bar-thumb {
     display: none;
-  }
-  .bar-text {
-    flex-basis: 100%;
   }
   .home-ctl {
     position: static;
@@ -430,9 +435,6 @@
 :root[data-text-scale="x-large"] .bar-thumb {
   display: none;
 }
-:root[data-text-scale="x-large"] .bar-text {
-  flex-basis: 100%;
-}
 :root[data-text-scale="x-large"] .home-ctl {
   position: static;
 }
@@ -450,4 +452,28 @@
 }
 :root[data-text-scale="x-large"] .live-now-actions {
   margin-inline-start: auto;
+}
+
+/* 낮은 창에서 두 줄이 된 위 막대가 본문을 다 차지하지 않게: 넓으면 한 줄로 되돌리고, 좁으면 목록을 펼친 동안 주소 줄을 접는다 */
+@media (max-height: 360px) {
+  .app .topbar {
+    padding-block: var(--space-4);
+  }
+}
+@media (max-height: 360px) and (min-width: 600px) {
+  .app .toolbar.topbar > .col {
+    flex-wrap: nowrap;
+  }
+  .app .toolbar.topbar .topbar-url {
+    order: 0;
+    flex: 1 1 0;
+  }
+  .app .toolbar.topbar .toolbar-end {
+    flex: none;
+  }
+}
+@media (max-height: 360px) and (max-width: 599px) {
+  .app:has(.download-panel) .topbar-url {
+    display: none;
+  }
 }

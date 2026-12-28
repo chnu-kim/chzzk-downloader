@@ -26,7 +26,7 @@ const { channels } = await import('../stores/channels.svelte');
 const { files } = await import('../stores/files.svelte');
 const { home } = await import('../stores/home.svelte');
 const { jobs } = await import('../stores/jobs.svelte');
-const { emptyJobs } = await import('../stores/jobs.apply');
+const { emptyJobs, fromSnapshot } = await import('../stores/jobs.apply');
 const { library } = await import('../stores/library.svelte');
 const { LiveStore, live } = await import('../stores/live.svelte');
 const { settings } = await import('../stores/settings.svelte');
@@ -454,7 +454,15 @@ describe('로그인 없는 빌드', () => {
     expect(screen.queryByRole('tablist')).toBeNull();
   });
 
-  it('작업이나 기록이 있으면 한 줄이다', () => {
+  it('목록에 작업이 있으면 비어 있다고 하지 않는다', async () => {
+    show({ videos: null, clips: null });
+    jobs.state = fromSnapshot([job(1)]);
+    await tick();
+    expect(screen.queryByText(t('list.cleared'))).toBeNull();
+    expect(screen.queryByText(t('list.empty.title'))).toBeNull();
+  });
+
+  it('작업은 없고 기록이 있으면 한 줄이다', () => {
     show({ videos: null, clips: null });
     expect(screen.getByText(t('list.cleared'))).toBeInTheDocument();
     expect(screen.queryByText(t('list.empty.title'))).toBeNull();

@@ -82,6 +82,8 @@
   // 아직 모르면 아무것도 그리지 않는다
   const emptyKind = $derived.by(() => {
     if (!jobs.ready || (library.records === null && library.error === null)) return null;
+    // 목록에 보이는 작업이 있으면 아래 막대가 말한다
+    if (jobs.visibleCount > 0) return null;
     return jobs.state.jobs.size === 0 && library.records?.length === 0 ? 'first' : 'cleared';
   });
   let scopeKey = $state<CopyKey | null>(null);

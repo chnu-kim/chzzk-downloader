@@ -8,6 +8,7 @@
 }
 .app .topbar {
   position: relative;
+  flex: none;
   min-height: var(--site-header-h);
   padding-block: var(--space-8);
 }
@@ -134,10 +135,15 @@
   padding: 0;
   list-style: none;
 }
-/* 아래 막대와 펼친 다운로드 목록. .main 밖의 한 칸이라 펼치면 .main이 줄어든다(카드를 덮지 않는다) */
+/* 아래 막대와 펼친 다운로드 목록. .main 밖의 한 칸이라 펼치면 .main이 줄어든다(카드를 덮지 않는다).
+   z-index를 두지 않는다: 층이 되면 행 메뉴가 그 안에 갇혀 토스트 밑에 깔린다 */
 .download-bar {
   position: relative;
-  flex: none;
+  display: flex;
+  flex-direction: column;
+  /* 낮은 창에서는 펼친 면이 줄어든다. 막대 줄과 위 막대는 줄지 않는다 */
+  flex: 0 1 auto;
+  min-height: 0;
   border-block-start: 1px solid var(--separator);
   background: var(--surface);
   box-shadow: var(--shadow-menu);
@@ -151,6 +157,7 @@
 }
 .bar-row {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
@@ -160,12 +167,19 @@
   padding: var(--space-8) var(--edge);
 }
 .download-panel {
+  /* 안의 절대 위치 요소(sr-only)가 문서를 늘려 화면이 밀리지 않게 */
+  position: relative;
+  flex: 0 1 auto;
+  min-height: 0;
   border-block-end: 1px solid var(--separator);
   /* 420 */
   max-height: min(50vh, 26.25rem);
   padding: var(--space-12) var(--edge) var(--space-4);
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+.bar-room {
+  height: calc(var(--p) + var(--edge));
 }
 .bar-thumb {
   flex: none;

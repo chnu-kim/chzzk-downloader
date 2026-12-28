@@ -28,6 +28,7 @@
   import { jobs } from '../../stores/jobs.svelte';
   import { platform } from '../../stores/platform.svelte';
   import { settings } from '../../stores/settings.svelte';
+  import { toasts } from '../../stores/toast.svelte';
   import { ui } from '../../stores/ui.svelte';
   import { ETA_REFRESH_MS } from '../../timing';
   import CopyLabel from '../app/CopyLabel.svelte';
@@ -154,9 +155,13 @@
 </script>
 
 {#if shown && job}
-  <section class="download-bar layer-sticky" aria-label={t('list.title')} bind:this={root}>
+  <section class="download-bar" aria-label={t('list.title')} bind:this={root}>
     {#if jobs.panelOpen}
-      <div id={PANEL_ID} class="download-panel"><JobList /></div>
+      <div id={PANEL_ID} class="download-panel">
+        <JobList />
+        <!-- 낮은 창에서 토스트가 면을 덮는 동안(Toaster) 마지막 행을 토스트 위로 올릴 자리 -->
+        {#if toasts.visible.length > 0 && toasts.lift < 0}<div class="bar-room" aria-hidden="true" style:--p="{toasts.height}px"></div>{/if}
+      </div>
     {/if}
     <!-- 이 줄에 포인터나 초점이 있는 동안은 다른 작업으로 바뀌지 않는다 -->
     <div

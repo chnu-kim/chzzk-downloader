@@ -299,7 +299,7 @@
   <AppHeader view={ui.view} locked={!auth.unlocked} onsettings={() => ui.goSettings()} onback={() => ui.leaveSettings()} />
   <!-- .main이 스크롤 영역이고 열(PageContainer)은 App이 소유한다: 뷰는 자기 열·좌우 패딩을 두지 않는다.
        카드까지 이 사이 어떤 조상에도 overflow를 두지 않는다(sticky 입력줄·카드 바닥이 깨진다, patterns.md §9 F-7) -->
-  <main class="main" use:stickyBars bind:this={mainEl} class:has-toast={toasts.visible.length > 0} style:--p="{toasts.height}px" class:has-card={ui.view === 'home' && resolver.state.kind === 'ready'}>
+  <main class="main" use:stickyBars bind:this={mainEl} class:has-toast={toasts.visible.length > 0} style:--p="{Math.max(0, toasts.height + Math.min(0, toasts.lift))}px" class:has-card={ui.view === 'home' && resolver.state.kind === 'ready'}>
     <PageContainer>
       <!-- 배너는 열의 첫 요소. 로그인 화면이 열린 동안은 꺼진다(patterns.md §1.4) -->
       {#if auth.unlocked}<AppBanners />{/if}
@@ -317,7 +317,7 @@
     </PageContainer>
     <!-- 토스트가 떠 있는 동안 묶음 실제 높이(상한 B 적용)만큼 바닥을 비운다: 큰 글자·좁은 창에서 여러 줄이 된 토스트·쌓인 장도
          마지막 행을 가리지 않는다(DC-60 ⑧, DC-61, Y4). 묶음이 카드 바닥 줄 위로 올라갔으면 그 높이도 더한다. 높이는 Toaster가 잰다 -->
-    {#if toasts.visible.length > 0}<div class="toast-room" aria-hidden="true" style:--p="{toasts.height + toasts.lift}px"></div>{/if}
+    {#if toasts.visible.length > 0}<div class="toast-room" aria-hidden="true" style:--p="{Math.max(0, toasts.height + toasts.lift)}px"></div>{/if}
   </main>
   <!-- 아래 막대는 스크롤 영역 밖이다: 어느 화면에서도 같은 자리에 남는다 -->
   {#if auth.unlocked}<DownloadBar />{/if}

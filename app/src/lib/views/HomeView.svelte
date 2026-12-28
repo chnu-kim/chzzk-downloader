@@ -43,16 +43,16 @@
   const listState = $derived(clips ? home.clipsState : home.listState);
   const error = $derived(clips ? channels.clipsError : channels.videosError);
   const refreshing = $derived(clips ? channels.clipsLoading : channels.videosLoading);
-  const shown = $derived(sortCards(filterCards(cards, home.shownFilter, home.query), home.shownFilter === 'all' ? 'published' : home.sort));
+  const shown = $derived(home.waiting ? [] : sortCards(filterCards(cards, home.shownFilter, home.query), home.shownFilter === 'all' ? 'published' : home.sort));
   /** 더 부르면 맞는 카드가 나올 수 있다 */
   const more = $derived(clips && channels.clips !== null && !channels.clipsDone);
   /** 다시 시도하는 동안의 목록. 답이 와서 목록이 바뀌면 저절로 끝난다 */
   let retryOf: object | null = $state.raw(null);
   /** 다음 쪽을 못 불러왔다. 다시 시도하는 동안에도 단추가 남는다 */
   const moreFailed = $derived(clips && more && (channels.clipsMoreError !== null || (channels.clipsMoreLoading && retryOf === channels.clips)));
-  const searching = $derived(shown.length === 0 && more && !moreFailed);
+  const searching = $derived(!home.waiting && shown.length === 0 && more && !moreFailed);
   const emptyChannel = $derived(cards.length === 0 && listState === 'ok' && !more && !(clips && channels.clips?.truncated));
-  const loading = useDelayedLoading(() => home.tab !== 'live' && (listState === 'loading' ? shown.length === 0 : searching));
+  const loading = useDelayedLoading(() => home.tab !== 'live' && (listState === 'loading' ? shown.length === 0 : searching || home.waiting));
   const loadingMore = useDelayedLoading(() => clips && shown.length > 0 && channels.clipsMoreLoading);
 
   // ───────────────────────── 띠 ─────────────────────────
@@ -83,7 +83,7 @@
   // 작업도 기록도 없으면 첫 실행 안내, 있으면 한 줄이다: 다운로드해 본 사람에게 처음 안내를 되풀이하지 않는다.
   // 아직 모르면 아무것도 그리지 않는다
   const emptyKind = $derived.by(() => {
-    if (!jobs.ready || (library.records === null && library.error === null)) return null;
+    if (!jobs.ready || library.unread) return null;
     // 목록에 보이는 작업이 있으면 아래 막대가 말한다
     if (jobs.visibleCount > 0) return null;
     return jobs.state.jobs.size === 0 && library.records?.length === 0 ? 'first' : 'cleared';
@@ -164,7 +164,7 @@
       if (!live || goal !== at) return;
       main.scrollTop = at;
       const short = main.scrollHeight - main.clientHeight < at;
-      if (short && listState === 'loading') return;
+      if (short && (listState === 'loading' || home.waiting)) return;
       if (short && more && pages < RESTORE_PAGES && !channels.clipsMoreError) {
         pages++;
         void channels.loadMoreClips();
@@ -258,7 +258,7 @@
     <div id={PANEL} role="tabpanel" aria-labelledby="{PANEL}-tab-{home.tab}" bind:this={panel}>
       {#if home.tab === 'live'}
         <LiveTab />
-        {#if home.query.trim() && live.shown.length === 0 && live.count > 0}<NoMatch />{/if}
+        {#if !live.waiting && home.query.trim() && live.shown.length === 0 && live.count > 0}<NoMatch />{/if}
       {:else if shown.length > 0}
         <CardGrid cards={shown} />
         {#if moreFailed}
@@ -272,7 +272,7 @@
         {/if}
       {:else if emptyChannel}
         <EmptyChannel tab={clips ? 'clips' : 'videos'} />
-      {:else if listState === 'loading' || searching}
+      {:else if listState === 'loading' || searching || home.waiting}
         <div class="tail" {@attach searching ? atEnd : undefined}>
           {#if loading.visible}<Spinner /><p>{t(clips ? 'home.loading.clips' : 'home.loading.videos')}</p>{/if}
         </div>

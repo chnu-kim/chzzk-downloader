@@ -5,6 +5,7 @@ import * as api from '../api';
 import type { AppError, JobDto, JobId, LibraryRecordDto } from '../bindings';
 import { contentUrl } from '../chzzkUrl';
 import { t } from '../copy/ko';
+import { cleanDisplayText } from '../format/display';
 import { matches } from '../library/search';
 import { isFinishing, isRecordingOf, liveNowState, missedRecording, type LiveNowState } from '../live/nowState';
 import { recordedCards, type RecordedCard } from '../live/recorded';
@@ -58,6 +59,10 @@ export class LiveStore {
   /** 찾는 말에 맞는 카드 */
   shown: RecordedCard[] = $derived(this.recordings.filter((c) => matches(c.title, home.query)));
   count: number = $derived(this.recordings.length);
+  /** 작업 목록이나 받은 기록을 아직 읽지 않았다: 카드가 없어도 녹화한 것이 없다는 뜻이 아니다 */
+  waiting: boolean = $derived(!jobs.ready || library.unread);
+  /** 녹화한 것을 다 안다. 기록을 읽지 못했으면 끊긴 녹화만 보여 수도, 없다는 말도 할 수 없다 */
+  counted: boolean = $derived(!this.waiting && library.error === null);
 
   /** [녹화하기]를 누르고 작업이 목록에 오기를 기다리는 중 */
   starting = $state(false);
@@ -137,7 +142,7 @@ export class LiveStore {
   /** 지금 방송 줄을 읽는다. 녹화 상태는 다운로드 목록이 이미 읽는다 */
   announceNow(): void {
     const n = this.now;
-    if (n.kind === 'on' || n.kind === 'full' || n.kind === 'adult') announcer.say(`${t('live.now.on')}, ${n.live.title}`);
+    if (n.kind === 'on' || n.kind === 'full' || n.kind === 'adult') announcer.say([t('live.now.on'), cleanDisplayText(n.live.title)].filter(Boolean).join(', '));
     else if (n.kind === 'off') announcer.say(t('live.now.off'));
     else if (n.kind === 'error') announcer.say(t('live.now.failed'));
   }

@@ -3,6 +3,7 @@ import type { AppError, ChannelLiveDto, ProgressDto } from '../bindings';
 import { actionLabel, errorCopy, type ActionId, type ErrorContext } from '../copy/errors';
 import { t } from '../copy/ko';
 import type { SizeBase } from '../format/bytes';
+import { cleanDisplayText } from '../format/display';
 import { statusParts } from '../jobs';
 import type { LiveNowState } from './nowState';
 import { startTimeText } from './recorded';
@@ -80,7 +81,7 @@ function onAir(state: Extract<LiveNowState, { live: ChannelLiveDto }>, ctx: NowC
     line: false,
     mark: 'dot',
     status: t('live.now.on'),
-    title: live.title,
+    title: cleanDisplayText(live.title),
     note: '',
     error: null,
     thumb: { src: live.thumbnail, fallback: null },
@@ -104,13 +105,14 @@ function onAir(state: Extract<LiveNowState, { live: ChannelLiveDto }>, ctx: NowC
 
 function recording(state: Extract<LiveNowState, { job: unknown }>, ctx: NowContext): NowView {
   const { job, kind } = state;
+  const title = cleanDisplayText(job.title);
   const time = startTimeText(job.broadcastAt, ctx.now);
   const live = ctx.live && (job.liveId === null || job.liveId === ctx.live.liveId) ? ctx.live.thumbnail : null;
   const view: NowView = {
     line: false,
     mark: 'dot',
     status: '',
-    title: job.title,
+    title,
     note: time && t('live.now.startedAtRec', { time }),
     error: null,
     thumb: { src: job.thumb, fallback: live },
@@ -119,7 +121,7 @@ function recording(state: Extract<LiveNowState, { job: unknown }>, ctx: NowConte
   if (kind === 'stopping') return { ...view, mark: null, status: t('job.live.stopping'), actions: [] };
   if (kind === 'wait') {
     // 순번은 일반 다운로드와 섞인 수라 적지 않는다
-    return { ...view, mark: 'clock', status: t('job.status.queued'), note: t('live.now.wait.body'), actions: [{ id: 'cancel', label: t('common.cancel'), name: t('a11y.cancelLive', { title: job.title }) }] };
+    return { ...view, mark: 'clock', status: t('job.status.queued'), note: t('live.now.wait.body'), actions: [{ id: 'cancel', label: t('common.cancel'), name: t('a11y.cancelLive', { title }) }] };
   }
   if (kind === 'starting') return { ...view, status: t('job.status.resolving') };
   view.status = statusParts(job, ctx.progress, { base: ctx.base, now: ctx.now, waitingSince: ctx.waitingSince }).join(' · ');

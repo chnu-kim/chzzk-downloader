@@ -150,6 +150,39 @@ describe('머리와 거르기(30 가-4)', () => {
     expect(screen.queryByRole('radiogroup')).toBeNull();
   });
 
+  it('녹화한 것을 아직 모르거나 기록을 읽지 못했으면 생방송 탭의 머리는 수도 없다는 말도 하지 않는다', async () => {
+    home.tab = 'live';
+    show({ records: null });
+    expect(line()).toBe('');
+    library.error = err('settings');
+    await tick();
+    expect(line()).toBe('');
+    library.error = null;
+    library.records = [];
+    jobs.ready = false;
+    await tick();
+    expect(line()).toBe('');
+    jobs.ready = true;
+    await tick();
+    expect(line()).toBe(t('live.recorded.none'));
+  });
+
+  it('기록을 읽지 못한 맡은 채널에서 다시 불러와도 녹화한 방송이 없다고 읽지 않는다', async () => {
+    vi.mocked(api.listChannelVideos).mockResolvedValue(channelVideos([1], { channelId: THEIRS.channelId }));
+    vi.mocked(api.listChannelClips).mockResolvedValue(channelClips([], { channelId: THEIRS.channelId }));
+    vi.mocked(api.listLibrary).mockRejectedValueOnce(err('settings'));
+    const say = vi.spyOn(announcer, 'say');
+    home.tab = 'live';
+    channels.current = THEIRS;
+    library.error = err('settings');
+    show({ records: null });
+    const b = screen.getByRole('button', { name: t('action.reresolve') });
+    await fireEvent.click(b);
+    await waitFor(() => expect(b).not.toHaveAttribute('aria-disabled'));
+    for (let i = 0; i < 5; i++) await tick();
+    expect(say).not.toHaveBeenCalled();
+  });
+
   it('정렬은 받은 것을 볼 때만 나온다', async () => {
     show({ records: [mine(1, { finishedAt: 900 }), mine(3, { finishedAt: 100 })] });
     expect(screen.queryByRole('combobox')).toBeNull();
@@ -331,6 +364,56 @@ describe('목록 몸통(30 가-5)', () => {
     expect(chips()).toEqual(['모두', '다운로드 안 함', '일부만', '다운로드함']);
     expect(chip('모두')).toBeChecked();
     expect(chip('다운로드함')).toBeDisabled();
+  });
+
+  it.each(['none', 'full'] as const)('기록을 읽기 전에는 거른 결과(%s)를 말하지 않고 기다린다', async (filter) => {
+    home.setFilter(filter);
+    show({ records: null });
+    await afterDelay();
+    expect(titles()).toEqual([]);
+    expect(document.querySelector('.tail .spinner')).not.toBeNull();
+    expect(screen.queryByText(t('home.noFilter'))).toBeNull();
+    expect(chip(t(filter === 'none' ? 'home.filter.none' : 'home.filter.full'))).toBeChecked();
+    library.records = [mine(1)];
+    await tick();
+    expect(titles()).toEqual(filter === 'none' ? ['영상 3', '영상 2'] : ['영상 1']);
+  });
+
+  it('기록을 읽기 전에도 거르지 않은 목록은 보인다', () => {
+    show({ records: null });
+    expect(titles()).toHaveLength(3);
+  });
+
+  it('기록을 읽기 전에는 거른 클립을 찾으려고 다음 쪽을 부르지 않는다', async () => {
+    home.setTab('clips');
+    home.setFilter('full');
+    show({ records: null, clips: channelClips(['A'], { nextCursor: 'n' }) });
+    await afterDelay();
+    ends.forEach((e) => e.on());
+    expect(api.listChannelClips).not.toHaveBeenCalled();
+  });
+
+  it('기록을 읽기 전에는 찾은 것이 없다고 읽지 않는다', async () => {
+    const say = vi.spyOn(announcer, 'say');
+    home.setFilter('full');
+    show({ records: null });
+    await fireEvent.input(screen.getByRole('searchbox'), { target: { value: '영상' } });
+    vi.advanceTimersByTime(SEARCH_SAY_MS);
+    expect(say).not.toHaveBeenCalled();
+  });
+
+  it('기록을 읽기 전에는 생방송 탭에서도 찾은 것이 없다고 하지 않는다', async () => {
+    const say = vi.spyOn(announcer, 'say');
+    recordings(1, 0);
+    home.tab = 'live';
+    show({ records: null });
+    await fireEvent.input(screen.getByRole('searchbox'), { target: { value: '영상' } });
+    vi.advanceTimersByTime(SEARCH_SAY_MS);
+    expect(say).not.toHaveBeenCalled();
+    expect(screen.queryByText(t('home.noMatch', { query: '영상' }))).toBeNull();
+    library.records = [];
+    await tick();
+    expect(screen.getByText(t('home.noMatch', { query: '영상' }))).toBeInTheDocument();
   });
 
   it('받은 기록이 하나도 없으면 폴더에서 찾기를 권한다', async () => {

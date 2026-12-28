@@ -71,13 +71,15 @@
 
   interface Props {
     view: ResolvedDto;
+    /** 정리한 제목 */
+    title: string;
     /** 제목과 메타 */
     head: Snippet;
     onclose: () => void;
     /** 막혀서 떨어진 초점이 갈 마지막 자리 */
     onfocustitle: () => void;
   }
-  let { view, head, onclose, onfocustitle }: Props = $props();
+  let { view, title, head, onclose, onfocustitle }: Props = $props();
 
   const uid = $props.id();
   const HINT_ID = `${uid}-hint`;
@@ -721,14 +723,14 @@
     }
   }
 
-  onMount(() => announcer.say(t('a11y.resolved', { title: view.meta.title })));
+  onMount(() => announcer.say(t('a11y.resolved', { title })));
 </script>
 
 <svelte:window {onkeydown} />
 
 <div class="download-stage" tabindex="-1" data-focus-container>
   <Stage
-    title={view.meta.title}
+    {title}
     thumb={view.thumb ?? download.preview?.thumb ?? null}
     durationSecs={live ? null : view.meta.durationSecs}
     range={rangeOn}

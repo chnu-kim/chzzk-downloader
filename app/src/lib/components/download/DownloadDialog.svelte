@@ -7,9 +7,9 @@
   const TITLE_ID = 'download-title';
   let body: DownloadBody | null = $state(null);
 
-  // Esc: 끌기·이름 칸이 창보다 먼저 닫힌다. 전체 화면은 웹뷰가 푼다. [취소]는 이 차례를 밟지 않는다
+  // Esc: 끌기·이름 칸이 창보다 먼저 닫힌다. 전체 화면을 푸는 Esc는 여기까지 오지 않는다(ModalWindow·GlobalShortcuts). [취소]는 이 차례를 밟지 않는다
   function escape() {
-    if (document.fullscreenElement || body?.escape()) return;
+    if (body?.escape()) return;
     download.close();
   }
 </script>

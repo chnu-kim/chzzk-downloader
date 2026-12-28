@@ -122,7 +122,7 @@
   // 진행률이 올 때마다 다시 확인하지 않게 번호만 본다
   const watched = $derived(live.shown.flatMap((c) => (c.record ? [c.record.id] : [])).join());
   $effect(() => (watched ? library.watch(watched.split(',').map(Number)) : undefined));
-  const empty = $derived(live.count === 0 && jobs.ready && library.records !== null && !!channels.current?.own);
+  const empty = $derived(live.count === 0 && live.counted && !!channels.current?.own);
 
   $effect(() => {
     const to = live.revealing;

@@ -14,6 +14,7 @@ import { download } from '../../stores/download.svelte';
 import { library } from '../../stores/library.svelte';
 import { ui } from '../../stores/ui.svelte';
 import { LOADER_DELAY_MS } from '../../timing';
+import GlobalShortcuts from '../app/GlobalShortcuts.svelte';
 import DownloadDialog from './DownloadDialog.svelte';
 
 vi.mock('hls.js/light', async () => ({ default: (await import('../../../test/download')).FakeHls }));
@@ -51,6 +52,51 @@ afterEach(() => {
   d.done();
   opener.remove();
   auth.status = null;
+});
+
+describe('치지직이 준 글', () => {
+  it('제목과 채널 이름의 방향 제어·보이지 않는 글자를 지우고, 제목은 따로 가둔다', async () => {
+    const view = d.fresh();
+    channels.current = { channelId: 'x', channelName: '내 채널', own: true };
+    await d.openDialog({ ...view, meta: { ...view.meta, title: '겨울\u202E밤\u200B 노래', channelName: '이웃\u202E 채널' } });
+    expect(heading()!.querySelector('bdi')?.textContent).toBe('겨울밤 노래');
+    expect(d.dialog()).toHaveAccessibleName('겨울밤 노래');
+    expect(screen.getByRole('button', { name: t('watch.start.a11y', { title: '겨울밤 노래' }) })).toBeInTheDocument();
+    expect(meta()).toMatch(/^이웃 채널 · /);
+  });
+
+  it('지우고 나면 빈 제목은 종류로 부른다', async () => {
+    const view = d.fresh();
+    await d.openDialog({ ...view, meta: { ...view.meta, title: '\u200B' } });
+    expect(heading()!.textContent).toMatch(new RegExp(`^(${t('kind.upload')}|${t('kind.replay')})$`));
+  });
+});
+
+describe('받은 기록이 창보다 늦게 올 때', () => {
+  afterEach(() => (library.error = null));
+  const openUnread = async () => {
+    library.records = null;
+    const view = d.fresh();
+    await d.openDialog(view);
+    expect(d.wholeRadio()).toBeChecked();
+    return [libraryRecord(1, { content: view.content })];
+  };
+
+  it('전체를 받은 영상이었으면 구간으로 바꾼다', async () => {
+    library.records = await openUnread();
+    await tick();
+    expect(d.rangeRadio()).toBeChecked();
+  });
+
+  it('읽지 못했다는 답이 왔으면 정해진 것이다. 나중에 읽혀도 고르던 화면이 넘어가지 않는다', async () => {
+    const records = await openUnread();
+    library.error = d.appError('settings');
+    await tick();
+    library.records = records;
+    library.error = null;
+    await tick();
+    expect(d.wholeRadio()).toBeChecked();
+  });
 });
 
 describe('불러오는 중', () => {
@@ -184,15 +230,34 @@ describe('Esc', () => {
     expect(download.phase).toBe('ready');
   });
 
-  it('전체 화면을 푸는 Esc는 창을 닫지 않는다', async () => {
-    const { user } = await d.openDialog();
+  it('전체 화면을 푸는 Esc는 창을 닫지 않는다. 푸는 것은 웹뷰라 기본 동작은 두고 전파만 막는다', async () => {
+    await d.openDialog();
+    Object.defineProperty(document, 'fullscreenElement', { value: document.body, configurable: true });
+    const reached = vi.fn();
+    window.addEventListener('keydown', reached);
+    try {
+      expect(await fireEvent.keyDown(heading()!, { key: 'Escape' })).toBe(true);
+      expect(download.phase).toBe('ready');
+      expect(reached).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('keydown', reached);
+      Object.defineProperty(document, 'fullscreenElement', { value: null, configurable: true });
+    }
+  });
+
+  it('초점이 창 밖으로 떨어진 채 전체 화면을 푸는 Esc도 기본 동작을 막지 않는다', async () => {
+    render(GlobalShortcuts);
+    await d.openDialog();
+    (document.activeElement as HTMLElement).blur();
     Object.defineProperty(document, 'fullscreenElement', { value: document.body, configurable: true });
     try {
-      await user.keyboard('{Escape}');
+      expect(await fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(true);
       expect(download.phase).toBe('ready');
     } finally {
       Object.defineProperty(document, 'fullscreenElement', { value: null, configurable: true });
     }
+    expect(await fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(false);
+    expect(download.phase).toBe('closed');
   });
 
   it('초점이 창 밖으로 떨어졌어도 앱의 Esc가 창을 닫는다', async () => {

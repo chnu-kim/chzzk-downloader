@@ -280,6 +280,17 @@ describe('다시 묻기', () => {
     expect(say).toHaveBeenLastCalledWith(t('live.now.failed'));
   });
 
+  it('읽는 제목도 화면처럼 정리하고, 비면 상태만 읽는다', async () => {
+    const say = vi.spyOn(announcer, 'say');
+    const titled = (title: string) => ({ ...status(), live: { ...status().live!, title } });
+    api.channelLiveStatus.mockResolvedValue(titled('겨울\u202E밤\u200B'));
+    await live.recheck();
+    expect(say).toHaveBeenLastCalledWith(`${t('live.now.on')}, 겨울밤`);
+    api.channelLiveStatus.mockResolvedValue(titled('\u200B'));
+    await live.recheck();
+    expect(say).toHaveBeenLastCalledWith(t('live.now.on'));
+  });
+
   it('이미 묻고 있었으면 그 답이 온 뒤에, 그새 채널을 옮겼으면 아무것도 읽지 않는다', async () => {
     const say = vi.spyOn(announcer, 'say');
     let slow = later();

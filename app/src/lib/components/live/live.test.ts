@@ -95,6 +95,17 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('지금 방송 줄', () => {
+  it('제목의 방향 제어·보이지 않는 글자를 지우고 따로 가둔다. 녹화 카드의 제목도 같다', () => {
+    setLive(onAir({ title: '겨울\u202E밤\u200B 방송' }));
+    library.records = [recorded(1, { title: '지난\u202E 방송' })];
+    render(LiveTab);
+    expect(row().querySelector('strong bdi')?.textContent).toBe('겨울밤 방송');
+    expect(document.querySelector('article [id$="-title"]')?.textContent).toBe('지난 방송');
+    put(rec(3, { title: '녹화\u202E 중' }));
+    fill();
+    expect(row().querySelector('strong bdi')?.textContent).toBe('녹화 중');
+  });
+
   it('[녹화하기]를 누르면 바로 넣고, 초점은 [녹화 마치기]로 가서 녹화가 시작돼도 남는다', async () => {
     render(LiveTab);
     await user.click(button(t('card.live.start')));
@@ -305,6 +316,13 @@ describe('녹화한 방송', () => {
     put(cut());
     flushSync();
     expect(screen.getByRole('heading', { level: 2, name: t('live.recorded.title') })).toBeInTheDocument();
+  });
+
+  it('정리하고 나면 빈 제목은 종류로 부른다', () => {
+    library.records = [recorded(1, { title: '\u200B' })];
+    render(LiveTab);
+    expect(cardOf(t('kind.live'))).toBeInTheDocument();
+    expect(button(`${t('kind.live')}, ${revealLabel(platform.os)}`)).toBeInTheDocument();
   });
 
   it('찾는 말에 맞는 카드가 없으면 줄만 그린다(그 화면은 홈이 그린다)', () => {

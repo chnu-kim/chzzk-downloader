@@ -60,7 +60,7 @@
         <span>{view.status}</span>
       </p>
     {/if}
-    {#if view.title}<strong class="title">{view.title}</strong>{/if}
+    {#if view.title}<strong class="title"><bdi>{view.title}</bdi></strong>{/if}
     {#if view.error}
       <!-- 낭독은 탭이 한다: 그때그때 끼워 넣는 알림 영역은 읽히지 않는 조합이 있다(ADR-0033) -->
       <Notice variant="row" tone="danger" title={view.error.title}><p class="sub">{view.error.body}</p></Notice>

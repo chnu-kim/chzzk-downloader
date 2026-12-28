@@ -22,6 +22,8 @@ export class LibraryStore {
   /** 최근 것부터. 아직 읽지 않았거나 못 읽었으면 null */
   records: LibraryRecordDto[] | null = $state.raw(null);
   error: AppError | null = $state.raw(null);
+  /** 아직 답을 받지 못했다. 무엇을 받았는지는 이것이 거짓이 된 뒤에 말한다 */
+  unread: boolean = $derived(this.records === null && this.error === null);
   /** 지금 `records`를 부른 때(unix 초). 이보다 늦게 끝난 다운로드는 아직 들어 있지 않다. 못 읽었으면 무한대 */
   readAt = $state(Infinity);
 

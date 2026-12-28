@@ -210,7 +210,7 @@
             label={jobSpeech(job.title, statusWord(job, progress), null)}
           />
         {/if}
-        <p class="bar-line num" class:failed={err && !block}>{#if job.playbackKind === 'live' && job.status === 'running'}<span class="bar-rec" aria-hidden="true"></span>{/if}{keepSepWithPrev(line)}</p>
+        <p class="bar-line num" class:failed={err && !block}>{#if job.playbackKind === 'live' && job.status === 'running' && !waiting}<span class="bar-rec" aria-hidden="true"></span>{/if}{keepSepWithPrev(line)}</p>
       </div>
       <div class="bar-actions">
         {#if action && label}

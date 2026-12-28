@@ -70,6 +70,16 @@ describe('상태마다 막대에 보이는 것', () => {
     expect(bar()).not.toBeNull();
   });
 
+  it('빨간 점은 녹화 중일 때만 있다. 연결을 기다리는 동안에는 생방송 탭의 줄처럼 뺀다', async () => {
+    setJobs(live());
+    render(BarHarness);
+    expect(row().querySelector('.bar-rec')).not.toBeNull();
+    setJobs(live({ progress: liveProg({ phase: 'waitingNetwork' }) }));
+    await tick();
+    expect(row()).toHaveTextContent(t('job.phase.waitingNetwork'));
+    expect(row().querySelector('.bar-rec')).toBeNull();
+  });
+
   it('받는 중: 채널 · 제목 · 퍼센트 · 진행 막대 · 상태 줄 · [일시정지]', async () => {
     setJobs(job(1, { status: 'running', progress: prog(), channelName: '별마루' }));
     render(BarHarness);

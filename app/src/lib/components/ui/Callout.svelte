@@ -73,6 +73,12 @@
     ringEl.style.borderRadius = `${Math.max(0, radius + Math.min(ringgap, 0))}px`;
   }
 
+  /** 스크롤도 크기 변화도 아닌 까닭으로 대상이 옮겨졌다(위에 배너가 생겼다): 움직임 없이 다시 놓는다 */
+  export function refresh() {
+    for (const n of [box, ringEl]) n?.removeAttribute('data-move');
+    place();
+  }
+
   // 대상·고리·글이 바뀌면 다시 놓는다. 처음 나타날 때와 스크롤·크기 변화는 움직임 없이
   let placed = false;
   $effect(() => {
@@ -220,7 +226,10 @@
     gap: var(--space-2);
     margin-inline-start: auto;
   }
-  .strong {
+  .callout-actions span {
+    color: var(--fg-muted);
+  }
+  .callout-actions .strong {
     color: var(--accent-ink);
     font-weight: var(--weight-strong);
   }

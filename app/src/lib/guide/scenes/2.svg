@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="g1" x2=".5" y2="1"><stop stop-color="#6d8fb5"/>
+<stop offset="1" stop-color="#dce8f2"/></linearGradient></defs>
+<rect width="320" height="180" fill="url(#g1)"/>
+<path d="M0 130q90-40 170-6t150-10v66H0z" fill="#fff"/>
+<path d="M88 124l22-60 22 60z" fill="#2f5d58"/>
+<path d="M94 98l16-46 16 46z" fill="#3a726b"/>
+<circle cx="164" cy="29" r="2.4" fill="#fff"/>
+<circle cx="18" cy="58" r="2.4" fill="#fff"/>
+<circle cx="182" cy="87" r="2.4" fill="#fff"/>
+<circle cx="36" cy="6" r="2.4" fill="#fff"/>
+<circle cx="200" cy="35" r="2.4" fill="#fff"/>
+<circle cx="54" cy="64" r="2.4" fill="#fff"/>
+<circle cx="218" cy="93" r="2.4" fill="#fff"/>
+<circle cx="72" cy="12" r="2.4" fill="#fff"/>
+<g transform="translate(14 118)"><rect width="54" height="50" rx="6" fill="hsl(268 32% 82%)"/>
+<circle cx="27" cy="24" r="11" fill="#f3d3bd"/>
+<path d="M10 50q2-15 17-15t17 15z" fill="hsl(268 45% 42%)"/>
+<path d="M15 24q0-15 12-15t12 15q-6-7-12-7t-12 7z" fill="hsl(268 30% 24%)"/></g>
+<rect x="80" y="128" width="34" height="7" rx="3.5" fill="#ffffff99"/>
+<rect x="80" y="141" width="34" height="7" rx="3.5" fill="#ffffff99"/>
+<rect x="80" y="154" width="34" height="7" rx="3.5" fill="#ffffff99"/></svg>

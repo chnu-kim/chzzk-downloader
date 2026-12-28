@@ -123,7 +123,7 @@ describe('카드가 뜨는 조건', () => {
   });
 
   it.each<[string, () => void, () => void]>([
-    ['배너가 있다', () => (settings.saveError = err('other')), () => (settings.saveError = null)],
+    ['배너가 있다', () => (settings.saveError = err('io')), () => (settings.saveError = null)],
     ['예전 설정 알림이 있다', () => (settings.info = info({ legacyCandidate: { path: '/old' } as unknown as AppInfo['legacyCandidate'] })), () => (settings.info = info())],
     ['목록을 못 불러왔다', () => ((channels.videos = null), (channels.videosError = err('network'))), () => ((channels.videos = channelVideos([1])), (channels.videosError = null))],
     ['저장해 둔 목록이다', () => (channels.videosError = err('network')), () => (channels.videosError = null)],
@@ -150,7 +150,7 @@ describe('카드에 답하기', () => {
   });
 
   it('저장에 실패해도 이 실행에서는 답한 것이고 알리지 않는다', async () => {
-    vi.mocked(api.updateSettings).mockRejectedValue(err('other'));
+    vi.mocked(api.updateSettings).mockRejectedValue(err('io'));
     guide.closeCard();
     await settle();
     channels.videos = channelVideos([7]);
@@ -325,7 +325,7 @@ describe('닉네임 말풍선', () => {
   });
 
   it('배너가 있으면 기다린다', () => {
-    settings.saveError = err('other');
+    settings.saveError = err('io');
     expect(guide.hint).toBe(false);
     settings.saveError = null;
     expect(guide.hint).toBe(true);

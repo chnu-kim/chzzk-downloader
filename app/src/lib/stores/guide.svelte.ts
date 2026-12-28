@@ -61,6 +61,9 @@ export class GuideStore {
       banners.which === null,
   );
 
+  /** 둘러보기 중이거나 곧 시작한다 */
+  touring: boolean = $derived(this.step !== null || this.#waiting);
+
   /** 설정의 [둘러보기]를 누를 수 있다: 짚을 영상이 있거나 아직 모른다 */
   canTour: boolean = $derived(home.downloadable >= 1 || home.listState === 'loading');
 
@@ -160,6 +163,7 @@ export class GuideStore {
   start(): void {
     this.card = null;
     this.step = null;
+    this.menuOpen = false;
     ui.goHome();
     home.setTab('videos');
     home.setFilter('all');

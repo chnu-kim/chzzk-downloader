@@ -8,7 +8,7 @@
 //!   저장에 실패하면 바꿔 끼우지 않는다. 실행 중인 작업은 시작할 때 받은 `Arc`를 끝까지 쓴다.
 //!   쿠키에 닿는 변경은 `ops` 잠금 하나로 줄 세워 파일과 클라이언트가 어긋나지 않게 한다.
 //! - **첫 실행 가져오기**: `settings.json`이 없던 첫 실행에만 옛(Go) 설정 폴더를 찾아 **적용하지 않고**
-//!   후보로 둔다(D3). 후보를 찾으면 바로 `settings.json`을 만들어 다음 실행에는 다시 묻지 않는다.
+//!   후보로 둔다(D3). `settings.json`은 처음 연 자리에서 바로 만든다(`guide` 첫 값).
 //! - 쿠키 값은 `SettingsDto`·오류 메시지·로그 어디에도 넣지 않는다(`tests/secrets.rs`).
 
 use std::collections::VecDeque;
@@ -22,17 +22,16 @@ use chzzk_core::download::MAX_CONCURRENCY;
 use chzzk_core::mpd::AUDIO_QUALITY_ID;
 use chzzk_core::naming::{DEFAULT_TEMPLATE, parse_template};
 use chzzk_core::settings::{
-    MAX_RECENT_VODS, MINUTES_PER_DAY, SETTINGS_FILE, local_minute_of_day, normalize_rate_limit,
+    MINUTES_PER_DAY, SETTINGS_FILE, local_minute_of_day, normalize_rate_limit,
 };
 use chzzk_core::{
-    Chzzk, ClientConfig, ContentRef, CredentialStore, NaverCookies, PlaybackKind, RateWindow,
-    RecentKind, Resolved, SettingsStore, TextScale, Theme, UserSettings, add_recent_vod_with,
-    parse_content_url,
+    Chzzk, ClientConfig, ContentRef, CredentialStore, Guide, NaverCookies, RateWindow, Resolved,
+    SettingsStore, TextScale, Theme, UserSettings, parse_content_url,
 };
 
 use crate::backend::Backend;
 use crate::dto::{
-    EnqueueRequest, FileNameTemplatePreview, GuideState, JobDto, LegacyCandidate, LegacyImportDto,
+    EnqueueRequest, FileNameTemplatePreview, GuideAnswer, JobDto, LegacyCandidate, LegacyImportDto,
     Nullable, RateWindowDto, RateWindowPatch, RecentVodDto, ResolvedDto, SettingsDto,
     SettingsPatch,
 };
@@ -170,6 +169,8 @@ pub struct SettingsService {
     ops: Mutex<()>,
     /// 프런트가 마지막으로 보낸 현지 오프셋(분). 아직 못 받았으면 `None`이고 시간대는 꺼짐 취급이다(DC-F7.10)
     local_offset: Mutex<Option<i32>>,
+    /// 이번 실행에 정한 `guide` 첫 값. 저장하지 못했으면 다음 저장 때 함께 적는다([`fill_guide`])
+    first_guide: Guide,
     /// 최근 카드 조회에서 알게 된 정보(앞이 오래된 것). `enqueue`가 작업에 적는다
     facts: Mutex<VecDeque<(ContentRef, ContentFacts)>>,
     /// 컨텐츠 조회 결과를 엿보는 곳(`set_resolve_observer`)
@@ -195,6 +196,15 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// 안내 값이 없는 설정에 첫 값을 넣는다. 최근 영상과 마지막 주소도 이때 비운다: 보이는 화면과 지울 길이 없어졌다.
+fn fill_guide(s: &mut UserSettings, first: Guide) {
+    if s.guide.is_none() {
+        s.guide = Some(first);
+        s.recent_vods.clear();
+        s.last_url = None;
+    }
+}
+
 impl SettingsService {
     /// 설정 폴더를 열고 클라이언트를 만든다.
     ///
@@ -215,6 +225,20 @@ impl SettingsService {
             .try_exists()
             .unwrap_or(true);
         let store = SettingsStore::open(paths.config.clone())?;
+        // 처음 설치·업데이트를 가르는 것은 지금뿐이라 바로 저장한다
+        let first_guide = if !existed {
+            Guide::Installed
+        } else if store.path().try_exists().unwrap_or(true) {
+            Guide::Updated
+        } else {
+            // 깨져서 옆으로 옮겼다
+            Guide::Done
+        };
+        if store.get().guide.is_none()
+            && let Err(e) = store.update(|s| fill_guide(s, first_guide))
+        {
+            tracing::warn!(error = %e, "처음 안내 상태를 저장하지 못함");
+        }
         let creds = CredentialStore::new(paths.config.clone());
         let base = ClientConfig {
             cookies: None,
@@ -238,10 +262,7 @@ impl SettingsService {
             None
         };
         if candidate.is_some() {
-            // 다음 실행이 첫 실행으로 보이지 않도록 설정 파일을 만들고, 답할 때까지 다시 묻도록 표식을 둔다
-            if !existed && let Err(e) = store.update(|_| {}) {
-                tracing::warn!(error = %e, "첫 실행 설정 파일을 만들지 못함");
-            }
+            // 답할 때까지 다시 묻도록 표식을 둔다
             if !pending && let Err(e) = std::fs::write(&pending_marker, b"") {
                 tracing::warn!(error = %e, "예전 설정 알림 표식을 만들지 못함");
             }
@@ -260,6 +281,7 @@ impl SettingsService {
             legacy_marker: pending_marker,
             ops: Mutex::new(()),
             local_offset: Mutex::new(None),
+            first_guide,
             facts: Mutex::new(VecDeque::new()),
             observer: OnceLock::new(),
         })
@@ -267,24 +289,34 @@ impl SettingsService {
 
     /// 지금 설정(코어 값).
     pub fn settings(&self) -> UserSettings {
-        self.store.get()
+        let mut s = self.store.get();
+        fill_guide(&mut s, self.first_guide);
+        s
+    }
+
+    /// 설정을 고쳐 저장한다. 이 서비스가 설정을 쓰는 길은 모두 이것이다.
+    fn save(&self, f: impl FnOnce(&mut UserSettings)) -> Result<UserSettings, chzzk_core::Error> {
+        self.store.update(|s| {
+            fill_guide(s, self.first_guide);
+            f(s);
+        })
     }
 
     /// `get_settings`.
     pub fn get(&self) -> SettingsDto {
-        self.dto(&self.store.get())
+        self.dto(&self.settings())
     }
 
     /// 크래시 보고 자동 보내기가 유효한가(f2 DC-F2.5: 켜짐 + 지금 고지 판 이상). `AppInfo`·송신 모듈이 읽는다.
     pub fn crash_report_auto(&self) -> bool {
-        self.store.get().crash_report_auto_effective()
+        self.settings().crash_report_auto_effective()
     }
 
     /// 크래시 보고 자동 보내기를 켜거나 끈다. 켜면 동의한 고지 판(`CRASH_CONSENT_REV`)을 함께 적고, 끄면 판은 그대로
     /// 둔다(다시 켜려면 어차피 동의를 거친다). 이 두 키를 쓰는 길은 이것 하나다(일반 설정 패치에 없다, DC-F2.5 개정 3).
     pub fn set_crash_report_auto(&self, on: bool) -> Result<(), AppError> {
         let _ops = lock(&self.ops);
-        self.store.update(|s| {
+        self.save(|s| {
             s.crash_report_auto = on;
             if on {
                 s.crash_report_consent_rev = chzzk_core::CRASH_CONSENT_REV;
@@ -311,7 +343,7 @@ impl SettingsService {
 
     /// 실제로 쓰는 저장 폴더: 설정 폴더, 없으면 기본 폴더.
     pub fn effective_download_folder(&self) -> PathBuf {
-        effective_folder(&self.store.get(), &self.default_download)
+        effective_folder(&self.settings(), &self.default_download)
     }
 
     /// 폴더 선택 창의 시작 폴더(f5 DC-F5.5). `initial`이 없거나 비면 `None`(지금처럼 OS가 정한다: 옛 설정 가져오기
@@ -328,7 +360,7 @@ impl SettingsService {
 
     /// 작업을 추가할 때 설정에서 오는 값.
     pub fn job_defaults(&self) -> JobDefaults {
-        let s = self.store.get();
+        let s = self.settings();
         JobDefaults {
             download_folder: effective_folder(&s, &self.default_download),
             segment_concurrency: s.segment_concurrency,
@@ -399,7 +431,7 @@ impl SettingsService {
             Nullable::Clear => Some(None),
             Nullable::Set(s) => Some(Some(absolute_dir(&s, "고른 폴더")?)),
         };
-        let current = self.store.get();
+        let current = self.settings();
         let window = match &patch.rate_window {
             None => None,
             Some(p) => Some(patched_window(&current.rate_window, p)?),
@@ -426,11 +458,10 @@ impl SettingsService {
             }
             _ => None,
         };
-        // 설정 파일 쓰기 실패는 `settings` 코드로 올린다(DC-87 87-1). 감싸는 범위는 이 `store.update` 하나뿐이다:
+        // 설정 파일 쓰기 실패는 `settings` 코드로 올린다(DC-87 87-1). 감싸는 범위는 이 `save` 하나뿐이다:
         // 위의 입력 검증(invalidInput)·자격 증명 읽기(`creds.load`) 실패는 그 코드 그대로 간다
         let s = self
-            .store
-            .update(|s| {
+            .save(|s| {
                 if let Some(f) = folder {
                     s.download_folder = f;
                 }
@@ -445,6 +476,12 @@ impl SettingsService {
                 }
                 if let Some(on) = patch.auto_resume_interrupted {
                     s.auto_resume_interrupted = on;
+                }
+                if let Some(GuideAnswer::Done) = patch.guide {
+                    s.guide = Some(Guide::Done);
+                }
+                if patch.guide_tip_seen == Some(true) {
+                    s.guide_tip_seen = true;
                 }
                 if let Some(t) = patch.text_scale {
                     s.text_scale = t;
@@ -524,7 +561,7 @@ impl SettingsService {
         let ops = lock(&self.ops);
         let dto = self.update_locked(&ops, patch)?;
         manager.set_max_parallel(dto.max_parallel_downloads);
-        let total = self.effective_total_at(&self.store.get(), now_secs);
+        let total = self.effective_total_at(&self.settings(), now_secs);
         manager.set_rate_limits(total, dto.job_rate_limit);
         Ok(dto)
     }
@@ -565,7 +602,7 @@ impl SettingsService {
 
     /// `ops` 잠금을 쥔 채 부른다: 패치 저장과 경계 반영이 엇갈려 옛 값을 다시 넣지 않게 한다.
     fn apply_locked<B: Backend>(&self, manager: &DownloadManager<B>, now_secs: i64) -> Option<u64> {
-        let s = self.store.get();
+        let s = self.settings();
         let total = self.effective_total_at(&s, now_secs);
         manager.set_rate_limits(total, s.job_rate_limit);
         total
@@ -603,9 +640,9 @@ impl SettingsService {
         // 저장하기 전에 읽는다: 저장 뒤에는 늘 "있음"이다
         let first = !matches!(self.creds.load(), Ok(Some(_)));
         self.creds.save(&cookies)?;
-        let mut s = self.store.get();
+        let mut s = self.settings();
         if first && !s.use_naver_cookies {
-            match self.store.update(|s| s.use_naver_cookies = true) {
+            match self.save(|s| s.use_naver_cookies = true) {
                 Ok(updated) => s = updated,
                 Err(e) => {
                     // 쿠키는 저장된 채 꺼져 있다. 설정 오류로 올려 B2 배너가 [다시 시도]로 알리게 한다
@@ -631,14 +668,14 @@ impl SettingsService {
         self.creds.clear()?;
         // 쿠키 파일이 사라졌으므로 설정 저장이 실패해도 쿠키 없는 클라이언트가 맞다.
         self.swap(plain);
-        let s = self.store.update(|s| s.use_naver_cookies = false)?;
+        let s = self.save(|s| s.use_naver_cookies = false)?;
         Ok(self.dto(&s))
     }
 
     /// `import_legacy`. `dir`이 `None`이면 첫 실행 후보 폴더(없으면 `Ok(None)`).
     ///
-    /// 옛 값이 있는 항목(폴더·마지막 화질·마지막 주소)만 덮고, 최근 VOD는 지금 목록 뒤에 옛 목록을 붙여
-    /// 5개로 자른다. 동시 작업 수 같은 새 설정은 그대로 둔다. 옛 쿠키는 **저장된 쿠키가 없을 때만** 저장하고
+    /// 옛 값이 있는 항목(폴더·마지막 화질)만 덮는다. 마지막 주소와 최근 VOD는 옮기지 않는다. 동시 작업 수 같은 새
+    /// 설정은 그대로 둔다. 옛 쿠키는 **저장된 쿠키가 없을 때만** 저장하고
     /// 그때만 옛 "성인 컨텐츠" 값으로 사용 여부를 정한다(이미 있으면 지금 쿠키·사용 여부를 지키고 경고).
     /// 헤더로 보낼 수 없는 옛 쿠키는 건너뛰고 경고를 남긴다. 설정 저장이 실패하면 방금 저장한 옛 쿠키를 지운다.
     pub fn import_legacy(&self, dir: Option<&str>) -> Result<Option<LegacyImportDto>, AppError> {
@@ -686,7 +723,7 @@ impl SettingsService {
         }
         let old = &li.settings;
         let has_cookies = cookies.is_some();
-        let saved = self.store.update(|s| {
+        let saved = self.save(|s| {
             if old.download_folder.is_some() {
                 // 기본 저장 폴더가 바뀌면 묻기 창 마지막 폴더를 비운다(DC-F5.5)
                 let before = effective_folder(s, &self.default_download);
@@ -701,15 +738,6 @@ impl SettingsService {
             if old.last_quality_label.is_some() {
                 s.last_quality_label.clone_from(&old.last_quality_label);
             }
-            if old.last_url.is_some() {
-                s.last_url.clone_from(&old.last_url);
-            }
-            for v in &old.recent_vods {
-                if !s.recent_vods.iter().any(|r| r.url == v.url) {
-                    s.recent_vods.push(v.clone());
-                }
-            }
-            s.recent_vods.truncate(MAX_RECENT_VODS);
             s.imported_from.clone_from(&old.imported_from);
         });
         let s = match saved {
@@ -734,33 +762,21 @@ impl SettingsService {
         remove_marker(&self.legacy_marker);
         answered();
         Ok(Some(LegacyImportDto {
-            recent_count: u32::try_from(old.recent_vods.len()).unwrap_or(u32::MAX),
+            recent_count: 0,
             has_cookies,
             warnings,
         }))
     }
 
-    /// 작업을 추가한 뒤 마지막 화질·최근 VOD(`last_url` 포함)를 한 번에 저장한다(§6.2 6단계).
-    pub fn record_enqueued(
-        &self,
-        url: &str,
-        title: &str,
-        quality_label: &str,
-        kind: RecentKind,
-        date: Option<&str>,
-    ) -> Result<(), AppError> {
-        self.store.update(|s| {
-            if !quality_label.trim().is_empty() {
-                s.last_quality_label = Some(quality_label.to_string());
-            }
-            add_recent_vod_with(s, url, title, Some(kind), date);
-        })?;
+    /// 작업을 추가한 뒤 마지막 화질을 저장한다(§6.2 6단계).
+    pub fn record_enqueued(&self, quality_label: &str) -> Result<(), AppError> {
+        self.save(|s| s.last_quality_label = Some(quality_label.to_string()))?;
         Ok(())
     }
 
     /// 저장된 글자 크기·모양(`app_info`가 로그인 전에도 싣는다)
     pub fn appearance(&self) -> (TextScale, Theme) {
-        let s = self.store.get();
+        let s = self.settings();
         (s.text_scale, s.theme)
     }
 
@@ -786,7 +802,7 @@ impl SettingsService {
         let r = client.resolve(&content).await?;
         self.remember_facts(&r);
         self.observe(&r);
-        let settings = self.store.get();
+        let settings = self.settings();
         let last = settings.last_quality_label;
         // 저장할 때 검증하므로 읽지 못하면(손으로 고친 값) 기본 규칙이다.
         let template = settings
@@ -887,9 +903,8 @@ impl SettingsService {
             ask_download_folder: s.ask_download_folder,
             last_ask_folder: s.last_ask_folder.as_deref().map(path_string),
             rate_window: RateWindowDto::from(&s.rate_window),
-            // 저장할 자리가 생기기 전까지는 안내를 띄우지 않는 값이다
-            guide: GuideState::Done,
-            guide_tip_seen: true,
+            guide: s.guide.unwrap_or(self.first_guide).into(),
+            guide_tip_seen: s.guide_tip_seen,
         }
     }
 
@@ -947,7 +962,7 @@ where
     R: FnOnce() -> RFut,
     RFut: Future<Output = ()>,
 {
-    // 판정·다운로드는 content로, 최근 VOD는 url로 한다. 둘이 다른 영상이면 받지 않는다(네트워크 전, A5 리뷰)
+    // 판정·다운로드는 content로, 목록의 주소는 url로 한다. 둘이 다른 영상이면 받지 않는다(네트워크 전, A5 리뷰)
     if !parse_content_url(&req.url).is_ok_and(|c| c == req.content) {
         return Err(AppError::invalid_input("요청 주소와 영상이 맞지 않습니다"));
     }
@@ -961,34 +976,19 @@ where
         req.channel_id = owner;
     }
     // 오디오만 받기는 마지막 화질로 기억하지 않는다: 기억하면 한 번 고른 뒤 모든 영상이 오디오로 시작한다(audio-only.md A8).
-    // 빈 라벨은 `record_enqueued`가 저장하지 않는다(최근 영상은 그대로 남긴다)
-    let label = if req.quality_id == AUDIO_QUALITY_ID {
-        String::new()
-    } else {
-        req.quality_label.clone()
-    };
-    let (url, title) = (req.url.clone(), req.title.clone());
-    let kind = recent_kind(&req.content, req.expected_kind);
-    let date = req.content_date.clone();
+    // 생방송 녹화도 기억하지 않는다
+    let keep = req.quality_id != AUDIO_QUALITY_ID
+        && !matches!(content, ContentRef::Live { .. })
+        && !req.quality_label.trim().is_empty();
+    let label = keep.then(|| req.quality_label.clone());
     let facts = settings.facts_of(&content);
     let job = manager.enqueue_with(req, &settings.job_defaults(), facts)?;
-    if let Some(kind) = kind
-        && let Err(e) = settings.record_enqueued(&url, &title, &label, kind, date.as_deref())
+    if let Some(label) = label
+        && let Err(e) = settings.record_enqueued(&label)
     {
-        tracing::warn!(code = ?e.code, error = %e.message, "최근 VOD를 저장하지 못함");
+        tracing::warn!(code = ?e.code, error = %e.message, "마지막 화질을 저장하지 못함");
     }
     Ok(job)
-}
-
-/// 최근 영상 배지 종류: 클립 / 빠른 다시보기(HLS) / 일반 VOD(프런트 `kindTone`과 같은 규칙).
-/// 생방송은 다시 불러올 영상이 아니라 최근 목록에 넣지 않는다(`None`).
-pub fn recent_kind(content: &ContentRef, playback: PlaybackKind) -> Option<RecentKind> {
-    match (content, playback) {
-        (ContentRef::Live { .. }, _) | (_, PlaybackKind::Live) => None,
-        (ContentRef::Clip { .. }, _) => Some(RecentKind::Clip),
-        (_, PlaybackKind::LiveRewindHls) => Some(RecentKind::Rewind),
-        (_, PlaybackKind::Progressive) => Some(RecentKind::Vod),
-    }
 }
 
 fn effective_folder(s: &UserSettings, default: &Path) -> PathBuf {
@@ -1108,7 +1108,8 @@ fn find_candidate(dir: &Path) -> Option<Candidate> {
             dir: dir.to_path_buf(),
             dto: LegacyCandidate {
                 dir: path_string(dir),
-                recent_count: u32::try_from(li.settings.recent_vods.len()).unwrap_or(u32::MAX),
+                // 최근 영상은 옮기지 않는다
+                recent_count: 0,
                 // 아래 두 값은 `legacy_candidate()`가 저장 상태에 맞춰 다시 정한다
                 has_cookies: li.cookies.is_some(),
                 cookies_off: li.cookies.is_some() && !li.settings.use_naver_cookies,

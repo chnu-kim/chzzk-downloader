@@ -135,6 +135,25 @@ pub struct UserSettings {
     /// 자동 꺼짐 취급이다
     #[serde(deserialize_with = "lenient_or_default")]
     pub crash_report_consent_rev: u32,
+    /// 처음 안내 카드의 상태. 키가 없으면 `None`이고 셸이 설정을 열 때 첫 값을 정한다. 모르는 값은 `Done`으로 읽는다
+    /// (안내를 다시 띄우지 않는 쪽).
+    #[serde(deserialize_with = "guide_or_done")]
+    pub guide: Option<Guide>,
+    /// 본인 메뉴를 짚는 말풍선을 봤는가(기본 거짓). 불리언이 아닌 값은 거짓으로 읽는다.
+    #[serde(deserialize_with = "lenient_or_default")]
+    pub guide_tip_seen: bool,
+}
+
+/// 처음 안내 카드의 상태.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Guide {
+    /// 새로 설치했고 아직 답하지 않았다
+    Installed,
+    /// 안내가 없던 버전에서 올라왔고 아직 답하지 않았다
+    Updated,
+    /// 답했거나 띄우지 않는다
+    Done,
 }
 
 /// 크래시 보고 동의 고지 판(기능 f2 DC-F2.5). 보내는 항목·목적·보유 기간이 바뀌면 올린다: 저장된 판이 이보다 작으면
@@ -279,6 +298,8 @@ impl Default for UserSettings {
             rate_window: RateWindow::default(),
             crash_report_auto: false,
             crash_report_consent_rev: 0,
+            guide: None,
+            guide_tip_seen: false,
         }
     }
 }
@@ -312,6 +333,15 @@ where
     let v = Option::<serde_json::Value>::deserialize(d)?;
     Ok(v.and_then(|v| serde_json::from_value(v).ok())
         .unwrap_or_default())
+}
+
+/// 안내 상태를 읽되 모르는 값은 `Done`, `null`은 `None`.
+fn guide_or_done<'de, D>(d: D) -> Result<Option<Guide>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let v = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(v.map(|v| serde_json::from_value(v).unwrap_or(Guide::Done)))
 }
 
 /// 자막 형식을 읽되 모르는 값·`null`은 `DEFAULT_CHAT_SUBTITLE`(코어 `SubtitleFormat::default()`는 `None`이라 쓰지 않는다).
@@ -1367,6 +1397,39 @@ mod tests {
     }
 
     /// 크래시 보고 동의 키(f2 DC-F2.5, AC-F2-15): 옛 파일 → 꺼짐·판 0, 손으로 고친 값은 너그럽게, 판 비교로 유효 여부
+    #[test]
+    fn guide_keys_default_and_lenient() {
+        let read = |json: &str| {
+            let s = parse(json.as_bytes()).unwrap();
+            (s.guide, s.guide_tip_seen, s.segment_concurrency)
+        };
+        assert_eq!(read(r#"{"segmentConcurrency":6}"#), (None, false, 6));
+        assert_eq!(read(r#"{"guide":null}"#).0, None);
+        for (text, want) in [
+            ("\"installed\"", Guide::Installed),
+            ("\"updated\"", Guide::Updated),
+            ("\"done\"", Guide::Done),
+            ("\"later\"", Guide::Done),
+            ("7", Guide::Done),
+            ("{}", Guide::Done),
+        ] {
+            // 모르는 값 하나가 다른 설정을 밀어내지 않는다
+            let json = format!(r#"{{"guide":{text},"guideTipSeen":"x","segmentConcurrency":6}}"#);
+            assert_eq!(read(&json), (Some(want), false, 6), "{text}");
+        }
+        let s = UserSettings {
+            guide: Some(Guide::Updated),
+            guide_tip_seen: true,
+            ..UserSettings::default()
+        };
+        let v = serde_json::to_value(&s).unwrap();
+        assert_eq!(
+            (&v["guide"], &v["guideTipSeen"]),
+            (&"updated".into(), &true.into())
+        );
+        assert_eq!(parse(&serde_json::to_vec(&s).unwrap()).unwrap(), s);
+    }
+
     #[test]
     fn crash_report_consent_keys() {
         // 옛 settings.json(두 키 없음)·Go 형식

@@ -11,7 +11,7 @@
 //!   늘면 컴파일이 깨져, 그 필드를 경계 너머로 보낼지 정하게 한다.
 
 use chzzk_core::{
-    ContentKind, ContentMeta, ContentRef, DuplicatePolicy, LegacyImport, Phase, Platform,
+    ContentKind, ContentMeta, ContentRef, DuplicatePolicy, Guide, LegacyImport, Phase, Platform,
     PlaybackKind, Progress, Quality, RecentKind, RecentVod, Resolved, TextScale, Theme, TimeRange,
     naming::{FileNameTemplate, default_filename, render_filename, suggested_stem},
 };
@@ -491,7 +491,8 @@ pub struct LegacyImportDto {
 impl From<&LegacyImport> for LegacyImportDto {
     fn from(l: &LegacyImport) -> Self {
         LegacyImportDto {
-            recent_count: count_u32(l.settings.recent_vods.len()),
+            // 최근 영상은 옮기지 않는다
+            recent_count: 0,
             has_cookies: l.cookies.is_some(),
             warnings: l.warnings.clone(),
         }
@@ -568,6 +569,16 @@ pub enum GuideState {
     Updated,
     /// 답했다. 다시 띄우지 않는다
     Done,
+}
+
+impl From<Guide> for GuideState {
+    fn from(g: Guide) -> Self {
+        match g {
+            Guide::Installed => GuideState::Installed,
+            Guide::Updated => GuideState::Updated,
+            Guide::Done => GuideState::Done,
+        }
+    }
 }
 
 /// `SettingsPatch.guide`가 받는 값. 답한 것을 되돌리는 값은 없다.

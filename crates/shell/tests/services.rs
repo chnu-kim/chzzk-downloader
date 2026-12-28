@@ -1,5 +1,5 @@
 //! 설정 서비스(app.md §3 쿠키 토글, §7.2, §15-9): 경로 폴백, 패치, 클라이언트 교체, 첫 실행 가져오기 후보,
-//! 동시 작업 수 반영, 작업 추가 뒤 최근 VOD 저장.
+//! 동시 작업 수 반영, 작업 추가 뒤 마지막 화질 저장, 처음 안내의 첫 값.
 
 mod common;
 
@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use chzzk_core::settings::MIN_RATE_LIMIT_BPS;
-use chzzk_core::{ClientConfig, ContentRef, PlaybackKind, RecentKind, TextScale, Theme};
+use chzzk_core::{ClientConfig, ContentRef, PlaybackKind, TextScale, Theme};
 use chzzk_shell::dto::{
     GuideAnswer, GuideState, Nullable, RateWindowDto, RateWindowPatch, SettingsPatch,
 };
@@ -17,7 +17,7 @@ use chzzk_shell::services::{
 };
 use chzzk_shell::{ErrorCode, ErrorPayload, OwnershipGate};
 use common::fake::Script;
-use common::harness::{Harness, request, settle, until};
+use common::harness::{Harness, live_request, request, settle, until};
 use tempfile::TempDir;
 use tokio::sync::Notify;
 
@@ -332,37 +332,6 @@ fn appearance_patch_json_from_frontend() {
 }
 
 #[test]
-fn recent_kind_follows_content_then_playback() {
-    use chzzk_shell::services::recent_kind;
-    let video = ContentRef::Video { video_no: 1 };
-    let clip = ContentRef::Clip {
-        clip_id: "c".into(),
-    };
-    assert_eq!(
-        recent_kind(&video, PlaybackKind::Progressive),
-        Some(RecentKind::Vod)
-    );
-    assert_eq!(
-        recent_kind(&video, PlaybackKind::LiveRewindHls),
-        Some(RecentKind::Rewind)
-    );
-    // 클립이 먼저다: 재생 방식과 무관하게 clip
-    assert_eq!(
-        recent_kind(&clip, PlaybackKind::Progressive),
-        Some(RecentKind::Clip)
-    );
-    assert_eq!(
-        recent_kind(&clip, PlaybackKind::LiveRewindHls),
-        Some(RecentKind::Clip)
-    );
-    // 생방송은 최근 영상 목록에 넣지 않는다
-    let live = ContentRef::Live {
-        channel_id: "000000000000000000000000000000e5".into(),
-    };
-    assert_eq!(recent_kind(&live, PlaybackKind::Live), None);
-}
-
-#[test]
 fn patch_json_from_frontend() {
     let p: SettingsPatch =
         serde_json::from_str(r#"{"downloadFolder":null,"maxParallelDownloads":3}"#).unwrap();
@@ -660,6 +629,132 @@ fn guide_patch_is_one_way() {
     assert_eq!(e.code, ErrorCode::InvalidInput);
 }
 
+fn write_settings(root: &Path, json: &str) {
+    std::fs::create_dir_all(root.join("config")).unwrap();
+    std::fs::write(root.join("config/settings.json"), json).unwrap();
+}
+
+fn saved_settings(root: &Path) -> serde_json::Value {
+    serde_json::from_slice(&std::fs::read(root.join("config/settings.json")).unwrap()).unwrap()
+}
+
+/// 화면에도 파일에도 본 영상이 남아 있지 않다.
+fn assert_no_recent(root: &Path, svc: &SettingsService) {
+    let d = svc.get();
+    assert!(d.recent_vods.is_empty() && d.last_url.is_none());
+    let v = saved_settings(root);
+    assert_eq!(
+        (&v["recentVods"], &v["lastUrl"]),
+        (&serde_json::json!([]), &serde_json::Value::Null)
+    );
+}
+
+/// 처음 설치: 설정 파일이 없던 실행. 바로 저장하므로 답하지 않고 다시 열어도 '업데이트'로 바뀌지 않는다.
+/// 예전 설정 후보가 있어도 같고, 후보 알림도 그대로 다시 보인다.
+#[test]
+fn guide_starts_as_installed_without_settings_file() {
+    for with_legacy in [false, true] {
+        let t = TempDir::new().unwrap();
+        let old = with_legacy.then(|| legacy_dir(&t));
+        let open = || {
+            SettingsService::open(&paths(t.path()), ClientConfig::default(), old.as_deref())
+                .unwrap()
+        };
+        for run in 0..2 {
+            let svc = open();
+            let d = svc.get();
+            assert_eq!((d.guide, d.guide_tip_seen), (GuideState::Installed, false));
+            assert_eq!(saved_settings(t.path())["guide"], "installed", "{run}");
+            assert_eq!(svc.legacy_candidate().is_some(), with_legacy, "{run}");
+        }
+    }
+}
+
+/// 업데이트: 안내 값이 없는 설정 파일. 최근 영상과 마지막 주소만 비우고 나머지는 그대로다.
+#[test]
+fn guide_starts_as_updated_for_existing_settings() {
+    let t = TempDir::new().unwrap();
+    write_settings(
+        t.path(),
+        r#"{"schemaVersion":2,"segmentConcurrency":7,"lastQualityLabel":"720p","lastUrl":"https://chzzk.naver.com/video/1","recentVods":[{"url":"https://chzzk.naver.com/video/1","title":"합성 영상"}]}"#,
+    );
+    for _ in 0..2 {
+        let svc = open(t.path());
+        let d = svc.get();
+        assert_eq!((d.guide, d.guide_tip_seen), (GuideState::Updated, false));
+        assert_eq!(d.segment_concurrency, 7);
+        assert_eq!(d.last_quality_label.as_deref(), Some("720p"));
+        assert_no_recent(t.path(), &svc);
+        assert_eq!(saved_settings(t.path())["guide"], "updated");
+    }
+}
+
+/// 답과 말풍선은 따로 저장되고, 다시 열어도 남는다.
+#[test]
+fn guide_answers_survive_reopen() {
+    let t = TempDir::new().unwrap();
+    let svc = open(t.path());
+    let d = svc
+        .update(SettingsPatch {
+            guide: Some(GuideAnswer::Done),
+            ..patch()
+        })
+        .unwrap();
+    assert_eq!((d.guide, d.guide_tip_seen), (GuideState::Done, false));
+    drop(svc);
+    let svc = open(t.path());
+    assert_eq!(svc.get().guide, GuideState::Done);
+    svc.update(SettingsPatch {
+        guide_tip_seen: Some(true),
+        ..patch()
+    })
+    .unwrap();
+    drop(svc);
+    let d = open(t.path()).get();
+    assert_eq!((d.guide, d.guide_tip_seen), (GuideState::Done, true));
+}
+
+/// 깨진 설정 파일은 옆으로 옮기고 새로 시작하지만 안내는 띄우지 않는다. 모르는 값도 답한 것으로 읽는다.
+#[test]
+fn guide_is_done_for_broken_or_unknown() {
+    let t = TempDir::new().unwrap();
+    write_settings(t.path(), "{broken");
+    for _ in 0..2 {
+        assert_eq!(open(t.path()).get().guide, GuideState::Done);
+        assert_eq!(saved_settings(t.path())["guide"], "done");
+    }
+
+    let t = TempDir::new().unwrap();
+    write_settings(
+        t.path(),
+        r#"{"schemaVersion":2,"guide":"later","segmentConcurrency":7}"#,
+    );
+    let d = open(t.path()).get();
+    assert_eq!((d.guide, d.segment_concurrency), (GuideState::Done, 7));
+}
+
+/// 첫 값을 저장하지 못해도 앱은 열리고 이번 실행에는 그 값이 보인다. 뒤에 저장할 수 있게 되면 함께 적는다.
+#[test]
+fn guide_first_value_survives_write_failure() {
+    let t = TempDir::new().unwrap();
+    // 설정 폴더가 놓일 곳을 파일로 막는다. 파일이 없는 것이므로 처음 설치다
+    let blocked = t.path().join("blocked");
+    std::fs::write(&blocked, b"x").unwrap();
+    let svc = open(&blocked);
+    assert_eq!(svc.get().guide, GuideState::Installed);
+    let e = svc.record_enqueued("720p").unwrap_err();
+    assert!(!e.message.is_empty());
+    assert_eq!(svc.get().guide, GuideState::Installed);
+
+    std::fs::remove_file(&blocked).unwrap();
+    svc.record_enqueued("720p").unwrap();
+    let v = saved_settings(&blocked);
+    assert_eq!(
+        (&v["guide"], &v["lastQualityLabel"]),
+        (&"installed".into(), &"720p".into())
+    );
+}
+
 /// T87.4: `useNaverCookies: true`가 자격 증명을 읽다 실패하면 그 코드 그대로다(설정 파일 경로로 바꿔 감싸지 않는다).
 /// 깨진 형식 = 자격 증명 쪽 `settings`(경로 없음), 자격 증명 자리가 폴더 = `io`(자격 증명 경로).
 #[test]
@@ -781,7 +876,10 @@ fn legacy_candidate_is_offered_once() {
     let svc = open_with_legacy(t.path(), &old);
     let c = svc.legacy_candidate().expect("첫 실행 후보");
     assert_eq!(c.dir, old.to_string_lossy());
-    assert_eq!(c.recent_count, 2);
+    assert_eq!(
+        c.recent_count, 0,
+        "최근 영상은 옮기지 않으므로 알리지도 않는다"
+    );
     assert!(c.has_cookies);
     assert!(!c.cookies_off);
     // 적용하지 않았다
@@ -865,23 +963,16 @@ fn applying_candidate_merges_and_swaps_client() {
     let t = TempDir::new().unwrap();
     let old = legacy_dir(&t);
     let svc = open_with_legacy(t.path(), &old);
-    // 사용자가 먼저 바꾼 새 설정과 최근 VOD
+    // 사용자가 먼저 바꾼 새 설정
     svc.update(SettingsPatch {
         max_parallel_downloads: Some(3),
         ..patch()
     })
     .unwrap();
-    svc.record_enqueued(
-        "https://chzzk.naver.com/video/1",
-        "새 영상",
-        "720p",
-        chzzk_core::RecentKind::Vod,
-        None,
-    )
-    .unwrap();
+    svc.record_enqueued("720p").unwrap();
 
     let r = svc.import_legacy(None).unwrap().expect("적용 결과");
-    assert_eq!(r.recent_count, 2);
+    assert_eq!(r.recent_count, 0);
     assert!(r.has_cookies);
     assert!(r.warnings.iter().any(|w| w.contains("평문 쿠키")));
 
@@ -892,19 +983,8 @@ fn applying_candidate_merges_and_swaps_client() {
         Some(&*old.join("downloads").to_string_lossy())
     );
     assert_eq!(d.last_quality_label.as_deref(), Some("1080p"));
-    assert_eq!(
-        d.last_url.as_deref(),
-        Some("https://chzzk.naver.com/video/2")
-    );
-    let urls: Vec<_> = d.recent_vods.iter().map(|v| v.url.as_str()).collect();
-    assert_eq!(
-        urls,
-        [
-            "https://chzzk.naver.com/video/1",
-            "https://chzzk.naver.com/video/2",
-            "https://chzzk.naver.com/video/3"
-        ]
-    );
+    assert_eq!(d.last_url, None, "마지막 주소는 옮기지 않는다");
+    assert!(d.recent_vods.is_empty(), "최근 영상은 옮기지 않는다");
     assert_eq!(d.imported_from.as_deref(), Some(&*old.to_string_lossy()));
     assert!(d.use_naver_cookies && d.naver_cookies_saved);
     let c = svc.client().config().cookies.clone().unwrap();
@@ -935,25 +1015,20 @@ fn import_from_picked_folder() {
         .import_legacy(Some(&*old.to_string_lossy()))
         .unwrap()
         .unwrap();
-    assert_eq!(r.recent_count, 2);
-    assert_eq!(svc.get().recent_vods.len(), 2);
+    assert_eq!(r.recent_count, 0);
+    assert!(svc.get().recent_vods.is_empty());
 }
 
 /// 최근 영상 지우기(app.md 구현 중 변경 963): 그 주소만 지우고, 없는 주소는 무동작이며 다른 설정은 그대로다.
 #[test]
 fn update_removes_one_recent_vod() {
     let t = TempDir::new().unwrap();
+    // 새 항목은 더 쓰지 않으므로 파일에 남아 있는 것으로 본다
+    write_settings(
+        t.path(),
+        r#"{"schemaVersion":2,"guide":"done","recentVods":[{"url":"https://chzzk.naver.com/video/1","title":"합성 영상"},{"url":"https://chzzk.naver.com/video/2","title":"합성 영상"}]}"#,
+    );
     let svc = open(t.path());
-    for n in [1, 2] {
-        svc.record_enqueued(
-            &format!("https://chzzk.naver.com/video/{n}"),
-            "합성 영상",
-            "720p",
-            RecentKind::Vod,
-            None,
-        )
-        .unwrap();
-    }
     assert_eq!(svc.get().recent_vods.len(), 2);
     let d = svc
         .update(SettingsPatch {
@@ -1071,7 +1146,11 @@ fn import_keeps_saved_cookies() {
     assert!(r.warnings.iter().any(|w| w.contains("이미 저장된")));
     let d = svc.get();
     assert!(d.use_naver_cookies && d.naver_cookies_saved);
-    assert_eq!(d.recent_vods.len(), 2, "다른 항목은 가져온다");
+    assert_eq!(
+        d.last_quality_label.as_deref(),
+        Some("1080p"),
+        "다른 항목은 가져온다"
+    );
     let c = svc.client().config().cookies.clone().unwrap();
     assert_eq!(c.nid_aut.expose(), "newaut");
     let saved = std::fs::read_to_string(t.path().join("config/credentials.json")).unwrap();
@@ -1279,9 +1358,9 @@ async fn rate_limit_setting_reaches_manager() {
     assert_eq!(h.mgr.rate_limits(), (Some(1_000_000), None));
 }
 
-/// 작업 추가: 설정 폴더·연결 수를 쓰고, 마지막 화질·최근 VOD를 저장한다.
+/// 작업 추가: 설정 폴더·연결 수를 쓰고, 마지막 화질만 저장한다.
 #[tokio::test(start_paused = true)]
-async fn enqueue_uses_settings_and_records_recent() {
+async fn enqueue_uses_settings_and_records_quality() {
     let h = Harness::new(1);
     let t = TempDir::new().unwrap();
     let svc = open(t.path());
@@ -1304,68 +1383,67 @@ async fn enqueue_uses_settings_and_records_recent() {
 
     let d = svc.get();
     assert_eq!(d.last_quality_label.as_deref(), Some("1080p"));
-    assert_eq!(d.last_url.as_deref(), Some(&*req.url));
-    assert_eq!(d.recent_vods[0].title, req.title);
+    assert_no_recent(t.path(), &svc);
 
-    // 실패한 추가는 최근 VOD를 바꾸지 않는다
+    // 실패한 추가는 마지막 화질을 바꾸지 않는다
     let e = enqueue(&svc, &OwnershipGate::disabled(), &h.mgr, {
         let mut r = request("b");
         r.folder = Some("relative".into());
         r.url = "https://chzzk.naver.com/video/999".into();
+        r.quality_label = "480p".into();
         r
     })
     .await
     .unwrap_err();
     assert_eq!(e.code, ErrorCode::InvalidInput);
-    assert_eq!(svc.get().recent_vods.len(), 1);
+    assert_eq!(svc.get().last_quality_label.as_deref(), Some("1080p"));
 }
 
-/// 작업 추가는 최근 영상에 종류(클립 > 빠른 다시보기 > VOD)와 `contentDate`를 남긴다.
+/// 어떤 종류를 추가해도 최근 영상은 남기지 않는다. 생방송 녹화는 마지막 화질도 바꾸지 않는다.
 #[tokio::test(start_paused = true)]
-async fn enqueue_records_recent_kind_and_date() {
+async fn enqueue_does_not_record_recent() {
     let h = Harness::new(2);
     let t = TempDir::new().unwrap();
     let svc = open(t.path());
     let gate = OwnershipGate::disabled();
-
-    // 일반 VOD(Progressive) + 날짜
-    let mut vod = request("v");
-    vod.url = "https://chzzk.naver.com/video/11".into();
-    vod.content = ContentRef::Video { video_no: 11 };
-    vod.expected_kind = PlaybackKind::Progressive;
-    vod.content_date = Some("2026-03-04 05:06:07".into());
-    enqueue(&svc, &gate, &h.mgr, vod).await.unwrap();
-    let r = svc.get().recent_vods[0].clone();
-    assert_eq!(
-        (r.kind, r.date.as_deref()),
-        (Some(RecentKind::Vod), Some("2026-03-04 05:06:07"))
-    );
-
-    // 빠른 다시보기(HLS), 날짜 없음
-    let mut rewind = request("r");
-    rewind.url = "https://chzzk.naver.com/video/12".into();
-    rewind.content = ContentRef::Video { video_no: 12 };
-    rewind.expected_kind = PlaybackKind::LiveRewindHls;
-    enqueue(&svc, &gate, &h.mgr, rewind).await.unwrap();
-    let r = svc.get().recent_vods[0].clone();
-    assert_eq!((r.kind, r.date), (Some(RecentKind::Rewind), None));
-
-    // 클립: 재생 방식이 HLS여도 clip, 공백뿐인 날짜는 남기지 않는다
-    let mut clip = request("c");
-    clip.url = "https://chzzk.naver.com/clips/abcDEF123".into();
-    clip.content = ContentRef::Clip {
-        clip_id: "abcDEF123".into(),
-    };
-    clip.expected_kind = PlaybackKind::LiveRewindHls;
-    clip.content_date = Some("  ".into());
-    enqueue(&svc, &gate, &h.mgr, clip).await.unwrap();
-    let d = svc.get();
-    assert_eq!(d.recent_vods.len(), 3);
-    assert_eq!(
-        (d.recent_vods[0].kind, d.recent_vods[0].date.clone()),
-        (Some(RecentKind::Clip), None)
-    );
-    assert_eq!(d.recent_vods[2].kind, Some(RecentKind::Vod));
+    let cases = [
+        (
+            "https://chzzk.naver.com/video/11",
+            ContentRef::Video { video_no: 11 },
+            PlaybackKind::Progressive,
+            "1080p",
+        ),
+        (
+            "https://chzzk.naver.com/video/12",
+            ContentRef::Video { video_no: 12 },
+            PlaybackKind::LiveRewindHls,
+            "720p",
+        ),
+        (
+            "https://chzzk.naver.com/clips/abcDEF123",
+            ContentRef::Clip {
+                clip_id: "abcDEF123".into(),
+            },
+            PlaybackKind::Progressive,
+            "480p",
+        ),
+    ];
+    for (i, (url, content, playback, label)) in cases.into_iter().enumerate() {
+        let mut r = request(&format!("r{i}"));
+        r.url = url.into();
+        r.content = content;
+        r.expected_kind = playback;
+        r.quality_label = label.into();
+        r.content_date = Some("2026-03-04 05:06:07".into());
+        enqueue(&svc, &gate, &h.mgr, r).await.unwrap();
+        assert_eq!(svc.get().last_quality_label.as_deref(), Some(label));
+        assert_no_recent(t.path(), &svc);
+    }
+    let mut live = live_request("l");
+    live.quality_label = "144p".into();
+    enqueue(&svc, &gate, &h.mgr, live).await.unwrap();
+    assert_eq!(svc.get().last_quality_label.as_deref(), Some("480p"));
+    assert_no_recent(t.path(), &svc);
 }
 
 /// 채팅 설정 두 키(core.md 67-1): 패치로 바뀌고 저장되며, 받기 기본값(`job_defaults`)에 자막 형식이 들어간다.

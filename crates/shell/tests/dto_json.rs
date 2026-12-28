@@ -800,7 +800,8 @@ fn legacy_import_dto_has_no_cookie_values() {
     let v = to_json(&LegacyImportDto::from(&l));
     assert_eq!(
         v,
-        json!({"recentCount": 2, "hasCookies": true, "warnings": ["평문 쿠키"]})
+        json!({"recentCount": 0, "hasCookies": true, "warnings": ["평문 쿠키"]}),
+        "최근 영상은 옮기지 않는다"
     );
     assert!(!v.to_string().contains("NIDSECRET"));
 }

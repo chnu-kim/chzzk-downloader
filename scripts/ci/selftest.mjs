@@ -157,7 +157,7 @@ const hook = (d, name, args, input) => exec('node', [join(d, 'scripts/ci/run.mjs
     ['run.mjs 단계 if: false', ciWith('      - name: fmt\n        if: ${{ !cancelled() }}\n', '      - name: fmt\n        if: false\n')],
     ['tool: 버전 불일치', ciWith(tool[0], 'tool: typos@0.0.1')],
     ['fallback: none 없음', ciWith('          fallback: none\n', '')],
-    ['ci-ok needs에서 작업 빠짐', ciWith(', bundle]', ']')],
+    ['ci-ok needs에서 작업 빠짐', ciWith(', bundle-windows, smoke-install-linux]', ', bundle-windows]')],
     // Worker(worker.md §13.3): ci-ok needs·guard 둘 다에 있어야 한다(parity가 CODE_GATED_JOBS로 영역별 guard 절을 만든다)
     ['ci-ok needs에서 worker 빠짐', ciWith(', frontend, worker, tauri-clippy', ', frontend, tauri-clippy')],
     ['ci-ok guard에서 worker 빠짐', ciWith("\n          || (needs.changes.outputs.worker != 'false'\n          && (needs.worker.result == 'skipped'))", '')],
@@ -165,15 +165,15 @@ const hook = (d, name, args, input) => exec('node', [join(d, 'scripts/ci/run.mjs
     ['worker 작업이 app 영역으로 건너뜀', ciWith("  worker:\n    name: worker\n    needs: changes\n    if: needs.changes.outputs.worker == 'true'\n", "  worker:\n    name: worker\n    needs: changes\n    if: needs.changes.outputs.app == 'true'\n")],
     ['changes 출력에서 worker 빠짐', ciWith('      worker: ${{ steps.classify.outputs.worker }}\n', '')],
     ['bundle 작업이 PR에서도 돎', ciWith("  bundle:\n    name: bundle (${{ matrix.os }})\n    needs: changes\n    if: github.event_name != 'pull_request' && needs.changes.outputs.app == 'true'\n", "  bundle:\n    name: bundle (${{ matrix.os }})\n    needs: changes\n    if: needs.changes.outputs.app == 'true'\n")],
-    ['report가 ci-ok 뒤가 아님', ciWith('    needs: [ci-ok, e2e-web, design-shots, design-worker, e2e-native, e2e-native-windows, worker-e2e]\n', '    needs: [changes, e2e-web, design-shots, design-worker, e2e-native, e2e-native-windows, worker-e2e]\n')],
-    ['관찰 작업(e2e-native)이 report needs에 없음', ciWith('    needs: [ci-ok, e2e-web, design-shots, design-worker, e2e-native, e2e-native-windows, worker-e2e]\n', '    needs: [ci-ok, e2e-web, design-shots, design-worker, e2e-native-windows, worker-e2e]\n')],
-    ['관찰 작업(e2e-native-windows)이 report needs에 없음', ciWith('    needs: [ci-ok, e2e-web, design-shots, design-worker, e2e-native, e2e-native-windows, worker-e2e]\n', '    needs: [ci-ok, e2e-web, design-shots, design-worker, e2e-native, worker-e2e]\n')],
-    ['관찰 작업(worker-e2e)이 report needs에 없음', ciWith('    needs: [ci-ok, e2e-web, design-shots, design-worker, e2e-native, e2e-native-windows, worker-e2e]\n', '    needs: [ci-ok, e2e-web, design-shots, design-worker, e2e-native, e2e-native-windows]\n')],
-    ['관찰 작업(design-shots)이 report needs에 없음', ciWith('    needs: [ci-ok, e2e-web, design-shots, design-worker, e2e-native, e2e-native-windows, worker-e2e]\n', '    needs: [ci-ok, e2e-web, design-worker, e2e-native, e2e-native-windows, worker-e2e]\n')],
-    ['관찰 작업(design-worker)이 report needs에 없음', ciWith('    needs: [ci-ok, e2e-web, design-shots, design-worker, e2e-native, e2e-native-windows, worker-e2e]\n', '    needs: [ci-ok, e2e-web, design-shots, e2e-native, e2e-native-windows, worker-e2e]\n')],
-    ['관찰 중인 e2e-native-windows를 ci-ok needs에 넣음(OBSERVED_JOBS와 다름)', ciWith(', smoke-install-linux, bundle]', ', smoke-install-linux, bundle, e2e-native-windows]')],
-    ['관찰 중인 e2e-web을 ci-ok needs에 넣음(OBSERVED_JOBS와 다름)', ciWith(', smoke-install-linux, bundle]', ', smoke-install-linux, bundle, e2e-web]')],
-    ['관찰 중인 worker-e2e를 ci-ok needs에 넣음(OBSERVED_JOBS와 다름)', ciWith(', smoke-install-linux, bundle]', ', smoke-install-linux, bundle, worker-e2e]')],
+    ['report가 ci-ok 뒤가 아님', ciWith('    needs: [ci-ok, e2e-web, design-shots, design-worker, e2e-native, e2e-native-windows, worker-e2e, macos, bundle]\n', '    needs: [changes, e2e-web, design-shots, design-worker, e2e-native, e2e-native-windows, worker-e2e, macos, bundle]\n')],
+    ['관찰 작업(e2e-native)이 report needs에 없음', ciWith('    needs: [ci-ok, e2e-web, design-shots, design-worker, e2e-native, e2e-native-windows, worker-e2e, macos, bundle]\n', '    needs: [ci-ok, e2e-web, design-shots, design-worker, e2e-native-windows, worker-e2e, macos, bundle]\n')],
+    ['관찰 작업(e2e-native-windows)이 report needs에 없음', ciWith('    needs: [ci-ok, e2e-web, design-shots, design-worker, e2e-native, e2e-native-windows, worker-e2e, macos, bundle]\n', '    needs: [ci-ok, e2e-web, design-shots, design-worker, e2e-native, worker-e2e, macos, bundle]\n')],
+    ['관찰 작업(worker-e2e)이 report needs에 없음', ciWith('    needs: [ci-ok, e2e-web, design-shots, design-worker, e2e-native, e2e-native-windows, worker-e2e, macos, bundle]\n', '    needs: [ci-ok, e2e-web, design-shots, design-worker, e2e-native, e2e-native-windows, macos, bundle]\n')],
+    ['관찰 작업(design-shots)이 report needs에 없음', ciWith('    needs: [ci-ok, e2e-web, design-shots, design-worker, e2e-native, e2e-native-windows, worker-e2e, macos, bundle]\n', '    needs: [ci-ok, e2e-web, design-worker, e2e-native, e2e-native-windows, worker-e2e, macos, bundle]\n')],
+    ['관찰 작업(design-worker)이 report needs에 없음', ciWith('    needs: [ci-ok, e2e-web, design-shots, design-worker, e2e-native, e2e-native-windows, worker-e2e, macos, bundle]\n', '    needs: [ci-ok, e2e-web, design-shots, e2e-native, e2e-native-windows, worker-e2e, macos, bundle]\n')],
+    ['관찰 중인 e2e-native-windows를 ci-ok needs에 넣음(OBSERVED_JOBS와 다름)', ciWith(', bundle-windows, smoke-install-linux]', ', bundle-windows, smoke-install-linux, e2e-native-windows]')],
+    ['관찰 중인 e2e-web을 ci-ok needs에 넣음(OBSERVED_JOBS와 다름)', ciWith(', bundle-windows, smoke-install-linux]', ', bundle-windows, smoke-install-linux, e2e-web]')],
+    ['관찰 중인 worker-e2e를 ci-ok needs에 넣음(OBSERVED_JOBS와 다름)', ciWith(', bundle-windows, smoke-install-linux]', ', bundle-windows, smoke-install-linux, worker-e2e]')],
     ['ci-ok guard 바뀜', ciWith('        run: exit 1\n', '        run: exit 0\n')],
     ['ci-ok 없음', { '.github/workflows/ci.yml': CI_YML.slice(0, CI_YML.indexOf('  # 필수 체크는 이 작업 하나다')) }],
     ['훅이 run.mjs를 거치지 않음', { '.githooks/pre-commit': '#!/bin/sh\nexec node "$(git rev-parse --show-toplevel)/scripts/ci/public-scan.mjs" --staged\n' }],
@@ -332,7 +332,7 @@ const hook = (d, name, args, input) => exec('node', [join(d, 'scripts/ci/run.mjs
   expect('ci-ok', 'dispatch인데 skipped', 'nonzero', () => ciok({ changes: changes(false), lint: ok, rust: skipped }, 'workflow_dispatch'));
   expect('ci-ok', '코드 변경인데 skipped', 'nonzero', () => ciok({ changes: changes(true), lint: ok, rust: skipped }));
   expect('ci-ok', 'lint skipped', 'nonzero', () => ciok({ changes: changes(false), lint: skipped }));
-  expect('ci-ok', 'PR에서 bundle skipped', 0, () => ciok({ changes: changes(true), lint: ok, rust: ok, bundle: skipped }));
+  expect('ci-ok', 'PR에서 다른 작업(needs 밖이어야 할 bundle) skipped', 'nonzero', () => ciok({ changes: changes(true), lint: ok, rust: ok, bundle: skipped }));
   expect('ci-ok', 'push에서 bundle skipped', 'nonzero', () => ciok({ changes: changes(true), lint: ok, rust: ok, bundle: skipped }, 'push'));
   expect('ci-ok', 'PR worker만: app 작업 skipped', 0, () => ciok({ changes: changes(false, true), lint: ok, rust: skipped, worker: ok }));
   expect('ci-ok', 'PR worker만인데 worker skipped', 'nonzero', () => ciok({ changes: changes(false, true), lint: ok, worker: skipped }));

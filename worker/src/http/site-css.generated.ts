@@ -2027,6 +2027,9 @@ form > * + * {
   margin-bottom: calc(-1 * var(--space-4));
   position: relative;
 }
+.scroll + .scroll {
+  margin-top: var(--space-24);
+}
 table {
   width: 100%;
   border-collapse: collapse;
@@ -2861,4 +2864,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "4dfcc069ec6a5de9";
+export const SITE_CSS_HASH = "c022626f6ad90e24";

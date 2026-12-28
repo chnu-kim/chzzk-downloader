@@ -8,7 +8,7 @@ import { SUMS_CACHE } from "../src/http/releases";
 import { assetPath } from "../src/http/assets";
 import { createFakeChzzk } from "./fake-chzzk.mjs";
 import { allowedChannel, formBody, ORIGIN, store, useClock, viaExports } from "./http/harness";
-import { type Cred, type Creds, credHeaders, DMG, makeCreds, seedDist, V2 } from "./http/release-fixture";
+import { type Cred, type Creds, credHeaders, DMG, makeCreds, seedDist, seedMac, V2 } from "./http/release-fixture";
 import { A1, C3, CRASH_REPORT, D4 } from "./store/helpers";
 import { installFakeChzzk, type FakeNet } from "./network";
 
@@ -108,6 +108,16 @@ const MATRIX: Readonly<Record<string, readonly MatrixCase[]>> = {
   "HEAD /releases/**": [
     { name: "DMG", request: plain(R(DMG), "HEAD"), expect: by(200, 200, 401, 403, 200, 200, 200, 401) },
     { name: "latest.json", request: plain("/releases/latest.json", "HEAD"), expect: by(401, 403, 401, 403, 401, 401, 200, 401) },
+  ],
+  // 맥 줄(구현 중 변경 138): /releases/**와 같은 자격
+  "GET /releases-mac/**": [
+    { name: "DMG", request: plain(`/releases-mac/${V2}/${DMG}`), expect: by(200, 200, 401, 403, 200, 200, 200, 401) },
+    { name: "latest.json", request: plain("/releases-mac/latest.json"), expect: by(401, 403, 401, 403, 401, 401, 200, 401) },
+    { name: "문법 오류", request: plain("/releases-mac/0.2.0/a%2Fb"), expect: all(400) },
+  ],
+  "HEAD /releases-mac/**": [
+    { name: "DMG", request: plain(`/releases-mac/${V2}/${DMG}`, "HEAD"), expect: by(200, 200, 401, 403, 200, 200, 200, 401) },
+    { name: "latest.json", request: plain("/releases-mac/latest.json", "HEAD"), expect: by(401, 403, 401, 403, 401, 401, 200, 401) },
   ],
   // W6: 웹 화면. 세션이 없으면(앱·CI·쓰레기 Bearer 포함) 303 /, 관리 경로는 웹 세션이어도 관리자가 아니면 403
   "GET /": [{ name: "랜딩", request: plain("/"), expect: all(200) }],
@@ -239,9 +249,9 @@ describe("표와 경로 표", () => {
     }
   });
 
-  it("CI 토큰을 해석하는 경로 = {GET /update/:current, GET·HEAD /releases/**}", () => {
+  it("CI 토큰을 해석하는 경로 = {GET /update/:current, GET·HEAD /releases/**·/releases-mac/**}", () => {
     const ciRoutes = ROUTES.filter((r) => r.auth === "release" || r.auth === "update").map(keyOf);
-    expect([...ciRoutes].sort()).toEqual(["GET /releases/**", "GET /update/:current", "HEAD /releases/**"]);
+    expect([...ciRoutes].sort()).toEqual(["GET /releases-mac/**", "GET /releases/**", "GET /update/:current", "HEAD /releases-mac/**", "HEAD /releases/**"]);
   });
 
   it("그 밖의 모든 행·케이스에서 CI 토큰의 상태 = 쓰레기 Bearer의 상태", () => {
@@ -260,6 +270,7 @@ describe("실행", () => {
 
   beforeAll(async () => {
     await seedDist();
+    await seedMac([V2]);
   });
 
   beforeEach(async () => {
@@ -301,7 +312,7 @@ describe("실행", () => {
             expect([cred, text.includes('name="csrf"'), text.includes('action="/auth/web/start"')]).toEqual([cred, member, !member]);
           }
           // 릴리스 읽기는 리디렉션이 없다(304는 조건부 적중이라 여기서는 나오지 않는다)
-          if (key.includes("/releases/") || key.includes("/update/")) expect(res.status < 300 || res.status >= 400).toBe(true);
+          if (key.includes("/releases/") || key.includes("/releases-mac/") || key.includes("/update/")) expect(res.status < 300 || res.status >= 400).toBe(true);
         }
       }
     });

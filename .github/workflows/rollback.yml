@@ -2,7 +2,7 @@ name: rollback
 
 # 수동 되돌리기·다시 올리기(docs/design/cicd.md §5.7). releases/latest.json을 입력한 버전으로 바꾼다: 그 버전의 객체를 다시 받아
 # 해시·서명·스키마를 확인 → latest.json을 그 버전의 manifest.json으로 CAS 교체 → 다시 확인. none이면 latest.json을 지운다
-# (첫 릴리스 전 상태). 더 높은 버전을 넣으면 잘못 되돌린 릴리스를 다시 올린다. 환경 release의 시크릿을 쓴다(배포 정책: 태그 v*와
+# (첫 릴리스 전 상태). 맥은 releases-mac/latest.json이 따로라 train으로 고른다(cicd.md 구현 중 변경 143). 더 높은 버전을 넣으면 잘못 되돌린 릴리스를 다시 올린다. 환경 release의 시크릿을 쓴다(배포 정책: 태그 v*와
 # master). 시크릿 작업은 컴파일하지 않는다(xtask 작업의 바이너리를 sha256으로 맞춘 뒤 부른다, D10).
 # concurrency는 실행마다다: 대기 중인 되돌리기가 다른 실행에 밀려 조용히 취소되지 않게 한다. 동시에 돌아도 latest.json은 CAS로만 바뀐다.
 
@@ -13,6 +13,11 @@ on:
         description: "되돌릴 버전(X.Y.Z, releases/<v>/가 있어야 한다) 또는 none"
         type: string
         required: true
+      train:
+        description: "되돌릴 줄: main(Windows·Linux) 또는 mac"
+        type: choice
+        options: [main, mac]
+        default: main
 
 permissions: {}
 
@@ -80,6 +85,7 @@ jobs:
         env:
           RELEASE_MODE: tag
           ROLLBACK_VERSION: ${{ inputs.version }}
+          RELEASE_TRAIN: ${{ inputs.train }}
           XTASK_BIN: target/ci/xtask-bin/xtask
           XTASK_SHA256: ${{ needs.xtask.outputs.sha256 }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}

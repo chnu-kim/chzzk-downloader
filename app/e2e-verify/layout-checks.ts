@@ -686,7 +686,7 @@ export function installHelpers2(): void {
     }
     // (reason) 막힌 동작의 이유: aria-describedby 대상(숨긴 대상이면 같은 글의 보이는 쌍둥이)이 화면 안에서 안 덮인 채 보여야 한다
     // 못 고르는 선택지를 품은 Select(f6 목록 제목 줄, 이유 한 줄이 Select의 설명, F6-M4 AC-F6-16)도 막힌 조작으로 센다
-    for (const ctl of document.querySelectorAll('[aria-disabled="true"][aria-describedby], button:disabled[aria-describedby], select[aria-describedby]:has(option:disabled)')) {
+    for (const ctl of document.querySelectorAll('[aria-disabled="true"][aria-describedby], button:disabled[aria-describedby], select[aria-describedby]:has(option:disabled), [role="combobox"][aria-describedby]:has([data-off])')) {
       if (!shown(ctl) || behindModal(ctl)) continue;
       const cr = ctl.getBoundingClientRect();
       // 조작도 이유와 같은 잣대로 본다: 가운데가 화면 안일 때만 "보이는 막힌 조작"이다. 화면 끝에 테두리 몇 px만 걸친 단추(라벨이 안 보임)는
@@ -934,8 +934,11 @@ export function installHelpers2(): void {
       const r = box.getBoundingClientRect();
       const inner = { l: r.left + parseFloat(cs.borderLeftWidth), r: r.right - parseFloat(cs.borderRightWidth), t: r.top + parseFloat(cs.borderTopWidth), b: r.bottom - parseFloat(cs.borderBottomWidth) };
       n++;
-      const L = Math.min(...rects.map((q) => q.left));
-      const R = Math.max(...rects.map((q) => q.right));
+      // 상자 안의 글 칸이 스스로 말줄임하면(고르는 칸의 값, ADR-0804) 보이는 폭까지만 글자다: 글자 사각형은 잘린 뒷글까지 잰다
+      const pcs = getComputedStyle(p);
+      const cut = p !== box && pcs.textOverflow === 'ellipsis' && pcs.overflowX !== 'visible' ? p.getBoundingClientRect() : null;
+      const L = Math.max(cut?.left ?? -Infinity, Math.min(...rects.map((q) => q.left)));
+      const R = Math.min(cut?.right ?? Infinity, Math.max(...rects.map((q) => q.right)));
       const ink = inkOffsets(t, p);
       const T = Math.min(...rects.map((q) => q.top)) + ink.top;
       const B = Math.max(...rects.map((q) => q.top)) + ink.bottom;
@@ -1311,7 +1314,7 @@ export function installHelpers2(): void {
       const sameRow = lr.top < ir.bottom - 2 && lr.bottom > ir.top + 2;
       if (!sameRow || lr.left < ir.right - 1) push('choice-detached', lab, `표시 ${Math.round(ir.left)},${Math.round(ir.top)} ${Math.round(ir.width)}px · 라벨 첫 줄 ${Math.round(lr.left)},${Math.round(lr.top)}(${sameRow ? '표시 아래로 겹침' : '다른 줄'})`, '1.3.2/1.4.10');
     }
-    for (const s of document.querySelectorAll('select')) {
+    for (const s of document.querySelectorAll('select, .select-wrap > [role="combobox"]')) {
       if (!shown(s) || behindModal(s)) continue;
       const icon = [...(s.parentElement?.children ?? [])].find((c) => c !== s && (c instanceof SVGElement || c.querySelector('svg')) && shown(c));
       if (!icon) continue;

@@ -277,16 +277,104 @@ async fn quality_flag() {
     assert_eq!(r.code, exit::OK, "{r:?}");
 }
 
-/// 구간은 빠른 다시보기만: 일반 VOD에 주면 사용법 오류(코드 2)
+/// 일반 영상도 구간을 받는다: 필요한 바이트만 요청하고 이름과 받은 기록에 구간이 남는다(core.md 구현 중 변경 91)
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn range_on_a_non_rewind_video_is_a_usage_error() {
+async fn range_on_an_uploaded_video() {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, Request, ResponseTemplate};
+    let body = fixture("testdata/vod/pd_range.mp4");
+    let media = MockServer::start().await;
+    let src = body.clone();
+    Mock::given(method("GET"))
+        .and(path(MEDIA_PATH))
+        .respond_with(move |r: &Request| {
+            let v = r.headers["range"].to_str().unwrap();
+            let (a, b) = v["bytes=".len()..].split_once('-').unwrap();
+            let a: usize = a.parse().unwrap();
+            let end = src.len().min(b.parse::<usize>().unwrap() + 1);
+            ResponseTemplate::new(206)
+                .insert_header(
+                    "content-range",
+                    format!("bytes {a}-{}/{}", end - 1, src.len()),
+                )
+                .set_body_bytes(src[a..end].to_vec())
+        })
+        .mount(&media)
+        .await;
+    let api = mock_api(Some(&media.uri()), false).await;
+    let t = TempDir::new().unwrap();
+    let app = open_cli(t.path(), &api, None);
+    let out = out_dir(&t);
+    let r = run(
+        &app,
+        &["download", &url(), "--out", &out, "--range", "0:04-0:06"],
+        t.path(),
+    )
+    .await;
+    assert_eq!(r.code, exit::OK, "{r:?}");
+    let files = ls(std::path::Path::new(&out));
+    assert_eq!(files.len(), 1, "{files:?}");
+    assert!(
+        files[0].ends_with("(0.00.04~0.00.06).mp4"),
+        "이름 끝은 빠른 다시보기와 같다: {files:?}"
+    );
+    let size = std::fs::metadata(t.path().join("out").join(&files[0]))
+        .unwrap()
+        .len();
+    assert!(size < body.len() as u64 / 2, "{size}");
+    app.manager.flush();
+    let rec = &app.manager.library().unwrap().records()[0];
+    assert_eq!(
+        rec.range,
+        Some(chzzk_core::TimeRange {
+            start_ms: 4_000,
+            end_ms: Some(6_000)
+        })
+    );
+}
+
+/// 구간 요청을 모르는 서버의 일반 영상: 앱과 같은 말로 알리고 코드 2, 파일을 남기지 않는다
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn range_the_file_cannot_be_cut_to_is_explained() {
     let api = mock_api(None, false).await;
     let t = TempDir::new().unwrap();
     let app = open_cli(t.path(), &api, None);
     let out = out_dir(&t);
     let r = run(
         &app,
-        &["download", &url(), "--out", &out, "--range", "0:10-0:20"],
+        &["download", &url(), "--out", &out, "--range", "0:04-0:06"],
+        t.path(),
+    )
+    .await;
+    assert_eq!(r.code, exit::USAGE, "{r:?}");
+    assert!(
+        r.err.trim_end().ends_with(
+            "이 영상은 구간만 다운로드할 수 없어요\n구간을 지우고 전체를 다운로드해 주세요."
+        ),
+        "{r:?}"
+    );
+    let files = std::fs::read_dir(&out).map_or(0, |d| d.count());
+    assert_eq!(files, 0);
+}
+
+/// 오디오만 받기에는 구간이 없다: 사용법 오류(코드 2)
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn range_with_audio_is_a_usage_error() {
+    let api = mock_api_with(None, false, true).await;
+    let t = TempDir::new().unwrap();
+    let app = open_cli(t.path(), &api, None);
+    let out = out_dir(&t);
+    let r = run(
+        &app,
+        &[
+            "download",
+            &url(),
+            "--out",
+            &out,
+            "--audio",
+            "--range",
+            "0:10-0:20",
+        ],
         t.path(),
     )
     .await;

@@ -150,21 +150,21 @@ afterEach(() => {
   platform.set('linux');
 });
 
-// T18.2(DC-18 ③): 오류 코드 33개 표. 주소 칸 aria-invalid ⇔ invalidUrl. 아닐 때 값 불변·포커스 이동 0·aria-describedby = 상태 칸.
+// T18.2(DC-18 ③): 오류 코드 34개 표. 주소 칸 aria-invalid ⇔ invalidUrl. 아닐 때 값 불변·포커스 이동 0·aria-describedby = 상태 칸.
 // invalidInput 행: 셸 resolve(resolve_checked)는 코어 오류·notLoggedIn·소유권 오류만 내 주소 칸에서 오지 않는다 → 칸을 지목하지 않는 쪽
 const ALL_CODES: ErrorCode[] = [
   'invalidUrl', 'api', 'http', 'authRequired', 'noPlayback', 'notLive', 'nothingRecorded', 'encrypted', 'noQualities', 'qualityNotFound',
-  'playbackChanged', 'sourceChanged', 'rangeOutOfBounds', 'refreshExhausted', 'unsupported', 'parse', 'lengthMismatch', 'network', 'diskFull',
+  'playbackChanged', 'sourceChanged', 'rangeOutOfBounds', 'rangeUnsupported', 'refreshExhausted', 'unsupported', 'parse', 'lengthMismatch', 'network', 'diskFull',
   'fileTooLarge', 'fileLocked', 'partialRecording', 'io', 'settings', 'cancelled', 'jobNotFound', 'duplicateOutput', 'invalidInput',
   'fileMissing', 'notLoggedIn', 'notOwnContent', 'ownershipUnknown', 'internal',
 ];
 // 바인딩 ErrorCode 합집합과 같은 개수·같은 원소(바인딩이 늘면 이 표도 늘어야 한다)
 const _exhaustive: Record<ErrorCode, true> = Object.fromEntries(ALL_CODES.map((c) => [c, true])) as Record<ErrorCode, true>;
 describe('주소 칸 오류 지목(DC-18 ③, T18.2)', () => {
-  it('표는 오류 코드 33개 전부다', () => {
-    expect(ALL_CODES).toHaveLength(33);
-    expect(new Set(ALL_CODES).size).toBe(33);
-    expect(Object.keys(_exhaustive)).toHaveLength(33);
+  it('표는 오류 코드 34개 전부다', () => {
+    expect(ALL_CODES).toHaveLength(34);
+    expect(new Set(ALL_CODES).size).toBe(34);
+    expect(Object.keys(_exhaustive)).toHaveLength(34);
   });
 
   it('invalidInput은 불러오기가 내지 않는다(셸 resolve 경로) → 칸을 지목하지 않는다', () => {
@@ -1353,9 +1353,46 @@ describe('구간 다운로드(ResolveCard, range-editor.md)', () => {
     release({} as never);
   });
 
-  it('일반 VOD·클립·생방송 카드에는 구간 줄이 없다', async () => {
-    await openCard({ playbackKind: 'progressive' });
-    expect(screen.queryByRole('button', { name: t('range.edit.label') })).toBeNull();
+  it('일반 VOD 카드에는 구간 줄과 미리보기 섹션이 함께 있고, 적용한 구간으로 검사하고 받는다', async () => {
+    const user = await openCard(vodResolved());
+    const row = editButton().closest('.fieldrow') as HTMLElement;
+    expect(row).toHaveTextContent(t('range.summaryWhole.label'));
+    expect(row.compareDocumentPosition(sectionHead()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await setRange(user, '0:10:00', '0:20:00');
+    const want = { startMs: 600_000, endMs: 1_200_000 };
+    await waitFor(() => expect(lastCheckArg()).toMatchObject({ range: want }));
+    await user.click(await downloadButton());
+    await waitFor(() => expect(api.enqueue).toHaveBeenCalledTimes(1));
+    expect(lastEnqueueArg()).toMatchObject({ range: want, expectedKind: 'progressive' });
+  });
+
+  it('"오디오만"을 고르면 구간 줄은 "전체"로 꺼지고 요청에 range가 없다. 영상 화질로 돌아오면 구간이 다시 보인다', async () => {
+    const user = await openCard(vodResolved());
+    await setRange(user, '0:10:00', '0:20:00');
+    const row = () => editButton().closest('.fieldrow') as HTMLElement;
+    await user.click(screen.getAllByRole('radio')[2]);
+    expect(editButton()).toBeDisabled();
+    expect(row()).toHaveTextContent(t('range.summaryWhole.label'));
+    await waitFor(() => expect(lastCheckArg()).toMatchObject({ qualityId: 'audio' }));
+    expect('range' in lastCheckArg()).toBe(false);
+    await user.click(screen.getAllByRole('radio')[0]);
+    expect(editButton()).toBeEnabled();
+    expect(row()).toHaveTextContent('0:10:00');
+    await waitFor(() => expect(lastCheckArg()).toMatchObject({ range: { startMs: 600_000, endMs: 1_200_000 } }));
+  });
+
+  it('일반 VOD의 미리보기를 보다가 편집 화면을 열면 미리보기가 멈춘다', async () => {
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('maybe');
+    vi.mocked(api.watchOpen).mockResolvedValue({ id: 'a'.repeat(32), kind: 'mp4', src: 'watch://localhost/x/v' });
+    const user = await openCard(vodResolved());
+    await user.click(screen.getByRole('button', { name: t('watch.start.a11y', { title: vodResolved().meta.title }) }));
+    await waitFor(() => expect(document.querySelector('.watch video')).not.toBeNull());
+    expect(pause).not.toHaveBeenCalled();
+    await openEditor(user);
+    expect(pause).toHaveBeenCalled();
+    vi.restoreAllMocks();
   });
 
   it('클립 카드에는 구간 줄이 없다', async () => {

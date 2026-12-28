@@ -12,11 +12,12 @@ use chzzk_shell::after_action::{ClockRead, SetChoiceError};
 use chzzk_shell::app::{ChatCheck, Reveal, chzzk_link, content_page_url};
 use chzzk_shell::chat::ChatOutputCheck;
 use chzzk_shell::dto::{
-    AfterActionChoice, AfterActionDto, AppFolder, AppInfo, AuthStatusDto, CrashReportDecision,
-    CrashReportResolved, EditorsDto, EngineProbe, EnqueueRequest, FileNameTemplatePreview, HelpId,
-    InviteDto, JobDto, JobEvent, LegacyImportDto, OnExisting, OutputCheck, ResolvedDto,
-    SettingsDto, SettingsPatch, TimeRangeDto, UpdateCheckDto, UpdateInfoDto, UpdateInstallDto,
-    WatchOpenDto, WebPage,
+    AfterActionChoice, AfterActionDto, AppFolder, AppInfo, AuthStatusDto, ChannelClipsDto,
+    ChannelLiveStatusDto, ChannelVideosDto, CrashReportDecision, CrashReportResolved, EditorsDto,
+    EngineProbe, EnqueueRequest, FileNameTemplatePreview, HelpId, InviteDto, JobDto, JobEvent,
+    LegacyImportDto, MyChannelDto, OnExisting, OutputCheck, ResolvedDto, SettingsDto,
+    SettingsPatch, TimeRangeDto, UpdateCheckDto, UpdateInfoDto, UpdateInstallDto, WatchOpenDto,
+    WebPage,
 };
 use chzzk_shell::manager::QUIT_TIMEOUT;
 use chzzk_shell::{App, AppError, JobId};
@@ -482,6 +483,40 @@ pub async fn open_content_page(io: State<'_, AuthIoState>, content: ContentRef) 
     } else {
         Err(AppError::internal("브라우저를 열지 못했습니다"))
     }
+}
+
+/// 목록을 볼 수 있는 채널(본인, 맡은 채널. channel-library.md §5.8)
+#[tauri::command]
+pub async fn list_channels(state: State<'_, App>) -> Res<Vec<MyChannelDto>> {
+    state.list_channels()
+}
+
+/// 채널의 영상 전부. 본인도 맡은 채널도 아니면 셸이 거부한다. 못 불러오면 저장해 둔 목록에 `error`를 붙여 준다
+#[tauri::command]
+pub async fn list_channel_videos(
+    state: State<'_, App>,
+    channel_id: String,
+) -> Res<ChannelVideosDto> {
+    state.channels.videos(&channel_id).await
+}
+
+/// 채널의 클립 한 쪽. `cursor`는 앞 응답의 `nextCursor`이고 첫 쪽은 `null`이다
+#[tauri::command]
+pub async fn list_channel_clips(
+    state: State<'_, App>,
+    channel_id: String,
+    cursor: Option<String>,
+) -> Res<ChannelClipsDto> {
+    state.channels.clips(&channel_id, cursor.as_deref()).await
+}
+
+/// 채널이 지금 방송 중인지
+#[tauri::command]
+pub async fn channel_live_status(
+    state: State<'_, App>,
+    channel_id: String,
+) -> Res<ChannelLiveStatusDto> {
+    state.channels.live_status(&channel_id).await
 }
 
 #[tauri::command]

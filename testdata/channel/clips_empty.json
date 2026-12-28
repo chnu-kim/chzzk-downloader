@@ -1,0 +1,11 @@
+{
+  "code": 200,
+  "message": null,
+  "content": {
+    "size": 3,
+    "page": null,
+    "hasStreamerClips": true,
+    "hasAiGeneratedClips": false,
+    "data": []
+  }
+}

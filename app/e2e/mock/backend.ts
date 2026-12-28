@@ -17,7 +17,10 @@ import type {
   AppError,
   AppInfo,
   AuthStatusDto,
+  ChannelClipsDto,
+  ChannelLiveStatusDto,
   ChannelRefDto,
+  ChannelVideosDto,
   ChatOutputCheck,
   ChatStateDto,
   ContentRef,
@@ -30,6 +33,7 @@ import type {
   JobEvent,
   LegacyImportDto,
   LiveEndDto,
+  MyChannelDto,
   OnExisting,
   Os,
   OutputCheck,
@@ -164,7 +168,7 @@ export type Scenario = {
   /** editors_list 결과. 없으면 편집자 없음·맡은 채널은 auth.delegatedChannels(since 없음)·한도 10/20 */
   editors?: EditorsDto;
   /** 다음 한 번의 호출을 이 오류로 실패시킨다(command 이름 → 오류). editors_*·delegations_leave·ownership_recheck */
-  fail?: Partial<Record<'editors_list' | 'editors_invite' | 'editors_remove' | 'delegations_leave' | 'ownership_recheck', AppError>>;
+  fail?: Partial<Record<'list_channel_videos' | 'list_channel_clips' | 'channel_live_status' | 'editors_list' | 'editors_invite' | 'editors_remove' | 'delegations_leave' | 'ownership_recheck', AppError>>;
   /**
    * watch_open(받기 전 미리보기, preview.md PV-3) 결과. ok(기본)는 존재하지 않는 `watch:` 주소를 돌려주고,
    * denied는 notOwnContent, error는 network로 실패한다. 게이트·total 탐색은 흉내 내지 않는다. 생방송·url≠content는 invalidInput
@@ -172,6 +176,11 @@ export type Scenario = {
   watch?: 'ok' | 'denied' | 'error';
   /** watch_open이 돌려줄 src 덮어쓰기(PV-4, HLS는 PV-6: playlist 주소를 `page.route`로 받을 수 있게 http 주소를 준다). 기본 `watch:` 주소는 브라우저가 못 읽어 console.error가 남으므로, 재생기를 펼친 모습을 보는 장면은 data: 주소를 준다 */
   watchSrc?: string;
+  /**
+   * 채널마다 목록 command가 돌려줄 값(키는 소문자 채널 ID, channel-library.md §5.4). 없으면 빈 목록·방송 중 아님.
+   * 오프라인은 `error`를 채운 목록으로, 저장한 것도 없는 실패는 `fail`로 흉내 낸다. `clips`는 쪽 배열이고 뒤 쪽의 커서는 `p1`·`p2`…다
+   */
+  channels?: Record<string, { videos?: Partial<ChannelVideosDto>; clips?: Partial<ChannelClipsDto>[]; live?: ChannelLiveStatusDto['live'] }>;
   /** app_info의 OS(Windows 고정 데이터·단축키 표기·[Finder에서 보기] 분기). 없으면 linux */
   platform?: Os;
   /** app_info의 나머지 필드 덮어쓰기(D3 이전 설정 찾음 `legacyCandidate` 등). `platform`·`textScale`·`theme`은 위 필드와 설정이 이긴다 */
@@ -492,6 +501,13 @@ export function install(scenario: Scenario = {}): E2EController {
     delete failures[cmd];
     throw e;
   };
+  /** 목록을 볼 수 있는 채널인지 보고 소문자 ID를 돌려준다(셸 `ChannelService` 흉내, 관리자도 예외가 없다) */
+  const myChannel = (id: string): string => {
+    const want = id.toLowerCase();
+    if (auth.channelId == null) throw err('notLoggedIn');
+    if (![auth.channelId, ...auth.delegatedChannels.map((d) => d.channelId)].some((c) => c.toLowerCase() === want)) throw err('notOwnContent');
+    return want;
+  };
   /** editors_list가 돌려주는 가변 상태(편집자 빼기·그만두기가 바꾼다). 처음 부를 때 만든다 */
   let editorsState: EditorsDto | null = scenario.editors ? structuredClone(scenario.editors) : null;
   const editorsNow = (): EditorsDto =>
@@ -723,6 +739,30 @@ export function install(scenario: Scenario = {}): E2EController {
       return { id, kind: 'mp4', src: scenario.watchSrc ?? `${base}/${id}/v` };
     },
     watch_close: () => null,
+    // 셸 흉내(channel-library.md §5.8): 본인이 앞, 맡은 채널이 뒤. 그 밖의 채널은 notOwnContent
+    list_channels: (): MyChannelDto[] =>
+      auth.channelId == null
+        ? []
+        : [{ channelId: auth.channelId, channelName: auth.channelName ?? '', own: true }, ...auth.delegatedChannels.map((d) => ({ ...d, own: false }))],
+    list_channel_videos: (a): ChannelVideosDto => {
+      const channelId = myChannel(a.channelId as string);
+      takeFail('list_channel_videos');
+      return { videos: [], truncated: false, fetchedAt: clock, error: null, ...scenario.channels?.[channelId]?.videos, channelId };
+    },
+    list_channel_clips: (a): ChannelClipsDto => {
+      const channelId = myChannel(a.channelId as string);
+      takeFail('list_channel_clips');
+      const pages = scenario.channels?.[channelId]?.clips ?? [{}];
+      const at = a.cursor == null ? 0 : pages.findIndex((_, i) => i > 0 && `p${i}` === a.cursor);
+      if (at < 0) throw err('invalidInput');
+      const nextCursor = at + 1 < pages.length ? `p${at + 1}` : null;
+      return { clips: [], nextCursor, truncated: false, fetchedAt: clock, error: null, ...pages[at], channelId };
+    },
+    channel_live_status: (a): ChannelLiveStatusDto => {
+      const channelId = myChannel(a.channelId as string);
+      takeFail('channel_live_status');
+      return { channelId, live: scenario.channels?.[channelId]?.live ?? null };
+    },
     open_content_page: (a) => {
       if ((a.content as ContentRef).kind === 'live') throw err('invalidInput');
       return null;

@@ -35,8 +35,11 @@ export class WatchSession {
   src = $state('');
   /** 게이트 거부로 실패했을 때의 오류(없으면 한 문구) */
   gateError: AppError | null = $state(null);
-  /** hls.js로 붙었는가(찍기 버튼의 조건). 닫거나 실패하면 내린다 */
-  usingHls = $state(false);
+  /**
+   * 앱 조작 줄로 영상을 조작하고 구간과 결합할 수 있는 경로인가: hls.js로 붙었거나 통짜 mp4(일반 VOD, app.md 구현 중 변경 985).
+   * 네이티브 m3u8 대체 경로만 거짓이다. 닫거나 실패하면 내린다
+   */
+  controllable = $state(false);
   /**
    * 미리보기 hls.js가 읽은 media playlist의 EXT-X-TARGETDURATION(초, UI 개편 개정 15 C-47-3의 여유 값). 첫 level을 읽기 전·
    * HLS가 아닌 경로·닫은 뒤에는 null이다(안내 문장은 그때 E-5 대체 문장). 이 값을 위해 따로 요청하지 않는다
@@ -117,6 +120,7 @@ export class WatchSession {
       }
       this.#sessionId = dto.id;
       this.src = dto.src;
+      this.controllable = true;
       this.phase = 'ready';
       void this.#ready(mine);
     } catch (e) {
@@ -177,7 +181,7 @@ export class WatchSession {
     // 워커 없음(CSP worker-src를 더하지 않는다), 저지연 끔, 자격 증명 없음(PV9)
     const player = new Ctor({ enableWorker: false, lowLatencyMode: false });
     this.#hls = player;
-    this.usingHls = true;
+    this.controllable = true;
     // 오류는 fatal만 본다: 오류 객체의 url 필드에는 전체 세션 ID가 든 주소가 있어 화면·로그·IPC 어디에도 쓰지 않는다
     player.on(Ctor.Events.ERROR, (_event, data) => {
       if (data.fatal) this.videoFailed();
@@ -197,7 +201,7 @@ export class WatchSession {
     // 재생기를 먼저 떼야 세션을 닫은 뒤 세그먼트를 더 요청하지 않는다
     this.#hls?.destroy();
     this.#hls = null;
-    this.usingHls = false;
+    this.controllable = false;
     this.targetDuration = null;
     this.#opts.onclosed?.();
     const id = this.#sessionId;

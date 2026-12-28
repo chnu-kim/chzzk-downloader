@@ -89,6 +89,10 @@ pub const NOT_OWN_TITLE: &str = "내 채널의 영상만 다운로드할 수 있
 pub const NOT_OWN_TITLE_DELEGATED: &str = "내 채널이나 맡은 채널의 영상만 다운로드할 수 있어요";
 /// `errors.ts` `notOwnContent`의 L0 본문(작업 행)
 pub const NOT_OWN_BODY: &str = "이 영상은 다른 채널의 영상이에요.";
+/// `errors.ts` `rangeUnsupported`의 L0 제목
+pub const RANGE_UNSUPPORTED_TITLE: &str = "이 영상은 구간만 다운로드할 수 없어요";
+/// `errors.ts` `rangeUnsupported`의 L0 본문
+pub const RANGE_UNSUPPORTED_BODY: &str = "구간을 지우고 전체를 다운로드해 주세요.";
 
 /// `{이름}` 자리를 채운다. 값에 `{`가 있어도 다시 해석하지 않는다.
 pub fn fill(template: &str, name: &str, value: &str) -> String {
@@ -205,7 +209,7 @@ pub fn help(topic: Option<&str>) -> String {
              \x20 주소를 차례로 받아요. 받은 파일의 경로를 한 줄씩 출력해요(진행은 stderr).\n\
              \x20 --quality   화질 라벨(예: 1080p). 없으면 앱과 같은 기본 화질\n\
              \x20 --out       저장 폴더. 없으면 앱 설정의 저장 폴더\n\
-             \x20 --range     빠른 다시보기의 구간(예: 1:00-2:30). 끝을 비우면 끝까지\n\
+             \x20 --range     빠른 다시보기와 일반 영상의 구간(예: 1:00-2:30). 끝을 비우면 끝까지\n\
              \x20 --rate      이 실행의 작업당 속도 상한(예: 5m, 800k). 설정은 바뀌지 않아요\n\
              \x20 --overwrite 같은 이름의 파일이 있으면 덮어써요(기본은 건너뛰기)\n\
              \x20 --audio     영상 없이 오디오만 받아요(.m4a, 일반 영상만). --quality와 함께 쓸 수 없어요\n\
@@ -255,6 +259,7 @@ mod tests {
             assert!(all.contains(c), "{c}");
         }
         assert!(all.contains("130"));
+        assert!(all.contains("빠른 다시보기와 일반 영상의 구간(예: 1:00-2:30)"));
         let one = help(Some("status"));
         assert!(one.starts_with("status"));
         assert!(!one.contains("download"));

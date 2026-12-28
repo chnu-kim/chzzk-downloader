@@ -32,7 +32,7 @@
         "default-src": "'self'",
         "script-src": "'self'",
         "style-src": "'self'",
-        "img-src": "'self' data:",
+        "img-src": "'self' data: thumb: http://thumb.localhost",
         "media-src": "'self' watch: http://watch.localhost blob:",
         "connect-src": "ipc: http://ipc.localhost watch: http://watch.localhost",
         "object-src": "'none'",

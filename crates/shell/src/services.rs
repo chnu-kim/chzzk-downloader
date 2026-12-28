@@ -15,7 +15,7 @@ use std::collections::VecDeque;
 use std::fmt;
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 use std::time::Duration;
 
 use chzzk_core::download::MAX_CONCURRENCY;
@@ -73,13 +73,15 @@ pub struct AppPaths {
     pub data: PathBuf,
     /// 로그
     pub log: PathBuf,
+    /// 다시 받을 수 있는 것(채널 목록·썸네일). 앱만 쓰는 폴더라 통째로 지워도 된다
+    pub cache: PathBuf,
     /// 설정에 폴더가 없을 때 쓰는 저장 폴더
     pub default_download: PathBuf,
 }
 
 impl AppPaths {
     /// `video`·`downloads`·`home`은 OS 비디오·다운로드·홈 폴더(Tauri `video_dir()`·`download_dir()`·`home_dir()`,
-    /// 없으면 `None`).
+    /// 없으면 `None`). 캐시는 `with_cache`로 정하지 않으면 데이터 폴더 아래다.
     pub fn new(
         config: PathBuf,
         data: PathBuf,
@@ -96,10 +98,17 @@ impl AppPaths {
         );
         AppPaths {
             config,
+            cache: data.join("cache"),
             data,
             log,
             default_download,
         }
+    }
+
+    /// 캐시 폴더를 정한다(앱은 OS의 캐시 폴더 아래 앱 전용 폴더).
+    pub fn with_cache(mut self, cache: PathBuf) -> Self {
+        self.cache = cache;
+        self
     }
 }
 
@@ -162,7 +171,12 @@ pub struct SettingsService {
     local_offset: Mutex<Option<i32>>,
     /// 최근 카드 조회에서 알게 된 정보(앞이 오래된 것). `enqueue`가 작업에 적는다
     facts: Mutex<VecDeque<(ContentRef, ContentFacts)>>,
+    /// 컨텐츠 조회 결과를 엿보는 곳(`set_resolve_observer`)
+    observer: OnceLock<ResolveObserver>,
 }
+
+/// 조회 결과를 엿보는 함수. 썸네일이 그림 주소를 따로 묻지 않고 이것으로 안다(app.md 구현 중 변경 983).
+pub type ResolveObserver = Arc<dyn Fn(&Resolved) + Send + Sync>;
 
 /// `SettingsService::facts`가 기억하는 조회 수.
 const RECENT_FACTS: usize = 32;
@@ -246,6 +260,7 @@ impl SettingsService {
             ops: Mutex::new(()),
             local_offset: Mutex::new(None),
             facts: Mutex::new(VecDeque::new()),
+            observer: OnceLock::new(),
         })
     }
 
@@ -766,6 +781,7 @@ impl SettingsService {
         let client = self.client();
         let r = client.resolve(&content).await?;
         self.remember_facts(&r);
+        self.observe(&r);
         let settings = self.store.get();
         let last = settings.last_quality_label;
         // 저장할 때 검증하므로 읽지 못하면(손으로 고친 값) 기본 규칙이다.
@@ -823,7 +839,20 @@ impl SettingsService {
 
     /// 컨텐츠의 채널 ID를 다시 resolve해 얻는다(`OwnershipGate::admit`의 캐시 미스).
     pub async fn content_channel(&self, content: &ContentRef) -> Result<Option<String>, AppError> {
-        Ok(self.client().resolve(content).await?.meta.channel_id)
+        let r = self.client().resolve(content).await?;
+        self.observe(&r);
+        Ok(r.meta.channel_id)
+    }
+
+    /// 조회 결과를 엿볼 곳을 한 번 정한다(`App::open`).
+    pub fn set_resolve_observer(&self, f: ResolveObserver) {
+        let _ = self.observer.set(f);
+    }
+
+    fn observe(&self, r: &Resolved) {
+        if let Some(f) = self.observer.get() {
+            f(r);
+        }
     }
 
     fn dto(&self, s: &UserSettings) -> SettingsDto {

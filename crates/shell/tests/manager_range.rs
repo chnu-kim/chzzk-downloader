@@ -88,8 +88,9 @@ async fn enqueue_rejects_range_shell_can_judge() {
         ("시작 = 끝", with_range("a", dto(5_000, Some(5_000)))),
         ("시작 > 끝", with_range("b", dto(9_000, Some(5_000)))),
         (
-            "일반 VOD",
+            "오디오만 받기",
             EnqueueRequest {
+                quality_id: "audio".into(),
                 expected_kind: PlaybackKind::Progressive,
                 ..with_range("c", dto(0, Some(1_000)))
             },
@@ -116,6 +117,12 @@ async fn enqueue_rejects_range_shell_can_judge() {
     for (what, req) in bad {
         let e = h.mgr.enqueue(req, &h.defaults()).unwrap_err();
         assert_eq!(e.code, ErrorCode::InvalidInput, "{what}");
+        if matches!(what, "생방송" | "클립") {
+            assert_eq!(
+                e.message, "구간은 빠른 다시보기와 일반 영상에서만 받을 수 있습니다",
+                "{what}"
+            );
+        }
     }
     assert!(
         h.mgr.list().is_empty(),
@@ -131,26 +138,39 @@ async fn enqueue_rejects_range_shell_can_judge() {
 #[tokio::test(start_paused = true)]
 async fn check_output_rejects_range_enqueue_would_reject() {
     let h = Harness::new(1);
-    let content = ContentRef::Video { video_no: 1 };
-    let check = |kind, r| {
+    let video = ContentRef::Video { video_no: 1 };
+    let clip = ContentRef::Clip {
+        clip_id: "c".into(),
+    };
+    let check = |content, quality, kind, r| {
         h.mgr.check_output(
             None,
             &h.downloads(),
             "a",
-            &content,
-            "720p",
+            content,
+            quality,
             kind,
             Some(r),
             None,
             None,
         )
     };
-    let e = check(PlaybackKind::Progressive, dto(5_000, Some(10_000))).unwrap_err();
-    assert_eq!(e.code, ErrorCode::InvalidInput);
-    let e = check(PlaybackKind::LiveRewindHls, dto(5_000, Some(5_000))).unwrap_err();
-    assert_eq!(e.code, ErrorCode::InvalidInput);
-    let ok = check(PlaybackKind::LiveRewindHls, dto(5_000, Some(10_000))).unwrap();
-    assert_eq!(ok.file_name, "a (0.00.05~0.00.10)");
+    use PlaybackKind::{LiveRewindHls, Progressive};
+    let good = dto(5_000, Some(10_000));
+    for (content, quality, kind, r) in [
+        (&clip, "720p", Progressive, good),
+        (&video, "audio", Progressive, good),
+        (&video, "720p", Progressive, dto(5_000, Some(5_000))),
+        (&video, "720p", LiveRewindHls, dto(5_000, Some(5_000))),
+    ] {
+        let e = check(content, quality, kind, r).unwrap_err();
+        assert_eq!(e.code, ErrorCode::InvalidInput, "{quality} {kind:?}");
+    }
+    // 일반 영상의 이름은 빠른 다시보기와 같다
+    for kind in [LiveRewindHls, Progressive] {
+        let ok = check(&video, "720p", kind, good).unwrap();
+        assert_eq!(ok.file_name, "a (0.00.05~0.00.10)");
+    }
 }
 
 /// 일시정지 → 재개: 코어 요청의 `range`는 기록한 원값 그대로이고, 구간 `.part`를 이어받을 수 있는 것으로 센다.

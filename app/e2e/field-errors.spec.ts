@@ -80,7 +80,7 @@ test.describe('T18.5 forced 오류 칸 굵기(갤러리 견본)', () => {
     const invalids = [
       fields.locator('input.field[aria-invalid="true"]'),
       fields.locator('.field-wrap > input[aria-invalid="true"]'),
-      select.locator('select.select[aria-invalid="true"]'),
+      select.locator('button.select[aria-invalid="true"]'),
     ];
     for (const inv of invalids) {
       await expect(inv).toHaveCount(1);
@@ -92,7 +92,7 @@ test.describe('T18.5 forced 오류 칸 굵기(갤러리 견본)', () => {
       expect(r.dx).toBeLessThanOrEqual(0.5);
       expect(r.dy).toBeLessThanOrEqual(0.5);
     }
-    const disabled = [fields.locator('input.field:disabled'), fields.locator('.field-wrap > input:disabled'), select.locator('select.select:disabled')];
+    const disabled = [fields.locator('input.field:disabled'), fields.locator('.field-wrap > input:disabled'), select.locator('button.select:disabled')];
     for (const d of disabled) {
       const b = await border(d.first());
       expect(b.w).toEqual(['1px', '1px', '1px', '1px']);

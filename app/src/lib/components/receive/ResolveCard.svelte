@@ -175,7 +175,7 @@
   /** 바닥 줄 [다운로드 예약](접으면 포커스가 돌아온다) */
   let scheduleBtn: HTMLButtonElement | null = $state(null);
   /** 펼침의 시 칸(펼치면 포커스가 간다) */
-  let scheduleHourEl: HTMLSelectElement | null = $state(null);
+  let scheduleHourEl: HTMLButtonElement | null = $state(null);
   /** 펼침의 [예약](예약 흐름의 묻기 뒤 포커스가 돌아온다) */
   let scheduleConfirmEl: HTMLButtonElement | null = $state(null);
   /**
@@ -201,10 +201,13 @@
   const watchable = $derived(
     (view.playbackKind === 'progressive' || view.playbackKind === 'liveRewindHls') && !ownershipBlocks(ownership),
   );
-  /** 구간은 받을 수 있는 빠른 다시보기에서만 고른다(R3·PS15: 그 밖의 카드에는 구간 줄이 없다) */
-  const rangeApplies = $derived(tone === 'rewind' && watchable);
-  /** 소유권으로 막힌 빠른 다시보기도 구간 줄은 숨기지 않고 꺼진 채 보인다(DC-39, README D67). 그때 구간은 늘 null(전체)이다 */
-  const rangeShown = $derived(tone === 'rewind' && (view.playbackKind === 'liveRewindHls' || watchable));
+  /**
+   * 구간 줄이 있는 카드: 빠른 다시보기와 일반 VOD(클립·생방송에는 없다, app.md 구현 중 변경 985). 소유권으로 막혀도 숨기지 않고
+   * 꺼진 채 보인다(DC-39, README D67). 그때 구간은 늘 null(전체)이다
+   */
+  const rangeShown = $derived(tone === 'rewind' || tone === 'vod');
+  /** 오디오만 받기에는 구간이 없다: 줄은 "전체"로 꺼지고, 영상 화질로 돌아오면 정해 둔 구간이 다시 보인다 */
+  const rangeApplies = $derived(rangeShown && watchable && !quality?.audioOnly);
   const range = $derived(rangeApplies ? applied : null);
   const key = $derived(checkKey(folder, fileName, quality?.id ?? '', range));
   /** 화질 행 "약 N GB"의 길이: 칸이 파싱될 때만 구간 기준(조용한 미리보기) */
@@ -763,17 +766,18 @@
   {/if}
 
   {#if rangeShown}
-    <!-- 빠른 다시보기: 구간 줄 하나. 구간은 창 전체 편집 화면에서 고른다. 소유권으로 막혔으면 꺼진 채 보인다(DC-39) -->
+    <!-- 빠른 다시보기·일반 VOD: 구간 줄 하나. 구간은 창 전체 편집 화면에서 고른다. 소유권으로 막혔으면 꺼진 채 보인다(DC-39) -->
     <RangeSummary
-      {applied}
+      applied={quality?.audioOnly ? null : applied}
       durationSecs={view.meta.durationSecs}
-      busy={busy || ownershipBlocked}
+      busy={busy || ownershipBlocked || !!quality?.audioOnly}
       onedit={() => (editorOpen = true)}
       onclear={clearRange}
       bind:editEl={editBtn}
     />
-  {:else if watchable}
-    <WatchPanel {view} ondenied={denied} />
+  {/if}
+  {#if watchable && tone !== 'rewind'}
+    <WatchPanel {view} ondenied={denied} covered={editorOpen} />
   {/if}
 
   <!-- 막힌 카드(DC-39): 받기 전용 입력은 숨기지 않고 네이티브 disabled(값 유지, 풀리면 그대로 켜짐). 묶음 설명 = 소유권 알림 본문.

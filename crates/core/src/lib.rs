@@ -6,6 +6,7 @@
 /// 코어 crate 버전(앱 정보 화면에 "코어 {버전}"으로 보인다).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+pub mod channel;
 pub mod chat;
 pub mod client;
 pub mod credentials;
@@ -29,6 +30,7 @@ pub mod watch;
 #[cfg(test)]
 mod testutil;
 
+pub use channel::{ChannelClip, ChannelVideo, ChannelVideos, ClipPager, LiveNow, Thumbnail};
 pub use client::{Chzzk, ClientConfig, Endpoints};
 pub use credentials::CredentialStore;
 pub use download::{

@@ -133,7 +133,7 @@ test('생방송 카드에는 줄이 없다', async ({ app }) => {
   await app.axe('생방송 카드(미리보기 줄 없음)');
 });
 
-test('일반 VOD 카드에는 구간 편집 UI(찍기·손잡이·구간 줄)가 없다', async ({ app }) => {
+test('일반 VOD 카드는 미리보기 위에 구간 줄이 있고, 찍기·손잡이는 편집 화면에만 있다', async ({ app }) => {
   await canPlay(app.page, 'maybe');
   await swallowMediaErrors(app.page);
   const card = await openCard(app, VOD, { watchSrc: DUMMY_SRC });
@@ -141,8 +141,9 @@ test('일반 VOD 카드에는 구간 편집 UI(찍기·손잡이·구간 줄)가
   await expect(card.locator('video')).toBeVisible();
   await expect(card.getByRole('button', { name: t('watch.mark.start') })).toHaveCount(0);
   await expect(card.getByRole('button', { name: t('watch.mark.end') })).toHaveCount(0);
-  await expect(card.getByRole('button', { name: t('range.edit.label') })).toHaveCount(0);
+  await expect(card.getByRole('button', { name: t('range.edit.label') })).toHaveCount(1);
   await expect(card.getByRole('slider')).toHaveCount(0);
+  await app.axe('일반 VOD 카드(구간 줄과 미리보기)');
 });
 
 test('720×520 기본 펼침에서도 [받기]는 뷰포트 안에 있다(sticky 바닥 줄)', async ({ app }) => {

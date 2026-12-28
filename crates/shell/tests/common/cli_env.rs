@@ -45,7 +45,7 @@ pub fn url() -> String {
     format!("https://chzzk.naver.com/video/{VOD_NO}")
 }
 
-fn fixture(rel: &str) -> Vec<u8> {
+pub fn fixture(rel: &str) -> Vec<u8> {
     let p = format!("{}/../../{rel}", env!("CARGO_MANIFEST_DIR"));
     std::fs::read(&p).unwrap_or_else(|e| panic!("{p}: {e}"))
 }

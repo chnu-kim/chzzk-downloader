@@ -776,24 +776,46 @@ describe('결합(RE8)', () => {
     expect(markS()).toBeEnabled();
   });
 
-  it('mp4 경로에서는 막대·칸만 쓰고 조작 줄이 켜지지 않으며 영상 탐색이 없다', async () => {
+  /** 일반 VOD(통짜 mp4)로 편집 화면을 연다 */
+  async function openMp4() {
+    vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('maybe');
     vi.mocked(api.watchOpen).mockResolvedValue({ id: SID, kind: 'mp4', src: `watch://localhost/${SID}/v` });
-    const { user } = mount();
+    const { user } = mount({ view: { ...view, playbackKind: 'progressive' } });
     await user.click(startBtn());
     await waitFor(() => expect(videoEl()).not.toBeNull());
+    return user;
+  }
+
+  it('일반 VOD(mp4)도 조작 줄·찍기·영상 탐색이 켜지고 네이티브 controls와 대체 안내가 없다', async () => {
+    const user = await openMp4();
+    expect(videoEl()).toHaveAttribute('src', `watch://localhost/${SID}/v`);
+    expect(videoEl()).not.toHaveAttribute('controls');
+    expect(videoEl()).toHaveAttribute('tabindex', '-1');
+    // 메타데이터를 읽기 전에는 결합하지 않는다
+    expect(markS()).toBeDisabled();
     const m = mockVideo();
     await fireEvent(m.v, new Event('loadedmetadata'));
     expect(sliders()).toHaveLength(2);
-    expect(markS()).toBeDisabled();
-    expect(playBtn()).toBeDisabled();
-    expect(screen.getByText(t('rangeEditor.uncoupled.body'))).toBeInTheDocument();
+    expect(playBtn()).toBeEnabled();
+    expect(screen.queryByText(t('rangeEditor.uncoupled.body'))).toBeNull();
+    m.setTime(90);
+    await user.click(markS());
+    expect(startInput()).toHaveValue('0:01:30');
     await fireEvent.keyDown(slider(t('range.end')), { key: 'ArrowLeft' });
     expect(endInput()).toHaveValue('0:09:59');
-    expect(m.writes).toEqual([]);
+    // 조각 길이를 모르므로 앞뒤 안내는 대체 문장이다
+    expect(screen.getAllByText(t('range.help.unknown'))).toHaveLength(1);
   });
 
-  it('결합 전(mp4)에는 반복을 켜 두고 네이티브 controls로 보아도 영상을 옮기지 않는다', async () => {
-    vi.mocked(api.watchOpen).mockResolvedValue({ id: SID, kind: 'mp4', src: `watch://localhost/${SID}/v` });
+  it('부제의 종류는 카드의 종류다(일반 VOD)', () => {
+    mount({ view: { ...view, playbackKind: 'progressive' } });
+    const sub = document.getElementById(screen.getByRole('dialog').getAttribute('aria-describedby') ?? '');
+    expect(sub).toHaveTextContent(t('rangeEditor.context.label', { kind: kindLabel('vod'), title: view.meta.title }));
+  });
+
+  it('결합하지 않는 경로(네이티브 m3u8)에서는 반복을 켜 두고 네이티브 controls로 보아도 영상을 옮기지 않는다', async () => {
+    hlsMock.FakeHls.supported = false;
+    vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockImplementation((type) => (type === 'application/vnd.apple.mpegurl' ? 'maybe' : ''));
     const { user } = mount();
     await user.click(startBtn());
     await waitFor(() => expect(videoEl()).not.toBeNull());

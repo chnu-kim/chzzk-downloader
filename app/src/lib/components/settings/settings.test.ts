@@ -8,6 +8,7 @@ import { errorCopy, helpLinkLabel } from '../../copy/errors';
 import { HLSJS_VERSION } from '../../licenses';
 import { ICON_SET_VERSION } from '../ui/icons';
 import { t } from '../../copy/ko';
+import { isDisabled, openOptions, pickOption, readOptions, shownValue } from '../../../test/select';
 import { revealLabel } from '../../platform';
 import { sizeBaseOf } from '../../format/bytes';
 import { rateLimitOptions } from '../../rateLimit';
@@ -180,16 +181,17 @@ describe('설정: 즉시 저장', () => {
   it('동시에 받는 영상 수·연결 수·자동 이어받기를 바꾸면 바로 저장한다', async () => {
     const user = userEvent.setup();
     render(SettingsView);
-    await user.selectOptions(screen.getByRole('combobox', { name: t('settings.parallel') }), '3');
+    await pickOption(user, screen.getByRole('combobox', { name: t('settings.parallel') }), '3');
     expect(api.updateSettings).toHaveBeenLastCalledWith({ maxParallelDownloads: 3 });
-    await user.selectOptions(screen.getByRole('combobox', { name: t('settings.segments') }), '8');
+    await pickOption(user, screen.getByRole('combobox', { name: t('settings.segments') }), '8');
     expect(api.updateSettings).toHaveBeenLastCalledWith({ segmentConcurrency: 8 });
     const sw = screen.getByRole('switch', { name: t('settings.autoResume') });
     expect(sw).toHaveAttribute('aria-checked', 'false');
     await user.click(sw);
     expect(api.updateSettings).toHaveBeenLastCalledWith({ autoResumeInterrupted: true });
-    expect(screen.getByRole('combobox', { name: t('settings.parallel') })).toHaveDisplayValue('3');
-    expect(screen.getAllByRole('option', { name: /^\d$/ }).length).toBe(3 + 8);
+    expect(shownValue(screen.getByRole('combobox', { name: t('settings.parallel') }))).toBe('3');
+    expect(await readOptions(user, screen.getByRole('combobox', { name: t('settings.parallel') }))).toEqual(['1', '2', '3']);
+    expect(await readOptions(user, screen.getByRole('combobox', { name: t('settings.segments') }))).toEqual(['1', '2', '3', '4', '5', '6', '7', '8']);
   });
 
   it('잠자기 방지 토글: 기본 켬, 끄면 keepAwake 패치를 바로 보낸다(도움말이 설명으로 이어진다)', async () => {
@@ -215,12 +217,13 @@ describe('설정: 즉시 저장', () => {
   });
 
   it('속도 상한: 합계·영상 하나 두 Select, 제한 없음 + 프리셋(OS 진법 MB), 도움말이 설명으로 이어진다', async () => {
+    const user = userEvent.setup();
     render(SettingsView);
     for (const key of ['totalRate', 'jobRate'] as const) {
       const sel = screen.getByRole('combobox', { name: t(`settings.${key}`) });
       expect(sel).toHaveAccessibleDescription(t(`settings.${key}.help`));
-      expect(sel).toHaveDisplayValue(t('settings.rateLimit.off'));
-      expect(within(sel).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      expect(shownValue(sel)).toBe(t('settings.rateLimit.off'));
+      expect(await readOptions(user, sel)).toEqual([
         t('settings.rateLimit.off'),
         '1.0MB/s',
         '2.0MB/s',
@@ -237,15 +240,15 @@ describe('설정: 즉시 저장', () => {
     const user = userEvent.setup();
     render(SettingsView);
     const total = screen.getByRole('combobox', { name: t('settings.totalRate') });
-    await user.selectOptions(total, '5000000');
+    await pickOption(user, total, '5.0MB/s');
     expect(api.updateSettings).toHaveBeenLastCalledWith({ totalRateLimit: 5_000_000 });
-    expect(total).toHaveDisplayValue('5.0MB/s');
+    expect(shownValue(total)).toBe('5.0MB/s');
     const job = screen.getByRole('combobox', { name: t('settings.jobRate') });
-    await user.selectOptions(job, '1000000');
+    await pickOption(user, job, '1.0MB/s');
     expect(api.updateSettings).toHaveBeenLastCalledWith({ jobRateLimit: 1_000_000 });
-    await user.selectOptions(total, '0');
+    await pickOption(user, total, t('settings.rateLimit.off'));
     expect(api.updateSettings).toHaveBeenLastCalledWith({ totalRateLimit: null });
-    expect(total).toHaveDisplayValue(t('settings.rateLimit.off'));
+    expect(shownValue(total)).toBe(t('settings.rateLimit.off'));
   });
 
   it('프리셋은 OS 진법을 따른다(Windows 5 -> 5,242,880)', async () => {
@@ -253,17 +256,17 @@ describe('설정: 즉시 저장', () => {
     const user = userEvent.setup();
     render(SettingsView);
     const total = screen.getByRole('combobox', { name: t('settings.totalRate') });
-    expect(within(total).getByRole('option', { name: '5.0MB/s' })).toHaveValue('5242880');
-    await user.selectOptions(total, '5242880');
+    await pickOption(user, total, '5.0MB/s');
     expect(api.updateSettings).toHaveBeenLastCalledWith({ totalRateLimit: 5_242_880 });
   });
 
-  it('저장된 값이 프리셋에 없으면 크기 순 자리에 한 칸 더해 그 값으로 보인다', () => {
+  it('저장된 값이 프리셋에 없으면 크기 순 자리에 한 칸 더해 그 값으로 보인다', async () => {
+    const user = userEvent.setup();
     settings.dto = { ...base, totalRateLimit: 3_300_000, jobRateLimit: 5_000_000 };
     render(SettingsView);
     const total = screen.getByRole('combobox', { name: t('settings.totalRate') });
-    expect(total).toHaveDisplayValue('3.3MB/s');
-    expect(within(total).getAllByRole('option').map((o) => o.textContent)).toEqual([
+    expect(shownValue(total)).toBe('3.3MB/s');
+    expect(await readOptions(user, total)).toEqual([
       t('settings.rateLimit.off'),
       '1.0MB/s',
       '2.0MB/s',
@@ -276,8 +279,8 @@ describe('설정: 즉시 저장', () => {
     ]);
     // 프리셋에 있는 값은 칸이 늘지 않는다
     const job = screen.getByRole('combobox', { name: t('settings.jobRate') });
-    expect(job).toHaveDisplayValue('5.0MB/s');
-    expect(within(job).getAllByRole('option')).toHaveLength(8);
+    expect(shownValue(job)).toBe('5.0MB/s');
+    expect(await readOptions(user, job)).toHaveLength(8);
   });
 
   it('설정 저장 실패의 detail은 자세히 안이다', async () => {
@@ -314,7 +317,7 @@ describe('설정: 즉시 저장', () => {
     const { unmount } = render(SettingsView);
     const banner = within(render(AppBanners).container);
     const parallel = () => screen.getByRole('combobox', { name: t('settings.parallel') });
-    await user.selectOptions(parallel(), '1');
+    await pickOption(user, parallel(), '1');
     const alert = await screen.findByRole('alert');
     // 그 행(data-save-row) 바로 다음 형제 칸 안의 Notice
     const row = document.querySelector('[data-save-row="parallel"]')!;
@@ -330,7 +333,7 @@ describe('설정: 즉시 저장', () => {
     expect(within(notice).getAllByRole('button').map((b) => b.textContent?.trim())).toEqual([t('common.openConfigFolder')]);
     expect(notice.querySelector('details')).not.toBeNull();
     // 컨트롤은 저장값으로 돌아가고 포커스는 그 컨트롤
-    await waitFor(() => expect(parallel()).toHaveDisplayValue('2'));
+    await waitFor(() => expect(shownValue(parallel())).toBe('2'));
     await waitFor(() => expect(parallel()).toHaveFocus());
     await user.click(within(notice).getByRole('button', { name: t('common.openConfigFolder') }));
     expect(api.openAppFolder).toHaveBeenLastCalledWith('config');
@@ -345,12 +348,12 @@ describe('설정: 즉시 저장', () => {
     expect(screen.getByRole('switch', { name: t('settings.keepAwake') })).toHaveAttribute('aria-checked', 'true');
 
     // 다음 저장 성공에 걷힌다
-    await user.selectOptions(parallel(), '3');
+    await pickOption(user, parallel(), '3');
     await waitFor(() => expect(document.querySelectorAll('[data-save-failed]')).toHaveLength(0));
 
     // 설정 화면을 떠나면 걷힌다
     vi.mocked(api.updateSettings).mockRejectedValueOnce(appError('settings'));
-    await user.selectOptions(parallel(), '1');
+    await pickOption(user, parallel(), '1');
     await screen.findByRole('alert');
     unmount();
     expect(settings.rowFailure).toBeNull();
@@ -1518,9 +1521,9 @@ describe('설정: 불러오는 중 자리 표시', () => {
     await waitFor(() => expect(container.querySelectorAll('.skeleton-select')).toHaveLength(4));
     // 스위치 일곱: 받을 때마다 묻기(저장 위치, f5) + 시간대별 속도 제한(f7, 켜기 전이라 시각·값 행은 없다) + 받기 절 셋 + 알림 절 둘(f4)
     expect(container.querySelectorAll('.skeleton-switch')).toHaveLength(7);
-    // 고르는 칸 자리 표시는 같은 선택지의 꺼진 Select를 숨겨 그려 폭을 잡는다(M4 리뷰 D4: 네이티브 내용 폭·테두리까지 같다)
-    const ghosts = [...container.querySelectorAll('.skeleton-select')].map((sk) => sk.querySelector<HTMLSelectElement>('.skeleton-ghost select')!);
-    expect(ghosts.map((g) => [...g.options].map((o) => o.text))).toEqual([
+    // 고르는 칸 자리 표시는 같은 선택지의 꺼진 Select를 숨겨 그려 폭을 잡는다(M4 리뷰 D4: 내용 폭·테두리까지 같다. 폭 견본이 선택지마다 하나)
+    const ghosts = [...container.querySelectorAll('.skeleton-select')].map((sk) => sk.querySelector<HTMLButtonElement>('.skeleton-ghost button.select')!);
+    expect(ghosts.map((g) => [...g.querySelectorAll('.select-size')].map((o) => o.getAttribute('data-label')))).toEqual([
       ['1', '2', '3'],
       ['1', '2', '3', '4', '5', '6', '7', '8'],
       ...[0, 1].map(() => [...rateLabels()]),
@@ -1858,18 +1861,18 @@ describe('설정: 시간대별 속도 제한', () => {
     expect(api.updateSettings).toHaveBeenLastCalledWith({ rateWindow: { enabled: true } });
   });
 
-  it('켜져 있으면 시작·끝(시·분)·이 시간대의 최대 속도 행이 저장값으로 보인다', () => {
+  it('켜져 있으면 시작·끝(시·분)·이 시간대의 최대 속도 행이 저장값으로 보인다', async () => {
+    const user = userEvent.setup();
     settings.dto = { ...base, rateWindow: win({ enabled: true, start: 23 * 60 + 30, end: 6 * 60, totalRateLimit: 5_000_000 }) };
     render(SettingsView);
-    expect(screen.getByRole('combobox', { name: name('range.start', 'hour') })).toHaveDisplayValue('오후 11');
-    expect(screen.getByRole('combobox', { name: name('range.start', 'minute') })).toHaveDisplayValue('30');
-    expect(screen.getByRole('combobox', { name: name('range.end', 'hour') })).toHaveDisplayValue('오전 6');
-    expect(screen.getByRole('combobox', { name: name('range.end', 'minute') })).toHaveDisplayValue('00');
+    expect(shownValue(screen.getByRole('combobox', { name: name('range.start', 'hour') }))).toBe('오후 11');
+    expect(shownValue(screen.getByRole('combobox', { name: name('range.start', 'minute') }))).toBe('30');
+    expect(shownValue(screen.getByRole('combobox', { name: name('range.end', 'hour') }))).toBe('오전 6');
+    expect(shownValue(screen.getByRole('combobox', { name: name('range.end', 'minute') }))).toBe('00');
     const limit = screen.getByRole('combobox', { name: t('settings.rateWindow.limit') });
-    expect(limit).toHaveDisplayValue('5.0MB/s');
+    expect(shownValue(limit)).toBe('5.0MB/s');
     // 같은 rateLimitOptions(DC-75): 전체 속도 칸과 선택지가 같다
-    const opts = (el: HTMLElement) => within(el).getAllByRole('option').map((o) => o.textContent);
-    expect(opts(limit)).toEqual(opts(screen.getByRole('combobox', { name: t('settings.totalRate') })));
+    expect(await readOptions(user, limit)).toEqual(await readOptions(user, screen.getByRole('combobox', { name: t('settings.totalRate') })));
     // 단위 글자 '시'·'분'은 보이는 라벨이다
     expect(screen.getAllByText(t('schedule.hour'), { selector: '.time-unit' })).toHaveLength(2);
     expect(screen.getAllByText(t('schedule.minute'), { selector: '.time-unit' })).toHaveLength(2);
@@ -1881,17 +1884,21 @@ describe('설정: 시간대별 속도 제한', () => {
     render(SettingsView);
     const sh = screen.getByRole('combobox', { name: name('range.start', 'hour') });
     // 끝 20:00과 같아지는 시작 시 20은 막혀 있다. 끝 칸에서는 시작 08:00과 같아지는 8이 막혀 있다
-    expect(within(sh).getByRole('option', { name: hourLabelOf(20) })).toBeDisabled();
-    expect(within(sh).getAllByRole('option').filter((o) => (o as HTMLOptionElement).disabled)).toHaveLength(1);
+    const blocked = async (box: HTMLElement) => {
+      const out = (await openOptions(user, box)).filter(isDisabled).map((o) => o.textContent?.trim());
+      await user.keyboard('{Escape}');
+      return out;
+    };
+    expect(await blocked(sh)).toEqual([hourLabelOf(20)]);
     const eh = screen.getByRole('combobox', { name: name('range.end', 'hour') });
-    expect(within(eh).getByRole('option', { name: hourLabelOf(8) })).toBeDisabled();
-    await user.selectOptions(sh, '22');
+    expect(await blocked(eh)).toEqual([hourLabelOf(8)]);
+    await pickOption(user, sh, hourLabelOf(22));
     expect(api.updateSettings).toHaveBeenLastCalledWith({ rateWindow: { start: 22 * 60 } });
-    await user.selectOptions(screen.getByRole('combobox', { name: name('range.end', 'minute') }), '45');
+    await pickOption(user, screen.getByRole('combobox', { name: name('range.end', 'minute') }), '45');
     expect(api.updateSettings).toHaveBeenLastCalledWith({ rateWindow: { end: 20 * 60 + 45 } });
-    await user.selectOptions(screen.getByRole('combobox', { name: t('settings.rateWindow.limit') }), '10000000');
+    await pickOption(user, screen.getByRole('combobox', { name: t('settings.rateWindow.limit') }), '10.0MB/s');
     expect(api.updateSettings).toHaveBeenLastCalledWith({ rateWindow: { totalRateLimit: 10_000_000 } });
-    await user.selectOptions(screen.getByRole('combobox', { name: t('settings.rateWindow.limit') }), '0');
+    await pickOption(user, screen.getByRole('combobox', { name: t('settings.rateWindow.limit') }), t('settings.rateLimit.off'));
     expect(api.updateSettings).toHaveBeenLastCalledWith({ rateWindow: { totalRateLimit: null } });
     // 어느 패치도 시작 == 끝을 만들지 않았다
     for (const [p] of vi.mocked(api.updateSettings).mock.calls) {

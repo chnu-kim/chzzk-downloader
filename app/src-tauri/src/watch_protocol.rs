@@ -52,7 +52,7 @@ pub fn configure(app: &App, dev_url: Option<&Url>) {
 }
 
 /// 앱 상태가 없을 때(시작 실패 등)의 응답: 어떤 요청도 받지 않는다(fail closed)
-fn unavailable() -> Response<Vec<u8>> {
+pub(crate) fn unavailable() -> Response<Vec<u8>> {
     Response::builder()
         .status(503)
         .header("cache-control", "no-store")

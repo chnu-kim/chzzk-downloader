@@ -1,6 +1,6 @@
 <script lang="ts">
-  // 모두 받은 뒤 동작 고르기(f6 DC-F6.1·F6.4, UI 개편 F6-M4): 목록 제목 줄 끝의 라벨 + 네이티브 Select(patterns.md §6.3, ADR-0401).
-  // 못 하는 항목은 숨기지 않고 `<option disabled>`이고, 그런 항목이 하나라도 있으면 이유 한 줄(C-f6-6)이 Select의 설명이다(§6.4).
+  // 모두 받은 뒤 동작 고르기(f6 DC-F6.1·F6.4, UI 개편 F6-M4): 목록 제목 줄 끝의 라벨 + Select(patterns.md §6.3, ADR-0401).
+  // 못 하는 항목은 숨기지 않고 꺼진 항목이고, 그런 항목이 하나라도 있으면 이유 한 줄(C-f6-6)이 Select의 설명이다(§6.4).
   // 제목 줄 아래 두 줄(`AfterDoneLines`)과 짝이다: 이유 줄의 id를 같은 `uid`로 만든다
   import { afterDoneOptions } from '../../afterDone';
   import type { AfterActionDto } from '../../bindings';

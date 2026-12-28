@@ -3,6 +3,7 @@
 //! - `part`: `.part`·sidecar와 크래시 불변식
 //! - `retry`: 재시도 정책과 실패 분류
 //! - `progressive`: PD mp4 단일 GET + Range 이어받기
+//! - `progressive_range`: 일반 영상의 구간만 받는다. 자르기 계산은 `cut`
 //! - `segmented`: 빠른 다시보기 HLS fMP4, 순서 보장 동시 fetch
 //! - `live`: 진행 중인 생방송 HLS fMP4, playlist를 계속 읽어 새 세그먼트를 이어 받는다
 //! - `live_audit`: 생방송 녹화 실측용 사건 로그(target·필드)와 재조회 이어짐 판정
@@ -20,11 +21,13 @@
 //! 실패·취소 시 `.part`와 sidecar를 남긴다(checkpoint 후). `is_resumable() == false`인 오류만 지운다.
 //! 단 `resolve` 실패와 작업 도중 재조회의 지문 불일치는 남긴다(`Job::keep_partial`).
 
+pub(crate) mod cut;
 pub mod defrag;
 pub(crate) mod live;
 pub mod live_audit;
 pub mod part;
 pub(crate) mod progressive;
+pub(crate) mod progressive_range;
 pub mod retry;
 pub(crate) mod segmented;
 pub mod throttle;
@@ -90,9 +93,9 @@ pub struct DownloadRequest {
     /// 생방송만: 녹화하려는 방송의 번호(`Source::Live::live_id`). 있으면 시작할 때 조회한 방송과 견주어, 다르면 녹화하지 않고
     /// `NotLive`로 끝낸다(줄에서 기다리는 사이 새 방송이 켜졌을 수 있다, core.md 구현 중 변경 89). `None`은 가리지 않는다(옛 작업)
     pub live_id: Option<u64>,
-    /// 빠른 다시보기만: 이 시각 구간만 받는다(기능 ②). `None`은 전체다.
-    /// `Some`이면 `expected_kind`가 `LiveRewindHls`여야 하고, 아니면 `Unsupported(RangeNotHls)`다.
-    /// 결과는 마무리 때 일반 mp4로 바꾼다(`finish`).
+    /// 이 시각 구간만 받는다(기능 ②). `None`은 전체다. 빠른 다시보기와 일반 영상(클립·오디오만 받기 제외)만 되고, 그 밖은
+    /// `Unsupported(RangeNotHls)`다. 빠른 다시보기 결과는 마무리 때 일반 mp4로 바꾸고(`finish`), 일반 영상은 새 색인을 앞에
+    /// 붙여 처음부터 일반 mp4로 쓴다(`progressive_range`).
     pub range: Option<TimeRange>,
     /// 마무리에서 제목·채널·날짜·원본 주소와 표지를 mp4에 넣는다(mp4-metadata.md). 셸이 설정에서 정한다. 코어 기본값은
     /// 없다(모든 생성자가 값을 준다). 실패해도 받기는 성공이다(표지나 태그만 빠진다).
@@ -408,7 +411,7 @@ impl Chzzk {
             return Err(Error::Unsupported(Unsupported::AudioOutputMismatch));
         }
         if let Some(r) = req.range {
-            if req.expected_kind != PlaybackKind::LiveRewindHls {
+            if !accepts_range(&req.content, &req.quality_id, req.expected_kind) {
                 return Err(Error::Unsupported(Unsupported::RangeNotHls));
             }
             if let Some(e) = r.end_ms
@@ -448,6 +451,17 @@ impl Chzzk {
                 Err(e)
             }
         }
+    }
+}
+
+/// 구간을 받을 수 있는 요청인가. 클립은 짧아 구간이 없고, 오디오 rep은 조각 구조라 자르지 않는다. 셸도 이 규칙을 쓴다.
+pub fn accepts_range(content: &ContentRef, quality_id: &str, kind: PlaybackKind) -> bool {
+    match kind {
+        PlaybackKind::LiveRewindHls => true,
+        PlaybackKind::Progressive => {
+            matches!(content, ContentRef::Video { .. }) && quality_id != AUDIO_QUALITY_ID
+        }
+        PlaybackKind::Live => false,
     }
 }
 
@@ -499,7 +513,10 @@ async fn run(job: &mut Job<'_>, part: &mut Option<PartFile>) -> Result<DownloadO
         });
     }
     match resolved.source {
-        Source::Progressive { reps } => progressive::run(job, reps, part).await,
+        Source::Progressive { reps } => match job.req.range {
+            Some(r) => progressive_range::run(job, reps, r, part).await,
+            None => progressive::run(job, reps, part).await,
+        },
         Source::LiveRewindHls { master_url, tracks } => {
             segmented::run(job, master_url, tracks, part).await
         }

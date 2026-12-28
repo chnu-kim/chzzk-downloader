@@ -1555,6 +1555,131 @@ impl From<&DelegatedChannel> for ChannelRefDto {
     }
 }
 
+/// `list_channels`: 목록을 볼 수 있는 채널 하나
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct MyChannelDto {
+    pub channel_id: String,
+    pub channel_name: String,
+    /// 로그인한 채널이면 참, 맡은 채널이면 거짓
+    pub own: bool,
+}
+
+/// 채널 영상 목록의 항목 하나. `Debug`는 제목을 찍지 않는다.
+#[derive(Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelVideoDto {
+    pub video_no: u64,
+    pub title: String,
+    /// 방송에서 온 영상이면 참, 올린 영상이면 거짓
+    pub replay: bool,
+    /// 게시 시각(unix ms)
+    pub published_ms: Option<u64>,
+    /// 게시 시각, 치지직이 준 문자열 그대로
+    pub publish_date: Option<String>,
+    pub duration_secs: Option<f64>,
+    pub adult: bool,
+    /// `<img>`가 읽을 앱 전용 주소. 그림이 없으면 `null`
+    pub thumbnail: Option<String>,
+}
+
+impl std::fmt::Debug for ChannelVideoDto {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ChannelVideoDto")
+            .field("video_no", &self.video_no)
+            .field("published_ms", &self.published_ms)
+            .field("thumbnail", &self.thumbnail)
+            .finish_non_exhaustive()
+    }
+}
+
+/// `list_channel_videos` 결과. 게시일 내림차순이다.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelVideosDto {
+    /// 어느 채널의 응답인가(채널을 바꾼 뒤 늦게 온 것을 버리는 데 쓴다)
+    pub channel_id: String,
+    pub videos: Vec<ChannelVideoDto>,
+    /// 끝까지 받지 못했다. 개수를 채널 전체로 보이면 안 된다
+    pub truncated: bool,
+    /// 이 목록을 치지직에서 받은 시각(unix 초)
+    pub fetched_at: u64,
+    /// 있으면 새로 불러오지 못해 저장해 둔 목록을 준 것이다
+    pub error: Option<AppError>,
+}
+
+/// 채널 클립 목록의 항목 하나. `Debug`는 제목을 찍지 않는다.
+#[derive(Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelClipDto {
+    pub clip_id: String,
+    pub title: String,
+    /// 만든 시각, 치지직이 준 문자열 그대로
+    pub created_date: Option<String>,
+    pub duration_secs: Option<f64>,
+    pub adult: bool,
+    /// `<img>`가 읽을 앱 전용 주소. 그림이 없으면 `null`
+    pub thumbnail: Option<String>,
+}
+
+impl std::fmt::Debug for ChannelClipDto {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ChannelClipDto")
+            .field("clip_id", &self.clip_id)
+            .field("created_date", &self.created_date)
+            .field("thumbnail", &self.thumbnail)
+            .finish_non_exhaustive()
+    }
+}
+
+/// `list_channel_clips` 결과 한 쪽.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelClipsDto {
+    pub channel_id: String,
+    pub clips: Vec<ChannelClipDto>,
+    /// 다음 쪽을 부를 때 넘길 값. 없으면 더 없다
+    pub next_cursor: Option<String>,
+    /// 더 있을 수 있지만 부를 수 없다(되풀이되는 응답·상한·읽지 못한 항목·저장해 둔 목록의 끝)
+    pub truncated: bool,
+    pub fetched_at: u64,
+    /// 있으면 새로 불러오지 못해 저장해 둔 목록을 준 것이다
+    pub error: Option<AppError>,
+}
+
+/// 지금 하는 방송. `Debug`는 제목을 찍지 않는다.
+#[derive(Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelLiveDto {
+    /// 방송 번호
+    pub live_id: u64,
+    pub title: String,
+    /// 방송 시작 시각, 치지직이 준 문자열 그대로
+    pub open_date: Option<String>,
+    pub adult: bool,
+    /// `<img>`가 읽을 앱 전용 주소
+    pub thumbnail: Option<String>,
+}
+
+impl std::fmt::Debug for ChannelLiveDto {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ChannelLiveDto")
+            .field("live_id", &self.live_id)
+            .field("open_date", &self.open_date)
+            .field("thumbnail", &self.thumbnail)
+            .finish_non_exhaustive()
+    }
+}
+
+/// `channel_live_status` 결과.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelLiveStatusDto {
+    pub channel_id: String,
+    /// 방송 중이 아니면 `null`
+    pub live: Option<ChannelLiveDto>,
+}
+
 /// 편집자 상태
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]

@@ -464,6 +464,13 @@ test('막힌 이유: aria-describedby 이유가 바닥 고정 줄에 덮이면 �
   expect(hit(await sel('disabled', 'sbad', true), 'sticky', 'reason-hidden', /\.sbad/)).toBe(true);
   expect(hit(await sel('disabled', 'sgood', false), 'sticky', 'reason-hidden', /\.sgood/)).toBe(false);
   expect(hit(await sel('', 'snone', true), 'sticky', 'reason-hidden', /\.snone/)).toBe(false);
+  // 직접 그린 고르는 칸(ADR-0804): 닫힌 칸은 폭 견본의 data-off가 못 고르는 선택지를 말한다
+  const box = (off: string, cls: string, cover: boolean) =>
+    run2(page, `<div style="height:256px;overflow:auto"><p style="height:150px;margin:0"></p><button role="combobox" aria-expanded="false" class="${cls}" aria-describedby="why5">아무것도 안 하기<span ${off}></span></button>
+      <p id="why5" style="margin:0">이 컴퓨터에서 앱이 쓸 수 없는 항목은 꺼 두었어요.</p><p style="height:400px"></p>${cover ? '<div style="position:sticky;bottom:0;height:90px;background:#fff">바닥</div>' : ''}</div>`);
+  expect(hit(await box('data-off', 'cbad', true), 'sticky', 'reason-hidden', /\.cbad/)).toBe(true);
+  expect(hit(await box('data-off', 'cgood', false), 'sticky', 'reason-hidden', /\.cgood/)).toBe(false);
+  expect(hit(await box('', 'cnone', true), 'sticky', 'reason-hidden', /\.cnone/)).toBe(false);
 });
 
 // (UI 개편 MG2, decisions.md 개정 17) 이유·막힌 컨트롤과 지금 키보드 포커스가 포커스의 스크롤 영역 보이는 높이에 함께 들어가지 않으면
@@ -547,9 +554,14 @@ test('잘림: 입력 요소가 아닌 읽기 전용 글 칸(role=textbox)이 감
 test('글자 여백: 테두리 있는 단추의 글자가 변에 닿으면 잡고, 안쪽 여백이 있는 쌍둥이는 잡지 않는다', async ({ page }) => {
   const r = await run2(page, `
     <button class="bad" style="border:1px solid #000;padding:0;font-size:20px;line-height:1;background:#fff">값을 찾는 방법</button>
-    <button class="good" style="border:1px solid #000;padding:4px 10px;font-size:20px;line-height:1;background:#fff">값을 찾는 방법</button>`);
+    <button class="good" style="border:1px solid #000;padding:4px 10px;font-size:20px;line-height:1;background:#fff">값을 찾는 방법</button>
+    <button class="cut-good" style="border:1px solid #000;padding:4px 10px;width:80px;display:grid;font-size:20px;line-height:1.4;background:#fff"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">값을 찾는 아주 긴 방법</span></button>
+    <button class="cut-bad" style="border:1px solid #000;padding:4px 0;width:80px;display:grid;font-size:20px;line-height:1.4;background:#fff"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">값을 찾는 아주 긴 방법</span></button>`);
   expect(hit(r, 'text-inset', 'touch', /\.bad/)).toBe(true);
   expect(hit(r, 'text-inset', 'touch', /\.good/)).toBe(false);
+  // 스스로 말줄임하는 글 칸은 보이는 폭으로 잰다(ADR-0804). 칸이 변에 붙어 있으면 여전히 닿음이다
+  expect(hit(r, 'text-inset', 'touch', /cut-good/)).toBe(false);
+  expect(hit(r, 'text-inset', 'touch', /cut-bad/)).toBe(true);
 });
 
 test('비텍스트 대비: 흐린 칸 경계·흐린 아이콘·0% 트랙·트랙과 같은 채움을 잡고, 3:1 쌍둥이는 잡지 않는다', async ({ page }) => {
@@ -686,6 +698,8 @@ test('배치: 표시와 떨어진 라벨·칸 밖 ▾·좁은 열·들여 쓴 �
      <label class="ch good-ch"><input type="radio" class="sr" name="b"><span class="dot" aria-hidden="true"></span><span class="lab">짧은 라벨</span></label>
      <div class="sw" style="position:relative;width:400px"><select class="bad-sel" style="width:120px"><option>하나</option></select><svg style="position:absolute;right:0;top:4px" width="16" height="16"></svg></div>
      <div class="sw" style="position:relative;width:120px"><select class="good-sel" style="width:120px"><option>하나</option></select><svg style="position:absolute;right:4px;top:4px" width="16" height="16"></svg></div>
+     <div class="select-wrap" style="position:relative;width:400px"><button role="combobox" aria-expanded="false" class="bad-cmb" style="width:120px">하나</button><svg style="position:absolute;right:0;top:4px" width="16" height="16"></svg></div>
+     <div class="select-wrap" style="position:relative;width:120px"><button role="combobox" aria-expanded="false" class="good-cmb" style="width:120px">하나</button><svg style="position:absolute;right:4px;top:4px" width="16" height="16"></svg></div>
      <div style="width:60px"><p class="bad-sq" style="margin:0">아주 긴 라벨이 좁은 열에 들어가 여러 줄로 쪼개지는 모습을 만든다</p></div>
      <div class="row" style="display:block"><div class="row-main">라벨</div><div class="row-control bad-ind" style="margin-left:28px"><input aria-label="x"></div></div>
      <div class="row" style="display:block"><div class="row-main">라벨</div><div class="row-control good-ind"><input aria-label="y"></div></div>
@@ -696,6 +710,7 @@ test('배치: 표시와 떨어진 라벨·칸 밖 ▾·좁은 열·들여 쓴 �
   );
   expect(hit(r, 'layout', 'choice-detached', /bad-ch/)).toBe(true);
   expect(hit(r, 'layout', 'select-arrow', /bad-sel/)).toBe(true);
+  expect(hit(r, 'layout', 'select-arrow', /bad-cmb/)).toBe(true);
   expect(hit(r, 'layout', 'squeezed', /bad-sq/)).toBe(true);
   expect(hit(r, 'layout', 'stack-indent', /bad-ind/)).toBe(true);
   expect(hit(r, 'layout', 'placeholder-font', /bad-ph/)).toBe(true);

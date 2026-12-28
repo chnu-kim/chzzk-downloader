@@ -18,6 +18,7 @@ pub mod show;
 pub mod sink;
 pub mod smoke;
 pub mod status;
+pub mod thumb_protocol;
 pub mod update_io;
 pub mod watch_protocol;
 pub mod webview_win;
@@ -245,6 +246,10 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
             commands::watch_open,
             commands::watch_close,
             commands::open_content_page,
+            commands::list_channels,
+            commands::list_channel_videos,
+            commands::list_channel_clips,
+            commands::channel_live_status,
             commands::set_local_offset,
             commands::resolve_crash_report,
             commands::acknowledge_crash,
@@ -741,7 +746,8 @@ fn setup<R: Runtime>(
                 p.video_dir().ok(),
                 p.download_dir().ok(),
                 p.home_dir().ok(),
-            ),
+            )
+            .with_cache(app_dirs::cache_dir(&p.app_cache_dir()?)),
             None,
             None,
         ),
@@ -844,6 +850,7 @@ fn setup<R: Runtime>(
     let auth_arc = state.auth.clone();
     // 미리보기 주소 base·앱 출처(ACAO)는 OS·dev 여부로 정한다(PV1·PV11)
     watch_protocol::configure(&state, app.config().build.dev_url.as_ref());
+    thumb_protocol::configure(&state, app.config().build.dev_url.as_ref());
     // 진단 정보의 웹뷰 버전(DC-F3.5): 시작 때 한 번 묻는다. 못 얻으면 None(보고에는 unknown)
     state.set_webview_version(tauri::webview_version().ok().as_deref());
     app.manage(state);
@@ -981,7 +988,7 @@ pub fn run() {
     };
 
     // 받기 전 미리보기 `<video>`가 읽는 사용자 정의 주소(preview.md PV2). 상태가 없으면 503(fail closed)
-    let app = watch_protocol::register(builder)
+    let app = thumb_protocol::register(watch_protocol::register(builder))
         .manage(ShowGate::default())
         // 아래 플러그인은 Rust에서만 부른다. capabilities에 플러그인 권한을 주지 않는다.
         .plugin(tauri_plugin_dialog::init())

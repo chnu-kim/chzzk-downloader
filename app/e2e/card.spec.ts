@@ -360,11 +360,13 @@ test.describe('미리보기 상자(DC-37)', () => {
 
   test('T37.7 장면별 .watch 개수', async ({ app }) => {
     const want: Array<[string, number, number]> = [
-      ['card-watch-idle', 1, 0],
+      // 일반 VOD: 구간 줄과 미리보기가 함께 있다(app.md 구현 중 변경 985)
+      ['card-watch-idle', 1, 1],
       ['card-rewind-default', 0, 1],
       ['card-not-own', 0, -1],
       ['x-card-partial-recording-nofree', 0, 0],
-      ['x-card-own-unknown', 0, 0],
+      // 소유권을 모르는 일반 VOD: 구간 줄은 숨기지 않고 꺼진 채다(DC-39)
+      ['x-card-own-unknown', 0, 1],
     ];
     for (const [slug, watch, edit] of want) {
       await openScene(app, slug, W1366);

@@ -23,7 +23,7 @@ use crate::model::{ContentRef, PlaybackKind, TimeRange};
 
 /// sidecar 형식 버전. 전체 받기·생방송은 1 그대로다(올리면 진행 중인 모든 `.part`가 불일치로 지워진다)
 pub const SIDECAR_VERSION: u8 = 1;
-/// 구간 받기 sidecar 버전. `hls.range`가 있을 때만 쓴다. 옛 앱은 이 값을 모르므로 `same_job`이 false다
+/// 구간 받기 sidecar 버전. `hls.range`나 `pd_range`가 있을 때만 쓴다. 옛 앱은 이 값을 모르므로 `same_job`이 false다
 pub const SIDECAR_VERSION_RANGE: u8 = 2;
 
 /// 쓰기 버퍼 크기.
@@ -56,6 +56,10 @@ pub struct Sidecar {
     pub progressive: Option<ProgressiveState>,
     #[serde(default)]
     pub hls: Option<HlsState>,
+    /// 일반 영상(PD) 구간 받기의 상태(sidecar v2, core.md 구현 중 변경 91). 이때 `progressive.total_len`은 원본이 아니라
+    /// 결과 파일의 크기다. 전체 받기·빠른 다시보기에는 없다(직렬화하지 않는다)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pd_range: Option<PdRange>,
     /// 생방송 녹화 작업의 고유값(`DownloadRequest::recording_id`). 같은 값의 요청만 이 `.part`를 마무리하거나 지운다.
     /// v0.7.0이 쓴 sidecar에는 없다(`None`, core.md 61 호환 규칙)
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -73,13 +77,17 @@ impl Sidecar {
             committed_len: 0,
             progressive: None,
             hls: None,
+            pd_range: None,
             recording_id: None,
         }
     }
 
-    /// 이 sidecar가 기록한 요청 구간(`hls.range`). 없으면 전체 받기다.
+    /// 이 sidecar가 기록한 요청 구간(`hls.range`·`pd_range`). 없으면 전체 받기다.
     pub fn range(&self) -> Option<TimeRange> {
-        self.hls.and_then(|h| h.range).map(|r| r.time_range())
+        self.hls
+            .and_then(|h| h.range)
+            .map(|r| r.time_range())
+            .or_else(|| self.pd_range.map(|r| r.time_range()))
     }
 
     /// 이 sidecar를 쓴 작업의 주인 열쇠(`create`의 소유 재확인, 완료 뒤 sidecar 삭제가 쓴다).
@@ -105,7 +113,7 @@ impl Sidecar {
         kind: PlaybackKind,
         range: Option<TimeRange>,
     ) -> bool {
-        let has_range = self.hls.is_some_and(|h| h.range.is_some());
+        let has_range = self.range().is_some();
         let version_ok = match self.v {
             SIDECAR_VERSION => !has_range,
             SIDECAR_VERSION_RANGE => has_range,
@@ -151,6 +159,45 @@ impl Sidecar {
 pub struct ProgressiveState {
     /// 전체 크기. 서버가 길이를 주지 않았으면 `None`.
     pub total_len: Option<u64>,
+}
+
+/// 일반 영상(PD) 구간 받기 상태(sidecar v2). 원본과 자르기 계획의 지문이다.
+///
+/// `.part`는 `[새 머리 head_len][원본 data_start..data_end]` 배치라, 다음에 받을 원본 위치는
+/// `data_start + (받은 크기 - head_len)`이다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PdRange {
+    /// 사용자가 요청한 시각. 같은 작업인지 비교할 때 쓴다
+    pub start_ms: u64,
+    #[serde(default)]
+    pub end_ms: Option<u64>,
+    /// 원본 파일 크기
+    pub src_len: u64,
+    /// 원본 앞부분(`moov` 끝까지)의 길이와 crc32
+    pub index_len: u64,
+    pub index_crc: u32,
+    /// 옮길 원본 바이트 범위
+    pub data_start: u64,
+    pub data_end: u64,
+    /// 새 머리(`ftyp` + `moov` + `mdat` 헤더)의 길이와 crc32. 앱 버전이 바뀌어 자르는 계산이 달라졌는지 본다
+    pub head_len: u64,
+    pub head_crc: u32,
+}
+
+impl PdRange {
+    /// 요청 구간.
+    pub fn time_range(&self) -> TimeRange {
+        TimeRange {
+            start_ms: self.start_ms,
+            end_ms: self.end_ms,
+        }
+    }
+
+    /// 원본이 같은가(크기와 색인 지문).
+    pub fn same_source(&self, o: &PdRange) -> bool {
+        (self.src_len, self.index_len, self.index_crc) == (o.src_len, o.index_len, o.index_crc)
+    }
 }
 
 /// HLS 이어받기 상태와 playlist 지문.

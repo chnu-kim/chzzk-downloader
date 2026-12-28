@@ -84,9 +84,15 @@ mod tests {
     }
 
     #[test]
-    fn not_own_content_text_is_in_errors_ts() {
+    fn reused_error_text_is_in_errors_ts() {
         let e = errors();
-        for s in [NOT_OWN_TITLE, NOT_OWN_TITLE_DELEGATED, NOT_OWN_BODY] {
+        for s in [
+            NOT_OWN_TITLE,
+            NOT_OWN_TITLE_DELEGATED,
+            NOT_OWN_BODY,
+            RANGE_UNSUPPORTED_TITLE,
+            RANGE_UNSUPPORTED_BODY,
+        ] {
             assert!(e.contains(s), "errors.ts에 없다: {s}");
         }
     }

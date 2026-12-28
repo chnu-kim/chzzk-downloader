@@ -7,6 +7,7 @@ import { resolved } from '../src/test/fixtures';
 import { job, prog } from '../src/test/jobFixtures';
 import { t } from './copy';
 import { expect, test } from './fixtures';
+import { activeOption, listOf, pick } from './select';
 import type { Page } from '@playwright/test';
 
 const select = (page: Page) => page.getByRole('combobox', { name: t('afterDone.label') });
@@ -16,20 +17,34 @@ test('키보드만으로 고르고 되돌리며, 상태 줄이 따라온다(AC-F
   const { page } = app;
   await app.open();
   const sel = select(page);
-  await expect(sel).toHaveValue('nothing');
+  await expect(sel).toHaveText(t('afterDone.none'));
   // Tab으로 닿는다(사양 F6 (1) 키보드): 목록 제목(프로그램 초점만 받는 머리)에서 Tab 한 번이 Select다(빈 목록이라 [완료 항목 지우기] 없음).
   // Select에 tabindex=-1이 붙거나 제목 줄이 inert 층에 들어가면 여기서 빨개진다(F6-M4 리뷰 D6)
   await page.getByRole('heading', { name: t('list.title'), exact: true }).focus();
   await page.keyboard.press('Tab');
   await expect(sel).toBeFocused();
+  // 여는 것도 움직이는 것도 값을 바꾸지 않는다: 끄기를 지나가다 고르는 일이 없다(ADR-0804)
   await page.keyboard.press('ArrowDown');
-  await expect(sel).toHaveValue('sleep');
+  await expect(listOf(sel)).toBeVisible();
+  await page.keyboard.press('End');
+  await expect(await activeOption(sel)).toHaveText(t('afterDone.shutdown'));
+  await expect(sel).toHaveText(t('afterDone.none'));
+  await page.keyboard.press('ArrowUp');
+  await expect(await activeOption(sel)).toHaveText(t('afterDone.sleep'));
+  await app.axe('목록 제목 줄 Select 펼침');
+  expect(await app.args('set_after_action')).toEqual([]);
+  await page.keyboard.press('Enter');
+  await expect(sel).toHaveText(t('afterDone.sleep'));
   await expect(page.getByText(t('afterDone.status.sleep'))).toBeVisible();
+  await page.keyboard.press('Enter');
   await page.keyboard.press('ArrowDown');
-  await expect(sel).toHaveValue('shutDown');
+  await page.keyboard.press('Space');
+  await expect(sel).toHaveText(t('afterDone.shutdown'));
   await expect(page.getByText(t('afterDone.status.shutdown'))).toBeVisible();
   await page.keyboard.press('Home');
-  await expect(sel).toHaveValue('nothing');
+  await page.keyboard.press('Tab');
+  await expect(sel).toHaveText(t('afterDone.none'));
+  await expect(sel).not.toBeFocused();
   await expect(page.getByText(t('afterDone.status.shutdown'))).toHaveCount(0);
   expect((await app.args('set_after_action')).map((a) => (a as { choice: string }).choice)).toEqual(['sleep', 'shutDown', 'nothing']);
   await app.axe('목록 제목 줄 Select');
@@ -40,21 +55,26 @@ test('고를 수 없는 항목은 꺼진 채 보이고 이유 줄이 설명이�
   await app.open({ platform: 'macos', afterAction: { sleep: 'notVerified', shutDown: 'notVerified' } });
   const sel = select(page);
   await expect(sel).toHaveAccessibleDescription(t('platform.mac.afterDoneReason'));
-  await expect(sel.locator('option[value="sleep"]')).toBeDisabled();
-  await expect(sel.locator('option[value="shutDown"]')).toBeDisabled();
   await sel.focus();
+  await page.keyboard.press('Enter');
+  const off = listOf(sel).getByRole('option', { disabled: true });
+  await expect(off).toHaveText([t('afterDone.sleep'), t('afterDone.shutdown')]);
   await page.keyboard.press('ArrowDown');
-  await expect(sel).toHaveValue('nothing');
+  await expect(await activeOption(sel)).toHaveText(t('afterDone.none'));
+  // aria-disabled라 Playwright가 켜질 때까지 기다린다: 기다리지 않고 누른다
+  await off.first().click({ force: true });
+  await expect(listOf(sel)).toBeVisible();
+  await expect(sel).toHaveText(t('afterDone.none'));
   expect(await app.args('set_after_action')).toEqual([]);
   // 꺼진 선택지의 글자색은 흐린 글자 토큰이다(opacity 아님, DC-F6.1, F6-M4 리뷰 D4)
-  const look = await sel.evaluate((s) => {
+  const look = await listOf(sel).evaluate((s) => {
     const probe = document.createElement('span');
     probe.style.color = 'var(--fg-disabled)';
     document.body.append(probe);
     const want = getComputedStyle(probe).color;
     probe.remove();
-    const o = s.querySelector('option[value="sleep"]') as HTMLOptionElement;
-    const on = s.querySelector('option[value="nothing"]') as HTMLOptionElement;
+    const o = s.querySelector('[aria-disabled="true"]')!;
+    const on = s.querySelector('[role="option"]:not([aria-disabled])')!;
     return { want, got: getComputedStyle(o).color, opacity: getComputedStyle(o).opacity, enabled: getComputedStyle(on).color };
   });
   expect(look.got).toBe(look.want);
@@ -91,7 +111,7 @@ test('D9: [더 기다리기]는 30초로 되돌리고, 창이 비활성이면 �
   await expect(d).toBeHidden();
   expect(await app.ctl((c) => c.afterActionExecuted(), null)).toEqual(['shutDown']);
   // 실행 뒤 선택은 아무것도 안 하기
-  await expect(select(page)).toHaveValue('nothing');
+  await expect(select(page)).toHaveText(t('afterDone.none'));
   // 경고 알림은 한 번뿐
   expect(await app.ctl((c) => c.afterActionNotified(), null)).toHaveLength(1);
 });
@@ -107,7 +127,7 @@ test('D9: Esc는 켜 두기와 같고(실행 0) 선택은 아무것도 안 하�
   await page.clock.runFor(60_000);
   expect(await app.ctl((c) => c.afterActionExecuted(), null)).toEqual([]);
   expect(await app.ctl((c) => c.afterActionNotified(), null)).toEqual([]);
-  await expect(select(page)).toHaveValue('nothing');
+  await expect(select(page)).toHaveText(t('afterDone.none'));
 });
 
 test('카운트다운 중 새 받기가 들어오면 닫히고 실행 0·선택 유지·상태 줄 보임(AC-F6-08)', async ({ app }) => {
@@ -139,7 +159,7 @@ test('카운트다운 중 새 받기가 들어오면 닫히고 실행 0·선택 
   await expect(d9(page)).toBeHidden();
   await page.clock.runFor(60_000);
   expect(await app.ctl((c) => c.afterActionExecuted(), null)).toEqual([]);
-  await expect(select(page)).toHaveValue('shutDown');
+  await expect(select(page)).toHaveText(t('afterDone.shutdown'));
   await expect(page.getByText(t('afterDone.status.shutdown'))).toBeVisible();
 });
 
@@ -191,11 +211,11 @@ test('잠재우기가 실패하면 Select 아래 안내가 뜨고 [✕]로 닫�
   await page.locator('.notice').filter({ has: alert }).getByRole('button', { name: t('common.close') }).click();
   await expect(alert).toHaveCount(0);
   // 다시 실패시키고 이번에는 Select를 다시 고르면 사라진다
-  await select(page).selectOption('sleep');
+  await pick(select(page), t('afterDone.sleep'));
   await app.ctl((c) => c.fireAfterAction(), null);
   await expect(d).toBeVisible();
   await page.clock.runFor(31_000);
   await expect(alert).toBeVisible();
-  await select(page).selectOption('shutDown');
+  await pick(select(page), t('afterDone.shutdown'));
   await expect(alert).toHaveCount(0);
 });

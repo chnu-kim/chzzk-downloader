@@ -47,7 +47,8 @@ fn tauri_view(ctx: Context<MockRuntime>) -> (Layout, AppPaths) {
         p.video_dir().ok(),
         p.download_dir().ok(),
         p.home_dir().ok(),
-    );
+    )
+    .with_cache(layout.cache.join("channels"));
     (layout, paths)
 }
 

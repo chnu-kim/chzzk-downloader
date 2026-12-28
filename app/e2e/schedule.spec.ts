@@ -11,9 +11,11 @@
 import type { Page } from '@playwright/test';
 import { resolved } from '../src/test/fixtures';
 import { job } from '../src/test/jobFixtures';
+import { hourLabel } from '../src/lib/schedule';
 import { jobRowName } from '../src/test/jobRow';
 import { t } from './copy';
 import { expect, test } from './fixtures';
+import { activeOption } from './select';
 
 const r = resolved();
 const ASK = '/e2e/외장 디스크/다른 폴더';
@@ -84,25 +86,51 @@ async function loadCardByKeyboard(p: Page) {
   await expect(downloadBtn(p)).not.toHaveAttribute('aria-disabled', 'true');
 }
 
-/** 키보드만으로 펼치고 시를 한 칸 올리고(화살표, Chromium 기본 키) 분을 15로, [예약]을 Enter로 누른다 */
+/** 키보드만으로 펼치고 시를 한 칸 올리고(화살표로 가리키고 Enter) 분을 15로, [예약]을 Enter로 누른다 */
 async function scheduleByKeyboard(p: Page) {
   await tabTo(p, t('card.schedule'));
   await p.keyboard.press('Enter');
   await expect(group(p)).toBeVisible();
   const hour = group(p).getByRole('combobox', { name: t('schedule.hour') });
   await expect(hour).toBeFocused();
-  const before = Number(await hour.inputValue());
-  // 고정 시각에서 처음 값은 11시다. 23시(마지막 선택지)였다면 아래 화살표로 값이 바뀌지 않는다: 아래 경계 시험이 따로 본다
-  expect(before).toBe(11);
+  // 고정 시각에서 처음 값은 11시다. 23시(마지막 선택지)였다면 아래 화살표가 갈 곳이 없다: 아래 경계 시험이 따로 본다
+  const before = 11;
+  await expect(hour).toHaveText(hourLabel(before));
+  await p.keyboard.press('Enter');
   await p.keyboard.press('ArrowDown');
-  await expect(hour).toHaveValue(String(before + 1));
+  await expect(hour).toHaveText(hourLabel(before));
+  await p.keyboard.press('Enter');
+  await expect(hour).toHaveText(hourLabel(before + 1));
   await p.keyboard.press('Tab');
   const minute = group(p).getByRole('combobox', { name: t('schedule.minute') });
   await expect(minute).toBeFocused();
   await p.keyboard.press('ArrowDown');
-  await expect(minute).toHaveValue('15');
+  await p.keyboard.press('ArrowDown');
+  await p.keyboard.press('Enter');
+  await expect(minute).toHaveText('15');
   return { hour: before + 1, minute: 15 };
 }
+
+test('예약을 열면 시 칸이 포커스를 갖고, 포커스 테두리는 키보드로 열 때만 보인다', async ({ app }) => {
+  const { page } = app;
+  await app.open({ resolve: { [r.url]: r } });
+  await loadCardByKeyboard(page);
+  const hour = group(page).getByRole('combobox', { name: t('schedule.hour') });
+  const ring = () => hour.evaluate((el) => el.matches(':focus-visible'));
+  await tabTo(page, t('card.schedule'));
+  await page.keyboard.press('Enter');
+  await expect(hour).toBeFocused();
+  expect(await ring()).toBe(true);
+  const toggle = card(page).getByRole('button', { name: t('card.schedule'), exact: true });
+  await toggle.click();
+  await expect(hour).toHaveCount(0);
+  await toggle.click();
+  await expect(hour).toBeFocused();
+  expect(await ring()).toBe(false);
+  // 마우스로 열어도 이어서 키보드로 고른다
+  await page.keyboard.press('Enter');
+  await expect(hour).toHaveAttribute('aria-expanded', 'true');
+});
 
 test('AC-F7-11 키보드만으로 예약: 펼침 axe 0, [예약]으로 예약 시각과 함께 한 번 등록, 행은 예약됨', async ({ app }) => {
   const { page } = app;
@@ -131,7 +159,7 @@ test('AC-F7-11 키보드만으로 예약: 펼침 axe 0, [예약]으로 예약 �
   await app.axe('예약 행');
 });
 
-test('시 칸 경계: 처음 값이 마지막 선택지(23시)면 아래 화살표는 그대로 23시(엔진 기본 키, 0시로 돌지 않는다), 위 화살표는 22시', async ({ app }) => {
+test('시 칸 경계: 처음 값이 마지막 선택지(23시)면 아래 화살표는 그대로 23시(0시로 돌지 않는다), 위 화살표는 22시', async ({ app }) => {
   const { page } = app;
   await page.clock.setFixedTime(LAST_HOUR_NOW);
   await app.open({ resolve: { [r.url]: r } });
@@ -140,11 +168,14 @@ test('시 칸 경계: 처음 값이 마지막 선택지(23시)면 아래 화살�
   await page.keyboard.press('Enter');
   const hour = group(page).getByRole('combobox', { name: t('schedule.hour') });
   await expect(hour).toBeFocused();
-  await expect(hour).toHaveValue('23');
+  await expect(hour).toHaveText(hourLabel(23));
+  await page.keyboard.press('Enter');
   await page.keyboard.press('ArrowDown');
-  await expect(hour).toHaveValue('23');
+  await expect(await activeOption(hour)).toHaveText(hourLabel(23));
   await page.keyboard.press('ArrowUp');
-  await expect(hour).toHaveValue('22');
+  await expect(await activeOption(hour)).toHaveText(hourLabel(22));
+  await page.keyboard.press('Enter');
+  await expect(hour).toHaveText(hourLabel(22));
 });
 
 test('AC-F7-10 펼친 동안 Mod+Enter는 [받기]: 예약 없이 한 번 등록', async ({ app }) => {

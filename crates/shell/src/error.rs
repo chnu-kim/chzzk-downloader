@@ -1,8 +1,10 @@
 //! 프런트로 가는 오류(`AppError`)와 코어 오류의 매핑(docs/design/app.md §5 "오류 DTO").
 //!
 //! - `code`는 `ErrorKind`를 빠짐없이 match해서 정한다(`_` arm 없음). 코어에 종류가 늘면 컴파일이 깨진다.
-//!   예외 하나: HLS 미디어 playlist의 `EXT-X-KEY`(코어 `Unsupported::Encrypted`, kind `unsupported`)는
+//!   예외 둘. 하나: HLS 미디어 playlist의 `EXT-X-KEY`(코어 `Unsupported::Encrypted`, kind `unsupported`)는
 //!   `encrypted`로 올린다. 사용자에게는 정보 API의 `EncryptedVod`와 같은 "보호된 영상"이다(app.md 구현 중 변경).
+//!   또 하나: 구간만 자를 수 없는 파일(`Unsupported::RangeSource`)은 `rangeUnsupported`다. 전체는 받을 수 있어
+//!   "지원하지 않는 형식"과 풀 길이 다르다(app.md 구현 중 변경 986).
 //! - `payload`는 `Error` 변형을 match해서 정한다. `Error`는 crate 밖에서 `#[non_exhaustive]`라 `_ => None`이 필요하다.
 //! - `message`는 코어 `Display`만 쓴다. 쿠키·서명 토큰이 없다는 것은 코어 불변식이다.
 //! - `Deserialize`도 붙인다. 작업 저장(`jobs.json`의 `lastError`)이 그대로 읽어 들인다.
@@ -31,7 +33,7 @@ pub struct AppError {
     pub payload: Option<ErrorPayload>,
 }
 
-/// 오류 종류. 앞 25개는 `chzzk_core::ErrorKind`와 1:1, 뒤는 셸 전용이다.
+/// 오류 종류. 앞 25개는 `chzzk_core::ErrorKind`와 1:1, 뒤는 셸 전용이다(`RangeUnsupported`는 코어 kind `unsupported`를 나눈 것).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum ErrorCode {
@@ -61,6 +63,7 @@ pub enum ErrorCode {
     Settings,
     Cancelled,
     // 셸 전용
+    RangeUnsupported,
     JobNotFound,
     DuplicateOutput,
     InvalidInput,
@@ -175,10 +178,11 @@ pub enum ErrorPayload {
     },
 }
 
-/// UI 분기 키. `ErrorKind`를 그대로 옮기되 playlist 암호화만 `encrypted`로 올린다.
+/// UI 분기 키. `ErrorKind`를 그대로 옮기되 playlist 암호화는 `encrypted`, 구간을 자를 수 없는 파일은 `rangeUnsupported`다.
 fn code_of(e: &Error) -> ErrorCode {
     match e {
         Error::Unsupported(Unsupported::Encrypted(_)) => ErrorCode::Encrypted,
+        Error::Unsupported(Unsupported::RangeSource(_)) => ErrorCode::RangeUnsupported,
         _ => e.kind().into(),
     }
 }

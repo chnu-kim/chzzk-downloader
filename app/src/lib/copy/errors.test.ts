@@ -70,8 +70,8 @@ function sample(code: ErrorCode, stage: Stage | null = null): AppError {
 }
 
 describe('errorCopy 전체 표', () => {
-  it('오류 코드는 33개(코어 25 + 셸 8)', () => {
-    expect(ERROR_CODES).toHaveLength(33);
+  it('오류 코드는 34개(코어 25 + 셸 9)', () => {
+    expect(ERROR_CODES).toHaveLength(34);
   });
 
   // 모든 code × 위치 × .part 유무 × 쿠키 사용 × 진단에서 3요소가 갖춰지고 DC8·C6 규칙을 지킨다.
@@ -150,7 +150,7 @@ const PLAIN = err('noPlayback', { type: 'noPlayback', adult: false });
 const DISK = err('diskFull', pathPayload('D:\\영상'));
 const PATHED = (code: ErrorCode) => err(code, pathPayload('D:\\영상'));
 
-// content.md §15.2: 코드 33개 × 자리별 L0(제목·본문·버튼)와 L1
+// content.md §15.2: 코드 34개 × 자리별 L0(제목·본문·버튼)와 L1
 const GOLDEN: Row[] = [
   {
     name: 'invalidUrl: 버튼 없음(입력칸이 행동)',
@@ -497,6 +497,15 @@ const GOLDEN: Row[] = [
     ctx: D,
     title: '고른 구간을 이 영상에서 찾지 못했어요',
     body: '영상 길이가 바뀌었을 수 있어요. 구간을 다시 골라 주세요.',
+    actions: ['reresolve'],
+    detail: null,
+  },
+  {
+    name: 'rangeUnsupported: 전체는 받을 수 있다',
+    error: err('rangeUnsupported'),
+    ctx: D,
+    title: '이 영상은 구간만 다운로드할 수 없어요',
+    body: '구간을 지우고 전체를 다운로드해 주세요.',
     actions: ['reresolve'],
     detail: null,
   },
@@ -905,7 +914,7 @@ describe('errorCopy 골든(§15.2 코드별 L0·L1)', () => {
     });
   }
 
-  it('골든이 33개 코드를 모두 덮는다', () => {
+  it('골든이 34개 코드를 모두 덮는다', () => {
     const covered = new Set(GOLDEN.map((g) => (g.error.code === 'cancelled' ? 'cancelled' : g.error.code)));
     for (const code of ERROR_CODES) expect(covered.has(code), code).toBe(true);
   });
@@ -1129,7 +1138,7 @@ describe('도움말 L2 링크', () => {
 });
 
 // T27.1(DC-27): 사용자를 관리자에게 보내는 모든 갈래에 같은 화면 안 다음 행동이 있다 — L0 [문제 보고용 정보 복사] + L2 report 링크.
-// 코드 33개 × 자리 넷 × 진단 셋 × 받은 부분 유무 × 쿠키 갈래 넷 × stage 전부를 돈다
+// 코드 34개 × 자리 넷 × 진단 셋 × 받은 부분 유무 × 쿠키 갈래 넷 × stage 전부를 돈다
 describe('T27.1 관리자 연락 경로', () => {
   const STAGES: (Stage | null)[] = [null, 'resolve', 'download'];
   const COOKIES: Partial<ErrorContext>[] = [

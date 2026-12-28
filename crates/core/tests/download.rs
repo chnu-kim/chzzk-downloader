@@ -188,31 +188,39 @@ fn some_range() -> Option<TimeRange> {
     })
 }
 
-/// 구간은 빠른 다시보기만 된다. PD 요청에 구간을 주면 네트워크 없이 거부한다.
+/// 구간은 빠른 다시보기와 일반 영상만 된다. 클립과 오디오만 받기에 구간을 주면 네트워크 없이 거부한다.
 #[tokio::test]
-async fn range_on_progressive_rejected_before_network() {
+async fn range_on_clip_and_audio_rejected_before_network() {
     let server = MockServer::start().await; // mock 없음
     let dir = tempfile::tempdir().unwrap();
-    let out = dir.path().join("a.mp4");
-    let req = DownloadRequest {
-        live_id: None,
-        throttle: Default::default(),
+    let clip = DownloadRequest {
+        content: ContentRef::Clip {
+            clip_id: "SYNTHCLIP1".into(),
+        },
         range: some_range(),
-        ..request(&out, DuplicatePolicy::Overwrite)
+        ..request(&dir.path().join("a.mp4"), DuplicatePolicy::Overwrite)
     };
-    let r = Chzzk::new(config(&server))
-        .unwrap()
-        .download(req, CancellationToken::new(), &|_| {})
-        .await;
-    assert!(
-        matches!(
-            r,
-            Err(Error::Unsupported(chzzk_core::Unsupported::RangeNotHls))
-        ),
-        "{r:?}"
-    );
+    let audio = DownloadRequest {
+        quality_id: "audio".into(),
+        range: some_range(),
+        ..request(&dir.path().join("a.m4a"), DuplicatePolicy::Overwrite)
+    };
+    for req in [clip, audio] {
+        let out = req.output.clone();
+        let r = Chzzk::new(config(&server))
+            .unwrap()
+            .download(req, CancellationToken::new(), &|_| {})
+            .await;
+        assert!(
+            matches!(
+                r,
+                Err(Error::Unsupported(chzzk_core::Unsupported::RangeNotHls))
+            ),
+            "{r:?}"
+        );
+        assert!(!out.exists());
+    }
     assert!(server.received_requests().await.unwrap().is_empty());
-    assert!(!out.exists());
 }
 
 /// 생방송 요청에 구간을 줘도 거부하고, 같은 경로의 생방송 `.part`는 바이트 그대로다.
@@ -276,8 +284,9 @@ async fn range_on_skip_existing_final_is_error_not_skipped() {
     let out = dir.path().join("a.mp4");
     std::fs::write(&out, b"existing").unwrap();
     let req = DownloadRequest {
-        live_id: None,
-        throttle: Default::default(),
+        content: ContentRef::Clip {
+            clip_id: "SYNTHCLIP1".into(),
+        },
         range: some_range(),
         ..request(&out, DuplicatePolicy::Skip)
     };

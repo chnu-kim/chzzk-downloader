@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use chzzk_core::download::MAX_CONCURRENCY;
 use chzzk_core::download::part::{PartOwner, Sidecar, part_path, sidecar_path};
+use chzzk_core::download::{MAX_CONCURRENCY, accepts_range};
 use chzzk_core::fsutil::{atomic_write, map_io_error, rename_with_retry};
 use chzzk_core::mpd::AUDIO_QUALITY_ID;
 use chzzk_core::{ContentRef, DownloadRequest, Error, PlaybackKind, Resolved, Source, TimeRange};
@@ -656,20 +656,22 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(s)
 }
 
-/// `enqueue`의 구간 재검증. 셸은 영상 길이를 모르므로(`EnqueueRequest`에 길이가 없다) 길이 없이 할 수 있는 것만 본다.
+/// `enqueue`의 구간 재검증. 구간을 받을 수 있는 요청인지는 코어와 같은 규칙(`accepts_range`)이다. 셸은 영상 길이를 모르므로(`EnqueueRequest`에 길이가 없다) 길이 없이 할 수 있는 것만 본다.
 /// 시작이 길이를 넘는지·끝을 자를지는 코어 `select_range`(`rangeOutOfBounds`)가 맡는다.
 ///
 /// 값은 바꾸지 않는다(끝 없음 `None`·초 미만 그대로): 정규화 자리는 이 한 번의 형 변환뿐이다.
 pub fn validated_range(
+    content: &ContentRef,
+    quality_id: &str,
     kind: PlaybackKind,
     range: Option<TimeRangeDto>,
 ) -> Result<Option<TimeRange>, AppError> {
     let Some(r) = range else {
         return Ok(None);
     };
-    if kind != PlaybackKind::LiveRewindHls {
+    if !accepts_range(content, quality_id, kind) {
         return Err(AppError::invalid_input(
-            "구간은 빠른 다시보기에서만 받을 수 있습니다",
+            "구간은 빠른 다시보기와 일반 영상에서만 받을 수 있습니다",
         ));
     }
     if r.end_ms.is_some_and(|end| r.start_ms >= end) {

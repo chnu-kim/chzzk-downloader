@@ -1,7 +1,7 @@
 // 구간 받기(range.md §5.7, range-editor.md): 카드 구간 줄 → [구간 편집…] → 편집 화면에서 시각 → [구간 적용하기] → [받기] → 작업 행 1줄 조각.
 // 가짜 백엔드가 check_output에서 접미사를 붙인다. 화면 글자는 모두 e2e/copy.ts(copy deck)에서 가져온다.
 import type { Locator } from '@playwright/test';
-import { liveResolved, resolved } from '../src/test/fixtures';
+import { liveResolved, resolved, vodResolved } from '../src/test/fixtures';
 import { errorCopy, rangeChip, t } from './copy';
 import { expect, test, type App } from './fixtures';
 import { jobRowName } from '../src/test/jobRow';
@@ -199,6 +199,33 @@ test('길이를 모르면 끝 칸을 비워 끝까지 받는다', async ({ app }
   expect(reqs[0].range).toEqual({ startMs: 600000, endMs: null });
   const item = app.page.getByRole('article', { name: jobRowName(r.meta.title) });
   await expect(item.locator('.job-meta')).toContainText(`1080p · ${rangeChip({ startMs: 600000, endMs: null })}`);
+});
+
+test('일반 VOD도 구간을 골라 받는다. "오디오만"을 고르면 구간 줄이 꺼지고 전체를 받는다', async ({ app }) => {
+  const r = vodResolved();
+  const card = await openCard(app, r);
+  await editBtn(card).click();
+  await expect(dialog(app)).toContainText(t('rangeEditor.context.label', { kind: t('kind.vod'), title: r.meta.title }));
+  await start(app).fill('0:10:00');
+  await end(app).fill('0:20:00');
+  await app.axe('구간 편집(일반 VOD)');
+  await applyBtn(app).click();
+  await expect(dialog(app)).toBeHidden();
+  await expect(card.getByText(t('filename.willSaveAs', { name: `${r.suggestedFileName} (0.10.00~0.20.00).mp4` }))).toBeVisible();
+
+  const summary = t('range.summary.label', { range: rangeChip({ startMs: 600000, endMs: 1200000 }), length: '0:10:00' });
+  await card.locator('label').filter({ hasText: t('quality.audioOnly') }).click();
+  await expect(editBtn(card)).toBeDisabled();
+  await expect(card.getByText(summary)).toHaveCount(0);
+  await card.locator('label').filter({ hasText: '720p' }).click();
+  await expect(card.getByText(summary)).toBeVisible();
+
+  await expect(downloadBtn(card)).not.toHaveAttribute('aria-disabled', 'true');
+  await downloadBtn(card).click();
+  await expect(card).toBeHidden();
+  const reqs = await enqReqs(app);
+  expect(reqs).toHaveLength(1);
+  expect(reqs[0]).toMatchObject({ range: { startMs: 600000, endMs: 1200000 }, expectedKind: 'progressive', qualityId: 'q720' });
 });
 
 test('생방송 카드에는 구간 줄이 없다', async ({ app }) => {

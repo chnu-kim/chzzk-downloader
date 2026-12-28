@@ -1,0 +1,11 @@
+{
+  "code": 200,
+  "message": null,
+  "content": {
+    "page": 0,
+    "size": 50,
+    "totalCount": 0,
+    "totalPages": 0,
+    "data": []
+  }
+}

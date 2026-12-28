@@ -314,7 +314,7 @@ fn chat_reconcile_table() {
 /// progressive = sidecar `totalLen`, 빠른 다시보기 = 받은 바이트 × 전체 조각 / 받은 조각(구간이면 구간 기준), 생방송·모름 = None
 #[test]
 fn reconcile_fills_partial_total_bytes() {
-    use chzzk_core::download::part::{HlsRange, HlsState, ProgressiveState};
+    use chzzk_core::download::part::{HlsRange, HlsState, PdRange, ProgressiveState};
     use chzzk_shell::jobs::partial_total_bytes;
     let dir = tempfile::tempdir().unwrap();
     let out = |n: &str| dir.path().join(n);
@@ -337,6 +337,36 @@ fn reconcile_fills_partial_total_bytes() {
     write_partial(&out("prog-unknown.mp4"), Some(prog), 2500);
     let mut prog_unknown = record(2, JobStatus::Failed, out("prog-unknown.mp4"));
     prog_unknown.expected_kind = PlaybackKind::Progressive;
+
+    // 일반 영상의 구간: 원본(9 MB)이 아니라 결과 파일의 크기
+    let mut cut = Sidecar::new(
+        ContentRef::Video { video_no: 1 },
+        "720p",
+        PlaybackKind::Progressive,
+    );
+    cut.v = 2;
+    cut.committed_len = 700;
+    cut.progressive = Some(ProgressiveState {
+        total_len: Some(3_000),
+    });
+    cut.pd_range = Some(PdRange {
+        start_ms: 1000,
+        end_ms: Some(2000),
+        src_len: 9_000_000,
+        index_len: 500,
+        index_crc: 1,
+        data_start: 4_000_000,
+        data_end: 4_002_500,
+        head_len: 500,
+        head_crc: 2,
+    });
+    write_partial(&out("cut.mp4"), Some(cut), 700);
+    let mut cut = record(7, JobStatus::Paused, out("cut.mp4"));
+    cut.expected_kind = PlaybackKind::Progressive;
+    cut.range = Some(chzzk_core::TimeRange {
+        start_ms: 1000,
+        end_ms: Some(2000),
+    });
 
     // HLS 전체: 40조각 중 10조각 = 1000바이트 → 4000
     let mut hls = same_sidecar(1000);
@@ -383,6 +413,7 @@ fn reconcile_fills_partial_total_bytes() {
         record(5, JobStatus::Paused, out("z.mp4")),
         // `.part`가 없다: 받은 양도 총량도 없다
         record(6, JobStatus::Paused, out("none.mp4")),
+        cut,
     ]);
     let pairs: Vec<_> = got
         .iter()
@@ -397,6 +428,7 @@ fn reconcile_fills_partial_total_bytes() {
             (Some(600), Some(1200)),
             (Some(300), None),
             (None, None),
+            (Some(700), Some(3_000)),
         ]
     );
     // DTO에 그대로 실린다

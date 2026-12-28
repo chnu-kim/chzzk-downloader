@@ -1,0 +1,32 @@
+{
+  "code": 200,
+  "message": null,
+  "content": {
+    "size": 3,
+    "page": {
+      "next": null,
+      "prev": null
+    },
+    "hasStreamerClips": true,
+    "hasAiGeneratedClips": false,
+    "data": [
+      {
+        "clipUID": "ListClip01",
+        "videoId": "video-ListClip01",
+        "clipTitle": " 가상 클립 ListClip01 ",
+        "ownerChannelId": "000000000000000000000000000000c3",
+        "ownerChannel": null,
+        "thumbnailImageUrl": "https://video-phinf.pstatic.net/fake/ListClip01.jpg",
+        "categoryType": null,
+        "clipCategory": "",
+        "duration": 30,
+        "adult": false,
+        "createdDate": "2026-01-01 00:00:00",
+        "recId": "{}",
+        "readCount": 0,
+        "blindType": null,
+        "privateUserBlock": false
+      }
+    ]
+  }
+}

@@ -82,6 +82,18 @@ pub type StartCheck = Arc<
         + Sync,
 >;
 
+/// 작업에서 그림을 남길 때([`DownloadManager::set_job_hook`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum JobMoment {
+    /// 녹화가 첫 조각을 받았다. 방송 번호를 모르는 옛 작업은 알리지 않는다
+    RecordingStarted { channel_id: String, live_id: u64 },
+    /// 영상·클립을 다 받았다(받은 기록에 이미 적혔다)
+    Completed(ContentRef),
+}
+
+/// `JobMoment`를 받는 함수. 받기 태스크에서 부르므로 **기다리지 않고** 할 일을 띄우기만 해야 한다.
+pub type JobHook = Arc<dyn Fn(JobMoment) + Send + Sync>;
+
 /// 벽시계(unix 초). 창 닫기 확인의 예약 수가 읽는다. 시험이 `set_clock`으로 바꿔 끼워 시각을 읽는 순간을 잡는다.
 pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
 
@@ -517,6 +529,7 @@ struct Inner<B> {
     start_check: OnceLock<StartCheck>,
     /// 벽시계(시험만 넣는다). 없으면 `now_secs`
     clock: OnceLock<Clock>,
+    job_hook: OnceLock<JobHook>,
 }
 
 /// 설정의 바이트/초 값을 코어 knob 값으로. 0은 끔이다.
@@ -631,6 +644,7 @@ impl<B: Backend> DownloadManager<B> {
             job_knob: RateKnob::new(rate_value(cfg.job_rate_limit)),
             start_check: OnceLock::new(),
             clock: OnceLock::new(),
+            job_hook: OnceLock::new(),
         });
         let mgr = DownloadManager { inner };
         {
@@ -711,6 +725,13 @@ impl<B: Backend> DownloadManager<B> {
     pub fn set_start_check(&self, check: StartCheck) {
         if self.inner.start_check.set(check).is_err() {
             tracing::warn!("예약 시작 판정을 이미 넣었다");
+        }
+    }
+
+    /// 녹화 시작·받기 완료를 받을 함수를 넣는다(앱이 `App::open`에서 한 번). 상태 잠금 밖에서 부른다.
+    pub fn set_job_hook(&self, hook: JobHook) {
+        if self.inner.job_hook.set(hook).is_err() {
+            tracing::warn!("작업 알림 함수를 이미 넣었다");
         }
     }
 
@@ -884,7 +905,12 @@ impl<B: Backend> DownloadManager<B> {
         defaults: &JobDefaults,
         facts: ContentFacts,
     ) -> Result<JobDto, AppError> {
-        let range = crate::jobs::validated_range(req.expected_kind, req.range)?;
+        let range = crate::jobs::validated_range(
+            &req.content,
+            &req.quality_id,
+            req.expected_kind,
+            req.range,
+        )?;
         // 채팅은 영상(VOD 번호) 전체 받기에만 붙는다. 카드가 클립·생방송·구간에서 행을 숨기므로 정상 경로에서는
         // 오지 않고, 숨김이 깨졌을 때 조용히 무시하지 않으려는 가드다(chat.md §4.4)
         if req.save_chat && (!matches!(req.content, ContentRef::Video { .. }) || range.is_some()) {
@@ -894,7 +920,7 @@ impl<B: Backend> DownloadManager<B> {
         }
         // 오디오만 받기는 일반 VOD(progressive)만 된다. 화면은 일반 VOD 카드에서만 이 행을 보이므로 정상 경로에서는 오지
         // 않고, 어긋난 요청을 조용히 받지 않으려는 방어선이다(코어 `AudioOutputMismatch`보다 앞, audio-only.md A9).
-        // 구간은 위 `validated_range`가 이미 거부한다(구간은 빠른 다시보기만). 채팅은 자막 이름이 `x.m4a.ass`가 되므로 막는다
+        // 구간은 위 `validated_range`가 이미 거부한다(오디오만 받기에는 구간이 없다). 채팅은 자막 이름이 `x.m4a.ass`가 되므로 막는다
         if req.quality_id == AUDIO_QUALITY_ID
             && (req.save_chat
                 || req.expected_kind != PlaybackKind::Progressive
@@ -999,7 +1025,7 @@ impl<B: Backend> DownloadManager<B> {
     ) -> Result<OutputCheck, AppError> {
         let folder = resolve_folder(folder, default_folder)?;
         // `enqueue`가 거부할 구간에는 이름·충돌 판정도 내지 않는다(같은 규칙 한 곳)
-        let validated = crate::jobs::validated_range(kind, range)?;
+        let validated = crate::jobs::validated_range(content, quality_id, kind, range)?;
         // 파일 시스템을 보는 동안 잠금을 쥐지 않도록 활성 경로를 먼저 떠 둔다.
         let active: Vec<(String, JobId)> = {
             let st = self.inner.lock();
@@ -2162,11 +2188,28 @@ impl<B: Backend> Inner<B> {
         j.last_progress = Some(dto.clone());
         // 이번 실행이 첫 조각을 받았다. 끊긴 녹화를 마무리하는 실행은 `live`가 없어 앞선 시작 시각을 지킨다
         let started = p.live.is_some() && !std::mem::replace(&mut j.live_started, true);
+        let mut moment = None;
         if started {
             j.rec.recording_started_at = Some(now_secs());
+            if let (ContentRef::Live { channel_id }, Some(live_id)) =
+                (&j.rec.content, j.rec.facts.live_id)
+            {
+                moment = Some(JobMoment::RecordingStarted {
+                    channel_id: channel_id.clone(),
+                    live_id,
+                });
+            }
             self.save(&st);
         }
         st.emit(JobEvent::Progress { id, progress: dto });
+        drop(st);
+        self.notify(moment);
+    }
+
+    fn notify(&self, moment: Option<JobMoment>) {
+        if let (Some(m), Some(hook)) = (moment, self.job_hook.get()) {
+            hook(m);
+        }
     }
 
     /// 태스크가 끝났다. 상태를 정하고 저장·알린 뒤 다음 작업을 시작한다.
@@ -2175,6 +2218,7 @@ impl<B: Backend> Inner<B> {
     /// quit 기한을 넘긴 세대(`detached`)가 끝나면 슬롯·경로를 풀고, 그동안 사용자가 다시 줄 세웠거나(`queued`)
     /// 멈췄으면(`paused`) 그 상태를 그대로 둔다(80).
     fn finish(self: &Arc<Self>, id: JobId, run: u64, end: End) {
+        let mut completed = None;
         let mut st = self.lock();
         if let Some(job) = st.jobs.get_mut(&id) {
             if job.run != run {
@@ -2275,6 +2319,9 @@ impl<B: Backend> Inner<B> {
             if let Some(l) = &self.library {
                 l.add(&job.rec);
             }
+            if job.rec.status == JobStatus::Completed && !job.is_live() {
+                completed = Some(JobMoment::Completed(job.rec.content.clone()));
+            }
             let live = job.is_live().then(|| job.rec.clone());
             if let Some((key, content, range)) = replaced {
                 for j in st.jobs.values_mut() {
@@ -2300,6 +2347,8 @@ impl<B: Backend> Inner<B> {
         }
         self.pump(&mut st);
         self.chat_pump(&mut st);
+        drop(st);
+        self.notify(completed);
     }
 
     /// 채팅 줄에서 다음 차례를 시작한다(한 번에 하나, chat.md §4.2). 종료 중에는 시작하지 않는다.

@@ -1212,7 +1212,7 @@ fn gated_commands_reject_before_sign_in() {
         let e = invoke(&f.main, name, json!({})).unwrap_err();
         assert_eq!(e, want, "{name}");
     }
-    assert_eq!(n, 44); // 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)·크래시 보고 결정·보낼 내용 미리 보기(f2)·B6 확인(f1)·끝난 뒤 동작 다섯(f6, 작업 command와 같은 gate)·예약 [지금 받기](f7 DC-F7.14)·예전 설정 [나중에]·같은 이름 파일 열기(UI 개편 M18)도 허용 목록 밖이다
+    assert_eq!(n, 48); // 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)·크래시 보고 결정·보낼 내용 미리 보기(f2)·B6 확인(f1)·끝난 뒤 동작 다섯(f6, 작업 command와 같은 gate)·예약 [지금 받기](f7 DC-F7.14)·예전 설정 [나중에]·같은 이름 파일 열기(UI 개편 M18)·채널 목록 넷(CL-2)도 허용 목록 밖이다
 }
 
 /// 앱 상태가 없을 때(시작 실패, worker.md 구현 중 변경 55): 허용 목록 밖은 처리기 전에 notLoggedIn(fail closed)
@@ -1238,7 +1238,7 @@ fn gate_without_app_state_fails_closed() {
         n += 1;
         assert_eq!(invoke(&main, name, json!({})).unwrap_err(), want, "{name}");
     }
-    assert_eq!(n, 44); // 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)·크래시 보고 결정·보낼 내용 미리 보기(f2)·B6 확인(f1)·끝난 뒤 동작 다섯(f6, 작업 command와 같은 gate)·예약 [지금 받기](f7 DC-F7.14)·예전 설정 [나중에]·같은 이름 파일 열기(UI 개편 M18)도 허용 목록 밖이다
+    assert_eq!(n, 48); // 채팅 command 셋(④-4)·파일 이름 규칙 미리보기·미리보기 셋(PV-3)·크래시 보고 결정·보낼 내용 미리 보기(f2)·B6 확인(f1)·끝난 뒤 동작 다섯(f6, 작업 command와 같은 gate)·예약 [지금 받기](f7 DC-F7.14)·예전 설정 [나중에]·같은 이름 파일 열기(UI 개편 M18)·채널 목록 넷(CL-2)도 허용 목록 밖이다
     // 허용 목록은 게이트를 지나 처리기로 간다(상태가 없어 처리기 쪽 오류일 수는 있어도 notLoggedIn은 아니다)
     for name in ["app_info", "auth_status", "list_jobs"] {
         if let Err(e) = invoke(&main, name, json!({})) {
@@ -3242,4 +3242,141 @@ mod after_action_ipc {
             chzzk_shell::dto::AfterActionChoice::Nothing
         );
     }
+}
+
+/// 채널 목록 command 넷과 `thumb:` 주소의 배선(channel-library.md §5.4·§5.5·§5.8). 판정 자체는 셸 시험이 본다.
+#[test]
+fn channel_lists_and_thumbnails_over_ipc() {
+    use chzzk_app_lib::thumb_protocol;
+    let read = |rel: &str| {
+        std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../testdata/{rel}")),
+        )
+        .unwrap()
+    };
+    let (api, worker) = (
+        tauri::async_runtime::block_on(MockServer::start()),
+        worker_server(None),
+    );
+    tauri::async_runtime::block_on(async {
+        let body = |s: String| ResponseTemplate::new(200).set_body_raw(s, "application/json");
+        let videos = read("channel/videos_page0.json")
+            .replace("https://video-phinf.pstatic.net", &api.uri());
+        for (page, text) in [("0", videos), ("1", read("channel/videos_page1.json"))] {
+            Mock::given(path(format!("/service/v1/channels/{CH}/videos")))
+                .and(wiremock::matchers::query_param("page", page))
+                .respond_with(body(text))
+                .mount(&api)
+                .await;
+        }
+        Mock::given(path(format!("/service/v1/channels/{CH}/clips")))
+            .respond_with(body(read("channel/clips_empty.json")))
+            .mount(&api)
+            .await;
+        Mock::given(path(format!("/service/v3/channels/{CH}/live-detail")))
+            .respond_with(body(read("live/live_detail_closed.json")))
+            .mount(&api)
+            .await;
+        Mock::given(wiremock::matchers::path_regex(r"\.jpg$"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_bytes(
+                    std::fs::read(
+                        Path::new(env!("CARGO_MANIFEST_DIR"))
+                            .join("../../testdata/synthetic/thumb.jpg"),
+                    )
+                    .unwrap(),
+                ),
+            )
+            .mount(&api)
+            .await;
+    });
+    let dir = TempDir::new().unwrap();
+    save_session(dir.path(), &worker);
+    let state = App::open_with_auth(
+        paths(dir.path()),
+        chzzk_core::ClientConfig {
+            allow_loopback_http_images: true,
+            ..client_config(&api)
+        },
+        None,
+        chzzk_app_lib::tokio_handle(),
+        AuthSetup::Enabled {
+            base: WorkerBase::parse(&worker.uri()).unwrap(),
+            app_version: "0.1.0".into(),
+        },
+    )
+    .unwrap();
+    thumb_protocol::configure(&state, None);
+    let f = fixture_with(dir, state);
+
+    assert_eq!(
+        invoke(&f.main, "list_channels", json!({})).unwrap(),
+        json!([{ "channelId": CH, "channelName": "채널", "own": true }])
+    );
+    let id = json!({ "channelId": CH });
+    let videos = invoke(&f.main, "list_channel_videos", id.clone()).unwrap();
+    assert_eq!(videos["channelId"], json!(CH));
+    assert_eq!(videos["error"], Value::Null);
+    let clips = invoke(
+        &f.main,
+        "list_channel_clips",
+        json!({ "channelId": CH, "cursor": null }),
+    )
+    .unwrap();
+    assert_eq!(
+        (&clips["clips"], &clips["nextCursor"]),
+        (&json!([]), &Value::Null)
+    );
+    assert_eq!(
+        invoke(&f.main, "channel_live_status", id).unwrap(),
+        json!({ "channelId": CH, "live": null })
+    );
+    let other = "0".repeat(32);
+    for name in [
+        "list_channel_videos",
+        "list_channel_clips",
+        "channel_live_status",
+    ] {
+        let e = invoke(&f.main, name, json!({ "channelId": other })).unwrap_err();
+        assert_eq!(e["code"], json!("notOwnContent"), "{name}");
+    }
+
+    let src = videos["videos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find_map(|v| v["thumbnail"].as_str())
+        .unwrap();
+    let base = thumb_protocol::thumb_base_for(cfg!(windows));
+    assert!(src.starts_with(&format!("{base}/v/")), "{src}");
+    let get = |label: &str| {
+        tauri::async_runtime::block_on(thumb_protocol::serve(
+            f.app.handle(),
+            label,
+            &watch_get(src, None),
+        ))
+    };
+    let r = get("main");
+    assert_eq!(r.status().as_u16(), 200);
+    assert_eq!(r.headers()["content-type"], "image/jpeg");
+    assert_eq!(get("other").status().as_u16(), 403);
+}
+
+/// 앱 상태가 없으면 503, 주소의 base는 OS별이고 CSP `img-src`가 둘 다 연다(출처 값은 `tauri-conf.test.ts`가 본다).
+#[test]
+fn thumb_protocol_without_app_state_503() {
+    use chzzk_app_lib::thumb_protocol::{THUMB_SCHEME, register, serve, thumb_base_for};
+    let app = register(mock_builder())
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .unwrap();
+    let src = format!("{}/v/1", thumb_base_for(cfg!(windows)));
+    let r = tauri::async_runtime::block_on(serve(app.handle(), "main", &watch_get(&src, None)));
+    assert_eq!(r.status().as_u16(), 503);
+    assert_eq!(THUMB_SCHEME, "thumb");
+    let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+    let img = conf["app"]["security"]["csp"]["img-src"].as_str().unwrap();
+    for part in ["thumb:", &thumb_base_for(true)] {
+        assert!(img.split(' ').any(|p| p == part), "{part}: {img}");
+    }
+    assert_eq!(thumb_base_for(false), "thumb://localhost");
 }

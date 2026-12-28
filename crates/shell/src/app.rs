@@ -21,20 +21,22 @@ use crate::auth::{
     EditorsError, HttpWorkerApi, SessionStore, SystemClock, Trigger, WorkerBase, client_label,
     token,
 };
+use crate::channels::ChannelService;
 use crate::dto::{
     AppFolder, AppInfo, AuthStatusDto, EditorsDto, EnqueueRequest, Features,
-    FileNameTemplatePreview, HelpId, InviteDto, JobDto, OnExisting, OutputCheck, ResolvedDto,
-    SettingsDto, SettingsPatch, TimeRangeDto, UpdateCheckDto, UpdateInfoDto, UpdateInstallDto,
-    WebPage,
+    FileNameTemplatePreview, HelpId, InviteDto, JobDto, MyChannelDto, OnExisting, OutputCheck,
+    ResolvedDto, SettingsDto, SettingsPatch, TimeRangeDto, UpdateCheckDto, UpdateInfoDto,
+    UpdateInstallDto, WebPage,
 };
 use crate::error::{AppError, ErrorCode};
 use crate::gate;
 use crate::jobs::JobStore;
 use crate::library::Library;
-use crate::manager::{DownloadManager, ManagerConfig, StartCheck};
+use crate::manager::{DownloadManager, JobMoment, ManagerConfig, StartCheck};
 use crate::ownership::{OwnershipGate, SignedInChannel};
 use crate::services::{self, AppPaths, PROGRESS_INTERVAL, SettingsService};
 use crate::system_info;
+use crate::thumbs::{CACHE_CAP, ThumbService};
 use crate::update::{InstallHost, UpdateSource, Updates, auto_check_due};
 use crate::watch::{RecheckFn, WatchService};
 
@@ -67,21 +69,24 @@ async fn recheck_auth(auth: Option<&AppAuth>) {
 fn start_check(
     gate: &Arc<OwnershipGate>,
     settings: &SettingsService,
+    thumbs: &ThumbService,
     auth: Option<Arc<AppAuth>>,
 ) -> StartCheck {
-    let gate = gate.clone();
+    let (gate, thumbs) = (gate.clone(), thumbs.clone());
     let client = settings.client_fn();
     Arc::new(move |content: ContentRef| {
         let (gate, client, auth) = (gate.clone(), client.clone(), auth.clone());
+        let thumbs = thumbs.clone();
         Box::pin(async move {
             // 판정이 조회한 결과(캐시 미스일 때만). 거부면 버린다
             let mut resolved = None;
-            let (slot, target, client) = (&mut resolved, &content, &client);
+            let (slot, target, client, thumbs) = (&mut resolved, &content, &client, &thumbs);
             let fetch = move || async move {
                 match target {
                     ContentRef::Live { channel_id } => Ok(Some(channel_id.clone())),
                     _ => {
                         let r = client().resolve(target).await?;
+                        thumbs.learn_resolved(&r);
                         let channel = r.meta.channel_id.clone();
                         *slot = Some(r);
                         Ok(channel)
@@ -142,6 +147,10 @@ pub struct App {
     pub gate: Arc<OwnershipGate>,
     /// 받기 전 미리보기 세션(preview.md PV5). 게이트는 받기와 같은 것을 쓴다
     pub watch: WatchService<Chzzk>,
+    /// 채널의 영상·클립 목록과 방송 상태(channel-library.md §5.4)
+    pub channels: ChannelService,
+    /// 썸네일과 `thumb:` 주소(channel-library.md §5.5)
+    pub thumbs: ThumbService,
     /// 로그인 서비스. `None`이면 로그인을 쓰지 않는 빌드
     pub auth: Option<Arc<AppAuth>>,
     /// 로그인에 쓰는 Worker 출처(`auth`와 함께 `Some`). 업데이트 주소·출처 대조에 쓴다(A4)
@@ -301,13 +310,44 @@ impl App {
             })
         };
         let watch = WatchService::new(settings.client_fn(), gate.clone(), recheck);
-        manager.set_start_check(start_check(&gate, &settings, auth.clone()));
+        let thumbs = ThumbService::new(
+            settings.client_fn(),
+            gate.clone(),
+            manager.library().cloned(),
+            runtime.clone(),
+            &paths.data,
+            paths.cache.join("thumbs"),
+            CACHE_CAP,
+        );
+        settings.set_resolve_observer({
+            let thumbs = thumbs.clone();
+            Arc::new(move |r| thumbs.learn_resolved(r))
+        });
+        manager.set_start_check(start_check(&gate, &settings, &thumbs, auth.clone()));
+        manager.set_job_hook({
+            let thumbs = thumbs.clone();
+            Arc::new(move |m| match m {
+                JobMoment::RecordingStarted {
+                    channel_id,
+                    live_id,
+                } => thumbs.keep_live(channel_id, live_id),
+                JobMoment::Completed(content) => thumbs.keep_completed(content),
+            })
+        });
+        let channels = ChannelService::new(
+            settings.client_fn(),
+            gate.clone(),
+            thumbs.clone(),
+            paths.cache.join("lists"),
+        );
         Ok(App {
             settings,
             manager,
             paths,
             gate,
             watch,
+            channels,
+            thumbs,
             auth,
             worker_base,
             updates: Updates::default(),
@@ -619,6 +659,7 @@ impl App {
             tracing::warn!("작업 목록 저장을 기다리지 못했다");
         }
         library.remove(id);
+        self.thumbs.on_record_removed(&rec).await;
         Ok(())
     }
 
@@ -669,6 +710,30 @@ impl App {
         }
     }
 
+    /// `list_channels`: 목록을 볼 수 있는 채널. 본인이 앞, 맡은 채널이 뒤다. 로그인을 쓰지 않는 빌드는 비었다.
+    pub fn list_channels(&self) -> Result<Vec<MyChannelDto>, AppError> {
+        let Some(auth) = &self.auth else {
+            return Ok(Vec::new());
+        };
+        let me = auth.signer().ok_or_else(AppError::not_logged_in)?;
+        let st = auth.status();
+        let mut out = vec![MyChannelDto {
+            channel_name: st.channel_name.unwrap_or_default(),
+            channel_id: me.channel_id,
+            own: true,
+        }];
+        for d in st.delegated_channels {
+            if is_own_channel(Some(&d.channel_id), &out[0].channel_id) != Some(true) {
+                out.push(MyChannelDto {
+                    channel_id: d.channel_id,
+                    channel_name: d.channel_name,
+                    own: false,
+                });
+            }
+        }
+        Ok(out)
+    }
+
     /// command 층 게이트(D1·D3). 허용 목록이거나 로그인을 쓰지 않으면 Ok, 아니면 `require_signed_in`
     pub fn gate_command(&self, cmd: &str) -> Result<(), AppError> {
         match &self.auth {
@@ -685,6 +750,8 @@ impl App {
         if st.phase != AuthPhase::SignedIn {
             // 로그아웃·세션 만료: 열린 미리보기를 닫는다(preview.md PV5)
             self.watch.on_signed_out();
+            self.channels.on_signed_out();
+            self.thumbs.forget();
             return 0;
         }
         // 채널을 모르면 깃발을 쓰지 않는다(다음 채널 있는 SignedIn에서 한다)

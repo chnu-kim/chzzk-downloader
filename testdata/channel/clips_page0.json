@@ -1,0 +1,68 @@
+{
+  "code": 200,
+  "message": null,
+  "content": {
+    "size": 3,
+    "page": {
+      "next": {
+        "clipUID": "ListClip02"
+      },
+      "prev": null
+    },
+    "hasStreamerClips": true,
+    "hasAiGeneratedClips": false,
+    "data": [
+      {
+        "clipUID": "ListClip02",
+        "videoId": "video-ListClip02",
+        "clipTitle": " 가상 클립 ListClip02 ",
+        "ownerChannelId": "000000000000000000000000000000c3",
+        "ownerChannel": null,
+        "thumbnailImageUrl": null,
+        "categoryType": null,
+        "clipCategory": "",
+        "duration": 30,
+        "adult": false,
+        "createdDate": "2026-01-02 00:00:00",
+        "recId": "{}",
+        "readCount": 0,
+        "blindType": null,
+        "privateUserBlock": false
+      },
+      {
+        "clipUID": "ListClip03",
+        "videoId": "video-ListClip03",
+        "clipTitle": " 가상 클립 ListClip03 ",
+        "ownerChannelId": "000000000000000000000000000000c3",
+        "ownerChannel": null,
+        "thumbnailImageUrl": "https://video-phinf.pstatic.net/fake/ListClip03.jpg",
+        "categoryType": null,
+        "clipCategory": "",
+        "duration": 30,
+        "adult": false,
+        "createdDate": "2026-01-03 00:00:00",
+        "recId": "{}",
+        "readCount": 0,
+        "blindType": null,
+        "privateUserBlock": false
+      },
+      {
+        "clipUID": "ListClip99",
+        "videoId": "video-ListClip99",
+        "clipTitle": " 가상 클립 ListClip99 ",
+        "ownerChannelId": "000000000000000000000000000000d4",
+        "ownerChannel": null,
+        "thumbnailImageUrl": "https://video-phinf.pstatic.net/fake/ListClip99.jpg",
+        "categoryType": null,
+        "clipCategory": "",
+        "duration": 30,
+        "adult": false,
+        "createdDate": "2026-01-04 00:00:00",
+        "recId": "{}",
+        "readCount": 0,
+        "blindType": null,
+        "privateUserBlock": false
+      }
+    ]
+  }
+}

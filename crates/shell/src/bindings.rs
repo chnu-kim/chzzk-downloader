@@ -12,11 +12,12 @@ use ts_rs::{Config, TS};
 
 use crate::chat::ChatOutputCheck;
 use crate::dto::{
-    AfterActionChoice, AfterActionDto, AppFolder, AppInfo, AuthStatusDto, CloseRequestedPayload,
-    CompletionBatchDto, CrashReportDecision, CrashReportResolved, EditorsDto, EngineProbe,
-    EnqueueRequest, FileNameTemplatePreview, HelpId, InviteDto, JobDto, JobEvent, KeepAwakePayload,
-    LegacyImportDto, OutputCheck, ResolvedDto, SettingsDto, SettingsPatch, UpdateCheckDto,
-    UpdateInfoDto, UpdateInstallDto, UpdateProgressEvent, WatchOpenDto, WebPage,
+    AfterActionChoice, AfterActionDto, AppFolder, AppInfo, AuthStatusDto, ChannelClipsDto,
+    ChannelLiveStatusDto, ChannelVideosDto, CloseRequestedPayload, CompletionBatchDto,
+    CrashReportDecision, CrashReportResolved, EditorsDto, EngineProbe, EnqueueRequest,
+    FileNameTemplatePreview, HelpId, InviteDto, JobDto, JobEvent, KeepAwakePayload,
+    LegacyImportDto, MyChannelDto, OutputCheck, ResolvedDto, SettingsDto, SettingsPatch,
+    UpdateCheckDto, UpdateInfoDto, UpdateInstallDto, UpdateProgressEvent, WatchOpenDto, WebPage,
     WindowFocusPayload,
 };
 use crate::error::AppError;
@@ -74,6 +75,10 @@ pub fn export(dir: &Path) -> io::Result<()> {
     ChatOutputCheck::export_all(&cfg).map_err(ts_err)?;
     FileNameTemplatePreview::export_all(&cfg).map_err(ts_err)?;
     WatchOpenDto::export_all(&cfg).map_err(ts_err)?;
+    MyChannelDto::export_all(&cfg).map_err(ts_err)?;
+    ChannelVideosDto::export_all(&cfg).map_err(ts_err)?;
+    ChannelClipsDto::export_all(&cfg).map_err(ts_err)?;
+    ChannelLiveStatusDto::export_all(&cfg).map_err(ts_err)?;
     AfterActionChoice::export_all(&cfg).map_err(ts_err)?;
     AfterActionDto::export_all(&cfg).map_err(ts_err)?;
 

@@ -37,6 +37,8 @@ export class ChannelsStore {
   lost = $state(false);
 
   #gen = 0;
+  /** 채널 목록을 부른 차례. 마지막에 부른 답만 쓴다(잠그면 가던 것도 버린다) */
+  #listSeq = 0;
   #losing: string | null = null;
 
   /** 채널 목록을 읽고, 고른 채널이 없거나 사라졌으면 고른다(`preferId` → 본인 → 첫째) */
@@ -54,16 +56,16 @@ export class ChannelsStore {
   }
 
   async #readList(): Promise<MyChannelDto[] | null> {
-    const gen = this.#gen;
+    const seq = ++this.#listSeq;
     try {
       const list = await api.listChannels();
-      if (gen !== this.#gen && !this.current) return null; // 그사이 잠겼다
+      if (seq !== this.#listSeq) return null;
       this.list = list;
       this.listError = null;
       this.ready = true;
       return list;
     } catch (e) {
-      if (gen === this.#gen || this.current) this.listError = e as AppError;
+      if (seq === this.#listSeq) this.listError = e as AppError;
       return null;
     }
   }
@@ -96,6 +98,7 @@ export class ChannelsStore {
   /** 잠기면 비운다: 다음에 로그인한 사람에게 앞 사람의 채널이 보이지 않게 */
   reset(): void {
     this.#clear();
+    this.#listSeq++;
     this.list = [];
     this.current = null;
     this.listError = null;

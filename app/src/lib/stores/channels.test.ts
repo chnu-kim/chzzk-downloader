@@ -264,3 +264,32 @@ describe('채널 목록을 못 읽음·잠김', () => {
     expect([s.ready, s.current, s.videos, s.videosLoading, s.lost, s.list.length]).toEqual([false, null, null, false, false, 0]);
   });
 });
+
+describe('채널 목록의 늦은 답', () => {
+  it('잠갔다 다른 사람으로 다시 열면 앞 사람의 늦은 목록을 버린다', async () => {
+    const s = await open();
+    const old = later<MyChannelDto[]>();
+    api.listChannels.mockReturnValueOnce(old.promise);
+    const slow = s.load();
+    s.reset();
+    api.listChannels.mockResolvedValue([ch('you', true)]);
+    await s.load();
+    old.resolve([ch('me', true), ch('b')]);
+    await slow;
+    expect(s.list.map((c) => c.channelId)).toEqual(['you']);
+    expect(s.current?.channelId).toBe('you');
+    expect(s.lost).toBe(false);
+  });
+
+  it('두 번 부르면 늦게 온 앞 답(값·오류)이 새 목록을 덮지 않는다', async () => {
+    const s = await open();
+    const old = later<MyChannelDto[]>();
+    api.listChannels.mockReturnValueOnce(old.promise).mockResolvedValueOnce([ch('me', true), ch('d')]);
+    const slow = s.load();
+    await s.load();
+    old.reject(appError('network'));
+    await slow;
+    expect(s.list.map((c) => c.channelId)).toEqual(['me', 'd']);
+    expect(s.listError).toBeNull();
+  });
+});

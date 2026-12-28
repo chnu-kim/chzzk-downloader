@@ -2,7 +2,7 @@
 // 가짜 백엔드는 시간을 쓰지 않으므로 Rust 이벤트는 window.__e2e.emit으로 흉내 낸다.
 import { job, prog } from '../src/test/jobFixtures';
 import { engineFixText, formatFileSize, RECOVERY_NOTICE_MS, RECOVERY_SILENT_MS, STALE_DAYS, t } from './copy';
-import { expect, test } from './fixtures';
+import { expect, openWithJobs, test } from './fixtures';
 import { jobRowName } from '../src/test/jobRow';
 
 const GB = 1024 ** 3;
@@ -48,7 +48,7 @@ test('macOS 메뉴: menu-settings는 설정 화면, menu-about은 설정의 정�
 
 test('잠자기 방지: 설정 토글은 keepAwake를 저장하고, keep-awake 이벤트가 받는 중 그룹 옆 한 줄을 켜고 끈다', async ({ app }) => {
   const { page } = app;
-  await app.open({ jobs: [job(1, { title: '받는 영상', status: 'running', progress: prog() })] });
+  await openWithJobs(app, { jobs: [job(1, { title: '받는 영상', status: 'running', progress: prog() })] });
   await expect(page.getByRole('article', { name: jobRowName('받는 영상') })).toBeVisible();
   await expect(page.getByText(t('power.keepingAwake'))).toHaveCount(0);
   await app.ctl((c) => c.emit('keep-awake', { active: true }), null);
@@ -83,7 +83,7 @@ test('제목과 표지 넣기: 설정 토글은 기본 켬이고 끄면 embedMet
 test('연결 대기: 확정 막대(받는 중 색)·퍼센트 유지·경과 시간, 1분 넘겨 풀리면 회복 줄이 10초 보인다', async ({ app }) => {
   const { page } = app;
   await page.clock.install({ time: new Date('2026-03-01T00:00:00+09:00') });
-  await app.open({ jobs: [job(1, { title: '끊기는 영상', status: 'running', progress: prog() })] });
+  await openWithJobs(app, { jobs: [job(1, { title: '끊기는 영상', status: 'running', progress: prog() })] });
   const item = page.getByRole('article', { name: jobRowName('끊기는 영상') });
   await expect(item).toBeVisible();
 
@@ -109,7 +109,7 @@ test('연결 대기: 확정 막대(받는 중 색)·퍼센트 유지·경과 시
 test('1분 안에 풀린 단절은 회복 줄 없이 조용히 넘어간다', async ({ app }) => {
   const { page } = app;
   await page.clock.install({ time: new Date('2026-03-01T00:00:00+09:00') });
-  await app.open({ jobs: [job(1, { title: '잠깐 끊긴 영상', status: 'running', progress: prog() })] });
+  await openWithJobs(app, { jobs: [job(1, { title: '잠깐 끊긴 영상', status: 'running', progress: prog() })] });
   const item = page.getByRole('article', { name: jobRowName('잠깐 끊긴 영상') });
   await app.ctl((c, gb) => c.progress(1, 2 * gb, 4 * gb, 'waitingNetwork'), GB);
   await expect(item.getByText(t('job.waitingNetwork.body'))).toBeVisible();
@@ -123,7 +123,7 @@ test('멈춘 지 30일: 31일 전에 멈춘 행에만 본문 줄, 29일 전·옛
   const { page } = app;
   const now = Math.floor(Date.now() / 1000);
   const DAY = 86400;
-  await app.open({
+  await openWithJobs(app, {
     jobs: [
       job(1, { title: '오래 멈춘 영상', status: 'paused', partialBytes: 1_288_490_189, stoppedAt: now - (STALE_DAYS + 1) * DAY }),
       job(2, { title: '며칠 전 영상', status: 'interrupted', partialBytes: 1_288_490_189, stoppedAt: now - (STALE_DAYS - 1) * DAY }),

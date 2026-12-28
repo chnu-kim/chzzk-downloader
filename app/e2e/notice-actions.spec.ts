@@ -5,8 +5,9 @@ import type { AppError, AuthStatusDto, ErrorCode, ResolvedDto, UpdateCheckDto } 
 import { NO_ACTION_EXCEPTIONS } from '../src/lib/copy/errors';
 import { resolved, vodResolved } from '../src/test/fixtures';
 import { job } from '../src/test/jobFixtures';
-import { CHECK_DEBOUNCE_MS, actionLabel, errorCopy, helpLinkLabel, t } from './copy';
-import { expect, test, type App } from './fixtures';
+import { actionLabel, errorCopy, helpLinkLabel, t } from './copy';
+import { blocked, choose, enabled, go, playStart, status } from './download-window';
+import { expect, openDownload, test, type App } from './fixtures';
 
 const A1 = '000000000000000000000000000000a1';
 const me: AuthStatusDto = {
@@ -142,8 +143,7 @@ test('재확인 실패: 결과 자리는 실패 전후 같은 요소이고 단�
   ] as const) {
     await page.setViewportSize({ width, height: 720 });
     await app.open({ auth: me, resolve: { [other.url]: other }, fail: { ownership_recheck: failure } });
-    await load(app, other.url);
-    const btn = page.getByRole('button', { name: t('action.reresolve'), exact: true });
+    const btn = (await openDownload(app, other.url)).getByRole('button', { name: t('action.reresolve'), exact: true });
     await expect(btn).toBeVisible();
     // 실패 전: 단추 다음 형제가 빈 결과 자리
     await btn.evaluate((b) => {
@@ -175,36 +175,22 @@ test('재확인 실패: 결과 자리는 실패 전후 같은 요소이고 단�
   }
 });
 
-// T35.1: 미리보기 거부 알림(카드·편집 화면)·편집자 목록 실패는 해결 수단이 하나 이상이다
-test('미리보기 거부(카드·편집 화면): 알림에 해결 수단이 하나 이상이고 글자 [닫기]가 없다', async ({ app }) => {
-  const { page } = app;
-  const vod = vodResolved();
-  await app.open({ auth: me, resolve: { [vod.url]: vod }, watch: 'denied' });
-  await load(app, vod.url);
-  const card = page.getByRole('region', { name: vod.meta.title });
-  await card.getByRole('button', { name: t('watch.start.label') }).click();
-  // 소유권 거부는 막힘이라 warning(role=status)이다(DC-16 톤 표, 리뷰 M3 D6)
-  const alert = card.locator('.notice.tone-warning').first();
-  await expect(alert).toBeVisible();
-  const m = await means(alert);
-  expect(m.total).toBeGreaterThanOrEqual(1);
-  expect(m.buttons).not.toContain(t('common.close'));
-
-  // 편집 화면: 구간을 고를 수 있는 영상(하네스 x-editor-watch-denied와 같은 데이터)
-  const r = resolved();
-  await app.ctl((c, x) => c.setResolve(x.url, x), r);
-  await card.getByRole('button', { name: t('common.close'), exact: true }).first().click();
-  await load(app, r.url);
-  await page.waitForTimeout(CHECK_DEBOUNCE_MS + 50);
-  await page.getByRole('button', { name: t('range.edit.label') }).click();
-  const dialog = page.getByRole('dialog', { name: t('rangeEditor.title') });
-  await dialog.locator('.stage').getByRole('button', { name: t('watch.start.label') }).click();
-  const inEditor = dialog.locator('.stage .notice').first();
-  await expect(inEditor).toBeVisible();
-  const e = await means(inEditor);
-  expect(e.total).toBeGreaterThanOrEqual(1);
-  expect(e.buttons).not.toContain(t('common.close'));
-});
+// T35.1: 미리보기 거부 알림(영상 전체·구간)·편집자 목록 실패는 해결 수단이 하나 이상이다
+for (const [which, r] of [['whole', vodResolved()], ['range', resolved()]] as const) {
+  test(`미리보기 거부(${which === 'whole' ? '영상 전체' : '구간'}): 알림에 해결 수단이 하나 이상이고 글자 [닫기]가 없다`, async ({ app }) => {
+    await app.open({ auth: me, resolve: { [r.url]: r }, watch: 'denied' });
+    const dialog = await openDownload(app, r.url);
+    await enabled(app);
+    await choose(app, which);
+    await playStart(app, r.meta.title).click();
+    // 소유권 거부는 막힘이라 warning(role=status)이다(DC-16 톤 표, 리뷰 M3 D6)
+    const notice = dialog.locator('.notice.tone-warning').first();
+    await expect(notice).toBeVisible();
+    const m = await means(notice);
+    expect(m.total).toBeGreaterThanOrEqual(1);
+    expect(m.buttons).not.toContain(t('common.close'));
+  });
+}
 
 test('편집자 목록 실패: 목록 자리에 danger 알림 + [다시 시도], 누르면 다시 불러 목록을 그린다', async ({ app }) => {
   const { page } = app;
@@ -225,18 +211,19 @@ test('편집자 목록 실패: 목록 자리에 danger 알림 + [다시 시도],
   await expect(page.getByRole('button', { name: t('editors.invite.make'), exact: true })).toBeFocused();
 });
 
-// X3(가): 충돌 경고는 본문 warning 알림으로 남고, [받기]는 같은 글의 바닥 줄 이유 한 줄을 설명으로 가진다(DC-34, M7)
-test('충돌 경고: [받기]가 바닥 줄 이유(= 경고 알림 글)를 설명으로 가진다', async ({ app }) => {
+// X3(가): 충돌 경고는 본문 warning 알림으로 남고, [다운로드]는 같은 글의 바닥 줄 이유 한 줄을 설명으로 가진다(DC-34, M7)
+test('충돌 경고: [다운로드]가 바닥 줄 이유(= 경고 알림 글)를 설명으로 가진다', async ({ app }) => {
   const { page } = app;
   const r = resolved();
   await app.open({ auth: me, resolve: { [r.url]: r }, jobs: [job(1, { title: r.meta.title, status: 'queued', output: `/e2e/videos/${r.suggestedFileName}.mp4` })] });
-  await load(app, r.url);
-  const reason = page.locator('#conflict-in-queue');
-  await expect(reason).toBeVisible();
-  await expect(page.locator('.notice.tone-warning').filter({ has: reason }).or(page.locator('.notice.tone-warning#conflict-in-queue'))).toHaveCount(1);
-  // 막힌 바닥 줄 단추 모두([다운로드 예약](f7)·[받기])가 같은 이유 한 줄을 가리킨다
-  await expect(page.locator('[aria-describedby~="card-footer-reason"]')).toHaveText([t('card.schedule'), new RegExp(`^\\s*${t('card.download')}`)]);
-  await expect(page.locator('.card-footer #card-footer-reason')).toHaveText(t('conflict.inQueue'));
+  const dialog = await openDownload(app, r.url);
+  const why = t('conflict.inQueue');
+  await expect(dialog.locator('.notice.tone-warning').filter({ hasText: why })).toHaveCount(1);
+  await blocked(app);
+  // 막힌 단추는 바닥 줄의 이유 하나를 가리키고, 그 글을 가리키는 것은 [다운로드] 하나다
+  await expect(status(app)).toHaveText(why);
+  await expect(go(app)).toHaveAccessibleDescription(why);
+  await expect(dialog.locator(`[aria-describedby~="${await status(app).getAttribute('id')}"]`)).toHaveText([new RegExp(`^\\s*${t('card.download')}`)]);
 });
 
 // T35.6: 업데이트 확인 결과 넷은 같은 결과 자리에 톤 아이콘과 --fg 글자로 나온다

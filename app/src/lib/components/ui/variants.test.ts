@@ -53,6 +53,8 @@ const read = (r: string) => readFileSync(join(SRC, r), 'utf8');
 const GHOST_ALLOWED: Record<string, [number, string]> = {
   'lib/components/ui/Menu.svelte': [1, '메뉴 트리거(글자 트리거 = 툴바 계정 메뉴, 구현 중 변경 960)'],
   'lib/components/ui/Callout.svelte': [1, '말풍선 단추(처음 안내의 [건너뛰기]·[다음], app.md 구현 중 변경 988)'],
+  'lib/components/files/FileRow.svelte': [1, '목록 행 동작: 찾을 수 없는 파일(app.md 구현 중 변경 990)'],
+  'lib/views/FilesView.svelte': [1, '내 파일 머리의 [폴더에서 찾기…](목록 전체 동작 = 도구 줄, X1)'],
   'lib/components/receive/RangeEditor.svelte': [3, '도구 줄 토글 [구간 반복하기](aria-pressed) + 찍기 둘(아이콘 + 글자 ghost, UI 개편 M15 DC-45)'],
   'lib/components/receive/RecentList.svelte': [1, '최근 목록 행 [다시 열기](목록 행 동작, X1)'],
   'lib/components/jobs/JobList.svelte': [1, '작업 목록 머리 [완료 항목 지우기](목록 전체 동작 = 도구 줄, X1)'],

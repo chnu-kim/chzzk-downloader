@@ -665,6 +665,14 @@ const base = {
   'cli.liveUnsupported.body': '생방송은 앱에서 녹화해 주세요.',
 
   // 채널 홈·내 파일·다운로드 창이 함께 쓰는 말
+  'common.kind': '종류',
+  'common.sort': '정렬',
+  'common.channel': '채널',
+  'sort.finished': '다운로드한 날 순',
+  'library.scan': '폴더에서 찾기…',
+  'library.scan.help': '예전에 다운로드한 mp4를 찾아 기록에 더해요.',
+  'file.drive': '{drive} 드라이브가 연결되지 않았어요',
+  'file.notFound': '파일을 찾을 수 없어요',
 } as const;
 
 export const ko = { ...base, ...downloadCopy, ...filesCopy, ...homeCopy, ...liveCopy, ...guideCopy } as const;

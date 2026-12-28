@@ -20,7 +20,7 @@ function daysInMonth(y: number, mo: number): number {
 }
 
 /** 1970-01-01부터 센 날 수(그레고리력, 음수 가능). */
-function dayNumber(y: number, mo: number, d: number): number {
+export function dayNumber(y: number, mo: number, d: number): number {
   const yy = mo <= 2 ? y - 1 : y;
   const era = Math.floor(yy / 400);
   const yoe = yy - era * 400;

@@ -3,5 +3,6 @@
 
 export const homeCopy = {
   'home.tab.videos': '영상',
+  'home.filter.part': '일부만',
   'home.meta': '{kind} · {date}',
 } as const;

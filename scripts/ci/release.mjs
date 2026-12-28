@@ -1713,8 +1713,9 @@ export function parseWorkerArgs(argv) {
 // cred: ci = CI 토큰, none = Authorization 없음, garbage = CI 토큰도 앱 토큰도 아닌 Bearer. 이 표는 worker/test/deploy-contract.mjs의
 // deploy 행과 같아야 한다(release.test.mjs가 대조하고, 같은 표를 worker/test/http/update.test.ts가 진짜 Worker로 본다)
 export const GARBAGE_BEARER = 'not-a-token';
+// update-latest는 ?os=windows다: os가 없으면 옛 맥 앱을 위해 맥 항목을 합쳐 주므로 latest.json과 바이트가 달라질 수 있다(worker.md 구현 중 변경 137)
 export const WORKER_CHECKS = [
-  { id: 'update-latest', path: () => '/update/0.0.0', cred: 'ci' },
+  { id: 'update-latest', path: () => '/update/0.0.0?os=windows', cred: 'ci' },
   { id: 'update-current', path: (v) => `/update/${v}`, cred: 'ci' },
   { id: 'releases-latest-ci', path: () => '/releases/latest.json', cred: 'ci' },
   { id: 'neg-admin', path: () => '/admin', cred: 'ci' },

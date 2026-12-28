@@ -739,7 +739,7 @@ function fakeFetch(table) {
 }
 const OK_TABLE = () => ({
   '/health': [{ status: 200, body: JSON.stringify({ ok: true, build: 'abc1234' }) }],
-  '/update/0.0.0': [{ status: 200, body: JSON.stringify({ version: '1.2.0' }) }],
+  '/update/0.0.0?os=windows': [{ status: 200, body: JSON.stringify({ version: '1.2.0' }) }],
   'garbage /update/0.0.0': [{ status: 401 }],
   '/update/1.2.0': [{ status: 204 }],
   '/admin': [{ status: 303 }],

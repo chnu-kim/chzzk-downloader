@@ -94,8 +94,10 @@ export class WatchSession {
     });
   }
 
+  #scrubbing = false;
   /** 손잡이를 끄는 동안(`true`)은 가장 낮은 화질로 읽어 장면이 바로 뜬다. 놓으면 스스로 고르게 돌려준다. hls.js가 아니면 할 일이 없다 */
   scrub(on: boolean) {
+    this.#scrubbing = on;
     if (this.#hls) this.#hls.currentLevel = on ? 0 : -1;
   }
 
@@ -186,6 +188,8 @@ export class WatchSession {
     // 워커 없음(CSP worker-src를 더하지 않는다), 저지연 끔, 자격 증명 없음(PV9)
     const player = new Ctor({ enableWorker: false, lowLatencyMode: false });
     this.#hls = player;
+    // 끌면서 연 것이면 처음부터 낮은 화질이다
+    if (this.#scrubbing) player.currentLevel = 0;
     this.controllable = true;
     // 오류는 fatal만 본다: 오류 객체의 url 필드에는 전체 세션 ID가 든 주소가 있어 화면·로그·IPC 어디에도 쓰지 않는다
     player.on(Ctor.Events.ERROR, (_event, data) => {

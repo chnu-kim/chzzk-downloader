@@ -239,6 +239,22 @@ describe('세션을 여는 때', () => {
     expect(d.hls[0].currentLevel).toBe(-1);
   });
 
+  it('처음 끌 때는 여는 중부터 낮은 화질이고, 놓은 뒤에 열리면 스스로 고른다', async () => {
+    await open();
+    await drag('start', 0, 120);
+    await d.attached();
+    expect(d.hls[0].currentLevel).toBe(0);
+    await fireEvent.pointerUp(d.handle('start'), { clientX: 120, pointerId: 1 });
+    expect(d.hls[0].currentLevel).toBe(-1);
+    cleanup();
+
+    await open();
+    await drag('start', 0, 120);
+    await fireEvent.pointerUp(d.handle('start'), { clientX: 120, pointerId: 1 });
+    await d.attached();
+    expect(d.hls.at(-1)!.currentLevel).toBe(-1);
+  });
+
   it('끄는 동안의 탐색은 하나씩이다: 앞의 것이 끝나면 마지막 값만 낸다', async () => {
     const { m } = await live();
     await drag('start', 60, 61);

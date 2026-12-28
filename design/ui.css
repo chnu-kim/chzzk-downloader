@@ -1004,6 +1004,18 @@
   line-height: var(--leading-caption);
 }
 
+/* 층 빌리기 클래스(foundations §7.2): --z-* 하나는 이 파일에서만 쓴다(DT13). 자기 CSS를 갖는 앱 부품(위 막대 아래 뜨는 면·붙는 줄·
+   말풍선)은 z-index를 적지 않고 이 클래스를 단다 */
+.layer-sticky {
+  z-index: var(--z-sticky);
+}
+.layer-drop {
+  z-index: var(--z-drop);
+}
+.layer-menu {
+  z-index: var(--z-menu);
+}
+
 /* 열린 동안 body 직속 모달 층이다(modalLayer). 안은 세로 flex: 머리 줄(고정)과 스크롤되는 몸통을 소비자가 나눈다 */
 .fullsheet {
   position: fixed;

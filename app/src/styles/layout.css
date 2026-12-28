@@ -2,7 +2,7 @@
    600 미만(Worker 휴대폰 폭, Windows 텍스트 225% ≈ 320×231)과 글자 크기 "아주 크게"(data-text-scale="x-large")는
    뷰포트 폭이 같지 않아 미디어 쿼리만으로는 둘째가 켜지지 않는다. 그래서 **같은 선언을 두 블록에 쓴다**
    (design-lint DL13이 두 블록의 선택자·선언이 같은지 본다). 한쪽만 고치지 않는다.
-   대상은 ui.css의 클래스뿐이다(기능 컴포넌트는 폭 쿼리를 쓰지 않고 flex-wrap·min-width: 0으로 접는다).
+   대상은 ui.css와 화면별 파일(download·files·home·live.css)의 클래스뿐이다(기능 컴포넌트는 폭 쿼리를 쓰지 않고 flex-wrap·min-width: 0으로 접는다).
    main.ts가 ui.css 다음에 import하므로 같은 특이도에서는 여기가 이긴다. */
 
 /* 좁은 레이아웃 신호(range-editor.md §6.2): 구간 편집 화면이 읽는 보이지 않는 표지다. 좁은 레이아웃이면 block이 된다.
@@ -20,7 +20,95 @@
   }
 }
 
+/* 창 폭 800 이하(app.md 구현 중 변경 988): 다운로드 창의 설정 면·위 막대의 앱 이름·지금 방송 줄. 창 폭만의 조건이라 아주 크게 블록에
+   짝을 두지 않는다. 아래 599px 블록보다 앞이어야 그쪽이 이긴다 */
+@media (max-width: 800px) {
+  .download {
+    grid-template-columns: minmax(0, 1fr) var(--download-side-sm-w);
+    /* 464 */
+    height: min(calc(var(--download-h) - var(--space-16)), 100%);
+  }
+  .download-side {
+    padding: var(--space-16);
+  }
+  .download-times {
+    column-gap: var(--space-6);
+  }
+  /* 접근 트리에는 남긴다 */
+  .topbar-name {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .live-now {
+    margin-block-end: var(--space-16);
+    /* 10 12 10 10 */
+    padding: calc(var(--space-4) + var(--space-6));
+    padding-inline-end: var(--space-12);
+  }
+  .live-now-thumb {
+    /* 112 */
+    width: calc(var(--space-64) + var(--space-48));
+  }
+}
+
 @media (max-width: 599px) {
+  /* 채널 홈(app.md 구현 중 변경 988): 다운로드 창은 위아래로 쌓고, 주소 칸은 위 막대의 둘째 줄로, 카드는 폭이 되는 만큼만 */
+  .download {
+    display: block;
+    height: auto;
+    overflow-y: auto;
+  }
+  .download-side {
+    overflow: visible;
+  }
+  .download-video {
+    aspect-ratio: 16 / 9;
+    flex: none;
+  }
+  .download-times {
+    grid-template-columns: 1fr 1fr;
+  }
+  .download-length {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+  .download-time {
+    width: 100%;
+  }
+  .file-thumb {
+    width: calc(var(--space-64) + var(--space-8));
+  }
+  .topbar-name {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .topbar-row {
+    flex-wrap: wrap;
+    row-gap: var(--space-8);
+  }
+  .topbar-url {
+    order: 1;
+    flex: 1 0 100%;
+    max-width: none;
+  }
+  .home-ctl {
+    position: static;
+  }
+  .card-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-min)), 1fr));
+  }
+  .live-now:not([data-line]) {
+    flex-wrap: wrap;
+  }
+  .live-now-thumb {
+    width: var(--space-96);
+  }
+  .live-now:not([data-line]) > .live-now-text {
+    flex: 1 1 calc(var(--space-96) + var(--space-48) + var(--space-6));
+  }
+  .live-now-actions {
+    margin-inline-start: auto;
+  }
   /* 다운로드 목록 행(app.md 구현 중 변경 961): 상태 타일을 빼고 한 칸으로 쌓는다. 동작은 다시 맨 아래 줄 */
   .job-item {
     grid-template-columns: minmax(0, 1fr);
@@ -262,4 +350,62 @@
 }
 :root[data-text-scale="x-large"] .job-item > .job-actions {
   flex-wrap: wrap;
+}
+
+/* 채널 홈(app.md 구현 중 변경 988): 599px 블록과 같은 선언 */
+:root[data-text-scale="x-large"] .download {
+  display: block;
+  height: auto;
+  overflow-y: auto;
+}
+:root[data-text-scale="x-large"] .download-side {
+  overflow: visible;
+}
+:root[data-text-scale="x-large"] .download-video {
+  aspect-ratio: 16 / 9;
+  flex: none;
+}
+:root[data-text-scale="x-large"] .download-times {
+  grid-template-columns: 1fr 1fr;
+}
+:root[data-text-scale="x-large"] .download-length {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+:root[data-text-scale="x-large"] .download-time {
+  width: 100%;
+}
+:root[data-text-scale="x-large"] .file-thumb {
+  width: calc(var(--space-64) + var(--space-8));
+}
+:root[data-text-scale="x-large"] .topbar-name {
+  position: absolute;
+  clip-path: inset(50%);
+}
+:root[data-text-scale="x-large"] .topbar-row {
+  flex-wrap: wrap;
+  row-gap: var(--space-8);
+}
+:root[data-text-scale="x-large"] .topbar-url {
+  order: 1;
+  flex: 1 0 100%;
+  max-width: none;
+}
+:root[data-text-scale="x-large"] .home-ctl {
+  position: static;
+}
+:root[data-text-scale="x-large"] .card-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-min)), 1fr));
+}
+:root[data-text-scale="x-large"] .live-now:not([data-line]) {
+  flex-wrap: wrap;
+}
+:root[data-text-scale="x-large"] .live-now-thumb {
+  width: var(--space-96);
+}
+:root[data-text-scale="x-large"] .live-now:not([data-line]) > .live-now-text {
+  flex: 1 1 calc(var(--space-96) + var(--space-48) + var(--space-6));
+}
+:root[data-text-scale="x-large"] .live-now-actions {
+  margin-inline-start: auto;
 }

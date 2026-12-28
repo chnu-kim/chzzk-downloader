@@ -54,7 +54,7 @@
         "value": 240,
         "unit": "px"
       },
-      "$description": "카드·바닥글·단계 격자 칸 최소 폭 (Worker 전용, ADR-0036)"
+      "$description": "카드 격자 칸 최소 폭: 웹의 카드·바닥글·단계(ADR-0036), 앱 좁은 레이아웃의 영상 카드"
     },
     "dialog-w": {
       "$type": "dimension",
@@ -63,6 +63,38 @@
         "unit": "px"
       },
       "$description": "대화상자·로그인 패널 폭"
+    },
+    "download-h": {
+      "$type": "dimension",
+      "$value": {
+        "value": 480,
+        "unit": "px"
+      },
+      "$description": "다운로드 창 높이"
+    },
+    "download-side-w": {
+      "$type": "dimension",
+      "$value": {
+        "value": 320,
+        "unit": "px"
+      },
+      "$description": "다운로드 창의 설정 면 폭"
+    },
+    "download-side-sm-w": {
+      "$type": "dimension",
+      "$value": {
+        "value": 288,
+        "unit": "px"
+      },
+      "$description": "다운로드 창의 설정 면 폭(창 폭 800 이하)"
+    },
+    "time-field-w": {
+      "$type": "dimension",
+      "$value": {
+        "value": 86,
+        "unit": "px"
+      },
+      "$description": "다운로드 창의 시작·끝 시각 칸 폭"
     },
     "breakpoint-narrow": {
       "$type": "number",

@@ -111,7 +111,7 @@ function baseScreen(s: AuthStatusDto, nowMs: number): LoginScreen | null {
     // 브라우저 쪽 취소는 셸이 앱 [취소]와 같은 끝 상태로 보낸다(DC-84 ⑨): '로그인을 취소했어요' 화면은 없다.
     // DTO에 남은 cancelled가 오더라도(옛 셸) 같은 첫 화면이다
     case 'cancelled':
-      return message('auth.signedOut.title', t('auth.intro'), false, [login('auth.login', 'primary')]);
+      return message('auth.signedOut.title', null, false, [login('auth.login', 'primary')]);
     case 'checking':
       return {
         kind: 'checking',

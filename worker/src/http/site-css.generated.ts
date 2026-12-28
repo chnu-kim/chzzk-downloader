@@ -1490,6 +1490,7 @@ body:has(.auth-card) {
 }
 .page-status:has(> .auth-card) {
   display: flex;
+  width: 100%;
   flex: 1 0 auto;
   flex-direction: column;
   justify-content: center;
@@ -2086,10 +2087,6 @@ form > * + * {
 }
 .field-mono {
   font-family: var(--font-mono);
-}
-
-.cta > * + * {
-  margin-top: var(--space-12);
 }
 
 .scroll {
@@ -2943,4 +2940,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "444184bd7f7f17c7";
+export const SITE_CSS_HASH = "7d2f13358d151c97";

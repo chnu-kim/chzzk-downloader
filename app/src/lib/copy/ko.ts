@@ -52,7 +52,6 @@ const base = {
   'platform.linux.afterDoneReason': '이 컴퓨터에서 앱이 쓸 수 없는 항목은 꺼 두었어요.',
 
   // 비공식 고지(content.md §11, design-copy DC6: Worker copy.ts와 바이트까지 같다)
-  'notice.short': '비공식 도구예요 · 네이버·치지직과 제휴하거나 보증받지 않았어요',
   'notice.unofficial':
     'VOD 클립 다운로더는 네이버나 치지직과 관련 없는 비공식 도구예요. 치지직과 NAVER는 NAVER Corp.의 상표일 수 있어요. 이 앱은 로그인한 채널과 맡은 채널의 영상과 클립만 다운로드해요.',
 
@@ -497,10 +496,7 @@ const base = {
   'about.preview.caption': '저장 폴더 경로, 영상 주소, 네이버 로그인 정보는 넣지 않아요.',
 
   'auth.signedOut.title': '로그인이 필요해요',
-  'auth.consent':
-    '로그인하면 채널 이름과 채널 ID만 알게 되고, 네이버 비밀번호는 받지 않아요. 언제든 설정 › 계정에서 로그아웃할 수 있어요.',
   'auth.privacy': '개인정보 처리방침',
-  'auth.intro': '치지직 계정으로 로그인하면 쓸 수 있어요. 다운로드할 수 있는 영상은 내 채널과 맡은 채널의 영상이에요.',
   'auth.login': '치지직으로 로그인',
   'auth.relogin': '다시 로그인',
   'auth.reconnect': '다시 연결',

@@ -104,4 +104,16 @@ describe('Callout', () => {
     r.unmount();
     expect(document.querySelector('.guide-ring')).toBeNull();
   });
+
+  it('refresh는 옮겨진 대상을 움직임 없이 따라간다', async () => {
+    const a = anchor();
+    const { component } = render(Callout, { props: { anchor: a, placement: 'below', entry: 'announce', title: '제목', actions: [], onclose: vi.fn() } });
+    await tick();
+    const box = screen.getByRole('dialog');
+    const before = box.style.top;
+    a.getBoundingClientRect = () => ({ left: 100, right: 200, top: 300, bottom: 340, width: 100, height: 40, x: 100, y: 300, toJSON: () => ({}) });
+    component.refresh();
+    expect(box.style.top).not.toBe(before);
+    expect(box).not.toHaveAttribute('data-move');
+  });
 });

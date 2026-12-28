@@ -1,6 +1,7 @@
 <script lang="ts">
   // 다운로드 창의 안: 불러오는 중·실패·준비를 갈아 끼운다. 제목과 메타는 셋이 같다.
   import { onDestroy, onMount, tick, untrack } from 'svelte';
+  import type { ResolvedDto } from '../../bindings';
   import { CopiedLabel } from '../../copyFeedback.svelte';
   import { actionLabel, errorCopy, errorTone, type ActionId } from '../../copy/errors';
   import { t } from '../../copy/ko';
@@ -41,7 +42,9 @@
   let titleEl: HTMLElement | null = $state(null);
   let form: DownloadForm | null = $state(null);
 
-  const view = $derived(download.view);
+  // 창이 흐려지며 사라지는 동안 스토어는 이미 비었다. 마지막 값을 쥔다: 떼는 순간 안의 부품이 이 값을 한 번 더 읽는다(없으면 오류로 멈춘다)
+  let last: ResolvedDto | null = null;
+  const view = $derived((last = download.view ?? (download.target ? null : last)));
   const preview = $derived(download.preview);
   const title = $derived(view?.meta.title ?? preview?.title ?? null);
 

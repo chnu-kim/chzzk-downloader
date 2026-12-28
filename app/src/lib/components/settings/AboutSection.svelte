@@ -12,8 +12,10 @@
   import CopyLabel from '../app/CopyLabel.svelte';
   import { onDestroy } from 'svelte';
   import { auth } from '../../stores/auth.svelte';
+  import { channels } from '../../stores/channels.svelte';
   import { clock } from '../../stores/clock.svelte';
   import { crash } from '../../stores/crash.svelte';
+  import { guide } from '../../stores/guide.svelte';
   import { whenText } from '../../when';
   import { settings } from '../../stores/settings.svelte';
   import { ui } from '../../stores/ui.svelte';
@@ -217,6 +219,19 @@
       {/if}
     {/if}
   </div>
+
+  {#if channels.list.length > 0}
+    <SettingsRow label={t('guide.settings.title')} help={t(guide.canTour ? 'guide.settings.help' : 'guide.settings.blocked.help')} data-guide-start>
+      {#snippet control({ labelId, helpId })}
+        <Button
+          size="sm"
+          aria-disabled={guide.canTour ? undefined : 'true'}
+          aria-describedby={[labelId, helpId].filter(Boolean).join(' ')}
+          onclick={() => guide.openTour()}>{t('guide.start')}</Button
+        >
+      {/snippet}
+    </SettingsRow>
+  {/if}
 
   {#if crashAt !== null}
     <!-- 비정상 종료 흔적(f1 DC-F1.4): 이 줄이 있는 동안 [복사]·[복사할 내용]에 크래시 줄이 함께 실린다(DC-F3.4) -->

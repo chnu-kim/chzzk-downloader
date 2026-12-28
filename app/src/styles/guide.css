@@ -24,3 +24,16 @@
     outline-color: Highlight;
   }
 }
+
+/* 영상·클립이 없는 채널. 제목은 본문 크기다: 화면의 제목은 위의 채널 이름이다 */
+.empty.empty-channel {
+  padding-block: calc(var(--space-48) + var(--space-8));
+}
+.empty.empty-channel > .empty-title {
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  color: var(--fg-muted);
+}
+.empty.empty-channel > p {
+  margin-block-start: var(--space-2);
+}

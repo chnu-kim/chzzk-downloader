@@ -53,6 +53,7 @@ const read = (r: string) => readFileSync(join(SRC, r), 'utf8');
 const GHOST_ALLOWED: Record<string, [number, string]> = {
   'lib/components/ui/Menu.svelte': [1, '메뉴 트리거(글자 트리거 = 툴바 계정 메뉴, 구현 중 변경 960)'],
   'lib/components/ui/Callout.svelte': [1, '말풍선 단추(처음 안내의 [건너뛰기]·[다음], app.md 구현 중 변경 988)'],
+  'lib/components/guide/DonePanel.svelte': [1, '둘러보기 마침 띠의 [닫기](말풍선 단추와 같은 모양, app.md 구현 중 변경 993)'],
   'lib/components/app/AppHeader.svelte': [1, '위 막대의 [내 파일](도구 줄, app.md 구현 중 변경 991)'],
   'lib/components/receive/UrlBar.svelte': [1, '주소 칸 상자 안의 [불러오기]·[취소](한 상자라 단추에 면을 또 두지 않는다, app.md 구현 중 변경 991)'],
   'lib/components/download/NameRow.svelte': [1, '다운로드 창 이름 칸의 [원래 이름으로](칸 머리 동작, ADR-0807)'],

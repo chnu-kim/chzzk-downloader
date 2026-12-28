@@ -63,8 +63,8 @@ function broadcastKey(c: RecordedCard): string | null {
   return at ? `at:${at}` : null;
 }
 
-/** 카드 메모 한 줄. 없으면 빈 글. 끊긴 녹화는 몇 번째인지만 적는다(받은 양은 카드가 붙인다) */
-export function cardNote(card: RecordedCard, siblings: readonly RecordedCard[]): string {
+/** 카드 메모 한 줄. 없으면 빈 글. 끊긴 녹화는 몇 번째인지와 `size`(녹화된 양, 모양을 갖춘 글)만 적는다 */
+export function cardNote(card: RecordedCard, siblings: readonly RecordedCard[], size = ''): string {
   const parts: string[] = [];
   const key = broadcastKey(card);
   const same = key === null ? [card] : siblings.filter((c) => broadcastKey(c) === key).sort((a, b) => startSecs(a) - startSecs(b) || (a.key < b.key ? -1 : 1));
@@ -79,6 +79,7 @@ export function cardNote(card: RecordedCard, siblings: readonly RecordedCard[]):
     if (live?.end?.reason === 'stopped') parts.push(t('live.ended'));
     if (live?.end?.reason === 'other') parts.push(t('live.cut'));
   }
+  if (size) parts.push(size);
   return parts.join(' · ');
 }
 

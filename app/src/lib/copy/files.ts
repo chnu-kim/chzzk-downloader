@@ -3,4 +3,6 @@
 
 export const filesCopy = {
   'files.whole': '전체',
+  'files.day.recorded': '{day} 녹화',
+  'file.pick': '파일 고르기…',
 } as const;

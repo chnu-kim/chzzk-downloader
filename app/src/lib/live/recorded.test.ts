@@ -80,6 +80,7 @@ describe('묶기와 순서', () => {
     const list = cards([recorded(1)], [cut(5, { recordingStartedAt: after(900) })]);
     expect(list.map((c) => c.key)).toEqual(['job:5', 'job:1']);
     expect(notes(list)).toEqual([t('live.part', { i: 2, n: 2 }), t('live.part', { i: 1, n: 2 })]);
+    expect(cardNote(list[0], list, '1GB 녹화됨')).toBe(`${t('live.part', { i: 2, n: 2 })} · 1GB 녹화됨`);
   });
 
   it('방송 시각이 최근인 것부터, 모르면 녹화를 마친 때로 센다', () => {

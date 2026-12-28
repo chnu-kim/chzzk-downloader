@@ -65,4 +65,15 @@ export const test = base.extend<{ app: App }>({
   },
 });
 
+/**
+ * 주소로 다운로드 창(지금은 영상 카드)을 연다. 여는 길이 바뀌면 여기만 고친다(계약 00 §5, 레인 D가 창을 기다리는 줄을 더한다)
+ */
+export async function openDownload(app: App, url: string): Promise<void> {
+  await app.page.locator('#url-input').fill(url);
+  await app.page.locator('#url-input').press('Enter');
+}
+
+/** 다운로드 목록을 보이게 한다. 지금은 홈에 늘 펼쳐져 있어 할 일이 없다(레인 H가 아래 막대를 펼치는 줄을 더한다) */
+export async function openJobs(_app: App): Promise<void> {}
+
 export { expect };

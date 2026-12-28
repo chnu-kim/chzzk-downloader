@@ -13,15 +13,26 @@
   import LogoutDialog from './lib/components/app/LogoutDialog.svelte';
   import Toaster from './lib/components/app/Toaster.svelte';
   import UpdateDialog from './lib/components/app/UpdateDialog.svelte';
+  import DownloadDialog from './lib/components/download/DownloadDialog.svelte';
+  import FileDialog from './lib/components/files/FileDialog.svelte';
+  import GuideLayer from './lib/components/guide/GuideLayer.svelte';
+  import DownloadBar from './lib/components/home/DownloadBar.svelte';
+  import JobDialogs from './lib/components/jobs/JobDialogs.svelte';
+  import { modalLayerDepth } from './lib/components/ui/modalLayer';
   import PageContainer from './lib/components/ui/PageContainer.svelte';
   import { t } from './lib/copy/ko';
   import { rateWindowActive, RateWindowAnnouncer } from './lib/rateWindow';
   import { afterDone } from './lib/stores/afterDone.svelte';
   import { announcer } from './lib/stores/announce.svelte';
   import { auth } from './lib/stores/auth.svelte';
+  import { channels } from './lib/stores/channels.svelte';
   import { clock } from './lib/stores/clock.svelte';
+  import { download } from './lib/stores/download.svelte';
   import { editors } from './lib/stores/editors.svelte';
+  import { files } from './lib/stores/files.svelte';
+  import { home } from './lib/stores/home.svelte';
   import { jobs } from './lib/stores/jobs.svelte';
+  import { library } from './lib/stores/library.svelte';
   import { platform } from './lib/stores/platform.svelte';
   import { power } from './lib/stores/power.svelte';
   import { resolver } from './lib/stores/resolve.svelte';
@@ -29,47 +40,64 @@
   import { toasts } from './lib/stores/toast.svelte';
   import { ui } from './lib/stores/ui.svelte';
   import { update } from './lib/stores/update.svelte';
+  import FilesView from './lib/views/FilesView.svelte';
   import HomeView from './lib/views/HomeView.svelte';
   import { localOffsetMin, syncLocalOffset } from './lib/when';
   import { stickyBars } from './lib/stickyBars';
   import LoginView from './lib/views/LoginView.svelte';
   import SettingsView from './lib/views/SettingsView.svelte';
 
-  // 뷰는 둘(home·settings)이다. 로그인 화면은 뷰가 아니라 게이트 분기다(worker.md 구현 중 변경 62):
+  // 뷰는 셋(home·files·settings)이다(app.md 구현 중 변경 988). 로그인 화면은 뷰가 아니라 게이트 분기다(worker.md 구현 중 변경 62):
   // 로그인 상태가 잠겨 있으면 뷰와 무관하게 LoginView만 그린다(단축키·Esc로 둘러 갈 수 없다).
 
   // 뷰 진입 포커스(DC-07, patterns.md §9 포커스 관리). 뷰가 바뀌면 누르던 버튼([←]·[⚙])이 사라지거나 뷰 밖이라 포커스를 옮긴다.
-  //   ① 홈 진입(설정 [←]·Esc): 주소 칸. 다른 곳이 이미 포커스를 가졌으면(쿠키 절 펼침 등) 그대로
+  //   ① 홈·내 파일로 돌아옴: 떠날 때 누른 단추([내 파일]·[⚙], `data-view-button`). 그 단추가 없거나 목표 절로 들어간 설정에서
+  //      나왔으면 그 화면의 칸(홈 = 주소 칸, 내 파일 = 찾기 칸). 홈에서 내 파일로 들어가면 찾기 칸.
+  //      다른 곳이 이미 포커스를 가졌으면(쿠키 절 펼침 등) 그대로
   //   ② 설정 진입: 목표 절이 없으면(⚙·Mod+,·macOS '설정…') 설정 뷰 첫 조작 요소, 그것이 아직 꺼져 있으면(설정을 못 읽음) 툴바 h1이고
   //      뒤에 켜져도 옮기지 않는다. 목표 절(정보·쿠키·계정)이 있으면 그 절이 자기 규칙으로 옮긴다
-  // 홈 스크롤(DC-06): 홈을 떠날 때 .main의 scrollTop을 적고 돌아오면 되돌린다. 설정은 늘 맨 위에서 연다.
+  // 스크롤(DC-06): 홈·내 파일을 떠날 때 .main의 scrollTop을 적고 돌아오면 되돌린다. 설정과, 홈에서 들어간 내 파일은 맨 위에서 연다.
   // 포커스는 preventScroll 없이 준다: 주소 줄 고정이 풀리는 좁은 레이아웃에서는 포커스가 스크롤을 옮기는 쪽이 이긴다(개정 10 Z6).
   let mainEl: HTMLElement | null = $state(null);
   let lastView = ui.view;
-  let homeScroll = 0;
+  const scrolls = { home: 0, files: 0 };
+  /** 목표 절(정보·쿠키·계정)로 들어간 설정인가. 나올 때는 이미 비워져 있어 들어갈 때 적는다 */
+  let settingsHadTarget = false;
   $effect.pre(() => {
-    // DOM이 바뀌기 전(홈이 아직 붙어 있을 때) 홈 스크롤을 적는다
+    // DOM이 바뀌기 전(앞 화면이 아직 붙어 있을 때) 스크롤을 적는다
     const v = ui.view;
-    if (v !== lastView && lastView === 'home' && mainEl) homeScroll = untrack(() => mainEl!.scrollTop);
+    if (v !== lastView && lastView !== 'settings' && mainEl) scrolls[lastView] = untrack(() => mainEl!.scrollTop);
   });
   $effect(() => {
     const v = ui.view;
     if (v === lastView) return;
+    const from = lastView;
     lastView = v;
     const target = untrack(() => ui.settingsTarget);
-    if (mainEl) mainEl.scrollTop = v === 'home' ? homeScroll : 0;
+    if (v === 'settings') settingsHadTarget = target !== null;
+    if (v === 'files' && from === 'home') scrolls.files = 0;
+    if (mainEl) mainEl.scrollTop = v === 'settings' ? 0 : scrolls[v];
     void tick().then(() => {
       const a = document.activeElement;
       if (a && a !== document.body && !a.hasAttribute('data-view-trigger')) return;
-      if (v === 'home') {
-        ui.urlTarget?.focus();
+      if (v !== 'settings') {
+        // 홈에서 내 파일로 들어간 것은 돌아온 것이 아니다
+        const back = from === 'settings' ? !settingsHadTarget : v === 'home';
+        const button = back ? document.querySelector<HTMLElement>(`[data-view-button="${from}"]`) : null;
+        if (button) button.focus();
+        else viewEntryTarget(v)?.focus();
         // 주소 줄이 위에 붙는(sticky) 넓은 레이아웃: 칸은 늘 보이는데 Chromium은 붙기 전 자리로 스크롤을 옮긴다.
         // 그 자리에서는 복원한 스크롤을 다시 쓴다(T06.2 ±1px). 좁은 레이아웃(sticky 풀림)은 포커스가 옮긴 스크롤을 따른다(Z6)
-        const bar = document.querySelector('.urlbar');
-        if (mainEl && bar && getComputedStyle(bar).position === 'sticky') mainEl.scrollTop = homeScroll;
+        const bar = document.querySelector('.main .urlbar, .main .home-ctl');
+        if (mainEl && bar && getComputedStyle(bar).position === 'sticky') mainEl.scrollTop = scrolls[v];
       } else if (!target) settingsEntryTarget()?.focus();
     });
   });
+
+  /** ① 그 화면의 칸 */
+  function viewEntryTarget(v: 'home' | 'files') {
+    return v === 'home' ? ui.urlTarget : ui.searchTarget;
+  }
 
   /** ② 목표 절 없는 설정 진입의 포커스 대상: 설정 뷰 안 DOM 순서 첫 조작 요소, 그것이 꺼져 있으면 툴바 h1(T07.1) */
   function settingsEntryTarget(): HTMLElement | null {
@@ -79,7 +107,7 @@
   }
 
   // 포커스 잃음 금지(DC-07 ⑤(c)): 포커스가 배너 안에 있었는데 배너가 사라지면(B1 0, 배너 ✕, 오프라인 풀림) 배너 자리 다음 첫 조작 요소로
-  // (홈 = 주소 칸, 설정 = ②의 첫 조작 요소). MutationObserver는 그리기 전에 불리므로 body로 떨어진 프레임이 남지 않는다
+  // (홈 = 주소 칸, 내 파일 = 찾기 칸, 설정 = ②의 첫 조작 요소). MutationObserver는 그리기 전에 불리므로 body로 떨어진 프레임이 남지 않는다
   let lastFocus: Element | null = null;
   let lastInBanner = false;
   $effect(() => {
@@ -102,8 +130,8 @@
       const a = document.activeElement;
       if (a && a !== document.body) return;
       lastInBanner = false;
-      if (ui.view === 'home') ui.urlTarget?.focus();
-      else settingsEntryTarget()?.focus();
+      if (ui.view === 'settings') settingsEntryTarget()?.focus();
+      else viewEntryTarget(ui.view)?.focus();
     });
     mo.observe(document.body, { childList: true, subtree: true });
     return () => {
@@ -128,6 +156,8 @@
     let offFocus: (() => void) | null = null;
     void onWindowFocus((f) => {
       ui.windowFocused = f;
+      // 파일을 옮기거나 드라이브를 꽂고 돌아왔을 수 있다
+      if (f) library.wake();
       applyWindowActive(document.documentElement, f, platform.os);
     }).then((f) => {
       if (gone) f();
@@ -141,9 +171,12 @@
         if (gone) f();
         else offs.push(f);
       });
-    // 구간 편집 화면이 열려 있는 동안은 무시한다: 설정으로 가면 카드가 언마운트되어 초안이 사라진다(range-editor.md RE15)
-    listen(onMenuSettings(() => !ui.rangeEditorOpen && ui.goSettings()));
-    listen(onMenuAbout(() => !ui.rangeEditorOpen && ui.goSettings({ about: true })));
+    // 다운로드 창(구간 편집 화면)이나 대화상자가 떠 있는 동안은 무시한다: 창 뒤의 화면이 바뀌어 초안이 사라진다(range-editor.md RE15)
+    const busy = () => ui.downloadOpen || modalLayerDepth() > 0;
+    listen(onMenuSettings(() => !busy() && ui.goSettings()));
+    listen(onMenuAbout(() => !busy() && ui.goSettings({ about: true })));
+    // 받은 기록이 바뀌었다는 알림. 처음 읽기는 로그인이 풀린 뒤(command가 게이트 뒤)
+    listen(library.start().catch(() => () => {}));
     listen(offSettled.catch(() => () => {}));
     // 완료 알림의 앱 안 갈래(UI 개편 DC-63 ①): 셸이 묶음 창 끝에 포커스를 보고 정한 것만 온다
     listen(onCompletionBatch((b) => jobs.notifyCompleted(b)));
@@ -219,11 +252,22 @@
   // 잠기면 다시 열릴 때 홈부터 보이게 한다. 잠금이 풀리면(로그인 성공) 누르던 로그인 화면이 사라져
   // 포커스가 body로 떨어지니 홈 입력줄로 옮긴다(뷰 전환과 같은 규칙: 이미 다른 곳에 있으면 그대로).
   let wasUnlocked = false;
+  // 맡은 채널이 바뀌면 채널 목록을 다시 읽는다(로그인·위임 추가·그만둠)
+  let channelsOf: string | null = null;
+  $effect(() => {
+    const st = auth.status;
+    const now = auth.unlocked ? JSON.stringify([st?.channelId, st?.delegatedChannels.map((c) => [c.channelId, c.channelName])]) : null;
+    if (now === channelsOf) return;
+    const first = channelsOf === null;
+    channelsOf = now;
+    if (now) void untrack(() => channels.load(first ? home.restore() : undefined));
+  });
   $effect(() => {
     const u = auth.unlocked;
     const l = auth.locked;
     if (u && !wasUnlocked) void untrack(() => settings.load());
     if (u && !wasUnlocked) void untrack(() => afterDone.load());
+    if (u && !wasUnlocked) void untrack(() => library.reload());
     // 로그인한 사용자만 업데이트를 본다(update_*는 게이트 허용 목록 밖이고 disabled 빌드에는 업데이트가 없다)
     if (u && !wasUnlocked && auth.signedIn) void untrack(() => update.sync());
     if (l) {
@@ -231,6 +275,12 @@
         ui.goHome();
         // 잠기는 순간 D4 요청을 접는다(다시 로그인했을 때 대화상자가 되살아나지 않게)
         ui.logoutConfirm = false;
+        // 열려 있던 창과 확인 창도 접는다. 초점은 로그인 화면의 규칙이 옮긴다
+        download.close({ quiet: true });
+        files.dialog = null;
+        resolver.close();
+        jobs.confirm = jobs.stopConfirm = jobs.overwrite = null;
+        channels.reset();
       });
     }
     // ① 홈 진입: 잠기지 않은 앱 시작과 잠김 풀림 모두 주소 칸(DC-07). 이미 다른 곳에 있으면 그대로
@@ -246,7 +296,7 @@
 </script>
 
 <div class="app">
-  <AppHeader view={ui.view} locked={!auth.unlocked} onsettings={() => ui.goSettings()} onback={() => ui.goHome()} />
+  <AppHeader view={ui.view} locked={!auth.unlocked} onsettings={() => ui.goSettings()} onback={() => ui.leaveSettings()} />
   <!-- .main이 스크롤 영역이고 열(PageContainer)은 App이 소유한다: 뷰는 자기 열·좌우 패딩을 두지 않는다.
        카드까지 이 사이 어떤 조상에도 overflow를 두지 않는다(sticky 입력줄·카드 바닥이 깨진다, patterns.md §9 F-7) -->
   <main class="main" use:stickyBars bind:this={mainEl} class:has-toast={toasts.visible.length > 0} style:--p="{toasts.height}px" class:has-card={ui.view === 'home' && resolver.state.kind === 'ready'}>
@@ -259,6 +309,8 @@
         <LoginView />
       {:else if ui.view === 'settings'}
         <SettingsView />
+      {:else if ui.view === 'files'}
+        <FilesView />
       {:else}
         <HomeView />
       {/if}
@@ -267,7 +319,15 @@
          마지막 행을 가리지 않는다(DC-60 ⑧, DC-61, Y4). 묶음이 카드 바닥 줄 위로 올라갔으면 그 높이도 더한다. 높이는 Toaster가 잰다 -->
     {#if toasts.visible.length > 0}<div class="toast-room" aria-hidden="true" style:--p="{toasts.height + toasts.lift}px"></div>{/if}
   </main>
+  <!-- 아래 막대는 스크롤 영역 밖이다: 어느 화면에서도 같은 자리에 남는다 -->
+  {#if auth.unlocked}<DownloadBar />{/if}
 </div>
+{#if auth.unlocked}
+  <DownloadDialog />
+  <FileDialog />
+  <JobDialogs />
+  <GuideLayer />
+{/if}
 <!-- 대화상자: D1(창 닫기)·D4(로그아웃)·D5(업데이트)·D9(카운트다운)는 여기, D2(취소 확인)·D7(덮어쓰기)는 목록·카드 -->
 <CloseGuard />
 {#if auth.unlocked}<UpdateDialog />{/if}

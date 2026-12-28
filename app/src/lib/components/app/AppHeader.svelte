@@ -16,6 +16,7 @@
   import IconButton from '../ui/IconButton.svelte';
   import Toolbar from '../ui/Toolbar.svelte';
   import AccountSlot from './AccountSlot.svelte';
+  import UrlStatus from './UrlStatus.svelte';
 
   interface Props {
     view: View;
@@ -55,3 +56,4 @@
     {/if}
   {/snippet}
 </Toolbar>
+{#if !locked}<UrlStatus />{/if}

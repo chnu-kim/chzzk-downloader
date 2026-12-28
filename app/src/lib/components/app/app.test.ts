@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthStatusDto, ChannelRefDto, CrashNoticeDto, Os, SettingsDto } from '../../bindings';
 import { t } from '../../copy/ko';
@@ -100,6 +101,14 @@ vi.mock('../../api', () => ({
   updateInstall: vi.fn(),
   onUpdateAvailable: vi.fn(),
   onUpdateProgress: vi.fn(),
+  listLibrary: vi.fn(async () => []),
+  checkLibraryFiles: vi.fn(async () => []),
+  onLibraryChanged: vi.fn(async () => () => {}),
+  listChannels: vi.fn(async () => []),
+  listChannelVideos: vi.fn(),
+  listChannelClips: vi.fn(),
+  channelLiveStatus: vi.fn(),
+  linkChannelLibrary: vi.fn(async () => 0),
 }));
 
 const api = await import('../../api');
@@ -112,6 +121,13 @@ const { ui } = await import('../../stores/ui.svelte');
 const { power } = await import('../../stores/power.svelte');
 const { update } = await import('../../stores/update.svelte');
 const { settings } = await import('../../stores/settings.svelte');
+const { library } = await import('../../stores/library.svelte');
+const { channels } = await import('../../stores/channels.svelte');
+const { download } = await import('../../stores/download.svelte');
+const { files } = await import('../../stores/files.svelte');
+const { home } = await import('../../stores/home.svelte');
+const { resolver } = await import('../../stores/resolve.svelte');
+const { modalLayer } = await import('../ui/modalLayer');
 const { announcer } = await import('../../stores/announce.svelte');
 const { localMinuteOfDay } = await import('../../rateWindow');
 
@@ -319,6 +335,7 @@ describe('좁은 창·큰 글자(UI 개편 Y4)', () => {
     expect(rule(ui, '.urlbar')).toMatch(/position: sticky/);
     expect(rule(ui, '\n.card-footer')).toMatch(/position: sticky/);
     // 고정 줄 예산(DC-34): stickyBars가 뿌리에 data-sticky="off"를 달면 둘 다 푼다
+    expect(readFileSync(resolve(__dirname, '../../../styles/home.css'), 'utf8')).toMatch(/:root\[data-sticky="off"\] \.home-ctl \{\s*position: static;/);
     expect(ui).toMatch(/:root\[data-sticky="off"\] \.urlbar,\s*:root\[data-sticky="off"\] \.card-footer \{\s*position: static;/);
   });
 
@@ -589,5 +606,114 @@ describe('시간대별 속도 제한 낭독', () => {
     settings.dto = { ...settings.dto!, keepAwake: false };
     await new Promise((r) => requestAnimationFrame(() => r(null)));
     expect(announcer.message).toBe('');
+  });
+});
+
+describe('채널 홈 뼈대(app.md 구현 중 변경 988)', () => {
+  const me = 'a'.repeat(32);
+  const signedIn = (over: Partial<AuthStatusDto> = {}) => dto({ state: 'signedIn', channelId: me, channelName: '내 채널', ...over });
+
+  it('풀리면 기록과 채널 목록을 읽고, 맡은 채널이 바뀌면 채널 목록만 다시 읽는다', async () => {
+    const reload = vi.spyOn(library, 'reload').mockResolvedValue();
+    const load = vi.spyOn(channels, 'load').mockResolvedValue();
+    vi.spyOn(home, 'restore').mockReturnValue('b');
+    start(signedIn());
+    render(App);
+    await screen.findByLabelText(t('url.label'));
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+    expect(load).toHaveBeenLastCalledWith('b');
+    expect(reload).toHaveBeenCalledTimes(1);
+    // 같은 목록이 다시 오면 부르지 않는다
+    emit(signedIn({ verifiedAt: 1 }));
+    await tick();
+    expect(load).toHaveBeenCalledTimes(1);
+    emit(signedIn({ delegatedChannels: [{ channelId: 'b', channelName: '맡은 채널' }] }));
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    expect(reload).toHaveBeenCalledTimes(1);
+    vi.restoreAllMocks();
+  });
+
+  it('창이 앞으로 오면 보고 있는 파일을 다시 확인한다', async () => {
+    const wake = vi.spyOn(library, 'wake');
+    start(dto({ state: 'disabled' }));
+    render(App);
+    await screen.findByLabelText(t('url.label'));
+    wake.mockClear();
+    focusCb(false);
+    expect(wake).not.toHaveBeenCalled();
+    focusCb(true);
+    expect(wake).toHaveBeenCalledTimes(1);
+    wake.mockRestore();
+  });
+
+  it('잠기면 열려 있던 창과 확인 창, 앞 사람의 채널을 비운다', async () => {
+    start(signedIn());
+    render(App);
+    await screen.findByLabelText(t('url.label'));
+    const close = vi.spyOn(download, 'close');
+    const drop = vi.spyOn(resolver, 'close');
+    const reset = vi.spyOn(channels, 'reset');
+    files.dialog = { ids: [1], opener: null, returnTo: null };
+    jobs.confirm = { id: 1, title: '영상', bytes: 1, size: '1B' } as never;
+    jobs.stopConfirm = { id: 1, title: '영상', bytes: 1, size: '1B' };
+    jobs.overwrite = { id: 1 } as never;
+    ui.goFiles();
+    emit(dto({ state: 'signedOut' }));
+    await waitFor(() => expect(ui.view).toBe('home'));
+    expect(close).toHaveBeenCalledWith({ quiet: true });
+    expect(drop).toHaveBeenCalled();
+    expect(reset).toHaveBeenCalled();
+    expect([files.dialog, jobs.confirm, jobs.stopConfirm, jobs.overwrite]).toEqual([null, null, null, null]);
+    vi.restoreAllMocks();
+  });
+
+  it('모달이 떠 있으면 메뉴의 "설정…"을 무시한다', async () => {
+    start(dto({ state: 'disabled' }));
+    render(App);
+    await screen.findByLabelText(t('url.label'));
+    const box = document.body.appendChild(document.createElement('div'));
+    const layer = modalLayer(box);
+    menuSettingsCb();
+    expect(ui.view).toBe('home');
+    layer();
+    box.remove();
+    menuSettingsCb();
+    expect(ui.view).toBe('settings');
+  });
+
+  it('내 파일에 들어가면 찾기 칸, 나오면 [내 파일], 설정에서 돌아오면 [설정]으로 초점이 간다', async () => {
+    start(dto({ state: 'disabled' }));
+    render(App);
+    const url = await screen.findByLabelText(t('url.label'));
+    const button = (name: string) => {
+      const b = document.body.appendChild(document.createElement('button'));
+      b.dataset.viewButton = name;
+      b.dataset.viewTrigger = '';
+      return b;
+    };
+    const search = document.body.appendChild(document.createElement('input'));
+    const toFiles = button('files');
+    ui.searchTarget = { focus: () => search.focus() };
+    try {
+      toFiles.focus();
+      ui.goFiles();
+      await waitFor(() => expect(search).toHaveFocus());
+      expect(url).not.toBeInTheDocument();
+      search.blur();
+      ui.goHome();
+      await waitFor(() => expect(toFiles).toHaveFocus());
+      const toSettings = button('settings');
+      ui.goSettings();
+      await screen.findByRole('heading', { name: t('settings.about.title') });
+      await tick();
+      (document.activeElement as HTMLElement).blur();
+      ui.leaveSettings();
+      await waitFor(() => expect(toSettings).toHaveFocus());
+      toSettings.remove();
+    } finally {
+      ui.searchTarget = null;
+      search.remove();
+      toFiles.remove();
+    }
   });
 });

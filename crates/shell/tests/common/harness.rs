@@ -1,10 +1,12 @@
 //! 매니저 통합 테스트 도구: 가짜 Backend + 임시 폴더 + 기록용 sink.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use chzzk_core::{ContentRef, PlaybackKind};
+use chzzk_core::fsutil::atomic_write;
+use chzzk_core::{ContentRef, Error, PlaybackKind};
 use chzzk_shell::dto::{EnqueueRequest, JobDto, JobEvent, JobStatus, OnExisting};
 use chzzk_shell::jobs::JobStore;
 use chzzk_shell::library::Library;
@@ -215,6 +217,38 @@ pub fn open_store_at(
     .unwrap();
     mgr.flush();
     mgr
+}
+
+/// 받은 기록 `library`로 매니저를 연다.
+pub fn manager(
+    data: &Path,
+    fake: &Arc<FakeBackend>,
+    library: Library,
+) -> DownloadManager<FakeBackend> {
+    let fake = Arc::clone(fake);
+    DownloadManager::open(ManagerConfig {
+        client: Arc::new(move || Arc::clone(&fake)),
+        store: JobStore::new(data),
+        library: Some(library),
+        runtime: tokio::runtime::Handle::current(),
+        max_parallel: 3,
+        auto_resume: false,
+        total_rate_limit: None,
+        job_rate_limit: None,
+    })
+    .unwrap()
+}
+
+/// `broken`인 동안 저장하지 못하는 받은 기록.
+pub fn unsavable(data: &Path, broken: &Arc<AtomicBool>) -> Library {
+    let broken = Arc::clone(broken);
+    Library::open_with_write(
+        data,
+        Arc::new(move |p, b| match broken.load(Ordering::SeqCst) {
+            true => Err(Error::DiskFull { path: p.into() }),
+            false => atomic_write(p, b),
+        }),
+    )
 }
 
 /// 파일 이름 `name`, 기본 폴더로 받는 요청.

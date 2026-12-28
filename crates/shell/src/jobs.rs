@@ -17,6 +17,7 @@ use chzzk_core::download::part::{PartOwner, Sidecar, part_path, sidecar_path};
 use chzzk_core::download::{MAX_CONCURRENCY, accepts_range};
 use chzzk_core::fsutil::{atomic_write, map_io_error, rename_with_retry};
 use chzzk_core::mpd::AUDIO_QUALITY_ID;
+use chzzk_core::url::public_page_url;
 use chzzk_core::{ContentRef, DownloadRequest, Error, PlaybackKind, Resolved, Source, TimeRange};
 use serde::{Deserialize, Serialize};
 
@@ -74,7 +75,7 @@ impl From<&Resolved> for ContentFacts {
 #[serde(rename_all = "camelCase")]
 pub struct JobRecord {
     pub id: JobId,
-    /// 정규화된 입력 주소(최근 VOD·"다시 불러오기"용)
+    /// 공개 페이지 주소
     pub url: String,
     pub content: ContentRef,
     pub title: String,
@@ -319,6 +320,13 @@ impl JobsFile {
         let max = self.jobs.iter().map(|j| j.id.0).max().unwrap_or(0);
         self.next_id = self.next_id.max(max + 1).max(1);
     }
+
+    /// 0.24.0까지는 붙여 넣은 주소를 그대로 저장해 쿼리에 인증 값이 섞였을 수 있다. 공개 페이지 주소로 바꾼다.
+    fn clean_urls(&mut self) {
+        for j in self.jobs.iter_mut().chain(&mut self.unrecorded) {
+            j.url = public_page_url(&j.content);
+        }
+    }
 }
 
 /// 읽은 결과.
@@ -383,6 +391,7 @@ impl JobStore {
         match parse(&bytes) {
             Ok(mut file) => {
                 file.repair_next_id();
+                file.clean_urls();
                 Ok(Loaded { file, backup: None })
             }
             Err(reason) => {

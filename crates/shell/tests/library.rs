@@ -17,7 +17,7 @@ use chzzk_shell::library::{Health, LIBRARY_VERSION, Library, LibraryRecord, Orig
 use chzzk_shell::manager::{ClientFn, MAX_FINISHED};
 use chzzk_shell::{DownloadManager, ErrorCode, ManagerConfig};
 use common::fake::{FakeBackend, Script, progress};
-use common::harness::{Harness, live_request, request, settle, until};
+use common::harness::{Harness, live_request, manager, request, settle, unsavable, until};
 
 fn records(m: &DownloadManager<FakeBackend>) -> Vec<Arc<LibraryRecord>> {
     m.library().unwrap().records()
@@ -599,33 +599,6 @@ async fn debug_hides_title_and_path() {
 
 // ----- 저장하지 못한 기록 -----
 
-fn manager(data: &Path, fake: &Arc<FakeBackend>, library: Library) -> DownloadManager<FakeBackend> {
-    let fake = Arc::clone(fake);
-    DownloadManager::open(ManagerConfig {
-        client: Arc::new(move || Arc::clone(&fake)),
-        store: JobStore::new(data),
-        library: Some(library),
-        runtime: tokio::runtime::Handle::current(),
-        max_parallel: 3,
-        auto_resume: false,
-        total_rate_limit: None,
-        job_rate_limit: None,
-    })
-    .unwrap()
-}
-
-/// `broken`인 동안 저장하지 못하는 받은 기록.
-fn unsavable(data: &Path, broken: &Arc<AtomicBool>) -> Library {
-    let broken = Arc::clone(broken);
-    Library::open_with_write(
-        data,
-        Arc::new(move |p, b| match broken.load(Ordering::SeqCst) {
-            true => Err(Error::DiskFull { path: p.into() }),
-            false => atomic_write(p, b),
-        }),
-    )
-}
-
 /// 받은 기록을 저장하지 못하는 동안 완료한 작업이 목록에서 빠져도(지우기·비우기·밀려남·처음부터 다시 받기) 다음
 /// 실행이 그 기록을 되살린다. 목록에는 돌아오지 않고, 저장한 뒤에는 작업 파일에 남지 않는다.
 #[tokio::test(start_paused = true)]
@@ -820,4 +793,31 @@ async fn the_job_list_of_0_24_0_opens_as_it_is() {
     let mgr = manager(dir.path(), &fake, Library::open(dir.path()));
     assert_eq!(records(&mgr).len(), 2);
     assert_eq!(mgr.list().len(), 1);
+}
+
+/// 0.24.0은 붙여 넣은 주소를 그대로 저장했다. 읽을 때 공개 페이지 주소로 바꿔 화면에도 다시 저장한 파일에도 남기지 않는다.
+#[tokio::test(start_paused = true)]
+async fn addresses_saved_by_0_24_0_lose_their_query() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("jobs.json");
+    let mut jobs: serde_json::Value = serde_json::from_str(JOBS_0_24_0).unwrap();
+    for j in jobs["jobs"].as_array_mut().unwrap() {
+        let url = j["url"].as_str().unwrap();
+        j["url"] = format!("{url}?hdnts=SYNTHETIC-SECRET").into();
+    }
+    jobs["unrecorded"] = vec![jobs["jobs"][1].clone()].into();
+    std::fs::write(&path, jobs.to_string()).unwrap();
+    // 받은 기록을 저장하지 못해 unrecorded도 다시 적는 경우다
+    let broken = Arc::new(AtomicBool::new(true));
+    let mgr = manager(
+        dir.path(),
+        &FakeBackend::new(),
+        unsavable(dir.path(), &broken),
+    );
+    let urls: Vec<_> = mgr.list().into_iter().map(|j| j.url).collect();
+    let page = |no| format!("https://chzzk.naver.com/video/{no}");
+    assert_eq!(urls, [11, 12, 13].map(page));
+    mgr.flush();
+    let saved = std::fs::read_to_string(&path).unwrap();
+    assert!(saved.contains("unrecorded") && !saved.contains("SYNTHETIC"));
 }

@@ -11,6 +11,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { listenLoopback } from '../ci/loopback-port.mjs';
 
 const ROOT = process.cwd();
 const req = createRequire(path.join(ROOT, 'app/package.json'));
@@ -26,7 +27,7 @@ await build({ root: path.join(ROOT, 'app'), configFile: false, logLevel: 'warn',
 const dist = path.join(ROOT, 'app/dist');
 const T = { '.html': 'text/html;charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webp': 'image/webp' };
 const srv = http.createServer((q, r) => { let p = path.join(dist, decodeURIComponent(q.url.split('?')[0])); if (p.endsWith(path.sep)) p += 'index.html'; if (!p.startsWith(dist) || !fs.existsSync(p) || !fs.statSync(p).isFile()) return r.writeHead(404).end(); r.writeHead(200, { 'content-type': T[path.extname(p)] ?? 'application/octet-stream' }).end(fs.readFileSync(p)); });
-await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+await listenLoopback(srv);
 const url = `http://127.0.0.1:${srv.address().port}/`;
 const VIEW = { '960l': [960, 700, 'light'], '720l': [720, 520, 'light'], '960d': [960, 700, 'dark'] };
 const out = path.join(ROOT, 'target/shots');

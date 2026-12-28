@@ -405,8 +405,11 @@ for (const motion of ['no-preference', 'reduce'] as const) {
     await app.open({ auth: base });
     // rAF마다 덮개 불투명도를 적는다(없으면 -1)
     await page.evaluate(() => {
-      const w = window as unknown as { __op: { t: number; o: number }[] };
+      const w = window as unknown as { __op: { t: number; o: number }[]; __ev: { t: number; type: string }[] };
       w.__op = [];
+      // 화면이 끌기 이벤트를 받은 때. 시험 도구가 오가는 시간은 전환 시간에 넣지 않는다
+      w.__ev = [];
+      for (const type of ['dragenter', 'dragleave']) window.addEventListener(type, () => w.__ev.push({ t: performance.now(), type }), true);
       const step = () => {
         const el = document.querySelector('.drop-overlay');
         w.__op.push({ t: performance.now(), o: el ? Number(getComputedStyle(el).opacity) : -1 });
@@ -440,13 +443,17 @@ for (const motion of ['no-preference', 'reduce'] as const) {
     const t4 = await mark();
     await page.waitForTimeout(100);
     const op = await page.evaluate(() => (window as unknown as { __op: { t: number; o: number }[] }).__op);
+    const ev = await page.evaluate(() => (window as unknown as { __ev: { t: number; type: string }[] }).__ev);
+    const after = (t: number, type: string) => ev.find((x) => x.t >= t && x.type === type)!.t;
     const frame = 1000 / 60 + 2;
-    const firstFull = op.find((x) => x.t > t0 && x.o === 1);
-    expect(firstFull!.t - t0).toBeLessThanOrEqual(100 + frame + 50);
+    const entered = after(t0, 'dragenter');
+    const firstFull = op.find((x) => x.t > entered && x.o === 1);
+    expect(firstFull!.t - entered).toBeLessThanOrEqual(100 + frame + 50);
     // 넘나드는 동안 보임 변화 0
     expect(op.filter((x) => x.t > t1 && x.t < t2).every((x) => x.o === 1)).toBe(true);
-    const gone = op.find((x) => x.t > t2 && x.o <= 0);
-    expect(gone!.t - t2).toBeLessThanOrEqual(100 + frame + 50);
+    const left = after(t2, 'dragleave');
+    const gone = op.find((x) => x.t > left && x.o <= 0);
+    expect(gone!.t - left).toBeLessThanOrEqual(100 + frame + 50);
     expect(op.filter((x) => x.t > t3 && x.t < t4).some((x) => x.o > 0)).toBe(true);
     // 놓은 다음 프레임부터 덮개 없음
     expect(op.filter((x) => x.t > t4 + frame).every((x) => x.o === -1)).toBe(true);

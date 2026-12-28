@@ -6,7 +6,7 @@
   import { announcer } from '../../stores/announce.svelte';
   import Button from './Button.svelte';
   import IconButton from './IconButton.svelte';
-  import { clipBox, placeCallout } from './callout';
+  import { clipBox, EDGE, placeCallout } from './callout';
   import { isImeKey } from './focus';
   import type { Box } from './listbox';
   import type { Action, CalloutEntry, CalloutPlacement } from './vocab';
@@ -53,6 +53,9 @@
 
   function place() {
     if (!box) return;
+    // 창보다 높은 말풍선(아주 큰 글자의 낮은 창)은 창 높이로 줄이고 안에서 스크롤한다: 단추가 창 밖으로 나가면 닿을 길이 없다
+    const tall = (box.hasAttribute('data-tall') ? box.scrollHeight : box.offsetHeight) > window.innerHeight - 2 * EDGE;
+    box.toggleAttribute('data-tall', tall);
     const p = placeCallout(anchor.getBoundingClientRect(), { width: box.offsetWidth, height: box.offsetHeight }, { width: window.innerWidth, height: window.innerHeight }, placement);
     side = p.side;
     flip = p.flip === true;
@@ -151,6 +154,7 @@
   data-placement={side}
   data-flip={flip ? '' : undefined}
   data-move={null}
+  data-tall={null}
   {role}
   aria-labelledby="{uid}-title"
   aria-describedby={body ? `${uid}-body` : undefined}
@@ -197,6 +201,14 @@
     box-shadow: var(--shadow-toast);
     font-size: var(--text-body);
     line-height: var(--leading-read);
+  }
+  /* 스크롤하면 잘리므로 화살표를 그리지 않는다 */
+  .callout[data-tall] {
+    max-height: calc(100vh - var(--space-16));
+    overflow-y: auto;
+  }
+  .callout[data-tall] .callout-arrow {
+    display: none;
   }
   .callout[data-move] {
     transition:

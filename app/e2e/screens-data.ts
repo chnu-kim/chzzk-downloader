@@ -3,12 +3,12 @@
 import type { Page, Locator } from '@playwright/test';
 import type { AuthStatusDto, ChannelRefDto, LibraryRecordDto, Os, UpdateInfoDto } from '../src/lib/bindings';
 import { check as outputCheck, libraryRecord, resolved, vodResolved, worstCaseResolved, WORST_TITLE } from '../src/test/fixtures';
-import { channelVideo, channelVideos } from '../src/test/channelFixtures';
+import { channelClips, channelVideo, channelVideos } from '../src/test/channelFixtures';
 import { finishedSet, job, jobStateSet, liveProg, MY_CHANNEL_ID, prog, SAME_PREFIX_TITLES } from '../src/test/jobFixtures';
 import { formatClock } from '../src/lib/format/duration';
-import { CHECK_DEBOUNCE_MS, revealLabel, t, tRegex } from './copy';
+import { CHECK_DEBOUNCE_MS, revealLabel, t, tRegex, type CopyKey } from './copy';
 import { expect, openDownload, openJobs, type App } from './fixtures';
-import type { Scenario } from './mock/backend';
+import type { ChannelScenario, Scenario } from './mock/backend';
 import { jobRowName } from '../src/test/jobRow';
 import { listOf, pick } from './select';
 
@@ -244,6 +244,68 @@ export const SCREENS: Screen[] = [
     }),
     ready: (p) => p.locator('[data-card-title]', { hasText: WORST_TITLE }),
     aligned: ['주소 칸 왼쪽', '주소 칸 오른쪽', '툴바 끝 요소', '카드 격자 왼쪽', '카드 격자 오른쪽', '아래 막대 왼쪽', '아래 막대 오른쪽'],
+  },
+  {
+    id: '홈 찾은 것 없음',
+    slug: 'home-no-match',
+    scenario: () => channelScenario(),
+    drive: async (app) => {
+      await app.page.getByRole('searchbox', { name: t('home.search.videos') }).fill('없는 말');
+    },
+    ready: (p) => p.getByText(t('home.noMatch', { query: '없는 말' })).first(),
+  },
+  // 생방송 탭(ADR-0810): 위에 지금 방송, 아래에 녹화한 방송(하나는 파일이 없다)
+  {
+    id: '홈 생방송 탭',
+    slug: 'home-live',
+    scenario: () => ({
+      ...channelScenario({ live: { liveId: 77, title: WORST_TITLE, openDate: '2025-12-31 20:02:00', adult: false, thumbnail: null } }),
+      library: [recordedLive(24), recordedLive(20)],
+      libraryFiles: { 20: 'missing' },
+    }),
+    drive: async (app) => {
+      await app.page.getByRole('tab', { name: t('kind.live'), exact: true }).click();
+    },
+    ready: (p) => p.getByRole('button', { name: t('card.live.start'), exact: true }),
+    aligned: ['카드 격자 왼쪽', '카드 격자 오른쪽'],
+  },
+  // 처음 안내(ADR-0811): 카드 → 영상 → 손잡이 → 마침 띠, 그리고 영상이 없는 채널
+  {
+    id: '처음 안내 카드',
+    slug: 'guide-card',
+    scenario: () => ({ ...channelScenario(), guide: 'installed' }),
+    ready: (p) => p.getByRole('dialog', { name: t('guide.installed.title') }),
+  },
+  {
+    id: '처음 안내: 영상 고르기',
+    slug: 'guide-video',
+    scenario: () => ({ ...channelScenario(), guide: 'updated' }),
+    drive: (app) => guideTo(app, ['guide.video.title']),
+    ready: (p) => p.locator('.guide-ring'),
+  },
+  {
+    id: '처음 안내: 손잡이',
+    slug: 'guide-handle',
+    scenario: () => ({ ...channelScenario(), guide: 'updated' }),
+    drive: (app) => guideTo(app, ['guide.video.title', 'guide.range.title', 'guide.handle.title']),
+    ready: (p) => p.locator('.guide-ring'),
+    card: true,
+  },
+  {
+    id: '처음 안내: 마침 띠',
+    slug: 'guide-done',
+    scenario: () => ({ ...channelScenario({}, OTHER_CHANNELS), guide: 'updated' }),
+    drive: async (app) => {
+      await guideTo(app, ['guide.video.title', 'guide.range.title', 'guide.handle.title', 'guide.account.title']);
+      await open(app.page, t('guide.skip')).click();
+    },
+    ready: (p) => p.getByRole('group', { name: t('guide.done.title') }),
+  },
+  {
+    id: '홈 영상이 없는 채널',
+    slug: 'home-no-videos',
+    scenario: () => ({ ...channelScenario({ videos: channelVideos([]) }, OTHER_CHANNELS), guide: 'updated', guideTipSeen: false }),
+    ready: (p) => p.locator('.callout').getByRole('heading', { name: t('guide.hint.title') }),
   },
   {
     id: '홈 불러오는 중',
@@ -892,7 +954,7 @@ export const SCREENS: Screen[] = [
     // UI 개편 DC-71: 예전 설정 가져오기는 대화상자가 아니라 홈 안 알림이다(옛 장면 dialog-d3)
     id: '홈 예전 설정 가져오기 알림',
     slug: 'home-legacy',
-    scenario: (_env, now) => ({ info: { legacyCandidate: { dir: '/e2e/legacy', recentCount: 3, hasCookies: true, cookiesOff: false } } }),
+    scenario: (_env, now) => ({ info: { legacyCandidate: { dir: '/e2e/legacy', hasCookies: true, cookiesOff: false } } }),
     ready: (p) => p.locator('.legacy-notice'),
   },
   {
@@ -987,6 +1049,40 @@ export const SCREENS: Screen[] = [
   },
 ];
 
+/** 안내의 닉네임 단계와 말풍선은 고를 채널이 더 있을 때만 나온다 */
+const OTHER_CHANNELS: ChannelRefDto[] = [{ channelId: DELEGATED_ID, channelName: '맡은 채널' }];
+/** 영상 넷과 클립 둘이 있는 본인 채널. 첫 영상은 주소로도 열린다(다운로드 창) */
+function channelScenario(over: ChannelScenario = {}, delegatedChannels: ChannelRefDto[] = []): Scenario {
+  const nos = [4, 3, 2, 1];
+  return {
+    auth: { ...SIGNED_IN, delegatedChannels },
+    channels: { [MY_CHANNEL_ID]: { videos: channelVideos(nos), clips: [{ clips: channelClips(['a', 'b']).clips }], ...over } },
+    resolve: Object.fromEntries(
+      nos.map((n) => {
+        const url = `https://chzzk.naver.com/video/${n}`;
+        return [url, resolved({ url, content: { kind: 'video', videoNo: n }, ownership: 'own' })];
+      }),
+    ),
+  };
+}
+const recordedLive = (id: number) =>
+  libraryRecord(id, {
+    title: `녹화한 방송 ${id}`,
+    content: { kind: 'live', channelId: MY_CHANNEL_ID },
+    channelId: MY_CHANNEL_ID,
+    origin: 'recorded',
+    playbackKind: 'live',
+    broadcastAt: `2025-12-${id} 20:00:00`,
+    live: { liveId: id, startedAt: null, end: { reason: 'ended', gaps: 0 } },
+  });
+/** 둘러보기를 시작해 [건너뛰기]로 마지막에 적은 단계까지 간다 */
+async function guideTo(app: App, steps: CopyKey[]): Promise<void> {
+  await open(app.page, t('guide.start')).click();
+  for (const [i, key] of steps.entries()) {
+    if (i > 0) await open(app.page, t('guide.skip')).click();
+    await expect(app.page.locator('.callout').getByRole('heading', { name: t(key), exact: true })).toBeVisible();
+  }
+}
 function filesScenario(now: number): Scenario {
   const rec = (id: number, title: string, over: Partial<LibraryRecordDto> = {}) =>
     libraryRecord(id, { title, channelName: '테스트 채널', channelId: MY_CHANNEL_ID, drive: 'E:', finishedAt: now + id, broadcastAt: '2025-12-20 20:00:00', ...over });

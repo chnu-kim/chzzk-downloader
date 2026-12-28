@@ -6,6 +6,9 @@ import type { SettingsDto } from './lib/bindings';
 import { t } from './lib/copy/ko';
 import { job, prog } from './test/jobFixtures';
 import { jobRowName } from './test/jobRow';
+import { channelVideos, MINE, THEIRS } from './test/channelFixtures';
+import { libraryRecord } from './test/fixtures';
+import { signedInAs, MY_CHANNEL_ID } from './test/jobFixtures';
 
 class FakeChannel {
   onmessage: (e: unknown) => void = () => {};
@@ -94,6 +97,13 @@ vi.mock('./lib/api', () => ({
   updateInstall: vi.fn(),
   onUpdateAvailable: vi.fn(async () => () => {}),
   onUpdateProgress: vi.fn(async () => () => {}),
+  onLibraryChanged: vi.fn(async () => () => {}),
+  listLibrary: vi.fn(async () => []),
+  checkLibraryFiles: vi.fn(async () => []),
+  listChannels: vi.fn(async () => []),
+  listChannelVideos: vi.fn(async () => channelVideos([2, 1])),
+  linkChannelLibrary: vi.fn(async () => 0),
+  channelLiveStatus: vi.fn(async () => null),
 }));
 
 const { default: App } = await import('./App.svelte');
@@ -143,6 +153,28 @@ describe('접근성', () => {
     ]) {
       expect(nameOf(el), el.outerHTML).not.toBe('');
     }
+  });
+
+  it('채널 홈의 세 탭과 내 파일의 모든 조작 요소에 이름이 있다', async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.authStatus).mockResolvedValueOnce(signedInAs(MY_CHANNEL_ID));
+    vi.mocked(api.listChannels).mockResolvedValue([MINE, THEIRS]);
+    vi.mocked(api.listLibrary).mockResolvedValue([libraryRecord(1, { title: '받은 영상', channelId: MY_CHANNEL_ID })]);
+    render(App);
+    const named = () => {
+      for (const role of ['button', 'tab', 'radio', 'searchbox', 'combobox'] as const) for (const el of screen.queryAllByRole(role)) expect(nameOf(el) || el.closest('label')?.textContent || document.querySelector(`label[for="${el.id}"]`)?.textContent, el.outerHTML).toBeTruthy();
+    };
+    await screen.findAllByText('영상 2');
+    named();
+    for (const key of ['kind.clip', 'kind.live'] as const) {
+      await user.click(screen.getByRole('tab', { name: t(key) }));
+      expect(screen.getByRole('tabpanel')).toHaveAccessibleName(t(key));
+      named();
+    }
+    await user.click(screen.getByRole('button', { name: t('files.title') }));
+    await screen.findByRole('heading', { name: t('files.title'), level: 1 });
+    await screen.findByText('받은 영상');
+    named();
   });
 
   it('뷰가 바뀌면 포커스가 body로 떨어지지 않는다: 설정은 첫 조작 요소(DC-07 ②), 돌아온 홈은 [설정]', async () => {

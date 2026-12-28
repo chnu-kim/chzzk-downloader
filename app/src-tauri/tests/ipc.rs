@@ -3438,10 +3438,15 @@ fn channel_lists_and_thumbnails_over_ipc() {
     thumb_protocol::configure(&state, None);
     let f = fixture_with(dir, state);
 
+    let mut mine = invoke(&f.main, "list_channels", json!({})).unwrap();
+    let photo = mine[0]["photo"].take();
     assert_eq!(
-        invoke(&f.main, "list_channels", json!({})).unwrap(),
-        json!([{ "channelId": CH, "channelName": "채널", "own": true }])
+        mine,
+        json!([{ "channelId": CH, "channelName": "채널", "own": true, "photo": null }])
     );
+    let base = thumb_protocol::thumb_base_for(cfg!(windows));
+    let photo = photo.as_str().unwrap();
+    assert!(photo.starts_with(&format!("{base}/p/{CH}?")), "{photo}");
     let id = json!({ "channelId": CH });
     let videos = invoke(&f.main, "list_channel_videos", id.clone()).unwrap();
     assert_eq!(videos["channelId"], json!(CH));
@@ -3477,7 +3482,6 @@ fn channel_lists_and_thumbnails_over_ipc() {
         .iter()
         .find_map(|v| v["thumbnail"].as_str())
         .unwrap();
-    let base = thumb_protocol::thumb_base_for(cfg!(windows));
     assert!(src.starts_with(&format!("{base}/v/")), "{src}");
     let get = |label: &str| {
         tauri::async_runtime::block_on(thumb_protocol::serve(

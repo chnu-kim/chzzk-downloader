@@ -9,7 +9,7 @@ import { COPY } from "../../src/http/copy";
 import { LEGAL } from "../../src/http/legal.generated";
 import { FLASH_KINDS, type FlashKind } from "../../src/http/flash";
 import { DOCS_SECTION_PAGES, FOOTER, htmlPage, type Shell, THEME_COLOR } from "../../src/http/layout";
-import { busyPage, consentAfter, consentBlock, donePage, loginConfirmPage, termsPage, mailDraftHref, NEXT, noticePage, outdatedPage, rateLimitedPage, retryWait, serverErrorPage, termsEffective } from "../../src/http/pages";
+import { busyPage, donePage, loginConfirmPage, loginTerms, termsPage, mailDraftHref, NEXT, noticePage, outdatedPage, privacyLink, rateLimitedPage, retryWait, serverErrorPage, termsEffective } from "../../src/http/pages";
 import { SITE_CSS } from "../../src/http/site-css.generated";
 import { csrfInput, dataTable, disclosure, errorSummary, field, linkButton, notice, postButton } from "../../src/http/ui";
 import type { DoneView, TermsView } from "../../src/store/types";
@@ -487,12 +487,12 @@ describe("donePage", () => {
     expect(t).toContain(`<a class="btn btn-lg" href="${href.replaceAll("&", "&amp;")}">${COPY.mailDraft.eraseButton}</a>`);
   });
 
-  it("consentBlock의 약관 동의 문장은 지금 약관 시행일(원천 terms.md)을 적는다", () => {
+  it("loginTerms의 약관 동의 문장은 지금 약관 시행일(원천 terms.md)을 적는다", () => {
     const iso = LEGAL.find((l) => l.slug === "terms")?.terms?.previous ?? "";
     const [y, m, d] = iso.split("-").map(Number);
     expect(termsEffective(BEFORE)).toBe(`${y}. ${m}. ${d}.`);
     // 문장 속 ‘이용약관’이 약관 링크다(버튼과 문장 사이에 링크 묶음을 두지 않는다)
-    expect(renderHtml(consentBlock(BEFORE))).toContain(COPY.landing.consent.terms(termsEffective(BEFORE)).replace(COPY.termsTitle, `<a href="/terms">${COPY.termsTitle}</a>`));
+    expect(renderHtml(html`${loginTerms(BEFORE)}`)).toBe(`<p>${COPY.loginTerms(termsEffective(BEFORE)).replace(COPY.termsTitle, `<a href="/terms">${COPY.termsTitle}</a>`)}</p>`);
   });
 
   it("거부: 요약 dl(채널·채널 ID) → 본문 → 다음 행동 → [도움말: 로그인이 거부될 때]. 흐름이 없으면 요약이 없다", async () => {
@@ -580,7 +580,7 @@ describe("이용약관 동의 화면(ADR-0802)", () => {
   const v = (o: Partial<TermsView> = {}): TermsView => ({ flowId: "f".repeat(22), channelName: "합성채널", kind: "new", inviteOwnerName: null, erase: null, ...o });
 
   it("시행 뒤: 로그인 전 화면에는 ‘동의한 것으로 봅니다’가 없고 시행일은 새 판이다", () => {
-    expect(renderHtml(consentBlock(AFTER))).not.toContain("/terms");
+    expect(loginTerms(AFTER)).toBe("");
     expect(termsEffective(AFTER - 1)).toBe("2026. 12. 24.");
     expect(termsEffective(AFTER)).toBe("2027. 2. 1.");
   });
@@ -601,6 +601,8 @@ describe("이용약관 동의 화면(ADR-0802)", () => {
     expect(t).toContain('value="decline" formnovalidate');
     expect(t).toContain('href="/terms" target="_blank" rel="noopener"');
     expect(t).not.toContain("<details");
+    // 처리방침은 동의 대상이 아니라 버튼 아래 흐린 링크다(ADR-0901)
+    expect(t.indexOf('<p class="meta privacy-link"><a href="/privacy">')).toBeGreaterThan(t.indexOf('value="decline"'));
   });
 
   it("기록 없는 기존 채널·다시 동의·초대는 문장이 다르고, 확인 값은 접힌 줄에 있다", async () => {
@@ -621,7 +623,7 @@ describe("이용약관 동의 화면(ADR-0802)", () => {
 });
 
 describe("loginConfirmPage", () => {
-  it("h1 → 순서 셋(ol) → 경고(라이브 영역 아님) → 고지(약관 문장 링크) → [계속] 하나(채움 lg) → 처리방침 보조 줄, action 없는 폼, 링크 묶음 없음, 루프백 CSP", async () => {
+  it("h1 → 순서 셋(ol) → 경고(라이브 영역 아님) → 약관 한 줄 → [계속] 하나(채움 lg) → 처리방침 보조 줄, action 없는 폼, 링크 묶음 없음, 루프백 CSP", async () => {
     const res = loginConfirmPage(CONFIG, BEFORE);
     expect(res.headers.get("Content-Security-Policy")).toContain("http://127.0.0.1:*");
     const t = await res.text();
@@ -636,12 +638,11 @@ describe("loginConfirmPage", () => {
     expect(t).toContain(COPY.loginWarning);
     expect(t).not.toContain('role="alert"');
     expect(t).not.toContain('role="status"');
-    // 고지와 약관 문장은 버튼 앞, 처리방침은 버튼 바로 아래 보조 줄이다(app-login-primary-buried: 동의 문장 바로 아래가 주 버튼)
+    // 약관 한 줄은 버튼 바로 앞, 처리방침은 버튼 바로 아래 흐린 링크다. 개인정보 안내 목록은 없다(ADR-0901)
     const button = t.indexOf('<button type="submit" class="btn btn-primary btn-lg">');
-    expect(t.indexOf(COPY.landing.consent.collect)).toBeLessThan(button);
     expect(t.indexOf('href="/terms"')).toBeLessThan(button);
     expect(t.indexOf('href="/privacy"')).toBeGreaterThan(button);
-    expect(t).toContain('</button></form></div><p class="meta"><a href="/privacy">');
+    expect(t).toContain('</button></form></div><p class="meta privacy-link"><a href="/privacy">');
     // 처음으로 등 다른 길로 새는 링크 묶음이 없다
     expect(countOf(t, /<ul class="status-links">/g)).toBe(0);
     expect(t).not.toContain(`>${COPY.home}</a>`);
@@ -650,17 +651,18 @@ describe("loginConfirmPage", () => {
     expect(t).not.toContain("/#start");
   });
 
-  it("consentBlock: 제목 + 다섯 줄(수집·쓰임·보관·제외·철회) + 약관 동의 문장(속 약관 링크)으로 끝나고, 처리방침은 consentAfter, use를 바꿀 수 있다(consent-without-terms)", () => {
-    const d = renderHtml(consentBlock(BEFORE));
-    expect(d).toContain(`<h2>${COPY.consentTitle}</h2>`);
-    const c = COPY.landing.consent;
-    const terms = c.terms(termsEffective(BEFORE)).replace(COPY.termsTitle, `<a href="/terms">${COPY.termsTitle}</a>`);
-    expect(d.endsWith(`<ul><li>${c.collect}</li><li>${c.use}</li><li>${c.keep}</li><li>${c.exclude}</li><li>${c.revoke}</li></ul><p>${terms}</p>`)).toBe(true);
-    expect(renderHtml(consentAfter())).toBe(`<p class="meta"><a href="/privacy">${COPY.privacyTitle}</a></p>`);
-    expect(d).toContain(COPY.landing.consent.use);
-    const u = renderHtml(consentBlock(BEFORE, "다른 쓰임."));
-    expect(u).toContain("<li>다른 쓰임.</li>");
-    expect(u).not.toContain(COPY.landing.consent.use);
+  it("로그인 전 화면에는 개인정보 안내 목록이 없고 처리방침 링크 하나만 있다. 시행 뒤에는 약관 한 줄도 없다(ADR-0901)", async () => {
+    expect(renderHtml(privacyLink())).toBe(`<p class="meta privacy-link"><a href="/privacy">${COPY.privacyTitle}</a></p>`);
+    const main = (t: string) => t.slice(t.indexOf("<main"), t.indexOf("</main>"));
+    const before = main(await loginConfirmPage(CONFIG, BEFORE).text());
+    const after = main(await loginConfirmPage(CONFIG, AFTER).text());
+    for (const t of [before, after]) {
+      expect(countOf(t, /<ul/g)).toBe(0);
+      expect(countOf(t, /<h2/g)).toBe(0);
+      expect(countOf(t, /href="\/privacy"/g)).toBe(1);
+    }
+    expect(before).toContain('href="/terms"');
+    expect(after).not.toContain('href="/terms"');
   });
 });
 

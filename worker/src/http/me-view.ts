@@ -13,7 +13,7 @@ import type { FlashKind } from "./flash";
 import { ago, deviceLabel, kst } from "./format";
 import { icon } from "./icon";
 import { htmlPage, type Nav } from "./layout";
-import { consentAfter, consentBlock, eraseCodeSummary, mailDraftAction, mailDraftHref } from "./pages";
+import { eraseCodeSummary, loginTerms, mailDraftAction, mailDraftHref, privacyLink } from "./pages";
 import { disclosure, linkButton, postButton } from "./ui";
 
 /** 웹 세션이 있는 사람에게만 있는 값 */
@@ -85,9 +85,9 @@ function editorsSection(m: MemberModel): SafeHtml {
   return html`<section aria-labelledby="editors"><h2 id="editors">${c.title}</h2><p>${c.mine(m.editors)} ${c.manage} <a href="/docs/editors">${COPY.editorsDoc}</a></p><h3>${c.delegatedTitle}</h3>${mine}</section>`;
 }
 
-/** 비로그인 판: 제목 → 한 줄 → 로그인 전 고지(법정 고지, 버튼보다 앞) → 폼(#start) */
+/** 비로그인 판: 제목 → 한 줄 → 약관 한 줄(시행 전) → 폼(#start) → 처리방침 링크 */
 function signInBlock(now: number): SafeHtml {
-  return html`<div class="status-card"><h1>${COPY.accountTitle}</h1><p>${COPY.meLead} ${COPY.loginTwice}</p><div id="start" class="cta">${consentBlock(now, undefined, COPY.landing.consent.revokeHere)}<form method="post" action="/auth/web/start"><button type="submit" class="btn btn-primary btn-xl">${COPY.loginWithChzzk}</button></form>${consentAfter()}</div></div>`;
+  return html`<div class="status-card"><h1>${COPY.accountTitle}</h1><p>${COPY.meLead} ${COPY.loginTwice}</p><div id="start" class="cta">${loginTerms(now)}<form method="post" action="/auth/web/start"><button type="submit" class="btn btn-primary btn-xl">${COPY.loginWithChzzk}</button></form>${privacyLink()}</div></div>`;
 }
 
 /** 사용 허가 상태: 채널 이름 줄 옆의 배지(이 화면에서 가장 중요한 상태라 본문 문장이 아니라 표지로, 사이트 개편 5회차 me-account-bar-type-mix) */

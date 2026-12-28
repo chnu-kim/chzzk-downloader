@@ -2,7 +2,7 @@
   // 탭(docs/design/system/components.md §2.37, ADR-0805). W3C APG 탭: 화살표로 옮기면 바로 바뀐다.
   // 탭 판은 부르는 쪽이 하나 두고 `id={controls}`·`aria-labelledby="{controls}-tab-{값}"`을 단다.
   import { isImeKey } from './focus';
-  import { rove, rovingStop } from './roving';
+  import { focusStop, rove, rovingStop } from './roving';
 
   interface Props {
     label: string;
@@ -25,7 +25,7 @@
     const to = rove(e, tabs, from);
     if (to === null) return;
     e.preventDefault();
-    list?.querySelector<HTMLElement>(`[data-tab="${CSS.escape(to)}"]`)?.focus();
+    focusStop(list?.querySelector<HTMLElement>(`[data-tab="${CSS.escape(to)}"]`));
     choose(to);
   }
 </script>

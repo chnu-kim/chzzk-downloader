@@ -1,5 +1,6 @@
 // 생방송 녹화(ADR-0025): 주소 → 다운로드 창(생방송·안내, 크기 예상 없음) → [녹화하기] → 녹화 중(막대 없이 글자만) → [녹화 마치기] → 완료.
 // 가짜 백엔드는 시간을 쓰지 않으므로 녹화 진행은 테스트가 window.__e2e로 일으킨다. 화면 글자는 e2e/copy.ts에서 가져온다.
+import type { Locator } from '@playwright/test';
 import type { ChannelLiveDto, JobDto, LibraryRecordDto } from '../src/lib/bindings';
 import { libraryRecord, liveResolved } from '../src/test/fixtures';
 import { err, job, liveProg, MY_CHANNEL_ID, OTHER_CHANNEL_ID, signedInAs } from '../src/test/jobFixtures';
@@ -528,6 +529,23 @@ test('영상 카드의 녹화 줄을 누르면 생방송 탭의 그 녹화로 �
   await tab(app, 'kind.live').focus();
   await expect(card).not.toHaveAttribute('data-highlighted', '');
 });
+
+for (const textScale of ['default', 'x-large'] as const) {
+  test(`아래 막대의 녹화 줄은 생방송 탭의 줄처럼 진하고 굵고, 점은 글 가운데에 있다(${textScale})`, async ({ app }) => {
+    await openLive(app, { jobs: [running(1)], settings: { textScale } });
+    const line = app.page.locator('.bar-line');
+    const look = (l: Locator) => l.evaluate((e) => [getComputedStyle(e).color, getComputedStyle(e).fontWeight]);
+    expect(await look(line)).toEqual(await look(nowLine(app).locator('.status')));
+    const off = await line.evaluate((e) => {
+      const dot = e.querySelector('.bar-rec')!.getBoundingClientRect();
+      const text = document.createRange();
+      text.selectNodeContents([...e.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim()).at(-1)!);
+      const r = text.getClientRects()[0];
+      return dot.y + dot.height / 2 - (r.y + r.height / 2);
+    });
+    expect(Math.abs(off)).toBeLessThanOrEqual(1);
+  });
+}
 
 test('생방송 탭: 창 폭 600에서도 줄이 넘치지 않고 단추가 보인다', async ({ app }) => {
   await app.page.setViewportSize({ width: 600, height: 700 });

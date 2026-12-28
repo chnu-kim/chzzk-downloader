@@ -1,5 +1,6 @@
 <script lang="ts">
   // 채널 홈의 머리와 고정 줄(계약 30 가-4·마-7). 머리는 흘러가고 탭과 거르기(.home-ctl)만 위에 붙는다.
+  // 정렬은 거르기 줄이 아니라 머리의 찾기 칸 옆이다: 나왔다 사라질 때 누르던 거르기 단추와 카드가 밀리지 않는다.
   import { tick } from 'svelte';
   import { t, type CopyKey } from '../../copy/ko';
   import { cleanDisplayText } from '../../format/display';
@@ -20,6 +21,7 @@
   import SearchField from '../ui/SearchField.svelte';
   import Select from '../ui/Select.svelte';
   import Tabs from '../ui/Tabs.svelte';
+  import { clipTitle } from '../ui/clipTitle';
 
   /** 탭 판의 id */
   let { controls }: { controls: string } = $props();
@@ -62,7 +64,8 @@
     // 기록을 못 읽으면 무엇을 받았는지 모른다: 모두만 남긴다
     filters.map((f) => ({ id: f, label: t(FILTERS[f]), count: counts?.[f], disabled: f !== 'all' && library.error !== null })),
   );
-  const sortable = $derived(home.shownFilter === 'part' || home.shownFilter === 'full');
+  const filterable = $derived(home.tab !== 'live' && listState !== 'failed');
+  const sortable = $derived(filterable && (home.shownFilter === 'part' || home.shownFilter === 'full'));
   const sorts: { value: HomeSort; label: string }[] = [
     { value: 'published', label: t('sort.published') },
     { value: 'finished', label: t('sort.finished') },
@@ -127,10 +130,11 @@
 <div class="home-head">
   <Avatar name={plain} seed={id} size={44} />
   <div class="who">
-    <h1 class="name">{name}</h1>
+    <h1 class="name ellipsis" use:clipTitle>{name}</h1>
     <p class="line num">{line}</p>
   </div>
   <div class="home-tools">
+    {#if sortable}<Select class="home-sort" label={t('common.sort')} options={sorts} bind:value={home.sort} />{/if}
     <SearchField class="home-search" label={t(TABS.find((x) => x.id === home.tab)!.search)} bind:value={home.query} bind:el={field} onchange={onquery} />
     <IconButton
       icon="rotate-cw"
@@ -146,23 +150,18 @@
 </div>
 <div class="home-ctl layer-sticky">
   <Tabs label={t('common.kind')} tabs={TABS.map((x) => ({ id: x.id, label: t(x.key) }))} value={home.tab} onchange={(v) => home.setTab(v as HomeTab)} {controls} />
-  {#if home.tab !== 'live' && listState !== 'failed'}
-    <div class="filters">
-      <Chips label={t('home.view')} {options} value={home.shownFilter} onchange={(v) => home.setFilter(v as Filter)} />
-      {#if sortable}<Select label={t('common.sort')} options={sorts} bind:value={home.sort} />{/if}
-    </div>
-  {/if}
+  {#if filterable}<Chips label={t('home.view')} {options} value={home.shownFilter} onchange={(v) => home.setFilter(v as Filter)} />{/if}
 </div>
 
 <style>
   .home-head {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-12);
   }
   .who {
-    flex: 1 1 calc(var(--space-96) + var(--space-64));
+    /* 192. 정렬이 나와 자리가 모자라면 찾기 칸이 먼저 줄고, 아래 한 줄은 줄이 바뀌지 않는다 */
+    flex: 1 0 calc(2 * var(--space-96));
     min-width: 0;
   }
   .name {
@@ -170,7 +169,6 @@
     font-size: var(--text-display);
     line-height: var(--leading-display);
     font-weight: var(--weight-strong);
-    overflow-wrap: anywhere;
   }
   .line {
     min-height: var(--leading-caption);
@@ -188,11 +186,5 @@
     margin: var(--space-8) calc(0px - var(--space-8)) var(--space-6);
     padding: var(--space-8);
     background: var(--bg);
-  }
-  .filters {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-6);
   }
 </style>

@@ -151,6 +151,7 @@
       <SearchField class="file-search" label={t('files.search')} bind:value={files.query} bind:el={searchEl} />
       <div class="selects">
         <Select
+          class="file-channel"
           label={t('common.channel')}
           value={files.channel ?? ALL}
           options={[{ value: ALL, label: t('files.allChannels') }, ...index.options.map((o) => ({ value: o.key, label: o.name }))]}

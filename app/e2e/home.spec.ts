@@ -126,6 +126,53 @@ test.describe('홈을 떠났다 돌아오기', () => {
   });
 });
 
+test('화살표로 탭과 거르기를 오가도 탭마다 보던 자리가 남는다', async ({ app }) => {
+  const { page } = app;
+  await open(app);
+  await tab(page, 'home.tab.videos').focus();
+  await scrollTo(page, 300);
+  await page.keyboard.press('ArrowRight');
+  await expect(tab(page, 'kind.clip')).toBeFocused();
+  await expect.poll(() => top(main(page))).toBe(0);
+  await page.keyboard.press('ArrowLeft');
+  await expect(tab(page, 'home.tab.videos')).toBeFocused();
+  await near(page, 300);
+  // 거르기는 새 목록의 처음으로 간다: 붙은 줄 바로 아래이지 채널 머리까지 되감지 않는다
+  await chip(page, 'home.filter.all').evaluate((e) => e.focus({ preventScroll: true }));
+  await scrollTo(page, 300);
+  await page.keyboard.press('ArrowRight');
+  await expect(chip(page, 'home.filter.none')).toBeFocused();
+  await expect(cards(page)).toHaveCount(27);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  expect(await top(main(page))).toBeGreaterThan(0);
+});
+
+test('[내 파일]의 고른 색은 마우스를 올려도 그대로다', async ({ app }) => {
+  const { page } = app;
+  await open(app);
+  const color = () => nav(page, 'files').evaluate((e) => getComputedStyle(e).backgroundColor);
+  await nav(page, 'files').focus();
+  await page.keyboard.press('Enter');
+  await expect(nav(page, 'files')).toHaveAttribute('aria-current', 'page');
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+  const rest = await color();
+  await nav(page, 'files').hover();
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+  expect(await color()).toBe(rest);
+});
+
+test('찾기 칸에 브라우저가 그린 지우기 단추가 없고, Esc로 지운다', async ({ app }) => {
+  const { page } = app;
+  await open(app);
+  await search(page).fill('영상');
+  // 칸 끝을 눌러도 지워지지 않는다. 단추가 있으면 그 자리다
+  const box = (await search(page).boundingBox())!;
+  for (let x = 4; x <= 24; x += 4) await page.mouse.click(box.x + box.width - x, box.y + box.height / 2);
+  await expect(search(page)).toHaveValue('영상');
+  await page.keyboard.press('Escape');
+  await expect(search(page)).toHaveValue('');
+});
+
 test.describe('채널 바꾸기', () => {
   test('A → B → A: 거르기·찾는 말·스크롤은 처음으로, 탭은 그대로, 초점은 계정 단추', async ({ app }) => {
     const { page } = app;
@@ -407,6 +454,56 @@ test.describe('배치', () => {
       expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBe(0);
     });
   }
+
+  for (const c of [
+    { vp: { width: 960, height: 700 }, scale: 'default' },
+    { vp: { width: 720, height: 520 }, scale: 'default' },
+    { vp: { width: 720, height: 520 }, scale: 'large' },
+    { vp: { width: 720, height: 520 }, scale: 'x-large' },
+    { vp: { width: 600, height: 520 }, scale: 'default' },
+    { vp: { width: 320, height: 520 }, scale: 'default' },
+    { vp: { width: 320, height: 520 }, scale: 'x-large' },
+  ] satisfies { vp: { width: number; height: number }; scale: SettingsDto['textScale'] }[]) {
+    test(`정렬은 찾기 칸 바로 왼쪽에 나오고, 나와도 거르기 단추와 카드는 제자리다(${c.vp.width} ${c.scale})`, async ({ app }) => {
+      const { page } = app;
+      await page.setViewportSize(c.vp);
+      const channelName = '아주 긴 이름을 쓰는 채널도 여기에 들어와요 그리고 더 길게 이어지는 이름';
+      await open(app, { auth: { ...auth, channelName }, settings: { textScale: c.scale } });
+      const y = () => page.evaluate(() => document.querySelector('.main')!.scrollTop);
+      const boxes = async () => {
+        const at = await y();
+        const list = await page.locator('[data-chip], .card-grid').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => [Math.round(r.x), Math.round(r.y), Math.round(r.width)]));
+        return list.map(([x, top, w]) => [x, top + at, w]);
+      };
+      const before = await boxes();
+      await chip(page, 'home.filter.full').click();
+      const sort = page.getByRole('combobox', { name: t('common.sort') });
+      await expect(sort).toBeVisible();
+      expect(await boxes()).toEqual(before);
+      const [s, f] = [(await sort.boundingBox())!, (await search(page).boundingBox())!];
+      expect(Math.abs(s.y + s.height / 2 - (f.y + f.height / 2))).toBeLessThanOrEqual(1);
+      expect(f.x - (s.x + s.width)).toBeGreaterThanOrEqual(4);
+      expect(f.x - (s.x + s.width)).toBeLessThanOrEqual(16);
+      expect(f.width).toBeGreaterThanOrEqual(88);
+      expect(await sideScroll(page)).toBe(0);
+      const h1 = page.getByRole('heading', { level: 1 });
+      expect(await h1.evaluate((e) => [getComputedStyle(e).textOverflow, e.getClientRects().length, e.clientHeight < 2 * parseFloat(getComputedStyle(e).lineHeight)])).toEqual(['ellipsis', 1, true]);
+      await chip(page, 'home.filter.all').click();
+      await expect(sort).toHaveCount(0);
+      expect(await boxes()).toEqual(before);
+    });
+  }
+
+  test('펼친 목록과 막대 사이의 선은 막대의 위 선처럼 창 전체 폭이다', async ({ app }) => {
+    const { page } = app;
+    await open(app, { jobs: [running()] });
+    await openJobs(app);
+    const [bar, panel, row] = await Promise.all(['.download-bar', '#download-panel', '.bar-row'].map(async (s) => (await page.locator(s).boundingBox())!));
+    const line = (await page.locator('.bar-rule').boundingBox())!;
+    expect([line.x, line.width]).toEqual([bar.x, bar.width]);
+    expect(line.y).toBeCloseTo(panel.y + panel.height, 0);
+    expect(line.y + line.height).toBeCloseTo(row.y, 0);
+  });
 
   test('토스트는 아래 막대를 덮지 않는다(접힘·펼침)', async ({ app }) => {
     const { page } = app;

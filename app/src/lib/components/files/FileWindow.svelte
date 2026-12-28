@@ -234,7 +234,7 @@
     </ul>
     {#if lost.length > 0}<p class="help">{t('file.pick.help')}</p>{/if}
     <p class="ok" role="status">{ok}</p>
-    {#if problem}<Notice tone="danger" title={problem.body ? problem.title : undefined}>{problem.body || problem.title}</Notice>{/if}
+    {#if problem}<Notice class="file-problem" tone="danger" title={problem.body ? problem.title : undefined}>{problem.body || problem.title}</Notice>{/if}
   </div>
 </ModalWindow>
 

@@ -19,6 +19,14 @@
   /* 220 */
   flex: 1 1 13.75rem;
 }
+/* 긴 채널 이름 하나가 거르기 줄을 두세 줄로 가르지 않게. 펼친 목록에서는 이름이 다 보인다 */
+.select-wrap.file-channel {
+  /* 168 */
+  max-width: 10.5rem;
+}
+.notice.file-problem {
+  margin-block-start: var(--space-12);
+}
 .btn.file-alert {
   /* 좁은 창과 큰 글자에서는 글이 감긴다 */
   flex: 0 1 auto;

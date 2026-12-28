@@ -333,6 +333,10 @@ for (const [name, width, textScale] of [['폭 560', 560, 'default'], ['아주 �
     await expect(lost(app, 2)).toBeVisible();
     const box = async (id: number, part: string) => (await row(app, id).locator(part).first().boundingBox())!;
     const right = (b: { x: number; width: number }) => b.x + b.width;
+    // 두 말의 시작선이 같다
+    const from = async (id: number, part: string) => (await box(id, part)).x;
+    expect(Math.abs((await from(2, '.file-alert .icon')) - (await from(3, '.file-state')))).toBeLessThanOrEqual(1);
+    expect(Math.abs((await from(2, '.file-alert .icon')) - (await from(2, '.file-thumb')))).toBeLessThanOrEqual(1);
     for (const [id, state] of [[2, '.file-alert'], [3, '.file-state']] as const) {
       const [text, size, said] = [await box(id, '.text'), await box(id, '.size'), await box(id, state)];
       expect(size.y).toBeLessThan(text.y + text.height);
@@ -340,6 +344,37 @@ for (const [name, width, textScale] of [['폭 560', 560, 'default'], ['아주 �
       expect(said.y).toBeGreaterThanOrEqual(text.y + text.height);
       expect(await row(app, id).locator('.title').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
     }
+  });
+}
+
+test('긴 채널 이름이 있어도 거르기 줄은 한 줄이고, 펼친 목록에서는 이름이 다 보인다', async ({ app }) => {
+  const channelName = '달빛 아래 라디오 다시듣기 채널 그리고 더 길게 이어지는 이름';
+  await open(app, { library: [...FEW, rec(9, '긴 이름의 영상', { channelId: 'z', channelName })] });
+  const box = (name: 'common.channel' | 'common.kind' | 'common.sort') => app.page.getByRole('combobox', { name: t(name) });
+  for (const width of [720, 960]) {
+    await app.page.setViewportSize({ width, height: 520 });
+    const y = (await search(app).boundingBox())!.y;
+    for (const name of ['common.channel', 'common.kind', 'common.sort'] as const) expect(Math.abs((await box(name).boundingBox())!.y - y)).toBeLessThanOrEqual(1);
+    expect((await box('common.channel').boundingBox())!.width).toBeLessThanOrEqual(180);
+  }
+  await box('common.channel').click();
+  const option = app.page.getByRole('option', { name: channelName });
+  expect(await option.evaluate((e) => [e.scrollWidth - e.clientWidth, e.getBoundingClientRect().height])).toEqual([0, 28]);
+  await option.click();
+  await expect(rows(app)).toHaveCount(1);
+  expect(await box('common.channel').locator('.select-value').evaluate((e) => [getComputedStyle(e).textOverflow, e.scrollWidth > e.clientWidth])).toEqual(['ellipsis', true]);
+});
+
+for (const kind of ['otherVideo', 'taken'] as const) {
+  test(`파일 창의 오류 상자는 위의 글과 떨어져 있다(${kind})`, async ({ app }) => {
+    await open(app, { library: FEW, libraryFiles: { 2: 'missing' }, relink: { kind } });
+    await lost(app, 2).click();
+    const dialog = windowOf(app);
+    await dialog.getByRole('button', { name: t('file.pick') }).click();
+    const alert = dialog.locator('.notice');
+    await expect(alert).toContainText(t(kind === 'taken' ? 'file.taken' : 'file.otherVideo'));
+    const [help, box] = [(await dialog.locator('.help').boundingBox())!, (await alert.boundingBox())!];
+    expect(box.y - (help.y + help.height)).toBeGreaterThanOrEqual(12);
   });
 }
 

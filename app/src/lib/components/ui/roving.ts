@@ -27,6 +27,15 @@ export function rove(e: KeyboardEvent, options: readonly RovingOption[], current
   }
 }
 
+/**
+ * 옮겨 간 자리에 초점을 준다. 위에 붙는 줄 안이면 스크롤을 막는다: 줄은 늘 보이는데 Chromium은 붙기 전 자리로 되감아 보던 자리를 잃는다.
+ * 줄이 풀린 좁은 창에서는 보통 초점처럼 보이는 자리로 옮긴다.
+ */
+export function focusStop(el: HTMLElement | null | undefined): void {
+  const bar = el?.closest('.layer-sticky');
+  el?.focus({ preventScroll: !!bar && getComputedStyle(bar).position === 'sticky' });
+}
+
 /** Tab으로 닿는 자리 하나: 고른 것, 없거나 꺼졌으면 첫 켜진 것 */
 export function rovingStop(options: readonly RovingOption[], current: string): string | undefined {
   return (options.find((o) => o.id === current && !o.disabled) ?? options.find((o) => !o.disabled))?.id;

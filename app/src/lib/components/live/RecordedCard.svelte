@@ -64,7 +64,7 @@
     if (card.record) {
       const { id: rec, drive } = card.record;
       if (lost) return [{ text: t('file.notFound'), tone: 'warning', icon: 'triangle-alert', hint: `${t('file.pick')}, ${card.title}`, onclick: () => pickFile(rec) }];
-      if (file === 'driveMissing') return [{ text: t('file.drive', { drive: drive ?? '' }), tone: 'warning', icon: 'triangle-alert' }];
+      if (file === 'driveMissing') return [{ text: t('file.drive', { drive: drive ?? '' }), tone: 'plain' }];
       return note ? [{ text: note, tone: 'plain' }] : [];
     }
     if (stage === 'stopped' && card.job.status === 'failed' && card.job.error) {

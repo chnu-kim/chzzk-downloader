@@ -110,6 +110,10 @@
     flex-basis: 100%;
     order: 1;
   }
+  /* 단추의 안쪽 여백만큼 당긴다: 글이 썸네일·옆 줄의 상태 글과 같은 선에서 시작한다 */
+  .file-state > .file-alert {
+    margin-inline-start: calc(0px - var(--space-6));
+  }
   .topbar-name {
     position: absolute;
     clip-path: inset(50%);
@@ -131,12 +135,20 @@
     /* 150 */
     max-width: 9.375rem;
   }
+  .home-head {
+    flex-wrap: wrap;
+  }
   .home-tools {
     flex: 1 0 100%;
   }
   .home-tools > .home-search {
-    flex: 1;
+    /* 88. 정렬이 나와도 이만큼은 남는다 */
+    flex: 1 0 5.5rem;
     width: auto;
+  }
+  .home-tools > .home-sort {
+    flex: 0 1 auto;
+    max-width: 50%;
   }
   .bar-thumb {
     display: none;
@@ -346,6 +358,9 @@
   flex-basis: 100%;
   order: 1;
 }
+:root[data-text-scale="x-large"] .file-state > .file-alert {
+  margin-inline-start: calc(0px - var(--space-6));
+}
 :root[data-text-scale="x-large"] .topbar-name {
   position: absolute;
   clip-path: inset(50%);
@@ -367,12 +382,20 @@
   /* 150 */
   max-width: 9.375rem;
 }
+:root[data-text-scale="x-large"] .home-head {
+  flex-wrap: wrap;
+}
 :root[data-text-scale="x-large"] .home-tools {
   flex: 1 0 100%;
 }
 :root[data-text-scale="x-large"] .home-tools > .home-search {
-  flex: 1;
+  /* 88 */
+  flex: 1 0 5.5rem;
   width: auto;
+}
+:root[data-text-scale="x-large"] .home-tools > .home-sort {
+  flex: 0 1 auto;
+  max-width: 50%;
 }
 :root[data-text-scale="x-large"] .bar-thumb {
   display: none;

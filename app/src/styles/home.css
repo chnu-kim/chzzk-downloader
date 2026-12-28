@@ -47,6 +47,10 @@
   color: var(--accent-ink);
   font-weight: var(--weight-strong);
 }
+/* 지금 화면이라는 표시는 마우스를 올려도 남는다: 눌러서 들어오면 마우스가 그 위에 있다 */
+.topbar-nav[aria-current="page"]:hover:not(:active) {
+  background: var(--accent-soft);
+}
 /* 주소 칸: 아이콘·칸·단추가 한 상자다. 테두리와 초점 링은 상자가 진다 */
 .topbar .urlbar {
   flex-wrap: nowrap;
@@ -126,6 +130,9 @@
   align-items: center;
   gap: var(--space-12);
 }
+.home-tools > .home-sort {
+  flex: none;
+}
 /* 탭과 거르기. 층은 layer-sticky 클래스 */
 .home-ctl {
   position: sticky;
@@ -193,12 +200,16 @@
   position: relative;
   flex: 0 1 auto;
   min-height: 0;
-  border-block-end: 1px solid var(--separator);
   /* 420 */
   max-height: min(50vh, 26.25rem);
   padding: var(--space-12) var(--edge) var(--space-4);
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+/* 펼친 목록과 막대 사이. 두 칸은 열 폭이라 선만 따로 창 전체 폭으로 긋는다 */
+.bar-rule {
+  flex: none;
+  border-block-start: 1px solid var(--separator);
 }
 .bar-room {
   height: calc(var(--p) + var(--edge));
@@ -258,12 +269,18 @@
   font-size: var(--text-caption);
   line-height: var(--leading-caption);
 }
-/* 녹화 중 표시. 뜻은 옆 글이 전한다 */
+/* 녹화 중: 생방송 탭의 지금 방송 줄과 같은 글이다. 점은 첫 글줄 가운데이고, 뜻은 옆 글이 전한다 */
+.bar-line.recording {
+  display: flex;
+  gap: var(--space-6);
+  color: var(--fg);
+  font-weight: var(--weight-strong);
+}
 .bar-rec {
-  display: inline-block;
+  flex: none;
   width: var(--space-8);
   height: var(--space-8);
-  margin-inline-end: var(--space-6);
+  margin-block-start: calc((var(--leading-caption) - var(--space-8)) / 2);
   border-radius: var(--radius-pill);
   background: var(--danger);
 }

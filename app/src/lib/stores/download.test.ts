@@ -270,6 +270,13 @@ describe('닫을 때 초점', () => {
     store.returnFocus();
     expect(document.activeElement).toBe(url);
   });
+  it('연 자리를 모른 채 열었으면(body) 초점을 버리지 않고 [다운로드 n]으로', () => {
+    const count = bar();
+    store.openCard(video(1), document.body);
+    store.close();
+    store.returnFocus();
+    expect(document.activeElement).toBe(count);
+  });
   it('주소로 열었으면 주소 칸, 조용히 닫으면 옮기지 않는다, 목록에서 보기면 그 작업', () => {
     const url = button();
     bar();

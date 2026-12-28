@@ -155,15 +155,17 @@
     download.openCard(refOf(r), opener ?? document.body);
   }
 
-  // 상태가 뒤에서 바뀌어 초점이 있던 단추가 사라지면 같은 줄의 남은 단추, 없으면 [닫기]
+  // 뒤에서 바뀌어 초점이 있던 단추가 사라지면 같은 줄의 남은 단추, 없으면 [닫기]. 바닥 줄에 있었어도 [닫기]다:
+  // 초점이 창 밖(body)으로 떨어지면 Esc도 듣지 않는다
+  const drawn = () => [...records.map(stateOf), lone, again];
   let held: string | undefined;
   $effect.pre(() => {
-    void records.map(stateOf);
+    void drawn();
     const a = document.activeElement;
-    held = box?.contains(a) ? (a?.closest<HTMLElement>('[data-record]')?.dataset.record ?? '') : undefined;
+    held = box?.closest('[role="dialog"]')?.contains(a) ? (a?.closest<HTMLElement>('[data-record]')?.dataset.record ?? '') : undefined;
   });
   $effect(() => {
-    void records.map(stateOf);
+    void drawn();
     if (held === undefined || (document.activeElement && document.activeElement !== document.body)) return;
     (box?.querySelector<HTMLElement>(`[data-record="${held}"] button`) ?? closeEl)?.focus();
   });

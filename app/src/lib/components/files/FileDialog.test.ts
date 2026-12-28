@@ -262,6 +262,48 @@ describe('기록 지우기', () => {
   });
 });
 
+describe('뒤에서 바뀌어 누르던 단추가 사라질 때의 초점', () => {
+  it.each(['file.forget', 'file.pick', 'file.again'] as const)('바닥 줄의 %s에 있었으면 [닫기]로 가고 Esc가 듣는다', async (key) => {
+    await open([rec(1)], { 1: 'missing' });
+    btn(t(key)).focus();
+    states = { 1: 'present' };
+    await library.recheck([1]);
+    await waitFor(() => expect(has(t(key))).toBe(false));
+    expect(btn(t('common.close'))).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('파일은 그대로 없고 목록에서 영상이 지워진 것만 알게 됐을 때도 같다', async () => {
+    await open([rec(1, { channelId: 'c' })], { 1: 'missing' });
+    btn(t('file.again')).focus();
+    channels.videos = { channelId: 'c', videos: [], truncated: false, fetchedAt: 0, error: null } satisfies ChannelVideosDto;
+    await waitFor(() => expect(has(t('file.again'))).toBe(false));
+    expect(btn(t('common.close'))).toHaveFocus();
+  });
+
+  it('줄에 있었으면 같은 줄에 남은 단추, 없으면 [닫기]', async () => {
+    await open([rec(1), rec(2)], { 1: 'missing', 2: 'missing' });
+    within(row(1)).getByRole('button', { name: starts(t('file.pick')) }).focus();
+    states = { 1: 'present', 2: 'missing' };
+    await library.recheck([1, 2]);
+    await waitFor(() => expect(within(row(1)).getByRole('button', { name: starts(t('action.openFile')) })).toHaveFocus());
+    states = { 1: 'driveMissing', 2: 'missing' };
+    await library.recheck([1, 2]);
+    await waitFor(() => expect(btn(t('common.close'))).toHaveFocus());
+  });
+
+  it('남아 있는 단추의 초점은 옮기지 않는다', async () => {
+    await open([rec(1), rec(2)], { 1: 'missing' });
+    const other = within(row(2)).getByRole('button', { name: starts(t('action.openFile')) });
+    other.focus();
+    states = {};
+    await library.recheck([1, 2]);
+    await waitFor(() => expect(names(row(1))).toEqual([t('action.openFile'), reveal()]));
+    expect(other).toHaveFocus();
+  });
+});
+
 describe('닫기', () => {
   it('Esc로 닫으면 연 단추로, 없어졌으면 returnTo가 준 곳으로 돌아간다', async () => {
     await open([rec(1)]);

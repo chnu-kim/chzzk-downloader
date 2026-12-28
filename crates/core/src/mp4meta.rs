@@ -597,10 +597,19 @@ impl std::fmt::Debug for ReadTags {
 /// mp4·m4a의 태그를 읽는다. `udta`가 없으면 `None`이고, 상자가 깨졌거나 mp4가 아니면 `InvalidData`다.
 /// `mdat`은 읽지 않는다. 막는 호출이다.
 pub fn read_tags(path: &Path) -> io::Result<Option<ReadTags>> {
+    read_file(path, read_tags_in)
+}
+
+/// mp4의 길이(초, `mvhd`). 태그가 없는 파일에서도 읽는다. 모르는 값이면 `None`이고, 상자가 깨졌거나 mp4가 아니면
+/// `InvalidData`다. `mdat`은 읽지 않는다. 막는 호출이다.
+pub fn read_duration(path: &Path) -> io::Result<Option<f64>> {
+    read_file(path, read_duration_in)
+}
+
+fn read_file<T>(path: &Path, read: fn(&mut dyn Source) -> Result<T, Fail>) -> io::Result<T> {
     let mut f = std::fs::File::open(path)?;
     let len = f.metadata()?.len();
-    let mut src = FileSrc { f: &mut f, len };
-    read_tags_in(&mut src).map_err(|e| match e {
+    read(&mut FileSrc { f: &mut f, len }).map_err(|e| match e {
         Fail::Io(e) if e.kind() != io::ErrorKind::UnexpectedEof => e,
         Fail::Io(_) => io::Error::new(io::ErrorKind::InvalidData, "파일이 예상보다 짧다"),
         Fail::Bad(s) => io::Error::new(io::ErrorKind::InvalidData, s),
@@ -688,6 +697,30 @@ fn moov_at_end(src: &mut dyn Source) -> Result<Option<Found>, Fail> {
     Ok(None)
 }
 
+/// `mvhd` 상자에서 길이(초)를 읽는다.
+fn read_mvhd(src: &mut dyn Source, b: Found) -> Result<Option<f64>, Fail> {
+    let mut head = [0u8; 32];
+    let n = (b.end - b.body).min(32) as usize;
+    src.read_at(b.body, &mut head[..n])?;
+    Ok(mvhd_duration(&head[..n]))
+}
+
+fn read_duration_in(src: &mut dyn Source) -> Result<Option<f64>, Fail> {
+    let moov = find_moov(src)?;
+    let mut off = moov.body;
+    for _ in 0..MAX_MOOV_CHILDREN {
+        if off >= moov.end {
+            break;
+        }
+        let c = box_at(src, off, moov.end)?;
+        if &c.kind == b"mvhd" {
+            return read_mvhd(src, c);
+        }
+        off = c.end;
+    }
+    Ok(None)
+}
+
 fn read_tags_in(src: &mut dyn Source) -> Result<Option<ReadTags>, Fail> {
     let moov = find_moov(src)?;
     let (mut udta, mut duration_secs) = (None, None);
@@ -698,12 +731,7 @@ fn read_tags_in(src: &mut dyn Source) -> Result<Option<ReadTags>, Fail> {
         }
         let c = box_at(src, off, moov.end)?;
         match &c.kind {
-            b"mvhd" => {
-                let mut head = [0u8; 32];
-                let n = (c.end - c.body).min(32) as usize;
-                src.read_at(c.body, &mut head[..n])?;
-                duration_secs = mvhd_duration(&head[..n]);
-            }
+            b"mvhd" => duration_secs = read_mvhd(src, c)?,
             b"udta" if udta.is_none() => {
                 if c.end - c.body > MAX_UDTA_BYTES {
                     return Err(bad("udta가 너무 크다"));

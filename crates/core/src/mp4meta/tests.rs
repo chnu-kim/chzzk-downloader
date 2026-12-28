@@ -1183,6 +1183,31 @@ fn read_tags_none_without_udta() {
     assert_eq!(read(&moov).unwrap(), None);
 }
 
+/// 길이는 태그가 없는 파일에서도 읽는다: 정보 넣기를 끈 녹화가 그렇다. `udta`가 이상해도 상관없다.
+#[test]
+fn read_duration_does_not_need_tags() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.mp4");
+    let duration = |b: &[u8]| {
+        std::fs::write(&path, b).unwrap();
+        read_duration(&path)
+    };
+    let flat = include_bytes!("../../../../testdata/hls/full2_flat.mp4");
+    let secs = duration(flat).unwrap().unwrap();
+    assert!((secs - 0.166).abs() < 1e-9, "{secs}");
+    let odd = [mvhd_secs(3), put(b"udta", &vec![0u8; (4 << 20) + 1])].concat();
+    assert_eq!(duration(&put(b"moov", &odd)).unwrap(), Some(3.0));
+    assert_eq!(duration(&put(b"moov", &mvhd_secs(0))).unwrap(), None);
+    assert_eq!(duration(&put(b"moov", &[])).unwrap(), None);
+    for broken in [&b"not an mp4 file at all"[..], &[]] {
+        let e = duration(broken).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::InvalidData);
+    }
+    std::fs::remove_file(&path).unwrap();
+    let e = read_duration(&path).unwrap_err();
+    assert_eq!(e.kind(), std::io::ErrorKind::NotFound);
+}
+
 /// 다른 프로그램이 넣은 긴 글은 4 KiB에서 자르고, 너무 큰 `udta`는 읽지 않는다. 모르는 길이는 없는 것이다.
 #[test]
 fn read_tags_caps_what_it_reads() {

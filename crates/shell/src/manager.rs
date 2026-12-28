@@ -112,6 +112,9 @@ pub const MAX_FINISHED: usize = 100;
 /// 동시에 녹화할 수 있는 생방송 수(VOD 슬롯과 별개 lane).
 pub const MAX_LIVE: usize = 3;
 
+/// 마친 녹화의 길이를 읽는 제한 시간. 종료가 기다리는 [`QUIT_TIMEOUT`]보다 넉넉히 짧아야 한다.
+const LENGTH_TIMEOUT: Duration = Duration::from_secs(1);
+
 /// 동시 작업 수 범위(코어 `settings::MAX_PARALLEL_DOWNLOADS`와 같다).
 pub const MIN_PARALLEL: u8 = 1;
 pub const MAX_PARALLEL: u8 = chzzk_core::settings::MAX_PARALLEL_DOWNLOADS;
@@ -2238,6 +2241,16 @@ impl<B: Backend> Inner<B> {
         }
     }
 
+    /// 마친 녹화의 길이. `finish`가 받은 기록에 옮긴다.
+    fn note_recorded_length(&self, id: JobId, run: u64, secs: f64) {
+        let mut st = self.lock();
+        if let Some(j) = st.jobs.get_mut(&id)
+            && j.run == run
+        {
+            j.rec.facts.duration_secs = Some(secs);
+        }
+    }
+
     fn on_progress(&self, id: JobId, run: u64, p: &Progress) {
         let dto = ProgressDto::from(p);
         let mut st = self.lock();
@@ -2744,6 +2757,23 @@ fn stage_of(last: Option<&ProgressDto>) -> Stage {
     }
 }
 
+/// 마친 녹화 파일의 길이(초). 생방송은 조회로 길이를 알 수 없어 만든 파일에서 읽는다. 읽지 못하면 `None`이고 녹화는
+/// 그대로 완료다.
+async fn recorded_length(path: PathBuf) -> Option<f64> {
+    let read = tokio::task::spawn_blocking(move || chzzk_core::read_duration(&path));
+    match tokio::time::timeout(LENGTH_TIMEOUT, read).await {
+        Ok(Ok(Ok(secs))) => secs,
+        Ok(Ok(Err(e))) => {
+            tracing::warn!(kind = ?e.kind(), "녹화한 파일의 길이를 읽지 못했다");
+            None
+        }
+        Ok(Err(_)) | Err(_) => {
+            tracing::warn!("녹화한 파일의 길이를 제한 시간 안에 읽지 못했다");
+            None
+        }
+    }
+}
+
 /// 코어를 부르기 전에 할 일.
 struct Before {
     /// "처음부터": `.part`를 지운다
@@ -2819,6 +2849,7 @@ async fn run_download<B: Backend>(
         }
         inner.discarded(id, run);
     }
+    let live = matches!(req.content, ContentRef::Live { .. });
     let cb = Arc::clone(&inner);
     let on_progress = move |p: Progress| cb.on_progress(id, run, &p);
     let outcome = match prefetched {
@@ -2829,6 +2860,12 @@ async fn run_download<B: Backend>(
         }
         None => client.download(req, cancel, &on_progress).await,
     };
+    if live
+        && let Ok(DownloadOutcome::Completed { path, .. }) = &outcome
+        && let Some(secs) = recorded_length(path.clone()).await
+    {
+        inner.note_recorded_length(id, run, secs);
+    }
     match outcome {
         Ok(o) => End::Done(o),
         Err(Error::Cancelled) => End::Cancelled,

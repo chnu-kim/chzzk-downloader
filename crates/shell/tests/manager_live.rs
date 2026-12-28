@@ -10,6 +10,7 @@ use chzzk_core::{
 };
 use chzzk_shell::ErrorCode;
 use chzzk_shell::dto::{self, JobStatus, LiveEndDto};
+use chzzk_shell::jobs::ContentFacts;
 use chzzk_shell::manager::MAX_LIVE;
 use common::fake::{Script, progress};
 use common::harness::{Harness, live_request, request, until};
@@ -173,6 +174,50 @@ async fn restarted_live_end_survives_reopen() {
     let got = m.list().into_iter().find(|j| j.id == id).unwrap();
     assert_eq!(got.status, JobStatus::Completed);
     assert_eq!(got.live_end, want);
+}
+
+/// 녹화를 마치면 만든 파일의 길이가 받은 기록에 남는다. 길이를 읽지 못해도 완료이고, 방송 정보도 그대로다.
+/// 일반 영상은 조회에서 안 길이를 그대로 쓴다(파일을 읽지 않는다).
+#[tokio::test(start_paused = true)]
+async fn finished_recording_has_its_length() {
+    let mp4 = include_bytes!("../../../testdata/hls/full2_flat.mp4");
+    let facts = ContentFacts {
+        live_id: Some(9000003),
+        live_open_date: Some("2026-01-02 12:00:00".into()),
+        ..ContentFacts::default()
+    };
+    for (bytes, want) in [(&mp4[..], Some(0.166)), (b"broken", None)] {
+        let h = Harness::new(1);
+        let out = h.output("l");
+        std::fs::create_dir_all(out.parent().unwrap()).unwrap();
+        h.fake.script_for(&out, Script::new().write(&out, bytes));
+        let id = h
+            .mgr
+            .enqueue_with(live_request("l"), &h.defaults(), facts.clone())
+            .unwrap()
+            .id;
+        until("완료", || h.status(id) == JobStatus::Completed).await;
+        let r = h.mgr.library().unwrap().records()[0].clone();
+        assert_eq!(r.duration_secs, want);
+        assert_eq!(r.broadcast_at.as_deref(), Some("2026-01-02 12:00:00"));
+    }
+
+    let h = Harness::new(1);
+    let out = h.output("v");
+    std::fs::create_dir_all(out.parent().unwrap()).unwrap();
+    h.fake.script_for(&out, Script::new().write(&out, &mp4[..]));
+    let known = ContentFacts {
+        duration_secs: Some(90.0),
+        ..ContentFacts::default()
+    };
+    let id = h
+        .mgr
+        .enqueue_with(request("v"), &h.defaults(), known)
+        .unwrap()
+        .id;
+    until("완료", || h.status(id) == JobStatus::Completed).await;
+    let r = h.mgr.library().unwrap().records()[0].clone();
+    assert_eq!(r.duration_secs, Some(90.0));
 }
 
 /// VOD 완료에는 끝 정보가 없다.

@@ -44,7 +44,7 @@ pub use legacy::{LegacyImport, import_legacy};
 pub use model::{
     ContentKind, ContentMeta, ContentRef, PdRep, PlaybackKind, Quality, Resolved, Source, TimeRange,
 };
-pub use mp4meta::{ReadTags, read_tags};
+pub use mp4meta::{ReadTags, read_duration, read_tags};
 pub use naming::Platform;
 pub use ownership::{is_own_channel, is_own_content};
 pub use progress::{LiveProgress, Meter, Phase, Progress};

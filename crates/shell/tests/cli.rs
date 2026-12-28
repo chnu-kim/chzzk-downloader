@@ -38,6 +38,17 @@ async fn until(what: &str, mut f: impl FnMut() -> bool) {
     panic!("기다린 조건이 되지 않음: {what}");
 }
 
+/// 본문 일부가 `dir` 안의 `.part`에 닿기를 기다린다(느린 CI에서는 시간만 재면 아직 비어 있다).
+async fn until_part_has_bytes(dir: &std::path::Path) {
+    until(".part에 본문이 쓰임", || {
+        ls(dir)
+            .iter()
+            .filter(|n| n.ends_with(".part"))
+            .any(|n| std::fs::read(dir.join(n)).is_ok_and(|b| !b.is_empty()))
+    })
+    .await;
+}
+
 // ---------------------------------------------------------------- 게이트(§4.3)
 
 /// T-G1: 로그인 채널 A, 남의 채널의 영상 → notOwnContent(코드 4), 작업·`.part` 없음
@@ -536,8 +547,7 @@ async fn ctrl_c_pauses_keeps_part_and_next_run_resumes() {
                     .any(|j| j.status == JobStatus::Running)
             })
             .await;
-            // 본문 일부가 `.part`에 닿을 시간을 준다
-            tokio::time::sleep(Duration::from_millis(300)).await;
+            until_part_has_bytes(std::path::Path::new(&out)).await;
             tx.send(()).unwrap();
         };
         let (r, ()) = tokio::join!(fut, press);
@@ -609,8 +619,7 @@ async fn pause_first_run(app: &chzzk_shell::App, args: &[&str], cwd: &std::path:
                 .any(|j| j.status == JobStatus::Running)
         })
         .await;
-        // 본문 일부가 `.part`에 닿을 시간을 준다
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        until_part_has_bytes(&cwd.join("out")).await;
         tx.send(()).unwrap();
     };
     let (r, ()) = tokio::join!(fut, press);

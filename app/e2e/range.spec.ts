@@ -193,6 +193,8 @@ test('일반 VOD도 구간을 골라 받는다. "오디오만"은 전체에만 �
   await setTimes(app, '0:10:00', '0:20:00');
   await pickQuality(app, '720p');
   await savedAs(app, `${r.suggestedFileName} (0.10.00~0.20.00).mp4`);
+  // 파일 이름 확인이 끝나 단추가 켜진 뒤에 잰다
+  await enabled(app);
   await app.axe('구간(일반 VOD)', '[role=dialog]');
 
   await choose(app, 'whole');

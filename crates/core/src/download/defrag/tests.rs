@@ -1893,3 +1893,63 @@ fn defragment_in_writes_udta_to_the_file() {
             .any(|w| w == udta.as_slice())
     );
 }
+
+// ---------------------------------------------------------------------------------------------
+// 상자 묶기
+
+/// 묶은 뒤에는 `ftyp`·`mdat`·`moov` 셋뿐이고, 샘플과 `moov`는 그대로이며, 바뀐 것은 머리 16바이트뿐이다.
+#[test]
+fn gathering_leaves_three_boxes_and_the_same_samples() {
+    let (flat, _) = convert(FIXTURE);
+    let mut f = faulty_on(flat.clone(), Fault::Patch { after: usize::MAX });
+    assert!(gather_mdat(&mut f).unwrap());
+    let out = f.c.into_inner();
+    let kinds: Vec<String> = top_boxes(&out).into_iter().map(|t| t.0).collect();
+    assert_eq!(kinds, ["ftyp", "mdat", "moov"]);
+    assert_eq!(out.len(), flat.len());
+    let first = scan(&mut SliceSrc(&flat)).unwrap()[1].off as usize;
+    assert_eq!(out[..first], flat[..first]);
+    assert_eq!(out[first + 16..], flat[first + 16..]);
+    assert_eq!(
+        format!("{:?}", flat_samples(&out)),
+        format!("{:?}", flat_samples(&flat))
+    );
+}
+
+/// 묶은 파일은 다시 변환하지도 다시 묶지도 않는다.
+#[test]
+fn a_gathered_file_is_flat_and_is_not_gathered_twice() {
+    let (flat, _) = convert(FIXTURE);
+    let mut f = faulty_on(flat, Fault::Patch { after: usize::MAX });
+    assert!(gather_mdat(&mut f).unwrap());
+    let once = f.c.get_ref().clone();
+    assert_eq!(
+        defragment_in(&mut f, None).unwrap(),
+        DefragReport::AlreadyFlat
+    );
+    assert!(!gather_mdat(&mut f).unwrap());
+    assert_eq!(f.c.into_inner(), once);
+}
+
+/// 조각 구조, 앞쪽 `moov`, 모르는 상자가 낀 파일은 건드리지 않는다.
+#[test]
+fn other_shapes_are_not_gathered() {
+    let (flat, _) = convert(FIXTURE);
+    let tops = scan(&mut SliceSrc(&flat)).unwrap();
+    let moov = tops.last().unwrap().off as usize;
+    let first = tops[1].off as usize;
+    let front = [&flat[..first], &flat[moov..], &flat[first..moov]].concat();
+    let mut odd = flat.clone();
+    odd[first + 4..first + 8].copy_from_slice(b"uuid");
+    for b in [
+        FIXTURE.to_vec(),
+        front,
+        odd,
+        flat[..moov].to_vec(),
+        Vec::new(),
+    ] {
+        let mut f = faulty_on(b.clone(), Fault::Patch { after: usize::MAX });
+        assert!(!gather_mdat(&mut f).unwrap());
+        assert_eq!(f.c.into_inner(), b);
+    }
+}

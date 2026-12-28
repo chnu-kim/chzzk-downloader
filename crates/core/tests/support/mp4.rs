@@ -250,6 +250,19 @@ pub fn ilst_items(ilst: &[u8]) -> Result<Vec<(String, u32, Vec<u8>)>, String> {
     Ok(out)
 }
 
+/// 일반 mp4의 모든 샘플 바이트를 파일에 놓인 차례로 잇는다. 상자를 어떻게 묶었는지와 무관하다.
+#[allow(dead_code)]
+pub fn sample_bytes(b: &[u8]) -> Vec<u8> {
+    let mut at: Vec<(usize, usize)> = read_tracks(b)
+        .iter()
+        .flat_map(|t| t.samples.iter().map(|s| (s.off as usize, s.size as usize)))
+        .collect();
+    at.sort_unstable();
+    at.into_iter()
+        .flat_map(|(o, n)| b[o..o + n].to_vec())
+        .collect()
+}
+
 /// 최상위 `moov`의 수.
 #[allow(dead_code)]
 pub fn top_moov_count(b: &[u8]) -> usize {

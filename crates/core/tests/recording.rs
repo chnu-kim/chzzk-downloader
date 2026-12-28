@@ -1308,7 +1308,7 @@ async fn real_fragments_are_converted_to_flat_mp4() {
     assert_eq!(std::fs::metadata(&out).unwrap().len(), bytes);
     let raw: usize = REAL.0.len() + REAL.1.iter().map(Vec::len).sum::<usize>();
     assert!(bytes as usize > raw);
-    // 원래 바이트 자리는 그대로다(종류 4바이트만 free로 바뀐다)
+    // 원래 바이트 자리는 그대로다(종류 4바이트가 free로, 맨 앞 16바이트가 묶은 mdat 머리로 바뀐다)
     let b = std::fs::read(&out).unwrap();
     let orig: Vec<u8> = REAL
         .0
@@ -1317,7 +1317,7 @@ async fn real_fragments_are_converted_to_flat_mp4() {
         .copied()
         .collect();
     let changed = orig.iter().zip(&b).filter(|(a, b)| a != b).count();
-    assert!(changed <= 4 * (2 + REAL.1.len()), "{changed}");
+    assert!(changed <= 16 + 4 * (2 + REAL.1.len()), "{changed}");
     no_part(&out);
 }
 

@@ -176,7 +176,7 @@ async fn fixture_concat_box_order() {
     assert_eq!(&types[..4], ["ftyp", "moov", "styp", "moof"]);
     assert!(types.contains(&"emsg".to_string()));
     // 미디어 데이터는 조각 순서 그대로 옮긴다(데이터는 움직이지 않고 `moov`가 끝에 붙는다)
-    let have: Vec<u8> = mp4::mdat_payloads(&got).into_iter().flatten().collect();
+    let have = mp4::sample_bytes(&got);
     let want_media: Vec<u8> = mp4::mdat_payloads(&concat).into_iter().flatten().collect();
     assert_eq!(have, want_media);
     let (part, sidecar) = part_files(&out);
@@ -1560,7 +1560,7 @@ async fn range_result_is_flat_mp4_from_nonzero_tfdt() {
         .flat_map(|s| mp4::mdat_payloads(s))
         .flatten()
         .collect();
-    let have: Vec<u8> = mp4::mdat_payloads(&got).into_iter().flatten().collect();
+    let have = mp4::sample_bytes(&got);
     assert_eq!(have, want);
     for i in [0, 1, 5, 6] {
         assert_eq!(seg_count(&server, "/g0", i).await, 0, "seg{i}");
@@ -1596,7 +1596,7 @@ async fn full_download_result_is_flat_mp4() {
         .flat_map(|s| mp4::mdat_payloads(s))
         .flatten()
         .collect();
-    let have: Vec<u8> = mp4::mdat_payloads(&got).into_iter().flatten().collect();
+    let have = mp4::sample_bytes(&got);
     assert_eq!(have, want);
     for i in 0..n {
         assert_eq!(seg_count(&server, "/g0", i).await, 1, "seg{i}");
@@ -1973,8 +1973,8 @@ async fn fixture_tagged_goldens() {
         );
         // 끈 결과(`full2_flat.mp4`)와 미디어 데이터는 같다(태그만 더해진다)
         assert_eq!(
-            mp4::mdat_payloads(&got),
-            mp4::mdat_payloads(&fixture("testdata/hls/full2_flat.mp4"))
+            mp4::sample_bytes(&got),
+            mp4::sample_bytes(&fixture("testdata/hls/full2_flat.mp4"))
         );
         outputs.push(got);
     }

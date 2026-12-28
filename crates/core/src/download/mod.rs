@@ -620,6 +620,19 @@ fn converts_on_finish(req: &DownloadRequest) -> bool {
     }
 }
 
+/// 재생기가 빨리 열게 상자를 묶는다. 못 묶어도 재생되는 파일이라 경고만 남긴다.
+async fn gather(p: &mut PartFile) {
+    let r = p
+        .with_file_blocking(|f| {
+            defrag::gather_mdat(f).map_err(|e| map_io_error("write", Path::new("mp4"), e))
+        })
+        .await;
+    match r {
+        Ok(done) => tracing::info!(done, "mp4 상자 묶기"),
+        Err(e) => tracing::warn!(error = %e, "mp4 상자를 묶지 못해 그대로 둔다"),
+    }
+}
+
 /// 마지막 checkpoint 후 `.part`를 최종 파일로 옮긴다.
 pub(crate) async fn finish(
     job: &mut Job<'_>,
@@ -690,8 +703,10 @@ pub(crate) async fn finish(
                     *part = Some(p);
                     return Err(e);
                 }
+                gather(&mut p).await;
             }
-            Ok(false) => {}
+            // 앞선 실행이 변환을 확정하고 묶기 전에 끝났을 수 있다. 조각 구조로 남은 파일은 모양이 달라 그대로다
+            Ok(false) => gather(&mut p).await,
             Err(e) => {
                 // 변환 도중 실패: 반쯤 바뀐 파일을 최종 파일로 옮기지 않는다. 변환 전 길이까지만 남기고
                 // (다음 resume이 꼬리를 자른다) .part로 둔다

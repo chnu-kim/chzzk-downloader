@@ -4,6 +4,7 @@
 //! 창·플러그인이 필요한 것(폴더 선택, 파일 열기, 클립보드, 종료)만 여기서 Tauri API를 부른다.
 //! `AppHandle`을 받는 command는 테스트의 mock 런타임에서도 등록되도록 `R: Runtime`으로 둔다.
 
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
 use chzzk_core::chat::SubtitleFormat;
@@ -365,27 +366,23 @@ pub async fn clear_finished(state: State<'_, App>) -> Res<()> {
 }
 
 #[tauri::command]
-pub async fn open_output<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, App>,
-    id: JobId,
-) -> Res<()> {
+pub async fn open_output(state: State<'_, App>, id: JobId) -> Res<()> {
     let path = state.open_target(id)?;
-    app.opener()
-        .open_path(path.to_string_lossy(), None::<&str>)
-        .map_err(|e| internal("파일 열기", e))
+    open_file(path).await
 }
 
 /// 같은 이름 충돌 알림의 [파일 열기](UI 개편 DC-70 70.1): `check_output`이 "있다"고 돌려준 기존 파일만 연다.
 #[tauri::command]
-pub async fn open_existing_output<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, App>,
-    path: String,
-) -> Res<()> {
+pub async fn open_existing_output(state: State<'_, App>, path: String) -> Res<()> {
     let p = state.existing_output_target(&path)?;
-    app.opener()
-        .open_path(p.to_string_lossy(), None::<&str>)
+    open_file(p).await
+}
+
+/// 셸이 여는 동안 비동기 스레드를 막지 않는다
+async fn open_file(path: PathBuf) -> Res<()> {
+    tauri::async_runtime::spawn_blocking(move || crate::open_file::open(&path))
+        .await
+        .map_err(|e| internal("파일 열기", e))?
         .map_err(|e| internal("파일 열기", e))
 }
 
@@ -636,11 +633,7 @@ pub async fn open_library_file<R: Runtime>(app: AppHandle<R>, id: u64) -> Res<()
     show_library_file(
         app,
         move |s| s.files.open_target(id),
-        |app, path| {
-            app.opener()
-                .open_path(path.to_string_lossy(), None::<&str>)
-                .map_err(|e| internal("파일 열기", e))
-        },
+        |_, path| crate::open_file::open(&path).map_err(|e| internal("파일 열기", e)),
     )
     .await
 }

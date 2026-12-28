@@ -13,6 +13,7 @@ pub mod e2e;
 mod logging;
 pub mod menu;
 mod notify_copy;
+mod open_file;
 pub mod session_end;
 pub mod show;
 pub mod sink;

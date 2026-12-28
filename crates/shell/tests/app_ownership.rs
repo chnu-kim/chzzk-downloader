@@ -323,6 +323,7 @@ fn write_jobs(root: &Path, jobs: Vec<JobRecord>) {
             v: chzzk_shell::jobs::JOBS_VERSION,
             next_id,
             jobs,
+            ..JobsFile::default()
         })
         .unwrap();
 }

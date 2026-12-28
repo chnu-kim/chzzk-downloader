@@ -289,6 +289,10 @@ pub struct JobsFile {
     /// 다음에 줄 id. 지운 작업의 id를 다시 쓰지 않는다
     pub next_id: u64,
     pub jobs: Vec<JobRecord>,
+    /// 목록에서는 빠졌지만 받은 기록(`library.json`)에 저장하지 못한 완료 작업. 화면에는 보이지 않고, 다음 시작의
+    /// `Library::fill`이 기록으로 옮긴다. 보통은 비었다
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unrecorded: Vec<JobRecord>,
 }
 
 impl Default for JobsFile {
@@ -297,6 +301,7 @@ impl Default for JobsFile {
             v: JOBS_VERSION,
             next_id: 1,
             jobs: Vec::new(),
+            unrecorded: Vec::new(),
         }
     }
 }
@@ -397,14 +402,14 @@ impl JobStore {
         self.write_bytes(&Self::encode(file)?)
     }
 
-    /// 저장할 바이트. 매니저는 상태 잠금 안에서 이것만 하고 쓰기는 잠금 밖의 쓰기 스레드에 넘긴다.
+    /// 저장할 바이트.
     pub fn encode(file: &JobsFile) -> Result<Vec<u8>, Error> {
         serde_json::to_vec_pretty(file)
             .map_err(|e| Error::Settings(format!("작업 목록 직렬화 실패: {e}")))
     }
 
     /// `encode`한 바이트를 원자적으로 쓴다. 폴더가 없으면 만든다.
-    pub fn write_bytes(&self, bytes: &[u8]) -> Result<(), Error> {
+    fn write_bytes(&self, bytes: &[u8]) -> Result<(), Error> {
         if let Some(dir) = self.path.parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir).map_err(|e| map_io_error("create dir", dir, e))?;
         }

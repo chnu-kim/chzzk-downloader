@@ -566,6 +566,7 @@ fn open_with_completed(root: &Path, server: &MockServer, output: &Path) -> App {
         v: JOBS_VERSION,
         next_id: 2,
         jobs: vec![rec],
+        ..JobsFile::default()
     };
     std::fs::write(data.join(JOBS_FILE), JobStore::encode(&file).unwrap()).unwrap();
     open(root, server)

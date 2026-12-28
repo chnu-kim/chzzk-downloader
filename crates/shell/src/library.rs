@@ -5,6 +5,7 @@
 //! - **쓰는 때**: 매니저가 작업을 `Completed`로 바꾼 직후(`add`). 화면 구독(`EventSink`)과 상관없다.
 //! - **쓰기 순서**: `jobs.json`은 이 파일의 밀린 쓰기가 끝난 뒤에 쓴다(`DownloadManager::open_at`). 그래서 목록에서 빠진
 //!   완료 작업은 언제 앱이 꺼져도 이 파일에 이미 있고, 목록에만 있는 완료 작업은 다음 시작의 `fill`이 옮긴다.
+//!   이 파일을 쓰지 못했으면 빠진 완료 작업을 `jobs.json`의 `unrecorded`에 남겨 역시 다음 시작의 `fill`이 옮긴다.
 //! - **같은 파일을 다시 받으면**: 같은 영상·같은 구간이면 새 기록이 옛 기록을 대신한다. 다른 영상이 덮어썼으면 옛 기록은
 //!   `replaced`로 남긴다(그 경로의 파일은 이제 다른 영상이다. `JobRecord::output_replaced`와 같은 규칙).
 //! - **깨진 파일**: 원본을 `library.json.bad-{unix_ts}`로 남기고 읽을 수 있는 기록만 이어 쓴다. 뒤 버전이 만든 파일은
@@ -229,6 +230,8 @@ struct Inner {
     state: Mutex<State>,
     /// [`Health::Ok`]일 때만 쓴다
     writer: Writer<Snapshot>,
+    /// [`Library::reopen`]은 한 번에 하나만 한다
+    reopening: Mutex<()>,
     observer: OnceLock<ChangedFn>,
 }
 
@@ -300,6 +303,7 @@ impl Library {
                     held: HashSet::new(),
                 }),
                 writer,
+                reopening: Mutex::new(()),
                 observer: OnceLock::new(),
             }),
         }
@@ -376,16 +380,21 @@ impl Library {
         if self.health() != Health::Unreadable {
             return;
         }
+        // 함께 열면 늦은 쪽이, 먼저 연 쪽이 새로 저장한 파일을 깨진 파일로 알고 옆으로 치울 수 있다
+        let _one = self
+            .inner
+            .reopening
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if self.health() != Health::Unreadable {
+            return;
+        }
         let Loaded { records, health } = load(&self.inner.path, &self.inner.read);
         if health == Health::Unreadable {
             return;
         }
         {
             let mut st = self.lock();
-            if st.health != Health::Unreadable {
-                // 그 사이 다른 스레드가 열었다
-                return;
-            }
             let pending = std::mem::replace(&mut st.records, records);
             st.next_id = next_id(&st.records);
             st.health = health;
@@ -537,8 +546,21 @@ impl Library {
     /// 지금까지 바뀐 기록의 쓰기 시도가 끝날 때까지 막는다(실패해도 돌아온다). 읽지 못한 파일이면 먼저 다시 열어 본다:
     /// 메모리에만 있는 완료가 작업 목록에서 먼저 빠지지 않게.
     pub fn flush(&self) {
+        let _ = self.flush_checked();
+    }
+
+    /// `flush`처럼 기다리고, 지금 기록이 모두 디스크에 있는지 돌려준다. 앞선 저장이 실패했으면 다시 쓴다.
+    /// 고치지 않는 파일(`Health::Ok`가 아님)이면 메모리에만 있는 것이라 늘 오류다.
+    pub fn flush_checked(&self) -> Result<(), AppError> {
         self.reopen();
-        self.inner.writer.flusher().flush();
+        self.require_writable()?;
+        {
+            let st = self.lock();
+            if self.inner.writer.failed() {
+                self.submit(&st);
+            }
+        }
+        self.inner.writer.flusher().flush_checked()
     }
 
     fn submit(&self, st: &State) {

@@ -69,6 +69,7 @@ fn run(jobs: Vec<JobRecord>) -> Vec<JobRecord> {
         v: 1,
         next_id: 100,
         jobs,
+        ..JobsFile::default()
     };
     reconcile(&mut f);
     assert_eq!(f.next_id, 100);
@@ -284,6 +285,7 @@ fn chat_reconcile_table() {
             with_chat(record(4, JobStatus::Completed, out("d")), P::Paused),
             with_chat(record(5, JobStatus::Completed, out("e")), P::Completed),
         ],
+        ..JobsFile::default()
     };
     // d에만 받다 만 채팅 파일이 있다(sidecar 없음 → .part 길이)
     let rec_d = chzzk_core::naming::sibling_path(&out("d"), ".chat.jsonl");
@@ -499,6 +501,7 @@ fn scheduled_rows() {
             row(8, JobStatus::Failed, Some(now - 3 * 3600)),
             row(9, JobStatus::Running, Some(now + 60)),
         ],
+        ..JobsFile::default()
     };
     reconcile_at(&mut f, now);
     let got: Vec<(JobStatus, Option<u64>, Option<u64>)> = f

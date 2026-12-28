@@ -146,6 +146,16 @@ export class ResolveStore {
     }
   }
 
+  /** 다른 곳에서 불러온 영상을 그대로 보인다 */
+  show(view: ResolvedDto) {
+    this.state = { kind: 'ready', gen: ++this.#gen, view };
+  }
+
+  /** 넣기 직전에 다시 확인한 정보로 바꾼다. 고른 값을 쥔 화면이 새로 그려지지 않게 gen은 그대로다 */
+  replace(view: ResolvedDto) {
+    if (this.state.kind === 'ready') this.state = { ...this.state, view };
+  }
+
   /** 불러오는 중 취소: 입력은 그대로 두고 처음 상태로. */
   cancel() {
     this.#gen++;

@@ -1,32 +1,174 @@
-// 다운로드 창의 상태(계약 10 §5.2, 레인 D). 지금은 자리만 있다: 열어도 창이 뜨지 않는다.
+// 다운로드 창 하나의 상태(channel-library.md §4, ADR-0807). 여는 길은 둘이다: 카드(여기서 불러온다)와 주소 칸(이미 불러온 결과).
 import type { AppError, ContentRef, ResolvedDto } from '../bindings';
+import { contentUrl } from '../chzzkUrl';
+import { contentKey, initialMode, rangeCapable, type DownloadMode, type Times } from '../download/rules';
+import { channels } from './channels.svelte';
+import { jobs } from './jobs.svelte';
+import { library } from './library.svelte';
+import { resolver, ResolveStore } from './resolve.svelte';
+import { ui } from './ui.svelte';
 
-export type DownloadMode = 'whole' | 'range';
-export type DownloadPhase = 'closed' | 'loading' | 'ready' | 'error';
+export type { DownloadMode };
+
+/** 불러오기 전에 아는 것(목록·받은 기록) */
+export interface DownloadPreview {
+  title: string;
+  thumb: string | null;
+  durationSecs: number | null;
+  /** 올린 날(치지직이 준 글자 그대로). 기록에서 왔으면 모른다 */
+  date: string | null;
+  /** 목록이 말한 종류. 카드와 창이 같은 이름을 쓴다 */
+  kind: 'replay' | 'upload' | 'clip' | null;
+}
+
+/** 영상마다 남기는 고른 값(앱이 켜진 동안). 예약·충돌 선택·묻기로 고른 폴더는 그 다운로드의 것이라 남기지 않는다 */
+export interface DownloadDraft extends Times {
+  /** 직접 고른 영상 화질. 고르지 않았으면 null */
+  qualityId: string | null;
+  audio: boolean;
+  /** 고친 이름. 제안 그대로면 null */
+  fileName: string | null;
+}
+
+export interface CloseOptions {
+  /** 초점을 옮기지 않는다(잠기거나 설정으로 갈 때) */
+  quiet?: boolean;
+  /** 이 작업의 줄로 초점을 보낸다([목록에서 보기]) */
+  job?: number;
+}
+
+function lookUp(ref: ContentRef): DownloadPreview | null {
+  const v = ref.kind === 'video' ? channels.videos?.videos.find((x) => x.videoNo === ref.videoNo) : undefined;
+  if (v) return { title: v.title, thumb: v.thumbnail, durationSecs: v.durationSecs, date: v.publishDate, kind: v.replay ? 'replay' : 'upload' };
+  const c = ref.kind === 'clip' ? channels.clips?.clips.find((x) => x.clipId === ref.clipId) : undefined;
+  if (c) return { title: c.title, thumb: c.thumbnail, durationSecs: c.durationSecs, date: c.createdDate, kind: 'clip' };
+  const r = library.byContent(ref)[0];
+  return r ? { title: r.title, thumb: r.thumb, durationSecs: r.durationSecs, date: r.publishedAt, kind: ref.kind === 'clip' ? 'clip' : null } : null;
+}
 
 export class DownloadStore {
+  /** 카드로 연 창의 불러오기. 주소 칸의 글을 바꾸지 않으려고 전역과 따로 둔다 */
+  #own = new ResolveStore();
   target: { key: string; ref: ContentRef; opener: HTMLElement | null } | null = $state.raw(null);
+  /** 지금 창이 쓰는 불러오기. 다시 불러오기·다시 확인이 한 길로 간다 */
+  source: ResolveStore = $state.raw(this.#own);
+  preview: DownloadPreview | null = $state.raw(null);
   mode: DownloadMode = $state('whole');
-  phase: DownloadPhase = $state('closed');
-  view: ResolvedDto | null = $state.raw(null);
-  error: AppError | null = $state.raw(null);
-  /** 고른 구간(초). [영상 전체]이거나 아직 정하지 않았으면 null */
+  /** 정한 구간(초). 전체이거나 정하지 않았으면 null */
   selection: { start: number; end: number } | null = $state.raw(null);
-  /** 창을 연 뒤 목록에 넣은 수 */
+  /** 창을 연 뒤 넣은 수 */
   enqueuedCount = $state(0);
-  /** 마지막으로 창을 닫은 까닭. 열 때 null */
+  /** 창을 닫은 까닭 */
   lastClose: 'cancel' | 'enqueue' | null = $state(null);
 
-  /** 카드를 눌렀다: 창을 바로 열고 화질을 불러온다 */
-  openCard(_ref: ContentRef, _opener: HTMLElement): void {}
+  phase: 'closed' | 'loading' | 'ready' | 'error' = $derived.by(() => {
+    if (!this.target) return 'closed';
+    const kind = this.source.state.kind;
+    return kind === 'ready' || kind === 'error' ? kind : 'loading';
+  });
+  view: ResolvedDto | null = $derived(this.target && this.source.state.kind === 'ready' ? this.source.state.view : null);
+  error: AppError | null = $derived(this.target && this.source.state.kind === 'error' ? this.source.state.error : null);
 
-  /** 주소 칸에서 불러온 영상으로 연다 */
-  openResolved(_view: ResolvedDto): void {}
+  #drafts = new Map<string, DownloadDraft>();
+  /** 닫힌 창이 초점을 돌려줄 곳. null이면 옮기지 않는다 */
+  #return: { opener: HTMLElement | null; job?: number } | null = null;
 
-  /** `quiet`: 초점을 옮기지 않는다(잠기거나 화면이 바뀌어 닫힐 때) */
-  close(_opts: { quiet?: boolean } = {}): void {}
+  /** 지금 영상의 초안 */
+  get draft(): DownloadDraft | null {
+    return (this.target && this.#drafts.get(this.target.key)) ?? null;
+  }
 
-  setMode(_mode: DownloadMode): void {}
+  /** 늦은 쓰기가 닫힌 창의 초안을 되살리지 않게 지금 영상의 것만 받는다 */
+  saveDraft(key: string, draft: DownloadDraft) {
+    if (this.target?.key === key) this.#drafts.set(key, draft);
+  }
+
+  openCard(ref: ContentRef, opener: HTMLElement) {
+    this.#begin(ref, opener, this.#own);
+    void this.#load(contentUrl(ref));
+  }
+
+  openResolved(view: ResolvedDto) {
+    const known = resolver.state.kind === 'ready' && contentKey(resolver.state.view.content) === contentKey(view.content);
+    this.#begin(view.content, null, known ? resolver : this.#own);
+    if (!known) this.#own.show(view);
+    this.#start();
+  }
+
+  retry(): Promise<void> {
+    const s = this.source.state;
+    return this.target && s.kind === 'error' ? this.#load(s.url) : Promise.resolve();
+  }
+
+  setMode(mode: DownloadMode) {
+    if (!this.view || (mode === 'range' && !rangeCapable(this.view))) return;
+    this.mode = mode;
+  }
+
+  /** 목록에 넣었다. 구간은 이어서 더 넣을 수 있게 창을 남긴다 */
+  added(mode: DownloadMode) {
+    this.enqueuedCount += 1;
+    if (mode === 'range' || !this.target) return;
+    this.#drafts.delete(this.target.key);
+    this.#close('enqueue', {});
+  }
+
+  close(opts: CloseOptions = {}) {
+    if (this.target) this.#close('cancel', opts);
+  }
+
+  /** 창이 떨어진 뒤(뒤 화면이 다시 눌리는 때)에 부른다 */
+  returnFocus() {
+    const to = this.#return;
+    this.#return = null;
+    if (!to) return;
+    if (to.job !== undefined) return jobs.reveal(to.job);
+    if (to.opener) {
+      for (const el of [to.opener, document.querySelector<HTMLElement>('.download-bar [aria-controls="download-panel"]')]) {
+        el?.focus();
+        if (el && document.activeElement === el) return;
+      }
+    }
+    ui.urlTarget?.focus();
+  }
+
+  #begin(ref: ContentRef, opener: HTMLElement | null, source: ResolveStore) {
+    // 주소로 연 창 위에 다른 창을 여는 경우까지 앞 창의 뒷정리를 빠뜨리지 않는다
+    if (this.target && this.source !== source) this.#settle();
+    this.source = source;
+    this.target = { key: contentKey(ref), ref, opener };
+    this.preview = lookUp(ref);
+    this.mode = 'whole';
+    this.selection = null;
+    this.enqueuedCount = 0;
+    this.lastClose = null;
+  }
+
+  async #load(url: string) {
+    const { target } = this;
+    await this.source.load(url);
+    // 늦은 답은 불러오기가 버린다. 그사이 다른 영상이 되었으면 그 창이 고른 쪽을 건드리지 않는다
+    if (target === this.target) this.#start();
+  }
+
+  #start() {
+    const { target, view } = this;
+    if (target && view) this.mode = initialMode(view, this.draft, library.byContent(target.ref), (id) => library.fileState(id));
+  }
+
+  #close(why: 'cancel' | 'enqueue', { quiet = false, job }: CloseOptions) {
+    this.#return = quiet ? null : { opener: this.target?.opener ?? null, job };
+    this.lastClose = why;
+    this.#settle();
+    this.target = null;
+    this.selection = null;
+  }
+
+  /** 불러온 것을 놓는다. 주소로 열었으면 하나라도 넣었을 때만 주소 칸을 비운다 */
+  #settle() {
+    if (this.source === resolver && this.enqueuedCount > 0) resolver.finish();
+    else this.source.close();
+  }
 }
 
 export const download = new DownloadStore();

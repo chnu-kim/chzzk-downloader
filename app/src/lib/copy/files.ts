@@ -3,4 +3,5 @@
 
 export const filesCopy = {
   'files.whole': '전체',
+  'file.driveGone': '드라이브가 연결되지 않았어요',
 } as const;

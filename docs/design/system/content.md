@@ -815,17 +815,24 @@
 
 | 새 키·문구 |
 |---|
+| `file.drive` **{drive} 드라이브가 연결되지 않았어요** |
+| `file.notFound` **파일을 찾을 수 없어요** |
 
 ### 15.6 `download.ts`(다운로드 창)
 
 | 새 키·문구 |
 |---|
+| `download.had` **전체 {quality} 다운로드함** |
+| `download.hadPlain` **전체 다운로드함** |
+| `download.hadAudio` **오디오만 다운로드함** |
+| `download.hadRanges` **구간 {n}개 다운로드함** |
 
 ### 15.7 `files.ts`(내 파일)
 
 | 새 키·문구 |
 |---|
 | `files.whole` **전체** |
+| `file.driveGone` **드라이브가 연결되지 않았어요** |
 
 ### 15.8 `home.ts`(채널 홈·막대)
 

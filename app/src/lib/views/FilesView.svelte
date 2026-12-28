@@ -106,25 +106,21 @@
     return () => clearTimeout(timer);
   });
 
+  // loading을 쓰지 않는다: 글을 가리고 스피너만 남긴다. 막힌 까닭은 단추의 글이다
+  const scan = $derived({
+    id: `${uid}-scan`,
+    ...(files.scanning ? { 'aria-disabled': 'true' as const, 'aria-describedby': `${uid}-scan` } : {}),
+    onclick: () => void files.scan(),
+  });
+
   function showAll() {
     files.showAll();
     searchEl?.focus();
   }
 </script>
 
-{#snippet scanButton()}
-  <!-- loading을 쓰지 않는다: 글을 가리고 스피너만 남긴다. 막힌 까닭은 단추의 글이다 -->
-  <Button
-    id="{uid}-scan"
-    variant="ghost"
-    class="edge-end"
-    icon={spin.visible ? undefined : 'folder'}
-    aria-disabled={files.scanning ? 'true' : undefined}
-    aria-describedby={files.scanning ? `${uid}-scan` : undefined}
-    onclick={() => void files.scan()}
-  >
-    {#if spin.visible}<Spinner size="sm" />{/if}{t(files.scanning ? 'files.scan.running' : 'library.scan')}
-  </Button>
+{#snippet scanLabel()}
+  {#if spin.visible}<Spinner size="sm" />{/if}{t(files.scanning ? 'files.scan.running' : 'library.scan')}
 {/snippet}
 
 <div class="files">
@@ -134,15 +130,20 @@
       <h1 data-view-heading data-focus-container tabindex="-1" bind:this={headingEl}>{t('files.title')}</h1>
       {#if summary}<p class="summary num">{summary}</p>{/if}
     </div>
-    {#if records?.length}<div class="scan">{@render scanButton()}</div>{/if}
+    {#if records?.length}
+      <div class="scan">
+        <Button variant="ghost" class="edge-end" icon={spin.visible ? undefined : 'folder'} {...scan}>{@render scanLabel()}</Button>
+      </div>
+    {/if}
   </header>
 
   {#if library.error}
     <Notice tone="danger" actions={[{ id: 'retry', label: t('action.retry'), onclick: () => void library.reload() }]}>{t('files.loadFailed')}</Notice>
   {:else if records?.length === 0}
     <Surface>
-      <EmptyState variant="panel" title={t('list.empty.title')} action={{ id: 'scan', label: t(files.scanning ? 'files.scan.running' : 'library.scan'), onclick: () => void files.scan() }}>
+      <EmptyState variant="panel" title={t('list.empty.title')}>
         {t('library.scan.help')}
+        {#snippet control()}<Button {...scan}>{@render scanLabel()}</Button>{/snippet}
       </EmptyState>
     </Surface>
   {:else if records}

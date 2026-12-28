@@ -13,6 +13,8 @@
     children?: Snippet;
     steps?: string[];
     action?: NoticeAction;
+    /** `action` 대신 단추를 직접 그린다. 누른 뒤 글과 막힘이 바뀌는 단추에만 쓴다 */
+    control?: Snippet;
     /** 제목 위 장식 아이콘 타일(디자인 개편, app.md 구현 중 변경 961). 장식이라 aria-hidden */
     icon?: IconName;
   } & (
@@ -20,7 +22,7 @@
       | { variant?: Exclude<EmptyStateVariant, 'inline'>; title?: string; heading?: 'h2' | 'h3' }
     );
 
-  let { variant = 'panel', title, heading = 'h2', children, steps, action, icon, class: klass, ...rest }: Props = $props();
+  let { variant = 'panel', title, heading = 'h2', children, steps, action, control, icon, class: klass, ...rest }: Props = $props();
 
   /**
    * 3단계 배치(DC-23 23-3): 한 줄에 다 들어가면 가로 한 줄, 아니면 세로 한 열(2+1 금지). 가로로 놓았을 때의 내용 폭 합을
@@ -57,7 +59,9 @@
       {/each}
     </ol>
   {/if}
-  {#if action}
+  {#if control}
+    {@render control()}
+  {:else if action}
     <Button variant="secondary" onclick={action.onclick}>{action.label}</Button>
   {/if}
 </div>

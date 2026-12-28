@@ -240,8 +240,11 @@ describe('줄의 동작', () => {
   });
 });
 
-it('폴더에서 찾는 동안 단추가 막히고 상태는 스토어에 남는다', async () => {
-  await show(SAMPLE);
+it.each([
+  ['목록에서', SAMPLE],
+  ['빈 화면에서', []],
+])('폴더에서 찾는 동안 단추가 막히고 상태는 스토어에 남는다(%s)', async (_n, records) => {
+  await show(records);
   let done!: (v: null) => void;
   api.scanLibraryFolder.mockReturnValue(new Promise((ok) => (done = ok)));
   await userEvent.click(scan()!);

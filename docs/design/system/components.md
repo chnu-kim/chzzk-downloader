@@ -528,6 +528,7 @@ type EmptyStateProps = {
   children?: Snippet;             // 본문 한두 문장. 없으면 <p>를 두지 않는다(범위 줄을 모를 때)
   steps?: string[];               // 번호는 <ol>이 붙인다. 문자열에 ① ② 금지(design-copy)
   action?: NoticeAction;          // Button secondary md. primary 금지(채움은 창에 하나)
+  control?: Snippet;              // action 대신 그 자리에 직접 그리는 단추. 누른 뒤 글과 막힘이 바뀌는 단추에만(내 파일의 [폴더에서 찾기…])
 };
 ```
 

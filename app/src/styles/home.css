@@ -96,10 +96,6 @@
   .topbar .urlbar:has(> .field:focus-visible) {
     outline-color: Highlight;
   }
-  /* 투명한 윤곽도 시스템 색으로 그려져 링이 둘이 된다 */
-  .topbar .urlbar > .field:focus-visible {
-    outline-width: 0;
-  }
 }
 /* 창을 꽉 채우는 스크롤 영역이라 바깥 링은 잘린다(고를 채널이 없는 홈에서만 초점을 받는다) */
 .app > .main:focus-visible {

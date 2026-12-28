@@ -294,8 +294,20 @@
     wasUnlocked = u;
   });
 
-  // 고를 채널이 없는 홈에는 누를 것이 하나도 없다: 낮은 창에서 키보드로 스크롤할 수 있게 본문이 직접 초점을 받는다
-  const scrollStop = $derived(auth.unlocked && ui.view === 'home' && !channels.current ? 0 : undefined);
+  // 고를 채널이 없는 홈에는 누를 것이 하나도 없다: 내용이 넘칠 때만 키보드로 스크롤할 수 있게 본문이 직접 초점을 받는다.
+  // 넘치지 않으면 두지 않는다(빈 곳을 누른 초점은 body로 빠진다)
+  const bareHome = $derived(auth.unlocked && ui.view === 'home' && !channels.current);
+  let scrollStop: 0 | undefined = $state();
+  $effect(() => {
+    const el = mainEl;
+    if (!el || !bareHome || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => (scrollStop = el.scrollHeight - el.clientHeight > 1 ? 0 : undefined));
+    for (const box of [el, ...el.children]) ro.observe(box);
+    return () => {
+      ro.disconnect();
+      scrollStop = undefined;
+    };
+  });
 </script>
 
 <div class="app">
@@ -303,7 +315,7 @@
   <!-- .main이 스크롤 영역이고 열(PageContainer)은 App이 소유한다: 뷰는 자기 열·좌우 패딩을 두지 않는다.
        카드까지 이 사이 어떤 조상에도 overflow를 두지 않는다(sticky 입력줄·카드 바닥이 깨진다, patterns.md §9 F-7) -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-  <main class="main" tabindex={scrollStop} use:stickyBars bind:this={mainEl} class:has-toast={toasts.visible.length > 0} style:--p="{Math.max(0, toasts.height + Math.min(0, toasts.lift))}px" class:has-card={ui.view === 'home' && resolver.state.kind === 'ready'}>
+  <main class="main" use:stickyBars bind:this={mainEl} tabindex={scrollStop} class:has-toast={toasts.visible.length > 0} style:--p="{Math.max(0, toasts.height + Math.min(0, toasts.lift))}px" class:has-card={ui.view === 'home' && resolver.state.kind === 'ready'}>
     <PageContainer>
       <!-- 배너는 열의 첫 요소. 로그인 화면이 열린 동안은 꺼진다(patterns.md §1.4) -->
       {#if auth.unlocked}<AppBanners />{/if}

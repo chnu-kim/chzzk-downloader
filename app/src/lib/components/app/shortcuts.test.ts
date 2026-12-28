@@ -73,7 +73,7 @@ describe('GlobalShortcuts', () => {
     platform.set('windows');
     const focus = vi.fn();
     ui.urlTarget = { focus, paste: vi.fn() };
-    ui.rangeEditorOpen = true;
+    ui.downloadOpen = true;
     try {
       const l = await fireEvent.keyDown(window, { key: 'l', ctrlKey: true });
       const comma = await fireEvent.keyDown(window, { key: ',', ctrlKey: true });
@@ -82,11 +82,11 @@ describe('GlobalShortcuts', () => {
       // 처리하지 않았으니 기본 동작을 막지 않는다
       expect(l).toBe(true);
       expect(comma).toBe(true);
-      ui.rangeEditorOpen = false;
+      ui.downloadOpen = false;
       await fireEvent.keyDown(window, { key: ',', ctrlKey: true });
       expect(ui.view).toBe('settings');
     } finally {
-      ui.rangeEditorOpen = false;
+      ui.downloadOpen = false;
       ui.urlTarget = null;
     }
   });
@@ -97,14 +97,14 @@ describe('GlobalShortcuts', () => {
     ui.urlTarget = { focus: vi.fn(), paste };
     const event = () => ({ clipboardData: { getData: () => 'https://chzzk.naver.com/video/1' } });
     try {
-      ui.rangeEditorOpen = true;
+      ui.downloadOpen = true;
       expect(await fireEvent.paste(document.body, event())).toBe(true);
       expect(paste).not.toHaveBeenCalled();
-      ui.rangeEditorOpen = false;
+      ui.downloadOpen = false;
       expect(await fireEvent.paste(document.body, event())).toBe(false);
       expect(paste).toHaveBeenCalledTimes(1);
     } finally {
-      ui.rangeEditorOpen = false;
+      ui.downloadOpen = false;
       ui.urlTarget = null;
     }
   });
@@ -170,7 +170,7 @@ describe('Mod+Z: 가장 최근 되돌리기 토스트(ADR-0033)', () => {
   afterEach(() => {
     say.mockRestore();
     toasts.clear();
-    ui.rangeEditorOpen = false;
+    ui.downloadOpen = false;
     ui.goHome();
     auth.reset();
     platform.set('linux');
@@ -253,10 +253,10 @@ describe('Mod+Z: 가장 최근 되돌리기 토스트(ADR-0033)', () => {
 
   it('구간 편집 화면이 열린 동안은 받지 않는다(RE15)', async () => {
     render(GlobalShortcuts);
-    ui.rangeEditorOpen = true;
+    ui.downloadOpen = true;
     await fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
     expect(run).not.toHaveBeenCalled();
-    ui.rangeEditorOpen = false;
+    ui.downloadOpen = false;
     await fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
     expect(run).toHaveBeenCalledOnce();
   });

@@ -506,7 +506,7 @@ describe('macOS 메뉴 이벤트(platform.md §7)', () => {
     start(dto({ state: 'disabled' }));
     render(App);
     await screen.findByLabelText(t('url.label'));
-    ui.rangeEditorOpen = true;
+    ui.downloadOpen = true;
     try {
       menuSettingsCb();
       menuAboutCb();
@@ -514,7 +514,7 @@ describe('macOS 메뉴 이벤트(platform.md §7)', () => {
       expect(ui.view).toBe('home');
       expect(ui.focusAbout).toBe(false);
     } finally {
-      ui.rangeEditorOpen = false;
+      ui.downloadOpen = false;
     }
     menuSettingsCb();
     await waitFor(() => expect(ui.view).toBe('settings'));

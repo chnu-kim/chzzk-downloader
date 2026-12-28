@@ -23,6 +23,8 @@ import {
   formatWhen,
   parseKstWall,
   wallOf,
+  formatShortDate,
+  parseKstDay,
 } from './date';
 import {
   formatClock,
@@ -264,5 +266,20 @@ describe('formatMonthDay: 날짜만(편집자 행·초대 기한)', () => {
   });
   it('다른 해는 연도를 붙이고 끝 마침표가 없다', () => {
     expect(formatMonthDay({ y: 2027, mo: 1, d: 2, h: 0, mi: 0 }, now)).toBe('2027년 1월 2일');
+  });
+});
+
+describe('formatShortDate·parseKstDay', () => {
+  const now = { y: 2026, mo: 12, d: 28, h: 9, mi: 0 };
+  it('같은 해는 월·일, 다른 해는 해까지', () => {
+    expect(formatShortDate({ y: 2026, mo: 12, d: 4, h: 0, mi: 0 }, now)).toBe('12. 4.');
+    expect(formatShortDate({ y: 2025, mo: 12, d: 24, h: 0, mi: 0 }, now)).toBe('2025. 12. 24.');
+  });
+  it('시각이 없는 날짜도 읽고, 시각이 있으면 그대로 읽는다', () => {
+    expect(parseKstDay('2026-12-24')).toEqual({ y: 2026, mo: 12, d: 24, h: 0, mi: 0 });
+    expect(parseKstDay('2026-12-24 21:05:00')).toEqual({ y: 2026, mo: 12, d: 24, h: 21, mi: 5 });
+  });
+  it.each([null, undefined, '', '2026-02-30', '2026-13-01', '20261224', '2026-12-24 25:00:00', '2026-12-24쯤'])('%s는 null', (s) => {
+    expect(parseKstDay(s)).toBeNull();
   });
 });

@@ -44,9 +44,13 @@ async function open(app: App, over: Scenario = {}) {
   await app.open({ ...base, ...over });
   await cards(app.page).first().waitFor();
 }
+/** 준비: 찾는 말을 넣은 직후에는 앱이 새 목록의 처음으로 한 번 맞춘다. 그 뒤에 자리가 남을 때까지 옮긴다 */
 async function scrollTo(page: Page, y: number) {
-  await main(page).evaluate((e, v) => (e.scrollTop = v), y);
-  await expect.poll(() => top(main(page))).toBe(y);
+  await expect(async () => {
+    await main(page).evaluate((e, v) => (e.scrollTop = v), y);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    expect(await top(main(page))).toBe(y);
+  }).toPass({ timeout: 5000 });
 }
 async function switchTo(page: Page, name: string | RegExp) {
   await account(page).click();

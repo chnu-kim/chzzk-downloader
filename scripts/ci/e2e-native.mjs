@@ -2,10 +2,10 @@
 // 네이티브 E2E(docs/design/cicd.md §6 "네이티브 E2E", gate `e2e-native`). `--features e2e`로 만든 실제 앱을 tauri-driver
 // (Linux: WebKitWebDriver, Windows: msedgedriver)로 띄워 로그인과 받기 흐름을 끝까지 돌린다:
 //   [치지직으로 로그인] → 대기 화면 → 홈(브라우저는 열지 않는다: 스텁의 303 → `E2eAuthIo`가 앱 수신기에 GET → redeem 1번)
-//   → 입력줄에 본인 영상 주소 → [불러오기] → 카드의 [다운로드] → 목록 항목이 "완료"
-//   → 맡은 채널 영상 주소(Worker 스텁이 로그인 묶음·/api/me의 delegatedChannels로 그 채널을 맡겼다) → 카드 메타에 "맡은 채널"
+//   → 입력줄에 본인 영상 주소 → [불러오기] → 다운로드 창의 [다운로드] → 창 아래 막대의 목록을 펼침 → 목록 항목이 "완료"
+//   → 맡은 채널 영상 주소(Worker 스텁이 로그인 묶음·/api/me의 delegatedChannels로 그 채널을 맡겼다) → 창의 둘째 줄에 "맡은 채널"
 //     → [다운로드] → 목록 항목 둘이 모두 "완료"(편집자 위임 ①, app.md 구현 중 변경 83)
-//   → 남의 영상 주소 → 카드가 "내 채널이나 맡은 채널의 영상만 다운로드할 수 있어요"로 막히고 [다운로드]가 꺼짐
+//   → 남의 영상 주소 → 창이 "내 채널이나 맡은 채널의 영상만 다운로드할 수 있어요"로 막히고 [다운로드]가 꺼짐
 //   → WebDriver execute/async로 enqueue를 직접 불러(웹뷰의 channelId를 본인 채널로 속여) 셸이 notOwnContent로 거부함(A5).
 // 그 뒤 앱을 닫고 **새 데이터 폴더**로 명령줄을 돌린다(cli-mode.md §14.3, Linux는 같은 `chzzk-app`을 DISPLAY 없이, Windows는
 // 콘솔 실행 파일 `chzzk-cli.exe`): 로그인 전 `download` → 코드 3(치지직 요청 0회) → `login`(E2E는 브라우저 대신 스텁 확인 페이지의 303을
@@ -67,11 +67,16 @@ const log = (m) => console.log(`e2e-native: ${m}`);
 // W3C WebDriver 요소 키
 const ELEMENT = 'element-6066-11e4-a52e-4f735466cecf';
 
-// 카드의 [다운로드]. 버튼 안에 단축키 표시(aria-hidden이어도 innerText에 남는다)가 있어 버튼 글자 전체가 아니라
+// 다운로드 창의 [다운로드]. 버튼 안에 단축키 표시(aria-hidden이어도 innerText에 남는다)가 있어 버튼 글자 전체가 아니라
 // 이름 span 하나로 찾는다
 // 이름 글자 노드로 찾는다: 라벨 span 안에 단축키 표시도 들어 있어 span 전체 글자는 '다운로드'가 아니다
-export const CARD_DOWNLOAD_XPATH = "//section[contains(@class,'card')]//button[.//text()[normalize-space(.)='다운로드']]";
-// 남의 영상 카드 안내(맡은 채널이 하나 이상일 때의 문구, app/src/lib/copy/errors.ts notOwnContent)
+export const WINDOW_DOWNLOAD_XPATH = "//*[@role='dialog']//button[.//text()[normalize-space(.)='다운로드']]";
+// 창 아래 막대의 [다운로드 n]: 누르면 다운로드 목록이 펼쳐지고 그 뒤로 펼쳐진 채 남는다
+const JOBS_TOGGLE = '[aria-controls="download-panel"]';
+// 다운로드 창에 두 글이 모두 보이는가
+const WINDOW_SAYS = "const c = document.querySelector('[role=dialog]'); return !!c && c.innerText.includes(arguments[0]) && c.innerText.includes(arguments[1])";
+const WINDOW_GONE = "return !document.querySelector('[role=dialog]')";
+// 남의 영상 창 안내(맡은 채널이 하나 이상일 때의 문구, app/src/lib/copy/errors.ts notOwnContent)
 const NOT_OWN_DELEGATED = '내 채널이나 맡은 채널의 영상만 다운로드할 수 있어요';
 // 못 누르는 버튼: primary는 disabled 대신 aria-disabled를 쓴다(components.md §2.1)
 const IS_OFF = "const b = arguments[0]; return b.disabled || b.getAttribute('aria-disabled') === 'true'";
@@ -581,10 +586,10 @@ export async function run(exe) {
     await wd.click(sid, await wd.find(sid, 'css selector', 'form.urlbar button[type=submit]'));
     log('불러오기를 눌렀다');
 
-    // 카드의 [다운로드]: check_output(150ms 뒤)이 끝나야 눌린다
-    const DL = CARD_DOWNLOAD_XPATH;
+    // 다운로드 창의 [다운로드]: check_output(150ms 뒤)이 끝나야 눌린다
+    const DL = WINDOW_DOWNLOAD_XPATH;
     const btn = await until(
-      '영상 카드의 다운로드 버튼',
+      '다운로드 창의 다운로드 버튼',
       async () => {
         const el = await wd.find(sid, 'xpath', DL);
         const enabled = !(await wd.exec(sid, IS_OFF, [elementRef(el)]));
@@ -594,6 +599,8 @@ export async function run(exe) {
     );
     await wd.click(sid, btn);
     log('다운로드를 눌렀다');
+    await until('다운로드 창 닫힘', () => wd.exec(sid, WINDOW_GONE), STEP_MS);
+    await wd.click(sid, await until('아래 막대의 다운로드 목록 단추', () => wd.find(sid, 'css selector', JOBS_TOGGLE), STEP_MS));
 
     // 목록 항목이 완료(실패면 바로 멈춘다)
     const state = await until(
@@ -611,25 +618,25 @@ export async function run(exe) {
     if (state.failed) throw new Error(`작업이 실패했다: ${state.text.replace(/\s+/g, ' ').slice(0, 400)}`);
     log(`목록 항목: ${state.text.replace(/\s+/g, ' ').slice(0, 200)}`);
 
-    // 맡은 채널 영상: 카드 메타에 "맡은 채널"이 붙고(셸 판정 delegated) 받을 수 있다
+    // 맡은 채널 영상: 창의 둘째 줄에 "맡은 채널"이 붙고(셸 판정 delegated) 받을 수 있다
     const inputD = await until('주소 입력줄(맡은 채널 영상)', () => wd.find(sid, 'css selector', '#url-input'), STEP_MS);
     await wd.clear(sid, inputD);
     await wd.type(sid, inputD, DELEGATED_URL);
     await wd.click(sid, await wd.find(sid, 'css selector', 'form.urlbar button[type=submit]'));
     log('맡은 채널 영상을 불러왔다');
-    // 본인 영상 카드가 남아 있는 동안 [다운로드]를 누르지 않게, 카드가 맡은 채널 영상으로 바뀐 뒤에 버튼을 찾는다
+    // 앞 영상의 창에서 [다운로드]를 누르지 않게, 맡은 채널 영상의 창이 뜬 뒤에 버튼을 찾는다
     await until(
-      '맡은 채널 영상 카드',
+      '맡은 채널 영상 창',
       () =>
         wd.exec(
           sid,
-          "const c = document.querySelector('section.video-card'); return !!c && c.innerText.includes(arguments[0]) && c.innerText.includes(arguments[1])",
+          WINDOW_SAYS,
           [DELEGATED_CHANNEL_NAME, '맡은 채널'],
         ),
       STEP_MS,
     );
     const btnD = await until(
-      '맡은 채널 영상 카드의 다운로드 버튼',
+      '맡은 채널 영상 창의 다운로드 버튼',
       async () => {
         const el = await wd.find(sid, 'xpath', DL);
         const enabled = !(await wd.exec(sid, IS_OFF, [elementRef(el)]));
@@ -639,6 +646,7 @@ export async function run(exe) {
     );
     await wd.click(sid, btnD);
     log('맡은 채널 영상의 다운로드를 눌렀다');
+    await until('맡은 채널 영상 창 닫힘', () => wd.exec(sid, WINDOW_GONE), STEP_MS);
     // 목록 항목 둘이 모두 완료(하나라도 실패면 바로 멈춘다). 목록 순서는 보지 않는다
     const both = await until(
       '맡은 채널 영상 다운로드 완료',
@@ -656,25 +664,25 @@ export async function run(exe) {
     if (both.failed) throw new Error(`작업이 실패했다: ${both.failed.text.replace(/\s+/g, ' ').slice(0, 400)}`);
     log('맡은 채널 영상까지 목록 항목 둘이 완료');
 
-    // 남의 영상, 화면: 카드가 막히고 [다운로드]가 꺼진다
+    // 남의 영상, 화면: 창이 막히고 [다운로드]가 꺼진다
     const input2 = await until('주소 입력줄(남의 영상)', () => wd.find(sid, 'css selector', '#url-input'), STEP_MS);
     await wd.clear(sid, input2);
     await wd.type(sid, input2, OTHER_URL);
     await wd.click(sid, await wd.find(sid, 'css selector', 'form.urlbar button[type=submit]'));
     log('남의 영상을 불러왔다');
     await until(
-      '남의 영상 카드의 안내',
+      '남의 영상 창의 안내',
       () =>
         wd.exec(
           sid,
-          "const c = document.querySelector('section.video-card'); return !!c && c.innerText.includes(arguments[0]) && c.innerText.includes(arguments[1])",
+          WINDOW_SAYS,
           [OTHER_CHANNEL_NAME, NOT_OWN_DELEGATED],
         ),
       STEP_MS,
     );
     const dlDisabled = await wd.exec(sid, IS_OFF, [elementRef(await wd.find(sid, 'xpath', DL))]);
-    if (dlDisabled !== true) throw new Error(`남의 영상 카드의 [다운로드]가 꺼져 있지 않다(${JSON.stringify(dlDisabled)})`);
-    log('남의 영상 카드가 막혔다');
+    if (dlDisabled !== true) throw new Error(`남의 영상 창의 [다운로드]가 꺼져 있지 않다(${JSON.stringify(dlDisabled)})`);
+    log('남의 영상 창이 막혔다');
 
     // 남의 영상, 셸: 웹뷰가 channelId를 본인 채널로 속여 enqueue를 직접 불러도 셸이 거부한다
     const spoof = {

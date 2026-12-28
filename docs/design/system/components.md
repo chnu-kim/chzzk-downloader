@@ -457,7 +457,7 @@ interface NoticeAction {
 type NoticeProps = {
   variant?: 'inline' | 'banner' | 'row' | 'toast';   // 기본 inline
   tone?: 'info' | 'success' | 'warning' | 'danger';   // 기본 info. neutral·icon prop은 없다(ADR-0056)
-  glyph?: 'clipboard-paste';                          // tone=info일 때만(타입). 클립보드 제안 하나
+  glyph?: 'clipboard-paste' | 'folder';               // tone=info일 때만(타입). 클립보드 제안과 폴더에서 찾기 제안(ADR-0809)
   title?: string;                                     // 있으면 600 한 줄. 한 문장 안내는 title 없이 children만(C4)
   children: Snippet;                                  // 본문
   actions?: NoticeAction[];                           // ≤ 3, 전부 Button secondary sm(C6·C7 통일)

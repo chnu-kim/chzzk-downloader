@@ -7,7 +7,7 @@
     tone?: 'info' | 'success' | 'warning' | 'danger';
     variant?: 'inline' | 'banner' | 'row' | 'toast';
     /** 클립보드 제안 예외(info 톤에서만) */
-    glyph?: 'clipboard-paste';
+    glyph?: 'clipboard-paste' | 'folder';
     title?: string;
     actions?: NoticeAction[];
     onclose?: () => void;

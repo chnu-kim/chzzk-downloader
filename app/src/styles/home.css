@@ -21,6 +21,10 @@
   flex: 1;
   margin-inline: auto;
 }
+/* 목록 위 띠(저장본·연결 실패·폴더에서 찾기) */
+.home-band {
+  margin-block-end: var(--space-16);
+}
 /* 탭과 거르기. 층은 layer-sticky 클래스 */
 .home-ctl {
   position: sticky;

@@ -3,4 +3,5 @@
 
 export const filesCopy = {
   'files.whole': '전체',
+  'file.pick': '파일 고르기…',
 } as const;

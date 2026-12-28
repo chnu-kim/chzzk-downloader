@@ -281,7 +281,7 @@ for (const width of [1280, 1024, 960, 390, 320]) {
 test("내 계정 로그인 판은 글이 짧아도 폭 400이고 버튼은 전폭 44다", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 760 });
   await serve(page, await renderMe(config, { now: Date.UTC(2027, 0, 5), nav: { kind: "anon" }, flash: null, member: null }));
-  await page.goto(ORIGIN + "/me");
+  await page.goto(ORIGIN + "/");
   const card = await page.locator(".auth-card").boundingBox();
   const button = await page.locator(".auth-card .btn").boundingBox();
   expect(card?.width).toBe(400);

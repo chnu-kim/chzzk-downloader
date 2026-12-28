@@ -556,17 +556,17 @@ test('생방송 탭: 녹화 중에 다른 곳을 다녀와도 그대로다', asy
   }, t('live.now.label'));
   await openLive(app, { auth: withEditor, jobs: [running(1)], library: Array.from({ length: 24 }, (_, i) => recorded(24 - i)) });
   const line = nowLine(app);
-  await expect(line).toContainText('10분');
+  await expect(line).toContainText('0:10:00');
 
   await tab(app, 'home.tab.videos').click();
   await app.ctl((c, gb) => c.liveProgress(1, gb, 720), GB);
   await tab(app, 'kind.live').click();
-  await expect(line).toContainText('12분');
+  await expect(line).toContainText('0:12:00');
 
   await pickChannel(app, OTHER_NAME);
   await expect(line).toContainText(t('live.editor.title'));
   await pickChannel(app, '내 채널');
-  await expect(line).toContainText('12분');
+  await expect(line).toContainText('0:12:00');
 
   const main = page.locator('.main');
   await main.evaluate((el) => (el.scrollTop = 500));
@@ -580,7 +580,7 @@ test('생방송 탭: 녹화 중에 다른 곳을 다녀와도 그대로다', asy
     await expect(line).toHaveCount(0);
     await back.click();
     await expect(tab(app, 'kind.live')).toHaveAttribute('aria-selected', 'true');
-    await expect(line).toContainText('12분');
+    await expect(line).toContainText('0:12:00');
     await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBe(at);
   }
 

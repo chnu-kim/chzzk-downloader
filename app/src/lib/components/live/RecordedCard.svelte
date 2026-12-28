@@ -106,10 +106,8 @@
   }
 </script>
 
-{#snippet finishButton(job: number)}
-  <Button id={finishId} size="sm" aria-labelledby="{finishId} {id}-title" onclick={() => finish(job)}>{t('action.stopRecording')}</Button>
+{#snippet finishButton()}
+  <Button id={finishId} size="sm" aria-labelledby="{finishId} {id}-title" onclick={() => card.job && finish(card.job.id)}>{t('action.stopRecording')}</Button>
 {/snippet}
 
-<VideoCard {id} title={card.title} meta={date} {thumb} {badge} {notes} {action} {highlighted} status={file ?? stage ?? undefined}>
-  {#if card.job && stage === 'stopped'}{@render finishButton(card.job.id)}{/if}
-</VideoCard>
+<VideoCard {id} title={card.title} meta={date} {thumb} {badge} {notes} {action} {highlighted} status={file ?? stage ?? undefined} children={stage === 'stopped' ? finishButton : undefined} />

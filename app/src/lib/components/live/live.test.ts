@@ -343,6 +343,14 @@ describe('녹화한 방송', () => {
     expect(opts?.returnTo?.()).toBe(cardOf('녹화 1'));
   });
 
+  it('단추가 없는 카드에는 단추 자리도 두지 않는다(격자의 줄 사이가 벌어진다)', () => {
+    library.records = [recorded(1)];
+    put(cut(5));
+    render(LiveTab);
+    expect(cardOf('녹화 1').querySelector('.extra')).toBeNull();
+    expect(cardOf('끊긴 방송').querySelector('.extra')).not.toBeNull();
+  });
+
   it('드라이브가 없으면 글만 있다', async () => {
     states[1] = 'driveMissing';
     library.records = [recorded(1, { drive: 'E:' })];

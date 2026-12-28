@@ -105,12 +105,18 @@
     line-height: var(--leading-caption);
     font-weight: var(--weight-strong);
   }
+  /* 글이 두 줄이 되면 표시는 첫 줄에 맞춘다 */
   .warning {
     display: flex;
+    align-items: center;
+    align-self: flex-start;
+    height: var(--leading-caption);
     color: var(--warning-ink);
   }
   .dot {
     flex: none;
+    align-self: flex-start;
+    margin-block-start: calc((var(--leading-caption) - var(--space-8)) / 2);
     width: var(--space-8);
     height: var(--space-8);
     border-radius: var(--radius-pill);

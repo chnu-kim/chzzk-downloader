@@ -1310,15 +1310,15 @@ impl App {
 
 /// 클립보드 글에서 치지직 VOD·클립 주소 하나를 찾는다(§16 클립보드 감지).
 ///
-/// 공백으로 나눈 토큰 중 `parse_content_url`이 받아들이는 첫 토큰을 앞뒤 공백 없이 돌려준다. 그 밖의 글은
-/// 돌려주지 않으므로 클립보드의 다른 내용(비밀번호 등)은 웹뷰에 닿지 않는다. 너무 긴 글은 보지 않는다.
+/// 공백으로 나눈 토큰 중 `parse_content_url`이 받아들이는 첫 토큰의 공개 페이지 주소를 돌려준다(쿼리에
+/// 섞인 인증 값이 화면에 닿지 않게). 그 밖의 글은 돌려주지 않으므로 클립보드의 다른 내용(비밀번호 등)은 웹뷰에 닿지 않는다. 너무 긴 글은 보지 않는다.
 pub fn chzzk_link(text: &str) -> Option<String> {
     if text.len() > MAX_CLIPBOARD_SCAN {
         return None;
     }
     text.split_whitespace()
-        .find(|t| parse_content_url(t).is_ok())
-        .map(str::to_string)
+        .find_map(|t| parse_content_url(t).ok())
+        .map(|c| chzzk_core::url::public_page_url(&c))
 }
 
 /// `open_content_page`: 컨텐츠의 공개 페이지 주소를 `ContentRef`에서 만든다(preview.md PV19).
@@ -1367,11 +1367,20 @@ mod tests {
         );
         assert_eq!(
             chzzk_link("이거 봐 chzzk.naver.com/clips/abc_D-1 재밌음"),
-            Some("chzzk.naver.com/clips/abc_D-1".into())
+            Some("https://chzzk.naver.com/clips/abc_D-1".into())
         );
         assert_eq!(
             chzzk_link("https://example.com/video/1 https://m.chzzk.naver.com/video/9"),
-            Some("https://m.chzzk.naver.com/video/9".into())
+            Some("https://chzzk.naver.com/video/9".into())
+        );
+    }
+
+    /// 복사한 주소에 섞인 인증 값은 화면의 제안에 닿지 않는다
+    #[test]
+    fn chzzk_link_drops_the_query() {
+        assert_eq!(
+            chzzk_link("https://chzzk.naver.com/video/123?hdnts=SYNTHETIC-SECRET#x").as_deref(),
+            Some("https://chzzk.naver.com/video/123")
         );
     }
 

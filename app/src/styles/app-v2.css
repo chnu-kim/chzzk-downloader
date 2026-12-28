@@ -52,7 +52,6 @@
 /* ---------- 툴바: 면 위에 올린 머리 줄 ---------- */
 .app .toolbar {
   background: var(--surface);
-  box-shadow: var(--shadow-card);
 }
 .app .app-name {
   font-size: var(--text-title);

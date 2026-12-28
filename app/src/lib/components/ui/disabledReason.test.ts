@@ -10,7 +10,7 @@ const ROOT = 'src';
 const SKIP = ['lib/components/ui/', 'gallery/'];
 
 /** 문구 작업에 넘긴 자리(C-13-1): [파일, 태그 안에 든 표지 글자, 까닭] */
-// 빈 입력의 [불러오기](UrlBar)는 'url.loadBlocked'로 닫았다(#340). 지금 넘긴 자리는 없다
+// 빈 입력의 [불러오기](UrlBar)는 끄지 않는다(ADR-0809). 지금 넘긴 자리는 없다
 const PENDING: [string, string, string][] = [];
 
 function files(dir: string): string[] {

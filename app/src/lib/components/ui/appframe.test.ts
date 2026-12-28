@@ -49,7 +49,7 @@ describe('DropOverlay 표시(DC-32 32-4)', () => {
   });
 
   it('놓으면 전환 없이 바로 뗀다(사용처가 컴포넌트째 뗀다)', async () => {
-    const view = render(ReceiveDropOverlay, { ondropurl: () => {} });
+    const view = render(ReceiveDropOverlay);
     // jsdom에는 DataTransfer가 없어 종류·읽기만 흉내 낸다
     const dt = () => ({ types: ['text/plain'], getData: () => 'https://example.invalid/x', dropEffect: 'none' });
     window.dispatchEvent(Object.assign(new Event('dragenter', { bubbles: true, cancelable: true }), { dataTransfer: dt() }));

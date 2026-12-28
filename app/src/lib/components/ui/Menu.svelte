@@ -36,6 +36,8 @@
     arrowOpens?: boolean;
     /** 글자 트리거 단추에 그대로 붙이는 속성(data-* 표식 등) */
     triggerAttrs?: Record<string, string | boolean>;
+    /** 열릴 때 한 번 */
+    onopen?: () => void;
   } & (
       | { trigger?: 'icon'; icon?: 'ellipsis' | 'settings'; text?: never; avatar?: never }
       | {
@@ -67,6 +69,7 @@
     triggerAttrs = {},
     tabindex,
     arrowOpens = true,
+    onopen,
   }: MenuProps = $props();
 
   const uid = $props.id();
@@ -99,6 +102,7 @@
 
   function show(focusIndex: number) {
     open = true;
+    onopen?.();
     queueMicrotask(() => {
       const e = entries();
       const picked = focusIndex === 0 ? e.findIndex((x) => x.getAttribute('aria-checked') === 'true') : -1;

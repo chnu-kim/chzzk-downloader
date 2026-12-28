@@ -62,8 +62,6 @@ const base = {
   'url.label': '치지직 영상 주소',
   'url.dropHere': '여기에 놓으면 불러와요',
   'url.pasteHint': '{paste}로 붙여넣으면 바로 불러와요',
-  // 빈 주소 칸의 막힌 [불러오기] 이유(DC-13, 문구 C-13-1, #340)
-  'url.loadBlocked': '주소를 넣으면 불러올 수 있어요.',
   'url.clipboard.title': '복사한 주소가 있어요',
 
   'recent.title': '최근 영상',
@@ -669,6 +667,7 @@ const base = {
   'kind.upload': '업로드한 영상',
   'common.kind': '종류',
   'common.sort': '정렬',
+  'common.channel': '채널',
   'sort.published': '업로드한 날 순',
   'sort.finished': '다운로드한 날 순',
   'library.scan': '폴더에서 찾기…',

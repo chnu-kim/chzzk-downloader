@@ -34,6 +34,7 @@ export const homeCopy = {
   'home.oldFiles.body': '예전에 다운로드한 파일이 있으면 폴더에서 찾아 표시할 수 있어요.',
   'home.more.failed': '클립을 더 불러오지 못했어요',
   'home.more.end': '클립을 여기까지만 불러왔어요.',
+  'home.switched': '‘{name}’ 채널로 바꿨어요',
   'home.meta': '{kind} · {date}',
   'card.open.download': '다운로드…',
   'card.open.job': '진행 보기',
@@ -46,5 +47,7 @@ export const homeCopy = {
   'card.note.gone': '치지직 목록에 없어요',
   'card.note.recorded': '이 방송을 녹화한 파일이 있어요',
   'a11y.cardAction': '‘{title}’ {action}',
+  'account.channels': '채널 바꾸기',
   'account.delegated': '{name}(편집자)',
+  'account.lostChannel': '이제 볼 수 없는 채널이라 내 채널로 돌아왔어요',
 } as const;

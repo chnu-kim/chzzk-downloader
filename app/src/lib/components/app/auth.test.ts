@@ -90,6 +90,7 @@ vi.mock('../../api', () => ({
   onAutoResumeSettled: vi.fn(async () => () => {}),
   onCompletionBatch: vi.fn(async () => () => {}),
   openWebPage: vi.fn(),
+  editorsList: vi.fn(async () => ({})),
   onCloseRequested: vi.fn(),
   importLegacy: vi.fn(),
   updateCheck: vi.fn(),
@@ -934,7 +935,7 @@ describe('AccountSlot', () => {
     expect(btn).toHaveAttribute('data-account-button');
     expect(btn.querySelector('svg')).not.toBeNull();
     await user.click(btn);
-    expect(screen.getByRole('menu')).toHaveAccessibleName(t('account.menu'));
+    expect(screen.getByRole('menu')).toHaveAccessibleName(t('account.channels'));
     expect(screen.getAllByRole('menuitem').map((m) => m.textContent?.trim())).toEqual([t('account.logout')]);
     expect(go).not.toHaveBeenCalled();
     expect(ui.view).toBe('home');

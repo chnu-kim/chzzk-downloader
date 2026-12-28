@@ -19,10 +19,10 @@
     | { variant: 'row'; actions?: never; onclose?: never; help?: never; details?: never };
 
   /**
-   * 톤마다 아이콘이 하나로 정해져 있고 호출부는 고르거나 뺄 수 없다(DC-16, ADR-0056). 예외는 제안(info) 둘이다: 클립보드 제안은
-   * 클립보드 아이콘을, 폴더에서 찾기 제안은 폴더 아이콘을 쓴다(patterns.md §7, ADR-0809). 그래서 `glyph`는 그 값만, info 톤에서만 받는다
+   * 톤마다 아이콘이 하나로 정해져 있고 호출부는 고르거나 뺄 수 없다(DC-16, ADR-0056). 예외 하나: 폴더에서 찾기 제안(info)은
+   * 폴더 아이콘을 쓴다(ADR-0809). 그래서 `glyph`는 그 값 하나만, info 톤에서만 받는다
    */
-  type ToneProps = { tone: 'info'; glyph?: 'clipboard-paste' | 'folder' } | { tone?: Tone; glyph?: never };
+  type ToneProps = { tone: 'info'; glyph?: 'folder' } | { tone?: Tone; glyph?: never };
 
   // 루트로 통과시키는 속성은 이벤트·id·aria·data만 고른다(전체 HTMLAttributes를 유니온에 곱하면 svelte-check가 타입을 풀지 못한다)
   type Passthrough = Pick<

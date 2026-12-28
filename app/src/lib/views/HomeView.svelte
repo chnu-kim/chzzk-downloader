@@ -70,6 +70,7 @@
     if (!network) return { body: t('home.failed.body') };
     return errorCopy(error, { place: 'resolve' });
   });
+  const retry = $derived({ id: 'retry', label: t('action.retry'), loading: refreshing, onclick: () => void channels.refresh() });
   /** 처음 쓰는 사람에게만: 하나라도 받았으면 기록이 있다 */
   const oldFiles = $derived(
     home.tab === 'videos' && home.listState === 'ok' && library.records?.length === 0 && home.videoCards.length > 0 && settings.dto?.guide === 'done',
@@ -224,7 +225,7 @@
   {:else}
     <HomeControls controls={PANEL} />
     {#if band}
-      <Notice class="home-band" tone="warning" title={band.title} actions={[{ id: 'retry', label: t('action.retry'), loading: refreshing, onclick: () => void channels.refresh() }]}>
+      <Notice class="home-band" tone="warning" title={band.title} actions={[retry]}>
         {band.body}
       </Notice>
     {:else if oldFiles}

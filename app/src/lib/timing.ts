@@ -3,6 +3,8 @@
 
 /** 로딩 표시를 띄우기 전 지연(patterns.md §2.2) */
 export const LOADER_DELAY_MS = 300;
+/** 채널 메뉴를 열 때 맡은 채널을 다시 묻기까지의 시간(초): 이보다 최근에 확인했으면 묻지 않는다 */
+export const DELEGATION_FRESH_SECS = 60;
 /** 로딩 표시가 한 번 뜨면 최소로 유지하는 시간 */
 export const LOADER_MIN_MS = 400;
 /** 정보 토스트 수명이자 [되돌리기] 지연 삭제 창 */

@@ -82,9 +82,9 @@
     position: absolute;
     clip-path: inset(50%);
   }
-  .topbar-row {
+  .topbar > .col {
     flex-wrap: wrap;
-    row-gap: var(--space-8);
+    gap: var(--space-8);
   }
   .topbar-url {
     order: 1;
@@ -382,9 +382,9 @@
   position: absolute;
   clip-path: inset(50%);
 }
-:root[data-text-scale="x-large"] .topbar-row {
+:root[data-text-scale="x-large"] .topbar > .col {
   flex-wrap: wrap;
-  row-gap: var(--space-8);
+  gap: var(--space-8);
 }
 :root[data-text-scale="x-large"] .topbar-url {
   order: 1;

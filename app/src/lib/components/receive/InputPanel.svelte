@@ -6,7 +6,6 @@
   import { SvelteSet } from 'svelte/reactivity';
   import * as api from '../../api';
   import type { AppError } from '../../bindings';
-  import { pickChzzkLink } from '../../chzzkUrl';
   import { t } from '../../copy/ko';
   import type { ActionId } from '../../copy/errors';
   import { copyReport } from '../../report';
@@ -164,15 +163,6 @@
     void focusInput();
   }
 
-  // 창 밖에서 끌어다 놓은 글. 카드·오류·불러오기가 열려 있으면 진짜 치지직 주소일 때만 바꾼다
-  // (주소가 아닌 글로 고르던 카드를 버리지 않는다).
-  function ondropurl(text: string) {
-    // 구간 편집 화면이 열려 있으면 받지 않는다(새 주소가 카드를 바꾼다, range-editor.md RE15)
-    if (ui.downloadOpen) return;
-    if (!resolver.idle && !pickChzzkLink(text)) return;
-    void resolver.load(text);
-  }
-
   function onaction(a: ActionId, err: AppError) {
     switch (a) {
       case 'retry': {
@@ -234,9 +224,9 @@
   });
 </script>
 
-<DropOverlay {ondropurl} />
+<DropOverlay />
 
-<UrlBar cancelable={slow} oncancel={() => resolver.cancel()} />
+<UrlBar described={resolver.state.kind !== 'ready'} cancelable={slow} oncancel={() => resolver.cancel()} />
 
 <div class="below">
   <!-- 상태 칸(DC-29, patterns.md §14.2): 주소 칸 바로 아래 한 자리. 힌트 ↔ 불러오는 중 글이 번갈아 쓰고 오류는 힌트를 대신한다.

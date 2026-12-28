@@ -41,12 +41,13 @@
   const jobProgress = $derived(job ? jobs.state.progress.get(job.id) : undefined);
   const bar = $derived(job ? barView(job, jobProgress, jobs.state.percent.get(job.id) ?? 0) : null);
 
+  const downloading = t('job.phase.downloading');
   const badge = $derived.by((): VideoCardProps['badge'] => {
     if (job) {
       switch (job.status) {
         case 'running':
           return bar?.percent != null && jobProgress?.phase === 'downloading'
-            ? { tone: 'active', icon: 'download', label: bar.percent, lead: t('job.phase.downloading') }
+            ? { tone: 'active', icon: 'download', label: bar.percent, lead: downloading }
             : { tone: 'active', icon: 'download', label: statusWord(job, jobProgress) };
         case 'queued':
           return { tone: 'active', icon: 'clock', label: t('job.status.queued') };
@@ -126,14 +127,16 @@
     return { label, name: t('a11y.cardAction', { title, action: label }), onclick: folderDoes === 'folder' ? () => void openFolder() : openFiles };
   });
 
+  const pick = t('file.pick');
+  const lost = (text: string): CardNote => ({ text, tone: 'warning', icon: 'triangle-alert', hint: pick, onclick: openFiles });
   function noteOf(n: Note): CardNote {
     // 전체를 받은 카드의 수는 알림이 아니라 덧붙인 글이다: 파일은 폴더 단추가 연다
     const open = card.status === 'part' ? { tone: 'neutral' as const, onclick: openFiles } : { tone: 'plain' as const };
     switch (n.kind) {
       case 'notFound':
-        return { text: t('file.notFound'), tone: 'warning', icon: 'triangle-alert', hint: t('file.pick'), onclick: openFiles };
+        return lost(t('file.notFound'));
       case 'someMissing':
-        return { text: t('card.note.someMissing', { n: n.total, m: n.missing }), tone: 'warning', icon: 'triangle-alert', hint: t('file.pick'), onclick: openFiles };
+        return lost(t('card.note.someMissing', { n: n.total, m: n.missing }));
       case 'drive':
         return { text: t('file.drive', { drive: n.drive }), tone: 'plain' };
       case 'ranges':

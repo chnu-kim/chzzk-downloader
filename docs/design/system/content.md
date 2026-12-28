@@ -546,7 +546,7 @@
 | (신설, UI 개편 M15 E-3·C-44-2) `rangeEditor.position.label` / `rangeEditor.position.value` | — | **지금 위치** / **{current} / {total}** | 타임라인 지금 위치 slider의 이름과 `aria-valuetext`(DC-44 ②). 이름은 같은 화면 `rangeEditor.now.label`과 같은 명사이고 값은 넣지 않는다. 둘 다 `formatClockLong`, 슬래시 앞뒤 띄움(§6.5) |
 | (신설, RE-4) `shortcut.hint.label` | — | `shortcut.hint.label` **{label}({key})** | 단축키가 있는 아이콘 단추의 툴팁. 괄호는 앞말에 붙인다(§6.5) |
 | `job.phase.recording` | — | **녹화 중** | ADR-0025. 낭독용 낱말(`statusWord`) |
-| `job.live.running` | — | **녹화 중 · {span} · {received}** | ADR-0025. 길이를 모르므로 막대·퍼센트·남은 시간이 없다. `{span}`은 `formatSpan` |
+| `job.live.running` | — | **녹화 중 · {span} · {received}** | ADR-0025. 길이를 모르므로 막대·퍼센트·남은 시간이 없다. `{span}`은 `formatClock`(`0:12:08`) |
 | `job.live.gaps` | — | **놓친 조각 {n}** | ADR-0025. 있을 때만 상태 줄 끝에 |
 | `job.live.gaps.help` | — | **연결이 끊긴 동안의 방송 일부가 녹화에서 빠졌어요.** | UI 개편 DC-19 ⑦(C-19-1). 녹화 중 행 본문 줄, 놓친 조각 ≥ 1일 때만(연결 대기 다음·회복 직후 앞) |
 | `job.live.stopping` | — | **녹화를 마치는 중** | ADR-0025 |
@@ -819,6 +819,7 @@
 | `kind.upload` **업로드한 영상** |
 | `common.kind` **종류** |
 | `common.sort` **정렬** |
+| `common.channel` **채널** |
 | `sort.published` **업로드한 날 순** |
 | `sort.finished` **다운로드한 날 순** |
 | `library.scan` **폴더에서 찾기…** |
@@ -834,6 +835,7 @@
 
 | 새 키·문구 |
 |---|
+| `files.title` **내 파일** |
 | `files.whole` **전체** |
 | `file.pick` **파일 고르기…** |
 
@@ -873,6 +875,7 @@
 | `home.oldFiles.body` **예전에 다운로드한 파일이 있으면 폴더에서 찾아 표시할 수 있어요.** |
 | `home.more.failed` **클립을 더 불러오지 못했어요** |
 | `home.more.end` **클립을 여기까지만 불러왔어요.** |
+| `home.switched` **‘{name}’ 채널로 바꿨어요** |
 | `home.meta` **{kind} · {date}** |
 | `card.open.download` **다운로드…** |
 | `card.open.job` **진행 보기** |
@@ -885,7 +888,9 @@
 | `card.note.gone` **치지직 목록에 없어요** |
 | `card.note.recorded` **이 방송을 녹화한 파일이 있어요** |
 | `a11y.cardAction` **‘{title}’ {action}** |
+| `account.channels` **채널 바꾸기** |
 | `account.delegated` **{name}(편집자)** |
+| `account.lostChannel` **이제 볼 수 없는 채널이라 내 채널로 돌아왔어요** |
 
 ### 15.9 `live.ts`(생방송 탭)
 

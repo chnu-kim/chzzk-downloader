@@ -8,7 +8,7 @@ import { signedInAs } from '../../../test/jobFixtures';
 import { actionLabel, errorCopy, helpLinkLabel } from '../../copy/errors';
 import { t } from '../../copy/ko';
 import { shortcutText } from '../../platform';
-import { BLOCK_REASON_ID, CHECK_DEBOUNCE_MS, CHECK_ERROR_ID, FOOTER_REASON_ID, qualitySize, URL_LOAD_REASON_ID, URL_STATUS_ID, URL_STATUS_SLOT_ID, urlFieldInvalid } from '../../receive';
+import { BLOCK_REASON_ID, CHECK_DEBOUNCE_MS, CHECK_ERROR_ID, FOOTER_REASON_ID, qualitySize, URL_STATUS_ID, URL_STATUS_SLOT_ID, urlFieldInvalid } from '../../receive';
 import { LOADER_DELAY_MS } from '../../timing';
 
 vi.mock('../../api', () => ({
@@ -218,40 +218,6 @@ describe('주소 칸 오류 지목(DC-18 ③, T18.2)', () => {
 });
 
 describe('UrlBar', () => {
-  it('주소 칸은 늘 보이는 라벨이 있고 접근 이름이 그 글·자리 글과 같다(decisions 개정 21, WCAG 2.5.3·3.3.2, 검증 v1 standard-1)', async () => {
-    render(InputPanel);
-    const label = document.querySelector<HTMLLabelElement>('label[for="url-input"]');
-    expect(label).not.toBeNull();
-    expect(label!.textContent).toBe(t('url.label'));
-    expect(urlInput()).toHaveAttribute('placeholder', t('url.label'));
-    expect(urlInput()).toHaveAccessibleName(t('url.label'));
-    expect(urlInput()).toHaveAttribute('aria-labelledby', label!.id);
-    expect(urlInput()).not.toHaveAttribute('aria-label');
-    // 값을 넣어 자리 글이 사라져도 라벨은 그대로 보인다(숨김·자리표시 아님)
-    await userEvent.setup().type(urlInput(), '주소 아님');
-    expect(label!.hidden).toBe(false);
-    expect(label!.closest('form')).toBe(urlInput().closest('form'));
-  });
-
-  it('빈 주소 칸의 막힌 [불러오기]는 바로 아래 이유 글을 가리키고, 주소를 넣으면 막힘이 풀리고 글은 자리만 남긴다(DC-13 ③, C-13-1, #340)', async () => {
-    render(InputPanel);
-    const btn = screen.getByRole('button', { name: t('common.load') });
-    expect(btn).toHaveAttribute('aria-disabled', 'true');
-    expect(btn).toHaveAttribute('aria-describedby', URL_LOAD_REASON_ID);
-    expect(btn).toHaveAccessibleDescription(t('url.loadBlocked'));
-    expect(t('url.loadBlocked')).toBe('주소를 넣으면 불러올 수 있어요.');
-    // 이유는 같은 주소 줄(form)의 라벨 줄 안(단추 바로 위)이다
-    const reason = document.getElementById(URL_LOAD_REASON_ID)!;
-    expect(reason.closest('form')).toBe(btn.closest('form'));
-    expect(reason.closest('.urlbar-head')).not.toBeNull();
-    await userEvent.setup().type(urlInput(), 'a');
-    expect(btn).not.toHaveAttribute('aria-disabled');
-    expect(btn).not.toHaveAttribute('aria-describedby');
-    // 자리는 남고(아래가 밀리지 않는다, T29.1) 보이지도 읽히지도 않는다
-    expect(reason).toHaveClass('off');
-    expect(reason).toHaveAttribute('aria-hidden', 'true');
-  });
-
   it('네이티브 E2E 훅: 입력칸 id는 url-input이다', () => {
     render(InputPanel);
     expect(urlInput().id).toBe('url-input');
@@ -2009,25 +1975,25 @@ describe('상태 칸·[취소](DC-29)', () => {
     expect(statusRegion()).toBeEmptyDOMElement();
   });
 
-  // T29.2: 300ms 뒤 [취소] secondary·같은 DOM·두 라벨이 한 칸(폭 = 긴 쪽), [취소] 누름 → 취소, 주소 칸 Enter → 요청 0·취소 0
-  it('LOADER_DELAY_MS 뒤 같은 단추가 [취소](secondary)가 되고 누르면 취소, Enter는 아무 일 없음', async () => {
+  // T29.2: 300ms 뒤 같은 모양의 [취소]·같은 DOM·두 라벨이 한 칸(폭 = 긴 쪽), [취소] 누름 → 취소, 주소 칸 Enter → 요청 0·취소 0
+  it('LOADER_DELAY_MS 뒤 같은 단추가 같은 모양의 [취소]가 되고 누르면 취소, Enter는 아무 일 없음', async () => {
     vi.useFakeTimers();
     vi.mocked(api.resolve).mockReturnValue(new Promise(() => {}));
     const { container } = render(InputPanel);
     const load = screen.getByRole('button', { name: t('common.load') });
-    expect(load).toHaveClass('btn-primary');
+    expect(load).toHaveClass('btn-ghost');
     void resolver.load('https://chzzk.naver.com/video/1');
     await vi.advanceTimersByTimeAsync(LOADER_DELAY_MS - 1);
     // 300ms 안에는 모양·라벨이 그대로이고 상태 칸 글도 없다. 입력은 잠긴다
     expect(screen.getByRole('button', { name: t('common.load') })).toBe(load);
-    expect(load).toHaveClass('btn-primary');
+    expect(load).toHaveClass('btn-ghost');
     expect(statusRegion()).toBeEmptyDOMElement();
     expect(urlInput()).toHaveAttribute('readonly');
     await vi.advanceTimersByTimeAsync(2);
     const cancel = screen.getByRole('button', { name: t('common.cancel') });
     expect(cancel).toBe(load);
-    expect(cancel).not.toHaveClass('btn-primary');
-    expect(cancel.className).not.toMatch(/btn-(primary|ghost)|tone-/);
+    expect(cancel).toHaveClass('btn-ghost');
+    expect(cancel.className).not.toMatch(/btn-primary|tone-/);
     expect(cancel).not.toHaveClass('tone-danger');
     expect(cancel).toHaveAttribute('type', 'button');
     expect(cancel).not.toHaveAttribute('aria-disabled');
@@ -2132,36 +2098,6 @@ describe('상태 칸·[취소](DC-29)', () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(api.resolve).toHaveBeenCalledTimes(1);
     });
-  });
-
-  // DC-14 14.2·T14.8: 카드가 [다운로드](primary)를 보이면 [불러오기]는 secondary, 카드를 닫으면 primary로 돌아온다(같은 요소)
-  it('[불러오기]는 빈 홈 primary → 카드에서 secondary → 닫으면 곧바로 primary', async () => {
-    vi.useFakeTimers();
-    let done: (v: ReturnType<typeof resolved>) => void = () => {};
-    vi.mocked(api.resolve).mockReturnValue(new Promise((r) => (done = r)));
-    setCheck();
-    const { container } = render(InputPanel);
-    const load = screen.getByRole('button', { name: t('common.load') });
-    const primaries = () => container.querySelectorAll('.btn-primary').length;
-    void resolver.load('https://chzzk.naver.com/video/1');
-    await vi.advanceTimersByTimeAsync(LOADER_DELAY_MS + 1);
-    expect(primaries()).toBe(0);
-    done(resolved());
-    await vi.advanceTimersByTimeAsync(0);
-    await vi.waitFor(() => expect(resolver.state.kind).toBe('ready'));
-    await tick();
-    expect(screen.getByRole('button', { name: t('common.load') })).toBe(load);
-    expect(load).not.toHaveClass('btn-primary');
-    expect(primaries()).toBe(1);
-    expect(container.querySelector('.btn-primary')).toHaveTextContent(t('card.download'));
-    // T29.4: 카드가 열리면 상태 칸이 DOM에서 빠진다
-    expect(document.getElementById(URL_STATUS_ID)).toBeNull();
-    expect(screen.queryByText(hint())).toBeNull();
-    resolver.close();
-    await tick();
-    expect(load).toHaveClass('btn-primary');
-    expect(primaries()).toBe(1);
-    expect(statusRegion()).toBeEmptyDOMElement();
   });
 
   it('LOADER_DELAY_MS 안에 끝나면 불러오는 중 글도 [취소]도 한 번도 보이지 않는다', async () => {

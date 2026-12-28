@@ -480,10 +480,11 @@ test('설정 › 정보 절 머리 행: 720×520에서 마크·이름·동작 �
   }
 });
 
-test('위 막대: 앱 이름은 읽어 주기만 하고, 주소 칸은 창 가운데다(app.md 구현 중 변경 997)', async ({ app }) => {
+test('위 막대: 마크는 없고 앱 이름은 읽어 주기만 하며, 주소 칸은 창 가운데다(app.md 구현 중 변경 997)', async ({ app }) => {
   const { page } = app;
   await app.open({ auth: base });
   await expect(accountBtn(page)).toBeVisible();
+  await expect(page.locator('header.toolbar [data-app-mark]')).toHaveCount(0);
   for (const width of [900, 960, 1366, 1920]) {
     await page.setViewportSize({ width, height: 700 });
     const at = await page.evaluate(() => {

@@ -432,13 +432,15 @@
 }
 
 /* 넓은 창의 주소 칸은 창 가운데다. 앞 칸을 끝 칸(--p, Toolbar)만큼 비운다. 채널 이름이 아주 길면 288까지만 비워
-   주소 칸이 너무 좁아지지 않게 한다. 그보다 좁은 창에서는 마크와 단추 사이를 채운다 */
+   주소 칸이 너무 좁아지지 않게 한다. 그보다 좁은 창에서는 단추 앞을 모두 채운다 */
 @media (min-width: 880px) {
   :root:not([data-text-scale="x-large"]) .topbar > .col:has(> .topbar-url) {
     display: grid;
     grid-template-columns: minmax(min(var(--p), calc(var(--space-64) * 4.5)), 1fr) minmax(0, auto) minmax(max-content, 1fr);
   }
   :root:not([data-text-scale="x-large"]) .topbar-url {
+    /* 앞 칸은 비어 있다 */
+    grid-column: 2;
     /* 420 */
     width: 26.25rem;
     max-width: 100%;

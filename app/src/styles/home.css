@@ -12,7 +12,7 @@
   min-height: var(--site-header-h);
   padding-block: var(--space-8);
 }
-/* 한 줄: 마크 | 주소 칸 | 내 파일·계정·설정 */
+/* 한 줄: 주소 칸 | 내 파일·계정·설정 */
 .topbar > .col {
   gap: var(--space-16);
   min-height: var(--control-h-lg);

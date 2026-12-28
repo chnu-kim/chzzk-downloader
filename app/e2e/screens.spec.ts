@@ -83,21 +83,21 @@ async function checkAlignment(page: Page, label: string, expected: string[]) {
     const edge = parseFloat(getComputedStyle(col).paddingLeft);
     const [winLeft, winRight] = [edge, innerWidth - edge];
     const bar = document.querySelector('header.toolbar > .col');
-    const first = bar?.firstElementChild as HTMLElement | null;
-    if (first) near('툴바 첫 요소', first.getBoundingClientRect().left - parseFloat(getComputedStyle(first).marginLeft), winLeft, '창 여백');
+    // 홈·내 파일에는 마크가 없고 이름은 읽어 주기만 하므로 주소 칸이 첫 요소다. 주소 칸의 자리는 아래에서 따로 본다
+    const first = [...(bar?.children ?? [])].find((e) => getComputedStyle(e).clipPath === 'none') as HTMLElement | undefined;
+    if (first && !first.matches('.topbar-url, .toolbar-end')) near('툴바 첫 요소', first.getBoundingClientRect().left - parseFloat(getComputedStyle(first).marginLeft), winLeft, '창 여백');
     const end = bar?.querySelector('.toolbar-end');
     const lastEnd = end?.lastElementChild as HTMLElement | null;
     if (lastEnd) near('툴바 끝 요소', lastEnd.getBoundingClientRect().right + parseFloat(getComputedStyle(lastEnd).marginRight), winRight, '창 여백');
     // 위 막대 단추들은 안의 아이콘·글까지 옆 단추와 겹치지 않는다(좁은 창에서 계정 단추의 화살표가 설정 단추 위에 그려졌다)
-    const ink = [bar?.firstElementChild, ...(end?.children ?? [])]
-      .filter((e) => e != null)
+    const ink = [...(first && first !== end ? [first] : []), ...(end?.children ?? [])]
       .map((e) => [e, ...e.querySelectorAll('*')].map((x) => x.getBoundingClientRect()).filter((r) => r.width > 1 && r.height > 1))
       .filter((r) => r.length)
       .map((r) => ({ left: Math.min(...r.map((x) => x.left)), right: Math.max(...r.map((x) => x.right)) }));
     ink.slice(1).forEach((b, i) => {
       if (b.left < ink[i].right - 0.5) out.push(`위 막대 ${i + 1}·${i + 2}번째가 겹친다(${ink[i].right.toFixed(1)} > ${b.left.toFixed(1)})`);
     });
-    // 주소 칸: 좁은 배치에서는 둘째 줄을 다 채우고, 한 줄이면 앱 이름(좁으면 마크)과 오른쪽 단추들 사이에 겹치지 않고 선다.
+    // 주소 칸: 좁은 배치에서는 둘째 줄을 다 채우고, 한 줄이면 창 여백(880부터는 창 가운데)에서 시작해 오른쪽 단추들과 겹치지 않는다.
     // 낮고 좁은 창에서 목록을 펼친 동안은 접힌다(layout.css)
     const url = document.querySelector('header form.urlbar')?.getBoundingClientRect();
     if (url?.width && end) {
@@ -105,9 +105,8 @@ async function checkAlignment(page: Page, label: string, expected: string[]) {
       if (url.top >= e.bottom - 0.5) pair('주소 칸', url, winLeft, winRight, '창 여백');
       else {
         checked.push('주소 칸 왼쪽', '주소 칸 오른쪽');
-        const name = bar?.querySelector('.app-name');
-        const before = (name && getComputedStyle(name).clipPath === 'none' ? name : first)?.getBoundingClientRect().right ?? winLeft;
-        if (url.left < before - 0.5 || url.right > e.left + 0.5) out.push(`주소 칸 ${url.left.toFixed(1)}~${url.right.toFixed(1)}이 이웃(${before.toFixed(1)}, ${e.left.toFixed(1)})과 겹친다`);
+        if (innerWidth < 880) near('주소 칸 왼쪽', url.left, winLeft, '창 여백');
+        if (url.left < winLeft - 0.5 || url.right > e.left + 0.5) out.push(`주소 칸 ${url.left.toFixed(1)}~${url.right.toFixed(1)}이 창 여백(${winLeft.toFixed(1)})이나 단추(${e.left.toFixed(1)})와 겹친다`);
       }
     }
     const boxes: [string, string][] = [

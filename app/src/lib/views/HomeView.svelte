@@ -258,7 +258,7 @@
     <div id={PANEL} role="tabpanel" aria-labelledby="{PANEL}-tab-{home.tab}" bind:this={panel}>
       {#if home.tab === 'live'}
         <LiveTab />
-        {#if home.query.trim() && live.shown.length === 0 && live.count > 0}<NoMatch />{/if}
+        {#if !live.waiting && home.query.trim() && live.shown.length === 0 && live.count > 0}<NoMatch />{/if}
       {:else if shown.length > 0}
         <CardGrid cards={shown} />
         {#if moreFailed}

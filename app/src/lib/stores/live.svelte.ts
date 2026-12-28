@@ -59,6 +59,10 @@ export class LiveStore {
   /** 찾는 말에 맞는 카드 */
   shown: RecordedCard[] = $derived(this.recordings.filter((c) => matches(c.title, home.query)));
   count: number = $derived(this.recordings.length);
+  /** 작업 목록이나 받은 기록을 아직 읽지 않았다: 카드가 없어도 녹화한 것이 없다는 뜻이 아니다 */
+  waiting: boolean = $derived(!jobs.ready || library.unread);
+  /** 녹화한 것을 다 안다. 기록을 읽지 못했으면 끊긴 녹화만 보여 수도, 없다는 말도 할 수 없다 */
+  counted: boolean = $derived(!this.waiting && library.error === null);
 
   /** [녹화하기]를 누르고 작업이 목록에 오기를 기다리는 중 */
   starting = $state(false);

@@ -47,6 +47,7 @@
 
   /** 이름 아래 한 줄. 말할 것이 없으면 빈 글 */
   const line = $derived.by(() => {
+    if (home.tab === 'live' && !live.counted) return '';
     if (home.tab === 'live') return live.count > 0 ? t('live.recorded.count', { n: formatCount(live.count) }) : t('live.recorded.none');
     if (listState === 'loading') return loading.visible ? t(clips ? 'home.loading.clips' : 'home.loading.videos') : '';
     if (listState !== 'ok') return t(error?.code === 'network' ? 'home.failed.network' : 'home.failed');
@@ -100,7 +101,7 @@
     clearTimeout(sayTimer);
     sayTimer = setTimeout(() => {
       // 불러오는 중이거나 찾을 목록이 없으면 '없다'고 하지 않는다
-      if (!home.query.trim() || (home.tab !== 'live' && (listState === 'loading' || home.waiting || cards.length === 0))) return;
+      if (!home.query.trim() || (home.tab === 'live' ? live.waiting || live.count === 0 : listState === 'loading' || home.waiting || cards.length === 0)) return;
       const n = home.tab === 'live' ? live.shown.length : countCards(cards, home.query)[home.shownFilter];
       const more = home.tab === 'clips' && !channels.clipsDone;
       if (more) return;

@@ -150,6 +150,39 @@ describe('머리와 거르기(30 가-4)', () => {
     expect(screen.queryByRole('radiogroup')).toBeNull();
   });
 
+  it('녹화한 것을 아직 모르거나 기록을 읽지 못했으면 생방송 탭의 머리는 수도 없다는 말도 하지 않는다', async () => {
+    home.tab = 'live';
+    show({ records: null });
+    expect(line()).toBe('');
+    library.error = err('settings');
+    await tick();
+    expect(line()).toBe('');
+    library.error = null;
+    library.records = [];
+    jobs.ready = false;
+    await tick();
+    expect(line()).toBe('');
+    jobs.ready = true;
+    await tick();
+    expect(line()).toBe(t('live.recorded.none'));
+  });
+
+  it('기록을 읽지 못한 맡은 채널에서 다시 불러와도 녹화한 방송이 없다고 읽지 않는다', async () => {
+    vi.mocked(api.listChannelVideos).mockResolvedValue(channelVideos([1], { channelId: THEIRS.channelId }));
+    vi.mocked(api.listChannelClips).mockResolvedValue(channelClips([], { channelId: THEIRS.channelId }));
+    vi.mocked(api.listLibrary).mockRejectedValueOnce(err('settings'));
+    const say = vi.spyOn(announcer, 'say');
+    home.tab = 'live';
+    channels.current = THEIRS;
+    library.error = err('settings');
+    show({ records: null });
+    const b = screen.getByRole('button', { name: t('action.reresolve') });
+    await fireEvent.click(b);
+    await waitFor(() => expect(b).not.toHaveAttribute('aria-disabled'));
+    for (let i = 0; i < 5; i++) await tick();
+    expect(say).not.toHaveBeenCalled();
+  });
+
   it('정렬은 받은 것을 볼 때만 나온다', async () => {
     show({ records: [mine(1, { finishedAt: 900 }), mine(3, { finishedAt: 100 })] });
     expect(screen.queryByRole('combobox')).toBeNull();
@@ -367,6 +400,20 @@ describe('목록 몸통(30 가-5)', () => {
     await fireEvent.input(screen.getByRole('searchbox'), { target: { value: '영상' } });
     vi.advanceTimersByTime(SEARCH_SAY_MS);
     expect(say).not.toHaveBeenCalled();
+  });
+
+  it('기록을 읽기 전에는 생방송 탭에서도 찾은 것이 없다고 하지 않는다', async () => {
+    const say = vi.spyOn(announcer, 'say');
+    recordings(1, 0);
+    home.tab = 'live';
+    show({ records: null });
+    await fireEvent.input(screen.getByRole('searchbox'), { target: { value: '영상' } });
+    vi.advanceTimersByTime(SEARCH_SAY_MS);
+    expect(say).not.toHaveBeenCalled();
+    expect(screen.queryByText(t('home.noMatch', { query: '영상' }))).toBeNull();
+    library.records = [];
+    await tick();
+    expect(screen.getByText(t('home.noMatch', { query: '영상' }))).toBeInTheDocument();
   });
 
   it('받은 기록이 하나도 없으면 폴더에서 찾기를 권한다', async () => {

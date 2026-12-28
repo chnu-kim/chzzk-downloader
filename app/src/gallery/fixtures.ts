@@ -40,6 +40,7 @@ export const TITLE = {
   icons: '아이콘 시트',
   choices: '탭·칩·줄 단추',
   cards: '영상 카드',
+  live: '생방송 탭',
   windows: '큰 창과 말풍선',
 } as const;
 
@@ -247,6 +248,7 @@ export const SECTIONS = [
   'toolbar',
   'choices',
   'cards',
+  'live',
   'windows',
   'icons',
 ] as const;

@@ -73,7 +73,7 @@ export class LiveStore {
 
   /** 넣었지만 아직 목록에 오지 않은 작업 */
   #added: JobId | null = $state(null);
-  /** 살아 있던 녹화의 채널. 끝 상태로 바뀐 것을 알아본다(켤 때 읽은 끝난 작업은 들어오지 않는다) */
+  /** 살아 있던 녹화 작업. 끝 상태로 바뀐 것을 알아본다(켤 때 읽은 끝난 작업은 들어오지 않는다) */
   #active = new Set<JobId>();
   /** 앱 수명 동안 돈다. 시험만 부른다 */
   readonly dispose: () => void;

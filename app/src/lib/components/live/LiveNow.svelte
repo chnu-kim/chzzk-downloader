@@ -87,7 +87,6 @@
   }
   .surface-row[data-line] {
     /* 10 12 10 16 */
-    min-height: calc(var(--control-h) + 2 * (var(--space-4) + var(--space-6)));
     padding-block: calc(var(--space-4) + var(--space-6));
     padding-inline-start: var(--space-16);
   }

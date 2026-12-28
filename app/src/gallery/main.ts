@@ -5,6 +5,7 @@ import '../styles/tokens.css';
 import '../styles/ui.css';
 import '../app.css';
 import '../styles/home.css';
+import '../styles/live.css';
 import '../styles/guide.css';
 import '../styles/layout.css';
 import Gallery from './Gallery.svelte';

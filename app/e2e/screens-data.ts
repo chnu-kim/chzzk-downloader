@@ -280,14 +280,14 @@ export const SCREENS: Screen[] = [
     id: '처음 안내: 영상 고르기',
     slug: 'guide-video',
     scenario: () => ({ ...channelScenario(), guide: 'updated' }),
-    drive: (app) => guideTo(app, ['guide.video.title']),
+    drive: (app, env) => guideTo(app, env, ['guide.video.title']),
     ready: (p) => p.locator('.guide-ring'),
   },
   {
     id: '처음 안내: 손잡이',
     slug: 'guide-handle',
     scenario: () => ({ ...channelScenario(), guide: 'updated' }),
-    drive: (app) => guideTo(app, ['guide.video.title', 'guide.range.title', 'guide.handle.title']),
+    drive: (app, env) => guideTo(app, env, ['guide.video.title', 'guide.range.title', 'guide.handle.title']),
     ready: (p) => p.locator('.guide-ring'),
     card: true,
   },
@@ -295,8 +295,8 @@ export const SCREENS: Screen[] = [
     id: '처음 안내: 마침 띠',
     slug: 'guide-done',
     scenario: () => ({ ...channelScenario({}, OTHER_CHANNELS), guide: 'updated' }),
-    drive: async (app) => {
-      await guideTo(app, ['guide.video.title', 'guide.range.title', 'guide.handle.title', 'guide.account.title']);
+    drive: async (app, env) => {
+      await guideTo(app, env, ['guide.video.title', 'guide.range.title', 'guide.handle.title', 'guide.account.title']);
       await open(app.page, t('guide.skip')).click();
     },
     ready: (p) => p.getByRole('group', { name: t('guide.done.title') }),
@@ -1075,12 +1075,16 @@ const recordedLive = (id: number) =>
     broadcastAt: `2025-12-${id} 20:00:00`,
     live: { liveId: id, startedAt: null, end: { reason: 'ended', gaps: 0 } },
   });
-/** 둘러보기를 시작해 [건너뛰기]로 마지막에 적은 단계까지 간다 */
-async function guideTo(app: App, steps: CopyKey[]): Promise<void> {
+/** 둘러보기를 시작해 [건너뛰기]로 마지막에 적은 단계까지 간다. 말풍선은 다음 프레임에 자리를 잡으므로 가짜 시계에서는 흘려보낸다 */
+async function guideTo(app: App, env: Env, steps: CopyKey[]): Promise<void> {
   await open(app.page, t('guide.start')).click();
   for (const [i, key] of steps.entries()) {
     if (i > 0) await open(app.page, t('guide.skip')).click();
-    await expect(app.page.locator('.callout').getByRole('heading', { name: t(key), exact: true })).toBeVisible();
+    const heading = app.page.locator('.callout').getByRole('heading', { name: t(key), exact: true });
+    await expect(async () => {
+      await env.tick?.(100);
+      await expect(heading).toBeVisible({ timeout: 200 });
+    }).toPass({ timeout: 10_000 });
   }
 }
 function filesScenario(now: number): Scenario {

@@ -623,14 +623,13 @@ describe("이용약관 동의 화면(ADR-0802)", () => {
 });
 
 describe("loginConfirmPage", () => {
-  it("h1 → 순서 셋(ol) → 경고(라이브 영역 아님) → 약관 한 줄 → [계속] 하나(채움 lg) → 처리방침 보조 줄, action 없는 폼, 링크 묶음 없음, 루프백 CSP", async () => {
+  it("h1 → 경고(라이브 영역 아님) → 약관 한 줄 → [계속] 하나(채움 lg) → 처리방침 보조 줄, action 없는 폼, 링크 묶음 없음, 루프백 CSP", async () => {
     const res = loginConfirmPage(CONFIG, BEFORE);
     expect(res.headers.get("Content-Security-Policy")).toContain("http://127.0.0.1:*");
     const t = await res.text();
     expectSkeleton(t);
     expect(h1Text(t)).toBe(COPY.loginTitle);
-    const s = COPY.loginSteps;
-    expect(t).toContain(`<ol class="steps" aria-label="${s.a11y}"><li>${s.chzzk}</li><li>${s.signIn}</li><li>${s.back}</li></ol>`);
+    expect(t).not.toContain('class="steps"');
     expect(countOf(t, /class="btn btn-primary btn-lg"/g)).toBe(1);
     expect(countOf(t, /<form/g)).toBe(1);
     expect(t).toContain('<form method="post">');

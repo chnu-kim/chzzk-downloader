@@ -208,15 +208,15 @@ describe('AuthGate 화면', () => {
     expect(api.authLogin).not.toHaveBeenCalled();
   });
 
-  it('처음 로그인 화면은 세 요소(auth.intro·notice.short·auth.privacy)와 전폭 주 버튼을 그리고, 처리방침은 브라우저로 연다', async () => {
+  it('처음 로그인 화면은 제목·전폭 주 버튼·처리방침 링크만 그리고, 처리방침은 브라우저로 연다', async () => {
     const user = userEvent.setup();
     start(authDto({ state: 'signedOut' }));
     vi.mocked(api.openWebPage).mockResolvedValue(undefined as never);
     render(App);
     const title = await screen.findByRole('heading', { name: t('auth.signedOut.title') });
     const panel = title.closest('section') as HTMLElement;
-    expect(within(panel).getByText(t('auth.intro'))).toBeInTheDocument();
-    expect(within(panel).getByText(t('notice.short'))).toBeInTheDocument();
+    // 안내 문단도 고지 상자도 없다(ADR-0901)
+    expect(panel.querySelectorAll('p, .notice')).toHaveLength(0);
     const login = within(panel).getByRole('button', { name: t('auth.login') });
     expect(login).toHaveClass('btn-primary');
     // 창에 채움은 하나: 처리방침은 웹 페이지라 링크 요소(DC-15)다. 단추가 아니다
@@ -232,11 +232,10 @@ describe('AuthGate 화면', () => {
     expect(api.authLogin).not.toHaveBeenCalled();
   });
 
-  it('다른 로그인 화면(거부 등)에는 처음 로그인용 고지·처리방침이 붙지 않는다', async () => {
+  it('다른 로그인 화면(거부 등)에는 처음 로그인용 처리방침이 붙지 않는다', async () => {
     start(authDto({ state: 'denied', channelName: '테스트 채널' }));
     render(App);
     await screen.findByRole('heading', { name: t('auth.denied.title') });
-    expect(screen.queryByText(t('notice.short'))).toBeNull();
     expect(screen.queryByRole('link', { name: t('auth.privacy') })).toBeNull();
   });
 
@@ -532,11 +531,11 @@ describe('AuthGate 화면', () => {
     }
   });
 
-  it('DC-84 ⑨: DTO에 cancelled가 와도 첫 화면(signedOut과 같은 고지·처리방침)이다', async () => {
+  it('DC-84 ⑨: DTO에 cancelled가 와도 첫 화면(signedOut과 같은 처리방침)이다', async () => {
     start(authDto({ state: 'cancelled' }));
     render(App);
     await screen.findByRole('heading', { name: t('auth.signedOut.title') });
-    expect(screen.getByText(t('notice.short'))).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: t('auth.privacy') })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: t('auth.login') })).toBeInTheDocument();
     expect(screen.queryByText('로그인을 취소했어요')).toBeNull();
   });

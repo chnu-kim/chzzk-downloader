@@ -181,10 +181,9 @@ export const privacyLink = (): SafeHtml => html`<p class="meta privacy-link"><a 
  * 폼에 action 속성이 없어(현재 주소로 POST) handle이 본문에 나오지 않는다. [계속]이 이 페이지의 유일한 채움 버튼이다
  */
 export function loginConfirmPage(config: Config, now: number): Response {
-  const s = COPY.loginSteps;
   const head = html`<h1>${COPY.loginTitle}</h1>`;
   // 흐름 화면은 다른 곳으로 새는 링크를 두지 않는다(머리글도 도움말 하나, spec-ia §2.1): 링크 묶음 없이 문의 줄만
-  const body = html`<ol class="steps" aria-label="${s.a11y}"><li>${s.chzzk}</li><li>${s.signIn}</li><li>${s.back}</li></ol>${notice({ tone: "warning", body: COPY.loginWarning, role: "none" })}${loginTerms(now)}`;
+  const body = html`${notice({ tone: "warning", body: COPY.loginWarning, role: "none" })}${loginTerms(now)}`;
   const actions = html`<form method="post"><button type="submit" class="btn btn-primary btn-lg">${COPY.loginContinue}</button></form>`;
   return htmlPage(config, 200, COPY.loginTitle, statusCard({ head, body, actions, after: privacyLink(), home: false }), {
     shell: "status",

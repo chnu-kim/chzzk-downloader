@@ -160,11 +160,11 @@ test('오프라인 배지와 로그아웃', async ({ app }) => {
   expect(await app.cmds()).toContain('auth_logout');
 });
 
-test('처음 로그인 화면은 비공식 고지·개인정보 처리방침 링크를 보이고, 링크는 페이지를 연다', async ({ app }) => {
+test('처음 로그인 화면은 제목·로그인 단추·개인정보 처리방침 링크만 보이고, 링크는 페이지를 연다', async ({ app }) => {
   const { page } = app;
   await app.open({ auth: auth({ state: 'signedOut' }) });
-  await expect(page.getByText(t('auth.intro'))).toBeVisible();
-  await expect(page.getByText(t('notice.short'))).toBeVisible();
+  await expect(page.getByRole('button', { name: t('auth.login') })).toBeVisible();
+  await expect(page.locator('.login .panel :is(p, .notice)')).toHaveCount(0);
   await page.getByRole('link', { name: t('auth.privacy') }).click();
   await expect.poll(() => app.args('open_web_page')).toEqual([{ page: 'privacy' }]);
   // 로그인 전이라 게이트 뒤 command는 부르지 않았다
@@ -532,7 +532,7 @@ test('T84.12: 브라우저 쪽 취소는 첫 화면(signedOut)으로, 저장 세
   await app.open({ auth: auth({ state: 'pending', pending: { expiresAt: Math.floor(Date.now() / 1000) + 600 } }) });
   await app.ctl((c) => c.browserCancel(), null);
   await expect(page.getByRole('heading', { name: t('auth.signedOut.title') })).toBeVisible();
-  await expect(page.getByText(t('notice.short'))).toBeVisible();
+  await expect(page.getByRole('link', { name: t('auth.privacy') })).toBeVisible();
   await expect(page.getByText('로그인을 취소했어요')).toHaveCount(0);
   // 왕복: 다시 로그인 → 앱 [취소] → 같은 첫 화면
   await page.getByRole('button', { name: t('auth.login') }).click();
@@ -561,14 +561,13 @@ test('T84.12: 단추 구성 — 두 동작 화면(60일 + 저장 세션)·유예
   await app.axe('로그인 네트워크 오류');
 });
 
-test('T81.1: 720×520 기본 글자에서 첫 화면 네 요소가 뷰포트 안, 패널 최대 폭 440·열 안 가운데(±1px)', async ({ app }) => {
+test('T81.1: 720×520 기본 글자에서 첫 화면 요소가 뷰포트 안, 패널 최대 폭 440·열 안 가운데(±1px)', async ({ app }) => {
   const { page } = app;
   await page.setViewportSize({ width: 720, height: 520 });
   await app.open({ auth: auth({ state: 'signedOut' }) });
   await page.evaluate(() => document.fonts.ready);
   const targets = [
-    page.getByText(t('auth.intro')),
-    page.getByText(t('notice.short')),
+    page.getByRole('heading', { name: t('auth.signedOut.title') }),
     page.getByRole('button', { name: t('auth.login') }),
     page.getByRole('link', { name: t('auth.privacy') }),
   ];

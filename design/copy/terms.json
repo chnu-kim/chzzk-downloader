@@ -1312,11 +1312,6 @@
     "note": "UI 개편 DC-26 ①(T26.1): 내려받기 뜻 '받다'는 앱 deck에서 '다운로드'로 쓴다. 범위는 앱 deck(ko.ts·errors.ts)과 Rust 알림 상수(crates/shell/src/notify.rs)뿐이고 Worker·도움말·사이트 문서는 넘김(DC-26 ⑦, decisions 개정 24 ②). 허용은 다른 뜻 '받다'의 키 + 구절, 허용마다 맞는 글자가 하나 이상 있어야 한다(죽은 허용 0). errors.ts 문자열의 키는 copy() 호출의 합성 키 errors.<코드>.title|body다",
     "allow": [
       {
-        "key": "notice.short",
-        "word": "보증받지",
-        "reason": "다른 뜻(보증을 받다), 문구표 §0 허용 목록"
-      },
-      {
         "key": "job.phase.reresolving",
         "word": "주소를 새로 받는 중",
         "reason": "다른 뜻(서명 주소를 새로 받음), 문구표 §0 허용 목록·용어집 주소 재취득 행"

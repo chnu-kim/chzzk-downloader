@@ -1,7 +1,7 @@
 <script lang="ts">
   // 거르기 칩(docs/design/system/components.md §2.38, ADR-0805). 하나만 고르는 라디오 묶음이다.
   import { isImeKey } from './focus';
-  import { rove, rovingStop } from './roving';
+  import { focusStop, rove, rovingStop } from './roving';
 
   interface Props {
     label: string;
@@ -23,7 +23,7 @@
     const to = rove(e, options, from);
     if (to === null) return;
     e.preventDefault();
-    list?.querySelector<HTMLElement>(`[data-chip="${CSS.escape(to)}"]`)?.focus();
+    focusStop(list?.querySelector<HTMLElement>(`[data-chip="${CSS.escape(to)}"]`));
     choose(to);
   }
 </script>

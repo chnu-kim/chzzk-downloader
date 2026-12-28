@@ -771,6 +771,7 @@ Worker: 이용약관 동의 화면(`/auth/terms`)의 [필수] 두 줄에 쓴다(
 - W3C 탭: `tablist` > `tab`, 고른 탭만 Tab 순서에 있고 ←→·Home·End가 옮기면서 고른다(판이 이미 준비돼 있다). 탭의 id는 `{controls}-tab-{id}`이고 판이 `role="tabpanel" aria-labelledby`로 잇는다.
 - 고른 탭: 굵기 + 아래 줄(`--accent`) + `aria-selected`. 글자만 쓴다(아이콘 없음). forced: 줄이 Highlight.
 - 글자 키는 단축키가 아니다. IME 조합 중인 키는 보지 않는다(`isImeKey`).
+- 위에 붙은 줄 안에서 화살표로 옮길 때는 초점이 목록을 스크롤하지 않는다(`roving.ts`의 `focusStop`, Chips도 같다): 탭마다 보던 자리를 지킨다.
 
 Worker: 없음(페이지는 링크로 나눈다).
 

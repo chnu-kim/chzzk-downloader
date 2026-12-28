@@ -126,6 +126,27 @@ test.describe('홈을 떠났다 돌아오기', () => {
   });
 });
 
+test('화살표로 탭과 거르기를 오가도 탭마다 보던 자리가 남는다', async ({ app }) => {
+  const { page } = app;
+  await open(app);
+  await tab(page, 'home.tab.videos').focus();
+  await scrollTo(page, 300);
+  await page.keyboard.press('ArrowRight');
+  await expect(tab(page, 'kind.clip')).toBeFocused();
+  await expect.poll(() => top(main(page))).toBe(0);
+  await page.keyboard.press('ArrowLeft');
+  await expect(tab(page, 'home.tab.videos')).toBeFocused();
+  await near(page, 300);
+  // 거르기는 새 목록의 처음으로 간다: 붙은 줄 바로 아래이지 채널 머리까지 되감지 않는다
+  await chip(page, 'home.filter.all').evaluate((e) => e.focus({ preventScroll: true }));
+  await scrollTo(page, 300);
+  await page.keyboard.press('ArrowRight');
+  await expect(chip(page, 'home.filter.none')).toBeFocused();
+  await expect(cards(page)).toHaveCount(27);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  expect(await top(main(page))).toBeGreaterThan(0);
+});
+
 test.describe('채널 바꾸기', () => {
   test('A → B → A: 거르기·찾는 말·스크롤은 처음으로, 탭은 그대로, 초점은 계정 단추', async ({ app }) => {
     const { page } = app;

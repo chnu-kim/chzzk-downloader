@@ -638,6 +638,81 @@ td .cell-who {
 .terms-check > a {
   flex: none;
 }
+/* 로그인·약관 동의 판(ADR-0901, docs/research/login-layout.md): 폭 400, 제목과 짧은 안내만 가운데, 버튼은 내용 폭 전체에 높이 44.
+   체크와 설명은 왼쪽이다(여러 줄은 왼쪽 정렬이 읽기 쉽다). 판은 남는 높이의 가운데, 바닥글은 화면 아래에 선다 */
+body:has(.auth-card) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+.page-status:has(> .auth-card) {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  justify-content: center;
+}
+.page-status > .auth-card {
+  width: 100%;
+  max-width: calc(var(--space-96) * 4 + var(--space-16));
+  padding: var(--space-40) var(--space-32);
+}
+/* 제목은 두 폭 모두 24/32다(좁은 폭에서는 --text-section이 24): 32면 "회원가입을 위한 약관 동의"가 두 줄로 갈린다 */
+.auth-card > h1 {
+  font-size: var(--text-display);
+  line-height: var(--leading-display);
+}
+.auth-card > h1,
+.auth-card > p {
+  text-align: center;
+  word-break: keep-all;
+}
+.auth-card > .auth-note {
+  text-align: start;
+}
+.auth-card > h1 + p {
+  margin-top: var(--space-12);
+}
+.auth-lead {
+  color: var(--fg-muted);
+}
+.auth-card .actions,
+.auth-card .actions > form {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-8);
+  width: 100%;
+}
+.auth-card form > .actions {
+  margin-top: var(--space-24);
+}
+.auth-card .actions .btn {
+  width: 100%;
+  min-height: calc(var(--space-40) + var(--space-4));
+}
+.auth-card .terms-check {
+  align-items: stretch;
+  gap: var(--space-8);
+  min-height: calc(var(--space-40) + var(--space-4));
+  margin-top: 0;
+}
+.auth-card .terms-check > .checkbox {
+  flex: 1;
+  align-items: center;
+}
+.auth-card .terms-check > a {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: calc(var(--space-40) + var(--space-4));
+}
+.auth-card .disclosure > summary {
+  min-height: calc(var(--space-40) + var(--space-4));
+}
+.auth-card > .privacy-link a {
+  display: inline-block;
+  min-height: var(--hit-min);
+}
 .status-card .disclosure-panel > * + * {
   margin-top: var(--space-12);
 }
@@ -1967,6 +2042,13 @@ ol.hangul {
   }
   .status-card {
     padding: var(--space-20);
+  }
+  .page-status > .auth-card {
+    padding: var(--space-32) var(--space-20);
+  }
+  .auth-card > h1 {
+    font-size: var(--text-section);
+    line-height: var(--leading-section);
   }
 }
 

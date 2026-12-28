@@ -1483,6 +1483,78 @@ td .cell-who {
 .terms-check > a {
   flex: none;
 }
+body:has(.auth-card) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+.page-status:has(> .auth-card) {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  justify-content: center;
+}
+.page-status > .auth-card {
+  width: 100%;
+  max-width: calc(var(--space-96) * 4 + var(--space-16));
+  padding: var(--space-40) var(--space-32);
+}
+.auth-card > h1 {
+  font-size: var(--text-display);
+  line-height: var(--leading-display);
+}
+.auth-card > h1,
+.auth-card > p {
+  text-align: center;
+  word-break: keep-all;
+}
+.auth-card > .auth-note {
+  text-align: start;
+}
+.auth-card > h1 + p {
+  margin-top: var(--space-12);
+}
+.auth-lead {
+  color: var(--fg-muted);
+}
+.auth-card .actions,
+.auth-card .actions > form {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-8);
+  width: 100%;
+}
+.auth-card form > .actions {
+  margin-top: var(--space-24);
+}
+.auth-card .actions .btn {
+  width: 100%;
+  min-height: calc(var(--space-40) + var(--space-4));
+}
+.auth-card .terms-check {
+  align-items: stretch;
+  gap: var(--space-8);
+  min-height: calc(var(--space-40) + var(--space-4));
+  margin-top: 0;
+}
+.auth-card .terms-check > .checkbox {
+  flex: 1;
+  align-items: center;
+}
+.auth-card .terms-check > a {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: calc(var(--space-40) + var(--space-4));
+}
+.auth-card .disclosure > summary {
+  min-height: calc(var(--space-40) + var(--space-4));
+}
+.auth-card > .privacy-link a {
+  display: inline-block;
+  min-height: var(--hit-min);
+}
 .status-card .disclosure-panel > * + * {
   margin-top: var(--space-12);
 }
@@ -2682,6 +2754,13 @@ ol.hangul {
   .status-card {
     padding: var(--space-20);
   }
+  .page-status > .auth-card {
+    padding: var(--space-32) var(--space-20);
+  }
+  .auth-card > h1 {
+    font-size: var(--text-section);
+    line-height: var(--leading-section);
+  }
 }
 
 @media (min-width: 1200px) {
@@ -2861,4 +2940,4 @@ ol.hangul {
   line-height: var(--leading-title);
 }
 `;
-export const SITE_CSS_HASH = "4dfcc069ec6a5de9";
+export const SITE_CSS_HASH = "4b81df00fa9278bc";

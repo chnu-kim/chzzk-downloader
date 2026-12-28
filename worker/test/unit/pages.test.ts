@@ -15,9 +15,9 @@ import { csrfInput, dataTable, disclosure, errorSummary, field, linkButton, noti
 import type { DoneView, TermsView } from "../../src/store/types";
 
 const CONFIG = { authorizeUrl: "https://chzzk.example.invalid/authorize", publicOrigin: "https://worker.test" } as unknown as Config;
-/** 이용약관 동의 화면 시행일(2027-02-01 KST) 전과 정각 */
-const BEFORE = Date.UTC(2027, 0, 15);
-const AFTER = Date.parse("2027-02-01T00:00:00+09:00");
+/** 이용약관 동의 화면 시행일(2026-12-30 KST) 전과 정각 */
+const BEFORE = Date.UTC(2026, 11, 28);
+const AFTER = Date.parse("2026-12-30T00:00:00+09:00");
 const CH = "0".repeat(30) + "c3";
 const CSRF = "C".repeat(43);
 const view = (o: Partial<DoneView>): DoneView => ({ kind: "web", status: "denied", channelName: "합성채널", channelId: CH, inviteOwnerName: null, denyReason: null, ...o });
@@ -64,7 +64,7 @@ function expectSkeleton(t: string): void {
   // h1 정확히 하나
   expect(countOf(t, /<h1[ >]/g)).toBe(1);
   // main의 첫 자식은 알림 배너(section)·오류 요약·위치 줄 nav 0개 이상 → h1(ADR-0037). 띠 셸의 띠·틀 div와 상태 판 div는 걷어 내고 본다
-  const inner = mainOf(t).replace(/^(?:<div class="(?:band[^"]*|frame[^"]*|status-card)">)+/, "");
+  const inner = mainOf(t).replace(/^(?:<div class="(?:band[^"]*|frame[^"]*|status-card[^"]*)">)+/, "");
   expect(/^<(section aria-label(?:ledby)?=|nav aria-label="현재 위치"|h1)/.test(inner)).toBe(true);
   // 헤더: 앱 아이콘 표지(꾸밈, 빈 alt) + 이름 링크 + 배지(ADR-0041 갱신, K1)
   expect(t).toMatch(new RegExp(`<a class="site-name" href="/"><img class="site-mark" src="/assets/icon\\.[0-9a-f]{16}\\.svg" alt="" width="24" height="24">${COPY.siteName}</a><span class="badge">${COPY.pill}</span>`));
@@ -582,7 +582,7 @@ describe("이용약관 동의 화면(ADR-0802)", () => {
   it("시행 뒤: 로그인 전 화면에는 ‘동의한 것으로 봅니다’가 없고 시행일은 새 판이다", () => {
     expect(loginTerms(AFTER)).toBe("");
     expect(termsEffective(AFTER - 1)).toBe("2026. 12. 24.");
-    expect(termsEffective(AFTER)).toBe("2027. 2. 1.");
+    expect(termsEffective(AFTER)).toBe("2026. 12. 30.");
   });
 
   it("새 채널: 채널 한 줄 → [필수] 체크 둘 → 버튼 둘(채움 하나), 흐름·판 숨은 칸, 루프백 CSP, 지우기 줄 없음", async () => {
@@ -592,7 +592,7 @@ describe("이용약관 동의 화면(ADR-0802)", () => {
     expectSkeleton(t);
     expect(t).toContain("&lt;b&gt;이름");
     expect(t).toContain('name="flow" value="ffffffffffffffffffffff"');
-    expect(t).toContain('name="version" value="2027-02-01"');
+    expect(t).toContain('name="version" value="2026-12-30"');
     expect(countOf(t, /btn btn-primary/g)).toBe(1);
     expect(t.indexOf("[필수] 만 14세 이상입니다")).toBeLessThan(t.indexOf('value="agree"'));
     expect(t.indexOf('value="agree"')).toBeLessThan(t.indexOf('value="decline"'));
@@ -623,19 +623,18 @@ describe("이용약관 동의 화면(ADR-0802)", () => {
 });
 
 describe("loginConfirmPage", () => {
-  it("h1 → 순서 셋(ol) → 경고(라이브 영역 아님) → 약관 한 줄 → [계속] 하나(채움 lg) → 처리방침 보조 줄, action 없는 폼, 링크 묶음 없음, 루프백 CSP", async () => {
+  it("h1 → 흐린 경고 한 줄(알림 상자 아님) → 약관 한 줄 → [계속] 하나(채움 lg) → 처리방침 보조 줄, action 없는 폼, 링크 묶음 없음, 루프백 CSP", async () => {
     const res = loginConfirmPage(CONFIG, BEFORE);
     expect(res.headers.get("Content-Security-Policy")).toContain("http://127.0.0.1:*");
     const t = await res.text();
     expectSkeleton(t);
     expect(h1Text(t)).toBe(COPY.loginTitle);
-    const s = COPY.loginSteps;
-    expect(t).toContain(`<ol class="steps" aria-label="${s.a11y}"><li>${s.chzzk}</li><li>${s.signIn}</li><li>${s.back}</li></ol>`);
+    expect(t).not.toContain('class="steps"');
     expect(countOf(t, /class="btn btn-primary btn-lg"/g)).toBe(1);
     expect(countOf(t, /<form/g)).toBe(1);
     expect(t).toContain('<form method="post">');
-    expect(t).toContain("tone-warning");
-    expect(t).toContain(COPY.loginWarning);
+    expect(t).toContain(`<div class="status-card auth-card"><h1>${COPY.loginTitle}</h1><p class="auth-lead">${COPY.loginWarning}</p>`);
+    expect(t).not.toContain("tone-warning");
     expect(t).not.toContain('role="alert"');
     expect(t).not.toContain('role="status"');
     // 약관 한 줄은 버튼 바로 앞, 처리방침은 버튼 바로 아래 흐린 링크다. 개인정보 안내 목록은 없다(ADR-0901)
@@ -646,7 +645,8 @@ describe("loginConfirmPage", () => {
     // 처음으로 등 다른 길로 새는 링크 묶음이 없다
     expect(countOf(t, /<ul class="status-links">/g)).toBe(0);
     expect(t).not.toContain(`>${COPY.home}</a>`);
-    expect(t).toContain(MAIL);
+    // 문의 메일은 바닥글에만 있다
+    expect(mainOf(t)).not.toContain("mailto:");
     expect(t).not.toContain('class="code"');
     expect(t).not.toContain("/#start");
   });

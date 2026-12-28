@@ -146,8 +146,11 @@ pub fn dispatch(cmd: &str, a: &Args) -> Res<()> {
             )
         }
         "seed-mac" => {
-            a.only(&[])?;
-            seed_mac(&S3::from_env()?)
+            a.only(&["pubkey"])?;
+            seed_mac(
+                &S3::from_env()?,
+                &read_pubkey(Path::new(&a.req("pubkey")?))?,
+            )
         }
         "keygen" => {
             a.only(&["out"])?;
@@ -590,8 +593,9 @@ pub fn promote(t: &Train, s3: &S3, dir: &Path, version: &str) -> Res<String> {
 /// 맥 줄의 첫 자리(cicd.md 구현 중 변경 143): 맥 줄이 비어 있고 지금 releases/latest.json이 나누기 전 모양이면, 그 버전의
 /// 맥 파일을 releases-mac/<v>/로 옮겨 적고 맥 줄의 latest로 삼는다. 이어지는 승격이 맥 항목을 latest.json에서 빼도
 /// 맥 사용자가 받던 파일이 사라지지 않는다. 파일과 서명은 바이트 그대로고, 매니페스트는 맥 항목의 주소만 바뀐다.
+/// 맥 줄의 latest로 삼기 전에 보통 배포와 같은 검사(해시·서명·주소)를 옮긴 사본에 한다. 그사이 기본 줄이 되돌려졌으면 멈춘다.
 /// 여러 번 불러도 같다(맥 줄의 latest가 있으면 아무것도 하지 않고, 중간에 멈췄으면 이어서 끝낸다)
-pub fn seed_mac(s3: &S3) -> Res<()> {
+pub fn seed_mac(s3: &S3, pubkey: &str) -> Res<()> {
     let (from, to) = (manifest::MAIN, manifest::MAC);
     if s3.get(&to.latest())?.is_some() {
         println!("seed-mac: 맥 줄이 이미 있다");
@@ -661,6 +665,10 @@ pub fn seed_mac(s3: &S3) -> Res<()> {
     )?;
     put_immutable(s3, &to.key(&version, "manifest.json"), &bytes)?;
     put_immutable(s3, &to.key(&version, "previous"), b"none")?;
+    verify(&to, &Source::S3(s3), &version, pubkey, None, false)?;
+    if s3.get(&from.latest())?.map(|x| x.0).as_deref() != Some(lb.as_slice()) {
+        return fail("옮기는 동안 releases/latest.json이 바뀌었다 — 다시 실행한다");
+    }
     if let Put::Precondition = s3.put_new(&to.latest(), &bytes)?
         && s3.get(&to.latest())?.map(|x| x.0).as_deref() != Some(bytes.as_slice())
     {

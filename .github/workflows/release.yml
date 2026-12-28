@@ -113,7 +113,7 @@ jobs:
         with:
           name: xtask-bin-${{ github.run_id }}
           path: target/ci/xtask-bin/
-          retention-days: 1
+          retention-days: 7 # 맥 러너를 며칠 기다려도 이어서 돌 수 있게
           if-no-files-found: error
 
   # Linux: glibc 하한을 위해 ubuntu 22.04 컨테이너에서 만든다(ci.yml bundle-linux와 같다). 설치 스모크는 24.04 호스트
@@ -578,7 +578,7 @@ jobs:
         with:
           name: release-${{ needs.gate.outputs.version }}-darwin
           path: target/ci/bundle/
-          retention-days: 1
+          retention-days: 7 # 맥 러너를 며칠 기다려도 이어서 돌 수 있게
           if-no-files-found: error
 
 

@@ -94,7 +94,7 @@ describe("스키마 대조(release/latest.schema.json)", () => {
     const updaterKeys = expectedArtifacts(TABLE, "0.2.0").flatMap((a) => a.updater);
     expect(updaterKeys).toHaveLength(6);
     expect(Object.keys(m.platforms).sort()).toEqual([...updaterKeys].sort());
-    expect(Object.keys(m.platforms).sort()).toEqual([...SCHEMA.properties.platforms.required].sort());
+    expect(Object.keys(m.platforms).sort()).toEqual(Object.keys(SCHEMA.properties.platforms.properties).sort());
     for (const a of expectedArtifacts(TABLE, "0.2.0")) {
       for (const key of a.updater) {
         const p = m.platforms[key];

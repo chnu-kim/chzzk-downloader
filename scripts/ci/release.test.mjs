@@ -528,6 +528,15 @@ test('probeVerifyWorker: 가짜 Worker(worker-stub)와 계약 — 맞는 토큰 
   }
 });
 
+test('probeVerifyWorker: 맥 줄은 그 자리를 아는 Worker만 통과한다(HTML 404면 올리기 전에 멈춘다)', async () => {
+  const key = 'releases-mac/latest.json';
+  const probe = (status, type, k = key) => probeVerifyWorker({ base: 'https://dist.example.test', token: 't', key: k, fetchImpl: async () => new Response('x', { status, headers: { 'content-type': type } }) });
+  assert.equal((await probe(200, 'application/json')).code, 0);
+  assert.equal((await probe(404, 'application/json')).code, 0);
+  assert.equal((await probe(404, 'text/html; charset=utf-8')).code, 1);
+  assert.equal((await probe(404, 'text/html; charset=utf-8', 'releases/latest.json')).code, 0);
+});
+
 test('release.yml: VERIFY_VIA는 변수 그대로 preflight·publish·verify에, stage·rollback에는 없다', () => {
   const rel = readFileSync(join(ROOT, '.github/workflows/release.yml'), 'utf8');
   const block = (id) => new RegExp(`^ {2}${id}:\\n(?:(?: {4}|\\n).*\\n)+`, 'm').exec(rel)?.[0] ?? '';
@@ -739,7 +748,7 @@ function fakeFetch(table) {
 }
 const OK_TABLE = () => ({
   '/health': [{ status: 200, body: JSON.stringify({ ok: true, build: 'abc1234' }) }],
-  '/update/0.0.0?os=windows': [{ status: 200, body: JSON.stringify({ version: '1.2.0' }) }],
+  '/update/0.0.0': [{ status: 200, body: JSON.stringify({ version: '1.2.0' }) }],
   'garbage /update/0.0.0': [{ status: 401 }],
   '/update/1.2.0': [{ status: 204 }],
   '/admin': [{ status: 303 }],
@@ -772,6 +781,7 @@ test('runWorkerChecks: 정상은 0, 요청은 늘 redirect manual이고 인증�
   assert.deepEqual(anon, ['/health', '/releases/1.2.0/SHA256SUMS', '/releases/latest.json']);
   const garbage = r.f.calls.filter((c) => c.init.headers.authorization === `Bearer ${GARBAGE_BEARER}`).map((c) => c.path);
   assert.deepEqual(garbage, ['/update/0.0.0']);
+  assert.ok(r.f.calls.some((c) => c.url.endsWith('/update/0.0.0?os=windows')), '맥 항목이 합쳐지지 않는 답과 견준다');
   for (const c of r.f.calls.filter((x) => x.init.headers.authorization && !garbage.includes(x.path))) assert.equal(c.init.headers.authorization, 'Bearer tok-secret');
   assert.equal(r.f.calls.filter((x) => x.init.headers.authorization === 'Bearer tok-secret').length, 5);
   const all = r.logs.join('\n');
@@ -1035,7 +1045,9 @@ test('site.yml: 앱을 빌드하지 않고, 배포 작업은 release.yml deploy-
   assert.match(d, /WORKER_DEPLOY_KIND: site/);
   assert.match(d, /needs: \[gate, xtask, worker-bundle, compat\]/);
   assert.match(d, /github\.ref == 'refs\/heads\/master'/);
-  for (const id of ['xtask', 'worker-bundle']) assert.equal(from(job(site, id)), from(job(rel, id)), id);
+  // release.yml은 맥을 며칠 기다릴 수 있어 xtask를 더 오래 둔다(cicd.md 구현 중 변경 143)
+  const keep = (t) => t.replace(/retention-days: \d+.*/g, 'retention-days: N');
+  for (const id of ['xtask', 'worker-bundle']) assert.equal(keep(from(job(site, id))), keep(from(job(rel, id))), id);
   for (const id of ['gate', 'xtask', 'worker-bundle', 'compat']) assert.doesNotMatch(job(site, id), /secrets\.|environment:/, id);
   const ci = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8');
   for (const n of SITE_REQUIRED_JOBS) assert.match(ci, new RegExp(`^    name: ${n}$`, 'm'), n);

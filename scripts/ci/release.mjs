@@ -792,6 +792,10 @@ export async function probeVerifyWorker({ base, token, key = LATEST_KEY, fetchIm
   try {
     const r = await fetchImpl(`${base}/${key}`, { method: 'GET', redirect: 'manual', headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(timeoutMs) });
     await r.body?.cancel().catch(() => {});
+    // 맥 줄을 모르는 옛 Worker는 그 자리에 HTML 404를 준다. 아는 Worker의 404(아직 없는 객체)는 JSON이다(worker.md 구현 중 변경 137)
+    if (r.status === 404 && key !== LATEST_KEY && !/^application\/json\b/.test(r.headers?.get('content-type') ?? '')) {
+      return { code: 1, status: 404, message: '태그 릴리스 Worker 프로브 실패(HTTP 404): 나가 있는 Worker가 이 배포 줄을 모른다(deploy-worker가 먼저다)' };
+    }
     if (r.status === 200 || r.status === 404) return { code: 0, status: r.status };
     const why = r.status === 401 || r.status === 403 ? '토큰이 Worker secret과 다르다(환경 release의 CI_VERIFY_TOKEN을 확인한다)' : 'Worker 응답이 예상 밖이다';
     return { code: 1, status: r.status, message: `태그 릴리스 Worker 프로브 실패(HTTP ${r.status}): ${why}` };
@@ -863,7 +867,7 @@ async function cmdPublish(env) {
     sums: ['sums', '--dir', stage],
     manifest: ['manifest', '--dir', stage, '--version', version, '--pub-date', env.RELEASE_PUB_DATE ?? '', '--base-url', env.DIST_BASE_URL, ...(np.file ? ['--notes', np.file] : [])],
     put: ['put', '--dir', stage, '--version', version],
-    'seed-mac': ['seed-mac'],
+    'seed-mac': ['seed-mac', '--pubkey', pub],
     // 마지막: 이 줄의 latest.json(CAS)
     promote: ['promote', '--dir', stage, '--version', version],
   };

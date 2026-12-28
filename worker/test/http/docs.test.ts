@@ -249,7 +249,7 @@ describe("문서 본문의 사실은 코드 상수와 같다", () => {
 
 describe("문서의 앱 화면 그림(spec-design §8.1, ADR-0040)", () => {
   it("/docs/range는 구간을 정한 다운로드 창과 그 구간 부분, /docs/download는 화질 목록, /docs/settings는 설정 그림, /docs/jobs는 다운로드 목록, /docs/editors는 편집자 목록, /docs/account는 계정 메뉴: 스크롤 틀 + 다크 source + 라이트 img, 비지 않은 alt, 캡션에 촬영 OS(5·6회차 docs-missing-figures)", async () => {
-    for (const [slug, shot, w, h, example] of [["editors", "shot-editors", 680, 158, "채널"], ["range", "shot-range", 704, 584, "채널과 영상"], ["range", "shot-range-card", 412, 258, "영상"], ["download", "shot-quality", 704, 584, "채널과 영상"], ["settings", "shot-settings", 704, 900, "채널과 영상"], ["jobs", "shot-jobs", 704, 482, "채널과 영상"], ["account", "shot-account", 704, 204, "채널"]] as const) {
+    for (const [slug, shot, w, h, example] of [["editors", "shot-editors", 680, 158, "채널"], ["range", "shot-range", 704, 584, "채널과 영상"], ["range", "shot-range-card", 412, 258, "영상"], ["download", "shot-quality", 704, 584, "채널과 영상"], ["settings", "shot-settings", 704, 900, "채널과 영상"], ["jobs", "shot-jobs", 704, 520, "채널과 영상"], ["account", "shot-account", 704, 204, "채널"]] as const) {
       const t = mainOf(await (await new Browser().get(`/docs/${slug}`)).text());
       // 구간 문서는 그림 둘(다운로드 창·타임라인)이다
       expect(count(t, /<figure class="shot(?: shot-end)?(?: shot-small)?(?: shot-phone)?">/g)).toBe(slug === "range" ? 2 : 1);

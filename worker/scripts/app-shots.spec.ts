@@ -79,7 +79,7 @@ const HLS_TOTAL = 5_476_083_302;
 const row = (id: number, videoNo: number, title: string, over: Parameters<typeof job>[1] = {}) =>
   job(id, { title, channelName: CHANNEL, channelId: CHANNEL_ID, content: { kind: 'video', videoNo }, thumb: thumbOf(videoNo), ...over });
 const running = () => row(1, 6, TITLES.a, { status: 'running', progress: withEta(prog()) });
-/** 랜딩 첫 그림: 내 채널의 영상 카드. 하나는 받는 중(아래 막대에 진행률), 둘은 이미 받았다 */
+/** 랜딩 첫 그림: 내 채널의 영상 카드. 하나는 받는 중(위 막대의 단추와 카드에 진행률), 둘은 이미 받았다 */
 const got = (videoNo: number, title: string) => libraryRecord(videoNo, { content: { kind: 'video', videoNo }, channelId: CHANNEL_ID, channelName: CHANNEL, title, finishedAt: FINISHED_AT });
 const HOME: Screen = {
   id: '웹 채널 화면',
@@ -100,8 +100,8 @@ const JOBS: Screen = {
   }),
   drive: async (app) => {
     await openJobs(app);
-    // 끝까지 내린다: 완료 묶음의 행이 통째로 보인다
-    await app.page.locator('.download-panel').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    // 초점 테두리는 그림에서 뺀다
+    await app.page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   },
   ready: (p) => p.getByRole('article', { name: jobRowName(TITLES.a) }),
 };
@@ -115,6 +115,8 @@ const RESUME: Screen = {
     jobs: [
       row(1, 6, TITLES.a, { status: 'paused', partialBytes: 2_362_232_013, partialTotalBytes: 4_294_967_296 }),
       row(2, 5, TITLES.d, { status: 'paused', playbackKind: 'liveRewindHls', partialBytes: 1_187_466_300, partialTotalBytes: HLS_TOTAL }),
+      // 그림에서 숨기는 묶음: 두 행 아래에 면이 이어지게 한다
+      row(5, 3, TITLES.c, { status: 'completed', finalBytes: 1_288_490_189, finishedAt: FINISHED_AT }),
     ],
   }),
 };
@@ -220,7 +222,7 @@ const ACCOUNT: Screen = {
   ready: (p) => p.getByRole('menuitem', { name: '로그아웃…' }),
 };
 
-/** 앱 창의 최소 높이(tauri.conf.json minHeight). 채널 화면 그림은 이 높이의 창이라 아래 막대까지 한 화면이다 */
+/** 앱 창의 최소 높이(tauri.conf.json minHeight). 채널 화면 그림은 이 높이의 창이다 */
 const APP_MIN_H = 520;
 /** 다운로드 창 그림의 창 높이: 다운로드 창의 위 끝이 머리줄(56)과 채널 이름(75) 사이에 와서 뒤 화면의 글자가 반쯤 가려지지 않는다 */
 const DIALOG_H = 584;
@@ -234,9 +236,9 @@ export const SHOTS: Shot[] = [
   // 구간 부분(재생 줄·타임라인·시각 칸·안내 줄): 창 왼쪽 칸의 아래쪽. 740 창이면 이 칸이 랜딩 카드(1024 폭에서 428)에 통째로 들고, 높이는 옆 카드 그림(shot-jobs-active)과 같다
   { name: 'shot-range-card', scene: RANGE, viewport: { width: 740, height: APP_MIN_H }, clip: { x: 20, y: 226, width: 412, height: 258 }, inside: [{ selector: '.download-times', count: 1 }, { selector: '[data-timeline]', count: 1 }], texts: MARKS },
   { name: 'shot-range-card-narrow', scene: RANGE, viewport: { width: 332, height: 900 }, clip: { x: 16, y: 228, width: 300, height: 190 }, inside: [{ selector: '.download-times', count: 1 }, { selector: '[data-timeline]', count: 1 }], texts: MARKS },
-  // 펼친 목록과 그 아래 막대만(목록의 높이는 420까지라 세 묶음이 다 보이게 받는 중은 하나다)
-  { name: 'shot-jobs', scene: JOBS, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X, y: 418, width: APP_W, height: 482 }, inside: [{ selector: 'section.surface', count: 3 }], texts: [TITLES.a, TITLES.b, TITLES.c] },
-  { name: 'shot-jobs-active', scene: RESUME, viewport: { width: APP_MIN_W, height: 720 }, clip: { x: APP_X, y: 395, width: CROP_W, height: 258 }, inside: [], texts: [TITLES.a, TITLES.d], hide: ['.list h3', 'article button'] },
+  // 위 막대의 단추 아래 뜬 목록까지 창 하나
+  { name: 'shot-jobs', scene: JOBS, viewport: { width: APP_MIN_W, height: APP_MIN_H }, clip: { x: APP_X, y: 0, width: APP_W, height: APP_MIN_H }, inside: [{ selector: '.job-group', count: 3 }, { selector: '.download-panel', count: 1 }], texts: [TITLES.a, TITLES.b, TITLES.c] },
+  { name: 'shot-jobs-active', scene: RESUME, viewport: { width: APP_MIN_W, height: 720 }, clip: { x: 287, y: 79, width: 412, height: 258 }, inside: [], texts: [TITLES.a, TITLES.d], hide: ['.list-head', '.job-group h3', '.job-group ~ .job-group'] },
   { name: 'shot-editors', scene: EDITORS, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X + 12, y: 448, width: CROP_W, height: 158 }, inside: [], texts: ['편집자 하나', '편집자 둘'] },
   { name: 'shot-editors-narrow', scene: EDITORS, viewport: { width: 340, height: 900 }, clip: { x: 20, y: 432, width: 300, height: 190 }, inside: [], texts: ['편집자 하나', '편집자 둘'] },
   { name: 'shot-settings', scene: SETTINGS, viewport: { width: APP_MIN_W, height: 900 }, clip: { x: APP_X, y: 0, width: APP_W, height: 900 }, inside: [{ selector: 'h1', count: 1 }, { selector: 'section.surface', count: 2 }] },
@@ -282,7 +284,7 @@ for (const shot of SHOTS) {
       expect(await page.evaluate(() => devicePixelRatio), '기기 배율 2.5').toBe(SCALE);
       // 잘림 값 재기(APP_SHOTS_MEASURE=1): 요소 상자를 찍고 전체 화면만 남긴다(그림 파일은 쓰지 않는다)
       if (process.env.APP_SHOTS_MEASURE === '1') {
-        const sel = ['form.urlbar', '.list h2', 'article', '.video-card', 'h1', 'h2', 'main button', 'section.surface', '[role="menu"]', 'header', '[data-timeline]', '.track', '.range-length', 'dialog input', '[role="dialog"] input', '[role="dialog"] button', '.stage', '.download-panel', '.bar-row', '[role="dialog"]', '.download-length', '[role="dialog"] .help'];
+        const sel = ['form.urlbar', '.list h2', 'article', '.video-card', 'h1', 'h2', 'main button', 'section.surface', '[role="menu"]', 'header', '[data-timeline]', '.track', '.range-length', 'dialog input', '[role="dialog"] input', '[role="dialog"] button', '.stage', '.download-panel', '.job-group', '.list-head', '.panel-foot', '[role="dialog"]', '.download-length', '[role="dialog"] .help'];
         const rects = await page.evaluate((ss) => ss.map((q) => [q, [...document.querySelectorAll(q)].slice(0, 4).map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]; })]), sel);
         console.log(`measure ${shot.name}-${scheme} ${JSON.stringify(rects)}`);
         mkdirSync(PNG_DIR, { recursive: true });

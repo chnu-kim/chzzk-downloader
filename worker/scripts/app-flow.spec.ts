@@ -147,10 +147,10 @@ for (const [name, size] of Object.entries(SIZES)) for (const scheme of ['light',
     await reveal(go);
     await moveTo(await center(go));
     await page.mouse.click(at.x, at.y);
-    // 창이 닫히고 아래 막대에 진행이 보인다
-    const bar = page.locator('.bar-row');
+    // 창이 닫히고 위 막대에 다운로드 단추가 생긴다
+    const bar = page.locator('.download-toggle');
     for (let i = 0; i < 20 && !(await bar.isVisible()); i++) await frame();
-    await expect(bar).toContainText(TITLES.a);
+    await expect(bar).toBeVisible();
     await expect(win).toHaveCount(0);
     // 진행 글자와 알림을 포인터가 가리지 않게 빈 곳으로 비킨다
     await moveTo(size.rest, 0.5);

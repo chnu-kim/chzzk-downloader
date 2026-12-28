@@ -298,6 +298,7 @@ async fn v070_failed_recording_upgrade() {
         v: 1,
         next_id: 2,
         jobs: vec![v070_live_record(&out, JobStatus::Failed)],
+        ..JobsFile::default()
     };
     std::fs::create_dir_all(dir.path().join("data")).unwrap();
     atomic_write(
@@ -359,6 +360,7 @@ fn v070_two_records(dir: &std::path::Path, status: JobStatus) -> std::path::Path
         v: 1,
         next_id: 3,
         jobs: vec![a, b],
+        ..JobsFile::default()
     };
     std::fs::create_dir_all(dir.join("data")).unwrap();
     atomic_write(

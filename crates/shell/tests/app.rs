@@ -566,6 +566,7 @@ fn open_with_completed(root: &Path, server: &MockServer, output: &Path) -> App {
         v: JOBS_VERSION,
         next_id: 2,
         jobs: vec![rec],
+        ..JobsFile::default()
     };
     std::fs::write(data.join(JOBS_FILE), JobStore::encode(&file).unwrap()).unwrap();
     open(root, server)
@@ -591,6 +592,88 @@ async fn removed_library_record_does_not_come_back() {
     let app = open(t.path(), &server);
     assert!(records(&app).is_empty());
     assert!(file.is_file());
+}
+
+/// 기록을 지우다 작업 목록이나 받은 기록을 저장하지 못하면 지우지 않는다: 오류를 돌려주고 기록이 다시 보이며, 다시 켜도
+/// 그대로다. 저장할 수 있게 되면 지워지고 되살아나지 않는다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_record_is_removed_only_when_both_files_are_saved() {
+    use chzzk_shell::dto::LibraryRemoveStage::{Commit, Hold};
+    for blocked in ["jobs.json", "library.json"] {
+        let t = TempDir::new().unwrap();
+        let server = MockServer::start().await;
+        let file = t.path().join("완료.mp4");
+        std::fs::write(&file, b"x").unwrap();
+        let app = open_with_completed(t.path(), &server, &file);
+        app.manager.flush();
+        let path = t.path().join("data").join(blocked);
+        let before = std::fs::read(&path).unwrap();
+        let id = app.list_library().unwrap()[0].id;
+        // 같은 이름의 폴더가 있으면 그 파일을 쓰지 못한다
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir_all(path.join("x")).unwrap();
+        app.library_remove(id, Hold).await.unwrap();
+        assert!(app.list_library().unwrap().is_empty());
+        app.library_remove(id, Commit).await.unwrap_err();
+        assert_eq!(app.list_library().unwrap().len(), 1, "{blocked}");
+        app.manager.flush();
+        drop(app);
+
+        std::fs::remove_dir(path.join("x")).unwrap();
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::write(&path, before).unwrap();
+        let app = open(t.path(), &server);
+        assert_eq!(app.list_library().unwrap().len(), 1, "{blocked}");
+        app.remove_library_record(id).await.unwrap();
+        drop(app);
+        let app = open(t.path(), &server);
+        assert!(app.list_library().unwrap().is_empty(), "{blocked}");
+        assert!(file.is_file());
+    }
+}
+
+/// 옮긴 파일의 기록을 지우면, 받다 만 채팅 때문에 옛 자리에 남아 있던 더 이른 완료도 목록에서 빠진다. 남기면 다음 시작이 옛
+/// 자리의 기록으로 되살린다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn removing_a_moved_record_takes_the_completion_left_behind() {
+    use chzzk_shell::chat::{ChatPhase, ChatState};
+    let t = TempDir::new().unwrap();
+    let server = MockServer::start().await;
+    let out = t.path().join("a.mp4");
+    let app = open_with_completed(t.path(), &server, &out);
+    app.wait_opening_check();
+    app.manager.flush();
+    drop(app);
+    let data = t.path().join("data");
+    std::fs::remove_file(data.join("library.json")).unwrap();
+    let path = data.join("jobs.json");
+    let mut file: chzzk_shell::jobs::JobsFile =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let mut later = file.jobs[0].clone();
+    (later.id, later.finished_at) = (JobId(2), Some(3));
+    file.jobs[0].chat = Some(ChatState {
+        phase: ChatPhase::Paused,
+        ..ChatState::waiting(chzzk_core::chat::SubtitleFormat::Ass, later.on_existing)
+    });
+    file.jobs.push(later);
+    std::fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
+    std::fs::write(t.path().join("a.chat.jsonl.part"), b"x").unwrap();
+
+    let app = open(t.path(), &server);
+    let moved = t.path().join("b.mp4");
+    std::fs::write(&moved, b"x").unwrap();
+    let id = app.list_library().unwrap()[0].id;
+    app.files.relink(id, &moved).unwrap();
+    let outputs: Vec<_> = app.manager.list().into_iter().map(|j| j.output).collect();
+    assert_eq!(
+        outputs,
+        [out, moved].map(|p| p.to_string_lossy().into_owned())
+    );
+    app.remove_library_record(id).await.unwrap();
+    assert!(app.manager.list().is_empty());
+    drop(app);
+    let app = open(t.path(), &server);
+    assert!(app.list_library().unwrap().is_empty());
 }
 
 /// 받은 기록 command의 앱 몸통: 목록 모양, 없는 번호, 파일 확인 상한, 열 대상.

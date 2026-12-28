@@ -7,7 +7,7 @@ mod common;
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -23,7 +23,7 @@ use chzzk_shell::library_files::{
 };
 use chzzk_shell::{ErrorCode, JobId};
 use common::fake::{ChatScript, FakeBackend, Script};
-use common::harness::{Harness, request, until};
+use common::harness::{Harness, manager, request, unsavable, until};
 use tempfile::TempDir;
 
 const CHANNEL: &str = "000000000000000000000000000000e5";
@@ -236,6 +236,31 @@ impl Lab {
         Lab { files, probe, h }
     }
 
+    /// `broken`인 동안 받은 기록을 저장하지 못한다. 작업 목록은 저장한다.
+    fn unsavable(broken: &Arc<AtomicBool>) -> Self {
+        let mut h = Harness::new(1);
+        let data = h.dir.path().join("data");
+        h.mgr = manager(&data, &h.fake, unsavable(&data, broken));
+        Self::over(h, LIMITS)
+    }
+
+    /// 지금 디스크에 있는 것만으로 다시 연다(앱이 꺼졌다). 기록의 자리와 작업의 자리를 준다.
+    fn after_crash(&self) -> (Vec<PathBuf>, Vec<PathBuf>) {
+        let after = TempDir::new().unwrap();
+        std::fs::create_dir_all(after.path().join("data")).unwrap();
+        for f in ["data/jobs.json", "data/library.json"] {
+            if self.h.dir.path().join(f).exists() {
+                std::fs::copy(self.h.dir.path().join(f), after.path().join(f)).unwrap();
+            }
+        }
+        let again = common::harness::open_with(after.path(), &self.h.fake, 1, false);
+        let records = again.library().unwrap().records();
+        (
+            records.iter().map(|r| r.output.clone()).collect(),
+            again.list().iter().map(|j| (&j.output).into()).collect(),
+        )
+    }
+
     fn dir(&self) -> PathBuf {
         self.h.dir.path().join("files")
     }
@@ -311,6 +336,7 @@ fn record(no: u64, output: impl Into<PathBuf>, bytes: usize) -> LibraryRecord {
         replaced: false,
         linked_video: None,
         range_unknown: false,
+        earlier: Vec::new(),
     }
 }
 
@@ -656,6 +682,39 @@ async fn open_and_reveal_judge_like_the_download_list() {
     assert_eq!(e.code, ErrorCode::FileMissing);
 }
 
+/// 다른 영상으로 바뀐 파일은 '다른 파일'로 보이므로 열지도 보여 주지도 않는다. 제때 확인하지 못하면 OS에 맡긴다.
+#[tokio::test(start_paused = true)]
+async fn open_and_reveal_refuse_another_video() {
+    let t = TempDir::new().unwrap();
+    let at = |n: &str| t.path().join(n);
+    let mut limits = LIMITS;
+    limits.path = SHORT;
+    let lab = Lab::with(
+        limits,
+        [
+            record(1, at("바뀜.mp4"), 1),
+            LibraryRecord {
+                replaced: true,
+                ..record(2, at("덮임.mp4"), 1)
+            },
+            record(3, at("커짐.mp4"), 1),
+        ],
+    );
+    put(&at("바뀜.mp4"), &video(9, "제목", 0));
+    put(&at("덮임.mp4"), &video(9, "제목", 0));
+    put(&at("커짐.mp4"), &video(3, "제목", 0));
+    for id in [1, 2] {
+        assert_eq!(lab.state(id), LibraryFileState::Different);
+        let e = lab.files.open_target(id).unwrap_err();
+        assert_eq!(e.code, ErrorCode::FileMissing, "{id}");
+        let e = lab.files.reveal_target(id).unwrap_err();
+        assert_eq!(e.code, ErrorCode::FileMissing, "{id}");
+    }
+    assert_eq!(lab.files.open_target(3).unwrap(), at("커짐.mp4"));
+    lab.probe.stick(at("바뀜.mp4"));
+    assert_eq!(lab.files.open_target(1).unwrap(), at("바뀜.mp4"));
+}
+
 // ----- 다시 잇기 -----
 
 /// 옮긴 파일을 이으면 자리와 크기만 바뀐다. 이 파일을 만든 완료 작업도 함께 옮긴다.
@@ -676,6 +735,7 @@ async fn relink_moves_the_record_and_its_job() {
         LibraryRecord {
             output: moved.clone(),
             bytes: Some(body.len() as u64),
+            earlier: vec![before.output.clone()],
             ..LibraryRecord::clone(&before)
         }
     );
@@ -709,6 +769,172 @@ async fn relink_survives_a_crash_before_jobs_json() {
     let records = again.library().unwrap().records();
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].output, moved);
+    assert_eq!(again.list()[0].output, moved.to_string_lossy());
+}
+
+/// 같은 파일을 만든 완료가 둘이면 기록은 늦은 것 하나다. 둘 다 기록의 새 자리를 따르고 기록이 늘지 않는다.
+#[tokio::test(start_paused = true)]
+async fn older_completions_follow_the_record_after_a_crash() {
+    let lab = Lab::new(LIMITS);
+    lab.download(request("a"), &video(1, "제목", 0)).await;
+    lab.download(request("a"), &video(1, "제목", 0)).await;
+    lab.h.mgr.flush();
+    let jobs = lab.h.dir.path().join("data/jobs.json");
+    let old = std::fs::read(&jobs).unwrap();
+    let moved = lab.dir().join("b.mp4");
+    put(&moved, &video(1, "제목", 0));
+    let id = lab.records()[0].id;
+    assert_eq!(lab.files.relink(id, &moved).unwrap(), linked(0));
+    lab.h.mgr.flush();
+    std::fs::write(&jobs, old).unwrap();
+    let again = common::harness::open_with(lab.h.dir.path(), &lab.h.fake, 1, false);
+    assert_eq!(again.library().unwrap().records().len(), 1);
+    let list = again.list();
+    assert_eq!(list.len(), 2);
+    assert!(list.iter().all(|j| Path::new(&j.output) == moved));
+}
+
+/// 받은 기록을 저장하지 못하면 잇지 않은 것이다: 오류를 돌려주고 기록도 작업도 그대로다. 작업만 새 자리로 저장되면 다음
+/// 시작이 옛 기록에 맞춰 되돌린다. 저장할 수 있게 되면 이어진다.
+#[tokio::test(start_paused = true)]
+async fn a_relink_that_cannot_be_saved_is_an_error() {
+    let broken = Arc::new(AtomicBool::new(false));
+    let lab = Lab::unsavable(&broken);
+    let job = lab.download(request("a"), &video(1, "제목", 0)).await;
+    lab.h.mgr.flush();
+    std::fs::remove_file(lab.h.output("a")).unwrap();
+    let moved = lab.dir().join("b.mp4");
+    put(&moved, &video(1, "제목", 0));
+    put(&lab.dir().join("c.mp4"), &video(2, "제목", 0));
+    let before = lab.records();
+    broken.store(true, Ordering::SeqCst);
+    let e = lab.files.relink(before[0].id, &moved).unwrap_err();
+    assert_eq!(e.code, ErrorCode::DiskFull);
+    let ticket = lab.files.begin_scan().unwrap();
+    let e = lab.files.scan(&ticket, &lab.dir()).unwrap_err();
+    assert_eq!(e.code, ErrorCode::DiskFull);
+    drop(ticket);
+    assert_eq!(lab.records(), before);
+    assert_eq!(lab.h.job(job).output, lab.h.output("a").to_string_lossy());
+    lab.h.mgr.flush();
+    assert_eq!(
+        lab.after_crash(),
+        (vec![lab.h.output("a")], vec![lab.h.output("a")])
+    );
+
+    broken.store(false, Ordering::SeqCst);
+    assert_eq!(lab.files.relink(before[0].id, &moved).unwrap(), linked(0));
+    lab.h.mgr.flush();
+    assert_eq!(lab.after_crash(), (vec![moved.clone()], vec![moved]));
+}
+
+/// 기록을 저장하지 못하는 동안 같은 파일을 두 번 받고 목록을 비웠다. 다시 이은 뒤 작업 목록을 새로 저장하기 전에 꺼져도
+/// 옛 자리의 기록이 생기지 않는다.
+#[tokio::test(start_paused = true)]
+async fn unsaved_completions_do_not_return_to_the_old_path() {
+    let broken = Arc::new(AtomicBool::new(true));
+    let lab = Lab::unsavable(&broken);
+    for _ in 0..2 {
+        lab.download(request("a"), &video(1, "제목", 0)).await;
+    }
+    lab.h.mgr.clear_finished();
+    lab.h.mgr.flush();
+    assert_eq!(lab.after_crash().0, [lab.h.output("a")]);
+    broken.store(false, Ordering::SeqCst);
+    let moved = lab.dir().join("b.mp4");
+    put(&moved, &video(1, "제목", 0));
+    let id = lab.records()[0].id;
+    assert_eq!(lab.files.relink(id, &moved).unwrap(), linked(0));
+    lab.h.mgr.library().unwrap().flush();
+    assert_eq!(lab.after_crash(), (vec![moved], vec![]));
+}
+
+/// 같은 파일을 만든 더 이른 완료에 받다 만 채팅이 있으면 그 작업은 옛 자리에 남는다. 그래도 그 자리의 기록이 새로 생기지
+/// 않는다. 두 번 옮겨도 같다.
+#[tokio::test(start_paused = true)]
+async fn an_older_completion_left_behind_does_not_become_a_record() {
+    let lab = Lab::new(LIMITS);
+    let out = lab.h.output("a");
+    let part = ChatScript::new().part(3).wait_cancel();
+    lab.h.fake.chat_for(out.clone(), part);
+    let mut req = request("a");
+    req.save_chat = true;
+    let first = lab.download(req, &video(1, "제목", 0)).await;
+    let phase = || lab.h.job(first).chat.map(|c| c.phase);
+    until("채팅 받는 중", || phase() == Some(ChatPhase::Running)).await;
+    lab.h.mgr.pause_chat(first).unwrap();
+    until("채팅 멈춤", || phase() == Some(ChatPhase::Paused)).await;
+    lab.download(request("a"), &video(1, "제목", 0)).await;
+    let id = lab.records()[0].id;
+    assert_eq!(lab.records().len(), 1);
+    for name in ["b.mp4", "c.mp4"] {
+        let moved = lab.dir().join(name);
+        put(&moved, &video(1, "제목", 0));
+        assert_eq!(lab.files.relink(id, &moved).unwrap(), linked(0));
+        lab.h.mgr.flush();
+        let want = (vec![moved.clone()], vec![out.clone(), moved]);
+        assert_eq!(lab.after_crash(), want);
+    }
+}
+
+/// 이름에 유니코드로 적을 수 없는 글자가 든 파일은 `library.json`에 적지 못한다. 하나라도 들면 그 뒤로 아무 기록도 저장되지
+/// 않으므로 폴더에서 찾을 때 건너뛰고, 직접 고르면 바로 오류다.
+#[cfg(any(windows, target_os = "linux"))]
+#[tokio::test(start_paused = true)]
+async fn names_that_cannot_be_saved_are_left_out() {
+    #[cfg(windows)]
+    let bad = {
+        use std::os::windows::ffi::OsStringExt;
+        std::ffi::OsString::from_wide(&[0xd800, 0x2e, 0x6d, 0x70, 0x34])
+    };
+    #[cfg(target_os = "linux")]
+    let bad = {
+        use std::os::unix::ffi::OsStringExt;
+        std::ffi::OsString::from_vec(b"\xff.mp4".to_vec())
+    };
+    let lab = Lab::new(LIMITS);
+    lab.download(request("a"), &video(1, "제목", 0)).await;
+    let t = TempDir::new().unwrap();
+    put(&t.path().join(&bad), &video(2, "제목", 0));
+    put(&t.path().join("b.mp4"), &video(3, "제목", 0));
+    let id = lab.records()[0].id;
+    let e = lab.files.relink(id, &t.path().join(&bad)).unwrap_err();
+    assert_eq!(e.code, ErrorCode::InvalidInput);
+    assert_eq!(lab.scan(t.path()).linked, 1);
+    assert_eq!(lab.records().len(), 2);
+    let json = lab.library_json();
+    assert!(json.contains("b.mp4"), "저장됐다");
+}
+
+/// 같은 폴더의 다른 파일을 찾는 사이 사용자가 그 기록의 파일을 직접 골랐다. 직접 고른 것이 남는다.
+#[tokio::test(start_paused = true)]
+async fn finding_others_keeps_what_the_user_picked_meanwhile() {
+    let t = TempDir::new().unwrap();
+    let old = |n: &str| t.path().join("옛").join(n);
+    let found = |n: &str| t.path().join("찾은 곳").join(n);
+    let picked = t.path().join("고른 곳").join("둘.mp4");
+    let body = video(2, "제목", 0);
+    let lab = Lab::with(
+        LIMITS,
+        [
+            record(1, old("하나.mp4"), 1),
+            record(2, old("둘.mp4"), body.len()),
+        ],
+    );
+    put(&found("하나.mp4"), &video(1, "제목", 0));
+    put(&found("둘.mp4"), &body);
+    put(&picked, &body);
+    lab.probe.stick(found("둘.mp4"));
+    std::thread::scope(|s| {
+        let first = s.spawn(|| lab.files.relink(1, &found("하나.mp4")));
+        while lab.probe.waiting() == 0 {
+            std::thread::yield_now();
+        }
+        assert_eq!(lab.files.relink(2, &picked).unwrap(), linked(0));
+        lab.probe.release();
+        assert_eq!(first.join().unwrap().unwrap(), linked(0));
+    });
+    assert_eq!(lab.records()[1].output, picked);
 }
 
 #[tokio::test(start_paused = true)]
@@ -1214,6 +1440,7 @@ async fn scan_adds_records_with_what_the_file_says() {
             replaced: false,
             linked_video: None,
             range_unknown: false,
+            earlier: Vec::new(),
         }
     );
     for (name, title, r, unknown) in [

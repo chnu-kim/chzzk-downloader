@@ -196,6 +196,7 @@ impl Run<'_, '_> {
                     .or_else(|| resolved.meta.publish_date.clone()),
                 range: self.args.range,
                 save_chat: false,
+                live_id: None,
             };
             if let Err(e) = app.gate_command("enqueue") {
                 return report_error(self.env, app, &e);

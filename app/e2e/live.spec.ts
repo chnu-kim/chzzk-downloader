@@ -424,6 +424,22 @@ test('생방송 탭: 기다리던 방송이 끝나 버리면 녹화하지 않았
   await expect(cards(app)).toHaveCount(0);
 });
 
+test('생방송 탭: 보던 방송이 끝나고 다른 방송이 켜졌으면 녹화하지 않고 새 방송을 보인다', async ({ app }) => {
+  await openLive(app);
+  const next = { ...LIVE, liveId: 78, title: '다음 견본 방송' };
+  await app.ctl((c, [id, live]) => c.setChannel(id, { live }), [MY_CHANNEL_ID, next] as const);
+  await nowButton(app, 'card.live.start').click();
+  await expect(nowLine(app)).toContainText(next.title);
+  await expect(nowLine(app)).not.toContainText(t('live.now.off'));
+  expect(await app.args('enqueue')).toHaveLength(1);
+  // 다시 누르면 보이는 그 방송을 녹화한다
+  await nowButton(app, 'card.live.start').click();
+  await app.ctl((c, gb) => c.liveProgress(1, gb, 5), GB);
+  await expect(nowButton(app, 'action.stopRecording')).toBeVisible();
+  const enq = (await app.args('enqueue')) as { req: { liveId: number } }[];
+  expect(enq.map((e) => e.req.liveId)).toEqual([77, 78]);
+});
+
 test('생방송 탭: 연결이 끊긴 동안 얼마나 됐는지 보이고, 돌아오면 다시 녹화 중이다', async ({ app }) => {
   await openLive(app, { jobs: [running(1)] });
   await app.ctl((c, gb) => c.progress(1, gb, 0, 'waitingNetwork'), GB);

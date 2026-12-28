@@ -276,6 +276,7 @@ fn request(folder: &Path, name: &str, channel_id: Option<&str>) -> EnqueueReques
         content_date: None,
         range: None,
         save_chat: false,
+        live_id: None,
     }
 }
 
@@ -323,6 +324,7 @@ fn write_jobs(root: &Path, jobs: Vec<JobRecord>) {
             v: chzzk_shell::jobs::JOBS_VERSION,
             next_id,
             jobs,
+            ..JobsFile::default()
         })
         .unwrap();
 }

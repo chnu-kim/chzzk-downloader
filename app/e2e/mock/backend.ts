@@ -1269,6 +1269,9 @@ export function install(scenario: Scenario = {}): E2EController {
         if (known.ownership === 'unknown') throw err('ownershipUnknown');
         channelId = known.meta.channelId;
       }
+      // 셸은 조회에서 방송 번호를 안다. 조회 DTO에는 없으므로 그 채널의 방송 상태에서 가져온다
+      const liveId = req.content.kind === 'live' ? (channels[req.content.channelId.toLowerCase()]?.live?.liveId ?? null) : null;
+      if (liveId !== null && req.liveId != null && req.liveId !== liveId) throw err('notLive');
       const job: JobDto = {
         id: nextId++,
         url: req.url,
@@ -1298,8 +1301,7 @@ export function install(scenario: Scenario = {}): E2EController {
         // 셸 흉내(f7 DC-F7.1·F7.5): 예약 시각을 그대로 싣는다. 가짜는 작업을 저절로 돌리지 않으므로 시각 판정(1초 틱)도 흉내 내지 않는다
         scheduledAt: req.scheduledAt ?? null,
         content: req.content,
-        // 셸은 조회에서 방송 번호를 안다. 조회 DTO에는 없으므로 그 채널의 방송 상태에서 가져온다
-        liveId: req.content.kind === 'live' ? (channels[req.content.channelId.toLowerCase()]?.live?.liveId ?? null) : null,
+        liveId: liveId ?? (req.content.kind === 'live' ? (req.liveId ?? null) : null),
         thumb: known?.thumb ?? null,
         broadcastAt: known?.meta.liveOpenDate ?? null,
         recordingStartedAt: null,

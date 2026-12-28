@@ -37,4 +37,8 @@ saveChat?: boolean,
  * 예약 받기(f7 DC-F7.1·F7.14): 이 시각(UTC unix 초)이 될 때까지 시작하지 않는다. 없으면 바로 줄 선다.
  * 시각이 지나 있으면 다음 1초 틱이 유예 판정(DC-F7.7)으로 가른다
  */
-scheduledAt?: number | null, };
+scheduledAt?: number | null, 
+/**
+ * 생방송만: 사용자가 화면에서 보고 고른 방송의 번호. 그 사이 다른 방송이 켜졌으면 `notLive`다. 없으면 조회한 방송이다
+ */
+liveId?: number | null, };

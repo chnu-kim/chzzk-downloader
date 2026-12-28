@@ -176,6 +176,26 @@ describe('record', () => {
     expect(live.startError?.code).toBe('notLive');
   });
 
+  it('누를 때 보이던 방송 번호를 싣는다: 조회하는 사이 상태가 바뀌어도 그대로다', async () => {
+    api.checkOutput.mockImplementation(async () => {
+      channels.live = { ...status().live!, liveId: 8 };
+      return check();
+    });
+    await live.record();
+    expect(api.enqueue.mock.calls[0][0].liveId).toBe(7);
+  });
+
+  it('그 사이 다른 방송이 켜졌으면 녹화하지 않고, 새 방송을 보이며 읽는다', async () => {
+    api.enqueue.mockRejectedValue(err('notLive'));
+    api.channelLiveStatus.mockResolvedValue({ channelId: MY_CHANNEL_ID, live: { ...status().live!, liveId: 8, title: '다음 방송' } });
+    const say = vi.spyOn(announcer, 'say');
+    await live.record();
+    flushSync();
+    expect(live.now).toMatchObject({ kind: 'on', live: { liveId: 8 } });
+    expect([live.startError, live.starting]).toEqual([null, false]);
+    expect(say).toHaveBeenLastCalledWith(`${t('live.now.on')}, 다음 방송`);
+  });
+
   it('다른 실패는 오류로 남고, 다시 누르면 지운다', async () => {
     api.checkOutput.mockRejectedValueOnce(err('io'));
     await live.record();

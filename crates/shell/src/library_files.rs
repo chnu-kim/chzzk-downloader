@@ -323,6 +323,7 @@ impl FoundFile {
             live: None,
             replaced: false,
             linked_video: None,
+            earlier: Vec::new(),
             range_unknown: self.range_unknown,
         }
     }
@@ -596,29 +597,33 @@ impl<B: Backend> LibraryFiles<B> {
     }
 
     /// `reveal_library_file`: 파일이 있으면 파일을, 없으면 폴더를 보여 준다. 폴더도 없으면 `fileMissing`(폴더 경로).
+    /// 확인(`file_state`)과 같은 판정이라 다른 영상으로 바뀐 파일도 `fileMissing`이다.
     pub fn reveal_target(&self, id: u64) -> Result<Reveal, AppError> {
-        let path = self.record(id)?.output.clone();
+        let rec = self.record(id)?;
+        let path = rec.output.clone();
         require_media(&path)?;
-        let (probe, target) = (Arc::clone(&self.inner.probe), path.clone());
+        if rec.replaced {
+            return Err(AppError::file_missing(&path));
+        }
+        let (probe, target) = (Arc::clone(&self.inner.probe), Target::of(&rec));
         let seen = self
             .inner
             .lanes
             .one(&lane_key(&path), self.inner.limits.path, move || {
-                match probe.stat(&target) {
-                    Ok(s) if s.is_file => return Some(Reveal::Item(target)),
-                    Err(e) if !absent(&e) && !device_gone(&e) => return Some(Reveal::Item(target)),
-                    _ => {}
-                }
-                let dir = target.parent()?;
-                probe
-                    .stat(dir)
-                    .is_ok_and(|s| s.is_dir)
-                    .then(|| Reveal::Folder(dir.to_path_buf()))
+                let state = file_state(&*probe, None, &target);
+                let dir = target.path.parent().filter(|dir| {
+                    state == LibraryFileState::Missing && probe.stat(dir).is_ok_and(|s| s.is_dir)
+                });
+                (state, dir.map(Path::to_path_buf))
             });
+        use LibraryFileState::{Different, DriveMissing, Missing, Present, Unknown};
         match seen {
-            None => Ok(Reveal::Item(path)),
-            Some(Some(r)) => Ok(r),
-            Some(None) => Err(AppError::file_missing(path.parent().unwrap_or(&path))),
+            None | Some((Present | Unknown, _)) => Ok(Reveal::Item(path)),
+            Some((Different, _)) => Err(AppError::file_missing(&path)),
+            Some((Missing | DriveMissing, Some(dir))) => Ok(Reveal::Folder(dir)),
+            Some((Missing | DriveMissing, None)) => {
+                Err(AppError::file_missing(path.parent().unwrap_or(&path)))
+            }
         }
     }
 
@@ -652,6 +657,11 @@ impl<B: Backend> LibraryFiles<B> {
         library.require_writable()?;
         let rec = self.record(id)?;
         require_media(picked)?;
+        if picked.to_str().is_none() {
+            return Err(AppError::invalid_input(
+                "기록에 적을 수 없는 파일 이름입니다",
+            ));
+        }
         let (len, tags) = self.read_picked(picked)?;
 
         let key = output_key(picked);
@@ -667,10 +677,10 @@ impl<B: Backend> LibraryFiles<B> {
         if conflicts(&rec, picked, tags.as_ref()) || (own_path && rec.replaced && !has_address) {
             return Ok(RelinkResultDto::OtherVideo);
         }
-        if !self
-            .link(&[(Arc::clone(&rec), picked.to_path_buf(), len)])
-            .contains(&id)
-        {
+        // 고르는 사이 앱이 찾아 이었어도 사용자가 고른 것이 이긴다. 작업도 지금 자리로 찾는다
+        let now = self.record(id)?;
+        let moves = [(now, picked.to_path_buf(), len)];
+        if self.apply(&moves, Vec::new(), true)?.0.is_empty() {
             // 파일을 읽는 사이 기록이 지워졌거나 다른 기록이 그 파일을 가졌다
             return match library.get(id) {
                 Some(_) => Ok(RelinkResultDto::Taken),
@@ -705,22 +715,18 @@ impl<B: Backend> LibraryFiles<B> {
         }
     }
 
-    /// 기록들의 파일을 새 자리로 바꾸고 그 완료 작업도 옮긴다. 이은 기록의 번호를 준다.
-    fn link(&self, moves: &[(Arc<LibraryRecord>, PathBuf, u64)]) -> Vec<u64> {
-        let (done, _) = self.apply(moves, Vec::new());
-        done
-    }
-
-    /// 받은 기록을 먼저, 작업 목록을 나중에 바꾼다. 그 사이 꺼지면 작업의 자리만 옛것이고, 같은 완료의 기록이 이미 있어
-    /// 다음 시작에 기록이 하나 더 생기지 않는다.
+    /// 기록들의 파일을 새 자리로 바꾸고 그 완료 작업도 옮긴다. 이은 기록의 번호와 더한 수를 준다.
+    ///
+    /// 받은 기록이 저장된 뒤에 작업 목록을 바꾼다. 저장하지 못하면 둘 다 그대로이고 오류다. 그 사이 꺼지면 작업의 자리만
+    /// 옛것이고, 다음 시작이 기록의 자리로 맞춘다(`DownloadManager::open_at`).
+    /// `picked`면 사용자가 고른 것이라 그 사이 앱이 이은 자리를 바꾼다.
     fn apply(
         &self,
         moves: &[(Arc<LibraryRecord>, PathBuf, u64)],
         new: Vec<LibraryRecord>,
-    ) -> (Vec<u64>, u32) {
-        let Some(library) = self.inner.manager.library() else {
-            return (Vec::new(), 0);
-        };
+        picked: bool,
+    ) -> Result<(Vec<u64>, u32), AppError> {
+        let library = self.library()?;
         // 작업은 자리로도 찾으므로 자리를 바꾸기 전에 찾는다
         let jobs: Vec<_> = moves
             .iter()
@@ -732,9 +738,10 @@ impl<B: Backend> LibraryFiles<B> {
                 id: r.id,
                 output: output.clone(),
                 bytes: *bytes,
+                seen: (!picked).then(|| (r.output.clone(), r.replaced)),
             })
             .collect();
-        let done = library.apply(&relinks, new);
+        let done = library.apply(&relinks, new)?;
         for ((r, output, _), jobs) in moves.iter().zip(jobs) {
             if done.relinked.contains(&r.id) {
                 for job in jobs {
@@ -742,7 +749,7 @@ impl<B: Backend> LibraryFiles<B> {
                 }
             }
         }
-        (done.relinked, done.added)
+        Ok((done.relinked, done.added))
     }
 
     /// `dir` 한 층에서 지금 없는 기록의 파일을 찾아 잇고 그 수를 준다. 하나로 정해지지 않으면 잇지 않는다.
@@ -843,7 +850,13 @@ impl<B: Backend> LibraryFiles<B> {
         if moves.is_empty() {
             return 0;
         }
-        self.link(&moves).len() as u32
+        match self.apply(&moves, Vec::new(), false) {
+            Ok((relinked, _)) => relinked.len() as u32,
+            Err(e) => {
+                tracing::warn!(code = ?e.code, "함께 옮긴 파일을 기록에 저장하지 못했다");
+                0
+            }
+        }
     }
 
     // ----- 폴더에서 찾기 -----
@@ -899,7 +912,7 @@ impl<B: Backend> LibraryFiles<B> {
             }
         }
         let (moves, new) = self.place(library, files, finished);
-        let (relinked, added) = self.apply(&moves, new);
+        let (relinked, added) = self.apply(&moves, new, false)?;
         out.linked = relinked.len() as u32 + added;
         tracing::info!(
             linked = out.linked,
@@ -1056,8 +1069,9 @@ fn walk(
     }
 }
 
-/// 파일 하나. 읽지 못한 것은 `None`이다(세지 않는다).
+/// 파일 하나. 읽지 못한 것과 기록에 적을 수 없는 이름(유니코드가 아님)은 `None`이다(세지 않는다).
 fn look_into(probe: &dyn FileProbe, path: PathBuf, owned: &HashSet<String>) -> Option<Found> {
+    path.to_str()?;
     if owned.contains(&output_key(&path)) {
         return Some(Found::Already);
     }

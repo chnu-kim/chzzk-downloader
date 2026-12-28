@@ -1082,6 +1082,10 @@ pub struct EnqueueRequest {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub scheduled_at: Option<u64>,
+    /// 생방송만: 사용자가 화면에서 보고 고른 방송의 번호. 그 사이 다른 방송이 켜졌으면 `notLive`다. 없으면 조회한 방송이다
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub live_id: Option<u64>,
 }
 
 /// 완성 파일이 이미 있을 때.
@@ -1829,6 +1833,7 @@ impl From<&LibraryRecord> for LibraryRecordDto {
             replaced,
             linked_video,
             range_unknown,
+            earlier: _,
         } = r;
         LibraryRecordDto {
             id: *id,

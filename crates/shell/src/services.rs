@@ -26,7 +26,7 @@ use chzzk_core::settings::{
 };
 use chzzk_core::{
     Chzzk, ClientConfig, ContentRef, CredentialStore, Guide, NaverCookies, RateWindow, Resolved,
-    SettingsStore, TextScale, Theme, UserSettings, parse_content_url,
+    SettingsStore, TextScale, Theme, UserSettings, parse_content_url, url::public_page_url,
 };
 
 use crate::backend::Backend;
@@ -815,7 +815,7 @@ impl SettingsService {
             own = gate.on_resolved(&r.content, &r.meta);
         }
         Ok(ResolvedDto::new(
-            url.to_string(),
+            public_page_url(&content),
             &r,
             last.as_deref(),
             // 이름 규칙은 저장 폴더가 놓인 볼륨 기준이다(FAT·exFAT·NTFS·원격은 Windows 규칙, core.md 57).
@@ -959,6 +959,8 @@ where
     if !parse_content_url(&req.url).is_ok_and(|c| c == req.content) {
         return Err(AppError::invalid_input("요청 주소와 영상이 맞지 않습니다"));
     }
+    // 붙여 넣은 주소의 쿼리에 인증 값이 섞였을 수 있다. 저장하고 보이는 것은 공개 페이지 주소다
+    req.url = public_page_url(&req.content);
     // 웹뷰가 보낸 channel_id는 믿지 않는다: 검증한 컨텐츠 채널 ID로 덮어쓴다(82)
     let content = req.content.clone();
     // 게이트가 켜져 있으면 판정 결과로 늘 덮는다: 채널을 모르는 컨텐츠(관리자 허용)도 웹뷰 값을 버리고 None이 된다
@@ -974,7 +976,14 @@ where
         && !matches!(content, ContentRef::Live { .. })
         && !req.quality_label.trim().is_empty();
     let label = keep.then(|| req.quality_label.clone());
-    let facts = settings.facts_of(&content);
+    let mut facts = settings.facts_of(&content);
+    if let (ContentRef::Live { .. }, Some(want)) = (&content, req.live_id) {
+        // 화면에서 본 방송이 끝나고 다른 방송이 켜졌다
+        if facts.live_id.is_some_and(|now| now != want) {
+            return Err(AppError::from(chzzk_core::Error::NotLive));
+        }
+        facts.live_id = Some(want);
+    }
     let job = manager.enqueue_with(req, &settings.job_defaults(), facts)?;
     if let Some(label) = label
         && let Err(e) = settings.record_enqueued(&label)
